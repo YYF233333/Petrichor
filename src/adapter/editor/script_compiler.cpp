@@ -294,6 +294,10 @@ namespace {
 // Whether an open scene that has no file yet has a node with one of the
 // scripts, or with a script extending one.
 bool unnamed_scene_places(const std::set<std::string> &p_scripts) {
+#if GODOT_VERSION_MINOR < 5
+	// Godot gives the open scenes' roots from 4.5; it may have any nodes.
+	return EditorInterface::get_singleton()->get_open_scenes().has(String());
+#else
 	const TypedArray<Node> roots = EditorInterface::get_singleton()->get_open_scene_roots();
 	for (int64_t i = 0; i < roots.size(); i++) {
 		Node *root = Object::cast_to<Node>(roots[i]);
@@ -311,6 +315,7 @@ bool unnamed_scene_places(const std::set<std::string> &p_scripts) {
 		}
 	}
 	return false;
+#endif
 }
 
 } // namespace
@@ -331,7 +336,11 @@ compiler::Rename rename(const std::string &p_path, uint32_t p_offset, const std:
 	if (!declaring.empty() && unnamed_scene_places(declaring)) {
 		compiler::Diagnostic refusal;
 		refusal.file = p_path;
+#if GODOT_VERSION_MINOR >= 5
 		refusal.message = "An open scene that has no file yet has nodes with this script. Save that scene first.";
+#else
+		refusal.message = "An open scene has no file yet, and Godot before 4.5 does not tell whether it has nodes with this script. Save that scene first.";
+#endif
 		found.edits.clear();
 		found.refusals.push_back(refusal);
 	}

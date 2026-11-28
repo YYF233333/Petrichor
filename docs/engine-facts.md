@@ -248,3 +248,25 @@
 | 编辑器默认用制表符缩进。在开括号后换行时多缩进一层；闭括号紧随光标时移到下一行，回到原来的缩进 | `editor/settings/editor_settings.cpp:830`；`scene/gui/code_edit.cpp:1349-1385, 4128-4131` | §13.2 |
 | 编辑器注释选中的行时，把 `#` 插在每行的缩进之后，空行则插在行首 | `editor/gui/code_editor.cpp:1356-1371`；`scene/gui/text_edit.cpp:4194-4202` | §13.2 |
 | GDScript 导出时至多把源码转为词法单元，加载时才解析和编译 | `modules/gdscript/register_types.cpp:99-116`；`modules/gdscript/gdscript_cache.cpp:373-379, 392` | §1.3、§4.5 |
+
+## 旧引擎版本
+
+4.4 到 4.6 各有自己的构建，用各自的接口（实现架构 §6.3）。下表是实现用到的、4.4 之后才有的接口与行为，以及更早版本的情况。出处后括号里是版本标签或提交。
+
+| 事实 | 出处 | 用处 |
+|---|---|---|
+| `ResourceUID.uid_to_path` 和 `ensure_path` 从 4.5 起绑定。它们就是 `get_id_path(text_to_id())`，各版本都用后者 | `core/io/resource_uid.cpp:181-199, 327, 334`（`4.4.1-stable`）；`:370-372`（`4.5.2-stable`）；`:239-257`（`ed1daf0`） | 场景索引 |
+| `StreamPeerTCP` 从 4.6 起继承 `StreamPeerSocket`，连接状态的枚举随之移入后者。经 `StreamPeerTCP` 取名在各版本都成立 | `core/io/stream_peer_tcp.h:38`（`4.5.2-stable`）；`:37`（`4.6.3-stable`） | 语言服务器 |
+| `SceneState.get_base_scene_state` 从 4.5 起绑定。各版本的 `get_node_instance(0)` 都给出继承场景的基场景 | `scene/resources/packed_scene.cpp:1724-1737, 2102`（`4.4.1-stable`）；`:2137`（`4.5.2-stable`）；`:1912-1925`（`ed1daf0`） | 场景索引 |
+| Array 和 Dictionary 的 `duplicate_deep` 从 4.5 起才有。4.4 的编译器表里没有它，调用它是编译错误 | `core/variant/variant_call.cpp:2470, 2529`（`4.5.2-stable`） | 规范 §3.8、§7.6 |
+| `EditorSyntaxHighlighter._create` 从 4.5 起可覆盖。4.4 的脚本编辑器给每个标签页新建基类的高亮器，扩展的高亮器不起作用 | `editor/plugins/script_editor_plugin.cpp:90-97, 2614`（`4.4.1-stable`）；`editor/script/script_editor_plugin.cpp:92-102, 110`（`4.5.2-stable`） | 脚本编辑器的高亮 |
+| `EditorInterface.get_open_scene_roots` 从 4.5 起才有。之前只有 `get_open_scenes`，没有文件的场景给出空路径 | `editor/editor_interface.cpp:666-678, 832`（`4.4.1-stable`）；`:849`（`4.5.2-stable`） | 重构 |
+| `EditorUndoRedoManager.create_action` 的 `mark_unsaved` 从 4.5 起才有。4.4 的每个操作都让历史变为未保存 | `editor/editor_undo_redo_manager.cpp:381-384, 495`（`4.4.1-stable`）；`:523`（`4.5.2-stable`） | 重构的撤销 |
+| `EditorInterface.is_object_edited` 从 4.6 起才有。之前无从得知资源是否在编辑器中改过 | `editor/editor_interface.cpp:909`（`4.6.3-stable`） | 项目服务 |
+| `EditorSettings.add_shortcut` 从 4.6 起绑定 | `editor/settings/editor_settings.cpp:2284`（`4.6.3-stable`） | 快捷键 |
+| `EditorInterface.get_unsaved_scenes` 和 `ScriptEditor.get_unsaved_files` 从 4.7 起才有。之前无从得知哪些场景和脚本未保存 | `editor/editor_interface.cpp:927`；`editor/script/script_editor_plugin.cpp:3801`（`ed1daf0`） | 项目服务、重构 |
+| `Resource.copy_from_resource` 从 4.7 起绑定，之前 `copy_from` 不对扩展开放 | `core/io/resource.cpp:225-252`（`4.6.3-stable`）；`:762`（`ed1daf0`） | 重构 |
+| `Tree.get_custom_drawing_canvas_item` 从 4.7 起才有。之前自定义绘制画在 Tree 自己的画布项上；4.6 的单元格画在它的子画布项上，盖住所画 | `scene/gui/tree.cpp:1976, 2481`（`4.4.1-stable`）；`:2644, 6958-6959`（`4.6.3-stable`）；`:7228`（`ed1daf0`） | 引用面板 |
+| 补全类别 `CODE_COMPLETION_KIND_KEYWORD` 从 4.7 起才有。之前 GDScript 把关键字作为纯文本补全 | `core/object/script_language.h:299`；`modules/gdscript/gdscript_editor.cpp:1564-1588`（`4.6.3-stable`）；`core/object/script_language.h:304`（`ed1daf0`） | 补全 |
+| 扩展接口从 4.6 起标出必不为空的结果和参数，之前没有这类标记 | `core/extension/extension_api_dump.cpp:91`（`4.6.3-stable`） | 规范 §10.2、§10.3 |
+| 扩展接口的头部从 4.5 起写出浮点精度 | `core/extension/extension_api_dump.cpp:121-123`（`4.5.2-stable`） | 内置类型表的生成 |

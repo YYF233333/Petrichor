@@ -5,6 +5,7 @@
 #include "adapter/pet_compiled.h"
 #include "adapter/pet_placeholder.h"
 #include "adapter/pet_script.h"
+#include "compiler/ast.h"
 #include "runtime/text.h"
 
 #include <godot_cpp/classes/animation.hpp>
@@ -416,7 +417,9 @@ void instanced_scenes(const Ref<SceneState> &p_state, std::set<std::string> &r_p
 // 1888-1894, 1912-1928; ed1daf0). The scenes it embeds go to `r_embedded`.
 compiler::Scene read_scene(const String &p_path, const Ref<PackedScene> &p_scene, const std::set<std::string> &p_taken, std::set<std::string> &r_files, std::vector<compiler::Scene> &r_embedded) {
 	const Ref<SceneState> state = p_scene->get_state();
-	const Ref<PackedScene> base = state->get_base_scene_state().is_valid() ? state->get_node_instance(0) : Ref<PackedScene>();
+	// The root's instance is the base (scene/resources/packed_scene.cpp:1912-1925;
+	// ed1daf0).
+	const Ref<PackedScene> base = state->get_node_count() > 0 ? state->get_node_instance(0) : Ref<PackedScene>();
 	std::vector<compiler::Scene> based; // The base's own.
 	compiler::Scene scene = base.is_valid() ? read_scene(base->get_path(), base, p_taken, r_files, based) : compiler::Scene();
 	scene.base = base.is_valid() ? scene.path : std::string();
@@ -715,9 +718,24 @@ std::optional<compiler::Scene> SceneIndex::scene(const std::string &p_path) cons
 	return entry->scene.nodes.empty() && entry->scene.resources.empty() ? std::nullopt : std::optional<compiler::Scene>(entry->scene);
 }
 
+namespace {
+
+// ResourceUID binds uid_to_path() and ensure_path() from Godot 4.5, which do
+// this (core/io/resource_uid.cpp:239-257; ed1daf0).
+String uid_to_path(const String &p_uid) {
+	ResourceUID *uids = ResourceUID::get_singleton();
+	return uids->get_id_path(uids->text_to_id(p_uid));
+}
+
+String ensure_path(const String &p_uid_or_path) {
+	return p_uid_or_path.begins_with("uid://") ? uid_to_path(p_uid_or_path) : p_uid_or_path;
+}
+
+} // namespace
+
 // The setting may hold a uid:// path (main/main.cpp:4336-4345; ed1daf0).
 std::string SceneIndex::main_scene() const {
-	return to_utf8(ResourceUID::ensure_path(ProjectSettings::get_singleton()->get_setting("application/run/main_scene", String())));
+	return to_utf8(ensure_path(ProjectSettings::get_singleton()->get_setting("application/run/main_scene", String())));
 }
 
 namespace {
@@ -769,7 +787,7 @@ std::optional<compiler::ResourceInfo> SceneIndex::resource(const std::string &p_
 }
 
 std::string SceneIndex::uid_path(const std::string &p_uid) const {
-	return to_utf8(ResourceUID::uid_to_path(to_godot(p_uid)));
+	return to_utf8(uid_to_path(to_godot(p_uid)));
 }
 
 std::vector<std::string> SceneIndex::dependencies(const std::string &p_path) const {
@@ -827,7 +845,7 @@ std::string SceneIndex::autoload_path(const std::string &p_name) const {
 		return std::string();
 	}
 	const String value = settings->get_setting(setting);
-	return value.begins_with("*") ? to_utf8(ResourceUID::ensure_path(value.substr(1))) : std::string();
+	return value.begins_with("*") ? to_utf8(ensure_path(value.substr(1))) : std::string();
 }
 
 std::map<std::string, std::string> SceneIndex::global_class_paths() const {
@@ -1035,12 +1053,13 @@ std::map<std::string, std::vector<std::pair<const void *, std::string>>> in_clie
 // The MD5 of each file as the editor last wrote or read it.
 std::map<std::string, std::string> seen;
 
-// The scenes open with unsaved changes, by path.
+// The scenes open with unsaved changes, by path, which Godot tells from 4.7.
 std::map<std::string, Ref<PackedScene>> unsaved_scenes() {
+	std::map<std::string, Ref<PackedScene>> packed;
+#if GODOT_VERSION_MINOR >= 7
 	EditorInterface *editor = EditorInterface::get_singleton();
 	const PackedStringArray unsaved = editor->get_unsaved_scenes();
 	const TypedArray<Node> roots = editor->get_open_scene_roots();
-	std::map<std::string, Ref<PackedScene>> packed;
 	for (int64_t i = 0; i < roots.size(); i++) {
 		Node *root = Object::cast_to<Node>(roots[i]);
 		const String path = root->get_scene_file_path();
@@ -1050,6 +1069,7 @@ std::map<std::string, Ref<PackedScene>> unsaved_scenes() {
 			packed[to_utf8(path)] = scene;
 		}
 	}
+#endif
 	return packed;
 }
 
@@ -1233,6 +1253,7 @@ bool file_unchanged(const std::string &p_path) {
 	return found != seen.end() && found->second == to_utf8(FileAccess::get_md5(to_godot(p_path)));
 }
 
+#if GODOT_VERSION_MINOR >= 6
 namespace {
 
 // A resource's stored properties by name.
@@ -1295,16 +1316,33 @@ bool edited_resource(const std::string &p_path) {
 	const Ref<Resource> file = stat && stat->size > 0 ? ResourceLoader::get_singleton()->load(path, loaded->get_class(), ResourceLoader::CACHE_MODE_IGNORE) : Ref<Resource>();
 	return file.is_null() || UtilityFunctions::var_to_str(stored(file)) != UtilityFunctions::var_to_str(stored(loaded));
 }
+#else
+// Godot tells whether a resource is edited from 4.6 (is_object_edited()).
+bool edited_resource(const std::string &) {
+	return false;
+}
+#endif
 
 Held Held::of(const std::set<std::string> &p_files, const std::set<std::string> &p_own, bool p_clients) {
+#if GODOT_VERSION_MINOR >= 7
 	const PackedStringArray scenes = EditorInterface::get_singleton()->get_unsaved_scenes();
+#endif
 	Held held;
 	for (const std::string &file : p_files) {
 		if (p_own.count(file)) {
 			continue;
 		}
 		const CodeEdit *tab = open_code_edit(file);
+#if GODOT_VERSION_MINOR >= 7
 		const bool unsaved = tab ? tab->get_version() != tab->get_saved_version() : scenes.has(to_godot(file)) || edited_resource(file);
+#else
+		// Only what the editor has loaded may be edited there.
+		if (!tab && !compiler::is_script_path(file) && ResourceLoader::get_singleton()->has_cached(to_godot(file))) {
+			held.files[file] = Unknown;
+			continue;
+		}
+		const bool unsaved = tab && tab->get_version() != tab->get_saved_version();
+#endif
 		const bool changed = tab && !file_unchanged(file);
 		if (changed) {
 			held.files[file] = unsaved ? Conflicting : Unseen;
@@ -1330,16 +1368,19 @@ const char *const HELD_BECAUSE[] = {
 	"Godot has unsaved changes to %s, which changed on disk.",
 	"%s changed on disk since Godot last read or wrote it.",
 	"Another editor has unsaved changes to %s. Save them there first.",
+#if GODOT_VERSION_MINOR < 7
+	"Godot before 4.7 does not tell whether it has unsaved changes to %s, which Godot 4.7 does.",
+#endif
 };
 
 } // namespace
 
 String Held::reason() const {
 	PackedStringArray told;
-	for (const Kind kind : { Unsaved, Conflicting, Unseen, Elsewhere }) {
+	for (size_t kind = 0; kind < std::size(HELD_BECAUSE); kind++) {
 		PackedStringArray named;
 		for (const auto &[file, why] : files) {
-			if (why == kind) {
+			if (size_t(why) == kind) {
 				named.push_back(to_godot(file));
 			}
 		}

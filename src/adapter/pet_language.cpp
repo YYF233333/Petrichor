@@ -297,7 +297,12 @@ Dictionary PetLanguage::_complete_code(const String &p_code, const String &p_pat
 		CODE_COMPLETION_KIND_NODE_PATH,
 		CODE_COMPLETION_KIND_FILE_PATH,
 		CODE_COMPLETION_KIND_PLAIN_TEXT,
+#if GODOT_VERSION_MINOR >= 7
 		CODE_COMPLETION_KIND_KEYWORD,
+#else
+		// GDScript's keywords before Godot 4.7.
+		CODE_COMPLETION_KIND_PLAIN_TEXT,
+#endif
 	};
 	const compiler::Completion found = completion(p_path, to_utf8(p_code));
 	call_hint = to_godot(found.call_hint);
