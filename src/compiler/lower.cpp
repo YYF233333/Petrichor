@@ -1020,7 +1020,9 @@ class Lowerer : FunctionState {
 			i.args.push_back(index);
 		}
 		if (writes) {
-			i.args.push_back(p_value);
+			// The property has its getter's type, which a setter may not take, as
+			// Node's set_name() takes a String in Godot 4.4.
+			i.args.push_back(convert(p_value, p_place.type, method.params.back().type));
 		}
 		i.dst = writes ? NO_REG : temp(p_place.type);
 		bytecode::EngineCall call{ method.name, writes ? type_index(Type::of(TypeKind::Void)) : fn.regs[i.dst].type };
