@@ -11,18 +11,16 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 ## Next release
 
-0.3, due 2026-12-13. Its list and date are set with the owner (architecture §5, step 11). The list is in order:
+0.4, due 2026-12-27. Its list and date are set with the owner (architecture §5, step 12). The list is in order:
 
-- The migration tool, forward, entered through the executable (Editor). Its steps, in order:
-  - The survey [tool-migration](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/tool-migration.md) measures what the tool leaves in three games of corpus v1, by cause. Rerun it after each step and add its row. At `bbdd797` they leave 10.5 errors per 100 lines.
-  - Scenes read fast, taken from the large projects below. Each round on a game checks its whole project. A pass now holds what it loads, so a check of tanks-of-freedom-ii with its assets takes 17 s, from 47 to 50 s. Without the assets, as in the sparse corpus clone, each missing file is still a failing load in every scene that names it. Its migration dry run takes 90 s there, from 119 s.
-  - Types inferred over the whole project and written down. Parameters, returns, members, locals, signal parameters and the elements of empty containers are typed, from code and from scenes. Left:
-    - the calls from GDScript files outside the set, whose untyped arguments make a type's evidence incomplete;
-    - an error of the candidate check at the range of another that is about a declaration elsewhere, as a value from a method not yet `pub` that does not fit (architecture §6.6). It withdraws nothing now. Taken as any other error, it would withdraw tanks-of-freedom-ii's `maps` and `online`, written `:= {}` and assigned what `read_json_from_file()` gives (`scripts/services/map_manager.gd:18, 21, 61-62`). Those are types a person would write, so it stays until a rule tells such errors apart.
-    - `resize()` on an array that the tool types, as `Array[int]`. GDScript fills the new elements with null, the typed array with 0, and the inference counts no inflow of null there. Whether it should is open: a variable's implicit null does not count (architecture §6.6).
-  - The rewrites that the survey showed. Left: a property written on an `Object?` keeps its error without `.unwrap()` (architecture §6.6). That fix tries the write unwrapped, which checks only once `set()` is written. None of the three games has one.
-    - A class with a method named as one of `T?`'s, as `unwrap`, `expect`, `map`, `filter` or `or`. Once the tool writes a value of the class as `T?`, a call of that method binds to the method of `T?` without an error. Such a call needs `.unwrap()` before it. Count these method names in the corpus first.
-- Large projects (Performance).
+- Builds for Godot 4.4 to 4.6, before the other items (Editor). Inviting project teams waits for them.
+- The migration over corpus v2's games, measured with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)). What it found is in Editor and Performance.
+- Libraries for Android, iOS and Web in CI (architecture §6.3).
+- An engine built with double precision, verified.
+- Mods end to end: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1).
+- A note on the feasibility of native code: what a module must carry and which semantics cost much (architecture §7). No back end yet.
+- The headless service that stays between commands (Editor), after a probe of what the analysis lacks without `-e`.
+- `@tool`, the first of the designs to settle before the freeze (Open questions).
 
 ## Language
 
@@ -104,7 +102,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 - For 0.4: the headless service that stays between commands and yields to an editor opened later (architecture §6.5). On Windows such an editor lacks this language while the service runs, as above. Both processes also write the same `.godot/`. Without it each command opens the project again: 2.6 s for the generated project of 1000 scripts, about 7 s for tanks-of-freedom-ii (Performance).
   - First a probe: what the analysis lacks in a process started without `-e`, which loads the library without the copy.
   - Two `pet` commands at once without a service each start a headless editor, and they share `pet.out` and `pet.log` (`run_headless` in `src/pet/pet.cpp`). The service should make the second wait for the first or use it.
-- For 0.4, before its other items: builds for Godot 4.4 to 4.6 (architecture §6.3). Compiled against their extension APIs, 7 of the 19 units that use godot-cpp fail on 4.4, and 4 on 4.5 and 4.6. Of the library for exported games, only `duplicate_deep` fails, on 4.4.
+- Builds for Godot 4.4 to 4.6, first in 0.4 (architecture §6.3). Compiled against their extension APIs, 7 of the 19 units that use godot-cpp fail on 4.4, and 4 on 4.5 and 4.6. Of the library for exported games, only `duplicate_deep` fails, on 4.4.
   - Fourteen interfaces are newer than 4.4. Three have an older equivalent: `ResourceUID.ensure_path` and `uid_to_path`, and the status of `StreamPeerSocket`.
   - Without one, from 4.5:
     - `duplicate_deep` of Array and Dictionary;
@@ -155,7 +153,15 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 - Declarations that are not pub show in the editor's help beyond their own file. The engine's documentation has no visibility (`core/doc_data.h:698-720`, `ed1daf0`). Keeping them to their own file needs support from the engine, to be sought later.
   - Structs, interfaces and inner classes have documentation classes of their own, which the whole project searches (`editor/doc/editor_help_search.cpp:113`).
   - Enums and members are listed on their class's page.
-- The two-way migration tool (spec §1.2, §13.4; architecture §6.6). "Next release" lists what 0.3 takes. Beyond it:
+- The two-way migration tool (spec §1.2, §13.4; architecture §6.6).
+  - The survey [tool-migration](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/tool-migration.md) measures what the tool leaves in three games of corpus v1, by cause. Rerun it after each step and add its row. At `bbdd797` they leave 10.5 errors per 100 lines.
+  - Scenes read fast, taken from the large projects (Performance). Each round on a game checks its whole project. A pass now holds what it loads, so a check of tanks-of-freedom-ii with its assets takes 17 s, from 47 to 50 s. Without the assets, as in the sparse corpus clone, each missing file is still a failing load in every scene that names it. Its migration dry run takes 90 s there, from 119 s.
+  - Types inferred over the whole project and written down. Parameters, returns, members, locals, signal parameters and the elements of empty containers are typed, from code and from scenes. Left:
+    - the calls from GDScript files outside the set, whose untyped arguments make a type's evidence incomplete;
+    - an error of the candidate check at the range of another that is about a declaration elsewhere, as a value from a method not yet `pub` that does not fit (architecture §6.6). It withdraws nothing now. Taken as any other error, it would withdraw tanks-of-freedom-ii's `maps` and `online`, written `:= {}` and assigned what `read_json_from_file()` gives (`scripts/services/map_manager.gd:18, 21, 61-62`). Those are types a person would write, so it stays until a rule tells such errors apart.
+    - `resize()` on an array that the tool types, as `Array[int]`. GDScript fills the new elements with null, the typed array with 0, and the inference counts no inflow of null there. Whether it should is open: a variable's implicit null does not count (architecture §6.6).
+  - The rewrites that the survey showed. Left: a property written on an `Object?` keeps its error without `.unwrap()` (architecture §6.6). That fix tries the write unwrapped, which checks only once `set()` is written. None of the three games has one.
+    - A class with a method named as one of `T?`'s, as `unwrap`, `expect`, `map`, `filter` or `or`. Once the tool writes a value of the class as `T?`, a call of that method binds to the method of `T?` without an error. Such a call needs `.unwrap()` before it. Count these method names in the corpus first.
   - Members that the scenes type and other files read stay unknown in tanks-of-freedom-ii, such as `map.camera` (72 reads), `ui.picker` (43) and `ui.radial` (33).
   - The report lists by-name access with names that are not literals, and `get_name()` on signals. Their members may need `pub` (spec §10.5).
   - The report's positions are lines of the migrated file. A `preload` constant written for a class without `class_name` moves the lines after it. So in a dry run, which writes no `.pet`, they miss the `.gd` lines the user has ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md#留下的错误按原因)).
@@ -252,7 +258,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
     - Every engine error captures the backtraces of all languages (`core/error/error_macros.cpp:126`, `ed1daf0`). So a frame would save its position before each instruction that can call the engine. Lua saves it only before such instructions. CPython 3.11 and later save it at every instruction.
     - Under the debugger, breakpoints, stepping and the editor's break button need a call at each line (`core/debugger/engine_debugger.h:128-134`, `ed1daf0`). The debugger is on or off for the whole process. When it is off, the runtime would drop LINE as it loads the code.
     - The compiler could record each instruction's statement in the table. Such a table would also fix a wrong line. From the second pass on, an error in a `while` condition is reported at the body's last statement. GDScript does the same (`modules/gdscript/gdscript_compiler.cpp:1903`, `ed1daf0`).
-- Large projects, before teams bring real ones in 0.3. On the official 4.7.2 editor, headless, at `1ff8c92`:
+- Large projects, before teams bring real ones from 0.4. On the official 4.7.2 editor, headless, at `1ff8c92`:
   - a generated project of 1000 scripts, 300 scenes and 60 `.gd` files (`benchmarks/large.py`) opens in 2.6 s and builds in 7 to 9 s. Instances nest about 30 deep there, likely deeper than in real projects.
     - A pass holds each scene and resource it reads until it ends, so a file that several scenes share loads once (architecture §2.1). Before that, opening took 80 to 150 s and the build about 80 s.
     - Renaming a local takes 0.2 to 0.27 s. The script editor's check of a script on a node takes 3 to 4 ms unchanged and 0.22 to 0.32 s after a keystroke.
