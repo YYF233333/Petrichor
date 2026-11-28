@@ -219,7 +219,9 @@ void PetEditorPlugin::_enter_tree() {
 	script_editor->register_syntax_highlighter(highlighter);
 #else
 	// Its script editor makes each tab's highlighter of the base class.
-	WARN_PRINT("Godot before 4.5 highlights .pet scripts with its standard highlighter. This language's needs Godot 4.5.");
+	if (DisplayServer::get_singleton()->get_name() != "headless") {
+		WARN_PRINT("Godot before 4.5 highlights .pet scripts with its standard highlighter. This language's needs Godot 4.5.");
+	}
 #endif
 	// editor/plugins/editor_plugin.cpp:284-289 (ed1daf0).
 	connect("resource_saved", callable_mp_static(&resource_saved));
@@ -572,12 +574,33 @@ void scenes_shown(const Node *p_node, std::set<std::string> &r_scenes) {
 	}
 }
 
+#if GODOT_VERSION_MINOR < 5
+// The scenes that the file p_scene shows, as saved, as scenes_shown() finds
+// them in a scene's nodes.
+void scenes_saved_showing(const std::string &p_scene, std::set<std::string> &r_scenes) {
+	for (std::string scene = p_scene; !scene.empty() && r_scenes.insert(scene).second;) {
+		const std::optional<compiler::Scene> read = SceneIndex::get().scene(scene);
+		for (const compiler::SceneNode &node : read ? read->nodes : std::vector<compiler::SceneNode>()) {
+			if (node.is_instance) {
+				scenes_saved_showing(node.instance, r_scenes);
+			}
+		}
+		scene = read ? read->base : std::string();
+	}
+}
+#endif
+
 // The paths of the open scenes that show nodes of a scene in `p_files`.
 std::vector<std::string> open_scenes_showing(const std::set<std::string> &p_files) {
 	std::vector<std::string> showing;
 #if GODOT_VERSION_MINOR < 5
-	if (std::any_of(p_files.begin(), p_files.end(), [](const std::string &p_file) { return !compiler::is_script_path(p_file); })) {
-		ERR_PRINT("Godot before 4.5 does not give the open scenes, which may show what changed.");
+	// Godot gives the open scenes' roots from 4.5; before, their files tell.
+	for (const String &path : EditorInterface::get_singleton()->get_open_scenes()) {
+		std::set<std::string> shown;
+		scenes_saved_showing(to_utf8(path), shown);
+		if (!path.is_empty() && std::any_of(shown.begin(), shown.end(), [&](const std::string &p_scene) { return p_files.count(p_scene) > 0; })) {
+			showing.push_back(to_utf8(path));
+		}
 	}
 #else
 	const TypedArray<Node> roots = EditorInterface::get_singleton()->get_open_scene_roots();
@@ -1630,8 +1653,10 @@ void PetEditorPlugin::_exit_tree() {
 	remove_control_from_bottom_panel(references);
 	memdelete(references);
 	references = nullptr;
+#if GODOT_VERSION_MINOR >= 5
 	EditorInterface::get_singleton()->get_script_editor()->unregister_syntax_highlighter(highlighter);
 	highlighter.unref();
+#endif
 	remove_context_menu_plugin(code_menu);
 	code_menu.unref();
 	remove_export_plugin(export_plugin);

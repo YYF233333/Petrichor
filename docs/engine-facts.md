@@ -268,6 +268,13 @@
 | `Resource.copy_from_resource` 从 4.7 起绑定，之前 `copy_from` 不对扩展开放 | `core/io/resource.cpp:225-252`（`4.6.3-stable`）；`:762`（`ed1daf0`） | 重构 |
 | 以 `CACHE_MODE_REPLACE` 加载时，文本资源读进缓存中的同一对象，先重置其状态 | `scene/resources/resource_format_text.cpp:679-684`（`4.4.1-stable`） | 4.7 之前重构后重读资源 |
 | `INT64_MIN` 等整数界限从 4.7 起是全局常量，之前扩展接口里没有全局常量 | `core/core_constants.cpp:739-749`（`ed1daf0`）；`core/extension/extension_api_dump.cpp:524`（`4.6.3-stable`） | 规范 §4.5 |
+| 4.4 的 `Node.set_name` 接受 String，而 `name` 的读取方法返回 StringName；4.5 起两者都是 StringName。各版本中只有这一处属性的写入方法与读取方法类型不同 | `scene/main/node.h:458`（`4.4.1-stable`）；`:480`（`4.5.2-stable`） | 属性经写入方法写入 |
+| `PROPERTY_HINT_FILE_PATH` 与 GDScript 的 `@export_file_path` 从 4.5 起才有 | `core/object/object.h:98`；`modules/gdscript/gdscript_parser.cpp:106`（`4.5.2-stable`） | 规范 §2.3 |
+| GDScript 的 `@export_multiline` 从 4.6 起接受一个提示参数，检查器从 4.6 起读它的 `monospace`、`no_wrap`；4.5 的检查器不读提示 | `modules/gdscript/gdscript_parser.cpp:110`；`editor/inspector/editor_properties.cpp:3814-3816`（`4.5.2-stable`）；`modules/gdscript/gdscript_parser.cpp:163`；`editor/inspector/editor_properties.cpp:3982-3991`（`4.6.3-stable`） | 规范 §2.3 |
+| `ResourceUID.get_id_path` 查不到 uid 时，4.6 起只在读过缓存后报错，之前总报错 | `core/io/resource_uid.cpp:202`（`4.5.2-stable`）；`:211`（`4.6.3-stable`） | 迁移测试 |
+| 4.6 之前编辑器的语言只取自编辑器设置，命令行的 `--language` 不改变它 | `editor/settings/editor_settings.cpp:431, 1324-1332`（`4.5.2-stable`） | 引擎测试 |
+| Web 导出从 4.5 起把预设的 `variant/extensions_support` 报为特性 `web_extensions` 或 `web_noextensions`，各版本的导出插件都能用 `get_option` 读这一选项 | `platform/web/export/export_plugin.cpp:358-360`（`4.5.2-stable`）；`editor/export/editor_export_plugin.cpp:137-140`（`4.4.1-stable`） | 导出检查 |
+| `Logger` 与 `OS.add_logger` 从 4.5 起才有 | `core/core_bind.h:123-124`；`core/core_bind.cpp:847`（`4.5.2-stable`） | 引擎测试读错误 |
 | `Script.has_script_method`、`ScriptEditor.close_file` 和 `save_all_scripts` 从 4.7 起绑定 | `core/object/script_language.cpp:175`；`editor/script/script_editor_plugin.cpp:3803-3804`（`ed1daf0`） | 编辑器检查 |
 | `Tree.get_custom_drawing_canvas_item` 从 4.7 起才有。之前自定义绘制画在 Tree 自己的画布项上；4.6 的单元格画在它的子画布项上，盖住所画 | `scene/gui/tree.cpp:1976, 2481`（`4.4.1-stable`）；`:2644, 6958-6959`（`4.6.3-stable`）；`:7228`（`ed1daf0`） | 引用面板 |
 | 补全类别 `CODE_COMPLETION_KIND_KEYWORD` 从 4.7 起才有。之前 GDScript 把关键字作为纯文本补全 | `core/object/script_language.h:299`；`modules/gdscript/gdscript_editor.cpp:1564-1588`（`4.6.3-stable`）；`core/object/script_language.h:304`（`ed1daf0`） | 补全 |
