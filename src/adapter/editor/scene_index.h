@@ -45,10 +45,14 @@ class SceneIndex : public compiler::ProjectApi {
 	struct Loads : Read {
 		std::vector<std::pair<bool, std::string>> found;
 	};
+	struct Holds : Read {
+		bool any = false;
+	};
 	mutable std::mutex mutex; // Not around loading, which takes the engine's locks.
 	mutable uint64_t changes = 0; // On disk, as the editor reports them.
 	mutable std::map<std::string, std::shared_ptr<const Entry>> scenes;
 	mutable std::map<std::string, std::shared_ptr<const Loads>> loads; // literal_loads() of each script read.
+	mutable std::map<std::string, std::shared_ptr<const Holds>> holds; // may_hold() of each file listed.
 	mutable std::set<std::string> written; // Not read again until read back (write_begins()).
 	// The scenes and resource files read while something holds them (hold()),
 	// which hold the files they load in the engine's cache
@@ -64,6 +68,11 @@ class SceneIndex : public compiler::ProjectApi {
 
 	// The scene, read again unless it is up to date.
 	std::shared_ptr<const Entry> read(const std::string &p_path) const;
+	// Whether a scene or resource file may hold something the checks read: a
+	// script of this language or a scene among its external resources, which
+	// the engine lists without loading it. The scenes it embeds refer to its
+	// external resources.
+	bool may_hold(const std::string &p_path) const;
 	bool is_scene(const std::string &p_path) const;
 	bool current(const Read &p_read) const;
 	// Notes the stats of the files read.
@@ -74,6 +83,8 @@ public:
 	explicit SceneIndex(std::set<std::string> p_taken = {}) :
 			taken(std::move(p_taken)) {}
 
+	// Those that may hold something the checks read; scene() reads the others
+	// when asked, as for the root of a scene that a script preloads.
 	std::vector<std::string> scene_paths() const override;
 	std::optional<compiler::Scene> scene(const std::string &p_path) const override;
 	std::string main_scene() const override;
