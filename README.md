@@ -124,7 +124,8 @@ Roadmap overview:
 
 - **0.2.x**: Core static language, scene checking, built-in editor and LSP/VS Code tooling, `pet` CLI, and prebuilt desktop libraries.
 - **0.3 (current: 0.3.0)**: The two-way GDScript migration tool, and toolchain speed on projects with a thousand scripts.
-- **0.4**: `@tool`, builds for Godot 4.4–4.6, and Android/iOS/Web export libraries. It also checks double-precision builds, runs the migration tool over more open-source games, and tries keeping `pet`'s background process alive between commands.
+- **0.3.1**: Fixes for what the migration tool ran into on 121 open-source games, and builds for Godot 4.4–4.6.
+- **0.4**: `@tool` and Android/iOS/Web export libraries. It also checks double-precision builds and tries keeping `pet`'s background process alive between commands.
 - **0.5–0.8**: The open questions that would change what legal code means, such as NaN in containers. The project then stays at 0.8 until at least two outside projects have migrated with the tool and reported back. User-defined generics are implemented during that stay.
 - **0.9 (language freeze)**: All of 1.0's technical content. The upgrade guarantee above takes effect with this release.
 

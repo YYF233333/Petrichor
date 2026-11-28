@@ -11,10 +11,23 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 ## Next release
 
-0.4, due 2026-12-27. Its list and date are set with the owner (architecture §5, step 12). The list is in order:
+0.3.1, without a date: it ships when its list is done. Its list is set with the owner (architecture §5, step 11). It changes no language rule. The list is in order:
 
-- Builds for Godot 4.4 to 4.6, before the other items (Editor). Inviting project teams waits for them.
-- The migration over corpus v2's games, measured with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)). What it found is in Editor and Performance.
+- Builds for Godot 4.4 to 4.6 (Editor), then CI and release packages for them. Inviting project teams waits for them.
+- What the migration met on corpus v2's games, counted with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)):
+  - defects: the five timeouts and the slow steps (Performance); the two forms the reverse refuses, the diagnostic without a class name, the dry run's positions and the first import's crash code (Editor);
+  - rewrites with a determined meaning that the tool does not make yet:
+    - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
+    - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. It becomes a subscript only where a missing key behaves the same;
+    - v1's null literals, conversions, exported scenes and setter parameters, about 400;
+  - read first, then fix the defects among them:
+    - the largest templates left in `other`, about 300 each: scene-stored export values that do not fit, preload cycles, `%Name` leading out of the scene, and `as` on non-objects;
+    - samples of `rule` (1,656) and `signature` (467).
+  - Not in it: the rules between the two languages in a partial migration, such as a staying class's enums read as `Dictionary`.
+- Accepted when a rerun of migration-v2 with 0.3.1 leaves fewer errors per 100 lines and in each cause, with no new internal error and a round trip no worse. Every supported engine version passes the tests or states what it cannot do.
+
+Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
+
 - Libraries for Android, iOS and Web in CI (architecture §6.3).
 - An engine built with double precision, verified.
 - Mods end to end: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1).
@@ -102,7 +115,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 - For 0.4: the headless service that stays between commands and yields to an editor opened later (architecture §6.5). On Windows such an editor lacks this language while the service runs, as above. Both processes also write the same `.godot/`. Without it each command opens the project again: 2.6 s for the generated project of 1000 scripts, about 7 s for tanks-of-freedom-ii (Performance).
   - First a probe: what the analysis lacks in a process started without `-e`, which loads the library without the copy.
   - Two `pet` commands at once without a service each start a headless editor, and they share `pet.out` and `pet.log` (`run_headless` in `src/pet/pet.cpp`). The service should make the second wait for the first or use it.
-- Builds for Godot 4.4 to 4.6, first in 0.4 (architecture §6.3). Compiled against their extension APIs, 7 of the 19 units that use godot-cpp fail on 4.4, and 4 on 4.5 and 4.6. Of the library for exported games, only `duplicate_deep` fails, on 4.4.
+- Builds for Godot 4.4 to 4.6, first in 0.3.1 (architecture §6.3). Compiled against their extension APIs, 7 of the 19 units that use godot-cpp fail on 4.4, and 4 on 4.5 and 4.6. Of the library for exported games, only `duplicate_deep` fails, on 4.4.
   - Fourteen interfaces are newer than 4.4. Three have an older equivalent: `ResourceUID.ensure_path` and `uid_to_path`, and the status of `StreamPeerSocket`.
   - Without one, from 4.5:
     - `duplicate_deep` of Array and Dictionary;
@@ -258,7 +271,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
     - Every engine error captures the backtraces of all languages (`core/error/error_macros.cpp:126`, `ed1daf0`). So a frame would save its position before each instruction that can call the engine. Lua saves it only before such instructions. CPython 3.11 and later save it at every instruction.
     - Under the debugger, breakpoints, stepping and the editor's break button need a call at each line (`core/debugger/engine_debugger.h:128-134`, `ed1daf0`). The debugger is on or off for the whole process. When it is off, the runtime would drop LINE as it loads the code.
     - The compiler could record each instruction's statement in the table. Such a table would also fix a wrong line. From the second pass on, an error in a `while` condition is reported at the body's last statement. GDScript does the same (`modules/gdscript/gdscript_compiler.cpp:1903`, `ed1daf0`).
-- Large projects, before teams bring real ones from 0.4. On the official 4.7.2 editor, headless, at `1ff8c92`:
+- Large projects, before teams bring real ones after 0.3.1. On the official 4.7.2 editor, headless, at `1ff8c92`:
   - a generated project of 1000 scripts, 300 scenes and 60 `.gd` files (`benchmarks/large.py`) opens in 2.6 s and builds in 7 to 9 s. Instances nest about 30 deep there, likely deeper than in real projects.
     - A pass holds each scene and resource it reads until it ends, so a file that several scenes share loads once (architecture §2.1). Before that, opening took 80 to 150 s and the build about 80 s.
     - Renaming a local takes 0.2 to 0.27 s. The script editor's check of a script on a node takes 3 to 4 ms unchanged and 0.22 to 0.32 s after a keystroke.
