@@ -24,6 +24,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - a class that stays in GDScript is typed as its engine class in the scene check, so a stored node or resource of it does not fit an export of that class. About 470; `stored_type` and `scene_node_type` want `members_known` (`src/compiler/checker_scenes.cpp`);
     - `%X` misses a unique name set on the root of an instanced scene. 190; the walk reads only the outer files' flags;
     - a scene that nothing references and lacks a node is an error, where spec §7.2 gives a warning. 156; see the warnings of §7.2 (Language);
+    - a class of another language named by its global name loads with the class that names it, as `preload()` does (`script_base` in `src/compiler/checker_calls.cpp`). Spec §11.1 now loads it where the name is evaluated. A GDScript file naming the migrated class back made it a preload cycle: 257 in 8 games;
     - `disconnect()` and `is_connected()` are checked as connections, so a bound handler fails on its arity. At least 21 of 53;
     - a built-in constructor's argument gets no expected type, as `PackedByteArray([])` (22). A literal whose written type failed also asks for a declared type (about 37);
   - rewrites with a determined meaning, from the same reading:
@@ -34,7 +35,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - a signal declared without parameters takes those of its emits, when every emit is seen and passes the same number. About 78% of 278 arity errors at `emit`;
     - a `preload` that closes a cycle in an instance initializer or a function body becomes `load()`. 3;
   - waiting for the owner, from the same reading:
-    - a class of another language named in a migrated class loads as that class loads, as `preload()` does (`script_base` in `src/compiler/checker_calls.cpp`). With a GDScript file that names the migrated class back, that is a preload cycle, though spec §7.6 lists no such edge. 257 in 8 games;
     - a node whose engine class is more derived than its script's base, as comedot's `Entity` on a `CharacterBody2D` (about 15);
     - writing the values GDScript converts back into the scene or resource (11), and a signal's written parameters that every emit contradicts.
   - Not in it: the rules between the two languages in a partial migration, such as a staying class's enums read as `Dictionary`.
