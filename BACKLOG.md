@@ -34,9 +34,9 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - `x == null` on a built-in value, `d.get(k) is T` as `d.get(k, null) is T`, a float index as `int(x)`, `$X` guarded by `has_node()` as `get_node_or_null()`, and `Callable(obj, "m")` as `obj.m`;
     - a signal declared without parameters takes those of its emits, when every emit is seen and passes the same number. About 78% of 278 arity errors at `emit`;
     - a `preload` that closes a cycle in an instance initializer or a function body becomes `load()`. 3;
-  - waiting for the owner, from the same reading:
-    - a node whose engine class is more derived than its script's base, as comedot's `Entity` on a `CharacterBody2D` (about 15);
-    - writing the values GDScript converts back into the scene or resource (11), and a signal's written parameters that every emit contradicts.
+  - left as errors for a person, from the same reading:
+    - a stored value that GDScript converts as it sets it (11). The tool would have to write it into the scene or resource;
+    - a signal's written parameters that every emit contradicts. More often than not that is a defect of the original.
   - Not in it: the rules between the two languages in a partial migration, such as a staying class's enums read as `Dictionary`.
 - Accepted when a rerun of migration-v2 with 0.3.1 leaves fewer errors per 100 lines and in each cause, with no new internal error and a round trip no worse. Every supported engine version passes the tests or states what it cannot do.
 
@@ -372,6 +372,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 
 ## Open questions
 
+- Whether a node's static type from the scenes also carries its engine class when that is more derived than its script's base. comedot puts `Entity`, a `Node2D` class, on `CharacterBody2D` roots, so such a node fits neither a `CharacterBody2D` export nor `$X` as one: about 15 errors in corpus v2. It would change a rule, so 0.3.1 leaves it.
 - Whether a field can choose to encode `None` as a key with `null` (spec §10.1). Now a `T?` field leaves its key out, which serves readers that test `has()`. tanks-of-freedom-ii has both conventions in one dictionary: it writes `"type": null` and reads `trigger_definition['type'] == null`, while it tests `has('one_off')` (`scenes/map_editor/story/triggers/triggers.gd:45-50`, `scenes/board/logic/scripting.gd:43, 54`). A GDScript build of the game would fail on the missing key in a debug build (engine facts). Decide it when the game's data layer is written as structs (Tests).
 - Whether a write by name is evidence for a member's type in a migration, as a call by name is for a parameter's (architecture §6.6). Now it is none. tanks-of-freedom-ii writes `outcome.board = self.board` to what `templates[name].new()` gives (`scenes/board/logic/scripting.gd:33-38`), so `board` stays `Variant` in two base classes, and about 140 uses of it are errors. About 18 members stay so. Nothing runs differently for it. The write is a compile error once migrated, as any access of a `Variant` is. Once a person types the receiver, a value that does not fit the member is an error at the write. Counting it would match members by name alone, while a call also has its number of arguments. The owner keeps it as it is. Decide it when the game is finished by hand (Tests), by the declarations it would save.
 - Whether a migration can write the conversion of a `Variant` read into a typed place, as `var player_max_health: int = init_message["player_max_health"]`. Ring has 12 such places (`breakout/scenes/managers/breakout_manager.gd:124-155`), tanks-of-freedom-ii about 100. GDScript converts there by its strict table and fails otherwise, in a debug build (`modules/gdscript/gdscript_vm.cpp:1425-1448`, `core/variant/variant.cpp:532`, `ed1daf0`). Neither `int(v)` nor `int.try_from(v).unwrap()` converts as that table does, so the error stays for a person.
