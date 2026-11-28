@@ -1,4 +1,5 @@
-"""Engine tests: run the test project headless with a Godot 4.7 editor binary.
+"""Engine tests: run the test project headless with a Godot editor binary,
+4.7 or later, or 4.4 to 4.6 with the build for it (scons api_version=4.6).
 
 Usage:
     scons target=editor
@@ -46,17 +47,21 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 PROJECT = HERE / "project"
-BUILD_STAMP = PROJECT / ".godot" / "petrichor_build_stamp"
+# The engine's minor version. The test project has the build for the default
+# one; an older engine's is under build/ (SConstruct).
+DEFAULT_ENGINE = ENGINE = "4.7"
+# Within the test project.
+BUILD_STAMP = Path(".godot", "petrichor_build_stamp")
 FPS_UPSTREAM = ROOT / "thirdparty" / "starter-kit-fps"
 FPS_MIGRATED = HERE / "fps"
 RING_UPSTREAM = ROOT / "thirdparty" / "ring"
 RING_MIGRATED = HERE / "ring"
 DECK_UPSTREAM = ROOT / "thirdparty" / "deck_builder_tutorial"
 DECK_MIGRATED = HERE / "deck"
-HOT_RELOAD = PROJECT / "language" / "hot_reload"
-HOT_RELOAD_BYTECODE = PROJECT / ".godot" / "petrichor" / "language" / "hot_reload"
-STALE = PROJECT / "language" / "stale"
-STALE_BYTECODE = PROJECT / ".godot" / "petrichor" / "language" / "stale"
+HOT_RELOAD = Path("language", "hot_reload")
+HOT_RELOAD_BYTECODE = Path(".godot", "petrichor", "language", "hot_reload")
+STALE = Path("language", "stale")
+STALE_BYTECODE = Path(".godot", "petrichor", "language", "stale")
 LIVE_SCRIPT = "res://language/hot_reload/v1.pet"
 
 GAME_OUTPUT = [
@@ -290,7 +295,7 @@ def run_hot_reload(godot):
     it at the end of the idle poll that reads the message
     (remote_debugger.cpp:663-719). A message of the test's own follows, which
     tells the scene that the reload has been handled."""
-    live = (HOT_RELOAD / "v1.pet", HOT_RELOAD_BYTECODE / "v1.petc")
+    live = (PROJECT / HOT_RELOAD / "v1.pet", PROJECT / HOT_RELOAD_BYTECODE / "v1.petc")
     originals = snapshot_files(live)
     with socket.create_server(("127.0.0.1", 0)) as server:
         server.settimeout(TIMEOUT)
@@ -312,11 +317,11 @@ def run_hot_reload(godot):
                 for version in (2, 3, 4):
                     if not running.wait_for(f"hot reload: waiting for version {version}".encode()):
                         break
-                    shutil.copy(HOT_RELOAD / f"v{version}.pet", live[0])
+                    shutil.copy(PROJECT / HOT_RELOAD / f"v{version}.pet", live[0])
                     # Version 4 keeps the bytecode of version 3, as when the editor could
                     # not compile it against the files: after a refusal the game reads none.
                     if version < 4:
-                        shutil.copy(HOT_RELOAD_BYTECODE / f"v{version}.petc", live[1])
+                        shutil.copy(PROJECT / HOT_RELOAD_BYTECODE / f"v{version}.petc", live[1])
                     send_editor_message(connection, "reload_scripts", [LIVE_SCRIPT])
                     send_editor_message(connection, "hot_reload_test:reloaded", [])
                 return running.finish()
@@ -335,11 +340,11 @@ def run_stale_bytecode(godot):
     code, output = run(godot, "--path", str(PROJECT), "res://language/stale/stale_test.tscn")
     expect_run("stale bytecode: as built", code, output, ["stale: 2", "stale member: true static: true", "stale inheritance: valid: 1", "stale layout: valid: 1"])
     replaced = ("callee", "inherit_base", "layout_base")
-    originals = snapshot_files(path for name in replaced for path in (STALE / f"{name}.pet", STALE_BYTECODE / f"{name}.petc"))
+    originals = snapshot_files(path for name in replaced for path in (PROJECT / STALE / f"{name}.pet", PROJECT / STALE_BYTECODE / f"{name}.petc"))
     try:
         for name in replaced:
-            shutil.copy(STALE / f"{name}_changed.pet", STALE / f"{name}.pet")
-            shutil.copy(STALE_BYTECODE / f"{name}_changed.petc", STALE_BYTECODE / f"{name}.petc")
+            shutil.copy(PROJECT / STALE / f"{name}_changed.pet", PROJECT / STALE / f"{name}.pet")
+            shutil.copy(PROJECT / STALE_BYTECODE / f"{name}_changed.petc", PROJECT / STALE_BYTECODE / f"{name}.petc")
         code, output = run(godot, "--path", str(PROJECT), "res://language/stale/stale_test.tscn")
     finally:
         restore_files(originals)
@@ -360,6 +365,147 @@ def drain(connection):
             pass
     except OSError:
         pass
+
+
+# What the tests write that an engine before a version lacks, and what they
+# write there instead: (the version, file, text, text before it), in the
+# copies of the test project and the migrated games.
+BEFORE = [
+    ("4.7", "language/constant_check.pet", "INT64_MIN]", "-9223372036854775807 - 1]"),
+    ("4.7", "language/language_test.gd", "INT64_MIN]", "-9223372036854775807 - 1]"),
+    # Each engine's marks of what is never null (BACKLOG.md).
+    ("4.7", "language/values_check.pet", "get_tree().root.name", "get_tree().root.unwrap().name"),
+    ("4.7", "objects/player.pet", "get_tree().root.add_child(", "get_tree().root.unwrap().add_child("),
+    # GDScript's @export_multiline takes a hint from 4.6.
+    ("4.6", "language/annotation_check.pet", '@export_multiline("Hint")', "@export_multiline"),
+    ("4.6", "language/annotation_reference.gd", '@export_multiline("Hint")', "@export_multiline"),
+    ("4.5", "language/annotation_check.pet", "@export_file_path pub", "@export_file pub"),
+    ("4.5", "language/annotation_reference.gd", "@export_file_path var", "@export_file var"),
+    ("4.5", "language/constant_check.pet", "PROPERTY_HINT_FILE_PATH", "PROPERTY_HINT_FILE"),
+    ("4.5", "language/language_test.gd", "PROPERTY_HINT_FILE_PATH", "PROPERTY_HINT_FILE"),
+    ("4.5", "language/container_check.pet", "resources.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)", "resources.duplicate(true)"),
+    ("4.5", "language/language_test.gd", '"true true [1] false"', '"true true [1] true"'),
+    # GDScript exports a Variant from 4.5.
+    ("4.5", "language/annotation_check.pet", "@export pub var anything: Variant", "pub var anything: Variant"),
+    ("4.5", "language/annotation_reference.gd", "@export var anything: Variant", "var anything: Variant"),
+    # Logger is from 4.5 (ERROR_LOG_BEFORE_LOGGER).
+    ("4.5", "language/language_test.gd", "OS.add_logger(", "ErrorLog.add_logger("),
+    ("4.5", "language/language_test.gd", "OS.remove_logger(", "ErrorLog.remove_logger("),
+    ("4.5", "addons/petrichor_checks/plugin.gd", "OS.add_logger(", "ErrorLog.add_logger("),
+    ("4.5", "addons/petrichor_checks/plugin.gd", "OS.remove_logger(", "ErrorLog.remove_logger("),
+    ("4.5", "addons/petrichor_checks/plugin.gd", " extends Logger:", " extends RefCounted:"),
+    ("4.5", "addons/petrichor_checks/plugin.gd", "Array[ScriptBacktrace]", "Array"),
+    ("4.5", "addons/petrichor_checks/plugin.gd", "error_type == ERROR_TYPE_WARNING", "error_type == 2"),
+    # Godot 4.4 reports the override twice.
+    ("4.5", "addons/petrichor_checks/plugin.gd", '["editor_inherit_child.pet:3: The override widens its base return type."]', '["editor_inherit_child.pet:3: The override widens its base return type.", "editor_inherit_child.pet:3: The override widens its base return type."]'),
+    # The engine's texts before 4.5 (core/io/resource_loader.cpp:344,
+    # modules/gdscript/gdscript_warning.cpp:120; 4.4.1-stable).
+    ("4.5", "language/language_test.gd", "Failed loading resource: res://language/missing.tres.", "Failed loading resource: res://language/missing.tres. Make sure resources have been imported by opening the project in the editor at least once."),
+    ("4.5", "language/language_test.gd", "keyword is unnecessary because", "keyword not needed in this case, because"),
+]
+
+# Before 4.5 the checks cannot read the engine's errors, as there is no
+# Logger: each check takes those it expects as reported, and expect_run()
+# finds each in the output, and no other.
+ERROR_LOG_BEFORE_LOGGER = '''@tool
+extends RefCounted
+
+
+static func add_logger(_logger: Object) -> void:
+	pass
+
+
+static func remove_logger(_logger: Object) -> void:
+	pass
+
+
+func compare(expected: Array[String], prefix: String) -> String:
+	var where := RegEx.create_from_string("^[^:]+:\\\\d+: ")
+	for error in expected:
+		var found := where.search(error)
+		print(prefix, ": expected error: ", error.substr(found.get_end()) if found else error)
+	return ""
+'''
+
+
+# Checks of what an engine has from a version, which fail before it; one that
+# passes there fails, so that the list stays current. The project service
+# knows which scenes and scripts Godot has unsaved from 4.7 (BACKLOG.md).
+NEEDS = {
+    "4.7": [
+        "lsp: a file changed on disk while Godot's tab of it is unsaved is told once to every session, and listed",
+        "lsp: a refactoring of a script whose unsaved tab conflicts with its file is refused as a conflict",
+        "lsp: a file deleted on disk while Godot's tab of it is unsaved is a conflict",
+        "lsp: a rename that must save an open scene which changed on disk while unsaved is refused",
+        "lsp: a resource whose sub-resource Godot edited, changed on disk, is told that the file replaced the edit",
+        "lsp: a conflict ends once its file is again as Godot saw it",
+    ],
+    # Before 4.6 a uid that the cache lacks is an error, also before the
+    # cache is read (core/io/resource_uid.cpp:202; 4.5.2-stable).
+    "4.6": ["pet migrate: the service reports no errors"],
+    # GDScript has @abstract from 4.5, which the conversion back writes. With
+    # 4.4, the game does not stay at the breakpoint for the evaluation, after
+    # it warns of the message set_ignore_error_breaks, from 4.5.
+    "4.5": [
+        "reverse: the scripts convert back, and GDScript and the .pet files that stay load them",
+        re.compile(r"reverse: the \d+ script\(s\) converted back give the \d+ results they gave"),
+        "debugger evaluate",
+    ],
+}
+
+
+def older(version, than):
+    return tuple(map(int, version.split("."))) < tuple(map(int, than.split(".")))
+
+
+def needed(name):
+    """The version that the check `name` needs, when ENGINE is older."""
+    return next((version for version, names in NEEDS.items() if older(ENGINE, version) and any(each.match(name) if isinstance(each, re.Pattern) else name.startswith(each) for each in names)), None)
+
+
+def for_engine(root):
+    if older(ENGINE, "4.5") and (root / "error_log.gd").is_file():
+        (root / "error_log.gd").write_text(ERROR_LOG_BEFORE_LOGGER, encoding="utf-8")
+    for version, file, text, before in BEFORE:
+        path = root / file
+        if older(ENGINE, version) and path.is_file():
+            path.write_bytes(path.read_bytes().replace(text.encode(), before.encode()))
+
+
+def use_engine_build():
+    """The groups of the test project run on a copy of it with the build for
+    ENGINE (SConstruct), as the tracked one has the default build and names
+    its version as the least it loads in."""
+    global PROJECT
+    build = ROOT / "build" / f"godot-{ENGINE}"
+    if not (build / "bin").is_dir():
+        sys.exit(f"{build / 'bin'} is missing. Build it with: scons api_version={ENGINE}")
+    PROJECT = build / "project"
+    # Its import and bytecode stay, as in the test project. A check may have
+    # left a read-only file.
+    def writable(function, path, _):
+        os.chmod(path, 0o666)
+        function(path)
+
+    if PROJECT.is_dir():
+        for path in PROJECT.iterdir():
+            if path.name != ".godot":
+                shutil.rmtree(path, onerror=writable) if path.is_dir() else path.unlink()
+    shutil.copytree(HERE / "project", PROJECT, ignore=shutil.ignore_patterns(".godot", "bin", "editor_check_*"), dirs_exist_ok=True)
+    shutil.copytree(build / "bin", PROJECT / "bin")
+    # Before 4.6 the editor takes its language from its settings, not from
+    # --language (editor/settings/editor_settings.cpp:431, 1324-1332;
+    # 4.5.2-stable), so the runs, which read English texts, take settings of
+    # their own.
+    if older(ENGINE, "4.6"):
+        config = build / "config"
+        settings = config / ("Godot" if sys.platform == "win32" else "godot") / f"editor_settings-{ENGINE}.tres"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\ninterface/editor/editor_language = "en"\n', encoding="utf-8")
+        os.environ["APPDATA" if sys.platform == "win32" else "XDG_CONFIG_HOME"] = str(config)
+    extension = PROJECT / "petrichor.gdextension"
+    extension.write_text(re.sub(r'(?m)^compatibility_minimum = ".*"$', f'compatibility_minimum = "{ENGINE}"', extension.read_text(encoding="utf-8")), encoding="utf-8")
+    for_engine(PROJECT)
 
 
 def import_project(godot, project):
@@ -504,6 +650,12 @@ def say(text):
 
 
 def expect(name, ok, output=""):
+    version = needed(name)
+    if version and not ok:
+        say(f"known   {name} (needs Godot {version})")
+        return
+    if version:
+        ok, name = False, f"{name}: passes, though listed as needing Godot {version}"
     say(("ok      " if ok else "FAILED  ") + name)
     if not ok:
         failures.append(name)
@@ -578,6 +730,10 @@ def main():
     def wanted(group):
         return not only or group in only
 
+    global ENGINE
+    ENGINE = ".".join(subprocess.run([godot, "--version"], capture_output=True, text=True, timeout=TIMEOUT).stdout.split(".")[:2])
+    if older(ENGINE, DEFAULT_ENGINE):
+        use_engine_build()
     editor_library = PROJECT / host_library("editor")
     if not editor_library.is_file():
         sys.exit(f"{editor_library} is missing. Build it with: scons")
@@ -609,7 +765,7 @@ def main():
         # explains.
         if not (PROJECT / ".godot").is_dir():
             import_project(godot, PROJECT)
-        BUILD_STAMP.unlink(missing_ok=True)
+        (PROJECT / BUILD_STAMP).unlink(missing_ok=True)
         code, output = run(godot, "-e", "--path", str(PROJECT), "--", "--petrichor-build")
         build_ok = expect_run("build", code, output)
         compiled = ", 0 with errors" in output
@@ -617,7 +773,7 @@ def main():
         if build_ok and compiled:
             stamp = project_build_stamp(godot)
             if stamp is not None:
-                BUILD_STAMP.write_text(stamp + "\n", encoding="utf-8")
+                (PROJECT / BUILD_STAMP).write_text(stamp + "\n", encoding="utf-8")
 
     if wanted("game"):
         code, output = run(godot, "--path", str(PROJECT))
@@ -744,6 +900,7 @@ def run_migration_group(godot, name, prepare, migrated_scripts, check_format, *s
         shutil.copytree(original, migrated)
         (migrated / ".godot" / "global_script_class_cache.cfg").unlink()
         migrate(migrated, migrated_scripts)
+        for_engine(migrated)
         # Spec §13.2: the migrated game is built and run formatted; the
         # scripts as the migration left them are not. A byte order mark is
         # no text, and stays.
@@ -2370,7 +2527,7 @@ def run_export_groups(godot):
         presets = unassigned / "export_presets.cfg"
         web = len(re.findall(r"^\[preset\.\d+\]$", presets.read_text(encoding="utf-8"), flags=re.M))
         with open(presets, "a", encoding="utf-8") as file:
-            file.write(f'\n[preset.{web}]\n\nname="Web"\nplatform="Web"\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\n\n[preset.{web}.options]\n\nvariant/extensions_support=false\n')
+            file.write(f'\n[preset.{web}]\n\nname="Web"\nplatform="Web"\nrunnable=false\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\n\n[preset.{web}.options]\n\nvariant/extensions_support=false\n')
         code, output = run(godot, "--path", str(unassigned), "--export-pack", "Web", str(tmp / "web.pck"))
         expect("export: a target without a library is an export error", "res://petrichor.gdextension has no library for a release export to Web wasm32. The exported game cannot load Petrichor, so its .pet scripts will not run." in output and lacks_library(output) == (True, True), output)
         expect("export: a Web export without extension support is an export error", 'This Web export has "Extensions Support" turned off.' in output, output)
@@ -2474,7 +2631,7 @@ def project_build_stamp(godot):
 def project_bytecode_current(godot):
     """Whether PROJECT and its compiled bytecode match the last clean build."""
     try:
-        recorded = BUILD_STAMP.read_text(encoding="utf-8").strip()
+        recorded = (PROJECT / BUILD_STAMP).read_text(encoding="utf-8").strip()
     except OSError:
         return False
     return bool(recorded) and project_build_stamp(godot) == recorded
@@ -2490,7 +2647,7 @@ def library_current(target):
     scons = shutil.which("scons")
     if scons is None:
         return False
-    output = subprocess.run([scons, f"target={target}", "-n", "--debug=explain"], cwd=ROOT, capture_output=True).stdout
+    output = subprocess.run([scons, f"target={target}", f"api_version={ENGINE}", "-n", "--debug=explain"], cwd=ROOT, capture_output=True).stdout
     return b"scons: done building targets." in output and not re.search(rb"building `|is being rebuilt", output)
 
 

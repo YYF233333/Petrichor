@@ -116,7 +116,11 @@ func _hold() -> void:
 				get_undo_redo().add_do_property(root, "editor_description", "unsaved")
 				get_undo_redo().add_undo_property(root, "editor_description", root.editor_description)
 				get_undo_redo().commit_action()
-			print("lsp dirty: ", EditorInterface.get_script_editor().get_unsaved_files(), EditorInterface.get_unsaved_scenes())
+			# Godot tells them from 4.7.
+			if EditorInterface.has_method("get_unsaved_scenes"):
+				print("lsp dirty: ", EditorInterface.get_script_editor().call("get_unsaved_files"), EditorInterface.call("get_unsaved_scenes"))
+			else:
+				print("lsp dirty: ", null, null)
 		if FileAccess.file_exists("res://call"):
 			var called: Array = JSON.parse_string(FileAccess.get_file_as_string("res://call"))
 			DirAccess.remove_absolute("res://call")

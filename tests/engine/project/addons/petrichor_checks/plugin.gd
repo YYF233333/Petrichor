@@ -9,6 +9,10 @@ extends EditorPlugin
 const ErrorLog := preload("res://error_log.gd")
 
 var failures := 0
+# Godot tells which scenes and scripts have unsaved changes from 4.7
+# (BACKLOG.md), and binds what the checks of refactorings and quick fixes
+# close and save tabs with. Before, those checks are left out.
+var godot_4_7: bool = Engine.get_version_info().minor >= 7
 var errors := ErrorLog.new()
 
 
@@ -55,25 +59,30 @@ func _run() -> void:
 	await _check_scene_marks()
 	_check_lookup()
 	_check_completion()
-	_check_highlighting()
+	# Godot 4.4 makes each tab's highlighter of the base class (engine facts).
+	if Engine.get_version_info().minor >= 5:
+		_check_highlighting()
 	await _check_members_overview()
 	await _check_documentation()
 	await _check_script_dialog()
 	_check_autoload_by_uid()
-	await _check_rename()
-	await _check_rename_tab_history()
-	await _check_rename_open_scenes()
-	await _check_rename_transaction()
-	await _check_rename_loaded()
-	await _check_rename_unsaveable()
-	await _check_rename_unseen()
-	await _check_embedded_scene()
-	await _check_quick_fixes()
-	await _check_unsaved_texts()
-	await _check_stale_reference()
-	await _check_shown_again()
-	await _check_node_moves()
-	_check_unsaved_export()
+	if godot_4_7:
+		await _check_rename()
+		await _check_rename_tab_history()
+		await _check_rename_open_scenes()
+		await _check_rename_transaction()
+		await _check_rename_loaded()
+		await _check_rename_unsaveable()
+		await _check_rename_unseen()
+		await _check_embedded_scene()
+		await _check_quick_fixes()
+		await _check_unsaved_texts()
+		await _check_stale_reference()
+		await _check_shown_again()
+		await _check_node_moves()
+		_check_unsaved_export()
+	else:
+		print("editor check: the refactorings and quick fixes are left out, as they need Godot 4.7")
 
 	print("editor check: %d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
@@ -419,7 +428,8 @@ func _check_scene_marks() -> void:
 	undo_redo.add_undo_method(root, "remove_child", label)
 	undo_redo.commit_action()
 	await marks.timeout
-	_check(root.call("_get_configuration_warnings").is_empty(), "the mark goes once the scene has the node, before it is saved")
+	if godot_4_7:
+		_check(root.call("_get_configuration_warnings").is_empty(), "the mark goes once the scene has the node, before it is saved")
 
 	# Saved within the second the scene was written, which its modification
 	# time does not tell apart.
@@ -430,7 +440,7 @@ func _check_scene_marks() -> void:
 	_check_errors(['Parameter "t" is null.'], "saving the scene reports only its missing thumbnail")
 	_check(root.call("_get_configuration_warnings").is_empty() and not _dock_tooltips(root).contains(mark), "the scene dock no longer shows it once the scene is saved")
 
-	EditorInterface.close_scene()
+	_close_scene()
 	for file in [scene_path, script_path, script_path + ".uid", "res://.godot/petrichor/editor_marks.petc"]:
 		DirAccess.remove_absolute(file)
 
@@ -634,7 +644,7 @@ func _check_script_dialog() -> void:
 	dialog.get_ok_button().pressed.emit()
 	var script: Script = load(script_path)
 	_check(FileAccess.get_file_as_string(script_path) == "extends Node2D\n" and script.get_class() == "PetScript" and player.get_script() == script, "the file has the language's template, loads as its script, and the node has it")
-	EditorInterface.close_scene()
+	_close_scene()
 	for file in [scene_path, script_path, script_path + ".uid", "res://.godot/petrichor/player.petc"]:
 		DirAccess.remove_absolute(file)
 
@@ -645,7 +655,7 @@ func _check_script_dialog() -> void:
 func _check_autoload_by_uid() -> void:
 	var path := "res://editor_autoload.pet"
 	_write(path, "extends Node\n\nfunc f() -> String:\n\treturn EditorAutoload.greet()\n")
-	ProjectSettings.set_setting("autoload/EditorAutoload", "*" + ResourceUID.path_to_uid("res://main.tscn"))
+	ProjectSettings.set_setting("autoload/EditorAutoload", "*" + ResourceUID.id_to_text(ResourceLoader.get_resource_uid("res://main.tscn")))
 	_check(_compiles(ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE), path), "an autoload added by its uid has the class of its scene's root")
 	ProjectSettings.set_setting("autoload/EditorAutoload", null)
 	for file in [path, path + ".uid", "res://.godot/petrichor/editor_autoload.petc"]:
@@ -692,10 +702,10 @@ func _check_rename() -> void:
 
 	_rename(code, 2, 17, "health")
 	var refused := _references_tree().get_root().get_child(0).get_text(0) if _references_tree().get_root().get_child_count() > 0 else ""
-	_check(refused.begins_with(unit) and code.text == text and FileAccess.get_file_as_string(scene) == scene_text and EditorInterface.get_unsaved_scenes().has(scene), "a rename that cannot be made shows why and changes nothing: " + refused)
+	_check(refused.begins_with(unit) and code.text == text and FileAccess.get_file_as_string(scene) == scene_text and EditorInterface.call("get_unsaved_scenes").has(scene), "a rename that cannot be made shows why and changes nothing: " + refused)
 
 	_rename(code, 6, 7, "total")
-	_check(code.text == text.replace("count", "total") and global.get_history_count() == actions and FileAccess.get_file_as_string(unit) == text and script_editor.get_unsaved_files().has(unit), "a local is renamed in its script, outside the editor's history, unsaved")
+	_check(code.text == text.replace("count", "total") and global.get_history_count() == actions and FileAccess.get_file_as_string(unit) == text and script_editor.call("get_unsaved_files").has(unit), "a local is renamed in its script, outside the editor's history, unsaved")
 	code.undo()
 	_check(code.text == text, "one undo in the script restores it")
 
@@ -719,8 +729,8 @@ func _check_rename() -> void:
 	var renamed := kept.replace("stride", "pace")
 	var side_renamed := side_kept.replace("stride", "pace")
 	var user_renamed := user_text.replace("stride", "pace").to_utf8_buffer()
-	_check(code.text == renamed and side_code.text == side_renamed and FileAccess.get_file_as_string(scene).contains("\npace = 7\n") and not EditorInterface.get_unsaved_scenes().has(scene), "a member is renamed in the open scripts and in the open scene, with its unsaved change")
-	var unsaved := script_editor.get_unsaved_files()
+	_check(code.text == renamed and side_code.text == side_renamed and FileAccess.get_file_as_string(scene).contains("\npace = 7\n") and not EditorInterface.call("get_unsaved_scenes").has(scene), "a member is renamed in the open scripts and in the open scene, with its unsaved change")
+	var unsaved: PackedStringArray = script_editor.call("get_unsaved_files")
 	_check(FileAccess.get_file_as_string(unit) == renamed and FileAccess.get_file_as_string(side) == side_renamed and FileAccess.get_file_as_bytes(user) == user_renamed and not unsaved.has(unit) and not unsaved.has(side), "the scripts are written, a closed one with its byte order mark and line breaks, and the tabs are saved: %s" % [unsaved])
 	_check(loaded_user.source_code.contains("unit.pace"), "a loaded script takes its new text")
 	var bytecode := "res://.godot/petrichor/" + user.trim_prefix("res://") + "c"
@@ -737,7 +747,7 @@ func _check_rename() -> void:
 	var other := dir + "/other.tscn"
 	_write(other, '[gd_scene format=3]\n\n[node name="Other" type="Node"]\n')
 	EditorInterface.open_scene_from_path(other)
-	EditorInterface.close_scene()
+	_close_scene()
 	await get_tree().process_frame
 	EditorInterface.edit_script(load(unit))
 	await _press(code, "ui_undo")
@@ -768,7 +778,7 @@ func _check_rename() -> void:
 	_check(code.text == text, "the open script's own history is kept through it, the edit before the rename too")
 	_check_errors([], "renaming reports nothing")
 
-	EditorInterface.close_scene()
+	_close_scene()
 	for file in [unit, user, side]:
 		script_editor.close_file(file)
 	for file in DirAccess.get_files_at(dir):
@@ -795,7 +805,7 @@ func _check_rename_tab_history() -> void:
 	var weapon_code: CodeEdit = script_editor.get_current_editor().get_base_editor()
 	var noted := "# note\n" + player_text
 	var files := func() -> Array: return [FileAccess.get_file_as_string(weapon), FileAccess.get_file_as_string(player)]
-	var unsaved := func() -> Array: return [weapon, player].filter(func(path): return script_editor.get_unsaved_files().has(path))
+	var unsaved := func() -> Array: return [weapon, player].filter(func(path): return script_editor.call("get_unsaved_files").has(path))
 	# This file has the name in its texts, which the rename previews as candidates.
 	var rename := func() -> void:
 		_rename(weapon_code, 2, 9, "aim_jitter")
@@ -927,8 +937,8 @@ func _check_rename_open_scenes() -> void:
 	apply.pressed.emit()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var holders := EditorInterface.get_open_scene_roots().filter(func(r): return r.scene_file_path == holder)
-	_check(FileAccess.get_file_as_string(scene).contains("\npace = 5\n") and not EditorInterface.get_unsaved_scenes().has(holder) and FileAccess.get_file_as_string(holder).contains("Kept") and holders.size() == 1 and holders[0].get_instance_id() != holder_id, "an open scene instancing a rewritten one is saved first and reloaded")
+	var holders: Array = EditorInterface.call("get_open_scene_roots").filter(func(r): return r.scene_file_path == holder)
+	_check(FileAccess.get_file_as_string(scene).contains("\npace = 5\n") and not EditorInterface.call("get_unsaved_scenes").has(holder) and FileAccess.get_file_as_string(holder).contains("Kept") and holders.size() == 1 and holders[0].get_instance_id() != holder_id, "an open scene instancing a rewritten one is saved first and reloaded")
 	_check(unnamed.scene_file_path.is_empty() and EditorInterface.get_edited_scene_root() == unnamed, "the tab shown before, a scene without a path, shows again")
 	var instance := (load(scene) as PackedScene).instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
 	unnamed.add_child(instance)
@@ -938,9 +948,9 @@ func _check_rename_open_scenes() -> void:
 	var refused := _references_tree().get_root().get_child(0).get_text(0) if _references_tree().get_root().get_child_count() > 0 else ""
 	_check(refused.begins_with(unit + ": An open scene that has no file yet") and code.text == renamed, "a rename is refused while a scene without a file places the script: " + refused)
 	instance.free()
-	EditorInterface.close_scene()
+	_close_scene()
 	EditorInterface.open_scene_from_path(holder)
-	EditorInterface.close_scene()
+	_close_scene()
 	code.undo()
 	EditorInterface.get_script_editor().close_file(unit)
 	for file in DirAccess.get_files_at(dir):
@@ -1019,7 +1029,7 @@ func _check_rename_unsaveable() -> void:
 	apply.pressed.emit()
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_check(code.text == text and FileAccess.get_file_as_string(scene) == scene_text and EditorInterface.get_unsaved_scenes().has(holder) and EditorInterface.get_edited_scene_root() == holder_root and holder_root.editor_description == "Kept", "a rename that cannot save an open scene first changes nothing, and the scene keeps its change")
+	_check(code.text == text and FileAccess.get_file_as_string(scene) == scene_text and EditorInterface.call("get_unsaved_scenes").has(holder) and EditorInterface.get_edited_scene_root() == holder_root and holder_root.editor_description == "Kept", "a rename that cannot save an open scene first changes nothing, and the scene keeps its change")
 	_check_errors(["Cannot save file '%s'." % holder], "it reports the scene")
 	# The editor's dialog that the scene was not saved, which takes the focus.
 	for dialog: AcceptDialog in get_tree().root.find_children("*", "AcceptDialog", true, false):
@@ -1029,7 +1039,7 @@ func _check_rename_unsaveable() -> void:
 	FileAccess.set_read_only_attribute(holder, false)
 	FileAccess.set_unix_permissions(holder, mode)
 	undo_redo.get_history_undo_redo(undo_redo.get_object_history_id(holder_root)).undo()
-	EditorInterface.close_scene()
+	_close_scene()
 	EditorInterface.get_script_editor().close_file(unit)
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))
@@ -1077,7 +1087,7 @@ func _check_rename_loaded() -> void:
 	var value = load(blaster).get("shot_spread")
 	EditorInterface.save_scene()
 	_check(value == 1.0 and FileAccess.get_file_as_string(blaster).contains("\nshot_spread = 1.0\n") and FileAccess.get_file_as_string(weapon).contains("shot_spread"), "a loaded resource holds its value under the new name, which saving keeps: %s %s" % [value, FileAccess.get_file_as_string(blaster).c_escape()])
-	EditorInterface.close_scene()
+	_close_scene()
 	EditorInterface.get_script_editor().close_file(user)
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))
@@ -1118,7 +1128,7 @@ func _check_rename_transaction() -> void:
 	var apply: Button = _references_tree().get_parent().find_children("*", "Button", true, false).filter(func(b): return b.text == "Apply")[0]
 	apply.pressed.emit()
 	var unchanged := FileAccess.get_file_as_string(scenes[0]) == scene_text and FileAccess.get_file_as_string(unit) == text and FileAccess.get_file_as_string(user) == user_text
-	_check(unchanged and code.text == text and not EditorInterface.get_script_editor().get_unsaved_files().has(unit), "a rename that cannot write one file changes no file and no tab")
+	_check(unchanged and code.text == text and not EditorInterface.get_script_editor().call("get_unsaved_files").has(unit), "a rename that cannot write one file changes no file and no tab")
 	_check_errors(["Cannot write %s." % scenes[1]], "it reports the file")
 	OS.set_use_file_access_save_and_swap(true)
 	FileAccess.set_read_only_attribute(scenes[1], false)
@@ -1320,7 +1330,7 @@ func _check_shown_again() -> void:
 	await get_tree().process_frame
 	_check(not _shown_errors().contains('has no node at "Label"'), "shown again after the scene gained the node, the tab no longer lists it")
 	undo_redo.get_history_undo_redo(undo_redo.get_object_history_id(root)).undo()
-	EditorInterface.close_scene()
+	_close_scene()
 	EditorInterface.get_script_editor().close_file(script_path)
 	for file in [script_path, script_path + ".uid", scene_path, "res://.godot/petrichor/editor_shown.petc"]:
 		DirAccess.remove_absolute(file)
@@ -1420,7 +1430,7 @@ func _check_node_moves() -> void:
 	await _scene_step(history.undo)
 	OS.remove_logger(printed)
 	_check_errors([], "moving nodes reports nothing")
-	EditorInterface.close_scene()
+	_close_scene()
 	for file in [root_script, gun_script]:
 		script_editor.close_file(file)
 	for file in DirAccess.get_files_at(dir):
@@ -1531,6 +1541,20 @@ func _find_item(item: TreeItem, node: Node) -> TreeItem:
 	return null
 
 
+# EditorInterface binds close_scene() from Godot 4.5; before, the scene stays
+# open.
+func _close_scene() -> void:
+	if EditorInterface.has_method("close_scene"):
+		EditorInterface.call("close_scene")
+
+
+# Script binds has_script_method() from Godot 4.7.
+func _has_script_method(script: Script, method: StringName) -> bool:
+	if script.has_method("has_script_method"):
+		return script.call("has_script_method", method)
+	return script.get_script_method_list().any(func(m): return m.name == method)
+
+
 func _check_inheritance_recovery() -> void:
 	var base_path := "res://editor_inherit_base.pet"
 	var child_path := "res://editor_inherit_child.pet"
@@ -1545,11 +1569,11 @@ func _check_inheritance_recovery() -> void:
 	node.set("own", 9)
 	base.source_code = valid.replace("-> int:", "-> String:").replace("return 1", 'return "bad"')
 	_check(ResourceSaver.save(base, base_path) == OK, "saving a changed base recompiles its child")
-	_check(not child.has_script_method("read"), "incompatible override invalidates the child")
+	_check(not _has_script_method(child, "read"), "incompatible override invalidates the child")
 	_check_errors(["editor_inherit_child.pet:3: The override widens its base return type."], "the child reports the incompatible override")
 	base.source_code = valid
 	_check(ResourceSaver.save(base, base_path) == OK, "the repaired base saves")
-	_check(child.has_script_method("read") and node.get("speed") == 1 and node.get("own") == 9, "repairing only the base recovers the failed child and its placeholder")
+	_check(_has_script_method(child, "read") and node.get("speed") == 1 and node.get("own") == 9, "repairing only the base recovers the failed child and its placeholder")
 	_check_errors([], "recovering the child introduces no errors")
 	node.free()
 	for path in [base_path, child_path]:
