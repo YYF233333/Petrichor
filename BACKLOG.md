@@ -18,11 +18,25 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - defects: the five timeouts and the slow steps (Performance); the two forms the reverse refuses, the diagnostic without a class name, the dry run's positions and the first import's crash code (Editor);
   - rewrites with a determined meaning that the tool does not make yet:
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
-    - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. It becomes a subscript only where a missing key behaves the same;
+    - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. `d.key` becomes `d[&"key"]`, the same for reads, writes and missing keys: GDScript's dot inserts a StringName key (`core/variant/variant_setget.cpp:259-261, 290-296`, `ed1daf0`). Only where `key` is no member of `Dictionary` and the receiver is no staying class's enum;
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
-  - read first, then fix the defects among them:
-    - the largest templates left in `other`, about 300 each: scene-stored export values that do not fit, preload cycles, `%Name` leading out of the scene, and `as` on non-objects;
-    - samples of `rule` (1,656) and `signature` (467).
+  - defects found by reading samples of `other`, `rule` and `signature` (11-29), with their errors:
+    - a class that stays in GDScript is typed as its engine class in the scene check, so a stored node or resource of it does not fit an export of that class. About 470; `stored_type` and `scene_node_type` want `members_known` (`src/compiler/checker_scenes.cpp`);
+    - `%X` misses a unique name set on the root of an instanced scene. 190; the walk reads only the outer files' flags;
+    - a scene that nothing references and lacks a node is an error, where spec §7.2 gives a warning. 156; see the warnings of §7.2 (Language);
+    - `disconnect()` and `is_connected()` are checked as connections, so a bound handler fails on its arity. At least 21 of 53;
+    - a built-in constructor's argument gets no expected type, as `PackedByteArray([])` (22). A literal whose written type failed also asks for a declared type (about 37);
+  - rewrites with a determined meaning, from the same reading:
+    - `x as T` of a built-in `T` becomes `T(x)`, except typed containers and this language's enums. 222 of 254;
+    - an untyped `const` container gets `: Array` or `: Dictionary` (about 340), and so does a parameter defaulting to `[]` or `{}` (about 60);
+    - implicit built-in conversions at a written type are written out, about 95;
+    - `x == null` on a built-in value, `d.get(k) is T` as `d.get(k, null) is T`, a float index as `int(x)`, `$X` guarded by `has_node()` as `get_node_or_null()`, and `Callable(obj, "m")` as `obj.m`;
+    - a signal declared without parameters takes those of its emits, when every emit is seen and passes the same number. About 78% of 278 arity errors at `emit`;
+    - a `preload` that closes a cycle in an instance initializer or a function body becomes `load()`. 3;
+  - waiting for the owner, from the same reading:
+    - a class of another language named in a migrated class loads as that class loads, as `preload()` does (`script_base` in `src/compiler/checker_calls.cpp`). With a GDScript file that names the migrated class back, that is a preload cycle, though spec §7.6 lists no such edge. 257 in 8 games;
+    - a node whose engine class is more derived than its script's base, as comedot's `Entity` on a `CharacterBody2D` (about 15);
+    - writing the values GDScript converts back into the scene or resource (11), and a signal's written parameters that every emit contradicts.
   - Not in it: the rules between the two languages in a partial migration, such as a staying class's enums read as `Dictionary`.
 - Accepted when a rerun of migration-v2 with 0.3.1 leaves fewer errors per 100 lines and in each cause, with no new internal error and a round trip no worse. Every supported engine version passes the tests or states what it cannot do.
 
