@@ -85,6 +85,16 @@ bool Workspace::changed(const Stamp &p_stamp) const {
 	return p_stamp.revision == 0 || std::any_of(p_stamp.files.begin(), p_stamp.files.end(), [&](const std::string &p_file) { return version(p_file) > p_stamp.revision; });
 }
 
+std::vector<std::string> Workspace::scene_paths() const {
+	std::vector<std::string> paths = under.scene_paths();
+	for (const auto &[path, held] : scenes) {
+		if (std::find(paths.begin(), paths.end(), path) == paths.end()) {
+			paths.push_back(path);
+		}
+	}
+	return paths;
+}
+
 std::optional<Scene> Workspace::scene(const std::string &p_path) const {
 	const auto found = scenes.find(p_path);
 	return found == scenes.end() ? under.scene(p_path) : std::optional<Scene>(found->second);

@@ -336,8 +336,8 @@ func _check_instanced_scene_change() -> void:
 		DirAccess.remove_absolute(file)
 
 
-# A pass loads a file that two scenes share once, and lets it go as it ends, so
-# that the next pass loads it anew (architecture §2.1).
+# A pass loads a file that two scenes placing a script share once, and lets it
+# go as it ends, so that the next pass loads it anew (architecture §2.1).
 func _check_shared_load() -> void:
 	var counter := "res://editor_check_counter.gd"
 	var shared := "res://editor_check_shared.tres"
@@ -345,7 +345,7 @@ func _check_shared_load() -> void:
 	var scenes := ["res://editor_check_shared_a.tscn", "res://editor_check_shared_b.tscn"]
 	_write(counter, "@tool\nextends Resource\n\n\nfunc _init() -> void:\n\tEngine.set_meta(&\"editor_check_loads\", Engine.get_meta(&\"editor_check_loads\", 0) + 1)\n")
 	_write(shared, '[gd_resource type="Resource" format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[resource]\nscript = ExtResource("1")\n' % counter)
-	var scene := '[gd_scene format=3]\n\n[ext_resource type="Resource" path="%s" id="1"]\n\n[node name="Root" type="Node"]\nmetadata/shared = ExtResource("1")\n' % shared
+	var scene := '[gd_scene format=3]\n\n[ext_resource type="Resource" path="%s" id="1"]\n[ext_resource type="Script" path="%s" id="2"]\n\n[node name="Root" type="Node"]\nscript = ExtResource("2")\nmetadata/shared = ExtResource("1")\n' % [shared, user]
 	for path in scenes:
 		_write(path, scene)
 	_write(user, "extends Node\n")

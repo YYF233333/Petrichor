@@ -53,6 +53,8 @@ public:
 	bool changed(const Stamp &p_stamp) const;
 	bool in_pass() const { return passes > 0; }
 
+	// Also the scenes with unsaved changes that the files' leave out.
+	std::vector<std::string> scene_paths() const override;
 	std::optional<Scene> scene(const std::string &p_path) const override;
 	std::optional<std::string> script_source(const std::string &p_path) const override;
 	std::vector<std::pair<bool, std::string>> literal_loads(const std::string &p_path) const override;

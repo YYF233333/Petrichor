@@ -578,6 +578,7 @@ void SceneIndex::files_changed(const std::set<std::string> &p_files) const {
 	std::lock_guard<std::mutex> lock(mutex);
 	drop(scenes);
 	drop(loads);
+	drop(holds);
 	changes++;
 }
 
@@ -638,17 +639,11 @@ std::shared_ptr<const SceneIndex::Entry> SceneIndex::read(const std::string &p_p
 			entry->scene = read_scene(path, packed, taken, files, entry->embedded);
 			instanced_scenes(packed->get_state(), files);
 		}
-	} else {
-		// Only a resource file that may hold something the check reads: its
-		// scripts and the scenes it holds are external resources, which the
-		// engine lists without loading it.
-		const std::vector<std::string> dependencies = this->dependencies(p_path);
-		if (std::any_of(dependencies.begin(), dependencies.end(), [&](const std::string &p_dependency) { return is_ours(p_dependency, taken) || is_scene(p_dependency); })) {
-			std::set<uint64_t> seen;
-			entry->scene.path = p_path;
-			loaded = ResourceLoader::get_singleton()->load(path, "", ResourceLoader::CACHE_MODE_IGNORE);
-			read_resources(path, loaded, taken, entry->scene, files, seen, entry->embedded);
-		}
+	} else if (may_hold(p_path)) {
+		std::set<uint64_t> seen;
+		entry->scene.path = p_path;
+		loaded = ResourceLoader::get_singleton()->load(path, "", ResourceLoader::CACHE_MODE_IGNORE);
+		read_resources(path, loaded, taken, entry->scene, files, seen, entry->embedded);
 	}
 	stamp(*entry, files);
 	std::lock_guard<std::mutex> lock(mutex);
@@ -657,6 +652,27 @@ std::shared_ptr<const SceneIndex::Entry> SceneIndex::read(const std::string &p_p
 		kept->push_back(loaded);
 	}
 	return entry;
+}
+
+bool SceneIndex::may_hold(const std::string &p_path) const {
+	std::shared_ptr<const Holds> cached;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		const auto found = holds.find(p_path);
+		if (found != holds.end()) {
+			cached = found->second;
+		}
+	}
+	if (cached && current(*cached)) {
+		return cached->any;
+	}
+	const std::shared_ptr<Holds> entry = std::make_shared<Holds>();
+	const std::vector<std::string> dependencies = this->dependencies(p_path);
+	entry->any = std::any_of(dependencies.begin(), dependencies.end(), [&](const std::string &p_dependency) { return is_ours(p_dependency, taken) || is_scene(p_dependency); });
+	stamp(*entry, { p_path });
+	std::lock_guard<std::mutex> lock(mutex);
+	holds.insert_or_assign(p_path, entry);
+	return entry->any;
 }
 
 // A scene file, or a file that an importer makes a scene of, such as a
@@ -691,6 +707,9 @@ std::shared_ptr<const void> SceneIndex::hold() const {
 std::vector<std::string> SceneIndex::scene_paths() const {
 	std::vector<std::string> paths;
 	for (const String &path : project_files(PackedStringArray({ "tscn", "scn", "tres", "res" }))) {
+		if (!may_hold(to_utf8(path))) {
+			continue;
+		}
 		paths.push_back(to_utf8(path));
 		const std::vector<std::string> embedded = embedded_scenes(paths.back());
 		paths.insert(paths.end(), embedded.begin(), embedded.end());

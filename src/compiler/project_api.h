@@ -195,7 +195,8 @@ class ProjectApi {
 public:
 	virtual ~ProjectApi() = default;
 
-	// The res:// paths of the project's scenes and resource files.
+	// The res:// paths of the project's scenes and resource files; an index may
+	// leave out those that hold nothing the checks read.
 	virtual std::vector<std::string> scene_paths() const = 0;
 	// A scene, also one that an importer makes of a model, or a resource file
 	// by its res:// path; nullopt if there is none, as for a model not
