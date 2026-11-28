@@ -265,7 +265,9 @@ void PetEditorPlugin::_enter_tree() {
 	}
 	if (args.has("--petrichor-lsp") || !headless) {
 #if GODOT_VERSION_MINOR < 7
-		WARN_PRINT("Godot before 4.7 does not tell which scenes and scripts have unsaved changes. So the checks read open scenes as saved, a file with unsaved changes that changes on disk is not reported, and refactorings refuse to change scenes and resources that Godot has loaded.");
+		if (!headless) {
+			WARN_PRINT("Godot before 4.7 does not tell which scenes and scripts have unsaved changes. So the checks read open scenes as saved, a file with unsaved changes that changes on disk is not reported, and refactorings refuse to change what Godot may have unsaved.");
+		}
 #endif
 		const auto run = [this](const std::string &p_command, const std::vector<std::string> &p_args, const std::set<std::string> &p_conflicts) { return run_command(p_command, p_args, p_conflicts); };
 		lsp = std::make_unique<LspServer>(sessions, [this] { changed(); }, [this](const std::set<std::string> &p_files) { reload_written(p_files); }, run);
@@ -574,7 +576,6 @@ void scenes_shown(const Node *p_node, std::set<std::string> &r_scenes) {
 std::vector<std::string> open_scenes_showing(const std::set<std::string> &p_files) {
 	std::vector<std::string> showing;
 #if GODOT_VERSION_MINOR < 5
-	// Held::of() refuses to write what Godot has loaded.
 	if (std::any_of(p_files.begin(), p_files.end(), [](const std::string &p_file) { return !compiler::is_script_path(p_file); })) {
 		ERR_PRINT("Godot before 4.5 does not give the open scenes, which may show what changed.");
 	}
@@ -1258,8 +1259,10 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 #if GODOT_VERSION_MINOR >= 7
 				loaded->copy_from_resource(again);
 #else
-				// Held::of() refuses to write what Godot has loaded.
-				ERR_PRINT(vformat("%s changed on disk, and Godot before 4.7 cannot read it again.", path));
+				// Into the cached resource, as Godot reloads one before 4.7
+				// binds copy_from_resource() (scene/resources/resource_format_text.cpp:679-685;
+				// 4.4.1-stable).
+				ResourceLoader::get_singleton()->load(path, loaded->get_class(), ResourceLoader::CACHE_MODE_REPLACE);
 #endif
 			}
 		}
@@ -1273,12 +1276,16 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 	const std::vector<std::string> kept = unread.empty() ? std::vector<std::string>() : open_scenes_showing(unread);
 	for (const std::string &scene : read.empty() ? std::vector<std::string>() : open_scenes_showing(read)) {
 #if GODOT_VERSION_MINOR >= 7
-		if (!unsaved.has(to_godot(scene)) && std::find(kept.begin(), kept.end(), scene) == kept.end()) {
+		const bool keeps = unsaved.has(to_godot(scene));
+#else
+		const bool keeps = may_hold_unsaved();
+		if (keeps) {
+			ERR_PRINT(vformat("%s shows what changed on disk, and Godot before 4.7 does not tell whether reloading it would lose unsaved changes.", to_godot(scene)));
+		}
+#endif
+		if (!keeps && std::find(kept.begin(), kept.end(), scene) == kept.end()) {
 			editor->reload_scene_from_path(to_godot(scene));
 		}
-#else
-		ERR_PRINT(vformat("%s shows what changed on disk, and Godot before 4.7 does not tell whether reloading it would lose unsaved changes.", to_godot(scene)));
-#endif
 	}
 	elsewhere = steps;
 	changed();

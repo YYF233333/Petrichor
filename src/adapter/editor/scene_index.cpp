@@ -12,6 +12,7 @@
 #include <godot_cpp/classes/animation_library.hpp>
 #include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/dir_access.hpp>
+#include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/editor_file_system.hpp>
 #include <godot_cpp/classes/editor_file_system_directory.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
@@ -1323,9 +1324,35 @@ bool edited_resource(const std::string &) {
 }
 #endif
 
+#if GODOT_VERSION_MINOR < 7
+bool may_hold_unsaved() {
+	return DisplayServer::get_singleton()->get_name() != "headless";
+}
+#endif
+
 Held Held::of(const std::set<std::string> &p_files, const std::set<std::string> &p_own, bool p_clients) {
 #if GODOT_VERSION_MINOR >= 7
 	const PackedStringArray scenes = EditorInterface::get_singleton()->get_unsaved_scenes();
+#else
+	// Godot tells which open scenes have unsaved changes from 4.7, and
+	// whether a resource is edited from 4.6.
+	const PackedStringArray open = EditorInterface::get_singleton()->get_open_scenes();
+	const PackedStringArray scenes;
+	const auto unknown = [&](const std::string &p_file) {
+		const String path = to_godot(p_file);
+		if (!may_hold_unsaved()) {
+			return false;
+		}
+		if (open.has(path)) {
+			return true;
+		}
+#if GODOT_VERSION_MINOR < 6
+		const Ref<Resource> loaded = ResourceLoader::get_singleton()->get_cached_ref(path);
+		return loaded.is_valid() && !loaded->is_class("Script") && !loaded->is_class("PackedScene");
+#else
+		return false;
+#endif
+	};
 #endif
 	Held held;
 	for (const std::string &file : p_files) {
@@ -1333,16 +1360,13 @@ Held Held::of(const std::set<std::string> &p_files, const std::set<std::string> 
 			continue;
 		}
 		const CodeEdit *tab = open_code_edit(file);
-#if GODOT_VERSION_MINOR >= 7
-		const bool unsaved = tab ? tab->get_version() != tab->get_saved_version() : scenes.has(to_godot(file)) || edited_resource(file);
-#else
-		// Only what the editor has loaded may be edited there.
-		if (!tab && !compiler::is_script_path(file) && ResourceLoader::get_singleton()->has_cached(to_godot(file))) {
+#if GODOT_VERSION_MINOR < 7
+		if (!tab && unknown(file)) {
 			held.files[file] = Unknown;
 			continue;
 		}
-		const bool unsaved = tab && tab->get_version() != tab->get_saved_version();
 #endif
+		const bool unsaved = tab ? tab->get_version() != tab->get_saved_version() : scenes.has(to_godot(file)) || edited_resource(file);
 		const bool changed = tab && !file_unchanged(file);
 		if (changed) {
 			held.files[file] = unsaved ? Conflicting : Unseen;

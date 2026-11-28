@@ -156,6 +156,12 @@ bool file_unchanged(const std::string &p_path);
 // scene's.
 bool edited_resource(const std::string &p_path);
 
+#if GODOT_VERSION_MINOR < 7
+// Whether Godot may hold a person's unsaved changes: in an editor with a
+// display. Before 4.7 it does not tell which (BACKLOG.md).
+bool may_hold_unsaved();
+#endif
+
 // The files not to be written over now, each with why (architecture §2.3,
 // §6.5). Each writer refuses some of the kinds.
 struct Held {

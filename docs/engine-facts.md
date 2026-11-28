@@ -266,6 +266,9 @@
 | `EditorSettings.add_shortcut` 从 4.6 起绑定 | `editor/settings/editor_settings.cpp:2284`（`4.6.3-stable`） | 快捷键 |
 | `EditorInterface.get_unsaved_scenes` 和 `ScriptEditor.get_unsaved_files` 从 4.7 起才有。之前无从得知哪些场景和脚本未保存 | `editor/editor_interface.cpp:927`；`editor/script/script_editor_plugin.cpp:3801`（`ed1daf0`） | 项目服务、重构 |
 | `Resource.copy_from_resource` 从 4.7 起绑定，之前 `copy_from` 不对扩展开放 | `core/io/resource.cpp:225-252`（`4.6.3-stable`）；`:762`（`ed1daf0`） | 重构 |
+| 以 `CACHE_MODE_REPLACE` 加载时，文本资源读进缓存中的同一对象，先重置其状态 | `scene/resources/resource_format_text.cpp:679-684`（`4.4.1-stable`） | 4.7 之前重构后重读资源 |
+| `INT64_MIN` 等整数界限从 4.7 起是全局常量，之前扩展接口里没有全局常量 | `core/core_constants.cpp:739-749`（`ed1daf0`）；`core/extension/extension_api_dump.cpp:524`（`4.6.3-stable`） | 规范 §4.5 |
+| `Script.has_script_method`、`ScriptEditor.close_file` 和 `save_all_scripts` 从 4.7 起绑定 | `core/object/script_language.cpp:175`；`editor/script/script_editor_plugin.cpp:3803-3804`（`ed1daf0`） | 编辑器检查 |
 | `Tree.get_custom_drawing_canvas_item` 从 4.7 起才有。之前自定义绘制画在 Tree 自己的画布项上；4.6 的单元格画在它的子画布项上，盖住所画 | `scene/gui/tree.cpp:1976, 2481`（`4.4.1-stable`）；`:2644, 6958-6959`（`4.6.3-stable`）；`:7228`（`ed1daf0`） | 引用面板 |
 | 补全类别 `CODE_COMPLETION_KIND_KEYWORD` 从 4.7 起才有。之前 GDScript 把关键字作为纯文本补全 | `core/object/script_language.h:299`；`modules/gdscript/gdscript_editor.cpp:1564-1588`（`4.6.3-stable`）；`core/object/script_language.h:304`（`ed1daf0`） | 补全 |
 | 扩展接口从 4.6 起标出必不为空的结果和参数，之前没有这类标记 | `core/extension/extension_api_dump.cpp:91`（`4.6.3-stable`） | 规范 §10.2、§10.3 |

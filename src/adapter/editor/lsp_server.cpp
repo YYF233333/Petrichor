@@ -865,8 +865,10 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 		reply(out, p_id, Variant());
 	} else if (p_method == "petrichor/unsavedFiles") {
 #if GODOT_VERSION_MINOR < 7
-		reply_error(out, p_id, INVALID_REQUEST, "Godot before 4.7 does not tell which files it has unsaved changes to.");
-		return true;
+		if (may_hold_unsaved()) {
+			reply_error(out, p_id, INVALID_REQUEST, "Godot before 4.7 does not tell which files it has unsaved changes to.");
+			return true;
+		}
 #endif
 		// On either view (architecture §6.5).
 		refresh();
