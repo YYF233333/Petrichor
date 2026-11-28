@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import shutil
 import subprocess
 import sys
 
@@ -18,12 +19,16 @@ if sys.platform == "darwin":
     ARGUMENTS.setdefault("macos_deployment_target", "11.0")
 # What SCons records of a build goes to build/ too.
 SConsignFile("build/.sconsign")
+# Each minor version of Godot from 4.4 has a build of its own, chosen by
+# godot-cpp's api_version (architecture §6.3). The tests and benchmarks load
+# the default one.
+DEFAULT_API = "4.7"
 
 
 def configure_godot_cpp():
     godot_cpp = Dir("thirdparty/godot-cpp")
     sys.path.append(godot_cpp.abspath)
-    env = Environment(tools=["default"], PLATFORM="", api_version="4.7", binding_hooks=None)
+    env = Environment(tools=["default"], PLATFORM="", api_version=DEFAULT_API, binding_hooks=None)
     env.PrependENVPath("PATH", os.getenv("PATH"))
     customs = ["custom.py"]
     profile = ARGUMENTS.get("profile", "")
@@ -98,6 +103,15 @@ def write_godot_cpp_stamp(target, source, env):
 
 
 godot_cpp_env = configure_godot_cpp()
+api_version = godot_cpp_env["api_version"]
+api_file = "thirdparty/godot-cpp/gdextension/extension_api-{}.json".format(api_version.replace(".", "-"))
+# Another version's build keeps godot-cpp's bindings, the objects, the
+# generated files and its output under build/godot-<version>/.
+if api_version == DEFAULT_API:
+    build_dir, gen_dir, bin_dir, godot_cpp_dir = "build", "gen", "tests/engine/project/bin", "thirdparty/godot-cpp"
+else:
+    build_dir = "build/godot-" + api_version
+    gen_dir, bin_dir, godot_cpp_dir = build_dir + "/gen", build_dir + "/bin", build_dir + "/godot-cpp"
 # With debug symbols, MSVC otherwise writes its vc140.pdb next to this file.
 if godot_cpp_env.get("is_msvc", False) and godot_cpp_env["debug_symbols"]:
     godot_cpp_env.Append(CCFLAGS=["/Fdbuild/"])
@@ -107,8 +121,8 @@ SetOption("implicit_cache", 1)
 only_compiler_tests = list(COMMAND_LINE_TARGETS) == ["compiler_tests"] and not GetOption("clean") and not GetOption("help")
 godot_cpp_stamp_node = None
 if not only_compiler_tests:
-    godot_cpp_lib_path = "thirdparty/godot-cpp/bin/libgodot-cpp{}{}".format(godot_cpp_env["suffix"], godot_cpp_env["LIBSUFFIX"])
-    stamp_path = "build/godot_cpp{}.stamp".format(godot_cpp_env["suffix"])
+    godot_cpp_lib_path = "{}/bin/libgodot-cpp{}{}".format(godot_cpp_dir, godot_cpp_env["suffix"], godot_cpp_env["LIBSUFFIX"])
+    stamp_path = "{}/godot_cpp{}.stamp".format(build_dir, godot_cpp_env["suffix"])
     stamp_value = godot_cpp_stamp(godot_cpp_env)
     can_skip = (
         not GetOption("clean")
@@ -118,7 +132,7 @@ if not only_compiler_tests:
         and "compiledb" not in COMMAND_LINE_TARGETS
         and godot_cpp_env["build_library"]
         and os.path.isfile(godot_cpp_lib_path)
-        and os.path.isfile("thirdparty/godot-cpp/gen/include/gdextension_interface.h")
+        and os.path.isfile(godot_cpp_dir + "/gen/include/gdextension_interface.h")
         and os.path.isfile(stamp_path)
     )
     if can_skip:
@@ -126,11 +140,16 @@ if not only_compiler_tests:
             can_skip = stamp_file.read().strip() == stamp_value
     if can_skip:
         godot_cpp_env.AppendUnique(
-            CPPPATH=[Dir("thirdparty/godot-cpp/include"), Dir("thirdparty/godot-cpp/gen/include")],
+            CPPPATH=[Dir("thirdparty/godot-cpp/include"), Dir(godot_cpp_dir + "/gen/include")],
             LIBS=[File(godot_cpp_lib_path)],
         )
     else:
-        godot_cpp_env.fs.chdir(Dir("thirdparty/godot-cpp"), change_os_dir=True)
+        # godot-cpp builds beside its sources, so another version in a copy of
+        # them. Not a variant directory: SCons would then take the default
+        # build's bindings and library where this one's are not targets.
+        if godot_cpp_dir != "thirdparty/godot-cpp":
+            shutil.copytree("thirdparty/godot-cpp", godot_cpp_dir, ignore=shutil.ignore_patterns(".git", "gen", "bin", "test", "*.obj", "*.o", "__pycache__"), dirs_exist_ok=True)
+        godot_cpp_env.fs.chdir(Dir(godot_cpp_dir), change_os_dir=True)
         try:
             godot_cpp_lib = godot_cpp_env.GodotCPP()
         finally:
@@ -145,7 +164,7 @@ if not only_compiler_tests:
 # godot-cpp declared its own objects with that environment, so settings of this
 # project go into copies, or every change to them would rebuild godot-cpp.
 env = godot_cpp_env.Clone()
-env.Append(CPPPATH=["src/", "gen/"])
+env.Append(CPPPATH=["src/", gen_dir + "/"])
 # The three compilers are kept in step where their defaults differ. MSVC alone
 # binds a temporary to a non-const reference. GCC and Clang alone optimize by
 # the types of pointers, and the interpreter reads frame bytes through casts
@@ -171,14 +190,15 @@ def generate_value_types(target, source, env):
 
 # Generated where it is compiled, so that the object depends on the generator's
 # inputs: a source the variant directory below reads from gen/ is never rebuilt.
+builtin_api_source = build_dir + "/gen/builtin_api.gen.cpp"
 env.Command(
-    "build/gen/builtin_api.gen.cpp",
-    ["thirdparty/godot-cpp/gdextension/extension_api-4-7.json", "src/compiler/binding_metadata.txt", "src/compiler/builtin_api_gen.py"],
+    builtin_api_source,
+    [api_file, "src/compiler/binding_metadata.txt", "src/compiler/builtin_api_gen.py"],
     Action(generate_builtin_api, "Generating $TARGET"),
 )
 env.Command(
-    "gen/value_types.gen.h",
-    ["thirdparty/godot-cpp/gdextension/extension_api-4-7.json", "src/compiler/builtin_api_gen.py"],
+    gen_dir + "/value_types.gen.h",
+    [api_file, "src/compiler/builtin_api_gen.py"],
     Action(generate_value_types, "Generating $TARGET"),
 )
 
@@ -212,7 +232,7 @@ def id_header(name, namespace, origin):
 
 
 env.Command(
-    "gen/format_id.gen.h",
+    gen_dir + "/format_id.gen.h",
     Value(source_id(Glob("src/bytecode/*.h") + Glob("src/bytecode/*.cpp"))),
     Action(id_header("FORMAT_ID", "petrichor::bytecode", "src/bytecode/"), "Generating $TARGET"),
 )
@@ -227,8 +247,8 @@ compiler_inputs = [
     if os.path.splitext(node.name)[0] not in compiler_tools
 ]
 env.Command(
-    "gen/compiler_id.gen.h",
-    Value(source_id(compiler_inputs + [File("thirdparty/godot-cpp/gdextension/extension_api-4-7.json")])),
+    gen_dir + "/compiler_id.gen.h",
+    Value(source_id(compiler_inputs + [File(api_file)])),
     Action(id_header("COMPILER_ID", "petrichor::compiler", "src/compiler/ but its tools, and the extension API"), "Generating $TARGET"),
 )
 
@@ -253,12 +273,12 @@ def generate_build_id(target, source, env):
 
 with open(File("#VERSION").abspath, encoding="utf-8") as file:
     version = file.read().strip()
-env.Command("gen/build_id.gen.h", [Value(build_commit()), Value(version)], Action(generate_build_id, "Generating $TARGET"))
+env.Command(gen_dir + "/build_id.gen.h", [Value(build_commit()), Value(version)], Action(generate_build_id, "Generating $TARGET"))
 
 # Objects and the static libraries go to build/, not next to the sources.
-VariantDir("build/src", "src", duplicate=0)
+VariantDir(build_dir + "/src", "src", duplicate=0)
 VariantDir("build/gen", "gen", duplicate=0)
-VariantDir("build/tests", "tests", duplicate=0)
+VariantDir(build_dir + "/tests", "tests", duplicate=0)
 
 # Neither bytecode, compiler nor runtime checks TOOLS_ENABLED: editor,
 # template_debug and compiler_tests share their objects, while
@@ -282,22 +302,22 @@ if shared_env["SHOBJSUFFIX"] != "$OBJSUFFIX":
 # they are built without the godot-cpp include paths, once, for the library and
 # the compiler tests.
 core_env = shared_env.Clone()
-core_env.Replace(CPPPATH=["src/", "gen/"])
-bytecode_library = core_env.StaticLibrary("build/petrichor_bytecode" + shared_suffix + core_env["LIBSUFFIX"], Glob("build/src/bytecode/*.cpp"))
-compiler_library = core_env.StaticLibrary("build/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob("build/src/compiler/*.cpp") + ["build/gen/builtin_api.gen.cpp"])
+core_env.Replace(CPPPATH=["src/", gen_dir + "/"])
+bytecode_library = core_env.StaticLibrary(build_dir + "/petrichor_bytecode" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/bytecode/*.cpp"))
+compiler_library = core_env.StaticLibrary(build_dir + "/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*.cpp") + [builtin_api_source])
 
 if not only_compiler_tests:
     # Exported games contain no compiler (architecture §1).
-    runtime_objects = [shared_env.SharedObject(src) for src in Glob("build/src/runtime/*.cpp")]
-    sources = runtime_objects + Glob("build/src/adapter/*.cpp")
+    runtime_objects = [shared_env.SharedObject(src) for src in Glob(build_dir + "/src/runtime/*.cpp")]
+    sources = runtime_objects + Glob(build_dir + "/src/adapter/*.cpp")
     libraries = [bytecode_library]
     if env["target"] == "editor":
-        sources += Glob("build/src/adapter/editor/*.cpp")
+        sources += Glob(build_dir + "/src/adapter/editor/*.cpp")
         libraries.insert(0, compiler_library)
 
     env.Prepend(LIBS=libraries)
     library = env.SharedLibrary(
-        "tests/engine/project/bin/petrichor{}{}".format(env["suffix"], env["SHLIBSUFFIX"]),
+        "{}/petrichor{}{}".format(bin_dir, env["suffix"], env["SHLIBSUFFIX"]),
         source=sources,
     )
     # Not Depends: the skip path has no stamp node, and a change in the number
@@ -317,7 +337,7 @@ if pet_env["platform"] == "windows":
 elif pet_env["platform"] == "linux":
     # godot-cpp links libstdc++ dynamically where it allows hot reload.
     pet_env.Append(LINKFLAGS=["-pthread", "-static-libgcc", "-static-libstdc++"])
-pet = pet_env.Program("tests/engine/project/bin/pet.{}.{}{}".format(pet_env["platform"], pet_env["arch"], pet_env["PROGSUFFIX"]), ["build/src/pet/pet.cpp"])
+pet = pet_env.Program("{}/pet.{}.{}{}".format(bin_dir, pet_env["platform"], pet_env["arch"], pet_env["PROGSUFFIX"]), [build_dir + "/src/pet/pet.cpp"])
 Alias("pet", pet)
 if env["target"] == "editor" and not only_compiler_tests:
     Default(pet)
@@ -328,5 +348,5 @@ tests_env.Append(CPPPATH=["thirdparty/doctest/"])
 tests_env.Replace(LIBS=[compiler_library, bytecode_library], LIBPATH=[])
 # Engine builds disable exceptions; a failed REQUIRE then ends the run.
 tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"])
-compiler_tests = tests_env.Program("tests/compiler/bin/compiler_tests", Glob("build/tests/compiler/*.cpp"))
+compiler_tests = tests_env.Program("tests/compiler/bin/compiler_tests" if api_version == DEFAULT_API else bin_dir + "/compiler_tests", Glob(build_dir + "/tests/compiler/*.cpp"))
 Alias("compiler_tests", compiler_tests)

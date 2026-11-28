@@ -34,7 +34,9 @@ protected:
 public:
 	godot::String _get_name() const override;
 	godot::PackedStringArray _get_supported_languages() const override;
+#if GODOT_VERSION_MINOR >= 5
 	godot::Ref<godot::EditorSyntaxHighlighter> _create() const override;
+#endif
 	void _update_cache() override;
 	godot::Dictionary _get_line_syntax_highlighting(int32_t p_line) const override;
 };

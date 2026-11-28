@@ -188,7 +188,12 @@ void PetReferences::highlight(Object *p_item, const Rect2 &p_rect) {
 	rect.size.x = font->get_string_size(line.substr(each.column - 1, each.end_column - each.column), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x + 1;
 	rect.size.y -= 2 * scale;
 	const Color accent = get_theme_color("accent_color", "Editor");
+#if GODOT_VERSION_MINOR >= 7
 	const RID canvas = tree->get_custom_drawing_canvas_item();
+#else
+	// Where a custom draw callback draws before Godot 4.7.
+	const RID canvas = tree->get_canvas_item();
+#endif
 	RenderingServer::get_singleton()->canvas_item_add_rect(canvas, rect, Color(accent, 0.17));
 	const PackedVector2Array outline({ rect.position, rect.position + Vector2(rect.size.x, 0), rect.get_end(), rect.position + Vector2(0, rect.size.y), rect.position });
 	RenderingServer::get_singleton()->canvas_item_add_polyline(canvas, outline, PackedColorArray({ Color(accent, 0.33) }), 2.0);

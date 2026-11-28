@@ -495,10 +495,11 @@ constexpr int SYMBOL_KINDS[] = { 5, 11, 23, 10, 22, 14, 8, 6, 24 };
 
 // The project's files that Godot holds unsaved changes of: the script
 // editor's tabs, and the open scenes (editor/script/script_editor_plugin.cpp:2408-2418,
-// editor/editor_interface.cpp:738-748; ed1daf0).
+// editor/editor_interface.cpp:738-748; ed1daf0). Godot tells them from 4.7.
 std::set<std::string> godot_unsaved() {
-	EditorInterface *editor = EditorInterface::get_singleton();
 	std::set<std::string> files;
+#if GODOT_VERSION_MINOR >= 7
+	EditorInterface *editor = EditorInterface::get_singleton();
 	for (const PackedStringArray &paths : { editor->get_script_editor()->get_unsaved_files(), editor->get_unsaved_scenes() }) {
 		for (const String &path : paths) {
 			if (path.begins_with("res://") && !path.contains("::")) {
@@ -506,6 +507,7 @@ std::set<std::string> godot_unsaved() {
 			}
 		}
 	}
+#endif
 	return files;
 }
 
@@ -593,7 +595,7 @@ bool LspServer::flush(Connection &r_connection) {
 // or is closing and has sent everything.
 bool LspServer::transfer(Connection &r_connection) {
 	r_connection.peer->poll();
-	if (r_connection.peer->get_status() != StreamPeerSocket::STATUS_CONNECTED || !flush(r_connection)) {
+	if (r_connection.peer->get_status() != StreamPeerTCP::STATUS_CONNECTED || !flush(r_connection)) {
 		return false;
 	}
 	if (r_connection.out.size() > MAX_UNSENT || (r_connection.closing && r_connection.out.empty())) {
@@ -862,6 +864,12 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 		state = State::ShutDown;
 		reply(out, p_id, Variant());
 	} else if (p_method == "petrichor/unsavedFiles") {
+#if GODOT_VERSION_MINOR < 7
+		if (may_hold_unsaved()) {
+			reply_error(out, p_id, INVALID_REQUEST, "Godot before 4.7 does not tell which files it has unsaved changes to.");
+			return true;
+		}
+#endif
 		// On either view (architecture §6.5).
 		refresh();
 		Array files;

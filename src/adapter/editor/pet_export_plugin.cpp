@@ -67,8 +67,9 @@ void PetExportPlugin::_export_begin(const PackedStringArray &p_features, bool p_
 	const auto fail = [&](const String &p_what, const String &p_remedy) {
 		platform->add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, "Petrichor", vformat("%s The exported game cannot load Petrichor, so its .pet scripts will not run. %s", p_what, p_remedy));
 	};
-	// platform/web/export/export_plugin.cpp:362-366 (ed1daf0).
-	if (p_features.has("web_noextensions")) {
+	// The option that Godot 4.5 and later tell as the feature web_noextensions
+	// (platform/web/export/export_plugin.cpp:362-366; ed1daf0).
+	if (p_features.has("web") && !bool(get_option("variant/extensions_support"))) {
 		fail("This Web export has \"Extensions Support\" turned off.", "Turn it on in the options of the export preset.");
 	}
 	// Without a library for the target, the engine exports with a warning, and
