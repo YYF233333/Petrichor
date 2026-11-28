@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 3ee228a7976f210b63f699628b805c2dcc169d8b. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob bd9caedb277d9387d27d0ccf4fe85d72bb17c64d. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -1009,6 +1009,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
   - A nearer declaration of the same name in scope takes precedence.
   - When a constant has the name of an autoload, writing that name in a type is a compile error.
 - A class of another language named by its global class name or `preload` is constructed via `new(...)` using its `_init` parameters. Static methods and value-type constants can also be accessed through the class (`Unit.make()`, `Unit.TILE_SIZE`).
+- When a class of another language is named by its global class name, its script loads when that name is evaluated, not with this class, so it is no edge of a reference cycle between resources. One named through `preload` loads with this class as usual.
 - **[Known limitation]** The engine does not provide the constructor parameters and constants of C# classes. So a C# class can be constructed only with `new()` without arguments, and its constants cannot be accessed.
 
 ### 11.2 Inheritance
