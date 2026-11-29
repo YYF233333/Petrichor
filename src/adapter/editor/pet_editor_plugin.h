@@ -113,8 +113,8 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	std::set<std::string> saving;
 #if GODOT_VERSION_MINOR < 7
 	// The scenes saved first, with their history and its version then; the
-	// open scenes not read again after their files changed, until Godot has
-	// asked about them (saved_first()).
+	// open scenes not read again after their files changed, until Godot saves,
+	// reloads or closes them (saved_first()).
 	std::map<std::string, std::pair<int32_t, uint64_t>> saved_history;
 	std::set<std::string> stale;
 #endif
@@ -186,6 +186,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	std::optional<std::pair<std::string, int>> run_command(const std::string &p_command, const std::vector<std::string> &p_args, const std::set<std::string> &p_conflicts);
 	void files_changed();
 	void scene_saved(const godot::String &p_path);
+	void scene_closed(const godot::String &p_path);
 	void scenes_paused();
 	void changed();
 	void check_shown();
@@ -193,9 +194,6 @@ class PetEditorPlugin : public godot::EditorPlugin {
 
 protected:
 	static void _bind_methods();
-#if GODOT_VERSION_MINOR < 7
-	void _notification(int p_what);
-#endif
 
 public:
 	void _enter_tree() override;

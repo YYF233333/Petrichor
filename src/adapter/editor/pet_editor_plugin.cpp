@@ -159,15 +159,18 @@ void PetEditorPlugin::scene_saved(const String &p_path) {
 	}
 }
 
+// Closing a scene drops its history, which adds no step
+// (editor/editor_data.cpp:674-699; ed1daf0). Godot reloads a scene by closing
+// it first, also from its dialog about the open scenes whose files changed,
+// which settles nothing when it is just closed: it asks again once it has
+// focus (editor/editor_node.cpp:774-779, 1230-1299, 7915-7920,
+// editor/editor_data.cpp:644-649; 4.4.1-stable).
+void PetEditorPlugin::scene_closed(const String &p_path) {
+	marks->start();
 #if GODOT_VERSION_MINOR < 7
-// Godot asks about each open scene whose file changed once it has focus
-// (editor/editor_node.cpp:774-779, 1230-1265; 4.4.1-stable).
-void PetEditorPlugin::_notification(int p_what) {
-	if (p_what == NOTIFICATION_APPLICATION_FOCUS_IN) {
-		stale.clear();
-	}
-}
+	stale.erase(to_utf8(p_path));
 #endif
+}
 
 // After the resources that the editor saves with a scene, scripts too, and
 // the external data of the plugins before this one (editor/editor_node.cpp:2521-2526,
@@ -258,9 +261,7 @@ void PetEditorPlugin::_enter_tree() {
 	add_child(marks);
 	get_undo_redo()->connect("history_changed", callable_mp(this, &PetEditorPlugin::history_changed));
 	get_undo_redo()->connect("version_changed", callable_mp(this, &PetEditorPlugin::history_changed));
-	// Closing a scene drops its history, which adds no step
-	// (editor/editor_data.cpp:674-699; ed1daf0).
-	connect("scene_closed", callable_mp(marks, &Timer::start).bind(-1.0).unbind(1));
+	connect("scene_closed", callable_mp(this, &PetEditorPlugin::scene_closed));
 	// A rename or a move in the scene editor, but not an undo or a redo, nor
 	// a change outside an action, as @tool code makes
 	// (editor/editor_undo_redo_manager.cpp:252-260, 298, 327, 380; ed1daf0).
@@ -877,8 +878,9 @@ void PetEditorPlugin::rename_to(const String &p_name) {
 //
 // Before 4.7, which tells which scenes are unsaved, each is saved once, with
 // its history's version then, and one whose file cannot be written, or that
-// the save did not write, stops it. So does one whose file changed on disk since Godot read it, which Godot
-// asks about once it has focus (read_back()). Then the resources among
+// the save did not write, stops it. So does one whose file changed on disk
+// since Godot read it, until Godot saves, reloads or closes it (read_back(),
+// scene_closed()). Then the resources among
 // `p_files` that Godot holds edited are saved, as the editor saves a resource
 // (editor/editor_node.cpp:1736-1750; ed1daf0; :1386-1400, 4.4.1-stable).
 PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string> &p_files) {
@@ -998,7 +1000,7 @@ PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string>
 #if GODOT_VERSION_MINOR >= 7
 		const String conflict = "Godot has unsaved changes to %s, which changed on disk, so nothing was renamed.";
 #else
-		const String conflict = "%s changed on disk since Godot read it, and saving it first would write over that, so nothing was renamed.";
+		const String conflict = "%s changed on disk since Godot read it, and saving it first would write over that, so nothing was renamed. Reload or save it in Godot first.";
 #endif
 		toast(conflicting.is_empty() ? vformat("%s cannot be saved, so nothing was renamed.", to_godot(failed)) : vformat(conflict, String(", ").join(conflicting)), EditorToaster::SEVERITY_WARNING);
 		return Saving::Failed;
@@ -1439,8 +1441,8 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 #else
 		// A scene saved first, whose history has not moved since, has no
 		// unsaved changes (editor/editor_undo_redo_manager.cpp:371-384;
-		// 4.4.1-stable). Another stays, and is not saved first until Godot has
-		// asked about it once it has focus.
+		// 4.4.1-stable). Another stays, and is not saved first until Godot
+		// saves, reloads or closes it.
 		const auto saved = saved_history.find(scene);
 		const bool keeps = may_hold_unsaved() && (saved == saved_history.end() || get_undo_redo()->get_history_undo_redo(saved->second.first)->get_version() != saved->second.second);
 		if (saved != saved_history.end()) {
