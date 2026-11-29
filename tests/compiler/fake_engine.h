@@ -47,6 +47,7 @@ class FakeEngine : public compiler::EngineApi {
 		{ "SceneTree", "Object" },
 		{ "Viewport", "Node" },
 		{ "Window", "Viewport" },
+		{ "FileDialog", "Window" },
 		{ "Tween", "RefCounted" },
 		{ "PropertyTweener", "RefCounted" },
 		{ "InputEventMouseMotion", "InputEvent" },
@@ -69,6 +70,10 @@ class FakeEngine : public compiler::EngineApi {
 		{ "Node.PROCESS_MODE_ALWAYS", 3 },
 		{ "FileAccess.READ", 1 },
 		{ "FileAccess.WRITE", 2 },
+		{ "Window.MODE_WINDOWED", 0 },
+		{ "Window.MODE_MINIMIZED", 1 },
+		{ "FileDialog.FILE_MODE_OPEN_FILE", 0 },
+		{ "FileDialog.FILE_MODE_SAVE_FILE", 4 },
 	};
 	// Each enum by "Class.Enum", with its constants in order.
 	std::map<std::string, std::vector<std::string>> enums = {
@@ -76,6 +81,8 @@ class FakeEngine : public compiler::EngineApi {
 		{ "Tween.EaseType", { "EASE_IN", "EASE_OUT", "EASE_IN_OUT", "EASE_OUT_IN" } },
 		{ "FileAccess.ModeFlags", { "READ", "WRITE" } },
 		{ "Node.ProcessMode", { "PROCESS_MODE_INHERIT", "PROCESS_MODE_ALWAYS" } },
+		{ "Window.Mode", { "MODE_WINDOWED", "MODE_MINIMIZED" } },
+		{ "FileDialog.FileMode", { "FILE_MODE_OPEN_FILE", "FILE_MODE_SAVE_FILE" } },
 	};
 
 	Type enum_type(const std::string &p_name) const {
@@ -177,6 +184,9 @@ public:
 		};
 		properties["InputEventMouseMotion"] = {
 			{ "relative", Type::builtin("Vector2"), true },
+		};
+		properties["Window"] = {
+			{ "mode", enum_type("Window.Mode"), true },
 		};
 		properties["Input"] = {
 			{ "mouse_mode", enum_type("Input.MouseMode"), true },

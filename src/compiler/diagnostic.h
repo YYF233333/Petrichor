@@ -82,6 +82,7 @@ enum class FixKind {
 	Conversion, // T(x) of a built-in value where a T is written, which GDScript converts it to.
 	GuardedNode, // GetNodeOrNull where an `if` tests has_node() of the path, as GDScript then has the node.
 	RuntimeLoad, // load() for a preload that closes a cycle, where it runs after the class loads.
+	SetterParameter, // The member's type for the parameter of its setter, which GDScript passes what is assigned.
 };
 
 // What fixing all of a kind in a file is called: "Fix all '…' in file".
@@ -134,8 +135,9 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ false, "Convert as GDScript does" },
 	{ false, "Write get_node_or_null() under has_node()" },
 	{ false, "Load it where it is used" },
+	{ false, "Type the parameter as the member" },
 };
-static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::RuntimeLoad) + 1);
+static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::SetterParameter) + 1);
 
 // A quick fix of a diagnostic, named by `title`.
 struct Fix {

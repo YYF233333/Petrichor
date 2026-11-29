@@ -851,6 +851,16 @@ void Checker::check_accessors(VarDecl &r_member) {
 				if (param && param->declared_type && r_member.type.kind == TypeKind::Object && r_member.type.nullable && param->type == r_member.type.unwrapped()) {
 					fix_optional(*param->declared_type, std::string());
 				}
+				// GDScript passes the setter what is assigned, which its check of
+				// the member's type lets through (modules/gdscript/
+				// gdscript_compiler.cpp:1360-1365; ed1daf0): a parameter without a
+				// type takes the member's, as an inline setter's does.
+				const TypeKind of = r_member.type.kind;
+				const bool spelled = of == TypeKind::Bool || of == TypeKind::Int || of == TypeKind::Float || of == TypeKind::String || of == TypeKind::Builtin;
+				const std::string type = r_member.declared_type ? cls.source->text_of(r_member.declared_type->range) : (spelled ? r_member.type.to_string() : std::string());
+				if (param && !param->declared_type && !param->default_value && !type.empty()) {
+					fix({ { TokenRange{ param->name_token, param->name_token }, param->name + ": " + type } }, FixKind::SetterParameter);
+				}
 			}
 		}
 		// A setter may be a coroutine, which a write starts and does not wait

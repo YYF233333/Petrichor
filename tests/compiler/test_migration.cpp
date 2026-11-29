@@ -1294,6 +1294,37 @@ TEST_CASE("a null passed to a parameter of a method of another file makes that p
 	CHECK(migration.errors.empty());
 }
 
+// From jdungeon's skillcomponent.gd:639-644 and sourceofmana's Visual.gd:290
+// (corpus v2).
+TEST_CASE("a T? beside an operator or in is unwrapped where GDScript fails on its null") {
+	FakeProject project;
+	project.add_script("res://skill.gd", "extends Node\nenum SKILL_ATTEMPT_RESULT { SUCCESS, COOLDOWN }\nvar animationTree: Node = null\n\n\nfunc use(result: SKILL_ATTEMPT_RESULT) -> void:\n\tprint(\"' with result: '\" + SKILL_ATTEMPT_RESULT.find_key(result) + \"'\")\n\tvar blendSpace := \"parameters/x/blend_position\"\n\tif blendSpace in animationTree:\n\t\tprint(blendSpace)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://skill.gd" }, 10);
+	CHECK(migration.texts.at("res://skill.pet") == "extends Node\nenum SKILL_ATTEMPT_RESULT { SUCCESS, COOLDOWN }\nvar animationTree: Node? = null\n\n\nfunc use(result: SKILL_ATTEMPT_RESULT) -> void:\n\tprint(\"' with result: '\" + SKILL_ATTEMPT_RESULT.find_key(result).unwrap() + \"'\")\n\tvar blendSpace := \"parameters/x/blend_position\"\n\tif blendSpace in animationTree.unwrap():\n\t\tprint(blendSpace)\n");
+	CHECK(migration.errors.empty());
+}
+
+// From Project-Heartbeat's PPDDialog.gd:4, 46 (corpus v2), whose dialog
+// GDScript holds without a type.
+TEST_CASE("an engine enum stored where another engine enum is typed is converted to it, keeping its int") {
+	FakeProject project;
+	project.add_script("res://dialog.gd", "extends Node\n\n\nfunc ask_for_file() -> void:\n\tvar file_dialog = FileDialog.new()\n\tfile_dialog.mode = FileDialog.FILE_MODE_OPEN_FILE\n\tadd_child(file_dialog)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://dialog.gd" }, 10);
+	CHECK(migration.texts.at("res://dialog.pet") == "extends Node\n\n\nfunc ask_for_file() -> void:\n\tvar file_dialog = FileDialog.new()\n\tfile_dialog.mode = Window.Mode(FileDialog.FILE_MODE_OPEN_FILE)\n\tadd_child(file_dialog)\n");
+	CHECK(migration.errors.empty());
+}
+
+// From Project-Heartbeat's SongTitle.gd:6-7, 19, 36 and ScoreCounter.gd:13
+// (corpus v2).
+TEST_CASE("the parameter of a named setter without a type takes the member's type, as an inline setter's does") {
+	FakeProject project;
+	project.add_script("res://title.gd", "extends Node\nvar song: Node: set = set_song\nvar difficulty: set = set_difficulty\nvar score := 0: set = set_score\n\n\nfunc set_song(value):\n\tsong = value\n\n\nfunc set_difficulty(value):\n\tdifficulty = value\n\n\nfunc set_score(val):\n\tscore = val\n\n\nfunc _ready() -> void:\n\tdifficulty = \"easy\"\n\tscore = 3\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://title.gd" }, 10);
+	CHECK(migration.texts.at("res://title.pet") == "extends Node\n@late var song: Node: set = set_song\nvar difficulty: String: set = set_difficulty\nvar score := 0: set = set_score\n\n\nfunc set_song(value: Node):\n\tsong = value\n\n\nfunc set_difficulty(value: String):\n\tdifficulty = value\n\n\nfunc set_score(val: int):\n\tscore = val\n\n\nfunc _ready() -> void:\n\tdifficulty = \"easy\"\n\tscore = 3\n");
+	CHECK(migration.fixes.at(compiler::FixKind::SetterParameter) == 3);
+	CHECK(migration.errors.empty());
+}
+
 // From godot-tiny-mmo's chat_menu.gd:383-385 (corpus v2).
 TEST_CASE("get(k, null) of a typed Dictionary is get(k), whose None goes in a T? as GDScript keeps the null") {
 	FakeProject project;
