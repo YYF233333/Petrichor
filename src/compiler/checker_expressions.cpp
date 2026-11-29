@@ -1360,9 +1360,10 @@ Type Checker::check_cast(Expr &r_expr, const Type &p_expected) {
 // T.try_from(x) (spec §5.3). A value type, a packed array, an untyped Array
 // or Dictionary, or an enum of the engine, which keeps any int; not a typed
 // container nor this language's enum, whose conversions check more, nor of an
-// object, which no built-in type is constructed from.
+// object, which no built-in type is constructed from, nor of a T?, whose None
+// GDScript fails on.
 bool Checker::fix_construct(const Expr &p_cast, const Type &p_from, const Type &p_to) {
-	if (p_from.kind == TypeKind::Object) {
+	if (p_from.kind == TypeKind::Object || p_from.is_optional()) {
 		return false;
 	}
 	const bool engine_enum = p_to.kind == TypeKind::Enum && p_to.values && p_to.values->is_engine;
