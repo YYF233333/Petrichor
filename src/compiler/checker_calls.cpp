@@ -717,9 +717,23 @@ Type Checker::check_constructor(Expr &r_expr, const builtin::Class &p_type) {
 		return hints;
 	});
 	refer(r_expr.name_token, engine_id(p_type.name));
+	// A container literal takes the type that every constructor of as many
+	// arguments takes there, or else stays untyped, as in a Variant (spec
+	// §3.13).
+	const auto taken = [&](size_t p_index) {
+		std::optional<Type> common;
+		for (uint32_t i = 0; i < p_type.constructor_count; i++) {
+			if (p_type.constructors[i].argument_count == r_expr.args.size()) {
+				const Type param = api_type(p_type.constructors[i].arguments[p_index].type, false);
+				common = !common || *common == param ? param : Type::of(TypeKind::Variant);
+			}
+		}
+		return common.value_or(Type::of(TypeKind::Variant));
+	};
 	std::vector<Type> args;
-	for (auto &arg : r_expr.args) {
-		args.push_back(check_value(*arg));
+	for (size_t a = 0; a < r_expr.args.size(); a++) {
+		Expr &arg = *r_expr.args[a];
+		args.push_back(arg.kind == ExprKind::ArrayLiteral || arg.kind == ExprKind::DictionaryLiteral ? check_value(arg, taken(a)) : check_value(arg));
 	}
 	for (const Type &type : args) {
 		if (type.is_error()) {

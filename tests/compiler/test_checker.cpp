@@ -130,6 +130,13 @@ TEST_CASE("an array literal where a packed array goes is that packed array") {
 	CHECK(has_error(in_function("var b: PackedStringArray = [\"a\", 1]"), "Cannot put a value of type int in PackedStringArray."));
 }
 
+// A literal argument of a constructor goes where every constructor of as many
+// arguments takes the same type, or else into a Variant, as 22 errors of
+// corpus v2's games wrote PackedByteArray([]).
+TEST_CASE("a container literal given to a built-in constructor takes the type it goes to (spec §3.13)") {
+	CHECK(errors_of(in_function("var b := PackedByteArray([])\nvar d := Dictionary({})\nvar v := PackedVector2Array([Vector2.ONE])")).empty());
+}
+
 TEST_CASE("an int argument is accepted for a float parameter") {
 	const char *source = "extends Node\n\nfunc half(x: float) -> float:\n\treturn x / 2\n\nfunc f() -> void:\n\thalf(3)\n";
 	CHECK(errors_of(source).empty());
