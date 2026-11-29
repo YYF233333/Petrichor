@@ -1562,16 +1562,13 @@ Type Checker::check_struct_call(Expr &r_expr, const Type &p_struct, bool p_on_va
 
 // The script of a class of another language as the base of `r_access`,
 // which its static methods are called and its constants read on (spec
-// §11.1): a constant or a preload of it is the script already; a
-// class_name loads it as preload() does.
+// §11.1): a constant or a preload of it is the script already, which loads
+// with the class; one named by its global name loads where it is evaluated.
 Type Checker::script_base(Expr &r_access, const std::string &p_path) {
 	if (!r_access.base->constant) {
-		auto path = synthetic(ExprKind::StringLiteral, p_path, r_access.base->range);
-		path->op = TokenKind::String;
-		auto load = synthetic(ExprKind::Call, "preload", r_access.base->range);
-		load->args.push_back(std::move(path));
-		r_access.base = std::move(load);
-		return check_value(*r_access.base);
+		r_access.base = synthetic(ExprKind::Name, p_path, r_access.base->range);
+		r_access.base->target = Target::ScriptOfClass;
+		return set(*r_access.base, script_value_type(p_path));
 	}
 	return r_access.base->type;
 }

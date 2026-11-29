@@ -1741,7 +1741,7 @@ Type Checker::type_expr(Expr &r_expr, const Type &p_expected) {
 		case ExprKind::BoolLiteral:
 			return set(r_expr, Type::of(TypeKind::Bool));
 		case ExprKind::Name:
-			return check_name(r_expr);
+			return r_expr.target == Target::ScriptOfClass ? r_expr.type : check_name(r_expr);
 		case ExprKind::Await:
 			return check_await(r_expr);
 		case ExprKind::Self:

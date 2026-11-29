@@ -126,6 +126,9 @@ enum class Target {
 	TryFrom, // `T.try_from(v)`: Result[T, ConversionError] of the call's type (spec §5.3).
 	Singleton, // An engine singleton, such as Input, by its class name.
 	Autoload, // An autoload by its global name (spec §7.3).
+	// The script at `text` of a class of another language named by its global
+	// name, loaded where it is evaluated (spec §11.1); checked as it is made.
+	ScriptOfClass,
 	// A method of this language as a value (spec §3.11), named by `text`: of
 	// self, or of the object in `base` unless it is self.
 	MethodValue,

@@ -2258,6 +2258,11 @@ class Lowerer : FunctionState {
 					instr(Op::GET_AUTOLOAD, result, NO_REG, NO_REG, text_constant(ValueType::StringName, p_expr.text));
 					return result;
 				}
+				if (p_expr.target == Target::ScriptOfClass) {
+					const uint32_t result = temp(p_expr.type);
+					instr(Op::LOAD_RESOURCE, result, NO_REG, NO_REG, text_constant(ValueType::String, p_expr.text));
+					return result;
+				}
 				if (p_expr.target == Target::ClassScript) {
 					if (p_expr.static_on_value) {
 						lower_expr(*p_expr.base);

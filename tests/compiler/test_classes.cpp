@@ -487,6 +487,30 @@ TEST_CASE("GDScript classes by class_name: new(), static methods and constants (
 	CHECK(std::count(calls.begin(), calls.end(), "make") == 1);
 }
 
+// As sourceofmana's Stats calls Formula, a GDScript class that names Stats
+// back (sources/actor/Stats.gd:60, sources/actor/stat/Formula.gd).
+TEST_CASE("a class of another language named globally loads where it is used, so it closes no load cycle (spec §7.6, §11.1)") {
+	FakeProject classes = project();
+	compiler::ForeignClass formula;
+	formula.native = "RefCounted";
+	compiler::EngineMethod regen;
+	regen.name = "regen";
+	regen.owner = "res://formula.gd";
+	regen.is_static = true;
+	regen.params = { { "stats", Type::object("Node", true) } };
+	regen.return_type = Type::of(TypeKind::Float);
+	formula.methods = { regen };
+	classes.foreign["res://formula.gd"] = formula;
+	classes.resources["res://formula.gd"] = { "GDScript", "" };
+	classes.sources["res://formula.gd"] = "class_name Formula\n\n\nstatic func regen(stats: Stats) -> float:\n\treturn 1.0\n";
+	classes.global_classes["Formula"] = "res://formula.gd";
+	classes.global_classes["Stats"] = "res://test.pet";
+	const compiler::CompileResult result = compile_in("class_name Stats\nextends Node\n\nfunc f() -> float:\n\treturn Formula.regen(self)\n", classes);
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	find_instruction(function_named(result.module, "f"), bytecode::Op::LOAD_RESOURCE);
+	CHECK(result.module.constants_function == -1);
+}
+
 TEST_CASE("the declarations know the classes that preloads of scripts name (spec §2.1)") {
 	// Of this language from its header; of another without a global name not
 	// at all, as no script is loaded.
