@@ -66,24 +66,32 @@ def _member_names(api, cls):
     return names
 
 
-def _binding_metadata(api, metadata_path):
-    """The engine's RequiredResult and RequiredParam metadata, merged with the
-    audit in binding_metadata.txt (spec §10.2, §10.3). Returns sorted lists of
-    what is never null, "Class.method", "Class.property" and
+def _methods(api):
+    return {(c["name"], m["name"]): m for c in api["classes"] for m in c.get("methods", [])}
+
+
+def _binding_metadata(api, marks, metadata_path):
+    """The RequiredResult and RequiredParam metadata of `marks`, the extension
+    API of the engine or of a later one, for what `api` has alike, merged with
+    the audit in binding_metadata.txt (spec §10.2, §10.3). Returns sorted
+    lists of what is never null, "Class.method", "Class.property" and
     "Class.method:index", of the parameters that filter by class,
     "Class.method:index", of those that name a member, ("Class.method",
     row), of the methods with a try_ version, ("Class.method", getter), and
     of the signal parameters that may be null, "Class.signal:index"."""
-    methods = {(c["name"], m["name"]): m for c in api["classes"] for m in c.get("methods", [])}
+    methods = _methods(api)
     signals = {(c["name"], s["name"]): s for c in api["classes"] for s in c.get("signals", [])}
     objects = {c["name"] for c in api["classes"]}
-    returns = {f"{c}.{m}" for (c, m), info in methods.items() if info.get("return_value", {}).get("meta") == "required"}
-    params = {
-        f"{c}.{m}:{i}"
-        for (c, m), info in methods.items()
-        for i, a in enumerate(info.get("arguments", []))
-        if a.get("meta") == "required"
-    }
+    returns = set()
+    params = set()
+    for key, marked in _methods(marks).items():
+        own = methods.get(key, {})
+        if marked.get("return_value", {}).get("meta") == "required" and own.get("return_value", {}).get("type") == marked["return_value"]["type"]:
+            returns.add(".".join(key))
+        arguments = own.get("arguments", [])
+        for i, a in enumerate(marked.get("arguments", [])):
+            if a.get("meta") == "required" and i < len(arguments) and (arguments[i]["name"], arguments[i]["type"]) == (a["name"], a["type"]):
+                params.add(f"{'.'.join(key)}:{i}")
     filters = set()
     names = {}
     getters = {}
@@ -194,10 +202,14 @@ def _int64(value):
     return "INT64_MIN" if value == -(2**63) else f"INT64_C({value})"
 
 
-def generate(json_path, metadata_path, out_path):
+def generate(json_path, metadata_path, out_path, marks_path=None):
     with open(json_path, encoding="utf-8") as file:
         api = json.load(file)
-    metadata = _binding_metadata(api, metadata_path)
+    marks = api
+    if marks_path:
+        with open(marks_path, encoding="utf-8") as file:
+            marks = json.load(file)
+    metadata = _binding_metadata(api, marks, metadata_path)
 
     arguments = _Pool("Argument", "ARGUMENTS")
     members = _Pool("Member", "MEMBERS")
@@ -279,9 +291,7 @@ def generate(json_path, metadata_path, out_path):
         out.write(f"const size_t UTILITY_COUNT = {len(utilities)};\n\n")
         for name, rows in zip(("NON_NULL_RETURNS", "NON_NULL_PROPERTIES", "NON_NULL_PARAMS", "CLASS_FILTERS", "NULLABLE_SIGNAL_PARAMS"), (*metadata[:4], metadata[6])):
             out.write(f"extern const char *const {name}[];\nextern const size_t {name}_COUNT;\n")
-            # C++ has no empty array, and engines before 4.7 mark fewer: an
-            # empty list holds a null that its count leaves out.
-            out.write(f"const char *const {name}[] = {{\n" + ("".join(f"\t{_c_string(row)},\n" for row in rows) or "\tnullptr,\n") + "};\n")
+            out.write(f"const char *const {name}[] = {{\n" + "".join(f"\t{_c_string(row)},\n" for row in rows) + "};\n")
             out.write(f"const size_t {name}_COUNT = {len(rows)};\n\n")
         rows = metadata[4]
         out.write("extern const MemberNameEntry MEMBER_NAMES[];\nextern const size_t MEMBER_NAMES_COUNT;\n")

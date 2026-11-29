@@ -373,9 +373,6 @@ def drain(connection):
 BEFORE = [
     ("4.7", "language/constant_check.pet", "INT64_MIN]", "-9223372036854775807 - 1]"),
     ("4.7", "language/language_test.gd", "INT64_MIN]", "-9223372036854775807 - 1]"),
-    # Each engine's marks of what is never null (BACKLOG.md).
-    ("4.7", "language/values_check.pet", "get_tree().root.name", "get_tree().root.unwrap().name"),
-    ("4.7", "objects/player.pet", "get_tree().root.add_child(", "get_tree().root.unwrap().add_child("),
     # GDScript's @export_multiline takes a hint from 4.6.
     ("4.6", "language/annotation_check.pet", '@export_multiline("Hint")', "@export_multiline"),
     ("4.6", "language/annotation_reference.gd", '@export_multiline("Hint")', "@export_multiline"),
