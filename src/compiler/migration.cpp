@@ -596,13 +596,13 @@ namespace {
 
 // The fix of the error that the loop of fixes applies: the first of the
 // assumed kinds, Async, Unwrap, Optional, ReturnNone, Wildcard, ByName, Cast,
-// NoConversion, Untyped, Owner, Flatten, GuardedNode or RuntimeLoad, unless it
-// edits a file outside those migrated.
+// NoConversion, Untyped, Owner, Parent, Flatten, GuardedNode or RuntimeLoad,
+// unless it edits a file outside those migrated.
 // Optional comes first only for a value that a scene or a creator lacks, for
 // a null assigned, passed or returned where a type is written and for a
 // parameter that a signal passes a T?; ReturnNone where GDScript returns null.
 const Fix *loop_fix(const Diagnostic &p_error, const Migrated &p_project) {
-	const auto fix = std::find_if(p_error.fixes.begin(), p_error.fixes.end(), [&](const Fix &p_fix) { return p_fix.assumed() || p_fix.kind == FixKind::Async || p_fix.kind == FixKind::Unwrap || p_fix.kind == FixKind::Optional || p_fix.kind == FixKind::ReturnNone || p_fix.kind == FixKind::Wildcard || p_fix.kind == FixKind::ByName || p_fix.kind == FixKind::Cast || p_fix.kind == FixKind::NoConversion || p_fix.kind == FixKind::Untyped || p_fix.kind == FixKind::Owner || p_fix.kind == FixKind::Flatten || p_fix.kind == FixKind::GuardedNode || p_fix.kind == FixKind::RuntimeLoad; });
+	const auto fix = std::find_if(p_error.fixes.begin(), p_error.fixes.end(), [&](const Fix &p_fix) { return p_fix.assumed() || p_fix.kind == FixKind::Async || p_fix.kind == FixKind::Unwrap || p_fix.kind == FixKind::Optional || p_fix.kind == FixKind::ReturnNone || p_fix.kind == FixKind::Wildcard || p_fix.kind == FixKind::ByName || p_fix.kind == FixKind::Cast || p_fix.kind == FixKind::NoConversion || p_fix.kind == FixKind::Untyped || p_fix.kind == FixKind::Owner || p_fix.kind == FixKind::Parent || p_fix.kind == FixKind::Flatten || p_fix.kind == FixKind::GuardedNode || p_fix.kind == FixKind::RuntimeLoad; });
 	const bool inside = fix != p_error.fixes.end() && std::all_of(fix->edits.begin(), fix->edits.end(), [&](const Fix::Edit &p_edit) { return p_project.texts.count(p_edit.file.empty() ? p_error.file : p_edit.file) > 0; });
 	return inside ? &*fix : nullptr;
 }
@@ -2217,6 +2217,15 @@ Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const 
 		if (std::any_of(fixes.begin(), fixes.end(), [](const auto &p_fix) { return p_fix.first->kind != FixKind::Cast; })) {
 			fixes.erase(std::remove_if(fixes.begin(), fixes.end(), [](const auto &p_fix) { return p_fix.first->kind == FixKind::Cast; }), fixes.end());
 		}
+		// An unwrap waits for @parent(T) in its file, after which get_parent()
+		// gives T itself.
+		std::set<std::string> parented;
+		for (const auto &[fix, file] : fixes) {
+			if (fix->kind == FixKind::Parent) {
+				parented.insert(file);
+			}
+		}
+		fixes.erase(std::remove_if(fixes.begin(), fixes.end(), [&](const auto &p_fix) { return p_fix.first->kind == FixKind::Unwrap && parented.count(p_fix.second); }), fixes.end());
 		std::vector<const Fix *> applied;
 		const std::map<std::string, std::vector<CheckedEdit>> edits = fixed_together(fixes, applied);
 		if (applied.empty() || result.rounds == p_rounds) {
