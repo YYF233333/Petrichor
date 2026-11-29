@@ -137,6 +137,20 @@ TEST_CASE("a container literal given to a built-in constructor takes the type it
 	CHECK(errors_of(in_function("var b := PackedByteArray([])\nvar d := Dictionary({})\nvar v := PackedVector2Array([Vector2.ONE])")).empty());
 }
 
+// As Godot-Inventory types its slots by the enum of a class that stays
+// GDScript (scripts/equipment/EquipmentModel.gd:10-12).
+TEST_CASE("a value goes to a written type that failed without errors the type would have settled") {
+	FakeProject project;
+	project.foreign["res://item_base.gd"] = compiler::ForeignClass{};
+	project.foreign["res://item_base.gd"].native = "Resource";
+	project.global_classes["ItemBase"] = "res://item_base.gd";
+	const compiler::CompileResult result = compile_in("extends Node\n\nvar items: Dictionary[ItemBase.SlotType, int] = {}\n\nfunc f(slots: Array[ItemBase.SlotType] = []) -> void:\n\tvar held: Array[ItemBase.SlotType] = []\n", project);
+	REQUIRE(result.errors.size() == 3);
+	for (const compiler::Diagnostic &error : result.errors) {
+		CHECK_MESSAGE(!contains(error.message, "needs a declared type"), error.message);
+	}
+}
+
 TEST_CASE("an int argument is accepted for a float parameter") {
 	const char *source = "extends Node\n\nfunc half(x: float) -> float:\n\treturn x / 2\n\nfunc f() -> void:\n\thalf(3)\n";
 	CHECK(errors_of(source).empty());
