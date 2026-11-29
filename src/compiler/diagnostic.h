@@ -76,6 +76,7 @@ enum class FixKind {
 	Owner, // @owner(T) for a member of `owner` that the class of the owners the scenes give has.
 	Flatten, // .flatten() of a T?? where a T? goes, as GDScript's one null stands for both levels.
 	TryFrom, // T.try_from(x) for `x as T` of a built-in T, which checks more than GDScript.
+	Conversion, // T(x) of a built-in value where a T is written, which GDScript converts it to.
 };
 
 // What fixing all of a kind in a file is called: "Fix all '…' in file".
@@ -122,8 +123,9 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ false, "Declare the owner's class" },
 	{ false, "Write .flatten()" },
 	{ false, "Convert strictly with try_from()" },
+	{ false, "Convert as GDScript does" },
 };
-static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::TryFrom) + 1);
+static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::Conversion) + 1);
 
 // A quick fix of a diagnostic, named by `title`.
 struct Fix {
@@ -137,9 +139,9 @@ struct Fix {
 
 	bool automatic() const { return FIX_KINDS[size_t(kind)].automatic; }
 	// Whether the check goes on as if it were applied and a migration applies
-	// it: an automatic one, or int(x), as GDScript converts there (architecture
-	// §2.1).
-	bool assumed() const { return automatic() || kind == FixKind::IntConversion; }
+	// it: an automatic one, or int(x) and T(x) of another built-in value, as
+	// GDScript converts there (architecture §2.1).
+	bool assumed() const { return automatic() || kind == FixKind::IntConversion || kind == FixKind::Conversion; }
 };
 
 // A compile error, a warning or a hint (spec §1.4), over a byte range of the

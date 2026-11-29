@@ -2150,6 +2150,37 @@ void Checker::fix_owner(const Expr &p_base, builtin::MemberName::Kind p_kind, co
 	fix(std::move(declared));
 }
 
+// The built-in type that GDScript converts a value of `p_from` to where a
+// `p_to` is written, by its constructor, as it may convert one without loss
+// of kind (core/variant/variant.cpp:532-800,
+// modules/gdscript/gdscript_vm.cpp:1425-1438, 2812-2826; ed1daf0), and that
+// constructor takes it here too; empty for another. float to int is
+// IntConversion, an Array to a packed array PackedArray.
+std::string Checker::strict_conversion(const Type &p_from, const Type &p_to) {
+	static const std::set<std::pair<std::string, std::string>> strict = {
+		{ "bool", "int" }, { "bool", "float" }, { "int", "bool" }, { "float", "bool" },
+		{ "String", "NodePath" }, { "String", "StringName" }, { "StringName", "String" }, { "NodePath", "String" },
+		{ "Vector2", "Vector2i" }, { "Vector2i", "Vector2" }, { "Vector3", "Vector3i" }, { "Vector3i", "Vector3" },
+		{ "Vector4", "Vector4i" }, { "Vector4i", "Vector4" }, { "Rect2", "Rect2i" }, { "Rect2i", "Rect2" },
+		{ "Transform2D", "Transform3D" }, { "Quaternion", "Basis" }, { "Basis", "Quaternion" }, { "Transform3D", "Transform2D" },
+		{ "Transform3D", "Quaternion" }, { "Transform3D", "Basis" }, { "Transform3D", "Projection" }, { "Projection", "Transform3D" },
+		{ "Color", "String" }, { "Color", "int" }
+	};
+	const std::string from = p_from.args.empty() ? p_from.builtin_name() : std::string();
+	const std::string to = p_to.args.empty() ? p_to.builtin_name() : std::string();
+	const bool packed = from.rfind("Packed", 0) == 0 && from.size() > 11 && from.compare(from.size() - 5, 5, "Array") == 0;
+	if (from.empty() || to.empty() || !(strict.count({ to, from }) || (to == "Array" && packed))) {
+		return std::string();
+	}
+	const builtin::Class *made = builtin::find_class(to);
+	for (uint32_t i = 0; made && i < made->constructor_count; i++) {
+		if (made->constructors[i].argument_count == 1 && from == made->constructors[i].arguments[0].type) {
+			return to;
+		}
+	}
+	return std::string();
+}
+
 // `p_written` is the type of where the value goes, as written for a variable
 // or a parameter in this file or else in that of the class at `p_owner`;
 // `p_converts`, whether GDScript converts the value to its type there.
@@ -2211,6 +2242,8 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		// 2076-2084, 2185-2191, core/variant/variant_construct.h:637-655;
 		// ed1daf0).
 		fix({ { p_value.range, p_to.name + "(" + cls.source->text_of(p_value.range) + ")" } }, FixKind::PackedArray);
+	} else if (const std::string made = p_converts ? strict_conversion(p_from, p_to) : std::string(); !made.empty()) {
+		fix({ { p_value.range, made + "(" + cls.source->text_of(p_value.range) + ")" } }, FixKind::Conversion);
 	} else if (p_from.kind == TypeKind::Int && to.kind == TypeKind::Enum) {
 		// GDScript takes the int as it is (modules/gdscript/gdscript_analyzer.cpp:
 		// 6397-6400; ed1daf0). E(x) keeps it so for an enum of the engine,

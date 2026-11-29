@@ -942,7 +942,7 @@ TEST_CASE("an error that a declaration of another file has errors leaves the typ
 
 TEST_CASE("an assigned call that does not fit is about its callee, whatever its arguments are") {
 	FakeProject project;
-	project.add_script("res://map.gd", "extends Node\nvar cell: Vector2i\n\n\nfunc to_cell(x):\n\treturn Vector2(x, x)\n\n\nfunc place(where) -> void:\n\tcell = to_cell(where.x)\n\n\nfunc _ready() -> void:\n\tplace(Vector2(1, 2))\n");
+	project.add_script("res://map.gd", "extends Node\nvar cell: String\n\n\nfunc to_cell(x):\n\treturn Vector2(x, x)\n\n\nfunc place(where) -> void:\n\tcell = to_cell(where.x)\n\n\nfunc _ready() -> void:\n\tplace(Vector2(1, 2))\n");
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://map.gd" }, 10);
 	CHECK(contains(migration.texts.at("res://map.pet"), "func place(where: Vector2) -> void:"));
 	CHECK(migration.withdrawn == 1);
@@ -1200,5 +1200,16 @@ TEST_CASE("a constant or a parameter := of an untyped literal, also an empty one
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://s.gd" }, 10);
 	CHECK(migration.texts.at("res://s.pet") == "extends Node\nconst COMBO_VALS: Array = [100, 200, 400, null]\nconst IGNORED: Array = []\n\n\nfunc enter(msg: Dictionary = {}) -> void:\n\tprint(msg, COMBO_VALS, IGNORED)\n");
 	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Untyped, 3 } });
+	CHECK(migration.errors.empty());
+}
+
+// From godot-tiny-mmo's input_component.gd:464, RhythiaRewrite's Mods.gd:45
+// and Dororo's move.gd:56 (corpus v2).
+TEST_CASE("a built-in value where GDScript converts it to the type written is converted with T(x)") {
+	FakeProject project;
+	project.add_script("res://m.gd", "extends Node\nvar no_fail: bool = false\n\n\nfunc split(keycode: String) -> void:\n\tvar parts: Array = keycode.split(\":\")\n\tprint(parts)\n\n\nfunc set_flags(flags: int) -> void:\n\tno_fail = flags & 1 << 0\n\n\nfunc is_right(target_pos: Vector2, current_pos: Vector2) -> int:\n\treturn target_pos.x > current_pos.x\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://m.gd" }, 10);
+	CHECK(migration.texts.at("res://m.pet") == "extends Node\nvar no_fail: bool = false\n\n\nfunc split(keycode: String) -> void:\n\tvar parts: Array = Array(keycode.split(\":\"))\n\tprint(parts)\n\n\nfunc set_flags(flags: int) -> void:\n\tno_fail = bool(flags & 1 << 0)\n\n\nfunc is_right(target_pos: Vector2, current_pos: Vector2) -> int:\n\treturn int(target_pos.x > current_pos.x)\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Conversion, 3 } });
 	CHECK(migration.errors.empty());
 }

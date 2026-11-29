@@ -800,6 +800,7 @@ class Checker : public ClassRelation, private CheckContext {
 	Type check_untyped_whole(Expr &r_value, uint32_t p_name, const Type &p_expected);
 	void fix_key_index(const Expr &p_read, const Type &p_base);
 	bool fix_construct(const Expr &p_cast, const Type &p_from, const Type &p_to);
+	static std::string strict_conversion(const Type &p_from, const Type &p_to);
 	void fix_owner(const Expr &p_base, builtin::MemberName::Kind p_kind, const std::string &p_name);
 	void fix_taking_none(const Type &p_passed, const ParamDecl *p_param, const std::string &p_owner);
 	const TypeRef *type_written_for(const Expr &p_target) const;
