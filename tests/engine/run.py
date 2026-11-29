@@ -448,9 +448,11 @@ NEEDS = {
         "lsp: a resource whose sub-resource Godot edited, changed on disk, is told that the file replaced the edit",
         "lsp: a conflict ends once its file is again as Godot saw it",
     ],
-    # Before 4.6 a uid that the cache lacks is an error, also before the
-    # cache is read (core/io/resource_uid.cpp:202; 4.5.2-stable).
-    "4.6": ["pet migrate: the service reports no errors"],
+    # With 4.4, the editor's scan after the migration reloads a script before
+    # it registers the global classes of the files renamed, so boss.pet,
+    # which extends Enemy, fails once to compile (seen with 4.4.1-stable; not
+    # traced in the engine yet).
+    "4.5": ["pet migrate: the service reports no errors"],
 }
 
 
@@ -2507,8 +2509,9 @@ def run_export_groups(godot):
         (unassigned / "abstract_export_check.pet").write_text("@abstract\nextends Node\n", encoding="utf-8")
         (unassigned / "unassigned_export_check.tscn").write_text('[gd_scene format=3]\n\n[ext_resource type="Script" path="res://unassigned_export_check.pet" id="1"]\n[ext_resource type="Script" path="res://abstract_export_check.pet" id="2"]\n\n[node name="Root" type="Node"]\n\n[node name="Child" type="Node" parent="."]\nscript = ExtResource("1")\n\n[node name="Unit" type="Node" parent="."]\nscript = ExtResource("2")\n', encoding="utf-8")
         # So does a resource file's check: a struct it stores that does not
-        # decode (spec §4.3).
-        (unassigned / "loot_export_check.pet").write_text("extends Resource\n\npub struct Hit:\n\tvar damage: int\n\n@export pub var hit: Hit?\n", encoding="utf-8")
+        # decode (spec §4.3). A value type's T? is exported from 4.5 (BEFORE).
+        optional = "" if older(ENGINE, "4.5") else "?"
+        (unassigned / "loot_export_check.pet").write_text(f"extends Resource\n\npub struct Hit:\n\tvar damage: int\n\n@export pub var hit: Hit{optional}\n", encoding="utf-8")
         (unassigned / "loot_export_check.tres").write_text('[gd_resource type="Resource" format=3]\n\n[ext_resource type="Script" path="res://loot_export_check.pet" id="1"]\n\n[resource]\nscript = ExtResource("1")\nhit = {\n"damage": "5"\n}\n', encoding="utf-8")
         code, built = run(godot, "-e", "--path", str(unassigned), "--", "--petrichor-build")
         code_export, output = run(godot, "--path", str(unassigned), "--export-pack", HOST_PLATFORM, str(tmp / "unassigned.pck"))
