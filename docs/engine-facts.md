@@ -273,6 +273,7 @@
 | `PROPERTY_HINT_FILE_PATH` 与 GDScript 的 `@export_file_path` 从 4.5 起才有 | `core/object/object.h:98`；`modules/gdscript/gdscript_parser.cpp:106`（`4.5.2-stable`） | 规范 §2.3 |
 | GDScript 的 `@export_multiline` 从 4.6 起接受一个提示参数，检查器从 4.6 起读它的 `monospace`、`no_wrap`；4.5 的检查器不读提示 | `modules/gdscript/gdscript_parser.cpp:110`；`editor/inspector/editor_properties.cpp:3814-3816`（`4.5.2-stable`）；`modules/gdscript/gdscript_parser.cpp:163`；`editor/inspector/editor_properties.cpp:3982-3991`（`4.6.3-stable`） | 规范 §2.3 |
 | `ResourceUID.get_id_path` 查不到 uid 时，4.6 起只在读过缓存后报错，之前总报错。编辑器扫描到新文件时查它的 uid，4.6 起先看缓存里有没有 | `core/io/resource_uid.cpp:202`；`editor/file_system/editor_file_system.cpp:905-906`（`4.5.2-stable`）；`core/io/resource_uid.cpp:211`；`editor/file_system/editor_file_system.cpp:905-907`（`4.6.3-stable`） | 迁移测试 |
+| 4.5 之前无界面编辑器导入场景时也生成预览，假渲染器取不到视口的图像，报 `Parameter "t" is null`；4.5 起画不出窗口时不生成 | `editor/import/3d/resource_importer_scene.cpp:3185`；`editor/editor_interface.cpp:212`（`4.4.1-stable`）；`editor/editor_interface.cpp:233`（`4.5.2-stable`） | 引擎测试 |
 | 4.6 之前编辑器的语言只取自编辑器设置，命令行的 `--language` 不改变它 | `editor/settings/editor_settings.cpp:431, 1324-1332`（`4.5.2-stable`） | 引擎测试 |
 | Web 导出从 4.5 起把预设的 `variant/extensions_support` 报为特性 `web_extensions` 或 `web_noextensions`，各版本的导出插件都能用 `get_option` 读这一选项 | `platform/web/export/export_plugin.cpp:358-360`（`4.5.2-stable`）；`editor/export/editor_export_plugin.cpp:137-140`（`4.4.1-stable`） | 导出检查 |
 | `Logger` 与 `OS.add_logger` 从 4.5 起才有 | `core/core_bind.h:123-124`；`core/core_bind.cpp:847`（`4.5.2-stable`） | 引擎测试读错误 |

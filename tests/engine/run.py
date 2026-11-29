@@ -1427,7 +1427,12 @@ def run_pet_group(godot):
                     copy.unlink()
                 except OSError:
                     time.sleep(0.1)
-        expect("pet: the service reports no errors", "ERROR" not in output, output)
+        # Before 4.5 a headless editor makes a preview of each scene it
+        # imports, as of the GLBs, and the dummy renderer has no image for it
+        # (editor/import/3d/resource_importer_scene.cpp:3185,
+        # editor/editor_interface.cpp:212; 4.4.1-stable).
+        errors = [line for line in output.splitlines() if "ERROR" in line and not (older(ENGINE, "4.5") and 'Parameter "t" is null' in line)]
+        expect("pet: the service reports no errors", not errors, output)
     check_migrate(godot)
 
 
