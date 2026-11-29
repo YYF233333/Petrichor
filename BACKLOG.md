@@ -19,10 +19,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - rewrites with a determined meaning that the tool does not make yet:
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
-  - rewrites with a determined meaning, from reading samples of `other`, `rule` and `signature` (11-29):
-    - a `Callable` declaration that holds `Callable(obj, "m")`, narrowed to the function type;
-    - a signal declared without parameters takes those of its emits, when every emit is seen and passes the same number. About 78% of 278 arity errors at `emit`;
-  - left as errors for a person, from the same reading:
+  - left as errors for a person, from reading samples of `other`, `rule` and `signature` (11-29):
     - a stored value that GDScript converts as it sets it (11). The tool would have to write it into the scene or resource;
     - a signal's written parameters that every emit contradicts. More often than not that is a defect of the original.
   - Not in it: the rules between the two languages in a partial migration, such as a staying class's enums read as `Dictionary`.

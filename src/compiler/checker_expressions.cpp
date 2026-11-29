@@ -798,11 +798,36 @@ void Checker::check_handler(const Expr &p_handler, const Type &p_signal) {
 		// Callable(obj, "m") is the method itself, obj.m, which GDScript reads
 		// as that Callable (core/variant/callable.cpp:392,
 		// modules/gdscript/gdscript.cpp:1660-1662; ed1daf0).
-		if (p_handler.target == Target::NamedCallable && p_handler.args.size() == 2 && p_handler.args[1]->kind == ExprKind::StringLiteral) {
-			const Expr *object = p_handler.args[0].get();
-			const Expr *name = p_handler.args[1].get();
-			const std::string owner = object->kind == ExprKind::Self ? std::string() : operand(*object) + ".";
-			fix({ { p_handler.range, owner + name->text } }, FixKind::MemberItself);
+		const auto method_itself = [&](const Expr &p_callable) {
+			const bool named = p_callable.kind == ExprKind::Call && p_callable.target == Target::NamedCallable && p_callable.args.size() == 2 && p_callable.args[1]->kind == ExprKind::StringLiteral;
+			const Expr *object = named ? p_callable.args[0].get() : nullptr;
+			return !named ? std::string() : (object->kind == ExprKind::Self ? std::string() : operand(*object) + ".") + p_callable.args[1]->text;
+		};
+		if (const std::string itself = method_itself(p_handler); !itself.empty()) {
+			fix({ { p_handler.range, itself } }, FixKind::MemberItself);
+		}
+		// So does a local declared with one and not assigned again, which then
+		// holds the method as a function value.
+		const Stmt *declared = nullptr;
+		bool again = false;
+		const auto walk = [&](const Block &p_block, const auto &p_self) -> void {
+			for (const std::unique_ptr<Stmt> &stmt : p_block) {
+				const bool names = (stmt->kind == StmtKind::Var || stmt->kind == StmtKind::For) && stmt->name == p_handler.text;
+				declared = names && stmt->local == p_handler.index && !declared ? stmt.get() : declared;
+				again = again || (names && stmt.get() != declared) || (stmt->kind == StmtKind::Assign && stmt->target->kind == ExprKind::Name && stmt->target->text == p_handler.text);
+				p_self(stmt->body, p_self);
+				p_self(stmt->else_body, p_self);
+				for (const MatchBranch &branch : stmt->branches) {
+					p_self(branch.body, p_self);
+				}
+			}
+		};
+		if (p_handler.kind == ExprKind::Name && p_handler.target == Target::Local && function) {
+			walk(function->body, walk);
+		}
+		const std::string itself = declared && !again && declared->kind == StmtKind::Var && declared->value ? method_itself(*declared->value) : std::string();
+		if (!itself.empty()) {
+			fix({ { { declared->name_token, declared->value->range.last }, declared->name + " := " + itself } }, FixKind::MemberItself);
 		}
 		return;
 	}

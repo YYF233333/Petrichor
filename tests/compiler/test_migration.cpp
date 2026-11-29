@@ -1240,6 +1240,31 @@ TEST_CASE("a built-in value where GDScript converts it to the type written is co
 	CHECK(migration.errors.empty());
 }
 
+// From Genesis's units.gd:7, 58 and units_spawn.gd:158 (corpus v2).
+TEST_CASE("a signal declared without parameters takes those its emits pass, unless it is used otherwise") {
+	FakeProject project;
+	project.add_script("res://units.gd", "extends Node\nsignal unit_spawned\nsignal spawn_completed\n\n\nfunc _ready() -> void:\n\tunit_spawned.connect(_on_unit_spawned)\n\n\nfunc spawn(offspring: Node) -> void:\n\tunit_spawned.emit(offspring.name)\n\temit_signal(\"spawn_completed\", 1)\n\n\nfunc wait() -> void:\n\tawait spawn_completed\n\n\nfunc _on_unit_spawned(id) -> void:\n\tprint(id)\n");
+	project.add_script("res://spawner.gd", "extends Node\n\n\nfunc spawn(instance: Node) -> void:\n\tUnits.unit_spawned.emit(instance.name)\n");
+	project.autoloads["Units"] = "res://units.gd";
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://units.gd", "res://spawner.gd" }, 10);
+	CHECK(migration.texts.at("res://units.pet") == "extends Node\npub signal unit_spawned(name: StringName)\nsignal spawn_completed\n\n\nfunc _ready() -> void:\n\tunit_spawned.connect(_on_unit_spawned)\n\n\nfunc spawn(offspring: Node) -> void:\n\tunit_spawned.emit(offspring.name)\n\tspawn_completed.emit(1)\n\n\nasync func wait() -> void:\n\tawait spawn_completed\n\n\nfunc _on_unit_spawned(id: StringName) -> void:\n\tprint(id)\n");
+	// It is awaited.
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(migration.errors[0].message == "Function \"emit()\" takes 0 argument(s), 1 given.");
+}
+
+// From abyssal-walker's runtime_state_service.gd:14-16 (corpus v2).
+TEST_CASE("a local declared Callable(obj, \"m\") and connected becomes the method itself, unless it is assigned again") {
+	FakeProject project;
+	project.add_script("res://player.gd", "class_name Player\nextends Node\nvar attack_timer: Timer\n\n\nfunc _on_attack_timer_timeout() -> void:\n\tprint(1)\n", "Player");
+	project.add_script("res://service.gd", "class_name PlayerRuntimeStateService\nextends RefCounted\n\n\nfunc connect_signals(player: Player) -> void:\n\tif is_instance_valid(player.attack_timer):\n\t\tvar attack_handler: Callable = Callable(player, \"_on_attack_timer_timeout\")\n\t\tif not player.attack_timer.timeout.is_connected(attack_handler):\n\t\t\tplayer.attack_timer.timeout.connect(attack_handler)\n\n\nfunc connect_later(player: Player) -> void:\n\tvar handler: Callable = Callable(player, \"_on_attack_timer_timeout\")\n\thandler = Callable()\n\tplayer.attack_timer.timeout.connect(handler)\n", "PlayerRuntimeStateService");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://player.gd", "res://service.gd" }, 10);
+	CHECK(migration.texts.at("res://service.pet") == "class_name PlayerRuntimeStateService\nextends RefCounted\n\n\nfunc connect_signals(player: Player) -> void:\n\tif is_instance_valid(player.attack_timer):\n\t\tvar attack_handler := player._on_attack_timer_timeout\n\t\tif not player.attack_timer.unwrap().timeout.is_connected(attack_handler):\n\t\t\tplayer.attack_timer.unwrap().timeout.connect(attack_handler)\n\n\nfunc connect_later(player: Player) -> void:\n\tvar handler: Callable = Callable(player, \"_on_attack_timer_timeout\")\n\thandler = Callable()\n\tplayer.attack_timer.unwrap().timeout.connect(handler)\n");
+	CHECK(contains(migration.texts.at("res://player.pet"), "pub func _on_attack_timer_timeout() -> void:"));
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(contains(migration.errors[0].message, "found Callable."));
+}
+
 // From sourceofmana's timer and light scripts and Project-Heartbeat's note
 // drawer (corpus v2).
 TEST_CASE("a node path that an if tests with has_node() gets the node with get_node_or_null(), as GDScript then has it") {
