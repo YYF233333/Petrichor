@@ -1913,13 +1913,12 @@ void Checker::check_function_bodies() {
 	}
 }
 
-// The checks of how the scene at `p_scene` places the class.
-void Checker::check_scene(const std::string &p_scene) {
-	const std::optional<Scene> scene = declared ? options.project->scene(p_scene) : std::nullopt;
-	if (!scene) {
+// The checks of how `p_scene` places the class.
+void Checker::check_scene(const Scene &p_scene) {
+	if (!declared) {
 		return;
 	}
-	scenes = { *scene };
+	scenes = { p_scene };
 	check_attached();
 	check_node_paths();
 	check_connections();
@@ -2186,7 +2185,7 @@ SceneChecks::~SceneChecks() {
 	classes.leave(path);
 }
 
-void SceneChecks::check(const std::string &p_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references) {
+void SceneChecks::check(const Scene &p_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references) {
 	errors.clear();
 	references.clear();
 	// An inner class too, which a node's script may extend.

@@ -111,7 +111,12 @@ std::vector<std::shared_ptr<const CompileResult>> Analysis::check_scenes(const s
 	std::vector<std::shared_ptr<const CompileResult>> results(p_paths.size());
 	// The checks to make, by the scenes' indices, with what they read; and the
 	// scripts they look at, each with the indices of those scenes.
-	std::map<size_t, std::pair<Reads, CompileResult>> made;
+	struct Made {
+		Reads reads;
+		CompileResult result;
+		const Scene *scene = nullptr;
+	};
+	std::map<size_t, Made> made;
 	std::map<std::string, std::vector<size_t>> looked_at;
 	for (size_t i = 0; i < p_paths.size(); i++) {
 		const auto found = compiled[on_disk].find(p_paths[i]);
@@ -120,14 +125,17 @@ std::vector<std::shared_ptr<const CompileResult>> Analysis::check_scenes(const s
 			continue;
 		}
 		checks++;
-		for (const std::string &script : scene_scripts(p_paths[i], made[i].first)) {
+		for (const std::string &script : scene_scripts(p_paths[i], made[i].reads)) {
 			looked_at[script].push_back(i);
 		}
+		// Asked already in finding them, so outside the reads of any check.
+		const std::optional<Scene> &scene = classes->scene(p_paths[i]);
+		made[i].scene = scene ? &*scene : nullptr;
 	}
 	for (const auto &[script, scenes] : looked_at) {
 		for (const size_t i : scenes) {
 			// Its errors give lines anywhere in the script, and its literal node paths.
-			made[i].first.sources.emplace(script, classes->source_hash(script));
+			made[i].reads.sources.emplace(script, classes->source_hash(script));
 		}
 		const std::optional<std::string> source = classes->get_project()->script_source(script);
 		std::vector<Diagnostic> errors;
@@ -145,10 +153,10 @@ std::vector<std::shared_ptr<const CompileResult>> Analysis::check_scenes(const s
 		{
 			SceneChecks declared(cls, engine, options, *classes);
 			for (const size_t i : scenes) {
-				auto &[reads, result] = made[i];
+				auto &[reads, result, scene] = made[i];
 				std::vector<Reference> references;
 				classes->begin_part();
-				declared.check(p_paths[i], errors, references);
+				declared.check(*scene, errors, references);
 				reads.merge(classes->end_part());
 				result.references.insert(result.references.end(), references.begin(), references.end());
 				std::stable_sort(errors.begin(), errors.end(), [](const Diagnostic &a, const Diagnostic &b) {
@@ -165,19 +173,19 @@ std::vector<std::shared_ptr<const CompileResult>> Analysis::check_scenes(const s
 		}
 		const Reads read = classes->end_compile();
 		for (const size_t i : scenes) {
-			made[i].first.merge(read);
+			made[i].reads.merge(read);
 		}
 	}
 	for (auto &[i, each] : made) {
-		results[i] = std::make_shared<const CompileResult>(std::move(each.second));
-		compiled[on_disk][p_paths[i]] = { 0, results[i], std::move(each.first), revision(), revision() };
+		results[i] = std::make_shared<const CompileResult>(std::move(each.result));
+		compiled[on_disk][p_paths[i]] = { 0, results[i], std::move(each.reads), revision(), revision() };
 	}
 	return results;
 }
 
 std::set<std::string> Analysis::scene_scripts(const std::string &p_path, Reads &r_reads) {
 	classes->begin_compile(p_path, std::string());
-	const std::optional<Scene> scene = classes->get_project()->scene(p_path);
+	const std::optional<Scene> &scene = classes->scene(p_path);
 	// The scripts of its resources, on its nodes and on the roots of the
 	// scenes it instances, with the files of the classes they extend, inner
 	// ones too, whose checks look at them too. When its tracks or synchronized

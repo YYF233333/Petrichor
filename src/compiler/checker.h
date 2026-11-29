@@ -14,6 +14,7 @@ namespace petrichor::compiler {
 
 class ScriptClasses;
 struct Completion;
+struct Scene;
 namespace checking {
 struct FileCheck;
 }
@@ -43,8 +44,9 @@ public:
 	SceneChecks(const SceneChecks &) = delete;
 	SceneChecks &operator=(const SceneChecks &) = delete;
 
-	// The errors and the references of the check of the scene at `p_scene`.
-	void check(const std::string &p_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references);
+	// The errors and the references of the check of `p_scene`, as the
+	// project gives it.
+	void check(const Scene &p_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references);
 };
 
 // Each literal node path in the code of a class, outside its inner classes

@@ -145,7 +145,7 @@ class ScriptClasses {
 	// Notes in the innermost check the answer to a question, which it gets
 	// again in a later pass to see whether the answer changed.
 	template <typename T>
-	T answer(const std::string &p_key, std::function<T(ScriptClasses &)> p_question);
+	const T &answer(const std::string &p_key, std::function<T(ScriptClasses &)> p_question);
 	std::vector<Scene> scenes_where(const std::function<bool(const Scene &)> &p_uses);
 	// The header of the class at `p_path`, or of the nearest class it extends,
 	// that `p_has` holds for, as the headers say; null for none.
@@ -212,6 +212,9 @@ public:
 	// The scene at the path as a script check reads it (architecture §6.4):
 	// its nodes, without what it stores, connects or names.
 	std::optional<Scene> scene_structure(const std::string &p_path);
+	// The scene at the path as get_project() gives it, kept for the rest of
+	// the pass.
+	const std::optional<Scene> &scene(const std::string &p_path);
 	// The reverse questions of a script check (architecture §6.4), with the
 	// scenes so: those in which a node has the script or a subclass attached,
 	// and those that instance the scene or inherit it.
