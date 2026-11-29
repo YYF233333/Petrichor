@@ -1111,6 +1111,15 @@ TEST_CASE("what is assigned at a key of another type flows into a Dictionary's e
 	CHECK(compiler::migrate(fake_engine(), project, { "res://campaign.gd" }, 10).types_settled);
 }
 
+// As 24 of the 108 reports of 0.3.0 on corpus v2 warned, among them threadbare's
+// and PVZ-Godot-Dream's: each round read the constant without its type again.
+TEST_CASE("a declaration of another file read without its type, with no type to try, leaves the inference settled") {
+	FakeProject project;
+	project.add_script("res://a.gd", "class_name A\nextends Node\n\nconst SOUND = preload(\"res://missing.mp3\")\n", "A");
+	project.add_script("res://b.gd", "extends Node\n\n\nfunc f():\n\treturn A.SOUND\n");
+	CHECK(compiler::migrate(fake_engine(), project, { "res://a.gd", "res://b.gd" }, 10).types_settled);
+}
+
 TEST_CASE("the inference and the loop of fixes stop after their rounds") {
 	FakeProject project;
 	project.add_script("res://unit.gd", "extends Node\n\n\nfunc wait() -> void:\n\tawait ready\n\n\nfunc take(amount):\n\tprint(amount)\n\n\nfunc hit(body: Node) -> void:\n\tbody.take(1)\n");

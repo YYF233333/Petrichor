@@ -1434,8 +1434,9 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 		int round = 0;
 		for (; round < p_rounds; round++) {
 			const bool grew = widen();
+			const bool found = std::any_of(inflows.unknown.begin(), inflows.unknown.end(), [&](const Inflows::Slot &p_each) { return !inflows.found.count(p_each.key); });
 			std::map<Inflows::Key, Type> next = candidates(unknown);
-			if (next == inflows.tried && inflows.unknown.empty() && !grew) {
+			if (next == inflows.tried && !found && !grew) {
 				break;
 			}
 			inflows.tried = std::move(next);

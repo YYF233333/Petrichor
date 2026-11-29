@@ -1247,6 +1247,14 @@ def run_lsp_group(godot):
 PET = Path("bin", {"win32": "pet.windows.x86_64.exe", "linux": "pet.linux.x86_64", "darwin": "pet.macos.universal"}[sys.platform])
 
 
+def glb():
+    """A glTF binary of one node, which Godot imports as a scene with a Node3D
+    root."""
+    body = json.dumps({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"name": "Body"}]}).encode()
+    body += b" " * (-len(body) % 4)
+    return b"glTF" + struct.pack("<III", 2, 20 + len(body), len(body)) + b"JSON" + body
+
+
 def lsp_reply(stream, id):
     """The reply to the request `id` on the stream, past other messages, read
     on a thread; None if the stream ends first or no reply comes within
@@ -1274,8 +1282,8 @@ def lsp_reply(stream, id):
 def run_pet_group(godot):
     """pet (architecture §6.5) in a project's addons/petrichor/. Without a
     service it runs a headless editor, which imports a fresh copy first. With
-    one it asks the service, which reads the files as they are, and refuses a
-    service of another build."""
+    one it asks the service, which reads the files as they are, imported files
+    as their imports are, and refuses a service of another build."""
     if not (PROJECT / PET).is_file():
         expect("pet: it is built", False, f"{PROJECT / PET} is missing. Build it with: scons")
         return
@@ -1368,6 +1376,41 @@ def run_pet_group(godot):
             expect("pet: format leaves a script that a client has unsaved changes to, as an error", opened and (code, out.splitlines()) == (1, refused) and script.read_text(encoding="utf-8") == messy, out + err)
             bridge.stdin.close()
             expect("pet: lsp bridges a client to the service until stdin closes", reply and "capabilities" in reply.get("result", {}) and bridge.wait(timeout=10) == 0, str(reply))
+
+            # GLBs that arrive, or are imported again as another class, while
+            # the service runs and the scenes that use them stay as they are:
+            # level.tscn instances one missing at first, and moved.tscn one by a
+            # uid that resolves once it arrives elsewhere. The script of
+            # body.tscn reads the root of one, and of a scene inherited from one.
+            imported = [project / "body.glb", project / "enemy.glb"]
+            for model in imported:
+                model.write_bytes(glb())
+            # Before the scenes, which would fail to load them.
+            deadline = time.monotonic() + TIMEOUT
+            while not all(Path(f"{model}.import").exists() for model in imported) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            instance = '[gd_scene format=3]\n\n[ext_resource type="PackedScene" {} id="1"]\n\n[node name="Root" type="Node3D"]\n\n[node name="Model" parent="." instance=ExtResource("1")]\n'
+            (project / "level.tscn").write_text(instance.format('path="res://model.glb"'), encoding="utf-8")
+            (project / "moved.tscn").write_text(instance.format('uid="uid://bpetrichor1" path="res://old/model.glb"'), encoding="utf-8")
+            (project / "enemy.tscn").write_text('[gd_scene format=3]\n\n[ext_resource type="PackedScene" path="res://enemy.glb" id="1"]\n\n[node name="Enemy" instance=ExtResource("1")]\n', encoding="utf-8")
+            (project / "body.pet").write_text("extends Node3D\n\n\nfunc f() -> Vector3:\n\treturn $Model.velocity + $Enemy.velocity\n", encoding="utf-8")
+            (project / "body.tscn").write_text('[gd_scene format=3]\n\n[ext_resource type="Script" path="res://body.pet" id="1"]\n[ext_resource type="PackedScene" path="res://body.glb" id="2"]\n[ext_resource type="PackedScene" path="res://enemy.tscn" id="3"]\n\n[node name="Body" type="Node3D"]\nscript = ExtResource("1")\n\n[node name="Model" parent="." instance=ExtResource("2")]\n\n[node name="Enemy" parent="." instance=ExtResource("3")]\n', encoding="utf-8")
+            code, out, err = pet("check")
+            expect("pet: a service reads the roots of the GLBs as imported", code == 1 and out.count('Node3D has no property "velocity"') == 2, out + err)
+            (project / "model.glb").write_bytes(glb())
+            (project / "models").mkdir()
+            (project / "models" / "moved.glb.import").write_text('[remap]\n\nimporter="scene"\nuid="uid://bpetrichor1"\n', encoding="utf-8")
+            (project / "models" / "moved.glb").write_bytes(glb())
+            for model in imported:
+                settings = Path(f"{model}.import")
+                text = re.sub(r"(?m)^nodes/root_type=.*$", 'nodes/root_type="CharacterBody3D"', settings.read_text(encoding="utf-8"))
+                # Later by a whole second, as the editor compares the times.
+                written = int(settings.stat().st_mtime)
+                while int(settings.stat().st_mtime) <= written:
+                    time.sleep(0.1)
+                    settings.write_text(text, encoding="utf-8")
+            code, out, err = pet("check")
+            expect("pet: once they are imported, a service checks the scenes as a new process does", (code, out.splitlines()) == (0, ["petrichor check: 2 script(s), 4 scene(s), 0 resource file(s), 0 with errors"]), out + err)
         finally:
             if bridge:
                 bridge.kill()
