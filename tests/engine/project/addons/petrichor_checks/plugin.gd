@@ -978,7 +978,9 @@ func _check_rename_open_scenes() -> void:
 
 
 # Architecture §2.3: a rename reloads each open scene that shows a scene it
-# rewrote, also where Godot before 4.7 takes one reload a call (engine facts).
+# rewrote, also where Godot before 4.7 takes one reload a call (engine facts),
+# and the tab shown before shows again, also where it is the last tab, which
+# Godot before 4.7 leaves for the scene it reloaded.
 func _check_rename_reloads() -> void:
 	var dir := "res://editor_rename_reloads"
 	var unit := dir + "/unit.pet"
@@ -999,6 +1001,8 @@ func _check_rename_reloads() -> void:
 	# Saving first changes tabs once a frame, and the scenes reload once a frame.
 	for i in 10:
 		await get_tree().process_frame
+	var current := EditorInterface.get_edited_scene_root().scene_file_path
+	_check(current == holder, "the tab shown before the rename, the last, shows after it: %s" % current)
 	var shown := []
 	for open in [holder, scene]:
 		EditorInterface.open_scene_from_path(open)

@@ -169,6 +169,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	void read_back_scanned();
 	void read_back(const std::set<std::string> &p_files);
 	std::vector<std::string> reloading; // The open scenes read back that are still to reload (reload_next()).
+	int32_t reload_shown = -1; // The tab shown before they reload, by its place.
 	void reload_next();
 	void record(const godot::String &p_action, const std::set<std::string> &p_files, const godot::Array &p_do, const godot::Array &p_undo);
 	void show_references(godot::Object *p_code_edit);

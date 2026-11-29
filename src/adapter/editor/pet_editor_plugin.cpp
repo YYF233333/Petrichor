@@ -1482,6 +1482,8 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 		}
 	}
 	if (idle && !reloading.empty()) {
+		const TabBar *tabs = scene_tabs();
+		reload_shown = tabs ? tabs->get_current_tab() : -1;
 		reload_next();
 	}
 	changed();
@@ -1495,7 +1497,23 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 // to reload it, it is stale (scene_closed()), as one whose reload Godot did
 // not take stays. Reloading a scene clears its history, which is no step of
 // its own.
+//
+// On the frame after the last, the tab shown before shows again, by its place,
+// as saved_first() shows it. Godot before 4.7 leaves a scene it reloaded shown
+// when that tab is the last: it loads the scene into a new last tab, which the
+// tab bar takes as current, moves it back to its place, and then asks the tab
+// bar for the last tab, which tells of no change (editor/editor_node.cpp:4035-4041,
+// 4173, 6052, 6074-6082, editor/editor_data.cpp:829-837,
+// scene/gui/tab_bar.cpp:686-702; 4.4.1-stable). 4.7 shows that tab itself
+// (editor/editor_node.cpp:7153-7159; ed1daf0).
 void PetEditorPlugin::reload_next() {
+	if (reloading.empty()) {
+		TabBar *tabs = scene_tabs();
+		if (tabs && reload_shown >= 0 && reload_shown < tabs->get_tab_count() && tabs->get_current_tab() != reload_shown) {
+			tabs->set_current_tab(reload_shown);
+		}
+		return;
+	}
 	const std::string scene = reloading.front();
 	reloading.erase(reloading.begin());
 #if GODOT_VERSION_MINOR < 7
@@ -1504,9 +1522,7 @@ void PetEditorPlugin::reload_next() {
 	const uint64_t steps = elsewhere;
 	EditorInterface::get_singleton()->reload_scene_from_path(to_godot(scene));
 	elsewhere = steps;
-	if (!reloading.empty()) {
-		next_frame(callable_mp(this, &PetEditorPlugin::reload_next));
-	}
+	next_frame(callable_mp(this, &PetEditorPlugin::reload_next));
 }
 
 // Adds a step to the editor's global history, already done, that calls the
