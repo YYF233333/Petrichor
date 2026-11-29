@@ -1490,7 +1490,12 @@ def check_migrate(godot):
                     copy.unlink()
                 except OSError:
                     time.sleep(0.1)
-        expect("pet migrate: the service reports no errors", "ERROR" not in output, output)
+        # Before 4.6 the editor's scan looks up the uid of a file added, which
+        # the cache may lack yet, as of the .pet files the migration wrote, and
+        # reports it (editor/file_system/editor_file_system.cpp:905-906,
+        # core/io/resource_uid.cpp:202; 4.5.2-stable).
+        errors = [line for line in output.splitlines() if "ERROR" in line and not (older(ENGINE, "4.6") and "Unrecognized UID" in line)]
+        expect("pet migrate: the service reports no errors", not errors, output)
 
         migrated = files()
         code, out, err = pet("migrate", "--reverse", "--godot", godot)
