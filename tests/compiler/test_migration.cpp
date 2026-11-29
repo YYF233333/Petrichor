@@ -1179,7 +1179,7 @@ TEST_CASE("a slot whose candidate goes back to one it left keeps it, so the roun
 	project.add_script("res://option_lines.gd", "extends \"option.gd\"\n\n\nfunc set_lines(lines: Array[String]):\n\tvalue = lines\n");
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://option.gd", "res://option_bool.gd", "res://option_lines.gd" }, 10);
 	CHECK(migration.types_settled);
-	CHECK(std::any_of(migration.notes.begin(), migration.notes.end(), [](const compiler::Diagnostic &p_note) { return p_note.message == "\"value\" is left without a type, as no type fits all the values it receives: the implicit None (res://option.pet:3), bool (res://option.pet:7), Array[String] (res://option_lines.pet:5)."; }));
+	CHECK(std::any_of(migration.notes.begin(), migration.notes.end(), [](const compiler::Diagnostic &p_note) { return p_note.message == "\"value\" is left without a type: Array[String] does not check. It receives the implicit None (res://option.pet:3), bool (res://option.pet:7), Array[String] (res://option_lines.pet:5)."; }));
 }
 
 TEST_CASE("the inference and the loop of fixes stop after their rounds") {

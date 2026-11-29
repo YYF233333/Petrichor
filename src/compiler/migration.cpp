@@ -1491,23 +1491,25 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	r_result.types_settled = true;
 	for (const bool unknown : { false, true }) {
 		int round = 0;
-		// The candidates that each slot tried in the rounds before.
+		// The candidates that each slot tried in the rounds before, and how often
+		// it went back to one of them.
 		std::map<Inflows::Key, std::vector<std::optional<Type>>> earlier;
+		std::map<Inflows::Key, int> returns;
 		for (; round < p_rounds; round++) {
 			const bool grew = widen();
 			const bool found = std::any_of(inflows.unknown.begin(), inflows.unknown.end(), [&](const Inflows::Slot &p_each) { return !inflows.found.count(p_each.key); });
 			std::map<Inflows::Key, Type> next = candidates(unknown);
-			// A candidate that goes back to one the slot left is made of values
-			// that its own type changes, as a member and the parameter of its
-			// setter, or a value computed from it. Between a type and what
-			// GDScript holds, it keeps the type, which the check after the rounds
-			// may refuse; between two types, what GDScript holds.
+			// A slot that goes back a second time to a candidate it left swings:
+			// what flows into it changes with its own type, as for a member and
+			// the parameter of its setter, or a value computed from it. Between a
+			// type and what GDScript holds, it keeps the type, which the check
+			// after the rounds may refuse; between two types, what GDScript holds.
 			const auto tried_in = [](const std::map<Inflows::Key, Type> &p_round, const Inflows::Key &p_key) { const auto at = p_round.find(p_key); return at == p_round.end() ? std::optional<Type>() : std::optional<Type>(at->second); };
 			for (const Inflows::Slot &slot : inflows.slots) {
 				const std::optional<Type> now = tried_in(next, slot.key);
 				const std::optional<Type> last = tried_in(inflows.tried, slot.key);
 				std::vector<std::optional<Type>> &left = earlier[slot.key];
-				if (now != last && std::count(left.begin(), left.end(), now) && !inflows.swung.count(slot.key)) {
+				if (now != last && std::count(left.begin(), left.end(), now) && ++returns[slot.key] == 2) {
 					const auto typed = [&](const std::optional<Type> &p_type) { return p_type && *p_type != without(slot); };
 					next[slot.key] = inflows.swung[slot.key] = typed(now) != typed(last) ? *(typed(now) ? now : last) : without(slot);
 				}
