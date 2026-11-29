@@ -134,7 +134,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
   - First a probe: what the analysis lacks in a process started without `-e`, which loads the library without the copy.
   - Two `pet` commands at once without a service each start a headless editor, and they share `pet.out` and `pet.log` (`run_headless` in `src/pet/pet.cpp`). The service should make the second wait for the first or use it.
 - Builds for Godot 4.4 to 4.6, first in 0.3.1 (architecture §6.3). `scons api_version=4.6` builds one, and the engine tests run with its editor (development.md). The engine facts list the interfaces newer than 4.4. Left:
-  - CI jobs and release packages for them. The libraries for Android, iOS and Web come with 0.4.
+  - CI jobs, and a release package for each minor version (architecture §6.3). The libraries for Android, iOS and Web come with 0.4.
   - What the project service and refactorings do in a 4.4 to 4.6 editor with a display. Godot tells its unsaved scenes and tabs from 4.7, and an edited resource from 4.6. Until decided:
     - a refactoring refuses an open scene, and before 4.6 a resource Godot has loaded (`Held::Unknown` in `src/adapter/editor/scene_index.cpp`);
     - a rename refuses an open scene that shows what it changes, and an open scene showing what a refactoring wrote is not reloaded (`scenes_saved()` and `read_back()` in `pet_editor_plugin.cpp`);
