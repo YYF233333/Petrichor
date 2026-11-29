@@ -1461,6 +1461,8 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			}
 			if (wide != inflows.wide.end() && !wide->second.type.is_error()) {
 				next[inflows.slots[i].key] = narrowed(inflows.slots[i].key, wide->second, type);
+			} else if (const auto swung = inflows.swung.find(inflows.slots[i].key); swung != inflows.swung.end()) {
+				next[inflows.slots[i].key] = swung->second;
 			} else if (inflows.joined.count(inflows.slots[i].key)) {
 				next[inflows.slots[i].key] = without(inflows.slots[i]);
 			} else if (type || p_unknown) {
@@ -1489,10 +1491,30 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	r_result.types_settled = true;
 	for (const bool unknown : { false, true }) {
 		int round = 0;
+		// The candidates that each slot tried in the rounds before.
+		std::map<Inflows::Key, std::vector<std::optional<Type>>> earlier;
 		for (; round < p_rounds; round++) {
 			const bool grew = widen();
 			const bool found = std::any_of(inflows.unknown.begin(), inflows.unknown.end(), [&](const Inflows::Slot &p_each) { return !inflows.found.count(p_each.key); });
 			std::map<Inflows::Key, Type> next = candidates(unknown);
+			// A candidate that goes back to one the slot left is made of values
+			// that its own type changes, as a member and the parameter of its
+			// setter, or a value computed from it. Between a type and what
+			// GDScript holds, it keeps the type, which the check after the rounds
+			// may refuse; between two types, what GDScript holds.
+			const auto tried_in = [](const std::map<Inflows::Key, Type> &p_round, const Inflows::Key &p_key) { const auto at = p_round.find(p_key); return at == p_round.end() ? std::optional<Type>() : std::optional<Type>(at->second); };
+			for (const Inflows::Slot &slot : inflows.slots) {
+				const std::optional<Type> now = tried_in(next, slot.key);
+				const std::optional<Type> last = tried_in(inflows.tried, slot.key);
+				std::vector<std::optional<Type>> &left = earlier[slot.key];
+				if (now != last && std::count(left.begin(), left.end(), now) && !inflows.swung.count(slot.key)) {
+					const auto typed = [&](const std::optional<Type> &p_type) { return p_type && *p_type != without(slot); };
+					next[slot.key] = inflows.swung[slot.key] = typed(now) != typed(last) ? *(typed(now) ? now : last) : without(slot);
+				}
+				if (std::find(left.begin(), left.end(), last) == left.end()) {
+					left.push_back(last);
+				}
+			}
 			if (next == inflows.tried && !found && !grew) {
 				break;
 			}
@@ -1602,6 +1624,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	}
 	Inflows check;
 	check.files = inflows.files;
+	check.trying = false;
 	const std::map<std::string, std::vector<TextEdit>> logged = r_report.log;
 	for (int pass = 0;; pass++) {
 		insertions.clear();
@@ -1787,6 +1810,8 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			} else if (inflows.joined.count(slot.key)) {
 				// The float may have come in an earlier round only.
 				why = ": int and float flow into it, which a use tells apart. It receives " + from + ".";
+			} else if (inflows.swung.count(slot.key)) {
+				why = ": what flows into it changes with its own type, from round to round. It receives " + from + ".";
 			} else if (from.empty()) {
 				why = ", as nothing flows into it.";
 			}
@@ -1877,6 +1902,7 @@ static void publish_inits(Migrated &r_project, const std::vector<Inflows::Call> 
 // reports an error at one of its places (architecture §6.6).
 static void write_late(const EngineApi &p_engine, Migrated &r_project, const std::function<std::vector<Diagnostic>()> &p_check, Migration &r_result, Report &r_report) {
 	Inflows recorded;
+	recorded.trying = false;
 	for (const auto &[file, text] : r_project.texts) {
 		recorded.files.insert(file);
 	}

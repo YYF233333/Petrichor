@@ -82,6 +82,9 @@ struct Inflows {
 		std::vector<Range> places;
 	};
 	std::set<std::string> files;
+	// The rounds that try types, which go on past what only pub hides, as
+	// GDScript does, so that what flows there counts in each (architecture §6.6).
+	bool trying = true;
 	std::map<Key, Type> tried;
 	std::vector<Slot> slots;
 	std::map<Key, int> found;
@@ -145,6 +148,9 @@ struct Inflows {
 	// The slots that int and float flowed into in a round, which try Variant
 	// from then on (architecture §6.6).
 	std::set<Key> joined;
+	// The slots whose candidate went back to one they had left, with what they
+	// try from then on (architecture §6.6).
+	std::map<Key, Type> swung;
 
 	// The slot's index, once found.
 	int slot(const Slot &p_slot);

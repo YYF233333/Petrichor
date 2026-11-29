@@ -389,7 +389,8 @@ bool Checker::refuse(const TokenRange &p_range, const std::optional<Refusal> &p_
 	if (p_refusal) {
 		error(p_range, *p_refusal);
 	}
-	return p_refusal && !p_refusal->pub;
+	// Also where making it pub waits for the types it shows.
+	return p_refusal && !p_refusal->pub && !(p_refusal->hidden && options.inflows && options.inflows->trying);
 }
 
 // The tokens of `p_range` inside the parentheses around them, if any.
