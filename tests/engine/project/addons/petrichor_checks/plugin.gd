@@ -1223,6 +1223,8 @@ func _check_unsaved_texts() -> void:
 	_write(hud, "extends Node\n\nfunc f() -> void:\n\tprint($Score)\n")
 	_write(dir + "/menu.tscn", '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[node name="Menu" type="Node"]\nscript = ExtResource("1")\n\n[node name="Score" type="Label" parent="."]\n' % hud)
 	_write(dir + "/main.tscn", '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[node name="Main" type="Node"]\n\n[node name="HUD" type="Node" parent="."]\nscript = ExtResource("1")\n' % hud)
+	# Used, so that it must have the node (spec §7.2).
+	_write(dir + "/game.pet", "extends Node\n\nconst MAIN = preload(\"main.tscn\")\n")
 	_write(target, "extends Node\n")
 	_write(user, "extends Node\n\nconst Target = preload(\"target.pet\")\n\nfunc f(t: Target) -> void:\n\tt.heal()\n")
 	for scene in ["menu.tscn", "main.tscn"]:

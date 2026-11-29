@@ -21,7 +21,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. `d.key` becomes `d[&"key"]`, the same for reads, writes and missing keys: GDScript's dot inserts a StringName key (`core/variant/variant_setget.cpp:259-261, 290-296`, `ed1daf0`). Only where `key` is no member of `Dictionary` and the receiver is no staying class's enum;
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
   - defects found by reading samples of `other`, `rule` and `signature` (11-29), with their errors:
-    - a scene that nothing references and lacks a node is an error, where spec §7.2 gives a warning. 156; see the warnings of §7.2 (Language);
     - a class of another language named by its global name loads with the class that names it, as `preload()` does (`script_base` in `src/compiler/checker_calls.cpp`). Spec §11.1 now loads it where the name is evaluated. A GDScript file naming the migrated class back made it a preload cycle: 257 in 8 games;
     - `disconnect()` and `is_connected()` are checked as connections, so a bound handler fails on its arity. At least 21 of 53;
     - a built-in constructor's argument gets no expected type, as `PackedByteArray([])` (22). A literal whose written type failed also asks for a declared type (about 37);
@@ -58,7 +57,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - A track naming an engine property that ClassDB does not list is refused, as `current` of AudioListener2D (spec §7.7). The engine takes such a name through `_set`. The check could ask an instance of the class for its properties.
 - `find_key()` of `Dictionary[T?, V]` for an object `T`. The engine gives null for a missing key and for a None key.
 - Scenes used as roots that the checks do not know as such (spec §7.2, §7.3, §7.5):
-  - autoloads that are scenes, and the paths that `change_scene_to_file()` and a MultiplayerSpawner name. The spec does not list them;
+  - autoloads that are scenes, and the paths that `change_scene_to_file()` and a MultiplayerSpawner name. The spec does not list them. Such a scene counts as referenced by nothing, so it may lack a node that another scene has without an error;
   - for the node paths of a script, all but the main scene. The script check does not ask how a scene is used (architecture §6.4). So a scene also inherited may lack a node without an error, which the run-time check catches.
 - The root of a scene that only GDScript uses as a root (spec §7.5). Is it a compile error when it lacks a must-assign export? GDScript can assign one after `instantiate()`. Now only the check at ready looks.
 - Another file reading a type from a `preload` constant (spec §7.4). The check of another file reads no resources, so `Visuals.STYLE` of `pub const STYLE := preload("res://style.tres")` is a compile error there, asking for the type to be written. The declaring file's declarations should take the resource's type instead, as a subclass already reads its base's declarations with the resources. deck_builder_tutorial reads three such constants in four places, as `card_ui.BASE_STYLEBOX`. A struct field and a parameter written `style := preload(...)` go the same way.
@@ -157,7 +156,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - The hint of spec §6.5 on an exported property whose setter syncs a node. Its default value never passes the setter, so `_ready` should sync it once.
 - The warnings of spec §7.2, §7.5 and §7.6:
   - a literal `get_node_or_null` path that no scene has;
-  - a scene that nothing references lacking a node or a value for a must-assign export. A lacking node is now an error, as for a scene used as a root (Language);
+  - a scene that nothing references lacking a node that another scene has, or a value for a must-assign export. Neither gives a diagnostic now. The scene checks pass on no warnings: `Analysis::check_scene` checks without them, and the build, the editor and LSP sessions show only its errors;
   - writes to a resource known to be shared.
 - The error explaining why a GDScript file cannot extend a class of this language (spec §11.2).
 - A quick fix adding the constructor for the other implicit conversions of GDScript that this language drops, as `Vector2i(v)` for a Vector2 (spec §3.14). An Array into a packed array and a float into an int have one.

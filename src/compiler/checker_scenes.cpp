@@ -264,7 +264,7 @@ bool Checker::walk_placements(const std::vector<Scene> &p_scenes, const Expr &p_
 // this scene with the class (spec §7.1). Where no scene that places it has
 // the node, the script's check reports them instead, as `$X` has no type.
 // Where one has it, it is optional here, and the fix gets it with
-// get_node_or_null() (§7.2).
+// get_node_or_null() (§7.2), but in a scene that nothing references.
 void Checker::check_node_paths() {
 	for_each_node_path(cls, [&](const Expr &p_expr) {
 		const bool call = p_expr.kind == ExprKind::Call;
@@ -283,6 +283,10 @@ void Checker::check_node_paths() {
 			walk_placements(classes.scenes_with_script(options.path), path, shown, optional, found);
 		}
 		lacking.end(!found.empty());
+		// A scene that nothing references may lack it (spec §7.2); its warning
+		// waits with the other warnings of the scenes (BACKLOG).
+		const auto unreferenced = [&](const Diagnostic &p_error) { return classes.root_use(p_error.scene).empty() && classes.scenes_instancing(p_error.scene).empty(); };
+		errors.erase(std::remove_if(errors.begin() + first, errors.end(), unreferenced), errors.end());
 		const TokenRange at = unparenthesized(p_expr.range);
 		for (size_t i = first; i < errors.size(); i++) {
 			errors[i].fixes.push_back(writing({ { { call ? p_expr.name_token : at.first, at.last }, "get_node_or_null(" + quoted(path.text, '"') + ")" } }, FixKind::GetNodeOrNull));
