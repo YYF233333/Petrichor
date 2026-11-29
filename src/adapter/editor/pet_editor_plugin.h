@@ -198,6 +198,11 @@ protected:
 #endif
 
 public:
+	// The project's override of the editor's log length, which an editor that
+	// pet runs has while it starts unless the project has one (register_types.cpp).
+	static constexpr const char *LOG_LINES = "editor_overrides/run/output/max_lines";
+	static inline bool log_lines_given = false;
+
 	void _enter_tree() override;
 	void _exit_tree() override;
 	void _input(const godot::Ref<godot::InputEvent> &p_event) override;

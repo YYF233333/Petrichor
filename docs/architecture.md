@@ -775,7 +775,8 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - 输出文件先写临时名再改名，即使编辑器退出时崩溃（godot#111048）结果仍完整可用。引擎横幅、进度和错误写进 `.godot/petrichor/pet.log`（每次重写）；无输出文件时 `pet` 打印日志末 20 行、写明日志路径并以 2 退出。
   - 项目缺少 `.godot/` 时先跑 `--headless --import`（忽略其退出码，godot#111048，输出同样进日志）。编辑器路径优先取 `--godot <路径>`，否则读有界面编辑器留下的 `.godot/petrichor/editor_path`（编辑器退出后保留，`lsp.json` 则删除）。无服务且没有可用记录时须传入 `--godot`，例如全新的 CI 工作区。
   - 子进程在 Windows 上放进随 `pet` 结束的作业，其他系统随终止信号停掉。
-  - Windows 上子进程写管道，由 `pet` 的线程照原顺序抄进日志，崩溃时管道里的输出照样写全。编辑器构建写文件时每行刷一次盘（`platform/windows/windows_terminal_logger.cpp:72-74`，`ed1daf0`），每条引擎错误约多花 5 ms。Linux 和 macOS 的终端日志只写不刷（`core/io/logger.cpp:224-238`），照旧直接写文件。【已知限制】无界面服务暂不常驻在命令之间，每次命令都要重开项目。
+  - Windows 上子进程写管道，由 `pet` 的线程照原顺序抄进日志，崩溃时管道里的输出照样写全。编辑器构建写文件时每行刷一次盘（`platform/windows/windows_terminal_logger.cpp:72-74`，`ed1daf0`），每条引擎错误约多花 5 ms。Linux 和 macOS 的终端日志只写不刷（`core/io/logger.cpp:224-238`），照旧直接写文件。
+  - `pet` 启动的编辑器把输出面板限在 100 行。面板超出所留的 10,000 行后，每来一行就删去首行，要走一遍其余各行（`editor/editor_log.cpp:466-467`，`scene/gui/rich_text_label.cpp:4685-4734`，`ed1daf0`），每条引擎错误约 14 ms。限值借项目的编辑器设置覆盖在启动时给出，面板建好时读取（`editor/settings/editor_settings.cpp:1576-1577`）。插件随即撤掉覆盖，免得项目的插件存下它；项目自己有这项覆盖时不改。4.5 之前的编辑器不读覆盖，照旧付这笔开销。【已知限制】无界面服务暂不常驻在命令之间，每次命令都要重开项目。
 - **`pet lsp` 转接**：在 stdio 与服务 socket 间双向透明转发字节，不改写消息，客户端照常在 `initialize` 中选视图。无服务时启动 `godot --headless -e --path <项目> -- --petrichor-lsp` 并等 `lsp.json` 出现，进程输出写进 `.godot/petrichor/lsp.log` 避免不读 stderr 的客户端撑满管道卡死，stdin 关闭时按进程号停掉该进程。
 
 #### 跨端冲突检测与取舍

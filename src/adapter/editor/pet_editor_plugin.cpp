@@ -179,6 +179,11 @@ void PetEditorPlugin::_save_external_data() {
 }
 
 void PetEditorPlugin::_enter_tree() {
+	// Before the project's plugins run, which might save the project's settings.
+	if (log_lines_given) {
+		ProjectSettings::get_singleton()->set_setting(LOG_LINES, Variant());
+		log_lines_given = false;
+	}
 	export_plugin.instantiate();
 	add_export_plugin(export_plugin);
 	const auto shortcut = [](const char *p_setting, const char *p_name, Key p_key, bool p_shift, bool p_alt) {
