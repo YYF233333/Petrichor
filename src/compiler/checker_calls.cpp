@@ -1487,7 +1487,7 @@ Type Checker::check_class_call(Expr &r_expr, const std::string &p_path) {
 			return r_expr.type;
 		}
 		if (init) {
-			call_declared(r_expr, *init, *declaring(*script_decl(p_path), *init, &ClassDecl::functions).source, type);
+			call_declared(r_expr, *init, declaring(*script_decl(p_path), *init, &ClassDecl::functions), type);
 		} else {
 			hint(r_expr, [&](int p_current) { return signature("new", {}, false, p_current, type.to_string()); });
 			check_arguments(r_expr, {}, 0, false);
@@ -1514,7 +1514,7 @@ Type Checker::check_class_call(Expr &r_expr, const std::string &p_path) {
 	if (refuse(r_expr.range, refused(callee, owner.path, "", class_name, callee.name + "()", !r_expr.base))) {
 		return fail_call(r_expr);
 	}
-	const Type result = call_declared(r_expr, callee, *owner.source, callee.return_type);
+	const Type result = call_declared(r_expr, callee, owner, callee.return_type);
 	refer(r_expr.name_token, script_id(owner.path, callee.name));
 	if (p_path == options.path) {
 		r_expr.target = Target::ScriptFunction;
@@ -1554,7 +1554,7 @@ Type Checker::check_struct_call(Expr &r_expr, const Type &p_struct, bool p_on_va
 	r_expr.is_static = callee->is_static;
 	r_expr.static_on_value = callee->is_static && p_on_value;
 	const ClassDecl *declaring = p_struct.script == options.path ? &cls : script_decl(p_struct.script);
-	const Type result = call_declared(r_expr, *callee, *declaring->source, callee->return_type);
+	const Type result = call_declared(r_expr, *callee, *declaring, callee->return_type);
 	r_expr.target = Target::StructMethod;
 	r_expr.callee = callee;
 	r_expr.owner = p_struct.script;
@@ -1824,7 +1824,7 @@ Type Checker::type_call(Expr &r_expr, const Type &p_expected) {
 			return fail_call(r_expr);
 		}
 		const ClassDecl &owner = declaring(cls, callee, &ClassDecl::functions);
-		const Type result = call_declared(r_expr, callee, *owner.source, callee.return_type);
+		const Type result = call_declared(r_expr, callee, owner, callee.return_type);
 		r_expr.target = Target::ScriptFunction;
 		r_expr.index = script->second;
 		refer(r_expr.name_token, script_id(owner.path, callee.name));

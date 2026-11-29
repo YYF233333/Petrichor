@@ -1452,7 +1452,7 @@ std::optional<Type> Checker::script_method(Expr &r_expr, const Type &p_class) {
 		return foreign_method(r_expr, p_class);
 	}
 	const FuncDecl *callee = nullptr;
-	const SourceFile *source = nullptr; // Of the callee.
+	const ClassDecl *declarer = nullptr; // Of the callee.
 	DeclId id;
 	std::string owner = p_class.script; // The class that declares it.
 	if (p_class.is_interface) {
@@ -1463,16 +1463,15 @@ std::optional<Type> Checker::script_method(Expr &r_expr, const Type &p_class) {
 			const std::optional<InterfaceMember> member = interface_member(p_class, r_expr.text);
 			if (member && member->method) {
 				callee = member->method;
-				source = script_decl(member->owner.script)->source.get();
+				declarer = script_decl(member->owner.script);
 				id = interface_member_id(*member);
 			}
 		}
 	} else if (const ClassDecl *decl = script_decl(p_class.script)) {
 		callee = find_named(decl->all_functions, r_expr.text);
 		if (callee) {
-			const ClassDecl &declarer = declaring(*decl, *callee, &ClassDecl::functions);
-			source = declarer.source.get();
-			owner = declarer.path;
+			declarer = &declaring(*decl, *callee, &ClassDecl::functions);
+			owner = declarer->path;
 			id = script_id(owner, callee->name);
 		}
 	} else {
@@ -1484,25 +1483,26 @@ std::optional<Type> Checker::script_method(Expr &r_expr, const Type &p_class) {
 	if (refuse(r_expr.range, refused(*callee, owner, "", p_class.name, callee->name + "()", callee->is_override))) {
 		return fail_call(r_expr);
 	}
-	const Type result = call_declared(r_expr, *callee, *source, callee->return_type);
+	const Type result = call_declared(r_expr, *callee, *declarer, callee->return_type);
 	refer(r_expr.name_token, id);
 	r_expr.target = Target::ScriptMethod;
 	return result;
 }
 
-// A call to a function of this language once it is found (spec §4.6): its
-// hint, showing `p_result`, its arguments, and the defaults it is left to
-// fill when called by name.
-Type Checker::call_declared(Expr &r_expr, const FuncDecl &p_callee, const SourceFile &p_source, const Type &p_result) {
-	if (unknown_param(r_expr, p_callee, &p_source != cls.source.get())) {
+// A call to a function of this language once it is found (spec §4.6), which
+// `p_owner` declares: its hint, showing `p_result`, its arguments, and the
+// defaults it is left to fill when called by name.
+Type Checker::call_declared(Expr &r_expr, const FuncDecl &p_callee, const ClassDecl &p_owner, const Type &p_result) {
+	const SourceFile &source = *p_owner.source;
+	if (unknown_param(r_expr, p_callee, &source != cls.source.get())) {
 		return fail_call(r_expr);
 	}
 	known_params(p_callee);
-	hint(r_expr, [&](int p_current) { return declared_signature(r_expr.text, p_callee, p_source, p_current, p_result); });
+	hint(r_expr, [&](int p_current) { return declared_signature(r_expr.text, p_callee, source, p_current, p_result); });
 	const std::vector<Type> params = param_types(p_callee.params);
 	const bool rest = p_callee.has_rest();
 	const std::vector<Type> fixed(params.begin(), params.end() - (rest ? 1 : 0));
-	check_arguments(r_expr, fixed, p_callee.required(), rest, rest ? rest_element(params.back()) : Type::of(TypeKind::Variant), &p_source == cls.source.get() ? &p_callee.params : nullptr);
+	check_arguments(r_expr, fixed, p_callee.required(), rest, rest ? rest_element(params.back()) : Type::of(TypeKind::Variant), &p_callee.params, &source == cls.source.get() ? std::string() : p_owner.path);
 	for (size_t i = 0; i < r_expr.args.size() && i < fixed.size(); i++) {
 		flow(p_callee.params[i].slot, r_expr.args[i]->type, *r_expr.args[i]);
 	}

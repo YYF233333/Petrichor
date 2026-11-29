@@ -1454,7 +1454,7 @@ Type Checker::check_super(Expr &r_expr) {
 		if (!callee->is_static && refuse_in_static(r_expr, "super." + r_expr.text)) {
 			return fail_call(r_expr);
 		}
-		const Type result = call_declared(r_expr, *callee, *owner.source, callee->return_type);
+		const Type result = call_declared(r_expr, *callee, owner, callee->return_type);
 		r_expr.target = Target::SuperMethod;
 		return result;
 	}

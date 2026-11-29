@@ -934,7 +934,7 @@ class Checker : public ClassRelation, private CheckContext {
 	std::optional<InterfaceMember> interface_member(const Type &p_interface, const std::string &p_name) const;
 	const InterfaceProperty *interface_property(const Type &p_interface, const std::string &p_name) const;
 	std::optional<Type> script_method(Expr &r_expr, const Type &p_class);
-	Type call_declared(Expr &r_expr, const FuncDecl &p_callee, const SourceFile &p_source, const Type &p_result);
+	Type call_declared(Expr &r_expr, const FuncDecl &p_callee, const ClassDecl &p_owner, const Type &p_result);
 	bool unknown_param(Expr &r_expr, const FuncDecl &p_function, bool p_elsewhere);
 	Type check_engine_constant(Expr &r_expr, const std::string &p_class);
 	std::optional<Type> engine_class_value(Expr &r_expr, const std::string &p_class);

@@ -1255,6 +1255,17 @@ TEST_CASE("a signal declared without parameters takes those its emits pass, unle
 	CHECK(migration.errors[0].message == "Function \"emit()\" takes 0 argument(s), 1 given.");
 }
 
+// From youtd2's arms_dealer.gd:37 and combat_log.gd:43 (corpus v2).
+TEST_CASE("a null passed to a parameter of a method of another file makes that parameter T?, as GDScript holds the null") {
+	FakeProject project;
+	project.add_script("res://combat_log.gd", "extends Node\n\n\nfunc log_item_ability(item: Node, target: Node, ability: String) -> void:\n\tprint(item, target, ability)\n");
+	project.add_script("res://arms_dealer.gd", "extends Node\n\n\nfunc on_attack() -> void:\n\tCombatLog.log_item_ability(self, null, \"The Customer Is Boss\")\n");
+	project.autoloads["CombatLog"] = "res://combat_log.gd";
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://combat_log.gd", "res://arms_dealer.gd" }, 10);
+	CHECK(migration.texts.at("res://combat_log.pet") == "extends Node\n\n\npub func log_item_ability(item: Node, target: Node?, ability: String) -> void:\n\tprint(item, target, ability)\n");
+	CHECK(migration.errors.empty());
+}
+
 // From SonicWorldsNext's CNZBarrelChild.gd:6 and Hanger.gd:161-169 (corpus
 // v2).
 TEST_CASE("the loop unwraps a value that GDScript would fail on as null, though what it then reads lacks more") {
