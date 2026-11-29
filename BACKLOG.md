@@ -120,7 +120,6 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - A fresh clone's first headless editor run with this extension ends with the engine's crash code, 0xC0000005 (godot#111048, fixed by the unmerged PR #123658). `pet` imports a fresh clone first and ignores that code.
   - On an empty project with the 0.3.0 addon, the first `--headless --import` crashed in 3 runs of 3, and exited 0 in 3 of 3 without the addon (official 4.7.2, 11-29).
   - So a user's CI that imports a fresh checkout fails there. Check whether `--export-release` does too, and say in the guide to import once and ignore that run's code.
-- When a class's base is unknown, `new()` of it reports "X cannot be instantiated: the engine cannot instantiate , which it extends.", without a name (`find_init` and the `new` of engine calls in `src/compiler/checker_calls.cpp`). Reia meets it 30 times in corpus v2. The class's own file reports the unknown base, so this one could be left out.
 - On Windows, `--petrichor-build` cannot copy the extension's library while an editor has the same project open. Each editor process loads a copy named `~<library>`, which the open editor holds (`platform/windows/os_windows.cpp:488-504`, `core/extension/gdextension_library_loader.cpp:196`, `ed1daf0`).
   - The build still runs and prints its result. The process then ends with 0xC0000005 instead of its own exit code (two headless editors, 11-19).
   - The same holds for any second editor process on the project, such as a language server started apart from the editor.

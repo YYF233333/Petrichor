@@ -163,6 +163,11 @@ TEST_CASE("new() of a class of this language makes the engine object with the sc
 	CHECK(compile_in("class_name Link extends RefCounted\nfunc next() -> Link:\n\treturn Link.new()\n", FakeProject()).ok());
 	CHECK(contains(messages(compile_in("extends Node\nfunc f() -> void:\n\tadd_child(Spawner.new(3))\n", project)), "Function \"new()\" takes 0 argument(s), 1 given."));
 	CHECK(contains(messages(compile_in("extends Node\nfunc f() -> void:\n\tprint(Plain.new())\n", project)), "Plain cannot be instantiated: the engine cannot instantiate Object, which it extends."));
+	// As Reia's pipelines make observers of a base not in the project: the
+	// observer's file reports the base.
+	FakeProject observers;
+	observers.add_script("res://o_network_id.pet", "class_name NetworkIdObserver extends Observer\n", "NetworkIdObserver");
+	CHECK(messages(compile_in("extends Node\nfunc f() -> void:\n\tprint(NetworkIdObserver.new())\n", observers)).find("cannot be instantiated") == std::string::npos);
 }
 
 TEST_CASE("no function of a class or an interface is named new, which constructs the class (spec §4.1)") {
