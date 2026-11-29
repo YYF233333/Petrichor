@@ -1429,11 +1429,10 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 		}
 		(readable ? read : unread).insert(file);
 	}
-	// Reloading a scene clears its history, which is no step of its own.
 #if GODOT_VERSION_MINOR >= 7
 	const PackedStringArray unsaved = editor->get_unsaved_scenes();
 #endif
-	const uint64_t steps = elsewhere;
+	const bool idle = reloading.empty();
 	const std::vector<std::string> kept = unread.empty() ? std::vector<std::string>() : open_scenes_showing(unread);
 	for (const std::string &scene : read.empty() ? std::vector<std::string>() : open_scenes_showing(read)) {
 #if GODOT_VERSION_MINOR >= 7
@@ -1454,11 +1453,34 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 		}
 #endif
 		if (!keeps && std::find(kept.begin(), kept.end(), scene) == kept.end()) {
-			editor->reload_scene_from_path(to_godot(scene));
+			reloading.push_back(scene);
 		}
 	}
-	elsewhere = steps;
+	if (idle && !reloading.empty()) {
+		reload_next();
+	}
 	changed();
+}
+
+// Godot before 4.7 takes no reload while it changes scenes, which a reload
+// does, until a call it defers (editor/editor_interface.cpp:654-660,
+// editor/editor_node.cpp:3835-3840, 3899, 3944, 6074-6082; 4.4.1-stable), so
+// each scene reloads in a call deferred after the one before. Until Godot
+// closes it to reload it, it is stale (scene_closed()), as one whose reload
+// Godot did not take stays. Reloading a scene clears its history, which is no
+// step of its own.
+void PetEditorPlugin::reload_next() {
+	const std::string scene = reloading.front();
+	reloading.erase(reloading.begin());
+#if GODOT_VERSION_MINOR < 7
+	stale.insert(scene);
+#endif
+	const uint64_t steps = elsewhere;
+	EditorInterface::get_singleton()->reload_scene_from_path(to_godot(scene));
+	elsewhere = steps;
+	if (!reloading.empty()) {
+		callable_mp(this, &PetEditorPlugin::reload_next).call_deferred();
+	}
 }
 
 // Adds a step to the editor's global history, already done, that calls the

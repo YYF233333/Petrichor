@@ -168,6 +168,8 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	std::set<std::string> scanned_for; // Written, read back once the editor's scan ends (reload_written()).
 	void read_back_scanned();
 	void read_back(const std::set<std::string> &p_files);
+	std::vector<std::string> reloading; // The open scenes read back that are still to reload (reload_next()).
+	void reload_next();
 	void record(const godot::String &p_action, const std::set<std::string> &p_files, const godot::Array &p_do, const godot::Array &p_undo);
 	void show_references(godot::Object *p_code_edit);
 	void ask_name(godot::Object *p_code_edit);

@@ -66,6 +66,7 @@ func _run() -> void:
 	await _check_documentation()
 	await _check_script_dialog()
 	_check_autoload_by_uid()
+	await _check_rename_reloads()
 	if godot_4_7:
 		await _check_rename()
 		await _check_rename_tab_history()
@@ -953,6 +954,42 @@ func _check_rename_open_scenes() -> void:
 	_close_scene()
 	code.undo()
 	EditorInterface.get_script_editor().close_file(unit)
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))
+	DirAccess.remove_absolute(dir)
+	_scanned()
+
+
+# Architecture §2.3: a rename reloads each open scene that shows a scene it
+# rewrote, also where Godot before 4.7 takes one reload a call (engine facts).
+func _check_rename_reloads() -> void:
+	var dir := "res://editor_rename_reloads"
+	var unit := dir + "/unit.pet"
+	var scene := dir + "/unit.tscn"
+	var holder := dir + "/holder.tscn"
+	DirAccess.make_dir_absolute(dir)
+	_write(unit, "extends Node\n\n@export pub var stride := 1\n")
+	_write(scene, '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[node name="Unit" type="Node"]\nscript = ExtResource("1")\nstride = 5\n' % unit)
+	_write(holder, '[gd_scene format=3]\n\n[ext_resource type="PackedScene" path="%s" id="1"]\n\n[node name="Holder" type="Node"]\n\n[node name="Unit" parent="." instance=ExtResource("1")]\n' % scene)
+	for file in [scene, holder]:
+		EditorInterface.get_resource_filesystem().update_file(file)
+	await get_tree().process_frame
+	for open in [scene, holder]:
+		EditorInterface.open_scene_from_path(open)
+		await get_tree().process_frame
+	var plugin: Node = get_tree().root.find_children("*", "PetEditorPlugin", true, false)[0]
+	plugin.call("_rename_declaration", 0, unit, "stride", "pace", [], false, true)
+	for i in 3:
+		await get_tree().process_frame
+	var shown := []
+	for open in [holder, scene]:
+		EditorInterface.open_scene_from_path(open)
+		await get_tree().process_frame
+		var root := EditorInterface.get_edited_scene_root()
+		shown.append((root.get_node("Unit") if open == holder else root).get("pace"))
+		_close_scene()
+		await get_tree().process_frame
+	_check(shown == [5, 5], "a rename reloads each open scene showing a scene it rewrote: %s" % [shown])
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))
 	DirAccess.remove_absolute(dir)
