@@ -1262,7 +1262,7 @@ public:
 	void declare();
 	void check_init();
 	void check_function_bodies();
-	void check_scene(const Scene &p_scene);
+	void check_scene(std::vector<Scene> &r_scene);
 };
 
 } // namespace petrichor::compiler::checking

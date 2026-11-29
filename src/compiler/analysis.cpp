@@ -114,7 +114,7 @@ std::vector<std::shared_ptr<const CompileResult>> Analysis::check_scenes(const s
 	struct Made {
 		Reads reads;
 		CompileResult result;
-		const Scene *scene = nullptr;
+		std::vector<Scene> scene; // Alone, for the checks of its scripts.
 	};
 	std::map<size_t, Made> made;
 	std::map<std::string, std::vector<size_t>> looked_at;
@@ -129,8 +129,9 @@ std::vector<std::shared_ptr<const CompileResult>> Analysis::check_scenes(const s
 			looked_at[script].push_back(i);
 		}
 		// Asked already in finding them, so outside the reads of any check.
-		const std::optional<Scene> &scene = classes->scene(p_paths[i]);
-		made[i].scene = scene ? &*scene : nullptr;
+		if (const std::optional<Scene> &scene = classes->scene(p_paths[i])) {
+			made[i].scene = { *scene };
+		}
 	}
 	for (const auto &[script, scenes] : looked_at) {
 		for (const size_t i : scenes) {
@@ -156,7 +157,7 @@ std::vector<std::shared_ptr<const CompileResult>> Analysis::check_scenes(const s
 				auto &[reads, result, scene] = made[i];
 				std::vector<Reference> references;
 				classes->begin_part();
-				declared.check(*scene, errors, references);
+				declared.check(scene, errors, references);
 				reads.merge(classes->end_part());
 				result.references.insert(result.references.end(), references.begin(), references.end());
 				std::stable_sort(errors.begin(), errors.end(), [](const Diagnostic &a, const Diagnostic &b) {

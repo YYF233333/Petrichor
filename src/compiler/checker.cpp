@@ -1913,12 +1913,13 @@ void Checker::check_function_bodies() {
 	}
 }
 
-// The checks of how `p_scene` places the class.
-void Checker::check_scene(const Scene &p_scene) {
+// The checks of how the scene, alone in `r_scene`, places the class; the
+// check holds it until it gives it back at the end.
+void Checker::check_scene(std::vector<Scene> &r_scene) {
 	if (!declared) {
 		return;
 	}
-	scenes = { p_scene };
+	scenes.swap(r_scene);
 	check_attached();
 	check_node_paths();
 	check_connections();
@@ -1929,6 +1930,7 @@ void Checker::check_scene(const Scene &p_scene) {
 	check_scene_exports();
 	check_resource_values();
 	check_node_members();
+	scenes.swap(r_scene);
 }
 // Whether a class of `p_file` extends one of this file, directly or
 // through the classes of the other files `r_files` lists after it. Each
@@ -2185,12 +2187,12 @@ SceneChecks::~SceneChecks() {
 	classes.leave(path);
 }
 
-void SceneChecks::check(const Scene &p_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references) {
+void SceneChecks::check(std::vector<Scene> &r_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references) {
 	errors.clear();
 	references.clear();
 	// An inner class too, which a node's script may extend.
 	for (const std::unique_ptr<Checker> &checker : file->checkers) {
-		checker->check_scene(p_scene);
+		checker->check_scene(r_scene);
 	}
 	r_errors = std::move(errors);
 	r_references = std::move(references);

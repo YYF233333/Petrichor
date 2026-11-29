@@ -44,9 +44,9 @@ public:
 	SceneChecks(const SceneChecks &) = delete;
 	SceneChecks &operator=(const SceneChecks &) = delete;
 
-	// The errors and the references of the check of `p_scene`, as the
-	// project gives it.
-	void check(const Scene &p_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references);
+	// The errors and the references of the check of the scene alone in
+	// `r_scene`, as the project gives it, which the check lends itself.
+	void check(std::vector<Scene> &r_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references);
 };
 
 // Each literal node path in the code of a class, outside its inner classes
