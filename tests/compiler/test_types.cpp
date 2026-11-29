@@ -527,6 +527,9 @@ TEST_CASE("method values, signals and connect") {
 	CHECK(has_error(handler + "child_entered_tree.connect(handle)\n", "Signal(Node) passes Node as argument 1, which func(AudioStreamPlayer) does not take."));
 	CHECK(has_error(handler + "p.finished.connect(handle.bind(p, p))\n", "bind() binds 2 argument(s), but func(AudioStreamPlayer) takes 1."));
 	CHECK(has_error(handler + "p.finished.connect(handle.bind(1))\n", "Cannot pass a value of type int as AudioStreamPlayer"));
+	// The engine finds a connection by its method, whatever is bound to it, as
+	// godot-2d-builder disconnects a bound one (Systems/EntityPlacer.gd:247, 282-283).
+	CHECK(errors_of(handler + "p.finished.connect(handle.bind(p))\n\tif p.finished.is_connected(handle):\n\t\tp.finished.disconnect(handle)\n").empty());
 	CHECK(errors_of(handler + "p.finished.emit()\n").empty());
 	CHECK(has_error(handler + "p.finished.emit(1)\n", "takes 0 argument(s), 1 given"));
 	CHECK(type_of("p.finished", "var p := AudioStreamPlayer.new()") == "Signal()");

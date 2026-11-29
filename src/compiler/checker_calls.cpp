@@ -2044,7 +2044,10 @@ Type Checker::type_method_call(Expr &r_expr, const Type &p_expected) {
 			check_lambda(*r_expr.args[0], Type::function(Type::of(TypeKind::Void), base_type.args));
 		}
 		const Type result = check_builtin_method(r_expr, base_type);
-		if (!result.is_error() && !r_expr.args.empty()) {
+		// The others only find a connection, by the method of the Callable
+		// whatever it binds (core/object/object.cpp:1581, 1604, 1644-1659,
+		// core/variant/callable_bind.cpp:90-91, 227-228; ed1daf0).
+		if (!result.is_error() && !r_expr.args.empty() && name == "connect") {
 			check_handler(*r_expr.args[0], base_type);
 		}
 		return result;

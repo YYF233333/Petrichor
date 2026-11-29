@@ -22,7 +22,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
   - defects found by reading samples of `other`, `rule` and `signature` (11-29), with their errors:
     - a class of another language named by its global name loads with the class that names it, as `preload()` does (`script_base` in `src/compiler/checker_calls.cpp`). Spec §11.1 now loads it where the name is evaluated. A GDScript file naming the migrated class back made it a preload cycle: 257 in 8 games;
-    - `disconnect()` and `is_connected()` are checked as connections, so a bound handler fails on its arity. At least 21 of 53;
     - a built-in constructor's argument gets no expected type, as `PackedByteArray([])` (22). A literal whose written type failed also asks for a declared type (about 37);
   - rewrites with a determined meaning, from the same reading:
     - `x as T` of a built-in `T` becomes `T(x)`, except typed containers and this language's enums. 222 of 254;
