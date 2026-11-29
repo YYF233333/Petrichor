@@ -82,7 +82,6 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - Messages name an inner class by its path, as `res://a.pet::Plain`, where the script writes `A.Plain`.
 - GDScript can pass an `async func() -> String` where `func() -> Task[int]` is expected. `.call()` then reports the mismatch only at the `await`, while `callv()` refuses at once. Read from the code, not run.
 - `call()` by a name that is not pub fails without naming the method or the cause. It only says that calling `call()` failed.
-- A call of a built-in constructor with a Variant parameter makes bytecode that the verifier refuses ("a constructor takes a value the engine has no layout for", `src/bytecode/verify.cpp`). Such are the typed `Array` and `Dictionary` constructors, as `Array(a, TYPE_INT, &"", null)`, whose script parameters are Variants. Corpus v2's GDScript calls them 120 times, 4 outside `addons/` (DOGWALK, SmartShape2D, tps-demo).
 - Double-precision builds of the engine (`precision=double`), whose constants spec §4.5 provides for. The bytecode lays out built-in values at their sizes in standard builds. So initialization and loading refuse such builds (`check_value_sizes()`). The 0.1 release notes promise them before 1.0.
   - With them, the format id must cover the value sizes. It is computed when SConstruct runs, before `gen/` exists.
 - Ordering of arrays of engine types as spec §5.2 says. It differs from the engine's operators only with NaN, so it waits for the open question on NaN.
