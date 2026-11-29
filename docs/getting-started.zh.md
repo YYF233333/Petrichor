@@ -71,6 +71,8 @@ addons/petrichor/pet format --check --godot <godot>
 
 每条诊断占一行（如 `player.pet:12:5: error: ...`）。退出码 `0` 表示通过，`1` 表示存在错误或未格式化脚本，`2` 表示未能正常执行。由于 `pet check` 直接读取磁盘上的当前文件，AI 编码代理改完代码后运行它，就能立刻拿到最新检查结果。
 
+在全新的克隆上（例如 CI 中），带着本插件第一次以无界面方式运行 Godot 时，工作会照常完成，但进程可能随后崩溃，而不是以 `0` 退出（Windows 上退出码为 `0xC0000005`）。这是引擎的缺陷（[godot#111048](https://github.com/godotengine/godot/issues/111048)），`pet` 已经自行处理。如果直接用 Godot 导出，先运行一次 `godot --headless --import` 并忽略它的退出码，之后的运行都会正常退出。
+
 ## 从 GDScript 迁移
 
 `pet migrate` 把项目里的 GDScript 脚本转成 Petrichor。它把 `.gd` 改名为 `.pet`，写下能从代码和场景推断出的类型，并改好指向这些脚本的路径。拿不准的地方它不猜，而是留作编译错误，由你用编辑器的快速修复逐个处理。试用后想退出，`pet migrate --reverse` 可以把代码转回 GDScript。

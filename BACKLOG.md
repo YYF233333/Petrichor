@@ -15,7 +15,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 - Builds for Godot 4.4 to 4.6 (Editor), then CI and release packages for them. Inviting project teams waits for them.
 - What the migration met on corpus v2's games, counted with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)):
-  - defects: the five timeouts and the slow steps (Performance); the two forms the reverse refuses, the diagnostic without a class name, the dry run's positions and the first import's crash code (Editor);
+  - defects: the five timeouts and the slow steps (Performance); the two forms the reverse refuses, the diagnostic without a class name and the dry run's positions (Editor);
   - rewrites with a determined meaning that the tool does not make yet:
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
     - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. `d.key` becomes `d[&"key"]`, the same for reads, writes and missing keys: GDScript's dot inserts a StringName key (`core/variant/variant_setget.cpp:259-261, 290-296`, `ed1daf0`). Only where `key` is no member of `Dictionary` and the receiver is no staying class's enum;
@@ -119,7 +119,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - The dialog that creates a script shows "No suitable template.", as this language has no templates. The script is created all the same.
 - A fresh clone's first headless editor run with this extension ends with the engine's crash code, 0xC0000005 (godot#111048, fixed by the unmerged PR #123658). `pet` imports a fresh clone first and ignores that code.
   - On an empty project with the 0.3.0 addon, the first `--headless --import` crashed in 3 runs of 3, and exited 0 in 3 of 3 without the addon (official 4.7.2, 11-29).
-  - So a user's CI that imports a fresh checkout fails there. Check whether `--export-release` does too, and say in the guide to import once and ignore that run's code.
+  - A fresh copy's first `--export-release` writes a game that runs, and then ends with the same code, in 3 runs of 3 (official 4.7.2, 11-29). The guide says to import once first and ignore that run's code.
 - When a class's base is unknown, `new()` of it reports "X cannot be instantiated: the engine cannot instantiate , which it extends.", without a name (`find_init` and the `new` of engine calls in `src/compiler/checker_calls.cpp`). Reia meets it 30 times in corpus v2. The class's own file reports the unknown base, so this one could be left out.
 - On Windows, `--petrichor-build` cannot copy the extension's library while an editor has the same project open. Each editor process loads a copy named `~<library>`, which the open editor holds (`platform/windows/os_windows.cpp:488-504`, `core/extension/gdextension_library_loader.cpp:196`, `ed1daf0`).
   - The build still runs and prints its result. The process then ends with 0xC0000005 instead of its own exit code (two headless editors, 11-19).
