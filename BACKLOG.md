@@ -21,7 +21,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. `d.key` becomes `d[&"key"]`, the same for reads, writes and missing keys: GDScript's dot inserts a StringName key (`core/variant/variant_setget.cpp:259-261, 290-296`, `ed1daf0`). Only where `key` is no member of `Dictionary` and the receiver is no staying class's enum;
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
   - defects found by reading samples of `other`, `rule` and `signature` (11-29), with their errors:
-    - `%X` misses a unique name set on the root of an instanced scene. 190; the walk reads only the outer files' flags;
     - a scene that nothing references and lacks a node is an error, where spec §7.2 gives a warning. 156; see the warnings of §7.2 (Language);
     - a class of another language named by its global name loads with the class that names it, as `preload()` does (`script_base` in `src/compiler/checker_calls.cpp`). Spec §11.1 now loads it where the name is evaluated. A GDScript file naming the migrated class back made it a preload cycle: 257 in 8 games;
     - `disconnect()` and `is_connected()` are checked as connections, so a bound handler fails on its arity. At least 21 of 53;
