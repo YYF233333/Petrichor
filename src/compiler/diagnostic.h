@@ -56,6 +56,7 @@ enum class FixKind {
 	Construct, // T(x) for `x as T` of a built-in T, which GDScript constructs.
 	NeverNone, // false for x == None of a built-in value, and true for !=, as GDScript's comparison with null gives.
 	GetNull, // d.get(k, null) for d.get(k) whose value `is` tests, as GDScript's get() gives null.
+	GetNone, // d.get(k) for d.get(k, null) of a typed Dictionary, whose None is GDScript's null.
 	// The ones offered for the user to choose.
 	FloatResult, // float arguments where the result's type or value then changes.
 	Unwrap,
@@ -108,6 +109,7 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ true, "Convert with T(x)" },
 	{ true, "Write what the test of None gives" },
 	{ true, "Write get(k, null)" },
+	{ true, "Write get(k)" },
 	{ false, "Write the int arguments as float" },
 	{ false, "Write .unwrap()" },
 	{ false, "Make the type T?" },

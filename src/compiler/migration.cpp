@@ -607,6 +607,123 @@ const Fix *loop_fix(const Diagnostic &p_error, const Migrated &p_project) {
 	return inside ? &*fix : nullptr;
 }
 
+// Each signal that a file migrated declares without parameters takes those
+// that its emits pass (architecture §6.6), untyped, for the inference to type:
+// where the project declares no other signal of its name, every use of the
+// name in its scripts emits it with the same number of arguments or connects
+// it, and no emit_signal() or Signal() names one by a computed string. GDScript
+// passes what an emit passes, whatever the declaration says
+// (core/variant/variant_call.cpp:1985-1987; ed1daf0). Each takes the name that
+// ends every emit's argument, else argN.
+void declare_emitted(Migrated &r_project) {
+	struct Named {
+		std::string file;
+		uint32_t at = 0; // Past the name of its declaration.
+		uint32_t end = 0; // Past the empty parameter list, if written.
+		int declared = 0;
+		bool other = false;
+		std::optional<size_t> count;
+		std::vector<std::string> names;
+	};
+	std::map<std::string, Named> named;
+	std::map<std::string, std::shared_ptr<const SourceFile>> sources;
+	for (const std::string &path : r_project.script_paths()) {
+		std::vector<Diagnostic> ignored;
+		if (is_gdscript(path) || is_script_path(path)) {
+			sources[path] = tokenize(r_project.script_source(path).value_or(std::string()), ignored);
+		}
+	}
+	const auto kind = [](const std::vector<Token> &p_tokens, size_t p_at) { return p_at < p_tokens.size() ? p_tokens[p_at].kind : TokenKind::EndOfFile; };
+	for (const auto &[path, source] : sources) {
+		const std::vector<Token> &tokens = source->tokens;
+		for (size_t i = 1; i + 1 < tokens.size(); i++) {
+			if (tokens[i - 1].kind == TokenKind::Signal && tokens[i].kind == TokenKind::Identifier) {
+				Named &signal = named[tokens[i].text];
+				signal.declared++;
+				const bool empty = kind(tokens, i + 1) == TokenKind::ParenOpen && kind(tokens, i + 2) == TokenKind::ParenClose;
+				signal.other = signal.other || (kind(tokens, i + 1) == TokenKind::ParenOpen && !empty) || !r_project.texts.count(path);
+				signal.file = path;
+				signal.at = tokens[i].end();
+				signal.end = empty ? tokens[i + 2].end() : signal.at;
+			}
+		}
+	}
+	bool computed = false;
+	for (const auto &[path, source] : sources) {
+		const std::vector<Token> &tokens = source->tokens;
+		for (size_t i = 0; i < tokens.size(); i++) {
+			const Token &token = tokens[i];
+			const bool literal = token.kind == TokenKind::String || token.kind == TokenKind::StringName;
+			const bool called = i >= 2 && kind(tokens, i - 1) == TokenKind::ParenOpen && tokens[i - 2].kind == TokenKind::Identifier;
+			const std::string callee = called ? tokens[i - 2].text : std::string();
+			if (token.kind == TokenKind::Identifier && (token.text == "emit_signal" || token.text == "Signal") && kind(tokens, i + 1) == TokenKind::ParenOpen) {
+				const size_t named_at = i + (token.text == "Signal" ? 4 : 2);
+				computed = computed || (kind(tokens, named_at) != TokenKind::String && kind(tokens, named_at) != TokenKind::StringName);
+			}
+			const auto found = (token.kind == TokenKind::Identifier || literal) ? named.find(token.text) : named.end();
+			if (found == named.end() || (i > 0 && tokens[i - 1].kind == TokenKind::Signal)) {
+				continue;
+			}
+			Named &signal = found->second;
+			const bool member = token.kind == TokenKind::Identifier && kind(tokens, i + 1) == TokenKind::Period && kind(tokens, i + 2) == TokenKind::Identifier;
+			const std::string method = member ? tokens[i + 2].text : std::string();
+			const bool connects = (member && (method == "connect" || method == "disconnect" || method == "is_connected")) || (literal && (callee == "connect" || callee == "disconnect" || callee == "is_connected"));
+			const bool emits = (member && method == "emit" && kind(tokens, i + 3) == TokenKind::ParenOpen) || (literal && callee == "emit_signal");
+			if (connects) {
+				continue;
+			}
+			if (!emits) {
+				signal.other = true;
+				continue;
+			}
+			// The arguments after it, each with the name that ends it.
+			std::vector<std::string> names;
+			size_t at = member ? i + 4 : i + 1;
+			bool more = literal ? kind(tokens, at) == TokenKind::Comma : kind(tokens, at) != TokenKind::ParenClose;
+			at += literal && more;
+			for (int depth = 1; more && at < tokens.size(); at++) {
+				const TokenKind each = tokens[at].kind;
+				depth += each == TokenKind::ParenOpen || each == TokenKind::BracketOpen || each == TokenKind::BraceOpen;
+				depth -= each == TokenKind::ParenClose || each == TokenKind::BracketClose || each == TokenKind::BraceClose;
+				const bool ends = depth == 0 || (depth == 1 && each == TokenKind::Comma);
+				if (ends && (names.empty() || kind(tokens, at - 1) != TokenKind::Comma || depth != 0)) {
+					const bool name = tokens[at - 1].kind == TokenKind::Identifier && (at < 2 || kind(tokens, at - 2) == TokenKind::Period || kind(tokens, at - 2) == TokenKind::Comma || kind(tokens, at - 2) == TokenKind::ParenOpen);
+					names.push_back(name ? tokens[at - 1].text : std::string());
+				}
+				more = depth > 0;
+			}
+			if (!signal.count) {
+				signal.count = names.size();
+				signal.names = names;
+			}
+			signal.other = signal.other || *signal.count != names.size();
+			for (size_t n = 0; !signal.other && n < names.size(); n++) {
+				signal.names[n] = signal.names[n] == names[n] ? names[n] : std::string();
+			}
+		}
+	}
+	std::map<std::string, std::vector<const Named *>> by_file;
+	for (const auto &[name, signal] : named) {
+		if (!computed && signal.declared == 1 && !signal.other && signal.count.value_or(0) > 0) {
+			by_file[signal.file].push_back(&signal);
+		}
+	}
+	for (auto &[file, signals] : by_file) {
+		std::sort(signals.begin(), signals.end(), [](const Named *p_a, const Named *p_b) { return p_a->at > p_b->at; });
+		for (const Named *signal : signals) {
+			std::string params;
+			std::set<std::string> taken;
+			for (size_t n = 0; n < signal->names.size(); n++) {
+				const std::string &name = signal->names[n];
+				const std::string param = name.empty() || !taken.insert(name).second ? "arg" + std::to_string(n + 1) : name;
+				params += (n ? ", " : "") + param;
+			}
+			r_project.texts[file].replace(signal->at, signal->end - signal->at, "(" + params + ")");
+			r_project.edits[file].push_back({ signal->at, signal->end, uint32_t(params.size() + 2) });
+		}
+	}
+}
+
 // Each script of this language in the project, and each scene, checked once
 // with the types that `r_inflows` tries, recording afresh what flows into
 // the slots; the results of the scripts by path, with the errors that the
@@ -2059,6 +2176,7 @@ static void write_late(const EngineApi &p_engine, Migrated &r_project, const std
 
 Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const std::set<std::string> &p_files, int p_rounds, bool p_originals) {
 	Migrated project(p_project, p_files);
+	declare_emitted(project);
 	Migration result;
 	result.quoted = project.quoted;
 	Report report(project.edits);

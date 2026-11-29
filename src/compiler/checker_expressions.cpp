@@ -798,11 +798,36 @@ void Checker::check_handler(const Expr &p_handler, const Type &p_signal) {
 		// Callable(obj, "m") is the method itself, obj.m, which GDScript reads
 		// as that Callable (core/variant/callable.cpp:392,
 		// modules/gdscript/gdscript.cpp:1660-1662; ed1daf0).
-		if (p_handler.target == Target::NamedCallable && p_handler.args.size() == 2 && p_handler.args[1]->kind == ExprKind::StringLiteral) {
-			const Expr *object = p_handler.args[0].get();
-			const Expr *name = p_handler.args[1].get();
-			const std::string owner = object->kind == ExprKind::Self ? std::string() : operand(*object) + ".";
-			fix({ { p_handler.range, owner + name->text } }, FixKind::MemberItself);
+		const auto method_itself = [&](const Expr &p_callable) {
+			const bool named = p_callable.kind == ExprKind::Call && p_callable.target == Target::NamedCallable && p_callable.args.size() == 2 && p_callable.args[1]->kind == ExprKind::StringLiteral;
+			const Expr *object = named ? p_callable.args[0].get() : nullptr;
+			return !named ? std::string() : (object->kind == ExprKind::Self ? std::string() : operand(*object) + ".") + p_callable.args[1]->text;
+		};
+		if (const std::string itself = method_itself(p_handler); !itself.empty()) {
+			fix({ { p_handler.range, itself } }, FixKind::MemberItself);
+		}
+		// So does a local declared with one and not assigned again, which then
+		// holds the method as a function value.
+		const Stmt *declared = nullptr;
+		bool again = false;
+		const auto walk = [&](const Block &p_block, const auto &p_self) -> void {
+			for (const std::unique_ptr<Stmt> &stmt : p_block) {
+				const bool names = (stmt->kind == StmtKind::Var || stmt->kind == StmtKind::For) && stmt->name == p_handler.text;
+				declared = names && stmt->local == p_handler.index && !declared ? stmt.get() : declared;
+				again = again || (names && stmt.get() != declared) || (stmt->kind == StmtKind::Assign && stmt->target->kind == ExprKind::Name && stmt->target->text == p_handler.text);
+				p_self(stmt->body, p_self);
+				p_self(stmt->else_body, p_self);
+				for (const MatchBranch &branch : stmt->branches) {
+					p_self(branch.body, p_self);
+				}
+			}
+		};
+		if (p_handler.kind == ExprKind::Name && p_handler.target == Target::Local && function) {
+			walk(function->body, walk);
+		}
+		const std::string itself = declared && !again && declared->kind == StmtKind::Var && declared->value ? method_itself(*declared->value) : std::string();
+		if (!itself.empty()) {
+			fix({ { { declared->name_token, declared->value->range.last }, declared->name + " := " + itself } }, FixKind::MemberItself);
 		}
 		return;
 	}
@@ -854,8 +879,11 @@ Type Checker::check_language_method(Expr &r_expr, const Type &p_base, const Type
 		fail_receiver(r_expr, "The value may be None (" + p_base.to_string() + "); check it before calling \"" + name + "()\".");
 		// The check goes on with what it gives unwrapped (architecture §2.1).
 		Type given = Type::of(TypeKind::Error);
-		fix_unwrap(r_expr.base, [&] { return !(given = type_method_call(r_expr, p_expected)).is_error(); });
 		fix_owner(*r_expr.base, builtin::MemberName::Kind::Method, name);
+		fix_unwrap(r_expr.base, [&] {
+			given = type_method_call(r_expr, p_expected);
+			return true;
+		});
 		// GDScript calls a method that the class does not have by name.
 		const Type inner = p_base.unwrapped();
 		const ClassDecl *decl = is_script_path(inner.script) ? script_decl(inner.script) : nullptr;
@@ -1111,7 +1139,7 @@ Type Checker::check_subscript(Expr &r_expr) {
 	}
 	if (base.is_optional()) {
 		fail(r_expr, "The value may be None (" + base.to_string() + "); check it before indexing it.");
-		fix_unwrap(r_expr.base, [&] { return !check_subscript(r_expr).is_error(); });
+		fix_unwrap(r_expr.base);
 		return set(r_expr, Type::of(TypeKind::Error));
 	}
 	if (base.kind == TypeKind::Variant) {
@@ -1426,7 +1454,7 @@ Type Checker::check_super(Expr &r_expr) {
 		if (!callee->is_static && refuse_in_static(r_expr, "super." + r_expr.text)) {
 			return fail_call(r_expr);
 		}
-		const Type result = call_declared(r_expr, *callee, *owner.source, callee->return_type);
+		const Type result = call_declared(r_expr, *callee, owner, callee->return_type);
 		r_expr.target = Target::SuperMethod;
 		return result;
 	}
@@ -2306,8 +2334,14 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		fix({ { p_value.range, operand(p_value) + ".flatten()" } }, FixKind::Flatten);
 	} else if (p_from.is_optional() && !p_to.is_optional() && assignable(p_from.unwrapped(), p_to)) {
 		// It fails here, not where GDScript uses the null later (spec §1.2).
+		// The None of a missing key goes in a T? first, as GDScript keeps the
+		// null that get() gives where the code may test it.
+		const bool missing_key = p_value.kind == ExprKind::Call && p_value.target == Target::GetOrNone && p_written;
+		if (missing_key) {
+			fix_optional(*p_written, p_owner);
+		}
 		fix({ { p_value.range, operand(p_value) + ".unwrap()" } }, FixKind::Unwrap);
-		if (p_written) {
+		if (p_written && !missing_key) {
 			fix_optional(*p_written, p_owner);
 		}
 	} else if (is_untyped_scenes(p_from) && p_from.kind == TypeKind::Object && is_typed_scene(p_to.unwrapped())) {

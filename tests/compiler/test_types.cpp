@@ -221,8 +221,9 @@ TEST_CASE("T? is a nullable object type (spec §3.3)") {
 	CHECK(fixed(in_function("take(get_parent())") + take, "Write Node?") == in_function("take(get_parent())") + "\nfunc take(n: Node?) -> void:\n\tpass\n");
 	CHECK(fixed(in_function("var p := get_parent()\np.queue_free()"), "Write p.unwrap()") == in_function("var p := get_parent()\np.unwrap().queue_free()"));
 	CHECK(fixed(in_function("var p := get_parent()\np.name = &\"a\""), "Write p.unwrap()") == in_function("var p := get_parent()\np.unwrap().name = &\"a\""));
-	// Only when the rewritten code checks.
-	CHECK(fixed(in_function("var p := get_parent()\np.reset()"), "Write p.unwrap()") == "no such fix");
+	// Also where what it reads lacks more, which stays to fix; not where it
+	// would write a copy.
+	CHECK(fixed(in_function("var p := get_parent()\np.reset()"), "Write p.unwrap()") == in_function("var p := get_parent()\np.unwrap().reset()") + "5:2: Node has no method \"reset()\".\n");
 	CHECK(fixed(in_function("var v: Vector3? = Vector3.UP\nv.x = 2.0"), "Write v.unwrap()") == "no such fix");
 }
 

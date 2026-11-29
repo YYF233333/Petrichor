@@ -754,7 +754,7 @@ Type Checker::check_constructor(Expr &r_expr, const builtin::Class &p_type) {
 	if ((name == "Callable" || name == "Signal") && args.size() == 2 && args[0].kind == TypeKind::Object) {
 		if (args[0].is_optional()) {
 			fail(r_expr, "The value may be None (" + args[0].to_string() + "); check it before taking its " + (name == "Signal" ? "signal." : "method."));
-			fix_unwrap(r_expr.args[0], [&] { return !check_constructor(r_expr, p_type).is_error(); });
+			fix_unwrap(r_expr.args[0]);
 			return set(r_expr, Type::of(TypeKind::Error));
 		}
 		if (name == "Callable" && !receiver_kept(r_expr.args[0].get(), r_expr.range)) {
@@ -1076,7 +1076,14 @@ Type Checker::check_builtin_method(Expr &r_expr, const Type &p_base, bool p_stat
 			check_lambda(*r_expr.args[i], element_function(r_expr.text, p_base));
 		}
 	}
+	const size_t reported = errors.size();
 	check_arguments(r_expr, params, int(params.size()), method->is_vararg);
+	// get(k, null) of Dictionary[K, V] is get(k), which gives None where
+	// GDScript gives the null.
+	const Expr *fallback = r_expr.text == "get" && typed_dictionary && r_expr.args.size() == 2 ? r_expr.args[1].get() : nullptr;
+	if (fallback && fallback->op == TokenKind::Null && errors.size() > reported && errors.back().begin == cls.source->begin(fallback->range)) {
+		fix({ { { r_expr.args[0]->range.last + 1, fallback->range.last }, "" } }, FixKind::GetNone);
+	}
 	r_expr.checks_elements = (base_name == "Array" || base_name == "Dictionary") && p_base.args.empty();
 	if (filled && !r_expr.args.empty()) {
 		const Type &given = r_expr.args[0]->type;
@@ -1487,7 +1494,7 @@ Type Checker::check_class_call(Expr &r_expr, const std::string &p_path) {
 			return r_expr.type;
 		}
 		if (init) {
-			call_declared(r_expr, *init, *declaring(*script_decl(p_path), *init, &ClassDecl::functions).source, type);
+			call_declared(r_expr, *init, declaring(*script_decl(p_path), *init, &ClassDecl::functions), type);
 		} else {
 			hint(r_expr, [&](int p_current) { return signature("new", {}, false, p_current, type.to_string()); });
 			check_arguments(r_expr, {}, 0, false);
@@ -1514,7 +1521,7 @@ Type Checker::check_class_call(Expr &r_expr, const std::string &p_path) {
 	if (refuse(r_expr.range, refused(callee, owner.path, "", class_name, callee.name + "()", !r_expr.base))) {
 		return fail_call(r_expr);
 	}
-	const Type result = call_declared(r_expr, callee, *owner.source, callee.return_type);
+	const Type result = call_declared(r_expr, callee, owner, callee.return_type);
 	refer(r_expr.name_token, script_id(owner.path, callee.name));
 	if (p_path == options.path) {
 		r_expr.target = Target::ScriptFunction;
@@ -1554,7 +1561,7 @@ Type Checker::check_struct_call(Expr &r_expr, const Type &p_struct, bool p_on_va
 	r_expr.is_static = callee->is_static;
 	r_expr.static_on_value = callee->is_static && p_on_value;
 	const ClassDecl *declaring = p_struct.script == options.path ? &cls : script_decl(p_struct.script);
-	const Type result = call_declared(r_expr, *callee, *declaring->source, callee->return_type);
+	const Type result = call_declared(r_expr, *callee, *declaring, callee->return_type);
 	r_expr.target = Target::StructMethod;
 	r_expr.callee = callee;
 	r_expr.owner = p_struct.script;
@@ -1824,7 +1831,7 @@ Type Checker::type_call(Expr &r_expr, const Type &p_expected) {
 			return fail_call(r_expr);
 		}
 		const ClassDecl &owner = declaring(cls, callee, &ClassDecl::functions);
-		const Type result = call_declared(r_expr, callee, *owner.source, callee.return_type);
+		const Type result = call_declared(r_expr, callee, owner, callee.return_type);
 		r_expr.target = Target::ScriptFunction;
 		r_expr.index = script->second;
 		refer(r_expr.name_token, script_id(owner.path, callee.name));

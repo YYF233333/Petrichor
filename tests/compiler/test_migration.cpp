@@ -484,8 +484,10 @@ TEST_CASE("an error about a receiver is about what gives it its type, not what i
 	FakeProject project;
 	project.add_script("res://maker.gd", "extends Node\n\n\nfunc make():\n\treturn Node.new()\n\n\nfunc f() -> void:\n\tvar made = make()\n\tprint(made.get_node_or_null(\"X\").radius)\n");
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://maker.gd" }, 10);
-	CHECK(migration.texts.at("res://maker.pet") == "extends Node\n\n\nfunc make() -> Node:\n\treturn Node.new()\n\n\nfunc f() -> void:\n\tvar made = make()\n\tprint(made.get_node_or_null(\"X\").radius)\n");
-	CHECK(migration.errors.size() == 1);
+	CHECK(migration.texts.at("res://maker.pet") == "extends Node\n\n\nfunc make() -> Node:\n\treturn Node.new()\n\n\nfunc f() -> void:\n\tvar made = make()\n\tprint(made.get_node_or_null(\"X\").unwrap().radius)\n");
+	// Node lacks it, which stays after the unwrap.
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(migration.errors[0].message == "Node has no property \"radius\".");
 }
 
 TEST_CASE("the loop of fixes makes an export that a scene or a resource leaves without a value a T?, as GDScript gives it null, then @late where every read unwraps it") {
@@ -860,9 +862,10 @@ TEST_CASE("a member of owner that the class of the owners in the scenes has decl
 	}
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://tint.gd", "res://guarded.gd" }, 10);
 	CHECK(migration.texts.at("res://tint.pet") == "@owner(Control)\nextends Node\n\n\nfunc _ready() -> void:\n\towner.z_index = 1\n");
-	CHECK(migration.texts.at("res://guarded.pet") == "extends Node\n\n\nfunc _ready() -> void:\n\tif owner != null:\n\t\towner.z_index = 1\n");
+	CHECK(migration.texts.at("res://guarded.pet") == "extends Node\n\n\nfunc _ready() -> void:\n\tif owner != null:\n\t\towner.unwrap().z_index = 1\n");
 	REQUIRE(migration.errors.size() == 1);
 	CHECK(migration.errors[0].file == "res://guarded.pet");
+	CHECK(migration.errors[0].message == "Node has no property \"z_index\".");
 }
 
 // As tanks-of-freedom-ii's observers and map builder hold them
@@ -1265,6 +1268,65 @@ TEST_CASE("a built-in value where GDScript converts it to the type written is co
 	CHECK(migration.texts.at("res://m.pet") == "extends Node\nvar no_fail: bool = false\n\n\nfunc split(keycode: String) -> void:\n\tvar parts: Array = Array(keycode.split(\":\"))\n\tprint(parts)\n\n\nfunc set_flags(flags: int) -> void:\n\tno_fail = bool(flags & 1 << 0)\n\n\nfunc is_right(target_pos: Vector2, current_pos: Vector2) -> int:\n\treturn int(target_pos.x > current_pos.x)\n");
 	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Conversion, 3 } });
 	CHECK(migration.errors.empty());
+}
+
+// From Genesis's units.gd:7, 58 and units_spawn.gd:158 (corpus v2).
+TEST_CASE("a signal declared without parameters takes those its emits pass, unless it is used otherwise") {
+	FakeProject project;
+	project.add_script("res://units.gd", "extends Node\nsignal unit_spawned\nsignal spawn_completed\n\n\nfunc _ready() -> void:\n\tunit_spawned.connect(_on_unit_spawned)\n\n\nfunc spawn(offspring: Node) -> void:\n\tunit_spawned.emit(offspring.name)\n\temit_signal(\"spawn_completed\", 1)\n\n\nfunc wait() -> void:\n\tawait spawn_completed\n\n\nfunc _on_unit_spawned(id) -> void:\n\tprint(id)\n");
+	project.add_script("res://spawner.gd", "extends Node\n\n\nfunc spawn(instance: Node) -> void:\n\tUnits.unit_spawned.emit(instance.name)\n");
+	project.autoloads["Units"] = "res://units.gd";
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://units.gd", "res://spawner.gd" }, 10);
+	CHECK(migration.texts.at("res://units.pet") == "extends Node\npub signal unit_spawned(name: StringName)\nsignal spawn_completed\n\n\nfunc _ready() -> void:\n\tunit_spawned.connect(_on_unit_spawned)\n\n\nfunc spawn(offspring: Node) -> void:\n\tunit_spawned.emit(offspring.name)\n\tspawn_completed.emit(1)\n\n\nasync func wait() -> void:\n\tawait spawn_completed\n\n\nfunc _on_unit_spawned(id: StringName) -> void:\n\tprint(id)\n");
+	// It is awaited.
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(migration.errors[0].message == "Function \"emit()\" takes 0 argument(s), 1 given.");
+}
+
+// From youtd2's arms_dealer.gd:37 and combat_log.gd:43 (corpus v2).
+TEST_CASE("a null passed to a parameter of a method of another file makes that parameter T?, as GDScript holds the null") {
+	FakeProject project;
+	project.add_script("res://combat_log.gd", "extends Node\n\n\nfunc log_item_ability(item: Node, target: Node, ability: String) -> void:\n\tprint(item, target, ability)\n");
+	project.add_script("res://arms_dealer.gd", "extends Node\n\n\nfunc on_attack() -> void:\n\tCombatLog.log_item_ability(self, null, \"The Customer Is Boss\")\n");
+	project.autoloads["CombatLog"] = "res://combat_log.gd";
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://combat_log.gd", "res://arms_dealer.gd" }, 10);
+	CHECK(migration.texts.at("res://combat_log.pet") == "extends Node\n\n\npub func log_item_ability(item: Node, target: Node?, ability: String) -> void:\n\tprint(item, target, ability)\n");
+	CHECK(migration.errors.empty());
+}
+
+// From godot-tiny-mmo's chat_menu.gd:383-385 (corpus v2).
+TEST_CASE("get(k, null) of a typed Dictionary is get(k), whose None goes in a T? as GDScript keeps the null") {
+	FakeProject project;
+	project.add_script("res://chat_menu.gd", "extends Node\nvar players_by_peer_id: Dictionary[int, Node] = {}\n\n\nfunc show_overhead(sender_peer_id: int, text: String) -> void:\n\tvar sender_player: Node = players_by_peer_id.get(sender_peer_id, null)\n\tif is_instance_valid(sender_player):\n\t\tprint(sender_player.name, text)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://chat_menu.gd" }, 10);
+	CHECK(migration.texts.at("res://chat_menu.pet") == "extends Node\nvar players_by_peer_id: Dictionary[int, Node] = {}\n\n\nfunc show_overhead(sender_peer_id: int, text: String) -> void:\n\tvar sender_player: Node? = players_by_peer_id.get(sender_peer_id)\n\tif is_instance_valid(sender_player):\n\t\tprint(sender_player.unwrap().name, text)\n");
+	CHECK(migration.fixes.at(compiler::FixKind::GetNone) == 1);
+	CHECK(migration.errors.empty());
+}
+
+// From SonicWorldsNext's CNZBarrelChild.gd:6 and Hanger.gd:161-169 (corpus
+// v2).
+TEST_CASE("the loop unwraps a value that GDScript would fail on as null, though what it then reads lacks more") {
+	FakeProject project;
+	project.add_script("res://barrel_child.gd", "extends Node\n\n\nfunc physics_collision(body: Node, hit_vector: Vector2):\n\tif hit_vector.y > 0:\n\t\tget_parent().attach_player(body)\n\n\nfunc grab() -> void:\n\tvar parent = get_parent()\n\tif parent.movement.y > 0:\n\t\treturn\n\tparent.global_position.y -= 6\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://barrel_child.gd" }, 10);
+	CHECK(migration.texts.at("res://barrel_child.pet") == "extends Node\n\n\nfunc physics_collision(body: Node, hit_vector: Vector2):\n\tif hit_vector.y > 0:\n\t\tget_parent().unwrap().attach_player(body)\n\n\nfunc grab() -> void:\n\tvar parent = get_parent()\n\tif parent.unwrap().movement.y > 0:\n\t\treturn\n\tparent.unwrap().global_position.y -= 6\n");
+	REQUIRE(migration.errors.size() == 3);
+	CHECK(migration.errors[0].message == "Node has no method \"attach_player()\".");
+	CHECK(migration.errors[1].message == "Node has no property \"movement\".");
+	CHECK(migration.errors[2].message == "Node has no property \"global_position\".");
+}
+
+// From abyssal-walker's runtime_state_service.gd:14-16 (corpus v2).
+TEST_CASE("a local declared Callable(obj, \"m\") and connected becomes the method itself, unless it is assigned again") {
+	FakeProject project;
+	project.add_script("res://player.gd", "class_name Player\nextends Node\nvar attack_timer: Timer\n\n\nfunc _on_attack_timer_timeout() -> void:\n\tprint(1)\n", "Player");
+	project.add_script("res://service.gd", "class_name PlayerRuntimeStateService\nextends RefCounted\n\n\nfunc connect_signals(player: Player) -> void:\n\tif is_instance_valid(player.attack_timer):\n\t\tvar attack_handler: Callable = Callable(player, \"_on_attack_timer_timeout\")\n\t\tif not player.attack_timer.timeout.is_connected(attack_handler):\n\t\t\tplayer.attack_timer.timeout.connect(attack_handler)\n\n\nfunc connect_later(player: Player) -> void:\n\tvar handler: Callable = Callable(player, \"_on_attack_timer_timeout\")\n\thandler = Callable()\n\tplayer.attack_timer.timeout.connect(handler)\n", "PlayerRuntimeStateService");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://player.gd", "res://service.gd" }, 10);
+	CHECK(migration.texts.at("res://service.pet") == "class_name PlayerRuntimeStateService\nextends RefCounted\n\n\nfunc connect_signals(player: Player) -> void:\n\tif is_instance_valid(player.attack_timer):\n\t\tvar attack_handler := player._on_attack_timer_timeout\n\t\tif not player.attack_timer.unwrap().timeout.is_connected(attack_handler):\n\t\t\tplayer.attack_timer.unwrap().timeout.connect(attack_handler)\n\n\nfunc connect_later(player: Player) -> void:\n\tvar handler: Callable = Callable(player, \"_on_attack_timer_timeout\")\n\thandler = Callable()\n\tplayer.attack_timer.unwrap().timeout.connect(handler)\n");
+	CHECK(contains(migration.texts.at("res://player.pet"), "pub func _on_attack_timer_timeout() -> void:"));
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(contains(migration.errors[0].message, "found Callable."));
 }
 
 // From sourceofmana's timer and light scripts and Project-Heartbeat's note

@@ -786,7 +786,7 @@ class Checker : public ClassRelation, private CheckContext {
 	bool refuse(const TokenRange &p_range, const std::optional<Refusal> &p_refusal);
 	TokenRange unparenthesized(TokenRange p_range) const;
 	std::string operand(const Expr &p_expr) const;
-	void fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<bool()> &p_check);
+	void fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<bool()> &p_check = [] { return true; });
 	bool fix_by_name(const std::vector<Write> &p_writes, const std::string &p_name, bool p_method);
 	static Fix::Edit optional_edit(const SourceFile &p_source, const TypeRef &p_written);
 	static Fix::Edit late_edit(const SourceFile &p_source, const VarDecl &p_member);
@@ -929,7 +929,7 @@ class Checker : public ClassRelation, private CheckContext {
 	std::optional<InterfaceMember> interface_member(const Type &p_interface, const std::string &p_name) const;
 	const InterfaceProperty *interface_property(const Type &p_interface, const std::string &p_name) const;
 	std::optional<Type> script_method(Expr &r_expr, const Type &p_class);
-	Type call_declared(Expr &r_expr, const FuncDecl &p_callee, const SourceFile &p_source, const Type &p_result);
+	Type call_declared(Expr &r_expr, const FuncDecl &p_callee, const ClassDecl &p_owner, const Type &p_result);
 	bool unknown_param(Expr &r_expr, const FuncDecl &p_function, bool p_elsewhere);
 	Type check_engine_constant(Expr &r_expr, const std::string &p_class);
 	std::optional<Type> engine_class_value(Expr &r_expr, const std::string &p_class);
