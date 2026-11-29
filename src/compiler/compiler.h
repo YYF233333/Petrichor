@@ -64,8 +64,8 @@ enum class CheckMode {
 	// assigns (architecture §6.4) but none of its errors; or with scenes.
 	ForOthers,
 	ForOthersWithScenes,
-	// How the scene at `CompileOptions::scene` uses the class (architecture
-	// §6.4), declared as for others; its own errors are left out.
+	// How scenes use the class (architecture §6.4), declared as for others
+	// once for the checks of all (SceneChecks); its own errors are left out.
 	Scene,
 	// What can be written at the cursor that U+FFFF marks (spec §13.2), of
 	// the function bodies checking only the one around it.
@@ -82,7 +82,6 @@ struct CompileOptions {
 	// without it, none of them is known.
 	const ProjectApi *project = nullptr;
 	CheckMode mode = CheckMode::Program;
-	std::string scene; // The res:// path of the scene that CheckMode::Scene checks.
 	// In a migration's inference: the untyped slots of its files take the
 	// types tried for them without errors, and what flows into them is
 	// recorded. Nothing is lowered.

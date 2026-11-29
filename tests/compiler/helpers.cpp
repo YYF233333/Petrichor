@@ -148,8 +148,13 @@ compiler::CompileResult check_scenes_in(const std::string &p_source, FakeProject
 	compiler::Analysis analysis(fake_engine(), workspace);
 	const compiler::Analysis::Pass pass(analysis);
 	compiler::CompileResult result;
+	std::vector<std::string> paths;
 	for (const compiler::Scene &scene : p_project.scenes) {
-		const std::shared_ptr<const compiler::CompileResult> checked = analysis.check_scene(scene.path);
+		paths.push_back(scene.path);
+	}
+	// Together, as a whole-project check makes them, sharing what scenes that
+	// place the same script share.
+	for (const std::shared_ptr<const compiler::CompileResult> &checked : analysis.check_scenes(paths)) {
 		result.errors.insert(result.errors.end(), checked->errors.begin(), checked->errors.end());
 		result.references.insert(result.references.end(), checked->references.begin(), checked->references.end());
 	}

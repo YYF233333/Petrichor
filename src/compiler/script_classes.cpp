@@ -888,4 +888,14 @@ Reads ScriptClasses::end_compile() {
 	return reads;
 }
 
+void ScriptClasses::begin_part() {
+	frames.emplace_back(compiled.first, Reads());
+}
+
+Reads ScriptClasses::end_part() {
+	Reads reads = std::move(frames.back().second);
+	frames.pop_back();
+	return reads;
+}
+
 } // namespace petrichor::compiler

@@ -230,6 +230,10 @@ public:
 	// end_compile(), after which nothing refers to its classes.
 	void begin_compile(const std::string &p_file, const std::string &p_source);
 	Reads end_compile();
+	// Within a compile, what the part of it from here reads, apart, until
+	// end_part(): as the check of one scene among those of the compile.
+	void begin_part();
+	Reads end_part();
 };
 
 } // namespace petrichor::compiler

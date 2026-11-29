@@ -1913,9 +1913,9 @@ void Checker::check_function_bodies() {
 	}
 }
 
-// The checks of how the scene options.scene places the class.
-void Checker::check_scene() {
-	const std::optional<Scene> scene = declared ? options.project->scene(options.scene) : std::nullopt;
+// The checks of how the scene at `p_scene` places the class.
+void Checker::check_scene(const std::string &p_scene) {
+	const std::optional<Scene> scene = declared ? options.project->scene(p_scene) : std::nullopt;
 	if (!scene) {
 		return;
 	}
@@ -2145,35 +2145,56 @@ namespace petrichor::compiler {
 
 using namespace checking;
 
-void check(ClassDecl &r_class, const EngineApi &p_engine, const CompileOptions &p_options, std::vector<Diagnostic> &r_errors, ScriptClasses &r_classes, std::vector<Reference> *r_references, std::vector<Diagnostic> *r_warnings, Completion *r_completion,
+namespace {
+
+// The classes of the file in `r_file`, declared, with the function bodies
+// that the mode checks.
+void declare_file(FileCheck &r_file, ClassDecl &r_class, const EngineApi &p_engine, const CompileOptions &p_options, std::vector<Diagnostic> &r_errors, ScriptClasses &r_classes, std::vector<Reference> *r_references, std::vector<Diagnostic> *r_warnings, Completion *r_completion,
 		std::vector<NodePathWalk> *r_node_paths) {
-	FileCheck file;
-	add_checkers(file, r_class, p_engine, p_options, r_errors, r_classes, r_references, r_warnings, r_completion, r_node_paths, nullptr);
-	r_classes.enter(p_options.path, r_class, [&](const std::string &p_path) -> const ClassDecl * {
-		Checker *checker = file.find(p_path);
+	add_checkers(r_file, r_class, p_engine, p_options, r_errors, r_classes, r_references, r_warnings, r_completion, r_node_paths, nullptr);
+	r_classes.enter(p_options.path, r_class, [&r_file](const std::string &p_path) -> const ClassDecl * {
+		Checker *checker = r_file.find(p_path);
 		if (!checker) {
 			return nullptr;
 		}
 		checker->declare();
 		return checker->is_declared_class() ? &checker->decl() : nullptr;
 	});
-	for (const std::unique_ptr<Checker> &checker : file.checkers) {
+	for (const std::unique_ptr<Checker> &checker : r_file.checkers) {
 		checker->declare();
 	}
-	for (const std::unique_ptr<Checker> &checker : file.checkers) {
+	for (const std::unique_ptr<Checker> &checker : r_file.checkers) {
 		checker->check_function_bodies();
 	}
-	if (p_options.mode == CheckMode::Scene) {
-		r_errors.clear();
-		if (r_references) {
-			r_references->clear();
-		}
-		// An inner class too, which a node's script may extend.
-		for (const std::unique_ptr<Checker> &checker : file.checkers) {
-			checker->check_scene();
-		}
-	}
+}
+
+} // namespace
+
+void check(ClassDecl &r_class, const EngineApi &p_engine, const CompileOptions &p_options, std::vector<Diagnostic> &r_errors, ScriptClasses &r_classes, std::vector<Reference> *r_references, std::vector<Diagnostic> *r_warnings, Completion *r_completion,
+		std::vector<NodePathWalk> *r_node_paths) {
+	FileCheck file;
+	declare_file(file, r_class, p_engine, p_options, r_errors, r_classes, r_references, r_warnings, r_completion, r_node_paths);
 	r_classes.leave(p_options.path);
+}
+
+SceneChecks::SceneChecks(ClassDecl &r_class, const EngineApi &p_engine, const CompileOptions &p_options, ScriptClasses &r_classes) :
+		classes(r_classes), path(p_options.path), file(std::make_unique<FileCheck>()) {
+	declare_file(*file, r_class, p_engine, p_options, errors, r_classes, &references, nullptr, nullptr, nullptr);
+}
+
+SceneChecks::~SceneChecks() {
+	classes.leave(path);
+}
+
+void SceneChecks::check(const std::string &p_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references) {
+	errors.clear();
+	references.clear();
+	// An inner class too, which a node's script may extend.
+	for (const std::unique_ptr<Checker> &checker : file->checkers) {
+		checker->check_scene(p_scene);
+	}
+	r_errors = std::move(errors);
+	r_references = std::move(references);
 }
 
 void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &)> &p_fn) {

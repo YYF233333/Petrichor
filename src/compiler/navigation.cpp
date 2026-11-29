@@ -1055,8 +1055,8 @@ std::optional<std::vector<Occurrence>> find_references(Analysis &r_analysis, con
 		}
 	}
 	if (std::any_of(family.begin(), family.end(), [](const DeclId &p_id) { return p_id.kind == Kind::Script; })) {
-		for (const std::string &scene : project.scene_paths()) {
-			for (const Reference &reference : r_analysis.check_scene(scene)->references) {
+		for (const std::shared_ptr<const CompileResult> &checked : r_analysis.check_scenes(project.scene_paths())) {
+			for (const Reference &reference : checked->references) {
 				if (family.count(reference.target)) {
 					found.push_back({ reference.scene, reference });
 				}

@@ -1637,8 +1637,8 @@ Reversal reverse(const EngineApi &p_engine, const ProjectApi &p_project, const s
 		Workspace workspace(p_project);
 		Analysis analysis(p_engine, workspace);
 		const Analysis::Pass pass(analysis, &p_project);
-		for (const std::string &scene : p_project.scene_paths()) {
-			for (const Diagnostic &error : analysis.check_scene(scene)->errors) {
+		for (const std::shared_ptr<const CompileResult> &checked : analysis.check_scenes(p_project.scene_paths())) {
+			for (const Diagnostic &error : checked->errors) {
 				in_scenes.emplace(error.file, error);
 			}
 		}
