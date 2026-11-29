@@ -90,11 +90,20 @@ TEST_CASE("reverse conversion assigns members passed by name after the call, mat
 	CHECK(reversed("class_name Unit\nextends Node\nvar target: Node\n\n\nfunc f() -> void:\n\tvar unit := Unit.new(\n\t\ttarget = self,\n\t)\n\tprint(unit)\n") == "class_name Unit\nextends Node\nvar target: Node\n\n\nfunc f() -> void:\n\tvar unit := Unit.new()\n\tunit.target = self\n\tprint(unit)\n");
 }
 
+// As comedot's Scripts/Data/GridDictionary.gd:29 reads a cell that may hold
+// null: GDScript's one null stands for None and the null inside (spec §3.4).
+TEST_CASE("unwrap_or(null) of a Variant? and flatten() of a T?? go back as the value") {
+	CHECK(reversed("extends Resource\n@export var cell_data: Dictionary[Vector2i, Variant]\n\n\nfunc get_cell_data(x: int, y: int) -> Variant:\n\tvar value: Variant = cell_data.get(Vector2i(x, y)).unwrap_or(null)\n\treturn value\n\n\nfunc pop(items: Array[Node?]) -> Node?:\n\treturn items.pop_back().flatten()\n") ==
+			"extends Resource\n@export var cell_data: Dictionary[Vector2i, Variant]\n\n\nfunc get_cell_data(x: int, y: int) -> Variant:\n\tvar value: Variant = cell_data.get(Vector2i(x, y))\n\treturn value\n\n\nfunc pop(items: Array[Node]) -> Node:\n\treturn items.pop_back()\n");
+}
+
 // GDScript counts a match as returning only with a branch that takes any
-// value, this language also when it is exhaustive (spec §5.6).
-TEST_CASE("a function that returns through an exhaustive match without _ stays") {
-	CHECK(reversed("extends Node\nenum Mode { CALM, ANGRY }\n\n\nfunc name_of(mode: Mode) -> String:\n\tmatch mode:\n\t\tMode.CALM:\n\t\t\treturn \"calm\"\n\t\tMode.ANGRY:\n\t\t\treturn \"angry\"\n") == "6:2: This is not converted back yet: a match that returns on every path without _, which GDScript does not count as returning.\n");
-	CHECK(reversed("extends Node\nenum Mode { A, B }\n\n\nfunc cost(flag: bool, mode: Mode) -> int:\n\tif flag:\n\t\tmatch mode:\n\t\t\tMode.A:\n\t\t\t\treturn 1\n\t\t\tMode.B:\n\t\t\t\treturn 2\n\telse:\n\t\treturn 3\n") == "7:3: This is not converted back yet: a match that returns on every path without _, which GDScript does not count as returning.\n");
+// value, this language also when it is exhaustive (spec §5.6). As
+// TowDownGame's autoload/Utils.gd:124-133 names an enum's values.
+TEST_CASE("a function that returns through an exhaustive match without _ goes without its return type") {
+	CHECK(reversed("extends Node\nenum AttachmentsType { WEAPON_OPTICS, WEAPON_MUZZLE }\n\n\nfunc get_attachments_name(type: AttachmentsType) -> String:\n\tmatch type:\n\t\tAttachmentsType.WEAPON_OPTICS:\n\t\t\treturn \"WEAPON_OPTICS\"\n\t\tAttachmentsType.WEAPON_MUZZLE:\n\t\t\treturn \"WEAPON_MUZZLE\"\n") ==
+			"extends Node\nenum AttachmentsType { WEAPON_OPTICS, WEAPON_MUZZLE }\n\n\nfunc get_attachments_name(type: AttachmentsType):\n\tmatch type:\n\t\tAttachmentsType.WEAPON_OPTICS:\n\t\t\treturn \"WEAPON_OPTICS\"\n\t\tAttachmentsType.WEAPON_MUZZLE:\n\t\t\treturn \"WEAPON_MUZZLE\"\n");
+	CHECK(reversed("extends Node\nenum Mode { A, B }\n\n\nfunc cost(flag: bool, mode: Mode) -> int:\n\tif flag:\n\t\tmatch mode:\n\t\t\tMode.A:\n\t\t\t\treturn 1\n\t\t\tMode.B:\n\t\t\t\treturn 2\n\telse:\n\t\treturn 3\n\n\nfunc total() -> int:\n\tvar each := cost(true, Mode.A)\n\treturn each\n") == "17:6: This is not converted back yet: `:=` of a value that GDScript reads untyped, here int.\n");
 }
 
 // GDScript finds an outer class's static members only through its name, and

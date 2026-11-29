@@ -190,7 +190,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
     - members passed by name but where a variable is declared, and `instantiate(...)` with them into `:=`;
     - `Some(_)` before a branch of `None`;
     - a typed literal of a class without a global name where GDScript knows no type for it, and `State(x)` in a constant;
-    - an outer class's static member by its name alone, and a match that returns on every path without `_`.
+    - an outer class's static member by its name alone.
   - Two rewrites of reverse conversion do a thing at another time than the source does (`src/compiler/reverse.cpp`):
     - `filter(p)` on a member of type `T?` reads the member again after `p.call(x)`, so a predicate that assigns the member changes the result. Rewriting it only for locals and parameters closes that;
     - `expect(message)` becomes an `assert` after the assignment. A message that reads the target or has effects then differs when the value is there, and a release build drops the assert (`modules/gdscript/gdscript_compiler.cpp:2181-2198`, `ed1daf0`). Candidates: the assert before the assignment when the receiver is a name, or refusing only such messages.
