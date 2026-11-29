@@ -835,9 +835,10 @@ TEST_CASE("a member of owner that the class of the owners in the scenes has decl
 	}
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://tint.gd", "res://guarded.gd" }, 10);
 	CHECK(migration.texts.at("res://tint.pet") == "@owner(Control)\nextends Node\n\n\nfunc _ready() -> void:\n\towner.z_index = 1\n");
-	CHECK(migration.texts.at("res://guarded.pet") == "extends Node\n\n\nfunc _ready() -> void:\n\tif owner != null:\n\t\towner.z_index = 1\n");
+	CHECK(migration.texts.at("res://guarded.pet") == "extends Node\n\n\nfunc _ready() -> void:\n\tif owner != null:\n\t\towner.unwrap().z_index = 1\n");
 	REQUIRE(migration.errors.size() == 1);
 	CHECK(migration.errors[0].file == "res://guarded.pet");
+	CHECK(migration.errors[0].message == "Node has no property \"z_index\".");
 }
 
 // As tanks-of-freedom-ii's observers and map builder hold them
@@ -1270,12 +1271,13 @@ TEST_CASE("a null passed to a parameter of a method of another file makes that p
 // v2).
 TEST_CASE("the loop unwraps a value that GDScript would fail on as null, though what it then reads lacks more") {
 	FakeProject project;
-	project.add_script("res://barrel_child.gd", "extends Node\n\n\nfunc physics_collision(body: Node, hit_vector: Vector2):\n\tif hit_vector.y > 0:\n\t\tget_parent().attach_player(body)\n\n\nfunc grab() -> void:\n\tvar parent = get_parent()\n\tif parent.movement.y > 0:\n\t\treturn\n");
+	project.add_script("res://barrel_child.gd", "extends Node\n\n\nfunc physics_collision(body: Node, hit_vector: Vector2):\n\tif hit_vector.y > 0:\n\t\tget_parent().attach_player(body)\n\n\nfunc grab() -> void:\n\tvar parent = get_parent()\n\tif parent.movement.y > 0:\n\t\treturn\n\tparent.global_position.y -= 6\n");
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://barrel_child.gd" }, 10);
-	CHECK(migration.texts.at("res://barrel_child.pet") == "extends Node\n\n\nfunc physics_collision(body: Node, hit_vector: Vector2):\n\tif hit_vector.y > 0:\n\t\tget_parent().unwrap().attach_player(body)\n\n\nfunc grab() -> void:\n\tvar parent = get_parent()\n\tif parent.unwrap().movement.y > 0:\n\t\treturn\n");
-	REQUIRE(migration.errors.size() == 2);
+	CHECK(migration.texts.at("res://barrel_child.pet") == "extends Node\n\n\nfunc physics_collision(body: Node, hit_vector: Vector2):\n\tif hit_vector.y > 0:\n\t\tget_parent().unwrap().attach_player(body)\n\n\nfunc grab() -> void:\n\tvar parent = get_parent()\n\tif parent.unwrap().movement.y > 0:\n\t\treturn\n\tparent.unwrap().global_position.y -= 6\n");
+	REQUIRE(migration.errors.size() == 3);
 	CHECK(migration.errors[0].message == "Node has no method \"attach_player()\".");
 	CHECK(migration.errors[1].message == "Node has no property \"movement\".");
+	CHECK(migration.errors[2].message == "Node has no property \"global_position\".");
 }
 
 // From abyssal-walker's runtime_state_service.gd:14-16 (corpus v2).

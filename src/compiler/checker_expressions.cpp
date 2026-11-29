@@ -879,11 +879,11 @@ Type Checker::check_language_method(Expr &r_expr, const Type &p_base, const Type
 		fail_receiver(r_expr, "The value may be None (" + p_base.to_string() + "); check it before calling \"" + name + "()\".");
 		// The check goes on with what it gives unwrapped (architecture §2.1).
 		Type given = Type::of(TypeKind::Error);
+		fix_owner(*r_expr.base, builtin::MemberName::Kind::Method, name);
 		fix_unwrap(r_expr.base, [&] {
 			given = type_method_call(r_expr, p_expected);
 			return true;
 		});
-		fix_owner(*r_expr.base, builtin::MemberName::Kind::Method, name);
 		// GDScript calls a method that the class does not have by name.
 		const Type inner = p_base.unwrapped();
 		const ClassDecl *decl = is_script_path(inner.script) ? script_decl(inner.script) : nullptr;
