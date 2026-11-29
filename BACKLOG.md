@@ -17,9 +17,11 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 - What the migration met on corpus v2's games, counted with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)):
   - defects: the five timeouts and the slow steps (Performance);
   - rewrites with a determined meaning that the tool does not make yet:
-    - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
-    - v1's null literals, conversions, exported scenes and setter parameters, about 400;
-  - left as errors for a person, from reading samples of `other`, `rule` and `signature` (11-29):
+    - the `.unwrap()` of a T? beside an operator or `in`, which reports "unwrap it first" (17);
+    - an engine enum converted to another, as `FileDialog.FileMode` to `Window.Mode` (3), and a null appended to or filling a typed Array (2 in the nine games measured on 11-30);
+  - to look into: exported scenes that no stored value gives a root, as a resource's `.glb` models (8), and setter parameters that the inference types apart from their member (14);
+  - left as errors for a person, the last two from reading samples of `other`, `rule` and `signature` (11-29):
+    - an int where this language's enum is expected (55): E(x) checks that it is one of the values, GDScript keeps any int;
     - a stored value that GDScript converts as it sets it (11). The tool would have to write it into the scene or resource;
     - a signal's written parameters that every emit contradicts. More often than not that is a defect of the original.
   - Not in it: the rules between the two languages in a partial migration, such as a staying class's enums read as `Dictionary`.
