@@ -27,17 +27,20 @@ namespace petrichor {
 // outside of resource loading (CheckMode::Program). Global classes and
 // autoloads come from the project settings, and sources from the files.
 class SceneIndex : public compiler::ProjectApi {
-	// What was read from files, with their stats then.
+	// What was read from files, with their stats then, and the uids of their
+	// dependencies that resolved to no file then.
 	struct Read {
 		std::vector<std::pair<std::string, std::optional<FileStat>>> files;
+		std::vector<int64_t> unresolved;
 		mutable uint64_t checked = 0; // The count of changes on disk when it was last found current.
 	};
 	// A scene's files: its own, with an imported scene's import settings; the
 	// scenes it instances, at any depth, as an instance takes the class and
-	// the script of its scene's root; animation libraries stored apart; and
-	// the scripts of this language of its resources, which give their
-	// properties. The scenes the file embeds, each by the file's path, "::"
-	// and its id, are scenes of their own.
+	// the script of its scene's root; what the dependencies of both are read
+	// from (dependencies()); animation libraries stored apart; and the scripts
+	// of this language of its resources, which give their properties. The
+	// scenes the file embeds, each by the file's path, "::" and its id, are
+	// scenes of their own.
 	struct Entry : Read {
 		compiler::Scene scene;
 		std::vector<compiler::Scene> embedded;
@@ -74,6 +77,11 @@ class SceneIndex : public compiler::ProjectApi {
 	// external resources.
 	bool may_hold(const std::string &p_path) const;
 	bool is_scene(const std::string &p_path) const;
+	// The engine loads each dependency as it is on disk, an imported one as
+	// its import made it, and one by a uid once that resolves. So `r_files`
+	// takes each one's import settings, or its path while it is missing, and
+	// `r_read` the uids that resolve to no file.
+	std::vector<std::string> dependencies(const std::string &p_path, Read *r_read, std::set<std::string> *r_files) const;
 	bool current(const Read &p_read) const;
 	// Notes the stats of the files read.
 	void stamp(Read &r_read, const std::set<std::string> &p_files) const;

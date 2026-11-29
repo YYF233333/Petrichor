@@ -547,7 +547,8 @@ bool SceneIndex::current(const Read &p_read) const {
 			return true;
 		}
 	}
-	if (!std::all_of(p_read.files.begin(), p_read.files.end(), [](const auto &p_file) { return file_stat(p_file.first) == p_file.second; })) {
+	ResourceUID *uids = ResourceUID::get_singleton();
+	if (!std::all_of(p_read.files.begin(), p_read.files.end(), [](const auto &p_file) { return file_stat(p_file.first) == p_file.second; }) || std::any_of(p_read.unresolved.begin(), p_read.unresolved.end(), [&](int64_t p_id) { return uids->has_id(p_id); })) {
 		return false;
 	}
 	std::lock_guard<std::mutex> lock(mutex);
@@ -637,7 +638,12 @@ std::shared_ptr<const SceneIndex::Entry> SceneIndex::read(const std::string &p_p
 		loaded = packed;
 		if (packed.is_valid() && packed->get_state().is_valid()) {
 			entry->scene = read_scene(path, packed, taken, files, entry->embedded);
-			instanced_scenes(packed->get_state(), files);
+			std::set<std::string> instanced;
+			instanced_scenes(packed->get_state(), instanced);
+			for (const std::string &scene : instanced) {
+				files.insert(scene);
+				dependencies(scene, entry.get(), &files);
+			}
 		}
 	} else if (may_hold(p_path)) {
 		std::set<uint64_t> seen;
@@ -645,6 +651,7 @@ std::shared_ptr<const SceneIndex::Entry> SceneIndex::read(const std::string &p_p
 		loaded = ResourceLoader::get_singleton()->load(path, "", ResourceLoader::CACHE_MODE_IGNORE);
 		read_resources(path, loaded, taken, entry->scene, files, seen, entry->embedded);
 	}
+	dependencies(p_path, entry.get(), &files);
 	stamp(*entry, files);
 	std::lock_guard<std::mutex> lock(mutex);
 	scenes.insert_or_assign(p_path, entry);
@@ -667,9 +674,10 @@ bool SceneIndex::may_hold(const std::string &p_path) const {
 		return cached->any;
 	}
 	const std::shared_ptr<Holds> entry = std::make_shared<Holds>();
-	const std::vector<std::string> dependencies = this->dependencies(p_path);
+	std::set<std::string> files{ p_path };
+	const std::vector<std::string> dependencies = this->dependencies(p_path, entry.get(), &files);
 	entry->any = std::any_of(dependencies.begin(), dependencies.end(), [&](const std::string &p_dependency) { return is_ours(p_dependency, taken) || is_scene(p_dependency); });
-	stamp(*entry, { p_path });
+	stamp(*entry, files);
 	std::lock_guard<std::mutex> lock(mutex);
 	holds.insert_or_assign(p_path, entry);
 	return entry->any;
@@ -811,6 +819,10 @@ std::string SceneIndex::uid_path(const std::string &p_uid) const {
 }
 
 std::vector<std::string> SceneIndex::dependencies(const std::string &p_path) const {
+	return dependencies(p_path, nullptr, nullptr);
+}
+
+std::vector<std::string> SceneIndex::dependencies(const std::string &p_path, Read *r_read, std::set<std::string> *r_files) const {
 	std::vector<std::string> paths;
 	// A path, or "uid::::path" with the path as it was saved, which the engine
 	// loads only when the uid resolves to no file
@@ -822,7 +834,14 @@ std::vector<std::string> SceneIndex::dependencies(const std::string &p_path) con
 		String path = dependency;
 		if (dependency.contains("::")) {
 			const int64_t id = uids->text_to_id(dependency.get_slice("::", 0));
-			path = id != ResourceUID::INVALID_ID && uids->has_id(id) ? uids->get_id_path(id) : dependency.get_slice("::", 2);
+			const bool resolves = id != ResourceUID::INVALID_ID && uids->has_id(id);
+			path = resolves ? uids->get_id_path(id) : dependency.get_slice("::", 2);
+			if (!resolves && r_read) {
+				r_read->unresolved.push_back(id);
+			}
+		}
+		if (r_files) {
+			r_files->insert(to_utf8(FileAccess::file_exists(path) ? path + String(".import") : path));
 		}
 		paths.push_back(to_utf8(path));
 	}
