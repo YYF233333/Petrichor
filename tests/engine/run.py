@@ -2336,7 +2336,7 @@ def check_conflicts(client, project, editor, port):
     hold(project, editor, "dirty", b"lsp dirty:")
     arena.write_bytes(saved[arena] + b"\n")
     scene = unsaved()
-    renamed = hold(project, editor, "call", b"lsp call:", json.dumps(["_rename_declaration", 0, "res://hud.pet", "show_health", "show_life", [], False, True]))
+    renamed = hold(project, editor, "call", b"lsp call:", json.dumps(["_rename_declaration", 0, "res://hud.pet", "show_health", "show_life", [], ["res://arena.tscn", "res://hud.pet"], False, True]))
     expect(
         "lsp: a rename that must save an open scene which changed on disk while unsaved is refused",
         scene == {"note.pet": True, "arena.tscn": True} and "arena.tscn" in (told(client) or "") and renamed

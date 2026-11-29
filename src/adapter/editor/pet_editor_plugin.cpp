@@ -140,7 +140,7 @@ void PetCodeMenu::format(Object *p_code_edit) {
 
 void PetEditorPlugin::_bind_methods() {
 	// For the editor's undo history, which calls methods by name.
-	ClassDB::bind_method(D_METHOD("_rename_declaration", "kind", "scope", "name", "new_name", "candidates", "undo", "apply"), &PetEditorPlugin::rename_declaration, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("_rename_declaration", "kind", "scope", "name", "new_name", "candidates", "files", "undo", "apply"), &PetEditorPlugin::rename_declaration, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("_change_scripts", "edits", "undo", "apply"), &PetEditorPlugin::change_scripts_again, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("_move_nodes", "scene", "moves", "undo"), &PetEditorPlugin::move_nodes);
 }
@@ -1150,10 +1150,12 @@ void PetEditorPlugin::apply(const std::string &p_path, uint32_t p_offset, const 
 	const compiler::DeclId &before = declared->occurrence.reference.target;
 	const compiler::DeclId &renamed = found->front().reference.target;
 	std::set<std::string> files;
+	PackedStringArray written;
 	for (const auto &[file, edits] : changes) {
 		files.insert(file);
+		written.push_back(to_godot(file));
 	}
-	record(vformat("Rename \"%s\" to \"%s\"", to_godot(old_name), to_godot(p_name)), files, Array::make("_rename_declaration", int(before.kind), to_godot(before.scope), to_godot(before.name), to_godot(p_name), candidates_before, false), Array::make("_rename_declaration", int(renamed.kind), to_godot(renamed.scope), to_godot(renamed.name), to_godot(old_name), candidates_after, true));
+	record(vformat("Rename \"%s\" to \"%s\"", to_godot(old_name), to_godot(p_name)), files, Array::make("_rename_declaration", int(before.kind), to_godot(before.scope), to_godot(before.name), to_godot(p_name), candidates_before, written, false), Array::make("_rename_declaration", int(renamed.kind), to_godot(renamed.scope), to_godot(renamed.name), to_godot(old_name), candidates_after, written, true));
 }
 
 // Changes all files or none, and fails when a text is not what an edit
@@ -1529,15 +1531,18 @@ compiler::DeclId renamed_to(compiler::DeclId p_id, const std::string &p_new) {
 // Renames the declaration `p_scope` and `p_name` identify, as undoing and
 // redoing a rename do, from the text as it is now, with the candidates
 // changed at the offsets given. What it changes is saved first, and it runs
-// again deferred (saved_first()). One named so already is left, as a menu's
-// undo that was refused leaves it once the history moves on (architecture
-// §2.3). Without `p_apply`, it only finds why it would be refused, or "".
-String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, const String &p_name, const String &p_new, const Array &p_candidates, bool p_undo, bool p_apply) {
+// again deferred (saved_first()). It changes the files `p_files`, which the
+// step changed, or none: what it saved first may have changed what it finds.
+// One named so already is left, as a menu's undo that was refused leaves it
+// once the history moves on (architecture §2.3). Without `p_apply`, it only
+// finds why it would be refused, or "".
+String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, const String &p_name, const String &p_new, const Array &p_candidates, const PackedStringArray &p_files, bool p_undo, bool p_apply) {
 	const compiler::DeclId id{ compiler::DeclId::Kind(p_kind), to_utf8(p_scope), to_utf8(p_name) };
 	const std::string file = compiler::script_file(id.scope);
 	const std::optional<uint32_t> offset = declaration_offset(file, id);
 	const compiler::Rename found = offset ? rename(file, *offset, to_utf8(p_new)) : compiler::Rename();
 	std::set<std::string> files;
+	std::set<std::string> touching;
 	std::vector<compiler::RenameEdit> chosen;
 	int64_t candidates = 0;
 	for (const compiler::RenameEdit &edit : found.edits) {
@@ -1545,8 +1550,13 @@ String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, co
 		const bool candidate = edit.occurrence.candidate && p_candidates.has(Array::make(to_godot(edit.occurrence.file), edit.edit.begin));
 		if (!edit.occurrence.candidate || candidate) {
 			chosen.push_back(edit);
+			touching.insert(edit.occurrence.file);
 			candidates += candidate;
 		}
+	}
+	PackedStringArray touched;
+	for (const std::string &each : touching) {
+		touched.push_back(to_godot(each));
 	}
 	std::string why;
 	if (!offset) {
@@ -1558,10 +1568,12 @@ String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, co
 		why = found.refusals[0].message;
 	} else if (candidates != p_candidates.size()) {
 		why = "a name it changed by text has moved.";
+	} else if (touched != p_files) {
+		why = to_utf8(vformat("it would change %s, where it changed %s.", String(", ").join(touched), String(", ").join(p_files)));
 	} else if (!p_apply) {
 		return String();
 	} else if (const Saving saved = saved_first(files); saved == Saving::Waiting) {
-		callable_mp(this, &PetEditorPlugin::rename_declaration).call_deferred(p_kind, p_scope, p_name, p_new, p_candidates, p_undo, p_apply);
+		callable_mp(this, &PetEditorPlugin::rename_declaration).call_deferred(p_kind, p_scope, p_name, p_new, p_candidates, p_files, p_undo, p_apply);
 		return String();
 	} else if (saved == Saving::Failed) {
 		return "A file to save first cannot be saved."; // As saved_first() told.

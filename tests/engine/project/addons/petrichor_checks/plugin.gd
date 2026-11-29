@@ -68,6 +68,7 @@ func _run() -> void:
 	await _check_script_dialog()
 	_check_autoload_by_uid()
 	await _check_rename_reloads()
+	await _check_rename_undo_moved()
 	if godot_4_7:
 		await _check_rename()
 		await _check_rename_tab_history()
@@ -994,7 +995,7 @@ func _check_rename_reloads() -> void:
 		EditorInterface.open_scene_from_path(open)
 		await get_tree().process_frame
 	var plugin: Node = get_tree().root.find_children("*", "PetEditorPlugin", true, false)[0]
-	plugin.call("_rename_declaration", 0, unit, "stride", "pace", [], false, true)
+	plugin.call("_rename_declaration", 0, unit, "stride", "pace", [], [unit, scene], false, true)
 	for i in 3:
 		await get_tree().process_frame
 	var shown := []
@@ -1006,6 +1007,39 @@ func _check_rename_reloads() -> void:
 		_close_scene()
 		await get_tree().process_frame
 	_check(shown == [5, 5], "a rename reloads each open scene showing a scene it rewrote: %s" % [shown])
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))
+	DirAccess.remove_absolute(dir)
+	_scanned()
+
+
+# Architecture §2.3: undoing a rename that changed a script and a scene, once
+# the open scene, saved first, no longer stores the value, would change the
+# script alone, so it changes nothing and says why.
+func _check_rename_undo_moved() -> void:
+	var dir := "res://editor_undo_moved"
+	var unit := dir + "/unit.pet"
+	var scene := dir + "/unit.tscn"
+	DirAccess.make_dir_absolute(dir)
+	_write(unit, "extends Node\n\n@export pub var pace := 1\n")
+	_write(scene, '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[node name="Unit" type="Node"]\nscript = ExtResource("1")\npace = 5\n' % unit)
+	EditorInterface.get_resource_filesystem().update_file(scene)
+	await get_tree().process_frame
+	EditorInterface.open_scene_from_path(scene)
+	await get_tree().process_frame
+	var root := EditorInterface.get_edited_scene_root()
+	get_undo_redo().create_action("Default pace")
+	get_undo_redo().add_do_property(root, "pace", 1)
+	get_undo_redo().add_undo_property(root, "pace", 5)
+	get_undo_redo().commit_action()
+	var plugin: Node = get_tree().root.find_children("*", "PetEditorPlugin", true, false)[0]
+	plugin.call("_rename_declaration", 0, unit, "pace", "stride", [], [unit, scene], true, true)
+	for i in 3:
+		await get_tree().process_frame
+	var told := _toasts().filter(func(t): return t.begins_with("Cannot rename it to \"stride\""))
+	_check(FileAccess.get_file_as_string(unit).contains("var pace") and told == ["Cannot rename it to \"stride\": it would change %s, where it changed %s, %s." % [unit, unit, scene]], "an undo that would change fewer files than the rename did changes nothing, and says so: %s" % [told])
+	_close_scene()
+	await get_tree().process_frame
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))
 	DirAccess.remove_absolute(dir)

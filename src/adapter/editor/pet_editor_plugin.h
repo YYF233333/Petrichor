@@ -177,7 +177,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	void preview(const std::vector<compiler::RenameEdit> &p_edits);
 	void apply_previewed();
 	void apply(const std::string &p_path, uint32_t p_offset, const std::string &p_name, const std::vector<compiler::RenameEdit> &p_edits, bool p_record, bool p_undo);
-	godot::String rename_declaration(int p_kind, const godot::String &p_scope, const godot::String &p_name, const godot::String &p_new, const godot::Array &p_candidates, bool p_undo, bool p_apply);
+	godot::String rename_declaration(int p_kind, const godot::String &p_scope, const godot::String &p_name, const godot::String &p_new, const godot::Array &p_candidates, const godot::PackedStringArray &p_files, bool p_undo, bool p_apply);
 	void files_written(const std::set<std::string> &p_files);
 	std::set<std::string> saved_after; // Written by the editor, taken as saved once read back (files_written()).
 	void saved_written(const std::set<std::string> &p_files);
