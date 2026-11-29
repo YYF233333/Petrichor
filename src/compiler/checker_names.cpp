@@ -55,7 +55,7 @@ ConstPtr Checker::constant_value(Expr &r_initializer, const std::optional<TypeRe
 	if (p_declared) {
 		r_type = resolve(*p_declared, false);
 	}
-	const Type value = check_value(r_initializer, r_type);
+	const Type value = p_declared ? check_value(r_initializer, r_type) : check_untyped_whole(r_initializer, p_name_token, r_type);
 	if (value.is_error()) {
 		// While loading, a preload's type is unknown, and so is that of a
 		// container of them; the constant still holds its value, for

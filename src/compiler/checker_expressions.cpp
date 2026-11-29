@@ -1134,7 +1134,7 @@ Type Checker::check_array_literal(Expr &r_expr, const Type &p_expected) {
 		if (r_expr.args.empty()) {
 			fail(r_expr, "An empty array needs a declared type, for example var a: Array[int] = [].");
 			fix_untyped(r_expr);
-			return r_expr.type;
+			return untyped_or_error(r_expr, "Array");
 		}
 		// Otherwise its elements' common type gives it (spec §4.3).
 		const std::optional<Type> element = common_element(r_expr, 0, 1, "elements");
@@ -1218,7 +1218,7 @@ Type Checker::check_dictionary_literal(Expr &r_expr, const Type &p_expected) {
 	if (!entries && r_expr.args.empty()) {
 		fail(r_expr, "An empty dictionary needs a declared type, for example var d: Dictionary[String, int] = {}.");
 		fix_untyped(r_expr);
-		return r_expr.type;
+		return untyped_or_error(r_expr, "Dictionary");
 	}
 	if (!entries) {
 		const std::optional<Type> key = r_expr.bool_value ? std::optional<Type>(Type::builtin("StringName")) : common_element(r_expr, 0, 2, "keys");

@@ -542,7 +542,7 @@ void Checker::fix_untyped(const Expr &p_literal) {
 		const bool literal = p_at.kind == ExprKind::ArrayLiteral || p_at.kind == ExprKind::DictionaryLiteral;
 		return &p_at == &p_literal || (literal && std::any_of(p_at.args.begin(), p_at.args.end(), [&](const std::unique_ptr<Expr> &p_arg) { return p_self(*p_arg, p_self); }));
 	};
-	if (!untyped_value || untyped_value->args.empty() || !reaches(*untyped_value, reaches)) {
+	if (!untyped_value || (untyped_value->args.empty() && untyped_filled) || !reaches(*untyped_value, reaches)) {
 		return;
 	}
 	// Over the colon of :=, which GDScript types as the literal.
@@ -550,6 +550,22 @@ void Checker::fix_untyped(const Expr &p_literal) {
 	const std::string type = untyped_value->kind == ExprKind::ArrayLiteral ? "Array" : "Dictionary";
 	fix({ { TokenRange{ untyped_name, last }, cls.source->tokens[untyped_name].text + ": " + type + (last > untyped_name ? " " : "") } }, FixKind::Untyped);
 	untyped_fixed = true;
+}
+
+// A constant's initializer or the default of a parameter `p := …`, which
+// GDScript types as the container the literal is, also an empty one
+// (modules/gdscript/gdscript_analyzer.cpp:2157-2168; ed1daf0).
+Type Checker::check_untyped_whole(Expr &r_value, uint32_t p_name, const Type &p_expected) {
+	const Expr *value = std::exchange(untyped_value, &r_value);
+	const uint32_t name = std::exchange(untyped_name, p_name);
+	const bool fixed = std::exchange(untyped_fixed, false);
+	const bool filled = std::exchange(untyped_filled, false);
+	const Type type = check_value(r_value, p_expected);
+	untyped_value = value;
+	untyped_name = name;
+	untyped_fixed = fixed;
+	untyped_filled = filled;
+	return type;
 }
 
 // Gives the error reported last the fix that makes the parameter `p_param`,

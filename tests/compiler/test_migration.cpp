@@ -1191,3 +1191,14 @@ TEST_CASE("x as T of a built-in T becomes T(x), which constructs it as GDScript 
 	REQUIRE(migration.errors.size() == 1);
 	CHECK(contains(migration.errors[0].message, "as only converts objects; convert to Array[int]"));
 }
+
+// From Super-Mario-Bros.-Remastered's score_note.gd:444 and
+// Godot4SourceEngineMovement's states (corpus v2).
+TEST_CASE("a constant or a parameter := of an untyped literal, also an empty one, is declared the container GDScript types it as") {
+	FakeProject project;
+	project.add_script("res://s.gd", "extends Node\nconst COMBO_VALS := [100, 200, 400, null]\nconst IGNORED = []\n\n\nfunc enter(msg := {}) -> void:\n\tprint(msg, COMBO_VALS, IGNORED)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://s.gd" }, 10);
+	CHECK(migration.texts.at("res://s.pet") == "extends Node\nconst COMBO_VALS: Array = [100, 200, 400, null]\nconst IGNORED: Array = []\n\n\nfunc enter(msg: Dictionary = {}) -> void:\n\tprint(msg, COMBO_VALS, IGNORED)\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Untyped, 3 } });
+	CHECK(migration.errors.empty());
+}

@@ -1317,7 +1317,7 @@ void Checker::infer_params(FuncDecl &r_function) {
 		for (size_t i = 0; i < r_function.params.size(); i++) {
 			ParamDecl &param = r_function.params[i];
 			if (param.infers_type && param.default_value) {
-				param.type = param.default_value->kind == ExprKind::Error ? Type::of(TypeKind::Error) : inferred(check_value(*param.default_value), param.name_token, param.name);
+				param.type = param.default_value->kind == ExprKind::Error ? Type::of(TypeKind::Error) : inferred(check_untyped_whole(*param.default_value, param.name_token, Type::of(TypeKind::Error)), param.name_token, param.name);
 				const std::optional<Type> base = parent && !classes.errors_in(parent) ? signature_of(*parent).argument(i) : std::nullopt;
 				if (base && !override_assignable(*base, param.type)) {
 					error(param.name_token, "The override narrows its base parameter type.");
