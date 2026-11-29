@@ -310,6 +310,24 @@ class Converter {
 		}
 	}
 
+	// A constant of a container literal, which this language types by its
+	// elements and GDScript only by the type written for it
+	// (modules/gdscript/gdscript_analyzer.cpp:2109-2137, 2157-2158; ed1daf0):
+	// written, so that a typed variable it goes to takes it there too
+	// (modules/gdscript/gdscript_vm.cpp:1454).
+	void constant_type(const ConstDecl &p_constant) {
+		const Expr *value = p_constant.initializer.get();
+		const bool literal = value && (value->kind == ExprKind::ArrayLiteral || (value->kind == ExprKind::DictionaryLiteral && !value->bool_value));
+		const std::string type = literal && is_typed_container(p_constant.type) ? named(p_constant.type) : std::string();
+		if (type.empty()) {
+			return;
+		}
+		const uint32_t name = p_constant.name_token;
+		const bool infers = tokens[name + 1].kind == TokenKind::Colon;
+		erase(tokens[name].end(), infers ? tokens[name + 1].end() : tokens[name].end(), ": " + type + (infers ? " " : ""));
+		erased.types[name] = type;
+	}
+
 	// `name := value`: `=` of a value type's T? and of what awaiting a signal
 	// with several parameters gives, which GDScript cannot infer. A value
 	// GDScript reads untyped where this language has its type, it cannot
@@ -966,6 +984,8 @@ public:
 		} else if constexpr (std::is_same_v<T, ConstDecl>) {
 			if (p_node.declared_type) {
 				declared(*p_node.declared_type, p_node.type, tokens[p_node.name_token].end(), false);
+			} else {
+				constant_type(p_node);
 			}
 			constant = true;
 			for_each_child(p_node, [&](const auto &p_child) { visit(p_child); });
@@ -1348,7 +1368,24 @@ public:
 		} else if constexpr (std::is_same_v<T, VarDecl>) {
 			line(std::string("var ") + p_node.name + (p_node.is_static ? " static" : "") + (p_node.is_onready ? " onready" : "") + " set=" + p_node.setter + " get=" + p_node.getter, p_node.name_token);
 			children(p_node);
-		} else if constexpr (std::is_same_v<T, ConstDecl> || std::is_same_v<T, SignalDecl> || std::is_same_v<T, EnumDecl> || std::is_same_v<T, EnumValueDecl> || std::is_same_v<T, StructDecl> || std::is_same_v<T, InterfaceDecl> || std::is_same_v<T, InterfaceProperty>) {
+		} else if constexpr (std::is_same_v<T, ConstDecl>) {
+			line("decl " + p_node.name, p_node.name_token);
+			depth++;
+			// The type that the GDScript writes for it, as that parses.
+			if (const auto found = raw || p_node.declared_type ? erased.types.end() : erased.types.find(p_node.name_token); found != erased.types.end()) {
+				std::vector<Diagnostic> errors;
+				const ClassDecl written = parse("const _typed: " + found->second + " = 0\n", errors);
+				const bool was_raw = std::exchange(raw, true);
+				if (errors.empty() && !written.constants.empty() && written.constants[0].declared_type) {
+					visit(*written.constants[0].declared_type);
+				} else {
+					line("unparsed type " + found->second, 0);
+				}
+				raw = was_raw;
+			}
+			for_each_child(p_node, [&](const auto &p_child) { visit(p_child); });
+			depth--;
+		} else if constexpr (std::is_same_v<T, SignalDecl> || std::is_same_v<T, EnumDecl> || std::is_same_v<T, EnumValueDecl> || std::is_same_v<T, StructDecl> || std::is_same_v<T, InterfaceDecl> || std::is_same_v<T, InterfaceProperty>) {
 			line("decl " + p_node.name, p_node.name_token);
 			children(p_node);
 		} else if constexpr (std::is_same_v<T, ParamDecl>) {

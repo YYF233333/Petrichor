@@ -50,6 +50,14 @@ TEST_CASE("reverse conversion writes PackedScene[T] as PackedScene and drops thi
 			"extends Node\n@export var scene: PackedScene\n@export var scenes: Array[PackedScene] = []\n\n\nfunc f() -> void:\n\t@warning_ignore(\"unused_variable\")\n\tvar text := \"\"\"a\nb\"\"\"\n");
 }
 
+// From Super-Mario-Bros.-Remastered's ChallengeModeHandler.gd:34-37, 95-98
+// (corpus v2): a typed variable fails on an untyped Array
+// (modules/gdscript/gdscript_vm.cpp:1454; ed1daf0).
+TEST_CASE("reverse conversion writes the typed container of a constant's literal, which GDScript types only by a written type") {
+	CHECK(reversed("extends Node\nconst SMB1_TARGETS := [[32000, 38000], [40000, 24000]]\nconst SMBLL_TARGETS = [[40000, 28000], [32000, 45000]]\nconst NAMES := {\"SMB1\": 1}\n\n\nfunc check_for_achievement(campaign: String) -> void:\n\tvar target: Array[Array[int]]\n\tmatch campaign:\n\t\t\"SMBLL\": target = SMBLL_TARGETS\n\t\t_: target = SMB1_TARGETS\n\tprint(target[0][0], NAMES)\n") ==
+			"extends Node\nconst SMB1_TARGETS: Array[Array] = [[32000, 38000] as Array[int], [40000, 24000] as Array[int]]\nconst SMBLL_TARGETS: Array[Array] = [[40000, 28000] as Array[int], [32000, 45000] as Array[int]]\nconst NAMES: Dictionary[String, int] = {\"SMB1\": 1}\n\n\nfunc check_for_achievement(campaign: String) -> void:\n\tvar target: Array[Array]\n\tmatch campaign:\n\t\t\"SMBLL\": target = SMBLL_TARGETS\n\t\t_: target = SMB1_TARGETS\n\tprint(target[0][0], NAMES)\n");
+}
+
 TEST_CASE("a file that uses what GDScript lacks stays, with each place listed") {
 	CHECK(reversed("extends Node\nstruct Hit:\n\tvar damage: int\n\nenum Command { IDLE, MOVE(target: Vector2) }\nvar twice: Node??\n\n\nfunc parse(text: String) -> Result[int, ConversionError]:\n\tvar n := int.try_from(text)?\n\treturn Ok(n)\n") ==
 			"2:8: GDScript has no struct.\n5:6: GDScript has no enum with payloads.\n6:12: GDScript has no T?? or Variant?, whose two Nones are one null there.\n9:29: GDScript has no Result.\n10:11: GDScript has no Result.\n10:15: GDScript has no try_from().\n10:29: GDScript has no ? operator.\n11:9: GDScript has no Result.\n");

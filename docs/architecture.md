@@ -988,6 +988,8 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
     - 以 `:=` 推断这样的值时不转换，因为 GDScript 推断不出（`modules/gdscript/gdscript_analyzer.cpp:2140-2142`）。
     - 这样的值包括值类型的 `T?`、嵌套容器的元素、`var x = v` 声明的变量、函数值 `call()` 的结果（GDScript 中它是 `Callable`），以及以它们为操作数的运算（`:3166-3180`）。不写返回类型的函数，其调用结果也是这样的值。
     - 在这样的对象上赋值或调用，或放进嵌套容器时，带类型容器的字面量写成 `[...] as Array[T]`，GDScript 由此给它类型（`:3808-3815`）。类没有全局名时不转换。
+    - 没写类型的常量，其值为带类型容器的字面量时，写上这个类型，如 `const X := [[1, 2]]` 写成 `const X: Array[Array] = [[1, 2] as Array[int]]`。GDScript 只按写出的类型给常量的字面量定类型（`:2109-2137, 2157-2158`），否则常量是无类型容器，赋给带类型的变量、参数或返回值时出错（`modules/gdscript/gdscript_vm.cpp:1454`）。常量不会再被赋值，写上类型只给 GDScript 补上本语言已有的类型。Super-Mario-Bros.-Remastered 的 `ChallengeModeHandler.gd:95-98` 把这样的常量赋给 `Array[Array]` 局部变量。
+    - `:=` 声明的成员和参数不这样改：写上类型后，其他文件中的 GDScript 赋给它们的无类型容器会出错。
   - `@warning_ignore` 去掉本语言的名字，名字全去掉时删去注解，因为 GDScript 拒绝不认识的名字（`modules/gdscript/gdscript_parser.cpp:5122-5129`，`ed1daf0`）。
   - 用到 GDScript 没有的特性（规范 §13.4）、有编译错误（含场景检查报在它上面的，§6.4），或同名 `.gd` 已在时，文件不转换，报告以 `hint:` 列出每处。摘要把这样的文件计入留下的文件，不计为错误，错误只计转换造成的（见下文）。正向迁移同样留下同名 `.pet` 已在的 `.gd`，连同其继承树。
   - GDScript 不接受的两种写法也使文件不转换：
