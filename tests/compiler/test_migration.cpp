@@ -1156,6 +1156,32 @@ TEST_CASE("a slot that int and float have joined in keeps trying Variant, so the
 	CHECK(std::any_of(migration.notes.begin(), migration.notes.end(), [](const compiler::Diagnostic &p_note) { return p_note.message.rfind("\"subtractFrom\" is left without a type: int and float flow into it, which a use tells apart.", 0) == 0; }));
 }
 
+// As age-of-war sets its difficulty from a menu (scenes/difficulty_selection.gd:5,
+// globals/global_variables.gd:14-15).
+TEST_CASE("an inference check goes on past what only pub hides, so what flows there counts each round") {
+	FakeProject project;
+	project.add_script("res://global_variables.gd", "extends Node\n\nenum difficulty {normal, hard}\nvar current_difficulty\n");
+	project.autoloads["GlobalVariables"] = "res://global_variables.gd";
+	project.add_script("res://difficulty_selection.gd", "extends Node\n\n\nfunc _on_hard_pressed():\n\tGlobalVariables.current_difficulty = GlobalVariables.difficulty.hard\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://global_variables.gd", "res://difficulty_selection.gd" }, 10);
+	CHECK(migration.types_settled);
+	CHECK(migration.texts.at("res://global_variables.pet") == "extends Node\n\npub enum difficulty {normal, hard}\npub var current_difficulty: difficulty\n");
+	CHECK(migration.errors.empty());
+}
+
+// As Project-Heartbeat's options keep a value of each kind in one member
+// (menus/options_menu/Option.gd:5, 14-15, OptionBool.gd:10-14, 31,
+// OptionCustomCommandLine.gd:22).
+TEST_CASE("a slot whose candidate goes back to one it left keeps it, so the rounds settle") {
+	FakeProject project;
+	project.add_script("res://option.gd", "extends Control\n\nvar value: set = set_value\n\n\nfunc set_value(val):\n\tvalue = val\n");
+	project.add_script("res://option_bool.gd", "extends \"option.gd\"\n\n\nfunc set_value(val):\n\tsuper.set_value(val)\n\tselect(val)\n\n\nfunc select(val: bool):\n\tpass\n\n\nfunc toggle():\n\tset_value(!value)\n");
+	project.add_script("res://option_lines.gd", "extends \"option.gd\"\n\n\nfunc set_lines(lines: Array[String]):\n\tvalue = lines\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://option.gd", "res://option_bool.gd", "res://option_lines.gd" }, 10);
+	CHECK(migration.types_settled);
+	CHECK(std::any_of(migration.notes.begin(), migration.notes.end(), [](const compiler::Diagnostic &p_note) { return p_note.message == "\"value\" is left without a type: Array[String] does not check. It receives the implicit None (res://option.pet:3), bool (res://option.pet:7), Array[String] (res://option_lines.pet:5)."; }));
+}
+
 TEST_CASE("the inference and the loop of fixes stop after their rounds") {
 	FakeProject project;
 	project.add_script("res://unit.gd", "extends Node\n\n\nfunc wait() -> void:\n\tawait ready\n\n\nfunc take(amount):\n\tprint(amount)\n\n\nfunc hit(body: Node) -> void:\n\tbody.take(1)\n");

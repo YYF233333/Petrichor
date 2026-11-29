@@ -320,6 +320,7 @@ class Checker : public ClassRelation, private CheckContext {
 	struct Refusal {
 		std::string message;
 		std::optional<Fix> pub;
+		bool hidden = false; // Only because it is not pub.
 	};
 
 	// A declaration of the class at `p_owner` that code here does not see:
@@ -330,7 +331,7 @@ class Checker : public ClassRelation, private CheckContext {
 		if (p_decl.is_pub || p_seen || sees(p_owner)) {
 			return std::nullopt;
 		}
-		return Refusal{ p_message(), pub_fix(p_owner, p_decl.name_token, p_decl.range) };
+		return Refusal{ p_message(), pub_fix(p_owner, p_decl.name_token, p_decl.range), true };
 	}
 
 	// Why the declaration `p_name` of the class `p_class` cannot be used here:
