@@ -82,10 +82,13 @@ Name it `review-<model>-<YYYY-MM-DD>.md` in the repository root. Write it in Chi
   - 中 also for a substantial amount of code or tests that can go;
   - 低 for the rest, in one line each;
 - `path:line` and the problem in one sentence;
-- for a defect, a minimal counterexample: the script, what it does and what should happen instead;
-- whether that counterexample was run or reasoned from the code;
+- for a defect, a minimal counterexample: the script, configuration or order of events that triggers it, what a user sees, and what should happen instead by which rule;
+- for a defect, the path from its entry point to the failure through the branches taken, and why each guard, fallback or invalidation that could stop it does not;
+- whether that counterexample was run or established from the source; a complete trace through the source needs no run;
 - for something to remove, what still covers it once it is gone;
 - the evidence: spec sections, and `path:line` in the repository and in the engine (at `ed1daf0`);
 - the smallest fix, preferably one that removes code, and a test only when one clears the bar above.
 
-The roadmap follows the findings, then one line on what was covered. Asked to look again, update the same file. Mark each item fixed (with its commit), still open or withdrawn.
+A suspicion whose trace still rests on an unchecked step is a lead, not a finding. Leads follow the findings, unnumbered and unranked, each with the smallest check that would settle it. A review may find nothing.
+
+The roadmap follows, then one line on what was covered. Asked to look again, update the same file. Mark each item fixed (with its commit), still open or withdrawn.
