@@ -433,9 +433,10 @@ Type Checker::scene_node_type(const TokenRange &p_at, const SceneNode &p_node, c
 		return script_class_type(*header, script);
 	}
 	// A script of another language, by its class as reflection shows it
-	// (spec §11.1); by the engine class when it cannot be read.
+	// (spec §11.1), also while its members are not read; by the engine class
+	// when it cannot be read.
 	const ForeignClass *foreign = script.empty() ? nullptr : foreign_class(script);
-	if (foreign && foreign->members_known && !foreign->native.empty()) {
+	if (foreign && !foreign->native.empty()) {
 		return foreign_class_type(script, *foreign);
 	}
 	if (!engine.class_exists(p_node.type)) {
@@ -1465,7 +1466,7 @@ Type Checker::stored_type(const SceneValue &p_value) {
 		return header ? script_class_type(*header, p_value.script) : Type::object(p_value.class_name);
 	}
 	const ForeignClass *foreign = p_value.script.empty() ? nullptr : foreign_class(p_value.script);
-	return foreign && foreign->members_known && !foreign->native.empty() ? foreign_class_type(p_value.script, *foreign) : Type::object(p_value.class_name);
+	return foreign && !foreign->native.empty() ? foreign_class_type(p_value.script, *foreign) : Type::object(p_value.class_name);
 }
 
 } // namespace petrichor::compiler::checking

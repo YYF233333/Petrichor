@@ -495,6 +495,32 @@ TEST_CASE("the value stored for any export is checked as the engine writes it in
 	CHECK(contains(messages(check_scenes_in("extends Resource\n\n@export pub var cooldown := 1.0\n", held)), "res://turret.tres: the value stored for \"cooldown\" of the resource does not fit its type"));
 }
 
+// As Godot4ThirdPersonCombatPrototype stores the Blackboard of beehave, a
+// plugin that stays GDScript, in BaseEnemy.tscn
+// (scripts/components/notice_component/notice_component.gd:14), and as
+// PVZ-Godot-Dream stores a ResourceCardReference in its levels
+// (scripts/resources/card/card_weight.gd:6).
+TEST_CASE("a stored node or resource of a class that stays GDScript fits an export of that class (spec §4.3, §11.1)") {
+	FakeProject project;
+	compiler::ForeignClass blackboard;
+	blackboard.native = "Node";
+	project.foreign["res://addons/beehave/blackboard.gd"] = blackboard;
+	project.global_classes["Blackboard"] = "res://addons/beehave/blackboard.gd";
+	compiler::ForeignClass reference;
+	reference.native = "Resource";
+	project.foreign["res://card_reference.gd"] = reference;
+	project.global_classes["ResourceCardReference"] = "res://card_reference.gd";
+	compiler::SceneValue path{ "NodePath" };
+	path.text = "Blackboard";
+	path.to_nodes = true;
+	compiler::Scene scene;
+	scene.path = "res://enemy.tscn";
+	scene.nodes = { { ".", "Node", "res://test.pet" }, { "Blackboard", "Node", "res://addons/beehave/blackboard.gd" } };
+	scene.nodes[0].properties = { { "blackboard", path }, { "card", compiler::SceneValue{ "Object", "Resource", "res://card_reference.gd" } } };
+	project.scenes = { scene };
+	CHECK(messages(check_scenes_in("extends Node\n\n@export pub var blackboard: Blackboard\n@export pub var card: ResourceCardReference\n", project)).empty());
+}
+
 TEST_CASE("a resource file and a scene check what their resources with the class store, as on nodes (spec §4.3, §7.4)") {
 	const std::string source = "class_name Loadout\nextends Resource\n\npub struct Hit:\n\tvar damage: int\n\npub enum Order { WAIT, MOVE(target: Vector3) }\n\n@export pub var hit: Hit?\n@export pub var order := Order.WAIT\n@export pub var model: PackedScene[Node3D]\n";
 	const auto text = [](const std::string &p_text) {
