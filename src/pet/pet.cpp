@@ -12,6 +12,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <future>
 #include <optional>
 #include <string>
 #include <thread>
@@ -232,6 +233,7 @@ bool alive(long p_pid) {
 // The one process pet started that is running, stopped as pet ends.
 #ifdef _WIN32
 HANDLE child = nullptr;
+std::future<void> copied; // Its output, copied into the log.
 #else
 pid_t child = -1;
 #endif
@@ -287,13 +289,20 @@ void start(const std::vector<std::string> &p_command, const std::string &p_log) 
 	}
 	SECURITY_ATTRIBUTES inherited = { sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE };
 	const HANDLE nothing = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited, OPEN_EXISTING, 0, nullptr);
-	const HANDLE log = CreateFileW(wide(p_log).c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited, OPEN_ALWAYS, 0, nullptr);
+	const HANDLE log = CreateFileW(wide(p_log).c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
+	// The editor's builds flush a file at each line they write to it, which
+	// waits for the disk, about 5 ms an error (platform/windows/windows_terminal_logger.cpp:72-74;
+	// ed1daf0), so the child writes to a pipe that a thread copies into the log.
+	HANDLE output = nullptr;
+	HANDLE input = nullptr;
+	CreatePipe(&output, &input, &inherited, 0);
+	SetHandleInformation(output, HANDLE_FLAG_INHERIT, 0);
 	STARTUPINFOW info = {};
 	info.cb = sizeof(info);
 	info.dwFlags = STARTF_USESTDHANDLES;
 	info.hStdInput = nothing;
-	info.hStdOutput = log;
-	info.hStdError = log;
+	info.hStdOutput = input;
+	info.hStdError = input;
 	// In a job that ends with pet, so that no editor outlives it. The
 	// console wrapper of the engine's Windows builds starts the editor at once,
 	// so the child is put in the job before it runs.
@@ -307,7 +316,20 @@ void start(const std::vector<std::string> &p_command, const std::string &p_log) 
 	PROCESS_INFORMATION started = {};
 	const BOOL ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_SUSPENDED, nullptr, nullptr, &info, &started);
 	CloseHandle(nothing);
-	CloseHandle(log);
+	CloseHandle(input);
+	std::promise<void> done;
+	copied = done.get_future();
+	std::thread([output, log, done = std::move(done)]() mutable {
+		char buffer[1 << 16];
+		DWORD read = 0;
+		DWORD written = 0;
+		while (ReadFile(output, buffer, sizeof(buffer), &read, nullptr) && read > 0) {
+			WriteFile(log, buffer, read, &written, nullptr);
+		}
+		CloseHandle(output);
+		CloseHandle(log);
+		done.set_value();
+	}).detach();
 	if (!ok) {
 		fail("cannot run " + p_command[0] + ".");
 	}
@@ -346,6 +368,8 @@ std::optional<int> ended(bool p_wait) {
 	GetExitCodeProcess(child, &code);
 	CloseHandle(child);
 	child = nullptr;
+	// A process that the child started may still hold the pipe.
+	copied.wait_for(std::chrono::seconds(5));
 	return code <= 255 ? int(code) : -1;
 #else
 	int status = 0;
