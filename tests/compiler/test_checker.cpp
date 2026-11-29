@@ -137,6 +137,12 @@ TEST_CASE("a container literal given to a built-in constructor takes the type it
 	CHECK(errors_of(in_function("var b := PackedByteArray([])\nvar d := Dictionary({})\nvar v := PackedVector2Array([Vector2.ONE])")).empty());
 }
 
+// As DOGWALK's object pool types its items (source/audio/sfx/world/object_pool.gd:22):
+// the script that a typed Array's elements have is a Variant.
+TEST_CASE("a built-in constructor that takes a Variant compiles to code the verifier accepts") {
+	require_ok(compile("extends Node\n\n\nfunc f() -> Array:\n\treturn Array([], TYPE_INT, &\"\", null)\n"));
+}
+
 // As Godot-Inventory types its slots by the enum of a class that stays
 // GDScript (scripts/equipment/EquipmentModel.gd:10-12).
 TEST_CASE("a value goes to a written type that failed without errors the type would have settled") {

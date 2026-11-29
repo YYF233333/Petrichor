@@ -354,7 +354,7 @@ struct Expr {
 	// StaticVar; ObjectProperty: the member of a class of this language, which
 	// the object holds in a slot (spec §10.5).
 	const VarDecl *variable = nullptr;
-	const FuncDecl *callee = nullptr; // StructMethod.
+	const FuncDecl *callee = nullptr; // The function of this language called or taken as a value.
 	const SignalDecl *signal = nullptr;
 	const LanguageFunction *language = nullptr;
 	// Its value when it is a constant expression (spec §4.5); otherwise null,

@@ -719,6 +719,22 @@ TEST_CASE("a type that the check refuses is withdrawn, and the slot stays an err
 	CHECK(contains(migration.errors[0].message, "\"x\" needs a type"));
 }
 
+// A dry run writes no .pet, and the constant added to name a class without a
+// class_name moves the lines after it (migration-v2's errors by cause).
+TEST_CASE("in a dry run, the report gives the places in the .gd files") {
+	FakeProject project;
+	project.add_script("res://unit.gd", "extends RefCounted\n");
+	project.add_script("res://hud.gd", "extends Node\nvar picked\n\n\nfunc _init() -> void:\n\tpicked = preload(\"res://unit.gd\").new()\n\n\nfunc twice(x):\n\treturn x + x\n\n\nfunc _ready() -> void:\n\tprint(twice(1), twice(\"a\"))\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://unit.gd", "res://hud.gd" }, 10, true);
+	REQUIRE(migration.texts.at("res://hud.pet").rfind("extends Node\n\nconst Unit = preload(\"res://unit.pet\")\nvar picked: Unit\n", 0) == 0);
+	const auto left = std::find_if(migration.notes.begin(), migration.notes.end(), [](const compiler::Diagnostic &p_note) { return p_note.message.rfind("\"x\"", 0) == 0; });
+	REQUIRE(left != migration.notes.end());
+	CHECK((left->file == "res://hud.gd" && left->line == 9 && left->column == 12));
+	CHECK(left->message == "\"x\" is left without a type, as no type fits all the values it receives: int (res://hud.gd:14), String (res://hud.gd:14).");
+	REQUIRE(migration.errors.size() == 1);
+	CHECK((migration.errors[0].file == "res://hud.gd" && migration.errors[0].line == 9 && migration.errors[0].column == 12));
+}
+
 // In the shape of tanks-of-freedom-ii, whose board passes itself to its
 // abilities (spec §2.1, §7.6).
 TEST_CASE("a class without a class_name is named in types by a constant that preloads it, which the file has or gets") {
@@ -1118,6 +1134,24 @@ TEST_CASE("a declaration of another file read without its type, with no type to 
 	project.add_script("res://a.gd", "class_name A\nextends Node\n\nconst SOUND = preload(\"res://missing.mp3\")\n", "A");
 	project.add_script("res://b.gd", "extends Node\n\n\nfunc f():\n\treturn A.SOUND\n");
 	CHECK(compiler::migrate(fake_engine(), project, { "res://a.gd", "res://b.gd" }, 10).types_settled);
+}
+
+// As CandyWrapper's src/game/falling_candy.gd reuses its sprites: the T?? of
+// pop_back() is the T? that GDScript holds, so the rounds settle.
+TEST_CASE("a T?? that GDScript gives flows in as a T?, written with .flatten()") {
+	FakeProject project;
+	project.add_script("res://falling_candy.gd", "extends Node\n\nvar active := []\nvar idle := []\n\n\nfunc _process(delta):\n\tfor i in active:\n\t\tif i.is_node_ready():\n\t\t\tidle.append(i)\n\tfor i in idle:\n\t\tactive.erase(i)\n\tvar c\n\tif idle.size() > 0:\n\t\tc = idle.pop_back()\n\telse:\n\t\tc = Timer.new()\n\t\tadd_child(c)\n\tactive.append(c)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://falling_candy.gd" }, 10);
+	CHECK(migration.types_settled);
+	CHECK(contains(migration.texts.at("res://falling_candy.pet"), "c = idle.pop_back().flatten()"));
+}
+
+// As SonicWorldsNext's HUD counts its score down (Scripts/Misc/HUD.gd:268-282):
+// the calls pass an int, from which a float is subtracted and returned.
+TEST_CASE("a slot that int and float have joined in keeps trying Variant, so the rounds settle") {
+	FakeProject project;
+	project.add_script("res://hud.gd", "extends Node\n\nvar bonus = 0\n\n\nfunc _add_score(subtractFrom, delta):\n\tvar points = floor(delta / (1.0 / 60.0)) * 100\n\tif (points > subtractFrom):\n\t\tpoints = subtractFrom\n\tsubtractFrom -= points\n\treturn subtractFrom\n\n\nfunc _process(delta):\n\tbonus = _add_score(bonus, delta)\n");
+	CHECK(compiler::migrate(fake_engine(), project, { "res://hud.gd" }, 10).types_settled);
 }
 
 TEST_CASE("the inference and the loop of fixes stop after their rounds") {

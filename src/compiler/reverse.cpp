@@ -110,6 +110,30 @@ std::string lacking(const Type &p_type) {
 	return std::string();
 }
 
+// Whether a block ends on some path with a match without a branch that takes
+// any value: this language counts it as returning because it is exhaustive
+// (spec §5.6), GDScript does not, while both count an if whose branches
+// both return (modules/gdscript/gdscript_parser.cpp:2400-2401, 2467-2476,
+// 2543; ed1daf0).
+bool exhausted(const Block &p_block) {
+	const Stmt *last = p_block.empty() ? nullptr : p_block.back().get();
+	if (last && last->kind == StmtKind::If) {
+		return exhausted(last->body) || exhausted(last->else_body);
+	}
+	if (!last || last->kind != StmtKind::Match) {
+		return false;
+	}
+	const auto any = [](const MatchBranch &p_branch) { return !p_branch.guard && std::any_of(p_branch.patterns.begin(), p_branch.patterns.end(), [](const Pattern &p_pattern) { return p_pattern.kind == PatternKind::Wildcard || p_pattern.kind == PatternKind::Bind; }); };
+	return std::none_of(last->branches.begin(), last->branches.end(), any) || std::any_of(last->branches.begin(), last->branches.end(), [](const MatchBranch &p_branch) { return exhausted(p_branch.body); });
+}
+
+// Whether GDScript has the function without its return type: one returning
+// a value type's T? (spec §10.1), and one that GDScript would not count as
+// returning.
+bool untyped_return(const FuncDecl &p_function) {
+	return p_function.return_type_ref && (p_function.return_type.kind == TypeKind::Option || (p_function.return_type.kind != TypeKind::Void && exhausted(p_function.body)));
+}
+
 // A static variable that the initializer of one reads, lambdas in it too,
 // each as its class's path, "::" and its name. GDScript resolves what an
 // initializer reads as it resolves the variable, and fails where that
@@ -134,7 +158,7 @@ class Converter {
 	const FuncDecl *function = nullptr; // Whose locals the statements declare.
 	const ClassDecl *klass = nullptr; // Whose members the names read.
 	bool constant = false; // In a constant's value.
-	std::set<const Expr *> settled; // Task values awaited or detached.
+	std::set<const Expr *> settled; // Task values awaited or detached, and T?? or Variant? values that GDScript holds with one null.
 	// Calls that a statement after theirs takes apart: expect(), whose message
 	// goes to an assert, and new() or instantiate() with members by name.
 	std::set<const Expr *> split;
@@ -337,6 +361,9 @@ class Converter {
 				}
 				return untyped(*p_expr.left) || untyped(*p_expr.right);
 			case ExprKind::Call:
+				if (p_expr.callee && untyped_return(*p_expr.callee)) {
+					return true;
+				}
 				// A function type is Callable there, whose call() gives Variant.
 				if (p_expr.target == Target::CallValue) {
 					return p_expr.type.kind != TypeKind::Variant;
@@ -582,7 +609,7 @@ class Converter {
 
 	void expression(const Expr &p_expr, bool p_operand) {
 		const std::string lacks = lacking(p_expr.type);
-		if (!lacks.empty() && (p_expr.type.kind != TypeKind::Task || !settled.count(&p_expr))) {
+		if (!lacks.empty() && ((p_expr.type.kind != TypeKind::Task && !p_expr.type.is_two_level()) || !settled.count(&p_expr))) {
 			refuse(p_expr.range.first, lacks);
 		}
 		if (initializing && p_expr.target == Target::StaticVar && p_expr.variable) {
@@ -699,6 +726,10 @@ class Converter {
 					break;
 				}
 				if (p_call.text == "unwrap" || (p_call.text == "expect" && split.count(&p_call))) {
+					collapse(p_call, -1, p_operand);
+				} else if (p_call.text == "flatten" || (p_call.text == "unwrap_or" && p_call.args[0]->kind == ExprKind::NoneLiteral)) {
+					// GDScript's one null stands for None and for null inside (spec §3.4).
+					settled.insert(p_call.base.get());
 					collapse(p_call, -1, p_operand);
 				} else if (p_call.text == "expect") {
 					refuse(p_call.name_token, std::string(NOT_YET) + "expect() but as the whole value of a variable declared or a name assigned.");
@@ -858,28 +889,6 @@ class Converter {
 		return name;
 	}
 
-	// Refuses each match without a branch that takes any value which a
-	// function returning a value ends with on some path: this language
-	// counts it as returning because it is exhaustive (spec §5.6), GDScript
-	// does not, while both count an if whose branches both return
-	// (modules/gdscript/gdscript_parser.cpp:2400-2401, 2467-2476, 2543;
-	// ed1daf0).
-	void exhausted(const Block &p_block) {
-		const Stmt *last = p_block.empty() ? nullptr : p_block.back().get();
-		if (last && last->kind == StmtKind::If) {
-			exhausted(last->body);
-			exhausted(last->else_body);
-		} else if (last && last->kind == StmtKind::Match) {
-			const auto any = [](const MatchBranch &p_branch) { return !p_branch.guard && std::any_of(p_branch.patterns.begin(), p_branch.patterns.end(), [](const Pattern &p_pattern) { return p_pattern.kind == PatternKind::Wildcard || p_pattern.kind == PatternKind::Bind; }); };
-			if (std::none_of(last->branches.begin(), last->branches.end(), any)) {
-				refuse(last->range.first, std::string(NOT_YET) + "a match that returns on every path without _, which GDScript does not count as returning.");
-			}
-			for (const MatchBranch &branch : last->branches) {
-				exhausted(branch.body);
-			}
-		}
-	}
-
 	static bool is_some(const Pattern &p_pattern) {
 		return p_pattern.kind == PatternKind::Constructor && p_pattern.value && p_pattern.value->kind == ExprKind::Name && p_pattern.value->text == "Some" && p_pattern.items.size() == 1 && p_pattern.items[0].field.empty() && !p_pattern.rest;
 	}
@@ -972,13 +981,17 @@ public:
 				visit(param);
 			}
 			if (const std::optional<TypeRef> &ref = p_node.return_type_ref; ref && ref->range.first >= 2) {
-				declared(*ref, p_node.return_type, tokens[ref->range.first - 2].end(), false);
+				// GDScript would not count it as returning, so it goes without its
+				// type, as one that returns a T? does.
+				if (p_node.return_type.kind != TypeKind::Void && p_node.return_type.kind != TypeKind::Option && exhausted(p_node.body)) {
+					erase(tokens[ref->range.first - 2].end(), tokens[ref->range.last].end());
+					erased.types[ref->name_token] = "";
+				} else {
+					declared(*ref, p_node.return_type, tokens[ref->range.first - 2].end(), false);
+				}
 			}
 			for (const std::unique_ptr<Stmt> &stmt : p_node.body) {
 				visit(*stmt);
-			}
-			if (p_node.return_type_ref && p_node.return_type.kind != TypeKind::Void && p_node.return_type.kind != TypeKind::Option) {
-				exhausted(p_node.body);
 			}
 			function = outer;
 			return;
@@ -1461,7 +1474,7 @@ ForeignClass gdscript_view(const ClassDecl &p_class, const std::string &p_path, 
 			method.params.push_back({ param.name, typed(param.declared_type || param.infers_type, param.type), param.default_value ? param.default_value->text : std::string() });
 			method.default_count += param.default_value != nullptr;
 		}
-		method.return_type = function->return_type_ref ? reflected(function->return_type, p_engine, p_globals) : Type::of(TypeKind::Variant);
+		method.return_type = function->return_type_ref && !untyped_return(*function) ? reflected(function->return_type, p_engine, p_globals) : Type::of(TypeKind::Variant);
 		view.methods.push_back(std::move(method));
 	}
 	for (const SignalDecl *signal : p_class.all_signals) {

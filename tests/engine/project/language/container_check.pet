@@ -437,3 +437,11 @@ pub func variant_keys() -> String:
 	var resources: Array[Loose] = [Loose(data = resource)]
 	var duplicated := resources.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)
 	return str(keyed.has(Loose(data = [1]))) + " " + str(frozen) + " " + str(copied[0].data) + " " + str(is_same(duplicated[0].data, resource))
+
+# As DOGWALK's object pool types its items (source/audio/sfx/world/object_pool.gd:22):
+# a typed container is constructed from its element types and scripts.
+pub func typed_constructors() -> String:
+	var rids := Array([], TYPE_RID, &"", null)
+	var nodes := Array([], TYPE_OBJECT, &"Node", null)
+	var scores := Dictionary({}, TYPE_STRING, &"", null, TYPE_INT, &"", null)
+	return str(rids.get_typed_builtin()) + " " + str(nodes.get_typed_class_name()) + " " + str(scores.get_typed_value_builtin())

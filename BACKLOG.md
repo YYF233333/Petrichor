@@ -15,7 +15,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 - Builds for Godot 4.4 to 4.6 (Editor), then CI and release packages for them. Inviting project teams waits for them.
 - What the migration met on corpus v2's games, counted with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)):
-  - defects: the five timeouts and the slow steps (Performance); the two forms the reverse refuses, the diagnostic without a class name and the dry run's positions (Editor);
+  - defects: the five timeouts and the slow steps (Performance);
   - rewrites with a determined meaning that the tool does not make yet:
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
     - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. `d.key` becomes `d[&"key"]`, the same for reads, writes and missing keys: GDScript's dot inserts a StringName key (`core/variant/variant_setget.cpp:259-261, 290-296`, `ed1daf0`). Only where `key` is no member of `Dictionary` and the receiver is no staying class's enum;
@@ -82,7 +82,6 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - Messages name an inner class by its path, as `res://a.pet::Plain`, where the script writes `A.Plain`.
 - GDScript can pass an `async func() -> String` where `func() -> Task[int]` is expected. `.call()` then reports the mismatch only at the `await`, while `callv()` refuses at once. Read from the code, not run.
 - `call()` by a name that is not pub fails without naming the method or the cause. It only says that calling `call()` failed.
-- A call of a built-in constructor with a Variant parameter makes bytecode that the verifier refuses ("a constructor takes a value the engine has no layout for", `src/bytecode/verify.cpp`). Such are the typed `Array` and `Dictionary` constructors, as `Array(a, TYPE_INT, &"", null)`, whose script parameters are Variants. Corpus v2's GDScript calls them 120 times, 4 outside `addons/` (DOGWALK, SmartShape2D, tps-demo).
 - Double-precision builds of the engine (`precision=double`), whose constants spec §4.5 provides for. The bytecode lays out built-in values at their sizes in standard builds. So initialization and loading refuse such builds (`check_value_sizes()`). The 0.1 release notes promise them before 1.0.
   - With them, the format id must cover the value sizes. It is computed when SConstruct runs, before `gen/` exists.
 - Ordering of arrays of engine types as spec §5.2 says. It differs from the engine's operators only with NaN, so it waits for the open question on NaN.
@@ -120,7 +119,6 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - A fresh clone's first headless editor run with this extension ends with the engine's crash code, 0xC0000005 (godot#111048, fixed by the unmerged PR #123658). `pet` imports a fresh clone first and ignores that code.
   - On an empty project with the 0.3.0 addon, the first `--headless --import` crashed in 3 runs of 3, and exited 0 in 3 of 3 without the addon (official 4.7.2, 11-29).
   - A fresh copy's first `--export-release` writes a game that runs, and then ends with the same code, in 3 runs of 3 (official 4.7.2, 11-29). The guide says to import once first and ignore that run's code.
-- When a class's base is unknown, `new()` of it reports "X cannot be instantiated: the engine cannot instantiate , which it extends.", without a name (`find_init` and the `new` of engine calls in `src/compiler/checker_calls.cpp`). Reia meets it 30 times in corpus v2. The class's own file reports the unknown base, so this one could be left out.
 - On Windows, `--petrichor-build` cannot copy the extension's library while an editor has the same project open. Each editor process loads a copy named `~<library>`, which the open editor holds (`platform/windows/os_windows.cpp:488-504`, `core/extension/gdextension_library_loader.cpp:196`, `ed1daf0`).
   - The build still runs and prints its result. The process then ends with 0xC0000005 instead of its own exit code (two headless editors, 11-19).
   - The same holds for any second editor process on the project, such as a language server started apart from the editor.
@@ -182,15 +180,15 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
     - A class with a method named as one of `T?`'s, as `unwrap`, `expect`, `map`, `filter` or `or`. Once the tool writes a value of the class as `T?`, a call of that method binds to the method of `T?` without an error. Such a call needs `.unwrap()` before it. Count these method names in the corpus first.
   - Members that the scenes type and other files read stay unknown in tanks-of-freedom-ii, such as `map.camera` (72 reads), `ui.picker` (43) and `ui.radial` (33).
   - The report lists by-name access with names that are not literals, and `get_name()` on signals. Their members may need `pub` (spec §10.5).
-  - The report's positions are lines of the migrated file. A `preload` constant written for a class without `class_name` moves the lines after it. So in a dry run, which writes no `.pet`, they miss the `.gd` lines the user has ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md#留下的错误按原因)).
+  - In a dry run, which writes no `.pet`, a message that names a place of another file still gives the `.pet` and its line, as "has errors (res://Scripts/Global/Global.pet, line 156)" in SonicWorldsNext. The report's own places are those of the `.gd` files.
   - A class that stays in GDScript gives its enums as `Dictionary` constants (architecture §6.6). So a migrated file's `CharacterRegistry.CharacterType.X` is an error. In corpus v2, 18 of 50 sampled dot accesses on a `Dictionary` are such reads, of 7,009 in 53 games (migration-v2).
-  - Forms that keep their file from converting back. The three games of 0.3 meet none, and each of their files converts back and runs. Corpus v2's games meet them in two of 8,340 files (migration-v2): comedot's `GridDictionary.gd:29`, refused as "GDScript has no T?? or Variant?" and "unwrap_or() of T? on more than a name", and a match of TowDownGame's `Utils.gd:127`.
+  - Forms that keep their file from converting back. The three games of 0.3 meet none, and each of their files converts back and runs.
     - methods of `T?` on more than a name or with an argument that may have effects, and `expect()` but as what a variable or a name takes;
     - `:=` of a value that GDScript reads untyped, which it cannot infer;
     - members passed by name but where a variable is declared, and `instantiate(...)` with them into `:=`;
     - `Some(_)` before a branch of `None`;
     - a typed literal of a class without a global name where GDScript knows no type for it, and `State(x)` in a constant;
-    - an outer class's static member by its name alone, and a match that returns on every path without `_`.
+    - an outer class's static member by its name alone.
   - Two rewrites of reverse conversion do a thing at another time than the source does (`src/compiler/reverse.cpp`):
     - `filter(p)` on a member of type `T?` reads the member again after `p.call(x)`, so a predicate that assigns the member changes the result. Rewriting it only for locals and parameters closes that;
     - `expect(message)` becomes an `assert` after the assignment. A message that reads the target or has effects then differs when the value is there, and a release build drops the assert (`modules/gdscript/gdscript_compiler.cpp:2181-2198`, `ed1daf0`). Candidates: the assert before the assignment when the receiver is a name, or refusing only such messages.
@@ -298,9 +296,6 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
       - So the dry runs of Castlevania-Remnants-of-Darkness, wutw and Super-Mario-World-Remastered-Public still passed 1,500 s, and Microverse's 1,200 s. Most of that time went to reading scenes.
       - SonicWorldsNext's dry run took 997 s and its build 852 s. The build spent 841 s reading five scenes.
       - Reading the structure from the scene text would avoid it (below). Whether projects with all their files need it is open.
-    - Stages of the inference that run all 20 rounds through cycles, each changing the types written, after which the report says that the types still change. Each round checks the whole project.
-      - `pop_back()` of an `Array[T?]` gives `T??`, which merges into the variable it is assigned to (CandyWrapper's `src/game/falling_candy.gd`).
-      - A parameter is typed `int` by the calls, and a `float` is subtracted from it and returned (SonicWorldsNext's `Scripts/Misc/HUD.gd:268-282`).
   - Left, should opening need to get faster: reading the structure from the scene text, so that a text file loads no script. It was estimated at 3.3 s of the 6.5, about 1 s more than deferring the compile. Binary scenes and resources keep the engine's reader, so the two readers must agree on what a file stores. The owner chose the deferred compile over it for that.
   - Not measured again, on the generated project, from before a pass held what it reads:
     - renaming a `pub` member that every script and scene uses takes 9 to 16 s to its preview at first, 5 to 10 s after. Each checks every script twice, before and after the edits;

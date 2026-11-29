@@ -1452,7 +1452,8 @@ bool Checker::find_init(Expr &r_expr, const ClassDecl &p_header, const std::stri
 	const ClassDecl *decl = script_decl(p_path);
 	if (p_header.is_abstract) {
 		refusal.message = class_name + " is abstract and cannot be instantiated.";
-	} else if (!engine.can_instantiate(native)) {
+	} else if (!native.empty() && !engine.can_instantiate(native)) {
+		// Of an unknown base the class's own file tells.
 		refusal.message = class_name + " cannot be instantiated: the engine cannot instantiate " + native + ", which it extends.";
 	} else if (!decl) {
 		refusal.message = class_name + " has errors.";
@@ -1593,7 +1594,7 @@ Type Checker::check_foreign_class_call(Expr &r_expr, const Type &p_class, bool p
 	};
 	EngineMethod method;
 	if (r_expr.text == "new") {
-		if (!engine.can_instantiate(p_class.engine_class())) {
+		if (!p_class.engine_class().empty() && !engine.can_instantiate(p_class.engine_class())) {
 			return fail_call(r_expr, p_class.name + " cannot be instantiated: the engine cannot instantiate " + p_class.engine_class() + ", which it extends.");
 		}
 		const auto init = find("_init");
