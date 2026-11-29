@@ -191,6 +191,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	void scene_closed(const godot::String &p_path);
 	void scenes_paused();
 	void changed();
+	void next_frame(const godot::Callable &p_call);
 	void check_shown();
 	void poll_lsp();
 

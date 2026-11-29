@@ -996,7 +996,8 @@ func _check_rename_reloads() -> void:
 		await get_tree().process_frame
 	var plugin: Node = get_tree().root.find_children("*", "PetEditorPlugin", true, false)[0]
 	plugin.call("_rename_declaration", 0, unit, "stride", "pace", [], [unit, scene], false, true)
-	for i in 3:
+	# Saving first changes tabs once a frame, and the scenes reload once a frame.
+	for i in 10:
 		await get_tree().process_frame
 	var shown := []
 	for open in [holder, scene]:
@@ -1034,7 +1035,7 @@ func _check_rename_undo_moved() -> void:
 	get_undo_redo().commit_action()
 	var plugin: Node = get_tree().root.find_children("*", "PetEditorPlugin", true, false)[0]
 	plugin.call("_rename_declaration", 0, unit, "pace", "stride", [], [unit, scene], true, true)
-	for i in 3:
+	for i in 10:
 		await get_tree().process_frame
 	var told := _toasts().filter(func(t): return t.begins_with("Cannot rename it to \"stride\""))
 	_check(FileAccess.get_file_as_string(unit).contains("var pace") and told == ["Cannot rename it to \"stride\": it would change %s, where it changed %s, %s." % [unit, unit, scene]], "an undo that would change fewer files than the rename did changes nothing, and says so: %s" % [told])

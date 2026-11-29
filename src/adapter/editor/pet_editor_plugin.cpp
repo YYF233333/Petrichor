@@ -322,17 +322,34 @@ void PetEditorPlugin::scenes_paused() {
 }
 
 // Once for each revision of the workspace: the nodes ask for their errors
-// again, and the tab shown checks its script again (architecture §2.4).
+// again, and the tab shown checks its script again (architecture §2.4), on
+// the next frame. A check lists the signals of the node the node dock shows
+// (editor/plugins/script_text_editor.cpp:526-575,
+// editor/plugins/script_editor_plugin.cpp:3938-3940, editor/node_dock.cpp:86-88,
+// editor/connections_dialog.cpp:1412-1431; 4.4.1-stable), and Godot frees
+// that node as it reloads the one open scene from disk; the dock takes a node
+// again only once the scene's selection is restored, in a call Godot defers
+// (editor/editor_node.cpp:1272-1299, 3763-3785, 4152-4161,
+// editor/editor_data.cpp:1301-1310).
 void PetEditorPlugin::changed() {
 	const uint64_t revision = workspace().revision();
 	if (revision == checked) {
 		return;
 	}
 	checked = revision;
-	check_shown();
+	next_frame(callable_mp(this, &PetEditorPlugin::check_shown));
 	PetScript::update_warnings();
 	if (lsp) {
 		lsp->settled();
+	}
+}
+
+// Calls `p_call` once, on the next frame, when the calls the editor deferred
+// before have run; not once the plugin has left the editor, which may still
+// tell of changes as it closes.
+void PetEditorPlugin::next_frame(const Callable &p_call) {
+	if (is_inside_tree() && !get_tree()->is_connected("process_frame", p_call)) {
+		get_tree()->connect("process_frame", p_call, CONNECT_ONE_SHOT);
 	}
 }
 
@@ -867,10 +884,13 @@ void PetEditorPlugin::rename_to(const String &p_name) {
 // tab from the next frame (editor/editor_node.cpp:884-887, 4983-4987;
 // ed1daf0).
 //
-// It changes tabs at most once, and the caller runs again deferred. Showing a
-// scene defers calls that hold items of the scene dock, which the next change
-// of tabs or reload of the scene frees (editor/editor_node.cpp:4651-4675,
-// editor/scene/scene_tree_editor.cpp:995-1004, 1131-1140; ed1daf0). A scene
+// It changes tabs at most once, and the caller runs again on the next frame.
+// Showing a scene defers calls that hold items of the scene dock, which the
+// next change of tabs or reload of the scene frees (editor/editor_node.cpp:4651-4675,
+// editor/scene/scene_tree_editor.cpp:995-1004, 1131-1140; ed1daf0). Before
+// 4.7 a call Godot defers itself defers them, so they run after the calls
+// deferred meanwhile (editor/editor_node.cpp:3866-3867, 3944,
+// editor/gui/scene_tree_editor.cpp:1086-1088, 1664-1666; 4.4.1-stable). A scene
 // that is still unsaved once saved, as a read-only file, stops it, as the
 // rename would lose its changes when it reloads the scene; the user is told.
 // So does a scene to save whose file changed on disk, which saving would write
@@ -1038,7 +1058,7 @@ void PetEditorPlugin::apply_previewed() {
 	}
 	const Saving saved = saved_first(files);
 	if (saved == Saving::Waiting) {
-		callable_mp(this, &PetEditorPlugin::apply_previewed).call_deferred();
+		next_frame(callable_mp(this, &PetEditorPlugin::apply_previewed));
 	}
 	if (saved != Saving::Done) {
 		return;
@@ -1470,10 +1490,11 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 // Godot before 4.7 takes no reload while it changes scenes, which a reload
 // does, until a call it defers (editor/editor_interface.cpp:654-660,
 // editor/editor_node.cpp:3835-3840, 3899, 3944, 6074-6082; 4.4.1-stable), so
-// each scene reloads in a call deferred after the one before. Until Godot
-// closes it to reload it, it is stale (scene_closed()), as one whose reload
-// Godot did not take stays. Reloading a scene clears its history, which is no
-// step of its own.
+// each scene reloads on the frame after the one before, once the calls that
+// hold items of the scene dock have run (saved_first()). Until Godot closes it
+// to reload it, it is stale (scene_closed()), as one whose reload Godot did
+// not take stays. Reloading a scene clears its history, which is no step of
+// its own.
 void PetEditorPlugin::reload_next() {
 	const std::string scene = reloading.front();
 	reloading.erase(reloading.begin());
@@ -1484,7 +1505,7 @@ void PetEditorPlugin::reload_next() {
 	EditorInterface::get_singleton()->reload_scene_from_path(to_godot(scene));
 	elsewhere = steps;
 	if (!reloading.empty()) {
-		callable_mp(this, &PetEditorPlugin::reload_next).call_deferred();
+		next_frame(callable_mp(this, &PetEditorPlugin::reload_next));
 	}
 }
 
@@ -1573,7 +1594,7 @@ String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, co
 	} else if (!p_apply) {
 		return String();
 	} else if (const Saving saved = saved_first(files); saved == Saving::Waiting) {
-		callable_mp(this, &PetEditorPlugin::rename_declaration).call_deferred(p_kind, p_scope, p_name, p_new, p_candidates, p_files, p_undo, p_apply);
+		next_frame(callable_mp(this, &PetEditorPlugin::rename_declaration).bind(p_kind, p_scope, p_name, p_new, p_candidates, p_files, p_undo, p_apply));
 		return String();
 	} else if (saved == Saving::Failed) {
 		return "A file to save first cannot be saved."; // As saved_first() told.
