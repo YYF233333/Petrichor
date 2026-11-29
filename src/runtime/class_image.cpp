@@ -558,6 +558,12 @@ void ClassImage::clear_values() const {
 	}
 	std::vector<Variant> released(values.size());
 	std::swap(released, values);
+	HashMap<uint32_t, Variant> unloaded;
+	{
+		std::lock_guard<std::mutex> lock(loading);
+		unloaded = loaded;
+		loaded.clear();
+	}
 	for (uint32_t index = 0; index < native_values.size(); index++) {
 		if (native_values[index]) {
 			clear_value(types[module.constants[index].type], native_values[index]);

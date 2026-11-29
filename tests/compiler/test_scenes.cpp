@@ -28,8 +28,8 @@ FakeProject timer_scene(const std::string &p_method, const std::vector<compiler:
 	return project;
 }
 
-// main.tscn of the FPS starter kit, cut down: the HUD has the script, and the
-// player is an instanced scene.
+// main.tscn of the FPS starter kit, cut down, its main scene: the HUD has the
+// script, and the player is an instanced scene.
 FakeProject hud_scene() {
 	FakeProject project;
 	compiler::Scene scene;
@@ -42,6 +42,7 @@ FakeProject hud_scene() {
 		{ "HUD/Health", "Label", "" },
 	};
 	project.scenes = { scene };
+	project.main = scene.path;
 	return project;
 }
 
@@ -871,6 +872,23 @@ TEST_CASE("a scene used only as the base of inherited scenes may lack a node tha
 	project.scenes.push_back(level);
 	CHECK(contains(messages(check_scenes_in(source, project)), "res://enemy.tscn: the root has no node at \"Gun\"."));
 	CHECK(messages(compile_in(source, project)).empty());
+}
+
+// As starship-olympics' CPUShip.tscn, which nothing uses, lacks the
+// %ChargeManager of Ship.tscn (godot4/actors/ships/Ship.gd:133).
+TEST_CASE("a scene that nothing references may lack a node that another scene has (spec §7.2)") {
+	FakeProject project;
+	compiler::Scene ship;
+	ship.path = "res://ship.tscn";
+	ship.nodes = { { ".", "Node2D", "res://test.pet" }, { "ChargeManager", "Node", "", false, "", true } };
+	compiler::Scene cpu;
+	cpu.path = "res://cpu_ship.tscn";
+	cpu.nodes = { { ".", "Node2D", "res://test.pet" } };
+	project.scenes = { ship, cpu };
+	project.main = ship.path;
+	CHECK(messages(check_scenes_in("extends Node2D\n\nfunc f():\n\t%ChargeManager.name = &\"x\"\n", project)).empty());
+	// Where no scene has it, each lacking one has the error.
+	CHECK(contains(messages(compile_in("extends Node2D\n\nfunc f():\n\t%Missing.name = &\"x\"\n", project)), "res://cpu_ship.tscn: %Missing leads out of the scene"));
 }
 
 TEST_CASE("a literal path from the root into an autoload names the autoload instead (spec §7.3)") {

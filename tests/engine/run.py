@@ -75,7 +75,7 @@ GAME_OUTPUT = [
 GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet"]
 # The forward migration of each game's copy: the scripts it takes, the files
 # it leaves out, and at most the errors it leaves (architecture §3).
-MIGRATION_BUDGET = {"fps": (8, 0, 6), "ring": (55, 94, 87), "deck": (117, 6, 87)}
+MIGRATION_BUDGET = {"fps": (8, 0, 6), "ring": (55, 94, 87), "deck": (117, 6, 85)}
 LSP = HERE / "lsp"
 DOTNET = HERE / "dotnet"
 DOTNET_ASSEMBLY = Path(".godot", "mono", "temp", "bin", "Debug", "DotnetCheck.dll")
@@ -1405,6 +1405,12 @@ def run_pet_group(godot):
             (project / "body.tscn").write_text('[gd_scene format=3]\n\n[ext_resource type="Script" path="res://body.pet" id="1"]\n[ext_resource type="PackedScene" path="res://body.glb" id="2"]\n[ext_resource type="PackedScene" path="res://enemy.tscn" id="3"]\n\n[node name="Body" type="Node3D"]\nscript = ExtResource("1")\n\n[node name="Model" parent="." instance=ExtResource("2")]\n\n[node name="Enemy" parent="." instance=ExtResource("3")]\n', encoding="utf-8")
             code, out, err = pet("check")
             expect("pet: a service reads the roots of the GLBs as imported", code == 1 and out.count('Node3D has no property "velocity"') == 2, out + err)
+            # In a later second than the directory's, which the scan noted: it
+            # lists new files only once that changes, by whole seconds
+            # (editor/file_system/editor_file_system.cpp:1433-1437; ed1daf0).
+            noted = int(project.stat().st_mtime)
+            while time.time() < noted + 1.1:
+                time.sleep(0.05)
             (project / "model.glb").write_bytes(glb())
             (project / "models").mkdir()
             (project / "models" / "moved.glb.import").write_text('[remap]\n\nimporter="scene"\nuid="uid://bpetrichor1"\n', encoding="utf-8")

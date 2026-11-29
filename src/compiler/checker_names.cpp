@@ -1510,6 +1510,7 @@ Type Checker::call_declared(Expr &r_expr, const FuncDecl &p_callee, const Source
 	r_expr.index = int(fixed.size()) - p_callee.required();
 	r_expr.is_vararg = rest;
 	r_expr.is_async = p_callee.is_async;
+	r_expr.callee = &p_callee;
 	return set(r_expr, p_callee.is_async ? Type::task(p_result) : p_result);
 }
 

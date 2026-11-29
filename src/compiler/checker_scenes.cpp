@@ -264,7 +264,7 @@ bool Checker::walk_placements(const std::vector<Scene> &p_scenes, const Expr &p_
 // this scene with the class (spec §7.1). Where no scene that places it has
 // the node, the script's check reports them instead, as `$X` has no type.
 // Where one has it, it is optional here, and the fix gets it with
-// get_node_or_null() (§7.2).
+// get_node_or_null() (§7.2), but in a scene that nothing references.
 void Checker::check_node_paths() {
 	for_each_node_path(cls, [&](const Expr &p_expr) {
 		const bool call = p_expr.kind == ExprKind::Call;
@@ -283,6 +283,10 @@ void Checker::check_node_paths() {
 			walk_placements(classes.scenes_with_script(options.path), path, shown, optional, found);
 		}
 		lacking.end(!found.empty());
+		// A scene that nothing references may lack it (spec §7.2); its warning
+		// waits with the other warnings of the scenes (BACKLOG).
+		const auto unreferenced = [&](const Diagnostic &p_error) { return classes.root_use(p_error.scene).empty() && classes.scenes_instancing(p_error.scene).empty(); };
+		errors.erase(std::remove_if(errors.begin() + first, errors.end(), unreferenced), errors.end());
 		const TokenRange at = unparenthesized(p_expr.range);
 		for (size_t i = first; i < errors.size(); i++) {
 			errors[i].fixes.push_back(writing({ { { call ? p_expr.name_token : at.first, at.last }, "get_node_or_null(" + quoted(path.text, '"') + ")" } }, FixKind::GetNodeOrNull));
@@ -433,9 +437,10 @@ Type Checker::scene_node_type(const TokenRange &p_at, const SceneNode &p_node, c
 		return script_class_type(*header, script);
 	}
 	// A script of another language, by its class as reflection shows it
-	// (spec §11.1); by the engine class when it cannot be read.
+	// (spec §11.1), also while its members are not read; by the engine class
+	// when it cannot be read.
 	const ForeignClass *foreign = script.empty() ? nullptr : foreign_class(script);
-	if (foreign && foreign->members_known && !foreign->native.empty()) {
+	if (foreign && !foreign->native.empty()) {
 		return foreign_class_type(script, *foreign);
 	}
 	if (!engine.class_exists(p_node.type)) {
@@ -1465,7 +1470,7 @@ Type Checker::stored_type(const SceneValue &p_value) {
 		return header ? script_class_type(*header, p_value.script) : Type::object(p_value.class_name);
 	}
 	const ForeignClass *foreign = p_value.script.empty() ? nullptr : foreign_class(p_value.script);
-	return foreign && foreign->members_known && !foreign->native.empty() ? foreign_class_type(p_value.script, *foreign) : Type::object(p_value.class_name);
+	return foreign && !foreign->native.empty() ? foreign_class_type(p_value.script, *foreign) : Type::object(p_value.class_name);
 }
 
 } // namespace petrichor::compiler::checking

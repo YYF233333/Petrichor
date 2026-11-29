@@ -15,19 +15,12 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 - Builds for Godot 4.4 to 4.6 (Editor), then CI and release packages for them. Inviting project teams waits for them.
 - What the migration met on corpus v2's games, counted with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)):
-  - defects: the five timeouts and the slow steps (Performance); the two forms the reverse refuses, the diagnostic without a class name, the dry run's positions and the first import's crash code (Editor);
+  - defects: the five timeouts and the slow steps (Performance);
   - rewrites with a determined meaning that the tool does not make yet:
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
     - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. `d.key` becomes `d[&"key"]`, the same for reads, writes and missing keys: GDScript's dot inserts a StringName key (`core/variant/variant_setget.cpp:259-261, 290-296`, `ed1daf0`). Only where `key` is no member of `Dictionary` and the receiver is no staying class's enum;
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
-  - defects found by reading samples of `other`, `rule` and `signature` (11-29), with their errors:
-    - a class that stays in GDScript is typed as its engine class in the scene check, so a stored node or resource of it does not fit an export of that class. About 470; `stored_type` and `scene_node_type` want `members_known` (`src/compiler/checker_scenes.cpp`);
-    - `%X` misses a unique name set on the root of an instanced scene. 190; the walk reads only the outer files' flags;
-    - a scene that nothing references and lacks a node is an error, where spec §7.2 gives a warning. 156; see the warnings of §7.2 (Language);
-    - a class of another language named by its global name loads with the class that names it, as `preload()` does (`script_base` in `src/compiler/checker_calls.cpp`). Spec §11.1 now loads it where the name is evaluated. A GDScript file naming the migrated class back made it a preload cycle: 257 in 8 games;
-    - `disconnect()` and `is_connected()` are checked as connections, so a bound handler fails on its arity. At least 21 of 53;
-    - a built-in constructor's argument gets no expected type, as `PackedByteArray([])` (22). A literal whose written type failed also asks for a declared type (about 37);
-  - rewrites with a determined meaning, from the same reading:
+  - rewrites with a determined meaning, from reading samples of `other`, `rule` and `signature` (11-29):
     - `x as T` of a built-in `T` becomes `T(x)`, except typed containers and this language's enums. 222 of 254;
     - an untyped `const` container gets `: Array` or `: Dictionary` (about 340), and so does a parameter defaulting to `[]` or `{}` (about 60);
     - implicit built-in conversions at a written type are written out, about 95;
@@ -60,7 +53,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - A track naming an engine property that ClassDB does not list is refused, as `current` of AudioListener2D (spec §7.7). The engine takes such a name through `_set`. The check could ask an instance of the class for its properties.
 - `find_key()` of `Dictionary[T?, V]` for an object `T`. The engine gives null for a missing key and for a None key.
 - Scenes used as roots that the checks do not know as such (spec §7.2, §7.3, §7.5):
-  - autoloads that are scenes, and the paths that `change_scene_to_file()` and a MultiplayerSpawner name. The spec does not list them;
+  - autoloads that are scenes, and the paths that `change_scene_to_file()` and a MultiplayerSpawner name. The spec does not list them. Such a scene counts as referenced by nothing, so it may lack a node that another scene has without an error;
   - for the node paths of a script, all but the main scene. The script check does not ask how a scene is used (architecture §6.4). So a scene also inherited may lack a node without an error, which the run-time check catches.
 - The root of a scene that only GDScript uses as a root (spec §7.5). Is it a compile error when it lacks a must-assign export? GDScript can assign one after `instantiate()`. Now only the check at ready looks.
 - Another file reading a type from a `preload` constant (spec §7.4). The check of another file reads no resources, so `Visuals.STYLE` of `pub const STYLE := preload("res://style.tres")` is a compile error there, asking for the type to be written. The declaring file's declarations should take the resource's type instead, as a subclass already reads its base's declarations with the resources. deck_builder_tutorial reads three such constants in four places, as `card_ui.BASE_STYLEBOX`. A struct field and a parameter written `style := preload(...)` go the same way.
@@ -125,8 +118,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - The dialog that creates a script shows "No suitable template.", as this language has no templates. The script is created all the same.
 - A fresh clone's first headless editor run with this extension ends with the engine's crash code, 0xC0000005 (godot#111048, fixed by the unmerged PR #123658). `pet` imports a fresh clone first and ignores that code.
   - On an empty project with the 0.3.0 addon, the first `--headless --import` crashed in 3 runs of 3, and exited 0 in 3 of 3 without the addon (official 4.7.2, 11-29).
-  - So a user's CI that imports a fresh checkout fails there. Check whether `--export-release` does too, and say in the guide to import once and ignore that run's code.
-- When a class's base is unknown, `new()` of it reports "X cannot be instantiated: the engine cannot instantiate , which it extends.", without a name (`find_init` and the `new` of engine calls in `src/compiler/checker_calls.cpp`). Reia meets it 30 times in corpus v2. The class's own file reports the unknown base, so this one could be left out.
+  - A fresh copy's first `--export-release` writes a game that runs, and then ends with the same code, in 3 runs of 3 (official 4.7.2, 11-29). The guide says to import once first and ignore that run's code.
 - On Windows, `--petrichor-build` cannot copy the extension's library while an editor has the same project open. Each editor process loads a copy named `~<library>`, which the open editor holds (`platform/windows/os_windows.cpp:488-504`, `core/extension/gdextension_library_loader.cpp:196`, `ed1daf0`).
   - The build still runs and prints its result. The process then ends with 0xC0000005 instead of its own exit code (two headless editors, 11-19).
   - The same holds for any second editor process on the project, such as a language server started apart from the editor.
@@ -155,7 +147,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - The hint of spec §6.5 on an exported property whose setter syncs a node. Its default value never passes the setter, so `_ready` should sync it once.
 - The warnings of spec §7.2, §7.5 and §7.6:
   - a literal `get_node_or_null` path that no scene has;
-  - a scene that nothing references lacking a node or a value for a must-assign export. A lacking node is now an error, as for a scene used as a root (Language);
+  - a scene that nothing references lacking a node that another scene has, or a value for a must-assign export. Neither gives a diagnostic now. The scene checks pass on no warnings: `Analysis::check_scene` checks without them, and the build, the editor and LSP sessions show only its errors;
   - writes to a resource known to be shared.
 - The error explaining why a GDScript file cannot extend a class of this language (spec §11.2).
 - A quick fix adding the constructor for the other implicit conversions of GDScript that this language drops, as `Vector2i(v)` for a Vector2 (spec §3.14). An Array into a packed array and a float into an int have one.
@@ -182,20 +174,21 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
   - Types inferred over the whole project and written down. Parameters, returns, members, locals, signal parameters and the elements of empty containers are typed, from code and from scenes. Left:
     - the calls from GDScript files outside the set, whose untyped arguments make a type's evidence incomplete;
     - an error of the candidate check at the range of another that is about a declaration elsewhere, as a value from a method not yet `pub` that does not fit (architecture §6.6). It withdraws nothing now. Taken as any other error, it would withdraw tanks-of-freedom-ii's `maps` and `online`, written `:= {}` and assigned what `read_json_from_file()` gives (`scripts/services/map_manager.gd:18, 21, 61-62`). Those are types a person would write, so it stays until a rule tells such errors apart.
+    - an exported `PackedScene` whose stored scenes have roots of a class that stays GDScript but cannot be read, as starship-olympics' `Alien.gd` in a `@tool` tree. The inference writes `PackedScene[Alien]`, the check refuses its uses, and the withdrawal leaves `PackedScene`, an error of its own. That is 6 exports and about 20 errors there since the scene check types such roots by their class, where it wrote their engine class before. Withdrawing to the class's engine base would keep a root;
     - `resize()` on an array that the tool types, as `Array[int]`. GDScript fills the new elements with null, the typed array with 0, and the inference counts no inflow of null there. Whether it should is open: a variable's implicit null does not count (architecture §6.6).
   - The rewrites that the survey showed. Left: a property written on an `Object?` keeps its error without `.unwrap()` (architecture §6.6). That fix tries the write unwrapped, which checks only once `set()` is written. None of the three games has one.
     - A class with a method named as one of `T?`'s, as `unwrap`, `expect`, `map`, `filter` or `or`. Once the tool writes a value of the class as `T?`, a call of that method binds to the method of `T?` without an error. Such a call needs `.unwrap()` before it. Count these method names in the corpus first.
   - Members that the scenes type and other files read stay unknown in tanks-of-freedom-ii, such as `map.camera` (72 reads), `ui.picker` (43) and `ui.radial` (33).
   - The report lists by-name access with names that are not literals, and `get_name()` on signals. Their members may need `pub` (spec §10.5).
-  - The report's positions are lines of the migrated file. A `preload` constant written for a class without `class_name` moves the lines after it. So in a dry run, which writes no `.pet`, they miss the `.gd` lines the user has ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md#留下的错误按原因)).
+  - In a dry run, which writes no `.pet`, a message that names a place of another file still gives the `.pet` and its line, as "has errors (res://Scripts/Global/Global.pet, line 156)" in SonicWorldsNext. The report's own places are those of the `.gd` files.
   - A class that stays in GDScript gives its enums as `Dictionary` constants (architecture §6.6). So a migrated file's `CharacterRegistry.CharacterType.X` is an error. In corpus v2, 18 of 50 sampled dot accesses on a `Dictionary` are such reads, of 7,009 in 53 games (migration-v2).
-  - Forms that keep their file from converting back. The three games of 0.3 meet none, and each of their files converts back and runs. Corpus v2's games meet them in two of 8,340 files (migration-v2): comedot's `GridDictionary.gd:29`, refused as "GDScript has no T?? or Variant?" and "unwrap_or() of T? on more than a name", and a match of TowDownGame's `Utils.gd:127`.
+  - Forms that keep their file from converting back. The three games of 0.3 meet none, and each of their files converts back and runs.
     - methods of `T?` on more than a name or with an argument that may have effects, and `expect()` but as what a variable or a name takes;
     - `:=` of a value that GDScript reads untyped, which it cannot infer;
     - members passed by name but where a variable is declared, and `instantiate(...)` with them into `:=`;
     - `Some(_)` before a branch of `None`;
     - a typed literal of a class without a global name where GDScript knows no type for it, and `State(x)` in a constant;
-    - an outer class's static member by its name alone, and a match that returns on every path without `_`.
+    - an outer class's static member by its name alone.
   - Two rewrites of reverse conversion do a thing at another time than the source does (`src/compiler/reverse.cpp`):
     - `filter(p)` on a member of type `T?` reads the member again after `p.call(x)`, so a predicate that assigns the member changes the result. Rewriting it only for locals and parameters closes that;
     - `expect(message)` becomes an `assert` after the assignment. A message that reads the target or has effects then differs when the value is there, and a release build drops the assert (`modules/gdscript/gdscript_compiler.cpp:2181-2198`, `ed1daf0`). Candidates: the assert before the assignment when the receiver is a name, or refusing only such messages.
@@ -303,9 +296,6 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
       - So the dry runs of Castlevania-Remnants-of-Darkness, wutw and Super-Mario-World-Remastered-Public still passed 1,500 s, and Microverse's 1,200 s. Most of that time went to reading scenes.
       - SonicWorldsNext's dry run took 997 s and its build 852 s. The build spent 841 s reading five scenes.
       - Reading the structure from the scene text would avoid it (below). Whether projects with all their files need it is open.
-    - Stages of the inference that run all 20 rounds through cycles, each changing the types written, after which the report says that the types still change. Each round checks the whole project.
-      - `pop_back()` of an `Array[T?]` gives `T??`, which merges into the variable it is assigned to (CandyWrapper's `src/game/falling_candy.gd`).
-      - A parameter is typed `int` by the calls, and a `float` is subtracted from it and returned (SonicWorldsNext's `Scripts/Misc/HUD.gd:268-282`).
   - Left, should opening need to get faster: reading the structure from the scene text, so that a text file loads no script. It was estimated at 3.3 s of the 6.5, about 1 s more than deferring the compile. Binary scenes and resources keep the engine's reader, so the two readers must agree on what a file stores. The owner chose the deferred compile over it for that.
   - Not measured again, on the generated project, from before a pass held what it reads:
     - renaming a `pub` member that every script and scene uses takes 9 to 16 s to its preview at first, 5 to 10 s after. Each checks every script twice, before and after the edits;

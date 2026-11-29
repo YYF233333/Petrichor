@@ -2227,6 +2227,11 @@ class Lowerer : FunctionState {
 	}
 
 	uint32_t lower_expr(const Expr &p_expr) {
+		if (p_expr.target == Target::ScriptOfClass) {
+			const uint32_t result = temp(p_expr.type);
+			instr(Op::LOAD_RESOURCE, result, NO_REG, NO_REG, text_constant(ValueType::String, p_expr.constant->text));
+			return result;
+		}
 		if (lowered_as_constant(p_expr) || p_expr.read_through) {
 			if (p_expr.read_through) {
 				lower_expr(*p_expr.base); // For what computing it does; the constant is the class's.

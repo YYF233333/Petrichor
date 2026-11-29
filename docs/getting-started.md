@@ -71,6 +71,8 @@ addons/petrichor/pet format --check --godot <godot>
 
 Diagnostics are printed one per line (`player.pet:12:5: error: ...`). Exit codes are `0` for success, `1` for errors or unformatted scripts, and `2` if the command could not run. Because `pet check` inspects files directly on disk, AI coding agents can run it right after editing files to verify their changes.
 
+On a fresh clone, as in CI, the first headless run of Godot with this addon finishes its work but may then crash instead of exiting with `0` (on Windows, with `0xC0000005`). This is an engine bug ([godot#111048](https://github.com/godotengine/godot/issues/111048)). `pet` already handles it. If you export with Godot directly, run `godot --headless --import` once first and ignore its exit code; the runs after it exit normally.
+
 ## Migrating from GDScript
 
 `pet migrate` converts a project's GDScript scripts to Petrichor. It renames each `.gd` file to `.pet`, writes the types it can infer from your code and scenes, and updates the paths that point to those scripts. Where it cannot be sure, it does not guess: it leaves a compile error for you to resolve with the editor's quick fixes. If you later decide to leave, `pet migrate --reverse` converts the code back to GDScript.

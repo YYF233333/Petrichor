@@ -208,6 +208,7 @@ TEST_CASE("a scene's errors in a script on it move with its lines; a script usin
 	menu.path = "res://menu.tscn";
 	menu.nodes = { { ".", "Node", "res://hud.pet" }, { "Score", "Label", "" }, { "Ammo", "Label", "" } };
 	project.scenes = { main, menu };
+	project.main = main.path;
 	const auto hud = [](const std::string &p_before, const std::string &p_path) {
 		return "class_name Hud\nextends Node\n\nfunc aim() -> void:\n\t" + p_before + "\n\npub func show() -> void:\n\tprint(" + p_path + ")\n";
 	};

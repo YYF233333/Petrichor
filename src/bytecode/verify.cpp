@@ -562,9 +562,10 @@ class Verifier {
 				if (!is_native(constructor.type) || !slot(dst, constructor.type)) {
 					return false;
 				}
-				// An object goes as its pointer, as for Signal(object, name).
+				// An object goes as its pointer, as for Signal(object, name), and a
+				// Variant as itself, as the script of a typed Array's.
 				for (ValueType param : constructor.params) {
-					if (!is_native(param) && param != ValueType::Object) {
+					if (!is_native(param) && param != ValueType::Object && param != ValueType::Variant) {
 						return fail("a constructor takes a value the engine has no layout for");
 					}
 				}

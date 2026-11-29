@@ -746,6 +746,7 @@ func _containers() -> void:
 	_check(containers.maybe_sum(some_ints) == 4 and containers.maybe_sum(null) == 0, "an Array[T]? takes an Array[T] or null")
 	containers.callv("maybe_sum", [[1]])
 	_check_errors(["container_check.pet:412: Argument \"values\" of maybe_sum(): expected Array[int]?, found Array."], "an Array[T]? is refused an array of another type")
+	_check(containers.typed_constructors() == "23 Node 2", "a typed Array or Dictionary is constructed from its element types and scripts")
 	containers.free()
 
 

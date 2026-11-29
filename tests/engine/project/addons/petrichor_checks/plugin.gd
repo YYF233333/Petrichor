@@ -55,6 +55,7 @@ func _run() -> void:
 	await _check_named_members()
 	_check_inheritance_recovery()
 	await _check_instanced_scene_change()
+	_check_instanced_unique()
 	_check_shared_load()
 	await _check_scene_marks()
 	_check_lookup()
@@ -334,6 +335,21 @@ func _check_instanced_scene_change() -> void:
 		for file in [path, path + ".uid", path.get_basename() + ".tscn", "res://.godot/petrichor/%s.petc" % path.get_file().get_basename()]:
 			DirAccess.remove_absolute(file)
 	for file in [inner, base]:
+		DirAccess.remove_absolute(file)
+
+
+# Spec §7.1: %X reaches the root of an instanced scene that its own scene marks
+# unique, which the engine registers with the owner it gets there
+# (scene/resources/packed_scene.cpp:556-573; ed1daf0), as starship-olympics
+# instances its Counter as %Clock (godot4/arena/Arena.tscn).
+func _check_instanced_unique() -> void:
+	var counter := "res://editor_check_unique_counter.tscn"
+	var arena := "res://editor_check_arena.pet"
+	_write(counter, '[gd_scene format=3]\n\n[node name="Counter" type="Label"]\nunique_name_in_owner = true\n')
+	_write(arena, "extends Node\n\nfunc f() -> void:\n\t%Clock.text = \"0\"\n")
+	_write(arena.get_basename() + ".tscn", '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n[ext_resource type="PackedScene" path="%s" id="2"]\n\n[node name="Arena" type="Node"]\nscript = ExtResource("1")\n\n[node name="HUD" type="Control" parent="."]\n\n[node name="Clock" parent="HUD" instance=ExtResource("2")]\n' % [arena, counter])
+	_check(_compiles(ResourceLoader.load(arena, "", ResourceLoader.CACHE_MODE_IGNORE), arena), "%X reaches the root of an instanced scene that its own scene marks unique")
+	for file in [arena, arena + ".uid", arena.get_basename() + ".tscn", counter, "res://.godot/petrichor/editor_check_arena.petc"]:
 		DirAccess.remove_absolute(file)
 
 
@@ -1249,6 +1265,8 @@ func _check_unsaved_texts() -> void:
 	_write(hud, "extends Node\n\nfunc f() -> void:\n\tprint($Score)\n")
 	_write(dir + "/menu.tscn", '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[node name="Menu" type="Node"]\nscript = ExtResource("1")\n\n[node name="Score" type="Label" parent="."]\n' % hud)
 	_write(dir + "/main.tscn", '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[node name="Main" type="Node"]\n\n[node name="HUD" type="Node" parent="."]\nscript = ExtResource("1")\n' % hud)
+	# Used, so that it must have the node (spec §7.2).
+	_write(dir + "/game.pet", "extends Node\n\nconst MAIN = preload(\"main.tscn\")\n")
 	_write(target, "extends Node\n")
 	_write(user, "extends Node\n\nconst Target = preload(\"target.pet\")\n\nfunc f(t: Target) -> void:\n\tt.heal()\n")
 	for scene in ["menu.tscn", "main.tscn"]:

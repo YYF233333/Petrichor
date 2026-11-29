@@ -730,7 +730,7 @@ void Checker::check_stmt(Stmt &r_stmt) {
 				untyped_value = r_stmt.declared_type ? nullptr : r_stmt.value.get();
 				untyped_name = r_stmt.name_token;
 				untyped_fixed = false;
-				value = check_value(*r_stmt.value, type);
+				value = check_value(*r_stmt.value, written_target(r_stmt.declared_type.has_value(), type));
 				untyped_value = nullptr;
 				flow(container.empty() ? slot : -1, value, *r_stmt.value);
 				if (typed) {

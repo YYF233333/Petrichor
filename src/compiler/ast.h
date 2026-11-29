@@ -126,6 +126,9 @@ enum class Target {
 	TryFrom, // `T.try_from(v)`: Result[T, ConversionError] of the call's type (spec §5.3).
 	Singleton, // An engine singleton, such as Input, by its class name.
 	Autoload, // An autoload by its global name (spec §7.3).
+	// The preload() of the script of a class of another language that stands
+	// for its global name, which loads where it is evaluated (spec §11.1).
+	ScriptOfClass,
 	// A method of this language as a value (spec §3.11), named by `text`: of
 	// self, or of the object in `base` unless it is self.
 	MethodValue,
@@ -351,7 +354,7 @@ struct Expr {
 	// StaticVar; ObjectProperty: the member of a class of this language, which
 	// the object holds in a slot (spec §10.5).
 	const VarDecl *variable = nullptr;
-	const FuncDecl *callee = nullptr; // StructMethod.
+	const FuncDecl *callee = nullptr; // The function of this language called or taken as a value.
 	const SignalDecl *signal = nullptr;
 	const LanguageFunction *language = nullptr;
 	// Its value when it is a constant expression (spec §4.5); otherwise null,

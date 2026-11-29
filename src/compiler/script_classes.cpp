@@ -565,9 +565,10 @@ bool is_script_file(const std::string &p_file) {
 	return ends_with(p_file, ".pet") || ends_with(p_file, ".gd") || ends_with(p_file, ".cs");
 }
 
-// preload() of one literal String, as the checker takes it; "" for another.
+// preload() of one literal String, as the checker takes it, but one that
+// stands for a global name; "" for another.
 const std::string *preload_written(const Expr &p_expr) {
-	const bool literal = p_expr.kind == ExprKind::Call && !p_expr.base && p_expr.text == "preload" && p_expr.args.size() == 1 && p_expr.args[0]->kind == ExprKind::StringLiteral && p_expr.args[0]->op == TokenKind::String;
+	const bool literal = p_expr.kind == ExprKind::Call && !p_expr.base && p_expr.text == "preload" && p_expr.target != Target::ScriptOfClass && p_expr.args.size() == 1 && p_expr.args[0]->kind == ExprKind::StringLiteral && p_expr.args[0]->op == TokenKind::String;
 	return literal ? &p_expr.args[0]->text : nullptr;
 }
 

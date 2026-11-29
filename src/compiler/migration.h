@@ -142,6 +142,9 @@ struct Inflows {
 	// GDScript holds.
 	std::set<Key> reassigned;
 	std::set<Key> retyped;
+	// The slots that int and float flowed into in a round, which try Variant
+	// from then on (architecture §6.6).
+	std::set<Key> joined;
 
 	// The slot's index, once found.
 	int slot(const Slot &p_slot);
@@ -181,10 +184,17 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 // res://a.gd once migrated: res://a.pet.
 std::string migrated_path(const std::string &p_file);
 
+// An edit of a text: its bytes from `begin` to `end` became `size` bytes.
+struct TextEdit {
+	uint32_t begin = 0;
+	uint32_t end = 0;
+	uint32_t size = 0;
+};
+
 // `p_text`, a script's at `p_path`, with each String literal that is exactly
 // a path of `p_renamed`, from res:// or from the script, naming its new path;
-// `r_count` counts them.
-std::string renamed_in_script(const std::string &p_text, const std::string &p_path, const std::map<std::string, std::string> &p_renamed, int &r_count);
+// `r_count` counts them, and `r_edits` gets the edits in the order made.
+std::string renamed_in_script(const std::string &p_text, const std::string &p_path, const std::map<std::string, std::string> &p_renamed, int &r_count, std::vector<TextEdit> *r_edits = nullptr);
 // The text of a scene, a resource or project.godot with each quoted path of
 // `p_renamed` naming its new path, also after the `*` of an autoload;
 // `r_count` counts them.
@@ -192,8 +202,8 @@ std::string renamed_in_resource(const std::string &p_text, const std::map<std::s
 
 // `p_text` with each string in single or double quotes that spans lines, as
 // GDScript reads it, written in triple quotes (spec §2.2); `r_count` counts
-// them.
-std::string triple_quoted(const std::string &p_text, int &r_count);
+// them, and `r_edits` gets the edits in the order made.
+std::string triple_quoted(const std::string &p_text, int &r_count, std::vector<TextEdit> *r_edits = nullptr);
 
 // The project once the files of a migration are renamed (architecture §6.6),
 // over `under`: its texts are `texts`, with their strings that span lines in
@@ -206,6 +216,7 @@ class Migrated : public ProjectLayer {
 
 public:
 	std::map<std::string, std::string> texts; // Of the files migrated, by their new paths.
+	std::map<std::string, std::vector<TextEdit>> edits; // What made each of `texts` of its .gd, in order.
 	int quoted = 0; // The strings written in triple quotes.
 	// Of the files converted back, as reflection would show their GDScript,
 	// by their new paths.
@@ -266,7 +277,9 @@ struct Migration {
 // kinds and of those that the GDScript settles (architecture §6.6), as
 // fixing all of a kind does, but not one that edits a file outside them;
 // Cast in a round without others; until a round applies none, or after
-// `p_rounds` rounds.
-Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const std::set<std::string> &p_files, int p_rounds);
+// `p_rounds` rounds. With `p_originals`, as for a dry run, which writes no
+// file, the notes and errors in the files migrated are at their places in the
+// .gd files.
+Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const std::set<std::string> &p_files, int p_rounds, bool p_originals = false);
 
 } // namespace petrichor::compiler
