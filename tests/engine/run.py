@@ -359,10 +359,19 @@ def run_stale_bytecode(godot):
 
 
 def drain(connection):
-    # The game's messages to the editor are not checked here.
+    """Reads the game's messages to the editor, which are not checked here,
+    and continues each break the game enters. Before 4.5 it stops at an error
+    though breakpoints are skipped, as there is no set_ignore_error_breaks
+    (core/debugger/remote_debugger.cpp:404, 568-573; 4.4.1-stable)."""
+    entered = encode_variant("debug_enter")
+    received = bytearray()
+    continued = 0
     try:
-        while connection.recv(65536):
-            pass
+        while chunk := connection.recv(65536):
+            received.extend(chunk)
+            for _ in range(received.count(entered) - continued):
+                send_editor_message(connection, "continue", [])
+                continued += 1
     except OSError:
         pass
 
@@ -442,9 +451,6 @@ NEEDS = {
     # Before 4.6 a uid that the cache lacks is an error, also before the
     # cache is read (core/io/resource_uid.cpp:202; 4.5.2-stable).
     "4.6": ["pet migrate: the service reports no errors"],
-    # With 4.4, the game does not stay at the breakpoint for the evaluation, after
-    # it warns of the message set_ignore_error_breaks, from 4.5.
-    "4.5": ["debugger evaluate"],
 }
 
 

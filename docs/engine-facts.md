@@ -283,3 +283,4 @@
 | 扩展接口的头部从 4.5 起写出浮点精度 | `core/extension/extension_api_dump.cpp:121-123`（`4.5.2-stable`） | 内置类型表的生成 |
 | 4.5 起检查器以 `EditorPropertyVariant` 编辑标了 `PROPERTY_USAGE_NIL_IS_VARIANT` 的 NIL 属性，GDScript 也从 4.5 起导出 Variant。4.4 的检查器对任何 NIL 属性只显示空值 | `editor/editor_properties.cpp:3518-3521`；`modules/gdscript/gdscript_parser.cpp:4535-4542`（`4.4.1-stable`）；`editor/inspector/editor_properties.cpp:3703-3708`（`4.5.2-stable`） | 导出 Variant 和值类型的 T? |
 | GDScript 的 `@abstract` 从 4.5 起才有 | `modules/gdscript/gdscript_parser.cpp:96-98`（`4.4.1-stable`）；`:99`（`4.5.2-stable`） | 反向转换 |
+| 调试器的 `set_ignore_error_breaks` 从 4.5 起才有。之前跳过断点时仍停在错误处 | `core/debugger/remote_debugger.cpp:404, 568-573`（`4.4.1-stable`）；`:528-530`（`4.5.2-stable`） | 引擎测试 |
