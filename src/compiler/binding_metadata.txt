@@ -1,10 +1,11 @@
 # Binding metadata (spec §10.3): what the engine constrains but does not
 # declare. What it does declare, its RequiredResult and RequiredParam metadata
-# (core/object/object.h:942-944), comes from extension_api-4-7.json, and
-# builtin_api_gen.py merges the two.
+# (core/object/object.h:942-944), comes from extension_api-4-7.json, also in
+# the builds for older engines, and builtin_api_gen.py merges the two.
 #
 # Each line: a kind, Class.method, what the kind needs, and the evidence in
-# the engine source at 4.7.2-stable.
+# the engine source at 4.7.2-stable. The builds for older engines take the
+# lines too; engine-facts.md (旧引擎版本) records the audit for them.
 #
 #   returns-non-null  The method returns null only when it is misused, and
 #                     then the engine reports an error, or never; the result

@@ -181,7 +181,7 @@ import builtin_api_gen
 
 
 def generate_builtin_api(target, source, env):
-    builtin_api_gen.generate(str(source[0]), str(source[1]), str(target[0]))
+    builtin_api_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(source[3]) if len(source) > 3 else None)
 
 
 def generate_value_types(target, source, env):
@@ -190,10 +190,12 @@ def generate_value_types(target, source, env):
 
 # Generated where it is compiled, so that the object depends on the generator's
 # inputs: a source the variant directory below reads from gen/ is never rebuilt.
+# Engines before 4.7 mark fewer results and parameters never null, or none;
+# their builds take 4.7's marks, audited for them (engine-facts.md).
 builtin_api_source = build_dir + "/gen/builtin_api.gen.cpp"
 env.Command(
     builtin_api_source,
-    [api_file, "src/compiler/binding_metadata.txt", "src/compiler/builtin_api_gen.py"],
+    [api_file, "src/compiler/binding_metadata.txt", "src/compiler/builtin_api_gen.py"] + (["thirdparty/godot-cpp/gdextension/extension_api-4-7.json"] if api_version in ("4.4", "4.5", "4.6") else []),
     Action(generate_builtin_api, "Generating $TARGET"),
 )
 env.Command(

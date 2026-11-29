@@ -359,10 +359,19 @@ def run_stale_bytecode(godot):
 
 
 def drain(connection):
-    # The game's messages to the editor are not checked here.
+    """Reads the game's messages to the editor, which are not checked here,
+    and continues each break the game enters. Before 4.5 it stops at an error
+    though breakpoints are skipped, as there is no set_ignore_error_breaks
+    (core/debugger/remote_debugger.cpp:404, 568-573; 4.4.1-stable)."""
+    entered = encode_variant("debug_enter")
+    received = bytearray()
+    continued = 0
     try:
-        while connection.recv(65536):
-            pass
+        while chunk := connection.recv(65536):
+            received.extend(chunk)
+            for _ in range(received.count(entered) - continued):
+                send_editor_message(connection, "continue", [])
+                continued += 1
     except OSError:
         pass
 
@@ -373,9 +382,6 @@ def drain(connection):
 BEFORE = [
     ("4.7", "language/constant_check.pet", "INT64_MIN]", "-9223372036854775807 - 1]"),
     ("4.7", "language/language_test.gd", "INT64_MIN]", "-9223372036854775807 - 1]"),
-    # Each engine's marks of what is never null (BACKLOG.md).
-    ("4.7", "language/values_check.pet", "get_tree().root.name", "get_tree().root.unwrap().name"),
-    ("4.7", "objects/player.pet", "get_tree().root.add_child(", "get_tree().root.unwrap().add_child("),
     # GDScript's @export_multiline takes a hint from 4.6.
     ("4.6", "language/annotation_check.pet", '@export_multiline("Hint")', "@export_multiline"),
     ("4.6", "language/annotation_reference.gd", '@export_multiline("Hint")', "@export_multiline"),
@@ -385,9 +391,11 @@ BEFORE = [
     ("4.5", "language/language_test.gd", "PROPERTY_HINT_FILE_PATH", "PROPERTY_HINT_FILE"),
     ("4.5", "language/container_check.pet", "resources.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)", "resources.duplicate(true)"),
     ("4.5", "language/language_test.gd", '"true true [1] false"', '"true true [1] true"'),
-    # GDScript exports a Variant from 4.5.
+    # GDScript exports a Variant from 4.5, and this language a value type's T?
+    # too, which the inspector edits as a Variant from 4.5.
     ("4.5", "language/annotation_check.pet", "@export pub var anything: Variant", "pub var anything: Variant"),
     ("4.5", "language/annotation_reference.gd", "@export var anything: Variant", "var anything: Variant"),
+    ("4.5", "language/export_revert.pet", "@export pub var maybe: Hit?", "@export pub var maybe: Hit"),
     # Logger is from 4.5 (ERROR_LOG_BEFORE_LOGGER).
     ("4.5", "language/language_test.gd", "OS.add_logger(", "ErrorLog.add_logger("),
     ("4.5", "language/language_test.gd", "OS.remove_logger(", "ErrorLog.remove_logger("),
@@ -440,17 +448,11 @@ NEEDS = {
         "lsp: a resource whose sub-resource Godot edited, changed on disk, is told that the file replaced the edit",
         "lsp: a conflict ends once its file is again as Godot saw it",
     ],
-    # Before 4.6 a uid that the cache lacks is an error, also before the
-    # cache is read (core/io/resource_uid.cpp:202; 4.5.2-stable).
-    "4.6": ["pet migrate: the service reports no errors"],
-    # GDScript has @abstract from 4.5, which the conversion back writes. With
-    # 4.4, the game does not stay at the breakpoint for the evaluation, after
-    # it warns of the message set_ignore_error_breaks, from 4.5.
-    "4.5": [
-        "reverse: the scripts convert back, and GDScript and the .pet files that stay load them",
-        re.compile(r"reverse: the \d+ script\(s\) converted back give the \d+ results they gave"),
-        "debugger evaluate",
-    ],
+    # With 4.4, the editor's scan after the migration reloads a script before
+    # it registers the global classes of the files renamed, so boss.pet,
+    # which extends Enemy, fails once to compile (seen with 4.4.1-stable; not
+    # traced in the engine yet).
+    "4.5": ["pet migrate: the service reports no errors"],
 }
 
 
@@ -460,7 +462,7 @@ def older(version, than):
 
 def needed(name):
     """The version that the check `name` needs, when ENGINE is older."""
-    return next((version for version, names in NEEDS.items() if older(ENGINE, version) and any(each.match(name) if isinstance(each, re.Pattern) else name.startswith(each) for each in names)), None)
+    return next((version for version, names in NEEDS.items() if older(ENGINE, version) and any(name.startswith(each) for each in names)), None)
 
 
 def for_engine(root):
@@ -1531,7 +1533,12 @@ def check_migrate(godot):
                     copy.unlink()
                 except OSError:
                     time.sleep(0.1)
-        expect("pet migrate: the service reports no errors", "ERROR" not in output, output)
+        # Before 4.6 the editor's scan looks up the uid of a file added, which
+        # the cache may lack yet, as of the .pet files the migration wrote, and
+        # reports it (editor/file_system/editor_file_system.cpp:905-906,
+        # core/io/resource_uid.cpp:202; 4.5.2-stable).
+        errors = [line for line in output.splitlines() if "ERROR" in line and not (older(ENGINE, "4.6") and "Unrecognized UID" in line)]
+        expect("pet migrate: the service reports no errors", not errors, output)
 
         migrated = files()
         code, out, err = pet("migrate", "--reverse", "--godot", godot)
@@ -2550,8 +2557,9 @@ def run_export_groups(godot):
         (unassigned / "abstract_export_check.pet").write_text("@abstract\nextends Node\n", encoding="utf-8")
         (unassigned / "unassigned_export_check.tscn").write_text('[gd_scene format=3]\n\n[ext_resource type="Script" path="res://unassigned_export_check.pet" id="1"]\n[ext_resource type="Script" path="res://abstract_export_check.pet" id="2"]\n\n[node name="Root" type="Node"]\n\n[node name="Child" type="Node" parent="."]\nscript = ExtResource("1")\n\n[node name="Unit" type="Node" parent="."]\nscript = ExtResource("2")\n', encoding="utf-8")
         # So does a resource file's check: a struct it stores that does not
-        # decode (spec §4.3).
-        (unassigned / "loot_export_check.pet").write_text("extends Resource\n\npub struct Hit:\n\tvar damage: int\n\n@export pub var hit: Hit?\n", encoding="utf-8")
+        # decode (spec §4.3). A value type's T? is exported from 4.5 (BEFORE).
+        optional = "" if older(ENGINE, "4.5") else "?"
+        (unassigned / "loot_export_check.pet").write_text(f"extends Resource\n\npub struct Hit:\n\tvar damage: int\n\n@export pub var hit: Hit{optional}\n", encoding="utf-8")
         (unassigned / "loot_export_check.tres").write_text('[gd_resource type="Resource" format=3]\n\n[ext_resource type="Script" path="res://loot_export_check.pet" id="1"]\n\n[resource]\nscript = ExtResource("1")\nhit = {\n"damage": "5"\n}\n', encoding="utf-8")
         code, built = run(godot, "-e", "--path", str(unassigned), "--", "--petrichor-build")
         code_export, output = run(godot, "--path", str(unassigned), "--export-pack", HOST_PLATFORM, str(tmp / "unassigned.pck"))

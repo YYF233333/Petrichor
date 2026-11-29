@@ -174,6 +174,9 @@ bool file_unchanged(const std::string &p_path);
 // ed1daf0). A script's or a scene's unsaved changes are its tab's or the open
 // scene's.
 bool edited_resource(const std::string &p_path);
+// A loaded external resource that differs from its file, which before 4.6,
+// without a flag of the edit, tells no more: the file may have changed.
+bool differs_from_file(const std::string &p_path);
 
 #if GODOT_VERSION_MINOR < 7
 // Whether Godot may hold a person's unsaved changes: in an editor with a

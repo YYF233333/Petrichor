@@ -72,12 +72,13 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	godot::LineEdit *name_edit = nullptr;
 	// The rename asked for: the script, the name's offset in its text and the
 	// new name, and what renaming changes, which the References panel may
-	// preview.
+	// preview with the files saved first.
 	struct {
 		std::string path;
 		uint32_t offset = 0;
 		std::string name;
 		compiler::Rename changes;
+		std::vector<std::string> saves;
 	} renaming;
 	// The refactorings in the editor's global history, by their index there:
 	// the action's name, the files it changed, `elsewhere` when it was made,
@@ -110,6 +111,13 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	// the scenes saved.
 	int32_t shown_before = -1;
 	std::set<std::string> saving;
+#if GODOT_VERSION_MINOR < 7
+	// The scenes saved first, with their history and its version then; the
+	// open scenes not read again after their files changed, until Godot has
+	// asked about them (saved_first()).
+	std::map<std::string, std::pair<int32_t, uint64_t>> saved_history;
+	std::set<std::string> stale;
+#endif
 	godot::Timer *marks = nullptr; // Asks the nodes for their errors once scenes stop changing.
 	uint64_t checked = 0; // The workspace's revision when the nodes last asked.
 	std::map<uint64_t, uint64_t> tab_checks; // The workspace's revision at each tab's last check, by its CodeEdit.
@@ -155,7 +163,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 		Waiting, // For the next frame.
 		Failed,
 	};
-	Saving scenes_saved(const std::set<std::string> &p_files);
+	Saving saved_first(const std::set<std::string> &p_files);
 	void reload_written(const std::set<std::string> &p_files);
 	std::set<std::string> scanned_for; // Written, read back once the editor's scan ends (reload_written()).
 	void read_back_scanned();
@@ -164,6 +172,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	void show_references(godot::Object *p_code_edit);
 	void ask_name(godot::Object *p_code_edit);
 	void rename_to(const godot::String &p_name);
+	void preview(const std::vector<compiler::RenameEdit> &p_edits);
 	void apply_previewed();
 	void apply(const std::string &p_path, uint32_t p_offset, const std::string &p_name, const std::vector<compiler::RenameEdit> &p_edits, bool p_record, bool p_undo);
 	godot::String rename_declaration(int p_kind, const godot::String &p_scope, const godot::String &p_name, const godot::String &p_new, const godot::Array &p_candidates, bool p_undo, bool p_apply);
@@ -184,6 +193,9 @@ class PetEditorPlugin : public godot::EditorPlugin {
 
 protected:
 	static void _bind_methods();
+#if GODOT_VERSION_MINOR < 7
+	void _notification(int p_what);
+#endif
 
 public:
 	void _enter_tree() override;

@@ -136,18 +136,14 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - Builds for Godot 4.4 to 4.6, first in 0.3.1 (architecture §6.3). `scons api_version=4.6` builds one, and the engine tests run with its editor (development.md). The engine facts list the interfaces newer than 4.4. Left:
   - CI jobs, and a release package for each minor version (architecture §6.3). The libraries for Android, iOS and Web come with 0.4.
   - The READMEs and the guide say which package goes with which editor, and that a project on Godot 4.3 or earlier upgrades to 4.4 first.
-  - What the project service and refactorings do in a 4.4 to 4.6 editor with a display. Godot tells its unsaved scenes and tabs from 4.7, and an edited resource from 4.6. Until decided:
-    - a refactoring refuses an open scene, and before 4.6 a resource Godot has loaded (`Held::Unknown` in `src/adapter/editor/scene_index.cpp`);
-    - a rename refuses an open scene that shows what it changes, and an open scene showing what a refactoring wrote is not reloaded (`scenes_saved()` and `read_back()` in `pet_editor_plugin.cpp`);
+  - What a 4.4 to 4.6 editor with a display does without knowing its unsaved scenes, which Godot tells from 4.7. A refactoring in Godot saves first the open scenes it affects, which its preview lists (architecture §2.3). Left:
+    - a refactoring from another editor, and `pet format` or `pet migrate` run in the editor, refuse a scene open in Godot (`Held::Unknown` in `src/adapter/editor/scene_index.cpp`);
+    - an open scene that shows what another editor wrote is not reloaded, and not saved first until Godot has asked about it (`read_back()` in `pet_editor_plugin.cpp`);
     - `petrichor/unsavedFiles` is refused, the checks read open scenes as saved, and a file with unsaved changes that changes on disk is not reported. A warning at start says so.
     - A headless editor holds no one's edits, so a migration or the service there works as on 4.7.
-    - The engine tests list what needs 4.7 (`NEEDS` in `tests/engine/run.py`), and the editor checks leave out the refactorings and quick fixes, which close and save tabs through 4.7's interfaces.
-  - Whether 4.4 to 4.6 take 4.7's marks of what is never null. With their own, 4.4 and 4.5 mark only the 26 results of the audit, and 4.6 lacks 3 results, `SceneTree.root` and 13 parameters of 4.7's. So 4.6 differs in 2 lines of the engine tests (`BEFORE` in `run.py`) and 2 assertions of the compiler tests. On 4.4 and 4.5, 6 assertions differ, and fps, Ring and deck fail to build, with 148 such errors in 34 files.
-  - Annotations that GDScript takes only on a later engine compile on every build (`HINT_ANNOTATIONS` in `src/compiler/checker_internal.h`). On 4.4, `@export_file_path` gives a hint the engine lacks, and GDScript refuses `@export var v: Variant`. Before 4.6, the hint of `@export_multiline("monospace")` is not read. Decide whether they are errors there.
+    - The engine tests list what needs 4.7 (`NEEDS` in `tests/engine/run.py`), and the editor checks leave out the refactorings and quick fixes, which close and save tabs through 4.7's interfaces. So no test saves first before 4.7.
   - On 4.4, .pet scripts show with Godot's standard highlighter, and a refactoring's step marks the history unsaved. An open scene's instances are read from its file.
-  - On 4.4, the conversion back writes `@abstract`, which GDScript has from 4.5. An abstract class then converts to GDScript that does not load.
-  - On 4.4, the debugger's evaluation at a breakpoint fails its check: the game runs on before it answers. Not looked into beyond that.
-  - The compiler tests run with 4.7's tables alone. With another version's, its non-null marks, `INT64_MIN` and `duplicate_deep` change 3 to 10 assertions.
+  - The compiler tests run with 4.7's tables alone. With 4.6's, `INT64_MIN` changes 1 assertion. With 4.5's, the error for `@export_multiline`'s arguments also stops one case. With 4.4's, the errors for exports of a Variant or a T? and the lack of `duplicate_deep` also change 20 assertions, and stop a second case.
 - Hover in the language server shows a `##` comment as written, its BBCode tags such as `[param amount]` included. GDScript's server turns them into Markdown (`modules/gdscript/language_server/godot_lsp.h:1919`, `ed1daf0`).
 - After a save, check the whole project and send the diagnostics of every file with errors, as gopls does. The server now sends them for the files the client has open (architecture §2.4). Turn it on once a whole-project check is fast enough; measure it on the generated 1000-script project first.
 - The hints of the spec other than `unused_ignore`, as the one on a redundant `as` (spec §5.3). None is implemented.

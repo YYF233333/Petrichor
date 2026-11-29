@@ -8,6 +8,7 @@
 #include <godot_cpp/classes/v_box_container.hpp>
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace petrichor {
@@ -31,6 +32,7 @@ class PetReferences : public godot::VBoxContainer {
 	std::vector<compiler::Occurrence> found;
 	uint64_t searched = 0; // The workspace's revision then.
 	std::vector<bool> ticked; // Of the changes.
+	std::vector<std::string> saves; // The files that applying the changes saves first.
 	godot::Callable apply;
 
 	void fill();
@@ -49,8 +51,9 @@ public:
 	PetReferences();
 	void set_found(std::vector<compiler::Occurrence> p_found);
 	// Each with a check box: candidates start unchecked, and the rest cannot
-	// be unchecked. Apply calls `p_apply`.
-	void set_changes(const std::vector<compiler::RenameEdit> &p_changes, const godot::Callable &p_apply);
+	// be unchecked. Before them, the files that Apply saves first. Apply calls
+	// `p_apply`.
+	void set_changes(const std::vector<compiler::RenameEdit> &p_changes, const std::vector<std::string> &p_saves, const godot::Callable &p_apply);
 	void set_refusals(const std::vector<compiler::Diagnostic> &p_refusals);
 	const std::vector<bool> &checked() const { return ticked; }
 };

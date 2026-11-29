@@ -1292,8 +1292,14 @@ bool file_unchanged(const std::string &p_path) {
 	return found != seen.end() && found->second == to_utf8(FileAccess::get_md5(to_godot(p_path)));
 }
 
-#if GODOT_VERSION_MINOR >= 6
 namespace {
+
+// A resource Godot has loaded from the file, but a script or a scene, whose
+// tabs hold their edits.
+Ref<Resource> loaded_resource(const String &p_path) {
+	const Ref<Resource> loaded = ResourceLoader::get_singleton()->get_cached_ref(p_path);
+	return loaded.is_valid() && !loaded->is_class("Script") && !loaded->is_class("PackedScene") ? loaded : Ref<Resource>();
+}
 
 // A resource's stored properties by name.
 Dictionary stored(const Ref<Resource> &p_resource) {
@@ -1307,6 +1313,7 @@ Dictionary stored(const Ref<Resource> &p_resource) {
 	return values;
 }
 
+#if GODOT_VERSION_MINOR >= 6
 // Whether the editor's next save writes the file `p_file`, as it does when a
 // resource of the file that `p_value` reaches, at its path or at one
 // `p_file::id`, is edited (editor/editor_node.cpp:2372-2390; ed1daf0).
@@ -1333,27 +1340,35 @@ bool saves(const Variant &p_value, const String &p_file, std::set<const Object *
 			return false;
 	}
 }
+#endif
 
 } // namespace
 
-// Godot holds other than what the file has. Its flag of an edit says only
-// that its next save writes the file: set() raises it, so reading the file
-// again does, and so does unfolding a section in the inspector
-// (core/object/object.cpp:233-237, 1800-1803, core/io/resource.cpp:234-275;
-// ed1daf0). The two compare as the editor writes them: the stored properties,
-// a sub-resource's own among them and another file's resource by its path
+// The two compare as the editor writes them: the stored properties, a
+// sub-resource's own among them and another file's resource by its path
 // (core/variant/variant_parser.cpp:2175-2233). A file that cannot be read
 // differs.
-bool edited_resource(const std::string &p_path) {
+bool differs_from_file(const std::string &p_path) {
 	const String path = to_godot(p_path);
-	const Ref<Resource> loaded = ResourceLoader::get_singleton()->get_cached_ref(path);
-	std::set<const Object *> seen;
-	if (loaded.is_null() || loaded->is_class("Script") || loaded->is_class("PackedScene") || !saves(loaded, path, seen)) {
+	const Ref<Resource> loaded = loaded_resource(path);
+	if (loaded.is_null()) {
 		return false;
 	}
 	const std::optional<FileStat> stat = file_stat(p_path);
 	const Ref<Resource> file = stat && stat->size > 0 ? ResourceLoader::get_singleton()->load(path, loaded->get_class(), ResourceLoader::CACHE_MODE_IGNORE) : Ref<Resource>();
 	return file.is_null() || UtilityFunctions::var_to_str(stored(file)) != UtilityFunctions::var_to_str(stored(loaded));
+}
+
+#if GODOT_VERSION_MINOR >= 6
+// Godot holds other than what the file has. Its flag of an edit says only
+// that its next save writes the file: set() raises it, so reading the file
+// again does, and so does unfolding a section in the inspector
+// (core/object/object.cpp:233-237, 1800-1803, core/io/resource.cpp:234-275;
+// ed1daf0).
+bool edited_resource(const std::string &p_path) {
+	const Ref<Resource> loaded = loaded_resource(to_godot(p_path));
+	std::set<const Object *> seen;
+	return loaded.is_valid() && saves(loaded, to_godot(p_path), seen) && differs_from_file(p_path);
 }
 #else
 // Godot tells whether a resource is edited from 4.6 (is_object_edited()).
@@ -1385,8 +1400,7 @@ Held Held::of(const std::set<std::string> &p_files, const std::set<std::string> 
 			return true;
 		}
 #if GODOT_VERSION_MINOR < 6
-		const Ref<Resource> loaded = ResourceLoader::get_singleton()->get_cached_ref(path);
-		return loaded.is_valid() && !loaded->is_class("Script") && !loaded->is_class("PackedScene");
+		return loaded_resource(path).is_valid();
 #else
 		return false;
 #endif
@@ -1431,7 +1445,7 @@ const char *const HELD_BECAUSE[] = {
 	"%s changed on disk since Godot last read or wrote it.",
 	"Another editor has unsaved changes to %s. Save them there first.",
 #if GODOT_VERSION_MINOR < 7
-	"Godot before 4.7 does not tell whether it has unsaved changes to %s, which Godot 4.7 does.",
+	"Godot before 4.7 does not tell whether it has unsaved changes to %s, which a refactoring made in Godot saves first.",
 #endif
 };
 

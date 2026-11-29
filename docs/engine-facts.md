@@ -265,13 +265,14 @@
 | `EditorInterface.is_object_edited` 从 4.6 起才有。之前无从得知资源是否在编辑器中改过 | `editor/editor_interface.cpp:909`（`4.6.3-stable`） | 项目服务 |
 | `EditorSettings.add_shortcut` 从 4.6 起绑定 | `editor/settings/editor_settings.cpp:2284`（`4.6.3-stable`） | 快捷键 |
 | `EditorInterface.get_unsaved_scenes` 和 `ScriptEditor.get_unsaved_files` 从 4.7 起才有。之前无从得知哪些场景和脚本未保存 | `editor/editor_interface.cpp:927`；`editor/script/script_editor_plugin.cpp:3801`（`ed1daf0`） | 项目服务、重构 |
+| 编辑器保存场景失败时只弹出对话框，扩展得不到结果；成功时才写文件、把场景记为已保存。场景历史的版本等于保存时的版本，就算没有未保存改动，4.7 之前只能这样判断 | `editor/editor_node.cpp:1996-2021`；`editor/editor_undo_redo_manager.cpp:61-77, 371-384`（`4.4.1-stable`） | 重构先保存 |
 | `Resource.copy_from_resource` 从 4.7 起绑定，之前 `copy_from` 不对扩展开放 | `core/io/resource.cpp:225-252`（`4.6.3-stable`）；`:762`（`ed1daf0`） | 重构 |
 | 以 `CACHE_MODE_REPLACE` 加载时，文本资源读进缓存中的同一对象，先重置其状态 | `scene/resources/resource_format_text.cpp:679-684`（`4.4.1-stable`） | 4.7 之前重构后重读资源 |
 | `INT64_MIN` 等整数界限从 4.7 起是全局常量，之前扩展接口里没有全局常量 | `core/core_constants.cpp:739-749`（`ed1daf0`）；`core/extension/extension_api_dump.cpp:524`（`4.6.3-stable`） | 规范 §4.5 |
 | 4.4 的 `Node.set_name` 接受 String，而 `name` 的读取方法返回 StringName；4.5 起两者都是 StringName。各版本中只有这一处属性的写入方法与读取方法类型不同 | `scene/main/node.h:458`（`4.4.1-stable`）；`:480`（`4.5.2-stable`） | 属性经写入方法写入 |
 | `PROPERTY_HINT_FILE_PATH` 与 GDScript 的 `@export_file_path` 从 4.5 起才有 | `core/object/object.h:98`；`modules/gdscript/gdscript_parser.cpp:106`（`4.5.2-stable`） | 规范 §2.3 |
 | GDScript 的 `@export_multiline` 从 4.6 起接受一个提示参数，检查器从 4.6 起读它的 `monospace`、`no_wrap`；4.5 的检查器不读提示 | `modules/gdscript/gdscript_parser.cpp:110`；`editor/inspector/editor_properties.cpp:3814-3816`（`4.5.2-stable`）；`modules/gdscript/gdscript_parser.cpp:163`；`editor/inspector/editor_properties.cpp:3982-3991`（`4.6.3-stable`） | 规范 §2.3 |
-| `ResourceUID.get_id_path` 查不到 uid 时，4.6 起只在读过缓存后报错，之前总报错 | `core/io/resource_uid.cpp:202`（`4.5.2-stable`）；`:211`（`4.6.3-stable`） | 迁移测试 |
+| `ResourceUID.get_id_path` 查不到 uid 时，4.6 起只在读过缓存后报错，之前总报错。编辑器扫描到新文件时查它的 uid，4.6 起先看缓存里有没有 | `core/io/resource_uid.cpp:202`；`editor/file_system/editor_file_system.cpp:905-906`（`4.5.2-stable`）；`core/io/resource_uid.cpp:211`；`editor/file_system/editor_file_system.cpp:905-907`（`4.6.3-stable`） | 迁移测试 |
 | 4.6 之前编辑器的语言只取自编辑器设置，命令行的 `--language` 不改变它 | `editor/settings/editor_settings.cpp:431, 1324-1332`（`4.5.2-stable`） | 引擎测试 |
 | Web 导出从 4.5 起把预设的 `variant/extensions_support` 报为特性 `web_extensions` 或 `web_noextensions`，各版本的导出插件都能用 `get_option` 读这一选项 | `platform/web/export/export_plugin.cpp:358-360`（`4.5.2-stable`）；`editor/export/editor_export_plugin.cpp:137-140`（`4.4.1-stable`） | 导出检查 |
 | `Logger` 与 `OS.add_logger` 从 4.5 起才有 | `core/core_bind.h:123-124`；`core/core_bind.cpp:847`（`4.5.2-stable`） | 引擎测试读错误 |
@@ -279,4 +280,8 @@
 | `Tree.get_custom_drawing_canvas_item` 从 4.7 起才有。之前自定义绘制画在 Tree 自己的画布项上；4.6 的单元格画在它的子画布项上，盖住所画 | `scene/gui/tree.cpp:1976, 2481`（`4.4.1-stable`）；`:2644, 6958-6959`（`4.6.3-stable`）；`:7228`（`ed1daf0`） | 引用面板 |
 | 补全类别 `CODE_COMPLETION_KIND_KEYWORD` 从 4.7 起才有。之前 GDScript 把关键字作为纯文本补全 | `core/object/script_language.h:299`；`modules/gdscript/gdscript_editor.cpp:1564-1588`（`4.6.3-stable`）；`core/object/script_language.h:304`（`ed1daf0`） | 补全 |
 | 扩展接口从 4.6 起标出必不为空的结果和参数，之前没有这类标记 | `core/extension/extension_api_dump.cpp:91`（`4.6.3-stable`） | 规范 §10.2、§10.3 |
+| 4.4 到 4.6 的构建取 4.7 扩展接口标出的非空结果与参数，只取该版本有同一方法、同位置同名同类型参数的那些。这些结果与 `binding_metadata.txt` 的 26 条在 4.4.1、4.5.2、4.6.3 都成立，没有去掉的；`Tween.tween_await` 从 4.7 起才有。核对时把各版本的函数定义与 4.7.2 逐个比较。差别只在报错的写法、改了名的辅助函数和与返回值无关的语句，返回 null 前都报错。`SceneTree` 的 `root` 只在构造时赋值、在 `finalize` 中清空，`set_multiplayer` 拒绝 null，与 4.7.2 相同 | `scene/main/scene_tree.h:290`；`scene/main/scene_tree.cpp:721, 1654, 1858, 1886`；`scene/animation/tween.cpp:78-90`（`4.4.1-stable`）；`scene/main/scene_tree.h:302`；`scene/main/scene_tree.cpp:851, 1811, 2034, 2066`（`4.5.2-stable`）；`scene/main/scene_tree.h:303`；`scene/main/scene_tree.cpp:853, 1818, 2042, 2074`（`4.6.3-stable`） | 规范 §10.2 |
 | 扩展接口的头部从 4.5 起写出浮点精度 | `core/extension/extension_api_dump.cpp:121-123`（`4.5.2-stable`） | 内置类型表的生成 |
+| 4.5 起检查器以 `EditorPropertyVariant` 编辑标了 `PROPERTY_USAGE_NIL_IS_VARIANT` 的 NIL 属性，GDScript 也从 4.5 起导出 Variant。4.4 的检查器对任何 NIL 属性只显示空值 | `editor/editor_properties.cpp:3518-3521`；`modules/gdscript/gdscript_parser.cpp:4535-4542`（`4.4.1-stable`）；`editor/inspector/editor_properties.cpp:3703-3708`（`4.5.2-stable`） | 导出 Variant 和值类型的 T? |
+| GDScript 的 `@abstract` 从 4.5 起才有 | `modules/gdscript/gdscript_parser.cpp:96-98`（`4.4.1-stable`）；`:99`（`4.5.2-stable`） | 反向转换 |
+| 调试器的 `set_ignore_error_breaks` 从 4.5 起才有。之前跳过断点时仍停在错误处 | `core/debugger/remote_debugger.cpp:404, 568-573`（`4.4.1-stable`）；`:528-530`（`4.5.2-stable`） | 引擎测试 |
