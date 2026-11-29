@@ -796,6 +796,7 @@ class Checker : public ClassRelation, private CheckContext {
 	std::optional<Fix::Edit> line_after(const TokenRange &p_range, uint32_t p_indented, const std::string &p_line) const;
 	void fix_optional(const TypeRef &p_written, const std::string &p_owner = std::string());
 	void fix_untyped(const Expr &p_literal);
+	void fix_key_index(const Expr &p_read, const Type &p_base);
 	void fix_owner(const Expr &p_base, builtin::MemberName::Kind p_kind, const std::string &p_name);
 	void fix_taking_none(const Type &p_passed, const ParamDecl *p_param, const std::string &p_owner);
 	const TypeRef *type_written_for(const Expr &p_target) const;

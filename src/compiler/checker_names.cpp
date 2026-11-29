@@ -1547,6 +1547,28 @@ Type Checker::check_engine_constant(Expr &r_expr, const std::string &p_class) {
 	return set(r_expr, engine.constant_type(p_class, r_expr.text));
 }
 
+// d[&"key"] for d.key of a Dictionary whose keys are names, which GDScript
+// reads and writes by the key StringName("key"), and d["key"] where the keys
+// are String, which a typed Dictionary converts it to
+// (core/variant/variant_setget.cpp:259-261, 290-296,
+// core/variant/container_type_validate.h:60-68; ed1daf0). Not for the name of
+// a method, a member here, nor through an enum of a class of another
+// language, which is read as a Dictionary.
+void Checker::fix_key_index(const Expr &p_read, const Type &p_base) {
+	if (p_base.kind != TypeKind::Builtin || p_base.name != "Dictionary" || !p_read.base || p_read.name_token == NO_TOKEN || p_read.name_token == 0) {
+		return;
+	}
+	const bool foreign_enum = p_read.base->target == Target::ObjectProperty && p_read.base->is_static;
+	const builtin::Class *dictionary = builtin::find_class("Dictionary");
+	const Type *key = p_base.args.empty() ? nullptr : &p_base.args[0];
+	const bool string_keys = key && key->kind == TypeKind::String;
+	const bool name_keys = !key || key->kind == TypeKind::Variant || (key->kind == TypeKind::Builtin && key->name == "StringName");
+	if (foreign_enum || (dictionary && builtin::find_method(*dictionary, p_read.text)) || !(string_keys || name_keys) || cls.source->tokens[p_read.name_token - 1].kind != TokenKind::Period) {
+		return;
+	}
+	fix({ { TokenRange{ p_read.name_token - 1, p_read.name_token }, std::string(string_keys ? "[\"" : "[&\"") + p_read.text + "\"]" } }, FixKind::KeyIndex);
+}
+
 Type Checker::check_member_access(Expr &r_expr) {
 	Expr &base = *r_expr.base;
 	if (base.kind == ExprKind::Self && !structure) {
@@ -1681,7 +1703,9 @@ Type Checker::check_member_access(Expr &r_expr) {
 		const builtin::Class *type = builtin::find_class(builtin_name);
 		const builtin::Member *member = type ? builtin::find_member(*type, r_expr.text) : nullptr;
 		if (!member) {
-			return fail(r_expr, base_type.to_string() + " has no member \"" + r_expr.text + "\".");
+			fail(r_expr, base_type.to_string() + " has no member \"" + r_expr.text + "\".");
+			fix_key_index(r_expr, base_type);
+			return r_expr.type;
 		}
 		r_expr.target = Target::Field;
 		r_expr.owner = builtin_name;

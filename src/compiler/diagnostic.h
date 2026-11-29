@@ -52,6 +52,7 @@ enum class FixKind {
 	LiteralCast, // A literal for one cast to the container type its place expects.
 	OwnClass, // Class.new() for a bare new() where GDScript calls it on the class.
 	Enum, // E(x) of an int where E is expected that keeps it as it is: of the engine, which is open, or one of E's values.
+	KeyIndex, // d[&"key"] for d.key of a Dictionary, whose key GDScript's dot names.
 	// The ones offered for the user to choose.
 	FloatResult, // float arguments where the result's type or value then changes.
 	Unwrap,
@@ -96,6 +97,7 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ true, "Write the literal without as" },
 	{ true, "Write the class before new()" },
 	{ true, "Convert to the enum" },
+	{ true, "Index the key" },
 	{ false, "Write the int arguments as float" },
 	{ false, "Write .unwrap()" },
 	{ false, "Make the type T?" },

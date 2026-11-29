@@ -18,7 +18,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - defects: the five timeouts and the slow steps (Performance);
   - rewrites with a determined meaning that the tool does not make yet:
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
-    - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. `d.key` becomes `d[&"key"]`, the same for reads, writes and missing keys: GDScript's dot inserts a StringName key (`core/variant/variant_setget.cpp:259-261, 290-296`, `ed1daf0`). Only where `key` is no member of `Dictionary` and the receiver is no staying class's enum;
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
   - rewrites with a determined meaning, from reading samples of `other`, `rule` and `signature` (11-29):
     - `x as T` of a built-in `T` becomes `T(x)`, except typed containers and this language's enums. 222 of 254;

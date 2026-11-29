@@ -1167,3 +1167,16 @@ TEST_CASE("the inference and the loop of fixes stop after their rounds") {
 	CHECK(migration.notes[0].message == "\"amount\" is left without a type: no type was tried for it in 0 rounds. It receives int (res://unit.pet:13).");
 	CHECK(migration.errors.size() == 3);
 }
+
+// From LibreAim's high_score_manager.gd:11, Legacy_SM63Redux's water.gd:323
+// and Genesis's units_spawn.gd:265 (corpus v2).
+TEST_CASE("a key read or written with a dot on a Dictionary is indexed by its name, or its String for String keys") {
+	FakeProject project;
+	project.add_script("res://w.gd", "extends Node\nvar totals: Dictionary[String, float] = {\"carnivore\": 0.0}\n\n\nfunc stamp(time_dict: Dictionary) -> Array:\n\treturn [time_dict.hour, time_dict.minute, time_dict.second]\n\n\nfunc grow(left: Dictionary, height_mult: float) -> void:\n\tleft.height *= height_mult\n\ttotals.carnivore += 1.0\n\tprint(left.size())\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://w.gd" }, 10);
+	CHECK(migration.texts.at("res://w.pet") == "extends Node\nvar totals: Dictionary[String, float] = {\"carnivore\": 0.0}\n\n\nfunc stamp(time_dict: Dictionary) -> Array:\n\treturn [time_dict[&\"hour\"], time_dict[&\"minute\"], time_dict[&\"second\"]]\n\n\nfunc grow(left: Dictionary, height_mult: float) -> void:\n\tleft[&\"height\"] *= height_mult\n\ttotals[\"carnivore\"] += 1.0\n\tprint(left.size())\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::KeyIndex, 5 } });
+	// The key's value is a Variant, which GDScript multiplies as it runs.
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(contains(migration.errors[0].message, "Cannot use \"*\" on a Variant."));
+}
