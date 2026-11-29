@@ -1018,7 +1018,9 @@ void PetEditorPlugin::preview(const std::vector<compiler::RenameEdit> &p_edits) 
 }
 
 // What it saves first is saved, and the changes found again. The preview is
-// shown again if they differ, or if it would save a file it did not list.
+// shown again if they differ, but for where they are in a file saved first,
+// which the editor writes its own way, or if it would save a file it did not
+// list.
 void PetEditorPlugin::apply_previewed() {
 	const std::vector<bool> ticked = references->checked();
 	std::set<std::string> files;
@@ -1042,10 +1044,11 @@ void PetEditorPlugin::apply_previewed() {
 		return;
 	}
 	const compiler::Rename again = rename(renaming.path, renaming.offset, renaming.name);
-	const auto same = [](const compiler::RenameEdit &p_a, const compiler::RenameEdit &p_b) {
+	const auto same = [this](const compiler::RenameEdit &p_a, const compiler::RenameEdit &p_b) {
 		const compiler::Occurrence &a = p_a.occurrence;
 		const compiler::Occurrence &b = p_b.occurrence;
-		return a.file == b.file && a.line == b.line && a.column == b.column && a.candidate == b.candidate && p_a.edit.old_text == p_b.edit.old_text;
+		const bool saved = std::find(renaming.saves.begin(), renaming.saves.end(), a.file) != renaming.saves.end();
+		return a.file == b.file && (saved || (a.line == b.line && a.column == b.column)) && a.candidate == b.candidate && p_a.edit.old_text == p_b.edit.old_text;
 	};
 	const std::vector<compiler::RenameEdit> &previewed = renaming.changes.edits;
 	if (!again.refusals.empty() || !std::equal(again.edits.begin(), again.edits.end(), previewed.begin(), previewed.end(), same)) {

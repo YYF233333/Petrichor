@@ -1096,6 +1096,8 @@ class WarningLog extends Logger:
 # Architecture §2.3: a rename reads a loaded resource that stores the member
 # again against the scripts' new texts, so that Ctrl+S keeps the value.
 # Finding references after it lists what it changed, so it warns of nothing.
+# The resource, edited, is saved first, which moves its lines; the rename still
+# applies at once.
 func _check_rename_loaded() -> void:
 	var dir := "res://editor_rename_loaded"
 	var weapon := dir + "/weapon.pet"
@@ -1105,12 +1107,15 @@ func _check_rename_loaded() -> void:
 	DirAccess.make_dir_absolute(dir)
 	_write(weapon, "extends Resource\n\n@export pub var spread := 0.0\n")
 	_write(user, "extends Node\n\nconst Weapon = preload(\"weapon.pet\")\n\n@export pub var weapon: Weapon\n\n\nfunc aim() -> float:\n\treturn weapon.spread\n")
-	_write(blaster, '[gd_resource type="Resource" format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[resource]\nscript = ExtResource("1")\nspread = 1.0\n' % weapon)
+	_write(blaster, '[gd_resource type="Resource" format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[resource]\n\nscript = ExtResource("1")\nspread = 1.0\n' % weapon)
 	_write(scene, '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n[ext_resource type="Resource" path="%s" id="2"]\n\n[node name="Arena" type="Node"]\nscript = ExtResource("1")\nweapon = ExtResource("2")\n' % [user, blaster])
 	for file in [weapon, user, blaster, scene]:
 		EditorInterface.get_resource_filesystem().update_file(file)
 	await get_tree().process_frame
 	EditorInterface.open_scene_from_path(scene)
+	var edited: Resource = load(blaster)
+	edited.set("spread", 2.0)
+	EditorInterface.call("set_object_edited", edited, true)
 	EditorInterface.edit_script(load(user))
 	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
 	var log := WarningLog.new()
@@ -1123,7 +1128,7 @@ func _check_rename_loaded() -> void:
 	_check(log.warnings.is_empty(), "a rename warns of nothing when it changed what finding references lists after it: %s" % [log.warnings])
 	var value = load(blaster).get("shot_spread")
 	EditorInterface.save_scene()
-	_check(value == 1.0 and FileAccess.get_file_as_string(blaster).contains("\nshot_spread = 1.0\n") and FileAccess.get_file_as_string(weapon).contains("shot_spread"), "a loaded resource holds its value under the new name, which saving keeps: %s %s" % [value, FileAccess.get_file_as_string(blaster).c_escape()])
+	_check(value == 2.0 and FileAccess.get_file_as_string(blaster).contains("\nshot_spread = 2.0\n") and FileAccess.get_file_as_string(weapon).contains("shot_spread"), "a loaded resource holds its value under the new name, which saving keeps: %s %s" % [value, FileAccess.get_file_as_string(blaster).c_escape()])
 	_close_scene()
 	EditorInterface.get_script_editor().close_file(user)
 	for file in DirAccess.get_files_at(dir):
