@@ -222,7 +222,8 @@ public:
 	// `p_previous`, an image of the same class with the same declarations.
 	void adopt_statics(const ClassImage &p_previous) const;
 	// Its static variables and constants, and its inner classes', back to
-	// their defaults: what may hold the script, and what it preloads.
+	// their defaults, and what it loaded let go: what may hold the script,
+	// and what it preloads or loads.
 	void clear_values() const;
 
 	// Whether the two differ only in function bodies, so that instances of
