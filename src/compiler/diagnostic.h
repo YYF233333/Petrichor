@@ -77,6 +77,7 @@ enum class FixKind {
 	Untyped, // Array or Dictionary for a variable whose literal has no element type, as GDScript holds it.
 	CheckedEnum, // E(x) of another int where this language's enum E is expected, which checks that it is one of the values.
 	Owner, // @owner(T) for a member of `owner` that the class of the owners the scenes give has.
+	Parent, // @parent(T) for a member of the parent that Node lacks and the class of the parents the scenes give has.
 	Flatten, // .flatten() of a T?? where a T? goes, as GDScript's one null stands for both levels.
 	TryFrom, // T.try_from(x) for `x as T` of a built-in T, which checks more than GDScript.
 	Conversion, // T(x) of a built-in value where a T is written, which GDScript converts it to.
@@ -129,6 +130,7 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ false, "Declare the untyped container" },
 	{ false, "Convert to the enum, which checks it" },
 	{ false, "Declare the owner's class" },
+	{ false, "Declare the parent's class" },
 	{ false, "Write .flatten()" },
 	{ false, "Convert strictly with try_from()" },
 	{ false, "Convert as GDScript does" },

@@ -868,6 +868,27 @@ TEST_CASE("a member of owner that the class of the owners in the scenes has decl
 	CHECK(migration.errors[0].message == "Node has no property \"z_index\".");
 }
 
+// As SonicWorldsNext's bar hides and places by its parent, which its scene
+// gives (Scripts/Gimmicks/WaterBar.gd:59, 75; Entities/Gimmicks/WaterBar.tscn),
+// and its hanger moves the parent it holds in a local (Hanger.gd:161, 180).
+// One that tests the parent for null keeps GDScript's test, which @parent(T)
+// would fail on as the node becomes ready (spec §7.3).
+TEST_CASE("a member of the parent that Node lacks and the class of the parents in the scenes has declares @parent of that class") {
+	FakeProject project;
+	project.add_script("res://bar.gd", "extends Node2D\n\n\nfunc collapse() -> void:\n\tposition = get_parent().position\n\tvar parent = get_parent()\n\tparent.position.y -= 6\n");
+	project.add_script("res://guarded.gd", "extends Node2D\n\n\nfunc collapse() -> void:\n\tif get_parent():\n\t\tposition = get_parent().position\n");
+	compiler::Scene bar;
+	bar.path = "res://water_bar.tscn";
+	bar.nodes = { { ".", "Node2D" }, { "VerticalBarArea", "Node2D", "res://bar.gd" }, { "Guarded", "Node2D", "res://guarded.gd" } };
+	project.scenes = { bar };
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://bar.gd", "res://guarded.gd" }, 10);
+	CHECK(migration.texts.at("res://bar.pet") == "@parent(Node2D)\nextends Node2D\n\n\nfunc collapse() -> void:\n\tposition = get_parent().position\n\tvar parent = get_parent()\n\tparent.position.y -= 6\n");
+	CHECK(migration.texts.at("res://guarded.pet") == "extends Node2D\n\n\nfunc collapse() -> void:\n\tif get_parent() != None:\n\t\tposition = get_parent().unwrap().position\n");
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(migration.errors[0].file == "res://guarded.pet");
+	CHECK(migration.errors[0].message == "Node has no property \"position\".");
+}
+
 // As tanks-of-freedom-ii's observers and map builder hold them
 // (scenes/board/logic/observers/observer.gd:4, scenes/map/builder.gd:248-251).
 TEST_CASE("a variable whose literal has no element type is declared the untyped container that GDScript holds") {

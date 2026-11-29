@@ -880,6 +880,7 @@ Type Checker::check_language_method(Expr &r_expr, const Type &p_base, const Type
 		// The check goes on with what it gives unwrapped (architecture §2.1).
 		Type given = Type::of(TypeKind::Error);
 		fix_owner(*r_expr.base, builtin::MemberName::Kind::Method, name);
+		fix_parent(*r_expr.base, builtin::MemberName::Kind::Method, name);
 		fix_unwrap(r_expr.base, [&] {
 			given = type_method_call(r_expr, p_expected);
 			return true;
@@ -2136,11 +2137,11 @@ static bool null_branch(const Expr &p_value) {
 	return p_value.kind == ExprKind::Cast && p_value.left && null_branch(*p_value.left);
 }
 
-// Whether `p_node` tests the variable `p_name` for null after token
-// `p_after`: by its truth, by == or != null, or with is_instance_valid().
-template <typename Node>
-static bool tests_null(const Node &p_node, const std::string &p_name, uint32_t p_after) {
-	const auto named = [&](const std::unique_ptr<Expr> &p_expr) { return p_expr && p_expr->kind == ExprKind::Name && p_expr->text == p_name && p_expr->range.first > p_after; };
+// Whether `p_node` tests a value that `p_is` holds for, for null: by its
+// truth, by == or != null, or with is_instance_valid().
+template <typename Node, typename F>
+static bool tests_null(const Node &p_node, const F &p_is) {
+	const auto named = [&](const std::unique_ptr<Expr> &p_expr) { return p_expr && p_is(*p_expr); };
 	bool found = false;
 	if constexpr (std::is_same_v<Node, Stmt>) {
 		found = (p_node.kind == StmtKind::If || p_node.kind == StmtKind::While) && named(p_node.condition);
@@ -2157,8 +2158,14 @@ static bool tests_null(const Node &p_node, const std::string &p_name, uint32_t p
 			found = !p_node.base && p_node.text == "is_instance_valid" && p_node.args.size() == 1 && named(p_node.args[0]);
 		}
 	}
-	for_each_child(p_node, [&](const auto &p_child) { found = found || tests_null(p_child, p_name, p_after); });
+	for_each_child(p_node, [&](const auto &p_child) { found = found || tests_null(p_child, p_is); });
 	return found;
+}
+
+// Whether `p_node` tests the variable `p_name` for null after token `p_after`.
+template <typename Node>
+static bool tests_null(const Node &p_node, const std::string &p_name, uint32_t p_after) {
+	return tests_null(p_node, [&](const Expr &p_expr) { return p_expr.kind == ExprKind::Name && p_expr.text == p_name && p_expr.range.first > p_after; });
 }
 
 // Whether the code tests for null what the class type written at
@@ -2193,21 +2200,89 @@ void Checker::fix_owner(const Expr &p_base, builtin::MemberName::Kind p_kind, co
 	if (p_base.kind != ExprKind::Name || p_base.text != "owner" || p_base.target != Target::SelfProperty || cls.owner_ref || !cls.name.empty() || tests_null(cls, "owner", 0)) {
 		return;
 	}
+	fix_requirement(FixKind::Owner, p_kind, p_name, [&](const Scene &p_scene, const ViewNode &p_placed) -> std::optional<const ViewNode *> {
+		const ViewNode *owner = p_placed.owner.empty() ? nullptr : view_node(p_scene, p_placed.owner);
+		return owner || classes.root_use(p_scene.path).empty() ? std::optional<const ViewNode *>(owner) : std::nullopt;
+	});
+}
+
+// Whether `p_expr` gives this node's parent, which @parent(T) types (spec
+// §7.3): get_parent(), $".." or get_node(".."), or a local of the function
+// that one of them gives and that nothing assigns again.
+bool Checker::reads_parent(const Expr &p_expr) const {
+	const bool on_self = !p_expr.base || p_expr.base->kind == ExprKind::Self;
+	if (p_expr.kind == ExprKind::Call) {
+		const bool up = p_expr.text == "get_node" && p_expr.args.size() == 1 && p_expr.args[0]->kind == ExprKind::StringLiteral && p_expr.args[0]->text == "..";
+		return on_self && ((p_expr.text == "get_parent" && p_expr.args.empty()) || up);
+	}
+	if (p_expr.kind == ExprKind::GetNode) {
+		return p_expr.text == "..";
+	}
+	if (p_expr.kind != ExprKind::Name || p_expr.target != Target::Local || !function) {
+		return false;
+	}
+	const Expr *value = nullptr;
+	bool assigned = false;
+	const auto visit = [&](const auto &p_self, const auto &p_node) -> void {
+		if constexpr (std::is_same_v<std::decay_t<decltype(p_node)>, Stmt>) {
+			if (p_node.kind == StmtKind::Var && p_node.local == p_expr.index) {
+				value = p_node.value.get();
+			}
+			const Expr *target = p_node.kind == StmtKind::Assign ? p_node.target.get() : nullptr;
+			assigned = assigned || (target && target->kind == ExprKind::Name && target->target == Target::Local && target->index == p_expr.index);
+		}
+		for_each_child(p_node, [&](const auto &p_child) { p_self(p_self, p_child); });
+	};
+	for (const std::unique_ptr<Stmt> &stmt : function->body) {
+		visit(visit, *stmt);
+	}
+	return value && value->kind != ExprKind::Name && !assigned && reads_parent(*value);
+}
+
+// Gives the error reported last, at the member `p_name` of `p_base`, which
+// Node lacks, the fix that declares @parent(T) (spec §7.3) when `p_base`
+// reads the parent of a file's class without it. T is the nearest class of
+// the parents that the scenes give its nodes, which has the member: of each,
+// its parent in the scene that stores it, or in each scene that instances
+// that one where it is the root. None when it is the root of a scene used as
+// a root, whose parent the program gives, or when the class tests the parent
+// for null, which @parent(T) fails on as it becomes ready instead.
+void Checker::fix_parent(const Expr &p_base, builtin::MemberName::Kind p_kind, const std::string &p_name) {
+	if (!options.project || cls.parent_ref || !cls.name.empty() || !reads_parent(p_base) || named_member(Type::object("Node"), p_kind, p_name).found) {
+		return;
+	}
+	const bool tested = tests_null(cls, [&](const Expr &p_expr) { return p_expr.kind != ExprKind::Name && reads_parent(p_expr); });
+	if (tested || (p_base.kind == ExprKind::Name && function && std::any_of(function->body.begin(), function->body.end(), [&](const std::unique_ptr<Stmt> &p_stmt) { return tests_null(*p_stmt, p_base.text, 0); }))) {
+		return;
+	}
+	fix_requirement(FixKind::Parent, p_kind, p_name, [&](const Scene &p_scene, const ViewNode &p_placed) -> std::optional<const ViewNode *> {
+		const ViewNode *parent = p_placed.path == "." ? nullptr : view_node(p_scene, parent_path(p_placed.path));
+		return parent || classes.root_use(p_scene.path).empty() ? std::optional<const ViewNode *>(parent) : std::nullopt;
+	});
+}
+
+// Gives the error reported last the fix that declares @owner(T) or
+// @parent(T), where the scenes place the file's class, of the class of the
+// nodes that `p_required` gives for each of its placements, which must have
+// the member `p_name`: none for a placement whose node only the program
+// gives, null for one that another scene gives.
+void Checker::fix_requirement(FixKind p_fix, builtin::MemberName::Kind p_kind, const std::string &p_name, const std::function<std::optional<const ViewNode *>(const Scene &, const ViewNode &)> &p_required) {
 	const auto placed = [&](const SceneNode &p_node) { return extends_script(p_node.script.empty() ? p_node.instance_script : p_node.script, options.path); };
 	std::optional<Type> common;
 	for (const Scene &scene : classes.scenes_placing(options.path)) {
 		for (const SceneNode &node : scene.nodes) {
 			const ViewNode *at = placed(node) ? view_node(scene, node.path) : nullptr;
-			const ViewNode *owner = at && !at->owner.empty() ? view_node(scene, at->owner) : nullptr;
-			if (at && !owner && !classes.root_use(scene.path).empty()) {
+			const std::optional<const ViewNode *> required = at ? p_required(scene, *at) : std::optional<const ViewNode *>(nullptr);
+			if (!required) {
 				return;
 			}
-			if (!owner) {
+			if (!*required) {
 				continue;
 			}
-			const std::string &script = owner->node.script.empty() ? owner->node.instance_script : owner->node.script;
+			const SceneNode &found = (*required)->node;
+			const std::string &script = found.script.empty() ? found.instance_script : found.script;
 			const ClassDecl *header = is_script_path(script) ? script_header(script) : nullptr;
-			const Type type = header ? script_class_type(*header, script) : (script.empty() ? Type::object(owner->node.type) : Type::of(TypeKind::Error));
+			const Type type = header ? script_class_type(*header, script) : (script.empty() ? Type::object(found.type) : Type::of(TypeKind::Error));
 			common = common ? common_type(*common, type) : type;
 			if (common->is_error()) {
 				return;
@@ -2219,10 +2294,11 @@ void Checker::fix_owner(const Expr &p_base, builtin::MemberName::Kind p_kind, co
 		return;
 	}
 	// Before the keyword of the header that comes first, class_name or extends,
-	// which a class with `owner` has.
+	// which a class with `owner` or a parent has.
+	const std::string annotation = std::string(p_fix == FixKind::Owner ? "@owner(" : "@parent(") + written + ")";
 	const uint32_t header = std::min(cls.class_name_token, cls.extends_token) - 1;
-	Fix declared = writing({ { TokenRange{ header, header }, "@owner(" + written + ")\n" + cls.source->tokens[header].text } }, FixKind::Owner);
-	declared.title = "Write @owner(" + written + ")";
+	Fix declared = writing({ { TokenRange{ header, header }, annotation + "\n" + cls.source->tokens[header].text } }, p_fix);
+	declared.title = "Write " + annotation;
 	fix(std::move(declared));
 }
 

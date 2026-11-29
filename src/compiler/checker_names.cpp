@@ -1672,6 +1672,7 @@ Type Checker::check_member_access(Expr &r_expr) {
 		// The check goes on with what it reads unwrapped (architecture §2.1).
 		Type read = Type::of(TypeKind::Error);
 		fix_owner(base, builtin::MemberName::Kind::Property, r_expr.text);
+		fix_parent(base, builtin::MemberName::Kind::Property, r_expr.text);
 		fix_unwrap(r_expr.base, [&] {
 			read = check_member_access(r_expr);
 			return true;
@@ -1739,6 +1740,7 @@ Type Checker::check_member_access(Expr &r_expr) {
 			fail(r_expr, missing(base_type.name + " has no property \"" + r_expr.text + "\".", base_type.script));
 			about(r_expr.range, { typed_by(base) });
 			read_lacking(base, r_expr.text);
+			fix_parent(base, builtin::MemberName::Kind::Property, r_expr.text);
 			return r_expr.type;
 		}
 		r_expr.target = Target::ObjectProperty;

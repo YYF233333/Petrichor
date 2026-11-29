@@ -799,6 +799,9 @@ class Checker : public ClassRelation, private CheckContext {
 	static std::string strict_conversion(const Type &p_from, const Type &p_to);
 	static bool plain_read(const Expr &p_value);
 	void fix_owner(const Expr &p_base, builtin::MemberName::Kind p_kind, const std::string &p_name);
+	bool reads_parent(const Expr &p_expr) const;
+	void fix_parent(const Expr &p_base, builtin::MemberName::Kind p_kind, const std::string &p_name);
+	void fix_requirement(FixKind p_fix, builtin::MemberName::Kind p_kind, const std::string &p_name, const std::function<std::optional<const ViewNode *>(const Scene &, const ViewNode &)> &p_required);
 	void fix_taking_none(const Type &p_passed, const ParamDecl *p_param, const std::string &p_owner);
 	const TypeRef *type_written_for(const Expr &p_target) const;
 	bool variant_in_gdscript(const Expr &p_target) const;
