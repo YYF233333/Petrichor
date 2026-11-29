@@ -717,9 +717,23 @@ Type Checker::check_constructor(Expr &r_expr, const builtin::Class &p_type) {
 		return hints;
 	});
 	refer(r_expr.name_token, engine_id(p_type.name));
+	// A container literal takes the type that every constructor of as many
+	// arguments takes there, or else stays untyped, as in a Variant (spec
+	// §3.13).
+	const auto taken = [&](size_t p_index) {
+		std::optional<Type> common;
+		for (uint32_t i = 0; i < p_type.constructor_count; i++) {
+			if (p_type.constructors[i].argument_count == r_expr.args.size()) {
+				const Type param = api_type(p_type.constructors[i].arguments[p_index].type, false);
+				common = !common || *common == param ? param : Type::of(TypeKind::Variant);
+			}
+		}
+		return common.value_or(Type::of(TypeKind::Variant));
+	};
 	std::vector<Type> args;
-	for (auto &arg : r_expr.args) {
-		args.push_back(check_value(*arg));
+	for (size_t a = 0; a < r_expr.args.size(); a++) {
+		Expr &arg = *r_expr.args[a];
+		args.push_back(arg.kind == ExprKind::ArrayLiteral || arg.kind == ExprKind::DictionaryLiteral ? check_value(arg, taken(a)) : check_value(arg));
 	}
 	for (const Type &type : args) {
 		if (type.is_error()) {
@@ -1548,14 +1562,16 @@ Type Checker::check_struct_call(Expr &r_expr, const Type &p_struct, bool p_on_va
 
 // The script of a class of another language as the base of `r_access`,
 // which its static methods are called and its constants read on (spec
-// §11.1): a constant or a preload of it is the script already; a
-// class_name loads it as preload() does.
+// §11.1): a constant or a preload of it is the script already, which loads
+// with the class; one named by its global name is read as a preload of it,
+// which loads where it is evaluated.
 Type Checker::script_base(Expr &r_access, const std::string &p_path) {
 	if (!r_access.base->constant) {
 		auto path = synthetic(ExprKind::StringLiteral, p_path, r_access.base->range);
 		path->op = TokenKind::String;
 		auto load = synthetic(ExprKind::Call, "preload", r_access.base->range);
 		load->args.push_back(std::move(path));
+		load->target = Target::ScriptOfClass;
 		r_access.base = std::move(load);
 		return check_value(*r_access.base);
 	}
@@ -2044,7 +2060,10 @@ Type Checker::type_method_call(Expr &r_expr, const Type &p_expected) {
 			check_lambda(*r_expr.args[0], Type::function(Type::of(TypeKind::Void), base_type.args));
 		}
 		const Type result = check_builtin_method(r_expr, base_type);
-		if (!result.is_error() && !r_expr.args.empty()) {
+		// The others only find a connection, by the method of the Callable
+		// whatever it binds (core/object/object.cpp:1581, 1604, 1644-1659,
+		// core/variant/callable_bind.cpp:90-91, 227-228; ed1daf0).
+		if (!result.is_error() && !r_expr.args.empty() && name == "connect") {
 			check_handler(*r_expr.args[0], base_type);
 		}
 		return result;

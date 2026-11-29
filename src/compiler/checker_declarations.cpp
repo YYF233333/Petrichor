@@ -495,7 +495,7 @@ void Checker::check_member_declaration(size_t p_index) {
 		untyped_value = member.declared_type ? nullptr : member.initializer.get();
 		untyped_name = member.name_token;
 		untyped_fixed = false;
-		const Type value = check_value(*member.initializer, type);
+		const Type value = check_value(*member.initializer, written_target(member.declared_type.has_value(), type));
 		initializing = -1;
 		initializing_onready = false;
 		untyped_value = nullptr;
@@ -1386,7 +1386,7 @@ void Checker::declare_params(FuncDecl &r_function, bool p_defaults) {
 		if (checked && param.infers_type && r_function.is_lambda && param.type.is_error()) {
 			param.type = r_function.locals[first + i].type = inferred(check_value(*param.default_value), param.name_token, param.name);
 		} else if (checked && (!param.infers_type || r_function.is_lambda)) {
-			const Type value = check_value(*param.default_value, param.type);
+			const Type value = check_value(*param.default_value, written_target(param.declared_type.has_value(), param.type));
 			flow(param.slot, value, *param.default_value);
 			expect_assignable(*param.default_value, value, param.type, "use", param.declared_type ? &*param.declared_type : nullptr);
 		}

@@ -56,7 +56,9 @@ struct SceneNode {
 	// For an instanced scene: the script its root has there, unless this scene
 	// attaches another.
 	std::string instance_script;
-	bool unique = false; // Reached from the scene's nodes as `%Name` (unique_name_in_owner).
+	// Reached from the scene's nodes as `%Name` (unique_name_in_owner); an
+	// instanced scene also when this scene does not set it and its root is.
+	bool unique = false;
 	// What this scene itself stores for the properties of a node with a script
 	// of this language, or of an instanced scene's node it changes, by name; a
 	// base or an instanced scene stores the rest. Of another node, only the

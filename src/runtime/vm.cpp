@@ -1311,7 +1311,19 @@ class Execution {
 	// Of the type the compiler found, unless the file changed since.
 	PETRICHOR_NOINLINE bool op_load_resource(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		const String &path = *reinterpret_cast<const String *>(image.native_values[p_op[3]]);
-		const Variant resource = load_resource(path);
+		Variant resource;
+		{
+			std::lock_guard<std::mutex> lock(image.loading);
+			if (const Variant *kept = image.loaded.getptr(p_op[3])) {
+				resource = *kept;
+			}
+		}
+		// Loaded outside the lock, as it may run code that loads more.
+		if (resource.get_type() == Variant::NIL) {
+			resource = load_resource(path);
+			std::lock_guard<std::mutex> lock(image.loading);
+			image.loaded[p_op[3]] = resource;
+		}
 		return from_variant(image.types[p_op[1]], resource, p_frame + p_op[2], true) || fail(p_fn, p_line, vformat("preload(\"%s\"): %s", path, entry_mismatch(image.types[p_op[1]], resource)));
 	}
 

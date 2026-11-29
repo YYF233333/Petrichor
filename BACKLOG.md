@@ -20,14 +20,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
     - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. `d.key` becomes `d[&"key"]`, the same for reads, writes and missing keys: GDScript's dot inserts a StringName key (`core/variant/variant_setget.cpp:259-261, 290-296`, `ed1daf0`). Only where `key` is no member of `Dictionary` and the receiver is no staying class's enum;
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
-  - defects found by reading samples of `other`, `rule` and `signature` (11-29), with their errors:
-    - a class that stays in GDScript is typed as its engine class in the scene check, so a stored node or resource of it does not fit an export of that class. About 470; `stored_type` and `scene_node_type` want `members_known` (`src/compiler/checker_scenes.cpp`);
-    - `%X` misses a unique name set on the root of an instanced scene. 190; the walk reads only the outer files' flags;
-    - a scene that nothing references and lacks a node is an error, where spec §7.2 gives a warning. 156; see the warnings of §7.2 (Language);
-    - a class of another language named by its global name loads with the class that names it, as `preload()` does (`script_base` in `src/compiler/checker_calls.cpp`). Spec §11.1 now loads it where the name is evaluated. A GDScript file naming the migrated class back made it a preload cycle: 257 in 8 games;
-    - `disconnect()` and `is_connected()` are checked as connections, so a bound handler fails on its arity. At least 21 of 53;
-    - a built-in constructor's argument gets no expected type, as `PackedByteArray([])` (22). A literal whose written type failed also asks for a declared type (about 37);
-  - rewrites with a determined meaning, from the same reading:
+  - rewrites with a determined meaning, from reading samples of `other`, `rule` and `signature` (11-29):
     - `x as T` of a built-in `T` becomes `T(x)`, except typed containers and this language's enums. 222 of 254;
     - an untyped `const` container gets `: Array` or `: Dictionary` (about 340), and so does a parameter defaulting to `[]` or `{}` (about 60);
     - implicit built-in conversions at a written type are written out, about 95;
@@ -60,7 +53,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - A track naming an engine property that ClassDB does not list is refused, as `current` of AudioListener2D (spec §7.7). The engine takes such a name through `_set`. The check could ask an instance of the class for its properties.
 - `find_key()` of `Dictionary[T?, V]` for an object `T`. The engine gives null for a missing key and for a None key.
 - Scenes used as roots that the checks do not know as such (spec §7.2, §7.3, §7.5):
-  - autoloads that are scenes, and the paths that `change_scene_to_file()` and a MultiplayerSpawner name. The spec does not list them;
+  - autoloads that are scenes, and the paths that `change_scene_to_file()` and a MultiplayerSpawner name. The spec does not list them. Such a scene counts as referenced by nothing, so it may lack a node that another scene has without an error;
   - for the node paths of a script, all but the main scene. The script check does not ask how a scene is used (architecture §6.4). So a scene also inherited may lack a node without an error, which the run-time check catches.
 - The root of a scene that only GDScript uses as a root (spec §7.5). Is it a compile error when it lacks a must-assign export? GDScript can assign one after `instantiate()`. Now only the check at ready looks.
 - Another file reading a type from a `preload` constant (spec §7.4). The check of another file reads no resources, so `Visuals.STYLE` of `pub const STYLE := preload("res://style.tres")` is a compile error there, asking for the type to be written. The declaring file's declarations should take the resource's type instead, as a subclass already reads its base's declarations with the resources. deck_builder_tutorial reads three such constants in four places, as `card_ui.BASE_STYLEBOX`. A struct field and a parameter written `style := preload(...)` go the same way.
@@ -89,6 +82,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - Messages name an inner class by its path, as `res://a.pet::Plain`, where the script writes `A.Plain`.
 - GDScript can pass an `async func() -> String` where `func() -> Task[int]` is expected. `.call()` then reports the mismatch only at the `await`, while `callv()` refuses at once. Read from the code, not run.
 - `call()` by a name that is not pub fails without naming the method or the cause. It only says that calling `call()` failed.
+- A call of a built-in constructor with a Variant parameter makes bytecode that the verifier refuses ("a constructor takes a value the engine has no layout for", `src/bytecode/verify.cpp`). Such are the typed `Array` and `Dictionary` constructors, as `Array(a, TYPE_INT, &"", null)`, whose script parameters are Variants. Corpus v2's GDScript calls them 120 times, 4 outside `addons/` (DOGWALK, SmartShape2D, tps-demo).
 - Double-precision builds of the engine (`precision=double`), whose constants spec §4.5 provides for. The bytecode lays out built-in values at their sizes in standard builds. So initialization and loading refuse such builds (`check_value_sizes()`). The 0.1 release notes promise them before 1.0.
   - With them, the format id must cover the value sizes. It is computed when SConstruct runs, before `gen/` exists.
 - Ordering of arrays of engine types as spec §5.2 says. It differs from the engine's operators only with NaN, so it waits for the open question on NaN.
@@ -155,7 +149,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 - The hint of spec §6.5 on an exported property whose setter syncs a node. Its default value never passes the setter, so `_ready` should sync it once.
 - The warnings of spec §7.2, §7.5 and §7.6:
   - a literal `get_node_or_null` path that no scene has;
-  - a scene that nothing references lacking a node or a value for a must-assign export. A lacking node is now an error, as for a scene used as a root (Language);
+  - a scene that nothing references lacking a node that another scene has, or a value for a must-assign export. Neither gives a diagnostic now. The scene checks pass on no warnings: `Analysis::check_scene` checks without them, and the build, the editor and LSP sessions show only its errors;
   - writes to a resource known to be shared.
 - The error explaining why a GDScript file cannot extend a class of this language (spec §11.2).
 - A quick fix adding the constructor for the other implicit conversions of GDScript that this language drops, as `Vector2i(v)` for a Vector2 (spec §3.14). An Array into a packed array and a float into an int have one.
@@ -182,6 +176,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
   - Types inferred over the whole project and written down. Parameters, returns, members, locals, signal parameters and the elements of empty containers are typed, from code and from scenes. Left:
     - the calls from GDScript files outside the set, whose untyped arguments make a type's evidence incomplete;
     - an error of the candidate check at the range of another that is about a declaration elsewhere, as a value from a method not yet `pub` that does not fit (architecture §6.6). It withdraws nothing now. Taken as any other error, it would withdraw tanks-of-freedom-ii's `maps` and `online`, written `:= {}` and assigned what `read_json_from_file()` gives (`scripts/services/map_manager.gd:18, 21, 61-62`). Those are types a person would write, so it stays until a rule tells such errors apart.
+    - an exported `PackedScene` whose stored scenes have roots of a class that stays GDScript but cannot be read, as starship-olympics' `Alien.gd` in a `@tool` tree. The inference writes `PackedScene[Alien]`, the check refuses its uses, and the withdrawal leaves `PackedScene`, an error of its own. That is 6 exports and about 20 errors there since the scene check types such roots by their class, where it wrote their engine class before. Withdrawing to the class's engine base would keep a root;
     - `resize()` on an array that the tool types, as `Array[int]`. GDScript fills the new elements with null, the typed array with 0, and the inference counts no inflow of null there. Whether it should is open: a variable's implicit null does not count (architecture §6.6).
   - The rewrites that the survey showed. Left: a property written on an `Object?` keeps its error without `.unwrap()` (architecture §6.6). That fix tries the write unwrapped, which checks only once `set()` is written. None of the three games has one.
     - A class with a method named as one of `T?`'s, as `unwrap`, `expect`, `map`, `filter` or `or`. Once the tool writes a value of the class as `T?`, a call of that method binds to the method of `T?` without an error. Such a call needs `.unwrap()` before it. Count these method names in the corpus first.

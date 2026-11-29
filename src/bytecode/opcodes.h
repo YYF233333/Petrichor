@@ -54,7 +54,7 @@ namespace petrichor::bytecode {
 	X(CONST_STRING, "dI", "s.") \
 	X(CONST_VALUE, "RdI", "tlk") /* type, dst, constant */ \
 	X(INIT_CONSTANT, "SIA", "t.l") /* type, constant, src: in a constants function, the value of a constant the engine computes, frozen (spec §4.5) */ \
-	X(LOAD_RESOURCE, "RDI", "tl.") /* type, dst, path (a String constant): preload(), a resource that is no longer of the type a program error */ \
+	X(LOAD_RESOURCE, "RDI", "tl.") /* type, dst, path (a String constant): what preload() loads in a constants function, or where it is evaluated the script of a class of another language named globally (spec §11.1), kept by the class once loaded; a resource that is no longer of the type a program error */ \
 	X(MOVE_8, "dA", "") \
 	X(MOVE_STRING, "dA", "ss") \
 	X(MOVE_VALUE, "RdA", "tll") /* type, dst, src */ \

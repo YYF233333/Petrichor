@@ -97,6 +97,21 @@ std::string instanced_script(const Ref<SceneState> &p_state, int32_t p_index) {
 	return script ? *script : instanced_script(instance->get_state(), 0);
 }
 
+// Whether a node is marked unique: as the scene stores it, or as the root of
+// the scene it instances is, through instances of instances. The engine
+// names an instance before it sets its owner, with which a node marked
+// unique registers (scene/resources/packed_scene.cpp:556-573,
+// scene/main/node.cpp:2234-2246, 2271-2291; ed1daf0).
+bool marked_unique(const Ref<SceneState> &p_state, int32_t p_index) {
+	bool given = false;
+	const Variant unique = node_property(p_state, p_index, "unique_name_in_owner", &given);
+	if (given) {
+		return unique;
+	}
+	const Ref<PackedScene> instance = p_state->get_node_instance(p_index);
+	return instance.is_valid() && instance->get_state().is_valid() && instance->get_state()->get_node_count() > 0 && marked_unique(instance->get_state(), 0);
+}
+
 // The type of a typed container's elements or keys, as a value's.
 compiler::SceneValue typing(int64_t p_builtin, const StringName &p_class, const Variant &p_script) {
 	compiler::SceneValue typed;
@@ -477,7 +492,7 @@ compiler::Scene read_scene(const String &p_path, const Ref<PackedScene> &p_scene
 		// A node of an instanced scene that this scene only changes has the
 		// instance's root as its owner, and its unique name is that root's
 		// (scene/resources/packed_scene.cpp:567-573, 1888-1894; ed1daf0).
-		node.unique = (node.is_instance || !state->get_node_type(i).is_empty()) && bool(node_property(state, i, "unique_name_in_owner"));
+		node.unique = (node.is_instance || !state->get_node_type(i).is_empty()) && marked_unique(state, i);
 		if (node.is_instance && !script) {
 			node.instance_script = instanced_script(state, i);
 		}

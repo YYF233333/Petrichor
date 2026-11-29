@@ -119,6 +119,11 @@ public:
 	// The constants the waiting function writes, which hold containers of a
 	// class of this file (spec §7.6).
 	std::vector<uint32_t> waiting;
+	// What LOAD_RESOURCE loaded, by the constant of its path, which the class
+	// keeps: so the script of a class of another language, loaded where it is
+	// evaluated, is the same each time (spec §11.1).
+	mutable std::mutex loading;
+	mutable godot::HashMap<uint32_t, godot::Variant> loaded;
 	mutable std::once_flag finished;
 	std::vector<godot::StringName> engine_methods;
 	std::vector<godot::StringName> engine_static_classes; // Empty for a method called on an object.
@@ -217,7 +222,8 @@ public:
 	// `p_previous`, an image of the same class with the same declarations.
 	void adopt_statics(const ClassImage &p_previous) const;
 	// Its static variables and constants, and its inner classes', back to
-	// their defaults: what may hold the script, and what it preloads.
+	// their defaults, and what it loaded let go: what may hold the script,
+	// and what it preloads or loads.
 	void clear_values() const;
 
 	// Whether the two differ only in function bodies, so that instances of

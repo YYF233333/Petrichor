@@ -395,6 +395,13 @@ class Checker : public ClassRelation, private CheckContext {
 		return Type::script_class(p_foreign.name.empty() ? file_name(p_path) : p_foreign.name, p_path, p_foreign.native);
 	}
 
+	// What a value going to a written type is checked against: Variant once
+	// the type failed, whose error is reported, so that the value reports
+	// nothing the type would have settled, as an empty literal's type.
+	static Type written_target(bool p_written, const Type &p_type) {
+		return p_written && p_type.is_error() ? Type::of(TypeKind::Variant) : p_type;
+	}
+
 	// Whether an object can be both: `is` and `as` between them are not always false.
 	bool related(const Type &p_a, const Type &p_b) const {
 		return is_a(p_a, p_b) || is_a(p_b, p_a) || p_a.is_interface || p_b.is_interface;
