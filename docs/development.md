@@ -122,13 +122,14 @@ Windows 下使用 SCons 与 MSVC 构建，产物输出在 `tests/engine/project/
 ## 发布包
 
 - **版本号**：唯一来源是仓库根目录的 `VERSION`。构建把它编进 `pet --version`，CI 打插件包、演示包和 VS Code 扩展时也读它。准备新版本时只改这一处。
-- **打包**：运行 `python tools/package.py <库目录> <版本> <输出目录>`。
-  - `<库目录>` 可直接传入 `gh run download` 拉下的 CI 产物目录，库文件嵌套在任意层级都行。
-  - 默认只要缺少任一平台库就会失败；本地只有本机库时加上 `--allow-missing`。
+- **打包**：运行 `python tools/package.py <库目录> <版本> <输出目录>`。每个小版本的构建各出一个插件包 `petrichor-<版本>-godot-4.<m>-addon.zip`，其 `.gdextension` 的 `compatibility_minimum` 是该小版本。演示包 `petrichor-<版本>-demo.zip` 带默认构建的插件。
+  - `<库目录>` 可直接传入 `gh run download` 拉下的 CI 产物目录，库文件嵌套在任意层级都行。旧版本的构建放在名为 `godot-4.<m>` 的目录里（同 `build/` 下的布局），或 CI 产物 `petrichor-4.<m>-*` 里；不在这类目录里的算默认构建。
+  - 默认只要某个构建缺少任一平台库就会失败；本地只有本机库时加上 `--allow-missing`。
   - 传入 `--godot <编辑器>` 可顺便格式化演示包里的 `.pet` 文件（要求 `<库目录>` 中包含本机 editor 库）。仓库里的 `tests/engine/fps/` 保持迁移留下的格式，因为 fps 测试组会验证格式化结果；编辑器格式化时会导入项目并生成 `.uid` 文件，打包脚本只取改动后的 `.pet` 文件。
-- **验收**：运行 `python tests/acceptance/run.py <官方编辑器> <模板目录> <插件包> [<演示包>]`。
-  - 导出模板取自官方 `Godot_v4.7.2-stable_export_templates.tpz`（本质是 zip，只需解压当前平台的模板）。
+- **验收**：运行 `python tests/acceptance/run.py <官方编辑器> <模板目录> <插件包> [<演示包>]`，编辑器和模板取插件包对应的小版本。
+  - 导出模板取自该版本官方的 `Godot_v<版本>-stable_export_templates.tpz`（本质是 zip，只需解压当前平台的模板）。
   - 验收脚本会把模板直接写进导出预设的 `custom_template`，不会改动编辑器的数据目录。
+- **CI**：默认构建和 4.4 到 4.6 的构建各在三个平台上编三种目标。4.7.2 和下一版的预发布版在三个平台上跑引擎测试；4.4 到 4.6 各取最新补丁版，只在 Linux 上跑引擎测试和各自插件包的验收。编译器测试只用默认构建的表。版本号在 `ci.yml` 中各只写一处，其余作业经 YAML 锚点引用。
 
 ## VS Code 扩展
 
