@@ -54,10 +54,11 @@ std::string Checker::shown_path(const std::string &p_path) {
 // The nodes of a scene as the engine builds it (spec §7.1): its own, with
 // the nodes of each scene it instances under the instance, whose root owns
 // them, and the changes it stores for those
-// (scene/resources/packed_scene.cpp:282-300, 567-573; ed1daf0).
+// (scene/resources/packed_scene.cpp:282-300, 567-573; ed1daf0). One for the
+// pass, alike from the scene or its structure.
 const std::vector<Checker::ViewNode> &Checker::view_of(const Scene &p_scene, int p_depth) {
-	const auto known = views.find(p_scene.path);
-	if (known != views.end()) {
+	const auto known = classes.views.find(p_scene.path);
+	if (known != classes.views.end()) {
 		return known->second;
 	}
 	std::vector<ViewNode> nodes;
@@ -66,6 +67,7 @@ const std::vector<Checker::ViewNode> &Checker::view_of(const Scene &p_scene, int
 			continue; // A change of an instanced scene's node, applied below.
 		}
 		nodes.push_back({ node.path, node, p_scene.path, node.path == "." ? std::string() : std::string(".") });
+		nodes.back().node.properties.clear();
 		// A scene cannot instance itself; the depth stops a project that says so.
 		const std::optional<Scene> inner = node.instance.empty() || p_depth > 32 ? std::nullopt : classes.scene_structure(node.instance);
 		for (const ViewNode &each : inner ? view_of(*inner, p_depth + 1) : std::vector<ViewNode>()) {
@@ -81,7 +83,7 @@ const std::vector<Checker::ViewNode> &Checker::view_of(const Scene &p_scene, int
 			changed->node.instance_script.clear();
 		}
 	}
-	return views.emplace(p_scene.path, std::move(nodes)).first->second;
+	return classes.views.emplace(p_scene.path, std::move(nodes)).first->second;
 }
 
 const Checker::ViewNode *Checker::view_node(const Scene &p_scene, const std::function<bool(const ViewNode &)> &p_is) {
@@ -403,7 +405,7 @@ void Checker::record_walk(const Expr &p_get_node, const NodeWalk &p_walk) {
 	if (!node_paths || range.last >= cls.source->tokens.size()) {
 		return;
 	}
-	const std::vector<ViewNode> &view = views.at(p_walk.scene);
+	const std::vector<ViewNode> &view = classes.views.at(p_walk.scene);
 	const auto walked = [&](const ViewNode *p_node) {
 		NodePathWalk::Node made{ p_node->path, {} };
 		while (p_node) {

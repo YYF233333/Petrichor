@@ -26,6 +26,17 @@ uint64_t declaration_hash(const std::optional<std::string> &p_source);
 class ScriptClasses;
 struct Inflows;
 
+// A node of a scene as the engine builds the scene (spec §7.1), with those
+// of the scenes it instances.
+struct ViewNode {
+	std::string path; // From the root of the scene built.
+	// As the scene that stores it has it, with the changes of the scenes that
+	// instance that one; without the values it stores, as in the structure.
+	SceneNode node;
+	std::string scene; // The scene that stores it.
+	std::string owner; // The path of its owner; "" for the root.
+};
+
 // The file of a path that a script at `p_from` writes: from its directory
 // when relative, the file of a uid.
 std::string file_at(const std::string &p_path, const std::string &p_from, const ProjectApi &p_project);
@@ -158,6 +169,9 @@ public:
 	ScriptClasses &operator=(const ScriptClasses &) = delete;
 
 	Inflows *inflows = nullptr; // For the checks of declarations (CompileOptions::inflows).
+	// The views of scenes that the checks build (Checker::view_of()), by the
+	// scenes' paths.
+	std::map<std::string, std::vector<ViewNode>> views;
 
 	// The class that `p_decl` at `p_path` extends, of this language or
 	// another: by its path, by a global class_name, or, for an inner class,

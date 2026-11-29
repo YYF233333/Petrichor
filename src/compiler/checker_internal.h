@@ -186,15 +186,7 @@ class Checker : public ClassRelation, private CheckContext {
 	std::vector<Diagnostic> &errors;
 	ScriptClasses &classes; // The project's other scripts of this language.
 	std::vector<Scene> scenes; // The scenes that use this script, or the one whose check this is.
-	// A node of a scene as the engine builds the scene (spec §7.1), with those
-	// of the scenes it instances.
-	struct ViewNode {
-		std::string path; // From the root of the scene built.
-		SceneNode node; // As the scene that stores it has it, with the changes of the scenes that instance that one.
-		std::string scene; // The scene that stores it.
-		std::string owner; // The path of its owner; "" for the root.
-	};
-	std::map<std::string, std::vector<ViewNode>> views; // view_of(), by the scene's path.
+	using ViewNode = compiler::ViewNode;
 	std::map<std::string, std::vector<std::string>> loaded_files; // loaded_with(), as found.
 	std::vector<Reference> *references; // Recorded for this file only.
 	std::vector<NodePathWalk> *node_paths; // Likewise.
