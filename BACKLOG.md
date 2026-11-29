@@ -20,7 +20,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
   - rewrites with a determined meaning, from reading samples of `other`, `rule` and `signature` (11-29):
-    - `x as T` of a built-in `T` becomes `T(x)`, except typed containers and this language's enums. 222 of 254;
     - an untyped `const` container gets `: Array` or `: Dictionary` (about 340), and so does a parameter defaulting to `[]` or `{}` (about 60);
     - implicit built-in conversions at a written type are written out, about 95;
     - `x == null` on a built-in value, `d.get(k) is T` as `d.get(k, null) is T`, a float index as `int(x)`, `$X` guarded by `has_node()` as `get_node_or_null()`, and `Callable(obj, "m")` as `obj.m`;

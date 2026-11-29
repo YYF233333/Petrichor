@@ -1278,7 +1278,11 @@ Type Checker::check_cast(Expr &r_expr, const Type &p_expected) {
 			return set(r_expr, to);
 		}
 		if (!literal) {
-			fix(kept_cast_fix(r_expr, from, to, p_expected));
+			if (std::optional<Fix> kept = kept_cast_fix(r_expr, from, to, p_expected)) {
+				fix(std::move(kept));
+			} else if (fix_construct(r_expr, from, to)) {
+				return set(r_expr, to);
+			}
 		}
 		return r_expr.type;
 	}
@@ -1300,6 +1304,30 @@ Type Checker::check_cast(Expr &r_expr, const Type &p_expected) {
 	Type result = to;
 	result.nullable = from.nullable || !is_a(from, to);
 	return set(r_expr, result);
+}
+
+// T(x) for `x as T` of a built-in T, which GDScript constructs from x, and
+// stops on a value it cannot construct it from
+// (modules/gdscript/gdscript_byte_codegen.cpp:1041-1048,
+// modules/gdscript/gdscript_vm.cpp:1627-1650; ed1daf0); then the strict
+// T.try_from(x) (spec §5.3). A value type, a packed array, an untyped Array
+// or Dictionary, or an enum of the engine, which keeps any int; not a typed
+// container nor this language's enum, whose conversions check more, nor of an
+// object, which no built-in type is constructed from.
+bool Checker::fix_construct(const Expr &p_cast, const Type &p_from, const Type &p_to) {
+	if (p_from.kind == TypeKind::Object) {
+		return false;
+	}
+	const bool engine_enum = p_to.kind == TypeKind::Enum && p_to.values && p_to.values->is_engine;
+	const bool value = p_to.kind == TypeKind::Bool || p_to.kind == TypeKind::Int || p_to.kind == TypeKind::Float || p_to.kind == TypeKind::String;
+	if (!engine_enum && !value && !(p_to.kind == TypeKind::Builtin && !is_typed_container(p_to))) {
+		return false;
+	}
+	const std::string type = engine_enum ? enum_spelling(p_to) : cls.source->text_of(p_cast.cast_type.range);
+	const std::string from = cls.source->text_of(p_cast.left->range);
+	fix({ { p_cast.range, type + "(" + from + ")" } }, FixKind::Construct);
+	fix({ { p_cast.range, type + ".try_from(" + from + ")" } }, FixKind::TryFrom);
+	return true;
 }
 
 // The value itself for `x as T` to a type not a class, which GDScript

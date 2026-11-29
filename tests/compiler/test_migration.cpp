@@ -1180,3 +1180,14 @@ TEST_CASE("a key read or written with a dot on a Dictionary is indexed by its na
 	REQUIRE(migration.errors.size() == 1);
 	CHECK(contains(migration.errors[0].message, "Cannot use \"*\" on a Variant."));
 }
+
+// From _original_client's projectile.gd:36, 42 (corpus v2).
+TEST_CASE("x as T of a built-in T becomes T(x), which constructs it as GDScript does, and a typed container stays an error") {
+	FakeProject project;
+	project.add_script("res://p.gd", "extends Node\n\n\nfunc spawn(projectile_config: Dictionary) -> void:\n\tvar caster_path := projectile_config[\"caster_entity_name\"] as String\n\tvar spawn_offset = projectile_config[\"spawn_offset\"] as Vector3\n\tvar items = projectile_config[\"items\"] as Array[int]\n\tprint(caster_path, spawn_offset, items)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://p.gd" }, 10);
+	CHECK(migration.texts.at("res://p.pet") == "extends Node\n\n\nfunc spawn(projectile_config: Dictionary) -> void:\n\tvar caster_path := String(projectile_config[\"caster_entity_name\"])\n\tvar spawn_offset = Vector3(projectile_config[\"spawn_offset\"])\n\tvar items = projectile_config[\"items\"] as Array[int]\n\tprint(caster_path, spawn_offset, items)\n");
+	CHECK(migration.fixes.at(compiler::FixKind::Construct) == 2);
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(contains(migration.errors[0].message, "as only converts objects; convert to Array[int]"));
+}

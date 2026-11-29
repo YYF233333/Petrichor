@@ -53,6 +53,7 @@ enum class FixKind {
 	OwnClass, // Class.new() for a bare new() where GDScript calls it on the class.
 	Enum, // E(x) of an int where E is expected that keeps it as it is: of the engine, which is open, or one of E's values.
 	KeyIndex, // d[&"key"] for d.key of a Dictionary, whose key GDScript's dot names.
+	Construct, // T(x) for `x as T` of a built-in T, which GDScript constructs.
 	// The ones offered for the user to choose.
 	FloatResult, // float arguments where the result's type or value then changes.
 	Unwrap,
@@ -74,6 +75,7 @@ enum class FixKind {
 	CheckedEnum, // E(x) of another int where this language's enum E is expected, which checks that it is one of the values.
 	Owner, // @owner(T) for a member of `owner` that the class of the owners the scenes give has.
 	Flatten, // .flatten() of a T?? where a T? goes, as GDScript's one null stands for both levels.
+	TryFrom, // T.try_from(x) for `x as T` of a built-in T, which checks more than GDScript.
 };
 
 // What fixing all of a kind in a file is called: "Fix all '…' in file".
@@ -98,6 +100,7 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ true, "Write the class before new()" },
 	{ true, "Convert to the enum" },
 	{ true, "Index the key" },
+	{ true, "Convert with T(x)" },
 	{ false, "Write the int arguments as float" },
 	{ false, "Write .unwrap()" },
 	{ false, "Make the type T?" },
@@ -118,8 +121,9 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ false, "Convert to the enum, which checks it" },
 	{ false, "Declare the owner's class" },
 	{ false, "Write .flatten()" },
+	{ false, "Convert strictly with try_from()" },
 };
-static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::Flatten) + 1);
+static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::TryFrom) + 1);
 
 // A quick fix of a diagnostic, named by `title`.
 struct Fix {
