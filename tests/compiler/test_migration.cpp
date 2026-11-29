@@ -1151,7 +1151,9 @@ TEST_CASE("a T?? that GDScript gives flows in as a T?, written with .flatten()")
 TEST_CASE("a slot that int and float have joined in keeps trying Variant, so the rounds settle") {
 	FakeProject project;
 	project.add_script("res://hud.gd", "extends Node\n\nvar bonus = 0\n\n\nfunc _add_score(subtractFrom, delta):\n\tvar points = floor(delta / (1.0 / 60.0)) * 100\n\tif (points > subtractFrom):\n\t\tpoints = subtractFrom\n\tsubtractFrom -= points\n\treturn subtractFrom\n\n\nfunc _process(delta):\n\tbonus = _add_score(bonus, delta)\n");
-	CHECK(compiler::migrate(fake_engine(), project, { "res://hud.gd" }, 10).types_settled);
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://hud.gd" }, 10);
+	CHECK(migration.types_settled);
+	CHECK(std::any_of(migration.notes.begin(), migration.notes.end(), [](const compiler::Diagnostic &p_note) { return p_note.message.rfind("\"subtractFrom\" is left without a type: int and float flow into it, which a use tells apart.", 0) == 0; }));
 }
 
 TEST_CASE("the inference and the loop of fixes stop after their rounds") {

@@ -11,6 +11,8 @@
 
 #include <godot_cpp/classes/editor_plugin_registration.hpp>
 #include <godot_cpp/classes/gd_extension_manager.hpp>
+#include <godot_cpp/classes/os.hpp>
+#include <godot_cpp/classes/project_settings.hpp>
 #endif
 
 #include <gdextension_interface.h>
@@ -79,6 +81,24 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 		GDREGISTER_INTERNAL_CLASS(PetEditorPlugin);
 		EditorPlugins::add_by_type<PetEditorPlugin>();
 		connect_extension_signals(true);
+		// No one sees the log of an editor that pet runs headless, as only pet
+		// passes these arguments. Past the 10,000 lines
+		// it keeps, it drops the first for each new one, walking all the others
+		// (editor/editor_log.cpp:466-467, scene/gui/rich_text_label.cpp:4685-4734;
+		// ed1daf0): some 14 ms an engine error. The log reads the limit, which a
+		// project's override gives before the user's, as the editor makes it
+		// (editor/settings/editor_settings.cpp:1576-1577), and the plugin takes
+		// the override away as it starts (PetEditorPlugin::_enter_tree()).
+		// Before 4.5 the editor reads no override.
+		if (!ProjectSettings::get_singleton()->has_setting(PetEditorPlugin::LOG_LINES)) {
+			for (const String &arg : OS::get_singleton()->get_cmdline_user_args()) {
+				if (arg.begins_with("--petrichor-")) {
+					ProjectSettings::get_singleton()->set_setting(PetEditorPlugin::LOG_LINES, 100);
+					PetEditorPlugin::log_lines_given = true;
+					break;
+				}
+			}
+		}
 	}
 #endif
 }
