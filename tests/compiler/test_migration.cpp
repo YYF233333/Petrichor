@@ -343,6 +343,33 @@ TEST_CASE("an export written PackedScene takes the class of the roots of the sce
 	CHECK(migration.errors.empty());
 }
 
+// starship-olympics' Parade.alien_scene (actors/environments/Parade.gd:4,
+// 31-37; Parade.tscn), whose scene's root has Alien.gd, a GDScript class left
+// out with the @tool tree of its base, whose members cannot be read; a
+// TileMap and a RigidBody2D there.
+TEST_CASE("an export written PackedScene takes the engine class of its scenes' roots, where their class's PackedScene[T] does not check") {
+	FakeProject project;
+	project.add_script("res://parade.gd", "class_name Parade\nextends Node2D\n@export var alien_scene: PackedScene\n\n\nfunc spawn() -> void:\n\tvar alien = alien_scene.instantiate()\n\talien.position = position\n\tadd_child(alien)\n", "Parade");
+	project.sources["res://alien.gd"] = "extends Node2D\nclass_name Alien\n\n\nfunc set_dive_speed(speed):\n\tpass\n";
+	project.global_classes["Alien"] = "res://alien.gd";
+	project.foreign["res://alien.gd"].native = "Node2D";
+	project.unloadable.insert("res://alien.gd");
+	compiler::Scene alien;
+	alien.path = "res://alien.tscn";
+	alien.nodes = { { ".", "Node2D", "res://alien.gd" } };
+	compiler::SceneValue stored{ "Object", "PackedScene" };
+	stored.path = alien.path;
+	compiler::Scene parade;
+	parade.path = "res://parade.tscn";
+	parade.nodes = { { ".", "Node2D", "res://parade.gd" } };
+	parade.nodes[0].properties = { { "alien_scene", stored } };
+	project.scenes = { alien, parade };
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://parade.gd" }, 10);
+	CHECK(migration.texts.at("res://parade.pet") == "class_name Parade\nextends Node2D\n@export var alien_scene: PackedScene[Node2D]\n\n\nfunc spawn() -> void:\n\tvar alien = alien_scene.instantiate()\n\talien.position = position\n\tadd_child(alien)\n");
+	CHECK(migration.errors.empty());
+	CHECK(std::any_of(migration.notes.begin(), migration.notes.end(), [](const compiler::Diagnostic &p_note) { return p_note.message == "\"alien_scene\" is written PackedScene[Node2D], the engine class of the roots of its scenes, as PackedScene[Alien] does not check."; }));
+}
+
 // Starter-Kit-FPS's Weapon.model (scripts/weapon.gd:5, weapons/blaster.tres,
 // objects/player.gd:259-262), a scene that an importer makes of a model.
 TEST_CASE("an export written PackedScene takes the root of an imported scene stored for it") {

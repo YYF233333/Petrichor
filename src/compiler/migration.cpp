@@ -1601,6 +1601,25 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 		const auto found = inflows.wide.find(p_slot);
 		return found != inflows.wide.end() && !found->second.type.is_error() ? &found->second : nullptr;
 	};
+	// A declaration written PackedScene whose PackedScene[T] does not check,
+	// with T a script's class, takes once the engine class that T extends,
+	// which each root of its scenes has and instantiate() gives (spec §7.4),
+	// as when T is a class of another language whose members cannot be read.
+	// By the slot, with the type it tried.
+	std::map<Inflows::Key, Type> lowered;
+	const auto lower = [&](const Inflows::Key &p_slot) {
+		const Type type = tried.at(p_slot);
+		const bool scene = type.kind == TypeKind::Object && type.name == "PackedScene" && type.args.size() == 1;
+		if (!wide(p_slot) || !scene || type.args[0].script.empty() || type.args[0].engine_class().empty() || !lowered.emplace(p_slot, type).second) {
+			return false;
+		}
+		Type engine = Type::scene(Type::object(type.args[0].engine_class()));
+		engine.nullable = type.nullable;
+		written[p_slot] = spelled(engine, p_slot.first);
+		aliased_in.erase(p_slot); // An engine class has its name.
+		tried[p_slot] = engine;
+		return true;
+	};
 	for (const Inflows::Slot &slot : slots) {
 		const auto found = tried.find(slot.key);
 		// A class written stays unless a subclass of it was found, and an int
@@ -1774,7 +1793,9 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 		}
 		bool withdrew = false;
 		for (const Inflows::Key &slot : refused) {
-			if (written.erase(slot) > 0) {
+			if (written.count(slot) && lower(slot)) {
+				withdrew = true;
+			} else if (written.erase(slot) > 0) {
 				// None when it tried what GDScript has, as no type fit its values.
 				refusals[slot] = tried.at(slot) == without(slots[size_t(inflows.found.at(slot))]) ? std::string() : tried.at(slot).to_string() + " does not check";
 				withdrew = true;
@@ -1823,6 +1844,9 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 		}
 		if (!written.count(slot.key)) {
 			continue;
+		}
+		if (const auto was = lowered.find(slot.key); was != lowered.end()) {
+			note(slot.key, "\"" + slot.name + "\" is written " + written.at(slot.key) + ", the engine class of the roots of its scenes, as " + was->second.to_string() + " does not check.");
 		}
 		std::vector<std::string> rests;
 		if (!by_name.empty()) {
