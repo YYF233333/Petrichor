@@ -52,6 +52,10 @@ enum class FixKind {
 	LiteralCast, // A literal for one cast to the container type its place expects.
 	OwnClass, // Class.new() for a bare new() where GDScript calls it on the class.
 	Enum, // E(x) of an int where E is expected that keeps it as it is: of the engine, which is open, or one of E's values.
+	KeyIndex, // d[&"key"] for d.key of a Dictionary, whose key GDScript's dot names.
+	Construct, // T(x) for `x as T` of a built-in T, which GDScript constructs.
+	NeverNone, // false for x == None of a built-in value, and true for !=, as GDScript's comparison with null gives.
+	GetNull, // d.get(k, null) for d.get(k) whose value `is` tests, as GDScript's get() gives null.
 	// The ones offered for the user to choose.
 	FloatResult, // float arguments where the result's type or value then changes.
 	Unwrap,
@@ -73,6 +77,10 @@ enum class FixKind {
 	CheckedEnum, // E(x) of another int where this language's enum E is expected, which checks that it is one of the values.
 	Owner, // @owner(T) for a member of `owner` that the class of the owners the scenes give has.
 	Flatten, // .flatten() of a T?? where a T? goes, as GDScript's one null stands for both levels.
+	TryFrom, // T.try_from(x) for `x as T` of a built-in T, which checks more than GDScript.
+	Conversion, // T(x) of a built-in value where a T is written, which GDScript converts it to.
+	GuardedNode, // GetNodeOrNull where an `if` tests has_node() of the path, as GDScript then has the node.
+	RuntimeLoad, // load() for a preload that closes a cycle, where it runs after the class loads.
 };
 
 // What fixing all of a kind in a file is called: "Fix all '…' in file".
@@ -96,6 +104,10 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ true, "Write the literal without as" },
 	{ true, "Write the class before new()" },
 	{ true, "Convert to the enum" },
+	{ true, "Index the key" },
+	{ true, "Convert with T(x)" },
+	{ true, "Write what the test of None gives" },
+	{ true, "Write get(k, null)" },
 	{ false, "Write the int arguments as float" },
 	{ false, "Write .unwrap()" },
 	{ false, "Make the type T?" },
@@ -116,8 +128,12 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ false, "Convert to the enum, which checks it" },
 	{ false, "Declare the owner's class" },
 	{ false, "Write .flatten()" },
+	{ false, "Convert strictly with try_from()" },
+	{ false, "Convert as GDScript does" },
+	{ false, "Write get_node_or_null() under has_node()" },
+	{ false, "Load it where it is used" },
 };
-static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::Flatten) + 1);
+static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::RuntimeLoad) + 1);
 
 // A quick fix of a diagnostic, named by `title`.
 struct Fix {
@@ -131,9 +147,9 @@ struct Fix {
 
 	bool automatic() const { return FIX_KINDS[size_t(kind)].automatic; }
 	// Whether the check goes on as if it were applied and a migration applies
-	// it: an automatic one, or int(x), as GDScript converts there (architecture
-	// §2.1).
-	bool assumed() const { return automatic() || kind == FixKind::IntConversion; }
+	// it: an automatic one, or int(x) and T(x) of another built-in value, as
+	// GDScript converts there (architecture §2.1).
+	bool assumed() const { return automatic() || kind == FixKind::IntConversion || kind == FixKind::Conversion; }
 };
 
 // A compile error, a warning or a hint (spec §1.4), over a byte range of the

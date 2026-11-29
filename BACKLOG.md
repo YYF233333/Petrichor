@@ -18,15 +18,10 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - defects: the five timeouts and the slow steps (Performance);
   - rewrites with a determined meaning that the tool does not make yet:
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
-    - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. `d.key` becomes `d[&"key"]`, the same for reads, writes and missing keys: GDScript's dot inserts a StringName key (`core/variant/variant_setget.cpp:259-261, 290-296`, `ed1daf0`). Only where `key` is no member of `Dictionary` and the receiver is no staying class's enum;
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
   - rewrites with a determined meaning, from reading samples of `other`, `rule` and `signature` (11-29):
-    - `x as T` of a built-in `T` becomes `T(x)`, except typed containers and this language's enums. 222 of 254;
-    - an untyped `const` container gets `: Array` or `: Dictionary` (about 340), and so does a parameter defaulting to `[]` or `{}` (about 60);
-    - implicit built-in conversions at a written type are written out, about 95;
-    - `x == null` on a built-in value, `d.get(k) is T` as `d.get(k, null) is T`, a float index as `int(x)`, `$X` guarded by `has_node()` as `get_node_or_null()`, and `Callable(obj, "m")` as `obj.m`;
+    - a `Callable` declaration that holds `Callable(obj, "m")`, narrowed to the function type;
     - a signal declared without parameters takes those of its emits, when every emit is seen and passes the same number. About 78% of 278 arity errors at `emit`;
-    - a `preload` that closes a cycle in an instance initializer or a function body becomes `load()`. 3;
   - left as errors for a person, from the same reading:
     - a stored value that GDScript converts as it sets it (11). The tool would have to write it into the scene or resource;
     - a signal's written parameters that every emit contradicts. More often than not that is a defect of the original.
@@ -116,9 +111,9 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
   - Candidates: rounds until no fix applies, as `migrate()` runs them; or the item listed only when a round applies two.
 - An icon for `.pet` scripts, plus a standalone mark and an organization avatar before 0.9. The release notes of 0.1 ask reviewers what the script icon should be.
 - The dialog that creates a script shows "No suitable template.", as this language has no templates. The script is created all the same.
-- A fresh clone's first headless editor run with this extension ends with the engine's crash code, 0xC0000005 (godot#111048, fixed by the unmerged PR #123658). `pet` imports a fresh clone first and ignores that code.
-  - On an empty project with the 0.3.0 addon, the first `--headless --import` crashed in 3 runs of 3, and exited 0 in 3 of 3 without the addon (official 4.7.2, 11-29).
-  - A fresh copy's first `--export-release` writes a game that runs, and then ends with the same code, in 3 runs of 3 (official 4.7.2, 11-29). The guide says to import once first and ignore that run's code.
+- A headless editor that exits right after its work can crash as it exits, 0xC0000005 on Windows (godot#111048, fixed by the unmerged PR #123658). It meets a fresh copy's first run, which loads this extension in its first scan, and the first run after another build wrote the documentation cache. `pet` ignores the code of its first import and reads the command's whole result. Once the engine has the PR, check the runners' imports again.
+  - Fresh copies of the acceptance project with this branch, official 4.7.2, 11-30: the first `--import` crashed in 3 runs of 3, and the first `--export-release` wrote the game and crashed in 2 of 3. With `--frame-delay 800` the imports exited 0 in 2 of 2.
+  - After the .NET editor wrote the cache, a run as `pet` starts it on an imported project crashed in 3 of 3, and so did an `--import` of an imported project without the addon. With their own build's cache, both exited 0 in 2 of 2.
 - On Windows, `--petrichor-build` cannot copy the extension's library while an editor has the same project open. Each editor process loads a copy named `~<library>`, which the open editor holds (`platform/windows/os_windows.cpp:488-504`, `core/extension/gdextension_library_loader.cpp:196`, `ed1daf0`).
   - The build still runs and prints its result. The process then ends with 0xC0000005 instead of its own exit code (two headless editors, 11-19).
   - The same holds for any second editor process on the project, such as a language server started apart from the editor.

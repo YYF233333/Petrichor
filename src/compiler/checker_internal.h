@@ -158,10 +158,11 @@ struct CheckContext {
 	bool in_constant = false;
 	// The initializer of the variable without a type being checked, the token
 	// of its name, which fix_untyped() may write the type after, and whether
-	// it did.
+	// it did; whether code may fill it, as it may a variable's.
 	const Expr *untyped_value = nullptr;
 	uint32_t untyped_name = 0;
 	bool untyped_fixed = false;
+	bool untyped_filled = true;
 	// The struct whose method or field's default value is being checked (spec
 	// §3.6), and its type.
 	const StructDecl *structure = nullptr;
@@ -797,6 +798,11 @@ class Checker : public ClassRelation, private CheckContext {
 	std::optional<Fix::Edit> line_after(const TokenRange &p_range, uint32_t p_indented, const std::string &p_line) const;
 	void fix_optional(const TypeRef &p_written, const std::string &p_owner = std::string());
 	void fix_untyped(const Expr &p_literal);
+	Type check_untyped_whole(Expr &r_value, uint32_t p_name, const Type &p_expected);
+	void fix_key_index(const Expr &p_read, const Type &p_base);
+	bool fix_construct(const Expr &p_cast, const Type &p_from, const Type &p_to);
+	static std::string strict_conversion(const Type &p_from, const Type &p_to);
+	static bool plain_read(const Expr &p_value);
 	void fix_owner(const Expr &p_base, builtin::MemberName::Kind p_kind, const std::string &p_name);
 	void fix_taking_none(const Type &p_passed, const ParamDecl *p_param, const std::string &p_owner);
 	const TypeRef *type_written_for(const Expr &p_target) const;

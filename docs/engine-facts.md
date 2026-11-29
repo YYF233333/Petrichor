@@ -59,6 +59,8 @@
 | 带类型的容器持有元素类型的 Script 对象，按指针比较；收到空脚本时只按原生类定型 | `core/variant/container_type_validate.h:43-47, 121-141, 186-191`；`core/variant/array.cpp:885-897` | §2.1、§7.6 |
 | 方法的反射信息中没有协程性 | `core/object/method_info.h:37-44` | §9.8 |
 | 脚本语言所需的钩子对 GDExtension 公开 | `core/object/script_language_extension.h:304, 391, 441, 497, 655` | §1.3 |
+| 编辑器在运行中途加载扩展时（如新副本的首次扫描），先把它初始化到当前级别，再发出 `extension_loaded`，参数是它的 `GDExtension` 对象。扩展对这个对象取的实例绑定在对象析构时才释放，那时扩展库已经关闭，释放回调调进已卸载的库 | `editor/file_system/editor_file_system.cpp:351`；`core/extension/gdextension_manager.cpp:44-69`；`core/extension/gdextension.cpp:877-879`；`core/object/object.cpp:2360-2363` | §1.3 |
+| 编辑器的文档线程把后续工作延后到主线程。编辑器做完就退出时，这些回调可能在文档释放后才执行，退出时崩溃。两种运行会重新生成文档：在扫描中加载了注册类的扩展（新副本的首次运行），或文档缓存由别的构建写下 | `core/extension/gdextension_manager.cpp:419-422`；`editor/editor_node.cpp:625-634, 9640`；`editor/doc/editor_help.cpp:2952-2959, 3029-3045, 3074-3078, 3083-3084, 3365-3368`；`scene/main/scene_tree.cpp:855-864`；`main/main.cpp:5257` | §1.3 |
 | 扩展实现的脚本语言经 `_is_abstract` 和全局类表报告抽象性 | `core/object/script_language_extension.h:132-136, 657-670` | §4.1 |
 | 脚本语言通过 `get_extension` 自报扩展名 | `core/object/script_language_extension.h:236` | §1.4 |
 | 脚本实例创建时不接受构造参数 | `core/object/script_language.h:152` | §6.2 |

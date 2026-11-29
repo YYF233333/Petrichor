@@ -328,7 +328,7 @@ TEST_CASE("Array[T] is the engine's typed array, with methods typed by T (spec �
 	CHECK(has_error(in_function("var a: Array[int] = [1, 2.5]"), "Cannot put a value of type float in Array[int]"));
 	CHECK(has_error(in_function("var a = []"), "An empty array needs a declared type"));
 	CHECK(contains(type_of("a[\"x\"]", ints), "An index must be int, found String"));
-	CHECK(contains(type_of("a[1.0]", ints), "An index must be int, found float"));
+	CHECK(has_error(in_function(std::string(ints) + "\nprint(a[1.0])"), "An index must be int, found float"));
 	CHECK(type_of("u[0]", "var u: Array = []") == "Variant");
 	// A value of a fixed size, by the engine's indexing type, though not iterated
 	// (core/variant/variant_setget.cpp:847-858; ed1daf0).
@@ -556,6 +556,10 @@ TEST_CASE("as converts objects to T? (spec §5.3)") {
 	CHECK(type_of("get_parent() as Node") == "Node?");
 	CHECK(contains(type_of("n as RandomNumberGenerator", setup), "Node and RandomNumberGenerator are unrelated classes; as would always give None."));
 	CHECK(contains(type_of("n as int", setup), "as only converts objects; convert to int with int(x)"));
+	// Of a value, both conversions are offered (spec §5.3).
+	const std::string variant = "var v: Variant = 5";
+	CHECK(fixed_all(in_function(variant + "\nprint(v as int)"), compiler::FixKind::Construct) == in_function(variant + "\nprint(int(v))"));
+	CHECK(fixed_in(in_function(variant + "\nprint(v as int)"), FakeProject(), "Write int.try_from(v)") == "res://test.pet:\n" + in_function(variant + "\nprint(int.try_from(v))"));
 	CHECK(contains(type_of("5 as Node"), "as only converts objects, not int"));
 	// A literal takes the container type of a place that expects it, as
 	// GDScript types it by the cast: deck_builder_tutorial's

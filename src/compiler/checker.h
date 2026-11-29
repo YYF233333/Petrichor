@@ -25,8 +25,9 @@ void check(ClassDecl &r_class, const EngineApi &p_engine, const CompileOptions &
 
 // Each literal node path in the code of a class, outside its inner classes
 // and static functions, before types are known (spec §7.1): `$X`, and the
-// call of get_node() or get_node_or_null() of one String on self.
-void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &)> &p_fn);
+// call of get_node() or get_node_or_null() of one String on self; whether an
+// `if` around it tests has_node() of the path.
+void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &, bool)> &p_fn);
 
 // The parts of a node path between its "/", and the path of a node's parent
 // from the root, "." for a child of the root.

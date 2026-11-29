@@ -942,7 +942,7 @@ TEST_CASE("an error that a declaration of another file has errors leaves the typ
 
 TEST_CASE("an assigned call that does not fit is about its callee, whatever its arguments are") {
 	FakeProject project;
-	project.add_script("res://map.gd", "extends Node\nvar cell: Vector2i\n\n\nfunc to_cell(x):\n\treturn Vector2(x, x)\n\n\nfunc place(where) -> void:\n\tcell = to_cell(where.x)\n\n\nfunc _ready() -> void:\n\tplace(Vector2(1, 2))\n");
+	project.add_script("res://map.gd", "extends Node\nvar cell: String\n\n\nfunc to_cell(x):\n\treturn Vector2(x, x)\n\n\nfunc place(where) -> void:\n\tcell = to_cell(where.x)\n\n\nfunc _ready() -> void:\n\tplace(Vector2(1, 2))\n");
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://map.gd" }, 10);
 	CHECK(contains(migration.texts.at("res://map.pet"), "func place(where: Vector2) -> void:"));
 	CHECK(migration.withdrawn == 1);
@@ -1192,4 +1192,124 @@ TEST_CASE("the inference and the loop of fixes stop after their rounds") {
 	REQUIRE(migration.notes.size() == 1);
 	CHECK(migration.notes[0].message == "\"amount\" is left without a type: no type was tried for it in 0 rounds. It receives int (res://unit.pet:13).");
 	CHECK(migration.errors.size() == 3);
+}
+
+// From LibreAim's high_score_manager.gd:11, Legacy_SM63Redux's water.gd:323
+// and Genesis's units_spawn.gd:265 (corpus v2).
+TEST_CASE("a key read or written with a dot on a Dictionary is indexed by its name, or its String for String keys") {
+	FakeProject project;
+	project.add_script("res://w.gd", "extends Node\nvar totals: Dictionary[String, float] = {\"carnivore\": 0.0}\n\n\nfunc stamp(time_dict: Dictionary) -> Array:\n\treturn [time_dict.hour, time_dict.minute, time_dict.second]\n\n\nfunc grow(left: Dictionary, height_mult: float) -> void:\n\tleft.height *= height_mult\n\ttotals.carnivore += 1.0\n\tprint(left.size())\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://w.gd" }, 10);
+	CHECK(migration.texts.at("res://w.pet") == "extends Node\nvar totals: Dictionary[String, float] = {\"carnivore\": 0.0}\n\n\nfunc stamp(time_dict: Dictionary) -> Array:\n\treturn [time_dict[&\"hour\"], time_dict[&\"minute\"], time_dict[&\"second\"]]\n\n\nfunc grow(left: Dictionary, height_mult: float) -> void:\n\tleft[&\"height\"] *= height_mult\n\ttotals[\"carnivore\"] += 1.0\n\tprint(left.size())\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::KeyIndex, 5 } });
+	// The key's value is a Variant, which GDScript multiplies as it runs.
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(contains(migration.errors[0].message, "Cannot use \"*\" on a Variant."));
+}
+
+// From _original_client's projectile.gd:36, 42 (corpus v2).
+TEST_CASE("x as T of a built-in T becomes T(x), which constructs it as GDScript does, and a typed container stays an error") {
+	FakeProject project;
+	project.add_script("res://p.gd", "extends Node\n\n\nfunc spawn(projectile_config: Dictionary) -> void:\n\tvar caster_path := projectile_config[\"caster_entity_name\"] as String\n\tvar spawn_offset = projectile_config[\"spawn_offset\"] as Vector3\n\tvar items = projectile_config[\"items\"] as Array[int]\n\tprint(caster_path, spawn_offset, items)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://p.gd" }, 10);
+	CHECK(migration.texts.at("res://p.pet") == "extends Node\n\n\nfunc spawn(projectile_config: Dictionary) -> void:\n\tvar caster_path := String(projectile_config[\"caster_entity_name\"])\n\tvar spawn_offset = Vector3(projectile_config[\"spawn_offset\"])\n\tvar items = projectile_config[\"items\"] as Array[int]\n\tprint(caster_path, spawn_offset, items)\n");
+	CHECK(migration.fixes.at(compiler::FixKind::Construct) == 2);
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(contains(migration.errors[0].message, "as only converts objects; convert to Array[int]"));
+}
+
+// From Super-Mario-Bros.-Remastered's score_note.gd:444 and
+// Godot4SourceEngineMovement's states (corpus v2).
+TEST_CASE("a constant or a parameter := of an untyped literal, also an empty one, is declared the container GDScript types it as") {
+	FakeProject project;
+	project.add_script("res://s.gd", "extends Node\nconst COMBO_VALS := [100, 200, 400, null]\nconst IGNORED = []\n\n\nfunc enter(msg := {}) -> void:\n\tprint(msg, COMBO_VALS, IGNORED)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://s.gd" }, 10);
+	CHECK(migration.texts.at("res://s.pet") == "extends Node\nconst COMBO_VALS: Array = [100, 200, 400, null]\nconst IGNORED: Array = []\n\n\nfunc enter(msg: Dictionary = {}) -> void:\n\tprint(msg, COMBO_VALS, IGNORED)\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Untyped, 3 } });
+	CHECK(migration.errors.empty());
+}
+
+// From godot-tiny-mmo's input_component.gd:464, RhythiaRewrite's Mods.gd:45
+// and Dororo's move.gd:56 (corpus v2).
+TEST_CASE("a built-in value where GDScript converts it to the type written is converted with T(x)") {
+	FakeProject project;
+	project.add_script("res://m.gd", "extends Node\nvar no_fail: bool = false\n\n\nfunc split(keycode: String) -> void:\n\tvar parts: Array = keycode.split(\":\")\n\tprint(parts)\n\n\nfunc set_flags(flags: int) -> void:\n\tno_fail = flags & 1 << 0\n\n\nfunc is_right(target_pos: Vector2, current_pos: Vector2) -> int:\n\treturn target_pos.x > current_pos.x\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://m.gd" }, 10);
+	CHECK(migration.texts.at("res://m.pet") == "extends Node\nvar no_fail: bool = false\n\n\nfunc split(keycode: String) -> void:\n\tvar parts: Array = Array(keycode.split(\":\"))\n\tprint(parts)\n\n\nfunc set_flags(flags: int) -> void:\n\tno_fail = bool(flags & 1 << 0)\n\n\nfunc is_right(target_pos: Vector2, current_pos: Vector2) -> int:\n\treturn int(target_pos.x > current_pos.x)\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Conversion, 3 } });
+	CHECK(migration.errors.empty());
+}
+
+// From sourceofmana's timer and light scripts and Project-Heartbeat's note
+// drawer (corpus v2).
+TEST_CASE("a node path that an if tests with has_node() gets the node with get_node_or_null(), as GDScript then has it") {
+	FakeProject project;
+	project.add_script("res://lamp.gd", "extends Node\n\n\nfunc _process(_delta: float) -> void:\n\tif has_node(\"Light\"):\n\t\tprint(get_node(\"Light\").name)\n\t\tprint($Light.name)\n\tprint($Light.name)\n");
+	compiler::Scene lit;
+	lit.path = "res://lit.tscn";
+	lit.nodes = { { ".", "Node", "res://lamp.gd" }, { "Light", "Node", "" } };
+	compiler::Scene dark;
+	dark.path = "res://dark.tscn";
+	dark.nodes = { { ".", "Node", "res://lamp.gd" } };
+	project.scenes = { lit, dark };
+	project.main = dark.path;
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://lamp.gd" }, 10);
+	CHECK(migration.texts.at("res://lamp.pet") == "extends Node\n\n\nfunc _process(_delta: float) -> void:\n\tif has_node(\"Light\"):\n\t\tprint(get_node_or_null(\"Light\").unwrap().name)\n\t\tprint(get_node_or_null(\"Light\").unwrap().name)\n\tprint($Light.name)\n");
+	CHECK(migration.fixes.at(compiler::FixKind::GuardedNode) == 2);
+	// Outside the if, GDScript fails there.
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(contains(migration.errors[0].message, "has no node at"));
+}
+
+// From _original_client's data loaders (corpus v2).
+TEST_CASE("a test for null of a built-in value is what GDScript's comparison gives, false or true") {
+	FakeProject project;
+	project.add_script("res://d.gd", "extends Node\n\n\nfunc load_data(data: Dictionary, name: String) -> void:\n\tif data == null:\n\t\treturn\n\tif name != null:\n\t\tprint(name)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://d.gd" }, 10);
+	CHECK(migration.texts.at("res://d.pet") == "extends Node\n\n\nfunc load_data(data: Dictionary, name: String) -> void:\n\tif false:\n\t\treturn\n\tif true:\n\t\tprint(name)\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::NeverNone, 2 } });
+}
+
+// From jdungeon's skill cooldowns and collisions (corpus v2).
+TEST_CASE("get(k) of an untyped Dictionary that is tests is get(k, null), null for a missing key as in GDScript") {
+	FakeProject project;
+	project.add_script("res://c.gd", "extends Node\n\n\nfunc ready_skill(_cooldown_dict: Dictionary, skill_class: String, coll: Dictionary) -> bool:\n\treturn _cooldown_dict.get(skill_class) is float and coll.get(\"collider\") is Node\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://c.gd" }, 10);
+	CHECK(migration.texts.at("res://c.pet") == "extends Node\n\n\nfunc ready_skill(_cooldown_dict: Dictionary, skill_class: String, coll: Dictionary) -> bool:\n\treturn _cooldown_dict.get(skill_class, null) is float and coll.get(\"collider\", null) is Node\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::GetNull, 2 } });
+	CHECK(migration.errors.empty());
+}
+
+// From jdungeon's interpolation buffer (corpus v2).
+TEST_CASE("a float index is the int GDScript indexes with, and an int? one is unwrapped") {
+	FakeProject project;
+	project.add_script("res://b.gd", "extends Node\nconst INTERPOLATION_INDEX = 2.0\n\n\nfunc at(buffer: Array[int], slot: Dictionary) -> int:\n\tvar index: int? = slot.get(\"index\")\n\treturn buffer[INTERPOLATION_INDEX] + buffer[index]\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://b.gd" }, 10);
+	CHECK(contains(migration.texts.at("res://b.pet"), "\treturn buffer[int(INTERPOLATION_INDEX)] + buffer[index.unwrap()]\n"));
+	CHECK(migration.fixes.at(compiler::FixKind::IntConversion) == 1);
+	CHECK(migration.fixes.at(compiler::FixKind::Unwrap) == 1);
+}
+
+// From abyssal-walker's lobby (corpus v2).
+TEST_CASE("Callable(obj, \"m\") connected to a signal is the method itself") {
+	FakeProject project;
+	project.add_script("res://presenter.gd", "class_name Presenter\nextends Node\n\n\nfunc clear_loadout() -> void:\n\tpass\n", "Presenter");
+	project.add_script("res://lobby.gd", "extends Node\nsignal pressed\nvar _lobby_presenter := Presenter.new()\n\n\nfunc _ready() -> void:\n\tpressed.connect(Callable(_lobby_presenter, \"clear_loadout\"))\n\tpressed.connect(Callable(self, \"_ready\"))\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://presenter.gd", "res://lobby.gd" }, 10);
+	CHECK(contains(migration.texts.at("res://lobby.pet"), "\tpressed.connect(_lobby_presenter.clear_loadout)\n\tpressed.connect(_ready)\n"));
+	CHECK(migration.fixes.at(compiler::FixKind::MemberItself) == 2);
+}
+
+// From youtd2's autocast_button.gd:83 (corpus v2).
+TEST_CASE("a preload that closes a cycle in a function becomes load() of the path, which runs after the class loads") {
+	FakeProject project;
+	project.add_script("res://autocast_button.gd", "class_name AutocastButton\nextends Node\n\n\nstatic func make() -> AutocastButton:\n\tvar autocast_button_scene: PackedScene = preload(\"res://autocast_button.tscn\")\n\treturn autocast_button_scene.instantiate()\n", "AutocastButton");
+	compiler::Scene button;
+	button.path = "res://autocast_button.tscn";
+	button.nodes = { { ".", "Node", "res://autocast_button.gd" } };
+	project.scenes = { button };
+	project.loads["res://autocast_button.tscn"] = { "res://autocast_button.gd" };
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://autocast_button.gd" }, 10);
+	CHECK(contains(migration.texts.at("res://autocast_button.pet"), "\tvar autocast_button_scene: PackedScene = load(\"res://autocast_button.tscn\")\n"));
+	CHECK(migration.fixes.at(compiler::FixKind::RuntimeLoad) == 1);
 }

@@ -30,15 +30,17 @@ static Ref<PetResourceLoader> loader;
 static Ref<PetResourceSaver> saver;
 
 #ifdef TOOLS_ENABLED
-static void extension_changed(Object *p_extension) {
-	engine_classes_changed();
-}
-
-// core/extension/gdextension_manager.cpp:483-485 (ed1daf0).
+// core/extension/gdextension_manager.cpp:483-485 (ed1daf0). Without the
+// extension the signals pass: taken as an Object, it would get a binding of
+// this library, which it calls as it is freed, after it has closed this
+// library. The editor passes this one when it loads it on a project's first
+// scan, after its initialization connects (core/extension/gdextension_manager.cpp:44-69,
+// core/extension/gdextension.cpp:877-879, core/object/object.cpp:2360-2363;
+// ed1daf0).
 static void connect_extension_signals(bool p_connect) {
 	GDExtensionManager *extensions = GDExtensionManager::get_singleton();
-	const Callable changed = callable_mp_static(&extension_changed);
 	const Callable reloaded = callable_mp_static(&engine_classes_changed);
+	const Callable changed = reloaded.unbind(1);
 	if (p_connect) {
 		extensions->connect("extension_loaded", changed);
 		extensions->connect("extension_unloading", changed);

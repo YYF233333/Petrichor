@@ -393,6 +393,15 @@ Type Checker::check_binary(Expr &r_expr) {
 	return set(r_expr, type);
 }
 
+// Whether reading the value does nothing else: a name, or a member of one,
+// without a call or an index.
+bool Checker::plain_read(const Expr &p_value) {
+	if (p_value.kind == ExprKind::Name || p_value.kind == ExprKind::Self) {
+		return true;
+	}
+	return p_value.kind == ExprKind::Member && p_value.base && plain_read(*p_value.base);
+}
+
 // `x == None` and `x != None` (spec §5.2), which narrow x (§5.4).
 Type Checker::check_none_comparison(Expr &r_expr) {
 	Expr &value = r_expr.left->kind == ExprKind::NoneLiteral ? *r_expr.right : *r_expr.left;
@@ -414,6 +423,14 @@ Type Checker::check_none_comparison(Expr &r_expr) {
 			if (const TypeRef *written = type_written_for(value)) {
 				fix_optional(*written);
 			}
+			return set(r_expr, Type::of(TypeKind::Bool));
+		}
+		// GDScript's == null is false of a built-in value, and != true
+		// (core/variant/variant_op.cpp:533-571, 655-693; ed1daf0), as written
+		// where reading the value does nothing else.
+		const bool builtin = type.kind == TypeKind::Bool || type.kind == TypeKind::Int || type.kind == TypeKind::Float || type.kind == TypeKind::String || type.kind == TypeKind::Builtin || type.kind == TypeKind::Enum;
+		if (builtin && plain_read(value)) {
+			fix({ { unparenthesized(r_expr.range), r_expr.op == TokenKind::BangEqual ? "true" : "false" } }, FixKind::NeverNone);
 			return set(r_expr, Type::of(TypeKind::Bool));
 		}
 		return set(r_expr, Type::of(TypeKind::Error));
@@ -509,6 +526,17 @@ Type Checker::check_type_test(Expr &r_expr) {
 		if (!object && !testable(tested)) {
 			return fail(r_expr, "is tests classes and built-in types, not " + tested.to_string() + ".");
 		}
+		r_expr.tested = tested;
+		return set(r_expr, Type::of(TypeKind::Bool));
+	}
+	// get(k) of an untyped Dictionary gives None for a missing key, which
+	// GDScript's gives as null, as get(k, null) does (spec §3.8); is then
+	// tests what is there.
+	const Expr &get = *r_expr.left;
+	const bool testable_type = (tested.kind == TypeKind::Object && !tested.nullable) || testable(tested);
+	if (value.kind == TypeKind::Option && value.args[0].kind == TypeKind::Variant && get.kind == ExprKind::Call && get.target == Target::GetOrNone && get.args.size() == 1 && testable_type) {
+		fail(r_expr, "get(k) gives a Variant?, None for a missing key, whose value is cannot test; test get(k, null), which gives null for it as GDScript's get() does.");
+		fix({ { get.args[0]->range, cls.source->text_of(get.args[0]->range) + ", null" } }, FixKind::GetNull);
 		r_expr.tested = tested;
 		return set(r_expr, Type::of(TypeKind::Bool));
 	}
@@ -767,6 +795,15 @@ void Checker::check_handler(const Expr &p_handler, const Type &p_signal) {
 	const FuncDecl *declared = rest_function(p_handler);
 	if (!declared && handler.kind != TypeKind::Function) {
 		error(p_handler.range, "A signal is connected to a function value, such as a method name, whose parameters it can check; found " + handler.to_string() + ".");
+		// Callable(obj, "m") is the method itself, obj.m, which GDScript reads
+		// as that Callable (core/variant/callable.cpp:392,
+		// modules/gdscript/gdscript.cpp:1660-1662; ed1daf0).
+		if (p_handler.target == Target::NamedCallable && p_handler.args.size() == 2 && p_handler.args[1]->kind == ExprKind::StringLiteral) {
+			const Expr *object = p_handler.args[0].get();
+			const Expr *name = p_handler.args[1].get();
+			const std::string owner = object->kind == ExprKind::Self ? std::string() : operand(*object) + ".";
+			fix({ { p_handler.range, owner + name->text } }, FixKind::MemberItself);
+		}
 		return;
 	}
 	const Signature taking = declared ? signature_of(*declared) : Signature::of(handler);
@@ -1117,7 +1154,17 @@ Type Checker::check_subscript(Expr &r_expr) {
 		return fail(r_expr, "Values of type " + base.to_string() + " cannot be indexed.");
 	}
 	if (!assignable(index, Type::of(TypeKind::Int))) {
-		return fail(*r_expr.right, "An index must be int, found " + index.to_string() + ".");
+		error(r_expr.right->range, "An index must be int, found " + index.to_string() + ".");
+		if (index.kind == TypeKind::Float) {
+			// GDScript indexes with the float made an int, toward zero
+			// (core/variant/variant_setget.cpp:1270-1272; ed1daf0).
+			fix({ { r_expr.right->range, "int(" + cls.source->text_of(r_expr.right->range) + ")" } }, FixKind::IntConversion);
+			return set(r_expr, *element);
+		}
+		if (index.kind == TypeKind::Option && index.args[0].kind == TypeKind::Int) {
+			fix_unwrap(r_expr.right, [&] { return check_value(*r_expr.right).kind == TypeKind::Int; });
+		}
+		return set(r_expr, Type::of(TypeKind::Error));
 	}
 	untyped_element(r_expr, base);
 	return set(r_expr, *element);
@@ -1134,7 +1181,7 @@ Type Checker::check_array_literal(Expr &r_expr, const Type &p_expected) {
 		if (r_expr.args.empty()) {
 			fail(r_expr, "An empty array needs a declared type, for example var a: Array[int] = [].");
 			fix_untyped(r_expr);
-			return r_expr.type;
+			return untyped_or_error(r_expr, "Array");
 		}
 		// Otherwise its elements' common type gives it (spec §4.3).
 		const std::optional<Type> element = common_element(r_expr, 0, 1, "elements");
@@ -1218,7 +1265,7 @@ Type Checker::check_dictionary_literal(Expr &r_expr, const Type &p_expected) {
 	if (!entries && r_expr.args.empty()) {
 		fail(r_expr, "An empty dictionary needs a declared type, for example var d: Dictionary[String, int] = {}.");
 		fix_untyped(r_expr);
-		return r_expr.type;
+		return untyped_or_error(r_expr, "Dictionary");
 	}
 	if (!entries) {
 		const std::optional<Type> key = r_expr.bool_value ? std::optional<Type>(Type::builtin("StringName")) : common_element(r_expr, 0, 2, "keys");
@@ -1278,7 +1325,11 @@ Type Checker::check_cast(Expr &r_expr, const Type &p_expected) {
 			return set(r_expr, to);
 		}
 		if (!literal) {
-			fix(kept_cast_fix(r_expr, from, to, p_expected));
+			if (std::optional<Fix> kept = kept_cast_fix(r_expr, from, to, p_expected)) {
+				fix(std::move(kept));
+			} else if (fix_construct(r_expr, from, to)) {
+				return set(r_expr, to);
+			}
 		}
 		return r_expr.type;
 	}
@@ -1300,6 +1351,31 @@ Type Checker::check_cast(Expr &r_expr, const Type &p_expected) {
 	Type result = to;
 	result.nullable = from.nullable || !is_a(from, to);
 	return set(r_expr, result);
+}
+
+// T(x) for `x as T` of a built-in T, which GDScript constructs from x, and
+// stops on a value it cannot construct it from
+// (modules/gdscript/gdscript_byte_codegen.cpp:1041-1048,
+// modules/gdscript/gdscript_vm.cpp:1627-1650; ed1daf0); then the strict
+// T.try_from(x) (spec §5.3). A value type, a packed array, an untyped Array
+// or Dictionary, or an enum of the engine, which keeps any int; not a typed
+// container nor this language's enum, whose conversions check more, nor of an
+// object, which no built-in type is constructed from, nor of a T?, whose None
+// GDScript fails on.
+bool Checker::fix_construct(const Expr &p_cast, const Type &p_from, const Type &p_to) {
+	if (p_from.kind == TypeKind::Object || p_from.is_optional()) {
+		return false;
+	}
+	const bool engine_enum = p_to.kind == TypeKind::Enum && p_to.values && p_to.values->is_engine;
+	const bool value = p_to.kind == TypeKind::Bool || p_to.kind == TypeKind::Int || p_to.kind == TypeKind::Float || p_to.kind == TypeKind::String;
+	if (!engine_enum && !value && !(p_to.kind == TypeKind::Builtin && !is_typed_container(p_to))) {
+		return false;
+	}
+	const std::string type = engine_enum ? enum_spelling(p_to) : cls.source->text_of(p_cast.cast_type.range);
+	const std::string from = cls.source->text_of(p_cast.left->range);
+	fix({ { p_cast.range, type + "(" + from + ")" } }, FixKind::Construct);
+	fix({ { p_cast.range, type + ".try_from(" + from + ")" } }, FixKind::TryFrom);
+	return true;
 }
 
 // The value itself for `x as T` to a type not a class, which GDScript
@@ -2122,6 +2198,37 @@ void Checker::fix_owner(const Expr &p_base, builtin::MemberName::Kind p_kind, co
 	fix(std::move(declared));
 }
 
+// The built-in type that GDScript converts a value of `p_from` to where a
+// `p_to` is written, by its constructor, as it may convert one without loss
+// of kind (core/variant/variant.cpp:532-800,
+// modules/gdscript/gdscript_vm.cpp:1425-1438, 2812-2826; ed1daf0), and that
+// constructor takes it here too; empty for another. float to int is
+// IntConversion, an Array to a packed array PackedArray.
+std::string Checker::strict_conversion(const Type &p_from, const Type &p_to) {
+	static const std::set<std::pair<std::string, std::string>> strict = {
+		{ "bool", "int" }, { "bool", "float" }, { "int", "bool" }, { "float", "bool" },
+		{ "String", "NodePath" }, { "String", "StringName" }, { "StringName", "String" }, { "NodePath", "String" },
+		{ "Vector2", "Vector2i" }, { "Vector2i", "Vector2" }, { "Vector3", "Vector3i" }, { "Vector3i", "Vector3" },
+		{ "Vector4", "Vector4i" }, { "Vector4i", "Vector4" }, { "Rect2", "Rect2i" }, { "Rect2i", "Rect2" },
+		{ "Transform2D", "Transform3D" }, { "Quaternion", "Basis" }, { "Basis", "Quaternion" }, { "Transform3D", "Transform2D" },
+		{ "Transform3D", "Quaternion" }, { "Transform3D", "Basis" }, { "Transform3D", "Projection" }, { "Projection", "Transform3D" },
+		{ "Color", "String" }, { "Color", "int" }
+	};
+	const std::string from = p_from.args.empty() ? p_from.builtin_name() : std::string();
+	const std::string to = p_to.args.empty() ? p_to.builtin_name() : std::string();
+	const bool packed = from.rfind("Packed", 0) == 0 && from.size() > 11 && from.compare(from.size() - 5, 5, "Array") == 0;
+	if (from.empty() || to.empty() || !(strict.count({ to, from }) || (to == "Array" && packed))) {
+		return std::string();
+	}
+	const builtin::Class *made = builtin::find_class(to);
+	for (uint32_t i = 0; made && i < made->constructor_count; i++) {
+		if (made->constructors[i].argument_count == 1 && from == made->constructors[i].arguments[0].type) {
+			return to;
+		}
+	}
+	return std::string();
+}
+
 // `p_written` is the type of where the value goes, as written for a variable
 // or a parameter in this file or else in that of the class at `p_owner`;
 // `p_converts`, whether GDScript converts the value to its type there.
@@ -2183,6 +2290,8 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		// 2076-2084, 2185-2191, core/variant/variant_construct.h:637-655;
 		// ed1daf0).
 		fix({ { p_value.range, p_to.name + "(" + cls.source->text_of(p_value.range) + ")" } }, FixKind::PackedArray);
+	} else if (const std::string made = p_converts ? strict_conversion(p_from, p_to) : std::string(); !made.empty()) {
+		fix({ { p_value.range, made + "(" + cls.source->text_of(p_value.range) + ")" } }, FixKind::Conversion);
 	} else if (p_from.kind == TypeKind::Int && to.kind == TypeKind::Enum) {
 		// GDScript takes the int as it is (modules/gdscript/gdscript_analyzer.cpp:
 		// 6397-6400; ed1daf0). E(x) keeps it so for an enum of the engine,

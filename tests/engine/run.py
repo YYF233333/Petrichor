@@ -523,7 +523,7 @@ def import_project(godot, project):
     3077) after it freed the documentation (:3365-3368; main/main.cpp:5257),
     and crash, or first report an error from EditorNode::is_cmdline_mode().
     It does when it found the extension only while scanning, as in a fresh
-    copy, and when its documentation cache was written by another build, as
+    copy, or when its documentation cache was written by another build, as
     the dev and official editors share it (:2952-2959). The import is saved by
     then, and the runs that use it are checked. Godot issue #111048; check the
     import again once the engine has pull request #123658."""

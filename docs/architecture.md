@@ -511,7 +511,7 @@ thirdparty/deck_builder_tutorial/  git 子模块：corpus v1 所用提交的 dec
 
 能运行的编译结果还要通过与运行时加载相同的字节码校验。对无错误源码，辅助函数还把每行从中间截断后再编译，要求不崩溃、只报语法错误，其余行仍留在树上（未闭合括号后更深缩进除外）。每个新特性测试由此顺带验证这些约定。边输边改时的典型语法错误另设专组用例，写明位置与措辞。`tests/engine` 中的 `.pet` 文件不含真实引擎 API，只检查 token 流、节点范围和截断后的解析。
 
-每个引擎测试写明它预期的错误，出现其他任何错误都算失败。运行器启动的导入不做检查，因为 Godot 4.7.2 编辑器在导入后立即退出时可能崩溃（Godot issue #111048）。
+每个引擎测试写明它预期的错误，出现其他任何错误都算失败。运行器启动的导入不做检查。新副本首次导入时才加载扩展，编辑器为它重新生成文档，导入后立即退出就可能崩溃（Godot issue #111048）。
 
 ## 4. 性能
 
@@ -774,7 +774,7 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
 - **经服务执行与构建标识**：`pet` 读 `lsp.json`（进程不在或连不上则视作无服务），以磁盘视图 `initialize` 后发 `petrichor/run`（参数 `{command, args}`）。服务先比对文件再返回 `{output, exitCode}`。命令与无界面退路一样等编辑器的文件扫描结束才运行，比对引起的扫描也等。扫描期间编辑器推迟登记全局类，其间写下的脚本会按旧的全局类编译（`editor/file_system/editor_file_system.cpp:1074, 2552-2554`，`ed1daf0`）。请求留到之后的帧再处理，不阻塞扫描收尾所在的主线程。命令写入的读回要等扫描时（§2.3），答复也留到扫描结束、读回做完再发出。经服务格式化按重构方式写盘（先记文件、标签页再跟上，§2.3），但凡 Godot 或人的视图会话对某文件有未保存改动，就不写该文件并列为错误、退出码为 1。
   - 构建标识为构建时 HEAD 提交，由 SCons 写入 `pet` 和库（按源码哈希会导致每次改动都重编两者），库写入 `lsp.json`。标识不符时 `pet` 说明原因并以 2 退出，不擅自重启人的编辑器。
 - **无服务退路**：无服务时 `pet` 运行 `godot --headless -e --path <项目> -- --petrichor-<命令>`，通过 `--petrichor-output=<文件>` 拿取首行为退出码的完整输出，与经服务逐字节一致。
-  - 输出文件先写临时名再改名，即使编辑器退出时崩溃（godot#111048）结果仍完整可用。引擎横幅、进度和错误写进 `.godot/petrichor/pet.log`（每次重写）；无输出文件时 `pet` 打印日志末 20 行、写明日志路径并以 2 退出。
+  - 输出文件先写临时名再改名，即使编辑器退出时崩溃，结果仍完整可用。文档缓存由别的构建写下时（如换过 .NET 版或补丁版编辑器），已导入的项目上这次运行也在退出时崩溃（godot#111048）。引擎横幅、进度和错误写进 `.godot/petrichor/pet.log`（每次重写）；无输出文件时 `pet` 打印日志末 20 行、写明日志路径并以 2 退出。
   - 项目缺少 `.godot/` 时先跑 `--headless --import`（忽略其退出码，godot#111048，输出同样进日志）。编辑器路径优先取 `--godot <路径>`，否则读有界面编辑器留下的 `.godot/petrichor/editor_path`（编辑器退出后保留，`lsp.json` 则删除）。无服务且没有可用记录时须传入 `--godot`，例如全新的 CI 工作区。
   - 子进程在 Windows 上放进随 `pet` 结束的作业，其他系统随终止信号停掉。
   - Windows 上子进程写管道，由 `pet` 的线程照原顺序抄进日志，崩溃时管道里的输出照样写全。编辑器构建写文件时每行刷一次盘（`platform/windows/windows_terminal_logger.cpp:72-74`，`ed1daf0`），每条引擎错误约多花 5 ms。Linux 和 macOS 的终端日志只写不刷（`core/io/logger.cpp:224-238`），照旧直接写文件。
@@ -912,14 +912,15 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
 
 修复循环复用编辑器的快速修复（§2.1），每个错误取第一个符合条件的修复（含场景检查给出的修复，如给信号方法补 `pub`）。单轮修复按 `compiler::fixed_together()` 一并应用，改到集合外文件的修复跳过；不再应用修复或达到 20 轮上限时停止（达上限在报告写明）。
 
-- **原文定意的八类备选修复**：以下备选修复在原文写法已定下意图时直接应用：
+- **原文定意的九类备选修复**：以下备选修复在原文写法已定下意图时直接应用：
   - **补 `async`**：原文含 `await` 的函数只要签名不多出错误就补 `async`（参数缺类型也照补）。覆盖链上方法同步补齐以保持一致，顶端覆盖有返回值引擎虚函数或 `_init` 时不提供（规范 §9.1）。丢弃结果的调用随后由自动修复补 `.detach()`：GDScript 协程运行到第一处挂起就返回、调用方接着执行，与 `detach` 相同（`modules/gdscript/gdscript_vm.cpp:2586-2597, 2641-2654`，`ed1daf0`）。反向转换去掉 `async` 和 `.detach()`，无 `await` 函数在 GDScript 中照常运行到底。作 setter 的函数和内联 `set(value):` 照补，写入属性处不补 `.detach()`：写入即启动 setter 并在它首次挂起时接着执行（规范 §4.4），GDScript 调用 setter 后同样丢弃返回值（`modules/gdscript/gdscript_compiler.cpp:1360-1365`）。
   - **补 `.unwrap()`**：原文未判空就使用的值补 `.unwrap()`。值为 null 时与 GDScript 在同一处出错，或更早，在把它存入 `T` 的地方出错。
   - **改为 `T?`**：场景、资源或 `instantiate()` 未给值的导出改为 `T?`（GDScript 运行时给 `null`，后续未判空使用照样补 `.unwrap()`，反向转换写回 `T`）。场景转为更宽的 `PackedScene` 时留给创建者的导出同样如此（规范 §7.4）。deck_builder_tutorial 的 `run.gd` 把各视图的场景传给 `_change_view(scene: PackedScene)`，之后才给 11 个导出赋值，其中 6 个随后写成 `@late`（`scenes/run/run.gd:99-108, 151-211`）。setter 可能先到 `await` 才存值的必须赋值成员也改为 `T?`（规范 §6.5），GDScript 中它在存值之前一直是 `null`。把存值移到 `await` 之前的修复不自动应用，因为那样就绪前已有值。deck_builder_tutorial 的五个导出由此写成 `T?`（`scenes/relic_handler/relic_ui.gd:4, 10-15` 等）。原文把字面量 `null` 赋给 `T` 变量、从 `-> T` 函数返回或只写 `return` 时同样改为 `T?`，因为 GDScript 接受 `null` 作为任何对象类型（`modules/gdscript/gdscript_analyzer.cpp:6411-6414`，`ed1daf0`）。写了对象类型而无初始值的声明也改为 `T?`，规范 §6.2 证明有值的除外，与推断同一规则：deck_builder_tutorial 中 `create_instance()` 之后才赋值的 `var deck: CardPile`（`custom_resources/character_stats.gd:17`）写成 `CardPile?`。这条由推断在写类型时一并写下，不等检查报错，因为经 GDScript 或 `Script` 值创建的对象到运行时才检查。写了对象类型的声明所收的值有一支是字面量 `null` 时（如 `x if c else null`），推断同样写下 `T?`。值为 `T?` 而代码随后判空时也是如此：判空指真值、与 `null` 比较或 `is_instance_valid()`，局部变量和参数看所在函数，成员看本类。GDScript 在那里存着 null 照常运行，补 `.unwrap()` 则在赋值处出错。Ring 的 `breakout/scenes/balls/ball.gd:52` 由此写成 `Node2D?`，其后的真值判断改为 `!= None` 并收窄。成员只因就绪前未见赋值才写作 `T?` 时，若所赋的值都是 `T`、每处读取都已补上 `.unwrap()`，且集合外没有本语言的文件引用它，就改写为 `@late T` 并去掉这些 `.unwrap()`。读取未赋值的 `@late` 成员与对 `None` 调用 `.unwrap()` 在同一处报程序错误（规范 §6.3）。具名 setter 的参数同样写 `T`；改写后检查在其声明、setter 或这些读取处报出新错误的（如 `_init` 直接读取），保持 `T?`。判空、比较、原样传递或存入另一个 `T?` 成员的不改，因为 `@late` 会把错误提前到这些读取处。集合外 GDScript 的引用看不到，与其余推断相同。setter 的参数按规则取成员的类型，成员改为 `T?` 后，具名 setter 仍写 `T` 的参数由这类修复一并改为 `T?`（deck_builder_tutorial 的 `scenes/ui/mana_ui.gd:9`）。原文 `emit(null)` 的信号参数同样改为 `T?`。GDScript 不按信号的声明检查 `emit` 的实参，原样传给所连函数（`core/variant/variant_call.cpp:1985-1987, 2507`，`modules/gdscript/gdscript_analyzer.cpp:5914-5933, 6073-6086`，`core/object/object.cpp:1251-1294`，`ed1daf0`）。所连函数写了对象类型的参数也接受 null（`modules/gdscript/gdscript_vm.cpp:593-603`，`modules/gdscript/gdscript_function.cpp:103-106, 122-126`）。代码或场景所连函数仍写 `T` 的参数随后由这类修复改为 `T?`，其用处照常补 `.unwrap()`。deck_builder_tutorial 跳过卡牌奖励时 `card_reward_selected.emit(null)`，所连 `_on_card_reward_taken()` 的参数随之写成 `Card?`（`scenes/ui/card_rewards.gd:4, 29`，`scenes/battle_reward/battle_reward.gd:63, 113`）。
   - **补 `return None`**：返回 `T?` 或 `Variant` 的函数中，只写的 `return` 改为 `return None`；走到末尾的路径在函数体末尾另起一行补上 `return None`。两者都是 GDScript 返回的 `null`。
   - **套 `int(x)`**：GDScript 写了 `int` 的位置上的 `float` 套上 `int(x)`，与 GDScript 同样向零取整（§2.1）。
+  - **写出内置转换**：写了类型的位置上，引擎严格可转的其余内置值套上 `T(x)`，如 `Vector2i(v)`、`bool(n)` 和 packed array 的 `Array(p)`。GDScript 在这里以构造函数转换（`core/variant/variant.cpp:532-800`，`modules/gdscript/gdscript_vm.cpp:1425-1438, 2812-2826`，`ed1daf0`）。本语言该构造函数也收这个类型时才提供。
   - **补 `_: pass`**：`match` 因不穷尽又无 `_` 报错时（规范 §5.6），在最后一个分支之后按分支缩进补上 `_: pass`。GDScript 把分支编成一串 if/else，没有分支匹配就什么都不执行（`modules/gdscript/gdscript_compiler.cpp:1938-1943, 1983, 1999-2002`，`ed1daf0`）。编辑器中它只作备选，因为用户也可能想处理余下的值；反向转换保留它。
-  - **声明无类型容器**：无目标类型的字面量定不出元素类型时（如 `[null]`，或值的类型各不相同的字典），给未写类型的变量写上 `Array` 或 `Dictionary`（`:=` 一并改写）。字面量须是变量的整个初始值，或经字面量的元素含在其中。检查器随即按已写上继续检查。这就是 GDScript 中该值的类型，元素由此进入 `Variant` 位置（规范 §3.13）。编辑器中它只作备选，因为用户也可能写出元素类型。初始值是空字面量时不提供，元素由填入它的代码给出（上文槽位）。tanks-of-freedom-ii 由此写下 16 处，如 `scenes/board/logic/observers/observer.gd:4` 的 `[null]` 和 `scenes/map/builder.gd:248-251` 中套着空字典的字典。
+  - **声明无类型容器**：无目标类型的字面量定不出元素类型时（如 `[null]`，或值的类型各不相同的字典），给未写类型的变量写上 `Array` 或 `Dictionary`（`:=` 一并改写）。字面量须是变量的整个初始值，或经字面量的元素含在其中。检查器随即按已写上继续检查。这就是 GDScript 中该值的类型，元素由此进入 `Variant` 位置（规范 §3.13）。编辑器中它只作备选，因为用户也可能写出元素类型。初始值是空字面量时不提供，元素由填入它的代码给出（上文槽位）。常量和写作 `p := …` 的参数例外，空字面量也写上：GDScript 按值定它们的类型（`modules/gdscript/gdscript_analyzer.cpp:2157-2168`，`ed1daf0`）。tanks-of-freedom-ii 由此写下 16 处，如 `scenes/board/logic/observers/observer.gd:4` 的 `[null]` 和 `scenes/map/builder.gd:248-251` 中套着空字典的字典。
   - **补 `@owner(T)`**：读 `owner` 的成员而文件类未声明 `@owner` 时（规范 §7.3），取场景中放置它的各节点的 owner 的最近公共类 `T`，`T` 有该成员才在类头前补上 `@owner(T)`。节点的 owner 是存它的场景的根，它本身是场景根时取实例化该场景处的 owner。放置在作为根使用的场景根上，或类中判断 `owner` 是否为 null 时不提供：GDScript 照常判断，`@owner(T)` 则在读取时报程序错误。场景之外放置的节点看不到，与其余推断相同；反向转换按擦除规则去掉它。Ring 的 `breakout/scenes/components/interval_hurt_component.gd:26` 和 `health_component.gd:36` 由此读到 `modulate` 和 `global_position`。
 - **隐式向下转换写 `as`**：改不了声明的（上文“写宽了的类型”）在值上写 `as`，结果是否可空随值而定。值非空写 `(x as T).unwrap()`，得 `T`；值可空写 `x as T`，得 `T?`，再按流入和上面几类处理。
   - GDScript 给带类型变量赋值时放过 `null`，类不符时调试版报错，发布版不检查（`modules/gdscript/gdscript_vm.cpp:1533-1625`，`ed1daf0`）。值非空时与 GDScript 在同一处出错。
@@ -937,6 +938,15 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - `for` 遍历这样的数组而循环变量未写类型时，循环变量写上 `T'`，每次迭代检查元素（规范 §5.7）。原文的循环变量不检查而按 `T'` 使用，元素不是 `T'` 时在这里提前出错。
   - 反向转换保留循环变量的类型，GDScript 对写了子类的循环变量同样逐个检查（`modules/gdscript/gdscript_analyzer.cpp:2353-2356`，`modules/gdscript/gdscript_byte_codegen.cpp:1746-1747`）。Ring 的 `resource_manager.gd` 由此写成 8 处 `for drop_tres: Drop_Info in drop_tres_pool:`。
   - 期望 `Array[T']` 的位置不提供，留作编译错误。
+- **含义确定的改写**：以下由修复写下，与 GDScript 的做法相同（`ed1daf0`），反向转换照原样保留，GDScript 都接受。
+  - 字典的点号键：`d.key` 写成 `d[&"key"]`，键为 String 的类型化字典写成 `d["key"]`。GDScript 的点号按 StringName 键读写，类型化字典把它转为 String（`core/variant/variant_setget.cpp:259-261, 290-296`，`core/variant/container_type_validate.h:60-68`）。`key` 是字典方法名时不改，留在 GDScript 的类的 enum 上也不改。
+  - 内置类型的 `x as T` 写成 `T(x)`：GDScript 由 `x` 构造它，构造不了时在调试构建中出错（`modules/gdscript/gdscript_byte_codegen.cpp:1041-1048`，`modules/gdscript/gdscript_vm.cpp:1627-1650`）。不改带类型容器、本语言 enum 和对象。该错误另给严格的 `T.try_from(x)`（规范 §5.3）。
+  - 内置值的 `x == null` 写成 `false`，`!= null` 写成 `true`（`core/variant/variant_op.cpp:533-571, 655-693`）。只改读取时不做别的事的值，即名字及其成员。
+  - 无类型字典的 `d.get(k) is T` 写成 `d.get(k, null) is T`，缺键时同样得 null。报错说明问题在 `get(k)` 的 `Variant?`。
+  - 浮点下标套 `int(x)`，引擎同样取整（`core/variant/variant_setget.cpp:1270-1272`）。`int?` 下标补 `.unwrap()`，GDScript 在 null 下标处出错。
+  - 连到信号的 `Callable(obj, "m")` 写成 `obj.m`，GDScript 读出的正是这个 Callable（`modules/gdscript/gdscript.cpp:1660-1662`）。
+  - `if has_node("X"):` 内同一路径的 `$X` 和 `get_node("X")` 写成 `get_node_or_null("X")`，随后补 `.unwrap()`。
+  - 函数和实例成员初始值中成环的 `preload` 改为同一路径的 `load()`，取到同一资源，类型不变（规范 §7.6）。常量和类加载时运行的代码仍按成环报错。
 - **从根取 autoload 改用名字**：字面量路径如 `$"/root/Audio"` 由自动修复改用其名字（规范 §7.3），反向转换保留名字（GDScript 带 `*` 的 autoload 同为全局名）。
   - 节点在树中时两者取到同一节点：GDScript 的 `$` 是在自己上调 `get_node()`（`modules/gdscript/gdscript_compiler.cpp:743-756`，`ed1daf0`）。绝对路径从最上层须名为 `root` 的祖先（场景树根窗口）走起（`scene/main/node.cpp:1918-1921, 1938`，`scene/main/scene_tree.cpp:2071`），本语言名字在这个根下按名查找。所有 autoload 先挂到根下再入树，就绪时彼此均已在树中（`main/main.cpp:4562-4564`，`scene/main/scene_tree.cpp:586-591`）。
   - 节点不在树中时 GDScript 报错得 `null`，本语言照样取到 autoload（`scene/main/node.cpp:1910`），但真实代码不这样用：tanks-of-freedom-ii 的 125 处都是 `@onready` 初始值，就绪时节点总在树中。`get_node_or_null()` 与另一接收者上的 `get_node()` 只报错不改（前者找不到得 `None`，后者接收者要求值）。
