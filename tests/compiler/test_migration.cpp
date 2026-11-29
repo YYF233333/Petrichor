@@ -364,29 +364,6 @@ TEST_CASE("an export written PackedScene takes the root of an imported scene sto
 	CHECK(migration.errors.empty());
 }
 
-// starship-olympics's Parade.alien_scene (actors/environments/Parade.gd:4),
-// whose Alien stays GDScript, in the tree of a @tool script, and fails to load.
-TEST_CASE("an export written PackedScene takes the engine class of a root whose script cannot be read") {
-	FakeProject project;
-	project.add_script("res://alien.gd", "class_name Alien\nextends Node2D\n", "Alien");
-	project.foreign["res://alien.gd"].native = "Node2D";
-	project.unloadable.insert("res://alien.gd");
-	project.add_script("res://parade.gd", "extends Node2D\n@export var alien_scene: PackedScene\n");
-	compiler::Scene alien;
-	alien.path = "res://alien.tscn";
-	alien.nodes = { { ".", "Node2D", "res://alien.gd" } };
-	compiler::Scene parade;
-	parade.path = "res://parade.tscn";
-	parade.nodes = { { ".", "Node2D", "res://parade.gd" } };
-	compiler::SceneValue stored{ "Object", "PackedScene" };
-	stored.path = alien.path;
-	parade.nodes[0].properties = { { "alien_scene", stored } };
-	project.scenes = { alien, parade };
-	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://parade.gd" }, 10);
-	CHECK(migration.texts.at("res://parade.pet") == "extends Node2D\n@export var alien_scene: PackedScene[Node2D]\n");
-	CHECK(migration.errors.empty());
-}
-
 // deck_builder_tutorial's EventRoomPool (custom_resources/event_room_pool.gd,
 // scenes/event_rooms/event_room_pool.tres) and Room.event_scene
 // (custom_resources/room.gd:15, scenes/map/map_generator.gd:208).

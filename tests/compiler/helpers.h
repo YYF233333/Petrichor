@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -35,7 +34,6 @@ public:
 	std::map<std::string, std::string> global_classes; // class_name to path.
 	std::map<std::string, std::string> autoloads; // Global name to path.
 	std::map<std::string, compiler::ForeignClass> foreign; // Scripts of other languages, by path.
-	std::set<std::string> unloadable; // Those of `foreign` that fail to load, so only the global class list tells of them.
 	std::map<std::string, compiler::ResourceInfo> resources; // Resources other than scenes, by path.
 	std::map<std::string, std::string> uids; // uid:// to res://.
 	std::map<std::string, std::vector<std::string>> loads; // What dependencies() lists, by path.

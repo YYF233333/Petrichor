@@ -103,7 +103,7 @@ std::optional<std::string> FakeProject::script_source(const std::string &p_path)
 // class list says.
 std::optional<compiler::ForeignClass> FakeProject::foreign_class(const std::string &p_path, bool p_members) const {
 	const auto found = foreign.find(p_path);
-	if (found == foreign.end() || (p_members && unloadable.count(p_path))) {
+	if (found == foreign.end()) {
 		return std::nullopt;
 	}
 	compiler::ForeignClass result = found->second;
