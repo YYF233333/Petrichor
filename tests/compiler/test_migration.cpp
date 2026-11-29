@@ -1294,6 +1294,15 @@ TEST_CASE("a null passed to a parameter of a method of another file makes that p
 	CHECK(migration.errors.empty());
 }
 
+// From godot-port's TerrainTileMap.gd:11 (corpus v2).
+TEST_CASE("an Array or a Dictionary written through once unwrapped is the same one, as GDScript writes it") {
+	FakeProject project;
+	project.add_script("res://terrain.gd", "extends Node\n\n\nfunc get_terrain_points(cells: Array[Vector2i]) -> Dictionary[String, Dictionary]:\n\tvar terrain_points: Dictionary[String, Dictionary] = {\"Grass\": {}, \"Beach\": {}}\n\tfor cell in cells:\n\t\tterrain_points.get(\"Grass\")[cell] = null\n\treturn terrain_points\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://terrain.gd" }, 10);
+	CHECK(contains(migration.texts.at("res://terrain.pet"), "\t\tterrain_points.get(\"Grass\").unwrap()[cell] = null\n"));
+	CHECK(migration.errors.empty());
+}
+
 // From jdungeon's skillcomponent.gd:639-644 and sourceofmana's Visual.gd:290
 // (corpus v2).
 TEST_CASE("a T? beside an operator or in is unwrapped where GDScript fails on its null") {
