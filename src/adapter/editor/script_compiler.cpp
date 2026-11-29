@@ -178,11 +178,11 @@ ProjectReport build_project(bool p_write, bool p_command) {
 		}
 	}
 	const std::vector<std::string> checked = SceneIndex::get().scene_paths();
-	for (const std::string &path : checked) {
-		const std::shared_ptr<const compiler::CompileResult> result = check_scene(to_godot(path), false);
-		report.failed += p_command ? !result->errors.empty() : !result->ok();
-		report.diagnostics.insert(report.diagnostics.end(), result->errors.begin(), result->errors.end());
-		const String extension = to_godot(path).get_extension().to_lower();
+	const std::vector<std::shared_ptr<const compiler::CompileResult>> results = analysis().check_scenes(checked);
+	for (size_t i = 0; i < checked.size(); i++) {
+		report.failed += p_command ? !results[i]->errors.empty() : !results[i]->ok();
+		report.diagnostics.insert(report.diagnostics.end(), results[i]->errors.begin(), results[i]->errors.end());
+		const String extension = to_godot(checked[i]).get_extension().to_lower();
 		report.scenes += extension == "tscn" || extension == "scn";
 	}
 	report.scripts = int(paths.size());

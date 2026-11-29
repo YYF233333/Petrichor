@@ -214,7 +214,7 @@ const T &ScriptClasses::asked(const std::string &p_key, const std::function<T(Sc
 }
 
 template <typename T>
-T ScriptClasses::answer(const std::string &p_key, std::function<T(ScriptClasses &)> p_question) {
+const T &ScriptClasses::answer(const std::string &p_key, std::function<T(ScriptClasses &)> p_question) {
 	const T &given = asked(p_key, p_question);
 	if (!frames.empty()) {
 		frames.back().second.answers.emplace(p_key, [p_key, given, p_question](ScriptClasses &r_classes) {
@@ -238,9 +238,7 @@ std::vector<std::string> ScriptClasses::RecordedProject::scene_paths() const {
 }
 
 std::optional<Scene> ScriptClasses::RecordedProject::scene(const std::string &p_path) const {
-	return ask<std::optional<Scene>>("scene " + p_path, [p_path](const ProjectApi &p_project) {
-		return p_project.scene(p_path);
-	});
+	return classes.scene(p_path);
 }
 
 std::string ScriptClasses::RecordedProject::main_scene() const {
@@ -748,6 +746,12 @@ std::vector<std::string> ScriptClasses::loaded_files(const std::string &p_file) 
 	});
 }
 
+const std::optional<Scene> &ScriptClasses::scene(const std::string &p_path) {
+	return answer<std::optional<Scene>>("scene " + p_path, [p_path](ScriptClasses &r_classes) {
+		return r_classes.sources->scene(p_path);
+	});
+}
+
 std::optional<Scene> ScriptClasses::scene_structure(const std::string &p_path) {
 	return recorded.ask<std::optional<Scene>>("structure of the scene " + p_path, [p_path](const ProjectApi &p_project) {
 		const std::optional<Scene> scene = p_project.scene(p_path);
@@ -899,6 +903,16 @@ Reads ScriptClasses::end_compile() {
 		partial.insert(partial.end(), read_by.begin(), read_by.end());
 	}
 	compiled = {};
+	return reads;
+}
+
+void ScriptClasses::begin_part() {
+	frames.emplace_back(compiled.first, Reads());
+}
+
+Reads ScriptClasses::end_part() {
+	Reads reads = std::move(frames.back().second);
+	frames.pop_back();
 	return reads;
 }
 

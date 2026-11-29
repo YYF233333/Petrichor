@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -25,6 +26,24 @@ uint64_t declaration_hash(const std::optional<std::string> &p_source);
 
 class ScriptClasses;
 struct Inflows;
+
+// A node of a scene as the engine builds the scene (spec §7.1), with those
+// of the scenes it instances.
+struct ViewNode {
+	std::string path; // From the root of the scene built.
+	// As the scene that stores it has it, with the changes of the scenes that
+	// instance that one; without the values it stores, as in the structure.
+	SceneNode node;
+	std::string scene; // The scene that stores it.
+	std::string owner; // The path of its owner; "" for the root.
+};
+// The nodes of a scene as built, with where each path is first among them,
+// and the node that each member the scene names is on, once looked for.
+struct SceneView {
+	std::vector<ViewNode> nodes;
+	std::unordered_map<std::string, size_t> at;
+	std::optional<std::vector<const ViewNode *>> named;
+};
 
 // The file of a path that a script at `p_from` writes: from its directory
 // when relative, the file of a uid.
@@ -148,7 +167,7 @@ class ScriptClasses {
 	// Notes in the innermost check the answer to a question, which it gets
 	// again in a later pass to see whether the answer changed.
 	template <typename T>
-	T answer(const std::string &p_key, std::function<T(ScriptClasses &)> p_question);
+	const T &answer(const std::string &p_key, std::function<T(ScriptClasses &)> p_question);
 	std::vector<Scene> scenes_where(const std::function<bool(const Scene &)> &p_uses);
 	// The header of the class at `p_path`, or of the nearest class it extends,
 	// that `p_has` holds for, as the headers say; null for none.
@@ -161,6 +180,9 @@ public:
 	ScriptClasses &operator=(const ScriptClasses &) = delete;
 
 	Inflows *inflows = nullptr; // For the checks of declarations (CompileOptions::inflows).
+	// The views of scenes that the checks build (Checker::view_of()), by the
+	// scenes' paths.
+	std::map<std::string, SceneView> views;
 
 	// The class that `p_decl` at `p_path` extends, of this language or
 	// another: by its path, by a global class_name, or, for an inner class,
@@ -215,6 +237,9 @@ public:
 	// The scene at the path as a script check reads it (architecture §6.4):
 	// its nodes, without what it stores, connects or names.
 	std::optional<Scene> scene_structure(const std::string &p_path);
+	// The scene at the path as get_project() gives it, kept for the rest of
+	// the pass.
+	const std::optional<Scene> &scene(const std::string &p_path);
 	// The reverse questions of a script check (architecture §6.4), with the
 	// scenes so: those in which a node has the script or a subclass attached,
 	// and those that instance the scene or inherit it.
@@ -233,6 +258,10 @@ public:
 	// end_compile(), after which nothing refers to its classes.
 	void begin_compile(const std::string &p_file, const std::string &p_source);
 	Reads end_compile();
+	// Within a compile, what the part of it from here reads, apart, until
+	// end_part(): as the check of one scene among those of the compile.
+	void begin_part();
+	Reads end_part();
 };
 
 } // namespace petrichor::compiler

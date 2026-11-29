@@ -630,8 +630,8 @@ std::map<std::string, CompileResult> checked_with(const EngineApi &p_engine, con
 			}
 		}
 	}
-	for (const std::string &path : p_project.scene_paths()) {
-		for (const Diagnostic &error : analysis.check_scene(path)->errors) {
+	for (const std::shared_ptr<const CompileResult> &checked : analysis.check_scenes(p_project.scene_paths())) {
+		for (const Diagnostic &error : checked->errors) {
 			results[error.file].errors.push_back(error);
 		}
 	}
@@ -2053,8 +2053,7 @@ Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const 
 				errors.back().file = path;
 			}
 		}
-		for (const std::string &path : project.scene_paths()) {
-			const std::shared_ptr<const CompileResult> checked = analysis.check_scene(path);
+		for (const std::shared_ptr<const CompileResult> &checked : analysis.check_scenes(project.scene_paths())) {
 			errors.insert(errors.end(), checked->errors.begin(), checked->errors.end());
 		}
 		return errors;

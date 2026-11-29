@@ -7,12 +7,17 @@
 #include "compiler/references.h"
 
 #include <functional>
+#include <memory>
 #include <vector>
 
 namespace petrichor::compiler {
 
 class ScriptClasses;
 struct Completion;
+struct Scene;
+namespace checking {
+struct FileCheck;
+}
 
 // Resolves names and types and fills the checker fields of the AST, and with
 // `r_references` records where each name is resolved (architecture §2.1).
@@ -22,6 +27,27 @@ struct Completion;
 // `r_node_paths` records where the literal node paths lead.
 void check(ClassDecl &r_class, const EngineApi &p_engine, const CompileOptions &p_options, std::vector<Diagnostic> &r_errors, ScriptClasses &r_classes, std::vector<Reference> *r_references = nullptr, std::vector<Diagnostic> *r_warnings = nullptr, Completion *r_completion = nullptr,
 		std::vector<NodePathWalk> *r_node_paths = nullptr);
+
+// A class declared as CheckMode::Scene declares it, once for the checks of
+// how each scene places it (architecture §6.4), which may follow one another
+// while the compile of its file lasts (ScriptClasses::begin_compile()).
+class SceneChecks {
+	ScriptClasses &classes;
+	const std::string path;
+	std::vector<Diagnostic> errors;
+	std::vector<Reference> references;
+	std::unique_ptr<checking::FileCheck> file;
+
+public:
+	SceneChecks(ClassDecl &r_class, const EngineApi &p_engine, const CompileOptions &p_options, ScriptClasses &r_classes);
+	~SceneChecks();
+	SceneChecks(const SceneChecks &) = delete;
+	SceneChecks &operator=(const SceneChecks &) = delete;
+
+	// The errors and the references of the check of the scene alone in
+	// `r_scene`, as the project gives it, which the check lends itself.
+	void check(std::vector<Scene> &r_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references);
+};
 
 // Each literal node path in the code of a class, outside its inner classes
 // and static functions, before types are known (spec §7.1): `$X`, and the

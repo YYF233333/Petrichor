@@ -8,7 +8,9 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
+#include <vector>
 
 namespace petrichor::compiler {
 
@@ -51,6 +53,9 @@ class Analysis {
 	uint64_t revision() const { return reading == &workspace ? workspace.revision() : 0; }
 	bool unchanged(const Reads &p_reads);
 	bool current(Compiled &r_entry);
+	// The scripts of this language whose classes the check of the scene at
+	// `p_path` looks at; `r_reads` gets what finding them read.
+	std::set<std::string> scene_scripts(const std::string &p_path, Reads &r_reads);
 
 public:
 	Analysis(const EngineApi &p_engine, Workspace &r_workspace) :
@@ -102,6 +107,9 @@ public:
 	// the previous result if nothing it read has changed, the text of those
 	// scripts included.
 	std::shared_ptr<const CompileResult> check_scene(const std::string &p_path);
+	// Those of the scenes at `p_paths`, by their order: a script that several
+	// of them look at is read and declared once for all (SceneChecks).
+	std::vector<std::shared_ptr<const CompileResult>> check_scenes(const std::vector<std::string> &p_paths);
 	// The errors that the checks of the scenes placing the script at `p_path`,
 	// or instancing such a scene, and of the files whose resources have
 	// scripts of this language, report in its source (architecture §6.4);
