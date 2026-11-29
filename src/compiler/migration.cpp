@@ -1345,11 +1345,25 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			return std::any_of(p_class, p_end, [&](const Type &p_each) { return declares(p_each, p_name); });
 		});
 	};
+	// A scene whose root's class stays in GDScript but cannot be read, as one
+	// of a @tool tree, by the root's engine class, whose members the uses of
+	// the root can find.
+	const auto readable = [&](Type p_scene) {
+		Type &root = p_scene.args[0];
+		if (!root.script.empty() && !is_script_path(root.script)) {
+			const std::optional<ForeignClass> foreign = r_project.foreign_class(root.script, true);
+			if (!foreign || !foreign->members_known) {
+				root = Type::object(root.engine_class());
+			}
+		}
+		return p_scene;
+	};
 	const auto narrowed = [&](const Inflows::Key &p_key, const Inflows::Wide &p_wide, const std::optional<Type> &p_merged) {
 		const Type &p_written = p_wide.type;
 		Type narrower = p_merged ? p_merged->unwrapped() : Type::of(TypeKind::Error);
 		if (p_written.kind == TypeKind::Builtin) {
 			if (narrower.name == "Array" && !narrower.args.empty() && scene(narrower.args[0])) {
+				narrower.args[0] = readable(narrower.args[0]);
 				return narrower;
 			}
 			const bool nested = p_written == Type::array(Type::builtin("Array"));
@@ -1361,7 +1375,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			if (!scene(narrower) && !p_wide.exported) {
 				return p_written;
 			}
-			narrower = scene(narrower) ? narrower : Type::scene(Type::object("Node"));
+			narrower = scene(narrower) ? readable(narrower) : Type::scene(Type::object("Node"));
 			narrower.nullable = p_written.nullable;
 			return narrower;
 		}
