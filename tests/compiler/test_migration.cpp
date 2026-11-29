@@ -1273,3 +1273,17 @@ TEST_CASE("Callable(obj, \"m\") connected to a signal is the method itself") {
 	CHECK(contains(migration.texts.at("res://lobby.pet"), "\tpressed.connect(_lobby_presenter.clear_loadout)\n\tpressed.connect(_ready)\n"));
 	CHECK(migration.fixes.at(compiler::FixKind::MemberItself) == 2);
 }
+
+// From youtd2's autocast_button.gd:83 (corpus v2).
+TEST_CASE("a preload that closes a cycle in a function becomes load() of the path, which runs after the class loads") {
+	FakeProject project;
+	project.add_script("res://autocast_button.gd", "class_name AutocastButton\nextends Node\n\n\nstatic func make() -> AutocastButton:\n\tvar autocast_button_scene: PackedScene = preload(\"res://autocast_button.tscn\")\n\treturn autocast_button_scene.instantiate()\n", "AutocastButton");
+	compiler::Scene button;
+	button.path = "res://autocast_button.tscn";
+	button.nodes = { { ".", "Node", "res://autocast_button.gd" } };
+	project.scenes = { button };
+	project.loads["res://autocast_button.tscn"] = { "res://autocast_button.gd" };
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://autocast_button.gd" }, 10);
+	CHECK(contains(migration.texts.at("res://autocast_button.pet"), "\tvar autocast_button_scene: PackedScene = load(\"res://autocast_button.tscn\")\n"));
+	CHECK(migration.fixes.at(compiler::FixKind::RuntimeLoad) == 1);
+}

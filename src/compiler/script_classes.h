@@ -40,6 +40,9 @@ struct LoadEdge {
 	std::string file;
 	TokenRange at;
 	bool container = false;
+	// A preload in code that runs after the class has loaded: in a function,
+	// or in an instance member's initializer.
+	bool later = false;
 };
 std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_path, const ProjectApi &p_project);
 

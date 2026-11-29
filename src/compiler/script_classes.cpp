@@ -668,10 +668,24 @@ std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_p
 			}
 		}
 	}
+	// What runs as the class loads: the static variables' initializers and
+	// _static_init().
+	std::set<const Expr *> static_code;
+	for (const ClassDecl *cls : all) {
+		const auto add = [&](const Expr &p_expr) { static_code.insert(&p_expr); };
+		for (const VarDecl &variable : cls->static_vars) {
+			for_each_expr(variable, add);
+		}
+		for (const FuncDecl &function : cls->functions) {
+			if (function.name == "_static_init") {
+				for_each_expr(function, add);
+			}
+		}
+	}
 	for_each_expr(p_file, [&](const Expr &p_expr) {
 		const std::string *preloaded = held_by_constants.count(&p_expr) ? nullptr : preload_written(p_expr);
 		if (preloaded) {
-			edges.push_back({ file_at(*preloaded, p_path, p_project), p_expr.range, false });
+			edges.push_back({ file_at(*preloaded, p_path, p_project), p_expr.range, false, !static_code.count(&p_expr) });
 		}
 	});
 	// The containers built as the class loads, but of the file's own classes,

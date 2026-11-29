@@ -503,6 +503,12 @@ void Checker::check_load_cycles() {
 			error(edge.at, "A container of this class is built as the class loads, which loads this script again (" + cycle + "); build it where it is used.");
 		} else {
 			error(edge.at, "This preload loads this script again (" + cycle + "); load one of them with load() where it is used.");
+			// In code that runs after the class loads, load() of the path gives
+			// what the preload gave, the resource loaded with the class, of the
+			// same type (spec §7.6, §10.2).
+			if (edge.later) {
+				fix({ { TokenRange{ edge.at.first, edge.at.first }, "load" } }, FixKind::RuntimeLoad);
+			}
 		}
 	}
 }
