@@ -1120,6 +1120,24 @@ TEST_CASE("a declaration of another file read without its type, with no type to 
 	CHECK(compiler::migrate(fake_engine(), project, { "res://a.gd", "res://b.gd" }, 10).types_settled);
 }
 
+// As CandyWrapper's src/game/falling_candy.gd reuses its sprites: the T?? of
+// pop_back() is the T? that GDScript holds, so the rounds settle.
+TEST_CASE("a T?? that GDScript gives flows in as a T?, written with .flatten()") {
+	FakeProject project;
+	project.add_script("res://falling_candy.gd", "extends Node\n\nvar active := []\nvar idle := []\n\n\nfunc _process(delta):\n\tfor i in active:\n\t\tif i.is_node_ready():\n\t\t\tidle.append(i)\n\tfor i in idle:\n\t\tactive.erase(i)\n\tvar c\n\tif idle.size() > 0:\n\t\tc = idle.pop_back()\n\telse:\n\t\tc = Timer.new()\n\t\tadd_child(c)\n\tactive.append(c)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://falling_candy.gd" }, 10);
+	CHECK(migration.types_settled);
+	CHECK(contains(migration.texts.at("res://falling_candy.pet"), "c = idle.pop_back().flatten()"));
+}
+
+// As SonicWorldsNext's HUD counts its score down (Scripts/Misc/HUD.gd:268-282):
+// the calls pass an int, from which a float is subtracted and returned.
+TEST_CASE("a slot that int and float have joined in keeps trying Variant, so the rounds settle") {
+	FakeProject project;
+	project.add_script("res://hud.gd", "extends Node\n\nvar bonus = 0\n\n\nfunc _add_score(subtractFrom, delta):\n\tvar points = floor(delta / (1.0 / 60.0)) * 100\n\tif (points > subtractFrom):\n\t\tpoints = subtractFrom\n\tsubtractFrom -= points\n\treturn subtractFrom\n\n\nfunc _process(delta):\n\tbonus = _add_score(bonus, delta)\n");
+	CHECK(compiler::migrate(fake_engine(), project, { "res://hud.gd" }, 10).types_settled);
+}
+
 TEST_CASE("the inference and the loop of fixes stop after their rounds") {
 	FakeProject project;
 	project.add_script("res://unit.gd", "extends Node\n\n\nfunc wait() -> void:\n\tawait ready\n\n\nfunc take(amount):\n\tprint(amount)\n\n\nfunc hit(body: Node) -> void:\n\tbody.take(1)\n");

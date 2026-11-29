@@ -584,13 +584,13 @@ namespace {
 
 // The fix of the error that the loop of fixes applies: the first of the
 // automatic kinds, IntConversion, Async, Unwrap, Optional, ReturnNone,
-// Wildcard, ByName, Cast, NoConversion, Untyped or Owner, unless it edits a
-// file outside those migrated.
+// Wildcard, ByName, Cast, NoConversion, Untyped, Owner or Flatten, unless it
+// edits a file outside those migrated.
 // Optional comes first only for a value that a scene or a creator lacks, for
 // a null assigned, passed or returned where a type is written and for a
 // parameter that a signal passes a T?; ReturnNone where GDScript returns null.
 const Fix *loop_fix(const Diagnostic &p_error, const Migrated &p_project) {
-	const auto fix = std::find_if(p_error.fixes.begin(), p_error.fixes.end(), [&](const Fix &p_fix) { return p_fix.assumed() || p_fix.kind == FixKind::Async || p_fix.kind == FixKind::Unwrap || p_fix.kind == FixKind::Optional || p_fix.kind == FixKind::ReturnNone || p_fix.kind == FixKind::Wildcard || p_fix.kind == FixKind::ByName || p_fix.kind == FixKind::Cast || p_fix.kind == FixKind::NoConversion || p_fix.kind == FixKind::Untyped || p_fix.kind == FixKind::Owner; });
+	const auto fix = std::find_if(p_error.fixes.begin(), p_error.fixes.end(), [&](const Fix &p_fix) { return p_fix.assumed() || p_fix.kind == FixKind::Async || p_fix.kind == FixKind::Unwrap || p_fix.kind == FixKind::Optional || p_fix.kind == FixKind::ReturnNone || p_fix.kind == FixKind::Wildcard || p_fix.kind == FixKind::ByName || p_fix.kind == FixKind::Cast || p_fix.kind == FixKind::NoConversion || p_fix.kind == FixKind::Untyped || p_fix.kind == FixKind::Owner || p_fix.kind == FixKind::Flatten; });
 	const bool inside = fix != p_error.fixes.end() && std::all_of(fix->edits.begin(), fix->edits.end(), [&](const Fix::Edit &p_edit) { return p_project.texts.count(p_edit.file.empty() ? p_error.file : p_edit.file) > 0; });
 	return inside ? &*fix : nullptr;
 }
@@ -1404,8 +1404,16 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			}
 			bool numbers = false;
 			const std::optional<Type> type = merge(inflows.slots[i], told, numbers);
+			// Once int and float join in it, it tries what GDScript holds from
+			// then on, as a local assigned another type does: a float that a
+			// round finds may come of the int it tried, and go with Variant.
+			if (numbers) {
+				inflows.joined.insert(inflows.slots[i].key);
+			}
 			if (wide != inflows.wide.end() && !wide->second.type.is_error()) {
 				next[inflows.slots[i].key] = narrowed(inflows.slots[i].key, wide->second, type);
+			} else if (inflows.joined.count(inflows.slots[i].key)) {
+				next[inflows.slots[i].key] = without(inflows.slots[i]);
 			} else if (type || p_unknown) {
 				next[inflows.slots[i].key] = type.value_or(without(inflows.slots[i]));
 			}
@@ -1455,11 +1463,15 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	for (size_t i = 0; i < slots.size(); i++) {
 		bool numbers = false;
 		merge(slots[i], flowed[i], numbers);
+		// A float that joined in an earlier round counts, though the last
+		// round, trying Variant, may not have found it.
+		numbers = numbers || inflows.joined.count(slots[i].key) > 0;
 		if (numbers && !uses) {
 			uses = uses_of(results, inflows, r_project);
 		}
 		if (numbers && joins(slots[i], *uses)) {
-			tried[slots[i].key] = *merged(flowed[i], classes, p_engine, numbers, true);
+			const std::optional<Type> received = merged(flowed[i], classes, p_engine, numbers, true);
+			tried[slots[i].key] = received && received->is_optional() ? optional_of(Type::of(TypeKind::Float)) : Type::of(TypeKind::Float);
 		} else {
 			r_result.numbers += numbers;
 		}

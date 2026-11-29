@@ -2192,6 +2192,9 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		fix({ { p_value.range, enum_spelling(to) + "(" + cls.source->text_of(p_value.range) + ")" } }, kept ? FixKind::Enum : FixKind::CheckedEnum);
 	} else if (p_from.kind == TypeKind::None && p_written) {
 		fix_optional(*p_written, p_owner); // As GDScript holds the null.
+	} else if (p_from.kind == TypeKind::Option && p_from.args[0].is_optional() && p_to.is_optional() && assignable(p_from.args[0], p_to)) {
+		// Some(None) becomes None, as GDScript's one null is both.
+		fix({ { p_value.range, operand(p_value) + ".flatten()" } }, FixKind::Flatten);
 	} else if (p_from.is_optional() && !p_to.is_optional() && assignable(p_from.unwrapped(), p_to)) {
 		// It fails here, not where GDScript uses the null later (spec §1.2).
 		fix({ { p_value.range, operand(p_value) + ".unwrap()" } }, FixKind::Unwrap);

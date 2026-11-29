@@ -142,6 +142,9 @@ struct Inflows {
 	// GDScript holds.
 	std::set<Key> reassigned;
 	std::set<Key> retyped;
+	// The slots that int and float flowed into in a round, which try Variant
+	// from then on (architecture §6.6).
+	std::set<Key> joined;
 
 	// The slot's index, once found.
 	int slot(const Slot &p_slot);

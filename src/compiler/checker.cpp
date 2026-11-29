@@ -52,9 +52,15 @@ Type Checker::tried(int p_slot) const {
 	return p_slot < 0 ? Type::of(TypeKind::Error) : options.inflows->type(p_slot);
 }
 
+// A T?? flows in as the T? it is in GDScript, whose one null stands for
+// both levels (spec §3.4); the fixes then write .flatten().
 void Checker::flow(int p_slot, const Type &p_type, const TokenRange &p_at, Inflows::Part p_part) {
 	if (p_slot >= 0 && options.inflows) {
-		options.inflows->records.flows.push_back({ p_slot, p_type, { script_file(options.path), cls.source->begin(p_at) }, p_part, cls.source->tokens[p_at.last].offset });
+		const Type *flowed = &p_type;
+		while (flowed->kind == TypeKind::Option && flowed->args[0].is_optional()) {
+			flowed = &flowed->args[0];
+		}
+		options.inflows->records.flows.push_back({ p_slot, *flowed, { script_file(options.path), cls.source->begin(p_at) }, p_part, cls.source->tokens[p_at.last].offset });
 	}
 }
 

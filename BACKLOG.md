@@ -298,9 +298,6 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
       - So the dry runs of Castlevania-Remnants-of-Darkness, wutw and Super-Mario-World-Remastered-Public still passed 1,500 s, and Microverse's 1,200 s. Most of that time went to reading scenes.
       - SonicWorldsNext's dry run took 997 s and its build 852 s. The build spent 841 s reading five scenes.
       - Reading the structure from the scene text would avoid it (below). Whether projects with all their files need it is open.
-    - Stages of the inference that run all 20 rounds through cycles, each changing the types written, after which the report says that the types still change. Each round checks the whole project.
-      - `pop_back()` of an `Array[T?]` gives `T??`, which merges into the variable it is assigned to (CandyWrapper's `src/game/falling_candy.gd`).
-      - A parameter is typed `int` by the calls, and a `float` is subtracted from it and returned (SonicWorldsNext's `Scripts/Misc/HUD.gd:268-282`).
   - Left, should opening need to get faster: reading the structure from the scene text, so that a text file loads no script. It was estimated at 3.3 s of the 6.5, about 1 s more than deferring the compile. Binary scenes and resources keep the engine's reader, so the two readers must agree on what a file stores. The owner chose the deferred compile over it for that.
   - Not measured again, on the generated project, from before a pass held what it reads:
     - renaming a `pub` member that every script and scene uses takes 9 to 16 s to its preview at first, 5 to 10 s after. Each checks every script twice, before and after the edits;
