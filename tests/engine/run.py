@@ -505,9 +505,15 @@ def use_engine_build():
         settings.parent.mkdir(parents=True, exist_ok=True)
         settings.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\ninterface/editor/editor_language = "en"\n', encoding="utf-8")
         os.environ["APPDATA" if sys.platform == "win32" else "XDG_CONFIG_HOME"] = str(config)
-    extension = PROJECT / "petrichor.gdextension"
-    extension.write_text(re.sub(r'(?m)^compatibility_minimum = ".*"$', f'compatibility_minimum = "{ENGINE}"', extension.read_text(encoding="utf-8")), encoding="utf-8")
+    (PROJECT / "petrichor.gdextension").write_text(extension_for(ENGINE), encoding="utf-8")
     for_engine(PROJECT)
+
+
+def extension_for(version):
+    """The test project's petrichor.gdextension for the build for `version`,
+    which it names as the least the libraries load in."""
+    text = (HERE / "project" / "petrichor.gdextension").read_text(encoding="utf-8")
+    return re.sub(r'(?m)^compatibility_minimum = ".*"$', f'compatibility_minimum = "{version}"', text)
 
 
 def import_project(godot, project):

@@ -1,18 +1,22 @@
-"""Writes the two packages of a release (architecture §5, step 10).
+"""Writes the packages of a release (architecture §5 step 10, §6.3).
 
 Usage:
     python tools/package.py <libraries> <version> <output directory> [--allow-missing] [--godot <editor>]
 
 <libraries> holds the libraries that tests/engine/project/petrichor.gdextension
 lists and the builds of pet, at any depth, as `gh run download` leaves them.
-Each one must be there, unless --allow-missing is given.
+Those of the build for an engine's minor version 4.<m> other than the
+default are in a directory named godot-4.<m>, as SConstruct writes them, or
+petrichor-4.<m>-*, as CI names their artifacts. Each build found must have
+them all, unless --allow-missing is given, and the default one must be there.
 
-petrichor-<version>-addon.zip unzips into a project as addons/petrichor/.
+petrichor-<version>-godot-4.<m>-addon.zip, one for each build, unzips into a
+project as addons/petrichor/, which loads in Godot 4.<m> and later.
 petrichor-<version>-demo.zip is the FPS starter kit with its migrated scripts
-and the plugin, in the directory petrichor-<version>-demo/. --godot names a
-Godot 4.7 editor binary, which formats those scripts; this host's editor
-library must then be among the libraries. Its run has the limit
-PETRICHOR_TEST_TIMEOUT, in seconds, 60 by default.
+and the default build's plugin, in the directory petrichor-<version>-demo/.
+--godot names an editor binary of the default build's engine, which formats
+those scripts; this host's editor library must then be among the libraries.
+Its run has the limit PETRICHOR_TEST_TIMEOUT, in seconds, 60 by default.
 """
 
 import argparse
@@ -30,7 +34,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests" / "engine"))
 import run as engine_tests  # noqa: E402
 
-EXTENSION = engine_tests.PROJECT / "petrichor.gdextension"
 ADDON = "addons/petrichor"
 PET = ["bin/pet.windows.x86_64.exe", "bin/pet.linux.x86_64", "bin/pet.macos.universal"]
 EXECUTABLES = (".dll", ".so", ".dylib", "/pet", *(name.removeprefix("bin") for name in PET))
@@ -44,11 +47,27 @@ def pinned(submodule):
     return git("rev-parse", f"HEAD:{submodule}").decode().strip()
 
 
-def addon_files(libraries, allow_missing):
-    """The plugin's files by their paths in a project."""
-    found = {path.name: path for path in Path(libraries).rglob("*") if path.is_file()}
+def builds(libraries):
+    """The files of `libraries` by the engine minor version of their build, and
+    then by name."""
+    root = Path(libraries).resolve()
+    found = {}
+    for path in root.rglob("*"):
+        if path.is_file():
+            # The nearest directory that names a version, from `libraries` down.
+            names = reversed([root.name, *path.relative_to(root).parent.parts])
+            named = (re.fullmatch(r"(?:godot-|petrichor-)(4\.\d+)(?:-.*)?", name) for name in names)
+            version = next((match.group(1) for match in named if match), engine_tests.DEFAULT_ENGINE)
+            found.setdefault(version, {})[path.name] = path
+    return found
+
+
+def addon_files(found, version, allow_missing):
+    """The plugin's files of the build for `version` by their paths in a
+    project."""
     # pet's wrappers pick its build for the system (architecture §6.5).
-    files = {f"{ADDON}/{name}": (engine_tests.PROJECT / name).read_bytes() for name in ("petrichor.gdextension", "pet", "pet.cmd")}
+    files = {f"{ADDON}/{name}": (engine_tests.PROJECT / name).read_bytes() for name in ("pet", "pet.cmd")}
+    files[f"{ADDON}/petrichor.gdextension"] = engine_tests.extension_for(version).encode()
     missing = []
     for library in [library for _, library in engine_tests.libraries()] + PET:
         if Path(library).name in found:
@@ -58,8 +77,8 @@ def addon_files(libraries, allow_missing):
     if missing:
         listed = "".join(f"\n    {library}" for library in missing)
         if not allow_missing:
-            sys.exit(f"{libraries} lacks these files of the addon:{listed}")
-        print(f"Left out, as missing:{listed}")
+            sys.exit(f"The build for Godot {version} lacks these files of the addon:{listed}")
+        print(f"Left out of the build for Godot {version}, as missing:{listed}")
     files[f"{ADDON}/LICENSE.md"] = (ROOT / "LICENSE").read_bytes()
     godot_cpp = (ROOT / "thirdparty" / "godot-cpp" / "LICENSE.md").read_text(encoding="utf-8")
     files[f"{ADDON}/THIRDPARTY.md"] = (
@@ -144,9 +163,14 @@ def main():
     args = parser.parse_args()
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
-    addon = addon_files(args.libraries, args.allow_missing)
-    write_zip(output / f"petrichor-{args.version}-addon.zip", addon)
-    write_zip(output / f"petrichor-{args.version}-demo.zip", demo_files(addon, f"petrichor-{args.version}-demo", args.godot))
+    found = builds(args.libraries)
+    if engine_tests.DEFAULT_ENGINE not in found:
+        sys.exit(f"{args.libraries} lacks the build for Godot {engine_tests.DEFAULT_ENGINE}, whose addon the demo has.")
+    for version in sorted(found, key=lambda v: tuple(map(int, v.split(".")))):
+        addon = addon_files(found[version], version, args.allow_missing)
+        write_zip(output / f"petrichor-{args.version}-godot-{version}-addon.zip", addon)
+        if version == engine_tests.DEFAULT_ENGINE:
+            write_zip(output / f"petrichor-{args.version}-demo.zip", demo_files(addon, f"petrichor-{args.version}-demo", args.godot))
 
 
 if __name__ == "__main__":
