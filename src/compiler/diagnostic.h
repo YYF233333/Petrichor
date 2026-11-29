@@ -54,6 +54,8 @@ enum class FixKind {
 	Enum, // E(x) of an int where E is expected that keeps it as it is: of the engine, which is open, or one of E's values.
 	KeyIndex, // d[&"key"] for d.key of a Dictionary, whose key GDScript's dot names.
 	Construct, // T(x) for `x as T` of a built-in T, which GDScript constructs.
+	NeverNone, // false for x == None of a built-in value, and true for !=, as GDScript's comparison with null gives.
+	GetNull, // d.get(k, null) for d.get(k) whose value `is` tests, as GDScript's get() gives null.
 	// The ones offered for the user to choose.
 	FloatResult, // float arguments where the result's type or value then changes.
 	Unwrap,
@@ -103,6 +105,8 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ true, "Convert to the enum" },
 	{ true, "Index the key" },
 	{ true, "Convert with T(x)" },
+	{ true, "Write what the test of None gives" },
+	{ true, "Write get(k, null)" },
 	{ false, "Write the int arguments as float" },
 	{ false, "Write .unwrap()" },
 	{ false, "Make the type T?" },

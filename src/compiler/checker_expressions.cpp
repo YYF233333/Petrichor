@@ -393,6 +393,15 @@ Type Checker::check_binary(Expr &r_expr) {
 	return set(r_expr, type);
 }
 
+// Whether reading the value does nothing else: a name, or a member of one,
+// without a call or an index.
+bool Checker::plain_read(const Expr &p_value) {
+	if (p_value.kind == ExprKind::Name || p_value.kind == ExprKind::Self) {
+		return true;
+	}
+	return p_value.kind == ExprKind::Member && p_value.base && plain_read(*p_value.base);
+}
+
 // `x == None` and `x != None` (spec §5.2), which narrow x (§5.4).
 Type Checker::check_none_comparison(Expr &r_expr) {
 	Expr &value = r_expr.left->kind == ExprKind::NoneLiteral ? *r_expr.right : *r_expr.left;
@@ -414,6 +423,14 @@ Type Checker::check_none_comparison(Expr &r_expr) {
 			if (const TypeRef *written = type_written_for(value)) {
 				fix_optional(*written);
 			}
+			return set(r_expr, Type::of(TypeKind::Bool));
+		}
+		// GDScript's == null is false of a built-in value, and != true
+		// (core/variant/variant_op.cpp:533-571, 655-693; ed1daf0), as written
+		// where reading the value does nothing else.
+		const bool builtin = type.kind == TypeKind::Bool || type.kind == TypeKind::Int || type.kind == TypeKind::Float || type.kind == TypeKind::String || type.kind == TypeKind::Builtin || type.kind == TypeKind::Enum;
+		if (builtin && plain_read(value)) {
+			fix({ { unparenthesized(r_expr.range), r_expr.op == TokenKind::BangEqual ? "true" : "false" } }, FixKind::NeverNone);
 			return set(r_expr, Type::of(TypeKind::Bool));
 		}
 		return set(r_expr, Type::of(TypeKind::Error));
@@ -509,6 +526,17 @@ Type Checker::check_type_test(Expr &r_expr) {
 		if (!object && !testable(tested)) {
 			return fail(r_expr, "is tests classes and built-in types, not " + tested.to_string() + ".");
 		}
+		r_expr.tested = tested;
+		return set(r_expr, Type::of(TypeKind::Bool));
+	}
+	// get(k) of an untyped Dictionary gives None for a missing key, which
+	// GDScript's gives as null, as get(k, null) does (spec §3.8); is then
+	// tests what is there.
+	const Expr &get = *r_expr.left;
+	const bool testable_type = (tested.kind == TypeKind::Object && !tested.nullable) || testable(tested);
+	if (value.kind == TypeKind::Option && value.args[0].kind == TypeKind::Variant && get.kind == ExprKind::Call && get.target == Target::GetOrNone && get.args.size() == 1 && testable_type) {
+		fail(r_expr, "get(k) gives a Variant?, None for a missing key, whose value is cannot test; test get(k, null), which gives null for it as GDScript's get() does.");
+		fix({ { get.args[0]->range, cls.source->text_of(get.args[0]->range) + ", null" } }, FixKind::GetNull);
 		r_expr.tested = tested;
 		return set(r_expr, Type::of(TypeKind::Bool));
 	}
@@ -767,6 +795,15 @@ void Checker::check_handler(const Expr &p_handler, const Type &p_signal) {
 	const FuncDecl *declared = rest_function(p_handler);
 	if (!declared && handler.kind != TypeKind::Function) {
 		error(p_handler.range, "A signal is connected to a function value, such as a method name, whose parameters it can check; found " + handler.to_string() + ".");
+		// Callable(obj, "m") is the method itself, obj.m, which GDScript reads
+		// as that Callable (core/variant/callable.cpp:392,
+		// modules/gdscript/gdscript.cpp:1660-1662; ed1daf0).
+		if (p_handler.target == Target::NamedCallable && p_handler.args.size() == 2 && p_handler.args[1]->kind == ExprKind::StringLiteral) {
+			const Expr *object = p_handler.args[0].get();
+			const Expr *name = p_handler.args[1].get();
+			const std::string owner = object->kind == ExprKind::Self ? std::string() : operand(*object) + ".";
+			fix({ { p_handler.range, owner + name->text } }, FixKind::MemberItself);
+		}
 		return;
 	}
 	const Signature taking = declared ? signature_of(*declared) : Signature::of(handler);
@@ -1117,7 +1154,17 @@ Type Checker::check_subscript(Expr &r_expr) {
 		return fail(r_expr, "Values of type " + base.to_string() + " cannot be indexed.");
 	}
 	if (!assignable(index, Type::of(TypeKind::Int))) {
-		return fail(*r_expr.right, "An index must be int, found " + index.to_string() + ".");
+		error(r_expr.right->range, "An index must be int, found " + index.to_string() + ".");
+		if (index.kind == TypeKind::Float) {
+			// GDScript indexes with the float made an int, toward zero
+			// (core/variant/variant_setget.cpp:1270-1272; ed1daf0).
+			fix({ { r_expr.right->range, "int(" + cls.source->text_of(r_expr.right->range) + ")" } }, FixKind::IntConversion);
+			return set(r_expr, *element);
+		}
+		if (index.kind == TypeKind::Option && index.args[0].kind == TypeKind::Int) {
+			fix_unwrap(r_expr.right, [&] { return check_value(*r_expr.right).kind == TypeKind::Int; });
+		}
+		return set(r_expr, Type::of(TypeKind::Error));
 	}
 	untyped_element(r_expr, base);
 	return set(r_expr, *element);

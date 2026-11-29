@@ -1234,3 +1234,42 @@ TEST_CASE("a node path that an if tests with has_node() gets the node with get_n
 	REQUIRE(migration.errors.size() == 1);
 	CHECK(contains(migration.errors[0].message, "has no node at"));
 }
+
+// From _original_client's data loaders (corpus v2).
+TEST_CASE("a test for null of a built-in value is what GDScript's comparison gives, false or true") {
+	FakeProject project;
+	project.add_script("res://d.gd", "extends Node\n\n\nfunc load_data(data: Dictionary, name: String) -> void:\n\tif data == null:\n\t\treturn\n\tif name != null:\n\t\tprint(name)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://d.gd" }, 10);
+	CHECK(migration.texts.at("res://d.pet") == "extends Node\n\n\nfunc load_data(data: Dictionary, name: String) -> void:\n\tif false:\n\t\treturn\n\tif true:\n\t\tprint(name)\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::NeverNone, 2 } });
+}
+
+// From jdungeon's skill cooldowns and collisions (corpus v2).
+TEST_CASE("get(k) of an untyped Dictionary that is tests is get(k, null), null for a missing key as in GDScript") {
+	FakeProject project;
+	project.add_script("res://c.gd", "extends Node\n\n\nfunc ready_skill(_cooldown_dict: Dictionary, skill_class: String, coll: Dictionary) -> bool:\n\treturn _cooldown_dict.get(skill_class) is float and coll.get(\"collider\") is Node\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://c.gd" }, 10);
+	CHECK(migration.texts.at("res://c.pet") == "extends Node\n\n\nfunc ready_skill(_cooldown_dict: Dictionary, skill_class: String, coll: Dictionary) -> bool:\n\treturn _cooldown_dict.get(skill_class, null) is float and coll.get(\"collider\", null) is Node\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::GetNull, 2 } });
+	CHECK(migration.errors.empty());
+}
+
+// From jdungeon's interpolation buffer (corpus v2).
+TEST_CASE("a float index is the int GDScript indexes with, and an int? one is unwrapped") {
+	FakeProject project;
+	project.add_script("res://b.gd", "extends Node\nconst INTERPOLATION_INDEX = 2.0\n\n\nfunc at(buffer: Array[int], slot: Dictionary) -> int:\n\tvar index: int? = slot.get(\"index\")\n\treturn buffer[INTERPOLATION_INDEX] + buffer[index]\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://b.gd" }, 10);
+	CHECK(contains(migration.texts.at("res://b.pet"), "\treturn buffer[int(INTERPOLATION_INDEX)] + buffer[index.unwrap()]\n"));
+	CHECK(migration.fixes.at(compiler::FixKind::IntConversion) == 1);
+	CHECK(migration.fixes.at(compiler::FixKind::Unwrap) == 1);
+}
+
+// From abyssal-walker's lobby (corpus v2).
+TEST_CASE("Callable(obj, \"m\") connected to a signal is the method itself") {
+	FakeProject project;
+	project.add_script("res://presenter.gd", "class_name Presenter\nextends Node\n\n\nfunc clear_loadout() -> void:\n\tpass\n", "Presenter");
+	project.add_script("res://lobby.gd", "extends Node\nsignal pressed\nvar _lobby_presenter := Presenter.new()\n\n\nfunc _ready() -> void:\n\tpressed.connect(Callable(_lobby_presenter, \"clear_loadout\"))\n\tpressed.connect(Callable(self, \"_ready\"))\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://presenter.gd", "res://lobby.gd" }, 10);
+	CHECK(contains(migration.texts.at("res://lobby.pet"), "\tpressed.connect(_lobby_presenter.clear_loadout)\n\tpressed.connect(_ready)\n"));
+	CHECK(migration.fixes.at(compiler::FixKind::MemberItself) == 2);
+}
