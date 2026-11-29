@@ -648,8 +648,9 @@ std::string find_godot(const std::string &p_root, const std::string &p_given) {
 }
 
 // Empties the log that the headless editor writes to. A fresh copy, without
-// .godot/, is imported first. That run can crash as it exits (godot#111048),
-// so its exit code is not checked.
+// .godot/, is imported first. That run loads the extension in its first scan
+// and generates the documentation again, so it can crash as it exits
+// (godot#111048; engine-facts.md), and its exit code is not checked.
 void open_project(const std::string &p_root, const std::string &p_godot, const std::string &p_log) {
 	const bool fresh = !exists(p_root + "/.godot");
 	empty_file(p_log);
@@ -678,8 +679,9 @@ int run_in_service(Connection &r_service, const std::string &p_command, const st
 // The command's exit code and text come in a file, apart from what the engine
 // prints: the code on the first line. The editor renames the file into place
 // once it is whole, so a result there is complete even when the editor
-// crashes as it exits (godot#111048). An editor that gives none is shown by
-// the end of its log.
+// crashes as it exits. It does when another build, such as the .NET editor,
+// wrote the documentation cache (godot#111048; engine-facts.md). An editor
+// that gives none is shown by the end of its log.
 int run_headless(const std::string &p_root, const std::string &p_godot, const std::string &p_command, const std::vector<std::string> &p_args) {
 	const std::string log = p_root + "/.godot/petrichor/pet.log";
 	const std::string result = p_root + "/.godot/petrichor/pet.out";

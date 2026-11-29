@@ -103,7 +103,7 @@ Windows 下使用 SCons 与 MSVC 构建，产物输出在 `tests/engine/project/
 
 ### 导入崩溃与 FPS 差异排查
 
-- **首次 `--import` 退出崩溃**：新副本第一次执行 `--import`（或任何很快退出的编辑器运行）时，Godot 退出阶段可能崩溃且无回溯，退出码为 `0xC0000005`（Godot #111048，见 `import_project()`）。因此所有需要检查结果的运行都从已经导入过的副本开始。
+- **首次运行退出崩溃**：无界面编辑器做完就退出时，可能在退出阶段崩溃且无回溯，Windows 上退出码为 `0xC0000005`（Godot #111048，见引擎事实和 `import_project()`）。新副本的首次运行会碰上，文档缓存由别的构建写下后的首次运行也会。它是时序竞争，加 `--frame-delay 800` 再跑就不出现，可借此与扩展自己的退出崩溃区分。因此所有需要检查结果的运行都从已经导入过的副本开始。
 - **定位 FPS 行为差异**：先确认差异出在本项目还是原版 kit。在临时目录里用 `run.prepare_fps(p)` 准备两份副本，其中一份再用 `run.migrate(p, run.FPS_MIGRATED)` 换上迁移后的脚本；两份各自执行 `--import` 和 `-e -- --petrichor-build`，再运行同一份 `fps_check.gd` 对比调试输出。
   - GDScript 协程里的报错只会中止当前协程，“fps original run” 仍可能误报通过，所以 `fps_check.gd` 依赖 “finish” 哨兵确认完整跑完。
   - `fps_check.gd` 的同一个函数里如果出现与前文同名的变量，脚本会直接加载失败，连带导致全部 fps 检查失败。
