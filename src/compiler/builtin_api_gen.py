@@ -280,6 +280,7 @@ def generate(json_path, metadata_path, out_path, marks_path=None):
         out.write(f"{header['version_full_name']}{precision}. Do not edit.\n\n")
         out.write('#include "compiler/builtin_api.h"\n\n')
         out.write("namespace petrichor::compiler::builtin {\n\n")
+        out.write(f"const uint32_t ENGINE_MINOR = {header['version_minor']};\n\n")
         for pool in (arguments, members, constants, operators, methods, constructors):
             out.write(pool.define())
             out.write("\n")

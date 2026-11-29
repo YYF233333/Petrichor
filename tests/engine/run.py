@@ -382,9 +382,11 @@ BEFORE = [
     ("4.5", "language/language_test.gd", "PROPERTY_HINT_FILE_PATH", "PROPERTY_HINT_FILE"),
     ("4.5", "language/container_check.pet", "resources.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)", "resources.duplicate(true)"),
     ("4.5", "language/language_test.gd", '"true true [1] false"', '"true true [1] true"'),
-    # GDScript exports a Variant from 4.5.
+    # GDScript exports a Variant from 4.5, and this language a value type's T?
+    # too, which the inspector edits as a Variant from 4.5.
     ("4.5", "language/annotation_check.pet", "@export pub var anything: Variant", "pub var anything: Variant"),
     ("4.5", "language/annotation_reference.gd", "@export var anything: Variant", "var anything: Variant"),
+    ("4.5", "language/export_revert.pet", "@export pub var maybe: Hit?", "@export pub var maybe: Hit"),
     # Logger is from 4.5 (ERROR_LOG_BEFORE_LOGGER).
     ("4.5", "language/language_test.gd", "OS.add_logger(", "ErrorLog.add_logger("),
     ("4.5", "language/language_test.gd", "OS.remove_logger(", "ErrorLog.remove_logger("),
@@ -440,14 +442,9 @@ NEEDS = {
     # Before 4.6 a uid that the cache lacks is an error, also before the
     # cache is read (core/io/resource_uid.cpp:202; 4.5.2-stable).
     "4.6": ["pet migrate: the service reports no errors"],
-    # GDScript has @abstract from 4.5, which the conversion back writes. With
-    # 4.4, the game does not stay at the breakpoint for the evaluation, after
+    # With 4.4, the game does not stay at the breakpoint for the evaluation, after
     # it warns of the message set_ignore_error_breaks, from 4.5.
-    "4.5": [
-        "reverse: the scripts convert back, and GDScript and the .pet files that stay load them",
-        re.compile(r"reverse: the \d+ script\(s\) converted back give the \d+ results they gave"),
-        "debugger evaluate",
-    ],
+    "4.5": ["debugger evaluate"],
 }
 
 
@@ -457,7 +454,7 @@ def older(version, than):
 
 def needed(name):
     """The version that the check `name` needs, when ENGINE is older."""
-    return next((version for version, names in NEEDS.items() if older(ENGINE, version) and any(each.match(name) if isinstance(each, re.Pattern) else name.startswith(each) for each in names)), None)
+    return next((version for version, names in NEEDS.items() if older(ENGINE, version) and any(name.startswith(each) for each in names)), None)
 
 
 def for_engine(root):

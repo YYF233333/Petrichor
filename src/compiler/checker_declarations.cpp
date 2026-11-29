@@ -137,6 +137,8 @@ void Checker::check_hint(VarDecl &r_member, const Annotation &p_annotation, cons
 		}
 		if (p_annotation.name == "export_storage") {
 			r_member.usage = 2; // PROPERTY_USAGE_STORAGE
+		} else if ((r_member.type.kind == TypeKind::Variant || r_member.type.kind == TypeKind::Option) && builtin::ENGINE_MINOR < 5) {
+			error(p_annotation.range, "@export of " + r_member.type.to_string() + " needs Godot 4.5, the first whose inspector edits a Variant.");
 		}
 		return;
 	}
@@ -148,6 +150,16 @@ void Checker::check_hint(VarDecl &r_member, const Annotation &p_annotation, cons
 		return;
 	}
 	const size_t count = p_annotation.args.size();
+	// What GDScript and the inspector have from a later engine than the build's
+	// (engine-facts.md, 旧引擎版本).
+	if (p_hint.hint == 44 && builtin::ENGINE_MINOR < 5) {
+		error(p_annotation.range, name + " needs Godot 4.5.");
+		return;
+	}
+	if (p_hint.hint == 18 && count > 0 && builtin::ENGINE_MINOR < 6) {
+		error(p_annotation.range, "The arguments of @export_multiline need Godot 4.6.");
+		return;
+	}
 	if (count < p_hint.least || count > p_hint.most) {
 		if (p_hint.hint == 1) {
 			error(p_annotation.range, "@export_range takes a minimum, a maximum and an optional step.");
