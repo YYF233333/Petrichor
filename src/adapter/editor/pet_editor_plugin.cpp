@@ -637,11 +637,21 @@ bool is_unsaved_scene(const std::string &p_file) {
 }
 #endif
 
+// Whether Godot holds a resource of the file edited, which writing the file
+// would lose. Before 4.6, which tells, the loaded resource that differs from it,
+// unless the file changed since (PetEditorPlugin::saved_first()).
+bool resource_edited(const std::string &p_file) {
+#if GODOT_VERSION_MINOR >= 6
+	return edited_resource(p_file);
+#else
+	return differs_from_file(p_file);
+#endif
+}
+
 // What a refactoring that changes `p_files` saves before it writes them
 // (PetEditorPlugin::saved_first()): the open scenes that show nodes of a scene
 // among them with unsaved changes, and before 4.7, which tells which those
-// are, each; then the resources among them that Godot holds edited, whose
-// edits writing the file would lose.
+// are, each; then the resources among them that Godot holds edited.
 std::vector<std::string> files_to_save(const std::set<std::string> &p_files) {
 	std::vector<std::string> saves;
 	for (const std::string &scene : open_scenes_showing(p_files)) {
@@ -653,7 +663,7 @@ std::vector<std::string> files_to_save(const std::set<std::string> &p_files) {
 		saves.push_back(scene);
 	}
 	for (const std::string &file : p_files) {
-		if (edited_resource(file)) {
+		if (resource_edited(file)) {
 			saves.push_back(file);
 		}
 	}
@@ -885,6 +895,11 @@ PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string>
 			conflicting.push_back(to_godot(scene));
 		}
 	}
+	for (const std::string &file : p_files) {
+		if (lsp && resource_edited(file) && lsp->conflicts_with_disk(file)) {
+			conflicting.push_back(to_godot(file));
+		}
+	}
 	std::string failed;
 	bool saved = false;
 	// What is read of a file saved is read again, as what it holds may differ.
@@ -961,7 +976,7 @@ PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string>
 	}
 	const bool compress = editor->get_editor_settings()->get_setting("filesystem/on_save/compress_binary_resources");
 	for (const std::string &file : refused ? std::set<std::string>() : p_files) {
-		if (!edited_resource(file)) {
+		if (!resource_edited(file)) {
 			continue;
 		}
 		const Ref<Resource> edited = ResourceLoader::get_singleton()->get_cached_ref(to_godot(file));

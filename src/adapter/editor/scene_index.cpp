@@ -1275,6 +1275,13 @@ bool file_unchanged(const std::string &p_path) {
 
 namespace {
 
+// A resource Godot has loaded from the file, but a script or a scene, whose
+// tabs hold their edits.
+Ref<Resource> loaded_resource(const String &p_path) {
+	const Ref<Resource> loaded = ResourceLoader::get_singleton()->get_cached_ref(p_path);
+	return loaded.is_valid() && !loaded->is_class("Script") && !loaded->is_class("PackedScene") ? loaded : Ref<Resource>();
+}
+
 // A resource's stored properties by name.
 Dictionary stored(const Ref<Resource> &p_resource) {
 	Dictionary values;
@@ -1287,10 +1294,10 @@ Dictionary stored(const Ref<Resource> &p_resource) {
 	return values;
 }
 
+#if GODOT_VERSION_MINOR >= 6
 // Whether the editor's next save writes the file `p_file`, as it does when a
 // resource of the file that `p_value` reaches, at its path or at one
-// `p_file::id`, is edited (editor/editor_node.cpp:2372-2390; ed1daf0). Godot
-// tells which are from 4.6, so before, each may be.
+// `p_file::id`, is edited (editor/editor_node.cpp:2372-2390; ed1daf0).
 bool saves(const Variant &p_value, const String &p_file, std::set<const Object *> &r_seen) {
 	switch (p_value.get_type()) {
 		case Variant::ARRAY:
@@ -1308,38 +1315,48 @@ bool saves(const Variant &p_value, const String &p_file, std::set<const Object *
 			if ((path != p_file && !path.begins_with(p_file + String("::"))) || !r_seen.insert(resource.ptr()).second) {
 				return false;
 			}
-#if GODOT_VERSION_MINOR >= 6
 			return EditorInterface::get_singleton()->is_object_edited(resource.ptr()) || saves(stored(resource), p_file, r_seen);
-#else
-			return true;
-#endif
 		}
 		default:
 			return false;
 	}
 }
+#endif
 
 } // namespace
 
-// Godot holds other than what the file has. Its flag of an edit says only
-// that its next save writes the file: set() raises it, so reading the file
-// again does, and so does unfolding a section in the inspector
-// (core/object/object.cpp:233-237, 1800-1803, core/io/resource.cpp:234-275;
-// ed1daf0). The two compare as the editor writes them: the stored properties,
-// a sub-resource's own among them and another file's resource by its path
+// The two compare as the editor writes them: the stored properties, a
+// sub-resource's own among them and another file's resource by its path
 // (core/variant/variant_parser.cpp:2175-2233). A file that cannot be read
 // differs.
-bool edited_resource(const std::string &p_path) {
+bool differs_from_file(const std::string &p_path) {
 	const String path = to_godot(p_path);
-	const Ref<Resource> loaded = ResourceLoader::get_singleton()->get_cached_ref(path);
-	std::set<const Object *> seen;
-	if (loaded.is_null() || loaded->is_class("Script") || loaded->is_class("PackedScene") || !saves(loaded, path, seen)) {
+	const Ref<Resource> loaded = loaded_resource(path);
+	if (loaded.is_null()) {
 		return false;
 	}
 	const std::optional<FileStat> stat = file_stat(p_path);
 	const Ref<Resource> file = stat && stat->size > 0 ? ResourceLoader::get_singleton()->load(path, loaded->get_class(), ResourceLoader::CACHE_MODE_IGNORE) : Ref<Resource>();
 	return file.is_null() || UtilityFunctions::var_to_str(stored(file)) != UtilityFunctions::var_to_str(stored(loaded));
 }
+
+#if GODOT_VERSION_MINOR >= 6
+// Godot holds other than what the file has. Its flag of an edit says only
+// that its next save writes the file: set() raises it, so reading the file
+// again does, and so does unfolding a section in the inspector
+// (core/object/object.cpp:233-237, 1800-1803, core/io/resource.cpp:234-275;
+// ed1daf0).
+bool edited_resource(const std::string &p_path) {
+	const Ref<Resource> loaded = loaded_resource(to_godot(p_path));
+	std::set<const Object *> seen;
+	return loaded.is_valid() && saves(loaded, to_godot(p_path), seen) && differs_from_file(p_path);
+}
+#else
+// Godot tells whether a resource is edited from 4.6 (is_object_edited()).
+bool edited_resource(const std::string &) {
+	return false;
+}
+#endif
 
 #if GODOT_VERSION_MINOR < 7
 bool may_hold_unsaved() {
@@ -1351,9 +1368,24 @@ Held Held::of(const std::set<std::string> &p_files, const std::set<std::string> 
 #if GODOT_VERSION_MINOR >= 7
 	const PackedStringArray scenes = EditorInterface::get_singleton()->get_unsaved_scenes();
 #else
-	// Godot tells which open scenes have unsaved changes from 4.7.
-	const PackedStringArray open = may_hold_unsaved() ? EditorInterface::get_singleton()->get_open_scenes() : PackedStringArray();
+	// Godot tells which open scenes have unsaved changes from 4.7, and
+	// whether a resource is edited from 4.6.
+	const PackedStringArray open = EditorInterface::get_singleton()->get_open_scenes();
 	const PackedStringArray scenes;
+	const auto unknown = [&](const std::string &p_file) {
+		const String path = to_godot(p_file);
+		if (!may_hold_unsaved()) {
+			return false;
+		}
+		if (open.has(path)) {
+			return true;
+		}
+#if GODOT_VERSION_MINOR < 6
+		return loaded_resource(path).is_valid();
+#else
+		return false;
+#endif
+	};
 #endif
 	Held held;
 	for (const std::string &file : p_files) {
@@ -1362,7 +1394,7 @@ Held Held::of(const std::set<std::string> &p_files, const std::set<std::string> 
 		}
 		const CodeEdit *tab = open_code_edit(file);
 #if GODOT_VERSION_MINOR < 7
-		if (!tab && open.has(to_godot(file))) {
+		if (!tab && unknown(file)) {
 			held.files[file] = Unknown;
 			continue;
 		}

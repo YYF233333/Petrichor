@@ -166,6 +166,9 @@ bool file_unchanged(const std::string &p_path);
 // ed1daf0). A script's or a scene's unsaved changes are its tab's or the open
 // scene's.
 bool edited_resource(const std::string &p_path);
+// A loaded external resource that differs from its file, which before 4.6,
+// without a flag of the edit, tells no more: the file may have changed.
+bool differs_from_file(const std::string &p_path);
 
 #if GODOT_VERSION_MINOR < 7
 // Whether Godot may hold a person's unsaved changes: in an editor with a
@@ -182,7 +185,7 @@ struct Held {
 		Unseen, // A tab without unsaved changes shows it, and the file changed so.
 		Elsewhere, // An LSP session on the human's view has unsaved changes to it.
 #if GODOT_VERSION_MINOR < 7
-		Unknown, // A scene open in Godot, which does not tell before 4.7 whether it is unsaved.
+		Unknown, // Loaded in Godot, which does not tell before 4.7 whether it is unsaved.
 #endif
 	};
 	std::map<std::string, Kind> files;
