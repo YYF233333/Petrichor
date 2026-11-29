@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -35,6 +36,11 @@ struct ViewNode {
 	SceneNode node;
 	std::string scene; // The scene that stores it.
 	std::string owner; // The path of its owner; "" for the root.
+};
+// The nodes of a scene as built, with where each path is first among them.
+struct SceneView {
+	std::vector<ViewNode> nodes;
+	std::unordered_map<std::string, size_t> at;
 };
 
 // The file of a path that a script at `p_from` writes: from its directory
@@ -171,7 +177,7 @@ public:
 	Inflows *inflows = nullptr; // For the checks of declarations (CompileOptions::inflows).
 	// The views of scenes that the checks build (Checker::view_of()), by the
 	// scenes' paths.
-	std::map<std::string, std::vector<ViewNode>> views;
+	std::map<std::string, SceneView> views;
 
 	// The class that `p_decl` at `p_path` extends, of this language or
 	// another: by its path, by a global class_name, or, for an inner class,

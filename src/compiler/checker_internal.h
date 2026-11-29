@@ -597,7 +597,10 @@ class Checker : public ClassRelation, private CheckContext {
 	};
 
 	const ViewNode *view_node(const Scene &p_scene, const std::string &p_path) {
-		return view_node(p_scene, [&](const ViewNode &p_node) { return p_node.path == p_path; });
+		const std::vector<ViewNode> &nodes = view_of(p_scene);
+		const std::unordered_map<std::string, size_t> &at = classes.views.at(p_scene.path).at;
+		const auto found = at.find(p_path);
+		return found == at.end() ? nullptr : &nodes[found->second];
 	}
 
 	static bool is_script_file(const std::string &p_file) {

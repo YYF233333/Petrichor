@@ -59,7 +59,7 @@ std::string Checker::shown_path(const std::string &p_path) {
 const std::vector<Checker::ViewNode> &Checker::view_of(const Scene &p_scene, int p_depth) {
 	const auto known = classes.views.find(p_scene.path);
 	if (known != classes.views.end()) {
-		return known->second;
+		return known->second.nodes;
 	}
 	std::vector<ViewNode> nodes;
 	for (const SceneNode &node : p_scene.nodes) {
@@ -83,7 +83,11 @@ const std::vector<Checker::ViewNode> &Checker::view_of(const Scene &p_scene, int
 			changed->node.instance_script.clear();
 		}
 	}
-	return classes.views.emplace(p_scene.path, std::move(nodes)).first->second;
+	SceneView &view = classes.views.emplace(p_scene.path, SceneView{ std::move(nodes), {} }).first->second;
+	for (size_t i = 0; i < view.nodes.size(); i++) {
+		view.at.emplace(view.nodes[i].path, i);
+	}
+	return view.nodes;
 }
 
 const Checker::ViewNode *Checker::view_node(const Scene &p_scene, const std::function<bool(const ViewNode &)> &p_is) {
@@ -405,7 +409,7 @@ void Checker::record_walk(const Expr &p_get_node, const NodeWalk &p_walk) {
 	if (!node_paths || range.last >= cls.source->tokens.size()) {
 		return;
 	}
-	const std::vector<ViewNode> &view = classes.views.at(p_walk.scene);
+	const std::vector<ViewNode> &view = classes.views.at(p_walk.scene).nodes;
 	const auto walked = [&](const ViewNode *p_node) {
 		NodePathWalk::Node made{ p_node->path, {} };
 		while (p_node) {
