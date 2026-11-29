@@ -37,10 +37,12 @@ struct ViewNode {
 	std::string scene; // The scene that stores it.
 	std::string owner; // The path of its owner; "" for the root.
 };
-// The nodes of a scene as built, with where each path is first among them.
+// The nodes of a scene as built, with where each path is first among them,
+// and the node that each member the scene names is on, once looked for.
 struct SceneView {
 	std::vector<ViewNode> nodes;
 	std::unordered_map<std::string, size_t> at;
+	std::optional<std::vector<const ViewNode *>> named;
 };
 
 // The file of a path that a script at `p_from` writes: from its directory

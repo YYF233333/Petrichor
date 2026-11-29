@@ -759,8 +759,18 @@ void Checker::check_named_members() {
 	const Type self = script_class_type(cls, options.path);
 	const bool takes_any = function_index.count("_set") || function_index.count("_get");
 	for (const Scene &scene : scenes) {
-		for (const SceneNamedMember &named : scene.named_members) {
-			const ViewNode *node = walk_node_path(scene, named.from, named.node).node;
+		view_of(scene);
+		// The same for each script the scene places.
+		std::optional<std::vector<const ViewNode *>> &named_on = classes.views.at(scene.path).named;
+		if (!named_on || named_on->size() != scene.named_members.size()) {
+			named_on.emplace();
+			for (const SceneNamedMember &named : scene.named_members) {
+				named_on->push_back(walk_node_path(scene, named.from, named.node).node);
+			}
+		}
+		for (size_t i = 0; i < scene.named_members.size(); i++) {
+			const SceneNamedMember &named = scene.named_members[i];
+			const ViewNode *node = (*named_on)[i];
 			if (!node || (node->node.script.empty() ? node->node.instance_script : node->node.script) != options.path) {
 				continue;
 			}
