@@ -1784,6 +1784,9 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			std::string why = ", as no type fits all the values it receives: " + from + ".";
 			if (!refusal->second.empty()) {
 				why = ": " + refusal->second + "." + (from.empty() ? " Nothing flows into it." : " It receives " + from + ".");
+			} else if (inflows.joined.count(slot.key)) {
+				// The float may have come in an earlier round only.
+				why = ": int and float flow into it, which a use tells apart. It receives " + from + ".";
 			} else if (from.empty()) {
 				why = ", as nothing flows into it.";
 			}
