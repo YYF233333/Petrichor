@@ -182,7 +182,7 @@ struct Held {
 		Unseen, // A tab without unsaved changes shows it, and the file changed so.
 		Elsewhere, // An LSP session on the human's view has unsaved changes to it.
 #if GODOT_VERSION_MINOR < 7
-		Unknown, // Loaded in Godot, which does not tell before 4.7 whether it is unsaved.
+		Unknown, // A scene open in Godot, which does not tell before 4.7 whether it is unsaved.
 #endif
 	};
 	std::map<std::string, Kind> files;

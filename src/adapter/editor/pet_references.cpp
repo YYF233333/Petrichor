@@ -87,8 +87,9 @@ void PetReferences::set_found(std::vector<compiler::Occurrence> p_found) {
 	fill();
 }
 
-void PetReferences::set_changes(const std::vector<compiler::RenameEdit> &p_changes, const Callable &p_apply) {
+void PetReferences::set_changes(const std::vector<compiler::RenameEdit> &p_changes, const std::vector<std::string> &p_saves, const Callable &p_apply) {
 	shown = Shown::Changes;
+	saves = p_saves;
 	found.clear();
 	ticked.clear();
 	for (const compiler::RenameEdit &change : p_changes) {
@@ -125,7 +126,8 @@ void PetReferences::finish(bool p_apply) {
 }
 
 // By file, with the candidates in files of their own after the rest, dimmed.
-// Changes have their check boxes before them.
+// Changes have their check boxes before them, and the files saved first come
+// first.
 void PetReferences::fill() {
 	tree->clear();
 	actions->set_visible(shown == Shown::Changes);
@@ -134,6 +136,18 @@ void PetReferences::fill() {
 	const int column = tree->get_columns() - 1;
 	TreeItem *root = tree->create_item();
 	const Color color = tree->get_theme_color("font_color");
+	if (shown == Shown::Changes && !saves.empty()) {
+		TreeItem *saved = tree->create_item(root);
+		saved->set_text(column, "Saved first");
+		saved->set_custom_color(column, color * Color(1, 1, 1, 0.67));
+		for (const std::string &file : saves) {
+			tree->create_item(saved)->set_text(column, to_godot(file));
+		}
+		for (TreeItem *item = saved; item; item = item->get_next_in_tree()) {
+			item->set_selectable(0, false);
+			item->set_selectable(column, false);
+		}
+	}
 	TreeItem *file = nullptr;
 	for (size_t i = 0; i < found.size(); i++) {
 		const compiler::Occurrence &each = found[i];
