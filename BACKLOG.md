@@ -15,7 +15,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 - Builds for Godot 4.4 to 4.6 (Editor), then CI and release packages for them. Inviting project teams waits for them.
 - What the migration met on corpus v2's games, counted with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)):
-  - defects: the five timeouts and the slow steps (Performance);
+  - defects: the five timeouts and the slow steps. Checking again only what changed between the inference's rounds waits until after 0.3.1 (Performance);
   - rewrites with a determined meaning that the tool does not make yet:
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
     - v1's null literals, conversions, exported scenes and setter parameters, about 400;
@@ -285,12 +285,12 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
     - Its build takes 12.8 s, from 15.7 s. The generated project builds in 8.1 to 8.6 s, from 8.4 to 9.2 s.
     - Opening a script of the generated project in the script editor takes 0.87 to 0.91 s, from 1.12 to 1.15 s. Its scenes still load 600 scripts, which compile no more.
     - GDScript compiles a script at its first load (`modules/gdscript/gdscript_resource_format.cpp:39-55`, `ed1daf0`). It needs no deferring, as it loads only the scenes it instances.
-  - The steps of 700 s or more on corpus v2's games ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md#内部错误), 0.3.0), measured again at `8d664b2` with two to five runs at once:
-    - Loading the scenes whose textures, sounds or extension classes the sparse clone lacks. The engine reports an error for each tile, about 4 ms each in a fresh editor and 10 to 20 ms during a migration. This extension adds nothing measurable to that.
-      - A migration, a build and a reverse conversion each load every such scene once. GDScript's editor does not load them to import the project.
-      - So the dry runs of Castlevania-Remnants-of-Darkness, wutw and Super-Mario-World-Remastered-Public still passed 1,500 s, and Microverse's 1,200 s. Most of that time went to reading scenes.
-      - SonicWorldsNext's dry run took 997 s and its build 852 s. The build spent 841 s reading five scenes.
-      - Reading the structure from the scene text would avoid it (below). Whether projects with all their files need it is open.
+  - Migrations of large games, after 0.3.1. Each round of the inference and of the loop of fixes checks the whole project. On corpus v2's seven slowest games ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)) that was 92 to 99% of a dry run. A check reads and declares each script once for all its scenes and builds each scene's view once (architecture §2.1). It keeps nothing for the next round, as the tried types change. At `b5a44c1e`, with five dry runs at once:
+    - Super-Mario-Bros.-Remastered-Public takes 222 s, from 819 s. PVZ-Godot-Dream takes 281 s, from 681 s, and Super-Mario-World-Remastered-Public 231 s, from 588 s.
+    - A later check of the first two takes 6.7 s and 9.1 s, from 36.6 s and 27.2 s.
+    - Next: a round checks again only the files whose inputs changed, keyed by a file's text and the types of the slots it reads. The first round's loading and the editor's start stay.
+    - Other files' declarations are the largest part left of a PVZ-Godot-Dream check, 3.3 to 4.5 s. A file's check drops the declarations it read as it ends, so the next reader checks them again: 1352 times a check for 392 scripts.
+    - Castlevania-Remnants-of-Darkness in the sparse clone makes the engine report about 196,000 errors, then crash. The editor's toaster defers a call for each (`editor/gui/editor_toaster.cpp:154-157`, `ed1daf0`). Once the message queue is full, its statistics destroy the messages and leave their pages in use, and the next flush crashes (`core/object/message_queue.cpp:347-440`). A clone with its files reports none of them.
   - Left, should opening need to get faster: reading the structure from the scene text, so that a text file loads no script. It was estimated at 3.3 s of the 6.5, about 1 s more than deferring the compile. Binary scenes and resources keep the engine's reader, so the two readers must agree on what a file stores. The owner chose the deferred compile over it for that.
   - Not measured again, on the generated project, from before a pass held what it reads:
     - renaming a `pub` member that every script and scene uses takes 9 to 16 s to its preview at first, 5 to 10 s after. Each checks every script twice, before and after the edits;
