@@ -140,7 +140,7 @@ void PetCodeMenu::format(Object *p_code_edit) {
 
 void PetEditorPlugin::_bind_methods() {
 	// For the editor's undo history, which calls methods by name.
-	ClassDB::bind_method(D_METHOD("_rename_declaration", "kind", "scope", "name", "new_name", "candidates", "undo", "apply"), &PetEditorPlugin::rename_declaration, DEFVAL(true));
+	ClassDB::bind_method(D_METHOD("_rename_declaration", "kind", "scope", "name", "new_name", "candidates", "files", "undo", "apply"), &PetEditorPlugin::rename_declaration, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("_change_scripts", "edits", "undo", "apply"), &PetEditorPlugin::change_scripts_again, DEFVAL(true));
 	ClassDB::bind_method(D_METHOD("_move_nodes", "scene", "moves", "undo"), &PetEditorPlugin::move_nodes);
 }
@@ -159,15 +159,18 @@ void PetEditorPlugin::scene_saved(const String &p_path) {
 	}
 }
 
+// Closing a scene drops its history, which adds no step
+// (editor/editor_data.cpp:674-699; ed1daf0). Godot reloads a scene by closing
+// it first, also from its dialog about the open scenes whose files changed,
+// which settles nothing when it is just closed: it asks again once it has
+// focus (editor/editor_node.cpp:774-779, 1230-1299, 7915-7920,
+// editor/editor_data.cpp:644-649; 4.4.1-stable).
+void PetEditorPlugin::scene_closed(const String &p_path) {
+	marks->start();
 #if GODOT_VERSION_MINOR < 7
-// Godot asks about each open scene whose file changed once it has focus
-// (editor/editor_node.cpp:774-779, 1230-1265; 4.4.1-stable).
-void PetEditorPlugin::_notification(int p_what) {
-	if (p_what == NOTIFICATION_APPLICATION_FOCUS_IN) {
-		stale.clear();
-	}
-}
+	stale.erase(to_utf8(p_path));
 #endif
+}
 
 // After the resources that the editor saves with a scene, scripts too, and
 // the external data of the plugins before this one (editor/editor_node.cpp:2521-2526,
@@ -258,9 +261,7 @@ void PetEditorPlugin::_enter_tree() {
 	add_child(marks);
 	get_undo_redo()->connect("history_changed", callable_mp(this, &PetEditorPlugin::history_changed));
 	get_undo_redo()->connect("version_changed", callable_mp(this, &PetEditorPlugin::history_changed));
-	// Closing a scene drops its history, which adds no step
-	// (editor/editor_data.cpp:674-699; ed1daf0).
-	connect("scene_closed", callable_mp(marks, &Timer::start).bind(-1.0).unbind(1));
+	connect("scene_closed", callable_mp(this, &PetEditorPlugin::scene_closed));
 	// A rename or a move in the scene editor, but not an undo or a redo, nor
 	// a change outside an action, as @tool code makes
 	// (editor/editor_undo_redo_manager.cpp:252-260, 298, 327, 380; ed1daf0).
@@ -877,8 +878,9 @@ void PetEditorPlugin::rename_to(const String &p_name) {
 //
 // Before 4.7, which tells which scenes are unsaved, each is saved once, with
 // its history's version then, and one whose file cannot be written, or that
-// the save did not write, stops it. So does one whose file changed on disk since Godot read it, which Godot
-// asks about once it has focus (read_back()). Then the resources among
+// the save did not write, stops it. So does one whose file changed on disk
+// since Godot read it, until Godot saves, reloads or closes it (read_back(),
+// scene_closed()). Then the resources among
 // `p_files` that Godot holds edited are saved, as the editor saves a resource
 // (editor/editor_node.cpp:1736-1750; ed1daf0; :1386-1400, 4.4.1-stable).
 PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string> &p_files) {
@@ -998,7 +1000,7 @@ PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string>
 #if GODOT_VERSION_MINOR >= 7
 		const String conflict = "Godot has unsaved changes to %s, which changed on disk, so nothing was renamed.";
 #else
-		const String conflict = "%s changed on disk since Godot read it, and saving it first would write over that, so nothing was renamed.";
+		const String conflict = "%s changed on disk since Godot read it, and saving it first would write over that, so nothing was renamed. Reload or save it in Godot first.";
 #endif
 		toast(conflicting.is_empty() ? vformat("%s cannot be saved, so nothing was renamed.", to_godot(failed)) : vformat(conflict, String(", ").join(conflicting)), EditorToaster::SEVERITY_WARNING);
 		return Saving::Failed;
@@ -1016,7 +1018,9 @@ void PetEditorPlugin::preview(const std::vector<compiler::RenameEdit> &p_edits) 
 }
 
 // What it saves first is saved, and the changes found again. The preview is
-// shown again if they differ, or if it would save a file it did not list.
+// shown again if they differ, but for where they are in a file saved first,
+// which the editor writes its own way, or if it would save a file it did not
+// list.
 void PetEditorPlugin::apply_previewed() {
 	const std::vector<bool> ticked = references->checked();
 	std::set<std::string> files;
@@ -1040,10 +1044,11 @@ void PetEditorPlugin::apply_previewed() {
 		return;
 	}
 	const compiler::Rename again = rename(renaming.path, renaming.offset, renaming.name);
-	const auto same = [](const compiler::RenameEdit &p_a, const compiler::RenameEdit &p_b) {
+	const auto same = [this](const compiler::RenameEdit &p_a, const compiler::RenameEdit &p_b) {
 		const compiler::Occurrence &a = p_a.occurrence;
 		const compiler::Occurrence &b = p_b.occurrence;
-		return a.file == b.file && a.line == b.line && a.column == b.column && a.candidate == b.candidate && p_a.edit.old_text == p_b.edit.old_text;
+		const bool saved = std::find(renaming.saves.begin(), renaming.saves.end(), a.file) != renaming.saves.end();
+		return a.file == b.file && (saved || (a.line == b.line && a.column == b.column)) && a.candidate == b.candidate && p_a.edit.old_text == p_b.edit.old_text;
 	};
 	const std::vector<compiler::RenameEdit> &previewed = renaming.changes.edits;
 	if (!again.refusals.empty() || !std::equal(again.edits.begin(), again.edits.end(), previewed.begin(), previewed.end(), same)) {
@@ -1145,10 +1150,12 @@ void PetEditorPlugin::apply(const std::string &p_path, uint32_t p_offset, const 
 	const compiler::DeclId &before = declared->occurrence.reference.target;
 	const compiler::DeclId &renamed = found->front().reference.target;
 	std::set<std::string> files;
+	PackedStringArray written;
 	for (const auto &[file, edits] : changes) {
 		files.insert(file);
+		written.push_back(to_godot(file));
 	}
-	record(vformat("Rename \"%s\" to \"%s\"", to_godot(old_name), to_godot(p_name)), files, Array::make("_rename_declaration", int(before.kind), to_godot(before.scope), to_godot(before.name), to_godot(p_name), candidates_before, false), Array::make("_rename_declaration", int(renamed.kind), to_godot(renamed.scope), to_godot(renamed.name), to_godot(old_name), candidates_after, true));
+	record(vformat("Rename \"%s\" to \"%s\"", to_godot(old_name), to_godot(p_name)), files, Array::make("_rename_declaration", int(before.kind), to_godot(before.scope), to_godot(before.name), to_godot(p_name), candidates_before, written, false), Array::make("_rename_declaration", int(renamed.kind), to_godot(renamed.scope), to_godot(renamed.name), to_godot(old_name), candidates_after, written, true));
 }
 
 // Changes all files or none, and fails when a text is not what an edit
@@ -1427,11 +1434,10 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 		}
 		(readable ? read : unread).insert(file);
 	}
-	// Reloading a scene clears its history, which is no step of its own.
 #if GODOT_VERSION_MINOR >= 7
 	const PackedStringArray unsaved = editor->get_unsaved_scenes();
 #endif
-	const uint64_t steps = elsewhere;
+	const bool idle = reloading.empty();
 	const std::vector<std::string> kept = unread.empty() ? std::vector<std::string>() : open_scenes_showing(unread);
 	for (const std::string &scene : read.empty() ? std::vector<std::string>() : open_scenes_showing(read)) {
 #if GODOT_VERSION_MINOR >= 7
@@ -1439,8 +1445,8 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 #else
 		// A scene saved first, whose history has not moved since, has no
 		// unsaved changes (editor/editor_undo_redo_manager.cpp:371-384;
-		// 4.4.1-stable). Another stays, and is not saved first until Godot has
-		// asked about it once it has focus.
+		// 4.4.1-stable). Another stays, and is not saved first until Godot
+		// saves, reloads or closes it.
 		const auto saved = saved_history.find(scene);
 		const bool keeps = may_hold_unsaved() && (saved == saved_history.end() || get_undo_redo()->get_history_undo_redo(saved->second.first)->get_version() != saved->second.second);
 		if (saved != saved_history.end()) {
@@ -1452,11 +1458,34 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 		}
 #endif
 		if (!keeps && std::find(kept.begin(), kept.end(), scene) == kept.end()) {
-			editor->reload_scene_from_path(to_godot(scene));
+			reloading.push_back(scene);
 		}
 	}
-	elsewhere = steps;
+	if (idle && !reloading.empty()) {
+		reload_next();
+	}
 	changed();
+}
+
+// Godot before 4.7 takes no reload while it changes scenes, which a reload
+// does, until a call it defers (editor/editor_interface.cpp:654-660,
+// editor/editor_node.cpp:3835-3840, 3899, 3944, 6074-6082; 4.4.1-stable), so
+// each scene reloads in a call deferred after the one before. Until Godot
+// closes it to reload it, it is stale (scene_closed()), as one whose reload
+// Godot did not take stays. Reloading a scene clears its history, which is no
+// step of its own.
+void PetEditorPlugin::reload_next() {
+	const std::string scene = reloading.front();
+	reloading.erase(reloading.begin());
+#if GODOT_VERSION_MINOR < 7
+	stale.insert(scene);
+#endif
+	const uint64_t steps = elsewhere;
+	EditorInterface::get_singleton()->reload_scene_from_path(to_godot(scene));
+	elsewhere = steps;
+	if (!reloading.empty()) {
+		callable_mp(this, &PetEditorPlugin::reload_next).call_deferred();
+	}
 }
 
 // Adds a step to the editor's global history, already done, that calls the
@@ -1502,15 +1531,18 @@ compiler::DeclId renamed_to(compiler::DeclId p_id, const std::string &p_new) {
 // Renames the declaration `p_scope` and `p_name` identify, as undoing and
 // redoing a rename do, from the text as it is now, with the candidates
 // changed at the offsets given. What it changes is saved first, and it runs
-// again deferred (saved_first()). One named so already is left, as a menu's
-// undo that was refused leaves it once the history moves on (architecture
-// §2.3). Without `p_apply`, it only finds why it would be refused, or "".
-String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, const String &p_name, const String &p_new, const Array &p_candidates, bool p_undo, bool p_apply) {
+// again deferred (saved_first()). It changes the files `p_files`, which the
+// step changed, or none: what it saved first may have changed what it finds.
+// One named so already is left, as a menu's undo that was refused leaves it
+// once the history moves on (architecture §2.3). Without `p_apply`, it only
+// finds why it would be refused, or "".
+String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, const String &p_name, const String &p_new, const Array &p_candidates, const PackedStringArray &p_files, bool p_undo, bool p_apply) {
 	const compiler::DeclId id{ compiler::DeclId::Kind(p_kind), to_utf8(p_scope), to_utf8(p_name) };
 	const std::string file = compiler::script_file(id.scope);
 	const std::optional<uint32_t> offset = declaration_offset(file, id);
 	const compiler::Rename found = offset ? rename(file, *offset, to_utf8(p_new)) : compiler::Rename();
 	std::set<std::string> files;
+	std::set<std::string> touching;
 	std::vector<compiler::RenameEdit> chosen;
 	int64_t candidates = 0;
 	for (const compiler::RenameEdit &edit : found.edits) {
@@ -1518,8 +1550,13 @@ String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, co
 		const bool candidate = edit.occurrence.candidate && p_candidates.has(Array::make(to_godot(edit.occurrence.file), edit.edit.begin));
 		if (!edit.occurrence.candidate || candidate) {
 			chosen.push_back(edit);
+			touching.insert(edit.occurrence.file);
 			candidates += candidate;
 		}
+	}
+	PackedStringArray touched;
+	for (const std::string &each : touching) {
+		touched.push_back(to_godot(each));
 	}
 	std::string why;
 	if (!offset) {
@@ -1531,10 +1568,12 @@ String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, co
 		why = found.refusals[0].message;
 	} else if (candidates != p_candidates.size()) {
 		why = "a name it changed by text has moved.";
+	} else if (touched != p_files) {
+		why = to_utf8(vformat("it would change %s, where it changed %s.", String(", ").join(touched), String(", ").join(p_files)));
 	} else if (!p_apply) {
 		return String();
 	} else if (const Saving saved = saved_first(files); saved == Saving::Waiting) {
-		callable_mp(this, &PetEditorPlugin::rename_declaration).call_deferred(p_kind, p_scope, p_name, p_new, p_candidates, p_undo, p_apply);
+		callable_mp(this, &PetEditorPlugin::rename_declaration).call_deferred(p_kind, p_scope, p_name, p_new, p_candidates, p_files, p_undo, p_apply);
 		return String();
 	} else if (saved == Saving::Failed) {
 		return "A file to save first cannot be saved."; // As saved_first() told.

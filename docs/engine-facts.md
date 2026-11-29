@@ -266,6 +266,8 @@
 | `EditorSettings.add_shortcut` 从 4.6 起绑定 | `editor/settings/editor_settings.cpp:2284`（`4.6.3-stable`） | 快捷键 |
 | `EditorInterface.get_unsaved_scenes` 和 `ScriptEditor.get_unsaved_files` 从 4.7 起才有。之前无从得知哪些场景和脚本未保存 | `editor/editor_interface.cpp:927`；`editor/script/script_editor_plugin.cpp:3801`（`ed1daf0`） | 项目服务、重构 |
 | 编辑器保存场景失败时只弹出对话框，扩展得不到结果；成功时才写文件、把场景记为已保存。场景历史的版本等于保存时的版本，就算没有未保存改动，4.7 之前只能这样判断 | `editor/editor_node.cpp:1996-2021`；`editor/editor_undo_redo_manager.cpp:61-77, 371-384`（`4.4.1-stable`） | 重构先保存 |
+| 4.7 之前编辑器换场景要到它延后的一次调用才结束，期间 `EditorInterface.reload_scene_from_path` 什么都不做。重载场景本身就要换场景，同一次调用里接着重载另一个场景因此不生效。4.7 起换场景当即结束 | `editor/editor_interface.cpp:654-660`；`editor/editor_node.cpp:3835-3840, 3899, 3944, 6074-6082`（`4.4.1-stable`）；`editor/editor_node.cpp:4198, 4254`（`4.5.2-stable`）；`:4521, 4577`（`4.6.3-stable`）；`:4716, 4764`（`ed1daf0`） | 重构后重载场景 |
+| 编辑器获得焦点时，对文件在磁盘上变过的已打开场景弹出询问框。只有“从磁盘重新加载”（先关闭场景再载入）和“忽略外部改动”（保存）处理它们，直接关掉询问框什么都不做，下次获得焦点再问。关闭场景时先通知各插件 | `editor/editor_node.cpp:774-779, 1230-1299, 7915-7920`；`editor/editor_data.cpp:644-649`（`4.4.1-stable`）；`editor/editor_node.cpp:1479-1561`（`4.6.3-stable`） | 重构先保存 |
 | `Resource.copy_from_resource` 从 4.7 起绑定，之前 `copy_from` 不对扩展开放 | `core/io/resource.cpp:225-252`（`4.6.3-stable`）；`:762`（`ed1daf0`） | 重构 |
 | 以 `CACHE_MODE_REPLACE` 加载时，文本资源读进缓存中的同一对象，先重置其状态 | `scene/resources/resource_format_text.cpp:679-684`（`4.4.1-stable`） | 4.7 之前重构后重读资源 |
 | `INT64_MIN` 等整数界限从 4.7 起是全局常量，之前扩展接口里没有全局常量 | `core/core_constants.cpp:739-749`（`ed1daf0`）；`core/extension/extension_api_dump.cpp:524`（`4.6.3-stable`） | 规范 §4.5 |

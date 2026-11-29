@@ -67,6 +67,8 @@ func _run() -> void:
 	await _check_documentation()
 	await _check_script_dialog()
 	_check_autoload_by_uid()
+	await _check_rename_reloads()
+	await _check_rename_undo_moved()
 	if godot_4_7:
 		await _check_rename()
 		await _check_rename_tab_history()
@@ -975,6 +977,75 @@ func _check_rename_open_scenes() -> void:
 	_scanned()
 
 
+# Architecture §2.3: a rename reloads each open scene that shows a scene it
+# rewrote, also where Godot before 4.7 takes one reload a call (engine facts).
+func _check_rename_reloads() -> void:
+	var dir := "res://editor_rename_reloads"
+	var unit := dir + "/unit.pet"
+	var scene := dir + "/unit.tscn"
+	var holder := dir + "/holder.tscn"
+	DirAccess.make_dir_absolute(dir)
+	_write(unit, "extends Node\n\n@export pub var stride := 1\n")
+	_write(scene, '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[node name="Unit" type="Node"]\nscript = ExtResource("1")\nstride = 5\n' % unit)
+	_write(holder, '[gd_scene format=3]\n\n[ext_resource type="PackedScene" path="%s" id="1"]\n\n[node name="Holder" type="Node"]\n\n[node name="Unit" parent="." instance=ExtResource("1")]\n' % scene)
+	for file in [scene, holder]:
+		EditorInterface.get_resource_filesystem().update_file(file)
+	await get_tree().process_frame
+	for open in [scene, holder]:
+		EditorInterface.open_scene_from_path(open)
+		await get_tree().process_frame
+	var plugin: Node = get_tree().root.find_children("*", "PetEditorPlugin", true, false)[0]
+	plugin.call("_rename_declaration", 0, unit, "stride", "pace", [], [unit, scene], false, true)
+	for i in 3:
+		await get_tree().process_frame
+	var shown := []
+	for open in [holder, scene]:
+		EditorInterface.open_scene_from_path(open)
+		await get_tree().process_frame
+		var root := EditorInterface.get_edited_scene_root()
+		shown.append((root.get_node("Unit") if open == holder else root).get("pace"))
+		_close_scene()
+		await get_tree().process_frame
+	_check(shown == [5, 5], "a rename reloads each open scene showing a scene it rewrote: %s" % [shown])
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))
+	DirAccess.remove_absolute(dir)
+	_scanned()
+
+
+# Architecture §2.3: undoing a rename that changed a script and a scene, once
+# the open scene, saved first, no longer stores the value, would change the
+# script alone, so it changes nothing and says why.
+func _check_rename_undo_moved() -> void:
+	var dir := "res://editor_undo_moved"
+	var unit := dir + "/unit.pet"
+	var scene := dir + "/unit.tscn"
+	DirAccess.make_dir_absolute(dir)
+	_write(unit, "extends Node\n\n@export pub var pace := 1\n")
+	_write(scene, '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[node name="Unit" type="Node"]\nscript = ExtResource("1")\npace = 5\n' % unit)
+	EditorInterface.get_resource_filesystem().update_file(scene)
+	await get_tree().process_frame
+	EditorInterface.open_scene_from_path(scene)
+	await get_tree().process_frame
+	var root := EditorInterface.get_edited_scene_root()
+	get_undo_redo().create_action("Default pace")
+	get_undo_redo().add_do_property(root, "pace", 1)
+	get_undo_redo().add_undo_property(root, "pace", 5)
+	get_undo_redo().commit_action()
+	var plugin: Node = get_tree().root.find_children("*", "PetEditorPlugin", true, false)[0]
+	plugin.call("_rename_declaration", 0, unit, "pace", "stride", [], [unit, scene], true, true)
+	for i in 3:
+		await get_tree().process_frame
+	var told := _toasts().filter(func(t): return t.begins_with("Cannot rename it to \"stride\""))
+	_check(FileAccess.get_file_as_string(unit).contains("var pace") and told == ["Cannot rename it to \"stride\": it would change %s, where it changed %s, %s." % [unit, unit, scene]], "an undo that would change fewer files than the rename did changes nothing, and says so: %s" % [told])
+	_close_scene()
+	await get_tree().process_frame
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))
+	DirAccess.remove_absolute(dir)
+	_scanned()
+
+
 # Architecture §2.3: a refactoring does not save a tab over its file changed
 # on disk since the editor last read or wrote it. It changes nothing, and with
 # unsaved changes in the tab, tells the file as a conflict (§6.5).
@@ -1075,6 +1146,8 @@ class WarningLog extends Logger:
 # Architecture §2.3: a rename reads a loaded resource that stores the member
 # again against the scripts' new texts, so that Ctrl+S keeps the value.
 # Finding references after it lists what it changed, so it warns of nothing.
+# The resource, edited, is saved first, which moves its lines; the rename still
+# applies at once.
 func _check_rename_loaded() -> void:
 	var dir := "res://editor_rename_loaded"
 	var weapon := dir + "/weapon.pet"
@@ -1084,12 +1157,15 @@ func _check_rename_loaded() -> void:
 	DirAccess.make_dir_absolute(dir)
 	_write(weapon, "extends Resource\n\n@export pub var spread := 0.0\n")
 	_write(user, "extends Node\n\nconst Weapon = preload(\"weapon.pet\")\n\n@export pub var weapon: Weapon\n\n\nfunc aim() -> float:\n\treturn weapon.spread\n")
-	_write(blaster, '[gd_resource type="Resource" format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[resource]\nscript = ExtResource("1")\nspread = 1.0\n' % weapon)
+	_write(blaster, '[gd_resource type="Resource" format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[resource]\n\nscript = ExtResource("1")\nspread = 1.0\n' % weapon)
 	_write(scene, '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n[ext_resource type="Resource" path="%s" id="2"]\n\n[node name="Arena" type="Node"]\nscript = ExtResource("1")\nweapon = ExtResource("2")\n' % [user, blaster])
 	for file in [weapon, user, blaster, scene]:
 		EditorInterface.get_resource_filesystem().update_file(file)
 	await get_tree().process_frame
 	EditorInterface.open_scene_from_path(scene)
+	var edited: Resource = load(blaster)
+	edited.set("spread", 2.0)
+	EditorInterface.call("set_object_edited", edited, true)
 	EditorInterface.edit_script(load(user))
 	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
 	var log := WarningLog.new()
@@ -1102,7 +1178,7 @@ func _check_rename_loaded() -> void:
 	_check(log.warnings.is_empty(), "a rename warns of nothing when it changed what finding references lists after it: %s" % [log.warnings])
 	var value = load(blaster).get("shot_spread")
 	EditorInterface.save_scene()
-	_check(value == 1.0 and FileAccess.get_file_as_string(blaster).contains("\nshot_spread = 1.0\n") and FileAccess.get_file_as_string(weapon).contains("shot_spread"), "a loaded resource holds its value under the new name, which saving keeps: %s %s" % [value, FileAccess.get_file_as_string(blaster).c_escape()])
+	_check(value == 2.0 and FileAccess.get_file_as_string(blaster).contains("\nshot_spread = 2.0\n") and FileAccess.get_file_as_string(weapon).contains("shot_spread"), "a loaded resource holds its value under the new name, which saving keeps: %s %s" % [value, FileAccess.get_file_as_string(blaster).c_escape()])
 	_close_scene()
 	EditorInterface.get_script_editor().close_file(user)
 	for file in DirAccess.get_files_at(dir):

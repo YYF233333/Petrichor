@@ -113,8 +113,8 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	std::set<std::string> saving;
 #if GODOT_VERSION_MINOR < 7
 	// The scenes saved first, with their history and its version then; the
-	// open scenes not read again after their files changed, until Godot has
-	// asked about them (saved_first()).
+	// open scenes not read again after their files changed, until Godot saves,
+	// reloads or closes them (saved_first()).
 	std::map<std::string, std::pair<int32_t, uint64_t>> saved_history;
 	std::set<std::string> stale;
 #endif
@@ -168,6 +168,8 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	std::set<std::string> scanned_for; // Written, read back once the editor's scan ends (reload_written()).
 	void read_back_scanned();
 	void read_back(const std::set<std::string> &p_files);
+	std::vector<std::string> reloading; // The open scenes read back that are still to reload (reload_next()).
+	void reload_next();
 	void record(const godot::String &p_action, const std::set<std::string> &p_files, const godot::Array &p_do, const godot::Array &p_undo);
 	void show_references(godot::Object *p_code_edit);
 	void ask_name(godot::Object *p_code_edit);
@@ -175,7 +177,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	void preview(const std::vector<compiler::RenameEdit> &p_edits);
 	void apply_previewed();
 	void apply(const std::string &p_path, uint32_t p_offset, const std::string &p_name, const std::vector<compiler::RenameEdit> &p_edits, bool p_record, bool p_undo);
-	godot::String rename_declaration(int p_kind, const godot::String &p_scope, const godot::String &p_name, const godot::String &p_new, const godot::Array &p_candidates, bool p_undo, bool p_apply);
+	godot::String rename_declaration(int p_kind, const godot::String &p_scope, const godot::String &p_name, const godot::String &p_new, const godot::Array &p_candidates, const godot::PackedStringArray &p_files, bool p_undo, bool p_apply);
 	void files_written(const std::set<std::string> &p_files);
 	std::set<std::string> saved_after; // Written by the editor, taken as saved once read back (files_written()).
 	void saved_written(const std::set<std::string> &p_files);
@@ -186,6 +188,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	std::optional<std::pair<std::string, int>> run_command(const std::string &p_command, const std::vector<std::string> &p_args, const std::set<std::string> &p_conflicts);
 	void files_changed();
 	void scene_saved(const godot::String &p_path);
+	void scene_closed(const godot::String &p_path);
 	void scenes_paused();
 	void changed();
 	void check_shown();
@@ -193,9 +196,6 @@ class PetEditorPlugin : public godot::EditorPlugin {
 
 protected:
 	static void _bind_methods();
-#if GODOT_VERSION_MINOR < 7
-	void _notification(int p_what);
-#endif
 
 public:
 	void _enter_tree() override;
