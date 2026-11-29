@@ -1267,6 +1267,16 @@ TEST_CASE("a null passed to a parameter of a method of another file makes that p
 	CHECK(migration.errors.empty());
 }
 
+// From godot-tiny-mmo's chat_menu.gd:383-385 (corpus v2).
+TEST_CASE("get(k, null) of a typed Dictionary is get(k), whose None goes in a T? as GDScript keeps the null") {
+	FakeProject project;
+	project.add_script("res://chat_menu.gd", "extends Node\nvar players_by_peer_id: Dictionary[int, Node] = {}\n\n\nfunc show_overhead(sender_peer_id: int, text: String) -> void:\n\tvar sender_player: Node = players_by_peer_id.get(sender_peer_id, null)\n\tif is_instance_valid(sender_player):\n\t\tprint(sender_player.name, text)\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://chat_menu.gd" }, 10);
+	CHECK(migration.texts.at("res://chat_menu.pet") == "extends Node\nvar players_by_peer_id: Dictionary[int, Node] = {}\n\n\nfunc show_overhead(sender_peer_id: int, text: String) -> void:\n\tvar sender_player: Node? = players_by_peer_id.get(sender_peer_id)\n\tif is_instance_valid(sender_player):\n\t\tprint(sender_player.unwrap().name, text)\n");
+	CHECK(migration.fixes.at(compiler::FixKind::GetNone) == 1);
+	CHECK(migration.errors.empty());
+}
+
 // From SonicWorldsNext's CNZBarrelChild.gd:6 and Hanger.gd:161-169 (corpus
 // v2).
 TEST_CASE("the loop unwraps a value that GDScript would fail on as null, though what it then reads lacks more") {

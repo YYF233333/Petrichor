@@ -943,6 +943,7 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - 内置类型的 `x as T` 写成 `T(x)`：GDScript 由 `x` 构造它，构造不了时在调试构建中出错（`modules/gdscript/gdscript_byte_codegen.cpp:1041-1048`，`modules/gdscript/gdscript_vm.cpp:1627-1650`）。不改带类型容器、本语言 enum 和对象。该错误另给严格的 `T.try_from(x)`（规范 §5.3）。
   - 内置值的 `x == null` 写成 `false`，`!= null` 写成 `true`（`core/variant/variant_op.cpp:533-571, 655-693`）。只改读取时不做别的事的值，即名字及其成员。
   - 无类型字典的 `d.get(k) is T` 写成 `d.get(k, null) is T`，缺键时同样得 null。报错说明问题在 `get(k)` 的 `Variant?`。
+  - 类型化字典的 `d.get(k, null)` 写成 `d.get(k)`，缺键得 `None`（规范 §3.8）。所得值存入写了 `T` 的声明时，该声明先改为 `T?`，因为 GDScript 存着这个 null，代码随后常判空，如 godot-tiny-mmo 的 `chat_menu.gd:383-384`。
   - 浮点下标套 `int(x)`，引擎同样取整（`core/variant/variant_setget.cpp:1270-1272`）。`int?` 下标补 `.unwrap()`，GDScript 在 null 下标处出错。
   - 连到信号的 `Callable(obj, "m")` 写成 `obj.m`，GDScript 读出的正是这个 Callable（`modules/gdscript/gdscript.cpp:1660-1662`）。以它为初值、此后不再赋值的局部变量连到信号时，声明写成 `var h := obj.m`，类型随之收窄为函数类型。
   - 没写参数的信号补上 emit 所传的参数，不写类型，由推断定型。条件是项目中没有同名的其他信号，脚本中对这个名字的每处使用都是参数个数相同的 emit 或连接，也没有 `emit_signal()` 或 `Signal()` 以计算出的字符串点名信号。GDScript 照 emit 所传的参数调用，与声明无关（`core/variant/variant_call.cpp:1985-1987`）。参数名取每处 emit 该实参末尾的同一个名字，否则写 `argN`。

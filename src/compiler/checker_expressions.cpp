@@ -2334,8 +2334,14 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		fix({ { p_value.range, operand(p_value) + ".flatten()" } }, FixKind::Flatten);
 	} else if (p_from.is_optional() && !p_to.is_optional() && assignable(p_from.unwrapped(), p_to)) {
 		// It fails here, not where GDScript uses the null later (spec §1.2).
+		// The None of a missing key goes in a T? first, as GDScript keeps the
+		// null that get() gives where the code may test it.
+		const bool missing_key = p_value.kind == ExprKind::Call && p_value.target == Target::GetOrNone && p_written;
+		if (missing_key) {
+			fix_optional(*p_written, p_owner);
+		}
 		fix({ { p_value.range, operand(p_value) + ".unwrap()" } }, FixKind::Unwrap);
-		if (p_written) {
+		if (p_written && !missing_key) {
 			fix_optional(*p_written, p_owner);
 		}
 	} else if (is_untyped_scenes(p_from) && p_from.kind == TypeKind::Object && is_typed_scene(p_to.unwrapped())) {

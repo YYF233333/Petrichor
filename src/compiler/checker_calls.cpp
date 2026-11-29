@@ -1076,7 +1076,14 @@ Type Checker::check_builtin_method(Expr &r_expr, const Type &p_base, bool p_stat
 			check_lambda(*r_expr.args[i], element_function(r_expr.text, p_base));
 		}
 	}
+	const size_t reported = errors.size();
 	check_arguments(r_expr, params, int(params.size()), method->is_vararg);
+	// get(k, null) of Dictionary[K, V] is get(k), which gives None where
+	// GDScript gives the null.
+	const Expr *fallback = r_expr.text == "get" && typed_dictionary && r_expr.args.size() == 2 ? r_expr.args[1].get() : nullptr;
+	if (fallback && fallback->op == TokenKind::Null && errors.size() > reported && errors.back().begin == cls.source->begin(fallback->range)) {
+		fix({ { { r_expr.args[0]->range.last + 1, fallback->range.last }, "" } }, FixKind::GetNone);
+	}
 	r_expr.checks_elements = (base_name == "Array" || base_name == "Dictionary") && p_base.args.empty();
 	if (filled && !r_expr.args.empty()) {
 		const Type &given = r_expr.args[0]->type;
