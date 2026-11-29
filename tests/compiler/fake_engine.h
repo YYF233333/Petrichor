@@ -147,6 +147,7 @@ public:
 			method("get_parent", {}, node),
 			method("get_node", { { "path", Type::builtin("NodePath") } }, node),
 			method("get_node_or_null", { { "path", Type::builtin("NodePath") } }, Type::object("Node", true)),
+			method("has_node", { { "path", Type::builtin("NodePath") } }, Type::of(TypeKind::Bool)),
 			method("get_tree", {}, Type::object("SceneTree", true)),
 			method("create_tween", {}, Type::object("Tween", true)),
 			method("add_child", { { "node", node } }, t(TypeKind::Void)),

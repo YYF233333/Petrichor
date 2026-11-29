@@ -1213,3 +1213,24 @@ TEST_CASE("a built-in value where GDScript converts it to the type written is co
 	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Conversion, 3 } });
 	CHECK(migration.errors.empty());
 }
+
+// From sourceofmana's timer and light scripts and Project-Heartbeat's note
+// drawer (corpus v2).
+TEST_CASE("a node path that an if tests with has_node() gets the node with get_node_or_null(), as GDScript then has it") {
+	FakeProject project;
+	project.add_script("res://lamp.gd", "extends Node\n\n\nfunc _process(_delta: float) -> void:\n\tif has_node(\"Light\"):\n\t\tprint(get_node(\"Light\").name)\n\t\tprint($Light.name)\n\tprint($Light.name)\n");
+	compiler::Scene lit;
+	lit.path = "res://lit.tscn";
+	lit.nodes = { { ".", "Node", "res://lamp.gd" }, { "Light", "Node", "" } };
+	compiler::Scene dark;
+	dark.path = "res://dark.tscn";
+	dark.nodes = { { ".", "Node", "res://lamp.gd" } };
+	project.scenes = { lit, dark };
+	project.main = dark.path;
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://lamp.gd" }, 10);
+	CHECK(migration.texts.at("res://lamp.pet") == "extends Node\n\n\nfunc _process(_delta: float) -> void:\n\tif has_node(\"Light\"):\n\t\tprint(get_node_or_null(\"Light\").unwrap().name)\n\t\tprint(get_node_or_null(\"Light\").unwrap().name)\n\tprint($Light.name)\n");
+	CHECK(migration.fixes.at(compiler::FixKind::GuardedNode) == 2);
+	// Outside the if, GDScript fails there.
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(contains(migration.errors[0].message, "has no node at"));
+}

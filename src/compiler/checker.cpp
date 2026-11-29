@@ -2191,7 +2191,28 @@ void check(ClassDecl &r_class, const EngineApi &p_engine, const CompileOptions &
 	r_classes.leave(p_options.path);
 }
 
-void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &)> &p_fn) {
+namespace {
+
+// A literal path on this node, as get_node("…") or has_node("…") takes one.
+const Expr *literal_path_arg(const Expr &p_call, const char *p_method) {
+	const bool own = p_call.kind == ExprKind::Call && p_call.text == p_method && (!p_call.base || p_call.base->kind == ExprKind::Self);
+	return own && p_call.args.size() == 1 && p_call.args[0]->kind == ExprKind::StringLiteral && p_call.arg_names.empty() ? p_call.args[0].get() : nullptr;
+}
+
+// The paths that a condition tests with has_node(), alone or joined by `and`.
+void tested_paths(const Expr &p_condition, std::vector<std::string> &r_paths) {
+	if (p_condition.kind == ExprKind::Binary && p_condition.op == TokenKind::And) {
+		tested_paths(*p_condition.left, r_paths);
+		tested_paths(*p_condition.right, r_paths);
+	} else if (const Expr *path = literal_path_arg(p_condition, "has_node")) {
+		r_paths.push_back(path->text);
+	}
+}
+
+} // namespace
+
+void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &, bool)> &p_fn) {
+	std::vector<std::string> guarded;
 	const auto visit = [&](const auto &p_self, const auto &p_node) -> void {
 		using Node = std::decay_t<decltype(p_node)>;
 		if constexpr (std::is_same_v<Node, ClassDecl>) {
@@ -2202,10 +2223,26 @@ void for_each_node_path(const ClassDecl &p_class, const std::function<void(const
 			if (p_node.is_static) {
 				return;
 			}
+		} else if constexpr (std::is_same_v<Node, Stmt>) {
+			if (p_node.kind == StmtKind::If) {
+				p_self(p_self, *p_node.condition);
+				const size_t outer = guarded.size();
+				tested_paths(*p_node.condition, guarded);
+				for (const std::unique_ptr<Stmt> &each : p_node.body) {
+					p_self(p_self, *each);
+				}
+				guarded.resize(outer);
+				for (const std::unique_ptr<Stmt> &each : p_node.else_body) {
+					p_self(p_self, *each);
+				}
+				return;
+			}
 		} else if constexpr (std::is_same_v<Node, Expr>) {
-			const bool literal = p_node.kind == ExprKind::Call && (p_node.text == "get_node" || p_node.text == "get_node_or_null") && (!p_node.base || p_node.base->kind == ExprKind::Self) && p_node.args.size() == 1 && p_node.args[0]->kind == ExprKind::StringLiteral && p_node.arg_names.empty();
+			const Expr *literal = literal_path_arg(p_node, "get_node");
+			literal = literal ? literal : literal_path_arg(p_node, "get_node_or_null");
 			if (p_node.kind == ExprKind::GetNode || literal) {
-				p_fn(p_node);
+				const std::string &path = literal ? literal->text : p_node.text;
+				p_fn(p_node, std::find(guarded.begin(), guarded.end(), path) != guarded.end());
 			}
 		}
 		for_each_child(p_node, [&](const auto &p_child) { p_self(p_self, p_child); });

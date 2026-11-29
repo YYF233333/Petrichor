@@ -77,6 +77,7 @@ enum class FixKind {
 	Flatten, // .flatten() of a T?? where a T? goes, as GDScript's one null stands for both levels.
 	TryFrom, // T.try_from(x) for `x as T` of a built-in T, which checks more than GDScript.
 	Conversion, // T(x) of a built-in value where a T is written, which GDScript converts it to.
+	GuardedNode, // GetNodeOrNull where an `if` tests has_node() of the path, as GDScript then has the node.
 };
 
 // What fixing all of a kind in a file is called: "Fix all '…' in file".
@@ -124,8 +125,9 @@ inline constexpr FixKindInfo FIX_KINDS[] = {
 	{ false, "Write .flatten()" },
 	{ false, "Convert strictly with try_from()" },
 	{ false, "Convert as GDScript does" },
+	{ false, "Write get_node_or_null() under has_node()" },
 };
-static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::Conversion) + 1);
+static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::GuardedNode) + 1);
 
 // A quick fix of a diagnostic, named by `title`.
 struct Fix {
