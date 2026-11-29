@@ -229,6 +229,8 @@ TEST_CASE("T? is a nullable object type (spec §3.3)") {
 
 TEST_CASE("T? of a value type is an Option (spec §3.4)") {
 	CHECK(errors_of(in_function("var a: int? = 5\nvar b: int?\nb = a\nvar s: String? = \"x\"\nvar f: float? = 1")).empty());
+	// GDScript looks for a null in an Array, which an unwrap would fail on.
+	CHECK(fixed(in_function("var a: int? = 5\nprint(a in [1, 2])"), "Write a.unwrap()") == "no such fix");
 	CHECK(type_of("a.unwrap()", "var a: int? = 5") == "int");
 	CHECK(type_of("s.expect(\"a name\")", "var s: String? = \"x\"") == "String");
 	CHECK(type_of("v.unwrap().y", "var v: Vector3? = Vector3.UP") == "float");

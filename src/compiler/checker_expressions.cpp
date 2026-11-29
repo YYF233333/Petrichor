@@ -52,6 +52,22 @@ const char *operator_name(TokenKind p_op) {
 	}
 }
 
+// Whether the engine has `p_op` with null on one side and a value of type
+// `p_other` on the other, which GDScript then evaluates; without it GDScript
+// fails there (core/variant/variant_op.cpp:487-1032, 1049-1054; ed1daf0).
+static bool null_operator(TokenKind p_op, const Type &p_other, bool p_null_left) {
+	const std::string name = operator_name(p_op);
+	const std::string other = p_other.builtin_name();
+	const builtin::Class *type = builtin::find_class(p_null_left ? "Nil" : other);
+	for (uint32_t i = 0; type && i < type->operator_count; i++) {
+		const std::string right = type->operators[i].right_type;
+		if (name == type->operators[i].name && (right == "Variant" || right == (p_null_left ? other : "Nil"))) {
+			return true;
+		}
+	}
+	return false;
+}
+
 // The engine's operator on values of the two types, from its table; null
 // for none.
 static const builtin::Operator *table_operator(TokenKind p_op, const Type &p_left, const Type &p_right) {
@@ -387,6 +403,16 @@ Type Checker::check_binary(Expr &r_expr) {
 	if (errors.size() > reported) {
 		about_variant(r_expr.range, *r_expr.left, *r_expr.right);
 	}
+	// A T? that GDScript fails on as null there, as the unwrap does.
+	const std::string message = errors.size() > reported ? errors.back().message : std::string();
+	const bool unwrap_first = message.size() > 16 && message.compare(message.size() - 16, 16, "unwrap it first.") == 0;
+	for (std::unique_ptr<Expr> *side : { &r_expr.left, &r_expr.right }) {
+		const Type &other = (side == &r_expr.left ? r_expr.right : r_expr.left)->type;
+		const Type taken = other.kind == TypeKind::Option ? other.args[0] : other;
+		if (unwrap_first && (*side)->type.kind == TypeKind::Option && !taken.builtin_name().empty() && !null_operator(r_expr.op, taken, side == &r_expr.left)) {
+			fix_unwrap(*side);
+		}
+	}
 	const bool variant = compared.kind == TypeKind::Variant;
 	r_expr.target = variant ? Target::VariantEqual : Target::None;
 	r_expr.param_types = variant || compared.is_error() ? std::vector<Type>() : std::vector<Type>{ compared, compared };
@@ -467,7 +493,11 @@ Type Checker::check_in(Expr &r_expr) {
 	if (container.kind == TypeKind::Object) {
 		const Type name = check_value(*r_expr.left);
 		if (container.nullable) {
-			return fail(r_expr, "The value may be None (" + container.to_string() + "); unwrap it first.");
+			fail(r_expr, "The value may be None (" + container.to_string() + "); unwrap it first.");
+			// GDScript fails there as the unwrap does: the engine has no `in`
+			// with null on the right (core/variant/variant_op.cpp:922-1032; ed1daf0).
+			fix_unwrap(r_expr.right);
+			return r_expr.type;
 		}
 		if (!name.is_error() && !is_string_like(name)) {
 			error(r_expr.left->range, "\"in\" on an object looks for a member by name, a String or StringName, not " + name.to_string() + ".");
@@ -484,7 +514,9 @@ Type Checker::check_in(Expr &r_expr) {
 	if (!method || method->argument_count != 1) {
 		const Type value = check_value(*r_expr.left);
 		if (container.kind == TypeKind::Option) {
-			return fail(r_expr, "The value may be None (" + container.to_string() + "); unwrap it first.");
+			fail(r_expr, "The value may be None (" + container.to_string() + "); unwrap it first.");
+			fix_unwrap(r_expr.right);
+			return r_expr.type;
 		}
 		return value.is_error() ? set(r_expr, value) : fail(r_expr, "Invalid operands " + value.to_string() + " and " + container.to_string() + " for \"in\".");
 	}
@@ -2396,10 +2428,12 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		fix({ { p_value.range, p_to.name + "(" + cls.source->text_of(p_value.range) + ")" } }, FixKind::PackedArray);
 	} else if (const std::string made = p_converts ? strict_conversion(p_from, p_to) : std::string(); !made.empty()) {
 		fix({ { p_value.range, made + "(" + cls.source->text_of(p_value.range) + ")" } }, FixKind::Conversion);
-	} else if (p_from.kind == TypeKind::Int && to.kind == TypeKind::Enum) {
+	} else if ((p_from.kind == TypeKind::Int || p_from.kind == TypeKind::Enum) && to.kind == TypeKind::Enum) {
 		// GDScript takes the int as it is (modules/gdscript/gdscript_analyzer.cpp:
-		// 6397-6400; ed1daf0). E(x) keeps it so for an enum of the engine,
-		// which is open, and for one of the values; it checks any other
+		// 6397-6400; ed1daf0), and the int of another enum where the value has
+		// no type, as Project-Heartbeat's file_dialog.mode =
+		// FileDialog.FILE_MODE_OPEN_FILE. E(x) keeps it so for an enum of the
+		// engine, which is open, and for one of the values; it checks any other
 		// (spec §3.7).
 		const bool kept = to.values->is_engine || (p_value.constant && p_value.constant->kind == ConstValue::Kind::Int && to.values->has(p_value.constant->i));
 		fix({ { p_value.range, enum_spelling(to) + "(" + cls.source->text_of(p_value.range) + ")" } }, kept ? FixKind::Enum : FixKind::CheckedEnum);

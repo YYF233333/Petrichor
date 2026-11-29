@@ -438,10 +438,10 @@ std::string Checker::operand(const Expr &p_expr) const {
 // Gives the error reported last the fix that unwraps `r_value`, a T? (spec
 // §3.4), which fails where GDScript fails on null, when `p_check` holds of the
 // code checked again with the value unwrapped. What else that code lacks
-// stays to fix after it. A value of a value type, unwrapped where it is a
-// part of what is assigned, is a copy: the place must take the write, with
-// no errors but those that an automatic fix or another unwrap fixes, as a
-// member that is not pub.
+// stays to fix after it. A value that is not shared, as an object, an Array
+// or a Dictionary is, unwrapped where it is a part of what is assigned, is a
+// copy: the place must take the write, with no errors but those that an
+// automatic fix or another unwrap fixes, as a member that is not pub.
 void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<bool()> &p_check) {
 	// Completion shows no errors, and checking again would complete again.
 	if (completion) {
@@ -449,7 +449,7 @@ void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<boo
 	}
 	const Expr *written = nullptr;
 	for (const Expr *part = assigned; !written && part && (part->kind == ExprKind::Member || part->kind == ExprKind::Subscript); part = part->base.get()) {
-		written = part->base == r_value && r_value->type.kind != TypeKind::Object ? part : nullptr;
+		written = part->base == r_value && r_value->type.kind != TypeKind::Object && !is_shared(r_value->type.unwrapped()) ? part : nullptr;
 	}
 	const Write unwrap{ r_value->range, operand(*r_value) + ".unwrap()" };
 	std::unique_ptr<Expr> unwrapped = synthetic(ExprKind::Call, "unwrap", r_value->range);

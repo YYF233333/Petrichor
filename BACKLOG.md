@@ -16,10 +16,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 - Builds for Godot 4.4 to 4.6 (Editor), then CI and release packages for them. Inviting project teams waits for them.
 - What the migration met on corpus v2's games, counted with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)):
   - defects: the five timeouts and the slow steps. Checking again only what changed between the inference's rounds waits until after 0.3.1 (Performance);
-  - rewrites with a determined meaning that the tool does not make yet:
-    - the `.unwrap()` of a T? beside an operator or `in`, which reports "unwrap it first" (17);
-    - an engine enum converted to another, as `FileDialog.FileMode` to `Window.Mode` (3), and a null appended to or filling a typed Array (2 in the nine games measured on 11-30);
-  - to look into: exported scenes that no stored value gives a root, as a resource's `.glb` models (8), and setter parameters that the inference types apart from their member (14);
   - left as errors for a person, the last two from reading samples of `other`, `rule` and `signature` (11-29):
     - an int where this language's enum is expected (55): E(x) checks that it is one of the values, GDScript keeps any int;
     - a stored value that GDScript converts as it sets it (11). The tool would have to write it into the scene or resource;
@@ -171,6 +167,7 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
     - a parent reached through a member or as a grandparent, which `@parent(T)` from the scenes does not type (architecture §6.6). A member assigned `get_parent()` needs `@parent(T)` settled before the inference writes the member's type: jdungeon's `_target_node = get_parent()` (`components/behaviors/attackandwanderbehaviorcomponent/AttackAndWanderBehaviorComponent.gd:37`, `components/behaviors/components/aggrocomponent/AggroComponent.gd:54`) leaves 274 errors on such members. A grandparent, `@onready var parent = get_parent().get_parent()` in SonicWorldsNext's `Scripts/Player/State.gd:3`, is behind most of its 835 "Node has no …"; no annotation covers it;
     - `resize()` on an array that the tool types, as `Array[int]`. GDScript fills the new elements with null, the typed array with 0, and the inference counts no inflow of null there. Whether it should is open: a variable's implicit null does not count (architecture §6.6).
   - The rewrites that the survey showed. Left: a property written on an `Object?` keeps its error without `.unwrap()` (architecture §6.6). That fix tries the write unwrapped, which checks only once `set()` is written. None of the three games has one.
+    - A null appended to a typed Array of a class or filling it, which the code uses as empty slots: abyssal-walker's `support_gems` (`scripts/core/gems/gem_link.gd:101`) and sourceofmana's `equipmentEffects` (`sources/actor/entity/components/Visual.gd:58`), 2 in nine games. `Array[T?]` holds them as GDScript does, but each read of an element then needs `.unwrap()`, and a place typed `Array[T]` refuses the array.
     - A class with a method named as one of `T?`'s, as `unwrap`, `expect`, `map`, `filter` or `or`. Once the tool writes a value of the class as `T?`, a call of that method binds to the method of `T?` without an error. Such a call needs `.unwrap()` before it. Count these method names in the corpus first.
   - Members that the scenes type and other files read stay unknown in tanks-of-freedom-ii, such as `map.camera` (72 reads), `ui.picker` (43) and `ui.radial` (33).
   - The report lists by-name access with names that are not literals, and `get_name()` on signals. Their members may need `pub` (spec §10.5).
