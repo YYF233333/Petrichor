@@ -879,7 +879,10 @@ Type Checker::check_language_method(Expr &r_expr, const Type &p_base, const Type
 		fail_receiver(r_expr, "The value may be None (" + p_base.to_string() + "); check it before calling \"" + name + "()\".");
 		// The check goes on with what it gives unwrapped (architecture §2.1).
 		Type given = Type::of(TypeKind::Error);
-		fix_unwrap(r_expr.base, [&] { return !(given = type_method_call(r_expr, p_expected)).is_error(); });
+		fix_unwrap(r_expr.base, [&] {
+			given = type_method_call(r_expr, p_expected);
+			return true;
+		});
 		fix_owner(*r_expr.base, builtin::MemberName::Kind::Method, name);
 		// GDScript calls a method that the class does not have by name.
 		const Type inner = p_base.unwrapped();
@@ -1136,7 +1139,7 @@ Type Checker::check_subscript(Expr &r_expr) {
 	}
 	if (base.is_optional()) {
 		fail(r_expr, "The value may be None (" + base.to_string() + "); check it before indexing it.");
-		fix_unwrap(r_expr.base, [&] { return !check_subscript(r_expr).is_error(); });
+		fix_unwrap(r_expr.base);
 		return set(r_expr, Type::of(TypeKind::Error));
 	}
 	if (base.kind == TypeKind::Variant) {

@@ -436,10 +436,11 @@ std::string Checker::operand(const Expr &p_expr) const {
 }
 
 // Gives the error reported last the fix that unwraps `r_value`, a T? (spec
-// §3.4), which fails where GDScript fails on null, when `p_check` checks the
-// code again with the value unwrapped without errors but those that an
-// automatic fix or another unwrap fixes, as a member that is not pub: as a
-// place too, where it is a part of what is assigned.
+// §3.4), which fails where GDScript fails on null, when `p_check` holds of the
+// code checked again with the value unwrapped. What else that code lacks
+// stays to fix after it. Where the value is a part of what is assigned, the
+// place must take the write, with no errors but those that an automatic fix
+// or another unwrap fixes, as a member that is not pub.
 void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<bool()> &p_check) {
 	// Completion shows no errors, and checking again would complete again.
 	if (completion) {
@@ -454,10 +455,10 @@ void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<boo
 	unwrapped->base = std::move(r_value);
 	r_value = std::move(unwrapped);
 	Tentative tried(*this);
-	const bool clean = p_check() && (!written || check_place(*written)) && tried.fixed();
+	const bool fits = p_check() && (!written || (check_place(*written) && tried.fixed()));
 	tried.end(false);
 	r_value = std::move(r_value->base);
-	if (clean) {
+	if (fits) {
 		fix({ unwrap }, FixKind::Unwrap);
 	}
 }

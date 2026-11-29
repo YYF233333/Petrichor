@@ -791,7 +791,7 @@ class Checker : public ClassRelation, private CheckContext {
 	bool refuse(const TokenRange &p_range, const std::optional<Refusal> &p_refusal);
 	TokenRange unparenthesized(TokenRange p_range) const;
 	std::string operand(const Expr &p_expr) const;
-	void fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<bool()> &p_check);
+	void fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<bool()> &p_check = [] { return true; });
 	bool fix_by_name(const std::vector<Write> &p_writes, const std::string &p_name, bool p_method);
 	static Fix::Edit optional_edit(const SourceFile &p_source, const TypeRef &p_written);
 	static Fix::Edit late_edit(const SourceFile &p_source, const VarDecl &p_member);

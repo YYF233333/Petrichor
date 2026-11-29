@@ -754,7 +754,7 @@ Type Checker::check_constructor(Expr &r_expr, const builtin::Class &p_type) {
 	if ((name == "Callable" || name == "Signal") && args.size() == 2 && args[0].kind == TypeKind::Object) {
 		if (args[0].is_optional()) {
 			fail(r_expr, "The value may be None (" + args[0].to_string() + "); check it before taking its " + (name == "Signal" ? "signal." : "method."));
-			fix_unwrap(r_expr.args[0], [&] { return !check_constructor(r_expr, p_type).is_error(); });
+			fix_unwrap(r_expr.args[0]);
 			return set(r_expr, Type::of(TypeKind::Error));
 		}
 		if (name == "Callable" && !receiver_kept(r_expr.args[0].get(), r_expr.range)) {

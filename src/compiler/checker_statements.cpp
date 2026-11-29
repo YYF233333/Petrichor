@@ -606,7 +606,7 @@ Type Checker::element_type(Stmt &r_stmt, const Type &p_iterated) {
 		return *elements;
 	} else if (p_iterated.is_optional()) {
 		error(r_stmt.value->range, "The value may be None (" + p_iterated.to_string() + "); check it before iterating over it.");
-		fix_unwrap(r_stmt.value, [&] { return !element_type(r_stmt, check_value(*r_stmt.value)).is_error(); });
+		fix_unwrap(r_stmt.value);
 	} else if (p_iterated.kind == TypeKind::Object) {
 		return check_iteration(r_stmt, p_iterated);
 	} else if (p_iterated.kind == TypeKind::Variant) {
