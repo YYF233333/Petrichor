@@ -15,7 +15,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 - Builds for Godot 4.4 to 4.6 (Editor), then CI and release packages for them. Inviting project teams waits for them.
 - What the migration met on corpus v2's games, counted with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)):
-  - defects: the five timeouts and the slow steps (Performance); the two forms the reverse refuses, the diagnostic without a class name, the dry run's positions and the first import's crash code (Editor);
+  - defects: the five timeouts and the slow steps (Performance); the first import's crash code (Editor);
   - rewrites with a determined meaning that the tool does not make yet:
     - the `.unwrap()` it leaves out, 6,218 errors in 96 games;
     - dot access on a `Dictionary`, 32 of 50 sampled of 7,009. `d.key` becomes `d[&"key"]`, the same for reads, writes and missing keys: GDScript's dot inserts a StringName key (`core/variant/variant_setget.cpp:259-261, 290-296`, `ed1daf0`). Only where `key` is no member of `Dictionary` and the receiver is no staying class's enum;
@@ -179,9 +179,9 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
     - A class with a method named as one of `T?`'s, as `unwrap`, `expect`, `map`, `filter` or `or`. Once the tool writes a value of the class as `T?`, a call of that method binds to the method of `T?` without an error. Such a call needs `.unwrap()` before it. Count these method names in the corpus first.
   - Members that the scenes type and other files read stay unknown in tanks-of-freedom-ii, such as `map.camera` (72 reads), `ui.picker` (43) and `ui.radial` (33).
   - The report lists by-name access with names that are not literals, and `get_name()` on signals. Their members may need `pub` (spec §10.5).
-  - The report's positions are lines of the migrated file. A `preload` constant written for a class without `class_name` moves the lines after it. So in a dry run, which writes no `.pet`, they miss the `.gd` lines the user has ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md#留下的错误按原因)).
+  - In a dry run, which writes no `.pet`, a message that names a place of another file still gives the `.pet` and its line, as "has errors (res://Scripts/Global/Global.pet, line 156)" in SonicWorldsNext. The report's own places are those of the `.gd` files.
   - A class that stays in GDScript gives its enums as `Dictionary` constants (architecture §6.6). So a migrated file's `CharacterRegistry.CharacterType.X` is an error. In corpus v2, 18 of 50 sampled dot accesses on a `Dictionary` are such reads, of 7,009 in 53 games (migration-v2).
-  - Forms that keep their file from converting back. The three games of 0.3 meet none, and each of their files converts back and runs. Corpus v2's games meet them in two of 8,340 files (migration-v2): comedot's `GridDictionary.gd:29`, refused as "GDScript has no T?? or Variant?" and "unwrap_or() of T? on more than a name", and a match of TowDownGame's `Utils.gd:127`.
+  - Forms that keep their file from converting back. The three games of 0.3 meet none, and each of their files converts back and runs.
     - methods of `T?` on more than a name or with an argument that may have effects, and `expect()` but as what a variable or a name takes;
     - `:=` of a value that GDScript reads untyped, which it cannot infer;
     - members passed by name but where a variable is declared, and `instantiate(...)` with them into `:=`;

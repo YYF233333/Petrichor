@@ -742,6 +742,22 @@ TEST_CASE("a type that the check refuses is withdrawn, and the slot stays an err
 	CHECK(contains(migration.errors[0].message, "\"x\" needs a type"));
 }
 
+// A dry run writes no .pet, and the constant added to name a class without a
+// class_name moves the lines after it (migration-v2's errors by cause).
+TEST_CASE("in a dry run, the report gives the places in the .gd files") {
+	FakeProject project;
+	project.add_script("res://unit.gd", "extends RefCounted\n");
+	project.add_script("res://hud.gd", "extends Node\nvar picked\n\n\nfunc _init() -> void:\n\tpicked = preload(\"res://unit.gd\").new()\n\n\nfunc twice(x):\n\treturn x + x\n\n\nfunc _ready() -> void:\n\tprint(twice(1), twice(\"a\"))\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://unit.gd", "res://hud.gd" }, 10, true);
+	REQUIRE(migration.texts.at("res://hud.pet").rfind("extends Node\n\nconst Unit = preload(\"res://unit.pet\")\nvar picked: Unit\n", 0) == 0);
+	const auto left = std::find_if(migration.notes.begin(), migration.notes.end(), [](const compiler::Diagnostic &p_note) { return p_note.message.rfind("\"x\"", 0) == 0; });
+	REQUIRE(left != migration.notes.end());
+	CHECK((left->file == "res://hud.gd" && left->line == 9 && left->column == 12));
+	CHECK(left->message == "\"x\" is left without a type, as no type fits all the values it receives: int (res://hud.gd:14), String (res://hud.gd:14).");
+	REQUIRE(migration.errors.size() == 1);
+	CHECK((migration.errors[0].file == "res://hud.gd" && migration.errors[0].line == 9 && migration.errors[0].column == 12));
+}
+
 // In the shape of tanks-of-freedom-ii, whose board passes itself to its
 // abilities (spec §2.1, §7.6).
 TEST_CASE("a class without a class_name is named in types by a constant that preloads it, which the file has or gets") {

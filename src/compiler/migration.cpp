@@ -5,6 +5,7 @@
 #include "compiler/compiler.h"
 #include "compiler/lexer.h"
 #include "compiler/parser.h"
+#include "compiler/reverse.h"
 #include "compiler/script_classes.h"
 #include "compiler/workspace.h"
 
@@ -343,7 +344,8 @@ std::string migrated_path(const std::string &p_file) {
 	return p_file.substr(0, p_file.size() - 3) + ".pet";
 }
 
-std::string renamed_in_script(const std::string &p_text, const std::string &p_path, const std::map<std::string, std::string> &p_renamed, int &r_count) {
+std::string renamed_in_script(const std::string &p_text, const std::string &p_path, const std::map<std::string, std::string> &p_renamed, int &r_count, std::vector<TextEdit> *r_edits) {
+	const size_t first = r_edits ? r_edits->size() : 0;
 	std::vector<Diagnostic> ignored;
 	const std::shared_ptr<const SourceFile> source = tokenize(p_text, ignored);
 	std::string result;
@@ -359,9 +361,14 @@ std::string renamed_in_script(const std::string &p_text, const std::string &p_pa
 		if (extension == std::string::npos || extension < token.offset) {
 			continue;
 		}
-		result += p_text.substr(done, extension - done) + found->second.substr(found->second.rfind('.'));
+		const std::string to = found->second.substr(found->second.rfind('.'));
+		result += p_text.substr(done, extension - done) + to;
 		done = extension + from.size();
 		r_count++;
+		if (r_edits) {
+			// As made from the last, so that each is where the text before it has it.
+			r_edits->insert(r_edits->begin() + ptrdiff_t(first), { uint32_t(extension), uint32_t(done), uint32_t(to.size()) });
+		}
 	}
 	return result + p_text.substr(done);
 }
@@ -385,7 +392,7 @@ std::string renamed_in_resource(const std::string &p_text, const std::map<std::s
 	return result + p_text.substr(done);
 }
 
-std::string triple_quoted(const std::string &p_text, int &r_count) {
+std::string triple_quoted(const std::string &p_text, int &r_count, std::vector<TextEdit> *r_edits) {
 	std::string text = p_text;
 	for (bool more = true; more;) {
 		more = false;
@@ -414,6 +421,10 @@ std::string triple_quoted(const std::string &p_text, int &r_count) {
 			if (spans && end < text.size()) {
 				text.replace(end, 1, triple);
 				text.replace(quote, 1, triple);
+				if (r_edits) {
+					r_edits->push_back({ uint32_t(end), uint32_t(end + 1), 3 });
+					r_edits->push_back({ uint32_t(quote), uint32_t(quote + 1), 3 });
+				}
 				r_count++;
 				more = true;
 				break;
@@ -431,8 +442,9 @@ Migrated::Migrated(const ProjectApi &p_under, const std::set<std::string> &p_fil
 	}
 	for (const std::string &file : p_files) {
 		int count = 0;
-		const std::string text = triple_quoted(under.script_source(file).value_or(std::string()), quoted);
-		texts[migrated_path(file)] = renamed_in_script(text, migrated_path(file), renamed, count);
+		std::vector<TextEdit> &made = edits[migrated_path(file)];
+		const std::string text = triple_quoted(under.script_source(file).value_or(std::string()), quoted, &made);
+		texts[migrated_path(file)] = renamed_in_script(text, migrated_path(file), renamed, count, &made);
 	}
 }
 
@@ -1210,14 +1222,32 @@ bool aliased(Type &r_type, const std::string &p_file, Aliases &r_aliases, std::s
 // was then and moved by every edit made after: the notes, the places their
 // messages cite, and the casts left as x as T, which give None for a value
 // of another class where GDScript fails (architecture §6.6). Their lines and
-// columns are those of the texts written.
+// columns are those of the texts written, or of the .gd files.
 class Report {
 	static constexpr char CITED = '\x1f'; // Around a place's index in a message.
 	std::vector<Diagnostic> cited;
 
+	// Where a byte of a text written was in its .gd, the edits undone; one
+	// that an edit wrote, where the edit was.
+	uint32_t original(const std::string &p_file, uint32_t p_at) const {
+		const std::vector<TextEdit> &edits = log.at(p_file);
+		for (auto edit = edits.rbegin(); edit != edits.rend(); ++edit) {
+			if (p_at >= edit->begin + edit->size) {
+				p_at = p_at - edit->size + (edit->end - edit->begin);
+			} else if (p_at > edit->begin) {
+				p_at = edit->begin;
+			}
+		}
+		return p_at;
+	}
+
 public:
 	std::vector<Diagnostic> notes;
 	std::vector<Diagnostic> casts;
+	std::map<std::string, std::vector<TextEdit>> log; // What made each text of its .gd, in order.
+
+	explicit Report(std::map<std::string, std::vector<TextEdit>> p_log) :
+			log(std::move(p_log)) {}
 
 	// What a message says for a place, which becomes its file and line.
 	std::string cite(const std::string &p_file, uint32_t p_at) {
@@ -1239,38 +1269,57 @@ public:
 				}
 			}
 		}
+		log[p_file].push_back({ p_begin, p_end, uint32_t(p_size) });
 	}
 
-	// The notes, then the casts, by the texts of `p_project` now.
-	std::vector<Diagnostic> written(const ProjectApi &p_project) const {
+	// The notes, then the casts, by the texts of `p_project` now; with
+	// `p_originals`, these and `r_errors` in the texts written by their .gd
+	// files there.
+	std::vector<Diagnostic> written(const ProjectApi &p_project, const ProjectApi *p_originals, std::vector<Diagnostic> &r_errors) const {
 		std::map<std::string, std::pair<std::string, std::vector<uint32_t>>> texts;
-		const auto text = [&](const std::string &p_file) -> const auto & {
+		const auto text = [&](const std::string &p_file, const ProjectApi &p_in) -> const auto & {
 			auto found = texts.find(p_file);
 			if (found == texts.end()) {
-				std::string read = p_project.script_source(p_file).value_or(std::string());
+				std::string read = p_in.script_source(p_file).value_or(std::string());
 				std::vector<uint32_t> starts = line_starts_of(read);
 				found = texts.emplace(p_file, std::make_pair(std::move(read), std::move(starts))).first;
 			}
 			return found->second;
 		};
-		const auto position = [&](const Diagnostic &p_place) { return position_in(text(p_place.file).first, text(p_place.file).second, p_place.begin); };
+		const auto place = [&](Diagnostic &r_place) {
+			const bool original = p_originals && log.count(r_place.file);
+			if (original) {
+				r_place.begin = this->original(r_place.file, r_place.begin);
+				r_place.end = this->original(r_place.file, r_place.end);
+				r_place.file = reversed_path(r_place.file);
+			}
+			const auto &[source, starts] = text(r_place.file, original ? *p_originals : p_project);
+			const SourcePosition position = position_in(source, starts, r_place.begin);
+			r_place.line = position.line;
+			r_place.column = position.column;
+		};
 		std::vector<Diagnostic> result = notes;
 		std::vector<Diagnostic> left = casts;
 		std::stable_sort(left.begin(), left.end(), [](const Diagnostic &p_a, const Diagnostic &p_b) { return p_a.file < p_b.file; });
 		for (Diagnostic &cast : left) {
-			cast.message = text(cast.file).first.substr(cast.begin, cast.end - cast.begin) + " gives None for a value of another class, where GDScript stops with an error in a debug build.";
+			cast.message = text(cast.file, p_project).first.substr(cast.begin, cast.end - cast.begin) + " gives None for a value of another class, where GDScript stops with an error in a debug build.";
 			cast.severity = Severity::Hint;
 			result.push_back(std::move(cast));
 		}
 		for (Diagnostic &note : result) {
-			note.line = position(note).line;
-			note.column = position(note).column;
+			place(note);
 			for (size_t mark = note.message.find(CITED); mark != std::string::npos; mark = note.message.find(CITED, mark)) {
 				const size_t end = note.message.find(CITED, mark + 1);
-				const Diagnostic &place = cited[std::stoul(note.message.substr(mark + 1, end - mark - 1))];
-				const std::string shown = place.file + ":" + std::to_string(position(place).line);
+				Diagnostic at = cited[std::stoul(note.message.substr(mark + 1, end - mark - 1))];
+				place(at);
+				const std::string shown = at.file + ":" + std::to_string(at.line);
 				note.message.replace(mark, end + 1 - mark, shown);
 				mark += shown.size();
+			}
+		}
+		for (Diagnostic &error : r_errors) {
+			if (p_originals && log.count(error.file)) {
+				place(error);
 			}
 		}
 		return result;
@@ -1567,6 +1616,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	}
 	Inflows check;
 	check.files = inflows.files;
+	const std::map<std::string, std::vector<TextEdit>> logged = r_report.log;
 	for (int pass = 0;; pass++) {
 		insertions.clear();
 		std::map<std::string, std::set<std::string>> aliased_by_file;
@@ -1605,8 +1655,10 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			std::vector<Written> &in_file = insertions[file];
 			std::sort(in_file.begin(), in_file.end(), [](const Written &p_a, const Written &p_b) { return p_a.at < p_b.at; });
 			text = original.at(file);
+			std::vector<TextEdit> &log = r_report.log[file] = logged.at(file);
 			for (auto each = in_file.rbegin(); each != in_file.rend(); ++each) {
 				text.replace(each->at, each->end - each->at, each->text);
+				log.push_back({ each->at, each->end, uint32_t(each->text.size()) });
 			}
 		}
 		if (pass == p_rounds) {
@@ -1964,11 +2016,11 @@ static void write_late(const EngineApi &p_engine, Migrated &r_project, const std
 	}
 }
 
-Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const std::set<std::string> &p_files, int p_rounds) {
+Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const std::set<std::string> &p_files, int p_rounds, bool p_originals) {
 	Migrated project(p_project, p_files);
 	Migration result;
 	result.quoted = project.quoted;
-	Report report;
+	Report report(project.edits);
 	publish_inits(project, infer(p_engine, project, p_rounds, result, report), result, report);
 	Workspace workspace(p_project);
 	Analysis analysis(p_engine, workspace);
@@ -2043,7 +2095,7 @@ Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const 
 		result.rounds++;
 	}
 	write_late(p_engine, project, check, result, report);
-	result.notes = report.written(project);
+	result.notes = report.written(project, p_originals ? &p_project : nullptr, result.errors);
 	result.texts = project.texts;
 	return result;
 }
