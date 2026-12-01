@@ -6,9 +6,9 @@ This guide covers installing Petrichor, upgrading between builds, editing in VS 
 
 ## Requirements & Supported Platforms
 
-Petrichor requires the official Godot 4.7 editor, standard or .NET.
+Petrichor requires an official Godot editor, 4.4 or later, standard or .NET. Projects on Godot 4.3 or earlier need to upgrade to 4.4 first, because older engines lack typed dictionaries and related infrastructure needed to keep typed-container FFI behavior consistent across versions.
 
-Every release is tested in CI with the official Godot editor and official export templates, covering editing, running, and exporting both debug and release builds.
+Every release is tested in CI with the official Godot editor and official export templates, covering editing, running, and exporting both debug and release builds. That runs on all three platforms with Godot 4.7, and on Linux with the latest patch of 4.4, 4.5 and 4.6.
 
 | Platform | Library | Tested on |
 |---|---|---|
@@ -20,8 +20,21 @@ Every release is tested in CI with the official Godot editor and official export
 
 Download one of the packages from the [Releases](https://github.com/YYF233333/Petrichor/releases) page. The same page also includes the optional VS Code extension.
 
-- **Demo (`petrichor-<version>-demo.zip`)**: Kenney's FPS starter kit with migrated scripts. Unpack it, open the project in Godot, and run it once import finishes.
-- **Extension (`petrichor-<version>-addon.zip`)**: Unpack it into your project root to create `addons/petrichor/`. Restart the editor, then create `.pet` scripts as usual.
+- **Demo (`petrichor-<version>-demo.zip`)**: Kenney's FPS starter kit with migrated scripts, for Godot 4.7. Unpack it, open the project in Godot, and run it once import finishes.
+- **Extension (`petrichor-<version>-godot-4.<m>-addon.zip`)**: Unpack it into your project root to create `addons/petrichor/`. Restart the editor, then create `.pet` scripts as usual.
+
+Each Godot minor version has its own extension package. Download the one matching your editor, such as `godot-4.5` for Godot 4.5.x, or `godot-4.7` for 4.7 and newer. If you install a package built for a newer Godot version, the editor refuses to load it and names the version required.
+
+### Older Godot versions
+
+Godot reports which scenes have unsaved changes only starting in 4.7. On 4.4 to 4.6, Godot shows a warning about this at startup, and a few editor operations behave differently:
+
+- Renaming inside Godot saves every affected open scene first, not only those with unsaved changes. The preview lists them under "Saved first".
+- Renaming from VS Code or another editor, and running `pet format` or `pet migrate` while Godot is open, refuse to modify any scene currently open in Godot. Before 4.6 they also refuse a resource Godot has loaded. Close it in Godot, or rename inside Godot.
+- The checks read an open scene as it is on disk, without its unsaved changes.
+- When another tool changes an open scene on disk, Godot asks about it once it has the focus. Until you reload or save it there, a rename refuses to save it first.
+- Exports that your engine version's GDScript or Inspector does not yet support produce a compile error naming the required version. On 4.4 these are `@export_file_path` and exporting a `Variant` or a value type's `T?`. Before 4.6 they include the arguments of `@export_multiline`.
+- On 4.4, `.pet` scripts show with Godot's standard highlighter, and converting back to GDScript keeps abstract classes in this language, since GDScript 4.4 has no `@abstract`.
 
 ### macOS quarantine
 

@@ -2,7 +2,7 @@
 
 Petrichor is a statically typed scripting language for Godot 4 that keeps GDScript's syntax. It ships as a standard GDExtension for the official Godot editor and export templates, with no custom engine build required. Aside from a few intentional differences documented in the spec, code written like GDScript either behaves the same or fails to compile with a suggested fix.
 
-Latest release: **0.3.0** · 0.x preview (semantics may still change before 1.0; see [Status and Roadmap](#status-and-roadmap)) · 中文：[README.zh.md](README.zh.md)
+Latest release: **0.3.1** · 0.x preview (semantics may still change before 1.0; see [Status and Roadmap](#status-and-roadmap)) · 中文：[README.zh.md](README.zh.md)
 
 ![When a node path in a script matches no node, the scene dock marks the error on the node that uses it](docs/images/scene-error.png)
 
@@ -90,10 +90,12 @@ In microbenchmarks, pure computation runs 1.2 to 3.5 times as fast as GDScript, 
 
 ## Trying It
 
-Petrichor requires the official Godot 4.7 editor (standard or .NET) and ships prebuilt libraries for Windows, Linux, and macOS. Download a package from the [Releases](https://github.com/YYF233333/Petrichor/releases) page:
+Petrichor requires an official Godot editor, 4.4 or later (standard or .NET), and ships prebuilt libraries for Windows, Linux, and macOS. Download a package from the [Releases](https://github.com/YYF233333/Petrichor/releases) page:
 
-- Demo (`petrichor-<version>-demo.zip`): Kenney's FPS starter kit with migrated scripts. Unpack it, open the project in Godot, and run it once import finishes.
-- Extension (`petrichor-<version>-addon.zip`): Unpack it into your project root to create `addons/petrichor/`, then restart the editor to create `.pet` scripts.
+- Demo (`petrichor-<version>-demo.zip`): Kenney's FPS starter kit with migrated scripts, for Godot 4.7. Unpack it, open the project in Godot, and run it once import finishes.
+- Extension (`petrichor-<version>-godot-4.<m>-addon.zip`): Take the one for your editor's version, such as `godot-4.5` for Godot 4.5.x, or `godot-4.7` for 4.7 and later. Unpack it into your project root to create `addons/petrichor/`, then restart the editor to create `.pet` scripts.
+
+A project on Godot 4.3 or earlier upgrades to 4.4 first.
 
 On macOS, clear the download quarantine attribute before loading the extension; see [macOS quarantine](docs/getting-started.md#macos-quarantine).
 
@@ -118,13 +120,12 @@ Petrichor is in its 0.x preview series to gather feedback on the language semant
 - Compiled bytecode is not compatible across builds, so upgrading recompiles every script.
 - Editor lints and standard-library extensions are not in yet. Neither is tied to a release; each ships with whichever 0.x it is ready for.
 - `pet migrate` leaves a compile error wherever a change needs your judgment, with quick fixes to settle it. Scripts with `@tool` stay in GDScript until 0.4. Files sticking to GDScript-compatible features convert back to GDScript even if Petrichor is discontinued. Files using Petrichor-only features such as `struct` or `Result` are not converted back, and the tool lists each place.
-- Supports Godot 4.7 and later.
+- Supports Godot 4.4 and later. Before 4.7, Godot does not tell which scenes have unsaved changes, so a few editor features work differently; see [Older Godot versions](docs/getting-started.md#older-godot-versions).
 
 Roadmap overview:
 
 - **0.2.x**: Core static language, scene checking, built-in editor and LSP/VS Code tooling, `pet` CLI, and prebuilt desktop libraries.
-- **0.3 (current: 0.3.0)**: The two-way GDScript migration tool, and toolchain speed on projects with a thousand scripts.
-- **0.3.1**: Fixes for what the migration tool ran into on 121 open-source games, and builds for Godot 4.4–4.6.
+- **0.3 (current: 0.3.1)**: The two-way GDScript migration tool, and toolchain speed on projects with a thousand scripts. 0.3.1 fixes what the tool ran into on 121 open-source games and adds builds for Godot 4.4–4.6.
 - **0.4**: `@tool` and Android/iOS/Web export libraries. It also checks double-precision builds and tries keeping `pet`'s background process alive between commands.
 - **0.5–0.8**: The open questions that would change what legal code means, such as NaN in containers. The project then stays at 0.8 until at least two outside projects have migrated with the tool and reported back. User-defined generics are implemented during that stay.
 - **0.9 (language freeze)**: All of 1.0's technical content. The upgrade guarantee above takes effect with this release.

@@ -6,7 +6,9 @@ English: [getting-started.md](getting-started.md)
 
 ## 环境要求与支持平台
 
-运行 Petrichor 需要官方的 Godot 4.7 编辑器（标准版或 .NET 版均可）。每次发布都会在 CI 中使用官方编辑器和官方导出模板做完整验证，覆盖编辑、运行以及 debug / release 导出。
+运行 Petrichor 需要 4.4 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。仍在用 Godot 4.3 或更早版本的项目请先升级到 4.4。更早的引擎缺少带类型字典等基础设施，无法让带类型容器在各版本间保持一致的 FFI 行为。
+
+每次发布都会在 CI 中使用官方编辑器和官方导出模板做完整验证，覆盖编辑、运行以及 debug / release 导出。Godot 4.7 在三个平台上验证，4.4、4.5、4.6 各取最新补丁版在 Linux 上验证。
 
 | 平台 | 库 | 测试环境 |
 |---|---|---|
@@ -18,8 +20,21 @@ English: [getting-started.md](getting-started.md)
 
 从 [Releases](https://github.com/YYF233333/Petrichor/releases) 页面按需下载预编译包（同一页面也提供下文的 VS Code 扩展）：
 
-- **演示包（`petrichor-<版本>-demo.zip`）**：包含 Kenney FPS 起步工程与迁移后的脚本。解压后用 Godot 打开，等资源导入完成就能直接运行。
-- **插件包（`petrichor-<版本>-addon.zip`）**：解压到项目根目录生成 `addons/petrichor/`，重启编辑器即可新建 `.pet` 脚本。
+- **演示包（`petrichor-<版本>-demo.zip`）**：包含 Kenney FPS 起步工程与迁移后的脚本，面向 Godot 4.7。解压后用 Godot 打开，等资源导入完成就能直接运行。
+- **插件包（`petrichor-<版本>-godot-4.<m>-addon.zip`）**：解压到项目根目录生成 `addons/petrichor/`，重启编辑器即可新建 `.pet` 脚本。
+
+每个 Godot 小版本都有对应的插件包，请按自己的编辑器版本下载，例如 Godot 4.5.x 选 `godot-4.5`，4.7 及以上选 `godot-4.7`。如果误装了面向更高版本的包，Godot 会在启动时拒绝加载并提示所需的版本。
+
+### 旧版本 Godot
+
+Godot 从 4.7 起才告知扩展哪些场景有未保存的改动。在 4.4 到 4.6 上，Godot 启动时会给出相应的警告，有几处编辑器行为不同：
+
+- 在 Godot 内执行重命名时，受影响的已打开场景都会先保存，不只是有未保存改动的那些。预览在 "Saved first" 下列出它们。
+- 从 VS Code 等其他编辑器发起重命名，以及在 Godot 开着时运行 `pet format` 或 `pet migrate`，都会拒绝修改正在 Godot 中打开的场景，4.6 之前也会拒绝修改 Godot 已加载的资源。先在 Godot 里关掉它，或者改在 Godot 内重命名。
+- 检查按磁盘上的文件读取已打开的场景，看不到其中未保存的改动。
+- 其他工具改了磁盘上某个已打开的场景时，Godot 获得焦点后会询问怎么处理。在 Godot 里重新加载或保存它之前，重命名不会先保存它，而是拒绝。
+- 当前引擎版本的 GDScript 或检查器尚未支持的导出写法会在编译时直接报错，并写明所需的版本。4.4 上包括 `@export_file_path`、导出 `Variant` 或值类型的 `T?`；4.6 之前还包括 `@export_multiline` 的参数。
+- 在 4.4 上，`.pet` 脚本用 Godot 的标准高亮；转回 GDScript 时抽象类留在本语言，因为 GDScript 4.4 还没有 `@abstract`。
 
 ### macOS 解除隔离
 
