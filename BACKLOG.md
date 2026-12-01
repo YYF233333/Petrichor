@@ -11,19 +11,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 ## Next release
 
-0.3.1, without a date: it ships when its list is done. Its list is set with the owner (architecture §5, step 11). It changes no language rule. The list is in order:
-
-- Builds for Godot 4.4 to 4.6 (Editor), then CI and release packages for them. Inviting project teams waits for them.
-- What the migration met on corpus v2's games, counted with 0.3.0 ([migration-v2](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/migration-v2.md)):
-  - defects: the five timeouts and the slow steps. Checking again only what changed between the inference's rounds waits until after 0.3.1 (Performance);
-  - left as errors for a person, the last two from reading samples of `other`, `rule` and `signature` (11-29):
-    - an int where this language's enum is expected (55): E(x) checks that it is one of the values, GDScript keeps any int;
-    - a stored value that GDScript converts as it sets it (11). The tool would have to write it into the scene or resource;
-    - a signal's written parameters that every emit contradicts. More often than not that is a defect of the original.
-  - Not in it: the rules between the two languages in a partial migration, such as a staying class's enums read as `Dictionary`.
-- Accepted when a rerun of migration-v2 with 0.3.1 leaves fewer errors per 100 lines and no more in any cause, with no new internal error and a round trip no worse. An error that a rewrite uncovers where it fixed another counts as moved, not new, as a member that an unwrapped value lacks where the `.unwrap()` was missing. Every supported engine version passes the tests or states what it cannot do.
-
-Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
+0.4, due 2026-12-27 (architecture §5, step 12), in order:
 
 - Libraries for Android, iOS and Web in CI (architecture §6.3).
 - An engine built with double precision, verified.
@@ -117,7 +105,6 @@ Then 0.4, due 2026-12-27 (architecture §5, step 12), in order:
   - Two `pet` commands at once without a service each start a headless editor, and they share `pet.out` and `pet.log` (`run_headless` in `src/pet/pet.cpp`). The service should make the second wait for the first or use it.
 - Builds for Godot 4.4 to 4.6, first in 0.3.1 (architecture §6.3). `scons api_version=4.6` builds one, and the engine tests run with its editor (development.md). The engine facts list the interfaces newer than 4.4. Left:
   - The libraries for Android, iOS and Web, which come with 0.4.
-  - The READMEs and the guide say which package goes with which editor, and that a project on Godot 4.3 or earlier upgrades to 4.4 first.
   - What a 4.4 to 4.6 editor with a display does without knowing its unsaved scenes, which Godot tells from 4.7. A refactoring in Godot saves first the open scenes it affects, which its preview lists (architecture §2.3). Left:
     - a refactoring from another editor, and `pet format` or `pet migrate` run in the editor, refuse a scene open in Godot (`Held::Unknown` in `src/adapter/editor/scene_index.cpp`);
     - an open scene that shows what another editor wrote is not reloaded, and not saved first until Godot has asked about it (`read_back()` in `pet_editor_plugin.cpp`);
