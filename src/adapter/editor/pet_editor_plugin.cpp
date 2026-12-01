@@ -563,9 +563,9 @@ bool write_file(const String &p_path, const std::string &p_bytes) {
 
 // Gives each file its bytes, or removes it for none: all of them or none
 // (architecture §2.3). Nothing is written when a file there cannot be read,
-// and once one cannot be written, each gets back what it had. The one that
-// failed, then each that is not as it was after all; none when all were
-// written.
+// and once one cannot be written, each written before it and itself get back
+// what they had. The one that failed, then each that is not as it was after
+// all; none when all were written.
 std::vector<std::string> write_all(const std::map<std::string, std::optional<std::string>> &p_files) {
 	const auto give = [](const String &p_path, const std::optional<std::string> &p_bytes) {
 		return p_bytes ? write_file(p_path, *p_bytes) : DirAccess::remove_absolute(p_path) == OK;
@@ -583,6 +583,9 @@ std::vector<std::string> write_all(const std::map<std::string, std::optional<std
 		}
 		std::vector<std::string> failed = { file };
 		for (const auto &[each, before] : had) {
+			if (each > file) {
+				break;
+			}
 			const String undone = to_godot(each);
 			const bool kept = before ? file_bytes(undone) == before : !FileAccess::file_exists(undone);
 			if (!kept && !give(undone, before)) {
