@@ -11,7 +11,7 @@ var extra := 0
 
 
 func _get(property: StringName) -> Variant:
-	if property == &"extra":
+	if property == &"extra" or property == &"detached":
 		return extra
 	if property == &"base_only" or property == &"kept":
 		return "base " + str(property)

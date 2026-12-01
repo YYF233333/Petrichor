@@ -7,6 +7,10 @@ extends PropertyHooks
 func _get(property: StringName) -> Variant:
 	if property == &"sub_only":
 		return "sub"
+	# Then the base's _get() runs on an object without the script (spec §3.3).
+	if property == &"detached":
+		var no_script: Script? = None
+		set_script(no_script)
 	return None
 
 

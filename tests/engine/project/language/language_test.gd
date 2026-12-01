@@ -1108,6 +1108,9 @@ func _property_hooks() -> void:
 		usages[property.name] = property.usage
 	_check(usages.has("extra") and usages.has("sub_extra") and usages["hidden"] == PROPERTY_USAGE_NO_EDITOR and usages["process_priority"] == PROPERTY_USAGE_NO_EDITOR and usages["shown"] != PROPERTY_USAGE_NO_EDITOR, "each class adds its properties, and _validate_property() changes the members and the engine's properties")
 	_check(hooks.property_can_revert("extra") and hooks.property_get_revert("extra") == 5 and hooks.property_can_revert("shown") and hooks.property_get_revert("shown") == 1, "_property_can_revert() and _property_get_revert() answer before the members' initial values")
+	var after_detach = hooks.get("detached")
+	_check_errors(["property_hooks.pet:15: self was freed, or lost its script, while this method ran."], OWN + "the program error of a base's _get() reading a member after the subclass's took the script")
+	_check(after_detach == null and hooks.get_script() == null, OWN + "a base's _get() runs after the subclass's took the script")
 	hooks.free()
 
 

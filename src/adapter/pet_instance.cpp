@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <new>
+#include <optional>
 
 using namespace godot;
 
@@ -237,18 +238,23 @@ static const bytecode::Member *visible_member(const ClassImage &p_image, const S
 // 192, 284, 293, 348; modules/gdscript/gdscript.cpp:1590, 1677, 1739, 1857, 1879;
 // ed1daf0). A program error ends the engine's call (spec §8.1). Tweens and
 // animations write by name every frame, so a chain without one costs no copy.
+// A call that took the script freed the instance, so the context is taken
+// once, before the first (spec §3.3).
 template <typename Handled>
 static bool call_each(PetInstance *p_instance, const std::shared_ptr<const ClassImage> &p_image, ClassImage::Virtual p_virtual, const Variant **p_args, int p_argc, const Handled &p_handled) {
+	std::optional<InstanceContext> context;
 	for (const ClassImage *owner = p_image.get(); owner; owner = owner->base.get()) {
 		const int index = owner->virtual_function(p_virtual);
 		if (index < 0 || owner->module.functions[index].is_inherited) {
 			continue;
 		}
-		InstanceContext context = p_instance->context();
-		context.self_image = p_image;
+		if (!context) {
+			context = p_instance->context();
+			context->self_image = p_image;
+		}
 		GDExtensionCallError error;
 		bool failed = false;
-		const Variant result = vm::call(owner->shared_from_this(), index, std::move(context), p_args, p_argc, error, &failed);
+		const Variant result = vm::call(owner->shared_from_this(), index, *context, p_args, p_argc, error, &failed);
 		if (failed || error.error != GDEXTENSION_CALL_OK) {
 			return false;
 		}
