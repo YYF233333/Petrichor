@@ -307,6 +307,7 @@ struct Expr {
 	// For calls: the type each argument converts to; for comparisons of T? with
 	// T, the type each side converts to (spec §5.2).
 	std::vector<Type> param_types;
+	std::vector<int> arg_fields; // Constructions of a struct or a variant: the field each argument goes to, -1 where it names none.
 	// Built-in methods, utility functions and engine methods: the engine's
 	// signature, which the runtime needs to pass arguments in the right layout.
 	uint32_t hash = 0;

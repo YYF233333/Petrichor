@@ -658,12 +658,10 @@ ConstPtr Checker::encoded_fields(const Type &p_type, const Expr *p_call) const {
 		return nullptr;
 	}
 	for (size_t i = 0; p_call && i < p_call->args.size(); i++) {
-		// By name, or Ok(v) and Err(e) by position.
-		for (size_t f = 0; f < fields.size(); f++) {
-			if (p_call->arg_names.empty() ? f == i : fields[f].first == p_call->arg_names[i]) {
-				values[f] = p_call->args[i].get();
-			}
+		if (p_call->arg_fields[i] < 0) {
+			return nullptr; // It names no field, an error.
 		}
+		values[p_call->arg_fields[i]] = p_call->args[i].get();
 	}
 	for (size_t f = 0; f < fields.size(); f++) {
 		const ConstPtr value = values[f] ? reflected_initial(values[f], fields[f].second) : nullptr;
