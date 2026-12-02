@@ -1044,6 +1044,7 @@ Type Checker::check_result_construction(Expr &r_expr, const Type &p_expected) {
 	refer(r_expr.name_token, language_id("Result", r_expr.text));
 	r_expr.target = Target::VariantConstructor;
 	r_expr.index = variant;
+	r_expr.arg_fields.assign(r_expr.args.size(), 0); // By position, into the one field.
 	// Returned by a lambda going to and_then() or or_else(), whose Result
 	// leaves this side to what the lambda returns (spec §4.6).
 	if (result.args[variant].is_error() && r_expr.args.size() == 1) {

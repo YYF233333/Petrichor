@@ -442,11 +442,7 @@ class Lowerer : FunctionState {
 		const auto &fields = p_call.type.values->fields[p_call.index];
 		std::vector<uint32_t> values(fields.size(), NO_REG);
 		for (size_t i = 0; i < p_call.args.size(); i++) {
-			size_t f = p_call.arg_names.empty() ? i : 0;
-			while (!p_call.arg_names.empty() && fields[f].first != p_call.arg_names[i]) {
-				f++;
-			}
-			values[f] = argument(*p_call.args[i], p_call.param_types[i], false, false);
+			values[p_call.arg_fields[i]] = argument(*p_call.args[i], p_call.param_types[i], false, false);
 		}
 		const uint32_t result = temp(p_call.type);
 		make_variant(result, p_call.type, p_call.index, values);
@@ -636,11 +632,7 @@ class Lowerer : FunctionState {
 		}
 		std::vector<uint32_t> values(decl->fields.size(), NO_REG);
 		for (size_t i = 0; p_call && i < p_call->args.size(); i++) {
-			for (size_t f = 0; f < decl->fields.size(); f++) {
-				if (decl->fields[f].name == p_call->arg_names[i]) {
-					values[f] = argument(*p_call->args[i], p_call->param_types[i], false, false);
-				}
-			}
+			values[p_call->arg_fields[i]] = argument(*p_call->args[i], p_call->param_types[i], false, false);
 		}
 		for (size_t f = 0; f < decl->fields.size(); f++) {
 			if (values[f] == NO_REG) {

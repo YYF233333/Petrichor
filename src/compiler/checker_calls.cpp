@@ -1365,27 +1365,27 @@ Type Checker::check_variant_construction(Expr &r_expr, const EnumDecl &p_decl) {
 // given by the name of a field, once; a field without a default must be
 // (spec §3.6, §3.7). `p_id` is what the fields' references are under.
 void Checker::check_named_fields(Expr &r_expr, const std::vector<VarDecl> &p_fields, const std::string &p_kind, const std::string &p_written, const std::string &p_script, const std::string &p_id) {
-	std::vector<bool> given(p_fields.size(), false);
+	r_expr.param_types.assign(r_expr.args.size(), Type::of(TypeKind::Error));
+	r_expr.arg_fields.assign(r_expr.args.size(), -1);
 	for (size_t i = 0; i < r_expr.args.size(); i++) {
 		Expr &arg = *r_expr.args[i];
 		const std::string name = i < r_expr.arg_names.size() ? r_expr.arg_names[i] : std::string();
 		const auto field = std::find_if(p_fields.begin(), p_fields.end(), [&](const VarDecl &p_field) { return p_field.name == name; });
 		if (field == p_fields.end()) {
 			check_value(arg);
-			r_expr.param_types.push_back(Type::of(TypeKind::Error));
 			error(arg.range, name.empty() ? "A " + p_kind + " takes its fields by name, as in " + p_written + "(" + (p_fields.empty() ? std::string() : p_fields[0].name + " = ...") + ")." : missing(p_written + " has no field \"" + name + "\".", p_script));
 			continue;
 		}
-		if (given[field - p_fields.begin()]) {
+		if (std::count(r_expr.arg_fields.begin(), r_expr.arg_fields.end(), field - p_fields.begin())) {
 			error(arg.range, "\"" + name + "\" is given twice.");
 		}
-		given[field - p_fields.begin()] = true;
+		r_expr.arg_fields[i] = int(field - p_fields.begin());
 		refer(r_expr.arg_name_tokens[i], script_id(p_script, p_id + "." + name));
-		r_expr.param_types.push_back(field->type);
+		r_expr.param_types[i] = field->type;
 		expect_assignable(arg, check_value(arg, field->type), field->type, "pass");
 	}
 	for (size_t field = 0; field < p_fields.size(); field++) {
-		if (!given[field] && !p_fields[field].initializer) {
+		if (!std::count(r_expr.arg_fields.begin(), r_expr.arg_fields.end(), int(field)) && !p_fields[field].initializer) {
 			// A variant's fields have no defaults.
 			error(r_expr.range, p_written + "() needs \"" + p_fields[field].name + "\"" + (p_kind == "struct" ? ", which has no default value." : "."));
 		}
