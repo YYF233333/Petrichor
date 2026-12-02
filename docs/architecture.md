@@ -694,6 +694,7 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
 用户无需安装 C++ 工具链就能导出到 Windows、Linux、macOS、Android、iOS 和 Web，且后续 Godot 4.x 版本继续可用。
 
 - **分发**：`.gdextension` 按功能标签为每个平台和架构列出库，导出插件自动选用相符的一份（`core/extension/gdextension_library_loader.cpp:82-96`，`editor/export/gdextension_export_plugin.h:107-117`）。iOS 静态库由导出插件生成注册代码（`:119-137`，`editor/export/editor_export_platform_apple_embedded.cpp:1233-1325`），Android 放进 `lib/<abi>/`（`platform/android/export/export_plugin.cpp:800-822`），Web 用带扩展支持的导出模板（`platform/web/export/export_plugin.cpp:362-374`，规范 §1.3）。发布即按平台各自编库，godot-cpp 已附带这些平台的构建脚本。
+- **双精度**：发布包只带单精度的库。用双精度引擎的项目本就从源码编引擎，按入门指南以 `scons precision=double` 自编本库；CI 用缓存的双精度引擎跑引擎测试。
 - **代码与可移植性**：编译器和字节码是普通 C++17，运行时和 adapter 只用 godot-cpp，导出库不含按平台的条件编译（`SConstruct` 的 `configure_godot_cpp`）。编辑器部分与 `pet` 仅面向桌面构建，其中路径、进程和套接字按平台分支。解释器不生成机器码，能在禁止运行时生成代码的 iOS 和主机上运行（规范 §12.2）。
 - **主机退路**：主机能否加载扩展取决于移植方；退路是编为引擎模块合进各平台导出模板（Godot 的 `SConstruct:1237`、`modules/SCsub:32-42`）。C++17、SCons 与和引擎同名的类型正是为保留这条路而选（§1、§2.2）。
 - **引擎版本演进**：更新的引擎加载同一个构建（§1），行为变动靠[引擎事实](engine-facts.md)随升级逐条复核。API 变动在运行时按名和哈希查方法时暴露，不会静默调错（`src/bytecode/module.h` 的 `EngineCall`）。
