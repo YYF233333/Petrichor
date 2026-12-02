@@ -2589,15 +2589,17 @@ def run_export_groups(godot):
 
         # An export whose game could not load the extension fails
         # (architecture §5). The copy lacks the file of the release library.
-        # For the Web the extension lists no library, and the preset has no
-        # extension support.
+        # The extension lists no library for Linux on arm64, and the Web preset
+        # has no extension support.
         expect("export: a library that the project lacks is an export error", f"res://petrichor.gdextension names res://{host_library('template_release')} as the library for a release export to " in output and lacks_library(output) == (False, False), output)
         presets = unassigned / "export_presets.cfg"
-        web = len(re.findall(r"^\[preset\.\d+\]$", presets.read_text(encoding="utf-8"), flags=re.M))
+        first = len(re.findall(r"^\[preset\.\d+\]$", presets.read_text(encoding="utf-8"), flags=re.M))
         with open(presets, "a", encoding="utf-8") as file:
-            file.write(f'\n[preset.{web}]\n\nname="Web"\nplatform="Web"\nrunnable=false\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\n\n[preset.{web}.options]\n\nvariant/extensions_support=false\n')
+            for index, (name, platform, option) in enumerate((("Linux arm64", "Linux", 'binary_format/architecture="arm64"'), ("Web", "Web", "variant/extensions_support=false")), first):
+                file.write(f'\n[preset.{index}]\n\nname="{name}"\nplatform="{platform}"\nrunnable=false\nexport_filter="all_resources"\ninclude_filter=""\nexclude_filter=""\n\n[preset.{index}.options]\n\n{option}\n')
+        code, output = run(godot, "--path", str(unassigned), "--export-pack", "Linux arm64", str(tmp / "arm64.pck"))
+        expect("export: a target without a library is an export error", "res://petrichor.gdextension has no library for a release export to Linux arm64. The exported game cannot load Petrichor, so its .pet scripts will not run." in output and lacks_library(output) == (True, True), output)
         code, output = run(godot, "--path", str(unassigned), "--export-pack", "Web", str(tmp / "web.pck"))
-        expect("export: a target without a library is an export error", "res://petrichor.gdextension has no library for a release export to Web wasm32. The exported game cannot load Petrichor, so its .pet scripts will not run." in output and lacks_library(output) == (True, True), output)
         expect("export: a Web export without extension support is an export error", 'This Web export has "Extensions Support" turned off.' in output, output)
 
         # A project directory without sources, whose only library is one that

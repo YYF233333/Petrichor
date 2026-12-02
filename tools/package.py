@@ -5,6 +5,7 @@ Usage:
 
 <libraries> holds the libraries that tests/engine/project/petrichor.gdextension
 lists and the builds of pet, at any depth, as `gh run download` leaves them.
+An iOS library is an .xcframework, a directory.
 Those of the build for an engine's minor version 4.<m> other than the
 default are in a directory named godot-4.<m>, as SConstruct writes them, or
 petrichor-4.<m>-*, as CI names their artifacts. Each build found must have
@@ -53,7 +54,7 @@ def builds(libraries):
     root = Path(libraries).resolve()
     found = {}
     for path in root.rglob("*"):
-        if path.is_file():
+        if path.is_file() or path.suffix == ".xcframework":
             # The nearest directory that names a version, from `libraries` down.
             names = reversed([root.name, *path.relative_to(root).parent.parts])
             named = (re.fullmatch(r"(?:godot-|petrichor-)(4\.\d+)(?:-.*)?", name) for name in names)
@@ -70,10 +71,13 @@ def addon_files(found, version, allow_missing):
     files[f"{ADDON}/petrichor.gdextension"] = engine_tests.extension_for(version).encode()
     missing = []
     for library in [library for _, library in engine_tests.libraries()] + PET:
-        if Path(library).name in found:
-            files[f"{ADDON}/{library}"] = found[Path(library).name].read_bytes()
-        else:
+        source = found.get(Path(library).name)
+        if source is None:
             missing.append(library)
+            continue
+        for path in source.rglob("*") if source.is_dir() else [source]:
+            if path.is_file():
+                files[Path(ADDON, library, path.relative_to(source)).as_posix()] = path.read_bytes()
     if missing:
         listed = "".join(f"\n    {library}" for library in missing)
         if not allow_missing:
