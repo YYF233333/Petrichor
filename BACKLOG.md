@@ -15,7 +15,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 - Libraries for Android, iOS and Web in CI (architecture §6.3).
 - An engine built with double precision, verified.
-- Mods end to end: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1).
+- Mods end to end, as an internal feature that users are not told of: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1).
 - A note on the feasibility of native code: what a module must carry and which semantics cost much (architecture §7). No back end yet.
 - The headless service that stays between commands (Editor), after a probe of what the analysis lacks without `-e`.
 - `@tool`, the first of the designs to settle before the freeze (Open questions).
