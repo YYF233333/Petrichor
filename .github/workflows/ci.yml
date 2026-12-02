@@ -58,21 +58,48 @@ jobs:
 
       - run: python -m pip install scons==4.9.1
 
+      - name: Install the Android NDK
+        if: matrix.platform == 'android'
+        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${{ matrix.ndk }}" > /dev/null'
+
+      - if: matrix.platform == 'web'
+        uses: emscripten-core/setup-emsdk@v16
+        with:
+          version: ${{ matrix.emscripten }}
+
       - id: godot_cpp
         run: |
           echo "commit=$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
           echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
 
       # godot-cpp is most of a build and changes only with the submodule and the
-      # engine version built for, and with the runner image's compiler, whose
-      # objects SCons does not reuse.
+      # engine version built for, and with the runner image's compiler or
+      # emscripten, whose objects SCons does not reuse.
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: scons-${{ matrix.platform }}-${{ matrix.target }}${{ matrix.api && format('-{0}', matrix.api) || '' }}-${{ steps.godot_cpp.outputs.commit }}-${{ steps.godot_cpp.outputs.image }}
+          key: scons-${{ matrix.platform }}-${{ matrix.target }}${{ matrix.api && format('-{0}', matrix.api) || '' }}${{ matrix.platform == 'web' && format('-{0}', matrix.emscripten) || '' }}-${{ steps.godot_cpp.outputs.commit }}-${{ steps.godot_cpp.outputs.image }}
 
+      # Each of a platform's variants in turn.
       - name: Build the library
-        run: scons target=${{ matrix.target }} ${{ matrix.api && format('api_version={0}', matrix.api) || '' }} ${{ matrix.scons_args }}
+        run: |
+          for variant in ${{ matrix.variants || '""' }}; do
+            scons platform=${{ matrix.platform }} target=${{ matrix.target }} ${{ matrix.api && format('api_version={0}', matrix.api) || '' }} ${{ matrix.platform == 'android' && format('ndk_version={0}', matrix.ndk) || '' }} ${{ matrix.scons_args }} $variant
+          done
+
+      # One library for the devices and the simulator, as the engine's in its
+      # templates. Each slice holds a dylib named as the xcframework: the
+      # export makes it a framework of that name, which the game loads
+      # (editor/export/editor_export_platform_apple_embedded.cpp:1025-1026,
+      # drivers/apple_embedded/os_apple_embedded.mm:315; ed1daf0).
+      - name: Bundle the iOS library
+        if: matrix.platform == 'ios'
+        run: |
+          library=libpetrichor.ios.${{ matrix.target }}
+          mkdir -p ios/device ios/simulator
+          mv "$BIN/$library.universal.dylib" "ios/device/$library.dylib"
+          mv "$BIN/$library.universal.simulator.dylib" "ios/simulator/$library.dylib"
+          xcodebuild -create-xcframework -library "ios/device/$library.dylib" -library "ios/simulator/$library.dylib" -output "$BIN/$library.xcframework"
 
       # Ad hoc, on both architectures: the release is not notarized. The
       # editor build also gives pet.
@@ -90,6 +117,8 @@ jobs:
             ${{ env.BIN }}/*.dll
             ${{ env.BIN }}/*.so
             ${{ env.BIN }}/*.dylib
+            ${{ env.BIN }}/*.wasm
+            ${{ env.BIN }}/*.xcframework
             ${{ env.BIN }}/pet.*
           if-no-files-found: error
 
@@ -110,6 +139,51 @@ jobs:
       SCONS_CACHE: ${{ github.workspace }}/.scons_cache
       BIN: build/godot-${{ matrix.api }}/bin
       ARTIFACT: petrichor-${{ matrix.api }}-${{ matrix.platform }}-${{ matrix.target }}
+    steps: *build_steps
+
+  # The export libraries of the platforms without the editor part, for each
+  # package (architecture §6.3), in the variants of the official templates:
+  # Android's four ABIs, the iOS devices and simulator, and the Web with and
+  # without threads.
+  build_export:
+    name: ${{ matrix.platform }} ${{ matrix.target }}${{ matrix.api && format(' for Godot {0}', matrix.api) || '' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [android, ios, web]
+        target: [template_debug, template_release]
+        api: ["", "4.4", "4.5", "4.6"]
+        include:
+          - platform: android
+            os: ubuntu-22.04
+            variants: arch=arm32 arch=arm64 arch=x86_32 arch=x86_64
+          - platform: ios
+            os: macos-15
+            variants: ios_simulator=no ios_simulator=yes
+          - platform: web
+            os: ubuntu-22.04
+            variants: threads=yes threads=no
+          # The toolchains of the engine's own builds. An Android game has
+          # their libc++_shared.so, which the library links, and a Web game
+          # their main module, whose libraries the library links.
+          - api: ""
+            ndk: 29.0.14206865
+            emscripten: 4.0.20
+          - api: "4.6"
+            ndk: 29.0.14206865
+            emscripten: 4.0.20
+          - api: "4.5"
+            ndk: 28.1.13356709
+            emscripten: 4.0.10
+          - api: "4.4"
+            ndk: 23.2.8568313
+            emscripten: 3.1.64
+    env:
+      SCONS_CACHE: ${{ github.workspace }}/.scons_cache
+      BIN: ${{ matrix.api && format('build/godot-{0}/bin', matrix.api) || 'tests/engine/project/bin' }}
+      ARTIFACT: petrichor-${{ matrix.api && format('{0}-', matrix.api) || '' }}${{ matrix.platform }}-${{ matrix.target }}
     steps: *build_steps
 
   # Beside the builds, so that the engine tests do not wait for them.
@@ -344,7 +418,7 @@ jobs:
   # addon for each minor version of Godot (architecture §6.3).
   package:
     name: packages
-    needs: [build, build_older]
+    needs: [build, build_older, build_export]
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     env:
