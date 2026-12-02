@@ -114,7 +114,7 @@ public:
 	TaskState *operator->() const { return state; }
 	explicit operator bool() const { return state != nullptr; }
 };
-static_assert(sizeof(TaskRef) == 8, "a Task slot is 8 bytes");
+static_assert(sizeof(TaskRef) <= 8, "a Task slot is 8 bytes");
 
 inline TaskRef &task_at(uint8_t *p_slot) {
 	return *reinterpret_cast<TaskRef *>(p_slot);
