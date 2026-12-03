@@ -222,7 +222,9 @@ func run(p_errors: ErrorLog) -> int:
 	expect_errors([], "same-frame deletion has no error")
 	c = CoroutineCheck.new()
 	add_child(c)
-	check(await c.join_freeing_thread(), "freeing on another thread waits for no other task")
+	# A build without threads starts none (core/os/thread.h:144, 198; ed1daf0).
+	if OS.has_feature("threads"):
+		check(await c.join_freeing_thread(), "freeing on another thread waits for no other task")
 	results.clear()
 	collect(c.through_value(), results)
 	c.tick.emit(10)

@@ -4,6 +4,9 @@ class_name StaticCheck extends Node
 # classes, of built-in types and of classes of this language, and new().
 
 pub const NODES = preload("res://language/nodes.tscn")
+# A file that every run has, of the project or exported: an export has no
+# project.godot and no script's source (spec §1.3).
+pub const DATA := "res://language/static_check.json"
 
 pub var initialized := false
 pub var level := 3
@@ -34,8 +37,8 @@ pub func own_static() -> int:
 
 
 pub func engine_static() -> bool:
-	var file: FileAccess? = FileAccess.open("res://language/static_check.pet", FileAccess.READ)
-	return file != None and file.get_as_text().begins_with("class_name StaticCheck") and FileAccess.file_exists("res://project.godot")
+	var file: FileAccess? = FileAccess.open(DATA, FileAccess.READ)
+	return file != None and file.get_as_text().begins_with("[\"static_check\"]") and FileAccess.file_exists(DATA)
 
 
 pub func builtin_static() -> bool:
@@ -50,9 +53,9 @@ pub static func label() -> String:
 # language, found from the object's class up; of an engine class or a
 # built-in type, that type's.
 pub func on_objects(other: StaticCheck) -> Array:
-	var file: FileAccess? = FileAccess.open("res://project.godot", FileAccess.READ)
+	var file: FileAccess? = FileAccess.open(DATA, FileAccess.READ)
 	var red := Color.RED
-	return [other.label(), StaticCheck.label(), file != None and file.file_exists("res://project.godot"), red.from_hsv(0.5, 1.0, 1.0) == Color.from_hsv(0.5, 1.0, 1.0)]
+	return [other.label(), StaticCheck.label(), file != None and file.file_exists(DATA), red.from_hsv(0.5, 1.0, 1.0) == Color.from_hsv(0.5, 1.0, 1.0)]
 
 
 # Containers of preloads (spec §4.5).
@@ -70,14 +73,14 @@ pub func tried() -> Array:
 	FileAccess.open("user://try_empty.txt", FileAccess.WRITE).unwrap().close()
 	var open := FileAccess.try_open
 	return [
-		FileAccess.try_open("res://project.godot", FileAccess.READ).ok() != None,
+		FileAccess.try_open(DATA, FileAccess.READ).ok() != None,
 		FileAccess.try_open("res://missing.txt", FileAccess.READ).err(),
 		first_line("res://missing.txt").err(),
-		first_line("res://project.godot").ok(),
+		first_line(DATA).ok(),
 		FileAccess.try_get_file_as_string("user://try_empty.txt").ok(),
 		DirAccess.try_open("res://language").ok() != None,
 		open.call("res://missing.txt", FileAccess.READ).err(),
-		open.callv(["res://project.godot", FileAccess.READ]).ok() != None,
+		open.callv([DATA, FileAccess.READ]).ok() != None,
 	]
 
 
