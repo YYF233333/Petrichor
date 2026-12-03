@@ -16,7 +16,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - the bytecode, laid out by the sizes of 64-bit builds, on arm32, x86_32 and wasm32. No value is larger on them in the API of 4.4 or 4.7;
   - Android below 7.0: godot-cpp raises the minimum API to 24 (`thirdparty/godot-cpp/tools/android.py:51-54`), while 4.4's templates take 21;
   - the emscripten versions, which come from the official build containers, not from the engine's source.
-- An engine built with double precision, verified: CI runs the engine tests on a cached double-precision build. Packages ship no double-precision libraries; the getting-started guides tell how to build one (architecture §6.3).
 - Mods end to end, as an internal feature that users are not told of: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1).
 - A note on the feasibility of native code: what a module must carry and which semantics cost much (architecture §7). No back end yet.
 - The headless service that stays between commands (Editor), after a probe of what the analysis lacks without `-e`.

@@ -6,7 +6,7 @@ English: [getting-started.md](getting-started.md)
 
 ## 环境要求与支持平台
 
-运行 Petrichor 需要 4.4 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。仍在用 Godot 4.3 或更早版本的项目请先升级到 4.4。更早的引擎缺少带类型字典等基础设施，无法让带类型容器在各版本间保持一致的 FFI 行为。
+运行 Petrichor 需要 4.4 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。仍在用 Godot 4.3 或更早版本的项目请先升级到 4.4。更早的引擎缺少带类型字典等基础设施，无法让带类型容器在各版本间保持一致的 FFI 行为。用 `precision=double` 编译的引擎需要自己编库，见[双精度构建的 Godot](#双精度构建的-godot)。
 
 每次发布都会在 CI 中使用官方编辑器和官方导出模板做完整验证，覆盖编辑、运行以及 debug / release 导出。Godot 4.7 在三个平台上验证，4.4、4.5、4.6 各取最新补丁版在 Linux 上验证。
 
@@ -35,6 +35,49 @@ Godot 从 4.7 起才告知扩展哪些场景有未保存的改动。在 4.4 到 
 - 其他工具改了磁盘上某个已打开的场景时，Godot 获得焦点后会询问怎么处理。在 Godot 里重新加载或保存它之前，重命名不会先保存它，而是拒绝。
 - 当前引擎版本的 GDScript 或检查器尚未支持的导出写法会在编译时直接报错，并写明所需的版本。4.4 上包括 `@export_file_path`、导出 `Variant` 或值类型的 `T?`；4.6 之前还包括 `@export_multiline` 的参数。
 - 在 4.4 上，`.pet` 脚本用 Godot 的标准高亮；转回 GDScript 时抽象类留在本语言，因为 GDScript 4.4 还没有 `@abstract`。
+
+### 双精度构建的 Godot
+
+发布包里的库只适用于标准构建的 Godot。如果你的引擎是用 `precision=double` 编译的，Godot 会照常运行，但不加载 Petrichor，并报错：
+
+```
+ERROR: This Godot is built with precision=double, and this Petrichor library is not. Build Petrichor with precision=double for it, as the getting-started guide tells.
+```
+
+这时需要为你的引擎自己编库，工具链与[从源码构建](#从源码构建)相同：
+
+1. 导出引擎的 API。在一个空目录里运行你的双精度编辑器：
+
+   ```sh
+   <你的 Godot 编辑器> --headless --dump-extension-api
+   ```
+
+   它会在该目录写出 `extension_api.json`。
+
+2. 克隆与你安装的发布包同一版本的 Petrichor，按这个文件编出三个库：
+
+   ```sh
+   git clone --branch v<版本> https://github.com/YYF233333/Petrichor
+   cd Petrichor
+   git submodule update --init
+   scons precision=double custom_api_file=<路径>/extension_api.json
+   scons precision=double custom_api_file=<路径>/extension_api.json target=template_debug
+   scons precision=double custom_api_file=<路径>/extension_api.json target=template_release
+   ```
+
+   Godot 4.4 到 4.6 在每条 `scons` 命令后加上 `api_version=4.<m>`。编出的库在 `build/godot-4.<m>-double/bin/`。
+
+3. 把它们复制到项目的 `addons/petrichor/bin/`，再在 `addons/petrichor/petrichor.gdextension` 的 `[libraries]` 一节按下面的顺序加三行。Windows 上是：
+
+   ```ini
+   windows.editor.x86_64.double = "bin/petrichor.windows.editor.double.x86_64.dll"
+   windows.debug.x86_64.double = "bin/petrichor.windows.template_debug.double.x86_64.dll"
+   windows.release.x86_64.double = "bin/petrichor.windows.template_release.double.x86_64.dll"
+   ```
+
+   Linux 上的键是 `linux.editor.x86_64.double` 等，对应 `libpetrichor.linux.<target>.double.x86_64.so`。macOS 上的键是 `macos.editor.double`、`macos.debug.double` 和 `macos.release.double`，对应 `libpetrichor.macos.<target>.double.universal.dylib`。
+
+重启编辑器即可。发布包里的 `pet` 不用换，照常可用。升级 Petrichor 或引擎换了提交之后，重新导出 API 再编一次。
 
 ### macOS 解除隔离
 

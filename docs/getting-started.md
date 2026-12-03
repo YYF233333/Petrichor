@@ -6,7 +6,7 @@ This guide covers installing Petrichor, upgrading between builds, editing in VS 
 
 ## Requirements & Supported Platforms
 
-Petrichor requires an official Godot editor, 4.4 or later, standard or .NET. Projects on Godot 4.3 or earlier need to upgrade to 4.4 first, because older engines lack typed dictionaries and related infrastructure needed to keep typed-container FFI behavior consistent across versions.
+Petrichor requires an official Godot editor, 4.4 or later, standard or .NET. Projects on Godot 4.3 or earlier need to upgrade to 4.4 first, because older engines lack typed dictionaries and related infrastructure needed to keep typed-container FFI behavior consistent across versions. An engine built with `precision=double` needs libraries you build yourself; see [Double-precision Godot builds](#double-precision-godot-builds).
 
 Every release is tested in CI with the official Godot editor and official export templates, covering editing, running, and exporting both debug and release builds. That runs on all three platforms with Godot 4.7, and on Linux with the latest patch of 4.4, 4.5 and 4.6.
 
@@ -35,6 +35,49 @@ Godot reports which scenes have unsaved changes only starting in 4.7. On 4.4 to 
 - When another tool changes an open scene on disk, Godot asks about it once it has the focus. Until you reload or save it there, a rename refuses to save it first.
 - Exports that your engine version's GDScript or Inspector does not yet support produce a compile error naming the required version. On 4.4 these are `@export_file_path` and exporting a `Variant` or a value type's `T?`. Before 4.6 they include the arguments of `@export_multiline`.
 - On 4.4, `.pet` scripts show with Godot's standard highlighter, and converting back to GDScript keeps abstract classes in this language, since GDScript 4.4 has no `@abstract`.
+
+### Double-precision Godot builds
+
+The packages hold libraries for standard Godot builds. If your engine is built with `precision=double`, Godot keeps running but leaves Petrichor unloaded, with this error:
+
+```
+ERROR: This Godot is built with precision=double, and this Petrichor library is not. Build Petrichor with precision=double for it, as the getting-started guide tells.
+```
+
+Build the libraries for your engine instead, with the toolchain from [Building from Source](#building-from-source):
+
+1. Dump your engine's API. In an empty directory, run your double-precision editor:
+
+   ```sh
+   <your-godot-editor> --headless --dump-extension-api
+   ```
+
+   This writes `extension_api.json` there.
+
+2. Clone Petrichor at the release you installed, and build its three libraries against that file:
+
+   ```sh
+   git clone --branch v<version> https://github.com/YYF233333/Petrichor
+   cd Petrichor
+   git submodule update --init
+   scons precision=double custom_api_file=<path>/extension_api.json
+   scons precision=double custom_api_file=<path>/extension_api.json target=template_debug
+   scons precision=double custom_api_file=<path>/extension_api.json target=template_release
+   ```
+
+   For Godot 4.4 to 4.6, add `api_version=4.<m>` to each `scons` command. The libraries land in `build/godot-4.<m>-double/bin/`.
+
+3. Copy them into your project's `addons/petrichor/bin/`. Then add three lines to the `[libraries]` section of `addons/petrichor/petrichor.gdextension`, in this order. On Windows:
+
+   ```ini
+   windows.editor.x86_64.double = "bin/petrichor.windows.editor.double.x86_64.dll"
+   windows.debug.x86_64.double = "bin/petrichor.windows.template_debug.double.x86_64.dll"
+   windows.release.x86_64.double = "bin/petrichor.windows.template_release.double.x86_64.dll"
+   ```
+
+   On Linux the keys are `linux.editor.x86_64.double` and so on, for `libpetrichor.linux.<target>.double.x86_64.so`. On macOS they are `macos.editor.double`, `macos.debug.double` and `macos.release.double`, for `libpetrichor.macos.<target>.double.universal.dylib`.
+
+Restart the editor. The `pet` tool from the package works with these libraries as it is. When you update Petrichor or move your engine to another commit, dump the API again and rebuild.
 
 ### macOS quarantine
 
