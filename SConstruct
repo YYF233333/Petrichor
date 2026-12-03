@@ -318,6 +318,10 @@ if not only_compiler_tests:
         libraries.insert(0, compiler_library)
 
     env.Prepend(LIBS=libraries)
+    # Android's 16 KB pages, which NDKs before r28, as the 4.4 package's, do
+    # not align for by default.
+    if env["platform"] == "android":
+        env.Append(LINKFLAGS=["-Wl,-z,max-page-size=16384", "-Wl,-z,common-page-size=16384"])
     library = env.SharedLibrary(
         "{}/petrichor{}{}".format(bin_dir, env["suffix"], env["SHLIBSUFFIX"]),
         source=sources,
