@@ -136,6 +136,10 @@ func _check_battle(battle: Node, character) -> String:
 			blocked = blocked or character.block > block_before
 		if panel.visible or enemies.get_child_count() == 0:
 			break
+		# A card played leaves the hand at the frame's end, before a player
+		# could end the turn. Ended in the same frame, the turn would discard
+		# it too, once it is freed.
+		await get_tree().process_frame
 		end_turn.pressed.emit()
 		turns += 1
 		_check(await _wait_until(func(): return counts.enemy_turns >= turns or panel.visible, 10.0), "the enemies take turn %d" % turns)
