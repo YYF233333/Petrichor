@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>$GODOT_PROJECT_NAME</title>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script src="$GODOT_URL"></script>
+<script>
+const config = $GODOT_CONFIG;
+config.args.push('--audio-driver', 'Dummy');
+new Engine(config).startGame({
+	onExit: (code) => console.log(`exit code: ${code}`),
+}).catch((error) => console.error(`ERROR: ${error}`));
+</script>
+</body>
+</html>

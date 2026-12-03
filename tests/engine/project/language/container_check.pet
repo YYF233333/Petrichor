@@ -261,7 +261,7 @@ pub func static_values() -> String:
 	timer.timeout.disconnect(tick)
 	timer.timeout.emit()
 	timer.free()
-	return str(numbers) + " " + str(exists.call("res://project.godot")) + " " + str(ticks)
+	return str(numbers) + " " + str(exists.call(StaticCheck.DATA)) + " " + str(ticks)
 
 # A struct's methods as values (spec §3.11): an instance method keeps the copy
 # it was taken from.
