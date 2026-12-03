@@ -8,7 +8,9 @@
 <canvas id="canvas"></canvas>
 <script src="$GODOT_URL"></script>
 <script>
-new Engine($GODOT_CONFIG).startGame({
+const config = $GODOT_CONFIG;
+config.args.push('--audio-driver', 'Dummy');
+new Engine(config).startGame({
 	onExit: (code) => console.log(`exit code: ${code}`),
 }).catch((error) => console.error(`ERROR: ${error}`));
 </script>

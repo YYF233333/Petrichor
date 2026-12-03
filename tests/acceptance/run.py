@@ -19,12 +19,13 @@ language tests (tests/engine/run.py's language group), the widest check of
 the bytecode's layouts on 32-bit targets. A Web export is played in headless
 Chromium (the Python package playwright), an Android one on the device that
 adb reaches, signed with a key made for the run (keytool), and an iOS one is
-built for the simulator with xcodebuild.
+built with xcodebuild and played on an iPhone simulator.
 """
 
 import argparse
 import functools
 import http.server
+import json
 import os
 import re
 import shutil
@@ -41,8 +42,8 @@ sys.path.insert(0, str(HERE.parent / "engine"))
 import run as engine  # noqa: E402
 
 LINE = "acceptance: the squares of 1 to 10 add up to 385"
-# As the Android preset names it.
-ANDROID_PACKAGE = "org.petrichor.acceptance"
+# The game's, as the Android and iOS presets name it.
+IDENTIFIER = "org.petrichor.acceptance"
 
 # The templates of each preset for a debug and a release export
 # (platform/windows/export/export_plugin.cpp:374-376,
@@ -84,7 +85,11 @@ def use_templates(project, templates, preset):
     (editor/export/editor_export_platform_pc.cpp:161-170,
     platform/macos/export/export_plugin.cpp:1638-1647,
     platform/web/export/export_plugin.cpp:509-515; ed1daf0). A Web page
-    prints the engine's exit code (platform/web/js/engine/config.js:357-374)."""
+    prints the engine's exit code (platform/web/js/engine/config.js:357-374)
+    and has no sound, as a headless run on the desktop: a game that quits
+    before the audio worklet starts never exits
+    (platform/web/js/libs/library_godot_audio.js:1326-1328, 1958-1967;
+    ed1daf0)."""
     debug, release = (Path(templates).resolve() / name for name in TEMPLATES[preset])
     options = {"custom_template/debug": debug.as_posix(), "custom_template/release": release.as_posix()}
     if preset.startswith("Web"):
@@ -187,11 +192,17 @@ def check_targets(godot, templates, addon, tmp, presets):
             code, output = engine.run(godot, "--path", str(root), f"--export-{kind}", preset, str(exported))
             if not engine.expect_run(f"{name}: {kind} export to {preset}", code, output):
                 continue
-            if preset == "iOS":
-                build_ios(name, exported)
-                continue
-            code, output = play_android(exported, last) if preset == "Android" else play_web(exported)
-            engine.expect_run(f"{name}: {kind} export runs on {preset}", code, output, lines, engine.expected_errors(output, "language"))
+            play = {"Android": play_android, "iOS": play_ios}.get(preset)
+            code, output = play(exported, last) if play else play_web(exported)
+            # iOS logs errors as play_ios() says, so there only the language
+            # tests compare them with those they expect. A Web game with
+            # threads and without sound finishes at exit the audio driver it
+            # did not start (servers/audio/audio_server.cpp:1653-1655,
+            # platform/web/audio_driver_web.cpp:450-453; ed1daf0).
+            expected = [] if preset == "iOS" else engine.expected_errors(output, "language")
+            if preset == "Web":
+                expected.append("Attempt of waiting to finish on a thread that was never started.")
+            engine.expect_run(f"{name}: {kind} export runs on {preset}", code, output, lines, expected)
 
 
 class IsolatedHandler(http.server.SimpleHTTPRequestHandler):
@@ -266,10 +277,10 @@ def play_android(exported, last):
     """Installs an APK on the device and starts it, until the game prints a
     line that matches `last` or crashes: what the engine logged (the tag
     godot), and a crash."""
-    adb("uninstall", ANDROID_PACKAGE, check=False)
+    adb("uninstall", IDENTIFIER, check=False)
     adb("install", str(exported))
     adb("logcat", "-c")
-    adb("shell", "monkey", "-p", ANDROID_PACKAGE, "-c", "android.intent.category.LAUNCHER", "1")
+    adb("shell", "monkey", "-p", IDENTIFIER, "-c", "android.intent.category.LAUNCHER", "1")
     deadline = time.monotonic() + engine.TIMEOUT
     while True:
         output = adb("logcat", "-d", "-v", "raw", "-s", "godot:V", "libc:F", "DEBUG:F")
@@ -283,14 +294,41 @@ def play_android(exported, last):
         time.sleep(1)
 
 
-def build_ios(name, exported):
-    """Builds the Xcode project of an iOS export for the simulator, unsigned."""
-    project = exported.with_suffix(".xcodeproj")
+def simctl(*args):
+    return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True, timeout=engine.TIMEOUT, check=True).stdout
+
+
+def play_ios(exported, last):
+    """Builds the Xcode project of an iOS export for the simulator, unsigned,
+    and starts the game on an iPhone simulator, until it logs a line that
+    matches `last`: what the engine logged. It logs to the unified log under
+    the bundle's identifier, errors without the desktop's "ERROR: "
+    (drivers/apple_embedded/os_apple_embedded.mm:154,
+    drivers/apple/os_log_logger.cpp:68, 123; ed1daf0)."""
+    derived = exported.parent / "derived"
     ran = subprocess.run(
-        ["xcodebuild", "-project", str(project), "-scheme", exported.stem, "-sdk", "iphonesimulator", "-configuration", "Debug", "-derivedDataPath", str(exported.parent / "derived"), "CODE_SIGNING_ALLOWED=NO", "build"],
+        ["xcodebuild", "-project", str(exported.with_suffix(".xcodeproj")), "-scheme", exported.stem, "-sdk", "iphonesimulator", "-configuration", "Debug", "-derivedDataPath", str(derived), "CODE_SIGNING_ALLOWED=NO", "build"],
         capture_output=True, text=True,
     )
-    engine.expect(f"{name}: the iOS export builds for the simulator", ran.returncode == 0 and "** BUILD SUCCEEDED **" in ran.stdout, ran.stdout[-20000:] + ran.stderr)
+    if ran.returncode != 0 or "** BUILD SUCCEEDED **" not in ran.stdout:
+        return -1, ran.stdout[-20000:] + ran.stderr
+    devices = json.loads(simctl("list", "devices", "available", "--json"))["devices"]
+    device = next(device["udid"] for runtime, listed in devices.items() if "iOS" in runtime for device in listed if device["name"].startswith("iPhone"))
+    subprocess.run(["xcrun", "simctl", "boot", device], capture_output=True, timeout=engine.TIMEOUT)
+    simctl("bootstatus", device, "-b")
+    simctl("install", device, str(derived / "Build" / "Products" / "Debug-iphonesimulator" / f"{exported.stem}.app"))
+    started = time.strftime("%Y-%m-%d %H:%M:%S")
+    simctl("launch", device, IDENTIFIER)
+    deadline = time.monotonic() + engine.TIMEOUT
+    while True:
+        logged = simctl("spawn", device, "log", "show", "--style", "json", "--start", started, "--predicate", f'subsystem == "{IDENTIFIER}"')
+        output = "\n".join(entry["eventMessage"] for entry in json.loads(logged or "[]"))
+        if re.search(rf"^{last}$", output, flags=re.M):
+            simctl("terminate", device, IDENTIFIER)
+            return 0, output
+        if time.monotonic() > deadline:
+            return -1, output + "\n(timed out)"
+        time.sleep(2)
 
 
 def main():
