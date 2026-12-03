@@ -13,7 +13,7 @@ Windows 下使用 SCons 与 MSVC 构建，产物输出在 `tests/engine/project/
 - `scons compiler_tests`，随后运行 `tests/compiler/bin/compiler_tests`：不启动引擎运行编译器测试。
 - `scons compiler_tests use_llvm=yes debug_symbols=yes sanitize=yes`：在 Linux 上用 clang 16 及以上版本构建带 AddressSanitizer 和 UndefinedBehaviorSanitizer 的编译器测试，再以 `ASAN_OPTIONS=detect_leaks=0 tests/compiler/bin/compiler_tests` 运行。CI 的 `linux sanitized compiler tests` 作业以此检查内存错误和未定义行为；带载荷 enum 的循环引用修好之前，泄漏检查要这样关掉（见 `BACKLOG.md`）。
 - `scons api_version=4.6`（或 `4.4`、`4.5`，可加 `target=`）：为该小版本的 Godot 构建（实现架构 §6.3）。godot-cpp 的绑定、目标文件和产物都在 `build/godot-<版本>/` 下，库和 `pet` 在其中的 `bin/`。首次构建要先编一份 godot-cpp，约 5 分钟。
-- `python tests/engine/run.py <Godot 4.7 编辑器> [group...]`：运行引擎测试，分组名见 `run.py`。传入 4.4 到 4.6 的编辑器时，测试改用该版本的构建，在 `build/godot-<版本>/project/` 这份测试项目副本上运行。`fps`、`ring` 和 `deck` 组的 “forward dry run” 一行打印正向迁移的计数和预算；CI 只在 Linux 的 4.7.2 上做这一步，其余作业设 `PETRICHOR_MIGRATION_BUDGET=0` 跳过。遗留错误变少，或转换的脚本数、留下的文件数有意改变时，把 `run.py` 的 `MIGRATION_BUDGET` 改成输出的数。
+- `python tests/engine/run.py <Godot 4.7 编辑器> [group...]`：运行引擎测试，分组名见 `run.py`。传入 4.4 到 4.6 的编辑器时，测试改用该版本的构建，在 `build/godot-<版本>/project/` 这份测试项目副本上运行。传入双精度编辑器时同理改用 `build/godot-4.7-double/`，先以 `scons precision=double custom_api_file=<该编辑器 --dump-extension-api 写出的文件>` 编三种目标。`fps`、`ring` 和 `deck` 组的 “forward dry run” 一行打印正向迁移的计数和预算；CI 只在 Linux 的 4.7.2 上做这一步，其余作业设 `PETRICHOR_MIGRATION_BUDGET=0` 跳过。遗留错误变少，或转换的脚本数、留下的文件数有意改变时，把 `run.py` 的 `MIGRATION_BUDGET` 改成输出的数。
 - `python benchmarks/run.py <Godot 4.7 编辑器>`：在官方优化构建（如 `4.7.2-stable`）上运行性能基准，不要使用 `dev_build`（实现架构 §4）。
 - `python benchmarks/large.py <Godot 4.7 编辑器>`：生成千脚本项目并无界面构建，计数超出脚本里的预算时失败（实现架构 §4）。计数低于预算时，把预算调低到输出的数。
 
@@ -126,10 +126,10 @@ Windows 下使用 SCons 与 MSVC 构建，产物输出在 `tests/engine/project/
   - `<库目录>` 可直接传入 `gh run download` 拉下的 CI 产物目录，库文件嵌套在任意层级都行。旧版本的构建放在名为 `godot-4.<m>` 的目录里（同 `build/` 下的布局），或 CI 产物 `petrichor-4.<m>-*` 里；不在这类目录里的算默认构建。
   - 默认只要某个构建缺少任一平台库就会失败；本地只有本机库时加上 `--allow-missing`。
   - 传入 `--godot <编辑器>` 可顺便格式化演示包里的 `.pet` 文件（要求 `<库目录>` 中包含本机 editor 库）。仓库里的 `tests/engine/fps/` 保持迁移留下的格式，因为 fps 测试组会验证格式化结果；编辑器格式化时会导入项目并生成 `.uid` 文件，打包脚本只取改动后的 `.pet` 文件。
-- **验收**：运行 `python tests/acceptance/run.py <官方编辑器> <模板目录> <插件包> [<演示包>]`，编辑器和模板取插件包对应的小版本。
+- **验收**：运行 `python tests/acceptance/run.py <官方编辑器> <模板目录> <插件包> [<演示包>]`，编辑器和模板取插件包对应的小版本。加 `--target Web`、`--target "Web without threads"`、`--target Android` 或 `--target iOS` 时改为导出到该平台并运行：Web 在无头 Chromium 中运行（Python 包 `playwright`），Android 装到 adb 连着的设备上，iOS 只用 `xcodebuild` 为模拟器编译。
   - 导出模板取自该版本官方的 `Godot_v<版本>-stable_export_templates.tpz`（本质是 zip，只需解压当前平台的模板）。
   - 验收脚本会把模板直接写进导出预设的 `custom_template`，不会改动编辑器的数据目录。
-- **CI**：默认构建和 4.4 到 4.6 的构建各在三个平台上编三种目标。Android、iOS 和 Web 只编两种导出目标，按各版本官方模板的架构和变体，NDK 与 emscripten 的版本取自该版本引擎自己的构建。4.7.2 和下一版的预发布版在三个平台上跑引擎测试；4.4 到 4.6 各取最新补丁版，只在 Linux 上跑引擎测试和各自插件包的验收。编译器测试只用默认构建的表。版本号在 `ci.yml` 中各只写一处，其余作业经 YAML 锚点引用。
+- **CI**：默认构建和 4.4 到 4.6 的构建各在三个平台上编三种目标。Android、iOS 和 Web 只编两种导出目标，按各版本官方模板的架构和变体，NDK 与 emscripten 的版本取自该版本引擎自己的构建。4.7.2 和下一版的预发布版在三个平台上跑引擎测试；4.4 到 4.6 各取最新补丁版，只在 Linux 上跑引擎测试和各自插件包的验收。另有一个作业在按引擎提交缓存的双精度 4.7 编辑器上跑引擎测试。导出的游戏在 Web（4.4 到 4.7）和 Android 模拟器（4.7 的 x86_64 与 x86，4.4 的 x86_64）上运行，iOS 只编译。编译器测试只用默认构建的表。版本号在 `ci.yml` 中各只写一处，其余作业经 YAML 锚点引用。
 
 ## VS Code 扩展
 

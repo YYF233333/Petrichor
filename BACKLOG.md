@@ -12,10 +12,12 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 
-- Exported games that run on Android, iOS and Web (architecture §6.3). CI builds their libraries into the four packages since `f8135e5f`; no game has run on them. Next, an export of a game on each, in CI where it can: Web in a headless browser, Android in an emulator, iOS built only. A platform that does not run leaves the packages before 0.4. Check there:
-  - the bytecode, laid out by the sizes of 64-bit builds, on arm32, x86_32 and wasm32. No value is larger on them in the API of 4.4 or 4.7;
-  - Android below 7.0: godot-cpp raises the minimum API to 24 (`thirdparty/godot-cpp/tools/android.py:51-54`), while 4.4's templates take 21;
-  - the emscripten versions, which come from the official build containers, not from the engine's source.
+- Exported games on Android, iOS and Web (architecture §6.3). They run in CI on the Web (4.4 to 4.7) and on Android emulators (4.7 on x86_64 and x86, 4.4 on x86_64), with the language scene for the 32-bit layouts; iOS is only built for the simulator. Left:
+  - the owner's decision on Android below 7.0 with 4.4. Its library does not load on API 21: it lacks DT_HASH and needs `__register_atfork`, as godot-cpp builds for API 24 at least (`thirdparty/godot-cpp/tools/android.py:51-54`), while 4.4's templates take 21. Either build 4.4's at API 21, or state Android 7.0 as the least;
+  - arm32 has not run, as CI has no ARM emulator;
+  - iOS in the simulator. 4.7.2's simulator `libgodot.a` has no `_main` for arm64 under Xcode 16.4, so the build is x86_64, which runs only under Rosetta;
+  - `playwright install --with-deps` once hung for over 6 minutes in CI (run 47153738742);
+  - the addon's deepest path, in the iOS xcframework, is 125 characters, so unpacked deep on Windows it passes the 260 of `MAX_PATH`.
 - Mods end to end, as an internal feature that users are not told of: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1).
 - A note on the feasibility of native code: what a module must carry and which semantics cost much (architecture §7). No back end yet.
 - The headless service that stays between commands (Editor), after a probe of what the analysis lacks without `-e`.
