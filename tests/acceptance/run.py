@@ -209,7 +209,9 @@ def check_targets(godot, templates, addon, tmp, presets):
             expected = engine.expected_errors(output, "language")
             if preset == "Web":
                 expected.append("Attempt of waiting to finish on a thread that was never started.")
-            engine.expect_run(f"{name}: {kind} export runs on {preset}", code, output, lines, expected)
+            if engine.expect_run(f"{name}: {kind} export runs on {preset}", code, output, lines, expected):
+                # The engine and the game's last line, as the run's record.
+                print("\n".join("        " + line.strip() for line in output.splitlines() if line.startswith(("Godot Engine v", "OpenGL API", "Build configuration")) or re.fullmatch(last, line.strip())), flush=True)
 
 
 class IsolatedHandler(http.server.SimpleHTTPRequestHandler):
