@@ -384,6 +384,7 @@ jobs:
   # engine commit, and the library built against the API it dumps.
   test_double:
     name: linux engine tests on ${{ matrix.godot }} double
+    needs: build
     runs-on: ubuntu-22.04
     timeout-minutes: 150
     strategy:
@@ -435,6 +436,25 @@ jobs:
         with:
           path: engine
           key: ${{ steps.engine.outputs.cache-primary-key }}
+
+      # A release's single-precision library, which the engine loads as the
+      # project starts: refused with one error, and the engine goes on
+      # (src/adapter/register_types.cpp).
+      - uses: actions/download-artifact@v4
+        with:
+          name: petrichor-linux-editor
+          path: single/bin
+
+      - name: A single-precision library is refused
+        run: |
+          cp tests/engine/project/petrichor.gdextension single/
+          mkdir single/.godot
+          echo "res://petrichor.gdextension" > single/.godot/extension_list.cfg
+          echo "config_version=5" > single/project.godot
+          printf 'extends SceneTree\n\n\nfunc _init() -> void:\n\tprint("the engine goes on")\n\tquit()\n' > single/quit.gd
+          engine/godot --headless --path single --script res://quit.gd 2>&1 | tee single/output.txt
+          grep -F "This Godot is built with precision=double, and this Petrichor library is not." single/output.txt
+          grep -Fx "the engine goes on" single/output.txt
 
       - uses: actions/cache@v4
         with:
