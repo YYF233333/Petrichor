@@ -156,9 +156,14 @@ jobs:
         target: [template_debug, template_release]
         api: ["", "4.4", "4.5", "4.6"]
         include:
+          # godot-cpp writes into its bindings the sizes of 32- or 64-bit
+          # builds, which SCons does not know they depend on
+          # (thirdparty/godot-cpp/tools/godotcpp.py:172, 585-593), so each
+          # ABI makes them again.
           - platform: android
             os: ubuntu-22.04
             variants: arch=arm32 arch=arm64 arch=x86_32 arch=x86_64
+            scons_args: generate_bindings=yes
           - platform: ios
             os: macos-15
             variants: ios_simulator=no ios_simulator=yes
