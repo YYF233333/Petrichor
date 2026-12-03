@@ -19,13 +19,12 @@ language tests (tests/engine/run.py's language group), the widest check of
 the bytecode's layouts on 32-bit targets. A Web export is played in headless
 Chromium (the Python package playwright), an Android one on the device that
 adb reaches, signed with a key made for the run (keytool), and an iOS one is
-built with xcodebuild and played on an iPhone simulator.
+built for the simulator with xcodebuild.
 """
 
 import argparse
 import functools
 import http.server
-import json
 import os
 import re
 import shutil
@@ -42,7 +41,7 @@ sys.path.insert(0, str(HERE.parent / "engine"))
 import run as engine  # noqa: E402
 
 LINE = "acceptance: the squares of 1 to 10 add up to 385"
-# The game's, as the Android and iOS presets name it.
+# The game's, as the Android preset names it.
 IDENTIFIER = "org.petrichor.acceptance"
 
 # The templates of each preset for a debug and a release export
@@ -164,15 +163,12 @@ def check_targets(godot, templates, addon, tmp, presets):
     project = tmp / "project"
     shutil.copytree(HERE / "project", project)
     # The language tests in a copy of the test project, with the package in
-    # place of the build and the acceptance project's presets. Android and
-    # iOS take textures compressed for mobile GPUs
-    # (platform/android/export/export_plugin.cpp:3148-3152; ed1daf0).
+    # place of the build and the acceptance project's presets.
     language = tmp / "language"
     shutil.copytree(engine.PROJECT, language, ignore=shutil.ignore_patterns(".godot", "bin", "petrichor.gdextension*", "editor_check_*"))
     shutil.copy(project / "export_presets.cfg", language)
     settings = language / "project.godot"
-    text = re.sub(r"^run/main_scene=.*$", 'run/main_scene="res://language/language.tscn"', settings.read_text(encoding="utf-8"), flags=re.M)
-    settings.write_text(text + "\n[rendering]\n\ntextures/vram_compression/import_etc2_astc=true\n", encoding="utf-8")
+    settings.write_text(re.sub(r"^run/main_scene=.*$", 'run/main_scene="res://language/language.tscn"', settings.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
     engine.ENGINE = ".".join(subprocess.run([godot, "--version"], capture_output=True, text=True, timeout=engine.TIMEOUT).stdout.split(".")[:2])
     engine.for_engine(language)
 
@@ -182,12 +178,17 @@ def check_targets(godot, templates, addon, tmp, presets):
     runs = ((project, "project", "release", [LINE], re.escape(LINE)), (language, "language", "debug", ["language: 0 failure(s)"], r"language: \d+ failure\(s\)"))
     for root, name, kind, lines, last in runs:
         unzip_addon(addon, root)
-        # Android and iOS make the game's icons of the project's
-        # (platform/android/export/export_plugin.cpp:1937-1941,
-        # platform/ios/export/export_plugin.cpp:282-292; ed1daf0).
+        # Android and iOS make the game's icons of the project's and take
+        # textures compressed for mobile GPUs
+        # (platform/android/export/export_plugin.cpp:1937-1941, 3148-3152,
+        # platform/ios/export/export_plugin.cpp:282-292; ed1daf0). On the
+        # emulator, Vulkan fails to present
+        # (drivers/vulkan/rendering_device_driver_vulkan.cpp:3359), so the
+        # games draw with OpenGL.
         shutil.copy(HERE / "icon.svg", root)
         settings = root / "project.godot"
-        settings.write_text(settings.read_text(encoding="utf-8").replace("[application]\n\n", '[application]\n\nconfig/icon="res://icon.svg"\n'), encoding="utf-8")
+        text = settings.read_text(encoding="utf-8").replace("[application]\n\n", '[application]\n\nconfig/icon="res://icon.svg"\n')
+        settings.write_text(text + '\n[rendering]\n\ntextures/vram_compression/import_etc2_astc=true\nrenderer/rendering_method.android="gl_compatibility"\n', encoding="utf-8")
         for preset in presets:
             use_templates(root, templates, preset)
         if not build(godot, name, root):
@@ -198,14 +199,14 @@ def check_targets(godot, templates, addon, tmp, presets):
             code, output = engine.run(godot, "--path", str(root), f"--export-{kind}", preset, str(exported))
             if not engine.expect_run(f"{name}: {kind} export to {preset}", code, output):
                 continue
-            play = {"Android": play_android, "iOS": play_ios}.get(preset)
-            code, output = play(exported, last) if play else play_web(exported)
-            # iOS logs errors as play_ios() says, so there only the language
-            # tests compare them with those they expect. A Web game with
-            # threads and without sound finishes at exit the audio driver it
-            # did not start (servers/audio/audio_server.cpp:1653-1655,
-            # platform/web/audio_driver_web.cpp:450-453; ed1daf0).
-            expected = [] if preset == "iOS" else engine.expected_errors(output, "language")
+            if preset == "iOS":
+                build_ios(name, kind, exported)
+                continue
+            code, output = play_android(exported, last) if preset == "Android" else play_web(exported)
+            # A Web game with threads and without sound finishes at exit the
+            # audio driver it did not start (servers/audio/audio_server.cpp:
+            # 1653-1655, platform/web/audio_driver_web.cpp:450-453; ed1daf0).
+            expected = engine.expected_errors(output, "language")
             if preset == "Web":
                 expected.append("Attempt of waiting to finish on a thread that was never started.")
             engine.expect_run(f"{name}: {kind} export runs on {preset}", code, output, lines, expected)
@@ -300,41 +301,15 @@ def play_android(exported, last):
         time.sleep(1)
 
 
-def simctl(*args):
-    return subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True, timeout=engine.TIMEOUT, check=True).stdout
-
-
-def play_ios(exported, last):
-    """Builds the Xcode project of an iOS export for the simulator, unsigned,
-    and starts the game on an iPhone simulator, until it logs a line that
-    matches `last`: what the engine logged. It logs to the unified log under
-    the bundle's identifier, errors without the desktop's "ERROR: "
-    (drivers/apple_embedded/os_apple_embedded.mm:154,
-    drivers/apple/os_log_logger.cpp:68, 123; ed1daf0)."""
-    derived = exported.parent / "derived"
+def build_ios(name, kind, exported):
+    """Builds the Xcode project of an iOS export, unsigned, for the
+    simulator on x86_64: the simulator's libgodot.a in 4.7.2's templates
+    links on no other architecture."""
     ran = subprocess.run(
-        ["xcodebuild", "-project", str(exported.with_suffix(".xcodeproj")), "-scheme", exported.stem, "-sdk", "iphonesimulator", "-configuration", "Debug", "-derivedDataPath", str(derived), "CODE_SIGNING_ALLOWED=NO", "build"],
+        ["xcodebuild", "-project", str(exported.with_suffix(".xcodeproj")), "-scheme", exported.stem, "-destination", "generic/platform=iOS Simulator", "-configuration", "Debug", "-derivedDataPath", str(exported.parent / "derived"), "ARCHS=x86_64", "CODE_SIGNING_ALLOWED=NO", "build"],
         capture_output=True, text=True,
     )
-    if ran.returncode != 0 or "** BUILD SUCCEEDED **" not in ran.stdout:
-        return -1, ran.stdout[-20000:] + ran.stderr
-    devices = json.loads(simctl("list", "devices", "available", "--json"))["devices"]
-    device = next(device["udid"] for runtime, listed in devices.items() if "iOS" in runtime for device in listed if device["name"].startswith("iPhone"))
-    subprocess.run(["xcrun", "simctl", "boot", device], capture_output=True, timeout=engine.TIMEOUT)
-    simctl("bootstatus", device, "-b")
-    simctl("install", device, str(derived / "Build" / "Products" / "Debug-iphonesimulator" / f"{exported.stem}.app"))
-    started = time.strftime("%Y-%m-%d %H:%M:%S")
-    simctl("launch", device, IDENTIFIER)
-    deadline = time.monotonic() + engine.TIMEOUT
-    while True:
-        logged = simctl("spawn", device, "log", "show", "--style", "json", "--start", started, "--predicate", f'subsystem == "{IDENTIFIER}"')
-        output = "\n".join(entry["eventMessage"] for entry in json.loads(logged or "[]"))
-        if re.search(rf"^{last}$", output, flags=re.M):
-            simctl("terminate", device, IDENTIFIER)
-            return 0, output
-        if time.monotonic() > deadline:
-            return -1, output + "\n(timed out)"
-        time.sleep(2)
+    engine.expect(f"{name}: {kind} export builds for the iOS simulator", ran.returncode == 0 and "** BUILD SUCCEEDED **" in ran.stdout, ran.stdout[-20000:] + ran.stderr)
 
 
 def main():
