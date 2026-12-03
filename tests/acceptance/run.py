@@ -182,6 +182,12 @@ def check_targets(godot, templates, addon, tmp, presets):
     runs = ((project, "project", "release", [LINE], re.escape(LINE)), (language, "language", "debug", ["language: 0 failure(s)"], r"language: \d+ failure\(s\)"))
     for root, name, kind, lines, last in runs:
         unzip_addon(addon, root)
+        # Android and iOS make the game's icons of the project's
+        # (platform/android/export/export_plugin.cpp:1937-1941,
+        # platform/ios/export/export_plugin.cpp:282-292; ed1daf0).
+        shutil.copy(HERE / "icon.svg", root)
+        settings = root / "project.godot"
+        settings.write_text(settings.read_text(encoding="utf-8").replace("[application]\n\n", '[application]\n\nconfig/icon="res://icon.svg"\n'), encoding="utf-8")
         for preset in presets:
             use_templates(root, templates, preset)
         if not build(godot, name, root):

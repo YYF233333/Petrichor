@@ -543,8 +543,7 @@ jobs:
     steps: *acceptance_steps
 
   # Architecture §6.3: a project exported with a package runs on the Web, in
-  # headless Chromium, with and without threads. On the latest Godot and on
-  # 4.4, whose emscripten differs.
+  # headless Chromium, with and without threads, for each minor version.
   acceptance_web:
     name: web acceptance on ${{ matrix.godot }}
     needs: package
@@ -553,7 +552,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        godot: [*godot47, *godot44]
+        godot: [*godot47, *godot44, *godot45, *godot46]
     env:
       PETRICHOR_TEST_TIMEOUT: "300"
     steps:
@@ -612,8 +611,9 @@ jobs:
           - godot: *godot47
             api: 34
             arch: x86_64
+          # The last API with an x86 image of the default target.
           - godot: *godot47
-            api: 30
+            api: 29
             arch: x86
           - godot: *godot44
             api: 34
