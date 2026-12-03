@@ -383,11 +383,14 @@ jobs:
   # library themselves (architecture §6.3): 4.7's editor built once for each
   # engine commit, and the library built against the API it dumps.
   test_double:
-    name: linux engine tests on 4.7.2-stable double
+    name: linux engine tests on ${{ matrix.godot }} double
     runs-on: ubuntu-22.04
     timeout-minutes: 150
+    strategy:
+      matrix:
+        godot: [*godot47]
     env:
-      GODOT: *godot47
+      GODOT: ${{ matrix.godot }}
       SCONS_CACHE: ${{ github.workspace }}/.scons_cache
       PETRICHOR_TEST_TIMEOUT: "300"
       PETRICHOR_MIGRATION_BUDGET: "0"
