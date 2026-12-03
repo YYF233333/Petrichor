@@ -22,6 +22,8 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 
+#include <cstring>
+
 using namespace godot;
 using namespace petrichor;
 
@@ -139,6 +141,22 @@ GDExtensionBool GDE_EXPORT petrichor_library_init(GDExtensionInterfaceGetProcAdd
 	init_obj.register_initializer(initialize_petrichor);
 	init_obj.register_terminator(uninitialize_petrichor);
 	init_obj.set_minimum_library_initialization_level(MODULE_INITIALIZATION_LEVEL_SCENE);
-	return init_obj.init();
+	if (!init_obj.init()) {
+		return false;
+	}
+	// The engine's values have the sizes of its precision, which its version
+	// names (core/version.h:62-79; ed1daf0): a library of the other precision
+	// would write past them, before it could tell. Refused, the library is
+	// closed and the engine goes on (core/extension/gdextension.cpp:813-819).
+#ifdef REAL_T_IS_DOUBLE
+	const bool library_double = true;
+#else
+	const bool library_double = false;
+#endif
+	if ((std::strstr(gdextension_interface::godot_version.string, ".double.") != nullptr) != library_double) {
+		ERR_PRINT(library_double ? "This Petrichor library is built with precision=double, and this Godot is not. Use the library of a Petrichor release." : "This Godot is built with precision=double, and this Petrichor library is not. Build Petrichor with precision=double for it, as the getting-started guide tells.");
+		return false;
+	}
+	return true;
 }
 }

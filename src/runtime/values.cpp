@@ -452,7 +452,7 @@ void init_values() {
 		entry.get_indexed = gdextension_interface::variant_get_ptr_indexed_getter(engine_type);
 		entry.set_indexed = gdextension_interface::variant_get_ptr_indexed_setter(engine_type);
 		// Asked of the engine rather than listed: Basis and Color, say, are not zero.
-		alignas(16) uint8_t probe[64] = {};
+		alignas(16) uint8_t probe[LARGEST_VALUE] = {};
 		entry.construct(probe, nullptr);
 		for (uint32_t b = 0; b < entry.size; b++) {
 			entry.zero_default = entry.zero_default && probe[b] == 0;
@@ -1899,7 +1899,7 @@ Variant default_variant(ValueType p_type) {
 	if (is_variant_slot(p_type) || p_type == ValueType::Void) {
 		return Variant();
 	}
-	alignas(16) uint8_t storage[64];
+	alignas(16) uint8_t storage[LARGEST_VALUE];
 	construct_value(p_type, storage);
 	Variant result = to_variant(p_type, storage);
 	destroy_value(p_type, storage);

@@ -455,7 +455,7 @@ VS Code 扩展位于 `editors/vscode/`，是不经构建的 JavaScript，经 `vs
 
 从编辑器运行时，扩展在 `_build` 中完成编译并把字节码写入 `.godot/petrichor/`，游戏进程只读取。因为 `$X` 等类型取决于场景（规范 §7），游戏自行编译既要重析全部场景拖慢启动，结果也可能与编辑器不同。命令行的 `build` 同样写出字节码供测试和 CI 使用（§6.5），导出插件则把字节码放进导出包。场景缺必须赋值导出值的错误标为 `Diagnostic::runs`，不妨碍运行前编译（规范 §7.5）。
 
-版本号定下之前（§6.1），字节码只带格式标识（构建时对 `src/bytecode/` 的哈希），标识不同的构建拒绝读取。带着源码加载的脚本还会额外确认两点，否则要求重新构建：
+版本号定下之前（§6.1），字节码只带格式标识（构建时对 `src/bytecode/` 与值大小表的哈希），标识不同的构建拒绝读取，单双精度的字节码因此互不运行。带着源码加载的脚本还会额外确认两点，否则要求重新构建：
 
 - **源码哈希**：确认字节码由当前这份源码编译；
 - **编译器标识**：按构建时 `src/compiler/` 与扩展 API 的哈希校验，防止升级后旧字节码按旧含义运行。补全、格式化、迁移、导航、重命名、场景文本定位和警告的文件不计入，它们不改变编译出的模块和错误。该标识不计入格式标识，因为导出游戏不带源码、导出模板也不含编译器，计入会导致编译器每次改动都要重编导出模板。
@@ -695,6 +695,8 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
 
 - **分发**：`.gdextension` 按功能标签为每个平台和架构列出库，导出插件自动选用相符的一份（`core/extension/gdextension_library_loader.cpp:82-96`，`editor/export/gdextension_export_plugin.h:107-117`）。iOS 静态库由导出插件生成注册代码（`:119-137`，`editor/export/editor_export_platform_apple_embedded.cpp:1233-1325`），Android 放进 `lib/<abi>/`（`platform/android/export/export_plugin.cpp:800-822`），Web 用带扩展支持的导出模板（`platform/web/export/export_plugin.cpp:362-374`，规范 §1.3）。发布即按平台各自编库，godot-cpp 已附带这些平台的构建脚本。
 - **双精度**：发布包只带单精度的库。用双精度引擎的项目本就从源码编引擎，按入门指南以 `scons precision=double` 自编本库；CI 用缓存的双精度引擎跑引擎测试。
+  - 这样的构建取该引擎导出的 API（`custom_api_file`），双精度下有方法的哈希和类型不同；值的大小取其中的 `double_64`。产物与 godot-cpp 的绑定放在 `build/godot-<版本>-double/`，因为 godot-cpp 只改精度时不重新生成绑定。
+  - 库与引擎精度不符时，初始化报错并拒绝加载，引擎照常运行（`core/version.h:62-79`，`core/extension/gdextension.cpp:813-819`）。
 - **代码与可移植性**：编译器和字节码是普通 C++17，运行时和 adapter 只用 godot-cpp，导出库不含按平台的条件编译（`SConstruct` 的 `configure_godot_cpp`）。编辑器部分与 `pet` 仅面向桌面构建，其中路径、进程和套接字按平台分支。解释器不生成机器码，能在禁止运行时生成代码的 iOS 和主机上运行（规范 §12.2）。
 - **主机退路**：主机能否加载扩展取决于移植方；退路是编为引擎模块合进各平台导出模板（Godot 的 `SConstruct:1237`、`modules/SCsub:32-42`）。C++17、SCons 与和引擎同名的类型正是为保留这条路而选（§1、§2.2）。
 - **引擎版本演进**：更新的引擎加载同一个构建（§1），行为变动靠[引擎事实](engine-facts.md)随升级逐条复核。API 变动在运行时按名和哈希查方法时暴露，不会静默调错（`src/bytecode/module.h` 的 `EngineCall`）。

@@ -322,10 +322,10 @@ def generate(json_path, metadata_path, out_path, marks_path=None):
         out.write("} // namespace petrichor::compiler::builtin\n")
 
 
-def generate_value_types(api_path, out_path):
+def generate_value_types(api_path, out_path, configuration):
     with open(api_path, encoding="utf-8") as file:
         api = json.load(file)
-    sizes = next(entry["sizes"] for entry in api["builtin_class_sizes"] if entry["build_configuration"] == "float_64")
+    sizes = next(entry["sizes"] for entry in api["builtin_class_sizes"] if entry["build_configuration"] == configuration)
     # What the engine indexes, besides String, Array and Dictionary: packed
     # arrays, and values of a fixed size such as Vector3 and Basis.
     indexed = {
