@@ -391,7 +391,6 @@ jobs:
         godot: [*godot47]
     env:
       GODOT: ${{ matrix.godot }}
-      SCONS_CACHE: ${{ github.workspace }}/.scons_cache
       PETRICHOR_TEST_TIMEOUT: "300"
       PETRICHOR_MIGRATION_BUDGET: "0"
     steps:
@@ -442,7 +441,10 @@ jobs:
           path: .scons_cache
           key: scons-linux-double-${{ steps.commits.outputs.godot_cpp }}-${{ steps.commits.outputs.engine }}-${{ steps.commits.outputs.image }}
 
+      # Not the engine's build, which takes SCONS_CACHE too.
       - name: Build the library
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/.scons_cache
         run: |
           for target in editor template_debug template_release; do
             scons target=$target precision=double custom_api_file=engine/extension_api.json
