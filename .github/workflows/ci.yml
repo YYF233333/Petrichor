@@ -379,6 +379,68 @@ jobs:
       - name: Engine tests
         run: python tests/engine/run.py godot/Godot_v*_linux.x86_64
 
+  # On an engine built with precision=double, whose projects build this
+  # library themselves (architecture §6.3): 4.7's editor built once for each
+  # engine commit, and the library built against the API it dumps.
+  test_double:
+    name: linux engine tests on 4.7.2-stable double
+    runs-on: ubuntu-22.04
+    timeout-minutes: 150
+    env:
+      GODOT: *godot47
+      SCONS_CACHE: ${{ github.workspace }}/.scons_cache
+      PETRICHOR_TEST_TIMEOUT: "300"
+      PETRICHOR_MIGRATION_BUDGET: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: python -m pip install scons==4.9.1
+
+      # The tag's commit, peeled when the tag is annotated.
+      - id: commits
+        run: |
+          echo "engine=$(git ls-remote https://github.com/godotengine/godot "refs/tags/$GODOT" "refs/tags/$GODOT^{}" | tail -n 1 | cut -f 1)" >> "$GITHUB_OUTPUT"
+          echo "godot_cpp=$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - id: engine
+        uses: actions/cache@v4
+        with:
+          path: engine
+          key: godot-double-linux-editor-${{ steps.commits.outputs.engine }}
+
+      # As the engine's own CI builds its double-precision editor
+      # (.github/workflows/linux_builds.yml:49-61; ed1daf0), without the
+      # drivers that a headless run does not use.
+      - name: Build the engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          git clone --quiet --depth 1 --branch "$GODOT" https://github.com/godotengine/godot godot-source
+          (cd godot-source && scons platform=linuxbsd target=editor precision=double scu_build=yes accesskit=no wayland=no)
+          mkdir engine
+          mv godot-source/bin/godot.linuxbsd.editor.double.x86_64 engine/godot
+          (cd engine && ./godot --headless --dump-extension-api)
+
+      - uses: actions/cache@v4
+        with:
+          path: .scons_cache
+          key: scons-linux-double-${{ steps.commits.outputs.godot_cpp }}-${{ steps.commits.outputs.engine }}-${{ steps.commits.outputs.image }}
+
+      - name: Build the library
+        run: |
+          for target in editor template_debug template_release; do
+            scons target=$target precision=double custom_api_file=engine/extension_api.json
+          done
+
+      - name: Engine tests
+        run: python tests/engine/run.py engine/godot
+
   # Spec §11.1 and §11.3 with classes written in C#, on the official .NET
   # editor.
   dotnet:
