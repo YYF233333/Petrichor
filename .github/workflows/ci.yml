@@ -542,6 +542,184 @@ jobs:
     env: *acceptance_env
     steps: *acceptance_steps
 
+  # Architecture §6.3: a project exported with a package runs on the Web, in
+  # headless Chromium, with and without threads. On the latest Godot and on
+  # 4.4, whose emscripten differs.
+  acceptance_web:
+    name: web acceptance on ${{ matrix.godot }}
+    needs: package
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        godot: [*godot47, *godot44]
+    env:
+      PETRICHOR_TEST_TIMEOUT: "300"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # The Chromium build that this version of Playwright pins.
+      - name: Install Chromium
+        run: |
+          python -m pip install playwright==1.52.0
+          python -m playwright install --with-deps chromium
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+
+      - name: Fetch the engine
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_linux.x86_64.zip"
+          unzip -q godot.zip -d godot
+
+      - id: templates
+        uses: actions/cache@v4
+        with:
+          path: templates
+          key: godot-${{ matrix.godot }}-templates-web
+
+      - name: Fetch the export templates
+        if: steps.templates.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o templates.tpz "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_export_templates.tpz"
+          unzip -q -j templates.tpz 'templates/web_dlink_*' -d templates
+          rm templates.tpz
+
+      - name: Acceptance test
+        run: |
+          minor=$(echo '${{ matrix.godot }}' | cut -d. -f1,2)
+          python tests/acceptance/run.py godot/Godot_v*_linux.x86_64 templates dist/petrichor-*-godot-"$minor"-addon.zip --target Web --target "Web without threads"
+
+  # On emulators of the x86 ABIs, with the official APKs (no Gradle build).
+  # 4.4's templates also run on API 21, below the 24 that godot-cpp builds
+  # the libraries for (thirdparty/godot-cpp/tools/android.py:51-54).
+  acceptance_android:
+    name: android acceptance on ${{ matrix.godot }}, API ${{ matrix.api }} ${{ matrix.arch }}
+    needs: package
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - godot: *godot47
+            api: 34
+            arch: x86_64
+          - godot: *godot47
+            api: 30
+            arch: x86
+          - godot: *godot44
+            api: 34
+            arch: x86_64
+          - godot: *godot44
+            api: 21
+            arch: x86_64
+    env:
+      PETRICHOR_TEST_TIMEOUT: "300"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+
+      - name: Fetch the engine
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_linux.x86_64.zip"
+          unzip -q godot.zip -d godot
+
+      - id: templates
+        uses: actions/cache@v4
+        with:
+          path: templates
+          key: godot-${{ matrix.godot }}-templates-android
+
+      - name: Fetch the export templates
+        if: steps.templates.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o templates.tpz "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_export_templates.tpz"
+          unzip -q -j templates.tpz 'templates/android_debug.apk' 'templates/android_release.apk' -d templates
+          rm templates.tpz
+
+      - id: engine
+        run: echo "minor=$(echo '${{ matrix.godot }}' | cut -d. -f1,2)" >> "$GITHUB_OUTPUT"
+
+      # As the emulator action asks.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Acceptance test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          arch: ${{ matrix.arch }}
+          target: default
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python tests/acceptance/run.py godot/Godot_v${{ matrix.godot }}_linux.x86_64 templates dist/petrichor-*-godot-${{ steps.engine.outputs.minor }}-addon.zip --target Android
+
+  # Built only: the Xcode project of an export, for the simulator.
+  acceptance_ios:
+    name: ios acceptance on ${{ matrix.godot }}
+    needs: package
+    runs-on: macos-15
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        godot: [*godot47]
+    env:
+      PETRICHOR_TEST_TIMEOUT: "300"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+
+      - name: Fetch the engine
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_macos.universal.zip"
+          unzip -q godot.zip -d godot
+
+      - id: templates
+        uses: actions/cache@v4
+        with:
+          path: templates
+          key: godot-${{ matrix.godot }}-templates-ios
+
+      - name: Fetch the export templates
+        if: steps.templates.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o templates.tpz "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_export_templates.tpz"
+          unzip -q -j templates.tpz 'templates/ios.zip' -d templates
+          rm templates.tpz
+
+      - name: Acceptance test
+        run: |
+          minor=$(echo '${{ matrix.godot }}' | cut -d. -f1,2)
+          python tests/acceptance/run.py godot/Godot.app/Contents/MacOS/Godot templates dist/petrichor-*-godot-"$minor"-addon.zip --target iOS
+
   # The release attaches it (architecture §2.4).
   vscode:
     name: VS Code extension
