@@ -410,7 +410,7 @@ jobs:
           echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
 
       - id: engine
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: engine
           key: godot-double-linux-editor-${{ steps.commits.outputs.engine }}
@@ -426,6 +426,13 @@ jobs:
           mkdir engine
           mv godot-source/bin/godot.linuxbsd.editor.double.x86_64 engine/godot
           (cd engine && ./godot --headless --dump-extension-api)
+
+      # At once, so that a run whose tests fail does not build it again.
+      - if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: engine
+          key: ${{ steps.engine.outputs.cache-primary-key }}
 
       - uses: actions/cache@v4
         with:
