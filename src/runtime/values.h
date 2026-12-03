@@ -7,6 +7,7 @@
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/callable.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/projection.hpp>
 #include <godot_cpp/variant/string_name.hpp>
 #include <godot_cpp/variant/variant.hpp>
 
@@ -24,6 +25,10 @@ namespace petrichor {
 // Fills the table of the engine's functions for each type; once the library is
 // initialized, before any value is made.
 void init_values();
+
+// Room for a value of any slot type, of which a Projection, 16 real_t, is the
+// largest.
+constexpr size_t LARGEST_VALUE = sizeof(godot::Projection);
 
 // The engine's Variant: its type first, then 8-byte aligned data, which for an
 // object is its ObjectID and pointer (core/variant/variant.h:167-262); the

@@ -1,5 +1,7 @@
 """Engine tests: run the test project headless with a Godot editor binary,
-4.7 or later, or 4.4 to 4.6 with the build for it (scons api_version=4.6).
+4.7 or later, or 4.4 to 4.6 with the build for it (scons api_version=4.6),
+or one built with precision=double with the build for it (scons
+precision=double custom_api_file=<the API file the editor dumps>).
 
 Usage:
     scons target=editor
@@ -47,9 +49,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 PROJECT = HERE / "project"
-# The engine's minor version. The test project has the build for the default
-# one; an older engine's is under build/ (SConstruct).
+# The engine's minor version, and whether it is built with precision=double.
+# The test project has the build for the default one; an older engine's, or
+# a double-precision one's, is under build/ (SConstruct).
 DEFAULT_ENGINE = ENGINE = "4.7"
+DOUBLE = False
 # Within the test project.
 BUILD_STAMP = Path(".godot", "petrichor_build_stamp")
 FPS_UPSTREAM = ROOT / "thirdparty" / "starter-kit-fps"
@@ -476,12 +480,12 @@ def for_engine(root):
 
 def use_engine_build():
     """The groups of the test project run on a copy of it with the build for
-    ENGINE (SConstruct), as the tracked one has the default build and names
-    its version as the least it loads in."""
+    ENGINE and its precision (SConstruct), as the tracked one has the default
+    build and names its version as the least it loads in."""
     global PROJECT
-    build = ROOT / "build" / f"godot-{ENGINE}"
+    build = ROOT / "build" / f"godot-{ENGINE}{'-double' if DOUBLE else ''}"
     if not (build / "bin").is_dir():
-        sys.exit(f"{build / 'bin'} is missing. Build it with: scons api_version={ENGINE}")
+        sys.exit(f"{build / 'bin'} is missing. Build it with: scons api_version={ENGINE}" + (" precision=double custom_api_file=<the engine's extension_api.json>" if DOUBLE else ""))
     PROJECT = build / "project"
     # Its import and bytecode stay, as in the test project. A check may have
     # left a read-only file.
@@ -511,8 +515,13 @@ def use_engine_build():
 
 def extension_for(version):
     """The test project's petrichor.gdextension for the build for `version`,
-    which it names as the least the libraries load in."""
+    which it names as the least the libraries load in. For a double-precision
+    engine, each entry is followed by one with the feature "double" for its
+    library built with precision=double, as the getting-started guide has
+    users add them."""
     text = (HERE / "project" / "petrichor.gdextension").read_text(encoding="utf-8")
+    if DOUBLE:
+        text = re.sub(r'(?m)^([\w.]+) = "(bin/\S*?\.(?:editor|template_debug|template_release))(\.\S*")$', r'\g<0>\n\1.double = "\2.double\3', text)
     return re.sub(r'(?m)^compatibility_minimum = ".*"$', f'compatibility_minimum = "{version}"', text)
 
 
@@ -738,9 +747,13 @@ def main():
     def wanted(group):
         return not only or group in only
 
-    global ENGINE
-    ENGINE = ".".join(subprocess.run([godot, "--version"], capture_output=True, text=True, timeout=TIMEOUT).stdout.split(".")[:2])
-    if older(ENGINE, DEFAULT_ENGINE):
+    global ENGINE, DOUBLE, HOST_FEATURES
+    version = subprocess.run([godot, "--version"], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip().split(".")
+    ENGINE = ".".join(version[:2])
+    # The engine's version names its precision (core/version.h:62-75; ed1daf0).
+    DOUBLE = "double" in version
+    HOST_FEATURES = HOST_FEATURES | {"double" if DOUBLE else "single"}
+    if older(ENGINE, DEFAULT_ENGINE) or DOUBLE:
         use_engine_build()
     editor_library = PROJECT / host_library("editor")
     if not editor_library.is_file():
@@ -2711,8 +2724,9 @@ def library_current(target):
     """Whether the library of `target` is built from the current sources: a
     dry run of SCons that explains itself names each file it would build. Its
     output answers, not its exit code, which a launcher script may lose. A
-    library built elsewhere only has to exist."""
-    if PREBUILT:
+    library built elsewhere, or with the API file of a double-precision
+    engine, only has to exist."""
+    if PREBUILT or DOUBLE:
         return (PROJECT / host_library(target)).is_file()
     scons = shutil.which("scons")
     if scons is None:

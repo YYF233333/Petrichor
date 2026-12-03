@@ -12,8 +12,9 @@ namespace petrichor::bytecode {
 // The compiled form of one source file: the contract between the compiler and
 // the runtime. It has no version number: a file is read only by builds whose
 // definition of the format, the files of this directory, is the same
-// (FORMAT_ID, which SConstruct generates). The meaning of each instruction's
-// operands is written in opcodes.h, so that a change to it changes the id.
+// (FORMAT_ID, which SConstruct generates), and whose value sizes are. The
+// meaning of each instruction's operands is written in opcodes.h, so that a
+// change to it changes the id.
 
 // How a value is stored in a frame or an instance. Up to Variant the numbers
 // are the engine's Variant::Type, so the runtime can hand them to the engine's
@@ -68,8 +69,9 @@ enum class ValueType : uint8_t {
 	Count,
 };
 
-// The bytes a slot of the type takes in a frame or an instance, for 64-bit
-// standard builds (the engine's float_64 sizes). Slots are 8-byte aligned.
+// The bytes a slot of the type takes in a frame or an instance, the engine's
+// sizes in 64-bit builds of the build's precision (float_64 or double_64).
+// Slots are 8-byte aligned.
 uint32_t value_size(ValueType p_type);
 uint32_t slot_size(ValueType p_type);
 const char *value_type_name(ValueType p_type);

@@ -65,8 +65,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 - Messages name an inner class by its path, as `res://a.pet::Plain`, where the script writes `A.Plain`.
 - GDScript can pass an `async func() -> String` where `func() -> Task[int]` is expected. `.call()` then reports the mismatch only at the `await`, while `callv()` refuses at once. Read from the code, not run.
 - `call()` by a name that is not pub fails without naming the method or the cause. It only says that calling `call()` failed.
-- Double-precision builds of the engine (`precision=double`), whose constants spec §4.5 provides for. The bytecode lays out built-in values at their sizes in standard builds. So initialization and loading refuse such builds (`check_value_sizes()`). The 0.1 release notes promise them before 1.0.
-  - With them, the format id must cover the value sizes. It is computed when SConstruct runs, before `gen/` exists.
 - Ordering of arrays of engine types as spec §5.2 says. It differs from the engine's operators only with NaN, so it waits for the open question on NaN.
 - Range checks of ints passed through an engine method's value, as `f.call(x)` (spec §10.6). The value is the engine's Callable, which converts without them.
 - A Callable of another language after `bind()`, called through a function type, is taken for a function value of this language (spec §8.1). A program error in this language's code that it calls then ends the caller's run silently. The engine does not show what a bound Callable wraps.
