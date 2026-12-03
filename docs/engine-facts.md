@@ -238,7 +238,7 @@
 | GDScript 函数状态恢复执行时离开实例的待处理列表 | `modules/gdscript/gdscript_function.cpp:329-330` | §9.8 |
 | `GDScriptFunctionState` 是内部类，不暴露它所属的实例；`is_valid` 在恢复执行之后总是为假 | `modules/gdscript/gdscript_function.cpp:288-307, 337, 364-370`；`modules/gdscript/register_types.cpp:140` | §9.8 |
 | GDScript 脚本重载时清除挂起的函数，不发出信号 | `modules/gdscript/gdscript.cpp:1487-1506`；`modules/gdscript/gdscript_compiler.cpp:2700` | §9.8 |
-| GDScript 保留状态的重载让所有实例换用新代码，按成员名搬移旧值，不检查类型 | `modules/gdscript/gdscript_compiler.cpp:3070-3074`；`modules/gdscript/gdscript.cpp:2038-2064` | §12.4 |
+| GDScript 保留状态的重载让所有实例换用新代码，按成员名搬移旧值，不检查类型，新增的成员为 null | `modules/gdscript/gdscript_compiler.cpp:3070-3074`；`modules/gdscript/gdscript.cpp:2038-2064` | §12.4、§12.6 |
 | await 多参数信号得到由实参组成的 Array | `modules/gdscript/gdscript_function.cpp:256-274` | §9.6 |
 | 被等待的对象被释放后，GDScript 的等待方永远挂起 | `modules/gdscript/gdscript.cpp:2069-2079` | §9.7 |
 | RefCounted 类中的 lambda 强引用 self | `modules/gdscript/gdscript_lambda_callable.cpp:285-291` | §3.11 |
@@ -246,6 +246,22 @@
 | GDScript 的 lambda 每次调用都把捕获作为实参接收。给捕获赋值既不改变外面的变量，也影响不到下一次调用。GDScript 对此给出警告 | `modules/gdscript/gdscript_lambda_callable.cpp:101-120`；`modules/gdscript/gdscript_analyzer.cpp:2895-2917` | §3.11 |
 | GDScript 的 lambda 可以命名，名字用于标识它的 Callable，不在其函数体中声明 | `modules/gdscript/gdscript_parser.cpp:3731-3733`；`modules/gdscript/gdscript_lambda_callable.cpp:61-62` | §3.11 |
 | GDScript 重新加载时把 lambda 换成新版本中同一位置的 lambda，lambda 的个数、捕获或参数不同时使它失效 | `modules/gdscript/gdscript_compiler.cpp:3217-3254`；`modules/gdscript/gdscript.cpp:1411-1421` | §12.4 |
+| GDScript 的 `@tool` 作用于整个文件，内部类同样带标记 | `modules/gdscript/gdscript_compiler.cpp:2749, 2997` | §12.6 |
+| 编辑器中挂脚本时，只按所挂脚本能否实例化选择真实例或占位实例。GDScript 脚本带 `@tool` 或开启了脚本运行时才能实例化 | `core/object/object.cpp:984-991`；`modules/gdscript/gdscript.cpp:256-262` | §12.6 |
+| GDScript 实例的方法沿基类链查找，不看基类是否带 `@tool`；`new()` 也不看，在编辑器中照样创建真实例 | `modules/gdscript/gdscript.cpp:210-253, 1948-1962` | §12.6 |
+| 非 tool 脚本继承 tool 脚本时，GDScript 给出 `MISSING_TOOL` 警告 | `modules/gdscript/gdscript_analyzer.cpp:453-455, 487-489, 514-516` | §12.6 |
+| 占位实例读写导出属性的值并读出常量，调用它的方法报错 | `core/object/script_language.cpp:680-729, 793-803` | §12.6 |
+| 编辑器中带 `@tool` 的 autoload 加入编辑器的场景树；不带的单例 autoload 以占位实例注册为全局名，不入树 | `editor/settings/editor_autoload_settings.cpp:373-399` | §12.6 |
+| 未给 `-d` 或 `--remote-debug` 的进程不创建调试器，平常启动的编辑器即如此 | `main/main.cpp:1115, 1898-1899, 1923`；`core/debugger/engine_debugger.cpp:128-130` | §12.6 |
+| 编辑器构建定义 `DEBUG_ENABLED` | `SConstruct:535, 551-554` | §8.3、§12.6 |
+| 编辑器在约 19.6 万条错误后崩溃：提示框为每条错误延后一次调用，消息队列满后其统计销毁消息却不释放所占页面，下一次清空队列时崩溃 | `editor/gui/editor_toaster.cpp:154-157`；`core/object/message_queue.cpp:347-440` | §12.6 |
+| GDScript 保存 tool 脚本后以保留状态的方式重载它 | `modules/gdscript/gdscript_resource_format.cpp:167-168` | §12.6 |
+| `EditorInterface.reload_scene_from_path` 从磁盘重新加载场景，丢掉未保存的改动，并清空该场景的撤销历史 | `editor/editor_interface.cpp:706-712`；`editor/editor_node.cpp:7124-7151` | §12.6 |
+| 子场景文件改动后，编辑器在内部替换各场景中的实例并保留改动，同样清空撤销历史 | `editor/editor_node.cpp:7259-7316` | §12.6 |
+| GDScript 只在开启了脚本运行或脚本带 `@tool` 时运行静态初始化；否则静态变量只有内置类型取默认值，其余为 null | `modules/gdscript/gdscript.cpp:685-688, 846, 882-887` | §12.6 |
+| GDScript 保留状态的重载先重跑静态初始化，再按名字恢复旧的静态变量 | `modules/gdscript/gdscript.cpp:714-742, 803-808, 882-892` | §12.6 |
+| `@export_tool_button` 只能用于 tool 脚本，它的属性只供编辑器显示，不存储 | `modules/gdscript/gdscript_parser.cpp:5052-5055, 5085-5087` | §12.6 |
+| 检查器按下工具按钮时不带实参调用属性的值。多选时按方法名为各节点重建 `Callable`，值为自定义 `Callable` 时按钮不可用 | `editor/inspector/tool_button_editor_plugin.cpp:37-66, 85-92` | §12.6 |
 | GDScript 的 LSP 是编辑器插件 | `modules/gdscript/language_server/gdscript_language_server.h:35`；`modules/gdscript/register_types.cpp:167` | §13.1 |
 | 编辑器默认用制表符缩进。在开括号后换行时多缩进一层；闭括号紧随光标时移到下一行，回到原来的缩进 | `editor/settings/editor_settings.cpp:830`；`scene/gui/code_edit.cpp:1349-1385, 4128-4131` | §13.2 |
 | 编辑器注释选中的行时，把 `#` 插在每行的缩进之后，空行则插在行首 | `editor/gui/code_editor.cpp:1356-1371`；`scene/gui/text_edit.cpp:4194-4202` | §13.2 |

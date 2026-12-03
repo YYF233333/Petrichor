@@ -120,7 +120,7 @@ func weakest[T: Damageable](units: Array[T]) -> T?:
 
 在[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)中，紧贴声明上方、全由 `###` 开头的注释有 41 段，全都是 `### Public variables ###` 之类的分节标题或分隔线。这些注释里没有一段把 `###` 和其他文档行混写，GDScript 却把它们当成了下方声明的文档。v2 抽样的 50 段纯 `###` 注释中，40 段是标题或分隔线、6 段描述声明，混写另有 7 段（[v2 复跑](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/v2-rerun.md)）。
 
-#### `@tool` 在语义冻结之前加入（§2.3）
+#### `@tool` 在语义冻结之前加入（§2.3、§12.6）
 
 `@tool` 安排在 0.9 冻结语义前完成。在编辑器里运行脚本不仅要求加载时完整编译，还涉及编辑器内的实例化与重载，这类大功能很容易牵动其他语言规则，不宜留到冻结之后。
 
@@ -472,12 +472,19 @@ Petrichor 沿用 GDScript 的做法，允许把 autoload 名直接写在类型�
 
 查找规则上，Petrichor 与其余名字保持一致，作用域中更近的名字优先；而 GDScript 会让 autoload 优先。为了防止两者悄悄指向不同类型，当常量与 autoload 同名时，在类型位置写这个名字会直接报编译错误。
 
-#### 跨语言、线程与工具链（§11.2、§11.3、§12.3、§13.2–§13.4）
+#### 跨语言、线程与工具链（§11.2、§11.3、§12.3、§12.6、§13.2–§13.4）
 
 - **跨语言继承与连带迁移**：跨语言继承的引擎限制见[暗坑清单](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/pitfalls.md) C-17。在[第二次纸面迁移](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/paper-migration-2.md)中，Ring 的 `Brick` 和 `Enemy` 因此连带迁移了 5 个子类；全部 230 处修改中有 197 处属于机械改写。
 - **GDScript 访问静态方法与 enum**：GDScript 无法调用 Petrichor 的静态方法，也不能以其 enum 作类型。[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)中，游戏仓库 514 个具名类里有 97 个受第一方访问影响（静态方法 77 个、作类型 29 个，其中 82 个在 `godot-tiny-mmo`）。v2 中游戏的 4,834 个具名类里有 448 个受影响，分布在 121 个游戏仓库中的 67 个（[v2 复跑](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/v2-rerun.md)）。其中静态方法涉及 302 个（51 库），作类型涉及 186 个（55 库），另有 35 个未命名 preload 脚本受影响。根本解法在引擎上游，静态方法一项已有提案（godot-proposals#14614）；在此之前以及旧引擎版本上，迁移工具会把这些使用方列入连带迁移。
 - **按名构造不作类型证据**：GDScript 在值上调用 `new(...)` 时按名找 `_init`，迁移工具给可能被这样构造的 `_init` 都补上 `pub`（实现架构 §6.6）。这些调用的实参却不计为参数的流入。计入时，原本由已知类构造定型的参数会与它们合并成 `Variant`：tanks-of-freedom-ii 撤回的类型由此从 500 个增到 521 个（`scripts/services/online/connector.gd:11`）。
 - **多线程使用频率**：[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)中 `Thread.new` 仅 5 处、`WorkerThreadPool` 2 处；v2 中两者合计 100 处，分布在 34 库（[v2 复跑](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/v2-rerun.md)）。
+- **编辑器中运行（§12.6）**：编辑器对 tool 代码来说就是一个发布版游戏，规则按发布包的思路定，错误尽量可恢复。以下计数取自 2026-12-03 对 v2 语料的统计，游戏自有代码中有 `@tool` 文件 1,056 个，分布在 64 库。
+  - **继承照 GDScript**：69 个 tool 脚本继承不带 `@tool` 的基类（15 库），靠的正是基类代码随之运行；35 个不带 `@tool` 的脚本继承 tool 基类（8 库），得到占位实例。要求基类也带 `@tool`，会让直接挂基类的节点也在编辑器中运行，改变别的场景，迁移也无法机械地补上。GDScript 对后一种给出的 `MISSING_TOOL` 警告留给 lint。
+  - **占位实例的导出成员**：自定义资源通常不带 `@tool`，tool 代码却常读它的导出字段来预览，如 aarpg-tutorial 的 `Items/item_pickup/item_pickup.gd:64` 读 `item_data.texture`。编译期检查做不到：同一类型的值可能是 `new()` 创建的真实例，也可能是占位实例。
+  - **同一错误只记一次**：每帧回调中的错误会一直重复，而编辑器在约 19.6 万条错误后崩溃（[引擎事实](engine-facts.md)）。
+  - **重载不按名字搬移状态**：按名字和类型保留旧值，是在猜新代码要的状态。同名同类型而含义改变、`_ready` 中算出的派生状态、只在 `_init` 或 `_ready` 中赋值的新成员、改了 `extends` 的类，都无法正确处理，补上一种还会冒出下一种。GDScript 的软重载另给新成员 null（[引擎事实](engine-facts.md)）。另外两种做法也不采用。重建实例并重跑 `_init` 和 `_ready` 时，`_ready` 连接的信号和生成的不存盘子节点仍在原节点上，会重复。也不能自动重开场景：扩展能调用的重开从磁盘加载，会丢掉未保存的改动并清空撤销历史。引擎内部保留改动的重载也清空撤销历史（[引擎事实](engine-facts.md)）。所以沿用游戏的热重载，把重新运行换成重开场景，代价是改了结构后要重开场景，tool 才重新运行。
+  - **静态变量**：GDScript 在编辑器中只初始化 tool 脚本的静态变量，非 tool 类的静态函数读到默认值或 null。编辑器的一次运行持续到重启编辑器，所以初始化式的改动也让静态变量重新开始，否则要重启编辑器才生效。
+  - **工具按钮**：游戏自有代码中有 105 处，分布在 56 个文件、10 库。抽取到的 90 处初始值中，86 处是方法名，3 处 `bind`，1 处 lambda。多选时要按名字转发，须给 `pub` 方法另造按名字的 `Callable`，成为方法值规则中仅此一处的例外。多选后使用工具按钮的频率从代码中看不出，所以先作为已知限制。
 - **续行缩进与测试框架**：真实代码里括号续行大多只缩进一层，而官方风格指南要求两层。由于 Petrichor 的类不能继承 `gdUnit4` 和 `GUT` 的 GDScript 基类，测试先留在 GDScript 中，通过 `pub` 成员驱动（v2 的 200 个仓库里有 23 个写了测试，全部使用这两者）。GDScript 本身没有内置测试运行器，Petrichor 的测试运行器同样留到第一版之后。
 
 ## 3. 考虑过但没有采用的方案

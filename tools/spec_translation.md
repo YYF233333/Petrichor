@@ -267,6 +267,10 @@ One Chinese term has one English term. A term from Godot or GDScript keeps its o
 | 创建位置 | creation site | |
 | 热重载 | hot reload | |
 | 重新运行 | run again | |
+| 占位实例 | placeholder instance | The engine's PlaceHolderScriptInstance. |
+| 真实例 | real instance | |
+| 工具按钮 | tool button | |
+| 重开 (a scene) | reopen | |
 
 ### Errors and coroutines
 

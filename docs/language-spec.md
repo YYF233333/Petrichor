@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob bd9caedb277d9387d27d0ccf4fe85d72bb17c64d. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 646456e9ec8838ac0bc87ec016a37c0ea973c56b. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -104,7 +104,7 @@ Besides the no-silent-differences rule, this language's own operations guarantee
 
 ### 2.3 Annotations
 
-- **[Open]** `@tool` and `@export_tool_button` make a script run in the editor. They belong to the first version, and their rules are not settled yet. Until they are settled, they are compile errors.
+- `@tool` makes the classes of a file run in the editor, and `@export_tool_button` shows a button in the Inspector. Their rules are in "Running in the editor".
 - `@warning_ignore` takes the snake_case names of this language's warnings and hints. Each hint has a name, as each warning does. A name that suppresses no diagnostic gives the hint `unused_ignore`. This includes GDScript warning names left over from migration.
 - New class-level annotations: `@parent(T)` and `@owner(T)`, for upward access. New member annotations: `@late` for members assigned later, and `@readonly` only for interface properties.
 - `pub` is written after the annotations and before `static`.
@@ -1050,6 +1050,19 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - It plugs into the engine's debugging interface (breakpoints, stepping, local variables, call stack).
 - **[Known limitation]** Free sites are kept only for the most recent frees. For an earlier free, the diagnostic states no site. Keeping all of them would make memory grow without end as the number of frees grows.
 
+### 12.6 Running in the editor
+
+- `@tool` at the start of a file makes the classes of the file, inner classes included, run in the editor. When a script is attached to an object in the editor, only the attached script counts. If it has `@tool`, a real instance is created, and the code of its base runs along with it even when the base lacks `@tool`. Otherwise a placeholder instance is created, which runs no code. A subclass does not inherit `@tool` from its base.
+- In the editor, static functions and instances created by `new()` run as usual, whether or not their class has `@tool`.
+- Reading or writing an `@export` member of a placeholder instance gives the value in the Inspector, and a value read is checked against the declared type. Calling a method of a placeholder instance or reading or writing its other members is a program error, whose diagnostic states that its script lacks `@tool` and so does not run in the editor.
+- A program error in the editor ends the call chain as "Program errors" describes. The error and its call stack go to the editor's output, and the editor keeps running without entering the debugger. Until the script is reloaded, the same error at the same place is recorded only once. `assert` is evaluated in the editor.
+- Static variables are initialized on first use, as in the game, whether or not their class has `@tool`. The whole editor process counts as one run, so switching or reopening scenes does not reset static variables.
+- When a script is saved in the editor, "Hot reload" applies, where running again means reopening the scene:
+  - when only function bodies change, the code is replaced directly and the state of instances stays as it is;
+  - when members, signatures, constants or the class structure change, existing instances become placeholder instances, the Inspector edits their stored values as usual, and the editor lists the scenes to reopen. Instances created afterwards and reopened scenes use the new version. Suspended coroutines of the old instances are cancelled silently, as when their owner is freed, and calling a method value or lambda created earlier is a program error;
+  - when the declarations or initializers of static variables or `_static_init` change, the static variables of the class start over and are initialized by the new code on next use. When only function bodies change, their current values stay.
+- `@export_tool_button(text, icon)` shows a button for the member in the Inspector, which calls the member's value without arguments when pressed. It can only be used in a file with `@tool`; elsewhere it is a compile error. The member's type is a function type callable without arguments, or `Callable`, which is checked when the button is pressed. It is not stored in the scene. **[Known limitation]** The button is disabled when several nodes are selected, because the engine can pass only a `Callable` by name on to each node, while a method value binds the method directly.
+
 ## 13. Toolchain
 
 ### 13.1 Analysis service
@@ -1081,7 +1094,6 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - The migration tool converts GDScript files to files of this language. The scope can be a file, a directory or the whole project. Paths that refer to a file in scenes, resources and project settings are changed along with it.
 - Migration makes only the changes allowed by the reversibility rule (such as adding `pub`, adding types, changing truthiness tests and adding `.detach()`), introducing no feature that GDScript lacks.
 - What needs judgment is left as a compile error, and a quick fix gives the options. What is not a compile error is listed in the migration report, such as by-name access with a non-literal name. When a class is migrated, the GDScript scripts in its inheritance tree are migrated with it. So are the GDScript files that make a class-level access to it that GDScript does not support (see "Cross-language calls and messages"). The migration report lists each of them with the reason.
-- **[Known limitation]** A file with `@tool` is not migrated, because the rules for running it in the editor are not settled. Scripts in the same inheritance tree are not migrated either, because cross-language inheritance is not supported. All of them are listed in the migration report.
 - The reverse conversion turns files of this language back into GDScript. It removes or replaces the reversible forms, and writes out the types that GDScript can express. A file that uses a feature GDScript lacks, or that has compile errors, is not converted; only the places are listed. When a class is converted back, the scripts in its inheritance tree are converted with it; when one of them is not converted, the whole tree stays.
 
 ## 14. First-version scope and open questions
@@ -1118,11 +1130,11 @@ The following features can be added compatibly after the first version:
   - `Task` handles for GDScript coroutines;
   - views of GDScript enums/inner classes/static variables, and static method calls;
   - checking GDScript code that accesses private signals by their rewritten names;
+  - tool buttons used with several nodes selected;
   - a built-in test runner that can run headless;
   - advanced refactorings, deep integration with profiling, documentation generation and generation of forwarding shells.
 
 ### 14.3 Open questions
 
 - When native code is generated: at run time, at export, or both.
-- The rules for `@tool` scripts running in the editor.
 - The rules for user-defined generics.

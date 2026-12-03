@@ -20,7 +20,10 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 - Mods end to end, as an internal feature that users are not told of: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1).
 - A note on the feasibility of native code: what a module must carry and which semantics cost much (architecture §7). No back end yet.
 - The headless service that stays between commands (Editor), after a probe of what the analysis lacks without `-e`.
-- `@tool`, the first of the designs to settle before the freeze (Open questions).
+- `@tool` as spec §12.6 settles it, and the migration takes `@tool` files and their trees (architecture §6.6's exclusion goes).
+  - Gather into one check the about ten branches on `Engine::is_editor_hint()` that mean no code runs in the editor.
+  - `PetScript::set_image` swaps every instance's image without comparing declarations. A structural change must turn the instances into placeholders instead, or a changed layout corrupts memory.
+  - On a placeholder the runtime now says "The receiver is not a Petrichor instance." (`src/runtime/vm.cpp:1403, 1807`). The error must name the script and say it lacks `@tool`.
 
 ## Language
 
@@ -185,7 +188,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 ## Tests
 
 - Migrate one or two popular open-source games with the migration tool as real-code tests. Keep `thirdparty/ring` as a real-code test.
-  - Take games without `@tool` first. Until 0.4 a file with `@tool` and its inheritance tree stay GDScript (spec §13.4).
+  - Take games without `@tool` first. Until 0.4 a file with `@tool` and its inheritance tree stay GDScript (architecture §6.6).
   - deck_builder_tutorial runs as the `deck` group, and the FPS kit and Ring as `fps` and `ring`, each the tool's output finished by hand. They are the games of 0.3. Next is tanks-of-freedom-ii, from 0.4 on and gating no release. Finishing it rewrites its `Dictionary` data layer to structs, a change of paradigm that the tool does not make: about 1,000 to 1,400 places are left at `4c34d25`. Until then the tool-migration survey measures what the tool leaves in it.
   - Such trees hold 44% of godot-open-rpg's scripts, and 6% of the scripts of corpus v1's games ([corpus-counts](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)).
 - Follow Godot 4.8's release at once, as the 0.1 release notes promise: move the engine facts to its commit, checking its changes one by one (`git diff -L` over their ranges isolates the citations that moved). CI runs the suites on rc1 since `be35306`, and they pass.
@@ -327,9 +330,6 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 - Design questions from the third coverage rerun, which the spec leaves open:
   - engine classes as values, as gdUnit4 passes `[InputEventMouseButton, …]` (0.7% of the files; spec §2.6). They would also let `is_instance_of(v, T)` take a native class held in a variable. Decide them before 0.9, with the type patterns of `match` (spec §14.2). An identifier is a value pattern (spec §5.6), so a class that is a value takes the spelling of a type pattern;
   - `Array[T](a)` as a typed copy, which the corpus does not use.
-- For 0.4: the rules of `@tool` in the editor, with their implementation (spec §2.3, §14.3; architecture §5, 0.9). They cover keeping edited state across declaration changes via entry checks, and folding repeated per-frame errors.
-  - When the work starts, gather into one check the about ten branches on `Engine::is_editor_hint()` that mean no code runs in the editor.
-  - `PetScript::set_image` swaps every instance's image without comparing declarations. Under `@tool` a changed layout would then corrupt memory, so it must compare them first.
 - Before 0.9: how `NaN` behaves in containers, which GDScript handles inconsistently (spec §5.2, engine facts). NaN rarely stands for a legal state in game logic. Candidates:
   - forbid `NaN` from entering containers;
   - warn wherever a `NaN` is detected.
@@ -342,7 +342,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 - While 0.8 waits for outside projects, before 0.9: user-defined generics, with their implementation (spec §3.10, §14.3, design-notes §1.1; architecture §5, step 12). Their definitions stay in their own modules (architecture §6.1).
 - Tuples as a feature of their own, and whether `await Task.all([...])` then returns the results of its tasks (spec §9.5, §14.2). No real code asks for them yet.
   - Before them, `AWAIT_TASK` and `AWAIT_SIGNAL` must carry the type of their result, as other instructions with a result do. Now the VM searches the frame's slots on each resume.
-- A file that stays in GDScript, as one with `@tool`, keeps the files it accesses at class level in GDScript, with their trees (architecture §6.6). Should the migration instead take them, and report the GDScript file that then breaks?
+- A file that stays in GDScript keeps the files it accesses at class level in GDScript, with their trees (architecture §6.6). Should the migration instead take them, and report the GDScript file that then breaks?
 - GDScript cannot call this language's static methods or use its enums in types (spec §11.3). The migration takes the files that do so along with the class (spec §13.4).
   - The proper fix is upstream: [godot#118595](https://github.com/godotengine/godot/pull/118595) for static methods has waited for review since July. Enums in types need a change of their own.
   - Engines older than the fix keep the restriction, back to 4.4 (architecture §6.3).
