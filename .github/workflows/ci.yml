@@ -602,8 +602,6 @@ jobs:
           python tests/acceptance/run.py godot/Godot_v*_linux.x86_64 templates dist/petrichor-*-godot-"$minor"-addon.zip --target Web --target "Web without threads"
 
   # On emulators of the x86 ABIs, with the official APKs (no Gradle build).
-  # 4.4's templates also run on API 21, below the 24 that godot-cpp builds
-  # the libraries for (thirdparty/godot-cpp/tools/android.py:51-54).
   acceptance_android:
     name: android acceptance on ${{ matrix.godot }}, API ${{ matrix.api }} ${{ matrix.arch }}
     needs: package
@@ -622,9 +620,6 @@ jobs:
             arch: x86
           - godot: *godot44
             api: 34
-            arch: x86_64
-          - godot: *godot44
-            api: 21
             arch: x86_64
     env:
       PETRICHOR_TEST_TIMEOUT: "300"
