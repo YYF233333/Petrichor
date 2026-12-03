@@ -72,13 +72,14 @@ jobs:
           echo "commit=$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
           echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
 
-      # godot-cpp is most of a build and changes only with the submodule and the
-      # engine version built for, and with the runner image's compiler or
-      # emscripten, whose objects SCons does not reuse.
+      # godot-cpp is most of a build and changes only with the submodule, the
+      # engine version built for and the build's arguments, and with the
+      # runner image's compiler or emscripten, whose objects SCons does not
+      # reuse. A cache is never saved again under the same key.
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: scons-${{ matrix.platform }}-${{ matrix.target }}${{ matrix.api && format('-{0}', matrix.api) || '' }}${{ matrix.platform == 'web' && format('-{0}', matrix.emscripten) || '' }}-${{ steps.godot_cpp.outputs.commit }}-${{ steps.godot_cpp.outputs.image }}
+          key: scons-${{ matrix.platform }}-${{ matrix.target }}${{ matrix.api && format('-{0}', matrix.api) || '' }}${{ matrix.platform == 'web' && format('-{0}', matrix.emscripten) || '' }}${{ matrix.scons_args && format('-{0}', matrix.scons_args) || '' }}-${{ steps.godot_cpp.outputs.commit }}-${{ steps.godot_cpp.outputs.image }}
 
       # Each of a platform's variants in turn.
       - name: Build the library
