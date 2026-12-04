@@ -274,14 +274,37 @@ addons/petrichor/pet migrate objects/enemy.gd ui   # 只迁移这些文件和目
 
 ## 从源码构建
 
-从源码构建需要 C++17 工具链和 SCons，克隆仓库后依次执行：
+构建需要 Python 3、SCons 和 C++17 工具链（Windows 上用 MSVC）。克隆仓库并取得子模块后构建：
 
 ```sh
+git clone https://github.com/YYF233333/Petrichor.git
+cd Petrichor
 git submodule update --init
 scons
 ```
 
-完整的本地环境配置、测试运行、导出库构建与开发踩坑，见[开发说明](development.md)。
+首次构建会顺带编译 godot-cpp，需要几分钟。产物是编辑器扩展库和 `pet` 工具，在 `tests/engine/project/bin/` 下。再次构建前，先关掉已加载这个库的 Godot 编辑器：Godot 不能重新加载扩展，Windows 上也无法覆盖正在使用的库。
+
+构建选项用 `scons -h` 查看。其中 `target=template_debug` 和 `target=template_release` 构建导出游戏用的库，`api_version=4.4`（或 `4.5`、`4.6`）为旧版 Godot 构建，产物在 `build/godot-<版本>/bin/`。
+
+运行测试：
+
+```sh
+scons compiler_tests
+tests/compiler/bin/compiler_tests
+python tests/engine/run.py <Godot 4.7 编辑器的路径> [分组...]
+```
+
+编译器测试不需要 Godot。引擎测试用你给的编辑器无界面运行测试项目，分组和可用的其他版本写在 `tests/engine/run.py` 开头。
+
+第一次提交前，打开每次提交时运行的检查：
+
+```sh
+pip install pre-commit
+git config core.hooksPath tools/hooks
+```
+
+它们会格式化代码，并检查提交信息、文档和测试拦不住的几类 C++ 错误。CI 也运行同一套检查。
 
 ## 下一步
 

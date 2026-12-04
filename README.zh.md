@@ -160,7 +160,6 @@ Petrichor 处于 0.x 预览阶段（自首个公开版 0.1 起），目标是在
 - [实现架构](docs/architecture.md)：编译器、虚拟机实现、性能基准与推进路线
 - [设计说明](docs/design-notes.md)：规则背后的取舍、语料计数与被否决的方案
 - [引擎事实](docs/engine-facts.md)：所依赖的引擎行为及源码出处
-- [开发说明](docs/development.md)：面向源码贡献者的构建、测试与调试说明
 - [语料调查](https://github.com/YYF233333/petrichor-corpus)：覆盖语料 v1（20 个 Godot 4 项目）与 v2（200 个项目），附复现脚本与规则依据索引
 
 面向用户的 README 与上手指南维护中英双语。语言规范的英文版由中文版生成，两版有出入时以中文版为准。其余设计与实现文档以中文维护。

@@ -272,14 +272,37 @@ Before writing, the tool parses each converted file again and compares it with t
 
 ## Building from Source
 
-Building from source requires a C++17 toolchain and SCons:
+Building needs Python 3, SCons and a C++17 toolchain (MSVC on Windows). Clone the repository with its submodule, then build:
 
 ```sh
+git clone https://github.com/YYF233333/Petrichor.git
+cd Petrichor
 git submodule update --init
 scons
 ```
 
-See the [development notes](development.md) (Chinese) for build options, test commands, benchmarks, debugging tips, and known pitfalls.
+The first build also compiles godot-cpp and takes a few minutes. It writes the editor library and the `pet` tool to `tests/engine/project/bin/`. Close any Godot editor that has loaded the library before you build again: Godot cannot reload an extension, and on Windows the build cannot replace a library in use.
+
+`scons -h` lists the build options. Among them, `target=template_debug` and `target=template_release` build the libraries for exported games, and `api_version=4.4` (or `4.5`, `4.6`) builds for an older Godot into `build/godot-<version>/bin/`.
+
+To run the tests:
+
+```sh
+scons compiler_tests
+tests/compiler/bin/compiler_tests
+python tests/engine/run.py <path to a Godot 4.7 editor> [group...]
+```
+
+The compiler tests run without Godot. The engine tests run a test project headless with the editor you pass; the top of `tests/engine/run.py` lists the groups and the other editors it accepts.
+
+Before your first commit, turn on the checks that run at each commit:
+
+```sh
+pip install pre-commit
+git config core.hooksPath tools/hooks
+```
+
+They format the code and check the commit message, the documentation and a few C++ mistakes that tests do not catch. CI runs the same checks.
 
 ## Next Steps
 

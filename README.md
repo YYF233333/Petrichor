@@ -155,7 +155,6 @@ The maintainer is responsible for fixing whatever breaks. At present, the reposi
 - [Architecture](docs/architecture.md): implementation overview, benchmarks, and roadmap
 - [Design notes](docs/design-notes.md): the trade-offs behind the rules, corpus counts, and rejected alternatives
 - [Engine facts](docs/engine-facts.md): relied-on engine behaviors with source citations
-- [Development notes](docs/development.md): pitfalls in building, testing, and debugging
 - [Corpus surveys](https://github.com/YYF233333/petrichor-corpus): surveys across corpus v1 (20 Godot 4 projects) and v2 (200 projects), with reproduction scripts and a rule-to-evidence index
 
 User-facing guides (`README` and `Getting Started`) are maintained in both English and Chinese. The English [language specification](docs/language-spec.md) is generated from the Chinese version, which prevails wherever they differ. Other design and implementation documents under `docs/` are maintained in Chinese.
