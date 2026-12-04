@@ -114,6 +114,10 @@ ConstPtr converted(const ConstPtr &p_value, const Type &p_to);
 // loads.
 bool loads(const ConstValue &p_value);
 
+// Why the compiler does not know a value that it must (spec §4.5), when a
+// function of the engine in it is: a sentence to add to the error, or empty.
+std::string why_unknown(const ConstValue *p_value);
+
 // A value of an enum (spec §3.7), an int typed as the enum, and its name as a
 // value: a Dictionary of the names and the values.
 ConstPtr enum_constant(int64_t p_value, const Type &p_enum);

@@ -197,7 +197,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 - The `lsp` group on Windows once timed out (run 46155562473, first attempt): its helper `tests/engine/lsp/addons/lsp_hold/plugin.gd` read `res://probe` as empty, though `hold()` replaces the file whole, and loaded `res://`. A rerun passed. The log shows no failed open, so the cause is unknown.
 - `benchmarks/large.py` holds only the three counts under their budgets. A scan that misses files lowers them, and the run passes and asks for a lower budget. It should also match the summary line's 1000 scripts and 300 scenes, with the pattern `benchmarks/run.py` has.
 - `cancel()` on a task that has ended (spec §9.3). No test runs it.
-- Before supporting engines other than 4.7, an engine test that constant folding agrees with the engine. The compiler folds about 15 groups of math functions with its own copies, as `posmod`, `wrapi`, `snapped` and `step_decimals` (`src/compiler/constant.cpp`). The test compares each as a constant and in a function body.
 - On macOS, the README's quarantine step has never run. The x86_64 half of the libraries runs only under Rosetta, on Godot 4.8, and only the `game` and `language` groups: all of them took ten minutes of CI's fifteen.
   - CI can mark the unpacked package with `xattr -w com.apple.quarantine`, run the README's step and load the library.
   - That checks the step, but not that Gatekeeper refuses without it, if the runners do not enforce it.
@@ -336,7 +335,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 - Before 0.9: whether a container that holds itself is a program error as a `Dictionary` key (spec §3.8). The engine stops hashing it at a depth of 100 with an error. One that holds itself twice takes about 2^100 steps, in GDScript too (`core/variant/array.cpp:195-208`, `ed1daf0`).
 - Integer edge cases that spec §4.5 leaves open, found while fixing the crashes of `d3f5f791`:
   - whether `snappedi()` in a constant needs its step known. A step computed at class load can make the result overflow, as in `snappedi(9.0e18, Vector2i(1, 1).x * 4611686018427387904)`. Then the load fails, which the table says cannot happen;
-  - `snapped()` of two ints in a function gives `INT64_MIN` near 2^63 without an error, where a constant is a compile error;
+  - `snapped()` of two ints gives `INT64_MIN` near 2^63 without an error, in a constant as in a function;
   - an integer vector divided by an int outside 32 bits divides by the int cut to 32 bits, as in GDScript: `v / 4294967297` divides by 1. Should that be an error?
 - Whether a nesting depth limit is a compile error. Very deep code overflows the compiler's stack and crashes the editor. On Windows' 8 MB main thread that takes 3,000 levels of `[[…]]`, or about 2,000–4,000 `elif` branches or operands of one chain. Corpus v2's longest `elif` chain has 77 branches. Decide when compiling runs on a thread with a small stack, or when someone hits the limit.
 - The long-term boundary of compatibility with GDScript and Godot: which agreements are promises and which merely hold today. How semantics may change is settled (architecture §5, 0.9).
