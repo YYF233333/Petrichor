@@ -11,7 +11,6 @@
 #include "adapter/editor/script_compiler.h"
 
 #include <godot_cpp/classes/engine.hpp>
-#include <godot_cpp/classes/resource_loader.hpp>
 
 #include <map>
 #endif
@@ -369,7 +368,7 @@ Dictionary PetLanguage::_lookup_code(const String &p_code, const String &p_symbo
 	result["experimental_message"] = to_godot(found->comment.experimental.value_or(std::string()));
 	if (!found->path.empty()) {
 		const String path = to_godot(found->path);
-		result["script"] = ResourceLoader::get_singleton()->load(path, "Script");
+		result["script"] = load_resource(path);
 		result["script_path"] = path;
 		result["location"] = found->line;
 	}
