@@ -287,7 +287,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
     - For an int, the copy writes 8 bytes of `_data`, and the move reads all 16 (`core/variant/variant.cpp:1148-1150`, `core/variant/variant.h:853-861`, `ed1daf0`).
     - GDScript spends 54% of a loop writing `Array[int]` elements stalled there. `push_back()` has the same shape (`core/variant/array.cpp:282-287`, `ed1daf0`).
     - A candidate fix: `reference()` copies the whole `_data` for types that need no deinit.
-  - Each patch needs a benchmark that shows its gain. `docs/development.md` describes the profiling.
+  - Each patch needs a benchmark that shows its gain. The docstring of `benchmarks/run.py` describes the profiling.
 - Godot: a script's `_get` and `_set` take engine property names in GDScript's `.` access, not in calls of their methods. On 4.7.2, `label.text = s` goes to a `_set` that takes `text`, and `label.set_text(s)` does not. Object's docs say these methods are not called for built-in properties (engine facts). The owner may report it as an issue, or contribute a PR that makes the docs and the behavior agree.
   - [#99828](https://github.com/godotengine/godot/issues/99828) is about a script's own properties, which these methods do not see. It likely led to the note in the docs.
 - Godot: in the official Windows builds, each read of a `thread_local` goes through GCC's emulated TLS. The owner may report it as an issue.

@@ -642,7 +642,9 @@ bool deserialize(const uint8_t *p_data, size_t p_size, Module &r_module, std::st
 // crafted to lie about them.
 bool verify(const Module &p_module, std::string &r_error);
 
-// A readable listing, for tests and debugging.
+// A readable listing, for tests and debugging. A real script uses engine
+// classes that FakeEngine mostly lacks; list it from the file the editor
+// compiled, deserializing .godot/petrichor/<path>.petc in a temporary doctest.
 std::string disassemble(const Module &p_module, const Function &p_function);
 
 } // namespace petrichor::bytecode

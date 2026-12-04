@@ -557,6 +557,10 @@ thirdparty/deck_builder_tutorial/  git 子模块：corpus v1 所用提交的 dec
 | 启动与编译 | repeat | 3075.4 | 3068.1 |
 | 启动与编译 | edit | 2954.0 | 3179.8 |
 
+热路径不用 godot-cpp 里代价高的便捷接口。`StringName::is_empty()` 和 `Object::get_instance_id()` 各是一次引擎调用。`ObjectDB::get_instance()` 和 `Variant` 转 `Object *` 都要查找或新建包装对象，并持有对象锁（`thirdparty/godot-cpp/include/godot_cpp/core/object.hpp:110-116`）。只要引擎的原始指针或实例 ID 时，改用 `object_pointer()`、`object_id_of()` 或 `object_get_instance_from_id()`。`CallableCustom` 默认的 `is_valid()` 也经过包装对象，所以本库的 Callable 都覆盖它。`Callable::get_custom()` 带一次 `dynamic_cast`（`thirdparty/godot-cpp/src/variant/callable_custom.cpp:122-125`）。
+
+godot-cpp 移动 `Variant` 时跨编译单元整块交换字节（`thirdparty/godot-cpp/src/variant/variant.cpp:90-92`）。刚按字段写好的 `Variant` 随即被移动，读取就会因存储转发失败而停顿。所以热路径按值返回 `Variant` 时写成 `if`/`return`，让复制消除生效；返回具名 `Variant` 的函数只留一个 `return`，NRVO 才会触发。
+
 ## 5. 推进顺序
 
 1. **引擎接入**：不含语言实现，让 `.pet` 脚本能挂到节点上，在编辑器中和导出后都能运行。已完成。

@@ -9,8 +9,9 @@ Usage:
 The editor and the export templates are the official ones of a Godot version
 that the addon is for, and for the demo, of the engine of its build. The
 templates directory holds the templates of the platforms exported to, as the
-official .tpz has them in templates/. The zips are those tools/package.py
-writes. Each engine run has the limit PETRICHOR_TEST_TIMEOUT, in seconds, 60
+official .tpz, a zip, has them in templates/. The test names them in the
+presets' custom_template, and leaves the editor's data directory alone. The
+zips are those tools/package.py writes. Each engine run has the limit PETRICHOR_TEST_TIMEOUT, in seconds, 60
 by default.
 
 A target is a preset of the project's export_presets.cfg for another
