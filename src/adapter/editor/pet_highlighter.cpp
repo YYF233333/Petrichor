@@ -149,16 +149,14 @@ void PetHighlighter::highlight() const {
 			color = global_function;
 		} else if (word) {
 			const auto found = names.find(token.text);
-			color = found != names.end() ? found->second : call ? function
-																: text;
+			color = found != names.end() ? found->second : (call ? function : text);
 		}
 		spans.push_back({ token.offset, token.end(), color });
 	}
 	for (const compiler::Token &trivia : file->trivia) {
 		const bool is_comment = trivia.kind == TokenKind::Comment;
 		const bool doc = is_comment && file->text.compare(trivia.offset, 2, "##") == 0;
-		spans.push_back({ trivia.offset, trivia.end(), doc ? doc_comment : is_comment ? comment
-																					  : symbol });
+		spans.push_back({ trivia.offset, trivia.end(), doc ? doc_comment : (is_comment ? comment : symbol) });
 	}
 	std::sort(spans.begin(), spans.end(), [](const Span &p_a, const Span &p_b) { return p_a.begin < p_b.begin; });
 	line_colors.assign(size_t(lines.size()), {});

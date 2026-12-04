@@ -995,7 +995,7 @@ std::optional<compiler::ForeignClass> SceneIndex::foreign_class(const std::strin
 		}
 		return result;
 	}
-	const Ref<Script> script = ResourceLoader::get_singleton()->load(path, "Script");
+	const Ref<Script> script = load_resource(path);
 	if (script.is_null()) {
 		return std::nullopt;
 	}

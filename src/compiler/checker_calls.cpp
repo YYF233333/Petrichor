@@ -354,8 +354,7 @@ Checker::NamedMember Checker::named_member(const Type &p_class, builtin::MemberN
 				}
 			}
 		}
-		for (const EngineMethod &method : p_kind == Kind::Method ? foreign->methods : p_kind == Kind::Signal ? foreign->signals
-																											 : std::vector<EngineMethod>()) {
+		for (const EngineMethod &method : p_kind == Kind::Method ? foreign->methods : (p_kind == Kind::Signal ? foreign->signals : std::vector<EngineMethod>())) {
 			if (method.name == p_name) {
 				from_engine(method, foreign_id(method.owner, p_name));
 				return out;
@@ -426,8 +425,7 @@ std::optional<Checker::NamedMember> Checker::literal_member(Expr &r_call, const 
 		return std::nullopt;
 	}
 	const NamedMember member = named_member(object, p_named.kind, name);
-	const char *kind = p_named.kind == Kind::Method ? "method" : p_named.kind == Kind::Property ? "property"
-																								: "signal";
+	const char *kind = p_named.kind == Kind::Method ? "method" : (p_named.kind == Kind::Property ? "property" : "signal");
 	if (!member.found && !p_named.query) {
 		error(literal.range, object.to_string() + " has no " + kind + " \"" + name + "\".");
 		return std::nullopt;
@@ -436,8 +434,7 @@ std::optional<Checker::NamedMember> Checker::literal_member(Expr &r_call, const 
 		return unresolved();
 	}
 	if (member.hidden) {
-		const std::string advice = p_named.kind == Kind::Method ? "pass the method itself, as " + name : p_named.kind == Kind::Signal ? "use the signal itself, as " + name
-																																	  : "make it pub";
+		const std::string advice = p_named.kind == Kind::Method ? "pass the method itself, as " + name : (p_named.kind == Kind::Signal ? "use the signal itself, as " + name : "make it pub");
 		error(literal.range, "\"" + name + (p_named.kind == Kind::Method ? "()" : "") + "\" is not pub, so the engine cannot find it by name; " + advice + ".");
 		// The method value or the signal itself, where the call has a shape
 		// whose rewrite is known; otherwise pub.

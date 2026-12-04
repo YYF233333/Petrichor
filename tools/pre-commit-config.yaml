@@ -1,3 +1,5 @@
+# Of Godot's own pre-commit checks, ruff, mypy, codespell, clang-tidy and the
+# checks of license headers, header guards and includes are not taken.
 exclude: ^thirdparty/
 default_stages: [pre-commit]
 
@@ -32,10 +34,10 @@ repos:
         entry: python tools/check_doc_style.py
         files: \.md$
 
-      - id: diagnostic-text
-        name: diagnostic text
+      - id: cpp
+        name: cpp
         language: python
-        entry: python tools/check_diagnostics.py
+        entry: python tools/check_cpp.py
         files: ^src/.*\.(cpp|h)$
 
       - id: commit-msg

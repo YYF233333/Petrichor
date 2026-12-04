@@ -281,8 +281,7 @@ bool holds(const std::string &p_text, const Section &p_section, const StoredName
 	// A string, or a bare token such as an id of format 2; "" for none.
 	const auto field = [&](const char *p_field) {
 		const Value *value = field_value(p_section, p_field);
-		return !value ? std::string() : value->kind == Value::Kind::String ? Reader::decode(p_text, *value)
-																		   : p_text.substr(value->begin, value->end - value->begin);
+		return !value ? std::string() : (value->kind == Value::Kind::String ? Reader::decode(p_text, *value) : p_text.substr(value->begin, value->end - value->begin));
 	};
 	// The engine writes the ends of a connection simplified, as the scene
 	// index reads them (scene/resources/resource_format_text.cpp:2107-2108;
@@ -296,8 +295,8 @@ bool holds(const std::string &p_text, const Section &p_section, const StoredName
 	}
 	if (p_name.node) {
 		const std::string parent = field("parent");
-		return p_section.tag == "node" && (parent.empty() ? std::string(".") : parent == "." ? field("name")
-																							 : parent + "/" + field("name")) == p_name.section;
+		const std::string path = parent.empty() ? std::string(".") : (parent == "." ? field("name") : parent + "/" + field("name"));
+		return p_section.tag == "node" && path == p_name.section;
 	}
 	return p_name.section.empty() ? p_section.tag == "resource" : p_section.tag == "sub_resource" && field("id") == p_name.section;
 }
@@ -328,8 +327,7 @@ bool StoredName::operator<(const StoredName &p_other) const {
 }
 
 std::string StoredName::shown() const {
-	const std::string owner = node ? (section == "." ? "the root" : "the node " + section) : section.empty() ? "the resource"
-																											 : "the resource " + section;
+	const std::string owner = node ? (section == "." ? "the root" : "the node " + section) : (section.empty() ? "the resource" : "the resource " + section);
 	switch (kind) {
 		case Kind::Key:
 		case Kind::Stale:

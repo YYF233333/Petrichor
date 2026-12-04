@@ -199,7 +199,8 @@ TEST_CASE("what lowering has no code for is an internal error, not wrong code") 
 		cls.all_functions.push_back(&function);
 	}
 	compiler::lower(cls, false, errors);
-	REQUIRE(errors.size() == 2);
+	// The name assigned to is no place, and self has no type.
+	REQUIRE(errors.size() == 3);
 	CHECK(cls.source->position(errors[0].begin).line == 4);
 	CHECK(errors[0].message.find("Internal compiler error") == 0);
 	CHECK(cls.source->position(errors[1].begin).line == 5);

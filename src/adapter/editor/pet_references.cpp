@@ -236,11 +236,11 @@ void PetReferences::go(size_t p_index) {
 	const String property = to_godot(reference.property);
 	const String extension = file.get_extension().to_lower();
 	if (extension == "pet" || extension == "gd" || extension == "cs") {
-		editor->edit_script(ResourceLoader::get_singleton()->load(file), each.line, each.column);
+		editor->edit_script(load_resource(file), each.line, each.column);
 		return;
 	}
 	if (extension != "tscn" && extension != "scn") {
-		editor->inspect_object(ResourceLoader::get_singleton()->load(file).ptr(), property);
+		editor->inspect_object(load_resource(file), property);
 		return;
 	}
 	editor->open_scene_from_path(file);
