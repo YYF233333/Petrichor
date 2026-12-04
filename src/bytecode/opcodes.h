@@ -74,6 +74,7 @@ namespace petrichor::bytecode {
 	X(MUL_INT, "dAB", "iii") \
 	X(DIV_INT, "dAB", "iii") \
 	X(MOD_INT, "dAB", "iii") \
+	X(POSMOD_INT, "dAB", "iii") /* int_posmod(); a divisor 0 is a program error, as for MOD_INT (spec §4.5) */ \
 	X(NEG_INT, "dA", "ii") \
 	X(AND_INT, "dAB", "iii") \
 	X(OR_INT, "dAB", "iii") \
@@ -108,6 +109,7 @@ namespace petrichor::bytecode {
 	X(NE_STRING, "dAB", "bss") \
 	X(NOT, "dA", "bb") \
 	X(EVALUATE, "IDAB", "R") /* operator, dst, left, right (NO_SLOT: unary) */ \
+	X(DIVIDE_VECTOR, "IdAB", "R") /* operator (/ or % of an integer vector by one of its type or an int), dst, left, right: as EVALUATE, but a divisor's component 0 in 32 bits is a program error and the minimum divided by -1 wraps, as for DIV_INT (spec §8.1) */ \
 	X(GET_FIELD, "IdA", "E") /* field, dst, base */ \
 	X(SET_FIELD, "IAB", "E") /* field, base, value */ \
 	X(GET_PROPERTY, "IDA", "P") /* property, dst, object (NO_SLOT: self) */ \
@@ -269,6 +271,17 @@ inline int64_t int_wrapi(int64_t p_value, int64_t p_min, int64_t p_max) {
 	const uint64_t rem = (p_value >= p_min ? uint64_t(p_value) - uint64_t(p_min) : uint64_t(p_min) - uint64_t(p_value)) % span;
 	const uint64_t step = (up == (p_value >= p_min) || rem == 0) ? rem : span - rem;
 	return int64_t(up ? uint64_t(p_min) + step : uint64_t(p_min) - step);
+}
+
+// posmod() of ints, as the compiler folds it and POSMOD_INT computes it, for
+// a divisor that is not 0: the engine's (core/math/math_funcs.h:312-319;
+// ed1daf0), but the minimum int with -1 gives 0 where the engine's traps.
+inline int64_t int_posmod(int64_t p_value, int64_t p_divisor) {
+	if (p_divisor == -1) {
+		return 0;
+	}
+	const int64_t value = p_value % p_divisor;
+	return (value < 0 && p_divisor > 0) || (value > 0 && p_divisor < 0) ? value + p_divisor : value;
 }
 
 // As the engine API names it: "int8", "uint32", "char32"…

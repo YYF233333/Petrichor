@@ -289,3 +289,16 @@ pub func and_then_none(o: int?) -> int?:
 		if x > 5:
 			return None
 		return x + 1)
+
+# Spec §4.5, §8.1: integer vectors and posmod() divide as ints do, where the
+# engine traps.
+pub const WRAPPED = Vector2i(-2147483648, 7) / -1
+
+pub func divided(v: Vector2i, by: Vector2i) -> Vector2i:
+	return v / by
+
+pub func remainder(v: Vector3i, by: int) -> Vector3i:
+	return v % by
+
+pub func positive_modulo(x: int, by: int) -> int:
+	return posmod(x, by)

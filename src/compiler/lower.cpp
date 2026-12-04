@@ -783,12 +783,16 @@ class Lowerer : FunctionState {
 				add(i);
 				break;
 			case Kind::Utility:
+				if (checks_utility(p_value.text)) {
+					checked_utility(p_value.text, items, i.dst);
+					break;
+				}
 				i.op = Op::CALL_UTILITY;
 				i.imm = utility(p_value.text, p_value.hash, false, p_value.returns, p_value.type, items.size(), p_value.params);
 				add(i);
 				break;
 			case Kind::Operator:
-				instr(Op::EVALUATE, i.dst, items[0], right, operator_call(uint8_t(p_value.index), reg_type(items[0]), right == NO_REG ? ValueType::Void : reg_type(right), reg_type(i.dst)));
+				evaluate(uint8_t(p_value.index), i.dst, items[0], right);
 				break;
 			case Kind::Field:
 				instr(Op::GET_FIELD, i.dst, items[0], NO_REG, field(reg_type(items[0]), p_value.text, reg_type(i.dst)));
@@ -1133,6 +1137,26 @@ class Lowerer : FunctionState {
 		return intern(module.operators, bytecode::OperatorCall{ p_op, p_left, p_right, p_result }, [](const auto &a, const auto &b) {
 			return a.op == b.op && a.left == b.left && a.right == b.right && a.result == b.result;
 		});
+	}
+
+	// The engine's binary operator; / and % of an integer vector check the
+	// divisor as ints do (DIVIDE_VECTOR).
+	void evaluate(uint8_t p_op, uint32_t p_dst, uint32_t p_left, uint32_t p_right) {
+		const ValueType left = reg_type(p_left);
+		const ValueType right = p_right == NO_REG ? ValueType::Void : reg_type(p_right);
+		const bool integer_vector = left == ValueType::Vector2i || left == ValueType::Vector3i || left == ValueType::Vector4i;
+		const bool divides = (p_op == OP_DIVIDE || p_op == OP_MODULE) && integer_vector && (right == ValueType::Int || right == left);
+		instr(divides ? Op::DIVIDE_VECTOR : Op::EVALUATE, p_dst, p_left, p_right, operator_call(p_op, left, right, reg_type(p_dst)));
+	}
+
+	static bool checks_utility(const std::string &p_name) {
+		return p_name == "posmod";
+	}
+
+	// posmod() checks its divisor as % does (spec §4.5), where the engine's
+	// prints an error or traps (core/math/math_funcs.h:312-319; ed1daf0).
+	void checked_utility(const std::string &p_name, const std::vector<uint32_t> &p_args, uint32_t p_dst) {
+		instr(Op::POSMOD_INT, p_dst, p_args[0], p_args[1]);
 	}
 
 	uint32_t field(ValueType p_base, const std::string &p_name, ValueType p_type) {
@@ -1681,7 +1705,7 @@ class Lowerer : FunctionState {
 				return internal_error("no engine operator for this binary operator");
 			}
 			const uint32_t result = temp(p_result);
-			instr(Op::EVALUATE, result, p_left, p_right, operator_call(op, left_type, right_type, value_type(p_result)));
+			evaluate(op, result, p_left, p_right);
 			return result;
 		}
 		ValueType operand = left_type;
@@ -2031,6 +2055,10 @@ class Lowerer : FunctionState {
 				break;
 			}
 			case Target::Utility:
+				if (checks_utility(p_call.text)) {
+					checked_utility(p_call.text, i.args, i.dst);
+					return i.dst;
+				}
 				i.op = Op::CALL_UTILITY;
 				i.imm = utility(p_call.text, p_call.hash, p_call.is_vararg, p_call.engine_return, p_call.type, p_call.args.size(), p_call.param_types);
 				break;

@@ -143,14 +143,17 @@ bool is_integer_vector(const Type &p_type) {
 	return name == "Vector2i" || name == "Vector3i" || name == "Vector4i";
 }
 
-// Whether a divisor is known not to be zero, every component of a vector.
-bool known_nonzero(const ConstValue &p_divisor) {
+// Whether a divisor is known not to be zero, every component of a vector. An
+// integer vector's components, and an int that divides one, are cut to 32
+// bits (core/variant/variant_construct.cpp:92, variant_op.cpp:364, 400;
+// core/math/vector2i.h:160, 205-206, 218-219; ed1daf0).
+bool known_nonzero(const ConstValue &p_divisor, bool p_of_vector) {
 	if (p_divisor.kind == Kind::Int) {
-		return p_divisor.i != 0;
+		return p_of_vector ? int32_t(p_divisor.i) != 0 : p_divisor.i != 0;
 	}
 	if (p_divisor.kind == Kind::Construct && is_integer_vector(p_divisor.type) && !p_divisor.items.empty()) {
 		for (const ConstPtr &component : p_divisor.items) {
-			if (component->kind != Kind::Int || component->i == 0) {
+			if (component->kind != Kind::Int || int32_t(component->i) == 0) {
 				return false;
 			}
 		}
@@ -307,10 +310,10 @@ ConstPtr fold_binary(Expr &r_expr) {
 	if (r_expr.op == TokenKind::Star && ((left_name == "Quaternion" && right_name == "Vector3") || (left_name == "Vector3" && right_name == "Quaternion"))) {
 		return fail(r_expr, "Quaternion times a vector checks the value in debug builds, so constant expressions cannot use it.");
 	}
-	if ((r_expr.op == TokenKind::Slash || r_expr.op == TokenKind::Percent) && is_integer_vector(left->type) && !known_nonzero(*right)) {
+	if ((r_expr.op == TokenKind::Slash || r_expr.op == TokenKind::Percent) && is_integer_vector(left->type) && !known_nonzero(*right, true)) {
 		return fail(r_expr, "The divisor of an integer vector must be known at compile time and not zero.");
 	}
-	if ((r_expr.op == TokenKind::Slash || r_expr.op == TokenKind::Percent) && left->type.kind == TypeKind::Int && right->type.kind == TypeKind::Int && !known_nonzero(*right)) {
+	if ((r_expr.op == TokenKind::Slash || r_expr.op == TokenKind::Percent) && left->type.kind == TypeKind::Int && right->type.kind == TypeKind::Int && !known_nonzero(*right, false)) {
 		return fail(r_expr, "The divisor of an int must be known at compile time.");
 	}
 	if ((r_expr.op == TokenKind::ShiftLeft || r_expr.op == TokenKind::ShiftRight)) {
@@ -554,17 +557,7 @@ ConstPtr fold_known_math(Expr &r_expr, const std::vector<ConstPtr> &p_args) {
 		return int_value(bytecode::int_wrapi(i(0), i(1), i(2)));
 	}
 	if (name == "posmod" && ints) {
-		if (i(1) == 0) {
-			return fail(r_expr, "Modulo by zero.");
-		}
-		if (i(1) == -1) {
-			return int_value(0);
-		}
-		int64_t value = i(0) % i(1);
-		if ((value < 0 && i(1) > 0) || (value > 0 && i(1) < 0)) {
-			value += i(1);
-		}
-		return int_value(value);
+		return i(1) == 0 ? fail(r_expr, "Modulo by zero.") : int_value(bytecode::int_posmod(i(0), i(1)));
 	}
 	if (name == "nearest_po2" && ints) {
 		uint64_t value = uint64_t(i(0)) - 1;

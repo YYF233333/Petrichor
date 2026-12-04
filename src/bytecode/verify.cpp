@@ -785,10 +785,15 @@ class Verifier {
 				return static_variable(o[1], o[2], o[0]);
 			case Op::INIT_STATIC:
 				return (int32_t(function - module.functions.data()) == module.static_init_function || fail("INIT_STATIC outside the static initializer")) && static_variable(NO_SLOT, o[1], o[0]);
-			case Op::EVALUATE: {
+			case Op::EVALUATE:
+			case Op::DIVIDE_VECTOR: {
 				const OperatorCall &op = module.operators[o[0]];
 				if (op.op >= OPERATOR_COUNT || !is_native(op.left) || !is_native(op.result) || (op.right != ValueType::Void && !is_native(op.right))) {
 					return fail("an operator outside the engine's table");
+				}
+				const bool integer_vector = op.left == ValueType::Vector2i || op.left == ValueType::Vector3i || op.left == ValueType::Vector4i;
+				if (p_op == Op::DIVIDE_VECTOR && !(integer_vector && op.result == op.left && (op.right == ValueType::Int || op.right == op.left))) {
+					return fail("DIVIDE_VECTOR of what is not an integer vector");
 				}
 				return slot(o[1], op.result) && slot(o[2], op.left) && (op.right == ValueType::Void ? (o[3] == NO_SLOT || fail("a unary operator has a right operand")) : slot(o[3], op.right));
 			}
