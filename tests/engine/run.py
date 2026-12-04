@@ -452,11 +452,6 @@ NEEDS = {
         "lsp: a resource whose sub-resource Godot edited, changed on disk, is told that the file replaced the edit",
         "lsp: a conflict ends once its file is again as Godot saw it",
     ],
-    # With 4.4, the editor's scan after the migration reloads a script before
-    # it registers the global classes of the files renamed, so boss.pet,
-    # which extends Enemy, fails once to compile (seen with 4.4.1-stable; not
-    # traced in the engine yet).
-    "4.5": ["pet migrate: the service reports no errors"],
 }
 
 

@@ -1378,6 +1378,13 @@ void PetEditorPlugin::reload_written(const std::set<std::string> &p_files) {
 }
 
 void PetEditorPlugin::read_back_scanned() {
+	// Godot 4.4 tells of the sources while it still counts as scanning, when
+	// update_file() leaves the classes unregistered
+	// (editor/editor_file_system.cpp:1756-1757, 2474-2476; 4.4.1-stable).
+	if (EditorInterface::get_singleton()->get_resource_filesystem()->is_scanning()) {
+		callable_mp(this, &PetEditorPlugin::read_back_scanned).call_deferred();
+		return;
+	}
 	read_back(std::exchange(scanned_for, {}));
 	saved_written(std::exchange(saved_after, {}));
 }
