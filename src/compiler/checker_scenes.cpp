@@ -1314,9 +1314,14 @@ bool Checker::typed_as(const SceneValue &p_value, const Type &p_type) const {
 		const Type &arg = p_type.args[i];
 		const SceneValue typing = i < p_value.typed.size() ? p_value.typed[i] : SceneValue{ "Nil" };
 		const bool object = arg.kind == TypeKind::Object;
-		const std::string name = object ? "Object" : arg.kind == TypeKind::Enum ? "int"
-				: arg.kind == TypeKind::Variant									? "Nil"
-																				: arg.builtin_name();
+		std::string name = arg.builtin_name();
+		if (object) {
+			name = "Object";
+		} else if (arg.kind == TypeKind::Enum) {
+			name = "int";
+		} else if (arg.kind == TypeKind::Variant) {
+			name = "Nil";
+		}
 		if (typing.type != name || (object && (typing.class_name != arg.engine_class() || (!arg.is_interface && !arg.script.empty() && !extends_script(typing.script, arg.script))))) {
 			return false;
 		}

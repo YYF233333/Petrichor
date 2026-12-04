@@ -3,6 +3,10 @@
 Usage:
     python tools/package.py <libraries> <version> <output directory> [--allow-missing] [--godot <editor>]
 
+<version> is the one in the file VERSION, which alone holds it: the build
+puts it in `pet --version`, and CI packages with it, the VS Code extension
+too.
+
 <libraries> holds the libraries that tests/engine/project/petrichor.gdextension
 lists and the builds of pet, at any depth, as `gh run download` leaves them.
 An iOS library is an .xcframework, a directory.
@@ -17,6 +21,8 @@ petrichor-<version>-demo.zip is the FPS starter kit with its migrated scripts
 and the default build's plugin, in the directory petrichor-<version>-demo/.
 --godot names an editor binary of the default build's engine, which formats
 those scripts; this host's editor library must then be among the libraries.
+tests/engine/fps/ keeps them as the migration wrote them, as the fps group
+checks the formatter on them.
 Its run has the limit PETRICHOR_TEST_TIMEOUT, in seconds, 60 by default.
 """
 

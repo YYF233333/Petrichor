@@ -57,7 +57,7 @@
   },
   "scripts": {
     "vscode:prepublish": "node -e \"require('fs').copyFileSync('../../LICENSE', 'LICENSE')\"",
-    "package": "vsce package --no-update-package-json"
+    "package": "node -e \"if (/[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}/i.test(process.cwd())) { console.error('npm prints a part of a path that looks like a UUID as ***, and vsce then misses its files: package in a path without one.'); process.exit(1); }\" && vsce package --no-update-package-json"
   },
   "dependencies": {
     "vscode-languageclient": "11.0.0"

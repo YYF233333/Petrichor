@@ -19,6 +19,13 @@ GROUPS, hot reload being part of debugger. The dotnet group, classes written
 in C#, runs on a .NET editor or when named; it needs the .NET SDK 8 or later
 on PATH.
 
+Run them on an optimized dev build of the engine, made in its source tree
+with `scons platform=windows target=editor dev_build=yes
+optimize=speed_trace extra_suffix=opt`; debug a crash on an unoptimized one.
+Debug in a copy of the test project, not in an editor with a window on
+tests/engine/project: of it and a run of the tests, the one started later
+fails to load the extension.
+
 Environment:
     PETRICHOR_PREBUILT=1          the libraries in tests/engine/project/bin were
                                   built elsewhere: they only have to exist
@@ -28,6 +35,8 @@ Environment:
 """
 
 import configparser
+import contextlib
+import ctypes
 import difflib
 import hashlib
 import json
@@ -99,6 +108,8 @@ failures = []
 
 
 TIMEOUT = float(os.environ.get("PETRICHOR_TEST_TIMEOUT", 60))
+# A recovery that allocates without end once took the whole machine.
+MEMORY_LIMIT = 6 << 30
 PROMPT = b"debug> "
 # A scene whose GDScript failed to load never quits, and no run expects it.
 GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
@@ -140,14 +151,44 @@ class Running:
             stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
+            # Suspended until it is in a job, which then also holds the engine
+            # process that a console executable starts.
+            creationflags=0x4 if sys.platform == "win32" else 0,  # CREATE_SUSPENDED
         )
+        if sys.platform == "win32":
+            self.job = ctypes.c_void_p(ctypes.windll.kernel32.CreateJobObjectW(None, None))
+            ctypes.windll.kernel32.AssignProcessToJobObject(self.job, ctypes.c_void_p(int(self.process._handle)))
+            ctypes.windll.ntdll.NtResumeProcess(ctypes.c_void_p(int(self.process._handle)))
         self.output = bytearray()
         self.ended = False
         self.changed = threading.Condition()
         self.deadline = time.monotonic() + TIMEOUT
-        self.timed_out = False
+        self.timed_out = self.over_memory = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
+        threading.Thread(target=self._watch, daemon=True).start()
+
+    def _watch(self):
+        """Ends the run with the processes it started once they hold more than
+        MEMORY_LIMIT: as committed on Windows, as resident on Linux."""
+        while self.process.poll() is None:
+            held = 0
+            if sys.platform == "win32":
+                limits = (ctypes.c_uint64 * 18)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION, PeakJobMemoryUsed last
+                ctypes.windll.kernel32.QueryInformationJobObject(self.job, 9, limits, 144, None)
+                held = limits[17]
+            elif sys.platform == "linux":
+                with contextlib.suppress(OSError):
+                    held = int((re.search(rb"VmRSS:\s*(\d+)", Path(f"/proc/{self.process.pid}/status").read_bytes()) or [0, 0])[1]) << 10
+            if held > MEMORY_LIMIT:
+                self.over_memory = True
+                if sys.platform == "win32":
+                    ctypes.windll.kernel32.TerminateJobObject(self.job, 1)
+                else:
+                    subprocess.run(["pkill", "-KILL", "-P", str(self.process.pid)])
+                    self.process.kill()
+                return
+            time.sleep(0.25)
 
     def _read(self):
         while chunk := self.process.stdout.read1(4096):
@@ -189,6 +230,8 @@ class Running:
             self.timed_out = True
         self.reader.join()
         text = self.output.decode("utf-8", "replace")
+        if self.over_memory:
+            return -1, text + f"\n(stopped: Godot held more than {MEMORY_LIMIT >> 30} GB)"
         return (-1, text + "\n(timed out)") if self.timed_out else (code, text)
 
 
@@ -530,7 +573,10 @@ def import_project(godot, project):
     copy, or when its documentation cache was written by another build, as
     the dev and official editors share it (:2952-2959). The import is saved by
     then, and the runs that use it are checked. Godot issue #111048; check the
-    import again once the engine has pull request #123658."""
+    import again once the engine has pull request #123658. The crash prints no
+    backtrace (0xC0000005 on Windows). It is a race, which --frame-delay 800
+    keeps from happening: that tells it from a crash of the extension as the
+    editor quits."""
     run(godot, "--path", str(project), "--import")
 
 
@@ -549,7 +595,15 @@ def copy_project(upstream, project, ignore):
 
 
 def prepare_fps(project):
-    """The FPS starter kit with the extension and fps_check.gd."""
+    """The FPS starter kit with the extension and fps_check.gd.
+
+    Where the migrated kit behaves otherwise, see first whether the original
+    does too: prepare two copies in a temporary directory, migrate(p,
+    FPS_MIGRATED) one, run --import and then -e -- --petrichor-build on each,
+    and compare what fps_check.gd prints on both. An error in a GDScript
+    coroutine ends that coroutine alone, so fps_check.gd prints "finish" to
+    show it ran to its end; a variable it declares twice in a function keeps
+    it from loading, and every fps check fails."""
     copy_project(FPS_UPSTREAM, project, shutil.ignore_patterns(".git"))
     shutil.copy(FPS_MIGRATED / "fps_check.gd", project)
 
@@ -673,6 +727,9 @@ def expect(name, ok, output=""):
         failures.append(name)
         if output:
             say(output)
+        for library in sorted(set(re.findall(r"petrichor\.[\w.]+\.dll(?=\+0x)", output))):
+            offsets = " ".join(dict.fromkeys(re.findall(re.escape(library) + r"\+(0x[0-9a-fA-F]+)", output)))
+            say(f"Godot does not read the library's symbols. Built with scons debug_symbols=yes, and run again if it was not, this tells where: llvm-symbolizer --obj={PROJECT / 'bin' / library} --relative-address {offsets}")
 
 
 def beside(name, function, *args):
@@ -906,7 +963,7 @@ def run_migration_group(godot, name, prepare, migrated_scripts, check_format, *s
             taken, left, errors = map(int, found.groups()) if found else (None, None, None)
             budget = MIGRATION_BUDGET[name]
             ok = (taken, left) == budget[:2] and errors <= budget[2] and not written
-            expect(f"{name} forward dry run: {taken} script(s), {left} left out, {errors} error(s) (budget {budget[0]}, {budget[1]}, at most {budget[2]}); nothing written", ok, f"written: {written}\n{output}")
+            expect(f"{name} forward dry run: {taken} script(s), {left} left out, {errors} error(s) (budget {budget[0]}, {budget[1]}, at most {budget[2]}); nothing written", ok, f"written: {written}\n{output}\nWhere the change is meant, set MIGRATION_BUDGET[\"{name}\"] in tests/engine/run.py to ({taken}, {left}, {errors}).")
 
         # The original as imported, so that no asset is imported again, which
         # a fresh copy would do even with .godot/imported (its .import files
@@ -1098,7 +1155,19 @@ CLOSED = object()
 
 
 class LspClient:
-    """A client of the language server, connected as VS Code's is."""
+    """A client of the language server, connected as VS Code's is.
+
+    To talk to the server by hand, start it on a copy of a project, imported
+    first as import_project() tells why:
+        godot --headless -e --path <copy> -- --petrichor-lsp
+    Its port is in the copy's .godot/petrichor/lsp.json, which an editor that
+    quits removes and a killed one leaves. Then LspClient(port).initialize(),
+    and open(), notify() and take(). A headless editor never gets the focus
+    back and the engine does not scan the disk: the server compares the
+    project's files each second, and at once on didSave or
+    didChangeWatchedFiles. It publishes the diagnostics of a file as it
+    opens, and of a change once the workspace has been still for the
+    editor's idle_parse_delay (1.5 s by default)."""
 
     def __init__(self, port):
         self.socket = socket.create_connection(("127.0.0.1", port), timeout=10)

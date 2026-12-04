@@ -3,9 +3,29 @@
 Usage:
     scons target=editor
     python benchmarks/run.py <Godot 4.7 official editor binary> [--group GROUP ...]
+
+Measure with a plain `scons` build: debug_symbols=yes links with /DEBUG,
+which changes the /OPT defaults and the code's layout. The compute group is
+so sensitive to layout that it is kept for the record only. To compare two
+commits, build each in a `git worktree` of its own rather than switching a
+shared tree. To tell whether a difference comes from layout, change some
+unrelated code before the interpreter and measure again. On a CPU with two
+kinds of cores, pin a run made by hand to one core, as this script does:
+`cmd /c start /affinity 4 /wait /b "" <godot> ...`.
+
+To find where a case spends its time, sample it with samply, which needs an
+administrator:
+    scons debug_symbols=yes
+    samply record --save-only --unstable-presymbolicate -o <name>.json.gz -- <godot> --headless --path <project of the one case>
+The symbols go to the .syms.json beside it: look up a frame's address there
+for its function, and llvm-symbolizer gives the line. The official engine has
+no symbols; disassemble it with `llvm-objdump -d` at ImageBase plus the
+offset. A stall is often sampled at the instruction after the one that
+stalls.
 """
 
 import argparse
+import ctypes
 import json
 import os
 import re
@@ -166,6 +186,9 @@ def main():
     parser.add_argument("godot", type=Path)
     parser.add_argument("--group", choices=GROUPS, action="append", help="repeat to select groups; default: all")
     args = parser.parse_args()
+    power = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS, ACLineStatus first
+    if os.name == "nt" and ctypes.windll.kernel32.GetSystemPowerStatus(power) and power[0] == 0:
+        parser.error("The machine runs on battery, where the times stray far; plug it in")
     godot = args.godot.resolve()
     version, _ = run(godot, "--version")
     version = version.strip().splitlines()[-1]

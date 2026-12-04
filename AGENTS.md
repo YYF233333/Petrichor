@@ -12,7 +12,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 
 - A restriction must prevent a wrong meaning or keep a later design open. Allow what has a determined meaning; style belongs to lints. Refusing such code requires real code that meets it (a corpus count or migrated script), or it waits in `BACKLOG.md` as a question. Never restrict users or work around a design to save implementation work, and do not optimize for hypothetical needs (the goals of spec §1 and §13 are real).
 - Each stage is part of the final design. A shortcut taken now must not show users behavior that the final design changes.
-- Where unsure, choose a default consistent with the defaults around it. Before proposing a design or surveying real Godot projects, follow the proposal checklist and corpus rules in `docs/development.md`.
+- Where unsure, choose a default consistent with the defaults around it. Before proposing a design or surveying real Godot projects, read `tools/proposal.md`.
 
 ## Documentation
 
@@ -24,11 +24,11 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
   - `docs/architecture.md`: implementation decisions, the constraints they keep and the roadmap, without progress notes;
   - `BACKLOG.md`: unfinished work and open questions.
 - Keep user-facing pairs (`README.md` / `README.zh.md`, `docs/getting-started.md` / `docs/getting-started.zh.md`, and later user guides) aligned in facts, scope and commitments, written natively rather than mirrored line for line. Other design and implementation files under `docs/` are Chinese only.
-- When a rule changes first-version scope or open questions, update spec §14. Follow the house style in `docs/development.md` (文档).
+- When a rule changes first-version scope or open questions, update spec §14. Follow the house style in `tools/doc_style.md`.
 
 ## Code and tests
 
-- Setup, build/test/benchmark commands and pitfalls live in `docs/development.md`. Close the editor before rebuilding: the extension is not reloadable.
+- Setup is in `docs/getting-started.md` (Building from Source), build options in `scons -h`, test and benchmark commands in their scripts. Machine notes go in the ignored `AGENTS.local.md`, named only here. Close the editor before rebuilding: the extension does not reload.
 - Derive tests from the spec, the engine and real code, not from the implementation (architecture §3). Keep a test only when it protects a spec rule or real script defect that no other test covers; remove tests of engine behavior, implementation details or duplicates.
 - Do not rerun tests needlessly. Run the full engine suite when a large feature finishes, not before every commit; bisect regressions and cut slow build or test paths.
 - Code is a liability: keep only real complexity, and count fewer lines as progress.
@@ -44,7 +44,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 - Spec and documentation changes go straight to `main`. While the shared tree is on a brief's branch (`git branch --show-current`), commit them from a worktree of `main` in your scratchpad.
 - Work for a brief goes on the branch the brief names, in the shared tree or the clone the brief names, and is pushed to that branch only. Do not rebase or force-push; conflicts are resolved in the merge.
 - The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `main` with `git merge --no-ff` and pushes, first switching the shared tree back to `main` if the branch was there; a branch of one commit fast-forwards. The merge's subject has the usual form, and its body says what the batch lets users do, with measurements. A push to `main` that changes code cancels the in-progress CI run.
-- Git hooks in `tools/hooks/` run `tools/pre-commit-config.yaml` (formatting, doc pairs/style, diagnostics and commit message format). When a hook fixes a file, commit again.
+- Hooks in `tools/hooks/` and CI run `tools/pre-commit-config.yaml`. When a hook fixes a file, commit again.
 - Write commit messages in English; the `commit-msg` hook checks the header and line length. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. Put only what `git blame` cannot find in the body: non-obvious causes, spec or engine citations, measurements and traps in rejected alternatives.
 
 ## Workflow

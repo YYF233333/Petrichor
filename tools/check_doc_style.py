@@ -9,7 +9,6 @@ ZH_END = re.compile(r"(?<=[。！？])")
 EN_END = re.compile(r"(?<=[.!?])\s+")
 ABBREVIATIONS = re.compile(r"\b(e\.g|i\.e|etc|vs|cf)\.")
 STATUS = re.compile(r"\[(?:Known limitation|Open)\]|【(?:已知限制|待定)】")
-SECTION = re.compile(r"§\d")
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -64,7 +63,7 @@ def check(path, everything):
             continue
         if wanted is not None and number not in wanted:
             continue
-        if "language-spec" in path and SECTION.search(line):
+        if "language-spec" in path and "§" in line:
             errors.append(f"{path}:{number}: names a section by number; name its concept instead.")
         for sentence in sentences(line):
             reason = too_long(sentence)
@@ -80,7 +79,7 @@ def main():
     for error in errors:
         print(error, file=sys.stderr)
     if errors:
-        print(f"{len(errors)} sentences may pile up several ideas; give each idea its own sentence (docs/development.md, 文档).", file=sys.stderr)
+        print(f"{len(errors)} sentences may pile up several ideas; give each idea its own sentence (tools/doc_style.md).", file=sys.stderr)
     return 1 if errors else 0
 
 

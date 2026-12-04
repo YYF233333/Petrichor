@@ -213,11 +213,9 @@ Scene with_moves(Scene p_scene, const std::map<std::string, std::string> &p_move
 std::string moved_node(const NodePathWalk::Node &p_node, const std::set<std::string> &p_moving, const std::map<std::string, std::string> &p_moves) {
 	for (const auto &[root, scene] : p_node.scenes) {
 		if (p_moving.count(scene)) {
-			const std::string inner = root == "." ? p_node.path : p_node.path == root ? std::string(".")
-																					  : p_node.path.substr(root.size() + 1);
+			const std::string inner = root == "." ? p_node.path : (p_node.path == root ? std::string(".") : p_node.path.substr(root.size() + 1));
 			const std::string moved = moved_path(p_moves, inner);
-			return root == "." ? moved : moved == "." ? root
-													  : root + "/" + moved;
+			return root == "." ? moved : (moved == "." ? root : root + "/" + moved);
 		}
 	}
 	return p_node.path;
@@ -797,8 +795,7 @@ MovedNodes move_nodes(Analysis &r_analysis, const std::string &p_scene, const st
 			std::vector<const Token *> strings;
 			size_t close = i + 2;
 			for (int depth = 1; close < tokens.size() && tokens[close].kind != TokenKind::EndOfFile; close++) {
-				depth += tokens[close].kind == TokenKind::ParenOpen ? 1 : tokens[close].kind == TokenKind::ParenClose ? -1
-																													  : 0;
+				depth += tokens[close].kind == TokenKind::ParenOpen ? 1 : (tokens[close].kind == TokenKind::ParenClose ? -1 : 0);
 				if (depth == 0) {
 					break;
 				}

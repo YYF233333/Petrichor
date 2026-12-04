@@ -574,8 +574,7 @@ class Checker : public ClassRelation, private CheckContext {
 		const SignalDecl *signal = nullptr;
 		Type owner;
 
-		const std::string &name() const { return method ? method->name : property ? property->name
-																				  : signal->name; }
+		const std::string &name() const { return method ? method->name : (property ? property->name : signal->name); }
 	};
 
 	// The id of an interface's member, at the interface that declares it.

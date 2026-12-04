@@ -1826,8 +1826,7 @@ class Lowerer : FunctionState {
 				const Expr &object = *p_call.args[0];
 				const uint32_t base = object.kind == ExprKind::Self ? NO_REG : lower_expr(object);
 				const uint32_t result = temp(p_call.type);
-				const Op op = p_call.target == Target::NamedSignal ? Op::GET_SIGNAL : p_call.index ? Op::METHOD_VALUE
-																								   : Op::ENGINE_METHOD_VALUE;
+				const Op op = p_call.target == Target::NamedSignal ? Op::GET_SIGNAL : (p_call.index ? Op::METHOD_VALUE : Op::ENGINE_METHOD_VALUE);
 				instr(op, result, base, NO_REG, text_constant(ValueType::StringName, p_call.args[1]->text));
 				return result;
 			}
@@ -2265,6 +2264,9 @@ class Lowerer : FunctionState {
 	}
 
 	uint32_t lower_expr(const Expr &p_expr) {
+		if (p_expr.type.is_error() && !module.declarations_only) {
+			return internal_error("the checker gave this expression no type");
+		}
 		if (p_expr.target == Target::ScriptOfClass) {
 			const uint32_t result = temp(p_expr.type);
 			instr(Op::LOAD_RESOURCE, result, NO_REG, NO_REG, text_constant(ValueType::String, p_expr.constant->text));

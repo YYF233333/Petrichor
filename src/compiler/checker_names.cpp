@@ -498,8 +498,7 @@ std::optional<Type> Checker::aliased_enum_type(const std::string &p_name) {
 	if (!constant || !constant->value || !constant->value->names_enum) {
 		return std::nullopt;
 	}
-	const Type &type = constant->names_payload_enum() ? constant->type : constant->type.args.size() == 2 ? constant->type.args[1]
-																										 : constant->type;
+	const Type &type = constant->names_payload_enum() ? constant->type : (constant->type.args.size() == 2 ? constant->type.args[1] : constant->type);
 	if (type.kind != TypeKind::Enum && type.kind != TypeKind::PayloadEnum) {
 		return std::nullopt;
 	}

@@ -192,6 +192,23 @@ jobs:
       ARTIFACT: petrichor-${{ matrix.api && format('{0}-', matrix.api) || '' }}${{ matrix.platform }}-${{ matrix.target }}
     steps: *build_steps
 
+  # What the commit hooks check (tools/hooks/), for clones without them.
+  # Checks of the lines a commit adds pass here, with nothing staged.
+  pre-commit:
+    name: pre-commit
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: python -m pip install pre-commit==4.2.0
+
+      - run: pre-commit run -c tools/pre-commit-config.yaml --all-files --show-diff-on-failure
+
   # Beside the builds, so that the engine tests do not wait for them.
   compiler_tests:
     name: ${{ matrix.platform }} compiler tests
@@ -333,9 +350,13 @@ jobs:
         if: matrix.budgets
         run: python benchmarks/large.py godot/${{ matrix.binary }}
 
-      # Of a crash the engine's handler does not catch, as SIGBUS
+      # Of a crash the engine's handler does not catch, as SIGBUS or the
+      # SIGABRT of libmalloc at a bad pointer, which print nothing
       # (platform/macos/crash_handler_macos.mm:276-279; ed1daf0), only the
-      # system's report tells where.
+      # system's report tells where: an .ips file, in JSON. The library has
+      # no symbols; `llvm-objdump --macho --arch=arm64 --function-starts`
+      # gives where its functions start, and the strings a function refers to
+      # tell which one it is.
       - if: failure() && startsWith(matrix.platform, 'macos')
         uses: actions/upload-artifact@v4
         with:

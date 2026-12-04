@@ -74,10 +74,10 @@ def main():
     for name, count in counts.items():
         line = f"{name}: {count}, budget {BUDGET[name]}"
         if count > BUDGET[name]:
-            line += ": over"
+            line += f": over; where the rise is meant, set BUDGET in benchmarks/large.py to {count}"
             over = True
         elif count < BUDGET[name]:
-            line += ": under, lower the budget"
+            line += f": under; lower BUDGET in benchmarks/large.py to {count}"
         print(line)
     sys.exit(int(over))
 
