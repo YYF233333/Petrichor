@@ -457,6 +457,13 @@ TEST_CASE("the report lists each cast left as x as T, which gives None for anoth
 	REQUIRE(migration.notes.size() == 1);
 	CHECK(migration.notes[0].line == 5);
 	CHECK(migration.notes[0].message == "get_node_or_null(\"Target\") as Node2D gives None for a value of another class, where GDScript stops with an error in a debug build.");
+	// Its text is the source's, whatever bytes it holds.
+	const std::string call = std::string("get_node_or_null(\"\x1f") + "0\x1f\")";
+	FakeProject marked;
+	marked.add_script("res://seeker.gd", "extends Node\n\n\nfunc seek() -> void:\n\tvar target: Node2D = " + call + "\n\tif target:\n\t\tprint(target)\n");
+	const compiler::Migration kept = compiler::migrate(fake_engine(), marked, { "res://seeker.gd" }, 10);
+	REQUIRE(kept.notes.size() == 1);
+	CHECK(kept.notes[0].message == call + " as Node2D gives None for a value of another class, where GDScript stops with an error in a debug build.");
 }
 
 // As tanks-of-freedom-ii reads its settings through a Node
