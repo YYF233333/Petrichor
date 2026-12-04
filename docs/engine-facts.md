@@ -13,7 +13,7 @@
 | 已释放的对象与 NIL 比较为真 | `core/variant/variant_op.h:484-489` | §3.13 |
 | String 与 StringName 的 `==` 按内容比较 | `core/variant/variant_op.cpp:196-203, 493, 615` | §5.1、§10.7 |
 | 运算表中没有的组合求值无效 | `core/variant/variant_op.cpp:1049-1054` | §5.2 |
-| int 和整数向量除以 0、对 0 取模时求值无效 | `core/variant/variant_op.h:134-146, 241-250` | §4.5 |
+| int 和整数向量除以 0、对 0 取模时，`Variant::evaluate` 求值无效；validated 与 ptr 求值不检查，直接做整数除法。整数向量除以 int 时先检查 64 位的除数，再截成 32 位，所以 2^32 的倍数通过检查后除以 0 | `core/variant/variant_op.h:134-152, 241-250`；`core/math/vector2i.h:205-206, 218-219` | §4.5 |
 | 移位只在 debug 构建中拒绝负的运算数 | `core/variant/variant_op.h:360-372, 386-398` | §4.5、§5.1 |
 | 两个 int 的 `**` 用 double 计算再转回 int，超过 2^53 不精确，超出范围或为无穷时是 C++ 的未定义行为 | `core/variant/variant_op.h:86-95` | §4.5、§5.1 |
 | Packed 数组的 `in` 先把左运算数转为元素类型，float 因此截断为 int | `core/variant/variant_op.h:1142-1153` | §5.1 |
