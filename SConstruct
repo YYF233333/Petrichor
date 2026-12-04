@@ -1,10 +1,16 @@
 #!/usr/bin/env python
 
+import atexit
 import hashlib
 import os
 import shutil
 import subprocess
 import sys
+
+if sys.platform == "win32":
+    import msvcrt
+else:
+    import fcntl
 
 # Finding MSVC runs vcvarsall.bat, nearly a second on every build; SCons can
 # keep what it found (in ~/.scons_msvc_cache.json).
@@ -19,6 +25,20 @@ if sys.platform == "darwin":
     ARGUMENTS.setdefault("macos_deployment_target", "11.0")
 # What SCons records of a build goes to build/ too.
 SConsignFile("build/.sconsign")
+# A second SCons in this tree would write the same .sconsign. The system frees
+# the lock with the process, however it ends; atexit keeps the file open.
+if not GetOption("help"):
+    os.makedirs("build", exist_ok=True)
+    lock = open("build/.lock", "a")
+    atexit.register(lock.close)
+    try:
+        if sys.platform == "win32":
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print("Another SCons is building in this tree; wait for it to end.")
+        Exit(1)
 # Each minor version of Godot from 4.4 has a build of its own, chosen by
 # godot-cpp's api_version (architecture §6.3). The tests and benchmarks load
 # the default one.
@@ -307,7 +327,7 @@ if env["sanitize"]:
         Exit(1)
     shared_suffix += ".sanitize"
     sanitizers = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
-    env.Append(CCFLAGS=sanitizers + ["-fno-omit-frame-pointer"], LINKFLAGS=sanitizers)
+    env.Append(CCFLAGS=sanitizers + ["-fno-omit-frame-pointer"], LINKFLAGS=sanitizers, CPPDEFINES=["PETRICHOR_SANITIZE"])
 shared_env = env.Clone()
 shared_env["CPPDEFINES"] = [d for d in shared_env["CPPDEFINES"] if d != "TOOLS_ENABLED"]
 shared_env["OBJSUFFIX"] = shared_env["OBJSUFFIX"].replace(env["suffix"], shared_suffix)
@@ -362,7 +382,15 @@ Alias("pet", pet)
 if env["target"] == "editor" and not only_compiler_tests:
     Default(pet)
 
-#   scons compiler_tests && tests/compiler/bin/compiler_tests
+Help(
+    """
+Targets:
+    (none)          the library of target=, and with target=editor also pet
+    pet             the command line's client of the project service
+    compiler_tests  the compiler's tests, without the engine; then run
+                    tests/compiler/bin/compiler_tests
+"""
+)
 tests_env = core_env.Clone()
 tests_env.Append(CPPPATH=["thirdparty/doctest/"])
 tests_env.Replace(LIBS=[compiler_library, bytecode_library], LIBPATH=[])
