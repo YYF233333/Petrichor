@@ -261,7 +261,7 @@
 | GDScript 只在开启了脚本运行或脚本带 `@tool` 时运行静态初始化；否则静态变量只有内置类型取默认值，其余为 null | `modules/gdscript/gdscript.cpp:685-688, 846, 882-887` | §12.6 |
 | GDScript 保留状态的重载先重跑静态初始化，再按名字恢复旧的静态变量 | `modules/gdscript/gdscript.cpp:714-742, 803-808, 882-892` | §12.6 |
 | `@export_tool_button` 只能用于 tool 脚本，它的属性只供编辑器显示，不存储 | `modules/gdscript/gdscript_parser.cpp:5052-5055, 5085-5087` | §12.6 |
-| 检查器按下工具按钮时不带实参调用属性的值。多选时按方法名为各节点重建 `Callable`，值为自定义 `Callable` 时按钮不可用 | `editor/inspector/tool_button_editor_plugin.cpp:37-66, 85-92` | §12.6 |
+| 检查器按下工具按钮时不带实参调用属性的值。多选时按方法名为各节点重建 `Callable`，值为自定义 `Callable` 时按钮不可用。4.4 和 4.5 多选时不禁用，读多选对象上的值，即第一个选中节点的值 | `editor/inspector/tool_button_editor_plugin.cpp:37-66, 85-92`；`editor/multi_node_edit.cpp:94-118`（`4.4.1-stable`） | §12.6 |
 | GDScript 的 LSP 是编辑器插件 | `modules/gdscript/language_server/gdscript_language_server.h:35`；`modules/gdscript/register_types.cpp:167` | §13.1 |
 | 编辑器默认用制表符缩进。在开括号后换行时多缩进一层；闭括号紧随光标时移到下一行，回到原来的缩进 | `editor/settings/editor_settings.cpp:830`；`scene/gui/code_edit.cpp:1349-1385, 4128-4131` | §13.2 |
 | 编辑器注释选中的行时，把 `#` 插在每行的缩进之后，空行则插在行首 | `editor/gui/code_editor.cpp:1356-1371`；`scene/gui/text_edit.cpp:4194-4202` | §13.2 |
