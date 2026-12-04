@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob fc4923464105b4c9409c6b50029c5cae68b958c0. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 40fd4873232fe0500d30e54eda40989816ed248f. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -494,7 +494,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
   | `/` and `%` of `int` and integer vectors, `posmod` | The divisor (each component of a vector) is known and not 0 |
   | `<<`, `>>` | Both sides are known and non-negative, and the shift amount is less than 64 |
   | `**` of two `int` | Both sides are known; when the exponent is negative, the base is not 0 |
-  | `float` to `int` (`int(x)`, `floori(x)` and so on) | `x` is known, is not NaN or infinite, and is within the `int64` range |
+  | `float` to `int` (`int(x)`, `floori(x)`, `ceili(x)`, `roundi(x)`, `snappedi(x, step)`) | `x` is known, is not NaN or infinite, and is within the `int64` range |
   | An index or key taken from a constant | The index or key is known, the index is in bounds and the key exists |
   | Keys of a dictionary literal | Known and not repeated |
   | `Color(s)` | `s` is a hexadecimal literal. A color name is a compile error, and the quick fix changes it to a constant such as `Color.RED` |
