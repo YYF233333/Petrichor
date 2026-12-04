@@ -189,3 +189,11 @@ pub func through_class() -> Array[int]:
 	var inner: Script = make().Inner
 	var made_inner := make().Inner.new()
 	return [make().Inner.N + 1, make().Inner.f(), make().Inner.count, made_inner.g(), int(inner == Inner), made]
+
+# Spec §4.5: the engine computes its functions as the class loads, with what a
+# function body calls.
+pub const DECIMALS = step_decimals(0.9999)
+
+
+pub func decimals(x: float) -> int:
+	return step_decimals(x)

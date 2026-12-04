@@ -313,7 +313,7 @@ void Checker::check_enum(EnumDecl &r_decl) {
 				} else if (type.kind != TypeKind::Int && type.kind != TypeKind::Enum) {
 					error(value.value->range, "The values of an enum are ints, not " + type.to_string() + ".");
 				} else if (!value.value->constant || value.value->constant->kind != ConstValue::Kind::Int) {
-					error(value.value->range, "The values of an enum must be known at compile time.");
+					error(value.value->range, "The values of an enum must be known at compile time." + why_unknown(value.value->constant.get()));
 				} else {
 					next = value.value->constant->i;
 				}

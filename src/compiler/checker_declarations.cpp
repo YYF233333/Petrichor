@@ -95,7 +95,8 @@ const ConstValue *Checker::annotation_argument(Expr &r_arg) {
 		return nullptr;
 	}
 	if (!r_arg.constant->is_known()) {
-		error(r_arg.range, "An annotation argument must be known at compile time, and this one is computed when the class loads.");
+		const std::string why = why_unknown(r_arg.constant.get());
+		error(r_arg.range, "An annotation argument must be known at compile time" + (why.empty() ? ", and this one is computed when the class loads." : "." + why));
 		return nullptr;
 	}
 	return r_arg.constant.get();

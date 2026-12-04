@@ -41,7 +41,7 @@ const PREFIX = "game/"
 const KEY = PREFIX + "speed"
 const TWICE = HALF * 2
 const HALF = 3
-const ROUNDED = roundi(2.5) + posmod(-7, 3) + clampi(9, 0, 5)
+const MODULO = posmod(-7, 3)
 const SMALL = -9223372036854775807 - 1
 const WRAPPED = SMALL - 1
 const WRAP_WIDE = wrapi(0, SMALL, 9223372036854775807) + wrapi(1, 0, 9223372036854775807)
@@ -65,7 +65,7 @@ const LETTERS = NAME[1] + NAME[-1]
 	CHECK(named(module, "RATE").f == 1.0 / 60.0 * 30.0);
 	CHECK(named(module, "KEY").s == "game/speed");
 	CHECK(named(module, "TWICE").i == 6);
-	CHECK(named(module, "ROUNDED").i == 3 + 2 + 5);
+	CHECK(named(module, "MODULO").i == 2);
 	CHECK(named(module, "WRAPPED").i == INT64_MAX);
 	CHECK(named(module, "WRAP_WIDE").i == 1);
 	CHECK(named(module, "CHOSEN").i == 1);
@@ -108,7 +108,7 @@ const ROOT = 2.0 ** 0.5
 TEST_CASE("what loading could fail on is a compile error, where it is") {
 	CHECK(errors_of("const N = 10 / 0\n") == Errors{ "1:14: Division by zero." });
 	CHECK(errors_of("const N = 10 % (5 - 5)\n") == Errors{ "1:14: Modulo by zero." });
-	CHECK(errors_of("const N = posmod(10, 0)\n") == Errors{ "1:11: Modulo by zero." });
+	CHECK(errors_of("const N = posmod(Vector2i(4, 2).x, 0)\n") == Errors{ "1:11: Modulo by zero." });
 	CHECK(errors_of("const N = 1 << -1\n") == Errors{ "1:13: A shift takes operands that are not negative." });
 	CHECK(errors_of("const N = 1 << 64\n") == Errors{ "1:13: A shift by 64 or more bits is undefined." });
 	CHECK(errors_of("const N = 0 ** -1\n") == Errors{ "1:13: 0 ** -1 divides by zero." });
@@ -125,7 +125,8 @@ TEST_CASE("what loading could fail on is a compile error, where it is") {
 	CHECK(errors_of("const C = Color(\"dark green\")\n") == Errors{ "1:11: A color name is looked up when the class loads, so constants write the constant instead: Color.DARK_GREEN." });
 	CHECK(errors_of("const Q = Quaternion(Vector3.UP, 1.0)\n") == Errors{ "1:11: This constructor of Quaternion checks its arguments in debug builds, so constant expressions cannot use it." });
 	CHECK(errors_of("const S = \"%d\" % [3]\n") == Errors{ "1:16: Formatting with % is not supported in constant expressions." });
-	CHECK(errors_of("const K = 100 / roundi(sin(0.5))\n") == Errors{ "1:17: The float that roundi() rounds to an int must be known at compile time." });
+	CHECK(errors_of("const K = 100 / roundi(sin(0.5))\n") == Errors{ "1:17: The float that roundi() rounds to an int must be known at compile time. sin() is computed by the engine when the class loads." });
+	CHECK(errors_of("const K = floori(1e300)\n") == Errors{ "1:11: Cannot convert 1.0000000000000001e+300 to int: out of range." });
 }
 
 TEST_CASE("an initializer that is not a constant expression is reported at what is not") {
@@ -194,7 +195,11 @@ const LABEL = "Insert an expression..."
 	REQUIRE_MESSAGE(result.ok(), messages(result));
 	CHECK(member_named(result.module, "amount").hint_string == "0.0,100.0,2.0");
 	CHECK(member_named(result.module, "text").hint_string == "Insert an expression...");
-	CHECK(has_error("const ANGLE = deg_to_rad(30)\n@export_range(0, ANGLE) pub var a: float\n", "An annotation argument must be known at compile time"));
+}
+
+TEST_CASE("enum values and annotations cannot take what the engine's functions give, computed when the class loads") {
+	CHECK(errors_of("enum { A = maxi(1, 2) }\n") == Errors{ "1:12: The values of an enum must be known at compile time. maxi() is computed by the engine when the class loads." });
+	CHECK(errors_of("const LIMIT = absi(-100)\n@export_range(0, LIMIT) pub var a: int\n") == Errors{ "2:18: An annotation argument must be known at compile time. absi() is computed by the engine when the class loads." });
 }
 
 TEST_CASE("bitwise operators and their assignments take ints at run time") {
