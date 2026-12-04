@@ -1150,13 +1150,31 @@ class Lowerer : FunctionState {
 	}
 
 	static bool checks_utility(const std::string &p_name) {
-		return p_name == "posmod";
+		return p_name == "posmod" || p_name == "floori" || p_name == "ceili" || p_name == "roundi" || p_name == "snappedi";
 	}
 
 	// posmod() checks its divisor as % does (spec §4.5), where the engine's
 	// prints an error or traps (core/math/math_funcs.h:312-319; ed1daf0).
+	// floori() and the like round with their float version, then convert as
+	// int(x) does, where the engine's casts what int cannot hold to INT64_MIN
+	// (core/variant/variant_utility.cpp:151-153, 195-197, 239-241, 441-443).
 	void checked_utility(const std::string &p_name, const std::vector<uint32_t> &p_args, uint32_t p_dst) {
-		instr(Op::POSMOD_INT, p_dst, p_args[0], p_args[1]);
+		if (p_name == "posmod") {
+			instr(Op::POSMOD_INT, p_dst, p_args[0], p_args[1]);
+			return;
+		}
+		const builtin::Utility &rounding = *builtin::find_utility(p_name.substr(0, p_name.size() - 1) + "f");
+		const Type number = Type::of(TypeKind::Float);
+		ir::Instr i;
+		i.op = Op::CALL_UTILITY;
+		i.args = { p_args[0] };
+		if (p_args.size() > 1) {
+			i.args.push_back(convert(p_args[1], Type::of(TypeKind::Int), number));
+		}
+		i.dst = temp(number);
+		i.imm = utility(rounding.name, rounding.hash, false, number, number, i.args.size(), std::vector<Type>(i.args.size(), number));
+		add(i);
+		instr(Op::FLOAT_TO_INT, p_dst, i.dst);
 	}
 
 	uint32_t field(ValueType p_base, const std::string &p_name, ValueType p_type) {

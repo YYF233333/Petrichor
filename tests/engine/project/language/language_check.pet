@@ -291,7 +291,7 @@ pub func and_then_none(o: int?) -> int?:
 		return x + 1)
 
 # Spec §4.5, §8.1: integer vectors and posmod() divide as ints do, where the
-# engine traps.
+# engine traps; floori() and snappedi() convert as int(x) does.
 pub const WRAPPED = Vector2i(-2147483648, 7) / -1
 
 pub func divided(v: Vector2i, by: Vector2i) -> Vector2i:
@@ -302,3 +302,9 @@ pub func remainder(v: Vector3i, by: int) -> Vector3i:
 
 pub func positive_modulo(x: int, by: int) -> int:
 	return posmod(x, by)
+
+pub func floored(x: float) -> int:
+	return floori(x)
+
+pub func snapped_to(x: float, step: int) -> int:
+	return snappedi(x, step)

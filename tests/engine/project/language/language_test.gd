@@ -525,6 +525,9 @@ func _division_by_zero(c: LanguageCheck) -> void:
 	c.remainder(Vector3i.ONE, 4294967296)
 	c.positive_modulo(1, 0)
 	_check_errors(["language_check.pet:298: Division by zero.", "language_check.pet:301: Modulo by zero.", "language_check.pet:304: Modulo by zero."], OWN + "an integer vector divided by a component 0, or by an int that is 0 in 32 bits, and posmod() by 0 are program errors, as for ints")
+	c.floored(NAN)
+	c.snapped_to(INF, 1)
+	_check_errors(["language_check.pet:307: Cannot convert nan to int: out of range.", "language_check.pet:310: Cannot convert inf to int: out of range."], OWN + "floori() and snappedi() of what int cannot hold are program errors, as int(x) is")
 
 
 func _onready() -> void:
