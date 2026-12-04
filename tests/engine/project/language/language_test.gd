@@ -520,7 +520,7 @@ func _division_by_zero(c: LanguageCheck) -> void:
 	var zero := c.divide(1, 0)
 	_check_errors(["language_check.pet:20: Division by zero."], "the program error of division by zero")
 	_check(zero == 0, "after a program error the caller gets the default value (spec §8.1)")
-	_check(LanguageCheck.WRAPPED == Vector2i(-2147483648, -7) and c.divided(Vector2i(-2147483648, 7), Vector2i(-1, 2)) == Vector2i(-2147483648, 3) and c.remainder(Vector3i(-2147483648, 7, -7), -1) == Vector3i.ZERO and c.positive_modulo(INT64_MIN, -1) == 0, OWN + "the minimum divided by -1 wraps in an integer vector's components and in posmod(), as for ints, in code and in constants")
+	_check(LanguageCheck.WRAPPED == Vector2i(-2147483648, -7) and c.divided(Vector2i(-2147483648, 7), Vector2i(-1, 2)) == Vector2i(-2147483648, 3) and c.remainder(Vector3i(-2147483648, 7, -7), -1) == Vector3i.ZERO and c.positive_modulo(-9223372036854775807 - 1, -1) == 0, OWN + "the minimum divided by -1 wraps in an integer vector's components and in posmod(), as for ints, in code and in constants")
 	c.divided(Vector2i.ONE, Vector2i(1, 0))
 	c.remainder(Vector3i.ONE, 4294967296)
 	c.positive_modulo(1, 0)
