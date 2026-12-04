@@ -13,7 +13,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 0.4, due 2026-12-27 (architecture §5, step 12), in order:
 
 - Exported games on Android, iOS and Web (architecture §6.3). They run in CI on the Web (4.4 to 4.7) and on Android emulators (4.7 on x86_64 and x86, 4.4 on x86_64), with the language scene for the 32-bit layouts; iOS is only built for the simulator. Left:
-  - the owner's decision on Android below 7.0 with 4.4. Its library does not load on API 21: it lacks DT_HASH and needs `__register_atfork`, as godot-cpp builds for API 24 at least (`thirdparty/godot-cpp/tools/android.py:51-54`), while 4.4's templates take 21. Either build 4.4's at API 21, or state Android 7.0 as the least;
+  - the release's user guide names Android 7.0 (API 24) as the least, also with 4.4, whose templates take 5.0 (architecture §6.3);
   - arm32 has not run, as CI has no ARM emulator;
   - iOS in the simulator. 4.7.2's simulator `libgodot.a` has no `_main` for arm64 under Xcode 16.4, so the build is x86_64, which runs only under Rosetta;
   - `playwright install --with-deps` once hung for over 6 minutes in CI (run 47153738742);
