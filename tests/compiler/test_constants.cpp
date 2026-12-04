@@ -120,6 +120,8 @@ TEST_CASE("what loading could fail on is a compile error, where it is") {
 	// A String and a StringName of one text are one key, as in the engine.
 	CHECK(errors_of("const D: Dictionary = {jump = 1}\nconst V = D[\"jump\"]\nconst E: Dictionary = {\"run\": 2}\nconst W = E[&\"run\"]\n").empty());
 	CHECK(errors_of("const V = Vector2i(4, 4) / Vector2i(1, 0)\n") == Errors{ "1:26: The divisor of an integer vector must be known at compile time and not zero." });
+	// The engine cuts the int to 32 bits.
+	CHECK(errors_of("const V = Vector2i(4, 4) % 4294967296\n") == Errors{ "1:26: The divisor of an integer vector must be known at compile time and not zero." });
 	CHECK(errors_of("const C = Color(\"dark green\")\n") == Errors{ "1:11: A color name is looked up when the class loads, so constants write the constant instead: Color.DARK_GREEN." });
 	CHECK(errors_of("const Q = Quaternion(Vector3.UP, 1.0)\n") == Errors{ "1:11: This constructor of Quaternion checks its arguments in debug builds, so constant expressions cannot use it." });
 	CHECK(errors_of("const S = \"%d\" % [3]\n") == Errors{ "1:16: Formatting with % is not supported in constant expressions." });

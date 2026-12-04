@@ -594,6 +594,11 @@ TEST_CASE("renaming is refused when a binary or imported file stores the name, o
 	CHECK(refusals(renamed(moved, "res://player.pet", "stunned", "dazed")) == "res://player.tscn:11: tracks/0/path of the resource 3 names \"frame\", not \"stunned\".\n");
 }
 
+TEST_CASE("renaming is refused where a file nests values deeper than the engine writes them, which are not read") {
+	const std::string text = "[gd_scene format=3]\n\n[node name=\"Root\" type=\"Node\"]\nvalue = " + std::string(100000, '[') + "\n";
+	CHECK(compiler::locate_names(text, {}, false, "a", "b").error == "The file cannot be read: values are nested too deep.");
+}
+
 TEST_CASE("renaming is refused where a scene that a file embeds stores the name, naming where the file holds that scene") {
 	// As Super Mario Bros. Remastered's LitBobOmb.tscn stores a value.
 	Project project;

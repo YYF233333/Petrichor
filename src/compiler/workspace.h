@@ -33,7 +33,7 @@ class Workspace : public ProjectLayer {
 	uint64_t disk_revision = 0; // Of the last change on disk, which may be in any file not open.
 	int passes = 0; // Of Analysis, which read it as it is.
 
-	void write() const;
+	bool writable() const;
 	void touch(const std::string &p_path);
 	void take_in(const std::string &p_path, bool p_taken);
 

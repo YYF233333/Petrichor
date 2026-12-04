@@ -1416,13 +1416,6 @@ public:
 			r_place.column = position.column;
 		};
 		std::vector<Diagnostic> result = notes;
-		std::vector<Diagnostic> left = casts;
-		std::stable_sort(left.begin(), left.end(), [](const Diagnostic &p_a, const Diagnostic &p_b) { return p_a.file < p_b.file; });
-		for (Diagnostic &cast : left) {
-			cast.message = text(cast.file, p_project).first.substr(cast.begin, cast.end - cast.begin) + " gives None for a value of another class, where GDScript stops with an error in a debug build.";
-			cast.severity = Severity::Hint;
-			result.push_back(std::move(cast));
-		}
 		for (Diagnostic &note : result) {
 			place(note);
 			for (size_t mark = note.message.find(CITED); mark != std::string::npos; mark = note.message.find(CITED, mark)) {
@@ -1433,6 +1426,15 @@ public:
 				note.message.replace(mark, end + 1 - mark, shown);
 				mark += shown.size();
 			}
+		}
+		// A cast's message quotes the source, which may hold the mark.
+		std::vector<Diagnostic> left = casts;
+		std::stable_sort(left.begin(), left.end(), [](const Diagnostic &p_a, const Diagnostic &p_b) { return p_a.file < p_b.file; });
+		for (Diagnostic &cast : left) {
+			cast.message = text(cast.file, p_project).first.substr(cast.begin, cast.end - cast.begin) + " gives None for a value of another class, where GDScript stops with an error in a debug build.";
+			cast.severity = Severity::Hint;
+			place(cast);
+			result.push_back(std::move(cast));
 		}
 		for (Diagnostic &error : r_errors) {
 			if (p_originals && log.count(error.file)) {

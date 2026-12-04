@@ -2431,6 +2431,32 @@ class Execution {
 		return within_depth(p_fn, p_line);
 	}
 
+	// The engine's operator cuts an int divisor to 32 bits and divides each
+	// component with no check, which traps on 0 and on the minimum divided by
+	// -1 (core/variant/variant_op.cpp:362-406, core/math/vector2i.h:201-219;
+	// ed1daf0).
+	PETRICHOR_NOINLINE bool op_divide_vector(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
+		const bytecode::OperatorCall &call = image.module.operators[p_op[1]];
+		const bool divide = call.op == Variant::OP_DIVIDE;
+		const int count = call.left == ValueType::Vector2i ? 2 : (call.left == ValueType::Vector3i ? 3 : 4);
+		const int32_t *left = reinterpret_cast<const int32_t *>(p_frame + p_op[3]);
+		const uint8_t *right = p_frame + p_op[4];
+		int32_t result[4];
+		for (int c = 0; c < count; c++) {
+			const int32_t divisor = call.right == ValueType::Int ? int32_t(*reinterpret_cast<const int64_t *>(right)) : reinterpret_cast<const int32_t *>(right)[c];
+			if (divisor == 0) {
+				return fail_cstr(p_fn, p_line, divide ? "Division by zero." : "Modulo by zero.");
+			}
+			if (divisor == -1) {
+				result[c] = divide ? int32_t(0u - uint32_t(left[c])) : 0;
+			} else {
+				result[c] = divide ? left[c] / divisor : left[c] % divisor;
+			}
+		}
+		std::memcpy(p_frame + p_op[2], result, count * sizeof(int32_t));
+		return true;
+	}
+
 	PETRICHOR_NOINLINE bool op_task_cancel(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		const TaskRef task = task_at(p_frame + p_op[1]);
 		if (!task) {
@@ -2751,10 +2777,10 @@ public:
 				case Op::MOD_INT: {
 					const int64_t a = I64(code[pc + 2]);
 					const int64_t b = I64(code[pc + 3]);
-					if (b == 0) {
-						return fail_cstr(fn, record.line, "Division by zero.");
-					}
 					const bool div = Op(code[pc]) == Op::DIV_INT;
+					if (b == 0) {
+						return fail_cstr(fn, record.line, div ? "Division by zero." : "Modulo by zero.");
+					}
 					// The minimum int divided by -1 wraps instead of trapping.
 					if (b == -1) {
 						I64(code[pc + 1]) = div ? int64_t(0ull - uint64_t(a)) : 0;
@@ -2763,6 +2789,12 @@ public:
 					}
 					NEXT(DIV_INT);
 				}
+				case Op::POSMOD_INT:
+					if (I64(code[pc + 3]) == 0) {
+						return fail_cstr(fn, record.line, "Modulo by zero.");
+					}
+					I64(code[pc + 1]) = bytecode::int_posmod(I64(code[pc + 2]), I64(code[pc + 3]));
+					NEXT(POSMOD_INT);
 				case Op::NEG_INT:
 					I64(code[pc + 1]) = int64_t(0ull - uint64_t(I64(code[pc + 2])));
 					NEXT(NEG_INT);
@@ -2847,6 +2879,8 @@ public:
 					image.evaluators[code[pc + 1]](frame + code[pc + 3], right == NO_SLOT ? NOTHING : frame + right, frame + code[pc + 2]);
 					NEXT(EVALUATE);
 				}
+				case Op::DIVIDE_VECTOR:
+					NEXT_IF(DIVIDE_VECTOR, op_divide_vector(code + pc, frame, fn, record.line));
 				case Op::GET_FIELD:
 					image.getters[code[pc + 1]](frame + code[pc + 3], frame + code[pc + 2]);
 					NEXT(GET_FIELD);

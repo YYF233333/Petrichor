@@ -520,6 +520,14 @@ func _division_by_zero(c: LanguageCheck) -> void:
 	var zero := c.divide(1, 0)
 	_check_errors(["language_check.pet:20: Division by zero."], "the program error of division by zero")
 	_check(zero == 0, "after a program error the caller gets the default value (spec §8.1)")
+	_check(LanguageCheck.WRAPPED == Vector2i(-2147483648, -7) and c.divided(Vector2i(-2147483648, 7), Vector2i(-1, 2)) == Vector2i(-2147483648, 3) and c.remainder(Vector3i(-2147483648, 7, -7), -1) == Vector3i.ZERO and c.positive_modulo(INT64_MIN, -1) == 0, OWN + "the minimum divided by -1 wraps in an integer vector's components and in posmod(), as for ints, in code and in constants")
+	c.divided(Vector2i.ONE, Vector2i(1, 0))
+	c.remainder(Vector3i.ONE, 4294967296)
+	c.positive_modulo(1, 0)
+	_check_errors(["language_check.pet:298: Division by zero.", "language_check.pet:301: Modulo by zero.", "language_check.pet:304: Modulo by zero."], OWN + "an integer vector divided by a component 0, or by an int that is 0 in 32 bits, and posmod() by 0 are program errors, as for ints")
+	c.floored(NAN)
+	c.snapped_to(INF, 1)
+	_check_errors(["language_check.pet:307: Cannot convert nan to int: out of range.", "language_check.pet:310: Cannot convert inf to int: out of range."], OWN + "floori() and snappedi() of what int cannot hold are program errors, as int(x) is")
 
 
 func _onready() -> void:

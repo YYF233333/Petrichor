@@ -2,16 +2,17 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 
 namespace petrichor::compiler {
 
-// A pass of Analysis reads it as one state (architecture §2.1).
-void Workspace::write() const {
+// A pass of Analysis reads it as one state (architecture §2.1): a write
+// meanwhile is a defect, reported and dropped rather than ending the editor.
+bool Workspace::writable() const {
 	if (passes > 0) {
-		std::fputs("petrichor: the workspace was written while a pass of the analysis read it.\n", stderr);
-		std::abort();
+		std::fputs("petrichor: the workspace was written while a pass of the analysis read it; the write is dropped.\n", stderr);
+		return false;
 	}
+	return true;
 }
 
 void Workspace::touch(const std::string &p_path) {
@@ -27,7 +28,9 @@ void Workspace::take_in(const std::string &p_path, bool p_taken) {
 }
 
 void Workspace::set_script(const std::string &p_path, std::string p_text) {
-	write();
+	if (!writable()) {
+		return;
+	}
 	take_in(p_path, scripts.count(p_path));
 	if (script_source(p_path) != p_text) {
 		touch(p_path);
@@ -36,7 +39,9 @@ void Workspace::set_script(const std::string &p_path, std::string p_text) {
 }
 
 void Workspace::drop_script(const std::string &p_path) {
-	write();
+	if (!writable()) {
+		return;
+	}
 	const auto found = scripts.find(p_path);
 	if (found == scripts.end()) {
 		return;
@@ -49,7 +54,9 @@ void Workspace::drop_script(const std::string &p_path) {
 }
 
 void Workspace::set_scene(const std::string &p_path, Scene p_scene) {
-	write();
+	if (!writable()) {
+		return;
+	}
 	take_in(p_path, scenes.count(p_path));
 	if (!(scene(p_path) == p_scene)) {
 		touch(p_path);
@@ -58,7 +65,9 @@ void Workspace::set_scene(const std::string &p_path, Scene p_scene) {
 }
 
 void Workspace::drop_scene(const std::string &p_path) {
-	write();
+	if (!writable()) {
+		return;
+	}
 	const auto found = scenes.find(p_path);
 	if (found == scenes.end()) {
 		return;
@@ -71,7 +80,9 @@ void Workspace::drop_scene(const std::string &p_path) {
 }
 
 void Workspace::disk_changed() {
-	write();
+	if (!writable()) {
+		return;
+	}
 	disk_revision = ++current;
 }
 

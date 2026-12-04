@@ -111,8 +111,15 @@ class Reader {
 	}
 
 	// Values up to `p_close`, apart by commas, or by colons in a Dictionary
-	// and in Object(…) of format 2.
-	void items(Value &r_value, char p_close) {
+	// and in Object(…) of format 2. The engine writes containers at most 102
+	// deep (core/typedefs.h:242, core/variant/variant_parser.cpp:2303-2314,
+	// 2373-2377; ed1daf0), each two of these when typed, as Array[int]([…]);
+	// deeper ones are not read, rather than running out of stack.
+	void items(Value &r_value, char p_close, int p_depth) {
+		if (p_depth > 256) {
+			fail("values are nested too deep");
+			return;
+		}
 		at++;
 		while (true) {
 			skip_space();
@@ -124,7 +131,7 @@ class Reader {
 				fail("a bracket is not closed");
 				return;
 			}
-			r_value.items.push_back(value());
+			r_value.items.push_back(value(p_depth));
 			skip_space();
 			if (peek() == ',' || peek() == ':') {
 				at++;
@@ -142,7 +149,7 @@ public:
 	explicit Reader(const std::string &p_text) :
 			text(p_text) {}
 
-	Value value() {
+	Value value(int p_depth = 0) {
 		skip_space();
 		const char first = peek();
 		if (first == '"' || ((first == '&' || first == '@') && at + 1 < text.size() && text[at + 1] == '"')) {
@@ -153,7 +160,7 @@ public:
 		value.begin = uint32_t(at);
 		if (first == '[' || first == '{') {
 			value.kind = first == '[' ? Value::Kind::Array : Value::Kind::Dictionary;
-			items(value, first == '[' ? ']' : '}');
+			items(value, first == '[' ? ']' : '}', p_depth + 1);
 		} else if (word().empty()) {
 			fail("expected a value");
 		} else {
@@ -161,14 +168,14 @@ public:
 			// after the name.
 			if (peek() == '[') {
 				Value types;
-				items(types, ']');
+				items(types, ']', p_depth + 1);
 			}
 			while (peek() == ' ' || peek() == '\t') {
 				at++;
 			}
 			if (peek() == '(') {
 				value.kind = Value::Kind::Call;
-				items(value, ')');
+				items(value, ')', p_depth + 1);
 			}
 		}
 		value.end = uint32_t(at);

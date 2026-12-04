@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <cstdio>
-#include <cstdlib>
 #include <set>
 
 namespace petrichor::compiler {
@@ -14,9 +13,9 @@ namespace petrichor::compiler {
 Analysis::Pass::Pass(Analysis &r_analysis, const ProjectApi *p_project) :
 		analysis(r_analysis), lock(r_analysis.mutex) {
 	if (analysis.passes++ > 0) {
+		// A defect, reported rather than ending the editor.
 		if (p_project && p_project != analysis.reading) {
-			std::fputs("petrichor: a pass nested in another was given a project of its own.\n", stderr);
-			std::abort();
+			std::fputs("petrichor: a pass nested in another was given a project of its own; it reads the outer one's.\n", stderr);
 		}
 		return;
 	}
