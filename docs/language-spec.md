@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 5ab843993d9c9cd927d24f90c466767e7c690457. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob fc4923464105b4c9409c6b50029c5cae68b958c0. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -482,11 +482,11 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
   - array and dictionary literals, and constructions and conversions of built-in types;
   - the engine's math utility functions;
   - indexes and fields of constants.
-- **Division of evaluation**:
+- **Division of evaluation**: what this language defines the compiler computes; what the engine defines the engine computes once when the class loads, with the same implementation that a function body calls.
   - the compiler computes at compile time `int`, `float`, `bool`, the three kinds of strings, and their operations and conversions;
-  - the compiler also computes the math functions that return `int`/`bool`, and the structure of container literals;
+  - the compiler also computes `posmod`, `wrapi` and `wrap` of ints, which this language implements itself, and the structure of container literals;
   - constructions and operations of engine value types (vectors, `Color` and so on) are evaluated once when the class loads;
-  - the math functions that return `float`, and `**` involving a `float`, are also evaluated once when the class loads.
+  - the other engine utility functions (such as `maxi`, `floori`, `step_decimals` and `sin`), and `**` involving a `float`, are also evaluated once when the class loads.
 - **Compile-time value checks** (in the table, "known" means computed by the compiler; this guarantees that load-time evaluation never fails):
 
   | Case | Compile-time requirement |
@@ -499,7 +499,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
   | Keys of a dictionary literal | Known and not repeated |
   | `Color(s)` | `s` is a hexadecimal literal. A color name is a compile error, and the quick fix changes it to a constant such as `Color.RED` |
 
-- Annotation arguments, enum values and the positions that the table requires to be "known" accept only values the compiler computes. **[Known limitation]** An `int` rounded from a load-time `float`, such as `floori(sin(X) * 100)`, cannot be used in these positions. A constant expression also cannot use:
+- Annotation arguments, enum values and the positions that the table requires to be "known" accept only values the compiler computes. **[Known limitation]** The results of engine utility functions are computed only when the class loads, so they cannot be used in these positions, such as `maxi(1, 2)` as an enum value. A constant expression also cannot use:
   - `%` formatting, `is`, `as`, `in`;
   - GDScript's own utility functions (`len`, `char`, `ord`);
   - the `Basis`/`Quaternion` constructions and multiplications whose argument values debug builds check.
