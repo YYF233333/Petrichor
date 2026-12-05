@@ -618,6 +618,7 @@ TEST_CASE("@owner(T): owner has type T, and scenes give the script such an owner
 	CHECK(contains(messages(check_scenes_in(source, project)), "res://component.tscn: the main scene's root has no owner (@owner)."));
 
 	CHECK(contains(messages(compile_in("extends Node\n\nfunc f():\n\tprint(owner.name)\n", project)), "The value may be None (Node?)"));
+	CHECK(has_error("extends Node\n\nfunc f():\n\tprint(owner.name)\n", "The value may be None (Node?)"));
 	CHECK(contains(messages(compile_in("@owner(Node?)\nextends Node\n", FakeProject())), "@owner takes a class or an interface, not Node?."));
 	CHECK(contains(messages(compile_in("@owner(Node)\nextends RefCounted\n", FakeProject())), "@owner is for classes that extend Node."));
 }

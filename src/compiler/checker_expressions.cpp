@@ -2231,7 +2231,7 @@ bool Checker::tested_for_null(const TypeRef &p_written) const {
 // when it is the root of a scene used as a root, or when the class tests
 // `owner` for null, which the read with @owner(T) fails on instead.
 void Checker::fix_owner(const Expr &p_base, builtin::MemberName::Kind p_kind, const std::string &p_name) {
-	if (p_base.kind != ExprKind::Name || p_base.text != "owner" || p_base.target != Target::SelfProperty || cls.owner_ref || !cls.name.empty() || tests_null(cls, "owner", 0)) {
+	if (!options.project || p_base.kind != ExprKind::Name || p_base.text != "owner" || p_base.target != Target::SelfProperty || cls.owner_ref || !cls.name.empty() || tests_null(cls, "owner", 0)) {
 		return;
 	}
 	fix_requirement(FixKind::Owner, p_kind, p_name, [&](const Scene &p_scene, const ViewNode &p_placed) -> std::optional<const ViewNode *> {
