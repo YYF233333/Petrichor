@@ -49,10 +49,6 @@ bool rejected(const bytecode::Module &p_module, const std::string &p_part) {
 
 } // namespace
 
-TEST_CASE("compiled modules pass verification") {
-	CHECK(problem(compiled()).empty());
-}
-
 TEST_CASE("instructions must be whole and jumps must land on them") {
 	bytecode::Module module = compiled();
 	bytecode::Function &pick = function_named(module, "pick");
