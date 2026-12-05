@@ -70,11 +70,11 @@ func weakest[T: Damageable](units: Array[T]) -> T?:
 
 有一条备选方案在审查中被否决：脚本实例收到未标记 `pub` 的成员名时打印错误。问题在于 `"hp" in obj` 同样走 `Object::get`，鸭子类型的试探会因此到处报错（[引擎事实](engine-facts.md)）；v2 语料中抽样的 `obj.get(名字) == null` 也多是这类试探（[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)）。
 
-#### GDExtension 与只发字节码（§1.3）
+#### GDExtension 与不发源码（§1.3）
 
 选择 GDExtension 而非引擎模块，是因为[暗坑清单](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/pitfalls.md)中没有任何一条只有模块才能修复。GDExtension 绕不开的限制都得改动引擎源码，做成模块同样无能为力。
 
-导出产物只发字节码，则取决于场景定型机制：`$X`、`@parent` 和 `PackedScene[T]` 的类型都依赖场景树（§7）。如果在加载时才编译源码，就必须在游戏进程内重新分析场景，还连带要把整个分析器打包进所有导出平台。
+导出产物不发源码，则取决于场景定型机制：`$X`、`@parent` 和 `PackedScene[T]` 的类型都依赖场景树（§7）。如果在加载时才编译源码，就必须在游戏进程内重新分析场景，还连带要把整个分析器打包进所有导出平台。
 
 #### preload 脚本作为类（§2.1）
 

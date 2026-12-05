@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 3fac5e9c98f439b148885dc8663a53b5538eec4f. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 9b8a7de61b4933a649abead4c0caba0037416e7c. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -38,7 +38,7 @@ The benefits grow with project size and lifetime, whether code is written by peo
 
 ### 1.3 Delivery
 
-This language ships as a GDExtension that installs into the official editor and uses the official export templates. Source code is compiled only in the editor and in headless mode, so an exported game contains only bytecode and the export template libraries contain no compiler. A Web export must enable "Extensions Support" (cross-origin isolation headers are needed only when thread support is enabled).
+This language ships as a GDExtension that installs into the official editor and uses the official export templates. Source code is compiled only in the editor and in headless mode, so an exported game contains no source code and the export template libraries contain no compiler. The game runs bytecode, or native code generated from that same bytecode. A Web export must enable "Extensions Support" (cross-origin isolation headers are needed only when thread support is enabled).
 
 ### 1.4 Conventions of this document
 
@@ -1037,7 +1037,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 
 ### 12.2 Performance
 
-- The goal is to be clearly faster than GDScript. C# is not the target.
+- The goal is to be clearly faster than GDScript. Native code is generated from the same bytecode, and its performance is measured against C# and against native compilers of GDScript.
 - **[Open]** When native code is generated: at run time, at export, or both.
 
 ### 12.3 Threads
