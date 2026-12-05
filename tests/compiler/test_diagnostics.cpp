@@ -36,6 +36,7 @@ TEST_CASE("a closing bracket that closes none is reported as unmatched") {
 
 TEST_CASE("one cause gives one error") {
 	CHECK(errors_of("func f():\n\tif x:\n\t\tpass\n\t  y = 1\n") == Errors{ "4:1: Indentation mixes tabs and spaces." });
+	CHECK(errors_of("func f():\n\tpass\n    pass\n") == Errors{ "3:1: Indentation mixes tabs and spaces." });
 	CHECK(errors_of("func f():\n    if x:\n        pass\n  y = 1\n") == Errors{ "4:1: Indentation does not match any outer block." });
 	CHECK(errors_of("func f():\n\tif x > 0\n\t\tpass\n") == Errors{ "2:10: Expected \":\", found line break." });
 	CHECK(errors_of("func f()\n\tpass\n") == Errors{ "1:9: Expected \":\", found line break." });
