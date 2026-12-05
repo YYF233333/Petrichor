@@ -98,146 +98,169 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 			predecessors[next].push_back(b);
 		}
 	}
-	// Removed once every load is looked at; until then they count as they were.
-	std::vector<std::pair<uint32_t, size_t>> removed;
-
+	struct Use {
+		uint32_t block;
+		size_t index;
+		bool writes; // A value that copies do not share.
+	};
+	// A load into a temporary, which may become a place, and where the
+	// temporary is named.
+	struct Load {
+		uint32_t block;
+		size_t index;
+		std::vector<Use> uses;
+		std::vector<std::pair<uint32_t, size_t>> backs;
+		bool fits = true;
+	};
+	std::vector<Load> loads;
+	std::unordered_map<uint32_t, size_t> load_of; // By temporary.
 	for (uint32_t b = 0; b < blocks.size(); b++) {
 		for (size_t i = 0; i < blocks[b].instrs.size(); i++) {
-			const Instr load = blocks[b].instrs[i];
+			const Instr &load = blocks[b].instrs[i];
 			const bool member = load.op == Op::LOAD_MEMBER_8 || load.op == Op::LOAD_MEMBER_STRING || load.op == Op::LOAD_MEMBER_VALUE;
 			const bool own_static = load.op == Op::LOAD_STATIC && load.field == NO_REG && !p_module.statics[load.imm].is_late;
 			const uint32_t temp = load.dst;
-			if ((!member && !own_static) || !r_function.regs[temp].name.empty() || r_function.views.count(temp) || r_function.presets.count(temp)) {
-				continue;
+			if ((member || own_static) && r_function.regs[temp].name.empty() && !r_function.views.count(temp) && !r_function.presets.count(temp)) {
+				const auto [found, added] = load_of.emplace(temp, loads.size());
+				loads.push_back({ b, i });
+				loads[found->second].fits = added; // Written twice: no copy of one place.
 			}
-			const bytecode::Space space = member ? bytecode::Space::Self : bytecode::Space::Static;
-			struct Use {
-				uint32_t block;
-				size_t index;
-				bool writes; // A value that copies do not share.
-			};
-			std::vector<Use> uses;
-			std::vector<std::pair<uint32_t, size_t>> backs;
-			bool fits = true;
-			for (uint32_t ub = 0; ub < blocks.size() && fits; ub++) {
-				const Block &block = blocks[ub];
-				if ((block.terminator == Terminator::Branch || block.terminator == Terminator::Return) && block.value != NO_REG && root(block.value) == temp) {
-					fits = false;
-				}
-				for (size_t ui = 0; ui < instr_count(ub) && fits; ui++) {
-					const Instr &instr = instr_at(ub, ui);
-					if ((ub == b && ui == i) || instr.op == Op::CLEAR) {
-						continue; // A clear of the temporary goes with it.
-					}
-					const bool written_back = instr.a == temp && instr.imm == load.imm && instr.field == load.field && (member ? stores(instr, space) : instr.op == Op::STORE_STATIC);
-					if (written_back) {
-						backs.push_back({ ub, ui });
-						continue;
-					}
-					bool used = false;
-					bool writes = false;
-					each_register(instr, [&](uint32_t p_reg, bool p_place) {
-						if (p_reg == NO_REG || root(p_reg) != temp) {
-							return;
-						}
-						used = true;
-						if (!p_place) {
-							fits = false;
-						} else if (instr.op == Op::CALL_BUILTIN) {
-							// call() and callv() read their Callable from its slot.
-							const bytecode::BuiltinMethodCall &method = p_module.builtin_methods[instr.imm];
-							const bool runs = method.base == ValueType::Callable && (method.method == "call" || method.method == "callv");
-							fits = fits && !runs && (method.is_const || is_shared(method.base));
-						} else {
-							writes = (instr.op == Op::SET_FIELD || instr.op == Op::SET_INDEX) && !is_shared(storage(p_reg));
-						}
-					});
-					if (used) {
-						uses.push_back({ ub, ui, writes });
-					}
+		}
+	}
+	// Where each temporary is named, in one pass.
+	for (uint32_t ub = 0; ub < blocks.size(); ub++) {
+		const Block &block = blocks[ub];
+		if ((block.terminator == Terminator::Branch || block.terminator == Terminator::Return) && block.value != NO_REG && load_of.count(root(block.value))) {
+			loads[load_of[root(block.value)]].fits = false;
+		}
+		for (size_t ui = 0; ui < instr_count(ub); ui++) {
+			const Instr &instr = instr_at(ub, ui);
+			if (instr.op == Op::CLEAR) {
+				continue; // A clear of the temporary goes with it.
+			}
+			const auto written = load_of.find(instr.a);
+			if (written != load_of.end()) {
+				const Load &load = loads[written->second];
+				const Instr &read = blocks[load.block].instrs[load.index];
+				const bool member = read.op != Op::LOAD_STATIC;
+				if (instr.imm == read.imm && instr.field == read.field && (member ? stores(instr, bytecode::Space::Self) : instr.op == Op::STORE_STATIC)) {
+					loads[written->second].backs.push_back({ ub, ui });
+					continue;
 				}
 			}
-			const size_t writes = size_t(std::count_if(uses.begin(), uses.end(), [](const Use &p_use) { return p_use.writes; }));
-			if (!fits || uses.empty() || backs.size() > 1 || writes != backs.size()) {
-				continue;
+			each_register(instr, [&](uint32_t p_reg, bool p_place) {
+				const auto found = p_reg == NO_REG ? load_of.end() : load_of.find(root(p_reg));
+				if (found == load_of.end() || (loads[found->second].block == ub && loads[found->second].index == ui)) {
+					return;
+				}
+				Load &load = loads[found->second];
+				if (!p_place) {
+					load.fits = false;
+				} else if (instr.op == Op::CALL_BUILTIN) {
+					// call() and callv() read their Callable from its slot.
+					const bytecode::BuiltinMethodCall &method = p_module.builtin_methods[instr.imm];
+					const bool runs = method.base == ValueType::Callable && (method.method == "call" || method.method == "callv");
+					load.fits = load.fits && !runs && (method.is_const || is_shared(method.base));
+					load.uses.push_back({ ub, ui, false });
+				} else {
+					load.uses.push_back({ ub, ui, (instr.op == Op::SET_FIELD || instr.op == Op::SET_INDEX) && !is_shared(storage(p_reg)) });
+				}
+			});
+		}
+	}
+	// Removed once every load is looked at; until then they count as they were.
+	std::vector<std::pair<uint32_t, size_t>> removed;
+	std::vector<bool> placed(r_function.regs.size(), false);
+
+	for (const Load &candidate : loads) {
+		const uint32_t b = candidate.block;
+		const size_t i = candidate.index;
+		const Instr &load = blocks[b].instrs[i];
+		const bool member = load.op != Op::LOAD_STATIC;
+		const uint32_t temp = load.dst;
+		const bytecode::Space space = member ? bytecode::Space::Self : bytecode::Space::Static;
+		const std::vector<Use> &uses = candidate.uses;
+		const std::vector<std::pair<uint32_t, size_t>> &backs = candidate.backs;
+		bool fits = candidate.fits;
+		const size_t writes = size_t(std::count_if(uses.begin(), uses.end(), [](const Use &p_use) { return p_use.writes; }));
+		if (!fits || uses.empty() || backs.size() > 1 || writes != backs.size()) {
+			continue;
+		}
+		const bool within = std::all_of(uses.begin(), uses.end(), [&](const Use &p_use) { return p_use.block == b && p_use.index > i; });
+		if (within) {
+			size_t first = SIZE_MAX;
+			size_t last = 0;
+			for (const Use &use : uses) {
+				first = std::min(first, use.index);
+				last = std::max(last, use.index);
 			}
-			const bool within = std::all_of(uses.begin(), uses.end(), [&](const Use &p_use) { return p_use.block == b && p_use.index > i; });
-			if (within) {
-				size_t first = SIZE_MAX;
-				size_t last = 0;
-				for (const Use &use : uses) {
-					first = std::min(first, use.index);
-					last = std::max(last, use.index);
-				}
-				if (!backs.empty()) {
-					// The value changes just before it is written back, after every read.
-					const Use &write = *std::find_if(uses.begin(), uses.end(), [](const Use &p_use) { return p_use.writes; });
-					fits = backs[0].first == b && write.index + 1 == backs[0].second && write.index == last;
-					last = backs[0].second;
-				}
-				for (size_t k = i + 1; k < last && fits; k++) {
-					const Instr &instr = blocks[b].instrs[k];
-					fits = !runs_code(instr) && !stores(instr, space) && (k >= first || !may_fail(instr));
-				}
-			} else {
-				// Straight on into a loop that reads the place.
-				fits = backs.empty() && blocks[b].terminator == Terminator::Jump && std::none_of(uses.begin(), uses.end(), [&](const Use &p_use) { return p_use.block == b; });
-				for (size_t k = i + 1; k < blocks[b].instrs.size() && fits; k++) {
-					fits = !runs_code(blocks[b].instrs[k]) && !may_fail(blocks[b].instrs[k]) && !stores(blocks[b].instrs[k], space);
-				}
-				const uint32_t entry = blocks[b].target;
-				fits = fits && std::any_of(uses.begin(), uses.end(), [&](const Use &p_use) { return p_use.block == entry && p_use.index == 0; });
-				// The blocks between the load and a use, without the load again.
-				std::vector<uint8_t> reached(blocks.size(), 0);
-				std::vector<uint32_t> work = { entry };
-				while (fits && !work.empty()) {
-					const uint32_t at = work.back();
-					work.pop_back();
-					if (at == b || (reached[at] & 1)) {
-						continue;
-					}
-					reached[at] |= 1;
-					const std::vector<uint32_t> next = successors(blocks[at]);
-					work.insert(work.end(), next.begin(), next.end());
-				}
-				for (const Use &use : uses) {
-					work.push_back(use.block);
-				}
-				while (fits && !work.empty()) {
-					const uint32_t at = work.back();
-					work.pop_back();
-					if (at == b || (reached[at] & 2)) {
-						continue;
-					}
-					reached[at] |= 2;
-					work.insert(work.end(), predecessors[at].begin(), predecessors[at].end());
-				}
-				for (uint32_t x = 0; x < blocks.size() && fits; x++) {
-					for (size_t k = 0; reached[x] == 3 && k < instr_count(x) && fits; k++) {
-						fits = !runs_code(instr_at(x, k)) && !stores(instr_at(x, k), space);
-					}
-				}
+			if (!backs.empty()) {
+				// The value changes just before it is written back, after every read.
+				const Use &write = *std::find_if(uses.begin(), uses.end(), [](const Use &p_use) { return p_use.writes; });
+				fits = backs[0].first == b && write.index + 1 == backs[0].second && write.index == last;
+				last = backs[0].second;
 			}
-			if (!fits) {
-				continue;
+			for (size_t k = i + 1; k < last && fits; k++) {
+				const Instr &instr = blocks[b].instrs[k];
+				fits = !runs_code(instr) && !stores(instr, space) && (k >= first || !may_fail(instr));
 			}
-			r_function.places[temp] = bytecode::place(space, member ? p_module.members[load.imm].offset + load.field : p_module.statics[load.imm].offset);
-			removed.push_back({ b, i });
-			removed.insert(removed.end(), backs.begin(), backs.end());
-			for (Block &block : blocks) {
-				for (Instr &instr : block.instrs) {
-					if (instr.op == Op::CLEAR) {
-						instr.args.erase(std::remove(instr.args.begin(), instr.args.end(), temp), instr.args.end());
-					}
+		} else {
+			// Straight on into a loop that reads the place.
+			fits = backs.empty() && blocks[b].terminator == Terminator::Jump && std::none_of(uses.begin(), uses.end(), [&](const Use &p_use) { return p_use.block == b; });
+			for (size_t k = i + 1; k < blocks[b].instrs.size() && fits; k++) {
+				fits = !runs_code(blocks[b].instrs[k]) && !may_fail(blocks[b].instrs[k]) && !stores(blocks[b].instrs[k], space);
+			}
+			const uint32_t entry = blocks[b].target;
+			fits = fits && std::any_of(uses.begin(), uses.end(), [&](const Use &p_use) { return p_use.block == entry && p_use.index == 0; });
+			// The blocks between the load and a use, without the load again.
+			std::vector<uint8_t> reached(blocks.size(), 0);
+			std::vector<uint32_t> work = { entry };
+			while (fits && !work.empty()) {
+				const uint32_t at = work.back();
+				work.pop_back();
+				if (at == b || (reached[at] & 1)) {
+					continue;
+				}
+				reached[at] |= 1;
+				const std::vector<uint32_t> next = successors(blocks[at]);
+				work.insert(work.end(), next.begin(), next.end());
+			}
+			for (const Use &use : uses) {
+				work.push_back(use.block);
+			}
+			while (fits && !work.empty()) {
+				const uint32_t at = work.back();
+				work.pop_back();
+				if (at == b || (reached[at] & 2)) {
+					continue;
+				}
+				reached[at] |= 2;
+				work.insert(work.end(), predecessors[at].begin(), predecessors[at].end());
+			}
+			for (uint32_t x = 0; x < blocks.size() && fits; x++) {
+				for (size_t k = 0; reached[x] == 3 && k < instr_count(x) && fits; k++) {
+					fits = !runs_code(instr_at(x, k)) && !stores(instr_at(x, k), space);
 				}
 			}
 		}
+		if (!fits) {
+			continue;
+		}
+		r_function.places[temp] = bytecode::place(space, member ? p_module.members[load.imm].offset + load.field : p_module.statics[load.imm].offset);
+		placed[temp] = true;
+		removed.push_back({ b, i });
+		removed.insert(removed.end(), backs.begin(), backs.end());
 	}
 	std::sort(removed.rbegin(), removed.rend());
 	for (const auto &[block, index] : removed) {
 		blocks[block].instrs.erase(blocks[block].instrs.begin() + ptrdiff_t(index));
 	}
 	for (Block &block : blocks) {
+		for (Instr &instr : block.instrs) {
+			if (instr.op == Op::CLEAR) {
+				instr.args.erase(std::remove_if(instr.args.begin(), instr.args.end(), [&](uint32_t p_reg) { return placed[p_reg]; }), instr.args.end());
+			}
+		}
 		block.instrs.erase(std::remove_if(block.instrs.begin(), block.instrs.end(), [](const Instr &p_instr) { return p_instr.op == Op::CLEAR && p_instr.args.empty(); }), block.instrs.end());
 	}
 }
