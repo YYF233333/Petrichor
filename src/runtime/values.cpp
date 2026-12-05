@@ -639,6 +639,7 @@ std::vector<TypeImage> type_images(const std::vector<bytecode::TypeDesc> &p_type
 		// The fields of a type and the T of T? come before it (bytecode/verify.cpp).
 		image.may_hold_packed = is_packed(image.storage) || image.storage == ValueType::Variant || (image.element && image.element->may_hold_packed) ||
 				std::any_of(image.fields.begin(), image.fields.end(), [](const FieldImage &p_field) { return p_field.type->may_hold_packed; });
+		image.holds_references = bytecode::holds_references(p_types, i);
 	}
 	return images;
 }
@@ -1766,6 +1767,17 @@ void copy_value(ValueType p_type, uint8_t *p_dst, const uint8_t *p_src) {
 	type.destroy(p_dst);
 	const GDExtensionConstTypePtr args[] = { p_src };
 	type.copy(p_dst, args);
+}
+
+void copy_new(ValueType p_type, uint8_t *p_dst, const uint8_t *p_src) {
+	// All zero bytes are an empty Object, Variant and Task (destroy_value()).
+	std::memset(p_dst, 0, bytecode::slot_size(p_type));
+	if (p_type == ValueType::Object || p_type == ValueType::Variant || is_packed(p_type) || p_type == ValueType::Task || !ops(p_type).destroy) {
+		copy_value(p_type, p_dst, p_src);
+		return;
+	}
+	const GDExtensionConstTypePtr args[] = { p_src };
+	ops(p_type).copy(p_dst, args);
 }
 
 void get_packed_element(ValueType p_type, const uint8_t *p_array, int64_t p_index, uint8_t *p_element) {

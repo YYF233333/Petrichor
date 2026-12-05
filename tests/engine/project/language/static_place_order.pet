@@ -1,0 +1,9 @@
+extends RefCounted
+# Reads in place a container whose initializer has not run (spec §4.8).
+static var count := count_items()
+static var items: Array[int] = [1, 2]
+
+
+static func count_items() -> int:
+	var n := items.size()
+	return n

@@ -559,3 +559,77 @@ pub func moved(count: int) -> Array:
 
 pub func moved_out_of_bounds() -> void:
 	particles[100000] = Vector2.ONE
+
+# A member or a static variable of this class read and changed where it is
+# (opcodes.h): what a program sees is as with a copy of it.
+var order_items: Array[int] = [0, 0]
+
+
+func replace_items() -> int:
+	order_items = [5, 5]
+	return 1
+
+
+# The right side, then the container and the index, then the store (spec §3.6).
+pub func place_order() -> String:
+	var old := order_items
+	order_items[replace_items()] = 9
+	order_items = [0, 0]
+	var read := order_items[replace_items()]
+	return "%s %s %d" % [old, order_items, read]
+
+
+pub func sort_replaced() -> String:
+	order_items = [3, 1, 2]
+	var old := order_items
+	order_items.sort_custom(func(a: int, b: int) -> bool:
+		order_items = [7]
+		return a < b)
+	return "%s %s" % [old, order_items]
+
+
+# Called from another object of this language, without the engine's lock on
+# freeing an object while it is being called (FreeCheck).
+pub func sort_freeing(other: ContainerCheck) -> void:
+	other.sorted_freeing()
+
+
+pub func sorted_freeing() -> void:
+	var freed: Array[bool] = []
+	var me: Node = self
+	order_items = [3, 1, 2]
+	order_items.sort_custom(func(a: int, b: int) -> bool:
+		if freed.is_empty():
+			freed.append(true)
+			me.free()
+		return a < b)
+	order_items.append(4)
+
+
+# A copy of a member keeps what it holds until its statement ends, also where
+# the member is read in place (spec §6.8).
+var kept: Array[RefCounted] = []
+var kept_id := 0
+
+
+func fill_kept() -> void:
+	var probe := RefCounted.new()
+	kept_id = probe.get_instance_id()
+	kept = [probe]
+
+
+func replace_kept() -> int:
+	kept = []
+	return 10 if is_instance_id_valid(kept_id) else 20
+
+
+func count_kept(a: Array[RefCounted]) -> int:
+	return a.size()
+
+
+pub func released_at_end() -> String:
+	fill_kept()
+	var placed := kept.size() + replace_kept()
+	fill_kept()
+	var copied := count_kept(kept) + replace_kept()
+	return "%d %d" % [placed, copied]

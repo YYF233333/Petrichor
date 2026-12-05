@@ -314,8 +314,8 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		if (call.is_vararg) {
 			entry.vararg = name;
 		}
-		const bool special = entry.container && (entry.container->needs_element || entry.container->replaced != ClassImage::Replaced::None || entry.container->key_role != ClassImage::KeyRole::None);
-		entry.plain = !call.is_vararg && !entry.calls_callable && !call.checks_elements && !special && call.return_type != ValueType::Variant && call.return_type != ValueType::Object;
+		entry.plain = bytecode::is_plain(call);
+		entry.quiet = !bytecode::runs_code(call);
 	}
 	for (const bytecode::ClassRef &ref : module.classes) {
 		image->classes.push_back(to_godot(ref.name));

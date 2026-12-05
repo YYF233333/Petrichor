@@ -511,6 +511,12 @@ struct ConstructorCall {
 	std::vector<ValueType> params;
 };
 
+// Whether the construction may run code of a script (opcodes.h): a
+// PackedStringArray of an Array makes each element a String, an object through
+// _to_string() (core/variant/variant_construct.h:637-656,
+// core/variant/variant.cpp:1712-1718; ed1daf0).
+bool runs_code(const ConstructorCall &p_call);
+
 // A method of a built-in type, such as lerp of Vector3.
 struct BuiltinMethodCall {
 	ValueType base = ValueType::Void;
@@ -530,6 +536,17 @@ struct BuiltinMethodCall {
 	ValueType return_type = ValueType::Void;
 	uint32_t result_type = 0; // The slot that receives it, by type.
 };
+
+// Whether the engine's call and the read-only check are all a call of the
+// method needs: a fixed signature, its result in its slot, nothing to handle
+// of elements or keys (spec §3.8).
+bool is_plain(const BuiltinMethodCall &p_call);
+// Whether a call of the method may run code of a script while it reads its
+// base (opcodes.h): all but a plain const method that takes no Variant,
+// Callable or Object and decodes no object, whose script's setters would run
+// while the engine reads the array (core/io/marshalls.cpp:731-780,
+// core/variant/variant_call.cpp:925-957; ed1daf0).
+bool runs_code(const BuiltinMethodCall &p_call);
 
 // How many entries of each table there were once the init function was
 // lowered, before the other functions: the entries it can use.

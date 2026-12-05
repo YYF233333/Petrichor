@@ -201,6 +201,42 @@ TEST_CASE("arrays and Strings are indexed and iterated, in their elements' types
 	}
 }
 
+TEST_CASE("a place is a member or a static variable of the operand's type, where a place may be") {
+	compiler::CompileResult result = compile("extends Node\nvar items: Array[int] = [1]\nvar label := \"x\"\nstatic var shared: Array[int] = [2]\n\nfunc read(i: int) -> int:\n\tvar n := items[i]\n\tn += shared[i]\n\treturn n\n\nstatic func plain(i: int) -> int:\n\tvar n := shared[i]\n\treturn n\n");
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	bytecode::Module &module = result.module;
+	bytecode::Function &read = function_named(module, "read");
+	const size_t index = find_instruction(read, Op::GET_INDEX);
+	const uint32_t member = read.code[index + 4];
+	REQUIRE(bytecode::place_space(member) == bytecode::Space::Self);
+	CHECK(problem(module).empty());
+	SUBCASE("where only a slot goes") {
+		read.code[index + 5] = member; // The index.
+		CHECK(rejected(module, "is not a slot of type int"));
+	}
+	SUBCASE("in no space") {
+		read.code[index + 4] = bytecode::place(bytecode::Space(3), bytecode::place_offset(member));
+		CHECK(rejected(module, "a place in no space"));
+	}
+	SUBCASE("outside the instance") {
+		read.code[index + 4] = bytecode::place(bytecode::Space::Self, module.instance_size);
+		CHECK(rejected(module, "is not a member of type Array"));
+	}
+	SUBCASE("a member of another type") {
+		read.code[index + 4] = bytecode::place(bytecode::Space::Self, module.members[1].offset);
+		CHECK(rejected(module, "is not a member of type Array"));
+	}
+	SUBCASE("outside the static variables") {
+		read.code[index + 4] = bytecode::place(bytecode::Space::Static, module.statics_size);
+		CHECK(rejected(module, "is not a static variable"));
+	}
+	SUBCASE("self in a static function") {
+		bytecode::Function &plain = function_named(module, "plain");
+		plain.code[find_instruction(plain, Op::GET_INDEX) + 4] = member;
+		CHECK(rejected(module, "a static function uses the instance"));
+	}
+}
+
 TEST_CASE("a call to a method of this language passes what the call table says") {
 	FakeProject project;
 	project.global_classes["Probe"] = "res://test.pet";

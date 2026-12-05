@@ -2257,7 +2257,7 @@ class Lowerer : FunctionState {
 			lower_block(p_function.body);
 		}
 		finish();
-		bytecode::Function out = ir::emit(fn, module);
+		bytecode::Function out = emitted();
 		out.defaults = default_constants(p_function);
 		out.is_vararg = p_function.has_rest();
 		return out;
@@ -2895,14 +2895,16 @@ class Lowerer : FunctionState {
 
 	// `p_local = p_value`, where the value is a temporary that the statement
 	// made from `p_first` on for this: the instruction that computed it stores
-	// it in the local instead, when it can, without a copy.
-	void assign_local(uint32_t p_local, uint32_t p_value, uint32_t p_first) {
+	// it in the local instead, when it can, without a copy; then true, and the
+	// temporary holds nothing.
+	bool assign_local(uint32_t p_local, uint32_t p_value, uint32_t p_first) {
 		std::vector<ir::Instr> &instrs = fn.blocks[current].instrs;
 		if (!terminated() && !instrs.empty() && instrs.back().dst == p_value && p_value >= p_first && !fn.views.count(p_value) && fn.regs[p_value].type == fn.regs[p_local].type && bytecode::stores_last(instrs.back().op, reg_type(p_value))) {
 			instrs.back().dst = p_local;
-			return;
+			return true;
 		}
 		move(p_local, p_value);
+		return false;
 	}
 
 	// Over an object through its _iter_init(), _iter_next() and _iter_get(),
@@ -3250,6 +3252,7 @@ class Lowerer : FunctionState {
 				const uint32_t source = counting ? temp(ValueType::Int) : temp(entries ? Type::array(entries->first) : p_stmt.value->type);
 				uint32_t from = NO_REG;
 				uint32_t by = NO_REG;
+				uint32_t direct = NO_REG; // The temporary the source was read in place of.
 				if (ranged && ranged->args.size() > 1) {
 					std::vector<uint32_t> bounds;
 					for (const auto &arg : ranged->args) {
@@ -3264,11 +3267,17 @@ class Lowerer : FunctionState {
 					range(*ranged, source, bounds);
 				} else if (ranged) {
 					move(source, lower_expr(*ranged->args[0]));
-				} else {
+				} else if (entries) {
 					// A Dictionary is iterated over its keys as they were on entry.
-					move(source, entries ? keys_of(lower_expr(*p_stmt.value), entries->first) : lower_expr(*p_stmt.value));
+					move(source, keys_of(lower_expr(*p_stmt.value), entries->first));
+				} else {
+					// Read straight into the source, which may then be a place.
+					direct = lower_expr(*p_stmt.value);
+					direct = assign_local(source, direct, first) ? direct : NO_REG;
 				}
-				release(temps_since(first, source));
+				std::vector<uint32_t> made = temps_since(first, source);
+				made.erase(std::remove(made.begin(), made.end(), direct), made.end());
+				release(made);
 				// A loop variable that the body does not assign is the count itself.
 				const uint32_t local = reg_of(p_stmt.local);
 				const bool counts_in_local = counting && from == NO_REG && fn.regs[local].type == type_index(ValueType::Int) && !assigns(p_stmt.body, p_stmt.local);
@@ -3379,6 +3388,11 @@ class Lowerer : FunctionState {
 		fn.blocks[current].value = p_value;
 	}
 
+	bytecode::Function emitted() {
+		ir::use_places(fn, module);
+		return ir::emit(fn, module);
+	}
+
 	void start(const std::string &p_name) {
 		static_cast<FunctionState &>(*this) = FunctionState();
 		fn.name = p_name;
@@ -3426,7 +3440,7 @@ class Lowerer : FunctionState {
 			current = next_block;
 		}
 		ret(default_value(temp(ValueType::Variant)));
-		bytecode::Function out = ir::emit(fn, module);
+		bytecode::Function out = emitted();
 		out.is_static = true;
 		module.functions.push_back(std::move(out));
 		module.reflected_function = int32_t(module.functions.size() - 1);
@@ -3459,7 +3473,7 @@ class Lowerer : FunctionState {
 		if (!any) {
 			return -1;
 		}
-		bytecode::Function out = ir::emit(fn, module);
+		bytecode::Function out = emitted();
 		out.is_static = true;
 		module.functions.push_back(std::move(out));
 		return int32_t(module.functions.size() - 1);
@@ -3501,7 +3515,7 @@ class Lowerer : FunctionState {
 			ret(convert(lower_expr(*p_field.initializer), p_field.initializer->type, p_field.type));
 		}
 		finish();
-		bytecode::Function out = ir::emit(fn, module);
+		bytecode::Function out = emitted();
 		out.is_static = true;
 		module.functions.push_back(std::move(out));
 	}
@@ -3538,7 +3552,7 @@ class Lowerer : FunctionState {
 		}
 		finish();
 		if (any) {
-			r_out = ir::emit(fn, module);
+			r_out = emitted();
 		}
 		return any;
 	}
@@ -3580,7 +3594,7 @@ class Lowerer : FunctionState {
 		}
 		finish();
 		if (any) {
-			r_out = ir::emit(fn, module);
+			r_out = emitted();
 			r_out.is_static = true;
 		}
 		return any;

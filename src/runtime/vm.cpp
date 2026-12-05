@@ -1022,6 +1022,24 @@ bool static_ready(const ClassImage &p_owner, uint32_t p_variable, String &r_erro
 	}
 }
 
+// The value of a place outside the frame that user code may replace while an
+// instruction uses it (opcodes.h): the instruction works on this copy, which
+// shares a container's elements and keeps them alive.
+class Held {
+	const ValueType type;
+	alignas(16) uint8_t data[LARGEST_VALUE];
+
+public:
+	Held(ValueType p_type, const uint8_t *p_value) :
+			type(p_type) {
+		copy_new(type, data, p_value);
+	}
+	~Held() { destroy_value(type, data); }
+	Held(const Held &) = delete;
+	Held &operator=(const Held &) = delete;
+	uint8_t *get() { return data; }
+};
+
 class Execution {
 	const ClassImage &image;
 	const InstanceContext &context;
@@ -1167,6 +1185,34 @@ class Execution {
 		}
 		new (&r_view) ObjectView(p_frame + p_offset);
 		return &r_view.get();
+	}
+
+	// Where a place operand outside the frame is (opcodes.h), after the checks
+	// of LOAD_MEMBER_* or LOAD_STATIC; null after a program error. The verifier
+	// keeps @late static variables out, whose read LOAD_STATIC checks.
+	PETRICHOR_NOINLINE uint8_t *outside_frame(uint32_t p_place, const bytecode::Function &p_fn, int p_line) {
+		const uint32_t offset = bytecode::place_offset(p_place);
+		if (bytecode::place_space(p_place) == bytecode::Space::Self) {
+			if (context.storage->freed.load(std::memory_order_relaxed)) {
+				fail_self_freed(p_fn, p_line);
+				return nullptr;
+			}
+			return context.storage->members + offset;
+		}
+		Statics &statics = *image.statics;
+		if (statics.state.load(std::memory_order_acquire) != Statics::State::Initialized) {
+			const std::vector<bytecode::Member> &variables = image.module.statics;
+			uint32_t variable = 0;
+			while (variable + 1 < variables.size() && !(offset >= variables[variable].offset && offset < variables[variable].offset + image.types[variables[variable].type].size)) {
+				variable++;
+			}
+			String error;
+			if (!static_ready(image, variable, error)) {
+				fail(p_fn, p_line, error);
+				return nullptr;
+			}
+		}
+		return statics.at(offset);
 	}
 
 	// A static variable of the class at `p_class`, or of this one (spec §4.8),
@@ -1668,13 +1714,36 @@ class Execution {
 		}
 	}
 
+	// The place an operand names (opcodes.h), of the type: outside the frame,
+	// held when `p_runs_code`, as user code that the instruction runs may
+	// replace it there; null after a program error.
+	uint8_t *place(uint32_t p_place, uint8_t *p_frame, ValueType p_type, bool p_runs_code, std::optional<Held> &r_held, const bytecode::Function &p_fn, int p_line) {
+		uint8_t *at = nullptr;
+		switch (bytecode::place_space(p_place)) {
+			case bytecode::Space::Frame:
+				return p_frame + p_place;
+			case bytecode::Space::Self:
+				at = context.storage->freed.load(std::memory_order_relaxed) ? nullptr : context.storage->members + bytecode::place_offset(p_place);
+				break;
+			default:
+				break;
+		}
+		at = at ? at : outside_frame(p_place, p_fn, p_line);
+		return at && p_runs_code ? r_held.emplace(p_type, at).get() : at;
+	}
+
 	PETRICHOR_NOINLINE bool op_get_index(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		const TypeImage &base = image.types[p_op[1]];
 		const TypeImage &element = image.types[p_op[2]];
+		std::optional<Held> held;
+		const uint8_t *container = place(p_op[4], p_frame, base.storage, element.holds_references, held, p_fn, p_line);
+		if (!container) {
+			return false;
+		}
 		if (base.storage == ValueType::Dictionary) {
-			const Dictionary &dictionary = *reinterpret_cast<const Dictionary *>(p_frame + p_op[4]);
+			const Dictionary &dictionary = *reinterpret_cast<const Dictionary *>(container);
 			// Through an untyped view, a key looked up must fit (spec §3.8).
-			if (base.kind == bytecode::TypeKind::Value && !entry_fits(base, p_frame + p_op[4], p_frame + p_op[5], nullptr)) {
+			if (base.kind == bytecode::TypeKind::Value && !entry_fits(base, container, p_frame + p_op[5], nullptr)) {
 				return fail_helper(p_fn, p_line);
 			}
 			const Variant key = kept(base.key, p_frame + p_op[5]);
@@ -1691,7 +1760,6 @@ class Execution {
 			}
 			return within_depth(p_fn, p_line);
 		}
-		const uint8_t *container = p_frame + p_op[4];
 		const int64_t raw = *reinterpret_cast<const int64_t *>(p_frame + p_op[5]);
 		const int64_t at = index_at(base.storage, container, raw);
 		switch (at < 0 ? ElementRead::Past : read_element(base, element, container, at, p_frame + p_op[3])) {
@@ -1708,8 +1776,13 @@ class Execution {
 	// The next element, or past the end the jump out of the loop.
 	PETRICHOR_NOINLINE bool op_iterate(const uint32_t *p_op, uint8_t *p_frame, size_t &r_pc, const bytecode::Function &p_fn, int p_line) {
 		const TypeImage &element = image.types[p_op[2]];
+		std::optional<Held> held;
+		const uint8_t *container = place(p_op[4], p_frame, image.types[p_op[1]].storage, element.holds_references, held, p_fn, p_line);
+		if (!container) {
+			return false;
+		}
 		const int64_t counter = ++*reinterpret_cast<int64_t *>(p_frame + p_op[5]);
-		switch (read_element(image.types[p_op[1]], element, p_frame + p_op[4], counter, p_frame + p_op[3])) {
+		switch (read_element(image.types[p_op[1]], element, container, counter, p_frame + p_op[3])) {
 			case ElementRead::Done:
 				r_pc += bytecode::fixed_length(Op::ITERATE);
 				return true;
@@ -1719,12 +1792,18 @@ class Execution {
 			case ElementRead::Misfit:
 				break;
 		}
-		return fail(p_fn, p_line, misfit_error(element, p_frame + p_op[4], counter));
+		return fail(p_fn, p_line, misfit_error(element, container, counter));
 	}
 
 	PETRICHOR_NOINLINE bool op_set_index(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		const TypeImage &base = image.types[p_op[1]];
-		uint8_t *container = p_frame + p_op[2];
+		// An element written over may be the last reference to an object.
+		const bool drops = (base.storage == ValueType::Array || base.storage == ValueType::Dictionary) && (!base.item || base.item->holds_references);
+		std::optional<Held> held;
+		uint8_t *container = place(p_op[2], p_frame, base.storage, drops, held, p_fn, p_line);
+		if (!container) {
+			return false;
+		}
 		const uint8_t *index = p_frame + p_op[3];
 		const uint8_t *src = p_frame + p_op[4];
 		if (is_read_only(base.storage, container)) {
@@ -2239,7 +2318,11 @@ class Execution {
 		}
 		// A static method has no base, which the engine does not read
 		// (core/variant/variant_call.cpp:470-472).
-		uint8_t *base = p_op[3] == NO_SLOT ? nullptr : p_frame + p_op[3];
+		std::optional<Held> held;
+		uint8_t *base = p_op[3] == NO_SLOT ? nullptr : place(p_op[3], p_frame, method.base, !image.builtin_calls[p_op[1]].quiet, held, p_fn, p_line);
+		if (p_op[3] != NO_SLOT && !base) {
+			return false;
+		}
 		if (!method.is_const && base && is_read_only(method.base, base)) {
 			return fail(p_fn, p_line, read_only_error(method.base));
 		}
@@ -2278,7 +2361,11 @@ class Execution {
 		Arguments args(image.types, p_frame, p_op + 5, argc, &params);
 		// A static method has no base, which the engine does not read
 		// (core/variant/variant_call.cpp:470-472).
-		uint8_t *base = p_op[3] == NO_SLOT ? nullptr : p_frame + p_op[3];
+		std::optional<Held> held;
+		uint8_t *base = p_op[3] == NO_SLOT ? nullptr : place(p_op[3], p_frame, module.builtin_methods[target].base, true, held, p_fn, p_line);
+		if (p_op[3] != NO_SLOT && !base) {
+			return false;
+		}
 		ClassImage::KeyRole keys = ClassImage::KeyRole::None;
 		ClassImage::Replaced replaced = ClassImage::Replaced::None;
 		std::optional<Variant> inserted; // A Variant is made by a call into the engine.
@@ -2715,6 +2802,14 @@ public:
 	if (freed.load(std::memory_order_relaxed)) { \
 		return fail_self_freed(fn, record.line); \
 	}
+// The place a place operand names (opcodes.h): a slot, a member of a self
+// that is alive, or one outside_frame() finds, whose program error ends the
+// call.
+#define PLACE(m_name, m_operand) \
+	uint8_t *const m_name = bytecode::place_space(m_operand) == bytecode::Space::Frame ? frame + (m_operand) : (bytecode::place_space(m_operand) == bytecode::Space::Self && !freed.load(std::memory_order_relaxed) ? members + bytecode::place_offset(m_operand) : outside_frame(m_operand, fn, record.line)); \
+	if (!m_name) { \
+		return false; \
+	}
 // On to the instruction after this one, of a fixed size: a constant per case.
 #define NEXT(m_op) \
 	pc += bytecode::fixed_length(Op::m_op); \
@@ -2951,12 +3046,16 @@ public:
 				}
 				case Op::DIVIDE_VECTOR:
 					NEXT_IF(DIVIDE_VECTOR, op_divide_vector(code + pc, frame, fn, record.line));
-				case Op::GET_FIELD:
-					image.getters[code[pc + 1]](frame + code[pc + 3], frame + code[pc + 2]);
+				case Op::GET_FIELD: {
+					PLACE(base, code[pc + 3]);
+					image.getters[code[pc + 1]](base, frame + code[pc + 2]);
 					NEXT(GET_FIELD);
-				case Op::SET_FIELD:
-					image.setters[code[pc + 1]](frame + code[pc + 2], frame + code[pc + 3]);
+				}
+				case Op::SET_FIELD: {
+					PLACE(base, code[pc + 2]);
+					image.setters[code[pc + 1]](base, frame + code[pc + 3]);
 					NEXT(SET_FIELD);
+				}
 				case Op::GET_PROPERTY:
 					NEXT_IF(GET_PROPERTY, op_get_property(code + pc, frame, freed, fn, record.line));
 				case Op::CHECK_ENUM:
@@ -3261,6 +3360,7 @@ public:
 #undef STR
 #undef WRAP
 #undef SELF_ALIVE
+#undef PLACE
 #undef NEXT
 #undef NEXT_IF
 #undef NEXT_CALL_IF

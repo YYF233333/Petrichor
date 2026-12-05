@@ -66,6 +66,7 @@ class Verifier {
 	const Function *function = nullptr;
 	Slots frame;
 	Slots instance;
+	Slots statics; // Of the static variables that are not @late.
 	std::vector<bool> starts;
 	size_t at = 0;
 
@@ -319,6 +320,23 @@ class Verifier {
 		return any(instance, p_offset, laid_out_as(p_type)) || fail(std::string("member operand ") + std::to_string(p_offset) + " is not a member of type " + type_name(p_type));
 	}
 
+	// A place operand, the verify schema's 'p' (opcodes.h), of the engine type
+	// `p_type`: a slot, a member, or a static variable of this class that is not
+	// @late, whose read LOAD_STATIC checks (spec §6.3).
+	bool place(uint32_t p_place, ValueType p_type) {
+		const uint32_t offset = place_offset(p_place);
+		switch (place_space(p_place)) {
+			case Space::Frame:
+				return slot(p_place, p_type);
+			case Space::Self:
+				return member(offset, p_type);
+			case Space::Static:
+				return any(statics, offset, of_storage(p_type)) || fail("place " + std::to_string(offset) + " is not a static variable of type " + value_type_name(p_type) + " that is not @late");
+			default:
+				return fail("a place in no space");
+		}
+	}
+
 	// A static variable of this class, of the type; one of another class is
 	// looked up when the code runs (spec §4.8).
 	bool static_variable(uint32_t p_class, uint32_t p_variable, uint32_t p_type) {
@@ -549,7 +567,9 @@ class Verifier {
 				if (p_op == Op::CALL_AWAIT_BUILTIN && (method.base != ValueType::Callable || (method.method != "call" && method.method != "callv"))) {
 					return fail("awaited built-in call is not a Callable invocation");
 				}
-				if (!is_native(method.base) || !(method.is_static ? base == NO_SLOT || fail("a static built-in method has a base") : slot(base, method.base))) {
+				// A Callable that call() or callv() runs is read from its slot.
+				const bool runs = method.base == ValueType::Callable && (method.method == "call" || method.method == "callv");
+				if (!is_native(method.base) || !(method.is_static ? base == NO_SLOT || fail("a static built-in method has a base") : (p_op == Op::CALL_BUILTIN && !runs ? place(base, method.base) : slot(base, method.base)))) {
 					return false;
 				}
 				return engine_arguments(p_call, method.params, method.is_vararg) && engine_result(dst, method.return_type, method.result_type);
@@ -639,8 +659,14 @@ class Verifier {
 
 	// Whether the instruction needs the instance: members, or self as its base.
 	bool uses_instance(Op p_op, const uint32_t *o) const {
-		if (op_verify_schema(p_op)[0] == '@') {
+		const char *schema = op_verify_schema(p_op);
+		if (schema[0] == '@') {
 			return true;
+		}
+		for (size_t i = 0; schema[i]; i++) {
+			if (schema[i] == 'p' && place_space(o[i]) == Space::Self) {
+				return true;
+			}
 		}
 		switch (p_op) {
 			case Op::GET_PROPERTY:
@@ -803,7 +829,7 @@ class Verifier {
 				if (!is_native(field.base) || !is_native(field.type)) {
 					return fail("a field outside the built-in types");
 				}
-				return p_op == Op::GET_FIELD ? slot(o[1], field.type) && slot(o[2], field.base) : slot(o[1], field.base) && slot(o[2], field.type);
+				return p_op == Op::GET_FIELD ? slot(o[1], field.type) && place(o[2], field.base) : place(o[1], field.base) && slot(o[2], field.type);
 			}
 			case Op::GET_PROPERTY:
 			case Op::SET_PROPERTY:
@@ -834,17 +860,17 @@ class Verifier {
 				if (o[0] >= module.types.size() || (!is_indexable(storage(o[0])) && storage(o[0]) != ValueType::String)) {
 					return fail("an index into a value that has none");
 				}
-				return element_operand(o[0], o[1], o[2]) && slot(o[3], storage(o[0])) && index_operand(o[0], o[4]);
+				return element_operand(o[0], o[1], o[2]) && place(o[3], storage(o[0])) && index_operand(o[0], o[4]);
 			case Op::ITERATE:
 				if (o[0] >= module.types.size() || storage(o[0]) == ValueType::Dictionary || fixed_element(storage(o[0])) != ValueType::Void || (!is_indexable(storage(o[0])) && storage(o[0]) != ValueType::String)) {
 					return fail("iterating over a value that has no elements");
 				}
-				return element_operand(o[0], o[1], o[2]) && slot(o[3], storage(o[0]));
+				return element_operand(o[0], o[1], o[2]) && place(o[3], storage(o[0]));
 			case Op::SET_INDEX: {
 				if (o[0] >= module.types.size() || !is_indexable(storage(o[0]))) {
 					return fail("an index into a value that has none");
 				}
-				if (!slot(o[1], storage(o[0])) || !index_operand(o[0], o[2])) {
+				if (!place(o[1], storage(o[0])) || !index_operand(o[0], o[2])) {
 					return false;
 				}
 				const TypeDesc &base = module.types[o[0]];
@@ -993,9 +1019,14 @@ public:
 		if (!layout(module.members, module.instance_size, instance)) {
 			return false;
 		}
-		Slots statics;
-		if (!layout(module.statics, module.statics_size, statics)) {
+		Slots all_statics;
+		if (!layout(module.statics, module.statics_size, all_statics)) {
 			return false;
+		}
+		for (const Member &variable : module.statics) {
+			if (!variable.is_late) {
+				add_slot(statics, variable.offset, variable.type);
+			}
 		}
 		// The static initializer and the constants functions run once, with no
 		// object; the reflected function takes an int and gives a Variant.

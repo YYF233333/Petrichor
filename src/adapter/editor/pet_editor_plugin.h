@@ -80,6 +80,9 @@ class PetEditorPlugin : public godot::EditorPlugin {
 		compiler::Rename changes;
 		std::vector<std::string> saves;
 	} renaming;
+	// Where the name asked for is, until the new name is given.
+	std::string asking_path;
+	uint32_t asking_offset = 0;
 	// The refactorings in the editor's global history, by their index there:
 	// the action's name, the files it changed, `elsewhere` when it was made,
 	// and the calls that redo and undo it.
@@ -177,6 +180,7 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	void rename_to(const godot::String &p_name);
 	void preview(const std::vector<compiler::RenameEdit> &p_edits);
 	void apply_previewed();
+	void stop_waiting();
 	void apply(const std::string &p_path, uint32_t p_offset, const std::string &p_name, const std::vector<compiler::RenameEdit> &p_edits, bool p_record, bool p_undo);
 	godot::String rename_declaration(int p_kind, const godot::String &p_scope, const godot::String &p_name, const godot::String &p_new, const godot::Array &p_candidates, const godot::PackedStringArray &p_files, bool p_undo, bool p_apply);
 	void files_written(const std::set<std::string> &p_files);
