@@ -1042,7 +1042,13 @@ void PetEditorPlugin::preview(const std::vector<compiler::RenameEdit> &p_edits) 
 		files.insert(edit.occurrence.file);
 	}
 	renaming.saves = files_to_save(files);
-	references->set_changes(p_edits, renaming.saves, callable_mp(this, &PetEditorPlugin::apply_previewed));
+	// An Apply of the preview before, which waits for a scene to be saved,
+	// does not apply this one.
+	const Callable waiting = callable_mp(this, &PetEditorPlugin::apply_previewed);
+	if (is_inside_tree() && get_tree()->is_connected("process_frame", waiting)) {
+		get_tree()->disconnect("process_frame", waiting);
+	}
+	references->set_changes(p_edits, renaming.saves, waiting);
 }
 
 // What it saves first is saved, and the changes found again. The preview is
