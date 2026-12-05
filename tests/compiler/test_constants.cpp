@@ -160,6 +160,11 @@ func f() -> float:
 	CHECK(errors_of("const N = None\n") == Errors{ "1:7: \"N\" needs a type: None does not say which T? it is." });
 }
 
+TEST_CASE("a constant typed Variant, or an element of an untyped container, is a Variant of its value") {
+	// compile() verifies what it compiles.
+	CHECK(errors_of("const C: Variant = 1\nconst A: Array = [1, \"a\"]\nconst D: Dictionary = {\"jump\": 1}\nvar c = C\nvar a = A[1]\n\nfunc f() -> void:\n\tvar d = D[\"jump\"]\n").empty());
+}
+
 TEST_CASE("constants are read-only") {
 	CHECK(errors_of(in_function("MAX = 3", "func f() -> void:") + "const MAX = 1\n") == Errors{ "4:2: Cannot assign to the constant \"MAX\"." });
 	CHECK(has_error("const L: Array[int] = [1]\nfunc f() -> void:\n\tL.append(2)\n", "\"L\" is a constant, whose containers are read-only."));
