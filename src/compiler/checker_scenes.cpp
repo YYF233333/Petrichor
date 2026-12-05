@@ -37,6 +37,14 @@ std::string parent_path(const std::string &p_path) {
 	return slash == std::string::npos ? std::string(".") : p_path.substr(0, slash);
 }
 
+bool is_scene_file(const std::string &p_path, const ProjectApi *p_project) {
+	if (checking::Checker::has_extension(p_path, { ".tscn", ".scn" })) {
+		return true;
+	}
+	const std::optional<ResourceInfo> resource = p_project && !p_path.empty() ? p_project->resource(p_path) : std::nullopt;
+	return resource && resource->type == "PackedScene";
+}
+
 } // namespace petrichor::compiler
 
 namespace petrichor::compiler::checking {
@@ -466,16 +474,6 @@ bool Checker::has_extension(const std::string &p_path, std::initializer_list<con
 	return std::any_of(p_extensions.begin(), p_extensions.end(), [&](const char *p_extension) { return extension == p_extension; });
 }
 
-// A file that loads as a PackedScene: a scene file, or one that an importer
-// makes a scene of, such as a model, by the type the project gives it.
-bool Checker::is_scene_file(const std::string &p_file) const {
-	if (has_extension(p_file, { ".tscn", ".scn" })) {
-		return true;
-	}
-	const std::optional<ResourceInfo> resource = options.project && !p_file.empty() ? options.project->resource(p_file) : std::nullopt;
-	return resource && resource->type == "PackedScene";
-}
-
 // The path that a preload() of one literal String names, from this
 // script's directory when it is relative, as in GDScript; a uid:// path as
 // written. Empty for any other preload().
@@ -575,7 +573,7 @@ std::string Checker::preload_file(const std::string &p_path) const {
 // when the project has no such file. An imported scene that the project
 // does not show, as one not imported yet, is a PackedScene of unknown root.
 std::optional<Type> Checker::content_type(const Expr &p_at, const std::string &p_file) {
-	if (is_scene_file(p_file)) {
+	if (is_scene_file(p_file, options.project)) {
 		const std::optional<Scene> scene = options.project ? options.project->scene(p_file) : std::nullopt;
 		if (const SceneNode *root = scene ? scene->find_node(".") : nullptr) {
 			const Type root_type = scene_node_type(p_at.range, *root, "The root of " + p_file);
@@ -614,7 +612,7 @@ std::optional<Scene> Checker::known_scene(const Expr &p_value) {
 	} else if (p_value.kind == ExprKind::Call && p_value.text == "load" && p_value.base && p_value.base->text == "ResourceLoader") {
 		file = literal_load_file(p_value); // load(), checked as ResourceLoader.load().
 	}
-	return options.project && !loading() && is_scene_file(file) ? options.project->scene(file) : std::nullopt;
+	return options.project && !loading() && is_scene_file(file, options.project) ? options.project->scene(file) : std::nullopt;
 }
 
 // load() of one literal path in the project, typed as preload() types it
@@ -683,7 +681,7 @@ Type Checker::check_preload(Expr &r_expr) {
 	} else {
 		const std::optional<Type> content = content_type(r_expr, file);
 		if (!content) {
-			return fail(r_expr, std::string(is_scene_file(file) ? "There is no scene at " : "There is no resource at ") + file + ".");
+			return fail(r_expr, std::string(is_scene_file(file, options.project) ? "There is no scene at " : "There is no resource at ") + file + ".");
 		}
 		if (content->is_error()) {
 			return set(r_expr, *content);
@@ -1143,7 +1141,7 @@ void Checker::check_stored_exports() {
 // (spec §7.4).
 void Checker::each_stored_scene(const Type &p_type, const SceneValue &p_value, const std::function<void(const Scene &, const Type &)> &p_f) {
 	const Type type = p_type.unwrapped();
-	if (const std::optional<Scene> scene = is_typed_scene(type) && is_scene_file(p_value.path) ? options.project->scene(p_value.path) : std::nullopt) {
+	if (const std::optional<Scene> scene = is_typed_scene(type) && is_scene_file(p_value.path, options.project) ? options.project->scene(p_value.path) : std::nullopt) {
 		p_f(*scene, type);
 	}
 	for (size_t i = 0; is_typed_container(type) && i < p_value.items.size(); i++) {
@@ -1480,7 +1478,7 @@ Type Checker::stored_type(const SceneValue &p_value) {
 	if (p_value.type == "Nil") {
 		return Type::of(TypeKind::None);
 	}
-	const std::optional<Scene> scene = p_value.class_name == "PackedScene" && is_scene_file(p_value.path) && options.project ? options.project->scene(p_value.path) : std::nullopt;
+	const std::optional<Scene> scene = p_value.class_name == "PackedScene" && is_scene_file(p_value.path, options.project) && options.project ? options.project->scene(p_value.path) : std::nullopt;
 	if (const SceneNode *root = scene ? scene->find_node(".") : nullptr) {
 		return Type::scene(stored_type(SceneValue{ "Object", root->type, root->script.empty() ? root->instance_script : root->script }));
 	}

@@ -954,8 +954,6 @@ class Checker : public ClassRelation, private CheckContext {
 	void refer_node_path(const Expr &p_get_node, const NodeWalk &p_walk);
 	void record_walk(const Expr &p_get_node, const NodeWalk &p_walk);
 	Type scene_node_type(const TokenRange &p_at, const SceneNode &p_node, const std::string &p_what);
-	static bool has_extension(const std::string &p_path, std::initializer_list<const char *> p_extensions);
-	bool is_scene_file(const std::string &p_file) const;
 	std::string preload_path(const Expr &p_call) const;
 	void check_load_cycles();
 	bool loads_this_script(const std::string &p_file, std::set<std::string> &r_seen, std::vector<std::string> &r_chain);
@@ -1266,6 +1264,7 @@ public:
 	const std::string &path() const { return options.path; }
 	const ClassDecl &decl() const { return cls; }
 	bool is_declared_class() const { return declared; }
+	static bool has_extension(const std::string &p_path, std::initializer_list<const char *> p_extensions);
 
 	void declare();
 	void check_init();
