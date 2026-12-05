@@ -80,7 +80,7 @@ struct Inflows;
 struct Optimizations {
 	bool places = true; // ir::use_places()
 	bool folding = true; // An expression in a function body loads the value the checker computed (spec §4.5).
-	bool engine_properties = true; // An engine property through its getter's and setter's MethodBinds, not by name.
+	bool engine_properties = true; // An engine property's getter and setter called through their MethodBinds, not by name.
 	bool loop_sources = true; // A for loop's source read straight into it, and its count kept in its variable.
 };
 

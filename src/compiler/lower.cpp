@@ -1027,7 +1027,9 @@ class Lowerer : FunctionState {
 		}
 		i.dst = writes ? NO_REG : temp(p_place.type);
 		bytecode::EngineCall call{ method.name, writes ? type_index(Type::of(TypeKind::Void)) : fn.regs[i.dst].type };
-		call.owner = method.owner;
+		// Without its MethodBind, it is called by name, as a method of another
+		// language is.
+		call.owner = optimizations.engine_properties ? method.owner : std::string();
 		call.hash = method.hash;
 		for (const EngineParam &param : method.params) {
 			call.params.push_back(value_type(param.type));
@@ -2734,7 +2736,7 @@ class Lowerer : FunctionState {
 					return member_of(p_place, NO_REG);
 				}
 				uint32_t result = NO_REG;
-				if (p_place.access->getter && optimizations.engine_properties) {
+				if (p_place.access->getter) {
 					result = property_accessor(p_place, NO_REG);
 				} else {
 					result = temp(p_place.type);
@@ -2820,14 +2822,14 @@ class Lowerer : FunctionState {
 				if (p_place.int_range) {
 					instr(Op::CHECK_RANGE, NO_REG, p_value, NO_REG, uint32_t(*p_place.int_range));
 				}
-				if (p_place.access->setter && optimizations.engine_properties) {
+				if (p_place.access->setter) {
 					property_accessor(p_place, p_value);
 				} else {
 					instr(Op::SET_PROPERTY, NO_REG, p_place.kind == Place::Kind::SelfProperty ? NO_REG : p_place.reg, p_value, property(p_place.access->text, type_index(p_place.type)));
 				}
 				return;
 			case Place::Kind::Owner:
-				if (p_place.access->setter && optimizations.engine_properties) {
+				if (p_place.access->setter) {
 					property_accessor(p_place, p_value);
 				} else {
 					instr(Op::SET_PROPERTY, NO_REG, NO_REG, p_value, property("owner", fn.regs[p_value].type));
