@@ -698,7 +698,9 @@ def run_programs(t, godot, work, name, texts, off):
     for path, text in [("project.godot", PROJECT_GODOT), ("driver.tscn", DRIVER_SCENE), ("driver.gd", DRIVER)] + [(f"p/p{i}.pet", text) for i, text in enumerate(texts)]:
         (project / path).write_text(text, encoding="utf-8", newline="\n")
     env = dict(os.environ, PETRICHOR_OFF=",".join(off))
-    _, build = t.run(godot, "-e", "--path", str(project), "--", "--petrichor-build", env=env)
+    building = t.Running(godot, "-e", "--path", str(project), "--", "--petrichor-build", env=env)
+    building.deadline += 0.1 * len(texts)  # Some 30 ms a program here.
+    _, build = building.finish()
     output = ""
     stopped = {}
     start = 0
@@ -823,7 +825,9 @@ def run_group(t, godot, options):
         t.expect(f"differential: the {count} programs of seed {seed} compile", " 0 with errors" in base.build and not broken, base.build[-4000:] + "\n".join(f"program {i}" for i in broken))
         failures = []
         for off, outcome in zip(sets, outcomes):
-            for i, (kind, why, detail) in verdicts(base, outcome, off, count).items():
+            built = "petrichor build: " in outcome.build
+            t.expect(f"differential: the build with {','.join(off) or 'none'} off ends", built, outcome.build[-2000:])
+            for i, (kind, why, detail) in verdicts(base, outcome, off, count).items() if built and "petrichor build: " in base.build else []:
                 failures.append((off, i, kind, why, detail))
         t.say(f"differential: seed {seed}, {count} programs, {len(sets)} runs of them in {time.monotonic() - started:.0f} s")
         firsts = {}
