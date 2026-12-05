@@ -2896,10 +2896,11 @@ class Lowerer : FunctionState {
 	// `p_local = p_value`, where the value is a temporary that the statement
 	// made from `p_first` on for this: the instruction that computed it stores
 	// it in the local instead, when it can, without a copy; then true, and the
-	// temporary holds nothing.
-	bool assign_local(uint32_t p_local, uint32_t p_value, uint32_t p_first) {
+	// temporary holds nothing. With `p_apart`, the code of the value does not
+	// use the local, so no instruction of it reads the local after storing.
+	bool assign_local(uint32_t p_local, uint32_t p_value, uint32_t p_first, bool p_apart = false) {
 		std::vector<ir::Instr> &instrs = fn.blocks[current].instrs;
-		if (!terminated() && !instrs.empty() && instrs.back().dst == p_value && p_value >= p_first && !fn.views.count(p_value) && fn.regs[p_value].type == fn.regs[p_local].type && bytecode::stores_last(instrs.back().op, reg_type(p_value))) {
+		if (!terminated() && !instrs.empty() && instrs.back().dst == p_value && p_value >= p_first && !fn.views.count(p_value) && fn.regs[p_value].type == fn.regs[p_local].type && (p_apart || bytecode::stores_last(instrs.back().op, reg_type(p_value)))) {
 			instrs.back().dst = p_local;
 			return true;
 		}
@@ -3273,7 +3274,7 @@ class Lowerer : FunctionState {
 				} else {
 					// Read straight into the source, which may then be a place.
 					direct = lower_expr(*p_stmt.value);
-					direct = assign_local(source, direct, first) ? direct : NO_REG;
+					direct = assign_local(source, direct, first, true) ? direct : NO_REG;
 				}
 				std::vector<uint32_t> made = temps_since(first, source);
 				made.erase(std::remove(made.begin(), made.end(), direct), made.end());
