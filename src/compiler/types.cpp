@@ -349,7 +349,11 @@ bool is_assignable(const Type &p_from, const Type &p_to, const ClassRelation &p_
 
 bool is_shared(const Type &p_type) {
 	// A Signal names an object's signal; connecting changes the object.
-	return (p_type.kind == TypeKind::Builtin && (p_type.name == "Array" || p_type.name == "Dictionary")) || p_type.kind == TypeKind::Signal;
+	return (p_type.kind == TypeKind::Builtin && (p_type.name == "Array" || p_type.name == "Dictionary")) || is_packed(p_type) || p_type.kind == TypeKind::Signal;
+}
+
+bool is_packed(const Type &p_type) {
+	return p_type.kind == TypeKind::Builtin && p_type.name.rfind("Packed", 0) == 0;
 }
 
 // The type of what a slot of the value type holds; nullopt for Void.

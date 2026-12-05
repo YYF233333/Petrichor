@@ -258,8 +258,10 @@ Conversion conversion(const Type &p_from, const Type &p_to, const ClassRelation 
 bool is_assignable(const Type &p_from, const Type &p_to, const ClassRelation &p_classes);
 
 // Values that refer to shared engine storage: changing one through a method
-// changes it for everyone who holds it, so it is not written back.
+// changes it for everyone who holds it, so it is not written back (spec
+// §3.8), but for a packed array a property may hand out as a copy.
 bool is_shared(const Type &p_type);
+bool is_packed(const Type &p_type);
 
 // The elements of a value that can be indexed and iterated (spec §3.8, §5.7);
 // Variant for an untyped Array.

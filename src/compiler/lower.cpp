@@ -100,7 +100,7 @@ struct Place {
 		ObjectProperty,
 		Field,
 		StructCopy, // A field of a copy of a struct, `whole`.
-		Element, // An element of a container, at the index or key `at`; one of a packed array goes back to `parent`.
+		Element, // An element of a container, at the index or key `at`; one of a packed array a property may hand out as a copy goes back to `parent`.
 	};
 	Kind kind = Kind::Local;
 	uint32_t reg = NO_REG; // Local: the register; ObjectProperty: the object; Field: the copy of the base; StructCopy: the field in the copy; Element: the container.
@@ -1989,7 +1989,7 @@ class Lowerer : FunctionState {
 		} else if ((p_call.target == Target::EngineMethod && p_call.base) || p_call.target == Target::ScriptMethod || p_call.target == Target::StructMethod || p_call.target == Target::BindArguments || p_call.target == Target::EmitSignal || p_call.target == Target::CallValue) {
 			i.base = lower_expr(*p_call.base);
 		} else if (p_call.target == Target::BuiltinMethod) {
-			if (!p_call.is_const && !is_shared(p_call.base->type) && is_place(*p_call.base)) {
+			if (!p_call.is_const && writes_back(*p_call.base) && is_place(*p_call.base)) {
 				// A method that changes its base changes the place it came from,
 				// read once the arguments are known (spec §3.6).
 				written_back = std::make_unique<Place>(place_of(*p_call.base));
@@ -2591,10 +2591,11 @@ class Lowerer : FunctionState {
 		place.type = p_expr.type;
 		place.int_range = p_expr.int_range;
 		if (p_expr.kind == ExprKind::Subscript) {
-			// An Array or a Dictionary changes in place; a packed array is a
-			// value, written back to where it came from.
+			// An Array, a Dictionary or a packed array changes in place; a
+			// packed array a property may hand out as a copy is written back to
+			// it (spec §3.8).
 			place.kind = Place::Kind::Element;
-			if (!is_shared(p_expr.base->type) && is_place(*p_expr.base)) {
+			if (writes_back(*p_expr.base) && is_place(*p_expr.base)) {
 				place.parent = std::make_unique<Place>(place_of(*p_expr.base));
 			} else {
 				place.reg = lower_expr(*p_expr.base);

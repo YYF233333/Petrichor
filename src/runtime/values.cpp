@@ -95,6 +95,7 @@ struct TypeOps {
 	GDExtensionPtrOperatorEvaluator equal = nullptr; // With a value of the same type.
 	GDExtensionPtrIndexedGetter get_indexed = nullptr;
 	GDExtensionPtrIndexedSetter set_indexed = nullptr;
+	GDExtensionVariantGetInternalPtrFunc internal = nullptr; // A packed array's, in its Variant.
 	int64_t fixed_size = 0;
 	uint32_t size = 0;
 	bool zero_default = true; // The default value is all zero bytes.
@@ -105,6 +106,16 @@ std::array<TypeOps, size_t(ValueType::Count)> type_ops;
 
 const TypeOps &ops(ValueType p_type) {
 	return type_ops[size_t(p_type)];
+}
+
+// A value whose default is not all zero bytes, made in zeroed memory; a packed
+// array's Variant holds a new empty array.
+void make_default(ValueType p_type, uint8_t *p_slot) {
+	if (is_packed(p_type)) {
+		gdextension_interface::variant_construct(GDExtensionVariantType(p_type), p_slot, nullptr, 0, nullptr);
+	} else {
+		ops(p_type).construct(p_slot, nullptr);
+	}
 }
 
 } // namespace
@@ -263,7 +274,7 @@ bool holds_containers(const TypeImage &p_type) {
 	if (!p_type.fields.empty()) {
 		return std::any_of(p_type.fields.begin(), p_type.fields.end(), [](const FieldImage &p_field) { return holds_containers(*p_field.type); });
 	}
-	return p_type.storage == ValueType::Array || p_type.storage == ValueType::Dictionary || p_type.storage == ValueType::Variant;
+	return p_type.storage == ValueType::Array || p_type.storage == ValueType::Dictionary || p_type.storage == ValueType::Variant || is_packed(p_type.storage);
 }
 
 const BoxType *box_type(const std::vector<bytecode::TypeDesc> &p_types, uint32_t p_type) {
@@ -457,6 +468,11 @@ void init_values() {
 		for (uint32_t b = 0; b < entry.size; b++) {
 			entry.zero_default = entry.zero_default && probe[b] == 0;
 		}
+		// Since 4.4 (core/extension/gdextension_interface.cpp:792-811; ed1daf0).
+		if (is_packed(type)) {
+			entry.internal = gdextension_interface::variant_get_ptr_internal_getter(engine_type);
+			entry.zero_default = false;
+		}
 		// The bounds that the pointer getter and setter check only in debug
 		// builds (core/variant/variant_setget.cpp:484-656; ed1daf0).
 		if (bytecode::fixed_element(type) != ValueType::Void) {
@@ -479,7 +495,7 @@ void init_values() {
 void construct_value(ValueType p_type, uint8_t *p_slot) {
 	std::memset(p_slot, 0, bytecode::slot_size(p_type));
 	if (!ops(p_type).zero_default) {
-		ops(p_type).construct(p_slot, nullptr);
+		make_default(p_type, p_slot);
 	}
 }
 
@@ -487,7 +503,7 @@ void destroy_value(ValueType p_type, uint8_t *p_slot) {
 	if (p_type == ValueType::Object) {
 		release(object_data(p_slot));
 		object_data(p_slot) = ObjectData();
-	} else if (p_type == ValueType::Variant) {
+	} else if (p_type == ValueType::Variant || is_packed(p_type)) {
 		// The engine destroys nothing of these (core/variant/variant.h:268-272, 314-319).
 		if (type_of(variant_at(p_slot)) > Variant::FLOAT) {
 			variant_at(p_slot).~Variant();
@@ -620,6 +636,9 @@ std::vector<TypeImage> type_images(const std::vector<bytecode::TypeDesc> &p_type
 			}
 			std::sort(image.enum_values.begin(), image.enum_values.end());
 		}
+		// The fields of a type and the T of T? come before it (bytecode/verify.cpp).
+		image.may_hold_packed = is_packed(image.storage) || image.storage == ValueType::Variant || (image.element && image.element->may_hold_packed) ||
+				std::any_of(image.fields.begin(), image.fields.end(), [](const FieldImage &p_field) { return p_field.type->may_hold_packed; });
 	}
 	return images;
 }
@@ -726,7 +745,7 @@ void construct_value(const TypeImage &p_type, uint8_t *p_slot) {
 	std::memset(p_slot, 0, p_type.size);
 	for_each_slot_leaf(p_type, 0, [&](ValueType p_storage, uint32_t p_offset) {
 		if (!ops(p_storage).zero_default) {
-			ops(p_storage).construct(p_slot + p_offset, nullptr);
+			make_default(p_storage, p_slot + p_offset);
 		}
 	});
 }
@@ -1049,6 +1068,10 @@ static int64_t misfit_element(const TypeImage &p_type, const Variant &p_value) {
 bool from_variant(const TypeImage &p_type, const Variant &p_value, uint8_t *p_slot, bool p_check) {
 	if (const uint8_t *value = opened(p_type, p_value)) {
 		copy_value(p_type, p_slot, value);
+		// A key keeps its packed arrays to itself (spec §3.8).
+		if (p_type.may_hold_packed && holds_packed(p_type, p_slot) && as_box(p_value)->is_key) {
+			unshare(p_type, p_slot);
+		}
 		return true;
 	}
 	if (is_option(p_type)) {
@@ -1323,7 +1346,7 @@ static bool equal_leaf(ValueType p_type, const uint8_t *p_a, const uint8_t *p_b,
 				return valid && result.booleanize();
 			}
 			alignas(8) uint64_t result = 0;
-			ops(p_type).equal(p_a, p_b, &result);
+			ops(p_type).equal(engine_value(p_type, const_cast<uint8_t *>(p_a)), engine_value(p_type, const_cast<uint8_t *>(p_b)), &result);
 			return result != 0;
 	}
 }
@@ -1519,13 +1542,19 @@ static Variant copy_containers(const Variant &p_value, int64_t p_mode, bool p_fr
 			} else if (p_storage == ValueType::Object && p_mode >= 0 && !is_none_object(p_leaf)) {
 				ObjectView view(p_leaf);
 				set_object(p_leaf, duplicated(view.get()));
+			} else if (is_packed(p_storage)) {
+				unshare(variant_at(p_leaf));
 			}
 		});
 		return make_box(type, copy.data, p_freeze || box->is_key);
 	}
 	const bool array = type_of(p_value) == Variant::ARRAY;
 	if (!array && type_of(p_value) != Variant::DICTIONARY) {
-		return p_value;
+		// A packed array is copied too, as duplicate(true) copies it
+		// (core/variant/variant_setget.cpp:2001-2020; ed1daf0).
+		Variant copy = p_value;
+		unshare(copy);
+		return copy;
 	}
 	if (!p_freeze && !keeps_boxes(p_value)) {
 		if (array) {
@@ -1676,7 +1705,7 @@ Callable less_callable() {
 void SlotLayout::construct(uint8_t *p_base) const {
 	std::memset(p_base, 0, size);
 	for (const auto &[offset, type] : constructed) {
-		ops(type).construct(p_base + offset, nullptr);
+		make_default(type, p_base + offset);
 	}
 	for (const bytecode::Preset &preset : presets) {
 		std::memcpy(p_base + preset.offset, &preset.bits, sizeof(preset.bits));
@@ -1721,7 +1750,7 @@ void copy_value(ValueType p_type, uint8_t *p_dst, const uint8_t *p_src) {
 		copy_object(p_dst, p_src);
 		return;
 	}
-	if (p_type == ValueType::Variant) {
+	if (p_type == ValueType::Variant || is_packed(p_type)) {
 		variant_at(p_dst) = variant_at(p_src);
 		return;
 	}
@@ -1740,11 +1769,59 @@ void copy_value(ValueType p_type, uint8_t *p_dst, const uint8_t *p_src) {
 }
 
 void get_packed_element(ValueType p_type, const uint8_t *p_array, int64_t p_index, uint8_t *p_element) {
-	ops(p_type).get_indexed(p_array, p_index, p_element);
+	ops(p_type).get_indexed(engine_value(p_type, const_cast<uint8_t *>(p_array)), p_index, p_element);
 }
 
 void set_packed_element(ValueType p_type, uint8_t *p_array, int64_t p_index, const uint8_t *p_element) {
-	ops(p_type).set_indexed(p_array, p_index, p_element);
+	ops(p_type).set_indexed(engine_value(p_type, p_array), p_index, p_element);
+}
+
+void *packed_array(ValueType p_type, const uint8_t *p_slot) {
+	return ops(p_type).internal(const_cast<uint8_t *>(p_slot));
+}
+
+PackedResult::PackedResult(ValueType p_type) :
+		type(p_type) {
+	// Constructed, since the engine assigns most results; a constructor's,
+	// made over it, leaves nothing that an empty array would own.
+	ops(type).construct(native, nullptr);
+}
+
+PackedResult::~PackedResult() {
+	ops(type).destroy(native);
+}
+
+void PackedResult::take(uint8_t *p_slot) {
+	destroy_value(type, p_slot);
+	ops(type).to_variant(p_slot, native);
+}
+
+void unshare(Variant &r_value) {
+	const ValueType held = ValueType(type_of(r_value));
+	if (!is_packed(held)) {
+		return;
+	}
+	alignas(16) uint8_t native[LARGEST_VALUE];
+	ops(held).from_variant(native, r_value._native_ptr());
+	r_value.~Variant();
+	ops(held).to_variant(r_value._native_ptr(), native);
+	ops(held).destroy(native);
+}
+
+void unshare(const TypeImage &p_type, uint8_t *p_slot) {
+	for_each_active_leaf(p_type, p_slot, [](ValueType p_storage, uint8_t *p_leaf) {
+		if (p_storage == ValueType::Variant || is_packed(p_storage)) {
+			unshare(variant_at(p_leaf));
+		}
+	});
+}
+
+bool holds_packed(const TypeImage &p_type, const uint8_t *p_slot) {
+	bool held = false;
+	for_each_active_leaf(p_type, p_slot, [&](ValueType p_storage, const uint8_t *p_leaf) {
+		held = held || is_packed(p_storage) || (p_storage == ValueType::Variant && is_packed(ValueType(type_of(variant_at(p_leaf)))));
+	});
+	return held;
 }
 
 int64_t fixed_size(ValueType p_type) {
@@ -1768,7 +1845,7 @@ Variant to_variant(ValueType p_type, const uint8_t *p_slot) {
 		ObjectView view(p_slot);
 		return view.get();
 	}
-	if (p_type == ValueType::Variant) {
+	if (p_type == ValueType::Variant || is_packed(p_type)) {
 		return variant_at(p_slot);
 	}
 	if (p_type == ValueType::Task) {
@@ -1862,6 +1939,10 @@ bool from_variant(ValueType p_type, const Variant &p_value, uint8_t *p_slot, con
 			break;
 		default:
 			break;
+	}
+	if (is_packed(p_type) && have == variant_type(p_type)) {
+		variant_at(p_slot) = p_value;
+		return true;
 	}
 	if (have != variant_type(p_type) && !converts(have, variant_type(p_type))) {
 		return false;
@@ -2025,7 +2106,7 @@ void freeze(const Variant &p_key) {
 
 bool keys_hold_containers(const Dictionary &p_dictionary) {
 	const int64_t key = p_dictionary.get_typed_key_builtin();
-	return key == Variant::NIL || key == Variant::ARRAY || key == Variant::DICTIONARY || key == Variant::CALLABLE;
+	return key == Variant::NIL || key == Variant::ARRAY || key == Variant::DICTIONARY || key == Variant::CALLABLE || is_packed(ValueType(key));
 }
 
 Variant::Type variant_type(ValueType p_type) {
@@ -2198,7 +2279,7 @@ bool check_value_sizes(String &r_error) {
 		{ ValueType::Projection, sizeof(Projection) },
 		{ ValueType::Array, sizeof(Array) },
 		{ ValueType::Callable, sizeof(Callable) },
-		{ ValueType::PackedVector3Array, sizeof(PackedVector3Array) },
+		{ ValueType::PackedVector3Array, sizeof(Variant) },
 	};
 	for (const auto &entry : sizes) {
 		if (entry.size > bytecode::value_size(entry.type)) {

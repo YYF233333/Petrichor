@@ -173,6 +173,11 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
 
 运行时按静态类型在槽位中存放原生值：int 与 float 各占 8 字节，引擎内置值类型就地存放并按引擎规则复制和析构。String、Array、Dictionary 直接使用引擎类型，Option 采用带判别字段的布局。
 
+- **packed 数组**：槽位存一个该类型的引擎 Variant，它是各处共享的持有者（规范 §3.8）。复制槽位即复制 Variant，与 GDScript 一样共享同一个 `PackedArrayRef`（`core/variant/variant.cpp:1241-1246`，`ed1daf0`）。默认值是装着空数组的 Variant，与 Array 一样要分配。
+  - 交给引擎函数时，经扩展接口 `variant_get_ptr_internal_getter` 取出 Variant 里的数组。该接口 4.4 起提供（`core/extension/gdextension_interface.cpp:792-811`，`ed1daf0`）。
+  - 引擎交回的 packed 数组先写进引擎布局，再包进新的 Variant，所以总是新数组。
+  - packed 数组不能设为只读。从常量、Dictionary 的键和只读容器读出时，换一个新的持有者，里面是写时复制的副本，不逐个复制元素。
+
 - **struct 布局与方法**：struct 依次存放各字段，字段即 struct 槽位内的子槽位，由 verifier 从类型表得出。struct 的 `==` 是一条按类型表逐字段比较的指令。struct 方法编为声明类的静态函数（如 `Hit.total`），实例方法首参为 struct 本身即 `self`，lambda 像捕获局部变量一样捕获其副本。名字中的点避免与类函数同名，且它们不是 pub、引擎找不到。本类和子类经 `CALL` 调用，其他类经 `CALL_METHOD` 按名调用，运行时无需新指令。
 - **带载荷 enum 与 `Result`**：带载荷 enum 按 struct 布局存放，先放分支序号，再依次排列每个分支的字段。未激活分支的字段保持默认值，复制和析构与 struct 相同。构造先读入该分支的常量（各字段均为默认值）再写入实参；相等、排序、哈希和编码只看序号与该分支字段。不重叠存放的代价是槽位较大，以后可改为按最大分支共用。
   - `Result[T, E]` 是名为 `Result` 的带载荷 enum，分支为 `Ok(value: T)` 和 `Err(error: E)`。类型键含字段类型，不同的 T、E 是不同的类型。它的方法和后缀 `?` 编译为按序号跳转，`unwrap` 和 `expect` 另用一条指令，失败时报出错误值。
@@ -257,7 +262,7 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
 - **内置类型方法与容器快路径**：内置类型方法同样走 ptrcall。签名固定、结果非 Variant 且不处理元素和键的方法只做只读检查，参数直取槽位；其余走通用调用以检查元素、键和结果（规范 §3.8）。可变参数方法（如 `emit()`、`bind()`）经 Variant 按名调用，与 GDScript 相同（`modules/gdscript/gdscript_byte_codegen.cpp:1191-1192`），因为其 ptrcall 每次在堆上复制参数（`core/variant/variant_call.cpp:561-578`）。
   - Array 元素的读写和每次 `for` 迭代只调用引擎一次。读取越界时，引擎给出空指针而不报错（`core/extension/gdextension_interface.cpp:1289-1295`）。
   - 标量类型化 Array 的元素都不持有资源，由引擎写入检查保证（`core/variant/variant.h:268-272`）。写入直接替换元素数据，不经 `Array::set` 的复制和检查（`core/variant/array.cpp:517-523`）。
-  - Packed 数组元素经引擎指针 getter 和 setter 按元素槽位布局读写（`core/variant/variant_setget.cpp:348-354, 421-428`）。
+  - Packed 数组元素经引擎指针 getter 和 setter 按元素槽位布局读写，作用于 Variant 里的数组本身（`core/variant/variant_setget.cpp:348-354, 421-428`）。
 - **`for` 迭代**：`for` 每次迭代对应一条 ITERATE 和一条 JUMP，与 GDScript 相同（`modules/gdscript/gdscript_vm.cpp:3471-3492, 3661-3681`），计数 `for` 用 ITERATE_INT。遍历对象的 `for` 由检查器展开为对 `_iter_*` 的三次普通调用，本语言类直接走直调（§8.1）。对象、Array 和状态放在无名局部变量中，调试器不显示它们。每次调用 `_iter_init` 或 `_iter_next` 前新建单元素 Array，调用后由 ITER_STATE 核对长度并取回状态（规范 §5.7）。
 
 #### 并发模型、分派策略与原生代码预留

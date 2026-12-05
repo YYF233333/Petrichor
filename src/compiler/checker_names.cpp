@@ -1203,6 +1203,7 @@ std::optional<Type> Checker::script_member(Expr &r_expr, const Type &p_class) {
 		// Read and written by name, whichever member or engine property provides it.
 		r_expr.target = Target::ObjectProperty;
 		r_expr.owner = p_class.engine_class();
+		r_expr.hands_out_copy = true;
 		return member->property->type;
 	}
 	// A constant or an inner class needs no object, but a value that takes

@@ -19,9 +19,10 @@ namespace petrichor::bytecode {
 // How a value is stored in a frame or an instance. Up to Variant the numbers
 // are the engine's Variant::Type, so the runtime can hand them to the engine's
 // functions for each type; values are stored in the engine's own layout, except
-// Bool, which takes 8 bytes like Int and Float, and Object, which is held as
-// the data of a Variant with it, its ObjectID and the engine's pointer
-// (architecture §2.2). Variant is a slot that holds any engine value. Task,
+// Bool, which takes 8 bytes like Int and Float, Object, which is held as the
+// data of a Variant with it, its ObjectID and the engine's pointer, and a
+// packed array, held in a Variant of its type that copies share (architecture
+// §2.2, spec §3.8). Variant is a slot that holds any engine value. Task,
 // after the engine's types, holds a Task[T] as the runtime's own handle, which
 // the engine sees as a CoroutineTask object (spec §9.1).
 enum class ValueType : uint8_t {

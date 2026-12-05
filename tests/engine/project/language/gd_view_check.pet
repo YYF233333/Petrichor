@@ -13,6 +13,14 @@ pub func faster(base: GdViewBase) -> float:
 pub func score(base: GdViewBase):
 	base.scored.emit(7)
 
+# Packed arrays cross to GDScript and back as the same array (spec §3.8).
+pub func shared_with_gd(base: GdViewBase) -> String:
+	var mine := PackedByteArray()
+	base.grow(mine)
+	var theirs := base.bytes
+	theirs.append(5)
+	return str(mine) + " " + str(base.bytes)
+
 # Typed Dictionaries of a member, a parameter and a result.
 pub func tallied(base: GdViewBase) -> int:
 	base.scores["a"] = 3
