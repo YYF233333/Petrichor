@@ -162,8 +162,9 @@ public:
 		// with a fixed signature, its result in its slot, nothing to handle of
 		// elements or keys (spec §3.8).
 		bool plain = false;
-		// A plain const method that takes no Variant, Callable or Object, so
-		// runs no user code while it reads its base (opcodes.h).
+		// A plain const method that takes no Variant, Callable or Object and
+		// decodes no object, so runs no user code while it reads its base
+		// (opcodes.h).
 		bool quiet = false;
 	};
 	std::vector<BuiltinCall> builtin_calls; // By built-in method index.
