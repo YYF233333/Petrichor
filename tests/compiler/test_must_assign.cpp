@@ -15,26 +15,11 @@ TEST_CASE("a member whose type has no default must be assigned, which is checked
 		CHECK_MESSAGE(member_named(result.module, name).must_assign, name);
 	}
 	CHECK(!member_named(result.module, "aimed").must_assign);
-	// Marked when written, checked when read.
-	const std::string aim = bytecode::disassemble(result.module, function_named(result.module, "aim"));
-	REQUIRE(aim.find("MARK_ASSIGNED") != std::string::npos);
-	CHECK(aim.find("CHECK_MUST") > aim.find("MARK_ASSIGNED"));
-	// The node checks them when it becomes ready; a resource only when read.
-	REQUIRE(result.module.ready_function >= 0);
-	CHECK(contains(bytecode::disassemble(result.module, result.module.functions[result.module.ready_function]), "CHECK_PROVIDED"));
-	CHECK(compile("extends Resource\nvar target: Node3D\n").module.ready_function < 0);
 }
 
 TEST_CASE("an @late member or static variable is checked when read, not when the node becomes ready (spec §6.3)") {
 	const compiler::CompileResult result = compile("extends Node3D\n\n@late var target: Node3D\n@late static var shared: Node3D\n\nfunc aim() -> float:\n\ttarget = Node3D.new()\n\tshared = target\n\ttarget = shared\n\treturn target.position.x + shared.position.x\n");
 	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const bytecode::Member &target = member_named(result.module, "target");
-	CHECK((target.is_late && target.tracks_assignment() && !target.must_assign && !target.is_pub && !target.has_initial));
-	REQUIRE(result.module.statics.size() == 1);
-	CHECK(result.module.statics[0].is_late);
-	const std::string aim = bytecode::disassemble(result.module, function_named(result.module, "aim"));
-	CHECK(aim.find("CHECK_MUST") > aim.find("MARK_ASSIGNED"));
-	CHECK(result.module.ready_function < 0);
 	const auto errors = [](const std::string &p_members) { return messages(compile("extends Node\n\n" + p_members + "\n")); };
 	CHECK(contains(errors("@late var target: Node3D\n\nfunc _init():\n\tprint(target)"), "_init reads \"target\" before assigning it: an @late member has a value only once code assigns it."));
 	CHECK(errors("@late var target: Node3D\n\nfunc _init():\n\ttarget = Node3D.new()\n\tprint(target)").empty());

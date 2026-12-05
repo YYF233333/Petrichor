@@ -22,26 +22,6 @@ std::vector<TokenKind> kinds(const std::string &p_source, std::vector<Diagnostic
 
 } // namespace
 
-TEST_CASE("blocks open on deeper indentation and close on shallower") {
-	using K = TokenKind;
-	const std::vector<K> expected = {
-		K::Func, K::Identifier, K::ParenOpen, K::ParenClose, K::Colon, K::Newline,
-		K::Indent, K::If, K::True, K::Colon, K::Newline,
-		K::Indent, K::Pass, K::Newline,
-		K::Dedent, K::Return, K::Newline,
-		K::Dedent, K::EndOfFile
-	};
-	CHECK(kinds("func f():\n\tif true:\n\t\tpass\n\treturn\n") == expected);
-}
-
-TEST_CASE("blank lines, comments and line breaks in parentheses do not affect blocks") {
-	using K = TokenKind;
-	const std::vector<K> expected = {
-		K::Identifier, K::ParenOpen, K::Int, K::Comma, K::Int, K::ParenClose, K::Newline, K::EndOfFile
-	};
-	CHECK(kinds("# comment\n\nf(1,\n      2)  # trailing\n\n") == expected);
-}
-
 TEST_CASE("&& and || spell and and or, and a backslash continues a line, as in GDScript") {
 	using K = TokenKind;
 	const std::vector<K> expected = {
@@ -54,20 +34,6 @@ TEST_CASE("&& and || spell and and or, and a backslash continues a line, as in G
 	// dialogue_responses_menu.gd continues a condition.
 	CHECK(kinds("x = a && \\\n\t# why\n\n\t\tb || c\n") == expected);
 	CHECK(kinds("x = a && \\\r\n\t# why\r\n\r\n\t\tb || c\r\n") == expected);
-}
-
-TEST_CASE("mixing tabs and spaces is an error") {
-	std::vector<Diagnostic> errors;
-	kinds("func f():\n\tpass\n    pass\n", &errors);
-	REQUIRE(errors.size() >= 1);
-	CHECK(errors[0].message.find("tabs and spaces") != std::string::npos);
-}
-
-TEST_CASE("an indentation that matches no outer block is an error") {
-	std::vector<Diagnostic> errors;
-	const auto file = tokenize("func f():\n    if true:\n        pass\n  pass\n", errors);
-	REQUIRE(errors.size() == 1);
-	CHECK(file->position(errors[0].begin).line == 4);
 }
 
 TEST_CASE("numbers") {

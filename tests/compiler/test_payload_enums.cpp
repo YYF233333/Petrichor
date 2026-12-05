@@ -47,6 +47,7 @@ TEST_CASE("an enum with payloads is named, without int values, and has no defaul
 	CHECK(contains(messages(compile("extends Node\n\nenum E { A = 1, B(x: int) }\n")), "The variants of an enum with payloads have no int values."));
 	CHECK(contains(messages(compile("extends Node\n\nenum Tree { LEAF, NODE(left: Tree) }\n")), "Tree contains itself through Tree.NODE.left"));
 	CHECK(contains(errors("\tvar a: Command\n\treturn 0"), "\"a\" of type Moves.Command needs an initial value."));
+	CHECK(contains(messages(compile(std::string(HEAD) + "var command: Command = 9\n")), "Cannot assign a value of type int as Moves.Command."));
 }
 
 TEST_CASE("a pattern takes a variant, a struct or a T? apart, and binds its fields") {

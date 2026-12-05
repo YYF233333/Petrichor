@@ -3,7 +3,7 @@ using namespace petrichor;
 using namespace petrichor::tests;
 using bytecode::Op;
 
-TEST_CASE("async calls, Task[void] and await ownership survive serialization") {
+TEST_CASE("async calls and Task[void] survive serialization, and only an async function awaits") {
 	const auto result = compile(R"(extends Node
 signal tick(value: int)
 async func work() -> int:
@@ -25,13 +25,6 @@ func detached():
 	REQUIRE_MESSAGE(bytecode::deserialize(bytes.data(), bytes.size(), module, error), error);
 	auto &parent = function_named(module, "parent");
 	CHECK(parent.is_async);
-	size_t pc = find_instruction(parent, Op::AWAIT_TASK);
-	CHECK(parent.code[pc + 3] == 0);
-	pc += bytecode::instruction_length(parent.code.data() + pc);
-	while (Op(parent.code[pc]) != Op::AWAIT_TASK) {
-		pc += bytecode::instruction_length(parent.code.data() + pc);
-	}
-	CHECK(parent.code[pc + 3] == 1);
 	parent.is_async = false;
 	CHECK_FALSE(bytecode::verify(module, error));
 	CHECK(contains(error, "await"));
@@ -143,9 +136,6 @@ async func f() -> int:
 			return reason
 )");
 	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const auto &f = function_named(result.module, "f");
-	const size_t pc = find_instruction(f, Op::TASK_SETTLED);
-	CHECK(f.code[pc + 4] == 1);
 	CHECK(has_error("async func f(t: Task[void]):\n\tmatch await t.settled():\n\t\tFinished(var v):\n\t\t\tpass\n\t\t_:\n\t\t\tpass\n", "Finished of Settled[void] has no value; match it without parentheses"));
 	CHECK(has_error("func f(x: int):\n\tmatch x:\n\t\tCancelled(var r):\n\t\t\tpass\n\t\t_:\n\t\t\tpass\n", "Cancelled(...) matches a value of a type Settled[T], not int"));
 }

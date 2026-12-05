@@ -2231,7 +2231,7 @@ bool Checker::tested_for_null(const TypeRef &p_written) const {
 // when it is the root of a scene used as a root, or when the class tests
 // `owner` for null, which the read with @owner(T) fails on instead.
 void Checker::fix_owner(const Expr &p_base, builtin::MemberName::Kind p_kind, const std::string &p_name) {
-	if (p_base.kind != ExprKind::Name || p_base.text != "owner" || p_base.target != Target::SelfProperty || cls.owner_ref || !cls.name.empty() || tests_null(cls, "owner", 0)) {
+	if (!options.project || p_base.kind != ExprKind::Name || p_base.text != "owner" || p_base.target != Target::SelfProperty || cls.owner_ref || !cls.name.empty() || tests_null(cls, "owner", 0)) {
 		return;
 	}
 	fix_requirement(FixKind::Owner, p_kind, p_name, [&](const Scene &p_scene, const ViewNode &p_placed) -> std::optional<const ViewNode *> {
@@ -2323,14 +2323,15 @@ void Checker::fix_requirement(FixKind p_fix, builtin::MemberName::Kind p_kind, c
 			}
 		}
 	}
+	// Before the keyword of the header that comes first, class_name or extends,
+	// which a class with `owner` or a parent has unless a syntax error hid it.
+	const uint32_t name = std::min(cls.class_name_token, cls.extends_token);
 	const std::string written = common ? common->to_string() : std::string();
-	if (!common || written.find(".pet") != std::string::npos || !named_member(*common, p_kind, p_name).found) {
+	if (!common || name == NO_TOKEN || written.find(".pet") != std::string::npos || !named_member(*common, p_kind, p_name).found) {
 		return;
 	}
-	// Before the keyword of the header that comes first, class_name or extends,
-	// which a class with `owner` or a parent has.
 	const std::string annotation = std::string(p_fix == FixKind::Owner ? "@owner(" : "@parent(") + written + ")";
-	const uint32_t header = std::min(cls.class_name_token, cls.extends_token) - 1;
+	const uint32_t header = name - 1;
 	Fix declared = writing({ { TokenRange{ header, header }, annotation + "\n" + cls.source->tokens[header].text } }, p_fix);
 	declared.title = "Write " + annotation;
 	fix(std::move(declared));

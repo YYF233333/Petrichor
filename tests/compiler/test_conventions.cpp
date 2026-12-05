@@ -11,7 +11,8 @@ using namespace petrichor;
 using namespace petrichor::compiler;
 
 // Architecture §2.1, §3: real code, which the compiler tests can parse but not
-// check without the engine's API. Run from the repository's root.
+// check without the engine's API, beyond what its mutants are compiled for.
+// Run from the repository's root.
 TEST_CASE("the scripts of the engine tests keep the conventions of the syntax tree, also cut line by line") {
 	size_t count = 0;
 	for (const auto &entry : std::filesystem::recursive_directory_iterator("tests/engine")) {
@@ -24,6 +25,7 @@ TEST_CASE("the scripts of the engine tests keep the conventions of the syntax tr
 		INFO(entry.path().string());
 		tests::check_syntax_conventions(text.str());
 		tests::check_recovery(text.str(), nullptr);
+		tests::check_mutants(text.str(), [](const std::string &p_mutant) { return compile(p_mutant, tests::fake_engine()); });
 		count++;
 	}
 	CHECK(count > 20);

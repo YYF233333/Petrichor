@@ -2277,9 +2277,10 @@ class Lowerer : FunctionState {
 				lower_expr(*p_expr.base); // For what computing it does; the constant is the class's.
 			}
 			const ConstPtr &constant = p_expr.read_through ? p_expr.read_through : p_expr.constant;
-			// A constant of T? keeps the value inside Some (converted()).
+			// A constant of T? keeps the value inside Some, and one of Variant
+			// the value itself (converted()).
 			const uint32_t value = load_constant(*constant);
-			return p_expr.type.kind == TypeKind::Option ? convert(value, constant->type, p_expr.type) : value;
+			return p_expr.type.kind == TypeKind::Option || p_expr.type.kind == TypeKind::Variant ? convert(value, constant->type, p_expr.type) : value;
 		}
 		switch (p_expr.kind) {
 			case ExprKind::Lambda:

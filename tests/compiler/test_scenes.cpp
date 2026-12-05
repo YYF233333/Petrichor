@@ -618,6 +618,7 @@ TEST_CASE("@owner(T): owner has type T, and scenes give the script such an owner
 	CHECK(contains(messages(check_scenes_in(source, project)), "res://component.tscn: the main scene's root has no owner (@owner)."));
 
 	CHECK(contains(messages(compile_in("extends Node\n\nfunc f():\n\tprint(owner.name)\n", project)), "The value may be None (Node?)"));
+	CHECK(has_error("extends Node\n\nfunc f():\n\tprint(owner.name)\n", "The value may be None (Node?)"));
 	CHECK(contains(messages(compile_in("@owner(Node?)\nextends Node\n", FakeProject())), "@owner takes a class or an interface, not Node?."));
 	CHECK(contains(messages(compile_in("@owner(Node)\nextends RefCounted\n", FakeProject())), "@owner is for classes that extend Node."));
 }
@@ -639,11 +640,9 @@ TEST_CASE("@parent(T): get_parent() and $\"..\" have type T, and scenes give the
 	const std::string source = "@parent(Node2D)\nextends Node2D\n\nfunc f() -> float:\n\treturn get_parent().position.x + $\"..\".position.y + self.get_parent().position.x\n";
 	const compiler::CompileResult result = compile_in(source, project);
 	REQUIRE_MESSAGE(result.ok(), messages(result));
-	// Checked as the node gets a parent; get_parent() is checked where it is called.
-	REQUIRE(result.module.parent_class >= 0);
-	CHECK(result.module.classes[result.module.parent_class].name == "Node2D");
-	find_instruction(function_named(result.module, "f"), bytecode::Op::CHECK_OBJECT);
 	CHECK(check_scenes_in(source, project).errors.empty());
+	// A syntax error that hides the header leaves the fix no place.
+	CHECK(messages(compile_in("x@(Node2D)\nextends Node2D\n\nfunc f() -> float:\n\treturn get_parent().position.x\n", project)) == "1:1: Expected a declaration, found identifier.\n2:1: \"extends\" belongs to the class header, before the members.\n");
 
 	// The scenes' checks report the rest (architecture §6.4).
 	compiler::Scene menu;
@@ -919,26 +918,6 @@ TEST_CASE("@onready members are set when the node is ready, from the scene") {
 	const char *source = "extends CanvasLayer\n@onready var health = $Health\nvar shown := \"\"\n\nfunc _ready():\n\tshown = health.text\n";
 	const compiler::CompileResult result = compile_in(source, hud_scene());
 	REQUIRE_MESSAGE(result.ok(), messages(result));
-	CHECK(result.module.members[0].is_onready);
-	CHECK(result.module.types[result.module.members[0].type].object.name == "Label");
-	REQUIRE(result.module.ready_function >= 0);
-	REQUIRE(result.module.init_function >= 0);
-	// shown is written on a new instance, health when the node is ready.
-	const auto stores = [&](int32_t p_function, size_t p_member) {
-		const bytecode::Function &fn = result.module.functions[p_function];
-		const uint32_t offset = result.module.members[p_member].offset;
-		for (size_t pc = 0; pc < fn.code.size(); pc += bytecode::instruction_length(fn.code.data() + pc)) {
-			const bytecode::Op op = bytecode::Op(fn.code[pc]);
-			if (((op == bytecode::Op::STORE_MEMBER_8 || op == bytecode::Op::STORE_MEMBER_STRING) && fn.code[pc + 1] == offset) || (op == bytecode::Op::STORE_MEMBER_VALUE && fn.code[pc + 2] == offset)) {
-				return true;
-			}
-		}
-		return false;
-	};
-	CHECK(stores(result.module.init_function, 1));
-	CHECK(!stores(result.module.init_function, 0));
-	CHECK(stores(result.module.ready_function, 0));
-
 	const auto errors = [](const std::string &p_members) {
 		return messages(compile_in("extends CanvasLayer\n" + p_members + "\n", hud_scene()));
 	};

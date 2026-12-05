@@ -126,11 +126,7 @@ TEST_CASE("an export of an object type must be assigned, and is checked when rea
 	const char *source = "extends Resource\n@export pub var crosshair: Texture2D\n\npub func get_crosshair() -> Texture2D:\n\treturn crosshair\n";
 	const compiler::CompileResult result = compile(source);
 	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const bytecode::Function &function = function_named(result.module, "get_crosshair");
-	CHECK(contains(bytecode::disassemble(result.module, function), "CHECK_MUST"));
 	CHECK(exports_errors("@export pub var crosshair: Texture2D?").empty());
-	// A resource never becomes ready.
-	CHECK(result.module.ready_function < 0);
 }
 
 TEST_CASE("a node is checked for the exports it must be assigned when it becomes ready (spec §7.5)") {

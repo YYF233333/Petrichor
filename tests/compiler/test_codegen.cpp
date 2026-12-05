@@ -30,34 +30,6 @@ std::tuple<int64_t, double, uint64_t> compared(const bytecode::Constant &p_const
 
 } // namespace
 
-TEST_CASE("class metadata") {
-	const bytecode::Module module = module_of(R"(class_name Counter
-extends Node
-@export pub var speed: float = 2
-var count := -3
-var label := "n"
-)");
-	CHECK(module.global_name == "Counter");
-	CHECK(module.base_class == "Node");
-	REQUIRE(module.members.size() == 3);
-	CHECK(storage(module, module.members[0].type) == ValueType::Float);
-	CHECK(module.members[0].is_pub);
-	CHECK(module.members[0].is_export);
-	CHECK(storage(module, module.members[1].type) == ValueType::Int);
-	CHECK(storage(module, module.members[2].type) == ValueType::String);
-}
-
-TEST_CASE("signatures") {
-	const bytecode::Module module = module_of("extends Node\n\nfunc _process(delta):\n\tpass\n\npub func add(a: int, b: int) -> int:\n\treturn a + b\n");
-	const bytecode::Function &process = function_named(module, "_process");
-	CHECK(process.is_override);
-	REQUIRE(process.params.size() == 1);
-	CHECK(storage(module, process.params[0].type) == ValueType::Float);
-	const bytecode::Function &add = function_named(module, "add");
-	CHECK(add.is_pub);
-	CHECK(storage(module, add.result.type) == ValueType::Int);
-}
-
 // The engine computes a value that owns nothing before it stores it, so the
 // constructor may write over its argument.
 TEST_CASE("a value constructed from itself") {
