@@ -94,6 +94,7 @@ Type Checker::property_type(const EngineProperty &p_property, Expr &r_expr) {
 	r_expr.getter = p_property.getter;
 	r_expr.setter = p_property.setter;
 	r_expr.property_index = p_property.index;
+	r_expr.engine_property = true;
 	r_expr.returns_reference = p_property.getter && type.kind == TypeKind::Object && engine.inherits(type.engine_class(), "RefCounted");
 	return type;
 }
@@ -1051,9 +1052,9 @@ Type Checker::check_builtin_method(Expr &r_expr, const Type &p_base, bool p_stat
 		return set(r_expr, Type::of(TypeKind::Error));
 	}
 	// A method that changes a value changes it where it came from, which
-	// must be a place that can be written; Array and Dictionary are shared
-	// and change in place.
-	if (!method->is_const && !method->is_static && !is_shared(p_base)) {
+	// must be a place that can be written; Array, Dictionary and packed arrays
+	// are shared and change in place (spec §3.8).
+	if (!method->is_const && !method->is_static && writes_back(*r_expr.base)) {
 		const Expr &base = *r_expr.base;
 		const bool place = base.kind == ExprKind::Subscript || base.target == Target::Local || base.target == Target::Member || base.target == Target::StaticVar ||
 				base.target == Target::Owner || base.target == Target::SelfProperty || base.target == Target::ObjectProperty || base.target == Target::Field ||

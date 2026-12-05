@@ -525,8 +525,7 @@ public:
 			const TypeImage &type = p_types[p_pairs[2 * i]];
 			uint8_t *slot = p_frame + p_pairs[2 * i + 1];
 			if (p_params && i < p_params->size() && (*p_params)[i] != ValueType::Variant) {
-				// The engine reads an object as its pointer (core/variant/method_ptrcall.h:251-260).
-				pointers[i] = (*p_params)[i] == ValueType::Object ? slot + 8 : slot;
+				pointers[i] = engine_argument((*p_params)[i], slot);
 			} else if (type.storage == ValueType::Variant) {
 				pointers[i] = slot;
 			} else if (type.storage == ValueType::Object) {
@@ -592,8 +591,8 @@ bool fill_rest(const TypeImage &p_type, uint8_t *p_slot, size_t p_count, Argumen
 }
 
 template <typename T>
-int64_t packed_size(const uint8_t *p_slot) {
-	return reinterpret_cast<const T *>(p_slot)->size();
+int64_t packed_size(ValueType p_type, const uint8_t *p_slot) {
+	return static_cast<const T *>(packed_array(p_type, p_slot))->size();
 }
 
 // Of an Array, a packed array, a String, whose elements are its characters, or
@@ -605,25 +604,25 @@ int64_t array_size(ValueType p_type, const uint8_t *p_slot) {
 		case ValueType::String:
 			return reinterpret_cast<const String *>(p_slot)->length();
 		case ValueType::PackedByteArray:
-			return packed_size<PackedByteArray>(p_slot);
+			return packed_size<PackedByteArray>(p_type, p_slot);
 		case ValueType::PackedInt32Array:
-			return packed_size<PackedInt32Array>(p_slot);
+			return packed_size<PackedInt32Array>(p_type, p_slot);
 		case ValueType::PackedInt64Array:
-			return packed_size<PackedInt64Array>(p_slot);
+			return packed_size<PackedInt64Array>(p_type, p_slot);
 		case ValueType::PackedFloat32Array:
-			return packed_size<PackedFloat32Array>(p_slot);
+			return packed_size<PackedFloat32Array>(p_type, p_slot);
 		case ValueType::PackedFloat64Array:
-			return packed_size<PackedFloat64Array>(p_slot);
+			return packed_size<PackedFloat64Array>(p_type, p_slot);
 		case ValueType::PackedStringArray:
-			return packed_size<PackedStringArray>(p_slot);
+			return packed_size<PackedStringArray>(p_type, p_slot);
 		case ValueType::PackedVector2Array:
-			return packed_size<PackedVector2Array>(p_slot);
+			return packed_size<PackedVector2Array>(p_type, p_slot);
 		case ValueType::PackedVector3Array:
-			return packed_size<PackedVector3Array>(p_slot);
+			return packed_size<PackedVector3Array>(p_type, p_slot);
 		case ValueType::PackedColorArray:
-			return packed_size<PackedColorArray>(p_slot);
+			return packed_size<PackedColorArray>(p_type, p_slot);
 		case ValueType::PackedVector4Array:
-			return packed_size<PackedVector4Array>(p_slot);
+			return packed_size<PackedVector4Array>(p_type, p_slot);
 		default:
 			return fixed_size(p_type);
 	}
@@ -710,8 +709,17 @@ ElementRead read_element(const TypeImage &p_base, const TypeImage &p_element, co
 		return ElementRead::Past;
 	}
 	// As from_variant() reads a scalar, without its calls.
-	const bool fits = p_element.kind == bytecode::TypeKind::Value && is_scalar(p_element.storage) ? scalar_from_variant(p_element.storage, *value, p_dst) : from_variant(p_element, *value, p_dst, checked_when_read(p_element));
-	return fits ? ElementRead::Done : ElementRead::Misfit;
+	if (p_element.kind == bytecode::TypeKind::Value && is_scalar(p_element.storage)) {
+		return scalar_from_variant(p_element.storage, *value, p_dst) ? ElementRead::Done : ElementRead::Misfit;
+	}
+	if (!from_variant(p_element, *value, p_dst, checked_when_read(p_element))) {
+		return ElementRead::Misfit;
+	}
+	// A packed array read from a read-only Array is a copy (spec §3.8).
+	if (holds_packed(p_element, p_dst) && reinterpret_cast<const Array *>(p_container)->is_read_only()) {
+		unshare(p_element, p_dst);
+	}
+	return ElementRead::Done;
 }
 
 // The program error of an element that does not fit, read again.
@@ -1677,6 +1685,10 @@ class Execution {
 			if (!from_variant(element, value, p_frame + p_op[3], checked_when_read(element))) {
 				return fail(p_fn, p_line, read_error(element, value));
 			}
+			// A packed array read from a read-only Dictionary is a copy (spec §3.8).
+			if (holds_packed(element, p_frame + p_op[3]) && dictionary.is_read_only()) {
+				unshare(element, p_frame + p_op[3]);
+			}
 			return within_depth(p_fn, p_line);
 		}
 		const uint8_t *container = p_frame + p_op[4];
@@ -2050,8 +2062,7 @@ class Execution {
 		const void **pointers = direct;
 		if (native.direct && call.params.size() <= 8) {
 			for (uint32_t i = 0; i < argc; i++) {
-				// The engine reads an object as its pointer (core/variant/method_ptrcall.h:251-260).
-				direct[i] = p_frame + p_op[6 + 2 * i] + (call.params[i] == ValueType::Object ? 8 : 0);
+				direct[i] = engine_argument(call.params[i], p_frame + p_op[6 + 2 * i]);
 			}
 			std::copy(native.defaults.end() - (call.params.size() - argc), native.defaults.end(), direct + argc);
 		} else {
@@ -2068,6 +2079,12 @@ class Execution {
 			take_returned_object(slot, returned, call.returns_reference);
 			if (slot == unread) {
 				destroy_value(ValueType::Object, unread);
+			}
+		} else if (is_packed(call.return_type)) {
+			PackedResult result(call.return_type);
+			ptrcall(result.data());
+			if (dst != NO_SLOT) {
+				result.take(p_frame + dst);
 			}
 		} else if (dst != NO_SLOT && call.return_type != ValueType::Array) {
 			ptrcall(p_frame + dst);
@@ -2210,8 +2227,7 @@ class Execution {
 			const ValueType type = image.types[p_op[5 + 2 * i]].storage;
 			uint8_t *slot = p_frame + p_op[6 + 2 * i];
 			if (method.params[i] != ValueType::Variant) {
-				// The engine reads an object as its pointer (core/variant/method_ptrcall.h:251-260).
-				args[i] = method.params[i] == ValueType::Object ? slot + 8 : slot;
+				args[i] = engine_argument(method.params[i], slot);
 			} else if (type == ValueType::Variant) {
 				args[i] = slot;
 			} else if (is_scalar(type)) {
@@ -2227,8 +2243,16 @@ class Execution {
 		if (!method.is_const && base && is_read_only(method.base, base)) {
 			return fail(p_fn, p_line, read_only_error(method.base));
 		}
-		// A method without a result does not write it (core/variant/variant_call.cpp:184-191, 508-510).
-		image.builtin_calls[p_op[1]].method(base, args, dst == NO_SLOT ? nullptr : p_frame + dst, int(argc));
+		const GDExtensionPtrBuiltInMethod call = image.builtin_calls[p_op[1]].method;
+		void *on = base ? engine_value(method.base, base) : nullptr;
+		if (dst != NO_SLOT && is_packed(method.return_type)) {
+			PackedResult result(method.return_type);
+			call(on, args, result.data(), int(argc));
+			result.take(p_frame + dst);
+		} else {
+			// A method without a result does not write it (core/variant/variant_call.cpp:184-191, 508-510).
+			call(on, args, dst == NO_SLOT ? nullptr : p_frame + dst, int(argc));
+		}
 		return within_depth(p_fn, p_line);
 	}
 
@@ -2284,14 +2308,16 @@ class Execution {
 				args.pointers[0] = &*inserted;
 			}
 		}
-		// A native result goes straight into its slot; a Variant one is checked
-		// on the way (spec §10.3). The scratch slot takes a Variant result, or
-		// one that nothing reads.
+		// A native result goes straight into its slot, a packed array by way of
+		// the engine's layout; a Variant one is checked on the way (spec §10.3).
+		// The scratch slot takes a Variant result, or one that nothing reads.
 		const bool via_variant = returns == ValueType::Variant || returns == ValueType::Void;
 		const bool unread = !via_variant && dst == NO_SLOT;
+		const ValueType scratch_type = via_variant ? ValueType::Variant : (unread && !is_packed(returns) ? returns : ValueType::Void);
 		alignas(16) uint8_t scratch[LARGEST_VALUE];
-		construct_value(via_variant ? ValueType::Variant : (unread ? returns : ValueType::Void), scratch);
-		void *result = via_variant || unread ? scratch : p_frame + dst;
+		construct_value(scratch_type, scratch);
+		std::optional<PackedResult> packed;
+		void *result = is_packed(returns) ? packed.emplace(returns).data() : (via_variant || unread ? scratch : p_frame + dst);
 		// The engine writes an object as its pointer (core/variant/method_ptrcall.h:252-260).
 		void *object = nullptr;
 		void *written = returns == ValueType::Object ? static_cast<void *>(&object) : result;
@@ -2359,10 +2385,13 @@ class Execution {
 				destroy_value(ValueType::Variant, returned);
 			}
 		} else {
-			image.builtin_calls[target].method(base, args.pointers, written, int(argc));
+			image.builtin_calls[target].method(base ? engine_value(module.builtin_methods[target].base, base) : nullptr, args.pointers, written, int(argc));
 		}
 		if (returns == ValueType::Object) {
 			take_returned_object(static_cast<uint8_t *>(result), object, false);
+		}
+		if (packed && !unread) {
+			packed->take(p_frame + dst);
 		}
 		// A deep copy copies the boxes too (spec §3.8).
 		const bool deep = (replaced == ClassImage::Replaced::Duplicate && *static_cast<const uint8_t *>(args.pointers[0])) || replaced == ClassImage::Replaced::DuplicateDeep ||
@@ -2383,21 +2412,28 @@ class Execution {
 			}
 		}
 		if (keys == ClassImage::KeyRole::HandsOut) {
-			// Keys this language obtains cannot be changed (spec §3.8).
+			// Keys this language obtains cannot be changed, and a packed array
+			// is a copy (spec §3.8).
 			if (returns == ValueType::Array) {
-				const Array handed = *reinterpret_cast<const Array *>(result);
+				Array handed = *reinterpret_cast<const Array *>(result);
 				for (int64_t i = 0; i < handed.size(); i++) {
 					freeze(handed[i]);
+					unshare(handed[i]);
 				}
 			} else {
 				freeze(variant_at(scratch));
+				unshare(variant_at(scratch));
 			}
 		}
 		const bool fits = returns != ValueType::Variant || dst == NO_SLOT || from_variant(result_type, variant_at(scratch), p_frame + dst, checked_when_read(result_type));
 		const Variant::Type got = via_variant ? type_of(variant_at(scratch)) : Variant::NIL;
-		destroy_value(via_variant ? ValueType::Variant : (unread ? returns : ValueType::Void), scratch);
+		destroy_value(scratch_type, scratch);
 		if (!fits) {
 			return fail(p_fn, p_line, vformat("A call returned an unexpected %s.", Variant::get_type_name(got)));
+		}
+		// A packed array read from a read-only container is a copy (spec §3.8).
+		if (dst != NO_SLOT && !utility && base && holds_packed(result_type, p_frame + dst) && is_read_only(module.builtin_methods[target].base, base)) {
+			unshare(result_type, p_frame + dst);
 		}
 		return within_depth(p_fn, p_line);
 	}
@@ -2416,19 +2452,44 @@ class Execution {
 					native = false;
 					break;
 				}
-				ptrs[i] = p_frame + p_op[6 + 2 * i];
+				ptrs[i] = engine_value(constructor.params[i], p_frame + p_op[6 + 2 * i]);
 			}
 			if (native) {
-				destroy_value(constructor.type, p_frame + dst);
-				image.constructors[target](p_frame + dst, ptrs);
+				engine_construct(target, p_frame + dst, ptrs);
 				return true;
 			}
 		}
 		Arguments args(image.types, p_frame, p_op + 5, argc, &constructor.params);
-		// The engine constructs into memory that holds no value.
-		destroy_value(constructor.type, p_frame + dst);
-		image.constructors[target](p_frame + dst, args.pointers);
+		engine_construct(target, p_frame + dst, args.pointers);
 		return within_depth(p_fn, p_line);
+	}
+
+	// The engine constructs into memory that holds no value, a packed array
+	// in its own layout, which then goes into a new Variant (spec §3.8).
+	void engine_construct(uint32_t p_target, uint8_t *p_dst, const void *const *p_args) {
+		const ValueType type = image.module.constructors[p_target].type;
+		if (is_packed(type)) {
+			PackedResult made(type);
+			image.constructors[p_target](made.data(), p_args);
+			made.take(p_dst);
+			return;
+		}
+		destroy_value(type, p_dst);
+		image.constructors[p_target](p_dst, p_args);
+	}
+
+	// An operator of the engine on packed arrays, or giving one.
+	PETRICHOR_NOINLINE void op_evaluate_packed(const uint32_t *p_op, uint8_t *p_frame) {
+		const bytecode::OperatorCall &call = image.module.operators[p_op[1]];
+		const void *left = engine_value(call.left, p_frame + p_op[3]);
+		const void *right = p_op[4] == NO_SLOT ? NOTHING : engine_value(call.right, p_frame + p_op[4]);
+		if (!is_packed(call.result)) {
+			image.evaluators[p_op[1]](left, right, p_frame + p_op[2]);
+			return;
+		}
+		PackedResult result(call.result);
+		image.evaluators[p_op[1]](left, right, result.data());
+		result.take(p_frame + p_op[2]);
 	}
 
 	// The engine's operator cuts an int divisor to 32 bits and divides each
@@ -2707,6 +2768,8 @@ public:
 					} else {
 						from_variant(types[code[pc + 1]], image.values[code[pc + 3]], frame + code[pc + 2], false);
 					}
+					// A packed array read from a constant is a copy (spec §3.8).
+					unshare(types[code[pc + 1]], frame + code[pc + 2]);
 					NEXT(CONST_VALUE);
 				case Op::MOVE_8:
 					U64(code[pc + 1]) = U64(code[pc + 2]);
@@ -2875,6 +2938,11 @@ public:
 					U64(code[pc + 1]) = U64(code[pc + 2]) ? 0 : 1;
 					NEXT(NOT);
 				case Op::EVALUATE: {
+					const bytecode::OperatorCall &call = module.operators[code[pc + 1]];
+					if (is_packed(call.left) || is_packed(call.right) || is_packed(call.result)) {
+						op_evaluate_packed(code + pc, frame);
+						NEXT(EVALUATE);
+					}
 					const uint32_t right = code[pc + 4];
 					image.evaluators[code[pc + 1]](frame + code[pc + 3], right == NO_SLOT ? NOTHING : frame + right, frame + code[pc + 2]);
 					NEXT(EVALUATE);

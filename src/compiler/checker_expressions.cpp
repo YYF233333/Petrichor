@@ -1967,9 +1967,10 @@ bool Checker::check_place(const Expr &p_target) {
 			error(p_target.range, "A String's characters cannot be assigned. Remove one with s = s.erase(i), or replace it with s = s.erase(i).insert(i, c).");
 			return false;
 		}
-		// An Array or a Dictionary changes in place; a packed array is a value,
-		// written back along the chain.
-		return is_shared(p_target.base->type) || check_written_back(p_target);
+		// An Array, a Dictionary or a packed array changes in place; a packed
+		// array an engine property hands out is a copy, written back along the
+		// chain (spec §3.8).
+		return !writes_back(*p_target.base) || check_written_back(p_target);
 	}
 	switch (p_target.target) {
 		case Target::Local:

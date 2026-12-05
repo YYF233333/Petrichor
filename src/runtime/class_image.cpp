@@ -230,7 +230,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 				r_error = vformat("a default value of %s.%s() does not fit its parameter", owner, method);
 				return nullptr;
 			}
-			native.defaults.push_back(stored.data());
+			native.defaults.push_back(engine_value(type, stored.data()));
 		}
 	}
 	for (const bytecode::PropertyAccess &property : module.properties) {
@@ -456,6 +456,7 @@ bool pub_constant(const ClassImage &p_image, const StringName &p_name, Variant &
 		const TypeImage &type = p_image.types[p_image.module.constants[constant.constant].type];
 		const uint8_t *boxed = opened(type, p_image.values[constant.constant]);
 		r_value = boxed ? to_variant(type, boxed) : p_image.values[constant.constant];
+		unshare(r_value); // A packed array read from a constant is a copy (spec §3.8).
 		return true;
 	}
 	return false;

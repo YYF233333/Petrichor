@@ -10,10 +10,15 @@ const BONUS := 5
 var speed: float = 1.5
 var buddy: GdViewBase
 var scores: Dictionary[String, int] = {}
+var bytes := PackedByteArray()
 
 
 func hit(amount: int) -> int:
 	return amount * 2
+
+
+func grow(array: PackedByteArray) -> void:
+	array.append(9)
 
 
 func tally(by: Dictionary[String, int]) -> Dictionary[String, int]:

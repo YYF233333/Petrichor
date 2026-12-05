@@ -87,6 +87,40 @@ inline bool scalar_from_variant(bytecode::ValueType p_type, const godot::Variant
 	return false;
 }
 
+// A packed array's slot holds a Variant of its type, which a copy of the slot
+// shares, as GDScript shares the array (spec §3.8). The engine's functions for
+// the type take the array inside it, which the engine's getter of a Variant's
+// insides gives (architecture §2.2).
+inline bool is_packed(bytecode::ValueType p_type) {
+	return p_type >= bytecode::ValueType::PackedByteArray && p_type <= bytecode::ValueType::PackedVector4Array;
+}
+void *packed_array(bytecode::ValueType p_type, const uint8_t *p_slot);
+// A slot as the engine's functions for its type take it.
+inline void *engine_value(bytecode::ValueType p_type, uint8_t *p_slot) {
+	return is_packed(p_type) ? packed_array(p_type, p_slot) : p_slot;
+}
+// An argument as the engine's pointer calls take a parameter of the type: an
+// object as its pointer (core/variant/method_ptrcall.h:251-260).
+inline const void *engine_argument(bytecode::ValueType p_param, uint8_t *p_slot) {
+	return p_param == bytecode::ValueType::Object ? p_slot + 8 : engine_value(p_param, p_slot);
+}
+
+// Where an engine function writes a packed array it gives: in the engine's own
+// layout, from which take() moves it into a new Variant in a slot. It is a new
+// array, as in GDScript (spec §3.8).
+class PackedResult {
+	const bytecode::ValueType type;
+	alignas(16) uint8_t native[LARGEST_VALUE];
+
+public:
+	explicit PackedResult(bytecode::ValueType p_type);
+	~PackedResult();
+	PackedResult(const PackedResult &) = delete;
+	PackedResult &operator=(const PackedResult &) = delete;
+	void *data() { return native; }
+	void take(uint8_t *p_slot);
+};
+
 void copy_value(bytecode::ValueType p_type, uint8_t *p_dst, const uint8_t *p_src);
 godot::Variant to_variant(bytecode::ValueType p_type, const uint8_t *p_slot);
 // An element of a packed array, or a part of a value of a fixed size, by an
@@ -352,8 +386,18 @@ bool typed_dictionary(const ValueCheck &p_check, godot::Dictionary &r_dictionary
 // (spec §3.8). Other values are left as they are.
 godot::Variant frozen_copy(const godot::Variant &p_key);
 void freeze(const godot::Variant &p_key);
-// Whether keys of the Dictionary may hold an Array or a Dictionary.
+// Whether keys of the Dictionary may hold an Array, a Dictionary or a packed
+// array.
 bool keys_hold_containers(const godot::Dictionary &p_dictionary);
+
+// A packed array cannot be made read-only, so what is read from a constant, a
+// Dictionary key or a read-only container holds it in a new Variant, its
+// elements copied only once one of the two changes (spec §3.8). unshare()
+// does so to the Variant, or to each packed array a value holds outside
+// containers; holds_packed() tells whether it holds one.
+void unshare(godot::Variant &r_value);
+void unshare(const TypeImage &p_type, uint8_t *p_slot);
+bool holds_packed(const TypeImage &p_type, const uint8_t *p_slot);
 
 // A value as diagnostics name it: by its type or class, "None", "a freed object".
 godot::String describe_value(const godot::Variant &p_value);

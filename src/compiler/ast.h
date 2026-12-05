@@ -345,6 +345,7 @@ struct Expr {
 	std::optional<EngineMethod> getter;
 	std::optional<EngineMethod> setter;
 	int property_index = -1;
+	bool engine_property = false; // Of an engine class, whose getter hands out a copy of a packed array (spec §3.8).
 	// Engine methods: for each argument, the range of an engine integer
 	// narrower than int64 or unsigned that it goes to (spec §10.6); engine
 	// properties: the range of the value their setter takes.
@@ -379,6 +380,13 @@ inline TokenRange typed_by(const Expr &p_value) {
 		return { p_value.name_token, p_value.name_token };
 	}
 	return p_value.kind == ExprKind::Subscript ? typed_by(*p_value.base) : p_value.range;
+}
+
+// Whether changing a part of the value changes a copy, written back to where
+// it came from (spec §3.6): a value of a value type, or a packed array that an
+// engine property hands out (§3.8).
+inline bool writes_back(const Expr &p_value) {
+	return !is_shared(p_value.type) || (p_value.engine_property && is_packed(p_value.type));
 }
 
 // The type an element of an array literal is stored as: the array's element

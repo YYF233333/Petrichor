@@ -166,7 +166,7 @@ pub func formatted(n: int, maybe: int?) -> String:
 pub func misformatted() -> String:
 	return "%d %d" % [1]
 
-# A method that changes a packed array in a container writes it back.
+# A method changes a packed array in a container where it is.
 pub func packed_elements() -> String:
 	var rows: Array[PackedInt32Array] = [PackedInt32Array()]
 	rows[0].push_back(1)
@@ -445,3 +445,117 @@ pub func typed_constructors() -> String:
 	var nodes := Array([], TYPE_OBJECT, &"Node", null)
 	var scores := Dictionary({}, TYPE_STRING, &"", null, TYPE_INT, &"", null)
 	return str(rids.get_typed_builtin()) + " " + str(nodes.get_typed_class_name()) + " " + str(scores.get_typed_value_builtin())
+
+# Packed arrays are shared as in GDScript (spec §3.8). Bosca Ceoil Blue hands
+# a member to a static helper that appends to it (utils/ByteArrayUtil.gd:12-13).
+var file := PackedByteArray()
+
+static func write_string(array: PackedByteArray, value: String) -> void:
+	array.append_array(value.to_utf8_buffer())
+
+# Pixelorama changes a mask in a helper, then reads it
+# (src/Classes/Cels/CelTileMap.gd:492-513).
+static func filter_corners(mask: PackedInt32Array, terrain_id: int) -> void:
+	if mask[0] != terrain_id:
+		mask[3] = -1
+
+# wutw-public's request body grows through two helpers
+# (wutw/utils/bug_reporter/bug_reporter.gd:38-96).
+func append_file(array: PackedByteArray, name: String, data: PackedByteArray) -> void:
+	append_string(array, name + "=")
+	array.append_array(data)
+
+func append_string(array: PackedByteArray, text: String) -> void:
+	array.append_array(text.to_utf8_buffer())
+
+pub func packed_helpers() -> String:
+	write_string(file, "ab")
+	var mask: PackedInt32Array = [1, 0, 0, 0]
+	filter_corners(mask, 0)
+	var body := PackedByteArray()
+	append_file(body, "f", "x".to_utf8_buffer())
+	return str(file.size()) + " " + str(mask[3]) + " " + body.get_string_from_utf8()
+
+pub struct Trail:
+	var points: PackedVector2Array
+
+# Copies are made only by duplicate() and the constructor; a lambda's capture
+# and a struct's copy share the array.
+pub func packed_shared() -> String:
+	var a: PackedInt32Array = [1, 2]
+	var b := a
+	b[0] = 7
+	var copy := a.duplicate()
+	var made := PackedInt32Array(a)
+	copy[1] = 8
+	made[1] = 9
+	var grow := func(): a.append(3)
+	grow.call()
+	var t := Trail(points = [Vector2.ZERO])
+	var u := t
+	u.points[0] = Vector2.ONE
+	return str(a) + " " + str(copy) + " " + str(made) + " " + str(t.points[0])
+
+pub func filled(values: PackedInt32Array) -> void:
+	values.append(2)
+
+# An engine property's getter hands out a copy, which a change along the chain
+# writes back.
+pub func engine_points() -> String:
+	var line := Line2D.new()
+	line.points = [Vector2(1, 1), Vector2(2, 2)]
+	line.points[0] = Vector2(5, 5)
+	line.points.append(Vector2(3, 3))
+	var first := line.points[0]
+	var count := line.points.size()
+	var points := line.points
+	points[1] = Vector2(9, 9)
+	var before := line.points[1]
+	line.points = points
+	var after := line.points[1]
+	line.free()
+	return str(first) + " " + str(count) + " " + str(before) + " " + str(after)
+
+# What is read from a constant, a key or a read-only container is a copy.
+const CORNERS: PackedInt32Array = [1, 2]
+const CORNER_ROWS: Array[PackedInt32Array] = [[3]]
+
+pub func constants_copied() -> String:
+	var corners := CORNERS
+	corners[0] = 9
+	var row := CORNER_ROWS[0]
+	row[0] = 9
+	for r in CORNER_ROWS:
+		r.append(9)
+	return str(CORNERS) + " " + str(CORNER_ROWS)
+
+pub func packed_keys() -> String:
+	var d: Dictionary[PackedInt32Array, int] = {}
+	var k: PackedInt32Array = [1]
+	d[k] = 1
+	k[0] = 2
+	var out := d.keys()[0]
+	out[0] = 3
+	for key in d:
+		key[0] = 4
+	var found := d.find_key(1).unwrap()
+	found[0] = 5
+	return str(d.has(PackedInt32Array([1]))) + " " + str(d.keys())
+
+# A particle system's arrays: an element of a member's packed array, or of a
+# struct field's, is written where it is, not in a copy of the whole array.
+pub var particles := PackedVector2Array()
+var trail := Trail(points = PackedVector2Array())
+
+pub func moved(count: int) -> Array:
+	particles.resize(100000)
+	trail.points.resize(100000)
+	var start := Time.get_ticks_usec()
+	for i in count:
+		particles[i] = Vector2(2, 0)
+		particles[i].y += 1.0
+		trail.points[i] = particles[i]
+	return [Time.get_ticks_usec() - start, particles[count - 1], trail.points[count - 1], trail.points[count]]
+
+pub func moved_out_of_bounds() -> void:
+	particles[100000] = Vector2.ONE

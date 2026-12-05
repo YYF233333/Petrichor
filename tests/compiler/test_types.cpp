@@ -200,12 +200,11 @@ TEST_CASE("a String's characters are read by index but not assigned") {
 	CHECK(has_error(in_function("var s := \"cat\"\ns[-1] = \"\""), "A String's characters cannot be assigned. Remove one with s = s.erase(i)"));
 }
 
-TEST_CASE("a method that changes a value needs a place to write it back") {
-	CHECK(errors_of(in_function("var a := PackedInt32Array()\na.push_back(1)")).empty());
-	CHECK(has_error(in_function("PackedInt32Array().push_back(1)"), "a temporary value"));
+// Spec §3.8: containers are shared, so a method changes them in place, also
+// a temporary one.
+TEST_CASE("a method that changes a container changes it in place") {
+	CHECK(errors_of(in_function("var a := PackedInt32Array()\na.push_back(1)\nPackedInt32Array().push_back(1)\nArray().append(1)")).empty());
 	CHECK(errors_of(in_function("var rows: Array[PackedInt32Array] = []\nrows[0].push_back(1)\nvar d: Dictionary[String, PackedInt32Array] = {}\nd[\"a\"].append(1)")).empty());
-	// Arrays are shared: a method changes them in place.
-	CHECK(errors_of(in_function("Array().append(1)")).empty());
 }
 
 TEST_CASE("T? is a nullable object type (spec §3.3)") {
@@ -362,13 +361,13 @@ TEST_CASE("ordering needs < on the elements, and resize() a default value") {
 	CHECK(errors_of(in_function("var n: Array[Node?] = []\nn.resize(3)\nvar a: Array[int] = []\na.resize(3)")).empty());
 }
 
-TEST_CASE("elements are assigned in place, packed arrays written back") {
+TEST_CASE("elements are assigned in place, parts of a value written back") {
 	const char *ints = "var a: Array[int] = [1, 2]";
-	CHECK(errors_of(in_function(std::string(ints) + "\na[0] = 2\na[1] += 3\nvar p := PackedInt32Array()\np[0] = 4\nvar u: Array = [1]\nu[0] = \"x\"")).empty());
+	CHECK(errors_of(in_function(std::string(ints) + "\na[0] = 2\na[1] += 3\nvar p := PackedInt32Array()\np[0] = 4\nPackedInt32Array()[0] = 2\nvar u: Array = [1]\nu[0] = \"x\"")).empty());
 	CHECK(errors_of(in_function("var v: Array[Vector2] = [Vector2()]\nv[0].x = 1\nvar q := PackedVector3Array()\nq[0].y = 2")).empty());
 	CHECK(errors_of(in_function("var v := Vector3()\nv[1] = 2\nvar b := Basis()\nb[0][2] += 1.5")).empty());
 	CHECK(has_error(in_function(std::string(ints) + "\na[0] = \"x\""), "Cannot assign a value of type String as int"));
-	CHECK(has_error(in_function("PackedInt32Array()[0] = 2"), "Cannot assign to an element of a temporary value."));
+	CHECK(has_error(in_function("Vector3()[0] = 2"), "Cannot assign to an element of a temporary value."));
 	CHECK(has_error(in_function("var u: Array = [1]\nu[0] += 1"), "Cannot use \"+\" on a Variant."));
 }
 
