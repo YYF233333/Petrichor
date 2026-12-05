@@ -1,9 +1,12 @@
 #include "helpers.h"
 
 #include "compiler/analysis.h"
+#include "compiler/lexer.h"
 #include "conventions.h"
 #include "fake_engine.h"
 
+#include <iterator>
+#include <random>
 #include <set>
 
 namespace petrichor::tests {
@@ -16,6 +19,86 @@ const compiler::EngineApi &fake_engine() {
 void check_verified(const compiler::CompileResult &p_result) {
 	std::string error;
 	CHECK_MESSAGE(bytecode::verify(p_result.module, error), error);
+}
+
+static uint64_t fuzz_seed = 0;
+static int fuzz_count = 0;
+
+void fuzz(uint64_t p_seed, int p_count) {
+	fuzz_seed = p_seed;
+	fuzz_count = p_count;
+}
+
+#define PETRICHOR_FUZZ_NONE(m_name, m_text)
+#define PETRICHOR_FUZZ_SPELLING(m_name, m_text) m_text,
+
+// One slip of typing: a token deleted, repeated, swapped with the next or
+// replaced by another of its kind, or a line deleted or copied from elsewhere.
+static std::string mutated(const std::string &p_source, std::mt19937_64 &r_random) {
+	// Keywords and punctuation, by kind(); identifiers and literals come from
+	// the source.
+	static const std::vector<std::string> spelled[] = { {}, {}, { PETRICHOR_TOKENS(PETRICHOR_FUZZ_NONE, PETRICHOR_FUZZ_SPELLING, PETRICHOR_FUZZ_NONE) }, { PETRICHOR_TOKENS(PETRICHOR_FUZZ_NONE, PETRICHOR_FUZZ_NONE, PETRICHOR_FUZZ_SPELLING) } };
+	const auto pick = [&](size_t p_count) { return size_t(r_random() % p_count); };
+	std::vector<compiler::Diagnostic> ignored;
+	const std::shared_ptr<const compiler::SourceFile> file = compiler::tokenize(p_source, ignored);
+	std::vector<compiler::Token> tokens;
+	std::copy_if(file->tokens.begin(), file->tokens.end(), std::back_inserter(tokens), [](const compiler::Token &p_token) { return p_token.length > 0; });
+	const auto text = [&](const compiler::Token &p_token) { return p_source.substr(p_token.offset, p_token.length); };
+	// Identifiers, literals, keywords and punctuation.
+	const auto kind = [](const compiler::Token &p_token) { return p_token.kind == compiler::TokenKind::Identifier ? 0 : 1 + int(p_token.kind >= compiler::TokenKind::Await) + int(p_token.kind >= compiler::TokenKind::At); };
+	std::string result = p_source;
+	if (tokens.size() >= 2 && pick(4) > 0) {
+		const size_t at = pick(tokens.size() - 1);
+		const compiler::Token &token = tokens[at];
+		const compiler::Token &next = tokens[at + 1];
+		switch (pick(4)) {
+			case 0:
+				return result.erase(token.offset, token.length);
+			case 1:
+				return result.insert(token.end(), " " + text(token));
+			case 2:
+				return result.replace(next.offset, next.length, text(token)).replace(token.offset, token.length, text(next));
+			default: {
+				std::vector<std::string> others = spelled[kind(token)];
+				for (const compiler::Token &other : tokens) {
+					if (kind(other) == kind(token) && kind(token) < 2) {
+						others.push_back(text(other));
+					}
+				}
+				return result.replace(token.offset, token.length, others[pick(others.size())]);
+			}
+		}
+	}
+	const std::vector<uint32_t> &starts = file->line_starts;
+	const auto line = [&](size_t p_line) { return p_source.substr(starts[p_line], p_line + 1 < starts.size() ? starts[p_line + 1] - starts[p_line] : std::string::npos); };
+	const size_t at = pick(starts.size());
+	if (pick(2) == 0) {
+		return result.erase(starts[at], line(at).size());
+	}
+	std::string copied = line(pick(starts.size()));
+	if (copied.empty() || copied.back() != '\n') {
+		copied += "\n";
+	}
+	return result.insert(starts[at], copied);
+}
+
+void check_mutants(const std::string &p_source, const std::function<compiler::CompileResult(const std::string &)> &p_compile) {
+	uint64_t hash = 14695981039346656037ull; // FNV-1a, the same on every platform.
+	for (const char c : p_source) {
+		hash = (hash ^ uint8_t(c)) * 1099511628211ull;
+	}
+	for (int i = 0; i < fuzz_count; i++) {
+		std::mt19937_64 random(hash ^ (fuzz_seed * 0x9E3779B97F4A7C15ull + uint64_t(i)));
+		std::string mutant = mutated(p_source, random);
+		if (random() % 2 == 0) {
+			mutant = mutated(mutant, random);
+		}
+		INFO("mutant ", i, " of --fuzz=", fuzz_seed, ":", fuzz_count, ":\n", mutant);
+		const compiler::CompileResult result = p_compile(mutant);
+		if (result.ok()) {
+			check_verified(result);
+		}
+	}
 }
 
 void require_ok(const compiler::CompileResult &p_result) {
@@ -31,6 +114,7 @@ compiler::CompileResult compile(const std::string &p_source) {
 		check_references(p_source, fake_engine(), compiler::CompileOptions());
 		check_recovery(p_source, [](const std::string &p_cut) { compiler::compile(p_cut, fake_engine()); });
 	}
+	check_mutants(p_source, [](const std::string &p_mutant) { return compiler::compile(p_mutant, fake_engine()); });
 	return result;
 }
 
@@ -139,6 +223,7 @@ compiler::CompileResult compile_in(const std::string &p_source, const FakeProjec
 		check_references(p_source, fake_engine(), options);
 		check_recovery(p_source, [&](const std::string &p_cut) { compiler::compile(p_cut, fake_engine(), options); });
 	}
+	check_mutants(p_source, [&](const std::string &p_mutant) { return compiler::compile(p_mutant, fake_engine(), options); });
 	return result;
 }
 
