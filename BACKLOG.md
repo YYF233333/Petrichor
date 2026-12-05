@@ -140,9 +140,9 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 - A quick fix adding the constructor for the other implicit conversions of GDScript that this language drops, as `Vector2i(v)` for a Vector2 (spec §3.14). An Array into a packed array and a float into an int have one.
 - The quick fix of spec §7.2 for a `$X` that no scene has: store the node in a typed member where it is added, as `var tetromino: Tetromino?`. No fix is offered now. The places that add the node are not known to the check.
 - When lints are added, consider a hint on ordering arrays whose elements can be NaN. GDScript's results differ there (spec §5.2).
-- With the lints, a warning on code that relies on the order of side effects between an assignment's target and its right side (spec §3.6, design-notes).
-  - Examples are `next_slot().value = compute()`, whose calls run in another order in GDScript, and `arr[i] = next()` with `next()` assigning `i`.
-  - It needs a rule in the spec and a count of its noise in the corpus first.
+- With the lints, a warning on code that relies on the order of side effects between an assignment's target and its right side (spec §3.6, design-notes). Also on a call that changes a variable its expression read before it (spec §5.1).
+  - Examples are `next_slot().value = compute()`, whose calls run in another order in GDScript, `arr[i] = next()` with `next()` assigning `i`, and `items[f()] = b` with `f()` assigning `items`.
+  - It needs a rule in the spec and a count of its noise in the corpus first. Corpus v3 has no confirmed case of the last kind (design-notes).
 - When lints are added, consider a hint on assignments to must-assign members right after `new()`. Named arguments of `new(...)` would let the compiler check them (spec §6.2).
 - When lints are added, consider a warning on names spelled as this language's keywords, such as `None` (spec §2.2). They are legal but not recommended.
 - When lints are added, a warning on a method named like a utility function, as GDScript's `SHADOWED_GLOBAL_IDENTIFIER` gives. A direct call of the name calls the utility function (spec §2.6). Of 13 first-party files in the corpus that call such a method directly, 12 mean the utility function.
@@ -238,6 +238,9 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 - Function values that still go through the engine, with Variant arguments: struct method values and `async` functions. A struct is encoded and decoded on the way.
 - Calls by name: every object result is asked whether it is a `GDScriptFunctionState`, by a call into the engine. Only methods of GDScript classes return one (spec §9.8).
 - Default values built anew: each call constructs every slot whose default is not zero, such as an Array's. Registers whose scopes do not overlap could share slots, as GDScript pools its temporaries (`modules/gdscript/gdscript_byte_codegen.cpp:122-131`, `ed1daf0`).
+- A member or static variable read before a call or `await` of its expression, as `items` in `items.append(make())` or `items[f()] = b`, is copied to hold its reference across it (spec §5.1). In the interpreter the copy costs about 60 ns, two calls into the engine for the reference count, where a read in place costs about 12 ns and a script call about 40 ns. Ways that keep the meaning, once a profile shows the cost:
+  - change the reference count directly, as native code will;
+  - a summary per function of the members and statics it may write, over every override, since scripts compile together. A signal or a Callable makes it unknown.
 - Optimizations from what static analysis knows, keeping the meaning. Lowering does not know which classes are RefCounted, so CLEAR clears every object register (spec §6.8). An object whose static type is not RefCounted, such as a Node, holds no reference, and its clear can go.
 - Containers. Reading, writing and iterating over an Array's elements call the engine once each (architecture §2.2).
   - Built-in methods with a Variant result, such as `pop_back()`, take the general way of a call. So do methods that handle elements or keys. It costs about 11 ns more than a plain call.
