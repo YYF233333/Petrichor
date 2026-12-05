@@ -313,6 +313,7 @@ class Lexer {
 	}
 
 	void close_lambda_block() {
+		block_starts = false;
 		end_line();
 		while (indents.size() > 1) {
 			indents.pop_back();

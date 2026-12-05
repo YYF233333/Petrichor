@@ -19,6 +19,8 @@ TEST_CASE("a bracket that is never closed is reported at the bracket, once") {
 	// A header whose body, indented deeper, is read into the bracket at first.
 	CHECK(errors_of("func set_y(\n\ty = value\n\tprint(y)\n") == Errors{ "1:11: \"(\" is never closed." });
 	CHECK(errors_of("func f(a: int\n\tvar x := a\n\treturn\n") == Errors{ "1:7: \"(\" is never closed." });
+	// A lambda's block that has not begun, ended with the bracket.
+	CHECK(errors_of("func f():\n\tg(func():\nfunc h():\n\tpass\n") == Errors{ "2:3: \"(\" is never closed." });
 }
 
 TEST_CASE("a missing comma is reported where it goes") {
