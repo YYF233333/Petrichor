@@ -730,7 +730,12 @@ def run_programs(t, godot, work, name, texts, off):
         last = int(started[-1]) if started else start
         stopped[last] = text[-3000:]
         start = last + 1
-    shutil.rmtree(project, ignore_errors=True)
+    # The engine, which a console executable starts, may still be ending.
+    for _ in range(20):
+        shutil.rmtree(project, ignore_errors=True)
+        if not project.exists():
+            break
+        time.sleep(0.5)
     return Outcome(build, output, stopped)
 
 
@@ -819,7 +824,7 @@ def run_group(t, godot, options):
     with tempfile.TemporaryDirectory(prefix="petrichor-differential-", ignore_cleanup_errors=True) as folder:
         work = Path(folder)
         with ThreadPoolExecutor(jobs) as pool:
-            outcomes = list(pool.map(lambda off: run_programs(t, godot, work, "-".join(off) or "on", texts, off), sets))
+            outcomes = list(pool.map(lambda off: run_programs(t, godot, work, off[0] if len(off) == 1 else ("all" if off else "on"), texts, off), sets))
         base = outcomes[0]
         broken = [i for i in range(count) if any("SCRIPT ERROR" in line and "Parse Error" in line or "Failed to load" in line for line in base.programs.get(i, ([], []))[1])]
         t.expect(f"differential: the {count} programs of seed {seed} compile", " 0 with errors" in base.build and not broken, base.build[-4000:] + "\n".join(f"program {i}" for i in broken))
