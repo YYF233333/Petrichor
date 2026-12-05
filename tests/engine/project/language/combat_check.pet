@@ -45,3 +45,21 @@ class Gun implements Firing:
 pub func fired() -> Array:
 	var gun: Firing = Gun.new()
 	return [gun.fire(), gun.fire(5)]
+
+# A packed array of an interface's property, which an engine property's getter
+# hands out as a copy, is written back (spec §3.8).
+pub interface Pathed:
+	var points: PackedVector2Array
+
+class Path extends Line2D implements Pathed:
+	pass
+
+pub func pathed() -> String:
+	var path := Path.new()
+	var through: Pathed = path
+	through.points = [Vector2.ZERO]
+	through.points[0] = Vector2.ONE
+	through.points.append(Vector2(2, 2))
+	var result := str(path.points)
+	path.free()
+	return result

@@ -458,6 +458,7 @@ func _typed_by_classes(v: ValuesCheck, target: TargetCheck, plain_node: Node) ->
 	_check(v.mortal_signal(target) == "[\"fall\"] true", "a signal an interface requires connects and emits through it, and an object of an interface is one of those it extends")
 	_check(CombatCheck.new().spawned() == "Node2D", "a method that a child interface redeclares with a narrower result is called through the parent")
 	_check(CombatCheck.new().fired() == [3, 5], "a call through an interface that leaves out an argument takes the implementation's default")
+	_check(CombatCheck.new().pathed() == "[(1.0, 1.0), (2.0, 2.0)]", "a packed array changed through an interface's property is written back, which an engine property's copy needs (spec §3.8)")
 	_check(v.objects_found() == [true, true, true, true], "instance_from_id() and get_object() give the object, or None once it is freed")
 	var orders := []
 	for pair in [["apple", "banana"], ["b", "b"], ["é", "z"]]:

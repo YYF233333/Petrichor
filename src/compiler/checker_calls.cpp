@@ -94,7 +94,7 @@ Type Checker::property_type(const EngineProperty &p_property, Expr &r_expr) {
 	r_expr.getter = p_property.getter;
 	r_expr.setter = p_property.setter;
 	r_expr.property_index = p_property.index;
-	r_expr.engine_property = true;
+	r_expr.hands_out_copy = true;
 	r_expr.returns_reference = p_property.getter && type.kind == TypeKind::Object && engine.inherits(type.engine_class(), "RefCounted");
 	return type;
 }

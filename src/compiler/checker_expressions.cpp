@@ -1968,7 +1968,7 @@ bool Checker::check_place(const Expr &p_target) {
 			return false;
 		}
 		// An Array, a Dictionary or a packed array changes in place; a packed
-		// array an engine property hands out is a copy, written back along the
+		// array a property may hand out as a copy is written back along the
 		// chain (spec §3.8).
 		return !writes_back(*p_target.base) || check_written_back(p_target);
 	}

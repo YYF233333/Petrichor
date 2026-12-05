@@ -100,7 +100,7 @@ struct Place {
 		ObjectProperty,
 		Field,
 		StructCopy, // A field of a copy of a struct, `whole`.
-		Element, // An element of a container, at the index or key `at`; one of a packed array an engine property hands out goes back to `parent`.
+		Element, // An element of a container, at the index or key `at`; one of a packed array a property may hand out as a copy goes back to `parent`.
 	};
 	Kind kind = Kind::Local;
 	uint32_t reg = NO_REG; // Local: the register; ObjectProperty: the object; Field: the copy of the base; StructCopy: the field in the copy; Element: the container.
@@ -2592,8 +2592,8 @@ class Lowerer : FunctionState {
 		place.int_range = p_expr.int_range;
 		if (p_expr.kind == ExprKind::Subscript) {
 			// An Array, a Dictionary or a packed array changes in place; a
-			// packed array an engine property hands out is a copy, written back
-			// to it (spec §3.8).
+			// packed array a property may hand out as a copy is written back to
+			// it (spec §3.8).
 			place.kind = Place::Kind::Element;
 			if (writes_back(*p_expr.base) && is_place(*p_expr.base)) {
 				place.parent = std::make_unique<Place>(place_of(*p_expr.base));

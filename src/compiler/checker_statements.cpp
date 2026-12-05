@@ -700,8 +700,8 @@ static bool awaits(const Expr &p_expr) {
 }
 
 // The copy that an assignment to `p_target` writes back (spec §3.6): the
-// value that its fields, or the elements of a packed array an engine property
-// hands out (§3.8), are in, through the chain; null for none.
+// value that its fields, or the elements of a packed array a property may hand
+// out as a copy (§3.8), are in, through the chain; null for none.
 static const Expr *written_back(const Expr &p_target) {
 	const Expr *copy = nullptr;
 	for (const Expr *at = &p_target; at->kind == ExprKind::Subscript ? writes_back(*at->base) : (at->target == Target::Field || at->target == Target::StructField); at = at->base.get()) {
