@@ -65,20 +65,19 @@ namespace petrichor::bytecode {
 // script: a call, an accessor the engine runs, a Callable or signal a
 // built-in method calls or emits, _to_string() of an object it makes a String
 // of, the static initialization of a script it loads, the default of a
-// struct's field it decodes, a print that a script's Logger sees, and every f;
-// f, it may free an object other than the one in dst, by overwriting or
-// clearing another slot, by free() or by releasing what it made, which runs
-// the destructor notification of the object's script; o, the value it
-// overwrites in dst may hold the last reference to an object, when dst's type
-// holds references (holds_references()); e, it may report a program error; s,
-// it may suspend the function; w, a write of it, to dst or elsewhere, is
-// visible when it then reports a program error. The report of a program
-// error and what it runs, such as _to_string() for its message, an error the
-// engine prints and what a debugger runs while stopped are not counted: no
-// instruction of the function runs after a program error. Where the effects
-// depend on the operands, the table has them all, and a comment says how the
-// virtual machine narrows them. A place outside the frame adds the effects of
-// the load it stands for.
+// struct's field it decodes, a print that a script's Logger sees, or the
+// destructor notification of an object other than the one in dst that it
+// frees, by overwriting or clearing another slot, by free() or by releasing
+// what it made; o, the value it overwrites in dst may hold the last reference
+// to an object, when dst's type holds references (holds_references()); e, it
+// may report a program error; s, it may suspend the function; w, a write of
+// it, to dst or elsewhere, is visible when it then reports a program error.
+// The report of a program error and what it runs, such as _to_string() for
+// its message, an error the engine prints and what a debugger runs while
+// stopped are not counted: no instruction of the function runs after a
+// program error. Where the effects depend on the operands, the table has them
+// all, and a comment says how the virtual machine narrows them. A place
+// outside the frame adds the effects of the load it stands for.
 #define PETRICHOR_OPCODES(X) \
 	X(LINE, "I", "", "") \
 	X(BREAKPOINT, "", "", "") /* the breakpoint statement: under the debugger, a break as at a breakpoint */ \
@@ -97,9 +96,9 @@ namespace petrichor::bytecode {
 	X(LOAD_MEMBER_VALUE, "RdM", "@tlm", "oe") /* type, dst, member */ \
 	X(STORE_MEMBER_8, "MA", "@", "e") \
 	X(STORE_MEMBER_STRING, "MA", "@ns", "e") \
-	X(STORE_MEMBER_VALUE, "SMA", "@tml", "ufe") /* type, member, src */ \
+	X(STORE_MEMBER_VALUE, "SMA", "@tml", "ue") /* type, member, src */ \
 	X(LOAD_STATIC, "RdFI", "tl", "uoe") /* type, dst, class (NO_SLOT: this one), static variable: the class is initialized first, and a variable not yet initialized is a program error (spec §4.8); u only until the class is initialized */ \
-	X(STORE_STATIC, "TFIA", "t..l", "ufe") /* type, class (NO_SLOT: this one), static variable, src: as LOAD_STATIC */ \
+	X(STORE_STATIC, "TFIA", "t..l", "ue") /* type, class (NO_SLOT: this one), static variable, src: as LOAD_STATIC */ \
 	X(INIT_STATIC, "SIA", "t.l", "") /* type, static variable, src: in the static initializer, which counts the variable as initialized then; the variable holds its type's default until then */ \
 	X(INT_TO_FLOAT, "dA", "fi", "") \
 	X(FLOAT_TO_INT, "dA", "if", "e") \
@@ -124,7 +123,7 @@ namespace petrichor::bytecode {
 	X(POW_FLOAT, "dAB", "fff", "") \
 	X(NEG_FLOAT, "dA", "ff", "") \
 	X(ADD_STRING, "dAB", "sss", "") \
-	X(FORMAT, "DAB", "ssv", "uew") /* dst (String), format (String), values (Variant): the engine's `%`, a format error a program error (spec §5.1); u only for an object among the values */ \
+	X(FORMAT, "DAB", "ssv", "uew") /* dst (String), format (String), values (Variant): the engine's `%`, a format error a program error (spec §5.1); u only for an object among the values, made a String through _to_string(), or a box, whose text may load the script that declares its type */ \
 	X(EQ_INT, "dAB", "bii", "") \
 	X(NE_INT, "dAB", "bii", "") \
 	X(LT_INT, "dAB", "bii", "") \
@@ -146,20 +145,20 @@ namespace petrichor::bytecode {
 	X(DIVIDE_VECTOR, "IdAB", "R", "e") /* operator (/ or % of an integer vector by one of its type or an int), dst, left, right: as EVALUATE, but a divisor's component 0 in 32 bits is a program error and the minimum divided by -1 wraps, as for DIV_INT (spec §8.1) */ \
 	X(GET_FIELD, "IdA", "E.p", "") /* field, dst, base */ \
 	X(SET_FIELD, "IAB", "Ep.", "") /* field, base, value */ \
-	X(GET_PROPERTY, "IDA", "P", "ufoew") /* property, dst, object (NO_SLOT: self) */ \
-	X(HAS_MEMBER, "DAB", "bos", "ufe") /* dst (bool), object, name (String): whether the object's get() finds it (spec §5.1) */ \
+	X(GET_PROPERTY, "IDA", "P", "uoew") /* property, dst, object (NO_SLOT: self) */ \
+	X(HAS_MEMBER, "DAB", "bos", "ue") /* dst (bool), object, name (String): whether the object's get() finds it (spec §5.1) */ \
 	X(CHECK_ENUM, "SA", "ti", "e") /* type, src: a program error unless the int in src is one of the enum's values (spec §3.7) */ \
-	X(SET_PROPERTY, "IAB", "P", "ufew") /* property, object (NO_SLOT: self), value */ \
+	X(SET_PROPERTY, "IAB", "P", "uew") /* property, object (NO_SLOT: self), value */ \
 	X(GET_MEMBER_OF, "IDA", "P", "oe") /* property (the member's name and type), dst, object of a class of this language: the member in its slot, without the engine (spec §10.5) */ \
-	X(SET_MEMBER_OF, "IAB", "P", "ufe") /* property, object, value: as GET_MEMBER_OF */ \
-	X(NEW_OBJECT, "ID", "Co", "ufoe") /* class, dst: of a class of this language, the engine class with the script */ \
-	X(NEW_WITHOUT_INIT, "ID", "Co", "ufoe") /* class (of this language), dst: as NEW_OBJECT, but _init() is left to the CALL_METHOD on dst that follows, skipped when the initializers fail (spec §6.1, §8.1) */ \
+	X(SET_MEMBER_OF, "IAB", "P", "ue") /* property, object, value: as GET_MEMBER_OF */ \
+	X(NEW_OBJECT, "ID", "Co", "uoe") /* class, dst: of a class of this language, the engine class with the script */ \
+	X(NEW_WITHOUT_INIT, "ID", "Co", "uoe") /* class (of this language), dst: as NEW_OBJECT, but _init() is left to the CALL_METHOD on dst that follows, skipped when the initializers fail (spec §6.1, §8.1) */ \
 	X(GET_SCRIPT, "ID", "Co", "uoe") /* class, dst: the script of a class of this language, also of an inner class (spec §4.1); u only while it loads */ \
 	X(GET_SINGLETON, "ID", "Co", "oe") /* class, dst */ \
 	X(GET_AUTOLOAD, "ID", "No", "oe") /* name constant, dst */ \
 	X(METHOD_VALUE, "IDA", "NcO", "oe") /* name constant, dst (Callable), object (NO_SLOT: self): calls the method of this language by name on the object's script, which it does not keep (spec §3.11) */ \
 	X(ENGINE_METHOD_VALUE, "IDA", "NcO", "oe") /* as METHOD_VALUE, the engine's Callable of the object's method */ \
-	X(STATIC_VALUE, "FDI", "CcN", "o") /* class, dst (Callable), name constant: a static function of the class, of this language on its current image (spec §3.11, §12.4), or of the engine; `new` of a class of this language constructs as new(...) */ \
+	X(STATIC_VALUE, "FDI", "CcN", "uo") /* class, dst (Callable), name constant: a static function of the class, of this language on its current image (spec §3.11, §12.4), or of the engine; `new` of a class of this language constructs as new(...); u only while it loads the class */ \
 	X(STRUCT_METHOD_VALUE, "IDA", ".c.", "uoe") /* method call (of a struct's instance method, on its class's current image), dst (Callable), struct: the method with a copy of the struct (spec §3.11); u only while it loads the class */ \
 	X(GET_SIGNAL, "IDA", "NgO", "e") /* name constant, dst, object (NO_SLOT: self) */ \
 	X(CHECK_OBJECT, "IA", "Co", "e") /* class, slot: not None, of the class */ \
@@ -182,18 +181,18 @@ namespace petrichor::bytecode {
 	X(FROM_VARIANT, "RDA", "tlv", "uoew") /* type of dst, dst, src (Variant): a value that is of the type, as a narrowed local is (spec §5.4); u only for a struct that leaves out a field */ \
 	X(VARIANT_OBJECT, "DA", "ov", "o") /* dst (Object), src (Variant): the object in it, None for any other value (spec §5.3) */ \
 	X(IS_TYPE, "TDA", ".bv", "") /* type, dst (bool), src (Variant): `is` of a built-in type, a container only of exactly that type (spec §3.8, §5.4) */ \
-	X(CONSTRUCT_FROM, "RDA", ".lv", "uoe") /* type of dst, dst, src (Variant): `T(v)`, the engine's construction, a value it cannot convert a program error (spec §3.13); u only for an object made a String */ \
+	X(CONSTRUCT_FROM, "RDA", ".lv", "uoew") /* type of dst, dst, src (Variant): `T(v)`, the engine's construction, a value it cannot convert a program error (spec §3.13); u only for an object made a String, or a box whose text loads the script that declares its type */ \
 	X(SAME_OBJECT, "IDAB", ".boo", "") /* T? sides (bit 0: a, bit 1: b), dst (bool), a, b (Object): the same object by ObjectID, a freed one on a T? side being None (spec §3.3, §5.2) */ \
-	X(VARIANT_EQUAL, "DAB", "bvv", "e") /* dst (bool), a, b (Variant): `==` by the engine's operator table, a pair not in it a program error (spec §5.2) */ \
-	X(MATCHES, "DAB", "bvv", "e") /* dst (bool), value, pattern (Variant): of the pattern's type, String and StringName alike, and equal to it (spec §5.6) */ \
+	X(VARIANT_EQUAL, "DAB", "bvv", "ew") /* dst (bool), a, b (Variant): `==` by the engine's operator table, a pair not in it a program error (spec §5.2) */ \
+	X(MATCHES, "DAB", "bvv", "ew") /* dst (bool), value, pattern (Variant): of the pattern's type, String and StringName alike, and equal to it (spec §5.6) */ \
 	X(BOX, "SDAI", ".vl", "oew") /* type, dst (Variant), src, key (0 or 1): src in a box, as a container keeps a boxed type (module.h); a key's box hashes the value */ \
 	X(ENCODE, "SDA", "..l", "oew") /* type of src, dst, src: a container that keeps boxes as the untyped container of its kind, a copy with every key and element encoded (spec §3.8, §10.1) */ \
 	X(UNWRAP, "SDAB", "t.lS", "oe") /* type of src (T?), dst (T), src, message (NO_SLOT: default) */ \
 	X(UNWRAP_OK, "SDAB", "t.lS", "oe") /* type of src (Result[T, E]), dst (T), src, message (NO_SLOT: none): the value of Ok(v); Err(e) a program error that shows e (spec §3.5) */ \
-	X(TRY_FROM, "RDA", "tlv", "uoew") /* type of dst (Result[T, ConversionError]), dst, src (Variant): Ok of src decoded as a struct's field of type T is, or Err with why not (spec §3.6, §5.3); u only as FROM_VARIANT */ \
+	X(TRY_FROM, "RDA", "tlv", "uoew") /* type of dst (Result[T, ConversionError]), dst, src (Variant): Ok of src decoded as a struct's field of type T is, or Err with why not (spec §3.6, §5.3); u only as FROM_VARIANT, or as the Err's message loads the script that declares a type it names */ \
 	X(NEW_CONTAINER, "RD", "t", "uoew") /* type, dst: an empty Array or Dictionary, typed as the type says, a boxed type as Callable; u only while it loads the script of the element's class */ \
 	X(GET_INDEX, "SRDAB", "...p.", "oew") /* type of base, type of dst, dst, base, index (an int, or a Dictionary's key, a Variant when boxed): a box is opened, a container read is checked against its type (spec §3.8) */ \
-	X(SET_INDEX, "RDAB", ".p..", "ufew") /* type of base, base, index, src (a Variant when boxed): a read-only base, an index out of bounds is a program error; a new Dictionary key is stored as a key (spec §3.8); u and f only as it replaces an element of a type that holds references */ \
+	X(SET_INDEX, "RDAB", ".p..", "uew") /* type of base, base, index, src (a Variant when boxed): a read-only base, an index out of bounds is a program error; a new Dictionary key is stored as a key (spec §3.8); u only as it replaces an element of a type that holds references */ \
 	X(JUMP, "I", "j", "") \
 	X(JUMP_IF_FALSE, "AI", "bj", "") \
 	X(JUMP_IF_TRUE, "AI", "bj", "") \
@@ -203,31 +202,31 @@ namespace petrichor::bytecode {
 	X(PRINT_STACK, "", "", "u") /* prints this language's call stack as GDScript's print_stack() prints its own */ \
 	X(GET_STACK, "RD", "t", "o") /* type (Array[Dictionary]), dst: this language's call stack as GDScript's get_stack() gives its own */ \
 	X(ITER_STATE, "IDA", ".v.", "oe") /* method (0: _iter_init, 1: _iter_next), dst (Variant), Array: the state the method left as the Array's one element, which the engine requires (spec §5.7) */ \
-	X(CALL, "*", "", "ufoew") \
-	X(CALL_SUPER, "*", "", "ufoew") \
+	X(CALL, "*", "", "uoew") \
+	X(CALL_SUPER, "*", "", "uoew") \
 	X(AWAIT_TASK, "DAI", ".a", "uoes") /* dst, task, owned (0 or 1); u as FROM_VARIANT for a task that ended */ \
 	X(AWAIT_SIGNAL, "DA", ".g", "uoes") /* dst, signal; u as FROM_VARIANT once the signal comes */ \
-	X(TASK_CANCEL, "A", "a", "ufe") /* task */ \
+	X(TASK_CANCEL, "A", "a", "ue") /* task */ \
 	X(TASK_OF, "RDA", "tlg", "oe") /* type of dst (Task[T]), dst, signal: a task that finishes with what the signal passes, cancelled once the signal's object is freed (spec §9.5) */ \
 	X(TASK_DELAY, "RDA", "tlf", "oe") /* type of dst (Task[void]), dst, seconds: TASK_OF of the timeout of SceneTree.create_timer(seconds) */ \
-	X(TASK_SETTLED, "TDAI", "taa.", "ufoe") /* Settled[T], dst (its Task), task, owned (0 or 1): a task that finishes with how the task ended, owning it when owned (spec §9.2) */ \
+	X(TASK_SETTLED, "TDAI", "taa.", "uoe") /* Settled[T], dst (its Task), task, owned (0 or 1): a task that finishes with how the task ended, owning it when owned (spec §9.2) */ \
 	X(GET_OWNER, "ID", "@Co", "oe") /* class, dst: the owner that @owner requires (spec §7.3) */ \
 	X(GET_SELF, "D", "@o", "oe") /* dst */ \
-	X(CALL_AWAIT_ENGINE, "*", "", "ufoesw") \
-	X(CALL_AWAIT_BUILTIN, "*", "", "ufoesw") \
-	X(CALL_ENGINE, "*", "", "ufoew") \
-	X(CALL_METHOD, "*", "", "ufoew") \
-	X(CALL_UTILITY, "*", "", "ufoew") \
-	X(CALL_BUILTIN, "*", "..p", "ufoew") /* u and f only from a Callable it calls (ClassImage::BuiltinCall::runs_callable, sort_custom()...), a signal it emits, an object it makes a String of (format()...), an object it decodes, whose script's setters run (decode_var_size()...), or an element it releases; one that runs_code() says does not has neither (module.h) */ \
+	X(CALL_AWAIT_ENGINE, "*", "", "uoesw") \
+	X(CALL_AWAIT_BUILTIN, "*", "", "uoesw") \
+	X(CALL_ENGINE, "*", "", "uoew") \
+	X(CALL_METHOD, "*", "", "uoew") \
+	X(CALL_UTILITY, "*", "", "uoew") \
+	X(CALL_BUILTIN, "*", "..p", "uoew") /* u only from a Callable it calls (ClassImage::BuiltinCall::runs_callable, sort_custom()...), a signal it emits, an object it makes a String of (format()...), an object it decodes, whose script's setters run (decode_var_size()...), or an element it releases; one that runs_code() says does not has none (module.h) */ \
 	X(CONSTRUCT, "*", "", "uoew") /* u only where runs_code() of the constructor call says (module.h) */ \
 	X(MAKE_LAMBDA, "*", "", "oe") \
-	X(TASK_ANY, "*", "", "ufoe") \
-	X(TASK_ALL, "*", "", "ufoe") \
+	X(TASK_ANY, "*", "", "uoe") \
+	X(TASK_ALL, "*", "", "uoe") \
 	X(RANGE, "*", "", "oe") \
-	X(CALL_VALUE, "*", "", "ufoew") \
-	X(CLEAR, "*", "", "uf") \
-	X(RETURN, "A", "", "uf") /* src; u, f: the frame is released after it, and a task's waiters resume */ \
-	X(RETURN_VOID, "", "", "uf") /* as RETURN */
+	X(CALL_VALUE, "*", "", "uoew") \
+	X(CLEAR, "*", "", "u") \
+	X(RETURN, "A", "", "u") /* src; u: the frame is released after it, and a task's waiters resume */ \
+	X(RETURN_VOID, "", "", "u") /* as RETURN */
 
 enum class Op : uint32_t {
 #define PETRICHOR_OPCODE_ENUM(m_name, m_emit, m_verify, m_effects) m_name,
