@@ -19,7 +19,21 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - `playwright install --with-deps` once hung for over 6 minutes in CI (run 47153738742);
   - the addon's deepest path, in the iOS xcframework, is 125 characters, so unpacked deep on Windows it passes the 260 of `MAX_PATH`.
 - Mods end to end, as an internal feature that users are not told of: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1).
-- A note on the feasibility of native code: what a module must carry and which semantics cost much (architecture §7). No back end yet.
+- The bytecode's groundwork, so that the interpreter and native code both get it (architecture §2.2). Times are release exports' net ns per operation against GDScript, measured on 2026-12-05. In order:
+  - packed arrays shared by reference, as GDScript shares them (spec §3.8), on branch `packed-sharing`;
+  - places as operands. An instruction names a member of self (also a struct field in one), a static variable or a plain member of another object of this language, as a root and projections. It resolves the place to a pointer within itself, so nothing is copied into the frame and back. Index reads and writes, iteration, built-in method bases and compound assignment take them. A member `Array[int]` read now costs 62.7 against 5.8;
+  - each opcode's effects in `src/bytecode/opcodes.h`: whether it can run user code, fail, suspend or free an object, and whether its write is visible before a failure. The verifier checks place operands against them;
+  - names between classes linked once per call site and again after a hot reload. Now they are looked up at every run:
+    - methods and members of other objects: an `int` member read costs 35.8 against 14.3;
+    - static methods, whose script ResourceLoader loads at every call: 1,388.6 against 33.2. So is the script `Class.new()` sets;
+    - static variables of another class, found by index and type only, so two of one type swapped in a separately compiled module are read wrongly (architecture §6.1 asks for path and name);
+    - class identity for `is`, `as` and element checks, now script paths compared as strings: `is Piece` costs 189.8 against 26.6, and `for p in Array[Piece]` 230.9 against 2.4 per element;
+    - engine singletons and autoloads: GET_SINGLETON looks the name up and GET_AUTOLOAD calls `get_node_or_null`;
+  - dead temporaries destroyed and zeroed. Now CLEAR builds an empty Array or Dictionary on the heap for each one;
+  - the causes found first of `Piece.new()` (3,237 against 386), untyped Dictionary reads (148.2 against 23.6) and the `await` of a coroutine that finishes at once (373.4 against 48.4);
+  - `benchmarks/` gains script objects, object arrays, member containers, dictionaries, strings, type tests and `Array[struct]`, and measures exported games.
+- A native code probe right after the groundwork. One complete AOT path from the same bytecode, for an integer loop and a particle loop. Check its results, error lines, call stack, fallback to the interpreter and speed. When and how native code is generated and delivered follows from it (architecture §7).
+  - Which private engine layouts native code may read, by how often each changed from 4.0 to 4.7 and how much the engine itself relies on it. A survey is running.
 - The headless service that stays between commands (Editor), after a probe of what the analysis lacks without `-e`.
 - `@tool` as spec §12.6 settles it, and the migration takes `@tool` files and their trees (architecture §6.6's exclusion goes).
   - Gather into one check the about ten branches on `Engine::is_editor_hint()` that mean no code runs in the editor.
@@ -215,18 +229,11 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 Engine methods with a MethodBind, also the accessors of engine properties, are called through its ptrcall (architecture §2.2). Vararg methods and other languages' methods and properties still go by name with Variant arguments.
 
-- Engine singletons and autoloads resolved once. Now GET_SINGLETON looks the name up at every run, and GET_AUTOLOAD calls get_node_or_null. A singleton's pointer can be kept, and an autoload's ObjectID with a liveness check.
 - Engine callbacks such as `_process(delta)`: no entry check of value-type arguments, whose types the engine guarantees.
-- Calls between classes of this language: the method found by name once per call site. A run keeps one version of each class, which allows this (spec §12.4). Now these are loaded through ResourceLoader at every use:
-  - a static method's script;
-  - the script `Class.new()` sets;
-  - the class of a static variable that another class or an inner class uses (spec §4.8).
 - Calls within a class: since inheritance, they pass arguments the general way of calls between classes. They also repeat checks that loading made. The calls benchmark went from 18 to 22 ms (architecture §4).
 - Function values that still go through the engine, with Variant arguments: struct method values and `async` functions. A struct is encoded and decoded on the way.
 - Calls by name: every object result is asked whether it is a `GDScriptFunctionState`, by a call into the engine. Only methods of GDScript classes return one (spec §9.8).
-- Default values built anew. Each call constructs every slot whose default is not zero, such as an Array's. CLEAR builds such a default again for each register it clears (spec §6.8). Two remedies:
-  - registers whose scopes do not overlap share slots, as GDScript pools its temporaries (`modules/gdscript/gdscript_byte_codegen.cpp:122-131`, `ed1daf0`);
-  - CLEAR copies one shared empty container instead of making one.
+- Default values built anew: each call constructs every slot whose default is not zero, such as an Array's. Registers whose scopes do not overlap could share slots, as GDScript pools its temporaries (`modules/gdscript/gdscript_byte_codegen.cpp:122-131`, `ed1daf0`).
 - Optimizations from what static analysis knows, keeping the meaning. Lowering does not know which classes are RefCounted, so CLEAR clears every object register (spec §6.8). An object whose static type is not RefCounted, such as a Node, holds no reference, and its clear can go.
 - Containers. Reading, writing and iterating over an Array's elements call the engine once each (architecture §2.2).
   - Built-in methods with a Variant result, such as `pop_back()`, take the general way of a call. So do methods that handle elements or keys. It costs about 11 ns more than a plain call.
@@ -323,6 +330,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 - Whether `get_node()` of an exported `NodePath` takes the class of the nodes that the scenes store there, as an exported node takes it in a migration (architecture §6.6). tanks-of-freedom-ii keeps `@export var swap_target: NodePath` and reads its members through `var swap_target_node: Node = get_node(swap_target)` (`scenes/ui/online/lobby_player.gd:34-45, 166-186`). Eight such declarations stay `Node` there, and each member read is an error.
 - Whether a method that overrides a `pub` method of a base class is `pub` without writing it (spec §4.2). Now the override must repeat `pub`, though an exported variable and an `@rpc` function need not write it. Kotlin keeps the overridden member's visibility, as its docs state for `protected` and `internal`. The owner finds that object-oriented languages have not settled it.
 - Whether a C# property without `[Export]` is a known limitation (spec §11.1). The editor lists only exported ones, so `c.Hits` is a compile error.
+- What a batch operation leaves in its container when one element fails a check (spec §3.8). The spec says only that the element is a program error. The engine checks all of `append_array`'s elements before it writes any (`core/variant/array.cpp:289-304`, `ed1daf0`). `Dictionary.merge` checks and writes key by key, so a failure leaves the keys before it written (`core/variant/dictionary.cpp:332-343`). Decide it before the freeze, per operation.
 - Whether `reduce()` types its lambda from the start value, as `func(A, T) -> A` (spec §3.8). Now the lambda's types must be written. A `None` start would need a rule of its own.
 - Whether a function value turned into a Callable has only its result checked for `T??` and `Variant?` (spec §10.1). Parameters cannot lose a `None`: the engine passes null or a boxed value. Now `Array[int??].filter(func(x): ...)` is refused. `bind()`, `callv()` and a function type that holds `T??` are not checked, and turn `Some(None)` into `None`.
 - Design questions from the third coverage rerun, which the spec leaves open:
