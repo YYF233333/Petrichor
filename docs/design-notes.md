@@ -216,6 +216,15 @@ Petrichor 在普通赋值和复合赋值中都先求右边，再求目标位置�
 - **自有元素容器交出给引擎**：元素属于 Petrichor 独有类型的容器不能隐式交出，须显式写 `Array(hits)`，防止隐式复制悄悄制造“改了副本却没改原容器”的坑。
 - **`pop_at` 返回 `T` 而非 `T?`**：[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)中全部 14 处 `pop_at` 都按算好的下标移出元素，没有一处判空。
 - **Dictionary 键深层复制并冻结**：插入容器作键时会先复制再逐层冻结。因为引擎只缓存插入那一刻的哈希，且 `make_read_only` 不可撤销：不冻结会让修改后的键按新旧内容都查不到，直接冻结原值又会让调用方的容器永久只读。
+- **packed 数组按引用共享**：Godot 3 的 Pool 数组按值传递，Godot 4 改为在 Variant 中共享（[引擎事实](engine-facts.md)）。语料中有代码依赖这一点，按值实现会悄悄改坏它们。
+  - 依赖增长：Bosca Ceoil Blue 把成员 `_file` 交给 `ByteArrayUtil.write_string`，后者对形参 `append_array`（`utils/ByteArrayUtil.gd:12-13`，`io/WavExporter.gd:105-118`）；wutw-public 的请求体穿过两层辅助函数追加内容，再交给 `request_raw`（`bug_reporter.gd:38-96`）。
+  - 依赖原地改元素：Pixelorama 的 `autotile_filter_corners(mask, 0)` 改写 `mask[15]` 等，调用方随后用原 mask 选图块（`CelTileMap.gd:492-513`）。
+  - GDScript 用户踩的坑几乎都在共享被悄悄断开的地方，而不在共享本身：
+    - 引擎属性的 getter 交出副本，对它 `append_array` 等于没做（godot#106144、#65870、#80950）；
+    - 构造、`as` 和 Array 与 packed 之间的隐式转换都复制（godot#114118、#99336）。提案 #15544 要求去掉这些隐式转换；
+    - 4.7 把 packed 数组算作共享类型后，`split.split_offsets[0] = v` 不再写回属性（godot#120406）。
+  - 反方向只见一例：想要副本却得到了共享（godot#86955），维护者答复这是为性能而设计。
+  - 本语言把这些断点都摆在明处：没有 Array 与 packed 之间的隐式转换（§3.14），对内置类型用 `as` 是编译错误（§5.3），沿属性链的修改写回属性（§3.6）。packed 数组不能设为只读，从常量和键读出时给副本，免得经别名改动它们。
 
 #### 接口与无带状态 mixin（§3.9）
 

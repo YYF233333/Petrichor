@@ -21,6 +21,9 @@
 | 引擎归为 math 类的工具函数。它们的调用错误都是实参类型不符，`posmod` 的除数为 0 时打印错误并返回 0 | `core/variant/variant_utility.cpp:383-402, 459-470, 587-606, 653-668, 697-712, 737-751, 1632-1732`；`core/math/math_funcs.h:312-313` | §4.5、§10.3 |
 | 由字符串构造 Color 时，不是十六进制写法就按颜色名查找，找不到时打印错误并返回黑色。颜色名就是 Color 的常量名 | `core/math/color.h:274-280`；`core/math/color.cpp:396-402`；`core/variant/variant_call.cpp:3086-3089` | §4.5 |
 | debug 构建中有四项检查：由轴和角构造 Basis、Quaternion，要求轴已归一化；由 Basis 构造 Quaternion，要求它是旋转。由两个向量构造 Quaternion，要求它们不为零；Quaternion 乘向量，要求四元数已归一化 | `core/math/basis.cpp:716-717, 843-844`；`core/math/quaternion.cpp:289-290`；`core/math/quaternion.h:91-94, 139-140`；`core/math/math_defs.h:56-58` | §4.5 |
+| packed 数组在 Variant 中按引用共享：复制或赋值 Variant 时共享同一个 `PackedArrayRef`。GDScript 的带类型参数在类型相符时不经构造，同类型赋值直接赋 Variant，所以脚本之间传递的都是同一个数组。packed 数组的构造函数复制 | `core/variant/variant.cpp:1241-1246, 2762-2765, 3437-3454`；`modules/gdscript/gdscript_vm.cpp:591-594, 1445-1448`；`doc/classes/PackedInt32Array.xml:9` | §3.8 |
+| 引擎属性的 getter 交出的 packed 数组是副本，如 `Line2D.points` 的 getter 按值返回 | `scene/2d/line_2d.cpp:125-127`；`doc/classes/PackedInt32Array.xml:9` | §3.8 |
+| 4.7 起 GDScript 把 packed 数组算作共享类型，沿属性链修改其元素时不再调用属性的 setter | `core/variant/variant.cpp:3437-3454`；`modules/gdscript/gdscript_compiler.cpp:1200-1235` | §3.8 |
 | Array 的 `==` 逐元素用 `hash_compare`，它要求元素类型相同 | `core/variant/array.cpp:155-158`；`core/variant/variant.cpp:3176-3179` | §5.2 |
 | `hash_compare` 只在语义比较时认为 float 的 NaN 与 NaN 匹配。Array 的 `==` 不做语义比较，float 元素的 NaN 因此不匹配；Dictionary 查键做语义比较。向量、Color、Quaternion 按 `is_same` 比较，NaN 总是匹配 | `core/variant/variant.cpp:3138-3157, 3186-3187, 3399-3401`；`core/variant/variant.h:829`；`core/variant/array.cpp:156` | §5.2 |
 | Array 的 `<` 逐元素比较，比不出大小的元素当作相等，接着比下一个。元素按 `Variant::operator<` 比较：类型不同时按类型编号排序，查不到运算时为假 | `core/variant/array.cpp:164-179`；`core/variant/variant.cpp:868-876` | §5.2 |

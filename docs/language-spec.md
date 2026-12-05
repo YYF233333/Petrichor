@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 40fd4873232fe0500d30e54eda40989816ed248f. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 3fac5e9c98f439b148885dc8663a53b5538eec4f. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -279,6 +279,11 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 
 ### 3.8 Containers
 
+- **Sharing**:
+  - `Array`, `Dictionary` and packed arrays are shared by reference, as in GDScript. Assigning, passing, returning and storing in a container all give the same container, so a change made through any of them is visible through all;
+  - an independent copy must be made explicitly, with `duplicate()` or a packed array's constructor such as `PackedInt32Array(a)`;
+  - a packed array that an engine property or method hands out is a copy, as in GDScript. Modifying it along a property chain, such as `line.points[0] = p`, writes it back to the property like any chained assignment;
+  - a packed array cannot be made read-only. So a packed array read from a constant, a `Dictionary` key or another read-only container is a copy, and modifying it leaves the original unchanged.
 - **Conversion with untyped containers**:
   - when a container's runtime type is exactly `Array[int]`, `a is Array[int]` is true and narrows without copying, whereas `assign()` copies the elements;
   - writing a value not assignable to the element or key type into a typed container through an untyped view is a program error. Looking up such a value (`has`, `find`, `erase` and so on) through an untyped view, or meeting one in `assign()`, is a program error too. Reading a `None` written into an `Array[Node]` is also a program error.
@@ -503,7 +508,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
   - `%` formatting, `is`, `as`, `in`;
   - GDScript's own utility functions (`len`, `char`, `ord`);
   - the `Basis`/`Quaternion` constructions and multiplications whose argument values debug builds check.
-- Arrays and dictionaries in a constant are read-only at every level. Assigning directly or calling a modifying method is a compile error, and modifying through another variable is a program error. In hot reload, changing a constant is handled as a structural change.
+- Arrays and dictionaries in a constant are read-only at every level. Assigning directly or calling a modifying method is a compile error, and modifying through another variable is a program error. Packed arrays in them read as copies, as described under containers. In hot reload, changing a constant is handled as a structural change.
 
 ### 4.6 Functions
 
