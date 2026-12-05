@@ -716,7 +716,7 @@ ElementRead read_element(const TypeImage &p_base, const TypeImage &p_element, co
 		return ElementRead::Misfit;
 	}
 	// A packed array read from a read-only Array is a copy (spec §3.8).
-	if (holds_packed(p_element, p_dst) && reinterpret_cast<const Array *>(p_container)->is_read_only()) {
+	if (p_element.may_hold_packed && holds_packed(p_element, p_dst) && reinterpret_cast<const Array *>(p_container)->is_read_only()) {
 		unshare(p_element, p_dst);
 	}
 	return ElementRead::Done;
@@ -1686,7 +1686,7 @@ class Execution {
 				return fail(p_fn, p_line, read_error(element, value));
 			}
 			// A packed array read from a read-only Dictionary is a copy (spec §3.8).
-			if (holds_packed(element, p_frame + p_op[3]) && dictionary.is_read_only()) {
+			if (element.may_hold_packed && holds_packed(element, p_frame + p_op[3]) && dictionary.is_read_only()) {
 				unshare(element, p_frame + p_op[3]);
 			}
 			return within_depth(p_fn, p_line);
@@ -2432,7 +2432,7 @@ class Execution {
 			return fail(p_fn, p_line, vformat("A call returned an unexpected %s.", Variant::get_type_name(got)));
 		}
 		// A packed array read from a read-only container is a copy (spec §3.8).
-		if (dst != NO_SLOT && !utility && base && holds_packed(result_type, p_frame + dst) && is_read_only(module.builtin_methods[target].base, base)) {
+		if (result_type.may_hold_packed && dst != NO_SLOT && !utility && base && holds_packed(result_type, p_frame + dst) && is_read_only(module.builtin_methods[target].base, base)) {
 			unshare(result_type, p_frame + dst);
 		}
 		return within_depth(p_fn, p_line);
@@ -2769,7 +2769,9 @@ public:
 						from_variant(types[code[pc + 1]], image.values[code[pc + 3]], frame + code[pc + 2], false);
 					}
 					// A packed array read from a constant is a copy (spec §3.8).
-					unshare(types[code[pc + 1]], frame + code[pc + 2]);
+					if (types[code[pc + 1]].may_hold_packed) {
+						unshare(types[code[pc + 1]], frame + code[pc + 2]);
+					}
 					NEXT(CONST_VALUE);
 				case Op::MOVE_8:
 					U64(code[pc + 1]) = U64(code[pc + 2]);

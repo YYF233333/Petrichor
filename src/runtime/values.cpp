@@ -636,6 +636,9 @@ std::vector<TypeImage> type_images(const std::vector<bytecode::TypeDesc> &p_type
 			}
 			std::sort(image.enum_values.begin(), image.enum_values.end());
 		}
+		// The fields of a type and the T of T? come before it (bytecode/verify.cpp).
+		image.may_hold_packed = is_packed(image.storage) || image.storage == ValueType::Variant || (image.element && image.element->may_hold_packed) ||
+				std::any_of(image.fields.begin(), image.fields.end(), [](const FieldImage &p_field) { return p_field.type->may_hold_packed; });
 	}
 	return images;
 }
@@ -1066,7 +1069,7 @@ bool from_variant(const TypeImage &p_type, const Variant &p_value, uint8_t *p_sl
 	if (const uint8_t *value = opened(p_type, p_value)) {
 		copy_value(p_type, p_slot, value);
 		// A key keeps its packed arrays to itself (spec §3.8).
-		if (holds_packed(p_type, p_slot) && as_box(p_value)->is_key) {
+		if (p_type.may_hold_packed && holds_packed(p_type, p_slot) && as_box(p_value)->is_key) {
 			unshare(p_type, p_slot);
 		}
 		return true;

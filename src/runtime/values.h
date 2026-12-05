@@ -188,6 +188,10 @@ struct TypeImage {
 	// A type that containers keep boxed (bytecode::is_boxed): its boxes' type,
 	// the same for the same type in every image.
 	const BoxType *box = nullptr;
+	// Whether a value of it can hold a packed array outside containers, which
+	// unshare() copies: a packed array, a Variant, or a struct or T? whose
+	// field or value can.
+	bool may_hold_packed = false;
 };
 
 // The images of a module's types; `element` points into the vector returned,
