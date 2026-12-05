@@ -23,10 +23,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # Containers of the world each program has, by where they are and what they hold.
-INT_ARRAYS = ["a", "sa", "st.items", "peer.items", "peer.st.items", "rp.items", "me.a", "me.st.items", "q.items"]
+INT_ARRAYS = ["a", "sa", "st.items", "peer.items", "peer.st.items", "rp.items", "me.a", "me.st.items", "q.items", "peer2.items", "nest[0]", "sts[0].items", "me.sts[1].items"]
 PACKED = ["pk", "sp", "peer.pk", "rp.pk", "me.pk"]
 BOX_ARRAYS = ["objs", "peer.objs", "rp.objs", "me.objs"]
-VECTORS = ["v", "st.pos", "peer.v", "peer.st.pos", "rp.st.pos", "me.v", "q.st.pos"]
+VECTORS = ["v", "st.pos", "peer.v", "peer.st.pos", "rp.st.pos", "me.v", "q.st.pos", "pv[0]", "sts[0].pos"]
 FLOAT_ARRAYS = ["fa", "me.fa"]
 
 
@@ -180,6 +180,13 @@ class Maker:
             "d = {\"x\": 40, \"y\": 41}",
             "d[\"x\"] = 30",
             "s = \"xyz\"",
+            "sts = [S(items = [9, 9], pos = Vector2(9, 9)), S(items = [8], pos = Vector2(8, 8))]",
+            "sts[0] = S(items = [5, 5], pos = Vector2(5, 5))",
+            "nest = [[7, 7], [6]]",
+            "pv = PackedVector2Array([Vector2(7, 7), Vector2(6, 6)])",
+            "ps = PackedStringArray([\"z\", \"y\"])",
+            "peer2.items = [5, 5, 5]",
+            "ba = [false, false]",
         ]
         if self.chance(0.04):
             return "if is_instance_valid(peer):\n\tpeer.free()" + self.pick("", "\npeer = Peer.new()")
@@ -340,12 +347,34 @@ class Maker:
             return f'print("{t}", {self.folded()})'
         if k < 0.92:
             return self.loop(t, in_async)
-        if k < 0.95 and in_async and self.coroutines:
+        if k < 0.935 and in_async and self.coroutines:
             co = self.random.choice(self.coroutines)
             return self.pick(f'print("{t}", await {co}())', f'var {t} := {co}()\nprint("{t}", await {t})', f"{co}().detach()", f'print("{t}", (await {co}()) + {c}[{i()}])')
-        if k < 0.97:
+        if k < 0.95 and in_async:
+            return self.signalled(t)
+        if k < 0.96:
             return f'st.items[{i()}] = {e()}\nst.pos.y += 1.0\nprint("{t}", st.items, st.pos)'
+        if k < 0.97:
+            return self.pick(
+                f'var {t} := 0\nfor k in d:\n\t{t} += d[k]\nprint("{t}", {t})',
+                f'print("{t}", s[0], s[-1], s.length())',
+                f'ps[{i()}] += "x"\nprint("{t}", ps)',
+                f'ba[{i()}] = not ba[{i()}]\nprint("{t}", ba)',
+                f'var {t} := 0\nfor h in {self.pick("sts", "me.sts")}:\n\t{t} += h.items.size()\n\t{self.pick("h.items.append(1)", "pass", self.steady_call("pass"))}\nprint("{t}", {t})',
+                f'var {t} := 0\nfor row in nest:\n\t{t} += row.size()\nprint("{t}", {t})',
+                f'var {t} := peer\nvar {t}n := 0\nfor x in {t}.items:\n\t{t}n += x\n\t{t} = peer2\nprint("{t}", {t}n, {t}.items)',
+            )
         return f'd["{self.pick("x", "y")}"] {self.pick("=", "+=")} {e()}\nprint("{t}", d)'
+
+    def signalled(self, t):
+        """A coroutine that waits for a signal, and one that waits for it, so
+        that a task is awaited before it ends; or cancelled first."""
+        n = self.random.randint(0, 9)
+        lines = [f"var {t}a := waiter()", f"var {t}b := relay({t}a)"]
+        if self.chance(0.3):
+            lines.append(f"{t}a.cancel()")
+        lines += [f"ping.emit({n})", f'print("{t} emitted")', f'print("{t}", await {t}b)']
+        return "\n".join(lines)
 
     def engine(self, t):
         return self.pick(
@@ -496,6 +525,13 @@ class Maker:
             "var st := S(items = [1, 2], pos = Vector2(1, 1))",
             'var peer := Peer.new()',
             'var rp := RPeer.new("rp0")',
+            'var peer2 := Peer.new()',
+            "var sts: Array[S] = [S(items = [1, 2], pos = Vector2(1, 1)), S(items = [3], pos = Vector2(2, 2))]",
+            "var nest: Array[Array[int]] = [[1, 2], [3]]",
+            "var pv := PackedVector2Array([Vector2(1, 1), Vector2(2, 2)])",
+            'var ps := PackedStringArray(["p", "q"])',
+            "var ba: Array[bool] = [true, false]",
+            "pub signal ping(v: int)",
             "static var sa: Array[int] = [10, 20, 30]",
             "static var sp := PackedInt32Array([30, 40, 50])",
         ]
@@ -506,8 +542,10 @@ class Maker:
             items.append(self.make_mutator())
         for _ in range(r.randint(0, 3)):
             items.append(self.make_coroutine())
+        items.append(Fn("async func waiter() -> int:", ["var v := await ping", 'print("waiter ", v)', "return v"], True))
+        items.append(Fn("async func relay(t: Task[int]) -> int:", ["var x := await t", 'print("relay ", x)', "return x + 1"], True))
         for step in range(r.randint(2, 4)):
-            in_async = bool(self.coroutines) and self.chance(0.4)
+            in_async = self.chance(0.4)
             body = [f"var me: {self.name} = self", "var q := peer"]
             if step == 0:
                 body += ['peer.label = "peer"', f'objs = [box("o0"), box("o1"), box("o2")]', f'peer.objs = [box("p0"), box("p1")]', f'raw = [hooked("h0", {self.steady_call("m0").removesuffix("()")}), box("h1")]']
@@ -521,8 +559,10 @@ class Maker:
             'print("v=", v, " s=", s, " st=", st.items, st.pos, st.tag)',
             'print("rp=", rp.label, rp.items, names(rp.objs), rp.st.items, rp.st.pos, rp.pk)',
             'if is_instance_valid(peer):\n\tprint("peer=", peer.items, names(peer.objs), peer.st.items, peer.st.pos, peer.pk, peer.v)',
+            'print("sts=", Array(sts), " nest=", nest, " pv=", pv, " ps=", ps, " ba=", ba)',
+            'if is_instance_valid(peer2):\n\tprint("peer2=", peer2.items)',
         ], True))
-        items.append(Fn("pub func teardown() -> void:", ["if is_instance_valid(peer):\n\tpeer.free()", "raw = []", "objs = []"], True))
+        items.append(Fn("pub func teardown() -> void:", ["if is_instance_valid(peer):\n\tpeer.free()", "if is_instance_valid(peer2):\n\tpeer2.free()", "raw = []", "objs = []"], True))
         return Program(self.name, items)
 
 
