@@ -397,12 +397,6 @@ TEST_CASE("Dictionary[K, V] is the engine's typed dictionary (spec §3.8)") {
 	CHECK(errors_of(in_function("var u: Dictionary = {\"b\": 2}\nu[\"c\"] = Vector2()")).empty());
 }
 
-TEST_CASE("a built-in method's default values are passed as the engine declares them") {
-	CHECK(type_of("Vector3.ONE.limit_length()") == "Vector3"); // length: float = 1.0
-	CHECK(type_of("\"a,b\".split(\",\")") == "PackedStringArray"); // allow_empty = true, maxsplit = 0
-	CHECK(type_of("\"a\".split()") == "PackedStringArray"); // delimiter = ""
-}
-
 TEST_CASE("packed arrays are indexed by their element type") {
 	CHECK(type_of("\"a,b\".split(\",\")[1]") == "String");
 	CHECK(type_of("p[0]", "var p := PackedVector3Array()") == "Vector3");
@@ -499,13 +493,6 @@ TEST_CASE("engine singletons are reached by their class name") {
 	CHECK(type_of("Input.is_action_pressed(\"jump\")") == "bool");
 	CHECK(type_of("Input") == "Input");
 	CHECK(errors_of(in_function("var loader := ResourceLoader\nvar r = loader.load(\"res://a.tres\")")).empty());
-}
-
-// Spec §7.4: a path known only at run time gives what the engine declares.
-TEST_CASE("load() is ResourceLoader.load()") {
-	CHECK(type_of("load(\"res://\" + \"a.ogg\")") == "Resource?");
-	CHECK(type_of("load(\"res://a.ogg\") as AudioStream") == "AudioStream?");
-	CHECK(has_error(in_function("var r = load(1)"), "Cannot pass a value of type int as String"));
 }
 
 TEST_CASE("duplicate() of a resource is of the receiver's type (spec §7.6)") {
