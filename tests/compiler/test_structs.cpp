@@ -32,6 +32,8 @@ TEST_CASE("a struct is constructed with its fields by name, and those with defau
 	CHECK(contains(errors("add_child(Node.new(), force_readable_name = true)"), "takes them by position"));
 	// A local of its name hides it (spec §4.1).
 	CHECK(contains(errors("var Settings := 2\nprint(Settings(name = \"loud\"))"), "takes them by position"));
+	// A field not yet named takes no value given by position.
+	CHECK(errors_of("struct Hit:\n\tvar : int\n\nfunc f() -> void:\n\tHit(3)\n") == std::vector<std::string>{ "2:6: Expected a field name, found \":\"." });
 }
 
 TEST_CASE("a field is changed where its struct lives, never in a temporary") {
