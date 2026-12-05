@@ -852,8 +852,8 @@ void PetEditorPlugin::ask_name(Object *p_code_edit) {
 		toast(to_godot(name.refusal->message));
 		return;
 	}
-	renaming.path = path;
-	renaming.offset = at->second;
+	asking_path = path;
+	asking_offset = at->second;
 	const CodeEdit *code_edit = Object::cast_to<CodeEdit>(p_code_edit);
 	name_edit->set_text(to_godot(workspace().script_source(path).value_or(std::string()).substr(name.begin, name.end - name.begin)));
 	name_popup->set_position(Vector2i(code_edit->get_screen_position() + code_edit->get_caret_draw_pos(0)));
@@ -868,6 +868,8 @@ void PetEditorPlugin::ask_name(Object *p_code_edit) {
 // such changes have; applies them at once otherwise.
 void PetEditorPlugin::rename_to(const String &p_name) {
 	name_popup->hide();
+	renaming.path = asking_path;
+	renaming.offset = asking_offset;
 	renaming.name = to_utf8(p_name);
 	renaming.changes = rename(renaming.path, renaming.offset, renaming.name);
 	const std::vector<compiler::RenameEdit> &edits = renaming.changes.edits;
@@ -1044,11 +1046,8 @@ void PetEditorPlugin::preview(const std::vector<compiler::RenameEdit> &p_edits) 
 	renaming.saves = files_to_save(files);
 	// An Apply of the preview before, which waits for a scene to be saved,
 	// does not apply this one.
-	const Callable waiting = callable_mp(this, &PetEditorPlugin::apply_previewed);
-	if (is_inside_tree() && get_tree()->is_connected("process_frame", waiting)) {
-		get_tree()->disconnect("process_frame", waiting);
-	}
-	references->set_changes(p_edits, renaming.saves, waiting);
+	stop_waiting();
+	references->set_changes(p_edits, renaming.saves, callable_mp(this, &PetEditorPlugin::apply_previewed));
 }
 
 // What it saves first is saved, and the changes found again. The preview is
@@ -1060,6 +1059,7 @@ void PetEditorPlugin::apply_previewed() {
 	// whose changes its check boxes do not count: the call of the next frame,
 	// or Apply pressed while hidden.
 	if (!references->shows_changes()) {
+		stop_waiting();
 		return;
 	}
 	const std::vector<bool> ticked = references->checked();
@@ -1109,6 +1109,17 @@ void PetEditorPlugin::apply_previewed() {
 	}
 	references->set_found({});
 	apply(renaming.path, renaming.offset, renaming.name, chosen, true, false);
+}
+
+// An Apply that waits for scenes to be saved first is dropped, with what it
+// kept of them.
+void PetEditorPlugin::stop_waiting() {
+	const Callable waiting = callable_mp(this, &PetEditorPlugin::apply_previewed);
+	if (is_inside_tree() && get_tree()->is_connected("process_frame", waiting)) {
+		get_tree()->disconnect("process_frame", waiting);
+	}
+	saving.clear();
+	shown_before = -1;
 }
 
 // A rename in one open script is a step of its undo; one that changes more
