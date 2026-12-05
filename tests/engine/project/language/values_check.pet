@@ -460,3 +460,9 @@ pub func parts(v: Vector3, b: Basis, i: int) -> Array:
 
 pub func part_at(v: Vector3, i: int) -> float:
 	return v[i]
+
+pub func ticks() -> int:
+	return Time.get_ticks_usec()
+
+pub func is_node(o: Object) -> bool:
+	return o is Node

@@ -1487,11 +1487,11 @@ class Execution {
 	}
 
 	PETRICHOR_NOINLINE bool op_get_singleton(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
-		Object *singleton = Engine::get_singleton()->get_singleton(image.classes[p_op[1]]);
+		const GDExtensionObjectPtr singleton = gdextension_interface::global_get_singleton(image.classes[p_op[1]]._native_ptr());
 		if (!singleton) {
 			return fail(p_fn, p_line, vformat("The engine has no singleton %s.", image.classes[p_op[1]]));
 		}
-		set_object(p_frame + p_op[2], Variant(singleton));
+		take_returned_object(p_frame + p_op[2], singleton, false);
 		return true;
 	}
 

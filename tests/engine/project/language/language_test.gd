@@ -301,6 +301,11 @@ func _values(c: LanguageCheck, v: ValuesCheck, texture: ImageTexture) -> void:
 	_check(v.loaded("res://language/nodes.tscn") is PackedScene and missing_resource == null, "load() with a path known at run time")
 	_check(v.loaded_scene() == "from the scene", "load() of a literal path is typed by the scene it loads")
 	_check(v.pressed() == false, "a method of the Input singleton")
+	# The engine frees some singletons after it has closed the library: the
+	# run ends in a crash if one still has a binding of it.
+	for singleton in Engine.get_singleton_list():
+		v.is_node(Engine.get_singleton(singleton))
+	_check(v.ticks() > 0, "a method of the Time singleton, and every engine singleton taken as an Object")
 	var listed_properties := {}
 	for property in v.get_property_list():
 		listed_properties[property.name] = property

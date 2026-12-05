@@ -132,6 +132,16 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 	// is what is left a leak (main/main.cpp:5259, 5295-5391, ed1daf0).
 	if (p_level == MODULE_INITIALIZATION_LEVEL_CORE) {
 		vm::report_leaks(PetScript::live_instances());
+		// The engine frees these singletons after it has closed this library,
+		// and would then call the binding one got when a script took it as an
+		// Object (core/register_core_types.cpp:433-487,
+		// core/object/object.cpp:2360-2363; ed1daf0). No platform is without
+		// the other two, as it may be without IP (core/register_core_types.cpp:437).
+		for (const char *name : { "ResourceUID", "IP", "Time" }) {
+			if (const GDExtensionObjectPtr singleton = gdextension_interface::global_get_singleton(StringName(name)._native_ptr())) {
+				gdextension_interface::object_free_instance_binding(singleton, gdextension_interface::token);
+			}
+		}
 	}
 }
 
