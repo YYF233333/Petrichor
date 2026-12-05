@@ -217,6 +217,9 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - run them on a copy, as the `lsp` and migration groups do. The sources and `.godot` take about 2 MB, and `bin/` can be linked. `snapshot_files`, `restore_files` and the removal of `editor_layout.cfg` then go;
   - end the whole job when a run stops early or times out. `run()` and `Running.finish()` kill only the console executable, whose engine process keeps the output pipe open. `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` also covers a killed runner;
   - mark the failures after a process's first as possibly following from it, and let any one check run alone in a new process.
+- Audit the tests against AGENTS.md's rule for keeping one, alongside the isolation work (owner, 12-05). Tests held 1 line per 2.42 of `src/` at 11-05 and 1 per 1.83 at 12-05. Deck and Ring took 6.8k of the last 12.2k lines; without them the ratio stays near 1:2.3. Two tables come first, changing nothing:
+  - candidates to remove, starting with `tests/compiler/test_migration.cpp`, `tests/engine/run.py` and `tests/engine/project`, which grew most;
+  - how each crash, memory fault or broken type guarantee fixed so far was found, and whether a fuzzer would have found it. Its checks would be that the compiler does not crash, that its output verifies, and that verified bytecode runs without crashing. Whether to add one is the owner's call.
 - `benchmarks/large.py` holds only the three counts under their budgets. A scan that misses files lowers them, and the run passes and asks for a lower budget. It should also match the summary line's 1000 scripts and 300 scenes, with the pattern `benchmarks/run.py` has.
 - `cancel()` on a task that has ended (spec §9.3). No test runs it.
 - On macOS, the README's quarantine step has never run. The x86_64 half of the libraries runs only under Rosetta, on Godot 4.8, and only the `game` and `language` groups: all of them took ten minutes of CI's fifteen.
