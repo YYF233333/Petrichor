@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 9b8a7de61b4933a649abead4c0caba0037416e7c. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob c2c87dfc4296658863939ae5552ad959b4d1e48d. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -27,6 +27,7 @@ The benefits grow with project size and lifetime, whether code is written by peo
     - object types are non-null, so a null passed in by the engine or another language is also a program error;
     - calls in the target of an assignment run after the right side;
     - the receiver of a call is evaluated before its arguments;
+    - a variable is read where it appears, and a later call or `await` that changes it does not change the value already read;
     - a `preload` constant that appears only in type positions does not load the script it names;
     - reading and writing a property of an engine class calls its getter and setter directly, not the `_get` and `_set` of the object's script;
     - when two two-level Options are compared with each other, an outer `None` does not equal an inner empty value.
@@ -229,7 +230,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - Fields and methods are visible wherever the struct is visible.
 - The modification `s.x = 1` acts on the storage location that holds `s`:
   - a chained assignment reads, modifies and writes back along the chain. `player.last_hit.damage = 3` runs the setter of `last_hit`, and `hits[0].damage = 3` updates the array element;
-  - an assignment evaluates the right side first, then the location's objects and indexes from left to right, and reads, modifies and writes back without suspending in between. Engine value types (such as `position.x`) and compound assignments work the same way, so location errors (freed object, index out of bounds) are reported after the right side. A method call that modifies its receiver (such as `points.append(x)`) evaluates the receiver location first, then the arguments, then reads, calls and writes back;
+  - an assignment evaluates the right side first, then the location's objects and indexes from left to right, and reads, modifies and writes back without suspending in between. Engine value types (such as `position.x`) and compound assignments work the same way. For example, `a[f()] = b` evaluates `b`, `a` and `f()` in that order, then writes. So location errors (freed object, index out of bounds) are reported after the right side. When the receiver of a method call must be written back, as for a packed array that an engine property hands out (`line.points.append(p)`), the call evaluates the receiver location first, then the arguments, then reads, calls and writes back;
   - when the right side has an `await` and GDScript reads before it a value-type copy in the location that is written back, it gives the `await_in_assignment` warning:
     - the value is an engine property, a member with accessors or a static variable, such as `position` in `position.x = await slide_x()`;
     - or it is in the middle of the chain, such as `player.velocity` in `player.velocity.x = await push()`;
@@ -557,6 +558,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 
 ### 5.1 Operations
 
+- A variable's value is read where the variable appears, and a later call or `await` that changes the variable does not change the value already read, as with `m` in `m + f()` and in `{"path": m, "shot": await capture()}`. Assignment locations, and receivers that must be written back, are evaluated by the modification rules under struct.
 - A negative left operand of a shift, or a shift amount that is negative or reaches 64, is a program error (or a compile error in a constant).
 - In `x in c`, `x` must be assignable to the element or key type. For example, `1 in scores` is legal for an `Array[float]`, and `1.5 in ids` is a compile error for an `Array[int]`. `name in obj` on a freed object is a program error.
 - `**` of two `int` is computed exactly, and wraps on overflow as `*` does. A negative exponent truncates toward zero as `1 / (a ** -b)`: `2 ** -1` gives 0, and `(-1) ** -3` gives -1. `0` to a negative power is a program error.
