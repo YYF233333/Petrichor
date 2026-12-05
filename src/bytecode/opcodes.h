@@ -219,7 +219,7 @@ namespace petrichor::bytecode {
 	X(CALL_METHOD, "*", "", "ufoew") \
 	X(CALL_UTILITY, "*", "", "ufoew") \
 	X(CALL_BUILTIN, "*", "..p", "ufoew") /* u and f only from a Callable it calls (ClassImage::BuiltinCall::runs_callable, sort_custom()...), a signal it emits, an object it makes a String of (format()...), an object it decodes, whose script's setters run (decode_var_size()...), or an element it releases; a plain const method that takes no Variant, Callable or Object and decodes nothing has neither (BuiltinCall::quiet) */ \
-	X(CONSTRUCT, "*", "", "oew") \
+	X(CONSTRUCT, "*", "", "uoew") /* u only for a PackedStringArray from an Array, whose objects become Strings through _to_string() (core/variant/variant_construct.h:637-656; ed1daf0) */ \
 	X(MAKE_LAMBDA, "*", "", "oe") \
 	X(TASK_ANY, "*", "", "ufoe") \
 	X(TASK_ALL, "*", "", "ufoe") \

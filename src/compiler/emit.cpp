@@ -73,7 +73,10 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 	};
 	const auto storage = [&](uint32_t p_reg) { return bytecode::storage_of(p_module.types, r_function.regs[p_reg].type); };
 	const auto runs_code = [&](const Instr &p_instr) {
-		return bytecode::op_has_effect(p_instr.op, 'u') || bytecode::op_has_effect(p_instr.op, 's') ||
+		// A constructor runs code only to make a PackedStringArray of an Array.
+		const bytecode::ConstructorCall *constructor = p_instr.op == Op::CONSTRUCT ? &p_module.constructors[p_instr.imm] : nullptr;
+		const bool user = constructor ? constructor->type == ValueType::PackedStringArray && constructor->params == std::vector<ValueType>{ ValueType::Array } : bytecode::op_has_effect(p_instr.op, 'u');
+		return user || bytecode::op_has_effect(p_instr.op, 's') ||
 				(bytecode::op_has_effect(p_instr.op, 'o') && p_instr.dst != NO_REG && bytecode::holds_references(p_module.types, r_function.regs[p_instr.dst].type));
 	};
 	const auto may_fail = [](const Instr &p_instr) { return bytecode::op_has_effect(p_instr.op, 'e') || bytecode::op_has_effect(p_instr.op, 'w'); };
