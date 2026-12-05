@@ -226,7 +226,7 @@ std::string Checker::taken_type_name(const std::string &p_name, bool p_class_nam
 		return "is the name of a standard type.";
 	}
 	const std::string path = p_class && options.project ? options.project->global_class_path(p_name) : std::string();
-	if (!path.empty() && !(p_class_name && path == options.path)) {
+	if (!path.empty() && path != script_file(options.path)) {
 		return "is already the class_name of " + path + ".";
 	}
 	if (p_class_name && options.project && !options.project->autoload_path(p_name).empty()) {
@@ -237,7 +237,10 @@ std::string Checker::taken_type_name(const std::string &p_name, bool p_class_nam
 
 // The names of the types the class declares and of its unnamed enums'
 // values (spec §4.1), after everything else is declared: each once among
-// the class's declarations and those it inherits.
+// the class's declarations and those it inherits. A type may not take the
+// file's class_name, which GDScript takes before it in a type but after it
+// in a value (modules/gdscript/gdscript_analyzer.cpp:789-791, 847,
+// 4473-4481, 4572-4575; ed1daf0), as spec §4.1 does not settle yet.
 void Checker::check_type_names() {
 	if (!cls.class_name.empty()) {
 		const std::string taken = taken_type_name(cls.class_name, true, true);
@@ -245,12 +248,13 @@ void Checker::check_type_names() {
 			error(cls.class_name_token, "\"" + cls.class_name + "\" " + taken);
 		}
 	}
+	const std::string &class_name = file->checkers.front()->cls.class_name;
 	std::unordered_set<std::string> names;
 	const auto declare = [&](const std::string &p_name, uint32_t p_at, bool p_type, bool p_class = false) {
 		const std::string taken = p_type ? taken_type_name(p_name, false, p_class) : std::string();
 		if (!taken.empty()) {
 			error(p_at, "\"" + p_name + "\" " + taken);
-		} else if (!names.insert(p_name).second || name_taken(p_name)) {
+		} else if (!names.insert(p_name).second || name_taken(p_name) || (p_type && p_name == class_name)) {
 			error(p_at, "\"" + p_name + "\" is already declared.");
 		}
 	};

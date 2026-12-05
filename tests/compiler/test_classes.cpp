@@ -157,6 +157,20 @@ TEST_CASE("a class_name is no name of the engine, the language, an autoload or a
 	CHECK(messages(compile_in("extends Node\nclass Weapon:\n\tpass\n", listed)) == "2:7: \"Weapon\" is already the class_name of res://weapon.pet.\n");
 }
 
+// Spec §4.1 does not settle whether the file's class_name or a type of the
+// file by that name comes first (BACKLOG.md). The first, found by fuzzing,
+// typed the struct it constructs as the class.
+TEST_CASE("no type of the file takes its class_name") {
+	FakeProject listed;
+	listed.global_classes["Coin"] = "res://test.pet";
+	for (const auto &[declared, at] : { std::pair("struct Coin:\n\tvar value: int = 1\nfunc take() -> Coin:\n\treturn Coin()\n", "2:8"), std::pair("enum Coin { A }\n", "2:6"), std::pair("enum Coin { A(x: int) }\n", "2:6"), std::pair("interface Coin:\n\tfunc f()\n", "2:11"), std::pair("class Coin:\n\tpass\n", "2:7"), std::pair("class Holder:\n\tstruct Coin:\n\t\tvar value: int = 1\n", "3:9") }) {
+		const std::string source = std::string("class_name Coin\n") + declared;
+		const std::string expected = std::string(at) + ": \"Coin\" is already declared.\n";
+		CHECK(messages(compile(source)) == expected);
+		CHECK(messages(compile_in(source, listed)) == expected);
+	}
+}
+
 // Spec §4.1: an enum, a struct or an interface of the class or of one around
 // it comes before another file's class name, as in aarpg-tutorial (corpus v2,
 // Player/scripts/states/state.gd:1 and abilities/boomerang.gd:3).
