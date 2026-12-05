@@ -788,8 +788,10 @@ jobs:
           arch: ${{ matrix.arch }}
           target: default
           # SwiftShader through ANGLE: SwiftShader's own GLES links fewer
-          # uniforms than the engine's shaders take.
-          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim -camera-back none
+          # uniforms than the engine's shaders take. Without -no-snapshot, as
+          # the action's default has it, the emulator could hang saving one
+          # after the test.
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: python tests/acceptance/run.py godot/Godot_v${{ matrix.godot }}_linux.x86_64 templates dist/petrichor-*-godot-${{ steps.engine.outputs.minor }}-addon.zip --target Android
 
