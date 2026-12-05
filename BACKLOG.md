@@ -20,9 +20,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - the addon's deepest path, in the iOS xcframework, is 125 characters, so unpacked deep on Windows it passes the 260 of `MAX_PATH`.
 - Mods end to end, as an internal feature that users are not told of: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1).
 - The bytecode's groundwork, so that the interpreter and native code both get it (architecture §2.2). Times are release exports' net ns per operation against GDScript, measured on 2026-12-05. In order:
-  - packed arrays shared by reference, as GDScript shares them (spec §3.8), on branch `packed-sharing`;
-  - places as operands. An instruction names a member of self (also a struct field in one), a static variable or a plain member of another object of this language, as a root and projections. It resolves the place to a pointer within itself, so nothing is copied into the frame and back. Index reads and writes, iteration, built-in method bases and compound assignment take them. A member `Array[int]` read now costs 62.7 against 5.8;
-  - each opcode's effects in `src/bytecode/opcodes.h`: whether it can run user code, fail, suspend or free an object, and whether its write is visible before a failure. The verifier checks place operands against them;
+  - places for a plain member of another object of this language, as a root and projections. Members of self, their struct fields and the class's own static variables are places already, where the effects in `src/bytecode/opcodes.h` show that a copy would show nothing different;
   - names between classes linked once per call site and again after a hot reload. Now they are looked up at every run:
     - methods and members of other objects: an `int` member read costs 35.8 against 14.3;
     - static methods, whose script ResourceLoader loads at every call: 1,388.6 against 33.2. So is the script `Class.new()` sets;
@@ -252,6 +250,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 - A member or static variable read before a call or `await` of its expression, as `items` in `items.append(make())` or `items[f()] = b`, is copied to hold its reference across it (spec §5.1). In the interpreter the copy costs about 60 ns, two calls into the engine for the reference count, where a read in place costs about 12 ns and a script call about 40 ns. Ways that keep the meaning, once a profile shows the cost:
   - change the reference count directly, as native code will;
   - a summary per function of the members and statics it may write, over every override, since scripts compile together. A signal or a Callable makes it unknown.
+  - The copy is also kept when a call follows the last use in the statement, as in `f(items[i])`, since it holds its references until the statement ends (spec §6.8). A container whose elements cannot be objects, such as an `Array[int]`, shows nothing when released early, so it could keep its place there.
 - Optimizations from what static analysis knows, keeping the meaning. Lowering does not know which classes are RefCounted, so CLEAR clears every object register (spec §6.8). An object whose static type is not RefCounted, such as a Node, holds no reference, and its clear can go.
 - Containers. Reading, writing and iterating over an Array's elements call the engine once each (architecture §2.2).
   - Built-in methods with a Variant result, such as `pop_back()`, take the general way of a call. So do methods that handle elements or keys. It costs about 11 ns more than a plain call.
