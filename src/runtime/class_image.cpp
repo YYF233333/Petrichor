@@ -314,13 +314,8 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		if (call.is_vararg) {
 			entry.vararg = name;
 		}
-		const bool special = entry.container && (entry.container->needs_element || entry.container->replaced != ClassImage::Replaced::None || entry.container->key_role != ClassImage::KeyRole::None);
-		entry.plain = !call.is_vararg && !entry.calls_callable && !call.checks_elements && !special && call.return_type != ValueType::Variant && call.return_type != ValueType::Object;
-		// These may decode an object, whose script's setters run as its
-		// properties are set, while the engine reads the array (core/io/marshalls.cpp:731-780,
-		// core/variant/variant_call.cpp:925-957; ed1daf0).
-		const bool decodes = call.base == ValueType::PackedByteArray && (call.method == "has_encoded_var" || call.method == "decode_var_size");
-		entry.quiet = entry.plain && call.is_const && !decodes && std::none_of(call.params.begin(), call.params.end(), [](ValueType p_param) { return p_param == ValueType::Variant || p_param == ValueType::Callable || p_param == ValueType::Object; });
+		entry.plain = bytecode::is_plain(call);
+		entry.quiet = !bytecode::runs_code(call);
 	}
 	for (const bytecode::ClassRef &ref : module.classes) {
 		image->classes.push_back(to_godot(ref.name));

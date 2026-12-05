@@ -5,4 +5,5 @@ static var items: Array[int] = [1, 2]
 
 
 static func count_items() -> int:
-	return items.size()
+	var n := items.size()
+	return n

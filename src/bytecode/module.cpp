@@ -83,6 +83,22 @@ bool owns_nothing(ValueType p_type) {
 	return (p_type >= ValueType::Bool && p_type <= ValueType::Float) || (p_type >= ValueType::Vector2 && p_type <= ValueType::Color) || p_type == ValueType::RID;
 }
 
+bool is_plain(const BuiltinMethodCall &p_call) {
+	const ContainerMethod *container = find_container_method(p_call.base, p_call.method);
+	const bool special = container && (container->needs_element || container->replaced != Replaced::None || container->key_role != KeyRole::None);
+	const bool calls = p_call.base == ValueType::Callable && p_call.method == "call";
+	return !p_call.is_vararg && !calls && !p_call.checks_elements && !special && p_call.return_type != ValueType::Variant && p_call.return_type != ValueType::Object;
+}
+
+bool runs_code(const BuiltinMethodCall &p_call) {
+	const bool decodes = p_call.base == ValueType::PackedByteArray && (p_call.method == "has_encoded_var" || p_call.method == "decode_var_size");
+	return !is_plain(p_call) || !p_call.is_const || decodes || std::any_of(p_call.params.begin(), p_call.params.end(), [](ValueType p_param) { return p_param == ValueType::Variant || p_param == ValueType::Callable || p_param == ValueType::Object; });
+}
+
+bool runs_code(const ConstructorCall &p_call) {
+	return p_call.type == ValueType::PackedStringArray && p_call.params == std::vector<ValueType>{ ValueType::Array };
+}
+
 bool stores_last(Op p_op, ValueType p_dst) {
 	return std::strchr(op_emit_schema(p_op), 'd') || ((p_op == Op::EVALUATE || p_op == Op::CONSTRUCT) && owns_nothing(p_dst));
 }

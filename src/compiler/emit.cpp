@@ -59,7 +59,8 @@ std::vector<uint32_t> successors(const Block &p_block) {
 
 // A load of a member or a static variable into a temporary goes, and its uses
 // take the place itself, when the copy and the place would hold the same from
-// the load to the last use: what comes between neither runs user code nor
+// the load to the last use, or to the clear that releases a copy holding
+// references (spec §6.8): what comes between neither runs user code nor
 // suspends (opcodes.h) nor writes the place, and nothing that can fail comes
 // before the first use, which then checks the place as the load did. A value
 // that copies do not share is changed in the place only by the instruction
@@ -73,13 +74,23 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 	};
 	const auto storage = [&](uint32_t p_reg) { return bytecode::storage_of(p_module.types, r_function.regs[p_reg].type); };
 	const auto runs_code = [&](const Instr &p_instr) {
-		// A constructor runs code only to make a PackedStringArray of an Array.
-		const bytecode::ConstructorCall *constructor = p_instr.op == Op::CONSTRUCT ? &p_module.constructors[p_instr.imm] : nullptr;
-		const bool user = constructor ? constructor->type == ValueType::PackedStringArray && constructor->params == std::vector<ValueType>{ ValueType::Array } : bytecode::op_has_effect(p_instr.op, 'u');
+		// Narrowed by the operands as the virtual machine narrows them (opcodes.h).
+		bool user = bytecode::op_has_effect(p_instr.op, 'u');
+		if (p_instr.op == Op::CONSTRUCT) {
+			user = bytecode::runs_code(p_module.constructors[p_instr.imm]);
+		} else if (p_instr.op == Op::CALL_BUILTIN) {
+			user = bytecode::runs_code(p_module.builtin_methods[p_instr.imm]);
+		} else if (p_instr.op == Op::SET_INDEX) {
+			// Only as it replaces an element of a type that holds references.
+			const bytecode::TypeDesc &base = p_module.types[r_function.regs[p_instr.dst].type];
+			const bool typed = base.kind == bytecode::TypeKind::Array || base.kind == bytecode::TypeKind::Dictionary;
+			const ValueType kept = storage(p_instr.dst);
+			user = typed ? bytecode::holds_references(p_module.types, base.element) : kept == ValueType::Array || kept == ValueType::Dictionary;
+		}
 		return user || bytecode::op_has_effect(p_instr.op, 's') ||
 				(bytecode::op_has_effect(p_instr.op, 'o') && p_instr.dst != NO_REG && bytecode::holds_references(p_module.types, r_function.regs[p_instr.dst].type));
 	};
-	const auto may_fail = [](const Instr &p_instr) { return bytecode::op_has_effect(p_instr.op, 'e') || bytecode::op_has_effect(p_instr.op, 'w'); };
+	const auto may_fail = [](const Instr &p_instr) { return bytecode::op_has_effect(p_instr.op, 'e'); };
 	const auto stores = [](const Instr &p_instr, bytecode::Space p_space) {
 		if (p_space == bytecode::Space::Self) {
 			return p_instr.op == Op::STORE_MEMBER_8 || p_instr.op == Op::STORE_MEMBER_STRING || p_instr.op == Op::STORE_MEMBER_VALUE;
@@ -110,6 +121,7 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 		size_t index;
 		std::vector<Use> uses;
 		std::vector<std::pair<uint32_t, size_t>> backs;
+		std::vector<std::pair<uint32_t, size_t>> clears; // Where it is released (spec §6.8).
 		bool fits = true;
 	};
 	std::vector<Load> loads;
@@ -136,7 +148,16 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 		for (size_t ui = 0; ui < instr_count(ub); ui++) {
 			const Instr &instr = instr_at(ub, ui);
 			if (instr.op == Op::CLEAR) {
-				continue; // A clear of the temporary goes with it.
+				// Cleared first, so that no object freed before it runs code while
+				// the copy still holds the container.
+				for (size_t k = 0; k < instr.args.size(); k++) {
+					const auto cleared = load_of.find(instr.args[k]);
+					if (cleared != load_of.end()) {
+						loads[cleared->second].clears.push_back({ ub, ui });
+						loads[cleared->second].fits = loads[cleared->second].fits && k == 0;
+					}
+				}
+				continue;
 			}
 			const auto written = load_of.find(instr.a);
 			if (written != load_of.end()) {
@@ -181,12 +202,15 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 		const bytecode::Space space = member ? bytecode::Space::Self : bytecode::Space::Static;
 		const std::vector<Use> &uses = candidate.uses;
 		const std::vector<std::pair<uint32_t, size_t>> &backs = candidate.backs;
-		bool fits = candidate.fits;
+		const std::vector<std::pair<uint32_t, size_t>> &clears = candidate.clears;
+		// A copy that holds references keeps them until its clear, which counts
+		// as its last use (spec §6.8).
+		bool fits = candidate.fits && (!clears.empty() || !bytecode::holds_references(p_module.types, r_function.regs[temp].type));
 		const size_t writes = size_t(std::count_if(uses.begin(), uses.end(), [](const Use &p_use) { return p_use.writes; }));
 		if (!fits || uses.empty() || backs.size() > 1 || writes != backs.size()) {
 			continue;
 		}
-		const bool within = std::all_of(uses.begin(), uses.end(), [&](const Use &p_use) { return p_use.block == b && p_use.index > i; });
+		const bool within = std::all_of(uses.begin(), uses.end(), [&](const Use &p_use) { return p_use.block == b && p_use.index > i; }) && std::all_of(clears.begin(), clears.end(), [&](const auto &p_clear) { return p_clear.first == b && p_clear.second > i; });
 		if (within) {
 			size_t first = SIZE_MAX;
 			size_t last = 0;
@@ -200,13 +224,16 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 				fits = backs[0].first == b && write.index + 1 == backs[0].second && write.index == last;
 				last = backs[0].second;
 			}
+			for (const auto &clear : clears) {
+				last = std::max(last, clear.second);
+			}
 			for (size_t k = i + 1; k < last && fits; k++) {
 				const Instr &instr = blocks[b].instrs[k];
 				fits = !runs_code(instr) && !stores(instr, space) && (k >= first || !may_fail(instr));
 			}
 		} else {
 			// Straight on into a loop that reads the place.
-			fits = backs.empty() && blocks[b].terminator == Terminator::Jump && std::none_of(uses.begin(), uses.end(), [&](const Use &p_use) { return p_use.block == b; });
+			fits = backs.empty() && blocks[b].terminator == Terminator::Jump && std::none_of(uses.begin(), uses.end(), [&](const Use &p_use) { return p_use.block == b; }) && std::none_of(clears.begin(), clears.end(), [&](const auto &p_clear) { return p_clear.first == b; });
 			for (size_t k = i + 1; k < blocks[b].instrs.size() && fits; k++) {
 				fits = !runs_code(blocks[b].instrs[k]) && !may_fail(blocks[b].instrs[k]) && !stores(blocks[b].instrs[k], space);
 			}
@@ -225,6 +252,12 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 				const std::vector<uint32_t> next = successors(blocks[at]);
 				work.insert(work.end(), next.begin(), next.end());
 			}
+			// Up to where the copy would be released, after the loop.
+			std::vector<size_t> limit(blocks.size(), SIZE_MAX);
+			for (const auto &clear : clears) {
+				limit[clear.first] = std::min(limit[clear.first], clear.second);
+				work.push_back(clear.first);
+			}
 			for (const Use &use : uses) {
 				work.push_back(use.block);
 			}
@@ -238,7 +271,7 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 				work.insert(work.end(), predecessors[at].begin(), predecessors[at].end());
 			}
 			for (uint32_t x = 0; x < blocks.size() && fits; x++) {
-				for (size_t k = 0; reached[x] == 3 && k < instr_count(x) && fits; k++) {
+				for (size_t k = 0; reached[x] == 3 && k < std::min(instr_count(x), limit[x]) && fits; k++) {
 					fits = !runs_code(instr_at(x, k)) && !stores(instr_at(x, k), space);
 				}
 			}

@@ -202,7 +202,7 @@ TEST_CASE("arrays and Strings are indexed and iterated, in their elements' types
 }
 
 TEST_CASE("a place is a member or a static variable of the operand's type, where a place may be") {
-	compiler::CompileResult result = compile("extends Node\nvar items: Array[int] = [1]\nvar label := \"x\"\nstatic var shared: Array[int] = [2]\n\nfunc read(i: int) -> int:\n\treturn items[i] + shared[i]\n\nstatic func plain(i: int) -> int:\n\treturn shared[i]\n");
+	compiler::CompileResult result = compile("extends Node\nvar items: Array[int] = [1]\nvar label := \"x\"\nstatic var shared: Array[int] = [2]\n\nfunc read(i: int) -> int:\n\tvar n := items[i]\n\tn += shared[i]\n\treturn n\n\nstatic func plain(i: int) -> int:\n\tvar n := shared[i]\n\treturn n\n");
 	REQUIRE_MESSAGE(result.ok(), messages(result));
 	bytecode::Module &module = result.module;
 	bytecode::Function &read = function_named(module, "read");

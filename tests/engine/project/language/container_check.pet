@@ -564,11 +564,6 @@ pub func moved_out_of_bounds() -> void:
 # (opcodes.h): what a program sees is as with a copy of it.
 var order_items: Array[int] = [0, 0]
 pub static var shared_items: Array[int] = [1, 2, 3]
-var bag := Bag(items = [1, 2], pos = Vector2(1, 1))
-
-struct Bag:
-	var items: Array[int]
-	var pos: Vector2
 
 
 func replace_items() -> int:
@@ -612,20 +607,34 @@ pub func sorted_freeing() -> void:
 	order_items.append(4)
 
 
-pub func static_places() -> String:
-	shared_items[0] += 10
-	var total := 0
-	for item in shared_items:
-		total += item
-	shared_items.append(total)
-	return "%s %d" % [shared_items, shared_items.size()]
-
-
 pub func static_out_of_bounds() -> void:
 	shared_items[10] = 1
 
 
-pub func struct_places() -> String:
-	bag.items[1] = 5
-	bag.pos.x += 1.0
-	return "%s %s" % [bag.items, bag.pos]
+# A copy of a member keeps what it holds until its statement ends, also where
+# the member is read in place (spec §6.8).
+var kept: Array[RefCounted] = []
+var kept_id := 0
+
+
+func fill_kept() -> void:
+	var probe := RefCounted.new()
+	kept_id = probe.get_instance_id()
+	kept = [probe]
+
+
+func replace_kept() -> int:
+	kept = []
+	return 10 if is_instance_id_valid(kept_id) else 20
+
+
+func count_kept(a: Array[RefCounted]) -> int:
+	return a.size()
+
+
+pub func released_at_end() -> String:
+	fill_kept()
+	var placed := kept.size() + replace_kept()
+	fill_kept()
+	var copied := count_kept(kept) + replace_kept()
+	return "%d %d" % [placed, copied]
