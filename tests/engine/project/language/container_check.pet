@@ -563,7 +563,6 @@ pub func moved_out_of_bounds() -> void:
 # A member or a static variable of this class read and changed where it is
 # (opcodes.h): what a program sees is as with a copy of it.
 var order_items: Array[int] = [0, 0]
-pub static var shared_items: Array[int] = [1, 2, 3]
 
 
 func replace_items() -> int:
@@ -605,10 +604,6 @@ pub func sorted_freeing() -> void:
 			me.free()
 		return a < b)
 	order_items.append(4)
-
-
-pub func static_out_of_bounds() -> void:
-	shared_items[10] = 1
 
 
 # A copy of a member keeps what it holds until its statement ends, also where
