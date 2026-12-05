@@ -65,7 +65,7 @@ Review the shared working tree itself, with no worktree, clone or branch. A fork
 - While an implementer is working, only read; assume one is unless the message says otherwise.
   - Run no builds or tests, and change no files and no git state.
   - Use git only for `log`, `show`, `diff` and `blame`.
-  - A probe can still run in a copy of `tests/engine/project`, with its `bin/` and `.godot/` outside the repository. `<godot>` below is a Godot 4.7 editor binary.
+  - A reproduction can still run in a copy of `tests/engine/project`, with its `bin/` and `.godot/` outside the repository. `<godot>` below is a Godot 4.7 editor binary.
   - `<godot> --headless -e --path <copy> -- --petrichor-build` compiles every script and prints the diagnostics.
   - `<godot> --headless --path <copy> <scene>` runs a scene. Run it under a timeout, since a script error can keep it from quitting.
 - With no implementer, build and run the tests in the tree, with the commands in `scons -h` and the test scripts' docstrings.
@@ -82,13 +82,14 @@ Name it `review-<model>-<YYYY-MM-DD>.md` in the repository root. Write it in Chi
   - 中 also for a substantial amount of code or tests that can go;
   - 低 for the rest, in one line each;
 - `path:line` and the problem in one sentence;
-- for a defect, a minimal counterexample: the script, configuration or order of events that triggers it, what a user sees, and what should happen instead by which rule;
-- for a defect, the path from its entry point to the failure through the branches taken, and why each guard, fallback or invalidation that could stop it does not;
-- whether that counterexample was run or established from the source; a complete trace through the source needs no run;
+- for a defect, a minimal reproduction you ran: the script, configuration or order of events, the command, and what it printed at the HEAD you note, against what should happen by which rule;
+- for a defect in the spec, which nothing can run, a concrete program worked through instead: what the rule makes it mean, and which rule or guarantee that breaks;
+- for slowness, the measurement and how it was taken;
+- for a defect, the `path:line` where it goes wrong;
 - for something to remove, what still covers it once it is gone;
 - the evidence: spec sections, and `path:line` in the repository and in the engine (at `ed1daf0`);
 - the smallest fix, preferably one that removes code, and a test only when one clears the bar above.
 
-A suspicion whose trace still rests on an unchecked step is a lead, not a finding. Leads follow the findings, unnumbered and unranked, each with the smallest check that would settle it. A review may find nothing.
+A defect with no run behind it is a lead, not a finding, however complete its trace through the source. Leads follow the findings, unnumbered and unranked, each with the smallest run that would settle it. A review may find nothing.
 
 The roadmap follows, then one line on what was covered. Asked to look again, update the same file. Mark each item fixed (with its commit), still open or withdrawn.
