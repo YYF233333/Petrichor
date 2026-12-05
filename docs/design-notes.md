@@ -430,6 +430,8 @@ GDScript 运行出错后会放任调用方继续执行：debug 构建返回类�
   - 这些代码拿到数组后都在给各项起名字：godot-tiny-mmo 把 `args[0]` 到 `args[3]` 逐个存进带类型的局部变量（`source/client/gateway/gateway.gd:342`），godots 把数组包进类再写访问方法（`src/http_client.gd:29`），material-maker 直接读 `result[1]` 和 `result[3]`（`addons/material_maker/engine/loader.gd:81`）。信号的声明已经给出每个参数的名字和类型，所以结果按参数名给出字段。
   - 它写成 `Array(r)` 或转为 `Variant` 时仍是 GDScript 给出的数组（[引擎事实](engine-facts.md)），如 godots 把结果当作 `Array` 返回（`src/http_client.gd:29`）。按 struct 的规则编码成字典，会让同样的写法悄悄不同。
 
+`Task.delay` 只取时长，计时照 `create_timer` 的默认值。`create_timer` 另有三个参数：暂停时是否计时、是否按物理帧、是否不受时间缩放。v3 游戏抽样文件中有 4,035 次调用，常被写出的只有暂停一项。它有 1,271 次写 `false`，分布在 26 库，其中 1,040 次来自 Buckshot Roulette 和 Mario 重制版两组代码。按物理帧只写了 13 次，不受缩放 46 次（[v3 复跑](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/v3-rerun/create_timer_args.txt)）。迁移工具保留原来的 `create_timer`，`Task.delay` 只出现在新写的代码里，所以参数等有人需要时再加。加一个带默认值的参数是兼容的扩展，冻结后也能加。
+
 #### 协程的快速修复（§9.1）
 
 - **补上 `async`**：GDScript 中只要函数体含 `await` 就是协程，因此提供补写 `async` 的修复；但它会连带影响调用方和覆盖方法，不自动应用。覆盖须保持 `async` 的错误也给出相同修复。签名不允许声明为 `async` 的地方（如 `_init`、getter 和覆盖非 `async` 方法的函数）不提供该修复。

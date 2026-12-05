@@ -877,6 +877,11 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 ### 9.5 组合与重入
 
 - `Task.of(信号)` 将信号包装为任务，`Task.delay(秒)` 用于计时；`Task.any(列表)` 返回首个完成任务的下标并按归属规则取消其余任务，`Task.all(列表)` 等待全部完成。在 `any`/`all` 实参中直接启动的任务归其所有，已有任务仅停止等待。
+- `Task.delay(秒)` 用主循环的场景树计时，与 GDScript 的 `await get_tree().create_timer(秒).timeout` 相同：
+  - 暂停时继续计时，受 `Engine.time_scale` 缩放；
+  - 不需要节点在树中，主循环不是 `SceneTree` 时报程序错误。
+
+  暂停时要停止计时，写 `Task.of(get_tree().create_timer(秒, false).timeout)`。
 - `await Task.all(列表)` 不产生值。需要结果时，先把任务存入变量，完成后逐个 `await`。
 - 重入无自动策略，需要时经句柄取消旧调用。
 

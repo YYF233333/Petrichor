@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob c2c87dfc4296658863939ae5552ad959b4d1e48d. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 84c5b4cc82e5b02a0e8ceb9f56618c4e564ba541. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -879,6 +879,11 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 ### 9.5 Combination and reentrancy
 
 - `Task.of(signal)` wraps a signal as a task, and `Task.delay(seconds)` waits for a duration. `Task.any(list)` returns the index of the first task to finish and cancels the rest by the ownership rules, while `Task.all(list)` waits for all to finish. Tasks started directly in an argument of `any`/`all` are owned by it; existing tasks are merely no longer awaited.
+- `Task.delay(seconds)` times with the main loop's scene tree, as GDScript's `await get_tree().create_timer(seconds).timeout` does:
+  - it keeps counting while the tree is paused, and `Engine.time_scale` scales it;
+  - it needs no node in the tree, and when the main loop is not a `SceneTree`, it is a program error.
+
+  To stop counting while paused, write `Task.of(get_tree().create_timer(seconds, false).timeout)`.
 - `await Task.all(list)` produces no value. When the results are needed, first store the tasks in variables, and `await` them one by one after it finishes.
 - There is no automatic policy for reentrancy. Where needed, cancel the old call through its handle.
 
