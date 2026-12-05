@@ -91,12 +91,59 @@ bool is_plain(const BuiltinMethodCall &p_call) {
 }
 
 bool runs_code(const BuiltinMethodCall &p_call) {
-	const bool decodes = p_call.base == ValueType::PackedByteArray && (p_call.method == "has_encoded_var" || p_call.method == "decode_var_size");
-	return !is_plain(p_call) || !p_call.is_const || decodes || std::any_of(p_call.params.begin(), p_call.params.end(), [](ValueType p_param) { return p_param == ValueType::Variant || p_param == ValueType::Callable || p_param == ValueType::Object; });
+	if (!is_plain(p_call) || !p_call.is_const || std::any_of(p_call.params.begin(), p_call.params.end(), [](ValueType p_param) { return p_param == ValueType::Variant || p_param == ValueType::Callable || p_param == ValueType::Object; })) {
+		return true;
+	}
+	// The methods of the types that reach an object, checked against the
+	// engine. PackedByteArray reaches one by decoding it: has_encoded_var() and
+	// decode_var_size() run its script's setters (core/io/marshalls.cpp:731-780;
+	// ed1daf0). Callable's queries reach the language's script instance, not a
+	// script's code (core/variant/callable.cpp:148-255,
+	// core/object/object.cpp:655-705).
+	static const std::pair<ValueType, std::string_view> checked[] = {
+		{ ValueType::Array, " size is_empty is_typed is_same_typed get_typed_builtin get_typed_class_name is_read_only " },
+		{ ValueType::Dictionary, " size is_empty merged values is_typed is_typed_key is_typed_value is_same_typed is_same_typed_key is_same_typed_value get_typed_key_builtin get_typed_value_builtin get_typed_key_class_name get_typed_value_class_name is_read_only recursive_equal " },
+		{ ValueType::Callable, " is_null is_custom is_standard is_valid get_object_id get_method get_argument_count get_bound_arguments_count get_bound_arguments get_unbound_arguments_count hash unbind " },
+		{ ValueType::Signal, " is_null get_object_id get_name get_connections has_connections " },
+		{ ValueType::PackedByteArray, " get size is_empty has slice bsearch duplicate find rfind count get_string_from_ascii get_string_from_utf8 get_string_from_utf16 get_string_from_utf32 get_string_from_wchar get_string_from_multibyte_char hex_encode compress decompress decompress_dynamic decode_u8 decode_s8 decode_u16 decode_s16 decode_u32 decode_s32 decode_u64 decode_s64 decode_half decode_float decode_double to_int32_array to_int64_array to_float32_array to_float64_array to_vector2_array to_vector3_array to_vector4_array to_color_array " },
+	};
+	for (const auto &[base, names] : checked) {
+		if (base == p_call.base) {
+			return names.find(" " + p_call.method + " ") == std::string_view::npos;
+		}
+	}
+	return false;
 }
 
 bool runs_code(const ConstructorCall &p_call) {
-	return p_call.type == ValueType::PackedStringArray && p_call.params == std::vector<ValueType>{ ValueType::Array };
+	using V = ValueType;
+	if (std::none_of(p_call.params.begin(), p_call.params.end(), [](V p_param) { return p_param == V::Variant || p_param == V::Object || p_param == V::Callable || p_param == V::Signal || p_param == V::Array || p_param == V::Dictionary; })) {
+		return false;
+	}
+	// Checked against the engine: copies, the typed containers, which convert
+	// no object (core/variant/array.cpp:217-280,
+	// core/variant/dictionary.cpp:426-560), a Callable or Signal of an object,
+	// and the packed arrays of an Array but PackedStringArray's (opcodes.h).
+	static const std::pair<V, std::vector<V>> checked[] = {
+		{ V::Array, { V::Array } },
+		{ V::Array, { V::Array, V::Int, V::StringName, V::Variant } },
+		{ V::Dictionary, { V::Dictionary } },
+		{ V::Dictionary, { V::Dictionary, V::Int, V::StringName, V::Variant, V::Int, V::StringName, V::Variant } },
+		{ V::Callable, { V::Callable } },
+		{ V::Callable, { V::Object, V::StringName } },
+		{ V::Signal, { V::Signal } },
+		{ V::Signal, { V::Object, V::StringName } },
+		{ V::PackedByteArray, { V::Array } },
+		{ V::PackedInt32Array, { V::Array } },
+		{ V::PackedInt64Array, { V::Array } },
+		{ V::PackedFloat32Array, { V::Array } },
+		{ V::PackedFloat64Array, { V::Array } },
+		{ V::PackedVector2Array, { V::Array } },
+		{ V::PackedVector3Array, { V::Array } },
+		{ V::PackedVector4Array, { V::Array } },
+		{ V::PackedColorArray, { V::Array } },
+	};
+	return std::none_of(std::begin(checked), std::end(checked), [&](const auto &p_checked) { return p_checked.first == p_call.type && p_checked.second == p_call.params; });
 }
 
 bool stores_last(Op p_op, ValueType p_dst) {

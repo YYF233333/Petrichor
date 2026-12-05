@@ -511,9 +511,11 @@ struct ConstructorCall {
 	std::vector<ValueType> params;
 };
 
-// Whether the construction may run code of a script (opcodes.h): a
-// PackedStringArray of an Array makes each element a String, an object through
-// _to_string() (core/variant/variant_construct.h:637-656,
+// Whether the construction may run code of a script (opcodes.h): one that
+// takes a value that reaches an object, unless it was checked against the
+// engine, as a constructor the engine adds is not. A PackedStringArray of an
+// Array makes each element a String, an object through _to_string()
+// (core/variant/variant_construct.h:637-656,
 // core/variant/variant.cpp:1712-1718; ed1daf0).
 bool runs_code(const ConstructorCall &p_call);
 
@@ -543,9 +545,9 @@ struct BuiltinMethodCall {
 bool is_plain(const BuiltinMethodCall &p_call);
 // Whether a call of the method may run code of a script while it reads its
 // base (opcodes.h): all but a plain const method that takes no Variant,
-// Callable or Object and decodes no object, whose script's setters would run
-// while the engine reads the array (core/io/marshalls.cpp:731-780,
-// core/variant/variant_call.cpp:925-957; ed1daf0).
+// Callable or Object. Of Array, Dictionary, Callable, Signal and
+// PackedByteArray, which reach objects, only the methods checked against the
+// engine run none, as a method the engine adds does not until it is checked.
 bool runs_code(const BuiltinMethodCall &p_call);
 
 // How many entries of each table there were once the init function was
