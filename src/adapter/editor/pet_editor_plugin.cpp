@@ -1050,6 +1050,12 @@ void PetEditorPlugin::preview(const std::vector<compiler::RenameEdit> &p_edits) 
 // which the editor writes its own way, or if it would save a file it did not
 // list.
 void PetEditorPlugin::apply_previewed() {
+	// Not once the preview gave way to a rename refused or applied at once,
+	// whose changes its check boxes do not count: the call of the next frame,
+	// or Apply pressed while hidden.
+	if (!references->shows_changes()) {
+		return;
+	}
 	const std::vector<bool> ticked = references->checked();
 	std::set<std::string> files;
 	for (size_t i = 0; i < ticked.size(); i++) {

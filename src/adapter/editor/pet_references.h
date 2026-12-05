@@ -56,6 +56,8 @@ public:
 	void set_changes(const std::vector<compiler::RenameEdit> &p_changes, const std::vector<std::string> &p_saves, const godot::Callable &p_apply);
 	void set_refusals(const std::vector<compiler::Diagnostic> &p_refusals);
 	const std::vector<bool> &checked() const { return ticked; }
+	// Whether it previews changes, which checked() is of.
+	bool shows_changes() const { return shown == Shown::Changes; }
 };
 
 } // namespace petrichor

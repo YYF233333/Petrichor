@@ -76,6 +76,7 @@ func _run() -> void:
 		await _check_rename_transaction()
 		await _check_rename_loaded()
 		await _check_rename_unsaveable()
+		await _check_rename_hidden_apply()
 		await _check_rename_unseen()
 		await _check_embedded_scene()
 		await _check_quick_fixes()
@@ -1100,6 +1101,8 @@ func _check_rename_unsaveable() -> void:
 	_write(holder, '[gd_scene format=3]\n\n[ext_resource type="PackedScene" path="%s" id="1"]\n\n[node name="Holder" type="Node"]\n\n[node name="Unit" parent="." instance=ExtResource("1")]\n' % scene)
 	for file in [scene, holder]:
 		EditorInterface.get_resource_filesystem().update_file(file)
+	# update_file() does nothing while the editor scans (editor/file_system/editor_file_system.cpp:1886-1891, 2410-2414; ed1daf0).
+	_scanned()
 	await get_tree().process_frame
 	EditorInterface.open_scene_from_path(holder)
 	var holder_root := EditorInterface.get_edited_scene_root()
@@ -1138,6 +1141,35 @@ func _check_rename_unsaveable() -> void:
 	DirAccess.remove_absolute(dir)
 	_scanned()
 
+
+# Apply, pressed while the panel shows a rename refused after a preview,
+# changes nothing: its check boxes are the preview's, not the refused rename's.
+func _check_rename_hidden_apply() -> void:
+	var dir := "res://editor_rename_hidden"
+	var unit := dir + "/unit.pet"
+	var scene := dir + "/unit.tscn"
+	DirAccess.make_dir_absolute(dir)
+	_write(unit, "extends Node\n\n@export pub var stride := 1\n")
+	_write(scene, '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[node name="Unit" type="Node"]\nscript = ExtResource("1")\nstride = 5\n' % unit)
+	_scanned()
+	await get_tree().process_frame
+	EditorInterface.edit_script(load(unit))
+	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	var text := code.text
+	var scene_text := FileAccess.get_file_as_string(scene)
+	_rename(code, 2, 17, "pace")
+	var apply: Button = _references_tree().get_parent().find_children("*", "Button", true, false).filter(func(b): return b.text == "Apply")[0]
+	var previewed := apply.is_visible_in_tree()
+	_rename(code, 2, 17, "1pace")
+	apply.pressed.emit()
+	await get_tree().process_frame
+	_check(previewed and not apply.is_visible_in_tree() and code.text == text and FileAccess.get_file_as_string(scene) == scene_text, "Apply pressed while a refused rename shows changes nothing")
+	_check_errors([], "it reports nothing")
+	EditorInterface.get_script_editor().close_file(unit)
+	for file in DirAccess.get_files_at(dir):
+		DirAccess.remove_absolute(dir.path_join(file))
+	DirAccess.remove_absolute(dir)
+	_scanned()
 
 # The warnings the engine reports while it is added.
 class WarningLog extends Logger:
