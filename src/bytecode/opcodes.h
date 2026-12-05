@@ -44,7 +44,21 @@ namespace petrichor::bytecode {
 // Callable/Signal/Task), S/O (slot_or_none of String/Object), n (String member),
 // t (type_operand), l/m/k (slot_like/member_like/constant_like of o[0]),
 // N (a StringName constant), C/P/E/R (index in classes/properties/fields/operators),
-// j (jump target), or '.' (checked by the instruction's own rule).
+// j (jump target), p (a place, which the instruction's own rule checks), or
+// '.' (checked by the instruction's own rule).
+//
+// A place operand names, by its top two bits (Space), a slot of the frame, a
+// member of self or a static variable of this class that is not @late, and by
+// the rest the offset in that storage, a struct's field at the struct's offset
+// plus the field's. It stands for the copy that LOAD_MEMBER_* or LOAD_STATIC
+// would make, and is checked as they check: self alive, the class initialized.
+// It takes the place of the base of GET_INDEX, SET_INDEX, ITERATE, GET_FIELD,
+// SET_FIELD and CALL_BUILTIN, other than a Callable that call() or callv()
+// runs. The storages differ in how long they live, who may write them and
+// whether they must be initialized, so an instruction finds its place where it
+// runs and keeps no pointer to it: one that may run user code works on a copy
+// of the value, which shares a container's elements, as the copy in a slot
+// would (architecture §2.2).
 //
 // The effects are what an instruction may do besides writing its dst, as the
 // virtual machine implements it, in this order: u, it may run code of a
@@ -63,7 +77,8 @@ namespace petrichor::bytecode {
 // engine prints and what a debugger runs while stopped are not counted: no
 // instruction of the function runs after a program error. Where the effects
 // depend on the operands, the table has them all, and a comment says how the
-// virtual machine narrows them.
+// virtual machine narrows them. A place outside the frame adds the effects of
+// the load it stands for.
 #define PETRICHOR_OPCODES(X) \
 	X(LINE, "I", "", "") \
 	X(BREAKPOINT, "", "", "") /* the breakpoint statement: under the debugger, a break as at a breakpoint */ \
@@ -83,7 +98,7 @@ namespace petrichor::bytecode {
 	X(STORE_MEMBER_8, "MA", "@", "e") \
 	X(STORE_MEMBER_STRING, "MA", "@ns", "e") \
 	X(STORE_MEMBER_VALUE, "SMA", "@tml", "ufe") /* type, member, src */ \
-	X(LOAD_STATIC, "RDFI", "tl", "uoe") /* type, dst, class (NO_SLOT: this one), static variable: the class is initialized first, and a variable not yet initialized is a program error (spec §4.8); u only until the class is initialized */ \
+	X(LOAD_STATIC, "RdFI", "tl", "uoe") /* type, dst, class (NO_SLOT: this one), static variable: the class is initialized first, and a variable not yet initialized is a program error (spec §4.8); u only until the class is initialized */ \
 	X(STORE_STATIC, "TFIA", "t..l", "ufe") /* type, class (NO_SLOT: this one), static variable, src: as LOAD_STATIC */ \
 	X(INIT_STATIC, "SIA", "t.l", "") /* type, static variable, src: in the static initializer, which counts the variable as initialized then; the variable holds its type's default until then */ \
 	X(INT_TO_FLOAT, "dA", "fi", "") \
@@ -129,8 +144,8 @@ namespace petrichor::bytecode {
 	X(NOT, "dA", "bb", "") \
 	X(EVALUATE, "IDAB", "R", "o") /* operator, dst, left, right (NO_SLOT: unary) */ \
 	X(DIVIDE_VECTOR, "IdAB", "R", "e") /* operator (/ or % of an integer vector by one of its type or an int), dst, left, right: as EVALUATE, but a divisor's component 0 in 32 bits is a program error and the minimum divided by -1 wraps, as for DIV_INT (spec §8.1) */ \
-	X(GET_FIELD, "IdA", "E", "") /* field, dst, base */ \
-	X(SET_FIELD, "IAB", "E", "") /* field, base, value */ \
+	X(GET_FIELD, "IdA", "E.p", "") /* field, dst, base */ \
+	X(SET_FIELD, "IAB", "Ep.", "") /* field, base, value */ \
 	X(GET_PROPERTY, "IDA", "P", "ufoew") /* property, dst, object (NO_SLOT: self) */ \
 	X(HAS_MEMBER, "DAB", "bos", "ufe") /* dst (bool), object, name (String): whether the object's get() finds it (spec §5.1) */ \
 	X(CHECK_ENUM, "SA", "ti", "e") /* type, src: a program error unless the int in src is one of the enum's values (spec §3.7) */ \
@@ -177,13 +192,13 @@ namespace petrichor::bytecode {
 	X(UNWRAP_OK, "SDAB", "t.lS", "oe") /* type of src (Result[T, E]), dst (T), src, message (NO_SLOT: none): the value of Ok(v); Err(e) a program error that shows e (spec §3.5) */ \
 	X(TRY_FROM, "RDA", "tlv", "uoew") /* type of dst (Result[T, ConversionError]), dst, src (Variant): Ok of src decoded as a struct's field of type T is, or Err with why not (spec §3.6, §5.3); u only as FROM_VARIANT */ \
 	X(NEW_CONTAINER, "RD", "t", "uoew") /* type, dst: an empty Array or Dictionary, typed as the type says, a boxed type as Callable; u only while it loads the script of the element's class */ \
-	X(GET_INDEX, "SRDAB", "", "oew") /* type of base, type of dst, dst, base, index (an int, or a Dictionary's key, a Variant when boxed): a box is opened, a container read is checked against its type (spec §3.8) */ \
-	X(SET_INDEX, "RDAB", "", "ufew") /* type of base, base, index, src (a Variant when boxed): a read-only base, an index out of bounds is a program error; a new Dictionary key is stored as a key (spec §3.8); u and f only as it replaces an element of a type that holds references */ \
+	X(GET_INDEX, "SRDAB", "...p.", "oew") /* type of base, type of dst, dst, base, index (an int, or a Dictionary's key, a Variant when boxed): a box is opened, a container read is checked against its type (spec §3.8) */ \
+	X(SET_INDEX, "RDAB", ".p..", "ufew") /* type of base, base, index, src (a Variant when boxed): a read-only base, an index out of bounds is a program error; a new Dictionary key is stored as a key (spec §3.8); u and f only as it replaces an element of a type that holds references */ \
 	X(JUMP, "I", "j", "") \
 	X(JUMP_IF_FALSE, "AI", "bj", "") \
 	X(JUMP_IF_TRUE, "AI", "bj", "") \
 	X(ITERATE_INT, "DAJ", "iij", "") /* counter, limit, end: steps the counter, which starts at -1, and jumps to end once it reaches the limit */ \
-	X(ITERATE, "SRDABJ", "....ij", "oew") /* type of container (an Array, a packed array or a String, whose elements are one-character Strings), type of dst, dst, container, counter, end: steps the counter, which starts at -1, and reads the element there as GET_INDEX does, or jumps to end past the container's current size */ \
+	X(ITERATE, "SRDABJ", "...pij", "oew") /* type of container (an Array, a packed array or a String, whose elements are one-character Strings), type of dst, dst, container, counter, end: steps the counter, which starts at -1, and reads the element there as GET_INDEX does, or jumps to end past the container's current size */ \
 	X(ORD, "DA", "is", "e") /* dst, src: the code of the one character of src, any other length a program error, as GDScript's ord() */ \
 	X(PRINT_STACK, "", "", "u") /* prints this language's call stack as GDScript's print_stack() prints its own */ \
 	X(GET_STACK, "RD", "t", "o") /* type (Array[Dictionary]), dst: this language's call stack as GDScript's get_stack() gives its own */ \
@@ -203,7 +218,7 @@ namespace petrichor::bytecode {
 	X(CALL_ENGINE, "*", "", "ufoew") \
 	X(CALL_METHOD, "*", "", "ufoew") \
 	X(CALL_UTILITY, "*", "", "ufoew") \
-	X(CALL_BUILTIN, "*", "", "ufoew") /* u and f only from a Callable it calls (ClassImage::BuiltinCall::runs_callable, sort_custom()...), a signal it emits, an object it makes a String of (format()...) or an element it releases; a plain const method that takes no Variant, Callable or Object has neither (BuiltinCall::quiet) */ \
+	X(CALL_BUILTIN, "*", "..p", "ufoew") /* u and f only from a Callable it calls (ClassImage::BuiltinCall::runs_callable, sort_custom()...), a signal it emits, an object it makes a String of (format()...) or an element it releases; a plain const method that takes no Variant, Callable or Object has neither (BuiltinCall::quiet) */ \
 	X(CONSTRUCT, "*", "", "oew") \
 	X(MAKE_LAMBDA, "*", "", "oe") \
 	X(TASK_ANY, "*", "", "ufoe") \
@@ -222,6 +237,23 @@ enum class Op : uint32_t {
 };
 
 constexpr uint32_t NO_SLOT = 0xFFFFFFFF;
+
+// Where a place operand is (see above): NO_SLOT is in none.
+enum class Space : uint32_t {
+	Frame,
+	Self,
+	Static,
+};
+constexpr uint32_t PLACE_SHIFT = 30;
+constexpr uint32_t place(Space p_space, uint32_t p_offset) {
+	return uint32_t(p_space) << PLACE_SHIFT | p_offset;
+}
+constexpr Space place_space(uint32_t p_place) {
+	return Space(p_place >> PLACE_SHIFT);
+}
+constexpr uint32_t place_offset(uint32_t p_place) {
+	return p_place & ((1u << PLACE_SHIFT) - 1);
+}
 
 // An engine integer narrower than int64, which the engine would truncate or
 // wrap (spec §10.6): the first operand of CHECK_RANGE.

@@ -122,6 +122,8 @@ public:
 };
 
 void copy_value(bytecode::ValueType p_type, uint8_t *p_dst, const uint8_t *p_src);
+// A copy made in memory that holds no value, which a container's shares.
+void copy_new(bytecode::ValueType p_type, uint8_t *p_dst, const uint8_t *p_src);
 godot::Variant to_variant(bytecode::ValueType p_type, const uint8_t *p_slot);
 // An element of a packed array, or a part of a value of a fixed size, by an
 // index within its size, in the layout of the element's slot, as the engine's
@@ -192,6 +194,7 @@ struct TypeImage {
 	// unshare() copies: a packed array, a Variant, or a struct or T? whose
 	// field or value can.
 	bool may_hold_packed = false;
+	bool holds_references = false; // bytecode::holds_references()
 };
 
 // The images of a module's types; `element` points into the vector returned,

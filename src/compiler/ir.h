@@ -64,6 +64,9 @@ struct Function {
 	std::string name;
 	std::vector<bytecode::Slot> regs; // Parameters, then locals, then temporaries.
 	std::unordered_map<uint32_t, View> views; // By register; a root comes before its views.
+	// Registers that are a member of self or a static variable of the class,
+	// by the place operand they are emitted as (opcodes.h), with no slot.
+	std::unordered_map<uint32_t, uint32_t> places;
 	std::map<uint32_t, uint64_t> presets; // By register: constants that the frame starts with (bytecode::Preset).
 	uint32_t param_count = 0;
 	uint32_t given = NO_REG; // As bytecode::Function::given.
@@ -74,6 +77,11 @@ struct Function {
 	uint32_t line = 0;
 	std::vector<Block> blocks;
 };
+
+// Reads a member of self or a static variable of the class where it is
+// used, as a place (opcodes.h), in place of a temporary copy, where that
+// changes nothing a program sees.
+void use_places(Function &r_function, const bytecode::Module &p_module);
 
 // Lays out blocks and replaces registers with frame offsets.
 bytecode::Function emit(const Function &p_function, const bytecode::Module &p_module);

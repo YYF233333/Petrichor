@@ -559,3 +559,73 @@ pub func moved(count: int) -> Array:
 
 pub func moved_out_of_bounds() -> void:
 	particles[100000] = Vector2.ONE
+
+# A member or a static variable of this class read and changed where it is
+# (opcodes.h): what a program sees is as with a copy of it.
+var order_items: Array[int] = [0, 0]
+pub static var shared_items: Array[int] = [1, 2, 3]
+var bag := Bag(items = [1, 2], pos = Vector2(1, 1))
+
+struct Bag:
+	var items: Array[int]
+	var pos: Vector2
+
+
+func replace_items() -> int:
+	order_items = [5, 5]
+	return 1
+
+
+# The right side, then the container and the index, then the store (spec §3.6).
+pub func place_order() -> String:
+	var old := order_items
+	order_items[replace_items()] = 9
+	order_items = [0, 0]
+	var read := order_items[replace_items()]
+	return "%s %s %d" % [old, order_items, read]
+
+
+pub func sort_replaced() -> String:
+	order_items = [3, 1, 2]
+	var old := order_items
+	order_items.sort_custom(func(a: int, b: int) -> bool:
+		order_items = [7]
+		return a < b)
+	return "%s %s" % [old, order_items]
+
+
+# Called from another object of this language, without the engine's lock on
+# freeing an object while it is being called (FreeCheck).
+pub func sort_freeing(other: ContainerCheck) -> void:
+	other.sorted_freeing()
+
+
+pub func sorted_freeing() -> void:
+	var freed: Array[bool] = []
+	var me: Node = self
+	order_items = [3, 1, 2]
+	order_items.sort_custom(func(a: int, b: int) -> bool:
+		if freed.is_empty():
+			freed.append(true)
+			me.free()
+		return a < b)
+	order_items.append(4)
+
+
+pub func static_places() -> String:
+	shared_items[0] += 10
+	var total := 0
+	for item in shared_items:
+		total += item
+	shared_items.append(total)
+	return "%s %d" % [shared_items, shared_items.size()]
+
+
+pub func static_out_of_bounds() -> void:
+	shared_items[10] = 1
+
+
+pub func struct_places() -> String:
+	bag.items[1] = 5
+	bag.pos.x += 1.0
+	return "%s %s" % [bag.items, bag.pos]

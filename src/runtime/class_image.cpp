@@ -316,6 +316,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		}
 		const bool special = entry.container && (entry.container->needs_element || entry.container->replaced != ClassImage::Replaced::None || entry.container->key_role != ClassImage::KeyRole::None);
 		entry.plain = !call.is_vararg && !entry.calls_callable && !call.checks_elements && !special && call.return_type != ValueType::Variant && call.return_type != ValueType::Object;
+		entry.quiet = entry.plain && call.is_const && std::none_of(call.params.begin(), call.params.end(), [](ValueType p_param) { return p_param == ValueType::Variant || p_param == ValueType::Callable || p_param == ValueType::Object; });
 	}
 	for (const bytecode::ClassRef &ref : module.classes) {
 		image->classes.push_back(to_godot(ref.name));
