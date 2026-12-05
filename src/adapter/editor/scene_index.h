@@ -76,7 +76,6 @@ class SceneIndex : public compiler::ProjectApi {
 	// the engine lists without loading it. The scenes it embeds refer to its
 	// external resources.
 	bool may_hold(const std::string &p_path) const;
-	bool is_scene(const std::string &p_path) const;
 	// The engine loads each dependency as it is on disk, an imported one as
 	// its import made it, and one by a uid once that resolves. So `r_files`
 	// takes each one's import settings, or its path while it is missing, and

@@ -246,6 +246,12 @@ public:
 	virtual std::shared_ptr<const void> hold() const { return nullptr; }
 };
 
+// Whether a file loads as a PackedScene: a scene file, or one the project
+// gives that type, as an importer does a model, which the engine loads as
+// its import settings say (core/io/resource_importer.cpp:104-105, 247-253,
+// 385-394; ed1daf0).
+bool is_scene_file(const std::string &p_path, const ProjectApi *p_project);
+
 // A project over another, which answers what this one does not override; but
 // literal_loads(), which reads this one's sources.
 class ProjectLayer : public ProjectApi {

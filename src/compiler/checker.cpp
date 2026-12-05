@@ -935,7 +935,7 @@ std::optional<Type> Checker::autoload_class(const std::string &p_name, const Tok
 		if (const ClassDecl *header = script_header(path)) {
 			return script_class_type(*header, path);
 		}
-	} else if (is_scene_file(path)) {
+	} else if (is_scene_file(path, options.project)) {
 		if (loading()) {
 			return Type::of(TypeKind::Error); // Scenes are not read while loading.
 		}

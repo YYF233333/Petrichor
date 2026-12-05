@@ -641,7 +641,7 @@ std::shared_ptr<const SceneIndex::Entry> SceneIndex::read(const std::string &p_p
 	Ref<Resource> loaded;
 	if (file_empty(p_path)) {
 		// Read again once its stats change.
-	} else if (is_scene(p_path)) {
+	} else if (compiler::is_scene_file(p_path, this)) {
 		// An imported scene loads as its import saved it under .godot/imported/
 		// (core/io/resource_importer.cpp:172-191; ed1daf0), and not before it is
 		// imported. It is read again once an import writes its settings
@@ -691,30 +691,11 @@ bool SceneIndex::may_hold(const std::string &p_path) const {
 	const std::shared_ptr<Holds> entry = std::make_shared<Holds>();
 	std::set<std::string> files{ p_path };
 	const std::vector<std::string> dependencies = this->dependencies(p_path, entry.get(), &files);
-	entry->any = std::any_of(dependencies.begin(), dependencies.end(), [&](const std::string &p_dependency) { return is_ours(p_dependency, taken) || is_scene(p_dependency); });
+	entry->any = std::any_of(dependencies.begin(), dependencies.end(), [&](const std::string &p_dependency) { return is_ours(p_dependency, taken) || compiler::is_scene_file(p_dependency, this); });
 	stamp(*entry, files);
 	std::lock_guard<std::mutex> lock(mutex);
 	holds.insert_or_assign(p_path, entry);
 	return entry->any;
-}
-
-// A scene file, or a file that an importer makes a scene of, such as a
-// model: the engine loads a file with import settings by them, as the type
-// they give (core/io/resource_importer.cpp:104-105, 247-253, 385-394;
-// ed1daf0). The import options and a post-import script decide its root
-// (editor/import/3d/resource_importer_scene.cpp:3341-3343, 3433-3435,
-// 3476-3480).
-bool SceneIndex::is_scene(const std::string &p_path) const {
-	const String path = to_godot(p_path);
-	const String extension = path.get_extension().to_lower();
-	if (extension == "tscn" || extension == "scn") {
-		return true;
-	}
-	if (!FileAccess::file_exists(path + String(".import"))) {
-		return false;
-	}
-	const std::optional<compiler::ResourceInfo> info = resource(p_path);
-	return info && info->type == "PackedScene";
 }
 
 std::shared_ptr<const void> SceneIndex::hold() const {
