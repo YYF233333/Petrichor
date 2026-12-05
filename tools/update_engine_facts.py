@@ -3,7 +3,9 @@
 Usage: python tools/update_engine_facts.py <Godot repository> <new baseline tag>
 
 Citations whose lines the engine left alone get their new line numbers. The
-rest keep the old ones and are listed: those facts must be read again. Neither
+rest keep their lines and name the commit those lines hold at, as in
+`path:12`（`ed1daf0`）. Every run lists such citations: read each fact again,
+then give the citation the baseline's lines without the commit. Neither
 outcome says whether a fact, or a choice resting on it, still holds.
 """
 
@@ -17,6 +19,7 @@ FACTS = Path(__file__).resolve().parent.parent / "docs" / "engine-facts.md"
 BASELINE = re.compile(r"Godot (\S+?)（提交 `([0-9a-f]+)`）")
 # A citation followed by （`tag`） names its own engine version and stays as it is.
 CITE = re.compile(r"`([^`:\s]*):(\d[\d, -]*)`(?!（`)")
+PENDING = re.compile(r"`[^`:\s]*:\d[\d, -]*`（`[0-9a-f]{7,}`）")
 HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
 
@@ -69,10 +72,8 @@ def main():
     paths = {path for _, cells in rows for path, _ in CITE.findall(cells[1]) if path}
     hunks = changes(repo, old, new, sorted(paths))
 
-    stale = []
     for number, cells in rows:
         path = None
-        changed = []
 
         def move(match):
             nonlocal path
@@ -83,23 +84,22 @@ def main():
                 first, last = int(first), int(last or first)
                 shift = relocate(hunks[path], first, last)
                 if shift is None:
-                    changed.append(f"{path}:{span.strip()}")
-                    shift = 0
+                    return f"{match[0]}（`{old}`）"
                 spans.append(f"{first + shift}-{last + shift}" if last != first else f"{first + shift}")
             return f"`{match[1]}:{', '.join(spans)}`"
 
         cells[1] = CITE.sub(move, cells[1])
         lines[number - 1] = " | ".join(cells)
-        if changed:
-            stale.append((number, cells, changed))
 
     table = BASELINE.sub(f"Godot {tag}（提交 `{new}`）", "\n".join(lines), count=1)
     FACTS.write_text(table + marker + rest, encoding="utf-8", newline="\n")
+    pending = [(number, cells, PENDING.findall(cells[1])) for number, cells in rows]
+    pending = [row for row in pending if row[2]]
     sys.stdout.reconfigure(encoding="utf-8")
-    print(f"{baseline[1]} ({old}) -> {tag} ({new}): {len(stale)} facts cite changed lines.")
-    for number, cells, changed in stale:
+    print(f"{baseline[1]} ({old}) -> {tag} ({new}): {len(pending)} facts to read again.")
+    for number, cells, cites in pending:
         print(f"  docs/engine-facts.md:{number} {cells[2].rstrip(' |')}  {cells[0].lstrip('| ')[:40]}")
-        for cite in changed:
+        for cite in cites:
             print(f"      {cite}")
 
 
