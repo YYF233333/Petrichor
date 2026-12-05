@@ -1177,7 +1177,18 @@ class Execution {
 				fail_self_freed(p_fn, p_line);
 				return nullptr;
 			}
-			return &self();
+			if (object_pointer(self())) {
+				return &self();
+			}
+			// A RefCounted in PREDELETE, whose count is 0 and so its Variant's
+			// object null (core/variant/variant.cpp:1094-1113; ed1daf0), still
+			// calls its own methods and properties (spec §6.6), through a view
+			// of itself, as op_call_native() takes its pointer.
+			uint8_t slot[16];
+			std::memcpy(slot, &context.storage->owner_id, 8);
+			std::memcpy(slot + 8, &context.owner->_owner, 8);
+			new (&r_view) ObjectView(slot);
+			return &r_view.get();
 		}
 		if (!is_live_object(p_frame + p_offset)) {
 			if (is_none_object(p_frame + p_offset)) {
