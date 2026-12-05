@@ -205,7 +205,8 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 		const std::vector<std::pair<uint32_t, size_t>> &clears = candidate.clears;
 		// A copy that holds references keeps them until its clear, which counts
 		// as its last use (spec §6.8).
-		bool fits = candidate.fits && (!clears.empty() || !bytecode::holds_references(p_module.types, r_function.regs[temp].type));
+		const bool holds = bytecode::holds_references(p_module.types, r_function.regs[temp].type);
+		bool fits = candidate.fits && (!clears.empty() || !holds);
 		const size_t writes = size_t(std::count_if(uses.begin(), uses.end(), [](const Use &p_use) { return p_use.writes; }));
 		if (!fits || uses.empty() || backs.size() > 1 || writes != backs.size()) {
 			continue;
@@ -258,6 +259,22 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 				limit[clear.first] = std::min(limit[clear.first], clear.second);
 				work.push_back(clear.first);
 			}
+			// A return inside the loop releases the copy with the frame, so the
+			// blocks that reach one before a clear count too (spec §6.8).
+			std::vector<uint32_t> ahead = { entry };
+			while (holds && !ahead.empty()) {
+				const uint32_t at = ahead.back();
+				ahead.pop_back();
+				if (at == b || (reached[at] & 4) || limit[at] != SIZE_MAX) {
+					continue;
+				}
+				reached[at] |= 4;
+				if (blocks[at].terminator == Terminator::Return || blocks[at].terminator == Terminator::ReturnVoid) {
+					work.push_back(at);
+				}
+				const std::vector<uint32_t> next = successors(blocks[at]);
+				ahead.insert(ahead.end(), next.begin(), next.end());
+			}
 			for (const Use &use : uses) {
 				work.push_back(use.block);
 			}
@@ -271,7 +288,7 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 				work.insert(work.end(), predecessors[at].begin(), predecessors[at].end());
 			}
 			for (uint32_t x = 0; x < blocks.size() && fits; x++) {
-				for (size_t k = 0; reached[x] == 3 && k < std::min(instr_count(x), limit[x]) && fits; k++) {
+				for (size_t k = 0; (reached[x] & 3) == 3 && k < std::min(instr_count(x), limit[x]) && fits; k++) {
 					fits = !runs_code(instr_at(x, k)) && !stores(instr_at(x, k), space);
 				}
 			}
