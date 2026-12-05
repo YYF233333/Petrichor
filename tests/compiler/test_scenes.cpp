@@ -645,6 +645,8 @@ TEST_CASE("@parent(T): get_parent() and $\"..\" have type T, and scenes give the
 	CHECK(result.module.classes[result.module.parent_class].name == "Node2D");
 	find_instruction(function_named(result.module, "f"), bytecode::Op::CHECK_OBJECT);
 	CHECK(check_scenes_in(source, project).errors.empty());
+	// A syntax error that hides the header leaves the fix no place.
+	CHECK(messages(compile_in("x@(Node2D)\nextends Node2D\n\nfunc f() -> float:\n\treturn get_parent().position.x\n", project)) == "1:1: Expected a declaration, found identifier.\n2:1: \"extends\" belongs to the class header, before the members.\n");
 
 	// The scenes' checks report the rest (architecture §6.4).
 	compiler::Scene menu;

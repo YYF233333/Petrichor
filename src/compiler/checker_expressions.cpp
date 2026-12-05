@@ -2323,14 +2323,15 @@ void Checker::fix_requirement(FixKind p_fix, builtin::MemberName::Kind p_kind, c
 			}
 		}
 	}
+	// Before the keyword of the header that comes first, class_name or extends,
+	// which a class with `owner` or a parent has unless a syntax error hid it.
+	const uint32_t name = std::min(cls.class_name_token, cls.extends_token);
 	const std::string written = common ? common->to_string() : std::string();
-	if (!common || written.find(".pet") != std::string::npos || !named_member(*common, p_kind, p_name).found) {
+	if (!common || name == NO_TOKEN || written.find(".pet") != std::string::npos || !named_member(*common, p_kind, p_name).found) {
 		return;
 	}
-	// Before the keyword of the header that comes first, class_name or extends,
-	// which a class with `owner` or a parent has.
 	const std::string annotation = std::string(p_fix == FixKind::Owner ? "@owner(" : "@parent(") + written + ")";
-	const uint32_t header = std::min(cls.class_name_token, cls.extends_token) - 1;
+	const uint32_t header = name - 1;
 	Fix declared = writing({ { TokenRange{ header, header }, annotation + "\n" + cls.source->tokens[header].text } }, p_fix);
 	declared.title = "Write " + annotation;
 	fix(std::move(declared));
