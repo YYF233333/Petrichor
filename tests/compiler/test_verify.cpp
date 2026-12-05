@@ -214,10 +214,6 @@ TEST_CASE("a place is a member or a static variable of the operand's type, where
 		read.code[index + 5] = member; // The index.
 		CHECK(rejected(module, "is not a slot of type int"));
 	}
-	SUBCASE("in no space") {
-		read.code[index + 4] = bytecode::place(bytecode::Space(3), bytecode::place_offset(member));
-		CHECK(rejected(module, "a place in no space"));
-	}
 	SUBCASE("outside the instance") {
 		read.code[index + 4] = bytecode::place(bytecode::Space::Self, module.instance_size);
 		CHECK(rejected(module, "is not a member of type Array"));
@@ -234,6 +230,49 @@ TEST_CASE("a place is a member or a static variable of the operand's type, where
 		bytecode::Function &plain = function_named(module, "plain");
 		plain.code[find_instruction(plain, Op::GET_INDEX) + 4] = member;
 		CHECK(rejected(module, "a static function uses the instance"));
+	}
+}
+
+TEST_CASE("a place of another object's member names a member of its type, of an object of a class of this language in a slot") {
+	FakeProject project;
+	project.global_classes["Probe"] = "res://test.pet";
+	compiler::CompileResult result = compile_in("class_name Probe\nextends Node\nstruct Spot:\n\tvar pos := Vector2.ZERO\n\tvar count := 0\nvar items: Array[int] = []\nvar spot := Spot()\n\nfunc poke(p: Probe, i: int, n: Node) -> void:\n\tp.items[i] = 1\n\tp.spot.pos.x += 1.0\n", project);
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	bytecode::Module &module = result.module;
+	bytecode::Function &poke = function_named(module, "poke");
+	const size_t index = find_instruction(poke, Op::SET_INDEX);
+	REQUIRE(bytecode::place_space(poke.code[index + 2]) == bytecode::Space::Other);
+	bytecode::OtherMember &items = poke.other_members[bytecode::place_offset(poke.code[index + 2])];
+	const bytecode::OtherMember &pos = poke.other_members[bytecode::place_offset(poke.code[find_instruction(poke, Op::GET_FIELD) + 3])];
+	CHECK(problem(module).empty());
+	SUBCASE("outside the table") {
+		poke.code[index + 2] = bytecode::place(bytecode::Space::Other, uint32_t(poke.other_members.size()));
+		CHECK(rejected(module, "outside the other member table"));
+	}
+	SUBCASE("of what is not an object") {
+		items.object = poke.params[1].offset;
+		CHECK(rejected(module, "is not a slot of an object of a class of this language"));
+	}
+	SUBCASE("of an object of an engine class") {
+		items.object = poke.params[2].offset;
+		CHECK(rejected(module, "is not a slot of an object of a class of this language"));
+	}
+	SUBCASE("outside the properties") {
+		items.property = uint32_t(module.properties.size());
+		CHECK(rejected(module, "outside the property table"));
+	}
+	SUBCASE("inside no field") {
+		items.field = 4;
+		CHECK(rejected(module, "is not a field of the member"));
+	}
+	SUBCASE("a member of another type") {
+		items.property = pos.property;
+		CHECK(rejected(module, "is not a member of type Array"));
+	}
+	SUBCASE("a field of another type") {
+		items = pos;
+		items.field = bytecode::field_offsets(module.types, module.properties[pos.property].type)[1];
+		CHECK(rejected(module, "is not a member of type Array"));
 	}
 }
 

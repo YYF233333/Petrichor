@@ -67,6 +67,9 @@ struct Function {
 	// Registers that are a member of self or a static variable of the class,
 	// by the place operand they are emitted as (opcodes.h), with no slot.
 	std::unordered_map<uint32_t, uint32_t> places;
+	// Registers that are a member of another object, with no slot either, by
+	// what their place names, the object by its register.
+	std::unordered_map<uint32_t, bytecode::OtherMember> other_members;
 	std::map<uint32_t, uint64_t> presets; // By register: constants that the frame starts with (bytecode::Preset).
 	uint32_t param_count = 0;
 	uint32_t given = NO_REG; // As bytecode::Function::given.
@@ -78,9 +81,9 @@ struct Function {
 	std::vector<Block> blocks;
 };
 
-// Reads a member of self or a static variable of the class where it is
-// used, as a place (opcodes.h), in place of a temporary copy, where that
-// changes nothing a program sees.
+// Reads a member of self, a static variable of the class or a member of
+// another object where it is used, as a place (opcodes.h), in place of a
+// temporary copy, where that changes nothing a program sees.
 void use_places(Function &r_function, const bytecode::Module &p_module);
 
 // Lays out blocks and replaces registers with frame offsets.

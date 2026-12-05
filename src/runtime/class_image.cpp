@@ -628,7 +628,7 @@ bool same_code(const bytecode::Module &p_a, int32_t p_function_a, const bytecode
 	}
 	const std::vector<uint32_t> &a = p_a.functions[p_function_a].code;
 	const std::vector<uint32_t> &b = p_b.functions[p_function_b].code;
-	if (a.size() != b.size() || p_a.functions[p_function_a].presets != p_b.functions[p_function_b].presets) {
+	if (a.size() != b.size() || p_a.functions[p_function_a].presets != p_b.functions[p_function_b].presets || p_a.functions[p_function_a].other_members != p_b.functions[p_function_b].other_members) {
 		return false;
 	}
 	for (size_t pc = 0; pc < a.size();) {

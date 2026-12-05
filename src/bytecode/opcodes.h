@@ -51,15 +51,18 @@ namespace petrichor::bytecode {
 // A place operand names, by its top two bits (Space), a slot of the frame, a
 // member of self or a static variable of this class that is not @late, and by
 // the rest the offset in that storage, a struct's field at the struct's offset
-// plus the field's. It stands for the copy that LOAD_MEMBER_* or LOAD_STATIC
-// would make, and is checked as they check: self alive, the class initialized.
-// It takes the place of the base of GET_INDEX, SET_INDEX, ITERATE, GET_FIELD,
-// SET_FIELD and CALL_BUILTIN, other than a Callable that call() or callv()
-// runs. The storages differ in how long they live, who may write them and
-// whether they must be initialized, so an instruction finds its place where it
-// runs and keeps no pointer to it: one that may run user code works on a copy
-// of the value, which shares a container's elements, as the copy in a slot
-// would (architecture §2.2).
+// plus the field's; or a member of another object, by the rest an entry of the
+// function's table of them (module.h: OtherMember), since the member's offset
+// is known only once the object is. It stands for the copy that LOAD_MEMBER_*,
+// LOAD_STATIC or GET_MEMBER_OF would make, and is checked as they check: self
+// alive, the class initialized, the object alive and of this language, with
+// the member by its name and type, assigned. It takes the place of the base of
+// GET_INDEX, SET_INDEX, ITERATE, GET_FIELD, SET_FIELD and CALL_BUILTIN, other
+// than a Callable that call() or callv() runs. The storages differ in how long
+// they live, who may write them and whether they must be initialized, so an
+// instruction finds its place where it runs and keeps no pointer to it: one
+// that may run user code works on a copy of the value, which shares a
+// container's elements, as the copy in a slot would (architecture §2.2).
 //
 // The effects are what an instruction may do besides writing its dst, as the
 // virtual machine implements it, in this order: u, it may run code of a
@@ -243,6 +246,7 @@ enum class Space : uint32_t {
 	Frame,
 	Self,
 	Static,
+	Other,
 };
 constexpr uint32_t PLACE_SHIFT = 30;
 constexpr uint32_t place(Space p_space, uint32_t p_offset) {
