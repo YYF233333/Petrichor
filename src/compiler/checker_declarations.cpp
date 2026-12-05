@@ -682,7 +682,8 @@ ConstPtr Checker::encoded_fields(const Type &p_type, const Expr *p_call) const {
 // keeps its elements boxed untyped, with them encoded.
 ConstPtr Checker::encoded(const ConstPtr &p_value, const Type &p_type) {
 	const Type &type = p_type.kind == TypeKind::Option ? p_type.args[0] : p_type;
-	if (type.kind == TypeKind::PayloadEnum && p_value->kind == ConstValue::Kind::Int && type.values) {
+	// An int that names no variant was assigned in error, which is reported.
+	if (type.kind == TypeKind::PayloadEnum && p_value->kind == ConstValue::Kind::Int && type.values && uint64_t(p_value->i) < type.values->list.size()) {
 		auto value = std::make_shared<ConstValue>();
 		value->kind = ConstValue::Kind::Dictionary;
 		value->type = Type::builtin("Dictionary");
