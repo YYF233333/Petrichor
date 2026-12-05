@@ -115,6 +115,28 @@ class Maker:
         self.steady = []
         self.coroutines = []
         self.counter = 0
+        # Containers that the program's calls replace more often than others,
+        # and its statements use more often, so that the two meet.
+        self.focus = [self.random.choice(INT_ARRAYS), self.random.choice(PACKED), self.random.choice(BOX_ARRAYS)]
+
+    def container(self, names):
+        focused = next(name for name in self.focus if name in names)
+        return focused if self.chance(0.5) else self.random.choice(names)
+
+    def replacement(self, name):
+        """A statement that puts a new container where `name` reads one."""
+        if name.startswith("rp."):
+            return f'rp = RPeer.new("{self.tag()}")'
+        owner, _, field = name.removeprefix("me.").removeprefix("q.").rpartition(".")
+        owner = "peer" if name.startswith("q.") else owner
+        target = f"{owner}.{field}" if owner else field
+        if field == "items":
+            return self.pick(f"{target} = [{self.random.randint(0, 9)}, 6, 6]", f"{owner} = S(items = [3, 4, 5], pos = Vector2(9, 9))" if owner in ("st", "peer.st") else f"{target} = [7, 7]")
+        if field in ("pk", "sp"):
+            return f"{target} = PackedInt32Array([{self.random.randint(0, 9)}, 1, 1])"
+        if field == "objs":
+            return f'{target} = [box("{self.tag()}")]'
+        return f"{target} = [{self.random.randint(0, 9)}, 8, 9]"
 
     def pick(self, *choices):
         return self.random.choice(choices)
@@ -161,6 +183,8 @@ class Maker:
         ]
         if self.chance(0.04):
             return "if is_instance_valid(peer):\n\tpeer.free()" + self.pick("", "\npeer = Peer.new()")
+        if self.chance(0.5):
+            return self.replacement(self.random.choice(self.focus))
         return r.choice(actions)
 
     def make_mutator(self):
@@ -239,9 +263,9 @@ class Maker:
         """One statement, or a compound one whole."""
         t = self.tag()
         k = self.random.random()
-        c = self.random.choice(INT_ARRAYS)
-        p = self.random.choice(PACKED)
-        o = self.random.choice(BOX_ARRAYS)
+        c = self.container(INT_ARRAYS)
+        p = self.container(PACKED)
+        o = self.container(BOX_ARRAYS)
         vec = self.random.choice(VECTORS)
         i = lambda: self.index(in_async)
         e = lambda: self.value(in_async)
@@ -261,18 +285,23 @@ class Maker:
             return f'print("{t}", {vec}, {vec}.length())'
         if k < 0.33:
             return f'{self.pick("fa", "me.fa")}[{i()}] = float({e()}) / 2.0'
+        # A loop whose body calls nothing that runs code goes over a place, so
+        # it prints what it saw once it ends.
         if k < 0.38:
-            body = [f'print("{t}", x)']
-            if self.chance(0.6):
-                body.append(self.pick(self.steady_call("pass"), f"{c}[0] = x + 1", f"{c} = [x, x]"))
-            return f"for x in {c}:\n" + "\n".join("\t" + line for line in body)
+            # Strings made of a local's objects, whose _to_string() runs a hook,
+            # with no temporary to release (CLEAR runs code).
+            if self.chance(0.3):
+                return f"var {t}r := raw\nvar {t} := 0\nfor x in {c}:\n\t{t} = {t} * 3 + x + PackedStringArray({t}r).size()\nprint(\"{t}\", {t})"
+            body = self.pick(self.steady_call("pass"), f"{c}[0] = x + 1", f"{c} = [x, x]", "var n := PackedStringArray(raw)", f"{self.random.choice(INT_ARRAYS)}[0] = x", "pass")
+            return f"var {t} := 0\nfor x in {c}:\n\t{t} = {t} * 3 + x\n\t{body}\nprint(\"{t}\", {t})"
         if k < 0.41:
-            body = [f'print("{t}", b.name)']
-            if self.chance(0.6):
-                body.append(self.steady_call("pass"))
-            return f"for b in {o}:\n" + "\n".join("\t" + line for line in body)
+            body = self.pick(self.steady_call("pass"), "var n := PackedStringArray(raw)", f"{o} = []", "pass")
+            return f'var {t} := ""\nfor b in {o}:\n\t{t} += b.name\n\t{body}\nprint("{t}", {t})'
         if k < 0.43:
-            return f'for x in {p}:\n\tprint("{t}", x)\n\t{self.steady_call("pass")}'
+            if self.chance(0.3):
+                return f"var {t}r := raw\nvar {t} := 0\nfor x in {p}:\n\t{t} = {t} * 3 + x + PackedStringArray({t}r).size()\nprint(\"{t}\", {t})"
+            body = self.pick(self.steady_call("pass"), "var n := PackedStringArray(raw)", f"{p}[0] = x", "pass")
+            return f"var {t} := 0\nfor x in {p}:\n\t{t} = {t} * 3 + x\n\t{body}\nprint(\"{t}\", {t})"
         if k < 0.47:
             return f'print("{t}", {c}.size() + {self.mutator()}())'
         if k < 0.50:
@@ -290,9 +319,9 @@ class Maker:
         if k < 0.65:
             return f'print("{t}", {o}[{i()}].name, {o}.size())'
         if k < 0.68:
-            return f'{o} = [box("{self.tag()}"), hooked("{self.tag()}", {self.mutator()})]\nprint("{t}", {o}.size() + {self.mutator()}())'
+            return f'{o} = [box("{self.tag()}"), hooked("{self.tag()}", {self.steady_call("m0").removesuffix("()")})]\nprint("{t}", {o}.size() + {self.mutator()}())'
         if k < 0.70:
-            return f'raw = [hooked("{self.tag()}", {self.mutator()}), box("{self.tag()}")]'
+            return f'raw = [hooked("{self.tag()}", {self.steady_call("m0").removesuffix("()")}), box("{self.tag()}")]'
         if k < 0.73:
             return f'print("{t}", {c}[PackedStringArray(raw).size() % 2], PackedStringArray(raw))'
         if k < 0.75:
@@ -481,7 +510,7 @@ class Maker:
             in_async = bool(self.coroutines) and self.chance(0.4)
             body = [f"var me: {self.name} = self", "var q := peer"]
             if step == 0:
-                body += ['peer.label = "peer"', f'objs = [box("o0"), box("o1"), box("o2")]', f'peer.objs = [box("p0"), box("p1")]', f'raw = [hooked("h0", {self.mutator()}), box("h1")]']
+                body += ['peer.label = "peer"', f'objs = [box("o0"), box("o1"), box("o2")]', f'peer.objs = [box("p0"), box("p1")]', f'raw = [hooked("h0", {self.steady_call("m0").removesuffix("()")}), box("h1")]']
             for _ in range(r.randint(3, 8)):
                 body.append(self.statement(in_async))
             items.append(Fn(f"pub {'async ' if in_async else ''}func step_{step}() -> void:", body))
@@ -636,17 +665,18 @@ def run_programs(t, godot, work, name, texts, off):
     while start < len(texts):
         running = t.Running(godot, "--path", str(project), "--", f"--start={start}", env=env)
         running.deadline = time.monotonic() + 24 * 3600
-        marks = 0
+        scanned = 0
         moved = time.monotonic()
         while True:
             with running.changed:
                 running.changed.wait(timeout=1)
                 ended = running.ended
-                seen = running.output.count(b"@@ ")
+                started = running.output.find(b"\n@@ ", scanned) >= 0
+                scanned = max(scanned, len(running.output) - 3)
             if ended:
                 break
-            if seen != marks:
-                marks, moved = seen, time.monotonic()
+            if started:
+                moved = time.monotonic()
             elif time.monotonic() - moved > STALLED:
                 running.kill()
                 break
@@ -709,9 +739,17 @@ def minimized(t, godot, work, program, off, kind, deadline):
         good = [path for path, ok in zip(paths, results) if ok]
         if not good:
             break
+        # Of those that go alone, as many together as still fail: halves,
+        # quarters and so on, tried at once.
         outermost = [path for path in good if not any(other != path and path[:len(other)] == other for other in good)]
-        together = program.without(outermost)
-        program = together if len(outermost) > 1 and failing([together])[0] else program.without([good[0]])
+        chunks = []
+        size = len(outermost)
+        while size > 1:
+            chunks += [outermost[i:i + size] for i in range(0, len(outermost), size)]
+            size //= 2
+        results = failing([program.without(chunk) for chunk in chunks]) if chunks else []
+        best = max((chunk for chunk, ok in zip(chunks, results) if ok), key=len, default=[good[0]])
+        program = program.without(best)
     return program
 
 
@@ -748,14 +786,14 @@ def run_group(t, godot, options):
             for i, (kind, why, detail) in verdicts(base, outcome, off, count).items():
                 failures.append((off, i, kind, why, detail))
         t.say(f"differential: seed {seed}, {count} programs, {len(sets)} runs of them in {time.monotonic() - started:.0f} s")
-        deadline = time.monotonic() + budget
-        shown = set()
+        firsts = {}
         for off, i, kind, why, detail in failures:
             label = ",".join(off) or "none"
-            name = f"differential: {kind} with {label} off, seed {seed} program {i}: {why}"
-            text = ""
-            if (kind, label) not in shown and time.monotonic() < deadline:
-                shown.add((kind, label))
+            t.expect(f"differential: {kind} with {label} off, seed {seed} program {i}: {why}", False, detail)
+            firsts.setdefault((kind, label), (off, i))
+        # The first of each kind and set cut down, while time is left.
+        deadline = time.monotonic() + budget
+        for (kind, label), (off, i) in firsts.items():
+            if time.monotonic() < deadline:
                 small = minimized(t, godot, work, programs[i], off, kind, deadline)
-                text = f"\nCut down (PETRICHOR_OFF={','.join(off)}):\n{small.render()}"
-            t.expect(name, False, detail + text)
+                t.say(f"differential: seed {seed} program {i}, {kind} with {label} off, cut down:\n{small.render()}")
