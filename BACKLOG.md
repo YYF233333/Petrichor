@@ -6,8 +6,6 @@
 
 Refactorings that remove code, taken in this order. Each minor release takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
 
-- Whether a file is a scene, decided in one place, a few lines less. Now `Checker::is_scene_file` (`src/compiler/checker_scenes.cpp`) and `SceneIndex::is_scene` (`src/adapter/editor/scene_index.cpp`) each take the extension, else the type its import gives.
-
 ## Next release
 
 0.5, at the end of the week Godot 4.8 comes out (architecture §5, step 12), in order:
@@ -379,6 +377,7 @@ Engine methods with a MethodBind, also the accessors of engine properties, are c
 - Whether the spec gives a spelling of GDScript's truthiness for a `Variant` condition. `v != None` misses 0, "" and empty values, and the exact `bool(type_convert(v, TYPE_BOOL))` is no idiom. The second paper migration has no such condition.
 - What the migration writes for a bare `new()` in a method, or in a class without `class_name` (architecture §2.1). Both stay compile errors. In a method GDScript constructs the script of `self`, which may be a subclass. Corpus v1 has one, in a method of Ring's dialogue manager, an autoload without `class_name` (`addons/dialogue_manager/dialogue_manager.gd:490`).
 - Whether a class may be named as a standard type of this language, as `class_name Result` (spec §4.1). It is a compile error for now. Corpus v1 has no such class name. Inner classes may take these names, as godot-tiny-mmo's `class Result` does.
+- Whether a file's class_name or a type the file declares by that name comes first (spec §4.1). For now a struct, an enum, an interface or an inner class of the file, at any depth, named as its class_name is a compile error at its declaration. Spec §4.1 puts the class's own types before other files' class names only. GDScript takes the global class first in a type and the member first in a value (`modules/gdscript/gdscript_analyzer.cpp:789-791` before `:847`, `:4473-4481` before `:4572-4575`; `ed1daf0`). Corpus v1–v3 has no such inner class or enum in 156,718 GDScript files. Fuzzing found the case: the checker typed `Coin()` of a struct `Coin` as the class, and lowering crashed.
 - Whether a member may have the name of a member of another kind in a base class of this language (spec §4.1). It is a compile error, as in GDScript (`modules/gdscript/gdscript_analyzer.cpp:234-253`, `ed1daf0`). An example is a function named as an inherited enum.
 - Whether the scene index finds an inherited scene's overrides by `unique_id`, as the engine does since 4.6. After a base scene renames a node, the engine finds them by id (`scene/resources/packed_scene.cpp:286-299`, `ed1daf0`). The index merges them by path (`read_scene` in `src/adapter/editor/scene_index.cpp`). So a check may report a false error until the inherited scene is saved again.
 - The rule that keeps a member's old name in its declaration (architecture §6.4). It is proposed when a team that edits scenes in parallel needs it. Until then renaming rewrites scenes.
