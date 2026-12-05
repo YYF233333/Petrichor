@@ -21,7 +21,7 @@ struct OpInfo {
 };
 
 const OpInfo OP_INFOS[] = {
-#define PETRICHOR_OPCODE_INFO(m_name, m_emit, m_verify) { #m_name, m_emit, m_verify },
+#define PETRICHOR_OPCODE_INFO(m_name, m_emit, m_verify, m_effects) { #m_name, m_emit, m_verify },
 	PETRICHOR_OPCODES(PETRICHOR_OPCODE_INFO)
 #undef PETRICHOR_OPCODE_INFO
 };
