@@ -321,8 +321,9 @@ class Verifier {
 	}
 
 	// A place operand, the verify schema's 'p' (opcodes.h), of the engine type
-	// `p_type`: a slot, a member, or a static variable of this class that is not
-	// @late, whose read LOAD_STATIC checks (spec §6.3).
+	// `p_type`: a slot, a member, a static variable of this class that is not
+	// @late, whose read LOAD_STATIC checks (spec §6.3), or a member, or a field
+	// of one, of an object of a class of this language in a slot.
 	bool place(uint32_t p_place, ValueType p_type) {
 		const uint32_t offset = place_offset(p_place);
 		switch (place_space(p_place)) {
@@ -332,9 +333,29 @@ class Verifier {
 				return member(offset, p_type);
 			case Space::Static:
 				return any(statics, offset, of_storage(p_type)) || fail("place " + std::to_string(offset) + " is not a static variable of type " + value_type_name(p_type) + " that is not @late");
-			default:
-				return fail("a place in no space");
+			case Space::Other:
+				break;
 		}
+		if (!index(offset, function->other_members.size(), "other member")) {
+			return false;
+		}
+		const OtherMember &other = function->other_members[offset];
+		const auto scripted = [this](uint32_t p_slot) {
+			const TypeDesc &type = module.types[p_slot];
+			return type.kind == TypeKind::Object && !type.object.script.empty() && type.object.interface_name.empty();
+		};
+		if (!any(frame, other.object, scripted)) {
+			return fail("operand " + std::to_string(other.object) + " is not a slot of an object of a class of this language");
+		}
+		if (!index(other.property, module.properties.size(), "property")) {
+			return false;
+		}
+		Slots fields;
+		add_slot(fields, 0, module.properties[other.property].type);
+		if (!fields.count(other.field)) {
+			return fail("field offset " + std::to_string(other.field) + " is not a field of the member");
+		}
+		return any(fields, other.field, of_storage(p_type)) || fail("place " + std::to_string(offset) + " is not a member of type " + value_type_name(p_type));
 	}
 
 	// A static variable of this class, of the type; one of another class is

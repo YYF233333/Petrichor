@@ -383,7 +383,7 @@ def run_stale_bytecode(godot):
     inherit_base.pet and layout_base.pet replaced by other versions while the
     scripts that use them are not built again, is the way to break it."""
     code, output = run(godot, "--path", str(PROJECT), "res://language/stale/stale_test.tscn")
-    expect_run("stale bytecode: as built", code, output, ["stale: 2", "stale member: true static: true", "stale inheritance: valid: 1", "stale layout: valid: 1"])
+    expect_run("stale bytecode: as built", code, output, ["stale: 2", "stale member: true static: true in place: 2", "stale inheritance: valid: 1", "stale layout: valid: 1"])
     with scratch() as project:
         for name in ("callee", "inherit_base", "layout_base"):
             shutil.copy(project / STALE / f"{name}_changed.pet", project / STALE / f"{name}.pet")
@@ -391,8 +391,8 @@ def run_stale_bytecode(godot):
         code, output = run(godot, "--path", str(project), "res://language/stale/stale_test.tscn")
     changed = "value() is not the method this script was compiled against. Build the project again."
     expect("stale bytecode: a call to a changed signature is a program error", code == 0 and changed in output and "stale: 0" in output, output)
-    retyped = ['"held" is not the member this script was compiled against.', "A static variable of res://language/stale/callee.pet is not the one this script was compiled against."]
-    expect("stale bytecode: a member or static variable whose type changed is a program error", all(text in output for text in retyped) and "stale member: false static: false" in output, output)
+    retyped = ['"held" is not the member this script was compiled against.', "A static variable of res://language/stale/callee.pet is not the one this script was compiled against.", '"counts" is not the member this script was compiled against.', "caller.pet:19"]
+    expect("stale bytecode: a member or static variable whose type changed is a program error, also where it is used in place", all(text in output for text in retyped) and "stale member: false static: false in place: 0" in output, output)
     refused = "inherit_derived.pet Base method declaration changed. Rebuild the project."
     expect("stale bytecode: a class whose base changed is refused", refused in output and "stale inheritance: rejected" in output, output)
     relaid = "layout_derived.pet Inherited member layout changed. Rebuild the project."

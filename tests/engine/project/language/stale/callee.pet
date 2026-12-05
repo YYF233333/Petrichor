@@ -4,6 +4,7 @@
 extends Node
 
 pub var held: Node? = None
+pub var counts: Array[int] = [1, 2]
 pub static var shared: Node? = None
 
 pub func value(x: int) -> int:

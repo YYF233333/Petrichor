@@ -12,7 +12,7 @@ func _ready() -> void:
 	var caller: Node = preload("res://language/stale/stale.tscn").instantiate()
 	add_child(caller)
 	print("stale: ", caller.run())
-	print("stale member: ", caller.read_member(), " static: ", caller.read_static())
+	print("stale member: ", caller.read_member(), " static: ", caller.read_static(), " in place: ", caller.read_in_place())
 	caller.queue_free()
 	_derived("inheritance", "res://language/stale/inherit_derived.pet")
 	_derived("layout", "res://language/stale/layout_derived.pet")

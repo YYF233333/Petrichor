@@ -3,6 +3,7 @@
 extends Node
 
 pub var held: Resource? = None
+pub var counts: Array[float] = [1.0, 2.0]
 pub static var shared: Resource? = None
 
 pub func value(x: float) -> float:

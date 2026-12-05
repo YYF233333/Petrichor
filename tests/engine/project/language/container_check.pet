@@ -633,3 +633,101 @@ pub func released_at_end() -> String:
 	fill_kept()
 	var copied := count_kept(kept) + replace_kept()
 	return "%d %d" % [placed, copied]
+
+
+# A member of another object, and a field of a struct in one, read and changed
+# where it is (opcodes.h): what a program sees is as with a copy of it, also
+# where the object is self or another variable's.
+pub var other_items: Array[int] = [1, 2]
+pub var spot := Spot(pos = Vector2(1, 2))
+pub var bag := Bag(items = [0, 0])
+@onready var ready_items: Array[int] = [1]
+
+
+pub struct Spot:
+	var pos: Vector2
+	var count := 0
+
+
+pub struct Bag:
+	var items: Array[int]
+	var pos := Vector2.ZERO
+
+
+pub func other_place_order() -> String:
+	var o: ContainerCheck = self
+	order_items = [0, 0]
+	var old := order_items
+	o.order_items[replace_items()] = 9
+	return "%s %s" % [old, order_items]
+
+
+pub func other_aliases(a: ContainerCheck, b: ContainerCheck) -> String:
+	a.other_items[0] = b.other_items[0] + 1
+	a.spot.pos.x += b.spot.pos.x
+	return "%s %s" % [b.other_items, b.spot.pos]
+
+
+pub func other_fields(o: ContainerCheck) -> String:
+	o.bag.items[1] = 5
+	o.bag.pos.x += 1.0
+	return "%s %s" % [o.bag.items, o.bag.pos]
+
+
+pub func other_freed() -> void:
+	var peer := ContainerCheck.new()
+	peer.free()
+	peer.other_items[0] = 1
+
+
+pub func other_failed_first(zero: int) -> void:
+	var peer := ContainerCheck.new()
+	peer.free()
+	peer.other_items[1 / zero] = 1
+
+
+pub func other_early(peer: ContainerCheck) -> int:
+	var first := peer.ready_items[0]
+	return first
+
+
+# A loop goes over what the member held as it began.
+pub var letters := "ab"
+
+
+pub func other_letters(o: ContainerCheck) -> String:
+	var seen := ""
+	for c in o.letters:
+		letters = "xyz"
+		seen += c
+	return seen
+
+
+pub func other_rebound(o: ContainerCheck, p: ContainerCheck) -> int:
+	var r := o
+	var total := 0
+	for e in r.other_items:
+		r = p
+		total = total * 10 + e
+	return total
+
+
+pub func other_sort_replaced(o: ContainerCheck) -> String:
+	o.order_items = [3, 1, 2]
+	var old := o.order_items
+	o.order_items.sort_custom(func(a: int, b: int) -> bool:
+		o.order_items = [7]
+		return a < b)
+	return "%s %s" % [old, o.order_items]
+
+
+pub func other_sort_freeing(o: ContainerCheck) -> String:
+	o.order_items = [3, 1, 2]
+	var old := o.order_items
+	var freed: Array[bool] = []
+	o.order_items.sort_custom(func(a: int, b: int) -> bool:
+		if freed.is_empty():
+			freed.append(true)
+			o.free()
+		return a < b)
+	return str(old)

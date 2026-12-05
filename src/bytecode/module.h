@@ -352,6 +352,17 @@ struct Preset {
 	bool operator==(const Preset &p_other) const { return offset == p_other.offset && bits == p_other.bits; }
 };
 
+// What a place of another object's member names (opcodes.h): the member that
+// GET_MEMBER_OF would read, of the object in a slot, and the offset of a
+// struct's field in it, 0 for the member itself.
+struct OtherMember {
+	uint32_t object = 0;
+	uint32_t property = 0;
+	uint32_t field = 0;
+
+	bool operator==(const OtherMember &p_other) const { return object == p_other.object && property == p_other.property && field == p_other.field; }
+};
+
 struct Function {
 	bool is_inherited = false;
 	std::string base_signature;
@@ -390,6 +401,7 @@ struct Function {
 	uint32_t frame_size = 0;
 	std::vector<Slot> slots; // All slots with their types, params first.
 	std::vector<Preset> presets;
+	std::vector<OtherMember> other_members; // By the places of Space::Other.
 	std::vector<uint32_t> code;
 
 	// The parameters a call fills one argument each, and whether it may pass

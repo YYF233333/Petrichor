@@ -57,15 +57,18 @@ std::vector<uint32_t> successors(const Block &p_block) {
 
 } // namespace
 
-// A load of a member or a static variable into a temporary goes, and its uses
-// take the place itself, when the copy and the place would hold the same from
-// the load to the last use, or to the clear that releases a copy holding
-// references (spec §6.8): what comes between neither runs user code nor
-// suspends (opcodes.h) nor writes the place, and nothing that can fail comes
-// before the first use, which then checks the place as the load did. A value
-// that copies do not share is changed in the place only by the instruction
-// just before its write back. Across blocks, only in a loop that the load
-// jumps straight into, which reads the place.
+// A load of a member, a static variable or another object's member into a
+// temporary goes, and its uses take the place itself, when the copy and the
+// place would hold the same from the load to the last use, or to the clear
+// that releases a copy holding references (spec §6.8): what comes between
+// neither runs user code nor suspends (opcodes.h) nor writes the place, and
+// nothing that can fail comes before the first use, which then checks the
+// place as the load did. A value that copies do not share is changed in the
+// place only by the instruction just before its write back. Across blocks,
+// only in a loop that the load jumps straight into, which reads the place.
+// Another object may be self, so a member of self that is written also
+// writes the place; writing or clearing the object's slot overwrites an
+// object, which counts as running code (o, u).
 void use_places(Function &r_function, const bytecode::Module &p_module) {
 	std::vector<Block> &blocks = r_function.blocks;
 	const auto root = [&](uint32_t p_reg) {
@@ -92,10 +95,13 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 	};
 	const auto may_fail = [](const Instr &p_instr) { return bytecode::op_has_effect(p_instr.op, 'e'); };
 	const auto stores = [](const Instr &p_instr, bytecode::Space p_space) {
-		if (p_space == bytecode::Space::Self) {
-			return p_instr.op == Op::STORE_MEMBER_8 || p_instr.op == Op::STORE_MEMBER_STRING || p_instr.op == Op::STORE_MEMBER_VALUE;
+		if (p_space == bytecode::Space::Static) {
+			return p_instr.op == Op::STORE_STATIC || p_instr.op == Op::INIT_STATIC;
 		}
-		return p_instr.op == Op::STORE_STATIC || p_instr.op == Op::INIT_STATIC;
+		return p_instr.op == Op::STORE_MEMBER_8 || p_instr.op == Op::STORE_MEMBER_STRING || p_instr.op == Op::STORE_MEMBER_VALUE;
+	};
+	const auto space_of = [](const Instr &p_load) {
+		return p_load.op == Op::LOAD_STATIC ? bytecode::Space::Static : (p_load.op == Op::GET_MEMBER_OF ? bytecode::Space::Other : bytecode::Space::Self);
 	};
 	const auto instr_at = [&](uint32_t p_block, size_t p_index) -> const Instr & {
 		return p_index == blocks[p_block].instrs.size() ? blocks[p_block].step : blocks[p_block].instrs[p_index];
@@ -129,7 +135,7 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 	for (uint32_t b = 0; b < blocks.size(); b++) {
 		for (size_t i = 0; i < blocks[b].instrs.size(); i++) {
 			const Instr &load = blocks[b].instrs[i];
-			const bool member = load.op == Op::LOAD_MEMBER_8 || load.op == Op::LOAD_MEMBER_STRING || load.op == Op::LOAD_MEMBER_VALUE;
+			const bool member = load.op == Op::LOAD_MEMBER_8 || load.op == Op::LOAD_MEMBER_STRING || load.op == Op::LOAD_MEMBER_VALUE || load.op == Op::GET_MEMBER_OF;
 			const bool own_static = load.op == Op::LOAD_STATIC && load.field == NO_REG && !p_module.statics[load.imm].is_late;
 			const uint32_t temp = load.dst;
 			if ((member || own_static) && r_function.regs[temp].name.empty() && !r_function.views.count(temp) && !r_function.presets.count(temp)) {
@@ -159,12 +165,15 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 				}
 				continue;
 			}
-			const auto written = load_of.find(instr.a);
+			// SET_MEMBER_OF writes its b to the object in its a.
+			const bool sets = instr.op == Op::SET_MEMBER_OF;
+			const auto written = load_of.find(sets ? instr.b : instr.a);
 			if (written != load_of.end()) {
 				const Load &load = loads[written->second];
 				const Instr &read = blocks[load.block].instrs[load.index];
-				const bool member = read.op != Op::LOAD_STATIC;
-				if (instr.imm == read.imm && instr.field == read.field && (member ? stores(instr, bytecode::Space::Self) : instr.op == Op::STORE_STATIC)) {
+				const bytecode::Space space = space_of(read);
+				const bool back = space == bytecode::Space::Other ? sets && instr.a == read.a : (space == bytecode::Space::Static ? instr.op == Op::STORE_STATIC : stores(instr, space));
+				if (back && instr.imm == read.imm && instr.field == read.field) {
 					loads[written->second].backs.push_back({ ub, ui });
 					continue;
 				}
@@ -197,9 +206,8 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 		const uint32_t b = candidate.block;
 		const size_t i = candidate.index;
 		const Instr &load = blocks[b].instrs[i];
-		const bool member = load.op != Op::LOAD_STATIC;
 		const uint32_t temp = load.dst;
-		const bytecode::Space space = member ? bytecode::Space::Self : bytecode::Space::Static;
+		const bytecode::Space space = space_of(load);
 		const std::vector<Use> &uses = candidate.uses;
 		const std::vector<std::pair<uint32_t, size_t>> &backs = candidate.backs;
 		const std::vector<std::pair<uint32_t, size_t>> &clears = candidate.clears;
@@ -224,12 +232,14 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 				fits = backs[0].first == b && write.index + 1 == backs[0].second && write.index == last;
 				last = backs[0].second;
 			}
+			const size_t back = backs.empty() ? SIZE_MAX : backs[0].second;
 			for (const auto &clear : clears) {
 				last = std::max(last, clear.second);
 			}
+			// The write back, which goes, stores what the place holds by then.
 			for (size_t k = i + 1; k < last && fits; k++) {
 				const Instr &instr = blocks[b].instrs[k];
-				fits = !runs_code(instr) && !stores(instr, space) && (k >= first || !may_fail(instr));
+				fits = k == back || (!runs_code(instr) && !stores(instr, space) && (k >= first || !may_fail(instr)));
 			}
 		} else {
 			// Straight on into a loop that reads the place. Its loop variable
@@ -283,7 +293,11 @@ void use_places(Function &r_function, const bytecode::Module &p_module) {
 		if (!fits) {
 			continue;
 		}
-		r_function.places[temp] = bytecode::place(space, member ? p_module.members[load.imm].offset + load.field : p_module.statics[load.imm].offset);
+		if (space == bytecode::Space::Other) {
+			r_function.other_members[temp] = { load.a, load.imm, 0 };
+		} else {
+			r_function.places[temp] = bytecode::place(space, space == bytecode::Space::Self ? p_module.members[load.imm].offset + load.field : p_module.statics[load.imm].offset);
+		}
 		placed[temp] = true;
 		removed.push_back({ b, i });
 		removed.insert(removed.end(), backs.begin(), backs.end());
@@ -312,11 +326,18 @@ bytecode::Function emit(const Function &p_function, const bytecode::Module &p_mo
 	out.line = p_function.line;
 
 	// Registers in order, each at an 8-byte aligned offset of its own size,
-	// and views inside their roots.
+	// and views inside their roots; another object's members, and views of
+	// them, once the objects' slots are laid out.
 	std::vector<uint32_t> offsets;
+	std::vector<uint32_t> others;
 	uint32_t frame_size = 0;
 	for (uint32_t i = 0; i < p_function.regs.size(); i++) {
 		const auto view = p_function.views.find(i);
+		if (p_function.other_members.count(view == p_function.views.end() ? i : view->second.root)) {
+			offsets.push_back(0);
+			others.push_back(i);
+			continue;
+		}
 		if (view != p_function.views.end()) {
 			offsets.push_back(offsets[view->second.root] + view->second.offset);
 			continue;
@@ -336,6 +357,18 @@ bytecode::Function emit(const Function &p_function, const bytecode::Module &p_mo
 		}
 	}
 	out.frame_size = frame_size;
+	for (uint32_t reg : others) {
+		const auto view = p_function.views.find(reg);
+		const bool whole = view == p_function.views.end();
+		bytecode::OtherMember member = p_function.other_members.at(whole ? reg : view->second.root);
+		member.object = offsets[member.object];
+		member.field += whole ? 0 : view->second.offset;
+		const auto found = std::find(out.other_members.begin(), out.other_members.end(), member);
+		offsets[reg] = bytecode::place(bytecode::Space::Other, uint32_t(found - out.other_members.begin()));
+		if (found == out.other_members.end()) {
+			out.other_members.push_back(member);
+		}
+	}
 	auto offset_of = [&](uint32_t p_reg) {
 		return p_reg == NO_REG ? bytecode::NO_SLOT : offsets[p_reg];
 	};
