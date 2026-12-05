@@ -1,0 +1,7 @@
+var items: Array[int] = []
+
+pub func run(n: int) -> int:
+	items.resize(n)
+	for i in n:
+		items[i] = i
+	return items[n - 1]
