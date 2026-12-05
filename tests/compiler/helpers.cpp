@@ -239,11 +239,36 @@ compiler::CompileResult check_scenes_in(const std::string &p_source, FakeProject
 	}
 	// Together, as a whole-project check makes them, sharing what scenes that
 	// place the same script share.
-	for (const std::shared_ptr<const compiler::CompileResult> &checked : analysis.check_scenes(paths)) {
+	const std::vector<std::shared_ptr<const compiler::CompileResult>> together = analysis.check_scenes(paths);
+	for (const std::shared_ptr<const compiler::CompileResult> &checked : together) {
 		result.errors.insert(result.errors.end(), checked->errors.begin(), checked->errors.end());
 		result.references.insert(result.references.end(), checked->references.begin(), checked->references.end());
 	}
+	// Each alone, from the start, gives the same (Analysis::check_scenes()).
+	for (size_t i = 0; i < paths.size(); i++) {
+		compiler::Workspace alone_workspace(p_project);
+		compiler::Analysis alone(fake_engine(), alone_workspace);
+		const compiler::Analysis::Pass alone_pass(alone);
+		CHECK_MESSAGE(described(*alone.check_scene(paths[i])) == described(*together[i]), paths[i]);
+	}
 	return result;
+}
+
+std::string described(const compiler::CompileResult &p_result) {
+	std::string text;
+	for (const std::vector<compiler::Diagnostic> *list : { &p_result.errors, &p_result.warnings }) {
+		for (const compiler::Diagnostic &d : *list) {
+			text += d.file + ":" + std::to_string(d.begin) + "-" + std::to_string(d.end) + ":" + std::to_string(d.line) + ": " + d.message + "\n";
+		}
+	}
+	for (const compiler::Reference &r : p_result.references) {
+		text += std::to_string(int(r.target.kind)) + " " + r.target.scope + " " + r.target.name + " " + std::to_string(r.begin) + "-" + std::to_string(r.end) + " " + r.scene + " " + r.node + " " + r.resource + " " + r.property + " " + r.type + (r.declares ? " declares" : "") + (r.overrides ? " overrides " + r.overrides->name : "") + "\n";
+	}
+	if (p_result.ok()) {
+		const std::vector<uint8_t> bytes = bytecode::serialize(p_result.module);
+		text += std::string(bytes.begin(), bytes.end());
+	}
+	return text;
 }
 
 std::string messages(const compiler::CompileResult &p_result) {

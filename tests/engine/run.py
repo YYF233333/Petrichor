@@ -10,6 +10,11 @@ Usage:
     python tests/engine/run.py <godot editor binary> [group...]    (or set GODOT)
     python tests/engine/run.py <godot editor binary> editor --check=<name>
                                      (one editor check alone, such as _check_scene)
+    python tests/engine/run.py <godot editor binary> differential [--seed=<n>]
+        [--count=<n>] [--off=<names>] [--minimize=<minutes>] [--jobs=<n>]
+                                     (generated programs with and without each
+                                     optimization, run only when named:
+                                     differential.py)
 
 Checks the game run, the editor side (placeholders, saving), the language, the
 debugger, hot reload, an exported pack run in a directory without sources with
@@ -34,6 +39,9 @@ Environment:
     PETRICHOR_TEST_TIMEOUT=<s>    the limit of each engine run, 60 s by default
     PETRICHOR_MIGRATION_BUDGET=0  the fps, ring and deck groups leave out the
                                   forward migration held to MIGRATION_BUDGET
+    PETRICHOR_OFF=<names>         the library turns off these optimizations,
+                                  separated by commas (differential.OPTIMIZATIONS),
+                                  in every run
 """
 
 import configparser
@@ -84,7 +92,7 @@ GAME_OUTPUT = [
     "greeter: _ready, message = set from GDScript",
 ]
 
-GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet"]
+GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
 # The forward migration of each game's copy: the scripts it takes, the files
 # it leaves out, and at most the errors it leaves (architecture §3).
 MIGRATION_BUDGET = {"fps": (8, 0, 4), "ring": (55, 94, 87), "deck": (117, 6, 72)}
@@ -114,11 +122,11 @@ PROMPT = b"debug> "
 GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
 
 
-def run(godot, *args):
+def run(godot, *args, env=None):
     """Runs to the end. A scene is stopped early when a GDScript file fails to
     load, and by the timeout when another script error keeps it from quitting.
     The editor (-e) quits by itself."""
-    running = Running(godot, *args)
+    running = Running(godot, *args, env=env)
     scanned = 0
     found = None
 
@@ -141,7 +149,7 @@ def run(godot, *args):
 class Running:
     """A run whose output is read while it goes on, so that the test can answer it."""
 
-    def __init__(self, godot, *args, stdin=False):
+    def __init__(self, godot, *args, stdin=False, env=None):
         # In English: the checks read the editor's texts, which otherwise take
         # the language of the editor's settings or of the system
         # (editor/settings/editor_settings.cpp:1458-1465, 2031-2059; ed1daf0).
@@ -150,6 +158,7 @@ class Running:
             stdin=subprocess.PIPE if stdin else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
+            env=env,
             # Suspended until it is in a job, which then also holds the engine
             # process that a console executable starts.
             creationflags=0x4 if sys.platform == "win32" else 0,  # CREATE_SUSPENDED
@@ -807,15 +816,18 @@ def main():
     godot = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("GODOT")
     if not godot:
         sys.exit(__doc__)
-    check = next((arg.removeprefix("--check=") for arg in sys.argv[2:] if arg.startswith("--check=")), "")
-    only = {arg for arg in sys.argv[2:] if not arg.startswith("--check=")}
+    options = dict(arg[2:].split("=", 1) for arg in sys.argv[2:] if arg.startswith("--") and "=" in arg)
+    check = options.pop("check", "")
+    only = {arg for arg in sys.argv[2:] if not arg.startswith("--")}
     if only - set(GROUPS):
         sys.exit(f"unknown group(s): {' '.join(sorted(only - set(GROUPS)))}; the groups are {' '.join(GROUPS)}")
     if check and only != {"editor"}:
         sys.exit("--check=<name> runs one check of the editor group alone: name the group editor and no other")
+    if options and only != {"differential"}:
+        sys.exit(f"--{' --'.join(options)} only go with the differential group, named alone")
 
     def wanted(group):
-        return not only or group in only
+        return group in only if group == "differential" else not only or group in only
 
     global ENGINE, DOUBLE, HOST_FEATURES
     version = subprocess.run([godot, "--version"], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip().split(".")
@@ -847,12 +859,15 @@ def main():
         finishes.append(beside("deck", run_migration_group, godot, "deck", prepare_deck, DECK_MIGRATED, False, "res://scenes/ui/main_menu.tscn"))
     if wanted("reverse"):
         finishes.append(beside("reverse", run_reverse_group, godot))
+    if wanted("differential"):
+        import differential
+        differential.run_group(sys.modules[__name__], godot, options)
     if "dotnet" in only or (not only and dotnet):
         finishes.append(beside("dotnet", run_dotnet_group, godot, dotnet))
     elif not only:
         print(f"dotnet: skipped, as {godot} is not a .NET build")
 
-    if not only or only - {"lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet"}:
+    if not only or only - {"lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"}:
         # The game reads the bytecode the editor writes (architecture §2.4).
         # The checked build runs on an imported project, as import_project()
         # explains.

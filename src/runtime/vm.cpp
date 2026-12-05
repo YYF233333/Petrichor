@@ -81,6 +81,7 @@ struct CoroutineFrame : std::enable_shared_from_this<CoroutineFrame> {
 	Variant held_state;
 	TaskRef waited_task;
 	uint64_t waiter = 0; // What waited_task calls once it ends.
+	TaskRef signalled; // A task awaited through its CoroutineTask's completed (FastPaths::lazy_tasks).
 	TaskRef child;
 	// The slots that held self when the frame was suspended.
 	std::vector<std::pair<uint32_t, ValueType>> let_go_of_self;
@@ -175,6 +176,9 @@ TaskRef new_task(const InstanceContext &p_context, const std::string &p_result_k
 	task->owner_id = p_context.owner ? instance_id(p_context.owner) : 0;
 	task->owner_storage = p_context.storage.get();
 	task->result_signature = p_result_key;
+	if (!fast_paths.lazy_tasks) {
+		task->object();
+	}
 	return task;
 }
 
@@ -1173,7 +1177,18 @@ class Execution {
 				fail_self_freed(p_fn, p_line);
 				return nullptr;
 			}
-			return &self();
+			if (object_pointer(self())) {
+				return &self();
+			}
+			// A RefCounted in PREDELETE, whose count is 0 and so its Variant's
+			// object null (core/variant/variant.cpp:1094-1113; ed1daf0), still
+			// calls its own methods and properties (spec §6.6), through a view
+			// of itself, as op_call_native() takes its pointer.
+			uint8_t slot[16];
+			std::memcpy(slot, &context.storage->owner_id, 8);
+			std::memcpy(slot + 8, &context.owner->_owner, 8);
+			new (&r_view) ObjectView(slot);
+			return &r_view.get();
 		}
 		if (!is_live_object(p_frame + p_offset)) {
 			if (is_none_object(p_frame + p_offset)) {
@@ -1835,7 +1850,7 @@ class Execution {
 		}
 		const int64_t raw = *reinterpret_cast<const int64_t *>(index);
 		const int64_t at = index_at(base.storage, container, raw);
-		if (base.kind == bytecode::TypeKind::Array && is_scalar(base.item->storage)) {
+		if (base.kind == bytecode::TypeKind::Array && is_scalar(base.item->storage) && fast_paths.scalar_arrays) {
 			// The typed Array's element is a Variant of the scalar's type, which
 			// owns nothing (core/variant/variant.h:268-272): the value replaces
 			// its data, without the copy and the check of Array::set() (core/variant/array.cpp:517-523).
@@ -3530,6 +3545,7 @@ void TaskState::cancel_owner() {
 void CoroutineFrame::disconnect() {
 	++generation;
 	lost_object = 0;
+	signalled = TaskRef();
 	if (!waits) {
 		return;
 	}
@@ -3598,6 +3614,14 @@ bool CoroutineFrame::await_task(const TaskRef &p_task) {
 	if (p_task->state == TaskState::State::Cancelled) {
 		report_error("The awaited task was cancelled.");
 		return false;
+	}
+	if (!fast_paths.lazy_tasks) {
+		// As the engine awaits it (spec §9.8), to look at it again once it ends.
+		if (!suspend(Signal(p_task->object().ptr(), "completed"), destination, 0)) {
+			return false;
+		}
+		signalled = p_task;
+		return true;
 	}
 	// The callback waits for this task's lock, which the caller holds, so it
 	// finds the wait set up.
@@ -3700,7 +3724,7 @@ void CoroutineFrame::complete_wait(uint64_t p_generation, const Variant &p_value
 			return;
 		}
 		connected = false; // The engine has dropped the one-shot connection.
-		const TaskRef completed = waited_task;
+		const TaskRef completed = waited_task ? waited_task : signalled;
 		disconnect();
 		child = TaskRef();
 		if (image && completed) {

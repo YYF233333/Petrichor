@@ -81,8 +81,13 @@ public:
 compiler::CompileResult compile_in(const std::string &p_source, const FakeProject &p_project, bool p_declarations_only = false);
 
 // The errors and references of the checks of each scene of `p_project`
-// (architecture §6.4), with res://test.pet as `p_source`.
+// (architecture §6.4), with res://test.pet as `p_source`; checked together,
+// each as checked alone.
 compiler::CompileResult check_scenes_in(const std::string &p_source, FakeProject p_project);
+
+// What the tools use of a result: its diagnostics, references and bytecode,
+// to compare two ways of getting it.
+std::string described(const compiler::CompileResult &p_result);
 
 std::string messages(const compiler::CompileResult &p_result);
 

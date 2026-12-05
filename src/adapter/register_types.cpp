@@ -2,6 +2,7 @@
 #include "adapter/pet_language.h"
 #include "adapter/pet_resource_format.h"
 #include "adapter/pet_script.h"
+#include "compiler/compiler.h"
 #include "runtime/task.h"
 #include "runtime/values.h"
 
@@ -11,18 +12,21 @@
 
 #include <godot_cpp/classes/editor_plugin_registration.hpp>
 #include <godot_cpp/classes/gd_extension_manager.hpp>
-#include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #endif
 
 #include <gdextension_interface.h>
 #include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/resource_saver.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 
+#include <algorithm>
 #include <cstring>
+#include <iterator>
+#include <utility>
 
 using namespace godot;
 using namespace petrichor;
@@ -55,8 +59,43 @@ static void connect_extension_signals(bool p_connect) {
 }
 #endif
 
+// PETRICHOR_OFF turns off the optimizations it names, separated by commas,
+// for the tests that compare what programs print with and without each
+// (tests/engine/differential.py).
+static void turn_off_optimizations() {
+#ifdef TOOLS_ENABLED
+	compiler::Optimizations &compiled = compile_optimizations;
+#else
+	compiler::Optimizations compiled; // Nothing is compiled here.
+#endif
+	const std::pair<const char *, bool *> optimizations[] = {
+		{ "places", &compiled.places },
+		{ "folding", &compiled.folding },
+		{ "engine_calls", &fast_paths.engine_calls },
+		{ "engine_properties", &compiled.engine_properties },
+		{ "builtin_calls", &fast_paths.builtin_calls },
+		{ "scalar_arrays", &fast_paths.scalar_arrays },
+		{ "packed_elements", &fast_paths.packed_elements },
+		{ "loop_sources", &compiled.loop_sources },
+		{ "lazy_tasks", &fast_paths.lazy_tasks },
+	};
+	for (const String &name : OS::get_singleton()->get_environment("PETRICHOR_OFF").split(",", false)) {
+		const auto found = std::find_if(std::begin(optimizations), std::end(optimizations), [&](const auto &p_entry) { return name == p_entry.first; });
+		if (found == std::end(optimizations)) {
+			String names;
+			for (const auto &[each, _] : optimizations) {
+				names += String(names.is_empty() ? "" : ", ") + each;
+			}
+			ERR_PRINT(vformat("PETRICHOR_OFF names \"%s\", which is no optimization. They are %s.", name, names));
+			continue;
+		}
+		*found->second = false;
+	}
+}
+
 static void initialize_petrichor(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		turn_off_optimizations();
 		init_values();
 		GDREGISTER_CLASS(CoroutineTask);
 		GDREGISTER_INTERNAL_CLASS(PetLanguage);

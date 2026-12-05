@@ -30,6 +30,8 @@ namespace petrichor {
 
 using bytecode::ValueType;
 
+FastPaths fast_paths;
+
 namespace {
 
 // Slots that the engine's functions for each type do not handle.
@@ -1781,10 +1783,28 @@ void copy_new(ValueType p_type, uint8_t *p_dst, const uint8_t *p_src) {
 }
 
 void get_packed_element(ValueType p_type, const uint8_t *p_array, int64_t p_index, uint8_t *p_element) {
+	if (is_packed(p_type) && !fast_paths.packed_elements) {
+		// As a Variant is indexed, by the type its element has in a Variant.
+		const ValueType element = bytecode::packed_element(p_type);
+		GDExtensionBool valid = false;
+		GDExtensionBool oob = false;
+		Variant got;
+		gdextension_interface::variant_get_indexed(p_array, p_index, got._native_ptr(), &valid, &oob);
+		destroy_value(element, p_element);
+		ops(element).from_variant(p_element, got._native_ptr());
+		return;
+	}
 	ops(p_type).get_indexed(engine_value(p_type, const_cast<uint8_t *>(p_array)), p_index, p_element);
 }
 
 void set_packed_element(ValueType p_type, uint8_t *p_array, int64_t p_index, const uint8_t *p_element) {
+	if (is_packed(p_type) && !fast_paths.packed_elements) {
+		const Variant value = to_variant(bytecode::packed_element(p_type), p_element);
+		GDExtensionBool valid = false;
+		GDExtensionBool oob = false;
+		gdextension_interface::variant_set_indexed(p_array, p_index, value._native_ptr(), &valid, &oob);
+		return;
+	}
 	ops(p_type).set_indexed(engine_value(p_type, p_array), p_index, p_element);
 }
 

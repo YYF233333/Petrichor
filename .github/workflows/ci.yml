@@ -352,6 +352,19 @@ jobs:
         if: matrix.budgets
         run: python benchmarks/large.py godot/${{ matrix.binary }}
 
+      # Programs made from a fixed seed, run with and without each
+      # optimization (tests/engine/differential.py).
+      - name: Optimizations differential
+        if: matrix.budgets
+        timeout-minutes: 5
+        run: python tests/engine/run.py godot/${{ matrix.binary }} differential --seed=1 --count=300 --minimize=1
+
+      - name: Language tests without optimizations
+        if: matrix.budgets
+        env:
+          PETRICHOR_OFF: places,folding,engine_calls,engine_properties,builtin_calls,scalar_arrays,packed_elements,loop_sources,lazy_tasks
+        run: python tests/engine/run.py godot/${{ matrix.binary }} language
+
       # Of a crash the engine's handler does not catch, as SIGBUS or the
       # SIGABRT of libmalloc at a bad pointer, which print nothing
       # (platform/macos/crash_handler_macos.mm:276-279; ed1daf0), only the

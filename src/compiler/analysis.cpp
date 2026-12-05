@@ -94,6 +94,7 @@ std::shared_ptr<const CompileResult> Analysis::compile(const std::string &p_path
 	options.path = p_path;
 	options.project = classes->get_project();
 	options.inflows = inflows;
+	options.optimizations = optimizations;
 	ClassDecl cls;
 	classes->begin_compile(p_path, p_source);
 	const std::shared_ptr<const CompileResult> result = std::make_shared<const CompileResult>(compiler::compile(p_source, engine, options, *classes, cls));

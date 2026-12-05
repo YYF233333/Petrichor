@@ -39,6 +39,8 @@ class Slot extends Resource:
 		if what == NOTIFICATION_PREDELETE:
 			notes.append(str(get_instance_id() == id))
 			notes.append(resource_name)
+			emit_signal("changed")
+			notes.append("emitted")
 			note()
 			notes.append("after note")
 

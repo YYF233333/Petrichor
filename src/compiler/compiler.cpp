@@ -40,7 +40,7 @@ CompileResult compile(const std::string &p_source, const EngineApi &p_engine, co
 			const StructDecl *found = decl ? decl->find_struct(p_struct.interface_name()) : nullptr;
 			return found && !r_classes.errors_in(found) ? found : nullptr;
 		};
-		result.module = lower(r_class, p_options.mode == CheckMode::Declarations, result.errors, structs);
+		result.module = lower(r_class, p_options.mode == CheckMode::Declarations, result.errors, structs, p_options.optimizations);
 		const uint64_t source_hash = bytecode::hash_source(p_source);
 		const auto hash = [&](bytecode::Module &r_module, const auto &p_self) -> void {
 			r_module.source_hash = source_hash;
