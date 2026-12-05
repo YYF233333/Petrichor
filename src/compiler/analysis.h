@@ -65,6 +65,7 @@ public:
 	// (CompileOptions::inflows), of an analysis whose results are not kept
 	// beyond a round of it.
 	Inflows *inflows = nullptr;
+	Optimizations optimizations; // Of every check (CompileOptions::optimizations).
 
 	const EngineApi &engine_api() const { return engine; }
 	const ProjectApi &project_api() const { return viewed ? *viewed : workspace; }

@@ -74,6 +74,16 @@ enum class CheckMode {
 
 struct Inflows;
 
+// What the compiler does to make code faster without changing what it does,
+// each on unless a test turns it off to compare what programs print
+// (tests/engine/differential.py).
+struct Optimizations {
+	bool places = true; // ir::use_places()
+	bool folding = true; // An expression in a function body loads the value the checker computed (spec §4.5).
+	bool engine_properties = true; // An engine property through its getter's and setter's MethodBinds, not by name.
+	bool loop_sources = true; // A for loop's source read straight into it, and its count kept in its variable.
+};
+
 struct CompileOptions {
 	// The script's res:// path: to find the scenes that use it, to tell the
 	// class from others of this language, and to resolve relative paths.
@@ -86,6 +96,7 @@ struct CompileOptions {
 	// types tried for them without errors, and what flows into them is
 	// recorded. Nothing is lowered.
 	Inflows *inflows = nullptr;
+	Optimizations optimizations;
 };
 
 struct ClassDecl;

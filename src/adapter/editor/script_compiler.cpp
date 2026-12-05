@@ -32,9 +32,15 @@ using namespace godot;
 
 namespace petrichor {
 
+compiler::Optimizations compile_optimizations;
+
 compiler::Analysis &analysis() {
 	compiler::Workspace &open = workspace();
-	static compiler::Analysis analysis(ClassDBApi::get(), open);
+	static compiler::Analysis &analysis = [&]() -> compiler::Analysis & {
+		static compiler::Analysis made(ClassDBApi::get(), open);
+		made.optimizations = compile_optimizations;
+		return made;
+	}();
 	return analysis;
 }
 

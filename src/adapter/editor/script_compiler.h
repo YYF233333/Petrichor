@@ -1,6 +1,7 @@
 #pragma once
 
 #include "adapter/editor/scene_index.h"
+#include "compiler/compiler.h"
 #include "compiler/diagnostic.h"
 #include "compiler/navigation.h"
 #include "compiler/rename.h"
@@ -23,6 +24,8 @@ namespace petrichor {
 // reads workspace(), the build and the export SceneIndex, and an LSP session
 // what it sees (compiler::Analysis::View).
 compiler::Analysis &analysis();
+// What the analysis compiles with, set as the extension starts.
+extern compiler::Optimizations compile_optimizations;
 
 // Compiles a script in the editor; CheckMode::Declarations at the first
 // question about a loaded script, which may come while a file is being

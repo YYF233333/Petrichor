@@ -146,6 +146,7 @@ class Lowerer : FunctionState {
 	std::vector<Diagnostic> &errors;
 	const StructLookup &structs;
 	const std::set<std::string> &read; // names_read() of the file.
+	const Optimizations &optimizations;
 	std::unordered_map<uint32_t, Type> struct_types; // By their index in the type table.
 	// The structs and enums with payloads whose fields are being interned,
 	// and those interned, by "script::Name".
@@ -818,7 +819,8 @@ class Lowerer : FunctionState {
 	// compiler computed, such as `1 << 4`, or an engine value such as
 	// `Vector2(1, 2)` or a preload that the class computes as it loads (spec
 	// §4.5). A container's literal is not, each evaluation making a new one.
-	static bool lowered_as_constant(const Expr &p_expr) {
+	// Without folding, only literals and constants are.
+	bool lowered_as_constant(const Expr &p_expr) const {
 		if (!p_expr.constant) {
 			return false;
 		}
@@ -827,6 +829,9 @@ class Lowerer : FunctionState {
 		}
 		if (p_expr.kind == ExprKind::Name || p_expr.kind == ExprKind::Member) {
 			return false;
+		}
+		if (!optimizations.folding) {
+			return p_expr.kind <= ExprKind::BoolLiteral || p_expr.kind == ExprKind::NoneLiteral;
 		}
 		const ValueType type = value_type(p_expr.type);
 		return p_expr.constant->is_known() || (type >= ValueType::Vector2 && type <= ValueType::RID);
@@ -2728,7 +2733,7 @@ class Lowerer : FunctionState {
 					return member_of(p_place, NO_REG);
 				}
 				uint32_t result = NO_REG;
-				if (p_place.access->getter) {
+				if (p_place.access->getter && optimizations.engine_properties) {
 					result = property_accessor(p_place, NO_REG);
 				} else {
 					result = temp(p_place.type);
@@ -2814,14 +2819,14 @@ class Lowerer : FunctionState {
 				if (p_place.int_range) {
 					instr(Op::CHECK_RANGE, NO_REG, p_value, NO_REG, uint32_t(*p_place.int_range));
 				}
-				if (p_place.access->setter) {
+				if (p_place.access->setter && optimizations.engine_properties) {
 					property_accessor(p_place, p_value);
 				} else {
 					instr(Op::SET_PROPERTY, NO_REG, p_place.kind == Place::Kind::SelfProperty ? NO_REG : p_place.reg, p_value, property(p_place.access->text, type_index(p_place.type)));
 				}
 				return;
 			case Place::Kind::Owner:
-				if (p_place.access->setter) {
+				if (p_place.access->setter && optimizations.engine_properties) {
 					property_accessor(p_place, p_value);
 				} else {
 					instr(Op::SET_PROPERTY, NO_REG, NO_REG, p_value, property("owner", fn.regs[p_value].type));
@@ -3271,17 +3276,19 @@ class Lowerer : FunctionState {
 				} else if (entries) {
 					// A Dictionary is iterated over its keys as they were on entry.
 					move(source, keys_of(lower_expr(*p_stmt.value), entries->first));
-				} else {
+				} else if (optimizations.loop_sources) {
 					// Read straight into the source, which may then be a place.
 					direct = lower_expr(*p_stmt.value);
 					direct = assign_local(source, direct, first, true) ? direct : NO_REG;
+				} else {
+					move(source, lower_expr(*p_stmt.value));
 				}
 				std::vector<uint32_t> made = temps_since(first, source);
 				made.erase(std::remove(made.begin(), made.end(), direct), made.end());
 				release(made);
 				// A loop variable that the body does not assign is the count itself.
 				const uint32_t local = reg_of(p_stmt.local);
-				const bool counts_in_local = counting && from == NO_REG && fn.regs[local].type == type_index(ValueType::Int) && !assigns(p_stmt.body, p_stmt.local);
+				const bool counts_in_local = optimizations.loop_sources && counting && from == NO_REG && fn.regs[local].type == type_index(ValueType::Int) && !assigns(p_stmt.body, p_stmt.local);
 				const uint32_t counter = counts_in_local ? local : temp(ValueType::Int);
 				load_int(counter, -1);
 				const uint32_t step_block = new_block();
@@ -3390,7 +3397,9 @@ class Lowerer : FunctionState {
 	}
 
 	bytecode::Function emitted() {
-		ir::use_places(fn, module);
+		if (optimizations.places) {
+			ir::use_places(fn, module);
+		}
 		return ir::emit(fn, module);
 	}
 
@@ -3630,8 +3639,8 @@ class Lowerer : FunctionState {
 	}
 
 public:
-	Lowerer(const ClassDecl &p_class, bytecode::Module &r_module, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const std::set<std::string> &p_read) :
-			cls(p_class), module(r_module), errors(r_errors), structs(p_structs), read(p_read) {}
+	Lowerer(const ClassDecl &p_class, bytecode::Module &r_module, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const std::set<std::string> &p_read, const Optimizations &p_optimizations) :
+			cls(p_class), module(r_module), errors(r_errors), structs(p_structs), read(p_read), optimizations(p_optimizations) {}
 
 	void run(bool p_declarations_only) {
 		// Type 0, which a result that is not there has.
@@ -3838,19 +3847,19 @@ public:
 
 } // namespace
 
-static bytecode::Module lower_class(const ClassDecl &p_class, bool p_declarations_only, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const std::set<std::string> &p_read) {
+static bytecode::Module lower_class(const ClassDecl &p_class, bool p_declarations_only, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const std::set<std::string> &p_read, const Optimizations &p_optimizations) {
 	bytecode::Module module;
-	Lowerer(p_class, module, r_errors, p_structs, p_read).run(p_declarations_only);
+	Lowerer(p_class, module, r_errors, p_structs, p_read, p_optimizations).run(p_declarations_only);
 	module.name = p_class.name;
 	module.is_pub = p_class.is_pub;
 	for (const std::unique_ptr<ClassDecl> &inner : p_class.classes) {
-		module.inner_classes.push_back(lower_class(*inner, p_declarations_only, r_errors, p_structs, p_read));
+		module.inner_classes.push_back(lower_class(*inner, p_declarations_only, r_errors, p_structs, p_read, p_optimizations));
 	}
 	return module;
 }
 
-bytecode::Module lower(const ClassDecl &p_class, bool p_declarations_only, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs) {
-	return lower_class(p_class, p_declarations_only, r_errors, p_structs, names_read(p_class));
+bytecode::Module lower(const ClassDecl &p_class, bool p_declarations_only, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const Optimizations &p_optimizations) {
+	return lower_class(p_class, p_declarations_only, r_errors, p_structs, names_read(p_class), p_optimizations);
 }
 
 } // namespace petrichor::compiler

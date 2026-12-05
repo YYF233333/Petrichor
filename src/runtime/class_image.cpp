@@ -232,6 +232,9 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 			}
 			native.defaults.push_back(engine_value(type, stored.data()));
 		}
+		if (!fast_paths.engine_calls) {
+			native.bind = nullptr; // Found all the same, and called by name.
+		}
 	}
 	for (const bytecode::PropertyAccess &property : module.properties) {
 		image->properties.push_back(to_godot(property.name));
@@ -314,7 +317,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		if (call.is_vararg) {
 			entry.vararg = name;
 		}
-		entry.plain = bytecode::is_plain(call);
+		entry.plain = fast_paths.builtin_calls && bytecode::is_plain(call);
 		entry.quiet = !bytecode::runs_code(call);
 	}
 	for (const bytecode::ClassRef &ref : module.classes) {

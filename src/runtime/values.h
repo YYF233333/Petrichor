@@ -26,6 +26,18 @@ namespace petrichor {
 // initialized, before any value is made.
 void init_values();
 
+// Paths of the runtime that are faster and do nothing else, each taken unless
+// a test turns it off to compare what programs print
+// (tests/engine/differential.py).
+struct FastPaths {
+	bool engine_calls = true; // An engine method through its MethodBind, not by name.
+	bool builtin_calls = true; // A plain built-in method with its arguments where they are (bytecode::is_plain()).
+	bool scalar_arrays = true; // An element of a typed Array of scalars replaced where it is.
+	bool packed_elements = true; // An element of a packed array through the engine's pointer getter and setter.
+	bool lazy_tasks = true; // A task's CoroutineTask made once the engine sees it, and its end told to its awaits directly.
+};
+extern FastPaths fast_paths;
+
 // Room for a value of any slot type, of which a Projection, 16 real_t, is the
 // largest.
 constexpr size_t LARGEST_VALUE = sizeof(godot::Projection);
