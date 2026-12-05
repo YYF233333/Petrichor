@@ -44,14 +44,31 @@ std::vector<Result> compile_all(compiler::Analysis &r_analysis, const std::vecto
 }
 
 // The same after the files changed on disk, which the editor learns from its
-// events (architecture §2.1).
+// events (architecture §2.1); then a result it kept is as one checked from
+// the start.
 std::vector<Result> compile_all(Checked &r_checked, const std::vector<std::string> &p_paths) {
 	r_checked.workspace.disk_changed();
-	return compile_all(r_checked.analysis, p_paths);
+	const std::vector<Result> results = compile_all(r_checked.analysis, p_paths);
+	compiler::Workspace again(r_checked.workspace);
+	compiler::Analysis anew(fake_engine(), again);
+	const compiler::Analysis::Pass pass(anew);
+	for (size_t i = 0; i < p_paths.size(); i++) {
+		CHECK_MESSAGE(described(*anew.compile(p_paths[i], *again.script_source(p_paths[i]))) == described(*results[i]), p_paths[i]);
+	}
+	return results;
+}
+
+// The check of a scene or resource file, which is as one made from the start.
+Result scene_checked(compiler::Analysis &r_analysis, const std::string &p_path) {
+	const Result result = r_analysis.check_scene(p_path);
+	compiler::Workspace again(r_analysis.project_api());
+	compiler::Analysis anew(r_analysis.engine_api(), again);
+	const compiler::Analysis::Pass anew_pass(anew);
+	CHECK_MESSAGE(described(*anew.check_scene(p_path)) == described(*result), p_path);
+	return result;
 }
 
 } // namespace
-
 TEST_CASE("a script is checked again only when what it read changes") {
 	FakeProject project;
 	project.add_script("res://base.pet", BASE, "Base");
@@ -174,7 +191,7 @@ TEST_CASE("a scene is checked again only when it, a script on it or its use as a
 	const auto check = [&] {
 		checked.workspace.disk_changed();
 		const compiler::Analysis::Pass pass(analysis);
-		return analysis.check_scene("res://enemies.tscn");
+		return scene_checked(analysis, "res://enemies.tscn");
 	};
 	const Result before = check();
 	REQUIRE(before->errors.size() == 1);
@@ -221,7 +238,7 @@ TEST_CASE("a scene's errors in a script on it move with its lines; a script usin
 		const compiler::Analysis::Pass pass(analysis);
 		const Result user = analysis.compile("res://user.pet", *project.script_source("res://user.pet"));
 		REQUIRE(user->ok());
-		return analysis.check_scene("res://main.tscn");
+		return scene_checked(analysis, "res://main.tscn");
 	};
 	const Result before = check();
 	REQUIRE(before->errors.size() == 1);
@@ -256,7 +273,7 @@ TEST_CASE("a resource file is checked again when it or a script of its resources
 	const auto check = [&] {
 		checked.workspace.disk_changed();
 		const compiler::Analysis::Pass pass(analysis);
-		return analysis.check_scene("res://sword.tres");
+		return scene_checked(analysis, "res://sword.tres");
 	};
 	const Result before = check();
 	REQUIRE(before->errors.size() == 1);
