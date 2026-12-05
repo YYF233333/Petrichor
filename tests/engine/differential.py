@@ -111,7 +111,7 @@ class Maker:
         self.mutators = []
         # Those that leave each container its size: a loop over a container
         # goes on while it grows, and the engine's map() and filter() write
-        # past their results (core/variant/array.cpp:611-645; ed1daf0).
+        # past their results (core/variant/array.cpp:604-643; ed1daf0).
         self.steady = []
         self.coroutines = []
         self.counter = 0
@@ -494,9 +494,9 @@ class Maker:
         items.append(Fn("class Box extends RefCounted:", [
             'var name := ""',
             "var hook: Callable",
-            Fn("func _notification(what: int) -> void:", ['if what == NOTIFICATION_PREDELETE:\n\tprint("free ", name)'], True),
-            Fn("func _to_string() -> String:", ["if hook.is_valid():\n\thook.call()", "return name"], True),
-        ], True))
+            Fn("func _notification(what: int) -> void:", ['if what == NOTIFICATION_PREDELETE:\n\tprint("free ", name)']),
+            Fn("func _to_string() -> String:", ["if hook.is_valid():\n\thook.call()", "return name"]),
+        ]))
         peer_fields = [
             'var label := ""',
             "var items: Array[int] = [1, 2, 3]",
@@ -506,13 +506,13 @@ class Maker:
             "var v := Vector2(3, 4)",
         ]
         items.append(Fn("class Peer extends Node:", list(peer_fields) + [
-            Fn("func _notification(what: int) -> void:", ['if what == NOTIFICATION_PREDELETE:\n\tprint("free ", label)'], True),
-        ], True))
+            Fn("func _notification(what: int) -> void:", ['if what == NOTIFICATION_PREDELETE:\n\tprint("free ", label)']),
+        ]))
         items.append(Fn("class RPeer extends RefCounted:", list(peer_fields) + [
-            Fn("func _init(n: String) -> void:", ["label = n", f'objs = [Box.new(), Box.new()]', 'objs[0].name = n + "a"', 'objs[1].name = n + "b"'], True),
-            Fn("func _notification(what: int) -> void:", ['if what == NOTIFICATION_PREDELETE:\n\tprint("free ", label)'], True),
-        ], True))
-        items.append(Fn("struct S:", ["var items: Array[int]", "var pos: Vector2", "var tag := 0"], True))
+            Fn("func _init(n: String) -> void:", ["label = n", f'objs = [Box.new(), Box.new()]', 'objs[0].name = n + "a"', 'objs[1].name = n + "b"']),
+            Fn("func _notification(what: int) -> void:", ['if what == NOTIFICATION_PREDELETE:\n\tprint("free ", label)']),
+        ]))
+        items.append(Fn("struct S:", ["var items: Array[int]", "var pos: Vector2", "var tag := 0"]))
         items += [
             "var a: Array[int] = [1, 2, 3]",
             "var objs: Array[Box] = []",
@@ -535,15 +535,15 @@ class Maker:
             "static var sa: Array[int] = [10, 20, 30]",
             "static var sp := PackedInt32Array([30, 40, 50])",
         ]
-        items.append(Fn("func box(n: String) -> Box:", ["var b := Box.new()", "b.name = n", "return b"], True))
-        items.append(Fn("func hooked(n: String, h: Callable) -> Box:", ["var b := box(n)", "b.hook = h", "return b"], True))
-        items.append(Fn("func names(list: Array[Box]) -> Array[String]:", ["var out: Array[String] = []", "for b in list:\n\tout.append(b.name)", "return out"], True))
+        items.append(Fn("func box(n: String) -> Box:", ["var b := Box.new()", "b.name = n", "return b"]))
+        items.append(Fn("func hooked(n: String, h: Callable) -> Box:", ["var b := box(n)", "b.hook = h", "return b"]))
+        items.append(Fn("func names(list: Array[Box]) -> Array[String]:", ["var out: Array[String] = []", "for b in list:\n\tout.append(b.name)", "return out"]))
         for _ in range(r.randint(2, 5)):
             items.append(self.make_mutator())
         for _ in range(r.randint(0, 3)):
             items.append(self.make_coroutine())
-        items.append(Fn("async func waiter() -> int:", ["var v := await ping", 'print("waiter ", v)', "return v"], True))
-        items.append(Fn("async func relay(t: Task[int]) -> int:", ["var x := await t", 'print("relay ", x)', "return x + 1"], True))
+        items.append(Fn("async func waiter() -> int:", ["var v := await ping", 'print("waiter ", v)', "return v"]))
+        items.append(Fn("async func relay(t: Task[int]) -> int:", ["var x := await t", 'print("relay ", x)', "return x + 1"]))
         for step in range(r.randint(2, 4)):
             in_async = self.chance(0.4)
             body = [f"var me: {self.name} = self", "var q := peer"]
