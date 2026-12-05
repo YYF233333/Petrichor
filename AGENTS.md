@@ -6,7 +6,7 @@ Petrichor is a statically typed scripting language that replaces GDScript, deliv
 
 `docs/language-spec.zh.md` is the single source of truth for language rules. When the implementation runs into a problem with a rule, change the spec in a separate commit rather than relaxing it in code. `docs/architecture.md` holds the implementation, source tree (§2.5) and roadmap (§5).
 
-The target engine is Godot 4.7. Check engine behavior against the Godot source commit pinned in `docs/engine-facts.md`, never from memory, and cite the commit and `path:line` for every engine fact recorded. Re-verify `docs/engine-facts.md` when moving to a newer engine commit.
+The target engine is Godot 4.7. Check engine behavior against the Godot source commit pinned in `docs/engine-facts.md`, never from memory, and cite the commit and `path:line` for every engine fact recorded. When moving to a newer engine commit, run `tools/update_engine_facts.py` and re-read the facts it lists.
 
 ## Design
 
