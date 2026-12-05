@@ -10,6 +10,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 
 ## Design
 
+- A design models facts it can name: lifetimes and aliasing, who can run code, the engine's behavior, measured costs, the code users write. Where the facts allow every option, taste decides, and the choice says so.
 - A restriction must prevent a wrong meaning or keep a later design open. Allow what has a determined meaning; style belongs to lints. Refusing such code requires real code that meets it (a corpus count or migrated script), or it waits in `BACKLOG.md` as a question. Never restrict users or work around a design to save implementation work, and do not optimize for hypothetical needs (the goals of spec §1 and §13 are real).
 - Each stage is part of the final design. A shortcut taken now must not show users behavior that the final design changes.
 - Where unsure, choose a default consistent with the defaults around it. Before proposing a design or surveying real Godot projects, read `tools/proposal.md`.
