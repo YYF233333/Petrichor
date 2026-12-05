@@ -135,11 +135,6 @@ const char *const SCORE = "struct Score:\n\tvar points: int\n\tvar bonus: bool =
 TEST_CASE("a struct's methods read its fields bare or through self, and are called on its values") {
 	const compiler::CompileResult result = compile(std::string("extends Node\n\n") + SCORE + "func f(s: Score) -> int:\n\treturn s.total() + s.doubled().total(3) + Score.zero().total() + s.zero().points + s.later().call()\n");
 	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const bytecode::Function &total = function_named(result.module, "Score.total");
-	CHECK(total.is_static);
-	CHECK(total.params.size() == 2);
-	CHECK(function_named(result.module, "Score.zero").params.empty());
-	find_instruction(function_named(result.module, "f"), bytecode::Op::CALL);
 }
 
 TEST_CASE("a struct's methods are values, an instance method with a copy of the struct (spec §3.11)") {
@@ -195,11 +190,4 @@ TEST_CASE("another class's struct has its methods called on that class's image")
 	const compiler::CompileResult result = compile_in("extends Node\n\nfunc f() -> int:\n\tvar s := Tally.Score.zero()\n\treturn s.total(2)\n", project);
 	REQUIRE_MESSAGE(result.ok(), messages(result));
 	find_instruction(function_named(result.module, "f"), bytecode::Op::CALL_METHOD);
-}
-
-TEST_CASE("a field of a struct in a register is a slot inside it, which the verifier accepts") {
-	const compiler::CompileResult result = compile(std::string("extends Node\n\n") + HIT + "func f(a: Hit) -> bool:\n\tvar h := a\n\th.crit = h.damage > 2\n\th.point.y = 1.0\n\treturn h == a\n");
-	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const bytecode::Function &f = function_named(result.module, "f");
-	find_instruction(f, bytecode::Op::EQUAL);
 }

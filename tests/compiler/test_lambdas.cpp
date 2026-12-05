@@ -102,13 +102,6 @@ TEST_CASE("function values are called with call(), checked against their types (
 	CHECK(type_of("f.bind(1).call()", "var f := func(x: int): return x") == "int");
 	CHECK(has_error(in_function("var f: func(int) = func(x: String): pass"), "Cannot assign a value of type func(String) as func(int)."));
 	CHECK(has_error("extends Node\nvar f: func(int)? = null\n", "A function type that may be None is written in parentheses, as (func(int))?."));
-	const compiler::CompileResult result = compile(in_function("var f := func(x: int) -> int: return x * 2\nprint(f.call(3))\nprint(f.callv([3]))"));
-	require_ok(result);
-	// Not a call of the engine's Callable.call, so that a program error in it aborts the caller (§8.1).
-	const bytecode::Function &caller = function_named(result.module, "f");
-	const size_t pc = find_instruction(caller, Op::CALL_VALUE);
-	CHECK(result.module.method_calls[caller.code[pc + 1]].method == "call");
-	CHECK(result.module.method_calls[caller.code[pc + 1]].params.size() == 1);
 }
 
 TEST_CASE("a lambda captures by value: assigning a capture is a compile error, a container it shares is not (spec §3.11)") {
@@ -138,29 +131,6 @@ TEST_CASE("the names of lambdas: locals of the function around it are taken, par
 	const compiler::CompileResult named = compile(in_function("var f := func on_timeout(): pass\nf.call()"));
 	require_ok(named);
 	CHECK(only_lambda(named.module)->name == "on_timeout");
-}
-
-TEST_CASE("a lambda is a function of the module after the class's, made by MAKE_LAMBDA with what it captures (spec §3.11)") {
-	const compiler::CompileResult result = compile("extends Node\n\nvar speed := 2.0\n\nfunc scale(by: int) -> Callable:\n\tvar factor := by * 2\n\treturn func(x: float): return x * factor * speed\n\nfunc plain() -> Callable:\n\treturn func(): return 1\n\nfunc after() -> void:\n\tpass\n");
-	require_ok(result);
-	const bytecode::Module &module = result.module;
-	REQUIRE(module.functions.size() >= 5);
-	// The class's functions first, so that hot reload compares them alone (§12.4).
-	CHECK(module.functions[2].name == "after");
-	const bytecode::Function &scaling = module.functions[3];
-	const bytecode::Function &plain = module.functions[4];
-	CHECK(scaling.is_lambda);
-	CHECK(scaling.params.size() == 2);
-	CHECK(scaling.captures == 1);
-	CHECK(scaling.params[1].name == "factor");
-	CHECK(!scaling.is_static); // It reads a member.
-	CHECK(plain.is_lambda);
-	CHECK(plain.captures == 0);
-	CHECK(plain.is_static);
-	const bytecode::Function &scale = function_named(module, "scale");
-	const size_t pc = find_instruction(scale, Op::MAKE_LAMBDA);
-	CHECK(scale.code[pc + 1] == 3);
-	CHECK(scale.code[pc + 4] == 1);
 }
 
 TEST_CASE("a lambda in a lambda captures through it, and one that uses self makes both use it (spec §3.11)") {

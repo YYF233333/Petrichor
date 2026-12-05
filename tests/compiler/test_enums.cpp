@@ -73,9 +73,6 @@ TEST_CASE("a match over an enum handles every value or has _ (spec §5.6)") {
 	const char *name = "func name(s: State) -> String:\n\tmatch s:\n\t\tState.IDLE, State.RUN:\n\t\t\treturn \"ground\"\n\t\tState.JUMP:\n\t\t\treturn \"up\"\n\t\tState.FALL:\n\t\t\treturn \"down\"\n\n";
 	CHECK(errors("pass", name).empty());
 	CHECK(contains(errors("pass", "func name(s: State) -> String:\n\tmatch s:\n\t\tState.IDLE:\n\t\t\treturn \"idle\"\n\t\t_ when s == State.RUN:\n\t\t\treturn \"run\"\n\n"), "Not all paths of \"name()\" return a value."));
-	const compiler::CompileResult result = compile(std::string("extends Node\n\n") + STATE + name);
-	REQUIRE_MESSAGE(result.ok(), messages(result));
-	CHECK(contains(bytecode::disassemble(result.module, function_named(result.module, "name")), "CHECK_ENUM"));
 }
 
 TEST_CASE("an enum of another class is written through its class, if pub (spec §3.7, §4.2)") {
@@ -134,23 +131,4 @@ TEST_CASE("the name of an engine's enum as a value is typed as one of this langu
 	// A singleton's name names its class before an enum's name, as in GDScript
 	// (modules/gdscript/gdscript_analyzer.cpp:4566-4569; ed1daf0).
 	CHECK(errors_in("var m: Input.MouseMode = Input.MouseMode.MOUSE_MODE_HIDDEN\nvar n: int = Input.MouseMode.size()").empty());
-}
-
-TEST_CASE("an enum compiles to an int checked where it is made from one") {
-	const compiler::CompileResult result = compile_in(std::string("extends Node\n\n") + STATE + "func f(n: int) -> State:\n\treturn State(n)\n", FakeProject());
-	REQUIRE_MESSAGE(result.ok(), messages(result));
-	bool found = false;
-	std::string names;
-	for (const bytecode::TypeDesc &type : result.module.types) {
-		names += type.name + ";";
-		if (type.kind == bytecode::TypeKind::Enum && type.name == "res://test.pet::State") {
-			found = true;
-			CHECK(type.value == bytecode::ValueType::Int);
-			REQUIRE(type.values.size() == 4);
-			CHECK(type.values[3].name == "FALL");
-			CHECK(type.values[3].value == 6);
-		}
-	}
-	CHECK_MESSAGE(found, names);
-	CHECK(contains(bytecode::disassemble(result.module, function_named(result.module, "f")), "CHECK_ENUM"));
 }

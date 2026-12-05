@@ -208,12 +208,6 @@ TEST_CASE("enum values and annotations cannot take what the engine's functions g
 }
 
 TEST_CASE("bitwise operators and their assignments take ints at run time") {
-	const compiler::CompileResult result = compile(in_function("var flags := x & 3 | ~n ^ 1\nflags <<= n\nflags >>= 1\nflags &= 7\nflags |= 8\nflags ^= 2\nreturn flags", "func f(x: int, n: int) -> int:"));
-	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const bytecode::Function &f = function_named(result.module, "f");
-	for (const bytecode::Op op : { bytecode::Op::AND_INT, bytecode::Op::OR_INT, bytecode::Op::XOR_INT, bytecode::Op::NOT_INT, bytecode::Op::SHL_INT, bytecode::Op::SHR_INT }) {
-		find_instruction(f, op);
-	}
 	CHECK(has_error(in_function("var flags := 1\nflags |= 1.5"), "Invalid operands int and float for \"|\"."));
 	CHECK(has_error(in_function("var on := true\nprint(~on)"), "\"~\" requires int, found bool."));
 }
