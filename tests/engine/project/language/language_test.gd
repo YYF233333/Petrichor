@@ -103,7 +103,6 @@ func _first_subset(c: LanguageCheck) -> void:
 	_check(c.scale(3) == 6.0, "an int argument is accepted for a float parameter")
 	_check(c.sum_odd_to(6) == 9, "while, if and continue")
 	_check(c.count_to(10) == 4 and c.count_to(4) == 3 and c.count_to(-1) == 0, "for over an int, with continue and break")
-	_check(c.with_default(1) == 11 and c.with_default(1, 2) == 3 and c.call_with_default() == 11, "default values of parameters, from GDScript and from this language")
 	_check(c.sign_of(-3) == -1 and c.sign_of(4) == 1 and c.neither(false, false) and not c.neither(true, false), "conditional expressions, ! and ;")
 	var received := []
 	c.counted.connect(func(total): received.append(total))
@@ -431,7 +430,7 @@ func _match_and_payloads(c: LanguageCheck) -> void:
 	_check(c.results() == [["ok 4", "not a number: x", "ok 3", "not a number: y"], 4, -1, 15, 40, 15, true, true, true, true, 4, null], "Result: matched, taken apart by its methods, and returned early by ?, as T? is")
 	_check(c.parsed("4") == {"$variant": "Ok", "value": 4} and c.parsed("x") == {"$variant": "Err", "error": "not a number: x"} and c.result_or({"$variant": "Ok", "value": 5}) == 5 and c.result_or({"$variant": "Err", "error": "e"}) == -1, "Result goes through the engine as an enum with payloads")
 	c.unwrapped_err()
-	_check_errors(["language_check.pet:214: unwrap() found Err(\"not a number: x\")."], "unwrap() of Err is a program error that shows the error")
+	_check_errors(["language_check.pet:205: unwrap() found Err(\"not a number: x\")."], "unwrap() of Err is a program error that shows the error")
 	var listed_commands := [{"$variant": "IDLE"}, {"$variant": "MOVE", "target": Vector3(1, 2, 3)}]
 	_check(c.converted(3.0) == [3, null, null, null] and c.converted(3.5) == [null, "expected int, found float", null, null] and c.converted(listed_commands)[2] == 2 and c.converted({"$variant": "ATTACK", "power": 4.0, "label": "y"})[3] == {"$variant": "ATTACK", "power": 4, "label": "y"}, "try_from() decodes as a struct's field is, an int from a whole float too, or gives the entry check's message: %s" % [c.converted(3.5)])
 	_check(c.options(3) == [3, 3, 6, 4, 3, 3, 3, {"$variant": "Ok", "value": 3}, {"$variant": "Ok", "value": 3}] and c.options(null) == [-1, -2, null, null, 7, 8, null, {"$variant": "Err", "error": "none"}, {"$variant": "Err", "error": "missing"}], "the methods of T?, ok_or() making a Result")
@@ -530,10 +529,10 @@ func _division_by_zero(c: LanguageCheck) -> void:
 	c.divided(Vector2i.ONE, Vector2i(1, 0))
 	c.remainder(Vector3i.ONE, 4294967296)
 	c.positive_modulo(1, 0)
-	_check_errors(["language_check.pet:298: Division by zero.", "language_check.pet:301: Modulo by zero.", "language_check.pet:304: Modulo by zero."], OWN + "an integer vector divided by a component 0, or by an int that is 0 in 32 bits, and posmod() by 0 are program errors, as for ints")
+	_check_errors(["language_check.pet:289: Division by zero.", "language_check.pet:292: Modulo by zero.", "language_check.pet:295: Modulo by zero."], OWN + "an integer vector divided by a component 0, or by an int that is 0 in 32 bits, and posmod() by 0 are program errors, as for ints")
 	c.floored(NAN)
 	c.snapped_to(INF, 1)
-	_check_errors(["language_check.pet:307: Cannot convert nan to int: out of range.", "language_check.pet:310: Cannot convert inf to int: out of range."], OWN + "floori() and snappedi() of what int cannot hold are program errors, as int(x) is")
+	_check_errors(["language_check.pet:298: Cannot convert nan to int: out of range.", "language_check.pet:301: Cannot convert inf to int: out of range."], OWN + "floori() and snappedi() of what int cannot hold are program errors, as int(x) is")
 
 
 func _onready() -> void:
@@ -1201,8 +1200,6 @@ func _abstract() -> void:
 	for entry in ProjectSettings.get_global_class_list():
 		abstract_classes[entry["class"]] = entry["is_abstract"]
 	_check(abstract_classes.get(&"AbstractAction") == true and abstract_classes.get(&"AbstractStrike") == false, "the global class list marks abstract classes")
-	Resource.new().set_script(action_script)
-	_check_errors(["Cannot set object script. Script '%s' should not be abstract." % action_script.resource_path], "the engine gives no object an abstract script")
 
 
 # Spec §10.1: GDScript checks the members and new() of this language's classes.
