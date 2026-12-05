@@ -189,24 +189,21 @@ ConstPtr fold_int_binary(Expr &r_expr, int64_t p_a, int64_t p_b) {
 		case TokenKind::Star:
 			return int_value(wrapping(uint64_t(p_a) * uint64_t(p_b)));
 		case TokenKind::Slash:
-		case TokenKind::Percent:
-			if (p_b == 0) {
+		case TokenKind::Percent: {
+			int64_t result = 0;
+			if (!bytecode::int_divide(p_a, p_b, r_expr.op == TokenKind::Percent, result)) {
 				return fail(r_expr, r_expr.op == TokenKind::Slash ? "Division by zero." : "Modulo by zero.");
 			}
-			// The minimum int divided by -1 wraps, as at run time.
-			if (p_b == -1) {
-				return int_value(r_expr.op == TokenKind::Slash ? wrapping(0ull - uint64_t(p_a)) : 0);
-			}
-			return int_value(r_expr.op == TokenKind::Slash ? p_a / p_b : p_a % p_b);
+			return int_value(result);
+		}
 		case TokenKind::ShiftLeft:
-		case TokenKind::ShiftRight:
-			if (p_a < 0 || p_b < 0) {
-				return fail(r_expr, "A shift takes operands that are not negative.");
+		case TokenKind::ShiftRight: {
+			int64_t result = 0;
+			if (!bytecode::int_shift(p_a, p_b, r_expr.op == TokenKind::ShiftLeft, result)) {
+				return fail(r_expr, p_a < 0 || p_b < 0 ? "A shift takes operands that are not negative." : "A shift by 64 or more bits is undefined.");
 			}
-			if (p_b >= 64) {
-				return fail(r_expr, "A shift by 64 or more bits is undefined.");
-			}
-			return int_value(r_expr.op == TokenKind::ShiftLeft ? wrapping(uint64_t(p_a) << p_b) : p_a >> p_b);
+			return int_value(result);
+		}
 		case TokenKind::StarStar: {
 			int64_t result = 0;
 			if (!bytecode::int_power(p_a, p_b, result)) {

@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace petrichor::bytecode {
 
@@ -307,6 +308,34 @@ inline bool int_power(int64_t p_base, int64_t p_exponent, int64_t &r_result) {
 		base *= base;
 	}
 	r_result = int64_t(result);
+	return true;
+}
+
+// `/` and `%` of ints (spec §5.1), as the compiler folds them and the virtual
+// machine computes them, for an int and for each component of an integer
+// vector: truncated toward zero, the minimum divided by -1 wrapping instead of
+// trapping. False for a divisor 0.
+template <typename T>
+inline bool int_divide(T p_a, T p_b, bool p_modulo, T &r_result) {
+	if (p_b == 0) {
+		return false;
+	}
+	if (p_b == -1) {
+		r_result = p_modulo ? 0 : T(std::make_unsigned_t<T>(0) - std::make_unsigned_t<T>(p_a));
+	} else {
+		r_result = p_modulo ? p_a % p_b : p_a / p_b;
+	}
+	return true;
+}
+
+// `<<` and `>>` of two ints (spec §5.1), as the compiler folds them and the
+// virtual machine computes them. False for a negative operand or a shift by
+// 64 or more bits.
+inline bool int_shift(int64_t p_a, int64_t p_b, bool p_left, int64_t &r_result) {
+	if (p_a < 0 || uint64_t(p_b) >= 64) {
+		return false;
+	}
+	r_result = p_left ? int64_t(uint64_t(p_a) << p_b) : p_a >> p_b;
 	return true;
 }
 

@@ -2592,13 +2592,8 @@ class Execution {
 		int32_t result[4];
 		for (int c = 0; c < count; c++) {
 			const int32_t divisor = call.right == ValueType::Int ? int32_t(*reinterpret_cast<const int64_t *>(right)) : reinterpret_cast<const int32_t *>(right)[c];
-			if (divisor == 0) {
+			if (!bytecode::int_divide(left[c], divisor, !divide, result[c])) {
 				return fail_cstr(p_fn, p_line, divide ? "Division by zero." : "Modulo by zero.");
-			}
-			if (divisor == -1) {
-				result[c] = divide ? int32_t(0u - uint32_t(left[c])) : 0;
-			} else {
-				result[c] = divide ? left[c] / divisor : left[c] % divisor;
 			}
 		}
 		std::memcpy(p_frame + p_op[2], result, count * sizeof(int32_t));
@@ -2935,17 +2930,9 @@ public:
 					NEXT(MUL_INT);
 				case Op::DIV_INT:
 				case Op::MOD_INT: {
-					const int64_t a = I64(code[pc + 2]);
-					const int64_t b = I64(code[pc + 3]);
-					const bool div = Op(code[pc]) == Op::DIV_INT;
-					if (b == 0) {
-						return fail_cstr(fn, record.line, div ? "Division by zero." : "Modulo by zero.");
-					}
-					// The minimum int divided by -1 wraps instead of trapping.
-					if (b == -1) {
-						I64(code[pc + 1]) = div ? int64_t(0ull - uint64_t(a)) : 0;
-					} else {
-						I64(code[pc + 1]) = div ? a / b : a % b;
+					const bool modulo = Op(code[pc]) == Op::MOD_INT;
+					if (!bytecode::int_divide(I64(code[pc + 2]), I64(code[pc + 3]), modulo, I64(code[pc + 1]))) {
+						return fail_cstr(fn, record.line, modulo ? "Modulo by zero." : "Division by zero.");
 					}
 					NEXT(DIV_INT);
 				}
@@ -2972,13 +2959,10 @@ public:
 					NEXT(NOT_INT);
 				case Op::SHL_INT:
 				case Op::SHR_INT: {
-					const int64_t a = I64(code[pc + 2]);
-					const int64_t b = I64(code[pc + 3]);
 					const bool left = Op(code[pc]) == Op::SHL_INT;
-					if (a < 0 || uint64_t(b) >= 64) {
-						return fail_shift(fn, record.line, a, b, left);
+					if (!bytecode::int_shift(I64(code[pc + 2]), I64(code[pc + 3]), left, I64(code[pc + 1]))) {
+						return fail_shift(fn, record.line, I64(code[pc + 2]), I64(code[pc + 3]), left);
 					}
-					I64(code[pc + 1]) = left ? int64_t(uint64_t(a) << b) : a >> b;
 					NEXT(SHL_INT);
 				}
 				case Op::POW_INT:
