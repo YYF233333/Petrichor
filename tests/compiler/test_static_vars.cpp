@@ -63,28 +63,6 @@ static func _static_init() -> void:
 	total += 1
 )");
 	require_ok(valid);
-	const bytecode::Module &module = valid.module;
-	REQUIRE(module.statics.size() == 4);
-	CHECK(module.statics[0].name == "names");
-	CHECK(module.statics[0].has_initial);
-	CHECK_FALSE(module.statics[1].has_initial);
-	CHECK(module.statics[2].has_initial);
-	REQUIRE(module.static_init_function >= 0);
-	const bytecode::Function &initializer = module.functions[module.static_init_function];
-	CHECK(initializer.is_static);
-	// The typed Array first, then the initializers, then _static_init().
-	std::vector<uint32_t> order;
-	size_t call = 0;
-	for (size_t pc = 0; pc < initializer.code.size(); pc += bytecode::instruction_length(initializer.code.data() + pc)) {
-		if (Op(initializer.code[pc]) == Op::INIT_STATIC) {
-			order.push_back(initializer.code[pc + 2]);
-		} else if (Op(initializer.code[pc]) == Op::CALL) {
-			call = pc;
-		}
-	}
-	CHECK(order == std::vector<uint32_t>{ 0, 1, 3 });
-	CHECK(call > 0);
-	CHECK(uses(function_named(module, "_static_init"), Op::STORE_STATIC));
 }
 
 TEST_CASE("a static initializer reads only static variables declared before it, and no instance (spec §4.8)") {

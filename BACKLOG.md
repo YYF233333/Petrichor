@@ -10,18 +10,11 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 ## Next release
 
-0.4, due 2026-12-27 (architecture §5, step 12), in order:
+0.5, at the end of the week Godot 4.8 comes out (architecture §5, step 12), in order:
 
-- Exported games on Android, iOS and Web (architecture §6.3). They run in CI on the Web (4.4 to 4.7) and on Android emulators (4.7 on x86_64 and x86, 4.4 on x86_64), with the language scene for the 32-bit layouts; iOS is only built for the simulator. Left:
-  - the release's user guide names Android 7.0 (API 24) as the least, also with 4.4, whose templates take 5.0 (architecture §6.3);
-  - arm32 has not run, as CI has no ARM emulator;
-  - iOS in the simulator. 4.7.2's simulator `libgodot.a` has no `_main` for arm64 under Xcode 16.4, so the build is x86_64, which runs only under Rosetta;
-  - `playwright install --with-deps` once hung for over 6 minutes in CI (run 47153738742);
-  - the addon's deepest path, in the iOS xcframework, is 125 characters, so unpacked deep on Windows it passes the 260 of `MAX_PATH`.
-- Mods end to end, as an internal feature that users are not told of: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1).
+- Follow Godot 4.8's release at once, as the 0.1 release notes promise: move the engine facts to its commit with `tools/update_engine_facts.py` and re-read the facts it lists, 111 of 265 against master at 10-19. The 196 engine citations of `docs/architecture.md`, checked against the same commit, lie outside the tool's table and move by hand. The methods and constructors that `runs_code()` (`src/bytecode/module.cpp`) lists as running no script are read again too. CI runs the suites on rc1 since `be35306`, and they pass. The facts can be read against rc2 first, which leaves the release day only the changes since rc2.
 - The bytecode's groundwork, so that the interpreter and native code both get it (architecture §2.2). Times are release exports' net ns per operation against GDScript, measured on 2026-12-05. In order:
-  - places for a plain member of another object of this language, as a root and projections. Members of self, their struct fields and the class's own static variables are places already, where the effects in `src/bytecode/opcodes.h` show that a copy would show nothing different;
-  - names between classes linked once per call site and again after a hot reload. Now they are looked up at every run:
+  - names between classes linked once per call site and again after a hot reload. A place of another object's member keeps its link in the function's table of them (`OtherMember` in `src/bytecode/module.h`). Now they are looked up at every run:
     - methods and members of other objects: an `int` member read costs 35.8 against 14.3;
     - static methods, whose script ResourceLoader loads at every call: 1,388.6 against 33.2. So is the script `Class.new()` sets;
     - static variables of another class, found by index and type only, so two of one type swapped in a separately compiled module are read wrongly (architecture §6.1 asks for path and name);
@@ -29,19 +22,34 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - engine singletons and autoloads: GET_SINGLETON looks the name up and GET_AUTOLOAD calls `get_node_or_null`;
   - dead temporaries destroyed and zeroed. Now CLEAR builds an empty Array or Dictionary on the heap for each one;
   - the causes found first of `Piece.new()` (3,237 against 386), untyped Dictionary reads (148.2 against 23.6) and the `await` of a coroutine that finishes at once (373.4 against 48.4);
-  - `benchmarks/` gains script objects, object arrays, member containers, dictionaries, strings, type tests and `Array[struct]`, and measures exported games.
-- A native code probe right after the groundwork. One complete AOT path from the same bytecode, for an integer loop and a particle loop. Check its results, error lines, call stack, fallback to the interpreter and speed. When and how native code is generated and delivered follows from it (architecture §7).
-  - It reads only engine layouts that have not moved from 4.0 to 4.7.2 and master, as the engine's C# glue mirrors them: a Variant's type, payload and object pair, and a Vector's data pointer. A loop over an Array or a packed array may then take its length and first element once. CowData's header moved in 4.3 and 4.6, and Object's fields in most releases. Dictionary lookup, ObjectDB and reference counting are protocols as well as layouts, so they stay with the engine. Check what is read when the library loads.
-    - Before 4.5, the engine hands out a read-only Array's elements through a stand-in, not their address (`core/variant/array.cpp`, commit `883ca56517`).
-- The headless service that stays between commands (Editor), after a probe of what the analysis lacks without `-e`.
+  - `benchmarks/` gains script objects, object arrays, dictionaries, strings, type tests and `Array[struct]`, and measures exported games. Member containers, of self and of another object, are in.
 - `@tool` as spec §12.6 settles it, and the migration takes `@tool` files and their trees (architecture §6.6's exclusion goes).
   - Gather into one check the about ten branches on `Engine::is_editor_hint()` that mean no code runs in the editor.
   - `PetScript::set_image` swaps every instance's image without comparing declarations. A structural change must turn the instances into placeholders instead, or a changed layout corrupts memory.
   - On a placeholder the runtime now says "The receiver is not a Petrichor instance." (`src/runtime/vm.cpp:1403, 1807`). The error must name the script and say it lacks `@tool`.
 
+## Later releases
+
+By release, as architecture §5 (step 12) themes them; each takes what the one before leaves.
+
+- 0.6:
+  - A native code probe right after the groundwork. One complete AOT path from the same bytecode, for an integer loop and a particle loop. Check its results, error lines, call stack, fallback to the interpreter and speed. When and how native code is generated and delivered follows from it (architecture §7).
+    - It reads only engine layouts that have not moved from 4.0 to 4.7.2 and master, as the engine's C# glue mirrors them: a Variant's type, payload and object pair, and a Vector's data pointer. A loop over an Array or a packed array may then take its length and first element once. CowData's header moved in 4.3 and 4.6, and Object's fields in most releases. Dictionary lookup, ObjectDB and reference counting are protocols as well as layouts, so they stay with the engine. Check what is read when the library loads.
+    - Before 4.5, the engine hands out a read-only Array's elements through a stand-in, not their address (`core/variant/array.cpp`, commit `883ca56517`).
+  - The headless service that stays between commands (Editor), after a probe of what the analysis lacks without `-e`.
+  - Mods end to end, as an internal feature that users are not told of: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1). With it, the decisions of the bytecode format (Runtime).
+  - Exported games on Android, iOS and Web (architecture §6.3) run in CI on the Web (4.4 to 4.7) and on Android emulators (4.7 on x86_64 and x86, 4.4 on x86_64), with the language scene for the 32-bit layouts. Left:
+    - arm32 has not run, as CI has no ARM emulator;
+    - iOS in the simulator. 4.7.2's simulator `libgodot.a` has no `_main` for arm64 under Xcode 16.4, so the build is x86_64, which runs only under Rosetta;
+    - `playwright install --with-deps` once hung for over 6 minutes in CI (run 47153738742);
+    - the addon's deepest path, in the iOS xcframework, is 125 characters, so unpacked deep on Windows it passes the 260 of `MAX_PATH`.
+- 0.7, the semantics that would change what legal code means: the open questions marked "Before 0.9"; checks that refuse legal code, such as narrowing after branches meet (Language); the defects of Runtime.
+- 0.8, the tools the spec names: its warnings and hints, with the IR's liveness (Editor, Performance); the debugger's gaps; function times in the profiler; diagnostics that serve programs. Also the editor's gaps, such as the panel of errors and the inspector of exported structs. The project then stays at 0.8 for outside projects.
+- 0.8.x, while it stays: user-defined generics (Open questions); when and how native code is generated and delivered; the agent evaluation; what promotion needs (architecture §5, step 13); performance; and the migration tool by outside reports.
+
 ## Language
 
-- After 0.3.1's migration batches, in 0.4 if there is room: a node whose engine class is more derived than its script's native base is typed as both. The engine attaches such a script to any node of a derived class (`modules/gdscript/gdscript.cpp:415-419`, `ed1daf0`). Agreed with the owner on 11-29; the spec is written when the implementer starts.
+- After 0.3.1's migration batches, in 0.5 if there is room: a node whose engine class is more derived than its script's native base is typed as both. The engine attaches such a script to any node of a derived class (`modules/gdscript/gdscript.cpp:415-419`, `ed1daf0`). Agreed with the owner on 11-29; the spec is written when the implementer starts.
   - It applies to the types the scenes give: `$X`, `%X`, literal `get_node` paths and stored values. `self` in the script stays the script's class, since the script may sit on other nodes.
   - Members of both are found, and the node fits places of either type. Scenes that give different engine classes give their common base, as now.
   - Corpus v2's games have 887 such nodes, with 545 scripts in 70 games. Most are `Control` scripts on containers (132 on `VBoxContainer` or `MarginContainer`), `Node` scripts on `Node2D` (92) and `CollisionObject3D` scripts on `Area3D` (56). Only about 20 errors come of it, as code seldom reads the engine class's members through them.
@@ -118,7 +126,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 - On Windows, `--petrichor-build` cannot copy the extension's library while an editor has the same project open. Each editor process loads a copy named `~<library>`, which the open editor holds (`platform/windows/os_windows.cpp:488-504`, `core/extension/gdextension_library_loader.cpp:196`, `ed1daf0`).
   - The build still runs and prints its result. The process then ends with 0xC0000005 instead of its own exit code (two headless editors, 11-19).
   - The same holds for any second editor process on the project, such as a language server started apart from the editor.
-- For 0.4: the headless service that stays between commands and yields to an editor opened later (architecture §6.5). On Windows such an editor lacks this language while the service runs, as above. Both processes also write the same `.godot/`. Without it each command opens the project again: 2.6 s for the generated project of 1000 scripts, about 7 s for tanks-of-freedom-ii (Performance).
+- For 0.6: the headless service that stays between commands and yields to an editor opened later (architecture §6.5). On Windows such an editor lacks this language while the service runs, as above. Both processes also write the same `.godot/`. Without it each command opens the project again: 2.6 s for the generated project of 1000 scripts, about 7 s for tanks-of-freedom-ii (Performance).
   - First a probe: what the analysis lacks in a process started without `-e`, which loads the library without the copy.
   - Two `pet` commands at once without a service each start a headless editor, and they share `pet.out` and `pet.log` (`run_headless` in `src/pet/pet.cpp`). The service should make the second wait for the first or use it.
 - Hover in the language server shows a `##` comment as written, its BBCode tags such as `[param amount]` included. GDScript's server turns them into Markdown (`modules/gdscript/language_server/godot_lsp.h:1919`, `ed1daf0`).
@@ -202,21 +210,17 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 ## Tests
 
 - Migrate one or two popular open-source games with the migration tool as real-code tests. Keep `thirdparty/ring` as a real-code test.
-  - Take games without `@tool` first. Until 0.4 a file with `@tool` and its inheritance tree stay GDScript (architecture §6.6).
+  - Take games without `@tool` first. Until 0.5 a file with `@tool` and its inheritance tree stay GDScript (architecture §6.6).
   - deck_builder_tutorial runs as the `deck` group, and the FPS kit and Ring as `fps` and `ring`, each the tool's output finished by hand. They are the games of 0.3. Next is tanks-of-freedom-ii, from 0.4 on and gating no release. Finishing it rewrites its `Dictionary` data layer to structs, a change of paradigm that the tool does not make: about 1,000 to 1,400 places are left at `4c34d25`. Until then the tool-migration survey measures what the tool leaves in it.
   - Such trees hold 44% of godot-open-rpg's scripts, and 6% of the scripts of corpus v1's games ([corpus-counts](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)).
-- Follow Godot 4.8's release at once, as the 0.1 release notes promise: move the engine facts to its commit with `tools/update_engine_facts.py` and re-read the facts it lists, 111 of 265 against master at 10-19. The 196 engine citations of `docs/architecture.md`, checked against the same commit, lie outside the tool's table and move by hand. The methods and constructors that `runs_code()` (`src/bytecode/module.cpp`) lists as running no script are read again too. CI runs the suites on rc1 since `be35306`, and they pass.
 - The compiler tests run with 4.7's tables alone. With 4.6's, `INT64_MIN` changes 1 assertion. With 4.5's, the error for `@export_multiline`'s arguments also stops one case. With 4.4's, the errors for exports of a Variant or a T? and the lack of `duplicate_deep` also change 20 assertions, and stop a second case.
 - No engine test saves open scenes first before 4.7. The editor checks there leave out the refactorings and quick fixes, which close and save tabs through 4.7's interfaces (`NEEDS` in `tests/engine/run.py`).
 - The `reverse` group of the language tests asks the converter itself which scripts it converts, then converts those (`tests/engine/run.py`). A script that it newly refuses only leaves the set, and the group passes. The three games guard real code, as each must convert with nothing left out. Give the group its expected refusals, or the number converted, 47 at `fd60f9a`.
 - The `lsp` group on Windows once timed out (run 46155562473, first attempt): its helper `tests/engine/lsp/addons/lsp_hold/plugin.gd` read `res://probe` as empty, though `hold()` replaces the file whole, and loaded `res://`. A rerun passed. The log shows no failed open, so the cause is unknown.
 - Android acceptance on API 29 x86 hangs after its tests pass. In runs 47510555403 and 47515418519 (12-05) the script prints `0 failure(s)`, then the emulator action's "Terminate Emulator" waits until the job's 45 minutes run out, and the run shows as cancelled. Earlier runs ended normally.
 - The language group's sections cannot run alone, as an editor check can (architecture §3). They share the objects that `language_test.gd` makes in `_ready()`, and the errors a skipped section expects would fall to the next. Each section needs objects of its own first.
-- Remove what the test audit of 12-06 found against AGENTS.md's rule for keeping a test: 138 candidates, about 1,220 lines of 1,489 cases. Most are lines of compiler tests that assert an instruction, an operand or a module table rather than a rule. Each goes once the test that still covers it is named: one listed as a duplicate in `test_references.cpp` was covered only in part.
-  - The tests grew from 1 line per 2.42 of `src/` (11-05) to 1 per 1.83 (12-05), but deck and Ring took 6.8k of the last 12.2k lines. Without them the ratio stays near 1:2.3, and the growth mostly guards rules.
-- Fuzz the compiler (owner, 12-06). `compiler_tests`, built with `sanitize=yes`, mutates the `.pet` sources of the tests and of deck, Ring and the FPS kit, as by dropping an argument or swapping tokens. The compiler must not crash, and its output must verify.
-  - Of the 58 crashes, memory faults and broken type guarantees fixed so far, this would have found 3 for certain and 6 more possibly. Reviews found 25, and no sanitizer or fuzzer found any. The line truncation of architecture §3 reached none.
-  - Generated programs that run wait for the native-code probe of 0.4, which needs them to compare the interpreter with native code. The same programs, run with an optimization such as places on and off, would have found places' defects at best possibly, and only by printing when objects are freed.
+- Remove what is left of the test audit of 12-06 (`local/work/2026-12-05/test-audit/candidates.tsv`, by its numbers). Of 138 candidates, 51 went once the test that still covers each was named. Of the 85 left, about 50 wait to be checked one by one: compiler cases, steps of `run.py`, checks of the editor plugin and language checks, whose line numbers in the expected errors move with them. The other 35 stay, as no other test covers what they guard.
+- Windows builds no sanitized compiler tests, so mutants crash there without a report and ASan runs on Linux in CI alone. scoop's LLVM lacks the sanitizer runtimes, and SConstruct puts `-fsanitize` into LINKFLAGS, which `link.exe` refuses under `/WX` (LNK4044).
 - `benchmarks/large.py` holds only the three counts under their budgets. A scan that misses files lowers them, and the run passes and asks for a lower budget. It should also match the summary line's 1000 scripts and 300 scenes, with the pattern `benchmarks/run.py` has.
 - `cancel()` on a task that has ended (spec §9.3). No test runs it.
 - On macOS, the README's quarantine step has never run. The x86_64 half of the libraries runs only under Rosetta, on Godot 4.8, and only the `game` and `language` groups: all of them took ten minutes of CI's fifteen.

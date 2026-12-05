@@ -1368,7 +1368,8 @@ void Checker::check_named_fields(Expr &r_expr, const std::vector<VarDecl> &p_fie
 	for (size_t i = 0; i < r_expr.args.size(); i++) {
 		Expr &arg = *r_expr.args[i];
 		const std::string name = i < r_expr.arg_names.size() ? r_expr.arg_names[i] : std::string();
-		const auto field = std::find_if(p_fields.begin(), p_fields.end(), [&](const VarDecl &p_field) { return p_field.name == name; });
+		// Not a field whose name a syntax error left empty.
+		const auto field = name.empty() ? p_fields.end() : std::find_if(p_fields.begin(), p_fields.end(), [&](const VarDecl &p_field) { return p_field.name == name; });
 		if (field == p_fields.end()) {
 			check_value(arg);
 			error(arg.range, name.empty() ? "A " + p_kind + " takes its fields by name, as in " + p_written + "(" + (p_fields.empty() ? std::string() : p_fields[0].name + " = ...") + ")." : missing(p_written + " has no field \"" + name + "\".", p_script));

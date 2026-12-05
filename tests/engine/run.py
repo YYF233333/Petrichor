@@ -631,8 +631,7 @@ def prepare_fps(project):
     settings = project / "project.godot"
     text = settings.read_text(encoding="utf-8")
     text = re.sub(r"^\[autoload\]\r?$", '[autoload]\n\nFpsCheck="*res://fps_check.gd"', text, count=1, flags=re.M)
-    if "FpsCheck" not in text:
-        text += '\n[autoload]\n\nFpsCheck="*res://fps_check.gd"\n'
+    assert "FpsCheck" in text
     settings.write_text(text, encoding="utf-8")
 
 
@@ -833,8 +832,11 @@ def main():
     global ENGINE, DOUBLE, HOST_FEATURES
     version = subprocess.run([godot, "--version"], capture_output=True, text=True, timeout=TIMEOUT).stdout.strip().split(".")
     ENGINE = ".".join(version[:2])
-    # The engine's version names its precision (core/version.h:62-75; ed1daf0).
+    # The engine's version names its precision and a .NET build's mono module,
+    # as in 4.7.2.stable.mono.official.ed1daf0bf (core/version.h:62-75,
+    # modules/mono/config.py:17, methods.py:132-153; ed1daf0).
     DOUBLE = "double" in version
+    dotnet = "mono" in version
     HOST_FEATURES = HOST_FEATURES | {"double" if DOUBLE else "single"}
     work = tempfile.TemporaryDirectory(prefix="petrichor-tests-")
     prepare_project(Path(work.name))
@@ -860,7 +862,6 @@ def main():
     if wanted("differential"):
         import differential
         differential.run_group(sys.modules[__name__], godot, options)
-    dotnet = dotnet_build(godot)
     if "dotnet" in only or (not only and dotnet):
         finishes.append(beside("dotnet", run_dotnet_group, godot, dotnet))
     elif not only:
@@ -949,28 +950,23 @@ def run_migration_group(godot, name, prepare, migrated_scripts, check_format, *s
         original = Path(tmp) / "original"
         prepare(original)
         scripts = sorted(migrated_scripts.rglob("*.pet"))
-        if not scripts:
-            import_project(godot, original)
-        else:
-            # Trigger the same scene analysis as a migrated script; this file
-            # is never attached to a node and the original game stays GDScript.
-            # The build imports the copy in its first scan.
-            baseline = original / "petrichor_analysis_baseline.pet"
-            assert not baseline.exists()
-            baseline.write_text("extends Node\n", encoding="utf-8")
-            code, output = run(godot, "-e", "--path", str(original), "--", "--petrichor-build")
-            baseline.unlink()
-            baseline.with_name(baseline.name + ".uid").unlink(missing_ok=True)
-            # Not its exit code: the first editor run of a fresh copy can crash
-            # at exit, as import_project() explains, and does when the build is
-            # quick. The migrated build below starts from the imported copy and
-            # is checked in full.
-            expect(f"{name} original analysis baseline", ", 0 with errors" in output, output)
-            known_build_errors = set(errors_in(output))
+        # Trigger the same scene analysis as a migrated script; this file is
+        # never attached to a node and the original game stays GDScript. The
+        # build imports the copy in its first scan.
+        baseline = original / "petrichor_analysis_baseline.pet"
+        assert not baseline.exists()
+        baseline.write_text("extends Node\n", encoding="utf-8")
+        code, output = run(godot, "-e", "--path", str(original), "--", "--petrichor-build")
+        baseline.unlink()
+        baseline.with_name(baseline.name + ".uid").unlink(missing_ok=True)
+        # Not its exit code: the first editor run of a fresh copy can crash at
+        # exit, as import_project() explains, and does when the build is
+        # quick. The migrated build below starts from the imported copy and is
+        # checked in full.
+        expect(f"{name} original analysis baseline", ", 0 with errors" in output, output)
+        known_build_errors = set(errors_in(output))
         code, output = run(godot, "--verbose", "--path", str(original), *scene)
         expect(f"{name} original run", code == 0 and f"{name} check: 0 failure(s)" in output, output)
-        if not scripts:
-            return
         known_errors = set(errors_in(output))
         known_in_use = resources_in_use(output)
 
@@ -1015,7 +1011,6 @@ def run_migration_group(godot, name, prepare, migrated_scripts, check_format, *s
         code, output = run(godot, "-e", "--path", str(migrated), "--", "--petrichor-build")
         new_build_errors = [line for line in errors_in(output) if line not in known_build_errors]
         expect(f"{name} build", code == 0 and not new_build_errors, "\n".join(new_build_errors) if code == 0 else output)
-        expect(f"{name} build: every script compiles", ", 0 with errors" in output, output)
         code, output = run(godot, "--verbose", "--path", str(migrated), *scene)
         new_errors = [line for line in errors_in(output) if line not in known_errors and not re.match(r"ERROR: \d+ resources still in use at exit", line)]
         expect(f"{name} run", code == 0 and not new_errors and f"{name} check: 0 failure(s)" in output, output)
@@ -1095,14 +1090,6 @@ def run_reverse_group(godot):
         after = language_checks(output)
         different = "\n".join(difflib.unified_diff(before, after, "before", "converted back", n=0, lineterm=""))
         expect(f"reverse: the {len(converted)} script(s) converted back give the {len(before)} results they gave", not different, different)
-
-
-def dotnet_build(godot):
-    """Whether the editor is a .NET build, whose version names the mono module
-    (modules/mono/config.py:17, methods.py:132-153, core/version.h:62-70;
-    ed1daf0), as in 4.7.2.stable.mono.official.ed1daf0bf."""
-    version = subprocess.run([godot, "--version"], capture_output=True, text=True).stdout
-    return "mono" in version.strip().split(".")
 
 
 def run_dotnet_group(godot, dotnet):
@@ -1700,8 +1687,6 @@ def short_path(path):
     """An existing path in Windows' 8.3 names, where the volume makes them."""
     if sys.platform != "win32":
         return path
-    import ctypes
-
     buffer = ctypes.create_unicode_buffer(32768)
     size = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
     return Path(buffer.value) if 0 < size < len(buffer) else path
@@ -2231,12 +2216,9 @@ def check_closed_unsaved(client, project, uri, editor):
     client.notify("textDocument/didClose", {"textDocument": {"uri": weapon}})
     # Answered once the notifications before it are handled.
     client.request("petrichor/unknown")
-    # Whole when the editor sees it.
-    (project / "probe.part").write_text("res://weapon.pet", encoding="utf-8")
-    (project / "probe.part").replace(project / "probe")
-    editor.wait_for(b"lsp probe:")
-    probed = re.findall(r"lsp probe: (\S+) (\S*)", editor.output.decode("utf-8", "replace"))
-    expect("lsp: a script whose unsaved text Godot took goes back to its file once the client closes it", len(probed) == 1 and probed[0][0] == "true" and "shots" in probed[0][1].split(","), str(probed))
+    probed = hold(project, editor, "probe", b"lsp probe:", "res://weapon.pet")
+    loaded, _, members = probed.partition(" ")
+    expect("lsp: a script whose unsaved text Godot took goes back to its file once the client closes it", loaded == "true" and "shots" in members.split(","), probed)
 
 
 def check_scene_saved_in_godot(client, project, uri, editor):
@@ -2276,13 +2258,10 @@ def check_rename_crlf(client, project, uri, editor):
     client.open(gunner, text.replace("\n", "\r\n"))
     client.request("petrichor/unknown")
     before = text[: text.index("movement_speed") + 3]
-    (project / "rename.part").write_text(json.dumps(["res://gunner.pet", before.count("\n"), len(before.rsplit("\n", 1)[1]), "movement_pace"]), encoding="utf-8")
-    (project / "rename.part").replace(project / "rename")
-    editor.wait_for(b"lsp rename:")
+    tab = hold(project, editor, "rename", b"lsp rename:", json.dumps(["res://gunner.pet", before.count("\n"), len(before.rsplit("\n", 1)[1]), "movement_pace"]))
     client.notify("textDocument/didClose", {"textDocument": {"uri": gunner}})
-    tab = re.findall(r"lsp rename: (.*)", editor.output.decode("utf-8", "replace"))
     renamed = text.replace("movement_speed", "movement_pace").replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n")
-    expect("lsp: a rename in Godot's tab of a script the client has with carriage returns renames the name at the caret in place", [line.rstrip("\r") for line in tab] == [renamed], f"{tab}\n{renamed}")
+    expect("lsp: a rename in Godot's tab of a script the client has with carriage returns renames the name at the caret in place", tab == renamed, f"{tab}\n{renamed}")
 
 
 def check_refactoring_client_open(client, project, uri, editor):

@@ -16,5 +16,5 @@ pub func read_static() -> bool:
 
 pub func read_in_place() -> int:
 	var x := $X
-	var count := x.counts.size()
+	var count: int = x.counts.size()
 	return count

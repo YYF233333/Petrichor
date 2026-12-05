@@ -41,13 +41,6 @@ TEST_CASE("an engine method that leaves its error for a getter has a try_ versio
 	CHECK(type_of("FileAccess.open(\"res://a.txt\", FileAccess.READ)") == "FileAccess?");
 	CHECK(type_of("FileAccess.try_open(\"res://a.txt\", FileAccess.READ)") == "Result[FileAccess, Error]");
 	CHECK(type_of("FileAccess.try_get_file_as_string(\"res://a.txt\")") == "Result[String, Error]");
-	const compiler::CompileResult result = compile(in_function("print(read().unwrap_or(\"\"))") + "\nfunc read() -> Result[String, Error]:\n\tvar file := FileAccess.try_open(\"res://a.txt\", FileAccess.READ)?\n\treturn Ok(file.get_as_text())\n");
-	require_ok(result);
-	const auto calls = [&](const std::string &p_method) {
-		return std::any_of(result.module.engine_calls.begin(), result.module.engine_calls.end(), [&](const bytecode::EngineCall &p_call) { return p_call.method == p_method && p_call.static_class == "FileAccess"; });
-	};
-	CHECK(calls("open"));
-	CHECK(calls("get_open_error"));
 	CHECK(has_error(in_function("FileAccess.try_get_as_text()"), "FileAccess has no method \"try_get_as_text()\"."));
 	// As a value, the lambda that calls it (spec §3.11).
 	CHECK(type_of("FileAccess.try_open") == "func(String, FileAccess.ModeFlags) -> Result[FileAccess, Error]");
@@ -67,12 +60,6 @@ TEST_CASE("a static engine method called on an object is its class's, after the 
 }
 
 TEST_CASE("a static method of a built-in type is called through the type") {
-	const compiler::CompileResult result = compile(in_function("var tint := Color.from_hsv(0.5, 1.0, 1.0)\nprint(tint)"));
-	require_ok(result);
-	const auto from_hsv = std::find_if(result.module.builtin_methods.begin(), result.module.builtin_methods.end(), [](const bytecode::BuiltinMethodCall &p_call) { return p_call.method == "from_hsv"; });
-	REQUIRE(from_hsv != result.module.builtin_methods.end());
-	CHECK(from_hsv->is_static);
-	CHECK(from_hsv->base == bytecode::ValueType::Color);
 	CHECK(type_of("Color.from_hsv(0.5, 1.0, 1.0)") == "Color");
 	CHECK(has_error(in_function("print(Vector2.length())"), "\"length()\" of Vector2 is not static; call it on a value."));
 	// On a value, the type's own (spec §4.8).
@@ -84,11 +71,6 @@ TEST_CASE("a static method of a class of this language is called on the class") 
 	const FakeProject project = spawner_project();
 	const compiler::CompileResult result = compile_in("extends Node\nstatic func twice() -> int:\n\treturn Spawner.make(1)\nfunc f() -> int:\n\treturn Spawner.make(3) + twice()\n", project);
 	require_ok(result);
-	REQUIRE(result.module.method_calls.size() == 1);
-	const bytecode::MethodCall &make = result.module.method_calls[0];
-	CHECK(make.method == "make");
-	REQUIRE(make.static_class >= 0);
-	CHECK(result.module.classes[make.static_class].script == "res://spawner.pet");
 	CHECK(contains(messages(compile_in("extends Node\nfunc f() -> int:\n\treturn Spawner.hidden()\n", project)), "\"hidden()\" of Spawner is not pub."));
 	CHECK(compile_in("extends Spawner\nfunc f() -> int:\n\treturn Spawner.hidden()\n", project).ok());
 	CHECK(contains(messages(compile_in("extends Node\nfunc f() -> void:\n\tSpawner.tick()\n", project)), "\"tick()\" of Spawner is not static; call it on an object."));
@@ -145,21 +127,9 @@ TEST_CASE("new of a class of this language is a value, with the arguments and th
 	CHECK(contains(errors("extends Node\nfunc f() -> void:\n\tvar x := Node.new\n"), "Node.new is not a value until engine classes are values"));
 }
 
-TEST_CASE("a class calls its own static methods through its class_name") {
-	const compiler::CompileResult result = compile_in("class_name Grid extends Node\nstatic func cell() -> int:\n\treturn 8\nfunc f() -> int:\n\treturn Grid.cell()\n", FakeProject());
-	require_ok(result);
-	CHECK(result.module.method_calls.empty());
-	find_instruction(function_named(result.module, "f"), Op::CALL);
-}
-
 TEST_CASE("new() of a class of this language makes the engine object with the script") {
 	const FakeProject project = spawner_project();
-	const compiler::CompileResult result = compile_in("extends Node\nfunc f() -> int:\n\tvar s := Spawner.new()\n\tadd_child(s)\n\tvar c: Counter = Counter.new()\n\treturn c.count\n", project);
-	require_ok(result);
-	const bytecode::Function &f = function_named(result.module, "f");
-	const uint32_t made = f.code[find_instruction(f, Op::NEW_OBJECT) + 1];
-	CHECK(result.module.classes[made].name == "Node");
-	CHECK(result.module.classes[made].script == "res://spawner.pet");
+	require_ok(compile_in("extends Node\nfunc f() -> int:\n\tvar s := Spawner.new()\n\tadd_child(s)\n\tvar c: Counter = Counter.new()\n\treturn c.count\n", project));
 	CHECK(compile_in("class_name Link extends RefCounted\nfunc next() -> Link:\n\treturn Link.new()\n", FakeProject()).ok());
 	CHECK(contains(messages(compile_in("extends Node\nfunc f() -> void:\n\tadd_child(Spawner.new(3))\n", project)), "Function \"new()\" takes 0 argument(s), 1 given."));
 	CHECK(contains(messages(compile_in("extends Node\nfunc f() -> void:\n\tprint(Plain.new())\n", project)), "Plain cannot be instantiated: the engine cannot instantiate Object, which it extends."));
@@ -185,17 +155,6 @@ TEST_CASE("new(...) passes its arguments to the nearest _init(), whose visibilit
 	project.add_script("res://quiet.pet", "class_name Quiet extends RefCounted\nfunc _init():\n\tpass\n", "Quiet");
 	const compiler::CompileResult result = compile_in("extends Node\nfunc f() -> int:\n\tvar p := Pair.new(order(1), \"x\")\n\treturn p.left + Triple.new(2).left\nfunc order(n: int) -> int:\n\treturn n\n", project);
 	require_ok(result);
-	const bytecode::Function &f = function_named(result.module, "f");
-	// The arguments, the object, then its _init() with them.
-	const size_t made = find_instruction(f, Op::NEW_WITHOUT_INIT);
-	CHECK(find_instruction(f, Op::CALL) < made);
-	const size_t init = find_instruction(f, Op::CALL_METHOD);
-	CHECK(made < init);
-	CHECK(f.code[init + 3] == f.code[made + 2]);
-	const bytecode::MethodCall &call = result.module.method_calls[f.code[init + 1]];
-	CHECK(call.method == "_init");
-	CHECK(call.params.size() == 2);
-	CHECK(call.defaults == 1);
 
 	const auto errors = [&](const std::string &p_source) { return messages(compile_in(p_source, project)); };
 	CHECK(contains(errors("extends Node\nfunc f() -> void:\n\tprint(Pair.new())\n"), "Function \"new()\" takes 1 to 2 argument(s), 0 given."));

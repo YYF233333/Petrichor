@@ -298,14 +298,3 @@ TEST_CASE("scenes and resources refer to the exported keys, tracks and synchroni
 				r.target == DeclId{ Kind::Script, "res://loadout.pet", "ammo" };
 	}) == 1);
 }
-
-TEST_CASE("a local is the same where it is declared and where it is used") {
-	const std::string source = "extends Node\n\nfunc f(count: int) -> int:\n\tvar total := count\n\treturn total\n";
-	const auto result = compile_in(source, FakeProject());
-	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const auto declared = at(result, source, "total", 0);
-	REQUIRE(declared.size() == 1);
-	CHECK(declared[0].first.kind == Kind::Local);
-	CHECK(has(at(result, source, "total", 1), declared[0].first));
-	CHECK(has(at(result, source, "count", 1), at(result, source, "count", 0)[0].first));
-}

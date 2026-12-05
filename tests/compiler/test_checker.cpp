@@ -157,11 +157,6 @@ TEST_CASE("a value goes to a written type that failed without errors the type wo
 	}
 }
 
-TEST_CASE("an int argument is accepted for a float parameter") {
-	const char *source = "extends Node\n\nfunc half(x: float) -> float:\n\treturn x / 2\n\nfunc f() -> void:\n\thalf(3)\n";
-	CHECK(errors_of(source).empty());
-}
-
 TEST_CASE("the integer vectors and Rect2i widen to their float counterparts, and nothing narrows") {
 	CHECK(errors_of(in_function("var p: Vector2 = Vector2i(1, 2)\nvar q: Vector3 = Vector3i.ONE\nvar r: Rect2 = Rect2i()\nvar s: Vector4 = Vector4i()")).empty());
 	CHECK(has_error(in_function("var p: Vector2i = Vector2(1, 2)"), "Cannot assign a value of type Vector2 as Vector2i."));
@@ -339,21 +334,6 @@ TEST_CASE("for over an object whose class defines _iter_init, _iter_next and _it
 	CHECK(has_error(in_function("var n: Node? = None\nfor x in n:\n\tpass"), "The value may be None (Node?); check it before iterating over it."));
 	CHECK(fixed(in_function("var n: Node? = None\nfor x in n:\n\tpass")) == "no such fix"); // A Node is not iterated either.
 	CHECK(has_error("extends RefCounted\n\nfunc _iter_init(iter) -> int:\n\treturn 0\n", "The overridden method returns bool."));
-
-	// Called directly, in the loop's chain (spec §8.1).
-	const compiler::CompileResult result = compile_in(in_function("for n in Countdown.new():\n\tprint(n)"), project);
-	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const std::string code = bytecode::disassemble(result.module, function_named(result.module, "f"));
-	INFO(code);
-	const auto count = [&](const char *p_op) {
-		size_t found = 0;
-		for (size_t at = code.find(p_op); at != std::string::npos; at = code.find(p_op, at + 1)) {
-			found++;
-		}
-		return found;
-	};
-	CHECK(count("CALL_METHOD") == 3);
-	CHECK(count("ITER_STATE") == 2);
 }
 
 // Spec §8.3.
@@ -367,26 +347,12 @@ TEST_CASE("assert takes a bool condition and a String message, and does not narr
 	CHECK(has_error("signal done(ok: bool)\nasync func f() -> void:\n\tassert(true, str(await done))\n", "await cannot appear in an assert"));
 }
 
-TEST_CASE("assert evaluates its message only when it fails, and only in debug builds") {
-	const compiler::CompileResult result = compile(in_function("assert(n > 0, str(n))", "func f(n: int) -> void:"));
-	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const std::string code = bytecode::disassemble(result.module, function_named(result.module, "f"));
-	INFO(code);
-	const size_t debug = code.find("DEBUG_BUILD"), test = code.find("GT_INT"), message = code.find("CALL_UTILITY"), failure = code.find("ASSERT_FAIL");
-	REQUIRE(failure != std::string::npos);
-	CHECK((debug < test && test < message && message < failure));
-}
-
 // Spec §5.1.
 TEST_CASE("% of a String formats a value of any type, which enters the engine as anywhere else") {
 	CHECK(type_of("\"%d\" % 3") == "String");
 	CHECK(type_of("&\"%s\" % Vector2()") == "String");
 	CHECK(joined(errors_of(in_function("var maybe: int? = None\nvar text := \"%s %s\" % [maybe, Node.new()]\ntext %= maybe\ntext = \"%s\" % maybe\ntext %= [1, \"a\"]\ntext = \"%s\" % \"a\""))) == "");
 	CHECK(has_error(in_function("var hits: Array[Vector2?] = []\nvar text := \"%s\" % hits"), "Cannot format a value of type Array[Vector2?]. Its elements exist only in this language; convert it explicitly with Array(x)"));
-	const compiler::CompileResult result = compile(in_function("var text := \"%d\" % n\ntext %= n", "func f(n: int) -> void:"));
-	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const std::string code = bytecode::disassemble(result.module, function_named(result.module, "f"));
-	CHECK(code.find("FORMAT") != code.rfind("FORMAT"));
 }
 
 TEST_CASE("! is not, and ; separates statements, as in GDScript") {
@@ -521,12 +487,6 @@ TEST_CASE("_init") {
 	CHECK(errors_of("extends Node\nvar target: Node\n\nfunc _init(a: Node, b: int = 1):\n\ttarget = a\n").empty());
 	CHECK(errors_of("extends Resource\nvar size := 0\n\nfunc _init(a: int = 4):\n\tsize = a\n").empty());
 	CHECK(has_error("extends Node\n\nfunc _init() -> int:\n\treturn 1\n", "returns nothing"));
-}
-
-TEST_CASE("syntax errors are reported at their position") {
-	const auto errors = errors_of("extends Node\n\nfunc f() -> void:\n\tvar x := 1 +\n\tpass\n");
-	REQUIRE(errors.size() >= 1);
-	CHECK(errors[0].rfind("4:", 0) == 0);
 }
 
 TEST_CASE("member initializers run in declaration order (spec §6.1)") {

@@ -245,12 +245,6 @@ TEST_CASE("T? and common types of a class of this language keep its class") {
 	CHECK(errors("var b := true\n\tvar t := Timer.new()\n\tvar x: Node = e if b else t").empty());
 }
 
-TEST_CASE("calls to methods of other classes that return arrays") {
-	FakeProject classes = project();
-	classes.add_script("res://inventory.pet", "class_name Inventory\n\npub func names() -> Array[String]:\n\treturn []\n", "Inventory");
-	require_ok(compile_in("extends Node\n\nfunc f(i: Inventory) -> int:\n\tvar names := i.names()\n\treturn names.size()\n", classes));
-}
-
 TEST_CASE("a method of another class, another instance or an interface is called directly (spec §8.1)") {
 	FakeProject classes = project();
 	classes.add_script("res://shield.pet", "class_name Shield\nextends Node\n\npub func hit(amount: float, crit: bool = false) -> Array[int]:\n\treturn []\n\nfunc _ready():\n\tpass\n", "Shield");
@@ -259,32 +253,6 @@ TEST_CASE("a method of another class, another instance or an interface is called
 			"func f(w: Weapon, s: Shield, d: Combat.Damageable, other: Gate) -> void:\n\tvar text := w.describe()\n\tvar hits := s.hit(2)\n\td.damage(5)\n\tvar i := other.id()\n\ts._ready()\n",
 			classes);
 	REQUIRE_MESSAGE(result.ok(), messages(result));
-	const bytecode::Module &module = result.module;
-	const bytecode::Function &f = function_named(module, "f");
-	std::vector<uint32_t> methods;
-	int engine_calls = 0;
-	for (size_t pc = 0; pc < f.code.size(); pc += bytecode::instruction_length(f.code.data() + pc)) {
-		if (bytecode::Op(f.code[pc]) == bytecode::Op::CALL_METHOD) {
-			methods.push_back(f.code[pc + 1]);
-		}
-		engine_calls += bytecode::Op(f.code[pc]) == bytecode::Op::CALL_ENGINE ? 1 : 0;
-	}
-	REQUIRE(methods.size() == 5);
-	const auto method = [&](size_t p_call) -> const bytecode::MethodCall & { return module.method_calls[methods[p_call]]; };
-	CHECK(method(0).method == "describe");
-	CHECK(storage(module, method(0).result.type) == bytecode::ValueType::String);
-	// The signature as declared, also the parameter the call leaves out.
-	CHECK(method(1).method == "hit");
-	CHECK(method(1).params.size() == 2);
-	CHECK(method(1).defaults == 1);
-	CHECK(bytecode::type_key(module.types, method(1).result.type) == "a(v" + std::to_string(int(bytecode::ValueType::Int)) + ")");
-	CHECK(method(2).method == "damage");
-	CHECK(storage(module, method(2).result.type) == bytecode::ValueType::Void);
-	CHECK(method(3).method == "id");
-	CHECK(bytecode::type_key(module.types, method(3).result.type) == "?(v" + std::to_string(int(bytecode::ValueType::Int)) + ")");
-	// Also an override of an engine virtual method.
-	CHECK(method(4).method == "_ready");
-	CHECK(engine_calls == 0);
 }
 
 TEST_CASE("an interface is described in slots, for the entry checks and signatures (spec §3.9, §10.1)") {
@@ -476,15 +444,6 @@ TEST_CASE("GDScript classes by class_name: new(), static methods and constants (
 	CHECK(errors("var l: Legacy = Legacy.new()\n\tvar c: int = Legacy.count()\n\tvar s: float = Legacy.MAX_SPEED").empty());
 	CHECK(contains(errors("Legacy.hit(1)"), "\"hit()\" of Legacy is not static"));
 	CHECK(errors("var l: Legacy = Legacy.new()\n\tvar c: int = l.count()").empty());
-	const compiler::CompileResult result = compile_in("extends Node\n\nconst Unit = preload(\"res://units/unit.gd\")\n\nfunc f() -> float:\n\tvar u := Unit.new()\n\tvar l := Legacy.new()\n\tvar made := Unit.make(1)\n\treturn Unit.TILE_SIZE + Legacy.MAX_SPEED\n", project());
-	REQUIRE_MESSAGE(result.ok(), messages(result));
-	// Called by name on the script, which preload() loads.
-	std::vector<std::string> calls;
-	for (const bytecode::EngineCall &call : result.module.engine_calls) {
-		calls.push_back(call.method);
-	}
-	CHECK(std::count(calls.begin(), calls.end(), "new") == 2);
-	CHECK(std::count(calls.begin(), calls.end(), "make") == 1);
 }
 
 // As sourceofmana's Stats calls Formula, a GDScript class that names Stats

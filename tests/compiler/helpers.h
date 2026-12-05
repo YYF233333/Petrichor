@@ -5,6 +5,7 @@
 #include "doctest.h"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -23,8 +24,17 @@ void check_verified(const compiler::CompileResult &p_result);
 // verified it.
 void require_ok(const compiler::CompileResult &p_result);
 
+// From now on, check_mutants() compiles `p_count` mutants of each source,
+// each made from the source, `p_seed` and its number alone.
+void fuzz(uint64_t p_seed, int p_count);
+
+// Compiles mutants of a source by `p_compile`, which must not crash, and
+// checks that the bytecode of each that compiles verifies.
+void check_mutants(const std::string &p_source, const std::function<compiler::CompileResult(const std::string &)> &p_compile);
+
 // Compiles a source; when it compiles, also verifies it, checks its
-// references and cuts it line by line (architecture §3).
+// references and cuts it line by line (architecture §3), and compiles its
+// mutants.
 compiler::CompileResult compile(const std::string &p_source);
 
 // Scenes described by hand, for the scene model (spec §7).
