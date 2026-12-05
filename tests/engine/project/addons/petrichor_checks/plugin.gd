@@ -3,12 +3,14 @@ extends EditorPlugin
 
 # Editor-side checks, run with:
 #   godot --headless -e --path . -- --editor-checks
-# In the editor, scripts that are not tools get placeholder instances, which
-# show and store the exported properties.
+# or one of them alone, as --editor-checks=_check_scene. In the editor,
+# scripts that are not tools get placeholder instances, which show and store
+# the exported properties.
 
 const ErrorLog := preload("res://error_log.gd")
 
 var failures := 0
+var current := "" # The check that runs.
 # Godot tells which scenes and scripts have unsaved changes from 4.7
 # (BACKLOG.md), and binds what the checks of refactorings and quick fixes
 # close and save tabs with. Before, those checks are left out.
@@ -17,8 +19,9 @@ var errors := ErrorLog.new()
 
 
 func _enter_tree() -> void:
-	if "--editor-checks" in OS.get_cmdline_user_args():
-		_run.call_deferred()
+	for arg in OS.get_cmdline_user_args():
+		if arg == "--editor-checks" or arg.begins_with("--editor-checks="):
+			_run.call_deferred(arg.trim_prefix("--editor-checks").trim_prefix("="))
 
 
 func _check(condition: bool, what: String) -> void:
@@ -26,7 +29,7 @@ func _check(condition: bool, what: String) -> void:
 		print("editor check: ok: ", what)
 	else:
 		failures += 1
-		printerr("editor check: FAILED: ", what)
+		printerr("editor check: FAILED in %s: %s" % [current, what])
 
 
 # The errors reported since the last call are exactly `expected`.
@@ -35,59 +38,32 @@ func _check_errors(expected: Array[String], what: String) -> void:
 	_check(mismatch.is_empty(), what if mismatch.is_empty() else "%s: %s" % [what, mismatch])
 
 
-func _run() -> void:
+# Runs every check, or the one named `only`.
+func _run(only: String) -> void:
 	while EditorInterface.get_resource_filesystem().is_scanning():
 		await get_tree().process_frame
 	OS.add_logger(errors)
 
-	_check_scene()
-	_check_new_script()
-	_check_reread_file()
-	_check_header()
-	await _check_global_bases()
-	_check_placeholder_fallback()
-	_check_constant_defaults()
-	_check_declared_preloads()
-	_check_other_defaults()
-	_check_struct_exports()
-	await _check_stored_exports()
-	_check_scene_exports()
-	await _check_named_members()
-	_check_inheritance_recovery()
-	await _check_instanced_scene_change()
-	_check_instanced_unique()
-	_check_shared_load()
-	await _check_scene_marks()
-	_check_lookup()
-	_check_completion()
+	var checks: Array[Callable] = [_check_scene, _check_new_script, _check_reread_file, _check_header, _check_global_bases, _check_placeholder_fallback, _check_constant_defaults, _check_declared_preloads, _check_other_defaults, _check_struct_exports, _check_stored_exports, _check_scene_exports, _check_named_members, _check_inheritance_recovery, _check_instanced_scene_change, _check_instanced_unique, _check_shared_load, _check_scene_marks, _check_lookup, _check_completion]
 	# Godot 4.4 makes each tab's highlighter of the base class (engine facts).
 	if Engine.get_version_info().minor >= 5:
-		_check_highlighting()
-	await _check_members_overview()
-	await _check_documentation()
-	await _check_script_dialog()
-	_check_autoload_by_uid()
-	await _check_rename_reloads()
-	await _check_rename_undo_moved()
+		checks.append(_check_highlighting)
+	checks.append_array([_check_members_overview, _check_documentation, _check_script_dialog, _check_autoload_by_uid, _check_rename_reloads, _check_rename_undo_moved])
 	if godot_4_7:
-		await _check_rename()
-		await _check_rename_tab_history()
-		await _check_rename_open_scenes()
-		await _check_rename_transaction()
-		await _check_rename_loaded()
-		await _check_rename_unsaveable()
-		await _check_rename_hidden_apply()
-		await _check_rename_unseen()
-		await _check_embedded_scene()
-		await _check_quick_fixes()
-		await _check_unsaved_texts()
-		await _check_stale_reference()
-		await _check_shown_again()
-		await _check_node_moves()
-		_check_unsaved_export()
-	else:
+		checks.append_array([_check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
+	elif only.is_empty():
 		print("editor check: the refactorings and quick fixes are left out, as they need Godot 4.7")
+	if not only.is_empty():
+		checks = checks.filter(func(check: Callable) -> bool: return check.get_method() == only)
+		if checks.is_empty():
+			_check(false, "there is a check named %s for this version of Godot" % only)
 
+	for check in checks:
+		current = check.get_method()
+		# Each starts as it would alone. The script editor takes the focus, and
+		# lays out its text, only while its screen shows.
+		EditorInterface.set_main_screen_editor("Script")
+		await check.call()
 	print("editor check: %d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 

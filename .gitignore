@@ -19,7 +19,6 @@ tests/engine/project/bin/pet.*
 .godot/
 
 # Engine tests
-tests/engine/project/editor_check_*
 __pycache__/
 
 # Compiler tests

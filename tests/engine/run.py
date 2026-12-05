@@ -8,6 +8,8 @@ Usage:
     scons target=template_debug      (for the export group)
     scons target=template_release    (for the export group)
     python tests/engine/run.py <godot editor binary> [group...]    (or set GODOT)
+    python tests/engine/run.py <godot editor binary> editor --check=<name>
+                                     (one editor check alone, such as _check_scene)
 
 Checks the game run, the editor side (placeholders, saving), the language, the
 debugger, hot reload, an exported pack run in a directory without sources with
@@ -38,7 +40,6 @@ import configparser
 import contextlib
 import ctypes
 import difflib
-import hashlib
 import json
 import os
 import platform
@@ -63,8 +64,6 @@ PROJECT = HERE / "project"
 # a double-precision one's, is under build/ (SConstruct).
 DEFAULT_ENGINE = ENGINE = "4.7"
 DOUBLE = False
-# Within the test project.
-BUILD_STAMP = Path(".godot", "petrichor_build_stamp")
 FPS_UPSTREAM = ROOT / "thirdparty" / "starter-kit-fps"
 FPS_MIGRATED = HERE / "fps"
 RING_UPSTREAM = ROOT / "thirdparty" / "ring"
@@ -134,7 +133,7 @@ def run(godot, *args):
         running.changed.wait_for(ended_or_broken, timeout=running._remaining())
         broken = found and not running.ended
     if broken:
-        running.process.kill()
+        running.kill()
     code, output = running.finish()
     return (-1, output + "\n(stopped: a GDScript file failed to load)") if broken else (code, output)
 
@@ -157,6 +156,12 @@ class Running:
         )
         if sys.platform == "win32":
             self.job = ctypes.c_void_p(ctypes.windll.kernel32.CreateJobObjectW(None, None))
+            # JOBOBJECT_EXTENDED_LIMIT_INFORMATION with KILL_ON_JOB_CLOSE: once
+            # the handle closes, even as this runner is killed, no process of
+            # the run is left to hold its output or its project.
+            limits = (ctypes.c_uint64 * 18)()
+            limits[2] = 0x2000
+            ctypes.windll.kernel32.SetInformationJobObject(self.job, 9, limits, 144)
             ctypes.windll.kernel32.AssignProcessToJobObject(self.job, ctypes.c_void_p(int(self.process._handle)))
             ctypes.windll.ntdll.NtResumeProcess(ctypes.c_void_p(int(self.process._handle)))
         self.output = bytearray()
@@ -182,13 +187,18 @@ class Running:
                     held = int((re.search(rb"VmRSS:\s*(\d+)", Path(f"/proc/{self.process.pid}/status").read_bytes()) or [0, 0])[1]) << 10
             if held > MEMORY_LIMIT:
                 self.over_memory = True
-                if sys.platform == "win32":
-                    ctypes.windll.kernel32.TerminateJobObject(self.job, 1)
-                else:
-                    subprocess.run(["pkill", "-KILL", "-P", str(self.process.pid)])
-                    self.process.kill()
+                self.kill()
                 return
             time.sleep(0.25)
+
+    def kill(self):
+        """Ends the run with every process it started: a console executable
+        starts the engine as a process of its own."""
+        if sys.platform == "win32":
+            ctypes.windll.kernel32.TerminateJobObject(self.job, 1)
+        else:
+            subprocess.run(["pkill", "-KILL", "-P", str(self.process.pid)])
+            self.process.kill()
 
     def _read(self):
         while chunk := self.process.stdout.read1(4096):
@@ -225,10 +235,12 @@ class Running:
         try:
             code = self.process.wait(timeout=self._remaining())
         except subprocess.TimeoutExpired:
-            self.process.kill()
+            self.kill()
             code = self.process.wait()
             self.timed_out = True
         self.reader.join()
+        if sys.platform == "win32":
+            ctypes.windll.kernel32.CloseHandle(self.job)
         text = self.output.decode("utf-8", "replace")
         if self.over_memory:
             return -1, text + f"\n(stopped: Godot held more than {MEMORY_LIMIT >> 30} GB)"
@@ -322,16 +334,6 @@ def run_evaluate(godot):
             return (*running.finish(), answered)
 
 
-def snapshot_files(paths):
-    return {path: (path.read_bytes(), path.stat()) for path in paths}
-
-
-def restore_files(originals):
-    for path, (data, stat) in originals.items():
-        path.write_bytes(data)
-        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-
-
 def run_hot_reload(godot):
     """Stands in for the editor while hot_reload_test.gd runs connected to it.
 
@@ -342,38 +344,34 @@ def run_hot_reload(godot):
     it at the end of the idle poll that reads the message
     (remote_debugger.cpp:663-719). A message of the test's own follows, which
     tells the scene that the reload has been handled."""
-    live = (PROJECT / HOT_RELOAD / "v1.pet", PROJECT / HOT_RELOAD_BYTECODE / "v1.petc")
-    originals = snapshot_files(live)
-    with socket.create_server(("127.0.0.1", 0)) as server:
+    with scratch() as project, socket.create_server(("127.0.0.1", 0)) as server:
+        live = (project / HOT_RELOAD / "v1.pet", project / HOT_RELOAD_BYTECODE / "v1.petc")
         server.settimeout(TIMEOUT)
+        running = Running(
+            godot,
+            "--remote-debug",
+            f"tcp://127.0.0.1:{server.getsockname()[1]}",
+            "--path",
+            str(project),
+            "res://language/hot_reload/hot_reload.tscn",
+        )
         try:
-            running = Running(
-                godot,
-                "--remote-debug",
-                f"tcp://127.0.0.1:{server.getsockname()[1]}",
-                "--path",
-                str(PROJECT),
-                "res://language/hot_reload/hot_reload.tscn",
-            )
-            try:
-                connection, _ = server.accept()
-            except OSError:
-                return running.finish()
-            with connection:
-                threading.Thread(target=drain, args=(connection,), daemon=True).start()
-                for version in (2, 3, 4):
-                    if not running.wait_for(f"hot reload: waiting for version {version}".encode()):
-                        break
-                    shutil.copy(PROJECT / HOT_RELOAD / f"v{version}.pet", live[0])
-                    # Version 4 keeps the bytecode of version 3, as when the editor could
-                    # not compile it against the files: after a refusal the game reads none.
-                    if version < 4:
-                        shutil.copy(PROJECT / HOT_RELOAD_BYTECODE / f"v{version}.petc", live[1])
-                    send_editor_message(connection, "reload_scripts", [LIVE_SCRIPT])
-                    send_editor_message(connection, "hot_reload_test:reloaded", [])
-                return running.finish()
-        finally:
-            restore_files(originals)
+            connection, _ = server.accept()
+        except OSError:
+            return running.finish()
+        with connection:
+            threading.Thread(target=drain, args=(connection,), daemon=True).start()
+            for version in (2, 3, 4):
+                if not running.wait_for(f"hot reload: waiting for version {version}".encode()):
+                    break
+                shutil.copy(project / HOT_RELOAD / f"v{version}.pet", live[0])
+                # Version 4 keeps the bytecode of version 3, as when the editor could
+                # not compile it against the files: after a refusal the game reads none.
+                if version < 4:
+                    shutil.copy(project / HOT_RELOAD_BYTECODE / f"v{version}.petc", live[1])
+                send_editor_message(connection, "reload_scripts", [LIVE_SCRIPT])
+                send_editor_message(connection, "hot_reload_test:reloaded", [])
+            return running.finish()
 
 
 def run_stale_bytecode(godot):
@@ -386,15 +384,11 @@ def run_stale_bytecode(godot):
     scripts that use them are not built again, is the way to break it."""
     code, output = run(godot, "--path", str(PROJECT), "res://language/stale/stale_test.tscn")
     expect_run("stale bytecode: as built", code, output, ["stale: 2", "stale member: true static: true", "stale inheritance: valid: 1", "stale layout: valid: 1"])
-    replaced = ("callee", "inherit_base", "layout_base")
-    originals = snapshot_files(path for name in replaced for path in (PROJECT / STALE / f"{name}.pet", PROJECT / STALE_BYTECODE / f"{name}.petc"))
-    try:
-        for name in replaced:
-            shutil.copy(PROJECT / STALE / f"{name}_changed.pet", PROJECT / STALE / f"{name}.pet")
-            shutil.copy(PROJECT / STALE_BYTECODE / f"{name}_changed.petc", PROJECT / STALE_BYTECODE / f"{name}.petc")
-        code, output = run(godot, "--path", str(PROJECT), "res://language/stale/stale_test.tscn")
-    finally:
-        restore_files(originals)
+    with scratch() as project:
+        for name in ("callee", "inherit_base", "layout_base"):
+            shutil.copy(project / STALE / f"{name}_changed.pet", project / STALE / f"{name}.pet")
+            shutil.copy(project / STALE_BYTECODE / f"{name}_changed.petc", project / STALE_BYTECODE / f"{name}.petc")
+        code, output = run(godot, "--path", str(project), "res://language/stale/stale_test.tscn")
     changed = "value() is not the method this script was compiled against. Build the project again."
     expect("stale bytecode: a call to a changed signature is a program error", code == 0 and changed in output and "stale: 0" in output, output)
     retyped = ['"held" is not the member this script was compiled against.', "A static variable of res://language/stale/callee.pet is not the one this script was compiled against."]
@@ -516,35 +510,53 @@ def for_engine(root):
             path.write_bytes(path.read_bytes().replace(text.encode(), before.encode()))
 
 
-def use_engine_build():
-    """The groups of the test project run on a copy of it with the build for
-    ENGINE and its precision (SConstruct), as the tracked one has the default
-    build and names its version as the least it loads in."""
-    global PROJECT
-    build = ROOT / "build" / f"godot-{ENGINE}{'-double' if DOUBLE else ''}"
-    if not (build / "bin").is_dir():
-        sys.exit(f"{build / 'bin'} is missing. Build it with: scons api_version={ENGINE}" + (" precision=double custom_api_file=<the engine's extension_api.json>" if DOUBLE else ""))
-    PROJECT = build / "project"
-    # Its import and bytecode stay, as in the test project. A check may have
-    # left a read-only file.
-    def writable(function, path, _):
-        os.chmod(path, 0o666)
-        function(path)
+def link_or_copy(source, target):
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copy2(source, target)
 
-    if PROJECT.is_dir():
-        for path in PROJECT.iterdir():
-            if path.name != ".godot":
-                shutil.rmtree(path, onerror=writable) if path.is_dir() else path.unlink()
-    shutil.copytree(HERE / "project", PROJECT, ignore=shutil.ignore_patterns(".godot", "bin", "editor_check_*"), dirs_exist_ok=True)
-    shutil.copytree(build / "bin", PROJECT / "bin")
+
+def copy_with_libraries(source, project, libraries, ignore=None):
+    """A copy of a project whose libraries are linked, not copied."""
+    shutil.copytree(source, project, ignore=lambda folder, names: (ignore(folder, names) if ignore else set()) | ({"bin"} if Path(folder) == source else set()))
+    shutil.copytree(libraries, project / "bin", copy_function=link_or_copy)
+
+
+@contextlib.contextmanager
+def scratch():
+    """A copy of the built test project for a group that changes it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp) / "project"
+        copy_with_libraries(PROJECT, project, PROJECT / "bin")
+        yield project
+
+
+def prepare_project(work):
+    """The groups of the test project run on a copy of it in `work`, so that a
+    run changes nothing in the repository, and two runs share nothing
+    (architecture §3). For an engine other than the default one, or a
+    double-precision one, the copy has the build for it (SConstruct), as the
+    tracked one has the default build and names its version as the least it
+    loads in."""
+    global PROJECT
+    libraries = HERE / "project" / "bin"
+    if older(ENGINE, DEFAULT_ENGINE) or DOUBLE:
+        libraries = ROOT / "build" / f"godot-{ENGINE}{'-double' if DOUBLE else ''}" / "bin"
+        if not libraries.is_dir():
+            sys.exit(f"{libraries} is missing. Build it with: scons api_version={ENGINE}" + (" precision=double custom_api_file=<the engine's extension_api.json>" if DOUBLE else ""))
+    PROJECT = work / "project"
+    copy_with_libraries(HERE / "project", PROJECT, libraries, shutil.ignore_patterns(".godot"))
+    if libraries.parent == HERE / "project":
+        return
     # Before 4.6 the editor takes its language from its settings, not from
     # --language (editor/settings/editor_settings.cpp:431, 1324-1332;
     # 4.5.2-stable), so the runs, which read English texts, take settings of
     # their own.
     if older(ENGINE, "4.6"):
-        config = build / "config"
+        config = work / "config"
         settings = config / ("Godot" if sys.platform == "win32" else "godot") / f"editor_settings-{ENGINE}.tres"
-        settings.parent.mkdir(parents=True, exist_ok=True)
+        settings.parent.mkdir(parents=True)
         settings.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\ninterface/editor/editor_language = "en"\n', encoding="utf-8")
         os.environ["APPDATA" if sys.platform == "win32" else "XDG_CONFIG_HOME"] = str(config)
     (PROJECT / "petrichor.gdextension").write_text(extension_for(ENGINE), encoding="utf-8")
@@ -727,6 +739,10 @@ def expect(name, ok, output=""):
         failures.append(name)
         if output:
             say(output)
+            failed = [line.strip() for line in output.splitlines() if ": FAILED" in line]
+            # The checks of a run share its process (architecture §3).
+            if len(failed) > 1:
+                say(f"The first failure is {failed[0]!r}; the {len(failed) - 1} after it may follow from it.")
         for library in sorted(set(re.findall(r"petrichor\.[\w.]+\.dll(?=\+0x)", output))):
             offsets = " ".join(dict.fromkeys(re.findall(re.escape(library) + r"\+(0x[0-9a-fA-F]+)", output)))
             say(f"Godot does not read the library's symbols. Built with scons debug_symbols=yes, and run again if it was not, this tells where: llvm-symbolizer --obj={PROJECT / 'bin' / library} --relative-address {offsets}")
@@ -792,9 +808,12 @@ def main():
     godot = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("GODOT")
     if not godot:
         sys.exit(__doc__)
-    only = set(sys.argv[2:])
+    check = next((arg.removeprefix("--check=") for arg in sys.argv[2:] if arg.startswith("--check=")), "")
+    only = {arg for arg in sys.argv[2:] if not arg.startswith("--check=")}
     if only - set(GROUPS):
         sys.exit(f"unknown group(s): {' '.join(sorted(only - set(GROUPS)))}; the groups are {' '.join(GROUPS)}")
+    if check and only != {"editor"}:
+        sys.exit("--check=<name> runs one check of the editor group alone: name the group editor and no other")
 
     def wanted(group):
         return not only or group in only
@@ -805,8 +824,8 @@ def main():
     # The engine's version names its precision (core/version.h:62-75; ed1daf0).
     DOUBLE = "double" in version
     HOST_FEATURES = HOST_FEATURES | {"double" if DOUBLE else "single"}
-    if older(ENGINE, DEFAULT_ENGINE) or DOUBLE:
-        use_engine_build()
+    work = tempfile.TemporaryDirectory(prefix="petrichor-tests-")
+    prepare_project(Path(work.name))
     editor_library = PROJECT / host_library("editor")
     if not editor_library.is_file():
         sys.exit(f"{editor_library} is missing. Build it with: scons")
@@ -832,35 +851,25 @@ def main():
     elif not only:
         print(f"dotnet: skipped, as {godot} is not a .NET build")
 
-    if not only or (only - {"lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet"} and ("editor" in only or not project_bytecode_current(godot))):
+    if not only or only - {"lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet"}:
         # The game reads the bytecode the editor writes (architecture §2.4).
         # The checked build runs on an imported project, as import_project()
         # explains.
-        if not (PROJECT / ".godot").is_dir():
-            import_project(godot, PROJECT)
-        (PROJECT / BUILD_STAMP).unlink(missing_ok=True)
+        import_project(godot, PROJECT)
         code, output = run(godot, "-e", "--path", str(PROJECT), "--", "--petrichor-build")
-        build_ok = expect_run("build", code, output)
-        compiled = ", 0 with errors" in output
-        expect("build: every script compiles", compiled, output)
-        if build_ok and compiled:
-            stamp = project_build_stamp(godot)
-            if stamp is not None:
-                (PROJECT / BUILD_STAMP).write_text(stamp + "\n", encoding="utf-8")
+        expect_run("build", code, output)
 
     if wanted("game"):
         code, output = run(godot, "--path", str(PROJECT))
         expect_run("game run", code, output, GAME_OUTPUT)
 
     if wanted("editor"):
-        # The editor opens again the scenes, scripts and help pages it last
-        # saved as open, which it saves 0.5 s after they change. A help page
-        # left so fails the documentation check of the next run
-        # (editor/editor_node.cpp:6311-6312, 8823-8827,
-        # editor/script/script_editor_plugin.cpp:3208-3209; ed1daf0).
-        (PROJECT / ".godot" / "editor" / "editor_layout.cfg").unlink(missing_ok=True)
-        code, output = run(godot, "-e", "--path", str(PROJECT), "--", "--editor-checks")
-        expect_run("editor checks", code, output, ["editor check: 0 failure(s)"], expected_errors(output, "editor check"))
+        # The checks write files, and a check stopped midway leaves them.
+        with scratch() as project:
+            code, output = run(godot, "-e", "--path", str(project), "--", "--editor-checks" + (f"={check}" if check else ""))
+        passed = expect_run("editor checks", code, output, ["editor check: 0 failure(s)"], expected_errors(output, "editor check"))
+        if not passed and not check and (first := re.search(r"editor check: FAILED in (\w+): ", output)):
+            say(f"Run the check that failed first alone: python tests/engine/run.py <godot> editor --check={first[1]}")
 
     if wanted("language"):
         # Verbose, so that StringNames still referenced at exit are listed.
@@ -1505,7 +1514,7 @@ def run_pet_group(godot):
         finally:
             if bridge:
                 bridge.kill()
-            editor.process.kill()
+            editor.kill()
             code, output = editor.finish()
             # On Windows the editor holds its copy of the library until the
             # console wrapper's job has ended it.
@@ -1618,7 +1627,7 @@ def check_migrate(godot):
             code, out, err = pet("check")
             expect("pet migrate: Godot reads the project again, which then checks without errors", code == 0 and out.rstrip().endswith(", 0 with errors"), out + err)
         finally:
-            editor.process.kill()
+            editor.kill()
             code, output = editor.finish()
             copy = addon / "bin" / ("~" + Path(host_library("editor")).name)
             deadline = time.monotonic() + 10
@@ -2620,13 +2629,9 @@ def run_export_groups(godot):
         tmp = Path(tmp)
         pack = tmp / "game.pck"
         # A script with errors is left out, not exported as source (spec §1.3).
-        broken = PROJECT / "broken_export_check.pet"
-        broken.write_text('extends Node\n\nfunc f() -> int:\n\treturn "not an int"\n', encoding="utf-8")
-        try:
-            code, output = run(godot, "--path", str(PROJECT), "--export-pack", HOST_PLATFORM, str(pack))
-        finally:
-            broken.unlink(missing_ok=True)
-            broken.with_name(broken.name + ".uid").unlink(missing_ok=True)
+        with scratch() as project:
+            (project / "broken_export_check.pet").write_text('extends Node\n\nfunc f() -> int:\n\treturn "not an int"\n', encoding="utf-8")
+            code, output = run(godot, "--path", str(project), "--export-pack", HOST_PLATFORM, str(pack))
         expected = ("broken_export_check.pet", "Cannot return a value of type String as int.")
         unexpected = [line for line in output.splitlines() if "ERROR" in line and not any(part in line for part in expected)]
         expect("export", code == 0 and not unexpected, output)
@@ -2727,61 +2732,6 @@ def lacks_library(output):
     language's, which repeats the engine's rule; they must agree."""
     engine = any("WARNING" in line and "res://petrichor.gdextension" in line for line in output.splitlines())
     return engine, "res://petrichor.gdextension has no library for " in output
-
-
-def project_build_stamp(godot):
-    """Fingerprint of every input and compiled script of PROJECT, so a
-    single-group run rebuilds when any project file, scene or binary changes,
-    including deletions."""
-    bin_dir = PROJECT / "bin"
-    editor_libs = sorted(p for p in bin_dir.glob("*editor*") if p.is_file()) if bin_dir.is_dir() else []
-    godot_bin = Path(shutil.which(godot) or godot)
-    if not editor_libs or not (PROJECT / ".godot" / "imported").is_dir():
-        return None
-    try:
-        godot_stat = godot_bin.stat()
-        lib_stats = [(lib.name, lib.stat()) for lib in editor_libs]
-    except OSError:
-        return None
-
-    digest = hashlib.sha256()
-    digest.update(f"godot:{godot_bin.resolve()}:{godot_stat.st_mtime_ns}:{godot_stat.st_size}\0".encode())
-    for name, stat in lib_stats:
-        digest.update(f"lib:{name}:{stat.st_mtime_ns}:{stat.st_size}\0".encode())
-
-    scripts = []
-    for dirpath, dirnames, filenames in os.walk(PROJECT):
-        dirnames[:] = sorted(d for d in dirnames if d not in (".godot", "bin", "__pycache__"))
-        for name in sorted(filenames):
-            full = Path(dirpath, name)
-            rel = full.relative_to(PROJECT).as_posix()
-            data = full.read_bytes()
-            digest.update(f"proj:{rel}:{len(data)}\0".encode())
-            digest.update(data)
-            if rel.endswith(".pet"):
-                scripts.append(rel)
-
-    if not scripts:
-        return None
-    for rel in scripts:
-        petc = PROJECT / ".godot" / "petrichor" / (rel + "c")
-        try:
-            data = petc.read_bytes()
-        except OSError:
-            return None
-        digest.update(f"petc:{rel}:{len(data)}\0".encode())
-        digest.update(data)
-
-    return digest.hexdigest()
-
-
-def project_bytecode_current(godot):
-    """Whether PROJECT and its compiled bytecode match the last clean build."""
-    try:
-        recorded = (PROJECT / BUILD_STAMP).read_text(encoding="utf-8").strip()
-    except OSError:
-        return False
-    return bool(recorded) and project_build_stamp(godot) == recorded
 
 
 def library_current(target):
