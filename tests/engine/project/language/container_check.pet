@@ -731,3 +731,15 @@ pub func other_sort_freeing(o: ContainerCheck) -> String:
 			o.free()
 		return a < b)
 	return str(old)
+
+# get() on a read-only Dictionary: a value found is a copy, the default for a
+# missing key is the caller's own array (spec §3.8).
+const CORNERS_BY_NAME: Dictionary[String, PackedInt32Array] = {"a": [4]}
+
+pub func default_not_copied() -> String:
+	var fallback: PackedInt32Array = [5]
+	var found := CORNERS_BY_NAME.get("a", fallback)
+	found.append(9)
+	var missing := CORNERS_BY_NAME.get("b", fallback)
+	missing.append(9)
+	return str(CORNERS_BY_NAME["a"]) + " " + str(fallback)

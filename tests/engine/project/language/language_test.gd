@@ -706,6 +706,7 @@ func _containers() -> void:
 	_check(given == PackedInt32Array([1, 2]), "a packed array from GDScript is the same array in this language")
 	_check(containers.engine_points() == "(5.0, 5.0) 3 (2.0, 2.0) (9.0, 9.0)", "a packed array an engine property hands out is a copy, which a change along the chain writes back")
 	_check(containers.constants_copied() == "[1, 2] [[3]]", "a packed array read from a constant or a read-only container is a copy")
+	_check(containers.default_not_copied() == "[4] [5, 9]", "get() on a read-only Dictionary hands back the caller's default, not a copy")
 	_check(containers.packed_keys() == "true [[1]]", "a packed key is copied when it goes in and when it comes out")
 	var moved: Array = containers.moved(10000)
 	_check(moved[0] < 200000 and moved[1] == Vector2(2, 1) and moved[2] == Vector2(2, 1) and moved[3] == Vector2.ZERO, "an element of a member's packed array, or of a struct field's, is written in place, not in a copy of the whole array")

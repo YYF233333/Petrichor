@@ -2544,8 +2544,10 @@ class Execution {
 		if (!fits) {
 			return fail(p_fn, p_line, vformat("A call returned an unexpected %s.", Variant::get_type_name(got)));
 		}
-		// A packed array read from a read-only container is a copy (spec §3.8).
-		if (result_type.may_hold_packed && dst != NO_SLOT && !utility && base && holds_packed(result_type, p_frame + dst) && is_read_only(module.builtin_methods[target].base, base)) {
+		// A packed array read from a read-only container is a copy; the default
+		// get() returns for a missing key is the caller's own (spec §3.8).
+		if (result_type.may_hold_packed && dst != NO_SLOT && !utility && base && holds_packed(result_type, p_frame + dst) && is_read_only(module.builtin_methods[target].base, base) &&
+				!(module.builtin_methods[target].base == ValueType::Dictionary && module.builtin_methods[target].method == "get" && !reinterpret_cast<const Dictionary *>(base)->has(*reinterpret_cast<const Variant *>(args.pointers[0])))) {
 			unshare(result_type, p_frame + dst);
 		}
 		return within_depth(p_fn, p_line);
