@@ -2,7 +2,7 @@
 
 Petrichor is a statically typed scripting language for Godot 4 that keeps GDScript's syntax. It ships as a standard GDExtension for the official Godot editor and export templates, with no custom engine build required. Aside from a few intentional differences documented in the spec, code written like GDScript either behaves the same or fails to compile with a suggested fix.
 
-Latest release: **0.3.1** · 0.x preview (semantics may still change before 1.0; see [Status and Roadmap](#status-and-roadmap)) · 中文：[README.zh.md](README.zh.md)
+Latest release: **0.4.0** · 0.x preview (semantics may still change before 1.0; see [Status and Roadmap](#status-and-roadmap)) · 中文：[README.zh.md](README.zh.md)
 
 ![When a node path in a script matches no node, the scene dock marks the error on the node that uses it](docs/images/scene-error.png)
 

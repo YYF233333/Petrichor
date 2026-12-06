@@ -2,7 +2,7 @@
 
 Petrichor 是面向 Godot 4 的静态类型脚本语言，沿用 GDScript 的语法。它以标准 GDExtension 交付，装进官方编辑器即可使用，导出也复用官方模板，无需自编译引擎。除规范明确列出的几处差异外，按 GDScript 习惯写出的代码要么行为一致，要么在编译期报错并给出修改建议。
 
-当前版本：**0.3.1**（0.x 预览阶段，详见[状态与路线图](#状态与路线图)） · English: [README.md](README.md)
+当前版本：**0.4.0**（0.x 预览阶段，详见[状态与路线图](#状态与路线图)） · English: [README.md](README.md)
 
 ![脚本中的节点路径对不上节点时，场景面板会在对应节点上标出错误](docs/images/scene-error.png)
 
