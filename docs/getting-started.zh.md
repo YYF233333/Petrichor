@@ -16,6 +16,15 @@ English: [getting-started.md](getting-started.md)
 | Linux | x86_64（需要 glibc 2.35 及以上） | Ubuntu 22.04 |
 | macOS | 通用二进制（x86_64 与 arm64，需要 macOS 11 及以上） | macOS 15（arm64；x86_64 经 Rosetta 运行） |
 
+同一个插件包还能把游戏导出到 Android 和 Web：
+
+| 导出平台 | 库 | 测试环境 |
+|---|---|---|
+| Android | arm64、arm32、x86_64、x86（需要 Android 7.0 及以上） | 模拟器：Godot 4.7 的 x86_64 和 x86，Godot 4.4 的 x86_64 |
+| Web | wasm32，带线程与不带线程 | 无头 Chromium，Godot 4.4 到 4.7 |
+
+导出到 Web 时，在 Web 导出预设里勾选 **Extensions Support**。Godot 的 Web 模板只在这个模式下加载扩展，没勾选时 Petrichor 会报错并停止导出。Android 在各 Godot 版本上都需要 7.0（API 24）及以上，4.4 也一样，尽管它自己的模板还能装到 5.0。ARM 架构的 Android 库还没有实际运行过，因为 CI 没有 ARM 模拟器。插件包里也有 iOS 的库，但还没在真机或模拟器上跑过，所以暂不支持 iOS。
+
 ## 安装与运行
 
 从 [Releases](https://github.com/YYF233333/Petrichor/releases) 页面按需下载预编译包（同一页面也提供下文的 VS Code 扩展）：
@@ -236,7 +245,7 @@ addons/petrichor/pet migrate objects/enemy.gd ui   # 只迁移这些文件和目
 
 即使迁移整个项目，下面几种文件也留在 GDScript，报告里各有一行 `left out:`：
 
-- 带 `@tool` 的脚本和它的整棵继承树。`@tool` 要到 0.4 才支持；
+- 带 `@tool` 的脚本和它的整棵继承树。`@tool` 要到 0.5 才支持；
 - `addons/` 下的插件，每个插件一行。想迁移某个插件，把它目录里的路径传给命令；
 - 脚本模板，也就是编辑器新建脚本时用的文件。它们在项目设置 `editor/script/templates_search_path` 所指的目录里，默认是 `res://script_templates`；
 - 同一目录下已有同名 `.pet` 的脚本和它的整棵继承树；

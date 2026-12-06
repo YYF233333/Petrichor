@@ -27,6 +27,6 @@ body:
     attributes:
       label: Versions
       description: Petrichor version (`addons/petrichor/pet --version`), Godot version, and operating system.
-      placeholder: Petrichor 0.3.0, Godot 4.7.2-stable, Windows 11
+      placeholder: Petrichor 0.4.0, Godot 4.7.2-stable, Windows 11
     validations:
       required: true

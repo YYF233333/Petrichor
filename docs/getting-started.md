@@ -16,6 +16,15 @@ Every release is tested in CI with the official Godot editor and official export
 | Linux | x86_64 (requires glibc 2.35+) | Ubuntu 22.04 |
 | macOS | universal (x86_64 and arm64; requires macOS 11+) | macOS 15 on arm64; x86_64 via Rosetta |
 
+The same package also exports games to Android and the Web:
+
+| Export platform | Library | Tested on |
+|---|---|---|
+| Android | arm64, arm32, x86_64, x86 (requires Android 7.0+) | Emulators: Godot 4.7 on x86_64 and x86, Godot 4.4 on x86_64 |
+| Web | wasm32, with and without threads | Headless Chromium, Godot 4.4 to 4.7 |
+
+For the Web, enable **Extensions Support** in the Web export preset. Godot's Web templates load extensions only in that mode, and Petrichor stops the export with an error if it is off. Android needs 7.0 (API 24) or later on every Godot version, including 4.4, whose own templates still install on 5.0. The ARM libraries for Android have not run yet, as CI has no ARM emulator. The package also holds iOS libraries, but they have not run on a device or a simulator, so iOS is not yet supported.
+
 ## Installing
 
 Download one of the packages from the [Releases](https://github.com/YYF233333/Petrichor/releases) page. The same page also includes the optional VS Code extension.
@@ -234,7 +243,7 @@ The tool does not reformat files; run `pet format` when you are done.
 
 Even when you migrate the whole project, these files stay in GDScript, each with a `left out:` line in the report:
 
-- a script with `@tool`, together with its whole inheritance tree. Support for `@tool` arrives in 0.4;
+- a script with `@tool`, together with its whole inheritance tree. Support for `@tool` arrives in 0.5;
 - plugins under `addons/`, one line per plugin. To migrate a plugin, pass a path inside its folder;
 - script templates, the files the editor creates new scripts from. They live in the folder named by the `editor/script/templates_search_path` project setting, `res://script_templates` by default;
 - a script that has a `.pet` file of the same name in its folder, together with its whole inheritance tree;
