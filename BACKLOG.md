@@ -10,6 +10,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 0.5, at the end of the week Godot 4.8 comes out (architecture §5, step 12), in order:
 
+- CI builds all targets of a platform and engine version in one job, in one tree, where `template_debug` reuses the objects `editor` built (`shared_suffix` in `SConstruct`). Run 47554038045 (12-06) had 93 jobs, 26 on macOS, which runs five at once: `macos editor` started only at +255 s, and its engine tests ended the run at +701 s. Merged, the 60 build jobs become 24, and the 20 on macOS become 8.
 - Follow Godot 4.8's release at once, as the 0.1 release notes promise: move the engine facts to its commit with `tools/update_engine_facts.py` and re-read the facts it lists, 111 of 265 against master at 10-19. The 196 engine citations of `docs/architecture.md`, checked against the same commit, lie outside the tool's table and move by hand. The methods and constructors that `runs_code()` (`src/bytecode/module.cpp`) lists as running no script are read again too. CI runs the suites on rc1 since `be35306`, and they pass. The facts can be read against rc2 first, which leaves the release day only the changes since rc2.
 - The bytecode's groundwork, so that the interpreter and native code both get it (architecture §2.2). Times are release exports' net ns per operation against GDScript, measured on 2026-12-05. In order:
   - names between classes linked once per call site and again after a hot reload. A place of another object's member keeps its link in the function's table of them (`OtherMember` in `src/bytecode/module.h`). Now they are looked up at every run:
@@ -25,6 +26,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - Gather into one check the about ten branches on `Engine::is_editor_hint()` that mean no code runs in the editor.
   - `PetScript::set_image` swaps every instance's image without comparing declarations. A structural change must turn the instances into placeholders instead, or a changed layout corrupts memory.
   - On a placeholder the runtime now says "The receiver is not a Petrichor instance." (`src/runtime/vm.cpp:1403, 1807`). The error must name the script and say it lacks `@tool`.
+- The addon carries its version's guide and spec in `addons/petrichor/docs/`, and `pet --help` names the folder, so an agent in a user's project reads the rules of the version installed. A `.gdignore` there keeps the folder out of the editor's scan, the project service's walk (architecture §6.5) and exports, include filters too (`editor/export/editor_export_platform.cpp:729-731, 1370`, `ed1daf0`).
 
 ## Later releases
 
@@ -42,7 +44,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
     - `playwright install --with-deps` once hung for over 6 minutes in CI (run 47153738742);
     - the addon's deepest path, in the iOS xcframework, is 125 characters, so unpacked deep on Windows it passes the 260 of `MAX_PATH`.
 - 0.7, the semantics that would change what legal code means: the open questions marked "Before 0.9"; checks that refuse legal code, such as narrowing after branches meet (Language); the defects of Runtime.
-- 0.8, the tools the spec names: its warnings and hints, with the IR's liveness (Editor, Performance); the debugger's gaps; function times in the profiler; diagnostics that serve programs. Also the editor's gaps, such as the panel of errors and the inspector of exported structs. The project then stays at 0.8 for outside projects.
+- 0.8, the tools the spec names: its warnings and hints, with the IR's liveness (Editor, Performance); the debugger's gaps and the call stack across `await` and deferred calls; function times in the profiler; diagnostics that serve programs. Also the editor's gaps, such as the panel of errors and the inspector of exported structs. The project then stays at 0.8 for outside projects.
 - 0.8.x, while it stays: user-defined generics (Open questions); when and how native code is generated and delivered; the agent evaluation; what promotion needs (architecture §5, step 13); performance; and the migration tool by outside reports.
 
 ## Language
@@ -200,6 +202,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - The debugger's evaluator reads members through `Object::get`, so only `pub` ones. Spec §10.5 says the debugger sees all members, as the members panel does.
 - Evaluating in the debugger loads every global class, which runs the static initialization of each. GDScript does the same.
 - The debugger lists all locals of a function regardless of scope. So same-named locals of blocks side by side collide. The bytecode would record the scope of each slot.
+- In 0.8, the call stack across `await` and deferred calls. Now a resumed frame or one run from the queue stands on whatever resumed or ran it. The frames waiting on its task could follow it, with their locals, then the line that started the first task; after a deferred call, the line that deferred it. The debugger's stack, error output and `ScriptBacktrace` all list the frames `PetLanguage` gives (`core/debugger/remote_debugger.cpp:483-494`, `core/object/script_backtrace.cpp:77-96`, `ed1daf0`). A signal connected with `CONNECT_DEFERRED` stays out of reach: the engine queues its call itself (`core/object/object.cpp:1288-1289`, `ed1daf0`). A frame without an instance meets the evaluator's problem above.
 - Before 0.9, diagnostics and semantic queries that serve programs, not only the editor's interface (architecture §5, 0.9). The agent evaluation that accepts them runs its first round once the lints land.
 - Before 0.9, function times in Godot's profiler. The `_profiling_*` methods of `PetLanguage` are empty, so the profiler shows no function of this language. Deeper integration comes after 1.0 (spec §14.2).
   - Before it, one entry into functions of this language. Now `vm::call`, `call_function`, `call_directly`, `construct_directly`, `call_value` and `start_task` each find the callee's image, index and `self_image`. Spec §8.1's chain or engine entry becomes a field of the callee, not a thread-local protocol.
