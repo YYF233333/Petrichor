@@ -92,6 +92,8 @@ func restart_cast(enemy: Node3D):
 
 在微基准测试中，纯计算比 GDScript 快 1.2 到 3.5 倍，引擎属性读写快约 1.6 倍。调用引擎方法、发信号和创建对象主要耗时在引擎内部，两者表现相近，项目启动时间也持平（[基准数据](docs/architecture.md#4-性能)）。
 
+整段程序的结果目前有快有慢。[GDNC](https://github.com/anomaleigh/gdnc) 的 46 项基准（其中 10 项取自 [Grit](https://github.com/DasDarki/grit)）先由 `pet migrate` 转换，留下的编译错误由人工处理，然后在导出的游戏里运行（2026-12-05，早于 0.4）。结果是 13 项快于 GDScript，33 项慢于 GDScript；按几何平均算，Petrichor 的耗时约为 GDScript 的 1.8 倍。带类型的数值循环，速度是 GDScript 的 2.0 到 2.5 倍。大量使用数组、字典、字符串、脚本对象和无类型值的代码更慢，最慢的一项只有 GDScript 的十分之一。0.4 已经处理了其中两个原因（packed 数组改为共享，成员访问更快），0.5 接着处理跨类的调用和类型判断。这 46 项之后还没有重测。
+
 三个真实项目迁移后能完整运行，转回 GDScript 后也能：Kenney FPS 起步工程、Ring 打砖块小游戏和 deck_builder_tutorial。它们先由 `pet migrate` 转换，留下的编译错误再由人工处理。工具在三个游戏里留下哪些错误、各因为什么，见[迁移工具调查](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/tool-migration.md)。
 
 ## 试用
