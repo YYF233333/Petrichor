@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 67b2a1b54e9c14564ba147c635af95ecc7ee39f2. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 009adc9d8600e2afcb5c7681e324eb2452996987. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -283,7 +283,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - **Sharing**:
   - `Array`, `Dictionary` and packed arrays are shared by reference, as in GDScript. Assigning, passing, returning and storing in a container all give the same container, so a change made through any of them is visible through all;
   - an independent copy must be made explicitly, with `duplicate()` or a packed array's constructor such as `PackedInt32Array(a)`;
-  - a packed array that an engine property or method hands out is a copy, as in GDScript. Modifying it along a property chain, such as `line.points[0] = p`, writes it back to the property like any chained assignment;
+  - a packed array that an engine property or method hands out as a packed type is a copy. Modifying it along a property chain, such as `line.points[0] = p`, writes it back to the property like any chained assignment. A property or method declared as `Variant` hands out the stored value itself, so a packed array in it stays shared with the original. Both are as in GDScript;
   - a packed array cannot be made read-only. So a packed array read from a constant, a `Dictionary` key or another read-only container is a copy, and modifying it leaves the original unchanged.
 - **Conversion with untyped containers**:
   - when a container's runtime type is exactly `Array[int]`, `a is Array[int]` is true and narrows without copying, whereas `assign()` copies the elements;

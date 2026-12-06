@@ -281,7 +281,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 - **共享**：
   - Array、Dictionary 和 packed 数组与 GDScript 一样按引用共享。赋值、传参、返回和存入容器都得到同一个容器，经任何一处的修改处处可见；
   - 独立的副本须明写：`duplicate()`，或 packed 数组的构造，如 `PackedInt32Array(a)`；
-  - 引擎的属性和方法交出的 packed 数组是副本，与 GDScript 相同。沿属性链修改它（如 `line.points[0] = p`）与其他链式赋值一样写回该属性；
+  - 引擎的属性和方法按 packed 类型交出的数组是副本。沿属性链修改它（如 `line.points[0] = p`）与其他链式赋值一样写回该属性。声明为 `Variant` 的交出所存的值本身，其中的 packed 数组与原处共享。两者都与 GDScript 相同；
   - packed 数组不能设为只读。从常量、Dictionary 的键或其他只读容器读出的 packed 数组因此是一份副本，修改它不影响原处。
 - **与无类型容器转换**：
   - 容器运行时类型恰为 `Array[int]` 时，`a is Array[int]` 为真并收窄（不复制），而 `assign()` 会复制元素；
