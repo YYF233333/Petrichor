@@ -296,7 +296,8 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
   - `Dictionary[K, V].get(k)` 返回 `V?`（缺键为 `None`），`get(k, default)` 返回 `V`，`d[k]` 缺键是程序错误；
   - 所有方法按元素自身的 `==` 和 `<` 工作。`resize` 填入元素默认值，内层容器填入空的带类型容器。`duplicate(true)` 深复制元素内部容器；
   - 排序方法在元素无 `<` 时报编译错误（如 `Array[Node]` 上提示 `sort_custom`）。【已知限制】`Variant` 元素排序时，不可比较的一对算作不小于，与 GDScript 相同。`min`/`max` 遇到这样的一对时返回 `null`，也与 GDScript 相同。`resize` 在元素无默认值时报编译错误（如 `Array[Node]` 上提示 `Array[Node?]`）；
-  - 标准库在原生容器上提供接受带类型 lambda 的 `map`、`filter`、`sort` 等。
+  - 标准库在原生容器上提供接受带类型 lambda 的 `map`、`filter`、`sort` 等；
+  - `map`、`filter`、`reduce`、`any`、`all` 与 `for` 一样，每一步按数组当时的长度判断是否结束：回调追加的元素也会处理，删去元素则提前结束。`map` 和 `filter` 的结果只含处理过的元素，`filter` 留下回调判断过的那个值。
 - **Dictionary 的键**：
   - 插入新键时存入一份副本，副本中的容器逐层只读，后续修改原值不影响键；副本内容器的共享关系与原值相同，包括引用自身；
   - `keys()`、`for k in d` 和 `find_key()` 交出该只读副本，修改它是程序错误（诊断建议插入修改后的 `duplicate()`）；查找操作既不复制也不冻结参数；

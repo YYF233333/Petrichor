@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 84c5b4cc82e5b02a0e8ceb9f56618c4e564ba541. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 67b2a1b54e9c14564ba147c635af95ecc7ee39f2. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -298,7 +298,8 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
   - `Dictionary[K, V].get(k)` returns `V?`, which is `None` for a missing key. `get(k, default)` returns `V`, and `d[k]` with a missing key is a program error;
   - all methods work by the elements' own `==` and `<`. `resize` fills in the default value of the elements, and an empty typed container for an inner container. `duplicate(true)` deep-copies the containers inside the elements;
   - sorting methods are compile errors when the elements have no `<` (on `Array[Node]`, the diagnostic suggests `sort_custom`). **[Known limitation]** When sorting `Variant` elements, an incomparable pair counts as not less, and `min` / `max` return `null` on such a pair, as in GDScript. When the elements have no default value, `resize` is a compile error (on `Array[Node]`, it suggests `Array[Node?]`);
-  - the standard library provides `map`, `filter`, `sort` and so on for the native containers, taking typed lambdas.
+  - the standard library provides `map`, `filter`, `sort` and so on for the native containers, taking typed lambdas;
+  - `map`, `filter`, `reduce`, `any` and `all` check the array's length at each step, as `for` does: elements the callback appends are taken too, and removing elements ends early. The results of `map` and `filter` hold only the elements taken, and `filter` keeps the value the callback judged.
 - **Dictionary keys**:
   - inserting a new key stores a copy whose containers are read-only at every level, so later changes to the original do not affect the key. Containers inside the copy keep the original sharing, including self-references;
   - `keys()`, `for k in d` and `find_key()` hand out that read-only copy, and modifying it is a program error (the diagnostic suggests inserting a modified `duplicate()`). Lookups neither copy nor freeze their argument;
