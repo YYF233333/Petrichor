@@ -23,7 +23,8 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
   - `docs/design-notes.md`: detailed rationales, corpus counts, post-v1 designs and rejected alternatives;
   - `docs/engine-facts.md`: engine citations;
   - `docs/architecture.md`: implementation decisions, the constraints they keep and the roadmap, without progress notes;
-  - `BACKLOG.md`: unfinished work and open questions.
+  - `BACKLOG.md`: unfinished work and open questions;
+  - `CHANGELOG.md`: one line per user-visible change, added under Unreleased by the merge that brings it (format in its header).
 - Keep user-facing pairs (`README.md` / `README.zh.md`, `docs/getting-started.md` / `docs/getting-started.zh.md`, and later user guides) aligned in facts, scope and commitments, written natively rather than mirrored line for line. Other design and implementation files under `docs/` are Chinese only.
 - When a rule changes first-version scope or open questions, update spec §14. Follow the house style in `tools/doc_style.md`.
 
