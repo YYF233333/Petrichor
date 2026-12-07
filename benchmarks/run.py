@@ -3,6 +3,15 @@
 Usage:
     scons target=editor
     python benchmarks/run.py <Godot 4.7 official editor binary> [--group GROUP ...]
+    scons target=template_release
+    python benchmarks/run.py <Godot 4.7 official editor binary> --export <templates> [--group GROUP ...]
+
+The runtime cases run in the editor's binary, or with --export in a release
+export on Windows, where the engine, GDScript and this language run their
+release builds, as players run them. <templates> holds the official
+windows_release_x86_64.exe and windows_release_x86_64_console.exe of the
+editor's version, as its .tpz has them in templates/. The startup group
+always runs in the editor.
 
 Measure with a plain `scons` build: debug_symbols=yes links with /DEBUG,
 which changes the /OPT defaults and the code's layout. The compute group is
@@ -83,14 +92,28 @@ def copy_extension(project):
     shutil.copy(TESTS / "petrichor.gdextension", project)
 
 
-def runtime(godot, root, groups):
+def export(godot, project, templates, root):
+    """The project's release export with the Windows template in `templates`,
+    by its console wrapper, which starts the game as the editor's console
+    executable starts the editor."""
+    presets = project / "export_presets.cfg"
+    template = (templates / "windows_release_x86_64.exe").resolve().as_posix()
+    presets.write_text(presets.read_text(encoding="utf-8").replace('custom_template/release=""', f'custom_template/release="{template}"'), encoding="utf-8")
+    game = root / "export" / "bench.exe"
+    game.parent.mkdir()
+    run(godot, "--path", project, "--export-release", "Windows Desktop", game)
+    return game.with_suffix(".console.exe")
+
+
+def runtime(godot, root, groups, templates):
     project = root / "runtime"
     shutil.copytree(HERE / "project", project, ignore=shutil.ignore_patterns(".godot", "bin"))
     copy_extension(project)
     import_project(godot, project)
     cases = sorted((project / "cases").glob("*.pet"))
     build(godot, project, len(list(project.rglob("*.pet"))))
-    output, _ = run(godot, "--path", project, "--", *groups, cpu=RUNTIME_CPU)
+    game = [export(godot, project, templates, root)] if templates else [godot, "--path", project]
+    output, _ = run(*game, "--", *groups, cpu=RUNTIME_CPU)
     rows = [json.loads(line.removeprefix("bench: ")) for line in output.splitlines() if line.startswith("bench: ")]
     # The manifest and files must agree even when only one group is selected.
     manifest = dict(re.findall(r'"(\w+)": \[[\d_]+, "(\w+)"\]', (project / "bench.gd").read_text(encoding="utf-8")))
@@ -185,6 +208,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("godot", type=Path)
     parser.add_argument("--group", choices=GROUPS, action="append", help="repeat to select groups; default: all")
+    parser.add_argument("--export", metavar="TEMPLATES", type=Path, help="run the runtime cases in a release export made with the templates in this directory")
     args = parser.parse_args()
     power = (ctypes.c_ubyte * 12)()  # SYSTEM_POWER_STATUS, ACLineStatus first
     if os.name == "nt" and ctypes.windll.kernel32.GetSystemPowerStatus(power) and power[0] == 0:
@@ -202,7 +226,7 @@ def main():
         if selected:
             print("Runtime medians, ms (one warm-up, five samples):", flush=True)
             print(f"{'case':<22}{'GDScript':>10}{'Petrichor':>12}{'GD/Pet':>11}", flush=True)
-            runtime(godot, root, selected)
+            runtime(godot, root, selected, args.export)
         if "startup" in groups:
             startup(godot, root)
 
