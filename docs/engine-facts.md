@@ -29,6 +29,7 @@
 | Array 的 `<` 逐元素比较，比不出大小的元素当作相等，接着比下一个。元素按 `Variant::operator<` 比较：类型不同时按类型编号排序，查不到运算时为假 | `core/variant/array.cpp:164-179`；`core/variant/variant.cpp:868-876` | §5.2 |
 | Array 的 `<=` 是 `not (b < a)`，`>=` 是 `not (a < b)` | `core/variant/array.cpp:181-188` | §5.2 |
 | Dictionary 的 `==` 按键查找后逐项比较值，与顺序无关 | `core/variant/dictionary.cpp:255-285` | §5.2 |
+| Dictionary 的哈希按插入顺序逐项累积键和值的哈希 | `core/variant/dictionary.cpp:369-383` | §3.8 |
 | 已释放的对象在条件中为假：对象的 `is_zero` 检查对象是否仍然有效 | `core/variant/variant.cpp:952-953`；`core/variant/variant_op.cpp:1120-1122` | §3.3 |
 | Variant 转为对象指针时不检查对象是否存活。引擎方法的对象参数经它取出：debug 构建按类检查时就使用这个指针，release 构建直接交给方法 | `core/variant/variant.cpp:2024-2026`；`core/variant/binder_common.h:58-61`；`core/variant/variant_caster.h:139-140` | §3.3 |
 | 带类型的 Array 收到对象时，debug 构建先查 ObjectDB，拒绝已释放的对象。release 构建直接使用指针。`append`、`erase`、`has` 等都经过这一检查 | `core/variant/container_type_validate.h:89-112`；`core/variant/array.cpp:285, 350, 499` | §3.3、§3.8 |
@@ -162,6 +163,7 @@
 | GDScript 只为 GDScript 写的 autoload 定型 | `modules/gdscript/gdscript_analyzer.cpp:806-826, 4579-4616` | §11.3 |
 | GDScript 的类型中可以写 autoload 名，指它的脚本的类；场景 autoload 指根节点的脚本 | `modules/gdscript/gdscript_analyzer.cpp:806-836` | §11.1 |
 | 编辑器拒绝与全局脚本类同名的 autoload | `editor/settings/editor_autoload_settings.cpp:95` | §11.1 |
+| 游戏启动时，引擎把每个单例 autoload 节点以其名字登记为各脚本语言的全局常量；GDScript 运行时从全局数组读它 | `main/main.cpp:4555-4557`；`modules/gdscript/gdscript_compiler.cpp:419-427`；`modules/gdscript/gdscript_vm.cpp:3799-3808` | §7.3 |
 | GDScript 中以调用函数的写法调用 Callable 变量是编译错误，提示改用 `.call()` | `modules/gdscript/gdscript_analyzer.cpp:3741-3745` | §3.11 |
 | GDScript 中不加 await 把协程调用当值使用是编译错误，作为语句时只是警告 | `modules/gdscript/gdscript_analyzer.cpp:3776-3784` | §9.1、§9.8 |
 | GDScript 中 `?` 是语法错误 | `modules/gdscript/gdscript_parser.cpp:3860-3861` | §2.2 |

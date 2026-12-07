@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob fbea939230acb0052efb3434b8e540f29d68fe29. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 79318ae8e0fa8a606c785fa300cdbc8c16691d07. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -305,6 +305,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
   - inserting a new key stores a copy whose containers are read-only at every level, so later changes to the original do not affect the key. Containers inside the copy keep the original sharing, including self-references;
   - `keys()`, `for k in d` and `find_key()` hand out that read-only copy, and modifying it is a program error (the diagnostic suggests inserting a modified `duplicate()`). Lookups neither copy nor freeze their argument;
   - when this language obtains a container key from an externally passed `Dictionary`, it only makes that key read-only in place at every level.
+  - **[Known limitation]** When a Dictionary is a key, its hash follows the order of insertion, while `==` does not depend on the order. So two Dictionaries with the same contents inserted in different orders are generally not the same key, as in GDScript.
 
 ### 3.9 Interfaces
 
@@ -751,7 +752,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 
 ### 7.3 Upward access
 
-- An autoload is accessed by its global name, and its type is the class of its script. When `X` is an autoload, the literal path `/root/X` is a compile error. The quick fix changes it to `X`.
+- An autoload is accessed by its global name, and its type is the class of its script. The global name means the node the engine registered under it at startup: when that node is later replaced or renamed, the global name still means it, as in GDScript. When `X` is an autoload, the literal path `/root/X` is a compile error. The quick fix changes it to `X`.
 - When `X` is not an autoload, `$"/root/X"` is the same as `get_node("/root/X")`. Its type is `Node`, and a concrete type needs an explicit conversion. Code adds such nodes under the root at run time.
 - Requirements on the parent and owner are written as class-level annotations `@parent(T)` and `@owner(T)`, typing `get_parent()`, `$".."` and `owner` as `T`. Without them, `get_parent()` and `owner` have type `Node?` while `$".."` and `get_node("..")` are `Node`, so writing `get_parent().x` or `owner.x` is a compile error. The quick fix infers a common type from the scenes to add `@parent(T)` / `@owner(T)`, or adds `.unwrap()` at the call:
 
