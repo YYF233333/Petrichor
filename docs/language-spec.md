@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 79318ae8e0fa8a606c785fa300cdbc8c16691d07. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob a438d813b630f8b89d0547ec158a670b706ce05a. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -288,6 +288,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - **Conversion with untyped containers**:
   - when a container's runtime type is exactly `Array[int]`, `a is Array[int]` is true and narrows without copying, whereas `assign()` copies the elements;
   - writing a value not assignable to the element or key type into a typed container through an untyped view is a program error. Looking up such a value (`has`, `find`, `erase` and so on) through an untyped view, or meeting one in `assign()`, is a program error too. Reading a `None` written into an `Array[Node]` is also a program error.
+  - **[Known limitation]** Writes and lookups through an untyped view check only the one level of type the engine records. The types of inner containers, enum values and interfaces are checked when read. `resize` through a view fills in the engine's defaults, such as an untyped empty container or null, and one that does not fit the declared type is a program error when read.
 - **Representation and nesting**:
   - when the engine can represent the elements, the engine's typed container is shared directly;
   - a container whose element type exists only in this language uses a representation of its own. Such types include structs and enums with payloads. `Array(hits)` and `Dictionary(d)` make an untyped copy, encoded by the rules of the engine boundary. The reverse direction uses `Array[Hit].try_from(v)`;
