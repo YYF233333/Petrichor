@@ -2525,6 +2525,22 @@ class Execution {
 			if (method.checks_elements && container && !arguments_fit(method, *container, args.pointers, base, method.filled_type == NO_SLOT ? nullptr : &image.types[method.filled_type])) {
 				return fail_helper(p_fn, p_line);
 			}
+			// The engine refuses at once a container typed otherwise that it does
+			// not convert, though each element fits (core/variant/array.cpp:244-245,
+			// 276, core/variant/dictionary.cpp:473-475, 502-503, 526-528; ed1daf0):
+			// an untyped one it converts element by element.
+			if (method.checks_elements && method.method == "assign") {
+				const auto untyped = [&](auto p_untyped) {
+					using Container = decltype(p_untyped);
+					const Container &source = *static_cast<const Container *>(args.pointers[0]);
+					if (!reinterpret_cast<const Container *>(base)->is_same_typed(source)) {
+						p_untyped.assign(source);
+						inserted = p_untyped;
+						args.pointers[0] = data_of(*inserted);
+					}
+				};
+				method.base == ValueType::Array ? untyped(Array()) : untyped(Dictionary());
+			}
 			if (container && container->needs_element && reinterpret_cast<const Array *>(base)->is_empty()) {
 				// The engine returns null, after an error of its own for front() and back().
 				return fail(p_fn, p_line, vformat("%s() of an empty array.", method.method.c_str()));

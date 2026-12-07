@@ -933,3 +933,16 @@ pub func added_through_view() -> Variant:
 	var scores: Dictionary[String, int] = {"a": 8}
 	var added: Dictionary = scores
 	return added.get_or_add("a", "bad")
+
+
+# The engine refuses an empty container typed otherwise as a whole.
+pub func assigned_across() -> String:
+	var words: Array[String] = []
+	var raw_words: Array = words
+	var ints: Array[int] = [7]
+	ints.assign(raw_words)
+	var names: Dictionary[int, String] = {}
+	var raw_names: Dictionary = names
+	var scores: Dictionary[String, int] = {"old": 7}
+	scores.assign(raw_names)
+	return "%d %d" % [ints.size(), scores.size()]
