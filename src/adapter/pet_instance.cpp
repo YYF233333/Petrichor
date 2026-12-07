@@ -183,19 +183,21 @@ PetInstance::~PetInstance() {
 	tasks::cancel_owner(storage);
 }
 
-bool resolve_instance(GDExtensionObjectPtr p_object, ScriptedObject &r_instance) {
+static PetInstance *instance_on(GDExtensionObjectPtr p_object) {
 	static const bool editor = Engine::get_singleton()->is_editor_hint();
-	PetInstance *instance = nullptr;
 	if (editor) {
 		// The engine's lookup would read a placeholder as an instance of this
 		// language (core/extension/gdextension_interface.cpp:1589-1599), and the
 		// editor has placeholders.
 		Object *object = internal::get_object_instance_binding(p_object);
 		const Ref<PetScript> script = object->get_script();
-		instance = script.is_valid() ? script->find_instance(object) : nullptr;
-	} else {
-		instance = static_cast<PetInstance *>(gdextension_interface::object_get_script_instance(p_object, PetLanguage::get_singleton()->_owner));
+		return script.is_valid() ? script->find_instance(object) : nullptr;
 	}
+	return static_cast<PetInstance *>(gdextension_interface::object_get_script_instance(p_object, PetLanguage::get_singleton()->_owner));
+}
+
+bool resolve_instance(GDExtensionObjectPtr p_object, ScriptedObject &r_instance) {
+	const PetInstance *instance = instance_on(p_object);
 	if (!instance) {
 		return false;
 	}
@@ -204,9 +206,14 @@ bool resolve_instance(GDExtensionObjectPtr p_object, ScriptedObject &r_instance)
 	return true;
 }
 
-std::shared_ptr<const ClassImage> resolve_script(const String &p_path) {
-	const Ref<PetScript> script = load_resource(p_path);
-	return script.is_valid() ? script->get_image() : nullptr;
+InstanceStorage *resolve_storage(GDExtensionObjectPtr p_object) {
+	const PetInstance *instance = instance_on(p_object);
+	return instance ? instance->storage.get() : nullptr;
+}
+
+std::shared_ptr<const ClassImage> resolve_script(const Variant &p_script, bool p_linked) {
+	const Ref<PetScript> script = p_script;
+	return script.is_null() ? nullptr : (p_linked ? script->linked_image() : script->get_image());
 }
 
 Variant resolve_inner_script(const Variant &p_script, const String &p_name) {

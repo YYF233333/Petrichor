@@ -305,6 +305,15 @@ std::shared_ptr<const ClassImage> PetScript::get_image() const {
 	return image;
 }
 
+std::shared_ptr<const ClassImage> PetScript::linked_image() const {
+	compile_pending();
+	std::lock_guard<std::mutex> lock(mutex);
+	if (image) {
+		image->linked = true;
+	}
+	return image;
+}
+
 std::shared_ptr<const ClassImage> PetScript::declared() const {
 	compile_pending();
 	std::lock_guard<std::mutex> lock(mutex);
@@ -347,6 +356,7 @@ void PetScript::set_image(const std::shared_ptr<const ClassImage> &p_image, cons
 	if (pending) {
 		compile_state = CompileState::Compiling;
 	}
+	const bool replaced = image && p_image != image;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		// In the game a new image of the class has the same declarations
@@ -357,6 +367,9 @@ void PetScript::set_image(const std::shared_ptr<const ClassImage> &p_image, cons
 		if (p_image) {
 			p_image->script = ObjectID(get_instance_id());
 			last_good = p_image;
+		}
+		if (replaced && image->linked) {
+			linked_before.push_back(image);
 		}
 		image = p_image;
 		if (p_base.is_valid()) {
@@ -372,6 +385,11 @@ void PetScript::set_image(const std::shared_ptr<const ClassImage> &p_image, cons
 				instance->replace_image(p_image);
 			}
 		}
+	}
+	// After the image, so that a link made meanwhile to the old one is of the
+	// generation before (ClassImage::link_class()).
+	if (replaced) {
+		next_link_generation();
 	}
 	update_inner_scripts(p_image);
 	// Once the file's scripts hold its images, the constants that hold
@@ -547,6 +565,23 @@ std::vector<Ref<PetScript>> PetScript::loaded() {
 		}
 	}
 	return live;
+}
+
+void PetScript::clear_values() {
+	if (is_pending()) {
+		return;
+	}
+	std::vector<std::shared_ptr<const ClassImage>> images;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		images.swap(linked_before);
+	}
+	if (const std::shared_ptr<const ClassImage> current = get_image()) {
+		images.push_back(current);
+	}
+	for (const std::shared_ptr<const ClassImage> &each : images) {
+		each->clear_values();
+	}
 }
 
 std::vector<std::pair<String, Site>> PetScript::live_instances() {

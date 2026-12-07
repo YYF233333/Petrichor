@@ -332,6 +332,9 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		image->method_names.push_back(to_godot(call.method));
 		image->call_signatures.push_back(signature_id(module.types, call.params, call.defaults, call.result, call.is_async, call.is_vararg));
 	}
+	image->member_links.reset(new std::atomic<uint64_t>[module.properties.size()]());
+	image->method_links.reset(new std::atomic<uint64_t>[module.method_calls.size()]());
+	image->class_links.reset(new std::atomic<const ClassLink *>[module.classes.size()]());
 	// Each constant once (spec §4.5), its containers read-only at every level,
 	// as GDScript makes them (modules/gdscript/gdscript_analyzer.cpp:5318-5367).
 	// What the compiler knows is set here, the rest by the constants functions,
@@ -488,6 +491,38 @@ bool ClassImage::fits_class(const Object *p_object, uint32_t p_index) const {
 	return has_script(p_object->get_script(), class_scripts[p_index]);
 }
 
+namespace {
+std::atomic<uint32_t> generation{ 1 }; // Links start at 0, made in no generation.
+} // namespace
+
+uint32_t link_generation() {
+	return generation.load(std::memory_order_acquire);
+}
+
+void next_link_generation() {
+	generation.fetch_add(1, std::memory_order_release);
+}
+
+const ClassImage::ClassLink *ClassImage::link_class(uint32_t p_class) const {
+	// Read before the image: a script that gets a new image meanwhile counts
+	// it after, and the link is of a generation before it.
+	const uint32_t now = link_generation();
+	const ClassLink *link = class_links[p_class].load(std::memory_order_acquire);
+	if (link && link->generation == now) {
+		return link;
+	}
+	// The script is loaded outside the lock, as it may run code that loads more.
+	const Variant script = link ? link->script : class_script(class_scripts[p_class]);
+	const std::shared_ptr<const ClassImage> current = linked_image(script);
+	if (!current) {
+		return nullptr;
+	}
+	std::lock_guard<std::mutex> lock(link_mutex);
+	link = class_link_records.emplace_back(new ClassLink{ now, current.get(), script }).get();
+	class_links[p_class].store(link, std::memory_order_release);
+	return link;
+}
+
 void ClassImage::resolve_function(std::shared_ptr<const ClassImage> &r_image, int &r_index) {
 	const FunctionOrigin origin = r_image->function_origins[r_index];
 	if (origin.image) {
@@ -570,6 +605,15 @@ void ClassImage::clear_values() const {
 		std::lock_guard<std::mutex> lock(loading);
 		unloaded = loaded;
 		loaded.clear();
+	}
+	// The scripts of the classes it links, which may link it in turn.
+	std::vector<std::unique_ptr<const ClassLink>> unlinked;
+	{
+		std::lock_guard<std::mutex> lock(link_mutex);
+		for (size_t i = 0; i < module.classes.size(); i++) {
+			class_links[i].store(nullptr, std::memory_order_relaxed);
+		}
+		std::swap(unlinked, class_link_records);
 	}
 	for (uint32_t index = 0; index < native_values.size(); index++) {
 		if (native_values[index]) {

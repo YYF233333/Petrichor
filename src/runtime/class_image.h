@@ -180,6 +180,27 @@ public:
 	// at its path: this one's followed by "::" and its name.
 	std::vector<std::shared_ptr<const ClassImage>> inner_classes;
 
+	// Names of other classes linked once (architecture §2.2). A member or a
+	// method is linked to its index where it was last found by name, with the
+	// generation then: a guess that each use checks.
+	std::unique_ptr<std::atomic<uint64_t>[]> member_links; // By property index.
+	std::unique_ptr<std::atomic<uint64_t>[]> method_links; // By method call index.
+	// A class of this language: its script, held until this image goes, and
+	// the script's image in the generation of the link. The script keeps an
+	// image that a link points to when it gets another, until it goes itself,
+	// so the pointer stays valid while the link exists.
+	struct ClassLink {
+		uint32_t generation;
+		const ClassImage *image;
+		godot::Variant script;
+	};
+	std::unique_ptr<std::atomic<const ClassLink *>[]> class_links; // By class index.
+	// The class's link in this generation; null when the script or its image
+	// is missing.
+	const ClassLink *link_class(uint32_t p_class) const;
+	// Set under the lock of its script once a link points to it.
+	mutable bool linked = false;
+
 	// Whether a live object is of the class at `p_index`: its engine class,
 	// and its script or the interface it implements.
 	bool fits_class(const godot::Object *p_object, uint32_t p_index) const;
@@ -222,8 +243,8 @@ public:
 	// `p_previous`, an image of the same class with the same declarations.
 	void adopt_statics(const ClassImage &p_previous) const;
 	// Its static variables and constants, and its inner classes', back to
-	// their defaults, and what it loaded let go: what may hold the script,
-	// and what it preloads or loads.
+	// their defaults, and what it loaded or links let go: what may hold the
+	// script, and what it preloads or loads.
 	void clear_values() const;
 
 	// Whether the two differ only in function bodies, so that instances of
@@ -232,7 +253,35 @@ public:
 
 private:
 	static std::shared_ptr<ClassImage> load_class(bytecode::Module &&p_module, const godot::String &p_path, godot::String &r_error, const std::shared_ptr<const ClassImage> &p_base);
+
+	mutable std::mutex link_mutex;
+	mutable std::vector<std::unique_ptr<const ClassLink>> class_link_records; // Every link made, the current and the old.
 };
+
+// The generation of scripts' images (architecture §2.2): one more each time a
+// loaded script gets a new image, after which links are looked up again.
+uint32_t link_generation();
+void next_link_generation();
+
+// A link of a member or a method, as ClassImage keeps it.
+inline uint32_t linked_index(const std::atomic<uint64_t> &p_link) {
+	return uint32_t(p_link.load(std::memory_order_relaxed));
+}
+// The index found by name, kept unless the link was made in this generation
+// already, so that receivers that differ in turn, such as the implementors of
+// an interface, do not replace it at every use.
+inline void relink(std::atomic<uint64_t> &r_link, uint32_t p_index) {
+	const uint32_t generation = link_generation();
+	if (uint32_t(r_link.load(std::memory_order_relaxed) >> 32) != generation) {
+		r_link.store(uint64_t(generation) << 32 | p_index, std::memory_order_relaxed);
+	}
+}
+
+// Whether two names are the same name: the engine compares them by pointer
+// (core/string/string_name.h:56, 109-112; ed1daf0), which spares a call into it.
+inline bool same_name(const godot::StringName &p_a, const godot::StringName &p_b) {
+	return *reinterpret_cast<void *const *>(p_a._native_ptr()) == *reinterpret_cast<void *const *>(p_b._native_ptr());
+}
 
 // The value of the reflected function for `p_index` (bytecode/module.h),
 // made now; NIL for -1.

@@ -46,6 +46,22 @@ pub func fired() -> Array:
 	var gun: Firing = Gun.new()
 	return [gun.fire(), gun.fire(5)]
 
+# Its implementers have the method at different indices, and one call meets
+# them in turn (architecture §2.2).
+class Turret implements Firing:
+	pub func aim() -> int:
+		return 0
+
+	pub func fire(times: int = 2) -> int:
+		return times * 10
+
+pub func fired_in_turn() -> Array[int]:
+	var guns: Array[Firing] = [Gun.new(), Turret.new(), Gun.new(), Turret.new()]
+	var shots: Array[int] = []
+	for gun in guns:
+		shots.append(gun.fire(1))
+	return shots
+
 # A packed array of an interface's property, which an engine property's getter
 # hands out as a copy, is written back (spec §3.8).
 pub interface Pathed:

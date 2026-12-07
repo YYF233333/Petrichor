@@ -35,10 +35,11 @@ struct TaskList {
 // deletes while one of its methods runs: the deletion marks them freed, and
 // whoever lets go of them last destroys them. Code that then uses self or a
 // member stops with a program error (spec §3.3).
-class InstanceStorage {
+class InstanceStorage : public std::enable_shared_from_this<InstanceStorage> {
 	std::shared_ptr<const ClassImage> image; // Whose layout the members have, which a reload keeps.
 
 public:
+	const ClassImage &layout() const { return *image; }
 	uint8_t *const members;
 	const uint64_t owner_id;
 	std::atomic<bool> freed{ false };

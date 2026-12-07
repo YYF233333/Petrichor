@@ -485,6 +485,10 @@ struct MethodCall {
 	// A static method (spec §4.8): the class whose script declares it, an index
 	// into the classes; called with no base.
 	int32_t static_class = -1;
+	// A method called on an object of a class of this language or of an
+	// interface: that class, an index into the classes, by which the runtime
+	// links the name (architecture §2.2); -1 otherwise.
+	int32_t receiver = -1;
 };
 
 // A signature of a method as text that is equal exactly for equal signatures
@@ -499,6 +503,8 @@ std::string task_result_key(const std::vector<TypeDesc> &p_types, uint32_t p_typ
 struct PropertyAccess {
 	std::string name;
 	uint32_t type = 0; // The slot it is read into or written from, by type.
+	// A member of another object (GET_MEMBER_OF): as MethodCall::receiver.
+	int32_t receiver = -1;
 };
 
 // A global utility function of the engine, such as print or lerp. Parameters

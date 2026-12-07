@@ -14,6 +14,7 @@ namespace petrichor {
 namespace {
 
 InstanceResolver resolver = nullptr;
+StorageResolver storage_resolver = nullptr;
 ScriptResolver script_resolver = nullptr;
 thread_local ValueCall current_value_call;
 thread_local std::vector<std::shared_ptr<const ClassImage>> loading_files;
@@ -60,12 +61,17 @@ ValueCall &value_call() {
 	return current_value_call;
 }
 
-void set_instance_resolver(InstanceResolver p_resolver) {
+void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storage) {
 	resolver = p_resolver;
+	storage_resolver = p_storage;
 }
 
 bool scripted_object(GDExtensionObjectPtr p_object, ScriptedObject &r_instance) {
 	return resolver && resolver(p_object, r_instance);
+}
+
+InstanceStorage *instance_storage(GDExtensionObjectPtr p_object) {
+	return storage_resolver ? storage_resolver(p_object) : nullptr;
 }
 
 bool attach_script(Object *p_object, const Variant &p_script, bool p_without_init, ScriptedObject &r_instance, bool &r_initialized) {
@@ -145,7 +151,11 @@ std::shared_ptr<const ClassImage> script_image(const String &p_path) {
 	if (std::shared_ptr<const ClassImage> found = loading_image(p_path)) {
 		return found;
 	}
-	return script_resolver ? script_resolver(p_path) : nullptr;
+	return script_resolver ? script_resolver(load_resource(p_path), false) : nullptr;
+}
+
+std::shared_ptr<const ClassImage> linked_image(const Variant &p_script) {
+	return script_resolver ? script_resolver(p_script, true) : nullptr;
 }
 
 void begin_loading(const std::shared_ptr<const ClassImage> &p_image) {
