@@ -25,14 +25,16 @@ jobs:
   # from those for older engines (build_older), so that those tests wait for it
   # alone.
   build:
-    name: ${{ matrix.platform }} ${{ matrix.target }}
+    name: ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         os: &build_os [windows-2022, ubuntu-22.04, macos-15]
-        target: &build_targets [editor, template_debug, template_release]
+        # In one tree, where template_debug takes the editor's objects of the
+        # bytecode and runtime (SConstruct's shared_suffix).
+        targets: &build_targets ["editor template_debug template_release"]
         include: &build_platforms
           - os: windows-2022
             platform: windows
@@ -46,7 +48,7 @@ jobs:
     env:
       SCONS_CACHE: ${{ github.workspace }}/.scons_cache
       BIN: tests/engine/project/bin
-      ARTIFACT: petrichor-${{ matrix.platform }}-${{ matrix.target }}
+      ARTIFACT: petrichor-${{ matrix.platform }}
     steps: &build_steps
       - uses: actions/checkout@v4
         with:
@@ -75,17 +77,20 @@ jobs:
       # godot-cpp is most of a build and changes only with the submodule, the
       # engine version built for and the build's arguments, and with the
       # runner image's compiler or emscripten, whose objects SCons does not
-      # reuse. A cache is never saved again under the same key.
+      # reuse. One cache holds all the targets of the job, and is never saved
+      # again under the same key.
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: scons-${{ matrix.platform }}-${{ matrix.target }}${{ matrix.api && format('-{0}', matrix.api) || '' }}${{ matrix.platform == 'web' && format('-{0}', matrix.emscripten) || '' }}${{ matrix.scons_args && format('-{0}', matrix.scons_args) || '' }}-${{ steps.godot_cpp.outputs.commit }}-${{ steps.godot_cpp.outputs.image }}
+          key: scons-${{ matrix.platform }}${{ matrix.api && format('-{0}', matrix.api) || '' }}${{ matrix.platform == 'web' && format('-{0}', matrix.emscripten) || '' }}${{ matrix.scons_args && format('-{0}', matrix.scons_args) || '' }}-${{ steps.godot_cpp.outputs.commit }}-${{ steps.godot_cpp.outputs.image }}
 
-      # Each of a platform's variants in turn.
+      # Each target, and each of a platform's variants, in turn.
       - name: Build the library
         run: |
-          for variant in ${{ matrix.variants || '""' }}; do
-            scons platform=${{ matrix.platform }} target=${{ matrix.target }} ${{ matrix.api && format('api_version={0}', matrix.api) || '' }} ${{ matrix.platform == 'android' && format('ndk_version={0}', matrix.ndk) || '' }} ${{ matrix.scons_args }} $variant
+          for target in ${{ matrix.targets }}; do
+            for variant in ${{ matrix.variants || '""' }}; do
+              scons platform=${{ matrix.platform }} target=$target ${{ matrix.api && format('api_version={0}', matrix.api) || '' }} ${{ matrix.platform == 'android' && format('ndk_version={0}', matrix.ndk) || '' }} ${{ matrix.scons_args }} $variant
+            done
           done
 
       # One library for the devices and the simulator, as the engine's in its
@@ -96,18 +101,18 @@ jobs:
       - name: Bundle the iOS library
         if: matrix.platform == 'ios'
         run: |
-          library=libpetrichor.ios.${{ matrix.target }}
-          mkdir -p ios/device ios/simulator
-          mv "$BIN/$library.universal.dylib" "ios/device/$library.dylib"
-          mv "$BIN/$library.universal.simulator.dylib" "ios/simulator/$library.dylib"
-          xcodebuild -create-xcframework -library "ios/device/$library.dylib" -library "ios/simulator/$library.dylib" -output "$BIN/$library.xcframework"
+          for target in ${{ matrix.targets }}; do
+            library=libpetrichor.ios.$target
+            mkdir -p "ios/$target/device" "ios/$target/simulator"
+            mv "$BIN/$library.universal.dylib" "ios/$target/device/$library.dylib"
+            mv "$BIN/$library.universal.simulator.dylib" "ios/$target/simulator/$library.dylib"
+            xcodebuild -create-xcframework -library "ios/$target/device/$library.dylib" -library "ios/$target/simulator/$library.dylib" -output "$BIN/$library.xcframework"
+          done
 
-      # Ad hoc, on both architectures: the release is not notarized. The
-      # editor build also gives pet.
+      # Ad hoc, on both architectures: the release is not notarized.
       - name: Sign the library
         if: matrix.platform == 'macos'
         run: |
-          shopt -s nullglob
           codesign --force --sign - "$BIN"/*.dylib "$BIN"/pet.*
           codesign --verify --verbose "$BIN"/*.dylib "$BIN"/pet.*
 
@@ -126,20 +131,20 @@ jobs:
   # Each older minor version of Godot that a package is for (architecture
   # §6.3), which SConstruct builds under build/godot-<version>/.
   build_older:
-    name: ${{ matrix.platform }} ${{ matrix.target }} for Godot ${{ matrix.api }}
+    name: ${{ matrix.platform }} for Godot ${{ matrix.api }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         os: *build_os
-        target: *build_targets
+        targets: *build_targets
         api: ["4.4", "4.5", "4.6"]
         include: *build_platforms
     env:
       SCONS_CACHE: ${{ github.workspace }}/.scons_cache
       BIN: build/godot-${{ matrix.api }}/bin
-      ARTIFACT: petrichor-${{ matrix.api }}-${{ matrix.platform }}-${{ matrix.target }}
+      ARTIFACT: petrichor-${{ matrix.api }}-${{ matrix.platform }}
     steps: *build_steps
 
   # The export libraries of the platforms without the editor part, for each
@@ -147,14 +152,14 @@ jobs:
   # Android's four ABIs, the iOS devices and simulator, and the Web with and
   # without threads.
   build_export:
-    name: ${{ matrix.platform }} ${{ matrix.target }}${{ matrix.api && format(' for Godot {0}', matrix.api) || '' }}
+    name: ${{ matrix.platform }}${{ matrix.api && format(' for Godot {0}', matrix.api) || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         platform: [android, ios, web]
-        target: [template_debug, template_release]
+        targets: ["template_debug template_release"]
         api: ["", "4.4", "4.5", "4.6"]
         include:
           # godot-cpp writes into its bindings the sizes of 32- or 64-bit
@@ -189,7 +194,7 @@ jobs:
     env:
       SCONS_CACHE: ${{ github.workspace }}/.scons_cache
       BIN: ${{ matrix.api && format('build/godot-{0}/bin', matrix.api) || 'tests/engine/project/bin' }}
-      ARTIFACT: petrichor-${{ matrix.api && format('{0}-', matrix.api) || '' }}${{ matrix.platform }}-${{ matrix.target }}
+      ARTIFACT: petrichor-${{ matrix.api && format('{0}-', matrix.api) || '' }}${{ matrix.platform }}
     steps: *build_steps
 
   # What the commit hooks check (tools/hooks/), for clones without them.
@@ -331,9 +336,8 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: petrichor-${{ matrix.libraries }}-*
+          name: petrichor-${{ matrix.libraries }}
           path: tests/engine/project/bin
-          merge-multiple: true
 
       - name: Fetch the engine
         run: |
@@ -409,9 +413,8 @@ jobs:
       # Where SConstruct writes the build, which run.py takes for that engine.
       - uses: actions/download-artifact@v4
         with:
-          pattern: petrichor-${{ steps.engine.outputs.minor }}-linux-*
+          name: petrichor-${{ steps.engine.outputs.minor }}-linux
           path: build/godot-${{ steps.engine.outputs.minor }}/bin
-          merge-multiple: true
 
       - name: Fetch the engine
         run: |
@@ -484,7 +487,7 @@ jobs:
       # (src/adapter/register_types.cpp).
       - uses: actions/download-artifact@v4
         with:
-          name: petrichor-linux-editor
+          name: petrichor-linux
           path: single/bin
 
       - name: A single-precision library is refused
@@ -539,7 +542,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: petrichor-linux-editor
+          name: petrichor-linux
           path: tests/engine/project/bin
 
       - name: Fetch the .NET editor
