@@ -1593,8 +1593,8 @@ class Lowerer : FunctionState {
 		branch(empty, missing, found);
 		current = found;
 		const uint32_t value = call_builtin(engine_builtin_method(ValueType::Array, p_call.text.c_str(), {}, ValueType::Variant), array, {}, temp(ValueType::Variant));
-		const std::vector<Type> &element = p_call.base->type.args;
-		instr(Op::SOME, result, element.empty() ? value : from_variant(value, element[0]));
+		const Type element = p_call.base->type.args.empty() ? Type::of(TypeKind::Variant) : p_call.base->type.args[0];
+		move(result, convert(element.kind == TypeKind::Variant ? value : from_variant(value, element), element, p_call.type));
 		jump(end);
 		current = missing;
 		default_value(result);

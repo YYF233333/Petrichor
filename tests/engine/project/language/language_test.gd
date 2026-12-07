@@ -815,6 +815,10 @@ func _containers() -> void:
 	_check(containers.null_keys() == "true <null> true" and containers.none_key(false), OWN + "find_key() tells a null key of Dictionary[Variant, V] from a missing one (spec §3.4)")
 	containers.none_key(true)
 	_check_errors(["container_check.pet:892: Expected Node, found None."], OWN + "a None key that an untyped view put in Dictionary[Node, V] is a program error where find_key() gives it")
+	_check(containers.popped(""), "pop_front() and pop_back() of an empty Array[Node] give None")
+	containers.popped("front")
+	containers.popped("back")
+	_check_errors(["container_check.pet:901: Expected Node, found None.", "container_check.pet:903: Expected Node, found None."], OWN + "a None that an untyped view put in Array[Node] is a program error where pop_front() and pop_back() give it (spec §3.8)")
 	containers.free()
 
 
