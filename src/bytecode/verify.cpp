@@ -1103,9 +1103,16 @@ public:
 				return fail("an engine call without a result type");
 			}
 		}
+		// A receiver names a class of this language or an interface.
+		const auto receiver = [&](int32_t p_class) {
+			return p_class < 0 || (uint32_t(p_class) < module.classes.size() && !module.classes[p_class].script.empty()) || fail("a receiver of no class of this language");
+		};
 		for (const PropertyAccess &property : module.properties) {
 			if (property.type >= module.types.size()) {
 				return fail("a property without a type");
+			}
+			if (!receiver(property.receiver)) {
+				return false;
 			}
 		}
 		for (const ExportGroup &group : module.groups) {
@@ -1125,7 +1132,7 @@ public:
 			if (call.static_class >= 0 && (uint32_t(call.static_class) >= module.classes.size() || module.classes[call.static_class].script.empty() || !module.classes[call.static_class].interface_name.empty())) {
 				return fail("a static method call of no class of this language");
 			}
-			if (!description(call.result, true)) {
+			if (!receiver(call.receiver) || !description(call.result, true)) {
 				return false;
 			}
 		}

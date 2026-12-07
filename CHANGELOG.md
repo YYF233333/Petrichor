@@ -32,4 +32,8 @@ Writing entries:
 
 - Runtime: `assign()`, `append_array()` and the like from an untyped container no longer format a message for each element they check, which made them about 47 times slower ([26926a0b](https://github.com/YYF233333/Petrichor/commit/26926a0b)).
 
+### Changed
+
+- Runtime: Another object's members and methods, other classes' static functions and `Class.new()` are looked up once, not at every use, so a static call takes 39 ns instead of 2,179 and `Class.new()` 1,215 instead of 3,720 ([c78cc8d7](https://github.com/YYF233333/Petrichor/commit/c78cc8d7)).
+
 Releases before 0.5 are described on their [GitHub releases](https://github.com/YYF233333/Petrichor/releases).

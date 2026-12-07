@@ -1,0 +1,11 @@
+# Calls into v1.pet that link once (architecture §2.2), made before a reload
+# and again after it (hot_reload_test.gd).
+extends RefCounted
+
+const Live = preload("res://language/hot_reload/v1.pet")
+
+pub func value_of(node: Live) -> int:
+	return node.value()
+
+pub func version() -> int:
+	return Live.version()

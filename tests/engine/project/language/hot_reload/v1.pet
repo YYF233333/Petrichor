@@ -18,6 +18,9 @@ pub func hit() -> int:
 	hits += 1
 	return hits + 100 * inits
 
+pub static func version() -> int:
+	return 1
+
 pub func value() -> int:
 	return 1
 

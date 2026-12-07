@@ -18,8 +18,12 @@ struct ScriptedObject {
 // to it, since only it knows how instances are stored; false when the object
 // has none of this language.
 using InstanceResolver = bool (*)(GDExtensionObjectPtr p_object, ScriptedObject &r_instance);
-void set_instance_resolver(InstanceResolver p_resolver);
+// Likewise only the members, borrowed from the instance without a copy:
+// valid while the object keeps its script; null when it has none.
+using StorageResolver = InstanceStorage *(*)(GDExtensionObjectPtr p_object);
+void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storage);
 bool scripted_object(GDExtensionObjectPtr p_object, ScriptedObject &r_instance);
+InstanceStorage *instance_storage(GDExtensionObjectPtr p_object);
 
 // Sets the script of this language on a new object, whose instance runs the
 // member initializers and then _init() without arguments; with
@@ -40,11 +44,15 @@ godot::Variant construct(const std::shared_ptr<const ClassImage> &p_image, const
 // Likewise with `p_init` calling _init() on the instance; null when it fails.
 godot::Variant construct(const std::shared_ptr<const ClassImage> &p_image, const godot::Variant &p_script, const std::function<bool(const ScriptedObject &)> &p_init);
 
-// Likewise the current image of a script of this language by its path, which
-// a static method is called on (spec §4.8); null when it has none.
-using ScriptResolver = std::shared_ptr<const ClassImage> (*)(const godot::String &p_path);
+// Likewise the current image of a script of this language, which a static
+// method is called on (spec §4.8); null when it has none. With `p_linked` the
+// script keeps the image when it gets another, until it goes itself, so that a
+// link may point to it (architecture §2.2).
+using ScriptResolver = std::shared_ptr<const ClassImage> (*)(const godot::Variant &p_script, bool p_linked);
 void set_script_resolver(ScriptResolver p_resolver);
+// The image of the script at the path, and the image of a script to link.
 std::shared_ptr<const ClassImage> script_image(const godot::String &p_path);
+std::shared_ptr<const ClassImage> linked_image(const godot::Variant &p_script);
 // A file whose script is loading on this thread, which script_image() finds
 // before the loader hands the script to the engine: its static
 // initialization runs then (spec §4.8). Nested loads end in reverse order.

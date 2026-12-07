@@ -457,6 +457,7 @@ func _typed_by_classes(v: ValuesCheck, target: TargetCheck, plain_node: Node) ->
 	_check(v.mortal_signal(target) == "[\"fall\"] true", "a signal an interface requires connects and emits through it, and an object of an interface is one of those it extends")
 	_check(CombatCheck.new().spawned() == "Node2D", "a method that a child interface redeclares with a narrower result is called through the parent")
 	_check(CombatCheck.new().fired() == [3, 5], "a call through an interface that leaves out an argument takes the implementation's default")
+	_check(CombatCheck.new().fired_in_turn() == [1, 10, 1, 10], "one call through an interface reaches each implementer in turn")
 	_check(CombatCheck.new().pathed() == "[(1.0, 1.0), (2.0, 2.0)]", "a packed array changed through an interface's property is written back, which an engine property's copy needs (spec §3.8)")
 	_check(v.objects_found() == [true, true, true, true], "instance_from_id() and get_object() give the object, or None once it is freed")
 	var orders := []
@@ -1073,6 +1074,7 @@ func _inner_classes() -> void:
 	add_child(inner)
 	var shots := inner.shots()
 	_check(shots == [6, 16, 24, true, false], "inner classes run, using the static functions and constants of the classes around them: %s" % [shots])
+	_check(inner.alternated() == [29, 16, 29], "one member read and one call meet a subclass and its base in turn")
 	_check(inner.get_property_list().any(func(p): return p.name == "held"), "a member typed by an inner class is listed without loading a file")
 	var shot_script: Script = inner.shot_script()
 	_check(shot_script.resource_path == "" and shot_script.get_global_name() == &"" and shot_script.get_instance_base_type() == &"RefCounted", "an inner class is a script of its own, without a path or a global name")

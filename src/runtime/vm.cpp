@@ -754,7 +754,7 @@ String misfit_error(const TypeImage &p_element, const uint8_t *p_array, int64_t 
 // when all fit. Each call of this language binds here: out of line, as MSVC
 // left it, the calls benchmark took 8% longer.
 template <typename Copy, typename Argument>
-PETRICHOR_INLINE int bind_arguments(const ClassImage &p_image, uint32_t p_function, uint8_t *p_frame, size_t p_argc, const uint8_t *p_bound_self, const uint8_t *p_captures, Copy p_copy, Argument p_argument, String &r_error) {
+PETRICHOR_INLINE int bind_arguments(const ClassImage &p_image, uint32_t p_function, uint8_t *p_frame, size_t p_argc, const uint8_t *p_bound_self, const uint8_t *p_captures, Copy p_copy, Argument p_argument, std::optional<String> &r_error) {
 	const bytecode::Function &fn = p_image.module.functions[p_function];
 	const size_t bound = p_bound_self ? 1 : 0;
 	if (fn.given != bytecode::NO_SLOT) {
@@ -772,7 +772,7 @@ PETRICHOR_INLINE int bind_arguments(const ClassImage &p_image, uint32_t p_functi
 		} else if (i >= given) {
 			copy_value(type, slot, capture);
 			capture += type.size;
-		} else if (i == fixed ? !fill_rest(type, slot, p_argc > arg ? p_argc - arg : 0, [&](size_t p_rest) { return p_argument(arg + p_rest); }, r_error) : arg < p_argc && !p_copy(arg, type, slot) && !entry_check(type, p_argument(arg), slot, r_error)) {
+		} else if (i == fixed ? !fill_rest(type, slot, p_argc > arg ? p_argc - arg : 0, [&](size_t p_rest) { return p_argument(arg + p_rest); }, r_error.emplace()) : arg < p_argc && !p_copy(arg, type, slot) && !entry_check(type, p_argument(arg), slot, r_error.emplace())) {
 			return int(i);
 		}
 	}
@@ -976,7 +976,8 @@ PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, 
 	if (!p_image.class_scripts[p_class].is_empty()) {
 		Object *made = object.get_validated_object();
 		ScriptedObject instance;
-		if (!attach_script(made, class_script(p_image.class_scripts[p_class]), p_without_init, instance, r_initialized)) {
+		const ClassImage::ClassLink *link = p_image.link_class(p_class);
+		if (!attach_script(made, link ? link->script : class_script(p_image.class_scripts[p_class]), p_without_init, instance, r_initialized)) {
 			if (!Object::cast_to<RefCounted>(made)) {
 				memdelete(made);
 			}
@@ -1343,9 +1344,9 @@ class Execution {
 		}
 		if (bytecode::place_space(p_place) == bytecode::Space::Other) {
 			const bytecode::OtherMember &other = p_fn.other_members[offset];
-			ScriptedObject object;
-			int member = -1;
-			uint8_t *slot = member_slot(other.property, other.object, p_frame, true, p_fn, p_line, object, member);
+			InstanceStorage *storage = nullptr;
+			uint32_t member = 0;
+			uint8_t *slot = member_slot(other.property, other.object, p_frame, true, p_fn, p_line, storage, member);
 			return slot ? slot + other.field : nullptr;
 		}
 		Statics &statics = *image.statics;
@@ -1442,17 +1443,18 @@ class Execution {
 			return true;
 		};
 		const auto argument = [&](size_t p_arg) { return to_variant(image.types[pairs[2 * p_arg]], frame + pairs[2 * p_arg + 1]); };
-		String error;
+		// Made only for an error: an empty String is two calls into the engine.
+		std::optional<String> error;
 		const int failed = bind_arguments(p_callee, p_index, callee_frame.data, argc, p_bound_self, p_captures, copy, argument, error);
 		if (failed >= 0) {
-			if (error.is_empty()) {
+			if (error->is_empty()) {
 				return false; // A default's program error, which was reported.
 			}
 			if (p_entry) {
-				report_argument(p_callee, method, size_t(failed), error);
+				report_argument(p_callee, method, size_t(failed), *error);
 				return false;
 			}
-			return fail(p_caller, p_line, vformat("Argument \"%s\" of %s(): %s.", to_godot(method.params[failed].name), p_callee.function_names[p_index], error));
+			return fail(p_caller, p_line, vformat("Argument \"%s\" of %s(): %s.", to_godot(method.params[failed].name), p_callee.function_names[p_index], *error));
 		}
 		const TypeImage &result_type = image.types[p_result.type];
 		if (method.is_async) {
@@ -1476,10 +1478,11 @@ class Execution {
 		if (!run_callee(returned.data)) {
 			return false;
 		}
-		if (entry_check(result_type, outward_variant(returns, returned.data), frame + dst, error)) {
+		String mismatch;
+		if (entry_check(result_type, outward_variant(returns, returned.data), frame + dst, mismatch)) {
 			return true;
 		}
-		return !error.is_empty() && fail(p_caller, p_line, vformat("Result of %s(): %s.", p_callee.function_names[p_index], error));
+		return !mismatch.is_empty() && fail(p_caller, p_line, vformat("Result of %s(): %s.", p_callee.function_names[p_index], mismatch));
 	}
 
 	PETRICHOR_NOINLINE bool op_load_static(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
@@ -1594,64 +1597,93 @@ class Execution {
 	}
 
 	// The slot of the member that the property `p_property` names, of the
-	// object in the slot `p_object`, found by name in its current image (spec
-	// §10.5), and assigned when `p_reads` (§6.2, §6.3); null after a program
-	// error. GET_MEMBER_OF, SET_MEMBER_OF and a place of another object's
-	// member find it so.
-	PETRICHOR_NOINLINE uint8_t *member_slot(uint32_t p_property, uint32_t p_object, uint8_t *p_frame, bool p_reads, const bytecode::Function &p_fn, int p_line, ScriptedObject &r_object, int &r_member) {
+	// object in the slot `p_object`, linked by name (spec §10.5, architecture
+	// §2.2) in the image its members are laid out by, and assigned when
+	// `p_reads` (§6.2, §6.3); null after a program error. GET_MEMBER_OF,
+	// SET_MEMBER_OF and a place of another object's member find it so.
+	// The members are borrowed, without a reference: the instance holds them
+	// until the object is freed or loses its script, which only code does,
+	// another thread's being a race the user answers for (spec §12.3). So a
+	// place, which no instruction that runs code uses, needs no more, and
+	// copy_member() holds them while what it writes over may run code.
+	PETRICHOR_NOINLINE uint8_t *member_slot(uint32_t p_property, uint32_t p_object, uint8_t *p_frame, bool p_reads, const bytecode::Function &p_fn, int p_line, InstanceStorage *&r_storage, uint32_t &r_member) {
 		ObjectView view(nullptr);
 		Variant *receiver = resolve_object(p_frame, p_object, NO_INSTANCE_FREED, view, p_fn, p_line); // A slot, not self.
 		if (!receiver) {
 			return nullptr;
 		}
-		if (!scripted_object(object_pointer(*receiver), r_object)) {
+		r_storage = instance_storage(object_pointer(*receiver));
+		if (!r_storage) {
 			fail_cstr(p_fn, p_line, "The receiver is not a Petrichor instance.");
 			return nullptr;
 		}
-		// Within a run every script is compiled against the others (spec §12.4).
+		const ClassImage &owner = r_storage->layout();
 		const StringName &name = image.properties[p_property];
-		r_member = r_object.image->find_member(name);
-		const bytecode::Member *member = r_member >= 0 ? &r_object.image->module.members[r_member] : nullptr;
-		if (!member || r_object.image->types[member->type].type_id != image.types[image.module.properties[p_property].type].type_id) {
-			fail(p_fn, p_line, vformat("\"%s\" is not the member this script was compiled against. Build the project again.", name));
+		const uint32_t type_id = image.types[image.module.properties[p_property].type].type_id;
+		const auto fits = [&](uint32_t p_member) { return owner.types[owner.module.members[p_member].type].type_id == type_id; };
+		std::atomic<uint64_t> &link = image.member_links[p_property];
+		r_member = linked_index(link);
+		if (r_member >= owner.member_names.size() || !same_name(owner.member_names[r_member], name) || !fits(r_member)) {
+			// Within a run every script is compiled against the others (spec §12.4).
+			const int found = owner.find_member(name);
+			if (found < 0 || !fits(uint32_t(found))) {
+				fail(p_fn, p_line, vformat("\"%s\" is not the member this script was compiled against. Build the project again.", name));
+				return nullptr;
+			}
+			r_member = uint32_t(found);
+			relink(link, r_member);
+		}
+		const bytecode::Member &member = owner.module.members[r_member];
+		if (p_reads && member.tracks_assignment() && !owner.assigned(r_storage->members, r_member)) {
+			fail_unassigned(p_fn, p_line, owner, r_member);
 			return nullptr;
 		}
-		const ClassImage &owner = *r_object.image;
-		if (p_reads && member->tracks_assignment() && !owner.assigned(r_object.context.storage->members, uint32_t(r_member))) {
-			fail_unassigned(p_fn, p_line, owner, uint32_t(r_member));
+		return r_storage->members + member.offset;
+	}
+
+	// Copies a member of another object, or into it. A value that holds an
+	// object may be the last reference to what it overwrites, whose
+	// destructor may free the receiver, so the members are held: the caller
+	// keeps what this returns while it uses them.
+	[[nodiscard]] static std::shared_ptr<InstanceStorage> copy_member(const TypeImage &p_type, InstanceStorage *p_storage, uint8_t *p_dst, const uint8_t *p_src) {
+		if (is_scalar(p_type.storage)) {
+			std::memcpy(p_dst, p_src, 8);
 			return nullptr;
 		}
-		return r_object.context.storage->members + member->offset;
+		std::shared_ptr<InstanceStorage> kept = p_type.holds_references ? p_storage->shared_from_this() : nullptr;
+		copy_value(p_type, p_dst, p_src);
+		return kept;
 	}
 
 	PETRICHOR_NOINLINE bool op_get_member_of(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
-		ScriptedObject object;
-		int member = -1;
-		const uint8_t *slot = member_slot(p_op[1], p_op[3], p_frame, true, p_fn, p_line, object, member);
+		InstanceStorage *storage = nullptr;
+		uint32_t member = 0;
+		const uint8_t *slot = member_slot(p_op[1], p_op[3], p_frame, true, p_fn, p_line, storage, member);
 		if (!slot) {
 			return false;
 		}
-		copy_value(image.types[image.module.properties[p_op[1]].type], p_frame + p_op[2], slot);
+		const std::shared_ptr<InstanceStorage> kept = copy_member(image.types[image.module.properties[p_op[1]].type], storage, p_frame + p_op[2], slot);
 		return true;
 	}
 
 	PETRICHOR_NOINLINE bool op_set_member_of(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
-		ScriptedObject object;
-		int member = -1;
-		uint8_t *slot = member_slot(p_op[1], p_op[2], p_frame, false, p_fn, p_line, object, member);
+		InstanceStorage *storage = nullptr;
+		uint32_t member = 0;
+		uint8_t *slot = member_slot(p_op[1], p_op[2], p_frame, false, p_fn, p_line, storage, member);
 		if (!slot) {
 			return false;
 		}
-		copy_value(image.types[image.module.properties[p_op[1]].type], slot, p_frame + p_op[3]);
-		const ClassImage &owner = *object.image;
+		const std::shared_ptr<InstanceStorage> kept = copy_member(image.types[image.module.properties[p_op[1]].type], storage, slot, p_frame + p_op[3]);
+		const ClassImage &owner = storage->layout();
 		if (owner.module.members[member].tracks_assignment()) {
-			owner.assigned(object.context.storage->members, uint32_t(member)) = 1;
+			owner.assigned(storage->members, member) = 1;
 		}
 		return true;
 	}
 
 	PETRICHOR_NOINLINE bool op_get_script(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
-		const Variant script = class_script(image.class_scripts[p_op[1]]);
+		const ClassImage::ClassLink *link = image.link_class(p_op[1]);
+		const Variant script = link ? link->script : class_script(image.class_scripts[p_op[1]]);
 		if (script.get_type() != Variant::OBJECT || !script.booleanize()) {
 			return fail(p_fn, p_line, vformat("Cannot load the script of %s.", image.class_scripts[p_op[1]]));
 		}
@@ -1728,14 +1760,13 @@ class Execution {
 
 	PETRICHOR_NOINLINE bool op_struct_method_value(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		const uint32_t target = p_op[1];
-		const StringName &name = image.method_names[target];
-		std::shared_ptr<const ClassImage> owner = script_image(image.class_scripts[image.module.method_calls[target].static_class]);
-		const int index = owner ? owner->find_function(name) : -1;
+		const ClassImage::ClassLink *owner = image.link_class(uint32_t(image.module.method_calls[target].static_class));
+		const int index = owner ? linked_function(*owner->image, target) : -1;
 		// Its struct is copied in the layout this script was compiled against.
-		if (index < 0 || !owner->has_signature(name, image.call_signatures[target])) {
-			return fail(p_fn, p_line, vformat("%s() is not the method this script was compiled against. Build the project again.", name));
+		if (index < 0) {
+			return fail(p_fn, p_line, vformat("%s() is not the method this script was compiled against. Build the project again.", image.method_names[target]));
 		}
-		*reinterpret_cast<Callable *>(p_frame + p_op[2]) = Callable(memnew(StructMethodCallable(owner, index, p_frame + p_op[3])));
+		*reinterpret_cast<Callable *>(p_frame + p_op[2]) = Callable(memnew(StructMethodCallable(owner->image->shared_from_this(), index, p_frame + p_op[3])));
 		return true;
 	}
 
@@ -2030,41 +2061,66 @@ class Execution {
 		return within_depth(p_fn, p_line);
 	}
 
+	// The function that the method call `p_call` names in `p_callee`, linked
+	// by name (architecture §2.2), with the signature the call was compiled
+	// against, also as one it overrides or an interface's (spec §4.6, §3.9);
+	// -1 when there is none.
+	int linked_function(const ClassImage &p_callee, uint32_t p_call) const {
+		const StringName &name = image.method_names[p_call];
+		const uint32_t signature = image.call_signatures[p_call];
+		std::atomic<uint64_t> &link = image.method_links[p_call];
+		const uint32_t linked = linked_index(link);
+		if (linked < p_callee.function_names.size() && same_name(p_callee.function_names[linked], name) && !p_callee.module.functions[linked].is_lambda && p_callee.function_signatures[linked] == signature) {
+			return int(linked);
+		}
+		const int found = p_callee.find_function(name);
+		if (found < 0 || !p_callee.has_signature(name, signature)) {
+			return -1;
+		}
+		relink(link, uint32_t(found));
+		return found;
+	}
+
 	PETRICHOR_NOINLINE bool op_call_method(const uint32_t *p_op, uint8_t *p_frame, const std::atomic<bool> &p_freed, const bytecode::Function &p_fn, int p_line) {
 		const uint32_t target = p_op[1];
-		const StringName &name = image.method_names[target];
 		const int32_t static_class = image.module.method_calls[target].static_class;
-		ScriptedObject callee;
+		const ClassImage *callee = nullptr;
+		const InstanceContext *callee_context = &context;
+		ScriptedObject receiver;
 		if (Op(p_op[0]) == Op::CALL_SUPER) {
-			callee = { image.base, context };
+			callee = image.base.get();
 		} else if (static_class >= 0) {
 			// The class's current image, without an instance (spec §4.8).
-			callee.image = script_image(image.class_scripts[static_class]);
+			const ClassImage::ClassLink *link = image.link_class(uint32_t(static_class));
+			callee = link ? link->image : nullptr;
+			callee_context = &receiver.context;
 		} else {
 			ObjectView view(nullptr);
-			Variant *receiver = resolve_object(p_frame, p_op[3], p_freed, view, p_fn, p_line);
-			if (!receiver) {
+			Variant *object = resolve_object(p_frame, p_op[3], p_freed, view, p_fn, p_line);
+			if (!object) {
 				return false;
 			}
-			if (!scripted_object(object_pointer(*receiver), callee)) {
+			if (!scripted_object(object_pointer(*object), receiver)) {
 				return fail_cstr(p_fn, p_line, "The receiver is not a Petrichor instance.");
 			}
-			if (callee.context.storage == context.storage && context.self_image) {
-				callee.image = context.self_image;
+			if (receiver.context.storage == context.storage && context.self_image) {
+				receiver.image = context.self_image;
 			}
-			callee.context.self_image = callee.image;
+			receiver.context.self_image = std::move(receiver.image);
+			callee = receiver.context.self_image.get();
+			callee_context = &receiver.context;
 		}
 		// Within a run every script is compiled against the others (spec §12.4);
 		// only bytecode that was not built together can differ, and then the
 		// arguments would not fit. Whether a method is visible is the checker's:
 		// its file and subclasses call those that are not pub too (spec §4.2).
-		int index = callee.image ? callee.image->find_function(name) : -1;
-		const bytecode::Function *found = index >= 0 ? &callee.image->module.functions[index] : nullptr;
-		if (!found || !callee.image->has_signature(name, image.call_signatures[target]) || (static_class >= 0 && !found->is_static)) {
-			return fail(p_fn, p_line, vformat("%s() is not the method this script was compiled against. Build the project again.", name));
+		const int index = callee ? linked_function(*callee, target) : -1;
+		if (index < 0 || (static_class >= 0 && !callee->module.functions[index].is_static)) {
+			return fail(p_fn, p_line, vformat("%s() is not the method this script was compiled against. Build the project again.", image.method_names[target]));
 		}
-		ClassImage::resolve_function(callee.image, index);
-		return call_function(*callee.image, uint32_t(index), callee.context, p_op, p_frame, image.module.method_calls[target].result, p_fn, p_line) && within_depth(p_fn, p_line);
+		const ClassImage::FunctionOrigin &origin = callee->function_origins[index];
+		const ClassImage &declared = origin.image ? *origin.image : *callee;
+		return call_function(declared, uint32_t(origin.image ? origin.index : index), *callee_context, p_op, p_frame, image.module.method_calls[target].result, p_fn, p_line) && within_depth(p_fn, p_line);
 	}
 
 	// A function value of this language, run as a method of another object is
@@ -4186,13 +4242,13 @@ Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, Instance
 	const TypeImage &result_type = image->types[fn.result.type];
 	const auto copy = [](size_t, const TypeImage &, uint8_t *) { return false; };
 	const auto argument = [&](size_t p_arg) { return *p_args[p_arg]; };
-	String error;
+	std::optional<String> error;
 	const int failed = bind_arguments(*image, uint32_t(p_function), frame.data, size_t(p_argc), p_bound_self, p_captures, copy, argument, error);
 	if (failed >= 0) {
 		// A program error at the entry, and the engine gets the default value
 		// (spec §8.1, §10.1); the engine's backtrace of the caller goes with it.
-		if (!error.is_empty()) {
-			report_argument(*image, fn, size_t(failed), error);
+		if (!error->is_empty()) {
+			report_argument(*image, fn, size_t(failed), *error);
 		}
 		if (r_failed) {
 			*r_failed = true;

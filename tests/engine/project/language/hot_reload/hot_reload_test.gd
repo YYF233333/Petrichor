@@ -18,6 +18,7 @@ var node: Node # Created under version 1.
 var derived: Node # Of derived.pet, which extends v1.pet.
 var fresh: Node # Created after version 3 was refused.
 var part: RefCounted # Of v1.pet's inner class, created under version 1.
+var caller: RefCounted # Of caller.pet, whose calls into v1.pet link under version 1.
 var coroutine_results: Array = []
 var waiting_for := 0
 var asked_at := 0
@@ -47,6 +48,8 @@ func _ready() -> void:
 	# names the file it was compiled as.
 	part = live.get("Part").new()
 	_check(node.value() == 1 and derived.value() == 2 and part.value() == 1, "version 1 runs")
+	caller = load("res://language/hot_reload/caller.pet").new()
+	_check(caller.value_of(node) == 1 and caller.version() == 1, "version 1 runs when another class calls it")
 	_check(node.hit() == 101 and live.get("hits") == 1, "version 1 initializes its static variables once")
 	collect(node.delayed())
 	_ask_for(2)
@@ -69,6 +72,7 @@ func _process(_delta: float) -> void:
 		_check(node.value() == 50, "after a body change, the instance runs the new code on its members")
 		_check(derived.value() == 51, "an instance of a class that extends it runs the new code of its base")
 		_check(part.value() == 2, "an instance of an inner class runs the new code of its body (spec §4.1)")
+		_check(caller.value_of(node) == 50 and caller.version() == 2, "a method and a static method that another class called before reach the new code")
 		_check(node.hit() == 1002 and live.get("hits") == 2, "after a body change, static variables keep their values and _static_init() does not run again (spec §4.8)")
 		node.tick.emit()
 		_check(coroutine_results == [101], "suspended coroutine keeps its old image")

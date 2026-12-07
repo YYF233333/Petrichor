@@ -53,15 +53,16 @@ String PetLanguage::_get_extension() const {
 
 void PetLanguage::_finish() {
 	debugger::set_language(nullptr);
+	// Links look their classes up again, as the scripts let go of the old
+	// images they kept for them.
+	next_link_generation();
 	// A static variable or a constant may hold the script again, through an
 	// object or a container of its class, and keeps what it preloads. GDScript
 	// clears every script still loaded at exit, its constants and static
 	// variables with it (modules/gdscript/gdscript.cpp:1343, 1453, 1471,
 	// 2239-2265; ed1daf0).
 	for (const Ref<PetScript> &script : PetScript::loaded()) {
-		if (const std::shared_ptr<const ClassImage> image = script->is_pending() ? nullptr : script->get_image()) {
-			image->clear_values();
-		}
+		script->clear_values();
 	}
 	std::lock_guard<std::mutex> lock(kept_mutex);
 	kept_scripts.clear();

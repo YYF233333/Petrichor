@@ -597,7 +597,7 @@ void archive(Ar &r_ar, T &r_value) {
 	} else if constexpr (std::is_same_v<V, EngineCall>) {
 		io(r_ar, r_value.method, r_value.result_type, r_value.static_class, r_value.owner, r_value.hash, r_value.params, r_value.defaults, r_value.return_type, r_value.returns_reference);
 	} else if constexpr (std::is_same_v<V, PropertyAccess>) {
-		io(r_ar, r_value.name, r_value.type);
+		io(r_ar, r_value.name, r_value.type, r_value.receiver);
 	} else if constexpr (std::is_same_v<V, UtilityCall>) {
 		io(r_ar, r_value.function, r_value.hash, r_value.is_vararg, r_value.params, r_value.return_type, r_value.result_type);
 	} else if constexpr (std::is_same_v<V, OperatorCall>) {
@@ -609,7 +609,7 @@ void archive(Ar &r_ar, T &r_value) {
 	} else if constexpr (std::is_same_v<V, BuiltinMethodCall>) {
 		io(r_ar, r_value.base, r_value.method, r_value.hash, r_value.is_vararg, r_value.is_const, r_value.is_static, r_value.checks_elements, r_value.filled_type, r_value.params, r_value.return_type, r_value.result_type);
 	} else if constexpr (std::is_same_v<V, MethodCall>) {
-		io(r_ar, r_value.method, r_value.params, r_value.defaults, r_value.is_vararg, r_value.is_async, r_value.result, r_value.static_class);
+		io(r_ar, r_value.method, r_value.params, r_value.defaults, r_value.is_vararg, r_value.is_async, r_value.result, r_value.static_class, r_value.receiver);
 	} else if constexpr (std::is_same_v<V, Module>) {
 		if constexpr (Ar::reading) {
 			if (r_ar.depth > 64) {

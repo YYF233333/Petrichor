@@ -999,6 +999,7 @@ class Lowerer : FunctionState {
 			i.args.push_back(p_value);
 		}
 		method.result = slot(std::string(), writes ? Type::of(TypeKind::Void) : member.type);
+		method.receiver = receiver(p_place.reg);
 		i.imm = method_call(method);
 		i.base = p_place.reg;
 		i.dst = writes ? NO_REG : temp(member.type);
@@ -1120,14 +1121,21 @@ class Lowerer : FunctionState {
 
 	uint32_t method_call(const bytecode::MethodCall &p_call) {
 		return intern(module.method_calls, p_call, [&](const auto &a, const auto &b) {
-			return a.method == b.method && a.static_class == b.static_class && bytecode::signature_key(module.types, a.params, a.defaults, a.result, a.is_async, a.is_vararg) == bytecode::signature_key(module.types, b.params, b.defaults, b.result, b.is_async, b.is_vararg);
+			return a.method == b.method && a.static_class == b.static_class && a.receiver == b.receiver && bytecode::signature_key(module.types, a.params, a.defaults, a.result, a.is_async, a.is_vararg) == bytecode::signature_key(module.types, b.params, b.defaults, b.result, b.is_async, b.is_vararg);
 		});
 	}
 
-	uint32_t property(const std::string &p_name, uint32_t p_type) {
-		return intern(module.properties, bytecode::PropertyAccess{ p_name, p_type }, [](const auto &a, const auto &b) {
-			return a.name == b.name && a.type == b.type;
+	uint32_t property(const std::string &p_name, uint32_t p_type, int32_t p_receiver = -1) {
+		return intern(module.properties, bytecode::PropertyAccess{ p_name, p_type, p_receiver }, [](const auto &a, const auto &b) {
+			return a.name == b.name && a.type == b.type && a.receiver == b.receiver;
 		});
+	}
+
+	// The class of this language, or the interface, of the object in the
+	// register, by which the runtime links a name of it (architecture §2.2).
+	int32_t receiver(uint32_t p_reg) {
+		const bytecode::TypeDesc &type = module.types[fn.regs[p_reg].type];
+		return type.kind == bytecode::TypeKind::Object && !type.object.script.empty() ? int32_t(class_index(type.object)) : -1;
 	}
 
 	// A utility typed by its arguments takes them all as Variant (spec §10.3).
@@ -1620,6 +1628,7 @@ class Lowerer : FunctionState {
 		method.defaults = uint32_t(p_call.index);
 		method.is_vararg = p_call.is_vararg;
 		method.result = slot(std::string(), Type::of(TypeKind::Void));
+		method.receiver = receiver(i.base);
 		i.imm = method_call(method);
 		add(i);
 		return i.base;
@@ -2049,6 +2058,8 @@ class Lowerer : FunctionState {
 				method.result = slot(std::string(), p_call.is_async ? p_call.type.args[0] : p_call.type);
 				if (p_call.is_static) {
 					method.static_class = int32_t(script_index(p_call.owner));
+				} else if (i.base != NO_REG) {
+					method.receiver = receiver(i.base);
 				}
 				i.imm = method_call(method);
 				break;
@@ -2653,7 +2664,7 @@ class Lowerer : FunctionState {
 				place.reg = lower_expr(*p_expr.base);
 				place.access = &p_expr;
 				if (p_expr.variable) {
-					place.index = property(p_expr.text, type_index(p_expr.type));
+					place.index = property(p_expr.text, type_index(p_expr.type), receiver(place.reg));
 				}
 				place.variable = p_expr.variable;
 				break;

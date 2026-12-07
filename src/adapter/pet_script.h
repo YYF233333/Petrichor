@@ -40,6 +40,8 @@ class PetScript : public godot::ScriptExtension {
 	std::shared_ptr<const ClassImage> image; // Null while the script has errors.
 	// The last image, whose declarations stand in while the script has errors.
 	std::shared_ptr<const ClassImage> last_good;
+	// Images it had that links point to (linked_image()).
+	std::vector<std::shared_ptr<const ClassImage>> linked_before;
 	PetHeader header;
 	mutable godot::Ref<PetScript> base_script;
 
@@ -79,6 +81,9 @@ public:
 	// The script of an inner class by its name; null when there is none.
 	godot::Ref<PetScript> get_inner_script(const godot::StringName &p_name) const;
 	std::shared_ptr<const ClassImage> get_image() const;
+	// The image, which the script keeps when it gets another, until it goes
+	// itself, so that a link may point to it without holding it (architecture §2.2).
+	std::shared_ptr<const ClassImage> linked_image() const;
 	// The image, or while the script has errors the last one, which gives the
 	// defaults and the signals: a scene saved then keeps what the script declared,
 	// as GDScript keeps them (modules/gdscript/gdscript.cpp:546-548, 575-578; ed1daf0).
@@ -102,6 +107,9 @@ public:
 	static void update_warnings();
 	// Every script of this language that is still referenced.
 	static std::vector<godot::Ref<PetScript>> loaded();
+	// At exit, the values of its images, which may hold scripts
+	// (ClassImage::clear_values()), and the images it kept for links.
+	void clear_values();
 	// The instance of this script on the object; null for a placeholder.
 	PetInstance *find_instance(godot::Object *p_object) const;
 	// In debug builds, the class of each live instance, and where code of this
