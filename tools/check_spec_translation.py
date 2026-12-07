@@ -15,9 +15,9 @@ def main():
     record = RECORD.search(git("show", f":{TRANSLATION}"))
     current = git("rev-parse", f":{SOURCE}").strip()
     if not record:
-        error = f"{TRANSLATION} records no blob of {SOURCE}; regenerate it (tools/spec_translation.md)."
+        error = f"{TRANSLATION}, the English edition generated from {SOURCE}, lacks the comment that records the blob it came from; regenerate it by tools/spec_translation.md."
     elif record[1] != current:
-        error = f"{TRANSLATION} was generated from blob {record[1][:10]} of {SOURCE}, now {current[:10]}; regenerate it (tools/spec_translation.md)."
+        error = f"{TRANSLATION}, the English edition generated from {SOURCE}, was made from blob {record[1][:10]}, and {SOURCE} is now {current[:10]}; regenerate it by tools/spec_translation.md and stage both."
     else:
         return 0
     print(error, file=sys.stderr)

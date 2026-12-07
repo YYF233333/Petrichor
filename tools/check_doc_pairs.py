@@ -20,7 +20,7 @@ def main():
         for path in sorted(staged & set(pair)):
             other = pair[1 - pair.index(path)]
             if other not in staged:
-                errors.append(f"{path} is staged without {other}; change both versions in the same commit.")
+                errors.append(f"{path} is staged without {other}: the two versions state the same facts, scope and commitments, so change both in the same commit.")
     for error in errors:
         print(error, file=sys.stderr)
     spec_stale = check_spec_translation.SOURCE in staged and check_spec_translation.main()

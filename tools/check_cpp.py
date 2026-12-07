@@ -76,7 +76,7 @@ def check(path, text):
     code, literals = strip(text)
     for line, literal in literals:
         if "§" in literal:
-            yield line, "a string cites a section; let the message give the reason instead."
+            yield line, "a string cites a spec section, which the reader of a diagnostic cannot look up and which moves as the spec changes; let the message state the reason itself instead."
     for line, each in enumerate(code.split("\n"), 1):
         if STRING_TO_NUMBER.search(each):
             yield line, "std::sto* throws on bad input or overflow, which ends the editor with its unsaved work as engine builds disable exceptions, and the floating-point ones follow the host's locale; parse with std::from_chars from <charconv> instead."

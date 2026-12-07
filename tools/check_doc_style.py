@@ -65,9 +65,9 @@ def check(path, everything):
         if wanted is not None and number not in wanted:
             continue
         if "language-spec" in path and "§" in line:
-            errors.append(f"{path}:{number}: names a section by number; name its concept instead.")
+            errors.append(f"{path}:{number}: names a section by number, which goes stale when sections move; name the rule by its concept instead, such as 比较规则 or the comparison rules.")
         if "language-spec" in path and SOURCE_LINE.search(line):
-            errors.append(f"{path}:{number}: cites engine source by line; state the rule here and put the citation in docs/engine-facts.md.")
+            errors.append(f"{path}:{number}: cites engine source by line, but the spec holds only rules; put the citation in docs/engine-facts.md, where tools/update_engine_facts.py follows it to each new engine commit.")
         for sentence in sentences(line):
             reason = too_long(sentence)
             if reason:
