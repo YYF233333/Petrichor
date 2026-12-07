@@ -9,6 +9,11 @@ GLOBAL_VALUE = re.compile(r"^(?:(?:static|const|thread_local|inline)\s+)*" + GOD
 SINGLE_LINE_ENUM_MEMBER = re.compile(r"\benum\s+class\s+\w+[^{;]*\{[^}]*\}\s*\w")
 LOADER_LOAD = "ResourceLoader::get_singleton()->load("
 GET_EXTENSION = re.compile(r"\bget_extension\(\s*[^)\s]")
+STRING_TO_NUMBER = re.compile(r"\b(?:std::)?sto(?:i|l|ul|ll|ull|f|d|ld)\s*\(")
+PROCESS_END = re.compile(r"(?<![\w.>:])(?:std::|::)?(?:abort|exit|_Exit|quick_exit|terminate)\s*\(")
+TOOLS_ENABLED = re.compile(r"\bTOOLS_ENABLED\b")
+CLI = re.compile(r"(?:^|/)src/pet/")
+SHARED = re.compile(r"(?:^|/)src/(?:bytecode|compiler|runtime)/")
 
 
 def strip(text):
@@ -66,12 +71,19 @@ def nested_conditionals(code):
             depths[-1] = [depths[-1][0] - 1, True]
 
 
-def check(text):
+def check(path, text):
+    path = path.replace("\\", "/")
     code, literals = strip(text)
     for line, literal in literals:
         if "§" in literal:
             yield line, "a string cites a section; let the message give the reason instead."
     for line, each in enumerate(code.split("\n"), 1):
+        if STRING_TO_NUMBER.search(each):
+            yield line, "std::sto* throws on bad input or overflow, which ends the editor with its unsaved work as engine builds disable exceptions, and the floating-point ones follow the host's locale; parse with std::from_chars from <charconv> instead."
+        if PROCESS_END.search(each) and not CLI.search(path):
+            yield line, "library code runs inside the editor, where ending the process loses every unsaved change; report the broken state and recover, or give a definite diagnostic instead."
+        if TOOLS_ENABLED.search(each) and SHARED.search(path):
+            yield line, "SConstruct leaves TOOLS_ENABLED out of bytecode, compiler and runtime so that the editor, the debug template and the compiler tests share their objects, which makes this always false, in the editor too; put editor-only code in src/adapter/ instead."
         if LOADER_LOAD in each and "CACHE_MODE_" not in each:
             yield line, "a Variant made from the Ref that godot-cpp's load() returns releases a script of this language once too often; load with load_resource() instead."
         if GET_EXTENSION.search(each):
@@ -88,7 +100,7 @@ def main():
     errors = []
     for path in sys.argv[1:]:
         with open(path, encoding="utf-8") as file:
-            errors += [f"{path}:{line}: {message}" for line, message in sorted(check(file.read()))]
+            errors += [f"{path}:{line}: {message}" for line, message in sorted(check(path, file.read()))]
     for error in errors:
         print(error, file=sys.stderr)
     return 1 if errors else 0

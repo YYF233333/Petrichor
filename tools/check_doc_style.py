@@ -10,6 +10,7 @@ EN_END = re.compile(r"(?<=[.!?])\s+")
 ABBREVIATIONS = re.compile(r"\b(e\.g|i\.e|etc|vs|cf)\.")
 STATUS = re.compile(r"\[(?:Known limitation|Open)\]|【(?:已知限制|待定)】")
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
+SOURCE_LINE = re.compile(r"[\w/.-]*\w\.(?:cpp|h|hpp|mm|inc):\d+")
 
 
 def git(*args):
@@ -65,6 +66,8 @@ def check(path, everything):
             continue
         if "language-spec" in path and "§" in line:
             errors.append(f"{path}:{number}: names a section by number; name its concept instead.")
+        if "language-spec" in path and SOURCE_LINE.search(line):
+            errors.append(f"{path}:{number}: cites engine source by line; state the rule here and put the citation in docs/engine-facts.md.")
         for sentence in sentences(line):
             reason = too_long(sentence)
             if reason:
@@ -78,8 +81,9 @@ def main():
     errors = [error for path in paths for error in check(path, everything)]
     for error in errors:
         print(error, file=sys.stderr)
-    if errors:
-        print(f"{len(errors)} sentences may pile up several ideas; give each idea its own sentence (tools/doc_style.md).", file=sys.stderr)
+    long = sum(": sentence of " in error for error in errors)
+    if long:
+        print(f"{long} sentences may pile up several ideas; give each idea its own sentence (tools/doc_style.md).", file=sys.stderr)
     return 1 if errors else 0
 
 
