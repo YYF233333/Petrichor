@@ -823,15 +823,72 @@ PETRICHOR_NOINLINE bool entry_fits(const TypeImage &p_base, const uint8_t *p_con
 	return r_error.is_empty();
 }
 
+// The calls of the function that map(), sort_custom() and the like take, as
+// the engine's Callable.call() makes them, until one cannot be made, which is
+// a program error (spec §3.8). One whose object was freed is not made: the
+// engine would call a method on null in a release build. A Callable of this
+// library is called without the engine's dispatch
+// (core/variant/callable.cpp:44-70; ed1daf0).
+struct Callback {
+	const Callable &function;
+	const StringName &call_method;
+	Variant held;
+	const CallableCustom *custom;
+	GDExtensionCallError error = { GDEXTENSION_CALL_OK, 0, 0 };
+	int count = 0; // The arguments of the last call.
+
+	Callback(const Callable &p_function, const StringName &p_call_method) :
+			function(p_function), call_method(p_call_method), held(p_function), custom(p_function.get_custom()) {}
+
+	bool call(const Variant **p_args, int p_argc, Variant &r_result) {
+		count = p_argc;
+		if (custom ? !custom->is_valid() : target_freed(function)) {
+			error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
+		} else if (custom) {
+			custom->call(p_args, p_argc, r_result, error);
+		} else {
+			held.callp(call_method, p_args, p_argc, r_result, error);
+		}
+		return error.error == GDEXTENSION_CALL_OK;
+	}
+};
+
+// A Callback as the function of the engine's sort_custom(), bsearch_custom(),
+// find_custom() and rfind_custom(), which print the error of a call and go on
+// (core/variant/array.cpp:392-475, core/variant/callable.cpp:598-606;
+// ed1daf0): from the call that cannot be made it gives false without a call,
+// so that the engine ends quietly. The engine keeps it no longer than the
+// method runs, while the Callback lives.
+class CallbackCallable : public CallableCustom {
+	Callback &callback;
+
+	static bool equal(const CallableCustom *p_a, const CallableCustom *p_b) { return p_a == p_b; }
+	static bool less(const CallableCustom *p_a, const CallableCustom *p_b) { return p_a < p_b; }
+
+public:
+	explicit CallbackCallable(Callback &p_callback) :
+			callback(p_callback) {}
+
+	uint32_t hash() const override { return uint32_t(uintptr_t(this) >> 4); }
+	String get_as_text() const override { return callback.held.stringify(); }
+	CompareEqualFunc get_compare_equal_func() const override { return equal; }
+	CompareLessFunc get_compare_less_func() const override { return less; }
+	bool is_valid() const override { return true; }
+	ObjectID get_object() const override { return ObjectID(); }
+	void call(const Variant **p_args, int p_argc, Variant &r_result, GDExtensionCallError &r_error) const override {
+		r_error.error = GDEXTENSION_CALL_OK;
+		if (callback.error.error != GDEXTENSION_CALL_OK || !callback.call(p_args, p_argc, r_result)) {
+			r_result = false;
+		}
+	}
+};
+
 // map(), filter(), reduce(), any() or all() of an Array, into `r_result`:
 // to the end the array has at each step, the function given a copy of the
-// element, which filter() keeps (spec §3.8). A function that cannot be called
-// ends the method as it ends the engine's, with an error and the default
-// result (core/variant/array.cpp:604-719; ed1daf0), which for filter() is of
-// the array's type.
-PETRICHOR_NOINLINE void run_over(bytecode::Replaced p_method, const char *p_name, const Array &p_array, const void *const *p_args, const StringName &p_call, void *r_result) {
+// element, which filter() keeps (spec §3.8). Nothing when a call cannot be
+// made.
+PETRICHOR_NOINLINE void run_over(bytecode::Replaced p_method, const Array &p_array, const void *const *p_args, Callback &r_callback, void *r_result) {
 	using Replaced = bytecode::Replaced;
-	Variant function = *static_cast<const Callable *>(p_args[0]);
 	Array made;
 	if (p_method == Replaced::Filter && p_array.is_typed()) {
 		made.set_typed(uint32_t(p_array.get_typed_builtin()), p_array.get_typed_class_name(), p_array.get_typed_script());
@@ -850,14 +907,8 @@ PETRICHOR_NOINLINE void run_over(bytecode::Replaced p_method, const char *p_name
 		const Variant element = p_array[i];
 		const Variant *args[] = { &accumulated, &element };
 		Variant got;
-		GDExtensionCallError error;
-		function.callp(p_call, args + 2 - argc, argc, got, error);
-		if (error.error != GDEXTENSION_CALL_OK) {
-			ERR_PRINT(vformat("Error calling method from '%s': %s cannot be called with %d argument(s).", p_name, function, argc));
-			made.clear();
-			accumulated = Variant();
-			decided = p_method == Replaced::All; // So that any() and all() give false.
-			break;
+		if (!r_callback.call(args + 2 - argc, argc, got)) {
+			return;
 		}
 		if (p_method == Replaced::Map) {
 			made.push_back(got);
@@ -1139,6 +1190,18 @@ class Execution {
 
 	PETRICHOR_NOINLINE bool fail_self_freed(const bytecode::Function &p_fn, int p_line) {
 		return fail_freed(p_fn, p_line, "self was freed, or lost its script, while this method ran.", context.storage->owner_id);
+	}
+
+	// A function value that `p_method`() could not call with `p_count`
+	// arguments, by the engine's error (spec §3.8, §3.11).
+	PETRICHOR_NOINLINE bool fail_uncalled(const Callable &p_function, const GDExtensionCallError &p_error, const char *p_method, int p_count, const bytecode::Function &p_fn, int p_line) {
+		if (p_error.error == GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL) {
+			return fail_freed(p_fn, p_line, "The function value's object was freed.", p_function.get_object_id());
+		}
+		if (p_error.error == GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS || p_error.error == GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS) {
+			return fail(p_fn, p_line, vformat("%s() passes %d argument(s), but the function takes %d.", p_method, p_count, p_error.expected));
+		}
+		return fail_cstr(p_fn, p_line, "The function value cannot be called.");
 	}
 
 	PETRICHOR_NOINLINE bool fail_helper(const bytecode::Function &p_fn, int p_line) {
@@ -2180,14 +2243,8 @@ class Execution {
 		if (made.entered && made.failed) {
 			return false; // The callee reported it.
 		}
-		if (error.error == GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL) {
-			return fail_freed(p_fn, p_line, "The function value's object was freed.", Callable(callable).get_object_id());
-		}
-		if (error.error == GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS || error.error == GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS) {
-			return fail(p_fn, p_line, vformat("%s() passes %d argument(s), but the function takes %d.", call.method.c_str(), count, error.expected));
-		}
 		if (error.error != GDEXTENSION_CALL_OK) {
-			return fail_cstr(p_fn, p_line, "The function value cannot be called.");
+			return fail_uncalled(callable, error, call.method.c_str(), count, p_fn, p_line);
 		}
 		String mismatch;
 		if (dst != NO_SLOT && !entry_check(image.types[call.result.type], result, p_frame + dst, mismatch)) {
@@ -2491,10 +2548,15 @@ class Execution {
 		// The engine writes an object as its pointer (core/variant/method_ptrcall.h:252-260).
 		void *object = nullptr;
 		void *written = returns == ValueType::Object ? static_cast<void *>(&object) : result;
+		const int8_t callback_at = utility ? -1 : image.builtin_calls[target].callback;
+		std::optional<Callback> callback;
+		if (callback_at >= 0) {
+			callback.emplace(*static_cast<const Callable *>(args.pointers[callback_at]), image.call_method);
+		}
 		if (utility) {
 			image.utilities[target](written, args.pointers, int(argc));
 		} else if (replaced != ClassImage::Replaced::None && replaced <= ClassImage::Replaced::All) {
-			run_over(replaced, module.builtin_methods[target].method.c_str(), *reinterpret_cast<const Array *>(base), args.pointers, image.call_method, result);
+			run_over(replaced, *reinterpret_cast<const Array *>(base), args.pointers, *callback, result);
 		} else if (replaced == ClassImage::Replaced::Hash) {
 			*static_cast<int64_t *>(result) = content_hash(to_variant(module.builtin_methods[target].base, base));
 		} else if (replaced == ClassImage::Replaced::Sort && module.builtin_methods[target].base == ValueType::Array) {
@@ -2557,6 +2619,11 @@ class Execution {
 				destroy_value(ValueType::Variant, returned);
 			}
 		} else {
+			std::optional<Callable> checked;
+			if (callback) {
+				checked.emplace(memnew(CallbackCallable(*callback)));
+				args.pointers[callback_at] = &*checked;
+			}
 			image.builtin_calls[target].method(base ? engine_value(module.builtin_methods[target].base, base) : nullptr, args.pointers, written, int(argc));
 		}
 		if (returns == ValueType::Object) {
@@ -2600,6 +2667,9 @@ class Execution {
 		const bool fits = returns != ValueType::Variant || dst == NO_SLOT || from_variant(result_type, variant_at(scratch), p_frame + dst, checked_when_read(result_type));
 		const Variant::Type got = via_variant ? type_of(variant_at(scratch)) : Variant::NIL;
 		destroy_value(scratch_type, scratch);
+		if (callback && callback->error.error != GDEXTENSION_CALL_OK) {
+			return fail_uncalled(callback->function, callback->error, module.builtin_methods[target].method.c_str(), callback->count, p_fn, p_line);
+		}
 		if (!fits) {
 			return fail(p_fn, p_line, vformat("A call returned an unexpected %s.", Variant::get_type_name(got)));
 		}

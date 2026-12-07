@@ -799,6 +799,14 @@ func _containers() -> void:
 	_check_errors(["container_check.pet:412: Argument \"values\" of maybe_sum(): expected Array[int]?, found Array."], "an Array[T]? is refused an array of another type")
 	_check(containers.typed_constructors() == "23 Node 2", "a typed Array or Dictionary is constructed from its element types and scripts")
 	_check(containers.run_to_end() == "20 202 [1, 2] [2, 3] true [5, 3, 15] true false 20 [3, 7] [\"a\"]", "map(), filter(), reduce(), any() and all() go to the array's end at each step, their function gets a copy of the element, and filter() keeps the value it tested, in an Array of its type (spec §3.8)")
+	for method in ["map", "filter", "reduce", "any", "all", "sort_custom", "bsearch_custom", "find_custom", "rfind_custom"]:
+		containers.call_back(method)
+	containers.call_back_freed(false)
+	containers.call_back_freed(true)
+	var freed_at := " It was freed at res://language/container_check.pet:823 in function 'call_back_freed'."
+	_check_errors(["container_check.pet:800: map() passes 1 argument(s), but the function takes 2.", "container_check.pet:802: filter() passes 1 argument(s), but the function takes 2.", "container_check.pet:804: reduce() passes 2 argument(s), but the function takes 1.", "container_check.pet:806: any() passes 1 argument(s), but the function takes 2.", "container_check.pet:808: all() passes 1 argument(s), but the function takes 2.", "container_check.pet:810: sort_custom() passes 2 argument(s), but the function takes 1.", "container_check.pet:812: bsearch_custom() passes 2 argument(s), but the function takes 1.", "container_check.pet:814: find_custom() passes 1 argument(s), but the function takes 2.", "container_check.pet:816: rfind_custom() passes 1 argument(s), but the function takes 2.", "container_check.pet:828: The function value's object was freed." + freed_at, "container_check.pet:826: The function value's object was freed." + freed_at], OWN + "a function that map(), sort_custom() and the like cannot call is a program error that says why (spec §3.8)")
+	var called := "[true, false, true] [3, 2] 6 true false [1, 2, 3] 1 0 2"
+	_check(containers.called_back(func(x): return x > 1, func(x, y): return x < y, func(x, y): return x + y) == called and containers.bound_called_back() == called, "map(), sort_custom() and the like call a function written in GDScript or bound with bind()")
 	containers.free()
 
 
