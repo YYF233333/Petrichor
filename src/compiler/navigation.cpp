@@ -668,7 +668,7 @@ std::optional<Lookup> lookup(Analysis &r_analysis, const DocName &p_doc_name, co
 				return std::nullopt;
 			}
 			const Reference *declaration = declaration_of(result->references, target);
-			const uint32_t offset = uint32_t(std::stoul(target.name));
+			const uint32_t offset = target.local_offset();
 			Lookup found;
 			found.kind = declaration ? *declaration->declares : Kind::Local;
 			found.type = declaration ? declaration->type : std::string();

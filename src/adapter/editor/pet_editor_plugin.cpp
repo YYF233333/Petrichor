@@ -41,6 +41,7 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
+#include <charconv>
 #include <cstring>
 #include <map>
 #include <set>
@@ -1998,7 +1999,9 @@ std::string unquoted(const std::string &p_path) {
 		}
 		const char next = p_path[++i];
 		if (next >= '0' && next <= '7') {
-			result += char(std::stoi(p_path.substr(i, 3), nullptr, 8));
+			int code = 0;
+			std::from_chars(p_path.data() + i, p_path.data() + std::min(i + 3, p_path.size()), code, 8);
+			result += char(code);
 			i += 2;
 		} else if (next == 't') {
 			result += '\t';

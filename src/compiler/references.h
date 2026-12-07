@@ -2,6 +2,7 @@
 
 #include "compiler/project_api.h"
 
+#include <charconv>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -39,6 +40,11 @@ struct DeclId {
 	bool operator!=(const DeclId &p_other) const { return !(*this == p_other); }
 	bool operator<(const DeclId &p_other) const {
 		return std::tie(kind, scope, name) < std::tie(p_other.kind, p_other.scope, p_other.name);
+	}
+	uint32_t local_offset() const {
+		uint32_t offset = 0;
+		std::from_chars(name.data(), name.data() + name.size(), offset);
+		return offset;
 	}
 };
 

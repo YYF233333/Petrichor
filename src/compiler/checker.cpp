@@ -118,7 +118,7 @@ std::optional<Inflows::Key> Checker::read_declaration(const Expr &p_value) {
 	const DeclId &target = read->target;
 	std::optional<Inflows::Key> key;
 	if (target.kind == DeclId::Kind::Local && !target.name.empty()) {
-		key = Inflows::Key{ script_file(target.scope), uint32_t(std::stoul(target.name)) };
+		key = Inflows::Key{ script_file(target.scope), target.local_offset() };
 	} else if (const ClassDecl *owner = target.kind == DeclId::Kind::Script ? script_header(target.scope) : nullptr) {
 		const auto at = [&](uint32_t p_name_token) { key = Inflows::Key{ script_file(target.scope), owner->source->tokens[p_name_token].offset }; };
 		for (const auto *list : { &owner->members, &owner->static_vars }) {

@@ -227,9 +227,10 @@ bool Checker::check_flag(const Expr &p_arg, const std::string &p_text, size_t p_
 		}
 		return true;
 	}
-	const std::string digits = p_text.substr(colon + 1);
-	const bool number = !digits.empty() && digits.size() <= 10 && std::all_of(digits.begin(), digits.end(), [](char p_char) { return p_char >= '0' && p_char <= '9'; });
-	if (!number || std::stoll(digits) < 1 || std::stoll(digits) >= (int64_t(1) << 32)) {
+	const char *const end = p_text.data() + p_text.size();
+	int64_t value = 0;
+	const auto [stop, failed] = std::from_chars(p_text.data() + colon + 1, end, value);
+	if (failed != std::errc() || stop != end || value < 1 || value >= (int64_t(1) << 32)) {
 		error(p_arg.range, "The value of a flag of @export_flags is an integer from 1 to 2 ** 32 - 1.");
 		return false;
 	}

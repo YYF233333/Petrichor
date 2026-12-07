@@ -551,7 +551,7 @@ Rename rename(Analysis &r_analysis, const std::string &p_path, uint32_t p_offset
 			p_id.scope.clear();
 		}
 		if (p_id.kind == Kind::Local && in_file != edits.end() && !p_id.name.empty()) {
-			p_id.name = std::to_string(moved(in_file->second, uint32_t(std::stoul(p_id.name)), false));
+			p_id.name = std::to_string(moved(in_file->second, p_id.local_offset(), false));
 		}
 		for (const DeclId &member : family) {
 			if (p_id.kind != Kind::Script || member.kind != Kind::Script) {
