@@ -21,5 +21,15 @@ Writing entries:
 
 - Runtime: `get(key, default)` on a read-only `Dictionary` that lacks the key hands back the caller's own packed array, no longer a copy of it ([5e2488a2](https://github.com/YYF233333/Petrichor/commit/5e2488a2)).
 - Runtime: `map()`, `filter()`, `reduce()`, `any()` and `all()` of an `Array` run to its current end with a copy of each element, which `filter()` keeps, and no longer crash when the callback makes the array longer ([a3c37d64](https://github.com/YYF233333/Petrichor/commit/a3c37d64)).
+- Runtime: An object read from a container as an interface type it does not implement is a program error, also as `I?`, from `find_key()` and in a `for` loop ([a0c91d0f](https://github.com/YYF233333/Petrichor/commit/a0c91d0f)).
+- Runtime: `find_key()` of `Dictionary[Variant, V]` gives `Some(null)` for a null key that has the value, and a `None` key that an untyped view put in `Dictionary[Node, V]` is a program error there, as in `keys()` ([eea00691](https://github.com/YYF233333/Petrichor/commit/eea00691)).
+- Runtime: `pop_front()` and `pop_back()` of `Array[Node]` give `None` only for an empty array, and a `None` element that an untyped view put in is a program error, as in `a[i]` ([dd4d1a66](https://github.com/YYF233333/Petrichor/commit/dd4d1a66)).
+- Runtime: `assign()`, `append_array()`, `merge()` and `merged()` from an untyped container check what it holds against the whole type of the container they fill, inner container types, enum values and interfaces included ([c9858f3b](https://github.com/YYF233333/Petrichor/commit/c9858f3b)).
+- Runtime: `get_or_add()` through an untyped view checks its default only for a key the `Dictionary` lacks, the only one the engine uses it for ([c9858f3b](https://github.com/YYF233333/Petrichor/commit/c9858f3b)).
+- Runtime: `assign()` from a container typed otherwise whose elements fit takes them, where the engine refused the whole container and the target stayed as it was ([a169481d](https://github.com/YYF233333/Petrichor/commit/a169481d)).
+
+### Fixed
+
+- Runtime: `assign()`, `append_array()` and the like from an untyped container no longer format a message for each element they check, which made them about 47 times slower ([26926a0b](https://github.com/YYF233333/Petrichor/commit/26926a0b)).
 
 Releases before 0.5 are described on their [GitHub releases](https://github.com/YYF233333/Petrichor/releases).
