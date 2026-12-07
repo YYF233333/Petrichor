@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 009adc9d8600e2afcb5c7681e324eb2452996987. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob fbea939230acb0052efb3434b8e540f29d68fe29. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -299,7 +299,8 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
   - all methods work by the elements' own `==` and `<`. `resize` fills in the default value of the elements, and an empty typed container for an inner container. `duplicate(true)` deep-copies the containers inside the elements;
   - sorting methods are compile errors when the elements have no `<` (on `Array[Node]`, the diagnostic suggests `sort_custom`). **[Known limitation]** When sorting `Variant` elements, an incomparable pair counts as not less, and `min` / `max` return `null` on such a pair, as in GDScript. When the elements have no default value, `resize` is a compile error (on `Array[Node]`, it suggests `Array[Node?]`);
   - the standard library provides `map`, `filter`, `sort` and so on for the native containers, taking typed lambdas;
-  - `map`, `filter`, `reduce`, `any` and `all` check the array's length at each step, as `for` does: elements the callback appends are taken too, and removing elements ends early. The results of `map` and `filter` hold only the elements taken, and `filter` keeps the value the callback judged.
+  - `map`, `filter`, `reduce`, `any` and `all` check the array's length at each step, as `for` does: elements the callback appends are taken too, and removing elements ends early. The results of `map` and `filter` hold only the elements taken, and `filter` keeps the value the callback judged;
+  - when a method that takes a callback meets one that cannot be called, such as an untyped `Callable` with the wrong number of arguments or a method value whose object was freed, that is a program error. In GDScript these methods only print an error and give the default result. The methods are `map`, `filter`, `reduce`, `any`, `all`, `sort_custom`, `bsearch_custom`, `find_custom` and `rfind_custom`.
 - **Dictionary keys**:
   - inserting a new key stores a copy whose containers are read-only at every level, so later changes to the original do not affect the key. Containers inside the copy keep the original sharing, including self-references;
   - `keys()`, `for k in d` and `find_key()` hand out that read-only copy, and modifying it is a program error (the diagnostic suggests inserting a modified `duplicate()`). Lookups neither copy nor freeze their argument;
