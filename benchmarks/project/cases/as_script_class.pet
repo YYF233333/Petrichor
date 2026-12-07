@@ -1,0 +1,12 @@
+class Piece:
+	var id := 7
+
+func make() -> RefCounted:
+	return Piece.new()
+
+pub func run(n: int) -> int:
+	var value := make()
+	var piece: Piece? = None
+	for i in n:
+		piece = value as Piece
+	return piece.id if piece != None else 0

@@ -1,0 +1,4 @@
+pub static var count := 7
+
+pub static func identity(value: int) -> int:
+	return value
