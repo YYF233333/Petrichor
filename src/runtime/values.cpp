@@ -120,6 +120,18 @@ void make_default(ValueType p_type, uint8_t *p_slot) {
 	}
 }
 
+// The engine's destructor of a value in its own layout, which a dead Array or
+// Dictionary (bytecode::starts_dead()) does not reach: the engine's prints an
+// error for a Dictionary (core/variant/dictionary.cpp:351-352, 779-781;
+// ed1daf0). An Array's would return at once (core/variant/array.cpp:74-77),
+// after a call that the test saves.
+void destroy_native(ValueType p_type, uint8_t *p_slot) {
+	if ((p_type == ValueType::Array || p_type == ValueType::Dictionary) && !*reinterpret_cast<void *const *>(p_slot)) {
+		return;
+	}
+	ops(p_type).destroy(p_slot);
+}
+
 } // namespace
 
 /* Boxes */
@@ -513,7 +525,7 @@ void destroy_value(ValueType p_type, uint8_t *p_slot) {
 	} else if (p_type == ValueType::Task) {
 		task_at(p_slot) = TaskRef();
 	} else if (ops(p_type).destroy) {
-		ops(p_type).destroy(p_slot);
+		destroy_native(p_type, p_slot);
 	}
 }
 
@@ -744,20 +756,29 @@ void SlotLayout::add(uint32_t p_offset, const TypeImage &p_type) {
 	});
 }
 
-void construct_value(const TypeImage &p_type, uint8_t *p_slot) {
+void construct_value(const TypeImage &p_type, uint8_t *p_slot, bool p_dead) {
 	std::memset(p_slot, 0, p_type.size);
 	for_each_slot_leaf(p_type, 0, [&](ValueType p_storage, uint32_t p_offset) {
-		if (!ops(p_storage).zero_default) {
+		if (!ops(p_storage).zero_default && !(p_dead && bytecode::starts_dead(p_storage))) {
 			make_default(p_storage, p_slot + p_offset);
 		}
 	});
+}
+
+bool is_dead(const TypeImage &p_type, const uint8_t *p_slot) {
+	bool dead = false;
+	for_each_slot_leaf(p_type, 0, [&](ValueType p_storage, uint32_t p_offset) {
+		// A live packed array's Variant has its type there.
+		dead = dead || (bytecode::starts_dead(p_storage) && !*reinterpret_cast<const uint64_t *>(p_slot + p_offset));
+	});
+	return dead;
 }
 
 void destroy_value(const TypeImage &p_type, uint8_t *p_slot) {
 	for_each_slot_leaf(p_type, 0, [&](ValueType p_storage, uint32_t p_offset) { destroy_value(p_storage, p_slot + p_offset); });
 }
 
-void clear_value(const TypeImage &p_type, uint8_t *p_slot) {
+void clear_value(const TypeImage &p_type, uint8_t *p_slot, bool p_dead) {
 	// The value moves out first, as the engine's values can be moved by their
 	// bytes. A destructor that stops at a breakpoint then shows the slot
 	// already cleared, not half destroyed.
@@ -765,7 +786,7 @@ void clear_value(const TypeImage &p_type, uint8_t *p_slot) {
 	std::unique_ptr<uint8_t[]> large(p_type.size > sizeof(small) ? new uint8_t[p_type.size] : nullptr);
 	uint8_t *old = large ? large.get() : small;
 	std::memcpy(old, p_slot, p_type.size);
-	construct_value(p_type, p_slot);
+	construct_value(p_type, p_slot, p_dead);
 	destroy_value(p_type, old);
 }
 
@@ -962,7 +983,9 @@ static bool decode_container(const TypeImage &p_type, const Variant &p_value, ui
 			}
 			decoded[frozen_copy(key)] = value;
 		}
-		*reinterpret_cast<Dictionary *>(p_slot) = decoded;
+		// Also into a dead slot, which godot-cpp's assignment would destroy
+		// (destroy_native()).
+		copy_value(ValueType::Dictionary, p_slot, static_cast<const uint8_t *>(decoded._native_ptr()));
 		return true;
 	}
 	return false;
@@ -1766,7 +1789,7 @@ void copy_value(ValueType p_type, uint8_t *p_dst, const uint8_t *p_src) {
 		std::memcpy(p_dst, p_src, type.size);
 		return;
 	}
-	type.destroy(p_dst);
+	destroy_native(p_type, p_dst);
 	const GDExtensionConstTypePtr args[] = { p_src };
 	type.copy(p_dst, args);
 }
@@ -1983,7 +2006,7 @@ bool from_variant(ValueType p_type, const Variant &p_value, uint8_t *p_slot, con
 	// the Variant's operator to the type does (core/variant/variant_internal.h:1009-1012).
 	const TypeOps &type = ops(p_type);
 	if (type.destroy) {
-		type.destroy(p_slot);
+		destroy_native(p_type, p_slot);
 	}
 	type.from_variant(p_slot, const_cast<GDExtensionVariantPtr>(p_value._native_ptr()));
 	return true;
@@ -2079,7 +2102,12 @@ bool typed_array(ValueType p_element, const StringName &p_class, const String &p
 }
 
 bool typed_dictionary(const ValueCheck &p_check, Dictionary &r_dictionary, String &r_error) {
-	r_dictionary = Dictionary();
+	// As godot-cpp's assignment of a new one, but also over a dead one, which
+	// that would destroy (destroy_native()).
+	alignas(Dictionary) uint8_t old[sizeof(Dictionary)];
+	std::memcpy(old, &r_dictionary, sizeof(Dictionary));
+	new (&r_dictionary) Dictionary();
+	destroy_value(ValueType::Dictionary, old);
 	Variant key_script;
 	Variant script;
 	if (p_check.key == ValueType::Void) {

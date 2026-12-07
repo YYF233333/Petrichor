@@ -2564,18 +2564,19 @@ def run_debugger_groups(godot):
             "calls: 1",
             "breakpoint: step returned 41",
             "Debugger Break, Reason: 'Division by zero.'",
-            "*Frame 0 - res://language/breakpoint.pet:12 in function 'divide'",
+            "*Frame 0 - res://language/breakpoint.pet:13 in function 'divide'",
             "breakpoint: divide returned 0",
             "Debugger Break, Reason: 'Breakpoint'",
             "*Frame 0 - res://language/breakpoint.pet:8 in function 'step'",
             "n: 3",
             "breakpoint: step on a thread returned 7",
             "Debugger Break, Reason: 'Breakpoint'",
-            "*Frame 0 - res://language/breakpoint.pet:15 in function 'pause'",
+            "*Frame 0 - res://language/breakpoint.pet:16 in function 'pause'",
             "breakpoint: pause returned 5",
         ],
         ["Division by zero."],
     )
+    expect("breakpoint: a local not yet declared is not listed", "later:" not in output, output)
 
     # The editor's evaluator reads the frame's instance and keeps the break.
     code, output, answered = run_evaluate(godot)

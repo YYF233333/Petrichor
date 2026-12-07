@@ -43,9 +43,11 @@ static std::string signature_key(const bytecode::Module &p_module, const bytecod
 	return bytecode::signature_key(p_module.types, p_function.params, p_function.defaults.size(), p_function.result, p_function.is_async, p_function.is_vararg);
 }
 
-// A function's frame: its slots, and the constants it starts with.
+// A function's frame: its slots, of which those that start dead are not
+// made (bytecode::starts_dead()), and the constants it starts with.
 static SlotLayout frame_layout(const bytecode::Function &p_function, const std::vector<TypeImage> &p_types) {
 	SlotLayout layout = SlotLayout::of(p_function.frame_size, p_function.slots, p_types);
+	layout.constructed.erase(std::remove_if(layout.constructed.begin(), layout.constructed.end(), [](const auto &p_slot) { return bytecode::starts_dead(p_slot.second); }), layout.constructed.end());
 	layout.presets = p_function.presets;
 	return layout;
 }
@@ -617,7 +619,7 @@ void ClassImage::clear_values() const {
 	}
 	for (uint32_t index = 0; index < native_values.size(); index++) {
 		if (native_values[index]) {
-			clear_value(types[module.constants[index].type], native_values[index]);
+			clear_value(types[module.constants[index].type], native_values[index], false);
 		}
 	}
 	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {

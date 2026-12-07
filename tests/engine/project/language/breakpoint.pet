@@ -6,7 +6,8 @@ pub var calls := 0
 pub func step(n: int) -> int:
 	var doubled := n * 2
 	calls += 1
-	return doubled + 1
+	var later: Array[int] = [doubled + 1]
+	return later[0]
 
 pub func divide(a: int, b: int) -> int:
 	return a / b

@@ -458,9 +458,10 @@ Dictionary PetLanguage::_debug_get_stack_level_locals(int32_t p_level, int32_t p
 	PackedStringArray names;
 	Array values;
 	for (const bytecode::Slot &slot : frame->function->slots) {
-		if (!slot.name.empty()) {
+		const TypeImage &type = frame->image->types[slot.type];
+		if (!slot.name.empty() && !is_dead(type, frame->frame + slot.offset)) {
 			names.push_back(to_godot(slot.name));
-			values.push_back(shown(frame->image->types[slot.type], frame->frame + slot.offset));
+			values.push_back(shown(type, frame->frame + slot.offset));
 		}
 	}
 	result["locals"] = names;
