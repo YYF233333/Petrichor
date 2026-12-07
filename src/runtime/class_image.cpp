@@ -314,10 +314,13 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		entry.container = bytecode::find_container_method(call.base, call.method);
 		entry.calls_callable = call.base == ValueType::Callable && call.method == "call";
 		entry.runs_callable = entry.calls_callable || (call.base == ValueType::Callable && call.method == "callv");
+		// Every Callable an Array's method takes, it calls (core/variant/array.h:136-165; ed1daf0).
+		const auto callback = std::find(call.params.begin(), call.params.end(), ValueType::Callable);
+		entry.callback = call.base == ValueType::Array && callback != call.params.end() ? int8_t(callback - call.params.begin()) : -1;
 		if (call.is_vararg) {
 			entry.vararg = name;
 		}
-		entry.plain = fast_paths.builtin_calls && bytecode::is_plain(call);
+		entry.plain = fast_paths.builtin_calls && bytecode::is_plain(call) && entry.callback < 0;
 		entry.quiet = !bytecode::runs_code(call);
 	}
 	for (const bytecode::ClassRef &ref : module.classes) {

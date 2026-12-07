@@ -153,12 +153,14 @@ public:
 		const bytecode::ContainerMethod *container = nullptr;
 		bool calls_callable = false; // Callable.call().
 		bool runs_callable = false; // Callable.call() and callv(), which reach its object.
+		// Of map(), sort_custom() and the like, the argument they call (spec §3.8); -1 for another method.
+		int8_t callback = -1;
 		// Of a vararg method, which the engine's pointer call runs on copies of
 		// the arguments in vectors it allocates (core/variant/variant_call.cpp:561-578):
 		// the name to call it by through a Variant, as GDScript does
 		// (modules/gdscript/gdscript_byte_codegen.cpp:1191-1192).
 		std::optional<godot::StringName> vararg;
-		bool plain = false; // bytecode::is_plain()
+		bool plain = false; // bytecode::is_plain(), without a callback
 		bool quiet = false; // Not bytecode::runs_code().
 	};
 	std::vector<BuiltinCall> builtin_calls; // By built-in method index.

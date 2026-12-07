@@ -13,6 +13,10 @@ Writing entries:
 
 ## Unreleased
 
+### Breaking changes
+
+- Runtime: `map()`, `filter()`, `reduce()`, `any()`, `all()`, `sort_custom()`, `bsearch_custom()`, `find_custom()` and `rfind_custom()` stop with a program error at a callback they cannot call, where they printed an error and gave a default result ([911ce6dd](https://github.com/YYF233333/Petrichor/commit/911ce6dd)).
+
 ### Fixed to match the spec
 
 - Runtime: `get(key, default)` on a read-only `Dictionary` that lacks the key hands back the caller's own packed array, no longer a copy of it ([5e2488a2](https://github.com/YYF233333/Petrichor/commit/5e2488a2)).

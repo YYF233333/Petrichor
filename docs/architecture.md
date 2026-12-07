@@ -271,6 +271,7 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
   - 标量类型化 Array 的元素都不持有资源，由引擎写入检查保证（`core/variant/variant.h:268-272`）。写入直接替换元素数据，不经 `Array::set` 的复制和检查（`core/variant/array.cpp:517-523`）。
   - Packed 数组元素经引擎指针 getter 和 setter 按元素槽位布局读写，作用于 Variant 里的数组本身（`core/variant/variant_setget.cpp:348-354, 421-428`）。
   - `map`、`filter`、`reduce`、`any` 和 `all` 在所有 Array 上都由运行时执行（规范 §3.8）。引擎的版本把指向数组内部的指针交给回调。回调把它转交出去时，后面读到的可能是改过或已释放的元素，如 `emit_signal()` 交给每个连接（`core/variant/array.cpp:604-719`，`core/object/object.cpp:1260-1294`，`ed1daf0`）。
+  - `sort_custom`、`bsearch_custom`、`find_custom` 和 `rfind_custom` 仍由引擎执行，回调包在本库的 `CallableCustom` 里。引擎遇到无法调用的回调只打印错误并继续（`core/variant/array.cpp:392-475`），包装记下第一次失败，此后不再调用、只返回 false，引擎返回后在调用处报程序错误（规范 §3.8）。由运行时自己排序就得照抄引擎的不稳定排序，结果才能与 GDScript 一致。包装每次调用前检查对象是否已释放，因为 release 构建的引擎会在空对象上调用方法（`core/variant/callable.cpp:61-70`）。
 - **`for` 迭代**：`for` 每次迭代对应一条 ITERATE 和一条 JUMP，与 GDScript 相同（`modules/gdscript/gdscript_vm.cpp:3471-3492, 3661-3681`），计数 `for` 用 ITERATE_INT。遍历对象的 `for` 由检查器展开为对 `_iter_*` 的三次普通调用，本语言类直接走直调（§8.1）。对象、Array 和状态放在无名局部变量中，调试器不显示它们。每次调用 `_iter_init` 或 `_iter_next` 前新建单元素 Array，调用后由 ITER_STATE 核对长度并取回状态（规范 §5.7）。
 
 #### 并发模型、分派策略与原生代码预留

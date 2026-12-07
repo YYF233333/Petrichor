@@ -789,3 +789,54 @@ pub func run_to_end() -> String:
 	relayed.connect(func(x: String): relayed_names.append(x))
 	names.reduce(emit_signal, &"relayed")
 	return "%d %d %s %s %s %s %s %s %s %s %s" % [doubled.size(), doubled[2], kept, tested, tested.is_typed(), strong.map(func(h: Hit) -> int: return h.damage), reached, queue.all(func(x: int) -> bool: return x < 5), total, picked, relayed_names]
+
+# A function that map(), sort_custom() and the like cannot call is a program
+# error (spec §3.8).
+pub func call_back(method: String) -> void:
+	var one: Callable = func(x: int) -> bool: return x > 1
+	var two: Callable = func(x: int, y: int) -> bool: return x < y
+	var ints: Array[int] = [2, 1]
+	if method == "map":
+		ints.map(two)
+	elif method == "filter":
+		ints.filter(two)
+	elif method == "reduce":
+		ints.reduce(one)
+	elif method == "any":
+		ints.any(two)
+	elif method == "all":
+		ints.all(two)
+	elif method == "sort_custom":
+		ints.sort_custom(one)
+	elif method == "bsearch_custom":
+		ints.bsearch_custom(1, one)
+	elif method == "find_custom":
+		ints.find_custom(two)
+	else:
+		ints.rfind_custom(two)
+
+
+pub func call_back_freed(by_engine: bool) -> void:
+	var other := ContainerCheck.new()
+	var own: Callable = other.grid_row
+	var engine: Callable = other.get_child
+	other.free()
+	var ints: Array[int] = [0]
+	if by_engine:
+		ints.find_custom(engine)
+	else:
+		ints.map(own)
+
+# One bound with bind() or written in GDScript they call as the engine does.
+pub func called_back(test: Callable, less: Callable, add: Callable) -> String:
+	var ints: Array[int] = [3, 1, 2]
+	var sorted := ints.duplicate()
+	sorted.sort_custom(less)
+	return "%s %s %s %s %s %s %d %d %d" % [ints.map(test), ints.filter(test), ints.reduce(add), ints.any(test), ints.all(test), sorted, sorted.bsearch_custom(2, less), ints.find_custom(test), ints.rfind_custom(test)]
+
+
+pub func bound_called_back() -> String:
+	var above := func(x: int, least: int) -> bool: return x > least
+	var before := func(x: int, y: int, gap: int) -> bool: return x + gap < y
+	var sum := func(x: int, y: int, scale: int) -> int: return x + y * scale
+	return called_back(above.bind(1), before.bind(0), sum.bind(1))
