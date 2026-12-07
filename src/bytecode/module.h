@@ -558,6 +558,11 @@ struct BuiltinMethodCall {
 	// looked up as them, are checked against the types the container has when
 	// it runs (spec §3.8).
 	bool checks_elements = false;
+	// The container's type, when it has types and an untyped container fills
+	// it: what fills it is checked against that whole, inner types, enum
+	// values and interfaces too. NO_SLOT through an untyped view, which knows
+	// only the types the engine keeps.
+	uint32_t filled_type = NO_SLOT;
 	std::vector<ValueType> params;
 	ValueType return_type = ValueType::Void;
 	uint32_t result_type = 0; // The slot that receives it, by type.

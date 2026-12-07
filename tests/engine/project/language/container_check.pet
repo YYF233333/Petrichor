@@ -840,3 +840,109 @@ pub func bound_called_back() -> String:
 	var before := func(x: int, y: int, gap: int) -> bool: return x + gap < y
 	var sum := func(x: int, y: int, scale: int) -> int: return x + y * scale
 	return called_back(above.bind(1), before.bind(0), sum.bind(1))
+
+# What an untyped view put in is checked where it is read (spec §3.8, §3.9).
+pub interface Marked:
+	func mark() -> int
+
+
+class Marker implements Marked:
+	pub func mark() -> int:
+		return 1
+
+
+class Unmarked:
+	pub func mark() -> int:
+		return 2
+
+
+pub func marked_read(marker: bool, at: String) -> int:
+	var made: Variant = Unmarked.new()
+	if marker:
+		made = Marker.new()
+	var items: Array[Marked?] = []
+	var values: Dictionary[String, Marked?] = {}
+	var keys: Dictionary[Marked, int] = {}
+	var raw_items: Array = items
+	var raw_values: Dictionary = values
+	var raw_keys: Dictionary = keys
+	raw_items.append(made)
+	raw_values["a"] = made
+	raw_keys[made] = 7
+	if at == "element":
+		return items[0].unwrap().mark()
+	if at == "value":
+		return values["a"].unwrap().mark()
+	return keys.find_key(7).unwrap().mark()
+
+
+# The engine's null of find_key() is also that of a null key (spec §3.4).
+pub func null_keys() -> String:
+	var d: Dictionary[Variant, int] = {}
+	var n: Variant = null
+	d[n] = 7
+	var hit := d.find_key(7)
+	return "%s %s %s" % [hit != None, hit.unwrap(), d.find_key(8) == None]
+
+
+pub func none_key(hit: bool) -> bool:
+	var d: Dictionary[Node, int] = {}
+	var raw: Dictionary = d
+	raw[None] = 7
+	return d.find_key(7 if hit else 8) == None
+
+
+pub func popped(at: String) -> bool:
+	var nodes: Array[Node] = []
+	var raw: Array = nodes
+	var empty := nodes.pop_front() == None and nodes.pop_back() == None
+	raw.append(None)
+	if at == "front":
+		nodes.pop_front()
+	elif at == "back":
+		nodes.pop_back()
+	return empty
+
+
+# An untyped container is checked against the whole type of the one it fills
+# (spec §3.8).
+enum Light { OFF, ON }
+
+
+pub func filled_from(at: String) -> String:
+	var ints: Array[int] = [1]
+	var words: Array[String] = ["bad"]
+	var fitting: Array = [ints]
+	var misfit: Array = [words]
+	var numbers: Array = [Light.ON, 27]
+	var rows: Array[Array[int]] = []
+	var lights: Array[Light] = []
+	rows.assign(fitting)
+	if at == "assign":
+		rows.assign(misfit)
+	elif at == "append_array":
+		rows.append_array(misfit)
+	elif at == "enum":
+		lights.assign(numbers)
+	return str(rows)
+
+
+# Through a view, get_or_add() takes its default only for a missing key, as the
+# engine does (core/variant/dictionary.cpp:188-200; ed1daf0).
+pub func added_through_view() -> Variant:
+	var scores: Dictionary[String, int] = {"a": 8}
+	var added: Dictionary = scores
+	return added.get_or_add("a", "bad")
+
+
+# The engine refuses an empty container typed otherwise as a whole.
+pub func assigned_across() -> String:
+	var words: Array[String] = []
+	var raw_words: Array = words
+	var ints: Array[int] = [7]
+	ints.assign(raw_words)
+	var names: Dictionary[int, String] = {}
+	var raw_names: Dictionary = names
+	var scores: Dictionary[String, int] = {"old": 7}
+	scores.assign(raw_names)
+	return "%d %d" % [ints.size(), scores.size()]

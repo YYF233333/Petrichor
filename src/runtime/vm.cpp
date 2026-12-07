@@ -676,13 +676,14 @@ bool target_freed(const Callable &p_callable) {
 }
 
 // What is read out of a container is checked against its type where the
-// engine does not keep it: a container below the first level (spec §3.8), and
-// an enum of this language, which the engine holds as int (§3.7).
+// engine does not keep it: a container below the first level (spec §3.8), an
+// enum of this language, which the engine holds as int (§3.7), and an
+// interface, which it holds as the class its objects have (§3.9).
 bool checked_when_read(const TypeImage &p_type) {
 	if (p_type.kind == bytecode::TypeKind::Option) {
 		return checked_when_read(*p_type.element);
 	}
-	return p_type.enum_checked || p_type.kind == bytecode::TypeKind::Array || p_type.kind == bytecode::TypeKind::Dictionary;
+	return p_type.enum_checked || p_type.kind == bytecode::TypeKind::Array || p_type.kind == bytecode::TypeKind::Dictionary || !p_type.check.interface.is_empty();
 }
 
 // "Expected Array[int], found Array.", as CHECK_OBJECT says it.
@@ -789,17 +790,22 @@ PETRICHOR_NOINLINE String &helper_error() {
 }
 
 // The arguments of a call through an untyped view that do not fit the types
-// the container has (spec §3.8).
-PETRICHOR_NOINLINE bool arguments_fit(const bytecode::BuiltinMethodCall &p_method, const bytecode::ContainerMethod &p_container, const void *const *p_args, const uint8_t *p_base) {
+// the container has, or the elements of an untyped container that fills one of
+// the type `p_filled` (spec §3.8). get_or_add() takes its default only for a
+// missing key (core/variant/dictionary.cpp:188-200; ed1daf0).
+PETRICHOR_NOINLINE bool arguments_fit(const bytecode::BuiltinMethodCall &p_method, const bytecode::ContainerMethod &p_container, const void *const *p_args, const uint8_t *p_base, const TypeImage *p_filled) {
 	String &r_error = helper_error();
 	const Variant container = to_variant(p_method.base, p_base);
+	const auto argument = [&](uint32_t p_index) {
+		return p_method.params[p_index] == ValueType::Variant ? *static_cast<const Variant *>(p_args[p_index]) : to_variant(p_method.params[p_index], static_cast<const uint8_t *>(p_args[p_index]));
+	};
 	for (uint32_t i = 0; i < 2 && i < p_method.params.size(); i++) {
 		const ElementRole role = p_container.args[i];
-		if (role == ElementRole::None || (role == ElementRole::Entries && !p_container.fills) || (i == 1 && p_method.method == "get")) {
+		const bool unused = i == 1 && (p_method.method == "get" || (p_method.method == "get_or_add" && Dictionary(container).has(argument(0))));
+		if (role == ElementRole::None || (role == ElementRole::Entries && !p_container.fills) || unused) {
 			continue;
 		}
-		const Variant value = p_method.params[i] == ValueType::Variant ? *static_cast<const Variant *>(p_args[i]) : to_variant(p_method.params[i], static_cast<const uint8_t *>(p_args[i]));
-		r_error = untyped_misfit(container, role, value);
+		r_error = untyped_misfit(container, role, argument(i), p_filled);
 		if (!r_error.is_empty()) {
 			return false;
 		}
@@ -2509,15 +2515,31 @@ class Execution {
 		ClassImage::KeyRole keys = ClassImage::KeyRole::None;
 		ClassImage::Replaced replaced = ClassImage::Replaced::None;
 		std::optional<Variant> inserted; // A Variant is made by a call into the engine.
+		const bytecode::ContainerMethod *container = utility || !base ? nullptr : image.builtin_calls[target].container;
 		if (!utility && base) {
 			const bytecode::BuiltinMethodCall &method = module.builtin_methods[target];
-			const bytecode::ContainerMethod *container = image.builtin_calls[target].container;
 			if (!method.is_const && is_read_only(method.base, base)) {
 				return fail(p_fn, p_line, read_only_error(method.base));
 			}
 			// Through an untyped view, values must fit the types the container has (spec §3.8).
-			if (method.checks_elements && container && !arguments_fit(method, *container, args.pointers, base)) {
+			if (method.checks_elements && container && !arguments_fit(method, *container, args.pointers, base, method.filled_type == NO_SLOT ? nullptr : &image.types[method.filled_type])) {
 				return fail_helper(p_fn, p_line);
+			}
+			// The engine refuses at once a container typed otherwise that it does
+			// not convert, though each element fits (core/variant/array.cpp:244-245,
+			// 276, core/variant/dictionary.cpp:473-475, 502-503, 526-528; ed1daf0):
+			// an untyped one it converts element by element.
+			if (method.checks_elements && method.method == "assign") {
+				const auto untyped = [&](auto p_untyped) {
+					using Container = decltype(p_untyped);
+					const Container &source = *static_cast<const Container *>(args.pointers[0]);
+					if (!reinterpret_cast<const Container *>(base)->is_same_typed(source)) {
+						p_untyped.assign(source);
+						inserted = p_untyped;
+						args.pointers[0] = data_of(*inserted);
+					}
+				};
+				method.base == ValueType::Array ? untyped(Array()) : untyped(Dictionary());
 			}
 			if (container && container->needs_element && reinterpret_cast<const Array *>(base)->is_empty()) {
 				// The engine returns null, after an error of its own for front() and back().
@@ -2665,13 +2687,29 @@ class Execution {
 			}
 		}
 		const bool fits = returns != ValueType::Variant || dst == NO_SLOT || from_variant(result_type, variant_at(scratch), p_frame + dst, checked_when_read(result_type));
-		const Variant::Type got = via_variant ? type_of(variant_at(scratch)) : Variant::NIL;
+		const String misfit = fits ? String() : read_error(result_type, variant_at(scratch));
+		// The engine's null is also that of a NIL key with the value, the first
+		// key with it then (core/variant/dictionary.cpp:237-246; ed1daf0).
+		const bool nil_key = container && container->result == ElementRole::OptionalKey && type_of(variant_at(scratch)) == Variant::NIL && reinterpret_cast<const Dictionary *>(base)->has(Variant()) &&
+				(*reinterpret_cast<const Dictionary *>(base))[Variant()].hash_compare(*static_cast<const Variant *>(args.pointers[0]));
 		destroy_value(scratch_type, scratch);
 		if (callback && callback->error.error != GDEXTENSION_CALL_OK) {
 			return fail_uncalled(callback->function, callback->error, module.builtin_methods[target].method.c_str(), callback->count, p_fn, p_line);
 		}
 		if (!fits) {
-			return fail(p_fn, p_line, vformat("A call returned an unexpected %s.", Variant::get_type_name(got)));
+			return fail(p_fn, p_line, misfit);
+		}
+		// Some(null) of Variant?; None, which an untyped view put in, is no
+		// object type's, as when keys() gives it (spec §3.4, §3.8).
+		if (nil_key && result_type.storage == ValueType::Object) {
+			ValueCheck key = result_type.check;
+			key.nullable = false;
+			const String mismatch = entry_mismatch(ValueType::Object, Variant(), key);
+			return fail(p_fn, p_line, mismatch.substr(0, 1).to_upper() + mismatch.substr(1) + ".");
+		}
+		if (nil_key && result_type.kind == bytecode::TypeKind::Option && dst != NO_SLOT) {
+			*reinterpret_cast<uint64_t *>(p_frame + dst) = 1;
+			variant_at(p_frame + dst + 8) = Variant();
 		}
 		// A packed array read from a read-only container is a copy; the default
 		// get() returns for a missing key is the caller's own (spec §3.8).

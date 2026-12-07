@@ -807,6 +807,25 @@ func _containers() -> void:
 	_check_errors(["container_check.pet:800: map() passes 1 argument(s), but the function takes 2.", "container_check.pet:802: filter() passes 1 argument(s), but the function takes 2.", "container_check.pet:804: reduce() passes 2 argument(s), but the function takes 1.", "container_check.pet:806: any() passes 1 argument(s), but the function takes 2.", "container_check.pet:808: all() passes 1 argument(s), but the function takes 2.", "container_check.pet:810: sort_custom() passes 2 argument(s), but the function takes 1.", "container_check.pet:812: bsearch_custom() passes 2 argument(s), but the function takes 1.", "container_check.pet:814: find_custom() passes 1 argument(s), but the function takes 2.", "container_check.pet:816: rfind_custom() passes 1 argument(s), but the function takes 2.", "container_check.pet:828: The function value's object was freed." + freed_at, "container_check.pet:826: The function value's object was freed." + freed_at], OWN + "a function that map(), sort_custom() and the like cannot call is a program error that says why (spec §3.8)")
 	var called := "[true, false, true] [3, 2] 6 true false [1, 2, 3] 1 0 2"
 	_check(containers.called_back(func(x): return x > 1, func(x, y): return x < y, func(x, y): return x + y) == called and containers.bound_called_back() == called, "map(), sort_custom() and the like call a function written in GDScript or bound with bind()")
+	_check(["element", "value", "key"].all(func(at): return containers.marked_read(true, at) == 1), "an element, a value and a key of an interface type that an untyped view put in are read when they implement it")
+	for at in ["element", "value", "key"]:
+		containers.marked_read(false, at)
+	var unmarked := "Expected ContainerCheck.Marked?, found res://language/container_check.pet::Unmarked."
+	_check_errors(["container_check.pet:873: " + unmarked, "container_check.pet:875: " + unmarked, "container_check.pet:876: " + unmarked], OWN + "an element, a value and a key that do not implement their interface type are program errors where they are read (spec §3.9)")
+	_check(containers.null_keys() == "true <null> true" and containers.none_key(false), OWN + "find_key() tells a null key of Dictionary[Variant, V] from a missing one (spec §3.4)")
+	containers.none_key(true)
+	_check_errors(["container_check.pet:892: Expected Node, found None."], OWN + "a None key that an untyped view put in Dictionary[Node, V] is a program error where find_key() gives it")
+	_check(containers.popped(""), "pop_front() and pop_back() of an empty Array[Node] give None")
+	containers.popped("front")
+	containers.popped("back")
+	_check_errors(["container_check.pet:901: Expected Node, found None.", "container_check.pet:903: Expected Node, found None."], OWN + "a None that an untyped view put in Array[Node] is a program error where pop_front() and pop_back() give it (spec §3.8)")
+	_check(containers.filled_from("") == "[[1]]", "assign() fills a container of containers from an untyped one")
+	for at in ["assign", "append_array", "enum"]:
+		containers.filled_from(at)
+	var misfit_row := "Array[Array[int]] holds Array[int], not Array[String], which the Array given has at index 0."
+	_check_errors(["container_check.pet:922: " + misfit_row, "container_check.pet:924: " + misfit_row, "container_check.pet:926: Array[ContainerCheck.Light] holds ContainerCheck.Light, not 27, which the Array given has at index 1."], OWN + "assign() and append_array() of an untyped container check its elements against the whole type, inner types and enum values too (spec §3.8)")
+	_check(containers.added_through_view() == 8, "get_or_add() through an untyped view leaves out the default for a key the Dictionary has")
+	_check(containers.assigned_across() == "0 0", OWN + "assign() of an empty container typed otherwise empties the container")
 	containers.free()
 
 

@@ -1029,8 +1029,10 @@ Type Checker::check_builtin_method(Expr &r_expr, const Type &p_base, bool p_stat
 		}
 		container_typed(*container, p_base, params, result);
 		// With T?, pop_front() and pop_back() give T??, which tells an empty
-		// array from a None element (spec §3.8), as the engine's null does not.
-		pop_or_none = container->result == bytecode::ElementRole::OptionalElement && p_base.args[0].is_optional();
+		// array from a None element (spec §3.8), as the engine's null does not;
+		// with an object type T, the None an untyped view put in is read as
+		// a[i] reads it.
+		pop_or_none = container->result == bytecode::ElementRole::OptionalElement && (p_base.args[0].is_optional() || p_base.args[0].kind == TypeKind::Object);
 	} else if (container && container->result == bytecode::ElementRole::OptionalElement) {
 		// Of an untyped Array, Variant?, which tells an empty array from a
 		// null element (spec §3.4, §3.8).

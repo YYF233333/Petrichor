@@ -2213,7 +2213,7 @@ bool is_exactly(const TypeImage &p_type, const Variant &p_value) {
 	return true;
 }
 
-String untyped_misfit(const Variant &p_container, ElementRole p_role, const Variant &p_value) {
+String untyped_misfit(const Variant &p_container, ElementRole p_role, const Variant &p_value, const TypeImage *p_type) {
 	int64_t builtin = Variant::NIL;
 	StringName class_name;
 	Variant script;
@@ -2234,23 +2234,28 @@ String untyped_misfit(const Variant &p_container, ElementRole p_role, const Vari
 		class_name = dictionary.get_typed_value_class_name();
 		script = dictionary.get_typed_value_script();
 	}
-	const auto misfit = [&](const Variant &p_item, const String &p_where) {
-		if (fits_typed(builtin, class_name, script, p_item)) {
+	const TypeImage *item = p_type ? (key ? p_type->key : p_type->item) : nullptr;
+	// `p_index` in the Array given, or -1.
+	const auto misfit = [&](const Variant &p_item, int64_t p_index) {
+		if (item ? kept_fits(*item, p_item) : fits_typed(builtin, class_name, script, p_item)) {
 			return String();
 		}
 		const String holds = key ? String("has keys of type") : String("holds");
-		return vformat("%s %s %s, not %s%s.", describe_value(p_container), holds, typed_description(builtin, class_name, script), describe_value(p_item), p_where);
+		// "Array[State] holds State, not 27".
+		const String found = item && item->kind == bytecode::TypeKind::Enum && type_of(p_item) == Variant::INT ? String::num_int64(p_item) : describe_value(p_item);
+		const String where = p_index < 0 ? String() : vformat(", which the Array given has at index %d", p_index);
+		return vformat("%s %s %s, not %s%s.", p_type ? type_description(*p_type) : describe_value(p_container), holds, item ? type_description(*item) : typed_description(builtin, class_name, script), found, where);
 	};
 	switch (p_role) {
 		case ElementRole::Element:
 		case ElementRole::Key:
 		case ElementRole::Value:
-			return misfit(p_value, String());
+			return misfit(p_value, -1);
 		case ElementRole::Elements:
 		case ElementRole::Keys: {
 			const Array items = p_value;
 			for (int64_t i = 0; i < items.size(); i++) {
-				const String error = misfit(items[i], vformat(", which the Array given has at index %d", i));
+				const String error = misfit(items[i], i);
 				if (!error.is_empty()) {
 					return error;
 				}
@@ -2261,9 +2266,9 @@ String untyped_misfit(const Variant &p_container, ElementRole p_role, const Vari
 			const Dictionary entries = p_value;
 			const Array keys = entries.keys();
 			for (int64_t i = 0; i < keys.size(); i++) {
-				String error = untyped_misfit(p_container, ElementRole::Key, keys[i]);
+				String error = untyped_misfit(p_container, ElementRole::Key, keys[i], p_type);
 				if (error.is_empty()) {
-					error = untyped_misfit(p_container, ElementRole::Value, entries[keys[i]]);
+					error = untyped_misfit(p_container, ElementRole::Value, entries[keys[i]], p_type);
 				}
 				if (!error.is_empty()) {
 					return error;

@@ -607,7 +607,7 @@ void archive(Ar &r_ar, T &r_value) {
 	} else if constexpr (std::is_same_v<V, ConstructorCall>) {
 		io(r_ar, r_value.type, r_value.index, r_value.params);
 	} else if constexpr (std::is_same_v<V, BuiltinMethodCall>) {
-		io(r_ar, r_value.base, r_value.method, r_value.hash, r_value.is_vararg, r_value.is_const, r_value.is_static, r_value.checks_elements, r_value.params, r_value.return_type, r_value.result_type);
+		io(r_ar, r_value.base, r_value.method, r_value.hash, r_value.is_vararg, r_value.is_const, r_value.is_static, r_value.checks_elements, r_value.filled_type, r_value.params, r_value.return_type, r_value.result_type);
 	} else if constexpr (std::is_same_v<V, MethodCall>) {
 		io(r_ar, r_value.method, r_value.params, r_value.defaults, r_value.is_vararg, r_value.is_async, r_value.result, r_value.static_class);
 	} else if constexpr (std::is_same_v<V, Module>) {

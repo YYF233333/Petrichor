@@ -279,6 +279,7 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
   - `free()` 没有 MethodBind，可变参数方法不支持 ptrcall，它们和其他语言类的方法仍按名走 Variant 调用。
   - 引擎属性读写是对 getter 和 setter 的 ptrcall 调用（规范 §10.5）。带下标属性先传下标，ClassDB 不向脚本提供下标（`core/object/class_db.h:478`），构建时从 godot-cpp 的 `extension_api` 取得。其他扩展的这类属性、其他语言类的属性和接口属性仍按名读写。
 - **内置类型方法与容器快路径**：内置类型方法同样走 ptrcall。签名固定、结果非 Variant 且不处理元素和键的方法只做只读检查，参数直取槽位；其余走通用调用以检查元素、键和结果（规范 §3.8）。可变参数方法（如 `emit()`、`bind()`）经 Variant 按名调用，与 GDScript 相同（`modules/gdscript/gdscript_byte_codegen.cpp:1191-1192`），因为其 ptrcall 每次在堆上复制参数（`core/variant/variant_call.cpp:561-578`）。
+  - `assign`、`append_array`、`merge` 和 `merged` 从无类型容器填入带类型容器时，按接收者的完整类型逐项检查，含内层类型、enum 值和接口。这个类型由调用表项 `filled_type` 带上：接收者是位置，可能是成员或另一个对象的成员，帧的槽位表里没有它。经无类型视图调用时没有这个类型，只查引擎记录的一层（规范 §3.8）。
   - Array 元素的读写和每次 `for` 迭代只调用引擎一次。读取越界时，引擎给出空指针而不报错（`core/extension/gdextension_interface.cpp:1289-1295`）。
   - 标量类型化 Array 的元素都不持有资源，由引擎写入检查保证（`core/variant/variant.h:268-272`）。写入直接替换元素数据，不经 `Array::set` 的复制和检查（`core/variant/array.cpp:517-523`）。
   - Packed 数组元素经引擎指针 getter 和 setter 按元素槽位布局读写，作用于 Variant 里的数组本身（`core/variant/variant_setget.cpp:348-354, 421-428`）。
