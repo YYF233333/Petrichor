@@ -429,8 +429,10 @@ bool is_exactly(const TypeImage &p_type, const godot::Variant &p_value);
 
 using bytecode::ElementRole;
 // Why the value, in the role, does not fit the types the container has, as
-// it would be assigned there; empty when it fits.
-godot::String untyped_misfit(const godot::Variant &p_container, ElementRole p_role, const godot::Variant &p_value);
+// it would be assigned there; empty when it fits. With `p_type`, the
+// container's type as the code that fills it knows it, it is checked against
+// that whole: inner types, enum values and interfaces (spec §3.8).
+godot::String untyped_misfit(const godot::Variant &p_container, ElementRole p_role, const godot::Variant &p_value, const TypeImage *p_type = nullptr);
 
 // None: NIL, or an OBJECT Variant that has no object, as the engine makes from
 // a null pointer (core/variant/variant.cpp:2507-2511). A freed object is not

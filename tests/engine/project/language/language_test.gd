@@ -819,6 +819,12 @@ func _containers() -> void:
 	containers.popped("front")
 	containers.popped("back")
 	_check_errors(["container_check.pet:901: Expected Node, found None.", "container_check.pet:903: Expected Node, found None."], OWN + "a None that an untyped view put in Array[Node] is a program error where pop_front() and pop_back() give it (spec §3.8)")
+	_check(containers.filled_from("") == "[[1]]", "assign() fills a container of containers from an untyped one")
+	for at in ["assign", "append_array", "enum"]:
+		containers.filled_from(at)
+	var misfit_row := "Array[Array[int]] holds Array[int], not Array[String], which the Array given has at index 0."
+	_check_errors(["container_check.pet:922: " + misfit_row, "container_check.pet:924: " + misfit_row, "container_check.pet:926: Array[ContainerCheck.Light] holds ContainerCheck.Light, not 27, which the Array given has at index 1."], OWN + "assign() and append_array() of an untyped container check its elements against the whole type, inner types and enum values too (spec §3.8)")
+	_check(containers.added_through_view() == 8, "get_or_add() through an untyped view leaves out the default for a key the Dictionary has")
 	containers.free()
 
 

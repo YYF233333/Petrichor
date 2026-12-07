@@ -790,17 +790,22 @@ PETRICHOR_NOINLINE String &helper_error() {
 }
 
 // The arguments of a call through an untyped view that do not fit the types
-// the container has (spec §3.8).
-PETRICHOR_NOINLINE bool arguments_fit(const bytecode::BuiltinMethodCall &p_method, const bytecode::ContainerMethod &p_container, const void *const *p_args, const uint8_t *p_base) {
+// the container has, or the elements of an untyped container that fills one of
+// the type `p_filled` (spec §3.8). get_or_add() takes its default only for a
+// missing key (core/variant/dictionary.cpp:188-200; ed1daf0).
+PETRICHOR_NOINLINE bool arguments_fit(const bytecode::BuiltinMethodCall &p_method, const bytecode::ContainerMethod &p_container, const void *const *p_args, const uint8_t *p_base, const TypeImage *p_filled) {
 	String &r_error = helper_error();
 	const Variant container = to_variant(p_method.base, p_base);
+	const auto argument = [&](uint32_t p_index) {
+		return p_method.params[p_index] == ValueType::Variant ? *static_cast<const Variant *>(p_args[p_index]) : to_variant(p_method.params[p_index], static_cast<const uint8_t *>(p_args[p_index]));
+	};
 	for (uint32_t i = 0; i < 2 && i < p_method.params.size(); i++) {
 		const ElementRole role = p_container.args[i];
-		if (role == ElementRole::None || (role == ElementRole::Entries && !p_container.fills) || (i == 1 && p_method.method == "get")) {
+		const bool unused = i == 1 && (p_method.method == "get" || (p_method.method == "get_or_add" && Dictionary(container).has(argument(0))));
+		if (role == ElementRole::None || (role == ElementRole::Entries && !p_container.fills) || unused) {
 			continue;
 		}
-		const Variant value = p_method.params[i] == ValueType::Variant ? *static_cast<const Variant *>(p_args[i]) : to_variant(p_method.params[i], static_cast<const uint8_t *>(p_args[i]));
-		r_error = untyped_misfit(container, role, value);
+		r_error = untyped_misfit(container, role, argument(i), p_filled);
 		if (!r_error.is_empty()) {
 			return false;
 		}
@@ -2517,7 +2522,7 @@ class Execution {
 				return fail(p_fn, p_line, read_only_error(method.base));
 			}
 			// Through an untyped view, values must fit the types the container has (spec §3.8).
-			if (method.checks_elements && container && !arguments_fit(method, *container, args.pointers, base)) {
+			if (method.checks_elements && container && !arguments_fit(method, *container, args.pointers, base, method.filled_type == NO_SLOT ? nullptr : &image.types[method.filled_type])) {
 				return fail_helper(p_fn, p_line);
 			}
 			if (container && container->needs_element && reinterpret_cast<const Array *>(base)->is_empty()) {

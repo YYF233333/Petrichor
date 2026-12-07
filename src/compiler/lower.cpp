@@ -1198,7 +1198,7 @@ class Lowerer : FunctionState {
 
 	uint32_t builtin_method(const bytecode::BuiltinMethodCall &p_call) {
 		return intern(module.builtin_methods, p_call, [](const auto &a, const auto &b) {
-			return a.base == b.base && a.method == b.method && a.hash == b.hash && a.is_vararg == b.is_vararg && a.is_static == b.is_static && a.checks_elements == b.checks_elements && a.params == b.params && a.result_type == b.result_type;
+			return a.base == b.base && a.method == b.method && a.hash == b.hash && a.is_vararg == b.is_vararg && a.is_static == b.is_static && a.checks_elements == b.checks_elements && a.filled_type == b.filled_type && a.params == b.params && a.result_type == b.result_type;
 		});
 	}
 
@@ -2096,6 +2096,9 @@ class Lowerer : FunctionState {
 				method.is_const = p_call.is_const;
 				method.is_static = p_call.is_static;
 				method.checks_elements = p_call.checks_elements;
+				if (p_call.checks_elements && is_typed_container(p_call.base->type)) {
+					method.filled_type = type_index(p_call.base->type);
+				}
 				method.params = value_types(p_call.engine_params);
 				method.return_type = value_type(p_call.engine_return);
 				method.result_type = type_index(p_call.type);

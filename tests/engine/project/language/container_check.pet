@@ -902,3 +902,34 @@ pub func popped(at: String) -> bool:
 	elif at == "back":
 		nodes.pop_back()
 	return empty
+
+
+# An untyped container is checked against the whole type of the one it fills
+# (spec §3.8).
+enum Light { OFF, ON }
+
+
+pub func filled_from(at: String) -> String:
+	var ints: Array[int] = [1]
+	var words: Array[String] = ["bad"]
+	var fitting: Array = [ints]
+	var misfit: Array = [words]
+	var numbers: Array = [Light.ON, 27]
+	var rows: Array[Array[int]] = []
+	var lights: Array[Light] = []
+	rows.assign(fitting)
+	if at == "assign":
+		rows.assign(misfit)
+	elif at == "append_array":
+		rows.append_array(misfit)
+	elif at == "enum":
+		lights.assign(numbers)
+	return str(rows)
+
+
+# Through a view, get_or_add() takes its default only for a missing key, as the
+# engine does (core/variant/dictionary.cpp:188-200; ed1daf0).
+pub func added_through_view() -> Variant:
+	var scores: Dictionary[String, int] = {"a": 8}
+	var added: Dictionary = scores
+	return added.get_or_add("a", "bad")

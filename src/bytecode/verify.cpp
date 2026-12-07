@@ -593,6 +593,9 @@ class Verifier {
 				if (!is_native(method.base) || !(method.is_static ? base == NO_SLOT || fail("a static built-in method has a base") : (p_op == Op::CALL_BUILTIN && !runs ? place(base, method.base) : slot(base, method.base)))) {
 					return false;
 				}
+				if (method.filled_type != NO_SLOT && (storage(method.filled_type) != method.base || module.types[method.filled_type].kind == TypeKind::Value)) {
+					return fail("the filled type is no container with types of the base's type");
+				}
 				return engine_arguments(p_call, method.params, method.is_vararg) && engine_result(dst, method.return_type, method.result_type);
 			}
 			case Op::CONSTRUCT: {
