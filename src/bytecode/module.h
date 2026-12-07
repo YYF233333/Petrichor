@@ -80,6 +80,13 @@ const char *value_type_name(ValueType p_type);
 ValueType value_type_from_name(const std::string &p_name);
 // The elements of a packed array, as a slot holds them, or Void.
 ValueType packed_element(ValueType p_type);
+// An Array, a Dictionary or a packed array, whose default is made on the heap.
+// A frame's slot of one, also inside a struct or T?, is dead, all zero bytes,
+// until it is written, and again after CLEAR. verify() refuses code that may
+// read it dead (architecture §2.2).
+inline bool starts_dead(ValueType p_type) {
+	return p_type >= ValueType::Dictionary && p_type <= ValueType::PackedVector4Array;
+}
 // What the engine's index gives of a value of a fixed size, such as a float
 // of a Vector3 or a Vector3 of a Basis, as a slot holds it; Void for others.
 ValueType fixed_element(ValueType p_type);

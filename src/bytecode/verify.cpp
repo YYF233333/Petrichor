@@ -2,6 +2,7 @@
 #include "bytecode/opcodes.h"
 
 #include <algorithm>
+#include <cstring>
 #include <type_traits>
 #include <unordered_map>
 
@@ -970,6 +971,228 @@ class Verifier {
 		}
 	}
 
+	/* Dead slots: read only once written (starts_dead()) */
+
+	// The frame's slots that start dead, also inside structs and T?, by offset.
+	std::vector<uint32_t> dying;
+
+	void add_dying(uint32_t p_offset, uint32_t p_type) {
+		if (is_option(p_type)) {
+			add_dying(p_offset + 8, module.types[p_type].element);
+		} else if (is_struct(p_type)) {
+			const std::vector<uint32_t> offsets = field_offsets(module.types, p_type);
+			for (size_t i = 0; i < offsets.size(); i++) {
+				add_dying(p_offset + offsets[i], module.types[p_type].fields[i].type);
+			}
+		} else if (starts_dead(storage(p_type))) {
+			dying.push_back(p_offset);
+		}
+	}
+
+	// The bytes an operand takes, from its offset: a value of the type, or
+	// the one slot there, for an operand of an engine type or a place.
+	struct Use {
+		uint32_t offset;
+		uint32_t size;
+	};
+	Use typed(uint32_t p_offset, uint32_t p_type) const { return { p_offset, type_size(module.types, p_type) }; }
+	static Use leaf(uint32_t p_offset) { return { p_offset, 1 }; }
+
+	// A key or element as kept_operand() names it.
+	Use kept_use(uint32_t p_offset, uint32_t p_type) const { return is_boxed(p_type) ? leaf(p_offset) : typed(p_offset, p_type); }
+
+	// The type of a call's result in its dst, or NO_SLOT for a slot of an
+	// engine type or a Task.
+	uint32_t call_result(Op p_op, const uint32_t *p_call) const {
+		switch (p_op) {
+			case Op::CALL:
+				return module.functions[p_call[0]].is_async ? NO_SLOT : module.functions[p_call[0]].result.type;
+			case Op::CALL_SUPER:
+			case Op::CALL_METHOD:
+			case Op::CALL_VALUE:
+				return module.method_calls[p_call[0]].is_async ? NO_SLOT : module.method_calls[p_call[0]].result.type;
+			case Op::CALL_ENGINE:
+			case Op::CALL_AWAIT_ENGINE:
+				return module.engine_calls[p_call[0]].result_type;
+			case Op::CALL_UTILITY:
+				return module.utility_calls[p_call[0]].result_type;
+			case Op::CALL_BUILTIN:
+			case Op::CALL_AWAIT_BUILTIN:
+				return module.builtin_methods[p_call[0]].result_type;
+			default:
+				return NO_SLOT;
+		}
+	}
+
+	// What the instruction reads, writes and, CLEAR, puts back to dead, of
+	// the frame. An operand is written when the emit schema says dst (D, d),
+	// but a place is read, as is every other operand.
+	void uses(Op p_op, const uint32_t *o, std::vector<Use> &r_reads, std::vector<Use> &r_writes, std::vector<Use> &r_clears) const {
+		const auto in_frame = [](uint32_t p_at) { return p_at != NO_SLOT && place_space(p_at) == Space::Frame; };
+		if (operand_count(p_op) < 0) {
+			const uint32_t result = call_result(p_op, o);
+			if (p_op != Op::CLEAR && o[1] != NO_SLOT) {
+				r_writes.push_back(result == NO_SLOT ? leaf(o[1]) : typed(o[1], result));
+			}
+			if (in_frame(o[2])) {
+				r_reads.push_back(leaf(o[2]));
+			}
+			for (uint32_t i = 0; i < o[3]; i++) {
+				(p_op == Op::CLEAR ? r_clears : r_reads).push_back(typed(o[5 + 2 * i], o[4 + 2 * i]));
+			}
+			return;
+		}
+		const char *emit = op_emit_schema(p_op);
+		const char *verify = op_verify_schema(p_op);
+		verify += *verify == '@' ? 1 : 0;
+		const size_t checked = std::char_traits<char>::length(verify);
+		for (size_t i = 0; emit[i]; i++) {
+			const char letter = i < checked ? verify[i] : '.';
+			if (!std::strchr("DdAB", emit[i]) || !in_frame(o[i])) {
+				continue;
+			}
+			Use use = letter == 'l' ? typed(o[i], o[0]) : leaf(o[i]);
+			switch (p_op) {
+				case Op::GET_INDEX:
+				case Op::SET_INDEX: {
+					// index_operand() and the kept element of SET_INDEX.
+					const TypeDesc &base = module.types[o[0]];
+					if (i == (p_op == Op::GET_INDEX ? 4u : 2u) && base.kind == TypeKind::Dictionary) {
+						use = kept_use(o[i], base.key);
+					} else if (p_op == Op::GET_INDEX && i == 2) {
+						use = typed(o[i], o[1]);
+					} else if (p_op == Op::SET_INDEX && i == 3 && (base.kind == TypeKind::Array || base.kind == TypeKind::Dictionary)) {
+						use = kept_use(o[i], base.element);
+					}
+					break;
+				}
+				case Op::ITERATE:
+					use = i == 2 ? typed(o[i], o[1]) : use;
+					break;
+				case Op::SOME:
+					use = i == 2 ? typed(o[i], module.types[o[0]].element) : use;
+					break;
+				case Op::UNWRAP:
+					use = i == 1 && is_option(o[0]) ? typed(o[i], module.types[o[0]].element) : use;
+					break;
+				case Op::UNWRAP_OK:
+					use = i == 1 ? typed(o[i], module.types[o[0]].fields[1].type) : use;
+					break;
+				case Op::GET_PROPERTY:
+				case Op::GET_MEMBER_OF:
+					use = i == 1 ? typed(o[i], module.properties[o[0]].type) : use;
+					break;
+				case Op::SET_PROPERTY:
+				case Op::SET_MEMBER_OF:
+					use = i == 2 ? typed(o[i], module.properties[o[0]].type) : use;
+					break;
+				case Op::STRUCT_METHOD_VALUE:
+					use = i == 2 ? typed(o[i], module.method_calls[o[0]].params[0].type) : use;
+					break;
+				case Op::RETURN:
+					use = typed(o[i], function->result.type);
+					break;
+				case Op::AWAIT_TASK:
+				case Op::AWAIT_SIGNAL:
+					// What it receives goes into the slot there (CoroutineFrame::receive()).
+					for (const Slot &slot : function->slots) {
+						use = slot.offset == o[i] ? typed(o[i], slot.type) : use;
+					}
+					break;
+				default:
+					break;
+			}
+			((emit[i] == 'D' || emit[i] == 'd') && letter != 'p' ? r_writes : r_reads).push_back(use);
+		}
+	}
+
+	// The slot that holds the dying slot at the offset, as an error names it.
+	std::string slot_named(uint32_t p_offset) const {
+		for (const Slot &slot : function->slots) {
+			if (p_offset >= slot.offset && p_offset < slot.offset + type_size(module.types, slot.type)) {
+				return (slot.name.empty() ? "a temporary" : "\"" + slot.name + "\"") + " at offset " + std::to_string(slot.offset);
+			}
+		}
+		return "at offset " + std::to_string(p_offset);
+	}
+
+	// On every path, each dying slot that an instruction reads was written
+	// since the function began, as its parameters are, or since CLEAR. Where
+	// paths meet, a slot is written when it is on each.
+	bool written_before_read(const Function &p_function) {
+		dying.clear();
+		for (const Slot &slot : p_function.slots) {
+			add_dying(slot.offset, slot.type);
+		}
+		if (dying.empty()) {
+			return true;
+		}
+		std::sort(dying.begin(), dying.end());
+		// The dying slots of the bytes a use takes, as a range of `dying`.
+		const auto range = [&](const Use &p_use) {
+			return std::make_pair(std::lower_bound(dying.begin(), dying.end(), p_use.offset) - dying.begin(), std::lower_bound(dying.begin(), dying.end(), p_use.offset + p_use.size) - dying.begin());
+		};
+		const std::vector<uint32_t> &code = p_function.code;
+		// By instruction start; empty for one no path has reached yet.
+		std::vector<std::vector<bool>> written(code.size());
+		written[0].resize(dying.size());
+		for (const Slot &param : p_function.params) {
+			const auto [first, end] = range(typed(param.offset, param.type));
+			std::fill(written[0].begin() + first, written[0].begin() + end, true);
+		}
+		std::vector<size_t> work{ 0 };
+		std::vector<Use> reads, writes, clears;
+		while (!work.empty()) {
+			at = work.back();
+			work.pop_back();
+			std::vector<bool> state = written[at];
+			const Op op = Op(code[at]);
+			const uint32_t *o = code.data() + at + 1;
+			reads.clear();
+			writes.clear();
+			clears.clear();
+			uses(op, o, reads, writes, clears);
+			for (const Use &use : reads) {
+				const auto [first, end] = range(use);
+				for (auto i = first; i < end; i++) {
+					if (!state[i]) {
+						return fail("reads " + slot_named(dying[i]) + " before it may have been written");
+					}
+				}
+			}
+			// A jump writes nothing that may die: ITERATE jumps instead of
+			// reading an element into its dst.
+			std::vector<std::pair<size_t, std::vector<bool>>> next;
+			const char *verify = op_verify_schema(op);
+			for (size_t i = 0; verify[i]; i++) {
+				if (verify[i] == 'j') {
+					next.push_back({ o[i], state });
+				}
+			}
+			for (const auto &[changes, value] : { std::make_pair(&writes, true), std::make_pair(&clears, false) }) {
+				for (const Use &use : *changes) {
+					const auto [first, end] = range(use);
+					std::fill(state.begin() + first, state.begin() + end, value);
+				}
+			}
+			if (op != Op::JUMP && op != Op::RETURN && op != Op::RETURN_VOID) {
+				next.push_back({ at + instruction_length(code.data() + at), std::move(state) });
+			}
+			for (auto &[to, met] : next) {
+				if (!written[to].empty()) {
+					for (size_t i = 0; i < met.size(); i++) {
+						met[i] = met[i] && written[to][i];
+					}
+				}
+				if (met != written[to]) {
+					written[to] = std::move(met);
+					work.push_back(to);
+				}
+			}
+		}
+		return true;
+	}
+
 	bool code(const Function &p_function) {
 		const std::vector<uint32_t> &code = p_function.code;
 		starts.assign(code.size(), false);
@@ -1004,7 +1227,7 @@ class Verifier {
 		if (last != Op::RETURN && last != Op::RETURN_VOID && last != Op::JUMP) {
 			return fail("code can run past its end");
 		}
-		return true;
+		return written_before_read(p_function);
 	}
 
 public:
