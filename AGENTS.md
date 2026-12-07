@@ -2,9 +2,9 @@
 
 ## Project
 
-Petrichor is a statically typed scripting language that replaces GDScript, delivered as a GDExtension. The compiler and bytecode format do not depend on Godot; the runtime uses godot-cpp directly.
+Petrichor is a statically typed scripting language that replaces GDScript, delivered as a GDExtension.
 
-`docs/language-spec.zh.md` is the single source of truth for language rules. When the implementation runs into a problem with a rule, change the spec in a separate commit rather than relaxing it in code. `docs/architecture.md` holds the implementation, source tree (§2.5) and roadmap (§5).
+`docs/language-spec.zh.md` is the single source of truth for language rules. When the implementation runs into a problem with a rule, change the spec in a separate commit rather than relaxing it in code.
 
 The target engine is Godot 4.7. Check engine behavior against the Godot source commit pinned in `docs/engine-facts.md`, never from memory, and cite the commit and `path:line` for every engine fact recorded. When moving to a newer engine commit, run `tools/update_engine_facts.py` and re-read the facts it lists.
 
@@ -19,10 +19,10 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 
 - Each document holds one kind of content:
   - `docs/getting-started.md` / `docs/getting-started.zh.md`: user-facing setup, editor, CLI and workflow guide;
-  - `docs/language-spec.zh.md`: concise normative rules, without engine `path:line` citations or review history (regenerate `docs/language-spec.md` via `tools/spec_translation.md`);
+  - `docs/language-spec.zh.md`: concise normative rules, without review history;
   - `docs/design-notes.md`: detailed rationales, corpus counts, post-v1 designs and rejected alternatives;
   - `docs/engine-facts.md`: engine citations;
-  - `docs/architecture.md`: implementation decisions, the constraints they keep and the roadmap, without progress notes;
+  - `docs/architecture.md`: implementation decisions, the constraints they keep, the source tree (§2.5) and the roadmap (§5), without progress notes;
   - `BACKLOG.md`: unfinished work and open questions;
   - `CHANGELOG.md`: one line per user-visible change, added under Unreleased by the merge that brings it (format in its header).
 - Keep user-facing pairs (`README.md` / `README.zh.md`, `docs/getting-started.md` / `docs/getting-started.zh.md`, and later user guides) aligned in facts, scope and commitments, written natively rather than mirrored line for line. Other design and implementation files under `docs/` are Chinese only.
@@ -45,9 +45,9 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 - Other sessions share the working tree and index. Commit only your own files, by path (`git commit -m … -- <paths>`).
 - Spec and documentation changes go straight to `main`. While the shared tree is on a brief's branch (`git branch --show-current`), commit them from a worktree of `main` in your scratchpad.
 - Work for a brief goes on the branch the brief names, in the shared tree or the clone the brief names, and is pushed to that branch only. Do not rebase or force-push; conflicts are resolved in the merge.
-- The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `main` with `git merge --no-ff` and pushes, first switching the shared tree back to `main` if the branch was there; a branch of one commit fast-forwards. The merge's subject has the usual form, and its body says what the batch lets users do, with measurements. A push to `main` that changes code cancels the in-progress CI run.
-- Hooks in `tools/hooks/` and CI run `tools/pre-commit-config.yaml`. When a hook fixes a file, commit again.
-- Write commit messages in English; the `commit-msg` hook checks the header and line length. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. Put only what `git blame` cannot find in the body: non-obvious causes, spec or engine citations, measurements and traps in rejected alternatives.
+- The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `main` with `git merge --no-ff` and pushes, first switching the shared tree back to `main` if the branch was there; a branch of one commit fast-forwards. The merge's subject has the usual form, and its body says what the batch lets users do, with measurements.
+- Hooks in `tools/hooks/` and CI run `tools/pre-commit-config.yaml`.
+- Write commit messages in English. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. Put only what `git blame` cannot find in the body: non-obvious causes, spec or engine citations, measurements and traps in rejected alternatives.
 
 ## Workflow
 
