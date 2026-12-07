@@ -69,7 +69,7 @@ Review the shared working tree itself, with no worktree, clone or branch. A fork
   - `<godot> --headless -e --path <copy> -- --petrichor-build` compiles every script and prints the diagnostics.
   - `<godot> --headless --path <copy> <scene>` runs a scene. Run it under a timeout, since a script error can keep it from quitting.
 - With no implementer, build and run the tests in the tree, with the commands in `scons -h` and the test scripts' docstrings.
-- Check engine facts against the Godot source at `4.7.2-stable` (`ed1daf0`), never from memory.
+- Check engine facts against the Godot source at the commit pinned in `docs/engine-facts.md`, never from memory.
 
 ## The findings file
 
@@ -87,7 +87,7 @@ Name it `review-<model>-<YYYY-MM-DD>.md` in the repository root. Write it in Chi
 - for slowness, the measurement and how it was taken;
 - for a defect, the `path:line` where it goes wrong;
 - for something to remove, what still covers it once it is gone;
-- the evidence: spec sections, and `path:line` in the repository and in the engine (at `ed1daf0`);
+- the evidence: spec sections, and `path:line` in the repository and in the engine (at that commit);
 - the smallest fix, preferably one that removes code, and a test only when one clears the bar above.
 
 A defect with no run behind it is a lead, not a finding, however complete its trace through the source. Leads follow the findings, unnumbered and unranked, each with the smallest run that would settle it. A review may find nothing.
