@@ -812,6 +812,9 @@ func _containers() -> void:
 		containers.marked_read(false, at)
 	var unmarked := "Expected ContainerCheck.Marked?, found res://language/container_check.pet::Unmarked."
 	_check_errors(["container_check.pet:873: " + unmarked, "container_check.pet:875: " + unmarked, "container_check.pet:876: " + unmarked], OWN + "an element, a value and a key that do not implement their interface type are program errors where they are read (spec §3.9)")
+	_check(containers.null_keys() == "true <null> true" and containers.none_key(false), OWN + "find_key() tells a null key of Dictionary[Variant, V] from a missing one (spec §3.4)")
+	containers.none_key(true)
+	_check_errors(["container_check.pet:892: Expected Node, found None."], OWN + "a None key that an untyped view put in Dictionary[Node, V] is a program error where find_key() gives it")
 	containers.free()
 
 

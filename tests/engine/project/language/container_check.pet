@@ -874,3 +874,19 @@ pub func marked_read(marker: bool, at: String) -> int:
 	if at == "value":
 		return values["a"].unwrap().mark()
 	return keys.find_key(7).unwrap().mark()
+
+
+# The engine's null of find_key() is also that of a null key (spec §3.4).
+pub func null_keys() -> String:
+	var d: Dictionary[Variant, int] = {}
+	var n: Variant = null
+	d[n] = 7
+	var hit := d.find_key(7)
+	return "%s %s %s" % [hit != None, hit.unwrap(), d.find_key(8) == None]
+
+
+pub func none_key(hit: bool) -> bool:
+	var d: Dictionary[Node, int] = {}
+	var raw: Dictionary = d
+	raw[None] = 7
+	return d.find_key(7 if hit else 8) == None
