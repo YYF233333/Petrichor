@@ -89,7 +89,7 @@ def runtime(godot, root, groups):
     copy_extension(project)
     import_project(godot, project)
     cases = sorted((project / "cases").glob("*.pet"))
-    build(godot, project, len(cases))
+    build(godot, project, len(list(project.rglob("*.pet"))))
     output, _ = run(godot, "--path", project, "--", *groups, cpu=RUNTIME_CPU)
     rows = [json.loads(line.removeprefix("bench: ")) for line in output.splitlines() if line.startswith("bench: ")]
     # The manifest and files must agree even when only one group is selected.

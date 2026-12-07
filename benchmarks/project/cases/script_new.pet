@@ -1,0 +1,8 @@
+class Piece:
+	var id := 7
+
+pub func run(n: int) -> int:
+	var piece: Piece = Piece.new()
+	for i in n:
+		piece = Piece.new()
+	return piece.id

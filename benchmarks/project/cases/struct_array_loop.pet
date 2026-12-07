@@ -1,0 +1,13 @@
+struct Hit:
+	var damage: int
+	var crit: bool = false
+
+pub func run(n: int) -> int:
+	var hits: Array[Hit] = []
+	for i in 64:
+		hits.append(Hit(damage = i))
+	var total := 0
+	for batch in n >> 6:
+		for hit in hits:
+			total += hit.damage
+	return total
