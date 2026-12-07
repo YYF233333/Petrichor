@@ -110,8 +110,7 @@ class Maker:
         self.name = f"D{seed}N{index}"
         self.mutators = []
         # Those that leave each container its size: a loop over a container
-        # goes on while it grows, and the engine's map() and filter() write
-        # past their results (core/variant/array.cpp:604-643; ed1daf0).
+        # goes on while it grows.
         self.steady = []
         self.coroutines = []
         self.counter = 0

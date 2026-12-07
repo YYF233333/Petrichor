@@ -823,6 +823,63 @@ PETRICHOR_NOINLINE bool entry_fits(const TypeImage &p_base, const uint8_t *p_con
 	return r_error.is_empty();
 }
 
+// map(), filter(), reduce(), any() or all() of an Array, into `r_result`:
+// to the end the array has at each step, the function given a copy of the
+// element, which filter() keeps (spec §3.8). A function that cannot be called
+// ends the method as it ends the engine's, with an error and the default
+// result (core/variant/array.cpp:604-719; ed1daf0), which for filter() is of
+// the array's type.
+PETRICHOR_NOINLINE void run_over(bytecode::Replaced p_method, const char *p_name, const Array &p_array, const void *const *p_args, const StringName &p_call, void *r_result) {
+	using Replaced = bytecode::Replaced;
+	Variant function = *static_cast<const Callable *>(p_args[0]);
+	Array made;
+	if (p_method == Replaced::Filter && p_array.is_typed()) {
+		made.set_typed(uint32_t(p_array.get_typed_builtin()), p_array.get_typed_class_name(), p_array.get_typed_script());
+	}
+	const bool reduces = p_method == Replaced::Reduce;
+	Variant accumulated = reduces ? *static_cast<const Variant *>(p_args[1]) : Variant();
+	int64_t i = 0;
+	// Without a start, from the first element (core/variant/array.cpp:655-658).
+	if (reduces && type_of(accumulated) == Variant::NIL && !p_array.is_empty()) {
+		accumulated = p_array[0];
+		i = 1;
+	}
+	const int argc = reduces ? 2 : 1;
+	bool decided = false; // An element passed any()'s function, or failed all()'s.
+	for (; !decided && i < p_array.size(); i++) {
+		const Variant element = p_array[i];
+		const Variant *args[] = { &accumulated, &element };
+		Variant got;
+		GDExtensionCallError error;
+		function.callp(p_call, args + 2 - argc, argc, got, error);
+		if (error.error != GDEXTENSION_CALL_OK) {
+			ERR_PRINT(vformat("Error calling method from '%s': %s cannot be called with %d argument(s).", p_name, function, argc));
+			made.clear();
+			accumulated = Variant();
+			decided = p_method == Replaced::All; // So that any() and all() give false.
+			break;
+		}
+		if (p_method == Replaced::Map) {
+			made.push_back(got);
+		} else if (p_method == Replaced::Filter) {
+			if (got.booleanize()) {
+				made.push_back(element);
+			}
+		} else if (reduces) {
+			accumulated = got;
+		} else {
+			decided = got.booleanize() == (p_method == Replaced::Any);
+		}
+	}
+	if (reduces) {
+		*static_cast<Variant *>(r_result) = accumulated;
+	} else if (p_method == Replaced::Map || p_method == Replaced::Filter) {
+		*static_cast<Array *>(r_result) = made;
+	} else {
+		*static_cast<uint64_t *>(r_result) = decided == (p_method == Replaced::Any) ? 1 : 0;
+	}
+}
+
 // The value of a Variant in a slot of its type (spec §5.4).
 PETRICHOR_NOINLINE bool read_variant(const TypeImage &p_type, const uint8_t *p_variant, uint8_t *p_slot) {
 	const Variant &value = variant_at(p_variant);
@@ -2409,7 +2466,7 @@ class Execution {
 				// The engine returns null, after an error of its own for front() and back().
 				return fail(p_fn, p_line, vformat("%s() of an empty array.", method.method.c_str()));
 			}
-			if (container && container->replaced != ClassImage::Replaced::None && keeps_boxes(to_variant(method.base, base))) {
+			if (container && container->replaced != ClassImage::Replaced::None && (container->replaced <= ClassImage::Replaced::All || keeps_boxes(to_variant(method.base, base)))) {
 				replaced = container->replaced;
 			}
 			if (container && container->key_role != ClassImage::KeyRole::None && keys_hold_containers(*reinterpret_cast<const Dictionary *>(base))) {
@@ -2436,6 +2493,8 @@ class Execution {
 		void *written = returns == ValueType::Object ? static_cast<void *>(&object) : result;
 		if (utility) {
 			image.utilities[target](written, args.pointers, int(argc));
+		} else if (replaced != ClassImage::Replaced::None && replaced <= ClassImage::Replaced::All) {
+			run_over(replaced, module.builtin_methods[target].method.c_str(), *reinterpret_cast<const Array *>(base), args.pointers, image.call_method, result);
 		} else if (replaced == ClassImage::Replaced::Hash) {
 			*static_cast<int64_t *>(result) = content_hash(to_variant(module.builtin_methods[target].base, base));
 		} else if (replaced == ClassImage::Replaced::Sort && module.builtin_methods[target].base == ValueType::Array) {

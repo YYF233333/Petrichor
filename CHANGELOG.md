@@ -16,5 +16,6 @@ Writing entries:
 ### Fixed to match the spec
 
 - Runtime: `get(key, default)` on a read-only `Dictionary` that lacks the key hands back the caller's own packed array, no longer a copy of it ([5e2488a2](https://github.com/YYF233333/Petrichor/commit/5e2488a2)).
+- Runtime: `map()`, `filter()`, `reduce()`, `any()` and `all()` of an `Array` run to its current end with a copy of each element, which `filter()` keeps, and no longer crash when the callback makes the array longer ([a3c37d64](https://github.com/YYF233333/Petrichor/commit/a3c37d64)).
 
 Releases before 0.5 are described on their [GitHub releases](https://github.com/YYF233333/Petrichor/releases).

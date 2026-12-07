@@ -798,6 +798,7 @@ func _containers() -> void:
 	containers.callv("maybe_sum", [[1]])
 	_check_errors(["container_check.pet:412: Argument \"values\" of maybe_sum(): expected Array[int]?, found Array."], "an Array[T]? is refused an array of another type")
 	_check(containers.typed_constructors() == "23 Node 2", "a typed Array or Dictionary is constructed from its element types and scripts")
+	_check(containers.run_to_end() == "20 202 [1, 2] [2, 3] true [5, 3, 15] true false 20 [3, 7] [\"a\"]", "map(), filter(), reduce(), any() and all() go to the array's end at each step, their function gets a copy of the element, and filter() keeps the value it tested, in an Array of its type (spec §3.8)")
 	containers.free()
 
 

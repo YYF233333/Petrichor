@@ -743,3 +743,49 @@ pub func default_not_copied() -> String:
 	var missing := CORNERS_BY_NAME.get("b", fallback)
 	missing.append(9)
 	return str(CORNERS_BY_NAME["a"]) + " " + str(fallback)
+
+# map(), filter(), reduce(), any() and all() go to the end the array has at
+# each step, as `for` does, and filter() keeps the value its function tested
+# (spec §3.8). The function gets a copy of the element, which emit_signal()
+# passes on to each connection (core/object/object.cpp:1260-1294; ed1daf0).
+const PRIMES: Array[int] = [2, 3]
+pub signal relayed(x: String)
+
+pub func run_to_end() -> String:
+	var grown: Array[int] = [1, 2]
+	var doubled := grown.map(func(x: int) -> int:
+		if grown.size() < 20:
+			grown.append(x + 100)
+		return x * 2)
+	var shrunk: Array[int] = [1, 2, 3, 4]
+	var kept := shrunk.filter(func(x: int) -> bool:
+		shrunk.pop_back()
+		return true)
+	var changed: Array[int] = [1, 2, 3]
+	var at: Array[int] = [0]
+	var tested := changed.filter(func(x: int) -> bool:
+		changed[at[0]] = -1
+		at[0] += 1
+		return x > 1)
+	var hits: Array[Hit] = [Hit(damage = 1), Hit(damage = 5)]
+	var strong := hits.filter(func(h: Hit) -> bool:
+		if hits.size() < 4:
+			hits.append(Hit(damage = h.damage * 3))
+		return h.damage > 2)
+	var queue: Array[int] = [1]
+	var reached := queue.any(func(x: int) -> bool:
+		if x < 5:
+			queue.append(x + 1)
+		return x == 5)
+	var total: Variant = queue.reduce(func(sum: int, x: int) -> int:
+		if queue.size() < 7:
+			queue.append(x)
+		return sum + x)
+	var picked := PRIMES.filter(func(p: int) -> bool: return p > 2)
+	picked.append(7)
+	var names: Array[String] = ["a"]
+	var relayed_names: Array[String] = []
+	relayed.connect(func(x: String): names[0] = "changed")
+	relayed.connect(func(x: String): relayed_names.append(x))
+	names.reduce(emit_signal, &"relayed")
+	return "%d %d %s %s %s %s %s %s %s %s %s" % [doubled.size(), doubled[2], kept, tested, tested.is_typed(), strong.map(func(h: Hit) -> int: return h.damage), reached, queue.all(func(x: int) -> bool: return x < 5), total, picked, relayed_names]
