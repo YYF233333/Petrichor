@@ -10,6 +10,7 @@
 #include "compiler/workspace.h"
 
 #include <algorithm>
+#include <charconv>
 #include <functional>
 #include <iterator>
 #include <tuple>
@@ -1081,7 +1082,7 @@ Uses uses_of(const std::map<std::string, CompileResult> &p_results, const Inflow
 				continue;
 			}
 			if (target.kind == DeclId::Kind::Local && !target.name.empty()) {
-				const Inflows::Key local = { script_file(target.scope), uint32_t(std::stoul(target.name)) };
+				const Inflows::Key local = { script_file(target.scope), target.local_offset() };
 				const auto base = p_inflows.shared.find(local);
 				found.of_local[base == p_inflows.shared.end() ? local : base->second].emplace_back(path, reference.begin);
 			} else if (target.kind == DeclId::Kind::Script) {
@@ -1420,7 +1421,9 @@ public:
 			place(note);
 			for (size_t mark = note.message.find(CITED); mark != std::string::npos; mark = note.message.find(CITED, mark)) {
 				const size_t end = note.message.find(CITED, mark + 1);
-				Diagnostic at = cited[std::stoul(note.message.substr(mark + 1, end - mark - 1))];
+				size_t index = 0;
+				std::from_chars(note.message.data() + mark + 1, note.message.data() + end, index);
+				Diagnostic at = cited[index];
 				place(at);
 				const std::string shown = at.file + ":" + std::to_string(at.line);
 				note.message.replace(mark, end + 1 - mark, shown);
@@ -1861,7 +1864,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 					continue;
 				}
 				if (target.kind == DeclId::Kind::Local && !target.name.empty()) {
-					const Inflows::Key at = { script_file(target.scope), uint32_t(std::stoul(target.name)) };
+					const Inflows::Key at = { script_file(target.scope), target.local_offset() };
 					Inflows::Key local = { at.first, original_at(at.first, at.second).first };
 					const auto base = inflows.shared.find(local);
 					local = base == inflows.shared.end() ? local : base->second;
