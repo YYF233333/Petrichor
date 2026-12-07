@@ -58,6 +58,17 @@ A review usually looks at the roadmap too (architecture §5, `BACKLOG.md`). The 
 
 For an item that can wait, say what would block doing it later, and in which step it is done. Do not solve it in the review.
 
+## Proving an area
+
+The message may ask you to prove an area rather than hunt in it, which suits a narrow area with many entry points. Then:
+
+- Split each rule in scope into properties that can be proved one at a time, numbered P1, P2 and on, each quoting the spec. Add the forms the guarantees of spec §1.5 take in the area.
+- For each property, give exactly one of:
+  - mechanical evidence: a test line that fails when the property breaks, with the cases it leaves out, or a run you made;
+  - a proof: every entry point that can affect the property, with the search that shows the list is complete, then for each entry point its steps, each with `path:line`, the line quoted and why it holds;
+  - not proved: the step where the argument stops, what must hold there and the smallest run that would settle it.
+- A property that fails is a finding like any other, with its run and severity. The table of properties follows the findings.
+
 ## Working in the shared tree
 
 Review the shared working tree itself, with no worktree, clone or branch. A fork falls behind faster than a review takes. Write only your findings file.
