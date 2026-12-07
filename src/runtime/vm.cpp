@@ -753,7 +753,7 @@ String misfit_error(const TypeImage &p_element, const uint8_t *p_array, int64_t 
 // when all fit. Each call of this language binds here: out of line, as MSVC
 // left it, the calls benchmark took 8% longer.
 template <typename Copy, typename Argument>
-PETRICHOR_INLINE int bind_arguments(const ClassImage &p_image, uint32_t p_function, uint8_t *p_frame, size_t p_argc, const uint8_t *p_bound_self, const uint8_t *p_captures, Copy p_copy, Argument p_argument, String &r_error) {
+PETRICHOR_INLINE int bind_arguments(const ClassImage &p_image, uint32_t p_function, uint8_t *p_frame, size_t p_argc, const uint8_t *p_bound_self, const uint8_t *p_captures, Copy p_copy, Argument p_argument, std::optional<String> &r_error) {
 	const bytecode::Function &fn = p_image.module.functions[p_function];
 	const size_t bound = p_bound_self ? 1 : 0;
 	if (fn.given != bytecode::NO_SLOT) {
@@ -771,7 +771,7 @@ PETRICHOR_INLINE int bind_arguments(const ClassImage &p_image, uint32_t p_functi
 		} else if (i >= given) {
 			copy_value(type, slot, capture);
 			capture += type.size;
-		} else if (i == fixed ? !fill_rest(type, slot, p_argc > arg ? p_argc - arg : 0, [&](size_t p_rest) { return p_argument(arg + p_rest); }, r_error) : arg < p_argc && !p_copy(arg, type, slot) && !entry_check(type, p_argument(arg), slot, r_error)) {
+		} else if (i == fixed ? !fill_rest(type, slot, p_argc > arg ? p_argc - arg : 0, [&](size_t p_rest) { return p_argument(arg + p_rest); }, r_error.emplace()) : arg < p_argc && !p_copy(arg, type, slot) && !entry_check(type, p_argument(arg), slot, r_error.emplace())) {
 			return int(i);
 		}
 	}
@@ -1437,17 +1437,18 @@ class Execution {
 			return true;
 		};
 		const auto argument = [&](size_t p_arg) { return to_variant(image.types[pairs[2 * p_arg]], frame + pairs[2 * p_arg + 1]); };
-		String error;
+		// Made only for an error: an empty String is two calls into the engine.
+		std::optional<String> error;
 		const int failed = bind_arguments(p_callee, p_index, callee_frame.data, argc, p_bound_self, p_captures, copy, argument, error);
 		if (failed >= 0) {
-			if (error.is_empty()) {
+			if (error->is_empty()) {
 				return false; // A default's program error, which was reported.
 			}
 			if (p_entry) {
-				report_argument(p_callee, method, size_t(failed), error);
+				report_argument(p_callee, method, size_t(failed), *error);
 				return false;
 			}
-			return fail(p_caller, p_line, vformat("Argument \"%s\" of %s(): %s.", to_godot(method.params[failed].name), p_callee.function_names[p_index], error));
+			return fail(p_caller, p_line, vformat("Argument \"%s\" of %s(): %s.", to_godot(method.params[failed].name), p_callee.function_names[p_index], *error));
 		}
 		const TypeImage &result_type = image.types[p_result.type];
 		if (method.is_async) {
@@ -1471,10 +1472,11 @@ class Execution {
 		if (!run_callee(returned.data)) {
 			return false;
 		}
-		if (entry_check(result_type, outward_variant(returns, returned.data), frame + dst, error)) {
+		String mismatch;
+		if (entry_check(result_type, outward_variant(returns, returned.data), frame + dst, mismatch)) {
 			return true;
 		}
-		return !error.is_empty() && fail(p_caller, p_line, vformat("Result of %s(): %s.", p_callee.function_names[p_index], error));
+		return !mismatch.is_empty() && fail(p_caller, p_line, vformat("Result of %s(): %s.", p_callee.function_names[p_index], mismatch));
 	}
 
 	PETRICHOR_NOINLINE bool op_load_static(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
@@ -4202,13 +4204,13 @@ Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, Instance
 	const TypeImage &result_type = image->types[fn.result.type];
 	const auto copy = [](size_t, const TypeImage &, uint8_t *) { return false; };
 	const auto argument = [&](size_t p_arg) { return *p_args[p_arg]; };
-	String error;
+	std::optional<String> error;
 	const int failed = bind_arguments(*image, uint32_t(p_function), frame.data, size_t(p_argc), p_bound_self, p_captures, copy, argument, error);
 	if (failed >= 0) {
 		// A program error at the entry, and the engine gets the default value
 		// (spec §8.1, §10.1); the engine's backtrace of the caller goes with it.
-		if (!error.is_empty()) {
-			report_argument(*image, fn, size_t(failed), error);
+		if (!error->is_empty()) {
+			report_argument(*image, fn, size_t(failed), *error);
 		}
 		if (r_failed) {
 			*r_failed = true;
