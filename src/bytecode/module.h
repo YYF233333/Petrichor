@@ -122,11 +122,23 @@ enum class KeyRole : uint8_t {
 	HandsOut,
 };
 
-// A method of Array or Dictionary that, on a container that keeps boxes,
-// the runtime carries out itself, or finishes, since the engine would hash
-// the boxes or leave them shared (architecture §2.2).
+// A method of Array or Dictionary that the runtime carries out itself, or
+// finishes.
 enum class Replaced : uint8_t {
 	None,
+	// On every Array, which they run over as `for` does (spec §3.8). The
+	// engine's map() and filter() size their results as they begin, and all
+	// five pass the function a pointer into the array, which a callee that
+	// passes it on, as emit_signal() does to each connection, reads after
+	// the array grew (core/variant/array.cpp:604-719,
+	// core/object/object.cpp:1173, 1260-1294; ed1daf0).
+	Map,
+	Filter,
+	Reduce,
+	Any,
+	All,
+	// The rest on a container that keeps boxes, which the engine would hash or
+	// leave shared (architecture §2.2).
 	Hash,
 	HasAll, // Its keys may be boxes of elements, which are not hashed.
 	Duplicate, // With deep, the boxes are copied after the engine.
