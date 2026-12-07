@@ -2234,23 +2234,25 @@ String untyped_misfit(const Variant &p_container, ElementRole p_role, const Vari
 		class_name = dictionary.get_typed_value_class_name();
 		script = dictionary.get_typed_value_script();
 	}
-	const auto misfit = [&](const Variant &p_item, const String &p_where) {
+	// `p_index` in the Array given, or -1.
+	const auto misfit = [&](const Variant &p_item, int64_t p_index) {
 		if (fits_typed(builtin, class_name, script, p_item)) {
 			return String();
 		}
 		const String holds = key ? String("has keys of type") : String("holds");
-		return vformat("%s %s %s, not %s%s.", describe_value(p_container), holds, typed_description(builtin, class_name, script), describe_value(p_item), p_where);
+		const String where = p_index < 0 ? String() : vformat(", which the Array given has at index %d", p_index);
+		return vformat("%s %s %s, not %s%s.", describe_value(p_container), holds, typed_description(builtin, class_name, script), describe_value(p_item), where);
 	};
 	switch (p_role) {
 		case ElementRole::Element:
 		case ElementRole::Key:
 		case ElementRole::Value:
-			return misfit(p_value, String());
+			return misfit(p_value, -1);
 		case ElementRole::Elements:
 		case ElementRole::Keys: {
 			const Array items = p_value;
 			for (int64_t i = 0; i < items.size(); i++) {
-				const String error = misfit(items[i], vformat(", which the Array given has at index %d", i));
+				const String error = misfit(items[i], i);
 				if (!error.is_empty()) {
 					return error;
 				}
