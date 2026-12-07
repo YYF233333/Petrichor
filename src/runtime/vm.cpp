@@ -676,13 +676,14 @@ bool target_freed(const Callable &p_callable) {
 }
 
 // What is read out of a container is checked against its type where the
-// engine does not keep it: a container below the first level (spec §3.8), and
-// an enum of this language, which the engine holds as int (§3.7).
+// engine does not keep it: a container below the first level (spec §3.8), an
+// enum of this language, which the engine holds as int (§3.7), and an
+// interface, which it holds as the class its objects have (§3.9).
 bool checked_when_read(const TypeImage &p_type) {
 	if (p_type.kind == bytecode::TypeKind::Option) {
 		return checked_when_read(*p_type.element);
 	}
-	return p_type.enum_checked || p_type.kind == bytecode::TypeKind::Array || p_type.kind == bytecode::TypeKind::Dictionary;
+	return p_type.enum_checked || p_type.kind == bytecode::TypeKind::Array || p_type.kind == bytecode::TypeKind::Dictionary || !p_type.check.interface.is_empty();
 }
 
 // "Expected Array[int], found Array.", as CHECK_OBJECT says it.
@@ -2665,13 +2666,13 @@ class Execution {
 			}
 		}
 		const bool fits = returns != ValueType::Variant || dst == NO_SLOT || from_variant(result_type, variant_at(scratch), p_frame + dst, checked_when_read(result_type));
-		const Variant::Type got = via_variant ? type_of(variant_at(scratch)) : Variant::NIL;
+		const String misfit = fits ? String() : read_error(result_type, variant_at(scratch));
 		destroy_value(scratch_type, scratch);
 		if (callback && callback->error.error != GDEXTENSION_CALL_OK) {
 			return fail_uncalled(callback->function, callback->error, module.builtin_methods[target].method.c_str(), callback->count, p_fn, p_line);
 		}
 		if (!fits) {
-			return fail(p_fn, p_line, vformat("A call returned an unexpected %s.", Variant::get_type_name(got)));
+			return fail(p_fn, p_line, misfit);
 		}
 		// A packed array read from a read-only container is a copy; the default
 		// get() returns for a missing key is the caller's own (spec §3.8).

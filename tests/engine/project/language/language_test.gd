@@ -807,6 +807,11 @@ func _containers() -> void:
 	_check_errors(["container_check.pet:800: map() passes 1 argument(s), but the function takes 2.", "container_check.pet:802: filter() passes 1 argument(s), but the function takes 2.", "container_check.pet:804: reduce() passes 2 argument(s), but the function takes 1.", "container_check.pet:806: any() passes 1 argument(s), but the function takes 2.", "container_check.pet:808: all() passes 1 argument(s), but the function takes 2.", "container_check.pet:810: sort_custom() passes 2 argument(s), but the function takes 1.", "container_check.pet:812: bsearch_custom() passes 2 argument(s), but the function takes 1.", "container_check.pet:814: find_custom() passes 1 argument(s), but the function takes 2.", "container_check.pet:816: rfind_custom() passes 1 argument(s), but the function takes 2.", "container_check.pet:828: The function value's object was freed." + freed_at, "container_check.pet:826: The function value's object was freed." + freed_at], OWN + "a function that map(), sort_custom() and the like cannot call is a program error that says why (spec §3.8)")
 	var called := "[true, false, true] [3, 2] 6 true false [1, 2, 3] 1 0 2"
 	_check(containers.called_back(func(x): return x > 1, func(x, y): return x < y, func(x, y): return x + y) == called and containers.bound_called_back() == called, "map(), sort_custom() and the like call a function written in GDScript or bound with bind()")
+	_check(["element", "value", "key"].all(func(at): return containers.marked_read(true, at) == 1), "an element, a value and a key of an interface type that an untyped view put in are read when they implement it")
+	for at in ["element", "value", "key"]:
+		containers.marked_read(false, at)
+	var unmarked := "Expected ContainerCheck.Marked?, found res://language/container_check.pet::Unmarked."
+	_check_errors(["container_check.pet:873: " + unmarked, "container_check.pet:875: " + unmarked, "container_check.pet:876: " + unmarked], OWN + "an element, a value and a key that do not implement their interface type are program errors where they are read (spec §3.9)")
 	containers.free()
 
 
