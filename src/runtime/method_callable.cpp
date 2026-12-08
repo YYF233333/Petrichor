@@ -240,12 +240,7 @@ void call_static(const StringName &p_class, const StringName &p_method, const Va
 
 Variant held_script(const ClassImage &p_image) {
 	GDExtensionObjectPtr script = gdextension_interface::object_get_instance_from_id(uint64_t(p_image.script));
-	Variant held;
-	if (script) {
-		static const GDExtensionVariantFromTypeConstructorFunc from_object = gdextension_interface::get_variant_from_type_constructor(GDEXTENSION_VARIANT_TYPE_OBJECT);
-		from_object(held._native_ptr(), &script);
-	}
-	return held;
+	return script ? object_variant(script) : Variant();
 }
 
 StaticCallable::StaticCallable(const String &p_owner, const StringName &p_method, bool p_of_engine) :

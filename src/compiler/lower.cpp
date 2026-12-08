@@ -936,6 +936,12 @@ class Lowerer : FunctionState {
 		return script_index(p_place.owner);
 	}
 
+	// This class's static variable by its index; another class's as a
+	// property, by which the runtime links its name (architecture §2.2, §6.1).
+	uint32_t static_variable(const Place &p_place, uint32_t p_class) {
+		return p_class == bytecode::NO_SLOT ? p_place.index : property(p_place.variable->name, type_index(p_place.type), int32_t(p_class));
+	}
+
 	// The setter or getter that using a static variable calls: its index in
 	// this class's functions, -1 for one of another class, or NO_ACCESSOR when
 	// it has none or this is it (spec §4.4).
@@ -2739,8 +2745,8 @@ class Lowerer : FunctionState {
 				ir::Instr i;
 				i.op = Op::LOAD_STATIC;
 				i.dst = temp(p_place.type);
-				i.imm = p_place.index;
 				i.field = static_class(p_place);
+				i.imm = static_variable(p_place, i.field);
 				add(i);
 				return i.dst;
 			}
@@ -2820,10 +2826,10 @@ class Lowerer : FunctionState {
 				}
 				ir::Instr i;
 				i.op = Op::STORE_STATIC;
-				i.type = type_index(p_place.type); // The variable's, which another class's must match.
+				i.type = type_index(p_place.type);
 				i.a = p_value;
-				i.imm = p_place.index;
 				i.field = static_class(p_place);
+				i.imm = static_variable(p_place, i.field);
 				add(i);
 				return;
 			}

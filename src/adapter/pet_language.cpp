@@ -367,13 +367,19 @@ String PetLanguage::_auto_indent_code(const String &p_code, int32_t p_from_line,
 	return p_code;
 }
 
+// The engine registers the autoloads so (spec §7.3), the game in
+// main/main.cpp:4509, 4557 and the editor in
+// editor/settings/editor_autoload_settings.cpp:385, 579, 869 (ed1daf0).
 void PetLanguage::_add_global_constant(const StringName &p_name, const Variant &p_value) {
+	register_autoload(p_name, p_value);
 }
 
 void PetLanguage::_add_named_global_constant(const StringName &p_name, const Variant &p_value) {
+	register_autoload(p_name, p_value);
 }
 
 void PetLanguage::_remove_named_global_constant(const StringName &p_name) {
+	register_autoload(p_name, Variant());
 }
 
 /* Threads */

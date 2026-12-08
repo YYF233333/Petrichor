@@ -359,11 +359,12 @@ class Verifier {
 		return any(fields, other.field, of_storage(p_type)) || fail("place " + std::to_string(offset) + " is not a member of type " + value_type_name(p_type));
 	}
 
-	// A static variable of this class, of the type; one of another class is
-	// looked up when the code runs (spec §4.8).
+	// A static variable of the type: of this class by its index, or of another
+	// by a property, whose name the code looks up as it runs (spec §4.8).
 	bool static_variable(uint32_t p_class, uint32_t p_variable, uint32_t p_type) {
 		if (p_class != NO_SLOT) {
-			return index(p_class, module.classes.size(), "class") && (!module.classes[p_class].script.empty() || fail("a static variable of an engine class"));
+			return index(p_class, module.classes.size(), "class") && (!module.classes[p_class].script.empty() || fail("a static variable of an engine class")) && index(p_variable, module.properties.size(), "property") &&
+					(same_layout(module.properties[p_variable].type, p_type) || fail("static variable " + module.properties[p_variable].name + " is not of type " + type_name(p_type)));
 		}
 		return index(p_variable, module.statics.size(), "static variable") && (same_layout(module.statics[p_variable].type, p_type) || fail("static variable " + module.statics[p_variable].name + " is not of type " + type_name(p_type)));
 	}

@@ -152,3 +152,7 @@ pub func shape_of(v: Variant) -> String:
 			return "typed"
 		_:
 			return "other"
+
+
+pub func is_nodes(a: Array) -> bool:
+	return a is Array[Node]

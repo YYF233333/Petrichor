@@ -116,6 +116,10 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 	auto image = std::make_shared<ClassImage>();
 	image->module = std::move(p_module);
 	image->base = p_base;
+	if (p_base) {
+		image->lineage = p_base->lineage;
+	}
+	image->lineage.push_back(image.get());
 	if (image->module.base_script.empty() != !p_base || (p_base && (p_base->path != to_godot(image->module.base_script) || p_base->module.base_class != image->module.base_class || image->module.inherited_members != p_base->module.members.size()))) {
 		r_error = "Base script does not match this class. Rebuild the project.";
 		return nullptr;
@@ -199,7 +203,8 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 	}
 	image->members_layout = SlotLayout::of(std::max<uint32_t>(module.instance_size, 8), module.members, types);
 	for (size_t i = 0; i < module.statics.size(); i++) {
-		image->static_lookup.insert(to_godot(module.statics[i].name), int(i));
+		image->static_names.push_back(to_godot(module.statics[i].name));
+		image->static_lookup.insert(image->static_names.back(), int(i));
 	}
 	image->statics = std::make_shared<Statics>(SlotLayout::of(std::max<uint32_t>(module.statics_size, 8), module.statics, types));
 
@@ -337,6 +342,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 	image->member_links.reset(new std::atomic<uint64_t>[module.properties.size()]());
 	image->method_links.reset(new std::atomic<uint64_t>[module.method_calls.size()]());
 	image->class_links.reset(new std::atomic<const ClassLink *>[module.classes.size()]());
+	image->autoload_links.reset(new std::atomic<const ClassLink *>[module.constants.size()]());
 	// Each constant once (spec §4.5), its containers read-only at every level,
 	// as GDScript makes them (modules/gdscript/gdscript_analyzer.cpp:5318-5367).
 	// What the compiler knows is set here, the rest by the constants functions,
@@ -475,18 +481,50 @@ Variant reflected_value(const ClassImage &p_image, int32_t p_index) {
 	return vm::call(p_image.shared_from_this(), p_image.module.reflected_function, InstanceContext(), args, 1, error);
 }
 
-bool ClassImage::fits_class(const Object *p_object, uint32_t p_index) const {
-	if (!p_object->is_class(classes[p_index])) {
+bool ClassImage::fits_class(GDExtensionObjectPtr p_object, uint32_t p_index) const {
+	const String &path = class_scripts[p_index];
+	const bool scripted = !path.is_empty() && class_interfaces[p_index].is_empty();
+	// Until the class is linked, its path finds it among the object's
+	// classes, so that a class that is not loaded is not looked for: one named
+	// only as a type is not loaded (spec §2.1).
+	const bool linked = scripted && class_links[p_index].load(std::memory_order_relaxed);
+	// An object of this language is of the class when its image has the
+	// class's script at the depth of the class, which also makes it of the
+	// engine class the script extends. Other objects, and the placeholders of
+	// the editor, compare their scripts along their bases.
+	if (const InstanceStorage *storage = scripted ? instance_storage(p_object) : nullptr) {
+		const std::vector<const ClassImage *> &have = storage->layout().lineage;
+		if (!linked && std::none_of(have.begin(), have.end(), [&](const ClassImage *p_image) { return p_image->path == path; })) {
+			return false;
+		}
+		if (const ClassLink *link = link_class(p_index, false)) {
+			const size_t depth = link->image->lineage.size() - 1;
+			return depth < have.size() && have[depth]->script == link->image->script;
+		}
+	}
+	Object *object = internal::get_object_instance_binding(p_object);
+	if (!object->is_class(classes[p_index])) {
 		return false;
 	}
 	if (!class_interfaces[p_index].is_empty()) {
-		return implements_interface(const_cast<Object *>(p_object), class_interfaces[p_index]);
+		return implements_interface(object, class_interfaces[p_index]);
 	}
-	return has_script(p_object->get_script(), class_scripts[p_index]);
+	if (!scripted) {
+		return true;
+	}
+	const Variant script = object->get_script();
+	if (!linked && !has_script(script, path)) {
+		return false;
+	}
+	const ClassLink *link = link_class(p_index, false);
+	return link ? extends_script(script, link->object) : has_script(script, path);
 }
 
 namespace {
 std::atomic<uint32_t> generation{ 1 }; // Links start at 0, made in no generation.
+
+std::mutex autoloads_mutex;
+HashMap<StringName, Variant> *autoloads = nullptr; // Made at the first registration.
 } // namespace
 
 uint32_t link_generation() {
@@ -497,7 +535,31 @@ void next_link_generation() {
 	generation.fetch_add(1, std::memory_order_release);
 }
 
-const ClassImage::ClassLink *ClassImage::link_class(uint32_t p_class) const {
+void register_autoload(const StringName &p_name, const Variant &p_node) {
+	{
+		std::lock_guard<std::mutex> lock(autoloads_mutex);
+		if (!autoloads) {
+			autoloads = new HashMap<StringName, Variant>();
+		}
+		(*autoloads)[p_name] = p_node;
+	}
+	next_link_generation();
+}
+
+void clear_autoloads() {
+	std::lock_guard<std::mutex> lock(autoloads_mutex);
+	delete autoloads;
+	autoloads = nullptr;
+}
+
+const ClassImage::ClassLink *ClassImage::keep_link(std::atomic<const ClassLink *> &r_link, uint32_t p_generation, const ClassImage *p_image, const Variant &p_object) const {
+	std::lock_guard<std::mutex> lock(link_mutex);
+	const ClassLink *link = class_link_records.emplace_back(new ClassLink{ p_generation, p_image, p_object }).get();
+	r_link.store(link, std::memory_order_release);
+	return link;
+}
+
+const ClassImage::ClassLink *ClassImage::link_class(uint32_t p_class, bool p_load) const {
 	// Read before the image: a script that gets a new image meanwhile counts
 	// it after, and the link is of a generation before it.
 	const uint32_t now = link_generation();
@@ -506,15 +568,35 @@ const ClassImage::ClassLink *ClassImage::link_class(uint32_t p_class) const {
 		return link;
 	}
 	// The script is loaded outside the lock, as it may run code that loads more.
-	const Variant script = link ? link->script : class_script(class_scripts[p_class]);
+	const Variant script = link ? link->object : class_script(class_scripts[p_class], p_load);
 	const std::shared_ptr<const ClassImage> current = linked_image(script);
-	if (!current) {
-		return nullptr;
+	return current ? keep_link(class_links[p_class], now, current.get(), script) : nullptr;
+}
+
+const ClassImage::ClassLink *ClassImage::link_singleton(uint32_t p_class) const {
+	const uint32_t now = link_generation();
+	const ClassLink *link = class_links[p_class].load(std::memory_order_acquire);
+	if (link && link->generation == now) {
+		return link;
 	}
-	std::lock_guard<std::mutex> lock(link_mutex);
-	link = class_link_records.emplace_back(new ClassLink{ now, current.get(), script }).get();
-	class_links[p_class].store(link, std::memory_order_release);
-	return link;
+	const GDExtensionObjectPtr singleton = gdextension_interface::global_get_singleton(classes[p_class]._native_ptr());
+	return singleton ? keep_link(class_links[p_class], now, nullptr, object_variant(singleton)) : nullptr;
+}
+
+const ClassImage::ClassLink *ClassImage::link_autoload(uint32_t p_constant) const {
+	const uint32_t now = link_generation();
+	const ClassLink *link = autoload_links[p_constant].load(std::memory_order_acquire);
+	if (link && link->generation == now) {
+		return link;
+	}
+	Variant node;
+	{
+		std::lock_guard<std::mutex> lock(autoloads_mutex);
+		const StringName name = values[p_constant];
+		const Variant *found = autoloads ? autoloads->getptr(name) : nullptr;
+		node = found ? *found : Variant();
+	}
+	return is_none(node) || type_of(node) != Variant::OBJECT ? nullptr : keep_link(autoload_links[p_constant], now, nullptr, node);
 }
 
 void ClassImage::resolve_function(std::shared_ptr<const ClassImage> &r_image, int &r_index) {
@@ -606,6 +688,9 @@ void ClassImage::clear_values() const {
 		std::lock_guard<std::mutex> lock(link_mutex);
 		for (size_t i = 0; i < module.classes.size(); i++) {
 			class_links[i].store(nullptr, std::memory_order_relaxed);
+		}
+		for (size_t i = 0; i < module.constants.size(); i++) {
+			autoload_links[i].store(nullptr, std::memory_order_relaxed);
 		}
 		std::swap(unlinked, class_link_records);
 	}

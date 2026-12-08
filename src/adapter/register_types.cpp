@@ -160,6 +160,7 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 
 		tasks::clear();
 		clear_box_types();
+		clear_autoloads();
 		set_instance_resolver(nullptr, nullptr);
 		set_script_resolver(nullptr);
 		set_inner_script_resolvers(nullptr, nullptr);
