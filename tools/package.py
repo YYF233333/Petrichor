@@ -102,6 +102,12 @@ def addon_files(found, version, allow_missing):
     # platform/windows/os_windows.cpp:489-499; ed1daf0), which a commit made
     # while it runs would take.
     files[f"{ADDON}/bin/.gitignore"] = b"~*\n"
+    for name in ("getting-started.md", "getting-started.zh.md", "language-spec.md", "language-spec.zh.md"):
+        files[f"{ADDON}/docs/{name}"] = (ROOT / "docs" / name).read_bytes()
+    # Keeps the folder out of the editor's scan and of exports, include
+    # filters too (editor/file_system/editor_file_system.cpp:1183-1185, 3502-3505,
+    # editor/export/editor_export_platform.cpp:729-731, 1370; ed1daf0).
+    files[f"{ADDON}/docs/.gdignore"] = b""
     return files
 
 
@@ -126,7 +132,7 @@ def demo_files(addon, top, godot):
         "# Notice\n\n"
         "The .pet scripts of this project are translated from the GDScript files of Kenney's Starter Kit FPS.\n"
         f"It is https://github.com/KenneyNL/Starter-Kit-FPS at commit {kit}, under the licence in LICENSE.md.\n"
-        "addons/petrichor/ holds Petrichor, with its licences.\n"
+        "addons/petrichor/ holds Petrichor, with its licences, and in docs/ its guide and language specification.\n"
     ).encode()
     files["PETRICHOR.md"] = (ROOT / "tools" / "demo_trying.md").read_bytes()
     return {f"{top}/{name}": data for name, data in files.items()}
