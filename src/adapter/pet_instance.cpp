@@ -153,7 +153,7 @@ bool PetInstance::initialize(bool p_init_later, bool &r_failed) {
 	// in GDScript (spec §6.1; modules/gdscript/gdscript_compiler.cpp:2365-2435).
 	// A program error in them ends the engine's call, as in the ready function,
 	// so _init() does not run either (§8.1).
-	const InstanceContext made_on{ storage, owner_object, image };
+	const InstanceContext made_on{ storage, owner_object, current_image() };
 	const ClassImage &made_as = *made_on.self_image;
 	const bool initialized = run_initializers(made_as, made_on, false);
 	r_failed = !initialized;
