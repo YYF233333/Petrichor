@@ -83,10 +83,7 @@ static std::string mutated(const std::string &p_source, std::mt19937_64 &r_rando
 }
 
 void check_mutants(const std::string &p_source, const std::function<compiler::CompileResult(const std::string &)> &p_compile) {
-	uint64_t hash = 14695981039346656037ull; // FNV-1a, the same on every platform.
-	for (const char c : p_source) {
-		hash = (hash ^ uint8_t(c)) * 1099511628211ull;
-	}
+	const uint64_t hash = bytecode::hash_source(p_source);
 	for (int i = 0; i < fuzz_count; i++) {
 		std::mt19937_64 random(hash ^ (fuzz_seed * 0x9E3779B97F4A7C15ull + uint64_t(i)));
 		std::string mutant = mutated(p_source, random);
@@ -233,10 +230,7 @@ compiler::CompileResult check_scenes_in(const std::string &p_source, FakeProject
 	compiler::Analysis analysis(fake_engine(), workspace);
 	const compiler::Analysis::Pass pass(analysis);
 	compiler::CompileResult result;
-	std::vector<std::string> paths;
-	for (const compiler::Scene &scene : p_project.scenes) {
-		paths.push_back(scene.path);
-	}
+	const std::vector<std::string> paths = p_project.scene_paths();
 	// Together, as a whole-project check makes them, sharing what scenes that
 	// place the same script share.
 	const std::vector<std::shared_ptr<const compiler::CompileResult>> together = analysis.check_scenes(paths);

@@ -6,9 +6,6 @@
 
 Refactorings that remove code, taken in this order. Each minor release takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
 
-- Small ones, about 25 lines less in all:
-  - the fuzz seed from `bytecode::hash_source`, the scene paths from `FakeProject::scene_paths()`, `tools/check_doc_pairs.py` calling `check_spec_translation.git`, and `differential.py`'s unread `self.output`.
-
 ## Next release
 
 0.5, at the end of the week Godot 4.8 comes out (architecture §5, step 12), in order:
