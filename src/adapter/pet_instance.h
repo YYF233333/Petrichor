@@ -21,8 +21,14 @@ struct PetInstance {
 	godot::Ref<PetScript> script;
 	std::shared_ptr<InstanceStorage> storage;
 
+	// Listed by the script, with the engine's script instance that holds it,
+	// and its members at their types' defaults; no code has run yet.
 	PetInstance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, godot::Object *p_owner);
 	~PetInstance();
+	// Runs the member initializers, then unless `p_init_later` the nearest
+	// _init() without arguments (spec §6.1). False after a program error in
+	// either, which was reported. The code may free the instance.
+	bool initialize(bool p_init_later);
 
 	InstanceContext context() const { return InstanceContext{ storage, owner_object }; }
 
@@ -58,6 +64,12 @@ public:
 
 // The instance of this language on an object, for method values (runtime/method_callable.h).
 bool resolve_instance(GDExtensionObjectPtr p_object, ScriptedObject &r_instance);
+// The script's instance as the engine's set_script() asks for it
+// (core/object/object.cpp:984-991; ed1daf0), on the object before its
+// initializers and _init() run.
+void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, godot::Object *p_owner);
+// The script's instance set on a new object, for new() (runtime/method_callable.h).
+bool attach_instance(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
 InstanceStorage *resolve_storage(GDExtensionObjectPtr p_object);
 // The image of a script of this language, for static methods (runtime/method_callable.h).
 std::shared_ptr<const ClassImage> resolve_script(const godot::Variant &p_script, bool p_linked);

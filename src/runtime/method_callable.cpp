@@ -3,7 +3,6 @@
 #include "runtime/text.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
-#include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/templates/hashfuncs.hpp>
 
@@ -15,11 +14,10 @@ namespace {
 
 InstanceResolver resolver = nullptr;
 StorageResolver storage_resolver = nullptr;
+ScriptAttacher attacher = nullptr;
 ScriptResolver script_resolver = nullptr;
 thread_local ValueCall current_value_call;
 thread_local std::vector<std::shared_ptr<const ClassImage>> loading_files;
-thread_local bool without_init = false;
-thread_local bool last_initialized = true;
 
 // Calls the function, as the callee of a call of a function value when one is pending.
 Variant call_value(std::shared_ptr<const ClassImage> p_image, int p_function, InstanceContext p_context, const Variant **p_args, int p_argc, GDExtensionCallError &r_error, const uint8_t *p_captures, const uint8_t *p_bound_self = nullptr, bool *r_failed = nullptr) {
@@ -61,9 +59,10 @@ ValueCall &value_call() {
 	return current_value_call;
 }
 
-void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storage) {
+void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storage, ScriptAttacher p_attacher) {
 	resolver = p_resolver;
 	storage_resolver = p_storage;
+	attacher = p_attacher;
 }
 
 bool scripted_object(GDExtensionObjectPtr p_object, ScriptedObject &r_instance) {
@@ -74,43 +73,38 @@ InstanceStorage *instance_storage(GDExtensionObjectPtr p_object) {
 	return storage_resolver ? storage_resolver(p_object) : nullptr;
 }
 
-bool attach_script(Object *p_object, const Variant &p_script, bool p_without_init, ScriptedObject &r_instance, bool &r_initialized) {
-	// The engine makes the instance within set_script(), before anything else
-	// can make one on this thread; instances it makes meanwhile finish first.
-	without_init = p_without_init;
-	last_initialized = true;
-	p_object->set_script(p_script);
-	without_init = false;
-	r_initialized = last_initialized;
-	return scripted_object(p_object->_owner, r_instance);
+bool attach_script(Object *p_object, const StringName &p_class, const Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized) {
+	return attacher && attacher(p_object, p_class, p_script, p_image, p_without_init, r_instance, r_initialized);
 }
 
-bool init_left_to_caller() {
-	const bool left = without_init;
-	without_init = false;
-	return left;
+void discard(const Variant &p_object) {
+	// The initializers or _init() may have freed it (core/object/object.cpp:771-795).
+	const uint64_t id = object_id_of(p_object);
+	const GDExtensionObjectPtr object = gdextension_interface::object_get_instance_from_id(id);
+	if (!object) {
+		return;
+	}
+	gdextension_interface::object_set_script_instance(object, nullptr);
+	// The ObjectID's top bit marks a RefCounted object (core/object/object_id.h:45).
+	if (!(id >> 63)) {
+		gdextension_interface::object_destroy(object);
+	}
 }
 
-void constructed(bool p_initialized) {
-	last_initialized = p_initialized;
-}
-
-Variant construct(const std::shared_ptr<const ClassImage> &p_image, const Variant &p_script, const std::function<bool(const ScriptedObject &)> &p_init) {
+Variant construct(const std::shared_ptr<const ClassImage> &p_image, const Variant &p_script, const std::function<bool(const ScriptedObject &)> &p_init, bool &r_uninitialized) {
+	r_uninitialized = false;
 	Variant object = ClassDBSingleton::get_singleton()->instantiate(p_image->base_class);
 	Object *made = object;
 	ERR_FAIL_NULL_V(made, Variant());
 	ScriptedObject instance;
 	bool initialized;
-	if (!attach_script(made, p_script, p_image->user_init >= 0, instance, initialized) || !initialized || instance.image->user_init < 0) {
+	if (!attach_script(made, p_image->base_class, p_script, p_image, p_image->user_init >= 0, &instance, initialized)) {
 		return object;
 	}
-	// The object is not handed out when the arguments do not fit. _init() may
-	// have freed it (core/object/object.cpp:771-795).
-	const ObjectID id(object_id_of(object));
-	if (!p_init(instance)) {
-		if (alive(id) && !Object::cast_to<RefCounted>(made)) {
-			memdelete(made);
-		}
+	// The object is not handed out when the arguments do not fit, either (spec §6.1).
+	r_uninitialized = !initialized;
+	if (!initialized || (instance.image->user_init >= 0 && !p_init(instance))) {
+		discard(object);
 		return Variant();
 	}
 	return object;
@@ -126,12 +120,20 @@ Variant construct(const std::shared_ptr<const ClassImage> &p_image, const Varian
 	// _init() is the callee of a pending call, not what the initializers call.
 	const bool callee = current_value_call.pending;
 	current_value_call.pending = false;
-	return construct(p_image, p_script, [&](const ScriptedObject &p_instance) {
+	const auto init = [&](const ScriptedObject &p_instance) {
 		current_value_call.pending = callee;
 		bool failed = false;
 		call_value(p_instance.image, p_instance.image->user_init, p_instance.context, p_args, p_argcount, r_error, nullptr, nullptr, &failed);
 		return !failed && r_error.error == GDEXTENSION_CALL_OK;
-	});
+	};
+	bool uninitialized = false;
+	Variant made = construct(p_image, p_script, init, uninitialized);
+	// The initializers' program error ends the caller's chain too (spec §6.1).
+	if (uninitialized && callee) {
+		current_value_call.entered = true;
+		current_value_call.failed = true;
+	}
+	return made;
 }
 
 void set_script_resolver(ScriptResolver p_resolver) {

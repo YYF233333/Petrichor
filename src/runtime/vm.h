@@ -46,8 +46,7 @@ public:
 	std::atomic<bool> coroutines_cancelled{ false };
 	// Those of its tasks that have not ended, whose frames keep it until they do.
 	TaskList tasks;
-	// The engine's script instance, for the debugger; none while the
-	// initializers run.
+	// The engine's script instance, for the debugger.
 	GDExtensionScriptInstancePtr script_instance = nullptr;
 #ifdef DEBUG_ENABLED
 	Site made;

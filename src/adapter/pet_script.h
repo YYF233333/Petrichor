@@ -100,6 +100,7 @@ public:
 	bool apply_image(const std::shared_ptr<const ClassImage> &p_image, const godot::Ref<PetScript> &p_base = {}, bool p_report = true);
 	PetScript();
 	~PetScript();
+	void instance_made(PetInstance *p_instance);
 	void instance_freed(PetInstance *p_instance);
 	void placeholder_freed(PetPlaceholder *p_placeholder);
 	// The nodes in the editor with a script of this language ask again for the

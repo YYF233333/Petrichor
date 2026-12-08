@@ -5,6 +5,7 @@
 #include "runtime/text.h"
 #include "runtime/vm.h"
 
+#include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/node.hpp>
 
@@ -116,57 +117,95 @@ static bool parent_fits(const std::shared_ptr<const ClassImage> &p_image, Object
 	return std::all_of(chain.rbegin(), chain.rend(), [&](const auto &p_class) { return vm::check_parent(*p_class, p_node); });
 }
 
-static bool run_initializers(const std::shared_ptr<const ClassImage> &p_image, InstanceContext p_context, bool p_ready) {
-	const auto chain = image_chain(p_image);
-	p_context.self_image = p_image;
-	for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-		const int index = p_ready ? (*it)->module.ready_function : (*it)->module.init_function;
-		if (index < 0) {
-			continue;
-		}
-		GDExtensionCallError error;
-		bool failed = false;
-		vm::call(*it, index, p_context, nullptr, 0, error, &failed);
-		if (failed || error.error != GDEXTENSION_CALL_OK) {
-			return false;
-		}
+// The initializers of the class and its bases, base first, on the instance as
+// `p_context` has it, with its image.
+static bool run_initializers(const ClassImage &p_class, const InstanceContext &p_context, bool p_ready) {
+	if (p_class.base && !run_initializers(*p_class.base, p_context, p_ready)) {
+		return false;
 	}
-	return true;
+	const int index = p_ready ? p_class.module.ready_function : p_class.module.init_function;
+	if (index < 0) {
+		return true;
+	}
+	GDExtensionCallError error;
+	bool failed = false;
+	vm::call(p_class.shared_from_this(), index, p_context, nullptr, 0, error, &failed);
+	return !failed && error.error == GDEXTENSION_CALL_OK;
 }
 
 PetInstance::PetInstance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, Object *p_owner) :
-		owner(p_owner->_owner), owner_object(p_owner), script(Ref<PetScript>(p_script)), image(p_image) {
+		owner(p_owner->_owner), owner_object(p_owner), script(Ref<PetScript>(p_script)), storage(std::make_shared<InstanceStorage>(p_image, instance_id(p_owner))), image(p_image) {
+	p_script->instance_made(this);
+	storage->script_instance = gdextension_interface::script_instance_create3(&info, this);
+}
+
+bool PetInstance::initialize(bool p_init_later) {
 	// Every member starts at its type's default value; then the initializers
 	// run in declaration order, before anything else runs on the instance, as
 	// in GDScript (spec §6.1; modules/gdscript/gdscript_compiler.cpp:2365-2435).
-	// A program error in them ends the engine's call, as in the ready function,
-	// so _init() does not run either (§8.1).
-	const bool init_later = init_left_to_caller();
-	storage = std::make_shared<InstanceStorage>(image, p_owner->get_instance_id());
-	const bool initialized = run_initializers(image, context(), false);
-	bool failed = !initialized;
+	// A program error in them ends them, and _init() does not run either
+	// (§8.1).
+	const InstanceContext made_on{ storage, owner_object, current_image() };
+	const ClassImage &made_as = *made_on.self_image;
+	if (!run_initializers(made_as, made_on, false)) {
+		return false;
+	}
 	// Then the nearest _init(), as GDScript runs it after the member
 	// initializers; new(...) calls it itself with its arguments.
-	if (initialized && image->user_init >= 0 && !init_later) {
-		const bytecode::Function &init = image->module.functions[image->user_init];
-		if (!init.takes(0)) {
-			// GDScript creates no instance then (modules/gdscript/gdscript.cpp:192-203, 406-424).
-			vm::report_error(*image, "_init", int(init.line), vformat("%s was constructed without arguments, but its _init() requires them; construct it with new(...).", image->global_name == StringName() ? String(image->path) : String(image->global_name)));
-			failed = true;
-		} else {
-			GDExtensionCallError error;
-			vm::call(image, image->user_init, context(), nullptr, 0, error, &failed);
-		}
+	if (made_as.user_init < 0 || p_init_later) {
+		return true;
 	}
-	constructed(initialized);
+	const bytecode::Function &init = made_as.module.functions[made_as.user_init];
+	if (!init.takes(0)) {
+		// GDScript creates no instance then (modules/gdscript/gdscript.cpp:192-203, 406-424).
+		vm::report_error(made_as, "_init", int(init.line), vformat("%s was constructed without arguments, but its _init() requires them; construct it with new(...).", made_as.global_name == StringName() ? String(made_as.path) : String(made_as.global_name)));
+		return false;
+	}
+	GDExtensionCallError error;
+	bool failed = false;
+	vm::call(made_on.self_image, made_as.user_init, made_on, nullptr, 0, error, &failed);
+	return !failed;
+}
+
+void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, Object *p_owner) {
+	PetInstance *instance = memnew(PetInstance(p_script, p_image, p_owner));
+	void *made = instance->storage->script_instance;
+	// On the object before the initializers run, as GDScript's
+	// instance_create() sets its own (modules/gdscript/gdscript.cpp:406-424,
+	// 168; ed1daf0); the engine then sets the same pointer
+	// (core/object/object.cpp:987).
+	gdextension_interface::object_set_script_instance(p_owner->_owner, made);
+	const bool initialized = instance->initialize(false);
 	// A script that joins a node with a parent, by set_script() or as an
 	// inherited scene sets it, gets no NOTIFICATION_PARENTED (spec §6.4). A
 	// scene sets a parent's script before its children's
 	// (scene/resources/packed_scene.cpp:202, 282-285, 400; ed1daf0).
 	const Node *node = Object::cast_to<Node>(p_owner);
-	if (!failed && node && node->get_parent()) {
-		parent_fits(image, p_owner);
+	if (initialized && node && node->get_parent()) {
+		parent_fits(p_image, p_owner);
 	}
+	return made;
+}
+
+bool attach_instance(Object *p_object, const StringName &p_class, const Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized) {
+	// The editor makes placeholders (core/object/object.cpp:984-991; ed1daf0).
+	static const bool editor = Engine::get_singleton()->is_editor_hint();
+	// The image names its script by its ObjectID.
+	if (editor || !p_image || object_id_of(p_script) != uint64_t(p_image->script) || p_image->module.declarations_only || p_image->module.is_abstract ||
+			(p_class != p_image->base_class && !ClassDBSingleton::get_singleton()->is_parent_class(p_class, p_image->base_class))) {
+		// The engine and _instance_create() say why, and make no instance of
+		// this language.
+		p_object->set_script(p_script);
+		return false;
+	}
+	PetScript *script = static_cast<PetScript *>(internal::get_object_instance_binding(object_pointer(p_script)));
+	PetInstance *instance = memnew(PetInstance(script, p_image, p_object));
+	gdextension_interface::object_set_script_instance(p_object->_owner, instance->storage->script_instance);
+	if (r_instance) {
+		*r_instance = ScriptedObject{ p_image, instance->context() };
+	}
+	r_initialized = instance->initialize(p_without_init);
+	return true;
 }
 
 // The members go when no call runs on them any more (spec §3.3).
@@ -491,8 +530,11 @@ static void instance_call(GDExtensionScriptInstanceDataPtr p_instance, GDExtensi
 	// whether or not the class defines it (core/object/make_virtuals.py:1-10).
 	// They are part of the engine's call, which a program error in them ends
 	// (spec §8.1).
-	if (method == image->ready_method && !run_initializers(image, context, true)) {
-		return;
+	if (method == image->ready_method) {
+		context.self_image = image;
+		if (!run_initializers(*image, context, true)) {
+			return;
+		}
 	}
 	const int index = PetScript::find_visible_function(*image, method);
 	if (index < 0) {
@@ -512,12 +554,16 @@ static void instance_notification(GDExtensionScriptInstanceDataPtr p_instance, i
 		tasks::cancel_owner(instance->storage);
 	}
 	const std::shared_ptr<const ClassImage> image = instance->current_image();
-	auto chain = image_chain(image);
 	// Sent as the node gets a parent (scene/main/node.cpp:1699; ed1daf0), before
 	// _notification() (spec §6.4).
 	if (p_what == Node::NOTIFICATION_PARENTED && !parent_fits(image, instance->owner_object)) {
 		return;
 	}
+	// A class lists the _notification() it inherits.
+	if (image->virtual_function(ClassImage::Virtual::Notification) < 0) {
+		return;
+	}
+	auto chain = image_chain(image);
 	if (!p_reversed) {
 		std::reverse(chain.begin(), chain.end());
 	}

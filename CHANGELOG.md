@@ -16,6 +16,8 @@ Writing entries:
 ### Breaking changes
 
 - Runtime: `map()`, `filter()`, `reduce()`, `any()`, `all()`, `sort_custom()`, `bsearch_custom()`, `find_custom()` and `rfind_custom()` stop with a program error at a callback they cannot call, where they printed an error and gave a default result ([911ce6dd](https://github.com/YYF233333/Petrichor/commit/911ce6dd)).
+- Runtime: Member initializers run with the class's script already on the object, so `get_script()`, `has_method()` and calls by name see it, and `new()` no longer emits `script_changed` or `property_list_changed`, as in GDScript ([890eb7e6](https://github.com/YYF233333/Petrichor/commit/890eb7e6), [fd41075a](https://github.com/YYF233333/Petrichor/commit/fd41075a)).
+- Runtime: A program error in the initializers or the `_init()` that `new()` runs ends the caller's chain and frees the object, as in GDScript, where the caller went on with an object initialized in part; GDScript's `new()` gets null ([902a1513](https://github.com/YYF233333/Petrichor/commit/902a1513)).
 
 ### Fixed to match the spec
 
@@ -43,5 +45,7 @@ Writing entries:
 - Runtime: Another object's members and methods, other classes' static functions and `Class.new()` are looked up once, not at every use, so a static call takes 39 ns instead of 2,179 and `Class.new()` 1,215 instead of 3,720 ([c78cc8d7](https://github.com/YYF233333/Petrichor/commit/c78cc8d7)).
 - Runtime: Class checks and other classes' static variables link once, so `x is Piece` takes 23 ns instead of 193, an element of `Array[Piece]` in a loop 60 instead of 244 and a static variable 17 instead of 1,229 ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
 - Runtime: Calls and temporaries no longer make an empty `Array`, `Dictionary` or packed array that nothing reads, so building and dropping a small `Array` takes 145 ns instead of 212, and a `Dictionary` 238 instead of 314 ([30faf4fc](https://github.com/YYF233333/Petrichor/commit/30faf4fc)).
+- Runtime: `d[key]` on an untyped `Dictionary` looks the key up once and checks it only against a `Dictionary` that has types, so it takes 66 ns instead of 130 ([e6b555fe](https://github.com/YYF233333/Petrichor/commit/e6b555fe)).
+- Runtime: `Class.new()` sets the instance on the object directly, as GDScript does, so making an object in place of another takes 807 ns instead of 1,165 ([890eb7e6](https://github.com/YYF233333/Petrichor/commit/890eb7e6)).
 
 Releases before 0.5 are described on their [GitHub releases](https://github.com/YYF233333/Petrichor/releases).

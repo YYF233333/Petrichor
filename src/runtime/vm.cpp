@@ -660,6 +660,17 @@ Variant kept(const TypeImage *p_type, const uint8_t *p_slot) {
 	return to_variant(*p_type, p_slot);
 }
 
+// The value of the key in the Dictionary, by one lookup that tells a missing
+// key from a null value, as GDScript's keyed getter makes it
+// (core/variant/variant_setget.cpp:1006-1014; ed1daf0): of a Variant of the
+// Dictionary that takes no reference and is never destroyed.
+Variant keyed_value(const uint8_t *p_dictionary, const Variant &p_key, bool &r_found) {
+	alignas(Variant) uint8_t view[sizeof(Variant)] = {};
+	*reinterpret_cast<int32_t *>(view) = Variant::DICTIONARY;
+	std::memcpy(view + 8, p_dictionary, sizeof(Dictionary));
+	return reinterpret_cast<const Variant *>(view)->get_keyed(p_key, r_found);
+}
+
 // A key as a diagnostic shows it, a box as its value.
 String key_text(const Variant &p_key) {
 	return type_of(p_key) == Variant::CALLABLE ? String(p_key) : UtilityFunctions::var_to_str(p_key);
@@ -817,19 +828,18 @@ PETRICHOR_NOINLINE bool arguments_fit(const bytecode::BuiltinMethodCall &p_metho
 }
 
 // An element, or a key and with `p_value` its value, written or looked up
-// through an untyped view (spec §3.8).
+// through an untyped view (spec §3.8). A container without types takes any.
 PETRICHOR_NOINLINE bool entry_fits(const TypeImage &p_base, const uint8_t *p_container, const uint8_t *p_key, const uint8_t *p_value) {
-	String &r_error = helper_error();
+	const auto fits = [](const Variant &p_typed, ElementRole p_role, const Variant &p_entry) {
+		return (helper_error() = untyped_misfit(p_typed, p_role, p_entry)).is_empty();
+	};
 	if (p_base.storage == ValueType::Array) {
-		r_error = untyped_misfit(*reinterpret_cast<const Array *>(p_container), ElementRole::Element, kept(p_base.item, p_value));
-		return r_error.is_empty();
+		const Array &array = *reinterpret_cast<const Array *>(p_container);
+		return !array.is_typed() || fits(array, ElementRole::Element, kept(p_base.item, p_value));
 	}
 	const Dictionary &dictionary = *reinterpret_cast<const Dictionary *>(p_container);
-	r_error = untyped_misfit(dictionary, ElementRole::Key, kept(p_base.key, p_key));
-	if (r_error.is_empty() && p_value) {
-		r_error = untyped_misfit(dictionary, ElementRole::Value, kept(p_base.item, p_value));
-	}
-	return r_error.is_empty();
+	return (!dictionary.is_typed_key() || fits(dictionary, ElementRole::Key, kept(p_base.key, p_key))) &&
+			(!p_value || !dictionary.is_typed_value() || fits(dictionary, ElementRole::Value, kept(p_base.item, p_value)));
 }
 
 // The calls of the function that map(), sort_custom() and the like take, as
@@ -968,7 +978,8 @@ PETRICHOR_NOINLINE bool construct_from(const TypeImage &p_type, const uint8_t *p
 // An object of the class: the engine class, with the script when the class is
 // one of this language, as PetScript.new() makes it; the script's instance
 // runs the initializers and, unless `p_without_init`, _init() (spec §6.1).
-// `r_initialized` is false when a program error ended the initializers.
+// `r_initialized` is false after a program error in them, which was reported:
+// the object is not handed out then.
 PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, bool p_without_init, uint8_t *p_slot, bool &r_initialized) {
 	r_initialized = true;
 	const Variant object = ClassDBSingleton::get_singleton()->instantiate(p_image.classes[p_class]);
@@ -977,14 +988,18 @@ PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, 
 		return false;
 	}
 	if (!p_image.class_scripts[p_class].is_empty()) {
-		Object *made = object.get_validated_object();
-		ScriptedObject instance;
+		// Made just now, it is alive.
+		Object *made = internal::get_object_instance_binding(object_pointer(object));
 		const ClassImage::ClassLink *link = p_image.link_class(p_class);
-		if (!attach_script(made, link ? link->object : class_script(p_image.class_scripts[p_class]), p_without_init, instance, r_initialized)) {
+		if (!attach_script(made, p_image.classes[p_class], link ? link->object : class_script(p_image.class_scripts[p_class]), link ? link->image->shared_from_this() : nullptr, p_without_init, nullptr, r_initialized)) {
 			if (!Object::cast_to<RefCounted>(made)) {
 				memdelete(made);
 			}
 			helper_error() = vformat("Cannot construct %s: it has errors.", p_image.class_scripts[p_class]);
+			return false;
+		}
+		if (!r_initialized) {
+			discard(object);
 			return false;
 		}
 	}
@@ -1933,11 +1948,14 @@ class Execution {
 			if (base.kind == bytecode::TypeKind::Value && !entry_fits(base, container, p_frame + p_op[5], nullptr)) {
 				return fail_helper(p_fn, p_line);
 			}
-			const Variant key = kept(base.key, p_frame + p_op[5]);
-			if (!dictionary.has(key)) {
+			// kept(), borrowed where the slot holds a Variant.
+			std::optional<Variant> made;
+			const Variant &key = !base.key || base.key->box ? variant_at(p_frame + p_op[5]) : made.emplace(to_variant(*base.key, p_frame + p_op[5]));
+			bool found = false;
+			const Variant value = keyed_value(container, key, found);
+			if (!found) {
 				return fail(p_fn, p_line, vformat("The Dictionary has no key %s.", key_text(key)));
 			}
-			const Variant &value = dictionary[key];
 			if (!from_variant(element, value, p_frame + p_op[3], checked_when_read(element))) {
 				return fail(p_fn, p_line, read_error(element, value));
 			}
@@ -2242,12 +2260,14 @@ class Execution {
 		std::vector<uint32_t> init_call(p_op, p_op + bytecode::call_length(p_op));
 		init_call[2] = NO_SLOT;
 		bool ok = true;
-		const Variant object = construct(p_class, p_script, [&](const ScriptedObject &p_instance) {
+		const auto init = [&](const ScriptedObject &p_instance) {
 			const ClassImage &target = init_of(*p_instance.image, index);
 			ok = call_function(target, uint32_t(index), p_instance.context, init_call.data(), p_frame, p_result, p_fn, p_line, nullptr, p_entry, false);
 			return ok;
-		});
-		if (!ok && !p_entry) {
+		};
+		bool uninitialized = false;
+		const Variant object = construct(p_class, p_script, init, uninitialized);
+		if ((!ok || uninitialized) && !p_entry) {
 			return false;
 		}
 		String error;
@@ -3310,15 +3330,12 @@ public:
 				case Op::NEW_OBJECT:
 				case Op::NEW_WITHOUT_INIT: {
 					bool initialized;
-					const bool without_init = Op(code[pc]) == Op::NEW_WITHOUT_INIT;
-					if (!new_object(image, code[pc + 1], without_init, frame + code[pc + 2], initialized)) {
-						return fail_helper(fn, record.line);
+					if (!new_object(image, code[pc + 1], Op(code[pc]) == Op::NEW_WITHOUT_INIT, frame + code[pc + 2], initialized)) {
+						// Else the initializers reported their program error, which ends
+						// this chain too (spec §6.1).
+						return initialized ? fail_helper(fn, record.line) : false;
 					}
 					pc += bytecode::fixed_length(Op::NEW_OBJECT);
-					if (!initialized && without_init) {
-						// A program error ended the initializers: no _init() (spec §8.1).
-						pc += bytecode::instruction_length(code + pc);
-					}
 					break;
 				}
 				case Op::GET_SCRIPT:

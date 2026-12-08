@@ -156,3 +156,7 @@ pub func shape_of(v: Variant) -> String:
 
 pub func is_nodes(a: Array) -> bool:
 	return a is Array[Node]
+
+
+pub func get_through(any: Dictionary, key: Variant) -> Variant:
+	return any[key]
