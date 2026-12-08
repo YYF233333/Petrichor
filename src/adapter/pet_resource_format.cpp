@@ -35,10 +35,7 @@ static bool has_statics(const ClassImage &p_image) {
 }
 
 PackedStringArray PetResourceLoader::_get_recognized_extensions() const {
-	PackedStringArray result;
-	result.push_back("pet");
-	result.push_back("petc");
-	return result;
+	return PackedStringArray({ "pet", "petc" });
 }
 
 bool PetResourceLoader::_handles_type(const StringName &p_type) const {
@@ -131,11 +128,7 @@ bool PetResourceSaver::_recognize(const Ref<Resource> &p_resource) const {
 }
 
 PackedStringArray PetResourceSaver::_get_recognized_extensions(const Ref<Resource> &p_resource) const {
-	PackedStringArray result;
-	if (_recognize(p_resource)) {
-		result.push_back("pet");
-	}
-	return result;
+	return _recognize(p_resource) ? PackedStringArray({ "pet" }) : PackedStringArray();
 }
 
 } // namespace petrichor
