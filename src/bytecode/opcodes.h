@@ -156,7 +156,7 @@ namespace petrichor::bytecode {
 	X(GET_MEMBER_OF, "IDA", "P", "oe") /* property (the member's name and type), dst, object of a class of this language: the member in its slot, without the engine (spec §10.5) */ \
 	X(SET_MEMBER_OF, "IAB", "P", "ue") /* property, object, value: as GET_MEMBER_OF */ \
 	X(NEW_OBJECT, "ID", "Co", "uoe") /* class, dst: of a class of this language, the engine class with the script */ \
-	X(NEW_WITHOUT_INIT, "ID", "Co", "uoe") /* class (of this language), dst: as NEW_OBJECT, but _init() is left to the CALL_METHOD on dst that follows, skipped when the initializers fail (spec §6.1, §8.1) */ \
+	X(NEW_WITHOUT_INIT, "ID", "Co", "uoe") /* class (of this language), dst: as NEW_OBJECT, but _init() is left to the CALL_METHOD on dst that follows (spec §6.1) */ \
 	X(GET_SCRIPT, "ID", "Co", "uoe") /* class, dst: the script of a class of this language, also of an inner class (spec §4.1); u only while it loads */ \
 	X(GET_SINGLETON, "ID", "Co", "oe") /* class, dst */ \
 	X(GET_AUTOLOAD, "ID", "No", "oe") /* name constant, dst */ \

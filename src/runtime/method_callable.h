@@ -28,22 +28,29 @@ using StorageResolver = InstanceStorage *(*)(GDExtensionObjectPtr p_object);
 // member initializers and _init() without arguments; with `p_without_init` it
 // leaves _init() to the caller, which passes the arguments of new(...) (spec
 // §6.1). False when the object gets no instance of this language, after the
-// engine said why; `r_initialized` is false when a program error ended the
-// initializers, and _init() is not to run then (§8.1). `r_instance`, when
-// given, gets the instance.
+// engine said why; `r_initialized` is false after a program error in the
+// initializers or that _init(), which was reported (§6.1, §8.1). `r_instance`,
+// when given, gets the instance.
 using ScriptAttacher = bool (*)(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
 void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storage, ScriptAttacher p_attacher);
 bool scripted_object(GDExtensionObjectPtr p_object, ScriptedObject &r_instance);
 InstanceStorage *instance_storage(GDExtensionObjectPtr p_object);
 bool attach_script(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
+// Lets go of a new object that new() does not hand out, as GDScript's new()
+// does (modules/gdscript/gdscript.cpp:179-185, 197-203, 241-246; ed1daf0):
+// without its script instance, and freed unless it is RefCounted, which the
+// caller's reference keeps until it drops it.
+void discard(const godot::Variant &p_object);
 
 // An object of the class of `p_image`, whose script is `p_script`, made as
 // new(...) makes it: the member initializers, then _init() with the arguments
-// (spec §6.1). Null when they do not fit or _init() ends in a program error,
-// which is then the error of a pending call of a function value (§8.1).
+// (spec §6.1). Null when they do not fit or the initializers or _init() end in
+// a program error, which is then the error of a pending call of a function
+// value (§8.1).
 godot::Variant construct(const std::shared_ptr<const ClassImage> &p_image, const godot::Variant &p_script, const godot::Variant **p_args, int p_argcount, GDExtensionCallError &r_error);
 // Likewise with `p_init` calling _init() on the instance; null when it fails.
-godot::Variant construct(const std::shared_ptr<const ClassImage> &p_image, const godot::Variant &p_script, const std::function<bool(const ScriptedObject &)> &p_init);
+// `r_uninitialized` is set when a program error ended the initializers.
+godot::Variant construct(const std::shared_ptr<const ClassImage> &p_image, const godot::Variant &p_script, const std::function<bool(const ScriptedObject &)> &p_init, bool &r_uninitialized);
 
 // Likewise the current image of a script of this language, which a static
 // method is called on (spec §4.8); null when it has none. With `p_linked` the

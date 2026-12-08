@@ -139,30 +139,32 @@ PetInstance::PetInstance(PetScript *p_script, const std::shared_ptr<const ClassI
 	storage->script_instance = gdextension_interface::script_instance_create3(&info, this);
 }
 
-bool PetInstance::initialize(bool p_init_later, bool &r_failed) {
+bool PetInstance::initialize(bool p_init_later) {
 	// Every member starts at its type's default value; then the initializers
 	// run in declaration order, before anything else runs on the instance, as
 	// in GDScript (spec §6.1; modules/gdscript/gdscript_compiler.cpp:2365-2435).
-	// A program error in them ends the engine's call, as in the ready function,
-	// so _init() does not run either (§8.1).
+	// A program error in them ends them, and _init() does not run either
+	// (§8.1).
 	const InstanceContext made_on{ storage, owner_object, current_image() };
 	const ClassImage &made_as = *made_on.self_image;
-	const bool initialized = run_initializers(made_as, made_on, false);
-	r_failed = !initialized;
+	if (!run_initializers(made_as, made_on, false)) {
+		return false;
+	}
 	// Then the nearest _init(), as GDScript runs it after the member
 	// initializers; new(...) calls it itself with its arguments.
-	if (initialized && made_as.user_init >= 0 && !p_init_later) {
-		const bytecode::Function &init = made_as.module.functions[made_as.user_init];
-		if (!init.takes(0)) {
-			// GDScript creates no instance then (modules/gdscript/gdscript.cpp:192-203, 406-424).
-			vm::report_error(made_as, "_init", int(init.line), vformat("%s was constructed without arguments, but its _init() requires them; construct it with new(...).", made_as.global_name == StringName() ? String(made_as.path) : String(made_as.global_name)));
-			r_failed = true;
-		} else {
-			GDExtensionCallError error;
-			vm::call(made_on.self_image, made_as.user_init, made_on, nullptr, 0, error, &r_failed);
-		}
+	if (made_as.user_init < 0 || p_init_later) {
+		return true;
 	}
-	return initialized;
+	const bytecode::Function &init = made_as.module.functions[made_as.user_init];
+	if (!init.takes(0)) {
+		// GDScript creates no instance then (modules/gdscript/gdscript.cpp:192-203, 406-424).
+		vm::report_error(made_as, "_init", int(init.line), vformat("%s was constructed without arguments, but its _init() requires them; construct it with new(...).", made_as.global_name == StringName() ? String(made_as.path) : String(made_as.global_name)));
+		return false;
+	}
+	GDExtensionCallError error;
+	bool failed = false;
+	vm::call(made_on.self_image, made_as.user_init, made_on, nullptr, 0, error, &failed);
+	return !failed;
 }
 
 void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, Object *p_owner) {
@@ -173,14 +175,13 @@ void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImag
 	// 168; ed1daf0); the engine then sets the same pointer
 	// (core/object/object.cpp:987).
 	gdextension_interface::object_set_script_instance(p_owner->_owner, made);
-	bool failed = false;
-	instance->initialize(false, failed);
+	const bool initialized = instance->initialize(false);
 	// A script that joins a node with a parent, by set_script() or as an
 	// inherited scene sets it, gets no NOTIFICATION_PARENTED (spec §6.4). A
 	// scene sets a parent's script before its children's
 	// (scene/resources/packed_scene.cpp:202, 282-285, 400; ed1daf0).
 	const Node *node = Object::cast_to<Node>(p_owner);
-	if (!failed && node && node->get_parent()) {
+	if (initialized && node && node->get_parent()) {
 		parent_fits(p_image, p_owner);
 	}
 	return made;
@@ -203,8 +204,7 @@ bool attach_instance(Object *p_object, const StringName &p_class, const Variant 
 	if (r_instance) {
 		*r_instance = ScriptedObject{ p_image, instance->context() };
 	}
-	bool failed = false;
-	r_initialized = instance->initialize(p_without_init, failed);
+	r_initialized = instance->initialize(p_without_init);
 	return true;
 }
 

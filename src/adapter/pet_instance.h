@@ -26,10 +26,9 @@ struct PetInstance {
 	PetInstance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, godot::Object *p_owner);
 	~PetInstance();
 	// Runs the member initializers, then unless `p_init_later` the nearest
-	// _init() without arguments (spec §6.1). False when a program error ended
-	// the initializers; `r_failed` also after one in _init(). The code may free
-	// the instance.
-	bool initialize(bool p_init_later, bool &r_failed);
+	// _init() without arguments (spec §6.1). False after a program error in
+	// either, which was reported. The code may free the instance.
+	bool initialize(bool p_init_later);
 
 	InstanceContext context() const { return InstanceContext{ storage, owner_object }; }
 

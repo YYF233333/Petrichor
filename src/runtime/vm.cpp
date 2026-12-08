@@ -978,7 +978,8 @@ PETRICHOR_NOINLINE bool construct_from(const TypeImage &p_type, const uint8_t *p
 // An object of the class: the engine class, with the script when the class is
 // one of this language, as PetScript.new() makes it; the script's instance
 // runs the initializers and, unless `p_without_init`, _init() (spec §6.1).
-// `r_initialized` is false when a program error ended the initializers.
+// `r_initialized` is false after a program error in them, which was reported:
+// the object is not handed out then.
 PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, bool p_without_init, uint8_t *p_slot, bool &r_initialized) {
 	r_initialized = true;
 	const Variant object = ClassDBSingleton::get_singleton()->instantiate(p_image.classes[p_class]);
@@ -995,6 +996,10 @@ PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, 
 				memdelete(made);
 			}
 			helper_error() = vformat("Cannot construct %s: it has errors.", p_image.class_scripts[p_class]);
+			return false;
+		}
+		if (!r_initialized) {
+			discard(object);
 			return false;
 		}
 	}
@@ -2255,12 +2260,14 @@ class Execution {
 		std::vector<uint32_t> init_call(p_op, p_op + bytecode::call_length(p_op));
 		init_call[2] = NO_SLOT;
 		bool ok = true;
-		const Variant object = construct(p_class, p_script, [&](const ScriptedObject &p_instance) {
+		const auto init = [&](const ScriptedObject &p_instance) {
 			const ClassImage &target = init_of(*p_instance.image, index);
 			ok = call_function(target, uint32_t(index), p_instance.context, init_call.data(), p_frame, p_result, p_fn, p_line, nullptr, p_entry, false);
 			return ok;
-		});
-		if (!ok && !p_entry) {
+		};
+		bool uninitialized = false;
+		const Variant object = construct(p_class, p_script, init, uninitialized);
+		if ((!ok || uninitialized) && !p_entry) {
 			return false;
 		}
 		String error;
@@ -3323,15 +3330,12 @@ public:
 				case Op::NEW_OBJECT:
 				case Op::NEW_WITHOUT_INIT: {
 					bool initialized;
-					const bool without_init = Op(code[pc]) == Op::NEW_WITHOUT_INIT;
-					if (!new_object(image, code[pc + 1], without_init, frame + code[pc + 2], initialized)) {
-						return fail_helper(fn, record.line);
+					if (!new_object(image, code[pc + 1], Op(code[pc]) == Op::NEW_WITHOUT_INIT, frame + code[pc + 2], initialized)) {
+						// Else the initializers reported their program error, which ends
+						// this chain too (spec §6.1).
+						return initialized ? fail_helper(fn, record.line) : false;
 					}
 					pc += bytecode::fixed_length(Op::NEW_OBJECT);
-					if (!initialized && without_init) {
-						// A program error ended the initializers: no _init() (spec §8.1).
-						pc += bytecode::instruction_length(code + pc);
-					}
 					break;
 				}
 				case Op::GET_SCRIPT:

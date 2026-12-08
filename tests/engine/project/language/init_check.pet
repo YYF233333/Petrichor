@@ -1,5 +1,5 @@
 # A program error in a member initializer ends the construction before _init()
-# runs (spec §8.1), driven by language_test.gd.
+# runs, and GDScript's new() gives null (spec §6.1), driven by language_test.gd.
 class_name InitCheck
 extends RefCounted
 

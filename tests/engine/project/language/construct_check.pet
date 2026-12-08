@@ -46,20 +46,47 @@ pub func made_by_value() -> String:
 	return "%d %s %s %d %s %d" % [made.left, made.right, made.steps, spread.left, spread.right, ConstructPrivate.maker().call(9).size]
 
 
-# A program error in the initializers ends them, and new(...) runs no
-# _init() (spec §8.1).
-class Failing:
-	var broken := ConstructCheck.nth([], 1)
-
-	func _init(a: int):
+# A program error in the initializers or the _init() that new(...) runs ends
+# the caller's chain, and the object is not handed out (spec §6.1).
+class FailingInit:
+	pub func _init():
 		ConstructCheck.step("failing _init")
+		ConstructCheck.nth([], 2)
 
 
-static func nth(items: Array[int], at: int) -> int:
+class Broken:
+	var first := ConstructCheck.nth([], 3)
+
+
+pub static func nth(items: Array[int], at: int) -> int:
 	return items[at]
 
 
-pub func failed_initializers() -> Array[String]:
-	order.clear()
-	Failing.new(1)
+pub func recorded() -> Array[String]:
 	return order
+
+
+pub func failed_initializers():
+	order.clear()
+	ConstructFailing.new(1)
+	order.append("after new")
+
+
+pub func failed_init():
+	order.clear()
+	FailingInit.new()
+	order.append("after new")
+
+
+pub func failed_by_value():
+	order.clear()
+	var make := ConstructFailing.new
+	make.call(1)
+	order.append("after make")
+
+
+pub func failed_through_engine():
+	order.clear()
+	var make := Broken.new
+	make.call()
+	order.append("after make")
