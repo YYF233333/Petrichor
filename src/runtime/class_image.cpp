@@ -359,14 +359,6 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		from_variant(type, image->values.back(), stored, false);
 		image->native_values.push_back(stored);
 	}
-	if (module.waiting_function >= 0) {
-		const std::vector<uint32_t> &code = module.functions[module.waiting_function].code;
-		for (size_t pc = 0; pc < code.size(); pc += bytecode::instruction_length(code.data() + pc)) {
-			if (bytecode::Op(code[pc]) == bytecode::Op::INIT_CONSTANT) {
-				image->waiting.push_back(code[pc + 2]);
-			}
-		}
-	}
 	if (module.constants_function >= 0 && !compute_constants(image, module.constants_function)) {
 		r_error = "A constant could not be computed. Rebuild the project.";
 		return nullptr;
@@ -581,7 +573,7 @@ void ClassImage::set_constant(uint32_t p_index, const uint8_t *p_value) const {
 }
 
 bool ClassImage::waits() const {
-	return !waiting.empty() || std::any_of(inner_classes.begin(), inner_classes.end(), [](const std::shared_ptr<const ClassImage> &p_inner) { return p_inner->waits(); });
+	return module.waiting_function >= 0 || std::any_of(inner_classes.begin(), inner_classes.end(), [](const std::shared_ptr<const ClassImage> &p_inner) { return p_inner->waits(); });
 }
 
 void ClassImage::adopt_statics(const ClassImage &p_previous) const {
