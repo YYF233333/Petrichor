@@ -6,7 +6,6 @@
 
 Refactorings that remove code, taken in this order. Each minor release takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
 
-- The debugger's step depth set by one function on entry and exit (`src/runtime/debugger.cpp`), about 13 lines less.
 - `ClassImage::waiting` (`src/runtime/class_image.h`) replaced by `module.waiting_function >= 0`, about 11 lines less. Its only reader asks whether it is empty.
 - Small ones, about 25 lines less in all:
   - the registers of a pattern's decision and bindings gathered in one walk (`pattern_locals`, `src/compiler/lower.cpp`);
