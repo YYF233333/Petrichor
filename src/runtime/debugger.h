@@ -14,9 +14,9 @@ void set_language(godot::ScriptLanguage *p_language);
 
 bool is_active();
 
-// Keeps the stepping depth of the engine's debugger, as GDScript does.
-void enter_function();
-void exit_function();
+// Keeps the stepping depth of the engine's debugger, as GDScript does: 1 as a
+// function starts, -1 as it ends.
+void step_depth(int p_change);
 
 // At the start of each line.
 void line(const godot::StringName &p_source, int p_line);

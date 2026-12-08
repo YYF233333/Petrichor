@@ -273,53 +273,27 @@ public:
 		return std::find(singletons.begin(), singletons.end(), p_class) != singletons.end();
 	}
 
-	std::optional<EngineMethod> find_method(const std::string &p_class, const std::string &p_method) const override {
-		for (std::string cls = p_class; !cls.empty(); cls = parent_class(cls)) {
-			const auto found = methods.find(cls);
-			if (found == methods.end()) {
+	// The first member of the name up the class chain, owned by the class that has it.
+	template <typename Member>
+	std::optional<Member> find_member(const std::map<std::string, std::vector<Member>> &p_table, std::string p_class, const std::string &p_name) const {
+		for (; !p_class.empty(); p_class = parent_class(p_class)) {
+			const auto found = p_table.find(p_class);
+			if (found == p_table.end()) {
 				continue;
 			}
-			for (EngineMethod m : found->second) {
-				if (m.name == p_method) {
-					m.owner = cls;
-					return m;
+			for (Member member : found->second) {
+				if (member.name == p_name) {
+					member.owner = p_class;
+					return member;
 				}
 			}
 		}
 		return std::nullopt;
 	}
 
-	std::optional<EngineMethod> find_signal(const std::string &p_class, const std::string &p_signal) const override {
-		for (std::string cls = p_class; !cls.empty(); cls = parent_class(cls)) {
-			const auto found = signals.find(cls);
-			if (found == signals.end()) {
-				continue;
-			}
-			for (EngineMethod signal : found->second) {
-				if (signal.name == p_signal) {
-					signal.owner = cls;
-					return signal;
-				}
-			}
-		}
-		return std::nullopt;
-	}
-
-	std::optional<EngineProperty> find_property(const std::string &p_class, const std::string &p_property) const override {
-		for (std::string cls = p_class; !cls.empty(); cls = parent_class(cls)) {
-			const auto found = properties.find(cls);
-			if (found == properties.end()) {
-				continue;
-			}
-			for (EngineProperty property : found->second) {
-				if (property.name == p_property) {
-					property.owner = cls;
-					return property;
-				}
-			}
-		}
-		return std::nullopt;
-	}
+	std::optional<EngineMethod> find_method(const std::string &p_class, const std::string &p_method) const override { return find_member(methods, p_class, p_method); }
+	std::optional<EngineMethod> find_signal(const std::string &p_class, const std::string &p_signal) const override { return find_member(signals, p_class, p_signal); }
+	std::optional<EngineProperty> find_property(const std::string &p_class, const std::string &p_property) const override { return find_member(properties, p_class, p_property); }
 
 	std::optional<int64_t> find_constant(const std::string &p_class, const std::string &p_constant) const override {
 		for (std::string cls = p_class; !cls.empty(); cls = parent_class(cls)) {

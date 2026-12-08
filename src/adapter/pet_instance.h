@@ -72,10 +72,11 @@ inline const godot::StringName &as_name(GDExtensionConstStringNamePtr p_name) {
 }
 
 // Converts the dictionaries used by Script reflection into the C structures of
-// the script instance interface, and frees them again.
-GDExtensionPropertyInfo *make_property_list(const godot::TypedArray<godot::Dictionary> &p_list);
-void free_property_list(const GDExtensionPropertyInfo *p_list, uint32_t p_count);
+// the script instance interface, and frees them again; the frees are the
+// instances' callbacks, which ignore the instance.
+GDExtensionPropertyInfo *make_property_list(const godot::Array &p_list);
+void free_property_list(GDExtensionScriptInstanceDataPtr, const GDExtensionPropertyInfo *p_list, uint32_t p_count);
 GDExtensionMethodInfo *make_method_list(const godot::TypedArray<godot::Dictionary> &p_list);
-void free_method_list(const GDExtensionMethodInfo *p_list, uint32_t p_count);
+void free_method_list(GDExtensionScriptInstanceDataPtr, const GDExtensionMethodInfo *p_list, uint32_t p_count);
 
 } // namespace petrichor

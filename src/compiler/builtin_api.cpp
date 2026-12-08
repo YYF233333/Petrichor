@@ -17,7 +17,7 @@ extern const char *const NON_NULL_PROPERTIES[];
 extern const size_t NON_NULL_PROPERTIES_COUNT;
 extern const char *const NON_NULL_PARAMS[];
 extern const size_t NON_NULL_PARAMS_COUNT;
-extern const char *const CLASS_FILTERS[];
+extern const KeyedIndex CLASS_FILTERS[];
 extern const size_t CLASS_FILTERS_COUNT;
 extern const char *const NULLABLE_SIGNAL_PARAMS[];
 extern const size_t NULLABLE_SIGNAL_PARAMS_COUNT;
@@ -156,11 +156,15 @@ std::string try_version(std::string_view p_method) {
 	return std::string(TRY_PREFIX) + std::string(p_method);
 }
 
+// The generator sorts them by key.
+static int find_index(const KeyedIndex *p_table, size_t p_count, const std::string &p_key) {
+	const KeyedIndex *end = p_table + p_count;
+	const KeyedIndex *found = std::lower_bound(p_table, end, p_key, [](const KeyedIndex &a, const std::string &b) { return std::string_view(a.key) < b; });
+	return found != end && p_key == found->key ? found->index : -1;
+}
+
 int property_index(std::string_view p_class, std::string_view p_property) {
-	const std::string key = std::string(p_class) + "." + std::string(p_property);
-	const KeyedIndex *end = PROPERTY_INDICES + PROPERTY_INDICES_COUNT;
-	const KeyedIndex *found = std::lower_bound(PROPERTY_INDICES, end, key, [](const KeyedIndex &a, const std::string &b) { return std::string_view(a.key) < b; });
-	return found != end && key == found->key ? found->index : -1;
+	return find_index(PROPERTY_INDICES, PROPERTY_INDICES_COUNT, std::string(p_class) + "." + std::string(p_property));
 }
 
 // The generator sorts them by name.
@@ -218,18 +222,7 @@ void global_names(std::vector<std::string> &r_types, std::vector<std::string> &r
 }
 
 int class_filter_param(std::string_view p_class, std::string_view p_method) {
-	const std::string prefix = std::string(p_class) + "." + std::string(p_method) + ":";
-	for (size_t i = 0; i < CLASS_FILTERS_COUNT; i++) {
-		const std::string_view entry = CLASS_FILTERS[i];
-		if (entry.substr(0, prefix.size()) == prefix) {
-			int index = 0; // The generator checks that it is a number.
-			for (const char digit : entry.substr(prefix.size())) {
-				index = index * 10 + (digit - '0');
-			}
-			return index;
-		}
-	}
-	return -1;
+	return find_index(CLASS_FILTERS, CLASS_FILTERS_COUNT, std::string(p_class) + "." + std::string(p_method));
 }
 
 std::optional<MemberName> member_name_param(std::string_view p_class, std::string_view p_method) {

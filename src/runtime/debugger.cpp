@@ -40,23 +40,10 @@ bool is_active() {
 	return active;
 }
 
-void enter_function() {
-	if (!is_active()) {
-		return;
-	}
+void step_depth(int p_change) {
 	EngineDebugger *engine_debugger = EngineDebugger::get_singleton();
 	if (engine_debugger->get_lines_left() > 0 && engine_debugger->get_depth() >= 0) {
-		engine_debugger->set_depth(engine_debugger->get_depth() + 1);
-	}
-}
-
-void exit_function() {
-	if (!is_active()) {
-		return;
-	}
-	EngineDebugger *engine_debugger = EngineDebugger::get_singleton();
-	if (engine_debugger->get_lines_left() > 0 && engine_debugger->get_depth() >= 0) {
-		engine_debugger->set_depth(engine_debugger->get_depth() - 1);
+		engine_debugger->set_depth(engine_debugger->get_depth() + p_change);
 	}
 }
 

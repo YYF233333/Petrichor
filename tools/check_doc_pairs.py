@@ -1,4 +1,3 @@
-import subprocess
 import sys
 
 import check_spec_translation
@@ -9,12 +8,8 @@ PAIRS = (
 )
 
 
-def git(*args):
-    return subprocess.run(["git", *args], capture_output=True, check=True).stdout.decode("utf-8")
-
-
 def main():
-    staged = set(git("diff", "--cached", "--name-only", "-z").split("\0")) - {""}
+    staged = set(check_spec_translation.git("diff", "--cached", "--name-only", "-z").split("\0")) - {""}
     errors = []
     for pair in PAIRS:
         for path in sorted(staged & set(pair)):

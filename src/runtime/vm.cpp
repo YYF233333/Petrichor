@@ -3024,14 +3024,14 @@ public:
 		stack.push_back({ &image, context.self_image.get(), &fn, frame, context.storage.get(), p_async ? p_async->line : int(fn.line) });
 		StackFrame &record = stack.back();
 		if (debugging) {
-			debugger::enter_function();
+			debugger::step_depth(1);
 		}
 		struct Pop {
 			std::vector<StackFrame> &stack;
 			bool debugging;
 			~Pop() {
 				if (debugging) {
-					debugger::exit_function();
+					debugger::step_depth(-1);
 				}
 				stack.pop_back();
 			}

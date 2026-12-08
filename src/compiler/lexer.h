@@ -112,6 +112,8 @@ enum class TokenKind {
 };
 
 const char *token_name(TokenKind p_kind);
+// Its text in PETRICHOR_TOKENS unquoted: an operator's spelling.
+const char *token_text(TokenKind p_kind);
 
 // Names in a node path may be keywords, as in GDScript.
 inline bool is_node_name(TokenKind p_kind) {

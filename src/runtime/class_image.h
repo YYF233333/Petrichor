@@ -116,9 +116,6 @@ public:
 	// By constant index: one of a built-in type in that type's own layout, as
 	// CONST_VALUE copies it; null for others.
 	std::vector<uint8_t *> native_values;
-	// The constants the waiting function writes, which hold containers of a
-	// class of this file (spec §7.6).
-	std::vector<uint32_t> waiting;
 	// What LOAD_RESOURCE loaded, by the constant of its path, which the class
 	// keeps: so the script of a class of another language, loaded where it is
 	// evaluated, is the same each time (spec §11.1).
