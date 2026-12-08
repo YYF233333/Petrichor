@@ -429,18 +429,14 @@ public:
 	std::vector<uint8_t> data;
 
 	void u8(uint8_t p_value) { data.push_back(p_value); }
-	void u32(uint32_t p_value) {
-		for (int i = 0; i < 4; i++) {
-			data.push_back(uint8_t(p_value >> (8 * i)));
-		}
-	}
-	void u64(uint64_t p_value) {
-		for (int i = 0; i < 8; i++) {
+	template <typename T>
+	void integer(T p_value) {
+		for (size_t i = 0; i < sizeof(T); i++) {
 			data.push_back(uint8_t(p_value >> (8 * i)));
 		}
 	}
 	void str(const std::string &p_value) {
-		u32(uint32_t(p_value.size()));
+		integer(uint32_t(p_value.size()));
 		data.insert(data.end(), p_value.begin(), p_value.end());
 	}
 };
@@ -468,31 +464,22 @@ public:
 	uint8_t get_u8() {
 		return take(1) ? data[at++] : 0;
 	}
-	uint32_t get_u32() {
-		if (!take(4)) {
+	template <typename T>
+	T get_integer() {
+		if (!take(sizeof(T))) {
 			return 0;
 		}
-		uint32_t value = 0;
-		for (int i = 0; i < 4; i++) {
-			value |= uint32_t(data[at++]) << (8 * i);
-		}
-		return value;
-	}
-	uint64_t get_u64() {
-		if (!take(8)) {
-			return 0;
-		}
-		uint64_t value = 0;
-		for (int i = 0; i < 8; i++) {
-			value |= uint64_t(data[at++]) << (8 * i);
+		T value = 0;
+		for (size_t i = 0; i < sizeof(T); i++) {
+			value |= T(data[at++]) << (8 * i);
 		}
 		return value;
 	}
 	void u8(uint8_t &r_value) { r_value = get_u8(); }
-	void u32(uint32_t &r_value) { r_value = get_u32(); }
-	void u64(uint64_t &r_value) { r_value = get_u64(); }
+	template <typename T>
+	void integer(T &r_value) { r_value = get_integer<T>(); }
 	void str(std::string &r_value) {
-		const uint32_t length = get_u32();
+		const uint32_t length = get_integer<uint32_t>();
 		if (!take(length)) {
 			r_value.clear();
 			return;
@@ -503,7 +490,7 @@ public:
 	// Counts are bounded by the remaining data, so corrupt input cannot
 	// request huge allocations.
 	uint32_t count() {
-		const uint32_t value = get_u32();
+		const uint32_t value = get_integer<uint32_t>();
 		if (value > size - at) {
 			failed = true;
 			return 0;
@@ -526,28 +513,20 @@ void archive(Ar &r_ar, T &r_value) {
 		if constexpr (Ar::reading) {
 			r_value = raw != 0;
 		}
-	} else if constexpr (std::is_same_v<V, uint32_t>) {
-		r_ar.u32(r_value);
-	} else if constexpr (std::is_same_v<V, int32_t>) {
-		uint32_t raw = uint32_t(r_value);
-		r_ar.u32(raw);
+	} else if constexpr (std::is_same_v<V, uint32_t> || std::is_same_v<V, uint64_t>) {
+		r_ar.integer(r_value);
+	} else if constexpr (std::is_same_v<V, int32_t> || std::is_same_v<V, int64_t>) {
+		std::make_unsigned_t<V> raw = std::make_unsigned_t<V>(r_value);
+		r_ar.integer(raw);
 		if constexpr (Ar::reading) {
-			r_value = int32_t(raw);
-		}
-	} else if constexpr (std::is_same_v<V, uint64_t>) {
-		r_ar.u64(r_value);
-	} else if constexpr (std::is_same_v<V, int64_t>) {
-		uint64_t raw = uint64_t(r_value);
-		r_ar.u64(raw);
-		if constexpr (Ar::reading) {
-			r_value = int64_t(raw);
+			r_value = V(raw);
 		}
 	} else if constexpr (std::is_same_v<V, double>) {
 		uint64_t bits = 0;
 		if constexpr (!Ar::reading) {
 			std::memcpy(&bits, &r_value, sizeof(bits));
 		}
-		r_ar.u64(bits);
+		r_ar.integer(bits);
 		if constexpr (Ar::reading) {
 			std::memcpy(&r_value, &bits, sizeof(r_value));
 		}
@@ -630,7 +609,7 @@ void archive(Ar &r_ar, T &r_value) {
 		if constexpr (Ar::reading) {
 			r_value.resize(r_ar.count());
 		} else {
-			r_ar.u32(uint32_t(r_value.size()));
+			r_ar.integer(uint32_t(r_value.size()));
 		}
 		for (auto &item : r_value) {
 			archive(r_ar, item);
@@ -650,7 +629,7 @@ std::vector<uint8_t> serialize(const Module &p_module) {
 	for (uint8_t byte : MAGIC) {
 		w.u8(byte);
 	}
-	w.u64(FORMAT_ID);
+	w.integer(FORMAT_ID);
 	archive(w, p_module);
 	return w.data;
 }
@@ -663,7 +642,7 @@ bool deserialize(const uint8_t *p_data, size_t p_size, Module &r_module, std::st
 			return false;
 		}
 	}
-	if (r.get_u64() != FORMAT_ID) {
+	if (r.get_integer<uint64_t>() != FORMAT_ID) {
 		r_error = "compiled by a build of Petrichor with another bytecode format";
 		return false;
 	}
