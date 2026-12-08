@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 7b2bb2af604b2389a2d8b06d677660835f0a98a5. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 8b905d8a3ab21aed1bd84121bb6e4f7fa70e1e69. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -659,6 +659,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - The signature of a subclass's `_init` is not bound by the override rules.
 - The initializers of instance and static members write the underlying field directly, in declaration order, without going through the setter. A member with both an initializer and a setter gives a hint. Directly reading a member declared later in the same class is a compile error. Derived state is computed in `_ready` or `_static_init`.
 - When the initializers of instance members run, the object already has this class's script, so `get_script()`, `has_method()` and calls by name see it, as in GDScript. `new()` does not emit `script_changed`, also as in GDScript.
+- When a member initializer or `_init` that `new()` runs is a program error, the whole call chain that called `new()` ends by the rules of program errors, and the object is not handed out. GDScript calling `new()` gets null, as with GDScript's classes. Scenes, `instantiate()` and `set_script()` are started by the engine, so the error ends only that engine call.
 
 ### 6.2 Members that must be assigned
 
