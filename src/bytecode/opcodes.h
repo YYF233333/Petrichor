@@ -101,7 +101,7 @@ namespace petrichor::bytecode {
 	X(STORE_MEMBER_8, "MA", "@", "e") \
 	X(STORE_MEMBER_STRING, "MA", "@ns", "e") \
 	X(STORE_MEMBER_VALUE, "SMA", "@tml", "ue") /* type, member, src */ \
-	X(LOAD_STATIC, "RdFI", "tl", "uoe") /* type, dst, class (NO_SLOT: this one), static variable: the class is initialized first, and a variable not yet initialized is a program error (spec §4.8); u only until the class is initialized */ \
+	X(LOAD_STATIC, "RdFI", "tl", "uoe") /* type, dst, class (NO_SLOT: this one), static variable (another class's: a property, linked by its name and type): the class is initialized first, and a variable not yet initialized is a program error (spec §4.8); u only until the class is initialized */ \
 	X(STORE_STATIC, "TFIA", "t..l", "ue") /* type, class (NO_SLOT: this one), static variable, src: as LOAD_STATIC */ \
 	X(INIT_STATIC, "SIA", "t.l", "") /* type, static variable, src: in the static initializer, which counts the variable as initialized then; the variable holds its type's default until then */ \
 	X(INT_TO_FLOAT, "dA", "fi", "") \

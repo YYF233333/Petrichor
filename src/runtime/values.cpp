@@ -415,9 +415,10 @@ namespace {
 
 // A container typed as the engine types it, with the element type, and with
 // the class and script of object elements (spec §3.8); a container does not
-// vary with its element type (§3.14).
+// vary with its element type (§3.14). A script without a path, such as one of
+// GDScript's inner classes, is a script all the same.
 bool exactly_typed(int64_t p_builtin, const StringName &p_class, const Variant &p_script, ValueType p_type, const StringName &p_want_class, const String &p_want_script) {
-	return p_builtin == int64_t(variant_type(p_type)) && (p_type != ValueType::Object || (p_class == p_want_class && script_path(p_script) == p_want_script));
+	return p_builtin == int64_t(variant_type(p_type)) && (p_type != ValueType::Object || (p_class == p_want_class && (p_want_script.is_empty() ? !p_script.booleanize() : script_path(p_script) == p_want_script)));
 }
 
 // The engine types containers by class or script only: an element of an
@@ -2056,24 +2057,31 @@ String script_path(const Ref<Script> &p_script) {
 	return p_script.is_null() ? String() : (path_of_script ? path_of_script(p_script) : p_script->get_path());
 }
 
-Variant load_resource(const String &p_path) {
+Variant load_resource(const String &p_path, bool p_load) {
 	if (p_path.is_empty()) {
 		return Variant();
 	}
 	const int64_t inner = p_path.find("::");
+	Variant script = ResourceLoader::get_singleton()->call(p_load ? "load" : "get_cached_ref", inner < 0 ? p_path : p_path.substr(0, inner));
 	if (inner < 0) {
-		return ResourceLoader::get_singleton()->call("load", p_path);
+		return script;
 	}
-	Variant script = ResourceLoader::get_singleton()->call("load", p_path.substr(0, inner));
 	for (const String &name : p_path.substr(inner + 2).split("::")) {
 		script = inner_script && type_of(script) == Variant::OBJECT ? inner_script(script, name) : Variant();
 	}
 	return script;
 }
 
-Variant class_script(const String &p_path) {
+Variant class_script(const String &p_path, bool p_load) {
 	const std::shared_ptr<const ClassImage> loading = loading_image(p_path);
-	return loading ? held_script(*loading) : load_resource(p_path);
+	return loading ? held_script(*loading) : load_resource(p_path, p_load);
+}
+
+Variant object_variant(GDExtensionObjectPtr p_object) {
+	static const GDExtensionVariantFromTypeConstructorFunc from_object = gdextension_interface::get_variant_from_type_constructor(GDEXTENSION_VARIANT_TYPE_OBJECT);
+	Variant made;
+	from_object(made._native_ptr(), &p_object);
+	return made;
 }
 
 static bool element_script(const String &p_path, Variant &r_script, String &r_error) {
@@ -2217,7 +2225,7 @@ bool fits_typed(int64_t p_builtin, const StringName &p_class, const Variant &p_s
 	}
 	if (want == Variant::OBJECT) {
 		const Object *object = have == Variant::OBJECT ? p_value.get_validated_object() : nullptr;
-		return object && (p_class.is_empty() || object->is_class(p_class)) && has_script(object->get_script(), script_path(p_script));
+		return object && (p_class.is_empty() || object->is_class(p_class)) && (!p_script.booleanize() || extends_script(object->get_script(), p_script));
 	}
 	return have == want || converts(have, want);
 }

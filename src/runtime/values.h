@@ -385,7 +385,8 @@ godot::Variant::Type variant_type(bytecode::ValueType p_type);
 // a Variant holding a script of this language released it once too often,
 // and the next destruction of it crashed. An inner class's path, its file's
 // followed by "::" and its names (spec §4.1), gives the class's script.
-godot::Variant load_resource(const godot::String &p_path);
+// Unless `p_load`, only one the engine has loaded already, or null.
+godot::Variant load_resource(const godot::String &p_path, bool p_load = true);
 // The adapter knows the scripts of inner classes, which have no resource path
 // (spec §4.1): the one named so in a script, and the path that names a script
 // as the bytecode does, for an inner class its file's followed by its names.
@@ -396,8 +397,11 @@ godot::String script_path(const godot::Ref<godot::Script> &p_script);
 // The script of a class by its path. The engine gives none for a file that is
 // loading on this thread (core/io/resource_loader.cpp:1046-1056; ed1daf0),
 // whose static initialization can make objects and containers of its classes:
-// a class of this language comes from the loading registry then.
-godot::Variant class_script(const godot::String &p_path);
+// a class of this language comes from the loading registry then. Unless
+// `p_load`, as load_resource().
+godot::Variant class_script(const godot::String &p_path, bool p_load = true);
+// The object as a Variant, which takes a reference to a RefCounted one.
+godot::Variant object_variant(GDExtensionObjectPtr p_object);
 // A new empty array, typed with the element type and the class of object
 // elements, and for a class of a script with the script too (spec §3.8);
 // untyped for Void. False when the script cannot be loaded, which `r_error`

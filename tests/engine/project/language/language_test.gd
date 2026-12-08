@@ -53,6 +53,7 @@ func _ready() -> void:
 	_detached_self(v)
 	_direct_calls(v, target, plain_node)
 	_division_by_zero(c)
+	_autoloads(c)
 	_onready()
 	_freed_references()
 	_gdscript_classes(c)
@@ -534,6 +535,17 @@ func _division_by_zero(c: LanguageCheck) -> void:
 	c.floored(NAN)
 	c.snapped_to(INF, 1)
 	_check_errors(["language_check.pet:298: Cannot convert nan to int: out of range.", "language_check.pet:301: Cannot convert inf to int: out of range."], OWN + "floori() and snappedi() of what int cannot hold are program errors, as int(x) is")
+
+
+# Spec §7.3: an autoload's name is the node registered at startup.
+func _autoloads(c: LanguageCheck) -> void:
+	var registered := get_node("/root/Registered")
+	var own_name := name
+	registered.name = "Renamed"
+	name = "Registered"
+	_check(c.registered() == registered, "an autoload's name is the node registered at startup, also once it is renamed and another node takes its name (spec §7.3)")
+	name = own_name
+	registered.name = "Registered"
 
 
 func _onready() -> void:
@@ -1155,6 +1167,12 @@ func _variants() -> void:
 	variants.set_through(variant_scores, "a", "b")
 	_check_errors(["variant_check.pet:68: Array[int] holds int, not String.", "variant_check.pet:72: Array[int] holds int, not float.", "variant_check.pet:76: Dictionary[String, int] holds int, not String."], "through an untyped view, a value that does not fit is a program error")
 	_check(typed_ints == [1, 2, 4] and variant_scores.is_empty(), "the writes that did not fit left the containers as they were")
+	var inner_nodes: Array[InnerNode] = []
+	var plain := Node.new()
+	variants.append_through(inner_nodes, plain)
+	_check_errors(["variant_check.pet:68: Array[Node] holds Node, not Node."], OWN + "through an untyped view, an object that is not of a GDScript inner class does not fit an Array of it, whose script has no path (spec §3.8)")
+	_check(inner_nodes.is_empty() and not variants.is_nodes(inner_nodes), "an Array of a GDScript inner class is no Array of its engine class (spec §3.8)")
+	plain.free()
 	var assigned: Array[int] = variants.assign_from([1, 2])
 	_check(assigned == [1, 2] and assigned.is_typed(), "assign() copies the elements of an untyped array into a typed one")
 	variants.assign_from([1, 1.5])
@@ -1338,3 +1356,8 @@ func _struct_exports() -> void:
 	_check(reverted == {"hit": {"damage": 3, "crit": false, "tags": [], "mark": 1}, "strong": {"damage": 9, "crit": false, "tags": [], "mark": null}, "order": {"$variant": "MOVE", "target": Vector3(1, 2, 3), "speed": 2.0}, "idle": {"$variant": "WAIT"}, "maybe": {"damage": 3, "crit": true, "tags": [], "mark": 1}, "result": {"$variant": "Ok", "value": 2}, "nothing": {"$variant": "Ok"}, "rolled": "none"}, "an export reverts to its initial value encoded, and to none that code computes: %s" % [reverted])
 	var go: Dictionary = reverts.get_script().get_script_method_list().filter(func(m): return m.name == "go")[0]
 	_check(go.default_args == [{"$variant": "WAIT"}], "a default argument of an enum with payloads is listed encoded: %s" % [go.default_args])
+
+
+# A GDScript inner class, whose script has no path.
+class InnerNode extends Node:
+	pass
