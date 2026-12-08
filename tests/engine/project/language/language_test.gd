@@ -380,6 +380,7 @@ func _interfaces(v: ValuesCheck, target: TargetCheck, plain_node: Node) -> void:
 func _accessors() -> void:
 	var accessors := AccessorCheck.new()
 	_check(accessors.speed == 1.0 and accessors.writes == 0 and accessors.doubled == 6 and accessors.named == -1, "initializers write the field, and reads go through the getter")
+	_check(accessors.had_script, "the initializers of new() run with the script on the object, as in GDScript (spec §6.1)")
 	accessors.speed = -2.0
 	accessors.set("named", 5)
 	_check(accessors.speed == 0.0 and accessors.writes == 1 and accessors.named == 104, "writes from the engine go through the setter")
@@ -401,6 +402,7 @@ func _async_setters() -> void:
 	titled.free()
 	var stored: AccessorCheck = load("res://language/accessor_scene.tscn").instantiate()
 	_check(stored.synced == ["start stored"], "a value stored in a scene starts the setter")
+	_check(stored.had_script, "the initializers of a scene's node run with the script on the object, as in GDScript (spec §6.1)")
 	add_child(stored)
 	_check(stored.synced == ["start stored", "ready", "set stored"] and stored.title == "stored", "the setter of a value stored in a scene goes on once ready")
 	stored.free()

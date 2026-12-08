@@ -3,6 +3,8 @@ class_name AccessorCheck
 extends Node
 
 pub var writes := 0
+# The initializers run with the script on the object (spec §6.1).
+pub var had_script := has_method("inside")
 @export pub var speed: float = 1.0:
 	set(value):
 		speed = max(value, 0.0)

@@ -168,6 +168,11 @@ bool PetInstance::initialize(bool p_init_later, bool &r_failed) {
 void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, Object *p_owner) {
 	PetInstance *instance = memnew(PetInstance(p_script, p_image, p_owner));
 	void *made = instance->storage->script_instance;
+	// On the object before the initializers run, as GDScript's
+	// instance_create() sets its own (modules/gdscript/gdscript.cpp:406-424,
+	// 168; ed1daf0); the engine then sets the same pointer
+	// (core/object/object.cpp:987).
+	gdextension_interface::object_set_script_instance(p_owner->_owner, made);
 	bool failed = false;
 	instance->initialize(false, failed);
 	// A script that joins a node with a parent, by set_script() or as an
