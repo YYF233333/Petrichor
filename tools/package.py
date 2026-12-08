@@ -28,6 +28,7 @@ Its run has the limit PETRICHOR_TEST_TIMEOUT, in seconds, 60 by default.
 
 import argparse
 import io
+import posixpath
 import re
 import subprocess
 import sys
@@ -44,6 +45,7 @@ import run as engine_tests  # noqa: E402
 ADDON = "addons/petrichor"
 PET = ["bin/pet.windows.x86_64.exe", "bin/pet.linux.x86_64", "bin/pet.macos.universal"]
 EXECUTABLES = (".dll", ".so", ".dylib", "/pet", *(name.removeprefix("bin") for name in PET))
+DOCS = ("getting-started.md", "getting-started.zh.md", "language-spec.md", "language-spec.zh.md")
 
 
 def git(*args, cwd=ROOT):
@@ -102,6 +104,17 @@ def addon_files(found, version, allow_missing):
     # platform/windows/os_windows.cpp:489-499; ed1daf0), which a commit made
     # while it runs would take.
     files[f"{ADDON}/bin/.gitignore"] = b"~*\n"
+    # Links to the repository's other files name this commit: on main between
+    # releases, VERSION and its tag are those of the release before.
+    commit = git("rev-parse", "HEAD").decode().strip()
+    for name in DOCS:
+        text = (ROOT / "docs" / name).read_bytes().decode()
+        text = re.sub(r"\]\((?![a-z]+:|#)([^)#]+)", lambda link: link[0] if link[1] in DOCS else f"](https://github.com/YYF233333/Petrichor/blob/{commit}/{posixpath.normpath('docs/' + link[1])}", text)
+        files[f"{ADDON}/docs/{name}"] = text.encode()
+    # Keeps the folder out of the editor's scan and of exports, include
+    # filters too (editor/file_system/editor_file_system.cpp:1183-1185, 3502-3505,
+    # editor/export/editor_export_platform.cpp:729-731, 1370; ed1daf0).
+    files[f"{ADDON}/docs/.gdignore"] = b""
     return files
 
 
@@ -126,7 +139,7 @@ def demo_files(addon, top, godot):
         "# Notice\n\n"
         "The .pet scripts of this project are translated from the GDScript files of Kenney's Starter Kit FPS.\n"
         f"It is https://github.com/KenneyNL/Starter-Kit-FPS at commit {kit}, under the licence in LICENSE.md.\n"
-        "addons/petrichor/ holds Petrichor, with its licences.\n"
+        "addons/petrichor/ holds Petrichor, with its licences, and in docs/ its guide and language specification.\n"
     ).encode()
     files["PETRICHOR.md"] = (ROOT / "tools" / "demo_trying.md").read_bytes()
     return {f"{top}/{name}": data for name, data in files.items()}

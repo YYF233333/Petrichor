@@ -28,6 +28,10 @@ Writing entries:
 - Runtime: `get_or_add()` through an untyped view checks its default only for a key the `Dictionary` lacks, the only one the engine uses it for ([c9858f3b](https://github.com/YYF233333/Petrichor/commit/c9858f3b)).
 - Runtime: `assign()` from a container typed otherwise whose elements fit takes them, where the engine refused the whole container and the target stayed as it was ([a169481d](https://github.com/YYF233333/Petrichor/commit/a169481d)).
 
+### Added
+
+- CLI: The addon carries the guide and the language specification of its version in `addons/petrichor/docs/`, which `pet --help` names, so that an agent in the project reads the rules of the version installed ([8efbd04b](https://github.com/YYF233333/Petrichor/commit/8efbd04b)).
+
 ### Fixed
 
 - Runtime: `assign()`, `append_array()` and the like from an untyped container no longer format a message for each element they check, which made them about 47 times slower ([26926a0b](https://github.com/YYF233333/Petrichor/commit/26926a0b)).
