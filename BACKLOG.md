@@ -40,7 +40,6 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - Gather into one check the about ten branches on `Engine::is_editor_hint()` that mean no code runs in the editor.
   - `PetScript::set_image` swaps every instance's image without comparing declarations. A structural change must turn the instances into placeholders instead, or a changed layout corrupts memory.
   - On a placeholder the runtime now says "The receiver is not a Petrichor instance." (`src/runtime/vm.cpp:1403, 1807`). The error must name the script and say it lacks `@tool`.
-- The addon carries its version's guide and spec in `addons/petrichor/docs/`, and `pet --help` names the folder, so an agent in a user's project reads the rules of the version installed. A `.gdignore` there keeps the folder out of the editor's scan, the project service's walk (architecture §6.5) and exports, include filters too (`editor/export/editor_export_platform.cpp:729-731, 1370`, `ed1daf0`).
 
 ## Later releases
 
