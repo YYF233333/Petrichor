@@ -1075,6 +1075,16 @@ void for_each_child(const Node &p_node, Fn &&p_fn) {
 	}
 }
 
+// Calls `p_fn` on each node of type `T` in `p_node`, itself included, each
+// before its children, which come in for_each_child()'s order.
+template <typename T, typename Node, typename Fn>
+void for_each_in(const Node &p_node, Fn &&p_fn) {
+	if constexpr (std::is_same_v<Node, T>) {
+		p_fn(p_node);
+	}
+	for_each_child(p_node, [&](const auto &p_child) { for_each_in<T>(p_child, p_fn); });
+}
+
 // The name of a script's file without its folders, which names a class
 // without class_name.
 inline std::string file_name(const std::string &p_path) {
@@ -1099,15 +1109,11 @@ inline std::string class_display_name(const ClassDecl *p_file, const std::string
 // declaration of that name hides it.
 inline std::set<std::string> names_read(const ClassDecl &p_file) {
 	std::set<std::string> names;
-	const auto visit = [&](const auto &p_self, const auto &p_node) -> void {
-		if constexpr (std::is_same_v<std::decay_t<decltype(p_node)>, Expr>) {
-			if (p_node.kind == ExprKind::Name || p_node.kind == ExprKind::Member || p_node.kind == ExprKind::Call) {
-				names.insert(p_node.text);
-			}
+	for_each_in<Expr>(p_file, [&](const Expr &p_expr) {
+		if (p_expr.kind == ExprKind::Name || p_expr.kind == ExprKind::Member || p_expr.kind == ExprKind::Call) {
+			names.insert(p_expr.text);
 		}
-		for_each_child(p_node, [&](const auto &p_child) { p_self(p_self, p_child); });
-	};
-	visit(visit, p_file);
+	});
 	return names;
 }
 

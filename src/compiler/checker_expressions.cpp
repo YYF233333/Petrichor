@@ -2216,18 +2216,14 @@ bool Checker::reads_parent(const Expr &p_expr) const {
 	}
 	const Expr *value = nullptr;
 	bool assigned = false;
-	const auto visit = [&](const auto &p_self, const auto &p_node) -> void {
-		if constexpr (std::is_same_v<std::decay_t<decltype(p_node)>, Stmt>) {
-			if (p_node.kind == StmtKind::Var && p_node.local == p_expr.index) {
-				value = p_node.value.get();
-			}
-			const Expr *target = p_node.kind == StmtKind::Assign ? p_node.target.get() : nullptr;
-			assigned = assigned || (target && target->kind == ExprKind::Name && target->target == Target::Local && target->index == p_expr.index);
-		}
-		for_each_child(p_node, [&](const auto &p_child) { p_self(p_self, p_child); });
-	};
 	for (const std::unique_ptr<Stmt> &stmt : function->body) {
-		visit(visit, *stmt);
+		for_each_in<Stmt>(*stmt, [&](const Stmt &p_stmt) {
+			if (p_stmt.kind == StmtKind::Var && p_stmt.local == p_expr.index) {
+				value = p_stmt.value.get();
+			}
+			const Expr *target = p_stmt.kind == StmtKind::Assign ? p_stmt.target.get() : nullptr;
+			assigned = assigned || (target && target->kind == ExprKind::Name && target->target == Target::Local && target->index == p_expr.index);
+		});
 	}
 	return value && value->kind != ExprKind::Name && !assigned && reads_parent(*value);
 }

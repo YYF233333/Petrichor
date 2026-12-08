@@ -570,28 +570,6 @@ const std::string *preload_written(const Expr &p_expr) {
 	return literal ? &p_expr.args[0]->text : nullptr;
 }
 
-template <typename Node, typename Fn>
-void for_each_expr(const Node &p_node, Fn &&p_fn) {
-	const auto visit = [&](const auto &p_self, const auto &p_child) -> void {
-		if constexpr (std::is_same_v<std::decay_t<decltype(p_child)>, Expr>) {
-			p_fn(p_child);
-		}
-		for_each_child(p_child, [&](const auto &p_next) { p_self(p_self, p_next); });
-	};
-	visit(visit, p_node);
-}
-
-template <typename Node, typename Fn>
-void for_each_type(const Node &p_node, Fn &&p_fn) {
-	const auto visit = [&](const auto &p_self, const auto &p_child) -> void {
-		if constexpr (std::is_same_v<std::decay_t<decltype(p_child)>, TypeRef>) {
-			p_fn(p_child);
-		}
-		for_each_child(p_child, [&](const auto &p_next) { p_self(p_self, p_next); });
-	};
-	visit(visit, p_node);
-}
-
 } // namespace
 
 std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_path, const ProjectApi &p_project) {
@@ -672,15 +650,15 @@ std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_p
 	for (const ClassDecl *cls : all) {
 		const auto add = [&](const Expr &p_expr) { static_code.insert(&p_expr); };
 		for (const VarDecl &variable : cls->static_vars) {
-			for_each_expr(variable, add);
+			for_each_in<Expr>(variable, add);
 		}
 		for (const FuncDecl &function : cls->functions) {
 			if (function.name == "_static_init") {
-				for_each_expr(function, add);
+				for_each_in<Expr>(function, add);
 			}
 		}
 	}
-	for_each_expr(p_file, [&](const Expr &p_expr) {
+	for_each_in<Expr>(p_file, [&](const Expr &p_expr) {
 		const std::string *preloaded = held_by_constants.count(&p_expr) ? nullptr : preload_written(p_expr);
 		if (preloaded) {
 			edges.push_back({ file_at(*preloaded, p_path, p_project), p_expr.range, false, !static_code.count(&p_expr) });
@@ -689,7 +667,7 @@ std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_p
 	// The containers built as the class loads, but of the file's own classes,
 	// whose scripts the loading file gives them (spec §7.6).
 	const auto containers = [&](const auto &p_node) {
-		for_each_type(p_node, [&](const TypeRef &p_type) {
+		for_each_in<TypeRef>(p_node, [&](const TypeRef &p_type) {
 			if (p_type.name != "Array" && p_type.name != "Dictionary") {
 				return;
 			}
