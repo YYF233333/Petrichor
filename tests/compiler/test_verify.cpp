@@ -197,6 +197,16 @@ TEST_CASE("arrays and Strings are indexed and iterated, in their elements' types
 	}
 }
 
+TEST_CASE("an Array is read only once written, as a frame's starts dead") {
+	compiler::CompileResult result = compile("extends Node\n\nfunc g() -> int:\n\tvar a: Array[int] = []\n\tvar n := a.size()\n\tvar b: Array[int] = []\n\treturn n + b.size()\n");
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	bytecode::Function &g = function_named(result.module, "g");
+	const auto b = std::find_if(g.slots.begin(), g.slots.end(), [](const bytecode::Slot &p_slot) { return p_slot.name == "b"; });
+	REQUIRE(b != g.slots.end());
+	g.code[find_instruction(g, Op::CALL_BUILTIN) + 3] = b->offset; // a.size() of b, before b is written
+	CHECK(rejected(result.module, "reads \"b\""));
+}
+
 TEST_CASE("a place is a member or a static variable of the operand's type, where a place may be") {
 	compiler::CompileResult result = compile("extends Node\nvar items: Array[int] = [1]\nvar label := \"x\"\nstatic var shared: Array[int] = [2]\n\nfunc read(i: int) -> int:\n\tvar n := items[i]\n\tn += shared[i]\n\treturn n\n\nstatic func plain(i: int) -> int:\n\tvar n := shared[i]\n\treturn n\n");
 	REQUIRE_MESSAGE(result.ok(), messages(result));

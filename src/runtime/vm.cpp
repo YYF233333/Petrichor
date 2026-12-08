@@ -772,7 +772,11 @@ PETRICHOR_INLINE int bind_arguments(const ClassImage &p_image, uint32_t p_functi
 		} else if (i >= given) {
 			copy_value(type, slot, capture);
 			capture += type.size;
-		} else if (i == fixed ? !fill_rest(type, slot, p_argc > arg ? p_argc - arg : 0, [&](size_t p_rest) { return p_argument(arg + p_rest); }, r_error.emplace()) : arg < p_argc && !p_copy(arg, type, slot) && !entry_check(type, p_argument(arg), slot, r_error.emplace())) {
+		} else if (i != fixed && arg >= p_argc) {
+			// The callee computes it over the default, as the verifier takes
+			// every parameter to be written (bytecode::starts_dead()).
+			construct_value(type, slot);
+		} else if (i == fixed ? !fill_rest(type, slot, p_argc > arg ? p_argc - arg : 0, [&](size_t p_rest) { return p_argument(arg + p_rest); }, r_error.emplace()) : !p_copy(arg, type, slot) && !entry_check(type, p_argument(arg), slot, r_error.emplace())) {
 			return int(i);
 		}
 	}
@@ -2052,12 +2056,9 @@ class Execution {
 
 	PETRICHOR_NOINLINE bool op_encode(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		const TypeImage &type = image.types[p_op[1]];
-		const Variant encoded = encode(type, p_frame + p_op[3]);
-		if (type.storage == ValueType::Array) {
-			*reinterpret_cast<Array *>(p_frame + p_op[2]) = encoded;
-		} else {
-			*reinterpret_cast<Dictionary *>(p_frame + p_op[2]) = encoded;
-		}
+		// Also into a dead slot, which godot-cpp's assignment of a Dictionary
+		// would destroy (bytecode::starts_dead()).
+		from_variant(type.storage, encode(type, p_frame + p_op[3]), p_frame + p_op[2]);
 		return within_depth(p_fn, p_line);
 	}
 
@@ -3520,7 +3521,7 @@ public:
 					NEXT_CALL_IF(op_call_value(code + pc, frame, fn, record.line));
 				case Op::CLEAR:
 					for (uint32_t i = 0; i < code[pc + 4]; i++) {
-						clear_value(image.types[code[pc + 5 + 2 * i]], frame + code[pc + 6 + 2 * i]);
+						clear_value(image.types[code[pc + 5 + 2 * i]], frame + code[pc + 6 + 2 * i], true);
 					}
 					pc += bytecode::call_length(code + pc);
 					break;

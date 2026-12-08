@@ -213,10 +213,16 @@ struct TypeImage {
 // which must not be copied.
 std::vector<TypeImage> type_images(const std::vector<bytecode::TypeDesc> &p_types);
 
-void construct_value(const TypeImage &p_type, uint8_t *p_slot);
+// The type's default; with `p_dead`, what starts dead in a frame is left dead
+// (bytecode::starts_dead()).
+void construct_value(const TypeImage &p_type, uint8_t *p_slot, bool p_dead = false);
+// Whether an Array, a Dictionary or a packed array in the slot is dead: the
+// slot of a frame has not been written whole since it started or was cleared.
+bool is_dead(const TypeImage &p_type, const uint8_t *p_slot);
 void destroy_value(const TypeImage &p_type, uint8_t *p_slot);
-// The type's default in the slot, releasing what it held (spec §6.8).
-void clear_value(const TypeImage &p_type, uint8_t *p_slot);
+// The type's default in the slot, as construct_value() makes it, releasing
+// what it held (spec §6.8).
+void clear_value(const TypeImage &p_type, uint8_t *p_slot, bool p_dead);
 void copy_value(const TypeImage &p_type, uint8_t *p_dst, const uint8_t *p_src);
 // A struct is encoded (spec §3.6, §10.1); a container is itself, also one
 // that keeps boxes.
@@ -334,7 +340,8 @@ public:
 
 // The slots of a frame or of an instance's members: zeroed as a whole, then
 // those whose default value is not all zero bytes, such as Basis or Array, are
-// constructed, and only those that own something are destroyed.
+// constructed, but for a frame's that start dead (bytecode::starts_dead()),
+// and only those that own something are destroyed.
 struct SlotLayout {
 	uint32_t size = 0;
 	std::vector<std::pair<uint32_t, bytecode::ValueType>> constructed; // Offset and type.
