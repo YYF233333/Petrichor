@@ -7,8 +7,6 @@
 Refactorings that remove code, taken in this order. Each minor release takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
 
 - Small ones, about 25 lines less in all:
-  - `hex_digit` (`src/adapter/editor/lsp_server.cpp`) replaced by `std::from_chars` over the two digits;
-  - the LSP command's conflicts copied after `held()`, not filtered from what it returns;
   - the fuzz seed from `bytecode::hash_source`, the scene paths from `FakeProject::scene_paths()`, `tools/check_doc_pairs.py` calling `check_spec_translation.git`, and `differential.py`'s unread `self.output`.
 
 ## Next release

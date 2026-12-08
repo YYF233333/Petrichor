@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <chrono>
 #include <climits>
 #include <cmath>
@@ -251,17 +252,6 @@ Dictionary range(const compiler::Utf16Position &p_start, const compiler::Utf16Po
 	return result;
 }
 
-int hex_digit(const std::string &p_text, size_t p_at) {
-	const char c = p_at < p_text.size() ? p_text[p_at] : '\0';
-	if (c >= '0' && c <= '9') {
-		return c - '0';
-	}
-	if ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
-		return (c | 0x20) - 'a' + 10;
-	}
-	return -1;
-}
-
 #ifdef _WIN32
 extern "C" __declspec(dllimport) unsigned long __stdcall GetLongPathNameW(const wchar_t *p_short, wchar_t *r_long, unsigned long p_size);
 #endif
@@ -342,12 +332,12 @@ std::string project_path(const Variant &p_uri) {
 			path += rest[at];
 			continue;
 		}
-		const int high = hex_digit(rest, at + 1);
-		const int low = hex_digit(rest, at + 2);
-		if (high < 0 || low < 0) {
+		const char *digits = rest.data() + at + 1;
+		unsigned byte = 0;
+		if (rest.size() - at < 3 || std::from_chars(digits, digits + 2, byte, 16).ptr != digits + 2) {
 			return std::string();
 		}
-		path += char(high * 16 + low);
+		path += char(byte);
 		at += 2;
 	}
 	if (!is_utf8(path) || std::any_of(path.begin(), path.end(), [](char c) { return static_cast<unsigned char>(c) < 0x20; })) {
@@ -907,12 +897,8 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 		for (int64_t i = 0; listed.get_type() == Variant::ARRAY && i < Array(listed).size(); i++) {
 			args.push_back(to_utf8(Array(listed)[i].stringify()));
 		}
-		std::set<std::string> warned;
-		for (const std::string &file : held()) {
-			if (conflicts.count(file)) {
-				warned.insert(file);
-			}
-		}
+		held();
+		const std::set<std::string> warned = conflicts;
 		const std::optional<std::pair<std::string, int>> ran = run(to_utf8(params.get("command", String()).stringify()), args, warned);
 		if (ran) {
 			Dictionary result;
