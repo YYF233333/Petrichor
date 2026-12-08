@@ -1180,6 +1180,8 @@ func _init_parameters() -> void:
 	_check(constructed.private_size() == 8 and load("res://language/construct_private.pet").callv("new", []) == null, "a class whose _init() is not pub is made only through its own methods")
 	_check_errors(["res://language/construct_private.pet cannot be constructed here: its _init() is not pub.", "Error calling method from 'callv': 'PetScript::new': Method not found."], "GDScript cannot construct a class whose _init() is not pub")
 	_check(constructed.made_by_value() == "4 c [\"initializer\", \"_init\"] 5 b 9", "new as a value constructs as new(...) does, also where _init() is not pub")
+	_check(constructed.failed_initializers().is_empty(), "a program error in the initializers ends them, and new(...) runs no _init() (spec §8.1)")
+	_check_errors(["construct_check.pet:59: Index 1 is out of bounds (size 0)."], "the program error of an initializer that new(...) runs")
 	RefCounted.new().set_script(load("res://language/construct_check.pet"))
 	_check_errors(["construct_check.pet:12: ConstructCheck was constructed without arguments, but its _init() requires them; construct it with new(...)."], "the engine constructing a class whose _init() has required parameters is a program error")
 	var node_made := ConstructNode.new(self)

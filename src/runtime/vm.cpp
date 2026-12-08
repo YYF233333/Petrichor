@@ -988,10 +988,10 @@ PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, 
 		return false;
 	}
 	if (!p_image.class_scripts[p_class].is_empty()) {
-		Object *made = object.get_validated_object();
-		ScriptedObject instance;
+		// Made just now, it is alive.
+		Object *made = internal::get_object_instance_binding(object_pointer(object));
 		const ClassImage::ClassLink *link = p_image.link_class(p_class);
-		if (!attach_script(made, link ? link->script : class_script(p_image.class_scripts[p_class]), p_without_init, instance, r_initialized)) {
+		if (!attach_script(made, p_image.classes[p_class], link ? link->script : class_script(p_image.class_scripts[p_class]), link ? link->image->shared_from_this() : nullptr, p_without_init, nullptr, r_initialized)) {
 			if (!Object::cast_to<RefCounted>(made)) {
 				memdelete(made);
 			}

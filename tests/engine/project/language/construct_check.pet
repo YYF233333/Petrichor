@@ -44,3 +44,22 @@ pub func made_by_value() -> String:
 	var made := make.call(4, "c")
 	var spread: ConstructCheck = make.callv([5])
 	return "%d %s %s %d %s %d" % [made.left, made.right, made.steps, spread.left, spread.right, ConstructPrivate.maker().call(9).size]
+
+
+# A program error in the initializers ends them, and new(...) runs no
+# _init() (spec §8.1).
+class Failing:
+	var broken := ConstructCheck.nth([], 1)
+
+	func _init(a: int):
+		ConstructCheck.step("failing _init")
+
+
+static func nth(items: Array[int], at: int) -> int:
+	return items[at]
+
+
+pub func failed_initializers() -> Array[String]:
+	order.clear()
+	Failing.new(1)
+	return order

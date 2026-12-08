@@ -506,6 +506,11 @@ bool PetScript::apply_image(const std::shared_ptr<const ClassImage> &p_image, co
 	return true;
 }
 
+void PetScript::instance_made(PetInstance *p_instance) {
+	std::lock_guard<std::mutex> lock(mutex);
+	instances.insert(p_instance);
+}
+
 void PetScript::instance_freed(PetInstance *p_instance) {
 	std::lock_guard<std::mutex> lock(mutex);
 	instances.erase(p_instance);
@@ -674,13 +679,7 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 		ERR_PRINT(vformat("%s extends %s and cannot be attached to %s.", get_script_path(), current->base_class, p_for_object->get_class()));
 		return nullptr;
 	}
-	PetInstance *instance = memnew(PetInstance(const_cast<PetScript *>(this), current, p_for_object));
-	{
-		std::lock_guard<std::mutex> lock(mutex);
-		instances.insert(instance);
-	}
-	instance->storage->script_instance = gdextension_interface::script_instance_create3(&PetInstance::info, instance);
-	return instance->storage->script_instance;
+	return create_instance(const_cast<PetScript *>(this), current, p_for_object);
 }
 
 void *PetScript::_placeholder_instance_create(Object *p_for_object) const {
