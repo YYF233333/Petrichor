@@ -6,7 +6,6 @@
 
 Refactorings that remove code, taken in this order. Each minor release takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
 
-- Operator spellings from the lexer's table, about 35 lines less. Now `operator_name` (`src/compiler/checker_expressions.cpp`) repeats 17 of them in a switch. `token_name` keeps quoting them for errors.
 - One walk over the nodes of one kind, about 20 lines less. `for_each_expr` and `for_each_type` (`src/compiler/script_classes.cpp`), `names_read` (`src/compiler/ast.h`), the setter's count of writes (`src/compiler/checker.cpp`) and the local's source check (`src/compiler/checker_expressions.cpp`) each recurse over `for_each_child`. The walk that prunes (`checker.cpp`, after the setter's) stays its own.
 - Fixed lists of strings built as one `PackedStringArray`, about 20 lines less: the reserved words, delimiters and extensions of `src/adapter/pet_language.cpp`, and the loader's and saver's extensions (`src/adapter/pet_resource_format.cpp`).
 - The callbacks that free property and method lists, shared by instances and placeholders (`src/adapter/pet_instance.cpp`, `pet_placeholder.cpp`), about 20 lines less. A method's `arguments` are made and freed by `make_property_list` and `free_property_list`.

@@ -11,52 +11,11 @@ static Type awaited(const Type &p_signal) {
 	return p_signal.args.empty() ? Type::of(TypeKind::Void) : p_signal.args[0];
 }
 
-const char *operator_name(TokenKind p_op) {
-	switch (p_op) {
-		case TokenKind::Plus:
-			return "+";
-		case TokenKind::Minus:
-			return "-";
-		case TokenKind::Star:
-			return "*";
-		case TokenKind::StarStar:
-			return "**";
-		case TokenKind::Slash:
-			return "/";
-		case TokenKind::Percent:
-			return "%";
-		case TokenKind::EqualEqual:
-			return "==";
-		case TokenKind::BangEqual:
-			return "!=";
-		case TokenKind::Less:
-			return "<";
-		case TokenKind::LessEqual:
-			return "<=";
-		case TokenKind::Greater:
-			return ">";
-		case TokenKind::GreaterEqual:
-			return ">=";
-		case TokenKind::ShiftLeft:
-			return "<<";
-		case TokenKind::ShiftRight:
-			return ">>";
-		case TokenKind::Ampersand:
-			return "&";
-		case TokenKind::Pipe:
-			return "|";
-		case TokenKind::Caret:
-			return "^";
-		default:
-			return "";
-	}
-}
-
 // Whether the engine has `p_op` with null on one side and a value of type
 // `p_other` on the other, which GDScript then evaluates; without it GDScript
 // fails there (core/variant/variant_op.cpp:487-1032, 1049-1054; ed1daf0).
 static bool null_operator(TokenKind p_op, const Type &p_other, bool p_null_left) {
-	const std::string name = operator_name(p_op);
+	const std::string name = token_text(p_op);
 	const std::string other = p_other.builtin_name();
 	const builtin::Class *type = builtin::find_class(p_null_left ? "Nil" : other);
 	for (uint32_t i = 0; type && i < type->operator_count; i++) {
@@ -74,7 +33,7 @@ static const builtin::Operator *table_operator(TokenKind p_op, const Type &p_lef
 	const std::string left = p_left.builtin_name();
 	const std::string right = p_right.builtin_name();
 	const builtin::Class *type = left.empty() ? nullptr : builtin::find_class(left);
-	const std::string name = operator_name(p_op);
+	const std::string name = token_text(p_op);
 	for (uint32_t i = 0; type && !right.empty() && i < type->operator_count; i++) {
 		if (name == type->operators[i].name && right == type->operators[i].right_type) {
 			return &type->operators[i];

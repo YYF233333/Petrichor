@@ -22,6 +22,11 @@ const char *token_name(TokenKind p_kind) {
 	return names[int(p_kind)];
 }
 
+const char *token_text(TokenKind p_kind) {
+	static const char *const texts[] = { PETRICHOR_TOKENS(PETRICHOR_TOKEN_NAME, PETRICHOR_TOKEN_NAME, PETRICHOR_TOKEN_NAME) };
+	return texts[int(p_kind)];
+}
+
 size_t node_path_end(const std::vector<Token> &p_tokens, size_t p_start, bool &r_complete) {
 	bool unique = p_tokens[p_start].kind == TokenKind::Percent;
 	size_t i = p_start + 1;
