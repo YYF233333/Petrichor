@@ -209,6 +209,10 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
 
 非 RefCounted 对象存为 ObjectID 和指针，访问时检查存活（规范 §3.3）；RefCounted 持强引用。实例成员由实例和其上运行的调用共同持有。方法运行中实例若被删除（`free()`、`set_script`），成员只标记为已释放，此后访问成员或 self 是程序错误。
 
+- **建实例**：`new()` 建好宿主后经扩展接口 `object_set_script_instance` 直接挂实例，再跑初始化式，与 GDScript 的 `new()` 一样不经 `Object::set_script()`（`modules/gdscript/gdscript.cpp:157-194, 229-241`，`core/extension/gdextension_interface.cpp:1601-1608`，`ed1daf0`）。编辑器中，或镜像不是该脚本的、只有声明、抽象、宿主类不符时，仍调用 `set_script()`，由引擎报错。
+  - 场景和外部 `set_script()` 经引擎回调 `_instance_create`，也先挂实例再跑初始化式，引擎随后赋的是同一个指针（`core/object/object.cpp:987`）。
+  - 初始化失败时，`new()` 先去掉对象的脚本实例，非 RefCounted 的再销毁，与 GDScript 相同（`gdscript.cpp:176-203, 241-246`）。
+
 - **RefCounted 的 `PREDELETE` 保护**：`PREDELETE` 期间引用计数已归零，由它构造的 Variant 为 null（规范 §6.6）。调用自身引擎方法和属性时，接收者直接取实例指针，不经 self 的 Variant。此时把 self 当作值使用或用 lambda 捕获 self 都是程序错误；`PREDELETE` 分支中的写法在编译期被拒绝，辅助函数中的在运行时发现。
 - **debug 释放位置环**：debug 构建记下释放时本线程正在执行的本语言语句（规范 §3.3），来源有三种：本语言实例的 `PREDELETE`、本语言调用的 `free()` 以及 `queue_free()`。
   - 位置存入本线程 4096 项的环形缓冲，记录时不分配内存也不等待。各线程的环登记在一张表中，线程结束后环仍保留给下一个新线程使用。
