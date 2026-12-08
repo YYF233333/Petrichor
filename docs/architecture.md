@@ -219,11 +219,12 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
 
 每种类型有类型描述，提供复制、移动、析构和与 Variant 的转换（§10.1）。编译器为每个栈帧生成槽位类型表，供析构、协程搬移栈帧和调试器使用。
 
-- **死槽位**（0.5 的字节码地基，见 `BACKLOG.md`）：Array、Dictionary 和 packed 数组的槽位全为零字节时是死的，不持有容器。它们的默认值要在堆上新建，现在进入帧时和 `CLEAR` 时都新建一个。其他类型的默认值本来就是全零，不受影响。
-  - 引擎能处理死值的析构和写入：析构全零的 Array 什么也不做（`core/variant/array.cpp:74-77`，`ed1daf0`）。往全零的 Array 或 Dictionary 赋值都正常（`array.cpp:56-73`，`core/variant/dictionary.cpp:287-300`），引擎经 ptrcall 写结果也是赋值（`core/variant/method_ptrcall.h:47-48, 69-70`）。析构全零的 Dictionary 会打印错误（`dictionary.cpp:351-352, 779-781`），所以析构前先判空。
-  - 死值不能读：复制它时引擎报错（`array.cpp:59`），调用它的方法会崩溃。所以 verifier 按字节码做写前不读的数据流：在每条路径上，这些槽位（含 struct 字段的子槽位）被读之前必须已经写过，`CLEAR` 之后又回到未写。读写按 emit schema 区分：`D`、`d` 是写，其余操作数、位置、基底和实参是读。证明不了的字节码不能加载。
-  - 编译器本来就在声明处写局部变量，所以帧的默认值只是占位：`Array[int]` 槽位进入帧时放的是无类型的空 Array。改后进入帧时只清零，`CLEAR` 析构后清零，都不再新建容器。GDScript 在语句结束时为能含对象的临时值新建空容器（`modules/gdscript/gdscript_byte_codegen.cpp:1911-1948`），这一处本语言省掉了。
-  - 按槽位表整体读帧的地方要认得死值：调试器现在列出函数的全部具名槽位（`_debug_get_stack_level_locals`，`src/adapter/pet_language.cpp`），死的不列；求值调试表达式时也一样。
+- **死槽位**：Array、Dictionary 和 packed 数组的默认值要在堆上新建，帧里的这些槽位（含 struct 字段和 `T?` 里的）因此不建默认值：进入帧时只清零，`CLEAR` 析构后也清零。全为零字节的槽位是死的，不持有容器。其他类型的默认值就地构造，不在堆上，照旧构造。
+  - 编译器本来就在声明处写局部变量，帧的默认值只是占位：`Array[int]` 槽位进入帧时放的是无类型的空 Array。GDScript 在语句结束时为能含对象的临时值新建空容器（`modules/gdscript/gdscript_byte_codegen.cpp:1911-1948`，`ed1daf0`），这一处本语言省掉了。
+  - 调用省略的参数在绑定实参时就构造默认值，被调函数再在它上面计算默认参数，因为 verifier 把参数都算作入口时已写。
+  - 引擎能处理死值的析构和写入：析构全零的 Array 什么也不做（`core/variant/array.cpp:74-77`）。往全零的 Array 或 Dictionary 赋值都正常（`array.cpp:56-73`，`core/variant/dictionary.cpp:287-300`），引擎经 ptrcall 写结果也是赋值（`core/variant/method_ptrcall.h:47-48, 69-70`）。析构全零的 Dictionary 会打印错误（`dictionary.cpp:351-352, 779-781`），所以析构前先判空。godot-cpp 的赋值先经引擎析构旧值（生成的 `Dictionary::operator=`），往可能死的 Dictionary 槽位写入因此不用它。
+  - 死值不能读：复制它时引擎报错（`array.cpp:59`），调用它的方法会崩溃。所以 verifier 按字节码做写前不读的数据流：在每条路径上，这些槽位被读之前必须已经写过，`CLEAR` 之后又回到未写，汇合处取交集。读写按 emit schema 区分：`D`、`d` 是写，其余操作数、位置、基底和实参是读，`SET_INDEX` 的基底是位置，也是读。跳转边上不算写，因为 ITERATE 越过末尾跳出时不写 dst。证明不了的字节码不能加载。
+  - 调试器列出函数的具名槽位（`_debug_get_stack_level_locals`，`src/adapter/pet_language.cpp`），死的不列。
 
 - **常量表与 `preload`**：编译器知道的条目在类加载时直接写入常量表，包括标量、字符串、None、带载荷 enum 的分支和内置类型常量。引擎计算的条目由模块的常量函数 `@constants` 在类加载时算出一次。它用函数体同样的指令计算，再由 `INIT_CONSTANT` 写入条目并逐层设为只读，此后每次读到同一个容器。函数体中的 int、float 和 bool 常量作为栈帧预设值随清零一并写入，读取无需指令。引擎算出的值（如 `Vector2(1, 2)`、`sin(1.0)`）存为原生布局，读常量表原样复制。容器字面量则每次求值新建。packed 数组字面量（规范 §3.13）逐个 `append()` 建成，作常量时也一样。
   - 每个 `preload`（含函数体中的）都是常量表条目，由 `@constants` 经 `LOAD_RESOURCE` 加载。资源随类加载，与 GDScript 在编译脚本时加载一致，使用处不再加载。构建后文件改了类型时，程序错误报在常量所在行，类加载失败。
