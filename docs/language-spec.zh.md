@@ -656,6 +656,8 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 
 - 子类 `_init` 签名不受覆盖规则约束。
 - 实例和静态成员的初始化式均按声明顺序直接写底层字段，不经过 setter。同时有初始化式和 setter 时给出提示。直接读取本类后声明的成员报编译错误。派生状态在 `_ready` 或 `_static_init` 中计算。
+- 实例成员的初始化式运行时，对象已挂上本类脚本，`get_script()`、`has_method()` 和按名调用都能看到它，与 GDScript 相同。`new()` 不发出 `script_changed`，也与 GDScript 相同。
+- `new()` 运行的成员初始化式或 `_init` 报程序错误时，调用 `new()` 的整条调用链照程序错误的规则中止，不交出这个对象。GDScript 调用 `new()` 时得到 null，与 GDScript 的类相同。场景、`instantiate()` 和 `set_script()` 由引擎发起，错误只结束这次引擎调用。
 
 ### 6.2 必须赋值的成员
 
