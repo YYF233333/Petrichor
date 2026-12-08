@@ -13,7 +13,6 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/classes/scene_tree.hpp>
 #include <godot_cpp/classes/scene_tree_timer.hpp>
-#include <godot_cpp/classes/window.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/core/object.hpp>
@@ -991,7 +990,7 @@ PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, 
 		// Made just now, it is alive.
 		Object *made = internal::get_object_instance_binding(object_pointer(object));
 		const ClassImage::ClassLink *link = p_image.link_class(p_class);
-		if (!attach_script(made, p_image.classes[p_class], link ? link->script : class_script(p_image.class_scripts[p_class]), link ? link->image->shared_from_this() : nullptr, p_without_init, nullptr, r_initialized)) {
+		if (!attach_script(made, p_image.classes[p_class], link ? link->object : class_script(p_image.class_scripts[p_class]), link ? link->image->shared_from_this() : nullptr, p_without_init, nullptr, r_initialized)) {
 			if (!Object::cast_to<RefCounted>(made)) {
 				memdelete(made);
 			}
@@ -1379,42 +1378,47 @@ class Execution {
 		return statics.at(offset);
 	}
 
-	// A static variable of the class at `p_class`, or of this one (spec §4.8),
-	// which a read of an @late one finds assigned (§6.3); null with the reason
-	// after a program error.
-	uint8_t *static_variable(uint32_t p_class, uint32_t p_variable, uint32_t p_type, bool p_writes, String &r_error) {
-		std::shared_ptr<const ClassImage> other;
+	// A static variable of this class, or of the class at `p_class` by the
+	// name and type of the property `p_variable`, linked by name in its
+	// current image (spec §4.8, architecture §2.2, §6.1), which a read of an
+	// @late one finds assigned (§6.3); null with the reason after a program
+	// error.
+	uint8_t *static_variable(uint32_t p_class, uint32_t p_variable, bool p_writes, String &r_error) {
+		const ClassImage *owner = &image;
+		uint32_t index = p_variable;
 		if (p_class != NO_SLOT) {
-			const String &path = image.class_scripts[p_class];
-			other = image.base;
-			while (other && other->path != path) {
-				other = other->base;
-			}
-			if (!other) {
-				other = script_image(path);
-			}
-			if (!other) {
-				r_error = vformat("%s cannot be loaded.", path);
+			const ClassImage::ClassLink *link = image.link_class(p_class);
+			if (!link) {
+				r_error = vformat("%s cannot be loaded.", image.class_scripts[p_class]);
 				return nullptr;
 			}
-			const std::vector<bytecode::Member> &variables = other->module.statics;
-			if (p_variable >= variables.size() || other->types[variables[p_variable].type].type_id != image.types[p_type].type_id) {
-				r_error = vformat("A static variable of %s is not the one this script was compiled against. Build the project again.", path);
-				return nullptr;
+			owner = link->image;
+			const StringName &name = image.properties[p_variable];
+			const uint32_t type_id = image.types[image.module.properties[p_variable].type].type_id;
+			const auto fits = [&](uint32_t p_index) { return p_index < owner->static_names.size() && same_name(owner->static_names[p_index], name) && owner->types[owner->module.statics[p_index].type].type_id == type_id; };
+			std::atomic<uint64_t> &linked = image.member_links[p_variable];
+			index = linked_index(linked);
+			if (!fits(index)) {
+				const int found = owner->find_static(name);
+				if (found < 0 || !fits(uint32_t(found))) {
+					r_error = vformat("A static variable of %s is not the one this script was compiled against. Build the project again.", image.class_scripts[p_class]);
+					return nullptr;
+				}
+				index = uint32_t(found);
+				relink(linked, index);
 			}
 		}
-		const ClassImage &owner = other ? *other : image;
-		Statics &statics = *owner.statics;
-		if (statics.state.load(std::memory_order_acquire) != Statics::State::Initialized && !static_ready(owner, p_variable, r_error)) {
+		Statics &statics = *owner->statics;
+		if (statics.state.load(std::memory_order_acquire) != Statics::State::Initialized && !static_ready(*owner, index, r_error)) {
 			return nullptr;
 		}
-		const bytecode::Member &variable = owner.module.statics[p_variable];
-		if (variable.is_late && !p_writes && !owner.static_assigned(p_variable)) {
-			r_error = vformat("\"%s\" has not been assigned.", class_label(owner) + "." + to_godot(variable.name));
+		const bytecode::Member &variable = owner->module.statics[index];
+		if (variable.is_late && !p_writes && !owner->static_assigned(index)) {
+			r_error = vformat("\"%s\" has not been assigned.", class_label(*owner) + "." + to_godot(variable.name));
 			return nullptr;
 		}
 		if (variable.is_late && p_writes) {
-			owner.static_assigned(p_variable) = 1;
+			owner->static_assigned(index) = 1;
 		}
 		return statics.at(variable.offset);
 	}
@@ -1501,7 +1505,7 @@ class Execution {
 
 	PETRICHOR_NOINLINE bool op_load_static(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		String error;
-		const uint8_t *variable = static_variable(p_op[3], p_op[4], p_op[1], false, error);
+		const uint8_t *variable = static_variable(p_op[3], p_op[4], false, error);
 		if (!variable) {
 			return fail(p_fn, p_line, error);
 		}
@@ -1511,7 +1515,7 @@ class Execution {
 
 	PETRICHOR_NOINLINE bool op_store_static(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		String error;
-		uint8_t *variable = static_variable(p_op[2], p_op[3], p_op[1], true, error);
+		uint8_t *variable = static_variable(p_op[2], p_op[3], true, error);
 		if (!variable) {
 			return fail(p_fn, p_line, error);
 		}
@@ -1697,7 +1701,7 @@ class Execution {
 
 	PETRICHOR_NOINLINE bool op_get_script(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		const ClassImage::ClassLink *link = image.link_class(p_op[1]);
-		const Variant script = link ? link->script : class_script(image.class_scripts[p_op[1]]);
+		const Variant script = link ? link->object : class_script(image.class_scripts[p_op[1]]);
 		if (script.get_type() != Variant::OBJECT || !script.booleanize()) {
 			return fail(p_fn, p_line, vformat("Cannot load the script of %s.", image.class_scripts[p_op[1]]));
 		}
@@ -1739,24 +1743,21 @@ class Execution {
 	}
 
 	PETRICHOR_NOINLINE bool op_get_singleton(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
-		const GDExtensionObjectPtr singleton = gdextension_interface::global_get_singleton(image.classes[p_op[1]]._native_ptr());
-		if (!singleton) {
+		const ClassImage::ClassLink *link = image.link_singleton(p_op[1]);
+		if (!link) {
 			return fail(p_fn, p_line, vformat("The engine has no singleton %s.", image.classes[p_op[1]]));
 		}
-		take_returned_object(p_frame + p_op[2], singleton, false);
+		copy_value(ValueType::Object, p_frame + p_op[2], data_of(link->object));
 		return true;
 	}
 
 	PETRICHOR_NOINLINE bool op_get_autoload(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
-		// An autoload is a child of the root by its name (spec §7.3).
-		const StringName name = image.values[p_op[1]];
-		SceneTree *tree = Object::cast_to<SceneTree>(Engine::get_singleton()->get_main_loop());
-		Window *root = tree ? tree->get_root() : nullptr;
-		Node *node = root ? root->get_node_or_null(NodePath(String(name))) : nullptr;
-		if (!node) {
-			return fail(p_fn, p_line, vformat("The autoload %s is not in the scene tree.", name));
+		// The node registered for the name, also once it is renamed or replaced (spec §7.3).
+		const ClassImage::ClassLink *link = image.link_autoload(p_op[1]);
+		if (!link) {
+			return fail(p_fn, p_line, vformat("The autoload %s is not in the scene tree.", image.values[p_op[1]]));
 		}
-		set_object(p_frame + p_op[2], Variant(node));
+		copy_value(ValueType::Object, p_frame + p_op[2], data_of(link->object));
 		return true;
 	}
 
@@ -1818,12 +1819,16 @@ class Execution {
 		return true;
 	}
 
+	// Whether the object slot holds a live object of the class at `p_class`.
+	bool live_of_class(const uint8_t *p_slot, uint32_t p_class) const {
+		return is_live_object(p_slot) && image.fits_class(object_pointer(ObjectView(p_slot).get()), p_class);
+	}
+
 	PETRICHOR_NOINLINE bool op_check_object(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line, bool p_live) {
-		ObjectView view(p_frame + p_op[2]);
-		const Variant &value = view.get();
-		const Object *object = value.get_validated_object();
-		if (is_none(value) || (object ? !image.fits_class(object, p_op[1]) : p_live)) {
-			const String mismatch = entry_mismatch(ValueType::Object, value, class_check(image, p_op[1]));
+		const uint8_t *slot = p_frame + p_op[2];
+		const bool live = is_live_object(slot);
+		if (is_none_object(slot) || (live ? !image.fits_class(object_pointer(ObjectView(slot).get()), p_op[1]) : p_live)) {
+			const String mismatch = entry_mismatch(ValueType::Object, ObjectView(slot).get(), class_check(image, p_op[1]));
 			return fail(p_fn, p_line, mismatch.substr(0, 1).to_upper() + mismatch.substr(1) + ".");
 		}
 		return true;
@@ -1832,9 +1837,7 @@ class Execution {
 	PETRICHOR_NOINLINE void op_cast_object(const uint32_t *p_op, uint8_t *p_frame) {
 		// A freed object is None for every type (spec §5.3).
 		const uint8_t *src = p_frame + p_op[3];
-		ObjectView view(src);
-		const Object *object = is_live_object(src) ? view.get().get_validated_object() : nullptr;
-		if (object && image.fits_class(object, p_op[1])) {
+		if (live_of_class(src, p_op[1])) {
 			copy_value(ValueType::Object, p_frame + p_op[2], src);
 		} else {
 			destroy_value(ValueType::Object, p_frame + p_op[2]);
@@ -1843,10 +1846,7 @@ class Execution {
 
 	PETRICHOR_NOINLINE void op_is_instance(const uint32_t *p_op, uint8_t *p_frame) {
 		// A freed object is no class's instance (spec §3.3).
-		const uint8_t *src = p_frame + p_op[3];
-		ObjectView view(src);
-		const Object *object = is_live_object(src) ? view.get().get_validated_object() : nullptr;
-		*reinterpret_cast<uint64_t *>(p_frame + p_op[2]) = object && image.fits_class(object, p_op[1]) ? 1 : 0;
+		*reinterpret_cast<uint64_t *>(p_frame + p_op[2]) = live_of_class(p_frame + p_op[3], p_op[1]) ? 1 : 0;
 	}
 
 	PETRICHOR_NOINLINE void op_is_script(const uint32_t *p_op, uint8_t *p_frame) {
@@ -3037,14 +3037,14 @@ public:
 		stack.push_back({ &image, context.self_image.get(), &fn, frame, context.storage.get(), p_async ? p_async->line : int(fn.line) });
 		StackFrame &record = stack.back();
 		if (debugging) {
-			debugger::enter_function();
+			debugger::step_depth(1);
 		}
 		struct Pop {
 			std::vector<StackFrame> &stack;
 			bool debugging;
 			~Pop() {
 				if (debugging) {
-					debugger::exit_function();
+					debugger::step_depth(-1);
 				}
 				stack.pop_back();
 			}

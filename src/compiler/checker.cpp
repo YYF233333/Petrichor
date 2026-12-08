@@ -1834,15 +1834,11 @@ void Checker::check_setter_awaits(const FuncDecl &p_setter, int p_member) {
 		}
 	}
 	int stores = 0;
-	const auto count = [&](const auto &p_self, const auto &p_node) -> void {
-		if constexpr (std::is_same_v<std::decay_t<decltype(p_node)>, Stmt>) {
-			const Target target = p_node.kind == StmtKind::Assign ? p_node.target->target : Target::None;
-			stores += (target == Target::Member && p_node.target->index == p_member) || (target == Target::Local && p_node.target->index == 0);
-		}
-		for_each_child(p_node, [&](const auto &p_child) { p_self(p_self, p_child); });
-	};
 	for (const std::unique_ptr<Stmt> &stmt : p_setter.body) {
-		count(count, *stmt);
+		for_each_in<Stmt>(*stmt, [&](const Stmt &p_stmt) {
+			const Target target = p_stmt.kind == StmtKind::Assign ? p_stmt.target->target : Target::None;
+			stores += (target == Target::Member && p_stmt.target->index == p_member) || (target == Target::Local && p_stmt.target->index == 0);
+		});
 	}
 	const std::string &text = cls.source->text;
 	const auto line = [&](const Stmt &p_stmt) {

@@ -147,7 +147,7 @@ std::string_view tried_method(std::string_view p_name);
 std::string try_version(std::string_view p_method);
 
 struct KeyedIndex {
-	const char *key; // "Class.property".
+	const char *key; // "Class.property", or "Class.method" of a class filter.
 	int32_t index;
 };
 

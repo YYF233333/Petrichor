@@ -936,6 +936,12 @@ class Lowerer : FunctionState {
 		return script_index(p_place.owner);
 	}
 
+	// This class's static variable by its index; another class's as a
+	// property, by which the runtime links its name (architecture §2.2, §6.1).
+	uint32_t static_variable(const Place &p_place, uint32_t p_class) {
+		return p_class == bytecode::NO_SLOT ? p_place.index : property(p_place.variable->name, type_index(p_place.type), int32_t(p_class));
+	}
+
 	// The setter or getter that using a static variable calls: its index in
 	// this class's functions, -1 for one of another class, or NO_ACCESSOR when
 	// it has none or this is it (spec §4.4).
@@ -2739,8 +2745,8 @@ class Lowerer : FunctionState {
 				ir::Instr i;
 				i.op = Op::LOAD_STATIC;
 				i.dst = temp(p_place.type);
-				i.imm = p_place.index;
 				i.field = static_class(p_place);
+				i.imm = static_variable(p_place, i.field);
 				add(i);
 				return i.dst;
 			}
@@ -2820,10 +2826,10 @@ class Lowerer : FunctionState {
 				}
 				ir::Instr i;
 				i.op = Op::STORE_STATIC;
-				i.type = type_index(p_place.type); // The variable's, which another class's must match.
+				i.type = type_index(p_place.type);
 				i.a = p_value;
-				i.imm = p_place.index;
 				i.field = static_class(p_place);
+				i.imm = static_variable(p_place, i.field);
 				add(i);
 				return;
 			}
@@ -2994,14 +3000,14 @@ class Lowerer : FunctionState {
 		return false;
 	}
 
-	// The locals that the pattern binds, or with `p_values`, those that hold
-	// what its value patterns compare.
-	static void pattern_locals(const Pattern &p_pattern, bool p_values, std::vector<int> &r_locals) {
-		if (p_pattern.local >= 0 && (p_pattern.kind == PatternKind::Value) == p_values) {
-			r_locals.push_back(p_pattern.local);
+	// Adds the registers of the locals that the pattern binds to `r_bound`, and
+	// of those that hold what its value patterns compare to `r_compared`.
+	void pattern_registers(const Pattern &p_pattern, std::vector<uint32_t> &r_bound, std::vector<uint32_t> &r_compared) const {
+		if (p_pattern.local >= 0) {
+			(p_pattern.kind == PatternKind::Value ? r_compared : r_bound).push_back(reg_of(p_pattern.local));
 		}
 		for (const Pattern &item : p_pattern.items) {
-			pattern_locals(item, p_values, r_locals);
+			pattern_registers(item, r_bound, r_compared);
 		}
 	}
 
@@ -3193,18 +3199,9 @@ class Lowerer : FunctionState {
 				const uint32_t end_block = new_block();
 				for (const MatchBranch &arm : p_stmt.branches) {
 					const uint32_t arm_first = uint32_t(fn.regs.size());
-					std::vector<int> values;
-					std::vector<int> bound;
-					for (const Pattern &pattern : arm.patterns) {
-						pattern_locals(pattern, true, values);
-						pattern_locals(pattern, false, bound);
-					}
 					std::vector<uint32_t> bindings;
-					for (int local : bound) {
-						bindings.push_back(reg_of(local));
-					}
-					for (int local : values) {
-						decision.push_back(reg_of(local));
+					for (const Pattern &pattern : arm.patterns) {
+						pattern_registers(pattern, bindings, decision);
 					}
 					const uint32_t body_block = new_block();
 					const uint32_t next_block = new_block();
@@ -3345,9 +3342,6 @@ class Lowerer : FunctionState {
 				return;
 			}
 			case StmtKind::Return: {
-				if (terminated()) {
-					current = new_block();
-				}
 				if (p_stmt.value) {
 					ret(convert(lower_expr(*p_stmt.value), p_stmt.value->type, decl->return_type));
 				} else {

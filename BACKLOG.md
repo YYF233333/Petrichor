@@ -6,6 +6,12 @@
 
 Refactorings that remove code, taken in this order. Each minor release takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
 
+- Small ones seen in 0.5's batch:
+  - `compound_operator` (`src/compiler/lexer.cpp`), a switch of 11 cases, from the lexer's table: a compound assignment's spelling without its last `=`;
+  - the bytecode's `u8` and `get_u8` (`src/bytecode/module.cpp`) as the other integers are, about 5 lines less;
+  - one function for the five lookups in sorted tables of `src/compiler/builtin_api.cpp`, which differ in the element's type and key;
+  - one walk up FakeEngine's class chain (`tests/compiler/fake_engine.h`) for the five loops left, as in `find_constant` and `find_enum`.
+
 ## Next release
 
 0.5, at the end of the week Godot 4.8 comes out (architecture §5, step 12), in order:
@@ -17,13 +23,12 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - static variables of another class, whose script is loaded at every read too: `other_static_var` 1,169.1 against 33.1. They are found by index and type only, so two of one type swapped in a separately compiled module are read wrongly (architecture §6.1 asks for path and name);
     - class identity for `is`, `as` and element checks, now script paths compared as strings: `is_script_class` 186.1 against 25.2, and `object_array_loop` 224.2 against 2.9 per element. The empty path of a GDScript inner class's script also passes an `Array[Child]` as an `Array[Node]`, whose writes the engine then refuses with only a printed error (`values.cpp`, `fits_typed`; 07b review);
     - engine singletons and autoloads: GET_SINGLETON looks the name up and GET_AUTOLOAD calls `get_node_or_null`, so it follows a node that replaced or renamed the autoload, where spec §7.3 means the node registered at startup. `engine_singleton` 33.3 against 5.3, `autoload` 247.3 against 20.8;
-  - dead temporaries destroyed and zeroed (architecture §2.2, "死槽位"). Now CLEAR builds an empty Array or Dictionary on the heap for each one, and so does each call for each such slot: `temp_arrays` 199.4 against 116.6, `temp_dictionaries` 319.5 against 215.8, with the literals built;
-  - the causes found first of `script_new` (2,964.8 against 378.6), `untyped_dict_reads` (126.3 against 21.5) and `await_immediate` (356.3 against 62.2).
+  - temporaries: dead slots build no containers since `5443b7b3` (architecture §2.2, "死槽位"), and `temp_arrays` went from 212 to 145 ns per turn against 131, `temp_dictionaries` from 314 to 238 against 214-219. Less each language's loop they are still 15% and 13% slower. Left: a literal such as `[i, 1]` is built by NEW_CONTAINER and generic `push_back` calls, and a temporary is copied into its local and then cleared, not moved there. Moving it would also take MOVE_VALUE and CLEAR, about 40 ns, out of `script_new` and `untyped_dict_reads`;
+  - `script_new` (1,184 against 354 net, 12-08 profile), `untyped_dict_reads` (122 against 21) and `await_immediate` (340 against 57). An `await` of a function that returns at once builds its coroutine frame on the heap and lists its task at every call, where GDScript builds its state only when the function suspends (`modules/gdscript/gdscript_vm.cpp:2592-2607`, `ed1daf0`). Moving the frame to the heap at the first suspension needs a design first.
 - `@tool` as spec §12.6 settles it, and the migration takes `@tool` files and their trees (architecture §6.6's exclusion goes).
   - Gather into one check the about ten branches on `Engine::is_editor_hint()` that mean no code runs in the editor.
   - `PetScript::set_image` swaps every instance's image without comparing declarations. A structural change must turn the instances into placeholders instead, or a changed layout corrupts memory.
   - On a placeholder the runtime now says "The receiver is not a Petrichor instance." (`src/runtime/vm.cpp:1403, 1807`). The error must name the script and say it lacks `@tool`.
-- The addon carries its version's guide and spec in `addons/petrichor/docs/`, and `pet --help` names the folder, so an agent in a user's project reads the rules of the version installed. A `.gdignore` there keeps the folder out of the editor's scan, the project service's walk (architecture §6.5) and exports, include filters too (`editor/export/editor_export_platform.cpp:729-731, 1370`, `ed1daf0`).
 
 ## Later releases
 

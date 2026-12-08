@@ -27,6 +27,12 @@ Writing entries:
 - Runtime: `assign()`, `append_array()`, `merge()` and `merged()` from an untyped container check what it holds against the whole type of the container they fill, inner container types, enum values and interfaces included ([c9858f3b](https://github.com/YYF233333/Petrichor/commit/c9858f3b)).
 - Runtime: `get_or_add()` through an untyped view checks its default only for a key the `Dictionary` lacks, the only one the engine uses it for ([c9858f3b](https://github.com/YYF233333/Petrichor/commit/c9858f3b)).
 - Runtime: `assign()` from a container typed otherwise whose elements fit takes them, where the engine refused the whole container and the target stayed as it was ([a169481d](https://github.com/YYF233333/Petrichor/commit/a169481d)).
+- Runtime: An autoload's name stays the node the engine registered for it, also once that node is renamed or another node takes its name, where it followed the name under the root ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
+- Runtime: A container typed with a GDScript inner class no longer passes for one typed with its engine class, in `is`, as an argument or for a write through an untyped view ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
+
+### Added
+
+- CLI: The addon carries the guide and the language specification of its version in `addons/petrichor/docs/`, which `pet --help` names, so that an agent in the project reads the rules of the version installed ([8efbd04b](https://github.com/YYF233333/Petrichor/commit/8efbd04b)).
 
 ### Fixed
 
@@ -35,6 +41,7 @@ Writing entries:
 ### Changed
 
 - Runtime: Another object's members and methods, other classes' static functions and `Class.new()` are looked up once, not at every use, so a static call takes 39 ns instead of 2,179 and `Class.new()` 1,215 instead of 3,720 ([c78cc8d7](https://github.com/YYF233333/Petrichor/commit/c78cc8d7)).
+- Runtime: Class checks and other classes' static variables link once, so `x is Piece` takes 23 ns instead of 193, an element of `Array[Piece]` in a loop 60 instead of 244 and a static variable 17 instead of 1,229 ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
 - Runtime: Calls and temporaries no longer make an empty `Array`, `Dictionary` or packed array that nothing reads, so building and dropping a small `Array` takes 145 ns instead of 212, and a `Dictionary` 238 instead of 314 ([30faf4fc](https://github.com/YYF233333/Petrichor/commit/30faf4fc)).
 - Runtime: `d[key]` on an untyped `Dictionary` looks the key up once and checks it only against a `Dictionary` that has types, so it takes 66 ns instead of 130 ([e6b555fe](https://github.com/YYF233333/Petrichor/commit/e6b555fe)).
 - Runtime: `Class.new()` sets the instance on the object before the initializers run, as GDScript does, without the `script_changed` signal of `set_script()`, so making an object in place of another takes 807 ns instead of 1,165 ([890eb7e6](https://github.com/YYF233333/Petrichor/commit/890eb7e6)).

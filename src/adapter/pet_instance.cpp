@@ -34,7 +34,7 @@ static void clear_property(const GDExtensionPropertyInfo &p_info) {
 	memdelete(reinterpret_cast<String *>(p_info.hint_string));
 }
 
-GDExtensionPropertyInfo *make_property_list(const TypedArray<Dictionary> &p_list) {
+GDExtensionPropertyInfo *make_property_list(const Array &p_list) {
 	if (p_list.is_empty()) {
 		return nullptr;
 	}
@@ -45,7 +45,7 @@ GDExtensionPropertyInfo *make_property_list(const TypedArray<Dictionary> &p_list
 	return list;
 }
 
-void free_property_list(const GDExtensionPropertyInfo *p_list, uint32_t p_count) {
+void free_property_list(GDExtensionScriptInstanceDataPtr, const GDExtensionPropertyInfo *p_list, uint32_t p_count) {
 	if (!p_list) {
 		return;
 	}
@@ -70,10 +70,7 @@ GDExtensionMethodInfo *make_method_list(const TypedArray<Dictionary> &p_list) {
 
 		const Array args = dict.get("args", Array());
 		info.argument_count = uint32_t(args.size());
-		info.arguments = args.is_empty() ? nullptr : memnew_arr(GDExtensionPropertyInfo, args.size());
-		for (int64_t j = 0; j < args.size(); j++) {
-			fill_property(info.arguments[j], args[j]);
-		}
+		info.arguments = make_property_list(args);
 
 		const Array defaults = dict.get("default_args", Array());
 		info.default_argument_count = uint32_t(defaults.size());
@@ -85,7 +82,7 @@ GDExtensionMethodInfo *make_method_list(const TypedArray<Dictionary> &p_list) {
 	return list;
 }
 
-void free_method_list(const GDExtensionMethodInfo *p_list, uint32_t p_count) {
+void free_method_list(GDExtensionScriptInstanceDataPtr, const GDExtensionMethodInfo *p_list, uint32_t p_count) {
 	if (!p_list) {
 		return;
 	}
@@ -93,12 +90,7 @@ void free_method_list(const GDExtensionMethodInfo *p_list, uint32_t p_count) {
 		const GDExtensionMethodInfo &info = p_list[i];
 		memdelete(reinterpret_cast<StringName *>(info.name));
 		clear_property(info.return_value);
-		for (uint32_t j = 0; j < info.argument_count; j++) {
-			clear_property(info.arguments[j]);
-		}
-		if (info.arguments) {
-			memdelete_arr(info.arguments);
-		}
+		free_property_list(nullptr, info.arguments, info.argument_count);
 		for (uint32_t j = 0; j < info.default_argument_count; j++) {
 			memdelete(reinterpret_cast<Variant *>(info.default_arguments[j]));
 		}
@@ -403,10 +395,6 @@ static const GDExtensionPropertyInfo *instance_get_property_list(GDExtensionScri
 	return make_property_list(list);
 }
 
-static void instance_free_property_list(GDExtensionScriptInstanceDataPtr p_instance, const GDExtensionPropertyInfo *p_list, uint32_t p_count) {
-	free_property_list(p_list, p_count);
-}
-
 // The engine's default: every stored property that reads
 // (core/object/script_instance.cpp:61-73; ed1daf0). A member not yet assigned
 // has no value to keep; writing its null back would fail the entry check.
@@ -425,7 +413,7 @@ static void instance_property_state(GDExtensionScriptInstanceDataPtr p_instance,
 			p_add(list[i].name, &value, p_userdata);
 		}
 	}
-	free_property_list(list, count);
+	free_property_list(p_instance, list, count);
 }
 
 // The classes' own _property_can_revert() and _property_get_revert() answer
@@ -502,10 +490,6 @@ static const GDExtensionMethodInfo *instance_get_method_list(GDExtensionScriptIn
 	const TypedArray<Dictionary> list = visible_methods(*image);
 	*r_count = uint32_t(list.size());
 	return make_method_list(list);
-}
-
-static void instance_free_method_list(GDExtensionScriptInstanceDataPtr p_instance, const GDExtensionMethodInfo *p_list, uint32_t p_count) {
-	free_method_list(p_list, p_count);
 }
 
 static GDExtensionVariantType instance_get_property_type(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionBool *r_is_valid) {
@@ -653,12 +637,12 @@ static GDExtensionScriptInstanceInfo3 build_info() {
 	info.get_fallback_func = instance_get_fallback;
 	info.get_property_list_func = instance_get_property_list;
 	info.get_property_state_func = instance_property_state;
-	info.free_property_list_func = instance_free_property_list;
+	info.free_property_list_func = free_property_list;
 	info.property_can_revert_func = instance_property_can_revert;
 	info.property_get_revert_func = instance_property_get_revert;
 	info.get_owner_func = instance_get_owner;
 	info.get_method_list_func = instance_get_method_list;
-	info.free_method_list_func = instance_free_method_list;
+	info.free_method_list_func = free_method_list;
 	info.get_property_type_func = instance_get_property_type;
 	info.validate_property_func = instance_validate_property;
 	info.has_method_func = instance_has_method;

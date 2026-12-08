@@ -299,3 +299,6 @@ pub func floored(x: float) -> int:
 
 pub func snapped_to(x: float, step: int) -> int:
 	return snappedi(x, step)
+
+pub func registered() -> Node:
+	return Registered

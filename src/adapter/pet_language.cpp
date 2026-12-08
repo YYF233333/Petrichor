@@ -81,35 +81,30 @@ void PetLanguage::keep_loaded(const Ref<Script> &p_script) {
 PackedStringArray PetLanguage::_get_reserved_words() const {
 #define PETRICHOR_KEYWORD(m_name, m_text) m_text,
 #define PETRICHOR_NOT_KEYWORD(m_name, m_text)
-	static const char *const words[] = {
-		PETRICHOR_TOKENS(PETRICHOR_NOT_KEYWORD, PETRICHOR_KEYWORD, PETRICHOR_NOT_KEYWORD)
-		// The other keywords of GDScript and those this language adds (spec
-		// §2.2), and built-in constants.
-		"match",
-		"namespace",
-		"preload",
-		"trait",
-		"void",
-		"when",
-		"yield",
-		"pub",
-		"struct",
-		"interface",
-		"implements",
-		"async",
-		"None",
-		"PI",
-		"TAU",
-		"INF",
-		"NAN",
-	};
+	return PackedStringArray({
+			PETRICHOR_TOKENS(PETRICHOR_NOT_KEYWORD, PETRICHOR_KEYWORD, PETRICHOR_NOT_KEYWORD)
+			// The other keywords of GDScript and those this language adds (spec
+			// §2.2), and built-in constants.
+			"match",
+			"namespace",
+			"preload",
+			"trait",
+			"void",
+			"when",
+			"yield",
+			"pub",
+			"struct",
+			"interface",
+			"implements",
+			"async",
+			"None",
+			"PI",
+			"TAU",
+			"INF",
+			"NAN",
+	});
 #undef PETRICHOR_KEYWORD
 #undef PETRICHOR_NOT_KEYWORD
-	PackedStringArray result;
-	for (const char *word : words) {
-		result.push_back(word);
-	}
-	return result;
 }
 
 bool PetLanguage::_is_control_flow_keyword(const String &p_keyword) const {
@@ -135,24 +130,15 @@ bool PetLanguage::_is_control_flow_keyword(const String &p_keyword) const {
 }
 
 PackedStringArray PetLanguage::_get_comment_delimiters() const {
-	PackedStringArray result;
-	result.push_back("#");
-	return result;
+	return PackedStringArray({ "#" });
 }
 
 PackedStringArray PetLanguage::_get_doc_comment_delimiters() const {
-	PackedStringArray result;
-	result.push_back("##");
-	return result;
+	return PackedStringArray({ "##" });
 }
 
 PackedStringArray PetLanguage::_get_string_delimiters() const {
-	PackedStringArray result;
-	result.push_back("\" \"");
-	result.push_back("' '");
-	result.push_back("\"\"\" \"\"\"");
-	result.push_back("''' '''");
-	return result;
+	return PackedStringArray({ "\" \"", "' '", "\"\"\" \"\"\"", "''' '''" });
 }
 
 Ref<Script> PetLanguage::_make_template(const String &p_template, const String &p_class_name, const String &p_base_class_name) const {
@@ -381,13 +367,19 @@ String PetLanguage::_auto_indent_code(const String &p_code, int32_t p_from_line,
 	return p_code;
 }
 
+// The engine registers the autoloads so (spec §7.3), the game in
+// main/main.cpp:4509, 4557 and the editor in
+// editor/settings/editor_autoload_settings.cpp:385, 579, 869 (ed1daf0).
 void PetLanguage::_add_global_constant(const StringName &p_name, const Variant &p_value) {
+	register_autoload(p_name, p_value);
 }
 
 void PetLanguage::_add_named_global_constant(const StringName &p_name, const Variant &p_value) {
+	register_autoload(p_name, p_value);
 }
 
 void PetLanguage::_remove_named_global_constant(const StringName &p_name) {
+	register_autoload(p_name, Variant());
 }
 
 /* Threads */
@@ -557,9 +549,7 @@ void PetLanguage::_reload_tool_script(const Ref<Script> &p_script, bool p_soft_r
 /* Loader */
 
 PackedStringArray PetLanguage::_get_recognized_extensions() const {
-	PackedStringArray result;
-	result.push_back("pet");
-	return result;
+	return PackedStringArray({ "pet" });
 }
 
 TypedArray<Dictionary> PetLanguage::_get_public_functions() const {

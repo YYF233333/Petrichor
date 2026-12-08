@@ -681,7 +681,6 @@ class Outcome:
 
     def __init__(self, build, output, stopped):
         self.build = build
-        self.output = output
         self.programs = by_program(output)
         self.stopped = stopped
 

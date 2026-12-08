@@ -76,7 +76,7 @@ def _binding_metadata(api, marks, metadata_path):
     the audit in binding_metadata.txt (spec §10.2, §10.3). Returns sorted
     lists of what is never null, "Class.method", "Class.property" and
     "Class.method:index", of the parameters that filter by class,
-    "Class.method:index", of those that name a member, ("Class.method",
+    ("Class.method", index), of those that name a member, ("Class.method",
     row), of the methods with a try_ version, ("Class.method", getter), and
     of the signal parameters that may be null, "Class.signal:index"."""
     methods = _methods(api)
@@ -92,7 +92,7 @@ def _binding_metadata(api, marks, metadata_path):
         for i, a in enumerate(marked.get("arguments", [])):
             if a.get("meta") == "required" and i < len(arguments) and (arguments[i]["name"], arguments[i]["type"]) == (a["name"], a["type"]):
                 params.add(f"{'.'.join(key)}:{i}")
-    filters = set()
+    filters = {}
     names = {}
     getters = {}
     nullable = set()
@@ -120,7 +120,8 @@ def _binding_metadata(api, marks, metadata_path):
                 index = int(words[2])
                 assert index < len(arguments) and arguments[index]["type"] in ("String", "StringName"), f"{where}: argument {index} is not a class name"
                 assert methods[(cls, method)].get("return_value", {}).get("type", "").startswith("typedarray::"), f"{where}: {words[1]} does not return a typed array"
-                filters.add(f"{words[1]}:{index}")
+                assert words[1] not in filters, f"{where}: {words[1]} is listed twice"
+                filters[words[1]] = index
             elif words[0] in ("names-member", "queries-member"):
                 assert len(words) == 5 and words[2].isdigit() and (words[3] == "-" or words[3].isdigit()), f"{where}: expected '{words[0]} Class.method index object path:line'"
                 assert words[1] not in names, f"{where}: {words[1]} is listed twice"
@@ -143,7 +144,7 @@ def _binding_metadata(api, marks, metadata_path):
         for p in c.get("properties", [])
         if p.get("getter") and f"{c['name']}.{p['getter']}" in returns
     }
-    return sorted(returns), sorted(properties), sorted(params), sorted(filters), sorted(names.items()), sorted(getters.items()), sorted(nullable)
+    return sorted(returns), sorted(properties), sorted(params), sorted(filters.items()), sorted(names.items()), sorted(getters.items()), sorted(nullable)
 
 
 # Integer widths the engine truncates or wraps a value to (spec §10.6). A
@@ -290,7 +291,7 @@ def generate(json_path, metadata_path, out_path, marks_path=None):
         out.write(f"const size_t CLASS_COUNT = {len(classes)};\n\n")
         out.write("const Utility UTILITIES[] = {\n" + "".join(f"\t{{ {row} }},\n" for row in utilities) + "};\n")
         out.write(f"const size_t UTILITY_COUNT = {len(utilities)};\n\n")
-        for name, rows in zip(("NON_NULL_RETURNS", "NON_NULL_PROPERTIES", "NON_NULL_PARAMS", "CLASS_FILTERS", "NULLABLE_SIGNAL_PARAMS"), (*metadata[:4], metadata[6])):
+        for name, rows in zip(("NON_NULL_RETURNS", "NON_NULL_PROPERTIES", "NON_NULL_PARAMS", "NULLABLE_SIGNAL_PARAMS"), (*metadata[:3], metadata[6])):
             out.write(f"extern const char *const {name}[];\nextern const size_t {name}_COUNT;\n")
             out.write(f"const char *const {name}[] = {{\n" + "".join(f"\t{_c_string(row)},\n" for row in rows) + "};\n")
             out.write(f"const size_t {name}_COUNT = {len(rows)};\n\n")
@@ -302,10 +303,10 @@ def generate(json_path, metadata_path, out_path, marks_path=None):
             out.write(f"extern const Keyed {name}[];\nextern const size_t {name}_COUNT;\n")
             out.write(f"const Keyed {name}[] = {{\n" + "".join(f"\t{{ {_c_string(key)}, {_c_string(value)} }},\n" for key, value in rows) + "};\n")
             out.write(f"const size_t {name}_COUNT = {len(rows)};\n\n")
-        rows = _property_indices(api)
-        out.write("extern const KeyedIndex PROPERTY_INDICES[];\nextern const size_t PROPERTY_INDICES_COUNT;\n")
-        out.write("const KeyedIndex PROPERTY_INDICES[] = {\n" + "".join(f"\t{{ {_c_string(key)}, {index} }},\n" for key, index in rows) + "};\n")
-        out.write(f"const size_t PROPERTY_INDICES_COUNT = {len(rows)};\n\n")
+        for name, rows in zip(("PROPERTY_INDICES", "CLASS_FILTERS"), (_property_indices(api), metadata[3])):
+            out.write(f"extern const KeyedIndex {name}[];\nextern const size_t {name}_COUNT;\n")
+            out.write(f"const KeyedIndex {name}[] = {{\n" + "".join(f"\t{{ {_c_string(key)}, {index} }},\n" for key, index in rows) + "};\n")
+            out.write(f"const size_t {name}_COUNT = {len(rows)};\n\n")
         enums = _enums(api)
         values, enum_rows = [], []
         for name, is_bitfield, entries in enums:
