@@ -6,6 +6,12 @@
 
 Refactorings that remove code, taken in this order. Each minor release takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
 
+- Small ones seen in 0.5's batch:
+  - `compound_operator` (`src/compiler/lexer.cpp`), a switch of 11 cases, from the lexer's table: a compound assignment's spelling without its last `=`;
+  - the bytecode's `u8` and `get_u8` (`src/bytecode/module.cpp`) as the other integers are, about 5 lines less;
+  - one function for the five lookups in sorted tables of `src/compiler/builtin_api.cpp`, which differ in the element's type and key;
+  - one walk up FakeEngine's class chain (`tests/compiler/fake_engine.h`) for the five loops left, as in `find_constant` and `find_enum`.
+
 ## Next release
 
 0.5, at the end of the week Godot 4.8 comes out (architecture §5, step 12), in order:
