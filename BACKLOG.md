@@ -6,7 +6,6 @@
 
 Refactorings that remove code, taken in this order. Each minor release takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
 
-- The callbacks that free property and method lists, shared by instances and placeholders (`src/adapter/pet_instance.cpp`, `pet_placeholder.cpp`), about 20 lines less. A method's `arguments` are made and freed by `make_property_list` and `free_property_list`.
 - One little-endian loop for the bytecode's 32- and 64-bit integers, read and written (`src/bytecode/module.cpp`), about 20 lines less.
 - FakeEngine's three lookups of a member up the class chain as one (`tests/compiler/fake_engine.h`), about 20 lines less.
 - The debugger's step depth set by one function on entry and exit (`src/runtime/debugger.cpp`), about 13 lines less.

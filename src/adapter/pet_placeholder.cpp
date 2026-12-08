@@ -141,10 +141,6 @@ static const GDExtensionPropertyInfo *placeholder_get_property_list(GDExtensionS
 	return make_property_list(self(p_instance)->properties);
 }
 
-static void placeholder_free_property_list(GDExtensionScriptInstanceDataPtr p_instance, const GDExtensionPropertyInfo *p_list, uint32_t p_count) {
-	free_property_list(p_list, p_count);
-}
-
 static GDExtensionVariantType placeholder_get_property_type(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionBool *r_is_valid) {
 	const PetPlaceholder *placeholder = self(p_instance);
 	const Variant *value = placeholder->values.getptr(as_name(p_name));
@@ -160,10 +156,6 @@ static const GDExtensionMethodInfo *placeholder_get_method_list(GDExtensionScrip
 	const TypedArray<Dictionary> list = placeholder->script->_is_placeholder_fallback_enabled() ? TypedArray<Dictionary>() : placeholder->script->_get_script_method_list();
 	*r_count = uint32_t(list.size());
 	return make_method_list(list);
-}
-
-static void placeholder_free_method_list(GDExtensionScriptInstanceDataPtr p_instance, const GDExtensionMethodInfo *p_list, uint32_t p_count) {
-	free_method_list(p_list, p_count);
 }
 
 static GDExtensionBool placeholder_has_method(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name) {
@@ -303,10 +295,10 @@ static GDExtensionScriptInstanceInfo3 build_info() {
 	info.set_func = placeholder_set;
 	info.get_func = placeholder_get;
 	info.get_property_list_func = placeholder_get_property_list;
-	info.free_property_list_func = placeholder_free_property_list;
+	info.free_property_list_func = free_property_list;
 	info.get_property_type_func = placeholder_get_property_type;
 	info.get_method_list_func = placeholder_get_method_list;
-	info.free_method_list_func = placeholder_free_method_list;
+	info.free_method_list_func = free_method_list;
 	info.has_method_func = placeholder_has_method;
 	info.call_func = placeholder_call;
 	info.set_fallback_func = placeholder_set_fallback;
