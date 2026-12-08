@@ -36,110 +36,68 @@ inline std::string applied(const std::string &p_text, const std::vector<CheckedE
 // What a quick fix (spec §13.2) does, which decides whether it is automatic:
 // it keeps what the code meant in GDScript, comes first, needs no input,
 // and fixing all applies the fixes of one such kind (architecture §2.1).
+// Each with whether it is automatic and what fixing all of the kind in a
+// file is called: "Fix all '…' in file".
+#define PETRICHOR_FIX_KINDS(F) \
+	F(TruthTest, true, "Write the truth test") \
+	F(FloatArguments, true, "Write the int arguments as float") /* Where a float is expected. */ \
+	F(BothLevels, true, "Test both levels for null") /* Of a T?? or a Variant?, as GDScript's null stands for both. */ \
+	F(InstanceValid, true, "Write is_instance_valid()") \
+	F(Detach, true, "Write .detach()") \
+	F(Pub, true, "Make it pub") \
+	F(MemberItself, true, "Use the method or signal itself") /* The method or signal itself for its literal name. */ \
+	F(Autoload, true, "Reach the autoload by its name") /* Its name for a literal path from the root to it. */ \
+	F(PackedArray, true, "Convert to the packed array") /* The conversion of an Array where a packed array is expected. */ \
+	F(ArgumentField, true, "Read the argument by its name") /* The field for a literal index of a signal's arguments. */ \
+	F(ArgumentsArray, true, "Write Array() of the arguments") /* Array(r) of a signal's arguments where an Array is expected. */ \
+	F(ArgumentsLocal, true, "Declare the arguments without Array") /* A local written Array for a signal's arguments, without the type, which takes them. */ \
+	F(LiteralCast, true, "Write the literal without as") /* A literal for one cast to the container type its place expects. */ \
+	F(OwnClass, true, "Write the class before new()") /* Class.new() for a bare new() where GDScript calls it on the class. */ \
+	F(Enum, true, "Convert to the enum") /* E(x) of an int where E is expected that keeps it as it is: of the engine, which is open, or one of E's values. */ \
+	F(KeyIndex, true, "Index the key") /* d[&"key"] for d.key of a Dictionary, whose key GDScript's dot names. */ \
+	F(Construct, true, "Convert with T(x)") /* T(x) for `x as T` of a built-in T, which GDScript constructs. */ \
+	F(NeverNone, true, "Write what the test of None gives") /* false for x == None of a built-in value, and true for !=, as GDScript's comparison with null gives. */ \
+	F(GetNull, true, "Write get(k, null)") /* d.get(k, null) for d.get(k) whose value `is` tests, as GDScript's get() gives null. */ \
+	F(GetNone, true, "Write get(k)") /* d.get(k) for d.get(k, null) of a typed Dictionary, whose None is GDScript's null. */ \
+	/* The ones offered for the user to choose. */ \
+	F(FloatResult, false, "Write the int arguments as float") /* float arguments where the result's type or value then changes. */ \
+	F(Unwrap, false, "Write .unwrap()") \
+	F(Optional, false, "Make the type T?") \
+	F(ReturnNone, false, "Write return None") /* Where a function that may return None returns nothing. */ \
+	F(Wildcard, false, "Write _: pass") /* `_: pass` after the branches of a match that handles some values only. */ \
+	F(IntConversion, false, "Convert to int") /* int(x) of a float where GDScript converts it. */ \
+	F(Async, false, "Write async func") \
+	F(Await, false, "Write await") \
+	F(NullPattern, false, "Match both levels of null") \
+	F(Receiver, false, "Write the receiver") /* self.f() for a method that a direct call f() of a utility function's name misses. */ \
+	F(GetNodeOrNull, false, "Write get_node_or_null()") /* For $X that a scene lacks and another has. */ \
+	F(Late, false, "Mark it @late") /* @late for a member that must be assigned and that later code assigns. */ \
+	F(StoreFirst, false, "Store it before the await") /* A setter's store of its value before the await that it waits at. */ \
+	F(ByName, false, "Use it by name") /* call() or set() of a member that an Object lacks, as GDScript finds it by name. */ \
+	F(Cast, false, "Write as") /* `as` where a value of a class goes as a subclass, which GDScript checks as the program runs. */ \
+	F(NoConversion, false, "Write the value without as") /* The value itself for `as` to a type not a class, where GDScript keeps it as it is. */ \
+	F(Untyped, false, "Declare the untyped container") /* Array or Dictionary for a variable whose literal has no element type, as GDScript holds it. */ \
+	F(CheckedEnum, false, "Convert to the enum, which checks it") /* E(x) of another int where this language's enum E is expected, which checks that it is one of the values. */ \
+	F(Owner, false, "Declare the owner's class") /* @owner(T) for a member of `owner` that the class of the owners the scenes give has. */ \
+	F(Parent, false, "Declare the parent's class") /* @parent(T) for a member of the parent that Node lacks and the class of the parents the scenes give has. */ \
+	F(Flatten, false, "Write .flatten()") /* .flatten() of a T?? where a T? goes, as GDScript's one null stands for both levels. */ \
+	F(TryFrom, false, "Convert strictly with try_from()") /* T.try_from(x) for `x as T` of a built-in T, which checks more than GDScript. */ \
+	F(Conversion, false, "Convert as GDScript does") /* T(x) of a built-in value where a T is written, which GDScript converts it to. */ \
+	F(GuardedNode, false, "Write get_node_or_null() under has_node()") /* GetNodeOrNull where an `if` tests has_node() of the path, as GDScript then has the node. */ \
+	F(RuntimeLoad, false, "Load it where it is used") /* load() for a preload that closes a cycle, where it runs after the class loads. */ \
+	F(SetterParameter, false, "Type the parameter as the member") /* The member's type for the parameter of its setter, which GDScript passes what is assigned. */
+
+#define PETRICHOR_FIX_KIND_ENUM(m_kind, m_automatic, m_name) m_kind,
 enum class FixKind {
-	TruthTest,
-	FloatArguments, // Where a float is expected.
-	BothLevels, // Of a T?? or a Variant?, as GDScript's null stands for both.
-	InstanceValid,
-	Detach,
-	Pub,
-	MemberItself, // The method or signal itself for its literal name.
-	Autoload, // Its name for a literal path from the root to it.
-	PackedArray, // The conversion of an Array where a packed array is expected.
-	ArgumentField, // The field for a literal index of a signal's arguments.
-	ArgumentsArray, // Array(r) of a signal's arguments where an Array is expected.
-	ArgumentsLocal, // A local written Array for a signal's arguments, without the type, which takes them.
-	LiteralCast, // A literal for one cast to the container type its place expects.
-	OwnClass, // Class.new() for a bare new() where GDScript calls it on the class.
-	Enum, // E(x) of an int where E is expected that keeps it as it is: of the engine, which is open, or one of E's values.
-	KeyIndex, // d[&"key"] for d.key of a Dictionary, whose key GDScript's dot names.
-	Construct, // T(x) for `x as T` of a built-in T, which GDScript constructs.
-	NeverNone, // false for x == None of a built-in value, and true for !=, as GDScript's comparison with null gives.
-	GetNull, // d.get(k, null) for d.get(k) whose value `is` tests, as GDScript's get() gives null.
-	GetNone, // d.get(k) for d.get(k, null) of a typed Dictionary, whose None is GDScript's null.
-	// The ones offered for the user to choose.
-	FloatResult, // float arguments where the result's type or value then changes.
-	Unwrap,
-	Optional,
-	ReturnNone, // Where a function that may return None returns nothing.
-	Wildcard, // `_: pass` after the branches of a match that handles some values only.
-	IntConversion, // int(x) of a float where GDScript converts it.
-	Async,
-	Await,
-	NullPattern,
-	Receiver, // self.f() for a method that a direct call f() of a utility function's name misses.
-	GetNodeOrNull, // For $X that a scene lacks and another has.
-	Late, // @late for a member that must be assigned and that later code assigns.
-	StoreFirst, // A setter's store of its value before the await that it waits at.
-	ByName, // call() or set() of a member that an Object lacks, as GDScript finds it by name.
-	Cast, // `as` where a value of a class goes as a subclass, which GDScript checks as the program runs.
-	NoConversion, // The value itself for `as` to a type not a class, where GDScript keeps it as it is.
-	Untyped, // Array or Dictionary for a variable whose literal has no element type, as GDScript holds it.
-	CheckedEnum, // E(x) of another int where this language's enum E is expected, which checks that it is one of the values.
-	Owner, // @owner(T) for a member of `owner` that the class of the owners the scenes give has.
-	Parent, // @parent(T) for a member of the parent that Node lacks and the class of the parents the scenes give has.
-	Flatten, // .flatten() of a T?? where a T? goes, as GDScript's one null stands for both levels.
-	TryFrom, // T.try_from(x) for `x as T` of a built-in T, which checks more than GDScript.
-	Conversion, // T(x) of a built-in value where a T is written, which GDScript converts it to.
-	GuardedNode, // GetNodeOrNull where an `if` tests has_node() of the path, as GDScript then has the node.
-	RuntimeLoad, // load() for a preload that closes a cycle, where it runs after the class loads.
-	SetterParameter, // The member's type for the parameter of its setter, which GDScript passes what is assigned.
+	PETRICHOR_FIX_KINDS(PETRICHOR_FIX_KIND_ENUM)
 };
 
-// What fixing all of a kind in a file is called: "Fix all '…' in file".
 struct FixKindInfo {
 	bool automatic;
 	const char *name;
 };
-inline constexpr FixKindInfo FIX_KINDS[] = {
-	{ true, "Write the truth test" },
-	{ true, "Write the int arguments as float" },
-	{ true, "Test both levels for null" },
-	{ true, "Write is_instance_valid()" },
-	{ true, "Write .detach()" },
-	{ true, "Make it pub" },
-	{ true, "Use the method or signal itself" },
-	{ true, "Reach the autoload by its name" },
-	{ true, "Convert to the packed array" },
-	{ true, "Read the argument by its name" },
-	{ true, "Write Array() of the arguments" },
-	{ true, "Declare the arguments without Array" },
-	{ true, "Write the literal without as" },
-	{ true, "Write the class before new()" },
-	{ true, "Convert to the enum" },
-	{ true, "Index the key" },
-	{ true, "Convert with T(x)" },
-	{ true, "Write what the test of None gives" },
-	{ true, "Write get(k, null)" },
-	{ true, "Write get(k)" },
-	{ false, "Write the int arguments as float" },
-	{ false, "Write .unwrap()" },
-	{ false, "Make the type T?" },
-	{ false, "Write return None" },
-	{ false, "Write _: pass" },
-	{ false, "Convert to int" },
-	{ false, "Write async func" },
-	{ false, "Write await" },
-	{ false, "Match both levels of null" },
-	{ false, "Write the receiver" },
-	{ false, "Write get_node_or_null()" },
-	{ false, "Mark it @late" },
-	{ false, "Store it before the await" },
-	{ false, "Use it by name" },
-	{ false, "Write as" },
-	{ false, "Write the value without as" },
-	{ false, "Declare the untyped container" },
-	{ false, "Convert to the enum, which checks it" },
-	{ false, "Declare the owner's class" },
-	{ false, "Declare the parent's class" },
-	{ false, "Write .flatten()" },
-	{ false, "Convert strictly with try_from()" },
-	{ false, "Convert as GDScript does" },
-	{ false, "Write get_node_or_null() under has_node()" },
-	{ false, "Load it where it is used" },
-	{ false, "Type the parameter as the member" },
-};
-static_assert(sizeof(FIX_KINDS) / sizeof(FIX_KINDS[0]) == size_t(FixKind::SetterParameter) + 1);
+#define PETRICHOR_FIX_KIND_INFO(m_kind, m_automatic, m_name) { m_automatic, m_name },
+inline constexpr FixKindInfo FIX_KINDS[] = { PETRICHOR_FIX_KINDS(PETRICHOR_FIX_KIND_INFO) };
 
 // A quick fix of a diagnostic, named by `title`.
 struct Fix {

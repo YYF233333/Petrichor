@@ -6,7 +6,6 @@
 
 Refactorings that remove code, taken in this order. Each minor release takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
 
-- The quick fixes' kinds, whether each is automatic, and their titles in one table that a macro expands, as the lexer's tokens are, about 40 lines less. Now `FixKind` and `FIX_KINDS` (`src/compiler/diagnostic.h`) list the 46 in the same order, and the length check cannot see two rows swapped. `FloatArguments` and `FloatResult` share a title but only the first is automatic.
 - Operator spellings from the lexer's table, about 35 lines less. Now `operator_name` (`src/compiler/checker_expressions.cpp`) repeats 17 of them in a switch. `token_name` keeps quoting them for errors.
 - One walk over the nodes of one kind, about 20 lines less. `for_each_expr` and `for_each_type` (`src/compiler/script_classes.cpp`), `names_read` (`src/compiler/ast.h`), the setter's count of writes (`src/compiler/checker.cpp`) and the local's source check (`src/compiler/checker_expressions.cpp`) each recurse over `for_each_child`. The walk that prunes (`checker.cpp`, after the setter's) stays its own.
 - Fixed lists of strings built as one `PackedStringArray`, about 20 lines less: the reserved words, delimiters and extensions of `src/adapter/pet_language.cpp`, and the loader's and saver's extensions (`src/adapter/pet_resource_format.cpp`).
