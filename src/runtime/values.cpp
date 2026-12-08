@@ -2242,10 +2242,21 @@ bool is_exactly(const TypeImage &p_type, const Variant &p_value) {
 }
 
 String untyped_misfit(const Variant &p_container, ElementRole p_role, const Variant &p_value, const TypeImage *p_type) {
+	const bool key = p_role == ElementRole::Key || p_role == ElementRole::Keys;
+	const auto typed = [&]() {
+		if (type_of(p_container) == Variant::ARRAY) {
+			return Array(p_container).is_typed();
+		}
+		const Dictionary dictionary = p_container;
+		return key ? dictionary.is_typed_key() : (p_role == ElementRole::Value ? dictionary.is_typed_value() : dictionary.is_typed());
+	};
+	// A container without types takes anything.
+	if (!p_type && !typed()) {
+		return String();
+	}
 	int64_t builtin = Variant::NIL;
 	StringName class_name;
 	Variant script;
-	const bool key = p_role == ElementRole::Key || p_role == ElementRole::Keys;
 	if (type_of(p_container) == Variant::ARRAY) {
 		const Array array = p_container;
 		builtin = array.get_typed_builtin();

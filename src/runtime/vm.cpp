@@ -661,6 +661,17 @@ Variant kept(const TypeImage *p_type, const uint8_t *p_slot) {
 	return to_variant(*p_type, p_slot);
 }
 
+// The value of the key in the Dictionary, by one lookup that tells a missing
+// key from a null value, as GDScript's keyed getter makes it
+// (core/variant/variant_setget.cpp:1006-1014; ed1daf0): of a Variant of the
+// Dictionary that takes no reference and is never destroyed.
+Variant keyed_value(const uint8_t *p_dictionary, const Variant &p_key, bool &r_found) {
+	alignas(Variant) uint8_t view[sizeof(Variant)] = {};
+	*reinterpret_cast<int32_t *>(view) = Variant::DICTIONARY;
+	std::memcpy(view + 8, p_dictionary, sizeof(Dictionary));
+	return reinterpret_cast<const Variant *>(view)->get_keyed(p_key, r_found);
+}
+
 // A key as a diagnostic shows it, a box as its value.
 String key_text(const Variant &p_key) {
 	return type_of(p_key) == Variant::CALLABLE ? String(p_key) : UtilityFunctions::var_to_str(p_key);
@@ -818,19 +829,18 @@ PETRICHOR_NOINLINE bool arguments_fit(const bytecode::BuiltinMethodCall &p_metho
 }
 
 // An element, or a key and with `p_value` its value, written or looked up
-// through an untyped view (spec §3.8).
+// through an untyped view (spec §3.8). A container without types takes any.
 PETRICHOR_NOINLINE bool entry_fits(const TypeImage &p_base, const uint8_t *p_container, const uint8_t *p_key, const uint8_t *p_value) {
-	String &r_error = helper_error();
+	const auto fits = [](const Variant &p_typed, ElementRole p_role, const Variant &p_entry) {
+		return (helper_error() = untyped_misfit(p_typed, p_role, p_entry)).is_empty();
+	};
 	if (p_base.storage == ValueType::Array) {
-		r_error = untyped_misfit(*reinterpret_cast<const Array *>(p_container), ElementRole::Element, kept(p_base.item, p_value));
-		return r_error.is_empty();
+		const Array &array = *reinterpret_cast<const Array *>(p_container);
+		return !array.is_typed() || fits(array, ElementRole::Element, kept(p_base.item, p_value));
 	}
 	const Dictionary &dictionary = *reinterpret_cast<const Dictionary *>(p_container);
-	r_error = untyped_misfit(dictionary, ElementRole::Key, kept(p_base.key, p_key));
-	if (r_error.is_empty() && p_value) {
-		r_error = untyped_misfit(dictionary, ElementRole::Value, kept(p_base.item, p_value));
-	}
-	return r_error.is_empty();
+	return (!dictionary.is_typed_key() || fits(dictionary, ElementRole::Key, kept(p_base.key, p_key))) &&
+			(!p_value || !dictionary.is_typed_value() || fits(dictionary, ElementRole::Value, kept(p_base.item, p_value)));
 }
 
 // The calls of the function that map(), sort_custom() and the like take, as
@@ -1933,11 +1943,14 @@ class Execution {
 			if (base.kind == bytecode::TypeKind::Value && !entry_fits(base, container, p_frame + p_op[5], nullptr)) {
 				return fail_helper(p_fn, p_line);
 			}
-			const Variant key = kept(base.key, p_frame + p_op[5]);
-			if (!dictionary.has(key)) {
+			// kept(), borrowed where the slot holds a Variant.
+			std::optional<Variant> made;
+			const Variant &key = !base.key || base.key->box ? variant_at(p_frame + p_op[5]) : made.emplace(to_variant(*base.key, p_frame + p_op[5]));
+			bool found = false;
+			const Variant value = keyed_value(container, key, found);
+			if (!found) {
 				return fail(p_fn, p_line, vformat("The Dictionary has no key %s.", key_text(key)));
 			}
-			const Variant &value = dictionary[key];
 			if (!from_variant(element, value, p_frame + p_op[3], checked_when_read(element))) {
 				return fail(p_fn, p_line, read_error(element, value));
 			}
