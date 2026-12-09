@@ -113,6 +113,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Editor
 
+- A quick fix for a property written on an `Object?`, as `o.foo = 1`, which is reported as possibly `None` without one. The migration already writes it as `o.unwrap().set("foo", 1)`. The owner (12-09): take it in some later batch.
 - Renaming through binary `.scn` and `.res` files, by an engine resave of `PackedScene._bundled` (design-notes). Until then such a reference refuses the rename (architecture §6.4). Done when someone asks for it.
 - A rename with a scene part writes the scene files and reloads the open ones that show their nodes, which clears their undo histories. An open scene with unsaved changes is saved first (architecture §2.3).
   - An open scene could take the change through its own history, as the editor rewrites NodePaths. Its nodes would first need the scripts' new exported properties.
@@ -235,7 +236,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - Windows builds no sanitized compiler tests, so mutants crash there without a report and ASan runs on Linux in CI alone. scoop's LLVM lacks the sanitizer runtimes, and SConstruct puts `-fsanitize` into LINKFLAGS, which `link.exe` refuses under `/WX` (LNK4044).
 - `benchmarks/large.py` holds only the three counts under their budgets. A scan that misses files lowers them, and the run passes and asks for a lower budget. It should also match the summary line's 1000 scripts and 300 scenes, with the pattern `benchmarks/run.py` has.
 - `cancel()` on a task that has ended (spec §9.3). No test runs it.
-- On macOS, the README's quarantine step has never run. The x86_64 half of the libraries runs only under Rosetta, on Godot 4.8, and only the `game` and `language` groups: all of them took ten minutes there, where the job has 45.
+- On macOS, the README's quarantine step has never run. The x86_64 half of the libraries runs only under Rosetta, on Godot 4.8.
   - CI can mark the unpacked package with `xattr -w com.apple.quarantine`, run the README's step and load the library.
   - That checks the step, but not that Gatekeeper refuses without it, if the runners do not enforce it.
 - Cross-rule checks kept from the former conformance checklist:
