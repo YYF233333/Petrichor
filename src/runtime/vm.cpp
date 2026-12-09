@@ -85,10 +85,17 @@ struct CoroutineFrame : std::enable_shared_from_this<CoroutineFrame> {
 	// The slots that held self when the frame was suspended.
 	std::vector<std::pair<uint32_t, ValueType>> let_go_of_self;
 
-	CoroutineFrame(const std::shared_ptr<const ClassImage> &p_image, uint32_t p_function, const InstanceContext &p_context, const TaskRef &p_task) :
-			image(p_image), context(p_context), task(p_task), function(p_function), data(static_cast<uint8_t *>(::operator new(p_image->frames[p_function].size))) {
-		image->frames[function].construct(data);
-		line = int(image->module.functions[function].line);
+	// Takes the frame of a function that ran on the frame stack until it first
+	// suspended (architecture §2.2), moved by its bytes, which leaves nothing
+	// in the old one to destroy. The engine moves every Variant by its bytes in
+	// an Array's storage (core/variant/array.cpp:47,
+	// core/templates/cowdata.h:288-289, 323-324, 490-493; ed1daf0), so the
+	// types a Variant holds, and the packed arrays and Variants of the slots,
+	// move so; an Object slot holds an ObjectID and a pointer, and a Task slot a
+	// pointer, which point to nothing in the frame.
+	CoroutineFrame(const std::shared_ptr<const ClassImage> &p_image, uint32_t p_function, const InstanceContext &p_context, const TaskRef &p_task, const uint8_t *p_frame, int p_line) :
+			image(p_image), context(p_context), task(p_task), function(p_function), data(static_cast<uint8_t *>(::operator new(p_image->frames[p_function].size))), line(p_line) {
+		std::memcpy(data, p_frame, image->frames[function].size);
 	}
 	CoroutineFrame(const InstanceContext &p_context, const TaskRef &p_task) :
 			context(p_context), task(p_task), function(0), data(nullptr) {}
@@ -104,6 +111,10 @@ struct CoroutineFrame : std::enable_shared_from_this<CoroutineFrame> {
 	bool await_task(const TaskRef &p_task);
 	void report_error(const String &p_message);
 	void resume();
+	// How the task ends once its function stopped running, `p_ok` unless it
+	// had a program error: with the result in `r_value`, when there is one at
+	// `p_result`, or Running when it suspended, letting go of self (spec §9.4).
+	TaskState::State stopped(bool p_ok, const uint8_t *p_result, Variant &r_value);
 	void complete_wait(uint64_t p_generation, const Variant &p_value);
 	bool suspend(const Signal &p_signal, uint32_t p_dst, uint64_t p_watch, bool p_script = false);
 	// The awaited object with the ObjectID was freed.
@@ -152,14 +163,21 @@ namespace {
 // cancel_owner(), and those whose awaited object was freed, for frame().
 std::mutex tasks_mutex;
 std::atomic<uint64_t> task_frame{ 0 };
-uint64_t last_serial = 0;
+std::atomic<uint64_t> last_serial{ 0 };
 TaskList all_tasks;
 std::vector<TaskRef> undecided;
 
-void append_task(TaskList &r_list, TaskLinks TaskState::*p_links, TaskState *p_task) {
-	(p_task->*p_links).previous = r_list.last;
-	(r_list.last ? (r_list.last->*p_links).next : r_list.first) = p_task;
-	r_list.last = p_task;
+// In the order the tasks started: a coroutine's is listed as it first
+// suspends, after those it started meanwhile.
+void insert_task(TaskList &r_list, TaskLinks TaskState::*p_links, TaskState *p_task) {
+	TaskState *previous = r_list.last;
+	while (previous && previous->serial > p_task->serial) {
+		previous = (previous->*p_links).previous;
+	}
+	TaskState *next = previous ? (previous->*p_links).next : r_list.first;
+	p_task->*p_links = { previous, next };
+	(previous ? (previous->*p_links).next : r_list.first) = p_task;
+	(next ? (next->*p_links).previous : r_list.last) = p_task;
 }
 
 void remove_task(TaskList &r_list, TaskLinks TaskState::*p_links, TaskState *p_task) {
@@ -172,25 +190,42 @@ void remove_task(TaskList &r_list, TaskLinks TaskState::*p_links, TaskState *p_t
 // A task of the context's instance, which list_task() lists among its own.
 TaskRef new_task(const InstanceContext &p_context, const std::string &p_result_key) {
 	const TaskRef task = TaskRef::make();
-	task->owner_id = p_context.owner ? instance_id(p_context.owner) : 0;
+	// The storage's, as a coroutine's owner may be freed before its task is made.
+	task->owner_id = p_context.storage ? p_context.storage->owner_id : (p_context.owner ? instance_id(p_context.owner) : 0);
 	task->owner_storage = p_context.storage.get();
 	task->result_signature = p_result_key;
-	if (!fast_paths.lazy_tasks) {
-		task->object();
+	return task;
+}
+
+// A task of a coroutine that ended before it suspended, for a caller that
+// takes its Task (spec §9.1). Only its owner's freeing cancels it then (§9.3).
+TaskRef ended_task(const InstanceContext &p_context, const std::string &p_result_key, TaskState::State p_state, const Variant &p_result = Variant()) {
+	const TaskRef task = new_task(p_context, p_result_key);
+	task->result = p_result;
+	task->state = p_state;
+	if (p_state == TaskState::State::Cancelled) {
+		task->owner_freed = true;
+		task->owner_freed_frame = task_frame.load();
 	}
 	return task;
 }
 
-// Lists a new task once its frame or join is set. True when its owner went
-// first; the task is then marked as cancelled with it (spec §9.7).
+// Lists a new task once its frame or join is set, a coroutine's with the
+// serial it took as it started. True when its owner went first; the task is
+// then marked as cancelled with it (spec §9.7).
 bool list_task(const TaskRef &p_task) {
+	if (!p_task->serial) {
+		p_task->serial = ++last_serial;
+	}
 	{
 		std::lock_guard<std::mutex> lock(tasks_mutex);
-		p_task->serial = ++last_serial;
-		append_task(all_tasks, &TaskState::among_all, p_task.get());
+		insert_task(all_tasks, &TaskState::among_all, p_task.get());
 		if (p_task->owner_storage) {
-			append_task(p_task->owner_storage->tasks, &TaskState::among_owners, p_task.get());
+			insert_task(p_task->owner_storage->tasks, &TaskState::among_owners, p_task.get());
 		}
+	}
+	if (!fast_paths.lazy_tasks) {
+		p_task->object();
 	}
 	if (!p_task->owner_storage || !p_task->owner_storage->coroutines_cancelled) {
 		return false;
@@ -257,25 +292,6 @@ public:
 		callback(value);
 	}
 };
-
-// `p_result_key` is the result as the caller sees it, which an override may
-// give as another type (spec §4.6).
-TaskRef start_task(const std::shared_ptr<const ClassImage> &p_image, uint32_t p_function, const InstanceContext &p_context, uint8_t *p_frame, const std::string *p_result_key = nullptr) {
-	const bytecode::Function &fn = p_image->module.functions[p_function];
-	const TaskRef task = new_task(p_context, p_result_key ? *p_result_key : p_image->types[fn.result.type].result_key);
-	task->continuation = std::make_shared<CoroutineFrame>(p_image, p_function, p_context, task);
-	for (const auto &param : fn.params) {
-		copy_value(p_image->types[param.type], task->continuation->data + param.offset, p_frame + param.offset);
-	}
-	if (fn.given != bytecode::NO_SLOT) {
-		std::memcpy(task->continuation->data + fn.given, p_frame + fn.given, sizeof(int64_t));
-	}
-	if (list_task(task)) {
-		task->cancel_requested = true;
-	}
-	task->continuation->resume();
-	return task;
-}
 
 // A task that finishes with what the signal passes (spec §9.5), as an await
 // of it would receive it, and is cancelled once the signal's object is freed
@@ -471,19 +487,32 @@ class Frame {
 
 public:
 	uint8_t *const data;
+	bool moved = false; // To a coroutine's frame on the heap, which destroys its values.
 
 	Frame(FrameStack &p_stack, const SlotLayout &p_layout) :
 			stack(p_stack), layout(p_layout), data(stack.push(p_layout.size)) {
 		layout.construct(data);
 	}
 	~Frame() {
-		if (!layout.destroyed.empty()) {
+		if (!moved && !layout.destroyed.empty()) {
 			layout.destroy(data);
 		}
 		stack.pop(layout.size);
 	}
 	Frame(const Frame &) = delete;
 	Frame &operator=(const Frame &) = delete;
+};
+
+// An async function that runs on the frame stack, as a synchronous one does,
+// until it first suspends: its task is made then, and holds its lock while the
+// function runs on (architecture §2.2).
+struct Start {
+	uint32_t function;
+	Frame &frame;
+	const std::string &result_key; // As the caller sees it, which an override may give as another type (spec §4.6).
+	uint64_t serial = ++last_serial; // Orders its task among the others as it started.
+	TaskRef task;
+	std::unique_lock<std::recursive_mutex> lock;
 };
 
 // Where an engine function reads a right operand that a unary operator does not have.
@@ -1162,6 +1191,22 @@ bool static_ready(const ClassImage &p_owner, uint32_t p_variable, String &r_erro
 	}
 }
 
+// What an await received, into its destination `p_dst` in a frame of the
+// function, if it has one, checked as the slot's type (spec §9.6): false when
+// it does not fit, with why in `r_mismatch`, empty after a program error that
+// was reported.
+bool receive_value(const ClassImage &p_image, const bytecode::Function &p_function, uint8_t *p_frame, uint32_t p_dst, const Variant &p_value, String &r_mismatch) {
+	if (p_dst == NO_SLOT) {
+		return true;
+	}
+	for (const auto &slot : p_function.slots) {
+		if (slot.offset == p_dst) {
+			return entry_check(p_image.types[slot.type], p_value, p_frame + p_dst, r_mismatch);
+		}
+	}
+	return false;
+}
+
 // The value of a place outside the frame that user code may replace while an
 // instruction uses it (opcodes.h): the instruction works on this copy, which
 // shares a container's elements and keeps them alive.
@@ -1192,6 +1237,9 @@ class Execution {
 	// self as a Variant, made when an instruction first needs it.
 	alignas(Variant) uint8_t self_storage[sizeof(Variant)] = {};
 	bool has_self = false;
+	// A coroutine that the next instruction, an AWAIT_TASK, awaits returned at
+	// once, with its result where the await puts it (call_function()).
+	bool returned_at_once = false;
 
 	Variant &self() {
 		if (!has_self) {
@@ -1483,12 +1531,24 @@ class Execution {
 			return fail(p_caller, p_line, vformat("Argument \"%s\" of %s(): %s.", to_godot(method.params[failed].name), p_callee.function_names[p_index], *error));
 		}
 		const TypeImage &result_type = image.types[p_result.type];
+		const TypeImage &returns = p_callee.types[method.result.type];
 		if (method.is_async) {
 			// A method call's result is T, a function value call's the Task[T] (spec §9.1).
-			const std::string &key = Op(p_call[0]) == Op::CALL_VALUE ? result_type.check.task_result : result_type.result_key;
-			TaskRef task = start_task(p_callee.shared_from_this(), p_index, p_context, callee_frame.data, &key);
-			if (dst != NO_SLOT) {
-				task_at(frame + dst) = std::move(task);
+			const bool value_call = Op(p_call[0]) == Op::CALL_VALUE;
+			const std::string &key = value_call ? result_type.check.task_result : result_type.result_key;
+			// Awaited at once, as the next instruction does, a coroutine that
+			// returns puts its result where the await puts it, with no task.
+			const uint32_t *next = p_call + bytecode::call_length(p_call);
+			const bool awaited = !value_call && dst != NO_SLOT && Op(next[0]) == Op::AWAIT_TASK && next[2] == dst && next[3] && copies(returns, result_type);
+			std::optional<ValueBuffer> returned;
+			uint8_t *into = awaited ? (next[1] == NO_SLOT ? nullptr : frame + next[1]) : (dst == NO_SLOT ? nullptr : returned.emplace(returns).data);
+			// In an Execution of its own, whose self it lets go of as it stops (spec §9.4).
+			TaskRef task = Execution(p_callee, p_context, debugging).run_async(p_index, callee_frame, into, key);
+			if (!task && awaited) {
+				task_at(frame + dst) = TaskRef();
+				returned_at_once = true;
+			} else if (dst != NO_SLOT) {
+				task_at(frame + dst) = task ? std::move(task) : ended_task(p_context, key, TaskState::State::Finished, outward_variant(returns, into));
 			}
 			return true;
 		}
@@ -1496,7 +1556,6 @@ class Execution {
 		const auto run_callee = [&](uint8_t *p_returned) {
 			return here ? run(p_index, callee_frame.data, p_returned) : Execution(p_callee, p_context, debugging).run(p_index, callee_frame.data, p_returned);
 		};
-		const TypeImage &returns = p_callee.types[method.result.type];
 		if (dst == NO_SLOT || copies(returns, result_type)) {
 			return run_callee(dst == NO_SLOT ? nullptr : frame + dst);
 		}
@@ -2203,7 +2262,14 @@ class Execution {
 		}
 		const ClassImage::FunctionOrigin &origin = callee->function_origins[index];
 		const ClassImage &declared = origin.image ? *origin.image : *callee;
-		return call_function(declared, uint32_t(origin.image ? origin.index : index), *callee_context, p_op, p_frame, image.module.method_calls[target].result, p_fn, p_line) && within_depth(p_fn, p_line);
+		if (!call_function(declared, uint32_t(origin.image ? origin.index : index), *callee_context, p_op, p_frame, image.module.method_calls[target].result, p_fn, p_line)) {
+			return false;
+		}
+		if (!within_depth(p_fn, p_line)) {
+			returned_at_once = false; // No await follows a program error.
+			return false;
+		}
+		return true;
 	}
 
 	// A function value of this language, run as a method of another object is
@@ -2467,21 +2533,56 @@ class Execution {
 		return within_depth(p_fn, p_line);
 	}
 
+	// Whether a cancellation stops the running coroutine at an await (spec
+	// §9.3). On the frame stack it has no task yet, which only its owner's
+	// freeing cancels then (§9.7).
+	bool cancelling(const CoroutineFrame *p_async) const {
+		return p_async ? p_async->task->cancel_requested.load() : context.storage && context.storage->coroutines_cancelled.load();
+	}
+
+	// The coroutine of the running function, which an await suspends: for one
+	// on the frame stack, made here as it first suspends.
+	CoroutineFrame *coroutine(CoroutineFrame *&r_async, Start *p_start) {
+		if (r_async) {
+			return r_async;
+		}
+		StackFrame &record = stack.back();
+		const TaskRef task = new_task(context, p_start->result_key);
+		task->serial = p_start->serial;
+		task->continuation = std::make_shared<CoroutineFrame>(image.shared_from_this(), p_start->function, context, task, p_start->frame.data, record.line);
+		p_start->frame.moved = true;
+		p_start->lock = std::unique_lock<std::recursive_mutex>(task->mutex);
+		if (list_task(task)) {
+			task->cancel_requested = true;
+		}
+		p_start->task = task;
+		r_async = task->continuation.get();
+		record.frame = r_async->data;
+		return r_async;
+	}
+
+	// What an await received, checked as its destination's type (spec §9.6).
+	bool receive(uint8_t *p_frame, uint32_t p_dst, const Variant &p_value, const bytecode::Function &p_fn, int p_line) {
+		String mismatch;
+		return receive_value(image, p_fn, p_frame, p_dst, p_value, mismatch) || (!mismatch.is_empty() && fail(p_fn, p_line, "Await result: " + mismatch));
+	}
+
 	// Unless the task is being cancelled, suspends it until a GDScript coroutine
 	// completes, keeping the coroutine's state, to resume at `p_next`.
-	bool await_function_state(CoroutineFrame *p_async, const Variant &p_result, Object *p_state, uint32_t p_dst, uint64_t p_watch, size_t p_next, bool &r_done, const bytecode::Function &p_fn, int p_line) {
+	bool await_function_state(CoroutineFrame *&r_async, Start *p_start, const Variant &p_result, Object *p_state, uint32_t p_dst, uint64_t p_watch, size_t p_next, bool &r_done, const bytecode::Function &p_fn, int p_line) {
 		r_done = true;
-		if (!p_async->task->cancel_requested) {
-			p_async->held_state = p_result;
-			p_async->pc = p_next;
-			if (!p_async->suspend(Signal(p_state, "completed"), p_dst, p_watch, true)) {
+		if (!cancelling(r_async)) {
+			CoroutineFrame *async = coroutine(r_async, p_start);
+			async->held_state = p_result;
+			async->pc = p_next;
+			if (!async->suspend(Signal(p_state, "completed"), p_dst, p_watch, true)) {
 				return fail_cstr(p_fn, p_line, "Cannot await GDScript completion.");
 			}
 		}
 		return within_depth(p_fn, p_line);
 	}
 
-	PETRICHOR_NOINLINE bool op_call_engine(const uint32_t *p_op, uint8_t *p_frame, const std::atomic<bool> &p_freed, CoroutineFrame *p_async, size_t &r_pc, bool &r_done, const bytecode::Function &p_fn, int p_line) {
+	PETRICHOR_NOINLINE bool op_call_engine(const uint32_t *p_op, uint8_t *p_frame, const std::atomic<bool> &p_freed, CoroutineFrame *&r_async, Start *p_start, size_t &r_pc, bool &r_done, const bytecode::Function &p_fn, int p_line) {
 		const uint32_t target = p_op[1];
 		const uint32_t dst = p_op[2];
 		const uint32_t argc = p_op[4];
@@ -2517,7 +2618,7 @@ class Execution {
 		Object *state = result.get_type() == Variant::OBJECT ? result.get_validated_object() : nullptr;
 		if (state && state->is_class("GDScriptFunctionState")) {
 			if (Op(p_op[0]) == Op::CALL_AWAIT_ENGINE) {
-				return await_function_state(p_async, result, state, dst, object_id_of(*object), r_pc + bytecode::call_length(p_op), r_done, p_fn, p_line);
+				return await_function_state(r_async, p_start, result, state, dst, object_id_of(*object), r_pc + bytecode::call_length(p_op), r_done, p_fn, p_line);
 			}
 			if (dst != NO_SLOT) {
 				return fail_cstr(p_fn, p_line, "The method is a GDScript coroutine and needs await.");
@@ -2529,7 +2630,7 @@ class Execution {
 		return within_depth(p_fn, p_line);
 	}
 
-	PETRICHOR_NOINLINE bool op_call_await_builtin(const uint32_t *p_op, uint8_t *p_frame, CoroutineFrame *p_async, size_t &r_pc, bool &r_done, const bytecode::Function &p_fn, int p_line) {
+	PETRICHOR_NOINLINE bool op_call_await_builtin(const uint32_t *p_op, uint8_t *p_frame, CoroutineFrame *&r_async, Start *p_start, size_t &r_pc, bool &r_done, const bytecode::Function &p_fn, int p_line) {
 		const uint32_t dst = p_op[2];
 		const uint32_t argc = p_op[4];
 		const Callable &callable = *reinterpret_cast<Callable *>(p_frame + p_op[3]);
@@ -2545,31 +2646,32 @@ class Execution {
 			return fail_cstr(p_fn, p_line, "Calling the awaited Callable failed.");
 		}
 		Object *state = result.get_type() == Variant::OBJECT ? result.get_validated_object() : nullptr;
-		p_async->destination = dst;
 		if (state && state->is_class("GDScriptFunctionState")) {
-			return await_function_state(p_async, result, state, dst, uint64_t(callable.get_object_id()), r_pc + bytecode::call_length(p_op), r_done, p_fn, p_line);
+			return await_function_state(r_async, p_start, result, state, dst, uint64_t(callable.get_object_id()), r_pc + bytecode::call_length(p_op), r_done, p_fn, p_line);
 		}
 		if (result.get_type() == Variant::SIGNAL) {
-			if (p_async->task->cancel_requested) {
+			if (cancelling(r_async)) {
 				r_done = true;
 				return within_depth(p_fn, p_line);
 			}
+			CoroutineFrame *async = coroutine(r_async, p_start);
+			async->destination = dst;
 			const Signal signal = result;
 			const TaskRef task = task_of(signal.get_object());
-			p_async->pc = r_pc + bytecode::call_length(p_op);
+			async->pc = r_pc + bytecode::call_length(p_op);
 			static const StringName completed("completed");
 			if (task && signal.get_name() == completed) {
-				if (!p_async->await_task(task)) {
+				if (!async->await_task(task)) {
 					return false;
 				}
-			} else if (!p_async->suspend(signal, dst, uint64_t(signal.get_object_id()))) {
+			} else if (!async->suspend(signal, dst, uint64_t(signal.get_object_id()))) {
 				return fail_cstr(p_fn, p_line, "Cannot await this signal.");
 			}
-			if (p_async->task->state == TaskState::State::Suspended) {
+			if (async->task->state == TaskState::State::Suspended) {
 				r_done = true;
 				return within_depth(p_fn, p_line);
 			}
-		} else if (!p_async->receive(result)) {
+		} else if (!receive(p_frame, dst, result, p_fn, p_line)) {
 			return false;
 		}
 		r_pc += bytecode::call_length(p_op);
@@ -3044,34 +3146,46 @@ class Execution {
 		return true;
 	}
 
-	PETRICHOR_NOINLINE bool op_await_task(const uint32_t *p_op, uint8_t *p_frame, CoroutineFrame *p_async, size_t p_pc, bool &r_done, const bytecode::Function &p_fn, int p_line) {
+	PETRICHOR_NOINLINE bool op_await_task(const uint32_t *p_op, uint8_t *p_frame, CoroutineFrame *&r_async, Start *p_start, size_t p_pc, bool &r_done, const bytecode::Function &p_fn, int p_line) {
+		if (p_op[3] && std::exchange(returned_at_once, false)) {
+			r_done = cancelling(r_async);
+			return true;
+		}
 		const TaskRef task = task_at(p_frame + p_op[2]);
 		if (!task) {
 			return fail_cstr(p_fn, p_line, "Expected a Task handle.");
 		}
-		if (p_op[3]) {
-			p_async->child = task;
+		if (!r_async && !cancelling(r_async) && task->state == TaskState::State::Finished) {
+			return receive(p_frame, p_op[1], task->result, p_fn, p_line);
 		}
-		if (p_async->task->cancel_requested) {
+		if (cancelling(r_async)) {
+			if (r_async && p_op[3]) {
+				r_async->child = task;
+			}
 			r_done = true;
 			return true;
 		}
-		p_async->destination = p_op[1];
-		p_async->pc = p_pc + bytecode::fixed_length(Op::AWAIT_TASK);
-		if (!p_async->await_task(task)) {
+		CoroutineFrame *async = coroutine(r_async, p_start);
+		if (p_op[3]) {
+			async->child = task;
+		}
+		async->destination = p_op[1];
+		async->pc = p_pc + bytecode::fixed_length(Op::AWAIT_TASK);
+		if (!async->await_task(task)) {
 			return false;
 		}
-		r_done = p_async->task->state == TaskState::State::Suspended;
+		r_done = async->task->state == TaskState::State::Suspended;
 		return true;
 	}
 
-	PETRICHOR_NOINLINE bool op_await_signal(const uint32_t *p_op, uint8_t *p_frame, CoroutineFrame *p_async, size_t p_pc, const bytecode::Function &p_fn, int p_line) {
-		if (p_async->task->cancel_requested) {
+	PETRICHOR_NOINLINE bool op_await_signal(const uint32_t *p_op, CoroutineFrame *&r_async, Start *p_start, size_t p_pc, const bytecode::Function &p_fn, int p_line) {
+		if (cancelling(r_async)) {
 			return true;
 		}
-		const Signal &signal = *reinterpret_cast<const Signal *>(p_frame + p_op[2]);
-		p_async->pc = p_pc + bytecode::fixed_length(Op::AWAIT_SIGNAL);
-		if (!p_async->suspend(signal, p_op[1], uint64_t(signal.get_object_id()))) {
+		CoroutineFrame *async = coroutine(r_async, p_start);
+		const Signal &signal = *reinterpret_cast<const Signal *>(async->data + p_op[2]);
+		async->pc = p_pc + bytecode::fixed_length(Op::AWAIT_SIGNAL);
+		if (!async->suspend(signal, p_op[1], uint64_t(signal.get_object_id()))) {
 			return fail_cstr(p_fn, p_line, "Cannot await this signal.");
 		}
 		return true;
@@ -3092,9 +3206,31 @@ public:
 	Execution(const Execution &) = delete;
 	Execution &operator=(const Execution &) = delete;
 
-	// Runs a function on an initialized frame. Returns false after a program
+	// Runs an async function as a synchronous call runs, on its frame on the
+	// frame stack, until it first suspends (architecture §2.2). Its task, or
+	// None when it returned, with the result at `p_result`, if given.
+	TaskRef run_async(uint32_t p_function, Frame &p_frame, uint8_t *p_result, const std::string &p_result_key) {
+		Start start{ p_function, p_frame, p_result_key };
+		const bool ok = run(p_function, p_frame.data, p_result, nullptr, &start);
+		if (start.task) {
+			Variant value;
+			const TaskState::State ends = start.task->continuation->stopped(ok, p_result, value);
+			start.lock.unlock();
+			if (ends != TaskState::State::Running) {
+				start.task->finish(ends, value);
+			}
+			return start.task;
+		}
+		if (!ok) {
+			return ended_task(context, p_result_key, TaskState::State::Failed);
+		}
+		return cancelling(nullptr) ? ended_task(context, p_result_key, TaskState::State::Cancelled) : TaskRef();
+	}
+
+	// Runs a function on an initialized frame: a coroutine's on the heap, or
+	// on the frame stack until it first suspends. Returns false after a program
 	// error, which unwinds every frame of this language up to the engine.
-	bool run(uint32_t p_function, uint8_t *frame, uint8_t *p_result, CoroutineFrame *p_async = nullptr) {
+	bool run(uint32_t p_function, uint8_t *frame, uint8_t *p_result, CoroutineFrame *p_async = nullptr, Start *p_start = nullptr) {
 		const bytecode::Module &module = image.module;
 		const bytecode::Function &fn = module.functions[p_function];
 		const uint32_t *code = fn.code.data();
@@ -3619,7 +3755,7 @@ public:
 						NEXT_CALL_IF(op_call_native(code + pc, frame, freed, fn, record.line));
 					}
 					bool done = false;
-					if (!op_call_engine(code + pc, frame, freed, p_async, pc, done, fn, record.line)) {
+					if (!op_call_engine(code + pc, frame, freed, p_async, p_start, pc, done, fn, record.line)) {
 						return false;
 					}
 					if (done) {
@@ -3629,12 +3765,14 @@ public:
 				}
 				case Op::CALL_AWAIT_BUILTIN: {
 					bool done = false;
-					if (!op_call_await_builtin(code + pc, frame, p_async, pc, done, fn, record.line)) {
+					if (!op_call_await_builtin(code + pc, frame, p_async, p_start, pc, done, fn, record.line)) {
 						return false;
 					}
 					if (done) {
 						return true;
 					}
+					// It may have moved off the frame stack, and not suspended.
+					frame = p_async ? p_async->data : frame;
 					break;
 				}
 				case Op::CALL_UTILITY:
@@ -3653,18 +3791,20 @@ public:
 					NEXT_IF(TASK_SETTLED, op_task_settled(code + pc, frame, fn, record.line));
 				case Op::AWAIT_TASK: {
 					bool done = false;
-					if (!op_await_task(code + pc, frame, p_async, pc, done, fn, record.line)) {
+					if (!op_await_task(code + pc, frame, p_async, p_start, pc, done, fn, record.line)) {
 						return false;
 					}
 					if (done) {
 						return true;
 					}
+					frame = p_async ? p_async->data : frame;
 					NEXT(AWAIT_TASK);
 				}
 				case Op::AWAIT_SIGNAL:
-					return op_await_signal(code + pc, frame, p_async, pc, fn, record.line);
+					return op_await_signal(code + pc, p_async, p_start, pc, fn, record.line);
 				case Op::RETURN:
-					if (p_result) {
+					// A coroutine on the frame stack that is being cancelled drops its result (spec §9.3).
+					if (p_result && !(p_start && cancelling(p_async))) {
 						copy_value(types[fn.result.type], p_result, frame + code[pc + 1]);
 					}
 					return true;
@@ -3952,21 +4092,12 @@ bool CoroutineFrame::await_task(const TaskRef &p_task) {
 }
 
 bool CoroutineFrame::receive(const Variant &p_value) {
-	if (destination == NO_SLOT) {
+	String mismatch;
+	if (receive_value(*image, image->module.functions[function], data, destination, p_value, mismatch)) {
 		return true;
 	}
-	for (const auto &slot : image->module.functions[function].slots) {
-		if (slot.offset != destination) {
-			continue;
-		}
-		String mismatch;
-		if (entry_check(image->types[slot.type], p_value, data + destination, mismatch)) {
-			return true;
-		}
-		if (!mismatch.is_empty()) {
-			report_error("Await result: " + mismatch);
-		}
-		return false;
+	if (!mismatch.is_empty()) {
+		report_error("Await result: " + mismatch);
 	}
 	return false;
 }
@@ -4066,37 +4197,45 @@ void CoroutineFrame::resume() {
 		if (task->ended()) {
 			return; // Cancelled on another thread meanwhile.
 		}
-		if (task->cancel_requested && pc != 0) {
+		if (task->cancel_requested) {
 			ends = TaskState::State::Cancelled;
 		} else {
 			task->state = TaskState::State::Running;
-			const TypeImage &result_type = image->types[image->module.functions[function].result.type];
-			ValueBuffer result(result_type);
+			ValueBuffer result(image->types[image->module.functions[function].result.type]);
 			if (!let_go_of_self.empty()) {
 				SlotLayout::hold_again(data, Variant(context.owner), let_go_of_self);
 				let_go_of_self.clear();
 			}
-			// A program error wins over a pending cancel() (spec §9.3). Stopping at
-			// an await for the cancellation is no error.
-			const bool ok = Execution(*image, context, debugger::is_active()).run(function, data, result.data, this);
-			if (!ok) {
-				ends = TaskState::State::Failed;
-			} else if (task->cancel_requested) {
-				ends = TaskState::State::Cancelled;
-			} else if (task->state == TaskState::State::Running) {
-				ends = TaskState::State::Finished;
-				value = outward_variant(result_type, result.data);
-			} else if (context.storage && context.owner) {
-				// A suspended coroutine does not keep self alive (spec §9.4). It is
-				// cancelled if self goes meanwhile (§9.7), so self is there again
-				// when it resumes.
-				image->frames[function].let_go(data, instance_id(context.owner), let_go_of_self);
-			}
+			ends = stopped(Execution(*image, context, debugger::is_active()).run(function, data, result.data, this), result.data, value);
 		}
 	}
 	if (ends != TaskState::State::Running) {
 		task->finish(ends, value);
 	}
+}
+
+TaskState::State CoroutineFrame::stopped(bool p_ok, const uint8_t *p_result, Variant &r_value) {
+	// A program error wins over a pending cancel() (spec §9.3). Stopping at an
+	// await for the cancellation is no error.
+	if (!p_ok) {
+		return TaskState::State::Failed;
+	}
+	if (task->cancel_requested) {
+		return TaskState::State::Cancelled;
+	}
+	if (task->state == TaskState::State::Running) {
+		if (p_result) {
+			r_value = outward_variant(image->types[image->module.functions[function].result.type], p_result);
+		}
+		return TaskState::State::Finished;
+	}
+	if (context.storage && context.owner) {
+		// A suspended coroutine does not keep self alive (spec §9.4). It is
+		// cancelled if self goes meanwhile (§9.7), so self is there again when
+		// it resumes.
+		image->frames[function].let_go(data, instance_id(context.owner), let_go_of_self);
+	}
+	return TaskState::State::Running;
 }
 
 TaskRef TaskJoin::make(Kind p_kind, const std::vector<TaskRef> &p_members, const std::vector<bool> &p_owned, const TypeImage &p_result, const InstanceContext &p_context, const std::shared_ptr<const ClassImage> &p_image, const bytecode::Function &p_function, int p_line) {
@@ -4340,8 +4479,15 @@ Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, Instance
 		return default_variant(result_type);
 	}
 
+	ValueBuffer result(result_type);
 	if (fn.is_async) {
-		const TaskRef task = start_task(image, uint32_t(p_function), context, frame.data);
+		TaskRef task = Execution(*image, context, debugger::is_active()).run_async(uint32_t(p_function), frame, result.data, result_type.result_key);
+		if (!task && !p_task) {
+			return outward_variant(result_type, result.data);
+		}
+		if (!task) {
+			task = ended_task(context, result_type.result_key, TaskState::State::Finished, outward_variant(result_type, result.data));
+		}
 		if (p_task) {
 			return task->object();
 		}
@@ -4350,7 +4496,6 @@ Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, Instance
 		}
 		return task->ended() ? task->result : Variant(Signal(task->object().ptr(), "completed"));
 	}
-	ValueBuffer result(result_type);
 	// The lines of constants, which GDScript computes as it compiles, are not
 	// stepped through as the class loads.
 	const bool constants = p_function == image->module.constants_function || p_function == image->module.waiting_function;
