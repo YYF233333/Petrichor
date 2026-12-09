@@ -211,7 +211,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - Before 0.9, diagnostics and semantic queries that serve programs, not only the editor's interface (architecture §5, 0.9). The agent evaluation that accepts them runs its first round once the lints land.
 - Before 0.9, function times in Godot's profiler. The `_profiling_*` methods of `PetLanguage` are empty, so the profiler shows no function of this language. Deeper integration comes after 1.0 (spec §14.2).
   - Before it, one entry into functions of this language. Now `vm::call`, `call_function`, `call_directly`, `construct_directly`, `call_value` and `start_task` each find the callee's image, index and `self_image`. Spec §8.1's chain or engine entry becomes a field of the callee, not a thread-local protocol.
-- Saving a `.pet` (`src/adapter/pet_resource_format.cpp`, `_save()`) and writing a `.petc` (`src/adapter/pet_compiled.cpp`, `write_compiled()`) ignore what `store_string()` and `store_buffer()` return. On a full disk the editor marks the tab saved and `pet build` succeeds; GDScript's save checks (`modules/gdscript/gdscript_resource_format.cpp:161-164`, `ed1daf0`). Safe save still replaces the file as it closes, so returning the error only tells the user.
 
 ## Tests
 
