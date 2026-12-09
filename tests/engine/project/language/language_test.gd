@@ -800,6 +800,7 @@ func _containers() -> void:
 	containers.first(no_ints)
 	_check_errors(["container_check.pet:145: min() of an empty array.", "container_check.pet:148: front() of an empty array."], "min() and front() of an empty array are program errors")
 	_check(containers.recursive() == "leaf true 1 true true true", "a struct and an enum with payloads hold themselves through containers, which encode and decode")
+	_check(containers.literal_keys() == "true true leaf", "a literal's key is a read-only copy, and a struct takes an element of its own field")
 	_check(containers.deep(100, "compare") and containers.deep(100, "decode") and containers.deep(100, "copy") and containers.deep(100, "rest"), "a value nested 100 levels deep is compared, decoded, deep-copied and passed as a rest argument")
 	for walk in ["compare", "decode", "copy", "rest"]:
 		containers.deep(101, walk)

@@ -32,7 +32,12 @@ namespace petrichor::bytecode {
 // §9.5). So does RANGE:
 // the type of dst, dst, no base, and range()'s from, to and step, each an int;
 // it puts in an int how many values range() gives, at most INT64_MAX, or in an
-// Array[int] the values, and a step of 0 is a program error. So does CLEAR:
+// Array[int] the values, and a step of 0 is a program error. So does
+// MAKE_CONTAINER: the type of dst, an Array or a Dictionary, dst, no base, and
+// the elements, or each key and then its value, each read as the type of its
+// slot; it makes a new container typed as NEW_CONTAINER types it, with each
+// element set as Array.set() and each pair as SET_INDEX sets it, then stores
+// dst (spec §3.8). So does CLEAR:
 // no target, dst or base, and the slots it puts back to their types' defaults,
 // releasing what they held (spec §6.8).
 //
@@ -155,7 +160,7 @@ namespace petrichor::bytecode {
 	X(SET_PROPERTY, "IAB", "P", "uew") /* property, object (NO_SLOT: self), value */ \
 	X(GET_MEMBER_OF, "IDA", "P", "oe") /* property (the member's name and type), dst, object of a class of this language: the member in its slot, without the engine (spec §10.5) */ \
 	X(SET_MEMBER_OF, "IAB", "P", "ue") /* property, object, value: as GET_MEMBER_OF */ \
-	X(NEW_OBJECT, "ID", "Co", "uoe") /* class, dst: of a class of this language, the engine class with the script */ \
+	X(NEW_OBJECT, "Id", "Co", "uoe") /* class, dst: of a class of this language, the engine class with the script */ \
 	X(NEW_WITHOUT_INIT, "ID", "Co", "uoe") /* class (of this language), dst: as NEW_OBJECT, but _init() is left to the CALL_METHOD on dst that follows (spec §6.1) */ \
 	X(GET_SCRIPT, "ID", "Co", "uoe") /* class, dst: the script of a class of this language, also of an inner class (spec §4.1); u only while it loads */ \
 	X(GET_SINGLETON, "ID", "Co", "oe") /* class, dst */ \
@@ -174,7 +179,7 @@ namespace petrichor::bytecode {
 	X(CHECK_RANGE, "IA", ".i", "e") /* IntRange, slot (int): fits the engine's */ \
 	X(DEBUG_BUILD, "D", "b", "") /* dst (bool): whether this is a debug build, the only one where assert runs (spec §8.3) */ \
 	X(ASSERT_FAIL, "A", "S", "e") /* message (String, NO_SLOT: none): the program error of a failed assert */ \
-	X(CAST_OBJECT, "IDA", "Coo", "o") /* class, dst, src: `as`, None if it fails */ \
+	X(CAST_OBJECT, "IdA", "Coo", "o") /* class, dst, src: `as`, None if it fails */ \
 	X(IS_INSTANCE, "IDA", "Cbo", "") /* class, dst (bool), src: `is` */ \
 	X(IS_SCRIPT, "DAB", "boo", "") /* dst (bool), src, script: is_instance_of() of a Script, which src's script or one of its bases is (spec §2.6) */ \
 	X(IS_NONE, "SDA", "tbl", "") /* type of src, dst (bool), src (an object or T?) */ \
@@ -195,7 +200,7 @@ namespace petrichor::bytecode {
 	X(UNWRAP_OK, "SDAB", "t.lS", "oe") /* type of src (Result[T, E]), dst (T), src, message (NO_SLOT: none): the value of Ok(v); Err(e) a program error that shows e (spec §3.5) */ \
 	X(TRY_FROM, "RDA", "tlv", "uoew") /* type of dst (Result[T, ConversionError]), dst, src (Variant): Ok of src decoded as a struct's field of type T is, or Err with why not (spec §3.6, §5.3); u only as FROM_VARIANT, or as the Err's message loads the script that declares a type it names */ \
 	X(NEW_CONTAINER, "RD", "t", "uoew") /* type, dst: an empty Array or Dictionary, typed as the type says, a boxed type as Callable; u only while it loads the script of the element's class */ \
-	X(GET_INDEX, "SRDAB", "...p.", "oew") /* type of base, type of dst, dst, base, index (an int, or a Dictionary's key, a Variant when boxed): a box is opened, a container read is checked against its type (spec §3.8) */ \
+	X(GET_INDEX, "SRdAB", "...p.", "oew") /* type of base, type of dst, dst, base, index (an int, or a Dictionary's key, a Variant when boxed): a box is opened, a container read is checked against its type (spec §3.8) */ \
 	X(SET_INDEX, "RDAB", ".p..", "uew") /* type of base, base, index, src (a Variant when boxed): a read-only base, an index out of bounds is a program error; a new Dictionary key is stored as a key (spec §3.8); u only as it replaces an element of a type that holds references */ \
 	X(JUMP, "I", "j", "") \
 	X(JUMP_IF_FALSE, "AI", "bj", "") \
@@ -227,6 +232,7 @@ namespace petrichor::bytecode {
 	X(TASK_ANY, "*", "", "uoe") \
 	X(TASK_ALL, "*", "", "uoe") \
 	X(RANGE, "*", "", "oe") \
+	X(MAKE_CONTAINER, "*", "", "uoe") /* u only as NEW_CONTAINER */ \
 	X(CALL_VALUE, "*", "", "uoew") \
 	X(CLEAR, "*", "", "u") \
 	X(RETURN, "A", "", "u") /* src; u: the frame is released after it, and a task's waiters resume */ \

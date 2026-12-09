@@ -138,6 +138,9 @@ struct FunctionState {
 	// The register of each local: the parameters, then a lambda's captures,
 	// then the other locals.
 	std::vector<uint32_t> local_regs;
+	// Temporaries that nothing names once assign_local() stored their value in
+	// the local instead: they hold nothing to release.
+	std::unordered_set<uint32_t> unwritten;
 };
 
 class Lowerer : FunctionState {
@@ -805,11 +808,12 @@ class Lowerer : FunctionState {
 				fill_array(i.dst, items.size(), [&](size_t p_element) { return items[p_element]; });
 				break;
 			default: {
-				new_container(i.dst);
 				const auto [key_type, value_type] = *entries_of(p_value.type);
-				for (size_t e = 0; e + 1 < items.size(); e += 2) {
-					instr(Op::SET_INDEX, i.dst, convert(items[e], p_value.items[e]->type, key_type), convert(items[e + 1], p_value.items[e + 1]->type, value_type));
+				std::vector<uint32_t> entries;
+				for (size_t e = 0; e < items.size(); e++) {
+					entries.push_back(convert(items[e], p_value.items[e]->type, e % 2 ? value_type : key_type));
 				}
+				make_container(i.dst, std::move(entries));
 			}
 		}
 		return i.dst;
@@ -1437,20 +1441,34 @@ class Lowerer : FunctionState {
 		return result;
 	}
 
+	// A new Array or Dictionary in `p_dst` of the elements, or of each key and
+	// then its value, as the container keeps them (spec §3.8).
+	uint32_t make_container(uint32_t p_dst, std::vector<uint32_t> p_items) {
+		ir::Instr i;
+		i.op = Op::MAKE_CONTAINER;
+		i.imm = fn.regs[p_dst].type;
+		i.dst = p_dst;
+		i.args = std::move(p_items);
+		add(i);
+		return p_dst;
+	}
+
 	// An Array, or a packed array whose append() takes its element type
 	// (spec §3.13), in `p_array`, of the `p_count` elements that
 	// `p_element(e)` gives as the array keeps them.
 	template <typename Element>
 	uint32_t fill_array(uint32_t p_array, size_t p_count, Element p_element) {
 		const ValueType type = reg_type(p_array);
-		const bool packed = type != ValueType::Array;
-		if (packed) {
-			default_value(p_array);
-		} else {
-			new_container(p_array);
+		if (type == ValueType::Array) {
+			std::vector<uint32_t> elements;
+			for (size_t e = 0; e < p_count; e++) {
+				elements.push_back(p_element(e));
+			}
+			return make_container(p_array, std::move(elements));
 		}
-		const uint32_t append = engine_builtin_method(type, "append", { packed ? bytecode::packed_element(type) : ValueType::Variant }, packed ? ValueType::Bool : ValueType::Void);
-		const uint32_t appended = packed ? temp(ValueType::Bool) : NO_REG;
+		default_value(p_array);
+		const uint32_t append = engine_builtin_method(type, "append", { bytecode::packed_element(type) }, ValueType::Bool);
+		const uint32_t appended = temp(ValueType::Bool);
 		for (size_t e = 0; e < p_count; e++) {
 			call_builtin(append, p_array, { p_element(e) }, appended);
 		}
@@ -1466,14 +1484,13 @@ class Lowerer : FunctionState {
 	}
 
 	uint32_t dictionary_literal(const Expr &p_expr) {
-		const uint32_t result = temp(p_expr.type);
-		new_container(result);
 		const auto [key_type, value_type] = *entries_of(p_expr.type);
+		std::vector<uint32_t> entries;
 		for (size_t e = 0; e + 1 < p_expr.args.size(); e += 2) {
-			const uint32_t key = stored(*p_expr.args[e], p_expr.param_types[e], key_type, true);
-			instr(Op::SET_INDEX, result, key, stored(*p_expr.args[e + 1], value_type, value_type, false));
+			entries.push_back(stored(*p_expr.args[e], p_expr.param_types[e], key_type, true));
+			entries.push_back(stored(*p_expr.args[e + 1], value_type, value_type, false));
 		}
-		return result;
+		return make_container(temp(p_expr.type), std::move(entries));
 	}
 
 	// A value as a container keeps it, as a key or an element: of the type
@@ -2878,7 +2895,7 @@ class Lowerer : FunctionState {
 		ir::Instr i;
 		i.op = Op::CLEAR;
 		for (uint32_t reg : p_regs) {
-			if (!fn.views.count(reg) && bytecode::holds_references(module.types, fn.regs[reg].type) && std::find(i.args.begin(), i.args.end(), reg) == i.args.end()) {
+			if (!fn.views.count(reg) && !unwritten.count(reg) && bytecode::holds_references(module.types, fn.regs[reg].type) && std::find(i.args.begin(), i.args.end(), reg) == i.args.end()) {
 				i.args.push_back(reg);
 			}
 		}
@@ -2930,10 +2947,27 @@ class Lowerer : FunctionState {
 		std::vector<ir::Instr> &instrs = fn.blocks[current].instrs;
 		if (!terminated() && !instrs.empty() && instrs.back().dst == p_value && p_value >= p_first && !fn.views.count(p_value) && fn.regs[p_value].type == fn.regs[p_local].type && (p_apart || bytecode::stores_last(instrs.back().op, reg_type(p_value)))) {
 			instrs.back().dst = p_local;
+			if (bytecode::holds_references(module.types, fn.regs[p_value].type) && !named(p_value)) {
+				unwritten.insert(p_value);
+			}
 			return true;
 		}
 		move(p_local, p_value);
 		return false;
+	}
+
+	// Whether an instruction or a block's value names the register, or a view of it.
+	bool named(uint32_t p_reg) const {
+		const auto names = [&](uint32_t p_named) {
+			const auto view = fn.views.find(p_named);
+			return (view == fn.views.end() ? p_named : view->second.root) == p_reg;
+		};
+		const auto in = [&](const ir::Instr &p_instr) {
+			return names(p_instr.dst) || names(p_instr.a) || names(p_instr.b) || names(p_instr.base) || std::any_of(p_instr.args.begin(), p_instr.args.end(), names);
+		};
+		return std::any_of(fn.blocks.begin(), fn.blocks.end(), [&](const ir::Block &p_block) {
+			return names(p_block.value) || in(p_block.step) || std::any_of(p_block.instrs.begin(), p_block.instrs.end(), in);
+		});
 	}
 
 	// Over an object through its _iter_init(), _iter_next() and _iter_get(),
@@ -3134,7 +3168,8 @@ class Lowerer : FunctionState {
 			case StmtKind::Const: {
 				const uint32_t local = reg_of(p_stmt.local);
 				if (p_stmt.value) {
-					assign_local(local, convert(lower_expr(*p_stmt.value), p_stmt.value->type, decl->locals[p_stmt.local].type), first);
+					// The local is declared after its value, which cannot name it.
+					assign_local(local, convert(lower_expr(*p_stmt.value), p_stmt.value->type, decl->locals[p_stmt.local].type), first, true);
 				} else {
 					default_value(local);
 				}
@@ -3272,7 +3307,6 @@ class Lowerer : FunctionState {
 				const uint32_t source = counting ? temp(ValueType::Int) : temp(entries ? Type::array(entries->first) : p_stmt.value->type);
 				uint32_t from = NO_REG;
 				uint32_t by = NO_REG;
-				uint32_t direct = NO_REG; // The temporary the source was read in place of.
 				if (ranged && ranged->args.size() > 1) {
 					std::vector<uint32_t> bounds;
 					for (const auto &arg : ranged->args) {
@@ -3292,14 +3326,11 @@ class Lowerer : FunctionState {
 					move(source, keys_of(lower_expr(*p_stmt.value), entries->first));
 				} else if (optimizations.loop_sources) {
 					// Read straight into the source, which may then be a place.
-					direct = lower_expr(*p_stmt.value);
-					direct = assign_local(source, direct, first, true) ? direct : NO_REG;
+					assign_local(source, lower_expr(*p_stmt.value), first, true);
 				} else {
 					move(source, lower_expr(*p_stmt.value));
 				}
-				std::vector<uint32_t> made = temps_since(first, source);
-				made.erase(std::remove(made.begin(), made.end(), direct), made.end());
-				release(made);
+				release(temps_since(first, source));
 				// A loop variable that the body does not assign is the count itself.
 				const uint32_t local = reg_of(p_stmt.local);
 				const bool counts_in_local = optimizations.loop_sources && counting && from == NO_REG && fn.regs[local].type == type_index(ValueType::Int) && !assigns(p_stmt.body, p_stmt.local);

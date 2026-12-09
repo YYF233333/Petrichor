@@ -147,7 +147,7 @@ bool runs_code(const ConstructorCall &p_call) {
 }
 
 bool stores_last(Op p_op, ValueType p_dst) {
-	return std::strchr(op_emit_schema(p_op), 'd') || ((p_op == Op::EVALUATE || p_op == Op::CONSTRUCT) && owns_nothing(p_dst));
+	return std::strchr(op_emit_schema(p_op), 'd') || p_op == Op::MAKE_CONTAINER || ((p_op == Op::EVALUATE || p_op == Op::CONSTRUCT) && owns_nothing(p_dst));
 }
 
 const ContainerMethod *find_container_method(ValueType p_base, std::string_view p_name) {

@@ -946,3 +946,14 @@ pub func assigned_across() -> String:
 	var scores: Dictionary[String, int] = {"old": 7}
 	scores.assign(raw_names)
 	return "%d %d" % [ints.size(), scores.size()]
+
+
+# A literal's key is a read-only copy too (spec §3.8), and a struct takes an
+# element of its own field, which only it held.
+pub func literal_keys() -> String:
+	var a: Array = [1]
+	var keyed: Dictionary[Array, int] = {a: 1}
+	a.append(2)
+	var walk := Twig(name = "walk", children = [Twig(name = "b", children = [Twig(name = "leaf")])])
+	walk = walk.children[0]
+	return str(keyed.has([1])) + " " + str(keyed.keys()[0].is_read_only()) + " " + walk.children[0].name
