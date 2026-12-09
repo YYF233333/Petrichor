@@ -324,6 +324,8 @@ constexpr size_t MAX_CALL_DEPTH = 1024;
 // and the debugger. It never grows past its first reservation, so that a
 // function's record stays put while it runs.
 thread_local std::vector<StackFrame> call_stack;
+// The depth of call_stack at which the function that super.f() calls runs.
+thread_local size_t super_depth = 0;
 
 #ifdef DEBUG_ENABLED
 struct Freed {
@@ -2272,6 +2274,22 @@ class Execution {
 		return true;
 	}
 
+	// The base's function runs as GDScript runs it, directly
+	// (modules/gdscript/gdscript_vm.cpp:2494-2532; ed1daf0): a _ready() so
+	// entered runs no ready initializers (op_ready()).
+	PETRICHOR_NOINLINE bool op_call_super(const uint32_t *p_op, uint8_t *p_frame, const std::atomic<bool> &p_freed, const bytecode::Function &p_fn, int p_line) {
+		const size_t outer = std::exchange(super_depth, stack.size() + 1);
+		const bool ran = op_call_method(p_op, p_frame, p_freed, p_fn, p_line);
+		super_depth = outer;
+		return ran;
+	}
+
+	// The ready initializers of self's class, as GDScript's callp() runs them
+	// for every call of _ready() but super._ready() (spec §6.4).
+	PETRICHOR_NOINLINE bool op_ready() {
+		return stack.size() == super_depth || vm::run_initializers(*context.self_image, context, true);
+	}
+
 	// A function value of this language, run as a method of another object is
 	// (spec §3.11): a lambda, or a method, static function or struct's method
 	// as a value, so that its values keep what they mean (§10.1). None for
@@ -3573,6 +3591,8 @@ public:
 				case Op::CHECK_PROVIDED:
 					SELF_ALIVE();
 					NEXT_IF(CHECK_PROVIDED, check_provided(fn, members));
+				case Op::READY:
+					NEXT_IF(READY, op_ready());
 				case Op::CHECK_RANGE: {
 					const bytecode::IntRange range = bytecode::IntRange(code[pc + 1]);
 					if (!bytecode::int_in_range(range, I64(code[pc + 2]))) {
@@ -3732,6 +3752,7 @@ public:
 					NEXT_CALL_IF(call_function(origin.image ? *origin.image : *owner, origin.image ? uint32_t(origin.index) : target, context, code + pc, frame, module.functions[target].result, fn, record.line));
 				}
 				case Op::CALL_SUPER:
+					NEXT_CALL_IF(op_call_super(code + pc, frame, freed, fn, record.line));
 				case Op::CALL_METHOD:
 					NEXT_CALL_IF(op_call_method(code + pc, frame, freed, fn, record.line));
 				case Op::CALL_VALUE:
@@ -4507,6 +4528,20 @@ Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, Instance
 		return default_variant(result_type);
 	}
 	return outward_variant(result_type, result.data);
+}
+
+bool run_initializers(const ClassImage &p_class, const InstanceContext &p_context, bool p_ready) {
+	if (p_class.base && !run_initializers(*p_class.base, p_context, p_ready)) {
+		return false;
+	}
+	const int index = p_ready ? p_class.module.ready_function : p_class.module.init_function;
+	if (index < 0) {
+		return true;
+	}
+	GDExtensionCallError error;
+	bool failed = false;
+	call(p_class.shared_from_this(), index, p_context, nullptr, 0, error, &failed);
+	return !failed && error.error == GDEXTENSION_CALL_OK;
 }
 
 const std::vector<StackFrame> &stack() {

@@ -1,6 +1,9 @@
 class_name InheritLeaf
 extends "inherit_child.pet"
 var leaf_initial: int = mark("L")
+@onready pub var leaf_ready: int = mark("V")
+pub func ready_base():
+	super._ready()
 pub func bump():
 	hidden += 1
 pub func _leaf_tick():

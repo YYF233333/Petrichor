@@ -2297,6 +2297,12 @@ class Lowerer : FunctionState {
 			fn.given = temp(ValueType::Int);
 		}
 		if (p_body) {
+			// Each way into a node's _ready() but super._ready() runs the ready
+			// initializers first, as GDScript's callp() does (spec §6.4;
+			// modules/gdscript/gdscript.cpp:1937-1953, ed1daf0).
+			if (cls.is_node && p_function.name == "_ready" && !p_function.is_static && !p_function.of_struct && !p_function.is_lambda) {
+				instr(Op::READY, NO_REG);
+			}
 			lower_defaults(p_function);
 			lower_block(p_function.body);
 		}
