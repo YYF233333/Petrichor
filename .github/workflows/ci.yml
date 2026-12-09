@@ -375,10 +375,10 @@ jobs:
         timeout-minutes: 3
         run: python tests/engine/run.py godot/${{ matrix.binary }} language --reload-every=97
 
-      - name: Programs with reloads
+      - name: Hot reload and programs with reloads
         if: matrix.budgets
         timeout-minutes: 5
-        run: python tests/engine/run.py godot/${{ matrix.binary }} differential --off= --seed=1 --count=300 --minimize=1 --reload-every=1,97
+        run: python tests/engine/run.py godot/${{ matrix.binary }} debugger differential --off= --seed=1 --count=300 --minimize=1 --reload-every=1,97
 
       # Of a crash the engine's handler does not catch, as SIGBUS or the
       # SIGABRT of libmalloc at a bad pointer, which print nothing
