@@ -683,19 +683,23 @@ class Outcome:
         self.build = build
         self.programs = by_program(output)
         self.stopped = stopped
+        # What the library printed at exit under PETRICHOR_RELOAD_EVERY.
+        self.reloads = sum(int(n) for n in re.findall(r"^PETRICHOR_RELOAD_EVERY: (\d+) reloads", output, re.M))
 
 
-def run_programs(t, godot, work, name, texts, off):
+def run_programs(t, godot, work, name, texts, off, reload=0):
     """Builds and runs the programs in a project of their own, with the
-    optimizations `off` turned off: in a new copy each time, compiled from
-    the start, so that no bytecode of another set is read."""
+    optimizations `off` turned off, and with `reload` every n-th function
+    entered first reloading its file (PETRICHOR_RELOAD_EVERY): in a new copy
+    each time, compiled from the start, so that no bytecode of another set is
+    read."""
     project = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=work))
     shutil.copytree(t.PROJECT / "bin", project / "bin", copy_function=t.link_or_copy)
     shutil.copy(t.PROJECT / "petrichor.gdextension", project)
     (project / "p").mkdir()
     for path, text in [("project.godot", PROJECT_GODOT), ("driver.tscn", DRIVER_SCENE), ("driver.gd", DRIVER)] + [(f"p/p{i}.pet", text) for i, text in enumerate(texts)]:
         (project / path).write_text(text, encoding="utf-8", newline="\n")
-    env = dict(os.environ, PETRICHOR_OFF=",".join(off))
+    env = dict(os.environ, PETRICHOR_OFF=",".join(off), PETRICHOR_RELOAD_EVERY=str(reload))
     building = t.Running(godot, "-e", "--path", str(project), "--", "--petrichor-build", env=env)
     building.deadline += 0.1 * len(texts)  # Some 30 ms a program here.
     _, build = building.finish()
@@ -737,10 +741,10 @@ def run_programs(t, godot, work, name, texts, off):
     return Outcome(build, output, stopped)
 
 
-def verdicts(base, outcome, off, count):
-    """The programs whose run with `off` turned off went wrong, each with why:
-    a crash or a stall (C), an internal error of the engine (C), or output
-    other than with every optimization on (D)."""
+def verdicts(base, outcome, compared, count):
+    """The programs whose run went wrong, each with why: a crash or a stall
+    (C), an internal error of the engine (C), or, when `compared`, output
+    other than with every optimization on and no reloads (D)."""
     found = {}
     for i in range(count):
         if i in outcome.stopped:
@@ -750,8 +754,8 @@ def verdicts(base, outcome, off, count):
         internal = internal_errors(lines + errors)
         if internal:
             found[i] = ("C", "the engine reported an internal error", "\n".join(internal[:10]))
-        elif off and base is not None and i not in base.stopped and base.programs.get(i) != outcome.programs.get(i):
-            found[i] = ("D", "it printed otherwise than with every optimization on", difference(base.programs.get(i, ([], [])), outcome.programs.get(i, ([], []))))
+        elif compared and base is not None and i not in base.stopped and base.programs.get(i) != outcome.programs.get(i):
+            found[i] = ("D", "it printed otherwise than with every optimization on and no reloads", difference(base.programs.get(i, ([], [])), outcome.programs.get(i, ([], []))))
     return found
 
 
@@ -765,17 +769,18 @@ def difference(expected, got):
     return "\n".join(out)
 
 
-def minimized(t, godot, work, program, off, kind, deadline):
+def minimized(t, godot, work, program, off, reload, kind, deadline):
     """The program with statements and declarations removed while the run
     still goes wrong in the same way, until nothing more can go."""
+    compared = bool(off or reload)
 
     def failing(candidates):
         texts = [each.render(f"{program.name}V{i}") for i, each in enumerate(candidates)]
         with ThreadPoolExecutor(2) as pool:
-            base = pool.submit(run_programs, t, godot, work, "min-on", texts, []) if off else None
-            outcome = pool.submit(run_programs, t, godot, work, "min-off", texts, off).result()
+            base = pool.submit(run_programs, t, godot, work, "min-on", texts, []) if compared else None
+            outcome = pool.submit(run_programs, t, godot, work, "min-off", texts, off, reload).result()
             base = base.result() if base else None
-        found = verdicts(base, outcome, off, len(texts))
+        found = verdicts(base, outcome, compared, len(texts))
         return [i in found and found[i][0] == kind and "compile" not in found[i][1] for i in range(len(texts))]
 
     while time.monotonic() < deadline:
@@ -798,14 +803,17 @@ def minimized(t, godot, work, program, off, kind, deadline):
     return program
 
 
-def run_group(t, godot, options):
+def run_group(t, godot, options, reload_every=()):
     """python tests/engine/run.py <godot> differential [--seed=<n>]
     [--count=<n>] [--off=<names>] [--minimize=<minutes>] [--jobs=<n>]
+    [--reload-every=<n>[,<n>...]]
 
     Programs made from the seed run with every optimization on, and again
-    with each of `off` turned off (all by default, and then all at once). A
-    crash, a stall or an internal error of the engine fails (C), and so does
-    output other than with every optimization on (D). Each failure is shown
+    with each of `off` turned off (all by default, and then all at once),
+    and with each n of --reload-every every n-th function entered first
+    reloading its file (PETRICHOR_RELOAD_EVERY). A crash, a stall or an
+    internal error of the engine fails (C), and so does output other than
+    with every optimization on and no reloads (D). Each failure is shown
     with its program cut down for at most --minimize minutes."""
     seed = int(options.get("seed", 1))
     count = int(options.get("count", 100))
@@ -818,29 +826,33 @@ def run_group(t, godot, options):
     started = time.monotonic()
     programs = [program(seed, i) for i in range(count)]
     texts = [each.render() for each in programs]
-    sets = [[]] + [[name] for name in names] + ([names] if len(names) > 1 else [])
+    # Each run: what it is called, the optimizations it turns off, and every
+    # how many functions entered it reloads.
+    runs = [(f"{','.join(off) or 'none'} off", off, 0) for off in [[]] + [[name] for name in names] + ([names] if len(names) > 1 else [])]
+    runs += [(f"a reload every {n} calls", [], n) for n in reload_every]
     with tempfile.TemporaryDirectory(prefix="petrichor-differential-", ignore_cleanup_errors=True) as folder:
         work = Path(folder)
         with ThreadPoolExecutor(jobs) as pool:
-            outcomes = list(pool.map(lambda off: run_programs(t, godot, work, off[0] if len(off) == 1 else ("all" if off else "on"), texts, off), sets))
+            outcomes = list(pool.map(lambda each: run_programs(t, godot, work, each[1][0] if len(each[1]) == 1 else ("all" if each[1] else f"reload{each[2]}" if each[2] else "on"), texts, each[1], each[2]), runs))
         base = outcomes[0]
         broken = [i for i in range(count) if any("SCRIPT ERROR" in line and "Parse Error" in line or "Failed to load" in line for line in base.programs.get(i, ([], []))[1])]
         t.expect(f"differential: the {count} programs of seed {seed} compile", " 0 with errors" in base.build and not broken, base.build[-4000:] + "\n".join(f"program {i}" for i in broken))
         failures = []
-        for off, outcome in zip(sets, outcomes):
+        for (label, off, reload), outcome in zip(runs, outcomes):
             built = "petrichor build: " in outcome.build
-            t.expect(f"differential: the build with {','.join(off) or 'none'} off ends", built, outcome.build[-2000:])
-            for i, (kind, why, detail) in verdicts(base, outcome, off, count).items() if built and "petrichor build: " in base.build else []:
-                failures.append((off, i, kind, why, detail))
-        t.say(f"differential: seed {seed}, {count} programs, {len(sets)} runs of them in {time.monotonic() - started:.0f} s")
+            t.expect(f"differential: the build with {label} ends", built, outcome.build[-2000:])
+            if reload:
+                t.expect(f"differential: the run with {label} reloads", outcome.reloads > 0)
+            for i, (kind, why, detail) in verdicts(base, outcome, bool(off or reload), count).items() if built and "petrichor build: " in base.build else []:
+                failures.append((label, off, reload, i, kind, why, detail))
+        t.say(f"differential: seed {seed}, {count} programs, {len(runs)} runs of them in {time.monotonic() - started:.0f} s")
         firsts = {}
-        for off, i, kind, why, detail in failures:
-            label = ",".join(off) or "none"
-            t.expect(f"differential: {kind} with {label} off, seed {seed} program {i}: {why}", False, detail)
-            firsts.setdefault((kind, label), (off, i))
+        for label, off, reload, i, kind, why, detail in failures:
+            t.expect(f"differential: {kind} with {label}, seed {seed} program {i}: {why}", False, detail)
+            firsts.setdefault((kind, label), (off, reload, i))
         # The first of each kind and set cut down, while time is left.
         deadline = time.monotonic() + budget
-        for (kind, label), (off, i) in firsts.items():
+        for (kind, label), (off, reload, i) in firsts.items():
             if time.monotonic() < deadline:
-                small = minimized(t, godot, work, programs[i], off, kind, deadline)
-                t.say(f"differential: seed {seed} program {i}, {kind} with {label} off, cut down:\n{small.render()}")
+                small = minimized(t, godot, work, programs[i], off, reload, kind, deadline)
+                t.say(f"differential: seed {seed} program {i}, {kind} with {label}, cut down:\n{small.render()}")

@@ -15,6 +15,11 @@ Usage:
                                      (generated programs with and without each
                                      optimization, run only when named:
                                      differential.py)
+    python tests/engine/run.py <godot editor binary> language|debugger|differential
+        --reload-every=<n>[,<n>...]  (the language scenes, hot reload and the
+                                     generated programs again for each n, every
+                                     n-th function entered first reloading its
+                                     file; they print what they did without)
 
 Checks the game run, the editor side (placeholders, saving), the language, the
 debugger, hot reload, an exported pack run in a directory without sources with
@@ -42,6 +47,9 @@ Environment:
     PETRICHOR_OFF=<names>         the library turns off these optimizations,
                                   separated by commas (differential.OPTIMIZATIONS),
                                   in every run
+    PETRICHOR_RELOAD_EVERY=<n>    in a game, the debug library reloads the file
+                                  of every n-th function entered first
+                                  (architecture §3); --reload-every sets it
 """
 
 import configparser
@@ -120,6 +128,8 @@ MEMORY_LIMIT = 6 << 30
 PROMPT = b"debug> "
 # A scene whose GDScript failed to load never quits, and no run expects it.
 GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
+# What the library prints at exit under PETRICHOR_RELOAD_EVERY.
+RELOADS = re.compile(r"^PETRICHOR_RELOAD_EVERY: (\d+) reloads\s*$", re.M)
 
 
 def run(godot, *args, env=None):
@@ -343,7 +353,7 @@ def run_evaluate(godot):
             return (*running.finish(), answered)
 
 
-def run_hot_reload(godot):
+def run_hot_reload(godot, env=None):
     """Stands in for the editor while hot_reload_test.gd runs connected to it.
 
     When the scene asks for a version, it is put in place of v1.pet with its
@@ -363,6 +373,7 @@ def run_hot_reload(godot):
             "--path",
             str(project),
             "res://language/hot_reload/hot_reload.tscn",
+            env=env,
         )
         try:
             connection, _ = server.accept()
@@ -802,6 +813,28 @@ def expect_run(name, code, output, lines=(), expected_errors=()):
     return ok
 
 
+def reloading(name, godot, every, *args):
+    """Spec §12.4: the run, and again for each n of `every`, with every n-th
+    function of this language entered first reloading its file from the same
+    text and bytecode (PETRICHOR_RELOAD_EVERY, architecture §3). Each
+    reloads, as the count the library prints at exit tells, and prints what
+    the first did, line for line, but for the ids of objects, of which a
+    reload makes more."""
+
+    def lines(output):
+        return [re.sub(r"(gdscript://|\b(?:object|Object|instance|ID) )-?\d{5,}", r"\1<id>", line) for line in output.splitlines() if not RELOADS.match(line)]
+
+    if every:
+        _, expected = run(godot, *args)
+    for n in every:
+        started = time.monotonic()
+        code, output = run(godot, *args, env=dict(os.environ, PETRICHOR_RELOAD_EVERY=str(n)))
+        expect(f"{name}: a reload every {n} calls reloads", any(int(found[1]) > 0 for found in RELOADS.finditer(output)), output[-3000:])
+        changed = list(difflib.unified_diff(lines(expected), lines(output) + ([] if code == 0 else [f"(exit code {code})"]), "without", f"every {n}", lineterm="", n=2))
+        expect(f"{name}: the same with a reload every {n} calls", not changed, "\n".join(changed[:80]))
+        say(f"{name}: with a reload every {n} calls in {time.monotonic() - started:.0f} s")
+
+
 def expected_errors(output, prefix):
     """The errors a check expected: error_log.gd prints each error a check
     compared with the ones it expects as "<prefix>: expected error: <message>"."""
@@ -823,8 +856,11 @@ def main():
         sys.exit(f"unknown group(s): {' '.join(sorted(only - set(GROUPS)))}; the groups are {' '.join(GROUPS)}")
     if check and only != {"editor"}:
         sys.exit("--check=<name> runs one check of the editor group alone: name the group editor and no other")
-    if options and only != {"differential"}:
-        sys.exit(f"--{' --'.join(options)} only go with the differential group, named alone")
+    reload_every = [int(n) for n in options.pop("reload-every", "").split(",") if n]
+    if reload_every and (not only or only - {"language", "debugger", "differential"}):
+        sys.exit("--reload-every=<n>[,<n>...] goes with the language, debugger and differential groups, named")
+    if options and "differential" not in only:
+        sys.exit(f"--{' --'.join(options)} only go with the differential group")
 
     def wanted(group):
         return group in only if group == "differential" else not only or group in only
@@ -861,7 +897,7 @@ def main():
         finishes.append(beside("reverse", run_reverse_group, godot))
     if wanted("differential"):
         import differential
-        differential.run_group(sys.modules[__name__], godot, options)
+        differential.run_group(sys.modules[__name__], godot, options, reload_every)
     if "dotnet" in only or (not only and dotnet):
         finishes.append(beside("dotnet", run_dotnet_group, godot, dotnet))
     elif not only:
@@ -892,9 +928,11 @@ def main():
         code, output = run(godot, "--verbose", "--path", str(PROJECT), "res://language/language.tscn")
         expect_run("language", code, output, ["language: 0 failure(s)"], expected_errors(output, "language"))
         expect("language: no value leaks", "Orphan StringName: petrichor_leak_probe" not in output, output)
+        reloading("language", godot, reload_every, "--path", str(PROJECT), "res://language/language.tscn")
         # Spec §6.7, §12.5: the live instances of this language and what its
         # new() made, listed at exit.
         code, output = run(godot, "--path", str(PROJECT), "res://language/leak.tscn")
+        reloading("leaks at exit", godot, reload_every, "--path", str(PROJECT), "res://language/leak.tscn")
         expect_run("leaks at exit", code, output, [
             "WARNING: 4 objects of this language leaked at exit, at 3 places:",
             "2 × LeakPair, made at res://language/leak_check.pet:18 in pair()",
@@ -904,7 +942,7 @@ def main():
         run_stale_bytecode(godot)
 
     if wanted("debugger"):
-        run_debugger_groups(godot)
+        run_debugger_groups(godot, reload_every)
 
     if wanted("export"):
         run_export_groups(godot)
@@ -2537,7 +2575,7 @@ def check_sessions(project, uri, port):
         client.socket.close()
 
 
-def run_debugger_groups(godot):
+def run_debugger_groups(godot, reload_every):
     # Spec §12.5: breakpoints, locals, members, stepping and a break on a
     # program error, through the engine's local debugger driven on standard input.
     code, output = run_debugger(
@@ -2602,20 +2640,25 @@ def run_debugger_groups(godot):
 
     # Spec §12.4: a body change replaces the code of running instances; after
     # any other change the game keeps its code, and applies no later reload
-    # until it runs again.
-    code, output = run_hot_reload(godot)
-    expect_run(
-        "hot reload",
-        code,
-        output,
-        [
-            "hot reload: waiting for version 2",
-            "hot reload: waiting for version 3",
-            f"{LIVE_SCRIPT}: more than function bodies changed, so the running game keeps its code, and reloads no script until it runs again.",
-            "hot reload: waiting for version 4",
-            "hot reload: 0 failure(s)",
-        ],
-    )
+    # until it runs again. Also with the reloads of --reload-every between,
+    # none of them while the editor's runs: of its smallest n, as the scene
+    # makes a few dozen calls.
+    for n in [0, *([min(reload_every)] if reload_every else [])]:
+        code, output = run_hot_reload(godot, dict(os.environ, PETRICHOR_RELOAD_EVERY=str(n)) if n else None)
+        expect_run(
+            "hot reload" + (f" with a reload every {n} calls" if n else ""),
+            code,
+            output,
+            [
+                "hot reload: waiting for version 2",
+                "hot reload: waiting for version 3",
+                f"{LIVE_SCRIPT}: more than function bodies changed, so the running game keeps its code, and reloads no script until it runs again.",
+                "hot reload: waiting for version 4",
+                "hot reload: 0 failure(s)",
+            ],
+        )
+        if n:
+            expect(f"hot reload: a reload every {n} calls reloads", any(int(found[1]) > 0 for found in RELOADS.finditer(output)), output)
 
 
 def run_export_groups(godot):

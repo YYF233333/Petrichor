@@ -3,8 +3,10 @@
 #include "adapter/pet_resource_format.h"
 #include "adapter/pet_script.h"
 #include "compiler/compiler.h"
+#include "runtime/method_callable.h"
 #include "runtime/task.h"
 #include "runtime/values.h"
+#include "runtime/vm.h"
 
 #ifdef TOOLS_ENABLED
 #include "adapter/editor/pet_editor_plugin.h"
@@ -22,8 +24,10 @@
 #include <godot_cpp/classes/resource_saver.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <iterator>
 #include <utility>
@@ -93,9 +97,59 @@ static void turn_off_optimizations() {
 	}
 }
 
+#ifdef DEBUG_ENABLED
+// PETRICHOR_RELOAD_EVERY=<n>: in a game, every n-th function of this language
+// entered first has its file reload, from the same text and bytecode, for the
+// tests that compare what programs print with and without (architecture §3).
+// The count printed at exit tells them that it did.
+static uint64_t reload_every = 0;
+static std::atomic<uint64_t> reloads{ 0 };
+
+// Whether the function computes its class's constants, as the class loads or
+// reloads.
+static bool computes_constants(const ClassImage &p_class, int64_t p_function) {
+	return p_function == p_class.module.constants_function || p_function == p_class.module.waiting_function;
+}
+
+static void reload_entered(const ClassImage &p_class, uint32_t p_function) {
+	static std::atomic<uint64_t> entered{ 0 };
+	static std::atomic<bool> reloading{ false };
+	if (entered.fetch_add(1, std::memory_order_relaxed) % reload_every != 0) {
+		return;
+	}
+	// Not while this thread loads a file, whose script holds its lock as it
+	// takes its image, which a reload on another thread would wait for. The
+	// engine reloads on the main thread alone, one script at a time, so not
+	// while this thread reloads one either, which computes its constants.
+	const std::vector<StackFrame> &stack = vm::stack();
+	if (loading_any() || computes_constants(p_class, p_function) || std::any_of(stack.begin(), stack.end(), [](const StackFrame &p_frame) { return computes_constants(*p_frame.image, p_frame.function - p_frame.image->module.functions.data()); }) || reloading.exchange(true)) {
+		return;
+	}
+	// As the engine finds the scripts to reload, by path in the cache, where a
+	// file still loading is not yet (core/debugger/remote_debugger.cpp:696-716;
+	// ed1daf0).
+	const Ref<PetScript> script = ResourceLoader::get_singleton()->get_cached_ref(p_class.path.get_slice("::", 0));
+	if (script.is_valid()) {
+		language->_reload_scripts(Array::make(script), true);
+		reloads++;
+	}
+	reloading = false;
+}
+
+static void reload_on_entry() {
+	reload_every = uint64_t(OS::get_singleton()->get_environment("PETRICHOR_RELOAD_EVERY").to_int());
+	if (reload_every > 0 && !Engine::get_singleton()->is_editor_hint()) {
+		vm::entering = reload_entered;
+	}
+}
+#endif
+
 static void initialize_petrichor(ModuleInitializationLevel p_level) {
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
 		turn_off_optimizations();
+#ifdef DEBUG_ENABLED
+		reload_on_entry();
+#endif
 		init_values();
 		GDREGISTER_CLASS(CoroutineTask);
 		GDREGISTER_INTERNAL_CLASS(PetLanguage);
@@ -153,6 +207,11 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 	}
 #endif
 	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+#ifdef DEBUG_ENABLED
+		if (vm::entering) {
+			UtilityFunctions::print(vformat("PETRICHOR_RELOAD_EVERY: %d reloads", int64_t(reloads.load())));
+		}
+#endif
 		ResourceSaver::get_singleton()->remove_resource_format_saver(saver);
 		saver.unref();
 		ResourceLoader::get_singleton()->remove_resource_format_loader(loader);

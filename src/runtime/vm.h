@@ -79,6 +79,12 @@ struct StackFrame {
 
 namespace vm {
 
+#ifdef DEBUG_ENABLED
+// Called, when set, with each function of this language as it is entered,
+// before its frame is pushed: the stress mode of hot reload (architecture §3).
+extern void (*entering)(const ClassImage &p_class, uint32_t p_function);
+#endif
+
 // Calls a function from the engine or another language. The arguments pass the
 // entry checks (spec §10.1); after a program error the engine gets the default
 // value of the return type (spec §8.1), and `r_failed`, when given, is set. A

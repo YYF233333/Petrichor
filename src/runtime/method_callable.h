@@ -71,6 +71,7 @@ std::shared_ptr<const ClassImage> linked_image(const godot::Variant &p_script);
 // initialization runs then (spec §4.8). Nested loads end in reverse order.
 void begin_loading(const std::shared_ptr<const ClassImage> &p_image);
 void end_loading();
+bool loading_any();
 // A class of such a file by its path; null for any other.
 std::shared_ptr<const ClassImage> loading_image(const godot::String &p_path);
 
