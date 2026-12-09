@@ -3295,6 +3295,13 @@ public:
 	// on the frame stack until it first suspends. Returns false after a program
 	// error, which unwinds every frame of this language up to the engine.
 	bool run(uint32_t p_function, uint8_t *frame, uint8_t *p_result, CoroutineFrame *p_async = nullptr, Start *p_start = nullptr) {
+#ifdef DEBUG_ENABLED
+		// Not at the limit of the stack, which a reload on another thread would
+		// leave alone, as it computes the new image's constants on its own.
+		if (vm::entering && stack.size() + 1 < MAX_CALL_DEPTH) {
+			vm::entering(image);
+		}
+#endif
 		const bytecode::Module &module = image.module;
 		const bytecode::Function &fn = module.functions[p_function];
 		const uint32_t *code = fn.code.data();
@@ -4495,6 +4502,10 @@ void clear() {
 } // namespace tasks
 
 namespace vm {
+
+#ifdef DEBUG_ENABLED
+void (*entering)(const ClassImage &p_class) = nullptr;
+#endif
 
 Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, InstanceContext p_context, const Variant **p_args, int64_t p_argc, GDExtensionCallError &r_error, bool *r_failed, const uint8_t *p_captures, bool p_task, const uint8_t *p_bound_self) {
 	// Old code stays alive until this call returns, even if a hot reload

@@ -181,6 +181,10 @@ void end_loading() {
 	loading_files.pop_back();
 }
 
+bool loading_any() {
+	return !loading_files.empty();
+}
+
 bool implements_interface(Object *p_object, const String &p_interface) {
 	ScriptedObject instance;
 	if (!scripted_object(p_object->_owner, instance)) {
