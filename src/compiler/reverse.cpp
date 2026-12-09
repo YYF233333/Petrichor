@@ -1395,7 +1395,7 @@ public:
 			line("func " + p_node.name + (p_node.is_static ? " static" : "") + (p_node.has_body ? "" : " bodiless") + " of=" + p_node.accessor_of, p_node.name_token);
 			children(p_node);
 		} else if constexpr (std::is_same_v<T, ClassDecl>) {
-			line("class " + p_node.name + " " + p_node.class_name + " extends " + literal(p_node.extends) + (p_node.is_abstract ? " abstract" : "") + (p_node.static_unload ? " static_unload" : "") + " " + p_node.icon, p_node.name_token);
+			line("class " + p_node.name + " " + p_node.class_name + " extends " + literal(p_node.extends) + (p_node.is_abstract ? " abstract" : "") + (p_node.static_unload ? " static_unload" : "") + (p_node.is_tool ? " tool" : "") + " " + p_node.icon, p_node.name_token);
 			depth++;
 			for_each_child(p_node, [&](const auto &p_child) {
 				if constexpr (std::is_same_v<std::decay_t<decltype(p_child)>, TypeRef>) {

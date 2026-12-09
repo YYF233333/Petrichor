@@ -15,7 +15,7 @@ bool is_layout(TokenKind p_kind) {
 // The annotations of each kind, with whether each takes arguments. Of the
 // file's class (spec §2.1, §2.3, §4.8, §7.3).
 using AnnotationNames = std::vector<std::pair<std::string, bool>>;
-const AnnotationNames CLASS_ANNOTATIONS = { { "abstract", false }, { "icon", true }, { "owner", true }, { "parent", true }, { "static_unload", false } };
+const AnnotationNames CLASS_ANNOTATIONS = { { "abstract", false }, { "icon", true }, { "owner", true }, { "parent", true }, { "static_unload", false }, { "tool", false } };
 // Of a member besides the @export family, which the checker knows.
 const AnnotationNames MEMBER_ANNOTATIONS = { { "abstract", false }, { "late", false }, { "onready", false }, { "rpc", true } };
 // Standing alone among the members, as in GDScript.
@@ -1664,7 +1664,7 @@ class Parser {
 	}
 
 	static bool is_class_annotation(const std::string &p_name) {
-		return p_name == "tool" || is_named(CLASS_ANNOTATIONS, p_name);
+		return is_named(CLASS_ANNOTATIONS, p_name);
 	}
 
 	// Whether @abstract or @warning_ignore at the cursor is the class's: it is
@@ -2084,11 +2084,10 @@ public:
 					match(TokenKind::Newline);
 					continue;
 				}
-				report(name, "@tool is not in the first version: scripts of this language do not run in the editor.");
-				if (check(TokenKind::ParenOpen)) {
-					Expr holder;
-					call_arguments(holder);
+				if (result.is_tool) {
+					report(name, "The class already has @tool.");
 				}
+				result.is_tool = true;
 				match(TokenKind::Newline);
 				continue;
 			}

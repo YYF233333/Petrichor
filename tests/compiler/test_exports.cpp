@@ -100,8 +100,36 @@ TEST_CASE("the rest of the @export family gives the inspector GDScript's hints")
 	CHECK(contains(exports_errors("@export_node_path(\"Resource\") pub var x: NodePath"), "@export_node_path takes classes of nodes, and Resource is not one."));
 	CHECK(contains(exports_errors("@export @export_range(0, 1) pub var x: int"), "@export_range cannot be used with another @export annotation."));
 	CHECK(contains(exports_errors("@export_custom(1) pub var x: int"), "@export_custom takes a hint, a hint string and optional usage flags."));
-	CHECK(contains(exports_errors("@export_tool_button(\"Go\") pub var x := 1"), "needs @tool, which is not in the first version"));
+	CHECK(contains(exports_errors("@export_tool_button(\"Go\") pub var x := func(): pass"), "@export_tool_button needs @tool on the file"));
 	CHECK(contains(exports_errors("@export_nope pub var x := 1"), "The annotation @export_nope is not supported yet."));
+}
+
+// Spec §12.6: @tool runs the file's classes in the editor, and a tool button
+// shows a member that is called without arguments, and is not stored.
+TEST_CASE("@tool marks the file's classes, and a tool button is shown but not stored") {
+	const compiler::CompileResult result = compile(
+			"@tool\n"
+			"extends Node\n"
+			"@export_tool_button(\"Bake\", \"Bake\") pub var bake := run\n"
+			"@export_tool_button(\"Go\") pub var go: Callable\n"
+			"func run(times := 1) -> void:\n"
+			"\tpass\n"
+			"class Inner:\n"
+			"\tvar x := 1\n");
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	CHECK(result.module.is_tool);
+	REQUIRE(result.module.inner_classes.size() == 1);
+	CHECK(result.module.inner_classes[0].is_tool);
+	const bytecode::Member &bake = member_named(result.module, "bake");
+	CHECK(bake.hint == 39); // PROPERTY_HINT_TOOL_BUTTON
+	CHECK(bake.hint_string == "Bake,Bake");
+	CHECK(bake.usage == 4); // PROPERTY_USAGE_EDITOR
+	CHECK(member_named(result.module, "go").hint_string == "Go");
+	CHECK_FALSE(compile("extends Node\n").module.is_tool);
+
+	CHECK(contains(joined(errors_of("@tool\nextends Node\n@export_tool_button(\"Go\") pub var x := 1\n")), "A tool button's member is a function that takes no arguments, or a Callable, not int."));
+	CHECK(contains(joined(errors_of("@tool\nextends Node\n@export_tool_button(\"Go\") pub var x := func(a: int): pass\n")), "takes no arguments"));
+	CHECK(contains(joined(errors_of("@tool\nextends Node\n@export_tool_button(1) pub var x: Callable\n")), "both Strings"));
 }
 
 TEST_CASE("@export_group and @export_subgroup head the exports after them") {

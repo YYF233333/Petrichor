@@ -1160,6 +1160,7 @@ class Checker : public ClassRelation, private CheckContext {
 	bool check_flag(const Expr &p_arg, const std::string &p_text, size_t p_index);
 	bool check_node_class(const Expr &p_arg, const std::string &p_class);
 	void check_export_custom(VarDecl &r_member, const Annotation &p_annotation);
+	void check_tool_button(VarDecl &r_member, const Annotation &p_annotation);
 	void check_annotations(VarDecl &r_member);
 	void check_rpc(FuncDecl &r_function, const Annotation &p_annotation);
 	void check_warning_ignores();
