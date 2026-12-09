@@ -3299,7 +3299,7 @@ public:
 		// Not at the limit of the stack, which a reload on another thread would
 		// leave alone, as it computes the new image's constants on its own.
 		if (vm::entering && stack.size() + 1 < MAX_CALL_DEPTH) {
-			vm::entering(image);
+			vm::entering(image, p_function);
 		}
 #endif
 		const bytecode::Module &module = image.module;
@@ -4504,7 +4504,7 @@ void clear() {
 namespace vm {
 
 #ifdef DEBUG_ENABLED
-void (*entering)(const ClassImage &p_class) = nullptr;
+void (*entering)(const ClassImage &p_class, uint32_t p_function) = nullptr;
 #endif
 
 Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, InstanceContext p_context, const Variant **p_args, int64_t p_argc, GDExtensionCallError &r_error, bool *r_failed, const uint8_t *p_captures, bool p_task, const uint8_t *p_bound_self) {

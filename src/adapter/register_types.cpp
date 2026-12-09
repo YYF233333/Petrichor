@@ -105,13 +105,24 @@ static void turn_off_optimizations() {
 static uint64_t reload_every = 0;
 static std::atomic<uint64_t> reloads{ 0 };
 
-static void reload_entered(const ClassImage &p_class) {
+// Whether the function computes its class's constants, as the class loads or
+// reloads.
+static bool computes_constants(const ClassImage &p_class, int64_t p_function) {
+	return p_function == p_class.module.constants_function || p_function == p_class.module.waiting_function;
+}
+
+static void reload_entered(const ClassImage &p_class, uint32_t p_function) {
 	static std::atomic<uint64_t> entered{ 0 };
 	static std::atomic<bool> reloading{ false };
+	if (entered.fetch_add(1, std::memory_order_relaxed) % reload_every != 0) {
+		return;
+	}
 	// Not while this thread loads a file, whose script holds its lock as it
 	// takes its image, which a reload on another thread would wait for. The
-	// engine reloads on the main thread alone, so one reload at a time.
-	if (entered.fetch_add(1, std::memory_order_relaxed) % reload_every != 0 || loading_any() || reloading.exchange(true)) {
+	// engine reloads on the main thread alone, one script at a time, so not
+	// while this thread reloads one either, which computes its constants.
+	const std::vector<StackFrame> &stack = vm::stack();
+	if (loading_any() || computes_constants(p_class, p_function) || std::any_of(stack.begin(), stack.end(), [](const StackFrame &p_frame) { return computes_constants(*p_frame.image, p_frame.function - p_frame.image->module.functions.data()); }) || reloading.exchange(true)) {
 		return;
 	}
 	// As the engine finds the scripts to reload, by path in the cache, where a
