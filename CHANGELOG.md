@@ -19,6 +19,8 @@ Writing entries:
 - Runtime: `map()`, `filter()`, `reduce()`, `any()`, `all()`, `sort_custom()`, `bsearch_custom()`, `find_custom()` and `rfind_custom()` stop with a program error at a callback they cannot call, where they printed an error and gave a default result ([911ce6dd](https://github.com/YYF233333/Petrichor/commit/911ce6dd)).
 - Runtime: On Godot 4.5 and later, member initializers run with the class's script already on the object, so `get_script()`, `has_method()` and calls by name see it, and `new()` no longer emits `script_changed` or `property_list_changed`, as in GDScript ([890eb7e6](https://github.com/YYF233333/Petrichor/commit/890eb7e6), [fd41075a](https://github.com/YYF233333/Petrichor/commit/fd41075a)).
 - Runtime: A program error in the initializers or the `_init()` that `new()` runs ends the caller's chain and frees the object, as in GDScript, where the caller went on with an object initialized in part; GDScript's `new()` gets null ([902a1513](https://github.com/YYF233333/Petrichor/commit/902a1513)).
+- Runtime: A `Dictionary` literal copies its container keys once all its keys and values are evaluated, as GDScript builds it, so a later value that changes an earlier key's container changes the key too ([a8e6538a](https://github.com/YYF233333/Petrichor/commit/a8e6538a)).
+- Runtime: In an exported game a script reports no property defaults, as in GDScript, so `PackedScene.pack()` and `ResourceSaver.save()` store every export, also one equal to its default ([c7a4896e](https://github.com/YYF233333/Petrichor/commit/c7a4896e)).
 
 ### Fixed to match the spec
 
