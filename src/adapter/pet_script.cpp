@@ -469,7 +469,8 @@ void PetScript::set_image(const std::shared_ptr<const ClassImage> &p_image, cons
 		}
 	}
 	retire(retired);
-	if (p_image) {
+	// Typing gives images of declarations only, which reload nothing (spec §12.6).
+	if (p_image && !p_image->module.declarations_only) {
 		vm::forget_errors(p_image->source);
 	}
 	// After the image, so that a link made meanwhile to the old one is of the
