@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 8b905d8a3ab21aed1bd84121bb6e4f7fa70e1e69. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 98b59c62b5c1deb4bd848f91183d4b86e200ddc3. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -872,7 +872,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 
 - How `cancel()` behaves depends on the task's current state:
   - **suspended**: immediately disconnects from the awaited signal or task and cancels this task; whether an awaited child task is also cancelled depends on the ownership rules below;
-  - **executing**: `cancel()` can only come from code called synchronously by the task (such as a handler of a signal it emits). The task is then cancelled at its next `await` or return, discarding its return value;
+  - **executing**: `cancel()` can only come from code called synchronously by the task (such as a handler of a signal it emits). The task is then cancelled at its next `await` or return, discarding its return value. A task is executing before its first suspension too, and when its owning object is freed while it executes, it is cancelled at the same point;
   - **ended or racing**: on an ended task `cancel()` has no effect; on an unfinished task the result is cancelled. A task that hits a program error before cancellation takes effect still fails.
 - Cancellation propagates along ownership. A child task started and awaited directly with `await f(...)` is owned by the parent task, and is cancelled with it. With an `await` on an existing `Task` value, cancellation only stops the waiting, and the original task keeps running.
 - A cancellation caused by the owning object being freed does not propagate along ownership. A child task on another object that is still alive keeps running as if by `detach`, as in GDScript.
