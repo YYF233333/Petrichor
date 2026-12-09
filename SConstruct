@@ -320,11 +320,10 @@ VariantDir(build_dir + "/tests", "tests", duplicate=0)
 # template_debug and compiler_tests share their objects, while
 # template_release keeps its own non-DEBUG_ENABLED suffix.
 shared_suffix = env["suffix"].replace(".editor.", ".debug.").replace(".template_debug.", ".debug.")
-# CI's sanitizer job, with use_llvm=yes debug_symbols=yes on Linux.
+# CI's sanitizer jobs, with use_llvm=yes debug_symbols=yes on Linux: the
+# compiler tests, and the libraries that a sanitized engine loads
+# (.github/workflows/nightly.yml).
 if env["sanitize"]:
-    if not only_compiler_tests:
-        print("sanitize=yes builds compiler_tests alone.")
-        Exit(1)
     shared_suffix += ".sanitize"
     sanitizers = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
     env.Append(CCFLAGS=sanitizers + ["-fno-omit-frame-pointer"], LINKFLAGS=sanitizers, CPPDEFINES=["PETRICHOR_SANITIZE"])
@@ -343,6 +342,12 @@ bytecode_library = core_env.StaticLibrary(build_dir + "/petrichor_bytecode" + sh
 compiler_library = core_env.StaticLibrary(build_dir + "/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*.cpp") + [builtin_api_source])
 
 if not only_compiler_tests:
+    # A sanitized build's objects stay apart from a plain one's; its library
+    # keeps the name that the test project loads.
+    if env["sanitize"]:
+        env["OBJSUFFIX"] = ".sanitize" + env["OBJSUFFIX"]
+        if env["SHOBJSUFFIX"] != "$OBJSUFFIX":
+            env["SHOBJSUFFIX"] = ".sanitize" + env["SHOBJSUFFIX"]
     # Exported games contain no compiler (architecture §1).
     runtime_objects = [shared_env.SharedObject(src) for src in Glob(build_dir + "/src/runtime/*.cpp")]
     sources = runtime_objects + Glob(build_dir + "/src/adapter/*.cpp")

@@ -120,6 +120,11 @@ MEMORY_LIMIT = 6 << 30
 PROMPT = b"debug> "
 # A scene whose GDScript failed to load never quits, and no run expects it.
 GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
+# An error that AddressSanitizer or UndefinedBehaviorSanitizer reports in a
+# sanitized engine or library, up to the summary that ends it. Each fails the
+# tests once, whichever run printed it (architecture §3).
+SANITIZER_REPORT = re.compile(r"(?:==\d+==ERROR: \w+Sanitizer|\S+:\d+:\d+: runtime error: )(?s:.*?)SUMMARY: \w+Sanitizer: [^\n]*")
+sanitizer_reports = {}
 
 
 def run(godot, *args, env=None):
@@ -251,6 +256,9 @@ class Running:
         if sys.platform == "win32":
             ctypes.windll.kernel32.CloseHandle(self.job)
         text = self.output.decode("utf-8", "replace")
+        for report in SANITIZER_REPORT.finditer(text):
+            before = "\n".join(text[: report.start()].splitlines()[-10:])
+            sanitizer_reports.setdefault(report[0].rsplit("SUMMARY: ", 1)[1].strip(),f"godot {' '.join(map(str, self.process.args[1:]))}\n...\n{before}\n{report[0]}")
         if self.over_memory:
             return -1, text + f"\n(stopped: Godot held more than {MEMORY_LIMIT >> 30} GB)"
         return (-1, text + "\n(timed out)") if self.timed_out else (code, text)
@@ -911,6 +919,9 @@ def main():
 
     for finish in finishes:
         finish()
+
+    for summary, report in sanitizer_reports.items():
+        expect(f"sanitizers: {summary}", False, report)
 
     print(f"{len(failures)} failure(s)")
     sys.exit(1 if failures else 0)
