@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob a3850daaa9990404969fc23915fddc4aaf573362. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob d87dc05ee2005bd6f56e3247c0b3aa7e5db0226d. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -691,6 +691,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
   1. Creation: the initializers assign in declaration order, and then `_init` runs. The named arguments of `new(...)` and `instantiate(...)` are assigned next, in written order and through the setters. This is the same as a scene assigning exports;
   2. Parenting (`NOTIFICATION_PARENTED`): `@parent(T)` is checked. When the script is attached to a node that already has a parent, it is checked on attaching;
   3. Ready: first the members that must be assigned are checked. Next the `@onready` members are initialized, and then `_ready` runs.
+- A call of `_ready()` in code, other than `super._ready()`, likewise initializes the `@onready` members first, from the base class to the derived one, as in GDScript.
 - Reading an uninitialized member of a parent in a child's `_ready` is a program error that explains the cause. The read is legal when the child is added under an already ready parent at run time, so it is not forbidden at compile time. The diagnostic gives two fixes:
   - let the parent's `_ready` configure the child instead;
   - the child declares `async func _ready()` and `@parent(T)`, and writes `await get_parent().ready`.

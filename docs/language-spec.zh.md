@@ -689,6 +689,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
   1. 创建：初始化式按声明顺序赋值，然后运行 `_init`。`new(...)` 和 `instantiate(...)` 的具名实参随后按书写顺序经 setter 赋值，与场景给导出赋值相同；
   2. 挂到父节点（`NOTIFICATION_PARENTED`）：检查 `@parent(T)`。脚本挂到已有父节点的节点上时，在挂上时检查；
   3. 就绪：先检查必须赋值的成员，再初始化 `@onready` 成员，然后运行 `_ready`。
+- 代码中调用 `_ready()` 时（`super._ready()` 除外），同样先按基类到派生类的顺序初始化 `@onready` 成员，与 GDScript 相同。
 - 子节点在 `_ready` 中读到父节点尚未初始化的成员时，报程序错误并说明原因。运行时挂到已就绪父节点下时读取合法，因此不在编译期一概禁止。诊断给出两种改法：
   - 改由父节点 `_ready` 配置子节点；
   - 子节点声明 `async func _ready()` 与 `@parent(T)`，并 `await get_parent().ready`。
