@@ -53,6 +53,7 @@ func _run(only: String) -> void:
 		checks.append_array([_check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
 	elif only.is_empty():
 		print("editor check: the refactorings and quick fixes are left out, as they need Godot 4.7")
+	checks.append(_check_other_scripts_keys)
 	if not only.is_empty():
 		checks = checks.filter(func(check: Callable) -> bool: return check.get_method() == only)
 		if checks.is_empty():
@@ -1432,6 +1433,29 @@ func _check_stale_reference() -> void:
 		DirAccess.remove_absolute(dir.path_join(file))
 	DirAccess.remove_absolute(dir)
 	_scanned()
+
+
+# The shortcuts of this language leave the keys of another language's tab to
+# the script editor, which renames on F2 from Godot 4.8. Last, as its rename
+# panel stays open.
+func _check_other_scripts_keys() -> void:
+	var path := "res://editor_keys.gd"
+	_write(path, "extends Node\n\n\nfunc f() -> void:\n\tf()\n")
+	EditorInterface.edit_script(load(path))
+	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	code.set_caret_line(4)
+	code.set_caret_column(1)
+	code.grab_focus()
+	var panels := func() -> int: return EditorInterface.get_base_control().find_children("*", "FindInFilesResultsPanel", true, false).size()
+	var before: int = panels.call()
+	var key := InputEventKey.new()
+	key.keycode = KEY_F2
+	key.pressed = true
+	get_viewport().push_input(key)
+	if Engine.get_version_info().minor >= 8:
+		_check(panels.call() == before + 1, "F2 in a GDScript tab renames with the script editor")
+	else:
+		_check(not get_viewport().is_input_handled(), "F2 in a GDScript tab is left to the script editor")
 
 
 # Architecture §2.4: a tab shown again checks its script again when the

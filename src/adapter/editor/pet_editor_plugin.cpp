@@ -212,7 +212,7 @@ void PetEditorPlugin::_enter_tree() {
 	// F2, as Rename in the scene tree and the FileSystem docks, which take it
 	// only where they have focus (editor/docks/scene_tree_dock.cpp:181-184, 5013;
 	// editor/docks/filesystem_dock.cpp:2780, 3885, 4449; ed1daf0). The script
-	// editor binds no F2.
+	// editor binds none before 4.8 (_shortcut_input()).
 	code_menu->rename = shortcut("petrichor/rename", "Rename", KEY_F2, false, false);
 	code_menu->add_menu_shortcut(code_menu->rename, callable_mp(this, &PetEditorPlugin::ask_name));
 	// Alt+Enter, as in JetBrains IDEs; the editor binds none, and Ctrl+. goes
@@ -473,11 +473,13 @@ void PetEditorPlugin::move_nodes(const String &p_scene, const Dictionary &p_move
 // A context menu's shortcut in the code editor acts only while the menu is
 // open (editor/inspector/editor_context_menu_plugin.cpp:155-176,
 // editor/script/script_editor_plugin.cpp:3111; ed1daf0), so the plugin takes
-// it wherever the script editor shows.
+// it wherever the script editor shows a script of this language. It leaves
+// the keys of other scripts to the script editor, which renames them on F2
+// from 4.8 (editor/script/script_text_editor.cpp:1709-1713; 3977c58).
 void PetEditorPlugin::_shortcut_input(const Ref<InputEvent> &p_event) {
 	ScriptEditor *script_editor = EditorInterface::get_singleton()->get_script_editor();
 	ScriptEditorBase *current = script_editor->get_current_editor();
-	if (!p_event->is_pressed() || p_event->is_echo() || !current) {
+	if (!p_event->is_pressed() || p_event->is_echo() || !current || !Object::cast_to<PetScript>(script_editor->get_current_script().ptr())) {
 		return;
 	}
 	if (code_menu->find_references->matches_event(p_event) && script_editor->is_visible_in_tree()) {
@@ -486,7 +488,7 @@ void PetEditorPlugin::_shortcut_input(const Ref<InputEvent> &p_event) {
 	} else if (code_menu->rename->matches_event(p_event) && current->get_base_editor()->has_focus()) {
 		ask_name(current->get_base_editor());
 		get_viewport()->set_input_as_handled();
-	} else if (code_menu->quick_fix->matches_event(p_event) && current->get_base_editor()->has_focus() && Object::cast_to<PetScript>(script_editor->get_current_script().ptr())) {
+	} else if (code_menu->quick_fix->matches_event(p_event) && current->get_base_editor()->has_focus()) {
 		list_fixes(current->get_base_editor());
 		get_viewport()->set_input_as_handled();
 	}
