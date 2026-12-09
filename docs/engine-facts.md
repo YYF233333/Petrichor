@@ -286,6 +286,7 @@
 | `EditorSyntaxHighlighter._create` 从 4.5 起可覆盖。4.4 的脚本编辑器给每个标签页新建基类的高亮器，扩展的高亮器不起作用 | `editor/plugins/script_editor_plugin.cpp:90-97, 2614`（`4.4.1-stable`）；`editor/script/script_editor_plugin.cpp:92-102, 110`（`4.5.2-stable`） | 脚本编辑器的高亮 |
 | `EditorInterface.get_open_scene_roots` 从 4.5 起才有。之前只有 `get_open_scenes`，没有文件的场景给出空路径 | `editor/editor_interface.cpp:666-678, 832`（`4.4.1-stable`）；`:849`（`4.5.2-stable`） | 重构 |
 | `EditorUndoRedoManager.create_action` 的 `mark_unsaved` 从 4.5 起才有。4.4 的每个操作都让历史变为未保存 | `editor/editor_undo_redo_manager.cpp:381-384, 495`（`4.4.1-stable`）；`:523`（`4.5.2-stable`） | 重构的撤销 |
+| 扩展接口 `object_set_script_instance` 从 4.5 起才有，GDScript 在引擎内直接设实例。4.4 上 `new()` 因此经 `set_script()` 挂脚本：引擎先设脚本，`instance_create` 返回后才挂上实例，再发出 `property_list_changed` 和 `script_changed`。初始化式运行时 `get_script()` 已有脚本，`has_method()` 和按名调用还找不到实例。初始化失败时以 `set_script(null)` 卸下实例，它释放实例，也发出这两个信号 | `core/extension/gdextension_interface.cpp:1583-1590, 1834`（`4.5.2-stable`）；`core/object/object.cpp:681-701, 961-1009, 1682-1684`；`modules/gdscript/gdscript.cpp:168, 180, 198`（`4.4.1-stable`） | 规范 §6.1 |
 | `EditorInterface.is_object_edited` 从 4.6 起才有。之前无从得知资源是否在编辑器中改过 | `editor/editor_interface.cpp:909`（`4.6.3-stable`） | 项目服务 |
 | `EditorSettings.add_shortcut` 从 4.6 起绑定 | `editor/settings/editor_settings.cpp:2284`（`4.6.3-stable`） | 快捷键 |
 | `EditorInterface.get_unsaved_scenes` 和 `ScriptEditor.get_unsaved_files` 从 4.7 起才有。之前无从得知哪些场景和脚本未保存 | `editor/editor_interface.cpp:927`；`editor/script/script_editor_plugin.cpp:3801`（`ed1daf0`） | 项目服务、重构 |
