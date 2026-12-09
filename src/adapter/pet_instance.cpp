@@ -167,15 +167,36 @@ bool PetInstance::initialize(bool p_init_later) {
 	return !failed;
 }
 
+#if GODOT_VERSION_MINOR < 5
+// Godot lets an extension set a script instance on an object from 4.5 (engine
+// facts). Before, new() sets the script, and the engine makes the instance in
+// set_script(), which then takes this.
+struct Attaching {
+	bool without_init;
+	bool initialized = false;
+};
+static thread_local Attaching *attaching = nullptr;
+#endif
+
 void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, Object *p_owner) {
 	PetInstance *instance = memnew(PetInstance(p_script, p_image, p_owner));
 	void *made = instance->storage->script_instance;
+#if GODOT_VERSION_MINOR >= 5
 	// On the object before the initializers run, as GDScript's
 	// instance_create() sets its own (modules/gdscript/gdscript.cpp:406-424,
 	// 168; ed1daf0); the engine then sets the same pointer
 	// (core/object/object.cpp:987).
 	gdextension_interface::object_set_script_instance(p_owner->_owner, made);
 	const bool initialized = instance->initialize(false);
+#else
+	// The engine sets it once this returns (core/object/object.cpp:982;
+	// 4.4.1-stable).
+	Attaching *asked = std::exchange(attaching, nullptr);
+	const bool initialized = instance->initialize(asked && asked->without_init);
+	if (asked) {
+		asked->initialized = initialized;
+	}
+#endif
 	// A script that joins a node with a parent, by set_script() or as an
 	// inherited scene sets it, gets no NOTIFICATION_PARENTED (spec §6.4). A
 	// scene sets a parent's script before its children's
@@ -198,6 +219,7 @@ bool attach_instance(Object *p_object, const StringName &p_class, const Variant 
 		p_object->set_script(p_script);
 		return false;
 	}
+#if GODOT_VERSION_MINOR >= 5
 	PetScript *script = static_cast<PetScript *>(internal::get_object_instance_binding(object_pointer(p_script)));
 	PetInstance *instance = memnew(PetInstance(script, p_image, p_object));
 	gdextension_interface::object_set_script_instance(p_object->_owner, instance->storage->script_instance);
@@ -206,6 +228,15 @@ bool attach_instance(Object *p_object, const StringName &p_class, const Variant 
 	}
 	r_initialized = instance->initialize(p_without_init);
 	return true;
+#else
+	Attaching asked{ p_without_init };
+	attaching = &asked;
+	p_object->set_script(p_script);
+	attaching = nullptr;
+	r_initialized = asked.initialized;
+	ScriptedObject made;
+	return resolve_instance(p_object->_owner, r_instance ? *r_instance : made);
+#endif
 }
 
 // The members go when no call runs on them any more (spec §3.3).

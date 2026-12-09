@@ -24,10 +24,10 @@ using StorageResolver = InstanceStorage *(*)(GDExtensionObjectPtr p_object);
 // Sets the script of this language on a new object, made as engine class
 // `p_class`, as GDScript's new() sets its own
 // (modules/gdscript/gdscript.cpp:154-194, 229-241; ed1daf0): the instance,
-// which takes `p_image`, the script's, goes on the object, then runs the
-// member initializers and _init() without arguments; with `p_without_init` it
-// leaves _init() to the caller, which passes the arguments of new(...) (spec
-// §6.1). False when the object gets no instance of this language, after the
+// which takes `p_image`, the script's, runs the member initializers and
+// _init() without arguments, on the object from Godot 4.5; with
+// `p_without_init` it leaves _init() to the caller, which passes the arguments
+// of new(...) (spec §6.1). False when the object gets no instance of this language, after the
 // engine said why; `r_initialized` is false after a program error in the
 // initializers or that _init(), which was reported (§6.1, §8.1). `r_instance`,
 // when given, gets the instance.
