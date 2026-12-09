@@ -15,6 +15,7 @@ namespace {
 InstanceResolver resolver = nullptr;
 StorageResolver storage_resolver = nullptr;
 ScriptAttacher attacher = nullptr;
+PlaceholderResolver placeholder_resolver = nullptr;
 ScriptResolver script_resolver = nullptr;
 thread_local ValueCall current_value_call;
 thread_local std::vector<std::shared_ptr<const ClassImage>> loading_files;
@@ -59,10 +60,15 @@ ValueCall &value_call() {
 	return current_value_call;
 }
 
-void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storage, ScriptAttacher p_attacher) {
+void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storage, ScriptAttacher p_attacher, PlaceholderResolver p_placeholder) {
 	resolver = p_resolver;
 	storage_resolver = p_storage;
 	attacher = p_attacher;
+	placeholder_resolver = p_placeholder;
+}
+
+bool placeholder_of(GDExtensionObjectPtr p_object, const StringName &p_member, String &r_why, bool &r_exported) {
+	return placeholder_resolver && p_object && placeholder_resolver(p_object, p_member, r_why, r_exported);
 }
 
 bool scripted_object(GDExtensionObjectPtr p_object, ScriptedObject &r_instance) {

@@ -281,6 +281,45 @@ void Checker::check_export_custom(VarDecl &r_member, const Annotation &p_annotat
 	}
 }
 
+// @export_tool_button(text, icon): a button in the inspector that calls the
+// member's value (spec §12.6), shown and not stored, as GDScript's
+// (modules/gdscript/gdscript_parser.cpp:5046-5089; ed1daf0).
+void Checker::check_tool_button(VarDecl &r_member, const Annotation &p_annotation) {
+	const Checker *file_class = this;
+	while (file_class->outer_checker) {
+		file_class = file_class->outer_checker;
+	}
+	if (!file_class->cls.is_tool) {
+		error(p_annotation.range, "@export_tool_button needs @tool on the file: the button runs code in the editor.");
+		return;
+	}
+	std::string hint;
+	for (size_t i = 0; i < p_annotation.args.size() && i < 2; i++) {
+		const ConstValue *value = annotation_argument(*p_annotation.args[i]);
+		if (!value) {
+			return;
+		}
+		if (value->kind != ConstValue::Kind::String) {
+			error(p_annotation.args[i]->range, "@export_tool_button takes the button's text and an optional icon, both Strings.");
+			return;
+		}
+		hint += (i ? "," : "") + value->text;
+	}
+	if (p_annotation.args.empty() || p_annotation.args.size() > 2) {
+		error(p_annotation.range, "@export_tool_button takes the button's text and an optional icon.");
+		return;
+	}
+	const Type &type = r_member.type;
+	const bool callable = type.kind == TypeKind::Builtin && type.name == "Callable";
+	if (!callable && !(type.kind == TypeKind::Function && type.args.size() - 1 == type.optional_params) && !type.is_error()) {
+		error(r_member.name_token, "A tool button's member is a function that takes no arguments, or a Callable, not " + type.to_string() + ".");
+		return;
+	}
+	r_member.hint = 39; // PROPERTY_HINT_TOOL_BUTTON
+	r_member.hint_string = hint;
+	r_member.usage = 4; // PROPERTY_USAGE_EDITOR
+}
+
 // The inspector's view of an export (spec §2.3): @export alone shows it as
 // its type, an annotation of the family adds a hint, @export_storage stores
 // it without showing it. PropertyUsageFlags as the engine numbers them
@@ -307,7 +346,7 @@ void Checker::check_annotations(VarDecl &r_member) {
 		} else if (annotation.name == "export_custom") {
 			check_export_custom(r_member, annotation);
 		} else if (annotation.name == "export_tool_button") {
-			error(annotation.range, "@export_tool_button needs @tool, which is not in the first version.");
+			check_tool_button(r_member, annotation);
 		} else {
 			error(annotation.range, "The annotation @" + annotation.name + " is not supported yet.");
 		}

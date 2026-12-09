@@ -192,11 +192,17 @@ void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImag
 	return made;
 }
 
+bool attaching_new() {
+#if GODOT_VERSION_MINOR < 5
+	return attaching != nullptr;
+#else
+	return false;
+#endif
+}
+
 bool attach_instance(Object *p_object, const StringName &p_class, const Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized) {
-	// The editor makes placeholders (core/object/object.cpp:984-991; ed1daf0).
-	static const bool editor = Engine::get_singleton()->is_editor_hint();
 	// The image names its script by its ObjectID.
-	if (editor || !p_image || object_id_of(p_script) != uint64_t(p_image->script) || p_image->module.declarations_only || p_image->module.is_abstract ||
+	if (!p_image || object_id_of(p_script) != uint64_t(p_image->script) || p_image->module.declarations_only || p_image->module.is_abstract ||
 			(p_class != p_image->base_class && !ClassDBSingleton::get_singleton()->is_parent_class(p_class, p_image->base_class))) {
 		// The engine and _instance_create() say why, and make no instance of
 		// this language.
@@ -257,9 +263,35 @@ InstanceStorage *resolve_storage(GDExtensionObjectPtr p_object) {
 	return instance ? instance->storage.get() : nullptr;
 }
 
+bool resolve_placeholder(GDExtensionObjectPtr p_object, const StringName &p_member, String &r_why, bool &r_exported) {
+	Object *object = internal::get_object_instance_binding(p_object);
+	const Ref<PetScript> script = object ? Ref<PetScript>(object->get_script()) : Ref<PetScript>();
+	if (script.is_null() || !script->has_placeholder(object)) {
+		return false;
+	}
+	const String path = script->get_script_path();
+	if (!script->_is_tool()) {
+		r_why = vformat("%s has no @tool, so it does not run in the editor", path);
+	} else if (!script->get_image()) {
+		r_why = vformat("%s has errors", path);
+	} else {
+		// The object's instance was retired by a save (PetScript::retire()).
+		r_why = vformat("%s changed more than function bodies since this object ran it; reopen its scene to run the new version", path);
+	}
+	const std::shared_ptr<const ClassImage> declared = script->declared();
+	const int index = declared ? declared->find_member(p_member) : -1;
+	r_exported = index >= 0 && declared->module.members[index].is_export;
+	return true;
+}
+
+// For code that runs, so in the editor compiled in full first.
 std::shared_ptr<const ClassImage> resolve_script(const Variant &p_script, bool p_linked) {
 	const Ref<PetScript> script = p_script;
-	return script.is_null() ? nullptr : (p_linked ? script->linked_image() : script->get_image());
+	if (script.is_null()) {
+		return nullptr;
+	}
+	script->runnable_image();
+	return p_linked ? script->linked_image() : script->get_image();
 }
 
 Variant resolve_inner_script(const Variant &p_script, const String &p_name) {

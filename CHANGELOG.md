@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Editor: `new()` and static functions of a class of this language run in the editor, also from GDScript tool code, as in GDScript, where `new()` made a placeholder and static variables read their defaults ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a)).
 - Language: A function named as a property of the engine class that its class extends, such as `func zoom(step)` in a class that extends `Camera2D`, is a compile error, as a variable of that name already was ([ebd68aa6](https://github.com/YYF233333/Petrichor/commit/ebd68aa6)).
 - Runtime: `map()`, `filter()`, `reduce()`, `any()`, `all()`, `sort_custom()`, `bsearch_custom()`, `find_custom()` and `rfind_custom()` stop with a program error at a callback they cannot call, where they printed an error and gave a default result ([911ce6dd](https://github.com/YYF233333/Petrichor/commit/911ce6dd)).
 - Runtime: On Godot 4.5 and later, member initializers run with the class's script already on the object, so `get_script()`, `has_method()` and calls by name see it, and `new()` no longer emits `script_changed` or `property_list_changed`, as in GDScript ([890eb7e6](https://github.com/YYF233333/Petrichor/commit/890eb7e6), [fd41075a](https://github.com/YYF233333/Petrichor/commit/fd41075a)).
@@ -38,6 +39,7 @@ Writing entries:
 
 ### Added
 
+- Editor: Scripts with `@tool` run in the editor with the code of their bases, as do `new()`, static functions and `@export_tool_button`, and tool code reads and writes the `@export` members of other nodes' placeholders ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a)).
 - CLI: The addon carries the guide and the language specification of its version in `addons/petrichor/docs/`, which `pet --help` names, so that an agent in the project reads the rules of the version installed ([8efbd04b](https://github.com/YYF233333/Petrichor/commit/8efbd04b)).
 - Editor: Connecting a signal to a method the script lacks writes the method at its end, as a `pub func` with the signal's arguments typed ([92152c71](https://github.com/YYF233333/Petrichor/commit/92152c71)).
 - Editor: The dialog that creates a script offers an empty template, and a project's own templates in `script_templates/`, where it showed "No suitable template." ([8803f201](https://github.com/YYF233333/Petrichor/commit/8803f201)).

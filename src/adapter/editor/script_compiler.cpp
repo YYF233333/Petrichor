@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <vector>
@@ -46,6 +47,21 @@ compiler::Analysis &analysis() {
 
 // In the process, which the build prints for its budget (benchmarks/large.py).
 static std::atomic<int> compiled_outside;
+
+// The editor's process is one run (spec §12.6), where a class has one set of
+// static variables while its declarations stay: an image compiled to run takes
+// those of the last of its file, as a subclass's compile gives its base a
+// image of its own.
+static void share_statics(const std::shared_ptr<const ClassImage> &p_image) {
+	static std::mutex mutex;
+	static std::map<std::string, std::weak_ptr<const ClassImage>> last;
+	std::lock_guard<std::mutex> lock(mutex);
+	std::weak_ptr<const ClassImage> &previous = last[to_utf8(p_image->path)];
+	if (const std::shared_ptr<const ClassImage> kept = previous.lock(); kept && kept->same_declarations(*p_image)) {
+		p_image->adopt_statics(*kept);
+	}
+	previous = p_image;
+}
 
 std::shared_ptr<const ClassImage> compile_script(const String &p_path, const String &p_source, std::vector<compiler::Diagnostic> *r_errors, bool p_report, compiler::CheckMode p_mode, std::vector<compiler::Diagnostic> *r_warnings, String *r_load_error) {
 	std::shared_ptr<const compiler::CompileResult> result;
@@ -114,6 +130,9 @@ std::shared_ptr<const ClassImage> compile_script(const String &p_path, const Str
 		}
 		if (load_error.is_empty()) {
 			image = ClassImage::load(bytecode::Module(result->module), p_path, load_error, base, compiled);
+		}
+		if (image && p_mode == compiler::CheckMode::Program) {
+			share_statics(image);
 		}
 	}
 	if (!image && p_report) {

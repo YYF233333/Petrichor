@@ -132,8 +132,10 @@ godot::String freed_site(uint64_t p_object);
 void report_leaks(std::vector<std::pair<godot::String, Site>> p_instances);
 
 // Reports a program error at a line of the module's source (spec §8.1): the
-// debugger breaks, and the engine logs it with the call stack.
+// debugger breaks, and the engine logs it with the call stack. The editor logs
+// each error of a place once, until its file's script reloads (§12.6).
 void report_error(const ClassImage &p_image, const char *p_function, int p_line, const godot::String &p_message);
+void forget_errors(const godot::StringName &p_file);
 
 // Whether the node's parent is what the class's @parent(T) requires, as the
 // node gets one (spec §6.4); false after reporting the program error.

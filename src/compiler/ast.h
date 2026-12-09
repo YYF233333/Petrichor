@@ -924,6 +924,7 @@ struct ClassDecl {
 	std::vector<VarDecl> members;
 	std::vector<VarDecl> static_vars; // In declaration order (spec §4.8).
 	bool static_unload = false; // @static_unload on the file's class.
+	bool is_tool = false; // @tool on the file, which its inner classes share (spec §12.6).
 	std::vector<FuncDecl> functions;
 	std::vector<SignalDecl> signals;
 	std::vector<ExportGroupDecl> groups;

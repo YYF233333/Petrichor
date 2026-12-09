@@ -3902,19 +3902,20 @@ public:
 
 } // namespace
 
-static bytecode::Module lower_class(const ClassDecl &p_class, bool p_declarations_only, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const std::set<std::string> &p_read, const Optimizations &p_optimizations) {
+static bytecode::Module lower_class(const ClassDecl &p_class, bool p_tool, bool p_declarations_only, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const std::set<std::string> &p_read, const Optimizations &p_optimizations) {
 	bytecode::Module module;
 	Lowerer(p_class, module, r_errors, p_structs, p_read, p_optimizations).run(p_declarations_only);
 	module.name = p_class.name;
 	module.is_pub = p_class.is_pub;
+	module.is_tool = p_tool;
 	for (const std::unique_ptr<ClassDecl> &inner : p_class.classes) {
-		module.inner_classes.push_back(lower_class(*inner, p_declarations_only, r_errors, p_structs, p_read, p_optimizations));
+		module.inner_classes.push_back(lower_class(*inner, p_tool, p_declarations_only, r_errors, p_structs, p_read, p_optimizations));
 	}
 	return module;
 }
 
 bytecode::Module lower(const ClassDecl &p_class, bool p_declarations_only, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const Optimizations &p_optimizations) {
-	return lower_class(p_class, p_declarations_only, r_errors, p_structs, names_read(p_class), p_optimizations);
+	return lower_class(p_class, p_class.is_tool, p_declarations_only, r_errors, p_structs, names_read(p_class), p_optimizations);
 }
 
 } // namespace petrichor::compiler

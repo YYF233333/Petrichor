@@ -622,6 +622,7 @@ struct Module {
 	// being loaded in the editor; it cannot run.
 	bool declarations_only = false;
 	bool is_abstract = false; // @abstract: not instantiated (spec §4.1).
+	bool is_tool = false; // Its file has @tool: it runs in the editor (spec §12.6).
 	std::string global_name;
 	std::string base_class;
 	std::string base_script;
