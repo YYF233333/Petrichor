@@ -51,9 +51,11 @@ func _run(only: String) -> void:
 	checks.append_array([_check_members_overview, _check_documentation, _check_script_dialog, _check_autoload_by_uid, _check_rename_reloads, _check_rename_undo_moved])
 	if godot_4_7:
 		checks.append_array([_check_tool_save, _check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
+		# Headless 4.4.1 to 4.6.3 take F2 in a GDScript tab elsewhere, also when
+		# the plugin leaves it, and no script editor of theirs renames on F2.
+		checks.append(_check_other_scripts_keys)
 	elif only.is_empty():
 		print("editor check: the refactorings and quick fixes are left out, as they need Godot 4.7")
-	checks.append(_check_other_scripts_keys)
 	if not only.is_empty():
 		checks = checks.filter(func(check: Callable) -> bool: return check.get_method() == only)
 		if checks.is_empty():
