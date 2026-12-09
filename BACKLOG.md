@@ -155,6 +155,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - When lints are added, consider a hint on ordering arrays whose elements can be NaN. GDScript's results differ there (spec §5.2).
 - With the lints, a warning on code that relies on the order of side effects between an assignment's target and its right side (spec §3.6, design-notes). Also on a call that changes a variable its expression read before it (spec §5.1).
   - Examples are `next_slot().value = compute()`, whose calls run in another order in GDScript, `arr[i] = next()` with `next()` assigning `i`, and `items[f()] = b` with `f()` assigning `items`.
+  - The owner (12-09): a literal whose later element changes what an earlier key read gets this warning. With `a` holding `[1, 2]`, the first key of `{a: 1, a.pop_at(1): 2}` is `[1]`, as the literal is built after its elements (spec §3.8).
 - With the lints, if it can be found, a warning on a callback of `map()`, `filter()`, `reduce()`, `any()` or `all()` that changes the length of the array it runs over (spec §3.8). In GDScript such a callback crashes `map()` and `filter()`.
   - It needs a rule in the spec and a count of its noise in the corpus first. Corpus v3 has no confirmed case of the last kind (design-notes).
 - When lints are added, consider a warning on names spelled as this language's keywords, such as `async`, or `None` as a value of a named enum (spec §2.2). They are legal but not recommended.
