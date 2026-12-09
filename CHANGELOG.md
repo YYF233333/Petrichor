@@ -21,6 +21,7 @@ Writing entries:
 - Runtime: A program error in the initializers or the `_init()` that `new()` runs ends the caller's chain and frees the object, as in GDScript, where the caller went on with an object initialized in part; GDScript's `new()` gets null ([902a1513](https://github.com/YYF233333/Petrichor/commit/902a1513)).
 - Runtime: A `Dictionary` literal copies its container keys once all its keys and values are evaluated, as GDScript builds it, so a later value that changes an earlier key's container changes the key too ([a8e6538a](https://github.com/YYF233333/Petrichor/commit/a8e6538a)).
 - Runtime: In an exported game a script reports no property defaults, as in GDScript, so `PackedScene.pack()` and `ResourceSaver.save()` store every export, also one equal to its default ([c7a4896e](https://github.com/YYF233333/Petrichor/commit/c7a4896e)).
+- Runtime: `_ready()` called in code, on self, on another object or through a method value, first runs the `@onready` initializers of the object's whole class chain again, as in GDScript; `super._ready()` does not ([5f7501ed](https://github.com/YYF233333/Petrichor/commit/5f7501ed)).
 
 ### Fixed to match the spec
 

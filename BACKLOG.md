@@ -87,7 +87,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Runtime
 
-- A call of `_ready()` in code, other than `super._ready()`, initializes the `@onready` members first (spec §6.4, since `923758cf`). Now only the engine's call does (`instance_call` in `src/adapter/pet_instance.cpp`), so `_ready()` on self or `piece._ready()` on an object of this language skips them. Corpus v3 has 59 lines in 28 repositories on self and 215 in 47 on another object. Next after `lazy-await`, which changes the same call paths.
 - When the `_init(...)` that `new(...)` calls with arguments is a program error, the chain ends, but the object already sits in a temporary (spec §6.1). A RefCounted one is released with the frame without first losing its script instance, and a Node is not freed. GDScript frees both (`modules/gdscript/gdscript.cpp:195-203, 241-246`, `ed1daf0`). The initializers' and a bare `_init()`'s errors already free it (`discard()`, `src/runtime/method_callable.cpp`).
 
 - A struct method taken as a value binds the class image of its creation (`src/runtime/method_callable.h`, `StructMethodCallable`). After a hot reload it still runs the old body, unlike spec §12.4.
