@@ -271,16 +271,46 @@ bool PetLanguage::_can_inherit_from_file() const {
 	return true;
 }
 
+// The line of a method of the class, from 1, as GDScript finds one
+// (modules/gdscript/gdscript_editor.cpp:225-245; ed1daf0). The dialog that
+// connects a signal adds the method only where none is found, and the script
+// editor then puts the caret below that line
+// (editor/scene/connections_dialog.cpp:1018-1043,
+// editor/script/script_text_editor.cpp:437-462).
 int32_t PetLanguage::_find_function(const String &p_function, const String &p_code) const {
+#ifdef TOOLS_ENABLED
+	std::vector<compiler::Diagnostic> errors;
+	const std::shared_ptr<const compiler::SourceFile> file = compiler::tokenize(to_utf8(p_code), errors);
+	const std::string name = to_utf8(p_function);
+	int depth = 0;
+	for (size_t i = 0; i + 1 < file->tokens.size(); i++) {
+		const compiler::TokenKind kind = file->tokens[i].kind;
+		if (kind == compiler::TokenKind::Indent) {
+			depth++;
+		} else if (kind == compiler::TokenKind::Dedent) {
+			depth--;
+		} else if (depth == 0 && kind == compiler::TokenKind::Func && file->tokens[i + 1].kind == compiler::TokenKind::Identifier && file->tokens[i + 1].text == name) {
+			return file->line(uint32_t(i + 1));
+		}
+	}
+#endif
 	return -1;
 }
 
+// The method that the dialog connects a signal to, which must be pub (spec
+// §10.5). Each argument comes as "name: Type", the types written as this
+// language writes them (editor/scene/connections_dialog.cpp:594-656, 1045-1090).
 String PetLanguage::_make_function(const String &p_class_name, const String &p_function_name, const PackedStringArray &p_function_args) const {
-	return String();
+	PackedStringArray params;
+	for (const String &arg : p_function_args) {
+		const int64_t colon = arg.find(":");
+		params.push_back(colon < 0 ? arg.strip_edges() : arg.substr(0, colon).strip_edges() + ": " + arg.substr(colon + 1).strip_edges());
+	}
+	return "pub func " + p_function_name + "(" + String(", ").join(params) + ") -> void:\n\tpass\n";
 }
 
 bool PetLanguage::_can_make_function() const {
-	return false;
+	return true;
 }
 
 Error PetLanguage::_open_in_external_editor(const Ref<Script> &p_script, int32_t p_line, int32_t p_column) {
