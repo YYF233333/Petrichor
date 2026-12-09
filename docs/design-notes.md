@@ -588,6 +588,7 @@ Petrichor 沿用 GDScript 的做法，允许把 autoload 名直接写在类型�
 | 一键应用本脚本中各种自动修复，跳过区间重叠的 | 不同修复会远距离互相影响：若同时把声明改为 `T?` 又给使用处加 `.unwrap()`，原本在 GDScript 能运行的代码会变成运行时错误。成熟工具都只按种类批量修复（Roslyn、IntelliJ 如此，VS Code 的 TypeScript fixAll 只收 3 种，rust-analyzer 无 fix-all，[TypeScript#29452](https://github.com/microsoft/TypeScript/issues/29452) 至今未做） | §13.2 |
 | 声明可与引擎类或内置类型同名，近处的名字优先 | 同名声明只会误导读者；GDScript 也拒绝这类成员、对局部变量和参数报警告（不查函数）。具名 enum 的值和分支须经 enum 名访问（如 `enum Value { Vector2(v: Vector2), Color(c: Color) }` 的 `Value.Vector2`），不在此列 | §4.1 |
 | 成员可与引擎基类的属性同名，遮蔽它 | 引擎按名读写先交给脚本实例。带 `pub` 时，动画、tween 和 GDScript 写的是这个成员，节点不受影响；不带 `pub` 时，同一对象上的同一个名字有两个含义 | §4.1 |
+| 函数可与引擎基类的属性同名，与 GDScript 相同 | 同一个 `c.zoom`，经本类得到函数，经引擎类得到属性。引擎按名读取先问脚本，tween 和 `get()` 因此拿到 Callable。语料 v3 的 99,381 个文件中有 21 个这样的函数，迁移后留作编译错误，由人改名（[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)） | §4.1 |
 | 引擎基类的常量必须写出类名，如 `Object.NOTIFICATION_PREDELETE`，快速修复补上类名 | 引擎基类的属性、方法和信号都用裸名，只有常量例外；GDScript 代码中 4.9% 的文件要逐处改写 | §4.1 |
 | 字面量名字的目标为 `RefCounted`、`Node` 等常用基类时也不检查 | 豁免的边界无从划定，拼错的名字就查不出了。动态访问先转为 `Object` | §10.4 |
 | 像 C# 的 `dynamic` 那样，有一种成员和下标都在运行时绑定的类型 | 失败散到每一次访问，补全和重命名都失效。结构固定的数据解码为 struct，一次检查整棵树。C# 自带的 System.Text.Json 也不支持 `dynamic` | §3.13、§10.8 |
