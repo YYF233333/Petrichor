@@ -636,6 +636,8 @@ func _check_script_dialog() -> void:
 	await get_tree().process_frame
 	var path: LineEdit = dialog.find_children("*", "LineEdit", true, false).filter(func(e): return e.text.begins_with("res://"))[0]
 	_check(path.text == script_path and not dialog.get_ok_button().disabled, "the dialog proposes a .pet file named after the node, which it accepts")
+	var templates: OptionButton = dialog.find_children("*", "OptionButton", true, false)[1]
+	_check(templates.get_item_text(templates.selected) == "Object: Empty", "the dialog offers the empty template")
 	dialog.get_ok_button().pressed.emit()
 	var script: Script = load(script_path)
 	_check(FileAccess.get_file_as_string(script_path) == "extends Node2D\n" and script.get_class() == "PetScript" and player.get_script() == script, "the file has the language's template, loads as its script, and the node has it")
