@@ -141,8 +141,22 @@ PackedStringArray PetLanguage::_get_string_delimiters() const {
 	return PackedStringArray({ "\" \"", "' '", "\"\"\" \"\"\"", "''' '''" });
 }
 
+// The one built-in template, for every class, as GDScript's empty one
+// (modules/gdscript/editor/script_templates/Object/empty.gd; ed1daf0). The
+// dialog that creates a script takes the one named Empty when templates are
+// off, and the dialog that creates a plugin gives none
+// (editor/script/script_create_dialog.cpp:722-736,
+// editor/plugins/plugin_config_dialog.cpp:94-99).
+static const char *const EMPTY_TEMPLATE = "extends _BASE_\n";
+
+// The words of GDScript's templates (modules/gdscript/gdscript_editor.cpp:113-116),
+// indenting with tabs as the formatter does.
 Ref<Script> PetLanguage::_make_template(const String &p_template, const String &p_class_name, const String &p_base_class_name) const {
-	const String source = vformat("extends %s\n", p_base_class_name);
+	const String source = (p_template.is_empty() ? String(EMPTY_TEMPLATE) : p_template)
+								  .replace("_BASE_", p_base_class_name)
+								  .replace("_CLASS_SNAKE_CASE_", p_class_name.to_snake_case())
+								  .replace("_CLASS_", p_class_name.to_pascal_case())
+								  .replace("_TS_", "\t");
 	Ref<PetScript> script;
 	script.instantiate();
 #ifdef TOOLS_ENABLED
@@ -154,11 +168,22 @@ Ref<Script> PetLanguage::_make_template(const String &p_template, const String &
 }
 
 TypedArray<Dictionary> PetLanguage::_get_built_in_templates(const StringName &p_object) const {
-	return TypedArray<Dictionary>();
+	TypedArray<Dictionary> templates;
+	if (p_object == StringName("Object")) {
+		Dictionary empty;
+		empty["inherit"] = "Object";
+		empty["name"] = "Empty";
+		empty["description"] = "Empty template suitable for all Objects";
+		empty["content"] = EMPTY_TEMPLATE;
+		empty["id"] = 0;
+		empty["origin"] = 0; // ScriptLanguage::TEMPLATE_BUILT_IN (core/object/script_language.h).
+		templates.push_back(empty);
+	}
+	return templates;
 }
 
 bool PetLanguage::_is_using_templates() {
-	return false;
+	return true;
 }
 
 #ifdef TOOLS_ENABLED
