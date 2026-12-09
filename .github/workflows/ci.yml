@@ -310,15 +310,13 @@ jobs:
           - platform: macos
             godot: 4.8-rc2
             zip: macos.arm64.zip
-          # The x86_64 half of the libraries, which Rosetta runs: the groups
-          # that load it and run its code. All of them took ten minutes there.
+          # The x86_64 half of the libraries, which Rosetta runs.
           - platform: macos x86_64
             godot: 4.8-rc2
             os: macos-15
             libraries: macos
             zip: macos.x86_64.zip
             binary: Godot.app/Contents/MacOS/Godot
-            groups: game language
     env:
       PETRICHOR_PREBUILT: "1"
       PETRICHOR_TEST_TIMEOUT: "300"
@@ -349,7 +347,7 @@ jobs:
         run: softwareupdate --install-rosetta --agree-to-license || true
 
       - name: Engine tests
-        run: python tests/engine/run.py godot/${{ matrix.binary }} ${{ matrix.groups }}
+        run: python tests/engine/run.py godot/${{ matrix.binary }}
 
       # Its counts are the same on every platform; 4.8 may load otherwise.
       - name: Large project budget
