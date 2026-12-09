@@ -664,6 +664,13 @@ class Verifier {
 				}
 				return arguments(p_call) && slot(dst, storage(callee));
 			}
+			case Op::MAKE_CONTAINER: {
+				const ValueType made = callee < module.types.size() ? storage(callee) : ValueType::Void;
+				if ((made != ValueType::Array && made != ValueType::Dictionary) || base != NO_SLOT || (made == ValueType::Dictionary && p_call[3] % 2 != 0)) {
+					return fail("MAKE_CONTAINER of no Array or Dictionary, with a base or with a key without its value");
+				}
+				return arguments(p_call) && slot(dst, made);
+			}
 			case Op::MAKE_LAMBDA: {
 				if (!index(callee, module.functions.size(), "function")) {
 					return false;

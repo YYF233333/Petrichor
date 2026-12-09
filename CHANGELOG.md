@@ -36,6 +36,10 @@ Writing entries:
 
 - CLI: The addon carries the guide and the language specification of its version in `addons/petrichor/docs/`, which `pet --help` names, so that an agent in the project reads the rules of the version installed ([8efbd04b](https://github.com/YYF233333/Petrichor/commit/8efbd04b)).
 
+### Changed
+
+- Runtime: `x = d[k]`, `x as T`, `T.new()` and container literals store straight into the local, and a literal is built at once: per turn 66.7 to 45.7 ns, 66.5 to 38.6 and, for `[i, 1]`, 133.0 to 119.7 ([a8e6538a](https://github.com/YYF233333/Petrichor/commit/a8e6538a)).
+
 ### Fixed
 
 - Runtime: `assign()`, `append_array()` and the like from an untyped container no longer format a message for each element they check, which made them about 47 times slower ([26926a0b](https://github.com/YYF233333/Petrichor/commit/26926a0b)).

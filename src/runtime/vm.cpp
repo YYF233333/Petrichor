@@ -710,7 +710,9 @@ enum class ElementRead {
 
 // The element at a non-negative index of an Array or a packed array, into its
 // slot as GET_INDEX reads it (spec §3.8).
-ElementRead read_element(const TypeImage &p_base, const TypeImage &p_element, const uint8_t *p_container, int64_t p_index, uint8_t *p_dst) {
+// With `p_copy`, the element is read from a copy: what dst held, released as
+// it is written, may run code that changes the Array.
+ElementRead read_element(const TypeImage &p_base, const TypeImage &p_element, const uint8_t *p_container, int64_t p_index, uint8_t *p_dst, bool p_copy) {
 	if (p_base.storage != ValueType::Array) {
 		if (p_index >= array_size(p_base.storage, p_container)) {
 			return ElementRead::Past;
@@ -727,7 +729,8 @@ ElementRead read_element(const TypeImage &p_base, const TypeImage &p_element, co
 	if (p_element.kind == bytecode::TypeKind::Value && is_scalar(p_element.storage)) {
 		return scalar_from_variant(p_element.storage, *value, p_dst) ? ElementRead::Done : ElementRead::Misfit;
 	}
-	if (!from_variant(p_element, *value, p_dst, checked_when_read(p_element))) {
+	std::optional<Variant> copy;
+	if (!from_variant(p_element, p_copy ? copy.emplace(*value) : *value, p_dst, checked_when_read(p_element))) {
 		return ElementRead::Misfit;
 	}
 	// A packed array read from a read-only Array is a copy (spec §3.8).
@@ -1867,6 +1870,62 @@ class Execution {
 		return made || fail(p_fn, p_line, error);
 	}
 
+	// A container's literal, as GDScript makes one once its elements are
+	// evaluated (modules/gdscript/gdscript_vm.cpp:1792-1831, 1845-1895;
+	// ed1daf0): typed, sized once, each element set and checked, then put in
+	// dst, which may be one of them.
+	PETRICHOR_NOINLINE bool op_make_container(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
+		const TypeImage &type = image.types[p_op[1]];
+		const uint32_t argc = p_op[4];
+		const auto value = [&](uint32_t p_arg) { return to_variant(image.types[p_op[5 + 2 * p_arg]], p_frame + p_op[6 + 2 * p_arg]); };
+		alignas(Dictionary) uint8_t made[sizeof(Dictionary)] = {}; // Dead, as an Array is too.
+		String error;
+		if (type.storage == ValueType::Dictionary) {
+			Dictionary &dictionary = *reinterpret_cast<Dictionary *>(made);
+			if (!typed_dictionary(type.check, dictionary, error)) {
+				destroy_value(ValueType::Dictionary, made);
+				return fail(p_fn, p_line, error);
+			}
+			const bool copies = keys_hold_containers(dictionary);
+			for (uint32_t i = 0; i < argc; i += 2) {
+				Variant key = value(i);
+				// A new key goes in as a key (spec §3.8).
+				if (copies && !dictionary.has(key)) {
+					key = frozen_copy(key);
+				}
+				dictionary.set(key, value(i + 1));
+			}
+		} else {
+			Array &array = *reinterpret_cast<Array *>(made);
+			if (!typed_array(type.check.element, type.check.class_name, type.check.script, array, error)) {
+				destroy_value(ValueType::Array, made);
+				return fail(p_fn, p_line, error);
+			}
+			if (argc) {
+				array.resize(argc);
+			}
+			// The typed Array's elements are Variants of the scalar's type, as
+			// SET_INDEX writes them (core/variant/array.cpp:306-318).
+			const bool scalars = type.kind == bytecode::TypeKind::Array && is_scalar(type.item->storage) && fast_paths.scalar_arrays;
+			for (uint32_t i = 0; i < argc; i++) {
+				if (scalars && image.types[p_op[5 + 2 * i]].storage == type.item->storage) {
+					std::memcpy(static_cast<uint8_t *>(gdextension_interface::array_operator_index(made, i)) + 8, p_frame + p_op[6 + 2 * i], 8);
+				} else {
+					array.set(i, value(i));
+				}
+			}
+		}
+		if (!within_depth(p_fn, p_line)) {
+			destroy_value(type.storage, made);
+			return false;
+		}
+		alignas(Dictionary) uint8_t old[sizeof(Dictionary)];
+		std::memcpy(old, p_frame + p_op[2], sizeof(old));
+		std::memcpy(p_frame + p_op[2], made, sizeof(made));
+		destroy_value(type.storage, old);
+		return true;
+	}
+
 	// As the engine takes the state back (core/variant/variant_setget.cpp:1389-1394, 1623-1628; ed1daf0).
 	PETRICHOR_NOINLINE bool op_iter_state(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		const Array &iter = *reinterpret_cast<const Array *>(p_frame + p_op[3]);
@@ -1942,6 +2001,11 @@ class Execution {
 		if (!container) {
 			return false;
 		}
+		// dst may hold the container, as a struct holds its field: it is read
+		// until dst is written.
+		if (bytecode::place_space(p_op[4]) == bytecode::Space::Frame && p_op[4] - p_op[3] < element.size) {
+			container = held.emplace(base.storage, container).get();
+		}
 		if (base.storage == ValueType::Dictionary) {
 			const Dictionary &dictionary = *reinterpret_cast<const Dictionary *>(container);
 			// Through an untyped view, a key looked up must fit (spec §3.8).
@@ -1967,7 +2031,7 @@ class Execution {
 		}
 		const int64_t raw = *reinterpret_cast<const int64_t *>(p_frame + p_op[5]);
 		const int64_t at = index_at(base.storage, container, raw);
-		switch (at < 0 ? ElementRead::Past : read_element(base, element, container, at, p_frame + p_op[3])) {
+		switch (at < 0 ? ElementRead::Past : read_element(base, element, container, at, p_frame + p_op[3], element.holds_references)) {
 			case ElementRead::Done:
 				return within_depth(p_fn, p_line);
 			case ElementRead::Past:
@@ -1987,7 +2051,7 @@ class Execution {
 			return false;
 		}
 		const int64_t counter = ++*reinterpret_cast<int64_t *>(p_frame + p_op[5]);
-		switch (read_element(image.types[p_op[1]], element, container, counter, p_frame + p_op[3])) {
+		switch (read_element(image.types[p_op[1]], element, container, counter, p_frame + p_op[3], false)) {
 			case ElementRead::Done:
 				r_pc += bytecode::fixed_length(Op::ITERATE);
 				return true;
@@ -3547,6 +3611,8 @@ public:
 					NEXT_CALL_IF(op_task_join(code + pc, frame, fn, record.line));
 				case Op::RANGE:
 					NEXT_CALL_IF(op_range(code + pc, frame, fn, record.line));
+				case Op::MAKE_CONTAINER:
+					NEXT_CALL_IF(op_make_container(code + pc, frame, fn, record.line));
 				case Op::CALL_AWAIT_ENGINE:
 				case Op::CALL_ENGINE: {
 					if (image.native_calls[code[pc + 1]].bind) {
