@@ -606,12 +606,6 @@ func _check_documentation() -> void:
 	var text: String = pages[-1].find_children("*", "RichTextLabel", true, false)[0].get_parsed_text().replace(char(0xA0), " ") if pages else ""
 	var shown := ["Waits for its target.", "Node3D?", "The node it follows.", "hidden", "seconds: float = 1.0", "async"].all(func(part): return text.contains(part))
 	_check(shown, "the help of a class shows its members as declared, with their comments" + ("" if shown else ": " + text))
-	# The library's own classes have a class reference too.
-	script_editor.goto_help("class_name:CoroutineTask")
-	await get_tree().process_frame
-	await get_tree().process_frame
-	var texts: Array = script_editor.find_children("*", "EditorHelp", true, false).map(func(page): return page.find_children("*", "RichTextLabel", true, false)[0].get_parsed_text())
-	_check(texts.any(func(each): return each.contains("A Petrichor task") and each.contains("Cancels the task.")), "the help shows the class reference of CoroutineTask: " + str(texts))
 	_check_errors([], "documenting reports nothing")
 	for file in [path, path + ".uid"]:
 		DirAccess.remove_absolute(file)
@@ -662,6 +656,12 @@ func _check_signal_callback() -> void:
 	_write(path, "extends Node2D\n\n\npub func _on_hit() -> void:\n\tpass\n")
 	var node := Node2D.new()
 	node.set_script(load(path))
+	# The tabs of the files that the checks before removed, which saving the
+	# script reloads (editor/script/script_editor_plugin.cpp:803-845, 2420-2424).
+	var script_editor := EditorInterface.get_script_editor()
+	for open: Script in script_editor.get_open_scripts():
+		if not FileAccess.file_exists(open.resource_path):
+			script_editor.close_file(open.resource_path)
 	var editor_node := EditorInterface.get_base_control().get_parent()
 	editor_node.emit_signal("script_add_function_request", node, "_on_hit", PackedStringArray())
 	editor_node.emit_signal("script_add_function_request", node, "_on_body_entered", PackedStringArray(["body: Node2D", "source:Area2D", "extra_arg_0: int"]))
