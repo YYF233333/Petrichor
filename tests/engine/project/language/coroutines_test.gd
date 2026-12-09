@@ -343,4 +343,69 @@ func run(p_errors: ErrorLog) -> int:
 	collect(c.shared(c.start_value()), results)
 	check(results == [1], "the Task of call() on an async function value passes back as Task[T] (spec §9.1)")
 	c.free()
+	await _before_suspending()
 	return failures
+
+# What a coroutine does before it first suspends, and what its waiter sees
+# (spec §9.1-§9.3, §9.7).
+func _before_suspending() -> void:
+	var p := CoroutinePrefix.new()
+	add_child(p)
+	var results: Array = []
+	collect(p.await_named(), results)
+	check(results == ["42"] and p.log == ["awaited 42"], "a method awaits a named method that returns at once")
+	for then_await in [false, true]:
+		var how := "then awaiting" if then_await else "then returning"
+		var leaving := CoroutinePrefix.new()
+		add_child(leaving)
+		p.log.clear()
+		results.clear()
+		collect(p.settle_leaving(leaving, then_await), results)
+		check(results.is_empty(), "settled() of a task whose owner is freed before it suspends, %s, decides once the frame's deletions are done" % how)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		p.tick.emit()
+		var ran := ["leaving"] if then_await else ["leaving", "left"]
+		check(results == ["cancelled 1"] and p.log == ran, "and gives Cancelled(OWNER_FREED), %s: %s %s" % [how, results, p.log])
+		leaving = CoroutinePrefix.new()
+		add_child(leaving)
+		var leaving_id := leaving.get_instance_id()
+		p.log.clear()
+		results.clear()
+		collect(p.await_leaving(leaving, then_await), results)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		p.tick.emit()
+		var freed_at := 34 if then_await else 28
+		var function := "leave_and_await" if then_await else "leave_and_return"
+		var await_line := 47 if then_await else 49
+		expect_errors(["coroutine_prefix.pet:%d: The awaited object %d was freed or lost its script. It was freed at res://language/coroutine_prefix.pet:%d in function '%s'." % [await_line, leaving_id, freed_at, function]], "awaiting it directly is a program error once the frame's deletions are done, %s" % how)
+		check(results == [null] and p.log == ran, "and the waiter stops there, %s: %s %s" % [how, results, p.log])
+	for then_await in [false, true]:
+		var how := "then awaiting" if then_await else "then returning"
+		p.log.clear()
+		results.clear()
+		var root = p.start_outer(then_await)
+		p.ran.connect(func(): root.cancel(), CONNECT_ONE_SHOT)
+		collect(p.settle(root), results)
+		p.tick.emit()
+		p.tick.emit()
+		check(results == ["cancelled 0"] and p.log == ["inner"], "a task cancelled while a coroutine it awaits runs before suspending is cancelled there, %s: %s %s" % [how, results, p.log])
+	p.log.clear()
+	results.clear()
+	collect(p.await_failing(), results)
+	p.tick.emit()
+	expect_errors(["coroutine_prefix.pet:77: Division by zero."], "a program error before a coroutine suspends is reported once to a waiter that awaits it")
+	check(results == [null] and p.log == ["failing"], "and the waiter fails with it: %s %s" % [results, p.log])
+	p.log.clear()
+	results.clear()
+	collect(p.settle_failing(), results)
+	p.tick.emit()
+	expect_errors(["coroutine_prefix.pet:77: Division by zero."], "a program error before a coroutine suspends is reported once to settled()")
+	check(results == [null] and p.log == ["failing"], "which fails with it: %s %s" % [results, p.log])
+	p.log.clear()
+	p.detach_failing()
+	p.tick.emit()
+	expect_errors(["coroutine_prefix.pet:77: Division by zero."], "a program error before a detached coroutine suspends is reported once")
+	check(p.log == ["failing", "detached"], "and its caller runs on: %s" % [p.log])
+	p.free()
