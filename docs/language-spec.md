@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob d0263541ea437801b05f535b149b7914a6d900b0. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob c54c02a9f9a1c0294ebef10bf37088bad2640c20. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -531,7 +531,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - An ordinary call passes arguments by position. Named arguments are used only in two places. They construct structs and enums with payloads, and they give `instantiate(...)` and `new(...)` the members that must be assigned.
 - A call evaluates its receiver first, then its arguments from left to right. GDScript evaluates the arguments first, then the receiver.
 - A local variable may have its type inferred from its initializer. When there is an expected function type, a lambda parameter takes its type from it. Otherwise it must be annotated. The return type of a lambda is inferred from its body.
-- Within a function, local variables, `for` variables and `match` `var x` bindings cannot shadow a local variable or parameter of an enclosing block, though sibling blocks may reuse the same name. A lambda body counts as an inner block of its enclosing function, whereas a lambda parameter may share the name of an outer local variable.
+- Within a function, local variables, `for` variables and `match` `var x` bindings cannot shadow a local variable or parameter of an enclosing block, though sibling blocks may reuse the same name. A lambda body counts as an inner block of its enclosing function, whereas a lambda parameter may share the name of an outer local variable. A local variable is visible only after its declaration, so the initializer of `var hp := hp + 1` reads the member `hp`, as in GDScript.
 
 ### 4.7 Signals
 
