@@ -51,6 +51,9 @@ TEST_CASE("a class names the constants and enums of its engine base by bare name
 	CHECK(has_error("extends Node2D\nstatic var ready := 1\n", "is already a signal" + taken));
 	CHECK(errors_of("extends Node2D\nsignal ready\n") == std::vector<std::string>{ "2:8: \"ready\" is already a signal" + taken });
 	CHECK(has_error("extends Node2D\nclass script:\n\tpass\n", "\"script\" is already a property" + taken));
+	// Nor a function by a property's name (spec §4.1).
+	CHECK(errors_of("extends Node2D\nfunc position() -> int:\n\treturn 1\n") == std::vector<std::string>{ "2:6: \"position\" is already a property" + taken });
+	CHECK(has_error("extends RefCounted\nstatic func script() -> void:\n\tpass\n", "\"script\" is already a property of RefCounted"));
 	CHECK(errors_of("extends RefCounted\nconst PROCESS_MODE_ALWAYS = 9\nvar position := 1\nsignal ready\n").empty());
 	// In an inner class, GDScript takes the name of a class around it first.
 	const std::string ambiguous = "extends RefCounted\nconst PROCESS_MODE_ALWAYS = 9\nclass Inner extends Node:\n\tfunc f() -> int:\n\t\treturn PROCESS_MODE_ALWAYS\n";

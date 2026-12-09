@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 98b59c62b5c1deb4bd848f91183d4b86e200ddc3. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob d0263541ea437801b05f535b149b7914a6d900b0. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -427,6 +427,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - Enums, structs and interfaces declared in the class or an outer class come before the class names of other files. So they can share a name with another file's class, such as this class's `enum State` and a `class_name State` elsewhere.
 - The following name clashes with the engine base class are compile errors:
   - a class's variable, constant, signal, enum, anonymous enum value or inner class shares a property, signal, constant, enum name or enum value of the engine base class. Naming one `script` is a compile error too;
+  - a class's function shares the name of a property of the engine base class, or is named `script`, as `func zoom(step)` in a class that extends `Camera2D`;
   - in an inner class, a bare name matches both an outer class's name and one of those engine base names;
   - in an inner class, a bare name used as a value matches both an outer class's constant, enum, enum value or inner class and an engine base method. For the last two, `Outer.X`, `self.X` or `Area3D.X` must be written.
 - When one of these declarations has the name of an engine class or a built-in type, it is a compile error, as in `var Node2D` and `func Vector2()`:

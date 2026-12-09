@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Language: A function named as a property of the engine class that its class extends, such as `func zoom(step)` in a class that extends `Camera2D`, is a compile error, as a variable of that name already was ([ebd68aa6](https://github.com/YYF233333/Petrichor/commit/ebd68aa6)).
 - Runtime: `map()`, `filter()`, `reduce()`, `any()`, `all()`, `sort_custom()`, `bsearch_custom()`, `find_custom()` and `rfind_custom()` stop with a program error at a callback they cannot call, where they printed an error and gave a default result ([911ce6dd](https://github.com/YYF233333/Petrichor/commit/911ce6dd)).
 - Runtime: On Godot 4.5 and later, member initializers run with the class's script already on the object, so `get_script()`, `has_method()` and calls by name see it, and `new()` no longer emits `script_changed` or `property_list_changed`, as in GDScript ([890eb7e6](https://github.com/YYF233333/Petrichor/commit/890eb7e6), [fd41075a](https://github.com/YYF233333/Petrichor/commit/fd41075a)).
 - Runtime: A program error in the initializers or the `_init()` that `new()` runs ends the caller's chain and frees the object, as in GDScript, where the caller went on with an object initialized in part; GDScript's `new()` gets null ([902a1513](https://github.com/YYF233333/Petrichor/commit/902a1513)).
