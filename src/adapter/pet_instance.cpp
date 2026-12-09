@@ -117,22 +117,6 @@ static bool parent_fits(const std::shared_ptr<const ClassImage> &p_image, Object
 	return std::all_of(chain.rbegin(), chain.rend(), [&](const auto &p_class) { return vm::check_parent(*p_class, p_node); });
 }
 
-// The initializers of the class and its bases, base first, on the instance as
-// `p_context` has it, with its image.
-static bool run_initializers(const ClassImage &p_class, const InstanceContext &p_context, bool p_ready) {
-	if (p_class.base && !run_initializers(*p_class.base, p_context, p_ready)) {
-		return false;
-	}
-	const int index = p_ready ? p_class.module.ready_function : p_class.module.init_function;
-	if (index < 0) {
-		return true;
-	}
-	GDExtensionCallError error;
-	bool failed = false;
-	vm::call(p_class.shared_from_this(), index, p_context, nullptr, 0, error, &failed);
-	return !failed && error.error == GDEXTENSION_CALL_OK;
-}
-
 PetInstance::PetInstance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, Object *p_owner) :
 		owner(p_owner->_owner), owner_object(p_owner), script(Ref<PetScript>(p_script)), storage(std::make_shared<InstanceStorage>(p_image, instance_id(p_owner))), image(p_image) {
 	p_script->instance_made(this);
@@ -147,7 +131,7 @@ bool PetInstance::initialize(bool p_init_later) {
 	// (§8.1).
 	const InstanceContext made_on{ storage, owner_object, current_image() };
 	const ClassImage &made_as = *made_on.self_image;
-	if (!run_initializers(made_as, made_on, false)) {
+	if (!vm::run_initializers(made_as, made_on, false)) {
 		return false;
 	}
 	// Then the nearest _init(), as GDScript runs it after the member
@@ -555,24 +539,19 @@ static void instance_call(GDExtensionScriptInstanceDataPtr p_instance, GDExtensi
 
 	// One snapshot for the lookup and the call.
 	std::shared_ptr<const ClassImage> image = instance->current_image();
-	InstanceContext context = instance->context();
-	// The @onready initializers run first, base class first, as in GDScript
-	// (modules/gdscript/gdscript.cpp:1937-1953); the engine calls _ready()
-	// whether or not the class defines it (core/object/make_virtuals.py:1-10).
-	// They are part of the engine's call, which a program error in them ends
-	// (spec §8.1).
-	if (method == image->ready_method) {
-		context.self_image = image;
-		if (!run_initializers(*image, context, true)) {
-			return;
-		}
-	}
 	const int index = PetScript::find_visible_function(*image, method);
 	if (index < 0) {
+		// A _ready() runs the @onready initializers itself (READY), and the
+		// engine calls _ready() whether or not the class defines it
+		// (core/object/make_virtuals.py:1-10). They are part of the engine's
+		// call, which a program error in them ends (spec §8.1).
+		if (method == image->ready_method && !vm::run_initializers(*image, InstanceContext{ instance->storage, instance->owner_object, image }, true)) {
+			return;
+		}
 		r_error->error = GDEXTENSION_CALL_ERROR_INVALID_METHOD;
 		return;
 	}
-	result = vm::call(std::move(image), index, std::move(context), args, p_argument_count, *r_error);
+	result = vm::call(std::move(image), index, instance->context(), args, p_argument_count, *r_error);
 }
 
 // The engine sends notifications to the script instance instead of calling

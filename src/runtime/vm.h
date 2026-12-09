@@ -91,6 +91,12 @@ namespace vm {
 // parameter's layout.
 godot::Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, InstanceContext p_context, const godot::Variant **p_args, int64_t p_argc, GDExtensionCallError &r_error, bool *r_failed = nullptr, const uint8_t *p_captures = nullptr, bool p_task = false, const uint8_t *p_bound_self = nullptr);
 
+// The member initializers of the class and its bases, base first, on the
+// instance as `p_context` has it, with its image: with `p_ready`, the check of
+// the members that must be assigned and the @onready initializers (spec §6.4).
+// False after a program error in one, which was reported.
+bool run_initializers(const ClassImage &p_class, const InstanceContext &p_context, bool p_ready);
+
 // Initializes the static variables of a class that has loaded (spec §4.8):
 // its base's first, unless done, then its own and its inner classes'. False
 // when any initialization ended in a program error, which was reported.

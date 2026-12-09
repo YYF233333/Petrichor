@@ -12,12 +12,17 @@ func check(ok: bool, what: String) -> void:
 func collect(value, results: Array) -> void:
 	results.append(await value)
 
+func readied(node, again: Callable) -> String:
+	node.trace = ""
+	again.call()
+	return node.trace + str(node.leaf_ready)
+
 func run(_errors) -> int:
 	var scene: PackedScene = load("res://language/inherit_leaf.tscn")
 	var node = scene.instantiate()
 	check(node.trace == "BCLIJ", "base-to-leaf members then nearest user constructor")
 	add_child(node)
-	check(node.trace == "BCLIJERSYZ", "inherited connection and onready before explicit ready chain")
+	check(node.trace == "BCLIJERSVYZ", "inherited connection and onready before explicit ready chain")
 	check(node.target == node.get_node("Target"), "inherited non-null export restored")
 	check(node.target_hidden(), "$Target of the base scene, changed by the inherited scene")
 	check(node.read() == 14 and node.callback().call() == 14, "virtual self calls and inherited method values")
@@ -27,6 +32,8 @@ func run(_errors) -> int:
 	var caller := InheritCaller.new()
 	check(node.dispatch() == 5 and caller.call_map(node) == 5, "virtual default dispatch and optional native-slot conversion")
 	check(node.map(4) == 7 and caller.convert(node, node.target) == node.target, "extra default and parameter/return variance")
+	var again := [readied(node, node.ready_again), readied(node, caller.ready_other.bind(node)), readied(node, node.ready_by_value), readied(node, node.ready_value()), readied(node, node.ready_base)]
+	check(again == ["RSVYZ3", "RSVYZ3", "RSVYZ3", "RSVYZ3", "YZ3"], "_ready() called on self, on another object and through a method value, also by the engine, first runs the @onready initializers of the leaf's whole chain once, and super._ready() none, also from a class without _ready(): %s" % [again])
 	check(node is InheritBase and node is InheritChild and node is InheritLeaf, "engine script ancestry")
 	check(caller.cast_node(node) == node and caller.test_node(node), "Pet casts and type tests")
 	var typed: Array[InheritBase] = [node]

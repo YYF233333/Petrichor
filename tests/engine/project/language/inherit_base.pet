@@ -14,6 +14,13 @@ func _init():
 	trace += "I"
 func _ready():
 	trace += "Y"
+pub func ready_again():
+	_ready()
+pub func ready_by_value():
+	var again := _ready
+	again.call()
+pub func ready_value() -> Callable:
+	return _ready
 func _process(delta):
 	frames += 1
 func _notification(what: int):
