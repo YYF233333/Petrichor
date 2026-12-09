@@ -1127,14 +1127,19 @@ void Checker::check_implemented() {
 // engine class it extends bare, and the engine sets and gets an object's
 // members by name asking its script first, so it declares nothing else by
 // their names or as script, as in GDScript
-// (modules/gdscript/gdscript_analyzer.cpp:255-285; spec §4.1). Nor is a
-// member or a function named as an engine class or a built-in type, which
-// the class's types are not either.
+// (modules/gdscript/gdscript_analyzer.cpp:255-285; spec §4.1). Nor a function
+// by a property's name, which GDScript allows: the name would mean the
+// function through this class and the property through the engine class, and
+// get() would give the function. Nor is a member or a function named as an
+// engine class or a built-in type, which the class's types are not either.
 void Checker::check_engine_names() {
-	const auto kind = [&](const std::string &p_name) -> const char * {
+	const auto kind = [&](const std::string &p_name, bool p_function) -> const char * {
 		// Object lists script apart from ClassDB (core/object/object.cpp:518; ed1daf0).
 		if (p_name == "script" || engine.find_property(cls.native_base, p_name)) {
 			return "a property";
+		}
+		if (p_function) {
+			return nullptr;
 		}
 		if (engine.find_signal(cls.native_base, p_name)) {
 			return "a signal";
@@ -1144,15 +1149,15 @@ void Checker::check_engine_names() {
 		}
 		return engine.find_enum(cls.native_base, p_name) ? "an enum" : nullptr;
 	};
-	const auto check = [&](const std::string &p_name, uint32_t p_token, bool p_type = false) {
-		if (const char *taken = p_name.empty() ? nullptr : kind(p_name)) {
+	const auto check = [&](const std::string &p_name, uint32_t p_token, bool p_type = false, bool p_function = false) {
+		if (const char *taken = p_name.empty() ? nullptr : kind(p_name, p_function)) {
 			error(p_token, "\"" + p_name + "\" is already " + taken + " of " + cls.native_base + ", which this class extends.");
 		} else if (!p_type) {
 			refuse_global_name(p_name, p_token);
 		}
 	};
 	for (const FuncDecl &function : cls.functions) {
-		refuse_global_name(function.name, function.name_token);
+		check(function.name, function.name_token, false, true);
 	}
 	for (const VarDecl &member : cls.members) {
 		check(member.name, member.name_token);

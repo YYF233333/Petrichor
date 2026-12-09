@@ -70,9 +70,9 @@ TEST_CASE("a match over an enum handles every value or has _ (spec §5.6)") {
 	CHECK(contains(errors("match s:\n\tState.IDLE, State.RUN, State.JUMP:\n\t\tpass\n\tState.FALL when n > 0:\n\t\tpass"), "does not handle FALL;"));
 	CHECK(errors("match n:\n\t1:\n\t\tpass").empty());
 	// Closed, it takes every path, and only a value from the engine misses every branch.
-	const char *name = "func name(s: State) -> String:\n\tmatch s:\n\t\tState.IDLE, State.RUN:\n\t\t\treturn \"ground\"\n\t\tState.JUMP:\n\t\t\treturn \"up\"\n\t\tState.FALL:\n\t\t\treturn \"down\"\n\n";
-	CHECK(errors("pass", name).empty());
-	CHECK(contains(errors("pass", "func name(s: State) -> String:\n\tmatch s:\n\t\tState.IDLE:\n\t\t\treturn \"idle\"\n\t\t_ when s == State.RUN:\n\t\t\treturn \"run\"\n\n"), "Not all paths of \"name()\" return a value."));
+	const char *phase = "func phase(s: State) -> String:\n\tmatch s:\n\t\tState.IDLE, State.RUN:\n\t\t\treturn \"ground\"\n\t\tState.JUMP:\n\t\t\treturn \"up\"\n\t\tState.FALL:\n\t\t\treturn \"down\"\n\n";
+	CHECK(errors("pass", phase).empty());
+	CHECK(contains(errors("pass", "func phase(s: State) -> String:\n\tmatch s:\n\t\tState.IDLE:\n\t\t\treturn \"idle\"\n\t\t_ when s == State.RUN:\n\t\t\treturn \"run\"\n\n"), "Not all paths of \"phase()\" return a value."));
 }
 
 TEST_CASE("an enum of another class is written through its class, if pub (spec §3.7, §4.2)") {
