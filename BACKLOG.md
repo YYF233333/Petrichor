@@ -203,6 +203,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Tests
 
+- The test runners let a fresh copy's first editor run crash as it exits, for godot#111048 (`tests/engine/run.py`, around `older()`'s copies). A crash of ours there passes too: `d17f9bcb` fixed one that every script calling `Time` met on exit for 41 days. Once each run has its cache directory (the next item), allow only the crash whose stack matches godot#111048 on Linux, where the engine prints one, and fail any other. Windows prints no stack, so it keeps the allowance. (Surveys of 12-10, `local/work/2026-12-10/agentic-practices/report.md` item 3.)
 - Each run of Godot that the test runners start gets a cache directory of its own: `LOCALAPPDATA` on Windows, `XDG_CACHE_HOME` on Linux (architecture §3: runs at the same time share no writable state). Now they share the editor's documentation cache (`%LOCALAPPDATA%\Godot\editor_doc_cache-4.7.res`). Another build, such as the official 4.7.2 of the benchmarks, may have written it. The next run then regenerates it and crashes as it exits (godot#111048, the form without extensions; `editor/doc/editor_help.cpp:3109, 3172`, `ed1daf0`). So the export test failed now and then (12-09). Agreed with the owner.
 
 - Migrate one or two popular open-source games with the migration tool as real-code tests. Keep `thirdparty/ring` as a real-code test.
