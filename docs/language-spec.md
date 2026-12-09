@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob d87dc05ee2005bd6f56e3247c0b3aa7e5db0226d. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob e3a22cb0474a5df9b66dfc70d0d470c80521634c. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -542,7 +542,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 
 ### 4.8 Static members
 
-- No static initialization runs inside the editor. When classes load (base class before derived class), each `static var` is initialized in declaration order without going through its setter, followed by the parameterless, void `static func _static_init()`, and then the inner classes in order.
+- When classes load (base class before derived class), each `static var` is initialized in declaration order without going through its setter, followed by the parameterless, void `static func _static_init()`, and then the inner classes in order. In the editor, initialization happens on first use instead (see "Running in the editor").
 - A `static var` is shared by its declaring class and subclasses, may have accessors and `@late`, and cannot be marked `@export` or `@onready`. Without an initializer or `@late` it takes a default value by the rules of member variables, and a type without one (such as a non-null object type) is a compile error. Classes with static variables stay loaded during the run, including those marked `@static_unload` for now.
 - Static variables and static methods are used by bare name in their class, in subclasses and in inner classes. Other classes write `Registry.count` and `Base.label()`. They can also be accessed through an instance or a value:
   - GDScript can read and write a `pub` static variable by name, through the class and through objects;
@@ -558,7 +558,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 
 - A static function has no `self`, and writing it is a compile error, as in GDScript. The class's static members and constants are reached by their bare names or through the class name.
 - Static initialization cannot `await`, and reading a static member of another class finishes initializing that class first. Directly reading a static variable declared later in the same class is a compile error. Accessing an uninitialized same-class static variable through a call is a program error. A cross-class static initialization cycle is a program error whose diagnostic lists the dependency chain.
-- In hot reload, adding, removing or changing a static member declaration requires running again. Changing only function bodies, initializers or `_static_init` keeps the current values of static variables, and static initialization is not rerun.
+- In hot reload in the game, adding, removing or changing a static member declaration requires running again. Changing only function bodies, initializers or `_static_init` keeps the current values of static variables, and static initialization is not rerun. For saving in the editor, see "Running in the editor".
 
 ## 5. Expressions and statements
 
@@ -823,7 +823,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - A program error aborts the whole call chain of this language and returns to the entry point where the engine called in:
   - the same chain includes calls to any method declared by a class of this language, regardless of receiver class or interface dispatch. When `f` has a function type, calling a function value of this language via `f.call(x)` / `f.callv(args)` belongs to the same chain (lambdas and method values, including after `bind()`);
   - only an engine entry point starts a new chain: signals, engine `Callable`s, engine virtual functions, and `call()` / `callv()` on a value of static type `Callable`;
-  - on the way out, held references are released and the error and call stack are recorded; in the editor it enters the debugger, while the game keeps running.
+  - on the way out, held references are released and the error and call stack are recorded; a game started from the editor enters the debugger, while the game keeps running. For code running in the editor, see "Running in the editor".
 - A debug build only adds diagnostic detail.
 - An engine entry point that needs a return value gets the default value of that return type after the abort.
 - Every case this document calls a "program error" is handled this way, including accessing a freed object, failed `unwrap`/`expect`, out-of-bounds indexes and integer division by 0. The same applies to reading an unassigned member before ready, failed entry checks, modifying a `Dictionary` key and awaiting a cancelled task.
@@ -1077,7 +1077,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - In the editor, static functions and instances created by `new()` run as usual, whether or not their class has `@tool`.
 - Reading or writing an `@export` member of a placeholder instance gives the value in the Inspector, and a value read is checked against the declared type. Calling a method of a placeholder instance or reading or writing its other members is a program error, whose diagnostic states that its script lacks `@tool` and so does not run in the editor.
 - A program error in the editor ends the call chain as "Program errors" describes. The error and its call stack go to the editor's output, and the editor keeps running without entering the debugger. Until the script is reloaded, the same error at the same place is recorded only once. `assert` is evaluated in the editor.
-- Static variables are initialized on first use, as in the game, whether or not their class has `@tool`. The whole editor process counts as one run, so switching or reopening scenes does not reset static variables.
+- Static variables are initialized on first use, in the same order and by the same rules as in the game, whether or not their class has `@tool`. The whole editor process counts as one run, so switching or reopening scenes does not reset static variables.
 - When a script is saved in the editor, "Hot reload" applies, where running again means reopening the scene:
   - when only function bodies change, the code is replaced directly and the state of instances stays as it is;
   - when members, signatures, constants or the class structure change, existing instances become placeholder instances, the Inspector edits their stored values as usual, and the editor lists the scenes to reopen. Instances created afterwards and reopened scenes use the new version. Suspended coroutines of the old instances are cancelled silently, as when their owner is freed, and calling a method value or lambda created earlier is a program error;
