@@ -496,9 +496,33 @@ String PetLanguage::_debug_get_stack_level_source(int32_t p_level) const {
 	return frame ? String(frame->image->source) : String();
 }
 
+// The members of the frame's instance, as they are.
+static void list_members(const StackFrame *p_frame, PackedStringArray &r_names, Array &r_values) {
+	const InstanceStorage *instance = frame_instance(p_frame);
+	if (!instance) {
+		return;
+	}
+	const ClassImage &image = *(p_frame->self_image ? p_frame->self_image : p_frame->image);
+	for (const bytecode::Member &member : image.module.members) {
+		r_names.push_back(to_godot(member.name));
+		r_values.push_back(shown(image.types[member.type], instance->members + member.offset));
+	}
+}
+
+// The editor's evaluator gives an expression the frame's locals and the
+// globals by name, and runs it on the frame's object, which reads any other
+// name through get(), so a pub member only (core/debugger/remote_debugger.cpp:
+// 549-620; ed1daf0). The debugger sees every member (spec §10.5): so the
+// locals asked for right after the frame's instance, as only the evaluator
+// asks, have the members after them. The stack's panel asks for the members
+// in between (:496-529), and no other caller asks for the instance.
+static thread_local int32_t evaluated_level = -1;
+
 Dictionary PetLanguage::_debug_get_stack_level_locals(int32_t p_level, int32_t p_max_subitems, int32_t p_max_depth) {
 	Dictionary result;
 	const StackFrame *frame = frame_at(p_level);
+	const bool evaluated = evaluated_level == p_level;
+	evaluated_level = -1;
 	if (!frame) {
 		return result;
 	}
@@ -513,25 +537,20 @@ Dictionary PetLanguage::_debug_get_stack_level_locals(int32_t p_level, int32_t p
 			values.push_back(shown(type, frame->frame + slot.offset));
 		}
 	}
+	if (evaluated) {
+		list_members(frame, names, values);
+	}
 	result["locals"] = names;
 	result["values"] = values;
 	return result;
 }
 
 Dictionary PetLanguage::_debug_get_stack_level_members(int32_t p_level, int32_t p_max_subitems, int32_t p_max_depth) {
-	Dictionary result;
-	const StackFrame *frame = frame_at(p_level);
-	const InstanceStorage *instance = frame_instance(frame);
-	if (!instance) {
-		return result;
-	}
+	evaluated_level = -1;
 	PackedStringArray names;
 	Array values;
-	const ClassImage &image = *(frame->self_image ? frame->self_image : frame->image);
-	for (const bytecode::Member &member : image.module.members) {
-		names.push_back(to_godot(member.name));
-		values.push_back(shown(image.types[member.type], instance->members + member.offset));
-	}
+	list_members(frame_at(p_level), names, values);
+	Dictionary result;
 	result["members"] = names;
 	result["values"] = values;
 	return result;
@@ -542,6 +561,7 @@ Dictionary PetLanguage::_debug_get_stack_level_members(int32_t p_level, int32_t 
 // as in GDScript's static functions (modules/gdscript/gdscript_editor.cpp:379-387).
 void *PetLanguage::_debug_get_stack_level_instance(int32_t p_level) {
 	const InstanceStorage *instance = frame_instance(frame_at(p_level));
+	evaluated_level = instance ? p_level : -1;
 	return instance ? instance->script_instance : nullptr;
 }
 
