@@ -27,9 +27,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - entry checks (arguments from the engine, results, members written by name) and `exactly_typed` still compare classes by path, as `ValueCheck` carries no class index. Right, but not linked;
     - a script without a name reads as its engine class in errors: "Array[Node] holds Node, not Node.";
   - temporaries: dead slots build no containers since `5443b7b3` (architecture §2.2, "死槽位"). Since `a8e6538a` a literal is one MAKE_CONTAINER, and GET_INDEX, CAST_OBJECT, NEW_OBJECT, literals and every declaration's value go straight into the local, without MOVE_VALUE and CLEAR (architecture §2.1, "就地写回与计数循环"). Net of the day's loops, 12-09 evening while another build ran: `temp_arrays` 119.7 ns per turn against 134.8 is done. `temp_dictionaries` 226.4 against 210.7 is still 7% slower, for a cause not profiled yet;
-  - `script_new` and `untyped_dict_reads`. Since `a8e6538a`, with the loop, 12-09 evening: `script_new` 906 against 422, `untyped_dict_reads` 49.1 against 25.9.
-    - `script_new` still spends about 168 ns making the engine object, then the godot-cpp binding, about 100 making the instance, 67 or more on the initializers through `vm::call`, and about 190 releasing the object it overwrites. Computing each class's initializer chain at load and allocating members with the storage take a new analysis at load, which waits for the owner.
-    - `untyped_dict_reads` reads straight into its local now. Where the rest goes was not profiled again.
+  - `untyped_dict_reads`, 49.1 against 25.9 with the loop since `a8e6538a` (12-09 evening). It reads straight into its local now. Where the rest goes was not profiled again.
 - `@tool` as spec §12.6 settles it, and the migration takes `@tool` files and their trees (architecture §6.6's exclusion goes).
   - Gather into one check the about ten branches on `Engine::is_editor_hint()` that mean no code runs in the editor.
   - `PetScript::set_image` swaps every instance's image without comparing declarations. A structural change must turn the instances into placeholders instead, or a changed layout corrupts memory.
@@ -237,6 +235,10 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 ## Performance
 
 Engine methods with a MethodBind, also the accessors of engine properties, are called through its ptrcall (architecture §2.2). Vararg methods and other languages' methods and properties still go by name with Variant arguments.
+
+- `script_new` is 906 ns per turn against GDScript's 422, with the loop, since `a8e6538a` (12-09 evening). The owner (12-09): left out of 0.5, as making objects seldom stands in a hot loop.
+  - It spends about 168 ns making the engine object, then the godot-cpp binding, about 100 making the instance, 67 or more on the initializers through `vm::call`, and about 190 releasing the object it overwrites.
+  - Computing each class's initializer chain at load and allocating members with the storage would take a new analysis at load.
 
 - Engine callbacks such as `_process(delta)`: no entry check of value-type arguments, whose types the engine guarantees.
 - A String constant is copied into a slot each time it is used, as `text == "hello"` in a loop. That is about 15 ns of the 16 by which `string_equals` is slower than GDScript, whose operators read a constant in place (`modules/gdscript/gdscript_compiler.cpp:490`, `ed1daf0`; profile of 12-09).
