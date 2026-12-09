@@ -11,7 +11,7 @@
 - Variant 先存类型，数据从第 8 字节起始，对象存为 ObjectID 与指针；
 - 各内置类型不超过字节码为其预留的大小，运行时在加载阶段校验这一点。
 
-**导出的游戏不含源码**（规范 §1.3）。`.gdextension` 按功能标签为编辑器和导出模板挑选对应的库（`gdextension_library_loader.cpp:82-96`）：编辑器库内置编译器，导出模板库只含运行时。
+**导出的游戏不含源码**（规范 §1.3）。`.gdextension` 按功能标签为编辑器和导出模板挑选对应的库（`core/extension/gdextension_library_loader.cpp:82-96`）：编辑器库内置编译器，导出模板库只含运行时。
 
 **寄存器按静态类型存放原生值**：GDScript 哪怕已知静态类型，寄存器仍是 Variant，运算和引擎调用都要绕行 Variant（`modules/gdscript/gdscript_vm.cpp:536, 848-862, 2273-2313`）。本语言省去这层装箱与分发开销，这是“明显快于 GDScript”（规范 §12.2）的主要来源。
 
@@ -73,7 +73,7 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
 - **revision 验证与单次快照**：每份结果记下验证时的工作区 revision，未变则直接沿用，与 salsa 的 verified_at 相同。revision 变化后才逐项重读输入比对；检查只经接口读取输入（§6.4）。一次分析（一次构建或校验）把项目当作不变快照：场景只列举一次，其他脚本只解析一次，项目问题只问一次。检查过的声明指向其他文件的语法树，仅在单次分析内共享，分析之间只保留结果，以免混用同一文件的两个版本。分析进行中禁止写入工作区，嵌套分析也不得另给项目，违规直接终止。
   - 一次分析读场景时载入的场景和资源留到分析结束（`ProjectApi::hold()`），它们的依赖留在引擎缓存中，各场景共用的文件只载入一次（`doc/classes/ResourceLoader.xml:168-173`）。分析之间编辑器什么都不持有，改动的文件下次照常重读。代价是一次分析期间的内存：tanks-of-freedom-ii 带素材最多多占约 176 MB，大半是模型。
   - 场景列表只含外部资源中有本语言脚本或场景的场景和资源文件（`SceneIndex::may_hold()`），引擎不载入文件就能列出外部资源。其余文件存不下检查所读的东西，因为节点和资源上的脚本、所实例化和所存的场景都是外部资源。它们只在按路径问到时载入，如脚本 `preload` 的场景的根。工作区另列有未保存改动的场景。
-  - 有的文件载入极慢。Freedom-Hunter 有一个无人引用的 Godot 3 场景，引擎载入它时为 MultiMesh 的 10 万个实例各报一次错（`scene/resources/multimesh.cpp:297`，`ed1daf0`）。不开编辑器载入它要 7 分钟，迁移中要 33 分钟。
+  - 有的文件载入极慢。Freedom-Hunter 有一个无人引用的 Godot 3 场景，引擎载入它时为 MultiMesh 的 10 万个实例各报一次错（`scene/resources/multimesh.cpp:297`）。不开编辑器载入它要 7 分钟，迁移中要 33 分钟。
 - **双视图缓存与扩展变更**：读磁盘的分析（构建与磁盘视图会话）与其他分析分开缓存结果（§6.5）。两视图中有文件不同时，交替请求不会互相挤掉缓存，也不会反复重检。LSP 会话读自己所见的项目，即自身视图叠上打开的文档（§2.4，`Analysis::View`）。会话文本与视图不同时，沿用视图结果并按读取记录重新核对。引擎类只在扩展加载、卸载或重载时变化，此时清空全部缓存（`core/extension/gdextension_manager.cpp:483-485`）。
 - **场景检查缓存**：场景检查（§6.4）沿用同一套缓存，输入包括场景、节点脚本全文、其他脚本声明和项目回答。它的错误可能落在这些脚本的任一行（记在 `Diagnostic::file` 中），按全文比对可让行号随脚本同步更新。
   - 对节点和所实例化场景根上的脚本，只检查声明再核验场景如何放置它们，基类也一并检查（如基类的 `@parent` 要求）。一次分析检查多个场景时（`Analysis::check_scenes()`），每个脚本只解析和检查声明一次（`SceneChecks`），再逐个放置它的场景核验，各场景的读取记录仍分开记下。核验只读场景，不改声明，所以结果与逐个场景从头检查相同。场景按引擎构建后的节点视图（含各路径所在位置和场景所命名成员所在的节点）也每次分析只建一次，供各检查共用。视图不含节点存的值，所以从场景建的视图与从结构建的视图相同，与先由哪个检查建起无关。
@@ -153,18 +153,18 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
     - 保持 GDScript 中的含义；
     - 检查器报出错误后，按已经应用了修复继续检查。
   - 自动种类包括：
-    - 真值改写、`float` 实参和 `is_instance_valid`。setter 和 getter 判断 `@onready` 成员时先判 `is_node_ready()`：它们可能在就绪前运行，这时 GDScript 读到 null，本语言则报程序错误（规范 §6.5）。`is_node_ready()` 在 `_ready` 之前变真，GDScript 在 `_ready` 开头初始化这些成员（`scene/main/node.cpp:279, 334-336, 3555-3557`，`modules/gdscript/gdscript.cpp:1950-1952`，`ed1daf0`）；
+    - 真值改写、`float` 实参和 `is_instance_valid`。setter 和 getter 判断 `@onready` 成员时先判 `is_node_ready()`：它们可能在就绪前运行，这时 GDScript 读到 null，本语言则报程序错误（规范 §6.5）。`is_node_ready()` 在 `_ready` 之前变真，GDScript 在 `_ready` 开头初始化这些成员（`scene/main/node.cpp:279, 334-336, 3555-3557`，`modules/gdscript/gdscript.cpp:1950-1952`）；
     - 两层 Option 当作 GDScript 的 null（如与 null 比较和传给 `Variant`）；
     - `.detach()`，以及字面量名字改用方法或信号本身；
     - 从根到 autoload 的字面量路径改用它的名字（§6.6）；
-    - packed 数组位置上不是字面量的 `Array` 套上该类型构造（如 `PackedVector2Array(points)`），GDScript 也接受它并逐个元素转换（`core/variant/variant.cpp:814-819, 2076-2084, 2185-2191`，`core/variant/variant_construct.h:637-655`，`ed1daf0`）。字面量在这里本就是该 packed 数组（规范 §3.13），无需修复；
+    - packed 数组位置上不是字面量的 `Array` 套上该类型构造（如 `PackedVector2Array(points)`），GDScript 也接受它并逐个元素转换（`core/variant/variant.cpp:814-819, 2076-2084, 2185-2191`，`core/variant/variant_construct.h:637-655`）。字面量在这里本就是该 packed 数组（规范 §3.13），无需修复；
     - 多参信号结果的字面量下标改为它所指的字段，`Array` 位置上的结果套上 `Array(r)`，写作 `Array` 的局部变量去掉类型而取得字段（§6.6）。检查器按去掉类型后的局部变量继续检查；
-    - 位置期望的正是 `as` 所转的容器类型时，去掉字面量上的 `as`。字面量本就取位置的类型，GDScript 也把它定为所转类型（`modules/gdscript/gdscript_analyzer.cpp:3808-3815`，`ed1daf0`）；
-    - 期望 enum 处的 `int` 套上 `E(x)`。引擎的 enum 开放，转换不查范围；本语言的 enum 只在 `int` 是它某个值的常量时提供（规范 §3.7）。GDScript 照收 `int`（`modules/gdscript/gdscript_analyzer.cpp:6397-6400`，`ed1daf0`），两种都与它同值；
-    - 静态代码中裸写的 `new()` 前补上类名，内部类补它自己的名字（deck_builder_tutorial 的 `scenes/modifier_handler/modifier_value.gd:13`）。GDScript 在运行它的脚本上调用裸写的 `new()`，静态代码经类调用时即是本类（`modules/gdscript/gdscript_compiler.cpp:654-661`，`modules/gdscript/gdscript_vm.cpp:656-666`，`modules/gdscript/gdscript.cpp:928-947`，`ed1daf0`）。经子类实例调用静态函数时 GDScript 取实例的脚本，它对这种调用给出警告（`modules/gdscript/gdscript_analyzer.cpp:3699-3703`）。方法中裸写的 `new()` 取 `self` 的脚本，可能是子类，因此不提供；无 `class_name` 的文件类没有名字可写，同样不提供；
+    - 位置期望的正是 `as` 所转的容器类型时，去掉字面量上的 `as`。字面量本就取位置的类型，GDScript 也把它定为所转类型（`modules/gdscript/gdscript_analyzer.cpp:3808-3815`）；
+    - 期望 enum 处的 `int` 套上 `E(x)`。引擎的 enum 开放，转换不查范围；本语言的 enum 只在 `int` 是它某个值的常量时提供（规范 §3.7）。GDScript 照收 `int`（`modules/gdscript/gdscript_analyzer.cpp:6397-6400`），两种都与它同值；
+    - 静态代码中裸写的 `new()` 前补上类名，内部类补它自己的名字（deck_builder_tutorial 的 `scenes/modifier_handler/modifier_value.gd:13`）。GDScript 在运行它的脚本上调用裸写的 `new()`，静态代码经类调用时即是本类（`modules/gdscript/gdscript_compiler.cpp:654-661`，`modules/gdscript/gdscript_vm.cpp:656-666`，`modules/gdscript/gdscript.cpp:928-947`）。经子类实例调用静态函数时 GDScript 取实例的脚本，它对这种调用给出警告（`modules/gdscript/gdscript_analyzer.cpp:3699-3703`）。方法中裸写的 `new()` 取 `self` 的脚本，可能是子类，因此不提供；无 `class_name` 的文件类没有名字可写，同样不提供；
     - 补上 `pub`（若声明会因此露出不带 `pub` 的类型，则不提供）。
   - 其余种类（如 `.unwrap()`、改为 `T?`、补上 `async`、`await`、null 模式、写 `as`、检查所转值的 `E(x)`、无类型容器和 `@owner(T)`）只作备选；自动修复排在首位且无需输入。
-  - `int` 位置上的 `float` 套上 `int(x)` 也只作备选，因为本语言写的代码在这里更常是该把变量写成 `float`。GDScript 在它写了类型（含 `:=`）的位置向零取整转换并给出警告（`modules/gdscript/gdscript_analyzer.cpp:3062-3064, 6370-6374`，`modules/gdscript/gdscript_byte_codegen.cpp:934-939, 992-997`，`modules/gdscript/gdscript_vm.cpp:1433-1438`，`core/variant/variant_construct.cpp:69`，`ed1daf0`），迁移因此直接应用它（§6.6）。检查器同样按已经套上继续检查。复合赋值不提供：GDScript 转换的是运算结果（`modules/gdscript/gdscript_compiler.cpp:1346-1381`）。以值定型、没写 `:=` 的变量也不提供，它在 GDScript 中是 `Variant`，照存 `float`。
+  - `int` 位置上的 `float` 套上 `int(x)` 也只作备选，因为本语言写的代码在这里更常是该把变量写成 `float`。GDScript 在它写了类型（含 `:=`）的位置向零取整转换并给出警告（`modules/gdscript/gdscript_analyzer.cpp:3062-3064, 6370-6374`，`modules/gdscript/gdscript_byte_codegen.cpp:934-939, 992-997`，`modules/gdscript/gdscript_vm.cpp:1433-1438`，`core/variant/variant_construct.cpp:69`），迁移因此直接应用它（§6.6）。检查器同样按已经套上继续检查。复合赋值不提供：GDScript 转换的是运算结果（`modules/gdscript/gdscript_compiler.cpp:1346-1381`）。以值定型、没写 `:=` 的变量也不提供，它在 GDScript 中是 `Variant`，照存 `float`。
   - 一键修复（`compiler::fix_all()`）只应用本脚本中的一种自动修复，像迁移一样逐轮重检，直到一轮没有可应用的修复。一轮中同种修复区间重叠或起点相同时跳过后者，留给下一轮，所以嵌在另一修复里的同种修复也会应用；两个错误给出的同一修复只应用一次。文件中有两处以上不同的该种修复时才列出这一项。跨种类批量修复属于迁移工具（§6.6）。
   - 改写会给操作数加括号（名字、成员、调用、下标、字面量和已在括号中的除外）。检查器在原树上暂时改写并重检来判断改写能否通过（如加上 `.unwrap()` 后成员能否找到），通不过就不提供。这次检查的报错、引用和警告随即撤回，补全时不做这种验证。
   - 修复也可编辑其他脚本（如给另一文件的声明补上 `pub` 或给被覆盖方法补上 `async`），这处编辑带上目标脚本的 `res://` 路径，原文从关键字取到名字。
@@ -176,8 +176,8 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
 
 运行时按静态类型在槽位中存放原生值：int 与 float 各占 8 字节，引擎内置值类型就地存放并按引擎规则复制和析构。String、Array、Dictionary 直接使用引擎类型，Option 采用带判别字段的布局。
 
-- **packed 数组**：槽位存一个该类型的引擎 Variant，它是各处共享的持有者（规范 §3.8）。复制槽位即复制 Variant，与 GDScript 一样共享同一个 `PackedArrayRef`（`core/variant/variant.cpp:1241-1246`，`ed1daf0`）。默认值是装着空数组的 Variant，与 Array 一样要分配。
-  - 交给引擎函数时，经扩展接口 `variant_get_ptr_internal_getter` 取出 Variant 里的数组。该接口 4.4 起提供（`core/extension/gdextension_interface.cpp:792-811`，`ed1daf0`）。
+- **packed 数组**：槽位存一个该类型的引擎 Variant，它是各处共享的持有者（规范 §3.8）。复制槽位即复制 Variant，与 GDScript 一样共享同一个 `PackedArrayRef`（`core/variant/variant.cpp:1241-1246`）。默认值是装着空数组的 Variant，与 Array 一样要分配。
+  - 交给引擎函数时，经扩展接口 `variant_get_ptr_internal_getter` 取出 Variant 里的数组。该接口 4.4 起提供（`core/extension/gdextension_interface.cpp:792-811`）。
   - 引擎交回的 packed 数组先写进引擎布局，再包进新的 Variant，所以总是新数组。
   - packed 数组不能设为只读。从常量、Dictionary 的键和只读容器读出时，换一个新的持有者，里面是写时复制的副本，不逐个复制元素。
 
@@ -186,7 +186,7 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
   - `Result[T, E]` 是名为 `Result` 的带载荷 enum，分支为 `Ok(value: T)` 和 `Err(error: E)`。类型键含字段类型，不同的 T、E 是不同的类型。它的方法和后缀 `?` 编译为按序号跳转，`unwrap` 和 `expect` 另用一条指令，失败时报出错误值。
 - **`T.try_from(v)` 与引擎 `try_`**：`T.try_from(v)` 对应单条指令，与 struct 字段共用解码函数，两者规则由构造保持一致。解码失败时，`Err` 中的 `ConversionError` 记下入口检查报错；`ConversionError` 由编译器声明，没有脚本，字节码中名为 `::ConversionError`。引擎 API 的 `try_` 版本在每个调用处展开：先调原方法，再调读取错误的 getter（规范 §10.3）。作为值时，检查器将其改写成调用它的 lambda（如 `func(path, flags): return FileAccess.try_open(path, flags)`），降级与运行时无需新路径。
 - **多参信号的结果**：`await` 多参信号得到编译器声明的 struct（规范 §9.6），没有脚本，按参数的名字和类型命名，如 `await Signal(result: int, body: PackedByteArray)`。参数名字和类型都相同的信号共用这一类型，`Task.of(信号)` 的结果也是它。
-  - 字节码中它名为 `::await Signal(...)`，运行时据此把它编码为按参数顺序的 Array，也从这样的 Array 解码。信号恢复 `await` 时交来的正是这个 Array，GDScript 的 `await` 也给出它（`modules/gdscript/gdscript_function.cpp:256-274`，`ed1daf0`）。
+  - 字节码中它名为 `::await Signal(...)`，运行时据此把它编码为按参数顺序的 Array，也从这样的 Array 解码。信号恢复 `await` 时交来的正是这个 Array，GDScript 的 `await` 也给出它（`modules/gdscript/gdscript_function.cpp:256-274`）。
   - 字段没有默认值，因为非空对象参数本就没有默认值，所以 `resize()` 等需要默认值的操作不接受它。
 - **必须赋值的成员标记**：必须赋值的成员（规范 §6.2）和 `@late` 的成员与静态变量（§6.3）在槽位后紧跟 8 字节标记，赋值后非零。本语言写入后跟一条置位指令（静态变量由读写指令自己置位），引擎经 `set` 写入时由运行时置位，读取前检查该标记。引擎写入 null 时，未赋值的 `@late` 成员保持未赋值，与场景未存值相同。这套标记对所有类型一致，因为 struct 和带载荷 enum 没有可表示"未赋值"的值。节点就绪时，运行时检查本类必须赋值的成员（规范 §6.4），`@late` 成员只在读取时检查。
 
@@ -195,7 +195,7 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
 元素是本语言独有类型的容器（规范 §3.8）及其嵌套容器存为引擎容器，元素装入不可变盒子。盒子是用本库 token 创建的不可调用自定义 Callable，数据是元素的类型和值（`core/extension/gdextension_interface.cpp:1617-1631`）。
 
 - **语义对齐与操作分工**：引擎经盒子的 equal 回调比较 Callable，`has`、`find`、`erase`、容器 `==` 和 Dictionary 查找都经 `hash_compare` 走到这里（`core/variant/callable.cpp:265-288`，`core/variant/variant.cpp:3351-3355`）。这些操作与只移动元素的操作由此按本语言语义进行。
-  - Callable 哈希在创建时只算一次（`gdextension_interface.cpp:221-227`），只有键的盒子在创建时哈希内容。键内容只读（规范 §3.8）；引擎类型值用引擎哈希，将所有 NaN 与正负零各视为相等（`core/templates/hashfuncs.cpp:39-64`）。
+  - Callable 哈希在创建时只算一次（`core/extension/gdextension_interface.cpp:221-227`），只有键的盒子在创建时哈希内容。键内容只读（规范 §3.8）；引擎类型值用引擎哈希，将所有 NaN 与正负零各视为相等（`core/templates/hashfuncs.cpp:39-64`）。
   - 引擎运算表不比较 Callable 大小（`core/variant/variant_op.cpp:731-791`），`sort`、`bsearch`、`min`、`max`、容器 `<` 以及 `hash`、`has_all` 和深复制改由运行时经盒子完成。
   - `resize` 后由编译器生成代码把新元素设为默认值，因为只有编译器知道 struct 字段的默认值。
   - 插入的键是逐层只读副本，交出的键就地设为只读。虚拟机修改容器前检查 `is_read_only()`，避免引擎只报错或写进临时值（`core/variant/array.cpp:104-108, 518`）。
@@ -206,40 +206,40 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
   - 本线程运行着本语言函数时，停下的遍历留下标记，后续遍历立即结束；其他程序错误结束调用链时一并清掉标记。
   - 可能遍历的指令在辅助函数中取走标记，并在该语句报程序错误（规范 §3.6）。把检查放进分派循环会让不遍历的基准也慢 5–10%。
   - 引擎运算符指令在循环内直接调引擎，无法遍历盒子，容器 `==` 由此改用 struct 的比较指令。
-  - 本线程没有本语言函数时，遍历由引擎发起，停下时报引擎错误并给出引擎在同一深度给出的结果（`core/variant/array.cpp:149-153`，`ed1daf0`）。调试器显示变量时同样停下，不算程序错误。
+  - 本线程没有本语言函数时，遍历由引擎发起，停下时报引擎错误并给出引擎在同一深度给出的结果（`core/variant/array.cpp:149-153`）。调试器显示变量时同样停下，不算程序错误。
 
 #### 对象生命周期与调试追踪
 
 非 RefCounted 对象存为 ObjectID 和指针，访问时检查存活（规范 §3.3）；RefCounted 持强引用。实例成员由实例和其上运行的调用共同持有。方法运行中实例若被删除（`free()`、`set_script`），成员只标记为已释放，此后访问成员或 self 是程序错误。
 
-- **建实例**：`new()` 建好宿主后经扩展接口 `object_set_script_instance` 直接挂实例，再跑初始化式，与 GDScript 的 `new()` 一样不经 `Object::set_script()`（`modules/gdscript/gdscript.cpp:157-194, 229-241`，`core/extension/gdextension_interface.cpp:1601-1608`，`ed1daf0`）。编辑器中，或镜像不是该脚本的、只有声明、抽象、宿主类不符时，仍调用 `set_script()`，由引擎报错。
+- **建实例**：`new()` 建好宿主后经扩展接口 `object_set_script_instance` 直接挂实例，再跑初始化式，与 GDScript 的 `new()` 一样不经 `Object::set_script()`（`modules/gdscript/gdscript.cpp:157-194, 229-241`，`core/extension/gdextension_interface.cpp:1601-1608`）。编辑器中，或镜像不是该脚本的、只有声明、抽象、宿主类不符时，仍调用 `set_script()`，由引擎报错。
   - 场景和外部 `set_script()` 经引擎回调 `_instance_create`，也先挂实例再跑初始化式，引擎随后赋的是同一个指针（`core/object/object.cpp:987`）。
-  - 初始化失败时，`new()` 先去掉对象的脚本实例，非 RefCounted 的再销毁，与 GDScript 相同（`gdscript.cpp:176-203, 241-246`）。
+  - 初始化失败时，`new()` 先去掉对象的脚本实例，非 RefCounted 的再销毁，与 GDScript 相同（`modules/gdscript/gdscript.cpp:176-203, 241-246`）。
   - 4.4 没有这个接口，`new()` 经 `set_script()` 挂脚本，失败时以 `set_script(null)` 卸下，见[引擎事实](engine-facts.md)和 §6.3。
 
 - **RefCounted 的 `PREDELETE` 保护**：`PREDELETE` 期间引用计数已归零，由它构造的 Variant 为 null（规范 §6.6）。调用自身引擎方法和属性时，接收者直接取实例指针，不经 self 的 Variant。此时把 self 当作值使用或用 lambda 捕获 self 都是程序错误；`PREDELETE` 分支中的写法在编译期被拒绝，辅助函数中的在运行时发现。
 - **debug 释放位置环**：debug 构建记下释放时本线程正在执行的本语言语句（规范 §3.3），来源有三种：本语言实例的 `PREDELETE`、本语言调用的 `free()` 以及 `queue_free()`。
   - 位置存入本线程 4096 项的环形缓冲，记录时不分配内存也不等待。各线程的环登记在一张表中，线程结束后环仍保留给下一个新线程使用。
   - 报对象已释放的程序错误时，按 ObjectID 在每个环中从新到旧查找。查找逐个锁住环，记录遇到锁时跳过本次。更早的释放不再有位置，与 AddressSanitizer 的隔离区相同。
-- **debug 泄漏追踪**：debug 构建同时记下创建位置，退出时列出泄漏（规范 §6.7）。本语言实例在自身存储中记下创建语句，退出时列出全部存活实例（引擎或其他语言创建的实例无位置，按类列出）。本语言 `new()` 创建的引擎对象记入本线程表，表长翻倍时删去已释放对象。位置指向类镜像的路径和函数名，镜像首次记录时复制并保留到退出。清单在扩展的 CORE 级反初始化时打印，此前场景树和各服务器已释放所持对象（`main/main.cpp:5259, 5295-5391`，`ed1daf0`）。
+- **debug 泄漏追踪**：debug 构建同时记下创建位置，退出时列出泄漏（规范 §6.7）。本语言实例在自身存储中记下创建语句，退出时列出全部存活实例（引擎或其他语言创建的实例无位置，按类列出）。本语言 `new()` 创建的引擎对象记入本线程表，表长翻倍时删去已释放对象。位置指向类镜像的路径和函数名，镜像首次记录时复制并保留到退出。清单在扩展的 CORE 级反初始化时打印，此前场景树和各服务器已释放所持对象（`main/main.cpp:5259, 5295-5391`）。
 
 #### 常量表、静态变量与热重载状态
 
 每种类型有类型描述，提供复制、移动、析构和与 Variant 的转换（§10.1）。编译器为每个栈帧生成槽位类型表，供析构、协程搬移栈帧和调试器使用。
 
 - **死槽位**：Array、Dictionary 和 packed 数组的默认值要在堆上新建，帧里的这些槽位（含 struct 字段和 `T?` 里的）因此不建默认值：进入帧时只清零，`CLEAR` 析构后也清零。全为零字节的槽位是死的，不持有容器。其他类型的默认值就地构造，不在堆上，照旧构造。
-  - 编译器本来就在声明处写局部变量，帧的默认值只是占位：`Array[int]` 槽位进入帧时放的是无类型的空 Array。GDScript 在语句结束时为能含对象的临时值新建空容器（`modules/gdscript/gdscript_byte_codegen.cpp:1911-1948`，`ed1daf0`），这一处本语言省掉了。
+  - 编译器本来就在声明处写局部变量，帧的默认值只是占位：`Array[int]` 槽位进入帧时放的是无类型的空 Array。GDScript 在语句结束时为能含对象的临时值新建空容器（`modules/gdscript/gdscript_byte_codegen.cpp:1911-1948`），这一处本语言省掉了。
   - 调用省略的参数在绑定实参时就构造默认值，被调函数再在它上面计算默认参数，因为 verifier 把参数都算作入口时已写。
-  - 引擎能处理死值的析构和写入：析构全零的 Array 什么也不做（`core/variant/array.cpp:74-77`）。往全零的 Array 或 Dictionary 赋值都正常（`array.cpp:56-73`，`core/variant/dictionary.cpp:287-300`），引擎经 ptrcall 写结果也是赋值（`core/variant/method_ptrcall.h:47-48, 69-70`）。析构全零的 Dictionary 会打印错误（`dictionary.cpp:351-352, 779-781`），所以析构前先判空。godot-cpp 的赋值先经引擎析构旧值（生成的 `Dictionary::operator=`），往可能死的 Dictionary 槽位写入因此不用它。
-  - 死值不能读：复制它时引擎报错（`array.cpp:59`），调用它的方法会崩溃。所以 verifier 按字节码做写前不读的数据流：在每条路径上，这些槽位被读之前必须已经写过，`CLEAR` 之后又回到未写，汇合处取交集。读写按 emit schema 区分：`D`、`d` 是写，其余操作数、位置、基底和实参是读，`SET_INDEX` 的基底是位置，也是读。跳转边上不算写，因为 ITERATE 越过末尾跳出时不写 dst。证明不了的字节码不能加载。
+  - 引擎能处理死值的析构和写入：析构全零的 Array 什么也不做（`core/variant/array.cpp:74-77`）。往全零的 Array 或 Dictionary 赋值都正常（`core/variant/array.cpp:56-73`，`core/variant/dictionary.cpp:287-300`），引擎经 ptrcall 写结果也是赋值（`core/variant/method_ptrcall.h:47-48, 69-70`）。析构全零的 Dictionary 会打印错误（`core/variant/dictionary.cpp:351-352, 779-781`），所以析构前先判空。godot-cpp 的赋值先经引擎析构旧值（生成的 `Dictionary::operator=`），往可能死的 Dictionary 槽位写入因此不用它。
+  - 死值不能读：复制它时引擎报错（`core/variant/array.cpp:59`），调用它的方法会崩溃。所以 verifier 按字节码做写前不读的数据流：在每条路径上，这些槽位被读之前必须已经写过，`CLEAR` 之后又回到未写，汇合处取交集。读写按 emit schema 区分：`D`、`d` 是写，其余操作数、位置、基底和实参是读，`SET_INDEX` 的基底是位置，也是读。跳转边上不算写，因为 ITERATE 越过末尾跳出时不写 dst。证明不了的字节码不能加载。
   - 调试器列出函数的具名槽位（`_debug_get_stack_level_locals`，`src/adapter/pet_language.cpp`），死的不列。
 
 - **常量表与 `preload`**：编译器知道的条目在类加载时直接写入常量表，包括标量、字符串、None、带载荷 enum 的分支和内置类型常量。引擎计算的条目由模块的常量函数 `@constants` 在类加载时算出一次。它用函数体同样的指令计算，再由 `INIT_CONSTANT` 写入条目并逐层设为只读，此后每次读到同一个容器。函数体中的 int、float 和 bool 常量作为栈帧预设值随清零一并写入，读取无需指令。引擎算出的值（如 `Vector2(1, 2)`、`sin(1.0)`）存为原生布局，读常量表原样复制。容器字面量则每次求值新建。packed 数组字面量（规范 §3.13）逐个 `append()` 建成，作常量时也一样。
-  - Array 和 Dictionary 字面量在所有元素求值之后由一条 `MAKE_CONTAINER` 建成，与 GDScript 相同（`modules/gdscript/gdscript_vm.cpp:1792-1831, 1845-1895`，`ed1daf0`）。它按类型表设好类型，一次分配，逐个转换并检查元素，最后才写入目标，所以目标可以是某个元素。
+  - Array 和 Dictionary 字面量在所有元素求值之后由一条 `MAKE_CONTAINER` 建成，与 GDScript 相同（`modules/gdscript/gdscript_vm.cpp:1792-1831, 1845-1895`）。它按类型表设好类型，一次分配，逐个转换并检查元素，最后才写入目标，所以目标可以是某个元素。
   - 新键照 `SET_INDEX` 插入为逐层只读副本，副本在全部元素求值后才复制。
   - 每个 `preload`（含函数体中的）都是常量表条目，由 `@constants` 经 `LOAD_RESOURCE` 加载。资源随类加载，与 GDScript 在编译脚本时加载一致，使用处不再加载。构建后文件改了类型时，程序错误报在常量所在行，类加载失败。
   - 经全局类名指称的其他语言的类（规范 §11.1）不进常量表，在用到处经 `LOAD_RESOURCE` 加载其脚本。类镜像按路径留下载入的资源，所以每次得到同一个脚本，它也不是加载环的边。
-  - 常量函数运行时调试器不单步，因为 GDScript 编译时就存下常量的值，不运行它的行（`modules/gdscript/gdscript_compiler.cpp:2919-2924`，`ed1daf0`）。
+  - 常量函数运行时调试器不单步，因为 GDScript 编译时就存下常量的值，不运行它的行（`modules/gdscript/gdscript_compiler.cpp:2919-2924`）。
   - 只当类型用的脚本常量（规范 §2.1）例外：它另占一个条目，没有代码读写它，类加载时也不求值。本文件任一表达式以名字、成员或调用读到这个名字就算值用，被同名声明遮住的也算（`names_read()`，`src/compiler/ast.h`）。局部常量照常加载。
   - 热重载按值和计算式的哈希比较条目，不看它是否只当类型用，所以函数体里加一处值用只是函数体改动（规范 §12.4）。新镜像加载时求值，脚本随之加载。
   - `preload` 不能成环，否则类会等待正在加载自身的文件（规范 §7.6）。GDScript 经引擎内部接口取得加载中的资源，GDExtension 没有该接口。
@@ -268,7 +268,7 @@ async 函数像同步调用一样在帧栈上运行，首次挂起时才把栈�
   - 未结束任务按所属对象成表，释放对象时只遍历自身任务；每帧回调只检查所等对象已释放的任务。
 - **组合与定时任务**：`Task.of` 和 `Task.delay` 不运行函数，只等单个信号（§9.5），等待、取消和释放监听与其他协程共用。信号源释放同样延后到每帧回调判定再取消；`Task.delay` 复用 `SceneTree.create_timer` 的 `timeout`，暂停和时间缩放按引擎默认值。
   - `t.settled()`、`Task.any` 和 `Task.all` 也不运行函数，只等目标任务结束（§9.2、§9.5）。它拥有为它启动的任务并在自己结束时取消，对已有任务只停止等待；所等任务因所属对象释放取消时，同样推迟到每帧回调判定。`Settled` 与 `Result` 同为无脚本带载荷 enum，`CancelReason` 为无脚本 enum。
-- **等待 GDScript 协程**：等待 `GDScriptFunctionState` 时，运行时持有第一个状态直到 `completed` 发出，并监听接收者或 Callable 目标的释放与 `script_changed`（§9.8）。协程再次挂起后，内层状态只按 ObjectID 记住第一个状态，而后者已离开待处理列表（`modules/gdscript/gdscript_vm.cpp:2634-2639`，`modules/gdscript/gdscript_function.cpp:329-330`）。另外，实例析构时引擎不发 `completed`（`modules/gdscript/gdscript.cpp:2069-2079`，`gdscript_function.cpp:343-362`），状态也不暴露所属实例（`gdscript_function.cpp:288-307, 337, 364-370`，`modules/gdscript/register_types.cpp:140`，`object.cpp:995`）。
+- **等待 GDScript 协程**：等待 `GDScriptFunctionState` 时，运行时持有第一个状态直到 `completed` 发出，并监听接收者或 Callable 目标的释放与 `script_changed`（§9.8）。协程再次挂起后，内层状态只按 ObjectID 记住第一个状态，而后者已离开待处理列表（`modules/gdscript/gdscript_vm.cpp:2634-2639`，`modules/gdscript/gdscript_function.cpp:329-330`）。另外，实例析构时引擎不发 `completed`（`modules/gdscript/gdscript.cpp:2069-2079`，`modules/gdscript/gdscript_function.cpp:343-362`），状态也不暴露所属实例（`modules/gdscript/gdscript_function.cpp:288-307, 337, 364-370`，`modules/gdscript/register_types.cpp:140`，`core/object/object.cpp:995`）。
 
 #### 调用分派、引擎边界与迭代路径
 
@@ -279,7 +279,7 @@ async 函数像同步调用一样在帧栈上运行，首次挂起时才把栈�
   - 其他实例成员同样不经引擎读写：虚拟机经链接找到成员、核对类型后直接读写槽位，有访问器的成员经 `CALL_METHOD` 调用访问器。非 `pub` 成员由此按规范 §4.2 访问，装箱容器也不必经反射暴露（§10.5）。
 - **跨类名字的链接**（0.5 的字节码地基，见 `BACKLOG.md`）：下面各项每个名字只链接一次，此后只做整数和指针比较。不再每次按名字或路径查找，也不再经 ResourceLoader 取得其他类的脚本。入口检查仍按路径比较类（见 `BACKLOG.md`）。
   - **代**：全局原子计数。已加载的脚本换上新镜像（热重载、编辑器重载）之后加一，退出时清理脚本之前也加一，此后的使用不再读放开的镜像。登记 autoload 时，以及编辑器加载、卸载或重载扩展时，也加一，因为单例和 autoload 的链接持有对象。链接记下当时的代，代变了就按名重新查找，检查和报错与现在相同。加载新脚本不加一，它不会使已有链接失效；卸载不用加，因为链接持有脚本。
-  - **类引用**：镜像第一次用到另一个类时取得它的脚本，持有到镜像释放。GDScript 也把引用的全局类存为常量（`modules/gdscript/gdscript_compiler.cpp:436-466`，`ed1daf0`）。所以链接期间脚本不会卸载，热重载也在同一个脚本对象上换镜像。被换下的镜像若被链接过，就留到脚本释放，代未变时读到的镜像指针因此总是有效，读取时不增减引用计数。互相引用的脚本像含静态变量的脚本一样，退出时才放开，用到自己文件中其他类的脚本也是这样。
+  - **类引用**：镜像第一次用到另一个类时取得它的脚本，持有到镜像释放。GDScript 也把引用的全局类存为常量（`modules/gdscript/gdscript_compiler.cpp:436-466`）。所以链接期间脚本不会卸载，热重载也在同一个脚本对象上换镜像。被换下的镜像若被链接过，就留到脚本释放，代未变时读到的镜像指针因此总是有效，读取时不增减引用计数。互相引用的脚本像含静态变量的脚本一样，退出时才放开，用到自己文件中其他类的脚本也是这样。
   - **链接记录**：按名字和接收者的静态类分项，同一个类同一个名字的各调用点共用一项：成员和方法调用的表项带上接收者的静态类（`receiver`）。
     - 成员和方法的链接是一个 64 位原子字，存代和下标。它只是猜测，每次使用都核对，所以直接覆盖，没有旧记录要回收。只在代变了时才覆盖，接口的各实现者交替出现时不会反复改写。
     - 类的链接是不可变记录，存代、镜像指针和脚本，换新时整体原子替换。旧记录随镜像释放；只有开发中重载之后才会重新链接，旧记录的数量有上限。
@@ -290,7 +290,7 @@ async 函数像同步调用一样在帧栈上运行，首次挂起时才把栈�
     - 其他类的静态方法、静态变量、`Class.new()` 和 `GET_SCRIPT`：经类引用取脚本和它的当前镜像。静态方法链接函数下标；静态变量按名字链接，不再只按下标和类型匹配（§6.1）。
     - `is`、`as` 和元素检查：比较脚本对象，不比较路径字符串。本语言类的镜像带各层祖先的镜像（`lineage`），对象是本语言实例时，比较它的镜像在该类深度处的脚本；其他对象沿 base 链比较脚本指针。GDScript 内部类的脚本路径为空，现在与没有脚本区分开。
       - 类判断不加载脚本，因为只当类型用的 `preload` 不加载（规范 §2.1）。所以它只链接已加载的脚本（加载登记中的，或引擎缓存里的），这是“类引用”的例外。链接之前，按路径在对象的各层类中找，不调用引擎。
-    - 引擎单例：首次使用时取得，此后不再查找。GDScript 在编译时就把单例存为常量（`gdscript_compiler.cpp:429-431`）。
+    - 引擎单例：首次使用时取得，此后不再查找。GDScript 在编译时就把单例存为常量（`modules/gdscript/gdscript_compiler.cpp:429-431`）。
     - autoload：引擎启动时把每个 autoload 节点登记给各脚本语言（`main/main.cpp:4555-4557`），本语言记下它们，按名链接到登记的节点（规范 §7.3）。
 - **位置操作数与指令效果表**：`opcodes.h` 为每条指令记下它可能有的效果。效果有五种：运行脚本代码（含释放 dst 以外的对象，会运行它的析构通知）、只因覆盖 dst 而释放、报程序错误、挂起，以及写入在报错前已可见。效果依操作数而定的指令记保守的一份，由虚拟机按操作数细分。
   - 内置方法和构造是否运行脚本代码，由 `runs_code()`（`src/bytecode/module.h`）判定。Array、Dictionary、Callable、Signal 和 PackedByteArray 能到达对象，它们的方法和取这类值的构造只有对照引擎核对过的才算不运行。引擎新增的方法在核对之前在副本上操作，只是慢一些。
@@ -308,7 +308,7 @@ async 函数像同步调用一样在帧栈上运行，首次挂起时才把栈�
   - Array 元素的读写和每次 `for` 迭代只调用引擎一次。读取越界时，引擎给出空指针而不报错（`core/extension/gdextension_interface.cpp:1289-1295`）。
   - 标量类型化 Array 的元素都不持有资源，由引擎写入检查保证（`core/variant/variant.h:268-272`）。写入直接替换元素数据，不经 `Array::set` 的复制和检查（`core/variant/array.cpp:517-523`）。
   - Packed 数组元素经引擎指针 getter 和 setter 按元素槽位布局读写，作用于 Variant 里的数组本身（`core/variant/variant_setget.cpp:348-354, 421-428`）。
-  - `map`、`filter`、`reduce`、`any` 和 `all` 在所有 Array 上都由运行时执行（规范 §3.8）。引擎的版本把指向数组内部的指针交给回调。回调把它转交出去时，后面读到的可能是改过或已释放的元素，如 `emit_signal()` 交给每个连接（`core/variant/array.cpp:604-719`，`core/object/object.cpp:1260-1294`，`ed1daf0`）。
+  - `map`、`filter`、`reduce`、`any` 和 `all` 在所有 Array 上都由运行时执行（规范 §3.8）。引擎的版本把指向数组内部的指针交给回调。回调把它转交出去时，后面读到的可能是改过或已释放的元素，如 `emit_signal()` 交给每个连接（`core/variant/array.cpp:604-719`，`core/object/object.cpp:1260-1294`）。
   - `sort_custom`、`bsearch_custom`、`find_custom` 和 `rfind_custom` 仍由引擎执行，回调包在本库的 `CallableCustom` 里。引擎遇到无法调用的回调只打印错误并继续（`core/variant/array.cpp:392-475`），包装记下第一次失败，此后不再调用、只返回 false，引擎返回后在调用处报程序错误（规范 §3.8）。由运行时自己排序就得照抄引擎的不稳定排序，结果才能与 GDScript 一致。包装每次调用前检查对象是否已释放，因为 release 构建的引擎会在空对象上调用方法（`core/variant/callable.cpp:61-70`）。
 - **`for` 迭代**：`for` 每次迭代对应一条 ITERATE 和一条 JUMP，与 GDScript 相同（`modules/gdscript/gdscript_vm.cpp:3471-3492, 3661-3681`），计数 `for` 用 ITERATE_INT。遍历对象的 `for` 由检查器展开为对 `_iter_*` 的三次普通调用，本语言类直接走直调（§8.1）。对象、Array 和状态放在无名局部变量中，调试器不显示它们。每次调用 `_iter_init` 或 `_iter_next` 前新建单元素 Array，调用后由 ITER_STATE 核对长度并取回状态（规范 §5.7）。
 
@@ -328,7 +328,7 @@ adapter 实现 ScriptLanguageExtension、ScriptExtension 和 ScriptInstanceExten
 
 - **构造与反射暴露**：Script 类绑定 `new`，并把 `pub` 的 `_init` 报告为返回该类的静态方法，供 GDScript 检查 `Player.new(...)`（`modules/gdscript/gdscript.cpp:1078`，`modules/gdscript/gdscript_analyzer.cpp:5958-5961`）。非 `pub` 的 `_init` 不报告，GDScript 视其为无参构造（`:6005-6031`，规范 §10.1）。`Class.new` 作为值是名为 `new` 的静态函数值（规范 §3.11），与 Script 的 `new` 共用构造，可见性由检查器在取值处检查（§4.2）。
 - **导出提示**：检查器按类名挑选导出的对象。脚本的类名由编译器写进字节码（`Member::export_class`），取沿基类最近的有全局名的类，否则取引擎类，与 GDScript 相同（`modules/gdscript/gdscript_parser.cpp:4601-4650, 4808-4819`）。列出属性时因此不加载脚本，只当类型用的常量在导出中也不加载（规范 §2.1）。
-- **async 方法的反射**：反射接口没有协程标记（`core/object/method_info.h:37-44`），async 方法统一报告为无类型 Variant（`PROPERTY_USAGE_NIL_IS_VARIANT`，§9.8）。若报告为 T，GDScript 一方面会给出多余 await 警告（`gdscript_analyzer.cpp:3102-3107`）。另一方面，取消时的 `completed(null)` 不经检查写进 T 类型临时变量，会让 Transform3D 等值类型崩溃（`modules/gdscript/gdscript_vm.cpp:2667-2668`，`modules/gdscript/gdscript_byte_codegen.cpp:998-1001`）。
+- **async 方法的反射**：反射接口没有协程标记（`core/object/method_info.h:37-44`），async 方法统一报告为无类型 Variant（`PROPERTY_USAGE_NIL_IS_VARIANT`，§9.8）。若报告为 T，GDScript 一方面会给出多余 await 警告（`modules/gdscript/gdscript_analyzer.cpp:3102-3107`）。另一方面，取消时的 `completed(null)` 不经检查写进 T 类型临时变量，会让 Transform3D 等值类型崩溃（`modules/gdscript/gdscript_vm.cpp:2667-2668`，`modules/gdscript/gdscript_byte_codegen.cpp:998-1001`）。
 - **导出插件**：导出插件用字节码替换 `.pet`，经 `add_file(..., true)` 生成重映射，与 GDScript 换成 `.gdc` 相同（`modules/gdscript/register_types.cpp:99-116`）。同时它检查导出的每个场景，有错误即报告导出失败。
 - **编辑器插件**：提供分析服务（§13.1）、场景编辑器错误标记、运行前编译，以及两项脚本编辑器扩展：
   - 右键菜单格式化（§13.2）：作为一步撤销只改动空白，断点和书签由此留在原行；改动超出撤销栈容量时退回替换全文，这些标记随之丢失。所有改动脚本编辑器文本的功能经同一个函数应用编辑。
@@ -349,7 +349,7 @@ adapter 实现 ScriptLanguageExtension、ScriptExtension 和 ScriptInstanceExten
 - **4.7 之前的先保存**：这些版本不告知哪些场景未保存，受影响的已打开场景就逐个保存，并记下场景历史此时的版本。
   - 文件不可写，或保存后修改时间没有更新，即算保存失败，什么都不改并写明该场景（`editor/editor_node.cpp:1996-2021`，`4.4.1-stable`）。保存过场景后，改名结果按存下的文件重新计算，因为这些版本的检查按文件读已打开的场景。
   - 读回时历史版本未变的场景才重载，因为编辑器按历史版本判定未保存（`editor/editor_undo_redo_manager.cpp:371-384`，`4.4.1-stable`）。其余场景留着，文件又在磁盘上变过；Godot 保存、重载或关闭它之前不再先保存它，免得写掉磁盘改动，拒绝时提示在 Godot 中重载或保存。只关掉 Godot 询问外部改动的对话框什么都不处理，它下次获得焦点时再问；重载和关闭场景都先通知插件场景已关闭（`editor/editor_node.cpp:774-779, 1230-1299, 7915-7920`，`editor/editor_data.cpp:644-649`，`4.4.1-stable`）。
-  - 编辑器换场景要到它延后的一次调用才结束，其间不接受重载，而重载本身就要换场景（`editor/editor_interface.cpp:654-660`，`editor/editor_node.cpp:3835-3840, 3899, 3944`，`4.4.1-stable`）。所以每个场景在前一个之后的下一帧重载。最后一个重载后的下一帧，按位置切回之前显示的标签页。4.7 之前重载另一个场景时，若显示的是最后一个标签页，编辑器会停在被重载的场景上（`editor/editor_node.cpp:4173, 6074-6082`，`scene/gui/tab_bar.cpp:686-702`）。一次调用里连续重载只有第一个生效，其余场景留着旧节点，脚本重载后按旧名存的值丢失，之后先保存就把它写掉。Godot 关闭场景以重载它之前，场景算作文件在磁盘上变过，没能重载的就不再先保存。
+  - 编辑器换场景要到它延后的一次调用才结束，其间不接受重载，而重载本身就要换场景（`editor/editor_interface.cpp:654-660`，`editor/editor_node.cpp:3835-3840, 3899, 3944`，`4.4.1-stable`）。所以每个场景在前一个之后的下一帧重载。最后一个重载后的下一帧，按位置切回之前显示的标签页。4.7 之前重载另一个场景时，若显示的是最后一个标签页，编辑器会停在被重载的场景上（`editor/editor_node.cpp:4173, 6074-6082`，`scene/gui/tab_bar.cpp:686-702`，`4.4.1-stable`）。一次调用里连续重载只有第一个生效，其余场景留着旧节点，脚本重载后按旧名存的值丢失，之后先保存就把它写掉。Godot 关闭场景以重载它之前，场景算作文件在磁盘上变过，没能重载的就不再先保存。
   - 外部编辑器的重构仍拒绝 Godot 打开着的场景。客户端在服务答复之后预览，用户确认之后才写，服务看不到这中间的时刻，没法先保存并在预览里说明。
 - **引擎与文件系统防坑细节**：上述步骤绕开了编辑器的多处内部约束：
   - 编辑器只保存当前场景（`editor/editor_interface.cpp:699-704, 775-777`）；标签页是按序排列的已打开场景，按位置切回兼容没有路径的场景（`editor/scene/editor_scene_tabs.cpp:263-292`，`editor/editor_node.cpp:8847`）。
@@ -358,13 +358,13 @@ adapter 实现 ScriptLanguageExtension、ScriptExtension 和 ScriptInstanceExten
   - 编辑器默认启用安全保存，写入失败可能到关闭文件时才发生，写后必须读回比对（`drivers/windows/file_access_windows.cpp:197-216, 245-277`）。
   - 脚本重载必须先于通知文件系统（`editor/editor_node.cpp:1291-1323`）：按旧脚本读回场景会丢弃按新名存的值，并在之后保存时写掉。
   - 已加载场景同样需要重读：显示标签页时，编辑器若发现实例化或继承的文件变了，会从已加载场景重建它（`editor/editor_data.cpp:722-771`，`scene/resources/packed_scene.cpp:848`）。重读会就地改动已加载场景状态，无未保存改动的已打开场景须随之重载，有未保存改动的不重载以免丢改动（`core/io/resource.cpp:234`，`scene/resources/packed_scene.cpp:2477, 2610`）。
-  - 写入含 GDScript 文件时，读回等编辑器扫描一遍文件后再做。编辑器每认下一批脚本，先登记这批的全局类，再编译其中的 GDScript 生成文档（`editor/file_system/editor_file_system.cpp:2261-2271, 2311-2317`，`ed1daf0`）。
+  - 写入含 GDScript 文件时，读回等编辑器扫描一遍文件后再做。编辑器每认下一批脚本，先登记这批的全局类，再编译其中的 GDScript 生成文档（`editor/file_system/editor_file_system.cpp:2261-2271, 2311-2317`）。
   - `update_file()` 一次只认一个文件。逐个认时，用到后写文件中类的 GDScript 会编译失败，并留在 GDScript 缓存里（`modules/gdscript/gdscript_cache.cpp:396-397`）。
-  - 扫描一次认下找到的全部改动（同文件 `:904-956, 1062-1074`）。扫描期间调用 `update_file()` 会与扫描线程争用它改写的记录（`:1441-1447, 1600, 2474`），所以脚本的 `update_file()` 留到扫描结束后，与其余读回一起做。
+  - 扫描一次认下找到的全部改动（`editor/file_system/editor_file_system.cpp:904-956, 1062-1074`）。扫描期间调用 `update_file()` 会与扫描线程争用它改写的记录（`editor/file_system/editor_file_system.cpp:1441-1447, 1600, 2474`），所以脚本的 `update_file()` 留到扫描结束后，与其余读回一起做。
   - 无界面编辑器不生成文档（`editor/editor_node.cpp:8359-8362`），引擎测试复现不了这个顺序问题。
   - 从写入到读回登记完脚本，场景索引不重读写入的文件，只给出此前读到的。节点检查等读者会在这期间加载写入的场景，此时 GDScript 会按缺少的类编译失败。
   - 场景里按新脚本定型的数组还会收到仍挂旧脚本的已加载资源而报错（`core/variant/variant_parser.cpp:1369`，`core/variant/container_type_validate.h:135-137`）。
-  - 【已知限制】扫描按秒比较修改时间。在目录或文件上次记下的同一秒内写入的文件，扫描看不到（`:1433-1437, 1599`）。这样的脚本之后逐个认下时仍可能编译失败，这样新增的模型在目录再变之前不导入，场景列表也就不含实例化它的场景。
+  - 【已知限制】扫描按秒比较修改时间。在目录或文件上次记下的同一秒内写入的文件，扫描看不到（`editor/file_system/editor_file_system.cpp:1433-1437, 1599`）。这样的脚本之后逐个认下时仍可能编译失败，这样新增的模型在目录再变之前不导入，场景列表也就不含实例化它的场景。
 - **跨文件脚本写盘**：重构（含重命名和改他脚本的快速修复）直接把改动脚本写盘，服务不持有未保存文本（§6.5）。读磁盘的构建、导出和运行中游戏由此看到全部改动（§2.1）。
   - 未打开的脚本按字节写入，保留字节顺序标记和换行。已打开的脚本经同一函数在标签页中作为一步撤销改动，保留原有历史并一并保存未保存改动。写入文本与编辑器保存时一致，去掉回车、保留字节顺序标记。
   - 写完后标签页标为已保存，插件发出 `resource_saved`（`editor/editor_node.cpp:1774, 8664-8665`），让脚本编辑器记下新修改时间（`editor/script/script_editor_plugin.cpp:723-742`，`editor/script/script_editor_base.cpp:91-93, 570-573`）。否则它在重获焦点或保存时误以为文件在别处改过，会按磁盘重载并多出撤销步或弹窗询问（`editor/script/script_editor_plugin.cpp:803-850, 2535-2588`）。
@@ -434,7 +434,7 @@ adapter 实现 ScriptLanguageExtension、ScriptExtension 和 ScriptInstanceExten
   - 新名字须是一个标识符 token（排除关键字）；覆盖引擎或其他语言方法的声明不能改名，因为调用方按原名调用。按名匹配字段的模式中 `var x` 是 `x = var x` 简写（规范 §5.6），只改其中之一时写成完整形式（如 `amount = var damage`）。
   - 冲突直接交给检查器判断：将改后源码投入独立分析重检（改局部变量时只检所在脚本），若多出错误或某处改指另一声明（如局部遮蔽成员）即拒绝。改前结果取自查找引用，缓存未变的脚本跳过比较；本遍结果照常留存，应用后即成新缓存，取消则下次按读取记录重检。
   - 【已知限制】新名字原有的按名用法改后可能开始指向该声明（如 GDScript 的 `o.has_method("take_damage")`），接收者为 `Object`/`Variant` 的字面量、`.gd`/`.cs` 及场景中的这类用法均不检查。成熟重命名都只按旧名找动态用法，Roslyn 还有意不报改前解析不到、改后解析到的引用（`src/Workspaces/Core/Portable/Rename/ConflictEngine/ConflictResolver.Session.cs:546-550`，roslyn `644d001`）。
-- **快捷键接入**：代码编辑器上下文菜单插件的快捷键只在菜单打开时生效（`editor/inspector/editor_context_menu_plugin.cpp:155-176`，`editor/script/script_editor_plugin.cpp:3111`，`ed1daf0`），查找引用由编辑器插件 `_shortcut_input` 接收。重命名快捷键 F2 同样由它接收，但只在焦点位于当前代码编辑器时生效，以免与场景面板和文件系统面板的 F2 冲突（`editor/docks/scene_tree_dock.cpp:181-184`，`editor/docks/filesystem_dock.cpp:2780, 3885`）。
+- **快捷键接入**：代码编辑器上下文菜单插件的快捷键只在菜单打开时生效（`editor/inspector/editor_context_menu_plugin.cpp:155-176`，`editor/script/script_editor_plugin.cpp:3111`），查找引用由编辑器插件 `_shortcut_input` 接收。重命名快捷键 F2 同样由它接收，但只在焦点位于当前代码编辑器时生效，以免与场景面板和文件系统面板的 F2 冲突（`editor/docks/scene_tree_dock.cpp:181-184`，`editor/docks/filesystem_dock.cpp:2780, 3885`）。
 - **快速修复与跨文件应用**：快速修复（规范 §13.2）取自脚本编辑器刚完成的分析缓存，保存时不做修复。
   - 本语言标签页在折叠边栏右侧紧挨文本增设边栏，光标行有带修复错误时画出灯泡。工作区变动（含其他标签页）后灯泡隐去，打开列表前重检。点击灯泡、按 Alt+Enter 或选右键 Quick Fix 打开列表（Ctrl+. 已是转到下一个断点，`editor/script/script_text_editor.cpp:2672`）。
   - 列表先列含光标的错误、再按位置去重列出本行修复；分隔线后为本脚本检查中出现两个以上的纯本脚本自动种类各列一项（如 `Fix all 'Write the truth test' in file`），由 `compiler::fix_all()` 得出编辑。场景检查报在脚本中的错误只提供只改本脚本的修复。
@@ -461,7 +461,7 @@ LSP 文本同步是增量的，编辑应用到全文。按 LSP 对 `didOpen` 的
   - 人的视图会话改动与编辑器自身改动等价：停止变化 `idle_parse_delay` 秒后重检显示的标签页与节点错误（每 revision 一次），会话断开交还文件时立即重检。
   - Godot 标签页去掉回车而客户端可能保留（`scene/gui/text_edit.cpp:9253-9254`），因为回车只在行尾，行列依然一致。标签页光标与改动按行列与工作区偏移互转。
 - **外部写入读回与热重载**：服务察觉外部改动或新增脚本、场景或文本资源时（§6.5），按重构写盘后的步骤读回（§2.3）。已加载脚本先换上工作区文本（含客户端打开且改名未保存的脚本）并在一次分析中重载。随后通知文件系统重读已加载资源与场景，重载无未保存改动的已打开场景（含二进制场景）。改名文件无论何种顺序写入，资源和场景总按新脚本读回。文件系统同时记下新修改时间，避免重获焦点扫描时误按旧脚本重读。
-  - 读不出的资源不读回也不重载其已打开场景，避免重载先关场景再读文件导致场景被关掉（`editor/editor_node.cpp:7143-7146`）。空资源文件不交给引擎加载、等写入后再读，避免先截断再写引发引擎语法报错（`core/variant/variant_parser.cpp:1879-1880`，`scene/resources/resource_format_text.cpp:1143-1147`）。已载入的文件为空时，服务让文件系统做的扫描也等它写入后再做。扫描会重读改过的已载入文件，Godot 4.8 起打开的场景也一直载入（`editor/file_system/editor_file_system.cpp:1018-1026, 1060-1063`，`ed1daf0`；`editor/editor_node.cpp:5081`，`c51ff06e8`）。
+  - 读不出的资源不读回也不重载其已打开场景，避免重载先关场景再读文件导致场景被关掉（`editor/editor_node.cpp:7143-7146`）。空资源文件不交给引擎加载、等写入后再读，避免先截断再写引发引擎语法报错（`core/variant/variant_parser.cpp:1879-1880`，`scene/resources/resource_format_text.cpp:1143-1147`）。已载入的文件为空时，服务让文件系统做的扫描也等它写入后再做。扫描会重读改过的已载入文件，Godot 4.8 起打开的场景也一直载入（`editor/file_system/editor_file_system.cpp:1018-1026, 1060-1063`；`editor/editor_node.cpp:5081`（`c51ff06e8`））。
   - 【已知限制】外部写入后、服务察觉前若 Godot 重获焦点，扫描会先按旧脚本读回一次。服务察觉后再读回一次结果正确，但在此之间按 Ctrl+S 会写掉这些值。
   - 保存的脚本继续走热重载：按磁盘文件编译字节码（保证可由磁盘源码重现），再经调试会话发出 `reload_scripts`（重构写盘同理，§2.3）。条件是脚本无错且调试菜单开着 Synchronize Script Changes（`editor/script/script_editor_plugin.cpp:776-801`，`editor/debugger/debugger_editor_plugin.cpp:238`）。
   - 其他文件增删改由服务通知工作区并让文件系统扫描（同编辑器重获焦点，`editor/editor_node.cpp:1049-1058, 1291-1323`，`editor/file_system/editor_file_system.cpp:1597-1607, 1018-1025`）。Godot 未改过的标签页换上保存文本，改过的不动、留待重获焦点时询问是否重载（`editor/script/script_editor_plugin.cpp:803-850`）。GDScript 服务器保存时直接换掉标签页文本，未保存改动会丢失（`modules/gdscript/language_server/gdscript_text_document.cpp:95-124`，`editor/script/script_editor_plugin.cpp:2535-2588`）。
@@ -815,7 +815,7 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
 场景按名字存导出属性值和信号连接方法，名字不存在时存值会被悄悄丢弃（`scene/resources/packed_scene.cpp:494, 666, 682`），重命名必须同步改写这些键（规范 §13.3）。改写是 token 区间上的文本替换，只动用到名字的行，只在别人改了同一行时冲突。
 
 - **文本定位器（`src/compiler/scene_text.h`）**：只读文本、不依赖引擎，与编译器在一起并由编译器测试检验。
-  - 它按引擎读法分词，认得字符串、`&"`、`@"`、`;` 注释、括号、逗号和冒号（`core/variant/variant_parser.cpp:160-505, 1750-1960`，`ed1daf0`）。引擎写名字和节点路径时只转义引号、撇号和反斜杠（`core/string/ustring.cpp:4473-4494, 5052-5063`），字符串反斜杠后的字符照原样取。
+  - 它按引擎读法分词，认得字符串、`&"`、`@"`、`;` 注释、括号、逗号和冒号（`core/variant/variant_parser.cpp:160-505, 1750-1960`）。引擎写名字和节点路径时只转义引号、撇号和反斜杠（`core/string/ustring.cpp:4473-4494, 5052-5063`），字符串反斜杠后的字符照原样取。
   - 它不按行匹配（多行值和字符串可能让行首出现 `[` 或 `key =`），而是按节头识别 `[node]`（name/parent）、`[sub_resource]`（id）、`[resource]`、`[gd_resource]` 及 `[connection]` 四个字段。
   - 在节内按引用表结构路径找到键、所存值字符串、NodePath 第一个子名或方法轨道键方法名。每处须恰好找到一次且解码等于旧名，否则放弃，以此捕获与引擎读法的偏差。
   - 新名字按引擎写法写入：键含非 ASCII 字符时加引号，字符串中名字无须转义（`core/string/ustring.cpp:4474-4496, 5053-5064`）。节点存 Node 类型导出时，一并改写节头 `node_paths` 列出的键，因为引擎只把列出的键读成节点路径（`scene/resources/resource_format_text.cpp:225-232, 305`）。
@@ -835,7 +835,7 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - **脚本检查**确定脚本自身类型与诊断，输入为源码、所用脚本声明和索引回答。它只问一种反向问题：挂载它的场景及逐层实例化这些场景的场景（供 `$X` 定型，规范 §7.1），由 `ScriptClasses::scenes_with_script` 按场景列表与脚本基类路径算出。
   - **资源检查**核验场景和 `.tres` 本身，涵盖节点脚本、存值、信号连接、轨道、必须赋值导出、`@parent` 与 `@owner`。输入是该文件、逐层实例化场景及各处脚本声明，错误标在文件或节点上。编辑器打开或保存资源时检查它，无界面构建和导出检查全部资源，脚本编辑器也列出资源报在脚本上的错误。资源错误不使脚本编译失败（类型和补全照常可用），但阻止构建和导出（规范 §7.5 不阻止运行者除外）。
 - **浅层索引与根场景判定**：索引汇总不经类型检查就能得到的事实，包括场景与资源结构及存值（场景索引）、各脚本基类路径，以及字面量 `preload` 和 `load`。
-  - 场景是否当作根使用（`ScriptClasses::root_use`）含三类来源：主场景、`.pet` 和 `.gd` 中字面量路径 `preload`/`load` 的场景、以及场景和资源文件中节点和资源存的场景。GDScript 的 `get_dependencies` 不列 `preload`，改按 token 查找（`modules/gdscript/gdscript_resource_format.cpp:88`，`gdscript_parser.h:1647-1650`）。
+  - 场景是否当作根使用（`ScriptClasses::root_use`）含三类来源：主场景、`.pet` 和 `.gd` 中字面量路径 `preload`/`load` 的场景、以及场景和资源文件中节点和资源存的场景。GDScript 的 `get_dependencies` 不列 `preload`，改按 token 查找（`modules/gdscript/gdscript_resource_format.cpp:88`，`modules/gdscript/gdscript_parser.h:1647-1650`）。
   - 一次分析只读一遍所有脚本和场景即可得出全部回答。编辑器按文件缓存这些调用并在磁盘变化后按修改时间和大小判定（§2.1，`SceneIndex::literal_loads`），后续只重读改过的脚本。
 - **跨文件摘要与节点路径归属**：用到其他文件函数体事实时，由那个文件检查时算出摘要放进声明，声明哈希包含决定摘要的输入以便变更时重做。
   - `_init` 在每条路径上赋值的成员记在 `FuncDecl::assigned` 上（子类沿用最近的 `_init`，同 `new()`）。为使用方查声明时一并检查 `_init` 函数体以算摘要，但不保留其中错误；编辑器只编声明时不检查它。
@@ -870,14 +870,14 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
 - **命令与统一输出**：提供 `check`（磁盘视图检查，不写字节码）、`build`（检查并写字节码）、`format [--check]`（格式化或仅列未格式化文件）、`migrate [--reverse] [--dry-run] [--allow-dirty] [<路径>...]`（迁移 GDScript，§6.6）以及 `lsp`（stdio 转接）。`--version` 打印仓库根目录 `VERSION` 中的版本号，构建把它编进 `pet`，CI 发布包的版本也取自该文件。
   - 前三个命令在经服务与无界面模式下共用输出与退出码逻辑：每条错误、警告或提示占一行（如 `player.pet:12:5: error: 消息`，路径从项目根起用 `/` 分隔，列按码点从 1 计）。经服务时每个冲突先占一行 `warning:`（不改退出码），末行打印计数（如 `petrichor check: 3 script(s), 2 scene(s), 0 resource file(s), 1 with errors`）。
   - 退出码：0 表示无错误；1 表示有错误（`format --check` 时也表示有未格式化脚本）；2 表示没能运行（如构建标识不符、找不到 Godot 或连接被拒绝）。
-- **经服务执行与构建标识**：`pet` 读 `lsp.json`（进程不在或连不上则视作无服务），以磁盘视图 `initialize` 后发 `petrichor/run`（参数 `{command, args}`）。服务先比对文件再返回 `{output, exitCode}`。命令与无界面退路一样等编辑器的文件扫描结束才运行，比对引起的扫描也等。扫描期间编辑器推迟登记全局类，其间写下的脚本会按旧的全局类编译（`editor/file_system/editor_file_system.cpp:1074, 2552-2554`，`ed1daf0`）。请求留到之后的帧再处理，不阻塞扫描收尾所在的主线程。命令写入的读回要等扫描时（§2.3），答复也留到扫描结束、读回做完再发出。经服务格式化按重构方式写盘（先记文件、标签页再跟上，§2.3），但凡 Godot 或人的视图会话对某文件有未保存改动，就不写该文件并列为错误、退出码为 1。
+- **经服务执行与构建标识**：`pet` 读 `lsp.json`（进程不在或连不上则视作无服务），以磁盘视图 `initialize` 后发 `petrichor/run`（参数 `{command, args}`）。服务先比对文件再返回 `{output, exitCode}`。命令与无界面退路一样等编辑器的文件扫描结束才运行，比对引起的扫描也等。扫描期间编辑器推迟登记全局类，其间写下的脚本会按旧的全局类编译（`editor/file_system/editor_file_system.cpp:1074, 2552-2554`）。请求留到之后的帧再处理，不阻塞扫描收尾所在的主线程。命令写入的读回要等扫描时（§2.3），答复也留到扫描结束、读回做完再发出。经服务格式化按重构方式写盘（先记文件、标签页再跟上，§2.3），但凡 Godot 或人的视图会话对某文件有未保存改动，就不写该文件并列为错误、退出码为 1。
   - 构建标识为构建时 HEAD 提交，由 SCons 写入 `pet` 和库（按源码哈希会导致每次改动都重编两者），库写入 `lsp.json`。标识不符时 `pet` 说明原因并以 2 退出，不擅自重启人的编辑器。
 - **无服务退路**：无服务时 `pet` 运行 `godot --headless -e --path <项目> -- --petrichor-<命令>`，通过 `--petrichor-output=<文件>` 拿取首行为退出码的完整输出，与经服务逐字节一致。
   - 输出文件先写临时名再改名，即使编辑器退出时崩溃，结果仍完整可用。文档缓存由别的构建写下时（如换过 .NET 版或补丁版编辑器），已导入的项目上这次运行也在退出时崩溃（godot#111048）。引擎横幅、进度和错误写进 `.godot/petrichor/pet.log`（每次重写）；无输出文件时 `pet` 打印日志末 20 行、写明日志路径并以 2 退出。
   - 项目缺少 `.godot/` 时先跑 `--headless --import`（忽略其退出码，godot#111048，输出同样进日志）。编辑器路径优先取 `--godot <路径>`，否则读有界面编辑器留下的 `.godot/petrichor/editor_path`（编辑器退出后保留，`lsp.json` 则删除）。无服务且没有可用记录时须传入 `--godot`，例如全新的 CI 工作区。
   - 子进程在 Windows 上放进随 `pet` 结束的作业，其他系统随终止信号停掉。
-  - Windows 上子进程写管道，由 `pet` 的线程照原顺序抄进日志，崩溃时管道里的输出照样写全。编辑器构建写文件时每行刷一次盘（`platform/windows/windows_terminal_logger.cpp:72-74`，`ed1daf0`），每条引擎错误约多花 5 ms。Linux 和 macOS 的终端日志只写不刷（`core/io/logger.cpp:224-238`），照旧直接写文件。
-  - `pet` 启动的编辑器把输出面板限在 100 行。面板超出所留的 10,000 行后，每来一行就删去首行，要走一遍其余各行（`editor/editor_log.cpp:466-467`，`scene/gui/rich_text_label.cpp:4685-4734`，`ed1daf0`），每条引擎错误约 14 ms。限值借项目的编辑器设置覆盖在启动时给出，面板建好时读取（`editor/settings/editor_settings.cpp:1576-1577`）。插件随即撤掉覆盖，免得项目的插件存下它；项目自己有这项覆盖时不改。4.5 之前的编辑器不读覆盖，照旧付这笔开销。【已知限制】无界面服务暂不常驻在命令之间，每次命令都要重开项目。
+  - Windows 上子进程写管道，由 `pet` 的线程照原顺序抄进日志，崩溃时管道里的输出照样写全。编辑器构建写文件时每行刷一次盘（`platform/windows/windows_terminal_logger.cpp:72-74`），每条引擎错误约多花 5 ms。Linux 和 macOS 的终端日志只写不刷（`core/io/logger.cpp:224-238`），照旧直接写文件。
+  - `pet` 启动的编辑器把输出面板限在 100 行。面板超出所留的 10,000 行后，每来一行就删去首行，要走一遍其余各行（`editor/editor_log.cpp:466-467`，`scene/gui/rich_text_label.cpp:4685-4734`），每条引擎错误约 14 ms。限值借项目的编辑器设置覆盖在启动时给出，面板建好时读取（`editor/settings/editor_settings.cpp:1576-1577`）。插件随即撤掉覆盖，免得项目的插件存下它；项目自己有这项覆盖时不改。4.5 之前的编辑器不读覆盖，照旧付这笔开销。【已知限制】无界面服务暂不常驻在命令之间，每次命令都要重开项目。
 - **`pet lsp` 转接**：在 stdio 与服务 socket 间双向透明转发字节，不改写消息，客户端照常在 `initialize` 中选视图。无服务时启动 `godot --headless -e --path <项目> -- --petrichor-lsp` 并等 `lsp.json` 出现，进程输出写进 `.godot/petrichor/lsp.log` 避免不读 stderr 的客户端撑满管道卡死，stdin 关闭时按进程号停掉该进程。
 
 #### 跨端冲突检测与取舍
@@ -886,7 +886,7 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
 
 - **冲突判定与上报**：服务读回磁盘改动（§2.4）或察觉文件删除时，若 Godot 对该文件有未保存改动即记为冲突。
   - Godot 未保存改动分三类：未保存脚本标签页、`get_unsaved_scenes()` 中的已打开场景，以及内容与文件不同的已加载外部资源（脚本和场景除外，随场景一并保存，`editor/script/script_editor_plugin.cpp:2408-2418`，`editor/editor_interface.cpp:719-722, 738-748`，`editor/editor_node.cpp:2374-2408`）。
-    - 编辑标记 `is_object_edited()` 只说明 Godot 下次保存会写这个文件。文件的主资源或路径为“文件::id”的子资源有一个立起标记，保存就写这个文件（`editor/editor_node.cpp:2372-2390`，`ed1daf0`）。`set()`、读回文件和在检查器展开分组都会立起标记，只有保存才放下（`core/object/object.cpp:233-237, 1800-1803`，`core/io/resource.cpp:234-275`）。
+    - 编辑标记 `is_object_edited()` 只说明 Godot 下次保存会写这个文件。文件的主资源或路径为“文件::id”的子资源有一个立起标记，保存就写这个文件（`editor/editor_node.cpp:2372-2390`）。`set()`、读回文件和在检查器展开分组都会立起标记，只有保存才放下（`core/object/object.cpp:233-237, 1800-1803`，`core/io/resource.cpp:234-275`）。
     - 所以服务从主资源沿存储属性找到这些子资源，有标记立起时按文件另读一份。比较两者经 `var_to_str()` 写出的存储属性（`core/variant/variant_parser.cpp:2175-2233`），文件读不出时算作不同。
   - 冲突一直持续到 Godot 保存、关闭或重载该文件，或磁盘内容回到编辑器上次所见。察觉时立即提示且每个冲突只提示一次：Godot 弹出提示框（`editor/gui/editor_toaster.cpp:563`），每个会话（含代理所在的磁盘视图）收到 Warning 级 `window/showMessage`，均写明文件。
   - 两视图客户端都可发 `petrichor/unsavedFiles` 查询 Godot 未保存文件列表（URI 及是否冲突）；因没有列出已加载资源的绑定，外部资源只在冲突时列出。
@@ -917,8 +917,8 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   4. 再检查一遍，结果就是报告；
   5. 作为一次重构写入（§2.3）。
 - **内存覆盖视图与预处理**：内存项目叠在磁盘视图之上（`compiler::Migrated`）：集合文件在新路径且文本在内存，场景、全局类、autoload、依赖和其他脚本中的路径一并换新。集合文件作值时取新语言加载器给出的类（`PetScript` 或 `GDScript`），与写入后的检查相同。底层场景索引把集合中的 GDScript 当作本语言文件读，场景和资源由此给出导出值。检查用单独的分析，结果不进入编辑器缓存。
-  - 检查前，单引号和双引号中的跨行字符串改写为本语言只接受的三引号（规范 §2.2）。GDScript 两种写法走同一段代码且原文无未转义同种引号，读出值相同（`modules/gdscript/gdscript_tokenizer.cpp:873-878, 1064-1098`，`ed1daf0`）；反向转换保留三引号。
-  - 给 String 的字符赋值（规范 §5.1）不改写，留作写明改法的编译错误。GDScript 只取所赋首字符且越界时在调试构建停止函数（`core/variant/variant_setget.cpp:785-809`，`modules/gdscript/gdscript_vm.cpp:1084-1098`，`ed1daf0`），改用 `erase` 和 `insert` 越界仍照常运行导致结果不同（corpus v1 仅有一处）。
+  - 检查前，单引号和双引号中的跨行字符串改写为本语言只接受的三引号（规范 §2.2）。GDScript 两种写法走同一段代码且原文无未转义同种引号，读出值相同（`modules/gdscript/gdscript_tokenizer.cpp:873-878, 1064-1098`）；反向转换保留三引号。
+  - 给 String 的字符赋值（规范 §5.1）不改写，留作写明改法的编译错误。GDScript 只取所赋首字符且越界时在调试构建停止函数（`core/variant/variant_setget.cpp:785-809`，`modules/gdscript/gdscript_vm.cpp:1084-1098`），改用 `erase` 和 `insert` 越界仍照常运行导致结果不同（corpus v1 仅有一处）。
 
 #### 迁移集合与连带边界
 
@@ -929,8 +929,8 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - 写在类型处的 enum、常量或内部类（`->`、`as`、`is`、声明冒号之后及类型化容器方括号中）；
   - 写在同一行所声明常量初始值中的 enum、常量或内部类；
   - 其后再接 `.名字` 的 enum，即读取它的值或调用它的方法，如 `Room.Type.B` 和 `Room.Type.keys()`（经 autoload 的除外）。
-  - autoload 名本身写在类型处也算，因为 GDScript 只为 GDScript 写的 autoload 定型（`modules/gdscript/gdscript_analyzer.cpp:806-829`，`ed1daf0`）。经 autoload 调用方法不算：GDScript 把本语言 autoload 视作 Node，找不到的方法只给警告（`modules/gdscript/gdscript_analyzer.cpp:3750-3752, 4579-4587`）。
-- **排除边界**：含 `@tool` 的文件及其继承树不在其中（规范 §13.4）；凡被留在 GDScript 的文件做类级访问的目标文件连同其继承树也不在其中。位于项目设置 `editor/script/templates_search_path` 下的脚本模板不是游戏代码（GDScript 也不解析，`modules/gdscript/gdscript.cpp:767-772`，`ed1daf0`），排除并在报告中列出。
+  - autoload 名本身写在类型处也算，因为 GDScript 只为 GDScript 写的 autoload 定型（`modules/gdscript/gdscript_analyzer.cpp:806-829`）。经 autoload 调用方法不算：GDScript 把本语言 autoload 视作 Node，找不到的方法只给警告（`modules/gdscript/gdscript_analyzer.cpp:3750-3752, 4579-4587`）。
+- **排除边界**：含 `@tool` 的文件及其继承树不在其中（规范 §13.4）；凡被留在 GDScript 的文件做类级访问的目标文件连同其继承树也不在其中。位于项目设置 `editor/script/templates_search_path` 下的脚本模板不是游戏代码（GDScript 也不解析，`modules/gdscript/gdscript.cpp:767-772`），排除并在报告中列出。
   - `res://addons/` 下的插件是第三方代码，保持 GDScript（规范 §1）。所给路径都不在某个插件的目录之中时，该插件的文件连同其继承树都留下，报告按插件目录各列一行。
 
 #### 流入类型推断与合并规则
@@ -963,7 +963,7 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - `Variant` 流入不参与（GDScript 未写类型的值就是 `Variant`，只有 `Variant` 流入算作无流入）；
   - 单一类型直接选用；有 `null` 流入写成 `T?`（流入 `T?` 算作 `T` 和 `null`）；具公共基类的几个类取最近公共基类，几个场景取其根的最近公共类，有根不明的只得 `PackedScene`；
   - 流入 `T??` 算作 `T?`，因为 GDScript 的一个 null 兼作两层（规范 §3.4）。修复循环随后写下 `.flatten()`，CandyWrapper 由此在取回精灵的 `pop_back()` 处写下它（`src/game/falling_candy.gd:37-39`）；
-  - GDScript 隐式给的 `null` 也算流入：无初始值的变量合并出类时算，函数有路径只写 `return` 或走到末尾时其返回值总算。值类型变量不算，GDScript 写了类型的成员本就取类型默认值（`modules/gdscript/gdscript_compiler.cpp:2366-2391`，`ed1daf0`），只有赋值前读取才看得出差别。规范 §6.2 证明有值的成员也不算：`_init` 每条路径都赋值的成员，以及场景或资源存了值的导出。只由祖先在 `_ready` 中赋值的成员照样写成 `T?`；
+  - GDScript 隐式给的 `null` 也算流入：无初始值的变量合并出类时算，函数有路径只写 `return` 或走到末尾时其返回值总算。值类型变量不算，GDScript 写了类型的成员本就取类型默认值（`modules/gdscript/gdscript_compiler.cpp:2366-2391`），只有赋值前读取才看得出差别。规范 §6.2 证明有值的成员也不算：`_init` 每条路径都赋值的成员，以及场景或资源存了值的导出。只由祖先在 `_ready` 中赋值的成员照样写成 `T?`；
   - 同时有 `int` 和 `float` 时，须确认每处使用对整数输入结果不变才写 `float`；
   - 合并不出或无流入时试 `Variant`，容器试无类型 `Array` 或 `Dictionary`（还原 GDScript 原意）；空容器元素与键都合并出非 `Variant` 类型才写 `Array[T]` 或 `Dictionary[K, V]`。
   - 类型写在槽位名后、返回类型写在参数表后（`var a := []` 写成 `var a: Array[int] = []`），本文件 enum 和内部类不带类名。
@@ -980,12 +980,12 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - `T` 是脚本的类而候选校验不通过时，改写它所继承的引擎类，即各根都有、`instantiate()` 运行时给出的类，仍不通过才保持原文。starship-olympics 的 `Alien.gd` 随基类的 `@tool` 树留在 GDScript，迁移中读不出它的成员；`Parade.alien_scene` 由此写成 `PackedScene[RigidBody2D]`（`actors/environments/Parade.gd:4, 31`）。
   - 写作 `Array[PackedScene]` 的导出不报错，但同样作槽位，所存数组的各个场景和代码放入的场景是元素的流入。元素合并出 `PackedScene[T]` 才改写，否则保持原文。
   - 写作 `PackedScene` 的其他声明，读出的值进入 `PackedScene[T]` 的位置时同样作槽位，合并不出时保持原文。deck_builder_tutorial 的 `event_rooms` 由所存两个场景写成 `Array[PackedScene[EventRoom]]`，再经 `get_random()` 的返回值传给 `Room.event_scene`（`custom_resources/event_room_pool.gd:4, 7`，`custom_resources/room.gd:15`，`scenes/map/map_generator.gd:208`）。
-  - 这些场景的根把必须赋值的导出留给 `instantiate()` 时，报错带上改为 `T?` 的修复：场景只设所存的属性，GDScript 写了对象类型的成员起初为 null（`scene/resources/packed_scene.cpp:365-371`，`modules/gdscript/gdscript_compiler.cpp:2369-2393`，`ed1daf0`）。deck_builder_tutorial 的 `EnemyStats.ai` 由此写成 `PackedScene[EnemyActionPicker]`，其根的 `enemy` 和 `target` 改为可空（`custom_resources/enemy_stats.gd:4`，`scenes/enemy/enemy_action_picker.gd:4-5`）。
+  - 这些场景的根把必须赋值的导出留给 `instantiate()` 时，报错带上改为 `T?` 的修复：场景只设所存的属性，GDScript 写了对象类型的成员起初为 null（`scene/resources/packed_scene.cpp:365-371`，`modules/gdscript/gdscript_compiler.cpp:2369-2393`）。deck_builder_tutorial 的 `EnemyStats.ai` 由此写成 `PackedScene[EnemyActionPicker]`，其根的 `enemy` 和 `target` 改为可空（`custom_resources/enemy_stats.gd:4`，`scenes/enemy/enemy_action_picker.gd:4-5`）。
   - GDScript 写不出嵌套容器的内层类型，所以写作 `Array[Array]` 的参数、返回值和变量不等报错，下一轮起就作槽位。内层 `Array` 的元素只取自流入，合并出类型 `T` 才写成 `Array[Array[T]]`。写下后仍有涉及它的错误时，照常保持原文。
     - 容器不转换（规范 §3.14），值经过的各个声明须一并改写。所以别的这类声明流入的 `Array[Array]` 在它改窄前不算依据，与 `Variant` 相同。遍历它的循环变量写作 `Array` 时同样作槽位，取元素的类型。
     - 读出内层元素处要的类型与 `T` 不同时，同样在元素上取能消除读取错误的最宽类，取不出时保持原文。流入的内层数组恰为 `Array[T]`，容器又不转换，所以只有 `T` 可取：读出处要的是 `T` 或它的基类时写成 `Array[Array[T]]`，要的是 `T` 的子类时保持原文。
     - deck_builder_tutorial 的地图由此写成 `Array[Array[Room]]`，连同生成函数的返回值、局部变量、`load_map()` 的参数、遍历的循环变量和存档的导出（`scenes/map/map_generator.gd:25-66`，`scenes/map/map.gd:14-62`，`custom_resources/save_game.gd:13`）。
-    - 改写后读出内层数组和从引擎进入时，都校验它恰为 `Array[T]`（规范 §3.8），GDScript 只校验它是数组。存档逐个写出内层数组连同类型，读回时脚本有效即恢复类型（`core/variant/variant_parser.cpp:1354-1370, 2339-2397`，`ed1daf0`）。
+    - 改写后读出内层数组和从引擎进入时，都校验它恰为 `Array[T]`（规范 §3.8），GDScript 只校验它是数组。存档逐个写出内层数组连同类型，读回时脚本有效即恢复类型（`core/variant/variant_parser.cpp:1354-1370, 2339-2397`）。
 
 #### 候选校验、失败撤回与数值核对
 
@@ -1014,18 +1014,18 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
 修复循环复用编辑器的快速修复（§2.1），每个错误取第一个符合条件的修复（含场景检查给出的修复，如给信号方法补 `pub`）。单轮修复按 `compiler::fixed_together()` 一并应用，改到集合外文件的修复跳过；不再应用修复或达到 20 轮上限时停止（达上限在报告写明）。
 
 - **原文定意的九类备选修复**：以下备选修复在原文写法已定下意图时直接应用：
-  - **补 `async`**：原文含 `await` 的函数只要签名不多出错误就补 `async`（参数缺类型也照补）。覆盖链上方法同步补齐以保持一致，顶端覆盖有返回值引擎虚函数或 `_init` 时不提供（规范 §9.1）。丢弃结果的调用随后由自动修复补 `.detach()`：GDScript 协程运行到第一处挂起就返回、调用方接着执行，与 `detach` 相同（`modules/gdscript/gdscript_vm.cpp:2586-2597, 2641-2654`，`ed1daf0`）。反向转换去掉 `async` 和 `.detach()`，无 `await` 函数在 GDScript 中照常运行到底。作 setter 的函数和内联 `set(value):` 照补，写入属性处不补 `.detach()`：写入即启动 setter 并在它首次挂起时接着执行（规范 §4.4），GDScript 调用 setter 后同样丢弃返回值（`modules/gdscript/gdscript_compiler.cpp:1360-1365`）。
-  - **补 `.unwrap()`**：原文未判空就使用的值补 `.unwrap()`。值为 null 时与 GDScript 在同一处出错，或更早，在把它存入 `T` 的地方出错。读成员、调用、下标和遍历处照补，即使解包后的代码还有别的错误（如类型缺所读成员、实参有误），那些错误留给人修。写入对象、Array 或 Dictionary 的成员或元素也照补，解包后仍是同一个；其余值类型解包后写的是副本，写入的位置要能照写才补。场景给出 `owner` 或父节点的类时，`@owner(T)` 或 `@parent(T)` 排在它之前；同一轮中文件有 `@parent(T)` 时，其中的 `.unwrap()` 等到下一轮，那时 `get_parent()` 已是 `T`。运算符和 `in` 旁的 `T?` 只在引擎没有这个运算对 null 的定义时补，`==`、`!=` 和 Array 或 Dictionary 左边的 null 都有定义（`core/variant/variant_op.cpp:487-1032`，`ed1daf0`）。
-  - **改为 `T?`**：场景、资源或 `instantiate()` 未给值的导出改为 `T?`（GDScript 运行时给 `null`，后续未判空使用照样补 `.unwrap()`，反向转换写回 `T`）。场景转为更宽的 `PackedScene` 时留给创建者的导出同样如此（规范 §7.4）。deck_builder_tutorial 的 `run.gd` 把各视图的场景传给 `_change_view(scene: PackedScene)`，之后才给 11 个导出赋值，其中 6 个随后写成 `@late`（`scenes/run/run.gd:99-108, 151-211`）。setter 可能先到 `await` 才存值的必须赋值成员也改为 `T?`（规范 §6.5），GDScript 中它在存值之前一直是 `null`。把存值移到 `await` 之前的修复不自动应用，因为那样就绪前已有值。deck_builder_tutorial 的五个导出由此写成 `T?`（`scenes/relic_handler/relic_ui.gd:4, 10-15` 等）。原文把字面量 `null` 赋给 `T` 变量、传给 `T` 参数、从 `-> T` 函数返回或只写 `return` 时同样改为 `T?`，因为 GDScript 接受 `null` 作为任何对象类型（`modules/gdscript/gdscript_analyzer.cpp:6411-6414`，`ed1daf0`）。参数在另一个迁移的文件中时也改。写了对象类型而无初始值的声明也改为 `T?`，规范 §6.2 证明有值的除外，与推断同一规则：deck_builder_tutorial 中 `create_instance()` 之后才赋值的 `var deck: CardPile`（`custom_resources/character_stats.gd:17`）写成 `CardPile?`。这条由推断在写类型时一并写下，不等检查报错，因为经 GDScript 或 `Script` 值创建的对象到运行时才检查。写了对象类型的声明所收的值有一支是字面量 `null` 时（如 `x if c else null`），推断同样写下 `T?`。值为 `T?` 而代码随后判空时也是如此：判空指真值、与 `null` 比较或 `is_instance_valid()`，局部变量和参数看所在函数，成员看本类。GDScript 在那里存着 null 照常运行，补 `.unwrap()` 则在赋值处出错。Ring 的 `breakout/scenes/balls/ball.gd:52` 由此写成 `Node2D?`，其后的真值判断改为 `!= None` 并收窄。成员只因就绪前未见赋值才写作 `T?` 时，若所赋的值都是 `T`、每处读取都已补上 `.unwrap()`，且集合外没有本语言的文件引用它，就改写为 `@late T` 并去掉这些 `.unwrap()`。读取未赋值的 `@late` 成员与对 `None` 调用 `.unwrap()` 在同一处报程序错误（规范 §6.3）。具名 setter 的参数同样写 `T`；改写后检查在其声明、setter 或这些读取处报出新错误的（如 `_init` 直接读取），保持 `T?`。判空、比较、原样传递或存入另一个 `T?` 成员的不改，因为 `@late` 会把错误提前到这些读取处。集合外 GDScript 的引用看不到，与其余推断相同。setter 的参数按规则取成员的类型，成员改为 `T?` 后，具名 setter 仍写 `T` 的参数由这类修复一并改为 `T?`（deck_builder_tutorial 的 `scenes/ui/mana_ui.gd:9`）。原文 `emit(null)` 的信号参数同样改为 `T?`。GDScript 不按信号的声明检查 `emit` 的实参，原样传给所连函数（`core/variant/variant_call.cpp:1985-1987, 2507`，`modules/gdscript/gdscript_analyzer.cpp:5914-5933, 6073-6086`，`core/object/object.cpp:1251-1294`，`ed1daf0`）。所连函数写了对象类型的参数也接受 null（`modules/gdscript/gdscript_vm.cpp:593-603`，`modules/gdscript/gdscript_function.cpp:103-106, 122-126`）。代码或场景所连函数仍写 `T` 的参数随后由这类修复改为 `T?`，其用处照常补 `.unwrap()`。deck_builder_tutorial 跳过卡牌奖励时 `card_reward_selected.emit(null)`，所连 `_on_card_reward_taken()` 的参数随之写成 `Card?`（`scenes/ui/card_rewards.gd:4, 29`，`scenes/battle_reward/battle_reward.gd:63, 113`）。
+  - **补 `async`**：原文含 `await` 的函数只要签名不多出错误就补 `async`（参数缺类型也照补）。覆盖链上方法同步补齐以保持一致，顶端覆盖有返回值引擎虚函数或 `_init` 时不提供（规范 §9.1）。丢弃结果的调用随后由自动修复补 `.detach()`：GDScript 协程运行到第一处挂起就返回、调用方接着执行，与 `detach` 相同（`modules/gdscript/gdscript_vm.cpp:2586-2597, 2641-2654`）。反向转换去掉 `async` 和 `.detach()`，无 `await` 函数在 GDScript 中照常运行到底。作 setter 的函数和内联 `set(value):` 照补，写入属性处不补 `.detach()`：写入即启动 setter 并在它首次挂起时接着执行（规范 §4.4），GDScript 调用 setter 后同样丢弃返回值（`modules/gdscript/gdscript_compiler.cpp:1360-1365`）。
+  - **补 `.unwrap()`**：原文未判空就使用的值补 `.unwrap()`。值为 null 时与 GDScript 在同一处出错，或更早，在把它存入 `T` 的地方出错。读成员、调用、下标和遍历处照补，即使解包后的代码还有别的错误（如类型缺所读成员、实参有误），那些错误留给人修。写入对象、Array 或 Dictionary 的成员或元素也照补，解包后仍是同一个；其余值类型解包后写的是副本，写入的位置要能照写才补。场景给出 `owner` 或父节点的类时，`@owner(T)` 或 `@parent(T)` 排在它之前；同一轮中文件有 `@parent(T)` 时，其中的 `.unwrap()` 等到下一轮，那时 `get_parent()` 已是 `T`。运算符和 `in` 旁的 `T?` 只在引擎没有这个运算对 null 的定义时补，`==`、`!=` 和 Array 或 Dictionary 左边的 null 都有定义（`core/variant/variant_op.cpp:487-1032`）。
+  - **改为 `T?`**：场景、资源或 `instantiate()` 未给值的导出改为 `T?`（GDScript 运行时给 `null`，后续未判空使用照样补 `.unwrap()`，反向转换写回 `T`）。场景转为更宽的 `PackedScene` 时留给创建者的导出同样如此（规范 §7.4）。deck_builder_tutorial 的 `run.gd` 把各视图的场景传给 `_change_view(scene: PackedScene)`，之后才给 11 个导出赋值，其中 6 个随后写成 `@late`（`scenes/run/run.gd:99-108, 151-211`）。setter 可能先到 `await` 才存值的必须赋值成员也改为 `T?`（规范 §6.5），GDScript 中它在存值之前一直是 `null`。把存值移到 `await` 之前的修复不自动应用，因为那样就绪前已有值。deck_builder_tutorial 的五个导出由此写成 `T?`（`scenes/relic_handler/relic_ui.gd:4, 10-15` 等）。原文把字面量 `null` 赋给 `T` 变量、传给 `T` 参数、从 `-> T` 函数返回或只写 `return` 时同样改为 `T?`，因为 GDScript 接受 `null` 作为任何对象类型（`modules/gdscript/gdscript_analyzer.cpp:6411-6414`）。参数在另一个迁移的文件中时也改。写了对象类型而无初始值的声明也改为 `T?`，规范 §6.2 证明有值的除外，与推断同一规则：deck_builder_tutorial 中 `create_instance()` 之后才赋值的 `var deck: CardPile`（`custom_resources/character_stats.gd:17`）写成 `CardPile?`。这条由推断在写类型时一并写下，不等检查报错，因为经 GDScript 或 `Script` 值创建的对象到运行时才检查。写了对象类型的声明所收的值有一支是字面量 `null` 时（如 `x if c else null`），推断同样写下 `T?`。值为 `T?` 而代码随后判空时也是如此：判空指真值、与 `null` 比较或 `is_instance_valid()`，局部变量和参数看所在函数，成员看本类。GDScript 在那里存着 null 照常运行，补 `.unwrap()` 则在赋值处出错。Ring 的 `breakout/scenes/balls/ball.gd:52` 由此写成 `Node2D?`，其后的真值判断改为 `!= None` 并收窄。成员只因就绪前未见赋值才写作 `T?` 时，若所赋的值都是 `T`、每处读取都已补上 `.unwrap()`，且集合外没有本语言的文件引用它，就改写为 `@late T` 并去掉这些 `.unwrap()`。读取未赋值的 `@late` 成员与对 `None` 调用 `.unwrap()` 在同一处报程序错误（规范 §6.3）。具名 setter 的参数同样写 `T`；改写后检查在其声明、setter 或这些读取处报出新错误的（如 `_init` 直接读取），保持 `T?`。判空、比较、原样传递或存入另一个 `T?` 成员的不改，因为 `@late` 会把错误提前到这些读取处。集合外 GDScript 的引用看不到，与其余推断相同。setter 的参数按规则取成员的类型，成员改为 `T?` 后，具名 setter 仍写 `T` 的参数由这类修复一并改为 `T?`（deck_builder_tutorial 的 `scenes/ui/mana_ui.gd:9`）。原文 `emit(null)` 的信号参数同样改为 `T?`。GDScript 不按信号的声明检查 `emit` 的实参，原样传给所连函数（`core/variant/variant_call.cpp:1985-1987, 2507`，`modules/gdscript/gdscript_analyzer.cpp:5914-5933, 6073-6086`，`core/object/object.cpp:1251-1294`）。所连函数写了对象类型的参数也接受 null（`modules/gdscript/gdscript_vm.cpp:593-603`，`modules/gdscript/gdscript_function.cpp:103-106, 122-126`）。代码或场景所连函数仍写 `T` 的参数随后由这类修复改为 `T?`，其用处照常补 `.unwrap()`。deck_builder_tutorial 跳过卡牌奖励时 `card_reward_selected.emit(null)`，所连 `_on_card_reward_taken()` 的参数随之写成 `Card?`（`scenes/ui/card_rewards.gd:4, 29`，`scenes/battle_reward/battle_reward.gd:63, 113`）。
   - **补 `return None`**：返回 `T?` 或 `Variant` 的函数中，只写的 `return` 改为 `return None`；走到末尾的路径在函数体末尾另起一行补上 `return None`。两者都是 GDScript 返回的 `null`。
   - **套 `int(x)`**：GDScript 写了 `int` 的位置上的 `float` 套上 `int(x)`，与 GDScript 同样向零取整（§2.1）。
-  - **写出内置转换**：写了类型的位置上，引擎严格可转的其余内置值套上 `T(x)`，如 `Vector2i(v)`、`bool(n)` 和 packed array 的 `Array(p)`。GDScript 在这里以构造函数转换（`core/variant/variant.cpp:532-800`，`modules/gdscript/gdscript_vm.cpp:1425-1438, 2812-2826`，`ed1daf0`）。本语言该构造函数也收这个类型时才提供。
-  - **补 `_: pass`**：`match` 因不穷尽又无 `_` 报错时（规范 §5.6），在最后一个分支之后按分支缩进补上 `_: pass`。GDScript 把分支编成一串 if/else，没有分支匹配就什么都不执行（`modules/gdscript/gdscript_compiler.cpp:1938-1943, 1983, 1999-2002`，`ed1daf0`）。编辑器中它只作备选，因为用户也可能想处理余下的值；反向转换保留它。
-  - **声明无类型容器**：无目标类型的字面量定不出元素类型时（如 `[null]`，或值的类型各不相同的字典），给未写类型的变量写上 `Array` 或 `Dictionary`（`:=` 一并改写）。字面量须是变量的整个初始值，或经字面量的元素含在其中。检查器随即按已写上继续检查。这就是 GDScript 中该值的类型，元素由此进入 `Variant` 位置（规范 §3.13）。编辑器中它只作备选，因为用户也可能写出元素类型。初始值是空字面量时不提供，元素由填入它的代码给出（上文槽位）。常量和写作 `p := …` 的参数例外，空字面量也写上：GDScript 按值定它们的类型（`modules/gdscript/gdscript_analyzer.cpp:2157-2168`，`ed1daf0`）。tanks-of-freedom-ii 由此写下 16 处，如 `scenes/board/logic/observers/observer.gd:4` 的 `[null]` 和 `scenes/map/builder.gd:248-251` 中套着空字典的字典。
+  - **写出内置转换**：写了类型的位置上，引擎严格可转的其余内置值套上 `T(x)`，如 `Vector2i(v)`、`bool(n)` 和 packed array 的 `Array(p)`。GDScript 在这里以构造函数转换（`core/variant/variant.cpp:532-800`，`modules/gdscript/gdscript_vm.cpp:1425-1438, 2812-2826`）。本语言该构造函数也收这个类型时才提供。
+  - **补 `_: pass`**：`match` 因不穷尽又无 `_` 报错时（规范 §5.6），在最后一个分支之后按分支缩进补上 `_: pass`。GDScript 把分支编成一串 if/else，没有分支匹配就什么都不执行（`modules/gdscript/gdscript_compiler.cpp:1938-1943, 1983, 1999-2002`）。编辑器中它只作备选，因为用户也可能想处理余下的值；反向转换保留它。
+  - **声明无类型容器**：无目标类型的字面量定不出元素类型时（如 `[null]`，或值的类型各不相同的字典），给未写类型的变量写上 `Array` 或 `Dictionary`（`:=` 一并改写）。字面量须是变量的整个初始值，或经字面量的元素含在其中。检查器随即按已写上继续检查。这就是 GDScript 中该值的类型，元素由此进入 `Variant` 位置（规范 §3.13）。编辑器中它只作备选，因为用户也可能写出元素类型。初始值是空字面量时不提供，元素由填入它的代码给出（上文槽位）。常量和写作 `p := …` 的参数例外，空字面量也写上：GDScript 按值定它们的类型（`modules/gdscript/gdscript_analyzer.cpp:2157-2168`）。tanks-of-freedom-ii 由此写下 16 处，如 `scenes/board/logic/observers/observer.gd:4` 的 `[null]` 和 `scenes/map/builder.gd:248-251` 中套着空字典的字典。
   - **补 `@owner(T)`**：读 `owner` 的成员而文件类未声明 `@owner` 时（规范 §7.3），取场景中放置它的各节点的 owner 的最近公共类 `T`，`T` 有该成员才在类头前补上 `@owner(T)`。节点的 owner 是存它的场景的根，它本身是场景根时取实例化该场景处的 owner。放置在作为根使用的场景根上，或类中判断 `owner` 是否为 null 时不提供：GDScript 照常判断，`@owner(T)` 则在读取时报程序错误。场景之外放置的节点看不到，与其余推断相同；反向转换按擦除规则去掉它。Ring 的 `breakout/scenes/components/interval_hurt_component.gd:26` 和 `health_component.gd:36` 由此读到 `modulate` 和 `global_position`。
   - **补 `@parent(T)`**：文件类未声明 `@parent` 而读父节点上 `Node` 没有的成员时（规范 §7.3），同样取场景中各节点父节点的最近公共类 `T`，`T` 有该成员才补上 `@parent(T)`。父节点经 `get_parent()`、`$".."`、`get_node("..")` 读到，或经函数中由它们赋值一次、不再赋值的局部变量。节点的父节点在存它的场景中，它本身是场景根时取实例化该场景处的父节点。放置在作为根使用的场景根上（其父节点由程序给出，主场景为 `Window`），或类中判断父节点是否为 null 时不提供：`@parent(T)` 在就绪时检查父节点。之后 `get_parent()` 和局部变量都是 `T`，不再补 `.unwrap()`。SonicWorldsNext 的 `Scripts/Gimmicks/WaterBar.gd:59, 75` 由此读到父节点的位置和 `visible`。由 `get_parent()` 赋值的成员不在其列，其类型在推断时已写下；祖父节点 `get_parent().get_parent()` 没有注解可写（BACKLOG）。
 - **隐式向下转换写 `as`**：改不了声明的（上文“写宽了的类型”）在值上写 `as`，结果是否可空随值而定。值非空写 `(x as T).unwrap()`，得 `T`；值可空写 `x as T`，得 `T?`，再按流入和上面几类处理。
-  - GDScript 给带类型变量赋值时放过 `null`，类不符时调试版报错，发布版不检查（`modules/gdscript/gdscript_vm.cpp:1533-1625`，`ed1daf0`）。值非空时与 GDScript 在同一处出错。
+  - GDScript 给带类型变量赋值时放过 `null`，类不符时调试版报错，发布版不检查（`modules/gdscript/gdscript_vm.cpp:1533-1625`）。值非空时与 GDScript 在同一处出错。
   - 值可空而位置是 `T?` 时，`x as T` 在类不符时得 `None`，GDScript 却在这里出错。`x` 是读取时不调用任何东西的名字时（局部变量、参数或无 getter 的成员），改写 `(x as T).unwrap() if x != None else None`。`None` 照旧得 `None`，类不符在同一处出错。Ring 的 `breakout/scenes/utility/utility.gd:57-58` 由此把 `res` 传给 DialogueManager 写着 `DialogueResource` 的参数。
   - 【已知限制】其余可空的值仍写 `x as T`，因为改写须对它求值两次。如随后判空的 `var collider: Node3D = _raycast.get_collider()` 写成 `var collider: Node3D? = _raycast.get_collider() as Node3D`（godot_open_star_fighter 的 `src/projectiles/missile.gd:44`）。
     - 只有在 GDScript 中出错的路径结果不同。先存入局部变量或用带 lambda 的 `map()` 会改动每处这样的位置，所以保持如此。
@@ -1034,13 +1034,13 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - 信号参数比所连函数的参数宽时不改，留作编译错误（`scenes/relic_handler/relic_handler.gd:14, 78`）：放宽参数要另起名字，包一层 lambda 则 `disconnect` 找不到原函数。
   - 检查器给这类错误提供写 `as` 的备选修复。候选校验不把它算作修复循环会修的错误，所以推断出的类型照旧撤回，而不是在读出处转换。
   - 修复循环只在没有其他修复的一轮写 `as`，因为改为 `T?` 等修复决定值是否可空。
-- **不转换的 `as` 写回原值**：GDScript 的 `x as T` 转为非类的类型时由 `x` 构造。`x` 已是 `T` 时得到原值；`x` 为 `Array[E]` 而 `T` 为 `Array[T']` 时得到同一个数组，不查元素（`modules/gdscript/gdscript_byte_codegen.cpp:1041-1048`，`modules/gdscript/gdscript_vm.cpp:1627-1643`，`core/variant/variant_construct.cpp:204`，`ed1daf0`）。本语言的 `as` 只转对象（规范 §5.3），修复因此写回 `x`。
+- **不转换的 `as` 写回原值**：GDScript 的 `x as T` 转为非类的类型时由 `x` 构造。`x` 已是 `T` 时得到原值；`x` 为 `Array[E]` 而 `T` 为 `Array[T']` 时得到同一个数组，不查元素（`modules/gdscript/gdscript_byte_codegen.cpp:1041-1048`，`modules/gdscript/gdscript_vm.cpp:1627-1643`，`core/variant/variant_construct.cpp:204`）。本语言的 `as` 只转对象（规范 §5.3），修复因此写回 `x`。
   - `x` 已是 `T` 时总是如此。Ring 的 `oppressive_enemy.gd` 中 `get_direction_to_paddle("bottom") as Vector2` 由此不再撤回推断出的 `-> Vector2`。
   - `T'` 是 `E` 的子类时只在位置不期望类型处如此，读出的元素是 `E`，传给 `T'` 的位置照上文写 `as`。
   - `for` 遍历这样的数组而循环变量未写类型时，循环变量写上 `T'`，每次迭代检查元素（规范 §5.7）。原文的循环变量不检查而按 `T'` 使用，元素不是 `T'` 时在这里提前出错。
   - 反向转换保留循环变量的类型，GDScript 对写了子类的循环变量同样逐个检查（`modules/gdscript/gdscript_analyzer.cpp:2353-2356`，`modules/gdscript/gdscript_byte_codegen.cpp:1746-1747`）。Ring 的 `resource_manager.gd` 由此写成 8 处 `for drop_tres: Drop_Info in drop_tres_pool:`。
   - 期望 `Array[T']` 的位置不提供，留作编译错误。
-- **含义确定的改写**：以下由修复写下，与 GDScript 的做法相同（`ed1daf0`），反向转换照原样保留，GDScript 都接受。
+- **含义确定的改写**：以下由修复写下，与 GDScript 的做法相同，反向转换照原样保留，GDScript 都接受。
   - 字典的点号键：`d.key` 写成 `d[&"key"]`，键为 String 的类型化字典写成 `d["key"]`。GDScript 的点号按 StringName 键读写，类型化字典把它转为 String（`core/variant/variant_setget.cpp:259-261, 290-296`，`core/variant/container_type_validate.h:60-68`）。`key` 是字典方法名时不改，留在 GDScript 的类的 enum 上也不改。
   - 内置类型的 `x as T` 写成 `T(x)`：GDScript 由 `x` 构造它，构造不了时在调试构建中出错（`modules/gdscript/gdscript_byte_codegen.cpp:1041-1048`，`modules/gdscript/gdscript_vm.cpp:1627-1650`）。不改带类型容器、本语言 enum 和对象。该错误另给严格的 `T.try_from(x)`（规范 §5.3）。
   - 内置值的 `x == null` 写成 `false`，`!= null` 写成 `true`（`core/variant/variant_op.cpp:533-571, 655-693`）。只改读取时不做别的事的值，即名字及其成员。
@@ -1058,13 +1058,13 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
     - GDScript 赋值时才转换的场景或资源存值，改写要动场景或资源；
     - 每处 emit 都与所写参数矛盾的信号，这多半是原文的缺陷。
 - **从根取 autoload 改用名字**：字面量路径如 `$"/root/Audio"` 由自动修复改用其名字（规范 §7.3），反向转换保留名字（GDScript 带 `*` 的 autoload 同为全局名）。
-  - 节点在树中时两者取到同一节点：GDScript 的 `$` 是在自己上调 `get_node()`（`modules/gdscript/gdscript_compiler.cpp:743-756`，`ed1daf0`）。绝对路径从最上层须名为 `root` 的祖先（场景树根窗口）走起（`scene/main/node.cpp:1918-1921, 1938`，`scene/main/scene_tree.cpp:2071`），本语言名字在这个根下按名查找。所有 autoload 先挂到根下再入树，就绪时彼此均已在树中（`main/main.cpp:4562-4564`，`scene/main/scene_tree.cpp:586-591`）。
+  - 节点在树中时两者取到同一节点：GDScript 的 `$` 是在自己上调 `get_node()`（`modules/gdscript/gdscript_compiler.cpp:743-756`）。绝对路径从最上层须名为 `root` 的祖先（场景树根窗口）走起（`scene/main/node.cpp:1918-1921, 1938`，`scene/main/scene_tree.cpp:2071`），本语言名字在这个根下按名查找。所有 autoload 先挂到根下再入树，就绪时彼此均已在树中（`main/main.cpp:4562-4564`，`scene/main/scene_tree.cpp:586-591`）。
   - 节点不在树中时 GDScript 报错得 `null`，本语言照样取到 autoload（`scene/main/node.cpp:1910`），但真实代码不这样用：tanks-of-freedom-ii 的 125 处都是 `@onready` 初始值，就绪时节点总在树中。`get_node_or_null()` 与另一接收者上的 `get_node()` 只报错不改（前者找不到得 `None`，后者接收者要求值）。
 - **多参信号的结果按字段读**：`await` 多参信号的结果上，字面量下标由自动修复改为字段，如 `args[1]` 改为 `args.response_code`（规范 §9.6）。原文写作 `var args: Array = await ...` 时，自动修复去掉 `: Array`，此后按字段读取，把结果继续当作 `Array` 传递或返回处包上 `Array(args)`。godot-tiny-mmo 的 `source/client/gateway/gateway.gd:342` 由此只按字段读取，godots 的 `src/http_client.gd:29` 返回 `Array(response)`。下标不是字面量的和其他把它当作 `Array` 的用法（如 `args.size()`）留作编译错误。反向转换去掉 `Array(...)`，并按字段所指参数的位置写回下标。
 - **静态类型缺失成员**：
   - 静态类型为 `Object` 时改为按名访问（GDScript 本来就按名查找）：弃返回值调用改为 `call("名字", ...)`，属性写改为 `set("名字", v)`，项目中同名函数补 `pub`。读属性或用返回值得到 `Variant`，留作编译错误由人定型。值为 `Object?` 时先补 `.unwrap()`，与其他未判空的使用相同。报告列出每处，注明可改用接口或具体类：前者转不回 GDScript，后者要靠场景事实判断。
   - 静态类型是缺该成员的具体类时，先由流入改窄所写的类型（上文“写宽了的类型”），或由场景定出更准类型（导出场景写 `PackedScene[T]`，一致父节点写 `@parent(T)`）。定不出的留作编译错误，提供按名访问和转具体类两项备选，不自动转 `Object` 按名访问。
-- **值上的 `new()`**：GDScript 在值上调用 `new(...)` 时，按名调用其类最近的 `_init`（`modules/gdscript/gdscript.cpp:122-128, 192-197, 1078`，`ed1daf0`）。检查器看不出是哪个类，本语言的这种构造却只接受 `pub` 的 `_init`（规范 §4.2，`src/adapter/pet_script.cpp:262-265`）。所以推断之后，集合中接受同样多实参的 `_init` 都补上 `pub`，与按名调用同名函数相同。
+- **值上的 `new()`**：GDScript 在值上调用 `new(...)` 时，按名调用其类最近的 `_init`（`modules/gdscript/gdscript.cpp:122-128, 192-197, 1078`）。检查器看不出是哪个类，本语言的这种构造却只接受 `pub` 的 `_init`（规范 §4.2，`src/adapter/pet_script.cpp:262-265`）。所以推断之后，集合中接受同样多实参的 `_init` 都补上 `pub`，与按名调用同名函数相同。
   - 补多了不改变 GDScript 中的含义，补少了要到运行时才出错。tanks-of-freedom-ii 以 0 到 4 个实参这样构造触发器、结果、事件和 AI 动作（`scenes/board/logic/scripting/triggers/templates.gd:16`，`scenes/board/logic/events.gd:20`）。
   - 实参不计为这些 `_init` 参数的流入，因为计入时由已知类构造定型的参数会合并成 `Variant`（[设计说明](design-notes.md)）。
 
@@ -1083,8 +1083,8 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - 擦除规则（规范 §1.2、§10.1）：去掉 `pub`、`async`、`@late`、`@owner(T)`、`@parent(T)`、`.unwrap()`、`.detach()` 和对象类型的 `?`。`None` 写成 `null`。`Some(v)` 写成 `v`；它是运算的操作数而 `v` 带运算符时写成 `(v)`。`PackedScene[T]` 写成 `PackedScene`。`T??` 或 `Variant?` 的 `.flatten()` 和 `.unwrap_or(None)` 写成接收者，GDScript 的一个 null 兼作两层（规范 §3.4）；comedot 由此转回读格子的 `cellData.get(coordinates)`（`Scripts/Data/GridDictionary.gd:29`）。
   - 类型按 GDScript 能写的写（规范 §3.11、§10.1）：
     - 值类型的 `T?` 不写类型，以它推断的 `:=` 改为 `=`，因为 GDScript 推断不出无类型的值；
-    - 返回值的函数靠穷尽而无 `_` 的 `match` 覆盖返回路径时（规范 §5.6）不写返回类型。GDScript 只在有接住任意值的分支时才这样算（`modules/gdscript/gdscript_parser.cpp:2467-2475, 2543`，`ed1daf0`），不写返回类型时同样在每条路径返回该值。TowDownGame 按 enum 取名字的函数由此转回原样（`autoload/Utils.gd:124-142`）；
-    - 导出的值类型 `T?` 写成 `Variant`，属性信息与本语言导出的相同（`src/adapter/pet_script.cpp:85`，`modules/gdscript/gdscript_parser.cpp:4850-4854`，`ed1daf0`）；
+    - 返回值的函数靠穷尽而无 `_` 的 `match` 覆盖返回路径时（规范 §5.6）不写返回类型。GDScript 只在有接住任意值的分支时才这样算（`modules/gdscript/gdscript_parser.cpp:2467-2475, 2543`），不写返回类型时同样在每条路径返回该值。TowDownGame 按 enum 取名字的函数由此转回原样（`autoload/Utils.gd:124-142`）；
+    - 导出的值类型 `T?` 写成 `Variant`，属性信息与本语言导出的相同（`src/adapter/pet_script.cpp:85`，`modules/gdscript/gdscript_parser.cpp:4850-4854`）；
     - 函数类型写成 `Callable`；
     - 嵌套容器只写外层，如 `Array[Array[int]]` 写成 `Array[Array]`；元素含值类型 `T?` 的容器不写类型参数。
   - GDScript 读作无类型之处：
@@ -1093,10 +1093,10 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
     - 在这样的对象上赋值或调用，或放进嵌套容器时，带类型容器的字面量写成 `[...] as Array[T]`，GDScript 由此给它类型（`:3808-3815`）。类没有全局名时不转换。
     - 没写类型的常量，其值为带类型容器的字面量时，写上这个类型，如 `const X := [[1, 2]]` 写成 `const X: Array[Array] = [[1, 2] as Array[int]]`。GDScript 只按写出的类型给常量的字面量定类型（`:2109-2137, 2157-2158`），否则常量是无类型容器，赋给带类型的变量、参数或返回值时出错（`modules/gdscript/gdscript_vm.cpp:1454`）。常量不会再被赋值，写上类型只给 GDScript 补上本语言已有的类型。Super-Mario-Bros.-Remastered 的 `ChallengeModeHandler.gd:95-98` 把这样的常量赋给 `Array[Array]` 局部变量。
     - `:=` 声明的成员和参数不这样改：写上类型后，其他文件中的 GDScript 赋给它们的无类型容器会出错。
-  - `@warning_ignore` 去掉本语言的名字，名字全去掉时删去注解，因为 GDScript 拒绝不认识的名字（`modules/gdscript/gdscript_parser.cpp:5122-5129`，`ed1daf0`）。
+  - `@warning_ignore` 去掉本语言的名字，名字全去掉时删去注解，因为 GDScript 拒绝不认识的名字（`modules/gdscript/gdscript_parser.cpp:5122-5129`）。
   - 用到 GDScript 没有的特性（规范 §13.4）、有编译错误（含场景检查报在它上面的，§6.4），或同名 `.gd` 已在时，文件不转换，报告以 `hint:` 列出每处。摘要把这样的文件计入留下的文件，不计为错误，错误只计转换造成的（见下文）。正向迁移同样留下同名 `.pet` 已在的 `.gd`，连同其继承树。
   - GDScript 不接受的两种写法也使文件不转换：
-    - 内部类只写名字读外层类的静态变量或调用其静态函数。GDScript 只经外层类名找到它们（`modules/gdscript/gdscript_analyzer.cpp:4228-4256, 4270-4275`，`ed1daf0`），只写名字的 `log` 会读成数学函数；
+    - 内部类只写名字读外层类的静态变量或调用其静态函数。GDScript 只经外层类名找到它们（`modules/gdscript/gdscript_analyzer.cpp:4228-4256, 4270-4275`），只写名字的 `log` 会读成数学函数；
     - 静态变量的初始化式经它读的静态变量（含其中 lambda 读的）绕回自己。GDScript 解析变量时连带解析初始化式读到的成员，绕回时报错（`modules/gdscript/gdscript_analyzer.cpp:984-987, 1052-1054, 2110, 4198-4199`）；本语言运行时报为成环（规范 §4.8）。环上的每个文件都不转换。
   - Option 的方法：接收者是局部变量、参数或无 getter 的本类成员时写成条件表达式，作操作数时加括号。
     - 本语言的方法调用总是先求值实参（规范 §3.4），条件表达式只求值用到的一支。所以实参须求值看不出来：字面量、`self`、lambda、包着这类值的 `Some`、不经调用即可读的名字、常量、作值的方法或类，以及以它们为操作数的运算。`/` 和 `%` 除外，因为除数为零时出错。
@@ -1115,10 +1115,10 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - 元素只在本语言中存在的 `Array(x)` 写成 `Array(x, TYPE_NIL, &"", null)`，`Dictionary(x)` 同理，得到同样的无类型副本（`core/variant/array.cpp:874-879`，`core/variant/dictionary.cpp:753-758`）。
   - `var x := T.new(m = v)` 的具名成员改为语句后另起一行的 `x.m = v`，与调用后按书写顺序经 setter 赋值相同（`src/compiler/lower.cpp:1594-1600`）。`instantiate(...)` 须写明变量类型，GDScript 把它的结果定为 `Node`。其余位置的具名成员不转换。
   - match 的 `Some(p)` 写成 `p`。`p` 是绑定或 `_` 时 GDScript 也接住 `null`，所以前面须有 `None` 分支才这样转换。
-    - 前面没有 `None` 分支的 `Some(var x)` 写成 `var x when x != null`，已有的守卫接在后面并加括号。GDScript 按序试各分支，模式匹配后才求值守卫，守卫不成立就试下一个分支（`modules/gdscript/gdscript_compiler.cpp:1938-1983`，`ed1daf0`），与本语言对 `None` 越过 `Some(var x)` 相同。
+    - 前面没有 `None` 分支的 `Some(var x)` 写成 `var x when x != null`，已有的守卫接在后面并加括号。GDScript 按序试各分支，模式匹配后才求值守卫，守卫不成立就试下一个分支（`modules/gdscript/gdscript_compiler.cpp:1938-1983`），与本语言对 `None` 越过 `Some(var x)` 相同。
     - 前面没有 `None` 分支的 `Some(_)` 不转换，守卫无名字可判。
   - 对象 `T?` 上的 `None` 模式写成 `var _none when not is_instance_valid(_none)`，名字取文件中没有的，已有的守卫同样接在后面。
-    - GDScript 的 `null` 模式先比较类型，已释放对象的类型不是 null（`modules/gdscript/gdscript_compiler.cpp:1435-1453`，`ed1daf0`）。`is_instance_valid()` 把它与 null 同样对待，同本语言读作 `None`（规范 §3.3）。
+    - GDScript 的 `null` 模式先比较类型，已释放对象的类型不是 null（`modules/gdscript/gdscript_compiler.cpp:1435-1453`）。`is_instance_valid()` 把它与 null 同样对待，同本语言读作 `None`（规范 §3.3）。
     - 嵌在其他模式中或与其他模式并列的这种 `None` 使文件不转换。
     - `== None` 照常写成 `== null`。GDScript 中对象与 null 的 `==` 同样把已释放对象当作 null（`core/variant/variant_op.h:484-494, 533-543`）。
   - 转回一个类时连带它的整棵继承树，与正向相同；树中有文件不转换时整棵树留下，报告写明是哪个文件。
@@ -1138,8 +1138,8 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
     - 不转换的 `as` 写回的原值，以及遍历这样的数组的循环变量写上的类型；
     - 补上的 `return None` 写回为 `return null`，包括对象类型函数中原本只写的 `return`；
     - 推断写下或改窄的类型。反向只读 `.pet`，分不出哪些类型是推断写下的；它们都经检查器核验，GDScript 照样接受；
-    - 真值判断写成的比较、`is_empty()` 和 `is_instance_valid()`。GDScript 的真值即 `is_zero()` 之反，对象按存活判断，与 `!= null` 相同（`core/variant/variant.cpp:878-953`，`core/variant/variant_op.cpp:1120-1122`，`ed1daf0`）；
-    - 修复写下的转换：`int(x)`、`float(x)`、packed array 的构造和写成 `6.0` 的 `6`，以及改用方法或信号本身的 `call_deferred()` 和 `emit()`。期望 enum 处的 `int` 写成的 `E(x)` 转回 `x as E`：GDScript 照收 `int`（`modules/gdscript/gdscript_analyzer.cpp:6397-6400`，`ed1daf0`），引擎 enum 开放，本语言 enum 只在 `int` 是其某个值的常量时这样写，转换都不改变它（规范 §3.7）；
+    - 真值判断写成的比较、`is_empty()` 和 `is_instance_valid()`。GDScript 的真值即 `is_zero()` 之反，对象按存活判断，与 `!= null` 相同（`core/variant/variant.cpp:878-953`，`core/variant/variant_op.cpp:1120-1122`）；
+    - 修复写下的转换：`int(x)`、`float(x)`、packed array 的构造和写成 `6.0` 的 `6`，以及改用方法或信号本身的 `call_deferred()` 和 `emit()`。期望 enum 处的 `int` 写成的 `E(x)` 转回 `x as E`：GDScript 照收 `int`（`modules/gdscript/gdscript_analyzer.cpp:6397-6400`），引擎 enum 开放，本语言 enum 只在 `int` 是其某个值的常量时这样写，转换都不改变它（规范 §3.7）；
     - 声明无类型容器写下的 `Array` 或 `Dictionary`，GDScript 照样接受；
     - 隐式向下转换在其余位置写下的 `(x as T)` 和 `(x as T) if x != null else null`，以及值可能为空时写下的 `x as T`；
     - 写了类型之处的显式 `x as T`，迁移补上 `.unwrap()`，转回写成 `x`。类不符时原文得 null，转回的文件在调试构建中出错，迁移后的文件本已在 `unwrap()` 处出错；

@@ -1,6 +1,6 @@
 # 引擎事实
 
-[语言规范](language-spec.zh.md)所依据的引擎和 GDScript 行为核对表，基于 Godot 4.7.2-stable（提交 `ed1daf0`），路径相对于 Godot 仓库的根目录。升级核对基线时用 `tools/update_engine_facts.py` 移动行号。引擎改过的引用保留原行号并标上原提交，工具每次运行都列出它们；重读这些事实后改为新行号，去掉标注。
+[语言规范](language-spec.zh.md)所依据的引擎和 GDScript 行为核对表，基于 Godot 4.7.2-stable（提交 `ed1daf0`），路径相对于 Godot 仓库的根目录。升级核对基线时用 `tools/update_engine_facts.py` 移动本表和[实现架构](architecture.md)的行号。引擎改过的引用保留原行号并标上原提交，工具每次运行都列出它们；重读这些事实后改为新行号，去掉标注。
 
 | 事实 | 出处 | 规范章节 |
 |---|---|---|
