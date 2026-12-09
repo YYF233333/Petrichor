@@ -32,6 +32,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 
 - Setup is in `docs/getting-started.md` (Building from Source), build options in `scons -h`, test and benchmark commands in their scripts. Machine notes go in the ignored `AGENTS.local.md`, named only here. Close the editor before rebuilding: the extension does not reload.
 - Derive tests from the spec, the engine and real code, not from the implementation (architecture §3). Keep a test only when it protects a spec rule or real script defect that no other test covers; remove tests of engine behavior, implementation details or duplicates.
+- Run each new test on the commit before the change it covers, and show in the report that it fails there at the check it adds.
 - Do not rerun tests needlessly. Run the full engine suite when a large feature finishes, not before every commit; bisect regressions and cut slow build or test paths.
 - Code is a liability: keep only real complexity, and count fewer lines as progress.
   - Remove dead paths, duplicated rules, single-use abstractions, unused generality and checks for impossible states. Replace rare, hard-to-test fallbacks with definite errors.
@@ -48,6 +49,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 - The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `main` with `git merge --no-ff` and pushes, first switching the shared tree back to `main` if the branch was there; a branch of one commit fast-forwards. The merge's subject has the usual form, and its body says what the batch lets users do, with measurements.
 - Hooks in `tools/hooks/` and CI run `tools/pre-commit-config.yaml`.
 - Write commit messages in English. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. Put only what `git blame` cannot find in the body: non-obvious causes, spec or engine citations, measurements and traps in rejected alternatives.
+- A commit that fixes a defect ends with `Found-by:`, saying how the defect was found, and with `Fixes:` and the commit that brought it, when known. The hook lists the values.
 
 ## Workflow
 

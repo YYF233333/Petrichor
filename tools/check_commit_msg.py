@@ -1,6 +1,22 @@
+import re
 import sys
 
 LIMIT = 72
+# How a fixed defect was found, so that what each check catches can be counted.
+FOUND_BY = (
+    "review",
+    "reading",
+    "hand-try",
+    "tests",
+    "ci",
+    "fuzz",
+    "differential",
+    "sanitizer",
+    "real-project",
+    "user",
+)
+FOUND_BY_LINE = re.compile(r"Found-by: (\S+)( \(.+\))?")
+FIXES_LINE = re.compile(r"Fixes: [0-9a-f]{7,40}")
 AREAS = (
     "Spec",
     "Arch",
@@ -43,6 +59,12 @@ def check(lines):
     for number, line in enumerate(lines[2:], 3):
         if len(line) > LIMIT and "http://" not in line and "https://" not in line and " " in line.lstrip(" -*"):
             errors.append(f"line {number} has {len(line)} characters; wrap the body at {LIMIT} columns.")
+        if line.startswith("Found-by:"):
+            match = FOUND_BY_LINE.fullmatch(line)
+            if not match or match.group(1) not in FOUND_BY:
+                errors.append(f"line {number}: write 'Found-by: <how>', optionally followed by ' (detail)', where how is one of {', '.join(FOUND_BY)}.")
+        if line.startswith("Fixes:") and not FIXES_LINE.fullmatch(line):
+            errors.append(f"line {number}: write 'Fixes: <hash>', the commit that brought the defect.")
     return errors
 
 
