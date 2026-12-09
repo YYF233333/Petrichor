@@ -28,10 +28,12 @@ Refactorings that remove code, taken in this order. Each minor release takes one
     - a script without a name reads as its engine class in errors: "Array[Node] holds Node, not Node.";
   - temporaries: dead slots build no containers since `5443b7b3` (architecture §2.2, "死槽位"). Since `a8e6538a` a literal is one MAKE_CONTAINER, and GET_INDEX, CAST_OBJECT, NEW_OBJECT, literals and every declaration's value go straight into the local, without MOVE_VALUE and CLEAR (architecture §2.1, "就地写回与计数循环"). Net of the day's loops, 12-09 evening while another build ran: `temp_arrays` 119.7 ns per turn against 134.8 is done. `temp_dictionaries` 226.4 against 210.7 is still 7% slower, for a cause not profiled yet;
   - `untyped_dict_reads`, 49.1 against 25.9 with the loop since `a8e6538a` (12-09 evening). It reads straight into its local now. Where the rest goes was not profiled again.
-- `@tool` as spec §12.6 settles it, and the migration takes `@tool` files and their trees (architecture §6.6's exclusion goes).
-  - Gather into one check the about ten branches on `Engine::is_editor_hint()` that mean no code runs in the editor.
-  - `PetScript::set_image` swaps every instance's image without comparing declarations. A structural change must turn the instances into placeholders instead, or a changed layout corrupts memory.
-  - On a placeholder the runtime now says "The receiver is not a Petrichor instance." (`src/runtime/vm.cpp:1403, 1807`). The error must name the script and say it lacks `@tool`.
+- `@tool` as spec §12.6 settles it, and the migration takes `@tool` files and their trees (architecture §6.6's exclusion goes). Tool code runs in the editor since the first batch (architecture §2.4, "编辑器中运行"). Left for the second:
+  - after a save, a change of a static variable's initializer or of `_static_init` restarts the class's static variables, as a change of their declarations does now; one of function bodies alone keeps them;
+  - the editor lists the scenes to reopen after a structural change; a warning in the output names them now;
+  - check that a method value or lambda made on an instance that became a placeholder reports a program error when called;
+  - compound assignment of a placeholder's `@export` member, as `item.count += 1`, reports that the script lacks `@tool`: a place needs the member's slot, which a placeholder has none of;
+  - the migration's exclusion of `@tool` trees.
 
 ## Later releases
 
