@@ -51,6 +51,7 @@ Writing entries:
 
 ### Fixed
 
+- Editor: Petrichor's shortcuts act only in tabs of `.pet` scripts, so F2 in a GDScript tab renames with Godot 4.8's own Rename Symbol ([124daa1e](https://github.com/YYF233333/Petrichor/commit/124daa1e)).
 - Runtime: `assign()`, `append_array()` and the like from an untyped container no longer format a message for each element they check, which made them about 47 times slower ([26926a0b](https://github.com/YYF233333/Petrichor/commit/26926a0b)).
 - Editor: Saving a script whose file cannot be written, as on a full disk, fails, where the tab was marked saved ([f2a6e1f3](https://github.com/YYF233333/Petrichor/commit/f2a6e1f3)).
 - CLI: `pet build` fails when it cannot write a script's bytecode, where it succeeded on a full disk ([f2a6e1f3](https://github.com/YYF233333/Petrichor/commit/f2a6e1f3)).
