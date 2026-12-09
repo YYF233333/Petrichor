@@ -50,7 +50,7 @@ func _run(only: String) -> void:
 		checks.append(_check_highlighting)
 	checks.append_array([_check_members_overview, _check_documentation, _check_script_dialog, _check_autoload_by_uid, _check_rename_reloads, _check_rename_undo_moved])
 	if godot_4_7:
-		checks.append_array([_check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
+		checks.append_array([_check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
 	elif only.is_empty():
 		print("editor check: the refactorings and quick fixes are left out, as they need Godot 4.7")
 	if not only.is_empty():
@@ -636,11 +636,40 @@ func _check_script_dialog() -> void:
 	await get_tree().process_frame
 	var path: LineEdit = dialog.find_children("*", "LineEdit", true, false).filter(func(e): return e.text.begins_with("res://"))[0]
 	_check(path.text == script_path and not dialog.get_ok_button().disabled, "the dialog proposes a .pet file named after the node, which it accepts")
+	var templates: OptionButton = dialog.find_children("*", "OptionButton", true, false)[1]
+	_check(templates.get_item_text(templates.selected) == "Object: Empty", "the dialog offers the empty template")
 	dialog.get_ok_button().pressed.emit()
 	var script: Script = load(script_path)
 	_check(FileAccess.get_file_as_string(script_path) == "extends Node2D\n" and script.get_class() == "PetScript" and player.get_script() == script, "the file has the language's template, loads as its script, and the node has it")
 	_close_scene()
 	for file in [scene_path, script_path, script_path + ".uid", "res://.godot/petrichor/player.petc"]:
+		DirAccess.remove_absolute(file)
+
+
+# Spec §10.5: connecting a signal to a method the script lacks has the script
+# editor write the method at its end, pub as a connected method must be, with
+# the signal's arguments as the dialog gives them, and save it. One it has is
+# left alone (editor/scene/connections_dialog.cpp:1018-1090,
+# editor/script/script_editor_plugin.cpp:2663-2700; ed1daf0).
+func _check_signal_callback() -> void:
+	var path := "res://editor_callback.pet"
+	_write(path, "extends Node2D\n\n\npub func _on_hit() -> void:\n\tpass\n")
+	var node := Node2D.new()
+	node.set_script(load(path))
+	# The tabs of the files that the checks before removed, which saving the
+	# script reloads (editor/script/script_editor_plugin.cpp:803-845, 2420-2424).
+	var script_editor := EditorInterface.get_script_editor()
+	for open: Script in script_editor.get_open_scripts():
+		if not FileAccess.file_exists(open.resource_path):
+			script_editor.close_file(open.resource_path)
+	var editor_node := EditorInterface.get_base_control().get_parent()
+	editor_node.emit_signal("script_add_function_request", node, "_on_hit", PackedStringArray())
+	editor_node.emit_signal("script_add_function_request", node, "_on_body_entered", PackedStringArray(["body: Node2D", "source:Area2D", "extra_arg_0: int"]))
+	var text := FileAccess.get_file_as_string(path)
+	_check(text == "extends Node2D\n\n\npub func _on_hit() -> void:\n\tpass\n\n\npub func _on_body_entered(body: Node2D, source: Area2D, extra_arg_0: int) -> void:\n\tpass\n" and _compiles(load(path), path), "the method connected is written pub, typed, once" + ("" if text.contains("_on_body_entered") else ": " + text))
+	node.free()
+	EditorInterface.get_script_editor().close_file(path)
+	for file in [path, path + ".uid", "res://.godot/petrichor/editor_callback.petc"]:
 		DirAccess.remove_absolute(file)
 
 

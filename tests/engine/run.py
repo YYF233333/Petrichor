@@ -293,14 +293,14 @@ def send_editor_message(connection, command, data):
 
 def run_evaluate(godot):
     """Stands in for the editor's evaluator at the breakpoint in step() of
-    breakpoint.pet, with an expression that reads a member. The answer holds
-    the expression, 3, the value's type and the value (remote_debugger.cpp:549-618,
-    debugger_marshalls.cpp:65-88). Then the game runs on with breakpoints and
-    error breaks off. Error breaks are off before the expression too: the
-    engine loads every global class for it (:598-607), and the static
-    initialization of one of the project's fails. Gives the run, and whether
-    the answer came in the break."""
-    answer = b"".join(encode_variant(value) for value in ["calls + 4321", 3, 2, 4321])
+    breakpoint.pet, with an expression that reads members, pub or not (spec
+    §10.5). The answer holds the expression, 3, the value's type and the value
+    (remote_debugger.cpp:549-618, debugger_marshalls.cpp:65-88). Then the game
+    runs on with breakpoints and error breaks off. Error breaks are off before
+    the expression too: the engine loads every global class for it
+    (:598-607), and the static initialization of one of the project's fails.
+    Gives the run, and whether the answer came in the break."""
+    answer = b"".join(encode_variant(value) for value in ["calls + hidden + 21", 3, 2, 4321])
     with socket.create_server(("127.0.0.1", 0)) as server:
         server.settimeout(TIMEOUT)
         running = Running(
@@ -335,7 +335,7 @@ def run_evaluate(godot):
             answered = receive(encode_variant("debug_enter"))
             send_editor_message(connection, "set_ignore_error_breaks", [1])
             if answered:
-                send_editor_message(connection, "evaluate", ["calls + 4321", 0])
+                send_editor_message(connection, "evaluate", ["calls + hidden + 21", 0])
                 answered = receive(answer) and b"step returned" not in running.output
             send_editor_message(connection, "set_skip_breakpoints", [1])
             send_editor_message(connection, "continue", [])
@@ -1980,8 +1980,8 @@ def check_queries(client, project, uri):
 
     shown = [hover and hover["contents"]["value"] for hover in (ask("textDocument/hover", needle) for needle in ["雨,", "move(maxf", "speed = maxf", "rotate_y"])]
     expect(
-        "lsp: hover shows the call hint's signature or the type, and the docs",
-        shown == ["```petrichor\nvar 雨: String\n```", "```petrichor\nfunc Tour.move(amount: float, player: Player) -> void\n```\n\nMoves by [param amount].", "```petrichor\nvar Tour.speed: float\n```", "```petrichor\nfunc Node3D.rotate_y(angle: float) -> void\n```"],
+        "lsp: hover shows the call hint's signature or the type, and the docs in Markdown",
+        shown == ["```petrichor\nvar 雨: String\n```", "```petrichor\nfunc Tour.move(amount: float, player: Player) -> void\n```\n\nMoves by `amount`.", "```petrichor\nvar Tour.speed: float\n```", "```petrichor\nfunc Node3D.rotate_y(angle: float) -> void\n```"],
         str(shown),
     )
 
@@ -2548,7 +2548,7 @@ def run_debugger_groups(godot):
         "--path",
         str(PROJECT),
         "res://language/breakpoint.tscn",
-        commands=["locals", "members", "s", "members", "c", "c", "locals", "c", "c"],
+        commands=["locals", "members", "s", "members", "c", "c", "locals", "c", "locals", "c", "c"],
     )
     expect_run(
         "breakpoint",
@@ -2571,12 +2571,18 @@ def run_debugger_groups(godot):
             "n: 3",
             "breakpoint: step on a thread returned 7",
             "Debugger Break, Reason: 'Breakpoint'",
+            "*Frame 0 - res://language/breakpoint.pet:28 in function 'sides'",
+            "total: 0",
+            "shade: 2",
+            "breakpoint: sides returned 2",
+            "Debugger Break, Reason: 'Breakpoint'",
             "*Frame 0 - res://language/breakpoint.pet:16 in function 'pause'",
             "breakpoint: pause returned 5",
         ],
         ["Division by zero."],
     )
     expect("breakpoint: a local not yet declared is not listed", "later:" not in output, output)
+    expect("breakpoint: a local of the block before is not listed", "shade: 1" not in output, output)
 
     # The editor's evaluator reads the frame's instance and keeps the break.
     code, output, answered = run_evaluate(godot)

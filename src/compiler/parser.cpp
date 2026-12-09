@@ -1667,12 +1667,13 @@ class Parser {
 		return p_name == "tool" || is_named(CLASS_ANNOTATIONS, p_name);
 	}
 
-	// Whether the @abstract at the cursor is the class's: it is when class_name,
-	// extends or an annotation only a class takes comes before any member, as
-	// in GDScript (modules/gdscript/gdscript_parser.cpp:715-754); otherwise it is
-	// the function's after it.
-	bool abstract_heads_class() const {
-		size_t i = 2;
+	// Whether @abstract or @warning_ignore at the cursor is the class's: it is
+	// when class_name, extends or an annotation only a class takes comes before
+	// any member, as in GDScript (modules/gdscript/gdscript_parser.cpp:715-754,
+	// 776-811); otherwise it is the member's after it, which the ## comment
+	// above it documents.
+	bool annotation_heads_class() const {
+		size_t i = 0;
 		while (true) {
 			const TokenKind kind = peek(i).kind;
 			if (kind == TokenKind::Newline) {
@@ -2030,12 +2031,12 @@ public:
 			// A region of ignored warnings also opens or closes in the header,
 			// as in GDScript (modules/gdscript/gdscript_parser.cpp:741-743), and
 			// @warning_ignore comes before it too (182, 719-722, 776).
-			if (check(TokenKind::At) && (is_warning_region(peek(1).text) || (!seen_member && peek(1).text == "warning_ignore"))) {
+			if (check(TokenKind::At) && (is_warning_region(peek(1).text) || (!seen_member && peek(1).text == "warning_ignore" && annotation_heads_class()))) {
 				statement_annotation();
 				continue;
 			}
 			// Class annotations open the header (spec §2.1, §2.3).
-			if (!seen_member && check(TokenKind::At) && is_class_annotation(peek(1).text) && (peek(1).text != "abstract" || abstract_heads_class())) {
+			if (!seen_member && check(TokenKind::At) && is_class_annotation(peek(1).text) && (peek(1).text != "abstract" || annotation_heads_class())) {
 				advance();
 				const Token &name = advance();
 				if (name.text == "abstract") {

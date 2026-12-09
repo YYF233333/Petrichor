@@ -7,6 +7,7 @@
 #include "compiler/references.h"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <string>
 #include <utility>
@@ -120,9 +121,12 @@ uint64_t compiler_id();
 // `r_applied` gets those applied.
 std::map<std::string, std::vector<CheckedEdit>> fixed_together(const std::vector<std::pair<const Fix *, std::string>> &p_fixes, std::vector<const Fix *> &r_applied);
 
-// The edits that fix all of an automatic kind in the file compiled
-// (architecture §2.1), in order: of each fix of the kind that edits only
-// that file, applied together (fixed_together()).
-std::vector<CheckedEdit> fix_all(const CompileResult &p_result, FixKind p_kind);
+// The edits of `p_source` that fix all of an automatic kind in it
+// (architecture §2.1), in order and apart. Each round applies together
+// (fixed_together()) each fix of the kind that edits only the file, in what
+// `p_compile` makes of the text the round before left, as migrate() does,
+// until a round applies none. So a fix nested in another of its kind is
+// applied too. An edit that touches one of an earlier round joins it.
+std::vector<CheckedEdit> fix_all(const std::string &p_source, const CompileResult &p_result, FixKind p_kind, const std::function<CompileResult(const std::string &)> &p_compile);
 
 } // namespace petrichor::compiler

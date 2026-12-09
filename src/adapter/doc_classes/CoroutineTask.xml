@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="CoroutineTask" inherits="RefCounted" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		A Petrichor task, as the engine and GDScript see it.
+	</brief_description>
+	<description>
+		Calling an [code]async[/code] function of Petrichor starts a task. When the function first suspends, GDScript gets the task's [signal completed] signal, which it awaits. A Petrichor [code]async[/code] method reports an untyped [Variant] result to the engine.
+		A task that finishes emits [signal completed] with its result. A cancelled one emits [signal cancelled], then [signal completed] with [code]null[/code]. A failed one emits only [signal completed] with [code]null[/code], as the failure was already reported as a program error.
+	</description>
+	<tutorials>
+	</tutorials>
+	<methods>
+		<method name="cancel">
+			<return type="void" />
+			<description>
+				Cancels the task. A suspended task stops at once; a running one, at its next [code]await[/code] or return. A task that has ended stays as it was.
+			</description>
+		</method>
+	</methods>
+	<signals>
+		<signal name="cancelled">
+			<param index="0" name="reason" type="int" />
+			<description>
+				Emitted when the task is cancelled, before [signal completed]. [param reason] is a value of Petrichor's [code]CancelReason[/code]: [code]0[/code] ([code]REQUESTED[/code]) after [method cancel], [code]1[/code] ([code]OWNER_FREED[/code]) when the object running it is freed, [code]2[/code] ([code]AWAITED_FREED[/code]) when the object it awaits is freed.
+			</description>
+		</signal>
+		<signal name="completed">
+			<param index="0" name="result" type="Variant" />
+			<description>
+				Emitted when the task ends: with its result when it finishes, with [code]null[/code] when it is cancelled or fails.
+			</description>
+		</signal>
+	</signals>
+</class>

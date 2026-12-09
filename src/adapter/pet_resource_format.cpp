@@ -102,7 +102,10 @@ Error PetResourceSaver::_save(const Ref<Resource> &p_resource, const String &p_p
 	if (file.is_null()) {
 		return FileAccess::get_open_error();
 	}
-	file->store_string(script->_get_source_code());
+	// As GDScript's saver (modules/gdscript/gdscript_resource_format.cpp:161-164; ed1daf0).
+	if (!file->store_string(script->_get_source_code())) {
+		return ERR_CANT_CREATE;
+	}
 	file->close();
 #ifdef TOOLS_ENABLED
 	if (Engine::get_singleton()->is_editor_hint()) {

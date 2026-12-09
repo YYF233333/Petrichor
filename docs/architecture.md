@@ -165,7 +165,7 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
     - 补上 `pub`（若声明会因此露出不带 `pub` 的类型，则不提供）。
   - 其余种类（如 `.unwrap()`、改为 `T?`、补上 `async`、`await`、null 模式、写 `as`、检查所转值的 `E(x)`、无类型容器和 `@owner(T)`）只作备选；自动修复排在首位且无需输入。
   - `int` 位置上的 `float` 套上 `int(x)` 也只作备选，因为本语言写的代码在这里更常是该把变量写成 `float`。GDScript 在它写了类型（含 `:=`）的位置向零取整转换并给出警告（`modules/gdscript/gdscript_analyzer.cpp:3062-3064, 6370-6374`，`modules/gdscript/gdscript_byte_codegen.cpp:934-939, 992-997`，`modules/gdscript/gdscript_vm.cpp:1433-1438`，`core/variant/variant_construct.cpp:69`，`ed1daf0`），迁移因此直接应用它（§6.6）。检查器同样按已经套上继续检查。复合赋值不提供：GDScript 转换的是运算结果（`modules/gdscript/gdscript_compiler.cpp:1346-1381`）。以值定型、没写 `:=` 的变量也不提供，它在 GDScript 中是 `Variant`，照存 `float`。
-  - 一键修复（`compiler::fix_all()`）每次只应用本脚本中的一种自动修复。同种修复区间重叠或起点相同时跳过后者留给下次，两个错误给出的同一修复只应用一次；跨种类批量修复属于迁移工具（§6.6）。
+  - 一键修复（`compiler::fix_all()`）只应用本脚本中的一种自动修复，像迁移一样逐轮重检，直到一轮没有可应用的修复。一轮中同种修复区间重叠或起点相同时跳过后者，留给下一轮，所以嵌在另一修复里的同种修复也会应用；两个错误给出的同一修复只应用一次。文件中有两处以上不同的该种修复时才列出这一项。跨种类批量修复属于迁移工具（§6.6）。
   - 改写会给操作数加括号（名字、成员、调用、下标、字面量和已在括号中的除外）。检查器在原树上暂时改写并重检来判断改写能否通过（如加上 `.unwrap()` 后成员能否找到），通不过就不提供。这次检查的报错、引用和警告随即撤回，补全时不做这种验证。
   - 修复也可编辑其他脚本（如给另一文件的声明补上 `pub` 或给被覆盖方法补上 `async`），这处编辑带上目标脚本的 `res://` 路径，原文从关键字取到名字。
 - **格式化器**：格式化器（`src/compiler/formatter.h`）只改 token 之间的空白和空行（规范 §13.2）。输出会再词法分析一遍，只要 token 或注释与原文不同就放弃（Black 亦然），以此从构造上保证语法树不变。因为 token 和注释分开比较看不出交错次序，去掉空白后与原文不同同样放弃。验收要求编译器测试格式化全部测试源码和 `tests/engine`、`benchmarks/project` 的脚本，二次格式化不再改动；FPS 和 Ring 用格式化后的脚本构建并运行。
@@ -516,7 +516,7 @@ SConstruct
 src/compiler/          不依赖 Godot
 src/bytecode/          不依赖 Godot，compiler 与 runtime 共用
 src/runtime/
-src/adapter/           编辑器部分在 src/adapter/editor/
+src/adapter/           编辑器部分在 src/adapter/editor/，所注册的类的类参考在 src/adapter/doc_classes/
 src/pet/               命令行的可执行文件 pet，不依赖 Godot
 gen/                   生成的源码：内置类型的表、格式标识
 build/                 目标文件和静态库

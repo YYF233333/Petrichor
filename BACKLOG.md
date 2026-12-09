@@ -114,7 +114,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Editor
 
-- A quick fix for a property written on an `Object?`, as `o.foo = 1`, which is reported as possibly `None` without one. The migration already writes it as `o.unwrap().set("foo", 1)`. The owner (12-09): take it in some later batch.
 - Renaming through binary `.scn` and `.res` files, by an engine resave of `PackedScene._bundled` (design-notes). Until then such a reference refuses the rename (architecture §6.4). Done when someone asks for it.
 - A rename with a scene part writes the scene files and reloads the open ones that show their nodes, which clears their undo histories. An open scene with unsaved changes is saved first (architecture §2.3).
   - An open scene could take the change through its own history, as the editor rewrites NodePaths. Its nodes would first need the scripts' new exported properties.
@@ -122,12 +121,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - Undoing a refactoring adds a step to a tab edited after it, which keeps that edit (architecture §2.3). Ctrl+Z there then undoes that step in that script alone. The refactoring's text comes back in the tab, unsaved, while the files stay undone.
 - A refactoring in Godot that changes a script the LSP client has unsaved changes to is refused (architecture §2.3). The server cannot save the client's text. Should it instead write the file and leave the conflict to the client?
 - Member names in the `advance_expression` of AnimationTree transitions. Find references and rename do not see them, so a rename breaks the expression silently. They are expressions evaluated at run time, not a literal-name position of spec §10.4. Corpus v2 has 447 in 63 files. Candidates: list them as unchecked candidates, or parse the expression and check it as the spec checks literal names.
-- "Fix all" takes one round, so it leaves a fix nested in another of its kind (`fix_all` in `src/compiler/compiler.cpp`). Read from the code, not run.
-  - In `connect("died", Callable(self, "_on_died"))` of a signal and a method that are not `pub`, it rewrites the call and leaves the `Callable`. A second "Fix all", or the fix itself, takes that.
-  - With one such line the item is listed and applies one fix. `fixes_all` counts the distinct fixes to list it (`src/adapter/editor/script_compiler.cpp`).
-  - Candidates: rounds until no fix applies, as `migrate()` runs them; or the item listed only when a round applies two.
 - An icon for `.pet` scripts, plus a standalone mark and an organization avatar before 0.9. The release notes of 0.1 ask reviewers what the script icon should be.
-- The dialog that creates a script shows "No suitable template.", as this language has no templates. The script is created all the same.
 - A headless editor that exits right after its work can crash as it exits, 0xC0000005 on Windows (godot#111048, fixed by the unmerged PR #123658). It meets a fresh copy's first run, which loads this extension in its first scan, and the first run after another build wrote the documentation cache. `pet` ignores the code of its first import and reads the command's whole result. Once the engine has the PR, check the runners' imports again.
   - Fresh copies of the acceptance project with this branch, official 4.7.2, 11-30: the first `--import` crashed in 3 runs of 3, and the first `--export-release` wrote the game and crashed in 2 of 3. With `--frame-delay 800` the imports exited 0 in 2 of 2.
   - After the .NET editor wrote the cache, a run as `pet` starts it on an imported project crashed in 3 of 3, and so did an `--import` of an imported project without the addon. With their own build's cache, both exited 0 in 2 of 2.
@@ -137,7 +131,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - For 0.6: the headless service that stays between commands and yields to an editor opened later (architecture §6.5). On Windows such an editor lacks this language while the service runs, as above. Both processes also write the same `.godot/`. Without it each command opens the project again: 2.6 s for the generated project of 1000 scripts, about 7 s for tanks-of-freedom-ii (Performance).
   - First a probe: what the analysis lacks in a process started without `-e`, which loads the library without the copy.
   - Two `pet` commands at once without a service each start a headless editor, and they share `pet.out` and `pet.log` (`run_headless` in `src/pet/pet.cpp`). The service should make the second wait for the first or use it.
-- Hover in the language server shows a `##` comment as written, its BBCode tags such as `[param amount]` included. GDScript's server turns them into Markdown (`modules/gdscript/language_server/godot_lsp.h:1919`, `ed1daf0`).
 - After a save, check the whole project and send the diagnostics of every file with errors, as gopls does. The server now sends them for the files the client has open (architecture §2.4). Turn it on once a whole-project check is fast enough; measure it on the generated 1000-script project first.
 - The hints of the spec other than `unused_ignore`, as the one on a redundant `as` (spec §5.3). None is implemented.
 - The warnings of spec §6.7:
@@ -151,7 +144,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   - a scene that nothing references lacking a node that another scene has, or a value for a must-assign export. Neither gives a diagnostic now. The scene checks pass on no warnings: `Analysis::check_scene` checks without them, and the build, the editor and LSP sessions show only its errors;
   - writes to a resource known to be shared.
 - The error explaining why a GDScript file cannot extend a class of this language (spec §11.2).
-- A quick fix adding the constructor for the other implicit conversions of GDScript that this language drops, as `Vector2i(v)` for a Vector2 (spec §3.14). An Array into a packed array and a float into an int have one.
 - The quick fix of spec §7.2 for a `$X` that no scene has: store the node in a typed member where it is added, as `var tetromino: Tetromino?`. No fix is offered now. The places that add the node are not known to the check.
 - When lints are added, consider a hint on ordering arrays whose elements can be NaN. GDScript's results differ there (spec §5.2).
 - With the lints, a warning on code that relies on the order of side effects between an assignment's target and its right side (spec §3.6, design-notes). Also on a call that changes a variable its expression read before it (spec §5.1).
@@ -166,7 +158,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   - A `None` field has no key in the stored value (spec §10.1), so the generic editor does not show the field. The panel, or a stored format of their own for exports, shows it.
 - Completion of the names in strings that the checks read but completion does not offer (spec §10.4, §13.2). They are property names, as in `set_deferred("speed", v)`, members of other objects, as in `other.connect("hit", f)`, and the paths of `get_node("...")`.
 - Completing a bare name takes about 75 ms in the test project, GDScript about 21 ms. Our check takes 19 ms of it. The editor spends most of the rest on about 2550 options. GDScript's list lacks about 470 editor classes.
-- `_can_make_function`, so that the signal connection dialog generates the callback (editor/scene/connections_dialog.cpp:505-512; ed1daf0). It writes `pub func`, as connected methods need (spec §10.5).
 - Declarations that are not pub show in the editor's help beyond their own file. The engine's documentation has no visibility (`core/doc_data.h:698-720`, `ed1daf0`). Keeping them to their own file needs support from the engine, to be sought later.
   - Structs, interfaces and inner classes have documentation classes of their own, which the whole project searches (`editor/doc/editor_help_search.cpp:113`).
   - Enums and members are listed on their class's page.
@@ -199,21 +190,16 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   - A local declared with `:=` of a typed container literal converts back untyped, as GDScript infers it, and a typed variable, parameter or return it flows into then fails (`modules/gdscript/gdscript_vm.cpp:1454`, `ed1daf0`). A local `const` is the same. A class constant now takes its type written (architecture §6.6). No converted file of corpus v2's rerun meets either.
   - Reverse conversion could also have Godot's GDScript compiler check what it writes, and restore the files when that fails, as `cargo fix` does. First check whether an extension can check one GDScript file. It only finds output that does not compile, which a person sees on opening the project anyway, so it comes after the re-parse check (architecture §6.6).
 - Before 1.0, localize the items this extension adds to the code editor's context menu, "Find References" and "Format" (`src/adapter/editor/pet_editor_plugin.cpp`).
-- When quick fixes insert `@warning_ignore` (0.4), place it after leading doc comments so `##` stays attached to the declaration.
-- Class reference XML for the public classes `CoroutineTask` and `PetScript`, or making `PetScript` internal if F1 does not need it (`src/adapter/register_types.cpp:55-57`).
 - A bottom panel listing the errors that keep the project from running, wanted in 0.3 or later. A click opens the file at the line.
   - Now the errors reach only the Output panel and a toast (`src/adapter/editor/script_compiler.cpp:62`).
   - GDScript compiles as the game loads, so its debugger shows them. C# opens its MSBuild panel on a failed build (`modules/mono/editor/GodotTools/GodotTools/Build/BuildManager.cs:51-56`, `ed1daf0`).
   - Consider a toast too when saving a scene breaks a script.
 - The debugger's evaluator in a frame without an instance, as a static function's, resumes the game instead of answering, as in GDScript. The engine leaves its loop there; continuing it would be an upstream fix (`core/debugger/remote_debugger.cpp:553-556`, `ed1daf0`).
-- The debugger's evaluator reads members through `Object::get`, so only `pub` ones. Spec §10.5 says the debugger sees all members, as the members panel does.
 - Evaluating in the debugger loads every global class, which runs the static initialization of each. GDScript does the same.
-- The debugger lists all locals of a function regardless of scope. So same-named locals of blocks side by side collide. The bytecode would record the scope of each slot.
 - In 0.8, the call stack across `await` and deferred calls. Now a resumed frame or one run from the queue stands on whatever resumed or ran it. The frames waiting on its task could follow it, with their locals, then the line that started the first task; after a deferred call, the line that deferred it. The debugger's stack, error output and `ScriptBacktrace` all list the frames `PetLanguage` gives (`core/debugger/remote_debugger.cpp:483-494`, `core/object/script_backtrace.cpp:77-96`, `ed1daf0`). A signal connected with `CONNECT_DEFERRED` stays out of reach: the engine queues its call itself (`core/object/object.cpp:1288-1289`, `ed1daf0`). A frame without an instance meets the evaluator's problem above.
 - Before 0.9, diagnostics and semantic queries that serve programs, not only the editor's interface (architecture §5, 0.9). The agent evaluation that accepts them runs its first round once the lints land.
 - Before 0.9, function times in Godot's profiler. The `_profiling_*` methods of `PetLanguage` are empty, so the profiler shows no function of this language. Deeper integration comes after 1.0 (spec §14.2).
   - Before it, one entry into functions of this language. Now `vm::call`, `call_function`, `call_directly`, `construct_directly`, `call_value` and `start_task` each find the callee's image, index and `self_image`. Spec §8.1's chain or engine entry becomes a field of the callee, not a thread-local protocol.
-- Saving a `.pet` (`src/adapter/pet_resource_format.cpp`, `_save()`) and writing a `.petc` (`src/adapter/pet_compiled.cpp`, `write_compiled()`) ignore what `store_string()` and `store_buffer()` return. On a full disk the editor marks the tab saved and `pet build` succeeds; GDScript's save checks (`modules/gdscript/gdscript_resource_format.cpp:161-164`, `ed1daf0`). Safe save still replaces the file as it closes, so returning the error only tells the user.
 
 ## Tests
 

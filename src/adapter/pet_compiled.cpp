@@ -87,7 +87,7 @@ bool write_compiled(const String &p_compiled_path, const ClassImage &p_image) {
 	PackedByteArray bytes;
 	bytes.resize(int64_t(data.size()));
 	std::memcpy(bytes.ptrw(), data.data(), data.size());
-	file->store_buffer(bytes);
+	ERR_FAIL_COND_V_MSG(!file->store_buffer(bytes), false, "Cannot write " + p_compiled_path);
 	return true;
 }
 

@@ -141,8 +141,22 @@ PackedStringArray PetLanguage::_get_string_delimiters() const {
 	return PackedStringArray({ "\" \"", "' '", "\"\"\" \"\"\"", "''' '''" });
 }
 
+// The one built-in template, for every class, as GDScript's empty one
+// (modules/gdscript/editor/script_templates/Object/empty.gd; ed1daf0). The
+// dialog that creates a script takes the one named Empty when templates are
+// off, and the dialog that creates a plugin gives none
+// (editor/script/script_create_dialog.cpp:722-736,
+// editor/plugins/plugin_config_dialog.cpp:94-99).
+static const char *const EMPTY_TEMPLATE = "extends _BASE_\n";
+
+// The words of GDScript's templates (modules/gdscript/gdscript_editor.cpp:113-116),
+// indenting with tabs as the formatter does.
 Ref<Script> PetLanguage::_make_template(const String &p_template, const String &p_class_name, const String &p_base_class_name) const {
-	const String source = vformat("extends %s\n", p_base_class_name);
+	const String source = (p_template.is_empty() ? String(EMPTY_TEMPLATE) : p_template)
+								  .replace("_BASE_", p_base_class_name)
+								  .replace("_CLASS_SNAKE_CASE_", p_class_name.to_snake_case())
+								  .replace("_CLASS_", p_class_name.to_pascal_case())
+								  .replace("_TS_", "\t");
 	Ref<PetScript> script;
 	script.instantiate();
 #ifdef TOOLS_ENABLED
@@ -154,11 +168,22 @@ Ref<Script> PetLanguage::_make_template(const String &p_template, const String &
 }
 
 TypedArray<Dictionary> PetLanguage::_get_built_in_templates(const StringName &p_object) const {
-	return TypedArray<Dictionary>();
+	TypedArray<Dictionary> templates;
+	if (p_object == StringName("Object")) {
+		Dictionary empty;
+		empty["inherit"] = "Object";
+		empty["name"] = "Empty";
+		empty["description"] = "Empty template suitable for all Objects";
+		empty["content"] = EMPTY_TEMPLATE;
+		empty["id"] = 0;
+		empty["origin"] = 0; // ScriptLanguage::TEMPLATE_BUILT_IN (core/object/script_language.h).
+		templates.push_back(empty);
+	}
+	return templates;
 }
 
 bool PetLanguage::_is_using_templates() {
-	return false;
+	return true;
 }
 
 #ifdef TOOLS_ENABLED
@@ -246,16 +271,46 @@ bool PetLanguage::_can_inherit_from_file() const {
 	return true;
 }
 
+// The line of a method of the class, from 1, as GDScript finds one
+// (modules/gdscript/gdscript_editor.cpp:225-245; ed1daf0). The dialog that
+// connects a signal adds the method only where none is found, and the script
+// editor then puts the caret below that line
+// (editor/scene/connections_dialog.cpp:1018-1043,
+// editor/script/script_text_editor.cpp:437-462).
 int32_t PetLanguage::_find_function(const String &p_function, const String &p_code) const {
+#ifdef TOOLS_ENABLED
+	std::vector<compiler::Diagnostic> errors;
+	const std::shared_ptr<const compiler::SourceFile> file = compiler::tokenize(to_utf8(p_code), errors);
+	const std::string name = to_utf8(p_function);
+	int depth = 0;
+	for (size_t i = 0; i + 1 < file->tokens.size(); i++) {
+		const compiler::TokenKind kind = file->tokens[i].kind;
+		if (kind == compiler::TokenKind::Indent) {
+			depth++;
+		} else if (kind == compiler::TokenKind::Dedent) {
+			depth--;
+		} else if (depth == 0 && kind == compiler::TokenKind::Func && file->tokens[i + 1].kind == compiler::TokenKind::Identifier && file->tokens[i + 1].text == name) {
+			return file->line(uint32_t(i + 1));
+		}
+	}
+#endif
 	return -1;
 }
 
+// The method that the dialog connects a signal to, which must be pub (spec
+// §10.5). Each argument comes as "name: Type", the types written as this
+// language writes them (editor/scene/connections_dialog.cpp:594-656, 1045-1090).
 String PetLanguage::_make_function(const String &p_class_name, const String &p_function_name, const PackedStringArray &p_function_args) const {
-	return String();
+	PackedStringArray params;
+	for (const String &arg : p_function_args) {
+		const int64_t colon = arg.find(":");
+		params.push_back(colon < 0 ? arg.strip_edges() : arg.substr(0, colon).strip_edges() + ": " + arg.substr(colon + 1).strip_edges());
+	}
+	return "pub func " + p_function_name + "(" + String(", ").join(params) + ") -> void:\n\tpass\n";
 }
 
 bool PetLanguage::_can_make_function() const {
-	return false;
+	return true;
 }
 
 Error PetLanguage::_open_in_external_editor(const Ref<Script> &p_script, int32_t p_line, int32_t p_column) {
@@ -441,20 +496,49 @@ String PetLanguage::_debug_get_stack_level_source(int32_t p_level) const {
 	return frame ? String(frame->image->source) : String();
 }
 
+// The members of the frame's instance, as they are.
+static void list_members(const StackFrame *p_frame, PackedStringArray &r_names, Array &r_values) {
+	const InstanceStorage *instance = frame_instance(p_frame);
+	if (!instance) {
+		return;
+	}
+	const ClassImage &image = *(p_frame->self_image ? p_frame->self_image : p_frame->image);
+	for (const bytecode::Member &member : image.module.members) {
+		r_names.push_back(to_godot(member.name));
+		r_values.push_back(shown(image.types[member.type], instance->members + member.offset));
+	}
+}
+
+// The editor's evaluator gives an expression the frame's locals and the
+// globals by name, and runs it on the frame's object, which reads any other
+// name through get(), so a pub member only (core/debugger/remote_debugger.cpp:
+// 549-620; ed1daf0). The debugger sees every member (spec §10.5): so the
+// locals asked for right after the frame's instance, as only the evaluator
+// asks, have the members after them. The stack's panel asks for the members
+// in between (:496-529), and no other caller asks for the instance.
+static thread_local int32_t evaluated_level = -1;
+
 Dictionary PetLanguage::_debug_get_stack_level_locals(int32_t p_level, int32_t p_max_subitems, int32_t p_max_depth) {
 	Dictionary result;
 	const StackFrame *frame = frame_at(p_level);
+	const bool evaluated = evaluated_level == p_level;
+	evaluated_level = -1;
 	if (!frame) {
 		return result;
 	}
 	PackedStringArray names;
 	Array values;
+	const uint32_t line = uint32_t(frame->line);
 	for (const bytecode::Slot &slot : frame->function->slots) {
 		const TypeImage &type = frame->image->types[slot.type];
-		if (!slot.name.empty() && !is_dead(type, frame->frame + slot.offset)) {
+		const bool in_scope = slot.last_line == 0 || (slot.first_line <= line && line <= slot.last_line);
+		if (!slot.name.empty() && in_scope && !is_dead(type, frame->frame + slot.offset)) {
 			names.push_back(to_godot(slot.name));
 			values.push_back(shown(type, frame->frame + slot.offset));
 		}
+	}
+	if (evaluated) {
+		list_members(frame, names, values);
 	}
 	result["locals"] = names;
 	result["values"] = values;
@@ -462,19 +546,11 @@ Dictionary PetLanguage::_debug_get_stack_level_locals(int32_t p_level, int32_t p
 }
 
 Dictionary PetLanguage::_debug_get_stack_level_members(int32_t p_level, int32_t p_max_subitems, int32_t p_max_depth) {
-	Dictionary result;
-	const StackFrame *frame = frame_at(p_level);
-	const InstanceStorage *instance = frame_instance(frame);
-	if (!instance) {
-		return result;
-	}
+	evaluated_level = -1;
 	PackedStringArray names;
 	Array values;
-	const ClassImage &image = *(frame->self_image ? frame->self_image : frame->image);
-	for (const bytecode::Member &member : image.module.members) {
-		names.push_back(to_godot(member.name));
-		values.push_back(shown(image.types[member.type], instance->members + member.offset));
-	}
+	list_members(frame_at(p_level), names, values);
+	Dictionary result;
 	result["members"] = names;
 	result["values"] = values;
 	return result;
@@ -485,6 +561,7 @@ Dictionary PetLanguage::_debug_get_stack_level_members(int32_t p_level, int32_t 
 // as in GDScript's static functions (modules/gdscript/gdscript_editor.cpp:379-387).
 void *PetLanguage::_debug_get_stack_level_instance(int32_t p_level) {
 	const InstanceStorage *instance = frame_instance(frame_at(p_level));
+	evaluated_level = instance ? p_level : -1;
 	return instance ? instance->script_instance : nullptr;
 }
 

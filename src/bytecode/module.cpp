@@ -544,7 +544,7 @@ void archive(Ar &r_ar, T &r_value) {
 			}
 		}
 	} else if constexpr (std::is_same_v<V, Slot>) {
-		io(r_ar, r_value.name, r_value.type, r_value.offset);
+		io(r_ar, r_value.name, r_value.type, r_value.offset, r_value.first_line, r_value.last_line);
 	} else if constexpr (std::is_same_v<V, ClassRef>) {
 		io(r_ar, r_value.name, r_value.script, r_value.interface_name);
 	} else if constexpr (std::is_same_v<V, FieldDesc>) {

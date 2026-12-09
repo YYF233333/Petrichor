@@ -34,10 +34,15 @@ Writing entries:
 - Runtime: `assign()` from a container typed otherwise whose elements fit takes them, where the engine refused the whole container and the target stayed as it was ([a169481d](https://github.com/YYF233333/Petrichor/commit/a169481d)).
 - Runtime: An autoload's name stays the node the engine registered for it, also once that node is renamed or another node takes its name, where it followed the name under the root ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
 - Runtime: A container typed with a GDScript inner class no longer passes for one typed with its engine class, in `is`, as an argument or for a write through an untyped view ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
+- Editor: The debugger's evaluator reads members that are not `pub`, as the debugger sees every member ([bdd783f9](https://github.com/YYF233333/Petrichor/commit/bdd783f9)).
 
 ### Added
 
 - CLI: The addon carries the guide and the language specification of its version in `addons/petrichor/docs/`, which `pet --help` names, so that an agent in the project reads the rules of the version installed ([8efbd04b](https://github.com/YYF233333/Petrichor/commit/8efbd04b)).
+- Editor: Connecting a signal to a method the script lacks writes the method at its end, as a `pub func` with the signal's arguments typed ([92152c71](https://github.com/YYF233333/Petrichor/commit/92152c71)).
+- Editor: The dialog that creates a script offers an empty template, and a project's own templates in `script_templates/`, where it showed "No suitable template." ([8803f201](https://github.com/YYF233333/Petrichor/commit/8803f201)).
+- Editor: The help shows a class reference for `CoroutineTask` and `PetScript` ([c661dd74](https://github.com/YYF233333/Petrichor/commit/c661dd74)).
+- Editor: A property that `Object` lacks, written on an `Object?`, has the quick fix "Set … by name", which writes `o.unwrap().set("foo", 1)` as the migration does ([6a0fea98](https://github.com/YYF233333/Petrichor/commit/6a0fea98)).
 
 ### Changed
 
@@ -46,6 +51,12 @@ Writing entries:
 ### Fixed
 
 - Runtime: `assign()`, `append_array()` and the like from an untyped container no longer format a message for each element they check, which made them about 47 times slower ([26926a0b](https://github.com/YYF233333/Petrichor/commit/26926a0b)).
+- Editor: Saving a script whose file cannot be written, as on a full disk, fails, where the tab was marked saved ([f2a6e1f3](https://github.com/YYF233333/Petrichor/commit/f2a6e1f3)).
+- CLI: `pet build` fails when it cannot write a script's bytecode, where it succeeded on a full disk ([f2a6e1f3](https://github.com/YYF233333/Petrichor/commit/f2a6e1f3)).
+- Editor: Hover in the language server shows the BBCode of `##` comments as Markdown, as GDScript's server does ([9cb7c807](https://github.com/YYF233333/Petrichor/commit/9cb7c807)).
+- Editor: "Fix all" also applies a fix nested in another of its kind, as the `Callable` in `connect("died", Callable(self, "_on_died"))` ([b274af83](https://github.com/YYF233333/Petrichor/commit/b274af83)).
+- Editor: A `##` comment above a class's first member still documents it once the editor's [Ignore] puts a `@warning_ignore` between them, where it documented the class ([24f9484c](https://github.com/YYF233333/Petrichor/commit/24f9484c)).
+- Editor: The debugger lists only the locals in scope at the line, where same-named locals of blocks side by side were both listed and the evaluator took the first ([50a62bed](https://github.com/YYF233333/Petrichor/commit/50a62bed)).
 
 ### Changed
 

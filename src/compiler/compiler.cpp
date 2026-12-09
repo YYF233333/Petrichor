@@ -87,7 +87,10 @@ std::map<std::string, std::vector<CheckedEdit>> fixed_together(const std::vector
 	return kept;
 }
 
-std::vector<CheckedEdit> fix_all(const CompileResult &p_result, FixKind p_kind) {
+namespace {
+
+// A round of fix_all().
+std::vector<CheckedEdit> fix_round(const CompileResult &p_result, FixKind p_kind) {
 	std::vector<std::pair<const Fix *, std::string>> fixes;
 	for (const Diagnostic &error : p_result.errors) {
 		for (const Fix &fix : error.fixes) {
@@ -103,6 +106,55 @@ std::vector<CheckedEdit> fix_all(const CompileResult &p_result, FixKind p_kind) 
 	std::vector<const Fix *> applied;
 	std::map<std::string, std::vector<CheckedEdit>> edits = fixed_together(fixes, applied);
 	return edits[std::string()];
+}
+
+// `p_edits` of `p_original`, which give `p_text`, then `p_then` of `p_text`,
+// as edits of `p_original`, in order and apart. One of `p_then` that touches
+// some of `p_edits` takes their place, with what lies between them.
+std::vector<CheckedEdit> composed(const std::string &p_original, std::vector<CheckedEdit> p_edits, std::string p_text, const std::vector<CheckedEdit> &p_then) {
+	// From the last, so that those before keep their offsets.
+	for (auto next = p_then.rbegin(); next != p_then.rend(); ++next) {
+		// The edits that `next` touches, [lo, hi), and the difference between
+		// offsets in `p_text` and in `p_original` before each.
+		size_t lo = 0;
+		int64_t delta = 0;
+		int64_t delta_lo = 0;
+		for (; lo < p_edits.size() && int64_t(p_edits[lo].begin) + delta + int64_t(p_edits[lo].new_text.size()) < int64_t(next->begin); lo++) {
+			delta += int64_t(p_edits[lo].new_text.size()) - int64_t(p_edits[lo].end - p_edits[lo].begin);
+		}
+		delta_lo = delta;
+		size_t hi = lo;
+		int64_t cur_begin = int64_t(next->begin);
+		int64_t cur_end = int64_t(next->end);
+		uint32_t begin = uint32_t(int64_t(next->begin) - delta_lo);
+		uint32_t end = 0;
+		for (; hi < p_edits.size() && int64_t(p_edits[hi].begin) + delta <= int64_t(next->end); hi++) {
+			cur_begin = std::min(cur_begin, int64_t(p_edits[hi].begin) + delta);
+			cur_end = std::max(cur_end, int64_t(p_edits[hi].begin) + delta + int64_t(p_edits[hi].new_text.size()));
+			begin = std::min(begin, p_edits[hi].begin);
+			end = std::max(end, p_edits[hi].end);
+			delta += int64_t(p_edits[hi].new_text.size()) - int64_t(p_edits[hi].end - p_edits[hi].begin);
+		}
+		end = std::max(end, uint32_t(int64_t(next->end) - delta));
+		p_text.replace(next->begin, next->end - next->begin, next->new_text);
+		const int64_t grown = int64_t(next->new_text.size()) - int64_t(next->end - next->begin);
+		CheckedEdit joined{ begin, end, p_original.substr(begin, end - begin), p_text.substr(size_t(cur_begin), size_t(cur_end - cur_begin + grown)) };
+		p_edits.erase(p_edits.begin() + ptrdiff_t(lo), p_edits.begin() + ptrdiff_t(hi));
+		p_edits.insert(p_edits.begin() + ptrdiff_t(lo), std::move(joined));
+	}
+	return p_edits;
+}
+
+} // namespace
+
+std::vector<CheckedEdit> fix_all(const std::string &p_source, const CompileResult &p_result, FixKind p_kind, const std::function<CompileResult(const std::string &)> &p_compile) {
+	std::vector<CheckedEdit> edits = fix_round(p_result, p_kind);
+	std::string text = applied(p_source, edits);
+	for (std::vector<CheckedEdit> next = edits.empty() ? edits : fix_round(p_compile(text), p_kind); !next.empty(); next = fix_round(p_compile(text), p_kind)) {
+		edits = composed(p_source, std::move(edits), text, next);
+		text = applied(text, next);
+	}
+	return edits;
 }
 
 } // namespace petrichor::compiler
