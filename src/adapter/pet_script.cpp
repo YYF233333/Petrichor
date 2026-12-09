@@ -868,7 +868,11 @@ TypedArray<Dictionary> PetScript::_get_script_signal_list() const {
 	return list;
 }
 
+// Only in the editor's build, as GDScript's: an exported game reports no
+// default, so what pack() and ResourceSaver store at run time is the same
+// (modules/gdscript/gdscript.cpp:390-404, ed1daf0).
 bool PetScript::_has_property_default_value(const StringName &p_property) const {
+#ifdef TOOLS_ENABLED
 	const std::shared_ptr<const ClassImage> current = declared();
 	if (!current) {
 		return false;
@@ -885,6 +889,9 @@ bool PetScript::_has_property_default_value(const StringName &p_property) const 
 	}
 	const bytecode::Member &member = current->module.members[index];
 	return member.has_initial || member.is_export;
+#else
+	return false;
+#endif
 }
 
 Variant PetScript::_get_property_default_value(const StringName &p_property) const {
