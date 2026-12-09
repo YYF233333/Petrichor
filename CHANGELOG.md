@@ -34,7 +34,6 @@ Writing entries:
 - Runtime: `assign()` from a container typed otherwise whose elements fit takes them, where the engine refused the whole container and the target stayed as it was ([a169481d](https://github.com/YYF233333/Petrichor/commit/a169481d)).
 - Runtime: An autoload's name stays the node the engine registered for it, also once that node is renamed or another node takes its name, where it followed the name under the root ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
 - Runtime: A container typed with a GDScript inner class no longer passes for one typed with its engine class, in `is`, as an argument or for a write through an untyped view ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
-- Editor: The debugger's evaluator reads members that are not `pub`, as the debugger sees every member ([bdd783f9](https://github.com/YYF233333/Petrichor/commit/bdd783f9)).
 
 ### Added
 

@@ -28,7 +28,3 @@ pub func sides() -> int:
 		breakpoint
 		total = shade
 	return total
-
-
-# Not pub, which the debugger's evaluator reads all the same (spec §10.5).
-var hidden := 4300
