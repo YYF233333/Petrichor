@@ -1980,8 +1980,8 @@ def check_queries(client, project, uri):
 
     shown = [hover and hover["contents"]["value"] for hover in (ask("textDocument/hover", needle) for needle in ["雨,", "move(maxf", "speed = maxf", "rotate_y"])]
     expect(
-        "lsp: hover shows the call hint's signature or the type, and the docs",
-        shown == ["```petrichor\nvar 雨: String\n```", "```petrichor\nfunc Tour.move(amount: float, player: Player) -> void\n```\n\nMoves by [param amount].", "```petrichor\nvar Tour.speed: float\n```", "```petrichor\nfunc Node3D.rotate_y(angle: float) -> void\n```"],
+        "lsp: hover shows the call hint's signature or the type, and the docs in Markdown",
+        shown == ["```petrichor\nvar 雨: String\n```", "```petrichor\nfunc Tour.move(amount: float, player: Player) -> void\n```\n\nMoves by `amount`.", "```petrichor\nvar Tour.speed: float\n```", "```petrichor\nfunc Node3D.rotate_y(angle: float) -> void\n```"],
         str(shown),
     )
 

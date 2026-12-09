@@ -1514,6 +1514,158 @@ Variant LspServer::on_signature_help(const Dictionary &p_params) {
 	return result;
 }
 
+// The BBCode of documentation as Markdown, by the rules of GDScript's server
+// (modules/gdscript/language_server/godot_lsp.h:1919-2117; ed1daf0). A code
+// block is in this language unless it names another.
+static String marked_documentation(const String &p_bbcode) {
+	const PackedStringArray lines = p_bbcode.strip_edges().split("\n");
+	bool in_codeblock_tag = false;
+	// The class reference's [codeblocks] keeps its [gdscript] listing alone.
+	bool in_codeblocks_tag = false;
+	bool in_codeblocks_gdscript_tag = false;
+	String markdown;
+	for (int64_t i = 0; i < lines.size(); i++) {
+		String line = lines[i];
+		if (line.contains("[codeblocks]")) {
+			in_codeblocks_tag = true;
+			continue;
+		}
+		if (in_codeblocks_tag && line.contains("[/codeblocks]")) {
+			in_codeblocks_tag = false;
+			continue;
+		}
+		if (in_codeblocks_tag) {
+			if (line.contains("[gdscript]")) {
+				in_codeblocks_gdscript_tag = true;
+				line = "```gdscript";
+			} else if (in_codeblocks_gdscript_tag && line.contains("[/gdscript]")) {
+				line = "```";
+				in_codeblocks_gdscript_tag = false;
+			} else if (!in_codeblocks_gdscript_tag) {
+				continue;
+			}
+		}
+		// [codeblock] and [codeblock lang=...].
+		const int64_t block_start = line.find("[codeblock");
+		if (block_start != -1) {
+			const int64_t bracket_pos = line.find("]", block_start);
+			if (bracket_pos != -1) {
+				String codeblock_lang = "petrichor";
+				const int64_t lang_start = line.find("lang=", block_start);
+				if (lang_start != -1 && lang_start < bracket_pos && lang_start + 5 < bracket_pos) {
+					codeblock_lang = line.substr(lang_start + 5, bracket_pos - lang_start - 5);
+				}
+				in_codeblock_tag = true;
+				line = "```" + codeblock_lang;
+			}
+		}
+		if (in_codeblock_tag && line.contains("[/codeblock]")) {
+			line = "```";
+			in_codeblock_tag = false;
+		}
+		if (!in_codeblock_tag) {
+			line = line.strip_edges();
+			static const char *const replaced[][2] = {
+				{ "[br]", "\n\n" },
+				{ "[code]", "`" },
+				{ "[/code]", "`" },
+				{ "[i]", "*" },
+				{ "[/i]", "*" },
+				{ "[b]", "**" },
+				{ "[/b]", "**" },
+				{ "[u]", "__" },
+				{ "[/u]", "__" },
+				{ "[s]", "~~" },
+				{ "[/s]", "~~" },
+				{ "[kbd]", "`" },
+				{ "[/kbd]", "`" },
+				{ "[center]", "" },
+				{ "[/center]", "" },
+				{ "[/font]", "" },
+				{ "[/color]", "" },
+				{ "[/img]", "" },
+			};
+			for (const auto &[from, to] : replaced) {
+				line = line.replace(from, to);
+			}
+			// A class name in brackets, as [Node2D], and [lb] and [rb].
+			int64_t pos = 0;
+			while ((pos = line.find("[", pos)) != -1) {
+				if (line.substr(pos, 4) == "[lb]" || line.substr(pos, 4) == "[rb]") {
+					line = line.substr(0, pos) + (line[pos + 1] == 'l' ? "\\[" : "\\]") + line.substr(pos + 4);
+					pos += 2;
+					continue;
+				}
+				const int64_t end_pos = line.find("]", pos);
+				if (end_pos == -1) {
+					break;
+				}
+				const String content = line.substr(pos + 1, end_pos - pos - 1);
+				if (!content.is_empty() && content != "url" && !content.contains(" ") && !content.contains("=") && !content.contains("/")) {
+					line = line.substr(0, pos) + "`" + content + "`" + line.substr(end_pos + 1);
+					pos += content.length() + 2;
+				} else {
+					pos = end_pos + 1;
+				}
+			}
+			// [url=$url]$text[/url].
+			pos = 0;
+			while ((pos = line.find("[url=", pos)) != -1) {
+				const int64_t url_end = line.find("]", pos);
+				const int64_t close_start = url_end == -1 ? -1 : line.find("[/url]", url_end);
+				if (close_start == -1) {
+					break;
+				}
+				const String replacement = "[" + line.substr(url_end + 1, close_start - url_end - 1) + "](" + line.substr(pos + 5, url_end - pos - 5) + ")";
+				line = line.substr(0, pos) + replacement + line.substr(close_start + 6);
+				pos += replacement.length();
+			}
+			// [url]$url[/url].
+			pos = 0;
+			while ((pos = line.find("[url]", pos)) != -1) {
+				const int64_t close_pos = line.find("[/url]", pos);
+				if (close_pos == -1) {
+					break;
+				}
+				const String url = line.substr(pos + 5, close_pos - pos - 5);
+				const String replacement = "[" + url + "](" + url + ")";
+				line = line.substr(0, pos) + replacement + line.substr(close_pos + 6);
+				pos += replacement.length();
+			}
+			// Links, as [class MyNode], as inline code.
+			for (const char *pattern : { "[class ", "[method ", "[member ", "[signal ", "[enum ", "[constant ", "[annotation ", "[constructor ", "[operator ", "[theme_item ", "[param " }) {
+				const int64_t pattern_length = int64_t(std::strlen(pattern));
+				int64_t pattern_pos = 0;
+				while ((pattern_pos = line.find(pattern, pattern_pos)) != -1) {
+					const int64_t end_pos = line.find("]", pattern_pos);
+					if (end_pos == -1) {
+						break;
+					}
+					const String replacement = "`" + line.substr(pattern_pos + pattern_length, end_pos - pattern_pos - pattern_length) + "`";
+					line = line.substr(0, pattern_pos) + replacement + line.substr(end_pos + 1);
+					pattern_pos += replacement.length();
+				}
+			}
+			// Tags with attributes, which Markdown lacks, as [color=red].
+			for (const char *tag : { "[color=", "[font=", "[img=" }) {
+				int64_t tag_pos = 0;
+				while ((tag_pos = line.find(tag, tag_pos)) != -1) {
+					const int64_t end_pos = line.find("]", tag_pos);
+					if (end_pos == -1) {
+						break;
+					}
+					line = line.substr(0, tag_pos) + line.substr(end_pos + 1);
+				}
+			}
+		}
+		if (i < lines.size() - 1) {
+			line += "\n";
+		}
+		markdown += line;
+	}
+	return markdown;
+}
+
 // What the editor's lookup gives, as Markdown: the declaration, as far as it
 // is known, then its documentation.
 Variant LspServer::on_hover(const Dictionary &p_params) {
@@ -1524,15 +1676,16 @@ Variant LspServer::on_hover(const Dictionary &p_params) {
 	}
 	std::string text = "```petrichor\n" + found->declaration + "\n```";
 	const compiler::DocComment &comment = found->comment;
+	const auto marked = [](const std::string &p_bbcode) { return to_utf8(marked_documentation(to_godot(p_bbcode))); };
 	if (comment.deprecated) {
-		text += "\n\n**Deprecated**" + (comment.deprecated->empty() ? "" : ": " + *comment.deprecated);
+		text += "\n\n**Deprecated**" + (comment.deprecated->empty() ? "" : ": " + marked(*comment.deprecated));
 	}
 	if (comment.experimental) {
-		text += "\n\n**Experimental**" + (comment.experimental->empty() ? "" : ": " + *comment.experimental);
+		text += "\n\n**Experimental**" + (comment.experimental->empty() ? "" : ": " + marked(*comment.experimental));
 	}
 	for (const std::string *paragraph : { &comment.brief, &comment.description }) {
 		if (!paragraph->empty()) {
-			text += "\n\n" + *paragraph;
+			text += "\n\n" + marked(*paragraph);
 		}
 	}
 	Dictionary contents;
