@@ -105,7 +105,7 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 
 		language = memnew(PetLanguage);
 		Engine::get_singleton()->register_script_language(language);
-		set_instance_resolver(resolve_instance, resolve_storage, attach_instance);
+		set_instance_resolver(resolve_instance, resolve_storage, attach_instance, resolve_placeholder);
 		set_script_resolver(resolve_script);
 		set_inner_script_resolvers(resolve_inner_script, resolve_script_path);
 
@@ -161,7 +161,7 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 		tasks::clear();
 		clear_box_types();
 		clear_autoloads();
-		set_instance_resolver(nullptr, nullptr, nullptr);
+		set_instance_resolver(nullptr, nullptr, nullptr, nullptr);
 		set_script_resolver(nullptr);
 		set_inner_script_resolvers(nullptr, nullptr);
 		Engine::get_singleton()->unregister_script_language(language);

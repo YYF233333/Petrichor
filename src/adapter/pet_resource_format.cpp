@@ -22,18 +22,6 @@ namespace petrichor {
 
 /* Loader */
 
-static bool has_statics(const ClassImage &p_image) {
-	if (!p_image.module.statics.empty() || p_image.module.static_init_function >= 0) {
-		return true;
-	}
-	for (const std::shared_ptr<const ClassImage> &inner : p_image.inner_classes) {
-		if (has_statics(*inner)) {
-			return true;
-		}
-	}
-	return false;
-}
-
 PackedStringArray PetResourceLoader::_get_recognized_extensions() const {
 	return PackedStringArray({ "pet", "petc" });
 }
@@ -79,9 +67,10 @@ Variant PetResourceLoader::_load(const String &p_path, const String &p_original_
 	Ref<PetScript> script;
 	script.instantiate();
 	script->set_loaded(source, image, base);
-	// Its classes' static variables are initialized as it loads, but not in the
-	// editor, where scripts do not run (spec §2.3, §4.8).
-	if (image && !image->module.declarations_only && !Engine::get_singleton()->is_editor_hint()) {
+	// Its classes' static variables are initialized as it loads (spec §4.8).
+	// The editor's loads without an image, and initializes them when they are
+	// first used (§12.6).
+	if (image) {
 		begin_loading(image);
 		vm::initialize_statics(image);
 		end_loading();

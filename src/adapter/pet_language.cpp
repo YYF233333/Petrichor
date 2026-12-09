@@ -663,7 +663,7 @@ Dictionary PetLanguage::_get_global_class_name(const String &p_path) const {
 	result["base_type"] = script_global_base(p_path, source);
 	result["icon_path"] = header_icon_path(header, p_path);
 	result["is_abstract"] = header.is_abstract;
-	result["is_tool"] = false;
+	result["is_tool"] = header.is_tool;
 #endif
 	return result;
 }

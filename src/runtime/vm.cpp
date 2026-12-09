@@ -30,6 +30,7 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <set>
 #include <thread>
 #include <typeinfo>
 
@@ -516,6 +517,9 @@ struct Start {
 	TaskRef task;
 	std::unique_lock<std::recursive_mutex> lock;
 };
+
+// The member that member_slot() finds on a placeholder.
+constexpr uint32_t PLACEHOLDER_EXPORT = UINT32_MAX;
 
 // Where an engine function reads a right operand that a unary operator does not have.
 alignas(16) const uint8_t NOTHING[64] = {};
@@ -1693,7 +1697,21 @@ class Execution {
 	// another thread's being a race the user answers for (spec §12.3). So a
 	// place, which no instruction that runs code uses, needs no more, and
 	// copy_member() holds them while what it writes over may run code.
-	PETRICHOR_NOINLINE uint8_t *member_slot(uint32_t p_property, uint32_t p_object, uint8_t *p_frame, bool p_reads, const bytecode::Function &p_fn, int p_line, InstanceStorage *&r_storage, uint32_t &r_member) {
+	// A receiver without an instance of this language, which in the editor
+	// may be a placeholder (spec §12.6).
+	PETRICHOR_NOINLINE bool fail_receiver(GDExtensionObjectPtr p_object, const String &p_used, const bytecode::Function &p_fn, int p_line) {
+		String script;
+		bool exported = false;
+		if (placeholder_of(p_object, StringName(), script, exported)) {
+			return fail(p_fn, p_line, vformat("%s cannot be used: %s has no @tool, so it does not run in the editor.", p_used, script));
+		}
+		return fail_cstr(p_fn, p_line, "The receiver is not a Petrichor instance.");
+	}
+
+	// With `p_exports`, an @export member of a placeholder sets `r_member` to
+	// PLACEHOLDER_EXPORT, without an error, and gives no slot: placeholder_member()
+	// reads or writes it.
+	PETRICHOR_NOINLINE uint8_t *member_slot(uint32_t p_property, uint32_t p_object, uint8_t *p_frame, bool p_reads, const bytecode::Function &p_fn, int p_line, InstanceStorage *&r_storage, uint32_t &r_member, bool p_exports = false) {
 		ObjectView view(nullptr);
 		Variant *receiver = resolve_object(p_frame, p_object, NO_INSTANCE_FREED, view, p_fn, p_line); // A slot, not self.
 		if (!receiver) {
@@ -1701,7 +1719,13 @@ class Execution {
 		}
 		r_storage = instance_storage(object_pointer(*receiver));
 		if (!r_storage) {
-			fail_cstr(p_fn, p_line, "The receiver is not a Petrichor instance.");
+			String script;
+			bool exported = false;
+			if (p_exports && placeholder_of(object_pointer(*receiver), image.properties[p_property], script, exported) && exported) {
+				r_member = PLACEHOLDER_EXPORT;
+				return nullptr;
+			}
+			fail_receiver(object_pointer(*receiver), "\"" + String(image.properties[p_property]) + "\"", p_fn, p_line);
 			return nullptr;
 		}
 		const ClassImage &owner = r_storage->layout();
@@ -1742,12 +1766,34 @@ class Execution {
 		return kept;
 	}
 
+	// What the inspector holds for an @export member of a placeholder, read
+	// through the engine and checked as declared, or written there (spec §12.6).
+	PETRICHOR_NOINLINE bool placeholder_member(uint32_t p_property, uint32_t p_object, uint8_t *p_frame, uint8_t *p_value, bool p_reads, const bytecode::Function &p_fn, int p_line) {
+		ObjectView view(nullptr);
+		Variant *receiver = resolve_object(p_frame, p_object, NO_INSTANCE_FREED, view, p_fn, p_line);
+		if (!receiver) {
+			return false;
+		}
+		Object *object = *receiver;
+		const StringName &name = image.properties[p_property];
+		const TypeImage &type = image.types[image.module.properties[p_property].type];
+		if (!p_reads) {
+			object->set(name, to_variant(type, p_value));
+			return true;
+		}
+		String mismatch;
+		if (entry_check(type, object->get(name), p_value, mismatch)) {
+			return true;
+		}
+		return !mismatch.is_empty() && fail(p_fn, p_line, vformat("\"%s\" of the placeholder in the editor: %s.", name, mismatch));
+	}
+
 	PETRICHOR_NOINLINE bool op_get_member_of(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		InstanceStorage *storage = nullptr;
 		uint32_t member = 0;
-		const uint8_t *slot = member_slot(p_op[1], p_op[3], p_frame, true, p_fn, p_line, storage, member);
+		const uint8_t *slot = member_slot(p_op[1], p_op[3], p_frame, true, p_fn, p_line, storage, member, true);
 		if (!slot) {
-			return false;
+			return member == PLACEHOLDER_EXPORT && placeholder_member(p_op[1], p_op[3], p_frame, p_frame + p_op[2], true, p_fn, p_line);
 		}
 		const std::shared_ptr<InstanceStorage> kept = copy_member(image.types[image.module.properties[p_op[1]].type], storage, p_frame + p_op[2], slot);
 		return true;
@@ -1756,9 +1802,9 @@ class Execution {
 	PETRICHOR_NOINLINE bool op_set_member_of(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		InstanceStorage *storage = nullptr;
 		uint32_t member = 0;
-		uint8_t *slot = member_slot(p_op[1], p_op[2], p_frame, false, p_fn, p_line, storage, member);
+		uint8_t *slot = member_slot(p_op[1], p_op[2], p_frame, false, p_fn, p_line, storage, member, true);
 		if (!slot) {
-			return false;
+			return member == PLACEHOLDER_EXPORT && placeholder_member(p_op[1], p_op[2], p_frame, p_frame + p_op[3], false, p_fn, p_line);
 		}
 		const std::shared_ptr<InstanceStorage> kept = copy_member(image.types[image.module.properties[p_op[1]].type], storage, slot, p_frame + p_op[3]);
 		const ClassImage &owner = storage->layout();
@@ -2245,7 +2291,7 @@ class Execution {
 				return false;
 			}
 			if (!scripted_object(object_pointer(*object), receiver)) {
-				return fail_cstr(p_fn, p_line, "The receiver is not a Petrichor instance.");
+				return fail_receiver(object_pointer(*object), String(image.method_names[target]) + "()", p_fn, p_line);
 			}
 			if (receiver.context.storage == context.storage && context.self_image) {
 				receiver.image = context.self_image;
@@ -4646,10 +4692,10 @@ std::shared_ptr<const ClassImage> pub_static(const std::shared_ptr<const ClassIm
 	return nullptr;
 }
 
-// Whether code may use the variable, reporting why not; the editor runs none.
+// Whether code may use the variable, reporting why not.
 bool static_usable(const ClassImage &p_owner, int p_index) {
 	String error;
-	if (Engine::get_singleton()->is_editor_hint() || p_owner.statics->state.load(std::memory_order_acquire) == Statics::State::Initialized || static_ready(p_owner, uint32_t(p_index), error)) {
+	if (p_owner.statics->state.load(std::memory_order_acquire) == Statics::State::Initialized || static_ready(p_owner, uint32_t(p_index), error)) {
 		return true;
 	}
 	const bytecode::Member &variable = p_owner.module.statics[p_index];
@@ -4671,7 +4717,7 @@ bool get_static(const std::shared_ptr<const ClassImage> &p_image, const StringNa
 		return false;
 	}
 	const bytecode::Member &variable = owner->module.statics[index];
-	r_value = static_usable(*owner, index) ? read_variable(owner, variable, owner->statics->at(variable.offset), InstanceContext(), !Engine::get_singleton()->is_editor_hint()) : default_variant(owner->types[variable.type]);
+	r_value = static_usable(*owner, index) ? read_variable(owner, variable, owner->statics->at(variable.offset), InstanceContext(), true) : default_variant(owner->types[variable.type]);
 	return true;
 }
 
@@ -4683,7 +4729,7 @@ bool set_static(const std::shared_ptr<const ClassImage> &p_image, const StringNa
 	}
 	const bytecode::Member &variable = owner->module.statics[index];
 	if (static_usable(*owner, index)) {
-		write_variable(owner, variable, owner->statics->at(variable.offset), InstanceContext(), !Engine::get_singleton()->is_editor_hint(), p_value);
+		write_variable(owner, variable, owner->statics->at(variable.offset), InstanceContext(), true, p_value);
 	}
 	return true;
 }
@@ -4732,13 +4778,41 @@ bool initialize_statics(const std::shared_ptr<const ClassImage> &p_image) {
 	return ok;
 }
 
+namespace {
+// The errors the editor has printed, by file, as "line:message".
+std::mutex reported_lock;
+std::map<StringName, std::set<String>> reported;
+} // namespace
+
+void forget_errors(const StringName &p_file) {
+	std::lock_guard<std::mutex> guard(reported_lock);
+	reported.erase(p_file);
+}
+
 void report_error(const ClassImage &p_image, const char *p_function, int p_line, const String &p_message) {
 	// A walk too deep in the chain this error ends needs no report of its
 	// own, as when a value that failed to decode is described.
 	walked_too_deep();
 	// The debugger breaks while the stack is still intact (spec §12.5).
 	debugger::error(p_message);
-	const CharString description = p_message.utf8();
+	String message = p_message;
+	// The editor runs without the debugger, and its output panel shows no
+	// stack of the engine's (editor/editor_log.cpp:54-71; ed1daf0): the error goes there
+	// with the stack, once for its place and message until the script reloads,
+	// as an error each frame would repeat until the editor fails (spec §12.6).
+	static const bool editor = Engine::get_singleton()->is_editor_hint();
+	if (editor) {
+		{
+			std::lock_guard<std::mutex> guard(reported_lock);
+			if (!reported[p_image.source].insert(String::num_int64(p_line) + ":" + p_message).second) {
+				return;
+			}
+		}
+		for (auto frame = call_stack.rbegin(); frame != call_stack.rend(); ++frame) {
+			message += vformat("\n    at %s:%d in %s()", frame->image->source, frame->line, to_godot(frame->function->name));
+		}
+	}
+	const CharString description = message.utf8();
 	const CharString file = String(p_image.source).utf8(); // An inner class's is its file's.
 	godot::gdextension_interface::print_script_error(description.get_data(), p_function, file.get_data(), p_line, true);
 }

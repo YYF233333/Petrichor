@@ -4,8 +4,8 @@ extends EditorPlugin
 # Editor-side checks, run with:
 #   godot --headless -e --path . -- --editor-checks
 # or one of them alone, as --editor-checks=_check_scene. In the editor,
-# scripts that are not tools get placeholder instances, which show and store
-# the exported properties.
+# scripts without @tool get placeholder instances, which show and store the
+# exported properties.
 
 const ErrorLog := preload("res://error_log.gd")
 
@@ -44,7 +44,7 @@ func _run(only: String) -> void:
 		await get_tree().process_frame
 	OS.add_logger(errors)
 
-	var checks: Array[Callable] = [_check_scene, _check_new_script, _check_reread_file, _check_header, _check_global_bases, _check_placeholder_fallback, _check_constant_defaults, _check_declared_preloads, _check_other_defaults, _check_struct_exports, _check_stored_exports, _check_scene_exports, _check_named_members, _check_inheritance_recovery, _check_instanced_scene_change, _check_instanced_unique, _check_shared_load, _check_scene_marks, _check_lookup, _check_completion]
+	var checks: Array[Callable] = [_check_scene, _check_tool, _check_new_script, _check_reread_file, _check_header, _check_global_bases, _check_placeholder_fallback, _check_constant_defaults, _check_declared_preloads, _check_other_defaults, _check_struct_exports, _check_stored_exports, _check_scene_exports, _check_named_members, _check_inheritance_recovery, _check_instanced_scene_change, _check_instanced_unique, _check_shared_load, _check_scene_marks, _check_lookup, _check_completion]
 	# Godot 4.4 makes each tab's highlighter of the base class (engine facts).
 	if Engine.get_version_info().minor >= 5:
 		checks.append(_check_highlighting)
@@ -85,6 +85,71 @@ func _check_scene() -> void:
 	text = _pack_to_text(root)
 	_check(not text.contains("message ="), "a default value is not saved")
 	root.free()
+
+
+# Spec §12.6: a node whose script has @tool runs in the editor, with the code
+# of its base, which has none; a node whose script has none, also a subclass
+# of the tool class, gets a placeholder. Tool code reads and writes a
+# placeholder's @export members, and calling its methods is a program error,
+# logged once. new() and static variables work as in the game. Saving a change
+# of function bodies keeps the instance; a change of members turns it into a
+# placeholder that keeps the stored values.
+func _check_tool() -> void:
+	var base_path := "res://editor_tool_base.pet"
+	var tool_path := "res://editor_tool_node.pet"
+	var child_path := "res://editor_tool_child.pet"
+	var scene_path := "res://editor_tool_scene.tscn"
+	_write(base_path, "extends Node\n\npub static var made := str(42).to_int()\n@export pub var label := \"base\"\npub var trace := \"\"\n\nfunc _ready() -> void:\n\ttrace += \"base_ready;\"\n\npub func bump() -> int:\n\tmade += 1\n\treturn made\n\npub static func doubled(x: int) -> int:\n\treturn x * 2\n")
+	var tool_text := "@tool\nextends \"editor_tool_base.pet\"\n\nconst Base = preload(\"editor_tool_base.pet\")\n\npub var frames := 0\n@export pub var size: int = 1:\n\tset(value):\n\t\tsize = value\n\t\ttrace += \"size=\" + str(value) + \";\"\n@export_tool_button(\"Grow\") pub var grow := enlarge\n\nfunc _ready() -> void:\n\tsuper._ready()\n\ttrace += \"tool_ready;\"\n\nfunc _process(_delta: float) -> void:\n\tframes += 1\n\npub func enlarge() -> void:\n\tsize += 1\n\npub func read_label(other: Base) -> String:\n\treturn other.label\n\npub func write_label(other: Base, text: String) -> void:\n\tother.label = text\n\npub func poke(other: Base) -> int:\n\treturn other.bump()\n\npub func made_here() -> int:\n\tvar fresh := Base.new()\n\tvar count := fresh.bump()\n\tfresh.free()\n\treturn count + Base.doubled(100)\n"
+	_write(tool_path, tool_text)
+	_write(child_path, "extends \"editor_tool_node.pet\"\n")
+	_write(scene_path, '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n[ext_resource type="Script" path="%s" id="2"]\n[ext_resource type="Script" path="%s" id="3"]\n\n[node name="Root" type="Node"]\nscript = ExtResource("1")\nsize = 5\n\n[node name="Plain" type="Node" parent="."]\nscript = ExtResource("2")\nlabel = "from the scene"\n\n[node name="Child" type="Node" parent="."]\nscript = ExtResource("3")\n' % [tool_path, base_path, child_path])
+	var root := (load(scene_path) as PackedScene).instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
+	add_child(root)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var plain := root.get_node("Plain")
+	var child := root.get_node("Child")
+	_check(root.get("trace") == "size=5;base_ready;tool_ready;", "a tool node runs its setter and _ready() in the editor, and the code of a base without @tool: %s" % root.get("trace"))
+	_check(root.get("frames") > 0, "a tool node's _process() runs in the editor")
+	_check(child.get("trace") == "" and child.get("frames") == 0 and child.get("size") == 1, "a subclass without @tool gets a placeholder")
+	_check(root.call("read_label", plain) == "from the scene", "tool code reads a placeholder's @export member as the scene set it")
+	root.call("write_label", plain, "written")
+	_check(plain.get("label") == "written", "tool code writes a placeholder's @export member")
+	_check_errors([], "a placeholder's @export members are read and written without errors")
+	root.call("poke", plain)
+	root.call("poke", plain)
+	_check_errors(["editor_tool_node.pet:30: bump() cannot be used: res://editor_tool_base.pet has no @tool, so it does not run in the editor.\n    at res://editor_tool_node.pet:30 in poke()"], "calling a placeholder's method is a program error that names its script and @tool, with the call stack, logged once")
+	_check(root.call("made_here") == 243 and root.call("bump") == 44 and load(base_path).get("made") == 44, "new(), static functions and static variables work in the editor without @tool, the variables initialized when first used")
+
+	var grow: Dictionary = root.get_property_list().filter(func(p): return p.name == "grow")[0]
+	_check(grow.hint == PROPERTY_HINT_TOOL_BUTTON and grow.hint_string == "Grow" and grow.usage & PROPERTY_USAGE_EDITOR and not grow.usage & PROPERTY_USAGE_STORAGE, "a tool button is shown and not stored: %s" % grow)
+	EditorInterface.inspect_object(root)
+	await get_tree().process_frame
+	var buttons := EditorInterface.get_inspector().find_children("*", "Button", true, false).filter(func(b): return b.text == "Grow")
+	_check(buttons.size() == 1, "the inspector shows the tool button")
+	if buttons.size() == 1:
+		buttons[0].pressed.emit()
+	_check(root.get("size") == 6, "pressing the tool button calls the member's value")
+	EditorInterface.get_inspector().edit(null)
+
+	var script: Script = root.get_script()
+	script.source_code = tool_text.replace("size += 1", "size += 10")
+	ResourceSaver.save(script, tool_path)
+	root.call("enlarge")
+	_check(root.get("size") == 16 and root.get("trace").begins_with("size=5;base_ready;tool_ready;"), "saving a change of function bodies runs the new code and keeps the state")
+	script.source_code = tool_text.replace("pub var frames := 0\n", "pub var frames := 0\npub var extra := 1\n")
+	ResourceSaver.save(script, tool_path)
+	var frames: int = root.get("frames")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_check(root.get("frames") == frames and root.get("size") == 16 and root.get("extra") == 1, "saving a change of members turns the instance into a placeholder that keeps its stored values")
+	_check_errors([], "the change reports no errors")
+	root.free()
+	for path in [base_path, tool_path, child_path]:
+		for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
+			DirAccess.remove_absolute(file)
+	DirAccess.remove_absolute(scene_path)
 
 
 func _pack_to_text(root: Node) -> String:
@@ -172,13 +237,13 @@ func _check_global_bases() -> void:
 
 
 # The editor learns a script's global class from its header (spec §2.1), also
-# while the script cannot be compiled, here because of @tool, which the first version does not have.
+# while the script cannot be compiled.
 func _check_header() -> void:
 	var script: Script = ClassDB.instantiate("PetScript")
-	script.source_code = "# A comment.\n\"\"\"\nA comment in a string, \"class_name Wrong\".\nclass_name Wrong\n\"\"\"\n@tool\n@icon(\"res://icon#1.svg\") class_name HeaderCheck\nextends Node2D implements Combat.Damageable\nvar x := 1\n"
+	script.source_code = "# A comment.\n\"\"\"\nA comment in a string, \"class_name Wrong\".\nclass_name Wrong\n\"\"\"\n@tool\n@icon(\"res://icon#1.svg\") class_name HeaderCheck\nextends Node2D implements Combat.Damageable\nvar x := \n"
 	script.reload()
 	_check(script.get_global_name() == &"HeaderCheck" and script.get_instance_base_type() == &"Node2D", "the header is read past class annotations, their arguments and comments")
-	_check_errors(["@tool is not in the first version: scripts of this language do not run in the editor."], "the script reports only its class annotation")
+	_check_errors(["Expected an expression, found line break."], "the script reports only its syntax error")
 
 
 # While a script has errors, a scene that uses it keeps its exported values,

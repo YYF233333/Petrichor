@@ -22,7 +22,11 @@ struct PetHeader {
 	godot::String class_name;
 	godot::String icon; // As written, which may be relative to the script.
 	bool is_abstract = false;
+	bool is_tool = false;
 };
+
+// Whether the class or an inner class has static variables or _static_init().
+bool has_statics(const ClassImage &p_image);
 
 PetHeader parse_header(const godot::String &p_source);
 // The path of the class's icon, relative to the script's directory unless
@@ -65,9 +69,13 @@ class PetScript : public godot::ScriptExtension {
 	mutable std::atomic<CompileState> compile_state{ CompileState::Compiled };
 	mutable std::recursive_mutex compiling; // Around the compile and each image set.
 	void compile_pending() const;
+	// Set when compile_in_full() failed, until the script gets another image.
+	bool full_failed = false;
+	void compile_in_full();
 
 	void update_inner_scripts(const std::shared_ptr<const ClassImage> &p_image);
 	void update_placeholders();
+	void retire(const std::vector<PetInstance *> &p_instances);
 
 protected:
 	static void _bind_methods();
@@ -88,6 +96,10 @@ public:
 	// defaults and the signals: a scene saved then keeps what the script declared,
 	// as GDScript keeps them (modules/gdscript/gdscript.cpp:546-548, 575-578; ed1daf0).
 	std::shared_ptr<const ClassImage> declared() const;
+	// The image, which in the editor first compiles in full, as code of the
+	// class is about to run (architecture §2.4); null while it has errors, and
+	// one of declarations only when the full compile fails.
+	std::shared_ptr<const ClassImage> runnable_image() const;
 	bool is_pending() const { return compile_state == CompileState::Pending; }
 
 	// The source as loaded, with its compiled class; in the editor without one,
@@ -113,6 +125,7 @@ public:
 	void clear_values();
 	// The instance of this script on the object; null for a placeholder.
 	PetInstance *find_instance(godot::Object *p_object) const;
+	bool has_placeholder(godot::Object *p_object) const;
 	// In debug builds, the class of each live instance, and where code of this
 	// language made it: no site for one the engine or another language made
 	// (spec §6.7).

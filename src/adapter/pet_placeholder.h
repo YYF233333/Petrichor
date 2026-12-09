@@ -7,8 +7,8 @@
 
 namespace petrichor {
 
-// A script's instance on an object in the editor, where scripts do not run
-// (spec §2.3). As the engine's placeholder (core/object/script_language.cpp:680-923;
+// A script's instance on an object in the editor, where the script does not
+// run (spec §12.6). As the engine's placeholder (core/object/script_language.cpp:680-923;
 // ed1daf0), it shows and stores the exported properties, and keeps every value
 // a scene sets while the script has errors. A node's also gives the scene dock
 // the errors marked on that node (spec §13.2), which the engine's cannot: it
