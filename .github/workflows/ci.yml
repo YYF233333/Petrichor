@@ -283,7 +283,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: [windows, linux, macos]
-        godot: [&godot47 4.7.2-stable, 4.8-rc2]
+        godot: [&godot47 4.7.2-stable, 4.8-rc3]
         include:
           - platform: windows
             os: windows-2022
@@ -308,11 +308,11 @@ jobs:
             godot: *godot47
             zip: macos.universal.zip
           - platform: macos
-            godot: 4.8-rc2
+            godot: 4.8-rc3
             zip: macos.arm64.zip
           # The x86_64 half of the libraries, which Rosetta runs.
           - platform: macos x86_64
-            godot: 4.8-rc2
+            godot: 4.8-rc3
             os: macos-15
             libraries: macos
             zip: macos.x86_64.zip
