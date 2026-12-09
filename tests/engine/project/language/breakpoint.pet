@@ -15,3 +15,16 @@ pub func divide(a: int, b: int) -> int:
 pub func pause() -> int:
 	breakpoint
 	return 5
+
+
+# Locals of blocks side by side, the debugger listing the one in scope.
+pub func sides() -> int:
+	if calls >= 0:
+		var shade := 1
+		calls += shade
+	var total := 0
+	if calls >= 0:
+		var shade := 2
+		breakpoint
+		total = shade
+	return total

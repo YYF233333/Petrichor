@@ -2548,7 +2548,7 @@ def run_debugger_groups(godot):
         "--path",
         str(PROJECT),
         "res://language/breakpoint.tscn",
-        commands=["locals", "members", "s", "members", "c", "c", "locals", "c", "c"],
+        commands=["locals", "members", "s", "members", "c", "c", "locals", "c", "locals", "c", "c"],
     )
     expect_run(
         "breakpoint",
@@ -2571,12 +2571,18 @@ def run_debugger_groups(godot):
             "n: 3",
             "breakpoint: step on a thread returned 7",
             "Debugger Break, Reason: 'Breakpoint'",
+            "*Frame 0 - res://language/breakpoint.pet:28 in function 'sides'",
+            "total: 0",
+            "shade: 2",
+            "breakpoint: sides returned 2",
+            "Debugger Break, Reason: 'Breakpoint'",
             "*Frame 0 - res://language/breakpoint.pet:16 in function 'pause'",
             "breakpoint: pause returned 5",
         ],
         ["Division by zero."],
     )
     expect("breakpoint: a local not yet declared is not listed", "later:" not in output, output)
+    expect("breakpoint: a local of the block before is not listed", "shade: 1" not in output, output)
 
     # The editor's evaluator reads the frame's instance and keeps the break.
     code, output, answered = run_evaluate(godot)

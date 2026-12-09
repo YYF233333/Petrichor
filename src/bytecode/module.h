@@ -308,6 +308,13 @@ struct Slot {
 	std::string name; // Empty for temporaries.
 	uint32_t type = 0; // In the module's type table.
 	uint32_t offset = 0;
+	// A local's lines in which the debugger lists it, from after the line that
+	// declares it to the last of its block, so that locals of blocks side by
+	// side do not collide, as GDScript's stack_debug keeps them
+	// (modules/gdscript/gdscript_function.cpp:179-226; ed1daf0). Both 0 for a
+	// parameter, listed throughout.
+	uint32_t first_line = 0;
+	uint32_t last_line = 0;
 };
 
 // A slot of the instance, and what the class says of it.

@@ -2909,11 +2909,17 @@ class Lowerer : FunctionState {
 
 	// A block, its locals released at its end; those of a function's body go
 	// with its frame. `p_locals` are the block's from its header, such as a
-	// loop's variable.
+	// loop's variable. The debugger lists them over its lines.
 	void lower_block(const Block &p_block, std::vector<uint32_t> p_locals = {}) {
+		for (uint32_t local : p_locals) {
+			fn.regs[local].first_line = p_block.empty() ? 0 : uint32_t(cls.source->line(p_block.front()->range.first));
+		}
 		scopes.push_back(std::move(p_locals));
 		for (const auto &stmt : p_block) {
 			lower_stmt(*stmt);
+		}
+		for (uint32_t local : scopes.back()) {
+			fn.regs[local].last_line = p_block.empty() ? 0 : uint32_t(cls.source->line(p_block.back()->range.last));
 		}
 		if (scopes.size() > 1) {
 			release(scopes.back());
@@ -3138,6 +3144,7 @@ class Lowerer : FunctionState {
 				} else {
 					default_value(local);
 				}
+				fn.regs[local].first_line = uint32_t(cls.source->line(p_stmt.range.first)) + 1;
 				scopes.back().push_back(local);
 				return;
 			}
