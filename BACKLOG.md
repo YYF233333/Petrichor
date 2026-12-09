@@ -113,7 +113,6 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Editor
 
-- A quick fix for a property written on an `Object?`, as `o.foo = 1`, which is reported as possibly `None` without one. The migration already writes it as `o.unwrap().set("foo", 1)`. The owner (12-09): take it in some later batch.
 - Renaming through binary `.scn` and `.res` files, by an engine resave of `PackedScene._bundled` (design-notes). Until then such a reference refuses the rename (architecture §6.4). Done when someone asks for it.
 - A rename with a scene part writes the scene files and reloads the open ones that show their nodes, which clears their undo histories. An open scene with unsaved changes is saved first (architecture §2.3).
   - An open scene could take the change through its own history, as the editor rewrites NodePaths. Its nodes would first need the scripts' new exported properties.

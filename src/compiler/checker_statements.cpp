@@ -778,9 +778,16 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			const Expr *outer = std::exchange(assigned, &target);
 			Type target_type = target.kind == ExprKind::Subscript ? check_subscript(target) : check_expr(target);
 			assigned = outer;
-			// GDScript sets a property that an Object lacks by name (architecture §6.6).
-			if (!compound && target_type.is_error() && target.kind == ExprKind::Member && target.base && target.base->type == Type::object("Object") && target.name_token < cls.source->tokens.size()) {
-				fix_by_name({ { { target.name_token, r_stmt.value->range.last }, "set(\"" + target.text + "\", " + cls.source->text_of(r_stmt.value->range) + ")" } }, target.text, false);
+			// GDScript sets a property that an Object lacks by name (architecture
+			// §6.6). An Object? is unwrapped first, which leaves the code that
+			// the migration writes with its fixes one after the other.
+			if (!compound && target_type.is_error() && target.kind == ExprKind::Member && target.base && target.base->type.unwrapped() == Type::object("Object") && target.name_token < cls.source->tokens.size()) {
+				std::vector<Write> writes;
+				if (target.base->type.is_optional()) {
+					writes.push_back({ target.base->range, operand(*target.base) + ".unwrap()" });
+				}
+				writes.push_back({ { target.name_token, r_stmt.value->range.last }, "set(\"" + target.text + "\", " + cls.source->text_of(r_stmt.value->range) + ")" });
+				fix_by_name(writes, target.text, false);
 			}
 			if (target.kind != ExprKind::Name && target.kind != ExprKind::Member && target.kind != ExprKind::Subscript) {
 				error(target.range, "Cannot assign to this expression.");

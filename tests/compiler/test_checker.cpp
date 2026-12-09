@@ -242,6 +242,13 @@ TEST_CASE("fixing all of a kind applies each of its fixes in the file, one that 
 	CHECK(all(FixKind::MemberItself, "connect(\"hit\", Callable(self, \"reset\"))\nemit_signal(\"hit\", 1)") == indented("hit.connect(self.reset)\nhit.emit(1)"));
 }
 
+// Architecture §6.6: GDScript sets a property that an Object lacks by name.
+// On an Object?, the fix unwraps it too, as the migration writes it.
+TEST_CASE("a property written on an Object? is set by name, unwrapped") {
+	const std::string signature = "func f(o: Object?) -> void:";
+	CHECK(fixed(in_function("o.foo = 1", signature), "Set foo by name") == in_function("o.unwrap().set(\"foo\", 1)", signature));
+}
+
 // Spec §4.6, signatures.
 TEST_CASE("overrides take their types from the engine") {
 	CHECK(errors_of("extends Node\n\nfunc _process(delta):\n\tvar d: float = delta\n").empty());
