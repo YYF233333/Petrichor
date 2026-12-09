@@ -212,6 +212,7 @@ adapter 实现这些接口时，引擎类取自 ClassDB，场景取自引擎读�
 - **建实例**：`new()` 建好宿主后经扩展接口 `object_set_script_instance` 直接挂实例，再跑初始化式，与 GDScript 的 `new()` 一样不经 `Object::set_script()`（`modules/gdscript/gdscript.cpp:157-194, 229-241`，`core/extension/gdextension_interface.cpp:1601-1608`，`ed1daf0`）。编辑器中，或镜像不是该脚本的、只有声明、抽象、宿主类不符时，仍调用 `set_script()`，由引擎报错。
   - 场景和外部 `set_script()` 经引擎回调 `_instance_create`，也先挂实例再跑初始化式，引擎随后赋的是同一个指针（`core/object/object.cpp:987`）。
   - 初始化失败时，`new()` 先去掉对象的脚本实例，非 RefCounted 的再销毁，与 GDScript 相同（`gdscript.cpp:176-203, 241-246`）。
+  - 4.4 没有这个接口，`new()` 经 `set_script()` 挂脚本，失败时以 `set_script(null)` 卸下，见[引擎事实](engine-facts.md)和 §6.3。
 
 - **RefCounted 的 `PREDELETE` 保护**：`PREDELETE` 期间引用计数已归零，由它构造的 Variant 为 null（规范 §6.6）。调用自身引擎方法和属性时，接收者直接取实例指针，不经 self 的 Variant。此时把 self 当作值使用或用 lambda 捕获 self 都是程序错误；`PREDELETE` 分支中的写法在编译期被拒绝，辅助函数中的在运行时发现。
 - **debug 释放位置环**：debug 构建记下释放时本线程正在执行的本语言语句（规范 §3.3），来源有三种：本语言实例的 `PREDELETE`、本语言调用的 `free()` 以及 `queue_free()`。
@@ -789,6 +790,7 @@ struct 和带载荷 enum 的成员支持 `@export`，可直接存进场景和 `.
   - 非空标记各版本都取 4.7 的，并在各旧版本上核对过。该版本的 GDScript 与检查器还不支持的导出写法报编译错误，写明所需版本；反向转换遇到 4.5 之前没有的 `@abstract` 时保留该类。
   - 4.7 之前 Godot 中的重构先保存受影响的已打开场景（§2.3）。
   - 【已知限制】4.4 到 4.6 的有界面编辑器不告诉扩展哪些场景未保存（4.7 起才有），重构的先保存见 §2.3。在编辑器中运行的 `pet format` 和 `pet migrate` 同样拒绝 Godot 打开着的场景。`petrichor/unsavedFiles` 被拒绝，检查把打开的场景当作已保存，磁盘上变了的未保存文件也不报告，启动时有警告说明。无界面编辑器不持有任何人的编辑，不受影响。4.4 上 `.pet` 用 Godot 的标准高亮，重构的一步会把历史标为未保存，打开场景的实例从文件读取。
+  - 【已知限制】4.4 的扩展不能把脚本实例设到对象上，所以初始化式运行时对象上还没有实例，`has_method()` 和按名调用看不到它，`new()` 挂上和卸下脚本时也发出 `script_changed`。
 - **在此之前要守住**：
   - 导出库中平台相关代码只经 godot-cpp，正确性不依赖生成机器码，且导出库不含编译器（`SConstruct` 的 `target == "editor"` 分支）；
   - 用到 4.4 之后才有的引擎接口或行为时，在引擎事实中写明引入版本及旧版本做法；

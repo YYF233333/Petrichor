@@ -66,7 +66,7 @@ public:
 bool resolve_instance(GDExtensionObjectPtr p_object, ScriptedObject &r_instance);
 // The script's instance as the engine's set_script() asks for it
 // (core/object/object.cpp:984-991; ed1daf0), on the object before its
-// initializers and _init() run.
+// initializers and _init() run from Godot 4.5.
 void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, godot::Object *p_owner);
 // The script's instance set on a new object, for new() (runtime/method_callable.h).
 bool attach_instance(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
