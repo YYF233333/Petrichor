@@ -293,6 +293,12 @@ class Inner:
 	const std::vector<compiler::ClassDoc> member = documentation("extends Node\n## Of x.\nvar x := 1\n");
 	CHECK(member[0].comment.brief.empty());
 	CHECK(comment_of(member[0].properties, "x").description == "Of x.");
+	// The editor's [Ignore] puts a @warning_ignore above the first member's
+	// line, under its comment (editor/script/script_text_editor.cpp:380-404;
+	// ed1daf0).
+	const std::vector<compiler::ClassDoc> ignored = documentation("extends Node\n## Of x.\n@warning_ignore(\"await_in_assignment\")\nvar x := 1\n");
+	CHECK(ignored[0].comment.brief.empty());
+	CHECK(comment_of(ignored[0].properties, "x").description == "Of x.");
 }
 
 TEST_CASE("a declaration of the engine is filed as its documentation files it") {
