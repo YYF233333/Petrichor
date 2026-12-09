@@ -1700,10 +1700,10 @@ class Execution {
 	// A receiver without an instance of this language, which in the editor
 	// may be a placeholder (spec §12.6).
 	PETRICHOR_NOINLINE bool fail_receiver(GDExtensionObjectPtr p_object, const String &p_used, const bytecode::Function &p_fn, int p_line) {
-		String script;
+		String why;
 		bool exported = false;
-		if (placeholder_of(p_object, StringName(), script, exported)) {
-			return fail(p_fn, p_line, vformat("%s cannot be used: %s has no @tool, so it does not run in the editor.", p_used, script));
+		if (placeholder_of(p_object, StringName(), why, exported)) {
+			return fail(p_fn, p_line, vformat("%s cannot be used: %s.", p_used, why));
 		}
 		return fail_cstr(p_fn, p_line, "The receiver is not a Petrichor instance.");
 	}

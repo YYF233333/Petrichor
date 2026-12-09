@@ -33,13 +33,13 @@ using StorageResolver = InstanceStorage *(*)(GDExtensionObjectPtr p_object);
 // when given, gets the instance.
 using ScriptAttacher = bool (*)(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
 // Whether the object has a placeholder of this language, which the editor
-// gives an object whose class does not run there (spec §12.6): its script's
-// path, and whether `p_member` is an @export member of the class.
-using PlaceholderResolver = bool (*)(GDExtensionObjectPtr p_object, const godot::StringName &p_member, godot::String &r_script, bool &r_exported);
+// gives an object whose class does not run there (spec §12.6): why, naming
+// its script, and whether `p_member` is an @export member of the class.
+using PlaceholderResolver = bool (*)(GDExtensionObjectPtr p_object, const godot::StringName &p_member, godot::String &r_why, bool &r_exported);
 void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storage, ScriptAttacher p_attacher, PlaceholderResolver p_placeholder);
 bool scripted_object(GDExtensionObjectPtr p_object, ScriptedObject &r_instance);
 InstanceStorage *instance_storage(GDExtensionObjectPtr p_object);
-bool placeholder_of(GDExtensionObjectPtr p_object, const godot::StringName &p_member, godot::String &r_script, bool &r_exported);
+bool placeholder_of(GDExtensionObjectPtr p_object, const godot::StringName &p_member, godot::String &r_why, bool &r_exported);
 bool attach_script(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
 // Lets go of a new object that new() does not hand out, as GDScript's new()
 // does (modules/gdscript/gdscript.cpp:179-185, 197-203, 241-246; ed1daf0):

@@ -74,7 +74,7 @@ bool attaching_new();
 // The script's instance set on a new object, for new() (runtime/method_callable.h).
 bool attach_instance(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
 InstanceStorage *resolve_storage(GDExtensionObjectPtr p_object);
-bool resolve_placeholder(GDExtensionObjectPtr p_object, const godot::StringName &p_member, godot::String &r_script, bool &r_exported);
+bool resolve_placeholder(GDExtensionObjectPtr p_object, const godot::StringName &p_member, godot::String &r_why, bool &r_exported);
 // The image of a script of this language, for static methods (runtime/method_callable.h).
 std::shared_ptr<const ClassImage> resolve_script(const godot::Variant &p_script, bool p_linked);
 // The script of an inner class in a script, and the path of a script, for

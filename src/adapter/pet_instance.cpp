@@ -263,13 +263,21 @@ InstanceStorage *resolve_storage(GDExtensionObjectPtr p_object) {
 	return instance ? instance->storage.get() : nullptr;
 }
 
-bool resolve_placeholder(GDExtensionObjectPtr p_object, const StringName &p_member, String &r_script, bool &r_exported) {
+bool resolve_placeholder(GDExtensionObjectPtr p_object, const StringName &p_member, String &r_why, bool &r_exported) {
 	Object *object = internal::get_object_instance_binding(p_object);
 	const Ref<PetScript> script = object ? Ref<PetScript>(object->get_script()) : Ref<PetScript>();
 	if (script.is_null() || !script->has_placeholder(object)) {
 		return false;
 	}
-	r_script = script->get_script_path();
+	const String path = script->get_script_path();
+	if (!script->_is_tool()) {
+		r_why = vformat("%s has no @tool, so it does not run in the editor", path);
+	} else if (!script->get_image()) {
+		r_why = vformat("%s has errors", path);
+	} else {
+		// The object's instance was retired by a save (PetScript::retire()).
+		r_why = vformat("%s changed more than function bodies since this object ran it; reopen its scene to run the new version", path);
+	}
 	const std::shared_ptr<const ClassImage> declared = script->declared();
 	const int index = declared ? declared->find_member(p_member) : -1;
 	r_exported = index >= 0 && declared->module.members[index].is_export;

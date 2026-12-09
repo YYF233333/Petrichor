@@ -67,8 +67,8 @@ void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storag
 	placeholder_resolver = p_placeholder;
 }
 
-bool placeholder_of(GDExtensionObjectPtr p_object, const StringName &p_member, String &r_script, bool &r_exported) {
-	return placeholder_resolver && p_object && placeholder_resolver(p_object, p_member, r_script, r_exported);
+bool placeholder_of(GDExtensionObjectPtr p_object, const StringName &p_member, String &r_why, bool &r_exported) {
+	return placeholder_resolver && p_object && placeholder_resolver(p_object, p_member, r_why, r_exported);
 }
 
 bool scripted_object(GDExtensionObjectPtr p_object, ScriptedObject &r_instance) {

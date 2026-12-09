@@ -50,7 +50,7 @@ func _run(only: String) -> void:
 		checks.append(_check_highlighting)
 	checks.append_array([_check_members_overview, _check_documentation, _check_script_dialog, _check_autoload_by_uid, _check_rename_reloads, _check_rename_undo_moved])
 	if godot_4_7:
-		checks.append_array([_check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
+		checks.append_array([_check_tool_save, _check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
 	elif only.is_empty():
 		print("editor check: the refactorings and quick fixes are left out, as they need Godot 4.7")
 	if not only.is_empty():
@@ -150,6 +150,76 @@ func _check_tool() -> void:
 		for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
 			DirAccess.remove_absolute(file)
 	DirAccess.remove_absolute(scene_path)
+
+
+# Spec §12.6, through the script editor's save: two open scenes run one tool
+# script. A change of function bodies runs the new code in both, with their
+# state; a change of members turns both into placeholders, whose @export
+# members tool code reads and writes. Reopening one scene runs the new
+# version there, and a later change of bodies leaves the other a placeholder.
+# A scene not opened is not written. Each save is followed by a reload of the
+# script, as the language's reload of a tool script makes one. Godot binds
+# save_all_scripts() from 4.7.
+func _check_tool_save() -> void:
+	var tool_path := "res://editor_save_tool.pet"
+	var caller_path := "res://editor_save_caller.pet"
+	var scenes := ["res://editor_save_a.tscn", "res://editor_save_b.tscn", "res://editor_save_other.tscn"]
+	_write(tool_path, "@tool\nextends Node\n\n@export pub var size: int = 1\npub var calls := 0\n\npub func step() -> int:\n\tcalls += 1\n\treturn size + 1\n")
+	_write(caller_path, "extends Node\n\nconst Tool = preload(\"editor_save_tool.pet\")\n\npub func poke(other: Tool) -> int:\n\treturn other.step()\n\npub func read(other: Tool) -> int:\n\treturn other.size\n\npub func write(other: Tool, value: int) -> void:\n\tother.size = value\n")
+	for i in scenes.size():
+		_write(scenes[i], '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n\n[node name="Root" type="Node"]\nscript = ExtResource("1")\nsize = %d\n' % [tool_path, [7, 9, 3][i]])
+	var other_bytes := FileAccess.get_file_as_bytes(scenes[2])
+	EditorInterface.open_scene_from_path(scenes[0])
+	var a := EditorInterface.get_edited_scene_root()
+	EditorInterface.open_scene_from_path(scenes[1])
+	var b := EditorInterface.get_edited_scene_root()
+	var first := [a.call("step"), b.call("step")]
+	_check(first == [8, 10], "two open scenes run the tool script: %s, %s %s" % [first, a.scene_file_path, b.scene_file_path])
+	var script: Script = load(tool_path)
+	EditorInterface.edit_script(script)
+	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+
+	code.set_line(Array(code.text.split("\n")).find("\treturn size + 1"), "\treturn size + 100")
+	_check(_save_tab(tool_path, code) and script.reload(true) == OK, "the tab's text is saved")
+	_check(a.call("step") == 107 and b.call("step") == 109 and a.get("calls") == 2 and b.get("calls") == 2, "a saved change of function bodies runs the new code in both scenes, with their state and exports")
+
+	code.insert_text("pub var extra := 1\n", Array(code.text.split("\n")).find("pub var calls := 0") + 1, 0)
+	_check(_save_tab(tool_path, code) and script.reload(true) == OK, "the tab's text with a new member is saved")
+	var caller: Node = load(caller_path).new()
+	_check(caller.read(a) == 7 and caller.read(b) == 9 and a.get("extra") == 1, "a saved change of members turns both into placeholders that keep their exports")
+	caller.write(a, 8)
+	_check(a.get("size") == 8, "tool code writes a retired instance's @export member")
+	_check(caller.poke(a) == 0 and caller.poke(b) == 0, "calling a retired instance's method gives nothing")
+	var retired := "step() cannot be used: res://editor_save_tool.pet changed more than function bodies since this object ran it; reopen its scene to run the new version.\n    at res://editor_save_caller.pet:6 in poke()"
+	_check_errors(["editor_save_caller.pet:6: " + retired], "and is a program error that names the script, logged once for its place")
+
+	EditorInterface.open_scene_from_path(scenes[0])
+	EditorInterface.reload_scene_from_path(scenes[0])
+	a = EditorInterface.get_edited_scene_root()
+	_check(a.call("step") == 107 and a.get("extra") == 1 and caller.poke(b) == 0, "a reopened scene runs the new version, and the other stays a placeholder")
+	code.set_line(Array(code.text.split("\n")).find("\treturn size + 100"), "\treturn size + 1000")
+	_check(_save_tab(tool_path, code) and script.reload(true) == OK, "the tab's text is saved again")
+	_check(a.call("step") == 1007 and caller.poke(b) == 0 and b.get("size") == 9, "a later change of bodies runs in the reopened scene, and leaves the other a placeholder")
+	_check_errors([], "the error is not logged again until the script that holds its place reloads")
+	_check(FileAccess.get_file_as_bytes(scenes[2]) == other_bytes, "a scene that was not opened is not written")
+
+	caller.free()
+	_close_scene()
+	EditorInterface.open_scene_from_path(scenes[1])
+	_close_scene()
+	for path in [tool_path, caller_path]:
+		for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
+			DirAccess.remove_absolute(file)
+	for scene in scenes:
+		DirAccess.remove_absolute(scene)
+
+
+
+# Saves the tab's script as the editor does, and whether the file then holds
+# its text.
+func _save_tab(path: String, code: CodeEdit) -> bool:
+	EditorInterface.get_script_editor().save_all_scripts()
+	return FileAccess.get_file_as_string(path) == code.text
 
 
 func _pack_to_text(root: Node) -> String:
