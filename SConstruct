@@ -349,6 +349,9 @@ if not only_compiler_tests:
     libraries = [bytecode_library]
     if env["target"] == "editor":
         sources += Glob(build_dir + "/src/adapter/editor/*.cpp")
+        # The class reference of the classes the library registers, which the
+        # editor's help shows.
+        sources.append(env.GodotCPPDocData(build_dir + "/gen/doc_data.gen.cpp", Glob("src/adapter/doc_classes/*.xml")))
         libraries.insert(0, compiler_library)
 
     env.Prepend(LIBS=libraries)

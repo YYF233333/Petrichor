@@ -511,7 +511,7 @@ SConstruct
 src/compiler/          不依赖 Godot
 src/bytecode/          不依赖 Godot，compiler 与 runtime 共用
 src/runtime/
-src/adapter/           编辑器部分在 src/adapter/editor/
+src/adapter/           编辑器部分在 src/adapter/editor/，所注册的类的类参考在 src/adapter/doc_classes/
 src/pet/               命令行的可执行文件 pet，不依赖 Godot
 gen/                   生成的源码：内置类型的表、格式标识
 build/                 目标文件和静态库

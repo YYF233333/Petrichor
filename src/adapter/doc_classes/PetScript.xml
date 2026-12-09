@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<class name="PetScript" inherits="Script" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="https://raw.githubusercontent.com/godotengine/godot/master/doc/class.xsd">
+	<brief_description>
+		A script in the Petrichor programming language.
+	</brief_description>
+	<description>
+		A script in Petrichor, a statically typed language for Godot. A [code].pet[/code] file loads as a [PetScript]. Its class is a class of the engine, which GDScript and C# use as they use a GDScript class; they see only its members declared [code]pub[/code].
+	</description>
+	<tutorials>
+		<link title="Petrichor">https://github.com/YYF233333/Petrichor</link>
+	</tutorials>
+	<methods>
+		<method name="new" qualifiers="vararg">
+			<return type="Variant" />
+			<description>
+				Returns a new instance of the script, as [code]Class.new()[/code] does in Petrichor. The arguments go to its [code]_init()[/code], which must be [code]pub[/code] if the script declares one.
+			</description>
+		</method>
+	</methods>
+</class>
