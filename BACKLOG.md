@@ -34,6 +34,13 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - check that a method value or lambda made on an instance that became a placeholder reports a program error when called;
   - compound assignment of a placeholder's `@export` member, as `item.count += 1`, reports that the script lacks `@tool`: a place needs the member's slot, which a placeholder has none of;
   - the migration's exclusion of `@tool` trees.
+- A generated test group for typed containers that others write into (owner, 12-10). Each case writes or looks up one value that does not fit; spec §3.8 makes that a program error at once, and §1.5 one before any use as the declared type. Cases combine:
+  - the element or key type: int, enum, interface, nullable interface, an inner class of this language and of GDScript, a nested container;
+  - the operation: subscript, `append`, `insert`, `fill`, `set`, `get_or_add`, `merge`, `assign`, `resize`, `has`, `find`, `erase` and the engine's other methods;
+  - who writes: GDScript, the engine, or this language through an untyped `Array` or `Dictionary`;
+  - where it is read: subscript, loop, typed parameter, result.
+
+  The 12-07b review's one-off `viewgen.py` (`local/work/daytime-2026-12-07b/b-views/`) took only int and enum elements and found the enum cases. Its two high findings came from hand probes: a nullable interface container handed out an object without the interface, and an inner class's container was taken for its native base's. Their fixes (`c9858f3b`, `a0c91d0f`, `a169481d`) each added cases to `container_check.pet` alone.
 
 ## Later releases
 
