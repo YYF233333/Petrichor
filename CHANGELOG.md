@@ -40,6 +40,7 @@ Writing entries:
 ### Changed
 
 - Runtime: `x = d[k]`, `x as T`, `T.new()` and container literals store straight into the local, and a literal is built at once: per turn 66.7 to 45.7 ns, 66.5 to 38.6 and, for `[i, 1]`, 133.0 to 119.7 ([a8e6538a](https://github.com/YYF233333/Petrichor/commit/a8e6538a)).
+- Runtime: An `async` function runs as a synchronous call until it first suspends, so `await f()` of one that returns at once makes no task: per turn 353.2 to 54.3 ns, where GDScript takes 64.8 ([a821222a](https://github.com/YYF233333/Petrichor/commit/a821222a)).
 
 ### Fixed
 
