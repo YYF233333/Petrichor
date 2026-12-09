@@ -316,7 +316,7 @@ std::string fixed(const std::string &p_source, const std::string &p_title) {
 
 std::string fixed_all(const std::string &p_source, compiler::FixKind p_kind) {
 	const compiler::CompileResult before = compile_in(p_source, FakeProject());
-	const std::vector<compiler::CheckedEdit> edits = compiler::fix_all(before, p_kind);
+	const std::vector<compiler::CheckedEdit> edits = compiler::fix_all(p_source, before, p_kind, [](const std::string &p_text) { return compile_in(p_text, FakeProject()); });
 	std::string text = p_source;
 	for (auto edit = edits.rbegin(); edit != edits.rend(); ++edit) {
 		apply(*edit, text);

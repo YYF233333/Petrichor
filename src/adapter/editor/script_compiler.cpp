@@ -446,18 +446,14 @@ QuickFixes quick_fixes(std::vector<const compiler::Diagnostic *> p_errors, uint3
 FileEdits fix_again(const std::string &p_path, const compiler::Stamp &p_stamp, const compiler::Diagnostic *p_error, const std::string &p_title, compiler::FixKind p_kind) {
 	const compiler::ProjectApi &project = analysis().project_api();
 	const std::string source = project.script_source(p_path).value_or(std::string());
-	std::shared_ptr<const compiler::CompileResult> result;
-	if (workspace().changed(p_stamp)) {
-		compiler::CompileOptions options;
-		options.path = p_path;
-		options.project = &project;
-		result = std::make_shared<const compiler::CompileResult>(compiler::compile(source, ClassDBApi::get(), options));
-	} else {
-		result = analysis().compile(p_path, source);
-	}
+	compiler::CompileOptions options;
+	options.path = p_path;
+	options.project = &project;
+	const auto compile = [&](const std::string &p_text) { return compiler::compile(p_text, ClassDBApi::get(), options); };
+	const std::shared_ptr<const compiler::CompileResult> result = workspace().changed(p_stamp) ? std::make_shared<const compiler::CompileResult>(compile(source)) : analysis().compile(p_path, source);
 	FileEdits changes;
 	if (!p_error) {
-		const std::vector<compiler::CheckedEdit> edits = compiler::fix_all(*result, p_kind);
+		const std::vector<compiler::CheckedEdit> edits = compiler::fix_all(source, *result, p_kind, compile);
 		if (!edits.empty()) {
 			changes[p_path] = edits;
 		}

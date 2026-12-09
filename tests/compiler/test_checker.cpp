@@ -219,7 +219,7 @@ TEST_CASE("a condition must be bool") {
 
 // Architecture §2.1: fixing all applies one automatic kind in the file, as
 // the checker went on after each error, whose rewrites leave no new error.
-TEST_CASE("fixing all of a kind applies each of its fixes in the file, and leaves one that overlaps another for the next time") {
+TEST_CASE("fixing all of a kind applies each of its fixes in the file, one that overlaps another in a round after") {
 	using compiler::FixKind;
 	const std::string head = "extends Node\n\nsignal hit(amount: int)\n\n\nasync func load_level() -> void:\n\tpass\n\n\nfunc reset(n: int) -> void:\n\tpass\n\n\nfunc f(count: int, name: String, label: Label?, items: Array[int], target: Node3D, i: int, ratio: float) -> void:\n";
 	const auto all = [&](FixKind p_kind, const std::string &p_body, bool p_indented = false) {
@@ -236,10 +236,10 @@ TEST_CASE("fixing all of a kind applies each of its fixes in the file, and leave
 	CHECK(all(FixKind::MemberItself, "emit_signal(\"hit\", 1)\ncall_deferred(\"reset\", 2)\nconnect(\"hit\", reset)") == indented("hit.emit(1)\nreset.call_deferred(2)\nhit.connect(reset)"));
 	CHECK(fixed_all("extends Node\n\nenum Mode { WALK, RUN }\nstruct Hit:\n\tvar damage := 1\n\n@export var mode := Mode.WALK\n\n\npub func hit() -> Hit:\n\treturn Hit(damage = 1)\n", FixKind::Pub) ==
 			"extends Node\n\npub enum Mode { WALK, RUN }\npub struct Hit:\n\tvar damage := 1\n\n@export var mode := Mode.WALK\n\n\npub func hit() -> Hit:\n\treturn Hit(damage = 1)\n");
-	// The test of the condition comes first; the one inside it, next time.
-	const std::string once = all(FixKind::TruthTest, "if count if i else ratio:\n\tpass");
-	CHECK(once == indented("if (count if i else ratio) != 0:\n\tpass"));
-	CHECK(all(FixKind::TruthTest, once, true) == indented("if (count if i != 0 else ratio) != 0:\n\tpass"));
+	// The test of the condition comes first; the one inside it, in the next
+	// round. So does the Callable inside the call connecting it.
+	CHECK(all(FixKind::TruthTest, "if count if i else ratio:\n\tpass") == indented("if (count if i != 0 else ratio) != 0:\n\tpass"));
+	CHECK(all(FixKind::MemberItself, "connect(\"hit\", Callable(self, \"reset\"))\nemit_signal(\"hit\", 1)") == indented("hit.connect(self.reset)\nhit.emit(1)"));
 }
 
 // Spec §4.6, signatures.

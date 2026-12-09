@@ -1,5 +1,6 @@
 #include "adapter/editor/lsp_server.h"
 
+#include "adapter/editor/class_db_api.h"
 #include "adapter/editor/scene_index.h"
 #include "adapter/editor/script_compiler.h"
 #include "adapter/pet_compiled.h"
@@ -1971,10 +1972,15 @@ Variant LspServer::on_code_action(const Dictionary &p_params) {
 		data["file"] = to_godot(error->file);
 		add(to_godot(fix->title), edits, error, fix->automatic(), data);
 	}
+	compiler::CompileOptions options;
+	options.path = at->path;
+	options.project = &analysis().project_api();
 	for (const compiler::FixKind kind : listed.all) {
 		Dictionary data;
 		data["kind"] = int64_t(kind);
-		add(vformat("Fix all '%s' in file", compiler::FIX_KINDS[size_t(kind)].name), { { at->path, compiler::fix_all(*result, kind) } }, nullptr, false, data);
+		const compiler::Analysis::Pass pass(analysis());
+		const std::vector<compiler::CheckedEdit> edits = compiler::fix_all(at->text, *result, kind, [&](const std::string &p_text) { return compiler::compile(p_text, ClassDBApi::get(), options); });
+		add(vformat("Fix all '%s' in file", compiler::FIX_KINDS[size_t(kind)].name), { { at->path, edits } }, nullptr, false, data);
 	}
 	return actions;
 }
