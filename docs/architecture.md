@@ -591,7 +591,7 @@ thirdparty/deck_builder_tutorial/  git 子模块：corpus v1 所用提交的 dec
 - 输出或报错与全部打开时不同，或者崩溃、卡住、出现引擎自身的错误，都算失败。失败的程序缩小后打印出来。
 - CI 在 Linux 的 4.7.2 上以固定种子跑 300 个程序，并在全部优化关闭时再跑一遍语言组。发版前另跑 9,000 个以上程序抓回归。
 
-运行时的释放后使用多半不让测试失败，编译器测试的 sanitizer 任务也覆盖不到，所以夜间任务（`.github/workflows/nightly.yml`）在带 AddressSanitizer 和 UndefinedBehaviorSanitizer 的引擎里跑引擎测试。Godot 4.7.2 编辑器在 Linux 上照引擎自己 CI 的 clang sanitizer 构建参数构建，扩展用同一个 clang 以 `sanitize=yes` 构建。扩展调用的 sanitizer 运行时在编辑器里，所以缓存的编辑器按引擎提交和 clang 版本区分。.NET 组以外的各组分几批，差分程序取当天日期派生的四个种子、各 1,500 个程序，分在几台机器上同时跑，整个任务在约两小时内结束。
+运行时的释放后使用多半不让测试失败，编译器测试的 sanitizer 任务也覆盖不到，所以夜间任务（`.github/workflows/nightly.yml`）在带 AddressSanitizer 和 UndefinedBehaviorSanitizer 的引擎里跑引擎测试。Godot 4.7.2 编辑器在 Linux 上照引擎自己 CI 的 clang sanitizer 构建参数构建，扩展用同一个 clang 以 `sanitize=yes` 构建。扩展调用的 sanitizer 运行时在编辑器里，所以缓存的编辑器按引擎提交和 clang 版本区分。.NET 组以外的各组分几批，差分程序取当天日期派生的四个种子、各 2,500 个程序，分在几台机器上同时跑，整个任务在约两小时内结束。
 
 - 任何一次引擎运行的输出里出现 ASan 或 UBSan 报告，`run.py` 就判失败，`pet` 启动的编辑器写进日志的输出也算。同一摘要行的报告只报一次，附上打印它的那次运行。报告里的地址每次运行都不同，所以各项检查读的输出去掉了报告。泄漏检测关闭。
 - 扩展和引擎一样，UBSan 报告之后继续运行，已知的报告才能放行。编译器测试仍在第一个报告处停下。
