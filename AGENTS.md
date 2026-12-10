@@ -19,6 +19,10 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 
 - Each document holds one kind of content:
   - `docs/getting-started.md` / `docs/getting-started.zh.md`: user-facing setup, editor, CLI and workflow guide;
+  - `docs/tour.md` / `docs/tour.zh.md`: the language feature by feature for people who write GDScript, every script compiled with `pet check`;
+  - `docs/for-gdscript-users.md` / `docs/for-gdscript-users.zh.md`: why a separate language, what changes for GDScript code, migrating and going back;
+  - `docs/status.md` / `docs/status.zh.md`: what the current release is fit for, the releases so far and the planned ones;
+  - `docs/how-it-is-built.md` / `docs/how-it-is-built.zh.md`: who does what, what correctness rests on, who answers for defects and what is not yet verified;
   - `docs/language-spec.zh.md`: concise normative rules, without review history;
   - `docs/design-notes.md`: detailed rationales, corpus counts, post-v1 designs and rejected alternatives;
   - `docs/engine-facts.md`: engine citations;

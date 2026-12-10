@@ -4,12 +4,15 @@ on:
   push:
     branches: [main]
     # A push of documents alone neither starts a run nor cancels one. The
-    # demo package takes tools/demo_trying.md.
+    # demo package takes tools/demo_trying.md, and the acceptance test
+    # compiles the scripts of the tour.
     paths:
       - "**"
       - "!docs/**"
       - "!**.md"
       - "tools/demo_trying.md"
+      - "docs/tour.md"
+      - "docs/tour.zh.md"
   workflow_dispatch:
 
 concurrency:
@@ -680,6 +683,9 @@ jobs:
           demo=()
           [ '${{ matrix.godot }}' != "$DEMO_GODOT" ] || demo=(dist/petrichor-*-demo.zip)
           python tests/acceptance/run.py godot/${{ matrix.binary }} templates dist/petrichor-*-godot-"$minor"-addon.zip "${demo[@]}"
+          # The scripts of the language tour, which check the same on every
+          # platform: once, on Linux with the engine of the demo.
+          [ '${{ matrix.platform }}' != linux ] || [ "${#demo[@]}" = 0 ] || python tests/acceptance/run.py godot/${{ matrix.binary }} templates dist/petrichor-*-godot-"$minor"-addon.zip --tour
 
   # For each older minor version of Godot, its package on Linux.
   acceptance_older:

@@ -5,6 +5,10 @@ import check_spec_translation
 PAIRS = (
     ("README.zh.md", "README.md"),
     ("docs/getting-started.zh.md", "docs/getting-started.md"),
+    ("docs/tour.zh.md", "docs/tour.md"),
+    ("docs/for-gdscript-users.zh.md", "docs/for-gdscript-users.md"),
+    ("docs/status.zh.md", "docs/status.md"),
+    ("docs/how-it-is-built.zh.md", "docs/how-it-is-built.md"),
 )
 
 

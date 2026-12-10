@@ -5,6 +5,7 @@ step 10), or exported and run on other platforms (§6.3).
 Usage:
     python tests/acceptance/run.py <godot editor binary> <export templates directory> <addon zip> [<demo zip>]
     python tests/acceptance/run.py <godot editor binary> <export templates directory> <addon zip> --target <preset> [--target <preset>...]
+    python tests/acceptance/run.py <godot editor binary> <export templates directory> <addon zip> --tour
 
 The editor and the export templates are the official ones of a Godot version
 that the addon is for, and for the demo, of the engine of its build. The
@@ -21,6 +22,9 @@ the bytecode's layouts on 32-bit targets. A Web export is played in headless
 Chromium (the Python package playwright), an Android one on the device that
 adb reaches, signed with a key made for the run (keytool), and an iOS one is
 built for the simulator with xcodebuild.
+
+--tour checks instead that the scripts of the language tour (docs/tour.md and
+its Chinese version) compile as the tour says. It reads no templates.
 """
 
 import argparse
@@ -42,6 +46,9 @@ sys.path.insert(0, str(HERE.parent / "engine"))
 import run as engine  # noqa: E402
 
 LINE = "acceptance: the squares of 1 to 10 add up to 385"
+TOUR = [HERE.parent.parent / "docs" / name for name in ("tour.md", "tour.zh.md")]
+# The line before the script of the tour that tour/main.tscn carries.
+ON_SCENE = "<!-- On the scene of tests/acceptance/tour. -->\n"
 # The game's, as the Android preset names it.
 IDENTIFIER = "org.petrichor.acceptance"
 
@@ -115,17 +122,44 @@ def build(godot, name, project):
     return built
 
 
-def check_pet(godot, project):
+def pet_check(godot, project):
     """pet from the unzipped addon, as the README runs it: from bash on Linux,
-    zsh on macOS and cmd on Windows."""
+    zsh on macOS and cmd on Windows. Its exit code and what it printed."""
     command = {
         "win32": ["cmd", "/c", r"addons\petrichor\pet"],
         "linux": ["bash", "-c", 'addons/petrichor/pet "$@"', "pet"],
         "darwin": ["zsh", "-c", 'addons/petrichor/pet "$@"', "pet"],
     }[sys.platform]
     ran = subprocess.run([*command, "check", "--godot", str(Path(godot).resolve())], cwd=project, capture_output=True, timeout=engine.TIMEOUT)
-    output = ran.stdout.decode("utf-8", "replace") + ran.stderr.decode("utf-8", "replace")
-    engine.expect("project: pet checks it", ran.returncode == 0 and re.search(r"^petrichor check: \d+ script\(s\), .*, 0 with errors", output, flags=re.M), output)
+    return ran.returncode, ran.stdout.decode("utf-8", "replace") + ran.stderr.decode("utf-8", "replace")
+
+
+def check_tour(godot, addon, tmp):
+    """Each script of a tour is a file of one project. A script followed by a
+    ```text block gives the error of that block first, where the tour calls
+    every script main.pet, and any other script gives no error. The script
+    after ON_SCENE is on the project's scene."""
+    for doc in TOUR:
+        project = tmp / doc.stem
+        shutil.copytree(HERE / "tour", project)
+        unzip_addon(addon, project)
+        text = doc.read_text(encoding="utf-8")
+        fences = list(re.finditer(r"^```(\w+)\n(.*?)^```$", text, flags=re.M | re.S))
+        shown = {}
+        for fence, following in zip(fences, [*fences[1:], None]):
+            if fence[1] != "gdscript":
+                continue
+            name = "scene.pet" if text[: fence.start()].endswith(ON_SCENE) else f"s{len(shown) + 1:02}.pet"
+            (project / name).write_text(fence[2], encoding="utf-8", newline="\n")
+            has_error = following and following[1] == "text" and not text[fence.end() : following.start()].strip()
+            shown[name] = [following[2].strip()] if has_error else []
+        _, output = pet_check(godot, project)
+        wrong = []
+        for name, error in shown.items():
+            errors = [line.replace(name, "main.pet", 1) for line in output.splitlines() if re.match(rf"{re.escape(name)}:\d+:\d+: error: ", line)]
+            if errors[:1] != error:
+                wrong.append(f"{name}: the tour shows {error or 'no error'} and pet check printed {errors or 'none'}")
+        engine.expect(f"tour: the scripts of {doc.name} check as it says", "scene.pet" in shown and not wrong, "\n".join([*wrong, output]))
 
 
 def check_project(godot, templates, addon, tmp):
@@ -134,7 +168,8 @@ def check_project(godot, templates, addon, tmp):
     unzip_addon(addon, project)
     use_templates(project, templates, engine.HOST_PLATFORM)
     build(godot, "project", project)
-    check_pet(godot, project)
+    code, output = pet_check(godot, project)
+    engine.expect("project: pet checks it", code == 0 and re.search(r"^petrichor check: \d+ script\(s\), .*, 0 with errors", output, flags=re.M), output)
     code, output = engine.run(godot, "--path", str(project))
     engine.expect_run("project: run in the editor's binary", code, output, [LINE])
     for kind in ("debug", "release"):
@@ -327,9 +362,12 @@ def main():
     parser.add_argument("addon")
     parser.add_argument("demo", nargs="?")
     parser.add_argument("--target", action="append", default=[], choices=TARGETS)
+    parser.add_argument("--tour", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        if args.target:
+        if args.tour:
+            check_tour(args.godot, args.addon, Path(tmp))
+        elif args.target:
             check_targets(args.godot, args.templates, args.addon, Path(tmp), args.target)
         else:
             check_project(args.godot, args.templates, args.addon, Path(tmp))
