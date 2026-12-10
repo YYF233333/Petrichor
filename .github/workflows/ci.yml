@@ -369,12 +369,11 @@ jobs:
         run: python tests/engine/run.py godot/${{ matrix.binary }} language
 
       # Again with every n-th function entered first reloading its file from
-      # the same text (architecture §3). The language scenes take n=1 once a
-      # reload keeps the constants and leaks no images (BACKLOG.md).
+      # the same text (architecture §3).
       - name: Language tests with reloads
         if: matrix.budgets
-        timeout-minutes: 3
-        run: python tests/engine/run.py godot/${{ matrix.binary }} language --reload-every=97
+        timeout-minutes: 4
+        run: python tests/engine/run.py godot/${{ matrix.binary }} language --reload-every=1,97
 
       - name: Hot reload and programs with reloads
         if: matrix.budgets
