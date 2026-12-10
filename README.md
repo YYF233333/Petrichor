@@ -30,7 +30,7 @@ func aim():
     camera.look_at(target.global_position)
 ```
 
-In Petrichor, `camera` gets its type from the attached scene, and renaming the node in the scene dock updates the path. Signal connections and exported properties are checked against scenes the same way. Because object types are non-null by default, `target` must be declared `Node3D?` and narrowed before use:
+In Petrichor, `camera` gets its type from the attached scene, and renaming the node in the scene dock updates the path. A path that matches no node is a compile error. Signal connections and exported properties are checked against scenes the same way. Object types are non-null by default, so a reference that may be missing is declared `Node3D?` and narrowed before use:
 
 ```gdscript
 @onready var camera = $Head/Camera     # inferred as Camera3D from the scene
