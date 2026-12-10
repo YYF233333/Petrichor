@@ -339,7 +339,7 @@ static bool call_each(PetInstance *p_instance, const std::shared_ptr<const Class
 		}
 		GDExtensionCallError error;
 		bool failed = false;
-		const Variant result = vm::call(owner->shared_from_this(), index, *context, p_args, p_argc, error, &failed);
+		const Variant result = vm::call(owner->self(), index, *context, p_args, p_argc, error, &failed);
 		if (failed || error.error != GDEXTENSION_CALL_OK) {
 			return false;
 		}

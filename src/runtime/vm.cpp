@@ -1029,7 +1029,7 @@ PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, 
 		// Made just now, it is alive.
 		Object *made = internal::get_object_instance_binding(object_pointer(object));
 		const ClassImage::ClassLink *link = p_image.link_class(p_class);
-		if (!attach_script(made, p_image.classes[p_class], link ? link->object : class_script(p_image.class_scripts[p_class]), link ? link->image->shared_from_this() : nullptr, p_without_init, nullptr, r_initialized)) {
+		if (!attach_script(made, p_image.classes[p_class], link ? link->object : class_script(p_image.class_scripts[p_class]), link ? link->image->self() : nullptr, p_without_init, nullptr, r_initialized)) {
 			if (!Object::cast_to<RefCounted>(made)) {
 				memdelete(made);
 			}
@@ -1168,13 +1168,13 @@ bool static_ready(const ClassImage &p_owner, uint32_t p_variable, String &r_erro
 				r_error = vformat("%s cannot be used: the static initialization of %s failed.", name, class_label(p_owner));
 				return false;
 			case Statics::State::Uninitialized:
-				if (!initialize_class(p_owner.shared_from_this())) {
+				if (!initialize_class(p_owner.self())) {
 					continue;
 				}
 				break;
 			case Statics::State::Initializing: {
 				if (statics.thread != std::this_thread::get_id()) {
-					initialize_class(p_owner.shared_from_this()); // Waits for the other thread.
+					initialize_class(p_owner.self()); // Waits for the other thread.
 					continue;
 				}
 				const auto at = std::find(initializing.begin(), initializing.end(), &p_owner);
@@ -1896,7 +1896,7 @@ class Execution {
 		if (index < 0) {
 			return fail(p_fn, p_line, vformat("%s() is not the method this script was compiled against. Build the project again.", image.method_names[target]));
 		}
-		*reinterpret_cast<Callable *>(p_frame + p_op[2]) = Callable(memnew(StructMethodCallable(owner->image->shared_from_this(), index, p_frame + p_op[3])));
+		*reinterpret_cast<Callable *>(p_frame + p_op[2]) = Callable(memnew(StructMethodCallable(owner->image->self(), index, p_frame + p_op[3])));
 		return true;
 	}
 
@@ -1912,7 +1912,7 @@ class Execution {
 		if (on_self && !self_as_value(p_freed, p_fn, p_line)) {
 			return false;
 		}
-		*reinterpret_cast<Callable *>(p_frame + p_op[2]) = Callable(memnew(LambdaCallable(image.shared_from_this(), lambda, on_self ? context : InstanceContext(), p_frame, p_op + 5)));
+		*reinterpret_cast<Callable *>(p_frame + p_op[2]) = Callable(memnew(LambdaCallable(image.self(), lambda, on_self ? context : InstanceContext(), p_frame, p_op + 5)));
 		return true;
 	}
 
@@ -2613,7 +2613,7 @@ class Execution {
 		StackFrame &record = stack.back();
 		const TaskRef task = new_task(context, p_start->result_key);
 		task->serial = p_start->serial;
-		task->continuation = std::make_shared<CoroutineFrame>(image.shared_from_this(), p_start->function, context, task, p_start->frame.data, record.line);
+		task->continuation = std::make_shared<CoroutineFrame>(image.self(), p_start->function, context, task, p_start->frame.data, record.line);
 		p_start->frame.moved = true;
 		p_start->lock = std::unique_lock<std::recursive_mutex>(task->mutex);
 		if (list_task(task)) {
@@ -3136,7 +3136,7 @@ class Execution {
 		if (!member) {
 			return fail_cstr(p_fn, p_line, "Expected a Task handle.");
 		}
-		task_at(p_frame + p_op[2]) = TaskJoin::make(TaskJoin::Kind::Settled, { member }, { p_op[4] != 0 }, image.types[p_op[1]], context, image.shared_from_this(), p_fn, p_line);
+		task_at(p_frame + p_op[2]) = TaskJoin::make(TaskJoin::Kind::Settled, { member }, { p_op[4] != 0 }, image.types[p_op[1]], context, image.self(), p_fn, p_line);
 		return true;
 	}
 
@@ -3169,7 +3169,7 @@ class Execution {
 			members.push_back(member);
 			owned.push_back(*reinterpret_cast<const int64_t *>(p_frame + p_op[8 + 2 * i]) != 0);
 		}
-		task_at(p_frame + p_op[2]) = TaskJoin::make(kind, members, owned, image.types[p_op[1]], context, image.shared_from_this(), p_fn, p_line);
+		task_at(p_frame + p_op[2]) = TaskJoin::make(kind, members, owned, image.types[p_op[1]], context, image.self(), p_fn, p_line);
 		return true;
 	}
 
@@ -4597,7 +4597,7 @@ bool run_initializers(const ClassImage &p_class, const InstanceContext &p_contex
 	}
 	GDExtensionCallError error;
 	bool failed = false;
-	call(p_class.shared_from_this(), index, p_context, nullptr, 0, error, &failed);
+	call(p_class.self(), index, p_context, nullptr, 0, error, &failed);
 	return !failed && error.error == GDEXTENSION_CALL_OK;
 }
 

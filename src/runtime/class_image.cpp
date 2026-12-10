@@ -373,13 +373,17 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 }
 
 std::shared_ptr<const ClassImage> ClassImage::load(bytecode::Module &&p_module, const String &p_path, String &r_error, const std::shared_ptr<const ClassImage> &p_base, const BaseLoader &p_bases) {
-	const std::shared_ptr<ClassImage> image = load_class(std::move(p_module), p_path, r_error, p_base);
+	// A base held through its file's image, which a class of that file extends.
+	const std::shared_ptr<ClassImage> image = load_class(std::move(p_module), p_path, r_error, p_base && !p_base.use_count() ? p_base->self() : p_base);
 	if (!image || image->module.inner_classes.empty()) {
 		return image;
 	}
 	// The inner classes (spec §4.1), each after its base when that is a class
 	// of this file; the base of any other comes from `p_bases`, or from the
-	// current image of its script.
+	// current image of its script. A base of this file is not held, as this
+	// image holds them all and those who hold any of them hold this image
+	// (self()): an inner class extending the class around it would hold it,
+	// which holds the inner class.
 	const std::string file = to_utf8(p_path);
 	std::unordered_map<std::string, std::shared_ptr<ClassImage>> loaded{ { file, image } };
 	std::vector<std::string> loading;
@@ -408,7 +412,7 @@ std::shared_ptr<const ClassImage> ClassImage::load(bytecode::Module &&p_module, 
 		std::shared_ptr<const ClassImage> base;
 		if (!module->base_script.empty()) {
 			const String base_path = to_godot(module->base_script);
-			base = script_file(module->base_script) == file ? at(module->base_script) : (p_bases ? p_bases(base_path) : script_image(base_path));
+			base = script_file(module->base_script) == file ? std::shared_ptr<const ClassImage>(std::shared_ptr<const ClassImage>(), at(module->base_script).get()) : (p_bases ? p_bases(base_path) : script_image(base_path));
 			if (!base) {
 				if (r_error.is_empty()) {
 					r_error = "Base script " + base_path + " could not be loaded. Rebuild the project.";
@@ -422,6 +426,7 @@ std::shared_ptr<const ClassImage> ClassImage::load(bytecode::Module &&p_module, 
 		const std::shared_ptr<ClassImage> inner = load_class(std::move(copy), to_godot(p_inner), r_error, base);
 		if (inner) {
 			inner->source = image->source;
+			inner->file_image = image.get();
 			loaded[p_inner] = inner;
 		}
 		return inner;
@@ -442,7 +447,7 @@ std::shared_ptr<const ClassImage> ClassImage::load(bytecode::Module &&p_module, 
 
 std::shared_ptr<const ClassImage> ClassImage::find_class(const String &p_path) const {
 	if (p_path == path) {
-		return shared_from_this();
+		return self();
 	}
 	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
 		if (p_path == inner->path || p_path.begins_with(inner->path + String("::"))) {
@@ -478,7 +483,7 @@ Variant reflected_value(const ClassImage &p_image, int32_t p_index) {
 	const Variant index = p_index;
 	const Variant *args[] = { &index };
 	GDExtensionCallError error;
-	return vm::call(p_image.shared_from_this(), p_image.module.reflected_function, InstanceContext(), args, 1, error);
+	return vm::call(p_image.self(), p_image.module.reflected_function, InstanceContext(), args, 1, error);
 }
 
 bool ClassImage::fits_class(GDExtensionObjectPtr p_object, uint32_t p_index) const {
@@ -599,6 +604,10 @@ const ClassImage::ClassLink *ClassImage::link_autoload(uint32_t p_constant) cons
 	return is_none(node) || type_of(node) != Variant::OBJECT ? nullptr : keep_link(autoload_links[p_constant], now, nullptr, node);
 }
 
+std::shared_ptr<const ClassImage> ClassImage::self() const {
+	return file_image ? std::shared_ptr<const ClassImage>(file_image->shared_from_this(), this) : shared_from_this();
+}
+
 void ClassImage::resolve_function(std::shared_ptr<const ClassImage> &r_image, int &r_index) {
 	const FunctionOrigin origin = r_image->function_origins[r_index];
 	if (origin.image) {
@@ -637,7 +646,7 @@ void ClassImage::finish_constants() const {
 	// Once, though the image is set again.
 	std::call_once(finished, [&] {
 		if (module.waiting_function >= 0) {
-			compute_constants(shared_from_this(), module.waiting_function);
+			compute_constants(self(), module.waiting_function);
 		}
 	});
 	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {

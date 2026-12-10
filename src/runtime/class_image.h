@@ -179,8 +179,13 @@ public:
 	std::vector<std::pair<int, uint32_t>> interface_signatures;
 
 	// The images of the inner classes, in declaration order (spec §4.1), each
-	// at its path: this one's followed by "::" and its name.
+	// at its path: this one's followed by "::" and its name. An inner class's
+	// image lives as long as its file's, which those who hold it hold (self()),
+	// so that a class of the file it extends need not be held.
 	std::vector<std::shared_ptr<const ClassImage>> inner_classes;
+	const ClassImage *file_image = nullptr; // Of an inner class: its file's.
+	// What holds the image: for an inner class, its file's image.
+	std::shared_ptr<const ClassImage> self() const;
 
 	// Names of other classes linked once (architecture §2.2). A member, a
 	// static variable of another class or a method is linked to its index

@@ -319,7 +319,7 @@ void PetScript::update_inner_scripts(const std::shared_ptr<const ClassImage> &p_
 			// The image's path: while the file loads, its own is not set yet.
 			script->inner_path = inner->path;
 		}
-		script->set_image(inner);
+		script->set_image(inner->self());
 		next.insert(name, script);
 	}
 	std::lock_guard<std::mutex> lock(mutex);
@@ -720,8 +720,10 @@ void PetScript::clear_values() {
 	if (const std::shared_ptr<const ClassImage> current = get_image()) {
 		images.push_back(current);
 	}
+	// An inner class's script holds its file's image, which may outlive the
+	// file's script and link the inner class's.
 	for (const std::shared_ptr<const ClassImage> &each : images) {
-		each->clear_values();
+		(each->file_image ? *each->file_image : *each).clear_values();
 	}
 }
 
