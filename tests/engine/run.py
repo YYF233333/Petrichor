@@ -123,8 +123,30 @@ GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
 # An error that AddressSanitizer or UndefinedBehaviorSanitizer reports in a
 # sanitized engine or library, up to the summary that ends it. Each fails the
 # tests once, whichever run printed it (architecture §3).
-SANITIZER_REPORT = re.compile(r"(?:==\d+==ERROR: \w+Sanitizer|\S+:\d+:\d+: runtime error: )(?s:.*?)SUMMARY: \w+Sanitizer: [^\n]*")
+SANITIZER_REPORT = re.compile(r"(?:==\d+==ERROR: \w+Sanitizer|\S+:\d+:\d+: runtime error: )(?s:.*?)SUMMARY: (\w+Sanitizer: [^\n]*)")
 sanitizer_reports = {}
+# The engine's own reports that its suppressions
+# (misc/error_suppressions/ubsan.txt) leave, by their summaries, which say
+# where in Godot 4.7.2's source each is. No frame of theirs is this library's.
+ENGINE_REPORTS = {
+    # Every run, as the project's settings load and the boot logo decodes.
+    "UndefinedBehaviorSanitizer: invalid-null-argument core/string/ustring.cpp:227:14",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change drivers/png/image_loader_png.cpp:59:51",
+    # The editor's, as it starts.
+    "UndefinedBehaviorSanitizer: invalid-enum-load editor/docks/editor_dock_manager.cpp:373:45",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/docks/editor_dock_manager.cpp:373:37",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/2d/audio_stream_player_2d.h:58:28",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/3d/audio_stream_player_3d.h:83:28",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/particle_process_material.cpp:2271:24",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/font.cpp:1101:23",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/openxr/scene/openxr_composition_layer.cpp:819:24",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/property_list_helper.cpp:167:19",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/text_server_adv/text_server_adv.cpp:7038:18",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/thorvg/src/renderer/sw_engine/tvgSwCommon.h:398:12",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:453:32",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:453:46",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/resources/style_box_flat.cpp:442:35",
+}
 
 
 def run(godot, *args, env=None):
@@ -257,8 +279,9 @@ class Running:
             ctypes.windll.kernel32.CloseHandle(self.job)
         text = self.output.decode("utf-8", "replace")
         for report in SANITIZER_REPORT.finditer(text):
-            before = "\n".join(text[: report.start()].splitlines()[-10:])
-            sanitizer_reports.setdefault(report[0].rsplit("SUMMARY: ", 1)[1].strip(),f"godot {' '.join(map(str, self.process.args[1:]))}\n...\n{before}\n{report[0]}")
+            if report[1].strip() not in ENGINE_REPORTS:
+                before = "\n".join(text[: report.start()].splitlines()[-10:])
+                sanitizer_reports.setdefault(report[1].strip(), f"godot {' '.join(map(str, self.process.args[1:]))}\n...\n{before}\n{report[0]}")
         if self.over_memory:
             return -1, text + f"\n(stopped: Godot held more than {MEMORY_LIMIT >> 30} GB)"
         return (-1, text + "\n(timed out)") if self.timed_out else (code, text)
