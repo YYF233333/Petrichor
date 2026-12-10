@@ -65,6 +65,8 @@ def check(lines):
                 errors.append(f"line {number}: write 'Found-by: <how>', optionally followed by ' (detail)', where how is one of {', '.join(FOUND_BY)}.")
         if line.startswith("Fixes:") and not FIXES_LINE.fullmatch(line):
             errors.append(f"line {number}: write 'Fixes: <hash>', the commit that brought the defect.")
+    if any(line.startswith("Fixes:") for line in lines) and not any(line.startswith("Found-by:") for line in lines):
+        errors.append(f"a fix says how its defect was found: add 'Found-by: <how>', where how is one of {', '.join(FOUND_BY)}.")
     return errors
 
 
