@@ -2284,7 +2284,8 @@ String untyped_misfit(const Variant &p_container, ElementRole p_role, const Vari
 	const TypeImage *item = p_type ? (key ? p_type->key : p_type->item) : nullptr;
 	// `p_index` in the Array given, or -1.
 	const auto misfit = [&](const Variant &p_item, int64_t p_index) {
-		if (item ? kept_fits(*item, p_item) : fits_typed(builtin, class_name, script, p_item)) {
+		// The whole type, and the engine's, which refuses a freed object (§3.3).
+		if (fits_typed(builtin, class_name, script, p_item) && (!item || kept_fits(*item, p_item))) {
 			return String();
 		}
 		const String holds = key ? String("has keys of type") : String("holds");
