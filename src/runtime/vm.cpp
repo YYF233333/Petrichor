@@ -3071,9 +3071,13 @@ class Execution {
 		const bool fits = returns != ValueType::Variant || dst == NO_SLOT || from_variant(result_type, variant_at(scratch), p_frame + dst, checked_when_read(result_type));
 		const String misfit = fits ? String() : read_error(result_type, variant_at(scratch));
 		// The engine's null is also that of a NIL key with the value, the first
-		// key with it then (core/variant/dictionary.cpp:237-246; ed1daf0).
-		const bool nil_key = container && container->result == ElementRole::OptionalKey && type_of(variant_at(scratch)) == Variant::NIL && reinterpret_cast<const Dictionary *>(base)->has(Variant()) &&
-				(*reinterpret_cast<const Dictionary *>(base))[Variant()].hash_compare(*static_cast<const Variant *>(args.pointers[0]));
+		// key with it then (core/variant/dictionary.cpp:237-246; ed1daf0). Only
+		// untyped keys and objects take null, and has() reports any other
+		// (core/variant/container_type_validate.h:51-58).
+		const Dictionary *dictionary = reinterpret_cast<const Dictionary *>(base);
+		const bool nil_key = container && container->result == ElementRole::OptionalKey && type_of(variant_at(scratch)) == Variant::NIL &&
+				(dictionary->get_typed_key_builtin() == Variant::NIL || dictionary->get_typed_key_builtin() == Variant::OBJECT) && dictionary->has(Variant()) &&
+				(*dictionary)[Variant()].hash_compare(*static_cast<const Variant *>(args.pointers[0]));
 		destroy_value(scratch_type, scratch);
 		if (callback && callback->error.error != GDEXTENSION_CALL_OK) {
 			return fail_uncalled(callback->function, callback->error, module.builtin_methods[target].method.c_str(), callback->count, p_fn, p_line);

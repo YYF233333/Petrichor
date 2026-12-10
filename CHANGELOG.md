@@ -34,6 +34,7 @@ Writing entries:
 - Runtime: `assign()`, `append_array()`, `merge()` and `merged()` from an untyped container check what it holds against the whole type of the container they fill, inner container types, enum values and interfaces included ([c9858f3b](https://github.com/YYF233333/Petrichor/commit/c9858f3b)).
 - Runtime: `get_or_add()` through an untyped view checks its default only for a key the `Dictionary` lacks, the only one the engine uses it for ([c9858f3b](https://github.com/YYF233333/Petrichor/commit/c9858f3b)).
 - Runtime: `assign()` from a container typed otherwise whose elements fit takes them, where the engine refused the whole container and the target stayed as it was ([a169481d](https://github.com/YYF233333/Petrichor/commit/a169481d)).
+- Runtime: A freed object that `assign()`, `append_array()` or `merge()` takes from an untyped container into a typed one is a program error, where the engine refused it and the call went on ([9e3c4b25](https://github.com/YYF233333/Petrichor/commit/9e3c4b25)).
 - Runtime: An autoload's name stays the node the engine registered for it, also once that node is renamed or another node takes its name, where it followed the name under the root ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
 - Runtime: A container typed with a GDScript inner class no longer passes for one typed with its engine class, in `is`, as an argument or for a write through an untyped view ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
 - Runtime: A hot reload of function bodies keeps the values of the class's constants, so a constant's `Array` or `Dictionary` is the same one before and after it ([dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd)).
@@ -55,6 +56,7 @@ Writing entries:
 
 ### Fixed
 
+- Runtime: `find_key()` that finds no value no longer prints an engine error on a `Dictionary` whose keys are of a builtin type, such as `Dictionary[String, V]` ([2712786e](https://github.com/YYF233333/Petrichor/commit/2712786e)).
 - Runtime: The images of an inner class that extends the class around it, and the scripts their links hold, are freed, where each hot reload of such a file leaked them ([dc8cb25f](https://github.com/YYF233333/Petrichor/commit/dc8cb25f)).
 - Editor: Petrichor's shortcuts act only in tabs of `.pet` scripts, so F2 in a GDScript tab renames with Godot 4.8's own Rename Symbol ([124daa1e](https://github.com/YYF233333/Petrichor/commit/124daa1e)).
 - Runtime: `assign()`, `append_array()` and the like from an untyped container no longer format a message for each element they check, which made them about 47 times slower ([26926a0b](https://github.com/YYF233333/Petrichor/commit/26926a0b)).
