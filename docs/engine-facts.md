@@ -1,6 +1,6 @@
 # 引擎事实
 
-[语言规范](language-spec.zh.md)所依据的引擎和 GDScript 行为核对表，基于 Godot 4.7.2-stable（`ed1daf0`），路径相对于 Godot 仓库的根目录。行号已按 Godot 4.8-rc3（提交 `3977c58`）预读，发布当日补 rc3 之后的改动。升级核对基线时用 `tools/update_engine_facts.py` 移动本表和[实现架构](architecture.md)的行号。引擎改过的引用保留原行号并标上原提交，工具每次运行都列出它们；重读这些事实后改为新行号，去掉标注。
+[语言规范](language-spec.zh.md)所依据的引擎和 GDScript 行为核对表，基于 Godot 4.8-stable（提交 `6b1d992`），路径相对于 Godot 仓库的根目录。升级核对基线时用 `tools/update_engine_facts.py` 移动本表和[实现架构](architecture.md)的行号。引擎改过的引用保留原行号并标上原提交，工具每次运行都列出它们；重读这些事实后改为新行号，去掉标注。
 
 | 事实 | 出处 | 规范章节 |
 |---|---|---|
@@ -163,7 +163,7 @@
 | GDScript 只为 GDScript 写的 autoload 定型 | `modules/gdscript/gdscript_analyzer.cpp:835-855, 4650-4687` | §11.3 |
 | GDScript 的类型中可以写 autoload 名，指它的脚本的类；场景 autoload 指根节点的脚本 | `modules/gdscript/gdscript_analyzer.cpp:835-865` | §11.1 |
 | 编辑器拒绝与全局脚本类同名的 autoload | `editor/settings/editor_autoload_settings.cpp:98` | §11.1 |
-| 游戏启动时，引擎把每个单例 autoload 节点以其名字登记为各脚本语言的全局常量；GDScript 运行时从全局数组读它 | `main/main.cpp:4601-4603`；`modules/gdscript/gdscript_compiler.cpp:420-428`；`modules/gdscript/gdscript_vm.cpp:3790-3799` | §7.3 |
+| 游戏启动时，引擎把每个单例 autoload 节点以其名字登记为各脚本语言的全局常量；GDScript 运行时从全局数组读它 | `main/main.cpp:4601-4603`；`modules/gdscript/gdscript_compiler.cpp:420-428`；`modules/gdscript/gdscript_vm.cpp:3794-3803` | §7.3 |
 | GDScript 中以调用函数的写法调用 Callable 变量是编译错误，提示改用 `.call()` | `modules/gdscript/gdscript_analyzer.cpp:3799-3803` | §3.11 |
 | GDScript 中不加 await 把协程调用当值使用是编译错误，作为语句时只是警告 | `modules/gdscript/gdscript_analyzer.cpp:3834-3842` | §9.1、§9.8 |
 | GDScript 中 `?` 是语法错误 | `modules/gdscript/gdscript_parser.cpp:3846-3847` | §2.2 |
@@ -197,12 +197,12 @@
 | `as` 转为内置类型时按构造函数转换，转换失败只在 debug 构建中报错 | `modules/gdscript/gdscript_vm.cpp:1630-1638` | §5.3 |
 | GDScript 在运行时遇到运算表中没有的组合时报错。运算数类型与首次执行时不同的情况只在 debug 构建中检查，release 构建得到 null | `modules/gdscript/gdscript_vm.cpp:756-761, 784-806` | §5.2 |
 | `for` 可以遍历 float 和向量 | `modules/gdscript/gdscript_vm.cpp:3093-3230` | §5.7 |
-| 遍历对象时，`_iter_init` 和 `_iter_next` 收到装着状态的单元素 Array，返回真时继续。`_iter_get` 收到状态本身。调用后 Array 的长度不为 1 即为出错 | `core/variant/variant_setget.cpp:1368-1396, 1602-1631, 1798-1823`；`modules/gdscript/gdscript_vm.cpp:3356-3400, 3717-3761` | §5.7 |
+| 遍历对象时，`_iter_init` 和 `_iter_next` 收到装着状态的单元素 Array，返回真时继续。`_iter_get` 收到状态本身。调用后 Array 的长度不为 1 即为出错 | `core/variant/variant_setget.cpp:1368-1396, 1602-1631, 1798-1823`；`modules/gdscript/gdscript_vm.cpp:3356-3402, 3719-3765` | §5.7 |
 | Object 在编辑器构建中把 `_iter_init`、`_iter_next`、`_iter_get` 登记为虚函数 | `core/object/object.cpp:2017, 2044-2055` | §5.7 |
 | GDScript 编译遍历对象的 `for` 时只查找 `_iter_get`，以它的返回类型为循环变量的类型。编辑器构建中 Object 的虚函数也算找到 | `modules/gdscript/gdscript_analyzer.cpp:2387-2399, 6096-6109`；`core/object/class_db.cpp:1016-1020` | §5.7 |
-| GDScript 的 `range()` 步长为 0 时报错，`for` 中的 `range()` 则一次也不循环。两处都把 float 参数转为 int | `modules/gdscript/gdscript_utility_functions.cpp:141-143, 193`；`modules/gdscript/gdscript_vm.cpp:3418`；`modules/gdscript/gdscript_byte_codegen.cpp:1599-1613` | §5.7 |
+| GDScript 的 `range()` 步长为 0 时报错，`for` 中的 `range()` 则一次也不循环。两处都把 float 参数转为 int | `modules/gdscript/gdscript_utility_functions.cpp:141-143, 193`；`modules/gdscript/gdscript_vm.cpp:3420`；`modules/gdscript/gdscript_byte_codegen.cpp:1599-1613` | §5.7 |
 | PackedDataContainer 是引擎中唯一定义 `_iter_*` 的类，已标为弃用 | `core/io/packed_data_container.cpp:359-361, 386-388`；`doc/classes/PackedDataContainer.xml:2` | §5.7 |
-| GDScript 的 `assert` 失败时报“Assertion failed” | `modules/gdscript/gdscript_vm.cpp:3869-3895` | §8.3 |
+| GDScript 的 `assert` 失败时报“Assertion failed” | `modules/gdscript/gdscript_vm.cpp:3873-3899` | §8.3 |
 | GDScript 的 await 接受任意 Signal 值 | `modules/gdscript/gdscript_vm.cpp:2585-2599` | §9.8 |
 | 在 GDScript 中，对返回类型既非协程、也非 Variant 或 Signal 的调用使用 await 会触发“多余的 await”警告 | `modules/gdscript/gdscript_analyzer.cpp:3150-3155` | §9.8 |
 | await 的结果不经检查写入按被等待者返回类型定型的临时变量 | `modules/gdscript/gdscript_vm.cpp:2668-2669`；`modules/gdscript/gdscript_compiler.cpp:770` | §9.8 |
@@ -213,7 +213,7 @@
 | GDScript 离开块时清空其中可能含对象的局部变量；循环体的局部变量到循环结束才清空 | `modules/gdscript/gdscript_compiler.cpp:1882-1889, 2104-2116` | §6.8 |
 | GDScript 在循环内逐轮清空局部变量的代码被注释掉，标为 TODO | `modules/gdscript/gdscript_compiler.cpp:2107, 2141` | §6.8 |
 | GDScript 把 `match` 的被匹配值和 `for` 遍历的值存入局部变量，在分支和循环执行期间一直持有 | `modules/gdscript/gdscript_compiler.cpp:1910-1925`；`modules/gdscript/gdscript_byte_codegen.cpp:1577, 1584-1591` | §6.8 |
-| GDScript 出错后，debug 构建按返回类型构造默认值返回，release 构建返回 null | `modules/gdscript/gdscript_vm.cpp:3956-3980`（debug）；`:496, 3982`（release） | §8.1 |
+| GDScript 出错后，debug 构建按返回类型构造默认值返回，release 构建返回 null | `modules/gdscript/gdscript_vm.cpp:3960-3984`（debug）；`:496, 3986`（release） | §8.1 |
 | GDScript 的调用栈深度上限由 `debug/settings/gdscript/max_call_stack` 设置，默认 1024，超过时报告栈溢出 | `modules/gdscript/gdscript.cpp:2915`；`modules/gdscript/gdscript.h:481-482` | §8.1 |
 | GDScript 的 `assert` 只在 debug 构建中编译 | `modules/gdscript/gdscript_compiler.cpp:2182-2208` | §8.3 |
 | GDScript 在判断 `assert` 的条件之前求值其消息，并要求消息是 String | `modules/gdscript/gdscript_compiler.cpp:2186-2199`；`modules/gdscript/gdscript_analyzer.cpp:2458-2464` | §8.3 |

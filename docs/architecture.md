@@ -1,6 +1,6 @@
 # Petrichor 实现架构
 
-本文记录 Petrichor 在实现层面的关键决策，涵盖组件边界、值的布局、测试基准与推进顺序。语言规则一律以[语言规范](language-spec.zh.md)为准；实现中若暴露规范问题，单独提交修改规范，不在实现层放宽规则。文中涉及的引擎行为均已对照 Godot 4.7.2-stable（`ed1daf0`）核对，汇总见[引擎事实](engine-facts.md)。行号已按 Godot 4.8-rc3（提交 `3977c58`）预读，发布当日补 rc3 之后的改动。
+本文记录 Petrichor 在实现层面的关键决策，涵盖组件边界、值的布局、测试基准与推进顺序。语言规则一律以[语言规范](language-spec.zh.md)为准；实现中若暴露规范问题，单独提交修改规范，不在实现层放宽规则。文中涉及的引擎行为均已对照 Godot 4.8-stable（提交 `6b1d992`）核对，汇总见[引擎事实](engine-facts.md)。
 
 ## 1. 已定的选择
 
@@ -310,7 +310,7 @@ async 函数像同步调用一样在帧栈上运行，首次挂起时才把栈�
   - Packed 数组元素经引擎指针 getter 和 setter 按元素槽位布局读写，作用于 Variant 里的数组本身（`core/variant/variant_setget.cpp:348-354, 421-428`）。
   - `map`、`filter`、`reduce`、`any` 和 `all` 在所有 Array 上都由运行时执行（规范 §3.8）。引擎的版本把指向数组内部的指针交给回调。回调把它转交出去时，后面读到的可能是改过或已释放的元素，如 `emit_signal()` 交给每个连接（`core/variant/array.cpp:621-736`，`core/object/object.cpp:1333-1367`）。
   - `sort_custom`、`bsearch_custom`、`find_custom` 和 `rfind_custom` 仍由引擎执行，回调包在本库的 `CallableCustom` 里。引擎遇到无法调用的回调只打印错误并继续（`core/variant/array.cpp:405-489`），包装记下第一次失败，此后不再调用、只返回 false，引擎返回后在调用处报程序错误（规范 §3.8）。由运行时自己排序就得照抄引擎的不稳定排序，结果才能与 GDScript 一致。包装每次调用前检查对象是否已释放，因为 4.8 之前 release 构建的引擎会在空对象上调用方法（`core/variant/callable.cpp:61-69`，`4.7.2-stable`）。4.8 起各构建都先检查（`core/variant/callable.cpp:61-67`）。
-- **`for` 迭代**：`for` 每次迭代对应一条 ITERATE 和一条 JUMP，与 GDScript 相同（`modules/gdscript/gdscript_vm.cpp:3468-3489, 3658-3678`），计数 `for` 用 ITERATE_INT。遍历对象的 `for` 由检查器展开为对 `_iter_*` 的三次普通调用，本语言类直接走直调（§8.1）。对象、Array 和状态放在无名局部变量中，调试器不显示它们。每次调用 `_iter_init` 或 `_iter_next` 前新建单元素 Array，调用后由 ITER_STATE 核对长度并取回状态（规范 §5.7）。
+- **`for` 迭代**：`for` 每次迭代对应一条 ITERATE 和一条 JUMP，与 GDScript 相同（`modules/gdscript/gdscript_vm.cpp:3470-3491, 3660-3680`），计数 `for` 用 ITERATE_INT。遍历对象的 `for` 由检查器展开为对 `_iter_*` 的三次普通调用，本语言类直接走直调（§8.1）。对象、Array 和状态放在无名局部变量中，调试器不显示它们。每次调用 `_iter_init` 或 `_iter_next` 前新建单元素 Array，调用后由 ITER_STATE 核对长度并取回状态（规范 §5.7）。
 
 #### 并发模型、分派策略与原生代码预留
 

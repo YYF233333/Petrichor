@@ -16,7 +16,8 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 0.5, at the end of the week Godot 4.8 comes out (architecture §5, step 12), in order:
 
-- Follow Godot 4.8's release at once, as the 0.1 release notes promise. The branch `facts-4.8` read the engine facts, the engine citations of `docs/architecture.md` and `runs_code()` (`src/bytecode/module.cpp`) against rc3 (`3977c58c`), on which CI runs the suites since `b9bb614d`. On the release day, move both documents from rc3 to the release with `tools/update_engine_facts.py` and re-read what it lists and what changed since rc3 under `runs_code()`. Then name the release as the baseline in both documents' opening sentences.
+- Follow Godot 4.8's release at once, as the 0.1 release notes promise. The engine facts and `docs/architecture.md` cite 4.8-stable (`6b1d992`) since 12-11; nothing under `core/` changed after rc3, so `runs_code()` (`src/bytecode/module.cpp`) stands. Left:
+  - CI moves from rc3 (`3977c58c`) to 4.8-stable once godot-builds publishes its binaries and templates; the tag was there on 12-11, the release not yet.
   - The default build takes 4.8's interface, and 4.7 gets a build and an addon of its own, as 4.4 to 4.6 have (owner, 12-10). Two changes of 4.8 then follow by `GODOT_VERSION_MINOR`:
     - In a `##` comment, an empty `##` line starts a new paragraph, where 4.7 joined the lines around it with a space (`modules/gdscript/gdscript_parser.cpp:3957-3958`, `3977c58c`; 4.7.2 `:3955-3956`). `add_doc_line` (`src/compiler/navigation.cpp`) joins as 4.7.
     - 4.8's operator table adds `bool <= bool` and `bool >= bool` (`core/variant/variant_op.cpp:747, 779`, `3977c58c`). The checker takes the table of the interface it is built with, so until then it refuses them also on 4.8, where GDScript takes them, and the migration stops at such a line.
