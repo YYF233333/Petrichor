@@ -50,7 +50,7 @@ func _run(only: String) -> void:
 		checks.append(_check_highlighting)
 	checks.append_array([_check_members_overview, _check_documentation, _check_script_dialog, _check_autoload_by_uid, _check_rename_reloads, _check_rename_undo_moved])
 	if godot_4_7:
-		checks.append_array([_check_tool_save, _check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
+		checks.append_array([_check_tool_save, _check_tool_reloads, _check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
 		# Headless 4.4.1 to 4.6.3 take F2 in a GDScript tab elsewhere, also when
 		# the plugin leaves it, and no script editor of theirs renames on F2.
 		checks.append(_check_other_scripts_keys)
@@ -102,8 +102,8 @@ func _check_tool() -> void:
 	var tool_path := "res://editor_tool_node.pet"
 	var child_path := "res://editor_tool_child.pet"
 	var scene_path := "res://editor_tool_scene.tscn"
-	_write(base_path, "extends Node\n\npub static var made := str(42).to_int()\n@export pub var label := \"base\"\npub var trace := \"\"\n\nfunc _ready() -> void:\n\ttrace += \"base_ready;\"\n\npub func bump() -> int:\n\tmade += 1\n\treturn made\n\npub static func doubled(x: int) -> int:\n\treturn x * 2\n")
-	var tool_text := "@tool\nextends \"editor_tool_base.pet\"\n\nconst Base = preload(\"editor_tool_base.pet\")\n\npub var frames := 0\n@export pub var size: int = 1:\n\tset(value):\n\t\tsize = value\n\t\ttrace += \"size=\" + str(value) + \";\"\n@export_tool_button(\"Grow\") pub var grow := enlarge\n\nfunc _ready() -> void:\n\tsuper._ready()\n\ttrace += \"tool_ready;\"\n\nfunc _process(_delta: float) -> void:\n\tframes += 1\n\npub func enlarge() -> void:\n\tsize += 1\n\npub func read_label(other: Base) -> String:\n\treturn other.label\n\npub func write_label(other: Base, text: String) -> void:\n\tother.label = text\n\npub func poke(other: Base) -> int:\n\treturn other.bump()\n\npub func made_here() -> int:\n\tvar fresh := Base.new()\n\tvar count := fresh.bump()\n\tfresh.free()\n\treturn count + Base.doubled(100)\n"
+	_write(base_path, "extends Node\n\npub static var made := str(42).to_int()\n@export pub var label := \"base\"\n@export pub var count := 3\n@export pub var pos := Vector2(1, 2)\n@export pub var list := PackedInt32Array([1, 2])\npub var trace := \"\"\n\nfunc _ready() -> void:\n\ttrace += \"base_ready;\"\n\npub func bump() -> int:\n\tmade += 1\n\treturn made\n\npub static func doubled(x: int) -> int:\n\treturn x * 2\n")
+	var tool_text := "@tool\nextends \"editor_tool_base.pet\"\n\nconst Base = preload(\"editor_tool_base.pet\")\n\npub var frames := 0\n@export pub var size: int = 1:\n\tset(value):\n\t\tsize = value\n\t\ttrace += \"size=\" + str(value) + \";\"\n@export_tool_button(\"Grow\") pub var grow := enlarge\n\nfunc _ready() -> void:\n\tsuper._ready()\n\ttrace += \"tool_ready;\"\n\nfunc _process(_delta: float) -> void:\n\tframes += 1\n\npub func enlarge() -> void:\n\tsize += 1\n\npub func read_label(other: Base) -> String:\n\treturn other.label\n\npub func write_label(other: Base, text: String) -> void:\n\tother.label = text\n\npub func change(other: Base) -> int:\n\tother.count += 1\n\tother.pos.x = 5.0\n\tother.label += \"!\"\n\tother.list[0] = 4\n\tother.list.append(9)\n\tvar total := other.list[1] + int(other.pos.y)\n\tfor each in other.list:\n\t\ttotal += each\n\treturn total\n\npub func poke(other: Base) -> int:\n\treturn other.bump()\n\npub func made_here() -> int:\n\tvar fresh := Base.new()\n\tvar count := fresh.bump()\n\tfresh.free()\n\treturn count + Base.doubled(100)\n"
 	_write(tool_path, tool_text)
 	_write(child_path, "extends \"editor_tool_node.pet\"\n")
 	_write(scene_path, '[gd_scene format=3]\n\n[ext_resource type="Script" path="%s" id="1"]\n[ext_resource type="Script" path="%s" id="2"]\n[ext_resource type="Script" path="%s" id="3"]\n\n[node name="Root" type="Node"]\nscript = ExtResource("1")\nsize = 5\n\n[node name="Plain" type="Node" parent="."]\nscript = ExtResource("2")\nlabel = "from the scene"\n\n[node name="Child" type="Node" parent="."]\nscript = ExtResource("3")\n' % [tool_path, base_path, child_path])
@@ -119,10 +119,12 @@ func _check_tool() -> void:
 	_check(root.call("read_label", plain) == "from the scene", "tool code reads a placeholder's @export member as the scene set it")
 	root.call("write_label", plain, "written")
 	_check(plain.get("label") == "written", "tool code writes a placeholder's @export member")
+	var total: int = root.call("change", plain)
+	_check(total == 19 and plain.get("count") == 4 and plain.get("pos") == Vector2(5, 2) and plain.get("label") == "written!" and plain.get("list") == PackedInt32Array([4, 2, 9]), "tool code reads and changes a placeholder's @export members in place, as reading, changing and writing back: %s %s %s %s %s" % [total, plain.get("count"), plain.get("pos"), plain.get("label"), plain.get("list")])
 	_check_errors([], "a placeholder's @export members are read and written without errors")
 	root.call("poke", plain)
 	root.call("poke", plain)
-	_check_errors(["editor_tool_node.pet:30: bump() cannot be used: res://editor_tool_base.pet has no @tool, so it does not run in the editor.\n    at res://editor_tool_node.pet:30 in poke()"], "calling a placeholder's method is a program error that names its script and @tool, with the call stack, logged once")
+	_check_errors(["editor_tool_node.pet:41: bump() cannot be used: res://editor_tool_base.pet has no @tool, so it does not run in the editor.\n    at res://editor_tool_node.pet:41 in poke()"], "calling a placeholder's method is a program error that names its script and @tool, with the call stack, logged once")
 	_check(root.call("made_here") == 243 and root.call("bump") == 44 and load(base_path).get("made") == 44, "new(), static functions and static variables work in the editor without @tool, the variables initialized when first used")
 
 	var grow: Dictionary = root.get_property_list().filter(func(p): return p.name == "grow")[0]
@@ -216,6 +218,113 @@ func _check_tool_save() -> void:
 	for scene in scenes:
 		DirAccess.remove_absolute(scene)
 
+
+# Spec §12.6 under 40 saves of one tool script through the script editor, in
+# turn adding a member, changing function bodies, removing the member, changing
+# a static variable's initializer and changing _static_init(). Each round makes
+# an instance of the version it runs, and takes method values, lambdas and a
+# suspended coroutine from the instances that run, and a static method value
+# and a lambda without self from the class. After a change of members every
+# instance becomes a placeholder that keeps its @export member, the method
+# values and lambdas made before are a program error and the coroutine never
+# resumes; after a change of bodies the instances run the new code with their
+# state, method values the new code, lambdas and the coroutine the code that
+# made them. The static
+# variables start again after a change of members, initializers or
+# _static_init(), and keep their values after one of bodies alone, as a
+# constant keeps its container. Godot binds save_all_scripts() from 4.7.
+func _check_tool_reloads() -> void:
+	var tool_path := "res://editor_reload_tool.pet"
+	var caller_path := "res://editor_reload_caller.pet"
+	var begun := Time.get_ticks_msec()
+	_write(tool_path, _reload_text(0, false, 0, 0))
+	_write(caller_path, "extends RefCounted\n\nconst Tool = preload(\"editor_reload_tool.pet\")\n\npub func poke(other: Tool) -> int:\n\treturn other.step()\n\npub func invoke(f: Callable) -> Variant:\n\treturn f.call()\n\npub func same() -> bool:\n\treturn Tool.same()\n\npub func made() -> Array:\n\treturn [Tool.static_value(), Tool.plain_lambda()]\n")
+	var script: Script = load(tool_path)
+	EditorInterface.edit_script(script)
+	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	var caller: RefCounted = load(caller_path).new()
+	var hub := Node.new()
+	add_child(hub)
+	var running: Array = [] # Instances of the version that runs.
+	var retired: Array = []
+	var made: Array = [] # [callable, owner, 0 a method value, 1 a lambda, 2 a static method value, 3 a lambda without self]
+	var log := []
+	var version := 0
+	var member := false
+	var init := 0
+	var setup := 0
+	var steps := 0 # Calls of step() since the static variables started.
+	for round_index in 40:
+		var fresh = script.new()
+		fresh.set("size", round_index + 1)
+		fresh.set_meta("size", round_index + 1)
+		running.append(fresh)
+		_check(fresh.call("step") == (round_index + 1) * 1000 + version, "round %d: a new instance runs the latest version" % round_index)
+		steps += 1
+		made.clear()
+		for node in running:
+			made.append([node.call("method"), node, 0])
+			made.append([node.call("lambda"), node, 1])
+		var without_self: Array = caller.made()
+		made.append([without_self[0], null, 2])
+		made.append([without_self[1], null, 3])
+		var states := running.map(func(node) -> int: return node.get("state"))
+		fresh.call("wait", hub, log)
+		var kind := round_index % 5
+		var structural := kind == 0 or kind == 2
+		var before := version
+		version += 1
+		member = member != structural
+		init += 10 if kind == 3 else 0
+		setup += 1 if kind == 4 else 0
+		code.text = _reload_text(version, member, init, setup)
+		_check(_save_tab(tool_path, code) and script.reload(true) == OK, "round %d: the tab's text is saved" % round_index)
+		if kind != 1:
+			steps = 0
+		var ok := true
+		if structural:
+			retired.append_array(running)
+			running.clear()
+			for entry in made:
+				ok = ok and caller.invoke(entry[0]) == null
+		else:
+			for i in running.size():
+				ok = ok and caller.poke(running[i]) == running[i].get("size") * 1000 + version and running[i].get("state") == states[i] + 1
+			for entry in made:
+				var expected: int = [entry[1].get("size") * 1000 + version if entry[1] else 0, entry[1].get("state") + before if entry[1] else 0, 500 + version, 700 + before][entry[2]]
+				ok = ok and caller.invoke(entry[0]) == expected
+			steps += running.size() * 2
+		for node in retired:
+			ok = ok and caller.poke(node) == 0 and node.get("size") == node.get_meta("size")
+		_check(ok, "round %d: %s" % [round_index, "every instance is a placeholder that keeps its @export member, and calling its methods, the method values and the lambdas made before fails" if structural else "the running instances run the new code with their state, method values the new code and lambdas the old, and the placeholders stay"])
+		if round_index == 0:
+			var why := "res://editor_reload_tool.pet changed more than function bodies since this object ran it; reopen its scene to run the new version."
+			var since := "The function value cannot be called: res://editor_reload_tool.pet changed more than function bodies since it was made.\n    at res://editor_reload_caller.pet:9 in invoke()"
+			_check_errors(["editor_reload_caller.pet:9: The function value cannot be called: %s\n    at res://editor_reload_caller.pet:9 in invoke()" % why, "editor_reload_caller.pet:9: " + since, "editor_reload_caller.pet:6: step() cannot be used: %s\n    at res://editor_reload_caller.pet:6 in poke()" % why], "a placeholder's methods, and the method values and lambdas made before, also without self, are program errors, each logged once for its place")
+		var logged := log.size()
+		hub.add_child(Node.new())
+		_check(log.size() == logged + (0 if structural else 1) and (structural or log.back() == (round_index + 1) * 1000 + before), "round %d: a suspended coroutine %s" % [round_index, "never resumes on a placeholder" if structural else "resumes with the code that started it"])
+		# Adding or removing an instance member restarts them too, though they
+		# did not change (spec §12.6).
+		var statics := [script.get("count"), script.get("started"), caller.same()]
+		_check(statics == [init + steps, setup, true], "round %d: the static variables %s, and a constant keeps its container: %s" % [round_index, "keep their values" if kind == 1 else "start again", statics])
+		for child in hub.get_children():
+			child.free()
+	_check_errors([], "the rounds report nothing else")
+	print("editor check: 40 saves in %d ms" % (Time.get_ticks_msec() - begun))
+	for node in retired + running:
+		node.free()
+	hub.free()
+	for path in [tool_path, caller_path]:
+		for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
+			DirAccess.remove_absolute(file)
+
+
+func _reload_text(version: int, member: bool, init: int, setup: int) -> String:
+	var text := "@tool\nextends Node\n\nconst L := [1]\npub static var count := %d\npub static var started := 0\nstatic var kept: Array = L\n\nstatic func _static_init() -> void:\n\tstarted = %d\n\npub static func same() -> bool:\n\treturn is_same(kept, L)\n\npub static func helper() -> int:\n\treturn 500 + %d\n\npub static func static_value() -> Callable:\n\treturn helper\n\npub static func plain_lambda() -> Callable:\n\treturn func() -> int: return 700 + %d\n\n@export pub var size: int = 1\npub var state := 0\n" % [init, setup, version, version]
+	if member:
+		text += "var extra := 0\n"
+	return text + "\npub func step() -> int:\n\tstate += 1\n\tcount += 1\n\treturn size * 1000 + %d\n\npub func method() -> Callable:\n\treturn step\n\npub func lambda() -> Callable:\n\treturn func() -> int: return state + %d\n\npub async func wait(hub: Node, log: Array) -> void:\n\tawait hub.child_entered_tree\n\tlog.append(size * 1000 + %d)\n" % [version, version, version]
 
 
 # Saves the tab's script as the editor does, and whether the file then holds

@@ -49,18 +49,35 @@ compiler::Analysis &analysis() {
 static std::atomic<int> compiled_outside;
 
 // The editor's process is one run (spec §12.6), where a class has one set of
-// static variables while its declarations stay: an image compiled to run takes
-// those of the last of its file, as a subclass's compile gives its base a
-// image of its own.
-static void share_statics(const std::shared_ptr<const ClassImage> &p_image) {
+// static variables while their declarations, initializers and _static_init()
+// stay, and one value of each constant while its declarations do (§4.5): an
+// image compiled to run takes those of the last of its file still held, as a
+// subclass's compile gives its base a image of its own, and the compile that
+// writes the bytecode one that goes at once. Declarations that differ turn the
+// instances into placeholders (PetScript::set_image()), and the function
+// values the images before made fail too (§12.6).
+static void share_values(const std::shared_ptr<const ClassImage> &p_image) {
 	static std::mutex mutex;
-	static std::map<std::string, std::weak_ptr<const ClassImage>> last;
+	static std::map<std::string, std::vector<std::weak_ptr<const ClassImage>>> sharing;
 	std::lock_guard<std::mutex> lock(mutex);
-	std::weak_ptr<const ClassImage> &previous = last[to_utf8(p_image->path)];
-	if (const std::shared_ptr<const ClassImage> kept = previous.lock(); kept && kept->same_declarations(*p_image)) {
-		p_image->adopt_statics(*kept);
+	std::vector<std::weak_ptr<const ClassImage>> &images = sharing[to_utf8(p_image->path)];
+	std::shared_ptr<const ClassImage> kept;
+	for (auto each = images.rbegin(); each != images.rend() && !kept; ++each) {
+		kept = each->lock();
 	}
-	previous = p_image;
+	images.erase(std::remove_if(images.begin(), images.end(), [](const std::weak_ptr<const ClassImage> &p_image) { return p_image.expired(); }), images.end());
+	if (kept && kept->same_declarations(*p_image)) {
+		p_image->adopt_statics(*kept, true);
+		p_image->adopt_constants(*kept);
+	} else {
+		for (const std::weak_ptr<const ClassImage> &each : images) {
+			if (const std::shared_ptr<const ClassImage> old = each.lock()) {
+				old->retire();
+			}
+		}
+		images.clear();
+	}
+	images.push_back(p_image);
 }
 
 std::shared_ptr<const ClassImage> compile_script(const String &p_path, const String &p_source, std::vector<compiler::Diagnostic> *r_errors, bool p_report, compiler::CheckMode p_mode, std::vector<compiler::Diagnostic> *r_warnings, String *r_load_error) {
@@ -132,7 +149,7 @@ std::shared_ptr<const ClassImage> compile_script(const String &p_path, const Str
 			image = ClassImage::load(bytecode::Module(result->module), p_path, load_error, base, compiled);
 		}
 		if (image && p_mode == compiler::CheckMode::Program) {
-			share_statics(image);
+			share_values(image);
 		}
 	}
 	if (!image && p_report) {

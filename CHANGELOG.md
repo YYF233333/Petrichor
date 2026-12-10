@@ -36,10 +36,12 @@ Writing entries:
 - Runtime: `assign()` from a container typed otherwise whose elements fit takes them, where the engine refused the whole container and the target stayed as it was ([a169481d](https://github.com/YYF233333/Petrichor/commit/a169481d)).
 - Runtime: An autoload's name stays the node the engine registered for it, also once that node is renamed or another node takes its name, where it followed the name under the root ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
 - Runtime: A container typed with a GDScript inner class no longer passes for one typed with its engine class, in `is`, as an argument or for a write through an untyped view ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
+- Runtime: A hot reload of function bodies keeps the values of the class's constants, so a constant's `Array` or `Dictionary` is the same one before and after it ([dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd)).
 
 ### Added
 
-- Editor: Scripts with `@tool` run in the editor with the code of their bases, as do `new()`, static functions and `@export_tool_button`, and tool code reads and writes the `@export` members of other nodes' placeholders ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a)).
+- Editor: Scripts with `@tool` run in the editor with the code of their bases, as do `new()`, static functions and `@export_tool_button`, and tool code reads, writes and changes in place the `@export` members of other nodes' placeholders ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [24bcbbbf](https://github.com/YYF233333/Petrichor/commit/24bcbbbf)).
+- Editor: Saving a `@tool` script swaps in new function bodies, other changes turn its objects into placeholders whose scenes a warning and a toast name, and static variables start again when their declarations, initializers or `_static_init()` change ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd), [a625aefd](https://github.com/YYF233333/Petrichor/commit/a625aefd)).
 - CLI: The addon carries the guide and the language specification of its version in `addons/petrichor/docs/`, which `pet --help` names, so that an agent in the project reads the rules of the version installed ([8efbd04b](https://github.com/YYF233333/Petrichor/commit/8efbd04b)).
 - Editor: Connecting a signal to a method the script lacks writes the method at its end, as a `pub func` with the signal's arguments typed ([92152c71](https://github.com/YYF233333/Petrichor/commit/92152c71)).
 - Editor: The dialog that creates a script offers an empty template, and a project's own templates in `script_templates/`, where it showed "No suitable template." ([8803f201](https://github.com/YYF233333/Petrichor/commit/8803f201)).
@@ -53,6 +55,7 @@ Writing entries:
 
 ### Fixed
 
+- Runtime: The images of an inner class that extends the class around it, and the scripts their links hold, are freed, where each hot reload of such a file leaked them ([dc8cb25f](https://github.com/YYF233333/Petrichor/commit/dc8cb25f)).
 - Editor: Petrichor's shortcuts act only in tabs of `.pet` scripts, so F2 in a GDScript tab renames with Godot 4.8's own Rename Symbol ([124daa1e](https://github.com/YYF233333/Petrichor/commit/124daa1e)).
 - Runtime: `assign()`, `append_array()` and the like from an untyped container no longer format a message for each element they check, which made them about 47 times slower ([26926a0b](https://github.com/YYF233333/Petrichor/commit/26926a0b)).
 - Editor: Saving a script whose file cannot be written, as on a full disk, fails, where the tab was marked saved ([f2a6e1f3](https://github.com/YYF233333/Petrichor/commit/f2a6e1f3)).

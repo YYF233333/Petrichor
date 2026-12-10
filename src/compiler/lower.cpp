@@ -3757,6 +3757,28 @@ public:
 		}
 		module.statics_size = static_offset;
 		module.static_unload = cls.static_unload;
+		// Their accessors are bodies, which change nothing here (spec §12.6).
+		std::string static_text;
+		const auto add_tokens = [&](const TokenRange &p_range) {
+			for (uint32_t t = p_range.first; t <= p_range.last; t++) {
+				const Token &token = cls.source->tokens[t];
+				uint64_t bits;
+				std::memcpy(&bits, &token.float_value, sizeof(bits));
+				static_text += std::to_string(int(token.kind)) + ' ' + token.text + ' ' + std::to_string(token.int_value) + ' ' + std::to_string(bits) + '\n';
+			}
+		};
+		for (const VarDecl &variable : cls.static_vars) {
+			static_text += variable.name + '\n';
+			if (variable.initializer) {
+				add_tokens(variable.initializer->range);
+			}
+		}
+		for (const FuncDecl &function : cls.functions) {
+			if (function.name == "_static_init" && function.is_static) {
+				add_tokens(function.range);
+			}
+		}
+		module.static_text = bytecode::hash_source(static_text);
 		for (const SignalDecl *entry : cls.all_signals) {
 			const SignalDecl &signal = *entry;
 			bytecode::SignalInfo info;

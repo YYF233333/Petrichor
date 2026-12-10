@@ -658,6 +658,10 @@ struct Module {
 	// calls _static_init(), once when the class loads; -1 when there is nothing
 	// to do. A body: hot reload neither compares nor runs it again.
 	int32_t static_init_function = -1;
+	// A hash of the tokens of the static variables' declarations and of
+	// _static_init(): the editor restarts the static variables when it changes
+	// (spec §12.6), where the game keeps them (§4.8).
+	uint64_t static_text = 0;
 	bool static_unload = false; // @static_unload: the class may unload with its static variables (spec §4.8).
 	// Static functions without parameters that compute the constants the
 	// engine computes, each once (spec §4.5): as the class loads, and the

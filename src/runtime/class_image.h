@@ -179,8 +179,19 @@ public:
 	std::vector<std::pair<int, uint32_t>> interface_signatures;
 
 	// The images of the inner classes, in declaration order (spec §4.1), each
-	// at its path: this one's followed by "::" and its name.
+	// at its path: this one's followed by "::" and its name. An inner class's
+	// image lives as long as its file's, which those who hold it hold (self()),
+	// so that a class of the file it extends need not be held.
 	std::vector<std::shared_ptr<const ClassImage>> inner_classes;
+	const ClassImage *file_image = nullptr; // Of an inner class: its file's.
+	// What holds the image: for an inner class, its file's image.
+	std::shared_ptr<const ClassImage> self() const;
+	// Set in the editor once a save changed more than function bodies, on
+	// the images of the file before it (retire()): the function values they
+	// made are program errors when called (spec §12.6). Shared, so that a
+	// value that only names the class holds the flag and not the image.
+	const std::shared_ptr<std::atomic<bool>> retired = std::make_shared<std::atomic<bool>>(false);
+	void retire() const;
 
 	// Names of other classes linked once (architecture §2.2). A member, a
 	// static variable of another class or a method is linked to its index
@@ -251,8 +262,14 @@ public:
 	int find_member(const godot::StringName &p_name) const;
 	int find_static(const godot::StringName &p_name) const;
 	// This image and its inner classes take the static variables of
-	// `p_previous`, an image of the same class with the same declarations.
-	void adopt_statics(const ClassImage &p_previous) const;
+	// `p_previous`, an image of the same class with the same declarations;
+	// with `p_same_text`, only those whose initializers and _static_init() are
+	// the same, as the editor keeps them (spec §12.6).
+	void adopt_statics(const ClassImage &p_previous, bool p_same_text = false) const;
+	// This image and its inner classes take the values of the class constants
+	// of `p_previous`, an image of the same class with the same declarations:
+	// a run has one version of each class (spec §4.5, §12.4).
+	void adopt_constants(const ClassImage &p_previous) const;
 	// Its static variables and constants, and its inner classes', back to
 	// their defaults, and what it loaded or links let go: what may hold the
 	// script, and what it preloads or loads.
@@ -301,6 +318,14 @@ inline void relink(std::atomic<uint64_t> &r_link, uint32_t p_index) {
 // (core/string/string_name.h:56, 109-112; ed1daf0), which spares a call into it.
 inline bool same_name(const godot::StringName &p_a, const godot::StringName &p_b) {
 	return *reinterpret_cast<void *const *>(p_a._native_ptr()) == *reinterpret_cast<void *const *>(p_b._native_ptr());
+}
+
+// The image, or for one that does not hold its file's image, as a base of
+// the same file, a function's origin there or an inner class's element of
+// `inner_classes`, what holds it (ClassImage::self()): what outlives a call
+// holds this.
+inline std::shared_ptr<const ClassImage> held(std::shared_ptr<const ClassImage> p_image) {
+	return p_image && (p_image->file_image || !p_image.use_count()) ? p_image->self() : p_image;
 }
 
 // The value of the reflected function for `p_index` (bytecode/module.h),

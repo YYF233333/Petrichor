@@ -1029,7 +1029,7 @@ PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, 
 		// Made just now, it is alive.
 		Object *made = internal::get_object_instance_binding(object_pointer(object));
 		const ClassImage::ClassLink *link = p_image.link_class(p_class);
-		if (!attach_script(made, p_image.classes[p_class], link ? link->object : class_script(p_image.class_scripts[p_class]), link ? link->image->shared_from_this() : nullptr, p_without_init, nullptr, r_initialized)) {
+		if (!attach_script(made, p_image.classes[p_class], link ? link->object : class_script(p_image.class_scripts[p_class]), link ? link->image->self() : nullptr, p_without_init, nullptr, r_initialized)) {
 			if (!Object::cast_to<RefCounted>(made)) {
 				memdelete(made);
 			}
@@ -1143,7 +1143,7 @@ bool initialize_class(const std::shared_ptr<const ClassImage> &p_image) {
 		statics.next = 0;
 	}
 	initializing.push_back(p_image.get());
-	bool ok = !p_image->base || initialize_class(p_image->base);
+	bool ok = !p_image->base || initialize_class(held(p_image->base));
 	if (ok && p_image->module.static_init_function >= 0) {
 		GDExtensionCallError error;
 		bool failed = false;
@@ -1168,13 +1168,13 @@ bool static_ready(const ClassImage &p_owner, uint32_t p_variable, String &r_erro
 				r_error = vformat("%s cannot be used: the static initialization of %s failed.", name, class_label(p_owner));
 				return false;
 			case Statics::State::Uninitialized:
-				if (!initialize_class(p_owner.shared_from_this())) {
+				if (!initialize_class(p_owner.self())) {
 					continue;
 				}
 				break;
 			case Statics::State::Initializing: {
 				if (statics.thread != std::this_thread::get_id()) {
-					initialize_class(p_owner.shared_from_this()); // Waits for the other thread.
+					initialize_class(p_owner.self()); // Waits for the other thread.
 					continue;
 				}
 				const auto at = std::find(initializing.begin(), initializing.end(), &p_owner);
@@ -1246,6 +1246,19 @@ class Execution {
 	// A coroutine that the next instruction, an AWAIT_TASK, awaits returned at
 	// once, with its result where the await puts it (call_function()).
 	bool returned_at_once = false;
+	// An instruction's place of another object's member that names an @export
+	// member of a placeholder in the editor, which has no slot (spec §12.6):
+	// outside_frame() found it, without an error, and the instruction runs
+	// again on it once borrowed (on_placeholder()). Only paths that failed to
+	// find a slot look at these.
+	uint32_t placeholder_place = NO_SLOT;
+	struct Borrowed {
+		ValueBuffer value;
+		uint32_t place;
+		Borrowed(const TypeImage &p_type, uint32_t p_place) :
+				value(p_type), place(p_place) {}
+	};
+	Borrowed *lent = nullptr;
 
 	Variant &self() {
 		if (!has_self) {
@@ -1274,16 +1287,28 @@ class Execution {
 		return fail_freed(p_fn, p_line, "self was freed, or lost its script, while this method ran.", context.storage->owner_id);
 	}
 
+	// A function value whose object was freed or, when `p_freed` is false,
+	// that cannot be called; in the editor its object may have become a
+	// placeholder since it was made, as a save makes one (spec §12.6).
+	PETRICHOR_NOINLINE bool fail_value_gone(const Callable &p_function, bool p_freed, const bytecode::Function &p_fn, int p_line) {
+		String why;
+		bool exported = false;
+		if (placeholder_of(gdextension_interface::object_get_instance_from_id(uint64_t(p_function.get_object_id())), StringName(), why, exported)) {
+			return fail(p_fn, p_line, vformat("The function value cannot be called: %s.", why));
+		}
+		if (const String made = made_before_save(p_function); !made.is_empty()) {
+			return fail(p_fn, p_line, vformat("The function value cannot be called: %s changed more than function bodies since it was made.", made));
+		}
+		return p_freed ? fail_freed(p_fn, p_line, "The function value's object was freed.", p_function.get_object_id()) : fail_cstr(p_fn, p_line, "The function value cannot be called.");
+	}
+
 	// A function value that `p_method`() could not call with `p_count`
 	// arguments, by the engine's error (spec §3.8, §3.11).
 	PETRICHOR_NOINLINE bool fail_uncalled(const Callable &p_function, const GDExtensionCallError &p_error, const char *p_method, int p_count, const bytecode::Function &p_fn, int p_line) {
-		if (p_error.error == GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL) {
-			return fail_freed(p_fn, p_line, "The function value's object was freed.", p_function.get_object_id());
-		}
 		if (p_error.error == GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS || p_error.error == GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS) {
 			return fail(p_fn, p_line, vformat("%s() passes %d argument(s), but the function takes %d.", p_method, p_count, p_error.expected));
 		}
-		return fail_cstr(p_fn, p_line, "The function value cannot be called.");
+		return fail_value_gone(p_function, p_error.error == GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL, p_fn, p_line);
 	}
 
 	PETRICHOR_NOINLINE bool fail_helper(const bytecode::Function &p_fn, int p_line) {
@@ -1421,7 +1446,10 @@ class Execution {
 			const bytecode::OtherMember &other = p_fn.other_members[offset];
 			InstanceStorage *storage = nullptr;
 			uint32_t member = 0;
-			uint8_t *slot = member_slot(other.property, other.object, p_frame, true, p_fn, p_line, storage, member);
+			uint8_t *slot = member_slot(other.property, other.object, p_frame, true, p_fn, p_line, storage, member, true);
+			if (!slot && member == PLACEHOLDER_EXPORT) {
+				return lent_slot(p_place, other.field);
+			}
 			return slot ? slot + other.field : nullptr;
 		}
 		Statics &statics = *image.statics;
@@ -1788,6 +1816,53 @@ class Execution {
 		return !mismatch.is_empty() && fail(p_fn, p_line, vformat("\"%s\" of the placeholder in the editor: %s.", name, mismatch));
 	}
 
+	// Where a place of another object's member that names a placeholder's
+	// @export member is: in the member borrowed for the instruction running
+	// again (on_placeholder()); otherwise nowhere yet, and the place is noted.
+	PETRICHOR_NOINLINE uint8_t *lent_slot(uint32_t p_place, uint32_t p_field) {
+		if (lent && lent->place == p_place) {
+			return lent->value.data + p_field;
+		}
+		placeholder_place = p_place;
+		return nullptr;
+	}
+
+	// After an instruction found no place for `p_place`: when the place named
+	// a placeholder's @export member, runs the instruction again (`p_again`)
+	// on the member borrowed, read as GET_MEMBER_OF reads it and, when the
+	// instruction changes it, written back as SET_MEMBER_OF writes it (spec
+	// §12.6). Otherwise finding the place reported its error.
+	template <typename Again>
+	PETRICHOR_NOINLINE bool on_placeholder(uint32_t p_place, uint8_t *p_frame, bool p_changes, const bytecode::Function &p_fn, int p_line, const Again &p_again) {
+		if (std::exchange(placeholder_place, NO_SLOT) != p_place) {
+			return false;
+		}
+		const bytecode::OtherMember &other = p_fn.other_members[bytecode::place_offset(p_place)];
+		Borrowed mine(image.types[image.module.properties[other.property].type], p_place);
+		if (!placeholder_member(other.property, other.object, p_frame, mine.value.data, true, p_fn, p_line)) {
+			return false;
+		}
+		Borrowed *outer = std::exchange(lent, &mine);
+		const bool ran = p_again();
+		lent = outer;
+		return ran && (!p_changes || placeholder_member(other.property, other.object, p_frame, mine.value.data, false, p_fn, p_line));
+	}
+
+	// GET_FIELD or SET_FIELD whose place found no slot.
+	PETRICHOR_NOINLINE bool op_field_on_placeholder(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
+		const bool sets = Op(p_op[0]) == Op::SET_FIELD;
+		const uint32_t place = sets ? p_op[2] : p_op[3];
+		return on_placeholder(place, p_frame, sets, p_fn, p_line, [&] {
+			uint8_t *base = outside_frame(place, p_frame, p_fn, p_line);
+			if (base && sets) {
+				image.setters[p_op[1]](base, p_frame + p_op[3]);
+			} else if (base) {
+				image.getters[p_op[1]](base, p_frame + p_op[2]);
+			}
+			return base != nullptr;
+		});
+	}
+
 	PETRICHOR_NOINLINE bool op_get_member_of(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		InstanceStorage *storage = nullptr;
 		uint32_t member = 0;
@@ -1896,7 +1971,7 @@ class Execution {
 		if (index < 0) {
 			return fail(p_fn, p_line, vformat("%s() is not the method this script was compiled against. Build the project again.", image.method_names[target]));
 		}
-		*reinterpret_cast<Callable *>(p_frame + p_op[2]) = Callable(memnew(StructMethodCallable(owner->image->shared_from_this(), index, p_frame + p_op[3])));
+		*reinterpret_cast<Callable *>(p_frame + p_op[2]) = Callable(memnew(StructMethodCallable(owner->image->self(), index, p_frame + p_op[3])));
 		return true;
 	}
 
@@ -1912,7 +1987,7 @@ class Execution {
 		if (on_self && !self_as_value(p_freed, p_fn, p_line)) {
 			return false;
 		}
-		*reinterpret_cast<Callable *>(p_frame + p_op[2]) = Callable(memnew(LambdaCallable(image.shared_from_this(), lambda, on_self ? context : InstanceContext(), p_frame, p_op + 5)));
+		*reinterpret_cast<Callable *>(p_frame + p_op[2]) = Callable(memnew(LambdaCallable(image.self(), lambda, on_self ? context : InstanceContext(), p_frame, p_op + 5)));
 		return true;
 	}
 
@@ -2106,7 +2181,7 @@ class Execution {
 		std::optional<Held> held;
 		const uint8_t *container = place(p_op[4], p_frame, base.storage, element.holds_references, held, p_fn, p_line);
 		if (!container) {
-			return false;
+			return on_placeholder(p_op[4], p_frame, false, p_fn, p_line, [&] { return op_get_index(p_op, p_frame, p_fn, p_line); });
 		}
 		// dst may hold the container, as a struct holds its field: it is read
 		// until dst is written.
@@ -2155,7 +2230,7 @@ class Execution {
 		std::optional<Held> held;
 		const uint8_t *container = place(p_op[4], p_frame, image.types[p_op[1]].storage, element.holds_references, held, p_fn, p_line);
 		if (!container) {
-			return false;
+			return on_placeholder(p_op[4], p_frame, false, p_fn, p_line, [&] { return op_iterate(p_op, p_frame, r_pc, p_fn, p_line); });
 		}
 		const int64_t counter = ++*reinterpret_cast<int64_t *>(p_frame + p_op[5]);
 		switch (read_element(image.types[p_op[1]], element, container, counter, p_frame + p_op[3], false)) {
@@ -2178,7 +2253,7 @@ class Execution {
 		std::optional<Held> held;
 		uint8_t *container = place(p_op[2], p_frame, base.storage, drops, held, p_fn, p_line);
 		if (!container) {
-			return false;
+			return on_placeholder(p_op[2], p_frame, true, p_fn, p_line, [&] { return op_set_index(p_op, p_frame, p_fn, p_line); });
 		}
 		const uint8_t *index = p_frame + p_op[3];
 		const uint8_t *src = p_frame + p_op[4];
@@ -2364,7 +2439,7 @@ class Execution {
 				method = static_cast<const MethodCallable *>(custom);
 			} else if (kind == typeid(StaticCallable)) {
 				static_function = static_cast<const StaticCallable *>(custom);
-			} else if (kind == typeid(StructMethodCallable)) {
+			} else if (kind == typeid(StructMethodCallable) && static_cast<const StructMethodCallable *>(custom)->is_valid()) {
 				struct_method = static_cast<const StructMethodCallable *>(custom);
 			}
 		}
@@ -2485,7 +2560,7 @@ class Execution {
 		const uint32_t dst = p_op[2];
 		const uint32_t argc = p_op[4];
 		if (target_freed(*reinterpret_cast<const Callable *>(p_frame + p_op[3]))) {
-			return fail_freed(p_fn, p_line, "The function value's object was freed.", reinterpret_cast<const Callable *>(p_frame + p_op[3])->get_object_id());
+			return fail_value_gone(*reinterpret_cast<const Callable *>(p_frame + p_op[3]), true, p_fn, p_line);
 		}
 		Variant callable = *reinterpret_cast<const Callable *>(p_frame + p_op[3]);
 		Arguments args(image.types, p_frame, p_op + 5, argc, nullptr);
@@ -2613,7 +2688,7 @@ class Execution {
 		StackFrame &record = stack.back();
 		const TaskRef task = new_task(context, p_start->result_key);
 		task->serial = p_start->serial;
-		task->continuation = std::make_shared<CoroutineFrame>(image.shared_from_this(), p_start->function, context, task, p_start->frame.data, record.line);
+		task->continuation = std::make_shared<CoroutineFrame>(image.self(), p_start->function, context, task, p_start->frame.data, record.line);
 		p_start->frame.moved = true;
 		p_start->lock = std::unique_lock<std::recursive_mutex>(task->mutex);
 		if (list_task(task)) {
@@ -2774,7 +2849,7 @@ class Execution {
 		std::optional<Held> held;
 		uint8_t *base = p_op[3] == NO_SLOT ? nullptr : place(p_op[3], p_frame, method.base, !image.builtin_calls[p_op[1]].quiet, held, p_fn, p_line);
 		if (p_op[3] != NO_SLOT && !base) {
-			return false;
+			return on_placeholder(p_op[3], p_frame, !method.is_const, p_fn, p_line, [&] { return op_call_plain(p_op, p_frame, p_fn, p_line); });
 		}
 		if (!method.is_const && base && is_read_only(method.base, base)) {
 			return fail(p_fn, p_line, read_only_error(method.base));
@@ -2806,7 +2881,7 @@ class Execution {
 			}
 		}
 		if (!utility && image.builtin_calls[target].runs_callable && target_freed(*reinterpret_cast<const Callable *>(p_frame + p_op[3]))) {
-			return fail_freed(p_fn, p_line, "The function value's object was freed.", reinterpret_cast<const Callable *>(p_frame + p_op[3])->get_object_id());
+			return fail_value_gone(*reinterpret_cast<const Callable *>(p_frame + p_op[3]), true, p_fn, p_line);
 		}
 		const std::vector<ValueType> &params = utility ? module.utility_calls[target].params : module.builtin_methods[target].params;
 		const ValueType returns = utility ? module.utility_calls[target].return_type : module.builtin_methods[target].return_type;
@@ -2817,7 +2892,7 @@ class Execution {
 		std::optional<Held> held;
 		uint8_t *base = p_op[3] == NO_SLOT ? nullptr : place(p_op[3], p_frame, module.builtin_methods[target].base, true, held, p_fn, p_line);
 		if (p_op[3] != NO_SLOT && !base) {
-			return false;
+			return on_placeholder(p_op[3], p_frame, !module.builtin_methods[target].is_const, p_fn, p_line, [&] { return op_call_builtin(p_op, p_frame, p_fn, p_line); });
 		}
 		ClassImage::KeyRole keys = ClassImage::KeyRole::None;
 		ClassImage::Replaced replaced = ClassImage::Replaced::None;
@@ -3136,7 +3211,7 @@ class Execution {
 		if (!member) {
 			return fail_cstr(p_fn, p_line, "Expected a Task handle.");
 		}
-		task_at(p_frame + p_op[2]) = TaskJoin::make(TaskJoin::Kind::Settled, { member }, { p_op[4] != 0 }, image.types[p_op[1]], context, image.shared_from_this(), p_fn, p_line);
+		task_at(p_frame + p_op[2]) = TaskJoin::make(TaskJoin::Kind::Settled, { member }, { p_op[4] != 0 }, image.types[p_op[1]], context, image.self(), p_fn, p_line);
 		return true;
 	}
 
@@ -3169,7 +3244,7 @@ class Execution {
 			members.push_back(member);
 			owned.push_back(*reinterpret_cast<const int64_t *>(p_frame + p_op[8 + 2 * i]) != 0);
 		}
-		task_at(p_frame + p_op[2]) = TaskJoin::make(kind, members, owned, image.types[p_op[1]], context, image.shared_from_this(), p_fn, p_line);
+		task_at(p_frame + p_op[2]) = TaskJoin::make(kind, members, owned, image.types[p_op[1]], context, image.self(), p_fn, p_line);
 		return true;
 	}
 
@@ -3340,13 +3415,14 @@ public:
 	if (freed.load(std::memory_order_relaxed)) { \
 		return fail_self_freed(fn, record.line); \
 	}
-// The place a place operand names (opcodes.h): a slot, a member of a self
-// that is alive, or one outside_frame() finds, whose program error ends the
-// call.
-#define PLACE(m_name, m_operand) \
+// The place a place operand of GET_FIELD or SET_FIELD names (opcodes.h): a
+// slot, a member of a self that is alive, or one outside_frame() finds, whose
+// program error ends the call; a placeholder's @export member, which has
+// none, runs the instruction apart.
+#define PLACE(m_name, m_operand, m_op) \
 	uint8_t *const m_name = bytecode::place_space(m_operand) == bytecode::Space::Frame ? frame + (m_operand) : (bytecode::place_space(m_operand) == bytecode::Space::Self && !freed.load(std::memory_order_relaxed) ? members + bytecode::place_offset(m_operand) : outside_frame(m_operand, frame, fn, record.line)); \
 	if (!m_name) { \
-		return false; \
+		NEXT_IF(m_op, op_field_on_placeholder(code + pc, frame, fn, record.line)); \
 	}
 // On to the instruction after this one, of a fixed size: a constant per case.
 #define NEXT(m_op) \
@@ -3574,12 +3650,12 @@ public:
 				case Op::DIVIDE_VECTOR:
 					NEXT_IF(DIVIDE_VECTOR, op_divide_vector(code + pc, frame, fn, record.line));
 				case Op::GET_FIELD: {
-					PLACE(base, code[pc + 3]);
+					PLACE(base, code[pc + 3], GET_FIELD);
 					image.getters[code[pc + 1]](base, frame + code[pc + 2]);
 					NEXT(GET_FIELD);
 				}
 				case Op::SET_FIELD: {
-					PLACE(base, code[pc + 2]);
+					PLACE(base, code[pc + 2], SET_FIELD);
 					image.setters[code[pc + 1]](base, frame + code[pc + 3]);
 					NEXT(SET_FIELD);
 				}
@@ -4509,13 +4585,15 @@ void (*entering)(const ClassImage &p_class, uint32_t p_function) = nullptr;
 
 Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, InstanceContext p_context, const Variant **p_args, int64_t p_argc, GDExtensionCallError &r_error, bool *r_failed, const uint8_t *p_captures, bool p_task, const uint8_t *p_bound_self) {
 	// Old code stays alive until this call returns, even if a hot reload
-	// replaces the image meanwhile (spec §12.4).
-	std::shared_ptr<const ClassImage> image = std::move(p_image);
+	// replaces the image meanwhile (spec §12.4), and so does what a coroutine
+	// it suspends keeps: each image is held with its file's.
+	std::shared_ptr<const ClassImage> image = held(std::move(p_image));
 	InstanceContext context = std::move(p_context);
 	if (!context.self_image) {
 		context.self_image = image;
 	}
 	ClassImage::resolve_function(image, p_function);
+	image = held(std::move(image));
 	const bytecode::Function &fn = image->module.functions[p_function];
 	r_error.error = GDEXTENSION_CALL_OK;
 	if (image->module.declarations_only && p_function != image->module.reflected_function) {
@@ -4597,7 +4675,7 @@ bool run_initializers(const ClassImage &p_class, const InstanceContext &p_contex
 	}
 	GDExtensionCallError error;
 	bool failed = false;
-	call(p_class.shared_from_this(), index, p_context, nullptr, 0, error, &failed);
+	call(p_class.self(), index, p_context, nullptr, 0, error, &failed);
 	return !failed && error.error == GDEXTENSION_CALL_OK;
 }
 
@@ -4784,7 +4862,7 @@ void write_variable(const std::shared_ptr<const ClassImage> &p_image, const byte
 bool initialize_statics(const std::shared_ptr<const ClassImage> &p_image) {
 	bool ok = initialize_class(p_image);
 	for (const std::shared_ptr<const ClassImage> &inner : p_image->inner_classes) {
-		ok = initialize_statics(inner) && ok;
+		ok = initialize_statics(inner->self()) && ok;
 	}
 	return ok;
 }

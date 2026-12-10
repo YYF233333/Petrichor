@@ -10,6 +10,10 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/editor/script_compiler.h"
 #include "compiler/parser.h"
+
+#include <godot_cpp/classes/display_server.hpp>
+#include <godot_cpp/classes/editor_interface.hpp>
+#include <godot_cpp/classes/editor_toaster.hpp>
 #endif
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
@@ -319,7 +323,7 @@ void PetScript::update_inner_scripts(const std::shared_ptr<const ClassImage> &p_
 			// The image's path: while the file loads, its own is not set yet.
 			script->inner_path = inner->path;
 		}
-		script->set_image(inner);
+		script->set_image(inner->self());
 		next.insert(name, script);
 	}
 	std::lock_guard<std::mutex> lock(mutex);
@@ -429,9 +433,12 @@ void PetScript::set_image(const std::shared_ptr<const ClassImage> &p_image, cons
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		// In the game a new image of the class has the same declarations
-		// (_reload()), and keeps the static variables (spec §4.8, §12.4).
+		// (_reload()), and keeps the static variables and the constants' values
+		// (spec §4.5, §4.8, §12.4); in the editor its compile took them
+		// (share_values()).
 		if (p_image && image && p_image != image && !Engine::get_singleton()->is_editor_hint()) {
 			p_image->adopt_statics(*image);
+			p_image->adopt_constants(*image);
 		}
 		if (p_image) {
 			p_image->script = ObjectID(get_instance_id());
@@ -537,9 +544,17 @@ void PetScript::retire(const std::vector<PetInstance *> &p_instances) {
 			}
 		}
 	}
-	if (!p_instances.empty()) {
-		UtilityFunctions::push_warning(vformat("%s changed more than function bodies, so %d of its objects in the editor stopped running it.%s", get_script_path(), int64_t(p_instances.size()), scenes.is_empty() ? String() : " Reopen these scenes to run the new version: " + String(", ").join(scenes)));
+	if (p_instances.empty()) {
+		return;
 	}
+	const String message = vformat("%s changed more than function bodies, so %d of its objects in the editor stopped running it.%s", get_script_path(), int64_t(p_instances.size()), scenes.is_empty() ? String() : " Reopen these scenes to run the new version: " + String(", ").join(scenes));
+	UtilityFunctions::push_warning(message);
+#ifdef TOOLS_ENABLED
+	// Headless, the output alone.
+	if (DisplayServer::get_singleton()->get_name() != "headless") {
+		EditorInterface::get_singleton()->get_editor_toaster()->push_toast(message, EditorToaster::SEVERITY_WARNING);
+	}
+#endif
 }
 
 namespace {
@@ -720,8 +735,10 @@ void PetScript::clear_values() {
 	if (const std::shared_ptr<const ClassImage> current = get_image()) {
 		images.push_back(current);
 	}
+	// An inner class's script holds its file's image, which may outlive the
+	// file's script and link the inner class's.
 	for (const std::shared_ptr<const ClassImage> &each : images) {
-		each->clear_values();
+		(each->file_image ? *each->file_image : *each).clear_values();
 	}
 }
 
