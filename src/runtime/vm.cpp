@@ -1246,6 +1246,41 @@ class Execution {
 	// A coroutine that the next instruction, an AWAIT_TASK, awaits returned at
 	// once, with its result where the await puts it (call_function()).
 	bool returned_at_once = false;
+	// The @export member of a placeholder in the editor that the place of the
+	// instruction running names (outside_frame()), which has no slot: read
+	// through the engine and checked as declared, and written back when the
+	// instruction changed it (GiveBack), as GET_MEMBER_OF, a change and
+	// SET_MEMBER_OF would (spec §12.6). Code the instruction runs may borrow
+	// another, which `serial` tells apart.
+	struct Borrowed {
+		ValueBuffer value;
+		uint32_t property;
+		uint32_t object;
+		Borrowed(const TypeImage &p_type, uint32_t p_property, uint32_t p_object) :
+				value(p_type), property(p_property), object(p_object) {}
+	};
+	std::optional<Borrowed> borrowed;
+	uint64_t borrowed_serial = 0;
+
+	// Writes back, as the instruction that changes its place ends, the member
+	// that place borrowed.
+	class GiveBack {
+		Execution &execution;
+		uint8_t *const frame;
+		const uint64_t serial;
+
+	public:
+		// After the place operand `p_place` is found.
+		GiveBack(Execution &p_execution, uint32_t p_place, uint8_t *p_frame, bool p_changes = true) :
+				execution(p_execution), frame(p_frame), serial(p_changes && bytecode::place_space(p_place) == bytecode::Space::Other && p_execution.borrowed ? p_execution.borrowed_serial : 0) {}
+		~GiveBack() {
+			if (serial && execution.borrowed && execution.borrowed_serial == serial) {
+				execution.give_back(frame);
+			}
+		}
+		GiveBack(const GiveBack &) = delete;
+		GiveBack &operator=(const GiveBack &) = delete;
+	};
 
 	Variant &self() {
 		if (!has_self) {
@@ -1421,7 +1456,13 @@ class Execution {
 			const bytecode::OtherMember &other = p_fn.other_members[offset];
 			InstanceStorage *storage = nullptr;
 			uint32_t member = 0;
-			uint8_t *slot = member_slot(other.property, other.object, p_frame, true, p_fn, p_line, storage, member);
+			borrowed.reset();
+			uint8_t *slot = member_slot(other.property, other.object, p_frame, true, p_fn, p_line, storage, member, true);
+			if (!slot && member == PLACEHOLDER_EXPORT) {
+				borrowed.emplace(image.types[image.module.properties[other.property].type], other.property, other.object);
+				borrowed_serial++;
+				slot = placeholder_member(other.property, other.object, p_frame, borrowed->value.data, true, p_fn, p_line) ? borrowed->value.data : nullptr;
+			}
 			return slot ? slot + other.field : nullptr;
 		}
 		Statics &statics = *image.statics;
@@ -1786,6 +1827,17 @@ class Execution {
 			return true;
 		}
 		return !mismatch.is_empty() && fail(p_fn, p_line, vformat("\"%s\" of the placeholder in the editor: %s.", name, mismatch));
+	}
+
+	// The borrowed member, where it was read, unless code freed its object.
+	void give_back(uint8_t *p_frame) {
+		const Borrowed &taken = *borrowed;
+		if (is_live_object(p_frame + taken.object)) {
+			ObjectView view(p_frame + taken.object);
+			Object *object = view.get();
+			object->set(image.properties[taken.property], to_variant(image.types[image.module.properties[taken.property].type], taken.value.data));
+		}
+		borrowed.reset();
 	}
 
 	PETRICHOR_NOINLINE bool op_get_member_of(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
@@ -2171,6 +2223,17 @@ class Execution {
 		return fail(p_fn, p_line, misfit_error(element, container, counter));
 	}
 
+	// SET_FIELD of a place outside the frame and a live self.
+	PETRICHOR_NOINLINE bool op_set_field_outside(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
+		uint8_t *base = outside_frame(p_op[2], p_frame, p_fn, p_line);
+		if (!base) {
+			return false;
+		}
+		const GiveBack back(*this, p_op[2], p_frame);
+		image.setters[p_op[1]](base, p_frame + p_op[3]);
+		return true;
+	}
+
 	PETRICHOR_NOINLINE bool op_set_index(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		const TypeImage &base = image.types[p_op[1]];
 		// An element written over may be the last reference to an object.
@@ -2180,6 +2243,7 @@ class Execution {
 		if (!container) {
 			return false;
 		}
+		const GiveBack back(*this, p_op[2], p_frame);
 		const uint8_t *index = p_frame + p_op[3];
 		const uint8_t *src = p_frame + p_op[4];
 		if (is_read_only(base.storage, container)) {
@@ -2776,6 +2840,7 @@ class Execution {
 		if (p_op[3] != NO_SLOT && !base) {
 			return false;
 		}
+		const GiveBack back(*this, p_op[3], p_frame, base && !method.is_const);
 		if (!method.is_const && base && is_read_only(method.base, base)) {
 			return fail(p_fn, p_line, read_only_error(method.base));
 		}
@@ -2819,6 +2884,7 @@ class Execution {
 		if (p_op[3] != NO_SLOT && !base) {
 			return false;
 		}
+		const GiveBack back(*this, p_op[3], p_frame, base && !utility && !module.builtin_methods[target].is_const);
 		ClassImage::KeyRole keys = ClassImage::KeyRole::None;
 		ClassImage::Replaced replaced = ClassImage::Replaced::None;
 		std::optional<Variant> inserted; // A Variant is made by a call into the engine.
@@ -3579,7 +3645,11 @@ public:
 					NEXT(GET_FIELD);
 				}
 				case Op::SET_FIELD: {
-					PLACE(base, code[pc + 2]);
+					const uint32_t at = code[pc + 2];
+					uint8_t *const base = bytecode::place_space(at) == bytecode::Space::Frame ? frame + at : (bytecode::place_space(at) == bytecode::Space::Self && !freed.load(std::memory_order_relaxed) ? members + bytecode::place_offset(at) : nullptr);
+					if (!base) {
+						NEXT_IF(SET_FIELD, op_set_field_outside(code + pc, frame, fn, record.line));
+					}
 					image.setters[code[pc + 1]](base, frame + code[pc + 3]);
 					NEXT(SET_FIELD);
 				}
