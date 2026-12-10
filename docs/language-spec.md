@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob e3a22cb0474a5df9b66dfc70d0d470c80521634c. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 01ccb650bdf886c813448f4ee257843797aca3b4. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -1081,7 +1081,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
 - When a script is saved in the editor, "Hot reload" applies, where running again means reopening the scene:
   - when only function bodies change, the code is replaced directly and the state of instances stays as it is;
   - when members, signatures, constants or the class structure change, existing instances become placeholder instances, the Inspector edits their stored values as usual, and the editor lists the scenes to reopen. Instances created afterwards and reopened scenes use the new version. Suspended coroutines of the old instances are cancelled silently, as when their owner is freed, and calling a method value or lambda created earlier is a program error;
-  - when the declarations or initializers of static variables or `_static_init` change, the static variables of the class start over and are initialized by the new code on next use. When only function bodies change, their current values stay.
+  - when members, signatures, constants or the class structure change, or the declarations or initializers of static variables or `_static_init`, the static variables of the class start over and are initialized by the new code on next use. When only function bodies change, their current values stay.
 - `@export_tool_button(text, icon)` shows a button for the member in the Inspector, which calls the member's value without arguments when pressed. It can only be used in a file with `@tool`; elsewhere it is a compile error. The member's type is a function type callable without arguments, or `Callable`, which is checked when the button is pressed. It is not stored in the scene. **[Known limitation]** With several nodes selected, the button does not call once per node: from Godot 4.6 it is disabled, and in 4.4 and 4.5 it calls only the value of the first selected node. When the member's value is a `Callable` by name, from 4.6 it is called once per node.
 
 ## 13. Toolchain
