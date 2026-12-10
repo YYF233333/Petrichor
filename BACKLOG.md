@@ -29,8 +29,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
   - temporaries: dead slots build no containers since `5443b7b3` (architecture §2.2, "死槽位"). Since `a8e6538a` a literal is one MAKE_CONTAINER, and GET_INDEX, CAST_OBJECT, NEW_OBJECT, literals and every declaration's value go straight into the local, without MOVE_VALUE and CLEAR (architecture §2.1, "就地写回与计数循环"). Net of the day's loops, 12-09 evening while another build ran: `temp_arrays` 119.7 ns per turn against 134.8 is done. `temp_dictionaries` 226.4 against 210.7 is still 7% slower, for a cause not profiled yet;
   - `untyped_dict_reads`, 49.1 against 25.9 with the loop since `a8e6538a` (12-09 evening). It reads straight into its local now. Where the rest goes was not profiled again.
 - `@tool` as spec §12.6 settles it, and the migration takes `@tool` files and their trees (architecture §6.6's exclusion goes). Tool code runs in the editor, and saves follow §12.6, since the second batch (architecture §2.4, "编辑器中运行"). Left:
-  - the migration's exclusion of `@tool` trees;
-  - a reading of §12.6 for the owner. A save that adds a member but leaves the static variables as they were restarts them, as a change of the class's declarations: §12.6 names neither restarting nor keeping them then.
+  - the migration's exclusion of `@tool` trees.
 - A generated test group for typed containers that others write into (owner, 12-10). Each case writes or looks up one value that does not fit; spec §3.8 makes that a program error at once, and §1.5 one before any use as the declared type. Cases combine:
   - the element or key type: int, enum, interface, nullable interface, an inner class of this language and of GDScript, a nested container;
   - the operation: subscript, `append`, `insert`, `fill`, `set`, `get_or_add`, `merge`, `assign`, `resize`, `has`, `find`, `erase` and the engine's other methods;
