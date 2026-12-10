@@ -193,6 +193,17 @@ UPSTREAM_REPORTS = {
 }
 
 
+def without_sanitizer_reports(text, source):
+    """Keeps the reports in the output of a run, named by `source`, that
+    UPSTREAM_REPORTS does not name, and returns the output without any: the
+    checks read it so, as a report's addresses differ from run to run."""
+    for report in SANITIZER_REPORT.finditer(text):
+        if report[1].strip() not in UPSTREAM_REPORTS:
+            before = "\n".join(text[: report.start()].splitlines()[-10:])
+            sanitizer_reports.setdefault(report[1].strip(), f"{source}\n...\n{before}\n{report[0]}")
+    return SANITIZER_REPORT.sub("", text)
+
+
 def run(godot, *args, env=None):
     """Runs to the end. A scene is stopped early when a GDScript file fails to
     load, and by the timeout when another script error keeps it from quitting.
@@ -321,14 +332,7 @@ class Running:
         self.reader.join()
         if sys.platform == "win32":
             ctypes.windll.kernel32.CloseHandle(self.job)
-        text = self.output.decode("utf-8", "replace")
-        for report in SANITIZER_REPORT.finditer(text):
-            if report[1].strip() not in UPSTREAM_REPORTS:
-                before = "\n".join(text[: report.start()].splitlines()[-10:])
-                sanitizer_reports.setdefault(report[1].strip(), f"godot {' '.join(map(str, self.process.args[1:]))}\n...\n{before}\n{report[0]}")
-        # The checks read the output without them: a report's addresses
-        # differ from run to run.
-        text = SANITIZER_REPORT.sub("", text)
+        text = without_sanitizer_reports(self.output.decode("utf-8", "replace"), f"godot {' '.join(map(str, self.process.args[1:]))}")
         if self.over_memory:
             return -1, text + f"\n(stopped: Godot held more than {MEMORY_LIMIT >> 30} GB)"
         return (-1, text + "\n(timed out)") if self.timed_out else (code, text)
@@ -1614,6 +1618,7 @@ def run_pet_group(godot):
         # editor/editor_interface.cpp:212; 4.4.1-stable).
         errors = [line for line in output.splitlines() if "ERROR" in line and not (older(ENGINE, "4.5") and 'Parameter "t" is null' in line)]
         expect("pet: the service reports no errors", not errors, output)
+        read_pet_logs(project)
     check_migrate(godot)
 
 
@@ -1759,6 +1764,14 @@ def check_migrate(godot):
         code, output = run(godot, "--headless", "--path", str(project), "-s", "res://reverse_check.gd")
         loaded = [f"reverse check: {name} true" for name in converted] + ["reverse check: level res://boss.gd"]
         expect("pet migrate --reverse: the GDScript written loads in a game run, the scene by its script's uid", code == 0 and all(line in output.splitlines() for line in loaded) and "ERROR" not in output, output)
+        read_pet_logs(project)
+
+
+def read_pet_logs(project):
+    """The editors that pet starts write their output to its logs
+    (src/pet/pet.cpp:690, 729), which run.py reads for sanitizer reports."""
+    for log in (project / ".godot" / "petrichor").glob("*.log"):
+        without_sanitizer_reports(log.read_text(encoding="utf-8", errors="replace"), f"pet's {log}")
 
 
 FOLDS_CASE = sys.platform in ("win32", "darwin")
