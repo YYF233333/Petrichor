@@ -340,7 +340,8 @@ jobs:
       - name: Fetch the engine
         run: |
           curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_${{ matrix.zip }}"
-          unzip -q godot.zip -d godot
+          # Git Bash has no unzip on the Windows images from win22/20261207 on.
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 godot.zip -ogodot; else unzip -q godot.zip -d godot; fi
 
       - name: Install Rosetta
         if: matrix.platform == 'macos x86_64'
@@ -654,7 +655,8 @@ jobs:
       - name: Fetch the engine
         run: |
           curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_${{ matrix.zip }}"
-          unzip -q godot.zip -d godot
+          # Git Bash has no unzip on the Windows images from win22/20261207 on.
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 godot.zip -ogodot; else unzip -q godot.zip -d godot; fi
 
       - id: templates
         uses: actions/cache@v4
@@ -666,7 +668,7 @@ jobs:
         if: steps.templates.outputs.cache-hit != 'true'
         run: |
           curl -fsSL -o templates.tpz "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_export_templates.tpz"
-          unzip -q -j templates.tpz ${{ matrix.templates }} -d templates
+          if [ "$RUNNER_OS" = Windows ]; then 7z e -bso0 templates.tpz ${{ matrix.templates }} -otemplates; else unzip -q -j templates.tpz ${{ matrix.templates }} -d templates; fi
           rm templates.tpz
 
       # The package for the engine's minor version, and with the engine of
