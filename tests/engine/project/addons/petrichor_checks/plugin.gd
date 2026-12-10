@@ -304,6 +304,8 @@ func _check_tool_reloads() -> void:
 		var logged := log.size()
 		hub.add_child(Node.new())
 		_check(log.size() == logged + (0 if structural else 1) and (structural or log.back() == (round_index + 1) * 1000 + before), "round %d: a suspended coroutine %s" % [round_index, "never resumes on a placeholder" if structural else "resumes with the code that started it"])
+		# Adding or removing an instance member restarts them too, though they
+		# did not change (spec §12.6).
 		var statics := [script.get("count"), script.get("started"), caller.same()]
 		_check(statics == [init + steps, setup, true], "round %d: the static variables %s, and a constant keeps its container: %s" % [round_index, "keep their values" if kind == 1 else "start again", statics])
 		for child in hub.get_children():
