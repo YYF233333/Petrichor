@@ -126,10 +126,15 @@ GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
 SANITIZER_REPORT = re.compile(r"(?:==\d+==ERROR: \w+Sanitizer|\S+:\d+:\d+: runtime error: )(?s:.*?)SUMMARY: (\w+Sanitizer: [^\n]*)")
 sanitizer_reports = {}
 # The engine's own reports that its suppressions
-# (misc/error_suppressions/ubsan.txt) leave, by their summaries, which say
-# where in Godot 4.7.2's source each is. No frame of theirs is this library's.
-ENGINE_REPORTS = {
-    # Every run, as the project's settings load and the boot logo decodes.
+# (misc/error_suppressions/ubsan.txt) leave, and godot-cpp's, by their
+# summaries, which say where in Godot 4.7.2's source or godot-cpp's each is.
+UPSTREAM_REPORTS = {
+    # godot-cpp's MethodBindVarArgBase calls the class derived from it as it
+    # constructs (method_bind.hpp:201, 209), which the engine's own does
+    # through a static function (core/object/method_bind.h:213-214; ed1daf0).
+    "UndefinedBehaviorSanitizer: dynamic-type-mismatch thirdparty/godot-cpp/include/godot_cpp/core/method_bind.hpp:209:51",
+    # The engine's, with no frame of this library. Every run, as the
+    # project's settings load and the boot logo decodes.
     "UndefinedBehaviorSanitizer: invalid-null-argument core/string/ustring.cpp:227:14",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change drivers/png/image_loader_png.cpp:59:51",
     # The editor's, as it starts.
@@ -279,7 +284,7 @@ class Running:
             ctypes.windll.kernel32.CloseHandle(self.job)
         text = self.output.decode("utf-8", "replace")
         for report in SANITIZER_REPORT.finditer(text):
-            if report[1].strip() not in ENGINE_REPORTS:
+            if report[1].strip() not in UPSTREAM_REPORTS:
                 before = "\n".join(text[: report.start()].splitlines()[-10:])
                 sanitizer_reports.setdefault(report[1].strip(), f"godot {' '.join(map(str, self.process.args[1:]))}\n...\n{before}\n{report[0]}")
         if self.over_memory:
