@@ -1309,16 +1309,25 @@ class Execution {
 		return fail_freed(p_fn, p_line, "self was freed, or lost its script, while this method ran.", context.storage->owner_id);
 	}
 
+	// A function value whose object was freed or, when `p_freed` is false,
+	// that cannot be called; in the editor its object may have become a
+	// placeholder since it was made, as a save makes one (spec §12.6).
+	PETRICHOR_NOINLINE bool fail_value_gone(const Callable &p_function, bool p_freed, const bytecode::Function &p_fn, int p_line) {
+		String why;
+		bool exported = false;
+		if (placeholder_of(gdextension_interface::object_get_instance_from_id(uint64_t(p_function.get_object_id())), StringName(), why, exported)) {
+			return fail(p_fn, p_line, vformat("The function value cannot be called: %s.", why));
+		}
+		return p_freed ? fail_freed(p_fn, p_line, "The function value's object was freed.", p_function.get_object_id()) : fail_cstr(p_fn, p_line, "The function value cannot be called.");
+	}
+
 	// A function value that `p_method`() could not call with `p_count`
 	// arguments, by the engine's error (spec §3.8, §3.11).
 	PETRICHOR_NOINLINE bool fail_uncalled(const Callable &p_function, const GDExtensionCallError &p_error, const char *p_method, int p_count, const bytecode::Function &p_fn, int p_line) {
-		if (p_error.error == GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL) {
-			return fail_freed(p_fn, p_line, "The function value's object was freed.", p_function.get_object_id());
-		}
 		if (p_error.error == GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS || p_error.error == GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS) {
 			return fail(p_fn, p_line, vformat("%s() passes %d argument(s), but the function takes %d.", p_method, p_count, p_error.expected));
 		}
-		return fail_cstr(p_fn, p_line, "The function value cannot be called.");
+		return fail_value_gone(p_function, p_error.error == GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL, p_fn, p_line);
 	}
 
 	PETRICHOR_NOINLINE bool fail_helper(const bytecode::Function &p_fn, int p_line) {
@@ -2549,7 +2558,7 @@ class Execution {
 		const uint32_t dst = p_op[2];
 		const uint32_t argc = p_op[4];
 		if (target_freed(*reinterpret_cast<const Callable *>(p_frame + p_op[3]))) {
-			return fail_freed(p_fn, p_line, "The function value's object was freed.", reinterpret_cast<const Callable *>(p_frame + p_op[3])->get_object_id());
+			return fail_value_gone(*reinterpret_cast<const Callable *>(p_frame + p_op[3]), true, p_fn, p_line);
 		}
 		Variant callable = *reinterpret_cast<const Callable *>(p_frame + p_op[3]);
 		Arguments args(image.types, p_frame, p_op + 5, argc, nullptr);
@@ -2871,7 +2880,7 @@ class Execution {
 			}
 		}
 		if (!utility && image.builtin_calls[target].runs_callable && target_freed(*reinterpret_cast<const Callable *>(p_frame + p_op[3]))) {
-			return fail_freed(p_fn, p_line, "The function value's object was freed.", reinterpret_cast<const Callable *>(p_frame + p_op[3])->get_object_id());
+			return fail_value_gone(*reinterpret_cast<const Callable *>(p_frame + p_op[3]), true, p_fn, p_line);
 		}
 		const std::vector<ValueType> &params = utility ? module.utility_calls[target].params : module.builtin_methods[target].params;
 		const ValueType returns = utility ? module.utility_calls[target].return_type : module.builtin_methods[target].return_type;
