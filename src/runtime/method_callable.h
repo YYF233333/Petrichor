@@ -131,9 +131,9 @@ void call_static(const godot::StringName &p_class, const godot::StringName &p_me
 godot::Variant held_script(const ClassImage &p_image);
 
 // The class of a function value of this language made before a save in the
-// editor changed more than the class's function bodies: calling it is a
-// program error (spec §12.6). Null for another Callable.
-const ClassImage *made_before_save(const godot::Callable &p_function);
+// editor changed more than the class's function bodies, whose call is a
+// program error (spec §12.6): its path; empty for another Callable.
+godot::String made_before_save(const godot::Callable &p_function);
 
 // A static function as a value (spec §3.11): of a class of this language,
 // found by name on its current image at each call (§12.4), or of an engine
@@ -146,7 +146,7 @@ class StaticCallable : public godot::CallableCustom {
 	bool of_engine;
 	bool constructs;
 	godot::Variant script; // held_script(), for one of this language.
-	std::shared_ptr<const ClassImage> made; // The class's image as the value was made.
+	std::shared_ptr<const std::atomic<bool>> retired; // Of the class's image as the value was made.
 
 	static bool compare_equal(const godot::CallableCustom *p_a, const godot::CallableCustom *p_b);
 	static bool compare_less(const godot::CallableCustom *p_a, const godot::CallableCustom *p_b);
@@ -163,7 +163,7 @@ public:
 	int get_argument_count(bool &r_is_valid) const override;
 	void call(const godot::Variant **p_arguments, int p_argcount, godot::Variant &r_return_value, GDExtensionCallError &r_call_error) const override;
 
-	const std::shared_ptr<const ClassImage> &get_made() const { return made; }
+	const godot::String &get_owner() const { return owner; }
 	// The static function of this language it calls, on the class's current
 	// image, and its index there; false for one of the engine, or for new.
 	bool resolve(std::shared_ptr<const ClassImage> &r_image, int &r_function) const;

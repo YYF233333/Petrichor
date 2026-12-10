@@ -188,8 +188,9 @@ public:
 	std::shared_ptr<const ClassImage> self() const;
 	// Set in the editor once a save changed more than function bodies, on
 	// the images of the file before it (retire()): the function values they
-	// made are program errors when called (spec §12.6).
-	mutable std::atomic<bool> retired{ false };
+	// made are program errors when called (spec §12.6). Shared, so that a
+	// value that only names the class holds the flag and not the image.
+	const std::shared_ptr<std::atomic<bool>> retired = std::make_shared<std::atomic<bool>>(false);
 	void retire() const;
 
 	// Names of other classes linked once (architecture §2.2). A member, a

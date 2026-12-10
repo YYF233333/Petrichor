@@ -609,7 +609,7 @@ std::shared_ptr<const ClassImage> ClassImage::self() const {
 }
 
 void ClassImage::retire() const {
-	retired.store(true, std::memory_order_relaxed);
+	retired->store(true, std::memory_order_relaxed);
 	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
 		inner->retire();
 	}

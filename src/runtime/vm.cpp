@@ -1296,8 +1296,8 @@ class Execution {
 		if (placeholder_of(gdextension_interface::object_get_instance_from_id(uint64_t(p_function.get_object_id())), StringName(), why, exported)) {
 			return fail(p_fn, p_line, vformat("The function value cannot be called: %s.", why));
 		}
-		if (const ClassImage *made = made_before_save(p_function)) {
-			return fail(p_fn, p_line, vformat("The function value cannot be called: %s changed more than function bodies since it was made.", made->path));
+		if (const String made = made_before_save(p_function); !made.is_empty()) {
+			return fail(p_fn, p_line, vformat("The function value cannot be called: %s changed more than function bodies since it was made.", made));
 		}
 		return p_freed ? fail_freed(p_fn, p_line, "The function value's object was freed.", p_function.get_object_id()) : fail_cstr(p_fn, p_line, "The function value cannot be called.");
 	}

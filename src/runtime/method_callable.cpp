@@ -269,29 +269,33 @@ StaticCallable::StaticCallable(const String &p_owner, const StringName &p_method
 	const std::shared_ptr<const ClassImage> image = of_engine ? nullptr : script_image(owner);
 	if (image) {
 		script = held_script(*image);
-		made = held(image);
+		retired = image->retired;
 	}
 }
 
-const ClassImage *made_before_save(const Callable &p_function) {
+String made_before_save(const Callable &p_function) {
 	const auto *custom = static_cast<const CallableCustomBase *>(gdextension_interface::callable_custom_get_userdata(p_function._native_ptr(), gdextension_interface::token));
 	if (!custom) {
-		return nullptr;
+		return String();
 	}
 	const std::type_info &kind = typeid(*custom);
-	const ClassImage *made = nullptr;
 	if (kind == typeid(LambdaCallable)) {
-		made = static_cast<const LambdaCallable *>(custom)->get_image().get();
-	} else if (kind == typeid(StaticCallable)) {
-		made = static_cast<const StaticCallable *>(custom)->get_made().get();
-	} else if (kind == typeid(StructMethodCallable)) {
-		made = static_cast<const StructMethodCallable *>(custom)->get_image().get();
+		const ClassImage &made = *static_cast<const LambdaCallable *>(custom)->get_image();
+		return made.retired->load(std::memory_order_relaxed) ? String(made.path) : String();
 	}
-	return made && made->retired.load(std::memory_order_relaxed) ? made : nullptr;
+	if (kind == typeid(StaticCallable)) {
+		const StaticCallable &value = *static_cast<const StaticCallable *>(custom);
+		return value.is_valid() ? String() : value.get_owner();
+	}
+	if (kind == typeid(StructMethodCallable)) {
+		const StructMethodCallable &value = *static_cast<const StructMethodCallable *>(custom);
+		return value.is_valid() ? String() : String(value.get_image()->path);
+	}
+	return String();
 }
 
 bool StaticCallable::is_valid() const {
-	return !made || !made->retired.load(std::memory_order_relaxed);
+	return !retired || !retired->load(std::memory_order_relaxed);
 }
 
 ObjectID StaticCallable::get_object() const {
@@ -379,7 +383,7 @@ StructMethodCallable::StructMethodCallable(const std::shared_ptr<const ClassImag
 }
 
 bool StructMethodCallable::is_valid() const {
-	return !image->retired.load(std::memory_order_relaxed);
+	return !image->retired->load(std::memory_order_relaxed);
 }
 
 ObjectID StructMethodCallable::get_object() const {
@@ -457,7 +461,7 @@ String LambdaCallable::get_as_text() const {
 }
 
 bool LambdaCallable::is_valid() const {
-	return (!context.storage || (!context.storage->freed && alive(owner))) && !image->retired.load(std::memory_order_relaxed);
+	return (!context.storage || (!context.storage->freed && alive(owner))) && !image->retired->load(std::memory_order_relaxed);
 }
 
 int LambdaCallable::get_argument_count(bool &r_is_valid) const {
