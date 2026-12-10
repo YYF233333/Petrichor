@@ -1146,8 +1146,10 @@ def run_reverse_group(godot):
         text = {file: (original / file).read_text(encoding="utf-8") for file in candidates}
         # Scripts that the test cannot run converted: by name GDScript finds
         # members without pub, which this language's _get() answers for,
-        # before the test's own code compares the value.
-        kept = {"language/property_hooks.pet", "language/property_hooks_sub.pet"}
+        # before the test's own code compares the value; and GDScript returns
+        # a member after set_script() freed it, which a sanitized engine
+        # reports (modules/gdscript/gdscript_vm.cpp:2805; ed1daf0).
+        kept = {"language/property_hooks.pet", "language/property_hooks_sub.pet", "language/free_check.pet"}
         for attempt in range(8):
             project = Path(tmp) / str(attempt)
             shutil.copytree(original, project)
