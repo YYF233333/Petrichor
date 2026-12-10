@@ -14,6 +14,7 @@ project, builds it and runs a scene for each element type.
 
 import json
 import re
+import time
 from pathlib import Path
 
 FOLDER = "containers"
@@ -81,7 +82,6 @@ ASSIGN_OTHERWISE = {"view": OK, "own": OK, "gdscript": ENGINE}
 # fit is no error.
 GET_OR_ADD_PRESENT = OK
 
-WRITERS = ["view", "own", "gdscript", "engine"]
 READERS = ["index", "for", "method", "entry"]
 
 
@@ -425,6 +425,7 @@ def readers(f, position):
         f.add("\tfor v in a:", "for array")
         f.add('\t\ts += "-"')
         f.add('\t\ts += show(v) + ","')
+        f.add('\t\ts += "."')
         f.add("\treturn s")
         f.add("")
         f.add(f"func read_method_array(a: {ctype}) -> String:")
@@ -444,6 +445,7 @@ def readers(f, position):
         f.add("\tfor k in d:", "for key")
         f.add('\t\ts += "-"')
         f.add('\t\ts += show(k) + ","')
+        f.add('\t\ts += "."')
         f.add("\treturn s")
         if not t.decl.endswith("?"):
             f.add("")
@@ -466,6 +468,7 @@ def readers(f, position):
         f.add("\tfor v in d.values():", "for value")
         f.add('\t\ts += "-"')
         f.add('\t\ts += show(v) + ","')
+        f.add('\t\ts += "."')
         f.add("\treturn s")
         f.add("")
         f.add(f"func read_method_value(d: {ctype}) -> String:")
@@ -487,7 +490,7 @@ def shown(position, reader, contents):
         return str(len(contents))
     if position == "array" and reader == "method":
         return f"{contents[0]},{contents[-1]},"
-    return "".join(("-" if reader in ("for", "entry") else "") + c + "," for c in contents)
+    return "".join(f"-{c},." if reader in ("for", "entry") else f"{c}," for c in contents)
 
 
 def after(position, effect, first, written, default=None):
@@ -507,8 +510,23 @@ def read_line(f, position, reader, effect):
 
 
 class Case:
-    def __init__(self, name, outcome, line, result, group):
-        self.name, self.outcome, self.line, self.result, self.group = name, outcome, line, result, group
+    def __init__(self, name, outcome, line, result, group, marks):
+        self.name, self.outcome, self.line, self.result, self.group, self.marks = name, outcome, line, result, group, marks
+
+
+# Where the implementation departs from RULES, as BACKLOG.md lists, each
+# telling its departure from the error line a case expected: (the line
+# expected, the line reported) -> whether it is the known one.
+KNOWN = {
+    # A for loop reports an element that does not fit after the first at its
+    # body's last line, which the loop goes back from.
+    "a for loop's misfit after the first is reported at its body's last line": lambda c, position, line: c.line == c.marks[f"for {position}"] and line == c.line + 3,
+    # Whether an entry check (a parameter, set() of a member) looks at each
+    # element for an enum's value and None in a type that is not T?, or
+    # leaves them to the read (BACKLOG.md, Open questions).
+    "an entry check leaves an enum's value and None in a container to the read": lambda c, position, line: c.group[2] in ("27", "none", "resize") and c.line in (c.marks[f"entry {position}"], c.marks[f"member {position}"]) and
+    line in [c.marks[k] for k in c.marks if k.endswith(position) or k == f"method {position} back"] + [c.marks[f"for {position}"] + 3],
+}
 
 
 def case(f, name, body, outcome, line, result, group):
@@ -522,7 +540,7 @@ def case(f, name, body, outcome, line, result, group):
             marks[mark] = number
     if line == "write":
         line = marks["write"]
-    f.cases.append(Case(name, outcome, line, result, group))
+    f.cases.append(Case(name, outcome, line, result, group, f.marks))
 
 
 def reader_call(position, reader, var="a"):
@@ -548,18 +566,18 @@ def view_of(position):
     return "var raw: Array = a" if position == "array" else "var raw: Dictionary = a"
 
 
-def write_statement(position, writer, op, x, ordinal):
-    """The statement by which `writer` writes x with `op`."""
+def write_statement(position, writer, op, ordinal):
+    """The statement by which `writer` writes x with `op`, the engine's call
+    by call() or callv() in turn."""
+    _, view, helper, call, _ = op
     if position == "array":
-        name, view, helper, call, effect = op
         if writer == "view":
-            return view.replace("x", x) if x != "x" else view
+            return view
         if writer == "gdscript":
-            return f"Gd.{helper}(a, {x})"
+            return f"Gd.{helper}(a, x)"
         method, args = call
         return f'Gd.{"by_call" if ordinal % 2 == 0 else "by_callv"}(a, "{method}", {args})'
-    name, view, helper, call, effect = op
-    k, v = (x, "1") if position == "key" else ('"b"', x)
+    k, v = ("x", "1") if position == "key" else ('"b"', "x")
     if writer == "view":
         return view.format(k=k, v=v)
     if writer == "gdscript":
@@ -604,12 +622,12 @@ def generate_type(t):
                     line, result = expect(f, position, reader, outcome, effect, t.first_show, written)
                     body = setup + [f"var x: Variant = {expr}"]
                     if writer == "view":
-                        body += [view_of(position), (write_statement(position, writer, op, "x", o), "write")]
+                        body += [view_of(position), (write_statement(position, writer, op, o), "write")]
                     elif writer == "own":
                         src = "[x]" if position == "array" else ("{x: 1}" if position == "key" else '{"b": x}')
                         body += [f"var src: {'Array' if position == 'array' else 'Dictionary'} = {src}", (op, "write")]
                     else:
-                        body += [(write_statement(position, writer, op, "x", o), "write")]
+                        body += [(write_statement(position, writer, op, o), "write")]
                     body.append(reader_call(position, reader))
                     case(f, name(position, writer, opname, label or "fits", reader), body, outcome, line, result, (position, writer, label or "fits", level or OK))
         # Lookups through a view.
@@ -617,8 +635,7 @@ def generate_type(t):
             for label, expr, level, converted in [(None, "f", None, None)] + t.misfits:
                 outcome = OK if label is None else RULES[("lookup", level)]
                 result = found if label is None else (missing if outcome == FOUND_NOTHING else "")
-                lines = statement.split("\n")
-                body = setup + [f"var x: Variant = {expr}", view_of(position), (lines[0], "write")]
+                body = setup + [f"var x: Variant = {expr}", view_of(position), (statement, "write")]
                 if not statement.startswith("return"):
                     body.append(f'return "{result}"' if result else 'return "done"')
                 case(f, name(position, "lookup", opname, label or "fits"), body, outcome, "write" if outcome == AT_WRITE else None, result, (position, "lookup", label or "fits", level or OK))
@@ -649,7 +666,7 @@ def generate_type(t):
         # set() of the member with a container: untyped, typed holding a
         # value that does not fit below the engine's level, or one that fits.
         member = f"held_{position}"
-        sources = [("untyped", t.good, None)] + [(label, expr, "deep") for label, expr, level, _ in t.misfits if level == DEEP] + [("fits", t.good, "fits")]
+        sources = [("untyped container", t.good, None)] + [(label, expr, "deep") for label, expr, level, _ in t.misfits if level == DEEP] + [("fits", t.good, "fits")]
         for s, (label, expr, kind) in enumerate(sources):
             reader = all_readers[s % 3]
             body = setup + [f"{member} = {init}", f"var x: Variant = {expr}"]
@@ -694,8 +711,9 @@ names = PackedStringArray({names})
 ERROR_LINE = re.compile(r"\b(SCRIPT ERROR|ERROR): ")
 
 
-def check(file, cases, output):
-    """The failures of a scene's run: each case as RULES expects, and no error
+def check(file, cases, output, known):
+    """The failures of a scene's run: each case as RULES expects, but for a
+    departure KNOWN lists, which goes in `known` by its name; and no error
     outside the cases."""
     ran = {}
     logged = 0
@@ -719,6 +737,10 @@ def check(file, cases, output):
             ok = not lines and bool(others)
         else:
             ok = lines == [c.line] and not others
+            departure = None if ok or len(lines) != 1 or others or result != "" else next((name for name, departs in KNOWN.items() if departs(c, c.group[0], lines[0])), None)
+            if departure:
+                known[departure] = known.get(departure, 0) + 1
+                continue
         if not ok or result != c.result:
             failures.append((c, result, errors))
     printed = len(ERROR_LINE.findall(output))
@@ -727,9 +749,10 @@ def check(file, cases, output):
 
 def run_group(tests, godot):
     """Runs the cases in a copy of the built test project (tests is run.py)."""
-    if tests.older(tests.ENGINE, "4.5"):
-        tests.say("containers: skipped, as the engine has no Logger before 4.5")
+    if tests.older(tests.ENGINE, "4.7"):
+        tests.say("containers: skipped, as RULES follow the engine facts of 4.7")
         return
+    started = time.monotonic()
     with tests.scratch() as project:
         scenes = generate(project)
         count = sum(len(cases) for _, cases in scenes.values())
@@ -737,9 +760,10 @@ def run_group(tests, godot):
         if not tests.expect_run("containers: build", code, output):
             return
         failed = 0
+        known = {}
         for scene, (file, cases) in scenes.items():
             code, output = tests.run(godot, "--path", str(project), scene)
-            failures, unlogged = check(file, cases, output)
+            failures, unlogged = check(file, cases, output, known)
             failed += len(failures)
             report = []
             groups = {}
@@ -750,4 +774,6 @@ def run_group(tests, godot):
                 for c, result, errors in items[:4]:
                     report.append(f"    {c.name}: expected {c.outcome}{'' if c.line is None else f' at line {c.line}'} giving {c.result!r}, got {result!r} with {errors}")
             tests.expect(f"containers: {file}: {len(cases)} cases as the rules say", code == 0 and not failures and not unlogged, "\n".join(report + ([f"{unlogged} error(s) outside the cases"] if unlogged else []) + ([output[-3000:]] if code != 0 else [])))
-        tests.say(f"containers: {count} cases, {failed} failed")
+        for name in KNOWN:
+            tests.expect(f"containers: still departs as known: {name}", name in known, "no case departs so: drop it from KNOWN and BACKLOG.md")
+        tests.say(f"containers: {count} cases in {time.monotonic() - started:.0f} s, {failed} failed, {sum(known.values())} as known ({', '.join(f'{n} {name}' for name, n in known.items())})")

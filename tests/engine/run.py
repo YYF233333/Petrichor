@@ -21,7 +21,8 @@ Usage:
                                      n-th function entered first reloading its
                                      file; they print what they did without)
 
-Checks the game run, the editor side (placeholders, saving), the language, the
+Checks the game run, the editor side (placeholders, saving), the language with
+generated cases of typed containers that others write into (containers.py), the
 debugger, hot reload, an exported pack run in a directory without sources with
 each library of export templates, the language server, the language tests
 converted back to GDScript, and the FPS starter kit, Ring's breakout and
@@ -940,6 +941,10 @@ def main():
             "1 × Node, made at res://language/leak_check.pet:8 in _ready()",
         ], ["2 resources still in use at exit (run with --verbose for details)."])
         run_stale_bytecode(godot)
+        # The generated cases of typed containers, which reloads do not change.
+        if not reload_every:
+            import containers
+            containers.run_group(sys.modules[__name__], godot)
 
     if wanted("debugger"):
         run_debugger_groups(godot, reload_every)
