@@ -2,7 +2,7 @@
 
 **v0.3 draft**
 
-<!-- Generated from language-spec.zh.md, git blob 01ccb650bdf886c813448f4ee257843797aca3b4. Do not edit by hand; see tools/spec_translation.md. -->
+<!-- Generated from language-spec.zh.md, git blob 454410601c4098c190d429ccdddcaf6e619992da. Do not edit by hand; see tools/spec_translation.md. -->
 
 Petrichor is a fully statically typed scripting language for Godot 4, shipped as a GDExtension that replaces GDScript in project code while coexisting with GDScript plugins. This draft specifies the language rules, though the [implementation](architecture.md) does not yet cover all of them; see the [design notes](design-notes.md) for trade-offs and corpus evidence, and the [engine facts](engine-facts.md) for the checked engine baseline. This English edition is generated from the [Chinese edition](language-spec.zh.md), which prevails where the two differ; the linked documents are in Chinese only.
 
@@ -956,7 +956,7 @@ Numbers, strings, core value types, containers, `Callable`, `Signal` and `Varian
   - A function value converted to `Callable` or `Variant` has its parameters and return value checked as for a pub function.
   - The quick fix adds `.flatten()` for `T??`, and `.unwrap_or(null)` for `Variant?`.
 - Through script reflection, GDScript statically checks a global class's instance members (properties, methods, signals) and positional arguments to `Player.new(...)`. When `_init` lacks `pub`, calling `new` with arguments from GDScript is a compile error, and calling `new` without arguments reports an error at run time. Named arguments for members that must be assigned work only in this language; see "Cross-language calls and messages" for other class-level access.
-- **Entry check**: a value that enters this language is validated against the declared type. It enters from the engine, GDScript, C# or the remote inspector. The routes of entry include parameters, members written by `set`, signal arguments, `await` results and decoding. A failed validation is a program error.
+- **Entry check**: a value that enters this language is validated against the declared type. A container is validated element by element, including the types of inner containers, the values of enums, interfaces and `None` in elements that are not `T?`. A value enters from the engine, GDScript, C# or the remote inspector. The routes of entry include parameters, members written by `set`, signal arguments, `await` results and decoding. A failed validation is a program error.
 
 ### 10.2 Nullability of objects in engine APIs
 
