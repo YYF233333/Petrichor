@@ -133,11 +133,20 @@ UPSTREAM_REPORTS = {
     # constructs (method_bind.hpp:201, 209), which the engine's own does
     # through a static function (core/object/method_bind.h:213-214; ed1daf0).
     "UndefinedBehaviorSanitizer: dynamic-type-mismatch thirdparty/godot-cpp/include/godot_cpp/core/method_bind.hpp:209:51",
-    # The engine's, with no frame of this library. Every run, as the
-    # project's settings load and the boot logo decodes.
+    # The engine's lookup of an object's script instance takes any instance
+    # for an extension's (core/extension/gdextension_interface.cpp:1589),
+    # as the library asks of objects with GDScript.
+    "UndefinedBehaviorSanitizer: dynamic-type-mismatch core/extension/gdextension_interface.cpp:1594:62",
+    # The engine converts any finite float to int64_t as it prints it, as
+    # print() in either language does with one beyond int64_t's range.
+    "UndefinedBehaviorSanitizer: float-cast-overflow core/string/ustring.cpp:1578:32",
+    # Godot issue #111048, which import_project() tells.
+    "UndefinedBehaviorSanitizer: null-pointer-use editor/doc/editor_help.cpp:3084:7",
+    "UndefinedBehaviorSanitizer: null-pointer-use editor/doc/doc_tools.cpp:422:16",
+    # The engine's, with no frame of this library: as it starts, in the
+    # editor, in GDScript, and in the games' audio, physics and drawing.
     "UndefinedBehaviorSanitizer: invalid-null-argument core/string/ustring.cpp:227:14",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change drivers/png/image_loader_png.cpp:59:51",
-    # The editor's, as it starts.
     "UndefinedBehaviorSanitizer: invalid-enum-load editor/docks/editor_dock_manager.cpp:373:45",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/docks/editor_dock_manager.cpp:373:37",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/2d/audio_stream_player_2d.h:58:28",
@@ -151,6 +160,36 @@ UPSTREAM_REPORTS = {
     "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:453:32",
     "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:453:46",
     "UndefinedBehaviorSanitizer: float-divide-by-zero scene/resources/style_box_flat.cpp:442:35",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:485:97",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:486:97",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:1985:46",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:1985:18",
+    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:809:8",
+    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:816:52",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:156",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:23",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:176:28",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1389:62",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1426:62",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/audio/audio_stream.h:137:37",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/audio/audio_stream.cpp:229:27",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/freetype/src/raster/ftraster.c:2032:19",
+    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:715:39",
+    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:733:45",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/animation/animation_player.cpp:302:15",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/libwebp/sharpyuv/sharpyuv.c:317:30",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:19",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:33",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:47",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:255:19",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:255:33",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/3d/sprite_3d.cpp:218:12",
+    "UndefinedBehaviorSanitizer: invalid-enum-load servers/rendering/shader_language.cpp:4299:9",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/rendering/shader_language.cpp:4299:9",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/packed_scene.cpp:1321:25",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/script/script_editor_base.h:51:33",
+    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2735:54",
+    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2151:12",
 }
 
 
@@ -287,6 +326,9 @@ class Running:
             if report[1].strip() not in UPSTREAM_REPORTS:
                 before = "\n".join(text[: report.start()].splitlines()[-10:])
                 sanitizer_reports.setdefault(report[1].strip(), f"godot {' '.join(map(str, self.process.args[1:]))}\n...\n{before}\n{report[0]}")
+        # The checks read the output without them: a report's addresses
+        # differ from run to run.
+        text = SANITIZER_REPORT.sub("", text)
         if self.over_memory:
             return -1, text + f"\n(stopped: Godot held more than {MEMORY_LIMIT >> 30} GB)"
         return (-1, text + "\n(timed out)") if self.timed_out else (code, text)
