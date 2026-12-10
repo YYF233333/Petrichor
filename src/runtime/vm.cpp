@@ -1246,41 +1246,19 @@ class Execution {
 	// A coroutine that the next instruction, an AWAIT_TASK, awaits returned at
 	// once, with its result where the await puts it (call_function()).
 	bool returned_at_once = false;
-	// The @export member of a placeholder in the editor that the place of the
-	// instruction running names (outside_frame()), which has no slot: read
-	// through the engine and checked as declared, and written back when the
-	// instruction changed it (GiveBack), as GET_MEMBER_OF, a change and
-	// SET_MEMBER_OF would (spec §12.6). Code the instruction runs may borrow
-	// another, which `serial` tells apart.
+	// An instruction's place of another object's member that names an @export
+	// member of a placeholder in the editor, which has no slot (spec §12.6):
+	// outside_frame() found it, without an error, and the instruction runs
+	// again on it once borrowed (on_placeholder()). Only paths that failed to
+	// find a slot look at these.
+	uint32_t placeholder_place = NO_SLOT;
 	struct Borrowed {
 		ValueBuffer value;
-		uint32_t property;
-		uint32_t object;
-		Borrowed(const TypeImage &p_type, uint32_t p_property, uint32_t p_object) :
-				value(p_type), property(p_property), object(p_object) {}
+		uint32_t place;
+		Borrowed(const TypeImage &p_type, uint32_t p_place) :
+				value(p_type), place(p_place) {}
 	};
-	std::optional<Borrowed> borrowed;
-	uint64_t borrowed_serial = 0;
-
-	// Writes back, as the instruction that changes its place ends, the member
-	// that place borrowed.
-	class GiveBack {
-		Execution &execution;
-		uint8_t *const frame;
-		const uint64_t serial;
-
-	public:
-		// After the place operand `p_place` is found.
-		GiveBack(Execution &p_execution, uint32_t p_place, uint8_t *p_frame, bool p_changes = true) :
-				execution(p_execution), frame(p_frame), serial(p_changes && bytecode::place_space(p_place) == bytecode::Space::Other && p_execution.borrowed ? p_execution.borrowed_serial : 0) {}
-		~GiveBack() {
-			if (serial && execution.borrowed && execution.borrowed_serial == serial) {
-				execution.give_back(frame);
-			}
-		}
-		GiveBack(const GiveBack &) = delete;
-		GiveBack &operator=(const GiveBack &) = delete;
-	};
+	Borrowed *lent = nullptr;
 
 	Variant &self() {
 		if (!has_self) {
@@ -1468,12 +1446,9 @@ class Execution {
 			const bytecode::OtherMember &other = p_fn.other_members[offset];
 			InstanceStorage *storage = nullptr;
 			uint32_t member = 0;
-			borrowed.reset();
 			uint8_t *slot = member_slot(other.property, other.object, p_frame, true, p_fn, p_line, storage, member, true);
 			if (!slot && member == PLACEHOLDER_EXPORT) {
-				borrowed.emplace(image.types[image.module.properties[other.property].type], other.property, other.object);
-				borrowed_serial++;
-				slot = placeholder_member(other.property, other.object, p_frame, borrowed->value.data, true, p_fn, p_line) ? borrowed->value.data : nullptr;
+				return lent_slot(p_place, other.field);
 			}
 			return slot ? slot + other.field : nullptr;
 		}
@@ -1841,15 +1816,51 @@ class Execution {
 		return !mismatch.is_empty() && fail(p_fn, p_line, vformat("\"%s\" of the placeholder in the editor: %s.", name, mismatch));
 	}
 
-	// The borrowed member, where it was read, unless code freed its object.
-	void give_back(uint8_t *p_frame) {
-		const Borrowed &taken = *borrowed;
-		if (is_live_object(p_frame + taken.object)) {
-			ObjectView view(p_frame + taken.object);
-			Object *object = view.get();
-			object->set(image.properties[taken.property], to_variant(image.types[image.module.properties[taken.property].type], taken.value.data));
+	// Where a place of another object's member that names a placeholder's
+	// @export member is: in the member borrowed for the instruction running
+	// again (on_placeholder()); otherwise nowhere yet, and the place is noted.
+	PETRICHOR_NOINLINE uint8_t *lent_slot(uint32_t p_place, uint32_t p_field) {
+		if (lent && lent->place == p_place) {
+			return lent->value.data + p_field;
 		}
-		borrowed.reset();
+		placeholder_place = p_place;
+		return nullptr;
+	}
+
+	// After an instruction found no place for `p_place`: when the place named
+	// a placeholder's @export member, runs the instruction again (`p_again`)
+	// on the member borrowed, read as GET_MEMBER_OF reads it and, when the
+	// instruction changes it, written back as SET_MEMBER_OF writes it (spec
+	// §12.6). Otherwise finding the place reported its error.
+	template <typename Again>
+	PETRICHOR_NOINLINE bool on_placeholder(uint32_t p_place, uint8_t *p_frame, bool p_changes, const bytecode::Function &p_fn, int p_line, const Again &p_again) {
+		if (std::exchange(placeholder_place, NO_SLOT) != p_place) {
+			return false;
+		}
+		const bytecode::OtherMember &other = p_fn.other_members[bytecode::place_offset(p_place)];
+		Borrowed mine(image.types[image.module.properties[other.property].type], p_place);
+		if (!placeholder_member(other.property, other.object, p_frame, mine.value.data, true, p_fn, p_line)) {
+			return false;
+		}
+		Borrowed *outer = std::exchange(lent, &mine);
+		const bool ran = p_again();
+		lent = outer;
+		return ran && (!p_changes || placeholder_member(other.property, other.object, p_frame, mine.value.data, false, p_fn, p_line));
+	}
+
+	// GET_FIELD or SET_FIELD whose place found no slot.
+	PETRICHOR_NOINLINE bool op_field_on_placeholder(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
+		const bool sets = Op(p_op[0]) == Op::SET_FIELD;
+		const uint32_t place = sets ? p_op[2] : p_op[3];
+		return on_placeholder(place, p_frame, sets, p_fn, p_line, [&] {
+			uint8_t *base = outside_frame(place, p_frame, p_fn, p_line);
+			if (base && sets) {
+				image.setters[p_op[1]](base, p_frame + p_op[3]);
+			} else if (base) {
+				image.getters[p_op[1]](base, p_frame + p_op[2]);
+			}
+			return base != nullptr;
+		});
 	}
 
 	PETRICHOR_NOINLINE bool op_get_member_of(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
@@ -2170,7 +2181,7 @@ class Execution {
 		std::optional<Held> held;
 		const uint8_t *container = place(p_op[4], p_frame, base.storage, element.holds_references, held, p_fn, p_line);
 		if (!container) {
-			return false;
+			return on_placeholder(p_op[4], p_frame, false, p_fn, p_line, [&] { return op_get_index(p_op, p_frame, p_fn, p_line); });
 		}
 		// dst may hold the container, as a struct holds its field: it is read
 		// until dst is written.
@@ -2219,7 +2230,7 @@ class Execution {
 		std::optional<Held> held;
 		const uint8_t *container = place(p_op[4], p_frame, image.types[p_op[1]].storage, element.holds_references, held, p_fn, p_line);
 		if (!container) {
-			return false;
+			return on_placeholder(p_op[4], p_frame, false, p_fn, p_line, [&] { return op_iterate(p_op, p_frame, r_pc, p_fn, p_line); });
 		}
 		const int64_t counter = ++*reinterpret_cast<int64_t *>(p_frame + p_op[5]);
 		switch (read_element(image.types[p_op[1]], element, container, counter, p_frame + p_op[3], false)) {
@@ -2235,17 +2246,6 @@ class Execution {
 		return fail(p_fn, p_line, misfit_error(element, container, counter));
 	}
 
-	// SET_FIELD of a place outside the frame and a live self.
-	PETRICHOR_NOINLINE bool op_set_field_outside(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
-		uint8_t *base = outside_frame(p_op[2], p_frame, p_fn, p_line);
-		if (!base) {
-			return false;
-		}
-		const GiveBack back(*this, p_op[2], p_frame);
-		image.setters[p_op[1]](base, p_frame + p_op[3]);
-		return true;
-	}
-
 	PETRICHOR_NOINLINE bool op_set_index(const uint32_t *p_op, uint8_t *p_frame, const bytecode::Function &p_fn, int p_line) {
 		const TypeImage &base = image.types[p_op[1]];
 		// An element written over may be the last reference to an object.
@@ -2253,9 +2253,8 @@ class Execution {
 		std::optional<Held> held;
 		uint8_t *container = place(p_op[2], p_frame, base.storage, drops, held, p_fn, p_line);
 		if (!container) {
-			return false;
+			return on_placeholder(p_op[2], p_frame, true, p_fn, p_line, [&] { return op_set_index(p_op, p_frame, p_fn, p_line); });
 		}
-		const GiveBack back(*this, p_op[2], p_frame);
 		const uint8_t *index = p_frame + p_op[3];
 		const uint8_t *src = p_frame + p_op[4];
 		if (is_read_only(base.storage, container)) {
@@ -2850,9 +2849,8 @@ class Execution {
 		std::optional<Held> held;
 		uint8_t *base = p_op[3] == NO_SLOT ? nullptr : place(p_op[3], p_frame, method.base, !image.builtin_calls[p_op[1]].quiet, held, p_fn, p_line);
 		if (p_op[3] != NO_SLOT && !base) {
-			return false;
+			return on_placeholder(p_op[3], p_frame, !method.is_const, p_fn, p_line, [&] { return op_call_plain(p_op, p_frame, p_fn, p_line); });
 		}
-		const GiveBack back(*this, p_op[3], p_frame, base && !method.is_const);
 		if (!method.is_const && base && is_read_only(method.base, base)) {
 			return fail(p_fn, p_line, read_only_error(method.base));
 		}
@@ -2894,9 +2892,8 @@ class Execution {
 		std::optional<Held> held;
 		uint8_t *base = p_op[3] == NO_SLOT ? nullptr : place(p_op[3], p_frame, module.builtin_methods[target].base, true, held, p_fn, p_line);
 		if (p_op[3] != NO_SLOT && !base) {
-			return false;
+			return on_placeholder(p_op[3], p_frame, !module.builtin_methods[target].is_const, p_fn, p_line, [&] { return op_call_builtin(p_op, p_frame, p_fn, p_line); });
 		}
-		const GiveBack back(*this, p_op[3], p_frame, base && !utility && !module.builtin_methods[target].is_const);
 		ClassImage::KeyRole keys = ClassImage::KeyRole::None;
 		ClassImage::Replaced replaced = ClassImage::Replaced::None;
 		std::optional<Variant> inserted; // A Variant is made by a call into the engine.
@@ -3418,13 +3415,14 @@ public:
 	if (freed.load(std::memory_order_relaxed)) { \
 		return fail_self_freed(fn, record.line); \
 	}
-// The place a place operand names (opcodes.h): a slot, a member of a self
-// that is alive, or one outside_frame() finds, whose program error ends the
-// call.
-#define PLACE(m_name, m_operand) \
+// The place a place operand of GET_FIELD or SET_FIELD names (opcodes.h): a
+// slot, a member of a self that is alive, or one outside_frame() finds, whose
+// program error ends the call; a placeholder's @export member, which has
+// none, runs the instruction apart.
+#define PLACE(m_name, m_operand, m_op) \
 	uint8_t *const m_name = bytecode::place_space(m_operand) == bytecode::Space::Frame ? frame + (m_operand) : (bytecode::place_space(m_operand) == bytecode::Space::Self && !freed.load(std::memory_order_relaxed) ? members + bytecode::place_offset(m_operand) : outside_frame(m_operand, frame, fn, record.line)); \
 	if (!m_name) { \
-		return false; \
+		NEXT_IF(m_op, op_field_on_placeholder(code + pc, frame, fn, record.line)); \
 	}
 // On to the instruction after this one, of a fixed size: a constant per case.
 #define NEXT(m_op) \
@@ -3652,16 +3650,12 @@ public:
 				case Op::DIVIDE_VECTOR:
 					NEXT_IF(DIVIDE_VECTOR, op_divide_vector(code + pc, frame, fn, record.line));
 				case Op::GET_FIELD: {
-					PLACE(base, code[pc + 3]);
+					PLACE(base, code[pc + 3], GET_FIELD);
 					image.getters[code[pc + 1]](base, frame + code[pc + 2]);
 					NEXT(GET_FIELD);
 				}
 				case Op::SET_FIELD: {
-					const uint32_t at = code[pc + 2];
-					uint8_t *const base = bytecode::place_space(at) == bytecode::Space::Frame ? frame + at : (bytecode::place_space(at) == bytecode::Space::Self && !freed.load(std::memory_order_relaxed) ? members + bytecode::place_offset(at) : nullptr);
-					if (!base) {
-						NEXT_IF(SET_FIELD, op_set_field_outside(code + pc, frame, fn, record.line));
-					}
+					PLACE(base, code[pc + 2], SET_FIELD);
 					image.setters[code[pc + 1]](base, frame + code[pc + 3]);
 					NEXT(SET_FIELD);
 				}
