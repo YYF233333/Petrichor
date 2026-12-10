@@ -10,6 +10,10 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/editor/script_compiler.h"
 #include "compiler/parser.h"
+
+#include <godot_cpp/classes/display_server.hpp>
+#include <godot_cpp/classes/editor_interface.hpp>
+#include <godot_cpp/classes/editor_toaster.hpp>
 #endif
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
@@ -540,9 +544,17 @@ void PetScript::retire(const std::vector<PetInstance *> &p_instances) {
 			}
 		}
 	}
-	if (!p_instances.empty()) {
-		UtilityFunctions::push_warning(vformat("%s changed more than function bodies, so %d of its objects in the editor stopped running it.%s", get_script_path(), int64_t(p_instances.size()), scenes.is_empty() ? String() : " Reopen these scenes to run the new version: " + String(", ").join(scenes)));
+	if (p_instances.empty()) {
+		return;
 	}
+	const String message = vformat("%s changed more than function bodies, so %d of its objects in the editor stopped running it.%s", get_script_path(), int64_t(p_instances.size()), scenes.is_empty() ? String() : " Reopen these scenes to run the new version: " + String(", ").join(scenes));
+	UtilityFunctions::push_warning(message);
+#ifdef TOOLS_ENABLED
+	// Headless, the output alone.
+	if (DisplayServer::get_singleton()->get_name() != "headless") {
+		EditorInterface::get_singleton()->get_editor_toaster()->push_toast(message, EditorToaster::SEVERITY_WARNING);
+	}
+#endif
 }
 
 namespace {
