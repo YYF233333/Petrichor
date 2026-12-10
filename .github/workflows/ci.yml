@@ -310,16 +310,18 @@ jobs:
           - platform: macos
             godot: 4.8-rc3
             zip: macos.arm64.zip
-          # The x86_64 half of the libraries, which Rosetta runs.
+          # The x86_64 half of the libraries, which Rosetta runs. Its runners
+          # vary threefold in speed: the editor checks took 96 to 301 s.
           - platform: macos x86_64
             godot: 4.8-rc3
             os: macos-15
             libraries: macos
             zip: macos.x86_64.zip
             binary: Godot.app/Contents/MacOS/Godot
+            timeout: "900"
     env:
       PETRICHOR_PREBUILT: "1"
-      PETRICHOR_TEST_TIMEOUT: "300"
+      PETRICHOR_TEST_TIMEOUT: ${{ matrix.timeout || '300' }}
       # The games' forward migration counts the same on every platform and
       # engine; held in one job, it stays off the path the run waits for.
       PETRICHOR_MIGRATION_BUDGET: ${{ matrix.budgets && '1' || '0' }}
