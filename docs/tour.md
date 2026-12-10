@@ -67,6 +67,7 @@ The check `t != None` also tells whether the object has been freed: a freed obje
 
 `$Path` takes its type from the scene the script is attached to, so `camera` below is a `Camera3D` without an annotation. A path that no scene has is a compile error. A node that only some scenes have is read with `get_node_or_null`, which gives a `T?`.
 
+<!-- On the scene of tests/acceptance/tour. -->
 ```gdscript
 extends Node3D
 

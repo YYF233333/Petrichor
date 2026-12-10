@@ -67,6 +67,7 @@ func must_aim():
 
 `$Path` 的类型取自脚本所挂的场景，所以下面的 `camera` 不用标注就是 `Camera3D`。哪个场景都没有的路径是编译错误。只有部分场景才有的节点用 `get_node_or_null` 读，得到的是 `T?`。
 
+<!-- On the scene of tests/acceptance/tour. -->
 ```gdscript
 extends Node3D
 
