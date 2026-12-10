@@ -18,6 +18,8 @@
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 
+#include <algorithm>
+
 using namespace godot;
 
 namespace petrichor {

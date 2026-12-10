@@ -130,6 +130,88 @@ PROMPT = b"debug> "
 GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
 # What the library prints at exit under PETRICHOR_RELOAD_EVERY.
 RELOADS = re.compile(r"^PETRICHOR_RELOAD_EVERY: (\d+) reloads\s*$", re.M)
+# An error that AddressSanitizer or UndefinedBehaviorSanitizer reports in a
+# sanitized engine or library, up to the summary that ends it. Each fails the
+# tests once, whichever run printed it (architecture §3).
+SANITIZER_REPORT = re.compile(r"(?:==\d+==ERROR: \w+Sanitizer|\S+:\d+:\d+: runtime error: )(?s:.*?)SUMMARY: (\w+Sanitizer: [^\n]*)")
+sanitizer_reports = {}
+# The engine's own reports that its suppressions
+# (misc/error_suppressions/ubsan.txt) leave, and godot-cpp's, by their
+# summaries, which say where in Godot 4.7.2's source or godot-cpp's each is.
+UPSTREAM_REPORTS = {
+    # godot-cpp's MethodBindVarArgBase calls the class derived from it as it
+    # constructs (method_bind.hpp:201, 209), which the engine's own does
+    # through a static function (core/object/method_bind.h:213-214; ed1daf0).
+    "UndefinedBehaviorSanitizer: dynamic-type-mismatch thirdparty/godot-cpp/include/godot_cpp/core/method_bind.hpp:209:51",
+    # The engine's lookup of an object's script instance takes any instance
+    # for an extension's (core/extension/gdextension_interface.cpp:1589),
+    # as the library asks of objects with GDScript.
+    "UndefinedBehaviorSanitizer: dynamic-type-mismatch core/extension/gdextension_interface.cpp:1594:62",
+    # The engine converts any finite float to int64_t as it prints it, as
+    # print() in either language does with one beyond int64_t's range.
+    "UndefinedBehaviorSanitizer: float-cast-overflow core/string/ustring.cpp:1578:32",
+    # Godot issue #111048, which import_project() tells.
+    "UndefinedBehaviorSanitizer: null-pointer-use editor/doc/editor_help.cpp:3084:7",
+    "UndefinedBehaviorSanitizer: null-pointer-use editor/doc/doc_tools.cpp:422:16",
+    # The engine's, with no frame of this library: as it starts, in the
+    # editor, in GDScript, and in the games' audio, physics and drawing.
+    "UndefinedBehaviorSanitizer: invalid-null-argument core/string/ustring.cpp:227:14",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change drivers/png/image_loader_png.cpp:59:51",
+    "UndefinedBehaviorSanitizer: invalid-enum-load editor/docks/editor_dock_manager.cpp:373:45",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/docks/editor_dock_manager.cpp:373:37",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/2d/audio_stream_player_2d.h:58:28",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/3d/audio_stream_player_3d.h:83:28",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/particle_process_material.cpp:2271:24",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/font.cpp:1101:23",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/openxr/scene/openxr_composition_layer.cpp:819:24",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/property_list_helper.cpp:167:19",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/text_server_adv/text_server_adv.cpp:7038:18",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/thorvg/src/renderer/sw_engine/tvgSwCommon.h:398:12",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:453:32",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:453:46",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/resources/style_box_flat.cpp:442:35",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:485:97",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:486:97",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:1985:46",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:1985:18",
+    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:809:8",
+    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:816:52",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:156",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:23",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:176:28",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1389:62",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1426:62",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/audio/audio_stream.h:137:37",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/audio/audio_stream.cpp:229:27",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/freetype/src/raster/ftraster.c:2032:19",
+    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:715:39",
+    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:733:45",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/animation/animation_player.cpp:302:15",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/libwebp/sharpyuv/sharpyuv.c:317:30",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:19",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:33",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:47",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:255:19",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:255:33",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/3d/sprite_3d.cpp:218:12",
+    "UndefinedBehaviorSanitizer: invalid-enum-load servers/rendering/shader_language.cpp:4299:9",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/rendering/shader_language.cpp:4299:9",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/packed_scene.cpp:1321:25",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/script/script_editor_base.h:51:33",
+    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2735:54",
+    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2151:12",
+}
+
+
+def without_sanitizer_reports(text, source):
+    """Keeps the reports in the output of a run, named by `source`, that
+    UPSTREAM_REPORTS does not name, and returns the output without any: the
+    checks read it so, as a report's addresses differ from run to run."""
+    for report in SANITIZER_REPORT.finditer(text):
+        if report[1].strip() not in UPSTREAM_REPORTS:
+            before = "\n".join(text[: report.start()].splitlines()[-10:])
+            sanitizer_reports.setdefault(report[1].strip(), f"{source}\n...\n{before}\n{report[0]}")
+    return SANITIZER_REPORT.sub("", text)
 
 
 def run(godot, *args, env=None):
@@ -260,7 +342,7 @@ class Running:
         self.reader.join()
         if sys.platform == "win32":
             ctypes.windll.kernel32.CloseHandle(self.job)
-        text = self.output.decode("utf-8", "replace")
+        text = without_sanitizer_reports(self.output.decode("utf-8", "replace"), f"godot {' '.join(map(str, self.process.args[1:]))}")
         if self.over_memory:
             return -1, text + f"\n(stopped: Godot held more than {MEMORY_LIMIT >> 30} GB)"
         return (-1, text + "\n(timed out)") if self.timed_out else (code, text)
@@ -950,6 +1032,9 @@ def main():
     for finish in finishes:
         finish()
 
+    for summary, report in sanitizer_reports.items():
+        expect(f"sanitizers: {summary}", False, report)
+
     print(f"{len(failures)} failure(s)")
     sys.exit(1 if failures else 0)
 
@@ -1099,8 +1184,10 @@ def run_reverse_group(godot):
         text = {file: (original / file).read_text(encoding="utf-8") for file in candidates}
         # Scripts that the test cannot run converted: by name GDScript finds
         # members without pub, which this language's _get() answers for,
-        # before the test's own code compares the value.
-        kept = {"language/property_hooks.pet", "language/property_hooks_sub.pet"}
+        # before the test's own code compares the value; and GDScript returns
+        # a member after set_script() freed it, which a sanitized engine
+        # reports (modules/gdscript/gdscript_vm.cpp:2805; ed1daf0).
+        kept = {"language/property_hooks.pet", "language/property_hooks_sub.pet", "language/free_check.pet"}
         for attempt in range(8):
             project = Path(tmp) / str(attempt)
             shutil.copytree(original, project)
@@ -1571,6 +1658,7 @@ def run_pet_group(godot):
         # editor/editor_interface.cpp:212; 4.4.1-stable).
         errors = [line for line in output.splitlines() if "ERROR" in line and not (older(ENGINE, "4.5") and 'Parameter "t" is null' in line)]
         expect("pet: the service reports no errors", not errors, output)
+        read_pet_logs(project)
     check_migrate(godot)
 
 
@@ -1716,6 +1804,14 @@ def check_migrate(godot):
         code, output = run(godot, "--headless", "--path", str(project), "-s", "res://reverse_check.gd")
         loaded = [f"reverse check: {name} true" for name in converted] + ["reverse check: level res://boss.gd"]
         expect("pet migrate --reverse: the GDScript written loads in a game run, the scene by its script's uid", code == 0 and all(line in output.splitlines() for line in loaded) and "ERROR" not in output, output)
+        read_pet_logs(project)
+
+
+def read_pet_logs(project):
+    """The editors that pet starts write their output to its logs
+    (src/pet/pet.cpp:690, 729), which run.py reads for sanitizer reports."""
+    for log in (project / ".godot" / "petrichor").glob("*.log"):
+        without_sanitizer_reports(log.read_text(encoding="utf-8", errors="replace"), f"pet's {log}")
 
 
 FOLDS_CASE = sys.platform in ("win32", "darwin")

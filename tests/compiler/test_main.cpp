@@ -13,7 +13,7 @@
 // runs out of memory. Past about three times what a run takes, allocations
 // fail and the run ends. AddressSanitizer reserves far more address space.
 static void limit_memory() {
-#ifndef PETRICHOR_SANITIZE
+#ifndef ASAN_ENABLED
 	constexpr size_t limit = size_t(1) << 30;
 #ifdef _WIN32
 	JOBOBJECT_EXTENDED_LIMIT_INFORMATION info = {};

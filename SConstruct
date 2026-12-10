@@ -62,7 +62,7 @@ def configure_godot_cpp():
         opts = Variables(customs, ARGUMENTS)
         cpp_tool = Tool("godotcpp", toolpath=[godot_cpp.Dir("tools").abspath])
         cpp_tool.options(opts, env)
-        opts.Add(BoolVariable("sanitize", "Build compiler_tests with AddressSanitizer and UndefinedBehaviorSanitizer", False))
+        opts.Add(BoolVariable("sanitize", "Build with AddressSanitizer and UndefinedBehaviorSanitizer", False))
         opts.Update(env)
         Help(opts.GenerateHelpText(env))
         unknown = opts.UnknownVariables()
@@ -320,14 +320,21 @@ VariantDir(build_dir + "/tests", "tests", duplicate=0)
 # template_debug and compiler_tests share their objects, while
 # template_release keeps its own non-DEBUG_ENABLED suffix.
 shared_suffix = env["suffix"].replace(".editor.", ".debug.").replace(".template_debug.", ".debug.")
-# CI's sanitizer job, with use_llvm=yes debug_symbols=yes on Linux.
+# CI's sanitizer jobs, with use_llvm=yes debug_symbols=yes on Linux: the
+# compiler tests, and the libraries that a sanitized engine loads
+# (.github/workflows/nightly.yml). godot-cpp's headers, as the engine's,
+# require the macros that name the sanitizers
+# (thirdparty/godot-cpp/include/godot_cpp/core/defs.hpp:71-89). Without the
+# function check: the engine hands its functions to extensions as pointers of
+# the interface's types, which differ from their definitions, so no call
+# through them passes it (core/extension/gdextension_interface.cpp:832,
+# core/variant/variant.h:677; ed1daf0). A run goes on past what
+# UndefinedBehaviorSanitizer reports, as the engine's does, so that a known
+# report can be let through; the compiler tests halt on any.
 if env["sanitize"]:
-    if not only_compiler_tests:
-        print("sanitize=yes builds compiler_tests alone.")
-        Exit(1)
     shared_suffix += ".sanitize"
-    sanitizers = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
-    env.Append(CCFLAGS=sanitizers + ["-fno-omit-frame-pointer"], LINKFLAGS=sanitizers, CPPDEFINES=["PETRICHOR_SANITIZE"])
+    sanitizers = ["-fsanitize=address,undefined", "-fno-sanitize=function"]
+    env.Append(CCFLAGS=sanitizers + ["-fno-omit-frame-pointer"], LINKFLAGS=sanitizers, CPPDEFINES=["ASAN_ENABLED", "UBSAN_ENABLED"])
 shared_env = env.Clone()
 shared_env["CPPDEFINES"] = [d for d in shared_env["CPPDEFINES"] if d != "TOOLS_ENABLED"]
 shared_env["OBJSUFFIX"] = shared_env["OBJSUFFIX"].replace(env["suffix"], shared_suffix)
@@ -343,6 +350,12 @@ bytecode_library = core_env.StaticLibrary(build_dir + "/petrichor_bytecode" + sh
 compiler_library = core_env.StaticLibrary(build_dir + "/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*.cpp") + [builtin_api_source])
 
 if not only_compiler_tests:
+    # A sanitized build's objects stay apart from a plain one's; its library
+    # keeps the name that the test project loads.
+    if env["sanitize"]:
+        env["OBJSUFFIX"] = ".sanitize" + env["OBJSUFFIX"]
+        if env["SHOBJSUFFIX"] != "$OBJSUFFIX":
+            env["SHOBJSUFFIX"] = ".sanitize" + env["SHOBJSUFFIX"]
     # Exported games contain no compiler (architecture §1).
     runtime_objects = [shared_env.SharedObject(src) for src in Glob(build_dir + "/src/runtime/*.cpp")]
     sources = runtime_objects + Glob(build_dir + "/src/adapter/*.cpp")

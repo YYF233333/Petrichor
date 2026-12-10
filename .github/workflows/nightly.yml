@@ -1,0 +1,182 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+# A run started while another builds the engine waits for its cache.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GODOT: 4.7.2-stable
+
+# The engine tests and differential programs on an editor built with
+# AddressSanitizer and UndefinedBehaviorSanitizer, which loads the library
+# built with them too (architecture §3). With clang, as CI's sanitizer job:
+# the editor holds the sanitizers' runtime, which the library calls.
+jobs:
+  engine:
+    name: sanitized engine
+    runs-on: ubuntu-24.04
+    # The engine's build, when it is not cached, takes about 40 minutes.
+    timeout-minutes: 120
+    outputs:
+      key: ${{ steps.engine.outputs.cache-primary-key }}
+    steps:
+      # The tag's commit, peeled when the tag is annotated, and the clang
+      # whose runtime the editor holds.
+      - id: commits
+        run: |
+          echo "engine=$(git ls-remote https://github.com/godotengine/godot "refs/tags/$GODOT" "refs/tags/$GODOT^{}" | tail -n 1 | cut -f 1)" >> "$GITHUB_OUTPUT"
+          echo "clang=$(clang -dumpversion)" >> "$GITHUB_OUTPUT"
+
+      - id: engine
+        uses: actions/cache/restore@v4
+        with:
+          path: engine
+          key: godot-sanitize-linux-editor-${{ steps.commits.outputs.engine }}-clang-${{ steps.commits.outputs.clang }}
+          lookup-only: true
+
+      - if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # As the engine's CI builds its editor with clang's sanitizers
+      # (.github/workflows/linux_builds.yml:65-77; ed1daf0), without the
+      # drivers that a headless run does not use. Its objects take the disk
+      # space that the engine's CI frees too.
+      - name: Build the engine
+        if: steps.engine.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          sudo apt-get update -q
+          sudo apt-get install -y -q lld
+          python -m pip install scons==4.9.1
+          git clone --quiet --depth 1 --branch "$GODOT" https://github.com/godotengine/godot godot-source
+          (cd godot-source && scons platform=linuxbsd target=editor dev_build=yes use_asan=yes use_ubsan=yes use_llvm=yes linker=lld accesskit=no wayland=no)
+          mkdir engine
+          mv godot-source/bin/godot.linuxbsd.editor.dev.x86_64.llvm.san engine/godot
+          cp godot-source/misc/error_suppressions/ubsan.txt engine/
+          rm -rf godot-source
+
+      - if: steps.engine.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: engine
+          key: ${{ steps.engine.outputs.cache-primary-key }}
+
+  library:
+    name: sanitized library
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - run: python -m pip install scons==4.9.1
+
+      - id: commits
+        run: |
+          echo "godot_cpp=$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+          echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        with:
+          path: .scons_cache
+          key: scons-linux-sanitize-${{ steps.commits.outputs.godot_cpp }}-${{ steps.commits.outputs.image }}
+
+      - name: Build the library
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/.scons_cache
+        run: |
+          for target in editor template_debug template_release; do
+            scons target=$target use_llvm=yes debug_symbols=yes sanitize=yes
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: petrichor-linux-sanitize
+          path: |
+            tests/engine/project/bin/*.so
+            tests/engine/project/bin/pet.*
+          if-no-files-found: error
+
+  # Each set of groups on a runner of its own, which keeps the run within
+  # about two hours. The differential programs come from new seeds each
+  # night, which name each failure; 1,500 programs took 9 to 15 minutes here.
+  test:
+    name: sanitized ${{ matrix.name }}
+    needs: [engine, library]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: language
+            groups: language
+          - name: editor
+            groups: editor
+          - name: debugger
+            groups: debugger
+          - name: game export
+            groups: game export
+          - name: lsp
+            groups: lsp
+          - name: pet
+            groups: pet
+          - name: reverse
+            groups: reverse
+          - name: fps ring deck
+            groups: fps ring deck
+          - name: differential 1
+            groups: differential --seed=$(date -u +%Y%m%d)1 --count=2500 --minimize=5
+          - name: differential 2
+            groups: differential --seed=$(date -u +%Y%m%d)2 --count=2500 --minimize=5
+          - name: differential 3
+            groups: differential --seed=$(date -u +%Y%m%d)3 --count=2500 --minimize=5
+          - name: differential 4
+            groups: differential --seed=$(date -u +%Y%m%d)4 --count=2500 --minimize=5
+    env:
+      PETRICHOR_PREBUILT: "1"
+      PETRICHOR_TEST_TIMEOUT: "900"
+      PETRICHOR_MIGRATION_BUDGET: "0"
+      # Without leak detection. The engine's suppressions, which its build
+      # keeps beside it, as its own CI takes them
+      # (.github/workflows/linux_builds.yml:22; ed1daf0).
+      ASAN_OPTIONS: detect_leaks=0
+      UBSAN_OPTIONS: print_stacktrace=1:report_error_type=1:suppressions=${{ github.workspace }}/engine/ubsan.txt
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: engine
+          key: ${{ needs.engine.outputs.key }}
+          fail-on-cache-miss: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: petrichor-linux-sanitize
+          path: tests/engine/project/bin
+
+      - name: Engine tests
+        run: ASAN_SYMBOLIZER_PATH=$(clang -print-prog-name=llvm-symbolizer) python tests/engine/run.py engine/godot ${{ matrix.groups }}
