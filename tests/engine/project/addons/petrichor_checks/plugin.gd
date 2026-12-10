@@ -50,7 +50,7 @@ func _run(only: String) -> void:
 		checks.append(_check_highlighting)
 	checks.append_array([_check_members_overview, _check_documentation, _check_script_dialog, _check_autoload_by_uid, _check_rename_reloads, _check_rename_undo_moved])
 	if godot_4_7:
-		checks.append_array([_check_tool_save, _check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
+		checks.append_array([_check_tool_save, _check_tool_reloads, _check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
 		# Headless 4.4.1 to 4.6.3 take F2 in a GDScript tab elsewhere, also when
 		# the plugin leaves it, and no script editor of theirs renames on F2.
 		checks.append(_check_other_scripts_keys)
@@ -218,6 +218,104 @@ func _check_tool_save() -> void:
 	for scene in scenes:
 		DirAccess.remove_absolute(scene)
 
+
+# Spec §12.6 under 40 saves of one tool script through the script editor, in
+# turn adding a member, changing function bodies, removing the member, changing
+# a static variable's initializer and changing _static_init(). Each round makes
+# an instance of the version it runs, and takes method values, lambdas and a
+# suspended coroutine from the instances that run. After a change of members
+# every instance becomes a placeholder that keeps its @export member, its
+# method values and lambdas are a program error and its coroutine never
+# resumes; after a change of bodies the instances run the new code with their
+# state, lambdas and the coroutine the code that made them. The static
+# variables start again after a change of members, initializers or
+# _static_init(), and keep their values after one of bodies alone, as a
+# constant keeps its container. Godot binds save_all_scripts() from 4.7.
+func _check_tool_reloads() -> void:
+	var tool_path := "res://editor_reload_tool.pet"
+	var caller_path := "res://editor_reload_caller.pet"
+	var begun := Time.get_ticks_msec()
+	_write(tool_path, _reload_text(0, false, 0, 0))
+	_write(caller_path, "extends RefCounted\n\nconst Tool = preload(\"editor_reload_tool.pet\")\n\npub func poke(other: Tool) -> int:\n\treturn other.step()\n\npub func invoke(f: Callable) -> Variant:\n\treturn f.call()\n\npub func same() -> bool:\n\treturn Tool.same()\n")
+	var script: Script = load(tool_path)
+	EditorInterface.edit_script(script)
+	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	var caller: RefCounted = load(caller_path).new()
+	var hub := Node.new()
+	add_child(hub)
+	var running: Array = [] # Instances of the version that runs.
+	var retired: Array = []
+	var made: Array = [] # [callable, owner, whether a lambda]
+	var log := []
+	var version := 0
+	var member := false
+	var init := 0
+	var setup := 0
+	var steps := 0 # Calls of step() since the static variables started.
+	for round_index in 40:
+		var fresh = script.new()
+		fresh.set("size", round_index + 1)
+		fresh.set_meta("size", round_index + 1)
+		running.append(fresh)
+		_check(fresh.call("step") == (round_index + 1) * 1000 + version, "round %d: a new instance runs the latest version" % round_index)
+		steps += 1
+		made.clear()
+		for node in running:
+			made.append([node.call("method"), node, false])
+			made.append([node.call("lambda"), node, true])
+		var states := running.map(func(node) -> int: return node.get("state"))
+		fresh.call("wait", hub, log)
+		var kind := round_index % 5
+		var structural := kind == 0 or kind == 2
+		var before := version
+		version += 1
+		member = member != structural
+		init += 10 if kind == 3 else 0
+		setup += 1 if kind == 4 else 0
+		code.text = _reload_text(version, member, init, setup)
+		_check(_save_tab(tool_path, code) and script.reload(true) == OK, "round %d: the tab's text is saved" % round_index)
+		if kind != 1:
+			steps = 0
+		var ok := true
+		if structural:
+			retired.append_array(running)
+			running.clear()
+			for entry in made:
+				ok = ok and caller.invoke(entry[0]) == null
+		else:
+			for i in running.size():
+				ok = ok and caller.poke(running[i]) == running[i].get("size") * 1000 + version and running[i].get("state") == states[i] + 1
+			for entry in made:
+				ok = ok and caller.invoke(entry[0]) == (entry[1].get("state") + before if entry[2] else entry[1].get("size") * 1000 + version)
+			steps += running.size() * 2
+		for node in retired:
+			ok = ok and caller.poke(node) == 0 and node.get("size") == node.get_meta("size")
+		_check(ok, "round %d: %s" % [round_index, "every instance is a placeholder that keeps its @export member, and calling its methods, method values and lambdas fails" if structural else "the running instances run the new code with their state, a method value the new code and a lambda the old, and the placeholders stay"])
+		if round_index == 0:
+			var why := "res://editor_reload_tool.pet changed more than function bodies since this object ran it; reopen its scene to run the new version."
+			_check_errors(["editor_reload_caller.pet:9: The function value cannot be called: %s\n    at res://editor_reload_caller.pet:9 in invoke()" % why, "editor_reload_caller.pet:6: step() cannot be used: %s\n    at res://editor_reload_caller.pet:6 in poke()" % why], "a placeholder's method values, lambdas and methods are program errors, each logged once for its place")
+		var logged := log.size()
+		hub.add_child(Node.new())
+		_check(log.size() == logged + (0 if structural else 1) and (structural or log.back() == (round_index + 1) * 1000 + before), "round %d: a suspended coroutine %s" % [round_index, "never resumes on a placeholder" if structural else "resumes with the code that started it"])
+		var statics := [script.get("count"), script.get("started"), caller.same()]
+		_check(statics == [init + steps, setup, true], "round %d: the static variables %s, and a constant keeps its container: %s" % [round_index, "keep their values" if kind == 1 else "start again", statics])
+		for child in hub.get_children():
+			child.free()
+	_check_errors([], "the rounds report nothing else")
+	print("editor check: 40 saves in %d ms" % (Time.get_ticks_msec() - begun))
+	for node in retired + running:
+		node.free()
+	hub.free()
+	for path in [tool_path, caller_path]:
+		for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
+			DirAccess.remove_absolute(file)
+
+
+func _reload_text(version: int, member: bool, init: int, setup: int) -> String:
+	var text := "@tool\nextends Node\n\nconst L := [1]\npub static var count := %d\npub static var started := 0\nstatic var kept: Array = L\n\nstatic func _static_init() -> void:\n\tstarted = %d\n\npub static func same() -> bool:\n\treturn is_same(kept, L)\n\n@export pub var size: int = 1\npub var state := 0\n" % [init, setup]
+	if member:
+		text += "var extra := 0\n"
+	return text + "\npub func step() -> int:\n\tstate += 1\n\tcount += 1\n\treturn size * 1000 + %d\n\npub func method() -> Callable:\n\treturn step\n\npub func lambda() -> Callable:\n\treturn func() -> int: return state + %d\n\npub async func wait(hub: Node, log: Array) -> void:\n\tawait hub.child_entered_tree\n\tlog.append(size * 1000 + %d)\n" % [version, version, version]
 
 
 # Saves the tab's script as the editor does, and whether the file then holds
