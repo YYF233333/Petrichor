@@ -116,8 +116,8 @@ jobs:
           if-no-files-found: error
 
   # Each set of groups on a runner of its own, which keeps the run within
-  # about two hours. The differential programs come from a new seed each
-  # night, which names each failure.
+  # about two hours. The differential programs come from new seeds each
+  # night, which name each failure; 500 programs take some 6 minutes here.
   test:
     name: sanitized ${{ matrix.name }}
     needs: [engine, library]
@@ -139,8 +139,14 @@ jobs:
             groups: lsp pet reverse
           - name: fps ring deck
             groups: fps ring deck
-          - name: differential
-            groups: differential --seed=$(date -u +%Y%m%d) --count=500 --minimize=5
+          - name: differential 1
+            groups: differential --seed=$(date -u +%Y%m%d)1 --count=1500 --minimize=5
+          - name: differential 2
+            groups: differential --seed=$(date -u +%Y%m%d)2 --count=1500 --minimize=5
+          - name: differential 3
+            groups: differential --seed=$(date -u +%Y%m%d)3 --count=1500 --minimize=5
+          - name: differential 4
+            groups: differential --seed=$(date -u +%Y%m%d)4 --count=1500 --minimize=5
     env:
       PETRICHOR_PREBUILT: "1"
       PETRICHOR_TEST_TIMEOUT: "900"
