@@ -324,10 +324,14 @@ shared_suffix = env["suffix"].replace(".editor.", ".debug.").replace(".template_
 # compiler tests, and the libraries that a sanitized engine loads
 # (.github/workflows/nightly.yml). godot-cpp's headers, as the engine's,
 # require the macros that name the sanitizers
-# (thirdparty/godot-cpp/include/godot_cpp/core/defs.hpp:71-89).
+# (thirdparty/godot-cpp/include/godot_cpp/core/defs.hpp:71-89). Without the
+# function check: the engine hands its functions to extensions as pointers of
+# the interface's types, which differ from their definitions, so no call
+# through them passes it (core/extension/gdextension_interface.cpp:832,
+# core/variant/variant.h:677; ed1daf0).
 if env["sanitize"]:
     shared_suffix += ".sanitize"
-    sanitizers = ["-fsanitize=address,undefined", "-fno-sanitize-recover=undefined"]
+    sanitizers = ["-fsanitize=address,undefined", "-fno-sanitize=function", "-fno-sanitize-recover=undefined"]
     env.Append(CCFLAGS=sanitizers + ["-fno-omit-frame-pointer"], LINKFLAGS=sanitizers, CPPDEFINES=["ASAN_ENABLED", "UBSAN_ENABLED"])
 shared_env = env.Clone()
 shared_env["CPPDEFINES"] = [d for d in shared_env["CPPDEFINES"] if d != "TOOLS_ENABLED"]
