@@ -314,6 +314,14 @@ inline bool same_name(const godot::StringName &p_a, const godot::StringName &p_b
 	return *reinterpret_cast<void *const *>(p_a._native_ptr()) == *reinterpret_cast<void *const *>(p_b._native_ptr());
 }
 
+// The image, or for one that does not hold its file's image, as a base of
+// the same file, a function's origin there or an inner class's element of
+// `inner_classes`, what holds it (ClassImage::self()): what outlives a call
+// holds this.
+inline std::shared_ptr<const ClassImage> held(std::shared_ptr<const ClassImage> p_image) {
+	return p_image && (p_image->file_image || !p_image.use_count()) ? p_image->self() : p_image;
+}
+
 // The value of the reflected function for `p_index` (bytecode/module.h),
 // made now; NIL for -1.
 godot::Variant reflected_value(const ClassImage &p_image, int32_t p_index);

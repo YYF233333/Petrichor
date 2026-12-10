@@ -1143,7 +1143,7 @@ bool initialize_class(const std::shared_ptr<const ClassImage> &p_image) {
 		statics.next = 0;
 	}
 	initializing.push_back(p_image.get());
-	bool ok = !p_image->base || initialize_class(p_image->base);
+	bool ok = !p_image->base || initialize_class(held(p_image->base));
 	if (ok && p_image->module.static_init_function >= 0) {
 		GDExtensionCallError error;
 		bool failed = false;
@@ -4588,13 +4588,15 @@ void (*entering)(const ClassImage &p_class, uint32_t p_function) = nullptr;
 
 Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, InstanceContext p_context, const Variant **p_args, int64_t p_argc, GDExtensionCallError &r_error, bool *r_failed, const uint8_t *p_captures, bool p_task, const uint8_t *p_bound_self) {
 	// Old code stays alive until this call returns, even if a hot reload
-	// replaces the image meanwhile (spec §12.4).
-	std::shared_ptr<const ClassImage> image = std::move(p_image);
+	// replaces the image meanwhile (spec §12.4), and so does what a coroutine
+	// it suspends keeps: each image is held with its file's.
+	std::shared_ptr<const ClassImage> image = held(std::move(p_image));
 	InstanceContext context = std::move(p_context);
 	if (!context.self_image) {
 		context.self_image = image;
 	}
 	ClassImage::resolve_function(image, p_function);
+	image = held(std::move(image));
 	const bytecode::Function &fn = image->module.functions[p_function];
 	r_error.error = GDEXTENSION_CALL_OK;
 	if (image->module.declarations_only && p_function != image->module.reflected_function) {
@@ -4863,7 +4865,7 @@ void write_variable(const std::shared_ptr<const ClassImage> &p_image, const byte
 bool initialize_statics(const std::shared_ptr<const ClassImage> &p_image) {
 	bool ok = initialize_class(p_image);
 	for (const std::shared_ptr<const ClassImage> &inner : p_image->inner_classes) {
-		ok = initialize_statics(inner) && ok;
+		ok = initialize_statics(inner->self()) && ok;
 	}
 	return ok;
 }
