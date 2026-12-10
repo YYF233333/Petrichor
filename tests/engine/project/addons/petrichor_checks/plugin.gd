@@ -223,11 +223,13 @@ func _check_tool_save() -> void:
 # turn adding a member, changing function bodies, removing the member, changing
 # a static variable's initializer and changing _static_init(). Each round makes
 # an instance of the version it runs, and takes method values, lambdas and a
-# suspended coroutine from the instances that run. After a change of members
-# every instance becomes a placeholder that keeps its @export member, its
-# method values and lambdas are a program error and its coroutine never
+# suspended coroutine from the instances that run, and a static method value
+# and a lambda without self from the class. After a change of members every
+# instance becomes a placeholder that keeps its @export member, the method
+# values and lambdas made before are a program error and the coroutine never
 # resumes; after a change of bodies the instances run the new code with their
-# state, lambdas and the coroutine the code that made them. The static
+# state, method values the new code, lambdas and the coroutine the code that
+# made them. The static
 # variables start again after a change of members, initializers or
 # _static_init(), and keep their values after one of bodies alone, as a
 # constant keeps its container. Godot binds save_all_scripts() from 4.7.
@@ -236,7 +238,7 @@ func _check_tool_reloads() -> void:
 	var caller_path := "res://editor_reload_caller.pet"
 	var begun := Time.get_ticks_msec()
 	_write(tool_path, _reload_text(0, false, 0, 0))
-	_write(caller_path, "extends RefCounted\n\nconst Tool = preload(\"editor_reload_tool.pet\")\n\npub func poke(other: Tool) -> int:\n\treturn other.step()\n\npub func invoke(f: Callable) -> Variant:\n\treturn f.call()\n\npub func same() -> bool:\n\treturn Tool.same()\n")
+	_write(caller_path, "extends RefCounted\n\nconst Tool = preload(\"editor_reload_tool.pet\")\n\npub func poke(other: Tool) -> int:\n\treturn other.step()\n\npub func invoke(f: Callable) -> Variant:\n\treturn f.call()\n\npub func same() -> bool:\n\treturn Tool.same()\n\npub func made() -> Array:\n\treturn [Tool.static_value(), Tool.plain_lambda()]\n")
 	var script: Script = load(tool_path)
 	EditorInterface.edit_script(script)
 	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
@@ -245,7 +247,7 @@ func _check_tool_reloads() -> void:
 	add_child(hub)
 	var running: Array = [] # Instances of the version that runs.
 	var retired: Array = []
-	var made: Array = [] # [callable, owner, whether a lambda]
+	var made: Array = [] # [callable, owner, 0 a method value, 1 a lambda, 2 a static method value, 3 a lambda without self]
 	var log := []
 	var version := 0
 	var member := false
@@ -261,8 +263,11 @@ func _check_tool_reloads() -> void:
 		steps += 1
 		made.clear()
 		for node in running:
-			made.append([node.call("method"), node, false])
-			made.append([node.call("lambda"), node, true])
+			made.append([node.call("method"), node, 0])
+			made.append([node.call("lambda"), node, 1])
+		var without_self: Array = caller.made()
+		made.append([without_self[0], null, 2])
+		made.append([without_self[1], null, 3])
 		var states := running.map(func(node) -> int: return node.get("state"))
 		fresh.call("wait", hub, log)
 		var kind := round_index % 5
@@ -286,14 +291,16 @@ func _check_tool_reloads() -> void:
 			for i in running.size():
 				ok = ok and caller.poke(running[i]) == running[i].get("size") * 1000 + version and running[i].get("state") == states[i] + 1
 			for entry in made:
-				ok = ok and caller.invoke(entry[0]) == (entry[1].get("state") + before if entry[2] else entry[1].get("size") * 1000 + version)
+				var expected: int = [entry[1].get("size") * 1000 + version if entry[1] else 0, entry[1].get("state") + before if entry[1] else 0, 500 + version, 700 + before][entry[2]]
+				ok = ok and caller.invoke(entry[0]) == expected
 			steps += running.size() * 2
 		for node in retired:
 			ok = ok and caller.poke(node) == 0 and node.get("size") == node.get_meta("size")
-		_check(ok, "round %d: %s" % [round_index, "every instance is a placeholder that keeps its @export member, and calling its methods, method values and lambdas fails" if structural else "the running instances run the new code with their state, a method value the new code and a lambda the old, and the placeholders stay"])
+		_check(ok, "round %d: %s" % [round_index, "every instance is a placeholder that keeps its @export member, and calling its methods, the method values and the lambdas made before fails" if structural else "the running instances run the new code with their state, method values the new code and lambdas the old, and the placeholders stay"])
 		if round_index == 0:
 			var why := "res://editor_reload_tool.pet changed more than function bodies since this object ran it; reopen its scene to run the new version."
-			_check_errors(["editor_reload_caller.pet:9: The function value cannot be called: %s\n    at res://editor_reload_caller.pet:9 in invoke()" % why, "editor_reload_caller.pet:6: step() cannot be used: %s\n    at res://editor_reload_caller.pet:6 in poke()" % why], "a placeholder's method values, lambdas and methods are program errors, each logged once for its place")
+			var since := "The function value cannot be called: res://editor_reload_tool.pet changed more than function bodies since it was made.\n    at res://editor_reload_caller.pet:9 in invoke()"
+			_check_errors(["editor_reload_caller.pet:9: The function value cannot be called: %s\n    at res://editor_reload_caller.pet:9 in invoke()" % why, "editor_reload_caller.pet:9: " + since, "editor_reload_caller.pet:6: step() cannot be used: %s\n    at res://editor_reload_caller.pet:6 in poke()" % why], "a placeholder's methods, and the method values and lambdas made before, also without self, are program errors, each logged once for its place")
 		var logged := log.size()
 		hub.add_child(Node.new())
 		_check(log.size() == logged + (0 if structural else 1) and (structural or log.back() == (round_index + 1) * 1000 + before), "round %d: a suspended coroutine %s" % [round_index, "never resumes on a placeholder" if structural else "resumes with the code that started it"])
@@ -312,7 +319,7 @@ func _check_tool_reloads() -> void:
 
 
 func _reload_text(version: int, member: bool, init: int, setup: int) -> String:
-	var text := "@tool\nextends Node\n\nconst L := [1]\npub static var count := %d\npub static var started := 0\nstatic var kept: Array = L\n\nstatic func _static_init() -> void:\n\tstarted = %d\n\npub static func same() -> bool:\n\treturn is_same(kept, L)\n\n@export pub var size: int = 1\npub var state := 0\n" % [init, setup]
+	var text := "@tool\nextends Node\n\nconst L := [1]\npub static var count := %d\npub static var started := 0\nstatic var kept: Array = L\n\nstatic func _static_init() -> void:\n\tstarted = %d\n\npub static func same() -> bool:\n\treturn is_same(kept, L)\n\npub static func helper() -> int:\n\treturn 500 + %d\n\npub static func static_value() -> Callable:\n\treturn helper\n\npub static func plain_lambda() -> Callable:\n\treturn func() -> int: return 700 + %d\n\n@export pub var size: int = 1\npub var state := 0\n" % [init, setup, version, version]
 	if member:
 		text += "var extra := 0\n"
 	return text + "\npub func step() -> int:\n\tstate += 1\n\tcount += 1\n\treturn size * 1000 + %d\n\npub func method() -> Callable:\n\treturn step\n\npub func lambda() -> Callable:\n\treturn func() -> int: return state + %d\n\npub async func wait(hub: Node, log: Array) -> void:\n\tawait hub.child_entered_tree\n\tlog.append(size * 1000 + %d)\n" % [version, version, version]

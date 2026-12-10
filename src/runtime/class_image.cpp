@@ -608,6 +608,13 @@ std::shared_ptr<const ClassImage> ClassImage::self() const {
 	return file_image ? std::shared_ptr<const ClassImage>(file_image->shared_from_this(), this) : shared_from_this();
 }
 
+void ClassImage::retire() const {
+	retired.store(true, std::memory_order_relaxed);
+	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
+		inner->retire();
+	}
+}
+
 void ClassImage::resolve_function(std::shared_ptr<const ClassImage> &r_image, int &r_index) {
 	const FunctionOrigin origin = r_image->function_origins[r_index];
 	if (origin.image) {

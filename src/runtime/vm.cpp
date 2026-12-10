@@ -1318,6 +1318,9 @@ class Execution {
 		if (placeholder_of(gdextension_interface::object_get_instance_from_id(uint64_t(p_function.get_object_id())), StringName(), why, exported)) {
 			return fail(p_fn, p_line, vformat("The function value cannot be called: %s.", why));
 		}
+		if (const ClassImage *made = made_before_save(p_function)) {
+			return fail(p_fn, p_line, vformat("The function value cannot be called: %s changed more than function bodies since it was made.", made->path));
+		}
 		return p_freed ? fail_freed(p_fn, p_line, "The function value's object was freed.", p_function.get_object_id()) : fail_cstr(p_fn, p_line, "The function value cannot be called.");
 	}
 
@@ -2437,7 +2440,7 @@ class Execution {
 				method = static_cast<const MethodCallable *>(custom);
 			} else if (kind == typeid(StaticCallable)) {
 				static_function = static_cast<const StaticCallable *>(custom);
-			} else if (kind == typeid(StructMethodCallable)) {
+			} else if (kind == typeid(StructMethodCallable) && static_cast<const StructMethodCallable *>(custom)->is_valid()) {
 				struct_method = static_cast<const StructMethodCallable *>(custom);
 			}
 		}

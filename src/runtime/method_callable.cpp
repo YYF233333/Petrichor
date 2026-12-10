@@ -6,6 +6,8 @@
 #include <godot_cpp/core/object.hpp>
 #include <godot_cpp/templates/hashfuncs.hpp>
 
+#include <typeinfo>
+
 using namespace godot;
 
 namespace petrichor {
@@ -267,7 +269,29 @@ StaticCallable::StaticCallable(const String &p_owner, const StringName &p_method
 	const std::shared_ptr<const ClassImage> image = of_engine ? nullptr : script_image(owner);
 	if (image) {
 		script = held_script(*image);
+		made = held(image);
 	}
+}
+
+const ClassImage *made_before_save(const Callable &p_function) {
+	const auto *custom = static_cast<const CallableCustomBase *>(gdextension_interface::callable_custom_get_userdata(p_function._native_ptr(), gdextension_interface::token));
+	if (!custom) {
+		return nullptr;
+	}
+	const std::type_info &kind = typeid(*custom);
+	const ClassImage *made = nullptr;
+	if (kind == typeid(LambdaCallable)) {
+		made = static_cast<const LambdaCallable *>(custom)->get_image().get();
+	} else if (kind == typeid(StaticCallable)) {
+		made = static_cast<const StaticCallable *>(custom)->get_made().get();
+	} else if (kind == typeid(StructMethodCallable)) {
+		made = static_cast<const StructMethodCallable *>(custom)->get_image().get();
+	}
+	return made && made->retired.load(std::memory_order_relaxed) ? made : nullptr;
+}
+
+bool StaticCallable::is_valid() const {
+	return !made || !made->retired.load(std::memory_order_relaxed);
 }
 
 ObjectID StaticCallable::get_object() const {
@@ -312,6 +336,10 @@ void StaticCallable::call(const Variant **p_arguments, int p_argcount, Variant &
 		call_static(owner, method, p_arguments, uint32_t(p_argcount), r_return_value, r_call_error);
 		return;
 	}
+	if (!is_valid()) {
+		r_call_error.error = GDEXTENSION_CALL_ERROR_INVALID_METHOD;
+		return;
+	}
 	std::shared_ptr<const ClassImage> image;
 	int function = -1;
 	Variant loaded;
@@ -329,7 +357,7 @@ void StaticCallable::call(const Variant **p_arguments, int p_argcount, Variant &
 }
 
 std::shared_ptr<const ClassImage> StaticCallable::constructed(Variant &r_script) const {
-	if (!constructs) {
+	if (!constructs || !is_valid()) {
 		return nullptr;
 	}
 	r_script = load_resource(owner);
@@ -337,7 +365,7 @@ std::shared_ptr<const ClassImage> StaticCallable::constructed(Variant &r_script)
 }
 
 bool StaticCallable::resolve(std::shared_ptr<const ClassImage> &r_image, int &r_function) const {
-	if (of_engine || constructs) {
+	if (of_engine || constructs || !is_valid()) {
 		return false;
 	}
 	r_image = script_image(owner);
@@ -348,6 +376,10 @@ bool StaticCallable::resolve(std::shared_ptr<const ClassImage> &r_image, int &r_
 StructMethodCallable::StructMethodCallable(const std::shared_ptr<const ClassImage> &p_image, int p_function, const uint8_t *p_self) :
 		image(p_image), function(p_function), self(p_image->types[p_image->module.functions[p_function].params[0].type]), script(held_script(*p_image)) {
 	copy_value(image->types[image->module.functions[function].params[0].type], self.data, p_self);
+}
+
+bool StructMethodCallable::is_valid() const {
+	return !image->retired.load(std::memory_order_relaxed);
 }
 
 ObjectID StructMethodCallable::get_object() const {
@@ -368,6 +400,10 @@ int StructMethodCallable::get_argument_count(bool &r_is_valid) const {
 }
 
 void StructMethodCallable::call(const Variant **p_arguments, int p_argcount, Variant &r_return_value, GDExtensionCallError &r_call_error) const {
+	if (!is_valid()) {
+		r_call_error.error = GDEXTENSION_CALL_ERROR_INVALID_METHOD;
+		return;
+	}
 	r_return_value = call_value(image, function, InstanceContext(), p_arguments, p_argcount, r_call_error, nullptr, self.data);
 }
 
@@ -421,7 +457,7 @@ String LambdaCallable::get_as_text() const {
 }
 
 bool LambdaCallable::is_valid() const {
-	return !context.storage || (!context.storage->freed && alive(owner));
+	return (!context.storage || (!context.storage->freed && alive(owner))) && !image->retired.load(std::memory_order_relaxed);
 }
 
 int LambdaCallable::get_argument_count(bool &r_is_valid) const {

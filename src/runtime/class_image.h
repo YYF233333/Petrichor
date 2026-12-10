@@ -186,6 +186,11 @@ public:
 	const ClassImage *file_image = nullptr; // Of an inner class: its file's.
 	// What holds the image: for an inner class, its file's image.
 	std::shared_ptr<const ClassImage> self() const;
+	// Set in the editor once a save changed more than function bodies, on
+	// the images of the file before it (retire()): the function values they
+	// made are program errors when called (spec §12.6).
+	mutable std::atomic<bool> retired{ false };
+	void retire() const;
 
 	// Names of other classes linked once (architecture §2.2). A member, a
 	// static variable of another class or a method is linked to its index

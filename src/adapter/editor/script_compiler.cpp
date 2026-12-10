@@ -53,7 +53,9 @@ static std::atomic<int> compiled_outside;
 // stay, and one value of each constant while its declarations do (§4.5): an
 // image compiled to run takes those of the last of its file still held, as a
 // subclass's compile gives its base a image of its own, and the compile that
-// writes the bytecode one that goes at once.
+// writes the bytecode one that goes at once. Declarations that differ turn the
+// instances into placeholders (PetScript::set_image()), and the function
+// values the images before made fail too (§12.6).
 static void share_values(const std::shared_ptr<const ClassImage> &p_image) {
 	static std::mutex mutex;
 	static std::map<std::string, std::vector<std::weak_ptr<const ClassImage>>> sharing;
@@ -68,6 +70,11 @@ static void share_values(const std::shared_ptr<const ClassImage> &p_image) {
 		p_image->adopt_statics(*kept, true);
 		p_image->adopt_constants(*kept);
 	} else {
+		for (const std::weak_ptr<const ClassImage> &each : images) {
+			if (const std::shared_ptr<const ClassImage> old = each.lock()) {
+				old->retire();
+			}
+		}
 		images.clear();
 	}
 	images.push_back(p_image);
