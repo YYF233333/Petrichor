@@ -135,8 +135,12 @@ jobs:
             groups: debugger
           - name: game export
             groups: game export
-          - name: lsp pet reverse
-            groups: lsp pet reverse
+          - name: lsp
+            groups: lsp
+          - name: pet
+            groups: pet
+          - name: reverse
+            groups: reverse
           - name: fps ring deck
             groups: fps ring deck
           - name: differential 1
