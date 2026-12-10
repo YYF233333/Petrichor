@@ -1,6 +1,11 @@
-"""Move docs/engine-facts.md to a new Godot baseline.
+"""Move the engine citations of docs/engine-facts.md and docs/architecture.md to a new Godot baseline.
 
-Usage: python tools/update_engine_facts.py <Godot repository> <new baseline tag>
+Usage: python tools/update_engine_facts.py <Godot repository> <new baseline tag or commit>
+
+Each document cites the engine at the commit its first `Godot <version>（提交 `<commit>`）`
+names, engine-facts above its table of older versions. A citation without a path continues the
+one before it. A citation followed by （`<tag>`）, or in a parenthesis closed by `<tag>`）, names
+its own engine version and stays as it is.
 
 Citations whose lines the engine left alone get their new line numbers. The
 rest keep their lines and name the commit those lines hold at, as in
@@ -15,10 +20,10 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
-FACTS = Path(__file__).resolve().parent.parent / "docs" / "engine-facts.md"
+DOCS = [Path(__file__).resolve().parent.parent / "docs" / name for name in ("engine-facts.md", "architecture.md")]
 BASELINE = re.compile(r"Godot (\S+?)（提交 `([0-9a-f]+)`）")
-# A citation followed by （`tag`） names its own engine version and stays as it is.
-CITE = re.compile(r"`([^`:\s]*):(\d[\d, -]*)`(?!（`)")
+TAG = r"`\d[\d.]*-\w+`"
+CITE = re.compile(rf"`([^`:\s]*):(\d[\d, -]*)`(?=(（`|[^（）\n]*{TAG}）)?)")
 PENDING = re.compile(r"`[^`:\s]*:\d[\d, -]*`（`[0-9a-f]{7,}`）")
 HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@")
 
@@ -52,55 +57,47 @@ def relocate(hunks, first, last):
     return shift
 
 
+def update(doc, repo, tag, new):
+    text = doc.read_text(encoding="utf-8")
+    cited, marker, rest = text.partition("\n## 旧引擎版本")
+    baseline = BASELINE.search(cited)
+    old = baseline[2]
+    hunks = changes(repo, old, new, sorted({match[1] for match in CITE.finditer(cited) if match[1]}))
+    path = None
+
+    def move(match):
+        nonlocal path
+        path = match[1] or path
+        if match[3]:
+            return match[0]
+        spans = []
+        for span in match[2].split(","):
+            first, _, last = span.strip().partition("-")
+            first, last = int(first), int(last or first)
+            shift = relocate(hunks[path], first, last)
+            if shift is None:
+                return f"{match[0]}（`{old}`）"
+            spans.append(f"{first + shift}-{last + shift}" if last != first else f"{first + shift}")
+        return f"`{match[1]}:{', '.join(spans)}`"
+
+    cited = BASELINE.sub(f"Godot {tag}（提交 `{new}`）", CITE.sub(move, cited), count=1)
+    doc.write_text(cited + marker + rest, encoding="utf-8", newline="\n")
+    pending = [(number, cites) for number, line in enumerate(cited.split("\n"), 1) if (cites := PENDING.findall(line))]
+    print(f"docs/{doc.name}: {baseline[1]} ({old}) -> {tag} ({new}): {len(pending)} lines to read again.")
+    for number, cites in pending:
+        print(f"  docs/{doc.name}:{number}")
+        for cite in cites:
+            print(f"      {cite}")
+
+
 def main():
     if len(sys.argv) != 3:
         sys.exit(__doc__.strip())
     repo, tag = sys.argv[1:]
-    text = FACTS.read_text(encoding="utf-8")
-    table, marker, rest = text.partition("\n## 旧引擎版本")
-    baseline = BASELINE.search(table)
-    old = baseline[2]
     new = git(repo, "rev-parse", "--short=7", f"{tag}^{{commit}}").strip()
-
-    lines = table.split("\n")
-    rows = []
-    for number, line in enumerate(lines, 1):
-        if line.startswith("| "):
-            rows.append((number, line.split(" | ")))
-            if len(rows[-1][1]) != 3:
-                sys.exit(f"docs/engine-facts.md:{number}: a row needs three cells")
-    paths = {path for _, cells in rows for path, _ in CITE.findall(cells[1]) if path}
-    hunks = changes(repo, old, new, sorted(paths))
-
-    for number, cells in rows:
-        path = None
-
-        def move(match):
-            nonlocal path
-            path = match[1] or path
-            spans = []
-            for span in match[2].split(","):
-                first, _, last = span.strip().partition("-")
-                first, last = int(first), int(last or first)
-                shift = relocate(hunks[path], first, last)
-                if shift is None:
-                    return f"{match[0]}（`{old}`）"
-                spans.append(f"{first + shift}-{last + shift}" if last != first else f"{first + shift}")
-            return f"`{match[1]}:{', '.join(spans)}`"
-
-        cells[1] = CITE.sub(move, cells[1])
-        lines[number - 1] = " | ".join(cells)
-
-    table = BASELINE.sub(f"Godot {tag}（提交 `{new}`）", "\n".join(lines), count=1)
-    FACTS.write_text(table + marker + rest, encoding="utf-8", newline="\n")
-    pending = [(number, cells, PENDING.findall(cells[1])) for number, cells in rows]
-    pending = [row for row in pending if row[2]]
     sys.stdout.reconfigure(encoding="utf-8")
-    print(f"{baseline[1]} ({old}) -> {tag} ({new}): {len(pending)} facts to read again.")
-    for number, cells, cites in pending:
-        print(f"  docs/engine-facts.md:{number} {cells[2].rstrip(' |')}  {cells[0].lstrip('| ')[:40]}")
-        for cite in cites:
-            print(f"      {cite}")
+    for doc in DOCS:
+        update(doc, repo, tag, new)
 
 
 if __name__ == "__main__":
