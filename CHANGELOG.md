@@ -36,14 +36,12 @@ Writing entries:
 - Runtime: `assign()` from a container typed otherwise whose elements fit takes them, where the engine refused the whole container and the target stayed as it was ([a169481d](https://github.com/YYF233333/Petrichor/commit/a169481d)).
 - Runtime: An autoload's name stays the node the engine registered for it, also once that node is renamed or another node takes its name, where it followed the name under the root ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
 - Runtime: A container typed with a GDScript inner class no longer passes for one typed with its engine class, in `is`, as an argument or for a write through an untyped view ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
-- Editor: After a save, a class's static variables start again when their declarations, initializers or `_static_init()` change, and keep their values when only function bodies change, where every save started them again ([dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd)).
-- Runtime: A hot reload of function bodies keeps the values of the class's constants, so a constant's `Array` or `Dictionary` is the same one before and after it, also in the editor ([dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd)).
-- Runtime: Tool code changes a placeholder's `@export` member in place, as `item.pos.x = 5.0`, by reading, changing and writing it back, where it reported that the script lacks `@tool` ([24bcbbbf](https://github.com/YYF233333/Petrichor/commit/24bcbbbf)).
+- Runtime: A hot reload of function bodies keeps the values of the class's constants, so a constant's `Array` or `Dictionary` is the same one before and after it ([dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd)).
 
 ### Added
 
-- Editor: A save that turns objects into placeholders also names the scenes to reopen in a warning toast ([a625aefd](https://github.com/YYF233333/Petrichor/commit/a625aefd)).
-- Editor: Scripts with `@tool` run in the editor with the code of their bases, as do `new()`, static functions and `@export_tool_button`, and tool code reads and writes the `@export` members of other nodes' placeholders ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a)).
+- Editor: Scripts with `@tool` run in the editor with the code of their bases, as do `new()`, static functions and `@export_tool_button`, and tool code reads, writes and changes in place the `@export` members of other nodes' placeholders ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [24bcbbbf](https://github.com/YYF233333/Petrichor/commit/24bcbbbf)).
+- Editor: Saving a `@tool` script swaps in new function bodies, other changes turn its objects into placeholders whose scenes a warning and a toast name, and static variables start again when their declarations, initializers or `_static_init()` change ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd), [a625aefd](https://github.com/YYF233333/Petrichor/commit/a625aefd)).
 - CLI: The addon carries the guide and the language specification of its version in `addons/petrichor/docs/`, which `pet --help` names, so that an agent in the project reads the rules of the version installed ([8efbd04b](https://github.com/YYF233333/Petrichor/commit/8efbd04b)).
 - Editor: Connecting a signal to a method the script lacks writes the method at its end, as a `pub func` with the signal's arguments typed ([92152c71](https://github.com/YYF233333/Petrichor/commit/92152c71)).
 - Editor: The dialog that creates a script offers an empty template, and a project's own templates in `script_templates/`, where it showed "No suitable template." ([8803f201](https://github.com/YYF233333/Petrichor/commit/8803f201)).
@@ -52,7 +50,6 @@ Writing entries:
 
 ### Changed
 
-- Editor: Calling a method value or lambda made on an object that a save then turned into a placeholder says that the script changed more than function bodies, where it said that the object was freed ([78f9b580](https://github.com/YYF233333/Petrichor/commit/78f9b580)).
 - Runtime: `x = d[k]`, `x as T`, `T.new()` and container literals store straight into the local, and a literal is built at once: per turn 66.7 to 45.7 ns, 66.5 to 38.6 and, for `[i, 1]`, 133.0 to 119.7 ([a8e6538a](https://github.com/YYF233333/Petrichor/commit/a8e6538a)).
 - Runtime: An `async` function runs as a synchronous call until it first suspends, so `await f()` of one that returns at once makes no task: per turn 353.2 to 54.3 ns, where GDScript takes 64.8 ([a821222a](https://github.com/YYF233333/Petrichor/commit/a821222a)).
 
