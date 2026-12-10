@@ -429,9 +429,12 @@ void PetScript::set_image(const std::shared_ptr<const ClassImage> &p_image, cons
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		// In the game a new image of the class has the same declarations
-		// (_reload()), and keeps the static variables (spec §4.8, §12.4).
+		// (_reload()), and keeps the static variables and the constants' values
+		// (spec §4.5, §4.8, §12.4); in the editor its compile took them
+		// (share_values()).
 		if (p_image && image && p_image != image && !Engine::get_singleton()->is_editor_hint()) {
 			p_image->adopt_statics(*image);
+			p_image->adopt_constants(*image);
 		}
 		if (p_image) {
 			p_image->script = ObjectID(get_instance_id());

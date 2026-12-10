@@ -655,6 +655,10 @@ void ClassImage::finish_constants() const {
 }
 
 void ClassImage::set_constant(uint32_t p_index, const uint8_t *p_value) const {
+	// One that waits keeps what it took from the image before (adopt_constants()).
+	if (values[p_index].get_type() != Variant::NIL) {
+		return;
+	}
 	const TypeImage &type = types[module.constants[p_index].type];
 	values[p_index] = to_variant(type, p_value);
 	freeze(values[p_index]);
@@ -667,11 +671,29 @@ bool ClassImage::waits() const {
 	return module.waiting_function >= 0 || std::any_of(inner_classes.begin(), inner_classes.end(), [](const std::shared_ptr<const ClassImage> &p_inner) { return p_inner->waits(); });
 }
 
-void ClassImage::adopt_statics(const ClassImage &p_previous) const {
-	statics = p_previous.statics;
+void ClassImage::adopt_statics(const ClassImage &p_previous, bool p_same_text) const {
+	if (!p_same_text || module.static_text == p_previous.module.static_text) {
+		statics = p_previous.statics;
+	}
 	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
 		if (const std::shared_ptr<const ClassImage> previous = p_previous.find_class(inner->path)) {
-			inner->adopt_statics(*previous);
+			inner->adopt_statics(*previous, p_same_text);
+		}
+	}
+}
+
+void ClassImage::adopt_constants(const ClassImage &p_previous) const {
+	for (size_t i = 0; i < module.named_constants.size(); i++) {
+		const uint32_t at = module.named_constants[i].constant;
+		const uint32_t from = p_previous.module.named_constants[i].constant;
+		values[at] = p_previous.values[from];
+		if (native_values[at]) {
+			copy_value(types[module.constants[at].type], native_values[at], p_previous.native_values[from]);
+		}
+	}
+	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
+		if (const std::shared_ptr<const ClassImage> previous = p_previous.find_class(inner->path)) {
+			inner->adopt_constants(*previous);
 		}
 	}
 }

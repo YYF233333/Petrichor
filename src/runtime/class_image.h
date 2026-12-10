@@ -256,8 +256,14 @@ public:
 	int find_member(const godot::StringName &p_name) const;
 	int find_static(const godot::StringName &p_name) const;
 	// This image and its inner classes take the static variables of
-	// `p_previous`, an image of the same class with the same declarations.
-	void adopt_statics(const ClassImage &p_previous) const;
+	// `p_previous`, an image of the same class with the same declarations;
+	// with `p_same_text`, only those whose initializers and _static_init() are
+	// the same, as the editor keeps them (spec §12.6).
+	void adopt_statics(const ClassImage &p_previous, bool p_same_text = false) const;
+	// This image and its inner classes take the values of the class constants
+	// of `p_previous`, an image of the same class with the same declarations:
+	// a run has one version of each class (spec §4.5, §12.4).
+	void adopt_constants(const ClassImage &p_previous) const;
 	// Its static variables and constants, and its inner classes', back to
 	// their defaults, and what it loaded or links let go: what may hold the
 	// script, and what it preloads or loads.
