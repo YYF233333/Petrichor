@@ -39,9 +39,9 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 - Derive tests from the spec, the engine and real code, not from the implementation (architecture §3). Keep a test only when it protects a spec rule or real script defect that no other test covers; remove tests of engine behavior, implementation details or duplicates.
 - Run each new test on the commit before the change it covers, and show in the report that it fails there at the check it adds.
 - Do not rerun tests needlessly. Run the full engine suite when a large feature finishes, not before every commit; bisect regressions and cut slow build or test paths.
-- Code is a liability: keep only real complexity, and count fewer lines as progress.
+- Code is a liability: keep only real complexity.
   - Remove dead paths, duplicated rules, single-use abstractions, unused generality and checks for impossible states. Replace rare, hard-to-test fallbacks with definite errors.
-  - Restructure only to remove code or make it easier to find.
+  - Restructure to unify split concepts or entry points, narrow mutable state, remove code or make it easier to find.
   - Let the engine compute what it defines; keep any repeated engine behavior in step by construction or a check.
   - Look for an existing helper in the repository, standard library or dependencies before writing a general-purpose one.
   - Write no comment that the code is understood without.
@@ -58,14 +58,14 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 
 ## Workflow
 
-- Slow iteration is worse than more bugs. Implement with confidence and push work into real use; fix ordinary defects by impact, while crashes, memory corruption or broken type guarantees on legal scripts are always high priority. Fix small gaps in the area at hand and clean up debt in touched code without widening into an open-ended refactor.
+- Slow iteration is worse than more bugs. Implement with confidence and push work into real use; fix ordinary defects by impact, while crashes, memory corruption or broken type guarantees on legal scripts are always high priority. Fix small gaps in the area at hand and clean up debt in touched code; when fitting a change cleanly requires a structural adjustment first, pause and propose it rather than patching around the existing shape.
 - Ask the owner first, proposing the smallest option, about:
   - what cannot be changed back compatibly: run-time meaning of legal code, stored formats and user-facing promises;
   - the roadmap (`docs/architecture.md` §5 and `BACKLOG.md`);
   - any new component, pass or process.
 - Decide the rest yourself and list it in the report for the owner to overrule: cases settled by the spec, cases left open (as compile errors recorded as open questions) and details of an agreed design.
 - Work on the current release's gating list first (`docs/architecture.md` §5, `BACKLOG.md`). Do not close a step or propose a milestone instead; report when its acceptance measure stops moving.
-- Each minor release includes one batch that only removes code. It takes `BACKLOG.md`'s First in order and adds no feature.
+- Each minor release includes a simplification pass (guided by Mode C of `tools/review.md` and `BACKLOG.md`'s First) that unifies split concepts and removes debt without adding features.
 - End-of-day report covers: release-list movement and blockers, work outside the list, self-made decisions (each new rule with real code that meets it) and items waiting for the owner.
 - Reviewers follow `tools/review.md` and upstream scans follow `tools/watch.md`. Treat root `review-*.md` and `watch-*.md` findings as leads to verify against code, spec and engine source rather than tasks to argue one by one, and propose deleting a file once nothing remains.
   - A behavioral defect stands on a reproduction that was run; without one it is a guess. Rejecting a finding takes the same: its reproduction run at the current commit, or the test that covers the case. A point about the spec is settled by a concrete case worked through. Structural reviews use the independently verified source evidence of Mode C in tools/review.md.
