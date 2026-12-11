@@ -483,7 +483,6 @@ void init_values() {
 		for (uint32_t b = 0; b < entry.size; b++) {
 			entry.zero_default = entry.zero_default && probe[b] == 0;
 		}
-		// Since 4.4 (core/extension/gdextension_interface.cpp:792-811; ed1daf0).
 		if (is_packed(type)) {
 			entry.internal = gdextension_interface::variant_get_ptr_internal_getter(engine_type);
 			entry.zero_default = false;
@@ -1520,17 +1519,6 @@ uint32_t content_hash(const Variant &p_value) {
 // at the first container, since most keys hold none.
 using Copies = std::optional<std::unordered_map<uint64_t, Variant>>;
 
-// Godot has duplicate_deep() from 4.5. Before, a module that calls it does not
-// load, as the engine lacks the method.
-template <typename T>
-static T duplicate_deep(const T &p_container, int64_t p_mode) {
-#if GODOT_VERSION_MINOR >= 5
-	return p_container.duplicate_deep(p_mode);
-#else
-	ERR_FAIL_V_MSG(p_container.duplicate(true), "duplicate_deep() needs Godot 4.5.");
-#endif
-}
-
 // Copies a value's containers level by level: for deep_copy() (`!p_freeze`,
 // with `p_mode` for duplicate_deep()), or for frozen_copy() (`p_freeze`),
 // since make_read_only() leaves inner containers alone and cannot be undone
@@ -1552,7 +1540,7 @@ static Variant copy_containers(const Variant &p_value, int64_t p_mode, bool p_fr
 		const auto duplicated = [&](const Variant &p_object) {
 			Array wrapped;
 			wrapped.push_back(p_object);
-			return duplicate_deep(wrapped, p_mode)[0];
+			return wrapped.duplicate_deep(p_mode)[0];
 		};
 		// A Variant by what it holds.
 		for_each_active_leaf(type, copy.data, [&](ValueType p_storage, uint8_t *p_leaf) {
@@ -1585,9 +1573,9 @@ static Variant copy_containers(const Variant &p_value, int64_t p_mode, bool p_fr
 	}
 	if (!p_freeze && !keeps_boxes(p_value)) {
 		if (array) {
-			return p_mode < 0 ? Array(p_value).duplicate(true) : duplicate_deep(Array(p_value), p_mode);
+			return p_mode < 0 ? Array(p_value).duplicate(true) : Array(p_value).duplicate_deep(p_mode);
 		}
-		return p_mode < 0 ? Dictionary(p_value).duplicate(true) : duplicate_deep(Dictionary(p_value), p_mode);
+		return p_mode < 0 ? Dictionary(p_value).duplicate(true) : Dictionary(p_value).duplicate_deep(p_mode);
 	}
 	auto &copies = r_copies ? *r_copies : r_copies.emplace();
 	const uint64_t id = object_id_of(p_value);

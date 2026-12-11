@@ -186,7 +186,6 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 		// project's override gives before the user's, as the editor makes it
 		// (editor/settings/editor_settings.cpp:1576-1577), and the plugin takes
 		// the override away as it starts (PetEditorPlugin::_enter_tree()).
-		// Before 4.5 the editor reads no override.
 		if (!ProjectSettings::get_singleton()->has_setting(PetEditorPlugin::LOG_LINES)) {
 			for (const String &arg : OS::get_singleton()->get_cmdline_user_args()) {
 				if (arg.begins_with("--petrichor-")) {

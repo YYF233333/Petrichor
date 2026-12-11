@@ -30,13 +30,11 @@ PackedStringArray PetHighlighter::_get_supported_languages() const {
 	return PackedStringArray({ _get_name() });
 }
 
-#if GODOT_VERSION_MINOR >= 5
 Ref<EditorSyntaxHighlighter> PetHighlighter::_create() const {
 	Ref<PetHighlighter> created;
 	created.instantiate();
 	return created;
 }
-#endif
 
 void PetHighlighter::_update_cache() {
 	const Ref<EditorSettings> settings = EditorInterface::get_singleton()->get_editor_settings();

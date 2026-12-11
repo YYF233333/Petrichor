@@ -85,8 +85,8 @@ struct Utility {
 	bool is_math; // Filed under math, which constant expressions may call (spec §4.5).
 };
 
-// The minor version of Godot 4 that the build is for (architecture §6.3).
-extern const uint32_t ENGINE_MINOR;
+// The inspector accepts an argument to @export_multiline from Godot 4.6.
+extern const bool SUPPORTS_EXPORT_MULTILINE_HINT;
 
 const Class *find_class(std::string_view p_name);
 const Utility *find_utility(std::string_view p_name);

@@ -45,6 +45,8 @@ sys.path.insert(0, str(ROOT / "tests" / "engine"))
 import run as engine_tests  # noqa: E402
 
 ADDON = "addons/petrichor"
+SUPPORTED_APIS = ("4.5", "4.6", "4.7", "4.8")
+REQUIRED_APIS = ("4.5", "4.6", "4.7")
 PET = ["bin/pet.windows.x86_64.exe", "bin/pet.linux.x86_64", "bin/pet.macos.universal"]
 EXECUTABLES = (".dll", ".so", ".dylib", "/pet", *(name.removeprefix("bin") for name in PET))
 DOCS = ("getting-started.md", "getting-started.zh.md", "language-spec.md", "language-spec.zh.md")
@@ -198,8 +200,12 @@ def main():
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     found = builds(args.libraries)
+    if unexpected := found.keys() - set(SUPPORTED_APIS):
+        sys.exit(f"Unsupported Godot builds in {args.libraries}: {', '.join(sorted(unexpected))}.")
     if engine_tests.DEFAULT_ENGINE not in found:
         sys.exit(f"{args.libraries} lacks the build for Godot {engine_tests.DEFAULT_ENGINE}, whose addon the demo has.")
+    if not args.allow_missing and (missing := set(REQUIRED_APIS) - found.keys()):
+        sys.exit(f"{args.libraries} lacks builds for Godot {', '.join(sorted(missing))}.")
     for version in sorted(found, key=lambda v: tuple(map(int, v.split(".")))):
         addon = addon_files(found[version], version, args.allow_missing, args.release)
         write_zip(output / f"petrichor-{args.version}-godot-{version}-addon.zip", addon)

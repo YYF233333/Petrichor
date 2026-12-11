@@ -98,12 +98,12 @@ func restart_cast(enemy: Node3D):
 
 ## 试用
 
-运行 Petrichor 需要 4.4 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。预编译库支持在 Windows、Linux 和 macOS 上编辑，并能导出到这三个平台以及 Android 和 Web。从 [Releases](https://github.com/YYF233333/Petrichor/releases) 页面按需下载：
+运行 Petrichor 需要 4.5 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。预编译库支持在 Windows、Linux 和 macOS 上编辑，并能导出到这三个平台以及 Android 和 Web。从 [Releases](https://github.com/YYF233333/Petrichor/releases) 页面按需下载：
 
 - **演示包（`petrichor-<版本>-demo.zip`）**：含 Kenney FPS 起步工程与迁移脚本，面向 Godot 4.7，解压后用 Godot 打开即可运行。
 - **插件包（`petrichor-<版本>-godot-4.<m>-addon.zip`）**：按编辑器版本选，例如 Godot 4.5.x 用 `godot-4.5`，4.7 及更新的版本用 `godot-4.7`。解压到项目根目录生成 `addons/petrichor/`，重启编辑器即可新建 `.pet` 脚本。
 
-Godot 4.3 及更早版本的项目，请先升级到 4.4。
+Godot 4.4 及更早版本的项目，请先升级到 4.5。
 
 macOS 预编译库未经公证，解压后需解除系统隔离标记，详见[macOS 解除隔离](docs/getting-started.zh.md#macos-解除隔离)。
 
@@ -127,7 +127,7 @@ Petrichor 处于 0.x 预览阶段（自首个公开版 0.1 起），目标是在
 - **与 GDScript 的差异**：少数写法与 GDScript 相同、行为却不同，也不报编译错误。[语言规范](docs/language-spec.zh.md#12-与-gdscript-的关系)逐条列出了它们，0.9 之前都可以讨论。
 - **字节码与 lint**：字节码不跨构建版本兼容，升级后需要重编全部脚本。编辑器 lint 和标准库扩展还没有加入，也不绑定哪一版，做好了就随下一版发布。
 - **迁移与退路**：`pet migrate` 把需要你判断的地方都留作编译错误，并附上快速修复。带 `@tool` 的脚本留在 GDScript，等 0.5 再迁移。没有用到独有特性的脚本随时可以转回 GDScript。用到 `struct`、`Result` 等特性的文件不会转回，工具列出每一处。
-- **引擎版本**：支持 Godot 4.4 及之后的版本。4.7 之前 Godot 不告知哪些场景有未保存的改动，所以有几项编辑器功能的做法不同，见[旧版本 Godot](docs/getting-started.zh.md#旧版本-godot)。
+- **引擎版本**：支持 Godot 4.5 及之后的版本。4.7 之前 Godot 不告知哪些场景有未保存的改动，所以有几项编辑器功能的做法不同，见[旧版本 Godot](docs/getting-started.zh.md#旧版本-godot)。
 
 路线图速览：
 

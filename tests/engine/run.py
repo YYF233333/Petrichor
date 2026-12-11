@@ -1,5 +1,5 @@
 """Engine tests: run the test project headless with a Godot editor binary,
-4.7 or later, or 4.4 to 4.6 with the build for it (scons api_version=4.6),
+4.7 or later, or 4.5 to 4.6 with the build for it (scons api_version=4.6),
 or one built with precision=double with the build for it (scons
 precision=double custom_api_file=<the API file the editor dumps>).
 
@@ -503,19 +503,10 @@ def run_stale_bytecode(godot):
 
 
 def drain(connection):
-    """Reads the game's messages to the editor, which are not checked here,
-    and continues each break the game enters. Before 4.5 it stops at an error
-    though breakpoints are skipped, as there is no set_ignore_error_breaks
-    (core/debugger/remote_debugger.cpp:404, 568-573; 4.4.1-stable)."""
-    entered = encode_variant("debug_enter")
-    received = bytearray()
-    continued = 0
+    """Keep the game's debugger connection drained while it runs."""
     try:
-        while chunk := connection.recv(65536):
-            received.extend(chunk)
-            for _ in range(received.count(entered) - continued):
-                send_editor_message(connection, "continue", [])
-                continued += 1
+        while connection.recv(65536):
+            pass
     except OSError:
         pass
 
@@ -529,55 +520,7 @@ BEFORE = [
     # GDScript's @export_multiline takes a hint from 4.6.
     ("4.6", "language/annotation_check.pet", '@export_multiline("Hint")', "@export_multiline"),
     ("4.6", "language/annotation_reference.gd", '@export_multiline("Hint")', "@export_multiline"),
-    ("4.5", "language/annotation_check.pet", "@export_file_path pub", "@export_file pub"),
-    ("4.5", "language/annotation_reference.gd", "@export_file_path var", "@export_file var"),
-    ("4.5", "language/constant_check.pet", "PROPERTY_HINT_FILE_PATH", "PROPERTY_HINT_FILE"),
-    ("4.5", "language/language_test.gd", "PROPERTY_HINT_FILE_PATH", "PROPERTY_HINT_FILE"),
-    ("4.5", "language/container_check.pet", "resources.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)", "resources.duplicate(true)"),
-    ("4.5", "language/language_test.gd", '"true true [1] false"', '"true true [1] true"'),
-    # GDScript exports a Variant from 4.5, and this language a value type's T?
-    # too, which the inspector edits as a Variant from 4.5.
-    ("4.5", "language/annotation_check.pet", "@export pub var anything: Variant", "pub var anything: Variant"),
-    ("4.5", "language/annotation_reference.gd", "@export var anything: Variant", "var anything: Variant"),
-    ("4.5", "language/export_revert.pet", "@export pub var maybe: Hit?", "@export pub var maybe: Hit"),
-    # Logger is from 4.5 (ERROR_LOG_BEFORE_LOGGER).
-    ("4.5", "language/language_test.gd", "OS.add_logger(", "ErrorLog.add_logger("),
-    ("4.5", "language/language_test.gd", "OS.remove_logger(", "ErrorLog.remove_logger("),
-    ("4.5", "addons/petrichor_checks/plugin.gd", "OS.add_logger(", "ErrorLog.add_logger("),
-    ("4.5", "addons/petrichor_checks/plugin.gd", "OS.remove_logger(", "ErrorLog.remove_logger("),
-    ("4.5", "addons/petrichor_checks/plugin.gd", " extends Logger:", " extends RefCounted:"),
-    ("4.5", "addons/petrichor_checks/plugin.gd", "Array[ScriptBacktrace]", "Array"),
-    ("4.5", "addons/petrichor_checks/plugin.gd", "error_type == ERROR_TYPE_WARNING", "error_type == 2"),
-    # Godot 4.4 reports the override twice.
-    ("4.5", "addons/petrichor_checks/plugin.gd", '["editor_inherit_child.pet:3: The override widens its base return type."]', '["editor_inherit_child.pet:3: The override widens its base return type.", "editor_inherit_child.pet:3: The override widens its base return type."]'),
-    # The engine's texts before 4.5 (core/io/resource_loader.cpp:344,
-    # modules/gdscript/gdscript_warning.cpp:120; 4.4.1-stable).
-    ("4.5", "language/language_test.gd", "Failed loading resource: res://language/missing.tres.", "Failed loading resource: res://language/missing.tres. Make sure resources have been imported by opening the project in the editor at least once."),
-    ("4.5", "language/language_test.gd", "keyword is unnecessary because", "keyword not needed in this case, because"),
 ]
-
-# Before 4.5 the checks cannot read the engine's errors, as there is no
-# Logger: each check takes those it expects as reported, and expect_run()
-# finds each in the output, and no other.
-ERROR_LOG_BEFORE_LOGGER = '''@tool
-extends RefCounted
-
-
-static func add_logger(_logger: Object) -> void:
-	pass
-
-
-static func remove_logger(_logger: Object) -> void:
-	pass
-
-
-func compare(expected: Array[String], prefix: String) -> String:
-	var where := RegEx.create_from_string("^[^:]+:\\\\d+: ")
-	for error in expected:
-		var found := where.search(error)
-		print(prefix, ": expected error: ", error.substr(found.get_end()) if found else error)
-	return ""
-'''
 
 
 # Checks of what an engine has from a version, which fail before it; one that
@@ -605,8 +548,6 @@ def needed(name):
 
 
 def for_engine(root):
-    if older(ENGINE, "4.5") and (root / "error_log.gd").is_file():
-        (root / "error_log.gd").write_text(ERROR_LOG_BEFORE_LOGGER, encoding="utf-8")
     for version, file, text, before in BEFORE:
         path = root / file
         if older(ENGINE, version) and path.is_file():
@@ -1657,11 +1598,7 @@ def run_pet_group(godot):
                     copy.unlink()
                 except OSError:
                     time.sleep(0.1)
-        # Before 4.5 a headless editor makes a preview of each scene it
-        # imports, as of the GLBs, and the dummy renderer has no image for it
-        # (editor/import/3d/resource_importer_scene.cpp:3185,
-        # editor/editor_interface.cpp:212; 4.4.1-stable).
-        errors = [line for line in output.splitlines() if "ERROR" in line and not (older(ENGINE, "4.5") and 'Parameter "t" is null' in line)]
+        errors = [line for line in output.splitlines() if "ERROR" in line]
         expect("pet: the service reports no errors", not errors, output)
         read_pet_logs(project)
     check_migrate(godot)
@@ -2801,9 +2738,8 @@ def run_export_groups(godot):
         (unassigned / "abstract_export_check.pet").write_text("@abstract\nextends Node\n", encoding="utf-8")
         (unassigned / "unassigned_export_check.tscn").write_text('[gd_scene format=3]\n\n[ext_resource type="Script" path="res://unassigned_export_check.pet" id="1"]\n[ext_resource type="Script" path="res://abstract_export_check.pet" id="2"]\n\n[node name="Root" type="Node"]\n\n[node name="Child" type="Node" parent="."]\nscript = ExtResource("1")\n\n[node name="Unit" type="Node" parent="."]\nscript = ExtResource("2")\n', encoding="utf-8")
         # So does a resource file's check: a struct it stores that does not
-        # decode (spec §4.3). A value type's T? is exported from 4.5 (BEFORE).
-        optional = "" if older(ENGINE, "4.5") else "?"
-        (unassigned / "loot_export_check.pet").write_text(f"extends Resource\n\npub struct Hit:\n\tvar damage: int\n\n@export pub var hit: Hit{optional}\n", encoding="utf-8")
+        # decode (spec §4.3).
+        (unassigned / "loot_export_check.pet").write_text("extends Resource\n\npub struct Hit:\n\tvar damage: int\n\n@export pub var hit: Hit?\n", encoding="utf-8")
         (unassigned / "loot_export_check.tres").write_text('[gd_resource type="Resource" format=3]\n\n[ext_resource type="Script" path="res://loot_export_check.pet" id="1"]\n\n[resource]\nscript = ExtResource("1")\nhit = {\n"damage": "5"\n}\n', encoding="utf-8")
         code, built = run(godot, "-e", "--path", str(unassigned), "--", "--petrichor-build")
         code_export, output = run(godot, "--path", str(unassigned), "--export-pack", HOST_PLATFORM, str(tmp / "unassigned.pck"))

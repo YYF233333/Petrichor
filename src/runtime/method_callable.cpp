@@ -92,14 +92,7 @@ void discard(const Variant &p_object) {
 	if (!object) {
 		return;
 	}
-#if GODOT_VERSION_MINOR >= 5
 	gdextension_interface::object_set_script_instance(object, nullptr);
-#else
-	// The extension cannot set the instance before 4.5 (engine facts). This
-	// frees it too, then emits property_list_changed and script_changed
-	// (core/object/object.cpp:972-990; 4.4.1-stable).
-	internal::get_object_instance_binding(object)->set_script(Variant());
-#endif
 	// The ObjectID's top bit marks a RefCounted object (core/object/object_id.h:45).
 	if (!(id >> 63)) {
 		gdextension_interface::object_destroy(object);

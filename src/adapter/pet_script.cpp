@@ -260,17 +260,12 @@ bool has_statics(const ClassImage &p_image) {
 }
 
 // Whether code of this language on an object runs in this process (spec
-// §12.6): in the game always; in the editor only a class with @tool, or one
-// that new() makes, as new() and static functions run there too.
+// §12.6): in the game always; in the editor only a class with @tool.
+// Explicit new() attaches its instance directly.
 static bool runs_attached(const ClassImage &p_image) {
 	static const bool editor = Engine::get_singleton()->is_editor_hint();
-	return !editor || p_image.module.is_tool || attaching_new();
+	return !editor || p_image.module.is_tool;
 }
-
-#if GODOT_VERSION_MINOR < 5
-// While retire() sets the script again, the engine makes a placeholder.
-static thread_local bool retiring = false;
-#endif
 
 String header_icon_path(const PetHeader &p_header, const String &p_path) {
 	if (p_header.icon.is_empty() || p_header.icon.is_absolute_path()) {
@@ -519,20 +514,9 @@ void PetScript::retire(const std::vector<PetInstance *> &p_instances) {
 				stored.emplace_back(old->member_names[i], vm::read_variable(old, member, instance->storage->members + member.offset, instance->context(), false));
 			}
 		}
-#if GODOT_VERSION_MINOR >= 5
 		// Frees the instance, and emits nothing (core/object/object.cpp:998-1008; ed1daf0).
 		gdextension_interface::object_set_script_instance(owner->_owner, _placeholder_instance_create(owner));
 		owner->notify_property_list_changed();
-#else
-		// The extension cannot set the instance before 4.5 (engine facts). Setting
-		// the script again frees it and emits script_changed twice, on which the
-		// scene dock only redraws the node (core/object/object.cpp:972-990,
-		// editor/gui/scene_tree_editor.cpp:742-750; 4.4.1-stable).
-		retiring = true;
-		owner->set_script(Variant());
-		owner->set_script(Ref<PetScript>(this));
-		retiring = false;
-#endif
 		for (const auto &[name, value] : stored) {
 			owner->set(name, value);
 		}
@@ -760,11 +744,6 @@ std::vector<std::pair<String, Site>> PetScript::live_instances() {
 }
 
 bool PetScript::_can_instantiate() const {
-#if GODOT_VERSION_MINOR < 5
-	if (retiring) {
-		return false;
-	}
-#endif
 	const std::shared_ptr<const ClassImage> current = get_image();
 	if (!current || current->module.is_abstract || !runs_attached(*current)) {
 		return false;
@@ -1236,9 +1215,8 @@ Variant PetScript::_get_rpc_config() const {
 	return config;
 }
 
-// 4.7 no longer calls it (core/object/script_language.h:204, ed1daf0), but in
-// 4.4 to 4.6 Script.instance_has() reaches it (4.4-stable:
-// core/object/script_language.h:148), and 0.4 builds for those.
+// Script.instance_has() reaches this override through Godot 4.6
+// (core/object/script_language.h:157, 35e80b3a; :204, ed1daf0).
 bool PetScript::_instance_has(Object *p_object) const {
 	return find_instance(p_object) != nullptr;
 }

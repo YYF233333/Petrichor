@@ -45,13 +45,11 @@ func _run(only: String) -> void:
 	OS.add_logger(errors)
 
 	var checks: Array[Callable] = [_check_scene, _check_tool, _check_new_script, _check_reread_file, _check_header, _check_global_bases, _check_placeholder_fallback, _check_constant_defaults, _check_declared_preloads, _check_other_defaults, _check_struct_exports, _check_stored_exports, _check_scene_exports, _check_named_members, _check_inheritance_recovery, _check_instanced_scene_change, _check_instanced_unique, _check_shared_load, _check_scene_marks, _check_lookup, _check_completion]
-	# Godot 4.4 makes each tab's highlighter of the base class (engine facts).
-	if Engine.get_version_info().minor >= 5:
-		checks.append(_check_highlighting)
+	checks.append(_check_highlighting)
 	checks.append_array([_check_members_overview, _check_documentation, _check_script_dialog, _check_autoload_by_uid, _check_rename_reloads, _check_rename_undo_moved])
 	if godot_4_7:
 		checks.append_array([_check_tool_save, _check_tool_reloads, _check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
-		# Headless 4.4.1 to 4.6.3 take F2 in a GDScript tab elsewhere, also when
+		# Headless Godot through 4.6 take F2 in a GDScript tab elsewhere, also when
 		# the plugin leaves it, and no script editor of theirs renames on F2.
 		checks.append(_check_other_scripts_keys)
 	elif only.is_empty():
@@ -209,9 +207,9 @@ func _check_tool_save() -> void:
 	_check(FileAccess.get_file_as_bytes(scenes[2]) == other_bytes, "a scene that was not opened is not written")
 
 	caller.free()
-	_close_scene()
+	EditorInterface.close_scene()
 	EditorInterface.open_scene_from_path(scenes[1])
-	_close_scene()
+	EditorInterface.close_scene()
 	for path in [tool_path, caller_path]:
 		for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
 			DirAccess.remove_absolute(file)
@@ -682,7 +680,7 @@ func _check_scene_marks() -> void:
 	_check_errors(['Parameter "t" is null.'], "saving the scene reports only its missing thumbnail")
 	_check(root.call("_get_configuration_warnings").is_empty() and not _dock_tooltips(root).contains(mark), "the scene dock no longer shows it once the scene is saved")
 
-	_close_scene()
+	EditorInterface.close_scene()
 	for file in [scene_path, script_path, script_path + ".uid", "res://.godot/petrichor/editor_marks.petc"]:
 		DirAccess.remove_absolute(file)
 
@@ -884,14 +882,12 @@ func _check_script_dialog() -> void:
 	var path: LineEdit = dialog.find_children("*", "LineEdit", true, false).filter(func(e): return e.text.begins_with("res://"))[0]
 	_check(path.text == script_path and not dialog.get_ok_button().disabled, "the dialog proposes a .pet file named after the node, which it accepts")
 	var templates: OptionButton = dialog.find_children("*", "OptionButton", true, false)[1]
-	# Godot 4.4 turns templates off by default and then shows "Empty", whose
-	# template it still uses (editor/script_create_dialog.cpp:126, 680-706;
-	# 4.4.1-stable): the file below shows it.
-	_check(templates.get_item_text(templates.selected) in ["Object: Empty", "Empty"], "the dialog offers the empty template")
+	var empty_template := "Empty" if templates.disabled else "Object: Empty"
+	_check(templates.get_item_text(templates.selected) == empty_template, "the dialog offers the empty template")
 	dialog.get_ok_button().pressed.emit()
 	var script: Script = load(script_path)
 	_check(FileAccess.get_file_as_string(script_path) == "extends Node2D\n" and script.get_class() == "PetScript" and player.get_script() == script, "the file has the language's template, loads as its script, and the node has it")
-	_close_scene()
+	EditorInterface.close_scene()
 	for file in [scene_path, script_path, script_path + ".uid", "res://.godot/petrichor/player.petc"]:
 		DirAccess.remove_absolute(file)
 
@@ -1021,7 +1017,7 @@ func _check_rename() -> void:
 	var other := dir + "/other.tscn"
 	_write(other, '[gd_scene format=3]\n\n[node name="Other" type="Node"]\n')
 	EditorInterface.open_scene_from_path(other)
-	_close_scene()
+	EditorInterface.close_scene()
 	await get_tree().process_frame
 	EditorInterface.edit_script(load(unit))
 	await _press(code, "ui_undo")
@@ -1052,7 +1048,7 @@ func _check_rename() -> void:
 	_check(code.text == text, "the open script's own history is kept through it, the edit before the rename too")
 	_check_errors([], "renaming reports nothing")
 
-	_close_scene()
+	EditorInterface.close_scene()
 	for file in [unit, user, side]:
 		script_editor.close_file(file)
 	for file in DirAccess.get_files_at(dir):
@@ -1222,9 +1218,9 @@ func _check_rename_open_scenes() -> void:
 	var refused := _references_tree().get_root().get_child(0).get_text(0) if _references_tree().get_root().get_child_count() > 0 else ""
 	_check(refused.begins_with(unit + ": An open scene that has no file yet") and code.text == renamed, "a rename is refused while a scene without a file places the script: " + refused)
 	instance.free()
-	_close_scene()
+	EditorInterface.close_scene()
 	EditorInterface.open_scene_from_path(holder)
-	_close_scene()
+	EditorInterface.close_scene()
 	code.undo()
 	EditorInterface.get_script_editor().close_file(unit)
 	for file in DirAccess.get_files_at(dir):
@@ -1265,7 +1261,7 @@ func _check_rename_reloads() -> void:
 		await get_tree().process_frame
 		var root := EditorInterface.get_edited_scene_root()
 		shown.append((root.get_node("Unit") if open == holder else root).get("pace"))
-		_close_scene()
+		EditorInterface.close_scene()
 		await get_tree().process_frame
 	_check(shown == [5, 5], "a rename reloads each open scene showing a scene it rewrote: %s" % [shown])
 	for file in DirAccess.get_files_at(dir):
@@ -1299,7 +1295,7 @@ func _check_rename_undo_moved() -> void:
 		await get_tree().process_frame
 	var told := _toasts().filter(func(t): return t.begins_with("Cannot rename it to \"stride\""))
 	_check(FileAccess.get_file_as_string(unit).contains("var pace") and told == ["Cannot rename it to \"stride\": it would change %s, where it changed %s, %s." % [unit, unit, scene]], "an undo that would change fewer files than the rename did changes nothing, and says so: %s" % [told])
-	_close_scene()
+	EditorInterface.close_scene()
 	await get_tree().process_frame
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))
@@ -1389,7 +1385,7 @@ func _check_rename_unsaveable() -> void:
 	FileAccess.set_read_only_attribute(holder, false)
 	FileAccess.set_unix_permissions(holder, mode)
 	undo_redo.get_history_undo_redo(undo_redo.get_object_history_id(holder_root)).undo()
-	_close_scene()
+	EditorInterface.close_scene()
 	EditorInterface.get_script_editor().close_file(unit)
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))
@@ -1471,7 +1467,7 @@ func _check_rename_loaded() -> void:
 	var value = load(blaster).get("shot_spread")
 	EditorInterface.save_scene()
 	_check(value == 2.0 and FileAccess.get_file_as_string(blaster).contains("\nshot_spread = 2.0\n") and FileAccess.get_file_as_string(weapon).contains("shot_spread"), "a loaded resource holds its value under the new name, which saving keeps: %s %s" % [value, FileAccess.get_file_as_string(blaster).c_escape()])
-	_close_scene()
+	EditorInterface.close_scene()
 	EditorInterface.get_script_editor().close_file(user)
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))
@@ -1739,7 +1735,7 @@ func _check_shown_again() -> void:
 	await get_tree().process_frame
 	_check(not _shown_errors().contains('has no node at "Label"'), "shown again after the scene gained the node, the tab no longer lists it")
 	undo_redo.get_history_undo_redo(undo_redo.get_object_history_id(root)).undo()
-	_close_scene()
+	EditorInterface.close_scene()
 	EditorInterface.get_script_editor().close_file(script_path)
 	for file in [script_path, script_path + ".uid", scene_path, "res://.godot/petrichor/editor_shown.petc"]:
 		DirAccess.remove_absolute(file)
@@ -1839,7 +1835,7 @@ func _check_node_moves() -> void:
 	await _scene_step(history.undo)
 	OS.remove_logger(printed)
 	_check_errors([], "moving nodes reports nothing")
-	_close_scene()
+	EditorInterface.close_scene()
 	for file in [root_script, gun_script]:
 		script_editor.close_file(file)
 	for file in DirAccess.get_files_at(dir):
@@ -1948,13 +1944,6 @@ func _find_item(item: TreeItem, node: Node) -> TreeItem:
 		if found:
 			return found
 	return null
-
-
-# EditorInterface binds close_scene() from Godot 4.5; before, the scene stays
-# open.
-func _close_scene() -> void:
-	if EditorInterface.has_method("close_scene"):
-		EditorInterface.call("close_scene")
 
 
 # Script binds has_script_method() from Godot 4.7.

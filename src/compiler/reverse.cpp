@@ -2,7 +2,6 @@
 
 #include "compiler/analysis.h"
 #include "compiler/ast.h"
-#include "compiler/builtin_api.h"
 #include "compiler/checker.h"
 #include "compiler/migration.h"
 #include "compiler/parser.h"
@@ -204,21 +203,6 @@ class Converter {
 	// The token and the spaces after it.
 	void erase_word(uint32_t p_at) {
 		erase(tokens[p_at].offset, spaces_after(tokens[p_at].end()));
-	}
-
-	// The `abstract` of the class's @abstract: the file's first for the file's
-	// class, whose header it opens, else the last before the inner class's name.
-	uint32_t abstract_token(const ClassDecl &p_class) const {
-		uint32_t found = 0;
-		for (uint32_t i = 1; i < tokens.size() && i < p_class.name_token; i++) {
-			if (tokens[i - 1].kind == TokenKind::At && is_word(tokens[i], "abstract")) {
-				found = i;
-				if (p_class.name_token == NO_TOKEN) {
-					break;
-				}
-			}
-		}
-		return found;
 	}
 
 	// The tokens from `p_first` to `p_last`, with their line when nothing
@@ -1043,10 +1027,6 @@ public:
 		} else if constexpr (std::is_same_v<T, ClassDecl>) {
 			if (!p_node.implements.empty()) {
 				refuse(p_node.implements[0].name_token, std::string(LACKS) + "interface.");
-			}
-			if (p_node.is_abstract && builtin::ENGINE_MINOR < 5) {
-				const std::string name = !p_node.name.empty() ? p_node.name : (!p_node.class_name.empty() ? p_node.class_name : path);
-				refuse(abstract_token(p_node), std::string(LACKS) + "@abstract before Godot 4.5, and " + name + " is abstract.");
 			}
 			// @owner(T) and @parent(T) go, and `owner` is the Node GDScript has
 			// (spec §7.3).

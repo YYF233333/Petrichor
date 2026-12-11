@@ -39,10 +39,11 @@ if not GetOption("help"):
     except OSError:
         print("Another SCons is building in this tree; wait for it to end.")
         Exit(1)
-# Each minor version of Godot from 4.4 has a build of its own, chosen by
+# Each minor version of Godot from 4.5 has a build of its own, chosen by
 # godot-cpp's api_version (architecture §6.3). The tests and benchmarks load
 # the default one.
 DEFAULT_API = "4.7"
+MIN_API = "4.5"
 
 
 def configure_godot_cpp():
@@ -64,6 +65,9 @@ def configure_godot_cpp():
         cpp_tool.options(opts, env)
         opts.Add(BoolVariable("sanitize", "Build with AddressSanitizer and UndefinedBehaviorSanitizer", False))
         opts.Update(env)
+        if tuple(map(int, env["api_version"].split("."))) < tuple(map(int, MIN_API.split("."))):
+            print(f"Petrichor requires Godot {MIN_API} or newer; api_version={env['api_version']} is unsupported.")
+            Exit(1)
         Help(opts.GenerateHelpText(env))
         unknown = opts.UnknownVariables()
         if unknown:
@@ -224,7 +228,7 @@ def generate_value_types(target, source, env):
 builtin_api_source = build_dir + "/gen/builtin_api.gen.cpp"
 env.Command(
     builtin_api_source,
-    [api_file, "src/compiler/binding_metadata.txt", "src/compiler/builtin_api_gen.py"] + (["thirdparty/godot-cpp/gdextension/extension_api-4-7.json"] if api_version in ("4.4", "4.5", "4.6") else []),
+    [api_file, "src/compiler/binding_metadata.txt", "src/compiler/builtin_api_gen.py"] + (["thirdparty/godot-cpp/gdextension/extension_api-4-7.json"] if api_version in ("4.5", "4.6") else []),
     Action(generate_builtin_api, "Generating $TARGET"),
 )
 # The sizes of 64-bit builds, which builds for 32-bit platforms take too.
@@ -368,8 +372,6 @@ if not only_compiler_tests:
         libraries.insert(0, compiler_library)
 
     env.Prepend(LIBS=libraries)
-    # Android's 16 KB pages, which NDKs before r28, as the 4.4 package's, do
-    # not align for by default.
     if env["platform"] == "android":
         env.Append(LINKFLAGS=["-Wl,-z,max-page-size=16384", "-Wl,-z,common-page-size=16384"])
     library = env.SharedLibrary(

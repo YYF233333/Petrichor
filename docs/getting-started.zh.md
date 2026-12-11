@@ -6,9 +6,9 @@ English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/gettin
 
 ## 环境要求与支持平台
 
-运行 Petrichor 需要 4.4 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。仍在用 Godot 4.3 或更早版本的项目请先升级到 4.4。更早的引擎缺少带类型字典等基础设施，无法让带类型容器在各版本间保持一致的 FFI 行为。用 `precision=double` 编译的引擎需要自己编库，见[双精度构建的 Godot](#双精度构建的-godot)。
+运行 Petrichor 需要 4.5 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。仍在用 Godot 4.4 或更早版本的项目请先升级到 4.5。用 `precision=double` 编译的引擎需要自己编库，见[双精度构建的 Godot](#双精度构建的-godot)。
 
-每次发布都会在 CI 中使用官方编辑器和官方导出模板做完整验证，覆盖编辑、运行以及 debug / release 导出。Godot 4.7 在三个平台上验证，4.4、4.5、4.6 各取最新补丁版在 Linux 上验证。
+每次发布都会在 CI 中使用官方编辑器和官方导出模板做完整验证，覆盖编辑、运行以及 debug / release 导出。Godot 4.7 在三个平台上验证，4.5 和 4.6 各取最新补丁版在 Linux 上验证。
 
 | 平台 | 库 | 测试环境 |
 |---|---|---|
@@ -20,10 +20,10 @@ English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/gettin
 
 | 导出平台 | 库 | 测试环境 |
 |---|---|---|
-| Android | arm64、arm32、x86_64、x86（需要 Android 7.0 及以上） | 模拟器：Godot 4.7 的 x86_64 和 x86，Godot 4.4 的 x86_64 |
-| Web | wasm32，带线程与不带线程 | 无头 Chromium，Godot 4.4 到 4.7 |
+| Android | arm64、arm32、x86_64、x86（需要 Android 7.0 及以上） | 模拟器：Godot 4.7 的 x86_64 和 x86，Godot 4.5 的 x86_64 |
+| Web | wasm32，带线程与不带线程 | 无头 Chromium，Godot 4.5 到 4.7 |
 
-导出到 Web 时，在 Web 导出预设里勾选 **Extensions Support**。Godot 的 Web 模板只在这个模式下加载扩展，没勾选时 Petrichor 会报错并停止导出。Android 在各 Godot 版本上都需要 7.0（API 24）及以上，4.4 也一样，尽管它自己的模板还能装到 5.0。ARM 架构的 Android 库还没有实际运行过，因为 CI 没有 ARM 模拟器。插件包里也有 iOS 的库，但还没在真机或模拟器上跑过，所以暂不支持 iOS。
+导出到 Web 时，在 Web 导出预设里勾选 **Extensions Support**。Godot 的 Web 模板只在这个模式下加载扩展，没勾选时 Petrichor 会报错并停止导出。Android 在各 Godot 版本上都需要 7.0（API 24）及以上。ARM 架构的 Android 库还没有实际运行过，因为 CI 没有 ARM 模拟器。插件包里也有 iOS 的库，但还没在真机或模拟器上跑过，所以暂不支持 iOS。
 
 ## 安装与运行
 
@@ -36,14 +36,13 @@ English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/gettin
 
 ### 旧版本 Godot
 
-Godot 从 4.7 起才告知扩展哪些场景有未保存的改动。在 4.4 到 4.6 上，Godot 启动时会给出相应的警告，有几处编辑器行为不同：
+Godot 从 4.7 起才告知扩展哪些场景有未保存的改动。在 4.5 和 4.6 上，Godot 启动时会给出相应的警告，有几处编辑器行为不同：
 
 - 在 Godot 内执行重命名时，受影响的已打开场景都会先保存，不只是有未保存改动的那些。预览在 "Saved first" 下列出它们。
 - 从 VS Code 等其他编辑器发起重命名，以及在 Godot 开着时运行 `pet format` 或 `pet migrate`，都会拒绝修改正在 Godot 中打开的场景，4.6 之前也会拒绝修改 Godot 已加载的资源。先在 Godot 里关掉它，或者改在 Godot 内重命名。
 - 检查按磁盘上的文件读取已打开的场景，看不到其中未保存的改动。
 - 其他工具改了磁盘上某个已打开的场景时，Godot 获得焦点后会询问怎么处理。在 Godot 里重新加载或保存它之前，重命名不会先保存它，而是拒绝。
-- 当前引擎版本的 GDScript 或检查器尚未支持的导出写法会在编译时直接报错，并写明所需的版本。4.4 上包括 `@export_file_path`、导出 `Variant` 或值类型的 `T?`；4.6 之前还包括 `@export_multiline` 的参数。
-- 在 4.4 上，`.pet` 脚本用 Godot 的标准高亮；转回 GDScript 时抽象类留在本语言，因为 GDScript 4.4 还没有 `@abstract`。
+- 当前引擎版本的 GDScript 或检查器尚未支持的导出写法会在编译时直接报错，并写明所需的版本，例如 4.6 之前 `@export_multiline` 的参数。
 
 ### 双精度构建的 Godot
 
@@ -74,7 +73,7 @@ ERROR: This Godot is built with precision=double, and this Petrichor library is 
    scons precision=double custom_api_file=<路径>/extension_api.json target=template_release
    ```
 
-   Godot 4.4 到 4.6 在每条 `scons` 命令后加上 `api_version=4.<m>`。编出的库在 `build/godot-4.<m>-double/bin/`。
+   Godot 4.5 和 4.6 在每条 `scons` 命令后加上 `api_version=4.<m>`。编出的库在 `build/godot-4.<m>-double/bin/`。
 
 3. 把它们复制到项目的 `addons/petrichor/bin/`，再在 `addons/petrichor/petrichor.gdextension` 的 `[libraries]` 一节按下面的顺序加三行。Windows 上是：
 
@@ -296,7 +295,7 @@ scons
 
 首次构建会顺带编译 godot-cpp，需要几分钟。产物是编辑器扩展库和 `pet` 工具，在 `tests/engine/project/bin/` 下。再次构建前，先关掉已加载这个库的 Godot 编辑器：Godot 不能重新加载扩展，Windows 上也无法覆盖正在使用的库。
 
-构建选项用 `scons -h` 查看。其中 `target=template_debug` 和 `target=template_release` 构建导出游戏用的库，`api_version=4.4`（或 `4.5`、`4.6`）为旧版 Godot 构建，产物在 `build/godot-<版本>/bin/`。
+构建选项用 `scons -h` 查看。其中 `target=template_debug` 和 `target=template_release` 构建导出游戏用的库，`api_version=4.5`（或 `4.6`）为旧版 Godot 构建，产物在 `build/godot-<版本>/bin/`。
 
 运行测试：
 
