@@ -809,6 +809,27 @@ struct EnumDecl {
 	}
 };
 
+using VariantFields = std::vector<std::pair<std::string, Type>>;
+
+inline VariantFields variant_fields(const Type &p_type, size_t p_index, const EnumDecl *p_decl) {
+	if (p_type.is_result()) {
+		return { { p_index == 0 ? "value" : "error", p_type.args[p_index] } };
+	}
+	if (p_type.is_settled()) {
+		if (p_index == 1) {
+			return { { "reason", Type::cancel_reason() } };
+		}
+		return p_type.args[0].kind == TypeKind::Void ? VariantFields{} : VariantFields{ { "value", p_type.args[0] } };
+	}
+	VariantFields fields;
+	if (p_decl && p_index < p_decl->values.size()) {
+		for (const VarDecl &field : p_decl->values[p_index].fields) {
+			fields.emplace_back(field.name, field.type);
+		}
+	}
+	return fields;
+}
+
 // `interface Name:` with the signatures of its methods and its properties (spec §3.9).
 struct InterfaceDecl {
 	std::string name;

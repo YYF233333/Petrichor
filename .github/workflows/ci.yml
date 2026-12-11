@@ -58,7 +58,7 @@ jobs:
           tests/compiler/bin/compiler_tests
       - if: matrix.build == 'sanitized'
         env:
-          ASAN_OPTIONS: detect_leaks=0:abort_on_error=1
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:abort_on_error=1
         run: |
           scons -j"$(nproc)" compiler_tests use_llvm=yes debug_symbols=yes sanitize=yes

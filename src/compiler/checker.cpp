@@ -107,12 +107,12 @@ bool Checker::is_wide(int p_slot) const {
 // The declaration of a migrated file that a value reads: what its name
 // refers to, a member, a parameter, a local or what a function returns.
 std::optional<Inflows::Key> Checker::read_declaration(const Expr &p_value) {
-	if (!options.inflows || !references || p_value.name_token >= cls.source->tokens.size()) {
+	if (!options.inflows || !outputs.references || p_value.name_token >= cls.source->tokens.size()) {
 		return std::nullopt;
 	}
 	const uint32_t offset = cls.source->tokens[p_value.name_token].offset;
-	const auto read = std::find_if(references->rbegin(), references->rend(), [&](const Reference &p_reference) { return p_reference.begin == offset && !p_reference.declares; });
-	if (read == references->rend()) {
+	const auto read = std::find_if(outputs.references->rbegin(), outputs.references->rend(), [&](const Reference &p_reference) { return p_reference.begin == offset && !p_reference.declares; });
+	if (read == outputs.references->rend()) {
 		return std::nullopt;
 	}
 	const DeclId &target = read->target;
@@ -303,13 +303,13 @@ void Checker::error_in_scene(const TokenRange &p_range, const Scene &p_scene, co
 	errors.back().node = p_node;
 }
 void Checker::warn(const TokenRange &p_range, const char *p_warning, const std::string &p_message) {
-	if (!warnings) {
+	if (!outputs.warnings) {
 		return;
 	}
 	Diagnostic warning{ cls.source->begin(p_range), cls.source->end(p_range), p_message };
 	warning.severity = Severity::Warning;
 	warning.warning = p_warning;
-	warnings->push_back(std::move(warning));
+	outputs.warnings->push_back(std::move(warning));
 }
 
 // A quick fix (spec §13.2) that writes each text over its tokens, named
@@ -435,15 +435,53 @@ std::string Checker::operand(const Expr &p_expr) const {
 	}
 }
 
-// Gives the error reported last the fix that unwraps `r_value`, a T? (spec
-// §3.4), which fails where GDScript fails on null, when `p_check` holds of the
-// code checked again with the value unwrapped. What else that code lacks
-// stays to fix after it. A value that is not shared, as an object, an Array
-// or a Dictionary is, unwrapped where it is a part of what is assigned, is a
-// copy: the place must take the write, with no errors but those that an
-// automatic fix or another unwrap fixes, as a member that is not pub.
+Checker::Tentative::Tentative(Checker &r_checker, std::unique_ptr<Expr> *p_unwrap) :
+		checker(r_checker), errors(checker.errors.size()), references(checker.outputs.references), node_paths(checker.outputs.node_paths), warnings(checker.outputs.warnings), call_hint(checker.completion ? checker.completion->call_hint : std::string()), hint_at(checker.hint_at), wrapped(p_unwrap) {
+	if (checker.options.inflows) {
+		each_record(checker.options.inflows->records, [&](const auto &record) { records.push_back(record.size()); });
+	}
+	if (wrapped) {
+		std::unique_ptr<Expr> call = synthetic(ExprKind::Call, "unwrap", (*wrapped)->range);
+		call->base = std::move(*wrapped);
+		*wrapped = std::move(call);
+	}
+}
+
+Checker::Tentative::~Tentative() {
+	if (wrapped) {
+		std::unique_ptr<Expr> call = std::move(*wrapped);
+		*wrapped = std::move(call->base);
+	}
+	if (keep) {
+		return;
+	}
+	checker.errors.resize(errors);
+	references.restore(checker.outputs.references);
+	node_paths.restore(checker.outputs.node_paths);
+	warnings.restore(checker.outputs.warnings);
+	if (checker.completion) {
+		checker.completion->call_hint = call_hint;
+	}
+	if (checker.options.inflows) {
+		auto size = records.begin();
+		each_record(checker.options.inflows->records, [&](auto &record) { record.resize(*size++); });
+	}
+	checker.hint_at = hint_at;
+}
+
+bool Checker::Tentative::fixed() const {
+	return std::all_of(checker.errors.begin() + std::ptrdiff_t(errors), checker.errors.end(), [](const Diagnostic &p_error) {
+		return std::any_of(p_error.fixes.begin(), p_error.fixes.end(), [](const Fix &p_fix) { return p_fix.assumed() || p_fix.kind == FixKind::Unwrap || p_fix.kind == FixKind::ByName; });
+	});
+}
+
+std::optional<DeclId> Checker::Tentative::referred_at(uint32_t p_begin) const {
+	const std::vector<Reference> &output = *checker.outputs.references;
+	const auto found = std::find_if(output.begin() + std::ptrdiff_t(references.size), output.end(), [&](const Reference &p_reference) { return p_reference.begin == p_begin; });
+	return found == output.end() ? std::nullopt : std::optional<DeclId>(found->target);
+}
+
 void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<bool()> &p_check) {
-	// Completion shows no errors, and checking again would complete again.
 	if (completion) {
 		return;
 	}
@@ -452,13 +490,11 @@ void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<boo
 		written = part->base == r_value && r_value->type.kind != TypeKind::Object && !is_shared(r_value->type.unwrapped()) ? part : nullptr;
 	}
 	const Write unwrap{ r_value->range, operand(*r_value) + ".unwrap()" };
-	std::unique_ptr<Expr> unwrapped = synthetic(ExprKind::Call, "unwrap", r_value->range);
-	unwrapped->base = std::move(r_value);
-	r_value = std::move(unwrapped);
-	Tentative tried(*this);
-	const bool fits = p_check() && (!written || (check_place(*written) && tried.fixed()));
-	tried.end(false);
-	r_value = std::move(r_value->base);
+	bool fits;
+	{
+		const Tentative tried(*this, &r_value);
+		fits = p_check() && (!written || (check_place(*written) && tried.fixed()));
+	}
 	if (fits) {
 		fix({ unwrap }, FixKind::Unwrap);
 	}
@@ -545,30 +581,19 @@ void Checker::fix_untyped(const Expr &p_literal) {
 		const bool literal = p_at.kind == ExprKind::ArrayLiteral || p_at.kind == ExprKind::DictionaryLiteral;
 		return &p_at == &p_literal || (literal && std::any_of(p_at.args.begin(), p_at.args.end(), [&](const std::unique_ptr<Expr> &p_arg) { return p_self(*p_arg, p_self); }));
 	};
-	if (!untyped_value || (untyped_value->args.empty() && untyped_filled) || !reaches(*untyped_value, reaches)) {
+	if (!initializer.value || (initializer.value->args.empty() && initializer.filled) || !reaches(*initializer.value, reaches)) {
 		return;
 	}
 	// Over the colon of :=, which GDScript types as the literal.
-	const uint32_t last = untyped_name + (cls.source->tokens[untyped_name + 1].kind == TokenKind::Colon);
-	const std::string type = untyped_value->kind == ExprKind::ArrayLiteral ? "Array" : "Dictionary";
-	fix({ { TokenRange{ untyped_name, last }, cls.source->tokens[untyped_name].text + ": " + type + (last > untyped_name ? " " : "") } }, FixKind::Untyped);
-	untyped_fixed = true;
+	const uint32_t last = initializer.name + (cls.source->tokens[initializer.name + 1].kind == TokenKind::Colon);
+	const std::string type = initializer.value->kind == ExprKind::ArrayLiteral ? "Array" : "Dictionary";
+	fix({ { TokenRange{ initializer.name, last }, cls.source->tokens[initializer.name].text + ": " + type + (last > initializer.name ? " " : "") } }, FixKind::Untyped);
+	initializer.fixed = true;
 }
 
-// A constant's initializer or the default of a parameter `p := …`, which
-// GDScript types as the container the literal is, also an empty one
-// (modules/gdscript/gdscript_analyzer.cpp:2157-2168; ed1daf0).
-Type Checker::check_untyped_whole(Expr &r_value, uint32_t p_name, const Type &p_expected) {
-	const Expr *value = std::exchange(untyped_value, &r_value);
-	const uint32_t name = std::exchange(untyped_name, p_name);
-	const bool fixed = std::exchange(untyped_fixed, false);
-	const bool filled = std::exchange(untyped_filled, false);
-	const Type type = check_value(r_value, p_expected);
-	untyped_value = value;
-	untyped_name = name;
-	untyped_fixed = fixed;
-	untyped_filled = filled;
-	return type;
+Type Checker::check_initializer(Expr &r_value, const Type &p_expected, Initializer p_initializer) {
+	const ScopedValue scope(initializer, p_initializer);
+	return check_value(r_value, p_expected);
 }
 
 // Gives the error reported last the fix that makes the parameter `p_param`,
@@ -624,15 +649,15 @@ Reference *Checker::refer(uint32_t p_token, const DeclId &p_target, std::optiona
 }
 
 Reference *Checker::refer_bytes(uint32_t p_begin, uint32_t p_end, const DeclId &p_target) {
-	if (!references) {
+	if (!outputs.references) {
 		return nullptr;
 	}
 	Reference reference;
 	reference.target = p_target;
 	reference.begin = p_begin;
 	reference.end = p_end;
-	references->push_back(std::move(reference));
-	return &references->back();
+	outputs.references->push_back(std::move(reference));
+	return &outputs.references->back();
 }
 
 void Checker::refer_local(uint32_t p_token, const Type &p_type, bool p_constant) {
@@ -1107,9 +1132,20 @@ bool Checker::is_a(const Type &p_from, const Type &p_to) const {
 	return engine.inherits(p_from.engine_class(), p_to.name);
 }
 
-std::vector<Type> Checker::fields(const Type &p_struct) const {
+VariantFields Checker::variant_fields(const Type &p_type, size_t p_index) const {
+	const ClassDecl *owner = p_type.is_script_payload_enum() ? script_decl(p_type.script) : nullptr;
+	return compiler::variant_fields(p_type, p_index, owner ? owner->find_enum(p_type.interface_name()) : nullptr);
+}
+
+std::vector<Type> Checker::fields(const Type &p_type) const {
 	std::vector<Type> types;
-	if (const StructDecl *decl = struct_decl(p_struct)) {
+	if (p_type.kind == TypeKind::PayloadEnum) {
+		for (size_t i = 0; i < p_type.values->list.size(); i++) {
+			for (const auto &[name, type] : variant_fields(p_type, i)) {
+				types.push_back(type);
+			}
+		}
+	} else if (const StructDecl *decl = struct_decl(p_type)) {
 		for (const VarDecl &field : decl->fields) {
 			types.push_back(field.type);
 		}
@@ -1783,11 +1819,7 @@ void Checker::init_reads(const Expr &p_expr, const std::set<int> &p_assigned, st
 	if (member && (member->must_assign || member->is_late) && !p_assigned.count(p_expr.index) && r_reported.insert(p_expr.index).second) {
 		error(p_expr.range, "_init reads \"" + p_expr.text + "\" before assigning it: " + (member->is_late ? "an @late member has a value only once code assigns it." : "a member that must be assigned gets its value from the scene or the creator only after _init."));
 	}
-	for_each_child(p_expr, [&](const auto &p_child) {
-		if constexpr (std::is_same_v<std::decay_t<decltype(p_child)>, Expr>) {
-			init_reads(p_child, p_assigned, r_reported);
-		}
-	});
+	for_each_operand(p_expr, [&](const Expr &p_child) { init_reads(p_child, p_assigned, r_reported); });
 }
 
 // A setter of a member that must be assigned which may reach an await
@@ -1802,11 +1834,7 @@ void Checker::check_setter_awaits(const FuncDecl &p_setter, int p_member) {
 		if (p_expr.kind == ExprKind::Lambda) {
 			return; // It runs later.
 		}
-		for_each_child(p_expr, [&](const auto &p_child) {
-			if constexpr (std::is_same_v<std::decay_t<decltype(p_child)>, Expr>) {
-				visit(p_child, r_assigned);
-			}
-		});
+		for_each_operand(p_expr, [&](const Expr &p_child) { visit(p_child, r_assigned); });
 		const bool on_self = !p_expr.base || p_expr.base->kind == ExprKind::Self;
 		if (p_expr.kind == ExprKind::Call && on_self && (p_expr.target == Target::ScriptFunction || p_expr.target == Target::ScriptMethod || p_expr.target == Target::SuperMethod)) {
 			r_assigned.insert(p_member);
@@ -2269,14 +2297,6 @@ void for_each_node_path(const ClassDecl &p_class, const std::function<void(const
 		for_each_child(p_node, [&](const auto &p_child) { p_self(p_self, p_child); });
 	};
 	visit(visit, p_class);
-}
-
-std::vector<std::pair<std::string, bool>> export_annotations() {
-	std::vector<std::pair<std::string, bool>> names = { { "export_custom", true } };
-	for (const HintAnnotation &annotation : HINT_ANNOTATIONS) {
-		names.emplace_back(annotation.name, annotation.most > 0);
-	}
-	return names;
 }
 
 std::string signature(const std::string &p_name, std::vector<std::string> p_params, bool p_vararg, int p_current, const std::string &p_result) {

@@ -267,7 +267,7 @@ jobs:
       - name: Compiler tests
         run: |
           scons compiler_tests use_llvm=yes debug_symbols=yes sanitize=yes
-          ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:abort_on_error=1 ASAN_SYMBOLIZER_PATH=$(clang -print-prog-name=llvm-symbolizer) tests/compiler/bin/compiler_tests --fuzz=1:40
+          ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:abort_on_error=1 ASAN_SYMBOLIZER_PATH=$(clang -print-prog-name=llvm-symbolizer) tests/compiler/bin/compiler_tests --fuzz=1:40
 
   # On the engine the default build is for, and on the latest pre-release of
   # the next one.

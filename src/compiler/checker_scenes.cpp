@@ -202,12 +202,14 @@ std::optional<Type> Checker::through_autoload(Expr &r_expr, const std::string &p
 	const std::string name = way.substr(0, way.find('.'));
 	error(r_expr.range, p_written + (way == name ? " is the autoload " : " is in the autoload ") + name + "; write " + way + ".");
 	const std::unique_ptr<Expr> named = synthetic(ExprKind::Name, name, r_expr.range);
-	Tentative tried(*this);
-	const Type type = p_fixed ? check_value(*named) : Type::of(TypeKind::Error);
-	if (named->target != Target::Autoload || !tried.clean()) {
-		return Type::of(TypeKind::Error);
+	Type type;
+	{
+		const Tentative tried(*this);
+		type = p_fixed ? check_value(*named) : Type::of(TypeKind::Error);
+		if (named->target != Target::Autoload || !tried.clean()) {
+			return Type::of(TypeKind::Error);
+		}
 	}
-	tried.end(false);
 	fix({ { r_expr.range, way } }, FixKind::Autoload);
 	return way == name ? type : Type::object("Node");
 }
@@ -292,13 +294,15 @@ void Checker::check_node_paths() {
 		const bool optional = p_expr.text == "get_node_or_null";
 		std::vector<NodeWalk> found;
 		const size_t first = errors.size();
-		Tentative lacking(*this);
-		walk_placements(scenes, path, shown, optional, found);
-		if (found.empty() && !lacking.clean()) {
-			const Tentative elsewhere(*this);
-			walk_placements(classes.scenes_with_script(options.path), path, shown, optional, found);
+		{
+			Tentative lacking(*this);
+			walk_placements(scenes, path, shown, optional, found);
+			if (found.empty() && !lacking.clean()) {
+				const Tentative elsewhere(*this);
+				walk_placements(classes.scenes_with_script(options.path), path, shown, optional, found);
+			}
+			lacking.keep = !found.empty();
 		}
-		lacking.end(!found.empty());
 		// A scene that nothing references may lack it (spec §7.2); its warning
 		// waits with the other warnings of the scenes (BACKLOG).
 		const auto unreferenced = [&](const Diagnostic &p_error) { return classes.root_use(p_error.scene).empty() && classes.scenes_instancing(p_error.scene).empty(); };
@@ -319,9 +323,12 @@ void Checker::check_node_paths() {
 // the paths every scene has. Error after reporting.
 Type Checker::scene_node_at(const Expr &p_path_expr, const std::string &p_shown, bool p_optional) {
 	std::vector<NodeWalk> found;
-	Tentative lacking(*this);
-	const bool attached = walk_placements(scenes, p_path_expr, p_shown, p_optional, found);
-	lacking.end(found.empty() || completion);
+	bool attached;
+	{
+		Tentative lacking(*this);
+		attached = walk_placements(scenes, p_path_expr, p_shown, p_optional, found);
+		lacking.keep = found.empty() || completion;
+	}
 	std::optional<Type> type;
 	std::string type_scene;
 	for (const NodeWalk &walk : found) {
@@ -416,7 +423,7 @@ void Checker::refer_node_path(const Expr &p_get_node, const NodeWalk &p_walk) {
 
 void Checker::record_walk(const Expr &p_get_node, const NodeWalk &p_walk) {
 	const TokenRange range = unparenthesized(p_get_node.range);
-	if (!node_paths || range.last >= cls.source->tokens.size()) {
+	if (!outputs.node_paths || range.last >= cls.source->tokens.size()) {
 		return;
 	}
 	const std::vector<ViewNode> &view = classes.views.at(p_walk.scene).nodes;
@@ -436,7 +443,7 @@ void Checker::record_walk(const Expr &p_get_node, const NodeWalk &p_walk) {
 		from = parts[i][0] == '%' ? p_walk.reached[i] : from;
 	}
 	const std::vector<Token> &tokens = cls.source->tokens;
-	node_paths->push_back({ tokens[range.first].offset, tokens[range.last].end(), p_get_node.text, p_walk.scene, walked(from), walked(p_walk.node) });
+	outputs.node_paths->push_back({ tokens[range.first].offset, tokens[range.last].end(), p_get_node.text, p_walk.scene, walked(from), walked(p_walk.node) });
 }
 
 // The type of a node of a scene (spec §7.1, §7.4): the class of its script
@@ -784,13 +791,13 @@ void Checker::check_named_members() {
 			const std::string what = named.method ? "calls " + named.name + "() on " + shown(node->path) : (named.animation.empty() ? "synchronizes \"" : "animates \"") + named.name + "\" of " + shown(node->path);
 			const std::string where = scene.path + ": " + (named.animation.empty() ? shown(named.from) : "the animation \"" + named.animation + "\" of " + shown(named.from)) + " " + what;
 			const auto refer_named = [&](const DeclId &p_target) {
-				if (references) {
+				if (outputs.references) {
 					Reference reference;
 					reference.target = p_target;
 					reference.scene = scene.path;
 					reference.node = node->path;
 					reference.named = named;
-					references->push_back(std::move(reference));
+					outputs.references->push_back(std::move(reference));
 				}
 			};
 			const NamedMember member = named_member(self, named.method ? builtin::MemberName::Kind::Method : builtin::MemberName::Kind::Property, named.name);
@@ -828,13 +835,13 @@ void Checker::check_connections() {
 			const ViewNode *source = view_node(scene, connection.source);
 			const bool sends = source && (source->node.script.empty() ? source->node.instance_script : source->node.script) == options.path;
 			const NamedMember sent = sends ? named_member(self, Kind::Signal, connection.signal) : NamedMember();
-			if (sent.id.kind == DeclId::Kind::Script && references) {
+			if (sent.id.kind == DeclId::Kind::Script && outputs.references) {
 				Reference reference;
 				reference.target = sent.id;
 				reference.scene = scene.path;
 				reference.node = connection.source;
 				reference.connection = connection;
-				references->push_back(std::move(reference));
+				outputs.references->push_back(std::move(reference));
 			}
 			const ViewNode *target = view_node(scene, connection.target);
 			const std::string target_script = !target ? std::string() : (target->node.script.empty() ? target->node.instance_script : target->node.script);
@@ -856,13 +863,13 @@ void Checker::check_connections() {
 				error_in_scene(at, scene, connection.target, where + not_pub(true));
 				fix(pub_fix(method.id.scope, method.name_token));
 			}
-			if (function && references) {
+			if (function && outputs.references) {
 				Reference reference;
 				reference.target = method.id;
 				reference.scene = scene.path;
 				reference.node = connection.target;
 				reference.connection = connection;
-				references->push_back(std::move(reference));
+				outputs.references->push_back(std::move(reference));
 			}
 			const NamedMember signal = source ? node_signal(source->node, connection.signal) : NamedMember();
 			if (source && !signal.found && engine.class_exists(source->node.type)) {
@@ -1057,7 +1064,7 @@ void Checker::check_stored_exports() {
 	}
 	const auto check = [&](const Scene &p_scene, const std::vector<std::pair<std::string, SceneValue>> &p_properties, const std::string &p_shown, const std::string &p_node, const std::string &p_resource) {
 		const auto refer_property = [&](const std::string &p_property, const DeclId &p_target, const std::vector<int> &p_path) {
-			if (!references) {
+			if (!outputs.references) {
 				return;
 			}
 			Reference reference;
@@ -1067,11 +1074,11 @@ void Checker::check_stored_exports() {
 			reference.resource = p_resource;
 			reference.property = p_property;
 			reference.value_path = p_path;
-			if (std::none_of(references->begin(), references->end(), [&](const Reference &p_existing) {
+			if (std::none_of(outputs.references->begin(), outputs.references->end(), [&](const Reference &p_existing) {
 					return p_existing.target == reference.target && p_existing.scene == reference.scene && p_existing.node == reference.node &&
 							p_existing.resource == reference.resource && p_existing.property == reference.property && p_existing.value_path == reference.value_path;
 				})) {
-				references->push_back(std::move(reference));
+				outputs.references->push_back(std::move(reference));
 			}
 		};
 		for (const VarDecl *member : exports) {
@@ -1449,7 +1456,7 @@ std::string Checker::undecodable_fields(const Type &p_type, const SceneValue &p_
 		const std::string variant_id = p_type.interface_name() + "." + named->first;
 		refer_at(variant_id, key + 1);
 		at += "." + named->first;
-		fields = p_type.values->fields[named - variants.begin()];
+		fields = variant_fields(p_type, named - variants.begin());
 		defaults.resize(fields.size(), false);
 		for (size_t f = 0; f < fields.size(); f++) {
 			refer_at(variant_id + "." + fields[f].first, entry(fields[f].first));

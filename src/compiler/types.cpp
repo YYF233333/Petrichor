@@ -86,22 +86,15 @@ std::string Type::to_string() const {
 }
 
 Type Type::result(const Type &p_value, const Type &p_error) {
-	auto values = std::make_shared<EnumValues>();
-	values->list = { { "Ok", 0 }, { "Err", 1 } };
-	values->fields = { { { "value", p_value } }, { { "error", p_error } } };
-	Type type = enumeration("Result", std::string(), std::move(values), TypeKind::PayloadEnum);
+	static const std::shared_ptr<const EnumValues> values = std::make_shared<EnumValues>(EnumValues{ { { "Ok", 0 }, { "Err", 1 } } });
+	Type type = enumeration("Result", std::string(), values, TypeKind::PayloadEnum);
 	type.args = { p_value, p_error };
 	return type;
 }
 
 Type Type::settled(const Type &p_value) {
-	auto values = std::make_shared<EnumValues>();
-	values->list = { { "Finished", 0 }, { "Cancelled", 1 } };
-	values->fields = { {}, { { "reason", cancel_reason() } } };
-	if (p_value.kind != TypeKind::Void) {
-		values->fields[0].push_back({ "value", p_value });
-	}
-	Type type = enumeration("Settled", std::string(), std::move(values), TypeKind::PayloadEnum);
+	static const std::shared_ptr<const EnumValues> values = std::make_shared<EnumValues>(EnumValues{ { { "Finished", 0 }, { "Cancelled", 1 } } });
+	Type type = enumeration("Settled", std::string(), values, TypeKind::PayloadEnum);
 	type.args = { p_value };
 	return type;
 }
@@ -321,14 +314,7 @@ static std::optional<Type> lost_in_encoding(const Type &p_type, const ClassRelat
 		}
 		r_seen.push_back(p_type);
 		p_copied = true;
-		if (p_type.kind == TypeKind::Struct) {
-			parts = p_classes.fields(p_type);
-		}
-		for (size_t v = 0; p_type.kind == TypeKind::PayloadEnum && p_type.values && v < p_type.values->fields.size(); v++) {
-			for (const auto &[name, type] : p_type.values->fields[v]) {
-				parts.push_back(type);
-			}
-		}
+		parts = p_type.is_result() || p_type.is_settled() ? p_type.args : p_classes.fields(p_type);
 	}
 	for (const Type &part : parts) {
 		if (std::optional<Type> lost = lost_in_encoding(part, p_classes, p_copied, r_seen)) {

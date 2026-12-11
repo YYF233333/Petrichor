@@ -55,7 +55,7 @@ ConstPtr Checker::constant_value(Expr &r_initializer, const std::optional<TypeRe
 	if (p_declared) {
 		r_type = resolve(*p_declared, false);
 	}
-	const Type value = p_declared ? check_value(r_initializer, r_type) : check_untyped_whole(r_initializer, p_name_token, r_type);
+	const Type value = p_declared ? check_value(r_initializer, r_type) : check_initializer(r_initializer, r_type, { &r_initializer, p_name_token, false });
 	if (value.is_error()) {
 		// While loading, a preload's type is unknown, and so is that of a
 		// container of them; the constant still holds its value, for
@@ -94,7 +94,7 @@ void Checker::check_constant(ConstDecl &r_decl) {
 	}
 	r_decl.state = ConstDecl::State::Checking;
 	{
-		const ClassScope scope(*this);
+		const ScopedValue scope(context(), CheckContext());
 		in_constant = true;
 		// One initialized with the name of an enum with payloads names the
 		// enum, but has no value, as the name has none (spec §3.7).
@@ -286,11 +286,9 @@ void Checker::check_enum(EnumDecl &r_decl) {
 	}
 	r_decl.state = EnumDecl::State::Checking;
 	{
-		const ClassScope scope(*this);
-		const EnumDecl *was_enum = current_enum;
-		const size_t was_value = current_value;
+		const ScopedValue scope(context(), CheckContext());
+		const ScopedValue<const EnumDecl *> cursor(current_enum, &r_decl);
 		in_constant = true;
-		current_enum = &r_decl;
 		std::unordered_set<std::string> names;
 		int64_t next = 0;
 		if (r_decl.has_payloads && r_decl.name.empty()) {
@@ -301,12 +299,11 @@ void Checker::check_enum(EnumDecl &r_decl) {
 			if (!r_decl.name.empty() && !names.insert(value.name).second) {
 				error(value.name_token, "\"" + value.name + "\" is already a value of " + r_decl.name + ".");
 			}
-			current_value = i;
 			if (r_decl.has_payloads) {
 				if (value.value) {
 					error(value.value->range, "The variants of an enum with payloads have no int values.");
 				}
-				check_variant_fields(r_decl, value);
+				check_variant_fields(value);
 				r_decl.numbers->list.push_back({ value.name, int64_t(i) });
 				r_decl.constants.push_back(enum_constant(int64_t(i), r_decl.type));
 				continue;
@@ -329,22 +326,17 @@ void Checker::check_enum(EnumDecl &r_decl) {
 		if (!r_decl.name.empty() && !r_decl.has_payloads) {
 			r_decl.dictionary = enum_dictionary(*r_decl.numbers, r_decl.type);
 		}
-		current_enum = was_enum;
-		current_value = was_value;
 	}
 	r_decl.state = EnumDecl::State::Checked;
 }
 
-// The fields of a variant: named and typed, each once (spec §3.7).
-void Checker::check_variant_fields(EnumDecl &r_decl, EnumValueDecl &r_value) {
+void Checker::check_variant_fields(EnumValueDecl &r_value) {
 	std::unordered_set<std::string> names;
-	std::vector<std::pair<std::string, Type>> &fields = r_decl.numbers->fields.emplace_back();
 	for (VarDecl &field : r_value.fields) {
 		if (!names.insert(field.name).second) {
 			error(field.name_token, "The field \"" + field.name + "\" is already declared in " + r_value.name + ".");
 		}
 		field.type = field.declared_type ? resolve(*field.declared_type, false) : Type::of(TypeKind::Error);
-		fields.push_back({ field.name, field.type });
 	}
 }
 
@@ -352,7 +344,7 @@ void Checker::check_variant_fields(EnumDecl &r_decl, EnumValueDecl &r_value) {
 const EnumDecl *Checker::own_enum(const std::string &p_name) {
 	for (const EnumDecl *decl : cls.all_enums) {
 		if (!decl->name.empty() && decl->name == p_name) {
-			if (is_own(*decl)) {
+			if (is_own(*decl, cls.enums)) {
 				check_enum(const_cast<EnumDecl &>(*decl));
 			}
 			return decl;
@@ -366,7 +358,7 @@ const EnumDecl *Checker::own_enum(const std::string &p_name) {
 std::optional<std::pair<const EnumDecl *, int>> Checker::bare_enum_value(const std::string &p_name) {
 	if (current_enum && !current_enum->name.empty()) {
 		const int index = current_enum->find(p_name);
-		if (index >= 0 && size_t(index) < current_value) {
+		if (index >= 0 && size_t(index) < current_enum->constants.size()) {
 			return std::pair(current_enum, index);
 		}
 	}
@@ -378,9 +370,9 @@ std::optional<std::pair<const EnumDecl *, int>> Checker::bare_enum_value(const s
 		if (index < 0) {
 			continue;
 		}
-		if (is_own(*decl)) {
+		if (is_own(*decl, cls.enums)) {
 			EnumDecl &own = const_cast<EnumDecl &>(*decl);
-			if (own.state == EnumDecl::State::Checking && (decl != current_enum || size_t(index) >= current_value)) {
+			if (own.state == EnumDecl::State::Checking && (decl != current_enum || size_t(index) >= decl->constants.size())) {
 				return std::nullopt; // Not computed yet, which the caller reports.
 			}
 			check_enum(own);
@@ -841,7 +833,7 @@ Type Checker::use_static(Expr &r_expr, const VarDecl &p_variable, const ClassDec
 		return fail(r_expr, "\"" + p_variable.name + "\" is not initialized yet: static variables are initialized in declaration order.");
 	}
 	if (inferring_params > 0 && p_variable.state == VarDecl::State::Unchecked && &p_owner == &cls) {
-		const ClassScope scope(*this);
+		const ScopedValue scope(context(), CheckContext());
 		check_static_declaration(size_t(index));
 	}
 	if (p_variable.type.is_error()) {
@@ -919,7 +911,7 @@ std::optional<Type> Checker::check_self_name(Expr &r_expr) {
 			if (read.state == VarDecl::State::Checking) {
 				return fail(r_expr, "The type of \"" + r_expr.text + "\" depends on itself, through the default value of a parameter.");
 			}
-			const ClassScope scope(*this);
+			const ScopedValue scope(context(), CheckContext());
 			check_member_declaration(size_t(&read - cls.members.data()));
 		}
 		r_expr.target = Target::Member;
@@ -1107,7 +1099,7 @@ Type Checker::check_name(Expr &r_expr) {
 		r_expr.index = local;
 		r_expr.constant = function->locals[local].constant;
 		refer(r_expr.name_token, local_id(function->locals[local].token));
-		const Type *narrowed_to = narrowed_type(local);
+		const Type *narrowed_to = narrowed_in(narrowed, local);
 		return set(r_expr, narrowed_to ? *narrowed_to : function->locals[local].type);
 	}
 	if (const std::optional<Type> found = structure ? struct_name(r_expr) : std::nullopt) {
@@ -1755,8 +1747,8 @@ Type Checker::check_member_access(Expr &r_expr) {
 	if (base_type.kind == TypeKind::PayloadEnum && !base_type.is_result()) {
 		// As the variant that has such a field writes it.
 		std::string example;
-		for (size_t v = 0; v < base_type.values->fields.size() && example.empty(); v++) {
-			for (const auto &[name, type] : base_type.values->fields[v]) {
+		for (size_t v = 0; v < base_type.values->list.size() && example.empty(); v++) {
+			for (const auto &[name, type] : variant_fields(base_type, v)) {
 				if (name == r_expr.text) {
 					example = ", as in " + enum_spelling(base_type) + "." + base_type.values->list[v].first + "(var " + name + ", ..)";
 				}

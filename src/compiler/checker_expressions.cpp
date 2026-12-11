@@ -1233,7 +1233,7 @@ Type Checker::check_array_literal(Expr &r_expr, const Type &p_expected) {
 // errors give the fix that declares it so, as the check goes on as if it
 // were applied (fix_untyped()); otherwise an error.
 Type Checker::untyped_or_error(Expr &r_literal, const char *p_container) {
-	if (&r_literal != untyped_value || !untyped_fixed) {
+	if (&r_literal != initializer.value || !initializer.fixed) {
 		return set(r_literal, Type::of(TypeKind::Error));
 	}
 	r_literal.param_types.assign(r_literal.args.size(), Type::of(TypeKind::Variant));
@@ -1609,18 +1609,16 @@ void Checker::fix_async(FuncDecl &r_function) {
 		}
 		owner = declarer.base;
 	}
-	const ClassScope scope(*this);
-	trying_async = true;
+	const ScopedValue scope(context(), CheckContext());
+	const ScopedValue async_probe(trying_async, true);
 	const auto reported = [&](bool p_async) {
 		const Tentative tried(*this);
 		const size_t before = errors.size();
-		r_function.is_async = p_async;
+		const ScopedValue signature_async(r_function.is_async, p_async);
 		check_signature(r_function);
-		r_function.is_async = false;
 		return errors.size() - before;
 	};
 	const bool fits = reported(true) <= reported(false);
-	trying_async = false;
 	if (fits && std::none_of(cls.interface_methods.begin(), cls.interface_methods.end(), [&](const FuncDecl *p_method) { return p_method->name == r_function.name && !p_method->is_async; })) {
 		fix(std::move(async));
 	}

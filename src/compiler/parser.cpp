@@ -2153,6 +2153,7 @@ ClassDecl parse(std::string p_source, std::vector<Diagnostic> &r_errors, bool p_
 	std::vector<Diagnostic> lexed;
 	const std::vector<uint32_t> unclosed = lex(*file, {}, {}, lexed);
 	std::vector<uint32_t> resets;
+	ClassDecl result;
 	while (true) {
 		std::vector<std::pair<uint32_t, uint32_t>> recovered;
 		if (!unclosed.empty()) {
@@ -2162,7 +2163,7 @@ ClassDecl parse(std::string p_source, std::vector<Diagnostic> &r_errors, bool p_
 		std::vector<Diagnostic> parsed;
 		Parser parser(*file, parsed, !unclosed.empty(), resets);
 		parser.on_annotation = p_on_annotation;
-		ClassDecl result = parser.run(p_header_only);
+		result = parser.run(p_header_only);
 		if (p_header_only) {
 			return result;
 		}

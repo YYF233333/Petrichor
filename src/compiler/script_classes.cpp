@@ -11,11 +11,9 @@
 
 namespace petrichor::compiler {
 
-namespace {
-
 // The inner class of a file's class that the names after its file in
 // `p_path` lead to; the class itself for a file's path.
-const ClassDecl *walk(const ClassDecl *p_decl, const std::string &p_path) {
+const ClassDecl *class_at_path(const ClassDecl *p_decl, const std::string &p_path) {
 	for (size_t at = p_path.find("::"); p_decl && at != std::string::npos;) {
 		const size_t next = p_path.find("::", at + 2);
 		p_decl = p_decl->find_class(p_path.substr(at + 2, next == std::string::npos ? next : next - at - 2));
@@ -23,6 +21,8 @@ const ClassDecl *walk(const ClassDecl *p_decl, const std::string &p_path) {
 	}
 	return p_decl;
 }
+
+namespace {
 
 // FNV-1a, as bytecode::hash_source().
 struct Hash {
@@ -424,7 +424,7 @@ void ScriptClasses::read_script(const std::string &p_file) {
 const ClassDecl *ScriptClasses::header(const std::string &p_path) {
 	const std::string file = script_file(p_path);
 	read_script(file);
-	return walk(file_header(file), p_path);
+	return class_at_path(file_header(file), p_path);
 }
 
 const ClassDecl *ScriptClasses::declarations(const std::string &p_path, bool p_with_scenes) {
@@ -434,7 +434,7 @@ const ClassDecl *ScriptClasses::declarations(const std::string &p_path, bool p_w
 	if (local != checking.end()) {
 		// Null while its declarations are being checked, as when a script it
 		// uses uses it in turn.
-		return local->second.declarations ? local->second.declarations(p_path) : walk(local->second.decl, p_path);
+		return local->second.declarations ? local->second.declarations(p_path) : class_at_path(local->second.decl, p_path);
 	}
 	if (!file_header(file)) {
 		return nullptr;
@@ -486,7 +486,7 @@ const ClassDecl *ScriptClasses::declarations(const std::string &p_path, bool p_w
 	if (!frames.empty() && frames.back().first != file) {
 		frames.back().second.merge(entry.reads);
 	}
-	const ClassDecl *decl = entry.failed ? nullptr : walk(&entry.decl, p_path);
+	const ClassDecl *decl = entry.failed ? nullptr : class_at_path(&entry.decl, p_path);
 	return decl && decl->declared ? decl : nullptr;
 }
 
@@ -759,7 +759,7 @@ bool ScriptClasses::is_or_extends(std::string p_script, const std::string &p_bas
 			// As saved, as the project indexes it, also while it is being compiled.
 			const std::string file = script_file(p_script);
 			const std::unique_ptr<File> saved = file == compiled.first ? parse_file(file, std::string()) : nullptr;
-			const ClassDecl *decl = walk(file == compiled.first ? (saved ? &saved->decl : nullptr) : file_header(file), p_script);
+			const ClassDecl *decl = class_at_path(file == compiled.first ? (saved ? &saved->decl : nullptr) : file_header(file), p_script);
 			base->second = decl ? base_path(*decl, p_script) : std::string();
 		}
 		p_script = base->second;

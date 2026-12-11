@@ -2,6 +2,8 @@
 #include "doctest.h"
 #include "helpers.h"
 
+#include <cstdlib>
+
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -58,9 +60,22 @@ struct CrashContexts : doctest::IReporter {
 };
 DOCTEST_REGISTER_LISTENER("crash_contexts", 1, CrashContexts);
 
-// --fuzz=<seed>:<count> compiles that many mutants of each source the tests
-// compile (helpers.h); a failure names the mutant and the option to repeat it.
+#ifdef DEBUG_ENABLED
+static void check_live_types() {
+	const int64_t live = petrichor::compiler::Type::Lifetime::live.load();
+	std::cerr << "Live compiler Types: " << live << std::endl;
+	if (live != 0) {
+		std::_Exit(EXIT_FAILURE);
+	}
+}
+#endif
+
 int main(int p_argc, char **p_argv) {
+#ifdef DEBUG_ENABLED
+	if (std::atexit(check_live_types) != 0) {
+		return EXIT_FAILURE;
+	}
+#endif
 	limit_memory();
 	for (int i = 1; i < p_argc; i++) {
 		const std::string arg = p_argv[i];

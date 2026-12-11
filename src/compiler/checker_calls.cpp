@@ -49,8 +49,8 @@ std::string Checker::argument_count(int p_required, int p_max, bool p_vararg) {
 void Checker::check_arguments(Expr &r_call, const std::vector<Type> &p_params, int p_required, bool p_vararg, const Type &p_rest, const std::vector<ParamDecl> *p_declared, const std::string &p_owner) {
 	const int count = int(r_call.args.size());
 	const int max = int(p_params.size());
-	if (probing) {
-		probed_params = max + (p_vararg ? 1 : 0);
+	if (probe_params) {
+		*probe_params = max + (p_vararg ? 1 : 0);
 	} else if (count < p_required || (!p_vararg && count > max)) {
 		error(r_call.range, "Function \"" + r_call.text + "()\" takes " + argument_count(p_required, max, p_vararg) + " argument(s), " + std::to_string(count) + " given.");
 	}
@@ -625,8 +625,8 @@ Type Checker::check_utility(Expr &r_expr, const builtin::Utility &p_utility, con
 
 	// Typed by the arguments (spec §10.3); the engine takes them as Variant.
 	const size_t expected = rule == ArgumentTyped::Lerp ? 3 : p_utility.argument_count;
-	if (probing) {
-		probed_params = int(expected);
+	if (probe_params) {
+		*probe_params = int(expected);
 		return set(r_expr, Type::of(TypeKind::Variant));
 	}
 	if (r_expr.args.size() < expected || (!p_utility.is_vararg && r_expr.args.size() > expected)) {
@@ -910,19 +910,11 @@ bool Checker::has_less(const Type &p_type, std::set<std::string> &r_visiting) co
 			return true;
 		case TypeKind::Option:
 			return has(p_type.args[0]);
-		case TypeKind::Struct: {
-			const StructDecl *decl = struct_decl(p_type);
-			return !decl || std::all_of(decl->fields.begin(), decl->fields.end(), [&](const VarDecl &p_field) { return has(p_field.type); });
+		case TypeKind::Struct:
+		case TypeKind::PayloadEnum: {
+			const std::vector<Type> parts = fields(p_type);
+			return std::all_of(parts.begin(), parts.end(), has);
 		}
-		case TypeKind::PayloadEnum:
-			for (const auto &fields : p_type.values->fields) {
-				for (const auto &[name, type] : fields) {
-					if (!has(type)) {
-						return false;
-					}
-				}
-			}
-			return true;
 		case TypeKind::Builtin:
 			if (p_type.name == "Array") {
 				return p_type.args.empty() || has(p_type.args[0]);
@@ -973,6 +965,19 @@ Type Checker::element_function(const std::string &p_method, const Type &p_array)
 		return Type::function(Type::of(TypeKind::Bool), { element, element });
 	}
 	return Type::function(p_method == "map" ? Type::of(TypeKind::Error) : Type::of(TypeKind::Bool), { element });
+}
+
+static void relocate(Expr &r_expr, const TokenRange &p_range) {
+	r_expr.range = p_range;
+	r_expr.name_token = r_expr.op_token = NO_TOKEN;
+	for (Expr *child : { r_expr.left.get(), r_expr.right.get(), r_expr.base.get() }) {
+		if (child) {
+			relocate(*child, p_range);
+		}
+	}
+	for (auto &arg : r_expr.args) {
+		relocate(*arg, p_range);
+	}
 }
 
 // A method of a value of a built-in type, or with `p_static` a static one
@@ -1247,7 +1252,7 @@ std::optional<Type> Checker::named_type(const Expr &p_base) {
 	}
 	Tentative tried(*this);
 	const Type type = resolve(ref, false);
-	tried.end(!type.is_error());
+	tried.keep = !type.is_error();
 	return type.is_error() ? std::nullopt : std::optional<Type>(type);
 }
 
@@ -1783,7 +1788,7 @@ Type Checker::type_call(Expr &r_expr, const Type &p_expected) {
 	if (const std::optional<Type> found = named_engine_enum(r_expr, true)) {
 		return check_enum_conversion(r_expr, *found);
 	}
-	if (const EnumDecl *decl = called_variant(r_expr)) {
+	if (const EnumDecl *decl = r_expr.base ? payload_enum_named(*r_expr.base) : nullptr) {
 		return check_variant_construction(r_expr, *decl);
 	}
 	if (!r_expr.arg_names.empty() && r_expr.base && (r_expr.text == "new" || r_expr.text == "instantiate") && !split_members(r_expr)) {
@@ -1955,9 +1960,7 @@ void Checker::point_to_method(Expr &r_call, size_t p_first) {
 	const std::string receiver = method_receiver(name, r_call.range, [&](std::unique_ptr<Expr> p_base) {
 		probe.base = std::move(p_base);
 		Tentative tried(*this);
-		const bool checks = !type_call(probe, Type::of(TypeKind::Error)).is_error() && tried.clean();
-		tried.end(false);
-		return checks;
+		return !type_call(probe, Type::of(TypeKind::Error)).is_error() && tried.clean();
 	});
 	if (!receiver.empty()) {
 		const std::string method = receiver + "." + name;

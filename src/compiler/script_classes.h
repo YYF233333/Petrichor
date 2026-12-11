@@ -27,6 +27,8 @@ uint64_t declaration_hash(const std::optional<std::string> &p_source);
 class ScriptClasses;
 struct Inflows;
 
+const ClassDecl *class_at_path(const ClassDecl *p_decl, const std::string &p_path);
+
 // A node of a scene as the engine builds the scene (spec §7.1), with those
 // of the scenes it instances.
 struct ViewNode {

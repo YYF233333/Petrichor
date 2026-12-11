@@ -102,7 +102,7 @@ void Checker::check_pattern(Pattern &r_pattern, const Type &p_matched, int p_loc
 				return;
 			}
 			// Finished of a Task[void], which has no value (spec §9.2).
-			if (r_pattern.value->kind == ExprKind::Name && r_pattern.value->text == "Finished" && p_matched.is_settled() && p_matched.values->fields[0].empty() && !declares_in_script("Finished")) {
+			if (r_pattern.value->kind == ExprKind::Name && r_pattern.value->text == "Finished" && p_matched.is_settled() && variant_fields(p_matched, 0).empty() && !declares_in_script("Finished")) {
 				refer(r_pattern.value->name_token, language_id("Settled", "Finished"));
 				r_pattern.kind = PatternKind::Constructor;
 				r_pattern.type = p_matched;
@@ -154,19 +154,21 @@ void Checker::check_constructor_pattern(Pattern &r_pattern, const Type &p_matche
 		return true;
 	};
 	if (callee.kind == ExprKind::Name && (callee.text == "Finished" || callee.text == "Cancelled") && !declares_in_script(callee.text)) {
-		const int variant = callee.text == "Finished" ? 0 : 1;
-		if (!p_matched.is_error() && !p_matched.is_settled()) {
-			error(r_pattern.range, callee.text + "(...) matches a value of a type Settled[T], not " + p_matched.to_string() + ".");
-		} else if (!p_matched.is_error() && p_matched.values->fields[variant].empty()) {
-			error(r_pattern.range, "Finished of " + p_matched.to_string() + " has no value; match it without parentheses.");
+		std::vector<Type> fields;
+		if (p_matched.is_settled()) {
+			const int variant = callee.text == "Finished" ? 0 : 1;
+			fields = constructor_fields(p_matched, variant);
+			if (fields.empty()) {
+				error(r_pattern.range, callee.text + " of " + p_matched.to_string() + " has no value; match it without parentheses.");
+			} else {
+				refer(callee.name_token, language_id("Settled", callee.text));
+				r_pattern.type = p_matched;
+				r_pattern.variant = variant;
+			}
 		} else if (!p_matched.is_error()) {
-			refer(callee.name_token, language_id("Settled", callee.text));
-			r_pattern.type = p_matched;
-			r_pattern.variant = variant;
-			check_items(r_pattern, {}, { p_matched.values->fields[variant][0].second }, std::string(), std::string());
-			return;
+			error(r_pattern.range, callee.text + "(...) matches a value of a type Settled[T], not " + p_matched.to_string() + ".");
 		}
-		check_items(r_pattern, {}, {}, std::string(), std::string());
+		check_items(r_pattern, {}, fields, std::string(), std::string());
 		return;
 	}
 	if (callee.kind == ExprKind::Name && (callee.text == "Some" || callee.text == "Ok" || callee.text == "Err") && !declares_in_script(callee.text)) {
@@ -374,17 +376,13 @@ std::optional<std::vector<int64_t>> Checker::constructors(const Type &p_type) co
 std::vector<Type> Checker::constructor_fields(const Type &p_type, int64_t p_constructor) const {
 	std::vector<Type> fields;
 	if (p_type.kind == TypeKind::PayloadEnum) {
-		for (const auto &[name, type] : p_type.values->fields[p_constructor]) {
+		for (const auto &[name, type] : variant_fields(p_type, p_constructor)) {
 			fields.push_back(type);
 		}
 	} else if (p_type.is_optional() && p_constructor == 1) {
 		fields.push_back(p_type.unwrapped());
 	} else if (p_type.kind == TypeKind::Struct) {
-		if (const StructDecl *decl = struct_decl(p_type)) {
-			for (const VarDecl &field : decl->fields) {
-				fields.push_back(field.type);
-			}
-		}
+		return this->fields(p_type);
 	}
 	return fields;
 }
@@ -691,11 +689,7 @@ bool Checker::predelete_branch(const Expr &p_matched, const MatchBranch &p_branc
 // Whether the expression has an await outside the lambdas in it.
 static bool awaits(const Expr &p_expr) {
 	bool found = p_expr.kind == ExprKind::Await;
-	for_each_child(p_expr, [&](const auto &p_child) {
-		if constexpr (std::is_same_v<std::decay_t<decltype(p_child)>, Expr>) {
-			found = found || awaits(p_child);
-		}
-	});
+	for_each_operand(p_expr, [&](const Expr &p_child) { found = found || awaits(p_child); });
 	return found;
 }
 
@@ -727,11 +721,7 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			const bool typed = r_stmt.declared_type || slot >= 0;
 			Type value;
 			if (r_stmt.value) {
-				untyped_value = r_stmt.declared_type ? nullptr : r_stmt.value.get();
-				untyped_name = r_stmt.name_token;
-				untyped_fixed = false;
-				value = check_value(*r_stmt.value, written_target(r_stmt.declared_type.has_value(), type));
-				untyped_value = nullptr;
+				value = check_initializer(*r_stmt.value, written_target(r_stmt.declared_type.has_value(), type), { r_stmt.declared_type ? nullptr : r_stmt.value.get(), r_stmt.name_token });
 				flow(container.empty() ? slot : -1, value, *r_stmt.value);
 				if (typed) {
 					expect_assignable(*r_stmt.value, value, type, "assign", r_stmt.declared_type ? &*r_stmt.declared_type : nullptr);

@@ -2,6 +2,7 @@
 
 #include "compiler/builtin_api.h"
 #include "compiler/ir.h"
+#include "compiler/script_classes.h"
 
 #include <algorithm>
 #include <cstring>
@@ -145,9 +146,10 @@ struct FunctionState {
 
 class Lowerer : FunctionState {
 	const ClassDecl &cls;
+	const ClassDecl &file;
 	bytecode::Module &module;
 	std::vector<Diagnostic> &errors;
-	const StructLookup &structs;
+	ScriptClasses *classes;
 	const std::set<std::string> &read; // names_read() of the file.
 	const Optimizations &optimizations;
 	std::unordered_map<uint32_t, Type> struct_types; // By their index in the type table.
@@ -407,34 +409,38 @@ class Lowerer : FunctionState {
 	uint32_t payload_enum_index(const Type &p_enum) {
 		bytecode::TypeDesc type;
 		type.kind = bytecode::TypeKind::PayloadEnum;
-		const bool generic = p_enum.is_result() || p_enum.is_settled();
-		type.name = generic ? p_enum.name : qualified_name(p_enum);
-		if (const auto found = generic ? named_types.end() : named_types.find(type.name); found != named_types.end()) {
-			return found->second;
-		}
-		// The checker refuses one that holds itself (spec §3.6); a generic one
-		// holds itself only through a struct or an enum, which is interned.
-		if (!generic && !begin_interning(type.name)) {
-			error(p_enum.name + " cannot be compiled: it contains itself.");
-			return type_index(ValueType::Void);
+		const EnumDecl *decl = nullptr;
+		if (p_enum.is_script_payload_enum()) {
+			type.name = qualified_name(p_enum);
+			if (const auto found = named_types.find(type.name); found != named_types.end()) {
+				return found->second;
+			}
+			const ClassDecl *owner = script_decl(p_enum.script);
+			decl = owner ? owner->find_enum(p_enum.interface_name()) : nullptr;
+			if (!decl || !begin_interning(type.name)) {
+				error(p_enum.name + " cannot be compiled: its payload layout is unavailable.");
+				return type_index(ValueType::Void);
+			}
+		} else {
+			type.name = p_enum.name;
 		}
 		type.fields.push_back({ std::string(), type_index(ValueType::Int) });
 		for (size_t v = 0; v < p_enum.values->list.size(); v++) {
-			const auto &fields = p_enum.values->fields[v];
+			const VariantFields fields = variant_fields(p_enum, v, decl);
 			type.values.push_back({ p_enum.values->list[v].first, int64_t(fields.size()) });
 			for (const auto &[name, field_type] : fields) {
 				type.fields.push_back({ name, type_index(field_type) });
 			}
 		}
-		return generic ? type_index(type) : end_interning(type);
+		return decl ? end_interning(type) : type_index(type);
 	}
 
 	// The field of a variant in the slot of an enum with payloads: after the
 	// variant's index and the fields of the variants before it.
-	static uint32_t variant_field(const Type &p_enum, int p_variant, size_t p_field) {
+	uint32_t variant_field(uint32_t p_reg, int p_variant, size_t p_field) const {
 		size_t index = 1;
 		for (int v = 0; v < p_variant; v++) {
-			index += p_enum.values->fields[v].size();
+			index += module.types[fn.regs[p_reg].type].values[v].value;
 		}
 		return uint32_t(index + p_field);
 	}
@@ -443,25 +449,24 @@ class Lowerer : FunctionState {
 	// arguments in the order written, each into its field once all are
 	// evaluated (§3.7).
 	uint32_t construct_variant(const Expr &p_call) {
-		const auto &fields = p_call.type.values->fields[p_call.index];
-		std::vector<uint32_t> values(fields.size(), NO_REG);
+		std::vector<uint32_t> values(p_call.args.size(), NO_REG);
 		for (size_t i = 0; i < p_call.args.size(); i++) {
 			values[p_call.arg_fields[i]] = argument(*p_call.args[i], p_call.param_types[i], false, false);
 		}
 		const uint32_t result = temp(p_call.type);
-		make_variant(result, p_call.type, p_call.index, values);
+		make_variant(result, p_call.index, values);
 		return result;
 	}
 
 	// The variant `p_variant` in `p_dst`, with every field at its default, so
 	// that a register reused by a loop holds nothing of before, then the fields
 	// of the variant from `p_fields`.
-	void make_variant(uint32_t p_dst, const Type &p_enum, int p_variant, const std::vector<uint32_t> &p_fields) {
+	void make_variant(uint32_t p_dst, int p_variant, const std::vector<uint32_t> &p_fields) {
 		bytecode::Constant blank{ fn.regs[p_dst].type };
 		blank.i = p_variant;
 		instr(Op::CONST_VALUE, p_dst, NO_REG, NO_REG, add_constant(blank));
 		for (size_t f = 0; f < p_fields.size(); f++) {
-			move(field_view(p_dst, variant_field(p_enum, p_variant, f)), p_fields[f]);
+			move(field_view(p_dst, variant_field(p_dst, p_variant, f)), p_fields[f]);
 		}
 	}
 
@@ -490,7 +495,7 @@ class Lowerer : FunctionState {
 			const Type held = type.is_result() ? type.args[side] : type.unwrapped();
 			uint32_t inner = NO_REG;
 			if (type.is_result()) {
-				inner = field_view(value, variant_field(type, side, 0));
+				inner = field_view(value, variant_field(value, side, 0));
 			} else if (side == 0 && gives != Gives::Self) {
 				inner = temp(held);
 				instr(Op::UNWRAP, inner, value);
@@ -519,11 +524,11 @@ class Lowerer : FunctionState {
 				}
 				case Gives::WrappedInner:
 				case Gives::WrappedArgument:
-					make_variant(result, p_call.type, side, { gives == Gives::WrappedInner ? inner : argument });
+					make_variant(result, side, { gives == Gives::WrappedInner ? inner : argument });
 					break;
 				case Gives::WrappedCalled:
 					if (p_call.type.is_result()) {
-						make_variant(result, p_call.type, side, { called() });
+						make_variant(result, side, { called() });
 						break;
 					}
 					[[fallthrough]]; // In Some, as the conversion to the T? makes it.
@@ -561,7 +566,7 @@ class Lowerer : FunctionState {
 		current = fail_block;
 		const uint32_t returned = temp(decl->return_type);
 		if (type.is_result()) {
-			make_variant(returned, decl->return_type, 1, { field_view(value, variant_field(type, 1, 0)) });
+			make_variant(returned, 1, { field_view(value, variant_field(value, 1, 0)) });
 		} else {
 			default_value(returned);
 		}
@@ -569,7 +574,7 @@ class Lowerer : FunctionState {
 		current = next_block;
 		const uint32_t result = temp(p_expr.type);
 		if (type.is_result()) {
-			move(result, field_view(value, variant_field(type, 0, 0)));
+			move(result, field_view(value, variant_field(value, 0, 0)));
 		} else {
 			instr(Op::UNWRAP, result, value);
 		}
@@ -598,11 +603,23 @@ class Lowerer : FunctionState {
 		return i.dst;
 	}
 
+	const ClassDecl *script_decl(const std::string &p_path) const {
+		if (p_path == file.path) {
+			return &file;
+		}
+		if (p_path.rfind(file.path + "::", 0) == 0) {
+			return class_at_path(&file, p_path.substr(file.path.size()));
+		}
+		return classes ? classes->declarations(p_path) : nullptr;
+	}
+
 	const StructDecl *struct_decl(const Type &p_struct) const {
 		if (p_struct == Type::conversion_error()) {
 			return &conversion_error_decl();
 		}
-		return p_struct.script == cls.path ? cls.find_struct(p_struct.interface_name()) : (structs ? structs(p_struct) : nullptr);
+		const ClassDecl *owner = script_decl(p_struct.script);
+		const StructDecl *found = owner ? owner->find_struct(p_struct.interface_name()) : nullptr;
+		return found && classes && classes->errors_in(found) ? nullptr : found;
 	}
 
 	// A struct or an enum with payloads, whose fields are registers over its bytes.
@@ -1032,7 +1049,6 @@ class Lowerer : FunctionState {
 			i.args.push_back(index);
 		}
 		if (writes) {
-			// The property has its getter's type, which a setter may not take, as
 			i.args.push_back(convert(p_value, p_place.type, method.params.back().type));
 		}
 		i.dst = writes ? NO_REG : temp(p_place.type);
@@ -1079,10 +1095,10 @@ class Lowerer : FunctionState {
 			value = temp(p_call.type.args[0]);
 			instr(Op::UNWRAP, value, p_value);
 		}
-		make_variant(result, p_call.type, 0, { value });
+		make_variant(result, 0, { value });
 		jump(end_block);
 		current = err_block;
-		make_variant(result, p_call.type, 1, { i.dst });
+		make_variant(result, 1, { i.dst });
 		jump(end_block);
 		current = end_block;
 		return result;
@@ -3104,7 +3120,7 @@ class Lowerer : FunctionState {
 				}
 				current = next_block;
 				for (size_t i = 0; i < p_pattern.items.size(); i++) {
-					const uint32_t field = type.kind == TypeKind::PayloadEnum ? variant_field(type, p_pattern.variant, i) : uint32_t(i);
+					const uint32_t field = type.kind == TypeKind::PayloadEnum ? variant_field(p_value, p_pattern.variant, i) : uint32_t(i);
 					lower_pattern(p_pattern.items[i], field_view(p_value, field), p_fail);
 				}
 				return;
@@ -3693,8 +3709,8 @@ class Lowerer : FunctionState {
 	}
 
 public:
-	Lowerer(const ClassDecl &p_class, bytecode::Module &r_module, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const std::set<std::string> &p_read, const Optimizations &p_optimizations) :
-			cls(p_class), module(r_module), errors(r_errors), structs(p_structs), read(p_read), optimizations(p_optimizations) {}
+	Lowerer(const ClassDecl &p_class, const ClassDecl &p_file, bytecode::Module &r_module, std::vector<Diagnostic> &r_errors, ScriptClasses *p_classes, const std::set<std::string> &p_read, const Optimizations &p_optimizations) :
+			cls(p_class), file(p_file), module(r_module), errors(r_errors), classes(p_classes), read(p_read), optimizations(p_optimizations) {}
 
 	void run(bool p_declarations_only) {
 		// Type 0, which a result that is not there has.
@@ -3923,20 +3939,20 @@ public:
 
 } // namespace
 
-static bytecode::Module lower_class(const ClassDecl &p_class, bool p_tool, bool p_declarations_only, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const std::set<std::string> &p_read, const Optimizations &p_optimizations) {
+static bytecode::Module lower_class(const ClassDecl &p_class, const ClassDecl &p_file, bool p_declarations_only, std::vector<Diagnostic> &r_errors, ScriptClasses *p_classes, const std::set<std::string> &p_read, const Optimizations &p_optimizations) {
 	bytecode::Module module;
-	Lowerer(p_class, module, r_errors, p_structs, p_read, p_optimizations).run(p_declarations_only);
+	Lowerer(p_class, p_file, module, r_errors, p_classes, p_read, p_optimizations).run(p_declarations_only);
 	module.name = p_class.name;
 	module.is_pub = p_class.is_pub;
-	module.is_tool = p_tool;
+	module.is_tool = p_file.is_tool;
 	for (const std::unique_ptr<ClassDecl> &inner : p_class.classes) {
-		module.inner_classes.push_back(lower_class(*inner, p_tool, p_declarations_only, r_errors, p_structs, p_read, p_optimizations));
+		module.inner_classes.push_back(lower_class(*inner, p_file, p_declarations_only, r_errors, p_classes, p_read, p_optimizations));
 	}
 	return module;
 }
 
-bytecode::Module lower(const ClassDecl &p_class, bool p_declarations_only, std::vector<Diagnostic> &r_errors, const StructLookup &p_structs, const Optimizations &p_optimizations) {
-	return lower_class(p_class, p_class.is_tool, p_declarations_only, r_errors, p_structs, names_read(p_class), p_optimizations);
+bytecode::Module lower(const ClassDecl &p_class, bool p_declarations_only, std::vector<Diagnostic> &r_errors, ScriptClasses *p_classes, const Optimizations &p_optimizations) {
+	return lower_class(p_class, p_class, p_declarations_only, r_errors, p_classes, names_read(p_class), p_optimizations);
 }
 
 } // namespace petrichor::compiler

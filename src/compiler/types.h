@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef DEBUG_ENABLED
+#include <atomic>
+#endif
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -59,6 +62,15 @@ struct Type {
 	// Signal: the names of its parameters, which equality ignores; the struct
 	// of its arguments: the names of its fields.
 	std::vector<std::string> names;
+#ifdef DEBUG_ENABLED
+	struct Lifetime {
+		static inline std::atomic<int64_t> live{ 0 };
+		Lifetime() noexcept { live.fetch_add(1, std::memory_order_relaxed); }
+		Lifetime(const Lifetime &) noexcept : Lifetime() {}
+		Lifetime &operator=(const Lifetime &) = default;
+		~Lifetime() { live.fetch_sub(1, std::memory_order_relaxed); }
+	} lifetime;
+#endif
 	static Type task(const Type &p_result) { return Type{ TypeKind::Task, std::string(), false, { p_result } }; }
 
 	static Type of(TypeKind p_kind) { return Type{ p_kind }; }
@@ -136,6 +148,7 @@ struct Type {
 	// Of the language's generic enums, which no script declares.
 	bool is_result() const { return kind == TypeKind::PayloadEnum && args.size() == 2 && name == "Result"; }
 	bool is_settled() const { return kind == TypeKind::PayloadEnum && args.size() == 1 && name == "Settled"; }
+	bool is_script_payload_enum() const { return kind == TypeKind::PayloadEnum && args.empty(); }
 	bool is_arguments() const;
 	// May be None: T? of an object or of a value type.
 	bool is_optional() const { return kind == TypeKind::Option || ((kind == TypeKind::Object || kind == TypeKind::Task) && nullable); }
@@ -154,12 +167,8 @@ struct Type {
 	std::string to_string() const;
 };
 
-// The values of an enum in declaration order (spec §3.7): without payloads,
-// each name and int; with payloads, each variant's name and index, and the
-// names and types of its fields.
 struct EnumValues {
 	std::vector<std::pair<std::string, int64_t>> list;
-	std::vector<std::vector<std::pair<std::string, Type>>> fields; // PayloadEnum, of each variant.
 	bool is_engine = false; // An enum of the engine, named as it names it.
 
 	bool has(int64_t p_value) const {
@@ -227,7 +236,6 @@ public:
 	virtual ~ClassRelation() = default;
 	// Whether every object of class `p_from` is a `p_to`; nullability aside.
 	virtual bool is_a(const Type &p_from, const Type &p_to) const = 0;
-	// The types of a struct's fields; none when they are not known.
 	virtual std::vector<Type> fields(const Type &) const { return {}; }
 };
 

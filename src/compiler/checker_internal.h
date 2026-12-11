@@ -23,18 +23,13 @@
 
 namespace petrichor::compiler::checking {
 
-// Gives an expression made by the compiler the position of the code it belongs to.
-inline void relocate(Expr &r_expr, const TokenRange &p_range) {
-	r_expr.range = p_range;
-	r_expr.name_token = r_expr.op_token = NO_TOKEN;
-	for (Expr *child : { r_expr.left.get(), r_expr.right.get(), r_expr.base.get() }) {
-		if (child) {
-			relocate(*child, p_range);
+template <typename F>
+void for_each_operand(const Expr &p_expr, F p_visit) {
+	for_each_child(p_expr, [&](const auto &p_child) {
+		if constexpr (std::is_same_v<std::decay_t<decltype(p_child)>, Expr>) {
+			p_visit(p_child);
 		}
-	}
-	for (auto &arg : r_expr.args) {
-		relocate(*arg, p_range);
-	}
+	});
 }
 
 // An expression made by the compiler, at the position of the code it belongs to.
@@ -71,53 +66,23 @@ inline Type signal_of(const SignalDecl &p_signal) {
 	return Type::signal(param_types(p_signal.params), names);
 }
 
-// What a function returns, then what it takes.
-inline std::vector<Type> signature_types(const FuncDecl &p_function) {
-	std::vector<Type> types = param_types(p_function.params);
-	types.insert(types.begin(), p_function.return_type);
-	return types;
-}
-
-struct HintAnnotation {
-	const char *name;
-	uint32_t hint; // PropertyHint as the engine numbers it (core/object/property_info.h:39-85).
-	// The types it applies to, joined by " and " as errors name them; null
-	// for @export and @export_storage. GDScript also lets a float take a
-	// flags hint (modules/gdscript/gdscript_parser.cpp:4970-4971).
-	const char *target;
-	uint32_t least; // Arguments.
-	uint32_t most;
-};
-
-// As GDScript registers them (modules/gdscript/gdscript_parser.cpp:153-173).
-const HintAnnotation HINT_ANNOTATIONS[] = {
-	{ "export", 0, nullptr, 0, 0 },
-	{ "export_storage", 0, nullptr, 0, 0 },
-	{ "export_enum", 2, "int and String", 1, UINT32_MAX },
-	{ "export_file", 13, "String", 0, UINT32_MAX },
-	{ "export_file_path", 44, "String", 0, UINT32_MAX },
-	{ "export_dir", 14, "String", 0, 0 },
-	{ "export_global_file", 15, "String", 0, UINT32_MAX },
-	{ "export_global_dir", 16, "String", 0, 0 },
-	{ "export_multiline", 18, "String and Dictionary", 0, UINT32_MAX },
-	{ "export_placeholder", 20, "String", 1, 1 },
-	{ "export_range", 1, "int and float", 2, UINT32_MAX },
-	{ "export_exp_easing", 4, "int and float", 0, UINT32_MAX },
-	{ "export_color_no_alpha", 21, "Color", 0, 0 },
-	{ "export_node_path", 26, "NodePath", 0, UINT32_MAX },
-	{ "export_flags", 6, "int and float", 1, UINT32_MAX },
-	{ "export_flags_2d_render", 7, "int and float", 0, 0 },
-	{ "export_flags_2d_physics", 8, "int and float", 0, 0 },
-	{ "export_flags_2d_navigation", 9, "int and float", 0, 0 },
-	{ "export_flags_3d_render", 10, "int and float", 0, 0 },
-	{ "export_flags_3d_physics", 11, "int and float", 0, 0 },
-	{ "export_flags_3d_navigation", 12, "int and float", 0, 0 },
-	{ "export_flags_avoidance", 37, "int and float", 0, 0 },
-};
+struct HintAnnotation;
 
 inline bool at_cursor(const std::string &p_name) {
 	return p_name.find(CURSOR) != std::string::npos;
 }
+
+template <typename T>
+class ScopedValue {
+	T &value;
+	T previous;
+
+public:
+	ScopedValue(T &r_value, T p_value) :
+			value(r_value), previous(std::exchange(value, std::move(p_value))) {}
+	ScopedValue(const ScopedValue &) = delete;
+	~ScopedValue() { value = std::move(previous); }
+};
 
 class Checker;
 
@@ -156,13 +121,12 @@ struct CheckContext {
 	int static_initializing = -1;
 	// Checking a constant's initializer, which may come before the members' types are known.
 	bool in_constant = false;
-	// The initializer of the variable without a type being checked, the token
-	// of its name, which fix_untyped() may write the type after, and whether
-	// it did; whether code may fill it, as it may a variable's.
-	const Expr *untyped_value = nullptr;
-	uint32_t untyped_name = 0;
-	bool untyped_fixed = false;
-	bool untyped_filled = true;
+	struct Initializer {
+		const Expr *value = nullptr;
+		uint32_t name = 0;
+		bool filled = true;
+		bool fixed = false;
+	} initializer;
 	// The struct whose method or field's default value is being checked (spec
 	// §3.6), and its type.
 	const StructDecl *structure = nullptr;
@@ -189,14 +153,13 @@ class Checker : public ClassRelation, private CheckContext {
 	std::vector<Scene> scenes; // The scenes that use this script, or the one whose check this is.
 	using ViewNode = compiler::ViewNode;
 	std::map<std::string, std::vector<std::string>> loaded_files; // loaded_with(), as found.
-	std::vector<Reference> *references; // Recorded for this file only.
-	std::vector<NodePathWalk> *node_paths; // Likewise.
-	std::vector<Diagnostic> *warnings; // Likewise, before @warning_ignore.
+	struct Outputs {
+		std::vector<Reference> *references;
+		std::vector<NodePathWalk> *node_paths;
+		std::vector<Diagnostic> *warnings;
+	} outputs;
 	Completion *completion; // What CheckMode::Cursor gives; null in any other mode.
-	// Trying a name where completion asks: calls are checked without their
-	// arguments, and give how many the callee takes.
-	bool probing = false;
-	int probed_params = -1;
+	int *probe_params = nullptr;
 	// Where the name of the call whose signature completion shows ends.
 	uint32_t hint_at = 0;
 	// The expression of the expression statement being checked, and the
@@ -223,10 +186,7 @@ class Checker : public ClassRelation, private CheckContext {
 	// Checking the default values that give parameters their types, which may
 	// come before the members' types are known (spec §4.6).
 	int inferring_params = 0;
-	// The enum whose values are being computed, whose values before
-	// `current_value` its own may name (spec §3.7).
 	const EnumDecl *current_enum = nullptr;
-	size_t current_value = 0;
 	// The functions around the lambda being checked (spec §3.11), outermost
 	// first, each as it was where its lambda is.
 	struct Enclosing : CheckContext {
@@ -271,8 +231,7 @@ class Checker : public ClassRelation, private CheckContext {
 	template <typename T>
 	static const ClassDecl &declaring(const ClassDecl &p_class, const T &p_decl, std::vector<T> ClassDecl::*p_own) {
 		for (const ClassDecl *owner = &p_class; owner; owner = owner->base) {
-			const std::vector<T> &own = owner->*p_own;
-			if (std::any_of(own.begin(), own.end(), [&](const T &p_item) { return &p_item == &p_decl; })) {
+			if (is_own(p_decl, owner->*p_own)) {
 				return *owner;
 			}
 		}
@@ -461,86 +420,41 @@ class Checker : public ClassRelation, private CheckContext {
 
 	CheckContext &context() { return *this; }
 
-	// What a constant's initializer is checked in: the class, outside any
-	// function, wherever the constant is first used.
-	struct ClassScope {
-		Checker &checker;
-		CheckContext left;
-
-		explicit ClassScope(Checker &r_checker) :
-				checker(r_checker), left(std::exchange(r_checker.context(), CheckContext())) {}
-		~ClassScope() { checker.context() = std::move(left); }
-	};
-
-	// A query tried without effect: what it reports, refers to and hints is
-	// cut back when it ends, unless it is kept.
 	class Tentative {
 		Checker &checker;
 		const size_t errors;
-		const size_t references;
-		const size_t node_paths;
-		const size_t warnings;
+		template <typename T>
+		struct Mark {
+			const size_t size;
+			explicit Mark(const std::vector<T> *p_output) :
+					size(p_output ? p_output->size() : 0) {}
+			void restore(std::vector<T> *r_output) const {
+				if (r_output) {
+					r_output->resize(size);
+				}
+			}
+		};
+		Mark<Reference> references;
+		Mark<NodePathWalk> node_paths;
+		Mark<Diagnostic> warnings;
 		const std::string call_hint;
 		const uint32_t hint_at;
-		std::vector<size_t> records; // How far each of Inflows::Records goes.
-		bool ended = false;
+		std::vector<size_t> records;
+		std::unique_ptr<Expr> *wrapped;
 
 	public:
-		explicit Tentative(Checker &r_checker) :
-				checker(r_checker), errors(r_checker.errors.size()), references(r_checker.references ? r_checker.references->size() : 0), node_paths(r_checker.node_paths ? r_checker.node_paths->size() : 0), warnings(r_checker.warnings ? r_checker.warnings->size() : 0), call_hint(r_checker.completion ? r_checker.completion->call_hint : std::string()), hint_at(r_checker.hint_at) {
-			if (checker.options.inflows) {
-				each_record(checker.options.inflows->records, [&](const auto &p_record) { records.push_back(p_record.size()); });
-			}
-		}
-		~Tentative() { end(false); }
-		// Nothing reported since it began.
+		bool keep = false;
+		explicit Tentative(Checker &r_checker, std::unique_ptr<Expr> *p_unwrap = nullptr);
+		Tentative(const Tentative &) = delete;
+		~Tentative();
 		bool clean() const { return checker.errors.size() == errors; }
-		// Nothing but errors with a fix after which the check goes on as if it
-		// were applied, or one that unwraps or reaches a member by name
-		// (architecture §2.1).
-		bool fixed() const {
-			return std::all_of(checker.errors.begin() + std::ptrdiff_t(errors), checker.errors.end(), [](const Diagnostic &p_error) {
-				return std::any_of(p_error.fixes.begin(), p_error.fixes.end(), [](const Fix &p_fix) { return p_fix.assumed() || p_fix.kind == FixKind::Unwrap || p_fix.kind == FixKind::ByName; });
-			});
-		}
-		// What the name at `p_begin` was found to refer to since it began.
-		std::optional<DeclId> referred_at(uint32_t p_begin) const {
-			const auto found = std::find_if(checker.references->begin() + std::ptrdiff_t(references), checker.references->end(), [&](const Reference &p_reference) { return p_reference.begin == p_begin; });
-			return found == checker.references->end() ? std::nullopt : std::optional<DeclId>(found->target);
-		}
-		// Ends it before its scope does, keeping what it found with `p_keep`.
-		void end(bool p_keep) {
-			if (!ended && !p_keep) {
-				checker.errors.resize(errors);
-				if (checker.references) {
-					checker.references->resize(references);
-				}
-				if (checker.node_paths) {
-					checker.node_paths->resize(node_paths);
-				}
-				if (checker.warnings) {
-					checker.warnings->resize(warnings);
-				}
-				if (checker.completion) {
-					checker.completion->call_hint = call_hint;
-				}
-				if (checker.options.inflows) {
-					auto size = records.begin();
-					each_record(checker.options.inflows->records, [&](auto &r_record) { r_record.resize(*size++); });
-				}
-				checker.hint_at = hint_at;
-			}
-			ended = true;
-		}
+		bool fixed() const;
+		std::optional<DeclId> referred_at(uint32_t p_begin) const;
 	};
 
 	// What a value is called in references: State.IDLE, or A of an unnamed enum.
 	static std::string enum_value_id(const EnumDecl &p_decl, const std::string &p_value) {
 		return p_decl.name.empty() ? p_value : p_decl.name + "." + p_value;
-	}
-
-	bool is_own(const EnumDecl &p_decl) const {
-		return &p_decl >= cls.enums.data() && &p_decl < cls.enums.data() + cls.enums.size();
 	}
 
 	// Whether an expression may name a type, as `State` and `Player.State`
@@ -636,10 +550,6 @@ class Checker : public ClassRelation, private CheckContext {
 		return p_expr.kind == ExprKind::Name && p_expr.target == Target::Local ? p_expr.index : -1;
 	}
 
-	const Type *narrowed_type(int p_local) const {
-		return narrowed_in(narrowed, p_local);
-	}
-
 	// Whether a type a lambda returns leaves out what its T? or Result holds,
 	// as None does, or Ok(v) going to and_then() (spec §4.6).
 	static bool partial(const Type &p_type) {
@@ -692,12 +602,6 @@ class Checker : public ClassRelation, private CheckContext {
 
 	static int option_depth(const Type &p_type) {
 		return p_type.kind == TypeKind::Option ? 1 + option_depth(p_type.args[0]) : 0;
-	}
-
-	// `Command.MOVE(...)`: the enum with payloads whose variant the call
-	// makes, if any.
-	const EnumDecl *called_variant(Expr &r_call) {
-		return r_call.base ? payload_enum_named(*r_call.base) : nullptr;
 	}
 
 	void declare_local(Stmt &r_stmt, const Type &p_type) {
@@ -792,7 +696,7 @@ class Checker : public ClassRelation, private CheckContext {
 	std::optional<Fix::Edit> line_after(const TokenRange &p_range, uint32_t p_indented, const std::string &p_line) const;
 	void fix_optional(const TypeRef &p_written, const std::string &p_owner = std::string());
 	void fix_untyped(const Expr &p_literal);
-	Type check_untyped_whole(Expr &r_value, uint32_t p_name, const Type &p_expected);
+	Type check_initializer(Expr &r_value, const Type &p_expected, Initializer p_initializer);
 	void fix_key_index(const Expr &p_read, const Type &p_base);
 	bool fix_construct(const Expr &p_cast, const Type &p_from, const Type &p_to);
 	static std::string strict_conversion(const Type &p_from, const Type &p_to);
@@ -888,7 +792,8 @@ class Checker : public ClassRelation, private CheckContext {
 	std::string taken_type_name(const std::string &p_name, bool p_class_name, bool p_class) const;
 	void check_type_names();
 	void check_enum(EnumDecl &r_decl);
-	void check_variant_fields(EnumDecl &r_decl, EnumValueDecl &r_value);
+	void check_variant_fields(EnumValueDecl &r_value);
+	VariantFields variant_fields(const Type &p_type, size_t p_index) const;
 	const EnumDecl *own_enum(const std::string &p_name);
 	std::optional<std::pair<const EnumDecl *, int>> bare_enum_value(const std::string &p_name);
 	Type use_enum_value(Expr &r_expr, const EnumDecl &p_decl, int p_index);
@@ -1154,7 +1059,6 @@ class Checker : public ClassRelation, private CheckContext {
 	bool is_declared(const FuncDecl &p_function) const;
 	static std::string number_text(const ConstValue &p_value);
 	const ConstValue *annotation_argument(Expr &r_arg);
-	static const HintAnnotation *hint_annotation(const std::string &p_name);
 	static bool fits(std::string_view p_target, const Type &p_type);
 	void check_hint(VarDecl &r_member, const Annotation &p_annotation, const HintAnnotation &p_hint);
 	bool check_flag(const Expr &p_arg, const std::string &p_text, size_t p_index);
@@ -1255,7 +1159,7 @@ class Checker : public ClassRelation, private CheckContext {
 public:
 	Checker(ClassDecl &r_class, const EngineApi &p_engine, const CompileOptions &p_options, std::vector<Diagnostic> &r_errors, ScriptClasses &r_classes, std::vector<Reference> *r_references, std::vector<Diagnostic> *r_warnings, Completion *r_completion,
 			std::vector<NodePathWalk> *r_node_paths) :
-			cls(r_class), engine(p_engine), options(p_options), errors(r_errors), classes(r_classes), references(r_references), node_paths(r_node_paths), warnings(r_warnings), completion(r_completion) {}
+			cls(r_class), engine(p_engine), options(p_options), errors(r_errors), classes(r_classes), outputs{ r_references, r_node_paths, r_warnings }, completion(r_completion) {}
 
 	void attach(FileCheck &r_file, Checker *p_outer) {
 		file = &r_file;

@@ -102,7 +102,40 @@ const ConstValue *Checker::annotation_argument(Expr &r_arg) {
 	return r_arg.constant.get();
 }
 
-const HintAnnotation *Checker::hint_annotation(const std::string &p_name) {
+struct HintAnnotation {
+	const char *name;
+	uint32_t hint;
+	const char *target;
+	uint32_t least;
+	uint32_t most;
+};
+
+const HintAnnotation HINT_ANNOTATIONS[] = {
+	{ "export", 0, nullptr, 0, 0 },
+	{ "export_storage", 0, nullptr, 0, 0 },
+	{ "export_enum", 2, "int and String", 1, UINT32_MAX },
+	{ "export_file", 13, "String", 0, UINT32_MAX },
+	{ "export_file_path", 44, "String", 0, UINT32_MAX },
+	{ "export_dir", 14, "String", 0, 0 },
+	{ "export_global_file", 15, "String", 0, UINT32_MAX },
+	{ "export_global_dir", 16, "String", 0, 0 },
+	{ "export_multiline", 18, "String and Dictionary", 0, UINT32_MAX },
+	{ "export_placeholder", 20, "String", 1, 1 },
+	{ "export_range", 1, "int and float", 2, UINT32_MAX },
+	{ "export_exp_easing", 4, "int and float", 0, UINT32_MAX },
+	{ "export_color_no_alpha", 21, "Color", 0, 0 },
+	{ "export_node_path", 26, "NodePath", 0, UINT32_MAX },
+	{ "export_flags", 6, "int and float", 1, UINT32_MAX },
+	{ "export_flags_2d_render", 7, "int and float", 0, 0 },
+	{ "export_flags_2d_physics", 8, "int and float", 0, 0 },
+	{ "export_flags_2d_navigation", 9, "int and float", 0, 0 },
+	{ "export_flags_3d_render", 10, "int and float", 0, 0 },
+	{ "export_flags_3d_physics", 11, "int and float", 0, 0 },
+	{ "export_flags_3d_navigation", 12, "int and float", 0, 0 },
+	{ "export_flags_avoidance", 37, "int and float", 0, 0 },
+};
+
+static const HintAnnotation *hint_annotation(const std::string &p_name) {
 	for (const HintAnnotation &annotation : HINT_ANNOTATIONS) {
 		if (p_name == annotation.name) {
 			return &annotation;
@@ -527,13 +560,9 @@ void Checker::check_member_declaration(size_t p_index) {
 	if (member.initializer) {
 		initializing = registered->second;
 		initializing_onready = member.is_onready;
-		untyped_value = member.declared_type ? nullptr : member.initializer.get();
-		untyped_name = member.name_token;
-		untyped_fixed = false;
-		const Type value = check_value(*member.initializer, written_target(member.declared_type.has_value(), type));
+		const Type value = check_initializer(*member.initializer, written_target(member.declared_type.has_value(), type), { member.declared_type ? nullptr : member.initializer.get(), member.name_token });
 		initializing = -1;
 		initializing_onready = false;
-		untyped_value = nullptr;
 		flow(container.empty() ? member.slot : -1, value, *member.initializer);
 		if (typed) {
 			expect_assignable(*member.initializer, value, type, "assign", member.declared_type ? &*member.declared_type : nullptr);
@@ -686,7 +715,7 @@ ConstPtr Checker::encoded_fields(const Type &p_type, const Expr *p_call) const {
 		name->type = Type::of(TypeKind::String);
 		name->text = p_type.values->list[p_call->index].first;
 		add("$variant", name);
-		fields = p_type.values->fields[p_call->index];
+		fields = variant_fields(p_type, p_call->index);
 		values.resize(fields.size());
 		keeps_none.resize(fields.size(), false);
 	} else {
@@ -767,8 +796,8 @@ std::string Checker::node_field(const Type &p_type, const std::string &p_field, 
 				parts.emplace_back(name + field.name, field.type);
 			}
 		}
-		for (size_t v = 0; p_type.kind == TypeKind::PayloadEnum && p_type.values && v < p_type.values->fields.size(); v++) {
-			for (const auto &[field, type] : p_type.values->fields[v]) {
+		for (size_t v = 0; p_type.kind == TypeKind::PayloadEnum && p_type.values && v < p_type.values->list.size(); v++) {
+			for (const auto &[field, type] : variant_fields(p_type, v)) {
 				parts.emplace_back(name + p_type.values->list[v].first + "." + field, type);
 			}
 		}
@@ -802,12 +831,8 @@ void Checker::check_static_declaration(size_t p_index) {
 	const bool typed = variable.declared_type || variable.slot >= 0;
 	if (variable.initializer && !(loading() && typed)) {
 		static_initializing = int(p_index);
-		untyped_value = variable.declared_type ? nullptr : variable.initializer.get();
-		untyped_name = variable.name_token;
-		untyped_fixed = false;
-		const Type value = check_value(*variable.initializer, type);
+		const Type value = check_initializer(*variable.initializer, type, { variable.declared_type ? nullptr : variable.initializer.get(), variable.name_token });
 		static_initializing = -1;
-		untyped_value = nullptr;
 		flow(container.empty() ? variable.slot : -1, value, *variable.initializer);
 		if (typed) {
 			expect_assignable(*variable.initializer, value, type, "assign", variable.declared_type ? &*variable.declared_type : nullptr);
@@ -1345,12 +1370,11 @@ void Checker::infer_params(FuncDecl &r_function) {
 	}
 	r_function.inference = FuncDecl::Inference::Running;
 	{
-		const ClassScope scope(*this);
+		const ScopedValue scope(context(), CheckContext());
 		function = &r_function;
 		scopes.emplace_back();
-		std::vector<LocalInfo> outer_locals = std::move(r_function.locals);
-		r_function.locals.clear();
-		inferring_params++;
+		const ScopedValue locals(r_function.locals, std::vector<LocalInfo>());
+		const ScopedValue depth(inferring_params, inferring_params + 1);
 		for (StructDecl &decl : cls.structs) {
 			if (r_function.of_struct && is_own(r_function, decl.methods)) {
 				structure = &decl;
@@ -1366,7 +1390,7 @@ void Checker::infer_params(FuncDecl &r_function) {
 		for (size_t i = 0; i < r_function.params.size(); i++) {
 			ParamDecl &param = r_function.params[i];
 			if (param.infers_type && param.default_value) {
-				param.type = param.default_value->kind == ExprKind::Error ? Type::of(TypeKind::Error) : inferred(check_untyped_whole(*param.default_value, param.name_token, Type::of(TypeKind::Error)), param.name_token, param.name);
+				param.type = param.default_value->kind == ExprKind::Error ? Type::of(TypeKind::Error) : inferred(check_initializer(*param.default_value, Type::of(TypeKind::Error), { param.default_value.get(), param.name_token, false }), param.name_token, param.name);
 				const std::optional<Type> base = parent && !classes.errors_in(parent) ? signature_of(*parent).argument(i) : std::nullopt;
 				if (base && !override_assignable(*base, param.type)) {
 					error(param.name_token, "The override narrows its base parameter type.");
@@ -1380,8 +1404,6 @@ void Checker::infer_params(FuncDecl &r_function) {
 			scopes.back()[param.name] = int(r_function.locals.size());
 			r_function.locals.push_back({ param.name, param.type, param.name_token });
 		}
-		inferring_params--;
-		r_function.locals = std::move(outer_locals);
 	}
 	r_function.inference = FuncDecl::Inference::Done;
 }
@@ -1493,7 +1515,7 @@ void Checker::check_body(FuncDecl &r_function) {
 			r_function.assigned.push_back(cls.all_members[member]->name);
 		}
 	}
-	body.end(!for_others);
+	body.keep = !for_others;
 	function = nullptr;
 	scopes.clear();
 }
@@ -1979,6 +2001,12 @@ std::optional<Checker::Refusal> Checker::hidden_part(const Type &p_type, const s
 	return found;
 }
 
+static std::vector<Type> signature_types(const FuncDecl &p_function) {
+	std::vector<Type> types = param_types(p_function.params);
+	types.insert(types.begin(), p_function.return_type);
+	return types;
+}
+
 // What each declaration of `p_cls` shows when it is pub: the types of its
 // signature, of a struct's fields and methods, of an enum's variants and of
 // an interface's members and parents.
@@ -2012,8 +2040,8 @@ std::vector<Checker::ShownPart> Checker::shown_parts(const ClassDecl &p_cls) {
 	for (const EnumDecl &decl : p_cls.enums) {
 		for (size_t v = 0; decl.has_payloads && decl.type.values && v < decl.values.size(); v++) {
 			std::vector<Type> fields;
-			for (const auto &[name, type] : decl.type.values->fields[v]) {
-				fields.push_back(type);
+			for (const VarDecl &field : decl.values[v].fields) {
+				fields.push_back(field.type);
 			}
 			shows(decl, decl.values[v].name_token, "the variant " + decl.values[v].name + " of the pub " + decl.name, fields);
 		}
@@ -2124,3 +2152,15 @@ void Checker::type_signal_params(SignalDecl &r_signal) {
 }
 
 } // namespace petrichor::compiler::checking
+
+namespace petrichor::compiler {
+
+std::vector<std::pair<std::string, bool>> export_annotations() {
+	std::vector<std::pair<std::string, bool>> names = { { "export_custom", true } };
+	for (const checking::HintAnnotation &annotation : checking::HINT_ANNOTATIONS) {
+		names.emplace_back(annotation.name, annotation.most > 0);
+	}
+	return names;
+}
+
+} //namespace petrichor::compiler
