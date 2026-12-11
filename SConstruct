@@ -221,14 +221,13 @@ def generate_value_types(target, source, env):
     builtin_api_gen.generate_value_types(str(source[0]), str(target[0]), source[2].read())
 
 
-# Generated where it is compiled, so that the object depends on the generator's
-# inputs: a source the variant directory below reads from gen/ is never rebuilt.
-# Engines before 4.7 mark fewer results and parameters never null, or none;
-# their builds take 4.7's marks, audited for them (engine-facts.md).
 builtin_api_source = build_dir + "/gen/builtin_api.gen.cpp"
+builtin_api_inputs = [File(api_file), File("src/compiler/binding_metadata.txt"), File("src/compiler/builtin_api_gen.py")]
+if api_version in ("4.5", "4.6"):
+    builtin_api_inputs.append(File("thirdparty/godot-cpp/gdextension/extension_api-4-7.json"))
 env.Command(
     builtin_api_source,
-    [api_file, "src/compiler/binding_metadata.txt", "src/compiler/builtin_api_gen.py"] + (["thirdparty/godot-cpp/gdextension/extension_api-4-7.json"] if api_version in ("4.5", "4.6") else []),
+    builtin_api_inputs,
     Action(generate_builtin_api, "Generating $TARGET"),
 )
 # The sizes of 64-bit builds, which builds for 32-bit platforms take too.
@@ -276,19 +275,15 @@ env.Command(
     [Value(source_id(Glob("src/bytecode/*.h") + Glob("src/bytecode/*.cpp")))] + value_types,
     Action(id_header("FORMAT_ID", "petrichor::bytecode", "src/bytecode/ and the value sizes"), "Generating $TARGET"),
 )
-# With the inputs of the generated tables, but not the tools' files, which
-# change neither the module nor the errors of a compile: completion,
-# formatting, migration, navigation, renaming, the scenes' text and the
-# warnings, which the compiled file does not keep.
 compiler_tools = ["checker_completion", "formatter", "migration", "navigation", "rename", "scene_text", "warnings"]
 compiler_inputs = [
     node
-    for node in Glob("src/compiler/*.h") + Glob("src/compiler/*.cpp") + Glob("src/compiler/*.py") + Glob("src/compiler/*.txt")
+    for node in Glob("src/compiler/*.h") + Glob("src/compiler/*.cpp")
     if os.path.splitext(node.name)[0] not in compiler_tools
 ]
 env.Command(
     gen_dir + "/compiler_id.gen.h",
-    Value(source_id(compiler_inputs + [File(api_file)])),
+    Value(source_id(compiler_inputs + builtin_api_inputs)),
     Action(id_header("COMPILER_ID", "petrichor::compiler", "src/compiler/ but its tools, and the extension API"), "Generating $TARGET"),
 )
 

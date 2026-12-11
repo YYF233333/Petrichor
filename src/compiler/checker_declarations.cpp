@@ -182,9 +182,7 @@ void Checker::check_hint(VarDecl &r_member, const Annotation &p_annotation, cons
 		return;
 	}
 	const size_t count = p_annotation.args.size();
-	// What GDScript and the inspector have from a later engine than the build's
-	// (engine-facts.md, 旧引擎版本).
-	if (p_hint.hint == 18 && count > 0 && !builtin::SUPPORTS_EXPORT_MULTILINE_HINT) {
+	if (p_hint.hint == 18 && count > 0 && !builtin::ENGINE_CAPS.multiline_takes_hint_args) {
 		error(p_annotation.range, "The arguments of @export_multiline need Godot 4.6.");
 		return;
 	}

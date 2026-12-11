@@ -206,11 +206,25 @@ func _check_tool_save() -> void:
 	_check_errors([], "the error is not logged again until the script that holds its place reloads")
 	_check(FileAccess.get_file_as_bytes(scenes[2]) == other_bytes, "a scene that was not opened is not written")
 
+	var inner_path := "res://editor_save_inner.pet"
+	_write(inner_path, "@tool\nextends Node\n\npub class InnerBase:\n\textends RefCounted\n\tpub var v := 10\n\npub class InnerChild:\n\textends InnerBase\n\tpub func read() -> int:\n\t\treturn v + 1\n")
+	var inner_script: Script = load(inner_path)
+	EditorInterface.edit_script(inner_script)
+	var inner_code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	var child = inner_script.get("InnerChild").new()
+	_check(child.call("read") == 11, "an inner class runs with its in-file base initializer")
+	inner_code.set_line(Array(inner_code.text.split("\n")).find("\t\treturn v + 1"), "\t\treturn v + 2")
+	_check(_save_tab(inner_path, inner_code) and inner_script.reload(true) == OK and child.call("read") == 12, "a body-only change reloads an inner class extending an in-file base")
+	inner_code.set_line(Array(inner_code.text.split("\n")).find("\tpub var v := 10"), "\tpub var v := 20")
+	_check(_save_tab(inner_path, inner_code) and inner_script.reload(true) == OK, "an in-file base initializer change saves")
+	var fresh_child = inner_script.get("InnerChild").new()
+	_check(child.get("v") == 20 and fresh_child.call("read") == 22, "changing an in-file base initializer retires live derived inner instances: %s %s" % [child.get("v"), fresh_child.call("read")])
+
 	caller.free()
 	EditorInterface.close_scene()
 	EditorInterface.open_scene_from_path(scenes[1])
 	EditorInterface.close_scene()
-	for path in [tool_path, caller_path]:
+	for path in [tool_path, caller_path, inner_path]:
 		for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
 			DirAccess.remove_absolute(file)
 	for scene in scenes:

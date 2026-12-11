@@ -9,7 +9,6 @@
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/node.hpp>
 
-#include <algorithm>
 #include <new>
 #include <optional>
 
@@ -103,18 +102,13 @@ void free_method_list(GDExtensionScriptInstanceDataPtr, const GDExtensionMethodI
 
 /* Instance */
 
-static std::vector<ClassHandle> image_chain(const ClassHandle &p_image) {
-	std::vector<ClassHandle> chain;
-	for (auto image = p_image; image; image = image->base_class_image()) {
-		chain.push_back(image);
-	}
-	return chain;
-}
-
-// @parent(T) of each class of the chain, base first (spec §6.4).
 static bool parent_fits(const ClassHandle &p_image, Object *p_node) {
-	const auto chain = image_chain(p_image);
-	return std::all_of(chain.rbegin(), chain.rend(), [&](const auto &p_class) { return vm::check_parent(*p_class, p_node); });
+	for (ClassLocation ancestor : p_image->lineage) {
+		if (!vm::check_parent(p_image.file->at(ancestor), p_node)) {
+			return false;
+		}
+	}
+	return true;
 }
 
 PetInstance::PetInstance(PetScript *p_script, const ClassHandle &p_image, Object *p_owner) :
@@ -546,9 +540,6 @@ static void instance_call(GDExtensionScriptInstanceDataPtr p_instance, GDExtensi
 	result = vm::invoke_engine(std::move(image), index, instance->context(), args, p_argument_count, *r_error);
 }
 
-// The engine sends notifications to the script instance instead of calling
-// _notification(); GDScript calls it on every script of the inheritance chain
-// (modules/gdscript/gdscript.cpp:1968-2000), and a class of this language is one.
 static void instance_notification(GDExtensionScriptInstanceDataPtr p_instance, int32_t p_what, GDExtensionBool p_reversed) {
 	PetInstance *instance = self(p_instance);
 	if (p_what == Object::NOTIFICATION_PREDELETE) {
@@ -556,31 +547,27 @@ static void instance_notification(GDExtensionScriptInstanceDataPtr p_instance, i
 		tasks::cancel_owner(instance->storage);
 	}
 	const ClassHandle image = instance->current_image();
-	// Sent as the node gets a parent (scene/main/node.cpp:1699; ed1daf0), before
-	// _notification() (spec §6.4).
 	if (p_what == Node::NOTIFICATION_PARENTED && !parent_fits(image, instance->owner_object)) {
 		return;
 	}
-	// A class lists the _notification() it inherits.
 	if (image->virtual_function(ClassImage::Virtual::Notification) < 0) {
 		return;
-	}
-	auto chain = image_chain(image);
-	if (!p_reversed) {
-		std::reverse(chain.begin(), chain.end());
 	}
 	InstanceContext context = instance->context();
 	context.self_image = image;
 	const Variant what = int64_t(p_what);
 	const Variant *args[] = { &what };
-	for (const auto &owner : chain) {
-		const int index = owner->virtual_function(ClassImage::Virtual::Notification);
-		if (index < 0 || owner->module.functions[index].is_inherited) {
+	const std::vector<ClassLocation> &lineage = image->lineage;
+	for (size_t i = 0; i < lineage.size(); i++) {
+		const ClassLocation ancestor = lineage[p_reversed ? lineage.size() - 1 - i : i];
+		const ClassImage &owner = image.file->at(ancestor);
+		const int index = owner.virtual_function(ClassImage::Virtual::Notification);
+		if (index < 0 || owner.module.functions[index].is_inherited) {
 			continue;
 		}
 		GDExtensionCallError error;
 		bool failed = false;
-		vm::invoke_engine(owner, index, context, args, 1, error, &failed);
+		vm::invoke_engine(image.file->resolve(ancestor), index, context, args, 1, error, &failed);
 		if (failed) {
 			return;
 		}

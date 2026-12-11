@@ -502,6 +502,59 @@ public:
 template <typename Ar, typename... Ts>
 void io(Ar &r_ar, Ts &...r_fields);
 
+struct DeclarationWriter : Writer {
+	const Module &module;
+	bool initializer = false;
+
+	explicit DeclarationWriter(const Module &p_module) :
+			module(p_module) {}
+};
+
+template <typename Ar, typename... Ts>
+void file_only(Ar &r_ar, Ts &...r_fields) {
+	if constexpr (!std::is_same_v<Ar, DeclarationWriter>) {
+		io(r_ar, r_fields...);
+	}
+}
+
+template <typename Ar, typename T>
+void table(Ar &r_ar, T &r_table, uint32_t p_prefix) {
+	if constexpr (std::is_same_v<Ar, DeclarationWriter>) {
+		r_ar.integer(p_prefix);
+		for (uint32_t i = 0; i < p_prefix; i++) {
+			io(r_ar, r_table[i]);
+		}
+	} else {
+		io(r_ar, r_table);
+	}
+}
+
+void archive_initializer(DeclarationWriter &r_ar, const Module &p_module, const Function &p_function) {
+	io(r_ar, p_function);
+	for (size_t pc = 0; pc < p_function.code.size(); pc += instruction_length(p_function.code.data() + pc)) {
+		if (Op(p_function.code[pc]) == Op::MAKE_LAMBDA && p_function.code[pc + 1] < p_module.functions.size()) {
+			archive_initializer(r_ar, p_module, p_module.functions[p_function.code[pc + 1]]);
+		}
+	}
+}
+
+void declaration_functions(DeclarationWriter &r_ar, const Module &p_module) {
+	const int32_t generated[] = { p_module.init_function, p_module.ready_function, p_module.static_init_function, p_module.constants_function, p_module.waiting_function, p_module.reflected_function };
+	uint32_t count = 0;
+	while (count < p_module.functions.size() && !p_module.functions[count].is_lambda && std::find(std::begin(generated), std::end(generated), int32_t(count)) == std::end(generated)) {
+		count++;
+	}
+	table(r_ar, p_module.functions, count);
+	r_ar.initializer = true;
+	for (int32_t index : { p_module.init_function, p_module.ready_function }) {
+		r_ar.u8(index >= 0);
+		if (index >= 0) {
+			archive_initializer(r_ar, p_module, p_module.functions[index]);
+		}
+	}
+	r_ar.initializer = false;
+}
+
 template <typename Ar, typename T>
 void archive(Ar &r_ar, T &r_value) {
 	using V = std::remove_const_t<T>;
@@ -544,7 +597,15 @@ void archive(Ar &r_ar, T &r_value) {
 			}
 		}
 	} else if constexpr (std::is_same_v<V, Slot>) {
-		io(r_ar, r_value.name, r_value.type, r_value.offset, r_value.first_line, r_value.last_line);
+		io(r_ar, r_value.name);
+		if constexpr (std::is_same_v<Ar, DeclarationWriter>) {
+			r_ar.str(type_key(r_ar.module.types, r_value.type));
+			if (r_ar.initializer) {
+				io(r_ar, r_value.offset);
+			}
+		} else {
+			io(r_ar, r_value.type, r_value.offset, r_value.first_line, r_value.last_line);
+		}
 	} else if constexpr (std::is_same_v<V, ClassRef>) {
 		io(r_ar, r_value.name, r_value.script, r_value.interface_name);
 	} else if constexpr (std::is_same_v<V, FieldDesc>) {
@@ -556,7 +617,10 @@ void archive(Ar &r_ar, T &r_value) {
 	} else if constexpr (std::is_same_v<V, Constant>) {
 		io(r_ar, r_value.type, r_value.b, r_value.i, r_value.f, r_value.s, r_value.builtin, r_value.computed);
 	} else if constexpr (std::is_same_v<V, Member>) {
-		io(r_ar, r_value.name, r_value.type, r_value.offset, r_value.line, r_value.is_pub, r_value.is_export, r_value.is_onready, r_value.must_assign, r_value.is_late, r_value.setter, r_value.getter, r_value.hint, r_value.hint_string, r_value.export_class, r_value.export_key_class, r_value.usage, r_value.has_initial, r_value.initial);
+		io(r_ar, r_value.name, r_value.type, r_value.offset);
+		file_only(r_ar, r_value.line);
+		io(r_ar, r_value.is_pub, r_value.is_export, r_value.is_onready, r_value.must_assign, r_value.is_late, r_value.setter, r_value.getter, r_value.hint, r_value.hint_string, r_value.export_class, r_value.export_key_class, r_value.usage, r_value.has_initial);
+		file_only(r_ar, r_value.initial);
 	} else if constexpr (std::is_same_v<V, SignalInfo>) {
 		io(r_ar, r_value.name, r_value.is_pub, r_value.params);
 	} else if constexpr (std::is_same_v<V, ExportGroup>) {
@@ -568,7 +632,32 @@ void archive(Ar &r_ar, T &r_value) {
 	} else if constexpr (std::is_same_v<V, OtherMember>) {
 		io(r_ar, r_value.object, r_value.property, r_value.field);
 	} else if constexpr (std::is_same_v<V, Function>) {
-		io(r_ar, r_value.name, r_value.is_inherited, r_value.base_signature, r_value.interface_signatures, r_value.params, r_value.defaults, r_value.given, r_value.is_vararg, r_value.is_async, r_value.is_static, r_value.result, r_value.is_pub, r_value.is_override, r_value.rpc, r_value.is_abstract, r_value.is_lambda, r_value.captures, r_value.line, r_value.frame_size, r_value.slots, r_value.presets, r_value.other_members, r_value.code);
+		io(r_ar, r_value.name, r_value.is_inherited, r_value.base_signature, r_value.interface_signatures, r_value.params);
+		if constexpr (std::is_same_v<Ar, DeclarationWriter>) {
+			r_ar.integer(uint32_t(r_value.defaults.size()));
+		} else {
+			io(r_ar, r_value.defaults, r_value.given);
+		}
+		io(r_ar, r_value.is_vararg, r_value.is_async, r_value.is_static, r_value.result, r_value.is_pub, r_value.is_override, r_value.rpc, r_value.is_abstract, r_value.is_lambda, r_value.captures);
+		file_only(r_ar, r_value.line);
+		bool with_body = true;
+		if constexpr (std::is_same_v<Ar, DeclarationWriter>) {
+			with_body = r_ar.initializer;
+		}
+		if (with_body) {
+			io(r_ar, r_value.frame_size, r_value.slots, r_value.presets, r_value.other_members);
+			if constexpr (std::is_same_v<Ar, DeclarationWriter>) {
+				std::vector<uint32_t> code = r_value.code;
+				for (size_t pc = 0; pc < code.size(); pc += instruction_length(code.data() + pc)) {
+					if (Op(code[pc]) == Op::LINE) {
+						code[pc + 1] = 0;
+					}
+				}
+				io(r_ar, code);
+			} else {
+				io(r_ar, r_value.code);
+			}
+		}
 	} else if constexpr (std::is_same_v<V, TablePrefix>) {
 		io(r_ar, r_value.types, r_value.constants, r_value.engine_calls, r_value.properties, r_value.utility_calls, r_value.operators, r_value.fields, r_value.constructors, r_value.builtin_methods, r_value.classes, r_value.method_calls);
 	} else if constexpr (std::is_same_v<V, NamedConstant>) {
@@ -597,11 +686,35 @@ void archive(Ar &r_ar, T &r_value) {
 			}
 			r_ar.depth++;
 		}
-		io(r_ar, r_value.source_hash, r_value.compiler_id, r_value.declarations_only, r_value.is_abstract, r_value.is_tool, r_value.global_name, r_value.base_class, r_value.base_script, r_value.inherited_members,
-				r_value.types, r_value.members, r_value.signals, r_value.groups, r_value.instance_size, r_value.functions, r_value.init_function, r_value.ready_function,
-				r_value.init_tables, r_value.parent_class, r_value.parent_line, r_value.statics, r_value.statics_size, r_value.static_init_function, r_value.static_text, r_value.static_unload, r_value.constants_function, r_value.waiting_function, r_value.reflected_function, r_value.named_constants, r_value.constants,
-				r_value.engine_calls, r_value.properties, r_value.utility_calls, r_value.operators, r_value.fields, r_value.constructors, r_value.builtin_methods,
-				r_value.classes, r_value.method_calls, r_value.interfaces, r_value.name, r_value.is_pub, r_value.inner_classes);
+		file_only(r_ar, r_value.source_hash, r_value.compiler_id);
+		io(r_ar, r_value.declarations_only, r_value.is_abstract, r_value.is_tool, r_value.global_name, r_value.base_class, r_value.base_script, r_value.inherited_members);
+		const TablePrefix &prefix = r_value.init_tables;
+		table(r_ar, r_value.types, prefix.types);
+		io(r_ar, r_value.members, r_value.signals, r_value.groups, r_value.instance_size);
+		if constexpr (std::is_same_v<Ar, DeclarationWriter>) {
+			declaration_functions(r_ar, r_value);
+		} else {
+			io(r_ar, r_value.functions, r_value.init_function, r_value.ready_function);
+		}
+		io(r_ar, r_value.init_tables, r_value.parent_class);
+		file_only(r_ar, r_value.parent_line);
+		io(r_ar, r_value.statics, r_value.statics_size);
+		file_only(r_ar, r_value.static_init_function, r_value.static_text);
+		io(r_ar, r_value.static_unload);
+		file_only(r_ar, r_value.constants_function, r_value.waiting_function, r_value.reflected_function);
+		io(r_ar, r_value.named_constants);
+		table(r_ar, r_value.constants, prefix.constants);
+		table(r_ar, r_value.engine_calls, prefix.engine_calls);
+		table(r_ar, r_value.properties, prefix.properties);
+		table(r_ar, r_value.utility_calls, prefix.utility_calls);
+		table(r_ar, r_value.operators, prefix.operators);
+		table(r_ar, r_value.fields, prefix.fields);
+		table(r_ar, r_value.constructors, prefix.constructors);
+		table(r_ar, r_value.builtin_methods, prefix.builtin_methods);
+		table(r_ar, r_value.classes, prefix.classes);
+		table(r_ar, r_value.method_calls, prefix.method_calls);
+		io(r_ar, r_value.interfaces, r_value.name, r_value.is_pub);
+		file_only(r_ar, r_value.inner_classes);
 		if constexpr (Ar::reading) {
 			r_ar.depth--;
 		}
@@ -632,6 +745,17 @@ std::vector<uint8_t> serialize(const Module &p_module) {
 	w.integer(FORMAT_ID);
 	archive(w, p_module);
 	return w.data;
+}
+
+bool same_class_declarations(const Module &p_a, const Module &p_b) {
+	if (p_a.declarations_only || p_b.declarations_only) {
+		return false;
+	}
+	DeclarationWriter a(p_a);
+	DeclarationWriter b(p_b);
+	archive(a, p_a);
+	archive(b, p_b);
+	return a.data == b.data;
 }
 
 bool deserialize(const uint8_t *p_data, size_t p_size, Module &r_module, std::string &r_error) {

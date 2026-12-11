@@ -1,5 +1,6 @@
 #pragma once
 
+#include "adapter/editor/editor_compat.h"
 #include "adapter/editor/lsp_server.h"
 #include "adapter/editor/pet_export_plugin.h"
 #include "adapter/editor/pet_highlighter.h"
@@ -110,17 +111,8 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	uint64_t scene_root = 0;
 	std::set<uint64_t> touched;
 	bool merging = false;
-	// While open scenes are saved before a rename: the tab shown before, and
-	// the scenes saved.
 	int32_t shown_before = -1;
-	std::set<std::string> saving;
-#if GODOT_VERSION_MINOR < 7
-	// The scenes saved first, with their history and its version then; the
-	// open scenes not read again after their files changed, until Godot saves,
-	// reloads or closes them (saved_first()).
-	std::map<std::string, std::pair<int32_t, uint64_t>> saved_history;
-	std::set<std::string> stale;
-#endif
+	editor_compat::SceneSaves scene_saves;
 	godot::Timer *marks = nullptr; // Asks the nodes for their errors once scenes stop changing.
 	uint64_t checked = 0; // The workspace's revision when the nodes last asked.
 	std::map<uint64_t, uint64_t> tab_checks; // The workspace's revision at each tab's last check, by its CodeEdit.

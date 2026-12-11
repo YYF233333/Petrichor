@@ -8,6 +8,7 @@
 #include "runtime/vm.h"
 
 #ifdef TOOLS_ENABLED
+#include "adapter/editor/editor_compat.h"
 #include "adapter/editor/script_compiler.h"
 
 #include <godot_cpp/classes/engine.hpp>
@@ -323,7 +324,6 @@ Dictionary PetLanguage::_complete_code(const String &p_code, const String &p_pat
 	String call_hint;
 	bool force = false;
 #ifdef TOOLS_ENABLED
-	// By compiler::CompletionKind.
 	static const CodeCompletionKind KINDS[] = {
 		CODE_COMPLETION_KIND_CLASS,
 		CODE_COMPLETION_KIND_FUNCTION,
@@ -335,12 +335,7 @@ Dictionary PetLanguage::_complete_code(const String &p_code, const String &p_pat
 		CODE_COMPLETION_KIND_NODE_PATH,
 		CODE_COMPLETION_KIND_FILE_PATH,
 		CODE_COMPLETION_KIND_PLAIN_TEXT,
-#if GODOT_VERSION_MINOR >= 7
-		CODE_COMPLETION_KIND_KEYWORD,
-#else
-		// GDScript's keywords before Godot 4.7.
-		CODE_COMPLETION_KIND_PLAIN_TEXT,
-#endif
+		editor_compat::keyword_kind(),
 	};
 	const compiler::Completion found = completion(p_path, to_utf8(p_code));
 	call_hint = to_godot(found.call_hint);

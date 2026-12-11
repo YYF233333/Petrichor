@@ -122,6 +122,14 @@ TEST_CASE("the init function and its table entries do not change with a function
 	const bytecode::Module d = module_of("extends Node\nstruct Hit:\n\tvar damage: int = 3\nvar hit: Hit\n");
 	const bytecode::Module e = module_of("extends Node\nstruct Hit:\n\tvar damage: int = 4\nvar hit: Hit\n");
 	CHECK(d.functions[d.init_function].presets != e.functions[e.init_function].presets);
+	CHECK(bytecode::same_class_declarations(a, b));
+	CHECK(!bytecode::same_class_declarations(a, c));
+	CHECK(!bytecode::same_class_declarations(d, e));
+	const bytecode::Module lambda_a = module_of("extends Node\nvar cb := func() -> int:\n\treturn 1\n\nfunc f() -> int:\n\treturn 10\n");
+	const bytecode::Module lambda_shifted = module_of("extends Node\n\n\nvar cb := func() -> int:\n\treturn 1\n\nfunc f() -> int:\n\tvar g := func() -> int:\n\t\treturn 20\n\treturn g.call()\n");
+	const bytecode::Module lambda_changed = module_of("extends Node\nvar cb := func() -> int:\n\treturn 2\n\nfunc f() -> int:\n\treturn 10\n");
+	CHECK(bytecode::same_class_declarations(lambda_a, lambda_shifted));
+	CHECK(!bytecode::same_class_declarations(lambda_a, lambda_changed));
 }
 
 // Other classes may have been compiled with a constant's value, which hot

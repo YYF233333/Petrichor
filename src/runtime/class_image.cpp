@@ -9,7 +9,6 @@
 #include <godot_cpp/variant/utility_functions.hpp>
 
 #include <algorithm>
-#include <cstring>
 #include <functional>
 #include <iterator>
 #include <mutex>
@@ -112,7 +111,6 @@ bool compute_constants(const ClassHandle &p_image, int32_t p_function) {
 bool FileImage::link(uint32_t p_index, const ClassHandle &p_base, String &r_error) {
 	ClassImage *image = &classes[p_index];
 	if (p_base) {
-		image->base = locate(p_base);
 		for (ClassLocation parent : p_base->lineage) {
 			image->lineage.push_back(locate(p_base.file->resolve(parent)));
 		}
@@ -819,202 +817,30 @@ Statics::~Statics() {
 	layout.destroy(at(0));
 }
 
-/* Hot reload */
-
-namespace {
-
-// Two modules compared with each other, so that their types are compared by
-// what they are rather than by index.
-struct ModulePair {
-	const bytecode::Module &a;
-	const bytecode::Module &b;
-
-	bool same_type(uint32_t p_a, uint32_t p_b) const { return ::petrichor::same_type(a, p_a, b, p_b); }
-
-	// Floats by their bits: NAN is no change, and -0.0 is one; a value the
-	// engine computes by what it is computed from.
-	bool same_constant(const bytecode::Constant &p_a, const bytecode::Constant &p_b) const {
-		return same_type(p_a.type, p_b.type) && p_a.b == p_b.b && p_a.i == p_b.i && std::memcmp(&p_a.f, &p_b.f, sizeof(p_a.f)) == 0 && p_a.s == p_b.s && p_a.builtin == p_b.builtin && p_a.computed == p_b.computed;
+static bool same_children(const ClassImage &p_a, const ClassImage &p_b) {
+	if (p_a.children.size() != p_b.children.size()) {
+		return false;
 	}
-
-	bool same_slot(const bytecode::Slot &p_a, const bytecode::Slot &p_b) const {
-		return p_a.name == p_b.name && same_type(p_a.type, p_b.type);
-	}
-};
-
-template <typename T, typename Same>
-bool same_prefix(const std::vector<T> &p_a, const std::vector<T> &p_b, uint32_t p_count, Same p_same) {
-	for (uint32_t i = 0; i < p_count; i++) {
-		if (!p_same(p_a[i], p_b[i])) {
+	for (size_t i = 0; i < p_a.children.size(); i++) {
+		if (!p_a.file->at(p_a.children[i]).same_declarations(p_b.file->at(p_b.children[i]))) {
 			return false;
 		}
 	}
 	return true;
 }
-
-// The same instructions and constants, apart from the lines LINE records,
-// which change when a line is added above the members.
-bool same_code(const bytecode::Module &p_a, int32_t p_function_a, const bytecode::Module &p_b, int32_t p_function_b) {
-	if ((p_function_a < 0) != (p_function_b < 0)) {
-		return false;
-	}
-	if (p_function_a < 0) {
-		return true;
-	}
-	const std::vector<uint32_t> &a = p_a.functions[p_function_a].code;
-	const std::vector<uint32_t> &b = p_b.functions[p_function_b].code;
-	if (a.size() != b.size() || p_a.functions[p_function_a].presets != p_b.functions[p_function_b].presets || p_a.functions[p_function_a].other_members != p_b.functions[p_function_b].other_members) {
-		return false;
-	}
-	for (size_t pc = 0; pc < a.size();) {
-		const size_t length = bytecode::instruction_length(a.data() + pc);
-		if (a[pc] != b[pc] || (bytecode::Op(a[pc]) != bytecode::Op::LINE && !std::equal(a.begin() + pc, a.begin() + pc + length, b.begin() + pc))) {
-			return false;
-		}
-		pc += length;
-	}
-	return true;
-}
-
-// The init and ready functions and the table entries they use.
-bool same_initializers(const bytecode::Module &p_a, const bytecode::Module &p_b) {
-	if (!same_code(p_a, p_a.init_function, p_b, p_b.init_function) || !same_code(p_a, p_a.ready_function, p_b, p_b.ready_function)) {
-		return false;
-	}
-	const bytecode::TablePrefix &x = p_a.init_tables;
-	const bytecode::TablePrefix &y = p_b.init_tables;
-	if (x.types != y.types || x.constants != y.constants || x.engine_calls != y.engine_calls || x.properties != y.properties || x.utility_calls != y.utility_calls || x.operators != y.operators ||
-			x.fields != y.fields || x.constructors != y.constructors || x.builtin_methods != y.builtin_methods || x.classes != y.classes || x.method_calls != y.method_calls) {
-		return false;
-	}
-	// The code refers to the same types by the same indices.
-	const ModulePair pair{ p_a, p_b };
-	return same_prefix(p_a.types, p_b.types, x.types, [](const auto &a, const auto &b) { return a == b; }) &&
-			same_prefix(p_a.constants, p_b.constants, x.constants, [&](const auto &a, const auto &b) { return pair.same_constant(a, b); }) &&
-			same_prefix(p_a.engine_calls, p_b.engine_calls, x.engine_calls, [](const auto &a, const auto &b) { return a == b; }) &&
-			same_prefix(p_a.properties, p_b.properties, x.properties, [](const auto &a, const auto &b) { return a.name == b.name && a.type == b.type; }) &&
-			same_prefix(p_a.utility_calls, p_b.utility_calls, x.utility_calls, [](const auto &a, const auto &b) { return a.function == b.function && a.hash == b.hash && a.is_vararg == b.is_vararg && a.params == b.params && a.return_type == b.return_type && a.result_type == b.result_type; }) &&
-			same_prefix(p_a.operators, p_b.operators, x.operators, [](const auto &a, const auto &b) { return a.op == b.op && a.left == b.left && a.right == b.right && a.result == b.result; }) &&
-			same_prefix(p_a.fields, p_b.fields, x.fields, [](const auto &a, const auto &b) { return a.base == b.base && a.name == b.name && a.type == b.type; }) &&
-			same_prefix(p_a.constructors, p_b.constructors, x.constructors, [](const auto &a, const auto &b) { return a.type == b.type && a.index == b.index && a.params == b.params; }) &&
-			same_prefix(p_a.builtin_methods, p_b.builtin_methods, x.builtin_methods, [](const auto &a, const auto &b) { return a.base == b.base && a.method == b.method && a.hash == b.hash && a.is_vararg == b.is_vararg && a.is_const == b.is_const && a.is_static == b.is_static && a.params == b.params && a.return_type == b.return_type && a.result_type == b.result_type; }) &&
-			same_prefix(p_a.classes, p_b.classes, x.classes, [](const auto &a, const auto &b) { return a == b; }) &&
-			same_prefix(p_a.method_calls, p_b.method_calls, x.method_calls, [&](const auto &a, const auto &b) { return a.method == b.method && a.static_class == b.static_class && bytecode::signature_key(p_a.types, a.params, a.defaults, a.result, a.is_async, a.is_vararg) == bytecode::signature_key(p_b.types, b.params, b.defaults, b.result, b.is_async, b.is_vararg); });
-}
-
-} // namespace
 
 bool ClassImage::same_declarations(const ClassImage &p_other) const {
-	const bytecode::Module &a = module;
-	const bytecode::Module &b = p_other.module;
-	// Those the class declares, which come first; lambdas belong to the bodies
-	// they are in (spec §3.11, §12.4).
-	const auto declared = [](const bytecode::Module &p_module) {
-		const std::initializer_list<int32_t> generated = { p_module.init_function, p_module.ready_function, p_module.static_init_function, p_module.constants_function, p_module.waiting_function, p_module.reflected_function };
-		size_t count = 0;
-		while (count < p_module.functions.size() && !p_module.functions[count].is_lambda && std::find(generated.begin(), generated.end(), int32_t(count)) == generated.end()) {
-			count++;
-		}
-		return count;
-	};
-	// A base of the same file is compared with the file's classes.
-	if (a.base_script != b.base_script || bool(base) != bool(p_other.base) || (base && base->file != 0 && !file->at(*base).same_declarations(*p_other.base_class_image()))) {
+	if (lineage.size() != p_other.lineage.size()) {
 		return false;
 	}
-	if (a.declarations_only || b.declarations_only) {
-		return false;
-	}
-	if (a.global_name != b.global_name || a.base_class != b.base_class || a.is_abstract != b.is_abstract || a.is_tool != b.is_tool || a.instance_size != b.instance_size || a.members.size() != b.members.size() || declared(a) != declared(b)) {
-		return false;
-	}
-	// @parent, without the line it is reported at.
-	const auto parent = [](const bytecode::Module &p_module) { return p_module.parent_class < 0 ? bytecode::ClassRef() : p_module.classes[p_module.parent_class]; };
-	if (!(parent(a) == parent(b))) {
-		return false;
-	}
-	const ModulePair pair{ a, b };
-	for (size_t i = 0; i < a.members.size(); i++) {
-		const bytecode::Member &x = a.members[i];
-		const bytecode::Member &y = b.members[i];
-		if (!pair.same_slot(x, y) || x.offset != y.offset || x.is_onready != y.is_onready || x.is_late != y.is_late || x.setter != y.setter || x.getter != y.getter ||
-				x.is_pub != y.is_pub || x.is_export != y.is_export || x.hint != y.hint || x.hint_string != y.hint_string || x.usage != y.usage || x.has_initial != y.has_initial) {
+	for (size_t i = 0; i < lineage.size(); i++) {
+		const ClassImage &ancestor = file->at(lineage[i]);
+		const ClassImage &other = p_other.file->at(p_other.lineage[i]);
+		if (!bytecode::same_class_declarations(ancestor.module, other.module) || (lineage[i].file && !same_children(ancestor, other))) {
 			return false;
 		}
 	}
-	// Their initializers belong to a body, which does not run again (spec §4.8).
-	if (a.statics.size() != b.statics.size() || a.statics_size != b.statics_size || a.static_unload != b.static_unload) {
-		return false;
-	}
-	for (size_t i = 0; i < a.statics.size(); i++) {
-		const bytecode::Member &x = a.statics[i];
-		const bytecode::Member &y = b.statics[i];
-		if (x.name != y.name || !pair.same_slot(x, y) || x.offset != y.offset || x.is_pub != y.is_pub || x.is_late != y.is_late || x.setter != y.setter || x.getter != y.getter || x.has_initial != y.has_initial) {
-			return false;
-		}
-	}
-	if (a.groups.size() != b.groups.size() || a.signals.size() != b.signals.size()) {
-		return false;
-	}
-	for (size_t i = 0; i < a.signals.size(); i++) {
-		const bytecode::SignalInfo &x = a.signals[i];
-		const bytecode::SignalInfo &y = b.signals[i];
-		if (x.name != y.name || x.is_pub != y.is_pub || x.params.size() != y.params.size()) {
-			return false;
-		}
-		for (size_t p = 0; p < x.params.size(); p++) {
-			if (!pair.same_slot(x.params[p], y.params[p])) {
-				return false;
-			}
-		}
-	}
-	for (size_t i = 0; i < a.groups.size(); i++) {
-		const bytecode::ExportGroup &x = a.groups[i];
-		const bytecode::ExportGroup &y = b.groups[i];
-		if (x.name != y.name || x.prefix != y.prefix || x.level != y.level || x.before_member != y.before_member) {
-			return false;
-		}
-	}
-	if (a.interfaces != b.interfaces || a.named_constants.size() != b.named_constants.size()) {
-		return false;
-	}
-	// Other classes may have been compiled with a constant's value (spec §4.5).
-	for (size_t i = 0; i < a.named_constants.size(); i++) {
-		const bytecode::NamedConstant &x = a.named_constants[i];
-		const bytecode::NamedConstant &y = b.named_constants[i];
-		if (x.name != y.name || x.is_pub != y.is_pub || !pair.same_constant(a.constants[x.constant], b.constants[y.constant])) {
-			return false;
-		}
-	}
-	// Initializers belong to the declarations, not to a body.
-	if (!same_initializers(a, b)) {
-		return false;
-	}
-	// Signatures; the line, the frame and the code belong to the body.
-	for (size_t i = 0; i < declared(a); i++) {
-		const bytecode::Function &x = a.functions[i];
-		const bytecode::Function &y = b.functions[i];
-		if (x.is_inherited != y.is_inherited || x.base_signature != y.base_signature || x.interface_signatures != y.interface_signatures || x.name != y.name || !pair.same_slot(x.result, y.result) || x.is_pub != y.is_pub || x.is_override != y.is_override ||
-				x.is_async != y.is_async || x.is_static != y.is_static || !(x.rpc == y.rpc) || x.is_abstract != y.is_abstract || x.params.size() != y.params.size() || x.defaults.size() != y.defaults.size() || x.is_vararg != y.is_vararg) {
-			return false;
-		}
-		// Default values are code, which belongs to the body (spec §4.6).
-		for (size_t p = 0; p < x.params.size(); p++) {
-			if (!pair.same_slot(x.params[p], y.params[p])) {
-				return false;
-			}
-		}
-	}
-	if (children.size() != p_other.children.size()) {
-		return false;
-	}
-	for (size_t i = 0; i < children.size(); i++) {
-		const bytecode::Module &x = file->resolve(children[i])->module;
-		const bytecode::Module &y = p_other.file->resolve(p_other.children[i])->module;
-		if (x.name != y.name || x.is_pub != y.is_pub || !file->resolve(children[i])->same_declarations(*p_other.file->resolve(p_other.children[i]))) {
-			return false;
-		}
-	}
-	return true;
+	return same_children(*this, p_other);
 }
 
 } // namespace petrichor

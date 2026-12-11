@@ -90,12 +90,18 @@ public:
 	bytecode::Module module;
 	const FileImage *file = nullptr;
 	uint32_t index = 0;
-	std::optional<ClassLocation> base;
 	std::vector<ClassLocation> children;
 	std::vector<ClassLocation> lineage;
 	ClassHandle self_handle() const { return { file->shared_from_this(), index }; }
-	const ClassImage *base_ptr() const { return base ? &file->at(*base) : nullptr; }
-	ClassHandle base_class_image() const { return base ? file->resolve(*base) : ClassHandle(); }
+	const ClassLocation *base_location() const { return lineage.size() > 1 ? &lineage[lineage.size() - 2] : nullptr; }
+	const ClassImage *base_ptr() const {
+		const ClassLocation *base = base_location();
+		return base ? &file->at(*base) : nullptr;
+	}
+	ClassHandle base_class_image() const {
+		const ClassLocation *base = base_location();
+		return base ? file->resolve(*base) : ClassHandle();
+	}
 
 	struct FunctionOrigin {
 		ClassLocation owner;

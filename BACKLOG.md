@@ -108,8 +108,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   - the await instructions do not carry the type of their result;
   - `Task[T]` holds T as a key string in the type table and as a type index in instructions;
   - opcodes are numbered by their position in the X macro, so inserting one renumbers the rest;
-  - `Function::params` repeats a prefix of `slots`, and `CALL_AWAIT_BUILTIN` is recognized by its method name;
-  - hot reload compares declarations by a list kept by hand beside the serializer's fields. Driven by those fields, a new field would count by default. The list already lacks `checks_elements` of a built-in method (`same_initializers` in `src/runtime/class_image.cpp`).
+  - `Function::params` repeats a prefix of `slots`, and `CALL_AWAIT_BUILTIN` is recognized by its method name.
 
 ## Editor
 

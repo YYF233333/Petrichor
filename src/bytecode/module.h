@@ -362,10 +362,6 @@ struct Rpc {
 	uint8_t transfer_mode = 2;
 	bool call_local = false;
 	int32_t channel = 0;
-
-	bool operator==(const Rpc &p_other) const {
-		return mode == p_other.mode && transfer_mode == p_other.transfer_mode && call_local == p_other.call_local && channel == p_other.channel;
-	}
 };
 
 // A slot of an int, a float or a bool that the frame starts with a value in:
@@ -700,6 +696,7 @@ struct Module {
 
 uint64_t hash_source(const std::string &p_utf8);
 
+bool same_class_declarations(const Module &p_a, const Module &p_b);
 std::vector<uint8_t> serialize(const Module &p_module);
 // Returns false and sets r_error when the data is not a module of this format,
 // or does not pass verify().

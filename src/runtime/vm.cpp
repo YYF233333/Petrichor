@@ -4700,7 +4700,8 @@ PETRICHOR_NOINLINE bool invoke_with_args(CallRequest &p_request) {
 }
 
 bool run_initializers(const ClassImage &p_class, const InstanceContext &p_context, bool p_ready) {
-	if (p_class.base && !run_initializers(*p_class.base_class_image(), p_context, p_ready)) {
+	const ClassImage *base = p_class.base_ptr();
+	if (base && !run_initializers(*base, p_context, p_ready)) {
 		return false;
 	}
 	const int index = p_ready ? p_class.module.ready_function : p_class.module.init_function;

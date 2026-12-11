@@ -1,6 +1,7 @@
 #include "adapter/editor/lsp_server.h"
 
 #include "adapter/editor/class_db_api.h"
+#include "adapter/editor/editor_compat.h"
 #include "adapter/editor/scene_index.h"
 #include "adapter/editor/script_compiler.h"
 #include "adapter/pet_compiled.h"
@@ -22,7 +23,6 @@
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/script.hpp>
-#include <godot_cpp/classes/script_editor.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
@@ -484,24 +484,6 @@ constexpr int COMPLETION_KINDS[] = { 7, 2, 23, 6, 10, 13, 21, 18, 17, 1, 14 };
 // LSP 3.17, SymbolKind, by compiler::Symbol::Kind.
 constexpr int SYMBOL_KINDS[] = { 5, 11, 23, 10, 22, 14, 8, 6, 24 };
 
-// The project's files that Godot holds unsaved changes of: the script
-// editor's tabs, and the open scenes (editor/script/script_editor_plugin.cpp:2408-2418,
-// editor/editor_interface.cpp:738-748; ed1daf0). Godot tells them from 4.7.
-std::set<std::string> godot_unsaved() {
-	std::set<std::string> files;
-#if GODOT_VERSION_MINOR >= 7
-	EditorInterface *editor = EditorInterface::get_singleton();
-	for (const PackedStringArray &paths : { editor->get_script_editor()->get_unsaved_files(), editor->get_unsaved_scenes() }) {
-		for (const String &path : paths) {
-			if (path.begins_with("res://") && !path.contains("::")) {
-				files.insert(to_utf8(path));
-			}
-		}
-	}
-#endif
-	return files;
-}
-
 // For the title of a quick fix refused for the files held.
 String held_note(const Held &p_held) {
 	PackedStringArray godot;
@@ -855,13 +837,10 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 		state = State::ShutDown;
 		reply(out, p_id, Variant());
 	} else if (p_method == "petrichor/unsavedFiles") {
-#if GODOT_VERSION_MINOR < 7
-		if (may_hold_unsaved()) {
+		if (editor_compat::unsaved_files_unknown()) {
 			reply_error(out, p_id, INVALID_REQUEST, "Godot before 4.7 does not tell which files it has unsaved changes to.");
 			return true;
 		}
-#endif
-		// On either view (architecture §6.5).
 		refresh();
 		Array files;
 		for (const std::string &file : held()) {
@@ -1015,12 +994,12 @@ void LspServer::refresh() {
 	bool scan = !removed.empty();
 	std::set<std::string> outside;
 	std::set<std::string> taken;
-	const std::set<std::string> unsaved = godot_unsaved();
+	const std::set<std::string> unsaved = editor_compat::unsaved_files();
 	PackedStringArray asked;
 	PackedStringArray replaced;
 	PackedStringArray deleted;
 	for (const std::string &file : removed) {
-		if ((unsaved.count(file) || edited_resource(file)) && conflicts.insert(file).second) {
+		if ((unsaved.count(file) || editor_compat::edited_resource(file)) && conflicts.insert(file).second) {
 			deleted.push_back(to_godot(file));
 		}
 	}
@@ -1031,7 +1010,7 @@ void LspServer::refresh() {
 		}
 		outside.insert(file);
 		const bool asks = unsaved.count(file) > 0;
-		const bool edited = !asks && edited_resource(file);
+		const bool edited = !asks && editor_compat::edited_resource(file);
 		if (!asks && !edited) {
 			conflicts.erase(file);
 		} else if (conflicts.insert(file).second) {
@@ -1121,9 +1100,9 @@ void LspServer::resources_saved() {
 }
 
 std::set<std::string> LspServer::held() {
-	std::set<std::string> files = godot_unsaved();
+	std::set<std::string> files = editor_compat::unsaved_files();
 	for (auto each = conflicts.begin(); each != conflicts.end();) {
-		if (files.count(*each) || edited_resource(*each)) {
+		if (files.count(*each) || editor_compat::edited_resource(*each)) {
 			files.insert(*each);
 			++each;
 		} else {

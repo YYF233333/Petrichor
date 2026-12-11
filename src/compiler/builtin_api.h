@@ -85,8 +85,13 @@ struct Utility {
 	bool is_math; // Filed under math, which constant expressions may call (spec §4.5).
 };
 
-// The inspector accepts an argument to @export_multiline from Godot 4.6.
-extern const bool SUPPORTS_EXPORT_MULTILINE_HINT;
+struct EngineCaps {
+	bool multiline_takes_hint_args;
+	bool lists_unsaved_files;
+	bool tracks_resource_edits;
+};
+
+extern const EngineCaps ENGINE_CAPS;
 
 const Class *find_class(std::string_view p_name);
 const Utility *find_utility(std::string_view p_name);

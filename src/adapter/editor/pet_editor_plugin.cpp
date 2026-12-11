@@ -6,6 +6,7 @@
 #include "adapter/editor/script_compiler.h"
 #include "adapter/pet_script.h"
 #include "compiler/ast.h"
+#include "compiler/builtin_api.h"
 #include "compiler/compiler.h"
 #include "compiler/formatter.h"
 #include "compiler/lexer.h"
@@ -13,7 +14,6 @@
 #include "compiler/reverse.h"
 #include "runtime/text.h"
 
-#include <godot_cpp/classes/class_db_singleton.hpp>
 #include <godot_cpp/classes/code_edit.hpp>
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/display_server.hpp>
@@ -34,7 +34,6 @@
 #include <godot_cpp/classes/script_editor_base.hpp>
 #include <godot_cpp/classes/tab_bar.hpp>
 #include <godot_cpp/classes/text_edit.hpp>
-#include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/classes/viewport.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/godot.hpp>
@@ -152,25 +151,15 @@ static void resource_saved(const Ref<Resource> &p_resource) {
 
 void PetEditorPlugin::scene_saved(const String &p_path) {
 	file_seen(to_utf8(p_path));
-#if GODOT_VERSION_MINOR < 7
-	stale.erase(to_utf8(p_path));
-#endif
+	scene_saves.seen(to_utf8(p_path));
 	if (lsp) {
 		lsp->scene_saving();
 	}
 }
 
-// Closing a scene drops its history, which adds no step
-// (editor/editor_data.cpp:674-699; ed1daf0). Godot reloads a scene by closing
-// it first, also from its dialog about the open scenes whose files changed,
-// which settles nothing when it is just closed: it asks again once it has
-// focus (editor/editor_node.cpp:774-779, 1230-1299, 7915-7920,
-// editor/editor_data.cpp:644-649; 4.4.1-stable).
 void PetEditorPlugin::scene_closed(const String &p_path) {
 	marks->start();
-#if GODOT_VERSION_MINOR < 7
-	stale.erase(to_utf8(p_path));
-#endif
+	scene_saves.seen(to_utf8(p_path));
 }
 
 // After the resources that the editor saves with a scene, scripts too, and
@@ -200,9 +189,7 @@ void PetEditorPlugin::_enter_tree() {
 		made.instantiate();
 		made->set_name(p_name);
 		made->set_events(Array::make(key));
-		if (ClassDBSingleton::get_singleton()->class_has_method("EditorSettings", "add_shortcut")) {
-			EditorInterface::get_singleton()->get_editor_settings()->call("add_shortcut", p_setting, made);
-		}
+		editor_compat::add_shortcut(p_setting, made);
 		return made;
 	};
 	code_menu.instantiate();
@@ -280,11 +267,9 @@ void PetEditorPlugin::_enter_tree() {
 		}
 	}
 	if (args.has("--petrichor-lsp") || !headless) {
-#if GODOT_VERSION_MINOR < 7
-		if (!headless) {
+		if (editor_compat::unsaved_files_unknown()) {
 			WARN_PRINT("Godot before 4.7 does not tell which scenes and scripts have unsaved changes. So the checks read open scenes as saved, a file with unsaved changes that changes on disk is not reported, a refactoring in Godot first saves the open scenes it affects, and one from another editor refuses to change what Godot may have unsaved.");
 		}
-#endif
 		const auto run = [this](const std::string &p_command, const std::vector<std::string> &p_args, const std::set<std::string> &p_conflicts) { return run_command(p_command, p_args, p_conflicts); };
 		lsp = std::make_unique<LspServer>(sessions, [this] { changed(); }, [this](const std::set<std::string> &p_files) { reload_written(p_files); }, run);
 		get_tree()->connect("process_frame", callable_mp(this, &PetEditorPlugin::poll_lsp));
@@ -625,39 +610,15 @@ std::vector<std::string> open_scenes_showing(const std::set<std::string> &p_file
 	return showing;
 }
 
-#if GODOT_VERSION_MINOR >= 7
-bool is_unsaved_scene(const std::string &p_file) {
-	return EditorInterface::get_singleton()->get_unsaved_scenes().has(to_godot(p_file));
-}
-#endif
-
-// Whether Godot holds a resource of the file edited, which writing the file
-// would lose. Before 4.6, which tells, the loaded resource that differs from it,
-// unless the file changed since (PetEditorPlugin::saved_first()).
-bool resource_edited(const std::string &p_file) {
-#if GODOT_VERSION_MINOR >= 6
-	return edited_resource(p_file);
-#else
-	return differs_from_file(p_file);
-#endif
-}
-
-// What a refactoring that changes `p_files` saves before it writes them
-// (PetEditorPlugin::saved_first()): the open scenes that show nodes of a scene
-// among them with unsaved changes, and before 4.7, which tells which those
-// are, each; then the resources among them that Godot holds edited.
 std::vector<std::string> files_to_save(const std::set<std::string> &p_files) {
 	std::vector<std::string> saves;
 	for (const std::string &scene : open_scenes_showing(p_files)) {
-#if GODOT_VERSION_MINOR >= 7
-		if (!is_unsaved_scene(scene)) {
-			continue;
+		if (editor_compat::SceneSaves::unsaved(scene).value_or(true)) {
+			saves.push_back(scene);
 		}
-#endif
-		saves.push_back(scene);
 	}
 	for (const std::string &file : p_files) {
-		if (resource_edited(file)) {
+		if (editor_compat::resource_needs_save(file)) {
 			saves.push_back(file);
 		}
 	}
@@ -853,79 +814,36 @@ void PetEditorPlugin::rename_to(const String &p_name) {
 	make_bottom_panel_item_visible(references);
 }
 
-// Whether what a refactoring that changes `p_files` saves first is saved
-// (files_to_save()). Otherwise it saves an open scene, as Save Scene saves the
-// current one: shown while it is saved (editor/editor_interface.cpp:699-704, 775-777,
-// editor/editor_node.h:981-987, editor/editor_node.cpp:2466-2560, 4961-4974;
-// ed1daf0). Once all are, it shows again the tab shown before, by its place,
-// which a scene without a path has too. A scene just opened is the current
-// tab from the next frame (editor/editor_node.cpp:884-887, 4983-4987;
-// ed1daf0).
-//
-// It changes tabs at most once, and the caller runs again on the next frame.
-// Showing a scene defers calls that hold items of the scene dock, which the
-// next change of tabs or reload of the scene frees (editor/editor_node.cpp:4651-4675,
-// editor/scene/scene_tree_editor.cpp:995-1004, 1131-1140; ed1daf0). Before
-// 4.7 a call Godot defers itself defers them, so they run after the calls
-// deferred meanwhile (editor/editor_node.cpp:3866-3867, 3944,
-// editor/gui/scene_tree_editor.cpp:1086-1088, 1664-1666; 4.4.1-stable). A scene
-// that is still unsaved once saved, as a read-only file, stops it, as the
-// rename would lose its changes when it reloads the scene; the user is told.
-// So does a scene to save whose file changed on disk, which saving would write
-// over (architecture §6.5).
-//
-// Before 4.7, which tells which scenes are unsaved, each is saved once, with
-// its history's version then, and one whose file cannot be written, or that
-// the save did not write, stops it. So does one whose file changed on disk
-// since Godot read it, until Godot saves, reloads or closes it (read_back(),
-// scene_closed()). Then the resources among
-// `p_files` that Godot holds edited are saved, as the editor saves a resource
-// (editor/editor_node.cpp:1736-1750; ed1daf0; :1386-1400, 4.4.1-stable).
 PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string> &p_files) {
 	EditorInterface *editor = EditorInterface::get_singleton();
 	TabBar *tabs = scene_tabs();
 	const std::vector<std::string> showing = open_scenes_showing(p_files);
 	PackedStringArray conflicting;
 	for (const std::string &scene : showing) {
-#if GODOT_VERSION_MINOR >= 7
-		if (lsp && is_unsaved_scene(scene) && lsp->conflicts_with_disk(scene)) {
-#else
-		if (stale.count(scene) || (lsp && lsp->conflicts_with_disk(scene))) {
-#endif
+		if (scene_saves.is_stale(scene) || (lsp && editor_compat::SceneSaves::unsaved(scene).value_or(true) && lsp->conflicts_with_disk(scene))) {
 			conflicting.push_back(to_godot(scene));
 		}
 	}
 	for (const std::string &file : p_files) {
-		if (lsp && resource_edited(file) && lsp->conflicts_with_disk(file)) {
+		if (lsp && editor_compat::resource_needs_save(file) && lsp->conflicts_with_disk(file)) {
 			conflicting.push_back(to_godot(file));
 		}
 	}
 	std::string failed;
 	bool saved = false;
-	// What is read of a file saved is read again, as what it holds may differ.
 	const auto written = [](const std::string &p_file) {
 		SceneIndex::get().files_changed({ p_file });
 		disk_changed();
 	};
 	for (const std::string &scene : conflicting.is_empty() ? showing : std::vector<std::string>()) {
-#if GODOT_VERSION_MINOR >= 7
-		if (!is_unsaved_scene(scene)) {
+		const editor_compat::SceneSaves::Action action = scene_saves.prepare(scene);
+		if (action == editor_compat::SceneSaves::Action::Skip) {
 			continue;
 		}
-		if (!saving.insert(scene).second) {
+		if (action == editor_compat::SceneSaves::Action::Failed) {
 			failed = scene;
 			break;
 		}
-#else
-		if (!saving.insert(scene).second) {
-			continue;
-		}
-		// Its save would fail, also in the second the file was last written.
-		if (FileAccess::open(to_godot(scene), FileAccess::READ_WRITE).is_null()) {
-			failed = scene;
-			break;
-		}
-#endif
 		const Node *current = editor->get_edited_scene_root();
 		const bool shown = current && to_utf8(current->get_scene_file_path()) == scene;
 		if (!shown) {
@@ -934,36 +852,20 @@ PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string>
 			}
 			editor->open_scene_from_path(to_godot(scene));
 		}
-#if GODOT_VERSION_MINOR < 7
-		const uint64_t since = uint64_t(Time::get_singleton()->get_unix_time_from_system());
-#endif
-		editor->save_scene_as(to_godot(scene), false);
-#if GODOT_VERSION_MINOR < 7
-		// A save that fails writes nothing, and the editor marks the scene saved
-		// only after it writes (editor/editor_node.cpp:1996-2021; 4.4.1-stable).
-		if (FileAccess::get_modified_time(to_godot(scene)) < since) {
+		if (!scene_saves.save(scene, get_undo_redo())) {
 			failed = scene;
 			break;
 		}
-		// The opened scene is the current one at once (:4008-4013), whose
-		// history it has (editor/editor_undo_redo_manager.cpp:61-77).
-		const int32_t history = get_undo_redo()->get_object_history_id(editor->get_edited_scene_root());
-		saved_history[scene] = { history, get_undo_redo()->get_history_undo_redo(history)->get_version() };
-#endif
 		written(scene);
 		if (!shown) {
 			return Saving::Waiting;
 		}
-#if GODOT_VERSION_MINOR >= 7
-		if (is_unsaved_scene(scene)) {
+		const std::optional<bool> unsaved = editor_compat::SceneSaves::unsaved(scene);
+		if (unsaved.value_or(false)) {
 			failed = scene;
 			break;
 		}
-#else
-		// The checks read the scene from its file, which saving may change
-		// (unsaved_scenes() in scene_index.cpp).
-		saved = true;
-#endif
+		saved = !unsaved.has_value();
 	}
 	bool refused = !failed.empty() || !conflicting.is_empty();
 	const int32_t shown = shown_before;
@@ -976,7 +878,7 @@ PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string>
 	}
 	const bool compress = editor->get_editor_settings()->get_setting("filesystem/on_save/compress_binary_resources");
 	for (const std::string &file : refused ? std::set<std::string>() : p_files) {
-		if (!resource_edited(file)) {
+		if (!editor_compat::resource_needs_save(file)) {
 			continue;
 		}
 		const Ref<Resource> edited = ResourceLoader::get_singleton()->get_cached_ref(to_godot(file));
@@ -990,16 +892,11 @@ PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string>
 		saved = true;
 	}
 	if (saved && !refused) {
-		// What it saved may move the changes, which the caller finds again.
 		return Saving::Waiting;
 	}
-	saving.clear();
+	scene_saves.clear();
 	if (refused) {
-#if GODOT_VERSION_MINOR >= 7
-		const String conflict = "Godot has unsaved changes to %s, which changed on disk, so nothing was renamed.";
-#else
-		const String conflict = "%s changed on disk since Godot read it, and saving it first would write over that, so nothing was renamed. Reload or save it in Godot first.";
-#endif
+		const String conflict = compiler::builtin::ENGINE_CAPS.lists_unsaved_files ? "Godot has unsaved changes to %s, which changed on disk, so nothing was renamed." : "%s changed on disk since Godot read it, and saving it first would write over that, so nothing was renamed. Reload or save it in Godot first.";
 		toast(conflicting.is_empty() ? vformat("%s cannot be saved, so nothing was renamed.", to_godot(failed)) : vformat(conflict, String(", ").join(conflicting)), EditorToaster::SEVERITY_WARNING);
 		return Saving::Failed;
 	}
@@ -1086,7 +983,7 @@ void PetEditorPlugin::stop_waiting() {
 	if (is_inside_tree() && get_tree()->is_connected("process_frame", waiting)) {
 		get_tree()->disconnect("process_frame", waiting);
 	}
-	saving.clear();
+	scene_saves.clear();
 	shown_before = -1;
 }
 
@@ -1177,18 +1074,6 @@ void PetEditorPlugin::apply(const std::string &p_path, uint32_t p_offset, const 
 	record(vformat("Rename \"%s\" to \"%s\"", to_godot(old_name), to_godot(p_name)), files, Array::make("_rename_declaration", int(before.kind), to_godot(before.scope), to_godot(before.name), to_godot(p_name), candidates_before, written, false), Array::make("_rename_declaration", int(renamed.kind), to_godot(renamed.scope), to_godot(renamed.name), to_godot(old_name), candidates_after, written, true));
 }
 
-// Changes all files or none, and fails when a text is not what an edit
-// replaces or a file cannot be written (architecture §2.3). Edits all in one
-// open script are one step to undo in its tab, unsaved. Otherwise each file is
-// written as bytes, a script's with its byte order mark (write_all()). A tab
-// then takes its edits as one step to undo, and is saved, as its own unsaved
-// changes are written with them. Nothing is written over a change the editor
-// has not taken in, which Held tells. A tab's file is looked at first:
-// changed on disk, it is why an LSP client's text differs from the tab
-// (architecture §6.5). An undo whose text is what the tab had before its last
-// step, a refactoring's, takes that step off instead (architecture §2.3). The
-// open scenes that show the nodes of a file written are reloaded, which clears
-// their undo histories (editor/editor_node.cpp:7124-7160; ed1daf0).
 bool PetEditorPlugin::change_files(const FileEdits &p_changes, bool p_undo) {
 	const bool one_tab = p_changes.size() == 1 && open_code_edit(p_changes.begin()->first);
 	std::set<std::string> changed;
@@ -1197,10 +1082,7 @@ bool PetEditorPlugin::change_files(const FileEdits &p_changes, bool p_undo) {
 	}
 	Held held = one_tab ? Held() : Held::of(changed);
 	held.drop(Held::Unsaved);
-#if GODOT_VERSION_MINOR < 7
-	// Saved first, as Godot does not tell whether they are unsaved (saved_first()).
 	held.drop(Held::Unknown);
-#endif
 	if (!held.empty()) {
 		toast(held.reason() + " Nothing was changed.", EditorToaster::SEVERITY_WARNING);
 		return false;
@@ -1434,56 +1316,16 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 		SceneIndex::get().files_changed(reloaded);
 		disk_changed();
 	}
-	// One that cannot be read, as one a writer has emptied to write it again,
-	// keeps what is loaded, and the open scenes showing it stay: reloading closes
-	// a scene before it loads it, and leaves it closed when that fails
-	// (editor/editor_node.cpp:7143-7146; ed1daf0). Once written, it is read again.
 	std::set<std::string> read;
 	std::set<std::string> unread;
 	for (const std::string &file : others) {
-		const String path = to_godot(file);
-		const Ref<Resource> loaded = ResourceLoader::get_singleton()->get_cached_ref(path);
-		bool readable = !file_empty(file);
-		if (readable && loaded.is_valid()) {
-			const Ref<Resource> again = ResourceLoader::get_singleton()->load(path, loaded->get_class(), ResourceLoader::CACHE_MODE_IGNORE);
-			readable = again.is_valid();
-			if (readable) {
-#if GODOT_VERSION_MINOR >= 7
-				loaded->copy_from_resource(again);
-#else
-				// Into the cached resource, as Godot reloads one before 4.7
-				// binds copy_from_resource() (scene/resources/resource_format_text.cpp:679-685;
-				// 4.4.1-stable).
-				ResourceLoader::get_singleton()->load(path, loaded->get_class(), ResourceLoader::CACHE_MODE_REPLACE);
-#endif
-			}
-		}
-		(readable ? read : unread).insert(file);
+		(editor_compat::read_cached_resource(file) ? read : unread).insert(file);
 	}
-#if GODOT_VERSION_MINOR >= 7
-	const PackedStringArray unsaved = editor->get_unsaved_scenes();
-#endif
+	const PackedStringArray unsaved = editor_compat::unsaved_scenes();
 	const bool idle = reloading.empty();
 	const std::vector<std::string> kept = unread.empty() ? std::vector<std::string>() : open_scenes_showing(unread);
 	for (const std::string &scene : read.empty() ? std::vector<std::string>() : open_scenes_showing(read)) {
-#if GODOT_VERSION_MINOR >= 7
-		const bool keeps = unsaved.has(to_godot(scene));
-#else
-		// A scene saved first, whose history has not moved since, has no
-		// unsaved changes (editor/editor_undo_redo_manager.cpp:371-384;
-		// 4.4.1-stable). Another stays, and is not saved first until Godot
-		// saves, reloads or closes it.
-		const auto saved = saved_history.find(scene);
-		const bool keeps = may_hold_unsaved() && (saved == saved_history.end() || get_undo_redo()->get_history_undo_redo(saved->second.first)->get_version() != saved->second.second);
-		if (saved != saved_history.end()) {
-			saved_history.erase(saved);
-		}
-		if (keeps) {
-			stale.insert(scene);
-			ERR_PRINT(vformat("%s shows what changed on disk, and Godot before 4.7 does not tell whether reloading it would lose unsaved changes.", to_godot(scene)));
-		}
-#endif
-		if (!keeps && std::find(kept.begin(), kept.end(), scene) == kept.end()) {
+		if (!scene_saves.keep_open(scene, unsaved, get_undo_redo()) && std::find(kept.begin(), kept.end(), scene) == kept.end()) {
 			reloading.push_back(scene);
 		}
 	}
@@ -1495,23 +1337,6 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 	changed();
 }
 
-// Godot before 4.7 takes no reload while it changes scenes, which a reload
-// does, until a call it defers (editor/editor_interface.cpp:654-660,
-// editor/editor_node.cpp:3835-3840, 3899, 3944, 6074-6082; 4.4.1-stable), so
-// each scene reloads on the frame after the one before, once the calls that
-// hold items of the scene dock have run (saved_first()). Until Godot closes it
-// to reload it, it is stale (scene_closed()), as one whose reload Godot did
-// not take stays. Reloading a scene clears its history, which is no step of
-// its own.
-//
-// On the frame after the last, the tab shown before shows again, by its place,
-// as saved_first() shows it. Godot before 4.7 leaves a scene it reloaded shown
-// when that tab is the last: it loads the scene into a new last tab, which the
-// tab bar takes as current, moves it back to its place, and then asks the tab
-// bar for the last tab, which tells of no change (editor/editor_node.cpp:4035-4041,
-// 4173, 6052, 6074-6082, editor/editor_data.cpp:829-837,
-// scene/gui/tab_bar.cpp:686-702; 4.4.1-stable). 4.7 shows that tab itself
-// (editor/editor_node.cpp:7153-7159; ed1daf0).
 void PetEditorPlugin::reload_next() {
 	if (reloading.empty()) {
 		TabBar *tabs = scene_tabs();
@@ -1522,9 +1347,7 @@ void PetEditorPlugin::reload_next() {
 	}
 	const std::string scene = reloading.front();
 	reloading.erase(reloading.begin());
-#if GODOT_VERSION_MINOR < 7
-	stale.insert(scene);
-#endif
+	scene_saves.reloading(scene);
 	const uint64_t steps = elsewhere;
 	EditorInterface::get_singleton()->reload_scene_from_path(to_godot(scene));
 	elsewhere = steps;
