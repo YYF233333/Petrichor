@@ -2,9 +2,9 @@ name: Fast CI
 
 on:
   push:
-    branches: [main]
+    branches: [dev, main]
   pull_request:
-    branches: [main]
+    branches: [dev, main]
 
 concurrency:
   group: fast-${{ github.ref }}

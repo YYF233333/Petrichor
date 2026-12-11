@@ -30,7 +30,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
   - `docs/architecture.md`: implementation decisions, the constraints they keep, the source tree (§2.5) and the roadmap (§5), without progress notes;
   - `BACKLOG.md`: unfinished work and open questions;
   - `CHANGELOG.md`: one line per user-visible change, added under Unreleased by the merge that brings it (format in its header).
-- During development, edit only the Chinese documentation sources: README.zh.md, docs/*.zh.md and the internal Chinese docs/*.md. The release process generates all seven English editions together in an isolated frozen snapshot (tools/spec_translation.md).
+- Development happens on `dev`, which keeps only the Chinese documentation sources (`README.zh.md`, `docs/*.zh.md` and the internal Chinese `docs/*.md`); `main` holds the latest release snapshot with all seven generated English editions (`tools/spec_translation.md`).
 - When a rule changes first-version scope or open questions, update spec §14. Follow the house style in `tools/doc_style.md`.
 
 ## Code and tests
@@ -49,9 +49,9 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 ## Commits
 
 - Other sessions share the working tree and index. Commit only your own files, by path (`git commit -m … -- <paths>`).
-- Spec and documentation changes go straight to `main`. While the shared tree is on a brief's branch (`git branch --show-current`), commit them from a worktree of `main` in your scratchpad.
+- Spec and documentation changes go straight to `dev`. While the shared tree is on a brief's branch (`git branch --show-current`), commit them from a worktree of `dev` in your scratchpad.
 - Work for a brief goes on the branch the brief names, in the shared tree or the clone the brief names, and is pushed to that branch only. Do not rebase or force-push; conflicts are resolved in the merge.
-- The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `main` with `git merge --no-ff` and pushes, first switching the shared tree back to `main` if the branch was there; a branch of one commit fast-forwards. The merge's subject has the usual form, and any measurements belong in a structured Perf field.
+- The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `dev` with `git merge --no-ff` and pushes, first switching the shared tree back to `dev` if the branch was there; a branch of one commit fast-forwards. The merge's subject has the usual form, and any measurements belong in a structured Perf field.
 - Hooks in `tools/hooks/` and CI run `tools/pre-commit-config.yaml`.
 - Write commit messages in English. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. Use at most eight nonempty body lines, each beginning with Why, Cite, Perf, Break, Fixes or Found-by followed by a colon and a space. The commit hook prints a complete example.
 - A commit that fixes a defect ends with `Found-by:`, saying how the defect was found, and with `Fixes:` and the commit that brought it, when known. The hook lists the values.
