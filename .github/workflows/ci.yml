@@ -28,7 +28,7 @@ jobs:
           path: ~/.cache/pre-commit
           key: hooks-${{ runner.os }}-py311-${{ hashFiles('tools/pre-commit-config.yaml') }}
       - run: pre-commit run -c tools/pre-commit-config.yaml --all-files --show-diff-on-failure
-      - run: python tools/check_doc_style.py --all README.zh.md docs/*.zh.md
+      - run: python tools/check_doc_style.py --all README.md docs/*.zh.md
 
   compiler_tests:
     runs-on: ubuntu-24.04

@@ -79,7 +79,7 @@ def main():
     everything = "--all" in sys.argv
     paths = [arg for arg in sys.argv[1:] if arg != "--all"]
     if not everything:
-        paths = [path for path in paths if re.fullmatch(r"README\.zh\.md|docs/[^/]+\.zh\.md", path.replace("\\", "/"))]
+        paths = [path for path in paths if re.fullmatch(r"README\.md|README\.zh\.md|docs/[^/]+\.zh\.md", path.replace("\\", "/"))]
     errors = [error for path in paths for error in check(path, everything)]
     for error in errors:
         print(error, file=sys.stderr)

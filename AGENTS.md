@@ -30,7 +30,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
   - `docs/architecture.md`: implementation decisions, the constraints they keep, the source tree (§2.5) and the roadmap (§5), without progress notes;
   - `BACKLOG.md`: unfinished work and open questions;
   - `CHANGELOG.md`: one line per user-visible change, added under Unreleased by the merge that brings it (format in its header).
-- Development happens on `dev`, which keeps only the Chinese documentation sources (`README.zh.md`, `docs/*.zh.md` and the internal Chinese `docs/*.md`); `main` holds the latest release snapshot with all seven generated English editions (`tools/spec_translation.md`).
+- Development happens on `dev`, which keeps only the Chinese documentation sources (`README.md`, `docs/*.zh.md` and the internal Chinese `docs/*.md`); `main` holds the latest release snapshot with all seven generated English editions (`tools/spec_translation.md`).
 - When a rule changes first-version scope or open questions, update spec §14. Follow the house style in `tools/doc_style.md`.
 
 ## Code and tests

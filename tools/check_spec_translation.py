@@ -24,7 +24,8 @@ def verify(directory, source_ref):
         if not source_path.is_file() or not output.is_file():
             yield f"Missing release pair: {source} and {translation} in {directory}"
             continue
-        blob = subprocess.run(["git", "rev-parse", "--verify", f"{source_ref}:{source}"], cwd=ROOT, capture_output=True, text=True)
+        ref_source = "README.md" if source == "README.zh.md" and subprocess.run(["git", "rev-parse", "--verify", f"{source_ref}:{source}"], cwd=ROOT, capture_output=True).returncode else source
+        blob = subprocess.run(["git", "rev-parse", "--verify", f"{source_ref}:{ref_source}"], cwd=ROOT, capture_output=True, text=True)
         if blob.returncode:
             yield f"Missing source {source_ref}:{source}"
             continue
