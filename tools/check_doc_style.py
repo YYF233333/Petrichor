@@ -85,7 +85,7 @@ def main():
         print(error, file=sys.stderr)
     long = sum(": sentence of " in error for error in errors)
     if long:
-        print(f"{long} sentences may pile up several ideas; give each idea its own sentence (tools/doc_style.md).", file=sys.stderr)
+        print(f"{long} sentences may pile up several ideas; give each idea its own sentence (skills/doc-style.md).", file=sys.stderr)
     return 1 if errors else 0
 
 

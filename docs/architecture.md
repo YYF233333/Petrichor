@@ -66,7 +66,8 @@ tests/compiler/        doctest，与引擎的单元测试相同
 tests/engine/          以无界面模式运行的 Godot 项目及其运行器；fps/、ring/ 和 deck/ 中是 FPS 项目、Ring 和 deck_builder_tutorial 经工具迁移、再由人工收尾的脚本，dotnet/ 是与 C# 混用的项目
 tests/acceptance/      发布包的验收：用官方编辑器和导出模板编辑、导出和运行一个项目
 benchmarks/            各基准及其 GDScript 对照版本，以及运行器（§4）
-tools/                 提交钩子和检查、打包脚本和演示包的说明、规范的翻译说明
+skills/                设计提案、文档文风、发版翻译、审查、上游扫描与会话督导规程
+tools/                 提交钩子和检查、打包脚本及演示包的说明
 editors/vscode/        VS Code 扩展：语言配置、语法和连接 LSP 服务器的客户端
 docs/                  规范、本文和其他说明文档
 thirdparty/doctest/

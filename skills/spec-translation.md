@@ -27,7 +27,7 @@ Keep the meaning, examples and commitments of each user guide in idiomatic Engli
   - Translate Chinese comments, and keep the column where each comment starts.
   - Leave identifiers and string literals as they are, Chinese string literals included.
 - Translate Chinese placeholders in inline code, such as `expect(消息)` to `expect(message)`.
-- Follow the house style in `tools/doc_style.md`.
+- Follow the house style in `skills/doc-style.md`.
   - Write clear, idiomatic specification English. The style check flags sentences over 40 words, excluding status markers (`**[Open]**` and `**[Known limitation]**`).
   - Where one sentence would still pile up ideas, split it cleanly without changing the meaning.
   - Integrate short parenthetical examples naturally into their sentence rather than breaking them out into mechanical "Examples are ..." sentences.

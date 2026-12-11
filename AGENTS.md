@@ -13,7 +13,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 - A design models facts it can name: lifetimes and aliasing, who can run code, the engine's behavior, measured costs, the code users write. Where the facts allow every option, taste decides, and the choice says so. How a fact bears on a choice stays open to argument at any time: a check can show that a fact's source changed, never that a choice still holds or no longer does.
 - A restriction must prevent a wrong meaning or keep a later design open. Allow what has a determined meaning; style belongs to lints. Refusing such code requires real code that meets it (a corpus count or migrated script), or it waits in `BACKLOG.md` as a question. Never restrict users or work around a design to save implementation work, and do not optimize for hypothetical needs (the goals of spec §1 and §13 are real).
 - Each stage is part of the final design. A shortcut taken now must not show users behavior that the final design changes.
-- Where unsure, choose a default consistent with the defaults around it. Before proposing a design or surveying real Godot projects, read `tools/proposal.md`.
+- Where unsure, choose a default consistent with the defaults around it. Before proposing a design or surveying real Godot projects, read `skills/proposal.md`.
 
 ## Documentation
 
@@ -30,8 +30,8 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
   - `docs/architecture.md`: implementation decisions, the constraints they keep, the source tree (§2.5) and the roadmap (§5), without progress notes;
   - `BACKLOG.md`: unfinished work and open questions;
   - `CHANGELOG.md`: one line per user-visible change, added under Unreleased by the merge that brings it (format in its header).
-- Development happens on `dev`, which keeps only the Chinese documentation sources (`README.md`, `docs/*.zh.md` and the internal Chinese `docs/*.md`); `main` holds the latest release snapshot with all seven generated English editions (`tools/spec_translation.md`).
-- When a rule changes first-version scope or open questions, update spec §14. Follow the house style in `tools/doc_style.md`.
+- Development happens on `dev`, which keeps only the Chinese documentation sources (`README.md`, `docs/*.zh.md` and the internal Chinese `docs/*.md`); `main` holds the latest release snapshot with all seven generated English editions (`skills/spec-translation.md`).
+- When a rule changes first-version scope or open questions, update spec §14. Follow the house style in `skills/doc-style.md`.
 
 ## Code and tests
 
@@ -59,13 +59,14 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 ## Workflow
 
 - Slow iteration is worse than more bugs. Implement with confidence and push work into real use; fix ordinary defects by impact, while crashes, memory corruption or broken type guarantees on legal scripts are always high priority. Fix small gaps in the area at hand and clean up debt in touched code; when fitting a change cleanly requires a structural adjustment first, pause and propose it rather than patching around the existing shape.
+- When communicating with another agent, treat it as a peer of equal intelligence that differs only in context: supply the context it needs rather than lecturing, behavioral rules or subjective opinions, and watch for XY problems.
 - Ask the owner first, proposing the smallest option, about:
   - what cannot be changed back compatibly: run-time meaning of legal code, stored formats and user-facing promises;
   - the roadmap (`docs/architecture.md` §5 and `BACKLOG.md`);
   - any new component, pass or process.
 - Decide the rest yourself and list it in the report for the owner to overrule: cases settled by the spec, cases left open (as compile errors recorded as open questions) and details of an agreed design.
 - Work on the current release's gating list first (`docs/architecture.md` §5, `BACKLOG.md`). Do not close a step or propose a milestone instead; report when its acceptance measure stops moving.
-- Each minor release includes a simplification pass (guided by Mode C of `tools/review.md` and `BACKLOG.md`'s First) that unifies split concepts and removes debt without adding features.
+- Each minor release includes a simplification pass (guided by Mode C of `skills/review.md` and `BACKLOG.md`'s First) that unifies split concepts and removes debt without adding features.
 - End-of-day report covers: release-list movement and blockers, work outside the list, self-made decisions (each new rule with real code that meets it) and items waiting for the owner.
-- Reviewers follow `tools/review.md` and upstream scans follow `tools/watch.md`. Treat root `review-*.md` and `watch-*.md` findings as leads to verify against code, spec and engine source rather than tasks to argue one by one, and propose deleting a file once nothing remains.
-  - A behavioral defect stands on a reproduction that was run; without one it is a guess. Rejecting a finding takes the same: its reproduction run at the current commit, or the test that covers the case. A point about the spec is settled by a concrete case worked through. Structural reviews use the independently verified source evidence of Mode C in tools/review.md.
+- Task workflows live in `skills/`: design proposals (`skills/proposal.md`), documentation style (`skills/doc-style.md`), release translation (`skills/spec-translation.md`), code and structural review (`skills/review.md`), upstream Godot scans (`skills/watch.md`) and periodic clean-context transcript supervision (`skills/supervise.md`). Treat root `review-*.md`, `watch-*.md` and supervision findings as leads to verify rather than tasks to argue one by one, and propose deleting a findings file once nothing remains.
+  - A behavioral defect stands on a reproduction that was run; without one it is a guess. Rejecting a finding takes the same: its reproduction run at the current commit, or the test that covers the case. A point about the spec is settled by a concrete case worked through. Structural reviews use the independently verified source evidence of Mode C in `skills/review.md`.
