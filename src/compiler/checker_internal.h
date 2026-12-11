@@ -42,30 +42,6 @@ inline std::unique_ptr<Expr> synthetic(ExprKind p_kind, const std::string &p_tex
 	return expr;
 }
 
-// The declaration of a name in one of a class's lists, which holds each name
-// once; null when it has none.
-template <typename T>
-const T *find_named(const std::vector<const T *> &p_decls, const std::string &p_name) {
-	const auto found = std::find_if(p_decls.begin(), p_decls.end(), [&](const T *p_decl) { return p_decl->name == p_name; });
-	return found == p_decls.end() ? nullptr : *found;
-}
-
-inline std::vector<Type> param_types(const std::vector<ParamDecl> &p_params) {
-	std::vector<Type> types;
-	for (const ParamDecl &param : p_params) {
-		types.push_back(param.type);
-	}
-	return types;
-}
-
-inline Type signal_of(const SignalDecl &p_signal) {
-	std::vector<std::string> names;
-	for (const ParamDecl &param : p_signal.params) {
-		names.push_back(param.name);
-	}
-	return Type::signal(param_types(p_signal.params), names);
-}
-
 struct HintAnnotation;
 
 inline bool at_cursor(const std::string &p_name) {
@@ -227,27 +203,11 @@ class Checker : public ClassRelation, private CheckContext {
 		return { DeclId::Kind::Local, options.path, p_token < cls.source->tokens.size() ? std::to_string(cls.source->tokens[p_token].offset) : std::string() };
 	}
 
-	// The class of the chain from `p_class` that declares a member.
-	template <typename T>
-	static const ClassDecl &declaring(const ClassDecl &p_class, const T &p_decl, std::vector<T> ClassDecl::*p_own) {
-		for (const ClassDecl *owner = &p_class; owner; owner = owner->base) {
-			if (is_own(p_decl, owner->*p_own)) {
-				return *owner;
-			}
-		}
-		return p_class;
-	}
-
 	// Where to report a declaration this class has or inherits: its name, or
 	// `p_otherwise` for one of a base class, which is in another file.
 	template <typename T>
 	static TokenRange own_name(const T &p_decl, const std::vector<T> &p_own, const TokenRange &p_otherwise) {
 		return is_own(p_decl, p_own) ? TokenRange{ p_decl.name_token, p_decl.name_token } : p_otherwise;
-	}
-
-	template <typename T>
-	static bool is_own(const T &p_decl, const std::vector<T> &p_own) {
-		return std::any_of(p_own.begin(), p_own.end(), [&](const T &p_item) { return &p_item == &p_decl; });
 	}
 
 	// The type of the objects of a script of this language.
@@ -448,7 +408,6 @@ class Checker : public ClassRelation, private CheckContext {
 		Tentative(const Tentative &) = delete;
 		~Tentative();
 		bool clean() const { return checker.errors.size() == errors; }
-		bool fixed() const;
 		std::optional<DeclId> referred_at(uint32_t p_begin) const;
 	};
 

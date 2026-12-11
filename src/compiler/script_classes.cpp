@@ -783,8 +783,7 @@ bool ScriptClasses::has_static(const std::string &p_path, const std::string &p_n
 }
 
 const ClassDecl *ScriptClasses::declaring(const std::string &p_path, const std::string &p_name) {
-	const auto named = [&](const auto &p_list) { return std::any_of(p_list.begin(), p_list.end(), [&](const auto &p_decl) { return p_decl.name == p_name; }); };
-	const ClassDecl *found = nearest(p_path, [&](const ClassDecl &p_decl) { return named(p_decl.enums) || named(p_decl.constants) || p_decl.find_class(p_name); });
+	const ClassDecl *found = nearest(p_path, [&](const ClassDecl &p_decl) { return find_named(p_decl.enums, p_name) || find_named(p_decl.constants, p_name) || p_decl.find_class(p_name); });
 	return found ? found : header(p_path);
 }
 

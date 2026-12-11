@@ -469,12 +469,6 @@ Checker::Tentative::~Tentative() {
 	checker.hint_at = hint_at;
 }
 
-bool Checker::Tentative::fixed() const {
-	return std::all_of(checker.errors.begin() + std::ptrdiff_t(errors), checker.errors.end(), [](const Diagnostic &p_error) {
-		return std::any_of(p_error.fixes.begin(), p_error.fixes.end(), [](const Fix &p_fix) { return p_fix.assumed() || p_fix.kind == FixKind::Unwrap || p_fix.kind == FixKind::ByName; });
-	});
-}
-
 std::optional<DeclId> Checker::Tentative::referred_at(uint32_t p_begin) const {
 	const std::vector<Reference> &output = *checker.outputs.references;
 	const auto found = std::find_if(output.begin() + std::ptrdiff_t(references.size), output.end(), [&](const Reference &p_reference) { return p_reference.begin == p_begin; });
@@ -485,15 +479,16 @@ void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<boo
 	if (completion) {
 		return;
 	}
-	const Expr *written = nullptr;
-	for (const Expr *part = assigned; !written && part && (part->kind == ExprKind::Member || part->kind == ExprKind::Subscript); part = part->base.get()) {
-		written = part->base == r_value && r_value->type.kind != TypeKind::Object && !is_shared(r_value->type.unwrapped()) ? part : nullptr;
+	for (const Expr *part = assigned; part && (part->kind == ExprKind::Member || part->kind == ExprKind::Subscript); part = part->base.get()) {
+		if (part->base == r_value && r_value->type.kind != TypeKind::Object && !is_shared(r_value->type.unwrapped())) {
+			return;
+		}
 	}
 	const Write unwrap{ r_value->range, operand(*r_value) + ".unwrap()" };
 	bool fits;
 	{
 		const Tentative tried(*this, &r_value);
-		fits = p_check() && (!written || (check_place(*written) && tried.fixed()));
+		fits = p_check();
 	}
 	if (fits) {
 		fix({ unwrap }, FixKind::Unwrap);
@@ -1297,7 +1292,7 @@ std::optional<Type> Checker::script_type(const TypeRef &p_ref) {
 		refer(at, script_id(path, inner));
 		return Type::structure(display_name(*header, path) + "." + inner, path);
 	}
-	if (std::any_of(header->enums.begin(), header->enums.end(), [&](const EnumDecl &p_enum) { return p_enum.name == inner; })) {
+	if (find_named(header->enums, inner)) {
 		const ClassDecl *checked = path == options.path ? &cls : script_decl(path);
 		const EnumDecl *found = checked ? checked->find_enum(inner) : nullptr;
 		if (!found) {
@@ -1323,7 +1318,7 @@ std::optional<Type> Checker::script_type(const TypeRef &p_ref) {
 // files' class names (spec §4.1).
 bool Checker::declares_type(const std::string &p_name) const {
 	const auto declared = [&](const ClassDecl &p_class) {
-		return p_class.find_struct(p_name) || p_class.find_enum(p_name) || std::any_of(p_class.interfaces.begin(), p_class.interfaces.end(), [&](const InterfaceDecl &p_interface) { return p_interface.name == p_name; });
+		return p_class.find_struct(p_name) || p_class.find_enum(p_name) || find_named(p_class.interfaces, p_name);
 	};
 	const Checker *around = class_around(p_name);
 	return declared(cls) || (around && declared(around->cls));
@@ -1337,11 +1332,9 @@ std::optional<Type> Checker::own_type(const std::string &p_name, uint32_t p_toke
 		refer(p_token, alias_id(p_name));
 		return decl ? decl->type : *aliased;
 	}
-	for (const InterfaceDecl &interface : cls.interfaces) {
-		if (interface.name == p_name) {
-			refer(p_token, script_id(options.path, interface.name));
-			return Type::interface(display_name(cls, options.path) + "." + interface.name, options.path);
-		}
+	if (find_named(cls.interfaces, p_name)) {
+		refer(p_token, script_id(options.path, p_name));
+		return Type::interface(display_name(cls, options.path) + "." + p_name, options.path);
 	}
 	if (cls.find_struct(p_name)) {
 		refer(p_token, script_id(options.path, p_name));

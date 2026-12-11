@@ -16,6 +16,26 @@
 
 namespace petrichor::compiler {
 
+template <typename T>
+const T *find_named(const std::vector<T> &p_decls, const std::string &p_name) {
+	for (const T &decl : p_decls) {
+		if (decl.name == p_name) {
+			return &decl;
+		}
+	}
+	return nullptr;
+}
+
+template <typename T>
+const T *find_named(const std::vector<const T *> &p_decls, const std::string &p_name) {
+	for (const T *decl : p_decls) {
+		if (decl->name == p_name) {
+			return decl;
+		}
+	}
+	return nullptr;
+}
+
 // The name token of a node the compiler made, which has none.
 constexpr uint32_t NO_TOKEN = UINT32_MAX;
 
@@ -709,6 +729,22 @@ struct SignalDecl {
 	std::vector<ParamDecl> params;
 };
 
+inline std::vector<Type> param_types(const std::vector<ParamDecl> &p_params) {
+	std::vector<Type> types;
+	for (const ParamDecl &param : p_params) {
+		types.push_back(param.type);
+	}
+	return types;
+}
+
+inline Type signal_of(const SignalDecl &p_signal) {
+	std::vector<std::string> names;
+	for (const ParamDecl &param : p_signal.params) {
+		names.push_back(param.name);
+	}
+	return Type::signal(param_types(p_signal.params), names);
+}
+
 // `var name: T` in an interface, `@readonly` when it need only be readable
 // (spec §3.9).
 struct InterfaceProperty {
@@ -954,27 +990,12 @@ struct ClassDecl {
 	std::vector<Annotation> warning_ignores;
 
 	const StructDecl *find_struct(const std::string &p_name) const {
-		for (const StructDecl &decl : structs) {
-			if (decl.name == p_name) {
-				return &decl;
-			}
-		}
-		return nullptr;
+		return find_named(structs, p_name);
 	}
 
-	// A named enum, its own or inherited once checked.
 	const EnumDecl *find_enum(const std::string &p_name) const {
-		for (const EnumDecl &decl : enums) {
-			if (decl.name == p_name) {
-				return &decl;
-			}
-		}
-		for (const EnumDecl *decl : all_enums) {
-			if (decl->name == p_name) {
-				return decl;
-			}
-		}
-		return nullptr;
+		const EnumDecl *own = find_named(enums, p_name);
+		return own ? own : find_named(all_enums, p_name);
 	}
 
 	const ClassDecl *find_class(const std::string &p_name) const {
@@ -986,6 +1007,26 @@ struct ClassDecl {
 		return nullptr;
 	}
 };
+
+template <typename T>
+bool is_own(const T &p_decl, const std::vector<T> &p_own) {
+	for (const T &decl : p_own) {
+		if (&decl == &p_decl) {
+			return true;
+		}
+	}
+	return false;
+}
+
+template <typename T>
+const ClassDecl &declaring(const ClassDecl &p_class, const T &p_decl, std::vector<T> ClassDecl::*p_own) {
+	for (const ClassDecl *owner = &p_class; owner; owner = owner->base) {
+		if (is_own(p_decl, owner->*p_own)) {
+			return *owner;
+		}
+	}
+	return p_class;
+}
 
 // Calls `p_fn` on each direct child AST node of `p_node`, in source order
 // within each list. If `p_fn` accepts a second `bool` argument, it is true for

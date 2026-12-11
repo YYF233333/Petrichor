@@ -149,7 +149,7 @@ struct Scripts {
 			} else if (kind == TokenKind::BracketOpen) {
 				const bool container = i > 0 && (is_word(tokens[i - 1], "Array") || is_word(tokens[i - 1], "Dictionary"));
 				open.emplace_back(kind, container || typed[i]);
-			} else if ((kind == TokenKind::ParenClose || kind == TokenKind::BracketClose || kind == TokenKind::BraceClose) && !open.empty()) {
+			} else if (is_closing(kind) && !open.empty()) {
 				open.pop_back();
 			}
 		}
@@ -168,8 +168,8 @@ struct Scripts {
 				continue;
 			}
 			const std::string &name = tokens[i + 2].text;
-			const bool is_enum = std::any_of(decl->enums.begin(), decl->enums.end(), [&](const EnumDecl &p_enum) { return p_enum.name == name; });
-			const bool declared = is_enum || std::any_of(decl->constants.begin(), decl->constants.end(), [&](const ConstDecl &p_constant) { return p_constant.name == name; }) || decl->find_class(name);
+			const bool is_enum = find_named(decl->enums, name) != nullptr;
+			const bool declared = is_enum || find_named(decl->constants, name) || decl->find_class(name);
 			const std::string written = tokens[i].text + "." + name;
 			if (!autoload && r_classes.has_static(target, name)) {
 				accessed[target].push_back({ p_file, Access::StaticCall, name });
@@ -509,33 +509,16 @@ std::optional<ResourceInfo> Migrated::resource(const std::string &p_path) const 
 	return under.resource(p_path);
 }
 
-std::vector<std::string> Migrated::dependencies(const std::string &p_path) const {
-	std::vector<std::string> paths = under.dependencies(p_path);
-	for (std::string &each : paths) {
+std::vector<std::string> Migrated::renamed_paths(std::vector<std::string> p_paths) const {
+	for (std::string &each : p_paths) {
 		each = path(each);
 	}
-	return paths;
+	return p_paths;
 }
 
 std::map<std::string, std::string> Migrated::global_class_paths() const {
 	std::map<std::string, std::string> paths = under.global_class_paths();
 	for (auto &[name, each] : paths) {
-		each = path(each);
-	}
-	return paths;
-}
-
-std::vector<std::string> Migrated::resource_files() const {
-	std::vector<std::string> paths = under.resource_files();
-	for (std::string &each : paths) {
-		each = path(each);
-	}
-	return paths;
-}
-
-std::vector<std::string> Migrated::script_paths() const {
-	std::vector<std::string> paths = under.script_paths();
-	for (std::string &each : paths) {
 		each = path(each);
 	}
 	return paths;
@@ -684,8 +667,7 @@ void declare_emitted(Migrated &r_project) {
 			at += literal && more;
 			for (int depth = 1; more && at < tokens.size(); at++) {
 				const TokenKind each = tokens[at].kind;
-				depth += each == TokenKind::ParenOpen || each == TokenKind::BracketOpen || each == TokenKind::BraceOpen;
-				depth -= each == TokenKind::ParenClose || each == TokenKind::BracketClose || each == TokenKind::BraceClose;
+				depth += bracket_delta(each);
 				const bool ends = depth == 0 || (depth == 1 && each == TokenKind::Comma);
 				if (ends && (names.empty() || kind(tokens, at - 1) != TokenKind::Comma || depth != 0)) {
 					const bool name = tokens[at - 1].kind == TokenKind::Identifier && (at < 2 || kind(tokens, at - 2) == TokenKind::Period || kind(tokens, at - 2) == TokenKind::Comma || kind(tokens, at - 2) == TokenKind::ParenOpen);
@@ -1508,8 +1490,8 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			if (!decl) {
 				return p_engine.find_method(p_each.name, p_name) || p_engine.find_property(p_each.name, p_name) || p_engine.find_signal(p_each.name, p_name) || p_engine.find_constant(p_each.name, p_name);
 			}
-			const auto named = [&](const auto &p_list) { return std::any_of(p_list.begin(), p_list.end(), [&](const auto &p_decl) { return p_decl.name == p_name; }); };
-			return named(decl->members) || named(decl->static_vars) || named(decl->constants) || named(decl->functions) || named(decl->signals) || named(decl->enums) || decl->find_class(p_name);
+			return find_named(decl->members, p_name) || find_named(decl->static_vars, p_name) || find_named(decl->constants, p_name) ||
+					find_named(decl->functions, p_name) || find_named(decl->signals, p_name) || find_named(decl->enums, p_name) || decl->find_class(p_name);
 		};
 		const auto lacked = inflows.lacked.find(p_key);
 		return lacked == inflows.lacked.end() || std::all_of(lacked->second.begin(), lacked->second.end(), [&](const std::string &p_name) {

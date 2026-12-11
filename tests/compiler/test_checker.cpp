@@ -4,40 +4,6 @@
 using namespace petrichor;
 using namespace petrichor::tests;
 
-TEST_CASE("a well-formed class compiles") {
-	const char *source = R"(class_name Counter
-extends Node
-
-@export pub var speed: float = 2.0
-var count := 0
-var label = "n"
-
-func _process(delta):
-	count += 1
-	var step: float = delta * speed
-
-pub func add(a: int, b: int) -> int:
-	return a + b
-
-pub func clamp_step(x: float) -> float:
-	var y := x * 2
-	if y > 10.0:
-		return 10.0
-	elif y < 0:
-		return 0
-	while y < 1.0:
-		y += 1
-	return y
-
-func _ready():
-	print("ready ", count, " ", label)
-	set_process(true)
-	var children := get_child_count()
-	var half: int = 7 / 2
-)";
-	CHECK(joined(errors_of(source)) == "");
-}
-
 TEST_CASE("a class annotation is reported once, and the header after it still reads") {
 	CHECK(joined(errors_of("@tool\n@tool\nclass_name X\nextends Node\n")) == "2:2: The class already has @tool.\n");
 	CHECK(joined(errors_of("@icon(\"res://a#b.svg\") class_name X extends Node\n")) == "");
@@ -167,12 +133,10 @@ TEST_CASE("% requires int operands") {
 	CHECK(has_error(in_function("var x := 5.0 % 2.0"), "fmod"));
 }
 
-// Spec §5.2, equality.
 TEST_CASE("comparisons") {
 	CHECK(errors_of(in_function("var a := 1 == 1.0")).empty());
 	CHECK(has_error(in_function("var hp := 3\nvar b := hp == \"3\""), "Cannot compare int with String"));
-	// Strings, and bools by < and >, are ordered as the engine's operator table
-	// has them (core/variant/variant_op.cpp:731-782; ed1daf0).
+	CHECK(type_of("x < 1.0", "var x := randf()") == "bool");
 	CHECK(type_of("\"a\" < \"b\" and \"a\" >= \"b\" and true > false") == "bool");
 	CHECK(has_error(in_function("var b := true <= false"), "Invalid operands bool and bool"));
 }
@@ -479,6 +443,7 @@ TEST_CASE("objects the engine returns are nullable until audited (spec §10.2)")
 TEST_CASE("the smallest int can be written in decimal") {
 	CHECK(errors_of(in_function("var x := -9223372036854775808")).empty());
 	CHECK(has_error(in_function("var x := 9223372036854775808"), "too large for int"));
+	CHECK(errors_of(in_function("var x := 9223372036854775809")) == std::vector<std::string>{ "4:11: Integer literal is too large for int." });
 }
 
 // Spec §2.1.

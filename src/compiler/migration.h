@@ -220,6 +220,8 @@ class Migrated : public ProjectLayer {
 	std::map<std::string, std::string> back;
 	mutable std::map<std::string, std::string> others; // Other scripts' texts, with the paths renamed.
 
+	std::vector<std::string> renamed_paths(std::vector<std::string> p_paths) const;
+
 public:
 	std::map<std::string, std::string> texts; // Of the files migrated, by their new paths.
 	std::map<std::string, std::vector<TextEdit>> edits; // What made each of `texts` of its .gd, in order.
@@ -233,19 +235,18 @@ public:
 	// The files of `p_renamed` converted back, as `p_texts` and `p_views` say.
 	Migrated(const ProjectApi &p_under, const std::map<std::string, std::string> &p_renamed, const std::map<std::string, std::string> &p_texts, const std::map<std::string, ForeignClass> &p_views);
 
-	const std::map<std::string, std::string> &renames() const { return renamed; }
 	// A path, its file's renamed if it is one of them; an inner class's too.
 	std::string path(const std::string &p_path) const;
 
 	std::optional<Scene> scene(const std::string &p_path) const override;
 	std::optional<ResourceInfo> resource(const std::string &p_path) const override;
 	std::string uid_path(const std::string &p_uid) const override { return path(under.uid_path(p_uid)); }
-	std::vector<std::string> dependencies(const std::string &p_path) const override;
+	std::vector<std::string> dependencies(const std::string &p_path) const override { return renamed_paths(under.dependencies(p_path)); }
 	std::string global_class_path(const std::string &p_name) const override { return path(under.global_class_path(p_name)); }
 	std::string autoload_path(const std::string &p_name) const override { return path(under.autoload_path(p_name)); }
 	std::map<std::string, std::string> global_class_paths() const override;
-	std::vector<std::string> resource_files() const override;
-	std::vector<std::string> script_paths() const override;
+	std::vector<std::string> resource_files() const override { return renamed_paths(under.resource_files()); }
+	std::vector<std::string> script_paths() const override { return renamed_paths(under.script_paths()); }
 	std::optional<std::string> script_source(const std::string &p_path) const override;
 	std::optional<ForeignClass> foreign_class(const std::string &p_path, bool p_members) const override;
 };

@@ -68,10 +68,6 @@ bytecode::ClassRef class_ref(const Type &p_type) {
 	return ref;
 }
 
-bool is_typed_array(const Type &p_type) {
-	return p_type.kind == TypeKind::Builtin && p_type.name == "Array" && !p_type.args.empty();
-}
-
 bool is_8_byte(ValueType p_type) {
 	return p_type == ValueType::Bool || p_type == ValueType::Int || p_type == ValueType::Float;
 }
@@ -177,10 +173,6 @@ class Lowerer : FunctionState {
 	// struct fields that is no constant; they follow the class's functions.
 	std::unordered_map<const VarDecl *, uint32_t> field_defaults;
 
-	uint32_t reg_of(int p_local) const {
-		return local_regs.empty() ? uint32_t(p_local) : local_regs[p_local];
-	}
-
 	/* Blocks and registers */
 
 	uint32_t new_block() {
@@ -190,14 +182,18 @@ class Lowerer : FunctionState {
 
 	bool terminated() const { return fn.blocks[current].terminator != ir::Terminator::None; }
 
-	void add(const ir::Instr &p_instr) {
+	ir::Block &open_block() {
 		if (terminated()) {
-			current = new_block(); // Unreachable code after a return or jump.
+			current = new_block();
 		}
+		return fn.blocks[current];
+	}
+
+	void add(const ir::Instr &p_instr) {
 		if (fn.presets.count(p_instr.dst)) {
 			internal_error("an instruction writes a preset constant");
 		}
-		fn.blocks[current].instrs.push_back(p_instr);
+		open_block().instrs.push_back(p_instr);
 	}
 
 	void jump(uint32_t p_target) {
@@ -208,10 +204,7 @@ class Lowerer : FunctionState {
 	}
 
 	void branch(uint32_t p_condition, uint32_t p_then, uint32_t p_else) {
-		if (terminated()) {
-			current = new_block();
-		}
-		ir::Block &block = fn.blocks[current];
+		ir::Block &block = open_block();
 		block.terminator = ir::Terminator::Branch;
 		block.value = p_condition;
 		block.target = p_then;
@@ -288,13 +281,13 @@ class Lowerer : FunctionState {
 		} else if (p_type.kind == TypeKind::Option) {
 			type.kind = bytecode::TypeKind::Option;
 			type.element = type_index(p_type.args[0]);
-		} else if (is_typed_array(p_type)) {
-			type.kind = bytecode::TypeKind::Array;
-			type.element = element_index(p_type.args[0]);
 		} else if (is_typed_container(p_type)) {
-			type.kind = bytecode::TypeKind::Dictionary;
-			type.key = element_index(p_type.args[0]);
-			type.element = element_index(p_type.args[1]);
+			const bool dictionary = p_type.name == "Dictionary";
+			type.kind = dictionary ? bytecode::TypeKind::Dictionary : bytecode::TypeKind::Array;
+			if (dictionary) {
+				type.key = element_index(p_type.args[0]);
+			}
+			type.element = element_index(p_type.args[dictionary ? 1 : 0]);
 		} else if (p_type.kind == TypeKind::Struct) {
 			return struct_index(p_type);
 		} else if (p_type.kind == TypeKind::PayloadEnum) {
@@ -302,8 +295,8 @@ class Lowerer : FunctionState {
 		} else if (p_type.kind == TypeKind::Enum) {
 			type.kind = bytecode::TypeKind::Enum;
 			type.value = ValueType::Int;
-			type.name = p_type.values && p_type.values->is_engine ? p_type.name : qualified_name(p_type);
-			for (const auto &[name, value] : p_type.values ? p_type.values->list : std::vector<std::pair<std::string, int64_t>>()) {
+			type.name = p_type.values->is_engine ? p_type.name : qualified_name(p_type);
+			for (const auto &[name, value] : p_type.values->list) {
 				type.values.push_back({ name, value });
 			}
 		} else {
@@ -658,20 +651,14 @@ class Lowerer : FunctionState {
 		for (size_t f = 0; f < decl->fields.size(); f++) {
 			if (values[f] == NO_REG) {
 				const VarDecl &field = decl->fields[f];
-				values[f] = computed(field) ? field_default(p_struct, *decl, field) : argument(*field.initializer, field.type, false, false);
+				const ConstPtr value = converted(field.initializer->constant, field.type);
+				values[f] = value && !loads(*value) ? argument(*field.initializer, field.type, false, false) : field_default(p_struct, *decl, field);
 			}
 		}
 		for (size_t f = 0; f < decl->fields.size(); f++) {
 			move(field_view(result, uint32_t(f)), values[f]);
 		}
 		return result;
-	}
-
-	// A field's default that is no constant, which a function of the struct's
-	// class computes, so that it runs as that class's code (spec §3.6).
-	static bool computed(const VarDecl &p_field) {
-		const ConstPtr value = p_field.initializer ? converted(p_field.initializer->constant, p_field.type) : nullptr;
-		return p_field.initializer && (!value || loads(*value));
 	}
 
 	static std::string field_default_name(const StructDecl &p_decl, const VarDecl &p_field) {
@@ -863,19 +850,6 @@ class Lowerer : FunctionState {
 		errors.push_back({ cls.source->begin(range), cls.source->end(range), p_message });
 	}
 
-	// The line of a declaration's name, in the file of the class of the chain
-	// that declares it.
-	template <typename T>
-	int decl_line(const T &p_decl, std::vector<T> ClassDecl::*p_own) const {
-		for (const ClassDecl *owner = &cls; owner; owner = owner->base) {
-			const std::vector<T> &own = owner->*p_own;
-			if (std::any_of(own.begin(), own.end(), [&](const T &p_item) { return &p_item == &p_decl; })) {
-				return owner->source->line(p_decl.name_token);
-			}
-		}
-		return 0;
-	}
-
 	// What the checker passed but lowering has no code for is a defect of the
 	// compiler: it is reported instead of compiled, and lowering goes on with
 	// a register of its own.
@@ -899,14 +873,7 @@ class Lowerer : FunctionState {
 		if (p_dst == p_src) {
 			return;
 		}
-		const ValueType type = reg_type(p_dst);
-		if (is_8_byte(type)) {
-			instr(Op::MOVE_8, p_dst, p_src);
-		} else if (type == ValueType::String) {
-			instr(Op::MOVE_STRING, p_dst, p_src);
-		} else {
-			instr(Op::MOVE_VALUE, p_dst, p_src);
-		}
+		instr(by_storage(reg_type(p_dst), Op::MOVE_8, Op::MOVE_STRING, Op::MOVE_VALUE), p_dst, p_src);
 	}
 
 	// The instruction of a family for how a value of this type is stored: in
@@ -1918,7 +1885,7 @@ class Lowerer : FunctionState {
 				// engine, which is open (spec §3.7).
 				const uint32_t result = temp(p_call.type);
 				move(result, lower_expr(*p_call.args[0]));
-				if (!p_call.type.values || !p_call.type.values->is_engine) {
+				if (!p_call.type.values->is_engine) {
 					instr(Op::CHECK_ENUM, NO_REG, result);
 				}
 				return result;
@@ -2540,7 +2507,7 @@ class Lowerer : FunctionState {
 			}
 			case ExprKind::Self: {
 				if (p_expr.target == Target::Local) {
-					return reg_of(p_expr.index); // A struct's, in its methods (spec §3.6).
+					return local_regs[p_expr.index];
 				}
 				const uint32_t result = temp(p_expr.type);
 				instr(Op::GET_SELF, result);
@@ -2606,14 +2573,10 @@ class Lowerer : FunctionState {
 				place.reg = field_view(p_base.reg, p_field);
 				return place;
 			case Place::Kind::Member:
-				if (accessor(p_base.index, false) >= 0 || accessor(p_base.index, true) >= 0) {
+			case Place::Kind::MemberField:
+				if (p_base.kind == Place::Kind::Member && (accessor(p_base.index, false) >= 0 || accessor(p_base.index, true) >= 0)) {
 					break;
 				}
-				place.kind = Place::Kind::MemberField;
-				place.index = p_base.index;
-				place.offset = offset_in(type_index(p_base.type));
-				return place;
-			case Place::Kind::MemberField:
 				place.kind = Place::Kind::MemberField;
 				place.index = p_base.index;
 				place.offset = p_base.offset + offset_in(type_index(p_base.type));
@@ -2671,7 +2634,7 @@ class Lowerer : FunctionState {
 		}
 		switch (p_expr.target) {
 			case Target::Local: {
-				place.reg = reg_of(p_expr.index);
+				place.reg = local_regs[p_expr.index];
 				// Narrowed where the checker typed it otherwise than declared (spec §5.4).
 				const Type &declared = decl->locals[p_expr.index].type;
 				if (declared.kind == TypeKind::Option && p_expr.type != declared) {
@@ -3002,9 +2965,9 @@ class Lowerer : FunctionState {
 	// holds the state, and leaves the state there (spec §5.7).
 	void lower_iteration(const Stmt &p_stmt, uint32_t p_first) {
 		const Expr &get = *p_stmt.iteration[2];
-		const uint32_t object = reg_of(get.base->index);
-		const uint32_t iter = reg_of(p_stmt.iteration[0]->args[0]->index);
-		const uint32_t state = reg_of(get.args[0]->index);
+		const uint32_t object = local_regs[get.base->index];
+		const uint32_t iter = local_regs[p_stmt.iteration[0]->args[0]->index];
+		const uint32_t state = local_regs[get.args[0]->index];
 		move(object, lower_expr(*p_stmt.value));
 		release(temps_since(p_first));
 		const uint32_t append = engine_builtin_method(ValueType::Array, "append", { ValueType::Variant }, ValueType::Void);
@@ -3023,7 +2986,7 @@ class Lowerer : FunctionState {
 		};
 		step(0);
 		current = body_block;
-		const uint32_t local = reg_of(p_stmt.local);
+		const uint32_t local = local_regs[p_stmt.local];
 		const uint32_t got = uint32_t(fn.regs.size());
 		const uint32_t element = lower_expr(get);
 		move(local, p_stmt.narrows ? element : convert(element, get.type, decl->locals[p_stmt.local].type));
@@ -3065,7 +3028,7 @@ class Lowerer : FunctionState {
 	// of those that hold what its value patterns compare to `r_compared`.
 	void pattern_registers(const Pattern &p_pattern, std::vector<uint32_t> &r_bound, std::vector<uint32_t> &r_compared) const {
 		if (p_pattern.local >= 0) {
-			(p_pattern.kind == PatternKind::Value ? r_compared : r_bound).push_back(reg_of(p_pattern.local));
+			(p_pattern.kind == PatternKind::Value ? r_compared : r_bound).push_back(local_regs[p_pattern.local]);
 		}
 		for (const Pattern &item : p_pattern.items) {
 			pattern_registers(item, r_bound, r_compared);
@@ -3081,7 +3044,7 @@ class Lowerer : FunctionState {
 			case PatternKind::Wildcard:
 				break;
 			case PatternKind::Bind: {
-				const uint32_t local = reg_of(p_pattern.local);
+				const uint32_t local = local_regs[p_pattern.local];
 				if (fn.regs[local].type == fn.regs[p_value].type) {
 					move(local, p_value);
 				} else {
@@ -3091,7 +3054,7 @@ class Lowerer : FunctionState {
 				break;
 			}
 			case PatternKind::Value: {
-				move(reg_of(p_pattern.local), p_value);
+				move(local_regs[p_pattern.local], p_value);
 				branch(lower_expr(*p_pattern.value), next_block, p_fail);
 				current = next_block;
 				return;
@@ -3193,7 +3156,7 @@ class Lowerer : FunctionState {
 		switch (p_stmt.kind) {
 			case StmtKind::Var:
 			case StmtKind::Const: {
-				const uint32_t local = reg_of(p_stmt.local);
+				const uint32_t local = local_regs[p_stmt.local];
 				if (p_stmt.value) {
 					// The local is declared after its value, which cannot name it.
 					assign_local(local, convert(lower_expr(*p_stmt.value), p_stmt.value->type, decl->locals[p_stmt.local].type), first, true);
@@ -3255,7 +3218,7 @@ class Lowerer : FunctionState {
 				// The value matched and what the patterns and guards compute are
 				// released once a branch is chosen; a branch's bindings belong to
 				// its block, or are released when it fails.
-				const uint32_t matched = reg_of(p_stmt.local);
+				const uint32_t matched = local_regs[p_stmt.local];
 				move(matched, lower_expr(*p_stmt.value));
 				release(temps_since(first));
 				std::vector<uint32_t> decision = { matched };
@@ -3360,7 +3323,7 @@ class Lowerer : FunctionState {
 				}
 				release(temps_since(first, source));
 				// A loop variable that the body does not assign is the count itself.
-				const uint32_t local = reg_of(p_stmt.local);
+				const uint32_t local = local_regs[p_stmt.local];
 				const bool counts_in_local = optimizations.loop_sources && counting && from == NO_REG && fn.regs[local].type == type_index(ValueType::Int) && !assigns(p_stmt.body, p_stmt.local);
 				const uint32_t counter = counts_in_local ? local : temp(ValueType::Int);
 				load_int(counter, -1);
@@ -3457,13 +3420,10 @@ class Lowerer : FunctionState {
 		}
 	}
 
-	// Returns `p_value`, from a block of its own when computing it ended this one.
 	void ret(uint32_t p_value) {
-		if (terminated()) {
-			current = new_block();
-		}
-		fn.blocks[current].terminator = ir::Terminator::Return;
-		fn.blocks[current].value = p_value;
+		ir::Block &block = open_block();
+		block.terminator = ir::Terminator::Return;
+		block.value = p_value;
 	}
 
 	bytecode::Function emitted() {
@@ -3568,7 +3528,7 @@ class Lowerer : FunctionState {
 			if (!param.default_value) {
 				continue;
 			}
-			const uint32_t local = reg_of(int(self + p));
+			const uint32_t local = local_regs[self + p];
 			const uint32_t passed = temp(ValueType::Bool);
 			instr(Op::LT_INT, passed, int_constant(self + p), fn.given);
 			const uint32_t compute = new_block();
@@ -3665,7 +3625,7 @@ class Lowerer : FunctionState {
 		}
 		for (size_t f = 0; f < cls.all_functions.size(); f++) {
 			const FuncDecl &function = *cls.all_functions[f];
-			if (function.name == "_static_init" && function.is_static && is_own_function(function)) {
+			if (function.name == "_static_init" && is_own(function, cls.functions)) {
 				any = true;
 				at = function.range;
 				instr(Op::LINE, NO_REG, NO_REG, NO_REG, uint32_t(cls.source->line(function.name_token)));
@@ -3680,17 +3640,16 @@ class Lowerer : FunctionState {
 		return any;
 	}
 
-	bool is_own_function(const FuncDecl &p_function) const {
-		return declares(cls, p_function);
-	}
-
-	// Whether the class declares the function, as one of its own or a method
-	// of one of its structs.
 	static bool declares(const ClassDecl &p_class, const FuncDecl &p_function) {
-		const auto is = [&](const FuncDecl &p_own) { return &p_own == &p_function; };
-		return std::any_of(p_class.functions.begin(), p_class.functions.end(), is) || std::any_of(p_class.structs.begin(), p_class.structs.end(), [&](const StructDecl &p_struct) {
-			return std::any_of(p_struct.methods.begin(), p_struct.methods.end(), is);
-		});
+		if (!p_function.of_struct) {
+			return is_own(p_function, p_class.functions);
+		}
+		for (const StructDecl &structure : p_class.structs) {
+			if (is_own(p_function, structure.methods)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	void record_init_tables() {
@@ -3736,7 +3695,7 @@ public:
 			member.is_onready = decl_member.is_onready;
 			member.setter = decl_member.setter_index;
 			member.getter = decl_member.getter_index;
-			member.line = uint32_t(decl_line(decl_member, &ClassDecl::members));
+			member.line = uint32_t(declaring(cls, decl_member, &ClassDecl::members).source->line(decl_member.name_token));
 			member.offset = offset;
 			offset += bytecode::type_size(module.types, member.type);
 			member.must_assign = decl_member.must_assign;
@@ -3789,7 +3748,7 @@ public:
 			}
 		}
 		for (const FuncDecl &function : cls.functions) {
-			if (function.name == "_static_init" && function.is_static) {
+			if (function.name == "_static_init") {
 				add_tokens(function.range);
 			}
 		}
@@ -3871,11 +3830,12 @@ public:
 
 		for (const FuncDecl *entry : cls.all_functions) {
 			const FuncDecl &function = *entry;
-			const bool inherited = !is_own_function(function);
-			uint32_t line = 0;
-			for (const ClassDecl *owner = &cls; owner && !line; owner = owner->base) {
-				line = declares(*owner, function) ? uint32_t(owner->source->line(function.name_token)) : 0;
+			const ClassDecl *owner = &cls;
+			while (owner->base && !declares(*owner, function)) {
+				owner = owner->base;
 			}
+			const bool inherited = owner != &cls;
+			const uint32_t line = uint32_t(owner->source->line(function.name_token));
 			bytecode::Function out = lower_function(function, inherited ? TokenRange{ cls.extends_token, cls.extends_token } : function.range, line, !p_declarations_only && !inherited);
 			out.is_static = function.is_static || function.of_struct; // A struct's methods have no object.
 			out.rpc = function.rpc;

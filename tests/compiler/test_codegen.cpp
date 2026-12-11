@@ -7,20 +7,12 @@ using namespace petrichor;
 using namespace petrichor::tests;
 using bytecode::ValueType;
 
-// What the compiler hands the runtime: the class's metadata, initial values
-// and the bytecode format. What the code does is tested by running it, in the
-// engine tests (architecture §3).
-
 namespace {
 
 bytecode::Module module_of(const std::string &p_source) {
 	compiler::CompileResult result = compile(p_source);
 	REQUIRE_MESSAGE(result.ok(), joined(errors_of(p_source)));
 	return result.module;
-}
-
-std::string listing(const bytecode::Module &p_module, const std::string &p_function) {
-	return bytecode::disassemble(p_module, function_named(p_module, p_function));
 }
 
 // What hot reload compares of a constant's value (spec §12.4).
@@ -45,11 +37,9 @@ func fade() -> Color:
 )");
 }
 
-// An initializer that is a constant expression is the editor's default, as
-// what GDScript reduces to a constant is (modules/gdscript/gdscript_analyzer.cpp:5652-5681;
-// spec §4.5); the init function still writes them all.
-TEST_CASE("a constant initializer is the member's initial value") {
-	const bytecode::Module module = module_of(R"(extends Node
+TEST_CASE("member initial values and function code survive serialization") {
+	const bytecode::Module module = module_of(R"(class_name A
+extends Node
 var offset := Vector2(400.0, 0.0)
 var tint := Color("000000b0")
 var up: Vector3 = Vector3.UP
@@ -63,6 +53,12 @@ var points: Array[Vector2] = [Vector2(1, 2), Vector2.ZERO]
 var nodes: Array[Node] = []
 var plain: Array = [1, "x"]
 var mixed: Array[float] = [1, randf()]
+var s := "x"
+
+func f(a: int) -> String:
+	if a > 1:
+		return s
+	return "y"
 )");
 	auto initial = [&](const char *p_name) { return member_named(module, p_name).has_initial; };
 	CHECK(initial("offset"));
@@ -83,6 +79,9 @@ var mixed: Array[float] = [1, randf()]
 	bytecode::Module copy;
 	std::string error;
 	REQUIRE(bytecode::deserialize(data.data(), data.size(), copy, error));
+	CHECK(copy.global_name == "A");
+	CHECK(copy.source_hash == module.source_hash);
+	CHECK(bytecode::disassemble(copy, function_named(copy, "f")) == bytecode::disassemble(module, function_named(module, "f")));
 	CHECK(bytecode::serialize(copy) == data);
 }
 
@@ -135,18 +134,6 @@ TEST_CASE("a named constant's entry changes with its computation, not with a bod
 	const char *before = "extends Node\nconst V := Vector2(1, 2)\n";
 	CHECK(entry(before) != entry("extends Node\nconst V := Vector2(1, 3)\n"));
 	CHECK(entry(before) == entry("extends Node\nconst V := Vector2(1, 2)\n\nfunc f() -> Vector2:\n\treturn Vector2(5, 6) * 2.0\n"));
-}
-
-TEST_CASE("serialization round-trips") {
-	const bytecode::Module module = module_of("class_name A\nextends Node\nvar s := \"x\"\n\nfunc f(a: int) -> String:\n\tif a > 1:\n\t\treturn s\n\treturn \"y\"\n");
-	const std::vector<uint8_t> data = bytecode::serialize(module);
-	bytecode::Module copy;
-	std::string error;
-	REQUIRE(bytecode::deserialize(data.data(), data.size(), copy, error));
-	CHECK(copy.global_name == "A");
-	CHECK(copy.source_hash == module.source_hash);
-	CHECK(listing(copy, "f") == listing(module, "f"));
-	CHECK(bytecode::serialize(copy) == data);
 }
 
 TEST_CASE("corrupt data is rejected") {

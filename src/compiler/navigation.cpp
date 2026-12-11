@@ -39,11 +39,10 @@ void declare(Lookup &r_found, const std::string &p_qualifiers, const std::string
 	r_found.declaration = p_qualifiers + DECLARED_BY[int(r_found.kind)] + " " + r_found.class_name + (named.empty() ? "" : "." + named);
 }
 
-// The parameters a signal passes, with their types (spec §4.7).
-std::string signal_signature(const std::string &p_name, const std::vector<std::string> &p_names, const std::vector<Type> &p_types) {
+std::string signal_signature(const std::string &p_name, const Type &p_signal) {
 	std::vector<std::string> params;
-	for (size_t i = 0; i < p_names.size(); i++) {
-		params.push_back(p_names[i] + ": " + p_types[i].to_string());
+	for (size_t i = 0; i < p_signal.args.size(); i++) {
+		params.push_back(p_signal.names[i] + ": " + p_signal.args[i].to_string());
 	}
 	return signature(p_name, params, false, -1, std::string());
 }
@@ -83,11 +82,7 @@ std::optional<Lookup> engine_lookup(const EngineApi &p_engine, const DeclId &p_t
 		found.kind = Kind::Constant;
 	} else if (const std::optional<EngineMethod> signal = p_engine.find_signal(owner, name)) {
 		found.kind = Kind::Signal;
-		std::vector<std::string> names;
-		for (const EngineParam &param : signal->params) {
-			names.push_back(param.name);
-		}
-		written = signal_signature(name, names, signal_type(*signal).args);
+		written = signal_signature(name, signal_type(*signal));
 	} else if (const std::optional<EngineProperty> property = p_engine.find_property(owner, name)) {
 		found.kind = Kind::Property;
 		Type value = property->type;
@@ -452,12 +447,12 @@ std::string doc_class_name(const DocName &p_doc_name, const std::string &p_path)
 
 namespace {
 
-// A class or a member of this language or another, as lookup() shows it.
-// `p_result` is the script at `p_path` compiled from `p_source`.
-// A member of a checked class as hover shows it after the class: a
-// function's or a signal's signature as completion's call hint writes it, a
-// variable's or a constant's name and type; "" for another, as a value of an
-// enum. `r_qualifiers` gets a function's.
+template <typename T>
+std::string written_type(const std::vector<T> &p_decls, const std::string &p_name) {
+	const T *decl = find_named(p_decls, p_name);
+	return decl ? p_name + ": " + decl->type.to_string() : std::string();
+}
+
 std::string written(const ClassDecl &p_class, const std::string &p_member, std::string &r_qualifiers) {
 	const size_t dot = p_member.find('.');
 	const std::string outer = dot == std::string::npos ? std::string() : p_member.substr(0, dot);
@@ -468,40 +463,22 @@ std::string written(const ClassDecl &p_class, const std::string &p_member, std::
 			called = function.name == p_name ? &function : called;
 		}
 	};
-	const auto typed = [&](const auto &p_decls) {
-		for (const auto &decl : p_decls) {
-			if (decl.name == name) {
-				return name + ": " + decl.type.to_string();
-			}
-		}
-		return std::string();
-	};
 	const auto signal = [&](const std::vector<SignalDecl> &p_signals) {
-		for (const SignalDecl &decl : p_signals) {
-			if (decl.name == name) {
-				std::vector<std::string> names;
-				std::vector<Type> types;
-				for (const ParamDecl &param : decl.params) {
-					names.push_back(param.name);
-					types.push_back(param.type);
-				}
-				return signal_signature(name, names, types);
-			}
-		}
-		return std::string();
+		const SignalDecl *decl = find_named(p_signals, name);
+		return decl ? signal_signature(name, signal_of(*decl)) : std::string();
 	};
 	std::string text;
 	if (outer.empty()) {
 		find(p_class.functions, name);
-		text = typed(p_class.members) + typed(p_class.static_vars) + typed(p_class.constants) + signal(p_class.signals);
+		text = written_type(p_class.members, name) + written_type(p_class.static_vars, name) + written_type(p_class.constants, name) + signal(p_class.signals);
 	} else if (const StructDecl *decl = p_class.find_struct(outer)) {
 		find(decl->methods, p_member);
-		text = typed(decl->fields);
+		text = written_type(decl->fields, name);
 	}
 	for (const InterfaceDecl &decl : p_class.interfaces) {
 		if (decl.name == outer) {
 			find(decl.methods, name);
-			text = typed(decl.properties) + signal(decl.signals);
+			text = written_type(decl.properties, name) + signal(decl.signals);
 		}
 	}
 	if (!called) {

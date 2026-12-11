@@ -1353,19 +1353,9 @@ Type Checker::method_value(Expr &r_expr, const FuncDecl &p_method, const std::st
 	return function_type(p_method);
 }
 
-// The methods an interface declares (spec §3.9).
 const InterfaceDecl *Checker::interface_decl(const Type &p_interface) const {
 	const ClassDecl *decl = script_decl(p_interface.script);
-	if (!decl) {
-		return nullptr;
-	}
-	const std::string name = p_interface.interface_name();
-	for (const InterfaceDecl &interface : decl->interfaces) {
-		if (interface.name == name) {
-			return &interface;
-		}
-	}
-	return nullptr;
+	return decl ? find_named(decl->interfaces, p_interface.interface_name()) : nullptr;
 }
 
 // The interfaces from `p_roots` up through those they extend, each once

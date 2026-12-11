@@ -81,18 +81,6 @@ TEST_CASE("a digit the base lacks, a letter after a number, or a second decimal 
 	CHECK(tokens[0].int_value == 5);
 }
 
-TEST_CASE("an integer literal beyond int64 is an error") {
-	std::vector<Diagnostic> errors;
-	tokenize("9223372036854775809", errors);
-	CHECK(errors.size() == 1);
-	// The magnitude of the smallest int is kept for a unary minus.
-	errors.clear();
-	const auto file = tokenize("9223372036854775808", errors);
-	const std::vector<Token> &tokens = file->tokens;
-	CHECK(errors.empty());
-	CHECK(tokens[0].int_overflows);
-}
-
 TEST_CASE("triple-quoted strings span lines") {
 	std::vector<Diagnostic> errors;
 	const auto file = tokenize("\"\"\"a\n\"b\"\n\"\"\" '''c'''", errors);

@@ -26,19 +26,10 @@ namespace {
 const char *const LACKS = "GDScript has no ";
 const char *const NOT_YET = "This is not converted back yet: ";
 
-bool opens(TokenKind p_kind) {
-	return p_kind == TokenKind::ParenOpen || p_kind == TokenKind::BracketOpen || p_kind == TokenKind::BraceOpen;
-}
-
-bool closes(TokenKind p_kind) {
-	return p_kind == TokenKind::ParenClose || p_kind == TokenKind::BracketClose || p_kind == TokenKind::BraceClose;
-}
-
-// The bracket that closes the one at `p_open`.
 uint32_t closing(const std::vector<Token> &p_tokens, uint32_t p_open) {
 	int depth = 0;
 	for (uint32_t i = p_open; i < p_tokens.size(); i++) {
-		depth += opens(p_tokens[i].kind) ? 1 : (closes(p_tokens[i].kind) ? -1 : 0);
+		depth += bracket_delta(p_tokens[i].kind);
 		if (depth == 0) {
 			return i;
 		}
@@ -69,7 +60,7 @@ bool atomic(const std::vector<Token> &p_tokens, const Expr &p_expr) {
 // A typed container of typed containers, whose elements GDScript reads as
 // untyped containers, since it writes only the outer type (spec §10.1).
 bool nested(const Type &p_type) {
-	return is_typed_container(p_type) && !p_type.args.empty() && is_typed_container(p_type.args.back());
+	return is_typed_container(p_type) && is_typed_container(p_type.args.back());
 }
 
 // What GDScript lacks of a type (spec §13.4), or "".
@@ -1424,8 +1415,8 @@ std::vector<Access> class_accesses(const std::string &p_file, const ClassDecl &p
 		}
 		const std::string &member = tokens[i + 2].text;
 		const bool is_static = !autoload && r_classes.has_static(target, member);
-		const bool type = decl->find_class(member) || std::any_of(decl->enums.begin(), decl->enums.end(), [&](const EnumDecl &p_enum) { return p_enum.name == member; });
-		const bool constant = in_constant && std::any_of(decl->constants.begin(), decl->constants.end(), [&](const ConstDecl &p_constant) { return p_constant.name == member; });
+		const bool type = decl->find_class(member) || find_named(decl->enums, member);
+		const bool constant = in_constant && find_named(decl->constants, member);
 		if (is_static || type || constant) {
 			found.push_back({ target, tokens[i].text + "." + member + (is_static ? "()" : "") });
 		}

@@ -115,6 +115,18 @@ const char *token_name(TokenKind p_kind);
 // Its text in PETRICHOR_TOKENS unquoted: an operator's spelling.
 const char *token_text(TokenKind p_kind);
 
+inline bool is_opening(TokenKind p_kind) {
+	return p_kind == TokenKind::ParenOpen || p_kind == TokenKind::BracketOpen || p_kind == TokenKind::BraceOpen;
+}
+
+inline bool is_closing(TokenKind p_kind) {
+	return p_kind == TokenKind::ParenClose || p_kind == TokenKind::BracketClose || p_kind == TokenKind::BraceClose;
+}
+
+inline int bracket_delta(TokenKind p_kind) {
+	return int(is_opening(p_kind)) - int(is_closing(p_kind));
+}
+
 // Names in a node path may be keywords, as in GDScript.
 inline bool is_node_name(TokenKind p_kind) {
 	return p_kind == TokenKind::Identifier || (p_kind >= TokenKind::Await && p_kind <= TokenKind::While);

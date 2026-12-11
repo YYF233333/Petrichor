@@ -1587,24 +1587,21 @@ void Checker::fix_async(FuncDecl &r_function) {
 	}
 	Fix async = writing({ { { keyword, keyword }, "async func" } }, FixKind::Async);
 	for (const ClassDecl *owner = r_function.name == "_init" ? nullptr : cls.base; owner;) {
-		const auto base = std::find_if(owner->all_functions.begin(), owner->all_functions.end(), [&](const FuncDecl *p_function) { return p_function->name == r_function.name; });
-		if (base == owner->all_functions.end()) {
+		const FuncDecl *base = find_named(owner->all_functions, r_function.name);
+		if (!base) {
 			break;
 		}
-		// An engine virtual method that returns a value cannot be async.
-		if ((*base)->is_override && (*base)->return_type.kind != TypeKind::Void) {
+		if (base->is_override && base->return_type.kind != TypeKind::Void) {
 			return;
 		}
-		// Its edit replaces the text from the keyword through the name, which
-		// identifies the declaration, as pub_fix() does.
-		const ClassDecl &declarer = declaring(*owner, **base, &ClassDecl::functions);
-		const Token &word = declarer.source->tokens[(*base)->name_token - 1];
-		if (!(*base)->is_async) {
+		const ClassDecl &declarer = declaring(*owner, *base, &ClassDecl::functions);
+		const Token &word = declarer.source->tokens[base->name_token - 1];
+		if (!base->is_async) {
 			if (word.kind != TokenKind::Func) {
 				return;
 			}
 			const std::string path = script_file(declarer.path);
-			const std::string text = declarer.source->text.substr(word.offset, declarer.source->tokens[(*base)->name_token].end() - word.offset);
+			const std::string text = declarer.source->text.substr(word.offset, declarer.source->tokens[base->name_token].end() - word.offset);
 			async.edits.push_back({ in_this_file(path) ? std::string() : path, { word.offset, word.offset + uint32_t(text.size()), text, "async " + text } });
 		}
 		owner = declarer.base;
