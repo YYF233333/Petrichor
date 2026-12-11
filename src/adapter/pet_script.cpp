@@ -834,7 +834,7 @@ Error PetScript::_reload(bool p_keep_state) {
 	const String new_source = FileAccess::get_file_as_string(path);
 	String error;
 	Ref<PetScript> base;
-	const ClassHandle loaded = load_compiled(cache_path(path), path, &new_source, error, &base);
+	const ClassHandle loaded = load_compiled(cache_path(path), path, &new_source, error, base);
 	if (!loaded) {
 		ERR_PRINT(vformat("%s %s", path, error));
 		return ERR_FILE_CORRUPT;

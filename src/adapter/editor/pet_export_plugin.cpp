@@ -2,7 +2,7 @@
 
 #include "adapter/editor/scene_index.h"
 #include "adapter/editor/script_compiler.h"
-#include "bytecode/module.h"
+#include "adapter/pet_compiled.h"
 #include "compiler/analysis.h"
 #include "runtime/text.h"
 
@@ -12,7 +12,6 @@
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/gd_extension_manager.hpp>
 
-#include <cstring>
 #include <string>
 #include <vector>
 
@@ -153,13 +152,7 @@ void PetExportPlugin::_export_file(const String &p_path, const String &p_type, c
 		get_export_platform()->add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, "Petrichor", vformat("%s has errors and is left out of the export.", p_path));
 		return;
 	}
-	const std::vector<uint8_t> data = bytecode::serialize(image->module);
-	PackedByteArray bytes;
-	bytes.resize(int64_t(data.size()));
-	std::memcpy(bytes.ptrw(), data.data(), data.size());
-	// With remapping, the engine leaves out the source and loads the bytecode
-	// when the game asks for the `.pet` path.
-	add_file(p_path.get_basename() + ".petc", bytes, true);
+	add_file(p_path.get_basename() + ".petc", compiled_bytes(image->module), true);
 }
 
 } // namespace petrichor

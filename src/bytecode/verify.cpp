@@ -16,18 +16,10 @@ constexpr uint32_t MAX_STORAGE = 1u << 20;
 // Variant::OP_MAX.
 constexpr uint8_t OPERATOR_COUNT = 25;
 
-bool is_type(uint32_t p_word) {
-	return p_word < uint32_t(ValueType::Count) && p_word != uint32_t(ValueType::Void);
-}
-
-// Values the engine reads and writes in their own layout: everything except
-// Object, which a slot holds in a Variant, Variant itself and Task, which is
-// the runtime's.
 bool is_native(ValueType p_type) {
-	return p_type != ValueType::Void && p_type != ValueType::Object && p_type != ValueType::Variant && p_type < ValueType::Variant;
+	return p_type > ValueType::Void && p_type < ValueType::Variant && p_type != ValueType::Object;
 }
 
-// What a typed array can hold.
 bool is_element(ValueType p_type) {
 	return p_type == ValueType::Object || p_type == ValueType::Task || is_native(p_type);
 }
@@ -35,18 +27,12 @@ bool is_element(ValueType p_type) {
 // The element that SET_INDEX writes, besides a container's: a packed array's,
 // or a part of a value of a fixed size; Void for other values.
 ValueType written_element(ValueType p_type) {
-	return packed_element(p_type) != ValueType::Void ? packed_element(p_type) : fixed_element(p_type);
+	const ValueType packed = packed_element(p_type);
+	return packed != ValueType::Void ? packed : fixed_element(p_type);
 }
 
-// What SET_INDEX writes to.
 bool is_indexable(ValueType p_type) {
 	return p_type == ValueType::Array || p_type == ValueType::Dictionary || written_element(p_type) != ValueType::Void;
-}
-
-// The elements that GET_INDEX reads, besides a container's: those SET_INDEX
-// writes, or a String's characters, each a String; Void for other values.
-ValueType read_element(ValueType p_type) {
-	return p_type == ValueType::String ? ValueType::String : written_element(p_type);
 }
 
 // Laid out as Result[T, E] is: two variants of one field each.
@@ -82,8 +68,7 @@ class Verifier {
 	ValueType storage(uint32_t p_type) const { return storage_of(module.types, p_type); }
 	bool is_option(uint32_t p_type) const { return p_type < module.types.size() && module.types[p_type].kind == TypeKind::Option; }
 	bool is_struct(uint32_t p_type) const { return has_fields(module.types, p_type); }
-	// A type of the table that values have.
-	bool has_values(uint32_t p_type) const { return is_option(p_type) || is_struct(p_type) || (p_type < module.types.size() && is_type(uint32_t(storage(p_type)))); }
+	bool has_values(uint32_t p_type) const { return is_option(p_type) || is_struct(p_type) || storage(p_type) != ValueType::Void; }
 	// No value: the result of a function that gives none.
 	bool is_void(uint32_t p_type) const { return p_type >= module.types.size() || (module.types[p_type].kind == TypeKind::Value && module.types[p_type].value == ValueType::Void); }
 	bool same_layout(uint32_t p_a, uint32_t p_b) const { return layout_key(module.types, p_a) == layout_key(module.types, p_b); }
@@ -417,14 +402,13 @@ class Verifier {
 		return slot(p_index, storage(p_base) == ValueType::Dictionary ? ValueType::Variant : ValueType::Int);
 	}
 
-	// What GET_INDEX and ITERATE read into: from a packed array or a String,
-	// its element in the element's own layout, which the engine's getter writes there.
 	bool element_operand(uint32_t p_base, uint32_t p_type, uint32_t p_dst) {
-		const ValueType packed = read_element(storage(p_base));
+		const ValueType base = storage(p_base);
+		const ValueType element = base == ValueType::String ? base : written_element(base);
 		if (!type_operand(p_type) || !slot_like(p_dst, p_type)) {
 			return false;
 		}
-		return packed == ValueType::Void || storage(p_type) == packed || fail("an element read as another type");
+		return element == ValueType::Void || storage(p_type) == element || fail("an element read as another type");
 	}
 
 	bool target(uint32_t p_pc) {

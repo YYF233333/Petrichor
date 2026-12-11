@@ -591,18 +591,20 @@ def prepare_project(work):
             sys.exit(f"{libraries} is missing. Build it with: scons api_version={ENGINE}" + (" precision=double custom_api_file=<the engine's extension_api.json>" if DOUBLE else ""))
     PROJECT = work / "project"
     copy_with_libraries(HERE / "project", PROJECT, libraries, shutil.ignore_patterns(".godot"))
+    config = work / "config"
+    if sys.platform == "win32":
+        cache = work / "cache"
+        config.mkdir()
+        cache.mkdir()
+        os.environ.update(APPDATA=str(config), LOCALAPPDATA=str(cache))
     if libraries.parent == HERE / "project":
         return
-    # Before 4.6 the editor takes its language from its settings, not from
-    # --language (editor/settings/editor_settings.cpp:431, 1324-1332;
-    # 4.5.2-stable), so the runs, which read English texts, take settings of
-    # their own.
     if older(ENGINE, "4.6"):
-        config = work / "config"
         settings = config / ("Godot" if sys.platform == "win32" else "godot") / f"editor_settings-{ENGINE}.tres"
         settings.parent.mkdir(parents=True)
         settings.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\ninterface/editor/editor_language = "en"\n', encoding="utf-8")
-        os.environ["APPDATA" if sys.platform == "win32" else "XDG_CONFIG_HOME"] = str(config)
+        if sys.platform != "win32":
+            os.environ["XDG_CONFIG_HOME"] = str(config)
     (PROJECT / "petrichor.gdextension").write_text(extension_for(ENGINE), encoding="utf-8")
     for_engine(PROJECT)
 
@@ -867,6 +869,14 @@ def expected_errors(output, prefix):
 
 
 def main():
+    temp_root = ROOT / "build" if sys.platform == "win32" else None
+    if temp_root is not None:
+        temp_root.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="petrichor-tests-", dir=temp_root) as work:
+        run_groups(Path(work))
+
+
+def run_groups(work):
     # The engine prints characters that a console of a Windows code page lacks.
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
@@ -898,8 +908,7 @@ def main():
     DOUBLE = "double" in version
     dotnet = "mono" in version
     HOST_FEATURES = HOST_FEATURES | {"double" if DOUBLE else "single"}
-    work = tempfile.TemporaryDirectory(prefix="petrichor-tests-")
-    prepare_project(Path(work.name))
+    prepare_project(work)
     editor_library = PROJECT / host_library("editor")
     if not editor_library.is_file():
         sys.exit(f"{editor_library} is missing. Build it with: scons")
@@ -1386,7 +1395,7 @@ def hold(project, editor, name, printed, content=""):
 def run_lsp_group(godot):
     """The language server (architecture §2.4) in a headless editor on a copy
     of tests/engine/lsp, at a path with a space and CJK."""
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=PROJECT.parent) as tmp:
         project = Path(tmp).resolve() / "lsp 项目"
         shutil.copytree(LSP, project)
         # With CRLF, as a Windows checkout may write it; its tab in Godot has
@@ -1765,7 +1774,11 @@ def short_path(path):
         return path
     buffer = ctypes.create_unicode_buffer(32768)
     size = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
-    return Path(buffer.value) if 0 < size < len(buffer) else path
+    if not size:
+        raise ctypes.WinError()
+    if size >= len(buffer):
+        raise OSError(f"GetShortPathNameW needs {size} characters for {path}")
+    return Path(buffer.value)
 
 
 def outside_uris(project, uri):
@@ -1873,10 +1886,8 @@ def check_lsp(project, info, editor):
         f"{both}\n{published}\n{changed}",
     )
 
-    # The project's path in Windows' 8.3 names, which a client may have as
-    # well as the long ones that the editor has.
     short = short_path(project)
-    if "~" not in str(short):
+    if short == project:
         say("lsp: skipped the 8.3 names of the project's path, as the volume makes none")
     else:
         short_enemy = file_uri(short / "enemy.pet")

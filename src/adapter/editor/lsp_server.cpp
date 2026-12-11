@@ -536,6 +536,11 @@ LspServer::~LspServer() {
 		walker.join();
 	}
 	for (Session &each : sessions) {
+		if (!each.disk) {
+			for (const auto &[path, _] : each.documents) {
+				drop_client_script(path, &each);
+			}
+		}
 		each.connection.peer->disconnect_from_host();
 	}
 	server->stop();
@@ -1241,12 +1246,8 @@ void LspServer::in_view(const std::function<void()> &p_do) {
 			own.scripts[path] = document.text;
 		}
 	}
-	view = own.scripts.empty() ? &under : &own;
-	{
-		const compiler::Analysis::View viewing(analysis(), *view, session->disk);
-		p_do();
-	}
-	view = nullptr;
+	const compiler::Analysis::View viewing(analysis(), own.scripts.empty() ? under : static_cast<const compiler::ProjectApi &>(own), session->disk);
+	p_do();
 }
 
 // The diagnostics that the script editor shows for the session's text: the
@@ -1359,7 +1360,7 @@ Dictionary LspServer::edit_of(const std::map<std::string, std::vector<compiler::
 	r_held = Held::of(files, own, !session->disk);
 	Array changes;
 	for (const auto &[file, in_file] : p_edits) {
-		const std::string text = view->script_source(file).value_or(std::string());
+		const std::string text = analysis().project_api().script_source(file).value_or(std::string());
 		const auto open = session->documents.find(file);
 		std::vector<compiler::CheckedEdit> ordered = in_file;
 		std::stable_sort(ordered.begin(), ordered.end(), [](const compiler::CheckedEdit &p_a, const compiler::CheckedEdit &p_b) { return p_a.begin < p_b.begin; });
@@ -1405,7 +1406,7 @@ Dictionary LspServer::edit_of(const std::map<std::string, std::vector<compiler::
 // (scene/gui/code_edit.cpp:2614-2618, 3916-3927). Typed right after "(", the
 // list is empty unless it is forced, as in the editor (:3832-3835).
 Variant LspServer::on_completion(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	if (!at) {
 		return Variant();
 	}
@@ -1456,7 +1457,7 @@ Variant LspServer::on_completion(const Dictionary &p_params) {
 // The editor's call hint, one signature for each of its lines, the
 // parameter it marks as the active one.
 Variant LspServer::on_signature_help(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	if (!at) {
 		return Variant();
 	}
@@ -1649,7 +1650,7 @@ static String marked_documentation(const String &p_bbcode) {
 // What the editor's lookup gives, as Markdown: the declaration, as far as it
 // is known, then its documentation.
 Variant LspServer::on_hover(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	const std::optional<compiler::Lookup> found = at ? lookup_name(to_godot(at->path), at->text, at->offset) : std::nullopt;
 	if (!found) {
 		return Variant();
@@ -1680,13 +1681,14 @@ Variant LspServer::on_hover(const Dictionary &p_params) {
 // engine's. A node path leads to the node's header in each text scene that
 // places the script.
 Variant LspServer::on_definition(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const compiler::ProjectApi &view = analysis().project_api();
+	const std::optional<Place> at = place_of(view, p_params, true);
 	if (!at) {
 		return Variant();
 	}
 	const std::optional<compiler::Lookup> found = lookup_name(to_godot(at->path), at->text, at->offset);
 	if (found && !found->path.empty()) {
-		return location(found->path, view->script_source(found->path).value_or(std::string()), found->begin, found->end);
+		return location(found->path, view.script_source(found->path).value_or(std::string()), found->begin, found->end);
 	}
 	std::vector<compiler::DeclId> nodes;
 	{
@@ -1699,7 +1701,7 @@ Variant LspServer::on_definition(const Dictionary &p_params) {
 	}
 	Array headers;
 	for (const compiler::DeclId &node : nodes) {
-		const std::optional<std::string> text = is_text(node.scope) ? view->script_source(node.scope) : std::nullopt;
+		const std::optional<std::string> text = is_text(node.scope) ? view.script_source(node.scope) : std::nullopt;
 		const std::optional<uint32_t> header = text ? compiler::node_header(*text, node.name) : std::nullopt;
 		if (header) {
 			headers.push_back(location(node.scope, *text, *header, *header));
@@ -1709,10 +1711,11 @@ Variant LspServer::on_definition(const Dictionary &p_params) {
 }
 
 Variant LspServer::on_type_definition(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const compiler::ProjectApi &view = analysis().project_api();
+	const std::optional<Place> at = place_of(view, p_params, true);
 	Array found;
 	for (const compiler::Lookup &each : at ? type_definition(at->path, at->text, at->offset) : std::vector<compiler::Lookup>()) {
-		found.push_back(location(each.path, view->script_source(each.path).value_or(std::string()), each.begin, each.end));
+		found.push_back(location(each.path, view.script_source(each.path).value_or(std::string()), each.begin, each.end));
 	}
 	return found;
 }
@@ -1722,7 +1725,8 @@ Variant LspServer::on_type_definition(const Dictionary &p_params) {
 // in its text, as compiler::rename() finds it; the line it would refuse at;
 // or the file's start, of a binary one.
 Variant LspServer::on_references(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const compiler::ProjectApi &view = analysis().project_api();
+	const std::optional<Place> at = place_of(view, p_params, true);
 	const std::optional<std::vector<compiler::Occurrence>> found = at ? find_references(at->path, at->offset) : std::nullopt;
 	if (!found) {
 		return Variant();
@@ -1740,7 +1744,7 @@ Variant LspServer::on_references(const Dictionary &p_params) {
 	const auto text_of = [&](const std::string &p_file) -> const std::string & {
 		auto known = texts.find(p_file);
 		if (known == texts.end()) {
-			known = texts.emplace(p_file, is_text(p_file) ? view->script_source(p_file).value_or(std::string()) : std::string()).first;
+			known = texts.emplace(p_file, is_text(p_file) ? view.script_source(p_file).value_or(std::string()) : std::string()).first;
 		}
 		return known->second;
 	};
@@ -1779,7 +1783,7 @@ Variant LspServer::on_references(const Dictionary &p_params) {
 }
 
 Variant LspServer::on_document_symbol(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, false);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, false);
 	if (!at) {
 		return Variant();
 	}
@@ -1819,7 +1823,7 @@ Variant LspServer::on_document_symbol(const Dictionary &p_params) {
 // from its own references; each one of a node path, which refers to the node
 // in each scene, once.
 Variant LspServer::on_highlight(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	if (!at) {
 		return Variant();
 	}
@@ -1848,7 +1852,7 @@ Variant LspServer::on_highlight(const Dictionary &p_params) {
 
 // As the editor's Format, which fails with the reason on a syntax error.
 Variant LspServer::on_formatting(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, false);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, false);
 	if (!at) {
 		return Variant();
 	}
@@ -1877,7 +1881,7 @@ Variant LspServer::on_formatting(const Dictionary &p_params) {
 
 // The quick fixes on the lines of the range (quick_fixes()).
 Variant LspServer::on_code_action(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, false);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, false);
 	const Dictionary span = dictionary(p_params.get("range", Variant()));
 	const std::optional<compiler::Utf16Position> start = position(span.get("start", Variant()));
 	const std::optional<compiler::Utf16Position> end = position(span.get("end", Variant()));
@@ -2009,7 +2013,7 @@ Variant LspServer::on_resolve_action(const Dictionary &p_params) {
 // The name, where the editor asks for a new one (PetEditorPlugin::ask_name());
 // otherwise why it renames nothing there.
 Variant LspServer::on_prepare_rename(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	if (!at) {
 		return Variant();
 	}
@@ -2029,7 +2033,7 @@ Variant LspServer::on_prepare_rename(const Dictionary &p_params) {
 // candidates need confirmation, so they start unchecked. A client that cannot
 // mark them does not get them.
 Variant LspServer::on_rename(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	const Variant name = p_params.get("newName", Variant());
 	if (!at || name.get_type() != Variant::STRING) {
 		return Variant();

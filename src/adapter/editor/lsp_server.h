@@ -90,7 +90,6 @@ private:
 	uint64_t told = 0; // The workspace's revision that editor_changed() was last called at.
 	std::list<Session> sessions;
 	Session *session = nullptr; // Whose message is handled, or whose diagnostics are sent.
-	const compiler::ProjectApi *view = nullptr; // What it sees, while its request is answered.
 	godot::String failure; // Why the query being answered failed.
 	uint64_t edited = 0; // The sessions' documents, as often as they changed.
 	uint64_t seen = 0; // revision(), unchanged since `quiet_since` (ms).

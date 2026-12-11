@@ -44,8 +44,7 @@ Variant PetResourceLoader::_load(const String &p_path, const String &p_original_
 	ClassHandle image;
 	Ref<PetScript> base;
 	if (p_path.get_extension().to_lower() == "petc") {
-		// An exported game: the export plugin put the bytecode in place of the source.
-		image = load_compiled(p_path, p_original_path, nullptr, error, &base);
+		image = load_compiled(p_path, p_original_path, nullptr, error, base);
 	} else {
 		source = FileAccess::get_file_as_string(p_path);
 		const Error open_error = FileAccess::get_open_error();
@@ -57,7 +56,7 @@ Variant PetResourceLoader::_load(const String &p_path, const String &p_original_
 		// (PetScript::compile_pending()), as a scene read for what it holds
 		// loads every script on its nodes and asks them nothing.
 		if (!Engine::get_singleton()->is_editor_hint()) {
-			image = load_compiled(cache_path(p_original_path), p_original_path, &source, error, &base);
+			image = load_compiled(cache_path(p_original_path), p_original_path, &source, error, base);
 		}
 	}
 	if (!error.is_empty()) {

@@ -28,16 +28,6 @@ bool alive(ObjectID p_object) {
 	return gdextension_interface::object_get_instance_from_id(uint64_t(p_object)) != nullptr;
 }
 
-// The object's script instance and the function's index in its image.
-bool resolve(ObjectID p_owner, const StringName &p_method, ScriptedObject &r_instance, int &r_function) {
-	const GDExtensionObjectPtr object = gdextension_interface::object_get_instance_from_id(uint64_t(p_owner));
-	if (!object || !scripted_object(object, r_instance)) {
-		return false;
-	}
-	r_function = r_instance.image->find_function(p_method);
-	return r_function >= 0;
-}
-
 } // namespace
 
 void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storage, ScriptAttacher p_attacher, PlaceholderResolver p_placeholder) {
@@ -193,7 +183,12 @@ String MethodCallable::get_as_text() const {
 }
 
 bool MethodCallable::resolve(ScriptedObject &r_instance, int &r_function) const {
-	return petrichor::resolve(owner, method, r_instance, r_function);
+	const GDExtensionObjectPtr object = gdextension_interface::object_get_instance_from_id(uint64_t(owner));
+	if (!object || !scripted_object(object, r_instance)) {
+		return false;
+	}
+	r_function = r_instance.image->find_function(method);
+	return r_function >= 0;
 }
 
 bool MethodCallable::is_valid() const {

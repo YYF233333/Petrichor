@@ -2,7 +2,6 @@
 #include "adapter/pet_language.h"
 #include "adapter/pet_resource_format.h"
 #include "adapter/pet_script.h"
-#include "compiler/compiler.h"
 #include "runtime/method_callable.h"
 #include "runtime/task.h"
 #include "runtime/values.h"
@@ -11,6 +10,7 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/editor/pet_editor_plugin.h"
 #include "adapter/editor/script_compiler.h"
+#include "compiler/compiler.h"
 
 #include <godot_cpp/classes/editor_plugin_registration.hpp>
 #include <godot_cpp/classes/gd_extension_manager.hpp>
@@ -68,19 +68,25 @@ static void connect_extension_signals(bool p_connect) {
 // (tests/engine/differential.py).
 static void turn_off_optimizations() {
 #ifdef TOOLS_ENABLED
-	compiler::Optimizations &compiled = compile_optimizations;
+	bool *places = &compile_optimizations.places;
+	bool *folding = &compile_optimizations.folding;
+	bool *engine_properties = &compile_optimizations.engine_properties;
+	bool *loop_sources = &compile_optimizations.loop_sources;
 #else
-	compiler::Optimizations compiled; // Nothing is compiled here.
+	bool *places = nullptr;
+	bool *folding = nullptr;
+	bool *engine_properties = nullptr;
+	bool *loop_sources = nullptr;
 #endif
 	const std::pair<const char *, bool *> optimizations[] = {
-		{ "places", &compiled.places },
-		{ "folding", &compiled.folding },
+		{ "places", places },
+		{ "folding", folding },
 		{ "engine_calls", &fast_paths.engine_calls },
-		{ "engine_properties", &compiled.engine_properties },
+		{ "engine_properties", engine_properties },
 		{ "builtin_calls", &fast_paths.builtin_calls },
 		{ "scalar_arrays", &fast_paths.scalar_arrays },
 		{ "packed_elements", &fast_paths.packed_elements },
-		{ "loop_sources", &compiled.loop_sources },
+		{ "loop_sources", loop_sources },
 		{ "lazy_tasks", &fast_paths.lazy_tasks },
 	};
 	for (const String &name : OS::get_singleton()->get_environment("PETRICHOR_OFF").split(",", false)) {
@@ -93,7 +99,9 @@ static void turn_off_optimizations() {
 			ERR_PRINT(vformat("PETRICHOR_OFF names \"%s\", which is no optimization. They are %s.", name, names));
 			continue;
 		}
-		*found->second = false;
+		if (found->second) {
+			*found->second = false;
+		}
 	}
 }
 
