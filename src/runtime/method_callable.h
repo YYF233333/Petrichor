@@ -217,7 +217,7 @@ class LambdaCallable : public godot::CallableCustom {
 	godot::Variant kept; // Holds a RefCounted owner, or the script (held_script()).
 	// The captures, each in its parameter's layout, one after another; in the
 	// object itself when they fit, so that making a lambda allocates no more.
-	alignas(16) uint8_t inline_captures[64];
+	alignas(8) uint8_t inline_captures[64];
 	std::unique_ptr<uint64_t[]> large_captures;
 	uint8_t *captures;
 
@@ -245,5 +245,8 @@ public:
 	const InstanceContext &get_context() const { return context; }
 	const uint8_t *get_captures() const { return captures; }
 };
+
+static_assert(alignof(StructMethodCallable) <= 8);
+static_assert(alignof(LambdaCallable) <= 8);
 
 } // namespace petrichor

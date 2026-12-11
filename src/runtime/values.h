@@ -306,7 +306,7 @@ bool equal_values(const TypeImage &p_type, const uint8_t *p_a, const uint8_t *p_
 // destroyed by its type; on the C++ stack when it is small.
 class ValueBuffer {
 	const TypeImage &type;
-	alignas(16) uint8_t small[80];
+	alignas(8) uint8_t small[80];
 	std::unique_ptr<uint64_t[]> large;
 
 public:

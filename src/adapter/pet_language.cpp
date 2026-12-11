@@ -55,6 +55,7 @@ String PetLanguage::_get_extension() const {
 
 void PetLanguage::_finish() {
 	debugger::set_language(nullptr);
+	tasks::clear();
 	// Links look their classes up again, as the scripts let go of the old
 	// images they kept for them.
 	next_link_generation();

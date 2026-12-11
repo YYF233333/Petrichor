@@ -1411,9 +1411,9 @@ class Execution {
 			// object null (core/variant/variant.cpp:1094-1113; ed1daf0), still
 			// calls its own methods and properties (spec §6.6), through a view
 			// of itself, as op_call_native() takes its pointer.
-			uint8_t slot[16];
+			alignas(8) uint8_t slot[16] = {};
 			std::memcpy(slot, &context.storage->owner_id, 8);
-			std::memcpy(slot + 8, &context.owner->_owner, 8);
+			std::memcpy(slot + 8, &context.owner->_owner, sizeof(context.owner->_owner));
 			new (&r_view) ObjectView(slot);
 			return &r_view.get();
 		}

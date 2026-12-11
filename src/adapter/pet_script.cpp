@@ -25,6 +25,7 @@
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include <algorithm>
 #include <set>
 
 using namespace godot;
@@ -731,9 +732,10 @@ void PetScript::clear_values() {
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		images.swap(linked_before);
-	}
-	if (const std::shared_ptr<const ClassImage> current = get_image()) {
-		images.push_back(current);
+		const std::shared_ptr<const ClassImage> &current = image ? image : last_good;
+		if (current && std::find(images.begin(), images.end(), current) == images.end()) {
+			images.push_back(current);
+		}
 	}
 	// An inner class's script holds its file's image, which may outlive the
 	// file's script and link the inner class's.
@@ -815,7 +817,8 @@ bool PetScript::_inherits_script(const Ref<Script> &p_script) const {
 	if (other.is_null()) {
 		return false;
 	}
-	for (auto current = get_image(); current; current = current->base) {
+	const std::shared_ptr<const ClassImage> snapshot = get_image();
+	for (const ClassImage *current = snapshot.get(); current; current = current->base.get()) {
 		if (current->path == other->get_script_path()) {
 			return true;
 		}

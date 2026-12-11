@@ -217,7 +217,6 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 		ResourceLoader::get_singleton()->remove_resource_format_loader(loader);
 		loader.unref();
 
-		tasks::clear();
 		clear_box_types();
 		clear_autoloads();
 		set_instance_resolver(nullptr, nullptr, nullptr, nullptr);
