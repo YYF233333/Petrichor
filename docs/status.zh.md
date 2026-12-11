@@ -1,6 +1,6 @@
 # 状态与路线图
 
-English: [status.md](status.md)
+English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/status.md)
 
 Petrichor 处于 0.x 预览阶段（自首个公开版 0.1 起），目标是在 1.0 之前收集语言语义反馈。本页说明它现在适合什么项目，已有的版本各带来了什么，接下来的版本计划做什么。
 

@@ -1,6 +1,6 @@
 # 开发方式
 
-English: [how-it-is-built.md](how-it-is-built.md)
+English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/how-it-is-built.md)
 
 Petrichor 的大部分代码由 AI 编码代理写成，没有人逐行读过。本页说明谁做什么，正确性靠什么建立，出了缺陷谁负责，以及哪些地方还没有验证。
 

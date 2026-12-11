@@ -1,27 +1,52 @@
-import re
+"""Verify the English documentation in a frozen release snapshot."""
+
+import argparse
 import subprocess
 import sys
+from pathlib import Path
 
-SOURCE, TRANSLATION = "docs/language-spec.zh.md", "docs/language-spec.md"
-RECORD = re.compile(r"<!-- Generated from language-spec\.zh\.md, git blob ([0-9a-f]{40})\.")
+ROOT = Path(__file__).resolve().parent.parent
+PAIRS = (
+    ("README.zh.md", "README.md"),
+    ("docs/getting-started.zh.md", "docs/getting-started.md"),
+    ("docs/tour.zh.md", "docs/tour.md"),
+    ("docs/for-gdscript-users.zh.md", "docs/for-gdscript-users.md"),
+    ("docs/status.zh.md", "docs/status.md"),
+    ("docs/how-it-is-built.zh.md", "docs/how-it-is-built.md"),
+    ("docs/language-spec.zh.md", "docs/language-spec.md"),
+)
 
 
-def git(*args):
-    return subprocess.run(["git", *args], capture_output=True, check=True).stdout.decode("utf-8")
+def verify(directory, source_ref):
+    for source, translation in PAIRS:
+        output = directory / translation
+        source_path = directory / source
+        if not source_path.is_file() or not output.is_file():
+            yield f"Missing release pair: {source} and {translation} in {directory}"
+            continue
+        blob = subprocess.run(["git", "rev-parse", "--verify", f"{source_ref}:{source}"], cwd=ROOT, capture_output=True, text=True)
+        if blob.returncode:
+            yield f"Missing source {source_ref}:{source}"
+            continue
+        expected = blob.stdout.strip()
+        actual = subprocess.check_output(["git", "hash-object", f"--path={source}", str(source_path.resolve())], cwd=ROOT, text=True).strip()
+        if actual != expected:
+            yield f"{source} differs from {source_ref}:{source}"
+        marker = f"<!-- Generated from {source}, git blob {expected} -->"
+        with output.open(encoding="utf-8") as file:
+            if file.readline().rstrip("\r\n") != marker:
+                yield f"{translation}: expected first line {marker}"
 
 
 def main():
-    # From the index, which is what the commit holds.
-    record = RECORD.search(git("show", f":{TRANSLATION}"))
-    current = git("rev-parse", f":{SOURCE}").strip()
-    if not record:
-        error = f"{TRANSLATION}, the English edition generated from {SOURCE}, lacks the comment that records the blob it came from; regenerate it by tools/spec_translation.md."
-    elif record[1] != current:
-        error = f"{TRANSLATION}, the English edition generated from {SOURCE}, was made from blob {record[1][:10]}, and {SOURCE} is now {current[:10]}; regenerate it by tools/spec_translation.md and stage both."
-    else:
-        return 0
-    print(error, file=sys.stderr)
-    return 1
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source-ref", default="HEAD")
+    parser.add_argument("--directory", type=Path, default=ROOT)
+    args = parser.parse_args()
+    errors = list(verify(args.directory, args.source_ref))
+    for error in errors:
+        print(error, file=sys.stderr)
+    return bool(errors)
 
 
 if __name__ == "__main__":

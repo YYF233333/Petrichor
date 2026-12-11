@@ -74,8 +74,7 @@ const char *const USAGE =
 		"gives 1 only when it refuses or fails, and a dry run as the run would.\n"
 		"\n"
 		"The guide and the language specification of this version are in\n"
-		"addons/petrichor/docs/: getting-started.md and language-spec.md, and in\n"
-		"Chinese getting-started.zh.md and language-spec.zh.md.\n";
+		"addons/petrichor/docs/.\n";
 
 // Platform layer: text and files, processes, sockets.
 

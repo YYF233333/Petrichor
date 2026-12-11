@@ -2,7 +2,7 @@
 
 Petrichor 是面向 Godot 4 的静态类型脚本语言，沿用 GDScript 的语法。它以标准 GDExtension 交付，装进官方编辑器即可使用，导出也复用官方模板，无需自编译引擎。除规范明确列出的几处差异外，按 GDScript 习惯写出的代码要么行为一致，要么在编译期报错并给出修改建议。
 
-当前版本：**0.4.0**（0.x 预览阶段，详见[状态与路线图](#状态与路线图)） · English: [README.md](README.md)
+当前版本：**0.4.0**（0.x 预览阶段，详见[状态与路线图](#状态与路线图)） · English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/README.md)
 
 ![脚本中的节点路径对不上节点时，场景面板会在对应节点上标出错误](docs/images/scene-error.png)
 
@@ -90,7 +90,7 @@ func restart_cast(enemy: Node3D):
 
 内置编辑器支持补全、悬停类型、跳转定义、查找引用、重命名、快速修复、格式化、断点和函数体热重载。在场景面板重命名或移动节点时，脚本里的对应路径也会同步更新。除内置编辑器外，还提供 VS Code 扩展、`pet` 命令行工具和 LSP 桥接，并可与项目里的 GDScript 插件和 C# 代码直接混用。完整规则见[语言规范](docs/language-spec.zh.md)。
 
-在微基准测试中，纯计算比 GDScript 快 1.2 到 3.5 倍，引擎属性读写快约 1.6 倍。调用引擎方法、发信号和创建对象主要耗时在引擎内部，两者表现相近，项目启动时间也持平（[基准数据](docs/architecture.md#4-性能)）。
+在微基准测试中，纯计算比 GDScript 快 1.2 到 3.5 倍，引擎属性读写快约 1.6 倍。调用引擎方法、发信号和创建对象主要耗时在引擎内部，两者表现相近，项目启动时间也持平（[基准数据](https://github.com/YYF233333/Petrichor/blob/6fddfd68f736fceb4ff35ece6b3af3b4870ee351/docs/architecture.md#4-性能)）。
 
 整段程序的结果目前有快有慢。[GDNC](https://github.com/anomaleigh/gdnc) 的 46 项基准（其中 10 项取自 [Grit](https://github.com/DasDarki/grit)）先由 `pet migrate` 转换，留下的编译错误由人工处理，然后在导出的游戏里运行（2026-12-05，早于 0.4）。结果是 13 项快于 GDScript，33 项慢于 GDScript；按几何平均算，Petrichor 的耗时约为 GDScript 的 1.8 倍。带类型的数值循环，速度是 GDScript 的 2.0 到 2.5 倍。大量使用数组、字典、字符串、脚本对象和无类型值的代码更慢，最慢的一项只有 GDScript 的十分之一。0.4 已经处理了其中两个原因（packed 数组改为共享，成员访问更快），0.5 接着处理跨类的调用和类型判断。这 46 项之后还没有重测。
 
@@ -161,7 +161,7 @@ Petrichor 处于 0.x 预览阶段（自首个公开版 0.1 起），目标是在
 ### 用户文档
 
 - [上手指南](docs/getting-started.zh.md)：安装、升级、支持平台、VS Code 集成、`pet` 命令行与从源码构建
-- [语言规范](docs/language-spec.zh.md)：完整语言规则（另附[英文版](docs/language-spec.md)）
+- [语言规范](docs/language-spec.zh.md)：完整语言规则（另附[英文版](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/language-spec.md)）
 
 ### 设计与实现
 
@@ -170,7 +170,7 @@ Petrichor 处于 0.x 预览阶段（自首个公开版 0.1 起），目标是在
 - [引擎事实](docs/engine-facts.md)：所依赖的引擎行为及源码出处
 - [语料调查](https://github.com/YYF233333/petrichor-corpus)：覆盖语料 v1（20 个 Godot 4 项目）与 v2（200 个项目），附复现脚本与规则依据索引
 
-面向用户的 README 与上手指南维护中英双语。语言规范的英文版由中文版生成，两版有出入时以中文版为准。其余设计与实现文档以中文维护。
+开发期间以中文文档为准。英文指南和规范在发版冻结时生成。
 
 ## 许可证
 

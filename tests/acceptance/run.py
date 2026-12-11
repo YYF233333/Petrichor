@@ -5,7 +5,7 @@ step 10), or exported and run on other platforms (§6.3).
 Usage:
     python tests/acceptance/run.py <godot editor binary> <export templates directory> <addon zip> [<demo zip>]
     python tests/acceptance/run.py <godot editor binary> <export templates directory> <addon zip> --target <preset> [--target <preset>...]
-    python tests/acceptance/run.py <godot editor binary> <export templates directory> <addon zip> --tour
+    python tests/acceptance/run.py <godot editor binary> [<export templates directory>] <addon zip> --tour [--release]
 
 The editor and the export templates are the official ones of a Godot version
 that the addon is for, and for the demo, of the engine of its build. The
@@ -23,8 +23,8 @@ Chromium (the Python package playwright), an Android one on the device that
 adb reaches, signed with a key made for the run (keytool), and an iOS one is
 built for the simulator with xcodebuild.
 
---tour checks instead that the scripts of the language tour (docs/tour.md and
-its Chinese version) compile as the tour says. It reads no templates.
+--tour checks the Chinese tour and any English edition present. --release
+requires both editions. The tour uses no export templates.
 """
 
 import argparse
@@ -46,7 +46,7 @@ sys.path.insert(0, str(HERE.parent / "engine"))
 import run as engine  # noqa: E402
 
 LINE = "acceptance: the squares of 1 to 10 add up to 385"
-TOUR = [HERE.parent.parent / "docs" / name for name in ("tour.md", "tour.zh.md")]
+DOCS = HERE.parent.parent / "docs"
 # The line before the script of the tour that tour/main.tscn carries.
 ON_SCENE = "<!-- On the scene of tests/acceptance/tour. -->\n"
 # The game's, as the Android preset names it.
@@ -134,12 +134,19 @@ def pet_check(godot, project):
     return ran.returncode, ran.stdout.decode("utf-8", "replace") + ran.stderr.decode("utf-8", "replace")
 
 
-def check_tour(godot, addon, tmp):
+def check_tour(godot, addon, tmp, release):
     """Each script of a tour is a file of one project. A script followed by a
     ```text block gives the error of that block first, where the tour calls
     every script main.pet, and any other script gives no error. The script
     after ON_SCENE is on the project's scene."""
-    for doc in TOUR:
+    tours = [DOCS / "tour.zh.md"]
+    english = DOCS / "tour.md"
+    if release or english.exists():
+        tours.append(english)
+    for doc in tours:
+        if not doc.is_file():
+            sys.exit(f"Missing tour: {doc}")
+    for doc in tours:
         project = tmp / doc.stem
         shutil.copytree(HERE / "tour", project)
         unzip_addon(addon, project)
@@ -358,15 +365,20 @@ def build_ios(name, kind, exported):
 def main():
     parser = argparse.ArgumentParser(usage=__doc__)
     parser.add_argument("godot")
-    parser.add_argument("templates")
+    parser.add_argument("templates", nargs="?")
     parser.add_argument("addon")
     parser.add_argument("demo", nargs="?")
     parser.add_argument("--target", action="append", default=[], choices=TARGETS)
     parser.add_argument("--tour", action="store_true")
+    parser.add_argument("--release", action="store_true", help="require both editions of --tour")
     args = parser.parse_args()
+    if args.release and not args.tour:
+        parser.error("--release requires --tour")
+    if not args.tour and args.templates is None:
+        parser.error("the export templates directory is required")
     with tempfile.TemporaryDirectory() as tmp:
         if args.tour:
-            check_tour(args.godot, args.addon, Path(tmp))
+            check_tour(args.godot, args.addon, Path(tmp), args.release)
         elif args.target:
             check_targets(args.godot, args.templates, args.addon, Path(tmp), args.target)
         else:

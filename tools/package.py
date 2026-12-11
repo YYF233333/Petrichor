@@ -1,7 +1,7 @@
 """Writes the packages of a release (architecture §5 step 10, §6.3).
 
 Usage:
-    python tools/package.py <libraries> <version> <output directory> [--allow-missing] [--godot <editor>]
+    python tools/package.py <libraries> <version> <output directory> [--allow-missing] [--release] [--godot <editor>]
 
 <version> is the one in the file VERSION, which alone holds it: the build
 puts it in `pet --version`, and CI packages with it, the VS Code extension
@@ -38,6 +38,8 @@ import time
 import zipfile
 from pathlib import Path
 
+import check_spec_translation
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tests" / "engine"))
 import run as engine_tests  # noqa: E402
@@ -71,7 +73,7 @@ def builds(libraries):
     return found
 
 
-def addon_files(found, version, allow_missing):
+def addon_files(found, version, allow_missing, release=False):
     """The plugin's files of the build for `version` by their paths in a
     project."""
     # pet's wrappers pick its build for the system (architecture §6.5).
@@ -107,9 +109,10 @@ def addon_files(found, version, allow_missing):
     # Links to the repository's other files name this commit: on main between
     # releases, VERSION and its tag are those of the release before.
     commit = git("rev-parse", "HEAD").decode().strip()
-    for name in DOCS:
+    docs = DOCS if release else [name for name in DOCS if name.endswith(".zh.md") and (ROOT / "docs" / name).is_file()]
+    for name in docs:
         text = (ROOT / "docs" / name).read_bytes().decode()
-        text = re.sub(r"\]\((?![a-z]+:|#)([^)#]+)", lambda link: link[0] if link[1] in DOCS else f"](https://github.com/YYF233333/Petrichor/blob/{commit}/{posixpath.normpath('docs/' + link[1])}", text)
+        text = re.sub(r"\]\((?![a-z]+:|#)([^)#]+)", lambda link: link[0] if link[1] in docs else f"](https://github.com/YYF233333/Petrichor/blob/{commit}/{posixpath.normpath('docs/' + link[1])}", text)
         files[f"{ADDON}/docs/{name}"] = text.encode()
     # Keeps the folder out of the editor's scan and of exports, include
     # filters too (editor/file_system/editor_file_system.cpp:1183-1185, 3502-3505,
@@ -141,7 +144,10 @@ def demo_files(addon, top, godot):
         f"It is https://github.com/KenneyNL/Starter-Kit-FPS at commit {kit}, under the licence in LICENSE.md.\n"
         "addons/petrichor/ holds Petrichor, with its licences, and in docs/ its guide and language specification.\n"
     ).encode()
-    files["PETRICHOR.md"] = (ROOT / "tools" / "demo_trying.md").read_bytes()
+    guide = (ROOT / "tools" / "demo_trying.md").read_text(encoding="utf-8")
+    if f"{ADDON}/docs/getting-started.md" not in addon:
+        guide = guide.replace("getting-started.md#macos-quarantine", "getting-started.zh.md#macos-解除隔离")
+    files["PETRICHOR.md"] = guide.encode()
     return {f"{top}/{name}": data for name, data in files.items()}
 
 
@@ -183,14 +189,19 @@ def main():
     parser.add_argument("output")
     parser.add_argument("--allow-missing", action="store_true")
     parser.add_argument("--godot")
+    parser.add_argument("--release", action="store_true", help="validate all release translations and include the English guide and spec")
     args = parser.parse_args()
+    if args.release:
+        errors = list(check_spec_translation.verify(ROOT, "HEAD"))
+        if errors:
+            sys.exit("\n".join(errors))
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     found = builds(args.libraries)
     if engine_tests.DEFAULT_ENGINE not in found:
         sys.exit(f"{args.libraries} lacks the build for Godot {engine_tests.DEFAULT_ENGINE}, whose addon the demo has.")
     for version in sorted(found, key=lambda v: tuple(map(int, v.split(".")))):
-        addon = addon_files(found[version], version, args.allow_missing)
+        addon = addon_files(found[version], version, args.allow_missing, args.release)
         write_zip(output / f"petrichor-{args.version}-godot-{version}-addon.zip", addon)
         if version == engine_tests.DEFAULT_ENGINE:
             write_zip(output / f"petrichor-{args.version}-demo.zip", demo_files(addon, f"petrichor-{args.version}-demo", args.godot))

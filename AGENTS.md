@@ -18,11 +18,11 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 ## Documentation
 
 - Each document holds one kind of content:
-  - `docs/getting-started.md` / `docs/getting-started.zh.md`: user-facing setup, editor, CLI and workflow guide;
-  - `docs/tour.md` / `docs/tour.zh.md`: the language feature by feature for people who write GDScript, every script compiled with `pet check`;
-  - `docs/for-gdscript-users.md` / `docs/for-gdscript-users.zh.md`: why a separate language, what changes for GDScript code, migrating and going back;
-  - `docs/status.md` / `docs/status.zh.md`: what the current release is fit for, the releases so far and the planned ones;
-  - `docs/how-it-is-built.md` / `docs/how-it-is-built.zh.md`: who does what, what correctness rests on, who answers for defects and what is not yet verified;
+  - `docs/getting-started.zh.md`: user-facing setup, editor, CLI and workflow guide;
+  - `docs/tour.zh.md`: the language feature by feature for people who write GDScript, every script compiled with `pet check`;
+  - `docs/for-gdscript-users.zh.md`: why a separate language, what changes for GDScript code, migrating and going back;
+  - `docs/status.zh.md`: what the current release is fit for, the releases so far and the planned ones;
+  - `docs/how-it-is-built.zh.md`: who does what, what correctness rests on, who answers for defects and what is not yet verified;
   - `docs/language-spec.zh.md`: concise normative rules, without review history;
   - `docs/design-notes.md`: detailed rationales, corpus counts, post-v1 designs and rejected alternatives;
   - `docs/tradeoffs.md`: non-trivial trade-offs, with the facts on each side, the direction taken and when to reopen it; consult it before deciding a similar case;
@@ -30,12 +30,12 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
   - `docs/architecture.md`: implementation decisions, the constraints they keep, the source tree (§2.5) and the roadmap (§5), without progress notes;
   - `BACKLOG.md`: unfinished work and open questions;
   - `CHANGELOG.md`: one line per user-visible change, added under Unreleased by the merge that brings it (format in its header).
-- Keep user-facing pairs (`README.md` / `README.zh.md`, `docs/getting-started.md` / `docs/getting-started.zh.md`, and later user guides) aligned in facts, scope and commitments, written natively rather than mirrored line for line. Other design and implementation files under `docs/` are Chinese only.
+- During development, edit only the Chinese documentation sources: README.zh.md, docs/*.zh.md and the internal Chinese docs/*.md. The release process generates all seven English editions together in an isolated frozen snapshot (tools/spec_translation.md).
 - When a rule changes first-version scope or open questions, update spec §14. Follow the house style in `tools/doc_style.md`.
 
 ## Code and tests
 
-- Setup is in `docs/getting-started.md` (Building from Source), build options in `scons -h`, test and benchmark commands in their scripts. Machine notes go in the ignored `AGENTS.local.md`, named only here. Close the editor before rebuilding: the extension does not reload.
+- Setup is in `docs/getting-started.zh.md` (Building from Source), build options in `scons -h`, test and benchmark commands in their scripts. Machine notes go in the ignored `AGENTS.local.md`, named only here. Close the editor before rebuilding: the extension does not reload.
 - Derive tests from the spec, the engine and real code, not from the implementation (architecture §3). Keep a test only when it protects a spec rule or real script defect that no other test covers; remove tests of engine behavior, implementation details or duplicates.
 - Run each new test on the commit before the change it covers, and show in the report that it fails there at the check it adds.
 - Do not rerun tests needlessly. Run the full engine suite when a large feature finishes, not before every commit; bisect regressions and cut slow build or test paths.

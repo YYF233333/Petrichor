@@ -1,6 +1,6 @@
 # 上手指南
 
-English: [getting-started.md](getting-started.md)
+English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/getting-started.md)
 
 本文涵盖 Petrichor 的环境要求、安装、升级、VS Code 集成、`pet` 命令行、从 GDScript 迁移与从源码构建步骤。语言定位、核心特性与版本路线图见 [README.zh.md](../README.zh.md)。
 

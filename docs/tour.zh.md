@@ -1,6 +1,6 @@
 # Petrichor 语言导览
 
-English: [tour.md](tour.md)
+English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/tour.md)
 
 这份导览写给会 GDScript 的人。它逐项介绍 Petrichor 新增的东西，每项配一个完整的脚本。文中每个脚本都用 `pet check` 编译过，每条报错都是它实际打印的内容。完整规则见[语言规范](language-spec.zh.md)。
 
