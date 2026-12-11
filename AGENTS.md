@@ -51,9 +51,9 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 - Other sessions share the working tree and index. Commit only your own files, by path (`git commit -m … -- <paths>`).
 - Spec and documentation changes go straight to `main`. While the shared tree is on a brief's branch (`git branch --show-current`), commit them from a worktree of `main` in your scratchpad.
 - Work for a brief goes on the branch the brief names, in the shared tree or the clone the brief names, and is pushed to that branch only. Do not rebase or force-push; conflicts are resolved in the merge.
-- The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `main` with `git merge --no-ff` and pushes, first switching the shared tree back to `main` if the branch was there; a branch of one commit fast-forwards. The merge's subject has the usual form, and its body says what the batch lets users do, with measurements.
+- The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `main` with `git merge --no-ff` and pushes, first switching the shared tree back to `main` if the branch was there; a branch of one commit fast-forwards. The merge's subject has the usual form, and any measurements belong in a structured Perf field.
 - Hooks in `tools/hooks/` and CI run `tools/pre-commit-config.yaml`.
-- Write commit messages in English. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. Put only what `git blame` cannot find in the body: non-obvious causes, spec or engine citations, measurements and traps in rejected alternatives.
+- Write commit messages in English. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. Use at most eight nonempty body lines, each beginning with Why, Cite, Perf, Break, Fixes or Found-by followed by a colon and a space. The commit hook prints a complete example.
 - A commit that fixes a defect ends with `Found-by:`, saying how the defect was found, and with `Fixes:` and the commit that brought it, when known. The hook lists the values.
 
 ## Workflow

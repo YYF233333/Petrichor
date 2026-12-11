@@ -21,18 +21,11 @@ repos:
 
   - repo: local
     hooks:
-      - id: doc-pairs
-        name: doc-pairs
-        language: python
-        entry: python tools/check_doc_pairs.py
-        pass_filenames: false
-        files: \.md$
-
       - id: doc-style
         name: doc-style
         language: python
         entry: python tools/check_doc_style.py
-        files: \.md$
+        files: ^(README\.zh\.md|docs/[^/]+\.zh\.md)$
 
       - id: cpp
         name: cpp

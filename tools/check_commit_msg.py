@@ -15,8 +15,26 @@ FOUND_BY = (
     "real-project",
     "user",
 )
-FOUND_BY_LINE = re.compile(r"Found-by: (\S+)( \(.+\))?")
-FIXES_LINE = re.compile(r"Fixes: [0-9a-f]{7,40}")
+FOUND_BY_LINE = re.compile(r"Found-by: (\S+)( \(\S(?:.*\S)?\))?")
+BODY_LINE = re.compile(
+    r"(?:Why|Break): \S.*"
+    r"|Cite: (?:spec §\d+(?:\.\d+)*|(?:engine )?[0-9a-fA-F]{7,40} [^\s:]+:[1-9]\d*)"
+    r"|Perf: \S.*? \S.*? -> \S.*? \([^()]+\)"
+    r"|Fixes: [0-9a-fA-F]{7,40}"
+)
+EXAMPLE = """Example (the subject alone is sufficient):
+
+Tools: Validate release inputs
+
+Why: The tag supplies the files consumed by the documentation site.
+Cite: spec §13.2
+Cite: engine 6b1d992 core/io/resource_loader.cpp:622
+Perf: clean build 12 s -> 8 s (same runner)
+Break: Older archives must be regenerated.
+Fixes: abc1234
+Found-by: tests (release archive)
+
+Found-by values: """ + ", ".join(FOUND_BY)
 AREAS = (
     "Spec",
     "Arch",
@@ -39,7 +57,9 @@ def check(lines):
         lines.pop(0)
     while lines and not lines[-1]:
         lines.pop()
-    if not lines or lines[0].startswith('Revert "'):
+    if not lines:
+        return ["a subject is required."]
+    if re.fullmatch(r'Revert ".+"', lines[0]):
         return []
 
     errors = []
@@ -56,17 +76,17 @@ def check(lines):
 
     if len(lines) > 1 and lines[1]:
         errors.append("the subject runs on to a second line; leave a blank line before the body.")
+    body = [line for line in lines[2:] if line.strip()]
+    if len(body) > 8:
+        errors.append("keep at most eight nonempty body lines.")
     for number, line in enumerate(lines[2:], 3):
-        if len(line) > LIMIT and "http://" not in line and "https://" not in line and " " in line.lstrip(" -*"):
-            errors.append(f"line {number} has {len(line)} characters; wrap the body at {LIMIT} columns.")
-        if line.startswith("Found-by:"):
-            match = FOUND_BY_LINE.fullmatch(line)
-            if not match or match.group(1) not in FOUND_BY:
-                errors.append(f"line {number}: write 'Found-by: <how>', optionally followed by ' (detail)', where how is one of {', '.join(FOUND_BY)}.")
-        if line.startswith("Fixes:") and not FIXES_LINE.fullmatch(line):
-            errors.append(f"line {number}: write 'Fixes: <hash>', the commit that brought the defect.")
-    if any(line.startswith("Fixes:") for line in lines) and not any(line.startswith("Found-by:") for line in lines):
-        errors.append(f"a fix says how its defect was found: add 'Found-by: <how>', where how is one of {', '.join(FOUND_BY)}.")
+        if not line.strip() or BODY_LINE.fullmatch(line):
+            continue
+        found = FOUND_BY_LINE.fullmatch(line)
+        if not found or found[1] not in FOUND_BY:
+            errors.append(f"line {number} does not match a structured body field.")
+    if any(line.startswith("Fixes:") for line in body) and not any(line.startswith("Found-by:") for line in body):
+        errors.append("a Fixes field requires Found-by.")
     return errors
 
 
@@ -81,6 +101,8 @@ def main():
     errors = check(lines)
     for error in errors:
         print(error, file=sys.stderr)
+    if errors:
+        print(EXAMPLE, file=sys.stderr)
     return 1 if errors else 0
 
 
