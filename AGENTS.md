@@ -2,7 +2,7 @@
 
 ## Project
 
-Petrichor is a statically typed scripting language that replaces GDScript, delivered as a GDExtension.
+Petrichor is a statically typed scripting language for Godot that keeps GDScript's syntax, delivered as a GDExtension.
 
 `docs/language-spec.zh.md` is the single source of truth for language rules. When the implementation runs into a problem with a rule, change the spec in a separate commit rather than relaxing it in code.
 
