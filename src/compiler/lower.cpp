@@ -3816,9 +3816,24 @@ public:
 		// Every default has its function, which decoding runs for a field left
 		// out (spec §3.6); a construction runs only those that are no constant.
 		for (const StructDecl &structure : cls.structs) {
+			if (!p_declarations_only) {
+				const Type own_struct = Type::structure(class_display_name(&file, cls.path) + "." + structure.name, cls.path);
+				if (struct_decl(own_struct) && std::none_of(structure.fields.begin(), structure.fields.end(), [](const VarDecl &p_field) { return p_field.type.is_error(); })) {
+					at = structure.range;
+					type_index(own_struct);
+				}
+			}
 			for (const VarDecl &field : structure.fields) {
 				if (field.initializer) {
 					field_defaults.emplace(&field, uint32_t(cls.all_functions.size() + field_defaults.size()));
+				}
+			}
+		}
+		if (!p_declarations_only) {
+			for (const EnumDecl &decl : cls.enums) {
+				if (decl.has_payloads && decl.state == EnumDecl::State::Checked && !decl.type.is_error()) {
+					at = decl.range;
+					type_index(decl.type);
 				}
 			}
 		}

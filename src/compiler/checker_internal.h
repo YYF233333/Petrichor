@@ -151,7 +151,6 @@ class Checker : public ClassRelation, private CheckContext {
 		Declared,
 	};
 	State state = State::Unchecked;
-	bool declared = false; // Declared without an error that stops it, so its bodies are checked.
 	bool init_checked = false;
 
 	// fix_async() is checking a signature again, as async with the methods it
@@ -1127,7 +1126,7 @@ public:
 
 	const std::string &path() const { return options.path; }
 	const ClassDecl &decl() const { return cls; }
-	bool is_declared_class() const { return declared; }
+	bool is_declared_class() const { return cls.declared; }
 	static bool has_extension(const std::string &p_path, std::initializer_list<const char *> p_extensions);
 
 	void declare();

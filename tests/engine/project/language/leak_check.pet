@@ -4,6 +4,9 @@
 # run.py runs it in a process of its own.
 extends Node
 
+static var held: ExitGuard?
+
+
 func _ready():
 	var lost := Node.new()
 	lost.name = "Lost"
@@ -11,8 +14,23 @@ func _ready():
 	var b := pair()
 	a.other = b
 	b.other = a
+	held = ExitGuard.new()
 	remove_child($Placed)
 	get_tree().quit()
 
+
 func pair() -> LeakPair:
 	return LeakPair.new()
+
+
+class ExitSink:
+	pub static func trace() -> void:
+		print("exit static predelete")
+
+
+class ExitGuard:
+	extends RefCounted
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			ExitSink.trace()

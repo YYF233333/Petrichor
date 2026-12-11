@@ -505,6 +505,7 @@ void io(Ar &r_ar, Ts &...r_fields);
 struct DeclarationWriter : Writer {
 	const Module &module;
 	bool initializer = false;
+	bool static_member = false;
 
 	explicit DeclarationWriter(const Module &p_module) :
 			module(p_module) {}
@@ -529,15 +530,6 @@ void table(Ar &r_ar, T &r_table, uint32_t p_prefix) {
 	}
 }
 
-void archive_initializer(DeclarationWriter &r_ar, const Module &p_module, const Function &p_function) {
-	io(r_ar, p_function);
-	for (size_t pc = 0; pc < p_function.code.size(); pc += instruction_length(p_function.code.data() + pc)) {
-		if (Op(p_function.code[pc]) == Op::MAKE_LAMBDA && p_function.code[pc + 1] < p_module.functions.size()) {
-			archive_initializer(r_ar, p_module, p_module.functions[p_function.code[pc + 1]]);
-		}
-	}
-}
-
 void declaration_functions(DeclarationWriter &r_ar, const Module &p_module) {
 	const int32_t generated[] = { p_module.init_function, p_module.ready_function, p_module.static_init_function, p_module.constants_function, p_module.waiting_function, p_module.reflected_function };
 	uint32_t count = 0;
@@ -549,7 +541,7 @@ void declaration_functions(DeclarationWriter &r_ar, const Module &p_module) {
 	for (int32_t index : { p_module.init_function, p_module.ready_function }) {
 		r_ar.u8(index >= 0);
 		if (index >= 0) {
-			archive_initializer(r_ar, p_module, p_module.functions[index]);
+			io(r_ar, p_module.functions[index]);
 		}
 	}
 	r_ar.initializer = false;
@@ -619,8 +611,14 @@ void archive(Ar &r_ar, T &r_value) {
 	} else if constexpr (std::is_same_v<V, Member>) {
 		io(r_ar, r_value.name, r_value.type, r_value.offset);
 		file_only(r_ar, r_value.line);
-		io(r_ar, r_value.is_pub, r_value.is_export, r_value.is_onready, r_value.must_assign, r_value.is_late, r_value.setter, r_value.getter, r_value.hint, r_value.hint_string, r_value.export_class, r_value.export_key_class, r_value.usage, r_value.has_initial);
-		file_only(r_ar, r_value.initial);
+		io(r_ar, r_value.is_pub, r_value.is_export, r_value.is_onready, r_value.must_assign, r_value.is_late, r_value.setter, r_value.getter, r_value.hint, r_value.hint_string, r_value.export_class, r_value.export_key_class, r_value.usage);
+		if constexpr (std::is_same_v<Ar, DeclarationWriter>) {
+			if (!r_ar.static_member) {
+				io(r_ar, r_value.has_initial);
+			}
+		} else {
+			io(r_ar, r_value.has_initial, r_value.initial);
+		}
 	} else if constexpr (std::is_same_v<V, SignalInfo>) {
 		io(r_ar, r_value.name, r_value.is_pub, r_value.params);
 	} else if constexpr (std::is_same_v<V, ExportGroup>) {
@@ -698,7 +696,13 @@ void archive(Ar &r_ar, T &r_value) {
 		}
 		io(r_ar, r_value.init_tables, r_value.parent_class);
 		file_only(r_ar, r_value.parent_line);
+		if constexpr (std::is_same_v<Ar, DeclarationWriter>) {
+			r_ar.static_member = true;
+		}
 		io(r_ar, r_value.statics, r_value.statics_size);
+		if constexpr (std::is_same_v<Ar, DeclarationWriter>) {
+			r_ar.static_member = false;
+		}
 		file_only(r_ar, r_value.static_init_function, r_value.static_text);
 		io(r_ar, r_value.static_unload);
 		file_only(r_ar, r_value.constants_function, r_value.waiting_function, r_value.reflected_function);

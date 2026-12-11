@@ -404,21 +404,35 @@ FileImage::~FileImage() {
 }
 
 void FileImage::clear_live_values() {
+	std::vector<std::shared_ptr<const FileImage>> kept;
+	std::vector<const FileImage *> cleared;
+	while (true) {
+		std::vector<std::shared_ptr<const FileImage>> batch;
+		{
+			std::lock_guard<std::mutex> lock(references_mutex);
+			for (const auto &entry : references) {
+				if (std::find(cleared.begin(), cleared.end(), entry.first) == cleared.end()) {
+					cleared.push_back(entry.first);
+					if (std::shared_ptr<const FileImage> file = entry.second.file.lock()) {
+						batch.push_back(std::move(file));
+					}
+				}
+			}
+		}
+		if (batch.empty()) {
+			break;
+		}
+		for (const auto &file : batch) {
+			for (uint32_t i = 0; i < file->class_count; ++i) {
+				file->classes[i].clear_values();
+			}
+		}
+		kept.insert(kept.end(), std::make_move_iterator(batch.begin()), std::make_move_iterator(batch.end()));
+	}
 	decltype(references) released;
-	std::vector<std::shared_ptr<const FileImage>> live;
 	{
 		std::lock_guard<std::mutex> lock(references_mutex);
 		released.swap(references);
-		for (const auto &entry : released) {
-			if (std::shared_ptr<const FileImage> file = entry.second.file.lock()) {
-				live.push_back(std::move(file));
-			}
-		}
-	}
-	for (const auto &file : live) {
-		for (uint32_t i = 0; i < file->class_count; ++i) {
-			file->classes[i].clear_values();
-		}
 	}
 }
 

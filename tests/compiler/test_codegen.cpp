@@ -128,8 +128,16 @@ TEST_CASE("the init function and its table entries do not change with a function
 	const bytecode::Module lambda_a = module_of("extends Node\nvar cb := func() -> int:\n\treturn 1\n\nfunc f() -> int:\n\treturn 10\n");
 	const bytecode::Module lambda_shifted = module_of("extends Node\n\n\nvar cb := func() -> int:\n\treturn 1\n\nfunc f() -> int:\n\tvar g := func() -> int:\n\t\treturn 20\n\treturn g.call()\n");
 	const bytecode::Module lambda_changed = module_of("extends Node\nvar cb := func() -> int:\n\treturn 2\n\nfunc f() -> int:\n\treturn 10\n");
+	const bytecode::Module lambda_sig = module_of("extends Node\nvar cb := func(x: int) -> int:\n\treturn x\n\nfunc f() -> int:\n\treturn 10\n");
 	CHECK(bytecode::same_class_declarations(lambda_a, lambda_shifted));
-	CHECK(!bytecode::same_class_declarations(lambda_a, lambda_changed));
+	CHECK(bytecode::same_class_declarations(lambda_a, lambda_changed));
+	CHECK(!bytecode::same_class_declarations(lambda_a, lambda_sig));
+	const bytecode::Module static_no_init = module_of("extends Node\nstatic var score: int\n\nfunc f() -> int:\n\treturn score + 1\n");
+	const bytecode::Module static_with_init = module_of("extends Node\nstatic var score: int = 8\n\nfunc f() -> int:\n\treturn score + 2\n");
+	CHECK(bytecode::same_class_declarations(static_no_init, static_with_init));
+	const bytecode::Module struct_v1 = module_of("extends Node\npub struct Packet:\n\tvar first: int\n\nfunc f() -> int:\n\treturn Packet(first = 1).first\n");
+	const bytecode::Module struct_v2 = module_of("extends Node\npub struct Packet:\n\tvar first: int\n\tvar second: int\n\nfunc f() -> int:\n\treturn Packet(first = 2, second = 3).first\n");
+	CHECK(!bytecode::same_class_declarations(struct_v1, struct_v2));
 }
 
 // Other classes may have been compiled with a constant's value, which hot

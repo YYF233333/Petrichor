@@ -693,7 +693,7 @@ const ClassDecl *Checker::script_decl(const std::string &p_path) const {
 	}
 	if (Checker *local = file ? file->find(p_path) : nullptr) {
 		local->declare();
-		return local->state == State::Declared && !local->declared ? nullptr : &local->cls;
+		return local->state == State::Declared && !local->cls.declared ? nullptr : &local->cls;
 	}
 	return classes.declarations(p_path);
 }
@@ -1891,15 +1891,14 @@ void Checker::declare() {
 		return;
 	}
 	state = State::Declaring;
-	declared = declare_class();
-	cls.declared = declared;
+	cls.declared = declare_class();
 	state = State::Declared;
 }
 
 // _init's body, once, after those of the classes of this file it extends:
 // the other bodies use what it assigns, and super() what theirs do.
 void Checker::check_init() {
-	if (init_checked || !declared) {
+	if (init_checked || !cls.declared) {
 		return;
 	}
 	init_checked = true;
@@ -1914,7 +1913,7 @@ void Checker::check_init() {
 }
 
 void Checker::check_function_bodies() {
-	if (!declared) {
+	if (!cls.declared) {
 		return;
 	}
 	check_init();
@@ -1951,7 +1950,7 @@ void Checker::check_function_bodies() {
 // The checks of how the scene, alone in `r_scene`, places the class; the
 // check holds it until it gives it back at the end.
 void Checker::check_scene(std::vector<Scene> &r_scene) {
-	if (!declared) {
+	if (!cls.declared) {
 		return;
 	}
 	scenes.swap(r_scene);
@@ -2046,7 +2045,7 @@ bool Checker::declare_class() {
 				error(cls.extends_token, display_name(local->cls, local->path()) + " uses " + display_name(cls, options.path) + " in its declarations, so it cannot be its base class.");
 				return false;
 			}
-			parent = local->declared ? &local->cls : nullptr;
+			parent = local->cls.declared ? &local->cls : nullptr;
 		} else {
 			parent = classes.declarations(cls.base_script, !loading());
 			// Checked all the same, but without bytecode, as its base has none.

@@ -967,10 +967,11 @@ def run_groups(work):
         code, output = run(godot, "--path", str(PROJECT), "res://language/leak.tscn")
         reloading("leaks at exit", godot, reload_every, "--path", str(PROJECT), "res://language/leak.tscn")
         expect_run("leaks at exit", code, output, [
+            "exit static predelete",
             "WARNING: 4 objects of this language leaked at exit, at 3 places:",
-            "2 × LeakPair, made at res://language/leak_check.pet:18 in pair()",
+            "2 × LeakPair, made at res://language/leak_check.pet:23 in pair()",
             "1 × AccessorCheck, made outside this language",
-            "1 × Node, made at res://language/leak_check.pet:8 in _ready()",
+            "1 × Node, made at res://language/leak_check.pet:11 in _ready()",
         ], ["2 resources still in use at exit (run with --verbose for details)."])
         run_stale_bytecode(godot)
         # The generated cases of typed containers, which reloads do not change.
