@@ -189,7 +189,7 @@ pub func node_from(f: func() -> Node) -> String:
 	return f.call().get_class()
 
 pub func call_given(f: func() -> int) -> int:
-	return f.call()
+	return f.call() + 1
 
 
 pub func call_any(f: Callable) -> String:

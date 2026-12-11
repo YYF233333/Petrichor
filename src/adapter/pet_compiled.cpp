@@ -26,7 +26,7 @@ String cache_path(const String &p_script_path) {
 	return "res://.godot/petrichor/" + p_script_path.trim_prefix("res://") + "c";
 }
 
-std::shared_ptr<const ClassImage> load_compiled(const String &p_compiled_path, const String &p_script_path, const String *p_source, String &r_error, Ref<PetScript> *r_base) {
+ClassHandle load_compiled(const String &p_compiled_path, const String &p_script_path, const String *p_source, String &r_error, Ref<PetScript> *r_base) {
 	thread_local std::vector<String> loading;
 	if (std::find(loading.begin(), loading.end(), p_script_path) != loading.end()) {
 		r_error = "Inheritance cycle in compiled scripts.";
@@ -66,7 +66,7 @@ std::shared_ptr<const ClassImage> load_compiled(const String &p_compiled_path, c
 	Ref<PetScript> base;
 	if (!module.base_script.empty()) {
 		base = load_resource(to_godot(module.base_script)); // Also an inner class (spec §4.1).
-		if (base.is_null() || !base->get_image()) {
+		if (base.is_null() || !base->snapshot(ImageUse::Current)) {
 			r_error = "Base script could not be loaded. Rebuild the project.";
 			return nullptr;
 		}
@@ -74,7 +74,7 @@ std::shared_ptr<const ClassImage> load_compiled(const String &p_compiled_path, c
 	if (r_base) {
 		*r_base = base;
 	}
-	return ClassImage::load(std::move(module), p_script_path, r_error, base.is_valid() ? base->get_image() : nullptr);
+	return ClassImage::load(std::move(module), p_script_path, r_error, base.is_valid() ? base->snapshot(ImageUse::Current) : nullptr);
 }
 
 bool write_compiled(const String &p_compiled_path, const ClassImage &p_image) {

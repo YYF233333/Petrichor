@@ -47,27 +47,61 @@ struct Statics {
 	uint8_t *at(uint32_t p_offset) { return reinterpret_cast<uint8_t *>(data.get()) + p_offset; }
 };
 
-// A loaded module: immutable, shared by the script, its instances and every
-// running frame, so that a hot reload can replace it while old frames finish
-// with the old code (spec §12.4). Loading resolves the module's tables into
-// the engine's functions.
-class ClassImage : public std::enable_shared_from_this<ClassImage> {
+class ClassImage;
+struct FileImage;
+
+struct ClassLocation {
+	uint32_t file = 0;
+	uint32_t index = 0;
+};
+
+struct ClassHandle {
+	std::shared_ptr<const FileImage> file;
+	uint32_t index = 0;
+
+	ClassHandle() = default;
+	ClassHandle(std::nullptr_t) {}
+	ClassHandle(std::shared_ptr<const FileImage> p_file, uint32_t p_index = 0) :
+			file(std::move(p_file)), index(p_index) {}
+	const ClassImage *get() const;
+	const ClassImage *operator->() const { return get(); }
+	const ClassImage &operator*() const { return *get(); }
+	explicit operator bool() const { return bool(file); }
+	bool operator==(const ClassHandle &p_other) const { return get() == p_other.get(); }
+	bool operator!=(const ClassHandle &p_other) const { return !(*this == p_other); }
+};
+
+struct FileImage : std::enable_shared_from_this<FileImage> {
+	std::vector<std::shared_ptr<const FileImage>> imports;
+	std::shared_ptr<std::atomic<bool>> retired = std::make_shared<std::atomic<bool>>(false);
+	std::unique_ptr<ClassImage[]> classes;
+	uint32_t class_count = 0;
+
+	ClassLocation locate(const ClassHandle &p_target);
+	const ClassImage &at(ClassLocation p_location) const;
+	ClassHandle resolve(ClassLocation p_location) const;
+	bool link(uint32_t p_index, const ClassHandle &p_base, godot::String &r_error);
+	~FileImage();
+	static void clear_live_values();
+};
+
+class ClassImage {
 public:
 	bytecode::Module module;
-	std::shared_ptr<const ClassImage> base;
-	// A function of the base has the same index in every class that extends it
-	// (load() checks it), so a call within a class finds an override by index;
-	// an inherited function runs the code of the class that declares it.
+	const FileImage *file = nullptr;
+	uint32_t index = 0;
+	std::optional<ClassLocation> base;
+	std::vector<ClassLocation> children;
+	std::vector<ClassLocation> lineage;
+	ClassHandle self_handle() const { return { file->shared_from_this(), index }; }
+	const ClassImage *base_ptr() const { return base ? &file->at(*base) : nullptr; }
+	ClassHandle base_class_image() const { return base ? file->resolve(*base) : ClassHandle(); }
+
 	struct FunctionOrigin {
-		std::shared_ptr<const ClassImage> image; // Null for a function declared here.
+		ClassLocation owner;
 		int index = -1;
 	};
 	std::vector<FunctionOrigin> function_origins;
-	// The images of its classes from the first of this language down to this
-	// one, which `base` keeps: whether an object is of a class is whether its
-	// image has the class's script at the class's depth (architecture §2.2).
-	std::vector<const ClassImage *> lineage;
-	static void resolve_function(std::shared_ptr<const ClassImage> &r_image, int &r_index);
 	bool has_signature(const godot::StringName &p_name, uint32_t p_signature) const;
 	godot::String path;
 	// The script that holds the image, which the adapter sets: the object of
@@ -178,49 +212,21 @@ public:
 	// A function's index with each of its interface signatures (bytecode/module.h).
 	std::vector<std::pair<int, uint32_t>> interface_signatures;
 
-	// The images of the inner classes, in declaration order (spec §4.1), each
-	// at its path: this one's followed by "::" and its name. An inner class's
-	// image lives as long as its file's, which those who hold it hold (self()),
-	// so that a class of the file it extends need not be held.
-	std::vector<std::shared_ptr<const ClassImage>> inner_classes;
-	const ClassImage *file_image = nullptr; // Of an inner class: its file's.
-	// What holds the image: for an inner class, its file's image.
-	std::shared_ptr<const ClassImage> self() const;
-	// Set in the editor once a save changed more than function bodies, on
-	// the images of the file before it (retire()): the function values they
-	// made are program errors when called (spec §12.6). Shared, so that a
-	// value that only names the class holds the flag and not the image.
-	const std::shared_ptr<std::atomic<bool>> retired = std::make_shared<std::atomic<bool>>(false);
-	void retire() const;
-
 	// Names of other classes linked once (architecture §2.2). A member, a
 	// static variable of another class or a method is linked to its index
 	// where it was last found by name, with the generation then: a guess that
 	// each use checks.
 	std::unique_ptr<std::atomic<uint64_t>[]> member_links; // By property index.
 	std::unique_ptr<std::atomic<uint64_t>[]> method_links; // By method call index.
-	// A class of this language: its script, held until this image goes, and
-	// the script's image in the generation of the link. The script keeps an
-	// image that a link points to when it gets another, until it goes itself,
-	// so the pointer stays valid while the link exists. An engine singleton or
-	// an autoload: its object, without an image.
 	struct ClassLink {
-		uint32_t generation;
-		const ClassImage *image;
-		godot::Variant object;
+		uint32_t generation = 0;
+		std::weak_ptr<const FileImage> file;
+		uint32_t index = 0;
+		std::weak_ptr<const godot::Variant> script;
 	};
-	std::unique_ptr<std::atomic<const ClassLink *>[]> class_links; // By class index.
-	std::unique_ptr<std::atomic<const ClassLink *>[]> autoload_links; // By the constant of the name.
-	// The class's link in this generation; null when the script or its image
-	// is missing. Unless `p_load`, a script that is not loaded yet is missing:
-	// a class named only as a type is not loaded (spec §2.1).
-	const ClassLink *link_class(uint32_t p_class, bool p_load = true) const;
-	// The engine singleton of the class at `p_class`, and the node registered
-	// as the autoload named by the constant (spec §7.3); null when there is none.
-	const ClassLink *link_singleton(uint32_t p_class) const;
-	const ClassLink *link_autoload(uint32_t p_constant) const;
-	// Set under the lock of its script once a link points to it.
-	mutable bool linked = false;
+	std::unique_ptr<ClassLink[]> class_links;
+	ClassHandle link_class(uint32_t p_class, bool p_load = true, godot::Variant *r_script = nullptr) const;
+	godot::Variant global_object(uint32_t p_index, bool p_autoload) const;
 
 	// Whether a live object is of the class at `p_index`: its engine class,
 	// and its script or the interface it implements.
@@ -240,14 +246,14 @@ public:
 	}
 
 	// The base of an inner class that is not of its file.
-	using BaseLoader = std::function<std::shared_ptr<const ClassImage>(const godot::String &p_path)>;
+	using BaseLoader = std::function<ClassHandle(const godot::String &p_path)>;
 
 	// Returns null and sets r_error when the module refers to something this
 	// runtime or this engine cannot provide. The images of its inner classes
 	// are loaded with it.
-	static std::shared_ptr<const ClassImage> load(bytecode::Module &&p_module, const godot::String &p_path, godot::String &r_error, const std::shared_ptr<const ClassImage> &p_base = {}, const BaseLoader &p_bases = {});
+	static ClassHandle load(bytecode::Module &&p_module, const godot::String &p_path, godot::String &r_error, const ClassHandle &p_base = {}, const BaseLoader &p_bases = {});
 	// This class or an inner class of it by its path; null when there is none.
-	std::shared_ptr<const ClassImage> find_class(const godot::String &p_path) const;
+	ClassHandle find_class(const godot::String &p_path) const;
 	// Computes the constants that wait, of this class and its inner classes,
 	// once the file's scripts hold the images and the loading registry has
 	// them.
@@ -270,9 +276,6 @@ public:
 	// of `p_previous`, an image of the same class with the same declarations:
 	// a run has one version of each class (spec §4.5, §12.4).
 	void adopt_constants(const ClassImage &p_previous) const;
-	// Its static variables and constants, and its inner classes', back to
-	// their defaults, and what it loaded or links let go: what may hold the
-	// script, and what it preloads or loads.
 	void clear_values() const;
 
 	// Whether the two differ only in function bodies, so that instances of
@@ -280,12 +283,21 @@ public:
 	bool same_declarations(const ClassImage &p_other) const;
 
 private:
-	static std::shared_ptr<ClassImage> load_class(bytecode::Module &&p_module, const godot::String &p_path, godot::String &r_error, const std::shared_ptr<const ClassImage> &p_base);
-
+	struct GlobalLink {
+		uint32_t generation = 0;
+		godot::Variant object;
+	};
+	mutable godot::HashMap<uint64_t, GlobalLink> global_links;
 	mutable std::mutex link_mutex;
-	mutable std::vector<std::unique_ptr<const ClassLink>> class_link_records; // Every link made, the current and the old.
-	const ClassLink *keep_link(std::atomic<const ClassLink *> &r_link, uint32_t p_generation, const ClassImage *p_image, const godot::Variant &p_object) const;
 };
+
+inline const ClassImage &FileImage::at(ClassLocation p_location) const {
+	return (p_location.file ? imports[p_location.file - 1].get() : this)->classes[p_location.index];
+}
+
+inline const ClassImage *ClassHandle::get() const {
+	return file ? &file->classes[index] : nullptr;
+}
 
 // The generation of scripts' images (architecture §2.2): one more each time a
 // loaded script gets a new image, the engine unloads an extension or an
@@ -318,14 +330,6 @@ inline void relink(std::atomic<uint64_t> &r_link, uint32_t p_index) {
 // (core/string/string_name.h:56, 109-112; ed1daf0), which spares a call into it.
 inline bool same_name(const godot::StringName &p_a, const godot::StringName &p_b) {
 	return *reinterpret_cast<void *const *>(p_a._native_ptr()) == *reinterpret_cast<void *const *>(p_b._native_ptr());
-}
-
-// The image, or for one that does not hold its file's image, as a base of
-// the same file, a function's origin there or an inner class's element of
-// `inner_classes`, what holds it (ClassImage::self()): what outlives a call
-// holds this.
-inline std::shared_ptr<const ClassImage> held(std::shared_ptr<const ClassImage> p_image) {
-	return p_image && (p_image->file_image || !p_image.use_count()) ? p_image->self() : p_image;
 }
 
 // The value of the reflected function for `p_index` (bytecode/module.h),

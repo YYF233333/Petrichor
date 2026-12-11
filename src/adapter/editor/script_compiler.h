@@ -33,7 +33,7 @@ extern compiler::Optimizations compile_optimizations;
 // (core/io/resource_loader.cpp:1049-1056). Returns null when there are
 // errors; with `p_report`, each error is printed as a script error at its line.
 // `r_load_error` gets why a script without errors gives no class.
-std::shared_ptr<const ClassImage> compile_script(const godot::String &p_path, const godot::String &p_source, std::vector<compiler::Diagnostic> *r_errors, bool p_report, compiler::CheckMode p_mode = compiler::CheckMode::Program, std::vector<compiler::Diagnostic> *r_warnings = nullptr, godot::String *r_load_error = nullptr);
+ClassHandle compile_script(const godot::String &p_path, const godot::String &p_source, std::vector<compiler::Diagnostic> *r_errors, bool p_report, compiler::CheckMode p_mode = compiler::CheckMode::Program, std::vector<compiler::Diagnostic> *r_warnings = nullptr, godot::String *r_load_error = nullptr);
 
 // What build_project() found: the files checked, and the files with errors
 // that keep the game from running, or with any error for a command.

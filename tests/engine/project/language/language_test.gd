@@ -14,6 +14,13 @@ const OWN := "(own) "
 var failures := 0
 var errors := ErrorLog.new()
 
+signal relayed(items: Array)
+
+
+func _relay(_bound: int) -> int:
+	relayed.emit([1])
+	return 7
+
 
 func _check(condition: bool, what: String) -> void:
 	if condition:
@@ -1061,6 +1068,9 @@ func _lambdas() -> void:
 	_check_errors(["lambda_check.pet:254: Index 2 is out of bounds (size 1)."], "a program error in a lambda GDScript calls reports where it is")
 	_check(lambdas.after_error == 2, "a GDScript lambda that a function value of this language calls is an engine entry, and the caller goes on (spec §8.1)")
 	_check(lambdas.get_child_count() == 0, "which is not passed on")
+	relayed.connect(failing_lambda, CONNECT_ONE_SHOT)
+	_check(lambdas.call_given(_relay.bind(0)) == 8, "a failing signal handler in a bound GDScript callback leaves the outer call running")
+	_check_errors(["lambda_check.pet:254: Index 2 is out of bounds (size 1)."], "the signal handler reports its own error")
 	_check(lambdas.call_given(Callable()) == 0, "a function type takes no null Callable")
 	_check_errors(["lambda_check.pet:191: Argument \"f\" of call_given(): expected func() -> int, found a null Callable."], "a null Callable for a function type fails the entry check (spec §4.3)")
 	var dropped := Node.new()
@@ -1201,6 +1211,7 @@ func _init_parameters() -> void:
 	_check(constructed.private_size() == 8 and load("res://language/construct_private.pet").callv("new", []) == null, "a class whose _init() is not pub is made only through its own methods")
 	_check_errors(["res://language/construct_private.pet cannot be constructed here: its _init() is not pub.", "Error calling method from 'callv': 'PetScript::new': Method not found."], "GDScript cannot construct a class whose _init() is not pub")
 	_check(constructed.made_by_value() == "4 c [\"initializer\", \"_init\"] 5 b 9", "new as a value constructs as new(...) does, also where _init() is not pub")
+	_check(constructed.inherited_init_by_value() == 2, "an inherited _init called through Leaf.new uses the override's default argument")
 	constructed.failed_initializers()
 	_check(constructed.recorded().is_empty(), "a program error in the initializers that new(...) runs ends the caller's chain, and _init() does not run (spec §6.1)")
 	constructed.failed_init()

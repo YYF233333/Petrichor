@@ -19,25 +19,7 @@ StorageResolver storage_resolver = nullptr;
 ScriptAttacher attacher = nullptr;
 PlaceholderResolver placeholder_resolver = nullptr;
 ScriptResolver script_resolver = nullptr;
-thread_local ValueCall current_value_call;
-thread_local std::vector<std::shared_ptr<const ClassImage>> loading_files;
-
-// Calls the function, as the callee of a call of a function value when one is pending.
-Variant call_value(std::shared_ptr<const ClassImage> p_image, int p_function, InstanceContext p_context, const Variant **p_args, int p_argc, GDExtensionCallError &r_error, const uint8_t *p_captures, const uint8_t *p_bound_self = nullptr, bool *r_failed = nullptr) {
-	ValueCall &value = current_value_call;
-	const bool callee = value.pending;
-	value.pending = false;
-	value.entered = value.entered || callee;
-	bool failed = false;
-	Variant result = vm::call(std::move(p_image), p_function, std::move(p_context), p_args, p_argc, r_error, &failed, p_captures, callee && value.task, p_bound_self);
-	if (callee) {
-		value.failed = failed;
-	}
-	if (r_failed) {
-		*r_failed = failed;
-	}
-	return result;
-}
+thread_local std::vector<ClassHandle> loading_files;
 
 // Whether the object exists, without the wrapper that ObjectDB::get_instance()
 // finds or makes under a lock of the object's
@@ -58,10 +40,6 @@ bool resolve(ObjectID p_owner, const StringName &p_method, ScriptedObject &r_ins
 
 } // namespace
 
-ValueCall &value_call() {
-	return current_value_call;
-}
-
 void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storage, ScriptAttacher p_attacher, PlaceholderResolver p_placeholder) {
 	resolver = p_resolver;
 	storage_resolver = p_storage;
@@ -81,7 +59,7 @@ InstanceStorage *instance_storage(GDExtensionObjectPtr p_object) {
 	return storage_resolver ? storage_resolver(p_object) : nullptr;
 }
 
-bool attach_script(Object *p_object, const StringName &p_class, const Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized) {
+bool attach_script(Object *p_object, const StringName &p_class, const Variant &p_script, const ClassHandle &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized) {
 	return attacher && attacher(p_object, p_class, p_script, p_image, p_without_init, r_instance, r_initialized);
 }
 
@@ -99,7 +77,7 @@ void discard(const Variant &p_object) {
 	}
 }
 
-Variant construct(const std::shared_ptr<const ClassImage> &p_image, const Variant &p_script, const std::function<bool(const ScriptedObject &)> &p_init, bool &r_uninitialized) {
+Variant construct(const ClassHandle &p_image, const Variant &p_script, const std::function<bool(const ScriptedObject &)> &p_init, bool &r_uninitialized) {
 	r_uninitialized = false;
 	Variant object = ClassDBSingleton::get_singleton()->instantiate(p_image->base_class);
 	Object *made = object;
@@ -118,28 +96,22 @@ Variant construct(const std::shared_ptr<const ClassImage> &p_image, const Varian
 	return object;
 }
 
-Variant construct(const std::shared_ptr<const ClassImage> &p_image, const Variant &p_script, const Variant **p_args, int p_argcount, GDExtensionCallError &r_error) {
+Variant construct(const ClassHandle &p_image, const Variant &p_script, const Variant **p_args, int p_argcount, GDExtensionCallError &r_error, CallBridge *bridge) {
 	r_error.error = GDEXTENSION_CALL_OK;
 	if (p_image->user_init < 0 && p_argcount > 0) {
 		r_error.error = GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
 		r_error.expected = 0;
 		return Variant();
 	}
-	// _init() is the callee of a pending call, not what the initializers call.
-	const bool callee = current_value_call.pending;
-	current_value_call.pending = false;
 	const auto init = [&](const ScriptedObject &p_instance) {
-		current_value_call.pending = callee;
 		bool failed = false;
-		call_value(p_instance.image, p_instance.image->user_init, p_instance.context, p_args, p_argcount, r_error, nullptr, nullptr, &failed);
+		vm::invoke_engine(p_instance.image, p_instance.image->user_init, p_instance.context, p_args, p_argcount, r_error, &failed, nullptr, bridge);
 		return !failed && r_error.error == GDEXTENSION_CALL_OK;
 	};
 	bool uninitialized = false;
 	Variant made = construct(p_image, p_script, init, uninitialized);
-	// The initializers' program error ends the caller's chain too (spec §6.1).
-	if (uninitialized && callee) {
-		current_value_call.entered = true;
-		current_value_call.failed = true;
+	if (uninitialized && bridge) {
+		bridge->failed = true;
 	}
 	return made;
 }
@@ -148,27 +120,27 @@ void set_script_resolver(ScriptResolver p_resolver) {
 	script_resolver = p_resolver;
 }
 
-std::shared_ptr<const ClassImage> loading_image(const String &p_path) {
+ClassHandle loading_image(const String &p_path) {
 	for (auto it = loading_files.rbegin(); it != loading_files.rend(); ++it) {
-		if (std::shared_ptr<const ClassImage> found = (*it)->find_class(p_path)) {
+		if (ClassHandle found = (*it)->find_class(p_path)) {
 			return found;
 		}
 	}
 	return nullptr;
 }
 
-std::shared_ptr<const ClassImage> script_image(const String &p_path) {
-	if (std::shared_ptr<const ClassImage> found = loading_image(p_path)) {
+ClassHandle script_image(const String &p_path) {
+	if (ClassHandle found = loading_image(p_path)) {
 		return found;
 	}
-	return script_resolver ? script_resolver(load_resource(p_path), false) : nullptr;
+	return script_resolver ? script_resolver(load_resource(p_path)) : nullptr;
 }
 
-std::shared_ptr<const ClassImage> linked_image(const Variant &p_script) {
-	return script_resolver ? script_resolver(p_script, true) : nullptr;
+ClassHandle resolve_script_image(const Variant &p_script) {
+	return script_resolver ? script_resolver(p_script) : nullptr;
 }
 
-void begin_loading(const std::shared_ptr<const ClassImage> &p_image) {
+void begin_loading(const ClassHandle &p_image) {
 	loading_files.push_back(p_image);
 }
 
@@ -236,13 +208,14 @@ int MethodCallable::get_argument_count(bool &r_is_valid) const {
 }
 
 void MethodCallable::call(const Variant **p_arguments, int p_argcount, Variant &r_return_value, GDExtensionCallError &r_call_error) const {
+	CallBridge *bridge = vm::take_call_bridge(r_return_value);
 	ScriptedObject instance;
 	int function = -1;
 	if (!resolve(instance, function)) {
 		r_call_error.error = alive(owner) ? GDEXTENSION_CALL_ERROR_INVALID_METHOD : GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
 		return;
 	}
-	r_return_value = call_value(std::move(instance.image), function, std::move(instance.context), p_arguments, p_argcount, r_call_error, nullptr);
+	r_return_value = vm::invoke_engine(std::move(instance.image), function, std::move(instance.context), p_arguments, p_argcount, r_call_error, nullptr, nullptr, bridge);
 }
 
 void call_static(const StringName &p_class, const StringName &p_method, const Variant **p_args, uint32_t p_count, Variant &r_result, GDExtensionCallError &r_error) {
@@ -259,10 +232,10 @@ Variant held_script(const ClassImage &p_image) {
 
 StaticCallable::StaticCallable(const String &p_owner, const StringName &p_method, bool p_of_engine) :
 		owner(p_owner), method(p_method), of_engine(p_of_engine), constructs(!p_of_engine && p_method == StringName("new")) {
-	const std::shared_ptr<const ClassImage> image = of_engine ? nullptr : script_image(owner);
+	const ClassHandle image = of_engine ? nullptr : script_image(owner);
 	if (image) {
 		script = held_script(*image);
-		retired = image->retired;
+		retired = image->file->retired;
 	}
 }
 
@@ -274,7 +247,7 @@ String made_before_save(const Callable &p_function) {
 	const std::type_info &kind = typeid(*custom);
 	if (kind == typeid(LambdaCallable)) {
 		const ClassImage &made = *static_cast<const LambdaCallable *>(custom)->get_image();
-		return made.retired->load(std::memory_order_relaxed) ? String(made.path) : String();
+		return made.file->retired->load(std::memory_order_relaxed) ? String(made.path) : String();
 	}
 	if (kind == typeid(StaticCallable)) {
 		const StaticCallable &value = *static_cast<const StaticCallable *>(custom);
@@ -322,13 +295,14 @@ String StaticCallable::get_as_text() const {
 }
 
 int StaticCallable::get_argument_count(bool &r_is_valid) const {
-	std::shared_ptr<const ClassImage> image = of_engine ? nullptr : script_image(owner);
+	ClassHandle image = of_engine ? nullptr : script_image(owner);
 	const int function = image ? (constructs ? image->user_init : image->find_function(method)) : -1;
 	r_is_valid = function >= 0 || (image && constructs);
 	return function >= 0 ? int(image->module.functions[function].fixed_params()) : 0;
 }
 
 void StaticCallable::call(const Variant **p_arguments, int p_argcount, Variant &r_return_value, GDExtensionCallError &r_call_error) const {
+	CallBridge *bridge = vm::take_call_bridge(r_return_value);
 	if (of_engine) {
 		call_static(owner, method, p_arguments, uint32_t(p_argcount), r_return_value, r_call_error);
 		return;
@@ -337,23 +311,23 @@ void StaticCallable::call(const Variant **p_arguments, int p_argcount, Variant &
 		r_call_error.error = GDEXTENSION_CALL_ERROR_INVALID_METHOD;
 		return;
 	}
-	std::shared_ptr<const ClassImage> image;
+	ClassHandle image;
 	int function = -1;
 	Variant loaded;
 	if (constructs) {
 		image = constructed(loaded);
 		if (image) {
-			r_return_value = construct(image, loaded, p_arguments, p_argcount, r_call_error);
+			r_return_value = construct(image, loaded, p_arguments, p_argcount, r_call_error, bridge);
 			return;
 		}
 	} else if (resolve(image, function)) {
-		r_return_value = call_value(std::move(image), function, InstanceContext(), p_arguments, p_argcount, r_call_error, nullptr);
+		r_return_value = vm::invoke_engine(std::move(image), function, InstanceContext(), p_arguments, p_argcount, r_call_error, nullptr, nullptr, bridge);
 		return;
 	}
 	r_call_error.error = GDEXTENSION_CALL_ERROR_INVALID_METHOD;
 }
 
-std::shared_ptr<const ClassImage> StaticCallable::constructed(Variant &r_script) const {
+ClassHandle StaticCallable::constructed(Variant &r_script) const {
 	if (!constructs || !is_valid()) {
 		return nullptr;
 	}
@@ -361,7 +335,7 @@ std::shared_ptr<const ClassImage> StaticCallable::constructed(Variant &r_script)
 	return script_image(owner);
 }
 
-bool StaticCallable::resolve(std::shared_ptr<const ClassImage> &r_image, int &r_function) const {
+bool StaticCallable::resolve(ClassHandle &r_image, int &r_function) const {
 	if (of_engine || constructs || !is_valid()) {
 		return false;
 	}
@@ -370,13 +344,13 @@ bool StaticCallable::resolve(std::shared_ptr<const ClassImage> &r_image, int &r_
 	return r_function >= 0 && r_image->module.functions[r_function].is_static;
 }
 
-StructMethodCallable::StructMethodCallable(const std::shared_ptr<const ClassImage> &p_image, int p_function, const uint8_t *p_self) :
+StructMethodCallable::StructMethodCallable(const ClassHandle &p_image, int p_function, const uint8_t *p_self) :
 		image(p_image), function(p_function), self(p_image->types[p_image->module.functions[p_function].params[0].type]), script(held_script(*p_image)) {
 	copy_value(image->types[image->module.functions[function].params[0].type], self.data, p_self);
 }
 
 bool StructMethodCallable::is_valid() const {
-	return !image->retired->load(std::memory_order_relaxed);
+	return !image->file->retired->load(std::memory_order_relaxed);
 }
 
 ObjectID StructMethodCallable::get_object() const {
@@ -397,14 +371,15 @@ int StructMethodCallable::get_argument_count(bool &r_is_valid) const {
 }
 
 void StructMethodCallable::call(const Variant **p_arguments, int p_argcount, Variant &r_return_value, GDExtensionCallError &r_call_error) const {
+	CallBridge *bridge = vm::take_call_bridge(r_return_value);
 	if (!is_valid()) {
 		r_call_error.error = GDEXTENSION_CALL_ERROR_INVALID_METHOD;
 		return;
 	}
-	r_return_value = call_value(image, function, InstanceContext(), p_arguments, p_argcount, r_call_error, nullptr, self.data);
+	r_return_value = vm::invoke_engine(image, function, InstanceContext(), p_arguments, p_argcount, r_call_error, nullptr, nullptr, bridge, self.data);
 }
 
-LambdaCallable::LambdaCallable(const std::shared_ptr<const ClassImage> &p_image, int p_function, const InstanceContext &p_context, const uint8_t *p_frame, const uint32_t *p_captures) :
+LambdaCallable::LambdaCallable(const ClassHandle &p_image, int p_function, const InstanceContext &p_context, const uint8_t *p_frame, const uint32_t *p_captures) :
 		image(p_image), function(p_function), context(p_context) {
 	if (context.owner) {
 		owner = ObjectID(instance_id(context.owner));
@@ -454,7 +429,7 @@ String LambdaCallable::get_as_text() const {
 }
 
 bool LambdaCallable::is_valid() const {
-	return (!context.storage || (!context.storage->freed && alive(owner))) && !image->retired->load(std::memory_order_relaxed);
+	return (!context.storage || (!context.storage->freed && alive(owner))) && !image->file->retired->load(std::memory_order_relaxed);
 }
 
 int LambdaCallable::get_argument_count(bool &r_is_valid) const {
@@ -463,11 +438,12 @@ int LambdaCallable::get_argument_count(bool &r_is_valid) const {
 }
 
 void LambdaCallable::call(const Variant **p_arguments, int p_argcount, Variant &r_return_value, GDExtensionCallError &r_call_error) const {
+	CallBridge *bridge = vm::take_call_bridge(r_return_value);
 	if (!is_valid()) {
 		r_call_error.error = GDEXTENSION_CALL_ERROR_INSTANCE_IS_NULL;
 		return;
 	}
-	r_return_value = call_value(image, function, context, p_arguments, p_argcount, r_call_error, captures);
+	r_return_value = vm::invoke_engine(image, function, context, p_arguments, p_argcount, r_call_error, nullptr, captures, bridge);
 }
 
 } // namespace petrichor

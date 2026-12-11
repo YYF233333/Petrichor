@@ -147,7 +147,7 @@ void PetExportPlugin::_export_file(const String &p_path, const String &p_type, c
 		get_export_platform()->add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, "Petrichor", vformat("Cannot read %s for export.", p_path));
 		return;
 	}
-	const std::shared_ptr<const ClassImage> image = compile_script(p_path, source, nullptr, true);
+	const ClassHandle image = compile_script(p_path, source, nullptr, true);
 	if (!image) {
 		skip();
 		get_export_platform()->add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, "Petrichor", vformat("%s has errors and is left out of the export.", p_path));

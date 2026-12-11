@@ -90,3 +90,23 @@ pub func failed_through_engine():
 	var make := Broken.new
 	make.call()
 	order.append("after make")
+
+
+class Base:
+	pub var seen := 0
+
+	func _init():
+		seen = pick()
+
+	func pick(x := 1) -> int:
+		return x
+
+
+class Leaf extends Base:
+	func pick(x := 2) -> int:
+		return x
+
+
+pub func inherited_init_by_value() -> int:
+	var make := Leaf.new
+	return make.call().seen

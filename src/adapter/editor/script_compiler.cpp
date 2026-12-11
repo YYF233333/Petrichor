@@ -48,39 +48,35 @@ compiler::Analysis &analysis() {
 // In the process, which the build prints for its budget (benchmarks/large.py).
 static std::atomic<int> compiled_outside;
 
-// The editor's process is one run (spec §12.6), where a class has one set of
-// static variables while their declarations, initializers and _static_init()
-// stay, and one value of each constant while its declarations do (§4.5): an
-// image compiled to run takes those of the last of its file still held, as a
-// subclass's compile gives its base a image of its own, and the compile that
-// writes the bytecode one that goes at once. Declarations that differ turn the
-// instances into placeholders (PetScript::set_image()), and the function
-// values the images before made fail too (§12.6).
-static void share_values(const std::shared_ptr<const ClassImage> &p_image) {
+static void share_values(const ClassHandle &p_image) {
 	static std::mutex mutex;
-	static std::map<std::string, std::vector<std::weak_ptr<const ClassImage>>> sharing;
+	struct Version {
+		std::weak_ptr<const FileImage> file;
+		std::weak_ptr<std::atomic<bool>> retired;
+	};
+	static std::map<std::string, std::vector<Version>> sharing;
 	std::lock_guard<std::mutex> lock(mutex);
-	std::vector<std::weak_ptr<const ClassImage>> &images = sharing[to_utf8(p_image->path)];
-	std::shared_ptr<const ClassImage> kept;
+	std::vector<Version> &images = sharing[to_utf8(p_image->path)];
+	ClassHandle kept;
 	for (auto each = images.rbegin(); each != images.rend() && !kept; ++each) {
-		kept = each->lock();
+		kept = { each->file.lock(), 0 };
 	}
-	images.erase(std::remove_if(images.begin(), images.end(), [](const std::weak_ptr<const ClassImage> &p_image) { return p_image.expired(); }), images.end());
+	images.erase(std::remove_if(images.begin(), images.end(), [](const Version &p_image) { return p_image.retired.expired(); }), images.end());
 	if (kept && kept->same_declarations(*p_image)) {
 		p_image->adopt_statics(*kept, true);
 		p_image->adopt_constants(*kept);
 	} else {
-		for (const std::weak_ptr<const ClassImage> &each : images) {
-			if (const std::shared_ptr<const ClassImage> old = each.lock()) {
-				old->retire();
+		for (const Version &each : images) {
+			if (const auto retired = each.retired.lock()) {
+				retired->store(true, std::memory_order_relaxed);
 			}
 		}
 		images.clear();
 	}
-	images.push_back(p_image);
+	images.push_back({ p_image.file, p_image.file->retired });
 }
 
-std::shared_ptr<const ClassImage> compile_script(const String &p_path, const String &p_source, std::vector<compiler::Diagnostic> *r_errors, bool p_report, compiler::CheckMode p_mode, std::vector<compiler::Diagnostic> *r_warnings, String *r_load_error) {
+ClassHandle compile_script(const String &p_path, const String &p_source, std::vector<compiler::Diagnostic> *r_errors, bool p_report, compiler::CheckMode p_mode, std::vector<compiler::Diagnostic> *r_warnings, String *r_load_error) {
 	std::shared_ptr<const compiler::CompileResult> result;
 	// Declarations, compiled when a loaded script is first asked about, take
 	// no part in the analysis, whose passes take a lock while they load scenes.
@@ -114,7 +110,7 @@ std::shared_ptr<const ClassImage> compile_script(const String &p_path, const Str
 		return nullptr;
 	}
 	String load_error;
-	std::shared_ptr<const ClassImage> image;
+	ClassHandle image;
 	// The game verifies what it reads; the editor checks the compiler's output
 	// the same way, so that a compiler error is reported instead of run.
 	std::string problem;
@@ -125,7 +121,7 @@ std::shared_ptr<const ClassImage> compile_script(const String &p_path, const Str
 		// file compiled as this one is. Inner classes of two files can extend
 		// each other's classes, which no image can be loaded for.
 		thread_local std::vector<String> extending;
-		const ClassImage::BaseLoader compiled = [&](const String &p_class) -> std::shared_ptr<const ClassImage> {
+		const ClassImage::BaseLoader compiled = [&](const String &p_class) -> ClassHandle {
 			const String file = p_class.get_slice("::", 0);
 			if (std::find(extending.begin(), extending.end(), file) != extending.end()) {
 				load_error = "The classes of this script and of " + file + " extend each other's.";
@@ -133,11 +129,11 @@ std::shared_ptr<const ClassImage> compile_script(const String &p_path, const Str
 			}
 			extending.push_back(p_path);
 			const compiler::ProjectApi &project = analysis_pass ? *analysis().pass_classes().get_project() : SceneIndex::get();
-			const std::shared_ptr<const ClassImage> image = compile_script(file, to_godot(project.script_source(to_utf8(file)).value_or(std::string())), nullptr, p_report, p_mode);
+			const ClassHandle image = compile_script(file, to_godot(project.script_source(to_utf8(file)).value_or(std::string())), nullptr, p_report, p_mode);
 			extending.pop_back();
 			return image ? image->find_class(p_class) : nullptr;
 		};
-		std::shared_ptr<const ClassImage> base;
+		ClassHandle base;
 		if (!result->module.base_script.empty()) {
 			const String base_path = to_godot(result->module.base_script);
 			base = compiled(base_path);
@@ -169,7 +165,7 @@ bool write_bytecode(const String &p_path) {
 		return false;
 	}
 	const compiler::Analysis::Pass analysis_pass(analysis(), &SceneIndex::get());
-	const std::shared_ptr<const ClassImage> image = compile_script(p_path, FileAccess::get_file_as_string(p_path), nullptr, false);
+	const ClassHandle image = compile_script(p_path, FileAccess::get_file_as_string(p_path), nullptr, false);
 	return image && write_compiled(compiled_path, *image);
 }
 
@@ -204,7 +200,7 @@ ProjectReport build_project(bool p_write, bool p_command) {
 		std::vector<compiler::Diagnostic> found;
 		std::vector<compiler::Diagnostic> warnings;
 		String load_error;
-		const std::shared_ptr<const ClassImage> image = compile_script(path, FileAccess::get_file_as_string(path), &found, false, compiler::CheckMode::Program, &warnings, &load_error);
+		const ClassHandle image = compile_script(path, FileAccess::get_file_as_string(path), &found, false, compiler::CheckMode::Program, &warnings, &load_error);
 		if (!image && found.empty()) {
 			found.emplace_back().message = to_utf8(load_error);
 		} else if (image && p_write && !write_compiled(cache_path(path), *image)) {

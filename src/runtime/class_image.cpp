@@ -100,47 +100,43 @@ Variant known_value(const TypeImage &p_type, const bytecode::Constant &p_constan
 
 // Runs a constants function (bytecode/module.h); false after its program
 // error, which it reported.
-bool compute_constants(const std::shared_ptr<const ClassImage> &p_image, int32_t p_function) {
+bool compute_constants(const ClassHandle &p_image, int32_t p_function) {
 	GDExtensionCallError error;
 	bool failed = false;
-	vm::call(p_image, p_function, InstanceContext(), nullptr, 0, error, &failed);
+	vm::invoke_engine(p_image, p_function, InstanceContext(), nullptr, 0, error, &failed);
 	return !failed;
 }
 
 } // namespace
 
-std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, const String &p_path, String &r_error, const std::shared_ptr<const ClassImage> &p_base) {
-	if (!check_value_sizes(r_error)) {
-		return nullptr;
-	}
-	auto image = std::make_shared<ClassImage>();
-	image->module = std::move(p_module);
-	image->base = p_base;
+bool FileImage::link(uint32_t p_index, const ClassHandle &p_base, String &r_error) {
+	ClassImage *image = &classes[p_index];
 	if (p_base) {
-		image->lineage = p_base->lineage;
+		image->base = locate(p_base);
+		for (ClassLocation parent : p_base->lineage) {
+			image->lineage.push_back(locate(p_base.file->resolve(parent)));
+		}
 	}
-	image->lineage.push_back(image.get());
+	image->lineage.push_back({ 0, image->index });
 	if (image->module.base_script.empty() != !p_base || (p_base && (p_base->path != to_godot(image->module.base_script) || p_base->module.base_class != image->module.base_class || image->module.inherited_members != p_base->module.members.size()))) {
 		r_error = "Base script does not match this class. Rebuild the project.";
-		return nullptr;
+		return false;
 	}
 	for (uint32_t i = 0; i < image->module.inherited_members; ++i) {
 		const auto &a = image->module.members[i];
 		const auto &b = p_base->module.members[i];
 		if (a.name != b.name || a.offset != b.offset || !same_type(image->module, a.type, p_base->module, b.type) || a.is_pub != b.is_pub || a.is_export != b.is_export || a.is_onready != b.is_onready || a.must_assign != b.must_assign || a.is_late != b.is_late || a.setter != b.setter || a.getter != b.getter) {
 			r_error = "Inherited member layout changed. Rebuild the project.";
-			return nullptr;
+			return false;
 		}
 	}
 	for (size_t i = 0; p_base && i < p_base->module.functions.size(); i++) {
 		const std::string &name = p_base->module.functions[i].name;
 		if (!p_base->module.functions[i].is_lambda && (name.empty() || name[0] != '@') && (i >= image->module.functions.size() || image->module.functions[i].name != name)) {
 			r_error = "Base method declaration changed. Rebuild the project.";
-			return nullptr;
+			return false;
 		}
 	}
-	image->path = p_path;
-	image->source = p_path;
 	const bytecode::Module &module = image->module;
 	image->global_name = to_godot(module.global_name);
 	image->base_class = to_godot(module.base_class);
@@ -165,18 +161,18 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 			// Each class's _init() has its own visibility (spec §6.1).
 			if (parent >= 0 && function.name != "_init" && (function.is_static != p_base->module.functions[parent].is_static || function.is_pub != p_base->module.functions[parent].is_pub)) {
 				r_error = "Base method declaration changed. Rebuild the project.";
-				return nullptr;
+				return false;
 			}
 			if (function.base_signature != expected || (function.is_inherited && (parent < 0 || signature_key(module, function) != expected))) {
 				r_error = "Base method signature changed. Rebuild the project.";
-				return nullptr;
+				return false;
 			}
 		}
-		FunctionOrigin origin;
+		ClassImage::FunctionOrigin origin;
 		if (function.is_inherited) {
-			origin.image = p_base;
-			origin.index = parent;
-			resolve_function(origin.image, origin.index);
+			const ClassImage::FunctionOrigin &inherited = p_base->function_origins[parent];
+			origin.index = inherited.index >= 0 ? inherited.index : parent;
+			origin.owner = locate(inherited.index >= 0 ? p_base.file->resolve(inherited.owner) : p_base);
 		}
 		image->function_origins.push_back(origin);
 		if (function.name == "_init") {
@@ -184,7 +180,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		}
 		// The checker gave them the engine's signatures (spec §4.6).
 		static const char *const virtual_names[] = { "_notification", "_to_string", "_get", "_set", "_get_property_list", "_validate_property", "_property_can_revert", "_property_get_revert" };
-		static_assert(std::size(virtual_names) == size_t(Virtual::Count));
+		static_assert(std::size(virtual_names) == size_t(ClassImage::Virtual::Count));
 		for (size_t v = 0; v < std::size(virtual_names); v++) {
 			if (function.name == virtual_names[v]) {
 				image->virtuals[v] = int(i);
@@ -222,7 +218,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		native.bind = gdextension_interface::classdb_get_method_bind(owner._native_ptr(), method._native_ptr(), call.hash);
 		if (!native.bind) {
 			r_error = vformat("the engine has no method %s.%s() with this signature", owner, method);
-			return nullptr;
+			return false;
 		}
 		native.direct = std::find(call.params.begin(), call.params.end(), ValueType::Variant) == call.params.end();
 		for (size_t d = 0; d < call.defaults.size(); d++) {
@@ -235,7 +231,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 			const NativeValue &stored = image->natives.emplace_back(type);
 			if (!from_variant(type, value, stored.data())) {
 				r_error = vformat("a default value of %s.%s() does not fit its parameter", owner, method);
-				return nullptr;
+				return false;
 			}
 			native.defaults.push_back(engine_value(type, stored.data()));
 		}
@@ -251,7 +247,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		const GDExtensionPtrUtilityFunction pointer = gdextension_interface::variant_get_ptr_utility_function(name._native_ptr(), call.hash);
 		if (!pointer) {
 			r_error = "the engine has no utility function " + to_godot(call.function) + " with this signature";
-			return nullptr;
+			return false;
 		}
 		// The engine's wrapi() overflows on spans beyond int64 and traps on
 		// INT64_MIN % -1 (core/math/math_funcs.h:654-656), and its wrap() cuts
@@ -284,7 +280,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		const GDExtensionPtrOperatorEvaluator pointer = gdextension_interface::variant_get_ptr_operator_evaluator(GDExtensionVariantOperator(call.op), engine_type(call.left), right);
 		if (!pointer) {
 			r_error = vformat("the engine has no operator %d for %s and %s", call.op, bytecode::value_type_name(call.left), bytecode::value_type_name(call.right));
-			return nullptr;
+			return false;
 		}
 		image->evaluators.push_back(pointer);
 	}
@@ -294,7 +290,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		const GDExtensionPtrSetter setter = gdextension_interface::variant_get_ptr_setter(engine_type(field.base), name._native_ptr());
 		if (!getter || !setter) {
 			r_error = vformat("%s has no member %s", bytecode::value_type_name(field.base), name);
-			return nullptr;
+			return false;
 		}
 		image->getters.push_back(getter);
 		image->setters.push_back(setter);
@@ -303,7 +299,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		const GDExtensionPtrConstructor pointer = gdextension_interface::variant_get_ptr_constructor(engine_type(call.type), int32_t(call.index));
 		if (!pointer) {
 			r_error = vformat("%s has no constructor %d", bytecode::value_type_name(call.type), call.index);
-			return nullptr;
+			return false;
 		}
 		image->constructors.push_back(pointer);
 	}
@@ -314,7 +310,7 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		const GDExtensionPtrBuiltInMethod pointer = gdextension_interface::variant_get_ptr_builtin_method(engine_type(call.base), name._native_ptr(), call.hash);
 		if (!pointer) {
 			r_error = vformat("%s has no method %s with this signature", bytecode::value_type_name(call.base), name);
-			return nullptr;
+			return false;
 		}
 		ClassImage::BuiltinCall &entry = image->builtin_calls.emplace_back();
 		entry.method = pointer;
@@ -341,19 +337,13 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 	}
 	image->member_links.reset(new std::atomic<uint64_t>[module.properties.size()]());
 	image->method_links.reset(new std::atomic<uint64_t>[module.method_calls.size()]());
-	image->class_links.reset(new std::atomic<const ClassLink *>[module.classes.size()]());
-	image->autoload_links.reset(new std::atomic<const ClassLink *>[module.constants.size()]());
-	// Each constant once (spec §4.5), its containers read-only at every level,
-	// as GDScript makes them (modules/gdscript/gdscript_analyzer.cpp:5318-5367).
-	// What the compiler knows is set here, the rest by the constants functions,
-	// which a module compiled for declarations only has none of: it loads no
-	// resources (pub_constant()).
+	image->class_links = std::make_unique<ClassImage::ClassLink[]>(module.classes.size());
 	for (const bytecode::Constant &constant : module.constants) {
 		const TypeImage &type = types[constant.type];
 		image->values.push_back(constant.computed ? Variant() : known_value(type, constant));
 		if (!constant.builtin.empty() && image->values.back().get_type() != variant_type(type.storage)) {
 			r_error = vformat("the engine has no %s constant %s", bytecode::value_type_name(type.storage), to_godot(constant.builtin));
-			return nullptr;
+			return false;
 		}
 		freeze(image->values.back());
 		const bool own_layout = type.kind == bytecode::TypeKind::Value || type.kind == bytecode::TypeKind::Array || type.kind == bytecode::TypeKind::Dictionary;
@@ -365,97 +355,171 @@ std::shared_ptr<ClassImage> ClassImage::load_class(bytecode::Module &&p_module, 
 		from_variant(type, image->values.back(), stored, false);
 		image->native_values.push_back(stored);
 	}
-	if (module.constants_function >= 0 && !compute_constants(image, module.constants_function)) {
-		r_error = "A constant could not be computed. Rebuild the project.";
-		return nullptr;
-	}
-	return image;
+	return true;
 }
 
-std::shared_ptr<const ClassImage> ClassImage::load(bytecode::Module &&p_module, const String &p_path, String &r_error, const std::shared_ptr<const ClassImage> &p_base, const BaseLoader &p_bases) {
-	// A base held through its file's image, which a class of that file extends.
-	const std::shared_ptr<ClassImage> image = load_class(std::move(p_module), p_path, r_error, p_base && !p_base.use_count() ? p_base->self() : p_base);
-	if (!image || image->module.inner_classes.empty()) {
-		return image;
+ClassLocation FileImage::locate(const ClassHandle &p_target) {
+	if (p_target.file.get() == this) {
+		return { 0, p_target.index };
 	}
-	// The inner classes (spec §4.1), each after its base when that is a class
-	// of this file; the base of any other comes from `p_bases`, or from the
-	// current image of its script. A base of this file is not held, as this
-	// image holds them all and those who hold any of them hold this image
-	// (self()): an inner class extending the class around it would hold it,
-	// which holds the inner class.
-	const std::string file = to_utf8(p_path);
-	std::unordered_map<std::string, std::shared_ptr<ClassImage>> loaded{ { file, image } };
-	std::vector<std::string> loading;
-	std::function<std::shared_ptr<ClassImage>(const std::string &)> at = [&](const std::string &p_inner) -> std::shared_ptr<ClassImage> {
-		const auto found = loaded.find(p_inner);
-		if (found != loaded.end()) {
-			return found->second;
+	const auto found = std::find(imports.begin(), imports.end(), p_target.file);
+	const uint32_t slot = uint32_t(found - imports.begin());
+	if (found == imports.end()) {
+		imports.push_back(p_target.file);
+	}
+	return { slot + 1, p_target.index };
+}
+
+ClassHandle FileImage::resolve(ClassLocation p_location) const {
+	return { p_location.file ? imports[p_location.file - 1] : shared_from_this(), p_location.index };
+}
+
+namespace {
+struct FileReferences {
+	std::weak_ptr<const FileImage> file;
+	std::unordered_map<uint64_t, std::shared_ptr<const Variant>> scripts;
+};
+std::mutex references_mutex;
+std::unordered_map<const FileImage *, FileReferences> references;
+
+struct ClassSource {
+	const bytecode::Module *module;
+	std::string path;
+	uint32_t parent;
+};
+
+void collect_classes(const bytecode::Module &p_module, const std::string &p_path, uint32_t p_parent, std::vector<ClassSource> &r_classes) {
+	const uint32_t index = uint32_t(r_classes.size());
+	r_classes.push_back({ &p_module, p_path, p_parent });
+	for (const bytecode::Module &child : p_module.inner_classes) {
+		collect_classes(child, p_path + "::" + child.name, index, r_classes);
+	}
+}
+} //namespace
+
+FileImage::~FileImage() {
+	decltype(references)::node_type released;
+	{
+		std::lock_guard<std::mutex> lock(references_mutex);
+		released = references.extract(this);
+	}
+}
+
+void FileImage::clear_live_values() {
+	decltype(references) released;
+	std::vector<std::shared_ptr<const FileImage>> live;
+	{
+		std::lock_guard<std::mutex> lock(references_mutex);
+		released.swap(references);
+		for (const auto &entry : released) {
+			if (std::shared_ptr<const FileImage> file = entry.second.file.lock()) {
+				live.push_back(std::move(file));
+			}
 		}
-		if (std::find(loading.begin(), loading.end(), p_inner) != loading.end()) {
+	}
+	for (const auto &file : live) {
+		for (uint32_t i = 0; i < file->class_count; ++i) {
+			file->classes[i].clear_values();
+		}
+	}
+}
+
+ClassHandle ClassImage::load(bytecode::Module &&p_module, const String &p_path, String &r_error, const ClassHandle &p_base, const BaseLoader &p_bases) {
+	if (!check_value_sizes(r_error)) {
+		return {};
+	}
+	auto file = std::make_shared<FileImage>();
+	const std::string path = to_utf8(p_path);
+	std::vector<ClassSource> sources;
+	collect_classes(p_module, path, 0, sources);
+	file->class_count = uint32_t(sources.size());
+	file->classes = std::make_unique<ClassImage[]>(sources.size());
+	std::unordered_map<std::string, uint32_t> indices;
+	for (uint32_t i = 0; i < sources.size(); ++i) {
+		ClassImage &image = file->classes[i];
+		image.file = file.get();
+		image.index = i;
+		image.path = to_godot(sources[i].path);
+		image.source = p_path;
+		indices.emplace(sources[i].path, i);
+		if (i) {
+			image.module = *sources[i].module;
+			image.module.inner_classes.clear();
+			file->classes[sources[i].parent].children.push_back({ 0, i });
+		}
+	}
+	file->classes[0].module = std::move(p_module);
+	std::vector<bool> visiting(sources.size());
+	std::vector<uint32_t> order;
+	const std::function<bool(uint32_t)> link = [&](uint32_t i) {
+		ClassImage &image = file->classes[i];
+		if (!image.lineage.empty()) {
+			return true;
+		}
+		if (visiting[i]) {
 			r_error = "Inheritance cycle in compiled scripts.";
-			return nullptr;
+			return false;
 		}
-		const bytecode::Module *module = &image->module;
-		for (size_t at_name = p_inner.find("::"); module && at_name != std::string::npos;) {
-			const size_t next = p_inner.find("::", at_name + 2);
-			const std::string name = p_inner.substr(at_name + 2, next == std::string::npos ? next : next - at_name - 2);
-			const auto inner = std::find_if(module->inner_classes.begin(), module->inner_classes.end(), [&](const bytecode::Module &p_module) { return p_module.name == name; });
-			module = inner == module->inner_classes.end() ? nullptr : &*inner;
-			at_name = next;
-		}
-		if (!module || script_file(p_inner) != file) {
-			r_error = "Base script " + to_godot(p_inner) + " is not in the compiled script. Rebuild the project.";
-			return nullptr;
-		}
-		loading.push_back(p_inner);
-		std::shared_ptr<const ClassImage> base;
-		if (!module->base_script.empty()) {
-			const String base_path = to_godot(module->base_script);
-			base = script_file(module->base_script) == file ? std::shared_ptr<const ClassImage>(std::shared_ptr<const ClassImage>(), at(module->base_script).get()) : (p_bases ? p_bases(base_path) : script_image(base_path));
+		visiting[i] = true;
+		ClassHandle base;
+		const std::string &name = image.module.base_script;
+		if (!i) {
+			base = p_base;
+		} else if (!name.empty()) {
+			if (script_file(name) == path) {
+				const auto found = indices.find(name);
+				if (found != indices.end() && link(found->second)) {
+					base = { file, found->second };
+				}
+			} else {
+				const String base_path = to_godot(name);
+				base = p_bases ? p_bases(base_path) : script_image(base_path);
+			}
 			if (!base) {
 				if (r_error.is_empty()) {
-					r_error = "Base script " + base_path + " could not be loaded. Rebuild the project.";
+					r_error = "Base script " + to_godot(name) + " could not be loaded. Rebuild the project.";
 				}
-				return nullptr;
-			}
-		}
-		loading.pop_back();
-		bytecode::Module copy = *module;
-		copy.inner_classes.clear(); // Each inner class's own image has them.
-		const std::shared_ptr<ClassImage> inner = load_class(std::move(copy), to_godot(p_inner), r_error, base);
-		if (inner) {
-			inner->source = image->source;
-			inner->file_image = image.get();
-			loaded[p_inner] = inner;
-		}
-		return inner;
-	};
-	const std::function<bool(ClassImage &, const bytecode::Module &, const std::string &)> attach = [&](ClassImage &r_outer, const bytecode::Module &p_module, const std::string &p_outer) {
-		for (const bytecode::Module &module : p_module.inner_classes) {
-			const std::string path = p_outer + "::" + module.name;
-			const std::shared_ptr<ClassImage> inner = at(path);
-			if (!inner || !attach(*inner, module, path)) {
 				return false;
 			}
-			r_outer.inner_classes.push_back(inner);
 		}
+		if (!file->link(i, base, r_error)) {
+			return false;
+		}
+		order.push_back(i);
 		return true;
 	};
-	return attach(*image, image->module, file) ? image : nullptr;
+	for (uint32_t i = 0; i < sources.size(); ++i) {
+		if (!link(i)) {
+			return {};
+		}
+	}
+	{
+		std::lock_guard<std::mutex> lock(references_mutex);
+		references[file.get()].file = file;
+	}
+	for (uint32_t i : order) {
+		const int function = file->classes[i].module.constants_function;
+		if (function >= 0 && !compute_constants({ file, i }, function)) {
+			r_error = "A constant could not be computed. Rebuild the project.";
+			return {};
+		}
+	}
+	return { file, 0 };
 }
 
-std::shared_ptr<const ClassImage> ClassImage::find_class(const String &p_path) const {
+ClassHandle ClassImage::find_class(const String &p_path) const {
 	if (p_path == path) {
-		return self();
+		return self_handle();
 	}
-	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
+	for (ClassLocation child : children) {
+		const ClassHandle inner = file->resolve(child);
 		if (p_path == inner->path || p_path.begins_with(inner->path + String("::"))) {
 			return inner->find_class(p_path);
 		}
 	}
-	return nullptr;
+	return {};
 }
+
 bool pub_constant(const ClassImage &p_image, const StringName &p_name, Variant &r_value) {
 	for (const bytecode::NamedConstant &constant : p_image.module.named_constants) {
 		if (!constant.is_pub || to_godot(constant.name) != String(p_name)) {
@@ -483,28 +547,25 @@ Variant reflected_value(const ClassImage &p_image, int32_t p_index) {
 	const Variant index = p_index;
 	const Variant *args[] = { &index };
 	GDExtensionCallError error;
-	return vm::call(p_image.self(), p_image.module.reflected_function, InstanceContext(), args, 1, error);
+	return vm::invoke_engine(p_image.self_handle(), p_image.module.reflected_function, InstanceContext(), args, 1, error);
 }
 
 bool ClassImage::fits_class(GDExtensionObjectPtr p_object, uint32_t p_index) const {
 	const String &path = class_scripts[p_index];
 	const bool scripted = !path.is_empty() && class_interfaces[p_index].is_empty();
-	// Until the class is linked, its path finds it among the object's
-	// classes, so that a class that is not loaded is not looked for: one named
-	// only as a type is not loaded (spec §2.1).
-	const bool linked = scripted && class_links[p_index].load(std::memory_order_relaxed);
-	// An object of this language is of the class when its image has the
-	// class's script at the depth of the class, which also makes it of the
-	// engine class the script extends. Other objects, and the placeholders of
-	// the editor, compare their scripts along their bases.
+	bool cached = false;
+	if (scripted) {
+		std::lock_guard<std::mutex> lock(link_mutex);
+		cached = class_links[p_index].generation != 0;
+	}
 	if (const InstanceStorage *storage = scripted ? instance_storage(p_object) : nullptr) {
-		const std::vector<const ClassImage *> &have = storage->layout().lineage;
-		if (!linked && std::none_of(have.begin(), have.end(), [&](const ClassImage *p_image) { return p_image->path == path; })) {
+		const ClassImage &layout = storage->layout();
+		if (!cached && std::none_of(layout.lineage.begin(), layout.lineage.end(), [&](ClassLocation ancestor) { return layout.file->at(ancestor).path == path; })) {
 			return false;
 		}
-		if (const ClassLink *link = link_class(p_index, false)) {
-			const size_t depth = link->image->lineage.size() - 1;
-			return depth < have.size() && have[depth]->script == link->image->script;
+		if (const ClassHandle target = link_class(p_index, false)) {
+			const size_t depth = target->lineage.size() - 1;
+			return depth < layout.lineage.size() && layout.file->at(layout.lineage[depth]).script == target->script;
 		}
 	}
 	Object *object = internal::get_object_instance_binding(p_object);
@@ -518,11 +579,11 @@ bool ClassImage::fits_class(GDExtensionObjectPtr p_object, uint32_t p_index) con
 		return true;
 	}
 	const Variant script = object->get_script();
-	if (!linked && !has_script(script, path)) {
+	if (!cached && !has_script(script, path)) {
 		return false;
 	}
-	const ClassLink *link = link_class(p_index, false);
-	return link ? extends_script(script, link->object) : has_script(script, path);
+	Variant target;
+	return link_class(p_index, false, &target) ? extends_script(script, target) : has_script(script, path);
 }
 
 namespace {
@@ -541,90 +602,104 @@ void next_link_generation() {
 }
 
 void register_autoload(const StringName &p_name, const Variant &p_node) {
+	Variant next = p_node;
 	{
 		std::lock_guard<std::mutex> lock(autoloads_mutex);
 		if (!autoloads) {
 			autoloads = new HashMap<StringName, Variant>();
 		}
-		(*autoloads)[p_name] = p_node;
+		std::swap((*autoloads)[p_name], next);
 	}
 	next_link_generation();
 }
 
 void clear_autoloads() {
-	std::lock_guard<std::mutex> lock(autoloads_mutex);
-	delete autoloads;
-	autoloads = nullptr;
-}
-
-const ClassImage::ClassLink *ClassImage::keep_link(std::atomic<const ClassLink *> &r_link, uint32_t p_generation, const ClassImage *p_image, const Variant &p_object) const {
-	std::lock_guard<std::mutex> lock(link_mutex);
-	const ClassLink *link = class_link_records.emplace_back(new ClassLink{ p_generation, p_image, p_object }).get();
-	r_link.store(link, std::memory_order_release);
-	return link;
-}
-
-const ClassImage::ClassLink *ClassImage::link_class(uint32_t p_class, bool p_load) const {
-	// Read before the image: a script that gets a new image meanwhile counts
-	// it after, and the link is of a generation before it.
-	const uint32_t now = link_generation();
-	const ClassLink *link = class_links[p_class].load(std::memory_order_acquire);
-	if (link && link->generation == now) {
-		return link;
-	}
-	// The script is loaded outside the lock, as it may run code that loads more.
-	const Variant script = link ? link->object : class_script(class_scripts[p_class], p_load);
-	const std::shared_ptr<const ClassImage> current = linked_image(script);
-	return current ? keep_link(class_links[p_class], now, current.get(), script) : nullptr;
-}
-
-const ClassImage::ClassLink *ClassImage::link_singleton(uint32_t p_class) const {
-	const uint32_t now = link_generation();
-	const ClassLink *link = class_links[p_class].load(std::memory_order_acquire);
-	if (link && link->generation == now) {
-		return link;
-	}
-	const GDExtensionObjectPtr singleton = gdextension_interface::global_get_singleton(classes[p_class]._native_ptr());
-	return singleton ? keep_link(class_links[p_class], now, nullptr, object_variant(singleton)) : nullptr;
-}
-
-const ClassImage::ClassLink *ClassImage::link_autoload(uint32_t p_constant) const {
-	const uint32_t now = link_generation();
-	const ClassLink *link = autoload_links[p_constant].load(std::memory_order_acquire);
-	if (link && link->generation == now) {
-		return link;
-	}
-	Variant node;
+	std::unique_ptr<HashMap<StringName, Variant>> released;
 	{
 		std::lock_guard<std::mutex> lock(autoloads_mutex);
-		const StringName name = values[p_constant];
+		released.reset(std::exchange(autoloads, nullptr));
+	}
+}
+
+ClassHandle ClassImage::link_class(uint32_t p_class, bool p_load, Variant *r_script) const {
+	const uint32_t now = link_generation();
+	std::shared_ptr<const Variant> script;
+	ClassHandle cached;
+	{
+		std::lock_guard<std::mutex> lock(link_mutex);
+		const ClassLink &link = class_links[p_class];
+		if (link.generation == now) {
+			cached = { link.file.lock(), link.index };
+			if (cached && !r_script) {
+				return cached;
+			}
+		}
+		script = link.script.lock();
+	}
+	if (cached && script) {
+		*r_script = *script;
+		return cached;
+	}
+	const Variant object = script ? *script : class_script(class_scripts[p_class], p_load);
+	const ClassHandle current = resolve_script_image(object);
+	if (!current) {
+		return {};
+	}
+	if (!script) {
+		auto held_script = std::make_shared<const Variant>(object);
+		std::lock_guard<std::mutex> lock(references_mutex);
+		const auto found = references.find(file);
+		if (found == references.end()) {
+			return {};
+		}
+		script = found->second.scripts.emplace(object_id_of(object), held_script).first->second;
+	}
+	{
+		std::lock_guard<std::mutex> lock(link_mutex);
+		class_links[p_class] = { now, current.file, current.index, script };
+	}
+	if (r_script) {
+		*r_script = object;
+	}
+	return current;
+}
+
+Variant ClassImage::global_object(uint32_t p_index, bool p_autoload) const {
+	const uint64_t key = (uint64_t(p_index) << 1) | uint64_t(p_autoload);
+	const uint32_t now = link_generation();
+	{
+		std::lock_guard<std::mutex> lock(link_mutex);
+		const GlobalLink *cached = global_links.getptr(key);
+		if (cached && cached->generation == now) {
+			return cached->object;
+		}
+	}
+	Variant object;
+	if (p_autoload) {
+		std::lock_guard<std::mutex> lock(autoloads_mutex);
+		const StringName name = values[p_index];
 		const Variant *found = autoloads ? autoloads->getptr(name) : nullptr;
-		node = found ? *found : Variant();
+		if (found && type_of(*found) == Variant::OBJECT && !is_none(*found)) {
+			object = *found;
+		}
+	} else if (GDExtensionObjectPtr singleton = gdextension_interface::global_get_singleton(classes[p_index]._native_ptr())) {
+		object = object_variant(singleton);
 	}
-	return is_none(node) || type_of(node) != Variant::OBJECT ? nullptr : keep_link(autoload_links[p_constant], now, nullptr, node);
-}
-
-std::shared_ptr<const ClassImage> ClassImage::self() const {
-	return file_image ? std::shared_ptr<const ClassImage>(file_image->shared_from_this(), this) : shared_from_this();
-}
-
-void ClassImage::retire() const {
-	retired->store(true, std::memory_order_relaxed);
-	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
-		inner->retire();
+	if (type_of(object) != Variant::OBJECT) {
+		return {};
 	}
-}
-
-void ClassImage::resolve_function(std::shared_ptr<const ClassImage> &r_image, int &r_index) {
-	const FunctionOrigin origin = r_image->function_origins[r_index];
-	if (origin.image) {
-		r_image = origin.image;
-		r_index = origin.index;
+	Variant previous = object;
+	{
+		std::lock_guard<std::mutex> lock(link_mutex);
+		GlobalLink &link = global_links[key];
+		link.generation = now;
+		std::swap(link.object, previous);
 	}
+	return object;
 }
 
 bool ClassImage::has_signature(const StringName &p_name, uint32_t p_signature) const {
-	for (const ClassImage *image = this; image; image = image->base.get()) {
+	for (const ClassImage *image = this; image; image = image->base_ptr()) {
 		const int index = image->find_function(p_name);
 		const auto &others = image->interface_signatures;
 		if (index >= 0 && (image->function_signatures[index] == p_signature || std::find(others.begin(), others.end(), std::pair(index, p_signature)) != others.end())) {
@@ -653,10 +728,11 @@ void ClassImage::finish_constants() const {
 	// Once, though the image is set again.
 	std::call_once(finished, [&] {
 		if (module.waiting_function >= 0) {
-			compute_constants(self(), module.waiting_function);
+			compute_constants(self_handle(), module.waiting_function);
 		}
 	});
-	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
+	for (ClassLocation child : children) {
+		const ClassHandle inner = file->resolve(child);
 		inner->finish_constants();
 	}
 }
@@ -675,15 +751,16 @@ void ClassImage::set_constant(uint32_t p_index, const uint8_t *p_value) const {
 }
 
 bool ClassImage::waits() const {
-	return module.waiting_function >= 0 || std::any_of(inner_classes.begin(), inner_classes.end(), [](const std::shared_ptr<const ClassImage> &p_inner) { return p_inner->waits(); });
+	return module.waiting_function >= 0 || std::any_of(children.begin(), children.end(), [&](ClassLocation child) { return file->resolve(child)->waits(); });
 }
 
 void ClassImage::adopt_statics(const ClassImage &p_previous, bool p_same_text) const {
 	if (!p_same_text || module.static_text == p_previous.module.static_text) {
 		statics = p_previous.statics;
 	}
-	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
-		if (const std::shared_ptr<const ClassImage> previous = p_previous.find_class(inner->path)) {
+	for (ClassLocation child : children) {
+		const ClassHandle inner = file->resolve(child);
+		if (const ClassHandle previous = p_previous.find_class(inner->path)) {
 			inner->adopt_statics(*previous, p_same_text);
 		}
 	}
@@ -698,8 +775,9 @@ void ClassImage::adopt_constants(const ClassImage &p_previous) const {
 			copy_value(types[module.constants[at].type], native_values[at], p_previous.native_values[from]);
 		}
 	}
-	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
-		if (const std::shared_ptr<const ClassImage> previous = p_previous.find_class(inner->path)) {
+	for (ClassLocation child : children) {
+		const ClassHandle inner = file->resolve(child);
+		if (const ClassHandle previous = p_previous.find_class(inner->path)) {
 			inner->adopt_constants(*previous);
 		}
 	}
@@ -720,25 +798,15 @@ void ClassImage::clear_values() const {
 		unloaded = loaded;
 		loaded.clear();
 	}
-	// The scripts of the classes it links, which may link it in turn.
-	std::vector<std::unique_ptr<const ClassLink>> unlinked;
+	decltype(global_links) globals;
 	{
 		std::lock_guard<std::mutex> lock(link_mutex);
-		for (size_t i = 0; i < module.classes.size(); i++) {
-			class_links[i].store(nullptr, std::memory_order_relaxed);
-		}
-		for (size_t i = 0; i < module.constants.size(); i++) {
-			autoload_links[i].store(nullptr, std::memory_order_relaxed);
-		}
-		std::swap(unlinked, class_link_records);
+		std::swap(globals, global_links);
 	}
 	for (uint32_t index = 0; index < native_values.size(); index++) {
 		if (native_values[index]) {
 			clear_value(types[module.constants[index].type], native_values[index], false);
 		}
-	}
-	for (const std::shared_ptr<const ClassImage> &inner : inner_classes) {
-		inner->clear_values();
 	}
 }
 
@@ -850,7 +918,7 @@ bool ClassImage::same_declarations(const ClassImage &p_other) const {
 		return count;
 	};
 	// A base of the same file is compared with the file's classes.
-	if (a.base_script != b.base_script || bool(base) != bool(p_other.base) || (base && script_file(to_utf8(base->path)) != script_file(to_utf8(path)) && !base->same_declarations(*p_other.base))) {
+	if (a.base_script != b.base_script || bool(base) != bool(p_other.base) || (base && base->file != 0 && !file->at(*base).same_declarations(*p_other.base_class_image()))) {
 		return false;
 	}
 	if (a.declarations_only || b.declarations_only) {
@@ -936,13 +1004,13 @@ bool ClassImage::same_declarations(const ClassImage &p_other) const {
 			}
 		}
 	}
-	if (inner_classes.size() != p_other.inner_classes.size()) {
+	if (children.size() != p_other.children.size()) {
 		return false;
 	}
-	for (size_t i = 0; i < inner_classes.size(); i++) {
-		const bytecode::Module &x = inner_classes[i]->module;
-		const bytecode::Module &y = p_other.inner_classes[i]->module;
-		if (x.name != y.name || x.is_pub != y.is_pub || !inner_classes[i]->same_declarations(*p_other.inner_classes[i])) {
+	for (size_t i = 0; i < children.size(); i++) {
+		const bytecode::Module &x = file->resolve(children[i])->module;
+		const bytecode::Module &y = p_other.file->resolve(p_other.children[i])->module;
+		if (x.name != y.name || x.is_pub != y.is_pub || !file->resolve(children[i])->same_declarations(*p_other.file->resolve(p_other.children[i]))) {
 			return false;
 		}
 	}

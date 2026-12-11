@@ -33,19 +33,24 @@ PetHeader parse_header(const godot::String &p_source);
 // it is absolute, as in GDScript (modules/gdscript/gdscript_parser.cpp:4476-4484).
 godot::String header_icon_path(const PetHeader &p_header, const godot::String &p_path);
 
-// A script of this language. Its compiled class (ClassImage) comes from the
-// compiler in the editor, and from the bytecode cache or the exported package
-// in the game (architecture §2.4).
+enum class ImageUse : uint8_t {
+	Current,
+	Declarations,
+	ForCall,
+};
+
+struct ScriptImageState {
+	ClassHandle last_success;
+	std::shared_ptr<const FileImage> last_full;
+	bool current_valid = false;
+};
+
 class PetScript : public godot::ScriptExtension {
 	GDCLASS(PetScript, godot::ScriptExtension);
 
 	godot::String source;
 	godot::String described; // The source the editor last compiled, which `image` describes then.
-	std::shared_ptr<const ClassImage> image; // Null while the script has errors.
-	// The last image, whose declarations stand in while the script has errors.
-	std::shared_ptr<const ClassImage> last_good;
-	// Images it had that links point to (linked_image()).
-	std::vector<std::shared_ptr<const ClassImage>> linked_before;
+	ScriptImageState images;
 	PetHeader header;
 	mutable godot::Ref<PetScript> base_script;
 
@@ -73,7 +78,7 @@ class PetScript : public godot::ScriptExtension {
 	bool full_failed = false;
 	void compile_in_full();
 
-	void update_inner_scripts(const std::shared_ptr<const ClassImage> &p_image);
+	void update_inner_scripts(const ClassHandle &p_image);
 	void update_placeholders();
 	void retire(const std::vector<PetInstance *> &p_instances);
 
@@ -88,28 +93,17 @@ public:
 	godot::String get_script_path() const;
 	// The script of an inner class by its name; null when there is none.
 	godot::Ref<PetScript> get_inner_script(const godot::StringName &p_name) const;
-	std::shared_ptr<const ClassImage> get_image() const;
-	// The image, which the script keeps when it gets another, until it goes
-	// itself, so that a link may point to it without holding it (architecture §2.2).
-	std::shared_ptr<const ClassImage> linked_image() const;
-	// The image, or while the script has errors the last one, which gives the
-	// defaults and the signals: a scene saved then keeps what the script declared,
-	// as GDScript keeps them (modules/gdscript/gdscript.cpp:546-548, 575-578; ed1daf0).
-	std::shared_ptr<const ClassImage> declared() const;
-	// The image, which in the editor first compiles in full, as code of the
-	// class is about to run (architecture §2.4); null while it has errors, and
-	// one of declarations only when the full compile fails.
-	std::shared_ptr<const ClassImage> runnable_image() const;
+	ClassHandle snapshot(ImageUse p_use) const;
 	bool is_pending() const { return compile_state == CompileState::Pending; }
 
 	// The source as loaded, with its compiled class; in the editor without one,
 	// as the script compiles when it is first asked about.
-	void set_loaded(const godot::String &p_source, const std::shared_ptr<const ClassImage> &p_image, const godot::Ref<PetScript> &p_base = {});
+	void set_loaded(const godot::String &p_source, const ClassHandle &p_image, const godot::Ref<PetScript> &p_base = {});
 	// The class compiled from the current source; null while it has errors.
-	void set_image(const std::shared_ptr<const ClassImage> &p_image, const godot::Ref<PetScript> &p_base = {});
+	void publish(const ClassHandle &p_image, const godot::Ref<PetScript> &p_base = {});
 	// With `p_report`, the errors of the scripts that extend it, compiled again
 	// in the editor, are printed.
-	bool apply_image(const std::shared_ptr<const ClassImage> &p_image, const godot::Ref<PetScript> &p_base = {}, bool p_report = true);
+	bool apply_image(const ClassHandle &p_image, const godot::Ref<PetScript> &p_base = {}, bool p_report = true);
 	PetScript();
 	~PetScript();
 	void instance_made(PetInstance *p_instance);
@@ -120,9 +114,6 @@ public:
 	static void update_warnings();
 	// Every script of this language that is still referenced.
 	static std::vector<godot::Ref<PetScript>> loaded();
-	// At exit, the values of its images, which may hold scripts
-	// (ClassImage::clear_values()), and the images it kept for links.
-	void clear_values();
 	// The instance of this script on the object; null for a placeholder.
 	PetInstance *find_instance(godot::Object *p_object) const;
 	bool has_placeholder(godot::Object *p_object) const;

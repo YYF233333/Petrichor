@@ -41,7 +41,7 @@ String PetResourceLoader::_get_resource_type(const String &p_path) const {
 Variant PetResourceLoader::_load(const String &p_path, const String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const {
 	String source;
 	String error;
-	std::shared_ptr<const ClassImage> image;
+	ClassHandle image;
 	Ref<PetScript> base;
 	if (p_path.get_extension().to_lower() == "petc") {
 		// An exported game: the export plugin put the bytecode in place of the source.
@@ -101,7 +101,7 @@ Error PetResourceSaver::_save(const Ref<Resource> &p_resource, const String &p_p
 		// The scripts that use it compile as it reloads, before the editor
 		// reports the save.
 		disk_changed();
-		const std::shared_ptr<const ClassImage> image = compile_script(p_path, script->_get_source_code(), nullptr, false);
+		const ClassHandle image = compile_script(p_path, script->_get_source_code(), nullptr, false);
 		// Keeps the bytecode cache current, so that a running game can reload
 		// the script right after the editor saves it (spec §12.4).
 		write_bytecode(p_path);

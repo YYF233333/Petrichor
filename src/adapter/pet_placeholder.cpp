@@ -36,7 +36,7 @@ bool PetPlaceholder::default_value(const StringName &p_name, Variant &r_value) c
 void PetPlaceholder::update(bool p_notify) {
 	const TypedArray<Dictionary> list = script->_get_script_property_list();
 	HashMap<StringName, Variant> initial;
-	if (const std::shared_ptr<const ClassImage> current = script->get_image()) {
+	if (const ClassHandle current = script->snapshot(ImageUse::Current)) {
 		for (size_t i = 0; i < current->module.members.size(); i++) {
 			const bytecode::Member &member = current->module.members[i];
 			if (PetScript::is_visible(*current, member) && member.has_initial) {

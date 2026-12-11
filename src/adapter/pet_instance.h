@@ -23,7 +23,7 @@ struct PetInstance {
 
 	// Listed by the script, with the engine's script instance that holds it,
 	// and its members at their types' defaults; no code has run yet.
-	PetInstance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, godot::Object *p_owner);
+	PetInstance(PetScript *p_script, const ClassHandle &p_image, godot::Object *p_owner);
 	~PetInstance();
 	// Runs the member initializers, then unless `p_init_later` the nearest
 	// _init() without arguments (spec §6.1). False after a program error in
@@ -36,20 +36,20 @@ struct PetInstance {
 	// may run the instance (spec §12.3), so each use takes one snapshot. The
 	// lock is the instance's own: MSVC's std::atomic_load() of a shared_ptr
 	// takes one lock for the whole process (MSVC 14.44, crt/src/stl/atomic.cpp:10-18).
-	std::shared_ptr<const ClassImage> current_image() const {
+	ClassHandle current_image() const {
 		lock_image();
-		std::shared_ptr<const ClassImage> snapshot = image;
+		ClassHandle snapshot = image;
 		image_lock.clear(std::memory_order_release);
 		return snapshot;
 	}
-	void replace_image(std::shared_ptr<const ClassImage> p_image) {
+	void replace_image(ClassHandle p_image) {
 		lock_image();
-		image.swap(p_image); // The old image goes with `p_image`, after the lock.
+		std::swap(image, p_image);
 		image_lock.clear(std::memory_order_release);
 	}
 
 private:
-	std::shared_ptr<const ClassImage> image; // Replaced on hot reload when only function bodies change.
+	ClassHandle image;
 	mutable std::atomic_flag image_lock = ATOMIC_FLAG_INIT; // Held only to copy or swap `image`.
 
 	void lock_image() const {
@@ -67,13 +67,13 @@ bool resolve_instance(GDExtensionObjectPtr p_object, ScriptedObject &r_instance)
 // The script's instance as the engine's set_script() asks for it
 // (core/object/object.cpp:984-991; ed1daf0), on the object before its
 // initializers and _init() run.
-void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, godot::Object *p_owner);
+void *create_instance(PetScript *p_script, const ClassHandle &p_image, godot::Object *p_owner);
 // The script's instance set on a new object, for new() (runtime/method_callable.h).
-bool attach_instance(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
+bool attach_instance(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const ClassHandle &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
 InstanceStorage *resolve_storage(GDExtensionObjectPtr p_object);
 bool resolve_placeholder(GDExtensionObjectPtr p_object, const godot::StringName &p_member, godot::String &r_why, bool &r_exported);
 // The image of a script of this language, for static methods (runtime/method_callable.h).
-std::shared_ptr<const ClassImage> resolve_script(const godot::Variant &p_script, bool p_linked);
+ClassHandle resolve_script(const godot::Variant &p_script);
 // The script of an inner class in a script, and the path of a script, for
 // classes named by their paths (runtime/values.h).
 godot::Variant resolve_inner_script(const godot::Variant &p_script, const godot::String &p_name);

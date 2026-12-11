@@ -56,19 +56,13 @@ String PetLanguage::_get_extension() const {
 void PetLanguage::_finish() {
 	debugger::set_language(nullptr);
 	tasks::clear();
-	// Links look their classes up again, as the scripts let go of the old
-	// images they kept for them.
 	next_link_generation();
-	// A static variable or a constant may hold the script again, through an
-	// object or a container of its class, and keeps what it preloads. GDScript
-	// clears every script still loaded at exit, its constants and static
-	// variables with it (modules/gdscript/gdscript.cpp:1343, 1453, 1471,
-	// 2239-2265; ed1daf0).
-	for (const Ref<PetScript> &script : PetScript::loaded()) {
-		script->clear_values();
+	FileImage::clear_live_values();
+	decltype(kept_scripts) released;
+	{
+		std::lock_guard<std::mutex> lock(kept_mutex);
+		released.swap(kept_scripts);
 	}
-	std::lock_guard<std::mutex> lock(kept_mutex);
-	kept_scripts.clear();
 }
 
 void PetLanguage::keep_loaded(const Ref<Script> &p_script) {
@@ -213,7 +207,7 @@ Dictionary PetLanguage::_validate(const String &p_script, const String &p_path, 
 #ifdef TOOLS_ENABLED
 	std::vector<compiler::Diagnostic> diagnostics;
 	std::vector<compiler::Diagnostic> warning_diagnostics;
-	const std::shared_ptr<const ClassImage> image = compile_script(p_path, p_script, &diagnostics, false, compiler::CheckMode::Program, &warning_diagnostics);
+	const ClassHandle image = compile_script(p_path, p_script, &diagnostics, false, compiler::CheckMode::Program, &warning_diagnostics);
 	// Only for a valid script, as GDScript (modules/gdscript/gdscript_editor.cpp:168-201; ed1daf0).
 	if (image) {
 		std::map<uint32_t, std::string> lines;

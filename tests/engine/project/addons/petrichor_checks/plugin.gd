@@ -48,7 +48,7 @@ func _run(only: String) -> void:
 	checks.append(_check_highlighting)
 	checks.append_array([_check_members_overview, _check_documentation, _check_script_dialog, _check_autoload_by_uid, _check_rename_reloads, _check_rename_undo_moved])
 	if godot_4_7:
-		checks.append_array([_check_tool_save, _check_tool_reloads, _check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
+		checks.append_array([_check_tool_save, _check_static_save, _check_tool_reloads, _check_signal_callback, _check_rename, _check_rename_tab_history, _check_rename_open_scenes, _check_rename_transaction, _check_rename_loaded, _check_rename_unsaveable, _check_rename_hidden_apply, _check_rename_unseen, _check_embedded_scene, _check_quick_fixes, _check_unsaved_texts, _check_stale_reference, _check_shown_again, _check_node_moves, _check_unsaved_export])
 		# Headless Godot through 4.6 take F2 in a GDScript tab elsewhere, also when
 		# the plugin leaves it, and no script editor of theirs renames on F2.
 		checks.append(_check_other_scripts_keys)
@@ -316,6 +316,30 @@ func _check_tool_reloads() -> void:
 	for path in [tool_path, caller_path]:
 		for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
 			DirAccess.remove_absolute(file)
+
+
+func _check_static_save() -> void:
+	var path := "res://editor_static_save.pet"
+	var caller_path := "res://editor_static_caller.pet"
+	var text := "pub static var count := 1\n\npub static func stamp() -> int:\n\treturn 1\n"
+	_write(path, text)
+	_write(caller_path, 'const Target = preload("editor_static_save.pet")\n\npub func keep() -> Callable:\n\tTarget.count = 9\n\treturn Target.stamp\n')
+	var script: Script = load(path)
+	var caller: RefCounted = load(caller_path).new()
+	var stamp: Callable = caller.keep()
+	_check(script.get("count") == 9 and stamp.call() == 1, "another class changed the static and kept the original method")
+	EditorInterface.edit_script(script)
+	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	code.text = text.replace("return 1", "return 2")
+	_listed_errors(code)
+	_check(script.source_code == code.text and FileAccess.get_file_as_string(path) == text, "the editor validated the unsaved body")
+	_check(_save_tab(path, code), "the editor saved the new body")
+	_check(script.get("count") == 9, "a declaration refresh and body-only save preserve the static without an instance")
+	_check(stamp.is_valid() and stamp.call() == 2, "the existing static method value runs the saved body")
+	EditorInterface.get_script_editor().close_file(path)
+	for file in [path, caller_path]:
+		DirAccess.remove_absolute(file)
+		DirAccess.remove_absolute(file + ".uid")
 
 
 func _reload_text(version: int, member: bool, init: int, setup: int) -> String:

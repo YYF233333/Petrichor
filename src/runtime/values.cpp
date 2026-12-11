@@ -1017,7 +1017,7 @@ static thread_local uint64_t defaults_failed = 0;
 // fields have none (§3.7).
 static bool decode_default(const TypeImage &p_type, const FieldImage &p_field, uint8_t *p_slot) {
 	const int64_t at = p_type.name.rfind("::");
-	const std::shared_ptr<const ClassImage> image = is_payload_enum(p_type) ? nullptr : script_image(p_type.name.substr(0, at));
+	const ClassHandle image = is_payload_enum(p_type) ? nullptr : script_image(p_type.name.substr(0, at));
 	const int index = image ? image->find_function("@" + p_type.name.substr(at + 2) + "." + p_field.name) : -1;
 	if (index < 0) {
 		return p_field.optional && from_variant(*p_field.type, Variant(), p_slot, false);
@@ -1027,7 +1027,7 @@ static bool decode_default(const TypeImage &p_type, const FieldImage &p_field, u
 	}
 	GDExtensionCallError error;
 	bool failed = false;
-	const Variant value = vm::call(image, index, InstanceContext(), nullptr, 0, error, &failed);
+	const Variant value = vm::invoke_engine(image, index, InstanceContext(), nullptr, 0, error, &failed);
 	if (failed) {
 		defaults_failed++;
 		return false;
@@ -2061,7 +2061,7 @@ Variant load_resource(const String &p_path, bool p_load) {
 }
 
 Variant class_script(const String &p_path, bool p_load) {
-	const std::shared_ptr<const ClassImage> loading = loading_image(p_path);
+	const ClassHandle loading = loading_image(p_path);
 	return loading ? held_script(*loading) : load_resource(p_path, p_load);
 }
 
