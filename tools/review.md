@@ -1,106 +1,33 @@
-# Reviewing Petrichor
+# 审查规程
 
-The owner asks for reviews from time to time, often from other vendors' models. This file is the standing brief, and the owner's message adds the scope. Read `AGENTS.md` first.
+委托人先固定范围、基线与 HEAD，并选一种模态。为发现阶段开启无历史上下文的会话。交付前物理剥离提交说明、作者自评、PR 描述、先前对话及已有评审。代码差异用 `git diff --no-ext-diff --no-textconv <base> <head> -- <代码路径>` 导出。只交付对应材料和运行入口；不要给审查者能读出提交历史的工作副本。需要执行时，由隔离的运行环境在指定快照接收输入并返回原始输出。
 
-## How this repository differs
+任务只说明目标和证据格式。不得罗列猜测的缺陷类别、提示清单或发现配额。找茬阶段不自评严重度，不写补丁。零假设是现有实现满足约束。若证据不足以指认违约或结构分裂，报告审查范围和零发现；未完成的实验单列。
 
-Judge by the principles of `AGENTS.md` rather than by common review taste. Where they differ most:
+## Mode A　行为差异盲审
 
-- **The spec leads.** Code that disagrees with the spec is a code defect. When the rule itself is wrong, the finding is against the spec instead.
-- **Code is a liability.** What can go without losing behavior is a finding. Refactoring that removes code is welcome. A fix adds no more than the problem needs.
-- **Tests clear a high bar.** A test below it is a finding as much as a bug is. Propose a new test only when it clears the bar.
-- **Rarity excuses no crash.** A crash, memory corruption or broken type guarantee on a legal script is a finding, however rare. Only unreasonable input is out, such as thousands of nested levels or bytecode crafted by hand (architecture §6.1). Other defects count by their actual impact. A cheap fix is worth reporting before any script needs it.
+审查者只接收代码 diff、`docs/language-spec.zh.md` 和 `docs/engine-facts.md`。构造可运行的输入，记录实际输出。每条候选只含三项：
 
-These are settled and need evidence they did not weigh to reopen:
+- `path:line`；
+- 触发输入或调用序列；
+- 实测输出，以及具体规范条款要求的输出。
 
-- what spec §14 leaves out of the first version or keeps open;
-- the alternatives in `docs/design-notes.md`;
-- the unfinished work in `BACKLOG.md`;
-- optimization that does not also simplify the code (step 9 of architecture §5);
-- the constraints in architecture §6.
+独立的 `review-filter` 在当前 HEAD 从入口反向查找调用方、上游守卫和已有测试，并重跑输入。记录 HEAD、命令和结果。已有守卫挡住输入、预期读错或无法复现时，说明处置依据。仅对确认的行为违约按根因合并，核验修法可行性，再按实际影响定级。
 
-## Scope
+## Mode B　窄模块的性质矩阵
 
-Review what the message names: a commit range, an area, sections of the spec or the whole repository. Without one, review the commits since the latest release tag (`git log $(git describe --tags --abbrev=0)..HEAD`). Implementation goes on while you review, so the scope is a range, not a snapshot. Note the HEAD you start from. Before writing a finding, check that it still holds at the current HEAD.
+先从规范写出可证伪的 P1…Pk，注明各自的判定条件。独立枚举全部入口，并写明如何查全。每个性质与每个相关入口都有结论。通过项只占一行索引：
 
-- Changes:
-  - whether the code does what the spec says, including the cases its tests leave out;
-  - whether the spec (§14), `docs/design-notes.md`, `docs/engine-facts.md`, the architecture and `BACKLOG.md` changed with it;
-  - what it adds that could be less;
-  - a shortcut that would show users behavior the final design changes;
-  - engine behavior, or a rule the repository already has, that it writes a second time with nothing keeping the two in step.
-- The spec:
-  - sections that contradict each other;
-  - rules that break one of the guarantees in spec §1;
-  - rules that real code runs into, shown with that code;
-  - `docs/engine-facts.md` against the engine source;
-  - its design, judged by `AGENTS.md` (Design) and by these leanings of the owner:
-    - a restriction that prevents no wrong meaning and keeps no later design open is a finding;
-    - so is a concept users must learn where the compiler could handle it for them;
-    - so are special cases that one rule could replace, since rules are a liability like code;
-    - implicit behavior needs a reason;
-    - rarely used features align with GDScript, but a choice GDScript made to suit its own implementation is no precedent;
-    - a diagnostic is judged by its message in a concrete case, against CPython 3.10 and rustc.
-- The whole repository:
-  - crashes, memory corruption, deadlocks and holes in the type guarantees;
-  - code and tests that can go;
-  - builds and tests slower than they need to be;
-  - documents that describe what the code does not do;
-  - the Chinese and English READMEs, or the two getting-started guides, saying different things;
-  - language features that no test runs.
+    性质 × 入口 → 覆盖测试或源码行
 
-A review usually looks at the roadmap too (architecture §5, `BACKLOG.md`). The task is to find what decides whether the project succeeds, and whether the work is going there. Report:
+禁止粘贴通过项的逐行源码引文。仅展开证伪项和未证明断点。证伪项附最小输入、实跑结果及被违反的性质。断点写清缺哪条前提，给出能区分两种结果的最小实验。分诊者复核入口表和覆盖范围，对证伪项按 Mode A 独立重跑。
 
-- the items of the current release's list that the range did not move;
-- what the README or the roadmap promises that no test or document backs;
-- the rules and checks the range added that no real code meets (`AGENTS.md`, Design);
-- where the range's commits went instead.
+## Mode C　结构收敛审计
 
-For an item that can wait, say what would block doing it later, and in which step it is done. Do not solve it in the review.
+第一阶段仅读目标头文件及同侪模块，按同一口径列表。逐项记录概念的表示数量、入口数量、可变字段的写点、生命周期由谁持有，以及散布的版本分支数。给出计数单位与源码位置，头文件看不到的写点标为未知。此表不作异味判断。
 
-## Proving an area
+第二阶段才沿实现和调用方核对表中关系。仅标记可收敛为 N → 1 的同一概念、跨越已声明组件边界的依赖，或为补偿另一处状态而叠加的状态。写出两侧的职责、独立变化的可能性与支持判断的源码位置；若二者各有不可替代的含义则弃权。既有架构决定可凭这些事实重开。此模态不要求崩溃复现。
 
-The message may ask you to prove an area rather than hunt in it, which suits a narrow area with many entry points. Then:
+## 独立分诊
 
-- Split each rule in scope into properties that can be proved one at a time, numbered P1, P2 and on, each quoting the spec. Add the forms the guarantees of spec §1.5 take in the area.
-- For each property, give exactly one of:
-  - mechanical evidence: a test line that fails when the property breaks, with the cases it leaves out, or a run you made;
-  - a proof: every entry point that can affect the property, with the search that shows the list is complete, then for each entry point its steps, each with `path:line`, the line quoted and why it holds;
-  - not proved: the step where the argument stops, what must hold there and the smallest run that would settle it.
-- A property that fails is a finding like any other, with its run and severity. The table of properties follows the findings.
-
-## Working in the shared tree
-
-Review the shared working tree itself, with no worktree, clone or branch. A fork falls behind faster than a review takes. Write only your findings file.
-
-- While an implementer is working, only read; assume one is unless the message says otherwise.
-  - Run no builds or tests, and change no files and no git state.
-  - Use git only for `log`, `show`, `diff` and `blame`.
-  - A reproduction can still run in a copy of `tests/engine/project`, with its `bin/` and `.godot/` outside the repository. `<godot>` below is a Godot 4.7 editor binary.
-  - `<godot> --headless -e --path <copy> -- --petrichor-build` compiles every script and prints the diagnostics.
-  - `<godot> --headless --path <copy> <scene>` runs a scene. Run it under a timeout, since a script error can keep it from quitting.
-- With no implementer, build and run the tests in the tree, with the commands in `scons -h` and the test scripts' docstrings.
-- Check engine facts against the Godot source at the commit pinned in `docs/engine-facts.md`, never from memory.
-
-## The findings file
-
-Name it `review-<model>-<YYYY-MM-DD>.md` in the repository root. Write it in Chinese, with identifiers and paths as they are. It starts with the HEAD reviewed and the scope. The findings follow, numbered, most severe first. Each has:
-
-- its severity:
-  - 高 when a supported feature crashes, corrupts memory or breaks a type guarantee on a legal script;
-  - 高 also when later work would build on the mistake;
-  - 中 for other wrong behavior, or a document that tells a reader something untrue;
-  - 中 also for a substantial amount of code or tests that can go;
-  - 低 for the rest, in one line each;
-- `path:line` and the problem in one sentence;
-- for a defect, a minimal reproduction you ran: the script, configuration or order of events, the command, and what it printed at the HEAD you note, against what should happen by which rule;
-- for a defect in the spec, which nothing can run, a concrete program worked through instead: what the rule makes it mean, and which rule or guarantee that breaks;
-- for slowness, the measurement and how it was taken;
-- for a defect, the `path:line` where it goes wrong;
-- for something to remove, what still covers it once it is gone;
-- the evidence: spec sections, and `path:line` in the repository and in the engine (at that commit);
-- the smallest fix, preferably one that removes code, and a test only when one clears the bar above.
-
-A defect with no run behind it is a lead, not a finding, however complete its trace through the source. Leads follow the findings, unnumbered and unranked, each with the smallest run that would settle it. A review may find nothing.
-
-The roadmap follows, then one line on what was covered. Asked to look again, update the same file. Mark each item fixed (with its commit), still open or withdrawn.
+另开无作者说明、无发现者历史的 `review-filter` 会话。只转交范围、模态、候选及其证据。对 Mode C，在当前 HEAD 重新计数，追踪真实写点与持有者，检查合并后能否维持现有契约。结构事实足以裁决。按根因归并后，由 filter 记录保留或撤回依据、可行的处理范围与严重度。未证明断点保留为实验，不计入发现数。共享工作树中只读源码，运行所需副本和产物与其他会话隔离。
