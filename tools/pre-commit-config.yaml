@@ -4,6 +4,16 @@ exclude: ^thirdparty/
 default_stages: [pre-commit]
 
 repos:
+  # Read the index first. On Windows pre-commit 4.2 can drop empty Git
+  # config values when it restores the environment after another hook.
+  - repo: local
+    hooks:
+      - id: doc-style
+        name: doc-style
+        language: python
+        entry: python tools/check_doc_style.py
+        files: ^(README(?:\.zh)?\.md|docs/[^/]+\.zh\.md)$
+
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
@@ -21,12 +31,6 @@ repos:
 
   - repo: local
     hooks:
-      - id: doc-style
-        name: doc-style
-        language: python
-        entry: python tools/check_doc_style.py
-        files: ^(README\.zh\.md|docs/[^/]+\.zh\.md)$
-
       - id: cpp
         name: cpp
         language: python
