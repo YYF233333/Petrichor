@@ -13,6 +13,11 @@ repos:
         language: python
         entry: python tools/check_doc_style.py
         files: ^(README(?:\.zh)?\.md|docs/[^/]+\.zh\.md)$
+      - id: grey
+        name: Grey README layout
+        language: python
+        entry: python skills/grey.py check
+        files: ^grey/GREY-[^/]+/README\.md$
 
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0

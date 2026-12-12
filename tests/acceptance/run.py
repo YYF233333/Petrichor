@@ -49,6 +49,7 @@ LINE = "acceptance: the squares of 1 to 10 add up to 385"
 DOCS = HERE.parent.parent / "docs"
 # The line before the script of the tour that tour/main.tscn carries.
 ON_SCENE = "<!-- On the scene of tests/acceptance/tour. -->\n"
+SCENE_SCRIPT = "scene.pet"
 # The game's, as the Android preset names it.
 IDENTIFIER = "org.petrichor.acceptance"
 
@@ -156,17 +157,19 @@ def check_tour(godot, addon, tmp, release):
         for fence, following in zip(fences, [*fences[1:], None]):
             if fence[1] != "gdscript":
                 continue
-            name = "scene.pet" if text[: fence.start()].endswith(ON_SCENE) else f"s{len(shown) + 1:02}.pet"
+            name = SCENE_SCRIPT if text[: fence.start()].endswith(ON_SCENE) else f"s{len(shown) + 1:02}.pet"
             (project / name).write_text(fence[2], encoding="utf-8", newline="\n")
             has_error = following and following[1] == "text" and not text[fence.end() : following.start()].strip()
             shown[name] = [following[2].strip()] if has_error else []
         _, output = pet_check(godot, project)
         wrong = []
+        if SCENE_SCRIPT not in shown:
+            wrong.append(f"{doc.name}: no example was extracted as {SCENE_SCRIPT}. See grey/GREY-0003/README.md")
         for name, error in shown.items():
             errors = [line.replace(name, "main.pet", 1) for line in output.splitlines() if re.match(rf"{re.escape(name)}:\d+:\d+: error: ", line)]
             if errors[:1] != error:
                 wrong.append(f"{name}: the tour shows {error or 'no error'} and pet check printed {errors or 'none'}")
-        engine.expect(f"tour: the scripts of {doc.name} check as it says", "scene.pet" in shown and not wrong, "\n".join([*wrong, output]))
+        engine.expect(f"tour: the scripts of {doc.name} check as it says", not wrong, "\n".join([*wrong, output]))
 
 
 def check_project(godot, templates, addon, tmp):

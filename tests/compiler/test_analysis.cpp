@@ -437,8 +437,13 @@ TEST_CASE("a result reused after the declarations it read moved has a stale stam
 	const compiler::Stamp stamp{ checked.analysis.computed("res://user.pet"), { "res://user.pet", "res://base.pet" } };
 	CHECK_FALSE(checked.workspace.changed(stamp));
 	checked.workspace.set_script("res://base.pet", std::string("# Moved down.\n") + BASE);
-	CHECK((compile_all(checked.analysis, { "res://user.pet" })[0] == before));
+	const bool reused = compile_all(checked.analysis, { "res://user.pet" })[0] == before;
+	CHECK(reused);
 	CHECK(checked.workspace.changed(stamp));
+	if (reused) {
+		const compiler::Stamp listed_after{ checked.analysis.computed("res://user.pet"), stamp.files };
+		CHECK_MESSAGE(checked.workspace.changed(listed_after), "A cross-file fix may edit an old offset. See grey/GREY-0002/README.md");
+	}
 }
 
 namespace {

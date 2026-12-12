@@ -1,0 +1,24 @@
+fe020c2a · isolated compiler runs · witness.cpp
+
+Original
+reused=1 refresh=1 listed-offset=32 current-offset=46 old-text-matches=1
+[doctest] assertions: 4 | 4 passed | 0 failed |
+
+Analysis::computed() returning the verified revision
+reused=1 refresh=0 listed-offset=32 current-offset=46 old-text-matches=1
+[doctest] assertions: 4 | 3 passed | 1 failed |
+logged: See grey/GREY-0002/README.md
+
+Recompile instead of reusing the script result
+reused=0 refresh=0 listed-offset=46 current-offset=46 old-text-matches=1
+[doctest] assertions: 4 | 4 passed | 0 failed |
+
+test_analysis.cpp · recompile instead of reusing the script result
+Before limiting the position check to reused results:
+CHECK( (compile_all(checked.analysis, { "res://user.pet" })[0] == before) ) is NOT correct!
+CHECK( checked.workspace.changed(listed_after) ) is NOT correct!
+logged: A cross-file fix may edit an old offset. See grey/GREY-0002/README.md
+
+After limiting the position check to reused results:
+CHECK( reused ) is NOT correct!
+[doctest] assertions: 3 | 2 passed | 1 failed |
