@@ -52,21 +52,39 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 - Spec and documentation changes go straight to `dev`. While the shared tree is on a brief's branch (`git branch --show-current`), commit them from a worktree of `dev` in your scratchpad.
 - Work for a brief goes on the branch the brief names, in the shared tree or the clone the brief names, and is pushed to that branch only. Do not rebase or force-push; conflicts are resolved in the merge.
 - The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `dev` with `git merge --no-ff` and pushes, first switching the shared tree back to `dev` if the branch was there; a branch of one commit fast-forwards. The merge's subject has the usual form, and any measurements belong in a structured Perf field.
-- Hooks in `tools/hooks/` and CI run `tools/pre-commit-config.yaml`.
-- Write commit messages in English. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. Use at most eight nonempty body lines, each beginning with Why, Cite, Perf, Break, Fixes or Found-by followed by a colon and a space. The commit hook prints a complete example.
+- Write commit messages in English. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. The local commit hook checks the format and prints an example (`tools/check_commit_msg.py`).
 - A commit that fixes a defect ends with `Found-by:`, saying how the defect was found, and with `Fixes:` and the commit that brought it, when known. The hook lists the values.
 
 ## Workflow
 
 - Slow iteration is worse than more bugs. Implement with confidence and push work into real use; fix ordinary defects by impact, while crashes, memory corruption or broken type guarantees on legal scripts are always high priority. Fix small gaps in the area at hand and clean up debt in touched code; when fitting a change cleanly requires a structural adjustment first, pause and propose it rather than patching around the existing shape.
+- Prefer a design that rules out the error at its source. For repeatable checks use the existing hooks and CI (`tools/pre-commit-config.yaml`). Show what ran and where the result differed. Leave the design judgment to the reader.
 - When communicating with another agent, treat it as a peer of equal intelligence that differs only in context: supply the context it needs rather than lecturing, behavioral rules or subjective opinions, and watch for XY problems.
 - Ask the owner first, proposing the smallest option, about:
   - what cannot be changed back compatibly: run-time meaning of legal code, stored formats and user-facing promises;
   - the roadmap (`docs/architecture.md` §5 and `BACKLOG.md`);
   - any new component, pass or process.
 - Decide the rest yourself and list it in the report for the owner to overrule: cases settled by the spec, cases left open (as compile errors recorded as open questions) and details of an agreed design.
+- Lead with what could change the owner's decision. Show where observations differ from expectations and what the owner may have missed. Identify your own assumptions as yours. Approval covers the choice presented, including its scope.
 - Work on the current release's gating list first (`docs/architecture.md` §5, `BACKLOG.md`). Do not close a step or propose a milestone instead; report when its acceptance measure stops moving.
 - Each minor release includes a simplification pass (guided by Mode C of `skills/review.md` and `BACKLOG.md`'s First) that unifies split concepts and removes debt without adding features.
 - End-of-day report covers: release-list movement and blockers, work outside the list, self-made decisions (each new rule with real code that meets it) and items waiting for the owner.
-- Task workflows live in `skills/`: design proposals (`skills/proposal.md`), documentation style (`skills/doc-style.md`), release translation (`skills/spec-translation.md`), code and structural review (`skills/review.md`), upstream Godot scans (`skills/watch.md`) and periodic clean-context transcript supervision (`skills/supervise.md`). Treat root `review-*.md`, `watch-*.md` and supervision findings as leads to verify rather than tasks to argue one by one, and propose deleting a findings file once nothing remains.
-  - A behavioral defect stands on a reproduction that was run; without one it is a guess. Rejecting a finding takes the same: its reproduction run at the current commit, or the test that covers the case. A point about the spec is settled by a concrete case worked through. Structural reviews use the independently verified source evidence of Mode C in `skills/review.md`.
+
+### Working together
+
+- For shared work, tell the implementer what decision is open and what depends on it. When a finding changes the expected benefit, scope or next action, send the observation and its source while the choice is still open. Continue work that stands either way.
+- To check a claim, share the claim and how it was reached. To discover what you missed, start with work someone already needs to do, such as trying the documented workflow. Give a fresh session the goal, settled constraints and a map of the original sources. Show how to reach cases outside any sample you supply. Let the reader choose where to start and what to count. Compare your predictions with their observations after the first reading.
+- The lead checks the decisive input, code or raw output firsthand. Check what actually ran before interpreting a zero. A rerun with the same filter cannot reveal what the filter left out.
+- Record facts as they emerge where they belong. Keep the original inputs and outputs reachable. Share what the recipient needs for the decision at hand.
+- For engineering experience worth surfacing when a problem recurs, see [Grey](skills/grey.md).
+
+### Taking over as orchestrator
+
+The session coordinating the project reads and updates the local `ORCHESTRATOR.md` in the primary checkout. This follows the role across models. Independent readers start from their brief and the original sources.
+
+When a decision or commitment changes, replace the relevant note then. Keep only what the next lead cannot recover from the project, such as an open choice, a promise to the owner or an unfinished experiment and where to pick it up. Remove settled items. Check the size with `git hook run pre-commit -- orchestrator`, even during work that produces no commit.
+
+### Review
+
+- See `skills/review.md` for code and structure, `skills/watch.md` for upstream scans and `skills/supervise.md` for session review. Treat root `review-*.md`, `watch-*.md` and supervision findings as leads to verify, and propose deleting a findings file once nothing remains.
+- A behavioral defect stands on a reproduction that was run. To reject one, run the reproduction at the current commit or show the covering test. Work through a concrete case to settle a spec question. Structural claims rest on independently verified source evidence (Mode C).
