@@ -11,7 +11,10 @@ export on Windows, where the engine, GDScript and this language run their
 release builds, as players run them. <templates> holds the official
 windows_release_x86_64.exe and windows_release_x86_64_console.exe of the
 editor's version, as its .tpz has them in templates/. The startup group
-always runs in the editor.
+always runs in the editor. Its builds and runs use several threads, so they
+are not pinned to a core; each of three rounds takes freshly imported copies.
+Two rounds of a state have differed by about 300 ms, a tenth, so a difference
+of a few percent between the languages tells neither faster.
 
 Measure with a plain `scons` build: debug_symbols=yes links with /DEBUG,
 which changes the /OPT defaults and the code's layout. The compute group is
