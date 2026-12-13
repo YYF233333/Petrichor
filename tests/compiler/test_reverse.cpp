@@ -273,12 +273,12 @@ TEST_CASE("the re-parse check finds GDScript whose tree differs from the file's 
 // - a comparison, is_empty() or is_instance_valid() written for a truth test,
 //   which GDScript takes as the negation of is_zero(), an object by whether
 //   it lives (core/variant/variant.cpp:906-981,
-//   core/variant/variant_op.cpp:1122-1124);
+//   core/variant/variant_op.cpp:1122-1124; 6b1d992);
 // - the conversions that fixes wrote: int(x), float(x), a packed array's
 //   constructor, 6 written 6.0, call_deferred() and emit() on the method or
 //   the signal itself, and `x as E` for an E(x) written where an enum is
 //   expected, as GDScript takes the int there
-//   (modules/gdscript/gdscript_analyzer.cpp:6459-6462);
+//   (modules/gdscript/gdscript_analyzer.cpp:6459-6462; 6b1d992);
 // - the Array or Dictionary declared for an untyped container;
 // - `(x as T)` and `(x as T) if x != null else null` for an implicit downcast
 //   where GDScript writes no type, and `x as T` for a value that may be None;

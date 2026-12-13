@@ -578,7 +578,7 @@ void Checker::fix_untyped(const Expr &p_literal) {
 		return;
 	}
 	// Over the colon of :=, which GDScript types as the literal
-	// (modules/gdscript/gdscript_analyzer.cpp:2230-2241).
+	// (modules/gdscript/gdscript_analyzer.cpp:2230-2241; 6b1d992).
 	const uint32_t last = initializer.name + (cls.source->tokens[initializer.name + 1].kind == TokenKind::Colon);
 	const std::string type = initializer.value->kind == ExprKind::ArrayLiteral ? "Array" : "Dictionary";
 	fix({ { TokenRange{ initializer.name, last }, cls.source->tokens[initializer.name].text + ": " + type + (last > initializer.name ? " " : "") } }, FixKind::Untyped);
@@ -594,11 +594,11 @@ Type Checker::check_initializer(Expr &r_value, const Type &p_expected, Initializ
 // in this file or else in that of the class at `p_owner`, take the T? that a
 // signal passes it, as GDScript passes the null on: it checks no emit
 // against the signal (core/variant/variant_call.cpp:2467,
-// modules/gdscript/gdscript_analyzer.cpp:5976-5995, 6135-6148), calls each
-// connection with the arguments given (core/object/object.cpp:1324-1367),
-// and a parameter of an object type takes null
-// (modules/gdscript/gdscript_vm.cpp:554-564,
-// modules/gdscript/gdscript_function.cpp:83-86, 102-106).
+// modules/gdscript/gdscript_analyzer.cpp:5976-5995, 6135-6148; 6b1d992),
+// calls each connection with the arguments given
+// (core/object/object.cpp:1324-1367; 6b1d992), and a parameter of an object
+// type takes null (modules/gdscript/gdscript_vm.cpp:554-564,
+// modules/gdscript/gdscript_function.cpp:83-86, 102-106; 6b1d992).
 void Checker::fix_taking_none(const Type &p_passed, const ParamDecl *p_param, const std::string &p_owner) {
 	if (p_param && p_param->declared_type && p_passed.kind == TypeKind::Object && p_passed.nullable && assignable(p_passed.unwrapped(), p_param->type)) {
 		fix_optional(*p_param->declared_type, p_owner);

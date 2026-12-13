@@ -2099,7 +2099,7 @@ Type Checker::type_method_call(Expr &r_expr, const Type &p_expected) {
 		if (const auto method = engine.find_method(base_type.engine_class(), name)) {
 			const Type result = check_engine_call(r_expr, *method);
 			// That of a script value calls the nearest _init by name
-			// (modules/gdscript/gdscript.cpp:131-142, 188-190, 1091).
+			// (modules/gdscript/gdscript.cpp:131-142, 188-190, 1091; 6b1d992).
 			if (name == "new" && engine.inherits(base_type.engine_class(), "Script")) {
 				call_by_name(r_expr);
 			}

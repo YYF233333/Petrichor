@@ -2413,7 +2413,7 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		read_wide(p_value, p_to); // A scene of unknown root, which the roots that flow in may type.
 	} else if (downcast(p_from, p_to)) {
 		// GDScript checks it as the program runs, in debug builds
-		// (modules/gdscript/gdscript_vm.cpp:1521-1613): its null goes through,
+		// (modules/gdscript/gdscript_vm.cpp:1521-1613; 6b1d992): its null goes through,
 		// and a value of another class fails where unwrap() does. A name that
 		// reads without calling anything is tested for None first; another value
 		// that may be None gives None for any class.

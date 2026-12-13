@@ -289,7 +289,7 @@ class Converter {
 	// elements and GDScript only by the type written for it
 	// (modules/gdscript/gdscript_analyzer.cpp:2109-2137, 2157-2158; ed1daf0):
 	// written, so that a typed variable it goes to takes it there too
-	// (modules/gdscript/gdscript_vm.cpp:1454). Not a member or a parameter
+	// (modules/gdscript/gdscript_vm.cpp:1454; 6b1d992). Not a member or a parameter
 	// declared with :=, which, typed, would refuse the untyped containers that
 	// GDScript in other files assigns it.
 	void constant_type(const ConstDecl &p_constant) {
@@ -410,11 +410,11 @@ class Converter {
 	// Whether GDScript types what an assignment to a name or a property takes:
 	// it checks the class there in debug builds and lets null through
 	// (modules/gdscript/gdscript_vm.cpp:552-564, 1521-1613, 2925-3026,
-	// core/variant/variant_caster.h:135-145, 159-174), for a property through
+	// core/variant/variant_caster.h:135-145, 159-174; 6b1d992), for a property through
 	// set_named() and the member or the engine's setter
 	// (modules/gdscript/gdscript_compiler.cpp:1162-1163,
 	// modules/gdscript/gdscript.cpp:1553-1568, core/object/object.cpp:370-376,
-	// modules/gdscript/gdscript_vm.cpp:1186-1207).
+	// modules/gdscript/gdscript_vm.cpp:1186-1207; 6b1d992).
 	bool typed(const Expr &p_target) const {
 		if (p_target.kind == ExprKind::Member) {
 			return !p_target.variable || p_target.variable->declared_type || p_target.variable->infers_type;

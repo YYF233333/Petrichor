@@ -174,7 +174,8 @@ struct Scripts {
 			// A static call or an enum's member through an autoload is not a
 			// class-level access: GDScript takes an autoload of this language as a
 			// Node, on which a method it lacks only warns
-			// (modules/gdscript/gdscript_analyzer.cpp:3808-3810, 4650-4658).
+			// (modules/gdscript/gdscript_analyzer.cpp:3808-3810, 4650-4658;
+			// 6b1d992).
 			if (!autoload && r_classes.has_static(target, name)) {
 				accessed[target].push_back({ p_file, Access::StaticCall, name });
 			} else if (declared && in_type(tokens, i, typed, parenthesized)) {
@@ -1989,7 +1990,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 }
 
 // GDScript's new() on a value calls the nearest _init by name (spec §4.2;
-// modules/gdscript/gdscript.cpp:131-142, 188-190, 1091): each _init of
+// modules/gdscript/gdscript.cpp:131-142, 188-190, 1091; 6b1d992): each _init of
 // the files migrated that takes as many arguments as one of `p_calls` becomes
 // pub, as a call by name reaches each function so named.
 static void publish_inits(Migrated &r_project, const std::vector<Inflows::Call> &p_calls, Migration &r_result, Report &r_report) {

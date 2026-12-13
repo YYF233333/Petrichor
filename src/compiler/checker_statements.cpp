@@ -490,7 +490,8 @@ void Checker::check_exhaustive(Stmt &r_match, const Type &p_matched) {
 		return;
 	}
 	// GDScript runs no branch when none matches
-	// (modules/gdscript/gdscript_compiler.cpp:1939-1944, 1984, 2000-2003).
+	// (modules/gdscript/gdscript_compiler.cpp:1939-1944, 1984, 2000-2003;
+	// 6b1d992).
 	const auto fix_wildcard = [&] {
 		if (const std::optional<Fix::Edit> edit = r_match.branches.empty() ? std::nullopt : line_after(r_match.range, r_match.branches.front().range.first, "_: pass")) {
 			fix(Fix{ "Write _: pass", FixKind::Wildcard, { *edit } });
@@ -908,7 +909,7 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			const Type expected = function->return_type;
 			if (!r_stmt.value) {
 				// GDScript returns null (modules/gdscript/gdscript_compiler.cpp:2163-2176,
-				// modules/gdscript/gdscript_codegen.h:51).
+				// modules/gdscript/gdscript_codegen.h:51; 6b1d992).
 				flow(function->slot, Type::of(TypeKind::None), r_stmt.range);
 				if (expected.kind != TypeKind::Void && !expected.is_error()) {
 					error(r_stmt.range, function_label() + " must return a value of type " + expected.to_string() + ".");

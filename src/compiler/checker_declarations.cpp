@@ -619,7 +619,7 @@ void Checker::check_member_declaration(size_t p_index) {
 	// The inspector's Dictionary editor reads any hint string as the types
 	// of the keys and the values; "0:" keeps the keys untyped, and names the
 	// type after it
-	// (editor/inspector/editor_properties_array_dict.cpp:1208-1231).
+	// (editor/inspector/editor_properties_array_dict.cpp:1208-1231; 6b1d992).
 	if (member.is_export && member.hint == 0 && member.hint_string.empty() && (kind == TypeKind::Struct || kind == TypeKind::PayloadEnum)) {
 		member.hint_string = "0:" + type.to_string();
 	}
@@ -776,7 +776,8 @@ ConstPtr Checker::encoded(const ConstPtr &p_value, const Type &p_type) {
 // The field of an exported struct or enum with payloads that holds a
 // node at any depth, such as "Hit.source"; "" for none. The engine stores
 // as paths only the nodes of an exported member and of the typed
-// container in it (scene/resources/packed_scene.cpp:463-467, 673-713).
+// container in it (scene/resources/packed_scene.cpp:463-467, 673-713;
+// 6b1d992).
 std::string Checker::node_field(const Type &p_type, const std::string &p_field, std::unordered_set<std::string> &r_seen) const {
 	if (p_type.kind == TypeKind::Object) {
 		const std::string &native = p_type.engine_class();
@@ -1493,7 +1494,7 @@ void Checker::check_body(FuncDecl &r_function) {
 	const bool ends = always_ends(r_function.body, false);
 	if (!ends) {
 		// GDScript returns null
-		// (modules/gdscript/gdscript_vm.cpp:496, 3944-3949, 4027).
+		// (modules/gdscript/gdscript_vm.cpp:496, 3944-3949, 4027; 6b1d992).
 		flow(r_function.slot, Type::of(TypeKind::None), TokenRange{ r_function.name_token, r_function.name_token });
 	}
 	if (r_function.has_body && r_function.return_type.kind != TypeKind::Void && !r_function.return_type.is_error() && !ends) {

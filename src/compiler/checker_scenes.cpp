@@ -192,11 +192,11 @@ void Checker::walk_from(const Expr &p_at, const Scene &p_scene, const std::strin
 // §7.3). With `p_fixed` and the name reaching the autoload, the fix writes
 // the way there, and the check goes on with the type it gives, as GDScript
 // reaches the same node in the tree: its $ calls get_node() on the node
-// (modules/gdscript/gdscript_compiler.cpp:748-760), and an absolute path
-// starts at the topmost ancestor, named root (scene/main/node.cpp:1936-1939,
-// 1956; scene/main/scene_tree.cpp:2099), which every autoload is added to
-// (main/main.cpp:4608-4610). Out of the tree GDScript's get_node() fails
-// (scene/main/node.cpp:1928), which real code does not meet:
+// (modules/gdscript/gdscript_compiler.cpp:748-760; 6b1d992), and an absolute
+// path starts at the topmost ancestor, named root (scene/main/node.cpp:1936-1939,
+// 1956; scene/main/scene_tree.cpp:2099; 6b1d992), which every autoload is added
+// to (main/main.cpp:4608-4610; 6b1d992). Out of the tree GDScript's get_node()
+// fails (scene/main/node.cpp:1928; 6b1d992), which real code does not meet:
 // tanks-of-freedom-ii's 125 such paths are all @onready initializers.
 // Nullopt for another path.
 std::optional<Type> Checker::through_autoload(Expr &r_expr, const std::string &p_path, const std::string &p_written, bool p_fixed) {
