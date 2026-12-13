@@ -13,8 +13,9 @@ namespace petrichor {
 
 // The data behind one engine script instance; the engine reaches it through
 // the callbacks in `info`. Members are stored by type in one block laid out as
-// the image's members (architecture §2.2), which running calls share, so that
-// they outlive the instance when the engine deletes it during one.
+// the image's members (ClassImage::members_layout), which running calls
+// share, so that they outlive the instance when the engine deletes it during
+// one.
 struct PetInstance {
 	GDExtensionObjectPtr owner = nullptr;
 	godot::Object *owner_object = nullptr;

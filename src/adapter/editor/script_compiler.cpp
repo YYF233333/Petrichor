@@ -230,7 +230,7 @@ ProjectReport build_project(bool p_write, bool p_command) {
 }
 
 void engine_classes_changed() {
-	// An extension unloads its singletons, which links let go (architecture §2.2).
+	// An extension unloads its singletons, which links let go (next_link_generation()).
 	next_link_generation();
 	ClassDBApi::extensions_changed();
 	analysis().clear();

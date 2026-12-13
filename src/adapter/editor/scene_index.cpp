@@ -550,8 +550,7 @@ const SceneIndex &SceneIndex::get() {
 	return index;
 }
 
-// Checked since the last change on disk, or else by the stats of its files
-// (architecture §2.1).
+// Checked since the last change on disk, or else by the stats of its files.
 bool SceneIndex::current(const Read &p_read) const {
 	uint64_t now;
 	{

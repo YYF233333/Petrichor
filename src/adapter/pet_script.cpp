@@ -899,7 +899,9 @@ Dictionary PetScript::_get_method_info(const StringName &p_method) const {
 	}
 	if (p_method == init_name()) {
 		// A static method with the parameters of the nearest _init(), returning
-		// the class, which is how GDScript types `new` (spec §10.1).
+		// the class, which is how GDScript types `new` (spec §10.1). None for one
+		// that is not pub: GDScript then checks `new()` as taking no arguments
+		// (modules/gdscript/gdscript_analyzer.cpp:6067-6093; 6b1d992), which _new() refuses.
 		if (!constructible(*current)) {
 			return Dictionary();
 		}

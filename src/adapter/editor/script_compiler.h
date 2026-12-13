@@ -71,8 +71,7 @@ std::shared_ptr<const compiler::CompileResult> check_scene(const godot::String &
 // When an extension loads, unloads or reloads, ClassDB changes, and every
 // compiled script may change with it.
 void engine_classes_changed();
-// Files changed on disk, or the project settings, as the editor's events tell
-// (architecture §2.1).
+// Files changed on disk, or the project settings, as the editor's events tell.
 void disk_changed();
 
 // The errors of the script, for the nodes that the scene dock asks at each of
@@ -101,7 +100,10 @@ compiler::RenamedName renamed_name(const std::string &p_path, uint32_t p_offset)
 std::optional<uint32_t> declaration_offset(const std::string &p_path, const compiler::DeclId &p_id);
 
 // What can be written at the cursor, which U+FFFF marks in `p_source`, for
-// the script editor's completion (spec §13.2).
+// the script editor's completion (spec §13.2). All of it, not only what
+// begins with the word typed: the editor asks again only as text goes in, and
+// after a backspace filters the list it has (editor/gui/code_editor.cpp:1011-1015,
+// scene/gui/code_edit.cpp:838-842; 6b1d992).
 compiler::Completion completion(const godot::String &p_path, const std::string &p_source);
 // The engine's location of the item, by which the editor orders the list.
 int completion_location(const compiler::CompletionItem &p_item);
@@ -116,7 +118,7 @@ std::vector<compiler::Diagnostic> fixable(std::vector<compiler::Diagnostic> p_er
 // §2.4): first the fixes of the errors that meet the range from `p_from` to
 // `p_to`, then of the others by position, each once. Apart, each automatic
 // kind among them where the script's own check has more than one fix of it
-// that changes only this script, as fixing all takes them (§2.1).
+// that changes only this script, as fixing all takes them (compiler::FixKind).
 struct QuickFixes {
 	std::vector<std::pair<const compiler::Diagnostic *, const compiler::Fix *>> fixes;
 	std::vector<compiler::FixKind> all;

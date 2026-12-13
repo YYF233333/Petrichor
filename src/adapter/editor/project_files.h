@@ -10,6 +10,8 @@
 namespace petrichor {
 
 // When a file last changed, in the file system's precision, and its size.
+// Not the engine's modified time, which keeps whole seconds
+// (drivers/windows/file_access_windows.cpp:445-450, drivers/unix/file_access_unix.cpp:374; 6b1d992).
 struct FileStat {
 	int64_t time = 0;
 	int64_t size = 0;
