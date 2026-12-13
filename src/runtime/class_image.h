@@ -221,7 +221,8 @@ public:
 	// Names of other classes linked once (architecture §2.2). A member, a
 	// static variable of another class or a method is linked to its index
 	// where it was last found by name, with the generation then: a guess that
-	// each use checks.
+	// each use checks. Bytecode holds no index or layout of another script
+	// unchecked: a mod or a hot reload may change it after the compile.
 	std::unique_ptr<std::atomic<uint64_t>[]> member_links; // By property index.
 	std::unique_ptr<std::atomic<uint64_t>[]> method_links; // By method call index.
 	struct ClassLink {

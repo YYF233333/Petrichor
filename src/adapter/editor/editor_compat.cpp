@@ -68,6 +68,11 @@ bool saves(const Variant &p_value, const String &p_file, std::set<const Object *
 }
 #endif
 
+// By the stored properties as var_to_str() writes them: the edited flag says
+// only that saving writes the file, and set(), reading the file back and
+// unfolding a group in the inspector raise it too (core/object/object.cpp:201,
+// 1872, core/io/resource.cpp:255, 275, editor/editor_node.cpp:2449-2464;
+// 6b1d992).
 bool differs_from_file(const std::string &p_path) {
 	const String path = to_godot(p_path);
 	const Ref<Resource> loaded = loaded_resource(path);

@@ -617,7 +617,8 @@ struct Connection {
 };
 
 // The service that lsp.json names: its process runs and takes a connection.
-// One of another build ends pet.
+// One of another build ends pet, which leaves restarting that editor to the
+// human, who may have unsaved work in it.
 std::optional<Connection> connect_service(const std::string &p_info) {
 	const std::optional<std::string> info = read_file(p_info);
 	const long pid = info ? number_of(member(*info, "pid")) : -1;

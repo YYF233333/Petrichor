@@ -480,6 +480,9 @@ Rename rename(Analysis &r_analysis, const std::string &p_path, uint32_t p_offset
 			}
 			// The header of a resource file names its script's class, by which
 			// preload() types it (scene/resources/resource_format_text.cpp:1806; ed1daf0).
+			// A binary file's is neither rewritten nor refused: only the editor
+			// reads it, to show and filter files, and saving writes it anew
+			// (core/io/resource_format_binary.cpp:2154-2166; 6b1d992).
 			const std::optional<ResourceInfo> info = !global.empty() && type == "tres" && path.find("::") == std::string::npos ? project.resource(path) : std::nullopt;
 			if (info && info->script_class == old_name && std::any_of(scene->resources.begin(), scene->resources.end(), [&](const SceneResource &p_resource) { return p_resource.path == path && p_resource.script == global; })) {
 				StoredName header;
