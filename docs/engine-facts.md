@@ -78,6 +78,7 @@
 | GDScript 实例对不是自身成员的名字都先调 `_set`、`_get`，引擎类的属性名也是。Object 的文档却说它们不处理内置属性（`29a3f56701`） | `modules/gdscript/gdscript.cpp:1610-1621, 1693-1702`；`doc/classes/Object.xml:39, 303` | §10.5 |
 | Object 的文档说 `_get_property_list` 加入的属性不经过 `_validate_property`。GDScript 实例却让它们经过 | `doc/classes/Object.xml:369`；`modules/gdscript/gdscript.cpp:1827, 1857` | §10.5 |
 | GDScript 的 `obj.prop` 按名读写，只对内置类型的成员用 validated 访问。对已知类的方法则直接调用 MethodBind，所以 `label.set_text(s)` 不经 `_set` | `modules/gdscript/gdscript_byte_codegen.cpp:848-883`；`modules/gdscript/gdscript_vm.cpp:1187, 1244, 2268-2308` | §10.5 |
+| 引擎由方法信息算出 MethodBind 的 hash，依次混入有无返回值、参数个数、返回值和各参数的类型与类名、默认值个数及各默认值的 hash、const 与 vararg 标记。ClassDB 交给扩展的方法信息取自同一 MethodBind，扩展按类名、方法名和 hash 取 MethodBind | `core/object/method_info.cpp:88-117`；`core/object/method_bind.cpp:35-45`；`core/object/class_db.cpp:905-924, 1073-1100`；`core/extension/gdextension_interface.cpp:1633-1637` | §10.5 |
 | 对对象用 `in` 时，引擎按名字调用 `Object::get`，看是否找到。它与按名读取走同一条路，脚本实例分不清两者 | `core/variant/variant_op.h:1264-1278, 1301-1315` | §5.1、§10.5 |
 | C# 绑定的引擎属性调用 getter 和 setter 方法 | `modules/mono/editor/bindings_generator.cpp:2796, 2814` | §10.5 |
 | 对象设置脚本后发出 `script_changed` | `core/object/object.cpp:1076` | §9.8 |
@@ -108,6 +109,7 @@
 | 编辑器的撤销管理器在提交后发出 `history_changed` | `editor/editor_undo_redo_manager.cpp:298` | §13.3 |
 | 若新动作与前一动作同名、`backward_undo_ops` 相同、合并方式为 `MERGE_ALL`，且距其创建或上次并入不足 800 毫秒，就并入前一动作并保留原有操作。每次并入都会重新计时 | `core/object/undo_redo.cpp:95, 114-115, 120` | §13.3 |
 | 撤销管理器按动作的上下文对象选择撤销历史，被编辑场景中的节点进入该场景的历史 | `editor/editor_undo_redo_manager.cpp:63-105, 149-156` | §13.3 |
+| `EditorInterface.save_scene` 和 `save_scene_as` 都只保存当前显示的场景 | `editor/editor_interface.cpp:784-798`；`editor/editor_node.h:1010-1016`；`editor/editor_node.cpp:2540-2543`；`editor/editor_data.cpp:845-848` | §13.3 |
 | 编辑器默认开启安全保存。Windows 上的写入先进同目录的临时文件，关闭文件时才替换目标。替换失败只打印错误：`close()` 不返回结果，`get_error()` 也不变 | `editor/settings/editor_settings.cpp:691`；`editor/editor_node.cpp:8635`；`drivers/windows/file_access_windows.cpp:197-216, 245-277` | §13.3 |
 | 扩展清单的 `compatibility_minimum` 不高于引擎版本即可加载。`compatibility_maximum` 可以不写，不写就没有上限 | `core/extension/gdextension_library_loader.cpp:346-360, 362-363` | §1.3 |
 | Web 导出开启 Extensions Support 时使用带动态链接的模板；跨域隔离响应头只在开启线程支持时需要 | `platform/web/export/export_plugin.cpp:374`；`platform/web/export/export_plugin.h:59-73`；`platform/web/doc_classes/EditorExportPlatformWeb.xml:93-95` | §1.3 |
@@ -273,6 +275,8 @@
 | GDScript 的 LSP 是编辑器插件 | `modules/gdscript/language_server/gdscript_language_server.h:35`；`modules/gdscript/register_types.cpp:170` | §13.1 |
 | 编辑器默认用制表符缩进。在开括号后换行时多缩进一层；闭括号紧随光标时移到下一行，回到原来的缩进 | `editor/settings/editor_settings.cpp:859`；`scene/gui/code_edit.cpp:1414-1450, 4263-4266` | §13.2 |
 | 编辑器注释选中的多行时，把 `#` 插在其中非空行最小的缩进处，短于它的行插在行尾。只注释一行时插在缩进之后，全是空行时插在行首 | `editor/gui/code_editor.cpp:1359-1392`；`scene/gui/text_edit.cpp:4817-4825` | §13.2 |
+| TextEdit 每次插入或删除文本时版本号加一；撤销一步回到该步之前的版本号，重做回到该步的版本号 | `scene/gui/text_edit.cpp:5483-5491, 5539-5547, 9992, 10032` | §13.1 |
+| `FileAccess.get_modified_time` 只精确到秒：Windows 把以 100 纳秒计的写入时间除成秒，Unix 取 `st_mtime` | `drivers/windows/file_access_windows.cpp:445-450`；`drivers/unix/file_access_unix.cpp:374` | §13.1 |
 | GDScript 导出时至多把源码转为词法单元，加载时才解析和编译 | `modules/gdscript/register_types.cpp:100-117`；`modules/gdscript/gdscript_cache.cpp:369-375, 388` | §1.3、§4.5 |
 
 ## 旧引擎版本
@@ -295,6 +299,7 @@
 | 编辑器保存场景失败时只弹出对话框，扩展得不到结果；成功时才写文件、把场景记为已保存。场景历史的版本等于保存时的版本，就算没有未保存改动，4.7 之前只能这样判断 | `editor/editor_node.cpp:1996-2021`；`editor/editor_undo_redo_manager.cpp:61-77, 371-384`（`4.4.1-stable`） | 重构先保存 |
 | 4.7 之前编辑器换场景要到它延后的一次调用才结束，期间 `EditorInterface.reload_scene_from_path` 什么都不做。重载场景本身就要换场景，同一次调用里接着重载另一个场景因此不生效。4.7 起换场景当即结束 | `editor/editor_interface.cpp:654-660`；`editor/editor_node.cpp:3835-3840, 3899, 3944, 6074-6082`（`4.4.1-stable`）；`editor/editor_node.cpp:4198, 4254`（`4.5.2-stable`）；`:4521, 4577`（`4.6.3-stable`）；`:4716, 4764`（`ed1daf0`） | 重构后重载场景 |
 | 4.7 之前显示场景时，编辑器延后的 `_set_main_scene_state` 经 `set_filter` 再延后对所选节点面板项的 `Tree.scroll_to_item`，参数是面板项的原始指针，排在其间延后的调用之后。面板项在此之前被释放时，调用的参数检查读到已释放的对象。4.7 起 `_set_main_scene_state` 当即执行 | `editor/editor_node.cpp:3866-3867, 3944`；`editor/gui/scene_tree_editor.cpp:1086-1088, 1664-1666`（`4.4.1-stable`）；`editor/editor_node.cpp:4544-4545, 4624`；`editor/scene/scene_tree_editor.cpp:1113-1115, 1713-1715`（`4.6.3-stable`）；`core/variant/binder_common.h:145-150`（`4.6.3-stable`）；`editor/editor_node.cpp:4760`（`ed1daf0`） | 重构后切换和重载场景 |
+| 4.8 之前节点面板经延后调用 `Tree.scroll_to_item` 滚到所选的面板项，参数是面板项的原始指针。其间切换标签页或重载场景释放了这些面板项时，延后的调用读到已释放的对象。4.8 起延后的调用带面板项的 ObjectID，找不到就跳过 | `editor/scene/scene_tree_editor.cpp:995-1004, 1131-1141`（`4.7.2-stable`）；`editor/scene/scene_tree_editor.cpp:1097-1106, 1233-1243, 1465-1471` | 重构后切换和重载场景 |
 | 4.7 之前重载一个未显示的场景时，编辑器把它载入新的最后一个标签页，标签栏随之以它为当前页。随后编辑器把它移回原位，再向标签栏要回原来显示的标签页。原来显示的若是最后一个标签页，标签栏认为没有变化，不发信号，编辑器便停在被重载的场景上。4.7 由编辑器自己切回 | `editor/editor_node.cpp:4035-4041, 4173, 6052, 6074-6082`；`editor/editor_data.cpp:829-837`；`editor/gui/editor_scene_tabs.cpp:299-303, 387-389`；`scene/gui/tab_bar.cpp:686-702`（`4.4.1-stable`）；`editor/editor_node.cpp:6989-6997`（`4.6.3-stable`）；`:7153-7159`（`ed1daf0`） | 重构后重载场景 |
 | 只开着一个场景时从磁盘重载它，编辑器释放了节点面板所显示的节点，却不让面板换掉它，直到延后恢复场景的选择。其间脚本标签页的检查会让节点面板读这个已释放的节点 | `editor/editor_node.cpp:1272-1299, 3763-3785, 4152-4161`；`editor/editor_data.cpp:644-653, 1301-1310`；`editor/plugins/script_text_editor.cpp:526-575`；`editor/plugins/script_editor_plugin.cpp:3938-3940`；`editor/node_dock.cpp:86-88`；`editor/connections_dialog.cpp:1412-1431`（`4.4.1-stable`） | 脚本标签页的检查 |
 | 编辑器获得焦点时，对文件在磁盘上变过的已打开场景弹出询问框。只有“从磁盘重新加载”（先关闭场景再载入）和“忽略外部改动”（保存）处理它们，直接关掉询问框什么都不做，下次获得焦点再问。关闭场景时先通知各插件 | `editor/editor_node.cpp:774-779, 1230-1299, 7915-7920`；`editor/editor_data.cpp:644-649`（`4.4.1-stable`）；`editor/editor_node.cpp:1479-1561`（`4.6.3-stable`） | 重构先保存 |
