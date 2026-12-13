@@ -91,7 +91,7 @@ namespace vm {
 
 #ifdef DEBUG_ENABLED
 // Called, when set, with each function of this language as it is entered,
-// before its frame is pushed: the stress mode of hot reload (architecture §3).
+// before its frame is pushed: the stress mode of hot reload.
 extern void (*entering)(const ClassImage &p_class, uint32_t p_function);
 #endif
 

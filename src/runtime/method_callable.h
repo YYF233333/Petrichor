@@ -135,7 +135,9 @@ class StaticCallable : public godot::CallableCustom {
 	bool of_engine;
 	bool constructs;
 	godot::Variant script; // held_script(), for one of this language.
-	std::shared_ptr<const std::atomic<bool>> retired; // Of the class's image as the value was made.
+	// Of the class's image as the value was made: the flag, not the image, which
+	// the value would keep alive.
+	std::shared_ptr<const std::atomic<bool>> retired;
 
 	static bool compare_equal(const godot::CallableCustom *p_a, const godot::CallableCustom *p_b);
 	static bool compare_less(const godot::CallableCustom *p_a, const godot::CallableCustom *p_b);
