@@ -775,4 +775,5 @@ def run_group(tests, godot):
             tests.expect(f"containers: {file}: {len(cases)} cases as the rules say", code == 0 and not failures and not unlogged, "\n".join(report + ([f"{unlogged} error(s) outside the cases"] if unlogged else []) + ([output[-3000:]] if code != 0 else [])))
         for name in KNOWN:
             tests.expect(f"containers: still departs as known: {name}", name in known, "no case departs so: drop it from KNOWN and BACKLOG.md")
+        tests.departing.append(sum(known.values()))
         tests.say(f"containers: {count} cases in {time.monotonic() - started:.0f} s, {failed} failed, {sum(known.values())} as known ({', '.join(f'{n} {name}' for name, n in known.items())})")

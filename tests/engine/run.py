@@ -121,9 +121,14 @@ PREBUILT = os.environ.get("PETRICHOR_PREBUILT") == "1"
 HOLD_MIGRATION_BUDGET = os.environ.get("PETRICHOR_MIGRATION_BUDGET") != "0"
 
 failures = []
+# What passes without holding, for the last line: the checks that fail as
+# needing a newer Godot (NEEDS), and the numbers of generated cases that depart
+# from the spec as a list allows (KNOWN in containers.py).
+waiting = []
+departing = []
 
 
-TIMEOUT = float(os.environ.get("PETRICHOR_TEST_TIMEOUT", 60))
+TIMEOUT =float(os.environ.get("PETRICHOR_TEST_TIMEOUT", 60))
 # A recovery that allocates without end once took the whole machine.
 MEMORY_LIMIT = 6 << 30
 PROMPT = b"debug> "
@@ -776,6 +781,7 @@ def expect(name, ok, output=""):
     version = needed(name)
     if version and not ok:
         say(f"known   {name} (needs Godot {version})")
+        waiting.append(name)
         return
     if version:
         ok, name = False, f"{name}: passes, though listed as needing Godot {version}"
@@ -991,7 +997,8 @@ def run_groups(work):
     for summary, report in sanitizer_reports.items():
         expect(f"sanitizers: {summary}", False, report)
 
-    print(f"{len(failures)} failure(s)")
+    allowed = [(sum(departing), "case(s) as known departures from the spec"), (len(waiting), "check(s) known to need a newer Godot")]
+    print("; ".join([f"{len(failures)} failure(s)"] + [f"{count} {what}" for count, what in allowed if count]))
     sys.exit(1 if failures else 0)
 
 
