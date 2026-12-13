@@ -4,7 +4,7 @@
 
 ## First
 
-Refactorings that remove code, taken in this order. Each minor release takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
+Refactorings that unify split concepts or remove debt, taken in this order. Each minor release's simplification pass takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
 
 - Small ones seen in 0.5's batch:
   - `compound_operator` (`src/compiler/lexer.cpp`), a switch of 11 cases, from the lexer's table: a compound assignment's spelling without its last `=`;
