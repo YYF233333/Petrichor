@@ -56,11 +56,16 @@ godot::Variant construct(const ClassHandle &p_image, const godot::Variant &p_scr
 // `r_uninitialized` is set when a program error ended the initializers.
 godot::Variant construct(const ClassHandle &p_image, const godot::Variant &p_script, const std::function<bool(const ScriptedObject &)> &p_init, bool &r_uninitialized);
 
-using ScriptResolver = ClassHandle (*)(const godot::Variant &p_script);
+// The image of a script of this language: one to run, compiled in full, or
+// with `p_declared` the one it has, which a message may name without
+// compiling it in full.
+using ScriptResolver = ClassHandle (*)(const godot::Variant &p_script, bool p_declared);
 void set_script_resolver(ScriptResolver p_resolver);
 // The image of the script at the path, and the image of a script to link.
 ClassHandle script_image(const godot::String &p_path);
 ClassHandle resolve_script_image(const godot::Variant &p_script);
+// The image a script of this language has, also while it has errors.
+ClassHandle declared_image(const godot::Variant &p_script);
 // A file whose script is loading on this thread, which script_image() finds
 // before the loader hands the script to the engine: its static
 // initialization runs then (spec §4.8). Nested loads end in reverse order.

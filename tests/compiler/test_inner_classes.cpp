@@ -223,7 +223,7 @@ class Copy extends Weapon:
 	pass
 )",
 			constants_project()));
-	CHECK(has(errors_in("extends Node\nclass A extends B:\n\tpass\nclass B extends A:\n\tpass\n"), "Inheritance cycle"));
+	CHECK(has(errors_in("extends Node\nclass A extends B:\n\tpass\nclass B extends A:\n\tpass\n"), "Inheritance cycle involving test.pet."));
 }
 
 TEST_CASE("an inner class's name is declared once, and class_name and the file's annotations stay with the file") {

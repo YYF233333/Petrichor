@@ -2020,7 +2020,7 @@ bool Checker::declare_class() {
 		std::unordered_set<std::string> seen{ options.path };
 		for (std::string path = cls.base_script; !path.empty();) {
 			if (!seen.insert(path).second) {
-				error(cls.extends_token, "Inheritance cycle involving " + path + ".");
+				error(cls.extends_token, "Inheritance cycle involving " + class_display_name(script_header(script_file(path)), path) + ".");
 				return false;
 			}
 			const ClassDecl *header = script_header(path);

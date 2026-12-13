@@ -395,7 +395,7 @@ Site here() {
 		std::lock_guard<std::mutex> guard(all_records_lock);
 		names = image.site_names.load(std::memory_order_relaxed);
 		if (!names) {
-			names = all_site_names.emplace_back(new SiteNames{ image.path, image.function_names });
+			names = all_site_names.emplace_back(new SiteNames{ String(image.source), image.function_names });
 			image.site_names.store(names, std::memory_order_release);
 		}
 	}
@@ -4588,7 +4588,7 @@ PETRICHOR_NOINLINE bool invoke_with_args(CallRequest &p_request) {
 		} else if (missing_receiver) {
 			message = "An instance method needs a receiver. Build the project again.";
 		} else {
-			message = vformat("%s was only described for the editor; it runs once the project is built.", image.path);
+			message = vformat("%s was only described for the editor; it runs once the project is built.", class_label(image));
 		}
 		if (Slots) {
 			slots->caller.fail(slots->function, slots->line, message);

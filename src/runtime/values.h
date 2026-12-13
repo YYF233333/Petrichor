@@ -431,11 +431,6 @@ bool holds_packed(const TypeImage &p_type, const uint8_t *p_slot);
 
 // A value as diagnostics name it: by its type or class, "None", "a freed object".
 godot::String describe_value(const godot::Variant &p_value);
-// A class as diagnostics name it, as the compiler's class_display_name() does:
-// the class_name of its file, or the file's name, then the names of the inner
-// classes down to it, as Player.Shot or player.pet.Shot.
-godot::String class_label(const godot::String &p_file_class, const godot::String &p_path);
-
 // `v is T` of a built-in type: the Variant holds a value of exactly the type,
 // and a typed container one typed exactly so, as GDScript's `is` asks
 // (modules/gdscript/gdscript_vm.cpp:879-895; ed1daf0); any container is an

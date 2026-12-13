@@ -314,29 +314,20 @@ const BoxType *box_type(const std::vector<bytecode::TypeDesc> &p_types, uint32_t
 
 /* Diagnostics */
 
-} // namespace
-
-String class_label(const String &p_file_class, const String &p_path) {
-	const int64_t inner = p_path.find("::");
-	const String file = inner < 0 ? p_path : p_path.substr(0, inner);
-	return (p_file_class.is_empty() ? file.get_file() : p_file_class) + (inner < 0 ? String() : p_path.substr(inner).replace("::", "."));
-}
-
-namespace {
-
-// A script as class_label() names it, one of this language from its image,
-// which knows its file's class_name also once the file's script is freed. One
-// built into a scene keeps its path's "::". Empty for a script without a path,
-// as GDScript's inner classes are.
+// A script as messages name it: one of this language as class_label() does,
+// from its declarations, which know its file's class_name also once the
+// file's script is freed; another by its class_name, or else by its path's
+// last part, which for one built into a scene keeps the "::". Empty for a
+// script without a path, as GDScript's inner classes are.
 String script_name(const Ref<Script> &p_script) {
 	if (p_script.is_null()) {
 		return String();
 	}
-	if (const ClassHandle image = resolve_script_image(p_script)) {
-		return class_label(*image);
+	if (const ClassHandle declared = declared_image(p_script)) {
+		return class_label(*declared);
 	}
-	const String path = script_path(p_script);
-	return path.contains("::") ? path.get_file() : class_label(p_script->get_global_name(), path);
+	const StringName global = p_script->get_global_name();
+	return global.is_empty() ? script_path(p_script).get_file() : String(global);
 }
 
 // Objects of the engine class with the script, or with none. GDScript's inner

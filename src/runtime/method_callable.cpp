@@ -123,11 +123,15 @@ ClassHandle script_image(const String &p_path) {
 	if (ClassHandle found = loading_image(p_path)) {
 		return found;
 	}
-	return script_resolver ? script_resolver(load_resource(p_path)) : nullptr;
+	return script_resolver ? script_resolver(load_resource(p_path), false) : nullptr;
 }
 
 ClassHandle resolve_script_image(const Variant &p_script) {
-	return script_resolver ? script_resolver(p_script) : nullptr;
+	return script_resolver ? script_resolver(p_script, false) : nullptr;
+}
+
+ClassHandle declared_image(const Variant &p_script) {
+	return script_resolver ? script_resolver(p_script, true) : nullptr;
 }
 
 void begin_loading(const ClassHandle &p_image) {

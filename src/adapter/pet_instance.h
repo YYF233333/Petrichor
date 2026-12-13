@@ -72,8 +72,9 @@ void *create_instance(PetScript *p_script, const ClassHandle &p_image, godot::Ob
 bool attach_instance(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const ClassHandle &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
 InstanceStorage *resolve_storage(GDExtensionObjectPtr p_object);
 bool resolve_placeholder(GDExtensionObjectPtr p_object, const godot::StringName &p_member, godot::String &r_why, bool &r_exported);
-// The image of a script of this language, for static methods (runtime/method_callable.h).
-ClassHandle resolve_script(const godot::Variant &p_script);
+// The image of a script of this language, for static methods, or as declared
+// (runtime/method_callable.h).
+ClassHandle resolve_script(const godot::Variant &p_script, bool p_declared);
 // The script of an inner class in a script, and the path of a script, for
 // classes named by their paths (runtime/values.h).
 godot::Variant resolve_inner_script(const godot::Variant &p_script, const godot::String &p_name);
