@@ -90,4 +90,4 @@ When a decision or commitment changes, replace the relevant note then. Keep only
 ### Review
 
 - See `skills/review.md` for code and structure, `skills/watch.md` for upstream scans and `skills/supervise.md` for session review. Treat root `review-*.md`, `watch-*.md` and supervision findings as leads to verify, and propose deleting a findings file once nothing remains.
-- A behavioral defect stands on a reproduction that was run. To reject one, run the reproduction at the current commit or show the covering test. Work through a concrete case to settle a spec question. Structural claims rest on independently verified source evidence (Mode C).
+- A behavioral defect stands on a reproduction that was run. To reject one, run the reproduction at the current commit or show the covering test. Work through a concrete case to settle a spec question. A structural claim gives its counting unit and the query or source positions it rests on, so that anyone can rerun them. Where a build, a test or a measurement can tell it true from false, run that. What none can tell rests on independently verified source evidence (Mode C).
