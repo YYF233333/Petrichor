@@ -24,8 +24,12 @@ func pair() -> LeakPair:
 
 
 class ExitSink:
+	# A warning, as the report of the leaks is: at exit the engine writes both
+	# to stderr at once, where print() fills stdout's buffer, which a pipe gets
+	# only as the process ends (core/string/print_string.cpp:41-47, 80-88,
+	# core/error/error_macros.cpp:50-61, 110-114; ed1daf0).
 	pub static func trace() -> void:
-		print("exit static predelete")
+		push_warning("exit static predelete")
 
 
 class ExitGuard:
