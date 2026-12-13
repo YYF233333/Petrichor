@@ -123,11 +123,15 @@ ClassHandle script_image(const String &p_path) {
 	if (ClassHandle found = loading_image(p_path)) {
 		return found;
 	}
-	return script_resolver ? script_resolver(load_resource(p_path)) : nullptr;
+	return script_resolver ? script_resolver(load_resource(p_path), false) : nullptr;
 }
 
 ClassHandle resolve_script_image(const Variant &p_script) {
-	return script_resolver ? script_resolver(p_script) : nullptr;
+	return script_resolver ? script_resolver(p_script, false) : nullptr;
+}
+
+ClassHandle declared_image(const Variant &p_script) {
+	return script_resolver ? script_resolver(p_script, true) : nullptr;
 }
 
 void begin_loading(const ClassHandle &p_image) {
@@ -242,15 +246,15 @@ String made_before_save(const Callable &p_function) {
 	const std::type_info &kind = typeid(*custom);
 	if (kind == typeid(LambdaCallable)) {
 		const ClassImage &made = *static_cast<const LambdaCallable *>(custom)->get_image();
-		return made.file->retired->load(std::memory_order_relaxed) ? String(made.path) : String();
+		return made.file->retired->load(std::memory_order_relaxed) ? String(made.source) : String();
 	}
 	if (kind == typeid(StaticCallable)) {
 		const StaticCallable &value = *static_cast<const StaticCallable *>(custom);
-		return value.is_valid() ? String() : value.get_owner();
+		return value.is_valid() ? String() : value.get_owner().get_slice("::", 0);
 	}
 	if (kind == typeid(StructMethodCallable)) {
 		const StructMethodCallable &value = *static_cast<const StructMethodCallable *>(custom);
-		return value.is_valid() ? String() : String(value.get_image()->path);
+		return value.is_valid() ? String() : String(value.get_image()->source);
 	}
 	return String();
 }

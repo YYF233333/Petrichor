@@ -395,7 +395,7 @@ Site here() {
 		std::lock_guard<std::mutex> guard(all_records_lock);
 		names = image.site_names.load(std::memory_order_relaxed);
 		if (!names) {
-			names = all_site_names.emplace_back(new SiteNames{ image.path, image.function_names });
+			names = all_site_names.emplace_back(new SiteNames{ String(image.source), image.function_names });
 			image.site_names.store(names, std::memory_order_release);
 		}
 	}
@@ -1034,7 +1034,7 @@ PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, 
 			if (!Object::cast_to<RefCounted>(made)) {
 				memdelete(made);
 			}
-			helper_error() = vformat("Cannot construct %s: it has errors.", p_image.class_scripts[p_class]);
+			helper_error() = vformat("Cannot construct %s: it has errors.", link ? class_label(*link) : p_image.class_scripts[p_class]);
 			return false;
 		}
 		if (!r_initialized) {
@@ -1102,10 +1102,6 @@ thread_local std::vector<const ClassImage *> initializing;
 // one thread initializes them.
 std::mutex statics_mutex;
 std::condition_variable statics_changed;
-
-String class_label(const ClassImage &p_image) {
-	return p_image.global_name.is_empty() ? p_image.path.get_file().replace("::", ".") : String(p_image.global_name);
-}
 
 // What the class's initialization is doing: the initializer of a static
 // variable, or _static_init().
@@ -1541,7 +1537,7 @@ class Execution {
 			if (!fits(index)) {
 				const int found = owner->find_static(name);
 				if (found < 0 || !fits(uint32_t(found))) {
-					r_error = vformat("A static variable of %s is not the one this script was compiled against. Build the project again.", image.class_scripts[p_class]);
+					r_error = vformat("A static variable of %s is not the one this script was compiled against. Build the project again.", class_label(*owner));
 					return nullptr;
 				}
 				index = uint32_t(found);
@@ -4592,7 +4588,7 @@ PETRICHOR_NOINLINE bool invoke_with_args(CallRequest &p_request) {
 		} else if (missing_receiver) {
 			message = "An instance method needs a receiver. Build the project again.";
 		} else {
-			message = vformat("%s was only described for the editor; it runs once the project is built.", image.path);
+			message = vformat("%s was only described for the editor; it runs once the project is built.", class_label(image));
 		}
 		if (Slots) {
 			slots->caller.fail(slots->function, slots->line, message);

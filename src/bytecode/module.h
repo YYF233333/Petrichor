@@ -446,6 +446,22 @@ inline std::string engine_signal_name(const std::string &p_name, bool p_is_pub) 
 	return p_is_pub ? p_name : "@" + p_name;
 }
 
+// The name messages give a class, at compile time and at run time: the
+// class_name of its file, or the file's name, followed by the names of the
+// inner classes down to it, as Player.Shot. `p_path` is its file's, followed
+// for an inner class by "::" and those names.
+inline std::string class_display_name(const std::string &p_file_class, const std::string &p_path) {
+	const size_t inner = p_path.find("::");
+	const std::string file = p_path.substr(0, inner);
+	std::string name = p_file_class.empty() ? file.substr(file.find_last_of('/') + 1) : p_file_class;
+	for (size_t at = inner; at != std::string::npos;) {
+		const size_t next = p_path.find("::", at + 2);
+		name += "." + p_path.substr(at + 2, next == std::string::npos ? next : next - at - 2);
+		at = next;
+	}
+	return name;
+}
+
 // `@export_category`, `@export_group` or `@export_subgroup`: a heading the
 // inspector shows before a member.
 struct ExportGroup {

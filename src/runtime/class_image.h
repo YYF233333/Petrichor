@@ -305,6 +305,14 @@ inline const ClassImage *ClassHandle::get() const {
 	return file ? &file->classes[index] : nullptr;
 }
 
+// The class as messages name it at run time: as the compiler does
+// (bytecode::class_display_name()) when its file has a class_name, else by
+// its path, which tells apart files of the same name in different folders.
+inline godot::String class_label(const ClassImage &p_image) {
+	const std::string &file_class = p_image.file->classes[0].module.global_name;
+	return file_class.empty() ? p_image.path : to_godot(bytecode::class_display_name(file_class, to_utf8(p_image.path)));
+}
+
 // The generation of scripts' images (architecture §2.2): one more each time a
 // loaded script gets a new image, the engine unloads an extension or an
 // autoload is registered, after which links are looked up again.

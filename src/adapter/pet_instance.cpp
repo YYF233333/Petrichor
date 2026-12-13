@@ -136,7 +136,7 @@ bool PetInstance::initialize(bool p_init_later) {
 	const bytecode::Function &init = made_as.module.functions[made_as.user_init];
 	if (!init.takes(0)) {
 		// GDScript creates no instance then (modules/gdscript/gdscript.cpp:192-203, 406-424).
-		vm::report_error(made_as, "_init", int(init.line), vformat("%s was constructed without arguments, but its _init() requires them; construct it with new(...).", made_as.global_name == StringName() ? String(made_as.path) : String(made_as.global_name)));
+		vm::report_error(made_as, "_init", int(init.line), vformat("%s was constructed without arguments, but its _init() requires them; construct it with new(...).", class_label(made_as)));
 		return false;
 	}
 	GDExtensionCallError error;
@@ -224,7 +224,8 @@ bool resolve_placeholder(GDExtensionObjectPtr p_object, const StringName &p_memb
 	if (script.is_null() || !script->has_placeholder(object)) {
 		return false;
 	}
-	const String path = script->get_script_path();
+	// Of its file, which has the @tool, the errors and the saves.
+	const String path = script->get_script_path().get_slice("::", 0);
 	if (!script->_is_tool()) {
 		r_why = vformat("%s has no @tool, so it does not run in the editor", path);
 	} else if (!script->snapshot(ImageUse::Current)) {
@@ -239,13 +240,13 @@ bool resolve_placeholder(GDExtensionObjectPtr p_object, const StringName &p_memb
 	return true;
 }
 
-// For code that runs, so in the editor compiled in full first.
-ClassHandle resolve_script(const Variant &p_script) {
+// For code that runs, so in the editor compiled in full first, or as declared.
+ClassHandle resolve_script(const Variant &p_script, bool p_declared) {
 	const Ref<PetScript> script = p_script;
 	if (script.is_null()) {
 		return nullptr;
 	}
-	return script->snapshot(ImageUse::ForCall);
+	return script->snapshot(p_declared ? ImageUse::Declarations : ImageUse::ForCall);
 }
 
 Variant resolve_inner_script(const Variant &p_script, const String &p_name) {

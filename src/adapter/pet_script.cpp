@@ -290,7 +290,7 @@ Variant PetScript::_new(const Variant **p_args, GDExtensionInt p_argcount, GDExt
 	ERR_FAIL_COND_V_MSG(!current, Variant(), get_script_path() + " cannot be constructed: it has errors.");
 	if (!constructible(*current)) {
 		r_error.error = GDEXTENSION_CALL_ERROR_INVALID_METHOD;
-		ERR_FAIL_V_MSG(Variant(), get_script_path() + " cannot be constructed here: its _init() is not pub.");
+		ERR_FAIL_V_MSG(Variant(), class_label(*current) + " cannot be constructed here: its _init() is not pub.");
 	}
 	return construct(current, Ref<PetScript>(this), p_args, int(p_argcount), r_error, nullptr);
 }
@@ -510,7 +510,7 @@ void PetScript::retire(const std::vector<PetInstance *> &p_instances) {
 	if (p_instances.empty()) {
 		return;
 	}
-	const String message = vformat("%s changed more than function bodies, so %d of its objects in the editor stopped running it.%s", get_script_path(), int64_t(p_instances.size()), scenes.is_empty() ? String() : " Reopen these scenes to run the new version: " + String(", ").join(scenes));
+	const String message = vformat("%s changed more than function bodies, so %d of its objects in the editor stopped running it.%s", get_script_path().get_slice("::", 0), int64_t(p_instances.size()), scenes.is_empty() ? String() : " Reopen these scenes to run the new version: " + String(", ").join(scenes));
 	UtilityFunctions::push_warning(message);
 #ifdef TOOLS_ENABLED
 	// Headless, the output alone.
@@ -548,7 +548,7 @@ ClassHandle rebased(const ClassHandle &p_image, const ClassHandle &p_new, String
 	if (file_of(p_image->path) == p_new->path) {
 		const auto found = p_new->find_class(p_image->path);
 		if (!found) {
-			r_error = p_image->path + String(" is gone.");
+			r_error = class_label(*p_image) + " is gone.";
 		}
 		return found;
 	}
@@ -695,7 +695,7 @@ std::vector<std::pair<String, Site>> PetScript::live_instances() {
 		std::lock_guard<std::mutex> instances_lock(script->mutex);
 		for (PetInstance *instance : script->instances) {
 			const ClassHandle image = instance->current_image();
-			made.emplace_back(image->global_name == StringName() ? image->path : String(image->global_name), instance->storage->made);
+			made.emplace_back(class_label(*image), instance->storage->made);
 		}
 	}
 #endif
@@ -777,9 +777,9 @@ StringName PetScript::_get_instance_base_type() const {
 void *PetScript::_instance_create(Object *p_for_object) const {
 	const ClassHandle current = snapshot(ImageUse::ForCall);
 	ERR_FAIL_COND_V_MSG(!current, nullptr, get_script_path() + " has errors and cannot be instantiated.");
-	ERR_FAIL_COND_V_MSG(current->module.declarations_only, nullptr, get_script_path() + " was only described for the editor; it runs once the project is built.");
+	ERR_FAIL_COND_V_MSG(current->module.declarations_only, nullptr, class_label(*current) + " was only described for the editor; it runs once the project is built.");
 	if (!ClassDBSingleton::get_singleton()->is_parent_class(p_for_object->get_class(), current->base_class)) {
-		ERR_PRINT(vformat("%s extends %s and cannot be attached to %s.", get_script_path(), current->base_class, p_for_object->get_class()));
+		ERR_PRINT(vformat("%s extends %s and cannot be attached to %s.", class_label(*current), current->base_class, p_for_object->get_class()));
 		return nullptr;
 	}
 	return create_instance(const_cast<PetScript *>(this), current, p_for_object);

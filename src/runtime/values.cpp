@@ -314,13 +314,35 @@ const BoxType *box_type(const std::vector<bytecode::TypeDesc> &p_types, uint32_t
 
 /* Diagnostics */
 
-// A script by its class_name, or its path when it has none.
+// A script as messages name it: one of this language as class_label() does,
+// from its declarations, which know its file's class_name also once the
+// file's script is freed; another by its class_name, or else by its path.
+// Empty for a script without a path, as GDScript's inner classes are.
 String script_name(const Ref<Script> &p_script) {
-	return p_script.is_null() ? String() : (p_script->get_global_name().is_empty() ? script_path(p_script) : String(p_script->get_global_name()));
+	if (p_script.is_null()) {
+		return String();
+	}
+	if (const ClassHandle declared = declared_image(p_script)) {
+		return class_label(*declared);
+	}
+	const StringName global = p_script->get_global_name();
+	return global.is_empty() ? script_path(p_script) : String(global);
+}
+
+// Objects of the engine class with the script, or with none. GDScript's inner
+// classes have no path and no class_name to name them by (engine facts):
+// "Node (a GDScript without a path)".
+String objects_description(const StringName &p_class, const Ref<Script> &p_script) {
+	if (p_script.is_null()) {
+		return p_class;
+	}
+	const String name = script_name(p_script);
+	return name.is_empty() ? vformat("%s (a %s without a path)", p_class, p_script->get_class()) : name;
 }
 
 // An engine class, a class of this language or an interface ("script::Name")
-// as the source names them.
+// as the source names them. A class whose script is gone, as after a save
+// that removed it, by its path.
 String class_description(const StringName &p_class, const String &p_script, const String &p_interface) {
 	if (!p_interface.is_empty()) {
 		const int64_t split = p_interface.rfind("::");
@@ -329,7 +351,8 @@ String class_description(const StringName &p_class, const String &p_script, cons
 		return owner.is_valid() && !owner->get_global_name().is_empty() ? String(owner->get_global_name()) + "." + name : name;
 	}
 	if (!p_script.is_empty()) {
-		return script_name(load_resource(p_script));
+		const String name = script_name(class_script(p_script));
+		return name.is_empty() ? p_script : name;
 	}
 	return p_class;
 }
@@ -366,11 +389,7 @@ String type_description(ValueType p_type, const ValueCheck &p_check) {
 
 // How the engine types a container's elements, or a Dictionary's keys.
 String typed_description(int64_t p_builtin, const StringName &p_class, const Variant &p_script) {
-	if (p_builtin != Variant::OBJECT) {
-		return Variant::get_type_name(Variant::Type(p_builtin));
-	}
-	const String name = script_name(p_script);
-	return name.is_empty() ? String(p_class) : name;
+	return p_builtin == Variant::OBJECT ? objects_description(p_class, p_script) : Variant::get_type_name(Variant::Type(p_builtin));
 }
 
 } // namespace
@@ -387,11 +406,7 @@ String describe_value(const Variant &p_value) {
 	}
 	if (type_of(p_value) == Variant::OBJECT) {
 		const Object *object = p_value.get_validated_object();
-		if (!object) {
-			return "a freed object";
-		}
-		const String name = script_name(object->get_script());
-		return name.is_empty() ? String(object->get_class()) : name;
+		return object ? objects_description(object->get_class(), object->get_script()) : String("a freed object");
 	}
 	if (type_of(p_value) == Variant::ARRAY) {
 		const Array array = p_value;

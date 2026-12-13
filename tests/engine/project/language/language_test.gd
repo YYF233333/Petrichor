@@ -833,7 +833,7 @@ func _containers() -> void:
 	_check(["element", "value", "key"].all(func(at): return containers.marked_read(true, at) == 1), "an element, a value and a key of an interface type that an untyped view put in are read when they implement it")
 	for at in ["element", "value", "key"]:
 		containers.marked_read(false, at)
-	var unmarked := "Expected ContainerCheck.Marked?, found res://language/container_check.pet::Unmarked."
+	var unmarked := "Expected ContainerCheck.Marked?, found ContainerCheck.Unmarked."
 	_check_errors(["container_check.pet:873: " + unmarked, "container_check.pet:875: " + unmarked, "container_check.pet:876: " + unmarked], OWN + "an element, a value and a key that do not implement their interface type are program errors where they are read (spec §3.9)")
 	_check(containers.null_keys() == "true <null> true" and containers.none_key(false), OWN + "find_key() tells a null key of Dictionary[Variant, V] from a missing one (spec §3.4)")
 	containers.none_key(true)
@@ -873,7 +873,7 @@ func _frames_and_freeing(c: LanguageCheck) -> void:
 		freer.free_on_thread()
 		_check_errors(["free_check.pet:56: The object was freed. It was freed at res://language/free_check.pet:54 in function '<lambda>'."], OWN + "a free on a thread that has ended shows where")
 	freer.free_in_init()
-	_check_errors(["free_check.pet:66: self was freed, or lost its script, while this method ran. It was freed at res://language/free_check.pet::FreedInInit:65 in function '_init'."], OWN + "new as a value whose _init() frees self and then fails touches the object no more (spec §3.3)")
+	_check_errors(["free_check.pet:66: self was freed, or lost its script, while this method ran. It was freed at res://language/free_check.pet:65 in function '_init'."], OWN + "new as a value whose _init() frees self and then fails touches the object no more (spec §3.3)")
 	freer.free_through(FreeCheck.new())
 	_check_errors(["free_check.pet:76: self was freed, or lost its script, while this method ran. It was freed at res://language/free_check.pet:75 in function 'freed_by'."], OWN + "an engine method called on a self freed through another reference is a program error")
 	freer.free()
@@ -1061,7 +1061,7 @@ func _lambdas() -> void:
 	_check(lambdas.nested_options() == [true, true, true, true, true], "a coroutine, a struct's method, a static function, a lambda with captures and new, as values, keep Some(None) (spec §10.1)")
 	_check_errors(["lambda_check.pet:189: Result of <lambda>(): expected Node, found Resource."], "a result of another type is a program error")
 	lambdas.add_made()
-	_check_errors(["lambda_check.pet:244: Result of new(): expected Node, found res://language/lambda_check.pet::Plain."], "so is that of new as a value")
+	_check_errors(["lambda_check.pet:244: Result of new(): expected Node, found LambdaCheck.Plain."], "so is that of new as a value")
 	var failing_lambda := lambdas.out_of_bounds()
 	lambdas.after_error = 0
 	lambdas.call_relay(func(): failing_lambda.call([1]))
@@ -1134,9 +1134,9 @@ func _static_variables() -> void:
 	load("res://language/static_cycle_a.pet")
 	_check_errors(["static_cycle_b.pet:2: Static initialization cycle: StaticCycleA.x → StaticCycleB.y → StaticCycleA.x.", "static_cycle_a.pet:3: StaticCycleB.y cannot be used: the static initialization of StaticCycleB failed."], "a cycle between static initializations is a program error that lists it")
 	load("res://language/static_order.pet")
-	_check_errors(["static_order.pet:8: static_order.pet.b is used before its initializer runs: static variables are initialized in declaration order."], OWN + "a static variable used before its initializer runs is a program error")
+	_check_errors(["static_order.pet:8: res://language/static_order.pet.b is used before its initializer runs: static variables are initialized in declaration order."], OWN + "a static variable used before its initializer runs is a program error")
 	load("res://language/static_place_order.pet")
-	_check_errors(["static_place_order.pet:8: static_place_order.pet.items is used before its initializer runs: static variables are initialized in declaration order."], OWN + "a static container used in place before its initializer runs is the same program error")
+	_check_errors(["static_place_order.pet:8: res://language/static_place_order.pet.items is used before its initializer runs: static variables are initialized in declaration order."], OWN + "a static container used in place before its initializer runs is the same program error")
 	var unload_user = load("res://language/static_unload_user.pet").new()
 	var bumps := [unload_user.bump(), unload_user.bump(), unload_user.bump()]
 	_check(bumps == ["1ab", "2abb", "3abbb"], "a class marked @static_unload stays loaded, with its static variables (spec §4.8): %s" % [bumps])
@@ -1183,9 +1183,12 @@ func _variants() -> void:
 	var inner_nodes: Array[InnerNode] = []
 	var plain := Node.new()
 	variants.append_through(inner_nodes, plain)
-	_check_errors(["variant_check.pet:68: Array[Node] holds Node, not Node."], OWN + "through an untyped view, an object that is not of a GDScript inner class does not fit an Array of it, whose script has no path (spec §3.8)")
+	_check_errors(["variant_check.pet:68: Array[Node (a GDScript without a path)] holds Node (a GDScript without a path), not Node."], OWN + "through an untyped view, an object that is not of a GDScript inner class does not fit an Array of it, whose script, having no path, the error names by its engine class and language (spec §3.8)")
 	_check(inner_nodes.is_empty() and not variants.is_nodes(inner_nodes), "an Array of a GDScript inner class is no Array of its engine class (spec §3.8)")
 	plain.free()
+	var lefts := Array([], TYPE_OBJECT, &"RefCounted", load("res://language/same_name/left/unit.pet"))
+	variants.append_through(lefts, load("res://language/same_name/right/unit.pet").new())
+	_check_errors(["variant_check.pet:68: Array[res://language/same_name/left/unit.pet] holds res://language/same_name/left/unit.pet, not res://language/same_name/right/unit.pet."], OWN + "a class of a file without class_name is named by its path, which tells apart two files of the same name")
 	variants.get_through(variant_scores, 1)
 	_check_errors(["variant_check.pet:162: Dictionary[String, int] has keys of type String, not int."], "through an untyped view, a key looked up that does not fit is a program error (spec §3.8)")
 	variants.get_through({"hp": null}, "hp")
@@ -1209,7 +1212,7 @@ func _init_parameters() -> void:
 	_check(constructed.made_in_order() == ["argument", "initializer", "_init", "made 2 b"], "new(...) evaluates its arguments, then runs the initializers, then _init() with them")
 	_check(ConstructSub.new("x").subclasses() == ["7 n n [\"initializer\", \"_init\"]", "5 k [\"initializer\", \"_init\"]", "0 own [\"initializer\"]"], "each class has its own _init(), a base's runs through super, and a class without one takes its base's")
 	_check(constructed.private_size() == 8 and load("res://language/construct_private.pet").callv("new", []) == null, "a class whose _init() is not pub is made only through its own methods")
-	_check_errors(["res://language/construct_private.pet cannot be constructed here: its _init() is not pub.", "Error calling method from 'callv': 'PetScript::new': Method not found."], "GDScript cannot construct a class whose _init() is not pub")
+	_check_errors(["ConstructPrivate cannot be constructed here: its _init() is not pub.", "Error calling method from 'callv': 'PetScript::new': Method not found."], "GDScript cannot construct a class whose _init() is not pub")
 	_check(constructed.made_by_value() == "4 c [\"initializer\", \"_init\"] 5 b 9", "new as a value constructs as new(...) does, also where _init() is not pub")
 	_check(constructed.inherited_init_by_value() == 2, "an inherited _init called through Leaf.new uses the override's default argument")
 	constructed.failed_initializers()
