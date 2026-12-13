@@ -1156,7 +1156,8 @@ inline std::string file_name(const std::string &p_path) {
 
 // The class name used in messages and types, `p_file` being the header of
 // its file, if read: class_name, or the file's name, followed by the names of
-// the inner classes down to it, as Player.Shot.
+// the inner classes down to it, as Player.Shot. Program errors name classes
+// so too (class_label() of the runtime).
 inline std::string class_display_name(const ClassDecl *p_file, const std::string &p_path) {
 	std::string name = p_file && !p_file->class_name.empty() ? p_file->class_name : file_name(script_file(p_path));
 	for (size_t at = p_path.find("::"); at != std::string::npos;) {

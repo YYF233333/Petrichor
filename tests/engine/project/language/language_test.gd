@@ -833,7 +833,7 @@ func _containers() -> void:
 	_check(["element", "value", "key"].all(func(at): return containers.marked_read(true, at) == 1), "an element, a value and a key of an interface type that an untyped view put in are read when they implement it")
 	for at in ["element", "value", "key"]:
 		containers.marked_read(false, at)
-	var unmarked := "Expected ContainerCheck.Marked?, found res://language/container_check.pet::Unmarked."
+	var unmarked := "Expected ContainerCheck.Marked?, found ContainerCheck.Unmarked."
 	_check_errors(["container_check.pet:873: " + unmarked, "container_check.pet:875: " + unmarked, "container_check.pet:876: " + unmarked], OWN + "an element, a value and a key that do not implement their interface type are program errors where they are read (spec §3.9)")
 	_check(containers.null_keys() == "true <null> true" and containers.none_key(false), OWN + "find_key() tells a null key of Dictionary[Variant, V] from a missing one (spec §3.4)")
 	containers.none_key(true)
@@ -1061,7 +1061,7 @@ func _lambdas() -> void:
 	_check(lambdas.nested_options() == [true, true, true, true, true], "a coroutine, a struct's method, a static function, a lambda with captures and new, as values, keep Some(None) (spec §10.1)")
 	_check_errors(["lambda_check.pet:189: Result of <lambda>(): expected Node, found Resource."], "a result of another type is a program error")
 	lambdas.add_made()
-	_check_errors(["lambda_check.pet:244: Result of new(): expected Node, found res://language/lambda_check.pet::Plain."], "so is that of new as a value")
+	_check_errors(["lambda_check.pet:244: Result of new(): expected Node, found LambdaCheck.Plain."], "so is that of new as a value")
 	var failing_lambda := lambdas.out_of_bounds()
 	lambdas.after_error = 0
 	lambdas.call_relay(func(): failing_lambda.call([1]))
@@ -1183,7 +1183,7 @@ func _variants() -> void:
 	var inner_nodes: Array[InnerNode] = []
 	var plain := Node.new()
 	variants.append_through(inner_nodes, plain)
-	_check_errors(["variant_check.pet:68: Array[Node] holds Node, not Node."], OWN + "through an untyped view, an object that is not of a GDScript inner class does not fit an Array of it, whose script has no path (spec §3.8)")
+	_check_errors(["variant_check.pet:68: Array[Node (a GDScript without a path)] holds Node (a GDScript without a path), not Node."], OWN + "through an untyped view, an object that is not of a GDScript inner class does not fit an Array of it, whose script, having no path, the error names by its engine class and language (spec §3.8)")
 	_check(inner_nodes.is_empty() and not variants.is_nodes(inner_nodes), "an Array of a GDScript inner class is no Array of its engine class (spec §3.8)")
 	plain.free()
 	variants.get_through(variant_scores, 1)

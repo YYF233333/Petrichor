@@ -136,7 +136,7 @@ bool PetInstance::initialize(bool p_init_later) {
 	const bytecode::Function &init = made_as.module.functions[made_as.user_init];
 	if (!init.takes(0)) {
 		// GDScript creates no instance then (modules/gdscript/gdscript.cpp:192-203, 406-424).
-		vm::report_error(made_as, "_init", int(init.line), vformat("%s was constructed without arguments, but its _init() requires them; construct it with new(...).", made_as.global_name == StringName() ? String(made_as.path) : String(made_as.global_name)));
+		vm::report_error(made_as, "_init", int(init.line), vformat("%s was constructed without arguments, but its _init() requires them; construct it with new(...).", class_label(made_as)));
 		return false;
 	}
 	GDExtensionCallError error;

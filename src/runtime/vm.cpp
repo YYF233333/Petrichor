@@ -1103,10 +1103,6 @@ thread_local std::vector<const ClassImage *> initializing;
 std::mutex statics_mutex;
 std::condition_variable statics_changed;
 
-String class_label(const ClassImage &p_image) {
-	return p_image.global_name.is_empty() ? p_image.path.get_file().replace("::", ".") : String(p_image.global_name);
-}
-
 // What the class's initialization is doing: the initializer of a static
 // variable, or _static_init().
 String initializing_part(const ClassImage &p_image) {

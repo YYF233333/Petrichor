@@ -695,7 +695,7 @@ std::vector<std::pair<String, Site>> PetScript::live_instances() {
 		std::lock_guard<std::mutex> instances_lock(script->mutex);
 		for (PetInstance *instance : script->instances) {
 			const ClassHandle image = instance->current_image();
-			made.emplace_back(image->global_name == StringName() ? image->path : String(image->global_name), instance->storage->made);
+			made.emplace_back(class_label(*image), instance->storage->made);
 		}
 	}
 #endif

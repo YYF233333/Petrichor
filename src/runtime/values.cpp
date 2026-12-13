@@ -314,9 +314,40 @@ const BoxType *box_type(const std::vector<bytecode::TypeDesc> &p_types, uint32_t
 
 /* Diagnostics */
 
-// A script by its class_name, or its path when it has none.
+} // namespace
+
+String class_label(const String &p_file_class, const String &p_path) {
+	const int64_t inner = p_path.find("::");
+	const String file = inner < 0 ? p_path : p_path.substr(0, inner);
+	return (p_file_class.is_empty() ? file.get_file() : p_file_class) + (inner < 0 ? String() : p_path.substr(inner).replace("::", "."));
+}
+
+namespace {
+
+// A script as class_label() names it, one of this language from its image,
+// which knows its file's class_name also once the file's script is freed. One
+// built into a scene keeps its path's "::". Empty for a script without a path,
+// as GDScript's inner classes are.
 String script_name(const Ref<Script> &p_script) {
-	return p_script.is_null() ? String() : (p_script->get_global_name().is_empty() ? script_path(p_script) : String(p_script->get_global_name()));
+	if (p_script.is_null()) {
+		return String();
+	}
+	if (const ClassHandle image = resolve_script_image(p_script)) {
+		return class_label(*image);
+	}
+	const String path = script_path(p_script);
+	return path.contains("::") ? path.get_file() : class_label(p_script->get_global_name(), path);
+}
+
+// Objects of the engine class with the script, or with none. GDScript's inner
+// classes have no path and no class_name to name them by (engine facts):
+// "Node (a GDScript without a path)".
+String objects_description(const StringName &p_class, const Ref<Script> &p_script) {
+	if (p_script.is_null()) {
+		return p_class;
+	}
+	const String name = script_name(p_script);
+	return name.is_empty() ? vformat("%s (a %s without a path)", p_class, p_script->get_class()) : name;
 }
 
 // An engine class, a class of this language or an interface ("script::Name")
@@ -324,12 +355,10 @@ String script_name(const Ref<Script> &p_script) {
 String class_description(const StringName &p_class, const String &p_script, const String &p_interface) {
 	if (!p_interface.is_empty()) {
 		const int64_t split = p_interface.rfind("::");
-		const Ref<Script> owner = load_resource(p_interface.substr(0, split));
-		const String name = p_interface.substr(split + 2);
-		return owner.is_valid() && !owner->get_global_name().is_empty() ? String(owner->get_global_name()) + "." + name : name;
+		return script_name(class_script(p_interface.substr(0, split))) + "." + p_interface.substr(split + 2);
 	}
 	if (!p_script.is_empty()) {
-		return script_name(load_resource(p_script));
+		return script_name(class_script(p_script));
 	}
 	return p_class;
 }
@@ -366,11 +395,7 @@ String type_description(ValueType p_type, const ValueCheck &p_check) {
 
 // How the engine types a container's elements, or a Dictionary's keys.
 String typed_description(int64_t p_builtin, const StringName &p_class, const Variant &p_script) {
-	if (p_builtin != Variant::OBJECT) {
-		return Variant::get_type_name(Variant::Type(p_builtin));
-	}
-	const String name = script_name(p_script);
-	return name.is_empty() ? String(p_class) : name;
+	return p_builtin == Variant::OBJECT ? objects_description(p_class, p_script) : Variant::get_type_name(Variant::Type(p_builtin));
 }
 
 } // namespace
@@ -387,11 +412,7 @@ String describe_value(const Variant &p_value) {
 	}
 	if (type_of(p_value) == Variant::OBJECT) {
 		const Object *object = p_value.get_validated_object();
-		if (!object) {
-			return "a freed object";
-		}
-		const String name = script_name(object->get_script());
-		return name.is_empty() ? String(object->get_class()) : name;
+		return object ? objects_description(object->get_class(), object->get_script()) : String("a freed object");
 	}
 	if (type_of(p_value) == Variant::ARRAY) {
 		const Array array = p_value;

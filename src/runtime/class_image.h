@@ -305,6 +305,10 @@ inline const ClassImage *ClassHandle::get() const {
 	return file ? &file->classes[index] : nullptr;
 }
 
+inline godot::String class_label(const ClassImage &p_image) {
+	return class_label(p_image.file->classes[0].global_name, p_image.path);
+}
+
 // The generation of scripts' images (architecture §2.2): one more each time a
 // loaded script gets a new image, the engine unloads an extension or an
 // autoload is registered, after which links are looked up again.
