@@ -333,8 +333,8 @@ void PetEditorPlugin::changed() {
 // before have run; not once the plugin has left the editor, which may still
 // tell of changes as it closes. What follows showing another scene tab or
 // reloading a scene waits for it: before 4.8 another switch or reload frees
-// the scene dock's items that its deferred scroll then reads, and the editor
-// crashes (editor/scene/scene_tree_editor.cpp:995-1004, 1131-1140; 4.7.2-stable).
+// the scene dock's items, which its deferred scroll then reads by raw pointer
+// (editor/scene/scene_tree_editor.cpp:995-1004, 1131-1140; 4.7.2-stable).
 // Before 4.7 the scroll is deferred twice, past one call_deferred()
 // (editor/editor_node.cpp:3866-3867, 3944; 4.4.1-stable).
 void PetEditorPlugin::next_frame(const Callable &p_call) {
