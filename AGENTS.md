@@ -6,7 +6,7 @@ Petrichor is a statically typed scripting language for Godot that keeps GDScript
 
 `docs/language-spec.zh.md` is the single source of truth for language rules. When the implementation runs into a problem with a rule, change the spec in a separate commit rather than relaxing it in code.
 
-The target engine is Godot 4.7. Check engine behavior against the Godot source commit pinned in `docs/engine-facts.md`, never from memory, and cite the commit and `path:line` for every engine fact recorded. When moving to a newer engine commit, run `tools/update_engine_facts.py` and re-read the facts it lists.
+The default build takes the extension interface of Godot 4.7 (`DEFAULT_API` in `SConstruct`). Check engine behavior against the Godot source commit pinned in `docs/engine-facts.md`, which may be of a newer release, never from memory, and cite the commit and `path:line` for every engine fact recorded. When moving to a newer engine commit, run `tools/update_engine_facts.py` and re-read the facts it lists.
 
 ## Design
 
@@ -37,8 +37,8 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 
 - Setup is in `docs/getting-started.zh.md` (Building from Source), build options in `scons -h`, test and benchmark commands in their scripts. Machine notes go in the ignored `AGENTS.local.md`, named only here. Close the editor before rebuilding: the extension does not reload.
 - Derive tests from the spec, the engine and real code, not from the implementation (architecture §3). Keep a test only when it protects a spec rule or real script defect that no other test covers and is worth its run time and upkeep; remove tests of engine behavior, implementation details or duplicates.
-- Run each new test on the commit before the change it covers, and show in the report that it fails there at the check it adds.
-- Do not rerun tests needlessly. Run the full engine suite when a large feature finishes, not before every commit; bisect regressions, and cut build or test time where it slows development.
+- Run each new test on the commit before the change it covers, and show in the report that it fails there at the check it adds. This shows that the test tells the two versions apart, not that its expectation is right: the expectation comes from the spec or the engine.
+- Run the full engine suite when a large feature finishes, not before every commit; bisect regressions, and cut build or test time where it slows development.
 - Code is a liability: keep only real complexity.
   - Remove dead paths, duplicated rules, single-use abstractions, unused generality and checks for impossible states. Replace a rare, hard-to-test fallback with a definite error where one would do.
   - Restructure to unify split concepts or entry points, narrow mutable state, remove code or make it easier to find.
@@ -64,7 +64,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
   - reports, commit `Why:` lines and internal docs (for a developer who knows the repository, not the session): state the trigger, mechanism and changed outcome rather than attribution labels like "fixed state race" or "improved cache invalidation";
   - briefs to another agent (a peer of equal intelligence that lacks only the current chat): supply the goal, constraints and concrete referents without lecturing, behavioral rules, subjective opinions or facts readable from the tree, and watch for XY problems;
   - `AGENTS.md`, `skills/` and persistent notes (for a fresh session): state positive rules with explicit scope and no conversational shorthand.
-- Ask the owner first, proposing the smallest option, about:
+- Ask the owner first about:
   - what cannot be changed back compatibly: run-time meaning of legal code, stored formats and user-facing promises;
   - the roadmap (`docs/architecture.md` §5 and `BACKLOG.md`);
   - any new component, pass or process.
@@ -72,14 +72,12 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 - Lead with what could change the owner's decision. Show where observations differ from expectations and what the owner may have missed. Identify your own assumptions as yours. Approval covers the choice presented, including its scope.
 - Work on the current release's gating list first (`docs/architecture.md` §5, `BACKLOG.md`). Do not close a step or propose a milestone instead; report when its acceptance measure stops moving.
 - Each minor release includes a simplification pass (guided by Mode C of `skills/review.md` and `BACKLOG.md`'s First) that unifies split concepts and removes debt without adding features.
-- End-of-day report covers: release-list movement and blockers, work outside the list, self-made decisions (each new rule with real code that meets it) and items waiting for the owner.
 
 ### Working together
 
 - For shared work, tell the implementer what decision is open and what depends on it. When a finding changes the expected benefit, scope or next action, send the observation and its source while the choice is still open. Continue work that stands either way.
-- To check a claim, share the claim and how it was reached. To discover what you missed, start with work someone already needs to do, such as trying the documented workflow. Give a fresh session the goal, settled constraints and a map of the original sources. Show how to reach cases outside any sample you supply. Let the reader choose where to start and what to count. Compare your predictions with their observations after the first reading.
-- The lead checks the decisive input, code or raw output firsthand. Check what actually ran before interpreting a zero. A rerun with the same filter cannot reveal what the filter left out.
-- The receiver of a brief or a report checks what it states against the tree and the session record before acting on it.
+- To check a claim, share the claim and how it was reached. To discover what you missed, start with work someone already needs to do, such as trying the documented workflow. Give a fresh session the goal, settled constraints and how to reach the original sources. Show how to reach cases outside any sample you supply. Let the reader choose where to start and what to count. Compare your predictions with their observations after the first reading.
+- The receiver of a brief or a report checks what it states against the tree and the session record before acting on it, and reads the decisive input, code or raw output firsthand. Check what actually ran before interpreting a zero. A rerun with the same filter cannot reveal what the filter left out.
 - Record facts as they emerge where they belong. Keep the original inputs and outputs reachable. Share what the recipient needs for the decision at hand.
 - For engineering experience worth surfacing when a problem recurs, see [Grey](skills/grey.md).
 
