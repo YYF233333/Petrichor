@@ -87,7 +87,7 @@ public:
 
 	// While it lives, passes given no project read `p_project`, and
 	// project_api() gives it: what an LSP session sees, its view with its
-	// documents over it (architecture §2.4). `p_disk` tells the disk view.
+	// documents over it (architecture §6.5). `p_disk` tells the disk view.
 	class View {
 		Analysis &analysis;
 		std::lock_guard<std::recursive_mutex> lock;

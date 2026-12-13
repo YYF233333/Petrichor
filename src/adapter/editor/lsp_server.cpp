@@ -661,7 +661,7 @@ void LspServer::step() {
 	}
 	// Once the workspace and the documents have stayed for as long as the
 	// script editor waits before it checks a script, or the editor has taken
-	// in a change; a script just opened at once (architecture §2.4). One a
+	// in a change; a script just opened at once. One a
 	// frame at least, more within the frame's budget, the rest the frame after.
 	const uint64_t now = revision();
 	if (now != seen) {
@@ -1216,7 +1216,7 @@ void LspServer::closed(const Dictionary &p_params) {
 
 // A script that the session closed, on the human's view, goes to the text of
 // another session that has it open, else to its tab or its file (architecture
-// §2.4). What the analysis kept for a script with no file goes with its text. A
+// §6.5). What the analysis kept for a script with no file goes with its text. A
 // loaded script that took the session's unsaved text, as reading a scene or a
 // resource again gives it, takes the text the workspace has now, as the
 // script editor reloads a script whose tab's changes are discarded
@@ -1235,7 +1235,7 @@ void LspServer::release(const std::string &p_path) {
 }
 
 // What the session sees: its view, the human's or the disk's, with the texts
-// of its documents where they differ (architecture §2.4). The analysis reads
+// of its documents where they differ (architecture §6.5). The analysis reads
 // it while `p_do` runs. A session on the human's view that changed its
 // documents last sees the workspace.
 void LspServer::in_view(const std::function<void()> &p_do) {
@@ -1251,7 +1251,7 @@ void LspServer::in_view(const std::function<void()> &p_do) {
 }
 
 // The diagnostics that the script editor shows for the session's text: the
-// script's own, with those of the scenes that place it (architecture §2.4).
+// script's own, with those of the scenes that place it.
 void LspServer::publish(const std::string &p_path, Document &r_document) {
 	const uint64_t now = revision();
 	const std::string &text = r_document.text;
@@ -1346,7 +1346,7 @@ Dictionary LspServer::location(const std::string &p_path, const std::string &p_t
 // Against the texts the session sees, the edits in `p_confirm`, by file and
 // start, annotated to need confirmation. None where a file that the session
 // does not have open is held, which `r_held` lists: the client edits the file
-// (architecture §2.4). That is anything Godot holds unsaved or has not seen of
+// (architecture §6.5). That is anything Godot holds unsaved or has not seen of
 // it, and on the human's view also another session's text.
 Dictionary LspServer::edit_of(const std::map<std::string, std::vector<compiler::CheckedEdit>> &p_edits, Held &r_held, const std::set<std::pair<std::string, uint32_t>> &p_confirm) const {
 	std::set<std::string> files;
@@ -1720,7 +1720,7 @@ Variant LspServer::on_type_definition(const Dictionary &p_params) {
 	return found;
 }
 
-// Without candidates, which a Location cannot mark (architecture §2.4). A
+// Without candidates, which a Location cannot mark. A
 // place in a scene or a resource file is where renaming rewrites the name
 // in its text, as compiler::rename() finds it; the line it would refuse at;
 // or the file's start, of a binary one.
@@ -2045,7 +2045,7 @@ Variant LspServer::on_prepare_rename(const Dictionary &p_params) {
 }
 
 // What the editor's rename changes (PetEditorPlugin::rename_to()), as one edit
-// that the client previews, applies and undoes (architecture §2.4). The
+// that the client previews, applies and undoes. The
 // candidates need confirmation, so they start unchecked. A client that cannot
 // mark them does not get them.
 Variant LspServer::on_rename(const Dictionary &p_params) {

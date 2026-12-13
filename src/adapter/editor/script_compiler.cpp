@@ -48,6 +48,11 @@ compiler::Analysis &analysis() {
 // In the process, which the build prints for its budget (benchmarks/large.py).
 static std::atomic<int> compiled_outside;
 
+// A class whose declarations stay the same has one set of static variables and
+// constant values in the editor, though a subclass's compile and the one that
+// writes bytecode each make an image of it: a new image takes them from the
+// file's latest image still held, and one with other declarations retires
+// those before it.
 static void share_values(const ClassHandle &p_image) {
 	static std::mutex mutex;
 	struct Version {

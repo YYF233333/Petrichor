@@ -50,8 +50,8 @@ struct Lookup {
 	int line = 0;
 	uint32_t begin = 0;
 	uint32_t end = 0;
-	// As hover shows it, the extension having no documentation of the engine's
-	// (architecture §2.4): its keyword, its class and its name, with a
+	// As hover shows it, the extension having no documentation of the engine's:
+	// its keyword, its class and its name, with a
 	// function's or a signal's signature as completion's call hint writes it,
 	// or a variable's or a constant's type, as
 	// `static func Tour.move(amount: float) -> void`.
@@ -224,8 +224,9 @@ struct ClassDoc {
 };
 
 // The documentation of the classes of the script at `p_path`, whose
-// declarations are checked, with every member, pub or not: the inner classes
-// first, and the script's class last, where the inspector looks for it
+// declarations are checked, with every member, pub or not, as hovers inside
+// the class show those too, and types as this language writes them: the inner
+// classes first, and the script's class last, where the inspector looks for it
 // (editor/inspector/editor_inspector.cpp:4742-4747).
 std::vector<ClassDoc> document(const ClassDecl &p_class, const std::string &p_path, const DocName &p_doc_name);
 

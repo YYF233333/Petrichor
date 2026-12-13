@@ -152,7 +152,7 @@ godot::CodeEdit *open_code_edit(const std::string &p_path);
 std::set<std::string> client_scripts();
 // The text of a script open in such a session, which the workspace takes over
 // its tab's: of the session that changed it last, until it closes it, and
-// then of the one that did among the others (architecture §2.4).
+// then of the one that did among the others (architecture §6.5).
 void set_client_script(const std::string &p_path, const void *p_session, std::string p_text);
 void drop_client_script(const std::string &p_path, const void *p_session);
 // Whether such a session has a text of the script that its file does not.
