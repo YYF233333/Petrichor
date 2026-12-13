@@ -108,6 +108,8 @@
 | 编辑器的撤销管理器在提交后发出 `history_changed` | `editor/editor_undo_redo_manager.cpp:298` | §13.3 |
 | 若新动作与前一动作同名、`backward_undo_ops` 相同、合并方式为 `MERGE_ALL`，且距其创建或上次并入不足 800 毫秒，就并入前一动作并保留原有操作。每次并入都会重新计时 | `core/object/undo_redo.cpp:95, 114-115, 120` | §13.3 |
 | 撤销管理器按动作的上下文对象选择撤销历史，被编辑场景中的节点进入该场景的历史 | `editor/editor_undo_redo_manager.cpp:63-105, 149-156` | §13.3 |
+| 编辑器默认开启安全保存。Windows 上的写入先进同目录的临时文件，关闭文件时才替换目标。替换失败只打印错误：`close()` 不返回结果，`get_error()` 也不变 | `editor/settings/editor_settings.cpp:691`；`editor/editor_node.cpp:8635`；`drivers/windows/file_access_windows.cpp:197-216, 245-277` | §13.3 |
+| 扩展清单的 `compatibility_minimum` 不高于引擎版本即可加载。`compatibility_maximum` 可以不写，不写就没有上限 | `core/extension/gdextension_library_loader.cpp:346-360, 362-363` | §1.3 |
 | Web 导出开启 Extensions Support 时使用带动态链接的模板；跨域隔离响应头只在开启线程支持时需要 | `platform/web/export/export_plugin.cpp:374`；`platform/web/export/export_plugin.h:59-73`；`platform/web/doc_classes/EditorExportPlatformWeb.xml:93-95` | §1.3 |
 | 导出插件的钩子都不能使导出失败 | `editor/export/editor_export_platform.cpp:2533-2541`；`editor/export/editor_export_plugin.h:132-134` | §7.5 |
 | 导出插件报告的错误只让导出窗口显示失败。命令行导出只在导出函数返回错误时以非零退出码结束 | `editor/export/editor_export_platform.cpp:131, 146-148`；`editor/editor_node.cpp:1478-1494` | §7.5 |

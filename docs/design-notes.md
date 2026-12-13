@@ -200,7 +200,7 @@ Petrichor 在普通赋值和复合赋值中都先求右边，再求目标位置�
 
 变量在它出现处读出（§5.1）。GDScript 读不带 getter 的成员时只记下地址，到用它的指令执行时才读出；静态变量、getter 和引擎属性则在出现处读出（[引擎事实](engine-facts.md)）。语料 v3 可读的 1,629 个仓库里，成员的读出和使用之间隔着调用或 `await` 的位置有 96,437 处，分布在 1,535 个仓库。其中有中间写入线索的 44 处逐一读过，只有一处结果不同：`Bow` 的存档字典先放 `self.loaded`，再等待截图（`internals/scripts/play.gd:44-49`）。等待期间若切换场景，`loaded` 和 `current` 一起更换（`play.gd:103-110`），于是 GDScript 存下新场景的路径和旧场景的数据，本语言存下同一场景的一对。
 
-改成在使用处读出，相对现行规则确认的差异为 0，也消不掉 `Bow` 这一处，因为它来自字典逐项构造的次序。真实代码不约束这个选择，我们按一致性取出现处读出。局部变量、成员、静态变量、getter 和引擎属性都在同一时刻读出，给成员加上访问器也不改变它的读出时机。指令直接带位置（architecture §2.2）只在中间没有指令能运行用户代码或挂起时使用，不改变这一时机。
+改成在使用处读出，相对现行规则确认的差异为 0，也消不掉 `Bow` 这一处，因为它来自字典逐项构造的次序。真实代码不约束这个选择，我们按一致性取出现处读出。局部变量、成员、静态变量、getter 和引擎属性都在同一时刻读出，给成员加上访问器也不改变它的读出时机。指令直接带位置（`src/bytecode/opcodes.h`）只在中间没有指令能运行用户代码或挂起时使用，不改变这一时机。
 
 #### enum（§3.7）
 
@@ -586,6 +586,7 @@ Petrichor 沿用 GDScript 的做法，允许把 autoload 名直接写在类型�
 | 热重载时重新运行静态初始化，再按名字搬回旧值，与 GDScript 相同 | `_static_init` 的副作用（如登记）会再发生一次；只修改函数体时，正在运行的程序只换之后的调用（§12.4） | §4.8 |
 | `new(...)` 跟随类的可见性，不看 `_init` 是否 `pub`，与 GDScript 相同 | 与其他成员不一致：不带 `pub` 的 `_init` 改签名时，调用方不只在本文件和子类中。类也无法只经自己的方法构造 | §4.2 |
 | 一键应用本脚本中各种自动修复，跳过区间重叠的 | 不同修复会远距离互相影响：若同时把声明改为 `T?` 又给使用处加 `.unwrap()`，原本在 GDScript 能运行的代码会变成运行时错误。成熟工具都只按种类批量修复（Roslyn、IntelliJ 如此，VS Code 的 TypeScript fixAll 只收 3 种，rust-analyzer 无 fix-all，[TypeScript#29452](https://github.com/microsoft/TypeScript/issues/29452) 至今未做） | §13.2 |
+| Roslyn 式的 red-green 无损具体语法树 | 要重写解析器和检查器。格式化器像 gofmt、Ruff 一样建在 AST 和 token 上就够：节点记下首尾 token，注释另存在 token 之间（`SourceFile`，`src/compiler/lexer.h`） | §13.2 |
 | 声明可与引擎类或内置类型同名，近处的名字优先 | 同名声明只会误导读者；GDScript 也拒绝这类成员、对局部变量和参数报警告（不查函数）。具名 enum 的值和分支须经 enum 名访问（如 `enum Value { Vector2(v: Vector2), Color(c: Color) }` 的 `Value.Vector2`），不在此列 | §4.1 |
 | 成员可与引擎基类的属性同名，遮蔽它 | 引擎按名读写先交给脚本实例。带 `pub` 时，动画、tween 和 GDScript 写的是这个成员，节点不受影响；不带 `pub` 时，同一对象上的同一个名字有两个含义 | §4.1 |
 | 函数可与引擎基类的属性同名，与 GDScript 相同 | 同一个 `c.zoom`，经本类得到函数，经引擎类得到属性。引擎按名读取先问脚本，tween 和 `get()` 因此拿到 Callable。语料 v3 的 99,381 个文件中有 21 个这样的函数，迁移后留作编译错误，由人改名（[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)） | §4.1 |
