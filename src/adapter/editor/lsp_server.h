@@ -36,9 +36,9 @@ struct Held;
 // editor fails to take
 // (modules/gdscript/language_server/gdscript_language_server.cpp:92-97).
 // .godot/petrichor/lsp.json names the port with the editor's process id and the
-// build (architecture §6.5). It
-// serves each connection as a session of its own, on the main thread, polled
-// each frame, and shares the workspace and the analysis with the editor.
+// build. It serves each connection as a session of its own, on the main
+// thread, polled each frame, and shares the workspace and the analysis with
+// the editor.
 class LspServer {
 	// Bytes read and not yet handled from `read` on, and bytes not yet sent.
 	struct Connection {
@@ -103,7 +103,7 @@ private:
 	uint64_t continuing = 0; // revision() whose diagnostics the frame before did not all send.
 	bool polling = false;
 	// The project's files as last taken in, which a thread compares with the
-	// disk (architecture §6.5).
+	// disk.
 	const std::string root = project_directory();
 	std::map<std::string, FileStat> walked;
 	std::mutex walking; // Around `walked` and `stopping`.
@@ -114,7 +114,7 @@ private:
 	std::optional<std::map<std::string, FileStat>> saving; // Walked as the editor saved a scene.
 	bool scan_waiting = false; // For a loaded file that is empty (refresh()).
 	// The files that changed on disk while Godot holds unsaved changes of
-	// them, as refresh() took them in (architecture §6.5).
+	// them, as refresh() took them in.
 	std::set<std::string> conflicts;
 
 	// The workspace's revision with the sessions' edits, which their
@@ -164,7 +164,7 @@ public:
 	// `p_changed` is what the editor does once a change has settled: it checks
 	// what it shows again. `p_written` is what it does once
 	// a refactoring wrote files: it reloads what it has loaded of them. `p_run`
-	// runs pet's commands (architecture §6.5).
+	// runs pet's commands.
 	LspServer(godot::Ref<godot::EditorDebuggerPlugin> p_debugger, std::function<void()> p_changed, std::function<void(const std::set<std::string> &)> p_written, Run p_run);
 	~LspServer();
 	void poll();

@@ -139,8 +139,8 @@ void mark_errors(const ClassDecl &p_decl, const std::vector<Diagnostic> &p_error
 	});
 }
 
-// A scene as a script check reads it (architecture §6.4): its nodes, their
-// classes, scripts and instances, without what it stores, connects or names.
+// A scene as a script check reads it: its nodes, their classes, scripts and
+// instances, without what it stores, connects or names.
 Scene structure(Scene p_scene) {
 	for (SceneNode &node : p_scene.nodes) {
 		node.properties.clear();
@@ -477,7 +477,7 @@ const ClassDecl *ScriptClasses::declarations(const std::string &p_path, bool p_w
 		entry.failed = !entry.decl.declared;
 		entry.checked = !entry.failed;
 		// The inference of a migration takes them as the loop of fixes after
-		// it leaves them (architecture §6.6).
+		// it leaves them (spec §13.4).
 		if (inflows) {
 			errors.erase(std::remove_if(errors.begin(), errors.end(), [](const Diagnostic &p_error) { return std::any_of(p_error.fixes.begin(), p_error.fixes.end(), [](const Fix &p_fix) { return p_fix.assumed(); }); }), errors.end());
 		}

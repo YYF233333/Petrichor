@@ -1516,7 +1516,7 @@ class Execution {
 
 	// A static variable of this class, or of the class at `p_class` by the
 	// name and type of the property `p_variable`, linked by name in its
-	// current image (spec §4.8, architecture §2.2, §6.1), which a read of an
+	// current image (spec §4.8, architecture §2.2), which a read of an
 	// @late one finds assigned (§6.3); null with the reason after a program
 	// error.
 	uint8_t *static_variable(uint32_t p_class, uint32_t p_variable, bool p_writes, ClassHandle &r_owner, String &r_error) {

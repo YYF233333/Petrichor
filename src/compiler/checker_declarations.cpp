@@ -567,7 +567,7 @@ void Checker::check_member_declaration(size_t p_index) {
 		} else {
 			type = inferred(value, member.name_token, member.name);
 			expect_scene_fits(*member.initializer, type);
-			// A migration takes it as a slot (architecture §6.6): an int, or one
+			// A migration takes it as a slot: an int, or one
 			// that another file read without its type from the scenes, which
 			// takes the type it has here.
 			member.slot = type.kind == TypeKind::Int && !member.infers_type ? valued_slot({ Inflows::Kind::Member, member.name }, member.name_token) : found_slot(member.name_token);
@@ -600,7 +600,7 @@ void Checker::check_member_declaration(size_t p_index) {
 		error(member.name_token, "An exported scene is written PackedScene[T], with the type of its root.");
 	}
 	// A migration writes the class of the roots that flow in, as for a class
-	// written too wide (architecture §6.6).
+	// written too wide.
 	if (member.is_export && is_untyped_scenes(type) && options.inflows && options.inflows->files.count(script_file(options.path))) {
 		options.inflows->widened.insert({ script_file(options.path), cls.source->tokens[member.name_token].offset });
 	}
@@ -618,7 +618,8 @@ void Checker::check_member_declaration(size_t p_index) {
 	}
 	// The inspector's Dictionary editor reads any hint string as the types
 	// of the keys and the values; "0:" keeps the keys untyped, and names the
-	// type after it (architecture §6.2).
+	// type after it
+	// (editor/inspector/editor_properties_array_dict.cpp:1208-1231; 6b1d992).
 	if (member.is_export && member.hint == 0 && member.hint_string.empty() && (kind == TypeKind::Struct || kind == TypeKind::PayloadEnum)) {
 		member.hint_string = "0:" + type.to_string();
 	}
@@ -775,7 +776,8 @@ ConstPtr Checker::encoded(const ConstPtr &p_value, const Type &p_type) {
 // The field of an exported struct or enum with payloads that holds a
 // node at any depth, such as "Hit.source"; "" for none. The engine stores
 // as paths only the nodes of an exported member and of the typed
-// container in it (architecture §6.2).
+// container in it (scene/resources/packed_scene.cpp:463-467, 673-713;
+// 6b1d992).
 std::string Checker::node_field(const Type &p_type, const std::string &p_field, std::unordered_set<std::string> &r_seen) const {
 	if (p_type.kind == TypeKind::Object) {
 		const std::string &native = p_type.engine_class();
@@ -903,7 +905,7 @@ void Checker::check_accessors(VarDecl &r_member) {
 			const bool fits = p_setter ? function->params.size() == 1 && !function->has_rest() && function->params[0].type == r_member.type && function->return_type.kind == TypeKind::Void : function->params.empty() && function->return_type == r_member.type;
 			if (!fits && !r_member.type.is_error()) {
 				error(function->name_token, "As the " + kind + " of \"" + r_member.name + "\", " + p_name + "() " + (p_setter ? "takes one argument of type " + r_member.type.to_string() + " and returns nothing" : "takes no argument and returns " + r_member.type.to_string()) + ".");
-				// Of a member that became T?, as a migration makes it (architecture §6.6).
+				// Of a member that became T?, as a migration makes it.
 				const ParamDecl *param = p_setter && function->params.size() == 1 ? &function->params[0] : nullptr;
 				if (param && param->declared_type && r_member.type.kind == TypeKind::Object && r_member.type.nullable && param->type == r_member.type.unwrapped()) {
 					fix_optional(*param->declared_type, std::string());
@@ -931,7 +933,7 @@ void Checker::check_accessors(VarDecl &r_member) {
 			r_member.async_setter = function->is_async;
 		}
 		// A migration that narrows the member writes the parameter, which
-		// has its type (architecture §6.6).
+		// has its type.
 		if (p_setter && is_wide(r_member.slot) && function->params.size() == 1 && function->params[0].declared_type) {
 			const TokenRange &written = function->params[0].declared_type->range;
 			options.inflows->wide.at(options.inflows->slots[size_t(r_member.slot)].key).setter = Inflows::Range(cls.source->begin(written), cls.source->end(written));
@@ -1478,7 +1480,7 @@ void Checker::check_body(FuncDecl &r_function) {
 	}
 	declare_params(r_function, true);
 	const size_t cursor = completion ? cls.source->text.find(CURSOR) : std::string::npos;
-	// Other files use what _init assigns (architecture §6.4), so a check of
+	// Other files use what _init assigns, so a check of
 	// their declarations checks its body for that, without its errors.
 	const bool init = r_function.name == "_init" && !r_function.is_static;
 	const bool for_others = init && (options.mode == CheckMode::ForOthers || options.mode == CheckMode::ForOthersWithScenes || options.mode == CheckMode::Scene);
@@ -1491,7 +1493,8 @@ void Checker::check_body(FuncDecl &r_function) {
 	check_block(r_function.body);
 	const bool ends = always_ends(r_function.body, false);
 	if (!ends) {
-		// GDScript returns null (architecture §6.6).
+		// GDScript returns null
+		// (modules/gdscript/gdscript_vm.cpp:496, 3944-3949, 4027; 6b1d992).
 		flow(r_function.slot, Type::of(TypeKind::None), TokenRange{ r_function.name_token, r_function.name_token });
 	}
 	if (r_function.has_body && r_function.return_type.kind != TypeKind::Void && !r_function.return_type.is_error() && !ends) {

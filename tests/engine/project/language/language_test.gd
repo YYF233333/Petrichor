@@ -7,8 +7,8 @@ extends Node
 const ErrorLog := preload("res://error_log.gd")
 # Begins what a check says when it checks what only this language does: a
 # program error, its text or what follows from it, or a rule that GDScript
-# does otherwise. Converted back, a script does what GDScript does there
-# (architecture §6.6), so the reverse group (run.py) does not compare it.
+# does otherwise. Converted back, a script does what GDScript does there,
+# so the reverse group (run.py) does not compare it.
 const OWN := "(own) "
 
 var failures := 0
@@ -82,7 +82,7 @@ func _ready() -> void:
 	_annotations()
 	_abstract()
 
-	_check(var_to_str(_number_uses(3)) == var_to_str(_number_uses(3.0)), "the uses after which a migration lets an int join a float give for 3 what they give for 3.0 (architecture §6.6)")
+	_check(var_to_str(_number_uses(3)) == var_to_str(_number_uses(3.0)), "the uses after which a migration lets an int join a float give for 3 what they give for 3.0")
 
 	_gdscript_static_view()
 	_struct_exports()

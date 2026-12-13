@@ -2,7 +2,7 @@
 
 namespace petrichor::compiler::checking {
 
-/* Inference of a migration (architecture §6.6) */
+/* Inference of a migration (spec §13.4) */
 
 // The slot that a declaration without a type, whose name is token
 // `p_name_token`, is in a migrated file; -1 elsewhere.
@@ -16,7 +16,7 @@ int Checker::untyped_slot(Inflows::Slot p_slot, uint32_t p_name_token) {
 }
 
 // The slot of a variable declared with an int value and no type: GDScript
-// holds it as a Variant, which a float may join (architecture §6.6). It
+// holds it as a Variant, which a float may join. It
 // stays an int as the checks go.
 int Checker::valued_slot(Inflows::Slot p_slot, uint32_t p_name_token) {
 	p_slot.valued = true;
@@ -72,8 +72,8 @@ void Checker::flow(int p_slot, const Type &p_type, const Expr &p_value, Inflows:
 
 // The slot of a declaration with a class written for it, `r_type`, whose
 // value a read in the last round found where a subclass is expected, of an
-// export of scenes of unknown roots, or of untyped Arrays (architecture
-// §6.6); it then has the type tried for it, an Array's elements being the
+// export of scenes of unknown roots, or of untyped Arrays; it
+// then has the type tried for it, an Array's elements being the
 // slot. -1 for any other.
 int Checker::wide_slot(Inflows::Slot p_slot, uint32_t p_name_token, const TypeRef &p_written, Type &r_type, bool p_export) {
 	if (!options.inflows) {
@@ -148,7 +148,7 @@ void Checker::read_wide(const Expr &p_value, const Type &p_needed) {
 
 // That a member read of `p_value` is one that its class lacks, which
 // GDScript looks up by name: the declaration that it reads is a slot from the
-// next round (architecture §6.6).
+// next round.
 void Checker::read_lacking(const Expr &p_value, const std::string &p_member) {
 	if (const std::optional<Inflows::Key> key = read_declaration(p_value)) {
 		options.inflows->widened.insert(*key);
@@ -165,7 +165,7 @@ void Checker::need(const Inflows::Key &p_declaration, const Type &p_needed) {
 
 // That the elements of `p_inner`, an untyped Array, are read where
 // `p_needed` is: of its declaration, or of one written as an Array of them
-// that it is read from (architecture §6.6).
+// that it is read from.
 void Checker::needs_element(const Expr &p_inner, const Type &p_needed) {
 	const Expr *read = nullptr;
 	if (p_inner.kind == ExprKind::Subscript) {
@@ -178,9 +178,8 @@ void Checker::needs_element(const Expr &p_inner, const Type &p_needed) {
 	}
 }
 
-// A variable declared without a value, which GDScript starts as null
-// (architecture §6.6): its slot receives that null, and a class type written
-// for it becomes T?.
+// A variable declared without a value, which GDScript starts as null:
+// its slot receives that null, and a class type written for it becomes T?.
 void Checker::starts_null(int p_slot, const TypeRef *p_written, const Type &p_type, uint32_t p_name_token) {
 	if (p_slot >= 0) {
 		flow(p_slot, Type::of(TypeKind::None), TokenRange{ p_name_token, p_name_token }, Inflows::Part::Implicit);
@@ -200,8 +199,8 @@ void Checker::write_optional(const TypeRef &p_written, const std::string &p_owne
 	}
 }
 
-// A use of the value that gives for an int what the same float gives
-// (architecture §6.6), when the value reads a variable named in the source.
+// A use of the value that gives for an int what the same float gives,
+// when the value reads a variable named in the source.
 void Checker::keep(const Expr &p_value) {
 	const bool read = p_value.kind == ExprKind::Name || p_value.kind == ExprKind::Member;
 	if (options.inflows && read && p_value.name_token < cls.source->tokens.size()) {
@@ -228,8 +227,8 @@ int Checker::container_slot(const Expr &p_expr) const {
 	return slot >= 0 && !options.inflows->slots[size_t(slot)].container.empty() ? slot : -1;
 }
 
-// What a method of an empty container's variable puts in it (architecture
-// §6.6); whether `p_base` is one.
+// What a method of an empty container's variable puts in it; whether
+// `p_base` is one.
 bool Checker::fill_container(const Expr &p_base, const Expr &p_call) {
 	const int slot = container_slot(p_base);
 	if (slot < 0) {
@@ -375,8 +374,7 @@ void Checker::error(const TokenRange &p_range, const Refusal &p_refusal) {
 }
 
 // An error about a declaration of another file, hidden or with errors of
-// its own, which no type that a migration tries here causes (architecture
-// §6.6).
+// its own, which no type that a migration tries here causes.
 void Checker::error_elsewhere(const TokenRange &p_range, const std::string &p_message) {
 	error(p_range, p_message);
 	about(p_range, {});
@@ -496,7 +494,7 @@ void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<boo
 }
 
 // Gives the error reported last the fix that reaches `p_name` of an Object
-// by name, as GDScript looks it up (architecture §6.6): `p_writes`, and pub
+// by name, as GDScript looks it up: `p_writes`, and pub
 // for each method so named in the project's classes of this language, or
 // each member for a property, which only then can be found by name (spec
 // §10.5). None, and false, where one cannot be pub.
@@ -569,7 +567,7 @@ void Checker::fix_optional(const TypeRef &p_written, const std::string &p_owner)
 // that declares the variable whose initializer holds it the untyped
 // container that GDScript makes of the initializer, when the literal is
 // reached through literals only, whose elements then go where a Variant is
-// expected (spec §3.13, architecture §6.6). An empty initializer says
+// expected (spec §3.13). An empty initializer says
 // nothing of its elements, which the code that fills it may.
 void Checker::fix_untyped(const Expr &p_literal) {
 	const auto reaches = [&](const Expr &p_at, const auto &p_self) -> bool {
@@ -579,7 +577,8 @@ void Checker::fix_untyped(const Expr &p_literal) {
 	if (!initializer.value || (initializer.value->args.empty() && initializer.filled) || !reaches(*initializer.value, reaches)) {
 		return;
 	}
-	// Over the colon of :=, which GDScript types as the literal.
+	// Over the colon of :=, which GDScript types as the literal
+	// (modules/gdscript/gdscript_analyzer.cpp:2230-2241; 6b1d992).
 	const uint32_t last = initializer.name + (cls.source->tokens[initializer.name + 1].kind == TokenKind::Colon);
 	const std::string type = initializer.value->kind == ExprKind::ArrayLiteral ? "Array" : "Dictionary";
 	fix({ { TokenRange{ initializer.name, last }, cls.source->tokens[initializer.name].text + ": " + type + (last > initializer.name ? " " : "") } }, FixKind::Untyped);
@@ -593,7 +592,13 @@ Type Checker::check_initializer(Expr &r_value, const Type &p_expected, Initializ
 
 // Gives the error reported last the fix that makes the parameter `p_param`,
 // in this file or else in that of the class at `p_owner`, take the T? that a
-// signal passes it, as GDScript passes the null on (architecture §6.6).
+// signal passes it, as GDScript passes the null on: it checks no emit
+// against the signal (core/variant/variant_call.cpp:2467,
+// modules/gdscript/gdscript_analyzer.cpp:5976-5995, 6135-6148; 6b1d992),
+// calls each connection with the arguments given
+// (core/object/object.cpp:1324-1367; 6b1d992), and a parameter of an object
+// type takes null (modules/gdscript/gdscript_vm.cpp:554-564,
+// modules/gdscript/gdscript_function.cpp:83-86, 102-106; 6b1d992).
 void Checker::fix_taking_none(const Type &p_passed, const ParamDecl *p_param, const std::string &p_owner) {
 	if (p_param && p_param->declared_type && p_passed.kind == TypeKind::Object && p_passed.nullable && assignable(p_passed.unwrapped(), p_param->type)) {
 		fix_optional(*p_param->declared_type, p_owner);
@@ -1621,7 +1626,7 @@ Type Checker::fail_receiver(Expr &r_call, const std::string &p_message) {
 }
 
 // In a migration, that the error just reported at `p_error` is about the
-// places of `p_places`, not its own range (architecture §6.6).
+// places of `p_places`, not its own range.
 void Checker::about(const TokenRange &p_error, std::initializer_list<TokenRange> p_places) {
 	if (!options.inflows) {
 		return;

@@ -275,8 +275,7 @@ void PetEditorPlugin::_enter_tree() {
 		lsp = std::make_unique<LspServer>(sessions, [this] { changed(); }, [this](const std::set<std::string> &p_files) { reload_written(p_files); }, run);
 		get_tree()->connect("process_frame", callable_mp(this, &PetEditorPlugin::poll_lsp));
 	}
-	// Where pet finds an editor to run headless once none is open
-	// (architecture §6.5).
+	// Where pet finds an editor to run headless once none is open.
 	const String recorded = "res://.godot/petrichor/editor_path";
 	const String executable = OS::get_singleton()->get_executable_path();
 	if (!headless && (!FileAccess::file_exists(recorded) || FileAccess::get_file_as_string(recorded) != executable)) {
@@ -1724,7 +1723,7 @@ bool PetEditorPlugin::_build() {
 // (editor/file_system/editor_file_system.cpp:1131-1137, 1838-1840), so a
 // command on a fresh copy runs once it ends. The exit code and the output go to
 // the file that `--petrichor-output=<file>` names, where pet reads them apart
-// from what the engine prints (architecture §6.5), else to standard output.
+// from what the engine prints, else to standard output.
 // The file is written whole under another name, then renamed, so that a crash
 // as the editor exits (godot#111048) leaves the whole result or none.
 void PetEditorPlugin::run_headless(const String &p_command) {
@@ -1802,9 +1801,9 @@ std::string unquoted(const std::string &p_path) {
 	return result;
 }
 
-// Why git could not give back each of `p_files` that is there now
-// (architecture §6.6), as lines of the report: changes not committed, staged
-// ones too, a file not tracked, or no git or repository to ask.
+// Why git could not give back each of `p_files` that is there now, as lines
+// of the report: changes not committed, staged ones too, a file not tracked,
+// or no git or repository to ask.
 std::string unkept(const std::map<std::string, std::optional<std::string>> &p_files) {
 	PackedStringArray paths;
 	for (const auto &[file, each] : p_files) {
@@ -1862,7 +1861,7 @@ std::string unkept(const std::map<std::string, std::optional<std::string>> &p_fi
 
 } // namespace
 
-// pet migrate (architecture §6.6): the files the paths in `p_args` take, the
+// pet migrate (spec §13.4): the files the paths in `p_args` take, the
 // loop of fixes and the check after it, in memory, or with `--reverse` the
 // .pet files converted back (migrate_back()); then write_migrated().
 std::pair<std::string, int> PetEditorPlugin::migrate(const std::vector<std::string> &p_args) {
@@ -1941,7 +1940,7 @@ std::pair<std::string, int> PetEditorPlugin::migrate(const std::vector<std::stri
 	return write_migrated(renamed, migration.texts, output, summary, dry_run, allow_dirty, false);
 }
 
-// pet migrate --reverse (spec §13.4, architecture §6.6): the .pet files under
+// pet migrate --reverse (spec §13.4): the .pet files under
 // `p_paths` that convert back, with their trees, and those that stay, each
 // place that keeps one listed, as are the errors converting causes in them
 // and the defects that the re-parse check finds, after which nothing is
@@ -1991,7 +1990,7 @@ std::pair<std::string, int> PetEditorPlugin::migrate_back(const std::vector<std:
 // or none, as a refactoring writes (§2.3): not over what Godot or an LSP
 // client holds unsaved, nor a file renamed that Godot's script editor has
 // open, nor when a file it reads cannot be read, nor, unless
-// `p_allow_dirty`, a file git could not give back (architecture §6.6). With
+// `p_allow_dirty`, a file git could not give back. With
 // `p_dry_run` or `p_failed`, a defect of the converter, it writes nothing.
 // Godot reads the project again, and project.godot's settings in memory take
 // the paths it was written with (core/config/project_settings.cpp:359-369;
@@ -2063,6 +2062,8 @@ std::pair<std::string, int> PetEditorPlugin::write_migrated(const std::map<std::
 			refused++;
 		}
 	}
+	// A refusal, not a question: agents and CI run the command too, and a
+	// warning would come once the files were written.
 	if (!p_allow_dirty && !p_failed) {
 		const std::string unkept_files = unkept(bytes);
 		output += unkept_files;
@@ -2119,7 +2120,7 @@ std::pair<std::string, int> PetEditorPlugin::write_migrated(const std::map<std::
 	return { output, 0 };
 }
 
-// The output and the exit code of a command of pet (architecture §6.5), which
+// The output and the exit code of a command of pet, which
 // the headless editor and the service give alike: the files with errors and
 // what they are, then a count. Each of `p_conflicts` is warned of first. A
 // command with errors exits with 1 (spec §13.1), as does a format check that

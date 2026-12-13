@@ -222,6 +222,10 @@ struct FieldDesc {
 	bool operator==(const FieldDesc &p_other) const { return name == p_other.name && type == p_other.type && keeps_none_key == p_other.keeps_none_key; }
 };
 
+// Type information new to the bytecode refers to a type by its index in this
+// table, which a specializer of generics can rewrite, not by a string as
+// task_result, a function type's name, base_signature and
+// interface_signatures still do.
 struct TypeDesc {
 	TypeKind kind = TypeKind::Value;
 	ValueType value = ValueType::Void;
@@ -474,7 +478,9 @@ struct ExportGroup {
 // A method of an engine class, or of another language's class, called by name
 // with Variants. One with an `owner` is called through the MethodBind the
 // engine finds by the hash, with pointers to the arguments and the result in
-// the layouts of `params` and `return_type` (an object by its pointer).
+// the layouts of `params` and `return_type` (an object by its pointer). After
+// a change to the engine's API, that lookup finds no method and linking fails;
+// it never calls another.
 struct EngineCall {
 	std::string method;
 	uint32_t result_type = 0; // The slot that receives the result, by type.

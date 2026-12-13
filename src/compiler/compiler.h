@@ -62,10 +62,10 @@ enum class CheckMode {
 	// module describes the class but cannot run.
 	Declarations,
 	// As Declarations, for the scripts that use the class, with what _init
-	// assigns (architecture §6.4) but none of its errors; or with scenes.
+	// assigns (spec §7.5) but none of its errors; or with scenes.
 	ForOthers,
 	ForOthersWithScenes,
-	// How scenes use the class (architecture §6.4), declared as for others
+	// How scenes use the class (spec §7), declared as for others
 	// once for the checks of all (SceneChecks); its own errors are left out.
 	Scene,
 	// What can be written at the cursor that U+FFFF marks (spec §13.2), of

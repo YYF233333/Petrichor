@@ -216,7 +216,7 @@ TEST_CASE("a scene is checked again only when it, a script on it or its use as a
 	}
 }
 
-TEST_CASE("a scene's errors in a script on it move with its lines; a script using its declarations is not checked again (architecture §6.4)") {
+TEST_CASE("a scene's errors in a script on it move with its lines; a script using its declarations is not checked again") {
 	FakeProject project;
 	compiler::Scene main;
 	main.path = "res://main.tscn";
@@ -293,7 +293,7 @@ TEST_CASE("a resource file is checked again when it or a script of its resources
 	}
 }
 
-TEST_CASE("a script is checked again when the _init of a class it extends changes, not another function body (architecture §6.4)") {
+TEST_CASE("a script is checked again when the _init of a class it extends changes, not another function body") {
 	FakeProject project;
 	const std::string base = "class_name Base\nextends Node\n\npub var target: Node\n\nfunc _init():\n";
 	project.add_script("res://base.pet", base + "\ttarget = Node.new()\n\nfunc aim() -> void:\n\tpass\n", "Base");

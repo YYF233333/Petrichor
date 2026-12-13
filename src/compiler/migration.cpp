@@ -171,6 +171,11 @@ struct Scripts {
 			const bool is_enum = find_named(decl->enums, name) != nullptr;
 			const bool declared = is_enum || find_named(decl->constants, name) || decl->find_class(name);
 			const std::string written = tokens[i].text + "." + name;
+			// A static call or an enum's member through an autoload is not a
+			// class-level access: GDScript takes an autoload of this language as a
+			// Node, on which a method it lacks only warns
+			// (modules/gdscript/gdscript_analyzer.cpp:3808-3810, 4650-4658;
+			// 6b1d992).
 			if (!autoload && r_classes.has_static(target, name)) {
 				accessed[target].push_back({ p_file, Access::StaticCall, name });
 			} else if (declared && in_type(tokens, i, typed, parenthesized)) {
@@ -592,13 +597,14 @@ const Fix *loop_fix(const Diagnostic &p_error, const Migrated &p_project) {
 }
 
 // Each signal that a file migrated declares without parameters takes those
-// that its emits pass (architecture §6.6), untyped, for the inference to type:
+// that its emits pass, untyped, for the inference to type:
 // where the project declares no other signal of its name, every use of the
 // name in its scripts emits it with the same number of arguments or connects
 // it, and no emit_signal() or Signal() names one by a computed string. GDScript
 // passes what an emit passes, whatever the declaration says
 // (core/variant/variant_call.cpp:1985-1987; ed1daf0). Each takes the name that
-// ends every emit's argument, else argN.
+// ends every emit's argument, else argN. A signal declared with parameters
+// stays as written: emits that contradict them are most likely a defect.
 void declare_emitted(Migrated &r_project) {
 	struct Named {
 		std::string file;
@@ -748,8 +754,9 @@ struct Received {
 };
 
 // What each slot received in the check, once from each place, by the slot's
-// index. A call by name passes its arguments to each function so named
-// that takes as many (architecture §6.6).
+// index. Keyed by place, so that the merge does not depend on the order the
+// files are checked in. A call by name passes its arguments to each function
+// so named that takes as many.
 std::vector<std::vector<Received>> received(const Inflows &p_inflows) {
 	std::vector<std::map<Inflows::Key, Received>> found(p_inflows.slots.size());
 	// A place checked twice, as an initializer is with the declarations for
@@ -828,7 +835,7 @@ std::optional<Type> common_class(const std::vector<Type> &p_classes, ScriptClass
 	return common.empty() ? std::nullopt : std::optional<Type>(common.front());
 }
 
-// What the types received merge into (architecture §6.6): the one type, as
+// What the types received merge into: the one type, as
 // T? with None, and a class so with the null that GDScript gives a variable
 // declared without a value; the nearest common base of classes, and a scene
 // of that of their roots; an untyped Array or Dictionary for containers of
@@ -889,8 +896,8 @@ std::optional<Type> merged(const std::vector<Received> &p_received, ScriptClasse
 	return none && result.kind != TypeKind::Variant ? optional_of(result) : result;
 }
 
-// What flows into an empty container of the kind merges into (architecture
-// §6.6): Array[T] or Dictionary[K, V] when its elements, and its keys,
+// What flows into an empty container of the kind merges into:
+// Array[T] or Dictionary[K, V] when its elements, and its keys,
 // merge to a type; otherwise the untyped container. A container that flows
 // in gives its elements and keys. Nullopt when no type is known.
 std::optional<Type> merged_container(const std::string &p_kind, const std::vector<Received> &p_received, ScriptClasses &r_classes, const EngineApi &p_engine, bool &r_numbers) {
@@ -1021,7 +1028,7 @@ std::map<Inflows::Key, Place> places(const std::string &p_file, const std::strin
 }
 
 // The reads of locals and members that a check found, each by where its name
-// is, to tell whether an int joins a float (architecture §6.6).
+// is, to tell whether an int joins a float.
 struct Uses {
 	std::set<Inflows::Key> kept; // Of those that give for an int what the same float gives.
 	std::set<Inflows::Key> written; // As the targets of assignments with =.
@@ -1087,7 +1094,7 @@ Uses uses_of(const std::map<std::string, CompileResult> &p_results, const Inflow
 	return found;
 }
 
-// Whether an int joins a float in the slot (architecture §6.6): each read of
+// Whether an int joins a float in the slot: each read of
 // it gives for an int what the same float gives, or initializes a local whose
 // reads do. Those of a parameter or a local are in its function; those of a
 // member, in every file, so none joins that a GDScript file left out reads.
@@ -1128,7 +1135,7 @@ std::string pascal_case(const std::string &p_name) {
 }
 
 // The constants by which a file names the classes of files without a
-// class_name in the types written into it (architecture §6.6).
+// class_name in the types written into it.
 class Aliases {
 	struct File {
 		std::map<std::string, std::string> names; // By the script's file.
@@ -1321,7 +1328,7 @@ bool aliased(Type &r_type, const std::string &p_file, Aliases &r_aliases, std::s
 // What the report says of places in the texts, each found in a text as it
 // was then and moved by every edit made after: the notes, the places their
 // messages cite, and the casts left as x as T, which give None for a value
-// of another class where GDScript fails (architecture §6.6). Their lines and
+// of another class where GDScript fails. Their lines and
 // columns are those of the texts written, or of the .gd files.
 class Report {
 	static constexpr char CITED = '\x1f'; // Around a place's index in a message.
@@ -1432,8 +1439,8 @@ public:
 
 } // namespace
 
-// Stage 2 of a migration (architecture §6.6): rounds of checks that record
-// what flows into each slot without a type, trying for each what it
+// The inference of a migration (architecture §6.6): rounds of checks that
+// record what flows into each slot without a type, trying for each what it
 // received, merged, until the types tried stay; then for those still
 // without one, Variant. The types are written into the texts, and those
 // whose written form the check then refuses are withdrawn, with a hint each
@@ -1467,7 +1474,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	// Node without one (spec §7.4), and an Array of them, its elements'. An
 	// untyped Array, or an Array of them, takes the type of the elements, and
 	// of their elements, which each read of those takes; a container does not
-	// convert (spec §3.14), so there is no wider one (architecture §6.6).
+	// convert (spec §3.14), so there is no wider one.
 	const auto scene = [](const Type &p_type) { return p_type.kind == TypeKind::Object && p_type.name == "PackedScene" && !p_type.args.empty(); };
 	const auto key = [](const Type &p_class) { return p_class.script.empty() ? p_class.name : p_class.script; };
 	// Whether a value of the type goes where `p_to` is expected.
@@ -1982,9 +1989,10 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	return std::move(check.records.calls);
 }
 
-// GDScript's new() on a value calls _init by name (spec §4.2): each _init of
+// GDScript's new() on a value calls the nearest _init by name (spec §4.2;
+// modules/gdscript/gdscript.cpp:131-142, 188-190, 1091; 6b1d992): each _init of
 // the files migrated that takes as many arguments as one of `p_calls` becomes
-// pub, as a call by name reaches each function so named (architecture §6.6).
+// pub, as a call by name reaches each function so named.
 static void publish_inits(Migrated &r_project, const std::vector<Inflows::Call> &p_calls, Migration &r_result, Report &r_report) {
 	std::set<size_t> counts;
 	for (const Inflows::Call &call : p_calls) {
@@ -2029,7 +2037,7 @@ static void publish_inits(Migrated &r_project, const std::vector<Inflows::Call> 
 // (spec §6.2), which is assigned only T values and whose every read the
 // loop of fixes unwrapped, fails where an @late member fails (spec §6.3):
 // it becomes one, with its setter's parameter, unless the check then
-// reports an error at one of its places (architecture §6.6).
+// reports an error at one of its places.
 static void write_late(const EngineApi &p_engine, Migrated &r_project, const std::function<std::vector<Diagnostic>()> &p_check, Migration &r_result, Report &r_report) {
 	Inflows recorded;
 	recorded.trying = false;

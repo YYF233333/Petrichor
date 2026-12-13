@@ -39,7 +39,8 @@ struct Entry {
 };
 
 // A `[tag field=value …]` header and the entries after it, up to the next
-// (variant_parser.cpp:1750-1867).
+// (variant_parser.cpp:1750-1867). Read by tokens, not lines: a value or a
+// string over several lines may begin a line with `[` or `key =`.
 struct Section {
 	std::string tag;
 	uint32_t begin = 0;

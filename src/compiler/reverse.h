@@ -45,7 +45,7 @@ struct Erased {
 	std::string marker; // What the rewrites' operands are named with, which no token of the file begins with.
 };
 
-// Reverse conversion (spec §13.4, architecture §6.6) of the .pet files under
+// Reverse conversion (spec §13.4) of the .pet files under
 // `p_paths` (res://, the whole project when none), from their tokens and
 // checked trees only, so that files edited after migrating convert too. A
 // file's whole inheritance tree among the .pet files comes with it; a tree

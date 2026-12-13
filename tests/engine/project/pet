@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs the build of pet for this system (architecture §6.5).
+# Runs the build of pet for this system.
 bin=$(dirname "$0")/bin
 case "$(uname -s)-$(uname -m)" in
 	Linux-x86_64) exec "$bin/pet.linux.x86_64" "$@" ;;

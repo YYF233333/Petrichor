@@ -1128,7 +1128,7 @@ def run_reverse_group(godot):
     tests' scripts that convert back to GDScript give the results they gave,
     line for line. Converted, a script can give errors to the .pet files that
     stay, which see it as GDScript (spec §11.1), and to the GDScript calling
-    it, which GDScript reports as it loads (architecture §6.6). So each
+    it, which GDScript reports as it loads. So each
     script that those name stays, with its inheritance tree, until none has
     an error; one converted back that GDScript refuses is a failure."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -1466,7 +1466,7 @@ def lsp_reply(stream, id):
 
 
 def run_pet_group(godot):
-    """pet (architecture §6.5) in a project's addons/petrichor/. Without a
+    """pet (spec §13.1) in a project's addons/petrichor/. Without a
     service it runs a headless editor, which imports a fresh copy first. With
     one it asks the service, which reads the files as they are, imported files
     as their imports are, and refuses a service of another build."""
@@ -1624,7 +1624,7 @@ def run_pet_group(godot):
 
 
 def check_migrate(godot):
-    """pet migrate (architecture §6.6) on a copy of tests/engine/migrate: a dry
+    """pet migrate (spec §13.4) on a copy of tests/engine/migrate: a dry
     run of one file names what it takes and what git could not give back,
     writes nothing and exits as the run would; through a service,
     it writes nothing while an LSP client has unsaved changes to a file it
@@ -2008,8 +2008,8 @@ def check_lsp(project, info, editor):
     expect("lsp: a save writes the bytecode of the file as the files on disk compile it", bytecode.exists(), str(bytecode))
 
     # A file changed and a file added on disk, with no notification, reach the
-    # editor's class list and the human's view within seconds (architecture
-    # §6.5; godotengine/godot#42786).
+    # editor's class list and the human's view within seconds
+    # (godotengine/godot#42786).
     board = uri("board.pet")
     first.open(board, (project / "board.pet").read_text(encoding="utf-8"))
     published = first.diagnostics(board, lambda p: says(p, "Rank") and says(p, "Bonus"))
@@ -2471,8 +2471,8 @@ def check_rename_in_godot_client_open(client, project, uri, editor):
 
 
 def check_conflicts(client, project, editor, port):
-    """Files changed on disk while Godot holds unsaved changes of them
-    (architecture §6.5). arena.tscn, open without unsaved changes, is reloaded
+    """Files changed on disk while Godot holds unsaved changes of
+    them. arena.tscn, open without unsaved changes, is reloaded
     once it changes on disk, and stays open while it is empty, as a writer that
     truncates it leaves it, also as another file written meanwhile has Godot
     scan the files. Then note.pet, given an unsaved change in a tab,
@@ -2611,7 +2611,7 @@ def check_sessions(project, uri, port):
         all(reply and "result" in reply for reply in replies) and own and says(shared, "amount") and apart and not says(apart, "amount") and says(saved, "amount"),
         f"{replies}\n{own}\n{shared}\n{apart}\n{saved}",
     )
-    # The disk view answers from a file added just before, with no notification (architecture §6.5).
+    # The disk view answers from a file added just before, with no notification.
     fresh = uri("fresh_use.pet")
     fresh_text = "extends Node\n\n\nfunc f() -> int:\n\treturn Fresh.N\n"
     disk.open(fresh, fresh_text)
@@ -2791,7 +2791,7 @@ def run_export_groups(godot):
         for file in ("export_presets.cfg", "petrichor.gdextension", ".godot/extension_list.cfg", host_library("editor")):
             shutil.copy(PROJECT / file, unassigned / file)
         (unassigned / "unassigned_export_check.pet").write_text("extends Node\n\n@export pub var target: Node\n", encoding="utf-8")
-        # The scene's own check (architecture §6.4) reports it, and an abstract
+        # The scene's own check reports it, and an abstract
         # class on a node (spec §4.1), whose script compiles too.
         (unassigned / "abstract_export_check.pet").write_text("@abstract\nextends Node\n", encoding="utf-8")
         (unassigned / "unassigned_export_check.tscn").write_text('[gd_scene format=3]\n\n[ext_resource type="Script" path="res://unassigned_export_check.pet" id="1"]\n[ext_resource type="Script" path="res://abstract_export_check.pet" id="2"]\n\n[node name="Root" type="Node"]\n\n[node name="Child" type="Node" parent="."]\nscript = ExtResource("1")\n\n[node name="Unit" type="Node" parent="."]\nscript = ExtResource("2")\n', encoding="utf-8")

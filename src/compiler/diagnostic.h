@@ -131,8 +131,8 @@ struct Diagnostic {
 	// that scene that has it (spec §7, §13.2), by its path from the root.
 	std::string scene;
 	std::string node;
-	// The script whose source its range is in, when a scene's check reports it
-	// (architecture §6.4); empty for the script compiled.
+	// The script whose source its range is in, when a scene's check reports it;
+	// empty for the script compiled.
 	std::string file;
 	// An error of a scene's check after which the game still runs, as a check
 	// at run time reports it too: a value that a scene lacks (spec §7.5).

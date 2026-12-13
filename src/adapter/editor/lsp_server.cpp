@@ -856,12 +856,13 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 		}
 		reply(out, p_id, files);
 	} else if (p_method == "petrichor/run") {
-		// A command of pet, on the files as they are now (architecture §6.5),
-		// once the editor's scan of them has ended, as without a service
+		// A command of pet, on the files as they are now, once the editor's
+		// scan of them has ended, as without a service
 		// (PetEditorPlugin::run_headless()). Until then the editor puts off
 		// what it learns of global classes, so a script written meanwhile would
 		// compile against those of before
-		// (editor/file_system/editor_file_system.cpp:1074, 2552-2554; ed1daf0).
+		// (editor/file_system/editor_file_system.cpp:1071, 2545-2547, 2304-2305;
+		// 6b1d992).
 		EditorFileSystem *files = EditorInterface::get_singleton()->get_resource_filesystem();
 		if (files->is_scanning()) {
 			return false;
@@ -898,7 +899,7 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 			reply_error(out, p_id, INVALID_PARAMS, "The command is none of check, build, format and migrate.");
 		}
 	} else if (const auto query = QUERIES.find(to_utf8(p_method)); query != QUERIES.end()) {
-		// On the files as they are now (architecture §6.5).
+		// On the files as they are now.
 		if (session->disk) {
 			refresh();
 		}
@@ -937,7 +938,7 @@ void LspServer::notification(const String &p_method, const Dictionary &p_params)
 }
 
 // About once a second, the files compared with those last taken in, which
-// refresh() then takes in on the main thread (architecture §6.5).
+// refresh() then takes in on the main thread.
 void LspServer::watch(const std::string &p_root) {
 	std::unique_lock<std::mutex> lock(walking);
 	while (!wake.wait_for(lock, std::chrono::seconds(1), [this] { return stopping; })) {
@@ -966,7 +967,7 @@ void LspServer::watch(const std::string &p_root) {
 // a scene again clears its history.
 //
 // A file that Godot holds unsaved changes of is a conflict, told once to Godot
-// and to every session (architecture §6.5). A tab or a scene keeps its
+// and to every session. A tab or a scene keeps its
 // changes, and its file time, so that Godot asks which to keep once it has
 // focus (editor/script/script_editor_plugin.cpp:803-850, editor/editor_node.cpp:1550-1591;
 // ed1daf0). Its file is not taken as seen, so that refactorings refuse to

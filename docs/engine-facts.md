@@ -99,6 +99,7 @@
 | Area3D 的 `body_shape_entered` 在物体的节点不在树中时以 null 作为节点参数 | `scene/3d/physics/area_3d.cpp:234-235` | §10.2 |
 | 没有设为局部于场景的子资源，由场景的所有实例共用 | `scene/resources/packed_scene.cpp:789-790` | §7.6 |
 | 实例化场景时，先设置保存的属性，再把节点加到父节点下。属性写入是否成功不检查 | `scene/resources/packed_scene.cpp:570, 619` | §6.5、§13.3 |
+| 被实例化或继承的场景先建好并设下自己存的值，外层场景再设下它存的值，每个值都经 `set` 写入 | `scene/resources/packed_scene.cpp:334-337, 570` | §7.2 |
 | 节点引用以路径保存，实例化时解析 | `scene/resources/packed_scene.cpp:449-468` | §7.5 |
 | 保存场景时只写节点当前属性列表中的属性 | `scene/resources/packed_scene.cpp:944-953` | §13.3 |
 | 场景的根被实例化到另一个场景中时，owner 是外层场景的根 | `scene/resources/packed_scene.cpp:643-646, 1125-1127` | §7.3 |
@@ -276,18 +277,17 @@
 | 编辑器默认用制表符缩进。在开括号后换行时多缩进一层；闭括号紧随光标时移到下一行，回到原来的缩进 | `editor/settings/editor_settings.cpp:859`；`scene/gui/code_edit.cpp:1414-1450, 4263-4266` | §13.2 |
 | 编辑器注释选中的多行时，把 `#` 插在其中非空行最小的缩进处，短于它的行插在行尾。只注释一行时插在缩进之后，全是空行时插在行首 | `editor/gui/code_editor.cpp:1359-1392`；`scene/gui/text_edit.cpp:4817-4825` | §13.2 |
 | GDScript 导出时至多把源码转为词法单元，加载时才解析和编译 | `modules/gdscript/register_types.cpp:100-117`；`modules/gdscript/gdscript_cache.cpp:369-375, 388` | §1.3、§4.5 |
+| `ProjectSettings.load_resource_pack` 挂载的包中，`.remap` 同样生效。挂载不刷新已缓存的资源，已加载的路径仍取缓存中的对象 | `core/config/project_settings.cpp:585-589`；`core/io/resource_loader.cpp:622, 801, 1491-1519` | Mod（BACKLOG） |
 
 ## 旧引擎版本
 
-4.4 到 4.6 各有自己的构建，用各自的接口（实现架构 §6.3）。下表是实现用到的、4.4 之后才有的接口与行为，以及更早版本的情况。出处后括号里是版本标签或提交。
+4.5 和 4.6 各有自己的构建，用各自的接口（实现架构 §6.3）。下表是实现用到的、4.5 之后才有的接口与行为，以及更早版本的情况。出处后括号里是版本标签或提交。
 
 | 事实 | 出处 | 用处 |
 |---|---|---|
 | `ResourceUID.uid_to_path` 和 `ensure_path` 从 4.5 起绑定。它们就是 `get_id_path(text_to_id())`，各版本都用后者 | `core/io/resource_uid.cpp:181-199, 327, 334`（`4.4.1-stable`）；`:370-372`（`4.5.2-stable`）；`:239-257`（`ed1daf0`） | 场景索引 |
 | `StreamPeerTCP` 从 4.6 起继承 `StreamPeerSocket`，连接状态的枚举随之移入后者。经 `StreamPeerTCP` 取名在各版本都成立 | `core/io/stream_peer_tcp.h:38`（`4.5.2-stable`）；`:37`（`4.6.3-stable`） | 语言服务器 |
 | `SceneState.get_base_scene_state` 从 4.5 起绑定。各版本的 `get_node_instance(0)` 都给出继承场景的基场景 | `scene/resources/packed_scene.cpp:1724-1737, 2102`（`4.4.1-stable`）；`:2137`（`4.5.2-stable`）；`:1912-1925`（`ed1daf0`） | 场景索引 |
-| Array 和 Dictionary 的 `duplicate_deep` 从 4.5 起才有。4.4 的编译器表里没有它，调用它是编译错误 | `core/variant/variant_call.cpp:2470, 2529`（`4.5.2-stable`） | 规范 §3.8、§7.6 |
-| `EditorSyntaxHighlighter._create` 从 4.5 起可覆盖。4.4 的脚本编辑器给每个标签页新建基类的高亮器，扩展的高亮器不起作用 | `editor/plugins/script_editor_plugin.cpp:90-97, 2614`（`4.4.1-stable`）；`editor/script/script_editor_plugin.cpp:92-102, 110`（`4.5.2-stable`） | 脚本编辑器的高亮 |
 | `EditorInterface.get_open_scene_roots` 从 4.5 起才有。之前只有 `get_open_scenes`，没有文件的场景给出空路径 | `editor/editor_interface.cpp:666-678, 832`（`4.4.1-stable`）；`:849`（`4.5.2-stable`） | 重构 |
 | `EditorUndoRedoManager.create_action` 的 `mark_unsaved` 从 4.5 起才有。4.4 的每个操作都让历史变为未保存 | `editor/editor_undo_redo_manager.cpp:381-384, 495`（`4.4.1-stable`）；`:523`（`4.5.2-stable`） | 重构的撤销 |
 | 扩展接口 `object_set_script_instance` 从 4.5 起才有，GDScript 在引擎内直接设实例。4.4 上 `new()` 因此经 `set_script()` 挂脚本：引擎先设脚本，`instance_create` 返回后才挂上实例，再发出 `property_list_changed` 和 `script_changed`。初始化式运行时 `get_script()` 已有脚本，`has_method()` 和按名调用还找不到实例。初始化失败时以 `set_script(null)` 卸下实例，它释放实例，也发出这两个信号 | `core/extension/gdextension_interface.cpp:1583-1590, 1834`（`4.5.2-stable`）；`core/object/object.cpp:681-701, 961-1009, 1682-1684`；`modules/gdscript/gdscript.cpp:168, 180, 198`（`4.4.1-stable`） | 规范 §6.1 |
@@ -315,8 +315,7 @@
 | `Tree.get_custom_drawing_canvas_item` 从 4.7 起才有。之前自定义绘制画在 Tree 自己的画布项上；4.6 的单元格画在它的子画布项上，盖住所画 | `scene/gui/tree.cpp:1976, 2481`（`4.4.1-stable`）；`:2644, 6958-6959`（`4.6.3-stable`）；`:7228`（`ed1daf0`） | 引用面板 |
 | 补全类别 `CODE_COMPLETION_KIND_KEYWORD` 从 4.7 起才有。之前 GDScript 把关键字作为纯文本补全 | `core/object/script_language.h:299`；`modules/gdscript/gdscript_editor.cpp:1564-1588`（`4.6.3-stable`）；`core/object/script_language.h:304`（`ed1daf0`） | 补全 |
 | 扩展接口从 4.6 起标出必不为空的结果和参数，之前没有这类标记 | `core/extension/extension_api_dump.cpp:91`（`4.6.3-stable`） | 规范 §10.2、§10.3 |
-| 4.4 到 4.6 的构建取 4.7 扩展接口标出的非空结果与参数，只取该版本有同一方法、同位置同名同类型参数的那些。这些结果与 `binding_metadata.txt` 的 26 条在 4.4.1、4.5.2、4.6.3 都成立，没有去掉的；`Tween.tween_await` 从 4.7 起才有。核对时把各版本的函数定义与 4.7.2 逐个比较。差别只在报错的写法、改了名的辅助函数和与返回值无关的语句，返回 null 前都报错。`SceneTree` 的 `root` 只在构造时赋值、在 `finalize` 中清空，`set_multiplayer` 拒绝 null，与 4.7.2 相同 | `scene/main/scene_tree.h:290`；`scene/main/scene_tree.cpp:721, 1654, 1858, 1886`；`scene/animation/tween.cpp:78-90`（`4.4.1-stable`）；`scene/main/scene_tree.h:302`；`scene/main/scene_tree.cpp:851, 1811, 2034, 2066`（`4.5.2-stable`）；`scene/main/scene_tree.h:303`；`scene/main/scene_tree.cpp:853, 1818, 2042, 2074`（`4.6.3-stable`） | 规范 §10.2 |
-| 扩展接口的头部从 4.5 起写出浮点精度 | `core/extension/extension_api_dump.cpp:121-123`（`4.5.2-stable`） | 内置类型表的生成 |
+| 4.5 和 4.6 的构建取 4.7 扩展接口标出的非空结果与参数，只取该版本有同一方法、同位置同名同类型参数的那些。这些结果与 `binding_metadata.txt` 的 26 条在 4.4.1、4.5.2、4.6.3 都成立，没有去掉的；`Tween.tween_await` 从 4.7 起才有。核对时把各版本的函数定义与 4.7.2 逐个比较。差别只在报错的写法、改了名的辅助函数和与返回值无关的语句，返回 null 前都报错。`SceneTree` 的 `root` 只在构造时赋值、在 `finalize` 中清空，`set_multiplayer` 拒绝 null，与 4.7.2 相同 | `scene/main/scene_tree.h:290`；`scene/main/scene_tree.cpp:721, 1654, 1858, 1886`；`scene/animation/tween.cpp:78-90`（`4.4.1-stable`）；`scene/main/scene_tree.h:302`；`scene/main/scene_tree.cpp:851, 1811, 2034, 2066`（`4.5.2-stable`）；`scene/main/scene_tree.h:303`；`scene/main/scene_tree.cpp:853, 1818, 2042, 2074`（`4.6.3-stable`） | 规范 §10.2 |
 | 4.5 起检查器以 `EditorPropertyVariant` 编辑标了 `PROPERTY_USAGE_NIL_IS_VARIANT` 的 NIL 属性，GDScript 也从 4.5 起导出 Variant。4.4 的检查器对任何 NIL 属性只显示空值 | `editor/editor_properties.cpp:3518-3521`；`modules/gdscript/gdscript_parser.cpp:4535-4542`（`4.4.1-stable`）；`editor/inspector/editor_properties.cpp:3703-3708`（`4.5.2-stable`） | 导出 Variant 和值类型的 T? |
 | GDScript 的 `@abstract` 从 4.5 起才有 | `modules/gdscript/gdscript_parser.cpp:96-98`（`4.4.1-stable`）；`:99`（`4.5.2-stable`） | 反向转换 |
 | 调试器的 `set_ignore_error_breaks` 从 4.5 起才有。之前跳过断点时仍停在错误处 | `core/debugger/remote_debugger.cpp:404, 568-573`（`4.4.1-stable`）；`:528-530`（`4.5.2-stable`） | 引擎测试 |

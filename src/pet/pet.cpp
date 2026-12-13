@@ -1,4 +1,4 @@
-// pet, the command line's client of the project service (architecture §6.5).
+// pet, the command line's client of the project service.
 // It runs check, build, format and migrate in the Godot editor that the project's
 // .godot/petrichor/lsp.json names, else in a headless editor, and bridges a
 // language client on stdio to the service. It does not depend on Godot.
@@ -617,7 +617,8 @@ struct Connection {
 };
 
 // The service that lsp.json names: its process runs and takes a connection.
-// One of another build ends pet.
+// One of another build ends pet, which leaves restarting that editor to the
+// human, who may have unsaved work in it.
 std::optional<Connection> connect_service(const std::string &p_info) {
 	const std::optional<std::string> info = read_file(p_info);
 	const long pid = info ? number_of(member(*info, "pid")) : -1;

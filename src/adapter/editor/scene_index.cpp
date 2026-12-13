@@ -181,7 +181,7 @@ compiler::SceneValue scene_value(const Variant &p_value) {
 }
 
 // A script of this language, or one of `p_taken`, which a migration reads as
-// such (architecture §6.6).
+// such.
 bool is_ours(const std::string &p_script, const std::set<std::string> &p_taken) {
 	return to_godot(p_script).get_extension() == "pet" || p_taken.count(p_script);
 }

@@ -136,7 +136,7 @@ struct StaticRead {
 };
 
 // The edits that write a .pet file's checked tree back in GDScript, by
-// deleting or replacing its tokens (architecture §6.6), what they erase from
+// deleting or replacing its tokens, what they erase from
 // its tree, and each place GDScript lacks.
 class Converter {
 	const std::string &path;
@@ -289,7 +289,9 @@ class Converter {
 	// elements and GDScript only by the type written for it
 	// (modules/gdscript/gdscript_analyzer.cpp:2109-2137, 2157-2158; ed1daf0):
 	// written, so that a typed variable it goes to takes it there too
-	// (modules/gdscript/gdscript_vm.cpp:1454).
+	// (modules/gdscript/gdscript_vm.cpp:1454; 6b1d992). Not a member or a parameter
+	// declared with :=, which, typed, would refuse the untyped containers that
+	// GDScript in other files assigns it.
 	void constant_type(const ConstDecl &p_constant) {
 		const Expr *value = p_constant.initializer.get();
 		const bool literal = value && (value->kind == ExprKind::ArrayLiteral || (value->kind == ExprKind::DictionaryLiteral && !value->bool_value));
@@ -405,8 +407,14 @@ class Converter {
 		return plain(x) && test.kind == ExprKind::Binary && test.op == TokenKind::BangEqual && same(*test.left) && test.right->kind == ExprKind::NoneLiteral ? p_value.left.get() : nullptr;
 	}
 
-	// Whether GDScript types what an assignment to a name or a property takes
-	// (architecture §6.6).
+	// Whether GDScript types what an assignment to a name or a property takes:
+	// it checks the class there in debug builds and lets null through
+	// (modules/gdscript/gdscript_vm.cpp:552-564, 1521-1613, 2925-3026,
+	// core/variant/variant_caster.h:135-145, 159-174; 6b1d992), for a property through
+	// set_named() and the member or the engine's setter
+	// (modules/gdscript/gdscript_compiler.cpp:1162-1163,
+	// modules/gdscript/gdscript.cpp:1553-1568, core/object/object.cpp:370-376,
+	// modules/gdscript/gdscript_vm.cpp:1186-1207; 6b1d992).
 	bool typed(const Expr &p_target) const {
 		if (p_target.kind == ExprKind::Member) {
 			return !p_target.variable || p_target.variable->declared_type || p_target.variable->infers_type;
@@ -517,7 +525,7 @@ class Converter {
 	}
 
 	// The methods of T? but unwrap() and expect() on a name, as GDScript's
-	// conditional expression (architecture §6.6); other receivers stay, and
+	// conditional expression; other receivers stay, and
 	// so do arguments that GDScript would not always evaluate where it could
 	// be seen, as this language evaluates the arguments of a call (spec §3.4).
 	void option_method(const Expr &p_call, bool p_operand) {
@@ -781,8 +789,7 @@ class Converter {
 		}
 	}
 
-	// A statement written after `p_stmt`, at its indent on a line of its own
-	// (architecture §6.6).
+	// A statement written after `p_stmt`, at its indent on a line of its own.
 	void append(const Stmt &p_stmt, const std::string &p_gdscript, const Rewrite &p_rewrite) {
 		const uint32_t first = tokens[p_stmt.range.first].offset;
 		uint32_t line = first;
@@ -1638,8 +1645,7 @@ Reversal reverse(const EngineApi &p_engine, const ProjectApi &p_project, const s
 	for (const auto &[name, path] : p_project.global_class_paths()) {
 		globals.insert(name);
 	}
-	// The first error that the checks of the scenes report in each file
-	// (architecture §6.4).
+	// The first error that the checks of the scenes report in each file.
 	std::map<std::string, Diagnostic> in_scenes;
 	{
 		Workspace workspace(p_project);

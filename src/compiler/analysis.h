@@ -102,7 +102,7 @@ public:
 	// The script at `p_path` (res://) compiled from `p_source` with its scenes,
 	// as compile() does; the previous result if nothing it read has changed.
 	std::shared_ptr<const CompileResult> compile(const std::string &p_path, const std::string &p_source);
-	// The check of the scene at `p_path` (architecture §6.4): its errors in how
+	// The check of the scene at `p_path` (spec §7): its errors in how
 	// it places scripts of this language on its nodes, each in the source of
 	// its `file`, and its references to their declarations, without a module;
 	// the previous result if nothing it read has changed, the text of those
@@ -113,7 +113,7 @@ public:
 	std::vector<std::shared_ptr<const CompileResult>> check_scenes(const std::vector<std::string> &p_paths);
 	// The errors that the checks of the scenes placing the script at `p_path`,
 	// or instancing such a scene, and of the files whose resources have
-	// scripts of this language, report in its source (architecture §6.4);
+	// scripts of this language, report in its source;
 	// the previous ones while the workspace's revision stays.
 	std::vector<Diagnostic> placed_errors(const std::string &p_path);
 	// The workspace's revision when the result kept for `p_path` was computed,

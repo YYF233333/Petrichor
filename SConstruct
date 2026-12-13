@@ -40,8 +40,7 @@ if not GetOption("help"):
         print("Another SCons is building in this tree; wait for it to end.")
         Exit(1)
 # Each minor version of Godot from 4.5 has a build of its own, chosen by
-# godot-cpp's api_version (architecture §6.3). The tests and benchmarks load
-# the default one.
+# godot-cpp's api_version. The tests and benchmarks load the default one.
 DEFAULT_API = "4.7"
 MIN_API = "4.5"
 
@@ -289,9 +288,9 @@ env.Command(
 
 
 # pet and the library carry the commit they are built from, which pet compares
-# before it talks to the library (architecture §6.5). Not a hash of the
-# sources: every edit would then compile both again. pet also carries the
-# release's version, which VERSION holds for CI's packages too.
+# before it talks to the library. Not a hash of the sources: every edit would
+# then compile both again. pet also carries the release's version, which
+# VERSION holds for CI's packages too.
 def build_commit():
     try:
         return subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=Dir("#").abspath, capture_output=True, text=True, check=True).stdout.strip()
@@ -381,8 +380,8 @@ if not only_compiler_tests:
     env.NoCache(library)
     Default(library)
 
-#   scons pet: the command line's client of the project service, without Godot
-# (architecture §6.5), which the editor build also gives.
+#   scons pet: the command line's client of the project service, without Godot,
+# which the editor build also gives.
 pet_env = core_env.Clone()
 pet_env.Replace(LIBS=[], LIBPATH=[])
 if pet_env["platform"] == "windows":

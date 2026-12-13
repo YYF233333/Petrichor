@@ -5,7 +5,7 @@
 using namespace petrichor;
 using namespace petrichor::tests;
 
-// The migration tool (architecture §6.6, spec §13.4) in memory: the files it
+// The migration tool (spec §13.4) in memory: the files it
 // takes, the project as they will be once renamed, and the loop of fixes.
 
 namespace {

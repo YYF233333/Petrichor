@@ -14,6 +14,13 @@ namespace petrichor::bytecode {
 // single definition from which the compiler emits and the virtual machine
 // dispatches (architecture §2.2).
 //
+// A specializer of generics is to rewrite operands and tables only, never
+// choose or insert instructions. So byte offsets are emit's alone, the code
+// before it reaching a field by register and field index (lower's field views
+// and member and static layouts do not yet), and an operation on values acts
+// by its `type` operand (not yet SOME and BOX, which the compiler emits or not
+// by the type).
+//
 // X(name, emit_schema, verify_schema, effects); an emit_schema of "*" marks a call:
 // `target, dst, base, argc` followed by argc (type, offset) pairs. dst and
 // base are NO_SLOT when there is none; a base of NO_SLOT on CALL_ENGINE means

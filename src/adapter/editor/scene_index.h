@@ -65,8 +65,8 @@ class SceneIndex : public compiler::ProjectApi {
 	// were read from, which the editor replaces when they change.
 	mutable std::shared_ptr<const std::map<std::string, std::string>> global_classes;
 	mutable std::optional<godot::Array> global_list;
-	// GDScript files read as of this language, as a migration reads them
-	// (architecture §6.6): what scenes and resources store for their exports.
+	// GDScript files read as of this language, as a migration reads them:
+	// what scenes and resources store for their exports.
 	const std::set<std::string> taken;
 
 	// The scene, read again unless it is up to date.
@@ -168,8 +168,8 @@ std::optional<std::string> file_text(const std::string &p_path);
 void file_seen(const std::string &p_path);
 // Whether the file is as the editor last wrote or read it.
 bool file_unchanged(const std::string &p_path);
-// The files not to be written over now, each with why (architecture §2.3,
-// §6.5). Each writer refuses some of the kinds.
+// The files not to be written over now, each with why (architecture §2.3).
+// Each writer refuses some of the kinds.
 struct Held {
 	enum Kind {
 		Unsaved, // In Godot: a tab of the script editor, an open scene or an edited resource.
