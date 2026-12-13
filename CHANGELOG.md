@@ -57,6 +57,7 @@ Writing entries:
 
 ### Fixed
 
+- Editor: For an LSP client that takes a quick fix's edit together with the list of fixes, a fix in another file, such as `Make "armor" pub`, edits the declaration at its present place, where it edited the place the declaration had before lines were added above it ([cbfb1564](https://github.com/YYF233333/Petrichor/commit/cbfb1564)).
 - Runtime: `find_key()` that finds no value no longer prints an engine error on a `Dictionary` whose keys are of a builtin type, such as `Dictionary[String, V]` ([2712786e](https://github.com/YYF233333/Petrichor/commit/2712786e)).
 - Runtime: The images of an inner class that extends the class around it, and the scripts their links hold, are freed, where each hot reload of such a file leaked them ([dc8cb25f](https://github.com/YYF233333/Petrichor/commit/dc8cb25f)).
 - Editor: Petrichor's shortcuts act only in tabs of `.pet` scripts, so F2 in a GDScript tab renames with Godot 4.8's own Rename Symbol ([124daa1e](https://github.com/YYF233333/Petrichor/commit/124daa1e)).
