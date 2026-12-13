@@ -489,7 +489,8 @@ void Checker::check_exhaustive(Stmt &r_match, const Type &p_matched) {
 	if (r_match.exhaustive || !(own_enum || p_matched.is_optional() || p_matched.kind == TypeKind::Enum)) {
 		return;
 	}
-	// GDScript runs no branch when none matches (architecture §6.6).
+	// GDScript runs no branch when none matches
+	// (modules/gdscript/gdscript_compiler.cpp:1939-1944, 1984, 2000-2003).
 	const auto fix_wildcard = [&] {
 		if (const std::optional<Fix::Edit> edit = r_match.branches.empty() ? std::nullopt : line_after(r_match.range, r_match.branches.front().range.first, "_: pass")) {
 			fix(Fix{ "Write _: pass", FixKind::Wildcard, { *edit } });
@@ -562,7 +563,7 @@ void Checker::check_for(Stmt &r_stmt) {
 	if (r_stmt.declared_type) {
 		Type declared = resolve(*r_stmt.declared_type, false);
 		// An untyped Array of an Array of them, whose inner type a migration
-		// takes from the Arrays (architecture §6.6).
+		// takes from the Arrays.
 		if (declared == Type::builtin("Array") && options.inflows) {
 			if (is_untyped_nested(iterated) && options.inflows->files.count(script_file(options.path))) {
 				options.inflows->widened.insert({ script_file(options.path), cls.source->tokens[r_stmt.name_token].offset });
@@ -726,7 +727,7 @@ void Checker::check_stmt(Stmt &r_stmt) {
 				if (typed) {
 					expect_assignable(*r_stmt.value, value, type, "assign", r_stmt.declared_type ? &*r_stmt.declared_type : nullptr);
 					// Written Array, as GDScript gives a signal's arguments, the local
-					// takes them without the type (spec §9.6, architecture §6.6).
+					// takes them without the type (spec §9.6).
 					if (r_stmt.declared_type && value.is_arguments() && type == Type::builtin("Array")) {
 						const TokenRange written = r_stmt.declared_type->range;
 						fix({ { TokenRange{ written.first - 1, written.last }, std::string() } }, FixKind::ArgumentsLocal);
@@ -768,8 +769,8 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			const Expr *outer = std::exchange(assigned, &target);
 			Type target_type = target.kind == ExprKind::Subscript ? check_subscript(target) : check_expr(target);
 			assigned = outer;
-			// GDScript sets a property that an Object lacks by name (architecture
-			// §6.6). An Object? is unwrapped first, which leaves the code that
+			// GDScript sets a property that an Object lacks by name.
+			// An Object? is unwrapped first, which leaves the code that
 			// the migration writes with its fixes one after the other.
 			if (!compound && target_type.is_error() && target.kind == ExprKind::Member && target.base && target.base->type.unwrapped() == Type::object("Object") && target.name_token < cls.source->tokens.size()) {
 				std::vector<Write> writes;
@@ -847,7 +848,7 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			// GDScript converts what a compound assignment computes, not its
 			// right side.
 			expect_assignable(*r_stmt.value, value, target_type, "assign", type_written_for(target), !compound && !variant_in_gdscript(target));
-			// A Variant says nothing of the target's type (architecture §6.6).
+			// A Variant says nothing of the target's type.
 			if (errors.size() > reported && value.kind != TypeKind::Variant) {
 				about(r_stmt.value->range, { typed_by(*r_stmt.value), target.range });
 				// GDScript holds a local declared with a value and no type as a
@@ -906,7 +907,8 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			}
 			const Type expected = function->return_type;
 			if (!r_stmt.value) {
-				// GDScript returns null (architecture §6.6).
+				// GDScript returns null (modules/gdscript/gdscript_compiler.cpp:2163-2176,
+				// modules/gdscript/gdscript_codegen.h:51).
 				flow(function->slot, Type::of(TypeKind::None), r_stmt.range);
 				if (expected.kind != TypeKind::Void && !expected.is_error()) {
 					error(r_stmt.range, function_label() + " must return a value of type " + expected.to_string() + ".");

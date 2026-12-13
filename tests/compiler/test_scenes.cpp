@@ -602,7 +602,7 @@ TEST_CASE("@owner(T): owner has type T, and scenes give the script such an owner
 	CHECK(messages(compile_in(source, project)).empty());
 	CHECK(check_scenes_in(source, project).errors.empty());
 
-	// The scenes' checks report the rest (architecture §6.4).
+	// The scenes' checks report the rest.
 	compiler::Scene plain;
 	plain.path = "res://plain.tscn";
 	plain.nodes = { { ".", "Node3D", "" }, { "Component", "Node", "", true, "res://test.pet" }, { "Direct", "Node", "res://test.pet" } };
@@ -644,7 +644,7 @@ TEST_CASE("@parent(T): get_parent() and $\"..\" have type T, and scenes give the
 	// A syntax error that hides the header leaves the fix no place.
 	CHECK(messages(compile_in("x@(Node2D)\nextends Node2D\n\nfunc f() -> float:\n\treturn get_parent().position.x\n", project)) == "1:1: Expected a declaration, found identifier.\n2:1: \"extends\" belongs to the class header, before the members.\n");
 
-	// The scenes' checks report the rest (architecture §6.4).
+	// The scenes' checks report the rest.
 	compiler::Scene menu;
 	menu.path = "res://menu.tscn";
 	menu.nodes = { { ".", "Control", "" }, { "Paddle", "Node2D", "", true, "res://test.pet" }, { "Direct", "Node2D", "res://test.pet" } };
@@ -959,7 +959,7 @@ TEST_CASE("an error in how a scene uses the script is marked on the script's nod
 	REQUIRE(missing.errors.size() == 1);
 	CHECK(missing.errors[0].scene == "res://main.tscn");
 	CHECK(missing.errors[0].node == "HUD");
-	// The scene's check reports the scene's own errors (architecture §6.4),
+	// The scene's check reports the scene's own errors,
 	// which leave the script compiling.
 	const compiler::CompileResult connection = check_scenes_in("extends Node3D\n", timer_scene("_on_missing"));
 	REQUIRE(connection.errors.size() == 1);

@@ -2098,7 +2098,8 @@ Type Checker::type_method_call(Expr &r_expr, const Type &p_expected) {
 		}
 		if (const auto method = engine.find_method(base_type.engine_class(), name)) {
 			const Type result = check_engine_call(r_expr, *method);
-			// That of a script value calls _init by name (architecture §6.6).
+			// That of a script value calls the nearest _init by name
+			// (modules/gdscript/gdscript.cpp:131-142, 188-190, 1091).
 			if (name == "new" && engine.inherits(base_type.engine_class(), "Script")) {
 				call_by_name(r_expr);
 			}
@@ -2116,7 +2117,7 @@ Type Checker::type_method_call(Expr &r_expr, const Type &p_expected) {
 		fix_parent(base, builtin::MemberName::Kind::Method, name);
 		call_by_name(r_expr);
 		// GDScript calls it by name; so may call() where nothing uses its
-		// result, which the check then goes on with (architecture §6.6).
+		// result, which the check then goes on with.
 		const bool named = r_expr.discarded && base_type == Type::object("Object") && r_expr.name_token + 1 < cls.source->tokens.size();
 		if (named && fix_by_name({ { { r_expr.name_token, r_expr.name_token + 1 }, "call(\"" + name + "\"" + (r_expr.args.empty() ? "" : ", ") } }, name, true)) {
 			return set(r_expr, Type::of(TypeKind::Variant));

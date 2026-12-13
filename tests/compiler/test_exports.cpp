@@ -363,14 +363,14 @@ TEST_CASE("a struct or an enum with payloads is exported encoded, its default kn
 	CHECK(!member_named(result.module, "next").has_initial);
 	CHECK(member_named(result.module, "next").must_assign);
 	// The hint string names the type, after keys that the inspector's
-	// Dictionary editor leaves untyped (architecture §6.2).
+	// Dictionary editor leaves untyped.
 	CHECK(member_named(result.module, "hit").hint_string == "0:Loadout.Hit");
 	CHECK(member_named(result.module, "maybe").hint_string == "0:Loadout.Hit?");
 	CHECK(member_named(result.module, "result").hint_string == "0:Result[int, String]");
 	CHECK(member_named(result.module, "hit").hint == 0);
 }
 
-TEST_CASE("an exported value holds no node at any depth, which a scene would not store (architecture §6.2)") {
+TEST_CASE("an exported value holds no node at any depth, which a scene would not store") {
 	const std::string types = "pub struct Shot:\n\tvar source: Node3D?\n\npub struct Volley:\n\tvar shots: Array[Shot]\n\npub enum Aim { NONE, AT(targets: Array[Node]) }\n\npub struct Cost:\n\tvar icon: Texture2D? = None\n\n";
 	CHECK(contains(exports_errors(types + "@export pub var shot: Shot?"), "Shot.source holds a node, which a scene does not store inside an exported value; export the node as a member of its own."));
 	CHECK(contains(exports_errors(types + "@export pub var volley: Volley"), "Shot.source holds a node"));

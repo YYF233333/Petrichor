@@ -81,7 +81,7 @@ public:
 compiler::CompileResult compile_in(const std::string &p_source, const FakeProject &p_project, bool p_declarations_only = false);
 
 // The errors and references of the checks of each scene of `p_project`
-// (architecture §6.4), with res://test.pet as `p_source`; checked together,
+// (`Analysis::check_scene`), with res://test.pet as `p_source`; checked together,
 // each as checked alone.
 compiler::CompileResult check_scenes_in(const std::string &p_source, FakeProject p_project);
 

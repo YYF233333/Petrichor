@@ -6,7 +6,7 @@
 using namespace petrichor;
 using namespace petrichor::tests;
 
-// Reverse conversion (spec §13.4, architecture §6.6): what it writes back,
+// Reverse conversion (spec §13.4): what it writes back,
 // the files it takes and refuses, and the re-parse check.
 
 namespace {
@@ -259,8 +259,31 @@ TEST_CASE("the re-parse check finds GDScript whose tree differs from the file's 
 }
 
 // What the forward migration writes comes back as the GDScript it came from,
-// but for the strings it wrote in triple quotes and the `_: pass` it added
-// (architecture §6.6).
+// but for the known rewrites, which this case covers the first two of:
+// - a multiline string written in triple quotes;
+// - the `_: pass` added to a match that was not exhaustive;
+// - an autoload's name for a literal path from the root into it;
+// - a path to a file left in this language, still .pet, which GDScript loads;
+// - the value written back for an `as` that converts nothing, and the type
+//   written on a loop variable over such an Array;
+// - `return null` for an added `return None`, also where the original wrote
+//   only `return` in a function of an object type;
+// - the types that the inference wrote or narrowed, which the reverse cannot
+//   tell from those written by hand: each passed the checker;
+// - a comparison, is_empty() or is_instance_valid() written for a truth test,
+//   which GDScript takes as the negation of is_zero(), an object by whether
+//   it lives (core/variant/variant.cpp:906-981,
+//   core/variant/variant_op.cpp:1122-1124);
+// - the conversions that fixes wrote: int(x), float(x), a packed array's
+//   constructor, 6 written 6.0, call_deferred() and emit() on the method or
+//   the signal itself, and `x as E` for an E(x) written where an enum is
+//   expected, as GDScript takes the int there
+//   (modules/gdscript/gdscript_analyzer.cpp:6459-6462);
+// - the Array or Dictionary declared for an untyped container;
+// - `(x as T)` and `(x as T) if x != null else null` for an implicit downcast
+//   where GDScript writes no type, and `x as T` for a value that may be None;
+// - `x` for an explicit `x as T` where a type is written;
+// - the preload constant added for a class without class_name.
 TEST_CASE("GDScript migrated and converted back is the original, but for the known rewrites") {
 	FakeProject project;
 	const std::string unit = "class_name Unit\nextends Node\nenum Type { A, B }\nvar target: Node\n\n\nfunc heal() -> void:\n\tpass\n\n\nfunc wait() -> void:\n\tawait ready\n\tvar parent: Node = get_parent()\n\tprint(parent, \"a\nb\")\n\n\nfunc pick(type: Type) -> void:\n\tmatch type:\n\t\tType.A:\n\t\t\twait()\n";

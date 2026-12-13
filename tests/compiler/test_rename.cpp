@@ -7,7 +7,7 @@ using namespace petrichor::tests;
 
 // Renaming (spec §13.3): every place that finding references lists changes,
 // in scripts and in the text of scenes and resource files, where the engine
-// stores the name (architecture §6.4); or nothing does, and the places that
+// stores the name; or nothing does, and the places that
 // keep it from it are listed. The scene texts are trimmed from real files.
 
 namespace {

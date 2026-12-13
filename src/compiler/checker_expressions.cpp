@@ -832,6 +832,8 @@ void Checker::check_handler(const Expr &p_handler, const Type &p_signal) {
 	} else if (!misfit.arguments.empty()) {
 		const size_t i = misfit.arguments[0];
 		error(p_handler.range, p_signal.to_string() + " passes " + p_signal.args[i].to_string() + " as argument " + std::to_string(i + 1) + ", which " + shown + " does not take.");
+		// No fix widens the parameter: that takes a new name, and a lambda
+		// around the function leaves disconnect() unable to find it.
 		const FuncDecl *function = method.kind == ExprKind::Lambda ? method.function.get() : callee;
 		fix_taking_none(p_signal.args[i], function && i < function->params.size() ? &function->params[i] : nullptr, method.owner);
 	}
@@ -1562,7 +1564,7 @@ Type Checker::check_task_join(Expr &r_expr) {
 // §9.1), as GDScript's with an await is a coroutine: where the lambda goes,
 // or as a method whose signature then has no more errors than it has. An
 // override is made async with the methods it overrides, and the other
-// overrides then need the fix too (architecture §6.6). A setter can be async
+// overrides then need the fix too. A setter can be async
 // and a getter cannot (§4.4), and a stray block has no `func` to write it
 // before.
 void Checker::fix_async(FuncDecl &r_function) {
@@ -2331,7 +2333,7 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		return;
 	}
 	// GDScript holds the null there that the code gives or tests for, not
-	// failing where an unwrap would (architecture §6.6).
+	// failing where an unwrap would.
 	const bool here = p_owner.empty() || in_this_file(p_owner);
 	if (p_written && p_to.kind == TypeKind::Object && !p_to.is_optional() && (null_branch(p_value) || (p_from.is_optional() && here && tested_for_null(*p_written)))) {
 		write_optional(*p_written, p_owner);
@@ -2408,12 +2410,13 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 			fix_optional(*p_written, p_owner);
 		}
 	} else if (is_untyped_scenes(p_from) && p_from.kind == TypeKind::Object && is_typed_scene(p_to.unwrapped())) {
-		read_wide(p_value, p_to); // A scene of unknown root, which the roots that flow in may type (architecture §6.6).
+		read_wide(p_value, p_to); // A scene of unknown root, which the roots that flow in may type.
 	} else if (downcast(p_from, p_to)) {
-		// GDScript checks it as the program runs (architecture §6.6): its null
-		// goes through, and a value of another class fails where unwrap()
-		// does. A name that reads without calling anything is tested for None
-		// first; another value that may be None gives None for any class.
+		// GDScript checks it as the program runs, in debug builds
+		// (modules/gdscript/gdscript_vm.cpp:1521-1613): its null goes through,
+		// and a value of another class fails where unwrap() does. A name that
+		// reads without calling anything is tested for None first; another value
+		// that may be None gives None for any class.
 		read_wide(p_value, p_to);
 		const std::string cast = operand(p_value) + " as " + p_to.unwrapped().to_string();
 		const bool plain = p_value.kind == ExprKind::Name && (p_value.target == Target::Local || (p_value.target == Target::Member && cls.all_members[size_t(p_value.index)]->getter.empty()));

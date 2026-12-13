@@ -29,7 +29,7 @@ void check(ClassDecl &r_class, const EngineApi &p_engine, const CompileOptions &
 		std::vector<NodePathWalk> *r_node_paths = nullptr);
 
 // A class declared as CheckMode::Scene declares it, once for the checks of
-// how each scene places it (architecture §6.4), which may follow one another
+// how each scene places it, which may follow one another
 // while the compile of its file lasts (ScriptClasses::begin_compile()).
 class SceneChecks {
 	ScriptClasses &classes;

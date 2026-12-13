@@ -395,7 +395,7 @@ struct Expr {
 };
 
 // The tokens whose slots give a value its type, which a migration's error at
-// the value is about (architecture §6.6): the name of a member read or a
+// the value is about: the name of a member read or a
 // callee, not what it is read or called on nor the arguments; of an element,
 // its container's.
 inline TokenRange typed_by(const Expr &p_value) {

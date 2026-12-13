@@ -14,7 +14,7 @@
 namespace petrichor::compiler {
 
 // What checks record of the slots without a type in a migration's files and
-// of the values that flow into them (architecture §6.6), given the types
+// of the values that flow into them, given the types
 // tried for the slots. A slot is known by its file and the offset of its
 // name, its function's for what that returns.
 struct Inflows {
@@ -83,7 +83,7 @@ struct Inflows {
 	};
 	std::set<std::string> files;
 	// The rounds that try types, which go on past what only pub hides, as
-	// GDScript does, so that what flows there counts in each (architecture §6.6).
+	// GDScript does, so that what flows there counts in each.
 	bool trying = true;
 	std::map<Key, Type> tried;
 	std::vector<Slot> slots;
@@ -146,10 +146,10 @@ struct Inflows {
 	std::set<Key> reassigned;
 	std::set<Key> retyped;
 	// The slots that int and float flowed into in a round, which try Variant
-	// from then on (architecture §6.6).
+	// from then on.
 	std::set<Key> joined;
 	// The slots whose candidate went back to one they had left, with what they
-	// try from then on (architecture §6.6).
+	// try from then on.
 	std::map<Key, Type> swung;
 
 	// The slot's index, once found.
@@ -171,7 +171,7 @@ void each_record(Inflows::Records &r_records, const F &p_f) {
 }
 
 // The GDScript files that migrating those under `p_paths` (res://, the whole
-// project when none) takes (architecture §6.6). Their whole inheritance trees
+// project when none) takes. Their whole inheritance trees
 // come with them (spec §11.2), and the GDScript files that make a class-level
 // access to them that GDScript cannot make to a class of this language (spec
 // §11.3). The trees with a file of a plugin under res://addons/ that no
@@ -211,7 +211,7 @@ std::string renamed_in_resource(const std::string &p_text, const std::map<std::s
 // them, and `r_edits` gets the edits in the order made.
 std::string triple_quoted(const std::string &p_text, int &r_count, std::vector<TextEdit> *r_edits = nullptr);
 
-// The project once the files of a migration are renamed (architecture §6.6),
+// The project once the files of a migration are renamed,
 // over `under`: its texts are `texts`, with their strings that span lines in
 // triple quotes, and every path of one of them names its new path, as
 // scenes, global classes, autoloads and other scripts would.
@@ -280,8 +280,8 @@ struct Migration {
 // Checks the project with `p_files` migrated, in memory. It infers the types
 // of their slots without one, in at most `p_rounds` rounds of checks, and
 // writes them, and makes pub each _init that a new() on a value may call.
-// Then it applies in each round the fixes of the automatic
-// kinds and of those that the GDScript settles (architecture §6.6), as
+// Then it applies in each round the fixes of the automatic kinds and of
+// those that the GDScript settles (listed by `loop_fix` in migration.cpp), as
 // fixing all of a kind does, but not one that edits a file outside them;
 // Cast in a round without others; until a round applies none, or after
 // `p_rounds` rounds. With `p_originals`, as for a dry run, which writes no
