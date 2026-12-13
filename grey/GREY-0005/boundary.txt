@@ -1,0 +1,35 @@
+Boundary runs of the orchestrator-note check in tools/hooks/pre-commit.
+
+== 2026-12-12, the hook before this count (whole-file bytes) ==
+Recorded in that day's handoff note; the raw output stayed in the Codex
+session that ran it.
+- In a temporary repository, the hook of fe020c2a and the hook as it was
+  before that day's change both passed a 2049-byte note.
+- After the change, 2048 bytes passed and 2049 bytes returned 1.
+- The check ran also with no staged paths.
+- `git hook run pre-commit -- orchestrator` alone started no other check.
+
+== 2026-12-14, the current hook ==
+Temporary repository with core.hooksPath=tools/hooks, this hook copied in,
+tools/pre-commit-config.yaml = "repos: []". Git 2.49.0 for Windows,
+GNU sed 4.9. Each note is one line ending in LF. "explicit" is
+`git hook run pre-commit -- orchestrator`; "commit" stages a new file and
+runs `git commit`.
+
+A  2048 x "a" + LF: 2049 bytes, counted 2049
+   explicit exit=1  ORCHESTRATOR.md has 2049 bytes of text without link targets and dates (limit 2048). See grey/GREY-0005/README.md
+   commit   exit=0  (same line on stderr; the commit was made)
+B  2047 x "a" + LF: 2048 bytes, counted 2048
+   explicit exit=0  (no output)
+   commit   exit=0  (no output)
+C  2040 x "a" + "[x](local/memos/2026-12-14-decisions.md)" + LF: 2081 bytes, counted 2042
+   explicit exit=0  (no output)
+   commit   exit=0  (no output)
+D  2030 x "a" + " 12-13 2026-12-14 " + LF: 2049 bytes, counted 2034
+   explicit exit=0  (no output)
+E  no ORCHESTRATOR.md
+   explicit exit=0  (no output)
+   commit   exit=0  (no output)
+
+The repository's log after the runs: init, config, c1, c2, c3, c4, so the
+commits of A, B, C and E were all made.

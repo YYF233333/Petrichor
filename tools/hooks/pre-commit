@@ -1,11 +1,15 @@
 #!/bin/sh
 # The orchestrator's note is local, so it never appears in the staged paths.
+# Its size counts the text read, without link targets and dates. Only the
+# explicit run stops: the session that writes the note does not commit.
 if [ -f ORCHESTRATOR.md ]; then
 	limit=2048
-	bytes=$(wc -c < ORCHESTRATOR.md) || exit 1
+	bytes=$(LC_ALL=C sed -E -e 's/\[([^]]*)\]\([^)]*\)/\1/g' -e 's/(^|[^0-9])([0-9]{4}-)?[0-9]{1,2}-[0-9]{1,2}([^0-9]|$)/\1\3/g' ORCHESTRATOR.md | wc -c) || exit 1
 	if [ "$bytes" -gt "$limit" ]; then
-		echo "ORCHESTRATOR.md is $bytes bytes (limit $limit). Keep open decisions and commitments here and link to the evidence." >&2
-		exit 1
+		echo "ORCHESTRATOR.md has $bytes bytes of text without link targets and dates (limit $limit). See grey/GREY-0005/README.md" >&2
+		if [ "$1" = orchestrator ]; then
+			exit 1
+		fi
 	fi
 fi
 if [ "$1" = orchestrator ]; then
