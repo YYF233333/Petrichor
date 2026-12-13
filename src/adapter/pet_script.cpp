@@ -327,8 +327,10 @@ void PetScript::update_inner_scripts(const ClassHandle &p_image) {
 }
 
 // For its declarations only, as the question may come while another file
-// loads (architecture §2.4). A question from another thread meanwhile waits
-// for the image; one from this thread, as the image is set, gets it.
+// loads, and the engine would refuse a scene read then as a cyclic load
+// (core/io/resource_loader.cpp:1049-1056). A question from another thread
+// meanwhile waits for the image; one from this thread, as the image is set,
+// gets it.
 void PetScript::compile_pending() const {
 #ifdef TOOLS_ENABLED
 	if (compile_state == CompileState::Compiled) {
@@ -368,7 +370,9 @@ ClassHandle PetScript::snapshot(ImageUse p_use) const {
 
 // From the saved text, as saving compiles it, through the analysis, which
 // reads the scenes that type the class's node paths. Code runs after the file
-// that held it loaded (architecture §2.4).
+// that held it loaded, but for the tool script of a resource, which runs as it
+// loads: a class it constructs that reads the loading file's scene finds it
+// refused (core/io/resource_loader.cpp:1049-1056).
 void PetScript::compile_in_full() {
 #ifdef TOOLS_ENABLED
 	std::lock_guard<std::recursive_mutex> lock(compiling);

@@ -18,7 +18,7 @@ env:
 
 # The engine tests and differential programs on an editor built with
 # AddressSanitizer and UndefinedBehaviorSanitizer, which loads the library
-# built with them too (architecture §3). With clang, as CI's sanitizer job:
+# built with them too. With clang, as CI's sanitizer job:
 # the editor holds the sanitizers' runtime, which the library calls.
 jobs:
   full-matrix:

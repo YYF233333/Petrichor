@@ -61,7 +61,7 @@ public:
 };
 
 // Another project with texts of its own for some scripts, as an LSP session
-// lays the documents it has open over its view (architecture §2.4).
+// lays the documents it has open over its view (architecture §6.5).
 class Overlay : public ProjectLayer {
 public:
 	std::map<std::string, std::string> scripts;

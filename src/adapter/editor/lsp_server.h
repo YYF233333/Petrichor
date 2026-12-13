@@ -29,9 +29,13 @@ class ProjectApi;
 }
 struct Held;
 
-// The language server in the editor (architecture §2.4): JSON-RPC with
-// Content-Length headers over TCP on 127.0.0.1, at the port the system gives,
-// which .godot/petrichor/lsp.json names with the editor's process id and the
+// The language server in the editor: JSON-RPC with Content-Length headers
+// over TCP on 127.0.0.1, at the port the system gives, so that each open
+// project's editor has one, and none takes 6005 or 6008, where godot-tools
+// looks for GDScript's server. That one listens on a set port, which a second
+// editor fails to take
+// (modules/gdscript/language_server/gdscript_language_server.cpp:92-97).
+// .godot/petrichor/lsp.json names the port with the editor's process id and the
 // build (architecture §6.5). It
 // serves each connection as a session of its own, on the main thread, polled
 // each frame, and shares the workspace and the analysis with the editor.
@@ -158,7 +162,7 @@ private:
 
 public:
 	// `p_changed` is what the editor does once a change has settled: it checks
-	// what it shows again (architecture §2.4). `p_written` is what it does once
+	// what it shows again. `p_written` is what it does once
 	// a refactoring wrote files: it reloads what it has loaded of them. `p_run`
 	// runs pet's commands (architecture §6.5).
 	LspServer(godot::Ref<godot::EditorDebuggerPlugin> p_debugger, std::function<void()> p_changed, std::function<void(const std::set<std::string> &)> p_written, Run p_run);
@@ -168,8 +172,9 @@ public:
 	// again without waiting.
 	void settled() { settle = true; }
 	// The editor saved a scene, and is to save the resources it edited, which
-	// it does not report, until it saves the external data of its plugins
-	// (architecture §2.4): what changes in between is its own writing.
+	// it does not report, until it saves the external data of its plugins: what
+	// changes in between is its own writing, not read back, which would replace
+	// subresources that the history and the inspector still hold.
 	void scene_saving() { saving = walk_project(root); }
 	void resources_saved();
 	// Whether the file, which Godot holds unsaved changes of, changed on disk

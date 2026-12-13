@@ -20,7 +20,7 @@
 namespace petrichor {
 
 // The project's scripts as the editor and the headless build check them,
-// each checked again only when what it read changes (architecture §2.4). It
+// each checked again only when what it read changes. It
 // reads workspace(), the build and the export SceneIndex, and an LSP session
 // what it sees (compiler::Analysis::View).
 compiler::Analysis &analysis();
@@ -47,13 +47,13 @@ struct ProjectReport {
 };
 
 // Compiles every .pet file of the project as it is on disk, and checks every
-// scene and resource file (§6.4). `p_write` writes the bytecode cache
-// (architecture §2.4). For the commands (spec §13.1, §7.5), `p_command`
-// counts every error and gives the warnings and hints too.
+// scene and resource file (§6.4). `p_write` writes the bytecode cache. For the
+// commands (spec §13.1, §7.5), `p_command` counts every error and gives the
+// warnings and hints too.
 ProjectReport build_project(bool p_write, bool p_command);
 
 // Writes the bytecode of the script at the path as its file compiles against
-// the project's files, as the build compiles it (architecture §2.4), so that
+// the project's files, as the build compiles it, so that
 // a game reads what the files on disk give. Called outside any pass; whether
 // it compiled.
 bool write_bytecode(const godot::String &p_path);
@@ -112,8 +112,8 @@ int completion_location(const compiler::CompletionItem &p_item);
 // in this script only.
 std::vector<compiler::Diagnostic> fixable(std::vector<compiler::Diagnostic> p_errors, const std::string &p_path);
 // The quick fixes that the script editor and the LSP server list for
-// `p_errors`, those of `p_fixable` on the lines asked for (architecture
-// §2.4): first the fixes of the errors that meet the range from `p_from` to
+// `p_errors`, those of `p_fixable` on the lines asked for: first the
+// fixes of the errors that meet the range from `p_from` to
 // `p_to`, then of the others by position, each once. Apart, each automatic
 // kind among them where the script's own check has more than one fix of it
 // that changes only this script, as fixing all takes them (§2.1).
@@ -127,7 +127,7 @@ QuickFixes quick_fixes(std::vector<const compiler::Diagnostic *> p_errors, uint3
 using FileEdits = std::map<std::string, std::vector<compiler::CheckedEdit>>;
 
 // A quick fix listed from the check of the script at `p_path` that `p_stamp`
-// stamps, found again (architecture §2.4): the fix titled `p_title` of the
+// stamps, found again: the fix titled `p_title` of the
 // error with the range, the message and the file of `p_error`, or without
 // `p_error`, fixing all of `p_kind`. It is found in that check while the
 // files its fixes edit are unchanged since. Otherwise it is found in a check

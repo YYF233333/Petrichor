@@ -35,6 +35,9 @@ godot::String header_icon_path(const PetHeader &p_header, const godot::String &p
 
 enum class ImageUse : uint8_t {
 	Current,
+	// The last image compiled, also while the script has errors, as GDScript
+	// keeps its exports' defaults and signals (modules/gdscript/gdscript.cpp:548-550,
+	// 575-578): else saving a scene writes null for exports and drops connections.
 	Declarations,
 	ForCall,
 };

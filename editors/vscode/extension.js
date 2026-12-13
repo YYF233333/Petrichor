@@ -9,7 +9,7 @@ const { CloseAction, ErrorAction, LanguageClient, State } = require('vscode-lang
 // In ms, between attempts to connect while no Godot editor serves the project.
 const RETRY = 3000;
 
-// As the server compares paths (architecture §2.4).
+// As the server compares paths (architecture §6.5).
 const FOLDS_CASE = process.platform === 'win32' || process.platform === 'darwin';
 
 const projects = new Map(); // By key(real(root)).
@@ -83,7 +83,7 @@ class Project {
 		this.status.name = 'Petrichor';
 		this.status.command = { title: 'Petrichor', command: 'petrichor.status', arguments: [key(root)] };
 		// The server hears of scene and resource files the client saved, and of
-		// files changed outside, only from these events (architecture §2.4).
+		// files changed outside, only from these events.
 		this.files = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '**/*.{pet,gd,tscn,scn,tres,res,godot}'));
 		// A Godot editor that starts writes it.
 		this.started = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, '.godot/petrichor/lsp.json'), false, false, true);
@@ -126,7 +126,7 @@ class Project {
 			middleware: {
 				// The server places the edits of a file the client does not sync
 				// by its text on disk, which VS Code applies to the text it has
-				// open (architecture §2.4).
+				// open.
 				async provideRenameEdits(document, position, newName, token, next) {
 					const edit = await next(document, position, newName, token);
 					const edited = new Set((edit?.entries() ?? []).map(([uri]) => key(real(uri.fsPath))));

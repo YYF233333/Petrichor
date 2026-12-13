@@ -397,7 +397,7 @@ func _check_new_script() -> void:
 	node.free()
 
 	# Under res://, saving also writes the bytecode that the game reads and
-	# reloads (architecture §2.4).
+	# reloads.
 	var saved := "res://editor_check_saved.pet"
 	var bytecode := "res://.godot/petrichor/editor_check_saved.petc"
 	DirAccess.remove_absolute(bytecode)
@@ -674,7 +674,7 @@ func _write_after(path: String, text: String, after: int) -> void:
 
 # Spec §7.5, §13.2: an error in how a scene uses a script is marked on the node
 # that has it, in the scene dock, and goes once the scene is fixed, before it
-# is saved (architecture §2.4).
+# is saved.
 func _check_scene_marks() -> void:
 	var scene_path := "res://editor_marks.tscn"
 	var script_path := "res://editor_marks.pet"
@@ -1558,7 +1558,7 @@ func _check_rename_transaction() -> void:
 	_scanned()
 
 
-# Spec §13.2 in the editor (architecture §2.4). Alt+Enter lists the fixes of
+# Spec §13.2 in the editor. Alt+Enter lists the fixes of
 # the caret's line. A fix in the script is one step of its undo, and so is
 # fixing all of a kind, which leaves the other kinds. A fix that changes
 # another script, closed, writes it, found again where it is now, and keeps
@@ -1614,7 +1614,7 @@ func _check_quick_fixes() -> void:
 
 # Architecture §2.1: every check in the editor reads the unsaved texts of the
 # open scripts. The script editor shows a scene's error in a script at its
-# line there, with its fix (architecture §2.4). A call to a function added
+# line there, with its fix. A call to a function added
 # to another open script has no error and no fix.
 func _check_unsaved_texts() -> void:
 	var dir := "res://editor_unsaved"
@@ -1674,8 +1674,8 @@ func _shown_errors() -> String:
 
 
 # Spec §13.2: an entry of the References panel in a file changed since the
-# search is found again, and choosing it goes to where it is now
-# (architecture §2.4). Selecting it is what a click does
+# search is found again, and choosing it goes to where it is now.
+# Selecting it is what a click does
 # (scene/gui/tree.cpp:3006-3074; ed1daf0).
 func _check_stale_reference() -> void:
 	var dir := "res://editor_stale"
@@ -1741,7 +1741,7 @@ func _check_other_scripts_keys() -> void:
 		_check(not get_viewport().is_input_handled(), "F2 in a GDScript tab is left to the script editor")
 
 
-# Architecture §2.4: a tab shown again checks its script again when the
+# A tab shown again checks its script again when the
 # project changed while it was hidden, here by a scene edit on the 2D screen.
 func _check_shown_again() -> void:
 	var script_path := "res://editor_shown.pet"

@@ -10,7 +10,7 @@
 using namespace petrichor;
 using namespace petrichor::compiler;
 
-// Architecture §2.1, §3: real code, which the compiler tests can parse but not
+// Architecture §2.1: real code, which the compiler tests can parse but not
 // check without the engine's API, beyond what its mutants are compiled for.
 // Run from the repository's root.
 TEST_CASE("the scripts of the engine tests keep the conventions of the syntax tree, also cut line by line") {

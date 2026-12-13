@@ -396,7 +396,7 @@ TEST_CASE("a result is not read again until the workspace's revision changes") {
 	CHECK(compile_all(checked.analysis, paths)[0]->ok());
 }
 
-// An LSP session on the disk view between requests on the human's (architecture §2.4).
+// An LSP session on the disk view between requests on the human's (architecture §6.5).
 TEST_CASE("results are kept per view, so that alternating views do not check again") {
 	FakeProject project;
 	project.add_script("res://base.pet", BASE, "Base");

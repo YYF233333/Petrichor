@@ -95,7 +95,7 @@ void apply_edits(CodeEdit *p_code_edit, const std::string &p_source, const std::
 
 // Whether the tab of the script at `p_path` has the text that edits were
 // computed on; not when the LSP client has it open with another (architecture
-// §2.4), which it tells.
+// §6.5), which it tells.
 bool tab_has(const CodeEdit *p_code_edit, const std::string &p_path, const std::string &p_text) {
 	if (to_utf8(p_code_edit->get_text()) == without_cr(p_text)) {
 		return true;
@@ -238,7 +238,8 @@ void PetEditorPlugin::_enter_tree() {
 	// scene changed (editor/editor_node.cpp:8406-8409,
 	// editor/editor_undo_redo_manager.cpp:298, 327, 380). Once they pause for
 	// as long as the script editor waits before it checks a script
-	// (editor/gui/code_editor.cpp:1014, 1166, 1696-1699; ed1daf0).
+	// (editor/gui/code_editor.cpp:1014, 1166, 1696-1699; ed1daf0), as a check
+	// takes the scripts the scene places, far longer than a frame.
 	marks = memnew(Timer);
 	marks->set_one_shot(true);
 	marks->set_wait_time(EditorInterface::get_singleton()->get_editor_settings()->get_setting("text_editor/completion/idle_parse_delay"));
@@ -305,8 +306,9 @@ void PetEditorPlugin::scenes_paused() {
 }
 
 // Once for each revision of the workspace: the nodes ask for their errors
-// again, and the tab shown checks its script again (architecture §2.4), on
-// the next frame. A check lists the signals of the node the node dock shows
+// again, and the tab shown checks its script again, on the next frame. Only
+// what shows checks at once; a hidden tab checks when it shows. A check lists
+// the signals of the node the node dock shows
 // (editor/plugins/script_text_editor.cpp:526-575,
 // editor/plugins/script_editor_plugin.cpp:3938-3940, editor/node_dock.cpp:86-88,
 // editor/connections_dialog.cpp:1412-1431; 4.4.1-stable), and Godot frees
@@ -769,7 +771,7 @@ void PetEditorPlugin::show_references(Object *p_code_edit) {
 }
 
 // Not where renaming is refused whatever the new name, as the language
-// server's prepareRename refuses it (architecture §2.4).
+// server's prepareRename refuses it.
 void PetEditorPlugin::ask_name(Object *p_code_edit) {
 	const std::optional<std::pair<String, uint32_t>> at = at_caret(p_code_edit);
 	if (!at) {
@@ -1186,7 +1188,7 @@ void PetEditorPlugin::saved_written(const std::set<std::string> &p_files) {
 }
 
 // After files of the project changed, written by a refactoring or by the LSP
-// client, or a script's tab (architecture §2.3, §2.4). The loaded scripts
+// client, or a script's tab (architecture §2.3). The loaded scripts
 // among them take the workspace's texts, as a tab's script takes its checked
 // text, and reload in one pass, so that each compiles once against the
 // others' new texts. One written that the client has open takes its file's
@@ -1323,6 +1325,9 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 	}
 	const PackedStringArray unsaved = editor_compat::unsaved_scenes();
 	const bool idle = reloading.empty();
+	// A scene showing a file that cannot be read stays as it is: reloading
+	// removes the scene before it loads it, so a failed load would close it
+	// (editor/editor_node.cpp:7336-7339).
 	const std::vector<std::string> kept = unread.empty() ? std::vector<std::string>() : open_scenes_showing(unread);
 	for (const std::string &scene : read.empty() ? std::vector<std::string>() : open_scenes_showing(read)) {
 		if (!scene_saves.keep_open(scene, unsaved, get_undo_redo()) && std::find(kept.begin(), kept.end(), scene) == kept.end()) {
@@ -1450,7 +1455,7 @@ String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, co
 }
 
 // The tab of a script of this language gets a gutter for the bulb of quick
-// fixes, right of the fold gutter (architecture §2.4). A tab opened is in
+// fixes, right of the fold gutter. A tab opened is in
 // step with its file, which the workspace notes before the tab can change: the
 // signal comes as it opens (editor/script/script_editor_plugin.cpp:2305,
 // 399-410; ed1daf0).
@@ -1622,7 +1627,7 @@ void PetEditorPlugin::list_fixes_at(CodeEdit *p_code_edit, const Vector2 &p_posi
 
 // The fix chosen is found again (fix_again()). A change of the tab's script
 // alone is one step to undo there. One of others is one step of the editor's
-// history, undone by its inverse edits, checked as it is (architecture §2.4).
+// history, undone by its inverse edits, checked as it is.
 void PetEditorPlugin::apply_listed(int p_id) {
 	CodeEdit *code_edit = fixing_code_edit();
 	if (!code_edit) {

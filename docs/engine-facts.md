@@ -257,18 +257,22 @@
 | GDScript 实例的方法沿基类链查找，不看基类是否带 `@tool`；`new()` 也不看，在编辑器中照样创建真实例 | `modules/gdscript/gdscript.cpp:202-254, 1965-1979` | §12.6 |
 | 非 tool 脚本继承 tool 脚本时，GDScript 给出 `MISSING_TOOL` 警告 | `modules/gdscript/gdscript_analyzer.cpp:459-461, 493-495, 523-525` | §12.6 |
 | 占位实例读写导出属性的值并读出常量，调用它的方法报错 | `core/object/script_language.cpp:597-646, 710-720` | §12.6 |
+| GDScript 脚本的解析或分析失败时，导出属性的默认值和信号表保留上次成功时的内容：只在成功时清空重建 | `modules/gdscript/gdscript.cpp:528, 548-550, 575-578` | §12.6 |
 | 编辑器中带 `@tool` 的 autoload 加入编辑器的场景树；不带的单例 autoload 以占位实例注册为全局名，不入树 | `editor/settings/editor_autoload_settings.cpp:378-404` | §12.6 |
 | 未给 `-d` 或 `--remote-debug` 的进程不创建调试器，平常启动的编辑器即如此 | `main/main.cpp:1068, 1864-1866, 1896`；`core/debugger/engine_debugger.cpp:128-130` | §12.6 |
 | 编辑器构建定义 `DEBUG_ENABLED` | `SConstruct:550, 566-569` | §8.3、§12.6 |
 | 编辑器在约 19.6 万条错误后崩溃：提示框为每条错误延后一次调用，消息队列满后其统计销毁消息却不释放所占页面，下一次清空队列时崩溃 | `editor/gui/editor_toaster.cpp:154-157`；`core/object/message_queue.cpp:347-440` | §12.6 |
 | GDScript 保存 tool 脚本后以保留状态的方式重载它 | `modules/gdscript/gdscript_resource_format.cpp:173-174` | §12.6 |
 | `EditorInterface.reload_scene_from_path` 从磁盘重新加载场景，丢掉未保存的改动，并清空该场景的撤销历史 | `editor/editor_interface.cpp:727-733`；`editor/editor_node.cpp:7317-7344` | §12.6 |
+| 编辑器重载场景时先移除它再从文件加载，加载失败就不再打开，场景因此被关掉 | `editor/editor_node.cpp:7336-7340` | §12.6 |
 | 子场景文件改动后，编辑器在内部替换各场景中的实例并保留改动，同样清空撤销历史 | `editor/editor_node.cpp:7450-7507` | §12.6 |
 | GDScript 只在开启了脚本运行或脚本带 `@tool` 时运行静态初始化；否则静态变量只有内置类型取默认值，其余为 null | `modules/gdscript/gdscript.cpp:685-688, 853, 889-894` | §12.6 |
 | GDScript 保留状态的重载先重跑静态初始化，再按名字恢复旧的静态变量 | `modules/gdscript/gdscript.cpp:714-742, 803-808, 889-899` | §12.6 |
 | `@export_tool_button` 只能用于 tool 脚本，它的属性只供编辑器显示，不存储 | `modules/gdscript/gdscript_parser.cpp:5064-5067, 5097-5099` | §12.6 |
 | 检查器按下工具按钮时不带实参调用属性的值。多选时按方法名为各节点重建 `Callable`，值为自定义 `Callable` 时按钮不可用。4.4 和 4.5 多选时不禁用，读多选对象上的值，即第一个选中节点的值 | `editor/inspector/tool_button_editor_plugin.cpp:37-66, 85-92`；`editor/multi_node_edit.cpp:94-118`（`4.4.1-stable`） | §12.6 |
 | GDScript 的 LSP 是编辑器插件 | `modules/gdscript/language_server/gdscript_language_server.h:35`；`modules/gdscript/register_types.cpp:170` | §13.1 |
+| GDScript 的语言服务器监听编辑器设置或命令行给定的端口，监听失败时只在输出面板打印一条消息 | `modules/gdscript/language_server/gdscript_language_server.cpp:92-100` | §13.1 |
+| 编辑器在 Windows 上把扩展库复制为同目录下名字前加 `~` 的副本再加载，复制前删除残留的副本，复制失败就不加载。副本被另一个编辑器进程加载着时删不掉也写不进，所以同一项目的第二个编辑器进程加载不了扩展 | `core/extension/gdextension_library_loader.cpp:199-204`；`platform/windows/os_windows.cpp:486-502` | §13.1 |
 | 编辑器默认用制表符缩进。在开括号后换行时多缩进一层；闭括号紧随光标时移到下一行，回到原来的缩进 | `editor/settings/editor_settings.cpp:859`；`scene/gui/code_edit.cpp:1414-1450, 4263-4266` | §13.2 |
 | 编辑器注释选中的多行时，把 `#` 插在其中非空行最小的缩进处，短于它的行插在行尾。只注释一行时插在缩进之后，全是空行时插在行首 | `editor/gui/code_editor.cpp:1359-1392`；`scene/gui/text_edit.cpp:4817-4825` | §13.2 |
 | GDScript 导出时至多把源码转为词法单元，加载时才解析和编译 | `modules/gdscript/register_types.cpp:100-117`；`modules/gdscript/gdscript_cache.cpp:369-375, 388` | §1.3、§4.5 |

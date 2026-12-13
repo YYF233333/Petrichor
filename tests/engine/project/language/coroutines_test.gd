@@ -1,6 +1,9 @@
 extends Node
 
-# Coroutines (spec §9), run by language_test.gd with its log of errors.
+# Coroutines (spec §9), run by language_test.gd with its log of errors. Their
+# edges: an owner or a signal's sender freed during an await; a signal sent at
+# once, before the frame suspends, and one suspension resumed twice; GDScript
+# calling code of this language that then awaits a signal from elsewhere.
 
 const ErrorLog = preload("res://error_log.gd")
 var failures := 0

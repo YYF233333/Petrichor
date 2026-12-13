@@ -108,7 +108,7 @@ static void turn_off_optimizations() {
 #ifdef DEBUG_ENABLED
 // PETRICHOR_RELOAD_EVERY=<n>: in a game, every n-th function of this language
 // entered first has its file reload, from the same text and bytecode, for the
-// tests that compare what programs print with and without (architecture §3).
+// tests that compare what programs print with and without.
 // The count printed at exit tells them that it did.
 static uint64_t reload_every = 0;
 static std::atomic<uint64_t> reloads{ 0 };

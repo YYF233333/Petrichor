@@ -567,7 +567,8 @@ void PetLanguage::_reload_all_scripts() {
 // (editor/editor_node.cpp:1291-1323, core/object/script_language.cpp:200-207;
 // ed1daf0). It first takes the workspace's text: the file's, unless a tab or
 // the LSP client holds unsaved text. GDScript reads its file
-// (modules/gdscript/gdscript.cpp:2556-2559).
+// (modules/gdscript/gdscript.cpp:2556-2559). Else a script without a tab keeps
+// its old declarations, and the scenes read again lose the exports it adds.
 static void reload_script(const Ref<PetScript> &p_script) {
 #ifdef TOOLS_ENABLED
 	if (Engine::get_singleton()->is_editor_hint() && p_script->get_path().begins_with("res://")) {

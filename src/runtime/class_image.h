@@ -73,6 +73,9 @@ struct ClassHandle {
 
 struct FileImage : std::enable_shared_from_this<FileImage> {
 	std::vector<std::shared_ptr<const FileImage>> imports;
+	// Set only in the editor (share_values()). A lambda without self, a static
+	// or a struct method value has no instance to retire, so the image that
+	// made it decides.
 	std::shared_ptr<std::atomic<bool>> retired = std::make_shared<std::atomic<bool>>(false);
 	std::unique_ptr<ClassImage[]> classes;
 	uint32_t class_count = 0;
