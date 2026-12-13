@@ -91,8 +91,6 @@ public:
 	// The path the bytecode names the class by: the resource path, or an inner
 	// class's own.
 	godot::String get_script_path() const;
-	// The class as messages name it (class_label()), also while it has errors.
-	godot::String get_class_label() const;
 	// The script of an inner class by its name; null when there is none.
 	godot::Ref<PetScript> get_inner_script(const godot::StringName &p_name) const;
 	ClassHandle snapshot(ImageUse p_use) const;

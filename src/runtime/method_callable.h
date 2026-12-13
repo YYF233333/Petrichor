@@ -120,7 +120,8 @@ godot::Variant held_script(const ClassImage &p_image);
 
 // The class of a function value of this language made before a save in the
 // editor changed more than the class's function bodies, whose call is a
-// program error (spec §12.6): its path; empty for another Callable.
+// program error (spec §12.6): the path of the class's file, which changed;
+// empty for another Callable.
 godot::String made_before_save(const godot::Callable &p_function);
 
 // A static function as a value (spec §3.11): of a class of this language,

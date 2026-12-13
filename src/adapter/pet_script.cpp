@@ -287,7 +287,7 @@ void PetScript::_bind_methods() {
 Variant PetScript::_new(const Variant **p_args, GDExtensionInt p_argcount, GDExtensionCallError &r_error) {
 	r_error.error = GDEXTENSION_CALL_OK;
 	const ClassHandle current = snapshot(ImageUse::ForCall);
-	ERR_FAIL_COND_V_MSG(!current, Variant(), get_class_label() + " cannot be constructed: it has errors.");
+	ERR_FAIL_COND_V_MSG(!current, Variant(), get_script_path() + " cannot be constructed: it has errors.");
 	if (!constructible(*current)) {
 		r_error.error = GDEXTENSION_CALL_ERROR_INVALID_METHOD;
 		ERR_FAIL_V_MSG(Variant(), class_label(*current) + " cannot be constructed here: its _init() is not pub.");
@@ -297,11 +297,6 @@ Variant PetScript::_new(const Variant **p_args, GDExtensionInt p_argcount, GDExt
 
 String PetScript::get_script_path() const {
 	return inner_path.is_empty() ? get_path() : inner_path;
-}
-
-String PetScript::get_class_label() const {
-	const ClassHandle declared = snapshot(ImageUse::Declarations);
-	return declared ? class_label(*declared) : to_godot(bytecode::class_display_name(to_utf8(header.class_name), to_utf8(get_script_path())));
 }
 
 Ref<PetScript> PetScript::get_inner_script(const StringName &p_name) const {
@@ -781,7 +776,7 @@ StringName PetScript::_get_instance_base_type() const {
 
 void *PetScript::_instance_create(Object *p_for_object) const {
 	const ClassHandle current = snapshot(ImageUse::ForCall);
-	ERR_FAIL_COND_V_MSG(!current, nullptr, get_class_label() + " has errors and cannot be instantiated.");
+	ERR_FAIL_COND_V_MSG(!current, nullptr, get_script_path() + " has errors and cannot be instantiated.");
 	ERR_FAIL_COND_V_MSG(current->module.declarations_only, nullptr, class_label(*current) + " was only described for the editor; it runs once the project is built.");
 	if (!ClassDBSingleton::get_singleton()->is_parent_class(p_for_object->get_class(), current->base_class)) {
 		ERR_PRINT(vformat("%s extends %s and cannot be attached to %s.", class_label(*current), current->base_class, p_for_object->get_class()));

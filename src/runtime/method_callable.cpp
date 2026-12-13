@@ -246,15 +246,15 @@ String made_before_save(const Callable &p_function) {
 	const std::type_info &kind = typeid(*custom);
 	if (kind == typeid(LambdaCallable)) {
 		const ClassImage &made = *static_cast<const LambdaCallable *>(custom)->get_image();
-		return made.file->retired->load(std::memory_order_relaxed) ? String(made.path) : String();
+		return made.file->retired->load(std::memory_order_relaxed) ? String(made.source) : String();
 	}
 	if (kind == typeid(StaticCallable)) {
 		const StaticCallable &value = *static_cast<const StaticCallable *>(custom);
-		return value.is_valid() ? String() : value.get_owner();
+		return value.is_valid() ? String() : value.get_owner().get_slice("::", 0);
 	}
 	if (kind == typeid(StructMethodCallable)) {
 		const StructMethodCallable &value = *static_cast<const StructMethodCallable *>(custom);
-		return value.is_valid() ? String() : String(value.get_image()->path);
+		return value.is_valid() ? String() : String(value.get_image()->source);
 	}
 	return String();
 }
