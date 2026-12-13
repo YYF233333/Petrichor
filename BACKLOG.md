@@ -109,7 +109,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - Before the bytecode format gets its version, with Mod, settle these decisions of the format:
   - the await instructions do not carry the type of their result;
   - `Task[T]` holds T as a key string in the type table and as a type index in instructions. Function type names, `base_signature` and `interface_signatures` are strings too, where new type information takes a type index (`src/bytecode/module.h`);
-  - `SOME`, and `BOX` before a write into a container, are chosen by type at compile time, where other operations on values act by the types of their operands (`src/bytecode/opcodes.h`);
+  - `SOME`, and `BOX` before a write into a container, are emitted or not by type at compile time, where each other operation on values has a form that acts by a type operand (`src/bytecode/opcodes.h`, `src/compiler/lower.cpp`);
   - opcodes are numbered by their position in the X macro, so inserting one renumbers the rest;
   - `Function::params` repeats a prefix of `slots`, and `CALL_AWAIT_BUILTIN` is recognized by its method name.
 
