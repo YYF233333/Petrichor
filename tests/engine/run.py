@@ -1341,8 +1341,9 @@ class LspClient:
     def open(self, uri, text, version=1):
         self.notify("textDocument/didOpen", {"textDocument": {"uri": uri, "languageId": "petrichor", "version": version, "text": text}})
 
-    def initialize(self, annotations=True, view=None):
-        document = {"completion": {"completionItem": {"snippetSupport": True}}, "codeAction": {"disabledSupport": True, "resolveSupport": {"properties": ["edit"]}}, "rename": {"honorsChangeAnnotations": annotations}}
+    def initialize(self, annotations=True, view=None, resolves=True):
+        actions = {"disabledSupport": True, **({"resolveSupport": {"properties": ["edit"]}} if resolves else {})}
+        document = {"completion": {"completionItem": {"snippetSupport": True}}, "codeAction": actions, "rename": {"honorsChangeAnnotations": annotations}}
         workspace = {"applyEdit": True, "workspaceEdit": {"changeAnnotationSupport": {}}}
         options = {} if view is None else {"initializationOptions": {"view": view}}
         return self.request("initialize", {"capabilities": {"workspace": workspace, "textDocument": document}, **options})
@@ -1932,6 +1933,7 @@ def check_lsp(project, info, editor):
 
     # While user.pet has an unsaved change in Godot, which a quick fix and a rename are refused for.
     check_queries(first, project, uri)
+    check_listed_edit(project, uri, server["port"])
     check_rename(first, project, uri)
 
     # Architecture §2.3: a refactoring in Godot writes the scripts it changes,
@@ -2162,6 +2164,42 @@ def check_queries(client, project, uri):
     broken = client.request("textDocument/formatting", {"textDocument": {"uri": tour}, "options": {}})
     client.notify("textDocument/didClose", {"textDocument": {"uri": tour}})
     expect("lsp: formatting edits make the editor's layout, and a syntax error fails it", formatted == text and broken and broken["error"]["code"] == -32803, f"{formatted!r}\n{broken}")
+
+
+def check_listed_edit(project, uri, port):
+    """A client that does not resolve code actions gets a fix's edit with the
+    list, for the other file's text as it is then: the check of the script
+    is kept while that file's declarations only move."""
+    client = LspClient(port)
+    client.initialize(resolves=False)
+    tour, player = uri("tour.pet"), uri("player.pet")
+    text = (project / "tour.pet").read_text(encoding="utf-8")
+    old = (project / "player.pet").read_text(encoding="utf-8")
+    new = old.replace("var armor", "# var armor := 1\nvar armor")
+    client.open(tour, text)
+    client.open(player, old)
+    at = lsp_position(text, text.index("User.new().f"))
+
+    def listed():
+        actions = client.request("textDocument/codeAction", {"textDocument": {"uri": tour}, "range": {"start": at, "end": at}, "context": {"diagnostics": []}})["result"]
+        return [edits(each.get("edit")) for each in actions if each["title"] == 'Make "armor" pub']
+
+    def edit(source, version):
+        start = source.rindex("var armor")
+        return [[("player.pet", version, [{"range": {"start": lsp_position(source, start), "end": lsp_position(source, start + len("var armor"))}, "newText": "pub var armor"}])]]
+
+    before = listed()
+    client.notify("textDocument/didChange", {"textDocument": {"uri": player, "version": 2}, "contentChanges": [{"text": new}]})
+    after = listed()
+    for each in (tour, player):
+        client.notify("textDocument/didClose", {"textDocument": {"uri": each}})
+    client.request("shutdown")
+    client.notify("exit", None)
+    expect(
+        "lsp: a fix listed with its edit changes the other file's declaration where it is, also once it moved",
+        before == edit(old, 1) and after == edit(new, 2),
+        f"See grey/GREY-0002/README.md\n{before}\n{after}",
+    )
 
 
 def check_rename(client, project, uri):

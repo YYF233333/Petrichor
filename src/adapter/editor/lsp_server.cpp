@@ -1897,6 +1897,9 @@ Variant LspServer::on_code_action(const Dictionary &p_params) {
 	const uint32_t to = compiler::utf16_offset(at->text, *end);
 	const uint32_t first = compiler::utf16_offset(at->text, { start->line, 0 });
 	const uint32_t last = compiler::utf16_offset(at->text, { end->line, UINT32_MAX });
+	compiler::CompileOptions options;
+	options.path = at->path;
+	options.project = &analysis().project_api();
 	std::shared_ptr<const compiler::CompileResult> result;
 	std::vector<compiler::Diagnostic> errors;
 	uint64_t revision = 0;
@@ -1905,6 +1908,22 @@ Variant LspServer::on_code_action(const Dictionary &p_params) {
 		result = analysis().compile(at->path, at->text);
 		errors = fixable(result->errors, at->path);
 		revision = analysis().computed(at->path);
+		// A client that takes the edits with the list applies them as they
+		// are, and a kept result has those in other files at the offsets of
+		// their texts of its time. So it is computed again once one of them
+		// changed, as for a fix chosen later (fix_again()).
+		compiler::Stamp stamp{ revision, {} };
+		for (const compiler::Diagnostic &error : errors) {
+			for (const compiler::Fix &fix : error.fixes) {
+				for (const compiler::Fix::Edit &edit : fix.edits) {
+					stamp.files.insert(edit.file);
+				}
+			}
+		}
+		if (!session->resolves_edits && workspace().changed(stamp)) {
+			result = std::make_shared<const compiler::CompileResult>(compiler::compile(at->text, ClassDBApi::get(), options));
+			errors = fixable(result->errors, at->path);
+		}
 	}
 	std::vector<const compiler::Diagnostic *> on_lines;
 	for (const compiler::Diagnostic &error : errors) {
@@ -1955,9 +1974,6 @@ Variant LspServer::on_code_action(const Dictionary &p_params) {
 		data["file"] = to_godot(error->file);
 		add(to_godot(fix->title), edits, error, fix->automatic(), data);
 	}
-	compiler::CompileOptions options;
-	options.path = at->path;
-	options.project = &analysis().project_api();
 	for (const compiler::FixKind kind : listed.all) {
 		Dictionary data;
 		data["kind"] = int64_t(kind);
