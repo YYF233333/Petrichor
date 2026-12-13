@@ -16,7 +16,7 @@ compiler::Type type_of(const godot::Dictionary &p_property, bool p_is_return);
 compiler::EngineMethod method_of(const godot::Dictionary &p_info, const std::string &p_owner);
 
 // The compiler's view of the engine in the editor, read from ClassDB, so that
-// classes of other extensions and newer engines are included (architecture §2.1).
+// classes of other extensions and newer engines are included.
 class ClassDBApi : public compiler::EngineApi {
 	// A class's own methods and properties. ClassDB lists them only as
 	// Dictionaries, which a lookup by name would build for every member of every

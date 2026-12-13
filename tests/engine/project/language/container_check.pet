@@ -66,7 +66,7 @@ pub func untyped() -> Dictionary:
 pub func typed_entry(d: Dictionary[String, int]) -> int:
 	return d.size()
 
-# Containers keep structs and T? boxed (architecture §2.2), and type
+# Containers keep structs and T? boxed, and type
 # containers one level deep (spec §3.8).
 pub struct Hit:
 	var damage: int

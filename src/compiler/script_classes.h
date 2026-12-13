@@ -67,7 +67,7 @@ struct LoadEdge {
 };
 std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_path, const ProjectApi &p_project);
 
-// What a check read (architecture §2.1): other scripts, by declaration_hash(),
+// What a check read: other scripts, by declaration_hash(),
 // and each question asked of the project, with a test of whether a later pass
 // still gets the same answer.
 struct Reads {
@@ -81,8 +81,8 @@ struct Reads {
 	void merge(const Reads &p_other);
 };
 
-// The other scripts that one compile looks at, each read once (architecture
-// §2.1), as their classes: a file's, or an inner class's, whose path is its
+// The other scripts that one compile looks at, each read once, as their
+// classes: a file's, or an inner class's, whose path is its
 // file's followed by "::" and the names down to it (spec §2.1). A class's
 // header is enough to name it as a type; its declarations are checked when a
 // member is used, so that two classes can refer to each other. One that

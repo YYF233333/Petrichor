@@ -98,7 +98,8 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	};
 	std::map<int32_t, Recorded> recorded;
 	// The steps in the editor's other histories since the first rename, which
-	// may come before a rename in its undo (architecture §2.3).
+	// may come before a rename in its undo, as it undoes the newest step of the
+	// global and the scene's history (editor/editor_undo_redo_manager.cpp:305-315, 509-538; 6b1d992).
 	uint64_t elsewhere = 0;
 	uint64_t global_version = 0;
 	// The tabs' versions after a refactoring added a step to them, and after a

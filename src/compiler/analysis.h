@@ -16,7 +16,7 @@ namespace petrichor::compiler {
 
 // The compiled scripts of a project and the checks of its scenes, each kept for
 // as long as what its check read is unchanged: its source, the declarations of
-// other scripts and the project's answers (architecture §2.1). In a pass the project is taken to stay
+// other scripts and the project's answers. In a pass the project is taken to stay
 // as it is, so each answer is checked once and each other script's
 // declarations are checked once; between passes only the results are kept,
 // since checked declarations point into the syntax trees of other files. A

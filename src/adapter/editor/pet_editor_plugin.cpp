@@ -70,7 +70,8 @@ namespace {
 // hold. Carets and the marks of lines, as breakpoints, stay with the text. A
 // removal over several lines keeps the marks of its first line only, and the
 // lines an insertion adds have none (scene/gui/text_edit.cpp:513-565,
-// 4356-4385, 9248-9337).
+// 4356-4385, 9248-9337). Every edit of this plugin to a tab's text goes
+// through here, so that each keeps the tab's history and marks.
 void apply_edits(CodeEdit *p_code_edit, const std::string &p_source, const std::vector<compiler::CheckedEdit> &p_edits) {
 	// An empty operation would join the last one to undo to those before it
 	// (scene/gui/text_edit.cpp:4722-4742).
@@ -330,7 +331,12 @@ void PetEditorPlugin::changed() {
 
 // Calls `p_call` once, on the next frame, when the calls the editor deferred
 // before have run; not once the plugin has left the editor, which may still
-// tell of changes as it closes.
+// tell of changes as it closes. What follows showing another scene tab or
+// reloading a scene waits for it: before 4.8 another switch or reload frees
+// the scene dock's items that its deferred scroll then reads, and the editor
+// crashes (editor/scene/scene_tree_editor.cpp:995-1004, 1131-1140; 4.7.2-stable).
+// Before 4.7 the scroll is deferred twice, past one call_deferred()
+// (editor/editor_node.cpp:3866-3867, 3944; 4.4.1-stable).
 void PetEditorPlugin::next_frame(const Callable &p_call) {
 	if (is_inside_tree() && !get_tree()->is_connected("process_frame", p_call)) {
 		get_tree()->connect("process_frame", p_call, CONNECT_ONE_SHOT);
@@ -381,10 +387,14 @@ void PetEditorPlugin::node_touched(Node *p_node) {
 }
 
 // The scripts follow the nodes that the action just committed renamed or
-// moved, with their descendants, in a step merged into that action
-// (architecture §2.3). A node made the root moves them all
-// (editor/docks/scene_tree_dock.cpp:1111-1135; ed1daf0). It runs after the
-// undo or the redo returns, as a refactoring does (record()).
+// moved, with their descendants, in a step merged into that action. Not an
+// undo, a redo or a @tool rename outside an action, which commit none
+// (scene/main/node.cpp:366, 1472, editor/editor_undo_redo_manager.cpp:252-297;
+// 6b1d992); deleting and cutting move no node, and pasting adds copies
+// (editor/docks/scene_tree_dock.cpp:744-804, 4746, 4813; 6b1d992). A node
+// made the root moves them all (editor/docks/scene_tree_dock.cpp:1111-1135;
+// ed1daf0). It runs after the undo or the redo returns, as a refactoring does
+// (record()).
 void PetEditorPlugin::nodes_committed() {
 	Node *root = EditorInterface::get_singleton()->get_edited_scene_root();
 	if (merging || (touched.empty() && root && root->get_instance_id() == scene_root)) {
@@ -415,6 +425,11 @@ void PetEditorPlugin::nodes_committed() {
 	EditorUndoRedoManager *undo_redo = get_undo_redo();
 	const String scene = root->get_scene_file_path();
 	merging = true;
+	// The engine merges it into the action within 800 ms of that one's creation
+	// (core/object/undo_redo.cpp:95, 114-115, 120; 6b1d992). Not one with
+	// backward_undo_ops, as for several nodes renamed at once
+	// (editor/scene/scene_tree_editor.cpp:1792, editor/scene/rename_dialog.cpp:600; 6b1d992):
+	// this stays the next step of the scene's history.
 	undo_redo->create_action(undo_redo->get_history_undo_redo(undo_redo->get_object_history_id(root))->get_current_action_name(), UndoRedo::MERGE_ALL, root);
 	undo_redo->add_do_method(this, "callv", "call_deferred", Array::make("_move_nodes", scene, moves, false));
 	undo_redo->add_undo_method(this, "callv", "call_deferred", Array::make("_move_nodes", scene, back, true));
@@ -542,11 +557,11 @@ bool write_file(const String &p_path, const std::string &p_bytes) {
 	return written;
 }
 
-// Gives each file its bytes, or removes it for none: all of them or none
-// (architecture §2.3). Nothing is written when a file there cannot be read,
-// and once one cannot be written, each written before it and itself get back
-// what they had. The one that failed, then each that is not as it was after
-// all; none when all were written.
+// Gives each file its bytes, or removes it for none: all of them or none.
+// Nothing is written when a file there cannot be read, and once one cannot be
+// written, each written before it and itself get back what they had. The one
+// that failed, then each that is not as it was after all; none when all were
+// written.
 std::vector<std::string> write_all(const std::map<std::string, std::optional<std::string>> &p_files) {
 	const auto give = [](const String &p_path, const std::optional<std::string> &p_bytes) {
 		return p_bytes ? write_file(p_path, *p_bytes) : DirAccess::remove_absolute(p_path) == OK;
@@ -696,8 +711,7 @@ FileEdits inverse(const FileEdits &p_changes) {
 // redoing tells which edit is next, by the version it restores
 // (scene/gui/text_edit.cpp:4840, 4848; ed1daf0), so the script redoes, and
 // undoes again for a refactoring's edit, which it never redoes alone. One that
-// would be refused is not made, and the histories do not move (architecture
-// §2.3).
+// would be refused is not made, and the histories do not move.
 void PetEditorPlugin::_input(const Ref<InputEvent> &p_event) {
 	const bool undo = p_event->is_action_pressed("ui_undo", true, true);
 	if (!undo && !p_event->is_action_pressed("ui_redo", true, true)) {
@@ -753,7 +767,7 @@ void PetEditorPlugin::_input(const Ref<InputEvent> &p_event) {
 }
 
 // From the declaration, found by its id as undoing a rename finds it
-// (architecture §2.3); then the reference chosen, by its order in its file.
+// (rename_declaration()); then the reference chosen, by its order in its file.
 // Not once the panel shows another search.
 void PetEditorPlugin::show_references(Object *p_code_edit) {
 	const std::optional<std::pair<String, uint32_t>> at = at_caret(p_code_edit);
@@ -815,6 +829,9 @@ void PetEditorPlugin::rename_to(const String &p_name) {
 	make_bottom_panel_item_visible(references);
 }
 
+// The editor saves only the scene it shows (editor/editor_interface.cpp:784-798;
+// 6b1d992), so each scene is shown to be saved, and the tab shown before
+// comes back by its place, as a scene without a file has no path.
 PetEditorPlugin::Saving PetEditorPlugin::saved_first(const std::set<std::string> &p_files) {
 	EditorInterface *editor = EditorInterface::get_singleton();
 	TabBar *tabs = scene_tabs();
@@ -989,7 +1006,7 @@ void PetEditorPlugin::stop_waiting() {
 }
 
 // A rename in one open script is a step of its undo; one that changes more
-// files, a step of the editor's history (architecture §2.3).
+// files, a step of the editor's history.
 void PetEditorPlugin::apply(const std::string &p_path, uint32_t p_offset, const std::string &p_name, const std::vector<compiler::RenameEdit> &p_edits, bool p_record, bool p_undo) {
 	std::map<std::string, std::vector<const compiler::RenameEdit *>> by_file;
 	for (const compiler::RenameEdit &edit : p_edits) {
@@ -1075,6 +1092,9 @@ void PetEditorPlugin::apply(const std::string &p_path, uint32_t p_offset, const 
 	record(vformat("Rename \"%s\" to \"%s\"", to_godot(old_name), to_godot(p_name)), files, Array::make("_rename_declaration", int(before.kind), to_godot(before.scope), to_godot(before.name), to_godot(p_name), candidates_before, written, false), Array::make("_rename_declaration", int(renamed.kind), to_godot(renamed.scope), to_godot(renamed.name), to_godot(old_name), candidates_after, written, true));
 }
 
+// Each open tab takes its edits as one step to undo (apply_edits()). Unless
+// they change only that one tab, every file is written too, a script with its
+// byte order mark, and one not open with its line ends.
 bool PetEditorPlugin::change_files(const FileEdits &p_changes, bool p_undo) {
 	const bool one_tab = p_changes.size() == 1 && open_code_edit(p_changes.begin()->first);
 	std::set<std::string> changed;
@@ -1187,7 +1207,7 @@ void PetEditorPlugin::saved_written(const std::set<std::string> &p_files) {
 }
 
 // After files of the project changed, written by a refactoring or by the LSP
-// client, or a script's tab (architecture §2.3). The loaded scripts
+// client, or a script's tab. The loaded scripts
 // among them take the workspace's texts, as a tab's script takes its checked
 // text, and reload in one pass, so that each compiles once against the
 // others' new texts. One written that the client has open takes its file's
@@ -1341,6 +1361,9 @@ void PetEditorPlugin::read_back(const std::set<std::string> &p_files) {
 	changed();
 }
 
+// One scene a frame (next_frame()), and before 4.7 a reload does nothing while
+// the editor's deferred switch to the scene reloaded before is pending
+// (editor/editor_interface.cpp:654-660, editor/editor_node.cpp:3835-3840, 3899, 3944; 4.4.1-stable).
 void PetEditorPlugin::reload_next() {
 	if (reloading.empty()) {
 		TabBar *tabs = scene_tabs();
@@ -1399,8 +1422,8 @@ compiler::DeclId renamed_to(compiler::DeclId p_id, const std::string &p_new) {
 // again deferred (saved_first()). It changes the files `p_files`, which the
 // step changed, or none: what it saved first may have changed what it finds.
 // One named so already is left, as a menu's undo that was refused leaves it
-// once the history moves on (architecture §2.3). Without `p_apply`, it only
-// finds why it would be refused, or "".
+// once the history moves on. Without `p_apply`, it only finds why it would be
+// refused, or "".
 String PetEditorPlugin::rename_declaration(int p_kind, const String &p_scope, const String &p_name, const String &p_new, const Array &p_candidates, const PackedStringArray &p_files, bool p_undo, bool p_apply) {
 	const compiler::DeclId id{ compiler::DeclId::Kind(p_kind), to_utf8(p_scope), to_utf8(p_name) };
 	const std::string file = compiler::script_file(id.scope);
@@ -1655,9 +1678,9 @@ void PetEditorPlugin::apply_listed(int p_id) {
 	}
 }
 
-// Against the texts the workspace has, as a rename edits them (architecture
-// §2.3). Then the tab checks its script at once, as when its text stops
-// changing (editor/gui/code_editor.cpp:1696-1699,
+// Against the texts the workspace has, as a rename edits them. Then the tab
+// checks its script at once, as when its text stops changing
+// (editor/gui/code_editor.cpp:1696-1699,
 // editor/script/script_editor_base.cpp:653; ed1daf0). Edits made already are
 // left, as a menu's undo that was refused leaves them once the history moves
 // on. Without `p_apply`, it only finds why it would be refused, or "".
@@ -1987,7 +2010,7 @@ std::pair<std::string, int> PetEditorPlugin::migrate_back(const std::vector<std:
 
 // Renames the files of `p_renamed` with their .uid files, writes their texts
 // from `p_texts` by their new paths, and rewrites the paths naming them, all
-// or none, as a refactoring writes (§2.3): not over what Godot or an LSP
+// or none, as a refactoring writes (write_all()): not over what Godot or an LSP
 // client holds unsaved, nor a file renamed that Godot's script editor has
 // open, nor when a file it reads cannot be read, nor, unless
 // `p_allow_dirty`, a file git could not give back. With

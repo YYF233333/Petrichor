@@ -1502,9 +1502,9 @@ Type Checker::call_declared(Expr &r_expr, const FuncDecl &p_callee, const ClassD
 
 // Whether a function of another file, called or taken as a value at
 // `r_expr`, has a parameter typed by its default value that that file's
-// check for others does not type, as a preload of a resource; reported
-// (architecture §2.1). The check of this file reports its own, and one
-// that reads no resources itself has no code that needs the type.
+// check for others does not type, as a preload of a resource; reported.
+// The check of this file reports its own, and one that reads no resources
+// itself has no code that needs the type.
 bool Checker::unknown_param(Expr &r_expr, const FuncDecl &p_function, bool p_elsewhere) {
 	for (const ParamDecl &param : p_function.params) {
 		if (p_elsewhere && !loading() && param.infers_type && param.type.is_error()) {
@@ -1655,7 +1655,7 @@ Type Checker::check_member_access(Expr &r_expr) {
 	if (base_type.is_optional()) {
 		fail(r_expr, "The value may be None (" + base_type.to_string() + "); check it before reading \"" + r_expr.text + "\".");
 		about(r_expr.range, { typed_by(base) });
-		// The check goes on with what it reads unwrapped (architecture §2.1).
+		// The check goes on with what it reads unwrapped.
 		Type read = Type::of(TypeKind::Error);
 		fix_owner(base, builtin::MemberName::Kind::Property, r_expr.text);
 		fix_parent(base, builtin::MemberName::Kind::Property, r_expr.text);

@@ -257,8 +257,8 @@ class Checker : public ClassRelation, private CheckContext {
 	}
 
 	// broken() for a declaration that `p_class` has or inherits, as a base in
-	// another file may have it with errors (architecture §2.1), named by the
-	// class that declares it. `p_value` names a value of an unnamed enum.
+	// another file may have it with errors, named by the class that declares
+	// it. `p_value` names a value of an unnamed enum.
 	template <typename T>
 	std::optional<std::string> broken_in(const ClassDecl &p_class, const T &p_decl, std::vector<T> ClassDecl::*p_own, const std::string &p_value = std::string()) const {
 		if (!classes.errors_in(&p_decl)) {
@@ -379,6 +379,9 @@ class Checker : public ClassRelation, private CheckContext {
 
 	CheckContext &context() { return *this; }
 
+	// A check only tried, as of a fix or a completion candidate: its errors,
+	// references, warnings and records are withdrawn as it ends, unless `keep`.
+	// With `p_unwrap`, the tree meanwhile has that value in .unwrap().
 	class Tentative {
 		Checker &checker;
 		const size_t errors;

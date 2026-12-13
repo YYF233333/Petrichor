@@ -221,11 +221,11 @@ public:
 	// A function's index with each of its interface signatures (bytecode/module.h).
 	std::vector<std::pair<int, uint32_t>> interface_signatures;
 
-	// Names of other classes linked once (architecture §2.2). A member, a
-	// static variable of another class or a method is linked to its index
-	// where it was last found by name, with the generation then: a guess that
-	// each use checks. Bytecode holds no index or layout of another script
-	// unchecked: a mod or a hot reload may change it after the compile.
+	// Names of other classes linked once. A member, a static variable of
+	// another class or a method is linked to its index where it was last found
+	// by name, with the generation then: a guess that each use checks. Bytecode
+	// holds no index or layout of another script unchecked: a mod or a hot
+	// reload may change it after the compile.
 	std::unique_ptr<std::atomic<uint64_t>[]> member_links; // By property index.
 	std::unique_ptr<std::atomic<uint64_t>[]> method_links; // By method call index.
 	struct ClassLink {
@@ -317,9 +317,9 @@ inline godot::String class_label(const ClassImage &p_image) {
 	return file_class.empty() ? p_image.path : to_godot(bytecode::class_display_name(file_class, to_utf8(p_image.path)));
 }
 
-// The generation of scripts' images (architecture §2.2): one more each time a
-// loaded script gets a new image, the engine unloads an extension or an
-// autoload is registered, after which links are looked up again.
+// The generation of scripts' images: one more each time a loaded script gets
+// a new image, the engine unloads an extension or an autoload is registered,
+// after which links are looked up again.
 uint32_t link_generation();
 void next_link_generation();
 

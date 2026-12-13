@@ -47,7 +47,7 @@ pub func shots() -> Array:
 	return [shot.damage, shot.boosted(), bolt.boosted(), bolt is Shot, shot is Bolt]
 
 
-# One member read and one call meet a subclass, then its base (architecture §2.2).
+# One member read and one call meet a subclass, then its base.
 pub func alternated() -> Array[int]:
 	var shots: Array[Shot] = [Bolt.new(), Shot.new(), Bolt.new()]
 	var totals: Array[int] = []

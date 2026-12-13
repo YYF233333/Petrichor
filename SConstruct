@@ -197,6 +197,9 @@ if not only_compiler_tests:
 # project go into copies, or every change to them would rebuild godot-cpp.
 env = godot_cpp_env.Clone()
 env.Append(CPPPATH=["src/", gen_dir + "/"])
+# C++17 comes from godot-cpp (thirdparty/godot-cpp/tools/common_compiler_flags.py:33-39),
+# as the engine's own SConstruct sets it (SConstruct:915-928; 6b1d992). C++20 waits for
+# the engine: it brings only conveniences, and a guaranteed tail call is an extension there too.
 # The three compilers are kept in step where their defaults differ. MSVC alone
 # binds a temporary to a non-const reference. GCC and Clang alone optimize by
 # the types of pointers, and the interpreter reads frame bytes through casts
@@ -207,7 +210,7 @@ else:
     env.Append(CCFLAGS=["-fno-strict-aliasing"])
 
 # The compiler's tables of built-in types and utility functions come from the
-# extension API that godot-cpp is built against (architecture §2.1).
+# extension API that godot-cpp is built against.
 sys.path.insert(0, Dir("src/compiler").abspath)
 import builtin_api_gen
 
@@ -339,7 +342,7 @@ shared_env["OBJSUFFIX"] = shared_env["OBJSUFFIX"].replace(env["suffix"], shared_
 if shared_env["SHOBJSUFFIX"] != "$OBJSUFFIX":
     shared_env["SHOBJSUFFIX"] = shared_suffix + shared_env["SHOBJSUFFIX"]
 
-# The bytecode and the compiler do not depend on Godot (architecture §2.1):
+# The bytecode and the compiler do not depend on Godot:
 # they are built without the godot-cpp include paths, once, for the library and
 # the compiler tests.
 core_env = shared_env.Clone()

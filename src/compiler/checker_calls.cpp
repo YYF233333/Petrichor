@@ -235,7 +235,7 @@ Type Checker::check_engine_call(Expr &r_expr, const EngineMethod &p_method, std:
 		r_expr.owner = p_static_class;
 	}
 	if (p_method.hash && !r_expr.is_foreign && !p_method.is_vararg) {
-		// Called through its MethodBind (architecture §2.2).
+		// Called through its MethodBind.
 		r_expr.hash = p_method.hash;
 		if (p_static_class.empty()) {
 			r_expr.owner = p_method.owner;
@@ -412,7 +412,7 @@ std::optional<Checker::NamedMember> Checker::literal_member(Expr &r_call, const 
 	}
 	const std::string &name = r_path[0];
 	// A name found only at run time is unresolved, a candidate for finding
-	// references and renaming (architecture §2.1).
+	// references and renaming.
 	const auto unresolved = [&] {
 		if (!name.empty() && name.find('/') == std::string::npos) {
 			refer_string(literal, { DeclId::Kind::Unresolved, std::string(), name }, first, name.size());

@@ -74,7 +74,9 @@ class SceneIndex : public compiler::ProjectApi {
 	// Whether a scene or resource file may hold something the checks read: a
 	// script of this language or a scene among its external resources, which
 	// the engine lists without loading it. The scenes it embeds refer to its
-	// external resources.
+	// external resources. A file without either holds nothing the checks read,
+	// as the scripts on nodes and resources and the scenes instanced or stored
+	// are all external resources.
 	bool may_hold(const std::string &p_path) const;
 	// The engine loads each dependency as it is on disk, an imported one as
 	// its import made it, and one by a uid once that resolves. So `r_files`
@@ -136,7 +138,7 @@ public:
 // (scene/gui/text_edit.cpp:9253-9254; ed1daf0), as from a file with CRLF.
 std::string without_cr(std::string p_text);
 
-// The project as the editor has it (architecture §2.1), over SceneIndex.
+// The project as the editor has it, over SceneIndex.
 // Outside a pass of the analysis, it first takes in the text of each script
 // open in the script editor that changed. A tab without unsaved changes that
 // has its file's text is what the editor last read or wrote of the file
@@ -144,7 +146,8 @@ std::string without_cr(std::string p_text);
 compiler::Workspace &workspace();
 // Takes the scenes open with unsaved changes into the workspace, packed as
 // saving packs them (editor/editor_node.cpp:2505; ed1daf0), and drops the
-// others.
+// others. It runs once scene edits pause, so what reads the scenes at once,
+// as finding references and renaming do, calls it first.
 void pack_open_scenes();
 // The open script's editor, or null.
 godot::CodeEdit *open_code_edit(const std::string &p_path);
@@ -159,7 +162,7 @@ void drop_client_script(const std::string &p_path, const void *p_session);
 bool client_unsaved(const std::string &p_path);
 // Godot wrote the file of a script that such sessions have open without
 // unsaved changes, which they read again: the workspace takes the file's text
-// until one of them changes or closes it (architecture §2.3).
+// until one of them changes or closes it.
 void client_reloads(const std::string &p_path);
 // The bytes of a file, an unsaved scene's as the text saver writes it;
 // nullopt if it cannot be read.
@@ -168,7 +171,7 @@ std::optional<std::string> file_text(const std::string &p_path);
 void file_seen(const std::string &p_path);
 // Whether the file is as the editor last wrote or read it.
 bool file_unchanged(const std::string &p_path);
-// The files not to be written over now, each with why (architecture §2.3).
+// The files not to be written over now, each with why.
 // Each writer refuses some of the kinds.
 struct Held {
 	enum Kind {

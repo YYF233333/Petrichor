@@ -12,7 +12,7 @@ namespace petrichor::bytecode {
 // index into the type table. A field of a struct in a slot is a slot of its
 // own at the struct's offset plus the field's (module.h). The list is the
 // single definition from which the compiler emits and the virtual machine
-// dispatches (architecture §2.2).
+// dispatches.
 //
 // A specializer of generics is to rewrite operands and tables only, never
 // choose or insert instructions. So byte offsets are emit's alone, the code
@@ -74,7 +74,7 @@ namespace petrichor::bytecode {
 // they live, who may write them and whether they must be initialized, so an
 // instruction finds its place where it runs and keeps no pointer to it: one
 // that may run user code works on a copy of the value, which shares a
-// container's elements, as the copy in a slot would (architecture §2.2).
+// container's elements, as the copy in a slot would.
 //
 // The effects are what an instruction may do besides writing its dst, as the
 // virtual machine implements it, in this order: u, it may run code of a

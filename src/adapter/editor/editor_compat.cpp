@@ -124,6 +124,9 @@ bool edited_resource(const std::string &p_file) {
 #endif
 }
 
+// Before 4.6 the editor does not tell which resources it edited
+// (editor/editor_interface.cpp:909; 4.6.3-stable), so a loaded one that
+// differs from its file is saved first.
 bool resource_needs_save(const std::string &p_file) {
 	return ENGINE_CAPS.tracks_resource_edits ? edited_resource(p_file) : differs_from_file(p_file);
 }
@@ -160,6 +163,11 @@ SceneSaves::Action SceneSaves::prepare(const std::string &p_scene) {
 	return Action::Save;
 }
 
+// Before 4.7 the editor tells neither which scenes are unsaved nor whether a
+// save failed (editor/editor_node.cpp:1996-2021; 4.4.1-stable): a scene that
+// may have edits is saved, failing if its file did not change, and the version
+// of its history then tells whether reloading it would lose edits
+// (keep_open(), editor/editor_undo_redo_manager.cpp:371-384; 4.4.1-stable).
 bool SceneSaves::save(const std::string &p_scene, EditorUndoRedoManager *p_undo) {
 	EditorInterface *editor = EditorInterface::get_singleton();
 	const String path = to_godot(p_scene);

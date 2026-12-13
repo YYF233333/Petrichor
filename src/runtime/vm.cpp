@@ -87,9 +87,9 @@ struct CoroutineFrame : std::enable_shared_from_this<CoroutineFrame> {
 	std::vector<std::pair<uint32_t, ValueType>> let_go_of_self;
 
 	// Takes the frame of a function that ran on the frame stack until it first
-	// suspended (architecture §2.2), moved by its bytes, which leaves nothing
-	// in the old one to destroy. The engine moves every Variant by its bytes in
-	// an Array's storage (core/variant/array.cpp:47,
+	// suspended, moved by its bytes, which leaves nothing in the old one to
+	// destroy. The engine moves every Variant by its bytes in an Array's
+	// storage (core/variant/array.cpp:47,
 	// core/templates/cowdata.h:288-289, 323-324, 490-493; ed1daf0), so the
 	// types a Variant holds, and the packed arrays and Variants of the slots,
 	// move so; an Object slot holds an ObjectID and a pointer, and a Task slot a
@@ -508,7 +508,7 @@ public:
 
 // An async function that runs on the frame stack, as a synchronous one does,
 // until it first suspends: its task is made then, and holds its lock while the
-// function runs on (architecture §2.2).
+// function runs on.
 struct Start {
 	uint32_t function;
 	Frame &frame;
@@ -1516,7 +1516,7 @@ class Execution {
 
 	// A static variable of this class, or of the class at `p_class` by the
 	// name and type of the property `p_variable`, linked by name in its
-	// current image (spec §4.8, architecture §2.2), which a read of an
+	// current image (spec §4.8), which a read of an
 	// @late one finds assigned (§6.3); null with the reason after a program
 	// error.
 	uint8_t *static_variable(uint32_t p_class, uint32_t p_variable, bool p_writes, ClassHandle &r_owner, String &r_error) {
@@ -1679,10 +1679,10 @@ class Execution {
 	}
 
 	// The slot of the member that the property `p_property` names, of the
-	// object in the slot `p_object`, linked by name (spec §10.5, architecture
-	// §2.2) in the image its members are laid out by, and assigned when
-	// `p_reads` (§6.2, §6.3); null after a program error. GET_MEMBER_OF,
-	// SET_MEMBER_OF and a place of another object's member find it so.
+	// object in the slot `p_object`, linked by name (spec §10.5) in the image
+	// its members are laid out by, and assigned when `p_reads` (§6.2, §6.3);
+	// null after a program error. GET_MEMBER_OF, SET_MEMBER_OF and a place of
+	// another object's member find it so.
 	// The members are borrowed, without a reference: the instance holds them
 	// until the object is freed or loses its script, which only code does,
 	// another thread's being a race the user answers for (spec §12.3). So a
@@ -2292,9 +2292,8 @@ class Execution {
 	}
 
 	// The function that the method call `p_call` names in `p_callee`, linked
-	// by name (architecture §2.2), with the signature the call was compiled
-	// against, also as one it overrides or an interface's (spec §4.6, §3.9);
-	// -1 when there is none.
+	// by name, with the signature the call was compiled against, also as one
+	// it overrides or an interface's (spec §4.6, §3.9); -1 when there is none.
 	int linked_function(const ClassImage &p_callee, uint32_t p_call) const {
 		const StringName &name = image.method_names[p_call];
 		const uint32_t signature = image.call_signatures[p_call];
@@ -3293,8 +3292,8 @@ public:
 	Execution &operator=(const Execution &) = delete;
 
 	// Runs an async function as a synchronous call runs, on its frame on the
-	// frame stack, until it first suspends (architecture §2.2). Its task, or
-	// None when it returned, with the result at `p_result`, if given.
+	// frame stack, until it first suspends. Its task, or None when it returned,
+	// with the result at `p_result`, if given.
 	TaskRef start_coroutine(uint32_t p_function, Frame &p_frame, uint8_t *p_result, const std::string &p_result_key) {
 		Start start{ p_function, p_frame, p_result_key };
 		const bool ok = run(p_function, p_frame.data, p_result, nullptr, &start);
@@ -4640,6 +4639,9 @@ PETRICHOR_NOINLINE bool invoke_with_args(CallRequest &p_request) {
 		}
 		return failed();
 	}
+	// The functions that compute constants do not stop in the debugger: GDScript
+	// stores a constant's value as it compiles, and runs none of its lines
+	// (modules/gdscript/gdscript_compiler.cpp:2930-2935; 6b1d992).
 	const bool debugging = Slots ? slots->caller.debugging : debugger::is_active() && index != image.module.constants_function && index != image.module.waiting_function;
 	const bool direct = Slots && (!destination || copies(returns, slots->result));
 	std::optional<ValueBuffer> buffer;

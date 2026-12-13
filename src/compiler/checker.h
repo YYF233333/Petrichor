@@ -20,7 +20,7 @@ struct FileCheck;
 }
 
 // Resolves names and types and fills the checker fields of the AST, and with
-// `r_references` records where each name is resolved (architecture §2.1).
+// `r_references` records where each name is resolved.
 // Other scripts of this language come from `r_classes`. With `r_warnings`,
 // the warnings, which @warning_ignore has not filtered yet. In
 // CheckMode::Cursor, `r_completion` takes what can be written at the cursor.

@@ -191,8 +191,8 @@ struct ResourceInfo {
 	bool operator==(const ResourceInfo &p_other) const { return type == p_other.type && script_class == p_other.script_class; }
 };
 
-// What the compiler knows about the project (architecture §2.1). The editor
-// reads it from the engine's scene states; tests describe scenes by hand.
+// What the compiler knows about the project. The editor reads it from the
+// engine's scene states; tests describe scenes by hand.
 class ProjectApi {
 public:
 	virtual ~ProjectApi() = default;
@@ -245,7 +245,7 @@ public:
 	virtual std::optional<ForeignClass> foreign_class(const std::string &p_path, bool p_members) const = 0;
 	// While the result lives, what reading the project loads stays loaded, so
 	// that what several scenes share is loaded once; a pass of the analysis
-	// holds it to its end (architecture §2.1).
+	// holds it to its end.
 	virtual std::shared_ptr<const void> hold() const { return nullptr; }
 };
 

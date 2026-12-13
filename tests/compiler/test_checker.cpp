@@ -70,7 +70,7 @@ TEST_CASE("float to int and an Array to a packed array need an explicit conversi
 	CHECK(has_error(in_function("var hp: int = 10\nhp = 2.5"), "Convert explicitly with int(x)."));
 	CHECK(errors_of(in_function("var hp: int = int(2.5)")).empty());
 	// Offered, but not fixed with the others: a float there more often means a
-	// float variable (architecture §2.1).
+	// float variable.
 	CHECK(fixed(in_function("var hp: int = 10\nhp = 2.5"), "Write int(2.5)") == in_function("var hp: int = 10\nhp = int(2.5)"));
 	CHECK(fixed_all(in_function("var hp: int = 10\nhp = 2.5"), compiler::FixKind::IntConversion) == in_function("var hp: int = 10\nhp = 2.5"));
 	// A compound assignment would truncate the result, not the right side, so

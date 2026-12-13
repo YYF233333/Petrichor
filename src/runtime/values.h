@@ -20,7 +20,7 @@
 namespace petrichor {
 
 // How values of each slot type are made, copied, destroyed and exchanged with
-// the engine (architecture §2.2).
+// the engine.
 
 // Fills the table of the engine's functions for each type; once the library is
 // initialized, before any value is made.
@@ -102,7 +102,7 @@ inline bool scalar_from_variant(bytecode::ValueType p_type, const godot::Variant
 // A packed array's slot holds a Variant of its type, which a copy of the slot
 // shares, as GDScript shares the array (spec §3.8). The engine's functions for
 // the type take the array inside it, which the engine's getter of a Variant's
-// insides gives (architecture §2.2).
+// insides gives.
 inline bool is_packed(bytecode::ValueType p_type) {
 	return p_type >= bytecode::ValueType::PackedByteArray && p_type <= bytecode::ValueType::PackedVector4Array;
 }
@@ -174,8 +174,8 @@ struct FieldImage {
 	bool keeps_none_key = false; // As bytecode::FieldDesc's.
 };
 
-// A type of a module's table as the runtime uses it (architecture §2.2): how
-// its values are made, copied, destroyed and exchanged with the engine.
+// A type of a module's table as the runtime uses it: how its values are made,
+// copied, destroyed and exchanged with the engine.
 struct TypeImage {
 	bytecode::TypeKind kind = bytecode::TypeKind::Value;
 	// How a slot holds it in the engine's layout; Void for T?, whose slot is
@@ -264,10 +264,10 @@ godot::Variant encode(const TypeImage &p_type, const uint8_t *p_slot);
 // encoded so.
 godot::Variant encode_variant(const TypeImage &p_type, size_t p_variant, const std::vector<godot::Variant> &p_fields);
 
-// Boxes (architecture §2.2): a container keeps a value of a boxed type in a
-// Callable of this library that cannot be called, compared by the value as
-// containers match keys (spec §5.2), and printed as the value. A key's box
-// hashes the value when it is made.
+// Boxes: a container keeps a value of a boxed type in a Callable of this
+// library that cannot be called, compared by the value as containers match
+// keys (spec §5.2), and printed as the value. A key's box hashes the value
+// when it is made.
 godot::Variant make_box(const TypeImage &p_type, const uint8_t *p_value, bool p_key);
 // The value in a box of exactly the type, or for Task[T]? also of Task[T]; or
 // null.
@@ -452,10 +452,10 @@ inline bool is_none(const godot::Variant &p_value) {
 	return type == godot::Variant::NIL || (type == godot::Variant::OBJECT && object_id_of(p_value) == 0);
 }
 // An object slot holds the data of a Variant with the object, its ObjectID and
-// the engine's pointer, or zeros for None (architecture §2.2). The ObjectID's
-// top bit says whether the object is RefCounted (core/object/object_id.h:45),
-// and the slot then holds a reference to it, which Variants take and drop by
-// the same bit (core/variant/variant.cpp:1074-1092).
+// the engine's pointer, or zeros for None. The ObjectID's top bit says whether
+// the object is RefCounted (core/object/object_id.h:45), and the slot then
+// holds a reference to it, which Variants take and drop by the same bit
+// (core/variant/variant.cpp:1074-1092).
 
 // A Variant with the slot's object that takes no reference, for the engine to
 // read while a call runs; it is never destroyed.

@@ -870,7 +870,7 @@ Type Checker::check_language_method(Expr &r_expr, const Type &p_base, const Type
 	}
 	if (!method) {
 		fail_receiver(r_expr, "The value may be None (" + p_base.to_string() + "); check it before calling \"" + name + "()\".");
-		// The check goes on with what it gives unwrapped (architecture §2.1).
+		// The check goes on with what it gives unwrapped.
 		Type given = Type::of(TypeKind::Error);
 		fix_owner(*r_expr.base, builtin::MemberName::Kind::Method, name);
 		fix_parent(*r_expr.base, builtin::MemberName::Kind::Method, name);
@@ -1910,7 +1910,7 @@ std::string Checker::variant_hint(const Type &p_to) {
 
 // Whether the expression is a place that can be written: a local, a
 // member, a property, or a member of a built-in value in such a place,
-// which is then written back (architecture §2.1).
+// which is then written back.
 bool Checker::check_place(const Expr &p_target) {
 	const std::string constant = constant_root(p_target);
 	if (!constant.empty()) {

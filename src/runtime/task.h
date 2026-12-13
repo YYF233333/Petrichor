@@ -27,7 +27,7 @@ struct TaskLinks {
 
 // A task of this language (spec §9), which Task values refer to. The engine
 // sees it as a CoroutineTask, made only once the task crosses into the engine,
-// so that calling a coroutine makes no engine object (architecture §2.2).
+// so that calling a coroutine makes no engine object.
 struct TaskState {
 	enum class State { Running,
 		Suspended,

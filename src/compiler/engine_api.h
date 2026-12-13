@@ -54,11 +54,10 @@ struct EngineProperty {
 	}
 };
 
-// What the compiler knows about the engine's classes (architecture §2.1). The
-// editor implements it over ClassDB; tests implement it with a few
-// hand-written classes. Built-in types and utility functions come from
-// builtin_api.h instead. Implementations must be safe to use from several
-// threads.
+// What the compiler knows about the engine's classes. The editor implements
+// it over ClassDB; tests implement it with a few hand-written classes.
+// Built-in types and utility functions come from builtin_api.h instead.
+// Implementations must be safe to use from several threads.
 class EngineApi {
 public:
 	virtual ~EngineApi() = default;

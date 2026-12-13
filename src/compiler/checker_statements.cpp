@@ -847,7 +847,7 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			}
 			const size_t reported = errors.size();
 			// GDScript converts what a compound assignment computes, not its
-			// right side.
+			// right side (modules/gdscript/gdscript_compiler.cpp:1349-1385; 6b1d992).
 			expect_assignable(*r_stmt.value, value, target_type, "assign", type_written_for(target), !compound && !variant_in_gdscript(target));
 			// A Variant says nothing of the target's type.
 			if (errors.size() > reported && value.kind != TypeKind::Variant) {

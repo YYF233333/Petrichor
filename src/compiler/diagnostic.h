@@ -14,7 +14,7 @@ enum class Severity {
 };
 
 // A change to a file that names the text it replaces, which whoever applies it
-// checks first (architecture §2.1).
+// checks first.
 struct CheckedEdit {
 	uint32_t begin = 0;
 	uint32_t end = 0;
@@ -34,8 +34,11 @@ inline std::string applied(const std::string &p_text, const std::vector<CheckedE
 }
 
 // What a quick fix (spec §13.2) does, which decides whether it is automatic:
-// it keeps what the code meant in GDScript, comes first, needs no input,
-// and fixing all applies the fixes of one such kind (architecture §2.1).
+// it is the one obvious change, keeps what the code meant in GDScript, comes
+// first, needs no input, and fixing all applies the fixes of one such kind.
+// Clang and Swift ask a fix-it on an error to be the likely one, and the
+// compiler to go on as if it were applied, as assumed() says
+// (clang/docs/InternalsManual.rst, "Fix-It Hints"; swift/docs/Diagnostics.md, "Fix-its").
 // Each with whether it is automatic and what fixing all of the kind in a
 // file is called: "Fix all '…' in file".
 #define PETRICHOR_FIX_KINDS(F) \
@@ -112,7 +115,7 @@ struct Fix {
 	bool automatic() const { return FIX_KINDS[size_t(kind)].automatic; }
 	// Whether the check goes on as if it were applied and a migration applies
 	// it: an automatic one, or int(x) and T(x) of another built-in value, as
-	// GDScript converts there (architecture §2.1).
+	// GDScript converts there.
 	bool assumed() const { return automatic() || kind == FixKind::IntConversion || kind == FixKind::Conversion; }
 };
 

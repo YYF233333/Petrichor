@@ -327,7 +327,7 @@ void Checker::fix(const std::vector<Write> &p_writes, FixKind p_kind) {
 	fix(writing(p_writes, p_kind));
 }
 
-// The automatic fix first (architecture §2.1).
+// The automatic fix first (PETRICHOR_FIX_KINDS in diagnostic.h).
 void Checker::fix(std::optional<Fix> p_fix) {
 	if (p_fix) {
 		std::vector<Fix> &fixes = errors.back().fixes;
@@ -382,7 +382,7 @@ void Checker::error_elsewhere(const TokenRange &p_range, const std::string &p_me
 
 // Reports why code here cannot use a declaration, if it cannot; whether the
 // check stops there. With the fix that makes it pub, the check goes on as if
-// it were (architecture §2.1).
+// it were.
 bool Checker::refuse(const TokenRange &p_range, const std::optional<Refusal> &p_refusal) {
 	if (p_refusal) {
 		error(p_range, *p_refusal);
@@ -632,7 +632,7 @@ bool Checker::variant_in_gdscript(const Expr &p_target) const {
 	return variable && !variable->declared_type && !variable->infers_type;
 }
 
-/* References (architecture §2.1) */
+/* References */
 
 // A name of this file, unless the compiler made it or a syntax error left
 // it empty; the entry, if one is recorded.
