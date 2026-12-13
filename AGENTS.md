@@ -59,7 +59,11 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 
 - Slow iteration is worse than more bugs. Implement with confidence and push work into real use; fix ordinary defects by impact, while crashes, memory corruption or broken type guarantees on legal scripts are always high priority. Fix small gaps in the area at hand and clean up debt in touched code; when fitting a change cleanly requires a structural adjustment first, pause and propose it rather than patching around the existing shape.
 - Prefer a design that rules out the error at its source. For repeatable checks use the existing hooks and CI (`tools/pre-commit-config.yaml`). Show what ran and where the result differed. Leave the design judgment to the reader.
-- When communicating with another agent, treat it as a peer of equal intelligence that differs only in context: supply the context it needs rather than lecturing, behavioral rules or subjective opinions, and watch for XY problems.
+- Make every piece of writing self-contained for its reader, neither assuming chat context the reader lacks nor explaining codebase facts they already have:
+  - user docs and `CHANGELOG.md` (for GDScript users who have not read the implementation): name the concrete construct, condition and observable before-and-after behavior, without internal terms or vague summaries;
+  - reports, commit `Why:` lines and internal docs (for a developer who knows the repository, not the session): state the trigger, mechanism and changed outcome rather than attribution labels like "fixed state race" or "improved cache invalidation";
+  - briefs to another agent (a peer of equal intelligence that lacks only the current chat): supply the goal, constraints and concrete referents without lecturing, behavioral rules, subjective opinions or facts readable from the tree, and watch for XY problems;
+  - `AGENTS.md`, `skills/` and persistent notes (for a fresh session): state positive rules with explicit scope and no conversational shorthand.
 - Ask the owner first, proposing the smallest option, about:
   - what cannot be changed back compatibly: run-time meaning of legal code, stored formats and user-facing promises;
   - the roadmap (`docs/architecture.md` §5 and `BACKLOG.md`);
