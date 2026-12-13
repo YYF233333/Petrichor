@@ -521,9 +521,8 @@ KNOWN = {
     # A for loop reports an element that does not fit after the first at its
     # body's last line, which the loop goes back from.
     "a for loop's misfit after the first is reported at its body's last line": lambda c, position, line: c.line == c.marks[f"for {position}"] and line == c.line + 3,
-    # Whether an entry check (a parameter, set() of a member) looks at each
-    # element for an enum's value and None in a type that is not T?, or
-    # leaves them to the read (BACKLOG.md, Open questions).
+    # Spec §10.1 requires the error at the call or set(), even if no one
+    # reads the element (BACKLOG.md, Runtime).
     "an entry check leaves an enum's value and None in a container to the read": lambda c, position, line: c.group[2] in ("27", "none", "resize") and c.line in (c.marks[f"entry {position}"], c.marks[f"member {position}"]) and
     line in [c.marks[k] for k in c.marks if k.endswith(position) or k == f"method {position} back"] + [c.marks[f"for {position}"] + 3],
 }
