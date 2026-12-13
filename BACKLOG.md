@@ -14,7 +14,7 @@ Refactorings that remove code, taken in this order. Each minor release takes one
 
 ## Next release
 
-0.5, at the end of the week Godot 4.8 comes out (architecture §5, step 12), in order:
+0.5, released once it passes the gate of architecture §5, step 12, in order:
 
 - Follow Godot 4.8's release at once, as the 0.1 release notes promise. The engine facts and `docs/architecture.md` cite 4.8-stable (`6b1d992`) since 12-11; nothing under `core/` changed after rc3, so `runs_code()` (`src/bytecode/module.cpp`) stands. Left:
   - CI moves from rc3 (`3977c58c`) to 4.8-stable, whose binaries and templates godot-builds has had since 12-11.
