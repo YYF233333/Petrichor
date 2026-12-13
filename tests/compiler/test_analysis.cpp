@@ -7,7 +7,7 @@ using namespace petrichor;
 using namespace petrichor::tests;
 
 // The analysis checks a script again only when its source, the declarations of
-// the scripts it uses or the project's answers change (architecture §2.1).
+// the scripts it uses or the project's answers change.
 
 namespace {
 
@@ -44,7 +44,7 @@ std::vector<Result> compile_all(compiler::Analysis &r_analysis, const std::vecto
 }
 
 // The same after the files changed on disk, which the editor learns from its
-// events (architecture §2.1); then a result it kept is as one checked from
+// events; then a result it kept is as one checked from
 // the start.
 std::vector<Result> compile_all(Checked &r_checked, const std::vector<std::string> &p_paths) {
 	r_checked.workspace.disk_changed();
@@ -324,7 +324,7 @@ TEST_CASE("a script is checked again when a file it preloads adds a preload of i
 	CHECK(contains(messages(*compile_all(checked, { "res://a.pet" })[0]), "This preload loads this script again (res://b.pet -> res://a.pet)"));
 }
 
-// The editor's buffers over the files (architecture §2.1). Versions go into
+// The workspace lays the editor's buffers over the files. Versions go into
 // the stamps of results used later, so one given twice would let a result of
 // another text through.
 TEST_CASE("the workspace's revision goes up only when what it gives changes; a version is never given twice") {

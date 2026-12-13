@@ -7,8 +7,8 @@
 
 namespace petrichor::tests {
 
-// Checks the conventions of architecture §2.1 on a source: its token stream is
-// lossless, and each node's range lies in its parent's after the siblings
+// Checks the syntax conventions on a source: its token stream is lossless,
+// and each node's range lies in its parent's after the siblings
 // before it, with each name token spelling the name, syntax errors or not.
 void check_syntax_conventions(const std::string &p_source);
 
@@ -25,7 +25,7 @@ void check_formatting(const std::string &p_source);
 
 // For a source that compiles: each reference in it spells the name of what it
 // refers to, and every name the checker resolved and every declaration has
-// one (architecture §2.1, §3).
+// one (architecture §3).
 void check_references(const std::string &p_source, const compiler::EngineApi &p_engine, const compiler::CompileOptions &p_options);
 
 } // namespace petrichor::tests

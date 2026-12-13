@@ -6,7 +6,7 @@ using namespace petrichor::tests;
 using compiler::DeclId;
 using compiler::Reference;
 
-// The reference table (architecture §2.1). The helpers check on every source
+// The reference table. The helpers check on every source
 // that compiles that each reference spells its name and that every resolved
 // name has one; these are the cases it does not reach.
 
@@ -121,7 +121,7 @@ TEST_CASE("a method a scene connects is referred to from the scene, and one name
 	const std::string source = "extends Node3D\n\npub func _on_timeout():\n\tcall_deferred(\"reset\")\n\tcall_deferred(&'''reset''')\n\npub func reset():\n\tpass\n";
 	const auto result = compile_in(source, project);
 	REQUIRE_MESSAGE(result.ok(), messages(result));
-	// The scene's check has it (architecture §2.1).
+	// A reference from a scene goes into that scene's check, not the script's.
 	const auto checked = check_scenes_in(source, project);
 	REQUIRE(checked.references.size() == 1);
 	CHECK((checked.references[0].scene == "res://enemy.tscn" && checked.references[0].node == "." && checked.references[0].connection.source == "Timer" && checked.references[0].target == DeclId{ Kind::Script, "res://test.pet", "_on_timeout" }));

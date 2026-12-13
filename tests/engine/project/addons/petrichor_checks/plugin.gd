@@ -524,8 +524,7 @@ func _check_constant_defaults() -> void:
 
 
 # The editor compiles a script for its declarations, which loads no resource;
-# a pub constant that preloads one is computed as it is read, as GDScript's is
-# (architecture §2.2).
+# a pub constant that preloads one is computed as it is read, as GDScript's is.
 func _check_declared_preloads() -> void:
 	var script_path := "res://editor_check_preloads.pet"
 	var resource_path := "res://editor_check_preloaded.tres"
@@ -615,7 +614,7 @@ func _check_instanced_unique() -> void:
 
 
 # A pass loads a file that two scenes placing a script share once, and lets it
-# go as it ends, so that the next pass loads it anew (architecture §2.1).
+# go as it ends, so that the next pass loads it anew.
 func _check_shared_load() -> void:
 	var counter := "res://editor_check_counter.gd"
 	var shared := "res://editor_check_shared.tres"
@@ -970,7 +969,7 @@ func _check_autoload_by_uid() -> void:
 		DirAccess.remove_absolute(file)
 
 
-# Spec §13.3 in the editor (architecture §2.3). A rename that cannot be made
+# Spec §13.3 in the editor. A rename that cannot be made
 # changes nothing. A local renamed in one script is one step of that script's
 # undo, unsaved. A member's rename reads the open scene's unsaved change,
 # which it saves before rewriting the scene, and writes every script it

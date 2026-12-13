@@ -47,7 +47,7 @@ pub func fired() -> Array:
 	return [gun.fire(), gun.fire(5)]
 
 # Its implementers have the method at different indices, and one call meets
-# them in turn (architecture §2.2).
+# them in turn.
 class Turret implements Firing:
 	pub func aim() -> int:
 		return 0
