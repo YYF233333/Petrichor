@@ -49,8 +49,8 @@ Environment:
                                   separated by commas (differential.OPTIMIZATIONS),
                                   in every run
     PETRICHOR_RELOAD_EVERY=<n>    in a game, the debug library reloads the file
-                                  of every n-th function entered first
-                                  (architecture §3); --reload-every sets it
+                                  of every n-th function entered first;
+                                  --reload-every sets it
 """
 
 import configparser
@@ -103,7 +103,7 @@ GAME_OUTPUT = [
 
 GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
 # The forward migration of each game's copy: the scripts it takes, the files
-# it leaves out, and at most the errors it leaves (architecture §3).
+# it leaves out, and at most the errors it leaves.
 MIGRATION_BUDGET = {"fps": (8, 0, 4), "ring": (55, 94, 87), "deck": (117, 6, 72)}
 LSP = HERE / "lsp"
 DOTNET = HERE / "dotnet"
@@ -138,7 +138,7 @@ GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
 RELOADS = re.compile(r"^PETRICHOR_RELOAD_EVERY: (\d+) reloads\s*$", re.M)
 # An error that AddressSanitizer or UndefinedBehaviorSanitizer reports in a
 # sanitized engine or library, up to the summary that ends it. Each fails the
-# tests once, whichever run printed it (architecture §3).
+# tests once, whichever run printed it.
 SANITIZER_REPORT = re.compile(r"(?:==\d+==ERROR: \w+Sanitizer|\S+:\d+:\d+: runtime error: )(?s:.*?)SUMMARY: (\w+Sanitizer: [^\n]*)")
 sanitizer_reports = {}
 # The engine's own reports that its suppressions
@@ -583,11 +583,10 @@ def scratch():
 
 def prepare_project(work):
     """The groups of the test project run on a copy of it in `work`, so that a
-    run changes nothing in the repository, and two runs share nothing
-    (architecture §3). For an engine other than the default one, or a
-    double-precision one, the copy has the build for it (SConstruct), as the
-    tracked one has the default build and names its version as the least it
-    loads in."""
+    run changes nothing in the repository, and two runs share nothing. For an
+    engine other than the default one, or a double-precision one, the copy has
+    the build for it (SConstruct), as the tracked one has the default build and
+    names its version as the least it loads in."""
     global PROJECT
     libraries = HERE / "project" / "bin"
     if older(ENGINE, DEFAULT_ENGINE) or DOUBLE:
@@ -743,7 +742,7 @@ def prepare_deck(project):
 
 def migrate(project, migrated):
     """Puts each migrated script in place of its GDScript original, as the
-    migration tool does (architecture §3)."""
+    migration tool does."""
     replaced = {}
     for script in migrated.rglob("*.pet"):
         relative = script.relative_to(migrated)
@@ -791,7 +790,9 @@ def expect(name, ok, output=""):
         if output:
             say(output)
             failed = [line.strip() for line in output.splitlines() if ": FAILED" in line]
-            # The checks of a run share its process (architecture §3).
+            # The checks of a run share its process, which starts the engine once
+            # for them all, so a failure may follow from one before; an editor
+            # check runs alone with --check=<name>.
             if len(failed) > 1:
                 say(f"The first failure is {failed[0]!r}; the {len(failed) - 1} after it may follow from it.")
         for library in sorted(set(re.findall(r"petrichor\.[\w.]+\.dll(?=\+0x)", output))):
@@ -848,7 +849,7 @@ def expect_run(name, code, output, lines=(), expected_errors=()):
 def reloading(name, godot, every, *args):
     """Spec §12.4: the run, and again for each n of `every`, with every n-th
     function of this language entered first reloading its file from the same
-    text and bytecode (PETRICHOR_RELOAD_EVERY, architecture §3). Each
+    text and bytecode (PETRICHOR_RELOAD_EVERY). Each
     reloads, as the count the library prints at exit tells, and prints what
     the first did, line for line, but for the ids of objects, of which a
     reload makes more."""
@@ -1018,7 +1019,7 @@ def errors_in(output):
 
 
 def run_migration_group(godot, name, prepare, migrated_scripts, check_format, *scene):
-    """A real project runs with its migrated scripts (architecture §3). The
+    """A real project runs with its migrated scripts. The
     original reports errors of its own in a headless run, such as the FPS
     kit's sounds still playing at exit and weapon models it removes without
     freeing, so the migrated run may only repeat those, and keep no resource
@@ -1402,7 +1403,7 @@ def hold(project, editor, name, printed, content=""):
 
 
 def run_lsp_group(godot):
-    """The language server (architecture §2.4) in a headless editor on a copy
+    """The language server (architecture §6.5) in a headless editor on a copy
     of tests/engine/lsp, at a path with a space and CJK."""
     with tempfile.TemporaryDirectory(dir=PROJECT.parent) as tmp:
         project = Path(tmp).resolve() / "lsp 项目"
@@ -2581,7 +2582,7 @@ def check_conflicts(client, project, editor, port):
 
 
 def check_sessions(project, uri, port):
-    """Sessions served at once (architecture §2.4). Those on the human's view
+    """Sessions served at once (architecture §6.5). Those on the human's view
     share the workspace, its text of a file being the session's that changed
     it last, and each sees its own documents. One on the disk view sees the
     files with its own documents."""
@@ -2808,7 +2809,7 @@ def run_export_groups(godot):
         expect("export: the headless build and the export fail on the checks of a scene and a resource file", all(error in built and error in output for error in (abstract, loot)), built + output)
 
         # An export whose game could not load the extension fails
-        # (architecture §5). The copy lacks the file of the release library.
+        # (architecture §6.3). The copy lacks the file of the release library.
         # The extension lists no library for Linux on arm64, and the Web preset
         # has no extension support.
         expect("export: a library that the project lacks is an export error", f"res://petrichor.gdextension names res://{host_library('template_release')} as the library for a release export to " in output and lacks_library(output) == (False, False), output)

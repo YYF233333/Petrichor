@@ -33,7 +33,7 @@ void fuzz(uint64_t p_seed, int p_count);
 void check_mutants(const std::string &p_source, const std::function<compiler::CompileResult(const std::string &)> &p_compile);
 
 // Compiles a source; when it compiles, also verifies it, checks its
-// references and cuts it line by line (architecture §3), and compiles its
+// references and cuts it line by line (architecture §2.1), and compiles its
 // mutants.
 compiler::CompileResult compile(const std::string &p_source);
 

@@ -3,7 +3,7 @@
 
 using namespace petrichor::tests;
 
-// Syntax errors as one meets them while typing (architecture §2.1, §3): each
+// Syntax errors as one meets them while typing (architecture §2.1): each
 // reported once, where the mistake is, in its own words. CPython 3.10's
 // messages and rustc's are the reference: an unclosed bracket at the
 // bracket, a missing comma where it goes.

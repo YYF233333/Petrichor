@@ -368,7 +368,7 @@ jobs:
         run: python tests/engine/run.py godot/${{ matrix.binary }} language
 
       # Again with every n-th function entered first reloading its file from
-      # the same text (architecture §3).
+      # the same text.
       - name: Language tests with reloads
         if: matrix.budgets
         timeout-minutes: 4
@@ -876,7 +876,7 @@ jobs:
           minor=$(echo '${{ matrix.godot }}' | cut -d. -f1,2)
           python tests/acceptance/run.py godot/Godot.app/Contents/MacOS/Godot templates dist/petrichor-*-godot-"$minor"-addon.zip --target iOS
 
-  # The release attaches it (architecture §2.4).
+  # The release attaches it.
   vscode:
     name: VS Code extension
     runs-on: ubuntu-22.04

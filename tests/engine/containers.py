@@ -1,6 +1,6 @@
-"""Typed containers that others write into (spec §1.5, §3.8, §10.1;
-architecture §3). Generated cases each write or look up one value in an
-Array or Dictionary typed with an element or key type, by this language
+"""Typed containers that others write into (spec §1.5, §3.8, §10.1).
+Generated cases each write or look up one value in an Array or Dictionary
+typed with an element or key type, by this language
 through an untyped view or a typed container's own methods, by GDScript, by
 the engine's methods called by name, or by set() of the member holding the
 container. A value that went in is then read by subscript, for, a method's

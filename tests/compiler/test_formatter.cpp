@@ -289,7 +289,7 @@ TEST_CASE("formatting keeps line breaks, literals and the file's line breaks, an
 	CHECK(error == "The file has syntax errors.");
 }
 
-// Architecture §2.1, §5: real code. Run from the repository's root.
+// Architecture §2.1: real code. Run from the repository's root.
 TEST_CASE("formatting the scripts of the tests and benchmarks keeps their code and changes nothing the second time") {
 	size_t count = 0;
 	for (const char *root : { "tests/engine", "benchmarks/project" }) {
