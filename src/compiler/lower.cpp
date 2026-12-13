@@ -250,7 +250,7 @@ class Lowerer : FunctionState {
 
 	/* Types */
 
-	// The type's entry in the module's type table, added once (architecture §2.2).
+	// The type's entry in the module's type table, added once.
 	uint32_t type_index(const bytecode::TypeDesc &p_type) {
 		return intern(module.types, p_type, [](const auto &a, const auto &b) { return a == b; });
 	}
@@ -334,7 +334,7 @@ class Lowerer : FunctionState {
 		}
 		for (const VarDecl &field : decl->fields) {
 			// Typed by a resource, which the check of another script does not
-			// read (architecture §2.1); laid out as a Variant after the error.
+			// read; laid out as a Variant after the error.
 			if (field.type.is_error() && !module.declarations_only) {
 				error("The type of " + p_struct.name + "." + field.name + " is not known here; declare it, as in `var " + field.name + ": T = ...`.");
 			}
@@ -376,7 +376,8 @@ class Lowerer : FunctionState {
 	}
 
 	// A container's element or key, deferred while it holds a struct or an
-	// enum being interned.
+	// enum being interned. It alone may follow a type that holds it: a container
+	// holds a reference, while a size takes in those of fields and of a T?'s T.
 	uint32_t element_index(const Type &p_type) {
 		if (!holds_interning(p_type)) {
 			return type_index(p_type);
@@ -665,6 +666,9 @@ class Lowerer : FunctionState {
 		return "@" + p_decl.name + "." + p_field.name;
 	}
 
+	// A call of the function of the struct's class that computes the default,
+	// by name from another class, so that no code of another script is
+	// compiled into this module.
 	uint32_t field_default(const Type &p_struct, const StructDecl &p_decl, const VarDecl &p_field) {
 		ir::Instr i;
 		i.dst = temp(p_field.type);
@@ -925,7 +929,7 @@ class Lowerer : FunctionState {
 	}
 
 	// This class's static variable by its index; another class's as a
-	// property, by which the runtime links its name (architecture §2.2, §6.1).
+	// property, by which the runtime links its name (architecture §6.1).
 	uint32_t static_variable(const Place &p_place, uint32_t p_class) {
 		return p_class == bytecode::NO_SLOT ? p_place.index : property(p_place.variable->name, type_index(p_place.type), int32_t(p_class));
 	}
@@ -1124,7 +1128,7 @@ class Lowerer : FunctionState {
 	}
 
 	// The class of this language, or the interface, of the object in the
-	// register, by which the runtime links a name of it (architecture §2.2).
+	// register, by which the runtime links a name of it.
 	int32_t receiver(uint32_t p_reg) {
 		const bytecode::TypeDesc &type = module.types[fn.regs[p_reg].type];
 		return type.kind == bytecode::TypeKind::Object && !type.object.script.empty() ? int32_t(class_index(type.object)) : -1;
@@ -1484,8 +1488,8 @@ class Lowerer : FunctionState {
 		return is_boxed(p_element) ? box(converted, p_key) : converted;
 	}
 
-	// A value of a boxed type as a container keeps it (architecture §2.2); a
-	// key's box hashes the value.
+	// A value of a boxed type as a container keeps it; a key's box hashes the
+	// value.
 	uint32_t box(uint32_t p_reg, bool p_key) {
 		const uint32_t result = temp(ValueType::Variant);
 		instr(Op::BOX, result, p_reg, NO_REG, p_key ? 1 : 0);
@@ -3463,7 +3467,8 @@ class Lowerer : FunctionState {
 	}
 
 	// Each value of reflected_values for the int it takes, as the engine sees
-	// it (spec §10.1); NIL for another.
+	// it (spec §10.1); NIL for another. Made on each call, not as the class
+	// loads, so that a value such as Array[B] adds no edge that spec §7.6 lacks.
 	void lower_reflected() {
 		start("@reflected");
 		fn.param_count = 1;

@@ -22,7 +22,7 @@ CompileResult compile(const std::string &p_source, const EngineApi &p_engine, co
 	CompileResult result;
 	r_class = parse(p_source, result.errors);
 	// With syntax errors only they are reported, but the checker runs on the
-	// recovered tree all the same, as the tools will (architecture §2.1).
+	// recovered tree all the same, as the tools will.
 	std::vector<Diagnostic> unreported;
 	const bool parsed = result.errors.empty();
 	check(r_class, p_engine, p_options, parsed ? result.errors : unreported, r_classes, &result.references, parsed ? &result.warnings : nullptr, nullptr, &result.node_paths);

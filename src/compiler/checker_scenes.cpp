@@ -1049,7 +1049,7 @@ void Checker::check_parent_scenes() {
 }
 
 // The keys and values that the scene stores for this class's exports: each
-// key as a reference (architecture §2.1), each value as the engine writes it
+// key as a reference, each value as the engine writes it
 // into the member (spec §4.3), and the scenes it holds for a PackedScene[T],
 // which may leave to instantiate(...) only what that asks for (§7.4). On the nodes
 // with the class, on the instances of scenes whose root has it, on the nodes

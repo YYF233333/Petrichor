@@ -11,7 +11,7 @@
 
 namespace petrichor::compiler {
 
-// What a name refers to, the same in every file (architecture §2.1).
+// What a name refers to, the same in every file.
 struct DeclId {
 	enum class Kind {
 		// A class of this language by its path; with a name, one of its
@@ -62,8 +62,7 @@ enum class SymbolKind {
 	LocalConstant,
 };
 
-// Where a name is resolved, recorded by the checker for the file it checks
-// (architecture §2.1).
+// Where a name is resolved, recorded by the checker for the file it checks.
 struct Reference {
 	DeclId target;
 	std::optional<SymbolKind> declares; // For a declaration: what it declares.
@@ -74,7 +73,7 @@ struct Reference {
 	uint32_t begin = 0;
 	uint32_t end = 0;
 	// In the check of a scene or a resource file (spec §7.5, §7.7,
-	// architecture §2.1, §6.4): the file's path, the node's path, and the
+	// architecture §6.4): the file's path, the node's path, and the
 	// resource, stored property key, signal connection or named member.
 	std::string scene;
 	std::string node;

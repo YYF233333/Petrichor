@@ -27,7 +27,7 @@ bool is_named(const AnnotationNames &p_names, const std::string &p_name) {
 	return std::any_of(p_names.begin(), p_names.end(), [&](const auto &p_entry) { return p_entry.first == p_name; });
 }
 
-// Recovery works by line (architecture §2.1). An error sets `failed` and skips
+// Recovery works by line. An error sets `failed` and skips
 // the rest of its line; what the line parsed is kept, a missing expression or
 // type becomes an error node, and the next line break clears `failed`. Inside
 // brackets the line ends at the next line break, where the lexer takes the
@@ -903,7 +903,7 @@ class Parser {
 	// At the colon, as GDScript reports it after the line break
 	// (modules/gdscript/gdscript_parser.cpp:238-240, 610, 1956), so that the
 	// error is that of the declaration or statement without its block, which
-	// other scripts then cannot use (architecture §2.1).
+	// other scripts then cannot use.
 	void missing_block(const char *p_what) {
 		report(tokens[last], std::string("Expected ") + p_what + ", found " + token_name(peek().kind) + ".");
 	}

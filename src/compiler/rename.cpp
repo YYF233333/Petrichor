@@ -669,8 +669,10 @@ MovedNodes move_nodes(Analysis &r_analysis, const std::string &p_scene, const st
 		}
 	}
 	const auto after_move = [&](const NodePathWalk::Node &p_node) { return moved_node(p_node, moving, p_moved); };
-	// A path keeps what it has up to its last `%Name`, which takes the node's
-	// new name, and goes on from that node.
+	// A path goes from its start's new place to its target's, as the editor
+	// rewrites a NodePath property (editor/docks/scene_tree_dock.cpp:2104-2147;
+	// 6b1d992). One with a `%Name` keeps what it has up to the last, which takes
+	// the node's new name, and goes on from that node.
 	const auto anew = [&](const NodePathWalk &p_walk) {
 		const std::string from = after_move(p_walk.from);
 		const std::string to = after_move(p_walk.to);

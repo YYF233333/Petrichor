@@ -1075,8 +1075,7 @@ bool Checker::override_assignable(const Type &p_from, const Type &p_to) const {
 }
 
 // The override takes the types it does not write from the base, and is
-// compared with it unless the base has errors, which it reports instead
-// (architecture §2.1).
+// compared with it unless the base has errors, which it reports instead.
 void Checker::check_script_override(FuncDecl &r_fn, const FuncDecl &p_base) {
 	r_fn.is_override = p_base.is_override;
 	r_fn.is_pub = r_fn.is_pub || r_fn.is_override;
@@ -1740,7 +1739,7 @@ void Checker::note_implementation(const Type &p_interface, const TypeRef &p_ref,
 }
 
 // A class used as an interface that it or a base has errors in implementing
-// in another file, as other declarations with errors are (architecture §2.1).
+// in another file, refused as broken() refuses other declarations with errors.
 void Checker::expect_implemented(const Expr &p_value, const Type &p_from, const Type &p_to) {
 	if (!p_to.is_interface || p_from.is_interface || !is_script_path(p_from.script)) {
 		return;

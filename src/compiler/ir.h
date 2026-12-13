@@ -11,9 +11,9 @@
 
 namespace petrichor::compiler::ir {
 
-// Explicit basic blocks over typed virtual registers, not SSA (architecture
-// §2.1). Straight-line instructions use bytecode opcodes with registers in place
-// of frame offsets; control flow lives in block terminators.
+// Explicit basic blocks over typed virtual registers, not SSA. Straight-line
+// instructions use bytecode opcodes with registers in place of frame offsets;
+// control flow lives in block terminators.
 
 constexpr uint32_t NO_REG = 0xFFFFFFFF;
 static_assert(NO_REG == bytecode::NO_SLOT, "a missing register is emitted as a missing slot");
@@ -34,7 +34,7 @@ struct Instr {
 };
 
 // A register that is a field of a struct in another register: it has no
-// slot of its own but the bytes of `root` from `offset` (architecture §2.2).
+// slot of its own but the bytes of `root` from `offset`.
 // Writing it writes part of the root, so whatever reasons about registers
 // takes it as part of its root.
 struct View {

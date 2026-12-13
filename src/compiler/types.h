@@ -295,7 +295,7 @@ bool is_text(const Type &p_type);
 // Result[T, E] holds both; a container holds a reference.
 std::vector<Type> held_types(const Type &p_type);
 
-// Whether a container keeps values of the type boxed (architecture §2.2): a
+// Whether a container keeps values of the type boxed: a
 // struct, an enum with payloads, a T? of a value type, a function value, a
 // Task, or a container that keeps its elements or keys boxed, which then
 // enters a Variant only through `Array(hits)` or `Dictionary(d)` (spec §3.8).

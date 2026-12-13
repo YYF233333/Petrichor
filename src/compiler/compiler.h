@@ -44,7 +44,7 @@ struct CompileResult {
 	// errors. Sorted by position.
 	std::vector<Diagnostic> warnings;
 	bytecode::Module module; // Valid when ok().
-	// Where the file resolves names (architecture §2.1), also with syntax errors.
+	// Where the file resolves names, also with syntax errors.
 	std::vector<Reference> references;
 	std::vector<NodePathWalk> node_paths;
 
@@ -121,9 +121,9 @@ uint64_t compiler_id();
 // `r_applied` gets those applied.
 std::map<std::string, std::vector<CheckedEdit>> fixed_together(const std::vector<std::pair<const Fix *, std::string>> &p_fixes, std::vector<const Fix *> &r_applied);
 
-// The edits of `p_source` that fix all of an automatic kind in it
-// (architecture §2.1), in order and apart. Each round applies together
-// (fixed_together()) each fix of the kind that edits only the file, in what
+// The edits of `p_source` that fix all of an automatic kind in it, in order
+// and apart. Each round applies together (fixed_together()) each fix of the
+// kind that edits only the file, in what
 // `p_compile` makes of the text the round before left, as migrate() does,
 // until a round applies none. So a fix nested in another of its kind is
 // applied too. An edit that touches one of an earlier round joins it.

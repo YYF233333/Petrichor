@@ -282,7 +282,7 @@ class Formatter {
 	// beyond it, as code the editor comments out does. Before the first line
 	// of a block they are in it; where several blocks end, each belongs to the
 	// one its original column falls in, but to none shallower than the next
-	// comment's (architecture §2.1).
+	// comment's (spec §13.2).
 	void place_comments(const Line *p_next) {
 		if (comments.empty()) {
 			return;

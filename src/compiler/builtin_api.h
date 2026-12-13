@@ -15,7 +15,7 @@ namespace petrichor::compiler::builtin {
 // (lerp, print…), as godot-cpp's extension_api-4-7.json describes them; the
 // tables are generated at build time (builtin_api_gen.py). ClassDB does not
 // describe these, and the engine offers an extension no way to list them, so
-// the editor uses the same tables as the tests (architecture §2.1). Types are
+// the editor uses the same tables as the tests. Types are
 // the JSON's names: "float", "Vector3", "Variant", "enum::Vector3.Axis"…; an
 // empty name is void.
 
