@@ -13,7 +13,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 - A design models facts it can name: lifetimes and aliasing, who can run code, the engine's behavior, measured costs, the code users write. Where the facts allow every option, taste decides, and the choice says so. How a fact bears on a choice stays open to argument at any time: a check can show that a fact's source changed, never that a choice still holds or no longer does.
 - A restriction must prevent a wrong meaning or keep a later design open. Allow what has a determined meaning; style belongs to lints. Refusing such code requires real code that meets it (a corpus count or migrated script), or it waits in `BACKLOG.md` as a question. Never restrict users or work around a design to save implementation work, and do not optimize for hypothetical needs (the goals of spec §1 and §13 are real).
 - Each stage is part of the final design. A shortcut taken now must not show users behavior that the final design changes.
-- Where unsure, choose a default consistent with the defaults around it. Before proposing a design or surveying real Godot projects, read `skills/proposal.md`.
+- Where unsure, provide the default rather than refuse, and keep it consistent with the defaults around it. Before proposing a design or surveying real Godot projects, read `skills/proposal.md`.
 
 ## Documentation
 
@@ -36,11 +36,11 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 ## Code and tests
 
 - Setup is in `docs/getting-started.zh.md` (Building from Source), build options in `scons -h`, test and benchmark commands in their scripts. Machine notes go in the ignored `AGENTS.local.md`, named only here. Close the editor before rebuilding: the extension does not reload.
-- Derive tests from the spec, the engine and real code, not from the implementation (architecture §3). Keep a test only when it protects a spec rule or real script defect that no other test covers; remove tests of engine behavior, implementation details or duplicates.
+- Derive tests from the spec, the engine and real code, not from the implementation (architecture §3). Keep a test only when it protects a spec rule or real script defect that no other test covers and is worth its run time and upkeep; remove tests of engine behavior, implementation details or duplicates.
 - Run each new test on the commit before the change it covers, and show in the report that it fails there at the check it adds.
-- Do not rerun tests needlessly. Run the full engine suite when a large feature finishes, not before every commit; bisect regressions and cut slow build or test paths.
+- Do not rerun tests needlessly. Run the full engine suite when a large feature finishes, not before every commit; bisect regressions, and cut build or test time where it slows development.
 - Code is a liability: keep only real complexity.
-  - Remove dead paths, duplicated rules, single-use abstractions, unused generality and checks for impossible states. Replace rare, hard-to-test fallbacks with definite errors.
+  - Remove dead paths, duplicated rules, single-use abstractions, unused generality and checks for impossible states. Replace a rare, hard-to-test fallback with a definite error where one would do.
   - Restructure to unify split concepts or entry points, narrow mutable state, remove code or make it easier to find.
   - Let the engine compute what it defines; keep any repeated engine behavior in step by construction or a check.
   - Look for an existing helper in the repository, standard library or dependencies before writing a general-purpose one.
@@ -57,7 +57,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 
 ## Workflow
 
-- Slow iteration is worse than more bugs. Implement with confidence and push work into real use; fix ordinary defects by impact, while crashes, memory corruption or broken type guarantees on legal scripts are always high priority. Fix small gaps in the area at hand and clean up debt in touched code; when fitting a change cleanly requires a structural adjustment first, pause and propose it rather than patching around the existing shape.
+- Slow iteration is worse than more bugs. Push work into real use, and do not keep proving that nothing goes wrong in uses that do not exist yet; fix ordinary defects by impact. A crash, memory corruption or a broken type guarantee on a legal script is never ordinary, however rare its path. Fix a small gap or make a cheap fix in the area at hand now rather than deferring it, and clean up debt in touched code; when fitting a change cleanly requires a structural adjustment first, pause and propose it rather than patching around the existing shape.
 - Prefer a design that rules out the error at its source. For repeatable checks use the existing hooks and CI (`tools/pre-commit-config.yaml`). Show what ran and where the result differed. Leave the design judgment to the reader.
 - Make every piece of writing self-contained for its reader, neither assuming chat context the reader lacks nor explaining codebase facts they already have:
   - user docs and `CHANGELOG.md` (for GDScript users who have not read the implementation): name the concrete construct, condition and observable before-and-after behavior, without internal terms or vague summaries;
