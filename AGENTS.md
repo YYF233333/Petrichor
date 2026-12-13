@@ -79,6 +79,7 @@ The target engine is Godot 4.7. Check engine behavior against the Godot source c
 - For shared work, tell the implementer what decision is open and what depends on it. When a finding changes the expected benefit, scope or next action, send the observation and its source while the choice is still open. Continue work that stands either way.
 - To check a claim, share the claim and how it was reached. To discover what you missed, start with work someone already needs to do, such as trying the documented workflow. Give a fresh session the goal, settled constraints and a map of the original sources. Show how to reach cases outside any sample you supply. Let the reader choose where to start and what to count. Compare your predictions with their observations after the first reading.
 - The lead checks the decisive input, code or raw output firsthand. Check what actually ran before interpreting a zero. A rerun with the same filter cannot reveal what the filter left out.
+- The receiver of a brief or a report checks what it states against the tree and the session record before acting on it.
 - Record facts as they emerge where they belong. Keep the original inputs and outputs reachable. Share what the recipient needs for the decision at hand.
 - For engineering experience worth surfacing when a problem recurs, see [Grey](skills/grey.md).
 
