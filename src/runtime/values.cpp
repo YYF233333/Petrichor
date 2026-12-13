@@ -190,6 +190,9 @@ class Box : public CallableCustom {
 	// a container the engine has yet to free may still hold boxes.
 	std::shared_ptr<const BoxType> holder;
 
+	// The engine's has(), find(), erase(), `==` of containers and Dictionary
+	// lookups reach it through hash_compare() and Callable's `==`
+	// (core/variant/variant.cpp:3384-3388, core/variant/callable.cpp:263-286; 6b1d992).
 	static bool equal(const CallableCustom *p_a, const CallableCustom *p_b) {
 		const Box *a = static_cast<const Box *>(p_a);
 		const Box *b = static_cast<const Box *>(p_b);
@@ -208,7 +211,7 @@ public:
 		construct_value(type->type(), value());
 		copy_value(type->type(), value(), p_value);
 		// The engine asks once, when it makes the Callable; an element's box
-		// is not hashed (architecture §2.2).
+		// is not hashed.
 		hash_value = p_key ? hash_of(type->type(), value()) : uint32_t(uintptr_t(this) >> 4);
 	}
 	~Box() override { destroy_value(type->type(), value()); }

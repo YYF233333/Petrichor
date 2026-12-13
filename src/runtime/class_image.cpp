@@ -562,6 +562,8 @@ Variant reflected_value(const ClassImage &p_image, int32_t p_index) {
 	return vm::invoke_engine(p_image.self_handle(), p_image.module.reflected_function, InstanceContext(), args, 1, error);
 }
 
+// Links only a script that is loaded already, unlike other uses of a class: a
+// preloaded class used only as a type, as `is` uses it, loads none (spec §2.1).
 bool ClassImage::fits_class(GDExtensionObjectPtr p_object, uint32_t p_index) const {
 	const String &path = class_scripts[p_index];
 	const bool scripted = !path.is_empty() && class_interfaces[p_index].is_empty();
