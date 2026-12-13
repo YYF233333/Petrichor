@@ -1,4 +1,4 @@
-// pet, the command line's client of the project service (architecture §6.5).
+// pet, the command line's client of the project service.
 // It runs check, build, format and migrate in the Godot editor that the project's
 // .godot/petrichor/lsp.json names, else in a headless editor, and bridges a
 // language client on stdio to the service. It does not depend on Godot.

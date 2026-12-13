@@ -47,7 +47,7 @@ struct ProjectReport {
 };
 
 // Compiles every .pet file of the project as it is on disk, and checks every
-// scene and resource file (§6.4). `p_write` writes the bytecode cache
+// scene and resource file. `p_write` writes the bytecode cache
 // (architecture §2.4). For the commands (spec §13.1, §7.5), `p_command`
 // counts every error and gives the warnings and hints too.
 ProjectReport build_project(bool p_write, bool p_command);
@@ -64,7 +64,7 @@ bool write_bytecode(const godot::String &p_path);
 // editor/debugger/debugger_editor_plugin.cpp:238; ed1daf0).
 void script_written(const godot::String &p_path, const godot::Ref<godot::EditorDebuggerPlugin> &p_sessions);
 
-// The check of the scene or resource file at the path (architecture §6.4);
+// The check of the scene or resource file at the path (Analysis::check_scene);
 // with `p_report`, each error is printed as a script error at its line.
 std::shared_ptr<const compiler::CompileResult> check_scene(const godot::String &p_path, bool p_report);
 

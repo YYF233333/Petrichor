@@ -51,7 +51,9 @@ public:
 };
 
 // Compiles the project before it runs (architecture §2.4), provides the
-// commands of pet, also headless (spec §13.1, §13.2, architecture §6.5):
+// commands of pet, also headless (spec §13.1, §13.2). A command is a request
+// of the language server; its headless argument is only the fallback while no
+// editor serves the project, and both run run_command():
 //   godot --headless -e --path <project> -- --petrichor-check
 //   godot --headless -e --path <project> -- --petrichor-build
 //   godot --headless -e --path <project> -- --petrichor-format [--check]

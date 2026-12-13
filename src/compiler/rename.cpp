@@ -61,7 +61,7 @@ public:
 		const auto found = scenes.find(p_path);
 		return found == scenes.end() ? Overlay::scene(p_path) : std::optional<Scene>(found->second);
 	}
-	// The edits rewrite the headers that name the class (architecture §6.4).
+	// The edits rewrite the headers that name the class.
 	std::optional<ResourceInfo> resource(const std::string &p_path) const override {
 		std::optional<ResourceInfo> found = Overlay::resource(p_path);
 		if (found && !global_path.empty() && found->script_class == old_global) {

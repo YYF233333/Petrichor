@@ -128,8 +128,8 @@ jobs:
             ${{ env.BIN }}/pet.*
           if-no-files-found: error
 
-  # Each older minor version of Godot that a package is for (architecture
-  # §6.3), which SConstruct builds under build/godot-<version>/.
+  # Each older minor version of Godot that a package is for, which SConstruct
+  # builds under build/godot-<version>/.
   build_older:
     name: ${{ matrix.platform }} for Godot ${{ matrix.api }}
     runs-on: ${{ matrix.os }}
@@ -148,7 +148,7 @@ jobs:
     steps: *build_steps
 
   # The export libraries of the platforms without the editor part, for each
-  # package (architecture §6.3), in the variants of the official templates:
+  # package (docs/getting-started.zh.md), in the variants of the official templates:
   # Android's four ABIs, the iOS devices and simulator, and the Web with and
   # without threads.
   build_export:
@@ -435,7 +435,7 @@ jobs:
         run: python tests/engine/run.py godot/Godot_v*_linux.x86_64
 
   # On an engine built with precision=double, whose projects build this
-  # library themselves (architecture §6.3): 4.7's editor built once for each
+  # library themselves: 4.7's editor built once for each
   # engine commit, and the library built against the API it dumps.
   test_double:
     name: linux engine tests on ${{ matrix.godot }} double
@@ -564,7 +564,7 @@ jobs:
         run: python tests/engine/run.py godot/*/Godot_v${GODOT}_mono_linux.x86_64 dotnet
 
   # On Linux: a Windows checkout would give the packaged scripts CRLF. One
-  # addon for each minor version of Godot (architecture §6.3).
+  # addon for each minor version of Godot.
   package:
     name: packages
     needs: [build, build_older, build_export]
@@ -699,7 +699,7 @@ jobs:
     env: *acceptance_env
     steps: *acceptance_steps
 
-  # Architecture §6.3: a project exported with a package runs on the Web, in
+  # A project exported with a package runs on the Web, in
   # headless Chromium, with and without threads, for each minor version.
   acceptance_web:
     name: web acceptance on ${{ matrix.godot }}

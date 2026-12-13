@@ -1,4 +1,4 @@
-"""Writes the packages of a release (architecture §5 step 10, §6.3).
+"""Writes the packages of a release (architecture §5 step 10).
 
 Usage:
     python tools/package.py <libraries> <version> <output directory> [--allow-missing] [--release] [--godot <editor>]
@@ -78,7 +78,7 @@ def builds(libraries):
 def addon_files(found, version, allow_missing, release=False):
     """The plugin's files of the build for `version` by their paths in a
     project."""
-    # pet's wrappers pick its build for the system (architecture §6.5).
+    # pet's wrappers pick its build for the system.
     files = {f"{ADDON}/{name}": (engine_tests.PROJECT / name).read_bytes() for name in ("pet", "pet.cmd")}
     files[f"{ADDON}/petrichor.gdextension"] = engine_tests.extension_for(version).encode()
     missing = []

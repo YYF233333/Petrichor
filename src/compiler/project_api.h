@@ -140,7 +140,7 @@ struct SceneResource {
 };
 
 // A scene, or a resource file as one without nodes: the unit of the resource
-// check (architecture §6.4).
+// check (Analysis::check_scene).
 struct Scene {
 	std::string path;
 	std::vector<SceneNode> nodes; // With those of the scene it inherits.
@@ -233,8 +233,11 @@ public:
 	virtual std::optional<std::string> script_source(const std::string &p_path) const = 0;
 	// Each preload() and load() of one literal String in a script of this
 	// language or GDScript, in function bodies too: whether it is a preload,
-	// and the String as written (architecture §6.4). An index may keep them
-	// per file.
+	// and the String as written (spec §7.5). They are found in the source, as
+	// GDScript's loader lists no dependency of a script, preloads neither
+	// (modules/gdscript/gdscript_resource_format.cpp:78-95,
+	// modules/gdscript/gdscript_parser.h:1703-1706; 6b1d992). An index may
+	// keep them per file.
 	virtual std::vector<std::pair<bool, std::string>> literal_loads(const std::string &p_path) const;
 	// A script of another language by its res:// path, nullopt if there is
 	// none; its members only with `p_members`, which loads it, since a script

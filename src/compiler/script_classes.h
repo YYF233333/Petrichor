@@ -72,8 +72,7 @@ std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_p
 // still gets the same answer.
 struct Reads {
 	std::map<std::string, uint64_t> scripts;
-	// By their whole text: the scripts in whose lines a resource check reports
-	// (architecture §6.4).
+	// By their whole text: the scripts in whose lines a resource check reports.
 	std::map<std::string, uint64_t> sources;
 	std::map<std::string, std::function<bool(ScriptClasses &)>> answers;
 	// It read a file whose check was in progress, so no later check reuses it.
@@ -236,13 +235,13 @@ public:
 	// global class of another language it names, which it loads as it
 	// compiles (modules/gdscript/gdscript_analyzer.cpp:802-803; ed1daf0).
 	std::vector<std::string> loaded_files(const std::string &p_file);
-	// The scene at the path as a script check reads it (architecture §6.4):
+	// The scene at the path as a script check reads it:
 	// its nodes, without what it stores, connects or names.
 	std::optional<Scene> scene_structure(const std::string &p_path);
 	// The scene at the path as get_project() gives it, kept for the rest of
 	// the pass.
 	const std::optional<Scene> &scene(const std::string &p_path);
-	// The reverse questions of a script check (architecture §6.4), with the
+	// The reverse questions of a script check, with the
 	// scenes so: those in which a node has the script or a subclass attached,
 	// and those that instance the scene or inherit it.
 	std::vector<Scene> scenes_with_script(const std::string &p_script);

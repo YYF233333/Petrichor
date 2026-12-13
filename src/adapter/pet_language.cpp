@@ -217,7 +217,7 @@ Dictionary PetLanguage::_validate(const String &p_script, const String &p_path, 
 			functions.push_back(to_godot(name + ":" + std::to_string(line)));
 		}
 	}
-	// Those of the scenes are listed, but the script stays valid (architecture §6.4).
+	// Those of the scenes are listed, but the script stays valid (spec §7.5).
 	result["valid"] = diagnostics.empty();
 	const std::vector<compiler::Diagnostic> placed = analysis().placed_errors(to_utf8(p_path));
 	diagnostics.insert(diagnostics.end(), placed.begin(), placed.end());

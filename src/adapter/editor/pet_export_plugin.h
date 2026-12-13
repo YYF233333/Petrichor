@@ -8,7 +8,7 @@ namespace petrichor {
 
 // Replaces `.pet` sources with bytecode in exported games (spec §1.3), and
 // fails the export on the errors of the checks of scenes and resource files
-// (architecture §6.4), and where the exported game could not load this
+// (spec §7.5), and where the exported game could not load this
 // library (architecture §5).
 class PetExportPlugin : public godot::EditorExportPlugin {
 	GDCLASS(PetExportPlugin, godot::EditorExportPlugin);

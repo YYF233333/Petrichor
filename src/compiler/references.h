@@ -74,7 +74,7 @@ struct Reference {
 	uint32_t begin = 0;
 	uint32_t end = 0;
 	// In the check of a scene or a resource file (spec §7.5, §7.7,
-	// architecture §2.1, §6.4): the file's path, the node's path, and the
+	// architecture §2.1): the file's path, the node's path, and the
 	// resource, stored property key, signal connection or named member.
 	std::string scene;
 	std::string node;

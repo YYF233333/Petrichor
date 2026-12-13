@@ -925,7 +925,7 @@ class Lowerer : FunctionState {
 	}
 
 	// This class's static variable by its index; another class's as a
-	// property, by which the runtime links its name (architecture §2.2, §6.1).
+	// property, by which the runtime links its name (architecture §2.2).
 	uint32_t static_variable(const Place &p_place, uint32_t p_class) {
 		return p_class == bytecode::NO_SLOT ? p_place.index : property(p_place.variable->name, type_index(p_place.type), int32_t(p_class));
 	}
