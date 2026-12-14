@@ -688,6 +688,12 @@ String read_only_error(ValueType p_type) {
 
 // A key or an element as GET_INDEX and SET_INDEX take it: a Variant in a
 // container without types or as a box, otherwise in its slot's layout.
+// A hot path that returns a Variant by value returns it where it is made,
+// with if and return rather than a conditional expression, and a named one
+// by its only return, so that no move follows. godot-cpp moves a Variant out
+// of line by swapping its bytes in wide pieces, which stall on store
+// forwarding when the Variant was just written field by field
+// (thirdparty/godot-cpp/src/variant/variant.cpp:90-92, 551-554; 8070599).
 Variant kept(const TypeImage *p_type, const uint8_t *p_slot) {
 	if (!p_type || p_type->box) {
 		return variant_at(p_slot);
