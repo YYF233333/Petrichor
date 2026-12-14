@@ -6,7 +6,7 @@ Petrichor is a statically typed scripting language for Godot that keeps GDScript
 
 `docs/language-spec.zh.md` is the single source of truth for language rules. When the implementation runs into a problem with a rule, change the spec in a separate commit rather than relaxing it in code.
 
-The default build takes the extension interface of Godot 4.7 (`DEFAULT_API` in `SConstruct`). Check engine behavior against the Godot source commit pinned in `docs/engine-facts.md`, which may be of a newer release, never from memory, and cite the commit and `path:line` for every engine fact recorded. When moving to a newer engine commit, run `tools/update_engine_facts.py` and re-read the facts it lists.
+The default build takes the extension interface of Godot 4.8 (`DEFAULT_API` in `SConstruct`). Check engine behavior against the Godot source commit pinned in `docs/engine-facts.md`, which may be of a newer release, never from memory, and cite the commit and `path:line` for every engine fact recorded. When moving to a newer engine commit, run `tools/update_engine_facts.py` and re-read the facts it lists.
 
 ## Design
 

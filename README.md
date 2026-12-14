@@ -100,8 +100,8 @@ func restart_cast(enemy: Node3D):
 
 运行 Petrichor 需要 4.5 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。预编译库支持在 Windows、Linux 和 macOS 上编辑，并能导出到这三个平台以及 Android 和 Web。从 [Releases](https://github.com/YYF233333/Petrichor/releases) 页面按需下载：
 
-- **演示包（`petrichor-<版本>-demo.zip`）**：含 Kenney FPS 起步工程与迁移脚本，面向 Godot 4.7，解压后用 Godot 打开即可运行。
-- **插件包（`petrichor-<版本>-godot-4.<m>-addon.zip`）**：按编辑器版本选，例如 Godot 4.5.x 用 `godot-4.5`，4.7 及更新的版本用 `godot-4.7`。解压到项目根目录生成 `addons/petrichor/`，重启编辑器即可新建 `.pet` 脚本。
+- **演示包（`petrichor-<版本>-demo.zip`）**：含 Kenney FPS 起步工程与迁移脚本，面向 Godot 4.8，解压后用 Godot 打开即可运行。
+- **插件包（`petrichor-<版本>-godot-4.<m>-addon.zip`）**：按编辑器版本选，例如 Godot 4.5.x 用 `godot-4.5`，4.8 及更新的版本用 `godot-4.8`。解压到项目根目录生成 `addons/petrichor/`，重启编辑器即可新建 `.pet` 脚本。
 
 Godot 4.4 及更早版本的项目，请先升级到 4.5。
 
