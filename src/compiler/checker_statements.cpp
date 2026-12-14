@@ -909,7 +909,8 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			const Type expected = function->return_type;
 			if (!r_stmt.value) {
 				// GDScript returns null (modules/gdscript/gdscript_compiler.cpp:2163-2176,
-				// modules/gdscript/gdscript_codegen.h:51; 6b1d992).
+				// modules/gdscript/gdscript_codegen.h:51,
+				// modules/gdscript/gdscript_byte_codegen.h:367-368; 6b1d992).
 				flow(function->slot, Type::of(TypeKind::None), r_stmt.range);
 				if (expected.kind != TypeKind::Void && !expected.is_error()) {
 					error(r_stmt.range, function_label() + " must return a value of type " + expected.to_string() + ".");

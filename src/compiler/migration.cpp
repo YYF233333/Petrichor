@@ -602,9 +602,10 @@ const Fix *loop_fix(const Diagnostic &p_error, const Migrated &p_project) {
 // name in its scripts emits it with the same number of arguments or connects
 // it, and no emit_signal() or Signal() names one by a computed string. GDScript
 // passes what an emit passes, whatever the declaration says
-// (core/variant/variant_call.cpp:1985-1987; ed1daf0). Each takes the name that
-// ends every emit's argument, else argN. A signal declared with parameters
-// stays as written: emits that contradict them are most likely a defect.
+// (core/variant/variant_call.cpp:1945-1947, 2467; 6b1d992). Each takes the
+// name that ends every emit's argument, else argN. A signal declared with
+// parameters stays as written: emits that contradict them are most likely a
+// defect.
 void declare_emitted(Migrated &r_project) {
 	struct Named {
 		std::string file;
