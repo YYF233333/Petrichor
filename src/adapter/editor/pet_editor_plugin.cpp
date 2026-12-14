@@ -1093,8 +1093,14 @@ void PetEditorPlugin::apply(const std::string &p_path, uint32_t p_offset, const 
 }
 
 // Each open tab takes its edits as one step to undo (apply_edits()). Unless
-// they change only that one tab, every file is written too, a script with its
-// byte order mark, and one not open with its line ends.
+// they change only that one tab, as renaming a local does, every file is
+// written too, a script with its byte order mark, and one not open with its
+// line ends. Builds, exports and the running game read the files. The scenes
+// that a refactoring changes are written, and scripts left unsaved (89cb21aa,
+// until afa526ab) kept the old names once the editor quit without saving
+// them, while those scenes stored values by the new ones. Godot too writes
+// the files that depend on one it moves
+// (editor/docks/filesystem_dock.cpp:1699-1728; 6b1d992).
 bool PetEditorPlugin::change_files(const FileEdits &p_changes, bool p_undo) {
 	const bool one_tab = p_changes.size() == 1 && open_code_edit(p_changes.begin()->first);
 	std::set<std::string> changed;
