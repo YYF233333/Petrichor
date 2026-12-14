@@ -474,6 +474,7 @@ std::optional<DeclId> Checker::Tentative::referred_at(uint32_t p_begin) const {
 }
 
 void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<bool()> &p_check) {
+	// Completion shows no errors, and checking again would complete again.
 	if (completion) {
 		return;
 	}
