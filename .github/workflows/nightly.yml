@@ -1,8 +1,6 @@
 name: Nightly
 
 on:
-  schedule:
-    - cron: "0 18 * * *"
   workflow_dispatch:
 
 # A run started while another builds the engine waits for its cache.
