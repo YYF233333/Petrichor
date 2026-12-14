@@ -110,6 +110,10 @@
 | 编辑器的撤销管理器在提交后发出 `history_changed` | `editor/editor_undo_redo_manager.cpp:298` | §13.3 |
 | 若新动作与前一动作同名、`backward_undo_ops` 相同、合并方式为 `MERGE_ALL`，且距其创建或上次并入不足 800 毫秒，就并入前一动作并保留原有操作。每次并入都会重新计时 | `core/object/undo_redo.cpp:95, 114-115, 120` | §13.3 |
 | 撤销管理器按动作的上下文对象选择撤销历史，被编辑场景中的节点进入该场景的历史 | `editor/editor_undo_redo_manager.cpp:63-105, 149-156` | §13.3 |
+| 编辑器的撤销取全局、远程和当前场景三个历史中最后一步最晚的那个 | `editor/editor_undo_redo_manager.cpp:305-315, 509-538` | §13.3 |
+| 节点入树和改名时，SceneTree 发出 `node_added` 和 `node_renamed`。撤销管理器只在 `commit_action` 中让 `is_committing_action()` 为真，撤销和重做都不经过它 | `scene/main/node.cpp:366, 1472`；`editor/editor_undo_redo_manager.cpp:252-297, 301-303` | §13.3 |
+| 节点面板剪切时先把所选节点的副本放进剪贴板，再删除原节点；粘贴和粘贴为替换都加入剪贴板中节点的副本 | `editor/docks/scene_tree_dock.cpp:744-804, 4746, 4813` | §13.3 |
+| 节点面板一次改名多个节点和批量改名时，建的动作带 `backward_undo_ops` | `editor/scene/scene_tree_editor.cpp:1792`；`editor/scene/rename_dialog.cpp:600` | §13.3 |
 | `EditorInterface.save_scene` 和 `save_scene_as` 都只保存当前显示的场景 | `editor/editor_interface.cpp:784-798`；`editor/editor_node.h:1010-1016`；`editor/editor_node.cpp:2540-2543`；`editor/editor_data.cpp:845-848` | §13.3 |
 | 编辑器默认开启安全保存。Windows 上的写入先进同目录的临时文件，关闭文件时才替换目标。替换失败只打印错误：`close()` 不返回结果，`get_error()` 也不变 | `editor/settings/editor_settings.cpp:691`；`editor/editor_node.cpp:8635`；`drivers/windows/file_access_windows.cpp:197-216, 245-277` | §13.3 |
 | 扩展清单的 `compatibility_minimum` 不高于引擎版本即可加载。`compatibility_maximum` 可以不写，不写就没有上限 | `core/extension/gdextension_library_loader.cpp:346-360, 362-363` | §1.3 |
@@ -257,6 +261,7 @@
 | GDScript 的 lambda 每次调用都把捕获作为实参接收。给捕获赋值既不改变外面的变量，也影响不到下一次调用。GDScript 对此给出警告 | `modules/gdscript/gdscript_lambda_callable.cpp:101-120`；`modules/gdscript/gdscript_analyzer.cpp:2943-2965` | §3.11 |
 | GDScript 的 lambda 可以命名，名字用于标识它的 Callable，不在其函数体中声明 | `modules/gdscript/gdscript_parser.cpp:3717-3719`；`modules/gdscript/gdscript_lambda_callable.cpp:61-62` | §3.11 |
 | GDScript 重新加载时把 lambda 换成新版本中同一位置的 lambda，lambda 的个数、捕获或参数不同时使它失效 | `modules/gdscript/gdscript_compiler.cpp:3218-3255`；`modules/gdscript/gdscript.cpp:1425-1435` | §12.4 |
+| Array 和 Dictionary 的复制都经 `_ref`。来源的内部指针为空时，Array 报错，不复制；Dictionary 不检查，经空指针读写引用计数 | `core/variant/array.cpp:56-59, 208-213, 974-977`；`core/variant/dictionary.cpp:302-304, 751-756, 776-779` | §12.5 |
 | GDScript 的 `@tool` 作用于整个文件，内部类同样带标记 | `modules/gdscript/gdscript_compiler.cpp:2764, 3007` | §12.6 |
 | 编辑器中挂脚本时，只按所挂脚本能否实例化选择真实例或占位实例。GDScript 脚本不是抽象类，且带 `@tool` 或开启了脚本运行时才能实例化 | `core/object/object.cpp:1065-1072`；`modules/gdscript/gdscript.cpp:257-263` | §12.6 |
 | GDScript 实例的方法沿基类链查找，不看基类是否带 `@tool`；`new()` 也不看，在编辑器中照样创建真实例 | `modules/gdscript/gdscript.cpp:202-254, 1965-1979` | §12.6 |
@@ -280,6 +285,7 @@
 | 编辑器在 Windows 上把扩展库复制为同目录下名字前加 `~` 的副本再加载，复制前删除残留的副本，复制失败就不加载。所以同一项目的第二个编辑器进程加载不了扩展：12-14 在 4.7.2 上开两个编辑器进程实测，第二个报 `Error copying library` 后不加载扩展 | `core/extension/gdextension_library_loader.cpp:199-204`；`platform/windows/os_windows.cpp:486-502` | §13.1 |
 | 编辑器默认用制表符缩进。在开括号后换行时多缩进一层；闭括号紧随光标时移到下一行，回到原来的缩进 | `editor/settings/editor_settings.cpp:859`；`scene/gui/code_edit.cpp:1414-1450, 4263-4266` | §13.2 |
 | 编辑器注释选中的多行时，把 `#` 插在其中非空行最小的缩进处，短于它的行插在行尾。只注释一行时插在缩进之后，全是空行时插在行首 | `editor/gui/code_editor.cpp:1359-1392`；`scene/gui/text_edit.cpp:4817-4825` | §13.2 |
+| 脚本编辑器只在插入文本后重新请求补全；退格时只在已有的补全列表中筛选，不再请求 | `editor/gui/code_editor.cpp:1011-1015`；`scene/gui/code_edit.cpp:838-842` | §13.2 |
 | TextEdit 每次插入或删除文本时版本号加一；撤销一步回到该步之前的版本号，重做回到该步的版本号 | `scene/gui/text_edit.cpp:5483-5491, 5539-5547, 9992, 10032` | §13.1 |
 | `FileAccess.get_modified_time` 只精确到秒：Windows 把以 100 纳秒计的写入时间除成秒，Unix 取 `st_mtime` | `drivers/windows/file_access_windows.cpp:445-450`；`drivers/unix/file_access_unix.cpp:374` | §13.1 |
 | GDScript 导出时至多把源码转为词法单元，加载时才解析和编译 | `modules/gdscript/register_types.cpp:100-117`；`modules/gdscript/gdscript_cache.cpp:369-375, 388` | §1.3、§4.5 |
