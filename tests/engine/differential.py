@@ -12,6 +12,7 @@ They leave out what spec §14 leaves open, and every coroutine ends before
 the step that started it returns, so no output depends on frames.
 """
 
+import math
 import os
 import random
 import re
@@ -623,6 +624,11 @@ def internal_errors(lines):
     return [line for line in lines if INTERNAL.search(line)]
 
 
+def failed_to_compile(outcome, i):
+    """Whether the build reported an error in program i."""
+    return re.search(rf"^p/p{i}\.pet:[\d:]* error: ", outcome.build, re.M) is not None
+
+
 # What PETRICHOR_OFF names, each an optimization that changes nothing a
 # program does (src/adapter/register_types.cpp).
 OPTIMIZATIONS = ["places", "folding", "engine_calls", "engine_properties", "builtin_calls", "scalar_arrays", "packed_elements", "loop_sources", "lazy_tasks"]
@@ -679,7 +685,7 @@ func _ready() -> void:
 
 class Outcome:
     """A run of programs with some optimizations off: what each printed, and
-    the programs that the engine crashed or stalled in."""
+    the programs that the engine crashed or stalled in, each with which."""
 
     def __init__(self, build, output, stopped):
         self.build = build
@@ -689,12 +695,12 @@ class Outcome:
         self.reloads = sum(int(n) for n in re.findall(r"^PETRICHOR_RELOAD_EVERY: (\d+) reloads", output, re.M))
 
 
-def run_programs(t, godot, work, name, texts, off, reload=0):
+def run_programs(t, godot, work, name, texts, off, reload=0, until=math.inf):
     """Builds and runs the programs in a project of their own, with the
     optimizations `off` turned off, and with `reload` every n-th function
     entered first reloading its file (PETRICHOR_RELOAD_EVERY): in a new copy
     each time, compiled from the start, so that no bytecode of another set is
-    read."""
+    read. After a crash or a stall past `until`, the rest are left unrun."""
     project = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=work))
     shutil.copytree(t.PROJECT / "bin", project / "bin", copy_function=t.link_or_copy)
     shutil.copy(t.PROJECT / "petrichor.gdextension", project)
@@ -708,7 +714,7 @@ def run_programs(t, godot, work, name, texts, off, reload=0):
     output = ""
     stopped = {}
     start = 0
-    while start < len(texts):
+    while start < len(texts) and time.monotonic() < until:
         running = t.Running(godot, "--path", str(project), "--", f"--start={start}", env=env)
         running.deadline = time.monotonic() + 24 * 3600
         scanned = 0
@@ -720,10 +726,12 @@ def run_programs(t, godot, work, name, texts, off, reload=0):
                 started = running.output.find(b"\n@@ ", scanned) >= 0
                 scanned = max(scanned, len(running.output) - 3)
             if ended:
+                why = "the engine crashed in it"
                 break
             if started:
                 moved = time.monotonic()
             elif time.monotonic() - moved > STALLED:
+                why = "the engine stalled in it"
                 running.kill()
                 break
         _, text = running.finish()
@@ -732,7 +740,7 @@ def run_programs(t, godot, work, name, texts, off, reload=0):
             break
         started = re.findall(r"^@@ (\d+)", text, re.M)
         last = int(started[-1]) if started else start
-        stopped[last] = text[-3000:]
+        stopped[last] = (why, text[-3000:])
         start = last + 1
     # The engine, which a console executable starts, may still be ending.
     for _ in range(20):
@@ -750,7 +758,7 @@ def verdicts(base, outcome, compared, count):
     found = {}
     for i in range(count):
         if i in outcome.stopped:
-            found[i] = ("C", "the engine crashed or stalled in it", outcome.stopped[i])
+            found[i] = ("C", *outcome.stopped[i])
             continue
         lines, errors = outcome.programs.get(i, ([], []))
         internal = internal_errors(lines + errors)
@@ -771,19 +779,21 @@ def difference(expected, got):
     return "\n".join(out)
 
 
-def minimized(t, godot, work, program, off, reload, kind, deadline):
-    """The program with statements and declarations removed while the run
-    still goes wrong in the same way, until nothing more can go."""
+def minimized(t, godot, work, program, off, reload, verdict, deadline):
+    """The program with statements and declarations removed while it still
+    compiles and its run still goes wrong in the same way (`verdict`), until
+    nothing more can go."""
     compared = bool(off or reload)
 
     def failing(candidates):
         texts = [each.render(f"{program.name}V{i}") for i, each in enumerate(candidates)]
         with ThreadPoolExecutor(2) as pool:
-            base = pool.submit(run_programs, t, godot, work, "min-on", texts, []) if compared else None
-            outcome = pool.submit(run_programs, t, godot, work, "min-off", texts, off, reload).result()
+            base = pool.submit(run_programs, t, godot, work, "min-on", texts, [], 0, deadline) if compared else None
+            outcome = pool.submit(run_programs, t, godot, work, "min-off", texts, off, reload, deadline).result()
             base = base.result() if base else None
         found = verdicts(base, outcome, compared, len(texts))
-        return [i in found and found[i][0] == kind and "compile" not in found[i][1] for i in range(len(texts))]
+        ran = [i in outcome.programs and (base is None or i in base.programs) for i in range(len(texts))]
+        return [ran[i] and i in found and found[i][:2] == verdict and not failed_to_compile(outcome, i) for i in range(len(texts))]
 
     while time.monotonic() < deadline:
         paths = program.removable()
@@ -837,7 +847,7 @@ def run_group(t, godot, options, reload_every=()):
         with ThreadPoolExecutor(jobs) as pool:
             outcomes = list(pool.map(lambda each: run_programs(t, godot, work, each[1][0] if len(each[1]) == 1 else ("all" if each[1] else f"reload{each[2]}" if each[2] else "on"), texts, each[1], each[2]), runs))
         base = outcomes[0]
-        broken = [i for i in range(count) if any("SCRIPT ERROR" in line and "Parse Error" in line or "Failed to load" in line for line in base.programs.get(i, ([], []))[1])]
+        broken = [i for i in range(count) if failed_to_compile(base, i)]
         t.expect(f"differential: the {count} programs of seed {seed} compile", " 0 with errors" in base.build and not broken, base.build[-4000:] + "\n".join(f"program {i}" for i in broken))
         failures = []
         for (label, off, reload), outcome in zip(runs, outcomes):
@@ -851,10 +861,10 @@ def run_group(t, godot, options, reload_every=()):
         firsts = {}
         for label, off, reload, i, kind, why, detail in failures:
             t.expect(f"differential: {kind} with {label}, seed {seed} program {i}: {why}", False, detail)
-            firsts.setdefault((kind, label), (off, reload, i))
-        # The first of each kind and set cut down, while time is left.
+            firsts.setdefault((kind, why, label), (off, reload, i))
+        # The first of each verdict and set cut down, while time is left.
         deadline = time.monotonic() + budget
-        for (kind, label), (off, reload, i) in firsts.items():
+        for (kind, why, label), (off, reload, i) in firsts.items():
             if time.monotonic() < deadline:
-                small = minimized(t, godot, work, programs[i], off, reload, kind, deadline)
+                small = minimized(t, godot, work, programs[i], off, reload, (kind, why), deadline)
                 t.say(f"differential: seed {seed} program {i}, {kind} with {label}, cut down:\n{small.render()}")
