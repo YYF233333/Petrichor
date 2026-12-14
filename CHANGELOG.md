@@ -15,7 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
-- Platforms: Godot 4.5 or newer is required; Godot 4.4 is no longer supported ([aeace84f](https://github.com/YYF233333/Petrichor/commit/aeace84f)).
+- Platforms: Godot 4.5 or newer is required; Godot 4.4 is no longer supported ([faedd9a1](https://github.com/YYF233333/Petrichor/commit/faedd9a1)).
 - Editor: `new()` and static functions of a class of this language run in the editor, also from GDScript tool code, as in GDScript, where `new()` made a placeholder and static variables read their defaults ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a)).
 - Language: A function named as a property of the engine class that its class extends, such as `func zoom(step)` in a class that extends `Camera2D`, is a compile error, as a variable of that name already was ([ebd68aa6](https://github.com/YYF233333/Petrichor/commit/ebd68aa6)).
 - Runtime: `map()`, `filter()`, `reduce()`, `any()`, `all()`, `sort_custom()`, `bsearch_custom()`, `find_custom()` and `rfind_custom()` stop with a program error at a callback they cannot call, where they printed an error and gave a default result ([911ce6dd](https://github.com/YYF233333/Petrichor/commit/911ce6dd)).
@@ -43,7 +43,7 @@ Writing entries:
 ### Added
 
 - Editor: Scripts with `@tool` run in the editor with the code of their bases, as do `new()`, static functions and `@export_tool_button`, and tool code reads, writes and changes in place the `@export` members of other nodes' placeholders ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [24bcbbbf](https://github.com/YYF233333/Petrichor/commit/24bcbbbf)).
-- Editor: Saving a `@tool` script swaps in new function bodies, other changes turn its objects into placeholders whose scenes a warning and a toast name, and static variables start again when their declarations, initializers or `_static_init()` change ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd), [a625aefd](https://github.com/YYF233333/Petrichor/commit/a625aefd)).
+- Editor: Saving a `@tool` script swaps in new function bodies, other changes turn its objects into placeholders whose scenes a warning and a toast name, and static variables keep their values only when a save changes nothing but function bodies ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd), [a625aefd](https://github.com/YYF233333/Petrichor/commit/a625aefd)).
 - CLI: The addon carries the guide and the language specification of its version in `addons/petrichor/docs/`, which `pet --help` names, so that an agent in the project reads the rules of the version installed ([8efbd04b](https://github.com/YYF233333/Petrichor/commit/8efbd04b)).
 - Editor: Connecting a signal to a method the script lacks writes the method at its end, as a `pub func` with the signal's arguments typed ([92152c71](https://github.com/YYF233333/Petrichor/commit/92152c71)).
 - Editor: The dialog that creates a script offers an empty template, and a project's own templates in `script_templates/`, where it showed "No suitable template." ([8803f201](https://github.com/YYF233333/Petrichor/commit/8803f201)).
@@ -54,6 +54,11 @@ Writing entries:
 
 - Runtime: `x = d[k]`, `x as T`, `T.new()` and container literals store straight into the local, and a literal is built at once: per turn 66.7 to 45.7 ns, 66.5 to 38.6 and, for `[i, 1]`, 133.0 to 119.7 ([a8e6538a](https://github.com/YYF233333/Petrichor/commit/a8e6538a)).
 - Runtime: An `async` function runs as a synchronous call until it first suspends, so `await f()` of one that returns at once makes no task: per turn 353.2 to 54.3 ns, where GDScript takes 64.8 ([a821222a](https://github.com/YYF233333/Petrichor/commit/a821222a)).
+- Runtime: Another object's members and methods, other classes' static functions and `Class.new()` are looked up once, not at every use, so a static call takes 39 ns instead of 2,179 and `Class.new()` 1,215 instead of 3,720 ([c78cc8d7](https://github.com/YYF233333/Petrichor/commit/c78cc8d7)).
+- Runtime: Class checks and other classes' static variables link once, so `x is Piece` takes 23 ns instead of 193, an element of `Array[Piece]` in a loop 60 instead of 244 and a static variable 17 instead of 1,229 ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
+- Runtime: Calls and temporaries no longer make an empty `Array`, `Dictionary` or packed array that nothing reads, so building and dropping a small `Array` takes 145 ns instead of 212, and a `Dictionary` 238 instead of 314 ([30faf4fc](https://github.com/YYF233333/Petrichor/commit/30faf4fc)).
+- Runtime: `d[key]` on an untyped `Dictionary` looks the key up once and checks it only against a `Dictionary` that has types, so it takes 66 ns instead of 130 ([e6b555fe](https://github.com/YYF233333/Petrichor/commit/e6b555fe)).
+- Runtime: `Class.new()` sets the instance on the object directly, as GDScript does, so making an object in place of another takes 807 ns instead of 1,165 ([890eb7e6](https://github.com/YYF233333/Petrichor/commit/890eb7e6)).
 
 ### Fixed
 
@@ -72,13 +77,6 @@ Writing entries:
 - Editor: "Fix all" also applies a fix nested in another of its kind, as the `Callable` in `connect("died", Callable(self, "_on_died"))` ([b274af83](https://github.com/YYF233333/Petrichor/commit/b274af83)).
 - Editor: A `##` comment above a class's first member still documents it once the editor's [Ignore] puts a `@warning_ignore` between them, where it documented the class ([24f9484c](https://github.com/YYF233333/Petrichor/commit/24f9484c)).
 - Editor: The debugger lists only the locals in scope at the line, where same-named locals of blocks side by side were both listed and the evaluator took the first ([50a62bed](https://github.com/YYF233333/Petrichor/commit/50a62bed)).
-
-### Changed
-
-- Runtime: Another object's members and methods, other classes' static functions and `Class.new()` are looked up once, not at every use, so a static call takes 39 ns instead of 2,179 and `Class.new()` 1,215 instead of 3,720 ([c78cc8d7](https://github.com/YYF233333/Petrichor/commit/c78cc8d7)).
-- Runtime: Class checks and other classes' static variables link once, so `x is Piece` takes 23 ns instead of 193, an element of `Array[Piece]` in a loop 60 instead of 244 and a static variable 17 instead of 1,229 ([e369c561](https://github.com/YYF233333/Petrichor/commit/e369c561)).
-- Runtime: Calls and temporaries no longer make an empty `Array`, `Dictionary` or packed array that nothing reads, so building and dropping a small `Array` takes 145 ns instead of 212, and a `Dictionary` 238 instead of 314 ([30faf4fc](https://github.com/YYF233333/Petrichor/commit/30faf4fc)).
-- Runtime: `d[key]` on an untyped `Dictionary` looks the key up once and checks it only against a `Dictionary` that has types, so it takes 66 ns instead of 130 ([e6b555fe](https://github.com/YYF233333/Petrichor/commit/e6b555fe)).
-- Runtime: On Godot 4.5 and later, `Class.new()` sets the instance on the object directly, as GDScript does, so making an object in place of another takes 807 ns instead of 1,165 ([890eb7e6](https://github.com/YYF233333/Petrichor/commit/890eb7e6)).
+- Language: A flag of `@export_flags` whose value is padded with zeros past ten digits, as `"Fire:00000000004"`, compiles, as in GDScript, where it was a compile error ([0f17f342](https://github.com/YYF233333/Petrichor/commit/0f17f342)).
 
 Releases before 0.5 are described on their [GitHub releases](https://github.com/YYF233333/Petrichor/releases).
