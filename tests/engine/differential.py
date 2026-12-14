@@ -110,7 +110,7 @@ class Maker:
         self.name = f"D{seed}N{index}"
         self.mutators = []
         # Those that leave each container its size: a loop over a container
-        # goes on while it grows.
+        # goes on while it grows. Each program has one at least.
         self.steady = []
         self.coroutines = []
         self.counter = 0
@@ -226,8 +226,8 @@ class Maker:
     def mutator(self):
         return self.random.choice(self.mutators)
 
-    def steady_call(self, otherwise):
-        return f"{self.random.choice(self.steady)}()" if self.steady else otherwise
+    def steady_mutator(self):
+        return self.random.choice(self.steady)
 
     # Expressions of int, small enough to index the containers the
     # mutations leave.
@@ -258,7 +258,7 @@ class Maker:
         return f"{self.random.choice(INT_ARRAYS + PACKED)}.size()"
 
     def lambda_calling(self, kind):
-        m = self.steady_call("0")
+        m = f"{self.steady_mutator()}()"
         if kind == "sort":
             return f"func(x: int, y: int) -> bool: return {m} >= 0 and x < y"
         if kind == "map":
@@ -298,15 +298,15 @@ class Maker:
             # with no temporary to release (CLEAR runs code).
             if self.chance(0.3):
                 return f"var {t}r := raw\nvar {t} := 0\nfor x in {c}:\n\t{t} = {t} * 3 + x + PackedStringArray({t}r).size()\nprint(\"{t}\", {t})"
-            body = self.pick(self.steady_call("pass"), f"{c}[0] = x + 1", f"{c} = [x, x]", "var n := PackedStringArray(raw)", f"{self.random.choice(INT_ARRAYS)}[0] = x", "pass")
+            body = self.pick(f"{self.steady_mutator()}()", f"{c}[0] = x + 1", f"{c} = [x, x]", "var n := PackedStringArray(raw)", f"{self.random.choice(INT_ARRAYS)}[0] = x", "pass")
             return f"var {t} := 0\nfor x in {c}:\n\t{t} = {t} * 3 + x\n\t{body}\nprint(\"{t}\", {t})"
         if k < 0.41:
-            body = self.pick(self.steady_call("pass"), "var n := PackedStringArray(raw)", f"{o} = []", "pass")
+            body = self.pick(f"{self.steady_mutator()}()", "var n := PackedStringArray(raw)", f"{o} = []", "pass")
             return f'var {t} := ""\nfor b in {o}:\n\t{t} += b.name\n\t{body}\nprint("{t}", {t})'
         if k < 0.43:
             if self.chance(0.3):
                 return f"var {t}r := raw\nvar {t} := 0\nfor x in {p}:\n\t{t} = {t} * 3 + x + PackedStringArray({t}r).size()\nprint(\"{t}\", {t})"
-            body = self.pick(self.steady_call("pass"), "var n := PackedStringArray(raw)", f"{p}[0] = x", "pass")
+            body = self.pick(f"{self.steady_mutator()}()", "var n := PackedStringArray(raw)", f"{p}[0] = x", "pass")
             return f"var {t} := 0\nfor x in {p}:\n\t{t} = {t} * 3 + x\n\t{body}\nprint(\"{t}\", {t})"
         if k < 0.47:
             return f'print("{t}", {c}.size() + {self.mutator()}())'
@@ -325,9 +325,9 @@ class Maker:
         if k < 0.65:
             return f'print("{t}", {o}[{i()}].name, {o}.size())'
         if k < 0.68:
-            return f'{o} = [box("{self.tag()}"), hooked("{self.tag()}", {self.steady_call("m0").removesuffix("()")})]\nprint("{t}", {o}.size() + {self.mutator()}())'
+            return f'{o} = [box("{self.tag()}"), hooked("{self.tag()}", {self.steady_mutator()})]\nprint("{t}", {o}.size() + {self.mutator()}())'
         if k < 0.70:
-            return f'raw = [hooked("{self.tag()}", {self.steady_call("m0").removesuffix("()")}), box("{self.tag()}")]'
+            return f'raw = [hooked("{self.tag()}", {self.steady_mutator()}), box("{self.tag()}")]'
         if k < 0.73:
             return f'print("{t}", {c}[PackedStringArray(raw).size() % 2], PackedStringArray(raw))'
         if k < 0.75:
@@ -359,7 +359,7 @@ class Maker:
                 f'print("{t}", s[0], s[-1], s.length())',
                 f'ps[{i()}] += "x"\nprint("{t}", ps)',
                 f'ba[{i()}] = not ba[{i()}]\nprint("{t}", ba)',
-                f'var {t} := 0\nfor h in {self.pick("sts", "me.sts")}:\n\t{t} += h.items.size()\n\t{self.pick("h.items.append(1)", "pass", self.steady_call("pass"))}\nprint("{t}", {t})',
+                f'var {t} := 0\nfor h in {self.pick("sts", "me.sts")}:\n\t{t} += h.items.size()\n\t{self.pick("h.items.append(1)", "pass", f"{self.steady_mutator()}()")}\nprint("{t}", {t})',
                 f'var {t} := 0\nfor row in nest:\n\t{t} += row.size()\nprint("{t}", {t})',
                 f'var {t} := peer\nvar {t}n := 0\nfor x in {t}.items:\n\t{t}n += x\n\t{t} = peer2\nprint("{t}", {t}n, {t}.items)',
             )
@@ -539,6 +539,8 @@ class Maker:
         items.append(Fn("func names(list: Array[Box]) -> Array[String]:", ["var out: Array[String] = []", "for b in list:\n\tout.append(b.name)", "return out"]))
         for _ in range(r.randint(2, 5)):
             items.append(self.make_mutator())
+        while not self.steady:
+            items.append(self.make_mutator())
         for _ in range(r.randint(0, 3)):
             items.append(self.make_coroutine())
         items.append(Fn("async func waiter() -> int:", ["var v := await ping", 'print("waiter ", v)', "return v"]))
@@ -547,7 +549,7 @@ class Maker:
             in_async = self.chance(0.4)
             body = [f"var me: {self.name} = self", "var q := peer"]
             if step == 0:
-                body += ['peer.label = "peer"', f'objs = [box("o0"), box("o1"), box("o2")]', f'peer.objs = [box("p0"), box("p1")]', f'raw = [hooked("h0", {self.steady_call("m0").removesuffix("()")}), box("h1")]']
+                body += ['peer.label = "peer"', f'objs = [box("o0"), box("o1"), box("o2")]', f'peer.objs = [box("p0"), box("p1")]', f'raw = [hooked("h0", {self.steady_mutator()}), box("h1")]']
             for _ in range(r.randint(3, 8)):
                 body.append(self.statement(in_async))
             items.append(Fn(f"pub {'async ' if in_async else ''}func step_{step}() -> void:", body))
