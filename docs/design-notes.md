@@ -424,7 +424,7 @@ GDScript 运行出错后会放任调用方继续执行：debug 构建返回类�
 
 语法上，短路返回 `?` 不配可空链 `?.`，防止 `x?.y` 的语义随着 `x` 是 Option 还是 Result 来回摇摆。
 
-`assert` 的消息表达式只在条件失败时求值，与 Python、Java、Rust 保持一致。[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)中的 595 个 `assert` 条件基本都是纯查询，实参含 `await` 的为 0 个；539 条断言消息无一依赖条件为真时求值。GDScript 把消息求值放在判断之前，副作用又只在 debug 构建触发，依赖它的代码在 debug 和 release 构建下会跑出不同结果。
+`assert` 的消息表达式只在条件失败时求值，与 Python、Java、Rust 保持一致。[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)中的 595 个 `assert` 条件基本都是纯查询，实参含 `await` 的为 0 个（语料 v3 中有 40 行，都在 4 个项目的测试里）；539 条断言消息无一依赖条件为真时求值。GDScript 把消息求值放在判断之前，副作用又只在 debug 构建触发，依赖它的代码在 debug 和 release 构建下会跑出不同结果。
 
 #### 诊断（§8.4）
 
