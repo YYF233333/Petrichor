@@ -51,6 +51,7 @@ Type Checker::inferred(const Type &p_value, uint32_t p_name_token, const std::st
 // A value whose type is `p_type`, from the initializer as written: the
 // type is inferred from it when not declared (spec §4.3, §4.5).
 ConstPtr Checker::constant_value(Expr &r_initializer, const std::optional<TypeRef> &p_declared, uint32_t p_name_token, const std::string &p_name, Type &r_type) {
+	const ScopedValue constant(in_constant, true);
 	r_type = Type::of(TypeKind::Error);
 	if (p_declared) {
 		r_type = resolve(*p_declared, false);

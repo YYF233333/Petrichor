@@ -95,7 +95,9 @@ struct CheckContext {
 	// the class's own: it and those after it are not initialized yet, and
 	// there is no instance (spec §4.8).
 	int static_initializing = -1;
-	// Checking a constant's initializer, which may come before the members' types are known.
+	// Checking a value that must be a constant expression (spec §4.5): a
+	// constant's initializer, which in a class may come before the members'
+	// types are known, an enum value or an annotation's argument.
 	bool in_constant = false;
 	struct Initializer {
 		const Expr *value = nullptr;

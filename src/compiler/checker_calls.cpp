@@ -1915,18 +1915,37 @@ std::optional<Type> Checker::type_utility_call(Expr &r_expr, const Type &p_expec
 		return r_expr.language->id == LanguageFunction::Id::IsInstanceOf ? check_is_instance_of(r_expr) : check_gdscript_utility(r_expr);
 	}
 	// What Godot's documentation says to use instead
-	// (modules/gdscript/doc_classes/@GDScript.xml:14, 61, 77, 106, 269; ed1daf0).
-	static const std::pair<const char *, const char *> deprecated[] = {
-		{ "Color8", "Color.from_rgba8()" },
-		{ "convert", "type_convert()" },
-		{ "dict_to_inst", "JSON.to_native() or Object.get_property_list()" },
-		{ "inst_to_dict", "JSON.from_native() or Object.get_property_list()" },
-		{ "type_exists", "ClassDB.class_exists()" },
+	// (modules/gdscript/doc_classes/@GDScript.xml:14, 61, 77, 106, 269; ed1daf0),
+	// and whether it calls the same: Color8() is Color.from_rgba8(), whose a8
+	// is 255 too, and type_exists() what ClassDB.class_exists() calls
+	// (modules/gdscript/gdscript_utility_functions.cpp:113-117, 333-345, 584-585;
+	// core/variant/variant_call.cpp:2404; core/core_bind.cpp:1611-1613; 6b1d992).
+	static const std::tuple<const char *, const char *, bool> deprecated[] = {
+		{ "Color8", "Color.from_rgba8()", true },
+		{ "convert", "type_convert()", false },
+		{ "dict_to_inst", "JSON.to_native() or Object.get_property_list()", false },
+		{ "inst_to_dict", "JSON.from_native() or Object.get_property_list()", false },
+		{ "type_exists", "ClassDB.class_exists()", true },
 	};
-	for (const auto &[old, instead] : deprecated) {
-		if (name == old) {
-			return fail_call(r_expr, name + "() is deprecated in GDScript and left out of this language; use " + instead + " instead.");
+	for (const auto &[old, instead, same] : deprecated) {
+		if (name != old) {
+			continue;
 		}
+		const std::string message = name + "() is deprecated in GDScript and left out of this language; use " + instead + " instead.";
+		// The fix writes the call where the receiver's name is the engine's and
+		// a constant is not needed, as a method call is none (spec §4.5).
+		const std::string written = instead;
+		const std::string call = written.substr(0, written.find('('));
+		const std::string receiver = call.substr(0, call.find('.'));
+		if (!same || in_constant || r_expr.name_token == NO_TOKEN || !is_global(receiver)) {
+			return fail_call(r_expr, message);
+		}
+		error(r_expr.range, message);
+		fix({ { { r_expr.name_token, r_expr.name_token }, call } }, FixKind::Replacement);
+		r_expr.base = synthetic(ExprKind::Name, receiver, r_expr.range);
+		r_expr.text = call.substr(receiver.size() + 1);
+		r_expr.name_token = NO_TOKEN; // As written nowhere.
+		return check_call(r_expr, p_expected);
 	}
 	if (name == "load" && engine.is_singleton("ResourceLoader")) {
 		// GDScript's load() is ResourceLoader.load(), whose result may be
