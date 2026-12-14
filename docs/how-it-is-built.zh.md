@@ -21,7 +21,8 @@ Petrichor 的大部分代码由 AI 编码代理写成，没有人逐行读过。
 - **优化和自己比。** 按种子生成的程序在全部优化打开、每项单独关闭和全部关闭时各跑一遍，输出必须相同。重跑的命令是 `python tests/engine/run.py <Godot 编辑器> differential`。
 - **改坏的源码不能让编译器崩溃。** `tests/compiler/bin/compiler_tests --fuzz=<种子>:<个数>` 把每个测试源码的 token 和行删除、重复或交换，再逐个编译。
 
-每次推送到 `dev` 或 `main` 都会触发 [Fast CI](../.github/workflows/ci.yml)。
+每次推送到 `dev` 或 `main`，[Pre-commit](../.github/workflows/pre-commit.yml) 都会在整个仓库运行提交前的检查。
+推送改动了教程或 Markdown 以外的文件时，还会触发 [Fast CI](../.github/workflows/ci.yml)。
 它在 Linux 上跑编译器测试，还用 sanitizer 检查编译器。
 引擎部分用 Godot 4.7.2 跑 `game` 和 `language` 两组测试，再用打包的插件检查教程示例。
 
