@@ -258,6 +258,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 
 - enum 的显式值须是编译器求出的 `int`。匿名 `enum { A, B }` 声明类的 `int` 常量。
 - 本语言的 enum 封闭，其值在入口检查和从容器读出时校验。引擎的 enum 开放：`MouseButton(x)` 不检查范围，对它的 `match` 必须带 `_`。
+- 引擎的 bitfield 不是 enum 类型，与 GDScript 相同：类型为 bitfield 的参数、属性和返回值都是 `int`。
 - `int` 转本语言 enum 须显式写 `State(x)`（非枚举值时报程序错误）或 `State.try_from(x)`：
 
   ```gdscript
@@ -267,7 +268,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
   unit = 1                                          # 编译错误；快速修复改为 SpeedUnit(1)
   ```
 
-- enum 名作为值时，各方法带类型：`keys() -> Array[String]`、`values() -> Array[State]`、`find_key(v) -> String?`、`get(name) -> State?`。`State[name]` 的类型是 `State`，名字不存在时报程序错误。以 enum 名初始化的常量指同一 enum。
+- enum 名作为值时，是从各值的名字到值的只读 `Dictionary[String, State]`。各方法因此带类型：`keys() -> Array[String]`、`values() -> Array[State]`、`find_key(v) -> String?`、`get(name) -> State?`。`State[name]` 的类型是 `State`，名字不存在时报程序错误。以 enum 名初始化的常量指同一 enum。
 - 没有值 0 的 enum 没有默认值，其变量必须赋值。
 - 带载荷的 enum：
   - 载荷字段必须命名（如 `MOVE(target: Vector3)`），只能经 `match` 解构，写 `c.target` 报编译错误；
@@ -289,13 +290,13 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
   - 【已知限制】经无类型视图写入和查找，只按引擎记录的那一层类型检查。内层容器的类型、enum 的取值和接口在读出时检查。经视图 `resize` 填入引擎的默认值，如无类型的空容器和 null，不合声明类型的在读出时报程序错误。
 - **表示与嵌套**：
   - 元素可由引擎表示时直接共享引擎的带类型容器；
-  - 元素为本语言独有类型（struct、带载荷 enum 等）时使用自有表示。`Array(hits)`、`Dictionary(d)` 生成按引擎边界规则编码的无类型副本。反向用 `Array[Hit].try_from(v)`；
+  - 元素为本语言独有类型（struct、带载荷 enum 等）时使用自有表示。内层元素是这类类型时也一样，如 `Array[Array[Hit]]`。`Array(hits)`、`Dictionary(d)` 生成按引擎边界规则编码的无类型副本。反向用 `Array[Hit].try_from(v)`；
   - 嵌套容器（如 `Array[Array[int]]`）保留内层类型，在入口检查和读出内层容器时校验。
 - **取值与方法**：
   - `pop_front()`、`pop_back()` 返回 `T?`（`T` 本身可空时返回 `T??`，空数组得外层 `None`）；
   - `pop_at(i)`、`front()`、`back()`、`min()`、`max()` 返回 `T`，空数组或越界下标均为程序错误；普通下标越界也是程序错误；
   - `Dictionary[K, V].get(k)` 返回 `V?`（缺键为 `None`），`get(k, default)` 返回 `V`，`d[k]` 缺键是程序错误；
-  - 所有方法按元素自身的 `==` 和 `<` 工作。`resize` 填入元素默认值，内层容器填入空的带类型容器。`duplicate(true)` 深复制元素内部容器；
+  - `has`、`find`、`count`、`erase` 和容器的 `==` 按比较一节容器的规则匹配元素。`sort`、`bsearch`、`min`、`max` 按元素的 `<` 排列。`resize` 填入元素默认值，内层容器填入空的带类型容器。`duplicate(true)` 深复制元素内部容器；
   - 排序方法在元素无 `<` 时报编译错误，诊断建议改用 `sort_custom`（如 `Array[Node]`）。【已知限制】`Variant` 元素排序时，不可比较的一对算作不小于，与 GDScript 相同。`min`/`max` 遇到这样的一对时返回 `null`，也与 GDScript 相同。`resize` 在元素无默认值时报编译错误，诊断建议改用可空元素（如把 `Array[Node]` 改为 `Array[Node?]`）；
   - 标准库在原生容器上提供接受带类型 lambda 的 `map`、`filter`、`sort` 等；
   - `map`、`filter`、`reduce`、`any`、`all` 与 `for` 一样，每一步按数组当时的长度判断是否结束：回调追加的元素也会处理，删去元素则提前结束。`map` 和 `filter` 的结果只含处理过的元素，`filter` 留下回调判断过的那个值；
@@ -312,7 +313,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 - 名义接口：类须以 `implements` 显式声明，且只有本语言的类能实现接口。实现接口的成员须标 `pub`，方法不能是 `static`。
 - 接口可声明方法、属性和信号，均是对实现类的要求。未标 `@readonly` 的属性要求可读写，继承来的引擎属性可满足同类型要求；可读写的成员可满足 `@readonly`，而无 setter 的引擎属性只能满足 `@readonly`。在接口外使用 `@readonly` 报编译错误。
 - 接口的信号是要求，与属性相同。类自己声明的、继承来的和引擎类的同名信号都能满足它。本语言声明的信号须带 `pub` 才能满足它。满足它的信号，参数类型须与它完全一致。
-- 接口可 `extends` 多个父接口。子接口可以协变返回类型重声明父接口方法。父接口同名成员签名不兼容，或继承成环，报编译错误。
+- 接口可 `extends` 多个父接口。实现子接口的类也实现各父接口。子接口可以协变返回类型重声明父接口方法。父接口同名成员签名不兼容时，在子接口上报编译错误。接口继承成环也报编译错误。
 - 接口方法的参数写作 `why: String = ...` 时，调用可省略该实参。在接口里写出默认值报编译错误。
 - 实现须给这些参数写默认值。经接口调用时，省略的实参取实现的默认值。
 - 【已知限制】第一版的接口没有默认方法和带状态的 mixin，也不能是泛型。声明 `interface Source[T]:` 报编译错误。
@@ -523,7 +524,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
   - 经基类调用覆盖方法时，用覆盖方法自己的默认值。
 - **覆盖**：覆盖引擎虚函数或基类方法可省略参数和返回类型。省略的类型取自被覆盖声明，如 `func _process(delta):` 中 `delta` 为 `float`。写出的类型允许返回协变和参数逆变，参数名可不同。
   - 覆盖须接受被覆盖方法接受的每种实参个数。因此可多出带默认值的参数或剩余参数，不能去掉剩余参数。
-- **剩余参数**：须为末尾无默认值的 `...args: Array` 或 `...args: Array[T]`。调用处逐个检查实参，从外部调用由入口检查校验。
+- **剩余参数**：须为末尾无默认值的 `...args: Array` 或 `...args: Array[T]`。调用处逐个检查实参。方法向引擎报告为可变参数，引擎和 GDScript 因此可以多传实参，由入口检查校验。
   - 覆盖之外，裸写 `...args` 报编译错误。
   - 调用处无展开写法，已有数组用 `callv`。
   - 带剩余参数的方法值和 lambda 是签名未知的 `Callable`。
@@ -566,7 +567,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 - 移位左操作数为负、移位量为负或达到 64 是程序错误。常量中为编译错误。
 - `x in c` 的 `x` 须可赋给元素或键类型。如 `1 in scores` 对 `Array[float]` 合法，`1.5 in ids` 对 `Array[int]` 报编译错误。`name in obj` 在已释放对象上是程序错误。
 - 两个 `int` 的 `**` 精确计算，溢出同 `*` 回绕。负指数按 `1 / (a ** -b)` 向零截断（`2 ** -1` 得 0，`(-1) ** -3` 得 -1）。`0` 的负指数次方是程序错误。
-- `%` 格式化时，格式串与值不符（如 `"%d %d" % [1]`）是程序错误。
+- `%` 格式化时，值须可赋给 `Variant`，所以元素为本语言独有类型的容器须写 `Array(hits)`。格式串与值不符（如 `"%d %d" % [1]`）是程序错误。
 - 给 String 的字符赋值（如 `s[i] = c`）是编译错误。删除和替换字符改用 `erase` 和 `insert`。
 - 值转成文本时（如 `str`、`print` 和 `%`），先按引擎边界的规则编码，再由引擎转换。因此 struct 显示为字典，`None` 显示为 `<null>`。程序错误中的值按本语言写法显示，如 `Hit(damage = 3)`。
 
@@ -595,7 +596,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 - 局部变量和参数在 `!= None`、`is`、提前返回、`a if c else b` 的分支及 `and`/`or` 右侧按条件收窄。重新赋值后按新值重算。lambda 捕获保留创建处的收窄。收窄不免除运行时的对象存活检查。
 - `Callable` 类型的局部变量和参数以函数值初始化或赋值后，收窄为该函数类型。此后调用它按函数类型静态检查，出错时与调用者属于同一条调用链。
 - 成员变量不收窄，须先读入局部变量。
-- 没有真值判断：条件及 `not`、`!`、`and`、`or` 的操作数须为 `bool`。非 `bool` 的 `if x:` / `if not x:` 报编译错误，快速修复按类型改为 `x != None`、`x != 0`、`x != ""` 等。
+- 没有真值判断：条件及 `not`、`!`、`and`、`or` 的操作数须为 `bool`。非 `bool` 的 `if x:` / `if not x:` 报编译错误，快速修复按类型改为 `x != None`、`x != 0`、`x != ""` 等，`not x` 相应改为 `x == None` 等。
 
 ### 5.5 条件表达式
 
@@ -687,7 +688,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 
 - 本语言的 `Node` 依次经过以下阶段，各项检查在所列阶段进行：
   1. 创建：初始化式按声明顺序赋值，然后运行 `_init`。`new(...)` 和 `instantiate(...)` 的具名实参随后按书写顺序经 setter 赋值，与场景给导出赋值相同；
-  2. 挂到父节点（`NOTIFICATION_PARENTED`）：检查 `@parent(T)`。脚本挂到已有父节点的节点上时，在挂上时检查；
+  2. 挂到父节点（`NOTIFICATION_PARENTED`）：检查 `@parent(T)`，以后每次挂到父节点时也检查。脚本挂到已有父节点的节点上时，在挂上时检查；
   3. 就绪：先检查必须赋值的成员，再初始化 `@onready` 成员，然后运行 `_ready`。
 - 代码中调用 `_ready()` 时（`super._ready()` 除外），同样先按基类到派生类的顺序初始化 `@onready` 成员，与 GDScript 相同。
 - 子节点在 `_ready` 中读到父节点尚未初始化的成员时，报程序错误并说明原因。运行时挂到已就绪父节点下时读取合法，因此不在编译期一概禁止。诊断给出两种改法：
@@ -881,7 +882,8 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 ### 9.4 释放
 
 - 任务结束时立即释放协程帧及所持引用，`await` 之后的代码不再执行。【已知限制】第一版没有 `finally` 或 `defer`。
-- `Task` 是只保存结果的 `RefCounted` 句柄；挂起的协程不使 `self` 保持存活。
+- `Task` 是只保存结果的 `RefCounted` 句柄。变量、等待方和等待信号期间的运行时都不再引用它时，它才被释放。所以 `detach` 之后等待信号的任务不被释放。
+- 挂起的协程不使 `self` 保持存活。
 
 ### 9.5 组合与重入
 
@@ -929,8 +931,8 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 ### 9.8 跨语言 await
 
 - 调用 GDScript 方法可写 `await`（等待 `GDScriptFunctionState.completed` 并按声明返回类型做入口检查）。未写 `await` 时，作语句调用不报错，运行到首次挂起后如 `detach` 继续。未写 `await` 时，作值使用而运行时得到 `GDScriptFunctionState`，报程序错误并提示补 `await`。
-- 等待 `GDScriptFunctionState` 期间，调用目标对象指接收者或 `Callable` 目标对象。它被释放或替换脚本（`script_changed`）时，按上一节被等待对象释放的规则处理，`settled()` 得 `Cancelled(CancelReason.OWNER_FREED)`。【已知限制】编辑器中重载 GDScript 脚本时，引擎静默清除挂起函数，等待方会一直挂起。
-- GDScript `await` 本语言协程时，首次挂起返回 `Task` 的 `completed` 信号。本语言 `async` 方法向引擎报告无类型 `Variant` 返回值，声明类型仅用于文档和悬停。任务结束时：
+- 等待 `GDScriptFunctionState` 期间，运行时持有它直到 `completed` 发出，所以 GDScript 协程再次挂起后结果仍能到达。调用目标对象指接收者或 `Callable` 目标对象。它被释放或替换脚本（`script_changed`）时，按上一节被等待对象释放的规则处理，`settled()` 得 `Cancelled(CancelReason.OWNER_FREED)`。【已知限制】编辑器中重载 GDScript 脚本时，引擎静默清除挂起函数，等待方会一直挂起。
+- GDScript `await` 本语言协程时，首次挂起返回 `Task` 的 `completed` 信号。本语言 `async` 方法一律向引擎报告无类型 `Variant` 返回值，返回 `void` 的也一样。声明类型仅用于文档和悬停。任务结束时：
   - 完成发出 `completed(值)`；
   - 取消先发出 `cancelled(原因)`，再发出 `completed(null)`，原因是 `CancelReason` 的值；
   - 失败只发出 `completed(null)`。失败已报告为程序错误，与本语言中一样不可拦截。
@@ -944,6 +946,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 | 对象 `T` 和 `T?` | 均为该类；非空由入口检查保证 |
 | `int?` 等可空值类型 | 无类型 `Variant`，`None` 为 NIL |
 | 元素可由引擎表示的 `Array[T]`、`Dictionary[K, V]` | 引擎带类型容器（嵌套容器只带外层一层类型） |
+| 无载荷 enum | `int`，导出的在检查器中显示为下拉框 |
 | struct | `String` 字段名键的 `Dictionary`；值为 `None` 的 `T?` 字段在无非 `None` 默认值时省略该键 |
 | 带载荷 enum | `String` 字段名键的 `Dictionary`，保留键 `"$variant"` 存分支名：`{"$variant": "MOVE", "target": p}`，无载荷分支 `{"$variant": "IDLE"}`；值为 `None` 的 `T?` 字段省略该键 |
 | `Result[T, E]` | 同带载荷 enum：`{"$variant": "Ok", "value": v}` 或 `{"$variant": "Err", "error": e}` |
