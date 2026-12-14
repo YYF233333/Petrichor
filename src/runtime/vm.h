@@ -125,6 +125,10 @@ void write_variable(const ClassHandle &p_image, const bytecode::Member &p_variab
 
 // The call stack of the current thread, innermost last.
 const std::vector<StackFrame> &stack();
+// The lowest address of the current thread's native stack, which grows down
+// on every platform built for; 0 where the system does not tell
+// (native_stack.cpp).
+uintptr_t lowest_stack_address();
 
 // In debug builds, keeps the statement of this language running on this
 // thread as where the object was freed, or queued for deletion (spec §3.3).
