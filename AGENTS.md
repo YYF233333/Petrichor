@@ -15,6 +15,21 @@ The default build takes the extension interface of Godot 4.7 (`DEFAULT_API` in `
 - Each stage is part of the final design. A shortcut taken now must not show users behavior that the final design changes.
 - Where unsure, provide the default rather than refuse, and keep it consistent with the defaults around it. Before proposing a design or surveying real Godot projects, read `skills/proposal.md`.
 
+## Writing (SCP)
+
+Make every text self-contained for its reader, including replies, agent instructions and messages between agents. Start from what the reader knows and what they need to decide or do.
+
+- Give each missing premise in full where the reader first needs it. Include facts that could change their decision, even if they would not know to ask for them.
+- Leave out what the reader already knows, does not need or may not see. Keep drafting history, authorial intent and guesses about the reader out of instructions.
+- Anyone can question a premise. Keep the original sources available to authorized readers and supply omitted context on request within those limits.
+
+### Audience
+
+- In user docs and `CHANGELOG.md`, name the construct, condition and observable behavior before and after the change. Use terms GDScript users know without reading the implementation.
+- Write reports, commit `Why:` lines and internal docs for a developer who knows the repository but missed the discussion. State the trigger, mechanism and changed outcome.
+- Brief another agent as a peer. Give the goal, constraints and concrete referents missing from the tree. Distinguish the problem from any proposed solution. Omit coaching, behavioral rules and personal opinions.
+- Write `AGENTS.md`, skills, agent definitions and persistent notes for a fresh session. State positive rules with explicit scope. Spell out references that depend on the conversation.
+
 ## Documentation
 
 - Each document holds one kind of content:
@@ -52,7 +67,7 @@ The default build takes the extension interface of Godot 4.7 (`DEFAULT_API` in `
 - Other sessions share the working tree and index. Commit only your own files, by path (`git commit -m … -- <paths>`).
 - Spec and documentation changes go straight to `dev`. While the shared tree is on a brief's branch (`git branch --show-current`), commit them from a worktree of `dev` in your scratchpad.
 - Work for a brief goes on the branch the brief names, in the shared tree or the clone the brief names, and is pushed to that branch only. Do not rebase or force-push; conflicts are resolved in the merge.
-- The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `dev` with `git merge --no-ff` and pushes, first switching the shared tree back to `dev` if the branch was there; a branch of one commit fast-forwards. The merge's subject has the usual form, and any measurements belong in a structured Perf field.
+- The session that wrote the brief reads the report and the diff and has review findings fixed on the branch. It then merges the branch into `dev` and pushes, first switching the shared tree back to `dev` if the branch was there. Fast-forward if the branch is one commit directly on top of `dev`. Otherwise use `git merge --no-ff`. The merge's subject has the usual form, and any measurements belong in a structured Perf field.
 - Write commit messages in English. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. The local commit hook checks the format and prints an example (`tools/check_commit_msg.py`).
 - A commit that fixes a defect ends with `Found-by:`, saying how the defect was found, and with `Fixes:` and the commit that brought it, when known. The hook lists the values.
 
@@ -60,11 +75,6 @@ The default build takes the extension interface of Godot 4.7 (`DEFAULT_API` in `
 
 - Slow iteration is worse than more bugs. Push work into real use, and do not keep proving that nothing goes wrong in uses that do not exist yet; fix ordinary defects by impact. A crash, memory corruption or a broken type guarantee on a legal script is never ordinary, however rare its path. Fix a small gap or make a cheap fix in the area at hand now rather than deferring it, and clean up debt in touched code; when fitting a change cleanly requires a structural adjustment first, pause and propose it rather than patching around the existing shape.
 - Prefer a design that rules out the error at its source. For repeatable checks use the existing hooks and CI (`tools/pre-commit-config.yaml`). Show what ran and where the result differed. Leave the design judgment to the reader.
-- Make every piece of writing self-contained for its reader, neither assuming chat context the reader lacks nor explaining codebase facts they already have:
-  - user docs and `CHANGELOG.md` (for GDScript users who have not read the implementation): name the concrete construct, condition and observable before-and-after behavior, without internal terms or vague summaries;
-  - reports, commit `Why:` lines and internal docs (for a developer who knows the repository, not the session): state the trigger, mechanism and changed outcome rather than attribution labels like "fixed state race" or "improved cache invalidation";
-  - briefs to another agent (a peer of equal intelligence that lacks only the current chat): supply the goal, constraints and concrete referents without lecturing, behavioral rules, subjective opinions or facts readable from the tree, and watch for XY problems;
-  - `AGENTS.md`, `skills/` and persistent notes (for a fresh session): state positive rules with explicit scope and no conversational shorthand.
 - Ask the owner first about:
   - what cannot be changed back compatibly: run-time meaning of legal code, stored formats and user-facing promises;
   - the roadmap (`docs/architecture.md` §5 and `BACKLOG.md`);
@@ -76,11 +86,11 @@ The default build takes the extension interface of Godot 4.7 (`DEFAULT_API` in `
 
 ### Working together
 
-- For shared work, tell the implementer what decision is open and what depends on it. When a finding changes the expected benefit, scope or next action, send the observation and its source while the choice is still open. Continue work that stands either way.
-- To check a claim, share the claim and how it was reached. To discover what you missed, start with work someone already needs to do, such as trying the documented workflow. Give a fresh session the goal, settled constraints and how to reach the original sources. Show how to reach cases outside any sample you supply. Let the reader choose where to start and what to count. Compare your predictions with their observations after the first reading.
+- Tell collaborators what decision is open and what depends on it. Give the implementer the agreed design and its limits. When a finding changes the expected benefit, scope or next action, send the observation and its source while the choice is still open. Continue work that stands either way.
+- To check a claim, share the claim and how it was reached. To discover what you missed, give a fresh session a real task, such as trying the documented workflow. Supply the goal, settled constraints and access to the original sources, including cases outside any sample. Let the reader choose where to start and what to count. Share your predictions only after their first reading and compare them with their observations.
 - The receiver of a brief or a report checks what it states against the tree and the session record before acting on it, and reads the decisive input, code or raw output firsthand. Check what actually ran before interpreting a zero. A rerun with the same filter cannot reveal what the filter left out.
-- Record facts as they emerge where they belong. Keep the original inputs and outputs reachable. Share what the recipient needs for the decision at hand.
-- For engineering experience worth surfacing when a problem recurs, see [Grey](skills/grey.md).
+- Record facts where they belong as they emerge. Keep original inputs and outputs reachable. When a result depends on a revision or a particular input, identify it alongside the result.
+- For a recurring problem the next person may not know to look up, put the observed difference and the [Grey](skills/grey.md) entry in the output they use to decide what to do.
 
 ### Taking over as orchestrator
 
