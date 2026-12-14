@@ -283,7 +283,10 @@ TEST_CASE("the re-parse check finds GDScript whose tree differs from the file's 
 // - `(x as T)` and `(x as T) if x != null else null` for an implicit downcast
 //   where GDScript writes no type, and `x as T` for a value that may be None;
 // - `x` for an explicit `x as T` where a type is written;
-// - the preload constant added for a class without class_name.
+// - the preload constant added for a class without class_name, which
+//   GDScript loads and types as that class, or as the script of one left in
+//   this language (modules/gdscript/gdscript_analyzer.cpp:4822-4847,
+//   5798-5807, 5842-5852; 6b1d992).
 TEST_CASE("GDScript migrated and converted back is the original, but for the known rewrites") {
 	FakeProject project;
 	const std::string unit = "class_name Unit\nextends Node\nenum Type { A, B }\nvar target: Node\n\n\nfunc heal() -> void:\n\tpass\n\n\nfunc wait() -> void:\n\tawait ready\n\tvar parent: Node = get_parent()\n\tprint(parent, \"a\nb\")\n\n\nfunc pick(type: Type) -> void:\n\tmatch type:\n\t\tType.A:\n\t\t\twait()\n";
