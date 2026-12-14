@@ -12,7 +12,7 @@ defaults:
     shell: bash
 
 env:
-  GODOT: 4.7.2-stable
+  GODOT: 4.8-stable
 
 # The engine tests and differential programs on an editor built with
 # AddressSanitizer and UndefinedBehaviorSanitizer, which loads the library
@@ -50,16 +50,17 @@ jobs:
           python-version: "3.11"
 
       # As the engine's CI builds its editor with clang's sanitizers
-      # (.github/workflows/linux_builds.yml:65-77; ed1daf0), without the
+      # (.github/workflows/linux_builds.yml:66-78; 6b1d992), without the
       # drivers that a headless run does not use. Its objects take the disk
-      # space that the engine's CI frees too.
+      # space that the engine's CI frees too. The build compresses with
+      # zstandard before Python 3.14 (methods.py:1582-1607; 6b1d992).
       - name: Build the engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           sudo apt-get update -q
           sudo apt-get install -y -q lld
-          python -m pip install scons==4.9.1
+          python -m pip install scons==4.9.1 zstandard
           git clone --quiet --depth 1 --branch "$GODOT" https://github.com/godotengine/godot godot-source
           (cd godot-source && scons platform=linuxbsd target=editor dev_build=yes use_asan=yes use_ubsan=yes use_llvm=yes linker=lld accesskit=no wayland=no)
           mkdir engine
@@ -156,7 +157,7 @@ jobs:
       PETRICHOR_MIGRATION_BUDGET: "0"
       # Without leak detection. The engine's suppressions, which its build
       # keeps beside it, as its own CI takes them
-      # (.github/workflows/linux_builds.yml:22; ed1daf0).
+      # (.github/workflows/linux_builds.yml:22; 6b1d992).
       ASAN_OPTIONS: detect_leaks=0
       UBSAN_OPTIONS: print_stacktrace=1:report_error_type=1:suppressions=${{ github.workspace }}/engine/ubsan.txt
     steps:

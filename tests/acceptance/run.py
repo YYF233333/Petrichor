@@ -249,11 +249,12 @@ def check_targets(godot, templates, addon, tmp, presets):
                 build_ios(name, kind, exported)
                 continue
             code, output = play_android(exported, last) if preset == "Android" else play_web(exported)
-            # A Web game with threads and without sound finishes at exit the
-            # audio driver it did not start (servers/audio/audio_server.cpp:
-            # 1653-1655, platform/web/audio_driver_web.cpp:450-453; ed1daf0).
+            # Before 4.8 a Web game with threads and without sound finishes at
+            # exit the audio driver it did not start (servers/audio/
+            # audio_server.cpp:1653-1655, platform/web/audio_driver_web.cpp:
+            # 450-453; ed1daf0), which 4.8 skips (:458-462; 6b1d992).
             expected = engine.expected_errors(output, "language")
-            if preset == "Web":
+            if preset == "Web" and engine.older(engine.ENGINE, "4.8"):
                 expected.append("Attempt of waiting to finish on a thread that was never started.")
             if preset == "Android":
                 # logd on API 29 keeps of identical lines in a row only some,

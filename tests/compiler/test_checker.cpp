@@ -137,8 +137,10 @@ TEST_CASE("comparisons") {
 	CHECK(errors_of(in_function("var a := 1 == 1.0")).empty());
 	CHECK(has_error(in_function("var hp := 3\nvar b := hp == \"3\""), "Cannot compare int with String"));
 	CHECK(type_of("x < 1.0", "var x := randf()") == "bool");
-	CHECK(type_of("\"a\" < \"b\" and \"a\" >= \"b\" and true > false") == "bool");
-	CHECK(has_error(in_function("var b := true <= false"), "Invalid operands bool and bool"));
+	// Bools by all four, as Godot 4.8's operator table has them
+	// (core/variant/variant_op.cpp:731, 747, 763, 779; 6b1d992), where 4.7.2's
+	// lacks <= and >= (:731, 762; ed1daf0).
+	CHECK(type_of("\"a\" < \"b\" and \"a\" >= \"b\" and true > false and true <= false and false >= true") == "bool");
 }
 
 // Spec §5.4, narrowing: conditions must be bool, and the fix writes out

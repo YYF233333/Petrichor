@@ -1,5 +1,5 @@
 """Engine tests: run the test project headless with a Godot editor binary,
-4.7 or later, or 4.5 to 4.6 with the build for it (scons api_version=4.6),
+4.8 or later, or 4.5 to 4.7 with the build for it (scons api_version=4.7),
 or one built with precision=double with the build for it (scons
 precision=double custom_api_file=<the API file the editor dumps>).
 
@@ -29,8 +29,9 @@ converted back to GDScript, and the FPS starter kit, Ring's breakout and
 deck_builder_tutorial with their migrated scripts and converted back.
 Naming groups runs only those, after the build; the groups are those of
 GROUPS, hot reload being part of debugger. The dotnet group, classes written
-in C#, runs on a .NET editor or when named; it needs the .NET SDK 8 or later
-on PATH.
+in C#, runs on a .NET editor or when named; it needs on PATH the .NET SDK of
+the version that the editor's projects target, 8 for Godot 4.7 and 10 from
+4.8.
 
 Run them on an optimized dev build of the engine, made in its source tree
 with `scons platform=windows target=editor dev_build=yes
@@ -79,7 +80,7 @@ PROJECT = HERE / "project"
 # The engine's minor version, and whether it is built with precision=double.
 # The test project has the build for the default one; an older engine's, or
 # a double-precision one's, is under build/ (SConstruct).
-DEFAULT_ENGINE = ENGINE = "4.7"
+DEFAULT_ENGINE = ENGINE = "4.8"
 DOUBLE = False
 FPS_UPSTREAM = ROOT / "thirdparty" / "starter-kit-fps"
 FPS_MIGRATED = HERE / "fps"
@@ -143,11 +144,12 @@ SANITIZER_REPORT = re.compile(r"(?:==\d+==ERROR: \w+Sanitizer|\S+:\d+:\d+: runti
 sanitizer_reports = {}
 # The engine's own reports that its suppressions
 # (misc/error_suppressions/ubsan.txt) leave, and godot-cpp's, by their
-# summaries, which say where in Godot 4.7.2's source or godot-cpp's each is.
+# summaries, which say where in Godot 4.8-stable's source (6b1d992) or
+# godot-cpp's each is.
 UPSTREAM_REPORTS = {
     # godot-cpp's MethodBindVarArgBase calls the class derived from it as it
     # constructs (method_bind.hpp:201, 209), which the engine's own does
-    # through a static function (core/object/method_bind.h:213-214; ed1daf0).
+    # through a static function (core/object/method_bind.h:214-215).
     "UndefinedBehaviorSanitizer: dynamic-type-mismatch thirdparty/godot-cpp/include/godot_cpp/core/method_bind.hpp:209:51",
     # The engine's lookup of an object's script instance takes any instance
     # for an extension's (core/extension/gdextension_interface.cpp:1589),
@@ -155,57 +157,67 @@ UPSTREAM_REPORTS = {
     "UndefinedBehaviorSanitizer: dynamic-type-mismatch core/extension/gdextension_interface.cpp:1594:62",
     # The engine converts any finite float to int64_t as it prints it, as
     # print() in either language does with one beyond int64_t's range.
-    "UndefinedBehaviorSanitizer: float-cast-overflow core/string/ustring.cpp:1578:32",
+    "UndefinedBehaviorSanitizer: float-cast-overflow core/string/ustring.cpp:1583:32",
     # Godot issue #111048, which import_project() tells.
-    "UndefinedBehaviorSanitizer: null-pointer-use editor/doc/editor_help.cpp:3084:7",
+    "UndefinedBehaviorSanitizer: null-pointer-use editor/doc/editor_help.cpp:3159:7",
     "UndefinedBehaviorSanitizer: null-pointer-use editor/doc/doc_tools.cpp:422:16",
     # The engine's, with no frame of this library: as it starts, in the
     # editor, in GDScript, and in the games' audio, physics and drawing.
-    "UndefinedBehaviorSanitizer: invalid-null-argument core/string/ustring.cpp:227:14",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change drivers/png/image_loader_png.cpp:59:51",
-    "UndefinedBehaviorSanitizer: invalid-enum-load editor/docks/editor_dock_manager.cpp:373:45",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/docks/editor_dock_manager.cpp:373:37",
+    "UndefinedBehaviorSanitizer: invalid-null-argument core/string/ustring.cpp:232:14",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change drivers/png/image_loader_png.cpp:56:51",
+    "UndefinedBehaviorSanitizer: invalid-enum-load editor/docks/editor_dock_manager.cpp:389:101",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/docks/editor_dock_manager.cpp:389:93",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/2d/audio_stream_player_2d.h:58:28",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/3d/audio_stream_player_3d.h:83:28",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/particle_process_material.cpp:2271:24",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/font.cpp:1101:23",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/openxr/scene/openxr_composition_layer.cpp:819:24",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/property_list_helper.cpp:167:19",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/text_server_adv/text_server_adv.cpp:7038:18",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/thorvg/src/renderer/sw_engine/tvgSwCommon.h:398:12",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:453:32",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:453:46",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/resources/style_box_flat.cpp:442:35",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:485:97",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:486:97",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:1985:46",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:1985:18",
-    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:809:8",
-    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:816:52",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/3d/audio_stream_player_3d.h:84:28",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/particle_process_material.cpp:2279:24",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/font.cpp:1102:23",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/openxr/scene/openxr_composition_layer.cpp:828:24",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/property_list_helper.cpp:165:18",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/text_server_adv/text_server_adv.cpp:7087:18",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/thorvg/src/renderer/cpu_engine/tvgSwCommon.h:410:12",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:372:32",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:372:46",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:464:98",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:465:98",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:2002:46",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:2002:18",
+    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:772:8",
+    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:779:52",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:156",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:23",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:176:28",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1389:62",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1426:62",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/audio/audio_stream.h:137:37",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/audio/audio_stream.cpp:229:27",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/freetype/src/raster/ftraster.c:2032:19",
-    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:715:39",
-    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:733:45",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/animation/animation_player.cpp:302:15",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1396:62",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1433:62",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/audio/audio_stream.h:137:37",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/audio/audio_stream.cpp:235:27",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/freetype/src/raster/ftraster.c:2050:19",
+    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:714:39",
+    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:732:45",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/libwebp/sharpyuv/sharpyuv.c:317:30",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:19",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:33",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:47",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:255:19",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:255:33",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:466:19",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:466:33",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:466:47",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:459:4",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:460:4",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:461:4",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:257:19",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:257:33",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/3d/sprite_3d.cpp:218:12",
-    "UndefinedBehaviorSanitizer: invalid-enum-load servers/rendering/shader_language.cpp:4299:9",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/rendering/shader_language.cpp:4299:9",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/packed_scene.cpp:1321:25",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/script/script_editor_base.h:51:33",
-    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2735:54",
-    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2151:12",
+    "UndefinedBehaviorSanitizer: invalid-enum-load servers/rendering/shader_language.cpp:4434:9",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/rendering/shader_language.cpp:4434:9",
+    "UndefinedBehaviorSanitizer: float-cast-overflow servers/rendering/rendering_server.cpp:623:18",
+    "UndefinedBehaviorSanitizer: float-cast-overflow servers/rendering/rendering_server.cpp:624:18",
+    "UndefinedBehaviorSanitizer: float-cast-overflow servers/rendering/rendering_server.cpp:693:19",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/packed_scene.cpp:1402:25",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/gui/tree.cpp:5726:18",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/script/script_editor_base.h:62:33",
+    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2768:54",
+    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2169:12",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/harfbuzz/src/hb-bit-set.hh:1116:21",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/mbedtls/tf-psa-crypto/utilities/base64.c:48:54",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/mbedtls/tf-psa-crypto/utilities/base64.c:49:54",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/zstd/decompress/huf_decompress.c:1236:33",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/zstd/decompress/huf_decompress.c:1241:57",
 }
 
 
@@ -1187,10 +1199,10 @@ def run_dotnet_group(godot, dotnet):
     the project it opens. The editor builds the C# with the .NET SDK
     (main/main.cpp:5181-5194; ed1daf0), then this language's scripts."""
     if not dotnet:
-        expect("dotnet: the editor is a .NET build", False, f"{godot} is not. The group needs Godot 4.7's .NET editor.")
+        expect("dotnet: the editor is a .NET build", False, f"{godot} is not. The group needs a .NET editor of Godot.")
         return
     if shutil.which("dotnet") is None:
-        expect("dotnet: the .NET SDK is on PATH", False, "dotnet was not found. The editor builds the group's C# with the .NET SDK 8 or later.")
+        expect("dotnet: the .NET SDK is on PATH", False, "dotnet was not found. The editor builds the group's C# with the .NET SDK, 8 or later for Godot 4.7 and 10 from 4.8.")
         return
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp) / "dotnet"
@@ -1203,14 +1215,23 @@ def run_dotnet_group(godot, dotnet):
             expect("dotnet: the editor builds the C# assembly", False, output)
             return
         # The static view of C# classes refuses what spec §11.1 says it does.
+        # An exported object property and an object result are of the class
+        # that the C# source generators name: from 4.8 a [GlobalClass] or else
+        # the native class, before none for a property and the native class for
+        # a result (in modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/,
+        # ExtensionMethods.cs:51-60, ScriptPropertiesGenerator.cs:632-636,
+        # 702-703, ScriptMethodsGenerator.cs:368-371, 6b1d992;
+        # ScriptPropertiesGenerator.cs:626-627, ScriptMethodsGenerator.cs:401-404,
+        # ed1daf0).
+        target, twin = ("Object", "Node") if older(ENGINE, "4.8") else ("Node", "Counter")
         code, output = run(godot, "-e", "--path", str(project), "--", "--petrichor-build")
         refused = [(message, line) for line, message in re.findall(r"^cs_limits\.pet:(\d+):\d+: error: ([^\r\n]*)", output, flags=re.M)]
         expect("dotnet build: only cs_limits.pet has errors", ", 1 with errors" in output, output)
         expect("dotnet build: a C# class has no constructor arguments and no constants, its object members and results are T?, and its untyped ones Variant", [
             ('Function "new()" takes 0 argument(s), 1 given.', "6"),
             ('Counter has no constant "Limit".', "7"),
-            ("Cannot assign a value of type Object? as Node.", "8"),
-            ("Cannot assign a value of type Node? as Node.", "9"),
+            (f"Cannot assign a value of type {target}? as Node.", "8"),
+            (f"Cannot assign a value of type {twin}? as Node.", "9"),
             ("Cannot assign a value of type Variant as int. Convert it first with int(v), or narrow it with `if v is int:`.", "10"),
         ] == refused, output)
         code, output = run(godot, "--path", str(project))

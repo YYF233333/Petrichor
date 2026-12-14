@@ -67,7 +67,7 @@ jobs:
   linux_smoke:
     runs-on: ubuntu-24.04
     env:
-      GODOT: 4.7.2-stable
+      GODOT: 4.8-stable
       PETRICHOR_PREBUILT: "1"
       PETRICHOR_TEST_TIMEOUT: "300"
       SCONS_CACHE: ${{ github.workspace }}/.scons_cache

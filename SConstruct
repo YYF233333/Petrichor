@@ -41,7 +41,7 @@ if not GetOption("help"):
         Exit(1)
 # Each minor version of Godot from 4.5 has a build of its own, chosen by
 # godot-cpp's api_version. The tests and benchmarks load the default one.
-DEFAULT_API = "4.7"
+DEFAULT_API = "4.8"
 MIN_API = "4.5"
 
 
@@ -82,7 +82,7 @@ def configure_godot_cpp():
     return env
 
 
-# Walking godot-cpp's generated bindings parses extension_api-4-7.json twice
+# Walking godot-cpp's generated bindings parses extension_api-4-8.json twice
 # and registers ~7,000 file nodes on every build. Once libgodot-cpp is built,
 # skip that registration unless compiler flags or godot-cpp's sources changed.
 def godot_cpp_stamp(env):

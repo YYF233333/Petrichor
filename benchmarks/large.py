@@ -4,7 +4,7 @@ printed and not held.
 
 Usage:
     scons target=editor
-    python benchmarks/large.py <Godot 4.7 editor binary>
+    python benchmarks/large.py <Godot 4.8 editor binary>
 """
 
 import re

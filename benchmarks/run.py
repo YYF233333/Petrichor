@@ -2,9 +2,9 @@
 
 Usage:
     scons target=editor
-    python benchmarks/run.py <Godot 4.7 official editor binary> [--group GROUP ...]
+    python benchmarks/run.py <Godot 4.8 official editor binary> [--group GROUP ...]
     scons target=template_release
-    python benchmarks/run.py <Godot 4.7 official editor binary> --export <templates> [--group GROUP ...]
+    python benchmarks/run.py <Godot 4.8 official editor binary> --export <templates> [--group GROUP ...]
 
 The runtime cases run in the editor's binary, or with --export in a release
 export on Windows, where the engine, GDScript and this language run their
