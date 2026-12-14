@@ -583,10 +583,12 @@ def scratch():
 
 def prepare_project(work):
     """The groups of the test project run on a copy of it in `work`, so that a
-    run changes nothing in the repository, and two runs share nothing. For an
-    engine other than the default one, or a double-precision one, the copy has
-    the build for it (SConstruct), as the tracked one has the default build and
-    names its version as the least it loads in."""
+    run changes nothing in the repository. On Windows and Linux the editor's
+    settings, data and caches are in `work` too, so that two runs share none
+    of them; macOS takes them from HOME, which stays. For an engine other than
+    the default one, or a double-precision one, the copy has the build for it
+    (SConstruct), as the tracked one has the default build and names its
+    version as the least it loads in."""
     global PROJECT
     libraries = HERE / "project" / "bin"
     if older(ENGINE, DEFAULT_ENGINE) or DOUBLE:
@@ -595,20 +597,23 @@ def prepare_project(work):
             sys.exit(f"{libraries} is missing. Build it with: scons api_version={ENGINE}" + (" precision=double custom_api_file=<the engine's extension_api.json>" if DOUBLE else ""))
     PROJECT = work / "project"
     copy_with_libraries(HERE / "project", PROJECT, libraries, shutil.ignore_patterns(".godot"))
+    # Windows keeps the editor's data with its settings, and so does Linux here
+    # (platform/windows/os_windows.cpp:2452-2474, platform/linuxbsd/os_linuxbsd.cpp:890-933,
+    # editor/file_system/editor_paths.cpp:183-195; 6b1d992).
     config = work / "config"
+    cache = work / "cache"
+    config.mkdir()
+    cache.mkdir()
     if sys.platform == "win32":
-        cache = work / "cache"
-        config.mkdir()
-        cache.mkdir()
         os.environ.update(APPDATA=str(config), LOCALAPPDATA=str(cache))
+    elif sys.platform == "linux":
+        os.environ.update(XDG_CONFIG_HOME=str(config), XDG_DATA_HOME=str(config), XDG_CACHE_HOME=str(cache))
     if libraries.parent == HERE / "project":
         return
     if older(ENGINE, "4.6"):
         settings = config / ("Godot" if sys.platform == "win32" else "godot") / f"editor_settings-{ENGINE}.tres"
         settings.parent.mkdir(parents=True)
         settings.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\ninterface/editor/editor_language = "en"\n', encoding="utf-8")
-        if sys.platform != "win32":
-            os.environ["XDG_CONFIG_HOME"] = str(config)
     (PROJECT / "petrichor.gdextension").write_text(extension_for(ENGINE), encoding="utf-8")
     for_engine(PROJECT)
 
