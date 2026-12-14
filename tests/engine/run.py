@@ -7,7 +7,7 @@ Usage:
     scons target=editor
     scons target=template_debug      (for the export group)
     scons target=template_release    (for the export group)
-    python tests/engine/run.py <godot editor binary> [group...]    (or set GODOT)
+    python tests/engine/run.py <godot editor binary> [group...]    (with no arguments, uses GODOT)
     python tests/engine/run.py <godot editor binary> editor --check=<name>
                                      (one editor check alone, such as _check_scene)
     python tests/engine/run.py <godot editor binary> differential [--seed=<n>]
@@ -72,6 +72,7 @@ import threading
 import time
 import urllib.parse
 from collections import Counter
+from functools import partial
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -1491,6 +1492,21 @@ def lsp_reply(stream, id):
     return body[0] if body else None
 
 
+def run_pet(project, *args, env=None):
+    # A headless command empties pet.log before starting its editor
+    # (src/pet/pet.cpp, open_project). Read it before the next command.
+    executable = project / "addons" / "petrichor" / PET
+    try:
+        ran = subprocess.run([executable, *args], capture_output=True, timeout=TIMEOUT, env=env)
+    except subprocess.TimeoutExpired:
+        for log in (project / ".godot" / "petrichor").glob("*.log"):
+            say(f"End of {log}:\n" + log.read_text(encoding="utf-8", errors="replace")[-4000:])
+        raise
+    if "--godot" in args:
+        read_pet_logs(project)
+    return ran.returncode, ran.stdout.decode("utf-8", "replace"), ran.stderr.decode("utf-8", "replace")
+
+
 def run_pet_group(godot):
     """pet (spec §13.1) in a project's addons/petrichor/. Without a
     service it runs a headless editor, which imports a fresh copy first. With
@@ -1511,10 +1527,7 @@ def run_pet_group(godot):
         script = project / "broken.pet"
         script.write_text('extends Node\n\n\nfunc _ready() -> void:\n\tvar x: int = "a"\n', encoding="utf-8")
 
-        def pet(*args, env=None):
-            ran = subprocess.run([addon / PET, *args], capture_output=True, timeout=TIMEOUT, env=env)
-            return ran.returncode, ran.stdout.decode("utf-8", "replace"), ran.stderr.decode("utf-8", "replace")
-
+        pet = partial(run_pet, project)
         code, out, err = pet("--version")
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         expect("pet: --version prints the version the repository's VERSION gives", (code, out) == (0, f"petrichor {version}\n"), out + err)
@@ -1645,7 +1658,6 @@ def run_pet_group(godot):
                     time.sleep(0.1)
         errors = [line for line in output.splitlines() if "ERROR" in line]
         expect("pet: the service reports no errors", not errors, output)
-        read_pet_logs(project)
     check_migrate(godot)
 
 
@@ -1672,9 +1684,7 @@ def check_migrate(godot):
         # The import gives the scripts their .uid files.
         import_project(godot, project)
 
-        def pet(*args):
-            ran = subprocess.run([addon / PET, *args], capture_output=True, timeout=TIMEOUT)
-            return ran.returncode, ran.stdout.decode("utf-8", "replace"), ran.stderr.decode("utf-8", "replace")
+        pet = partial(run_pet, project)
 
         def files():
             return {path.relative_to(project).as_posix(): path.read_bytes() for path in project.rglob("*") if path.is_file() and not {".git", ".godot", "addons"} & set(path.relative_to(project).parts)}
@@ -1791,7 +1801,6 @@ def check_migrate(godot):
         code, output = run(godot, "--headless", "--path", str(project), "-s", "res://reverse_check.gd")
         loaded = [f"reverse check: {name} true" for name in converted] + ["reverse check: level res://boss.gd"]
         expect("pet migrate --reverse: the GDScript written loads in a game run, the scene by its script's uid", code == 0 and all(line in output.splitlines() for line in loaded) and "ERROR" not in output, output)
-        read_pet_logs(project)
 
 
 def read_pet_logs(project):

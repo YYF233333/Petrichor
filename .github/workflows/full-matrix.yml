@@ -424,7 +424,8 @@ jobs:
   # engine commit, and the library built against the API it dumps.
   test_double:
     name: linux engine tests on ${{ matrix.godot }} double
-    needs: build
+    outputs:
+      engine: ${{ steps.engine.outputs.cache-primary-key }}
     runs-on: ubuntu-22.04
     timeout-minutes: 150
     strategy:
@@ -479,6 +480,38 @@ jobs:
           path: engine
           key: ${{ steps.engine.outputs.cache-primary-key }}
 
+      - uses: actions/cache@v4
+        with:
+          path: .scons_cache
+          key: scons-linux-double-${{ steps.commits.outputs.godot_cpp }}-${{ steps.commits.outputs.engine }}-${{ steps.commits.outputs.image }}
+
+      # Not the engine's build, which takes SCONS_CACHE too.
+      - name: Build the library
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/.scons_cache
+        run: |
+          for target in editor template_debug template_release; do
+            scons target=$target precision=double custom_api_file=engine/extension_api.json
+          done
+
+      - name: Engine tests
+        run: python tests/engine/run.py engine/godot
+
+  # Only this check needs both builds. The double editor and library
+  # can build and run their own tests while the desktop builds run.
+  precision_mismatch:
+    name: double editor rejects the single-precision library
+    needs: [build, test_double]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: engine
+          key: ${{ needs.test_double.outputs.engine }}
+          fail-on-cache-miss: true
+
       # A release's single-precision library, which the engine loads as the
       # project starts: refused with one error, and the engine goes on
       # (src/adapter/register_types.cpp).
@@ -497,23 +530,6 @@ jobs:
           engine/godot --headless --path single --script res://quit.gd 2>&1 | tee single/output.txt
           grep -F "This Godot is built with precision=double, and this Petrichor library is not." single/output.txt
           grep -Fx "the engine goes on" single/output.txt
-
-      - uses: actions/cache@v4
-        with:
-          path: .scons_cache
-          key: scons-linux-double-${{ steps.commits.outputs.godot_cpp }}-${{ steps.commits.outputs.engine }}-${{ steps.commits.outputs.image }}
-
-      # Not the engine's build, which takes SCONS_CACHE too.
-      - name: Build the library
-        env:
-          SCONS_CACHE: ${{ github.workspace }}/.scons_cache
-        run: |
-          for target in editor template_debug template_release; do
-            scons target=$target precision=double custom_api_file=engine/extension_api.json
-          done
-
-      - name: Engine tests
-        run: python tests/engine/run.py engine/godot
 
   # Spec §11.1 and §11.3 with classes written in C#, on the official .NET
   # editor.
@@ -820,7 +836,7 @@ jobs:
           disable-animations: true
           script: python tests/acceptance/run.py godot/Godot_v${{ matrix.godot }}_linux.x86_64 templates dist/petrichor-*-godot-${{ steps.engine.outputs.minor }}-addon.zip --target Android
 
-  # Built only: the Xcode project of an export, for the simulator.
+  # Build the exported Xcode project for iOS devices without signing.
   acceptance_ios:
     name: ios acceptance on ${{ matrix.godot }}
     needs: package
