@@ -32,6 +32,7 @@ The default build takes the extension interface of Godot 4.7 (`DEFAULT_API` in `
   - `CHANGELOG.md`: one line per user-visible change, added under Unreleased by the merge that brings it (format in its header).
 - Development happens on `dev`, which keeps only the Chinese documentation sources (`README.md`, `docs/*.zh.md` and the internal Chinese `docs/*.md`); `main` holds the latest release snapshot with all seven generated English editions (`skills/spec-translation.md`).
 - When a rule changes first-version scope or open questions, update spec §14. Follow the house style in `skills/doc-style.md`.
+- A rewrite of the spec that is meant to keep its rules has no size target. Its acceptance lists each normative statement it removes or moves and where that statement now stands.
 
 ## Code and tests
 
