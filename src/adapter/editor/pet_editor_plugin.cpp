@@ -1093,8 +1093,14 @@ void PetEditorPlugin::apply(const std::string &p_path, uint32_t p_offset, const 
 }
 
 // Each open tab takes its edits as one step to undo (apply_edits()). Unless
-// they change only that one tab, every file is written too, a script with its
-// byte order mark, and one not open with its line ends.
+// they change only that one tab, as renaming a local does, every file is
+// written too, a script with its byte order mark, and one not open with its
+// line ends. Builds, exports and the running game read the files. The scenes
+// that a refactoring changes are written, and scripts left unsaved (89cb21aa,
+// until afa526ab) kept the old names once the editor quit without saving
+// them, while those scenes stored values by the new ones. Godot too writes
+// the files that depend on one it moves
+// (editor/docks/filesystem_dock.cpp:1699-1728; 6b1d992).
 bool PetEditorPlugin::change_files(const FileEdits &p_changes, bool p_undo) {
 	const bool one_tab = p_changes.size() == 1 && open_code_edit(p_changes.begin()->first);
 	std::set<std::string> changed;
@@ -1258,8 +1264,10 @@ void PetEditorPlugin::reload_written(const std::set<std::string> &p_files) {
 	// of one, so a GDScript naming the class of one written after it would fail
 	// (editor/file_system/editor_file_system.cpp:2261-2271, 2311-2317; ed1daf0).
 	// A scan learns of all that it finds changed at once (:904-956, 1062-1074),
-	// so the read-back waits for one. Called meanwhile, update_file() would race
-	// its thread, which writes the records that it changes (:1441-1447, 1600, 2474).
+	// so the read-back waits for one to tell of the sources, which it does once
+	// its thread has ended and it no longer counts as scanning (:1792-1805,
+	// 1815-1824). Called meanwhile, update_file() would race its thread, which
+	// writes the records that it changes (:1441-1447, 1600, 2474).
 	if (gdscript) {
 		if (scanned_for.empty()) {
 			file_system->connect("sources_changed", callable_mp(this, &PetEditorPlugin::read_back_scanned).unbind(1), CONNECT_ONE_SHOT);
@@ -1272,13 +1280,6 @@ void PetEditorPlugin::reload_written(const std::set<std::string> &p_files) {
 }
 
 void PetEditorPlugin::read_back_scanned() {
-	// Godot 4.4 tells of the sources while it still counts as scanning, when
-	// update_file() leaves the classes unregistered
-	// (editor/editor_file_system.cpp:1756-1757, 2474-2476; 4.4.1-stable).
-	if (EditorInterface::get_singleton()->get_resource_filesystem()->is_scanning()) {
-		callable_mp(this, &PetEditorPlugin::read_back_scanned).call_deferred();
-		return;
-	}
 	read_back(std::exchange(scanned_for, {}));
 	saved_written(std::exchange(saved_after, {}));
 }

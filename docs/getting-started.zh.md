@@ -297,11 +297,13 @@ scons
 
 构建选项用 `scons -h` 查看。其中 `target=template_debug` 和 `target=template_release` 构建导出游戏用的库，`api_version=4.5`（到 `4.7`）为旧版 Godot 构建，产物在 `build/godot-<版本>/bin/`。
 
-运行测试：
+运行编译器测试和默认的引擎测试。默认分组包含导出测试，需要先构建两种导出库。
 
 ```sh
 scons compiler_tests
 tests/compiler/bin/compiler_tests
+scons target=template_debug
+scons target=template_release
 python tests/engine/run.py <Godot 4.8 编辑器的路径> [分组...]
 ```
 
@@ -316,7 +318,7 @@ git config core.hooksPath tools/hooks
 
 本地钩子会检查提交信息和文档里改动的行，格式化代码，并检查几类 C++ 错误。
 推送时，如果目标分支上一次 CI 失败，钩子会给出那次运行的链接，推送照常进行。这一步需要已登录的 `gh`。
-Fast CI 在整个仓库检查格式和这些 C++ 错误，还会检查整篇文档。提交信息只在本地检查。
+这些检查只在本地运行。
 
 ## 下一步
 

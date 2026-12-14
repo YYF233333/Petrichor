@@ -110,6 +110,10 @@
 | 编辑器的撤销管理器在提交后发出 `history_changed` | `editor/editor_undo_redo_manager.cpp:298` | §13.3 |
 | 若新动作与前一动作同名、`backward_undo_ops` 相同、合并方式为 `MERGE_ALL`，且距其创建或上次并入不足 800 毫秒，就并入前一动作并保留原有操作。每次并入都会重新计时 | `core/object/undo_redo.cpp:95, 114-115, 120` | §13.3 |
 | 撤销管理器按动作的上下文对象选择撤销历史，被编辑场景中的节点进入该场景的历史 | `editor/editor_undo_redo_manager.cpp:63-105, 149-156` | §13.3 |
+| 编辑器的撤销取全局、远程和当前场景三个历史中最后一步最晚的那个 | `editor/editor_undo_redo_manager.cpp:305-315, 509-538` | §13.3 |
+| 节点入树和改名时，SceneTree 发出 `node_added` 和 `node_renamed`。撤销管理器只在 `commit_action` 中让 `is_committing_action()` 为真，撤销和重做都不经过它 | `scene/main/node.cpp:366, 1472`；`editor/editor_undo_redo_manager.cpp:252-297, 301-303` | §13.3 |
+| 节点面板剪切时先把所选节点的副本放进剪贴板，再删除原节点；粘贴和粘贴为替换都加入剪贴板中节点的副本 | `editor/docks/scene_tree_dock.cpp:744-804, 4746, 4813` | §13.3 |
+| 节点面板一次改名多个节点和批量改名时，建的动作带 `backward_undo_ops` | `editor/scene/scene_tree_editor.cpp:1792`；`editor/scene/rename_dialog.cpp:600` | §13.3 |
 | `EditorInterface.save_scene` 和 `save_scene_as` 都只保存当前显示的场景 | `editor/editor_interface.cpp:784-798`；`editor/editor_node.h:1010-1016`；`editor/editor_node.cpp:2540-2543`；`editor/editor_data.cpp:845-848` | §13.3 |
 | 编辑器默认开启安全保存。Windows 上的写入先进同目录的临时文件，关闭文件时才替换目标。替换失败只打印错误：`close()` 不返回结果，`get_error()` 也不变 | `editor/settings/editor_settings.cpp:691`；`editor/editor_node.cpp:8635`；`drivers/windows/file_access_windows.cpp:197-216, 245-277` | §13.3 |
 | 扩展清单的 `compatibility_minimum` 不高于引擎版本即可加载。`compatibility_maximum` 可以不写，不写就没有上限 | `core/extension/gdextension_library_loader.cpp:346-360, 362-363` | §1.3 |
@@ -257,6 +261,7 @@
 | GDScript 的 lambda 每次调用都把捕获作为实参接收。给捕获赋值既不改变外面的变量，也影响不到下一次调用。GDScript 对此给出警告 | `modules/gdscript/gdscript_lambda_callable.cpp:101-120`；`modules/gdscript/gdscript_analyzer.cpp:2943-2965` | §3.11 |
 | GDScript 的 lambda 可以命名，名字用于标识它的 Callable，不在其函数体中声明 | `modules/gdscript/gdscript_parser.cpp:3717-3719`；`modules/gdscript/gdscript_lambda_callable.cpp:61-62` | §3.11 |
 | GDScript 重新加载时把 lambda 换成新版本中同一位置的 lambda，lambda 的个数、捕获或参数不同时使它失效 | `modules/gdscript/gdscript_compiler.cpp:3218-3255`；`modules/gdscript/gdscript.cpp:1425-1435` | §12.4 |
+| Array 和 Dictionary 的复制都经 `_ref`。来源的内部指针为空时，Array 报错，不复制；Dictionary 不检查，经空指针读写引用计数 | `core/variant/array.cpp:56-59, 208-213, 974-977`；`core/variant/dictionary.cpp:302-304, 751-756, 776-779` | §12.5 |
 | GDScript 的 `@tool` 作用于整个文件，内部类同样带标记 | `modules/gdscript/gdscript_compiler.cpp:2764, 3007` | §12.6 |
 | 编辑器中挂脚本时，只按所挂脚本能否实例化选择真实例或占位实例。GDScript 脚本不是抽象类，且带 `@tool` 或开启了脚本运行时才能实例化 | `core/object/object.cpp:1065-1072`；`modules/gdscript/gdscript.cpp:257-263` | §12.6 |
 | GDScript 实例的方法沿基类链查找，不看基类是否带 `@tool`；`new()` 也不看，在编辑器中照样创建真实例 | `modules/gdscript/gdscript.cpp:202-254, 1965-1979` | §12.6 |
@@ -280,6 +285,7 @@
 | 编辑器在 Windows 上把扩展库复制为同目录下名字前加 `~` 的副本再加载，复制前删除残留的副本，复制失败就不加载。所以同一项目的第二个编辑器进程加载不了扩展：12-14 在 4.7.2 上开两个编辑器进程实测，第二个报 `Error copying library` 后不加载扩展 | `core/extension/gdextension_library_loader.cpp:199-204`；`platform/windows/os_windows.cpp:486-502` | §13.1 |
 | 编辑器默认用制表符缩进。在开括号后换行时多缩进一层；闭括号紧随光标时移到下一行，回到原来的缩进 | `editor/settings/editor_settings.cpp:859`；`scene/gui/code_edit.cpp:1414-1450, 4263-4266` | §13.2 |
 | 编辑器注释选中的多行时，把 `#` 插在其中非空行最小的缩进处，短于它的行插在行尾。只注释一行时插在缩进之后，全是空行时插在行首 | `editor/gui/code_editor.cpp:1359-1392`；`scene/gui/text_edit.cpp:4817-4825` | §13.2 |
+| 脚本编辑器只在插入文本后重新请求补全；退格时只在已有的补全列表中筛选，不再请求 | `editor/gui/code_editor.cpp:1011-1015`；`scene/gui/code_edit.cpp:838-842` | §13.2 |
 | TextEdit 每次插入或删除文本时版本号加一；撤销一步回到该步之前的版本号，重做回到该步的版本号 | `scene/gui/text_edit.cpp:5483-5491, 5539-5547, 9992, 10032` | §13.1 |
 | `FileAccess.get_modified_time` 只精确到秒：Windows 把以 100 纳秒计的写入时间除成秒，Unix 取 `st_mtime` | `drivers/windows/file_access_windows.cpp:445-450`；`drivers/unix/file_access_unix.cpp:374` | §13.1 |
 | GDScript 导出时至多把源码转为词法单元，加载时才解析和编译 | `modules/gdscript/register_types.cpp:100-117`；`modules/gdscript/gdscript_cache.cpp:369-375, 388` | §1.3、§4.5 |
@@ -291,41 +297,30 @@
 
 | 事实 | 出处 | 用处 |
 |---|---|---|
-| `ResourceUID.uid_to_path` 和 `ensure_path` 从 4.5 起绑定。它们就是 `get_id_path(text_to_id())`，各版本都用后者 | `core/io/resource_uid.cpp:181-199, 327, 334`（`4.4.1-stable`）；`:370-372`（`4.5.2-stable`）；`:239-257`（`ed1daf0`） | 场景索引 |
 | `StreamPeerTCP` 从 4.6 起继承 `StreamPeerSocket`，连接状态的枚举随之移入后者。经 `StreamPeerTCP` 取名在各版本都成立 | `core/io/stream_peer_tcp.h:38`（`4.5.2-stable`）；`:37`（`4.6.3-stable`） | 语言服务器 |
-| `SceneState.get_base_scene_state` 从 4.5 起绑定。各版本的 `get_node_instance(0)` 都给出继承场景的基场景 | `scene/resources/packed_scene.cpp:1724-1737, 2102`（`4.4.1-stable`）；`:2137`（`4.5.2-stable`）；`:1912-1925`（`ed1daf0`） | 场景索引 |
-| `EditorInterface.get_open_scene_roots` 从 4.5 起才有。之前只有 `get_open_scenes`，没有文件的场景给出空路径 | `editor/editor_interface.cpp:666-678, 832`（`4.4.1-stable`）；`:849`（`4.5.2-stable`） | 重构 |
-| `EditorUndoRedoManager.create_action` 的 `mark_unsaved` 从 4.5 起才有。4.4 的每个操作都让历史变为未保存 | `editor/editor_undo_redo_manager.cpp:381-384, 495`（`4.4.1-stable`）；`:523`（`4.5.2-stable`） | 重构的撤销 |
-| 扩展接口 `object_set_script_instance` 从 4.5 起才有，GDScript 在引擎内直接设实例。4.4 上 `new()` 因此经 `set_script()` 挂脚本：引擎先设脚本，`instance_create` 返回后才挂上实例，再发出 `property_list_changed` 和 `script_changed`。初始化式运行时 `get_script()` 已有脚本，`has_method()` 和按名调用还找不到实例。初始化失败时以 `set_script(null)` 卸下实例，它释放实例，也发出这两个信号 | `core/extension/gdextension_interface.cpp:1583-1590, 1834`（`4.5.2-stable`）；`core/object/object.cpp:681-701, 961-1009, 1682-1684`；`modules/gdscript/gdscript.cpp:168, 180, 198`（`4.4.1-stable`） | 规范 §6.1 |
 | `EditorInterface.is_object_edited` 从 4.6 起才有。之前无从得知资源是否在编辑器中改过 | `editor/editor_interface.cpp:909`（`4.6.3-stable`） | 项目服务 |
 | `EditorSettings.add_shortcut` 从 4.6 起绑定 | `editor/settings/editor_settings.cpp:2284`（`4.6.3-stable`） | 快捷键 |
 | `EditorInterface.get_unsaved_scenes` 和 `ScriptEditor.get_unsaved_files` 从 4.7 起才有。之前无从得知哪些场景和脚本未保存 | `editor/editor_interface.cpp:927`；`editor/script/script_editor_plugin.cpp:3801`（`ed1daf0`） | 项目服务、重构 |
 | 编辑器保存场景失败时只弹出对话框，扩展得不到结果；成功时才写文件、把场景记为已保存。场景历史的版本等于保存时的版本，就算没有未保存改动，4.7 之前只能这样判断 | `editor/editor_node.cpp:1996-2021`；`editor/editor_undo_redo_manager.cpp:61-77, 371-384`（`4.4.1-stable`） | 重构先保存 |
 | 4.7 之前编辑器换场景要到它延后的一次调用才结束，期间 `EditorInterface.reload_scene_from_path` 什么都不做。重载场景本身就要换场景，同一次调用里接着重载另一个场景因此不生效。4.7 起换场景当即结束 | `editor/editor_interface.cpp:654-660`；`editor/editor_node.cpp:3835-3840, 3899, 3944, 6074-6082`（`4.4.1-stable`）；`editor/editor_node.cpp:4198, 4254`（`4.5.2-stable`）；`:4521, 4577`（`4.6.3-stable`）；`:4716, 4764`（`ed1daf0`） | 重构后重载场景 |
 | 4.7 之前显示场景时，编辑器延后的 `_set_main_scene_state` 经 `set_filter` 再延后对所选节点面板项的 `Tree.scroll_to_item`，参数是面板项的原始指针，排在其间延后的调用之后。面板项在此之前被释放时，调用的参数检查读到已释放的对象。4.7 起 `_set_main_scene_state` 当即执行 | `editor/editor_node.cpp:3866-3867, 3944`；`editor/gui/scene_tree_editor.cpp:1086-1088, 1664-1666`（`4.4.1-stable`）；`editor/editor_node.cpp:4544-4545, 4624`；`editor/scene/scene_tree_editor.cpp:1113-1115, 1713-1715`（`4.6.3-stable`）；`core/variant/binder_common.h:145-150`（`4.6.3-stable`）；`editor/editor_node.cpp:4760`（`ed1daf0`） | 重构后切换和重载场景 |
-| 4.8 之前节点面板经延后调用 `Tree.scroll_to_item` 滚到所选的面板项，参数是面板项的原始指针。其间切换标签页或重载场景释放了这些面板项时，延后的调用读到已释放的对象。4.8 起延后的调用带面板项的 ObjectID，找不到就跳过 | `editor/scene/scene_tree_editor.cpp:995-1004, 1131-1141`（`4.7.2-stable`）；`editor/scene/scene_tree_editor.cpp:1097-1106, 1233-1243, 1465-1471` | 重构后切换和重载场景 |
+| 4.8 之前节点面板经延后调用 `Tree.scroll_to_item` 滚到所选的面板项，参数是面板项的原始指针。其间切换标签页或重载场景释放了这些面板项时，延后的调用读到已释放的对象。4.8 起延后的调用带面板项的 ObjectID，找不到就跳过 | `editor/scene/scene_tree_editor.cpp:995-1004, 1131-1141`（`ed1daf0`）；`editor/scene/scene_tree_editor.cpp:1097-1106, 1233-1243, 1465-1471`（`6b1d992`） | 重构后切换和重载场景 |
 | 4.7 之前重载一个未显示的场景时，编辑器把它载入新的最后一个标签页，标签栏随之以它为当前页。随后编辑器把它移回原位，再向标签栏要回原来显示的标签页。原来显示的若是最后一个标签页，标签栏认为没有变化，不发信号，编辑器便停在被重载的场景上。4.7 由编辑器自己切回 | `editor/editor_node.cpp:4035-4041, 4173, 6052, 6074-6082`；`editor/editor_data.cpp:829-837`；`editor/gui/editor_scene_tabs.cpp:299-303, 387-389`；`scene/gui/tab_bar.cpp:686-702`（`4.4.1-stable`）；`editor/editor_node.cpp:6989-6997`（`4.6.3-stable`）；`:7153-7159`（`ed1daf0`） | 重构后重载场景 |
 | 只开着一个场景时从磁盘重载它，编辑器释放了节点面板所显示的节点，却不让面板换掉它，直到延后恢复场景的选择。其间脚本标签页的检查会让节点面板读这个已释放的节点 | `editor/editor_node.cpp:1272-1299, 3763-3785, 4152-4161`；`editor/editor_data.cpp:644-653, 1301-1310`；`editor/plugins/script_text_editor.cpp:526-575`；`editor/plugins/script_editor_plugin.cpp:3938-3940`；`editor/node_dock.cpp:86-88`；`editor/connections_dialog.cpp:1412-1431`（`4.4.1-stable`） | 脚本标签页的检查 |
 | 编辑器获得焦点时，对文件在磁盘上变过的已打开场景弹出询问框。只有“从磁盘重新加载”（先关闭场景再载入）和“忽略外部改动”（保存）处理它们，直接关掉询问框什么都不做，下次获得焦点再问。关闭场景时先通知各插件 | `editor/editor_node.cpp:774-779, 1230-1299, 7915-7920`；`editor/editor_data.cpp:644-649`（`4.4.1-stable`）；`editor/editor_node.cpp:1479-1561`（`4.6.3-stable`） | 重构先保存 |
 | `Resource.copy_from_resource` 从 4.7 起绑定，之前 `copy_from` 不对扩展开放 | `core/io/resource.cpp:225-252`（`4.6.3-stable`）；`:762`（`ed1daf0`） | 重构 |
 | 以 `CACHE_MODE_REPLACE` 加载时，文本资源读进缓存中的同一对象，先重置其状态 | `scene/resources/resource_format_text.cpp:679-684`（`4.4.1-stable`） | 4.7 之前重构后重读资源 |
 | `INT64_MIN` 等整数界限从 4.7 起是全局常量，之前扩展接口里没有全局常量 | `core/core_constants.cpp:739-749`（`ed1daf0`）；`core/extension/extension_api_dump.cpp:524`（`4.6.3-stable`） | 规范 §4.5 |
-| 4.4 的 `Node.set_name` 接受 String，而 `name` 的读取方法返回 StringName；4.5 起两者都是 StringName。各版本中只有这一处属性的写入方法与读取方法类型不同 | `scene/main/node.h:458`（`4.4.1-stable`）；`:480`（`4.5.2-stable`） | 属性经写入方法写入 |
-| `PROPERTY_HINT_FILE_PATH` 与 GDScript 的 `@export_file_path` 从 4.5 起才有 | `core/object/object.h:98`；`modules/gdscript/gdscript_parser.cpp:106`（`4.5.2-stable`） | 规范 §2.3 |
 | GDScript 的 `@export_multiline` 从 4.6 起接受一个提示参数，检查器从 4.6 起读它的 `monospace`、`no_wrap`；4.5 的检查器不读提示 | `modules/gdscript/gdscript_parser.cpp:110`；`editor/inspector/editor_properties.cpp:3814-3816`（`4.5.2-stable`）；`modules/gdscript/gdscript_parser.cpp:163`；`editor/inspector/editor_properties.cpp:3982-3991`（`4.6.3-stable`） | 规范 §2.3 |
 | `ResourceUID.get_id_path` 查不到 uid 时，4.6 起只在读过缓存后报错，之前总报错。编辑器扫描到新文件时查它的 uid，4.6 起先看缓存里有没有 | `core/io/resource_uid.cpp:202`；`editor/file_system/editor_file_system.cpp:905-906`（`4.5.2-stable`）；`core/io/resource_uid.cpp:211`；`editor/file_system/editor_file_system.cpp:905-907`（`4.6.3-stable`） | 迁移测试 |
-| 4.5 之前无界面编辑器导入场景时也生成预览，假渲染器取不到视口的图像，报 `Parameter "t" is null`；4.5 起画不出窗口时不生成 | `editor/import/3d/resource_importer_scene.cpp:3185`；`editor/editor_interface.cpp:212`（`4.4.1-stable`）；`editor/editor_interface.cpp:233`（`4.5.2-stable`） | 引擎测试 |
 | 4.6 之前编辑器的语言只取自编辑器设置，命令行的 `--language` 不改变它 | `editor/settings/editor_settings.cpp:431, 1324-1332`（`4.5.2-stable`） | 引擎测试 |
 | Web 导出从 4.5 起把预设的 `variant/extensions_support` 报为特性 `web_extensions` 或 `web_noextensions`，各版本的导出插件都能用 `get_option` 读这一选项 | `platform/web/export/export_plugin.cpp:358-360`（`4.5.2-stable`）；`editor/export/editor_export_plugin.cpp:137-140`（`4.4.1-stable`） | 导出检查 |
-| `Logger` 与 `OS.add_logger` 从 4.5 起才有 | `core/core_bind.h:123-124`；`core/core_bind.cpp:847`（`4.5.2-stable`） | 引擎测试读错误 |
 | `Script.has_script_method`、`ScriptEditor.close_file` 和 `save_all_scripts` 从 4.7 起绑定 | `core/object/script_language.cpp:175`；`editor/script/script_editor_plugin.cpp:3803-3804`（`ed1daf0`） | 编辑器检查 |
 | `Tree.get_custom_drawing_canvas_item` 从 4.7 起才有。之前自定义绘制画在 Tree 自己的画布项上；4.6 的单元格画在它的子画布项上，盖住所画 | `scene/gui/tree.cpp:1976, 2481`（`4.4.1-stable`）；`:2644, 6958-6959`（`4.6.3-stable`）；`:7228`（`ed1daf0`） | 引用面板 |
 | 补全类别 `CODE_COMPLETION_KIND_KEYWORD` 从 4.7 起才有。之前 GDScript 把关键字作为纯文本补全 | `core/object/script_language.h:299`；`modules/gdscript/gdscript_editor.cpp:1564-1588`（`4.6.3-stable`）；`core/object/script_language.h:304`（`ed1daf0`） | 补全 |
 | 扩展接口从 4.6 起标出必不为空的结果和参数，之前没有这类标记 | `core/extension/extension_api_dump.cpp:91`（`4.6.3-stable`） | 规范 §10.2、§10.3 |
 | 4.5 和 4.6 的构建取 4.7 扩展接口标出的非空结果与参数，只取该版本有同一方法、同位置同名同类型参数的那些。这些结果与 `binding_metadata.txt` 的 26 条在 4.4.1、4.5.2、4.6.3 都成立，没有去掉的；`Tween.tween_await` 从 4.7 起才有。核对时把各版本的函数定义与 4.7.2 逐个比较。差别只在报错的写法、改了名的辅助函数和与返回值无关的语句，返回 null 前都报错。`SceneTree` 的 `root` 只在构造时赋值、在 `finalize` 中清空，`set_multiplayer` 拒绝 null，与 4.7.2 相同 | `scene/main/scene_tree.h:290`；`scene/main/scene_tree.cpp:721, 1654, 1858, 1886`；`scene/animation/tween.cpp:78-90`（`4.4.1-stable`）；`scene/main/scene_tree.h:302`；`scene/main/scene_tree.cpp:851, 1811, 2034, 2066`（`4.5.2-stable`）；`scene/main/scene_tree.h:303`；`scene/main/scene_tree.cpp:853, 1818, 2042, 2074`（`4.6.3-stable`） | 规范 §10.2 |
 | 4.5 起检查器以 `EditorPropertyVariant` 编辑标了 `PROPERTY_USAGE_NIL_IS_VARIANT` 的 NIL 属性，GDScript 也从 4.5 起导出 Variant。4.4 的检查器对任何 NIL 属性只显示空值 | `editor/editor_properties.cpp:3518-3521`；`modules/gdscript/gdscript_parser.cpp:4535-4542`（`4.4.1-stable`）；`editor/inspector/editor_properties.cpp:3703-3708`（`4.5.2-stable`） | 导出 Variant 和值类型的 T? |
-| GDScript 的 `@abstract` 从 4.5 起才有 | `modules/gdscript/gdscript_parser.cpp:96-98`（`4.4.1-stable`）；`:99`（`4.5.2-stable`） | 反向转换 |
-| 调试器的 `set_ignore_error_breaks` 从 4.5 起才有。之前跳过断点时仍停在错误处 | `core/debugger/remote_debugger.cpp:404, 568-573`（`4.4.1-stable`）；`:528-530`（`4.5.2-stable`） | 引擎测试 |
 | 4.8 之前 GDScript 解析 `extends 全局类名` 时把基类文件当作 GDScript 解析，失败时只报“Could not resolve super class” | `modules/gdscript/gdscript_analyzer.cpp:469-485`；`modules/gdscript/gdscript_cache.cpp:83-92`（`ed1daf0`） | 规范 §11.2 |
 | 4.8 之前 `GDScriptFunctionState` 还绑定 `resume` 和 `is_valid`，`is_valid` 在恢复执行之后总是为假 | `modules/gdscript/gdscript_function.cpp:288-307, 337, 364-370`（`ed1daf0`） | 规范 §9.8 |
 | 4.8 之前 GDScript 保留状态的重载按成员名搬移旧值，不检查类型，新增的成员为 null | `modules/gdscript/gdscript.cpp:2038-2064`（`ed1daf0`） | 规范 §12.4、§12.6 |

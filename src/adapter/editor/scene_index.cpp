@@ -740,24 +740,9 @@ std::optional<compiler::Scene> SceneIndex::scene(const std::string &p_path) cons
 	return entry->scene.nodes.empty() && entry->scene.resources.empty() ? std::nullopt : std::optional<compiler::Scene>(entry->scene);
 }
 
-namespace {
-
-// ResourceUID binds uid_to_path() and ensure_path() from Godot 4.5, which do
-// this (core/io/resource_uid.cpp:239-257; ed1daf0).
-String uid_to_path(const String &p_uid) {
-	ResourceUID *uids = ResourceUID::get_singleton();
-	return uids->get_id_path(uids->text_to_id(p_uid));
-}
-
-String ensure_path(const String &p_uid_or_path) {
-	return p_uid_or_path.begins_with("uid://") ? uid_to_path(p_uid_or_path) : p_uid_or_path;
-}
-
-} // namespace
-
 // The setting may hold a uid:// path (main/main.cpp:4336-4345; ed1daf0).
 std::string SceneIndex::main_scene() const {
-	return to_utf8(ensure_path(ProjectSettings::get_singleton()->get_setting("application/run/main_scene", String())));
+	return to_utf8(ResourceUID::ensure_path(ProjectSettings::get_singleton()->get_setting("application/run/main_scene", String())));
 }
 
 namespace {
@@ -809,7 +794,7 @@ std::optional<compiler::ResourceInfo> SceneIndex::resource(const std::string &p_
 }
 
 std::string SceneIndex::uid_path(const std::string &p_uid) const {
-	return to_utf8(uid_to_path(to_godot(p_uid)));
+	return to_utf8(ResourceUID::uid_to_path(to_godot(p_uid)));
 }
 
 std::vector<std::string> SceneIndex::dependencies(const std::string &p_path) const {
@@ -878,7 +863,7 @@ std::string SceneIndex::autoload_path(const std::string &p_name) const {
 		return std::string();
 	}
 	const String value = settings->get_setting(setting);
-	return value.begins_with("*") ? to_utf8(ensure_path(value.substr(1))) : std::string();
+	return value.begins_with("*") ? to_utf8(ResourceUID::ensure_path(value.substr(1))) : std::string();
 }
 
 std::map<std::string, std::string> SceneIndex::global_class_paths() const {

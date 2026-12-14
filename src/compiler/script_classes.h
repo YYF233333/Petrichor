@@ -56,7 +56,9 @@ std::string file_at(const std::string &p_path, const std::string &p_from, const 
 // script only in types holds it (§2.1), and a class of another file whose
 // typed container the class builds as it loads, in a constant, a static
 // variable or _static_init(). A container of a class of the file is
-// built once the file's script is registered, except in a constant.
+// built once the file's script is registered, except in a constant. A class
+// of another language named by its global name is none: its script loads
+// where the name is evaluated, not with the class (spec §11.1).
 struct LoadEdge {
 	std::string file;
 	TokenRange at;

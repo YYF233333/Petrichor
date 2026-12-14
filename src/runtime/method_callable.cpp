@@ -22,8 +22,7 @@ ScriptResolver script_resolver = nullptr;
 thread_local std::vector<ClassHandle> loading_files;
 
 // Whether the object exists, without the wrapper that ObjectDB::get_instance()
-// finds or makes under a lock of the object's
-// (thirdparty/godot-cpp/include/godot_cpp/core/object.hpp:110-116; core/object/object.cpp:2167-2169).
+// finds or makes under a lock of the object's (object_id_of() in values.h).
 bool alive(ObjectID p_object) {
 	return gdextension_interface::object_get_instance_from_id(uint64_t(p_object)) != nullptr;
 }

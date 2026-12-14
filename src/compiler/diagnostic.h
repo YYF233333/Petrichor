@@ -36,6 +36,14 @@ inline std::string applied(const std::string &p_text, const std::vector<CheckedE
 // What a quick fix (spec §13.2) does, which decides whether it is automatic:
 // it is the one obvious change, keeps what the code meant in GDScript, comes
 // first, needs no input, and fixing all applies the fixes of one such kind.
+// An automatic one changes the expression or statement reported, or the call
+// or local declaration around it: the call's other int arguments, the call
+// whose literal name or null argument is reported, the type written for the
+// local that the reported value initializes. Two reach further. Pub writes
+// pub before one declaration, which may be in another file. MemberItself, for
+// a signal connected to a local declared with Callable(obj, "m") and not
+// assigned again, declares the local `:= obj.m`; each connection to it gives
+// that edit, which fixing all applies once (fixed_together()).
 // Clang and Swift ask a fix-it on an error to be the likely one, and the
 // compiler to go on as if it were applied, as assumed() says
 // (clang/docs/InternalsManual.rst, "Fix-It Hints"; swift/docs/Diagnostics.md, "Fix-its").
