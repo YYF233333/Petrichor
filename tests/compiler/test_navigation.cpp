@@ -301,6 +301,14 @@ class Inner:
 	CHECK(comment_of(ignored[0].properties, "x").description == "Of x.");
 }
 
+// From Godot 4.8 an empty line starts a paragraph, where 4.7.2 joined the
+// lines around it with a space (modules/gdscript/gdscript_parser.cpp:3957-3958;
+// 6b1d992).
+TEST_CASE("an empty line of a ## comment starts a paragraph, as GDScript of Godot 4.8 reads it") {
+	const std::vector<compiler::ClassDoc> docs = documentation("extends Node\n## Its speed,\n##\n## in meters.\n##\n##\n## Per second.\nvar speed := 1.0\n");
+	CHECK(comment_of(docs[0].properties, "speed").description == "Its speed,\nin meters.\nPer second.");
+}
+
 TEST_CASE("a declaration of the engine is filed as its documentation files it") {
 	CHECK(lookup("Timer") == "class Timer");
 	CHECK(lookup("timeout") == "signal Timer.timeout");

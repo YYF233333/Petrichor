@@ -89,6 +89,7 @@ struct EngineCaps {
 	bool multiline_takes_hint_args;
 	bool lists_unsaved_files;
 	bool tracks_resource_edits;
+	bool empty_doc_line_starts_paragraph;
 };
 
 extern const EngineCaps ENGINE_CAPS;
