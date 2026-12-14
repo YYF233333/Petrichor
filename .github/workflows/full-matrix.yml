@@ -836,11 +836,11 @@ jobs:
           disable-animations: true
           script: python tests/acceptance/run.py godot/Godot_v${{ matrix.godot }}_linux.x86_64 templates dist/petrichor-*-godot-${{ steps.engine.outputs.minor }}-addon.zip --target Android
 
-  # Build the exported Xcode project for iOS devices without signing.
+  # The 4.8 device template links Metal symbols from the iOS 26 SDK.
   acceptance_ios:
     name: ios acceptance on ${{ matrix.godot }}
     needs: package
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     strategy:
       fail-fast: false
