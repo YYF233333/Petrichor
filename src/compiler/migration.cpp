@@ -94,7 +94,6 @@ bool in_constant(const std::vector<Token> &p_tokens, size_t p_at) {
 struct Scripts {
 	std::set<std::string> files;
 	std::map<std::string, std::string> up; // Toward the representative of its tree.
-	std::set<std::string> tools;
 	std::map<std::string, std::vector<Access>> accessed; // By the file accessed.
 
 	std::string tree(const std::string &p_file) {
@@ -124,9 +123,6 @@ struct Scripts {
 		const std::vector<Token> &tokens = p_source.tokens;
 		std::map<std::string, std::pair<std::string, bool>> names = p_global;
 		for (size_t i = 0; i + 1 < tokens.size(); i++) {
-			if (tokens[i].kind == TokenKind::At && is_word(tokens[i + 1], "tool")) {
-				tools.insert(p_file);
-			}
 			if ((tokens[i].kind != TokenKind::Const && tokens[i].kind != TokenKind::Var) || tokens[i + 1].kind != TokenKind::Identifier) {
 				continue;
 			}
@@ -258,8 +254,8 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 		result.left_out.emplace_back(file, "a script template, from which the editor makes new scripts");
 	}
 	// A plugin stays in GDScript unless a path lies inside it (spec §1), and
-	// so do the trees with @tool or a file whose .pet is there already, and
-	// what a file staying there accesses at class level.
+	// so do the trees with a file whose .pet is there already, and what a file
+	// staying there accesses at class level.
 	const auto plugin = [](const std::string &p_path) {
 		const std::string addons = "res://addons/";
 		return p_path.rfind(addons, 0) == 0 ? p_path.substr(0, p_path.find('/', addons.size())) : std::string();
@@ -279,9 +275,6 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 		if (!plugin(file).empty() && !asked_plugins.count(plugin(file))) {
 			leave(file, std::string(), ", of a plugin left out");
 		}
-	}
-	for (const std::string &tool : scripts.tools) {
-		leave(tool, "it has @tool", ", which has @tool");
 	}
 	for (const std::string &file : scripts.files) {
 		if (p_project.script_source(migrated_path(file))) {

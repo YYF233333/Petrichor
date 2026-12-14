@@ -56,21 +56,23 @@ TEST_CASE("a migration takes the inheritance tree and the files that GDScript co
 	CHECK(taken.unknown.empty());
 }
 
-TEST_CASE("a migration leaves out the trees with @tool, and what a file left out uses at class level") {
-	FakeProject project = gdscript_project();
+// Spec §12.6 runs a file with @tool in the editor, as GDScript does.
+TEST_CASE("a migration takes a file with @tool and its inheritance tree") {
+	const FakeProject project = gdscript_project();
 	const compiler::MigrationSet tool = compiler::migration_set(fake_engine(), project, { "res://tool_child.gd", "res://none" });
-	CHECK(tool.files.empty());
-	CHECK(tool.left_out == Pairs{
-								   { "res://tool.gd", "it has @tool" },
-								   { "res://tool_child.gd", "in the inheritance tree of res://tool.gd, which has @tool" },
-						   });
+	CHECK(tool.files == std::set<std::string>{ "res://tool.gd", "res://tool_child.gd" });
+	CHECK(tool.added == Pairs{ { "res://tool.gd", "in the inheritance tree of res://tool_child.gd" } });
+	CHECK(tool.left_out.empty());
 	CHECK(tool.unknown == std::vector<std::string>{ "res://none" });
+}
 
-	project.add_script("res://inspector.gd", "@tool\nextends Node\nvar kind: Base.Kind\n");
+TEST_CASE("a migration leaves out the tree of what a file left out uses at class level") {
+	FakeProject project = gdscript_project();
+	project.add_script("res://addons/kit/inspector.gd", "@tool\nextends Node\nvar kind: Base.Kind\n");
 	const compiler::MigrationSet base = compiler::migration_set(fake_engine(), project, { "res://maker.gd", "res://other.gd" });
 	CHECK(base.files == std::set<std::string>{ "res://maker.gd" });
 	CHECK(base.left_out == Pairs{
-								   { "res://base.gd", "res://inspector.gd, left out, uses Base.Kind of it as a type" },
+								   { "res://base.gd", "res://addons/kit/inspector.gd, left out, uses Base.Kind of it as a type" },
 								   { "res://child.gd", "in the inheritance tree of res://base.gd, left out" },
 								   { "res://other.gd", "in the inheritance tree of res://base.gd, left out" },
 						   });
@@ -345,7 +347,7 @@ TEST_CASE("an export written PackedScene takes the class of the roots of the sce
 
 // starship-olympics' Parade.alien_scene (actors/environments/Parade.gd:4,
 // 31-37; Parade.tscn), whose scene's root has Alien.gd, a GDScript class left
-// out with the @tool tree of its base, whose members cannot be read; a
+// out, whose members cannot be read; a
 // TileMap and a RigidBody2D there.
 TEST_CASE("an export written PackedScene takes the engine class of its scenes' roots, where their class's PackedScene[T] does not check") {
 	FakeProject project;
