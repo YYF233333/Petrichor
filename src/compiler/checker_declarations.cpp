@@ -1493,7 +1493,8 @@ void Checker::check_body(FuncDecl &r_function) {
 	const bool ends = always_ends(r_function.body, false);
 	if (!ends) {
 		// GDScript returns null
-		// (modules/gdscript/gdscript_vm.cpp:496, 3944-3949, 4027; 6b1d992).
+		// (modules/gdscript/gdscript_byte_codegen.cpp:184,
+		// modules/gdscript/gdscript_vm.cpp:496, 3944-3949, 4027; 6b1d992).
 		flow(r_function.slot, Type::of(TypeKind::None), TokenRange{ r_function.name_token, r_function.name_token });
 	}
 	if (r_function.has_body && r_function.return_type.kind != TypeKind::Void && !r_function.return_type.is_error() && !ends) {

@@ -52,11 +52,24 @@ inline godot::Variant::Type type_of(const godot::Variant &p_value) {
 inline const uint8_t *data_of(const godot::Variant &p_value) {
 	return reinterpret_cast<const uint8_t *>(&p_value) + 8;
 }
+// Hot paths leave out godot-cpp's conveniences that cost a lookup or a call
+// into the engine. Its conversion of a Variant to Object * and its
+// ObjectDB::get_instance() find or make the object's wrapper under a lock of
+// the object's (thirdparty/godot-cpp/src/variant/variant.cpp:443-450,
+// thirdparty/godot-cpp/include/godot_cpp/core/object.hpp:110-116,
+// thirdparty/godot-cpp/src/core/object.cpp:39-61; 8070599;
+// core/object/object.cpp:2242-2244; 6b1d992). Where only the engine's pointer
+// or the ID is needed, object_pointer(), object_id_of() and
+// gdextension_interface::object_get_instance_from_id() give it without
+// either. The default is_valid() of a CallableCustom finds the wrapper too,
+// so each Callable of this library overrides it
+// (thirdparty/godot-cpp/src/variant/callable_custom.cpp:100-103; 8070599).
+// StringName::is_empty() and Object::get_instance_id() are each a call into
+// the engine (thirdparty/godot-cpp/binding_generator.py:1405-1428, 2205-2232;
+// 8070599).
 inline uint64_t object_id_of(const godot::Variant &p_value) {
 	return *reinterpret_cast<const uint64_t *>(data_of(p_value));
 }
-// The engine's pointer to the object, without the wrapper godot-cpp would
-// look up for it.
 inline GDExtensionObjectPtr object_pointer(const godot::Variant &p_value) {
 	return *reinterpret_cast<const GDExtensionObjectPtr *>(data_of(p_value) + 8);
 }
