@@ -287,7 +287,7 @@
 
 ## 旧引擎版本
 
-4.5 和 4.6 各有自己的构建，用各自的接口（实现架构 §6.3）。下表是实现用到的、4.5 之后才有的接口与行为，以及更早版本的情况。出处后括号里是版本标签或提交。
+4.5 到 4.7 各有自己的构建，用各自的接口（实现架构 §6.3）。下表是实现用到的、4.5 之后才有的接口与行为，以及更早版本的情况。出处后括号里是版本标签或提交。
 
 | 事实 | 出处 | 用处 |
 |---|---|---|
@@ -332,3 +332,7 @@
 | 4.8 之前 UndoRedo 只跳过对象已不存在的操作，不问 Callable 是否有效 | `core/object/undo_redo.cpp:357-360`（`ed1daf0`） | 函数值以脚本为对象 |
 | 4.8 之前 GDScript 脚本能否实例化不看它是否抽象 | `modules/gdscript/gdscript.cpp:256-262`（`ed1daf0`） | 规范 §12.6 |
 | 4.8 之前编辑器注释选中的行时，把 `#` 插在每行的缩进之后，空行则插在行首 | `editor/gui/code_editor.cpp:1356-1371`（`ed1daf0`） | 格式化保留注释的层级 |
+| 4.8 之前 GDScript 用空格连接 `##` 注释中的空行与前后的行，4.8 起空行开始新的一段 | `modules/gdscript/gdscript_parser.cpp:3955-3956`（`ed1daf0`）；`:3957-3958`（`6b1d992`） | 帮助与悬停 |
+| 4.8 之前运算符表中 bool 只有 `<` 和 `>`，4.8 起也有 `<=` 和 `>=` | `core/variant/variant_op.cpp:731, 762`（`ed1daf0`）；`:747, 779`（`6b1d992`） | 检查器 |
+| 4.8 之前 C# 源码生成器不给对象属性标类名，给对象返回值标原生类。4.8 起两者都标 `[GlobalClass]` 的类名，没有时标原生类 | `modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptPropertiesGenerator.cs:626-627`；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptMethodsGenerator.cs:401-404`（`ed1daf0`）；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ExtensionMethods.cs:51-60`；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptPropertiesGenerator.cs:632-636, 702-703`；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptMethodsGenerator.cs:368-371`（`6b1d992`） | 规范 §11.1 |
+| 4.8 之前带线程的 Web 游戏退出时等待未启动的音频线程并报错，4.8 起先检查线程是否启动 | `platform/web/audio_driver_web.cpp:450-453`（`ed1daf0`）；`:458-462`（`6b1d992`） | 验收测试 |
