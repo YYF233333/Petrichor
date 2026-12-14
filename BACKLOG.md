@@ -31,6 +31,7 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
     - count the global names that such code evaluates as edges, as spec §7.6 counts the typed containers that the class builds as it loads (`load_edges()` already tells that code apart, `src/compiler/script_classes.cpp`), and the global names between GDScript files on the way. It refuses code that GDScript runs;
     - initialize static variables at first use also in a game, as the editor does (spec §4.8). It changes when the static initializers of legal code run. Leaving the class out of the loader before they run is not possible on 4.5 to 4.8: a load of a path from the thread that is loading it gets the task in progress and `ERR_BUSY`, and the cache is looked up only for a new task (`core/io/resource_loader.cpp:769-777, 800-811, 1046-1057`, `6b1d992`).
   - Corpus v3 by text matching (12-15): 15 pairs of files close such a cycle directly with the GDScript file free to stay when the other migrates. By their lines, 10 have the crash's shape, a static initializer that uses a GDScript class whose code names the class back, in 6 repositories, three of them games (BDCC2's `Game/GM.gd`, youtd2's `src/towers/tower.gd`, sourceofmana's `sources/launcher/LauncherCommons.gd`); none was run. 5 are not cycles: read in their source, the name is in an instance method or in a lambda that the initializer only stores. 11 pairs close through one GDScript file and 13 through longer paths, not read. The crash needs the GDScript file to stay, as in a partial migration.
+  - For the second candidate nothing has run: there is no prototype, and the corpus's static initializers with side effects are not counted. `docs/design-notes.md` (the paragraph that begins "另外两种做法都没有采用") rejected loading every `preload` at first use because the preloaded scripts' static initialization would move to first use; the second candidate moves it so in a game.
 
 ## Later releases
 
@@ -258,6 +259,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
   - a scene-saved value triggering a pre-ready setter error, and `if is_node_ready():` guarding it (§6.5);
   - GDScript assigning a cancelled `Transform3D` coroutine result (§9.8);
   - a lambda created before a body-only hot reload running its old body (§12.4).
+- The style rules of the Chinese documents are checked on a commit's changed lines only. `python tools/check_doc_style.py --all README.md docs/*.zh.md`, which reads the documents whole, ran in CI's Pre-commit workflow until `6a96280c` removed the workflow (owner, 12-15), and runs nowhere now. A rule added to the checker does not reach text already written. Open: whether the whole-document run belongs to a release's gate or to a hook.
 
 ## Performance
 
