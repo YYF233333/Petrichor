@@ -42,7 +42,7 @@ Writing entries:
 
 ### Added
 
-- Platforms: The addon `godot-4.8` is built for Godot 4.8 and later, and the demo has it, while Godot 4.7 takes `godot-4.7`, as 4.5 and 4.6 take theirs ([83587b3b](https://github.com/YYF233333/Petrichor/commit/83587b3b)).
+- Platforms: Godot 4.8 and later take the new addon `godot-4.8`, where they took `godot-4.7`, which is now for Godot 4.7 alone, and the demo needs Godot 4.8, where it needed 4.7 ([83587b3b](https://github.com/YYF233333/Petrichor/commit/83587b3b)).
 - Language: With the addon for Godot 4.8, `bool` values compare by `<=` and `>=`, as GDScript of 4.8 allows, where they were a compile error ([83587b3b](https://github.com/YYF233333/Petrichor/commit/83587b3b)).
 - Editor: Scripts with `@tool` run in the editor with the code of their bases, as do `new()`, static functions and `@export_tool_button`, and tool code reads, writes and changes in place the `@export` members of other nodes' placeholders ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [24bcbbbf](https://github.com/YYF233333/Petrichor/commit/24bcbbbf)).
 - Editor: Saving a `@tool` script swaps in new function bodies, other changes turn its objects into placeholders whose scenes a warning and a toast name, and static variables start again when their declarations, initializers or `_static_init()` change ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd), [a625aefd](https://github.com/YYF233333/Petrichor/commit/a625aefd)).
