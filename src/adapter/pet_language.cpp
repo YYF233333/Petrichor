@@ -500,8 +500,10 @@ Dictionary PetLanguage::_debug_get_stack_level_locals(int32_t p_level, int32_t p
 	PackedStringArray names;
 	Array values;
 	const uint32_t line = uint32_t(frame->line);
-	// Not a dead slot: the engine reports an error as it copies the value
-	// (core/variant/array.cpp:59; 6b1d992), and calling its methods crashes.
+	// Not a dead slot: copying one, the engine reports an error for an Array
+	// and reads through a null pointer for a Dictionary
+	// (core/variant/array.cpp:56-59, core/variant/dictionary.cpp:302-304;
+	// 6b1d992), and calling its methods crashes.
 	for (const bytecode::Slot &slot : frame->function->slots) {
 		const TypeImage &type = frame->image->types[slot.type];
 		const bool in_scope = slot.last_line == 0 || (slot.first_line <= line && line <= slot.last_line);
