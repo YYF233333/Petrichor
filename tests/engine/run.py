@@ -1533,7 +1533,9 @@ def run_pet_group(godot):
         expect("pet: --version prints the version the repository's VERSION gives", (code, out) == (0, f"petrichor {version}\n"), out + err)
         error = "broken.pet:5:15: error: Cannot assign a value of type String as int."
         summary = "petrichor check: 1 script(s), 0 scene(s), 0 resource file(s), {} with errors"
+        started = time.monotonic()
         code, headless, err = pet("check", "--godot", godot)
+        say(f"first pet check (--import and --petrichor-check combined) took {time.monotonic() - started:.2f} s")
         expect("pet: without a service, a headless editor checks a fresh copy, and pet prints only the command's text", (code, headless.splitlines()) == (1, [error, summary.format(1)]), headless + err)
         expect("pet: check writes no bytecode", not list(project.glob(".godot/**/*.petc")))
 

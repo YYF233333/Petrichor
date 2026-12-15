@@ -772,8 +772,14 @@ jobs:
           - godot: *godot48
             api: 34
             arch: x86_64
+          - godot: *godot47
+            api: 34
+            arch: x86_64
           # The last API with an x86 image of the default target.
           - godot: *godot48
+            api: 29
+            arch: x86
+          - godot: *godot47
             api: 29
             arch: x86
           # The oldest engine, whose builds take another NDK.

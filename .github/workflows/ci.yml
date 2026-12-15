@@ -45,6 +45,7 @@ jobs:
           path: .scons_cache
           key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**') }}
           restore-keys: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-
+      - run: &start_cache touch "$RUNNER_TEMP/scons-start"
       - if: matrix.build == 'default'
         run: |
           scons -j"$(nproc)" compiler_tests
@@ -56,6 +57,8 @@ jobs:
         run: |
           scons -j"$(nproc)" compiler_tests use_llvm=yes debug_symbols=yes sanitize=yes
           ASAN_SYMBOLIZER_PATH=$(clang -print-prog-name=llvm-symbolizer) tests/compiler/bin/compiler_tests --fuzz=1:40
+      # SCons touches cache hits. Drop superseded objects before saving.
+      - run: &trim_cache find .scons_cache -mindepth 2 -type f ! -newer "$RUNNER_TEMP/scons-start" -delete
 
   linux_smoke:
     runs-on: ubuntu-24.04
@@ -78,7 +81,9 @@ jobs:
           path: .scons_cache
           key: smoke-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**') }}
           restore-keys: smoke-${{ steps.toolchain.outputs.key }}-
+      - run: *start_cache
       - run: scons -j"$(nproc)" target=editor
+      - run: *trim_cache
       - uses: actions/cache@v4
         id: editor
         with:
