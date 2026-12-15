@@ -1065,6 +1065,9 @@ ValueCheck class_check(const ClassImage &p_image, uint32_t p_index) {
 
 // The classes whose static initialization runs on this thread, innermost last.
 thread_local std::vector<const ClassImage *> initializing;
+// The files whose classes initialize on this thread, one after another, by
+// the static variables of their top classes, which the images of a file share.
+thread_local std::vector<const Statics *> initializing_files;
 // Guards the states of static variables, which another thread waits on while
 // one thread initializes them.
 std::mutex statics_mutex;
@@ -1090,6 +1093,27 @@ void set_state(Statics &r_statics, Statics::State p_state) {
 	statics_changed.notify_all();
 }
 
+bool initialize_class(const ClassHandle &p_image);
+
+// The class at the top of the class's file, whose static initialization takes
+// the file's inner classes after its own (spec §4.8).
+ClassHandle file_class(const ClassImage &p_image) {
+	return { p_image.file->shared_from_this(), 0 };
+}
+
+// A base of another file initializes with the rest of its file, as its file
+// did on loading in the game before the class's file loaded (spec §4.8,
+// §12.6); false when the base's initialization ended in a program error.
+bool initialize_base(const ClassHandle &p_base, const ClassImage &p_class) {
+	if (p_base->file != p_class.file) {
+		const ClassHandle top = file_class(*p_base);
+		if (top->statics->state.load(std::memory_order_acquire) == Statics::State::Uninitialized) {
+			vm::initialize_statics(top);
+		}
+	}
+	return initialize_class(p_base);
+}
+
 // The class's own static initialization, after its base's; false when it, or
 // its base's, ended in a program error.
 bool initialize_class(const ClassHandle &p_image) {
@@ -1107,7 +1131,8 @@ bool initialize_class(const ClassHandle &p_image) {
 		statics.next = 0;
 	}
 	initializing.push_back(p_image.get());
-	bool ok = !p_image->base_class_image() || initialize_class(p_image->base_class_image());
+	const ClassHandle base = p_image->base_class_image();
+	bool ok = !base || initialize_base(base, *p_image);
 	if (ok && p_image->module.static_init_function >= 0) {
 		GDExtensionCallError error;
 		bool failed = false;
@@ -1132,10 +1157,12 @@ bool static_ready(const ClassImage &p_owner, uint32_t p_variable, String &r_erro
 				r_error = vformat("%s cannot be used: the static initialization of %s failed.", name, class_label(p_owner));
 				return false;
 			case Statics::State::Uninitialized:
-				if (!initialize_class(p_owner.self_handle())) {
-					continue;
+				vm::use_class(p_owner);
+				if (statics.state.load(std::memory_order_acquire) == Statics::State::Uninitialized) {
+					// Its file initializes, and would reach it later.
+					initialize_class(p_owner.self_handle());
 				}
-				break;
+				continue;
 			case Statics::State::Initializing: {
 				if (statics.thread != std::this_thread::get_id()) {
 					initialize_class(p_owner.self_handle());
@@ -1568,6 +1595,15 @@ class Execution {
 		copy_value(image.types[p_op[1]], statics.at(variable.offset), p_frame + p_op[3]);
 		if (!variable.has_initial) {
 			statics.next = p_op[2] + 1;
+		}
+	}
+
+	// In the game a static variable that the class inherits does not load it.
+	PETRICHOR_NOINLINE void op_use_class(const uint32_t *p_op) {
+		if (Engine::get_singleton()->is_editor_hint()) {
+			if (const ClassHandle used = image.link_class(p_op[1])) {
+				vm::use_class(*used);
+			}
 		}
 	}
 
@@ -2308,6 +2344,7 @@ class Execution {
 			if (static_target) {
 				callee = static_target->image.get();
 				index = static_target->function;
+				vm::use_class(*callee);
 			}
 			callee_context = &receiver.context;
 		} else {
@@ -3443,6 +3480,9 @@ public:
 				case Op::INIT_STATIC:
 					op_init_static(code + pc, frame);
 					NEXT(INIT_STATIC);
+				case Op::USE_CLASS:
+					op_use_class(code + pc);
+					NEXT(USE_CLASS);
 				case Op::INIT_CONSTANT:
 					image.set_constant(code[pc + 2], frame + code[pc + 3]);
 					NEXT(INIT_CONSTANT);
@@ -4846,6 +4886,7 @@ bool get_static(const ClassHandle &p_image, const StringName &p_name, Variant &r
 	if (!owner) {
 		return false;
 	}
+	use_class(*p_image);
 	const bytecode::Member &variable = owner->module.statics[index];
 	r_value = static_usable(*owner, index) ? read_variable(owner, variable, owner->statics->at(variable.offset), InstanceContext(), true) : default_variant(owner->types[variable.type]);
 	return true;
@@ -4857,6 +4898,7 @@ bool set_static(const ClassHandle &p_image, const StringName &p_name, const Vari
 	if (!owner) {
 		return false;
 	}
+	use_class(*p_image);
 	const bytecode::Member &variable = owner->module.statics[index];
 	if (static_usable(*owner, index)) {
 		write_variable(owner, variable, owner->statics->at(variable.offset), InstanceContext(), true, p_value);
@@ -4900,11 +4942,37 @@ void write_variable(const ClassHandle &p_image, const bytecode::Member &p_variab
 	}
 }
 
+void use_class(const ClassImage &p_image) {
+	static const bool editor = Engine::get_singleton()->is_editor_hint();
+	if (!editor || p_image.statics->state.load(std::memory_order_acquire) == Statics::State::Initialized) {
+		return;
+	}
+	const ClassHandle top = file_class(p_image);
+	if (std::find(initializing_files.begin(), initializing_files.end(), top->statics.get()) != initializing_files.end()) {
+		return;
+	}
+	const Statics::State file_state = top->statics->state.load(std::memory_order_acquire);
+	if (file_state == Statics::State::Uninitialized) {
+		initialize_statics(top);
+	} else if (file_state != Statics::State::Initializing && p_image.statics->state.load(std::memory_order_acquire) == Statics::State::Uninitialized) {
+		// Its static variables started again after a change in the editor (spec
+		// §12.6), and its file's did not.
+		initialize_class(p_image.self_handle());
+	}
+}
+
 bool initialize_statics(const ClassHandle &p_image) {
+	const bool file = p_image->index == 0;
+	if (file) {
+		initializing_files.push_back(p_image->statics.get());
+	}
 	bool ok = initialize_class(p_image);
 	for (ClassLocation child : p_image->children) {
 		const ClassHandle inner = p_image->file->resolve(child);
 		ok = initialize_statics(inner) && ok;
+	}
+	if (file) {
+		initializing_files.pop_back();
 	}
 	return ok;
 }

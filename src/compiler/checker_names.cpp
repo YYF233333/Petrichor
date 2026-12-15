@@ -1279,6 +1279,9 @@ Type Checker::class_member_value(Expr &r_expr, const std::string &p_path, const 
 		return *constant;
 	}
 	if (const std::optional<Type> variable = class_static(r_expr, p_path, p_class)) {
+		if (r_expr.target == Target::StaticVar && r_expr.owner != p_path) {
+			r_expr.through_class = p_path;
+		}
 		return *variable;
 	}
 	const std::string inner = inner_class_path(p_path, r_expr.text);
