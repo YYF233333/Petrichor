@@ -56,7 +56,10 @@
 | JSON 中的数字都解析为浮点数 | `core/io/json.cpp:390-396` | §10.8 |
 | `JSON.stringify` 把 `Vector2` 等引擎值写成字符串。`JSON.from_native` 按类型编码，`to_native` 能还原 | `core/io/json.cpp:193-197, 647-692, 1035` | §10.8 |
 | 资源按路径缓存，`load` 默认复用缓存 | `core/io/resource_loader.cpp:800-810`；`core/io/resource_loader.h:259` | §7.6 |
-| 资源的循环加载返回 null | `core/io/resource_loader.cpp:1049-1056` | §7.6 |
+| 资源的循环加载返回 null：同一线程再次请求正在加载的路径时，先找到进行中的任务，返回 null 和 `ERR_BUSY`。缓存只在新建任务时查，所以加载完成前放进缓存也无用 | `core/io/resource_loader.cpp:769-778, 800-811, 1046-1057` | §7.6、§11.1 |
+| GDScript 分析器经全局类名指到其他语言的类时，当场以 `ResourceLoader::load` 加载它的脚本，不检查结果就调用其方法，得到 null 时进程崩溃。标识符、类型标注和属性的类型提示中的类名都如此 | `modules/gdscript/gdscript_analyzer.cpp:121-128, 819-832, 3963-3987, 4643-4645, 5890-5895` | §7.6、§11.1 |
+| GDScript 编译完一个脚本后，再完整编译它依赖的每个 GDScript 脚本。依赖包括经全局类名、autoload 名、`preload` 和基类指到的脚本，所以 GDScript 之间的加载沿这些名字一直传下去 | `modules/gdscript/gdscript_cache.cpp:213-217, 299-304, 419-438`；`modules/gdscript/gdscript_parser.cpp:872-885`；`modules/gdscript/gdscript_analyzer.cpp:4088-4093, 4650-4661`；`modules/gdscript/gdscript_compiler.cpp:3313` | §7.6 |
+| 完整编译的 GDScript 脚本在编译结束后才进入资源缓存；只解析过的浅脚本不进 | `modules/gdscript/gdscript_cache.cpp:317, 393-400` | §7.6 |
 | GDScript 之间的 `preload` 可以成环：分析器绕过 `ResourceLoader` 取浅脚本，编译完再补全依赖 | `modules/gdscript/gdscript_analyzer.cpp:4822-4831`；`modules/gdscript/gdscript_cache.cpp:299-339, 348-364, 419-443` | §2.1、§7.6 |
 | GDScript 的循环变量标注的类型比元素类型窄时，每次迭代做一次带检查的赋值 | `modules/gdscript/gdscript_analyzer.cpp:2414-2417`；`modules/gdscript/gdscript_compiler.cpp:2102` | §5.7 |
 | GDScript 的静态初始化在脚本编译完后进行，依赖先于拥有者 | `modules/gdscript/gdscript.cpp:856, 889-894` | §2.1 |
