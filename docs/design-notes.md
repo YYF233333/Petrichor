@@ -415,6 +415,8 @@ Petrichor 不为 `Node` 和 `Resource` 脚本的 `_init` 另设必须无参的�
 
 共享子资源被意外改写的典型案例出现在 `godot-open-rpg` 的 `interaction_popup.tscn`：内嵌的 `CircleShape2D` 没有设为局部于场景，`interaction_popup.gd:30` 修改了它的半径，而 `main.tscn:484-486` 中只有一个实例将其设为 64。资源环相关问题见[暗坑清单](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/pitfalls.md) G-19、G-20、G-34。
 
+导出的 packed 数组不另加按实例复制的机制，与 GDScript 一样由场景的各个实例共用（维护者 2026-12-16）。引擎实例化场景时只为每个实例复制 Array 和 Dictionary，packed 数组只在继承场景为根节点存下的值上深复制。存下的值经 `set` 交给节点，本语言分不出这次写入与代码的按名写入（[引擎事实](engine-facts.md)）。
+
 向上访问在[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)中的分布如下：
 
 - 调用自身的 `get_parent()` 共 174 处，其中 62 处直接访问成员（分布在 46 个文件），判空仅 3 处（含 `beehave` 在挂上父节点前运行的 setter）；v2 中判空增至 34 处，分布在 17 库（[v2 复跑](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/v2-rerun.md)）；

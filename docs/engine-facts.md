@@ -104,6 +104,7 @@
 | `queue_free` 把节点放入删除队列，在每个物理步和处理帧的末尾删除 | `scene/main/node.cpp:3503-3513`；`scene/main/scene_tree.cpp:667, 736, 1646-1661` | §3.3、§9.7 |
 | Area3D 的 `body_shape_entered` 在物体的节点不在树中时以 null 作为节点参数 | `scene/3d/physics/area_3d.cpp:234-235` | §10.2 |
 | 没有设为局部于场景的子资源，由场景的所有实例共用 | `scene/resources/packed_scene.cpp:789-790` | §7.6 |
+| 实例化场景时，节点现有的值也是 Array 或 Dictionary，引擎才把存下的 Array 或 Dictionary 复制一份交给节点：类型相同时浅复制，不同时按节点的元素类型转换。packed 数组不复制，各实例与场景共用存下的那一个。只有继承场景为根节点存下的值先整个深复制。存下的值都经 `set` 交给节点，与按名写入走同一条路 | `scene/resources/packed_scene.cpp:298-309, 518-558, 570` | §7.6 |
 | 实例化场景时，先设置保存的属性，再把节点加到父节点下。属性写入是否成功不检查 | `scene/resources/packed_scene.cpp:570, 619` | §6.5、§13.3 |
 | 被实例化或继承的场景先建好并设下自己存的值，外层场景再设下它存的值，每个值都经 `set` 写入 | `scene/resources/packed_scene.cpp:334-337, 570` | §7.2 |
 | 节点引用以路径保存，实例化时解析 | `scene/resources/packed_scene.cpp:449-468` | §7.5 |
