@@ -53,12 +53,13 @@ std::string file_at(const std::string &p_path, const std::string &p_from, const 
 
 // A file that loading a script of this language loads with it (spec §7.6),
 // and where the script names it: a preload, unless a constant that names a
-// script only in types holds it (§2.1), and a class of another file whose
-// typed container the class builds as it loads, in a constant, a static
-// variable or _static_init(). A container of a class of the file is
-// built once the file's script is registered, except in a constant. A class
-// of another language named by its global name is none: its script loads
-// where the name is evaluated, not with the class (spec §11.1).
+// script only in types holds it (§2.1); a class of another file whose typed
+// container the class builds as it loads, in a constant or in its static
+// initialization; and the script of a class of another language whose name
+// the static initialization evaluates. A container of a class of the file is
+// built once the file's script is registered, except in a constant. Elsewhere
+// a class of another language named by its global name loads where the name
+// is evaluated, not with the class (spec §11.1).
 struct LoadEdge {
 	std::string file;
 	TokenRange at;
@@ -66,8 +67,31 @@ struct LoadEdge {
 	// A preload in code that runs after the class has loaded: in a function,
 	// or in an instance member's initializer.
 	bool later = false;
+	// What the static initialization evaluates, as written: the name of a
+	// class of another language, or the type of the elements of a container;
+	// empty for a preload, or a container that a constant builds.
+	std::string evaluated;
+	// Where the static initialization evaluates the name or builds the
+	// container when not at `at`, but in code that it calls there or in the
+	// static initialization of a class that it loads there, as
+	// "res://util.pet:12".
+	std::string through;
 };
-std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_path, const ProjectApi &p_project);
+
+// What code that the static initialization of a class runs as the class
+// loads (spec §7.6) evaluates of another file: the script of a class of
+// another language by its name, or a container that it builds of a class of
+// a script, with where, as "res://util.pet:12".
+struct StaticLoad {
+	std::string file;
+	std::string name; // As written: the class's name, or the container's element type.
+	std::string where;
+	bool container = false;
+
+	bool operator==(const StaticLoad &p_other) const {
+		return file == p_other.file && name == p_other.name && where == p_other.where && container == p_other.container;
+	}
+};
 
 // What a check read: other scripts, by declaration_hash(),
 // and each question asked of the project, with a test of whether a later pass
@@ -175,6 +199,14 @@ class ScriptClasses {
 	// The header of the class at `p_path`, or of the nearest class it extends,
 	// that `p_has` holds for, as the headers say; null for none.
 	const ClassDecl *nearest(std::string p_path, const std::function<bool(const ClassDecl &)> &p_has);
+	// What code of this language that a class's static initialization runs as
+	// the class loads evaluates of other files (spec §7.6), from `p_unit`:
+	// a file's static initialization, by the file's path; a static function,
+	// by its class's path, "#" and its name; or what new() of a class runs, by
+	// the class's path followed by "#new". It follows the calls that are known
+	// statically and the static initialization of each class of this language
+	// that it loads; once for each file and class.
+	const std::vector<StaticLoad> &static_loads(const std::string &p_unit);
 
 public:
 	ScriptClasses(const EngineApi &p_engine, const ProjectApi *p_project, bool p_declarations_only = false, bool p_record = false) :
@@ -231,12 +263,28 @@ public:
 	// all its text, read once.
 	uint64_t script_hash(const std::string &p_file);
 	uint64_t source_hash(const std::string &p_file);
+	// The edges of a load cycle from the script of this language at `p_path`,
+	// `p_file` being its class (spec §7.6).
+	std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_path);
 	// The files that loading a script loads with it besides its base (spec
 	// §7.6): for one of this language its load_edges(); for GDScript each
 	// preload() of one literal String, in function bodies too, and each
-	// global class of another language it names, which it loads as it
-	// compiles (modules/gdscript/gdscript_analyzer.cpp:802-803; ed1daf0).
+	// global class and each autoload of a GDScript script that it names:
+	// GDScript loads the classes of other languages it names as it compiles,
+	// and then compiles each GDScript script it depends on
+	// (modules/gdscript/gdscript_analyzer.cpp:819-832, 3963-3987, 4643-4661;
+	// modules/gdscript/gdscript_cache.cpp:419-438; 6b1d992).
 	std::vector<std::string> loaded_files(const std::string &p_file);
+	// What the engine loads when it loads a file (spec §7.6): a scene's or a
+	// resource's dependencies; a script's base and its loaded_files().
+	std::vector<std::string> loaded_with(const std::string &p_file);
+	// For the run-time check of load cycles (spec §7.6): each GDScript, scene
+	// or resource file of the project from which the engine's loads reach a
+	// script of this language without code of this language, with the files
+	// its load loads that are scripts of this language or such files. The
+	// engine loads a script of this language by its own loader, where the
+	// runtime checks what that script's code loads.
+	std::map<std::string, std::vector<std::string>> engine_loads();
 	// The scene at the path as a script check reads it:
 	// its nodes, without what it stores, connects or names.
 	std::optional<Scene> scene_structure(const std::string &p_path);
