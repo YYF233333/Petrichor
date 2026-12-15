@@ -1697,8 +1697,22 @@ def run_cycles_group(godot):
             # A class's name in a lambda that the static initialization calls.
             "a3.pet": "class_name A3\nextends RefCounted\n\nstatic var size_of := func() -> int: return Foo3.SIZE\nstatic var size: int = size_of.call()\n",
             "foo3.gd": "class_name Foo3\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: A3) -> void:\n\tpass\n",
+            # Through a resource and a scene whose scripts are all GDScript,
+            # and through a scene that instances one, to a GDScript file that
+            # names another.
+            "a4.pet": 'class_name A4\nextends RefCounted\n\nstatic var thing := load("res://thing" + ".tres")\n',
+            "thing.tres": '[gd_resource type="Resource" script_class="Foo4" format=3]\n\n[ext_resource type="Script" path="res://foo4.gd" id="1"]\n\n[resource]\nscript = ExtResource("1")\n',
+            "foo4.gd": "class_name Foo4\nextends Resource\n\n\nfunc take(a: A4) -> void:\n\tpass\n",
+            "a5.pet": 'class_name A5\nextends RefCounted\n\nstatic var enemy := load("res://enemy" + ".tscn")\n',
+            "enemy.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://enemy.gd" id="1"]\n\n[node name="Enemy" type="Node"]\nscript = ExtResource("1")\n',
+            "enemy.gd": "extends Node\n\n\nfunc take(a: A5) -> void:\n\tpass\n",
+            "a6.pet": 'class_name A6\nextends RefCounted\n\nstatic var level := load("res://level" + ".tscn")\n',
+            "level.tscn": '[gd_scene format=3]\n\n[ext_resource type="PackedScene" path="res://part.tscn" id="1"]\n\n[node name="Level" type="Node"]\n\n[node name="Part" parent="." instance=ExtResource("1")]\n',
+            "part.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://part.gd" id="1"]\n\n[node name="Part" type="Node"]\nscript = ExtResource("1")\n',
+            "part.gd": "extends Node\n\n\nfunc mid() -> int:\n\treturn Mid6.N\n",
+            "mid6.gd": "class_name Mid6\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A6) -> void:\n\tpass\n",
         }
-        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet"):
+        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet"):
             name = first.replace(".", "_")
             files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n\tget_tree().quit()\n'
             files[f"{name}.tscn"] = f'[gd_scene format=3]\n\n[ext_resource type="Script" path="res://{name}.gd" id="1"]\n\n[node name="First" type="Node"]\nscript = ExtResource("1")\n'
@@ -1714,6 +1728,9 @@ def run_cycles_group(godot):
             ("foo.gd", f"Loading res://foo.gd here would load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
             ("a2.pet", f"Loading res://foo2.gd here would load res://a2.pet again before its load ends: res://foo2.gd {arrow} res://mid.gd {arrow} res://a2.pet."),
             ("a3.pet", f"Loading res://foo3.gd here would load res://a3.pet again before its load ends: res://foo3.gd {arrow} res://a3.pet."),
+            ("a4.pet", f"Loading res://thing.tres here would load res://a4.pet again before its load ends: res://thing.tres {arrow} res://foo4.gd {arrow} res://a4.pet."),
+            ("a5.pet", f"Loading res://enemy.tscn here would load res://a5.pet again before its load ends: res://enemy.tscn {arrow} res://enemy.gd {arrow} res://a5.pet."),
+            ("a6.pet", f"Loading res://level.tscn here would load res://a6.pet again before its load ends: res://level.tscn {arrow} res://part.tscn {arrow} res://part.gd {arrow} res://mid6.gd {arrow} res://a6.pet."),
         ]
         for first, error in cases:
             code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")

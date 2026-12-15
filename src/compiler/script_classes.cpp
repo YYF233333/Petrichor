@@ -1098,8 +1098,12 @@ std::map<std::string, std::vector<std::string>> ScriptClasses::engine_loads() {
 			loads[path] = loaded_with(path);
 		}
 	}
-	for (const std::string &path : project->scene_paths()) {
-		loads[path] = loaded_with(path);
+	// Every scene and resource of the engine's formats, whatever scripts it
+	// holds; scene_paths() leaves out those that no check reads.
+	for (const std::string &path : project->resource_files()) {
+		if (ends_with(path, ".tscn") || ends_with(path, ".scn") || ends_with(path, ".tres") || ends_with(path, ".res")) {
+			loads[path] = loaded_with(path);
+		}
 	}
 	std::set<std::string> reaching;
 	for (bool added = true; added;) {

@@ -627,11 +627,15 @@ TEST_CASE("the engine's loads that reach a script of this language are listed fo
 	project.scenes = { level, plain };
 	project.loads["res://level.tscn"] = { "res://foo.gd" };
 	project.loads["res://plain.tscn"] = { "res://alone.gd" };
+	// A resource whose scripts are all GDScript, which no check reads.
+	project.loads["res://thing.tres"] = { "res://foo.gd" };
+	project.files = { "res://level.tscn", "res://plain.tscn", "res://thing.tres", "res://icon.png" };
 	compiler::ScriptClasses classes(fake_engine(), &project);
 	const std::map<std::string, std::vector<std::string>> expected = {
 		{ "res://foo.gd", { "res://mid.gd" } },
 		{ "res://level.tscn", { "res://foo.gd" } },
 		{ "res://mid.gd", { "res://test.pet" } },
+		{ "res://thing.tres", { "res://foo.gd" } },
 	};
 	CHECK(classes.engine_loads() == expected);
 }
