@@ -21,6 +21,7 @@ Make every text self-contained for its reader, including replies, agent instruct
 
 - Give each missing premise in full where the reader first needs it. Include facts that could change their decision, even if they would not know to ask for them.
 - Leave out what the reader already knows, does not need or may not see. Keep drafting history, authorial intent and guesses about the reader out of instructions.
+- In documents loaded automatically, keep only what every recipient can use. Put role and task instructions where the people doing that work can read them on demand.
 - Anyone can question a premise. Keep the original sources available to authorized readers and supply omitted context on request within those limits.
 
 ### Audience
@@ -91,12 +92,6 @@ Make every text self-contained for its reader, including replies, agent instruct
 - The receiver of a brief or a report checks what it states against the tree and the session record before acting on it, and reads the decisive input, code or raw output firsthand. Check what actually ran before interpreting a zero. A rerun with the same filter cannot reveal what the filter left out.
 - Record facts where they belong as they emerge. Keep original inputs and outputs reachable. When a result depends on a revision or a particular input, identify it alongside the result.
 - For a recurring problem the next person may not know to look up, put the observed difference and the [Grey](skills/grey.md) entry in the output they use to decide what to do.
-
-### Taking over as orchestrator
-
-The session coordinating the project reads and updates the local `ORCHESTRATOR.md` in the primary checkout. This follows the role across models. Independent readers start from their brief and the original sources.
-
-When a decision or commitment changes, replace the relevant note then. Keep only what the next lead cannot recover from the project, such as an open choice, a promise to the owner or an unfinished experiment and where to pick it up. Remove settled items. Check the size with `git hook run pre-commit -- orchestrator`, even during work that produces no commit.
 
 ### Review
 
