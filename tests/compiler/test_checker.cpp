@@ -269,8 +269,12 @@ TEST_CASE("GDScript's own functions") {
 	CHECK(type_of("get_stack()") == "Array[Dictionary]");
 	CHECK(has_error(in_function("var n := len(3)"), "len() takes a String, a StringName, an Array, a Dictionary or a packed array, not int."));
 	CHECK(has_error(in_function("var c := Color8(1, 2, 3)"), "use Color.from_rgba8() instead"));
-	// Its fix writes the engine's, which a declaration of the name would hide.
+	// The replacement needs the engine's ClassDB.
+	CHECK(fixed(in_function("var b := type_exists(\"Node\")")) == in_function("var b := ClassDB.class_exists(\"Node\")"));
 	CHECK(fixed(in_function("var ClassDB := 1\nvar b := type_exists(\"Node\")"), "Write ClassDB.class_exists") == "no such fix");
+	// A method call cannot stand in a match pattern (spec §5.6).
+	CHECK(fixed(in_function("match d:\n\t{Color8(1, 2, 3): var n}:\n\t\tprint(n)", "func f(d: Dictionary[Color, int]) -> void:")) == "no such fix");
+	CHECK(fixed(in_function("match c:\n\tColor8(1, 2, 3):\n\t\tpass", "func f(c: Color) -> void:")) == "no such fix");
 	// A direct call of the name is not the method of the class; its fix writes the receiver.
 	const std::string own = "func lerp(from: float, weight: float) -> float:\n\treturn from * weight\n\nfunc f() -> void:";
 	CHECK(fixed(in_function("var x := lerp(1.0, 0.5)", own), "Write self.lerp") == in_function("var x := self.lerp(1.0, 0.5)", own));

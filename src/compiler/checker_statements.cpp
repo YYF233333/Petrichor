@@ -56,6 +56,7 @@ void Checker::check_match(Stmt &r_stmt) {
 			if (branch.patterns.size() > 1 && binds(pattern)) {
 				error(pattern.range, "Patterns separated by commas cannot bind.");
 			}
+			const ScopedValue matching(in_pattern_or_local_const, true);
 			check_pattern(pattern, pattern.kind == PatternKind::Bind && none_handled ? matched.unwrapped() : matched, r_stmt.local, r_stmt.value.get());
 			none_handled = none_handled || (!branch.guard && pattern.kind == PatternKind::Constructor && matched.is_optional() && pattern.variant == 0);
 		}
@@ -758,6 +759,7 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			return;
 		}
 		case StmtKind::Const: {
+			const ScopedValue constant(in_pattern_or_local_const, true);
 			Type type;
 			const ConstPtr value = constant_value(*r_stmt.value, r_stmt.declared_type, r_stmt.name_token, r_stmt.name, type);
 			declare_local(r_stmt, type);
