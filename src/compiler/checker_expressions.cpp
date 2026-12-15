@@ -1531,8 +1531,8 @@ Type Checker::check_task_function(Expr &r_expr) {
 
 // The tasks of Task.any() or Task.all(), listed in brackets, where a task
 // started is the join's own, or in an Array[Task[T]] (spec §9.5). any gives
-// the index of the first to finish; all gives nothing, as tuples could give
-// the results (BACKLOG).
+// the index of the first to finish; all gives nothing until tuples give the
+// results (spec §9.5, §14.2).
 Type Checker::check_task_join(Expr &r_expr) {
 	const bool any = r_expr.text == "any";
 	if (r_expr.args.size() != 1) {

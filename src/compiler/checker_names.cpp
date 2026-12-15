@@ -238,9 +238,9 @@ std::string Checker::taken_type_name(const std::string &p_name, bool p_class_nam
 // The names of the types the class declares and of its unnamed enums'
 // values (spec §4.1), after everything else is declared: each once among
 // the class's declarations and those it inherits. A type may not take the
-// file's class_name, which GDScript takes before it in a type but after it
-// in a value (modules/gdscript/gdscript_analyzer.cpp:789-791, 847,
-// 4473-4481, 4572-4575; ed1daf0), as spec §4.1 does not settle yet.
+// file's class_name (spec §4.1), which GDScript takes before it in a type but
+// after it in a value (modules/gdscript/gdscript_analyzer.cpp:789-791, 847,
+// 4473-4481, 4572-4575; ed1daf0).
 void Checker::check_type_names() {
 	if (!cls.class_name.empty()) {
 		const std::string taken = taken_type_name(cls.class_name, true, true);

@@ -157,9 +157,8 @@ TEST_CASE("a class_name is no name of the engine, the language, an autoload or a
 	CHECK(messages(compile_in("extends Node\nclass Weapon:\n\tpass\n", listed)) == "2:7: \"Weapon\" is already the class_name of res://weapon.pet.\n");
 }
 
-// Spec §4.1 does not settle whether the file's class_name or a type of the
-// file by that name comes first (BACKLOG.md). The first, found by fuzzing,
-// typed the struct it constructs as the class.
+// A type of the file may not take its class_name (spec §4.1). The first,
+// found by fuzzing, typed the struct it constructs as the class.
 TEST_CASE("no type of the file takes its class_name") {
 	FakeProject listed;
 	listed.global_classes["Coin"] = "res://test.pet";
