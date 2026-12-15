@@ -105,8 +105,10 @@ GAME_OUTPUT = [
 
 GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
 # The forward migration of each game's copy: the scripts it takes, the files
-# it leaves out, and at most the errors it leaves.
-MIGRATION_BUDGET = {"fps": (8, 0, 4), "ring": (55, 94, 87), "deck": (117, 6, 72)}
+# it leaves out, and at most the errors it leaves. In Ring the original 55
+# scripts keep the same 85 errors. The 93 @tool scripts in
+# breakout/addons/shaderV add 324 (238 missing returns and 86 calls on a Variant).
+MIGRATION_BUDGET = {"fps": (8, 0, 4), "ring": (148, 1, 409), "deck": (117, 6, 72)}
 LSP = HERE / "lsp"
 DOTNET = HERE / "dotnet"
 DOTNET_ASSEMBLY = Path(".godot", "mono", "temp", "bin", "Debug", "DotnetCheck.dll")
