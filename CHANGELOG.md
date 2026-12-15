@@ -43,6 +43,7 @@ Writing entries:
 
 ### Added
 
+- Migration: Where the compiler only suggested alternatives, quick fixes and `pet migrate` now replace `Color8()` with `Color.from_rgba8()` and `type_exists()` with `ClassDB.class_exists()` when the context allows a method call and the receiver is in scope ([74123945](https://github.com/YYF233333/Petrichor/commit/74123945), [ca5b9cb0](https://github.com/YYF233333/Petrichor/commit/ca5b9cb0)).
 - Platforms: Godot 4.8 and later take the new addon `godot-4.8`, where they took `godot-4.7`, which is now for Godot 4.7 alone, and the demo needs Godot 4.8, where it needed 4.7 ([83587b3b](https://github.com/YYF233333/Petrichor/commit/83587b3b)).
 - Language: With the addon for Godot 4.8, `bool` values compare by `<=` and `>=`, as GDScript of 4.8 allows, where they were a compile error ([83587b3b](https://github.com/YYF233333/Petrichor/commit/83587b3b)).
 - Editor: Scripts with `@tool` run in the editor with the code of their bases, as do `new()`, static functions and `@export_tool_button`, and tool code reads, writes and changes in place the `@export` members of other nodes' placeholders ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [24bcbbbf](https://github.com/YYF233333/Petrichor/commit/24bcbbbf)).
