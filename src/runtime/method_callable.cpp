@@ -319,6 +319,7 @@ void StaticCallable::call(const Variant **p_arguments, int p_argcount, Variant &
 			return;
 		}
 	} else if (resolve(image, function)) {
+		vm::use_class(*image);
 		r_return_value = vm::invoke_engine(std::move(image), function, InstanceContext(), p_arguments, p_argcount, r_call_error, nullptr, nullptr, bridge);
 		return;
 	}

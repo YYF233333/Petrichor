@@ -375,6 +375,9 @@ struct Expr {
 	std::vector<std::optional<bytecode::IntRange>> arg_ranges;
 	std::optional<bytecode::IntRange> int_range;
 	std::string owner; // The type a field, constant, method, signal or constructor belongs to.
+	// StaticVar through the name of a class that inherits it, as `Sub.count`
+	// of a variable of Base: that class, which this uses (spec §12.6).
+	std::string through_class;
 	Type tested; // TypeTest and Cast: the class after is or as.
 	// StaticVar; ObjectProperty: the member of a class of this language, which
 	// the object holds in a slot (spec §10.5).

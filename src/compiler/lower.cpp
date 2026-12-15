@@ -2671,6 +2671,9 @@ class Lowerer : FunctionState {
 				if (p_expr.static_on_value) {
 					lower_expr(*p_expr.base); // Evaluated, and not used (spec §4.8).
 				}
+				if (!p_expr.through_class.empty()) {
+					instr(Op::USE_CLASS, NO_REG, NO_REG, NO_REG, script_index(p_expr.through_class));
+				}
 				place.kind = Place::Kind::Static;
 				place.index = uint32_t(p_expr.index);
 				place.variable = p_expr.variable;

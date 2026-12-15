@@ -146,6 +146,7 @@ bool PetInstance::initialize(bool p_init_later) {
 }
 
 void *create_instance(PetScript *p_script, const ClassHandle &p_image, Object *p_owner) {
+	vm::use_class(*p_image);
 	PetInstance *instance = memnew(PetInstance(p_script, p_image, p_owner));
 	void *made = instance->storage->script_instance;
 	// On the object before the initializers run, as GDScript's
@@ -175,6 +176,7 @@ bool attach_instance(Object *p_object, const StringName &p_class, const Variant 
 		return false;
 	}
 	PetScript *script = static_cast<PetScript *>(internal::get_object_instance_binding(object_pointer(p_script)));
+	vm::use_class(*p_image);
 	PetInstance *instance = memnew(PetInstance(script, p_image, p_object));
 	gdextension_interface::object_set_script_instance(p_object->_owner, instance->storage->script_instance);
 	if (r_instance) {

@@ -109,6 +109,14 @@ bool run_initializers(const ClassImage &p_class, const InstanceContext &p_contex
 // when any initialization ended in a program error, which was reported.
 bool initialize_statics(const ClassHandle &p_image);
 
+// A use of the class that the editor initializes its static variables for
+// when it is the first (spec §12.6): through its name, a static variable's read
+// or write or a static function's call, or the making of an instance but a
+// placeholder. The class's file initializes as its load does in the game,
+// where this does nothing. While the file initializes, a class of it waits its
+// turn.
+void use_class(const ClassImage &p_image);
+
 // A pub static variable that the class declares or inherits (spec §4.8), as
 // the engine and GDScript read and write it by name (§10.5), once its class
 // is initialized; false when there is none. In the editor, where scripts do

@@ -1125,6 +1125,8 @@ func _static_variables() -> void:
 	var static_vars: Script = load("res://language/static_vars.pet")
 	_check(static_vars.get("log") == ["StaticVars", "_static_init", "Late"], "static initialization runs when the class loads, _static_init() last, then the inner classes': %s" % [static_vars.get("log")])
 	_check(static_vars.get("doubled") == 2 and static_vars.get("from_inner") == 6 and static_vars.get("names") == { "a": 2 } and static_vars.get("Late").get("order") == 2, "static initializers run in declaration order, and a class they read is initialized first")
+	var static_uses: Script = load("res://language/static_uses.pet")
+	_check(static_uses.get("log") == ["outer", "outer done", "inner", "inner done", "later"], "an inner class initializes in its turn as the file loads, though a class before it makes or calls it first: %s" % [static_uses.get("log")])
 	var static_object := StaticVars.new()
 	_check(static_object.instance_count() == 8 and static_object.through_object(static_object) == 1 and static_object.get("count") == 1, "a static variable is read in its class and through objects")
 	static_vars.set("label", "abc")
