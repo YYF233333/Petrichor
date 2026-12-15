@@ -60,6 +60,7 @@
 | GDScript 分析器经全局类名指到其他语言的类时，当场以 `ResourceLoader::load` 加载它的脚本，不检查结果就调用其方法，得到 null 时进程崩溃。标识符、类型标注和属性的类型提示中的类名都如此 | `modules/gdscript/gdscript_analyzer.cpp:121-128, 819-832, 3963-3987, 4643-4645, 5890-5895` | §7.6、§11.1 |
 | GDScript 编译完一个脚本后，再完整编译它依赖的每个 GDScript 脚本。依赖包括经全局类名、autoload 名、`preload` 和基类指到的脚本，所以 GDScript 之间的加载沿这些名字一直传下去 | `modules/gdscript/gdscript_cache.cpp:213-217, 299-304, 419-438`；`modules/gdscript/gdscript_parser.cpp:872-885`；`modules/gdscript/gdscript_analyzer.cpp:4088-4093, 4650-4661`；`modules/gdscript/gdscript_compiler.cpp:3313` | §7.6 |
 | 完整编译的 GDScript 脚本在编译结束后才进入资源缓存；只解析过的浅脚本不进 | `modules/gdscript/gdscript_cache.cpp:317, 393-400` | §7.6 |
+| 编辑器每次运行游戏之前都调用各插件的 `_build()`，有一个返回 false 就不运行 | `editor/run/editor_run_bar.cpp:350-353`；`editor/editor_node.cpp:7858-7874`；`editor/editor_data.cpp:434-441` | §7.6 |
 | GDScript 之间的 `preload` 可以成环：分析器绕过 `ResourceLoader` 取浅脚本，编译完再补全依赖 | `modules/gdscript/gdscript_analyzer.cpp:4822-4831`；`modules/gdscript/gdscript_cache.cpp:299-339, 348-364, 419-443` | §2.1、§7.6 |
 | GDScript 的循环变量标注的类型比元素类型窄时，每次迭代做一次带检查的赋值 | `modules/gdscript/gdscript_analyzer.cpp:2414-2417`；`modules/gdscript/gdscript_compiler.cpp:2102` | §5.7 |
 | GDScript 的静态初始化在脚本编译完后进行，依赖先于拥有者 | `modules/gdscript/gdscript.cpp:856, 889-894` | §2.1 |
