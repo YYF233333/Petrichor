@@ -32,6 +32,7 @@ func run(_errors) -> int:
 	var caller := InheritCaller.new()
 	check(node.dispatch() == 5 and caller.call_map(node) == 5, "virtual default dispatch and optional native-slot conversion")
 	check(node.map(4) == 7 and caller.convert(node, node.target) == node.target, "extra default and parameter/return variance")
+	check(node.option_layers() == [true, true, true], "an override whose parameter has one more Option, or whose result one fewer, keeps the layer as a Some (spec §3.14)")
 	var again := [readied(node, node.ready_again), readied(node, caller.ready_other.bind(node)), readied(node, node.ready_by_value), readied(node, node.ready_value()), readied(node, node.ready_base)]
 	check(again == ["RSVYZ3", "RSVYZ3", "RSVYZ3", "RSVYZ3", "YZ3"], "_ready() called on self, on another object and through a method value, also by the engine, first runs the @onready initializers of the leaf's whole chain once, and super._ready() none, also from a class without _ready(): %s" % [again])
 	check(node is InheritBase and node is InheritChild and node is InheritLeaf, "engine script ancestry")
