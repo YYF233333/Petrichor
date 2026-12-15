@@ -198,7 +198,7 @@ struct 的方法限制为只读，因为修改 `self` 要求调用处具备写�
 
 带载荷 enum 分支和 `Result` 的字段同此规则，嵌套的值因此只有一条规则，手写的字典在两处能省的键也相同。`$variant` 是本语言自己的键，没有既有的 GDScript 数据读它，两种写法都不破坏既有代码。检查器的通用字典编辑器看不到省略的键，这留给以后为导出值单独做的格式和面板解决。
 
-这条规则照顾不到另一种约定。`tanks-of-freedom-ii` 新建触发器时写入 `"type": null`，游戏端以 `trigger_definition['type'] == null` 读取（`scenes/map_editor/story/triggers/triggers.gd:45-50`、`scenes/board/logic/scripting.gd:43`）。GDScript 用下标读缺少的键时，debug 构建报错（[引擎事实](engine-facts.md)）。同一个字典的 `one_off` 又以 `has()` 判断，所以没有哪个默认值同时满足两种读法。按字段选择留作待定问题（BACKLOG.md）。
+这条规则照顾不到另一种约定。`tanks-of-freedom-ii` 新建触发器时写入 `"type": null`，游戏端以 `trigger_definition['type'] == null` 读取（`scenes/map_editor/story/triggers/triggers.gd:45-50`、`scenes/board/logic/scripting.gd:43`）。GDScript 用下标读缺少的键时，debug 构建报错（[引擎事实](engine-facts.md)）。同一个字典的 `one_off` 又以 `has()` 判断，所以没有哪个默认值同时满足两种读法。按字段选择留作以后兼容加入的特性（规范 §14.2）。
 
 #### 赋值的求值顺序（§3.6）
 
