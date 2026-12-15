@@ -964,6 +964,7 @@ func _constants() -> void:
 	k.step.emit()
 	_check(pending is Signal and awaited == [8] and k.made == 5, "a constant read through an await suspends there (spec §1.2)")
 	_check(k.through_class() == [6, 2, 4, 3, 1, 10], "an inner class reached through a call keeps the call, also for its constants, static members and new() (spec §4.1)")
+	_check(ConstantCheck.GRASS == Color8(34, 139, 34) and k.color_name(Color8(34, 139, 34)) == "grass" and k.color_name(Color.RED) == "other", "Color.from_rgba8() in a constant and a pattern is the Color8() of GDScript (spec §4.5, §5.6)")
 
 
 func _static_methods() -> void:

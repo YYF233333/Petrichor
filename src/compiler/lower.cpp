@@ -803,6 +803,20 @@ class Lowerer : FunctionState {
 				i.imm = utility(p_value.text, p_value.hash, false, p_value.returns, p_value.type, items.size(), p_value.params);
 				add(i);
 				break;
+			case Kind::Static: {
+				bytecode::BuiltinMethodCall method;
+				method.base = value_type(p_value.type);
+				method.method = p_value.text;
+				method.hash = p_value.hash;
+				method.is_static = true;
+				method.params = value_types(p_value.params);
+				method.return_type = value_type(p_value.returns);
+				method.result_type = type_index(p_value.type);
+				i.op = Op::CALL_BUILTIN;
+				i.imm = builtin_method(method);
+				add(i);
+				break;
+			}
 			case Kind::Operator:
 				evaluate(uint8_t(p_value.index), i.dst, items[0], right);
 				break;

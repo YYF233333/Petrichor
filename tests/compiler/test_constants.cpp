@@ -130,14 +130,25 @@ TEST_CASE("what loading could fail on is a compile error, where it is") {
 }
 
 TEST_CASE("an initializer that is not a constant expression is reported at what is not") {
-	CHECK(errors_of("const R = randi() + 1\n") == Errors{ "1:11: \"randi()\" is not a constant expression: of calls, only constructors of built-in types and math functions are." });
+	CHECK(errors_of("const R = randi() + 1\n") == Errors{ "1:11: \"randi()\" is not a constant expression: of calls, only constructors of built-in types, Color.from_rgba8() and math functions are." });
 	CHECK_MESSAGE(errors_of("var hp = 3\nconst H = hp * 2\n") == Errors{ "2:11: \"hp\" is a variable, not a constant." }, joined(errors_of("var hp = 3\nconst H = hp * 2\n")));
 	CHECK(errors_of("const A = B\nconst B = A\n") == Errors{ "2:11: The constant \"A\" depends on its own value." });
 	// A constant read through a call keeps the call (spec §1.2).
 	FakeProject project;
 	project.global_classes["Maker"] = "res://test.pet";
-	const std::string call = "\"make()\" is not a constant expression: of calls, only constructors of built-in types and math functions are.\n";
+	const std::string call = "\"make()\" is not a constant expression: of calls, only constructors of built-in types, Color.from_rgba8() and math functions are.\n";
 	CHECK(messages(compile_in("class_name Maker\nextends RefCounted\nconst N = 3\nconst X = make().N\nconst Y = make().N + 1\nstatic func make() -> Maker:\n\treturn Maker.new()\n", project)) == "4:11: " + call + "5:11: " + call);
+}
+
+// The one method call that a constant expression takes, a constructor of
+// Color: GDScript code has Color8() there, which migrates to it (spec §2.6,
+// §4.5).
+TEST_CASE("a constant takes Color.from_rgba8(), which the engine computes when the class loads, and no other method") {
+	const bytecode::Module module = constants_of("const GRASS = Color.from_rgba8(34, 139, 34)\nconst SHADE = Color.WHITE.from_rgba8(0, 0, 0, 128)\n");
+	CHECK(named(module, "GRASS").computed);
+	CHECK(named(module, "SHADE").computed);
+	CHECK(errors_of("const D = {Color.from_rgba8(1, 2, 3): 1}\n") == Errors{ "1:12: The keys of a dictionary in a constant must be known at compile time." });
+	CHECK(errors_of("const C = Color.from_hsv(0.5, 1.0, 1.0)\n") == Errors{ "1:11: \"from_hsv()\" is not a constant expression: of calls, only constructors of built-in types, Color.from_rgba8() and math functions are." });
 }
 
 TEST_CASE("a constant of T? is used as Some of its value") {

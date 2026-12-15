@@ -274,9 +274,17 @@ TEST_CASE("GDScript's own functions") {
 	// The replacement needs the engine's ClassDB.
 	CHECK(fixed(in_function("var b := type_exists(\"Node\")")) == in_function("var b := ClassDB.class_exists(\"Node\")"));
 	CHECK(fixed(in_function("var ClassDB := 1\nvar b := type_exists(\"Node\")"), "Write ClassDB.class_exists") == "no such fix");
-	// A method call cannot stand in a match pattern (spec §5.6).
-	CHECK(fixed(in_function("match d:\n\t{Color8(1, 2, 3): var n}:\n\t\tprint(n)", "func f(d: Dictionary[Color, int]) -> void:")) == "no such fix");
-	CHECK(fixed(in_function("match c:\n\tColor8(1, 2, 3):\n\t\tpass", "func f(c: Color) -> void:")) == "no such fix");
+	// Color.from_rgba8() is a constant expression, which a constant and a
+	// pattern are (spec §4.5, §5.6); ClassDB.class_exists() is not.
+	const std::string keyed = "func f(d: Dictionary[Color, int]) -> void:";
+	CHECK(fixed(in_function("match d:\n\t{Color8(1, 2, 3): var n}:\n\t\tprint(n)", keyed)) == in_function("match d:\n\t{Color.from_rgba8(1, 2, 3): var n}:\n\t\tprint(n)", keyed));
+	CHECK(fixed(in_function("match c:\n\tColor8(1, 2, 3):\n\t\tpass", "func f(c: Color) -> void:")) == in_function("match c:\n\tColor.from_rgba8(1, 2, 3):\n\t\tpass", "func f(c: Color) -> void:"));
+	CHECK(fixed("const GRASS := Color8(34, 139, 34)\n") == "const GRASS := Color.from_rgba8(34, 139, 34)\n");
+	CHECK(fixed("const HAS_3D := type_exists(\"Node3D\")\n") == "no such fix");
+	CHECK(fixed(in_function("match b:\n\ttype_exists(\"Node3D\"):\n\t\tpass", "func f(b: bool) -> void:")) == "no such fix");
+	// Nor does the compiler know it where it must (§4.5).
+	CHECK(fixed("const D := {Color8(1, 2, 3): 1}\n") == "no such fix");
+	CHECK(fixed("enum { A = Color8(1, 2, 3).r8 }\n") == "no such fix");
 	// A direct call of the name is not the method of the class; its fix writes the receiver.
 	const std::string own = "func lerp(from: float, weight: float) -> float:\n\treturn from * weight\n\nfunc f() -> void:";
 	CHECK(fixed(in_function("var x := lerp(1.0, 0.5)", own), "Write self.lerp") == in_function("var x := self.lerp(1.0, 0.5)", own));

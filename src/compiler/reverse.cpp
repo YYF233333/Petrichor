@@ -147,7 +147,10 @@ class Converter {
 	const std::set<std::string> &globals; // The global classes' names.
 	const FuncDecl *function = nullptr; // Whose locals the statements declare.
 	const ClassDecl *klass = nullptr; // Whose members the names read.
-	bool constant = false; // In a constant's value.
+	bool constant = false; // In a constant's value or a pattern.
+	// The call that a value pattern is, which parses as a constructor's
+	// pattern, its arguments as its items.
+	const Expr *whole_pattern = nullptr;
 	std::set<const Expr *> settled; // Task values awaited or detached, and T?? or Variant? values that GDScript holds with one null.
 	// Calls that a statement after theirs takes apart: expect(), whose message
 	// goes to an assert, and new() or instantiate() with members by name.
@@ -754,6 +757,11 @@ class Converter {
 			case Target::TryFrom:
 				refuse(p_call.name_token, std::string(LACKS) + "try_from().");
 				break;
+			case Target::BuiltinMethod:
+				if (constant && p_call.is_static && p_call.owner == "Color" && p_call.text == "from_rgba8") {
+					color8(p_call);
+				}
+				break;
 			case Target::TaskCancel:
 			case Target::TaskSettled:
 			case Target::TaskAny:
@@ -787,6 +795,29 @@ class Converter {
 				}
 				break;
 		}
+	}
+
+	// Color.from_rgba8() in a constant expression, as Color8() (spec §13.4),
+	// without the constant it may be called on: GDScript takes no method call
+	// there, but computes Color8(), which calls the same engine function
+	// (modules/gdscript/gdscript_analyzer.cpp:2197-2204, 2525-2542, 3516;
+	// modules/gdscript/gdscript_utility_functions.cpp:333-345, 584; 6b1d992).
+	void color8(const Expr &p_call) {
+		erase(tokens[p_call.base->range.first].offset, tokens[p_call.name_token].end(), "Color8");
+		if (&p_call == whole_pattern) {
+			erased.rewrites[p_call.name_token] = { "Color8", {} };
+			return;
+		}
+		std::string gdscript = "Color8(";
+		std::vector<TokenRange> operands;
+		for (const std::unique_ptr<Expr> &arg : p_call.args) {
+			// Not the engine's default for an argument left out.
+			if (arg->range.first > p_call.name_token) {
+				gdscript += (operands.empty() ? "" : ", ") + operand(operands.size());
+				operands.push_back(arg->range);
+			}
+		}
+		erased.rewrites[p_call.name_token] = { gdscript + ")", operands };
 	}
 
 	// A statement written after `p_stmt`, at its indent on a line of its own.
@@ -1011,6 +1042,18 @@ public:
 			} else if (p_node.kind == PatternKind::Constructor && !is_none(p_node)) {
 				refuse(p_node.range.first, std::string(NOT_YET) + "a pattern of a struct, a variant or a constructor.");
 			}
+			// As in a constant: GDScript takes a call in a pattern only as a
+			// constant expression (modules/gdscript/gdscript_analyzer.cpp:2525-2542;
+			// 6b1d992). The checker compares a value pattern's value with `==`;
+			// one in parentheses is no constructor's.
+			const Expr *compared = p_node.kind == PatternKind::Value && p_node.value && p_node.value->kind == ExprKind::Binary ? p_node.value->right.get() : nullptr;
+			const bool whole = compared && compared->range.first == p_node.range.first && compared->range.last == p_node.range.last && tokens[p_node.range.first].kind == TokenKind::Identifier;
+			const bool was_constant = std::exchange(constant, true);
+			const Expr *was_whole = std::exchange(whole_pattern, whole ? compared : nullptr);
+			for_each_child(p_node, [&](const auto &p_child) { visit(p_child); });
+			constant = was_constant;
+			whole_pattern = was_whole;
+			return;
 		} else if constexpr (std::is_same_v<T, StructDecl>) {
 			refuse(p_node.name_token, std::string(LACKS) + "struct.");
 			return;

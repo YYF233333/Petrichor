@@ -64,6 +64,9 @@ struct ConstValue {
 		Construct, // The constructor `index` of the type, in the engine's list, of `items`.
 		Operator, // The engine's operator `index` (Variant::Operator) on `items`, one or two.
 		Utility, // The math utility function `text`, with `hash`, of `items`.
+		// The static method `text`, with `hash`, of the built-in type `type`
+		// that makes a value of it, of `items`: Color.from_rgba8() (spec §4.5).
+		Static,
 		Field, // The member `text` of the built-in value `items[0]`.
 		Preload, // The resource at the path `text`.
 	};
@@ -76,8 +79,9 @@ struct ConstValue {
 	int index = -1;
 	uint32_t hash = 0;
 	std::vector<std::shared_ptr<const ConstValue>> items;
-	// Construct and Utility: the types `items` go in as, Variant for what the
-	// engine takes as a Variant; Utility: what the engine declares it returns.
+	// Construct, Utility and Static: the types `items` go in as, Variant for
+	// what the engine takes as a Variant; Utility and Static: what the engine
+	// declares it returns.
 	std::vector<Type> params;
 	Type returns;
 	// Preload of a script: its file, and the class it names (spec §2.1),

@@ -197,3 +197,15 @@ pub const DECIMALS = step_decimals(0.9999)
 
 pub func decimals(x: float) -> int:
 	return step_decimals(x)
+
+# Spec §4.5, §5.6: Color.from_rgba8() is a constructor of Color, which the
+# engine computes as the class loads, in a constant and a pattern.
+pub const GRASS = Color.from_rgba8(34, 139, 34)
+
+
+pub func color_name(c: Color) -> String:
+	match c:
+		Color.from_rgba8(34, 139, 34):
+			return "grass"
+		_:
+			return "other"

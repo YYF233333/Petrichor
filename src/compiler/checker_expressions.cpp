@@ -1752,12 +1752,31 @@ Type Checker::check_expr(Expr &r_expr, const Type &p_expected) {
 }
 
 void Checker::report_constant_error(const Expr &p_expr) {
+	unknown_reported(p_expr.constant_unknown.get());
 	if (p_expr.constant_error_at) {
 		error(p_expr.constant_error_at->range, p_expr.constant_error);
 	} else if (p_expr.kind == ExprKind::Binary && p_expr.op_token != NO_TOKEN) {
 		error(p_expr.op_token, p_expr.constant_error);
 	} else {
 		error(p_expr.range, p_expr.constant_error);
+	}
+}
+
+// Where the compiler must know a value and does not, a call of Color8() in it
+// loses its fix: Color.from_rgba8() is not known either (spec §2.6, §4.5).
+void Checker::unknown_reported(const ConstValue *p_value) {
+	const auto holds = [](const ConstValue &p_whole, const ConstValue &p_part, const auto &p_self) -> bool {
+		return &p_whole == &p_part || std::any_of(p_whole.items.begin(), p_whole.items.end(), [&](const ConstPtr &p_item) { return p_self(*p_item, p_part, p_self); });
+	};
+	for (const Expr *call : replaced) {
+		if (!p_value || !call->constant || !holds(*p_value, *call->constant, holds)) {
+			continue;
+		}
+		for (Diagnostic &error : errors) {
+			if (error.begin == cls.source->begin(call->range) && error.end == cls.source->end(call->range)) {
+				error.fixes.erase(std::remove_if(error.fixes.begin(), error.fixes.end(), [](const Fix &p_fix) { return p_fix.kind == FixKind::Replacement; }), error.fixes.end());
+			}
+		}
 	}
 }
 
@@ -1786,7 +1805,7 @@ void Checker::require_constant(const Expr &p_expr) {
 	std::string what = "This is not a constant expression";
 	switch (part.kind) {
 		case ExprKind::Call:
-			what = "\"" + part.text + "()\" is not a constant expression: of calls, only constructors of built-in types and math functions are";
+			what = "\"" + part.text + "()\" is not a constant expression: of calls, only constructors of built-in types, Color.from_rgba8() and math functions are";
 			break;
 		case ExprKind::Name:
 		case ExprKind::Member:
