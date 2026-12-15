@@ -27,6 +27,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime: In an Android debug export, a recursive call that exceeds 1024 nested calls now reports a stack overflow where it could crash the game ([ca640681](https://github.com/YYF233333/Petrichor/commit/ca640681)).
 - Runtime: `get(key, default)` on a read-only `Dictionary` that lacks the key hands back the caller's own packed array, no longer a copy of it ([5e2488a2](https://github.com/YYF233333/Petrichor/commit/5e2488a2)).
 - Runtime: `map()`, `filter()`, `reduce()`, `any()` and `all()` of an `Array` run to its current end with a copy of each element, which `filter()` keeps, and no longer crash when the callback makes the array longer ([a3c37d64](https://github.com/YYF233333/Petrichor/commit/a3c37d64)).
 - Runtime: An object read from a container as an interface type it does not implement is a program error, also as `I?`, from `find_key()` and in a `for` loop ([a0c91d0f](https://github.com/YYF233333/Petrichor/commit/a0c91d0f)).
@@ -42,6 +43,8 @@ Writing entries:
 
 ### Added
 
+- Platforms: Godot 4.8 and later take the new addon `godot-4.8`, where they took `godot-4.7`, which is now for Godot 4.7 alone, and the demo needs Godot 4.8, where it needed 4.7 ([83587b3b](https://github.com/YYF233333/Petrichor/commit/83587b3b)).
+- Language: With the addon for Godot 4.8, `bool` values compare by `<=` and `>=`, as GDScript of 4.8 allows, where they were a compile error ([83587b3b](https://github.com/YYF233333/Petrichor/commit/83587b3b)).
 - Editor: Scripts with `@tool` run in the editor with the code of their bases, as do `new()`, static functions and `@export_tool_button`, and tool code reads, writes and changes in place the `@export` members of other nodes' placeholders ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [24bcbbbf](https://github.com/YYF233333/Petrichor/commit/24bcbbbf)).
 - Editor: Saving a `@tool` script swaps in new function bodies, other changes turn its objects into placeholders whose scenes a warning and a toast name, and static variables keep their values only when a save changes nothing but function bodies ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a), [dea9cedd](https://github.com/YYF233333/Petrichor/commit/dea9cedd), [a625aefd](https://github.com/YYF233333/Petrichor/commit/a625aefd)).
 - CLI: The addon carries the guide and the language specification of its version in `addons/petrichor/docs/`, which `pet --help` names, so that an agent in the project reads the rules of the version installed ([8efbd04b](https://github.com/YYF233333/Petrichor/commit/8efbd04b)).
@@ -52,6 +55,7 @@ Writing entries:
 
 ### Changed
 
+- Editor: With the addon for Godot 4.8, an empty `##` line in a documentation comment starts a new paragraph in the help, as GDScript of 4.8 shows it, where the lines around it were joined by a space ([079fc305](https://github.com/YYF233333/Petrichor/commit/079fc305)).
 - Runtime: `x = d[k]`, `x as T`, `T.new()` and container literals store straight into the local, and a literal is built at once: per turn 66.7 to 45.7 ns, 66.5 to 38.6 and, for `[i, 1]`, 133.0 to 119.7 ([a8e6538a](https://github.com/YYF233333/Petrichor/commit/a8e6538a)).
 - Runtime: An `async` function runs as a synchronous call until it first suspends, so `await f()` of one that returns at once makes no task: per turn 353.2 to 54.3 ns, where GDScript takes 64.8 ([a821222a](https://github.com/YYF233333/Petrichor/commit/a821222a)).
 - Runtime: Another object's members and methods, other classes' static functions and `Class.new()` are looked up once, not at every use, so a static call takes 39 ns instead of 2,179 and `Class.new()` 1,215 instead of 3,720 ([c78cc8d7](https://github.com/YYF233333/Petrichor/commit/c78cc8d7)).

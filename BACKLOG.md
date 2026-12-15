@@ -16,11 +16,6 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
 
 0.5, released once it passes the gate of architecture §5, step 12, in order:
 
-- Follow Godot 4.8's release at once, as the 0.1 release notes promise. The engine facts and `docs/architecture.md` cite 4.8-stable (`6b1d992`) since 12-11; nothing under `core/` changed after rc3, so `runs_code()` (`src/bytecode/module.cpp`) stands. Left:
-  - CI moves from rc3 (`3977c58c`) to 4.8-stable, whose binaries and templates godot-builds has had since 12-11.
-  - The default build takes 4.8's interface, and 4.7 gets a build and an addon of its own, as 4.4 to 4.6 have (owner, 12-10). Two changes of 4.8 then follow by `GODOT_VERSION_MINOR`:
-    - In a `##` comment, an empty `##` line starts a new paragraph, where 4.7 joined the lines around it with a space (`modules/gdscript/gdscript_parser.cpp:3957-3958`, `3977c58c`; 4.7.2 `:3955-3956`). `add_doc_line` (`src/compiler/navigation.cpp`) joins as 4.7.
-    - 4.8's operator table adds `bool <= bool` and `bool >= bool` (`core/variant/variant_op.cpp:747, 779`, `3977c58c`). The checker takes the table of the interface it is built with, so until then it refuses them also on 4.8, where GDScript takes them, and the migration stops at such a line.
 - Two inner classes of one GDScript file read alike in errors, as `RefCounted (a GDScript without a path)`: the engine gives such a script no path and no class_name to tell them by (`modules/gdscript/gdscript.cpp:1095`, `6b1d992`; engine facts).
 - `@tool` as spec §12.6 settles it, and the migration takes `@tool` files and their trees (the exclusion that getting-started lists under "留在 GDScript 的文件" goes). Tool code runs in the editor, and saves follow §12.6, since the second batch (spec §12.6). Left:
   - the migration's exclusion of `@tool` trees.

@@ -23,7 +23,7 @@ Petrichor 的大部分代码由 AI 编码代理写成，没有人逐行读过。
 
 推送到 `dev` 或 `main` 的改动涉及教程或 Markdown 以外的文件时，会触发 [Fast CI](../.github/workflows/ci.yml)。
 它在 Linux 上跑编译器测试，还用 sanitizer 检查编译器。
-引擎部分用 Godot 4.7.2 跑 `game` 和 `language` 两组测试，再用打包的插件检查教程示例。
+引擎部分用 Godot 4.8 跑 `game` 和 `language` 两组测试，再用打包的插件检查教程示例。
 
 [完整矩阵](../.github/workflows/full-matrix.yml)由每晚测试 `dev` 的[夜间任务](../.github/workflows/nightly.yml)调用，推送 `v*` 标签或手动启动也会运行。
 它在 Windows、Linux 和 macOS 上跑编译器测试，覆盖多个引擎版本，还用官方编辑器和模板验收导出。

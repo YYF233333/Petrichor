@@ -8,7 +8,7 @@ English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/gettin
 
 运行 Petrichor 需要 4.5 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。仍在用 Godot 4.4 或更早版本的项目请先升级到 4.5。用 `precision=double` 编译的引擎需要自己编库，见[双精度构建的 Godot](#双精度构建的-godot)。
 
-每次发布都会在 CI 中使用官方编辑器和官方导出模板做完整验证，覆盖编辑、运行以及 debug / release 导出。Godot 4.7 在三个平台上验证，4.5 和 4.6 各取最新补丁版在 Linux 上验证。
+每次发布都会在 CI 中使用官方编辑器和官方导出模板做完整验证，覆盖编辑、运行以及 debug / release 导出。Godot 4.8 在三个平台上验证，4.5 到 4.7 各取最新补丁版在 Linux 上验证。
 
 | 平台 | 库 | 测试环境 |
 |---|---|---|
@@ -20,8 +20,8 @@ English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/gettin
 
 | 导出平台 | 库 | 测试环境 |
 |---|---|---|
-| Android | arm64、arm32、x86_64、x86（需要 Android 7.0 及以上） | 模拟器：Godot 4.7 的 x86_64 和 x86，Godot 4.5 的 x86_64 |
-| Web | wasm32，带线程与不带线程 | 无头 Chromium，Godot 4.5 到 4.7 |
+| Android | arm64、arm32、x86_64、x86（需要 Android 7.0 及以上） | 模拟器上，Godot 4.7 和 4.8 测 x86_64 和 x86，4.5 只测 x86_64 |
+| Web | wasm32，带线程与不带线程 | 无头 Chromium，Godot 4.5 到 4.8 |
 
 导出到 Web 时，在 Web 导出预设里勾选 **Extensions Support**。Godot 的 Web 模板只在这个模式下加载扩展，没勾选时 Petrichor 会报错并停止导出。Android 在各 Godot 版本上都需要 7.0（API 24）及以上。ARM 架构的 Android 库还没有实际运行过，因为 CI 没有 ARM 模拟器。插件包里也有 iOS 的库，但还没在真机或模拟器上跑过，所以暂不支持 iOS。
 
@@ -29,10 +29,10 @@ English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/gettin
 
 从 [Releases](https://github.com/YYF233333/Petrichor/releases) 页面按需下载预编译包（同一页面也提供下文的 VS Code 扩展）：
 
-- **演示包（`petrichor-<版本>-demo.zip`）**：包含 Kenney FPS 起步工程与迁移后的脚本，面向 Godot 4.7。解压后用 Godot 打开，等资源导入完成就能直接运行。
+- **演示包（`petrichor-<版本>-demo.zip`）**：包含 Kenney FPS 起步工程与迁移后的脚本，面向 Godot 4.8。解压后用 Godot 打开，等资源导入完成就能直接运行。
 - **插件包（`petrichor-<版本>-godot-4.<m>-addon.zip`）**：解压到项目根目录生成 `addons/petrichor/`，重启编辑器即可新建 `.pet` 脚本。
 
-每个 Godot 小版本都有对应的插件包，请按自己的编辑器版本下载，例如 Godot 4.5.x 选 `godot-4.5`，4.7 及以上选 `godot-4.7`。如果误装了面向更高版本的包，Godot 会在启动时拒绝加载并提示所需的版本。
+每个 Godot 小版本都有对应的插件包，请按自己的编辑器版本下载，例如 Godot 4.5.x 选 `godot-4.5`，4.8 及以上选 `godot-4.8`。如果误装了面向更高版本的包，Godot 会在启动时拒绝加载并提示所需的版本。
 
 ### 旧版本 Godot
 
@@ -73,7 +73,7 @@ ERROR: This Godot is built with precision=double, and this Petrichor library is 
    scons precision=double custom_api_file=<路径>/extension_api.json target=template_release
    ```
 
-   Godot 4.5 和 4.6 在每条 `scons` 命令后加上 `api_version=4.<m>`。编出的库在 `build/godot-4.<m>-double/bin/`。
+   Godot 4.5 到 4.7 在每条 `scons` 命令后加上 `api_version=4.<m>`。编出的库在 `build/godot-4.<m>-double/bin/`。
 
 3. 把它们复制到项目的 `addons/petrichor/bin/`，再在 `addons/petrichor/petrichor.gdextension` 的 `[libraries]` 一节按下面的顺序加三行。Windows 上是：
 
@@ -295,7 +295,7 @@ scons
 
 首次构建会顺带编译 godot-cpp，需要几分钟。产物是编辑器扩展库和 `pet` 工具，在 `tests/engine/project/bin/` 下。再次构建前，先关掉已加载这个库的 Godot 编辑器：Godot 不能重新加载扩展，Windows 上也无法覆盖正在使用的库。
 
-构建选项用 `scons -h` 查看。其中 `target=template_debug` 和 `target=template_release` 构建导出游戏用的库，`api_version=4.5`（或 `4.6`）为旧版 Godot 构建，产物在 `build/godot-<版本>/bin/`。
+构建选项用 `scons -h` 查看。其中 `target=template_debug` 和 `target=template_release` 构建导出游戏用的库，`api_version=4.5`（到 `4.7`）为旧版 Godot 构建，产物在 `build/godot-<版本>/bin/`。
 
 运行编译器测试和默认的引擎测试。默认分组包含导出测试，需要先构建两种导出库。
 
@@ -304,7 +304,7 @@ scons compiler_tests
 tests/compiler/bin/compiler_tests
 scons target=template_debug
 scons target=template_release
-python tests/engine/run.py <Godot 4.7 编辑器的路径> [分组...]
+python tests/engine/run.py <Godot 4.8 编辑器的路径> [分组...]
 ```
 
 编译器测试不需要 Godot。引擎测试用你给的编辑器无界面运行测试项目，分组和可用的其他版本写在 `tests/engine/run.py` 开头。

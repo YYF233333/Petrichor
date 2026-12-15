@@ -1,7 +1,8 @@
 # Binding metadata (spec §10.3): what the engine constrains but does not
 # declare. What it does declare, its RequiredResult and RequiredParam metadata
-# (core/object/object.h:942-944), comes from extension_api-4-7.json, also in
-# the builds for older engines, and builtin_api_gen.py merges the two.
+# (core/object/object.h:942-944), comes from the extension API of the build,
+# and in the builds for 4.5 and 4.6 from extension_api-4-7.json, and
+# builtin_api_gen.py merges the two.
 #
 # Each line: a kind, Class.method, what the kind needs, and the evidence in
 # the engine source at 4.7.2-stable. The builds for older engines take the
