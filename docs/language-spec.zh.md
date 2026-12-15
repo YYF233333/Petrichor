@@ -162,8 +162,8 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 - 直接调用引擎或 GDScript 的工具函数名，如 `lerp(a, b, t)`，调用的是工具函数，与 GDScript 相同。类或其基类有同名方法时也是如此。调用这个方法要写出接收者，如 `self.lerp()`。
 - GDScript 已弃用的 `Color8`、`convert`、`type_exists`、`inst_to_dict` 和 `dict_to_inst` 报编译错误。诊断给出 Godot 文档建议的替代写法。
   - 快速修复把 `Color8()` 改为 `Color.from_rgba8()`，把 `type_exists()` 改为 `ClassDB.class_exists()`。迁移时自动应用。
-  - `match` 的模式中，或对应的 `Color`、`ClassDB` 被同名声明遮蔽时，不提供这项修复。
-  - 要求常量表达式的位置不提供 `type_exists()` 的修复。只接受编译器求出的值的位置不提供 `Color8()` 的修复（见“常量”一节）。
+  - 对应的 `Color`、`ClassDB` 被同名声明遮蔽时，不提供这项修复。
+  - 要求常量表达式的位置和 `match` 的模式中不提供 `type_exists()` 的修复。只接受编译器求出的值的位置不提供 `Color8()` 的修复（见“常量”一节）。
 - `is_instance_of(v, T)` 的 `T` 有三种：
   - 写出的类名，含义与 `v is T` 相同；
   - `TYPE_*` 常量，与 GDScript 相同，只比较 `typeof(v)`。所以已释放对象也属于 `TYPE_OBJECT`。收窄与 `is` 相同。唯一的例外是引擎给出的空对象：它的类型虽是 OBJECT，结果却为假，因为收窄出的非空 `Object` 不能是 null；
@@ -1121,7 +1121,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 - 迁移只做可还原规则允许的修改，如补 `pub`、补类型、改真值判断、补 `.detach()`。它不引入 GDScript 没有的特性。
 - 需要判断之处保留为编译错误，由快速修复给出选项。不报编译错误的列进迁移报告，如以非字面量名字按名访问。迁移一个类时，与它同在一棵继承树上的 GDScript 脚本一并迁移，对它做 GDScript 不支持的类级访问的 GDScript 文件也是（见“跨语言调用与消息”一节）。迁移报告逐个列出它们和原因。
 - 反向转换把本语言文件转回 GDScript。它去掉或替换可还原的写法，并写出 GDScript 能表达的类型。文件用到 GDScript 没有的特性或有编译错误时不转换，只列出位置。转回一个类时，与它同在一棵继承树上的脚本一并转回；其中有文件不转换时，整棵树都留下。
-- 反向转换把常量表达式中的 `Color.from_rgba8()` 写回 `Color8()`，因为 GDScript 的常量表达式不接受前者。
+- 反向转换把常量表达式（含 `match` 的模式）中的 `Color.from_rgba8()` 写回 `Color8()`，因为 GDScript 的常量表达式不接受前者。
 
 ## 14. 第一版范围与待定问题
 
