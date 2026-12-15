@@ -186,6 +186,7 @@
 | GDScript 中类的变量、常量、信号、enum、匿名 enum 值和内部类与引擎类或内置类型同名是编译错误。具名 enum 的值不是类的成员，不受检查。局部变量和参数与它们同名只给出警告，函数名不检查 | `modules/gdscript/gdscript_analyzer.cpp:278-287, 1800, 2305, 2314, 2448, 2553, 6186-6212` | §4.1 |
 | GDScript 中类的变量、常量、信号、enum、匿名 enum 值和内部类与原生基类的信号、属性或整数常量同名是编译错误，名为 `script` 也是 | `modules/gdscript/gdscript_analyzer.cpp:257-278, 1079, 1139, 1150, 1179, 1242, 1258, 1276`；`modules/gdscript/gdscript_parser.cpp:1644, 1662` | §4.1 |
 | GDScript 的内部类是单独的脚本，没有资源路径和全局名，列在外层类的常量中 | `modules/gdscript/gdscript.cpp:1095-1097`；`modules/gdscript/gdscript_parser.h:798-800`；`modules/gdscript/gdscript_compiler.cpp:3010` | §4.1、§10.5 |
+| GDScript 内部类的脚本把自己的名字存在 `local_name` 中，只有内联的 C++ 函数读取它，`Script` 和 `GDScript` 绑定的方法都不返回它。GDScript 在调试构建中的运行时错误按这个名字写内部类，如 `RefCounted (Circle)`、`Array[Circle]` | `modules/gdscript/gdscript_compiler.cpp:3118`；`modules/gdscript/gdscript.h:228`；`core/object/script_language.cpp:163-198`；`modules/gdscript/gdscript.cpp:1090-1092, 1371-1391`；`modules/gdscript/gdscript_vm.cpp:53-91` | §8.1 |
 | GDScript 的内部类中不能写 `class_name`、`@tool`、`@icon` 和 `@static_unload` | `modules/gdscript/gdscript_parser.cpp:146-149, 1221, 1876-1878` | §4.1 |
 | 抽象方法的声明不写冒号 | `modules/gdscript/gdscript_parser.cpp:1790-1791` | §2.4 |
 | `@abstract` 注解，不能用于 static 方法 | `modules/gdscript/gdscript_parser.cpp:4504-4528` | §4.1 |
