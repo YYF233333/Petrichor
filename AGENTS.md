@@ -13,7 +13,7 @@ Check engine behavior against the Godot source commit pinned in `docs/engine-fac
 - A design models facts it can name: lifetimes and aliasing, who can run code, the engine's behavior, measured costs, the code users write. Where the facts allow every option, taste decides, and the choice says so. How a fact bears on a choice stays open to argument at any time: a check can show that a fact's source changed, never that a choice still holds or no longer does.
 - A restriction must prevent a wrong meaning or keep a later design open. Allow what has a determined meaning. Style belongs to lints. Refusing such code requires real code that meets it (a corpus count or migrated script), or it waits in `BACKLOG.md` as a question. Never restrict users or work around a design to save implementation work, and do not optimize for hypothetical needs (the goals of spec §1 and §13 are real).
 - Each stage is part of the final design. A shortcut taken now must not show users behavior that the final design changes.
-- Where unsure, provide the default and keep it consistent with the defaults around it. Consult `docs/tradeoffs.md` before deciding a similar case. Follow the [proposal guide](skills/proposal.md) before proposing a design or surveying real Godot projects.
+- Where unsure, provide the default and keep it consistent with the defaults around it. Consult `docs/tradeoffs.md` before deciding a similar case.
 
 ## Writing (SCP)
 
@@ -21,7 +21,7 @@ Make every text self-contained for its reader, including replies, agent instruct
 
 - Give each missing premise in full where the reader first needs it. Include facts that could change their decision, even if they would not know to ask for them.
 - Leave out what the reader already knows, does not need or may not see. Keep drafting history, authorial intent and guesses about the reader out of instructions.
-- Automatically give each role the instructions it always needs. Include material in shared startup documents only if everyone who receives it can use it.
+- Keep shared startup documents useful to every reader. List task-specific instructions in the index below.
 - Anyone can question a premise. Keep the original sources available to authorized readers and supply omitted context on request within those limits.
 - Write reports and internal docs for a developer who knows the repository but missed the discussion. State the trigger, mechanism and changed outcome.
 
@@ -39,4 +39,33 @@ Make every text self-contained for its reader, including replies, agent instruct
 - Record facts where they belong as they emerge. Keep original inputs and outputs reachable. When a result depends on a revision or a particular input, identify it alongside the result.
 - Show what ran and where the result differed. Leave the design judgment to the reader.
 
-[Coordination](skills/coordination.md) covers release priorities, briefs and acceptance. Project instructions are grouped by [implementation](skills/implementation.md), [builds](skills/build.md), [commits](skills/commits.md), [merges](skills/merge.md), [documentation](skills/documentation.md) and [review](skills/review.md).
+## Task index
+
+Before you start, read the guides for every part of your assignment. Return to this index when the work changes and read any newly relevant guides before proceeding. Your brief sets the limits on what you may run, change, push or merge.
+
+| Work | Read |
+|---|---|
+| Check release priorities, brief a collaborator or accept work | [Coordination](skills/coordination.md) |
+| Propose a design or survey real Godot projects | [Proposals and corpus surveys](skills/proposal.md) |
+| Change code or tests, or deliver a branch | [Implementation and tests](skills/implementation.md) |
+| Build, test or benchmark | [Builds and test runs](skills/build.md) |
+| Prepare a commit | [Commits](skills/commits.md) |
+| Merge an accepted branch | [Merge](skills/merge.md) |
+| Write specifications, documentation or agent instructions | [Documentation](skills/documentation.md) and [style](skills/doc-style.md) |
+| Write for users, including release notes and changelog entries | [User-facing text](skills/user-text.md) |
+| Generate English release documentation | [Translation and release checks](skills/spec-translation.md) |
+| Review behavior or structure, or verify reported findings | [Review and triage](skills/review.md) |
+| Record a recurring problem or change a Grey trigger | [Grey](skills/grey.md) |
+| Scan a Godot release | [Upstream changes](skills/watch.md) |
+| Review a project session against its original records | [Session review](skills/supervise.md) |
+
+On the owner's laptop, also read the relevant files in the primary checkout. Public clones omit these files.
+
+| Local work | Read |
+|---|---|
+| Run processes, use temporary files or take measurements | `local/run.md` |
+| Build or compare timings | `local/build.md` |
+| Commit on Windows | `local/commit.md` |
+| Verify reported findings through isolated reproductions | `local/review-filter.md` |
+| Locate tools, session records, corpus data or original results | `AGENTS.local.md` |
+| Find private project files or maintain the lead's startup and handoff | `local/README.md` |
