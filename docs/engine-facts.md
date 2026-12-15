@@ -78,6 +78,7 @@
 | 一个对象可以同时持有多个标识不同的实例绑定 | `core/object/object.cpp:2242-2276` | §9.7 |
 | 对象析构时静默断开它的所有信号连接 | `core/object/object.cpp:2402-2417` | §9.7 |
 | 连接信号和 debug 构建发出信号时，引擎按名字向脚本核对信号是否存在 | `core/object/object.cpp:1274-1279, 1600-1605` | §10.5 |
+| 扩展经 `classdb_construct_object2` 或 `classdb_construct_object3` 构造的对象不经 `postinitialize_handler`，`_postinitialize` 不为它们分配信号互斥锁。连接、断开和发出信号时按对象的互斥锁加锁，锁为空就不加（godot#125308）。4.5.2 和 4.6.3 同样如此。godot#119985（`ad409c22`，4.9）起每个对象内含这把锁 | `core/extension/gdextension_interface.cpp:1663-1672`；`core/object/object.cpp:70-96, 191-196, 1271, 1588, 1702, 2451-2454` | §12.3 |
 | 按实例列出的属性族名字带 `/`，如元数据、主题覆盖和着色器参数。ClassDB 注册的属性名都不带 `/`（由 `extension_api.json` 核对） | `core/object/object.cpp:608`；`scene/gui/control.cpp:501-536`；`scene/resources/material.cpp:343` | §10.4 |
 | 按名读写对象时，先交给脚本实例，再交给扩展类，最后才按 ClassDB 调 getter 和 setter。这个顺序出自开源时的第一个提交（`0b806ee0fc9`） | `core/object/object.cpp:198-224, 271-293` | §4.1、§10.5 |
 | GDScript 实例对不是自身成员的名字都先调 `_set`、`_get`，引擎类的属性名也是。Object 的文档却说它们不处理内置属性（`29a3f56701`） | `modules/gdscript/gdscript.cpp:1610-1621, 1693-1702`；`doc/classes/Object.xml:39, 303` | §10.5 |
