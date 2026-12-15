@@ -1639,8 +1639,9 @@ def check_migrate(godot):
     applies the fixes that keep the meaning, with the @tool file and its
     subclass, leaving out the script templates from the project setting and a
     plugin, whose path to a renamed file it rewrites. Godot then reads the
-    project again, which checks without errors. Converted back by a headless editor, the GDScript loads
-    in a game run that no editor scanned for, the scene by its script's uid."""
+    project again, which checks without errors. A headless editor converts
+    the scripts back to GDScript. The game loads them without another scan
+    and finds the scene's script by its uid."""
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp).resolve() / "migrate"
         shutil.copytree(HERE / "migrate", project)
@@ -1704,7 +1705,7 @@ def check_migrate(godot):
                 "1 × Make it pub",
                 "1 × Write .unwrap()",
                 "1 × Write async func",
-                "petrichor migrate: 4 script(s), 0 added, 3 left out, 1 type(s), 0 withdrawn, 3 fix(es), 6 path(s) renamed, 0 error(s)",
+                "petrichor migrate: 6 script(s), 0 added, 2 left out, 1 type(s), 0 withdrawn, 3 fix(es), 8 path(s) renamed, 0 error(s)",
             ]
             renamed = [name for name in before if name.endswith((".gd", ".gd.uid")) and not name.startswith(("addons", "script_templates"))]
             expect(
