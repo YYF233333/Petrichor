@@ -298,6 +298,8 @@ lambda 的三条关键限制都直接对应真实语料的用法分布：
 - **抽象类**：v1 有 28 个 `@abstract` 类，其中 25 个在 `gdUnit4`；v2 增至 98 个，分布在 18 库（[v2 复跑](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/v2-rerun.md)）。文件级抽象类里有 17 个仅含抽象方法，可以直接改写为接口；但 `godot-open-rpg` 的 `BattlerAction` 同时带有导出字段和抽象协程，无法简化成接口。
 - **内部类**：2,800 个文件中有 121 个含内部类，共 192 个（游戏仓库 19 个文件、37 个内部类）。其中 7 个嵌套在内部类中，10 个把 `extends` 写在类体开头。经 autoload 访问内部类的 175 处中，有 168 处集中在 `godot-open-rts`（如 `Constants.Match.Units.PROJECTILES`）。
 
+文件中与本文件 `class_name` 同名的 struct、enum、接口或内部类报编译错误。GDScript 在类型中先取全局类，在值中先取本类的成员（[引擎事实](engine-facts.md)），无论统一取哪一个，都会在另一处与 GDScript 悄悄不同。语料 v1 到 v3 的 156,718 个 GDScript 文件中没有这样的内部类或 enum。
+
 #### 可见性（§4.2）
 
 在[成员可见性调查](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/member-visibility.md)中，名字可判定的类成员约有 25% 会在其他文件里被访问。

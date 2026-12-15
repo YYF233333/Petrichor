@@ -154,6 +154,7 @@
 | GDScript 把没有报告 `_init` 的其他语言的脚本当作只有无参的构造 | `modules/gdscript/gdscript_analyzer.cpp:6067-6093` | §10.1、§11.1 |
 | C# 脚本的方法列表只有普通方法，不含构造器 | `modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptMethodsGenerator.cs:130-134`；`modules/mono/csharp_script.cpp:2710-2723` | §11.1 |
 | C# 脚本不提供常量：`get_constants` 用基类的空实现，`_get` 只认 `script/source` | `core/object/script_language.h:196`；`modules/mono/csharp_script.cpp:2329-2335` | §11.1 |
+| 编辑器构建中，C# 脚本的属性列表只有加了 `[Export]` 的字段和属性 | `modules/mono/csharp_script.cpp:2226-2231, 2960-2969` | §11.1 |
 | GDScript 的脚本对象按名字调用静态函数，读取常量、静态变量和静态函数 | `modules/gdscript/gdscript.cpp:935-950, 972-1008` | §4.8、§11.1 |
 | GDScript 实例从自己的脚本往上按名字查找方法，包括静态函数 | `modules/gdscript/gdscript.cpp:1965-1983` | §4.8、§6.3 |
 | 在实例上调用静态方法，GDScript 默认只给警告 | `modules/gdscript/gdscript_analyzer.cpp:3757-3761`；`modules/gdscript/gdscript_warning.h:132` | §4.8 |
@@ -185,8 +186,10 @@
 | GDScript 中不写 `extends` 的内部类继承 RefCounted，`extends` 可以写在类体第一行 | `modules/gdscript/gdscript_analyzer.cpp:427-431`；`modules/gdscript/gdscript_parser.cpp:974-980` | §2.1、§4.1 |
 | GDScript 的内部类按裸名解析外层类的常量、enum 和内部类，不解析其静态函数和静态变量 | `modules/gdscript/gdscript_analyzer.cpp:4293, 4313, 4334-4335` | §4.1、§4.8 |
 | GDScript 中的裸名先在本类、脚本基类和外层类中找。然后在原生基类的属性、方法、信号、enum 和整数常量中找。类型中的裸名也可以是原生基类的 enum | `modules/gdscript/gdscript_analyzer.cpp:334-345, 866-868, 4249-4339, 4397-4451` | §4.1、§4.8 |
+| GDScript 解析类型时，全局类名先于本文件的内部类和 enum，名字是本文件的 `class_name` 时取本类；解析值时，本类的成员先于全局类名 | `modules/gdscript/gdscript_analyzer.cpp:819-821, 876, 4544-4551, 4643-4645` | §4.1 |
 | GDScript 中类的变量、常量、信号、enum、匿名 enum 值和内部类与引擎类或内置类型同名是编译错误。具名 enum 的值不是类的成员，不受检查。局部变量和参数与它们同名只给出警告，函数名不检查 | `modules/gdscript/gdscript_analyzer.cpp:278-287, 1800, 2305, 2314, 2448, 2553, 6186-6212` | §4.1 |
 | GDScript 中类的变量、常量、信号、enum、匿名 enum 值和内部类与原生基类的信号、属性或整数常量同名是编译错误，名为 `script` 也是 | `modules/gdscript/gdscript_analyzer.cpp:257-278, 1079, 1139, 1150, 1179, 1242, 1258, 1276`；`modules/gdscript/gdscript_parser.cpp:1644, 1662` | §4.1 |
+| GDScript 中类的成员与脚本基类的变量、常量、信号、enum、匿名 enum 值或内部类同名是编译错误。函数可以覆盖基类的函数，其他成员不能与基类的函数同名 | `modules/gdscript/gdscript_analyzer.cpp:237-255, 293-307` | §4.1 |
 | GDScript 的内部类是单独的脚本，没有资源路径和全局名，列在外层类的常量中 | `modules/gdscript/gdscript.cpp:1095-1097`；`modules/gdscript/gdscript_parser.h:798-800`；`modules/gdscript/gdscript_compiler.cpp:3010` | §4.1、§10.5 |
 | GDScript 内部类的脚本把自己的名字存在 `local_name` 中，只有内联的 C++ 函数读取它，`Script` 和 `GDScript` 绑定的方法都不返回它。GDScript 在调试构建中的运行时错误按这个名字写内部类，如 `RefCounted (Circle)`、`Array[Circle]` | `modules/gdscript/gdscript_compiler.cpp:3118`；`modules/gdscript/gdscript.h:228`；`core/object/script_language.cpp:163-198`；`modules/gdscript/gdscript.cpp:1090-1092, 1371-1391`；`modules/gdscript/gdscript_vm.cpp:53-91` | §8.1 |
 | GDScript 的内部类中不能写 `class_name`、`@tool`、`@icon` 和 `@static_unload` | `modules/gdscript/gdscript_parser.cpp:146-149, 1221, 1876-1878` | §4.1 |
