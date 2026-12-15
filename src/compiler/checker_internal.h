@@ -97,7 +97,8 @@ struct CheckContext {
 	int static_initializing = -1;
 	// A class constant, enum value or annotation checked before member types are known.
 	bool in_constant = false;
-	// A local constant or match pattern accepts no method call either (spec §4.5, §5.6).
+	// A local constant or match pattern, which takes no method call but
+	// Color.from_rgba8() either (spec §4.5, §5.6).
 	bool in_pattern_or_local_const = false;
 	struct Initializer {
 		const Expr *value = nullptr;

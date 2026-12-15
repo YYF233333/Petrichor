@@ -1786,7 +1786,7 @@ void Checker::require_constant(const Expr &p_expr) {
 	std::string what = "This is not a constant expression";
 	switch (part.kind) {
 		case ExprKind::Call:
-			what = "\"" + part.text + "()\" is not a constant expression: of calls, only constructors of built-in types and math functions are";
+			what = "\"" + part.text + "()\" is not a constant expression: of calls, only constructors of built-in types, Color.from_rgba8() and math functions are";
 			break;
 		case ExprKind::Name:
 		case ExprKind::Member:

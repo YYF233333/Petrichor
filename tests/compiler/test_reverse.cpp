@@ -58,6 +58,14 @@ TEST_CASE("reverse conversion writes the typed container of a constant's literal
 			"extends Node\nconst SMB1_TARGETS: Array[Array] = [[32000, 38000] as Array[int], [40000, 24000] as Array[int]]\nconst SMBLL_TARGETS: Array[Array] = [[40000, 28000] as Array[int], [32000, 45000] as Array[int]]\nconst NAMES: Dictionary[String, int] = {\"SMB1\": 1}\n\n\nfunc check_for_achievement(campaign: String) -> void:\n\tvar target: Array[Array]\n\tmatch campaign:\n\t\t\"SMBLL\": target = SMBLL_TARGETS\n\t\t_: target = SMB1_TARGETS\n\tprint(target[0][0], NAMES)\n");
 }
 
+// GDScript takes no method call in a constant or a pattern, but computes
+// Color8() there (modules/gdscript/gdscript_analyzer.cpp:2197-2204, 2525-2542,
+// 3516; 6b1d992); as the official 4.8 editor ran it on 12-15.
+TEST_CASE("reverse conversion writes Color.from_rgba8() in a constant expression as Color8()") {
+	CHECK(reversed("extends Node\nconst GRASS := Color.from_rgba8(34, 139, 34)\nconst SHADE = Color.WHITE.from_rgba8(0, 0, 0, 128)\nvar ink := Color.from_rgba8(255, 236, 170)\n\n\nfunc name_of(c: Color, d: Dictionary[Color, int]) -> String:\n\tconst DIM := Color.from_rgba8(130, 130, 130)\n\tmatch d:\n\t\t{Color.from_rgba8(1, 2, 3): var n}:\n\t\t\treturn str(n)\n\tmatch c:\n\t\tColor.from_rgba8(34, 139, 34):\n\t\t\treturn \"grass\"\n\t\t(Color.from_rgba8(1, 2, 3)):\n\t\t\treturn \"dim\"\n\treturn str(DIM)\n") ==
+			"extends Node\nconst GRASS := Color8(34, 139, 34)\nconst SHADE = Color8(0, 0, 0, 128)\nvar ink := Color.from_rgba8(255, 236, 170)\n\n\nfunc name_of(c: Color, d: Dictionary[Color, int]) -> String:\n\tconst DIM := Color8(130, 130, 130)\n\tmatch d:\n\t\t{Color8(1, 2, 3): var n}:\n\t\t\treturn str(n)\n\tmatch c:\n\t\tColor8(34, 139, 34):\n\t\t\treturn \"grass\"\n\t\t(Color8(1, 2, 3)):\n\t\t\treturn \"dim\"\n\treturn str(DIM)\n");
+}
+
 TEST_CASE("a file that uses what GDScript lacks stays, with each place listed") {
 	CHECK(reversed("extends Node\nstruct Hit:\n\tvar damage: int\n\nenum Command { IDLE, MOVE(target: Vector2) }\nvar twice: Node??\n\n\nfunc parse(text: String) -> Result[int, ConversionError]:\n\tvar n := int.try_from(text)?\n\treturn Ok(n)\n") ==
 			"2:8: GDScript has no struct.\n5:6: GDScript has no enum with payloads.\n6:12: GDScript has no T?? or Variant?, whose two Nones are one null there.\n9:29: GDScript has no Result.\n10:11: GDScript has no Result.\n10:15: GDScript has no try_from().\n10:29: GDScript has no ? operator.\n11:9: GDScript has no Result.\n");

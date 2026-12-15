@@ -640,15 +640,14 @@ TEST_CASE("a bare new() in static code constructs the class by its name, and one
 // Both replacements call the same engine function as the GDScript original
 // (modules/gdscript/gdscript_utility_functions.cpp:113-117, 333-345, 584-585;
 // core/variant/variant_call.cpp:2404; core/core_bind.cpp:1611-1613; 6b1d992).
-// A method call is no constant expression (spec §4.5).
-TEST_CASE("Color8() and type_exists() become the call that GDScript makes for them, except where a constant is needed") {
+// Of the two, Color.from_rgba8() alone is a constant expression (spec §4.5).
+TEST_CASE("Color8() and type_exists() become the call that GDScript makes for them, type_exists() but in a constant") {
 	FakeProject project;
-	project.add_script("res://palette.gd", "extends Node\nconst FILL := Color8(43, 28, 0)\nvar ink = Color8(255, 236, 170)\n\n\nfunc tint(alpha: int) -> Color:\n\tconst DIM := Color8(130, 130, 130)\n\tif type_exists(\"Node3D\"):\n\t\treturn Color8(96, 40, 112, alpha)\n\treturn ink\n");
+	project.add_script("res://palette.gd", "extends Node\nconst FILL := Color8(43, 28, 0)\nconst HAS_3D := type_exists(\"Node3D\")\nvar ink = Color8(255, 236, 170)\n\n\nfunc tint(alpha: int) -> Color:\n\tconst DIM := Color8(130, 130, 130)\n\tif type_exists(\"Node3D\"):\n\t\treturn Color8(96, 40, 112, alpha)\n\treturn ink\n");
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://palette.gd" }, 10);
-	CHECK(migration.texts.at("res://palette.pet") == "extends Node\nconst FILL := Color8(43, 28, 0)\nvar ink = Color.from_rgba8(255, 236, 170)\n\n\nfunc tint(alpha: int) -> Color:\n\tconst DIM := Color8(130, 130, 130)\n\tif ClassDB.class_exists(\"Node3D\"):\n\t\treturn Color.from_rgba8(96, 40, 112, alpha)\n\treturn ink\n");
-	REQUIRE(migration.errors.size() == 2);
-	CHECK(migration.errors[0].line == 2);
-	CHECK(migration.errors[1].line == 7);
+	CHECK(migration.texts.at("res://palette.pet") == "extends Node\nconst FILL := Color.from_rgba8(43, 28, 0)\nconst HAS_3D := type_exists(\"Node3D\")\nvar ink = Color.from_rgba8(255, 236, 170)\n\n\nfunc tint(alpha: int) -> Color:\n\tconst DIM := Color.from_rgba8(130, 130, 130)\n\tif ClassDB.class_exists(\"Node3D\"):\n\t\treturn Color.from_rgba8(96, 40, 112, alpha)\n\treturn ink\n");
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(migration.errors[0].line == 3);
 }
 
 TEST_CASE("a literal path from the root to an autoload becomes its name, whose class the inference reads") {

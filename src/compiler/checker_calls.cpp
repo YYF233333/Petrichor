@@ -1919,6 +1919,7 @@ std::optional<Type> Checker::type_utility_call(Expr &r_expr, const Type &p_expec
 	// engine function, including the default alpha of 255 for Color8()
 	// (modules/gdscript/gdscript_utility_functions.cpp:113-117, 333-345, 584-585;
 	// core/variant/variant_call.cpp:2404; core/core_bind.cpp:1611-1613; 6b1d992).
+	// Of the two, Color.from_rgba8() is a constant expression too (spec §4.5).
 	static const std::tuple<const char *, const char *, const char *> deprecated[] = {
 		{ "Color8", "Color", "from_rgba8" },
 		{ "convert", nullptr, "type_convert()" },
@@ -1932,7 +1933,8 @@ std::optional<Type> Checker::type_utility_call(Expr &r_expr, const Type &p_expec
 		}
 		const std::string call = receiver ? std::string(receiver) + "." + instead : instead;
 		const std::string message = name + "() is deprecated in GDScript and left out of this language; use " + call + (receiver ? "()" : "") + " instead.";
-		if (!receiver || in_constant || in_pattern_or_local_const || r_expr.name_token == NO_TOKEN || !is_global(receiver)) {
+		const bool constant = in_constant || in_pattern_or_local_const;
+		if (!receiver || (constant && name != "Color8") || r_expr.name_token == NO_TOKEN || !is_global(receiver)) {
 			return fail_call(r_expr, message);
 		}
 		error(r_expr.range, message);
