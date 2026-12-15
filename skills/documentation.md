@@ -19,4 +19,4 @@
 - `docs/tradeoffs.md` holds non-trivial trade-offs, with the facts on each side, the direction taken and when to reopen it.
 - `docs/engine-facts.md` holds engine citations.
 - `docs/architecture.md` holds implementation decisions, the constraints they keep, the source tree (§2.5) and the roadmap (§5), without progress notes.
-- `BACKLOG.md` holds unfinished work and open questions.
+- `BACKLOG.md` holds unfinished work. Open questions stand in spec §14.3.
