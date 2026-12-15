@@ -28,6 +28,8 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime: `Some(None)` of `int??` no longer arrives as `None` through `callv()`, `bind()` or a rest parameter, nor where a function value, override or coroutine has one Option more or fewer than the type it is called as ([b112ea03](https://github.com/YYF233333/Petrichor/commit/b112ea03)).
+- Runtime: A struct passed to a rest parameter is copied as other arguments are, sharing its containers instead of decoding new ones, so nesting past 100 levels is no longer a program error there ([b112ea03](https://github.com/YYF233333/Petrichor/commit/b112ea03)).
 - Runtime: In an Android debug export, a recursive call that exceeds 1024 nested calls now reports a stack overflow where it could crash the game ([ca640681](https://github.com/YYF233333/Petrichor/commit/ca640681)).
 - Runtime: `get(key, default)` on a read-only `Dictionary` that lacks the key hands back the caller's own packed array, no longer a copy of it ([5e2488a2](https://github.com/YYF233333/Petrichor/commit/5e2488a2)).
 - Runtime: `map()`, `filter()`, `reduce()`, `any()` and `all()` of an `Array` run to its current end with a copy of each element, which `filter()` keeps, and no longer crash when the callback makes the array longer ([a3c37d64](https://github.com/YYF233333/Petrichor/commit/a3c37d64)).

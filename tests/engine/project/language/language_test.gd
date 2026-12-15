@@ -809,13 +809,13 @@ func _containers() -> void:
 	_check(containers.recursive() == "leaf true 1 true true true", "a struct and an enum with payloads hold themselves through containers, which encode and decode")
 	_check(containers.literal_keys() == "true true leaf", "a literal's key is a read-only copy, and a struct takes an element of its own field")
 	_check(containers.deep(100, "compare") and containers.deep(100, "decode") and containers.deep(100, "copy") and containers.deep(100, "rest"), "a value nested 100 levels deep is compared, decoded, deep-copied and passed as a rest argument")
-	for walk in ["compare", "decode", "copy", "rest"]:
+	for walk in ["compare", "decode", "copy"]:
 		containers.deep(101, walk)
 	for walk in ["show", "hash", "copy"]:
 		containers.endless(walk)
 	containers.untangle()
 	var too_deep := "The value nests more than 100 levels deep, or holds itself."
-	_check_errors(["container_check.pet:357: " + too_deep, "container_check.pet:352: " + too_deep, "container_check.pet:354: " + too_deep, "container_check.pet:356: Argument \"twigs\" of count_twigs(): the value nests more than 100 levels deep, or holds itself at index 0.", "container_check.pet:373: " + too_deep, "container_check.pet:369: " + too_deep, "container_check.pet:372: " + too_deep], "comparing, decoding, copying, passing as a rest argument, showing or hashing a value nested deeper, or that holds itself, is a program error")
+	_check_errors(["container_check.pet:357: " + too_deep, "container_check.pet:352: " + too_deep, "container_check.pet:354: " + too_deep, "container_check.pet:373: " + too_deep, "container_check.pet:369: " + too_deep, "container_check.pet:372: " + too_deep], "comparing, decoding, copying, showing or hashing a value nested deeper, or that holds itself, is a program error")
 	_check(containers.nested_options() == "none empty true true true 4 true true <null> true", "T?? tells an empty array from a None element and a missing key from a None value, and each level is peeled once")
 	_check(containers.maybe_sum(some_ints) == 4 and containers.maybe_sum(null) == 0, "an Array[T]? takes an Array[T] or null")
 	containers.callv("maybe_sum", [[1]])
@@ -1062,6 +1062,9 @@ func _lambdas() -> void:
 	_check(lambdas.node_from(lambdas.returns_resource()) == "", "a function value's result is checked against the function type it came in as")
 	_check(lambdas.nested_options() == [true, true, true, true, true], "a coroutine, a struct's method, a static function, a lambda with captures and new, as values, keep Some(None) (spec §10.1)")
 	_check_errors(["lambda_check.pet:189: Result of <lambda>(): expected Node, found Resource."], "a result of another type is a program error")
+	_check(lambdas.spread_options() == [true, true] and lambdas.bound_options() == [true, true, true], "through callv() and after bind() too, and a function value's result and arguments keep Some(None) (spec §8.1)")
+	_check(lambdas.added_options() == [true, true, true, true, true], "each Option that a function type adds to a function value's parameter or result is a Some, as an assignment adds it (spec §3.14)")
+	_check(lambdas.async_options() == [true, true, true, true], "so it is for a coroutine's result, also after it suspends and through settled() (spec §9.2)")
 	lambdas.add_made()
 	_check_errors(["lambda_check.pet:244: Result of new(): expected Node, found LambdaCheck.Plain."], "so is that of new as a value")
 	var failing_lambda := lambdas.out_of_bounds()

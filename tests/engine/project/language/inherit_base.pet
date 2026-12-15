@@ -52,3 +52,14 @@ pub func defer():
 	note_deferred.call_deferred()
 func note_deferred():
 	trace += "D"
+func kept(value: Node?) -> bool:
+	return false
+func found() -> Node??:
+	return None
+func any() -> Variant?:
+	return None
+pub func option_layers() -> Array[bool]:
+	var inner_none: Node?? = Some(None)
+	var nothing: Variant = null
+	var held: Variant? = nothing
+	return [kept(None), found() == inner_none, any() == held]

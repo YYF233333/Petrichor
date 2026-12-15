@@ -257,3 +257,61 @@ pub func out_of_bounds() -> func(Array) -> Variant:
 pub func call_relay(relay: func() -> void) -> void:
 	relay.call()
 	after_error = 2
+
+
+# A function value of this language keeps its values also through callv()
+# and after bind(), whose arguments and result the engine passes on (spec
+# §8.1).
+pub func spread_options() -> Array[bool]:
+	var inner_none: int?? = Some(None)
+	var same := func() -> int??: return Some(None)
+	var narrower: func() -> int?? = func() -> int?: return None
+	return [same.callv([]) == inner_none, narrower.callv([]) == inner_none]
+
+
+pub func bound_options() -> Array[bool]:
+	var inner_none: int?? = Some(None)
+	var result := func(_tag: int) -> int??: return Some(None)
+	var argument := func(x: int??, _tag: int) -> bool: return x == inner_none
+	var wider: func(int?) -> bool = argument.bind(1)
+	return [result.bind(1).call() == inner_none, argument.bind(1).call(inner_none), wider.call(None)]
+
+
+# Each Option that the function type adds to the function value's own types
+# is a Some, as an assignment adds it (spec §3.14).
+pub func added_options() -> Array[bool]:
+	var inner_none: int?? = Some(None)
+	var twice: int??? = Some(Some(None))
+	var wider: func(int?) -> bool = func(x: int??) -> bool: return x == inner_none
+	var widest: func(int?) -> bool = func(x: int???) -> bool: return x == twice
+	var narrower: func() -> int?? = func() -> int?: return None
+	var narrowest: func() -> int??? = func() -> int?: return None
+	var nothing: Variant = null
+	var held: Variant? = nothing
+	var any: func() -> Variant? = func() -> Variant: return null
+	return [wider.call(None), widest.call(None), narrower.call() == inner_none, narrowest.call() == twice, any.call() == held]
+
+
+# Also for a coroutine, whose result a Task holds until it is awaited, also
+# after it suspends, and settled() (spec §9.2).
+signal poked
+
+
+pub func async_options() -> Array[bool]:
+	var inner_none: int?? = Some(None)
+	var narrower: async func() -> int?? = async func() -> int?: return None
+	var later: async func() -> int?? = async func() -> int?:
+		await poked
+		return None
+	var wider: async func(int?) -> bool = async func(x: int??) -> bool: return x == inner_none
+	var seen: Array[bool] = []
+	var check := async func():
+		seen.append(await narrower.call() == inner_none)
+		seen.append(await later.call() == inner_none)
+		seen.append(await wider.call(None))
+		match await narrower.call().settled():
+			Finished(var value): seen.append(value == inner_none)
+			_: seen.append(false)
+	check.call().detach()
+	poked.emit()
+	return seen

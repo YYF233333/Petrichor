@@ -28,3 +28,9 @@ pub func freed_forward() -> bool:
 	var value := Node.new()
 	value.free()
 	return alive(value)
+func kept(value: Node??) -> bool:
+	return value != None
+func found() -> Node?:
+	return None
+func any() -> Variant:
+	return null

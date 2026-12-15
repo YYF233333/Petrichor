@@ -1341,6 +1341,56 @@ bool entry_write(const TypeImage &p_type, const Variant &p_value, uint8_t *p_slo
 	return true;
 }
 
+OptionShape option_shape(const TypeImage &p_type) {
+	OptionShape shape{ 0, false };
+	const TypeImage *type = &p_type;
+	for (; is_option(*type); type = type->element) {
+		shape.layers++;
+	}
+	shape.variant_inside = type->storage == ValueType::Variant;
+	return shape;
+}
+
+// A Variant enters another type by its entry check, where NIL is None.
+bool adds_options(const OptionShape &p_from, const OptionShape &p_to) {
+	return p_from.layers >= 0 && p_to.layers > p_from.layers && (!p_from.variant_inside || p_to.variant_inside);
+}
+
+bool entry_check_as(const TypeImage &p_type, const Variant &p_value, const OptionShape &p_from, uint8_t *p_slot, String &r_mismatch) {
+	if (!adds_options(p_from, option_shape(p_type))) {
+		return entry_check(p_type, p_value, p_slot, r_mismatch);
+	}
+	if (!entry_check_as(*p_type.element, p_value, p_from, p_slot + 8, r_mismatch)) {
+		return false;
+	}
+	tag(p_slot) = 1;
+	return true;
+}
+
+bool assign_value(const TypeImage &p_from, const uint8_t *p_src, const TypeImage &p_to, uint8_t *p_dst, String &r_mismatch) {
+	if (p_from.type_id == p_to.type_id) {
+		copy_value(p_to, p_dst, p_src);
+		return true;
+	}
+	const OptionShape from = option_shape(p_from);
+	const OptionShape to = option_shape(p_to);
+	const bool wrapped = adds_options(from, to);
+	// Of as many layers, None stays None and a Some's value goes in.
+	const bool peeled = from.layers > 0 && from.layers == to.layers && (!from.variant_inside || to.variant_inside);
+	if (!wrapped && !peeled) {
+		return entry_check(p_to, to_variant(p_from, p_src), p_dst, r_mismatch);
+	}
+	if (peeled && !tag(p_src)) {
+		tag(p_dst) = 0;
+		return true;
+	}
+	if (!assign_value(wrapped ? p_from : *p_from.element, wrapped ? p_src : p_src + 8, *p_to.element, p_dst + 8, r_mismatch)) {
+		return false;
+	}
+	tag(p_dst) = 1;
+	return true;
+}
+
 Variant default_variant(const TypeImage &p_type) {
 	if (is_struct(p_type)) {
 		ValueBuffer slot(p_type);
