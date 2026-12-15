@@ -1,8 +1,8 @@
 # Generating the English release documentation
 
-Freeze the Chinese source commit. In an isolated release checkout, generate every English edition in `PAIRS` in `tools/check_spec_translation.py` from the complete Chinese text at that commit. Replace the development README landing page there. The glossary below and compiler diagnostics supply the terminology.
+Freeze the Chinese source commit as `<source-ref>`. In an isolated release checkout, rename its Chinese `README.md` to `README.zh.md` before writing the English `README.md`. Generate all seven English editions in `PAIRS` in `tools/check_spec_translation.py` from the complete Chinese texts. The glossary below and compiler diagnostics supply the terminology.
 
-Write this exact first line in each English file, substituting the repository-relative Chinese path and the output of `git rev-parse <source-ref>:<source>`.
+Write this exact first line in each English file. Use the Chinese path in the release checkout for `<source>`. Get the blob with `git rev-parse <source-ref>:<source>`. For the README, the marker names `README.zh.md` and the command is `git rev-parse <source-ref>:README.md`.
 
     <!-- Generated from <source>, git blob <40-hex> -->
 
@@ -45,7 +45,7 @@ Keep the meaning, examples and commitments of each user guide in idiomatic Engli
 1. Run `python tools/check_doc_pairs.py --source-ref <source-ref> --directory <release-root>`. This verifies all seven markers and the Chinese files that will ship.
 2. From the release root run `python tools/check_doc_style.py --all README.md docs/getting-started.md docs/tour.md docs/for-gdscript-users.md docs/status.md docs/how-it-is-built.md docs/language-spec.md`.
 3. Check the spec section numbers, table rows, code blocks, status markers and link targets against the Chinese. Read each rule, including its conditions and exceptions.
-4. Record the complete release snapshot at its existing repository paths. Build binaries and package with `tools/package.py --release` at that commit. Run `tests/acceptance/run.py <editor> <addon> --tour --release` on the resulting addon.
+4. Commit the release snapshot and build its binaries. Package them with `python tools/package.py <libraries> <version> <output> --release --godot <editor>`, using the version in `VERSION` and the default build's editor. Run `python tests/acceptance/run.py <editor> <addon> --tour --release` on the resulting addon.
 5. Build the site from the same release commit in a clean site checkout. Verify HTML, raw Markdown, anchors and llms.txt before publishing the tag and packages. Development resumes on the Chinese tree.
 
 ## Glossary

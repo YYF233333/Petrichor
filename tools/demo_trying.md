@@ -4,7 +4,7 @@ This is Kenney's Starter Kit FPS with its seven scripts migrated to Petrichor. `
 
 ## Run it
 
-1. Open this folder with the official Godot 4.7 editor, standard or .NET.
+1. Open this folder with the official Godot 4.8 editor, standard or .NET.
 2. Wait for the import to end. The first session also compiles the scripts.
 3. Press F5.
 

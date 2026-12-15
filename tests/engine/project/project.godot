@@ -20,6 +20,7 @@ Registered="*res://language/registered.gd"
 
 [debug]
 
+file_logging/enable_file_logging.android=true
 gdscript/warnings/redundant_await=2
 
 [editor_plugins]

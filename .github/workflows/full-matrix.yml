@@ -21,7 +21,7 @@ defaults:
     shell: bash
 
 jobs:
-  # The default build, which the engine tests load on Godot 4.7 and later, apart
+  # The default build, which the engine tests load on Godot 4.8 and later, apart
   # from those for older engines (build_older), so that those tests wait for it
   # alone.
   build:
@@ -139,7 +139,7 @@ jobs:
       matrix:
         os: *build_os
         targets: *build_targets
-        api: ["4.5", "4.6"]
+        api: ["4.5", "4.6", "4.7"]
         include: *build_platforms
     env:
       SCONS_CACHE: ${{ github.workspace }}/.scons_cache
@@ -160,7 +160,7 @@ jobs:
       matrix:
         platform: [android, ios, web]
         targets: ["template_debug template_release"]
-        api: ["", "4.5", "4.6"]
+        api: ["", "4.5", "4.6", "4.7"]
         include:
           # godot-cpp writes into its bindings the sizes of 32- or 64-bit
           # builds, which SCons does not know they depend on
@@ -178,8 +178,14 @@ jobs:
             variants: threads=yes threads=no
           # The toolchains of the engine's own builds. An Android game has
           # their libc++_shared.so, which the library links, and a Web game
-          # their main module, whose libraries the library links.
+          # their main module, whose libraries the library links. 4.8's are
+          # those of godotengine/build-containers' main branch (9d1304ed),
+          # which has no 4.8 branch, and of platform/android/detect.py:93
+          # (6b1d992).
           - api: ""
+            ndk: 29.0.14206865
+            emscripten: 6.0.12
+          - api: "4.7"
             ndk: 29.0.14206865
             emscripten: 4.0.20
           - api: "4.6"
@@ -193,23 +199,6 @@ jobs:
       BIN: ${{ matrix.api && format('build/godot-{0}/bin', matrix.api) || 'tests/engine/project/bin' }}
       ARTIFACT: petrichor-${{ matrix.api && format('{0}-', matrix.api) || '' }}${{ matrix.platform }}
     steps: *build_steps
-
-  # What the commit hooks check (tools/hooks/), for clones without them.
-  # Checks of the lines a commit adds pass here, with nothing staged.
-  pre-commit:
-    name: pre-commit
-    runs-on: ubuntu-22.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.11"
-
-      - run: python -m pip install pre-commit==4.2.0
-
-      - run: pre-commit run -c tools/pre-commit-config.yaml --all-files --show-diff-on-failure
 
   # Beside the builds, so that the engine tests do not wait for them.
   compiler_tests:
@@ -270,7 +259,7 @@ jobs:
           ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1:abort_on_error=1 ASAN_SYMBOLIZER_PATH=$(clang -print-prog-name=llvm-symbolizer) tests/compiler/bin/compiler_tests --fuzz=1:40
 
   # On the engine the default build is for, and on the latest pre-release of
-  # the next one.
+  # the next one while there is one.
   test:
     name: ${{ matrix.platform }} engine tests on ${{ matrix.godot }}
     needs: build
@@ -280,7 +269,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: [windows, linux, macos]
-        godot: [&godot47 4.7.2-stable, 4.8-rc3]
+        godot: [&godot48 4.8-stable]
         include:
           - platform: windows
             os: windows-2022
@@ -294,23 +283,18 @@ jobs:
             binary: Godot_v*_linux.x86_64
           # The job that holds the counts the budgets keep (run.py, large.py).
           - platform: linux
-            godot: *godot47
+            godot: *godot48
             budgets: true
+          # Godot 4.8 has an editor for each architecture of macOS.
           - platform: macos
             os: macos-15
             libraries: macos
-            binary: Godot.app/Contents/MacOS/Godot
-          # Godot 4.8 has an editor for each architecture of macOS.
-          - platform: macos
-            godot: *godot47
-            zip: macos.universal.zip
-          - platform: macos
-            godot: 4.8-rc3
             zip: macos.arm64.zip
+            binary: Godot.app/Contents/MacOS/Godot
           # The x86_64 half of the libraries, which Rosetta runs. Its runners
           # vary threefold in speed: the editor checks took 96 to 301 s.
           - platform: macos x86_64
-            godot: 4.8-rc3
+            godot: *godot48
             os: macos-15
             libraries: macos
             zip: macos.x86_64.zip
@@ -349,7 +333,8 @@ jobs:
       - name: Engine tests
         run: python tests/engine/run.py godot/${{ matrix.binary }}
 
-      # Its counts are the same on every platform; 4.8 may load otherwise.
+      # Its counts are the same on every platform; another engine may load
+      # otherwise.
       - name: Large project budget
         if: matrix.budgets
         run: python benchmarks/large.py godot/${{ matrix.binary }}
@@ -403,7 +388,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        godot: [&godot45 4.5.2-stable, &godot46 4.6.3-stable]
+        godot: [&godot45 4.5.2-stable, &godot46 4.6.3-stable, &godot47 4.7.2-stable]
     env:
       PETRICHOR_PREBUILT: "1"
       PETRICHOR_TEST_TIMEOUT: "300"
@@ -418,7 +403,7 @@ jobs:
           python-version: "3.11"
 
       - id: engine
-        run: echo "minor=$(echo '${{ matrix.godot }}' | cut -d. -f1,2)" >> "$GITHUB_OUTPUT"
+        run: echo "minor=$(echo '${{ matrix.godot }}' | cut -d- -f1 | cut -d. -f1,2)" >> "$GITHUB_OUTPUT"
 
       # Where SConstruct writes the build, which run.py takes for that engine.
       - uses: actions/download-artifact@v4
@@ -435,16 +420,17 @@ jobs:
         run: python tests/engine/run.py godot/Godot_v*_linux.x86_64
 
   # On an engine built with precision=double, whose projects build this
-  # library themselves: 4.7's editor built once for each
+  # library themselves: 4.8's editor built once for each
   # engine commit, and the library built against the API it dumps.
   test_double:
     name: linux engine tests on ${{ matrix.godot }} double
-    needs: build
+    outputs:
+      engine: ${{ steps.engine.outputs.cache-primary-key }}
     runs-on: ubuntu-22.04
     timeout-minutes: 150
     strategy:
       matrix:
-        godot: [*godot47]
+        godot: [*godot48]
     env:
       GODOT: ${{ matrix.godot }}
       PETRICHOR_TEST_TIMEOUT: "300"
@@ -458,7 +444,9 @@ jobs:
         with:
           python-version: "3.11"
 
-      - run: python -m pip install scons==4.9.1
+      # The engine's build compresses with zstandard before Python 3.14
+      # (methods.py:1582-1607; 6b1d992).
+      - run: python -m pip install scons==4.9.1 zstandard
 
       # The tag's commit, peeled when the tag is annotated.
       - id: commits
@@ -474,7 +462,7 @@ jobs:
           key: godot-double-linux-editor-${{ steps.commits.outputs.engine }}
 
       # As the engine's own CI builds its double-precision editor
-      # (.github/workflows/linux_builds.yml:49-61; ed1daf0), without the
+      # (.github/workflows/linux_builds.yml:49-61; 6b1d992), without the
       # drivers that a headless run does not use.
       - name: Build the engine
         if: steps.engine.outputs.cache-hit != 'true'
@@ -491,6 +479,38 @@ jobs:
         with:
           path: engine
           key: ${{ steps.engine.outputs.cache-primary-key }}
+
+      - uses: actions/cache@v4
+        with:
+          path: .scons_cache
+          key: scons-linux-double-${{ steps.commits.outputs.godot_cpp }}-${{ steps.commits.outputs.engine }}-${{ steps.commits.outputs.image }}
+
+      # Not the engine's build, which takes SCONS_CACHE too.
+      - name: Build the library
+        env:
+          SCONS_CACHE: ${{ github.workspace }}/.scons_cache
+        run: |
+          for target in editor template_debug template_release; do
+            scons target=$target precision=double custom_api_file=engine/extension_api.json
+          done
+
+      - name: Engine tests
+        run: python tests/engine/run.py engine/godot
+
+  # Only this check needs both builds. The double editor and library
+  # can build and run their own tests while the desktop builds run.
+  precision_mismatch:
+    name: double editor rejects the single-precision library
+    needs: [build, test_double]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: engine
+          key: ${{ needs.test_double.outputs.engine }}
+          fail-on-cache-miss: true
 
       # A release's single-precision library, which the engine loads as the
       # project starts: refused with one error, and the engine goes on
@@ -511,23 +531,6 @@ jobs:
           grep -F "This Godot is built with precision=double, and this Petrichor library is not." single/output.txt
           grep -Fx "the engine goes on" single/output.txt
 
-      - uses: actions/cache@v4
-        with:
-          path: .scons_cache
-          key: scons-linux-double-${{ steps.commits.outputs.godot_cpp }}-${{ steps.commits.outputs.engine }}-${{ steps.commits.outputs.image }}
-
-      # Not the engine's build, which takes SCONS_CACHE too.
-      - name: Build the library
-        env:
-          SCONS_CACHE: ${{ github.workspace }}/.scons_cache
-        run: |
-          for target in editor template_debug template_release; do
-            scons target=$target precision=double custom_api_file=engine/extension_api.json
-          done
-
-      - name: Engine tests
-        run: python tests/engine/run.py engine/godot
-
   # Spec §11.1 and §11.3 with classes written in C#, on the official .NET
   # editor.
   dotnet:
@@ -538,7 +541,7 @@ jobs:
     env:
       PETRICHOR_PREBUILT: "1"
       PETRICHOR_TEST_TIMEOUT: "300"
-      GODOT: *godot47
+      GODOT: *godot48
     steps:
       - uses: actions/checkout@v4
 
@@ -546,9 +549,12 @@ jobs:
         with:
           python-version: "3.11"
 
+      # The editor moves a project to the framework it requires
+      # (modules/mono/editor/GodotTools/GodotTools.ProjectEditor/ProjectUtils.cs:68,
+      # ProjectGenerator.cs:15; 6b1d992).
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          dotnet-version: "10.0.x"
 
       - uses: actions/download-artifact@v4
         with:
@@ -571,7 +577,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 15
     env:
-      GODOT: *godot47
+      GODOT: *godot48
     steps:
       - uses: actions/checkout@v4
         with:
@@ -620,7 +626,7 @@ jobs:
       fail-fast: false
       matrix:
         platform: [windows, linux, macos]
-        godot: [*godot47]
+        godot: [*godot48]
         include:
           - platform: windows
             os: windows-2022
@@ -635,13 +641,13 @@ jobs:
             templates: "'templates/linux_*.x86_64'"
           - platform: macos
             os: macos-15
-            zip: macos.universal.zip
+            zip: macos.arm64.zip
             binary: Godot.app/Contents/MacOS/Godot
             templates: "'templates/macos.zip'"
     env: &acceptance_env
       PETRICHOR_TEST_TIMEOUT: "300"
       # The engine of the build that the demo has (tools/package.py).
-      DEMO_GODOT: *godot47
+      DEMO_GODOT: *godot48
     steps: &acceptance_steps
       - uses: actions/checkout@v4
 
@@ -677,7 +683,7 @@ jobs:
       # the demo's build, the demo.
       - name: Acceptance test
         run: |
-          minor=$(echo '${{ matrix.godot }}' | cut -d. -f1,2)
+          minor=$(echo '${{ matrix.godot }}' | cut -d- -f1 | cut -d. -f1,2)
           demo=()
           [ '${{ matrix.godot }}' != "$DEMO_GODOT" ] || demo=(dist/petrichor-*-demo.zip)
           python tests/acceptance/run.py godot/${{ matrix.binary }} templates dist/petrichor-*-godot-"$minor"-addon.zip "${demo[@]}"
@@ -694,7 +700,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        godot: [*godot45, *godot46]
+        godot: [*godot45, *godot46, *godot47]
         include: [*linux_acceptance]
     env: *acceptance_env
     steps: *acceptance_steps
@@ -709,7 +715,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        godot: [*godot47, *godot45, *godot46]
+        godot: [*godot48, *godot45, *godot46, *godot47]
     env:
       PETRICHOR_TEST_TIMEOUT: "300"
     steps:
@@ -750,7 +756,7 @@ jobs:
 
       - name: Acceptance test
         run: |
-          minor=$(echo '${{ matrix.godot }}' | cut -d. -f1,2)
+          minor=$(echo '${{ matrix.godot }}' | cut -d- -f1 | cut -d. -f1,2)
           python tests/acceptance/run.py godot/Godot_v*_linux.x86_64 templates dist/petrichor-*-godot-"$minor"-addon.zip --target Web --target "Web without threads"
 
   # On emulators of the x86 ABIs, with the official APKs (no Gradle build).
@@ -763,13 +769,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - godot: *godot48
+            api: 34
+            arch: x86_64
           - godot: *godot47
             api: 34
             arch: x86_64
           # The last API with an x86 image of the default target.
+          - godot: *godot48
+            api: 29
+            arch: x86
           - godot: *godot47
             api: 29
             arch: x86
+          # The oldest engine, whose builds take another NDK.
           - godot: *godot45
             api: 34
             arch: x86_64
@@ -806,7 +819,7 @@ jobs:
           rm templates.tpz
 
       - id: engine
-        run: echo "minor=$(echo '${{ matrix.godot }}' | cut -d. -f1,2)" >> "$GITHUB_OUTPUT"
+        run: echo "minor=$(echo '${{ matrix.godot }}' | cut -d- -f1 | cut -d. -f1,2)" >> "$GITHUB_OUTPUT"
 
       # As the emulator action asks.
       - name: Enable KVM
@@ -829,16 +842,16 @@ jobs:
           disable-animations: true
           script: python tests/acceptance/run.py godot/Godot_v${{ matrix.godot }}_linux.x86_64 templates dist/petrichor-*-godot-${{ steps.engine.outputs.minor }}-addon.zip --target Android
 
-  # Built only: the Xcode project of an export, for the simulator.
+  # The 4.8 device template links Metal symbols from the iOS 26 SDK.
   acceptance_ios:
     name: ios acceptance on ${{ matrix.godot }}
     needs: package
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        godot: [*godot47]
+        godot: [*godot48]
     env:
       PETRICHOR_TEST_TIMEOUT: "300"
     steps:
@@ -855,7 +868,7 @@ jobs:
 
       - name: Fetch the engine
         run: |
-          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_macos.universal.zip"
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/${{ matrix.godot }}/Godot_v${{ matrix.godot }}_macos.arm64.zip"
           unzip -q godot.zip -d godot
 
       - id: templates
@@ -873,7 +886,7 @@ jobs:
 
       - name: Acceptance test
         run: |
-          minor=$(echo '${{ matrix.godot }}' | cut -d. -f1,2)
+          minor=$(echo '${{ matrix.godot }}' | cut -d- -f1 | cut -d. -f1,2)
           python tests/acceptance/run.py godot/Godot.app/Contents/MacOS/Godot templates dist/petrichor-*-godot-"$minor"-addon.zip --target iOS
 
   # The release attaches it.

@@ -798,45 +798,6 @@ String misfit_error(const TypeImage &p_element, const uint8_t *p_array, int64_t 
 #define PETRICHOR_INLINE inline __attribute__((always_inline))
 #endif
 
-// Binds a call's `p_argc` arguments into `p_frame`, the frame of function
-// `p_function` of `p_image` (spec §4.6, §8.1). A struct's method takes the
-// struct of its value first, `p_bound_self`, and a lambda its captures last.
-// `p_argument(i)` gives argument i, checked as the parameter's type, unless
-// `p_copy(i, type, slot)` copied it as it is. The callee computes the default
-// of one left out. The parameter an argument does not fit, with why in
-// `r_error`, empty after a default's program error, which is reported; -1
-// when all fit. Each call of this language binds here: out of line, as MSVC
-// left it, the calls benchmark took 8% longer.
-template <typename Copy, typename Argument>
-PETRICHOR_INLINE int bind_arguments(const ClassImage &p_image, uint32_t p_function, uint8_t *p_frame, size_t p_argc, const uint8_t *p_bound_self, const uint8_t *p_captures, Copy p_copy, Argument p_argument, std::optional<String> &r_error) {
-	const bytecode::Function &fn = p_image.module.functions[p_function];
-	const size_t bound = p_bound_self ? 1 : 0;
-	if (fn.given != bytecode::NO_SLOT) {
-		*reinterpret_cast<int64_t *>(p_frame + fn.given) = int64_t(p_argc + bound);
-	}
-	const size_t given = fn.params.size() - fn.captures;
-	const size_t fixed = fn.fixed_params();
-	const uint8_t *capture = p_captures;
-	for (size_t i = 0; i < fn.params.size(); i++) {
-		uint8_t *slot = p_frame + fn.params[i].offset;
-		const TypeImage &type = p_image.types[fn.params[i].type];
-		const size_t arg = i - bound;
-		if (i < bound) {
-			copy_value(type, slot, p_bound_self);
-		} else if (i >= given) {
-			copy_value(type, slot, capture);
-			capture += type.size;
-		} else if (i != fixed && arg >= p_argc) {
-			// The callee computes it over the default, as the verifier takes
-			// every parameter to be written (bytecode::starts_dead()).
-			construct_value(type, slot);
-		} else if (i == fixed ? !fill_rest(type, slot, p_argc > arg ? p_argc - arg : 0, [&](size_t p_rest) { return p_argument(arg + p_rest); }, r_error.emplace()) : !p_copy(arg, type, slot) && !entry_check(type, p_argument(arg), slot, r_error.emplace())) {
-			return int(i);
-		}
-	}
-	return -1;
-}
-
 // Made on first use and never destroyed: no godot-cpp value may be made before
 // the engine loads the library, or destroyed after it unloads it.
 PETRICHOR_NOINLINE String &helper_error() {
@@ -1246,6 +1207,10 @@ struct SlotArgs {
 	const bytecode::Function &function;
 	int line;
 	bool signature_matches;
+
+	bool copies(const TypeImage &p_from, const TypeImage &p_to) const {
+		return p_from.layout == p_to.layout && (signature_matches || (p_to.box && p_to.box == p_from.box) || (p_to.kind == bytecode::TypeKind::Value && p_to.check.nullable));
+	}
 };
 
 struct VariantArgs {
@@ -1265,6 +1230,9 @@ struct CallRequest {
 	const uint8_t *bound_self;
 	SlotArgs *slots;
 	VariantArgs *variants;
+
+	template <bool Slots>
+	bool bind(const ClassImage &p_image, int p_index, uint8_t *p_frame, size_t p_argc) const;
 };
 
 template <bool Slots>
@@ -1279,6 +1247,7 @@ namespace {
 class Execution {
 	template <bool Slots>
 	friend bool vm::invoke_with_args(vm::CallRequest &p_request);
+	friend struct vm::CallRequest;
 	const ClassImage &image;
 	const InstanceContext &context;
 	// Whether the engine's debugger is on, which does not change while the
@@ -4562,6 +4531,65 @@ Variant invoke_engine(ClassHandle p_image, int p_function, InstanceContext p_con
 	return result;
 }
 
+// Finish binding before entering the callee. Its temporaries would otherwise
+// stay on the native stack for all 1024 levels (spec §8.1).
+template <bool Slots>
+PETRICHOR_NOINLINE bool CallRequest::bind(const ClassImage &p_image, int p_index, uint8_t *p_frame, size_t p_argc) const {
+	const bytecode::Function &fn = p_image.module.functions[p_index];
+	const uint32_t *op = Slots ? slots->instruction : nullptr;
+	const auto copy = [&](size_t i, const TypeImage &p_type, uint8_t *dst) {
+		if (!Slots || !slots->copies(slots->caller.image.types[op[5 + 2 * i]], p_type)) {
+			return false;
+		}
+		const uint8_t *source = slots->frame + op[6 + 2 * i];
+		if (is_scalar(p_type.storage)) {
+			std::memcpy(dst, source, sizeof(uint64_t));
+		} else {
+			copy_value(p_type, dst, source);
+		}
+		return true;
+	};
+	const auto argument = [&](size_t i) {
+		return Slots ? to_variant(slots->caller.image.types[op[5 + 2 * i]], slots->frame + op[6 + 2 * i]) : *variants->values[i];
+	};
+	const size_t bound = bound_self ? 1 : 0;
+	if (fn.given != bytecode::NO_SLOT) {
+		*reinterpret_cast<int64_t *>(p_frame + fn.given) = int64_t(p_argc + bound);
+	}
+	const size_t given = fn.params.size() - fn.captures;
+	const size_t fixed = fn.fixed_params();
+	const uint8_t *capture = captures;
+	for (size_t i = 0; i < fn.params.size(); i++) {
+		uint8_t *slot = p_frame + fn.params[i].offset;
+		const TypeImage &type = p_image.types[fn.params[i].type];
+		const size_t arg = i - bound;
+		if (i < bound) {
+			copy_value(type, slot, bound_self);
+		} else if (i >= given) {
+			copy_value(type, slot, capture);
+			capture += type.size;
+		} else if (i != fixed && arg >= p_argc) {
+			// The callee computes it over the default, as the verifier takes
+			// every parameter to be written (bytecode::starts_dead()).
+			construct_value(type, slot);
+		} else if (i == fixed || !copy(arg, type, slot)) {
+			String error;
+			const bool ok = i == fixed ? fill_rest(type, slot, p_argc > arg ? p_argc - arg : 0, [&](size_t p_rest) { return argument(arg + p_rest); }, error) : entry_check(type, argument(arg), slot, error);
+			if (ok) {
+				continue;
+			}
+			if (!error.is_empty()) {
+				if (Slots && boundary == CallBoundary::ScriptChain) {
+					return slots->caller.fail(slots->function, slots->line, vformat("Argument \"%s\" of %s(): %s.", to_godot(fn.params[i].name), p_image.function_names[p_index], error));
+				}
+				report_argument(p_image, fn, i, error);
+			}
+			return false;
+		}
+	}
+	return true;
+}
+
 template <bool Slots>
 PETRICHOR_NOINLINE bool invoke_with_args(CallRequest &p_request) {
 	const ClassImage::FunctionOrigin &origin = p_request.lookup.function_origins[p_request.function];
@@ -4616,40 +4644,14 @@ PETRICHOR_NOINLINE bool invoke_with_args(CallRequest &p_request) {
 	}
 
 	Frame frame(Slots ? slots->caller.frames : frame_stack, image.frames[index]);
-	const auto copies = [&](const TypeImage &p_from, const TypeImage &p_to) {
-		return p_from.layout == p_to.layout && (slots->signature_matches || (p_to.box && p_to.box == p_from.box) || (p_to.kind == bytecode::TypeKind::Value && p_to.check.nullable));
-	};
-	const auto copy = [&](size_t i, const TypeImage &p_type, uint8_t *dst) {
-		if (!Slots || !copies(slots->caller.image.types[op[5 + 2 * i]], p_type)) {
-			return false;
-		}
-		const uint8_t *source = slots->frame + op[6 + 2 * i];
-		if (is_scalar(p_type.storage)) {
-			std::memcpy(dst, source, sizeof(uint64_t));
-		} else {
-			copy_value(p_type, dst, source);
-		}
-		return true;
-	};
-	const auto argument = [&](size_t i) {
-		return Slots ? to_variant(slots->caller.image.types[op[5 + 2 * i]], slots->frame + op[6 + 2 * i]) : *variants->values[i];
-	};
-	std::optional<String> error;
-	const int invalid = bind_arguments(image, index, frame.data, argc, p_request.bound_self, p_request.captures, copy, argument, error);
-	if (invalid >= 0) {
-		if (!error->is_empty()) {
-			if (Slots && p_request.boundary == CallBoundary::ScriptChain) {
-				return slots->caller.fail(slots->function, slots->line, vformat("Argument \"%s\" of %s(): %s.", to_godot(function.params[invalid].name), image.function_names[index], *error));
-			}
-			report_argument(image, function, size_t(invalid), *error);
-		}
+	if (!p_request.bind<Slots>(image, index, frame.data, argc)) {
 		return failed();
 	}
 	// The functions that compute constants do not stop in the debugger: GDScript
 	// stores a constant's value as it compiles, and runs none of its lines
 	// (modules/gdscript/gdscript_compiler.cpp:2930-2935; 6b1d992).
 	const bool debugging = Slots ? slots->caller.debugging : debugger::is_active() && index != image.module.constants_function && index != image.module.waiting_function;
-	const bool direct = Slots && (!destination || copies(returns, slots->result));
+	const bool direct = Slots && (!destination || slots->copies(returns, slots->result));
 	std::optional<ValueBuffer> buffer;
 	if (function.is_async) {
 		const bool method = Slots && Op(op[0]) != Op::CALL_VALUE;

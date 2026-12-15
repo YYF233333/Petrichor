@@ -137,8 +137,10 @@ TEST_CASE("comparisons") {
 	CHECK(errors_of(in_function("var a := 1 == 1.0")).empty());
 	CHECK(has_error(in_function("var hp := 3\nvar b := hp == \"3\""), "Cannot compare int with String"));
 	CHECK(type_of("x < 1.0", "var x := randf()") == "bool");
-	CHECK(type_of("\"a\" < \"b\" and \"a\" >= \"b\" and true > false") == "bool");
-	CHECK(has_error(in_function("var b := true <= false"), "Invalid operands bool and bool"));
+	// Bools by all four, as Godot 4.8's operator table has them
+	// (core/variant/variant_op.cpp:731, 747, 763, 779; 6b1d992), where 4.7.2's
+	// lacks <= and >= (:731, 762; ed1daf0).
+	CHECK(type_of("\"a\" < \"b\" and \"a\" >= \"b\" and true > false and true <= false and false >= true") == "bool");
 }
 
 // Spec §5.4, narrowing: conditions must be bool, and the fix writes out
@@ -269,6 +271,12 @@ TEST_CASE("GDScript's own functions") {
 	CHECK(type_of("get_stack()") == "Array[Dictionary]");
 	CHECK(has_error(in_function("var n := len(3)"), "len() takes a String, a StringName, an Array, a Dictionary or a packed array, not int."));
 	CHECK(has_error(in_function("var c := Color8(1, 2, 3)"), "use Color.from_rgba8() instead"));
+	// The replacement needs the engine's ClassDB.
+	CHECK(fixed(in_function("var b := type_exists(\"Node\")")) == in_function("var b := ClassDB.class_exists(\"Node\")"));
+	CHECK(fixed(in_function("var ClassDB := 1\nvar b := type_exists(\"Node\")"), "Write ClassDB.class_exists") == "no such fix");
+	// A method call cannot stand in a match pattern (spec §5.6).
+	CHECK(fixed(in_function("match d:\n\t{Color8(1, 2, 3): var n}:\n\t\tprint(n)", "func f(d: Dictionary[Color, int]) -> void:")) == "no such fix");
+	CHECK(fixed(in_function("match c:\n\tColor8(1, 2, 3):\n\t\tpass", "func f(c: Color) -> void:")) == "no such fix");
 	// A direct call of the name is not the method of the class; its fix writes the receiver.
 	const std::string own = "func lerp(from: float, weight: float) -> float:\n\treturn from * weight\n\nfunc f() -> void:";
 	CHECK(fixed(in_function("var x := lerp(1.0, 0.5)", own), "Write self.lerp") == in_function("var x := self.lerp(1.0, 0.5)", own));

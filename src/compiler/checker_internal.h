@@ -95,8 +95,10 @@ struct CheckContext {
 	// the class's own: it and those after it are not initialized yet, and
 	// there is no instance (spec §4.8).
 	int static_initializing = -1;
-	// Checking a constant's initializer, which may come before the members' types are known.
+	// A class constant, enum value or annotation checked before member types are known.
 	bool in_constant = false;
+	// A local constant or match pattern accepts no method call either (spec §4.5, §5.6).
+	bool in_pattern_or_local_const = false;
 	struct Initializer {
 		const Expr *value = nullptr;
 		uint32_t name = 0;

@@ -131,6 +131,7 @@
 | GDScript 的 `PI`、`TAU`、`INF`、`NAN` 是可被声明遮蔽的全局常量 | `modules/gdscript/gdscript.cpp:2163-2166`；`modules/gdscript/gdscript_tokenizer.cpp:202-207` | §2.6 |
 | GDScript 直接调用一个名字时，依次找内置类型构造、GDScript 自有工具函数和引擎工具函数，最后才找类的成员。同名的类方法要写出接收者才能调到 | `modules/gdscript/gdscript_analyzer.cpp:3317-3328, 3509, 3560, 3626-3629` | §2.6 |
 | GDScript 的 `Color8`、`convert`、`type_exists`、`inst_to_dict`、`dict_to_inst` 在禁用弃用功能的构建中不存在，文档给出替代写法 | `modules/gdscript/gdscript_utility_functions.cpp:573-586`；`modules/gdscript/doc_classes/@GDScript.xml:14, 61, 77, 106, 269` | §2.6 |
+| `Color8()` 调用 `Color.from_rgba8()`，两者的透明度参数都默认为 255。`type_exists()` 与 `ClassDB.class_exists()` 调用同一个引擎函数 | `modules/gdscript/gdscript_utility_functions.cpp:113-117, 333-345, 584-585`、`core/variant/variant_call.cpp:2404`、`core/core_bind.cpp:1611-1613` | §2.6 |
 | GDScript 的 `is_instance_of` 的第二个参数可以是 `TYPE_*` 常量、原生类或脚本，三者都可以是变量中的值 | `modules/gdscript/gdscript_utility_functions.cpp:455-507` | §2.6 |
 | GDScript 中 `is_instance_of` 的第二个参数是 `TYPE_*` 常量时，只比较值的 Variant 类型，不查对象是否已释放，所以 `is_instance_of(freed, TYPE_OBJECT)` 为真。第二个参数是类或脚本时，对已释放的值报错。值为 null 或不是对象时得到假，此前不查第二个参数是不是类或脚本 | `modules/gdscript/gdscript_utility_functions.cpp:458-463, 472-478, 480-506` | §2.6 |
 | `typeof` 只返回 Variant 中记下的类型，所以已释放对象仍得 `TYPE_OBJECT`。已释放对象转为文本是 `<Freed Object>` | `core/variant/variant_utility.cpp:846-848`；`core/variant/variant.h:386-388`；`core/variant/variant.cpp:1740-1743` | §2.6、§3.3 |
@@ -293,7 +294,7 @@
 
 ## 旧引擎版本
 
-4.5 和 4.6 各有自己的构建，用各自的接口（实现架构 §6.3）。下表是实现用到的、4.5 之后才有的接口与行为，以及更早版本的情况。出处后括号里是版本标签或提交。
+4.5 到 4.7 各有自己的构建，用各自的接口（实现架构 §6.3）。下表是实现用到的、4.5 之后才有的接口与行为，以及更早版本的情况。出处后括号里是版本标签或提交。
 
 | 事实 | 出处 | 用处 |
 |---|---|---|
@@ -304,7 +305,7 @@
 | 编辑器保存场景失败时只弹出对话框，扩展得不到结果；成功时才写文件、把场景记为已保存。场景历史的版本等于保存时的版本，就算没有未保存改动，4.7 之前只能这样判断 | `editor/editor_node.cpp:1996-2021`；`editor/editor_undo_redo_manager.cpp:61-77, 371-384`（`4.4.1-stable`） | 重构先保存 |
 | 4.7 之前编辑器换场景要到它延后的一次调用才结束，期间 `EditorInterface.reload_scene_from_path` 什么都不做。重载场景本身就要换场景，同一次调用里接着重载另一个场景因此不生效。4.7 起换场景当即结束 | `editor/editor_interface.cpp:654-660`；`editor/editor_node.cpp:3835-3840, 3899, 3944, 6074-6082`（`4.4.1-stable`）；`editor/editor_node.cpp:4198, 4254`（`4.5.2-stable`）；`:4521, 4577`（`4.6.3-stable`）；`:4716, 4764`（`ed1daf0`） | 重构后重载场景 |
 | 4.7 之前显示场景时，编辑器延后的 `_set_main_scene_state` 经 `set_filter` 再延后对所选节点面板项的 `Tree.scroll_to_item`，参数是面板项的原始指针，排在其间延后的调用之后。面板项在此之前被释放时，调用的参数检查读到已释放的对象。4.7 起 `_set_main_scene_state` 当即执行 | `editor/editor_node.cpp:3866-3867, 3944`；`editor/gui/scene_tree_editor.cpp:1086-1088, 1664-1666`（`4.4.1-stable`）；`editor/editor_node.cpp:4544-4545, 4624`；`editor/scene/scene_tree_editor.cpp:1113-1115, 1713-1715`（`4.6.3-stable`）；`core/variant/binder_common.h:145-150`（`4.6.3-stable`）；`editor/editor_node.cpp:4760`（`ed1daf0`） | 重构后切换和重载场景 |
-| 4.8 之前节点面板经延后调用 `Tree.scroll_to_item` 滚到所选的面板项，参数是面板项的原始指针。其间切换标签页或重载场景释放了这些面板项时，延后的调用读到已释放的对象。4.8 起延后的调用带面板项的 ObjectID，找不到就跳过 | `editor/scene/scene_tree_editor.cpp:995-1004, 1131-1141`（`4.7.2-stable`）；`editor/scene/scene_tree_editor.cpp:1097-1106, 1233-1243, 1465-1471` | 重构后切换和重载场景 |
+| 4.8 之前节点面板经延后调用 `Tree.scroll_to_item` 滚到所选的面板项，参数是面板项的原始指针。其间切换标签页或重载场景释放了这些面板项时，延后的调用读到已释放的对象。4.8 起延后的调用带面板项的 ObjectID，找不到就跳过 | `editor/scene/scene_tree_editor.cpp:995-1004, 1131-1141`（`ed1daf0`）；`editor/scene/scene_tree_editor.cpp:1097-1106, 1233-1243, 1465-1471`（`6b1d992`） | 重构后切换和重载场景 |
 | 4.7 之前重载一个未显示的场景时，编辑器把它载入新的最后一个标签页，标签栏随之以它为当前页。随后编辑器把它移回原位，再向标签栏要回原来显示的标签页。原来显示的若是最后一个标签页，标签栏认为没有变化，不发信号，编辑器便停在被重载的场景上。4.7 由编辑器自己切回 | `editor/editor_node.cpp:4035-4041, 4173, 6052, 6074-6082`；`editor/editor_data.cpp:829-837`；`editor/gui/editor_scene_tabs.cpp:299-303, 387-389`；`scene/gui/tab_bar.cpp:686-702`（`4.4.1-stable`）；`editor/editor_node.cpp:6989-6997`（`4.6.3-stable`）；`:7153-7159`（`ed1daf0`） | 重构后重载场景 |
 | 只开着一个场景时从磁盘重载它，编辑器释放了节点面板所显示的节点，却不让面板换掉它，直到延后恢复场景的选择。其间脚本标签页的检查会让节点面板读这个已释放的节点 | `editor/editor_node.cpp:1272-1299, 3763-3785, 4152-4161`；`editor/editor_data.cpp:644-653, 1301-1310`；`editor/plugins/script_text_editor.cpp:526-575`；`editor/plugins/script_editor_plugin.cpp:3938-3940`；`editor/node_dock.cpp:86-88`；`editor/connections_dialog.cpp:1412-1431`（`4.4.1-stable`） | 脚本标签页的检查 |
 | 编辑器获得焦点时，对文件在磁盘上变过的已打开场景弹出询问框。只有“从磁盘重新加载”（先关闭场景再载入）和“忽略外部改动”（保存）处理它们，直接关掉询问框什么都不做，下次获得焦点再问。关闭场景时先通知各插件 | `editor/editor_node.cpp:774-779, 1230-1299, 7915-7920`；`editor/editor_data.cpp:644-649`（`4.4.1-stable`）；`editor/editor_node.cpp:1479-1561`（`4.6.3-stable`） | 重构先保存 |
@@ -327,3 +328,7 @@
 | 4.8 之前 UndoRedo 只跳过对象已不存在的操作，不问 Callable 是否有效 | `core/object/undo_redo.cpp:357-360`（`ed1daf0`） | 函数值以脚本为对象 |
 | 4.8 之前 GDScript 脚本能否实例化不看它是否抽象 | `modules/gdscript/gdscript.cpp:256-262`（`ed1daf0`） | 规范 §12.6 |
 | 4.8 之前编辑器注释选中的行时，把 `#` 插在每行的缩进之后，空行则插在行首 | `editor/gui/code_editor.cpp:1356-1371`（`ed1daf0`） | 格式化保留注释的层级 |
+| 4.8 之前 GDScript 用空格连接 `##` 注释中的空行与前后的行，4.8 起空行开始新的一段 | `modules/gdscript/gdscript_parser.cpp:3955-3956`（`ed1daf0`）；`:3957-3958`（`6b1d992`） | 帮助与悬停 |
+| 4.8 之前运算符表中 bool 只有 `<` 和 `>`，4.8 起也有 `<=` 和 `>=` | `core/variant/variant_op.cpp:731, 762`（`ed1daf0`）；`:747, 779`（`6b1d992`） | 检查器 |
+| 4.8 之前 C# 源码生成器不给对象属性标类名，给对象返回值标原生类。4.8 起两者都标 `[GlobalClass]` 的类名，没有时标原生类 | `modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptPropertiesGenerator.cs:626-627`；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptMethodsGenerator.cs:401-404`（`ed1daf0`）；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ExtensionMethods.cs:51-60`；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptPropertiesGenerator.cs:632-636, 702-703`；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptMethodsGenerator.cs:368-371`（`6b1d992`） | 规范 §11.1 |
+| 4.8 之前带线程的 Web 游戏退出时等待未启动的音频线程并报错，4.8 起先检查线程是否启动 | `platform/web/audio_driver_web.cpp:450-453`（`ed1daf0`）；`:458-462`（`6b1d992`） | 验收测试 |

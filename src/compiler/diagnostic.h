@@ -70,6 +70,7 @@ inline std::string applied(const std::string &p_text, const std::vector<CheckedE
 	F(NeverNone, true, "Write what the test of None gives") /* false for x == None of a built-in value, and true for !=, as GDScript's comparison with null gives. */ \
 	F(GetNull, true, "Write get(k, null)") /* d.get(k, null) for d.get(k) whose value `is` tests, as GDScript's get() gives null. */ \
 	F(GetNone, true, "Write get(k)") /* d.get(k) for d.get(k, null) of a typed Dictionary, whose None is GDScript's null. */ \
+	F(Replacement, true, "Write the replacement") /* Color.from_rgba8() for Color8() and ClassDB.class_exists() for type_exists(), deprecated in GDScript, which calls the same. */ \
 	/* The ones offered for the user to choose. */ \
 	F(FloatResult, false, "Write the int arguments as float") /* float arguments where the result's type or value then changes. */ \
 	F(Unwrap, false, "Write .unwrap()") \

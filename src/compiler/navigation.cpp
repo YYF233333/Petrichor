@@ -190,10 +190,11 @@ enum class DocLine {
 	Kbd,
 };
 
-// A line of a `##` comment added to `r_text`, as GDScript adds it
-// (modules/gdscript/gdscript_parser.cpp:3938-4064): lines are joined by a
-// space, `[br][br]` makes a paragraph, and a code block keeps its lines,
-// without the spaces that began the comment's first line.
+// A line of a `##` comment added to `r_text`, as GDScript of the build's
+// engine adds it (modules/gdscript/gdscript_parser.cpp:3940-4068; 6b1d992):
+// lines are joined by a space, `[br][br]` makes a paragraph, from 4.8 an
+// empty line too (:3957-3958), and a code block keeps its lines, without the
+// spaces that began the comment's first line.
 void add_doc_line(std::string p_line, std::string &r_text, const std::string &p_indent, DocLine &r_state) {
 	if (r_state == DocLine::Normal) {
 		p_line.erase(0, p_line.find_first_not_of(" \t"));
@@ -208,7 +209,7 @@ void add_doc_line(std::string p_line, std::string &r_text, const std::string &p_
 			r_text.resize(r_text.size() - 4);
 			p_line = "[br]" + p_line;
 		} else if (r_text.back() != '\n') {
-			join = " ";
+			join = p_line.empty() && builtin::ENGINE_CAPS.empty_doc_line_starts_paragraph ? "\n" : " ";
 		}
 	}
 	std::string result;

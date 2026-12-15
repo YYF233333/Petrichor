@@ -21,7 +21,7 @@ language tests (tests/engine/run.py's language group), the widest check of
 the bytecode's layouts on 32-bit targets. A Web export is played in headless
 Chromium (the Python package playwright), an Android one on the device that
 adb reaches, signed with a key made for the run (keytool), and an iOS one is
-built for the simulator with xcodebuild.
+built unsigned for iOS devices with xcodebuild.
 
 --tour checks the Chinese tour and any English edition present. --release
 requires both editions. The tour uses no export templates.
@@ -248,18 +248,14 @@ def check_targets(godot, templates, addon, tmp, presets):
             if preset == "iOS":
                 build_ios(name, kind, exported)
                 continue
-            code, output = play_android(exported, last) if preset == "Android" else play_web(exported)
-            # A Web game with threads and without sound finishes at exit the
-            # audio driver it did not start (servers/audio/audio_server.cpp:
-            # 1653-1655, platform/web/audio_driver_web.cpp:450-453; ed1daf0).
+            code, output = play_android(exported, last, kind) if preset == "Android" else play_web(exported)
+            # Before 4.8 a Web game with threads and without sound finishes at
+            # exit the audio driver it did not start (servers/audio/
+            # audio_server.cpp:1653-1655, platform/web/audio_driver_web.cpp:
+            # 450-453; ed1daf0), which 4.8 skips (:458-462; 6b1d992).
             expected = engine.expected_errors(output, "language")
-            if preset == "Web":
+            if preset == "Web" and engine.older(engine.ENGINE, "4.8"):
                 expected.append("Attempt of waiting to finish on a thread that was never started.")
-            if preset == "Android":
-                # logd on API 29 keeps of identical lines in a row only some,
-                # so there an expected error passes however often it shows.
-                listed = set(expected)
-                expected = [text for line in output.splitlines() if "ERROR" in line and (text := re.sub(r"^.*?\b(SCRIPT ERROR|ERROR): ", "", line)) in listed]
             if engine.expect_run(f"{name}: {kind} export runs on {preset}", code, output, lines, expected):
                 # The engine and the game's last line, as the run's record.
                 print("\n".join("        " + line.strip() for line in output.splitlines() if line.startswith(("Godot Engine v", "OpenGL API", "Build configuration")) or re.fullmatch(last, line.strip())), flush=True)
@@ -333,36 +329,43 @@ def sign_android(tmp):
         os.environ[f"GODOT_ANDROID_KEYSTORE_{kind}_PASSWORD"] = "acceptance"
 
 
-def play_android(exported, last):
-    """Installs an APK on the device and starts it, until the game prints a
-    line that matches `last` or crashes: what the engine logged (the tag
-    godot), and a crash."""
+def play_android(exported, last, kind):
+    """Run the APK until the game prints its last line or crashes."""
+    def logs():
+        output = adb("logcat", "-d", "-v", "raw", "-s", "godot:V", "libc:F", "DEBUG:F")
+        crashed = "Fatal signal" in output
+        # logcat can lose whole groups of errors and their expected markers.
+        # The debug APK writes user://logs/godot.log under getFilesDir()
+        # (main/main.cpp:2313-2340, platform/android/java/lib/src/main/java/org/godotengine/godot/GodotIO.java:162-163, 6b1d992).
+        if kind == "debug" and not crashed:
+            output = adb("shell", "run-as", IDENTIFIER, "cat", "files/logs/godot.log", check=False)
+        return crashed, output
+
     adb("uninstall", IDENTIFIER, check=False)
     adb("install", str(exported))
     adb("logcat", "-c")
     adb("shell", "monkey", "-p", IDENTIFIER, "-c", "android.intent.category.LAUNCHER", "1")
     deadline = time.monotonic() + engine.TIMEOUT
     while True:
-        output = adb("logcat", "-d", "-v", "raw", "-s", "godot:V", "libc:F", "DEBUG:F")
-        crashed = "Fatal signal" in output
+        crashed, output = logs()
         if crashed or re.search(rf"^{last}$", output, flags=re.M):
             # The engine's lines after the one waited for.
             time.sleep(2)
-            return (-1 if crashed else 0), adb("logcat", "-d", "-v", "raw", "-s", "godot:V", "libc:F", "DEBUG:F")
+            crashed, output = logs()
+            return (-1 if crashed else 0), output
         if time.monotonic() > deadline:
             return -1, output + "\n(timed out)"
         time.sleep(1)
 
 
 def build_ios(name, kind, exported):
-    """Builds the Xcode project of an iOS export, unsigned, for the
-    simulator on x86_64: the simulator's libgodot.a in 4.7.2's templates
-    links on no other architecture."""
+    """The 4.8 simulator template pairs x86_64 Godot with arm64 AccessKit.
+    The device libraries in that template are both arm64."""
     ran = subprocess.run(
-        ["xcodebuild", "-project", str(exported.with_suffix(".xcodeproj")), "-scheme", exported.stem, "-destination", "generic/platform=iOS Simulator", "-configuration", "Debug", "-derivedDataPath", str(exported.parent / "derived"), "ARCHS=x86_64", "CODE_SIGNING_ALLOWED=NO", "build"],
+        ["xcodebuild", "-project", str(exported.with_suffix(".xcodeproj")), "-scheme", exported.stem, "-destination", "generic/platform=iOS", "-configuration", "Debug", "-derivedDataPath", str(exported.parent / "derived"), "CODE_SIGNING_ALLOWED=NO", "build"],
         capture_output=True, text=True,
     )
-    engine.expect(f"{name}: {kind} export builds for the iOS simulator", ran.returncode == 0 and "** BUILD SUCCEEDED **" in ran.stdout, ran.stdout[-20000:] + ran.stderr)
+    engine.expect(f"{name}: {kind} export builds for iOS devices", ran.returncode == 0 and "** BUILD SUCCEEDED **" in ran.stdout, ran.stdout[-20000:] + ran.stderr)
 
 
 def main():

@@ -12,7 +12,7 @@
 namespace petrichor::compiler::builtin {
 
 // The engine's built-in types (Vector3, String, Array…) and utility functions
-// (lerp, print…), as godot-cpp's extension_api-4-7.json describes them; the
+// (lerp, print…), as the extension API of the build describes them; the
 // tables are generated at build time (builtin_api_gen.py). ClassDB does not
 // describe these, and the engine offers an extension no way to list them, so
 // the editor uses the same tables as the tests. Types are
@@ -89,6 +89,7 @@ struct EngineCaps {
 	bool multiline_takes_hint_args;
 	bool lists_unsaved_files;
 	bool tracks_resource_edits;
+	bool empty_doc_line_starts_paragraph;
 };
 
 extern const EngineCaps ENGINE_CAPS;
