@@ -21,7 +21,7 @@ Make every text self-contained for its reader, including replies, agent instruct
 
 - Give each missing premise in full where the reader first needs it. Include facts that could change their decision, even if they would not know to ask for them.
 - Leave out what the reader already knows, does not need or may not see. Keep drafting history, authorial intent and guesses about the reader out of instructions.
-- In documents loaded automatically, keep only what every recipient can use. Put role and task instructions where the people doing that work can read them on demand.
+- Automatically give each role the instructions it always needs. Include material in shared startup documents only if everyone who receives it can use it.
 - Anyone can question a premise. Keep the original sources available to authorized readers and supply omitted context on request within those limits.
 
 ### Audience
