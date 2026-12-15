@@ -163,7 +163,7 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 - GDScript 已弃用的 `Color8`、`convert`、`type_exists`、`inst_to_dict` 和 `dict_to_inst` 报编译错误。诊断给出 Godot 文档建议的替代写法。
   - 快速修复把 `Color8()` 改为 `Color.from_rgba8()`，把 `type_exists()` 改为 `ClassDB.class_exists()`。迁移时自动应用。
   - 对应的 `Color`、`ClassDB` 被同名声明遮蔽时，不提供这项修复。
-  - 要求常量表达式的位置和 `match` 的模式中不提供 `type_exists()` 的修复。只接受编译器求出的值的位置不提供 `Color8()` 的修复（见“常量”一节）。
+  - 要求常量表达式的位置和 `match` 的模式中不提供 `type_exists()` 的修复。
 - `is_instance_of(v, T)` 的 `T` 有三种：
   - 写出的类名，含义与 `v is T` 相同；
   - `TYPE_*` 常量，与 GDScript 相同，只比较 `typeof(v)`。所以已释放对象也属于 `TYPE_OBJECT`。收窄与 `is` 相同。唯一的例外是引擎给出的空对象：它的类型虽是 OBJECT，结果却为假，因为收窄出的非空 `Object` 不能是 null；
