@@ -52,6 +52,11 @@ struct ProjectReport {
 // warnings and hints too.
 ProjectReport build_project(bool p_write, bool p_command);
 
+// What the engine loads with each file of the project as it is on disk, for
+// the run-time check of load cycles, as ENGINE_LOADS_PATH holds it (spec
+// §7.6, runtime/load_cycles.h). Called outside any pass.
+godot::PackedByteArray engine_loads();
+
 // Writes the bytecode of the script at the path as its file compiles against
 // the project's files, as the build compiles it, so that
 // a game reads what the files on disk give. Called outside any pass; whether

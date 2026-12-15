@@ -9,6 +9,7 @@
 #include "compiler/ast.h"
 #include "compiler/parser.h"
 #include "compiler/script_classes.h"
+#include "runtime/load_cycles.h"
 #include "runtime/text.h"
 
 #include <godot_cpp/classes/dir_access.hpp>
@@ -230,8 +231,23 @@ ProjectReport build_project(bool p_write, bool p_command) {
 	}
 	report.scripts = int(paths.size());
 	report.resources = int(checked.size()) - report.scenes;
+	// A run reads it for the loads that its code starts (spec §7.6).
+	if (p_write) {
+		const String path = ENGINE_LOADS_PATH;
+		DirAccess::make_dir_recursive_absolute(path.get_base_dir());
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		if (file.is_null() || !file->store_buffer(engine_loads_bytes(analysis().pass_classes().engine_loads()))) {
+			report.failed++;
+			report.diagnostics.emplace_back().message = to_utf8(path + String(" cannot be written."));
+		}
+	}
 	UtilityFunctions::print_verbose(vformat("petrichor build: %d compile(s) outside the analysis, %d check(s)", compiled_outside.load(), analysis().checks_run()));
 	return report;
+}
+
+PackedByteArray engine_loads() {
+	const compiler::Analysis::Pass analysis_pass(analysis(), &SceneIndex::get());
+	return engine_loads_bytes(analysis().pass_classes().engine_loads());
 }
 
 void engine_classes_changed() {

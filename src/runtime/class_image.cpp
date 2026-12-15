@@ -1,6 +1,7 @@
 #include "runtime/class_image.h"
 
 #include "bytecode/opcodes.h"
+#include "runtime/load_cycles.h"
 #include "runtime/method_callable.h"
 #include "runtime/text.h"
 #include "runtime/vm.h"
@@ -219,6 +220,7 @@ bool FileImage::link(uint32_t p_index, const ClassHandle &p_base, String &r_erro
 			return false;
 		}
 		native.direct = std::find(call.params.begin(), call.params.end(), ValueType::Variant) == call.params.end();
+		native.loads = call.owner == "ResourceLoader" && call.method == "load" && !call.params.empty() && call.params[0] == ValueType::String;
 		for (size_t d = 0; d < call.defaults.size(); d++) {
 			const ValueType type = call.params[call.params.size() - call.defaults.size() + d];
 			Variant value = UtilityFunctions::str_to_var(to_godot(call.defaults[d]));
@@ -654,6 +656,7 @@ ClassHandle ClassImage::link_class(uint32_t p_class, bool p_load, Variant *r_scr
 		*r_script = *script;
 		return cached;
 	}
+	set_refused_load(String());
 	const Variant object = script ? *script : class_script(class_scripts[p_class], p_load);
 	const ClassHandle current = resolve_script_image(object);
 	if (!current) {

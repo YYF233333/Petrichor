@@ -24,7 +24,8 @@ Usage:
 Checks the game run, the editor side (placeholders, saving), the language with
 generated cases of typed containers that others write into (containers.py), the
 debugger, hot reload, an exported pack run in a directory without sources with
-each library of export templates, the language server, the language tests
+each library of export templates, the language server, load cycles that close
+through GDScript as a class of this language loads, the language tests
 converted back to GDScript, and the FPS starter kit, Ring's breakout and
 deck_builder_tutorial with their migrated scripts and converted back.
 Naming groups runs only those, after the build; the groups are those of
@@ -100,10 +101,14 @@ GAME_OUTPUT = [
     "check: Hello, from the scene",
     "check: Hello, set from GDScript",
     'check: has_method("greet") = true',
+    "check: a class whose load would load it again loads: true",
     "greeter: _ready, message = set from GDScript",
 ]
 
-GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
+# Spec §7.6: what main.tscn's check reports as cycle_check.pet loads.
+CYCLE_CHECK_ERROR = "Loading res://cycle_check_foo.gd here would load res://cycle_check.pet again before its load ends: res://cycle_check_foo.gd \u2192 res://cycle_check.pet."
+
+GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "cycles", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
 # The forward migration of each game's copy: the scripts it takes, the files
 # it leaves out, and at most the errors it leaves. In Ring the original 55
 # scripts keep the same 85 errors. The 93 @tool scripts in
@@ -940,13 +945,15 @@ def run_groups(work):
     if not editor_library.is_file():
         sys.exit(f"{editor_library} is missing. Build it with: scons")
 
-    # The lsp, pet, fps, ring, deck and reverse groups prepare projects of
-    # their own, so they run beside the groups of the test project.
+    # The lsp, pet, cycles, fps, ring, deck and reverse groups prepare
+    # projects of their own, so they run beside the groups of the test project.
     finishes = []
     if wanted("lsp"):
         finishes.append(beside("lsp", run_lsp_group, godot))
     if wanted("pet"):
         finishes.append(beside("pet", run_pet_group, godot))
+    if wanted("cycles"):
+        finishes.append(beside("cycles", run_cycles_group, godot))
     if wanted("fps"):
         finishes.append(beside("fps", run_migration_group, godot, "fps", prepare_fps, FPS_MIGRATED, True))
     if wanted("ring"):
@@ -963,7 +970,7 @@ def run_groups(work):
     elif not only:
         print(f"dotnet: skipped, as {godot} is not a .NET build")
 
-    if not only or only - {"lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"}:
+    if not only or only - {"lsp", "pet", "cycles", "fps", "ring", "deck", "reverse", "dotnet", "differential"}:
         # The game reads the bytecode the editor writes (architecture §2.4).
         # The checked build runs on an imported project, as import_project()
         # explains.
@@ -973,7 +980,7 @@ def run_groups(work):
 
     if wanted("game"):
         code, output = run(godot, "--path", str(PROJECT))
-        expect_run("game run", code, output, GAME_OUTPUT)
+        expect_run("game run", code, output, GAME_OUTPUT, [CYCLE_CHECK_ERROR])
 
     if wanted("editor"):
         # The checks write files, and a check stopped midway leaves them.
@@ -1663,6 +1670,65 @@ def run_pet_group(godot):
         errors = [line for line in output.splitlines() if "ERROR" in line]
         expect("pet: the service reports no errors", not errors, output)
     check_migrate(godot)
+
+
+def run_cycles_group(godot):
+    """Spec §7.6: load cycles that close through GDScript, in the shapes of
+    build/repro-cycle (12-15), where a game loading a.pet first crashed. Those
+    that code of this language closes as its class loads, out of sight of the
+    check, are stopped at run time with a program error, in either order of
+    loading and through a GDScript file between; the same shapes by class
+    names are compile errors."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "cycles"
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor"), PET):
+            shutil.copy(PROJECT / name, addon / name)
+        (addon / PET).chmod(0o755)
+        files = {
+            "project.godot": "config_version=5\n",
+            # load() of a path, which the check does not follow.
+            "a.pet": 'class_name A\nextends RefCounted\n\nstatic var foo := load("res://foo.gd")\n',
+            "foo.gd": "class_name Foo\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: A) -> void:\n\tpass\n",
+            "a2.pet": 'class_name A2\nextends RefCounted\n\nstatic var foo := load("res://foo2.gd")\n',
+            "foo2.gd": "class_name Foo2\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc mid() -> int:\n\treturn Mid.N\n",
+            "mid.gd": "class_name Mid\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A2) -> void:\n\tpass\n",
+            # A class's name in a lambda that the static initialization calls.
+            "a3.pet": "class_name A3\nextends RefCounted\n\nstatic var size_of := func() -> int: return Foo3.SIZE\nstatic var size: int = size_of.call()\n",
+            "foo3.gd": "class_name Foo3\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: A3) -> void:\n\tpass\n",
+        }
+        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet"):
+            name = first.replace(".", "_")
+            files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n\tget_tree().quit()\n'
+            files[f"{name}.tscn"] = f'[gd_scene format=3]\n\n[ext_resource type="Script" path="res://{name}.gd" id="1"]\n\n[node name="First" type="Node"]\nscript = ExtResource("1")\n'
+        for path, text in files.items():
+            (project / path).write_text(text, encoding="utf-8")
+        pet = partial(run_pet, project)
+        code, out, err = pet("build", "--godot", godot)
+        expect("cycles: what closes a cycle only as the code runs builds", code == 0, out + err)
+
+        arrow = "→"
+        cases = [
+            ("a.pet", f"Loading res://foo.gd here would load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("foo.gd", f"Loading res://foo.gd here would load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("a2.pet", f"Loading res://foo2.gd here would load res://a2.pet again before its load ends: res://foo2.gd {arrow} res://mid.gd {arrow} res://a2.pet."),
+            ("a3.pet", f"Loading res://foo3.gd here would load res://a3.pet again before its load ends: res://foo3.gd {arrow} res://a3.pet."),
+        ]
+        for first, error in cases:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: loading {first} first ends in a program error, not a crash", code, output, [f"cycles: {first} loaded: true"], [error])
+
+        # The same cycles by the classes' names, which the check sees.
+        (project / "a.pet").write_text("class_name A\nextends RefCounted\n\nstatic var size: int = Foo.SIZE\n", encoding="utf-8")
+        (project / "a2.pet").write_text("class_name A2\nextends RefCounted\n\nstatic var size: int = Foo2.SIZE\n", encoding="utf-8")
+        code, out, err = pet("check", "--godot", godot)
+        tail = "and its script loads this script again ({}); evaluate it once the class has loaded, or migrate a GDScript file of the cycle too."
+        expected = [
+            "a.pet:4:24: error: Foo is evaluated as the class loads " + tail.format("res://foo.gd -> res://a.pet"),
+            "a2.pet:4:24: error: Foo2 is evaluated as the class loads " + tail.format("res://foo2.gd -> res://mid.gd -> res://a2.pet"),
+        ]
+        expect("cycles: a class of another language named in the static initialization is an edge of a cycle", code == 1 and all(line in out.splitlines() for line in expected), out + err)
 
 
 def check_migrate(godot):
@@ -2870,7 +2936,7 @@ def run_export_groups(godot):
         # exported games load.
         # Spec §8.3: a failed assert ends the function in a debug build, and is
         # removed in a release build.
-        for target, after_assert, errors in (("template_debug", 0, ["Assertion failed."]), ("template_release", 1, [])):
+        for target, after_assert, errors in (("template_debug", 0, ["Assertion failed.", CYCLE_CHECK_ERROR]), ("template_release", 1, [CYCLE_CHECK_ERROR])):
             library = host_library(target)
             runner = tmp / f"runner_{target}"
             (runner / ".godot").mkdir(parents=True)
