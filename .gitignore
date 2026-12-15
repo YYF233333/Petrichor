@@ -36,5 +36,6 @@ gen/
 /AGENTS.local.md
 /ORCHESTRATOR.md
 /.claude/
+/.codex/config.toml
 /.agents/
 /local/

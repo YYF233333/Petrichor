@@ -4,7 +4,7 @@
 
 ## First
 
-Refactorings that unify split concepts or remove debt, taken in this order. Each minor release's simplification pass takes one batch of them (AGENTS.md, Workflow). The line counts are estimates from reading the code.
+Refactorings that unify split concepts or remove debt, taken in this order. Each minor release's simplification pass takes one batch of them ([Briefs and acceptance](skills/coordination.md)). The line counts are estimates from reading the code.
 
 - Small ones seen in 0.5's batch:
   - `compound_operator` (`src/compiler/lexer.cpp`), a switch of 11 cases, from the lexer's table: a compound assignment's spelling without its last `=`;
@@ -38,7 +38,7 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
 By release, as architecture §5 (step 12) themes them; each takes what the one before leaves.
 
 - 0.6:
-  - First after 0.5's release (owner, 12-11): a list of the functions and branches of `src/` that no test reaches. llvm-cov makes it in the nightly run, over the engine tests, the three migrated games and the generated programs, for the removal batches to take (AGENTS.md, Workflow).
+  - First after 0.5's release (owner, 12-11): a list of the functions and branches of `src/` that no test reaches. llvm-cov makes it in the nightly run, over the engine tests, the three migrated games and the generated programs, for the removal batches to take ([Briefs and acceptance](skills/coordination.md)).
   - A native code probe, not waiting for what is left of the groundwork (0.x, unscheduled). One complete AOT path from the same bytecode, for an integer loop and a particle loop. Check its results, error lines, call stack, fallback to the interpreter and speed. When and how native code is generated and delivered follows from it (architecture §7).
     - It reads only engine layouts that have not moved from 4.0 to 4.7.2 and master, as the engine's C# glue mirrors them: a Variant's type, payload and object pair, and a Vector's data pointer. A loop over an Array or a packed array may then take its length and first element once. CowData's header moved in 4.3 and 4.6, and Object's fields in most releases. Dictionary lookup, ObjectDB and reference counting are protocols as well as layouts, so they stay with the engine. Check what is read when the library loads.
     - Before 4.5, the engine hands out a read-only Array's elements through a stand-in, not their address (`core/variant/array.cpp`, commit `883ca56517`).

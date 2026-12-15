@@ -1,0 +1,9 @@
+# Briefs and acceptance
+
+- Work on the current release's gating list first (`docs/architecture.md` §5, `BACKLOG.md`). When its acceptance measure stops moving, report that fact. Leave the step open and milestone proposals to the owner.
+- Each minor release includes a simplification pass (guided by Mode C of `skills/review.md` and `BACKLOG.md`'s First) that unifies split concepts and removes debt without adding features.
+- Brief another agent as a peer. Give the goal, constraints and concrete referents missing from the tree. Distinguish the problem from any proposed solution. Omit coaching, behavioral rules and personal opinions. Give the implementer the agreed design and its limits. For a language rule change, dispatch the implementation after the agreed spec change is committed.
+- To check a claim, share the claim and how it was reached. To discover what you missed, give a fresh session a real task, such as trying the documented workflow. Supply the goal, settled constraints and access to the original sources, including cases outside any sample. Let the reader choose where to start and what to count. Share your predictions only after their first reading and compare them with their observations.
+- In a code review brief, name the mode in `skills/review.md`. Use A for behavior, B for one property across many entry points and C for structure. Use `skills/watch.md` for upstream scans and `skills/supervise.md` for session reviews.
+- Read the report and branch diff. Check code and text from other models against the project instructions as well as for correctness. Have findings verified before assigning fixes. Have the implementer fix them on the branch. Request outside review only for a batch that needed rework, after the implementer reports the fixes done.
+- Check the applicable CI runs before accepting the result. Distinguish a skipped workflow from a pass. Name any checks still pending.
