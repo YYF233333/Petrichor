@@ -131,6 +131,7 @@
 | GDScript 的 `PI`、`TAU`、`INF`、`NAN` 是可被声明遮蔽的全局常量 | `modules/gdscript/gdscript.cpp:2163-2166`；`modules/gdscript/gdscript_tokenizer.cpp:202-207` | §2.6 |
 | GDScript 直接调用一个名字时，依次找内置类型构造、GDScript 自有工具函数和引擎工具函数，最后才找类的成员。同名的类方法要写出接收者才能调到 | `modules/gdscript/gdscript_analyzer.cpp:3317-3328, 3509, 3560, 3626-3629` | §2.6 |
 | GDScript 的 `Color8`、`convert`、`type_exists`、`inst_to_dict`、`dict_to_inst` 在禁用弃用功能的构建中不存在，文档给出替代写法 | `modules/gdscript/gdscript_utility_functions.cpp:573-586`；`modules/gdscript/doc_classes/@GDScript.xml:14, 61, 77, 106, 269` | §2.6 |
+| `Color8()` 调用 `Color.from_rgba8()`，两者的透明度参数都默认为 255。`type_exists()` 与 `ClassDB.class_exists()` 调用同一个引擎函数 | `modules/gdscript/gdscript_utility_functions.cpp:113-117, 333-345, 584-585`、`core/variant/variant_call.cpp:2404`、`core/core_bind.cpp:1611-1613` | §2.6 |
 | GDScript 的 `is_instance_of` 的第二个参数可以是 `TYPE_*` 常量、原生类或脚本，三者都可以是变量中的值 | `modules/gdscript/gdscript_utility_functions.cpp:455-507` | §2.6 |
 | GDScript 中 `is_instance_of` 的第二个参数是 `TYPE_*` 常量时，只比较值的 Variant 类型，不查对象是否已释放，所以 `is_instance_of(freed, TYPE_OBJECT)` 为真。第二个参数是类或脚本时，对已释放的值报错。值为 null 或不是对象时得到假，此前不查第二个参数是不是类或脚本 | `modules/gdscript/gdscript_utility_functions.cpp:458-463, 472-478, 480-506` | §2.6 |
 | `typeof` 只返回 Variant 中记下的类型，所以已释放对象仍得 `TYPE_OBJECT`。已释放对象转为文本是 `<Freed Object>` | `core/variant/variant_utility.cpp:846-848`；`core/variant/variant.h:386-388`；`core/variant/variant.cpp:1740-1743` | §2.6、§3.3 |

@@ -161,6 +161,8 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 - GDScript 自有的常量和工具函数沿用 GDScript，如 `PI`、`range()`、`len()`。同名的声明遮蔽这些常量。
 - 直接调用引擎或 GDScript 的工具函数名，如 `lerp(a, b, t)`，调用的是工具函数，与 GDScript 相同。类或其基类有同名方法时也是如此。调用这个方法要写出接收者，如 `self.lerp()`。
 - GDScript 已弃用的 `Color8`、`convert`、`type_exists`、`inst_to_dict` 和 `dict_to_inst` 报编译错误。诊断给出 Godot 文档建议的替代写法。
+  - 快速修复把 `Color8()` 改为 `Color.from_rgba8()`，把 `type_exists()` 改为 `ClassDB.class_exists()`。迁移时自动应用。
+  - 要求常量表达式的位置、`match` 的模式中，或对应的 `Color`、`ClassDB` 被同名声明遮蔽时，不提供这项修复。
 - `is_instance_of(v, T)` 的 `T` 有三种：
   - 写出的类名，含义与 `v is T` 相同；
   - `TYPE_*` 常量，与 GDScript 相同，只比较 `typeof(v)`。所以已释放对象也属于 `TYPE_OBJECT`。收窄与 `is` 相同。唯一的例外是引擎给出的空对象：它的类型虽是 OBJECT，结果却为假，因为收窄出的非空 `Object` 不能是 null；
