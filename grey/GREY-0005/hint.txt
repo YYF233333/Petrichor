@@ -1,0 +1,59 @@
+The edit-time hint that replaced the commit hook's check, checked on the
+inputs of boundary.txt before the commit hook's check was removed.
+
+The hint is .claude/hooks/orchestrator-size-hint.py (sha256 f4b96228...),
+run by the PostToolUse hook of .claude/settings.local.json after Edit, Write
+and MultiEdit. Both files are local and not in the repository.
+
+== 2026-12-15, a real edit ==
+Session record of the coordinating session 01376610, line 934: an Edit of
+C:\Petrichor\ORCHESTRATOR.md at 14:31:45Z, which left the note at 2696
+bytes. Lines 936-937 attach the hook's output to that edit; line 939 is the
+next model request, which carried it as:
+
+   PostToolUse:Edit hook additional context: ORCHESTRATOR.md 当前有效长度 2100 字节（不含链接目标和日期），已超过 2048 字节软上限。本次编辑已放行；请在下一轮修改时自行压缩（按顺序删已了结项、把已定事实移入带日期本机备忘并留链接、仍超再压措辞；链接目标和日期不计入字节）。详见 grey/GREY-0005/README.md。
+
+The same note, counted three ways:
+   the hint                                                   2100
+   the commit hook, `git hook run pre-commit -- orchestrator` 2100
+     (from bash and from PowerShell; a test hook run the same way
+     printed /usr/bin/sed, GNU sed 4.9, shipped with Git 2.49.0 for Windows)
+   the hook's sed command run by hand in a shell whose first `sed`
+     is the GNU sed 4.10 of scoop's sill 0.6.4                2336
+The last leaves 6 of the note's 11 link targets. In a one-line test it
+turns "[a](x) 中[b](y)" into "a 中[b](y)". The comparison of 2125 (sed) with
+1932 (hint) at 14:20:55Z, on an earlier version of the note (same record,
+lines 709-710), called `sed` through such a shell, so it did not measure
+the commit hook.
+
+== 2026-12-15, the five notes of boundary.txt ==
+The hint copied into a temporary directory, the note beside it as
+ORCHESTRATOR.md, Python 3.11.9. Each run feeds one event on stdin:
+{"hook_event_name": "PostToolUse", "tool_name": <tool>,
+ "tool_input": {"file_path": <path>}, "cwd": <directory>}.
+
+A  2048 x "a" + LF: 2049 bytes
+   Edit, absolute path: exit=0
+      additionalContext: ORCHESTRATOR.md 当前有效长度 2049 字节（不含链接目标和日期），已超过 2048 字节软上限。本次编辑已放行；请在下一轮修改时自行压缩（按顺序删已了结项、把已定事实移入带日期本机备忘并留链接、仍超再压措辞；链接目标和日期不计入字节）。详见 grey/GREY-0005/README.md。
+B  2047 x "a" + LF: 2048 bytes
+   Edit, absolute path: exit=0
+      (no output)
+C  2040 x "a" + "[x](local/memos/2026-12-14-decisions.md)" + LF: 2081 bytes
+   Edit, absolute path: exit=0
+      (no output)
+D  2030 x "a" + " 12-13 2026-12-14 " + LF: 2049 bytes
+   Edit, absolute path: exit=0
+      (no output)
+A again, other tools and paths
+   Write, absolute path: exit=0
+      additionalContext: (the same text as A)
+   MultiEdit, relative path: exit=0
+      additionalContext: (the same text as A)
+   Edit of README.md: exit=0
+      (no output)
+E  no ORCHESTRATOR.md
+   Edit, absolute path: exit=0
+      (no output)
+
+The commit hook's results on the same notes are in boundary.txt: only A
+was over the limit.
