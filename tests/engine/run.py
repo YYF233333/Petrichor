@@ -105,8 +105,10 @@ GAME_OUTPUT = [
 
 GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
 # The forward migration of each game's copy: the scripts it takes, the files
-# it leaves out, and at most the errors it leaves.
-MIGRATION_BUDGET = {"fps": (8, 0, 4), "ring": (55, 94, 87), "deck": (117, 6, 72)}
+# it leaves out, and at most the errors it leaves. In Ring the original 55
+# scripts keep the same 85 errors. The 93 @tool scripts in
+# breakout/addons/shaderV add 324 (238 missing returns and 86 calls on a Variant).
+MIGRATION_BUDGET = {"fps": (8, 0, 4), "ring": (148, 1, 409), "deck": (117, 6, 72)}
 LSP = HERE / "lsp"
 DOTNET = HERE / "dotnet"
 DOTNET_ASSEMBLY = Path(".godot", "mono", "temp", "bin", "Debug", "DotnetCheck.dll")
@@ -1671,10 +1673,12 @@ def check_migrate(godot):
     rewrites, and once it has none, after Godot's scan of the files, it
     renames the files with their .uid
     files, rewrites the paths naming them, writes the types it infers and
-    applies the fixes that keep the meaning, leaving out the script templates
-    from the project setting. Godot then reads the project again, which checks
-    without errors. Converted back by a headless editor, the GDScript loads
-    in a game run that no editor scanned for, the scene by its script's uid."""
+    applies the fixes that keep the meaning, with the @tool file and its
+    subclass, leaving out the script templates from the project setting and a
+    plugin, whose path to a renamed file it rewrites. Godot then reads the
+    project again, which checks without errors. A headless editor converts
+    the scripts back to GDScript. The game loads them without another scan
+    and finds the scene's script by its uid."""
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp).resolve() / "migrate"
         shutil.copytree(HERE / "migrate", project)
@@ -1689,12 +1693,12 @@ def check_migrate(godot):
         pet = partial(run_pet, project)
 
         def files():
-            return {path.relative_to(project).as_posix(): path.read_bytes() for path in project.rglob("*") if path.is_file() and not {".git", ".godot", "addons"} & set(path.relative_to(project).parts)}
+            return {path.relative_to(project).as_posix(): path.read_bytes() for path in project.rglob("*") if path.is_file() and path.relative_to(project).parts[0] not in (".git", ".godot") and path.relative_to(project).parts[:2] != ("addons", "petrichor")}
 
         def git(*args):
             return subprocess.run(["git", "-C", project, "-c", "user.name=petrichor", "-c", "user.email=petrichor@localhost", *args], capture_output=True, timeout=TIMEOUT, check=True)
 
-        (project / ".gitignore").write_text(".godot/\naddons/\n", encoding="utf-8")
+        (project / ".gitignore").write_text(".godot/\naddons/petrichor/\n", encoding="utf-8")
         git("init", "-q")
         git("add", "-A")
         git("commit", "-q", "-m", "GDScript")
@@ -1730,22 +1734,23 @@ def check_migrate(godot):
             code, out, err = ran.get("exitCode"), ran.get("output", ""), ""
             after = {name: text.decode() for name, text in files().items()}
             report = [
-                "tool.gd: left out: it has @tool",
+                "addons/kit: left out: a plugin, which migrates only when a path names it",
                 "script_templates/Node/greet.gd: left out: a script template, from which the editor makes new scripts",
                 "1 × Write the type",
                 "1 × Make it pub",
                 "1 × Write .unwrap()",
                 "1 × Write async func",
-                "petrichor migrate: 4 script(s), 0 added, 3 left out, 1 type(s), 0 withdrawn, 3 fix(es), 6 path(s) renamed, 0 error(s)",
+                "petrichor migrate: 6 script(s), 0 added, 2 left out, 1 type(s), 0 withdrawn, 3 fix(es), 8 path(s) renamed, 0 error(s)",
             ]
-            renamed = [name for name in before if name.endswith((".gd", ".gd.uid")) and not name.startswith(("tool", "script_templates"))]
+            renamed = [name for name in before if name.endswith((".gd", ".gd.uid")) and not name.startswith(("addons", "script_templates"))]
             expect(
                 "pet migrate: it renames the files with their .uid files, rewrites the paths naming them, writes the types and applies the fixes",
                 code == 0 and all(line in out.splitlines() for line in report)
                 and all(name not in after and after[name.replace(".gd", ".pet")] for name in renamed)
                 and after["boss.pet.uid"] == before["boss.gd.uid"].decode()
                 and 'path="res://boss.pet"' in after["level.tscn"] and 'path="res://stats.pet"' in after["stats.tres"] and 'Game="*res://game.pet"' in after["project.godot"]
-                and 'preload("res://boss.pet")' in after["tool.gd"] and 'preload("res://game.pet")' in after["hud.pet"]
+                and 'preload("res://boss.pet")' in after["addons/kit/kit.gd"] and 'preload("res://game.pet")' in after["hud.pet"]
+                and after.get("tool.pet", "").startswith("@tool\n") and 'extends "res://tool.pet"' in after.get("tool_child.pet", "")
                 and "pub func hit(amount: int)" in after["enemy.pet"] and "async func roar" in after["boss.pet"] and "get_parent().unwrap()" in after["game.pet"]
                 # A resource file gives the export a value, which it keeps its class for.
                 and "@export var curve: Curve" in after["stats.pet"].splitlines(),
@@ -1777,14 +1782,15 @@ def check_migrate(godot):
         expect("pet migrate --reverse: nothing is written over what the migration wrote and git has not taken", code == 1 and untracked in out.splitlines() and changed in out.splitlines() and files() == migrated, out + err)
         code, out, err = pet("migrate", "--reverse", "--allow-dirty", "--godot", godot)
         after = {name: text.decode() for name, text in files().items()}
-        converted = ["boss.gd", "enemy.gd", "game.gd", "hud.gd", "stats.gd"]
+        converted = ["boss.gd", "enemy.gd", "game.gd", "hud.gd", "stats.gd", "tool.gd", "tool_child.gd"]
         expect(
             "pet migrate --reverse: with --allow-dirty it renames the .pet files back with their .uid files, rewrites the paths naming them and erases what GDScript lacks",
             code == 0 and "boss.pet → boss.gd" in out.splitlines()
             and not [name for name in after if name.endswith(".pet")] and all(after.get(name) for name in converted)
             and after["boss.gd.uid"] == before["boss.gd.uid"].decode()
             and 'path="res://boss.gd"' in after["level.tscn"] and 'Game="*res://game.gd"' in after["project.godot"]
-            and 'preload("res://boss.gd")' in after["tool.gd"] and 'preload("res://game.gd")' in after["hud.gd"]
+            and 'preload("res://boss.gd")' in after["addons/kit/kit.gd"] and 'preload("res://game.gd")' in after["hud.gd"]
+            and after.get("tool.gd", "").startswith("@tool\n") and 'extends "res://tool.gd"' in after.get("tool_child.gd", "")
             and "func hit(amount: int) -> void:" in after["enemy.gd"].splitlines() and "func roar() -> void:" in after["boss.gd"].splitlines()
             and "\tvar parent: Node = enemy.get_parent()" in after["game.gd"].splitlines(),
             out + err,

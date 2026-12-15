@@ -220,6 +220,8 @@ addons/petrichor/pet migrate objects/enemy.gd ui   # 只迁移这些文件和目
 
 路径从项目根目录算起。只迁移一部分时，有些文件必须跟着一起迁移，见下文“只迁移一部分”。
 
+0.5 起，`pet migrate` 不再因为脚本带 `@tool` 就把整棵继承树留在 GDScript。迁移后保留 `@tool`。把脚本挂到节点上时，只有脚本自己带 `@tool` 才在编辑器中运行。子类不会继承基类的 `@tool`。
+
 脚本、文本场景（`.tscn`）、文本资源（`.tres`）和 `project.godot` 中写明的脚本路径，工具会一并改好。有三种路径它不改：
 
 - 二进制场景和资源（`.scn`、`.res`）里的路径。它们靠 uid 仍能找到脚本，报告用一条 `warning:` 列出；
@@ -246,8 +248,7 @@ addons/petrichor/pet migrate objects/enemy.gd ui   # 只迁移这些文件和目
 
 即使迁移整个项目，下面几种文件也留在 GDScript，报告里各有一行 `left out:`：
 
-- 带 `@tool` 的脚本和它的整棵继承树。`@tool` 要到 0.5 才支持；
-- `addons/` 下的插件，每个插件一行。想迁移某个插件，把它目录里的路径传给命令；
+- `res://addons/` 下的插件，每个插件一行。想迁移某个插件，把它目录里的路径传给命令；
 - 脚本模板，也就是编辑器新建脚本时用的文件。它们在项目设置 `editor/script/templates_search_path` 所指的目录里，默认是 `res://script_templates`；
 - 同一目录下已有同名 `.pet` 的脚本和它的整棵继承树；
 - 被以上文件通过类名直接使用的脚本。
