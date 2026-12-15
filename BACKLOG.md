@@ -17,7 +17,6 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
 0.5, released once it passes the gate of architecture §5, step 12, in order:
 
 - Static initialization in the editor runs once a class is first used, as spec §12.6 says since `0da4a19e` (owner, 12-15 and 12-16): its static functions called, `new()` and the instances that the engine makes for nodes count, and a class initializes in the order of a game. Today only reading or writing a static variable does (`static_ready()`, `src/runtime/vm.cpp`), so a class without static variables never runs `_static_init()`, inner classes do not follow their outer class, and a base's variable used through a subclass leaves the subclass alone. Next after the branch for load cycles.
-- A cycle of static initialization whose two classes load on two loader threads deadlocks (`initialize_class` in `src/runtime/vm.cpp`; read, not run), where spec §4.8 makes the cycle a program error. The run-time check of load cycles (spec §7.6) sees the loads of its own thread only. Whether GDScript deadlocks too is unchecked.
 
 ## Later releases
 
