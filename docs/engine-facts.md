@@ -168,6 +168,8 @@
 | GDScript 把其他语言类的常量定型为其值种类的元类型，其后的 `.` 只查该内置类型自己的常量，所以经类读不到 enum 的值 | `modules/gdscript/gdscript_analyzer.cpp:4144-4155, 4385-4393` | §11.3 |
 | GDScript 的常量初始化式必须是常量表达式 | `modules/gdscript/gdscript_analyzer.cpp:2197-2204` | §4.5 |
 | GDScript 在编译期求值两边都是常量的运算，求值无效时报错 | `modules/gdscript/gdscript_analyzer.cpp:3187-3205` | §4.5 |
+| GDScript 只在实参都是常量时把三种调用当作常量：非共享内置类型的构造、登记为常量的自有工具函数（含 `Color8`）和 math 类引擎工具函数。方法调用不在其中，模式中的调用又须是常量。所以 `Color8()` 可用于 `const` 和 `match` 模式，`Color.from_rgba8()` 两处都报错：12-15 在 4.8 官方编辑器上实测如此 | `modules/gdscript/gdscript_analyzer.cpp:3336, 3516, 3567, 2197-2204, 2525-2542`；`modules/gdscript/gdscript_utility_functions.cpp:584` | §4.5、§13.4 |
+| `Color.from_rgba8()` 把四个 `int64_t` 实参各除以 `255.0f`，不检查范围，没有报错的路径 | `core/math/color.cpp:478-480` | §4.5 |
 | GDScript 在编译期对常量取下标，取不到时报错；字典字面量中重复的常量键是编译错误 | `modules/gdscript/gdscript_analyzer.cpp:3919-3921, 4987-4994` | §4.5 |
 | GDScript 把常量中的数组和字典逐层设为只读 | `modules/gdscript/gdscript_analyzer.cpp:5387-5434` | §4.5 |
 | GDScript 只为 GDScript 写的 autoload 定型 | `modules/gdscript/gdscript_analyzer.cpp:835-855, 4650-4687` | §11.3 |
