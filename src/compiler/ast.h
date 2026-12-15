@@ -388,9 +388,6 @@ struct Expr {
 	ConstPtr constant;
 	std::string constant_error;
 	const Expr *constant_error_at = nullptr;
-	// When the error is that the compiler must know a value and does not,
-	// that value.
-	ConstPtr constant_unknown;
 	// A constant read through a value that takes more than a name to
 	// compute, as `make().N`: the constant's value, read once the value is
 	// computed (spec §1.2). Such a read is no constant expression (§4.5).

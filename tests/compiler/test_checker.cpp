@@ -282,9 +282,9 @@ TEST_CASE("GDScript's own functions") {
 	CHECK(fixed("const GRASS := Color8(34, 139, 34)\n") == "const GRASS := Color.from_rgba8(34, 139, 34)\n");
 	CHECK(fixed("const HAS_3D := type_exists(\"Node3D\")\n") == "no such fix");
 	CHECK(fixed(in_function("match b:\n\ttype_exists(\"Node3D\"):\n\t\tpass", "func f(b: bool) -> void:")) == "no such fix");
-	// Nor does the compiler know it where it must (§4.5).
-	CHECK(fixed("const D := {Color8(1, 2, 3): 1}\n") == "no such fix");
-	CHECK(fixed("enum { A = Color8(1, 2, 3).r8 }\n") == "no such fix");
+	// Where the compiler must know the value, the fix leaves that error (§4.5).
+	CHECK(fixed("const D := {Color8(1, 2, 3): 1}\n") == "const D := {Color.from_rgba8(1, 2, 3): 1}\n1:13: The keys of a dictionary in a constant must be known at compile time.\n");
+	CHECK(fixed("enum { A = Color8(1, 2, 3).r8 }\n") == "enum { A = Color.from_rgba8(1, 2, 3).r8 }\n1:12: The values of an enum must be known at compile time.\n");
 	// A direct call of the name is not the method of the class; its fix writes the receiver.
 	const std::string own = "func lerp(from: float, weight: float) -> float:\n\treturn from * weight\n\nfunc f() -> void:";
 	CHECK(fixed(in_function("var x := lerp(1.0, 0.5)", own), "Write self.lerp") == in_function("var x := self.lerp(1.0, 0.5)", own));

@@ -100,9 +100,6 @@ struct CheckContext {
 	// A local constant or match pattern, which takes no method call but
 	// Color.from_rgba8() either (spec §4.5, §5.6).
 	bool in_pattern_or_local_const = false;
-	// The calls of Color8() in either, or in a class constant, checked as
-	// Color.from_rgba8() with the fix that writes it (spec §2.6).
-	std::vector<const Expr *> replaced;
 	struct Initializer {
 		const Expr *value = nullptr;
 		uint32_t name = 0;
@@ -914,7 +911,6 @@ class Checker : public ClassRelation, private CheckContext {
 	Type check_try(Expr &r_expr);
 	Type check_expr(Expr &r_expr, const Type &p_expected = Type::of(TypeKind::Error));
 	void report_constant_error(const Expr &p_expr);
-	void unknown_reported(const ConstValue *p_value);
 	static const Expr &not_constant_part(const Expr &p_expr);
 	void require_constant(const Expr &p_expr);
 	Type literal_type(const Expr &p_literal, const Type &p_to) const;

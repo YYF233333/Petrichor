@@ -99,12 +99,6 @@ ConstPtr fail(Expr &r_expr, const std::string &p_message, const Expr *p_at = nul
 	return nullptr;
 }
 
-// Fails because the compiler must know `p_value` and does not (spec §4.5).
-ConstPtr fail_unknown(Expr &r_expr, const std::string &p_message, const ConstPtr &p_value, const Expr *p_at = nullptr) {
-	r_expr.constant_unknown = p_value;
-	return fail(r_expr, p_message + why_unknown(p_value.get()), p_at);
-}
-
 // As the engine's Dictionary compares keys, with a String and a StringName of
 // the same text one key (core/variant/variant.cpp:3400-3411; ed1daf0).
 bool same_key(const ConstValue &p_a, const ConstValue &p_b) {
@@ -312,17 +306,17 @@ ConstPtr fold_binary(Expr &r_expr) {
 		return fail(r_expr, "Quaternion times a vector checks the value in debug builds, so constant expressions cannot use it.");
 	}
 	if ((r_expr.op == TokenKind::Slash || r_expr.op == TokenKind::Percent) && is_integer_vector(left->type) && !known_nonzero(*right, true)) {
-		return fail_unknown(r_expr, "The divisor of an integer vector must be known at compile time and not zero.", right);
+		return fail(r_expr, "The divisor of an integer vector must be known at compile time and not zero." + why_unknown(right.get()));
 	}
 	if ((r_expr.op == TokenKind::Slash || r_expr.op == TokenKind::Percent) && left->type.kind == TypeKind::Int && right->type.kind == TypeKind::Int && !known_nonzero(*right, false)) {
-		return fail_unknown(r_expr, "The divisor of an int must be known at compile time.", right);
+		return fail(r_expr, "The divisor of an int must be known at compile time." + why_unknown(right.get()));
 	}
-	const ConstPtr &unknown = left->is_known() ? right : left;
+	const ConstValue *unknown = left->is_known() ? right.get() : left.get();
 	if ((r_expr.op == TokenKind::ShiftLeft || r_expr.op == TokenKind::ShiftRight)) {
-		return fail_unknown(r_expr, "Both sides of a shift must be known at compile time.", unknown);
+		return fail(r_expr, "Both sides of a shift must be known at compile time." + why_unknown(unknown));
 	}
 	if (r_expr.op == TokenKind::StarStar && left->type.kind == TypeKind::Int && right->type.kind == TypeKind::Int) {
-		return fail_unknown(r_expr, "Both sides of ** of two ints must be known at compile time.", unknown);
+		return fail(r_expr, "Both sides of ** of two ints must be known at compile time." + why_unknown(unknown));
 	}
 	const uint8_t op = engine_operator(r_expr.op);
 	if (op == OP_UNKNOWN) {
@@ -373,7 +367,7 @@ ConstPtr fold_conditional(Expr &r_expr) {
 		return nullptr;
 	}
 	if (condition->kind != Kind::Bool) {
-		return fail_unknown(r_expr, "The condition must be known at compile time.", condition);
+		return fail(r_expr, "The condition must be known at compile time." + why_unknown(condition.get()));
 	}
 	return converted(condition->b ? r_expr.left->constant : r_expr.right->constant, r_expr.type);
 }
@@ -493,7 +487,7 @@ ConstPtr fold_conversion(Expr &r_expr) {
 	if (arg->type.kind == TypeKind::Int) {
 		return arg;
 	}
-	return arg->kind == Kind::Float ? rounded(r_expr, arg->f) : fail_unknown(r_expr, "The float converted to int must be known at compile time.", arg);
+	return arg->kind == Kind::Float ? rounded(r_expr, arg->f) : fail(r_expr, "The float converted to int must be known at compile time." + why_unknown(arg.get()));
 }
 
 // The math functions this language defines, which the compiler computes; the
@@ -521,7 +515,7 @@ ConstPtr fold_utility(Expr &r_expr) {
 	const bool counted = args.size() == utility->argument_count;
 	if (counted && (name == "floori" || name == "ceili" || name == "roundi" || name == "snappedi")) {
 		if (!args[0]->is_known()) {
-			return fail_unknown(r_expr, "The float that " + name + "() rounds to an int must be known at compile time.", args[0]);
+			return fail(r_expr, "The float that " + name + "() rounds to an int must be known at compile time." + why_unknown(args[0].get()));
 		}
 		// What snappedi() rounds is the value snapped to a known step, as the
 		// engine snaps (core/math/math_funcs.cpp:121-126; ed1daf0).
@@ -531,7 +525,7 @@ ConstPtr fold_utility(Expr &r_expr) {
 		}
 	}
 	if (counted && name == "posmod" && !known_nonzero(*args[1], false)) {
-		return args[1]->is_known() ? fail(r_expr, "Modulo by zero.") : fail_unknown(r_expr, "The divisor of posmod() must be known at compile time.", args[1]);
+		return fail(r_expr, args[1]->is_known() ? "Modulo by zero." : "The divisor of posmod() must be known at compile time." + why_unknown(args[1].get()));
 	}
 	if (counted && known && own_math(name, r_expr.type)) {
 		return int_value(name == "posmod" ? bytecode::int_posmod(args[0]->i, args[1]->i) : bytecode::int_wrapi(args[0]->i, args[1]->i, args[2]->i));
@@ -602,7 +596,7 @@ ConstPtr fold_dictionary(Expr &r_expr) {
 			return nullptr;
 		}
 		if (!key->is_known()) {
-			return fail_unknown(r_expr, "The keys of a dictionary in a constant must be known at compile time.", key, r_expr.args[i].get());
+			return fail(r_expr, "The keys of a dictionary in a constant must be known at compile time." + why_unknown(key.get()), r_expr.args[i].get());
 		}
 		const ConstPtr stored = converted(key, entries ? entries->first : key->type);
 		for (size_t k = 0; k < value->items.size(); k += 2) {
@@ -624,7 +618,7 @@ ConstPtr fold_subscript(Expr &r_expr) {
 		return nullptr;
 	}
 	if (!index->is_known()) {
-		return fail_unknown(r_expr, "The index of a constant must be known at compile time.", index);
+		return fail(r_expr, "The index of a constant must be known at compile time." + why_unknown(index.get()));
 	}
 	if (base->kind == Kind::Array || text) {
 		// A String's characters, each a code point, as the engine indexes it

@@ -1939,9 +1939,6 @@ std::optional<Type> Checker::type_utility_call(Expr &r_expr, const Type &p_expec
 		}
 		error(r_expr.range, message);
 		fix({ { { r_expr.name_token, r_expr.name_token }, call } }, FixKind::Replacement);
-		if (constant) {
-			replaced.push_back(&r_expr);
-		}
 		r_expr.base = synthetic(ExprKind::Name, receiver, r_expr.range);
 		r_expr.text = instead;
 		r_expr.name_token = NO_TOKEN; // As written nowhere.
