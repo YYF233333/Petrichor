@@ -611,6 +611,37 @@ TEST_CASE("GDScript closes a load cycle through the GDScript classes and autoloa
 	CHECK(contains(a_errors("static var size: int = Foo.SIZE\n", autoload), "(res://foo.gd -> res://global.gd -> res://test.pet)"));
 }
 
+// Spec §7.6. In a node path a class's name is a node's, which GDScript does not
+// look up, as hud2.gd's `$Player2` in the review of 12-16 showed; nor does it
+// look up a name that it declares or a key of a dictionary written with "=".
+TEST_CASE("GDScript names a class where it looks the name up, not in a node path, a declaration or a key written with \"=\"") {
+	const char *const not_looked_up[] = {
+		"func hide() -> void:\n\t$A.visible = false\n",
+		"func hide() -> void:\n\t%A.visible = false\n",
+		"func hide() -> void:\n\tprint($Hud/A, $%A/A, $\"A\")\n",
+		"func hide(n: int) -> void:\n\tprint(n, %A)\n",
+		"var keys := { A = 1, B = 2 }\n",
+		"var A := 1\nconst B := 2\nsignal hit(A)\nenum { A2, A3 = 1 }\nenum Kind { B2, A }\n",
+		"func A2(A) -> void:\n\tfor A3 in []:\n\t\tpass\n\tvar f := func(A): pass\n",
+		"@warning_ignore(\"unused_variable\")\nfunc f() -> void:\n\tself.A = 1\n",
+	};
+	for (const std::string code : not_looked_up) {
+		CAPTURE(code);
+		CHECK(a_errors("static var size: int = Foo.SIZE\n", foo_names_back(code)).empty());
+	}
+	const char *const looked_up[] = {
+		"func size() -> int:\n\treturn 7 % A.N\n",
+		"var keys := { A: 1 }\n",
+		"var keys := { B = A }\n",
+		"func f(a := A) -> void:\n\tpass\n",
+		"enum { B = A.N }\n",
+	};
+	for (const std::string code : looked_up) {
+		CAPTURE(code);
+		CHECK(contains(a_errors("static var size: int = Foo.SIZE\n", foo_names_back(code)), std::string("4:24: Foo is evaluated as the class loads ") + FOO_CYCLE));
+	}
+}
+
 // Spec §7.6: the run-time check knows what the engine loads with each file.
 TEST_CASE("the engine's loads that reach a script of this language are listed for the run") {
 	FakeProject project = foo_names_back("func mid() -> int:\n\treturn Mid.N\n");

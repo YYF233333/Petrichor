@@ -564,6 +564,86 @@ bool is_script_file(const std::string &p_file) {
 	return ends_with(p_file, ".pet") || ends_with(p_file, ".gd") || ends_with(p_file, ".cs");
 }
 
+// Whether each token of a GDScript file is a name that GDScript looks up, as
+// it does a global class's (modules/gdscript/gdscript_analyzer.cpp:3962-3987;
+// 6b1d992). These are not: a member after "."; an annotation after "@"; a node
+// path after "$", or after a "%" where an operand begins, which GDScript
+// takes as a node's name and looks up nothing for
+// (modules/gdscript/gdscript_parser.cpp:3568-3580, 4288, 4350;
+// gdscript_analyzer.cpp:3938-3960); a name that "var", "const", "func",
+// "signal", "class", "class_name", "enum" or "for" declares, a parameter and
+// an enum's member; a key of a dictionary written as `{key = value}`
+// (gdscript_parser.cpp:3289-3320; gdscript_analyzer.cpp:3913-3917). A name
+// that a declaration of the file hides still counts.
+std::vector<bool> looked_up_names(const std::vector<Token> &p_tokens) {
+	enum class Bracket {
+		Other,
+		Parameters,
+		Enum,
+		Dictionary,
+	};
+	const auto trivia = [](TokenKind p_kind) {
+		return p_kind == TokenKind::Indent || p_kind == TokenKind::Dedent || p_kind == TokenKind::EndOfFile || p_kind >= TokenKind::Comment;
+	};
+	std::vector<bool> names(p_tokens.size());
+	std::vector<Bracket> open;
+	Bracket opens = Bracket::Other; // By the next "(" or "{".
+	TokenKind last = TokenKind::Newline; // Skipping indents and trivia.
+	TokenKind last_inside = TokenKind::Newline; // Skipping line breaks too.
+	bool operand = false; // Whether an operator after `last` is binary.
+	for (size_t i = 0; i < p_tokens.size(); i++) {
+		const TokenKind kind = p_tokens[i].kind;
+		if (trivia(kind)) {
+			continue;
+		}
+		if (kind == TokenKind::Newline) {
+			last = kind;
+			operand = false;
+			opens = Bracket::Other;
+			continue;
+		}
+		if (kind == TokenKind::Dollar || (kind == TokenKind::Percent && !operand)) {
+			bool complete = false;
+			i = node_path_end(p_tokens, i, complete) - 1;
+			last = last_inside = p_tokens[i].kind;
+			operand = true;
+			opens = Bracket::Other;
+			continue;
+		}
+		if (kind == TokenKind::Identifier) {
+			const Bracket inside = open.empty() ? Bracket::Other : open.back();
+			const bool listed = last_inside == TokenKind::ParenOpen || last_inside == TokenKind::BraceOpen || last_inside == TokenKind::Comma || (inside == Bracket::Parameters && last_inside == TokenKind::Ellipsis);
+			size_t next = i + 1;
+			while (next < p_tokens.size() && (trivia(p_tokens[next].kind) || p_tokens[next].kind == TokenKind::Newline)) {
+				next++;
+			}
+			const bool key = inside == Bracket::Dictionary && next < p_tokens.size() && p_tokens[next].kind == TokenKind::Equal;
+			const bool declared = last == TokenKind::Var || last == TokenKind::Const || last == TokenKind::Func || last == TokenKind::Signal || last == TokenKind::Class || last == TokenKind::ClassName || last == TokenKind::Enum || last == TokenKind::For || (listed && (inside == Bracket::Parameters || inside == Bracket::Enum || key));
+			names[i] = !declared && last != TokenKind::Period && last != TokenKind::At;
+		}
+		const Bracket pending = opens;
+		opens = Bracket::Other;
+		if (kind == TokenKind::Func || kind == TokenKind::Signal) {
+			opens = Bracket::Parameters;
+		} else if (kind == TokenKind::Enum) {
+			opens = Bracket::Enum;
+		} else if (kind == TokenKind::Identifier && (last == TokenKind::Func || last == TokenKind::Signal || last == TokenKind::Enum)) {
+			opens = pending; // After the name that it declares.
+		} else if (kind == TokenKind::ParenOpen) {
+			open.push_back(pending == Bracket::Parameters ? Bracket::Parameters : Bracket::Other);
+		} else if (kind == TokenKind::BraceOpen) {
+			open.push_back(pending == Bracket::Enum ? Bracket::Enum : Bracket::Dictionary);
+		} else if (kind == TokenKind::BracketOpen) {
+			open.push_back(Bracket::Other);
+		} else if (is_closing(kind) && !open.empty()) {
+			open.pop_back();
+		}
+		last = last_inside = kind;
+		operand = ends_operand(kind);
+	}
+	return names;
+}
+
 // preload() of one literal String, as the checker takes it, but one that
 // stands for a global name; "" for another.
 const std::string *preload_written(const Expr &p_expr) {
@@ -1056,8 +1136,9 @@ std::vector<std::string> ScriptClasses::loaded_files(const std::string &p_file) 
 		// Asked once for every file.
 		const std::map<std::string, std::string> globals = r_classes.get_project()->global_class_paths();
 		const std::vector<std::string> autoloads = r_classes.get_project()->autoload_names();
+		const std::vector<bool> names = looked_up_names(tokens);
 		for (size_t i = 0; i < tokens.size(); i++) {
-			if (tokens[i].kind != TokenKind::Identifier || (i > 0 && tokens[i - 1].kind == TokenKind::Period)) {
+			if (!names[i]) {
 				continue;
 			}
 			const auto global = globals.find(tokens[i].text);

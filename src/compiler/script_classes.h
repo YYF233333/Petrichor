@@ -269,7 +269,8 @@ public:
 	// The files that loading a script loads with it besides its base (spec
 	// §7.6): for one of this language its load_edges(); for GDScript each
 	// preload() of one literal String, in function bodies too, and each
-	// global class and each autoload of a GDScript script that it names:
+	// global class and each autoload of a GDScript script that it names where
+	// GDScript looks a name up, not in a node path after "$" or "%":
 	// GDScript loads the classes of other languages it names as it compiles,
 	// and then compiles each GDScript script it depends on
 	// (modules/gdscript/gdscript_analyzer.cpp:819-832, 3963-3987, 4643-4661;

@@ -1678,7 +1678,8 @@ def run_cycles_group(godot):
     that code of this language closes as its class loads, out of sight of the
     check, are stopped at run time with a program error, in either order of
     loading and through a GDScript file between; the same shapes by class
-    names are compile errors."""
+    names are compile errors. A class's name in a GDScript node path closes
+    no cycle."""
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp).resolve() / "cycles"
         addon = project / "addons" / "petrichor"
@@ -1711,8 +1712,20 @@ def run_cycles_group(godot):
             "part.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://part.gd" id="1"]\n\n[node name="Part" type="Node"]\nscript = ExtResource("1")\n',
             "part.gd": "extends Node\n\n\nfunc mid() -> int:\n\treturn Mid6.N\n",
             "mid6.gd": "class_name Mid6\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A6) -> void:\n\tpass\n",
+            # Not cycles (the review of 12-16): `$Player2` names a node, and
+            # GDScript looks up no class for it. The three files reach hud2*.gd
+            # by a class's name, a preload and load().
+            "s2a.pet": 'class_name S2A\nextends RefCounted\n\nstatic var size: int = Hud2.SIZE\n\n\nstatic func _static_init() -> void:\n\tprint("s2a: size = ", size)\n',
+            "hud2.gd": "class_name Hud2\nextends Node\n\nconst SIZE := 4\n\n\nfunc hide_player() -> void:\n\t$Player2.visible = false\n",
+            "player2.gd": "class_name Player2\nextends Node2D\n\n\nfunc take(a: S2A) -> void:\n\tpass\n",
+            "s2b.pet": 'class_name S2B\nextends RefCounted\n\nconst HUD = preload("res://hud2b.gd")\n\n\npub static func size() -> int:\n\treturn HUD.SIZE\n',
+            "hud2b.gd": "extends Node\n\nconst SIZE := 4\n\n\nfunc hide_player() -> void:\n\t$Player2b.visible = false\n",
+            "player2b.gd": "class_name Player2b\nextends Node2D\n\n\nfunc take(b: S2B) -> void:\n\tpass\n",
+            "s2c.pet": 'class_name S2C\nextends RefCounted\n\nstatic var hud := load("res://hud2c.gd")\n\n\nstatic func _static_init() -> void:\n\tprint("s2c: static init went on, hud = ", hud.resource_path)\n',
+            "hud2c.gd": "extends Node\n\nconst SIZE := 4\n\n\nfunc hide_player() -> void:\n\t$Player2c.visible = false\n",
+            "player2c.gd": "class_name Player2c\nextends Node2D\n\n\nfunc take(c: S2C) -> void:\n\tpass\n",
         }
-        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet"):
+        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet"):
             name = first.replace(".", "_")
             files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n\tget_tree().quit()\n'
             files[f"{name}.tscn"] = f'[gd_scene format=3]\n\n[ext_resource type="Script" path="res://{name}.gd" id="1"]\n\n[node name="First" type="Node"]\nscript = ExtResource("1")\n'
@@ -1735,6 +1748,14 @@ def run_cycles_group(godot):
         for first, error in cases:
             code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
             expect_run(f"cycles: loading {first} first ends in a program error, not a crash", code, output, [f"cycles: {first} loaded: true"], [error])
+        no_cycles = [
+            ("s2a.pet", ["s2a: size = 4"]),
+            ("s2b.pet", []),
+            ("s2c.pet", ["s2c: static init went on, hud = res://hud2c.gd"]),
+        ]
+        for first, lines in no_cycles:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: a class named in a node path closes no cycle: {first} loads", code, output, lines + [f"cycles: {first} loaded: true"])
 
         # The same cycles by the classes' names, which the check sees.
         (project / "a.pet").write_text("class_name A\nextends RefCounted\n\nstatic var size: int = Foo.SIZE\n", encoding="utf-8")
