@@ -487,11 +487,12 @@ ClassHandle ClassImage::load(bytecode::Module &&p_module, const String &p_path, 
 				}
 			} else {
 				const String base_path = to_godot(name);
+				set_refused_load(String());
 				base = p_bases ? p_bases(base_path) : script_image(base_path);
 			}
 			if (!base) {
 				if (r_error.is_empty()) {
-					r_error = "Base script " + to_godot(name) + " could not be loaded. Rebuild the project.";
+					r_error = "Base script " + to_godot(name) + " could not be loaded. " + (refused_load().is_empty() ? String("Rebuild the project.") : refused_load());
 				}
 				return false;
 			}
@@ -513,8 +514,11 @@ ClassHandle ClassImage::load(bytecode::Module &&p_module, const String &p_path, 
 	}
 	for (uint32_t i : order) {
 		const int function = file->classes[i].module.constants_function;
+		set_refused_load(String());
 		if (function >= 0 && !compute_constants({ file, i }, function)) {
-			r_error = "A constant could not be computed. Rebuild the project.";
+			// A load stopped for a cycle (spec §7.6) is not the build's fault,
+			// and its program error said why.
+			r_error = refused_load().is_empty() ? "A constant could not be computed. Rebuild the project." : "A constant could not be computed.";
 			return {};
 		}
 	}

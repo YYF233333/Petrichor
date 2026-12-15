@@ -1,6 +1,7 @@
 #include "adapter/pet_compiled.h"
 
 #include "adapter/pet_script.h"
+#include "runtime/load_cycles.h"
 #include "runtime/text.h"
 
 #ifdef TOOLS_ENABLED
@@ -68,7 +69,8 @@ ClassHandle load_compiled(const String &p_compiled_path, const String &p_script_
 		base = load_resource(to_godot(module.base_script));
 		base_image = base.is_valid() ? base->snapshot(ImageUse::Current) : nullptr;
 		if (!base_image) {
-			r_error = "Base script could not be loaded. Rebuild the project.";
+			// A load stopped for a cycle (spec §7.6) is not the build's fault.
+			r_error = "Base script could not be loaded. " + (refused_load().is_empty() ? String("Rebuild the project.") : refused_load());
 			return nullptr;
 		}
 	}
