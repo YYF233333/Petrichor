@@ -92,6 +92,10 @@ Variant construct(const ClassHandle &p_image, const Variant &p_script, const Var
 		r_error.expected = 0;
 		return Variant();
 	}
+	// The call gives the object, not what _init() returns.
+	if (bridge) {
+		bridge->destination = nullptr;
+	}
 	const auto init = [&](const ScriptedObject &p_instance) {
 		bool failed = false;
 		vm::invoke_engine(p_instance.image, p_instance.image->user_init, p_instance.context, p_args, p_argcount, r_error, &failed, nullptr, bridge);

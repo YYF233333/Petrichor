@@ -256,6 +256,24 @@ bool entry_check(const TypeImage &p_type, const godot::Variant &p_value, uint8_t
 // entry_check() into a slot that keeps its value when the check fails, as a
 // member or a static variable does (spec §7.5).
 bool entry_write(const TypeImage &p_type, const godot::Variant &p_value, uint8_t *p_slot, godot::String &r_mismatch);
+// The value of type `p_from` at `p_src` into a slot of `p_to`, as assigning it
+// converts it (spec §3.14): each Option that `p_to` has over `p_from` is a
+// Some, which the value's Variant would lose (§3.4). Otherwise entry_check()
+// of its Variant, as for a Variant going into another type.
+bool assign_value(const TypeImage &p_from, const uint8_t *p_src, const TypeImage &p_to, uint8_t *p_dst, godot::String &r_mismatch);
+// The Options around a type, and whether a Variant is inside them; -1 layers
+// for a value made from no type of this language.
+struct OptionShape {
+	int layers = -1;
+	bool variant_inside = false;
+};
+OptionShape option_shape(const TypeImage &p_type);
+// Whether a value of a type of the shape `p_from` goes into a type of the
+// shape `p_to` as a Some of it.
+bool adds_options(const OptionShape &p_from, const OptionShape &p_to);
+// entry_check() of the Variant of a value whose type had the shape `p_from`,
+// each Option that `p_type` has over it a Some, as assign_value() makes it.
+bool entry_check_as(const TypeImage &p_type, const godot::Variant &p_value, const OptionShape &p_from, uint8_t *p_slot, godot::String &r_mismatch);
 // `T.try_from(v)` into the slot of a Result[T, ConversionError] (spec §5.3):
 // Ok of the value decoded as a struct's field of type T is (§3.6), or Err
 // naming where it does not fit. False after a default's program error, or a
