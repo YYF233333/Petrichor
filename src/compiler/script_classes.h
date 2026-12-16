@@ -164,9 +164,11 @@ class ScriptClasses {
 	// Notes in the innermost check that it read `p_file`.
 	void read_script(const std::string &p_file);
 	// The answer to a question, asked once. What the question reads is its
-	// own, not the check's.
+	// own, not the check's. Asked first by the test of an earlier pass's
+	// answer `p_earlier`, it is that one when they are equal, so that the
+	// reads of both passes share it.
 	template <typename T>
-	std::shared_ptr<const T> asked(const std::string &p_key, const std::function<T(ScriptClasses &)> &p_question);
+	std::shared_ptr<const T> asked(const std::string &p_key, const std::function<T(ScriptClasses &)> &p_question, const std::shared_ptr<const T> &p_earlier = nullptr);
 	// Notes in the innermost check the answer to a question, which it gets
 	// again in a later pass to see whether the answer changed.
 	template <typename T>
