@@ -419,3 +419,13 @@ pub func from_method_value() -> Array[int]:
 	typed.append(g)
 	var d := {1: g}
 	return [a[0].call(1), typed[0].call(2), d[1].call(3)]
+
+
+# Each element of a container where a function type is expected: a Callable
+# that the engine passes is taken, of unknown signature, and checked as it
+# is called (spec §3.11).
+pub func run_each(l: Array[func(RefCounted) -> String]) -> String:
+	var said := ""
+	for f in l:
+		said += f.call(RefCounted.new())
+	return said
