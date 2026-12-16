@@ -394,3 +394,14 @@ pub async func await_sent() -> void:
 
 pub func callable_back(c: Callable) -> Callable:
 	return c
+
+
+# A Callable local holding a lambda is narrowed to its function type (spec
+# §5.4), which the containers it goes into keep (spec §3.13).
+pub func from_callable() -> Array[int]:
+	var g: Callable = func(x: int) -> int: return x * 3
+	var a := [g]
+	var typed: Array[func(int) -> int] = [g]
+	typed.append(g)
+	var d := {1: g}
+	return [a[0].call(1), typed[1].call(2), d[1].call(3), a.size() + typed.size() + d.size()]
