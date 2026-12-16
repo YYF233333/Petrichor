@@ -1834,6 +1834,12 @@ def run_cycles_group(godot):
             "foo7.gd": "class_name Foo7\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: S7A) -> void:\n\tpass\n",
             "base8.pet": 'class_name Base8\nextends RefCounted\n\nstatic var sub := load("res://sub8.pet")\n',
             "sub8.pet": "class_name Sub8\nextends Base8\n",
+            # As the code reads a static variable through the name of a class
+            # that inherits it, which loads that class (spec §4.8).
+            "s11a.pet": 'class_name S11A\nextends RefCounted\n\nstatic var x: int = S11Sub.y\n\n\nstatic func _static_init() -> void:\n\tprint("s11a: x = ", x)\n',
+            "s11base.pet": "class_name S11Base\nextends RefCounted\n\npub static var y := 4\n",
+            "s11sub.pet": 'class_name S11Sub\nextends S11Base\n\nconst F = preload("res://foo11.gd")\n\n\npub static func size() -> int:\n\treturn F.SIZE\n',
+            "foo11.gd": "class_name Foo11\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: S11A) -> void:\n\tpass\n",
             # The same loads asked for by GDScript, which this language does
             # not stop: the script loads without its constant or its base, and
             # no build is at fault.
@@ -1848,8 +1854,8 @@ def run_cycles_group(godot):
             "e10.pet": 'class_name E10\nextends RefCounted\n\npub const W: Dictionary[B10.P, float] = {B10.P.X: 1.0}\n\n\nstatic func _static_init() -> void:\n\tprint("e10: W = ", W, ", b10.pet cached: ", ResourceLoader.has_cached("res://b10.pet"))\n',
             "b10.pet": 'class_name B10\nextends RefCounted\n\npub enum P { X, Y }\n\nconst E = preload("res://e10.pet")\n\n\nstatic func weight() -> float:\n\treturn E.W[P.X]\n',
         }
-        after = {"s7a.pet": "s7b.pet", "base8.pet": "sub8.pet"}
-        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s9a.pet", "base9.pet", "e10.pet", "b10.pet"):
+        after = {"s7a.pet": "s7b.pet", "base8.pet": "sub8.pet", "s11a.pet": "s11sub.pet"}
+        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s11a.pet", "s9a.pet", "base9.pet", "e10.pet", "b10.pet"):
             name = first.replace(".", "_")
             then = f'\tprint("cycles: {after[first]} loads after it: ", (load("res://{after[first]}") as Script).can_instantiate())\n' if first in after else ""
             files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n{then}\tget_tree().quit()\n'
@@ -1887,6 +1893,7 @@ def run_cycles_group(godot):
         by_loader = [
             ("s7a.pet", f"Loading res://s7b.pet here could load res://s7a.pet again before its load ends: res://s7b.pet {arrow} res://foo7.gd {arrow} res://s7a.pet."),
             ("base8.pet", f"Loading res://sub8.pet here could load res://base8.pet again before its load ends: res://sub8.pet {arrow} res://base8.pet."),
+            ("s11a.pet", f"Loading res://s11sub.pet here could load res://s11a.pet again before its load ends: res://s11sub.pet {arrow} res://foo11.gd {arrow} res://s11a.pet."),
         ]
         for first, error in by_loader:
             code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")

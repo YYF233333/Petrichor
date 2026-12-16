@@ -623,6 +623,18 @@ TEST_CASE("the static initialization's edges include those of the calls known st
 	CHECK(a_errors("static var size: int = _size()\n\n\nstatic func _size() -> int:\n\tvar Foo := 3\n\treturn Foo\n", project).empty());
 }
 
+// Spec §4.8: a static variable read or written through a subclass's name
+// loads the subclass, though the base declares it, so the subclass's static
+// initialization adds its edges (§7.6); through the base's name it does not.
+TEST_CASE("a static variable that a class inherits, used through its name, loads that class and its edges") {
+	FakeProject project = foo_names_back();
+	project.add_script("res://base.pet", "class_name Base\nextends RefCounted\n\npub static var x := 1\n", "Base");
+	project.add_script("res://sub.pet", "class_name Sub\nextends Base\n\nstatic var size: int = Foo.SIZE\n", "Sub");
+	CHECK(contains(a_errors("static var size: int = Sub.x\n", project), std::string("4:24: This evaluates Foo as the class loads, at res://sub.pet:4, ") + FOO_CYCLE));
+	CHECK(contains(a_errors("static func _static_init() -> void:\n\tSub.x = 2\n", project), std::string("5:2: This evaluates Foo as the class loads, at res://sub.pet:4, ") + FOO_CYCLE));
+	CHECK(a_errors("static var size: int = Base.x\n\n\nstatic func _static_init() -> void:\n\tBase.x = 2\n", project).empty());
+}
+
 // Spec §7.6. GDScript compiles each GDScript script that a script it
 // compiles depends on, by a global class name or an autoload's name
 // (modules/gdscript/gdscript_cache.cpp:419-438; 6b1d992), as
