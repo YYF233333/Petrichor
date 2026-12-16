@@ -3,6 +3,10 @@
 #include "doctest.h"
 #include "helpers.h"
 
+#include <functional>
+#include <optional>
+#include <utility>
+
 using namespace petrichor;
 using namespace petrichor::tests;
 
@@ -597,4 +601,42 @@ pub func thrice() -> int:
 )",
 			"B");
 	check_as_alone(project, { "res://a.pet", "res://b.pet", "res://a.pet" });
+}
+
+// A project whose reading of a scene runs code once, as a load of the scene in
+// the engine may compile a script whose instance a resource of it asks for.
+struct LoadingProject : FakeProject {
+	mutable std::function<void()> on_read;
+
+	std::optional<compiler::Scene> scene(const std::string &p_path) const override {
+		if (const std::function<void()> run = std::exchange(on_read, nullptr)) {
+			run();
+		}
+		return FakeProject::scene(p_path);
+	}
+};
+
+// As the check of a @tool class reads the scene that has a resource of it,
+// which asks the class for an instance.
+TEST_CASE("a script compiled while a check reads a scene fails and is not kept; the checks are as alone") {
+	LoadingProject project;
+	project.scenes = { { "res://base.tscn", { { ".", "Node", "res://base.pet" } } } };
+	project.add_script("res://base.pet", "@tool\nextends Node\n\npub func size() -> int:\n\treturn 1\n");
+	project.add_script("res://child.pet", "@tool\nextends \"res://base.pet\"\n\npub func doubled() -> int:\n\treturn size() * 2\n");
+	Checked checked(project);
+	compiler::Analysis &analysis = checked.analysis;
+	Result inner;
+	bool inside = false;
+	project.on_read = [&] {
+		inside = analysis.in_check();
+		inner = analysis.compile("res://base.pet", *project.script_source("res://base.pet"));
+	};
+	const std::vector<Result> outer = compile_all(checked, { "res://base.pet", "res://child.pet" });
+	REQUIRE(inside);
+	CHECK_MESSAGE(outer[0]->ok(), described(*outer[0]));
+	CHECK_MESSAGE(outer[1]->ok(), described(*outer[1]));
+	REQUIRE(inner.get() != nullptr);
+	CHECK_FALSE(inner->ok());
+	const Result again = analysis.compile("res://base.pet", *project.script_source("res://base.pet"));
+	CHECK((again == outer[0]));
 }
