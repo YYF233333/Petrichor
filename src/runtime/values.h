@@ -243,10 +243,11 @@ godot::Variant to_variant(const TypeImage &p_type, const uint8_t *p_slot);
 // Stores the value when it fits the type, and with `p_check` the type's
 // entry check too, which looks at the elements of a container whose type the
 // engine does not keep: boxes, or containers typed one level deep (spec §3.8).
-// A box of exactly the type is opened. A struct is decoded from a Dictionary
-// whose fields are there or have defaults, as `T.try_from` decodes the field
-// (spec §3.6, §5.3), containers in it into new ones when they are not of the
-// field's type.
+// A box of exactly the type is opened, and for T? one that T takes; any other
+// box fits only Variant and Callable, as the Callable the engine has. A struct
+// is decoded from a Dictionary whose fields are there or have defaults, as
+// `T.try_from` decodes the field (spec §3.6, §5.3), containers in it into new
+// ones when they are not of the field's type.
 bool from_variant(const TypeImage &p_type, const godot::Variant &p_value, uint8_t *p_slot, bool p_check);
 // from_variant() with the entry check, for a value whose mismatch is a
 // program error (spec §8.1): false with why in `r_mismatch`. That stays empty

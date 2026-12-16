@@ -75,6 +75,7 @@ func _ready() -> void:
 	_static_methods()
 	_iteration()
 	_lambdas()
+	_boxes()
 	_inner_classes()
 	_static_variables()
 	_variants()
@@ -1121,6 +1122,41 @@ func _lambdas() -> void:
 	var static_script: Script = load("res://language/static_check.pet")
 	for i in 3:
 		_check(static_script.get("NODES") == load("res://language/nodes.tscn"), "a pub preloaded constant read by name is the loaded resource, each time")
+
+
+# A box, in which a container keeps a value of this language's own type, is a
+# Callable to GDScript. Only one of a function type holds a function value
+# (spec §3.14, §10.1).
+func _boxes() -> void:
+	var boxes := LambdaCheck.new()
+	var function: Callable = boxes.function_boxes()[0]
+	var maybe_resource: Callable = boxes.option_boxes()[0]
+	var nested: Callable = boxes.nested_boxes()[0]
+	var payload: Callable = boxes.payload_boxes()[0]
+	_check(boxes.run_maybe(function) == "RefCounted", OWN + "a box of a function value is the function where an Option of another function type is expected, called as one of unknown signature (spec §3.11)")
+	var results := [boxes.run_maybe(maybe_resource), boxes.run_maybe(nested), boxes.run_given(payload), boxes.run_handler({"run": maybe_resource}), boxes.run_made(func(): return payload)]
+	boxes.set("handler", nested)
+	results.append(boxes.run_handler_member())
+	boxes.maybe_runs_out().append(maybe_resource)
+	results.append(boxes.run_first())
+	boxes.listen()
+	boxes.handed.emit(payload)
+	boxes.await_sent()
+	boxes.sent.emit(nested)
+	_check(results == ["", "", "", "", "", "default", ""] and boxes.heard == 0, OWN + "a box of another type is no function value, though it holds one: %s %d" % [results, boxes.heard])
+	_check_errors([
+		"lambda_check.pet:351: Argument \"f\" of run_maybe(): expected (func(RefCounted) -> String)?, found (func(Resource) -> String)?.",
+		"lambda_check.pet:351: Argument \"f\" of run_maybe(): expected (func(RefCounted) -> String)?, found (func(RefCounted) -> String)??.",
+		"lambda_check.pet:347: Argument \"f\" of run_given(): expected func(RefCounted) -> String, found LambdaCheck.Payload.",
+		"lambda_check.pet:355: Argument \"h\" of run_handler(): LambdaCheck.Handler.run: expected func(RefCounted) -> String, found (func(Resource) -> String)?.",
+		"lambda_check.pet:360: A function value returned an unexpected Callable.",
+		"lambda_check.pet:363: \"handler\" was not written: expected func(RefCounted) -> String, found (func(RefCounted) -> String)??.",
+		"lambda_check.pet:378: Expected (func(RefCounted) -> String)?, found (func(Resource) -> String)?.",
+		"lambda_check.pet:387: Argument \"f\" of <lambda>(): expected func(RefCounted) -> String, found LambdaCheck.Payload.",
+		"lambda_check.pet:391: Await result: expected func(RefCounted) -> String, found (func(RefCounted) -> String)??",
+	], OWN + "it fails the entry check where a function type is expected, also in an Option, a struct's field, a member, a signal's argument, an await's result and a function value's result, and where it is read out of a container (spec §10.1)")
+	_check(boxes.callable_back(payload) == payload, OWN + "a Callable parameter takes a box as the Callable the engine has (spec §3.11)")
+	boxes.free()
 
 
 # Inner classes (spec §4.1).
