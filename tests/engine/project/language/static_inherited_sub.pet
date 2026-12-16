@@ -1,0 +1,8 @@
+class_name StaticInheritedSub
+extends StaticInheritedBase
+
+# Loaded only through its name in static_inherited_user.pet (spec §4.8).
+
+
+static func _static_init() -> void:
+	shared = 5
