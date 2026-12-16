@@ -87,6 +87,8 @@ func fire():
 
 导出的场景写成 `PackedScene[T]`，`instantiate()` 得到 `T`。场景里为导出属性存的值也会检查：这个脚本只有在场景给 `bullet_scene` 赋了值时才能通过编译。
 
+在 `$Path` 取到的节点上再调用 `get_node("…")`，两段路径接起来定型：`$Head.get_node("Camera")` 和 `$Head/Camera` 一样是 `Camera3D`。变量的类型是挂在场景上的脚本类时，`get_node("…")` 按这个类所在的场景定型。例如参数 `enemy: Enemy` 上的 `enemy.get_node("Sprite")`，类型是 Enemy 的场景里这个节点的类。这些场景给出的类不一致，或都没有这个节点时，类型仍是 `Node`。
+
 `X` 是 autoload 时，`$"/root/X"` 和 `get_node("/root/X")` 的类型是这个 autoload 的类。编辑器会提示改写成全局名 `X`：autoload 被改名或替换后，路径会找到别的节点，`X` 仍是原来那个。
 
 ## struct

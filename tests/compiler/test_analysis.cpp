@@ -179,6 +179,40 @@ TEST_CASE("a script is checked again only when the nodes of a scene that uses it
 	}
 }
 
+TEST_CASE("a script is checked again when the nodes change of a scene with a class it finds a node of") {
+	FakeProject project;
+	compiler::Scene grunt;
+	grunt.path = "res://grunt.tscn";
+	grunt.nodes = { { ".", "Node2D", "res://enemy.pet" }, { "Sprite", "Label", "" } };
+	project.scenes = { grunt };
+	project.add_script("res://enemy.pet", "class_name Enemy\nextends Node2D\n\npub var hits := 0\n", "Enemy");
+	project.add_script("res://hit.pet", "extends Node\n\nfunc hit(enemy: Enemy):\n\tenemy.get_node(\"Sprite\").text = \"hit\"\n");
+	Checked checked(project);
+	compiler::Analysis &analysis = checked.analysis;
+	const Result before = compile_all(checked, { "res://hit.pet" })[0];
+	REQUIRE_MESSAGE(before->ok(), described(*before));
+	const int checks = analysis.checks_run();
+
+	SUBCASE("what the scene stores") {
+		compiler::SceneValue value;
+		value.type = "int";
+		value.integer = 3;
+		project.scenes[0].nodes[0].properties = { { "hits", value } };
+		CHECK((compile_all(checked, { "res://hit.pet" })[0] == before));
+		CHECK(analysis.checks_run() == checks);
+	}
+	SUBCASE("its nodes") {
+		project.scenes[0].nodes[1].type = "Node2D";
+		const Result after = compile_all(checked, { "res://hit.pet" })[0];
+		CHECK_FALSE(after->ok());
+	}
+	SUBCASE("another scene that the class is on") {
+		project.scenes.push_back({ "res://boss.tscn", { { ".", "Node2D", "res://enemy.pet" }, { "Sprite", "TextureRect", "" } } });
+		const Result after = compile_all(checked, { "res://hit.pet" })[0];
+		CHECK_FALSE(after->ok());
+	}
+}
+
 TEST_CASE("a scene is checked again only when it, a script on it or its use as a root change") {
 	FakeProject project;
 	compiler::Scene scene;

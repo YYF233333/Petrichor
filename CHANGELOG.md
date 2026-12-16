@@ -15,6 +15,8 @@ Writing entries:
 
 ### Breaking changes
 
+- Language: `get_node("…")` and `get_node_or_null("…")` with a literal path on `$X`, `%X` or such a call, as in `$Head.get_node("Camera")`, are typed as the joined path `$Head/Camera` is, with its compile errors where a scene that uses the script lacks the node or the scenes give it different classes, where they gave `Node` ([0435035d](https://github.com/YYF233333/Petrichor/commit/0435035d)).
+- Language: `get_node("…")` and `get_node_or_null("…")` with a literal path on an object whose static type is a class of a script, as in `enemy.get_node("Sprite")`, take the class that the scenes with that class give the node and are checked against it when the program runs, where they gave `Node`; a scene that lacks the node, or scenes that disagree, leave `Node` without an error ([0435035d](https://github.com/YYF233333/Petrichor/commit/0435035d)).
 - Editor: A class's static initialization runs when the class is first used, also by `new()`, a static function's call, a static variable it inherits read through its name, or the engine making its instance for a node, with its base's file first and its inner classes after it as in the game, where only a read or write of its own static variable ran it ([39f3782e](https://github.com/YYF233333/Petrichor/commit/39f3782e)).
 - Platforms: Godot 4.5 or newer is required; Godot 4.4 is no longer supported ([faedd9a1](https://github.com/YYF233333/Petrichor/commit/faedd9a1)).
 - Editor: `new()` and static functions of a class of this language run in the editor, also from GDScript tool code, as in GDScript, where `new()` made a placeholder and static variables read their defaults ([9fb6d12a](https://github.com/YYF233333/Petrichor/commit/9fb6d12a)).

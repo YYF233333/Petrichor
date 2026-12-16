@@ -835,14 +835,15 @@ class Checker : public ClassRelation, private CheckContext {
 	const std::vector<ViewNode> &view_of(const Scene &p_scene, int p_depth = 0);
 	const ViewNode *view_node(const Scene &p_scene, const std::function<bool(const ViewNode &)> &p_is);
 	NodeWalk walk_node_path(const Scene &p_scene, const std::string &p_from, const std::string &p_path);
-	void walk_from(const Expr &p_at, const Scene &p_scene, const std::string &p_from, const std::string &p_marked, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found, int p_depth = 0);
+	void walk_from(const std::string &p_path, const TokenRange &p_at, const Scene &p_scene, const std::string &p_from, const std::string &p_marked, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found, int p_depth = 0);
 	std::optional<Type> through_autoload(Expr &r_expr, const std::string &p_path, const std::string &p_written, bool p_fixed);
 	std::string autoload_way(const std::string &p_path) const;
 	Type check_get_node(Expr &r_expr);
-	bool walk_placements(const std::vector<Scene> &p_scenes, const Expr &p_path_expr, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found);
+	bool walk_placements(const std::vector<Scene> &p_scenes, const std::string &p_class, const std::string &p_path, const TokenRange &p_at, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found);
 	void check_node_paths();
-	Type scene_node_at(const Expr &p_path_expr, const std::string &p_shown, bool p_optional);
+	Type scene_node_at(const Expr &p_written, const std::string &p_path, const std::string &p_shown, bool p_optional);
 	std::optional<Type> literal_node_type(const Expr &p_call, const EngineMethod &p_method);
+	std::optional<Type> class_node_type(const Expr &p_written, const std::string &p_class, bool p_optional);
 	void refer_node_path(const Expr &p_get_node, const NodeWalk &p_walk);
 	void record_walk(const Expr &p_get_node, const NodeWalk &p_walk);
 	Type scene_node_type(const TokenRange &p_at, const SceneNode &p_node, const std::string &p_what);
