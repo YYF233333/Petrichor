@@ -15,6 +15,7 @@ Writing entries:
 
 ### Breaking changes
 
+- Language: A value that `bind()` keeps is a compile error where, for some count of the caller's arguments, it lands on a `T??` or `Variant?` parameter, which received `None` instead of `Some(None)` ([bb217dcf](https://github.com/YYF233333/Petrichor/commit/bb217dcf)).
 - Runtime: `Sub.x`, a static variable that `Sub` inherits from `Base`, loads `Sub` in the game too, running its static initialization first, as `Sub.f()` does, and is a program error when `Sub` cannot load, where it silently read `Base`'s variable ([6e4d4a3e](https://github.com/YYF233333/Petrichor/commit/6e4d4a3e)).
 - Language: Code nested more than 256 levels (spec §2.7), where chains of operators, postfixes, `elif`s and conditionals count as nesting, is a compile error, where code nested deeply enough crashed the editor ([ec01dfe7](https://github.com/YYF233333/Petrichor/commit/ec01dfe7)).
 - Language: A class of another language whose global name a static variable's initializer or `_static_init()` evaluates as the class loads, also through static functions it calls, is an edge of a load cycle, so such a cycle through GDScript is a compile error, where loading the class first crashed the game ([1a3a100e](https://github.com/YYF233333/Petrichor/commit/1a3a100e)).
