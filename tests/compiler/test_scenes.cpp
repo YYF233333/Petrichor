@@ -906,6 +906,8 @@ TEST_CASE("a literal path from the root to an autoload has the autoload's class,
 	CHECK(hud_errors("$\"/root/Music\".play()\n\tget_node(\"/root/Music\").play()\n\tNode.new().get_node(\"/root/Music\").play()", project).empty());
 	CHECK(contains(hud_errors("var n: Label = $\"/root/Music\"", project), "Cannot assign a value of type music.pet as Label"));
 	CHECK(contains(hud_errors("var n: Label = get_node_or_null(\"/root/Music\")", project), "Cannot assign a value of type music.pet? as Label"));
+	// A discarded result, also of a path from this node, is not checked.
+	CHECK(hud_errors("get_node_or_null(\"/root/Music\")\n\tget_node_or_null(\"Health\")", project).empty());
 	// A path into it is a Node.
 	CHECK(contains(hud_errors("var n: Label = $/root/Music/Player", project), "Cannot assign a value of type Node as Label"));
 	CHECK(hints(in_f("$\"/root/Music\".play()")) == "5:2: autoload_by_path: $\"/root/Music\" finds the autoload Music by the place it has in the tree, which a rename or a replacement of the autoload changes; write Music.\n");
