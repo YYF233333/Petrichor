@@ -649,6 +649,13 @@ TEST_CASE("the engine's loads that reach a script of this language are listed fo
 	project.sources["res://mid.gd"] = "class_name Mid\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A) -> void:\n\tpass\n";
 	project.sources["res://alone.gd"] = "extends Node\n";
 	project.sources["res://test.pet"] = "class_name A\nextends RefCounted\n";
+	// Of this language, what the loader loads before the class's code runs:
+	// the base, and the preloads that constants hold. A static variable's
+	// preload is code, which checks itself where it runs.
+	project.global_classes["Sub"] = "res://sub.pet";
+	project.sources["res://sub.pet"] = "class_name Sub\nextends A\n";
+	project.sources["res://held.pet"] = "extends RefCounted\n\nconst F = preload(\"res://foo.gd\")\n\n\nstatic func size() -> int:\n\treturn F.SIZE\n";
+	project.sources["res://later.pet"] = "extends RefCounted\n\nstatic var f := preload(\"res://foo.gd\")\n";
 	compiler::Scene level;
 	level.path = "res://level.tscn";
 	level.nodes = { { ".", "Node", "res://foo.gd" } };
@@ -664,8 +671,10 @@ TEST_CASE("the engine's loads that reach a script of this language are listed fo
 	compiler::ScriptClasses classes(fake_engine(), &project);
 	const std::map<std::string, std::vector<std::string>> expected = {
 		{ "res://foo.gd", { "res://mid.gd" } },
+		{ "res://held.pet", { "res://foo.gd" } },
 		{ "res://level.tscn", { "res://foo.gd" } },
 		{ "res://mid.gd", { "res://test.pet" } },
+		{ "res://sub.pet", { "res://test.pet" } },
 		{ "res://thing.tres", { "res://foo.gd" } },
 	};
 	CHECK(classes.engine_loads() == expected);

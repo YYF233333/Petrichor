@@ -1732,17 +1732,30 @@ def run_cycles_group(godot):
             "s2c.pet": 'class_name S2C\nextends RefCounted\n\nstatic var hud := load("res://hud2c.gd")\n\n\nstatic func _static_init() -> void:\n\tprint("s2c: static init went on, hud = ", hud.resource_path)\n',
             "hud2c.gd": "extends Node\n\nconst SIZE := 4\n\n\nfunc hide_player() -> void:\n\t$Player2c.visible = false\n",
             "player2c.gd": "class_name Player2c\nextends Node2D\n\n\nfunc take(c: S2C) -> void:\n\tpass\n",
-            # A constant that cannot be computed because its load was stopped,
-            # and a base still loading: no build is at fault.
+            # Loads of a script of this language whose loader would load one
+            # still loading: through a constant's preload, and as the base.
+            # They are stopped where the code asks, and the script is not
+            # loaded, so it loads once that load has ended.
             "s7a.pet": 'class_name S7A\nextends RefCounted\n\nstatic var x: int = S7B.y\n\n\nstatic func _static_init() -> void:\n\tprint("s7a: x = ", x)\n',
             "s7b.pet": 'class_name S7B\nextends RefCounted\n\nconst F = preload("res://foo7.gd")\n\npub static var y: int = F.SIZE\n',
             "foo7.gd": "class_name Foo7\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: S7A) -> void:\n\tpass\n",
             "base8.pet": 'class_name Base8\nextends RefCounted\n\nstatic var sub := load("res://sub8.pet")\n',
             "sub8.pet": "class_name Sub8\nextends Base8\n",
+            # The same loads asked for by GDScript, which this language does
+            # not stop: the script loads without its constant or its base, and
+            # no build is at fault.
+            "s9a.pet": 'class_name S9A\nextends RefCounted\n\nstatic var b := Loader9.load_b()\n',
+            "s9b.pet": 'class_name S9B\nextends RefCounted\n\nconst F = preload("res://foo9.gd")\n\npub static var y: int = F.SIZE\n',
+            "foo9.gd": "class_name Foo9\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: S9A) -> void:\n\tpass\n",
+            "base9.pet": 'class_name Base9\nextends RefCounted\n\nstatic var sub := Loader9.load_sub()\n',
+            "sub9.pet": "class_name Sub9\nextends Base9\n",
+            "loader9.gd": 'class_name Loader9\nextends RefCounted\n\n\nstatic func load_b() -> Script:\n\treturn load("res://s9b.pet")\n\n\nstatic func load_sub() -> Script:\n\treturn load("res://sub9.pet")\n',
         }
-        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet"):
+        after = {"s7a.pet": "s7b.pet", "base8.pet": "sub8.pet"}
+        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s9a.pet", "base9.pet"):
             name = first.replace(".", "_")
-            files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n\tget_tree().quit()\n'
+            then = f'\tprint("cycles: {after[first]} loads after it: ", (load("res://{after[first]}") as Script).can_instantiate())\n' if first in after else ""
+            files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n{then}\tget_tree().quit()\n'
             files[f"{name}.tscn"] = f'[gd_scene format=3]\n\n[ext_resource type="Script" path="res://{name}.gd" id="1"]\n\n[node name="First" type="Node"]\nscript = ExtResource("1")\n'
         for path, text in files.items():
             (project / path).write_text(text, encoding="utf-8")
@@ -1771,10 +1784,16 @@ def run_cycles_group(godot):
         for first, lines in no_cycles:
             code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
             expect_run(f"cycles: a class named in a node path closes no cycle: {first} loads", code, output, lines + [f"cycles: {first} loaded: true"])
-        stopped = f"Loading res://foo7.gd here could load res://s7a.pet again before its load ends: res://foo7.gd {arrow} res://s7a.pet."
+        by_loader = [
+            ("s7a.pet", f"Loading res://s7b.pet here could load res://s7a.pet again before its load ends: res://s7b.pet {arrow} res://foo7.gd {arrow} res://s7a.pet."),
+            ("base8.pet", f"Loading res://sub8.pet here could load res://base8.pet again before its load ends: res://sub8.pet {arrow} res://base8.pet."),
+        ]
+        for first, error in by_loader:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: a load whose loader could load {first} again is stopped where it is asked for, and the file loads later: {first}", code, output, [f"cycles: {first} loaded: true", f"cycles: {after[first]} loads after it: true"], [error])
         unbuilt = [
-            ("s7a.pet", [stopped, "res://s7b.pet A constant could not be computed.", stopped]),
-            ("base8.pet", ["res://sub8.pet Base script could not be loaded. res://base8.pet is still loading on this thread, so it cannot be loaded here."]),
+            ("s9a.pet", [f"Loading res://foo9.gd here could load res://s9a.pet again before its load ends: res://foo9.gd {arrow} res://s9a.pet.", "res://s9b.pet A constant could not be computed."]),
+            ("base9.pet", ["res://sub9.pet Base script could not be loaded. res://base9.pet is still loading on this thread, so it cannot be loaded here."]),
         ]
         for first, errors in unbuilt:
             code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
