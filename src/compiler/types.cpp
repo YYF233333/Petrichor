@@ -114,6 +114,9 @@ std::string Type::error_text() const {
 // file's name, which unlike a class_name has a dot, before as many names as
 // the path has inside the file.
 std::string Type::error_name() const {
+	if (kind == TypeKind::Object && !names.empty()) {
+		return names[0];
+	}
 	if (script.empty()) {
 		return name;
 	}

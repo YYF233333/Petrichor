@@ -98,6 +98,32 @@ TEST_CASE("errors name a script's types by the class_name of its file, or else b
 	has(in("", "var t: Camera.Shot.Nope"), "res://units/camera.pet.Shot declares no class, interface, struct or enum \"Nope\".");
 }
 
+// Spec §8.4: the path of a file without class_name is written once, and the
+// class of an autoload's GDScript as its script is named, as at run time.
+TEST_CASE("an error writes the path of a file without class_name once, and an autoload's class as its script") {
+	FakeProject project;
+	project.add_script("res://combat/hits.pet", "class_name Combat\nextends Node\n\npub interface Damageable:\n\tfunc hurt(amount: int) -> void\n", "Combat");
+	project.add_script("res://units/broken.pet", "extends Node\n\npub var bad: Missing\n");
+	project.add_script("res://units/halfway.pet", "extends Node3D implements Combat.Damageable\n");
+	for (const auto &[name, path] : { std::pair("Values", "res://values.gd"), std::pair("Kept", "res://kept.gd") }) {
+		petrichor::compiler::ForeignClass script;
+		script.native = "Node";
+		project.foreign[path] = script;
+		project.autoloads[name] = path;
+	}
+	project.global_classes["Keeper"] = "res://kept.gd";
+	const auto in = [&](const std::string &p_body) {
+		return messages(compile_in("extends Node\n\nconst Broken = preload(\"res://units/broken.pet\")\nconst Halfway = preload(\"res://units/halfway.pet\")\n\nfunc f() -> void:\n\t" + p_body + "\n", project));
+	};
+	const auto has = [](const std::string &p_messages, const std::string &p_message) {
+		CHECK_MESSAGE(contains(p_messages, p_message), p_messages);
+	};
+	has(in("print(Broken.new().bad)"), "res://units/broken.pet.bad has errors (line 3).");
+	has(in("var d: Combat.Damageable? = Halfway.new()"), "res://units/halfway.pet implements Combat.Damageable with errors (line 1).");
+	has(in("Values.nope()"), "res://values.gd has no method \"nope()\".");
+	has(in("Kept.nope()"), "Keeper has no method \"nope()\".");
+}
+
 // Spec §2.2: a string that lacks its closing quote goes on through the code
 // after it, up to the next quote, as in GDScript.
 TEST_CASE("a syntax error right after a string that spans lines names the line the string starts on") {

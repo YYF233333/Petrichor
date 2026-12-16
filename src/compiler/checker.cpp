@@ -729,7 +729,7 @@ std::optional<std::string> Checker::broken(const void *p_decl, const std::string
 	if (!found) {
 		return std::nullopt;
 	}
-	return p_what + " has errors (" + found->first + ", line " + std::to_string(found->second) + ").";
+	return p_what + " has errors " + errors_at(p_what, *found) + ".";
 }
 
 // The message for a name that the class at `p_script` lacks, which a
@@ -979,7 +979,11 @@ std::optional<Type> Checker::autoload_class(const std::string &p_name, const Tok
 			return scene_node_type(p_at, *root, "The root of the autoload " + p_name);
 		}
 	} else if (const ForeignClass *foreign = foreign_class(path); foreign && !foreign->native.empty()) {
-		return Type::script_class(p_name, path, foreign->native);
+		// Named as code writes it, by the autoload, and in errors as its
+		// script is named at run time.
+		Type type = Type::script_class(p_name, path, foreign->native);
+		type.names = { bytecode::error_name(foreign->name, path) };
+		return type;
 	} else if (loading()) {
 		// Without loading it, which only the declarations do not, a script without a global name is not known.
 		return Type::of(TypeKind::Error);

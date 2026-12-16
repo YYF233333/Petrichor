@@ -44,6 +44,13 @@ inline std::unique_ptr<Expr> synthetic(ExprKind p_kind, const std::string &p_tex
 
 struct HintAnnotation;
 
+// Where `p_named`, as errors name it (spec §8.4), has errors: "(line 3)" when
+// the name begins with the file's path, else "(res://combat.pet, line 3)".
+inline std::string errors_at(const std::string &p_named, const std::pair<std::string, int> &p_at) {
+	const bool named_by_path = p_named.rfind(p_at.first, 0) == 0 && (p_named.size() == p_at.first.size() || p_named[p_at.first.size()] == '.');
+	return "(" + (named_by_path ? std::string() : p_at.first + ", ") + "line " + std::to_string(p_at.second) + ")";
+}
+
 inline bool at_cursor(const std::string &p_name) {
 	return p_name.find(CURSOR) != std::string::npos;
 }

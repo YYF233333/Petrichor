@@ -62,7 +62,9 @@ struct Type {
 	uint32_t optional_params = 0; // Function: how many of the last parameters a call may leave out (spec §3.11).
 	std::shared_ptr<const EnumValues> values; // Enum and PayloadEnum; the name and the script say which enum it is.
 	// Signal: the names of its parameters, which equality ignores; the struct
-	// of its arguments: the names of its fields.
+	// of its arguments: the names of its fields; an object of a script that
+	// `name` calls otherwise, as an autoload names a class of another
+	// language: the name errors give it (spec §8.4).
 	std::vector<std::string> names;
 #ifdef DEBUG_ENABLED
 	struct Lifetime {

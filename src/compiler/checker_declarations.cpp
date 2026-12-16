@@ -1774,7 +1774,7 @@ void Checker::expect_implemented(const Expr &p_value, const Type &p_from, const 
 		if (type == interface && !in_this_file(at.first)) {
 			Type from = p_from;
 			from.nullable = false;
-			error(p_value.range, from.error_text() + " implements " + interface.error_text() + " with errors (" + at.first + ", line " + std::to_string(at.second) + ").");
+			error(p_value.range, from.error_text() + " implements " + interface.error_text() + " with errors " + errors_at(from.error_text(), at) + ".");
 		}
 	}
 }
