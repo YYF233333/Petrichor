@@ -56,6 +56,8 @@ class Analysis {
 	// The scripts of this language whose classes the check of the scene at
 	// `p_path` looks at; `r_reads` gets what finding them read.
 	std::set<std::string> scene_scripts(const std::string &p_path, Reads &r_reads);
+	// The failed result of a check asked for while another runs.
+	std::shared_ptr<const CompileResult> nested(const std::string &p_path);
 
 public:
 	Analysis(const EngineApi &p_engine, Workspace &r_workspace) :
@@ -127,6 +129,10 @@ public:
 	// Forgets the results for `p_path`, as for a script with no file whose
 	// unsaved text is gone.
 	void forget(const std::string &p_path);
+	// Whether a check runs on this thread, which may load resources to read
+	// the project. A compile or a check of a scene asked for meanwhile fails:
+	// the compile frames of a pass do not nest.
+	bool in_check();
 	// How many scripts have been checked, for tests.
 	int checks_run() const { return checks; }
 };

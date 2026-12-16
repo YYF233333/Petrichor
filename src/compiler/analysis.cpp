@@ -47,6 +47,27 @@ Analysis::View::~View() {
 	analysis.viewed_on_disk = false;
 }
 
+// A check asked for while another runs, as by code that a load of a scene
+// runs, would take over the other's compile frame, of which ScriptClasses
+// keeps one: the other would lose what it read, and its class would stay
+// listed in progress, pointing into a syntax tree freed when it ends. It
+// fails instead, and its result is not kept.
+std::shared_ptr<const CompileResult> Analysis::nested(const std::string &p_path) {
+	std::fprintf(stderr, "petrichor: did not check %s, asked for while another check read the project (a defect).\n", p_path.c_str());
+	CompileResult result;
+	result.errors.emplace_back().message = "Petrichor did not check this file: it was asked to while another check was reading the project, which is a defect in Petrichor.";
+	return std::make_shared<const CompileResult>(std::move(result));
+}
+
+bool Analysis::in_check() {
+	if (!mutex.try_lock()) {
+		return false; // Another thread's pass, which a compile waits for.
+	}
+	const bool inside = passes > 0 && classes->compiling();
+	mutex.unlock();
+	return inside;
+}
+
 bool Analysis::unchanged(const Reads &p_reads) {
 	for (const auto &[file, hash] : p_reads.scripts) {
 		if (classes->script_hash(file) != hash) {
@@ -89,6 +110,9 @@ std::shared_ptr<const CompileResult> Analysis::compile(const std::string &p_path
 	if (found != kept.end() && found->second.source_hash == source_hash && current(found->second)) {
 		return found->second.result;
 	}
+	if (classes->compiling()) {
+		return nested(p_path);
+	}
 	checks++;
 	CompileOptions options;
 	options.path = p_path;
@@ -122,6 +146,10 @@ std::vector<std::shared_ptr<const CompileResult>> Analysis::check_scenes(const s
 		const auto found = compiled[on_disk].find(p_paths[i]);
 		if (found != compiled[on_disk].end() && current(found->second)) {
 			results[i] = found->second.result;
+			continue;
+		}
+		if (classes->compiling()) {
+			results[i] = nested(p_paths[i]);
 			continue;
 		}
 		// What it kept goes before the checks made again.
