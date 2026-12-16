@@ -419,6 +419,53 @@ TEST_CASE("GDScript classes and autoloads as reflection shows them (spec §11.1)
 	CHECK(contains(in("ValueManager.spawn(\"no\")"), "String"));
 }
 
+// GDScript can leave a script whose compile failed half prepared: compiling a
+// script that extends it filled its engine class, variables, constants and
+// signals, and none of its functions (modules/gdscript/gdscript_compiler.cpp:
+// 2723-2758, 2801-2826, 2843-3011; 6b1d992). A compiled script lists each
+// function declared at its top level (2539-2541, 3017-3025).
+TEST_CASE("a GDScript class whose functions the engine does not list cannot be read") {
+	FakeProject p = project();
+	compiler::ForeignClass half;
+	half.native = "Resource";
+	half.properties = { { "event_id", Type::of(TypeKind::String), true, "res://event.gd" } };
+	half.constants = { { "LIMIT", Type::of(TypeKind::Int), false, "res://event.gd" } };
+	p.foreign["res://event.gd"] = half;
+	p.global_classes["Event"] = "res://event.gd";
+	p.sources["res://event.gd"] = "class_name Event\nextends Resource\n\nconst LIMIT := 3\n\n@export var event_id: String\n\n\n"
+								  "@warning_ignore(\"unused_parameter\") static func find(id: String) -> Event:\n\treturn null\n";
+	// One that extends it, compiled with it so, lists its own functions only.
+	compiler::ForeignClass hub;
+	hub.native = "Resource";
+	hub.base = "res://event.gd";
+	hub.properties = half.properties;
+	compiler::EngineMethod open;
+	open.name = "open";
+	open.owner = "res://event_hub.gd";
+	open.return_type = Type::of(TypeKind::Void);
+	hub.methods = { open };
+	hub.constants = half.constants;
+	p.foreign["res://event_hub.gd"] = hub;
+	p.global_classes["EventHub"] = "res://event_hub.gd";
+	p.sources["res://event_hub.gd"] = "class_name EventHub\nextends Event\n\n\nfunc open() -> void:\n\tpass\n";
+	// A valid one that declares no function at its top level: lambdas and an
+	// inner class's functions are not its own.
+	compiler::ForeignClass plain;
+	plain.native = "Resource";
+	plain.properties = { { "amount", Type::of(TypeKind::Int), true, "res://plain.gd" } };
+	p.foreign["res://plain.gd"] = plain;
+	p.global_classes["Plain"] = "res://plain.gd";
+	p.sources["res://plain.gd"] = "class_name Plain\nextends Resource\n\nvar amount: int\nvar make := func() -> int: return 1\nvar later := func():\n\tpass\n\n\n"
+								  "class Inner:\n\tfunc f() -> void:\n\t\tpass\n";
+
+	const auto in = [&](const std::string &p_parameter, const std::string &p_body) {
+		return messages(compile_in("extends Node\n\nfunc f(" + p_parameter + ") -> void:\n\t" + p_body + "\n", p));
+	};
+	CHECK(contains(in("e: Event", "print(e.event_id)"), "Event (res://event.gd) cannot be read."));
+	CHECK(contains(in("h: EventHub", "h.open()"), "EventHub (res://event_hub.gd) cannot be read."));
+	CHECK(in("p: Plain", "p.amount += 1").empty());
+}
+
 TEST_CASE("a constant of a preloaded script names its class (spec §2.1)") {
 	const auto in = [](const std::string &p_body, const std::string &p_members = "") {
 		return messages(compile_in("extends Node\n\nconst Unit = preload(\"res://units/unit.gd\")\nconst Grid = preload(\"tools/grid.pet\")\n" + p_members + "\nfunc f(n: Node) -> void:\n\t" + p_body + "\n", project()));
