@@ -728,6 +728,11 @@ static bool is_payload_enum(const TypeImage &p_type) {
 	return p_type.kind == bytecode::TypeKind::PayloadEnum;
 }
 
+// A function type, named as errors write it; a Callable has no name.
+static bool is_function(const TypeImage &p_type) {
+	return p_type.storage == ValueType::Callable && !p_type.name.is_empty();
+}
+
 // Result[T, E] (spec §3.5) and Settled[T] (§9.2), which no script declares.
 static bool is_result(const TypeImage &p_type) {
 	return is_payload_enum(p_type) && p_type.name == "Result";
@@ -1195,6 +1200,11 @@ bool from_variant(const TypeImage &p_type, const Variant &p_value, uint8_t *p_sl
 		}
 		return decode_fields(p_type, encoded, p_slot, p_check);
 	}
+	// A box that opened() did not open holds a value of another type, which the
+	// engine would take as the Callable a function type keeps (spec §3.14).
+	if (p_type.box && as_box(p_value)) {
+		return false;
+	}
 	if (!from_variant(p_type.storage, p_value, p_slot, p_check ? &p_type.check : nullptr)) {
 		return false;
 	}
@@ -1257,8 +1267,7 @@ String type_description(const TypeImage &p_type, Reader p_reader) {
 	if (is_struct(p_type) || (p_type.kind == bytecode::TypeKind::Enum && p_type.name.contains("::"))) {
 		return class_description(StringName(), String(), p_type.name, p_reader);
 	}
-	// An enum, or a function type as errors write it.
-	if (p_type.kind == bytecode::TypeKind::Enum || (p_type.storage == ValueType::Callable && !p_type.name.is_empty())) {
+	if (p_type.kind == bytecode::TypeKind::Enum || is_function(p_type)) {
 		return p_type.name;
 	}
 	if (p_type.kind == bytecode::TypeKind::Array) {
@@ -1267,7 +1276,12 @@ String type_description(const TypeImage &p_type, Reader p_reader) {
 	if (p_type.kind == bytecode::TypeKind::Dictionary) {
 		return "Dictionary[" + type_description(*p_type.key, p_reader) + ", " + type_description(*p_type.item, p_reader) + "]";
 	}
-	return is_option(p_type) ? type_description(*p_type.element, p_reader) + "?" : type_description(p_type.storage, p_type.check, p_reader);
+	if (is_option(p_type)) {
+		// As the compiler writes it (spec §2.4, §8.4).
+		const String element = type_description(*p_type.element, p_reader);
+		return is_function(*p_type.element) ? vformat("(%s)?", element) : element + String("?");
+	}
+	return type_description(p_type.storage, p_type.check, p_reader);
 }
 
 // Why the value does not fit the type, after the path to where it lies in a
@@ -1348,7 +1362,7 @@ static String mismatch(const TypeImage &p_type, const Variant &p_value, const St
 			return encoded.has(field->name) ? mismatch(*field->type, encoded[field->name], field_path, true, p_reader) : field_path + " is missing";
 		}
 	}
-	if (is_option(p_type) || is_struct(p_type) || (p_type.storage == ValueType::Callable && !p_type.name.is_empty())) {
+	if (is_option(p_type) || is_struct(p_type) || is_function(p_type)) {
 		return vformat("%sexpected %s, found %s", at, type_description(p_type, p_reader), describe_value(p_value, p_reader));
 	}
 	return at + entry_mismatch(p_type.storage, p_value, p_type.check, p_reader);

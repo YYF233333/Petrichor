@@ -28,6 +28,8 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime: An element that GDScript reads out of a container of this language's own types, such as `Array[(func(Enemy) -> void)?]`, and passes back where a function type is expected, as an argument, a member, a signal argument or an await result, now fails the entry check, where it was taken as a function value whose call reported a freed object ([b4c3d477](https://github.com/YYF233333/Petrichor/commit/b4c3d477)).
+- Runtime: Program errors write an Option of a function type as `(func(A) -> B)?`, as the compiler does, where they wrote `func(A) -> B?`, a function returning `B?` ([b4c3d477](https://github.com/YYF233333/Petrichor/commit/b4c3d477)).
 - Language: `not` and `!` after another operator, as in `a == not b`, and `await` after `**` are read as in GDScript, where they were syntax errors; `not` takes what follows up to `and`, `or` or a conditional, so `a == not b == c` is `a == (not (b == c))`, and `await b ** c` is `(await b) ** c` ([97d52df8](https://github.com/YYF233333/Petrichor/commit/97d52df8)).
 - Language: Unary `+`, as in `f(+1)`, gives its operand for int, float, vectors, Quaternion, Plane and Color, as in GDScript, where it was a syntax error ([f5a9e35c](https://github.com/YYF233333/Petrichor/commit/f5a9e35c)).
 - Migration: Files that write `not` or `!` after another operator, as in `a == not node`, now convert, with the truth test in parentheses, as in `a == (node == None)`, where they stopped at a syntax error ([97d52df8](https://github.com/YYF233333/Petrichor/commit/97d52df8)).
