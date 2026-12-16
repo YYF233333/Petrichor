@@ -511,7 +511,7 @@ def run_stale_bytecode(godot):
     inherit_base.pet and layout_base.pet replaced by other versions while the
     scripts that use them are not built again, is the way to break it."""
     code, output = run(godot, "--path", str(PROJECT), "res://language/stale/stale_test.tscn")
-    expect_run("stale bytecode: as built", code, output, ["stale: 2", "stale member: true static: true in place: 2", "stale inheritance: valid: 1", "stale layout: valid: 1"])
+    expect_run("stale bytecode: as built", code, output, ["stale: 2", "stale member: true static: true in place: 2", "stale part: 2", "stale inheritance: valid: 1", "stale layout: valid: 1"])
     with scratch() as project:
         for name in ("callee", "inherit_base", "layout_base"):
             shutil.copy(project / STALE / f"{name}_changed.pet", project / STALE / f"{name}.pet")
@@ -521,6 +521,8 @@ def run_stale_bytecode(godot):
     expect("stale bytecode: a call to a changed signature is a program error", code == 0 and changed in output and "stale: 0" in output, output)
     retyped = ['"held" is not the member this script was compiled against.', "A static variable of res://language/stale/callee.pet is not the one this script was compiled against.", '"counts" is not the member this script was compiled against.', "caller.pet:19"]
     expect("stale bytecode: a member or static variable whose type changed is a program error, also where it is used in place", all(text in output for text in retyped) and "stale member: false static: false in place: 0" in output, output)
+    gone = "res://language/stale/callee.pet.Part cannot be loaded."
+    expect("stale bytecode: a class that cannot be loaded is named as errors name types (spec §8.4)", gone in output and "stale part: 0" in output, output)
     refused = "inherit_derived.pet Base method declaration changed. Rebuild the project."
     expect("stale bytecode: a class whose base changed is refused", refused in output and "stale inheritance: rejected" in output, output)
     relaid = "layout_derived.pet Inherited member layout changed. Rebuild the project."
@@ -617,6 +619,11 @@ def prepare_project(work):
             sys.exit(f"{libraries} is missing. Build it with: scons api_version={ENGINE}" + (" precision=double custom_api_file=<the engine's extension_api.json>" if DOUBLE else ""))
     PROJECT = work / "project"
     copy_with_libraries(HERE / "project", PROJECT, libraries, shutil.ignore_patterns(".godot"))
+    # The strings of spec §2.2 also with CRLF line breaks, as a checkout with
+    # git's autocrlf has them; the repository keeps LF.
+    for name in ("strings_check.pet", "strings_reference.gd"):
+        source = PROJECT / "language" / name
+        source.with_stem(source.stem + "_crlf").write_bytes(source.read_bytes().replace(b"\n", b"\r\n"))
     # Windows keeps the editor's data with its settings, and so does Linux here
     # (platform/windows/os_windows.cpp:2452-2474, platform/linuxbsd/os_linuxbsd.cpp:890-933,
     # editor/file_system/editor_paths.cpp:183-195; 6b1d992).
@@ -1669,6 +1676,7 @@ def run_pet_group(godot):
                     time.sleep(0.1)
         errors = [line for line in output.splitlines() if "ERROR" in line]
         expect("pet: the service reports no errors", not errors, output)
+    check_tool_resource_read(godot)
     check_migrate(godot)
 
 
@@ -1782,6 +1790,33 @@ def run_cycles_group(godot):
             "a2.pet:4:24: error: Foo2 is evaluated as the class loads " + tail.format("res://foo2.gd -> res://mid.gd -> res://a2.pet"),
         ]
         expect("cycles: a class of another language named in the static initialization is an edge of a cycle", code == 1 and all(line in out.splitlines() for line in expected), out + err)
+
+
+def check_tool_resource_read(godot):
+    """A check reads the scenes as it compiles the first script, here the tool
+    resource's own, and loading the scene that holds the resource makes the
+    engine ask for an instance of it (PetScript::_can_instantiate). Compiling
+    the class in full there lost the outer check's place: PNGTuber-Remix and
+    Miras-Journal, migrated, crashed pet check, and here a script extending
+    the class found it unreadable."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "tool_resource"
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor"), PET):
+            shutil.copy(PROJECT / name, addon / name)
+        (addon / PET).chmod(0o755)
+        (project / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+        (project / "b_tool.pet").write_text("@tool\nextends Resource\n\n@export var size := 1\n", encoding="utf-8")
+        (project / "c_child.pet").write_text('@tool\nextends "res://b_tool.pet"\n\n\nfunc doubled() -> int:\n\treturn size * 2\n', encoding="utf-8")
+        (project / "holder.tscn").write_text(
+            '[gd_scene load_steps=3 format=3]\n\n[ext_resource type="Script" path="res://b_tool.pet" id="1"]\n\n'
+            '[sub_resource type="Resource" id="Resource_a"]\nscript = ExtResource("1")\nsize = 2\n\n'
+            '[node name="Holder" type="Node"]\nmetadata/data = SubResource("Resource_a")\n',
+            encoding="utf-8",
+        )
+        code, out, err = run_pet(project, "check", "--godot", godot)
+        expect("pet: a tool resource that a check loads as it reads a scene leaves the check whole", (code, out.splitlines()) == (0, ["petrichor check: 2 script(s), 1 scene(s), 0 resource file(s), 0 with errors"]), out + err)
 
 
 def check_migrate(godot):
@@ -2964,7 +2999,7 @@ def run_export_groups(godot):
         code, built = run(godot, "-e", "--path", str(unassigned), "--", "--petrichor-build")
         code_export, output = run(godot, "--path", str(unassigned), "--export-pack", HOST_PLATFORM, str(tmp / "unassigned.pck"))
         lacking = 'res://unassigned_export_check.tscn: Child has no value for "target", an export that must be assigned.'
-        abstract = "res://unassigned_export_check.tscn: Unit has abstract_export_check.pet, which is abstract and cannot be set on a node."
+        abstract = "res://unassigned_export_check.tscn: Unit has res://abstract_export_check.pet, which is abstract and cannot be set on a node."
         loot = 'res://loot_export_check.tres: the value stored for "hit" of the resource does not fit its type: '
         expect("export: the headless build fails on a value that a scene lacks", code != 0 and "3 script(s), 1 scene(s), 1 resource file(s), 2 with errors" in built and lacking in built, built)
         expect("export: a value that a scene lacks is an export error", code_export == 0 and lacking in output and "has errors and is left out" not in output, output)

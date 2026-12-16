@@ -869,6 +869,8 @@ class Verifier {
 						((function->code.size() >= at + 8 && Op(o[2]) == Op::CALL_METHOD && o[3] < module.method_calls.size() && module.method_calls[o[3]].method == "_init" && o[5] == o[1]) || fail("NEW_WITHOUT_INIT not followed by its _init()"));
 			case Op::GET_SCRIPT:
 				return !module.classes[o[0]].script.empty() || fail("the script of an engine class");
+			case Op::USE_CLASS:
+				return !module.classes[o[0]].script.empty() || fail("the use of an engine class");
 			case Op::NEW_CONTAINER:
 				return (storage(o[0]) == ValueType::Array || storage(o[0]) == ValueType::Dictionary || fail("a container of a type that is not one")) && slot(o[1], storage(o[0]));
 			case Op::GET_STACK:

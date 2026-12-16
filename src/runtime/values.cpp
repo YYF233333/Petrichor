@@ -6,6 +6,7 @@
 #include "runtime/vm.h"
 
 #include <godot_cpp/classes/object.hpp>
+#include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/godot.hpp>
@@ -221,7 +222,7 @@ public:
 	uint32_t hash() const override { return hash_value; }
 	String get_as_text() const override {
 		const BoxLevel level;
-		return level.too_deep ? String("...") : value_text(type->type(), value());
+		return level.too_deep ? String("...") : value_text(type->type(), value(), Reader::Program);
 	}
 	CompareEqualFunc get_compare_equal_func() const override { return equal; }
 	CompareLessFunc get_compare_less_func() const override { return less; }
@@ -318,16 +319,45 @@ const BoxType *box_type(const std::vector<bytecode::TypeDesc> &p_types, uint32_t
 
 /* Diagnostics */
 
-// A script as messages name it: one of this language as class_label() does,
+// The class_name of the file at the path, without loading it: from the
+// declarations of its script when that is loaded, else from the project's
+// global classes; empty for none.
+std::string file_class(const String &p_file) {
+	const Ref<Script> file = class_script(p_file, false);
+	if (const ClassHandle declared = file.is_valid() ? declared_image(file) : nullptr) {
+		return declared->file->classes[0].module.global_name;
+	}
+	const TypedArray<Dictionary> classes = ProjectSettings::get_singleton()->get_global_class_list();
+	for (int64_t i = 0; i < classes.size(); i++) {
+		const Dictionary entry = classes[i];
+		if (String(entry.get("path", String())) == p_file) {
+			return to_utf8(String(entry.get("class", String())));
+		}
+	}
+	return std::string();
+}
+
+// A class of this language as `p_reader` reads its name: a diagnostic by
+// class_label(), the program by its file's class_name and the names inside the
+// file, or else by its path.
+String class_text(const ClassImage &p_image, Reader p_reader) {
+	if (p_reader == Reader::Diagnostic) {
+		return class_label(p_image);
+	}
+	const std::string &global = p_image.file->classes[0].module.global_name;
+	return global.empty() ? p_image.path : to_godot(bytecode::class_display_name(global, to_utf8(p_image.path)));
+}
+
+// A script as messages name it: one of this language as class_text() does,
 // from its declarations, which know its file's class_name also once the
 // file's script is freed; another by its class_name, or else by its path.
 // Empty for a script without a path, as GDScript's inner classes are.
-String script_name(const Ref<Script> &p_script) {
+String script_name(const Ref<Script> &p_script, Reader p_reader) {
 	if (p_script.is_null()) {
 		return String();
 	}
 	if (const ClassHandle declared = declared_image(p_script)) {
-		return class_label(*declared);
+		return class_text(*declared, p_reader);
 	}
 	const StringName global = p_script->get_global_name();
 	return global.is_empty() ? script_path(p_script) : String(global);
@@ -336,18 +366,21 @@ String script_name(const Ref<Script> &p_script) {
 // Objects of the engine class with the script, or with none. GDScript's inner
 // classes have no path and no class_name to name them by (engine facts):
 // "Node (a GDScript without a path)".
-String objects_description(const StringName &p_class, const Ref<Script> &p_script) {
+String objects_description(const StringName &p_class, const Ref<Script> &p_script, Reader p_reader) {
 	if (p_script.is_null()) {
 		return p_class;
 	}
-	const String name = script_name(p_script);
+	const String name = script_name(p_script, p_reader);
 	return name.is_empty() ? vformat("%s (a %s without a path)", p_class, p_script->get_class()) : name;
 }
 
-// An engine class, a class of this language or an interface ("script::Name")
-// as the source names them. A class whose script is gone, as after a save
-// that removed it, by its path.
-String class_description(const StringName &p_class, const String &p_script, const String &p_interface) {
+// An engine class, a class of this language or an interface, struct or enum
+// ("script::Name") as `p_reader` reads its name. A class whose script is gone,
+// as after a save that removed it, by its path.
+String class_description(const StringName &p_class, const String &p_script, const String &p_interface, Reader p_reader) {
+	if (!p_interface.is_empty() && p_reader == Reader::Diagnostic) {
+		return to_godot(bytecode::error_name(file_class(p_interface.substr(0, p_interface.find("::"))), to_utf8(p_interface)));
+	}
 	if (!p_interface.is_empty()) {
 		const int64_t split = p_interface.rfind("::");
 		const Ref<Script> owner = load_resource(p_interface.substr(0, split));
@@ -355,22 +388,22 @@ String class_description(const StringName &p_class, const String &p_script, cons
 		return owner.is_valid() && !owner->get_global_name().is_empty() ? String(owner->get_global_name()) + "." + name : name;
 	}
 	if (!p_script.is_empty()) {
-		const String name = script_name(class_script(p_script));
-		return name.is_empty() ? p_script : name;
+		const String name = script_name(class_script(p_script), p_reader);
+		return !name.is_empty() ? name : (p_reader == Reader::Diagnostic ? class_path_label(p_script) : p_script);
 	}
 	return p_class;
 }
 
 // An element type of a container, or a Dictionary's key type.
-String element_description(ValueType p_type, const StringName &p_class, const String &p_script, const String &p_interface) {
-	return p_type == ValueType::Object ? class_description(p_class, p_script, p_interface) : String(bytecode::value_type_name(p_type));
+String element_description(ValueType p_type, const StringName &p_class, const String &p_script, const String &p_interface, Reader p_reader) {
+	return p_type == ValueType::Object ? class_description(p_class, p_script, p_interface, p_reader) : String(bytecode::value_type_name(p_type));
 }
 
-String type_description(ValueType p_type, const ValueCheck &p_check) {
+String type_description(ValueType p_type, const ValueCheck &p_check, Reader p_reader) {
 	switch (p_type) {
 		case ValueType::Object:
 		case ValueType::Task: {
-			const String name = class_description(p_check.class_name, p_check.script, p_check.interface);
+			const String name = class_description(p_check.class_name, p_check.script, p_check.interface, p_reader);
 			return p_check.nullable ? name + String("?") : name;
 		}
 		case ValueType::Variant:
@@ -379,26 +412,30 @@ String type_description(ValueType p_type, const ValueCheck &p_check) {
 			if (p_check.element == ValueType::Void) {
 				return "Array";
 			}
-			return "Array[" + element_description(p_check.element, p_check.class_name, p_check.script, p_check.interface) + "]";
+			return "Array[" + element_description(p_check.element, p_check.class_name, p_check.script, p_check.interface, p_reader) + "]";
 		case ValueType::Dictionary:
 			if (p_check.key == ValueType::Void) {
 				return "Dictionary";
 			}
-			return "Dictionary[" + element_description(p_check.key, p_check.key_class_name, p_check.key_script, p_check.key_interface) + ", " +
-					element_description(p_check.element, p_check.class_name, p_check.script, p_check.interface) + "]";
+			return "Dictionary[" + element_description(p_check.key, p_check.key_class_name, p_check.key_script, p_check.key_interface, p_reader) + ", " +
+					element_description(p_check.element, p_check.class_name, p_check.script, p_check.interface, p_reader) + "]";
 		default:
 			return bytecode::value_type_name(p_type);
 	}
 }
 
 // How the engine types a container's elements, or a Dictionary's keys.
-String typed_description(int64_t p_builtin, const StringName &p_class, const Variant &p_script) {
-	return p_builtin == Variant::OBJECT ? objects_description(p_class, p_script) : Variant::get_type_name(Variant::Type(p_builtin));
+String typed_description(int64_t p_builtin, const StringName &p_class, const Variant &p_script, Reader p_reader) {
+	return p_builtin == Variant::OBJECT ? objects_description(p_class, p_script, p_reader) : Variant::get_type_name(Variant::Type(p_builtin));
 }
 
 } // namespace
 
-String describe_value(const Variant &p_value) {
+String class_path_label(const String &p_path) {
+	return to_godot(bytecode::error_name(file_class(p_path.substr(0, p_path.find("::"))), to_utf8(p_path)));
+}
+
+String describe_value(const Variant &p_value, Reader p_reader) {
 	if (is_none(p_value)) {
 		return "None";
 	}
@@ -406,26 +443,26 @@ String describe_value(const Variant &p_value) {
 		return "a null Callable";
 	}
 	if (const Box *box = as_box(p_value)) {
-		return type_description(box->type->type());
+		return type_description(box->type->type(), p_reader);
 	}
 	if (type_of(p_value) == Variant::OBJECT) {
 		const Object *object = p_value.get_validated_object();
-		return object ? objects_description(object->get_class(), object->get_script()) : String("a freed object");
+		return object ? objects_description(object->get_class(), object->get_script(), p_reader) : String("a freed object");
 	}
 	if (type_of(p_value) == Variant::ARRAY) {
 		const Array array = p_value;
 		if (!array.is_typed()) {
 			return "Array";
 		}
-		return "Array[" + typed_description(array.get_typed_builtin(), array.get_typed_class_name(), array.get_typed_script()) + "]";
+		return "Array[" + typed_description(array.get_typed_builtin(), array.get_typed_class_name(), array.get_typed_script(), p_reader) + "]";
 	}
 	if (type_of(p_value) == Variant::DICTIONARY) {
 		const Dictionary dictionary = p_value;
 		if (!dictionary.is_typed()) {
 			return "Dictionary";
 		}
-		return "Dictionary[" + typed_description(dictionary.get_typed_key_builtin(), dictionary.get_typed_key_class_name(), dictionary.get_typed_key_script()) + ", " +
-				typed_description(dictionary.get_typed_value_builtin(), dictionary.get_typed_value_class_name(), dictionary.get_typed_value_script()) + "]";
+		return "Dictionary[" + typed_description(dictionary.get_typed_key_builtin(), dictionary.get_typed_key_class_name(), dictionary.get_typed_key_script(), p_reader) + ", " +
+				typed_description(dictionary.get_typed_value_builtin(), dictionary.get_typed_value_class_name(), dictionary.get_typed_value_script(), p_reader) + "]";
 	}
 	return Variant::get_type_name(p_value.get_type());
 }
@@ -692,6 +729,11 @@ static bool is_payload_enum(const TypeImage &p_type) {
 	return p_type.kind == bytecode::TypeKind::PayloadEnum;
 }
 
+// A function type, named as errors write it; a Callable has no name.
+static bool is_function(const TypeImage &p_type) {
+	return p_type.storage == ValueType::Callable && !p_type.name.is_empty();
+}
+
 // Result[T, E] (spec §3.5) and Settled[T] (§9.2), which no script declares.
 static bool is_result(const TypeImage &p_type) {
 	return is_payload_enum(p_type) && p_type.name == "Result";
@@ -918,8 +960,8 @@ Variant encode(const TypeImage &p_type, const uint8_t *p_slot) {
 }
 
 static bool decode_container(const TypeImage &p_type, const Variant &p_value, uint8_t *p_slot);
-static String found_description(ValueType p_type, const Variant &p_value, const ValueCheck &p_check);
-static String described(const TypeImage &p_type, const Variant &p_value, bool p_decoding);
+static String found_description(ValueType p_type, const Variant &p_value, const ValueCheck &p_check, Reader p_reader);
+static String described(const TypeImage &p_type, const Variant &p_value, bool p_decoding, Reader p_reader);
 
 // A float that is exactly an integer within its range, as the engine parses
 // every number in JSON (spec §10.8).
@@ -1159,6 +1201,11 @@ bool from_variant(const TypeImage &p_type, const Variant &p_value, uint8_t *p_sl
 		}
 		return decode_fields(p_type, encoded, p_slot, p_check);
 	}
+	// A box that opened() did not open holds a value of another type, which the
+	// engine would take as the Callable a function type keeps (spec §3.14).
+	if (p_type.box && as_box(p_value)) {
+		return false;
+	}
 	if (!from_variant(p_type.storage, p_value, p_slot, p_check ? &p_type.check : nullptr)) {
 		return false;
 	}
@@ -1188,7 +1235,7 @@ bool try_from(const TypeImage &p_result, const Variant &p_value, uint8_t *p_slot
 	construct_value(*value.type, p_slot + value.offset);
 	tag(p_slot) = 1;
 	const FieldImage &error = p_result.fields[2];
-	*reinterpret_cast<String *>(p_slot + error.offset + error.type->fields[0].offset) = described(*value.type, p_value, true);
+	*reinterpret_cast<String *>(p_slot + error.offset + error.type->fields[0].offset) = described(*value.type, p_value, true, Reader::Diagnostic);
 	return true;
 }
 
@@ -1203,53 +1250,65 @@ bool walked_too_deep() {
 	return true;
 }
 
-String type_description(const TypeImage &p_type) {
+String type_description(const TypeImage &p_type, Reader p_reader) {
 	if (is_result(p_type)) {
-		return "Result[" + type_description(*p_type.fields[1].type) + ", " + type_description(*p_type.fields[2].type) + "]";
+		return "Result[" + type_description(*p_type.fields[1].type, p_reader) + ", " + type_description(*p_type.fields[2].type, p_reader) + "]";
 	}
 	if (is_settled(p_type)) {
-		return "Settled[" + (p_type.enum_declared[0].second ? type_description(*p_type.fields[1].type) : String("void")) + "]";
+		return "Settled[" + (p_type.enum_declared[0].second ? type_description(*p_type.fields[1].type, p_reader) : String("void")) + "]";
+	}
+	if (is_struct(p_type) && p_type.name.begins_with("::") && p_reader == Reader::Diagnostic) {
+		// Of a signal (spec §9.6), with its fields' types as diagnostics name them.
+		String fields;
+		for (const FieldImage &field : p_type.fields) {
+			fields += (fields.is_empty() ? "" : ", ") + field.name + ": " + type_description(*field.type, p_reader);
+		}
+		return String(bytecode::ARGUMENTS_NAME) + "(" + fields + ")";
 	}
 	if (is_struct(p_type) || (p_type.kind == bytecode::TypeKind::Enum && p_type.name.contains("::"))) {
-		return class_description(StringName(), String(), p_type.name);
+		return class_description(StringName(), String(), p_type.name, p_reader);
 	}
-	// An enum, or a function type as written.
-	if (p_type.kind == bytecode::TypeKind::Enum || (p_type.storage == ValueType::Callable && !p_type.name.is_empty())) {
+	if (p_type.kind == bytecode::TypeKind::Enum || is_function(p_type)) {
 		return p_type.name;
 	}
 	if (p_type.kind == bytecode::TypeKind::Array) {
-		return "Array[" + type_description(*p_type.item) + "]";
+		return "Array[" + type_description(*p_type.item, p_reader) + "]";
 	}
 	if (p_type.kind == bytecode::TypeKind::Dictionary) {
-		return "Dictionary[" + type_description(*p_type.key) + ", " + type_description(*p_type.item) + "]";
+		return "Dictionary[" + type_description(*p_type.key, p_reader) + ", " + type_description(*p_type.item, p_reader) + "]";
 	}
-	return is_option(p_type) ? type_description(*p_type.element) + "?" : type_description(p_type.storage, p_type.check);
+	if (is_option(p_type)) {
+		// As the compiler writes it (spec §2.4, §8.4).
+		const String element = type_description(*p_type.element, p_reader);
+		return is_function(*p_type.element) ? vformat("(%s)?", element) : element + String("?");
+	}
+	return type_description(p_type.storage, p_type.check, p_reader);
 }
 
 // Why the value does not fit the type, after the path to where it lies in a
 // value being decoded: "SaveData.enemies[2].pos: expected Vector2, found
 // String". Decoding takes what decode_field() takes, an entry check a
 // container only as the engine types it (spec §3.8).
-static String mismatch(const TypeImage &p_type, const Variant &p_value, const String &p_path, bool p_decoding) {
+static String mismatch(const TypeImage &p_type, const Variant &p_value, const String &p_path, bool p_decoding, Reader p_reader) {
 	const String at = p_path.is_empty() ? String() : p_path + String(": ");
-	const String where = p_path.is_empty() ? type_description(p_type) : p_path;
+	const String where = p_path.is_empty() ? type_description(p_type, p_reader) : p_path;
 	const BoxLevel level;
 	if (level.too_deep) {
 		return vformat("%sthe value nests more than %d levels deep, or holds itself", at, MAX_DEPTH);
 	}
 	if (p_decoding && is_option(p_type) && !is_none(p_value)) {
-		return mismatch(*p_type.element, p_value, p_path, true);
+		return mismatch(*p_type.element, p_value, p_path, true, p_reader);
 	}
 	int64_t whole = 0;
 	if (p_decoding && p_type.storage == ValueType::Int && whole_float(p_value, whole)) {
-		return mismatch(p_type, whole, p_path, true);
+		return mismatch(p_type, whole, p_path, true, p_reader);
 	}
 	Variant kept;
 	if (p_decoding && p_type.item && p_type.storage == ValueType::Array && type_of(p_value) == Variant::ARRAY) {
 		const Array array = p_value;
 		for (int64_t i = 0; i < array.size(); i++) {
 			if (!decode_kept(*p_type.item, array[i], false, kept)) {
-				return mismatch(*p_type.item, array[i], vformat("%s[%d]", where, i), true);
+				return mismatch(*p_type.item, array[i], vformat("%s[%d]", where, i), true, p_reader);
 			}
 		}
 	}
@@ -1259,10 +1318,10 @@ static String mismatch(const TypeImage &p_type, const Variant &p_value, const St
 		for (int64_t i = 0; i < keys.size(); i++) {
 			const String key = UtilityFunctions::var_to_str(keys[i]);
 			if (!decode_kept(*p_type.key, keys[i], true, kept)) {
-				return mismatch(*p_type.key, keys[i], vformat("%s (the key %s)", where, key), true);
+				return mismatch(*p_type.key, keys[i], vformat("%s (the key %s)", where, key), true, p_reader);
 			}
 			if (!decode_kept(*p_type.item, dictionary[keys[i]], false, kept)) {
-				return mismatch(*p_type.item, dictionary[keys[i]], vformat("%s[%s]", where, key), true);
+				return mismatch(*p_type.item, dictionary[keys[i]], vformat("%s[%s]", where, key), true, p_reader);
 			}
 		}
 	}
@@ -1271,18 +1330,18 @@ static String mismatch(const TypeImage &p_type, const Variant &p_value, const St
 		// type says: "found Array[float] at index 2".
 		ValueBuffer value(p_type);
 		const int64_t misfit = from_variant(p_type.storage, p_value, value.data, &p_type.check) ? misfit_element(p_type, p_value) : -1;
-		String found = misfit < 0 ? found_description(p_type.storage, p_value, p_type.check) : String();
+		String found = misfit < 0 ? found_description(p_type.storage, p_value, p_type.check, p_reader) : String();
 		if (misfit >= 0 && type_of(p_value) == Variant::ARRAY) {
-			found = vformat("%s at index %d", describe_value(Array(p_value)[misfit]), misfit);
+			found = vformat("%s at index %d", describe_value(Array(p_value)[misfit], p_reader), misfit);
 		} else if (misfit >= 0) {
 			const Dictionary dictionary = p_value;
 			const Variant key = dictionary.keys()[misfit];
-			found = kept_fits(*p_type.key, key) ? vformat("%s for the key %s", describe_value(dictionary[key]), UtilityFunctions::var_to_str(key)) : vformat("the key %s", describe_value(key));
+			found = kept_fits(*p_type.key, key) ? vformat("%s for the key %s", describe_value(dictionary[key], p_reader), UtilityFunctions::var_to_str(key)) : vformat("the key %s", describe_value(key, p_reader));
 		}
-		return vformat("%sexpected %s, found %s", at, type_description(p_type), found);
+		return vformat("%sexpected %s, found %s", at, type_description(p_type, p_reader), found);
 	}
 	if (p_type.kind == bytecode::TypeKind::Enum && type_of(p_value) == Variant::INT) {
-		return vformat("%sexpected %s, found %d, which is none of its values", at, type_description(p_type), int64_t(p_value));
+		return vformat("%sexpected %s, found %d, which is none of its values", at, type_description(p_type, p_reader), int64_t(p_value));
 	}
 	if (is_struct(p_type) && type_of(p_value) == Variant::DICTIONARY) {
 		// Which field: "Hit.damage: expected int, found String", or of a
@@ -1293,7 +1352,7 @@ static String mismatch(const TypeImage &p_type, const Variant &p_value, const St
 		if (is_payload_enum(p_type)) {
 			const int64_t variant = encoded_variant(p_type, encoded);
 			if (variant < 0) {
-				return vformat("%sexpected %s, found a Dictionary whose \"%s\" names none of its variants", at, type_description(p_type), VARIANT_KEY);
+				return vformat("%sexpected %s, found a Dictionary whose \"%s\" names none of its variants", at, type_description(p_type, p_reader), VARIANT_KEY);
 			}
 			tag(slot.data) = uint64_t(variant);
 			field_path += "." + p_type.enum_declared[variant].first;
@@ -1301,26 +1360,26 @@ static String mismatch(const TypeImage &p_type, const Variant &p_value, const St
 		const FieldImage *field = nullptr;
 		if (!decode_fields(p_type, encoded, slot.data, true, &field)) {
 			field_path += "." + field->name;
-			return encoded.has(field->name) ? mismatch(*field->type, encoded[field->name], field_path, true) : field_path + " is missing";
+			return encoded.has(field->name) ? mismatch(*field->type, encoded[field->name], field_path, true, p_reader) : field_path + " is missing";
 		}
 	}
-	if (is_option(p_type) || is_struct(p_type) || (p_type.storage == ValueType::Callable && !p_type.name.is_empty())) {
-		return vformat("%sexpected %s, found %s", at, type_description(p_type), describe_value(p_value));
+	if (is_option(p_type) || is_struct(p_type) || is_function(p_type)) {
+		return vformat("%sexpected %s, found %s", at, type_description(p_type, p_reader), describe_value(p_value, p_reader));
 	}
-	return at + entry_mismatch(p_type.storage, p_value, p_type.check);
+	return at + entry_mismatch(p_type.storage, p_value, p_type.check, p_reader);
 }
 
 // A mismatch described without computing defaults again.
-static String described(const TypeImage &p_type, const Variant &p_value, bool p_decoding) {
+static String described(const TypeImage &p_type, const Variant &p_value, bool p_decoding, Reader p_reader) {
 	const bool was = describing;
 	describing = true;
-	const String description = mismatch(p_type, p_value, String(), p_decoding);
+	const String description = mismatch(p_type, p_value, String(), p_decoding, p_reader);
 	describing = was;
 	return description;
 }
 
 String entry_mismatch(const TypeImage &p_type, const Variant &p_value) {
-	return described(p_type, p_value, false);
+	return described(p_type, p_value, false, Reader::Diagnostic);
 }
 
 bool entry_check(const TypeImage &p_type, const Variant &p_value, uint8_t *p_slot, String &r_mismatch) {
@@ -1339,6 +1398,56 @@ bool entry_write(const TypeImage &p_type, const Variant &p_value, uint8_t *p_slo
 		return false;
 	}
 	copy_value(p_type, p_slot, decoded.data);
+	return true;
+}
+
+OptionShape option_shape(const TypeImage &p_type) {
+	OptionShape shape{ 0, false };
+	const TypeImage *type = &p_type;
+	for (; is_option(*type); type = type->element) {
+		shape.layers++;
+	}
+	shape.variant_inside = type->storage == ValueType::Variant;
+	return shape;
+}
+
+// A Variant enters another type by its entry check, where NIL is None.
+bool adds_options(const OptionShape &p_from, const OptionShape &p_to) {
+	return p_from.layers >= 0 && p_to.layers > p_from.layers && (!p_from.variant_inside || p_to.variant_inside);
+}
+
+bool entry_check_as(const TypeImage &p_type, const Variant &p_value, const OptionShape &p_from, uint8_t *p_slot, String &r_mismatch) {
+	if (!adds_options(p_from, option_shape(p_type))) {
+		return entry_check(p_type, p_value, p_slot, r_mismatch);
+	}
+	if (!entry_check_as(*p_type.element, p_value, p_from, p_slot + 8, r_mismatch)) {
+		return false;
+	}
+	tag(p_slot) = 1;
+	return true;
+}
+
+bool assign_value(const TypeImage &p_from, const uint8_t *p_src, const TypeImage &p_to, uint8_t *p_dst, String &r_mismatch) {
+	if (p_from.type_id == p_to.type_id) {
+		copy_value(p_to, p_dst, p_src);
+		return true;
+	}
+	const OptionShape from = option_shape(p_from);
+	const OptionShape to = option_shape(p_to);
+	const bool wrapped = adds_options(from, to);
+	// Of as many layers, None stays None and a Some's value goes in.
+	const bool peeled = from.layers > 0 && from.layers == to.layers && (!from.variant_inside || to.variant_inside);
+	if (!wrapped && !peeled) {
+		return entry_check(p_to, to_variant(p_from, p_src), p_dst, r_mismatch);
+	}
+	if (peeled && !tag(p_src)) {
+		tag(p_dst) = 0;
+		return true;
+	}
+	if (!assign_value(wrapped ? p_from : *p_from.element, wrapped ? p_src : p_src + 8, *p_to.element, p_dst + 8, r_mismatch)) {
+		return false;
+	}
+	tag(p_dst) = 1;
 	return true;
 }
 
@@ -1466,26 +1575,26 @@ uint32_t hash_contents(const Variant &p_value, int p_depth) {
 
 } // namespace
 
-String value_text(const TypeImage &p_type, const uint8_t *p_slot) {
+String value_text(const TypeImage &p_type, const uint8_t *p_slot, Reader p_reader) {
 	if (is_option(p_type)) {
 		if (!tag(p_slot)) {
 			return "None";
 		}
-		const String inner = value_text(*p_type.element, p_slot + 8);
+		const String inner = value_text(*p_type.element, p_slot + 8, p_reader);
 		return inner == "None" ? String("Some(None)") : inner; // Of T?? (spec §3.4).
 	}
 	if (is_result(p_type)) {
 		const FieldImage &field = p_type.fields[1 + tag(p_slot)];
-		return vformat("%s(%s)", p_type.enum_declared[tag(p_slot)].first, value_text(*field.type, p_slot + field.offset));
+		return vformat("%s(%s)", p_type.enum_declared[tag(p_slot)].first, value_text(*field.type, p_slot + field.offset, p_reader));
 	}
 	if (is_struct(p_type)) {
-		String text = type_description(p_type);
+		String text = type_description(p_type, p_reader);
 		String fields;
 		all_held_fields(p_type, p_slot, [&](const FieldImage &p_field) {
 			if (is_payload_enum(p_type) && &p_field == &p_type.fields[0]) {
 				text += "." + p_type.enum_declared[tag(p_slot)].first;
 			} else {
-				fields += (fields.is_empty() ? "" : ", ") + p_field.name + " = " + value_text(*p_field.type, p_slot + p_field.offset);
+				fields += (fields.is_empty() ? "" : ", ") + p_field.name + " = " + value_text(*p_field.type, p_slot + p_field.offset, p_reader);
 			}
 			return true;
 		});
@@ -2020,7 +2129,7 @@ bool from_variant(ValueType p_type, const Variant &p_value, uint8_t *p_slot, con
 	return true;
 }
 
-static String found_description(ValueType p_type, const Variant &p_value, const ValueCheck &p_check) {
+static String found_description(ValueType p_type, const Variant &p_value, const ValueCheck &p_check, Reader p_reader) {
 	if (p_type == ValueType::Array && !p_check.interface.is_empty() && type_of(p_value) == Variant::ARRAY) {
 		// Typed as the engine types it, with an element that does not implement
 		// the interface.
@@ -2028,15 +2137,15 @@ static String found_description(ValueType p_type, const Variant &p_value, const 
 		for (int64_t i = 0; i < array.size(); i++) {
 			const Variant element = array[i];
 			if (element.booleanize() && !implements_interface(element, p_check.interface)) {
-				return vformat("%s at index %d", describe_value(element), i);
+				return vformat("%s at index %d", describe_value(element, p_reader), i);
 			}
 		}
 	}
-	return describe_value(p_value);
+	return describe_value(p_value, p_reader);
 }
 
-String entry_mismatch(ValueType p_type, const Variant &p_value, const ValueCheck &p_check) {
-	return vformat("expected %s, found %s", type_description(p_type, p_check), found_description(p_type, p_value, p_check));
+String entry_mismatch(ValueType p_type, const Variant &p_value, const ValueCheck &p_check, Reader p_reader) {
+	return vformat("expected %s, found %s", type_description(p_type, p_check, p_reader), found_description(p_type, p_value, p_check, p_reader));
 }
 
 Variant default_variant(ValueType p_type) {
@@ -2113,7 +2222,7 @@ static bool element_script(const String &p_path, Variant &r_script, String &r_er
 	if (r_script.get_type() == Variant::OBJECT && r_script.booleanize()) {
 		return true;
 	}
-	r_error = refused_load().is_empty() ? vformat("Cannot load %s, which types the container.", p_path) : refused_load();
+	r_error = refused_load().is_empty() ? vformat("Cannot load %s, which types the container.", class_path_label(p_path)) : refused_load();
 	return false;
 }
 
@@ -2313,7 +2422,7 @@ String untyped_misfit(const Variant &p_container, ElementRole p_role, const Vari
 		// "Array[State] holds State, not 27".
 		const String found = item && item->kind == bytecode::TypeKind::Enum && type_of(p_item) == Variant::INT ? String::num_int64(p_item) : describe_value(p_item);
 		const String where = p_index < 0 ? String() : vformat(", which the Array given has at index %d", p_index);
-		return vformat("%s %s %s, not %s%s.", p_type ? type_description(*p_type) : describe_value(p_container), holds, item ? type_description(*item) : typed_description(builtin, class_name, script), found, where);
+		return vformat("%s %s %s, not %s%s.", p_type ? type_description(*p_type) : describe_value(p_container), holds, item ? type_description(*item) : typed_description(builtin, class_name, script, Reader::Diagnostic), found, where);
 	};
 	switch (p_role) {
 		case ElementRole::Element:

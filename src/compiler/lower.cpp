@@ -301,9 +301,11 @@ class Lowerer : FunctionState {
 			}
 		} else {
 			type.value = value_type(p_type);
-			// A function type, which takes no null Callable (spec §4.3).
+			// A function type, which takes no null Callable (spec §4.3), as
+			// errors write it: a class of a file without class_name by its
+			// path, so that two files of one name give two types (spec §8.4).
 			if (p_type.kind == TypeKind::Function) {
-				type.name = p_type.to_string();
+				type.name = p_type.error_text();
 			}
 		}
 		return type_index(type);
@@ -329,14 +331,14 @@ class Lowerer : FunctionState {
 		// The checker refuses a struct that holds itself (spec §3.6), unless its
 		// script failed to be checked.
 		if (!decl || !begin_interning(type.name)) {
-			error(p_struct.name + " cannot be compiled: " + p_struct.script + " has errors.");
+			error(p_struct.error_name() + " cannot be compiled: " + p_struct.script + " has errors.");
 			return type_index(ValueType::Void);
 		}
 		for (const VarDecl &field : decl->fields) {
 			// Typed by a resource, which the check of another script does not
 			// read; laid out as a Variant after the error.
 			if (field.type.is_error() && !module.declarations_only) {
-				error("The type of " + p_struct.name + "." + field.name + " is not known here; declare it, as in `var " + field.name + ": T = ...`.");
+				error("The type of " + p_struct.error_name() + "." + field.name + " is not known here; declare it, as in `var " + field.name + ": T = ...`.");
 			}
 			type.fields.push_back({ field.name, type_index(field.type.is_error() ? Type::of(TypeKind::Variant) : field.type), keeps_none_key(field) });
 		}
@@ -412,7 +414,7 @@ class Lowerer : FunctionState {
 			const ClassDecl *owner = script_decl(p_enum.script);
 			decl = owner ? owner->find_enum(p_enum.interface_name()) : nullptr;
 			if (!decl || !begin_interning(type.name)) {
-				error(p_enum.name + " cannot be compiled: its payload layout is unavailable.");
+				error(p_enum.error_name() + " cannot be compiled: its payload layout is unavailable.");
 				return type_index(ValueType::Void);
 			}
 		} else {
@@ -1292,7 +1294,7 @@ class Lowerer : FunctionState {
 			case Conversion::None:
 				break;
 		}
-		return internal_error("no conversion from " + p_from.to_string() + " to " + p_to.to_string());
+		return internal_error("no conversion from " + p_from.error_text() + " to " + p_to.error_text());
 	}
 
 	// An object where the engine takes an object, to use or keep without
@@ -2195,9 +2197,10 @@ class Lowerer : FunctionState {
 			// Such as an element of Array[T], or the root of PackedScene[T].
 			check_object(i.dst, p_call.type);
 		}
-		if (p_call.target == Target::EngineMethod && p_call.type.kind == TypeKind::Object && p_call.type.nullable && p_call.type != p_call.engine_return) {
+		if (i.dst != NO_REG && p_call.target == Target::EngineMethod && p_call.type.kind == TypeKind::Object && p_call.type.nullable && p_call.type != p_call.engine_return) {
 			// A T? narrower than the engine's, as get_node_or_null() of a
-			// literal path (spec §7.2), is checked unless it is None.
+			// literal path (spec §7.2), is checked unless it is None or
+			// discarded.
 			const uint32_t none = temp(ValueType::Bool);
 			instr(Op::IS_NONE, none, i.dst);
 			const uint32_t check_block = new_block();
@@ -2412,10 +2415,12 @@ class Lowerer : FunctionState {
 					instr(Op::NOT, result, operand);
 				} else if (p_expr.op == TokenKind::Tilde) {
 					instr(Op::NOT_INT, result, operand);
+				} else if (p_expr.op == TokenKind::Plus && (type == ValueType::Float || type == ValueType::Int)) {
+					move(result, operand);
 				} else if (type == ValueType::Float || type == ValueType::Int) {
 					instr(type == ValueType::Float ? Op::NEG_FLOAT : Op::NEG_INT, result, operand);
 				} else {
-					instr(Op::EVALUATE, result, operand, NO_REG, operator_call(OP_NEGATE, type, ValueType::Void, reg_type(result)));
+					instr(Op::EVALUATE, result, operand, NO_REG, operator_call(p_expr.op == TokenKind::Plus ? OP_POSITIVE : OP_NEGATE, type, ValueType::Void, reg_type(result)));
 				}
 				return result;
 			}
@@ -2670,6 +2675,9 @@ class Lowerer : FunctionState {
 			case Target::StaticVar:
 				if (p_expr.static_on_value) {
 					lower_expr(*p_expr.base); // Evaluated, and not used (spec §4.8).
+				}
+				if (!p_expr.through_class.empty()) {
+					instr(Op::USE_CLASS, NO_REG, NO_REG, NO_REG, script_index(p_expr.through_class));
 				}
 				place.kind = Place::Kind::Static;
 				place.index = uint32_t(p_expr.index);

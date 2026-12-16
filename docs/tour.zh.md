@@ -87,6 +87,10 @@ func fire():
 
 导出的场景写成 `PackedScene[T]`，`instantiate()` 得到 `T`。场景里为导出属性存的值也会检查：这个脚本只有在场景给 `bullet_scene` 赋了值时才能通过编译。
 
+在 `$Path` 取到的节点上再调用 `get_node("…")`，两段路径接起来定型：`$Head.get_node("Camera")` 和 `$Head/Camera` 一样是 `Camera3D`。变量的类型是挂在场景上的脚本类时，`get_node("…")` 按这个类所在的场景定型。例如参数 `enemy: Enemy` 上的 `enemy.get_node("Sprite")`，类型是 Enemy 的场景里这个节点的类。这些场景给出的类不一致，或都没有这个节点时，类型仍是 `Node`。
+
+`X` 是 autoload 时，`$"/root/X"` 和 `get_node("/root/X")` 的类型是这个 autoload 的类。编辑器会提示改写成全局名 `X`：autoload 被改名或替换后，路径会找到别的节点，`X` 仍是原来那个。
+
 ## struct
 
 `struct` 是值，和 `Vector3` 一样：赋值和传参都会复制。构造时用具名参数，比较时逐个字段比。
@@ -147,7 +151,7 @@ func run(command: Command):
 ```
 
 ```text
-main.pet:6:11: error: This match over Command does not handle ATTACK(..); handle them or add a `_` branch.
+main.pet:6:11: error: This match over res://main.pet.Command does not handle ATTACK(..); handle them or add a `_` branch.
 ```
 
 ## 失败写进类型
@@ -253,7 +257,7 @@ pub func take(amount: int):
     hp -= amount
 ```
 
-引擎按名字调用的方法（如 `_ready`）和导出的变量不用写也是 `pub`。
+引擎按名字调用的方法（如 `_ready`）和导出的变量不用写也是 `pub`。覆盖 `pub` 方法的方法也是。
 
 ## 接下来读什么
 

@@ -113,11 +113,11 @@ compiler::Completion completion(const godot::String &p_path, const std::string &
 // The engine's location of the item, by which the editor orders the list.
 int completion_location(const compiler::CompletionItem &p_item);
 
-// The errors with quick fixes of the script at `p_path` (spec §13.2), from
-// `p_errors` of its own check and from the checks of its scenes, by
-// position, each edit naming its file. Those of the scenes count with fixes
-// in this script only.
-std::vector<compiler::Diagnostic> fixable(std::vector<compiler::Diagnostic> p_errors, const std::string &p_path);
+// The diagnostics with quick fixes of the script at `p_path` (spec §13.2),
+// from `p_result` of its own check, its hints too, and from the checks of
+// its scenes, by position, each edit naming its file. Those of the scenes
+// count with fixes in this script only.
+std::vector<compiler::Diagnostic> fixable(const compiler::CompileResult &p_result, const std::string &p_path);
 // The quick fixes that the script editor and the LSP server list for
 // `p_errors`, those of `p_fixable` on the lines asked for: first the
 // fixes of the errors that meet the range from `p_from` to

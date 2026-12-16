@@ -109,7 +109,7 @@ struct CoroutineFrame : std::enable_shared_from_this<CoroutineFrame> {
 		::operator delete(data);
 	}
 	void disconnect();
-	bool receive(const Variant &p_value);
+	bool receive(const Variant &p_value, const OptionShape &p_shape = OptionShape());
 	bool await_task(const TaskRef &p_task);
 	void report_error(const String &p_message);
 	void resume();
@@ -155,6 +155,7 @@ struct TaskJoin : std::enable_shared_from_this<TaskJoin> {
 	static TaskRef make(Kind p_kind, const std::vector<TaskRef> &p_members, const std::vector<bool> &p_owned, const TypeImage &p_result, const InstanceContext &p_context, const ClassHandle &p_image, const bytecode::Function &p_function, int p_line);
 	void start();
 	void member_ended(size_t p_member);
+	Variant finished_value(const TaskState &p_member) const;
 	Variant cancelled(const TaskState &p_member) const;
 	void report_error(const String &p_message) const;
 	std::vector<TaskRef> stop();
@@ -201,9 +202,10 @@ TaskRef new_task(const InstanceContext &p_context, const std::string &p_result_k
 
 // A task of a coroutine that ended before it suspended, for a caller that
 // takes its Task (spec §9.1). Only its owner's freeing cancels it then (§9.3).
-TaskRef ended_task(const InstanceContext &p_context, const std::string &p_result_key, TaskState::State p_state, const Variant &p_result = Variant()) {
+TaskRef ended_task(const InstanceContext &p_context, const std::string &p_result_key, TaskState::State p_state, const Variant &p_result = Variant(), const OptionShape &p_shape = OptionShape()) {
 	const TaskRef task = new_task(p_context, p_result_key);
 	task->result = p_result;
+	task->result_shape = p_shape;
 	task->state = p_state;
 	if (p_state == TaskState::State::Cancelled) {
 		task->owner_freed = true;
@@ -600,24 +602,24 @@ void report_argument(const ClassImage &p_image, const bytecode::Function &p_func
 	report_error(p_image, p_function, int(p_function.line), vformat("Argument \"%s\" of %s(): %s.", to_godot(p_function.params[p_param].name), to_godot(p_function.name), p_error));
 }
 
-// A rest parameter of type `p_type` (spec §4.6): the `p_count` arguments that
-// `p_argument(i)` gives, each checked as a parameter of the element type is
-// (§8.1). False with what entry_check() gives on a mismatch in `r_error`.
-template <typename Argument>
-bool fill_rest(const TypeImage &p_type, uint8_t *p_slot, size_t p_count, Argument p_argument, String &r_error) {
+// A rest parameter of type `p_type` (spec §4.6): the `p_count` arguments,
+// each as `p_argument(i)` gives it for an untyped Array, else as
+// `p_assign(i, type, slot, error)` assigns it to a parameter of the element
+// type (§8.1). False with what entry_check() gives on a mismatch in `r_error`.
+template <typename Argument, typename Assign>
+bool fill_rest(const TypeImage &p_type, uint8_t *p_slot, size_t p_count, Argument p_argument, Assign p_assign, String &r_error) {
 	Array rest;
 	if (!typed_array(p_type.check.element, p_type.check.class_name, p_type.check.script, rest, r_error)) {
 		return false;
 	}
 	for (size_t i = 0; i < p_count; i++) {
-		const Variant value = p_argument(i);
 		if (!p_type.item) {
-			rest.push_back(value);
+			rest.push_back(p_argument(i));
 			continue;
 		}
 		const TypeImage &item = *p_type.item;
 		ValueBuffer element(item);
-		if (!entry_check(item, value, element.data, r_error)) {
+		if (!p_assign(i, item, element.data, r_error)) {
 			if (!r_error.is_empty()) {
 				r_error = vformat("%s at index %d", r_error, int64_t(i));
 			}
@@ -1002,7 +1004,7 @@ PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, 
 			if (!Object::cast_to<RefCounted>(made)) {
 				memdelete(made);
 			}
-			helper_error() = link || refused_load().is_empty() ? vformat("Cannot construct %s: it has errors.", link ? class_label(*link) : p_image.class_scripts[p_class]) : refused_load();
+			helper_error() = link || refused_load().is_empty() ? vformat("Cannot construct %s: it has errors.", link ? class_label(*link) : class_path_label(p_image.class_scripts[p_class])) : refused_load();
 			return false;
 		}
 		if (!r_initialized) {
@@ -1066,6 +1068,9 @@ ValueCheck class_check(const ClassImage &p_image, uint32_t p_index) {
 
 // The classes whose static initialization runs on this thread, innermost last.
 thread_local std::vector<const ClassImage *> initializing;
+// The files whose classes initialize on this thread, one after another, by
+// the static variables of their top classes, which the images of a file share.
+thread_local std::vector<const Statics *> initializing_files;
 // Guards the states of static variables, which another thread waits on while
 // one thread initializes them.
 std::mutex statics_mutex;
@@ -1091,6 +1096,27 @@ void set_state(Statics &r_statics, Statics::State p_state) {
 	statics_changed.notify_all();
 }
 
+bool initialize_class(const ClassHandle &p_image);
+
+// The class at the top of the class's file, whose static initialization takes
+// the file's inner classes after its own (spec §4.8).
+ClassHandle file_class(const ClassImage &p_image) {
+	return { p_image.file->shared_from_this(), 0 };
+}
+
+// A base of another file initializes with the rest of its file, as its file
+// did on loading in the game before the class's file loaded (spec §4.8,
+// §12.6); false when the base's initialization ended in a program error.
+bool initialize_base(const ClassHandle &p_base, const ClassImage &p_class) {
+	if (p_base->file != p_class.file) {
+		const ClassHandle top = file_class(*p_base);
+		if (top->statics->state.load(std::memory_order_acquire) == Statics::State::Uninitialized) {
+			vm::initialize_statics(top);
+		}
+	}
+	return initialize_class(p_base);
+}
+
 // The class's own static initialization, after its base's; false when it, or
 // its base's, ended in a program error.
 bool initialize_class(const ClassHandle &p_image) {
@@ -1108,7 +1134,8 @@ bool initialize_class(const ClassHandle &p_image) {
 		statics.next = 0;
 	}
 	initializing.push_back(p_image.get());
-	bool ok = !p_image->base_class_image() || initialize_class(p_image->base_class_image());
+	const ClassHandle base = p_image->base_class_image();
+	bool ok = !base || initialize_base(base, *p_image);
 	if (ok && p_image->module.static_init_function >= 0) {
 		GDExtensionCallError error;
 		bool failed = false;
@@ -1133,10 +1160,12 @@ bool static_ready(const ClassImage &p_owner, uint32_t p_variable, String &r_erro
 				r_error = vformat("%s cannot be used: the static initialization of %s failed.", name, class_label(p_owner));
 				return false;
 			case Statics::State::Uninitialized:
-				if (!initialize_class(p_owner.self_handle())) {
-					continue;
+				vm::use_class(p_owner);
+				if (statics.state.load(std::memory_order_acquire) == Statics::State::Uninitialized) {
+					// Its file initializes, and would reach it later.
+					initialize_class(p_owner.self_handle());
 				}
-				break;
+				continue;
 			case Statics::State::Initializing: {
 				if (statics.thread != std::this_thread::get_id()) {
 					initialize_class(p_owner.self_handle());
@@ -1163,16 +1192,17 @@ bool static_ready(const ClassImage &p_owner, uint32_t p_variable, String &r_erro
 }
 
 // What an await received, into its destination `p_dst` in a frame of the
-// function, if it has one, checked as the slot's type (spec §9.6): false when
-// it does not fit, with why in `r_mismatch`, empty after a program error that
-// was reported.
-bool receive_value(const ClassImage &p_image, const bytecode::Function &p_function, uint8_t *p_frame, uint32_t p_dst, const Variant &p_value, String &r_mismatch) {
+// function, if it has one, checked as the slot's type (spec §9.6), and made
+// from a type of the shape `p_shape` if it is a task's result: false when it
+// does not fit, with why in `r_mismatch`, empty after a program error that was
+// reported.
+bool receive_value(const ClassImage &p_image, const bytecode::Function &p_function, uint8_t *p_frame, uint32_t p_dst, const Variant &p_value, String &r_mismatch, const OptionShape &p_shape = OptionShape()) {
 	if (p_dst == NO_SLOT) {
 		return true;
 	}
 	for (const auto &slot : p_function.slots) {
 		if (slot.offset == p_dst) {
-			return entry_check(p_image.types[slot.type], p_value, p_frame + p_dst, r_mismatch);
+			return entry_check_as(p_image.types[slot.type], p_value, p_shape, p_frame + p_dst, r_mismatch);
 		}
 	}
 	return false;
@@ -1220,6 +1250,7 @@ struct VariantArgs {
 	Variant &result;
 	GDExtensionCallError &error;
 	bool task;
+	CallBridge *bridge;
 };
 
 struct CallRequest {
@@ -1411,7 +1442,7 @@ class Execution {
 
 	// unwrap() or expect(message) of Err(e), which it shows, as Rust's does.
 	PETRICHOR_NOINLINE bool fail_unwrap_err(const bytecode::Function &p_fn, int p_line, const uint8_t *p_frame, const TypeImage &p_type, const uint8_t *p_value, uint32_t p_message) {
-		const String found = value_text(p_type, p_value);
+		const String found = value_text(p_type, p_value, Reader::Diagnostic);
 		return fail(p_fn, p_line, p_message == NO_SLOT ? vformat("unwrap() found %s.", found) : vformat("%s: %s", *reinterpret_cast<const String *>(p_frame + p_message), found));
 	}
 
@@ -1501,7 +1532,7 @@ class Execution {
 		if (p_class != NO_SLOT) {
 			r_owner = image.link_class(p_class);
 			if (!r_owner) {
-				r_error = refused_load().is_empty() ? vformat("%s cannot be loaded.", image.class_scripts[p_class]) : refused_load();
+				r_error = refused_load().is_empty() ? vformat("%s cannot be loaded.", class_path_label(image.class_scripts[p_class])) : refused_load();
 				return nullptr;
 			}
 			owner = r_owner.get();
@@ -1569,6 +1600,15 @@ class Execution {
 		copy_value(image.types[p_op[1]], statics.at(variable.offset), p_frame + p_op[3]);
 		if (!variable.has_initial) {
 			statics.next = p_op[2] + 1;
+		}
+	}
+
+	// In the game a static variable that the class inherits does not load it.
+	PETRICHOR_NOINLINE void op_use_class(const uint32_t *p_op) {
+		if (Engine::get_singleton()->is_editor_hint()) {
+			if (const ClassHandle used = image.link_class(p_op[1])) {
+				vm::use_class(*used);
+			}
 		}
 	}
 
@@ -1838,7 +1878,7 @@ class Execution {
 			script = class_script(image.class_scripts[p_op[1]]);
 		}
 		if (script.get_type() != Variant::OBJECT || !script.booleanize()) {
-			return fail(p_fn, p_line, refused_load().is_empty() ? vformat("Cannot load the script of %s.", image.class_scripts[p_op[1]]) : refused_load());
+			return fail(p_fn, p_line, refused_load().is_empty() ? vformat("Cannot load the script of %s.", class_path_label(image.class_scripts[p_op[1]])) : refused_load());
 		}
 		set_object(p_frame + p_op[2], script);
 		return true;
@@ -2313,6 +2353,7 @@ class Execution {
 			if (static_target) {
 				callee = static_target->image.get();
 				index = static_target->function;
+				vm::use_class(*callee);
 			}
 			callee_context = &receiver.context;
 		} else {
@@ -2503,6 +2544,17 @@ class Execution {
 			count = int(spread.size());
 		}
 		CallBridge bridge{ !image.types[call.result.type].check.task_result.empty() };
+		if (!callv) {
+			bridge.arguments = pointers;
+			bridge.pairs = p_op + 5;
+			bridge.count = argc;
+			bridge.types = &image.types;
+			bridge.frame = p_frame;
+		}
+		if (dst != NO_SLOT && !bridge.task) {
+			bridge.result_type = &image.types[call.result.type];
+			bridge.destination = p_frame + dst;
+		}
 		GDExtensionCallError error;
 		{
 			struct RestoreBridge {
@@ -2521,7 +2573,7 @@ class Execution {
 			return fail_uncalled(callable, error, call.method.c_str(), count, p_fn, p_line);
 		}
 		String mismatch;
-		if (dst != NO_SLOT && !entry_check(image.types[call.result.type], bridge.result, p_frame + dst, mismatch)) {
+		if (dst != NO_SLOT && !bridge.delivered && !entry_check(image.types[call.result.type], bridge.result, p_frame + dst, mismatch)) {
 			return !mismatch.is_empty() && fail(p_fn, p_line, vformat("A function value returned an unexpected %s.", Variant::get_type_name(bridge.result.get_type())));
 		}
 		return within_depth(p_fn, p_line);
@@ -2629,9 +2681,9 @@ class Execution {
 	}
 
 	// What an await received, checked as its destination's type (spec §9.6).
-	bool receive(uint8_t *p_frame, uint32_t p_dst, const Variant &p_value, const bytecode::Function &p_fn, int p_line) {
+	bool receive(uint8_t *p_frame, uint32_t p_dst, const Variant &p_value, const bytecode::Function &p_fn, int p_line, const OptionShape &p_shape = OptionShape()) {
 		String mismatch;
-		return receive_value(image, p_fn, p_frame, p_dst, p_value, mismatch) || (!mismatch.is_empty() && fail(p_fn, p_line, "Await result: " + mismatch));
+		return receive_value(image, p_fn, p_frame, p_dst, p_value, mismatch, p_shape) || (!mismatch.is_empty() && fail(p_fn, p_line, "Await result: " + mismatch));
 	}
 
 	// Unless the task is being cancelled, suspends it until a GDScript coroutine
@@ -3227,7 +3279,7 @@ class Execution {
 			return fail_cstr(p_fn, p_line, "Expected a Task handle.");
 		}
 		if (!r_async && !cancelling(r_async) && task->state == TaskState::State::Finished) {
-			return receive(p_frame, p_op[1], task->result, p_fn, p_line);
+			return receive(p_frame, p_op[1], task->result, p_fn, p_line, task->result_shape);
 		}
 		if (cancelling(r_async)) {
 			if (r_async && p_op[3]) {
@@ -3454,6 +3506,9 @@ public:
 				case Op::INIT_STATIC:
 					op_init_static(code + pc, frame);
 					NEXT(INIT_STATIC);
+				case Op::USE_CLASS:
+					op_use_class(code + pc);
+					NEXT(USE_CLASS);
 				case Op::INIT_CONSTANT:
 					image.set_constant(code[pc + 2], frame + code[pc + 3]);
 					NEXT(INIT_CONSTANT);
@@ -4125,7 +4180,7 @@ static String awaited_object_freed(uint64_t p_object) {
 bool CoroutineFrame::await_task(const TaskRef &p_task) {
 	if (p_task->state == TaskState::State::Finished) {
 		child = TaskRef();
-		return receive(p_task->result);
+		return receive(p_task->result, p_task->result_shape);
 	}
 	if (p_task->state == TaskState::State::Failed) {
 		return false;
@@ -4172,9 +4227,9 @@ bool CoroutineFrame::await_task(const TaskRef &p_task) {
 	return true;
 }
 
-bool CoroutineFrame::receive(const Variant &p_value) {
+bool CoroutineFrame::receive(const Variant &p_value, const OptionShape &p_shape) {
 	String mismatch;
-	if (receive_value(*image, image->module.functions[function], data, destination, p_value, mismatch)) {
+	if (receive_value(*image, image->module.functions[function], data, destination, p_value, mismatch, p_shape)) {
 		return true;
 	}
 	if (!mismatch.is_empty()) {
@@ -4306,7 +4361,9 @@ TaskState::State CoroutineFrame::stopped(bool p_ok, const uint8_t *p_result, Var
 	}
 	if (task->state == TaskState::State::Running) {
 		if (p_result) {
-			r_value = outward_variant(image->types[image->module.functions[function].result.type], p_result);
+			const TypeImage &type = image->types[image->module.functions[function].result.type];
+			r_value = outward_variant(type, p_result);
+			task->result_shape = option_shape(type);
 		}
 		return TaskState::State::Finished;
 	}
@@ -4382,7 +4439,7 @@ void TaskJoin::member_ended(size_t p_member) {
 			ends = TaskState::State::Failed;
 		} else if (member->state == TaskState::State::Finished) {
 			if (kind == Kind::Settled) {
-				value = encode_variant(*result_type, 0, result_type->enum_declared[0].second ? std::vector<Variant>{ member->result } : std::vector<Variant>());
+				value = finished_value(*member.get());
 			} else if (kind == Kind::Any) {
 				value = int64_t(p_member);
 			} else if (++finished < members.size()) {
@@ -4406,6 +4463,22 @@ void TaskJoin::member_ended(size_t p_member) {
 
 void TaskJoin::report_error(const String &p_message) const {
 	vm::report_error(*image, function.c_str(), line, p_message);
+}
+
+// Finished(v), as Settled[T] holds it (spec §9.2): in a box when T has more
+// Options than the type that v was made from, which encoding it would lose
+// (§3.14).
+Variant TaskJoin::finished_value(const TaskState &p_member) const {
+	const bool holds = result_type->enum_declared[0].second;
+	const FieldImage &field = result_type->fields[1];
+	if (holds && adds_options(p_member.result_shape, option_shape(*field.type))) {
+		ValueBuffer settled(*result_type);
+		String mismatch;
+		if (entry_check_as(*field.type, p_member.result, p_member.result_shape, settled.data + field.offset, mismatch)) {
+			return make_box(*result_type, settled.data, false);
+		}
+	}
+	return encode_variant(*result_type, 0, holds ? std::vector<Variant>{ p_member.result } : std::vector<Variant>());
 }
 
 // Cancelled(reason), as Settled[T] holds it (spec §9.2).
@@ -4530,7 +4603,7 @@ Variant invoke_engine(ClassHandle p_image, int p_function, InstanceContext p_con
 	}
 	Variant result;
 	r_error.error = GDEXTENSION_CALL_OK;
-	VariantArgs args{ p_args, p_argc, result, r_error, p_bridge && p_bridge->task };
+	VariantArgs args{ p_args, p_argc, result, r_error, p_bridge && p_bridge->task, p_bridge };
 	CallRequest request{ *p_image, p_function, p_context, p_bridge ? CallBoundary::ScriptChain : CallBoundary::EngineEntry, p_captures, p_bound_self, nullptr, &args };
 	const bool ran = invoke(request);
 	if (r_failed) {
@@ -4563,6 +4636,17 @@ PETRICHOR_NOINLINE bool CallRequest::bind(const ClassImage &p_image, int p_index
 	const auto argument = [&](size_t i) {
 		return Slots ? to_variant(slots->caller.image.types[op[5 + 2 * i]], slots->frame + op[6 + 2 * i]) : *variants->values[i];
 	};
+	const auto assign = [&](size_t i, const TypeImage &p_type, uint8_t *dst, String &r_error) {
+		const TypeImage *from = nullptr;
+		const uint8_t *source = nullptr;
+		if (Slots) {
+			from = &slots->caller.image.types[op[5 + 2 * i]];
+			source = slots->frame + op[6 + 2 * i];
+		} else if (!variants->bridge || !variants->bridge->argument(variants->values[i], from, source)) {
+			return entry_check(p_type, *variants->values[i], dst, r_error);
+		}
+		return assign_value(*from, source, p_type, dst, r_error);
+	};
 	const size_t bound = bound_self ? 1 : 0;
 	if (fn.given != bytecode::NO_SLOT) {
 		*reinterpret_cast<int64_t *>(p_frame + fn.given) = int64_t(p_argc + bound);
@@ -4585,7 +4669,9 @@ PETRICHOR_NOINLINE bool CallRequest::bind(const ClassImage &p_image, int p_index
 			construct_value(type, slot);
 		} else if (i == fixed || !copy(arg, type, slot)) {
 			String error;
-			const bool ok = i == fixed ? fill_rest(type, slot, p_argc > arg ? p_argc - arg : 0, [&](size_t p_rest) { return argument(arg + p_rest); }, error) : entry_check(type, argument(arg), slot, error);
+			const auto rest_argument = [&](size_t p_rest) { return argument(arg + p_rest); };
+			const auto rest_assign = [&](size_t p_rest, const TypeImage &p_item, uint8_t *p_element, String &r_error) { return assign(arg + p_rest, p_item, p_element, r_error); };
+			const bool ok = i == fixed ? fill_rest(type, slot, p_argc > arg ? p_argc - arg : 0, rest_argument, rest_assign, error) : assign(arg, type, slot, error);
 			if (ok) {
 				continue;
 			}
@@ -4683,7 +4769,7 @@ PETRICHOR_NOINLINE bool invoke_with_args(CallRequest &p_request) {
 			variants->result = outward_variant(returns, into);
 		} else if (destination || !Slots) {
 			if (!task) {
-				task = ended_task(context, key, TaskState::State::Finished, outward_variant(returns, into));
+				task = ended_task(context, key, TaskState::State::Finished, outward_variant(returns, into), option_shape(returns));
 			}
 			if (destination) {
 				task_at(destination) = std::move(task);
@@ -4703,10 +4789,17 @@ PETRICHOR_NOINLINE bool invoke_with_args(CallRequest &p_request) {
 		return failed();
 	}
 	if (!Slots) {
-		variants->result = outward_variant(returns, into);
+		CallBridge *bridge = variants->bridge;
+		String mismatch;
+		if (bridge && bridge->destination) {
+			bridge->delivered = assign_value(returns, into, *bridge->result_type, bridge->destination, mismatch);
+		}
+		if (!bridge || !bridge->delivered) {
+			variants->result = outward_variant(returns, into);
+		}
 	} else if (!direct) {
 		String mismatch;
-		if (!entry_check(slots->result, outward_variant(returns, into), destination, mismatch)) {
+		if (!assign_value(returns, into, slots->result, destination, mismatch)) {
 			if (!mismatch.is_empty()) {
 				slots->caller.fail(slots->function, slots->line, vformat("Result of %s(): %s.", image.function_names[index], mismatch));
 			}
@@ -4857,6 +4950,7 @@ bool get_static(const ClassHandle &p_image, const StringName &p_name, Variant &r
 	if (!owner) {
 		return false;
 	}
+	use_class(*p_image);
 	const bytecode::Member &variable = owner->module.statics[index];
 	r_value = static_usable(*owner, index) ? read_variable(owner, variable, owner->statics->at(variable.offset), InstanceContext(), true) : default_variant(owner->types[variable.type]);
 	return true;
@@ -4868,6 +4962,7 @@ bool set_static(const ClassHandle &p_image, const StringName &p_name, const Vari
 	if (!owner) {
 		return false;
 	}
+	use_class(*p_image);
 	const bytecode::Member &variable = owner->module.statics[index];
 	if (static_usable(*owner, index)) {
 		write_variable(owner, variable, owner->statics->at(variable.offset), InstanceContext(), true, p_value);
@@ -4911,11 +5006,37 @@ void write_variable(const ClassHandle &p_image, const bytecode::Member &p_variab
 	}
 }
 
+void use_class(const ClassImage &p_image) {
+	static const bool editor = Engine::get_singleton()->is_editor_hint();
+	if (!editor || p_image.statics->state.load(std::memory_order_acquire) == Statics::State::Initialized) {
+		return;
+	}
+	const ClassHandle top = file_class(p_image);
+	if (std::find(initializing_files.begin(), initializing_files.end(), top->statics.get()) != initializing_files.end()) {
+		return;
+	}
+	const Statics::State file_state = top->statics->state.load(std::memory_order_acquire);
+	if (file_state == Statics::State::Uninitialized) {
+		initialize_statics(top);
+	} else if (file_state != Statics::State::Initializing && p_image.statics->state.load(std::memory_order_acquire) == Statics::State::Uninitialized) {
+		// Its static variables started again after a change in the editor (spec
+		// §12.6), and its file's did not.
+		initialize_class(p_image.self_handle());
+	}
+}
+
 bool initialize_statics(const ClassHandle &p_image) {
+	const bool file = p_image->index == 0;
+	if (file) {
+		initializing_files.push_back(p_image->statics.get());
+	}
 	bool ok = initialize_class(p_image);
 	for (ClassLocation child : p_image->children) {
 		const ClassHandle inner = p_image->file->resolve(child);
 		ok = initialize_statics(inner) && ok;
+	}
+	if (file) {
+		initializing_files.pop_back();
 	}
 	return ok;
 }

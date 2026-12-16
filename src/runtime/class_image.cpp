@@ -492,7 +492,7 @@ ClassHandle ClassImage::load(bytecode::Module &&p_module, const String &p_path, 
 			}
 			if (!base) {
 				if (r_error.is_empty()) {
-					r_error = "Base script " + to_godot(name) + " could not be loaded. " + (refused_load().is_empty() ? String("Rebuild the project.") : refused_load());
+					r_error = "Base script " + class_path_label(to_godot(name)) + " could not be loaded. " + (refused_load().is_empty() ? String("Rebuild the project.") : refused_load());
 				}
 				return false;
 			}

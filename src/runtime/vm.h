@@ -71,10 +71,39 @@ enum class CallBoundary : uint8_t {
 	EngineEntry,
 };
 
+// A call of a function value that this language makes through the engine, as
+// after bind() (spec §8.1). The callee of this language knows it by `result`,
+// which the engine passes on unchanged.
 struct CallBridge {
 	bool task;
 	bool failed = false;
 	godot::Variant result{};
+	// The Variants the caller gave the engine, each of the type and from the
+	// slot that `pairs` names in `frame`, as a call instruction names them. The
+	// engine passes them on unchanged too: a callee of this language takes the
+	// value from the slot, with its every layer of Option (spec §3.4).
+	const godot::Variant *const *arguments = nullptr;
+	const uint32_t *pairs = nullptr;
+	uint32_t count = 0;
+	const std::vector<TypeImage> *types = nullptr;
+	const uint8_t *frame = nullptr;
+	// The slot of the caller's result, of `result_type`, which such a callee
+	// assigns its result to, setting `delivered`, rather than `result`.
+	const TypeImage *result_type = nullptr;
+	uint8_t *destination = nullptr;
+	bool delivered = false;
+
+	// The argument that `p_value` points to, as the caller holds it.
+	bool argument(const godot::Variant *p_value, const TypeImage *&r_type, const uint8_t *&r_slot) const {
+		for (uint32_t i = 0; i < count; i++) {
+			if (arguments[i] == p_value) {
+				r_type = &(*types)[pairs[2 * i]];
+				r_slot = frame + pairs[2 * i + 1];
+				return true;
+			}
+		}
+		return false;
+	}
 };
 
 struct StackFrame {
@@ -108,6 +137,14 @@ bool run_initializers(const ClassImage &p_class, const InstanceContext &p_contex
 // its base's first, unless done, then its own and its inner classes'. False
 // when any initialization ended in a program error, which was reported.
 bool initialize_statics(const ClassHandle &p_image);
+
+// A use of the class that the editor initializes its static variables for
+// when it is the first (spec §12.6): through its name, a static variable's read
+// or write or a static function's call, or the making of an instance but a
+// placeholder. The class's file initializes as its load does in the game,
+// where this does nothing. While the file initializes, a class of it waits its
+// turn.
+void use_class(const ClassImage &p_image);
 
 // A pub static variable that the class declares or inherits (spec §4.8), as
 // the engine and GDScript read and write it by name (§10.5), once its class

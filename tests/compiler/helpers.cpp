@@ -284,12 +284,14 @@ std::vector<std::string> errors_of(const std::string &p_source) {
 // The automatic fix of the first error that has one, or the fix titled
 // `p_title`, with its edits last first; nullopt without one.
 static std::optional<std::vector<compiler::Fix::Edit>> chosen_fix(const compiler::CompileResult &p_result, const std::string &p_title) {
-	for (const compiler::Diagnostic &error : p_result.errors) {
-		for (const compiler::Fix &fix : error.fixes) {
-			if (p_title.empty() ? fix.automatic() : fix.title == p_title) {
-				std::vector<compiler::Fix::Edit> edits = fix.edits;
-				std::sort(edits.begin(), edits.end(), [](const compiler::Fix::Edit &p_a, const compiler::Fix::Edit &p_b) { return p_a.change.begin > p_b.change.begin; });
-				return edits;
+	for (const std::vector<compiler::Diagnostic> *diagnostics : { &p_result.errors, &p_result.warnings }) {
+		for (const compiler::Diagnostic &diagnostic : *diagnostics) {
+			for (const compiler::Fix &fix : diagnostic.fixes) {
+				if (p_title.empty() ? fix.automatic() : fix.title == p_title) {
+					std::vector<compiler::Fix::Edit> edits = fix.edits;
+					std::sort(edits.begin(), edits.end(), [](const compiler::Fix::Edit &p_a, const compiler::Fix::Edit &p_b) { return p_a.change.begin > p_b.change.begin; });
+					return edits;
+				}
 			}
 		}
 	}

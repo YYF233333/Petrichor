@@ -23,6 +23,7 @@ func run(errors) -> int:
 	check(c.through_values() == ["+a,b", 3, "=x,y"], "a method value, a lambda and callv() take the arguments as Callables")
 	check(c.connected() == [[2, ["loud"]]], "a method with a rest parameter connected to a signal")
 	check(c.bag() == [1, 2, 3] and c.tally() == 16, "new() and a method of a struct pass arguments to rest parameters")
+	check(c.layered() == [true, true], "a rest parameter of T?? keeps Some(None) and adds the Some an argument of T? takes")
 	check(str(c) == "rest 0", "an engine virtual method with a rest parameter")
 	var info := {}
 	for method in c.get_method_list():

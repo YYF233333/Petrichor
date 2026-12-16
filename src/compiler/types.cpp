@@ -30,18 +30,34 @@ std::string Type::builtin_name() const {
 	}
 }
 
+// The type as written (spec §2.4), each class, interface, struct and enum of a
+// script by its name or, for `p_error`, as errors name it.
+static std::string text(const Type &p_type, bool p_error);
+
 // `func(int, Node = ...) -> bool`, as written (spec §2.4, §3.11); `func(int)`
 // returns void.
-static std::string signature(const std::vector<Type> &p_params, size_t p_first, size_t p_optional = 0) {
-	std::string text = "(";
+static std::string signature(const std::vector<Type> &p_params, size_t p_first, size_t p_optional, bool p_error) {
+	std::string written = "(";
 	for (size_t i = p_first; i < p_params.size(); i++) {
-		text += (i > p_first ? ", " : "") + p_params[i].to_string() + (i + p_optional >= p_params.size() ? " = ..." : "");
+		written += (i > p_first ? ", " : "") + text(p_params[i], p_error) + (i + p_optional >= p_params.size() ? " = ..." : "");
 	}
-	return text + ")";
+	return written + ")";
 }
 
-std::string Type::to_string() const {
-	switch (kind) {
+// What awaiting a signal with these parameters gives (spec §9.6): the struct
+// "await Signal(a: int, b: String)".
+static std::string arguments_name(const std::vector<Type> &p_params, const std::vector<std::string> &p_names, bool p_error) {
+	std::string fields;
+	for (size_t i = 0; i < p_params.size(); i++) {
+		fields += (i > 0 ? ", " : "") + p_names[i] + ": " + text(p_params[i], p_error);
+	}
+	return std::string(bytecode::ARGUMENTS_NAME) + "(" + fields + ")";
+}
+
+static std::string text(const Type &p_type, bool p_error) {
+	const std::vector<Type> &args = p_type.args;
+	const std::string name = p_error ? p_type.error_name() : p_type.name;
+	switch (p_type.kind) {
 		case TypeKind::Error:
 			return "<error>";
 		case TypeKind::Void:
@@ -52,37 +68,70 @@ std::string Type::to_string() const {
 			return "None";
 		case TypeKind::Object: {
 			// PackedScene[T] carries the type of the scene's root (spec §7.4).
-			const std::string text = args.empty() ? name : name + "[" + args[0].to_string() + "]";
-			return nullable ? text + "?" : text;
+			const std::string written = args.empty() ? name : name + "[" + text(args[0], p_error) + "]";
+			return p_type.nullable ? written + "?" : written;
 		}
 		case TypeKind::Option:
 			if (!args.empty() && args[0].kind == TypeKind::Function) {
-				return "(" + args[0].to_string() + ")?"; // As written (spec §2.4).
+				return "(" + text(args[0], p_error) + ")?"; // As written (spec §2.4).
 			}
-			return (args.empty() ? std::string("<error>") : args[0].to_string()) + "?";
+			return (args.empty() ? std::string("<error>") : text(args[0], p_error)) + "?";
 		case TypeKind::Task:
-			return "Task[" + args[0].to_string() + "]" + (nullable ? "?" : "");
+			return "Task[" + text(args[0], p_error) + "]" + (p_type.nullable ? "?" : "");
 		case TypeKind::Function:
-			return std::string(is_async ? "async func" : "func") + signature(args, 1, optional_params) + (args.empty() || args[0].kind == TypeKind::Void ? std::string() : " -> " + args[0].to_string());
+			return std::string(p_type.is_async ? "async func" : "func") + signature(args, 1, p_type.optional_params, p_error) + (args.empty() || args[0].kind == TypeKind::Void ? std::string() : " -> " + text(args[0], p_error));
 		case TypeKind::Signal:
-			return "Signal" + signature(args, 0);
+			return "Signal" + signature(args, 0, 0, p_error);
 		case TypeKind::Builtin:
 		case TypeKind::PayloadEnum:
 			if (!args.empty()) {
-				std::string text = name + "[";
+				std::string written = name + "[";
 				for (size_t i = 0; i < args.size(); i++) {
-					text += (i > 0 ? ", " : "") + args[i].to_string();
+					written += (i > 0 ? ", " : "") + text(args[i], p_error);
 				}
-				return text + "]";
+				return written + "]";
 			}
 			return name;
-		case TypeKind::Unsupported:
 		case TypeKind::Struct:
+			return p_error && p_type.is_arguments() ? arguments_name(args, p_type.names, true) : name;
+		case TypeKind::Unsupported:
 		case TypeKind::Enum:
 			return name;
 		default:
-			return builtin_name();
+			return p_type.builtin_name();
 	}
+}
+
+std::string Type::to_string() const {
+	return text(*this, false);
+}
+
+std::string Type::error_text() const {
+	return text(*this, true);
+}
+
+// From `name`, which begins with the class_name of the file or else with the
+// file's name, which unlike a class_name has a dot, before as many names as
+// the path has inside the file.
+std::string Type::error_name() const {
+	if (kind == TypeKind::Object && !names.empty()) {
+		return names[0];
+	}
+	if (script.empty()) {
+		return name;
+	}
+	const bool member = kind != TypeKind::Object || is_interface;
+	const std::string path = script + (member ? "::" + interface_name() : std::string());
+	size_t head = name.size();
+	for (size_t at = path.find("::"); at != std::string::npos; at = path.find("::", at + 2)) {
+		head = head == 0 ? std::string::npos : name.rfind('.', head - 1);
+		if (head == std::string::npos) {
+			return name;
+		}
+	}
+	const std::string first = name.substr(0, head);
+	const std::string file = path.substr(0, path.find("::"));
+	return bytecode::error_name(first == file.substr(file.find_last_of('/') + 1) ? std::string() : first, path);
 }
 
 Type Type::result(const Type &p_value, const Type &p_error) {
@@ -100,11 +149,7 @@ Type Type::settled(const Type &p_value) {
 }
 
 Type Type::arguments(const Type &p_signal) {
-	std::string fields;
-	for (size_t i = 0; i < p_signal.args.size(); i++) {
-		fields += (i > 0 ? ", " : "") + p_signal.names[i] + ": " + p_signal.args[i].to_string();
-	}
-	Type type = structure(std::string(bytecode::ARGUMENTS_NAME) + "(" + fields + ")", std::string());
+	Type type = structure(arguments_name(p_signal.args, p_signal.names, false), std::string());
 	type.args = p_signal.args;
 	type.names = p_signal.names;
 	return type;

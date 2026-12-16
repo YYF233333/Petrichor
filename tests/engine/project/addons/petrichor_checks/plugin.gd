@@ -44,7 +44,7 @@ func _run(only: String) -> void:
 		await get_tree().process_frame
 	OS.add_logger(errors)
 
-	var checks: Array[Callable] = [_check_scene, _check_tool, _check_new_script, _check_reread_file, _check_header, _check_global_bases, _check_placeholder_fallback, _check_constant_defaults, _check_declared_preloads, _check_other_defaults, _check_struct_exports, _check_stored_exports, _check_scene_exports, _check_named_members, _check_inheritance_recovery, _check_instanced_scene_change, _check_instanced_unique, _check_shared_load, _check_scene_marks, _check_lookup, _check_completion]
+	var checks: Array[Callable] = [_check_scene, _check_tool, _check_static_first_use, _check_new_script, _check_reread_file, _check_header, _check_global_bases, _check_placeholder_fallback, _check_constant_defaults, _check_declared_preloads, _check_other_defaults, _check_struct_exports, _check_stored_exports, _check_scene_exports, _check_named_members, _check_inheritance_recovery, _check_instanced_scene_change, _check_instanced_unique, _check_shared_load, _check_scene_marks, _check_lookup, _check_completion]
 	checks.append(_check_highlighting)
 	checks.append_array([_check_members_overview, _check_documentation, _check_script_dialog, _check_autoload_by_uid, _check_rename_reloads, _check_rename_undo_moved])
 	if godot_4_7:
@@ -151,6 +151,87 @@ func _check_tool() -> void:
 	root.free()
 	for path in [base_path, tool_path, child_path]:
 		for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
+			DirAccess.remove_absolute(file)
+	DirAccess.remove_absolute(scene_path)
+
+
+# Spec §12.6: in the editor a class's static initialization runs when the class
+# is first used, also without @tool: by a static function's call through its
+# name, inherited too, by new() from this language or GDScript, by a static
+# variable's read through its name, inherited too, or by the engine making an
+# instance of it for a node, but not a placeholder. Its file's classes
+# initialize as the file's load runs them in the game: a base's file first,
+# then the class, then its inner classes each in its turn, also when an inner
+# class is used first or a class before it makes or calls one. Each runs once.
+func _check_static_first_use() -> void:
+	var prefix := "res://editor_first_use_"
+	var logged := "const Log = preload(\"editor_first_use_log.pet\")\n\n"
+	var scripts := {
+		"log": "pub static var entries: Array[String] = []\n",
+		"plain": logged + "static func _static_init() -> void:\n\tLog.entries.append(\"plain\")\n\n\npub static func ping() -> int:\n\treturn 1\n",
+		"called": logged + "pub static var count := 1\n\n\nstatic func _static_init() -> void:\n\tLog.entries.append(\"called\")\n\n\npub static func ping() -> int:\n\treturn 2\n",
+		"made": logged + "static func _static_init() -> void:\n\tLog.entries.append(\"made\")\n",
+		"made_gd": logged + "static func _static_init() -> void:\n\tLog.entries.append(\"made by GDScript\")\n",
+		"base": logged + "pub static var shared := 3\n\n\nstatic func _static_init() -> void:\n\tLog.entries.append(\"base\")\n\n\nclass BaseInner:\n\tstatic func _static_init() -> void:\n\t\tLog.entries.append(\"base inner\")\n",
+		"sub": "extends \"editor_first_use_base.pet\"\n\nconst SubLog = preload(\"editor_first_use_log.pet\")\n\n\nstatic func _static_init() -> void:\n\tSubLog.entries.append(\"sub\")\n",
+		"base2": logged + "static func _static_init() -> void:\n\tLog.entries.append(\"base2\")\n\n\npub static func ping() -> int:\n\treturn 4\n",
+		"sub2": "extends \"editor_first_use_base2.pet\"\n\nconst SubLog = preload(\"editor_first_use_log.pet\")\n\n\nstatic func _static_init() -> void:\n\tSubLog.entries.append(\"sub2\")\n",
+		"outer": logged + "pub static var x := 5\n\n\nstatic func _static_init() -> void:\n\tLog.entries.append(\"outer\")\n\n\nclass First:\n\tstatic func _static_init() -> void:\n\t\tLog.entries.append(\"first\")\n\n\nclass Second:\n\tstatic func _static_init() -> void:\n\t\tLog.entries.append(\"second\")\n",
+		"nest": logged + "static func _static_init() -> void:\n\tLog.entries.append(\"nest\")\n\n\npub class Inner:\n\tstatic func _static_init() -> void:\n\t\tLog.entries.append(\"nest inner\")\n\n\n\tpub static func ping() -> int:\n\t\treturn 6\n",
+		"turns": logged + "static func _static_init() -> void:\n\tLog.entries.append(\"turns\")\n\tInner.new()\n\tInner.ping()\n\tLog.entries.append(\"turns done\")\n\n\npub static func go() -> void:\n\tpass\n\n\nclass Inner:\n\tstatic func _static_init() -> void:\n\t\tLog.entries.append(\"inner\")\n\t\tLater.ping()\n\t\tLog.entries.append(\"inner done\")\n\n\n\tpub static func ping() -> void:\n\t\tpass\n\n\nclass Later:\n\tstatic func _static_init() -> void:\n\t\tLog.entries.append(\"later\")\n\n\n\tpub static func ping() -> void:\n\t\tpass\n",
+		"tool": "@tool\nextends Node\n\n" + logged + "static func _static_init() -> void:\n\tLog.entries.append(\"tool\")\n",
+		"placeholder": "extends Node\n\n" + logged + "static func _static_init() -> void:\n\tLog.entries.append(\"placeholder\")\n",
+		"driver": "const Plain = preload(\"editor_first_use_plain.pet\")\nconst Called = preload(\"editor_first_use_called.pet\")\nconst Made = preload(\"editor_first_use_made.pet\")\nconst Sub = preload(\"editor_first_use_sub.pet\")\nconst Sub2 = preload(\"editor_first_use_sub2.pet\")\nconst Outer = preload(\"editor_first_use_outer.pet\")\nconst Nest = preload(\"editor_first_use_nest.pet\")\nconst Turns = preload(\"editor_first_use_turns.pet\")\n\n\npub func plain() -> int:\n\treturn Plain.ping()\n\n\npub func called() -> int:\n\treturn Called.ping()\n\n\npub func made() -> RefCounted:\n\treturn Made.new()\n\n\npub func through_sub() -> int:\n\treturn Sub.shared\n\n\npub func through_sub2() -> int:\n\treturn Sub2.ping()\n\n\npub func outer() -> int:\n\treturn Outer.x\n\n\npub func nested() -> int:\n\treturn Nest.Inner.ping()\n\n\npub func turns() -> void:\n\tTurns.go()\n",
+	}
+	for name in scripts:
+		_write(prefix + name + ".pet", scripts[name])
+	var scene_path := prefix + "scene.tscn"
+	_write(scene_path, '[gd_scene format=3]\n\n[ext_resource type="Script" path="%stool.pet" id="1"]\n[ext_resource type="Script" path="%splaceholder.pet" id="2"]\n\n[node name="Root" type="Node"]\nscript = ExtResource("1")\n\n[node name="Plain" type="Node" parent="."]\nscript = ExtResource("2")\n' % [prefix, prefix])
+	var log_script: Script = load(prefix + "log.pet")
+	var driver: RefCounted = load(prefix + "driver.pet").new()
+	# What was logged since `before` entries.
+	var since := func(before: int) -> Array:
+		return log_script.get("entries").slice(before)
+	# What the driver's method logs.
+	var logs := func(method: String) -> Array:
+		var before: int = log_script.get("entries").size()
+		driver.call(method)
+		return since.call(before)
+
+	var plain: Array = logs.call("plain")
+	_check(plain == ["plain"], "a static function's call runs the static initialization of a class without static variables: %s" % [plain])
+	var called: Array = logs.call("called")
+	_check(called == ["called"], "a static function's call runs it, though the function uses no static variable: %s" % [called])
+	var made: Array = logs.call("made")
+	var mark: int = log_script.get("entries").size()
+	load(prefix + "made_gd.pet").new()
+	var made_gd: Array = since.call(mark)
+	_check(made == ["made"] and made_gd == ["made by GDScript"], "new() runs it, from this language and from GDScript: %s %s" % [made, made_gd])
+	var through_sub: Array = logs.call("through_sub")
+	_check(through_sub == ["base", "base inner", "sub"], "a static variable's read through a subclass's name runs the subclass's, after its base's file's: %s" % [through_sub])
+	var through_sub2: Array = logs.call("through_sub2")
+	_check(through_sub2 == ["base2", "sub2"], "a static function's call through a subclass's name runs the subclass's, after its base's: %s" % [through_sub2])
+	var outer: Array = logs.call("outer")
+	_check(outer == ["outer", "first", "second"], "a class's inner classes initialize after it, in order: %s" % [outer])
+	var nested: Array = logs.call("nested")
+	_check(nested == ["nest", "nest inner"], "using an inner class first initializes the class around it first: %s" % [nested])
+	var turns: Array = logs.call("turns")
+	_check(turns == ["turns", "turns done", "inner", "inner done", "later"], "an inner class waits its turn, though a class of its file before it makes or calls it first, as in the game: %s" % [turns])
+	mark = log_script.get("entries").size()
+	var root := (load(scene_path) as PackedScene).instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
+	var engine_made: Array = since.call(mark)
+	_check(engine_made == ["tool"], "the engine making a tool script's instance for a node runs it, and a placeholder does not: %s" % [engine_made])
+	root.free()
+	mark = log_script.get("entries").size()
+	for method in ["plain", "called", "made", "through_sub", "through_sub2", "outer", "nested", "turns"]:
+		driver.call(method)
+	load(prefix + "made_gd.pet").new()
+	var again: Array = since.call(mark)
+	_check(again.is_empty(), "each runs once: %s" % [again])
+	_check_errors([], "the static initializations report no errors")
+	driver = null
+	for name in scripts:
+		for file in [prefix + name + ".pet", prefix + name + ".pet.uid", (prefix + name + ".petc").replace("res://", "res://.godot/petrichor/")]:
 			DirAccess.remove_absolute(file)
 	DirAccess.remove_absolute(scene_path)
 
@@ -809,10 +890,10 @@ func _check_completion() -> void:
 
 # The script editor colors a script by the lexer's tokens, in the colors of the
 # settings GDScript's highlighter reads. Columns count characters, not bytes,
-# and a string in triple quotes goes on to the next line.
+# and a string goes on to the next line, in triple quotes or not.
 func _check_highlighting() -> void:
 	var path := "res://editor_highlight.pet"
-	_write(path, "extends Node\n\n@export pub var speed := 1.0\nvar title := \"雨后\" + str(1)\nvar poem := \"\"\"雨\n后\"\"\" + \"!\"\n")
+	_write(path, "extends Node\n\n@export pub var speed := 1.0\nvar title := \"雨后\" + str(1)\nvar poem := \"\"\"雨\n后\"\"\" + \"!\"\nvar verse := \"晴\n天\" + \"!\"\n")
 	EditorInterface.edit_script(load(path))
 	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
 	var shown := func(line: int, column: int, setting: String) -> bool:
@@ -825,6 +906,7 @@ func _check_highlighting() -> void:
 	_check(shown.call(2, 1, "gdscript/annotation_color") and shown.call(2, 8, "keyword_color"), "the script editor colors annotations and keywords")
 	_check(shown.call(3, 18, "symbol_color") and shown.call(3, 20, "gdscript/global_function_color"), "the script editor colors by characters after Chinese text")
 	_check(shown.call(5, 0, "string_color") and shown.call(5, 5, "symbol_color"), "the script editor colors a string in triple quotes over its lines")
+	_check(shown.call(7, 0, "string_color") and shown.call(7, 3, "symbol_color"), "the script editor colors a string in double quotes over its lines (spec §2.2)")
 	_check_errors([], "highlighting reports nothing")
 	for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
 		DirAccess.remove_absolute(file)
@@ -1602,9 +1684,19 @@ func _check_quick_fixes() -> void:
 	_check(target_code.text == made_pub, "opened, that script shows the fix")
 	await _press(target_code, "ui_undo")
 	_check(target_code.text == moved and FileAccess.get_file_as_string(target) == made_pub, "Ctrl+Z in that script undoes it, which changes that script alone")
+
+	# A hint has its fix too (spec §7.3).
+	var hinted := dir + "/hinted.pet"
+	_write(hinted, "extends Node\n\nfunc f() -> Node:\n\treturn $\"/root/Registered\"\n")
+	EditorInterface.edit_script(load(hinted))
+	var hinted_code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	list = _quick_fixes(hinted_code, 3)
+	var listed := list.get_item_text(0) if list.item_count == 1 else str(list.item_count)
+	_choose(list, 0)
+	_check(listed == "Write Registered" and hinted_code.text == "extends Node\n\nfunc f() -> Node:\n\treturn Registered\n", "the hint on a literal path from the root to an autoload lists its fix, which writes the autoload's name: " + listed)
 	_check_errors([], "quick fixes report nothing")
 
-	for file in [user, target]:
+	for file in [user, target, hinted]:
 		EditorInterface.get_script_editor().close_file(file)
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))
@@ -2055,7 +2147,7 @@ func _check_stored_exports() -> void:
 	var script: Script = ResourceLoader.load(script_path, "", ResourceLoader.CACHE_MODE_IGNORE)
 	_check(_compiles(script, script_path), "a script compiles whatever its scenes store")
 	var warnings := _scene_marks(derived)
-	_check(warnings.contains("the value stored for \"hit\" of . does not fit its type: editor_check_stored.pet.Hit.damage is missing."), "a scene that inherits another replaces the whole value, here without a field that has no default; the error is marked on the node of the scene that stores it: " + warnings)
+	_check(warnings.contains("the value stored for \"hit\" of . does not fit its type: res://editor_check_stored.pet.Hit.damage is missing."), "a scene that inherits another replaces the whole value, here without a field that has no default; the error is marked on the node of the scene that stores it: " + warnings)
 
 	await _write_after(derived, inherit % [base, '{"damage": 7}'], FileAccess.get_modified_time(derived))
 	# Saving tells the editor of a change once the frame ends

@@ -356,9 +356,12 @@ void check_recovery(const std::string &p_source, const std::function<void(const 
 				exempt_to++;
 			}
 		}
-		// A triple quote cut in half leaves a string open to the next one.
-		const std::string whole = file.text.substr(start, end - start);
-		if (whole.find("\"\"\"") != std::string::npos || whole.find("'''") != std::string::npos) {
+		// A string that the cut reaches into may be left open to the next
+		// quote, as any string spans lines (spec §2.2).
+		const bool string_cut = std::any_of(file.tokens.begin(), file.tokens.end(), [&](const Token &p_token) {
+			return (p_token.kind == TokenKind::String || p_token.kind == TokenKind::StringName || p_token.kind == TokenKind::NodePath) && p_token.offset < end && p_token.end() > cut;
+		});
+		if (string_cut) {
 			exempt_from = int(line + 2);
 			exempt_to = int(file.line_starts.size()) + 1;
 		}

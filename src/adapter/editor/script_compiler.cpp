@@ -424,11 +424,13 @@ int completion_location(const compiler::CompletionItem &p_item) {
 	return LOCATIONS[int(p_item.place)] | (p_item.place == compiler::CompletionItem::Place::Member ? p_item.depth : 0);
 }
 
-std::vector<compiler::Diagnostic> fixable(std::vector<compiler::Diagnostic> p_errors, const std::string &p_path) {
+std::vector<compiler::Diagnostic> fixable(const compiler::CompileResult &p_result, const std::string &p_path) {
+	std::vector<compiler::Diagnostic> diagnostics = p_result.errors;
 	const std::vector<compiler::Diagnostic> placed = analysis().placed_errors(p_path);
-	p_errors.insert(p_errors.end(), placed.begin(), placed.end());
+	diagnostics.insert(diagnostics.end(), placed.begin(), placed.end());
+	diagnostics.insert(diagnostics.end(), p_result.warnings.begin(), p_result.warnings.end());
 	std::vector<compiler::Diagnostic> found;
-	for (compiler::Diagnostic &error : p_errors) {
+	for (compiler::Diagnostic &error : diagnostics) {
 		for (compiler::Fix &fix : error.fixes) {
 			for (compiler::Fix::Edit &edit : fix.edits) {
 				edit.file = edit.file.empty() ? p_path : edit.file;
@@ -502,7 +504,7 @@ FileEdits fix_again(const std::string &p_path, const compiler::Stamp &p_stamp, c
 			changes[p_path] = edits;
 		}
 	}
-	for (const compiler::Diagnostic &error : p_error ? fixable(result->errors, p_path) : std::vector<compiler::Diagnostic>()) {
+	for (const compiler::Diagnostic &error : p_error ? fixable(*result, p_path) : std::vector<compiler::Diagnostic>()) {
 		const auto fix = std::find_if(error.fixes.begin(), error.fixes.end(), [&](const compiler::Fix &p_fix) { return p_fix.title == p_title; });
 		if (changes.empty() && error.begin == p_error->begin && error.end == p_error->end && error.message == p_error->message && error.file == p_error->file && fix != error.fixes.end()) {
 			for (const compiler::Fix::Edit &edit : fix->edits) {

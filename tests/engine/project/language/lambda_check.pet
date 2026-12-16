@@ -257,3 +257,140 @@ pub func out_of_bounds() -> func(Array) -> Variant:
 pub func call_relay(relay: func() -> void) -> void:
 	relay.call()
 	after_error = 2
+
+
+# A function value of this language keeps its values also through callv()
+# and after bind(), whose arguments and result the engine passes on (spec
+# §8.1).
+pub func spread_options() -> Array[bool]:
+	var inner_none: int?? = Some(None)
+	var same := func() -> int??: return Some(None)
+	var narrower: func() -> int?? = func() -> int?: return None
+	return [same.callv([]) == inner_none, narrower.callv([]) == inner_none]
+
+
+pub func bound_options() -> Array[bool]:
+	var inner_none: int?? = Some(None)
+	var result := func(_tag: int) -> int??: return Some(None)
+	var argument := func(x: int??, _tag: int) -> bool: return x == inner_none
+	var wider: func(int?) -> bool = argument.bind(1)
+	return [result.bind(1).call() == inner_none, argument.bind(1).call(inner_none), wider.call(None)]
+
+
+# Each Option that the function type adds to the function value's own types
+# is a Some, as an assignment adds it (spec §3.14).
+pub func added_options() -> Array[bool]:
+	var inner_none: int?? = Some(None)
+	var twice: int??? = Some(Some(None))
+	var wider: func(int?) -> bool = func(x: int??) -> bool: return x == inner_none
+	var widest: func(int?) -> bool = func(x: int???) -> bool: return x == twice
+	var narrower: func() -> int?? = func() -> int?: return None
+	var narrowest: func() -> int??? = func() -> int?: return None
+	var nothing: Variant = null
+	var held: Variant? = nothing
+	var any: func() -> Variant? = func() -> Variant: return null
+	return [wider.call(None), widest.call(None), narrower.call() == inner_none, narrowest.call() == twice, any.call() == held]
+
+
+# Also for a coroutine, whose result a Task holds until it is awaited, also
+# after it suspends, and settled() (spec §9.2).
+signal poked
+
+
+pub func async_options() -> Array[bool]:
+	var inner_none: int?? = Some(None)
+	var narrower: async func() -> int?? = async func() -> int?: return None
+	var later: async func() -> int?? = async func() -> int?:
+		await poked
+		return None
+	var wider: async func(int?) -> bool = async func(x: int??) -> bool: return x == inner_none
+	var seen: Array[bool] = []
+	var check := async func():
+		seen.append(await narrower.call() == inner_none)
+		seen.append(await later.call() == inner_none)
+		seen.append(await wider.call(None))
+		match await narrower.call().settled():
+			Finished(var value): seen.append(value == inner_none)
+			_: seen.append(false)
+	check.call().detach()
+	poked.emit()
+	return seen
+
+
+# A container keeps a value of this language's own type in a box, which
+# GDScript reads out as a Callable that cannot be called. Only a box of a
+# function type holds a function value (spec §3.14, §10.1).
+pub struct Payload:
+	var n: int
+
+
+pub struct Handler:
+	var run: func(RefCounted) -> String
+
+
+pub func option_boxes() -> Array[(func(Resource) -> String)?]:
+	return [Some(func(r: Resource) -> String: return "resource")]
+
+
+pub func nested_boxes() -> Array[(func(RefCounted) -> String)??]:
+	return [Some(Some(func(r: RefCounted) -> String: return "nested"))]
+
+
+pub func payload_boxes() -> Array[Payload]:
+	return [Payload(n = 1)]
+
+
+pub func function_boxes() -> Array[func(Object) -> String]:
+	return [func(o: Object) -> String: return o.get_class()]
+
+
+pub func run_given(f: func(RefCounted) -> String) -> String:
+	return f.call(RefCounted.new())
+
+
+pub func run_maybe(f: (func(RefCounted) -> String)?) -> String:
+	return f.unwrap().call(RefCounted.new())
+
+
+pub func run_handler(h: Handler) -> String:
+	return h.run.call(RefCounted.new())
+
+
+pub func run_made(make: func() -> func(RefCounted) -> String) -> String:
+	return make.call().call(RefCounted.new())
+
+
+pub var handler: func(RefCounted) -> String = func(r: RefCounted) -> String: return "default"
+
+
+pub func run_handler_member() -> String:
+	return handler.call(RefCounted.new())
+
+
+var maybe_runs: Array[(func(RefCounted) -> String)?] = []
+
+
+pub func maybe_runs_out() -> Array[(func(RefCounted) -> String)?]:
+	return maybe_runs
+
+
+pub func run_first() -> String:
+	return maybe_runs[0].unwrap().call(RefCounted.new())
+
+
+pub signal handed(f: func(RefCounted) -> String)
+pub signal sent(f: func(RefCounted) -> String)
+pub var heard := 0
+
+
+pub func listen() -> void:
+	handed.connect(func(f: func(RefCounted) -> String): heard += 1)
+
+
+pub async func await_sent() -> void:
+	var f := await sent
+	heard += 10
+
+
+pub func callable_back(c: Callable) -> Callable:
+	return c

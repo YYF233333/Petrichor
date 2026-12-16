@@ -372,7 +372,7 @@ class Parser {
 		SHIFT,
 		ADDITIVE,
 		MULTIPLICATIVE,
-		SIGN, // `-`, `~` and `await`, as a prefix.
+		SIGN, // `-`, `+` and `~`, as a prefix.
 		POWER,
 	};
 
@@ -432,15 +432,8 @@ class Parser {
 	// With `p_first`, the operand already parsed is the left of what follows.
 	std::unique_ptr<Expr> operators(int p_level, std::unique_ptr<Expr> p_first = nullptr) {
 		std::unique_ptr<Expr> left = std::move(p_first);
-		if (!left && p_level <= NOT && (check(TokenKind::Not) || check(TokenKind::Bang))) {
-			// `!` is `not`, as in GDScript.
-			const Token &op = advance();
-			left = unary_op(op, TokenKind::Not, operators(NOT), index(op));
-		} else if (!left && (p_level <= SIGN || check(TokenKind::Minus) || check(TokenKind::Tilde))) {
-			// The right side of `**` may start with a sign, as in `2 ** -1`.
-			left = unary();
-		} else if (!left) {
-			left = type_test();
+		if (!left) {
+			left = at_prefix() ? prefixed() : type_test();
 		}
 		for (int level = binary_level(); level >= p_level; level = binary_level()) {
 			const Token &first = peek();
@@ -458,35 +451,51 @@ class Parser {
 		return left;
 	}
 
-	std::unique_ptr<Expr> unary() {
-		if (check(TokenKind::Await)) {
-			auto expr = make(ExprKind::Await, advance());
-			const bool was_awaiting = awaiting;
-			awaiting = true;
-			expr->left = unary();
-			awaiting = was_awaiting;
-			expr->range = span(expr->range.first);
-			return awaiting ? std::move(expr) : postfix(std::move(expr));
+	// A prefix operator comes next. GDScript takes one wherever an operand
+	// starts, however tightly what is around it binds
+	// (modules/gdscript/gdscript_parser.cpp:2799-2810; 6b1d992).
+	bool at_prefix() const {
+		return check(TokenKind::Not) || check(TokenKind::Bang) || check(TokenKind::Minus) || check(TokenKind::Plus) || check(TokenKind::Tilde);
+	}
+
+	// A prefix operator, which takes what follows by its own precedence, as
+	// in GDScript: `not` up to an `and`, an `or` or a conditional, a sign and
+	// `~` up to a `**` (modules/gdscript/gdscript_parser.cpp:2948-2990; 6b1d992).
+	// So `a == not b == c` is `a == (not (b == c))`.
+	std::unique_ptr<Expr> prefixed() {
+		const Token &op = advance();
+		if (op.kind == TokenKind::Not || op.kind == TokenKind::Bang) {
+			// `!` is `not`, as in GDScript.
+			return unary_op(op, TokenKind::Not, operators(NOT), index(op));
 		}
-		if (check(TokenKind::Minus) || check(TokenKind::Tilde)) {
-			const Token &op = advance();
-			auto expr = unary_op(op, op.kind, unary(), index(op));
-			if (op.kind == TokenKind::Minus && expr->left->kind == ExprKind::IntLiteral && expr->left->int_overflows) {
-				// -9223372036854775808 is the smallest int; its magnitude alone is not.
-				auto literal = std::move(expr->left);
-				literal->int_overflows = false;
-				literal->range = expr->range;
-				return literal;
-			}
-			return expr;
+		auto expr = unary_op(op, op.kind, operators(SIGN), index(op));
+		if (op.kind == TokenKind::Minus && expr->left->kind == ExprKind::IntLiteral && expr->left->int_overflows) {
+			// -9223372036854775808 is the smallest int; its magnitude alone is not.
+			auto literal = std::move(expr->left);
+			literal->int_overflows = false;
+			literal->range = expr->range;
+			return literal;
 		}
-		return operators(POWER);
+		return expr;
+	}
+
+	// `await` takes a prefix operator with what it takes, or a value with its
+	// calls, members and subscripts; a `**` or an `is` after that applies to
+	// what it gives (modules/gdscript/gdscript_parser.cpp:3226-3240; 6b1d992).
+	std::unique_ptr<Expr> awaited() {
+		auto expr = make(ExprKind::Await, advance());
+		const bool was_awaiting = awaiting;
+		awaiting = true;
+		expr->left = at_prefix() ? prefixed() : (check(TokenKind::Await) ? awaited() : postfix());
+		awaiting = was_awaiting;
+		expr->range = span(expr->range.first);
+		return awaiting ? std::move(expr) : postfix(std::move(expr));
 	}
 
 	// `x is T` and `x is not T` bind tighter than arithmetic, as in GDScript
 	// (gdscript_parser.h:1451).
 	std::unique_ptr<Expr> type_test() {
-		auto expr = postfix();
+		auto expr = check(TokenKind::Await) ? awaited() : postfix();
 		while (check(TokenKind::Is)) {
 			auto test = make(ExprKind::TypeTest, advance());
 			test->bool_value = match(TokenKind::Not);
@@ -2147,6 +2156,28 @@ std::vector<std::pair<std::string, bool>> annotation_names(AnnotationPlace p_pla
 	return names;
 }
 
+namespace {
+
+// Whether the error comes right after a string that spans lines, as one
+// that lacks its closing quote goes on through the code after it; it then
+// names the line the string starts on (spec §2.2).
+bool after_lines_of_string(const SourceFile &p_file, Diagnostic &r_error) {
+	const std::vector<Token> &tokens = p_file.tokens;
+	const auto next = std::lower_bound(tokens.begin(), tokens.end(), r_error.begin, [](const Token &p_token, uint32_t p_at) { return p_token.offset < p_at; });
+	if (next == tokens.begin()) {
+		return false;
+	}
+	const Token &string = *std::prev(next);
+	const bool literal = string.kind == TokenKind::String || string.kind == TokenKind::StringName || string.kind == TokenKind::NodePath;
+	if (!literal || string.end() > r_error.begin || p_file.text.find('\n', string.offset) >= string.end()) {
+		return false;
+	}
+	r_error.message += " The string before it starts on line " + std::to_string(p_file.position(string.offset).line) + ".";
+	return true;
+}
+
+} // namespace
+
 ClassDecl parse(std::string p_source, std::vector<Diagnostic> &r_errors, bool p_header_only, const std::function<void(const Token &, AnnotationPlace)> &p_on_annotation) {
 	const auto file = std::make_shared<SourceFile>();
 	file->text = std::move(p_source);
@@ -2173,17 +2204,21 @@ ClassDecl parse(std::string p_source, std::vector<Diagnostic> &r_errors, bool p_
 		}
 		// One error for one cause: what the parser finds wrong inside a
 		// bracket that is never closed, or on a line with an error of the
-		// lexer, follows from that error.
+		// lexer, follows from that error. Right after a string that spans
+		// lines, it follows from the string, as an unterminated one after
+		// it on the line does.
 		std::vector<int> lexed_lines;
-		for (const Diagnostic &error : lexed) {
+		for (Diagnostic &error : lexed) {
 			lexed_lines.push_back(file->position(error.begin).line);
+			after_lines_of_string(*file, error);
 		}
 		r_errors.insert(r_errors.end(), lexed.begin(), lexed.end());
-		for (const Diagnostic &error : parsed) {
+		for (Diagnostic &error : parsed) {
 			const bool inside = std::any_of(recovered.begin(), recovered.end(), [&](const std::pair<uint32_t, uint32_t> &p_range) {
 				return error.begin >= p_range.first && error.begin <= p_range.second;
 			});
-			if (!inside && std::find(lexed_lines.begin(), lexed_lines.end(), file->position(error.begin).line) == lexed_lines.end()) {
+			const bool after_string = after_lines_of_string(*file, error);
+			if (!inside && (after_string || std::find(lexed_lines.begin(), lexed_lines.end(), file->position(error.begin).line) == lexed_lines.end())) {
 				r_errors.push_back(error);
 			}
 		}

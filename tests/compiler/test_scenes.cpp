@@ -316,7 +316,7 @@ TEST_CASE("preload() of a scene is a PackedScene of the scene's root") {
 
 	// The class of the root's script, when it has one of this language.
 	CHECK(errors("var shot := preload(\"res://objects/impact.tscn\").instantiate()\n\tshot.play_shot()").empty());
-	CHECK(contains(errors("var n: Label = preload(\"res://objects/impact.tscn\").instantiate()"), "Cannot assign a value of type impact.pet as Label"));
+	CHECK(contains(errors("var n: Label = preload(\"res://objects/impact.tscn\").instantiate()"), "Cannot assign a value of type res://objects/impact.pet as Label"));
 	CHECK(errors("var s: PackedScene[Node3D] = preload(\"res://objects/platform.tscn\")").empty());
 	CHECK(errors("var n: Node3D = preload(\"res://objects/legacy.tscn\").instantiate()").empty());
 	// Relative to the script's directory, and simplified as the engine does.
@@ -841,7 +841,7 @@ TEST_CASE("an abstract class is set on no node of a scene, which the scene's che
 	project.scenes = { scene };
 	const std::vector<compiler::Diagnostic> errors = check_scenes_in(source, project).errors;
 	REQUIRE(errors.size() == 1);
-	CHECK(errors[0].message == "res://enemies.tscn: Unit has test.pet, which is abstract and cannot be set on a node.");
+	CHECK(errors[0].message == "res://enemies.tscn: Unit has res://test.pet, which is abstract and cannot be set on a node.");
 	CHECK((errors[0].scene == "res://enemies.tscn" && errors[0].node == "Unit"));
 	CHECK((errors[0].file == "res://test.pet" && errors[0].line == 2));
 	CHECK(compile_in(source, project).errors.empty());
@@ -859,8 +859,8 @@ TEST_CASE("a scene or a resource file sets no script whose _init has required pa
 	// A subclass without its own _init() runs this one, and its check reports it.
 	const compiler::CompileResult checked = check_scenes_in(unit, project);
 	REQUIRE(checked.errors.size() == 2);
-	CHECK(messages(checked) == "1:9: res://enemies.tscn: Archer has archer.pet, whose _init() has required parameters, which the engine does not pass.\n"
-							   "5:6: res://enemies.tscn: Unit has test.pet, whose _init() has required parameters, which the engine does not pass.\n");
+	CHECK(messages(checked) == "1:9: res://enemies.tscn: Archer has res://archer.pet, whose _init() has required parameters, which the engine does not pass.\n"
+							   "5:6: res://enemies.tscn: Unit has res://test.pet, whose _init() has required parameters, which the engine does not pass.\n");
 	CHECK((checked.errors[1].scene == "res://enemies.tscn" && checked.errors[1].node == "Unit"));
 	CHECK_FALSE(checked.ok());
 	CHECK(compile_in(unit, project).errors.empty());
@@ -871,8 +871,8 @@ TEST_CASE("a scene or a resource file sets no script whose _init has required pa
 	file.resources = { { "res://loot.tres", "res://test.pet" }, { "res://loot.tres::Resource_k2x", "res://test.pet" } };
 	resources.scenes = { file };
 	const std::string loot = "extends Resource\n\nfunc _init(p_count: int):\n\tpass\n";
-	CHECK(messages(check_scenes_in(loot, resources)) == "3:6: res://loot.tres: the resource has test.pet, whose _init() has required parameters, which the engine does not pass.\n"
-														"3:6: res://loot.tres: the resource Resource_k2x has test.pet, whose _init() has required parameters, which the engine does not pass.\n");
+	CHECK(messages(check_scenes_in(loot, resources)) == "3:6: res://loot.tres: the resource has res://test.pet, whose _init() has required parameters, which the engine does not pass.\n"
+														"3:6: res://loot.tres: the resource Resource_k2x has res://test.pet, whose _init() has required parameters, which the engine does not pass.\n");
 	CHECK(check_scenes_in("extends Resource\n\nfunc _init(p_count: int = 1):\n\tpass\n", resources).errors.empty());
 }
 
@@ -987,6 +987,90 @@ TEST_CASE("get_node() of a literal path is typed as $X; get_node_or_null() as T?
 	CHECK(contains(messages(compile_in("@parent(Node2D)\nextends Node\n\nfunc f():\n\tvar p: Label = get_node(\"..\")\n", FakeProject())), "Cannot assign a value of type Node2D as Label"));
 }
 
+TEST_CASE("get_node() on a node that a path on this node gives is typed by the two paths joined, as that path is (spec §7.1, §7.2)") {
+	FakeProject project = hud_scene();
+	project.scenes[0].nodes.push_back({ "HUD/Panel", "Control", "" });
+	project.scenes[0].nodes.push_back({ "HUD/Panel/Ammo", "Label", "", false, "", true });
+	project.scenes[0].nodes.push_back({ "HUD/Panel/Ammo/Icon", "TextureRect", "" });
+	const auto assigned = [&](const std::string &p_value) { return hud_errors("var n: Node3D = " + p_value, project); };
+	CHECK(contains(assigned("$Panel.get_node(\"Ammo\")"), "Cannot assign a value of type Label as Node3D"));
+	CHECK(contains(assigned("get_node(\"Panel\").get_node(\"Ammo/Icon\")"), "Cannot assign a value of type TextureRect as Node3D"));
+	CHECK(contains(assigned("self.get_node(\"Panel\").get_node(\"Ammo\").get_node(\"Icon\")"), "Cannot assign a value of type TextureRect as Node3D"));
+	CHECK(contains(assigned("%Ammo.get_node(\"Icon\")"), "Cannot assign a value of type TextureRect as Node3D"));
+	CHECK(contains(assigned("$Panel.get_node(\"../Health\")"), "Cannot assign a value of type Label as Node3D"));
+	CHECK(contains(assigned("$Panel.get_node_or_null(\"Ammo\")"), "Cannot assign a value of type Label? as Node3D"));
+	CHECK(contains(assigned("$Panel.get_node_or_null(\"Gun\")"), "Cannot assign a value of type Node? as Node3D"));
+	// Not through a variable, nor through what get_node_or_null() gives.
+	CHECK(contains(hud_errors("var panel: Control = $Panel\n\tvar n: Node3D = panel.get_node(\"Ammo\")", project), "Cannot assign a value of type Node as Node3D"));
+	CHECK(contains(assigned("get_node_or_null(\"Panel\").unwrap().get_node(\"Ammo\")"), "Cannot assign a value of type Node as Node3D"));
+	// A node that no scene has there, as $Panel/Gun.
+	CHECK(contains(hud_errors("$Panel.get_node(\"Gun\").queue_free()", project), "res://main.tscn: HUD has no node at \"Panel/Gun\"."));
+	// Checked at run time, in case the tree has changed since.
+	const compiler::CompileResult result = compile_in("extends CanvasLayer\n\nfunc f() -> Label:\n\treturn $Panel.get_node(\"Ammo\")\n", project);
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	find_instruction(function_named(result.module, "f"), bytecode::Op::CHECK_OBJECT);
+
+	// The scenes must agree on its class; one that lacks it has the error,
+	// whose fix gets the node with get_node_or_null(), under has_node() too.
+	compiler::Scene menu;
+	menu.path = "res://menu.tscn";
+	menu.nodes = { { ".", "CanvasLayer", "res://test.pet" }, { "Panel", "Control", "" }, { "Panel/Ammo", "TextureRect", "" }, { "Panel/Score", "Label", "" } };
+	project.scenes.push_back(menu);
+	CHECK(contains(hud_errors("var n = $Panel.get_node(\"Ammo\")", project), "is a Label in res://main.tscn but a TextureRect in res://menu.tscn"));
+	const std::string head = "extends CanvasLayer\n\nfunc f():\n\t";
+	const compiler::CompileResult lacking = check_scenes_in(head + "var n: Label = $Panel.get_node(\"Score\")\n", project);
+	REQUIRE(lacking.errors.size() == 1);
+	CHECK(lacking.errors[0].message == "res://main.tscn: HUD has no node at \"Panel/Score\".");
+	REQUIRE(lacking.errors[0].fixes.size() == 1);
+	CHECK(lacking.errors[0].fixes[0].kind == compiler::FixKind::GetNodeOrNull);
+	CHECK(lacking.errors[0].fixes[0].edits[0].change.new_text == "get_node_or_null(\"Score\")");
+	const compiler::CompileResult guarded = check_scenes_in(head + "if $Panel.has_node(\"Score\"):\n\t\t$Panel.get_node(\"Score\").queue_free()\n", project);
+	REQUIRE(guarded.errors.size() == 1);
+	REQUIRE(guarded.errors[0].fixes.size() == 1);
+	CHECK(guarded.errors[0].fixes[0].kind == compiler::FixKind::GuardedNode);
+}
+
+TEST_CASE("get_node() on an object of a class that scenes have is typed by those scenes, which report nothing (spec §7.1)") {
+	FakeProject project;
+	project.add_script("res://enemy.pet", "class_name Enemy\nextends Node2D\n", "Enemy");
+	project.add_script("res://boss.pet", "extends \"res://enemy.pet\"\n");
+	compiler::Scene grunt;
+	grunt.path = "res://grunt.tscn";
+	grunt.nodes = { { ".", "Node2D", "res://enemy.pet" }, { "Sprite", "Label", "" }, { "Hat", "Label", "" }, { "Aura", "Node2D", "" } };
+	// A scene with a subclass is one of the class's.
+	compiler::Scene boss;
+	boss.path = "res://boss.tscn";
+	boss.nodes = { { ".", "Node2D", "res://boss.pet" }, { "Sprite", "Label", "" }, { "Aura", "Timer", "" } };
+	project.scenes = { grunt, boss };
+	const auto errors = [&](const std::string &p_parameter, const std::string &p_body) {
+		return messages(compile_in("extends Node\n\nfunc f(" + p_parameter + "):\n\t" + p_body + "\n", project));
+	};
+	CHECK(contains(errors("enemy: Enemy", "var n: Node3D = enemy.get_node(\"Sprite\")"), "Cannot assign a value of type Label as Node3D"));
+	CHECK(contains(errors("enemy: Enemy", "var n: Node3D = enemy.get_node_or_null(\"Sprite\")"), "Cannot assign a value of type Label? as Node3D"));
+	// A scene that lacks the node leaves the type to the others.
+	CHECK(errors("enemy: Enemy", "enemy.get_node(\"Hat\").text = \"\"").empty());
+	// Classes that differ, and a node that no scene has, leave the engine's Node.
+	CHECK(errors("enemy: Enemy", "var a: Node = enemy.get_node(\"Aura\")\n\tvar g: Node = enemy.get_node(\"Gun\")").empty());
+	CHECK(contains(errors("enemy: Enemy", "var a: Node2D = enemy.get_node(\"Aura\")"), "Cannot assign a value of type Node as Node2D"));
+	// Checked at run time, as the scenes may not have built the object.
+	const compiler::CompileResult result = compile_in("extends Node\n\nfunc f(enemy: Enemy) -> Label:\n\treturn enemy.get_node(\"Sprite\")\n", project);
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	find_instruction(function_named(result.module, "f"), bytecode::Op::CHECK_OBJECT);
+	// A class of another language, by its scenes too.
+	project.sources["res://legacy.gd"] = "class_name Legacy\nextends Node2D\n";
+	project.global_classes["Legacy"] = "res://legacy.gd";
+	compiler::ForeignClass legacy;
+	legacy.name = "Legacy";
+	legacy.native = "Node2D";
+	project.foreign["res://legacy.gd"] = legacy;
+	project.scenes.push_back({ "res://legacy.tscn", { { ".", "Node2D", "res://legacy.gd" }, { "Sprite", "Label", "" } } });
+	CHECK(contains(errors("old: Legacy", "var n: Node3D = old.get_node(\"Sprite\")"), "Cannot assign a value of type Label as Node3D"));
+	// A class on no scene, and a class of the engine, leave Node.
+	project.add_script("res://loose.pet", "class_name Loose\nextends Node2D\n", "Loose");
+	CHECK(contains(errors("loose: Loose", "var n: Node2D = loose.get_node(\"Sprite\")"), "Cannot assign a value of type Node as Node2D"));
+	CHECK(contains(errors("node: Node2D", "var n: Node2D = node.get_node(\"Sprite\")"), "Cannot assign a value of type Node as Node2D"));
+}
+
 TEST_CASE("a scene used only as the base of inherited scenes may lack a node that they have (spec §7.2)") {
 	FakeProject project;
 	compiler::Scene base;
@@ -1030,24 +1114,44 @@ TEST_CASE("a scene that nothing references may lack a node that another scene ha
 	CHECK(contains(messages(compile_in("extends Node2D\n\nfunc f():\n\t%Missing.name = &\"x\"\n", project)), "res://cpu_ship.tscn: %Missing leads out of the scene"));
 }
 
-TEST_CASE("a literal path from the root into an autoload names the autoload instead (spec §7.3)") {
+// Spec §7.3.
+TEST_CASE("a literal path from the root to an autoload has the autoload's class, with a hint to write its name") {
 	FakeProject project = hud_scene();
 	project.autoloads["Music"] = "res://music.pet";
 	project.add_script("res://music.pet", "extends Node\n\n\npub func play() -> void:\n\tpass\n");
-	CHECK(contains(hud_errors("var n: Node = $\"/root/Music\"", project), "$\"/root/Music\" is the autoload Music; write Music."));
-	CHECK(contains(hud_errors("var n: Node = $/root/Music/Player", project), "$\"/root/Music/Player\" is in the autoload Music; write Music.get_node(\"Player\")."));
-	CHECK(contains(hud_errors("var n := get_node_or_null(\"/root/Music\")", project), "get_node_or_null(\"/root/Music\") is the autoload Music; write Music."));
-	// The fix writes it, and the check goes on with what it gives.
 	const auto in_f = [](const std::string &p_body) { return "extends CanvasLayer\n\n\nfunc f() -> void:\n\t" + p_body + "\n"; };
+	const auto hints = [&](const std::string &p_source) {
+		std::string text;
+		for (const compiler::Diagnostic &hint : compile_in(p_source, project).warnings) {
+			text += std::to_string(hint.line) + ":" + std::to_string(hint.column) + ": " + hint.warning + ": " + hint.message + (hint.severity == compiler::Severity::Hint ? "" : " (not a hint)") + "\n";
+		}
+		return text;
+	};
+	CHECK(hud_errors("$\"/root/Music\".play()\n\tget_node(\"/root/Music\").play()\n\tNode.new().get_node(\"/root/Music\").play()", project).empty());
+	CHECK(contains(hud_errors("var n: Label = $\"/root/Music\"", project), "Cannot assign a value of type res://music.pet as Label"));
+	CHECK(contains(hud_errors("var n: Label = get_node_or_null(\"/root/Music\")", project), "Cannot assign a value of type res://music.pet? as Label"));
+	// A discarded result, also of a path from this node, is not checked.
+	CHECK(hud_errors("get_node_or_null(\"/root/Music\")\n\tget_node_or_null(\"Health\")", project).empty());
+	// A path into it is a Node.
+	CHECK(contains(hud_errors("var n: Label = $/root/Music/Player", project), "Cannot assign a value of type Node as Label"));
+	CHECK(hints(in_f("$\"/root/Music\".play()")) == "5:2: autoload_by_path: $\"/root/Music\" finds the autoload Music by the place it has in the tree, which a rename or a replacement of the autoload changes; write Music.\n");
+	CHECK(hints(in_f("var n := get_node(\"/root/Music/Player\")")) == "5:11: autoload_by_path: get_node(\"/root/Music/Player\") finds a node in the autoload Music by the place it has in the tree, which a rename or a replacement of the autoload changes; write Music.get_node(\"Player\").\n");
+	// The fix of $ and of get_node() on this node writes the name.
 	CHECK(fixed_in(in_f("$\"/root/Music\".play()"), project) == "res://test.pet:\n" + in_f("Music.play()"));
 	CHECK(fixed_in(in_f("get_node(\"/root/Music/Player\").queue_free()"), project) == "res://test.pet:\n" + in_f("Music.get_node(\"Player\").queue_free()"));
-	CHECK(contains(hud_errors("var n: Label = $\"/root/Music\"", project), "Cannot assign a value of type music.pet as Label"));
-	// get_node_or_null() gives None where the name fails.
+	// get_node_or_null() gives None where the name gives the autoload, and
+	// another receiver is evaluated.
+	CHECK(contains(hints(in_f("print(get_node_or_null(\"/root/Music\"))")), "autoload_by_path"));
 	CHECK(fixed_in(in_f("print(get_node_or_null(\"/root/Music\"))"), project) == "no such fix");
+	CHECK(fixed_in(in_f("print(Node.new().get_node(\"/root/Music\"))"), project) == "no such fix");
+	// Where a nearer declaration has the name, no hint; and @warning_ignore takes it.
+	CHECK(hints("extends CanvasLayer\nvar Music := 1\n\n\nfunc f() -> void:\n\t$\"/root/Music\".play()\n").empty());
+	CHECK(hints(in_f("@warning_ignore(\"autoload_by_path\")\n\t$\"/root/Music\".play()")).empty());
 	CHECK(hud_errors("var n := get_node(\"/root/Main\")", project).empty());
 	// Another node under the root is a Node, as get_node() gives it.
 	CHECK(hud_errors("var n: Node = $/root/Main", project).empty());
 	CHECK(contains(hud_errors("var n: Label = $\"/root/Main\"", project), "Cannot assign a value of type Node as Label"));
+	CHECK(hints(in_f("var n := $\"/root/Main\"")).empty());
 	// A relative path that misses names the autoload it may mean.
 	CHECK(contains(hud_errors("var n = $\"../Music/Player\"", project), "res://main.tscn: HUD has no node at \"../Music/Player\". Music is an autoload; write Music.get_node(\"Player\")."));
 	CHECK(contains(hud_errors("var n = $\"../../Music\"", project), "leads out of the scene, and no scene instances it. Music is an autoload; write Music."));

@@ -4,7 +4,6 @@
 #include "compiler/engine_api.h"
 #include "compiler/project_api.h"
 
-#include <any>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -95,12 +94,13 @@ struct StaticLoad {
 
 // What a check read: other scripts, by declaration_hash(),
 // and each question asked of the project, with a test of whether a later pass
-// still gets the same answer.
+// still gets the same answer. The reads that merge a test share it, and the
+// tests of a pass share its answers.
 struct Reads {
 	std::map<std::string, uint64_t> scripts;
 	// By their whole text: the scripts in whose lines a resource check reports.
 	std::map<std::string, uint64_t> sources;
-	std::map<std::string, std::function<bool(ScriptClasses &)>> answers;
+	std::map<std::string, std::shared_ptr<const std::function<bool(ScriptClasses &)>>> answers;
 	// It read a file whose check was in progress, so no later check reuses it.
 	bool partial = false;
 
@@ -173,11 +173,12 @@ class ScriptClasses {
 	std::map<std::string, std::set<std::string>> readers;
 	std::vector<std::string> partial;
 	std::map<std::string, Checking> checking;
-	std::map<std::string, std::any> answered; // By the questions' keys.
+	std::map<std::string, std::shared_ptr<const void>> answered; // By the questions' keys.
 	// The checks that record reads, innermost last, with their files.
 	std::vector<std::pair<std::string, Reads>> frames;
 	std::map<std::string, std::pair<uint64_t, uint64_t>> hashes; // declaration_hash() and hash_source() of files read.
 	std::pair<std::string, uint64_t> compiled; // The file being compiled, and its hash.
+	int compiles = 0; // Begun and not ended.
 	std::optional<std::vector<Scene>> listed; // The project's scenes, as scene_structure() gives them.
 	std::map<std::string, std::string> bases; // The base paths of the scripts on their nodes.
 	std::optional<std::map<std::string, std::string>> roots; // The uses of scenes as roots, as root_use() gives them.
@@ -188,9 +189,11 @@ class ScriptClasses {
 	// Notes in the innermost check that it read `p_file`.
 	void read_script(const std::string &p_file);
 	// The answer to a question, asked once. What the question reads is its
-	// own, not the check's.
+	// own, not the check's. Asked first by the test of an earlier pass's
+	// answer `p_earlier`, it is that one when they are equal, so that the
+	// reads of both passes share it.
 	template <typename T>
-	const T &asked(const std::string &p_key, const std::function<T(ScriptClasses &)> &p_question);
+	std::shared_ptr<const T> asked(const std::string &p_key, const std::function<T(ScriptClasses &)> &p_question, const std::shared_ptr<const T> &p_earlier = nullptr);
 	// Notes in the innermost check the answer to a question, which it gets
 	// again in a later pass to see whether the answer changed.
 	template <typename T>
@@ -310,6 +313,7 @@ public:
 	// end_compile(), after which nothing refers to its classes.
 	void begin_compile(const std::string &p_file, const std::string &p_source);
 	Reads end_compile();
+	bool compiling() const { return compiles > 0; }
 	// Within a compile, what the part of it from here reads, apart, until
 	// end_part(): as the check of one scene among those of the compile.
 	void begin_part();

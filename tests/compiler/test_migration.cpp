@@ -191,12 +191,13 @@ TEST_CASE("a script migrated is a value of the class that the loader of this lan
 	CHECK(migration.errors.empty());
 }
 
-TEST_CASE("a string in single or double quotes that spans lines is written in triple quotes, which GDScript reads the same") {
+// Spec §2.2.
+TEST_CASE("a string in single or double quotes that spans lines stays as written") {
 	FakeProject project;
-	project.add_script("res://say.gd", "extends Node\n\n\nfunc _ready() -> void:\n\tprint(\"a\nb\", 'c\\'\nd', r\"e\\\"\nf\", &\"g\nh\", \"i\\\nj\")  # \"k\n");
+	const std::string say = "extends Node\n\n\nfunc _ready() -> void:\n\tprint(\"a\nb\", 'c\\'\nd', r\"e\\\"\nf\", &\"g\nh\", \"i\\\nj\")  # \"k\n";
+	project.add_script("res://say.gd", say);
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://say.gd" }, 10);
-	CHECK(migration.texts.at("res://say.pet") == "extends Node\n\n\nfunc _ready() -> void:\n\tprint(\"\"\"a\nb\"\"\", '''c\\'\nd''', r\"\"\"e\\\"\nf\"\"\", &\"\"\"g\nh\"\"\", \"i\\\nj\")  # \"k\n");
-	CHECK(migration.quoted == 4);
+	CHECK(migration.texts.at("res://say.pet") == say);
 	CHECK(migration.errors.empty());
 }
 
@@ -595,6 +596,17 @@ TEST_CASE("a type written for a T? value becomes T? where a branch of it is null
 	CHECK(migration.errors.empty());
 }
 
+// Corpus v3 writes `not` or `!` after another operator in 56 places, such as
+// galaxian2's game/tests/contract_frame.gd:95 and sourceofmana's
+// sources/gui/Login.gd:252 (spec §1.2).
+TEST_CASE("a truth test written for not after another operator stays its operand") {
+	FakeProject project;
+	project.add_script("res://shown.gd", "extends Node\n\n\nfunc shown(wide: bool, count: int) -> bool:\n\tvar panel: Node = get_node_or_null(\"Panel\")\n\treturn wide == not panel and wide != !count\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://shown.gd" }, 10);
+	CHECK(migration.texts.at("res://shown.pet") == "extends Node\n\n\nfunc shown(wide: bool, count: int) -> bool:\n\tvar panel: Node? = get_node_or_null(\"Panel\")\n\treturn wide == (panel == None) and wide != (count == 0)\n");
+	CHECK(migration.errors.empty());
+}
+
 // GDScript reads null before ready, which a creator's assignment comes before
 // (Ring's breakout/scenes/consumables/base/consumable.gd:10-14 and
 // breakout/scenes/managers/breakout_manager.gd:129-130).
@@ -650,16 +662,18 @@ TEST_CASE("Color8() and type_exists() become the call that GDScript makes for th
 	CHECK(migration.errors[0].line == 3);
 }
 
-TEST_CASE("a literal path from the root to an autoload becomes its name, whose class the inference reads") {
+// Spec §7.3.
+TEST_CASE("a literal path from the root to an autoload stays, and the inference reads the autoload's class through it") {
 	FakeProject project;
 	project.add_script("res://audio.gd", "extends Node\n\n\nfunc play(sound):\n\tprint(sound)\n");
 	project.autoloads["Audio"] = "res://audio.gd";
-	project.add_script("res://hud.gd", "extends Node\n@onready var audio = $\"/root/Audio\"\n\n\nfunc _ready() -> void:\n\taudio.play(\"click\")\n");
+	const std::string hud = "extends Node\n@onready var audio = $\"/root/Audio\"\n\n\nfunc _ready() -> void:\n\taudio.play(\"click\")\n";
+	project.add_script("res://hud.gd", hud);
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://audio.gd", "res://hud.gd" }, 10);
 	CHECK(migration.texts.at("res://audio.pet") == "extends Node\n\n\npub func play(sound: String):\n\tprint(sound)\n");
-	CHECK(migration.texts.at("res://hud.pet") == "extends Node\n@onready var audio = Audio\n\n\nfunc _ready() -> void:\n\taudio.play(\"click\")\n");
+	CHECK(migration.texts.at("res://hud.pet") == hud);
 	CHECK(migration.partial == 0);
-	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Pub, 1 }, { compiler::FixKind::Autoload, 1 } });
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Pub, 1 } });
 	CHECK(migration.errors.empty());
 }
 
@@ -1000,6 +1014,19 @@ TEST_CASE("an error about an override's parameter withdraws the type of its base
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://base.gd", "res://derived.gd" }, 10);
 	CHECK(migration.texts.at("res://base.pet") == "class_name Base\nextends Node\n\n\nfunc act(target):\n\tprint(target)\n\n\nfunc _ready() -> void:\n\tact(5)\n");
 	CHECK(migration.withdrawn == 1);
+}
+
+// Spec §4.2.
+TEST_CASE("a base method that another file calls becomes pub, and its override stays as written") {
+	FakeProject project;
+	project.add_script("res://base.gd", "class_name Base\nextends Node\n\n\nfunc act() -> void:\n\tpass\n", "Base");
+	project.add_script("res://derived.gd", "extends Base\n\n\nfunc act() -> void:\n\tprint(1)\n");
+	project.add_script("res://user.gd", "extends Node\n\n\nfunc f(b: Base) -> void:\n\tb.act()\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://base.gd", "res://derived.gd", "res://user.gd" }, 10);
+	CHECK(migration.texts.at("res://base.pet") == "class_name Base\nextends Node\n\n\npub func act() -> void:\n\tpass\n");
+	CHECK(migration.texts.at("res://derived.pet") == "extends Base\n\n\nfunc act() -> void:\n\tprint(1)\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Pub, 1 } });
+	CHECK(migration.errors.empty());
 }
 
 TEST_CASE("an error that a declaration of another file has errors leaves the type that reads it") {
