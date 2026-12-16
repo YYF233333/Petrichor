@@ -203,6 +203,9 @@ public:
 	// pet runs has while it starts unless the project has one (register_types.cpp).
 	static constexpr const char *LOG_LINES = "editor_overrides/run/output/max_lines";
 	static inline bool log_lines_given = false;
+	// Loaded in the editor's first scan, whose global classes and autoloads
+	// may lack this language's until the editor starts again (register_types.cpp).
+	static inline bool loaded_late = false;
 
 	void _enter_tree() override;
 	void _exit_tree() override;

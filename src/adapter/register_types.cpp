@@ -186,6 +186,16 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 		GDREGISTER_INTERNAL_CLASS(PetEditorPlugin);
 		EditorPlugins::add_by_type<PetEditorPlugin>();
 		connect_extension_signals(true);
+		// An editor loads this library as it starts, before it makes its main
+		// loop, unless it cannot: when .godot/extension_list.cfg does not list
+		// it, and on Windows while another process holds the copy that each
+		// editor loads. It then loads the library in its first scan, which has
+		// dropped the global classes of this language by then, and makes its
+		// autoloads and plugins next (main/main.cpp:3862, 4477;
+		// core/extension/gdextension_manager.cpp:329-344;
+		// platform/windows/os_windows.cpp:487-501;
+		// editor/file_system/editor_file_system.cpp:333-352; 6b1d992).
+		PetEditorPlugin::loaded_late = Engine::get_singleton()->get_main_loop() != nullptr;
 		// No one sees the log of an editor that pet runs headless, as only pet
 		// passes these arguments. Past the 10,000 lines
 		// it keeps, it drops the first for each new one, walking all the others

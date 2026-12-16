@@ -1073,17 +1073,17 @@ def run_migration_group(godot, name, prepare, migrated_scripts, check_format, *s
         scripts = sorted(migrated_scripts.rglob("*.pet"))
         # Trigger the same scene analysis as a migrated script; this file is
         # never attached to a node and the original game stays GDScript. The
-        # build imports the copy in its first scan.
+        # copy is imported first, as pet does, so that the build's editor
+        # loads the library as it starts: one that loads it in its first
+        # scan runs no command.
         baseline = original / "petrichor_analysis_baseline.pet"
         assert not baseline.exists()
         baseline.write_text("extends Node\n", encoding="utf-8")
+        import_project(godot, original)
         code, output = run(godot, "-e", "--path", str(original), "--", "--petrichor-build")
         baseline.unlink()
         baseline.with_name(baseline.name + ".uid").unlink(missing_ok=True)
-        # Not its exit code: the first editor run of a fresh copy can crash at
-        # exit, as import_project() explains, and does when the build is
-        # quick. The migrated build below starts from the imported copy and is
-        # checked in full.
+        # Its errors only; the migrated build below is checked in full.
         expect(f"{name} original analysis baseline", ", 0 with errors" in output, output)
         known_build_errors = set(errors_in(output))
         code, output = run(godot, "--verbose", "--path", str(original), *scene)
@@ -1509,8 +1509,8 @@ def lsp_reply(stream, id):
 
 
 def run_pet(project, *args, env=None):
-    # A headless command empties pet.log before starting its editor
-    # (src/pet/pet.cpp, open_project). Read it before the next command.
+    # A headless command's log replaces pet.log as pet ends
+    # (src/pet/pet.cpp, run_headless). Read it before the next command.
     executable = project / "addons" / "petrichor" / PET
     try:
         ran = subprocess.run([executable, *args], capture_output=True, timeout=TIMEOUT, env=env)
@@ -1555,29 +1555,91 @@ def run_pet_group(godot):
         expect("pet: without a service, a headless editor checks a fresh copy, and pet prints only the command's text", (code, headless.splitlines()) == (1, [error, summary.format(1)]), headless + err)
         expect("pet: check writes no bytecode", not list(project.glob(".godot/**/*.petc")))
 
+        def stand_in(name, source):
+            """An executable that pet can run as its editor: the Python source."""
+            script = Path(tmp) / f"{name}.py"
+            script.write_text(source, encoding="utf-8")
+            if sys.platform == "win32":
+                wrapper = Path(tmp) / f"{name}.cmd"
+                wrapper.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+            else:
+                wrapper = Path(tmp) / f"{name}.sh"
+                wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+                wrapper.chmod(0o755)
+            return str(wrapper)
+
         # A stand-in for an editor that crashes as it exits (godot#111048):
         # after renaming its whole result into place, or before.
-        stand_in = Path(tmp) / "crashing.py"
-        stand_in.write_text(
+        crashing = stand_in(
+            "crashing",
             "import os, sys\n"
             "out = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('--petrichor-output='))\n"
             "open(out + '.tmp', 'w', newline='').write('1\\nbroken.pet:1:1: error: stand-in\\n')\n"
             "if os.environ['PET_RENAMED'] == '1':\n"
             "    os.replace(out + '.tmp', out)\n"
             "sys.exit(134)\n",
-            encoding="utf-8",
         )
-        if sys.platform == "win32":
-            crashing = Path(tmp) / "crashing.cmd"
-            crashing.write_text(f'@"{sys.executable}" "{stand_in}" %*\n', encoding="utf-8")
-        else:
-            crashing = Path(tmp) / "crashing.sh"
-            crashing.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{stand_in}" "$@"\n', encoding="utf-8")
-            crashing.chmod(0o755)
-        code, out, err = pet("check", "--godot", str(crashing), env={**os.environ, "PET_RENAMED": "1"})
+        code, out, err = pet("check", "--godot", crashing, env={**os.environ, "PET_RENAMED": "1"})
         expect("pet: a whole result counts though the editor then crashes", (code, out) == (1, "broken.pet:1:1: error: stand-in\n"), out + err)
-        code, out, err = pet("check", "--godot", str(crashing), env={**os.environ, "PET_RENAMED": "0"})
+        code, out, err = pet("check", "--godot", crashing, env={**os.environ, "PET_RENAMED": "0"})
         expect("pet: an editor that crashes before its result is whole gives 2, with its log", code == 2 and "pet.log" in err and not out, out + err)
+
+        # Two commands at once, whose editors write their results and end only
+        # later: the first ends after the second has written its own.
+        lingering = stand_in(
+            "lingering",
+            "import os, sys, time\n"
+            "out = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('--petrichor-output='))\n"
+            "command = next(a[12:] for a in sys.argv if a in ('--petrichor-check', '--petrichor-build'))\n"
+            "open(out + '.tmp', 'w', newline='').write(f'0\\n{command}\\n')\n"
+            "os.replace(out + '.tmp', out)\n"
+            "time.sleep({'check': 2, 'build': 3}[command])\n",
+        )
+        first = subprocess.Popen([addon / PET, "check", "--godot", lingering], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        time.sleep(1)
+        code, out, err = pet("build", "--godot", lingering)
+        first_out, first_err = (text.decode("utf-8", "replace") for text in first.communicate(timeout=TIMEOUT))
+        expect("pet: two commands at once each print their own result", (first.returncode, first_out, code, out) == (0, "check\n", 0, "build\n"), first_out + first_err + out + err)
+
+        if sys.platform == "win32":
+            # A stand-in for another process that has the project open: it maps
+            # the copy of the library that an editor loads, ~<library>, as an
+            # image, as the editor does (platform/windows/os_windows.cpp:487-501;
+            # 6b1d992), with none of its code run (DONT_RESOLVE_DLL_REFERENCES).
+            library = addon / "bin" / Path(host_library("editor")).name
+            holder = Path(tmp) / "holder.py"
+            holder.write_text(
+                "import ctypes, os, shutil, sys, time\n"
+                "library, copy, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])\n"
+                "if os.path.exists(copy):\n"
+                "    os.remove(copy)\n"
+                "shutil.copy(library, copy)\n"
+                "kernel32 = ctypes.WinDLL('kernel32')\n"
+                "kernel32.LoadLibraryExW.restype = ctypes.c_void_p\n"
+                "print('held' if kernel32.LoadLibraryExW(copy, None, 1) else 'not held', flush=True)\n"
+                "time.sleep(seconds)\n",
+                encoding="utf-8",
+            )
+
+            def hold(seconds):
+                process = subprocess.Popen([sys.executable, holder, library, library.with_name("~" + library.name), str(seconds)], stdout=subprocess.PIPE, text=True)
+                return process, process.stdout.readline().strip() == "held"
+
+            holding, held = hold(TIMEOUT)
+            result = Path(tmp) / "late.out"
+            try:
+                code, output = Running(godot, "-e", "--path", str(project), "--", "--petrichor-check", f"--petrichor-output={result}").finish()
+            finally:
+                holding.kill()
+                holding.wait()
+            text = result.read_text(encoding="utf-8") if result.exists() else ""
+            expect("pet: an editor that cannot copy the library as it starts, as while another process holds the copy, loads it in its first scan, and then runs no command and says why", held and "Error copying library" in output and text.startswith("2\n") and "another Godot process" in text, text + output)
+
+            holding, held = hold(4)
+            code, out, err = pet("check", "--godot", godot)
+            holding.wait()
+            log = (project / ".godot" / "petrichor" / "pet.log").read_text(encoding="utf-8", errors="replace")
+            expect("pet: while another process holds the library's copy and serves no project, pet waits until it lets go, so that its editor loads the library as it starts", held and (code, out) == (1, headless) and "waiting" in err and "Error copying library" not in log, out + err + log)
 
         info = project / ".godot" / "petrichor" / "lsp.json"
         editor = Running(godot, "-e", "--path", str(project), "--", "--petrichor-lsp")
@@ -1676,8 +1738,38 @@ def run_pet_group(godot):
                     time.sleep(0.1)
         errors = [line for line in output.splitlines() if "ERROR" in line]
         expect("pet: the service reports no errors", not errors, output)
+    check_imported_before_addon(godot)
     check_tool_resource_read(godot)
     check_migrate(godot)
+
+
+def check_imported_before_addon(godot):
+    """pet on a project that an editor opened before the addon was added. An
+    editor loads an extension that .godot/extension_list.cfg does not list
+    only in its first scan, after the project's autoloads read their scripts
+    (core/extension/gdextension_manager.cpp:329-344,
+    editor/file_system/editor_file_system.cpp:333-352; 6b1d992). pet imports
+    such a project first, so that the editor of its command loads this
+    language as it starts, and an autoload that uses one of its classes reads."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "imported"
+        project.mkdir()
+        files = {
+            "project.godot": 'config_version=5\n\n[autoload]\n\nG="*res://g.gd"\n',
+            "foo.pet": "class_name Foo\nextends Node\n\n\nfunc f() -> int:\n\treturn 1\n",
+            "g.gd": "extends Node\n\n\nfunc g() -> int:\n\treturn Foo.new().f()\n",
+            "uses.pet": "extends Node\n\n\nfunc h() -> int:\n\treturn G.g()\n",
+        }
+        for name, text in files.items():
+            (project / name).write_text(text, encoding="utf-8")
+        import_project(godot, project)
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor"), PET):
+            shutil.copy(PROJECT / name, addon / name)
+        (addon / PET).chmod(0o755)
+        code, out, err = run_pet(project, "check", "--godot", godot)
+        expect("pet: on a project an editor opened before the addon was added, an autoload that uses a class of this language reads", (code, out.splitlines()) == (0, ["petrichor check: 2 script(s), 0 scene(s), 0 resource file(s), 0 with errors"]), out + err)
 
 
 def run_cycles_group(godot):
@@ -1993,7 +2085,7 @@ def check_migrate(godot):
 
 def read_pet_logs(project):
     """The editors that pet starts write their output to its logs
-    (src/pet/pet.cpp:690, 729), which run.py reads for sanitizer reports."""
+    (src/pet/pet.cpp:825, 861), which run.py reads for sanitizer reports."""
     for log in (project / ".godot" / "petrichor").glob("*.log"):
         without_sanitizer_reports(log.read_text(encoding="utf-8", errors="replace"), f"pet's {log}")
 
