@@ -340,7 +340,7 @@ static std::string type_key(const std::vector<TypeDesc> &p_types, uint32_t p_typ
 	std::string key;
 	switch (type.kind) {
 		case TypeKind::Value:
-			// A function type as written, as each is a type of its own (spec §3.11).
+			// A function type as errors write it, as each is a type of its own (spec §3.11).
 			key = "v" + std::to_string(int(type.value)) + (type.name.empty() ? std::string() : text(type.name));
 			break;
 		case TypeKind::Object:

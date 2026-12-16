@@ -3,6 +3,7 @@
 #include "adapter/pet_compiled.h"
 #include "adapter/pet_language.h"
 #include "adapter/pet_script.h"
+#include "runtime/load_cycles.h"
 #include "runtime/method_callable.h"
 
 #ifdef TOOLS_ENABLED
@@ -39,6 +40,12 @@ String PetResourceLoader::_get_resource_type(const String &p_path) const {
 }
 
 Variant PetResourceLoader::_load(const String &p_path, const String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const {
+	// What its code loads before the engine has the script may not load it
+	// again (spec §7.6).
+	begin_file_load(p_original_path);
+	struct End {
+		~End() { end_file_load(); }
+	} end;
 	String source;
 	String error;
 	ClassHandle image;

@@ -315,3 +315,82 @@ pub func async_options() -> Array[bool]:
 	check.call().detach()
 	poked.emit()
 	return seen
+
+
+# A container keeps a value of this language's own type in a box, which
+# GDScript reads out as a Callable that cannot be called. Only a box of a
+# function type holds a function value (spec §3.14, §10.1).
+pub struct Payload:
+	var n: int
+
+
+pub struct Handler:
+	var run: func(RefCounted) -> String
+
+
+pub func option_boxes() -> Array[(func(Resource) -> String)?]:
+	return [Some(func(r: Resource) -> String: return "resource")]
+
+
+pub func nested_boxes() -> Array[(func(RefCounted) -> String)??]:
+	return [Some(Some(func(r: RefCounted) -> String: return "nested"))]
+
+
+pub func payload_boxes() -> Array[Payload]:
+	return [Payload(n = 1)]
+
+
+pub func function_boxes() -> Array[func(Object) -> String]:
+	return [func(o: Object) -> String: return o.get_class()]
+
+
+pub func run_given(f: func(RefCounted) -> String) -> String:
+	return f.call(RefCounted.new())
+
+
+pub func run_maybe(f: (func(RefCounted) -> String)?) -> String:
+	return f.unwrap().call(RefCounted.new())
+
+
+pub func run_handler(h: Handler) -> String:
+	return h.run.call(RefCounted.new())
+
+
+pub func run_made(make: func() -> func(RefCounted) -> String) -> String:
+	return make.call().call(RefCounted.new())
+
+
+pub var handler: func(RefCounted) -> String = func(r: RefCounted) -> String: return "default"
+
+
+pub func run_handler_member() -> String:
+	return handler.call(RefCounted.new())
+
+
+var maybe_runs: Array[(func(RefCounted) -> String)?] = []
+
+
+pub func maybe_runs_out() -> Array[(func(RefCounted) -> String)?]:
+	return maybe_runs
+
+
+pub func run_first() -> String:
+	return maybe_runs[0].unwrap().call(RefCounted.new())
+
+
+pub signal handed(f: func(RefCounted) -> String)
+pub signal sent(f: func(RefCounted) -> String)
+pub var heard := 0
+
+
+pub func listen() -> void:
+	handed.connect(func(f: func(RefCounted) -> String): heard += 1)
+
+
+pub async func await_sent() -> void:
+	var f := await sent
+	heard += 10
+
+
+pub func callable_back(c: Callable) -> Callable:
+	return c

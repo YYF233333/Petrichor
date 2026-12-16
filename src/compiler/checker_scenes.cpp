@@ -145,13 +145,13 @@ Checker::NodeWalk Checker::walk_node_path(const Scene &p_scene, const std::strin
 	return walk;
 }
 
-// Each node that the path `p_at` holds leads to from a node of a scene that
-// has the script (spec §7.1): in that scene, or, past its root, in each
-// scene that instances it, as it is there. A scene that lacks the node has the error
-// marked on it, at `p_marked`, unless the path is optional or the scene
-// is used only as the base of inherited scenes (spec §7.2).
-void Checker::walk_from(const Expr &p_at, const Scene &p_scene, const std::string &p_from, const std::string &p_marked, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found, int p_depth) {
-	NodeWalk walk = walk_node_path(p_scene, p_from, p_at.text);
+// Each node that `p_path`, written at `p_at`, leads to from a node of a
+// scene that has the class (spec §7.1): in that scene, or, past its root, in
+// each scene that instances it, as it is there. A scene that lacks the node
+// has the error marked on it, at `p_marked`, unless the path is optional or
+// the scene is used only as the base of inherited scenes (spec §7.2).
+void Checker::walk_from(const std::string &p_path, const TokenRange &p_at, const Scene &p_scene, const std::string &p_from, const std::string &p_marked, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found, int p_depth) {
+	NodeWalk walk = walk_node_path(p_scene, p_from, p_path);
 	if (walk.node) {
 		r_found.push_back(std::move(walk));
 		return;
@@ -163,7 +163,7 @@ void Checker::walk_from(const Expr &p_at, const Scene &p_scene, const std::strin
 		for (const SceneNode &node : outer.nodes) {
 			if (node.instance == p_scene.path) {
 				instanced = true;
-				walk_from(p_at, outer, p_from == "." ? node.path : node.path + "/" + p_from, node.path, p_shown, p_optional, r_found, p_depth + 1);
+				walk_from(p_path, p_at, outer, p_from == "." ? node.path : node.path + "/" + p_from, node.path, p_shown, p_optional, r_found, p_depth + 1);
 			}
 		}
 	}
@@ -171,7 +171,7 @@ void Checker::walk_from(const Expr &p_at, const Scene &p_scene, const std::strin
 		missing = p_scene.path + ": " + p_shown + " leads out of the scene, and no scene instances it.";
 	}
 	// Such as $"../Music" for an autoload beside the main scene (spec §7.3).
-	std::string named = p_at.text;
+	std::string named = p_path;
 	while (named.rfind("../", 0) == 0 || named.rfind("./", 0) == 0) {
 		named = named.substr(named.find('/') + 1);
 	}
@@ -183,7 +183,7 @@ void Checker::walk_from(const Expr &p_at, const Scene &p_scene, const std::strin
 		return p_outer.base == p_scene.path && std::none_of(p_outer.nodes.begin(), p_outer.nodes.end(), [&](const SceneNode &p_node) { return p_node.instance == p_scene.path; });
 	});
 	if (!instanced && !p_optional && !only_inherited) {
-		error_in_scene(p_at.range, p_scene, p_marked, missing);
+		error_in_scene(p_at, p_scene, p_marked, missing);
 	}
 }
 
@@ -264,20 +264,20 @@ Type Checker::check_get_node(Expr &r_expr) {
 		r_expr.owner = "Node";
 		return set(r_expr, Type::object("Node"));
 	}
-	const Type type = scene_node_at(r_expr, shown_path(path), false);
+	const Type type = scene_node_at(r_expr, path, shown_path(path), false);
 	r_expr.owner = type.engine_class();
 	return set(r_expr, type);
 }
 
-// Walks the path that `p_path_expr` holds from each node of the scenes with
-// the class; whether there is one.
-bool Checker::walk_placements(const std::vector<Scene> &p_scenes, const Expr &p_path_expr, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found) {
+// Walks `p_path`, written at `p_at`, from each node of the scenes with the
+// class at `p_class`; whether there is one.
+bool Checker::walk_placements(const std::vector<Scene> &p_scenes, const std::string &p_class, const std::string &p_path, const TokenRange &p_at, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found) {
 	bool attached = false;
 	for (const Scene &scene : p_scenes) {
 		for (const SceneNode &node : scene.nodes) {
-			if (extends_script(node.script, options.path)) {
+			if (extends_script(node.script, p_class)) {
 				attached = true;
-				walk_from(p_path_expr, scene, node.path, node.path, p_shown, p_optional, r_found);
+				walk_from(p_path, p_at, scene, node.path, node.path, p_shown, p_optional, r_found);
 			}
 		}
 	}
@@ -292,22 +292,22 @@ bool Checker::walk_placements(const std::vector<Scene> &p_scenes, const Expr &p_
 // an `if` that tests has_node() of the path, that is what GDScript's get_node()
 // gave, which a migration applies.
 void Checker::check_node_paths() {
-	for_each_node_path(cls, [&](const Expr &p_expr, bool p_guarded) {
+	for_each_node_path(cls, [&](const Expr &p_expr, const std::string &p_path, bool p_guarded) {
 		const bool call = p_expr.kind == ExprKind::Call;
-		const Expr &path = call ? *p_expr.args[0] : p_expr;
-		if (path.text.empty() || path.text[0] == '/' || path.text == "..") {
+		const Expr &written = call ? *p_expr.args[0] : p_expr;
+		if (p_path.empty() || p_path[0] == '/' || p_path == "..") {
 			return;
 		}
-		const std::string shown = call ? p_expr.text + "(\"" + path.text + "\")" : shown_path(path.text);
+		const std::string shown = call ? p_expr.text + "(\"" + written.text + "\")" : shown_path(p_path);
 		const bool optional = p_expr.text == "get_node_or_null";
 		std::vector<NodeWalk> found;
 		const size_t first = errors.size();
 		{
 			Tentative lacking(*this);
-			walk_placements(scenes, path, shown, optional, found);
+			walk_placements(scenes, options.path, p_path, written.range, shown, optional, found);
 			if (found.empty() && !lacking.clean()) {
 				const Tentative elsewhere(*this);
-				walk_placements(classes.scenes_with_script(options.path), path, shown, optional, found);
+				walk_placements(classes.scenes_with_script(options.path), options.path, p_path, written.range, shown, optional, found);
 			}
 			lacking.keep = !found.empty();
 		}
@@ -317,32 +317,32 @@ void Checker::check_node_paths() {
 		errors.erase(std::remove_if(errors.begin() + first, errors.end(), unreferenced), errors.end());
 		const TokenRange at = unparenthesized(p_expr.range);
 		for (size_t i = first; i < errors.size(); i++) {
-			errors[i].fixes.push_back(writing({ { { call ? p_expr.name_token : at.first, at.last }, "get_node_or_null(" + quoted(path.text, '"') + ")" } }, p_guarded ? FixKind::GuardedNode : FixKind::GetNodeOrNull));
+			errors[i].fixes.push_back(writing({ { { call ? p_expr.name_token : at.first, at.last }, "get_node_or_null(" + quoted(written.text, '"') + ")" } }, p_guarded ? FixKind::GuardedNode : FixKind::GetNodeOrNull));
 		}
 	});
 }
 
-// The node at a literal path from this node, `p_path_expr` holding the
-// path, as `$X` and get_node() name it (spec §7.1, §7.2): its type in every
-// scene that gives this script a node, which must agree. With `p_optional`,
-// for get_node_or_null(), a scene may lack it and the type is T?, or Node?
-// when no scene has it. Where some scene has it, the checks of those that
-// lack it report them; completion still offers only
+// The node at a literal path from this node, `p_path`, whose last parts
+// `p_written` holds, as `$X` and get_node() name it (spec §7.1, §7.2): its
+// type in every scene that gives this script a node, which must agree. With
+// `p_optional`, for get_node_or_null(), a scene may lack it and the type is
+// T?, or Node? when no scene has it. Where some scene has it, the checks of
+// those that lack it report them; completion still offers only
 // the paths every scene has. Error after reporting.
-Type Checker::scene_node_at(const Expr &p_path_expr, const std::string &p_shown, bool p_optional) {
+Type Checker::scene_node_at(const Expr &p_written, const std::string &p_path, const std::string &p_shown, bool p_optional) {
 	std::vector<NodeWalk> found;
 	bool attached;
 	{
 		Tentative lacking(*this);
-		attached = walk_placements(scenes, p_path_expr, p_shown, p_optional, found);
+		attached = walk_placements(scenes, options.path, p_path, p_written.range, p_shown, p_optional, found);
 		lacking.keep = found.empty() || completion;
 	}
 	std::optional<Type> type;
 	std::string type_scene;
 	for (const NodeWalk &walk : found) {
-		refer_node_path(p_path_expr, walk);
-		record_walk(p_path_expr, walk);
-		const Type found_type = scene_node_type(p_path_expr.range, walk.node->node, p_shown);
+		refer_node_path(p_written, walk);
+		record_walk(p_written, walk);
+		const Type found_type = scene_node_type(p_written.range, walk.node->node, p_shown);
 		if (found_type.is_error()) {
 			return found_type;
 		}
@@ -350,7 +350,7 @@ Type Checker::scene_node_at(const Expr &p_path_expr, const std::string &p_shown,
 			type = found_type;
 			type_scene = walk.scene;
 		} else if (found_type != *type) {
-			error(p_path_expr.range, p_shown + " is a " + type->to_string() + " in " + type_scene + " but a " + found_type.to_string() + " in " + walk.scene + "; assign it to a variable typed with a class both extend.");
+			error(p_written.range, p_shown + " is a " + type->error_text() + " in " + type_scene + " but a " + found_type.error_text() + " in " + walk.scene + "; assign it to a variable typed with a class both extend.");
 			return Type::of(TypeKind::Error);
 		}
 	}
@@ -358,7 +358,7 @@ Type Checker::scene_node_at(const Expr &p_path_expr, const std::string &p_shown,
 		return Type::object("Node", true);
 	}
 	if (!attached) {
-		error(p_path_expr.range, p_shown + " is typed from the scenes that use this script, and no scene does.");
+		error(p_written.range, p_shown + " is typed from the scenes that use this script, and no scene does.");
 	}
 	if (!type) {
 		return Type::of(TypeKind::Error); // Reported for each scene above.
@@ -368,26 +368,70 @@ Type Checker::scene_node_at(const Expr &p_path_expr, const std::string &p_shown,
 	return result;
 }
 
-// get_node() and get_node_or_null() of a literal path from this node,
-// typed as `$X` (spec §7.1, §7.2); get_node("..") as `$".."`, and
-// get_node_or_null("..") as the engine types it (§7.3). nullopt for any
-// other call, and for a path from the root.
+// get_node() and get_node_or_null() of a literal path (spec §7.1, §7.2):
+// on this node, or on a node path on this node, by the path from this node,
+// typed as `$X`; get_node("..") on self as `$".."`, and get_node_or_null("..")
+// on self as the engine types it (§7.3). On another object of a class that
+// scenes have, by those scenes. nullopt for any other call, and for a path
+// from the root.
 std::optional<Type> Checker::literal_node_type(const Expr &p_call, const EngineMethod &p_method) {
 	const bool optional = p_method.name == "get_node_or_null";
-	if (p_method.owner != "Node" || (p_method.name != "get_node" && !optional) || p_call.args.size() != 1 || p_call.args[0]->kind != ExprKind::StringLiteral || (p_call.base && p_call.base->kind != ExprKind::Self)) {
+	if (p_method.owner != "Node" || (p_method.name != "get_node" && !optional) || p_call.args.size() != 1 || p_call.args[0]->kind != ExprKind::StringLiteral) {
 		return std::nullopt;
 	}
-	const std::string &path = p_call.args[0]->text;
-	if (path.empty() || path[0] == '/' || (optional && path == "..")) {
+	const Expr &written = *p_call.args[0];
+	if (written.text.empty() || written.text[0] == '/') {
+		return std::nullopt;
+	}
+	const bool on_self = !p_call.base || p_call.base->kind == ExprKind::Self;
+	const std::optional<std::string> base = on_self ? std::nullopt : self_path(*p_call.base);
+	if (on_self && optional && written.text == "..") {
+		return std::nullopt;
+	}
+	const Type *receiver = on_self || base ? nullptr : &p_call.base->type;
+	// Only a file's class is set on nodes (spec §4.1).
+	if (receiver && (receiver->kind != TypeKind::Object || receiver->is_interface || receiver->script.empty() || script_file(receiver->script) != receiver->script)) {
 		return std::nullopt;
 	}
 	if (loading()) {
 		return Type::of(TypeKind::Error); // Scenes are not read while loading.
 	}
-	if (path == "..") {
+	if (receiver) {
+		return class_node_type(written, receiver->script, optional);
+	}
+	if (on_self && written.text == "..") {
 		return cls.parent_ref ? cls.parent_type : Type::object("Node");
 	}
-	return scene_node_at(*p_call.args[0], p_call.text + "(\"" + path + "\")", optional);
+	return scene_node_at(written, base ? *base + "/" + written.text : written.text, p_call.text + "(\"" + written.text + "\")", optional);
+}
+
+// A literal path on an object of the class at `p_class` that is not this
+// node (spec §7.1): the class of the node at the path from the nodes with
+// the class in its scenes, where those that have it agree; a scene may lack
+// it. nullopt, the engine's type, where none has it, where they differ and
+// where no scene has the class. Reports nothing.
+std::optional<Type> Checker::class_node_type(const Expr &p_written, const std::string &p_class, bool p_optional) {
+	std::vector<NodeWalk> found;
+	std::optional<Type> type;
+	bool agree = true;
+	{
+		const Tentative quiet(*this);
+		walk_placements(classes.scenes_with_script(p_class), p_class, p_written.text, p_written.range, std::string(), true, found);
+		for (const NodeWalk &walk : found) {
+			const Type found_type = scene_node_type(p_written.range, walk.node->node, std::string());
+			agree = agree && !found_type.is_error() && (!type || found_type == *type);
+			type = found_type;
+		}
+	}
+	for (const NodeWalk &walk : found) {
+		refer_node_path(p_written, walk);
+		record_walk(p_written, walk);
+	}
+	if (!type || !agree) {
+		return std::nullopt;
+	}
+	type->nullable = p_optional;
+	return type;
 }
 
 // Each name in the path of `$X` refers to the node it reaches in a scene;
@@ -418,13 +462,15 @@ void Checker::refer_node_path(const Expr &p_get_node, const NodeWalk &p_walk) {
 			first = c + 1;
 		}
 	}
+	// The parts before are those of the node path it is on.
 	const std::vector<std::string> names = path_parts(p_get_node.text);
-	if (parts.size() != names.size() || p_walk.reached.size() != names.size()) {
+	if (parts.size() != names.size() || p_walk.reached.size() < names.size()) {
 		return;
 	}
+	const size_t on = p_walk.reached.size() - names.size();
 	for (size_t i = 0; i < names.size(); i++) {
 		if (parts[i] && !names[i].empty() && names[i] != "." && names[i] != "..") {
-			refer_bytes(parts[i]->first, parts[i]->second, { DeclId::Kind::Node, p_walk.reached[i]->scene, p_walk.reached[i]->node.path });
+			refer_bytes(parts[i]->first, parts[i]->second, { DeclId::Kind::Node, p_walk.reached[on + i]->scene, p_walk.reached[on + i]->node.path });
 		}
 	}
 }
@@ -445,10 +491,16 @@ void Checker::record_walk(const Expr &p_get_node, const NodeWalk &p_walk) {
 		}
 		return made;
 	};
+	// From the node that the node path it is on reaches, or else the walk's
+	// start, as far as a `%Name` in it.
 	const std::vector<std::string> parts = path_parts(p_get_node.text);
-	const ViewNode *from = p_walk.from;
-	for (size_t i = 0; i < parts.size() && i < p_walk.reached.size(); i++) {
-		from = parts[i][0] == '%' ? p_walk.reached[i] : from;
+	if (p_walk.reached.size() < parts.size()) {
+		return;
+	}
+	const size_t on = p_walk.reached.size() - parts.size();
+	const ViewNode *from = on > 0 ? p_walk.reached[on - 1] : p_walk.from;
+	for (size_t i = 0; i < parts.size(); i++) {
+		from = parts[i][0] == '%' ? p_walk.reached[on + i] : from;
 	}
 	const std::vector<Token> &tokens = cls.source->tokens;
 	outputs.node_paths->push_back({ tokens[range.first].offset, tokens[range.last].end(), p_get_node.text, p_walk.scene, walked(from), walked(p_walk.node) });
@@ -507,10 +559,10 @@ void Checker::check_load_cycles() {
 	if (!options.project || loading()) {
 		return;
 	}
-	for (const LoadEdge &edge : load_edges(cls, options.path, *options.project)) {
-		std::set<std::string> seen;
+	std::set<std::string> no_way_back; // The files from which no load leads back to this script.
+	for (const LoadEdge &edge : classes.load_edges(cls, options.path)) {
 		std::vector<std::string> chain;
-		if (!loads_this_script(edge.file, seen, chain)) {
+		if (edge.file.empty() || !loads_this_script(edge.file, no_way_back, chain)) {
 			continue;
 		}
 		std::string cycle;
@@ -519,7 +571,11 @@ void Checker::check_load_cycles() {
 		}
 		cycle += script_file(options.path);
 		if (edge.container) {
-			error(edge.at, "A container of this class is built as the class loads, which loads this script again (" + cycle + "); build it where it is used.");
+			const std::string where = edge.through.empty() ? "A container of this class is built as the class loads" : "This builds a container of " + edge.evaluated + " as the class loads, at " + edge.through + ",";
+			error(edge.at, where + ", which loads this script again (" + cycle + "); build it where it is used.");
+		} else if (!edge.evaluated.empty()) {
+			const std::string where = edge.through.empty() ? edge.evaluated + " is evaluated as the class loads" : "This evaluates " + edge.evaluated + " as the class loads, at " + edge.through + ",";
+			error(edge.at, where + " and its script loads this script again (" + cycle + "); evaluate it once the class has loaded, or migrate a GDScript file of the cycle too.");
 		} else {
 			error(edge.at, "This preload loads this script again (" + cycle + "); load one of them with load() where it is used.");
 			// In code that runs after the class loads, load() of the path gives
@@ -532,46 +588,33 @@ void Checker::check_load_cycles() {
 	}
 }
 
-bool Checker::loads_this_script(const std::string &p_file, std::set<std::string> &r_seen, std::vector<std::string> &r_chain) {
-	if (p_file == script_file(options.path)) {
-		return true;
-	}
-	if (p_file.empty() || !r_seen.insert(p_file).second) {
-		return false;
-	}
-	r_chain.push_back(p_file);
-	for (const std::string &next : loaded_with(p_file)) {
-		if (loads_this_script(next, r_seen, r_chain)) {
+// The shortest chain of loads from `p_file` back to this script, found
+// breadth first, without its first file; false when there is none, and then
+// none of the files reached leads back either.
+bool Checker::loads_this_script(const std::string &p_file, std::set<std::string> &r_no_way_back, std::vector<std::string> &r_chain) {
+	const std::string self = script_file(options.path);
+	std::map<std::string, std::string> from{ { p_file, std::string() } }; // Each file reached, by the one that loads it.
+	for (std::deque<std::string> next{ p_file }; !next.empty(); next.pop_front()) {
+		const std::string &file = next.front();
+		if (file == self) {
+			for (std::string at = from[file]; !at.empty(); at = from[at]) {
+				r_chain.insert(r_chain.begin(), at);
+			}
 			return true;
 		}
-	}
-	r_chain.pop_back();
-	return false;
-}
-
-// What loading a file loads with it: a scene's or a resource's
-// ext_resources; a script's base and the files it preloads, which GDScript
-// loads as it compiles the script and this language as the class loads.
-const std::vector<std::string> &Checker::loaded_with(const std::string &p_file) {
-	const auto known = loaded_files.find(p_file);
-	if (known != loaded_files.end()) {
-		return known->second;
-	}
-	std::vector<std::string> files;
-	if (!is_script_file(p_file)) {
-		files = options.project->dependencies(p_file);
-	} else {
-		if (has_extension(p_file, { ".pet" })) {
-			if (const ClassDecl *header = classes.header(p_file)) {
-				files.push_back(script_file(classes.base_path(*header, p_file)));
-			}
-		} else if (const std::optional<ForeignClass> foreign = options.project->foreign_class(p_file, false)) {
-			files.push_back(foreign->base);
+		if (r_no_way_back.count(file)) {
+			continue;
 		}
-		const std::vector<std::string> loaded = classes.loaded_files(p_file);
-		files.insert(files.end(), loaded.begin(), loaded.end());
+		for (const std::string &loaded : classes.loaded_with(file)) {
+			if (!loaded.empty() && from.emplace(loaded, file).second) {
+				next.push_back(loaded);
+			}
+		}
 	}
-	return loaded_files.emplace(p_file, std::move(files)).first->second;
+	for (const auto &[file, _] : from) {
+		r_no_way_back.insert(file);
+	}
+	return false;
 }
 
 // The file at a preload's path: the file a uid names; empty when there is none.
@@ -913,7 +956,7 @@ void Checker::check_connections() {
 			}
 			for (const size_t i : misfit.arguments) {
 				const ParamDecl *named = function && method.id.scope == options.path ? &function->params[std::min(i, function->params.size() - 1)] : nullptr;
-				error_in_scene(named ? TokenRange{ named->name_token, named->name_token } : at, scene, connection.target, where + ", which passes " + passed.params[i].to_string() + " here.");
+				error_in_scene(named ? TokenRange{ named->name_token, named->name_token } : at, scene, connection.target, where + ", which passes " + passed.params[i].error_text() + " here.");
 				fix_taking_none(passed.params[i], function && i < function->params.size() ? &function->params[i] : nullptr, method.id.scope);
 			}
 		}
@@ -943,7 +986,7 @@ void Checker::check_attached() {
 	const FuncDecl *init = init_of(cls);
 	const bool takes = init && init->required() > 0;
 	for_each_attached([&](const std::string &p_shown, const std::string &p_node) {
-		const std::string has = scenes[0].path + ": " + p_shown + " has " + display_name(cls, options.path);
+		const std::string has = scenes[0].path + ": " + p_shown + " has " + error_name(cls, options.path);
 		if (cls.is_abstract) {
 			error_in_scene(header, scenes[0], p_node, has + ", which is abstract and cannot be set on a " + (p_node.empty() ? "resource." : "node."));
 		}
@@ -979,7 +1022,7 @@ void Checker::declare_requirement(const std::optional<TypeRef> &p_ref, Type &r_t
 		return;
 	}
 	if (r_type.kind != TypeKind::Object || r_type.nullable) {
-		error(p_ref->range, p_annotation + " takes a class or an interface, not " + r_type.to_string() + ".");
+		error(p_ref->range, p_annotation + " takes a class or an interface, not " + r_type.error_text() + ".");
 		r_type = Type::of(TypeKind::Error);
 	} else if (!engine.inherits(cls.native_base, "Node")) {
 		error(p_ref->range, p_annotation + " is for classes that extend Node.");
@@ -1011,7 +1054,7 @@ void Checker::check_required(const TokenRange &p_at, const Scene &p_scene, const
 
 void Checker::check_required_type(const TokenRange &p_at, const Scene &p_scene, const SceneNode &p_placed, const Type &p_found, const Type &p_required, const std::string &p_what, const std::string &p_annotation) {
 	if (!p_found.is_error() && !assignable(p_found, p_required)) {
-		error_in_scene(p_at, p_scene, p_placed.path, p_scene.path + ": " + p_what + " is " + p_found.to_string() + ", not " + p_required.to_string() + " (" + p_annotation + ").");
+		error_in_scene(p_at, p_scene, p_placed.path, p_scene.path + ": " + p_what + " is " + p_found.error_text() + ", not " + p_required.error_text() + " (" + p_annotation + ").");
 	}
 }
 
@@ -1287,13 +1330,13 @@ std::string Checker::unwritable(const Type &p_type, const SceneValue &p_value, b
 		return std::string();
 	}
 	const std::string at = p_at.empty() ? std::string() : p_at + ": ";
-	const std::string mismatch = at + "expected " + p_type.to_string() + ", found " + (p_value.type == "Nil" ? std::string("null") : stored_type(p_value).to_string());
+	const std::string mismatch = at + "expected " + p_type.error_text() + ", found " + (p_value.type == "Nil" ? std::string("null") : stored_type(p_value).error_text());
 	if (is_typed_container(p_type)) {
 		const bool array = p_type.args.size() == 1;
 		if (p_value.type != (array ? "Array" : "Dictionary") || (!p_converted && !typed_as(p_value, p_type))) {
 			return mismatch;
 		}
-		const std::string where = p_at.empty() ? p_type.to_string() : p_at;
+		const std::string where = p_at.empty() ? p_type.error_text() : p_at;
 		for (size_t i = 0; i < p_value.items.size(); i++) {
 			const bool key = !array && i % 2 == 0;
 			const Type &type = p_type.args[key || array ? 0 : 1];
@@ -1311,7 +1354,7 @@ std::string Checker::unwritable(const Type &p_type, const SceneValue &p_value, b
 	}
 	if (p_type.kind == TypeKind::Enum && p_value.type == "int") {
 		const bool closed = p_type.values && !p_type.values->is_engine;
-		return closed && !p_type.values->has(p_value.integer) ? at + "expected " + p_type.to_string() + ", found " + std::to_string(p_value.integer) + ", which is none of its values" : std::string();
+		return closed && !p_type.values->has(p_value.integer) ? at + "expected " + p_type.error_text() + ", found " + std::to_string(p_value.integer) + ", which is none of its values" : std::string();
 	}
 	// A scene whose root the project does not show, as an imported model's,
 	// is checked as instantiate() gives the root.
@@ -1381,14 +1424,14 @@ std::optional<SceneValue> Checker::with_nodes(const SceneValue &p_value, const T
 std::string Checker::undecodable(const Type &p_type, const SceneValue &p_value, const std::string &p_at, const std::vector<int> &p_path, const ReferStored &p_refer) {
 	const std::string at = p_at.empty() ? std::string() : p_at + ": ";
 	const auto mismatch = [&]() {
-		const std::string found = p_value.type == "Nil" ? std::string("null") : stored_type(p_value).to_string();
-		return at + "expected " + p_type.to_string() + ", found " + found;
+		const std::string found = p_value.type == "Nil" ? std::string("null") : stored_type(p_value).error_text();
+		return at + "expected " + p_type.error_text() + ", found " + found;
 	};
 	if (p_type.kind == TypeKind::Option && p_value.type != "Nil") {
 		return undecodable(p_type.args[0], p_value, p_at, p_path, p_refer);
 	}
 	if (p_type.kind == TypeKind::Struct || p_type.kind == TypeKind::PayloadEnum) {
-		return p_value.type == "Dictionary" ? undecodable_fields(p_type, p_value, p_at.empty() ? p_type.to_string() : p_at, p_path, p_refer) : mismatch();
+		return p_value.type == "Dictionary" ? undecodable_fields(p_type, p_value, p_at.empty() ? p_type.error_text() : p_at, p_path, p_refer) : mismatch();
 	}
 	// A container by its elements, as decoding builds a new one of them.
 	if (is_typed_container(p_type)) {
@@ -1396,7 +1439,7 @@ std::string Checker::undecodable(const Type &p_type, const SceneValue &p_value, 
 		if (p_value.type != (array ? "Array" : "Dictionary")) {
 			return mismatch();
 		}
-		const std::string where = p_at.empty() ? p_type.to_string() : p_at;
+		const std::string where = p_at.empty() ? p_type.error_text() : p_at;
 		std::string first_error;
 		for (size_t i = 0; i < p_value.items.size(); i++) {
 			const bool key = !array && i % 2 == 0;
@@ -1414,7 +1457,7 @@ std::string Checker::undecodable(const Type &p_type, const SceneValue &p_value, 
 	const bool integer = p_value.type == "int" || (p_value.type == "float" && p_value.whole);
 	if (p_type.kind == TypeKind::Enum && integer) {
 		const bool closed = p_type.values && !p_type.values->is_engine;
-		return closed && !p_type.values->has(p_value.integer) ? at + "expected " + p_type.to_string() + ", found " + std::to_string(p_value.integer) + ", which is none of its values" : std::string();
+		return closed && !p_type.values->has(p_value.integer) ? at + "expected " + p_type.error_text() + ", found " + std::to_string(p_value.integer) + ", which is none of its values" : std::string();
 	}
 	if (p_type.kind == TypeKind::Int && integer) {
 		return std::string();
@@ -1459,7 +1502,7 @@ std::string Checker::undecodable_fields(const Type &p_type, const SceneValue &p_
 		const auto &variants = p_type.values->list;
 		const auto named = std::find_if(variants.begin(), variants.end(), [&](const auto &p_variant) { return name && (name->type == "String" || name->type == "StringName") && name->text == p_variant.first; });
 		if (named == variants.end()) {
-			return p_at + ": expected " + p_type.to_string() + ", found a Dictionary whose \"$variant\" names none of its variants";
+			return p_at + ": expected " + p_type.error_text() + ", found a Dictionary whose \"$variant\" names none of its variants";
 		}
 		const std::string variant_id = p_type.interface_name() + "." + named->first;
 		refer_at(variant_id, key + 1);

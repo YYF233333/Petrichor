@@ -24,8 +24,8 @@ FakeProject project() {
 
 TEST_CASE("an enum's values count on from the one before, and its values are ints") {
 	CHECK(errors("var i: int = State.FALL + 1\nvar f: float = State.RUN\nn = s\nvar a: State = State(6)\nvar t: State = State(HIGH + 1)\nvar k: String = Other.keys()[s]").empty());
-	CHECK(contains(errors("var a := State(4)"), "4 is none of the values of State."));
-	CHECK(contains(errors("var a := State(HIGH)"), "4 is none of the values of State."));
+	CHECK(contains(errors("var a := State(4)"), "4 is none of the values of Moves.State."));
+	CHECK(contains(errors("var a := State(HIGH)"), "4 is none of the values of Moves.State."));
 	CHECK(errors("var x: bool = s == State.RUN and s != 1 and s < State.FALL and State.RUN in [s]\nvar m: int = -s + ~State.RUN").empty());
 	// Written as a constant int known at compile time, also from earlier values (spec §4.5).
 	CHECK(errors("pass", "enum Flags { ONE = 1, TWO = ONE << 1, FOUR = TWO << 1 }\n\n").empty());
@@ -57,7 +57,7 @@ TEST_CASE("an enum's name as a value is a read-only Dictionary typed by the enum
 
 TEST_CASE("an enum without the value 0 has no default value (spec §3.7, §4.3)") {
 	CHECK(errors("var t: State\nvar o: Other", "var state: State\n\n").empty());
-	CHECK(contains(errors("var l: Level"), "\"l\" needs an initial value: Level has no value 0 to start at."));
+	CHECK(contains(errors("var l: Level"), "\"l\" needs an initial value: Moves.Level has no value 0 to start at."));
 	CHECK(errors("level = Level.HARD", "var level: Level\n\n").empty()); // A member that must be assigned (spec §6.2).
 	CHECK(errors("pass", "var level := Level.EASY\n\n").empty());
 }
@@ -65,7 +65,7 @@ TEST_CASE("an enum without the value 0 has no default value (spec §3.7, §4.3)"
 TEST_CASE("a match over an enum handles every value or has _ (spec §5.6)") {
 	CHECK(errors("match s:\n\tState.IDLE, State.RUN:\n\t\tpass\n\tState.JUMP:\n\t\tpass\n\tState.FALL:\n\t\tpass").empty());
 	CHECK(errors("match s:\n\tState.IDLE:\n\t\tpass\n\t_:\n\t\tpass").empty());
-	CHECK(contains(errors("match s:\n\tState.IDLE:\n\t\tpass\n\tState.RUN:\n\t\tpass"), "This match over State does not handle JUMP and FALL; handle them or add a `_` branch."));
+	CHECK(contains(errors("match s:\n\tState.IDLE:\n\t\tpass\n\tState.RUN:\n\t\tpass"), "This match over Moves.State does not handle JUMP and FALL; handle them or add a `_` branch."));
 	// Branches with `when` do not count.
 	CHECK(contains(errors("match s:\n\tState.IDLE, State.RUN, State.JUMP:\n\t\tpass\n\tState.FALL when n > 0:\n\t\tpass"), "does not handle FALL;"));
 	CHECK(errors("match n:\n\t1:\n\t\tpass").empty());

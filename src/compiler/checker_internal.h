@@ -44,6 +44,13 @@ inline std::unique_ptr<Expr> synthetic(ExprKind p_kind, const std::string &p_tex
 
 struct HintAnnotation;
 
+// Where `p_named`, as errors name it (spec §8.4), has errors: "(line 3)" when
+// the name begins with the file's path, else "(res://combat.pet, line 3)".
+inline std::string errors_at(const std::string &p_named, const std::pair<std::string, int> &p_at) {
+	const bool named_by_path = p_named.rfind(p_at.first, 0) == 0 && (p_named.size() == p_at.first.size() || p_named[p_at.first.size()] == '.');
+	return "(" + (named_by_path ? std::string() : p_at.first + ", ") + "line " + std::to_string(p_at.second) + ")";
+}
+
 inline bool at_cursor(const std::string &p_name) {
 	return p_name.find(CURSOR) != std::string::npos;
 }
@@ -131,7 +138,6 @@ class Checker : public ClassRelation, private CheckContext {
 	ScriptClasses &classes; // The project's other scripts of this language.
 	std::vector<Scene> scenes; // The scenes that use this script, or the one whose check this is.
 	using ViewNode = compiler::ViewNode;
-	std::map<std::string, std::vector<std::string>> loaded_files; // loaded_with(), as found.
 	struct Outputs {
 		std::vector<Reference> *references;
 		std::vector<NodePathWalk> *node_paths;
@@ -278,7 +284,7 @@ class Checker : public ClassRelation, private CheckContext {
 		if constexpr (std::is_same_v<T, FuncDecl>) {
 			name += "()";
 		}
-		return broken(&p_decl, display_name(owner, owner.path) + "." + name);
+		return broken(&p_decl, error_name(owner, owner.path) + "." + name);
 	}
 
 	// Whether the project is read as while a script loads: for classes and
@@ -308,7 +314,7 @@ class Checker : public ClassRelation, private CheckContext {
 	}
 
 	std::string no_instance(const std::string &p_name, const Checker &p_around) const {
-		return "\"" + p_name + "\" belongs to an object of " + display_name(p_around.cls, p_around.path()) + ", which " + display_name(cls, options.path) + " does not have: an inner class has no object of the class around it.";
+		return "\"" + p_name + "\" belongs to an object of " + error_name(p_around.cls, p_around.path()) + ", which " + error_name(cls, options.path) + " does not have: an inner class has no object of the class around it.";
 	}
 
 	// Named as one of this language is.
@@ -435,7 +441,15 @@ class Checker : public ClassRelation, private CheckContext {
 
 	// How this file writes an enum: State for its own, Player.State for another class's.
 	std::string enum_spelling(const Type &p_enum) const {
-		return p_enum.values && !p_enum.values->is_engine && !p_enum.is_result() && p_enum.script == options.path ? p_enum.interface_name() : p_enum.to_string();
+		return is_own_enum(p_enum) ? p_enum.interface_name() : p_enum.to_string();
+	}
+	// How an error quotes the code that names it: as this file writes its own,
+	// and another as errors name it (spec §8.4).
+	std::string enum_quoted(const Type &p_enum) const {
+		return is_own_enum(p_enum) ? p_enum.interface_name() : p_enum.error_text();
+	}
+	bool is_own_enum(const Type &p_enum) const {
+		return p_enum.values && !p_enum.values->is_engine && !p_enum.is_result() && p_enum.script == options.path;
 	}
 
 	// Whether a type has a default value (spec §4.3): an enum when 0 is one of
@@ -686,8 +700,10 @@ class Checker : public ClassRelation, private CheckContext {
 	const ClassDecl *script_header(const std::string &p_path) const;
 	std::optional<std::string> broken(const void *p_decl, const std::string &p_what) const;
 	std::string missing(std::string p_message, const std::string &p_script) const;
-	// class_display_name(), with this file's classes as its checkers have them.
+	// class_display_name() and class_error_name(), with this file's classes
+	// as its checkers have them.
 	std::string display_name(const ClassDecl &p_decl, const std::string &p_path) const;
+	std::string error_name(const ClassDecl &p_decl, const std::string &p_path) const;
 	std::string inner_class_path(const std::string &p_path, const std::string &p_name) const;
 	bool declares(const std::string &p_name) const;
 	bool declares_in_script(const std::string &p_name) const;
@@ -818,21 +834,21 @@ class Checker : public ClassRelation, private CheckContext {
 	const std::vector<ViewNode> &view_of(const Scene &p_scene, int p_depth = 0);
 	const ViewNode *view_node(const Scene &p_scene, const std::function<bool(const ViewNode &)> &p_is);
 	NodeWalk walk_node_path(const Scene &p_scene, const std::string &p_from, const std::string &p_path);
-	void walk_from(const Expr &p_at, const Scene &p_scene, const std::string &p_from, const std::string &p_marked, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found, int p_depth = 0);
+	void walk_from(const std::string &p_path, const TokenRange &p_at, const Scene &p_scene, const std::string &p_from, const std::string &p_marked, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found, int p_depth = 0);
 	std::optional<Type> through_autoload(Expr &r_expr, const std::string &p_path, const std::string &p_written, bool p_fixed);
 	std::string autoload_way(const std::string &p_path) const;
 	Type check_get_node(Expr &r_expr);
-	bool walk_placements(const std::vector<Scene> &p_scenes, const Expr &p_path_expr, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found);
+	bool walk_placements(const std::vector<Scene> &p_scenes, const std::string &p_class, const std::string &p_path, const TokenRange &p_at, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found);
 	void check_node_paths();
-	Type scene_node_at(const Expr &p_path_expr, const std::string &p_shown, bool p_optional);
+	Type scene_node_at(const Expr &p_written, const std::string &p_path, const std::string &p_shown, bool p_optional);
 	std::optional<Type> literal_node_type(const Expr &p_call, const EngineMethod &p_method);
+	std::optional<Type> class_node_type(const Expr &p_written, const std::string &p_class, bool p_optional);
 	void refer_node_path(const Expr &p_get_node, const NodeWalk &p_walk);
 	void record_walk(const Expr &p_get_node, const NodeWalk &p_walk);
 	Type scene_node_type(const TokenRange &p_at, const SceneNode &p_node, const std::string &p_what);
 	std::string preload_path(const Expr &p_call) const;
 	void check_load_cycles();
-	bool loads_this_script(const std::string &p_file, std::set<std::string> &r_seen, std::vector<std::string> &r_chain);
-	const std::vector<std::string> &loaded_with(const std::string &p_file);
+	bool loads_this_script(const std::string &p_file, std::set<std::string> &r_no_way_back, std::vector<std::string> &r_chain);
 	std::string preload_file(const std::string &p_path) const;
 	std::optional<Type> content_type(const Expr &p_at, const std::string &p_file);
 	std::string literal_load_file(const Expr &p_call) const;

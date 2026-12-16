@@ -1,3 +1,59 @@
 # One of two files of the same name without class_name, which messages tell
 # apart by their paths (language_test.gd).
 extends RefCounted
+
+pub class Leaf:
+	pass
+
+pub struct Hit:
+	var damage: int
+
+pub enum Mode { NEAR, FAR }
+
+pub interface Watched:
+	func watch() -> void
+
+
+pub func take_leaf(leaf: Leaf) -> void:
+	pass
+
+
+pub func take_hit(hit: Hit) -> void:
+	pass
+
+
+pub func take_maybe(hit: Hit?) -> void:
+	pass
+
+
+pub func take_hits(hits: Array[Hit]) -> void:
+	pass
+
+
+pub func take_mode(mode: Mode) -> void:
+	pass
+
+
+pub func take_watched(watched: Watched) -> void:
+	pass
+
+
+pub func hits_out() -> Array[Hit]:
+	return [Hit(damage = 3)]
+
+
+pub func unwrap_hit() -> int:
+	var failed: Result[int, Hit] = Err(Hit(damage = 3))
+	return failed.unwrap()
+
+
+pub func hit_error(value: Variant) -> String:
+	match Hit.try_from(value):
+		Err(var e):
+			return e.message
+		_:
+			return ""
+
+
+pub func take_action(action: func(Leaf) -> Hit) -> void:
+	pass

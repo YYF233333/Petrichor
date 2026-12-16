@@ -28,6 +28,7 @@ compiler::DocName doc_names(const FakeProject &p_project) {
 FakeProject project() {
 	FakeProject project;
 	project.add_script("res://hit.pet", "class_name Hit\nextends RefCounted\n\npub var damage := 1\n\npub class Crit:\n\tpub const FACTOR := 2\n", "Hit");
+	project.add_script("res://place.pet", "extends RefCounted\n\npub struct Spot:\n\tvar x := 1\n");
 	project.sources["res://legacy_base.gd"] = "extends Node\n\n@export_range(0, 10) var speed := 2.0\n";
 	project.sources["res://legacy.gd"] = "extends \"res://legacy_base.gd\"\nclass_name Legacy\n";
 	compiler::ForeignClass base;
@@ -58,6 +59,8 @@ func f(hit: Hit, l: Legacy, timer: Timer) -> void:
 	## Which way.
 	@warning_ignore("unused_variable")
 	var along := a
+	const Place = preload("res://place.pet")
+	var spot := Place.Spot()
 )";
 
 // The lookup at the second byte of the nth `p_text` of SOURCE.
@@ -152,6 +155,8 @@ TEST_CASE("a local or parameter shows its type and leads to its declaration") {
 	CHECK(lookup("total", 1) == "local int res://test.pet:7");
 	CHECK(lookup("MAX", 1) == "local constant int res://test.pet:6");
 	CHECK(lookup("hit", 1) == "local Hit res://test.pet:5");
+	// By its file's name, where errors give the path (spec §8.4).
+	CHECK(lookup("spot") == "local place.pet.Spot res://test.pet:17");
 	// With its comment, which may be above its annotations (spec §2.2).
 	CHECK(find("along")->comment.description == "Which way.");
 }

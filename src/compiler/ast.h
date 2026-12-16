@@ -1151,15 +1151,20 @@ void for_each_in(const Node &p_node, Fn &&p_fn) {
 }
 
 // The name of a script's file without its folders, which names a class
-// without class_name.
+// without class_name where no error shows it.
 inline std::string file_name(const std::string &p_path) {
 	return p_path.substr(p_path.find_last_of('/') + 1);
 }
 
-// The class name used in messages and types (bytecode::class_display_name()),
-// `p_file` being the header of its file, if read.
+// The class name used in types (bytecode::class_display_name()), `p_file`
+// being the header of its file, if read.
 inline std::string class_display_name(const ClassDecl *p_file, const std::string &p_path) {
 	return bytecode::class_display_name(p_file ? p_file->class_name : std::string(), p_path);
+}
+
+// The one errors use (bytecode::error_name()).
+inline std::string class_error_name(const ClassDecl *p_file, const std::string &p_path) {
+	return bytecode::error_name(p_file ? p_file->class_name : std::string(), p_path);
 }
 
 // The names that the file's expressions read, as names, members or callees.

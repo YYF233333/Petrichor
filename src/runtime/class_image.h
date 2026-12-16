@@ -182,6 +182,8 @@ public:
 		// free() and queue_free(), whose places debug builds keep (spec §3.3).
 		bool frees = false;
 		bool queues_free = false;
+		// ResourceLoader.load(), whose path load_cycle() checks first (spec §7.6).
+		bool loads = false;
 	};
 	std::vector<NativeCall> native_calls;
 	std::deque<NativeValue> natives; // What native_values and NativeCall::defaults point to.
@@ -309,12 +311,10 @@ inline const ClassImage *ClassHandle::get() const {
 	return file ? &file->classes[index] : nullptr;
 }
 
-// The class as messages name it at run time: as the compiler does
-// (bytecode::class_display_name()) when its file has a class_name, else by
-// its path, which tells apart files of the same name in different folders.
+// The class as diagnostics name it at run time, as the compiler's errors do
+// (bytecode::error_name(), spec §8.4).
 inline godot::String class_label(const ClassImage &p_image) {
-	const std::string &file_class = p_image.file->classes[0].module.global_name;
-	return file_class.empty() ? p_image.path : to_godot(bytecode::class_display_name(file_class, to_utf8(p_image.path)));
+	return to_godot(bytecode::error_name(p_image.file->classes[0].module.global_name, to_utf8(p_image.path)));
 }
 
 // The generation of scripts' images: one more each time a loaded script gets

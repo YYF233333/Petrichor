@@ -269,3 +269,14 @@ pub func found_none(r: Result[Node?, String]) -> bool:
 			return n == None
 		_:
 			return false
+
+pub class Inner:
+	pub struct Twig:
+		var length: int
+
+pub func take_twig(twig: Inner.Twig) -> void:
+	pass
+
+
+pub func take_grower(grow: func(Inner.Twig) -> Inner.Twig) -> void:
+	pass

@@ -2,7 +2,9 @@
 #include "doctest.h"
 #include "helpers.h"
 
+#include <atomic>
 #include <cstdlib>
+#include <new>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -59,6 +61,71 @@ struct CrashContexts : doctest::IReporter {
 	void test_case_skipped(const doctest::TestCaseData &) override {}
 };
 DOCTEST_REGISTER_LISTENER("crash_contexts", 1, CrashContexts);
+
+// Without the sanitizers, whose operator new tells how each block is freed,
+// operator new counts the bytes it gives out. Each block keeps its size in
+// front of it.
+#ifndef ASAN_ENABLED
+namespace {
+
+std::atomic<size_t> live_bytes{ 0 };
+constexpr size_t SIZE_HEADER = __STDCPP_DEFAULT_NEW_ALIGNMENT__;
+
+void *counted_new(size_t p_size) {
+	char *block = static_cast<char *>(std::malloc(p_size + SIZE_HEADER));
+	if (!block) {
+		std::abort();
+	}
+	*reinterpret_cast<size_t *>(block) = p_size;
+	live_bytes += p_size;
+	return block + SIZE_HEADER;
+}
+
+void counted_delete(void *p_pointer) {
+	if (p_pointer) {
+		char *block = static_cast<char *>(p_pointer) - SIZE_HEADER;
+		live_bytes -= *reinterpret_cast<size_t *>(block);
+		std::free(block);
+	}
+}
+
+} // namespace
+
+size_t petrichor::tests::live_bytes() {
+	return ::live_bytes.load();
+}
+
+void *operator new(size_t p_size) {
+	return counted_new(p_size);
+}
+void *operator new[](size_t p_size) {
+	return counted_new(p_size);
+}
+void *operator new(size_t p_size, const std::nothrow_t &) noexcept {
+	return counted_new(p_size);
+}
+void *operator new[](size_t p_size, const std::nothrow_t &) noexcept {
+	return counted_new(p_size);
+}
+void operator delete(void *p_pointer) noexcept {
+	counted_delete(p_pointer);
+}
+void operator delete[](void *p_pointer) noexcept {
+	counted_delete(p_pointer);
+}
+void operator delete(void *p_pointer, size_t) noexcept {
+	counted_delete(p_pointer);
+}
+void operator delete[](void *p_pointer, size_t) noexcept {
+	counted_delete(p_pointer);
+}
+void operator delete(void *p_pointer, const std::nothrow_t &) noexcept {
+	counted_delete(p_pointer);
+}
+void operator delete[](void *p_pointer, const std::nothrow_t &) noexcept {
+	counted_delete(p_pointer);
+}
+#endif
 
 #ifdef DEBUG_ENABLED
 static void check_live_types() {

@@ -49,11 +49,17 @@ public:
 	void check(std::vector<Scene> &r_scene, std::vector<Diagnostic> &r_errors, std::vector<Reference> &r_references);
 };
 
-// Each literal node path in the code of a class, outside its inner classes
-// and static functions, before types are known (spec §7.1): `$X`, and the
-// call of get_node() or get_node_or_null() of one String on self; whether an
-// `if` around it tests has_node() of the path.
-void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &, bool)> &p_fn);
+// Each literal node path on this node in the code of a class, outside its
+// inner classes and static functions, before types are known (spec §7.1):
+// `$X`, and the call of get_node() or get_node_or_null() of one String, with
+// the path it takes from this node; whether an `if` around it tests
+// has_node() of that path.
+void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &, const std::string &, bool)> &p_fn);
+
+// The path from this node that a node path on this node takes (spec §7.1):
+// `$X` and `%X`, and get_node() of one String on self or on such a path,
+// joined to it; nullopt for another expression and for a path from the root.
+std::optional<std::string> self_path(const Expr &p_expr);
 
 // The parts of a node path between its "/", and the path of a node's parent
 // from the root, "." for a child of the root.

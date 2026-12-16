@@ -75,6 +75,7 @@ func _ready() -> void:
 	_static_methods()
 	_iteration()
 	_lambdas()
+	_boxes()
 	_inner_classes()
 	_static_variables()
 	_variants()
@@ -87,6 +88,7 @@ func _ready() -> void:
 
 	_gdscript_static_view()
 	_struct_exports()
+	_error_names()
 
 	for test: GDScript in [preload("res://language/coroutines_test.gd"), preload("res://language/defaults_test.gd"), preload("res://language/inheritance_test.gd"), preload("res://language/rest_test.gd")]:
 		var part: Node = test.new()
@@ -1122,6 +1124,41 @@ func _lambdas() -> void:
 		_check(static_script.get("NODES") == load("res://language/nodes.tscn"), "a pub preloaded constant read by name is the loaded resource, each time")
 
 
+# A box, in which a container keeps a value of this language's own type, is a
+# Callable to GDScript. Only one of a function type holds a function value
+# (spec §3.14, §10.1).
+func _boxes() -> void:
+	var boxes := LambdaCheck.new()
+	var function: Callable = boxes.function_boxes()[0]
+	var maybe_resource: Callable = boxes.option_boxes()[0]
+	var nested: Callable = boxes.nested_boxes()[0]
+	var payload: Callable = boxes.payload_boxes()[0]
+	_check(boxes.run_maybe(function) == "RefCounted", OWN + "a box of a function value is the function where an Option of another function type is expected, called as one of unknown signature (spec §3.11)")
+	var results := [boxes.run_maybe(maybe_resource), boxes.run_maybe(nested), boxes.run_given(payload), boxes.run_handler({"run": maybe_resource}), boxes.run_made(func(): return payload)]
+	boxes.set("handler", nested)
+	results.append(boxes.run_handler_member())
+	boxes.maybe_runs_out().append(maybe_resource)
+	results.append(boxes.run_first())
+	boxes.listen()
+	boxes.handed.emit(payload)
+	boxes.await_sent()
+	boxes.sent.emit(nested)
+	_check(results == ["", "", "", "", "", "default", ""] and boxes.heard == 0, OWN + "a box of another type is no function value, though it holds one: %s %d" % [results, boxes.heard])
+	_check_errors([
+		"lambda_check.pet:351: Argument \"f\" of run_maybe(): expected (func(RefCounted) -> String)?, found (func(Resource) -> String)?.",
+		"lambda_check.pet:351: Argument \"f\" of run_maybe(): expected (func(RefCounted) -> String)?, found (func(RefCounted) -> String)??.",
+		"lambda_check.pet:347: Argument \"f\" of run_given(): expected func(RefCounted) -> String, found LambdaCheck.Payload.",
+		"lambda_check.pet:355: Argument \"h\" of run_handler(): LambdaCheck.Handler.run: expected func(RefCounted) -> String, found (func(Resource) -> String)?.",
+		"lambda_check.pet:360: A function value returned an unexpected Callable.",
+		"lambda_check.pet:363: \"handler\" was not written: expected func(RefCounted) -> String, found (func(RefCounted) -> String)??.",
+		"lambda_check.pet:378: Expected (func(RefCounted) -> String)?, found (func(Resource) -> String)?.",
+		"lambda_check.pet:387: Argument \"f\" of <lambda>(): expected func(RefCounted) -> String, found LambdaCheck.Payload.",
+		"lambda_check.pet:391: Await result: expected func(RefCounted) -> String, found (func(RefCounted) -> String)??",
+	], OWN + "it fails the entry check where a function type is expected, also in an Option, a struct's field, a member, a signal's argument, an await's result and a function value's result, and where it is read out of a container (spec §10.1)")
+	_check(boxes.callable_back(payload) == payload, OWN + "a Callable parameter takes a box as the Callable the engine has (spec §3.11)")
+	boxes.free()
+
+
 # Inner classes (spec §4.1).
 func _inner_classes() -> void:
 	var inner := InnerCheck.new()
@@ -1418,6 +1455,53 @@ func _struct_exports() -> void:
 	_check(reverted == {"hit": {"damage": 3, "crit": false, "tags": [], "mark": 1}, "strong": {"damage": 9, "crit": false, "tags": [], "mark": null}, "order": {"$variant": "MOVE", "target": Vector3(1, 2, 3), "speed": 2.0}, "idle": {"$variant": "WAIT"}, "maybe": {"damage": 3, "crit": true, "tags": [], "mark": 1}, "result": {"$variant": "Ok", "value": 2}, "nothing": {"$variant": "Ok"}, "rolled": "none"}, "an export reverts to its initial value encoded, and to none that code computes: %s" % [reverted])
 	var go: Dictionary = reverts.get_script().get_script_method_list().filter(func(m): return m.name == "go")[0]
 	_check(go.default_args == [{"$variant": "WAIT"}], "a default argument of an enum with payloads is listed encoded: %s" % [go.default_args])
+
+
+# Spec §8.4: program errors name a script's types as compile errors do, by
+# its file's class_name, or else by its path, which tells apart files of the
+# same name, followed by the names inside the file.
+func _error_names() -> void:
+	const LEFT := "res://language/same_name/left/unit.pet"
+	var left: RefCounted = load(LEFT).new()
+	var right: RefCounted = load("res://language/same_name/right/unit.pet").new()
+	left.callv("take_leaf", [RefCounted.new()])
+	left.callv("take_hit", [1])
+	left.callv("take_maybe", ["x"])
+	left.callv("take_hits", [[1]])
+	left.callv("take_mode", [7])
+	left.callv("take_watched", [RefCounted.new()])
+	var structs := StructCheck.new()
+	structs.callv("take_twig", [1])
+	structs.free()
+	_check_errors([
+		"unit.pet:17: Argument \"leaf\" of take_leaf(): expected %s.Leaf, found RefCounted." % LEFT,
+		"unit.pet:21: Argument \"hit\" of take_hit(): expected %s.Hit, found int." % LEFT,
+		"unit.pet:25: Argument \"hit\" of take_maybe(): expected %s.Hit?, found String." % LEFT,
+		"unit.pet:29: Argument \"hits\" of take_hits(): expected Array[%s.Hit], found Array." % LEFT,
+		"unit.pet:33: Argument \"mode\" of take_mode(): expected %s.Mode, found 7, which is none of its values." % LEFT,
+		"unit.pet:37: Argument \"watched\" of take_watched(): expected %s.Watched, found RefCounted." % LEFT,
+		"struct_check.pet:277: Argument \"twig\" of take_twig(): expected StructCheck.Inner.Twig, found int.",
+	], OWN + "program errors name an inner class, a struct, an enum and an interface by the class_name of their file, or else by its path, also in an Option and a container")
+	left.call("take_hit", right.hits_out()[0])
+	_check_errors(["unit.pet:21: Argument \"hit\" of take_hit(): expected %s.Hit, found res://language/same_name/right/unit.pet.Hit." % LEFT], OWN + "two structs of files of the same name in one program error are told apart by their paths")
+	left.unwrap_hit()
+	_check_errors(["unit.pet:47: unwrap() found Err(%s.Hit(damage = 3))." % LEFT], OWN + "a value in a program error names its struct as the error names types")
+	# GDScript printing a container of this language shows no error, and keeps
+	# the struct's own name.
+	_check(str(left.hits_out()) == "[Hit(damage = 3)]", OWN + "a box prints its struct by its own name: %s" % [left.hits_out()])
+	# Spec §5.3: a ConversionError's message is the entry check's error.
+	var message: String = left.hit_error({"damage": "x"})
+	left.callv("take_hit", [{"damage": "x"}])
+	_check_errors(["unit.pet:21: Argument \"hit\" of take_hit(): %s." % message], OWN + "the message of try_from() is the entry check's error, word for word")
+	_check(message == "%s.Hit.damage: expected int, found String" % LEFT, OWN + "the message of try_from() names a struct of a file without class_name by its path: %s" % message)
+	left.callv("take_action", [Callable()])
+	var grower := StructCheck.new()
+	grower.callv("take_grower", [Callable()])
+	grower.free()
+	_check_errors([
+		"unit.pet:58: Argument \"action\" of take_action(): expected func(%s.Leaf) -> %s.Hit, found a null Callable." % [LEFT, LEFT],
+		"struct_check.pet:281: Argument \"grow\" of take_grower(): expected func(StructCheck.Inner.Twig) -> StructCheck.Inner.Twig, found a null Callable.",
+	], OWN + "a program error names the types in a function type by the class_name of their file, or else by its path")
 
 
 # A GDScript inner class, whose script has no path.

@@ -139,12 +139,12 @@ class Trail:
 
 TEST_CASE("an inner class has no object of the class around it (spec §4.1)") {
 	const std::string around = "extends Node\nvar hp := 3\nsignal hurt\nfunc heal() -> void:\n\tpass\nclass Shot:\n\tfunc f() -> void:\n";
-	CHECK(has(errors_in(around + "\t\tprint(hp)\n"), "\"hp\" belongs to an object of test.pet, which test.pet.Shot does not have: an inner class has no object of the class around it."));
-	CHECK(has(errors_in(around + "\t\theal()\n"), "\"heal()\" belongs to an object of test.pet"));
-	CHECK(has(errors_in(around + "\t\thurt.emit()\n"), "\"hurt\" belongs to an object of test.pet"));
-	CHECK(has(errors_in(around + "\t\tprint(name)\n"), "\"name\" belongs to an object of test.pet"));
+	CHECK(has(errors_in(around + "\t\tprint(hp)\n"), "\"hp\" belongs to an object of res://test.pet, which res://test.pet.Shot does not have: an inner class has no object of the class around it."));
+	CHECK(has(errors_in(around + "\t\theal()\n"), "\"heal()\" belongs to an object of res://test.pet"));
+	CHECK(has(errors_in(around + "\t\thurt.emit()\n"), "\"hurt\" belongs to an object of res://test.pet"));
+	CHECK(has(errors_in(around + "\t\tprint(name)\n"), "\"name\" belongs to an object of res://test.pet"));
 	// Also before a global class of its name.
-	CHECK(has(errors_in("extends Node\nvar Combat := 3\nclass Shot:\n\tfunc f() -> void:\n\t\tprint(Combat.Shot.SPEED)\n"), "\"Combat\" belongs to an object of test.pet"));
+	CHECK(has(errors_in("extends Node\nvar Combat := 3\nclass Shot:\n\tfunc f() -> void:\n\t\tprint(Combat.Shot.SPEED)\n"), "\"Combat\" belongs to an object of res://test.pet"));
 }
 
 TEST_CASE("what an inner class declares or inherits comes before what is around it") {
@@ -187,7 +187,7 @@ func f() -> int:
 	require_ok(result);
 	// Nothing is read from the autoload: it only leads to the class.
 	CHECK_FALSE(uses(function_named(result.module, "f"), Op::GET_AUTOLOAD));
-	CHECK(has(errors_in("extends Node\nfunc f() -> void:\n\tprint(Constants.Hidden)\n"), "constants.pet.Hidden is not pub."));
+	CHECK(has(errors_in("extends Node\nfunc f() -> void:\n\tprint(Constants.Hidden)\n"), "res://constants.pet.Hidden is not pub."));
 }
 
 TEST_CASE("an inner class is a script as a value") {
@@ -223,7 +223,7 @@ class Copy extends Weapon:
 	pass
 )",
 			constants_project()));
-	CHECK(has(errors_in("extends Node\nclass A extends B:\n\tpass\nclass B extends A:\n\tpass\n"), "Inheritance cycle involving test.pet."));
+	CHECK(has(errors_in("extends Node\nclass A extends B:\n\tpass\nclass B extends A:\n\tpass\n"), "Inheritance cycle involving res://test.pet."));
 }
 
 TEST_CASE("an inner class's name is declared once, and class_name and the file's annotations stay with the file") {

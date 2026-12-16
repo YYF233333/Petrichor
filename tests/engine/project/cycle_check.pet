@@ -1,0 +1,8 @@
+# Spec §7.6: as the class loads, its code loads a GDScript file that names
+# the class, which the engine would give the analyzer as null. The load is a
+# program error instead, also in an exported game, which reads what each file
+# loads from the pack.
+class_name CycleCheck
+extends RefCounted
+
+static var foo := load("res://cycle_check_foo.gd")

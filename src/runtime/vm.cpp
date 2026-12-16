@@ -2,6 +2,7 @@
 
 #include "bytecode/opcodes.h"
 #include "runtime/debugger.h"
+#include "runtime/load_cycles.h"
 #include "runtime/method_callable.h"
 #include "runtime/object_watch.h"
 #include "runtime/task.h"
@@ -1003,7 +1004,7 @@ PETRICHOR_NOINLINE bool new_object(const ClassImage &p_image, uint32_t p_class, 
 			if (!Object::cast_to<RefCounted>(made)) {
 				memdelete(made);
 			}
-			helper_error() = vformat("Cannot construct %s: it has errors.", link ? class_label(*link) : p_image.class_scripts[p_class]);
+			helper_error() = link || refused_load().is_empty() ? vformat("Cannot construct %s: it has errors.", link ? class_label(*link) : class_path_label(p_image.class_scripts[p_class])) : refused_load();
 			return false;
 		}
 		if (!r_initialized) {
@@ -1441,7 +1442,7 @@ class Execution {
 
 	// unwrap() or expect(message) of Err(e), which it shows, as Rust's does.
 	PETRICHOR_NOINLINE bool fail_unwrap_err(const bytecode::Function &p_fn, int p_line, const uint8_t *p_frame, const TypeImage &p_type, const uint8_t *p_value, uint32_t p_message) {
-		const String found = value_text(p_type, p_value);
+		const String found = value_text(p_type, p_value, Reader::Diagnostic);
 		return fail(p_fn, p_line, p_message == NO_SLOT ? vformat("unwrap() found %s.", found) : vformat("%s: %s", *reinterpret_cast<const String *>(p_frame + p_message), found));
 	}
 
@@ -1531,7 +1532,7 @@ class Execution {
 		if (p_class != NO_SLOT) {
 			r_owner = image.link_class(p_class);
 			if (!r_owner) {
-				r_error = vformat("%s cannot be loaded.", image.class_scripts[p_class]);
+				r_error = refused_load().is_empty() ? vformat("%s cannot be loaded.", class_path_label(image.class_scripts[p_class])) : refused_load();
 				return nullptr;
 			}
 			owner = r_owner.get();
@@ -1622,12 +1623,16 @@ class Execution {
 			}
 		}
 		// Loaded outside the lock, as it may run code that loads more.
+		String refused;
 		if (resource.get_type() == Variant::NIL) {
 			resource = load_resource(path);
+			refused = refused_load();
 			std::lock_guard<std::mutex> lock(image.loading);
 			image.loaded[p_op[3]] = resource;
 		}
-		return from_variant(image.types[p_op[1]], resource, p_frame + p_op[2], true) || fail(p_fn, p_line, vformat("preload(\"%s\"): %s", path, entry_mismatch(image.types[p_op[1]], resource)));
+		// A global name of a class of another language loads as a preload does
+		// (spec §11.1), so the message names the file alone.
+		return from_variant(image.types[p_op[1]], resource, p_frame + p_op[2], true) || fail(p_fn, p_line, refused.is_empty() ? vformat("Loading %s: %s.", path, entry_mismatch(image.types[p_op[1]], resource)) : refused);
 	}
 
 	PETRICHOR_NOINLINE static void op_add_string(const uint32_t *p_op, uint8_t *p_frame) {
@@ -1873,7 +1878,7 @@ class Execution {
 			script = class_script(image.class_scripts[p_op[1]]);
 		}
 		if (script.get_type() != Variant::OBJECT || !script.booleanize()) {
-			return fail(p_fn, p_line, vformat("Cannot load the script of %s.", image.class_scripts[p_op[1]]));
+			return fail(p_fn, p_line, refused_load().is_empty() ? vformat("Cannot load the script of %s.", class_path_label(image.class_scripts[p_op[1]])) : refused_load());
 		}
 		set_object(p_frame + p_op[2], script);
 		return true;
@@ -2597,6 +2602,12 @@ class Execution {
 #endif
 		}
 		const uint32_t argc = p_op[4];
+		if (native.loads && argc > 0) {
+			const String cycle = load_cycle(*reinterpret_cast<const String *>(p_frame + p_op[6]));
+			if (!cycle.is_empty()) {
+				return fail(p_fn, p_line, cycle);
+			}
+		}
 		const void *direct[8];
 		std::optional<Arguments> args;
 		const void **pointers = direct;

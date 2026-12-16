@@ -3,6 +3,10 @@
 #include "doctest.h"
 #include "helpers.h"
 
+#include <functional>
+#include <optional>
+#include <utility>
+
 using namespace petrichor;
 using namespace petrichor::tests;
 
@@ -179,6 +183,40 @@ TEST_CASE("a script is checked again only when the nodes of a scene that uses it
 	}
 }
 
+TEST_CASE("a script is checked again when the nodes change of a scene with a class it finds a node of") {
+	FakeProject project;
+	compiler::Scene grunt;
+	grunt.path = "res://grunt.tscn";
+	grunt.nodes = { { ".", "Node2D", "res://enemy.pet" }, { "Sprite", "Label", "" } };
+	project.scenes = { grunt };
+	project.add_script("res://enemy.pet", "class_name Enemy\nextends Node2D\n\npub var hits := 0\n", "Enemy");
+	project.add_script("res://hit.pet", "extends Node\n\nfunc hit(enemy: Enemy):\n\tenemy.get_node(\"Sprite\").text = \"hit\"\n");
+	Checked checked(project);
+	compiler::Analysis &analysis = checked.analysis;
+	const Result before = compile_all(checked, { "res://hit.pet" })[0];
+	REQUIRE_MESSAGE(before->ok(), described(*before));
+	const int checks = analysis.checks_run();
+
+	SUBCASE("what the scene stores") {
+		compiler::SceneValue value;
+		value.type = "int";
+		value.integer = 3;
+		project.scenes[0].nodes[0].properties = { { "hits", value } };
+		CHECK((compile_all(checked, { "res://hit.pet" })[0] == before));
+		CHECK(analysis.checks_run() == checks);
+	}
+	SUBCASE("its nodes") {
+		project.scenes[0].nodes[1].type = "Node2D";
+		const Result after = compile_all(checked, { "res://hit.pet" })[0];
+		CHECK_FALSE(after->ok());
+	}
+	SUBCASE("another scene that the class is on") {
+		project.scenes.push_back({ "res://boss.tscn", { { ".", "Node2D", "res://enemy.pet" }, { "Sprite", "TextureRect", "" } } });
+		const Result after = compile_all(checked, { "res://hit.pet" })[0];
+		CHECK_FALSE(after->ok());
+	}
+}
+
 TEST_CASE("a scene is checked again only when it, a script on it or its use as a root change") {
 	FakeProject project;
 	compiler::Scene scene;
@@ -322,6 +360,27 @@ TEST_CASE("a script is checked again when a file it preloads adds a preload of i
 	REQUIRE(compile_all(checked, { "res://a.pet" })[0]->ok());
 	project.sources["res://b.pet"] = "extends Node\n\nfunc make() -> void:\n\tprint(preload(\"res://a.pet\"))\n";
 	CHECK(contains(messages(*compile_all(checked, { "res://a.pet" })[0]), "This preload loads this script again (res://b.pet -> res://a.pet)"));
+}
+
+// Spec §7.6: what a static initialization reaches through another file's
+// function body or a GDScript file's code is read again in a later pass.
+TEST_CASE("a script is checked again when the code its static initialization calls, or a GDScript file it names, closes a load cycle") {
+	FakeProject project;
+	project.global_classes["A"] = "res://a.pet";
+	project.global_classes["Foo"] = "res://foo.gd";
+	project.sources["res://foo.gd"] = "class_name Foo\nextends RefCounted\n\nconst SIZE := 4\n";
+	compiler::ForeignClass foo;
+	foo.native = "RefCounted";
+	foo.constants = { { "SIZE", compiler::Type::of(compiler::TypeKind::Int), false, "res://foo.gd" } };
+	project.foreign["res://foo.gd"] = foo;
+	project.add_script("res://a.pet", "class_name A\nextends RefCounted\n\nstatic var size: int = Util.size()\n", "A");
+	project.add_script("res://util.pet", "class_name Util\nextends RefCounted\n\n\npub static func size() -> int:\n\treturn 4\n", "Util");
+	Checked checked(project);
+	REQUIRE(compile_all(checked, { "res://a.pet" })[0]->ok());
+	project.sources["res://util.pet"] = "class_name Util\nextends RefCounted\n\n\npub static func size() -> int:\n\treturn Foo.SIZE\n";
+	REQUIRE(compile_all(checked, { "res://a.pet" })[0]->ok());
+	project.sources["res://foo.gd"] += "\n\nfunc take(a: A) -> void:\n\tpass\n";
+	CHECK(contains(messages(*compile_all(checked, { "res://a.pet" })[0]), "This evaluates Foo as the class loads, at res://util.pet:6, and its script loads this script again (res://foo.gd -> res://a.pet)"));
 }
 
 // The workspace lays the editor's buffers over the files. Versions go into
@@ -478,6 +537,73 @@ TEST_CASE("a base class has the types its scenes give, also after a script used 
 	check_as_alone(project, { "res://user.pet", "res://derived.pet" });
 }
 
+#ifndef ASAN_ENABLED
+namespace {
+
+// A script that names a node its scenes lack, and `p_scenes` large scenes
+// that place it. Each check of the script in one of them asks which scenes
+// place the script, and keeps the answer, to see in a later pass whether it
+// changed.
+FakeProject placed(int p_scenes) {
+	FakeProject project;
+	project.add_script("res://unit.pet", "extends Node\n\nfunc leave():\n\t$Missing.queue_free()\n");
+	for (int i = 0; i < p_scenes; i++) {
+		compiler::Scene scene;
+		scene.path = "res://level_" + std::to_string(i) + ".tscn";
+		scene.nodes = { { ".", "Node", "" }, { "Unit", "Node", "res://unit.pet" } };
+		for (int n = 0; n < 40; n++) {
+			scene.nodes.push_back({ "Prop" + std::to_string(n) + std::string(256, 'x'), "Node", "" });
+		}
+		project.scenes.push_back(scene);
+	}
+	return project;
+}
+
+} // namespace
+
+TEST_CASE("what the checks of the scenes placing a script keep grows with the scenes, not with their square") {
+	const auto kept = [](int p_scenes) {
+		const FakeProject project = placed(p_scenes);
+		const size_t before = live_bytes();
+		compiler::Workspace workspace(project);
+		compiler::Analysis analysis(fake_engine(), workspace);
+		{
+			const compiler::Analysis::Pass pass(analysis);
+			REQUIRE(analysis.check_scenes(project.scene_paths()).size() == size_t(p_scenes));
+		}
+		return live_bytes() - before;
+	};
+	const size_t ten = kept(10);
+	const size_t twenty = kept(20);
+	INFO(ten, " and ", twenty, " bytes");
+	CHECK(twenty < 3 * ten);
+}
+
+TEST_CASE("a pass that finds an answer unchanged keeps no second copy of it") {
+	FakeProject project = placed(20);
+	compiler::Workspace workspace(project);
+	compiler::Analysis analysis(fake_engine(), workspace);
+	const auto check = [&] {
+		workspace.disk_changed();
+		const compiler::Analysis::Pass pass(analysis);
+		analysis.check_scenes(project.scene_paths());
+	};
+	const int64_t before = int64_t(live_bytes());
+	check();
+	const int64_t first = int64_t(live_bytes()) - before;
+	// What one scene stores, which only that scene's check reads.
+	compiler::SceneValue value;
+	value.type = "int";
+	value.integer = 3;
+	project.scenes[0].nodes[0].properties = { { "speed", value } };
+	check();
+	REQUIRE(analysis.checks_run() == 21);
+	const int64_t second = int64_t(live_bytes()) - before;
+	INFO(first, " and ", second, " bytes");
+	CHECK(second - first < first / 4);
+}
+#endif
+
 TEST_CASE("scripts that use each other compile in one pass as each does alone") {
 	FakeProject project;
 	project.add_script("res://a.pet", R"(class_name A
@@ -496,4 +622,42 @@ pub func thrice() -> int:
 )",
 			"B");
 	check_as_alone(project, { "res://a.pet", "res://b.pet", "res://a.pet" });
+}
+
+// A project whose reading of a scene runs code once, as a load of the scene in
+// the engine may compile a script whose instance a resource of it asks for.
+struct LoadingProject : FakeProject {
+	mutable std::function<void()> on_read;
+
+	std::optional<compiler::Scene> scene(const std::string &p_path) const override {
+		if (const std::function<void()> run = std::exchange(on_read, nullptr)) {
+			run();
+		}
+		return FakeProject::scene(p_path);
+	}
+};
+
+// As the check of a @tool class reads the scene that has a resource of it,
+// which asks the class for an instance.
+TEST_CASE("a script compiled while a check reads a scene fails and is not kept; the checks are as alone") {
+	LoadingProject project;
+	project.scenes = { { "res://base.tscn", { { ".", "Node", "res://base.pet" } } } };
+	project.add_script("res://base.pet", "@tool\nextends Node\n\npub func size() -> int:\n\treturn 1\n");
+	project.add_script("res://child.pet", "@tool\nextends \"res://base.pet\"\n\npub func doubled() -> int:\n\treturn size() * 2\n");
+	Checked checked(project);
+	compiler::Analysis &analysis = checked.analysis;
+	Result inner;
+	bool inside = false;
+	project.on_read = [&] {
+		inside = analysis.in_check();
+		inner = analysis.compile("res://base.pet", *project.script_source("res://base.pet"));
+	};
+	const std::vector<Result> outer = compile_all(checked, { "res://base.pet", "res://child.pet" });
+	REQUIRE(inside);
+	CHECK_MESSAGE(outer[0]->ok(), described(*outer[0]));
+	CHECK_MESSAGE(outer[1]->ok(), described(*outer[1]));
+	REQUIRE(inner.get() != nullptr);
+	CHECK_FALSE(inner->ok());
+	const Result again = analysis.compile("res://base.pet", *project.script_source("res://base.pet"));
+	CHECK((again == outer[0]));
 }

@@ -1,4 +1,5 @@
 #include "bytecode/opcodes.h"
+#include "compiler/script_classes.h"
 #include "doctest.h"
 #include "helpers.h"
 
@@ -315,7 +316,7 @@ TEST_CASE("preload() of a scene is a PackedScene of the scene's root") {
 
 	// The class of the root's script, when it has one of this language.
 	CHECK(errors("var shot := preload(\"res://objects/impact.tscn\").instantiate()\n\tshot.play_shot()").empty());
-	CHECK(contains(errors("var n: Label = preload(\"res://objects/impact.tscn\").instantiate()"), "Cannot assign a value of type impact.pet as Label"));
+	CHECK(contains(errors("var n: Label = preload(\"res://objects/impact.tscn\").instantiate()"), "Cannot assign a value of type res://objects/impact.pet as Label"));
 	CHECK(errors("var s: PackedScene[Node3D] = preload(\"res://objects/platform.tscn\")").empty());
 	CHECK(errors("var n: Node3D = preload(\"res://objects/legacy.tscn\").instantiate()").empty());
 	// Relative to the script's directory, and simplified as the engine does.
@@ -531,6 +532,181 @@ TEST_CASE("a preload constant used only as a type is no edge of a load cycle; a 
 	CHECK(contains(messages(compile_in("extends RefCounted\n\nconst Hud = preload(\"res://hud.gd\")\n\n\nfunc _init() -> void:\n\tprint(Hud)\n", project)), "(res://hud.gd -> res://board.pet -> res://test.pet)"));
 }
 
+// Spec §7.6: a container whose key or element is an enum of another file's
+// class holds ints, and building it loads no script: in the engine,
+// `const W: Dictionary[B.P, float] = {B.P.X: 1.0}` left b.pet unloaded
+// (12-17, build/check-crash-evidence/out/enumkey-*). Such a type is no edge of
+// a load cycle, in a constant or in the static initialization; an inner class
+// of that file is one.
+TEST_CASE("a container of an enum of another file's class is no edge of a load cycle; one of its inner class is") {
+	FakeProject project;
+	project.add_script("res://b.pet", "class_name B\nextends RefCounted\n\npub enum P { X, Y }\n\npub class Inner:\n\tpass\n\nconst SS = preload(\"res://test.pet\")\n\n\nstatic func weight() -> int:\n\treturn SS.W.size()\n", "B");
+	const std::string cycle = "(res://b.pet -> res://test.pet)";
+	for (const std::string code : { "pub const W: Dictionary[B.P, float] = {B.P.X: 1.0}\n", "pub const W: Array[B.P] = []\n", "pub const W: Dictionary[int, B.P] = {}\n", "pub const W := 1\nstatic var all: Array[B.P] = []\n" }) {
+		const std::string found = messages(compile_in("class_name T\nextends RefCounted\n\n" + code, project));
+		CHECK_MESSAGE(found.empty(), code, found);
+	}
+	CHECK(contains(messages(compile_in("class_name T\nextends RefCounted\n\npub const W: Array[B.Inner] = []\n", project)), cycle));
+	CHECK(contains(messages(compile_in("class_name T\nextends RefCounted\n\npub const W := 1\nstatic var all: Array[B.Inner] = []\n", project)), cycle));
+
+	// Nor is it in what the build lists for the run-time check.
+	project.sources["res://test.pet"] = "class_name T\nextends RefCounted\n\npub const W: Dictionary[B.P, float] = {B.P.X: 1.0}\n";
+	project.global_classes["T"] = "res://test.pet";
+	compiler::ScriptClasses classes(fake_engine(), &project);
+	CHECK(classes.loaded_by_loader("res://test.pet").empty());
+	project.sources["res://test.pet"] = "class_name T\nextends RefCounted\n\npub const W: Array[B.Inner] = []\n";
+	compiler::ScriptClasses again(fake_engine(), &project);
+	CHECK(again.loaded_by_loader("res://test.pet") == std::vector<std::string>{ "res://b.pet" });
+}
+
+namespace {
+
+// The shape of build/repro-cycle/static (12-15): res://foo.gd, of the GDScript
+// class Foo, names the class A of res://test.pet, which GDScript's analyzer
+// loads as it compiles foo.gd (spec §7.6).
+FakeProject foo_names_back(const std::string &p_foo_code = "func take(a: A) -> void:\n\tpass\n") {
+	FakeProject project;
+	project.global_classes["A"] = "res://test.pet";
+	project.global_classes["Foo"] = "res://foo.gd";
+	project.sources["res://foo.gd"] = "class_name Foo\nextends RefCounted\n\nconst SIZE := 4\n\n\nstatic func make() -> int:\n\treturn SIZE\n\n\n" + p_foo_code;
+	compiler::ForeignClass foo;
+	foo.native = "RefCounted";
+	compiler::EngineMethod make;
+	make.name = "make";
+	make.owner = "res://foo.gd";
+	make.is_static = true;
+	make.return_type = compiler::Type::of(compiler::TypeKind::Int);
+	foo.methods = { make };
+	foo.constants = { { "SIZE", compiler::Type::of(compiler::TypeKind::Int), false, "res://foo.gd" } };
+	project.foreign["res://foo.gd"] = foo;
+	return project;
+}
+
+std::string a_errors(const std::string &p_code, const FakeProject &p_project) {
+	return messages(compile_in("class_name A\nextends RefCounted\n\n" + p_code, p_project));
+}
+
+const char *const FOO_CYCLE = "and its script loads this script again (res://foo.gd -> res://test.pet); evaluate it once the class has loaded, or migrate a GDScript file of the cycle too.";
+
+} // namespace
+
+// Spec §7.6, §11.1. Run as a game, loading a.pet first ended the process at
+// 0xC0000005, as GDScript's analyzer called a method on the null that the
+// engine gave it for a.pet (build/repro-cycle/out-static-first-a-official.txt).
+TEST_CASE("a class of another language that the static initialization evaluates is an edge of a load cycle") {
+	const FakeProject project = foo_names_back();
+	CHECK(contains(a_errors("static var size: int = Foo.SIZE\n", project), std::string("4:24: Foo is evaluated as the class loads ") + FOO_CYCLE));
+	CHECK(contains(a_errors("static var made: int = 0\n\n\nstatic func _static_init() -> void:\n\tmade = Foo.make()\n", project), std::string("8:9: Foo is evaluated as the class loads ") + FOO_CYCLE));
+	CHECK(contains(a_errors("class Inner:\n\tstatic var made: Foo? = Foo.new()\n", project), std::string("5:26: Foo is evaluated as the class loads ") + FOO_CYCLE));
+	// Names that are not evaluated as the class loads.
+	CHECK(a_errors("func size() -> int:\n\treturn Foo.SIZE\n", project).empty());
+	CHECK(a_errors("static var size := func() -> int: return Foo.SIZE\n", project).empty());
+	CHECK(a_errors("static var none: Foo? = None\nstatic var seen: bool = RefCounted.new() is Foo\n", project).empty());
+	// No cycle when the GDScript class does not name this one.
+	CHECK(a_errors("static var size: int = Foo.SIZE\n", foo_names_back("func take() -> void:\n\tpass\n")).empty());
+}
+
+// Spec §7.6. Five of the cycles that corpus v3 has are reached only through a
+// static function's call (2026-12-15).
+TEST_CASE("the static initialization's edges include those of the calls known statically and of the classes of this language that it loads") {
+	FakeProject project = foo_names_back();
+	CHECK(contains(a_errors("static var size: int = _size()\n\n\nstatic func _size() -> int:\n\treturn Foo.SIZE\n", project), std::string("4:24: This evaluates Foo as the class loads, at res://test.pet:8, ") + FOO_CYCLE));
+	project.add_script("res://util.pet", "class_name Util\nextends RefCounted\n\n\npub static func size() -> int:\n\treturn Foo.SIZE\n\n\nfunc later() -> int:\n\treturn Foo.SIZE\n", "Util");
+	project.add_script("res://maker.pet", "class_name Maker\nextends RefCounted\n\nvar size: int = Foo.SIZE\n", "Maker");
+	project.add_script("res://holder.pet", "class_name Holder\nextends RefCounted\n\npub static var SIZE: int = Foo.SIZE\n", "Holder");
+	CHECK(contains(a_errors("static var size: int = Util.size()\n", project), std::string("4:24: This evaluates Foo as the class loads, at res://util.pet:6, ") + FOO_CYCLE));
+	CHECK(contains(a_errors("static var made: Maker = Maker.new()\n", project), std::string("4:26: This evaluates Foo as the class loads, at res://maker.pet:4, ") + FOO_CYCLE));
+	CHECK(contains(a_errors("static var size: int = Holder.SIZE\n", project), std::string("4:24: This evaluates Foo as the class loads, at res://holder.pet:4, ") + FOO_CYCLE));
+	// An instance method runs after the class has loaded, and a local of the
+	// name is no class.
+	CHECK(a_errors("static var util: Util = Util.new()\n", project).empty());
+	CHECK(a_errors("static var size: int = _size()\n\n\nstatic func _size() -> int:\n\tvar Foo := 3\n\treturn Foo\n", project).empty());
+}
+
+// Spec §7.6. GDScript compiles each GDScript script that a script it
+// compiles depends on, by a global class name or an autoload's name
+// (modules/gdscript/gdscript_cache.cpp:419-438; 6b1d992), as
+// build/repro-cycle/static's mid.gd showed (12-15).
+TEST_CASE("GDScript closes a load cycle through the GDScript classes and autoloads that it names") {
+	FakeProject project = foo_names_back("func mid() -> int:\n\treturn Mid.N\n");
+	project.global_classes["Mid"] = "res://mid.gd";
+	project.sources["res://mid.gd"] = "class_name Mid\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A) -> void:\n\tpass\n";
+	CHECK(contains(a_errors("static var size: int = Foo.SIZE\n", project), "(res://foo.gd -> res://mid.gd -> res://test.pet)"));
+	FakeProject autoload = foo_names_back("func ping() -> void:\n\tGlobal.ping()\n");
+	autoload.autoloads["Global"] = "res://global.gd";
+	autoload.sources["res://global.gd"] = "extends Node\n\n\nfunc take(a: A) -> void:\n\tpass\n";
+	CHECK(contains(a_errors("static var size: int = Foo.SIZE\n", autoload), "(res://foo.gd -> res://global.gd -> res://test.pet)"));
+}
+
+// Spec §7.6. In a node path a class's name is a node's, which GDScript does not
+// look up, as hud2.gd's `$Player2` in the review of 12-16 showed; nor does it
+// look up a name that it declares or a key of a dictionary written with "=".
+TEST_CASE("GDScript names a class where it looks the name up, not in a node path, a declaration or a key written with \"=\"") {
+	const char *const not_looked_up[] = {
+		"func hide() -> void:\n\t$A.visible = false\n",
+		"func hide() -> void:\n\t%A.visible = false\n",
+		"func hide() -> void:\n\tprint($Hud/A, $%A/A, $\"A\")\n",
+		"func hide(n: int) -> void:\n\tprint(n, %A)\n",
+		"var keys := { A = 1, B = 2 }\n",
+		"var A := 1\nconst B := 2\nsignal hit(A)\nenum { A2, A3 = 1 }\nenum Kind { B2, A }\n",
+		"func A2(A) -> void:\n\tfor A3 in []:\n\t\tpass\n\tvar f := func(A): pass\n",
+		"@warning_ignore(\"unused_variable\")\nfunc f() -> void:\n\tself.A = 1\n",
+	};
+	for (const std::string code : not_looked_up) {
+		CAPTURE(code);
+		CHECK(a_errors("static var size: int = Foo.SIZE\n", foo_names_back(code)).empty());
+	}
+	const char *const looked_up[] = {
+		"func size() -> int:\n\treturn 7 % A.N\n",
+		"var keys := { A: 1 }\n",
+		"var keys := { B = A }\n",
+		"func f(a := A) -> void:\n\tpass\n",
+		"enum { B = A.N }\n",
+	};
+	for (const std::string code : looked_up) {
+		CAPTURE(code);
+		CHECK(contains(a_errors("static var size: int = Foo.SIZE\n", foo_names_back(code)), std::string("4:24: Foo is evaluated as the class loads ") + FOO_CYCLE));
+	}
+}
+
+// Spec §7.6: the run-time check knows what the engine loads with each file.
+TEST_CASE("the engine's loads that reach a script of this language are listed for the run") {
+	FakeProject project = foo_names_back("func mid() -> int:\n\treturn Mid.N\n");
+	project.global_classes["Mid"] = "res://mid.gd";
+	project.sources["res://mid.gd"] = "class_name Mid\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A) -> void:\n\tpass\n";
+	project.sources["res://alone.gd"] = "extends Node\n";
+	project.sources["res://test.pet"] = "class_name A\nextends RefCounted\n";
+	// Of this language, what the loader loads before the class's code runs:
+	// the base, and the preloads that constants hold. A static variable's
+	// preload is code, which checks itself where it runs.
+	project.global_classes["Sub"] = "res://sub.pet";
+	project.sources["res://sub.pet"] = "class_name Sub\nextends A\n";
+	project.sources["res://held.pet"] = "extends RefCounted\n\nconst F = preload(\"res://foo.gd\")\n\n\nstatic func size() -> int:\n\treturn F.SIZE\n";
+	project.sources["res://later.pet"] = "extends RefCounted\n\nstatic var f := preload(\"res://foo.gd\")\n";
+	compiler::Scene level;
+	level.path = "res://level.tscn";
+	level.nodes = { { ".", "Node", "res://foo.gd" } };
+	compiler::Scene plain;
+	plain.path = "res://plain.tscn";
+	plain.nodes = { { ".", "Node", "res://alone.gd" } };
+	project.scenes = { level, plain };
+	project.loads["res://level.tscn"] = { "res://foo.gd" };
+	project.loads["res://plain.tscn"] = { "res://alone.gd" };
+	// A resource whose scripts are all GDScript, which no check reads.
+	project.loads["res://thing.tres"] = { "res://foo.gd" };
+	project.files = { "res://level.tscn", "res://plain.tscn", "res://thing.tres", "res://icon.png" };
+	compiler::ScriptClasses classes(fake_engine(), &project);
+	const std::map<std::string, std::vector<std::string>> expected = {
+		{ "res://foo.gd", { "res://mid.gd" } },
+		{ "res://held.pet", { "res://foo.gd" } },
+		{ "res://level.tscn", { "res://foo.gd" } },
+		{ "res://mid.gd", { "res://test.pet" } },
+		{ "res://sub.pet", { "res://test.pet" } },
+		{ "res://thing.tres", { "res://foo.gd" } },
+	};
+	CHECK(classes.engine_loads() == expected);
+}
+
 TEST_CASE("a path that a scene using the script lacks is an error marked with that scene (spec §7.1, §7.2)") {
 	CHECK(contains(hud_errors("$Score.text = \"\""), "res://main.tscn: HUD has no node at \"Score\""));
 
@@ -701,7 +877,7 @@ TEST_CASE("an abstract class is set on no node of a scene, which the scene's che
 	project.scenes = { scene };
 	const std::vector<compiler::Diagnostic> errors = check_scenes_in(source, project).errors;
 	REQUIRE(errors.size() == 1);
-	CHECK(errors[0].message == "res://enemies.tscn: Unit has test.pet, which is abstract and cannot be set on a node.");
+	CHECK(errors[0].message == "res://enemies.tscn: Unit has res://test.pet, which is abstract and cannot be set on a node.");
 	CHECK((errors[0].scene == "res://enemies.tscn" && errors[0].node == "Unit"));
 	CHECK((errors[0].file == "res://test.pet" && errors[0].line == 2));
 	CHECK(compile_in(source, project).errors.empty());
@@ -719,8 +895,8 @@ TEST_CASE("a scene or a resource file sets no script whose _init has required pa
 	// A subclass without its own _init() runs this one, and its check reports it.
 	const compiler::CompileResult checked = check_scenes_in(unit, project);
 	REQUIRE(checked.errors.size() == 2);
-	CHECK(messages(checked) == "1:9: res://enemies.tscn: Archer has archer.pet, whose _init() has required parameters, which the engine does not pass.\n"
-							   "5:6: res://enemies.tscn: Unit has test.pet, whose _init() has required parameters, which the engine does not pass.\n");
+	CHECK(messages(checked) == "1:9: res://enemies.tscn: Archer has res://archer.pet, whose _init() has required parameters, which the engine does not pass.\n"
+							   "5:6: res://enemies.tscn: Unit has res://test.pet, whose _init() has required parameters, which the engine does not pass.\n");
 	CHECK((checked.errors[1].scene == "res://enemies.tscn" && checked.errors[1].node == "Unit"));
 	CHECK_FALSE(checked.ok());
 	CHECK(compile_in(unit, project).errors.empty());
@@ -731,8 +907,8 @@ TEST_CASE("a scene or a resource file sets no script whose _init has required pa
 	file.resources = { { "res://loot.tres", "res://test.pet" }, { "res://loot.tres::Resource_k2x", "res://test.pet" } };
 	resources.scenes = { file };
 	const std::string loot = "extends Resource\n\nfunc _init(p_count: int):\n\tpass\n";
-	CHECK(messages(check_scenes_in(loot, resources)) == "3:6: res://loot.tres: the resource has test.pet, whose _init() has required parameters, which the engine does not pass.\n"
-														"3:6: res://loot.tres: the resource Resource_k2x has test.pet, whose _init() has required parameters, which the engine does not pass.\n");
+	CHECK(messages(check_scenes_in(loot, resources)) == "3:6: res://loot.tres: the resource has res://test.pet, whose _init() has required parameters, which the engine does not pass.\n"
+														"3:6: res://loot.tres: the resource Resource_k2x has res://test.pet, whose _init() has required parameters, which the engine does not pass.\n");
 	CHECK(check_scenes_in("extends Resource\n\nfunc _init(p_count: int = 1):\n\tpass\n", resources).errors.empty());
 }
 
@@ -847,6 +1023,90 @@ TEST_CASE("get_node() of a literal path is typed as $X; get_node_or_null() as T?
 	CHECK(contains(messages(compile_in("@parent(Node2D)\nextends Node\n\nfunc f():\n\tvar p: Label = get_node(\"..\")\n", FakeProject())), "Cannot assign a value of type Node2D as Label"));
 }
 
+TEST_CASE("get_node() on a node that a path on this node gives is typed by the two paths joined, as that path is (spec §7.1, §7.2)") {
+	FakeProject project = hud_scene();
+	project.scenes[0].nodes.push_back({ "HUD/Panel", "Control", "" });
+	project.scenes[0].nodes.push_back({ "HUD/Panel/Ammo", "Label", "", false, "", true });
+	project.scenes[0].nodes.push_back({ "HUD/Panel/Ammo/Icon", "TextureRect", "" });
+	const auto assigned = [&](const std::string &p_value) { return hud_errors("var n: Node3D = " + p_value, project); };
+	CHECK(contains(assigned("$Panel.get_node(\"Ammo\")"), "Cannot assign a value of type Label as Node3D"));
+	CHECK(contains(assigned("get_node(\"Panel\").get_node(\"Ammo/Icon\")"), "Cannot assign a value of type TextureRect as Node3D"));
+	CHECK(contains(assigned("self.get_node(\"Panel\").get_node(\"Ammo\").get_node(\"Icon\")"), "Cannot assign a value of type TextureRect as Node3D"));
+	CHECK(contains(assigned("%Ammo.get_node(\"Icon\")"), "Cannot assign a value of type TextureRect as Node3D"));
+	CHECK(contains(assigned("$Panel.get_node(\"../Health\")"), "Cannot assign a value of type Label as Node3D"));
+	CHECK(contains(assigned("$Panel.get_node_or_null(\"Ammo\")"), "Cannot assign a value of type Label? as Node3D"));
+	CHECK(contains(assigned("$Panel.get_node_or_null(\"Gun\")"), "Cannot assign a value of type Node? as Node3D"));
+	// Not through a variable, nor through what get_node_or_null() gives.
+	CHECK(contains(hud_errors("var panel: Control = $Panel\n\tvar n: Node3D = panel.get_node(\"Ammo\")", project), "Cannot assign a value of type Node as Node3D"));
+	CHECK(contains(assigned("get_node_or_null(\"Panel\").unwrap().get_node(\"Ammo\")"), "Cannot assign a value of type Node as Node3D"));
+	// A node that no scene has there, as $Panel/Gun.
+	CHECK(contains(hud_errors("$Panel.get_node(\"Gun\").queue_free()", project), "res://main.tscn: HUD has no node at \"Panel/Gun\"."));
+	// Checked at run time, in case the tree has changed since.
+	const compiler::CompileResult result = compile_in("extends CanvasLayer\n\nfunc f() -> Label:\n\treturn $Panel.get_node(\"Ammo\")\n", project);
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	find_instruction(function_named(result.module, "f"), bytecode::Op::CHECK_OBJECT);
+
+	// The scenes must agree on its class; one that lacks it has the error,
+	// whose fix gets the node with get_node_or_null(), under has_node() too.
+	compiler::Scene menu;
+	menu.path = "res://menu.tscn";
+	menu.nodes = { { ".", "CanvasLayer", "res://test.pet" }, { "Panel", "Control", "" }, { "Panel/Ammo", "TextureRect", "" }, { "Panel/Score", "Label", "" } };
+	project.scenes.push_back(menu);
+	CHECK(contains(hud_errors("var n = $Panel.get_node(\"Ammo\")", project), "is a Label in res://main.tscn but a TextureRect in res://menu.tscn"));
+	const std::string head = "extends CanvasLayer\n\nfunc f():\n\t";
+	const compiler::CompileResult lacking = check_scenes_in(head + "var n: Label = $Panel.get_node(\"Score\")\n", project);
+	REQUIRE(lacking.errors.size() == 1);
+	CHECK(lacking.errors[0].message == "res://main.tscn: HUD has no node at \"Panel/Score\".");
+	REQUIRE(lacking.errors[0].fixes.size() == 1);
+	CHECK(lacking.errors[0].fixes[0].kind == compiler::FixKind::GetNodeOrNull);
+	CHECK(lacking.errors[0].fixes[0].edits[0].change.new_text == "get_node_or_null(\"Score\")");
+	const compiler::CompileResult guarded = check_scenes_in(head + "if $Panel.has_node(\"Score\"):\n\t\t$Panel.get_node(\"Score\").queue_free()\n", project);
+	REQUIRE(guarded.errors.size() == 1);
+	REQUIRE(guarded.errors[0].fixes.size() == 1);
+	CHECK(guarded.errors[0].fixes[0].kind == compiler::FixKind::GuardedNode);
+}
+
+TEST_CASE("get_node() on an object of a class that scenes have is typed by those scenes, which report nothing (spec §7.1)") {
+	FakeProject project;
+	project.add_script("res://enemy.pet", "class_name Enemy\nextends Node2D\n", "Enemy");
+	project.add_script("res://boss.pet", "extends \"res://enemy.pet\"\n");
+	compiler::Scene grunt;
+	grunt.path = "res://grunt.tscn";
+	grunt.nodes = { { ".", "Node2D", "res://enemy.pet" }, { "Sprite", "Label", "" }, { "Hat", "Label", "" }, { "Aura", "Node2D", "" } };
+	// A scene with a subclass is one of the class's.
+	compiler::Scene boss;
+	boss.path = "res://boss.tscn";
+	boss.nodes = { { ".", "Node2D", "res://boss.pet" }, { "Sprite", "Label", "" }, { "Aura", "Timer", "" } };
+	project.scenes = { grunt, boss };
+	const auto errors = [&](const std::string &p_parameter, const std::string &p_body) {
+		return messages(compile_in("extends Node\n\nfunc f(" + p_parameter + "):\n\t" + p_body + "\n", project));
+	};
+	CHECK(contains(errors("enemy: Enemy", "var n: Node3D = enemy.get_node(\"Sprite\")"), "Cannot assign a value of type Label as Node3D"));
+	CHECK(contains(errors("enemy: Enemy", "var n: Node3D = enemy.get_node_or_null(\"Sprite\")"), "Cannot assign a value of type Label? as Node3D"));
+	// A scene that lacks the node leaves the type to the others.
+	CHECK(errors("enemy: Enemy", "enemy.get_node(\"Hat\").text = \"\"").empty());
+	// Classes that differ, and a node that no scene has, leave the engine's Node.
+	CHECK(errors("enemy: Enemy", "var a: Node = enemy.get_node(\"Aura\")\n\tvar g: Node = enemy.get_node(\"Gun\")").empty());
+	CHECK(contains(errors("enemy: Enemy", "var a: Node2D = enemy.get_node(\"Aura\")"), "Cannot assign a value of type Node as Node2D"));
+	// Checked at run time, as the scenes may not have built the object.
+	const compiler::CompileResult result = compile_in("extends Node\n\nfunc f(enemy: Enemy) -> Label:\n\treturn enemy.get_node(\"Sprite\")\n", project);
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	find_instruction(function_named(result.module, "f"), bytecode::Op::CHECK_OBJECT);
+	// A class of another language, by its scenes too.
+	project.sources["res://legacy.gd"] = "class_name Legacy\nextends Node2D\n";
+	project.global_classes["Legacy"] = "res://legacy.gd";
+	compiler::ForeignClass legacy;
+	legacy.name = "Legacy";
+	legacy.native = "Node2D";
+	project.foreign["res://legacy.gd"] = legacy;
+	project.scenes.push_back({ "res://legacy.tscn", { { ".", "Node2D", "res://legacy.gd" }, { "Sprite", "Label", "" } } });
+	CHECK(contains(errors("old: Legacy", "var n: Node3D = old.get_node(\"Sprite\")"), "Cannot assign a value of type Label as Node3D"));
+	// A class on no scene, and a class of the engine, leave Node.
+	project.add_script("res://loose.pet", "class_name Loose\nextends Node2D\n", "Loose");
+	CHECK(contains(errors("loose: Loose", "var n: Node2D = loose.get_node(\"Sprite\")"), "Cannot assign a value of type Node as Node2D"));
+	CHECK(contains(errors("node: Node2D", "var n: Node2D = node.get_node(\"Sprite\")"), "Cannot assign a value of type Node as Node2D"));
+}
+
 TEST_CASE("a scene used only as the base of inherited scenes may lack a node that they have (spec §7.2)") {
 	FakeProject project;
 	compiler::Scene base;
@@ -904,8 +1164,8 @@ TEST_CASE("a literal path from the root to an autoload has the autoload's class,
 		return text;
 	};
 	CHECK(hud_errors("$\"/root/Music\".play()\n\tget_node(\"/root/Music\").play()\n\tNode.new().get_node(\"/root/Music\").play()", project).empty());
-	CHECK(contains(hud_errors("var n: Label = $\"/root/Music\"", project), "Cannot assign a value of type music.pet as Label"));
-	CHECK(contains(hud_errors("var n: Label = get_node_or_null(\"/root/Music\")", project), "Cannot assign a value of type music.pet? as Label"));
+	CHECK(contains(hud_errors("var n: Label = $\"/root/Music\"", project), "Cannot assign a value of type res://music.pet as Label"));
+	CHECK(contains(hud_errors("var n: Label = get_node_or_null(\"/root/Music\")", project), "Cannot assign a value of type res://music.pet? as Label"));
 	// A discarded result, also of a path from this node, is not checked.
 	CHECK(hud_errors("get_node_or_null(\"/root/Music\")\n\tget_node_or_null(\"Health\")", project).empty());
 	// A path into it is a Node.

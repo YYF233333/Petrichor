@@ -157,9 +157,8 @@ TEST_CASE("a class_name is no name of the engine, the language, an autoload or a
 	CHECK(messages(compile_in("extends Node\nclass Weapon:\n\tpass\n", listed)) == "2:7: \"Weapon\" is already the class_name of res://weapon.pet.\n");
 }
 
-// Spec §4.1 does not settle whether the file's class_name or a type of the
-// file by that name comes first (BACKLOG.md). The first, found by fuzzing,
-// typed the struct it constructs as the class.
+// A type of the file may not take its class_name (spec §4.1). The first,
+// found by fuzzing, typed the struct it constructs as the class.
 TEST_CASE("no type of the file takes its class_name") {
 	FakeProject listed;
 	listed.global_classes["Coin"] = "res://test.pet";
@@ -378,7 +377,7 @@ TEST_CASE("a subclass of a base with errors is checked against the declarations 
 	CHECK(errors("print(good + ok())\n\tprint(bad)\n\tvar s: String = 1\n\tvar l: LIMIT", "extends Partly") == base_errors + "5:8: Partly.bad has errors (res://partly.pet, line 4).\n6:18: Cannot assign a value of type int as String.\n7:9: Partly.LIMIT has errors (res://partly.pet, line 9).\n");
 	// An override is not compared with a function with errors.
 	CHECK(errors("pass\n\nfunc takes(m) -> void:\n\tpass", "extends Partly") == base_errors + "6:6: Partly.takes() has errors (res://partly.pet, line 7).\n");
-	CHECK(contains(errors("var d: Combat.Damageable? = self", "extends Half"), "test.pet implements Combat.Damageable with errors (res://half.pet, line 1)."));
+	CHECK(contains(errors("var d: Combat.Damageable? = self", "extends Half"), "res://test.pet implements Combat.Damageable with errors (res://half.pet, line 1)."));
 	// Nor is a subclass of it compiled.
 	FakeProject p = project();
 	p.add_script("res://heir.pet", "extends Partly\n", "Heir");
@@ -427,13 +426,13 @@ TEST_CASE("a constant of a preloaded script names its class (spec §2.1)") {
 	// As a type, in is and as, and with new(), static methods and constants.
 	CHECK(in("var u: Unit = Unit.new()\n\tu.position = Vector2.ONE * Unit.TILE_SIZE\n\tvar made: Node2D? = Unit.make(2)\n\tif n is Unit:\n\t\tpass\n\tvar maybe: Unit? = n as Unit\n\tsquad.append(u)", "var squad: Array[Unit] = []\n").empty());
 	CHECK(in("var g: Grid = Grid.new()\n\tg.clear()\n\tvar c: int = Grid.cell(40) + Grid.SIZE").empty());
-	CHECK(contains(in("Unit.move()"), "\"move()\" of unit.gd is not static; call it on an object."));
-	CHECK(contains(in("Unit.missing()"), "unit.gd has no method \"missing()\"."));
+	CHECK(contains(in("Unit.move()"), "\"move()\" of res://units/unit.gd is not static; call it on an object."));
+	CHECK(contains(in("Unit.missing()"), "res://units/unit.gd has no method \"missing()\"."));
 	CHECK(contains(in("Unit.make(\"two\")"), "String"));
 	CHECK(contains(in("Unit.TILE_SIZE = 3.0"), "Cannot assign to the constant \"TILE_SIZE\"."));
-	CHECK(contains(in("print(Unit.NOPE)"), "unit.gd has no constant \"NOPE\"."));
-	CHECK(contains(in("Grid.clear()"), "\"clear()\" of grid.pet is not static"));
-	CHECK(contains(in("print(Grid.HIDDEN)"), "The constant \"HIDDEN\" of grid.pet is not pub."));
+	CHECK(contains(in("print(Unit.NOPE)"), "res://units/unit.gd has no constant \"NOPE\"."));
+	CHECK(contains(in("Grid.clear()"), "\"clear()\" of res://tools/grid.pet is not static"));
+	CHECK(contains(in("print(Grid.HIDDEN)"), "The constant \"HIDDEN\" of res://tools/grid.pet is not pub."));
 	// Where a value is expected, it is the script.
 	CHECK(in("n.set_script(Unit)\n\tvar s: GDScript = Unit\n\tvar g: Script = Grid").empty());
 	CHECK(contains(in("var s: Node = Unit"), "Cannot assign a value of type GDScript as Node"));
@@ -594,8 +593,8 @@ TEST_CASE("an interface extends others: their members, one signature each, and t
 	CHECK(contains(declared("pub interface S extends Node:\n\tpass\n"), "Node is not an interface."));
 	// A pub interface shows its parents' members wherever it is seen (spec §4.2).
 	CHECK(declared("interface Base:\n\tfunc f()\n\ninterface Api extends Base:\n\tpass\n").empty());
-	CHECK(declared("interface Base:\n\tfunc f()\n\npub interface Api extends Base:\n\tpass\n") == "4:27: test.pet.Base is not pub, but the pub Api extends it.\n");
-	CHECK(contains(declared("class Hidden:\n\tpub interface Base:\n\t\tfunc f()\n\npub interface Api extends Hidden.Base:\n\tpass\n"), "test.pet.Hidden.Base is not pub, but the pub Api extends it."));
+	CHECK(declared("interface Base:\n\tfunc f()\n\npub interface Api extends Base:\n\tpass\n") == "4:27: res://test.pet.Base is not pub, but the pub Api extends it.\n");
+	CHECK(contains(declared("class Hidden:\n\tpub interface Base:\n\t\tfunc f()\n\npub interface Api extends Hidden.Base:\n\tpass\n"), "res://test.pet.Hidden.Base is not pub, but the pub Api extends it."));
 }
 
 TEST_CASE("two classes that implement an interface are one only where it is expected (spec §5.5)") {

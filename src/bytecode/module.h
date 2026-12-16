@@ -236,7 +236,7 @@ struct TypeDesc {
 	std::string task_result; // Object: a Task[T], stored as a Task, with T's signature key.
 	// Struct and the enums: "script::Name", as interfaces are named; the
 	// engine's enum as it names it, such as "Node.ProcessMode". A Callable of a
-	// function type, which is never null: the type as written.
+	// function type, which is never null: the type as errors write it (spec §8.4).
 	std::string name;
 	std::vector<FieldDesc> fields; // Struct and PayloadEnum.
 	std::vector<EnumValueDesc> values; // The enums, in declaration order.
@@ -452,20 +452,33 @@ inline std::string engine_signal_name(const std::string &p_name, bool p_is_pub) 
 	return p_is_pub ? p_name : "@" + p_name;
 }
 
-// The name messages give a class, at compile time and at run time: the
-// class_name of its file, or the file's name, followed by the names of the
-// inner classes down to it, as Player.Shot. `p_path` is its file's, followed
-// for an inner class by "::" and those names.
-inline std::string class_display_name(const std::string &p_file_class, const std::string &p_path) {
-	const size_t inner = p_path.find("::");
-	const std::string file = p_path.substr(0, inner);
-	std::string name = p_file_class.empty() ? file.substr(file.find_last_of('/') + 1) : p_file_class;
-	for (size_t at = inner; at != std::string::npos;) {
+// `p_head` followed by the names inside a file down to the class, interface,
+// struct or enum at `p_path`, which is the file's path followed for one inside
+// it by "::" and those names: Shot of res://player.pet::Shot.
+inline std::string dotted_names(std::string p_head, const std::string &p_path) {
+	for (size_t at = p_path.find("::"); at != std::string::npos;) {
 		const size_t next = p_path.find("::", at + 2);
-		name += "." + p_path.substr(at + 2, next == std::string::npos ? next : next - at - 2);
+		p_head += "." + p_path.substr(at + 2, next == std::string::npos ? next : next - at - 2);
 		at = next;
 	}
-	return name;
+	return p_head;
+}
+
+// The name the compiler gives a class, interface, struct or enum where no
+// error shows it, as in types, hover and completion: the class_name of its
+// file, or else the file's name, followed by the names inside the file, as
+// Player.Shot or player.pet.Shot.
+inline std::string class_display_name(const std::string &p_file_class, const std::string &p_path) {
+	const std::string file = p_path.substr(0, p_path.find("::"));
+	return dotted_names(p_file_class.empty() ? file.substr(file.find_last_of('/') + 1) : p_file_class, p_path);
+}
+
+// The name errors give it, at compile time and at run time (spec §8.4): the
+// class_name of its file, or else the file's path, which tells apart files of
+// the same name, followed by the names inside the file, as Combat.Hit or
+// res://units/camera.pet.Leaf.
+inline std::string error_name(const std::string &p_file_class, const std::string &p_path) {
+	return dotted_names(p_file_class.empty() ? p_path.substr(0, p_path.find("::")) : p_file_class, p_path);
 }
 
 // `@export_category`, `@export_group` or `@export_subgroup`: a heading the

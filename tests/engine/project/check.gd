@@ -8,5 +8,6 @@ func _ready() -> void:
 	greeter.message = "set from GDScript"
 	print("check: ", greeter.greet())
 	print("check: has_method(\"greet\") = ", greeter.has_method("greet"))
+	print("check: a class whose load would load it again loads: ", load("res://cycle_check.pet") != null)
 	if DisplayServer.get_name() == "headless":
 		get_tree().quit()

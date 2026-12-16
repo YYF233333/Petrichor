@@ -69,7 +69,7 @@ std::vector<Type> Checker::engine_params(const EngineMethod &p_method, Expr &r_c
 	r_ok = true;
 	for (const EngineParam &param : p_method.params) {
 		if (!param.type.is_storable()) {
-			fail(r_call, "\"" + r_call.text + "()\" takes a parameter of type " + param.type.to_string() + ", which is not supported yet.");
+			fail(r_call, "\"" + r_call.text + "()\" takes a parameter of type " + param.type.error_text() + ", which is not supported yet.");
 			r_ok = false;
 			return params;
 		}
@@ -82,7 +82,7 @@ std::vector<Type> Checker::engine_params(const EngineMethod &p_method, Expr &r_c
 // after reporting a type this language cannot hold yet.
 Type Checker::property_type(const EngineProperty &p_property, Expr &r_expr) {
 	if (!p_property.type.is_storable()) {
-		return fail(r_expr, "The property \"" + r_expr.text + "\" has type " + p_property.type.to_string() + ", which is not supported yet.");
+		return fail(r_expr, "The property \"" + r_expr.text + "\" has type " + p_property.type.error_text() + ", which is not supported yet.");
 	}
 	Type type = p_property.type;
 	if (type.kind == TypeKind::Object && builtin::property_non_null(p_property.owner, p_property.name)) {
@@ -107,7 +107,7 @@ Type Checker::engine_method_value(Expr &r_expr, const EngineMethod &p_method) {
 		return fail(r_expr, "\"" + r_expr.text + "()\" is a virtual engine method.");
 	}
 	if (p_method.return_type.kind == TypeKind::Unsupported) {
-		return fail(r_expr, "\"" + r_expr.text + "()\" returns " + p_method.return_type.to_string() + ", which is not supported yet.");
+		return fail(r_expr, "\"" + r_expr.text + "()\" returns " + p_method.return_type.error_text() + ", which is not supported yet.");
 	}
 	const bool through_class = p_method.is_static && !r_expr.is_foreign;
 	if (!through_class && !receiver_kept(r_expr)) {
@@ -176,7 +176,7 @@ Type Checker::tried_value(Expr &r_expr, const EngineMethod &p_method, const Engi
 
 bool Checker::receiver_kept(const Expr *p_base, const TokenRange &p_range) {
 	if (p_base && p_base->kind == ExprKind::Call && p_base->target == Target::NewObject && engine.inherits(p_base->type.engine_class(), "RefCounted")) {
-		error(p_range, "A method value does not keep its object, and nothing else holds this new " + p_base->type.to_string() + ".");
+		error(p_range, "A method value does not keep its object, and nothing else holds this new " + p_base->type.error_text() + ".");
 		return false;
 	}
 	return true;
@@ -199,7 +199,7 @@ Type Checker::check_engine_call(Expr &r_expr, const EngineMethod &p_method, std:
 		return fail_call(r_expr, "\"" + r_expr.text + "()\" is a virtual engine method.");
 	}
 	if (p_method.return_type.kind == TypeKind::Unsupported) {
-		return fail_call(r_expr, "\"" + r_expr.text + "()\" returns " + p_method.return_type.to_string() + ", which is not supported yet.");
+		return fail_call(r_expr, "\"" + r_expr.text + "()\" returns " + p_method.return_type.error_text() + ", which is not supported yet.");
 	}
 	bool ok = false;
 	const std::vector<Type> params = engine_params(p_method, r_expr, ok);
@@ -433,7 +433,7 @@ std::optional<Checker::NamedMember> Checker::literal_member(Expr &r_call, const 
 	const NamedMember member = named_member(object, p_named.kind, name);
 	const char *kind = p_named.kind == Kind::Method ? "method" : (p_named.kind == Kind::Property ? "property" : "signal");
 	if (!member.found && !p_named.query) {
-		error(literal.range, object.to_string() + " has no " + kind + " \"" + name + "\".");
+		error(literal.range, object.error_text() + " has no " + kind + " \"" + name + "\".");
 		return std::nullopt;
 	}
 	if (!member.found || member.unknown) {
@@ -489,7 +489,7 @@ void Checker::check_member_name(Expr &r_call, const EngineMethod &p_method, cons
 		if (p_named.value >= 0 && size_t(p_named.value) < r_call.args.size() && type && !type->is_error()) {
 			const Expr &value = *r_call.args[p_named.value];
 			if (!value.type.is_error() && !assignable(value.type, *type)) {
-				error(value.range, "\"" + text + "\" is " + type->to_string() + ", which takes no " + value.type.to_string() + ".");
+				error(value.range, "\"" + text + "\" is " + type->error_text() + ", which takes no " + value.type.error_text() + ".");
 			} else {
 				expect_scene_fits(value, *type);
 			}
@@ -506,7 +506,7 @@ void Checker::check_member_name(Expr &r_call, const EngineMethod &p_method, cons
 			const Expr &arg = *r_call.args[first + i];
 			const Type param = *member.signature.argument(i);
 			if (!arg.type.is_error() && !assignable(arg.type, param)) {
-				error(arg.range, "\"" + name + "\" takes " + param.to_string() + " as argument " + std::to_string(i + 1) + "; found " + arg.type.to_string() + ".");
+				error(arg.range, "\"" + name + "\" takes " + param.error_text() + " as argument " + std::to_string(i + 1) + "; found " + arg.type.error_text() + ".");
 			} else {
 				expect_scene_fits(arg, param);
 			}
@@ -572,7 +572,7 @@ Type Checker::filtered_result(const Expr &p_call, const EngineMethod &p_method) 
 		return Type::of(TypeKind::Error);
 	}
 	if (!is_a(element, result.args[0])) {
-		error(arg.range, p_method.name + "() returns objects of " + result.args[0].to_string() + ", and " + element.to_string() + " is not one.");
+		error(arg.range, p_method.name + "() returns objects of " + result.args[0].error_text() + ", and " + element.error_text() + " is not one.");
 		return Type::of(TypeKind::Error);
 	}
 	return Type::array(element);
@@ -587,7 +587,7 @@ std::optional<std::vector<Type>> Checker::api_params(Expr &r_call, const builtin
 	for (uint32_t i = 0; i < p_count; i++) {
 		const Type param = api_type(p_args[i].type, true);
 		if (param.kind == TypeKind::Object || !param.is_storable()) {
-			fail_call(r_call, "\"" + r_call.text + "()\" takes " + param.to_string() + ", which is not supported yet.");
+			fail_call(r_call, "\"" + r_call.text + "()\" takes " + param.error_text() + ", which is not supported yet.");
 			return std::nullopt;
 		}
 		params.push_back(param);
@@ -601,7 +601,7 @@ std::optional<std::vector<Type>> Checker::api_params(Expr &r_call, const builtin
 // instance_from_id() and get_object() give it.
 bool Checker::api_result_supported(Expr &r_call, const Type &p_result) {
 	if (p_result.kind == TypeKind::Unsupported) {
-		fail(r_call, "\"" + r_call.text + "()\" returns " + p_result.to_string() + ", which is not supported yet.");
+		fail(r_call, "\"" + r_call.text + "()\" returns " + p_result.error_text() + ", which is not supported yet.");
 		return false;
 	}
 	return true;
@@ -651,7 +651,7 @@ Type Checker::check_utility(Expr &r_expr, const builtin::Utility &p_utility, con
 	const size_t same_count = rule == ArgumentTyped::Lerp ? 2 : types.size();
 	for (size_t i = 1; i < same_count; i++) {
 		if (types[i] != result) {
-			std::string message = "The arguments of " + r_expr.text + "() must have the same type, found " + result.to_string() + " and " + types[i].to_string() + ".";
+			std::string message = "The arguments of " + r_expr.text + "() must have the same type, found " + result.error_text() + " and " + types[i].error_text() + ".";
 			if (types[i].is_numeric() && result.is_numeric()) {
 				message += " Write the int argument as a float, for example 1.0.";
 			}
@@ -686,7 +686,7 @@ Type Checker::check_utility(Expr &r_expr, const builtin::Utility &p_utility, con
 	}
 	if (rule == ArgumentTyped::Lerp) {
 		if (!is_interpolable(result)) {
-			return fail(r_expr, "lerp() interpolates float, vectors, Color, Quaternion and Basis, not " + result.to_string() + ".");
+			return fail(r_expr, "lerp() interpolates float, vectors, Color, Quaternion and Basis, not " + result.error_text() + ".");
 		}
 		if (!types[2].is_numeric()) {
 			return fail(*r_expr.args[2], "The weight of lerp() must be a number.");
@@ -694,7 +694,7 @@ Type Checker::check_utility(Expr &r_expr, const builtin::Utility &p_utility, con
 		// An int weight converts to float (spec §3.14) before it goes to the engine.
 		r_expr.param_types[2] = Type::of(TypeKind::Float);
 	} else if (!is_numeric_or_vector(result)) {
-		return fail(r_expr, r_expr.text + "() takes numbers or vectors, not " + result.to_string() + ".");
+		return fail(r_expr, r_expr.text + "() takes numbers or vectors, not " + result.error_text() + ".");
 	}
 	return set(r_expr, result);
 }
@@ -756,7 +756,7 @@ Type Checker::check_constructor(Expr &r_expr, const builtin::Class &p_type) {
 	}
 	if ((name == "Callable" || name == "Signal") && args.size() == 2 && args[0].kind == TypeKind::Object) {
 		if (args[0].is_optional()) {
-			fail(r_expr, "The value may be None (" + args[0].to_string() + "); check it before taking its " + (name == "Signal" ? "signal." : "method."));
+			fail(r_expr, "The value may be None (" + args[0].error_text() + "); check it before taking its " + (name == "Signal" ? "signal." : "method."));
 			fix_unwrap(r_expr.args[0]);
 			return set(r_expr, Type::of(TypeKind::Error));
 		}
@@ -778,7 +778,7 @@ Type Checker::check_constructor(Expr &r_expr, const builtin::Class &p_type) {
 		// An untyped copy with the elements encoded (spec §3.8, §10.1).
 		const std::string loss = encoding_loss(args[0], "the engine", false, true);
 		if (!loss.empty()) {
-			return fail(r_expr, name + "(x) encodes " + args[0].to_string() + ", but " + loss);
+			return fail(r_expr, name + "(x) encodes " + args[0].error_text() + ", but " + loss);
 		}
 		r_expr.param_types.push_back(args[0]);
 		r_expr.target = Target::Encode;
@@ -810,7 +810,7 @@ Type Checker::check_constructor(Expr &r_expr, const builtin::Class &p_type) {
 	if (chosen < 0) {
 		std::string types;
 		for (const Type &type : args) {
-			types += (types.empty() ? "" : ", ") + type.to_string();
+			types += (types.empty() ? "" : ", ") + type.error_text();
 		}
 		return fail(r_expr, "No constructor of " + std::string(p_type.name) + " takes (" + types + ").");
 	}
@@ -947,14 +947,14 @@ bool Checker::check_container_method(const Expr &p_call, const Type &p_base, con
 	if (p_container && p_container->orders && (array || p_base.name == "Dictionary")) {
 		const Type &ordered = p_base.args.empty() ? Type::of(TypeKind::Variant) : p_base.args[0];
 		if (!has_less(ordered)) {
-			error(p_call.range, "\"" + method + "()\" orders the " + (array ? "elements" : "keys") + " by <, which " + ordered.to_string() + " does not have; use " + (array ? "sort_custom() or bsearch_custom() with a comparison" : "a sorted Array of its keys") + ".");
+			error(p_call.range, "\"" + method + "()\" orders the " + (array ? "elements" : "keys") + " by <, which " + ordered.error_text() + " does not have; use " + (array ? "sort_custom() or bsearch_custom() with a comparison" : "a sorted Array of its keys") + ".");
 			return false;
 		}
 	}
 	const Type &element = array ? p_base.args[0] : Type::of(TypeKind::Error);
 	if (method == "resize" && !has_value_without_initializer(element)) {
-		const std::string fix = element.kind == TypeKind::Struct ? "give every field of " + element.to_string() + " a default value, or " : "";
-		error(p_call.range, "\"resize()\" fills new elements with a default value, which " + element.to_string() + " does not have; " + fix + "declare the array as Array[" + optional_of(element).to_string() + "].");
+		const std::string fix = element.kind == TypeKind::Struct ? "give every field of " + element.error_text() + " a default value, or " : "";
+		error(p_call.range, "\"resize()\" fills new elements with a default value, which " + element.error_text() + " does not have; " + fix + "declare the array as Array[" + optional_of(element).error_text() + "].");
 		return false;
 	}
 	return true;
@@ -992,7 +992,7 @@ Type Checker::check_builtin_method(Expr &r_expr, const Type &p_base, bool p_stat
 	const builtin::Class *type = builtin::find_class(base_name);
 	const builtin::Method *method = type ? builtin::find_method(*type, r_expr.text) : nullptr;
 	if (!method) {
-		return fail_receiver(r_expr, p_base.to_string() + " has no method \"" + r_expr.text + "()\".");
+		return fail_receiver(r_expr, p_base.error_text() + " has no method \"" + r_expr.text + "()\".");
 	}
 	hint(r_expr, [&](int p_current) { return api_signature(r_expr.text, method->arguments, method->argument_count, method->is_vararg, method->return_type, p_current); });
 	// On a value, the type's own (spec §4.8).
@@ -1035,7 +1035,7 @@ Type Checker::check_builtin_method(Expr &r_expr, const Type &p_base, bool p_stat
 	if (container && !p_base.args.empty()) {
 		// The engine's null of a missing key is also that of a None key.
 		if (container->result == bytecode::ElementRole::OptionalKey && p_base.args[0].kind == TypeKind::Object && p_base.args[0].nullable) {
-			return fail(r_expr, "\"" + r_expr.text + "()\" of " + p_base.to_string() + " gives " + p_base.args[0].to_string() + "?, which is not supported yet.");
+			return fail(r_expr, "\"" + r_expr.text + "()\" of " + p_base.error_text() + " gives " + p_base.args[0].error_text() + "?, which is not supported yet.");
 		}
 		container_typed(*container, p_base, params, result);
 		// With T?, pop_front() and pop_back() give T??, which tells an empty
@@ -1098,7 +1098,7 @@ Type Checker::check_builtin_method(Expr &r_expr, const Type &p_base, bool p_stat
 	if (filled && !r_expr.args.empty()) {
 		const Type &given = r_expr.args[0]->type;
 		if (is_typed_container(given) && given != p_base) {
-			error(r_expr.args[0]->range, "Cannot pass a value of type " + given.to_string() + " as " + p_base.to_string() + ".");
+			error(r_expr.args[0]->range, "Cannot pass a value of type " + given.error_text() + " as " + p_base.error_text() + ".");
 		}
 		r_expr.checks_elements = !is_typed_container(given);
 	}
@@ -1127,7 +1127,7 @@ Type Checker::check_bind(Expr &r_expr, const Type &p_function) {
 	const std::vector<Type> &params = function.params;
 	const size_t bound = r_expr.args.size();
 	if (bound > params.size()) {
-		return fail_call(r_expr, "bind() binds " + std::to_string(bound) + " argument(s), but " + p_function.to_string() + " takes " + std::to_string(params.size()) + ".");
+		return fail_call(r_expr, "bind() binds " + std::to_string(bound) + " argument(s), but " + p_function.error_text() + " takes " + std::to_string(params.size()) + ".");
 	}
 	const size_t least = function.required() > bound ? function.required() - bound : 0;
 	size_t first = params.size() - bound;
@@ -1156,9 +1156,9 @@ Type Checker::check_bind(Expr &r_expr, const Type &p_function) {
 		if (first > params.size() - bound) {
 			std::string values;
 			for (const Type &type : given) {
-				values += (values.empty() ? "" : ", ") + type.to_string();
+				values += (values.empty() ? "" : ", ") + type.error_text();
 			}
-			return fail(r_expr, "bind() puts its values after the caller's arguments, where " + p_function.to_string() + " takes no " + values + ".");
+			return fail(r_expr, "bind() puts its values after the caller's arguments, where " + p_function.error_text() + " takes no " + values + ".");
 		}
 		for (last = first; last < params.size() - bound && lands(last + 1); last++) {
 		}
@@ -1171,7 +1171,7 @@ Type Checker::check_bind(Expr &r_expr, const Type &p_function) {
 	for (size_t i = 0; i < bound; i++) {
 		const std::string loss = encoding_loss(r_expr.param_types[i], "the engine", false);
 		if (!loss.empty()) {
-			error(r_expr.args[i]->range, "bind() keeps a value of type " + r_expr.param_types[i].to_string() + ", but " + loss);
+			error(r_expr.args[i]->range, "bind() keeps a value of type " + r_expr.param_types[i].error_text() + ", but " + loss);
 		}
 	}
 	r_expr.target = Target::BindArguments;
@@ -1314,7 +1314,7 @@ Type Checker::check_try_from(Expr &r_expr, const Type &p_type) {
 	hint(r_expr, [&](int p_current) { return signature("try_from", { "value: Variant" }, false, p_current, result.to_string()); });
 	refer(r_expr.name_token, language_id(p_type.to_string(), r_expr.text));
 	if (p_type.kind == TypeKind::Function || p_type.kind == TypeKind::Signal || p_type.kind == TypeKind::Task || p_type.kind == TypeKind::Unsupported) {
-		return fail_call(r_expr, "try_from() converts to a value or an object type, not " + p_type.to_string() + ".");
+		return fail_call(r_expr, "try_from() converts to a value or an object type, not " + p_type.error_text() + ".");
 	}
 	check_arguments(r_expr, { Type::of(TypeKind::Variant) }, 1, false);
 	r_expr.target = Target::TryFrom;
@@ -1354,7 +1354,7 @@ Type Checker::check_variant_construction(Expr &r_expr, const EnumDecl &p_decl) {
 	}
 	const EnumValueDecl &variant = p_decl.values[index];
 	refer(r_expr.name_token, script_id(p_decl.script, enum_value_id(p_decl, variant.name)));
-	const std::string written = enum_spelling(type) + "." + variant.name;
+	const std::string written = enum_quoted(type) + "." + variant.name;
 	hint(r_expr, [&](int) {
 		std::vector<std::string> fields;
 		for (const VarDecl &field : variant.fields) {
@@ -1424,7 +1424,7 @@ Type Checker::check_struct_construction(Expr &r_expr, const Type &p_struct) {
 		}
 		return signature(p_struct.interface_name(), fields, false, -1, p_struct.to_string());
 	});
-	check_named_fields(r_expr, decl->fields, "struct", p_struct.name, p_struct.script, decl->name);
+	check_named_fields(r_expr, decl->fields, "struct", p_struct.error_name(), p_struct.script, decl->name);
 	r_expr.target = Target::StructConstructor;
 	return set(r_expr, p_struct);
 }
@@ -1464,7 +1464,7 @@ Type Checker::tried_result(const EngineMethod &p_method, const EngineMethod &p_g
 // arguments it takes and whose visibility it has, or null for none (spec
 // §4.2, §6.1). False after reporting why the class cannot be made here.
 bool Checker::find_init(Expr &r_expr, const ClassDecl &p_header, const std::string &p_path, const FuncDecl *&r_init) {
-	const std::string class_name = display_name(p_header, p_path);
+	const std::string class_name = error_name(p_header, p_path);
 	const std::string native = script_class_type(p_header, p_path).engine_class();
 	Refusal refusal;
 	const ClassDecl *decl = script_decl(p_path);
@@ -1497,7 +1497,7 @@ Type Checker::check_class_call(Expr &r_expr, const std::string &p_path) {
 	if (!header) {
 		return fail_call(r_expr, p_path + " cannot be read.");
 	}
-	const std::string class_name = display_name(*header, p_path);
+	const std::string class_name = error_name(*header, p_path);
 	if (r_expr.text == "new") {
 		const Type type = script_class_type(*header, p_path);
 		const FuncDecl *init = nullptr;
@@ -1556,12 +1556,12 @@ Type Checker::check_struct_call(Expr &r_expr, const Type &p_struct, bool p_on_va
 	}
 	const FuncDecl *callee = decl->find_method(r_expr.text);
 	if (!callee) {
-		return fail_receiver(r_expr, missing(p_struct.name + " has no method \"" + r_expr.text + "()\".", p_struct.script));
+		return fail_receiver(r_expr, missing(p_struct.error_name() + " has no method \"" + r_expr.text + "()\".", p_struct.script));
 	}
 	refer(r_expr.name_token, script_id(p_struct.script, callee->name));
 	if (!callee->is_static && !p_on_value) {
 		if (r_expr.base) {
-			return fail_call(r_expr, "\"" + r_expr.text + "()\" of " + p_struct.name + " is not static; call it on a value.");
+			return fail_call(r_expr, "\"" + r_expr.text + "()\" of " + p_struct.error_name() + " is not static; call it on a value.");
 		}
 		if (!has_struct_self()) {
 			return fail_call(r_expr, "\"" + r_expr.text + "()\" needs self, which the " + selfless() + " does not have.");
@@ -1613,7 +1613,7 @@ Type Checker::check_foreign_class_call(Expr &r_expr, const Type &p_class, bool p
 	EngineMethod method;
 	if (r_expr.text == "new") {
 		if (!p_class.engine_class().empty() && !engine.can_instantiate(p_class.engine_class())) {
-			return fail_call(r_expr, p_class.name + " cannot be instantiated: the engine cannot instantiate " + p_class.engine_class() + ", which it extends.");
+			return fail_call(r_expr, p_class.error_name() + " cannot be instantiated: the engine cannot instantiate " + p_class.engine_class() + ", which it extends.");
 		}
 		const auto init = find("_init");
 		if (init != foreign->methods.end()) {
@@ -1624,10 +1624,10 @@ Type Checker::check_foreign_class_call(Expr &r_expr, const Type &p_class, bool p
 	} else {
 		const auto found = find(r_expr.text);
 		if (found == foreign->methods.end()) {
-			return fail_call(r_expr, p_class.name + " has no method \"" + r_expr.text + "()\".");
+			return fail_call(r_expr, p_class.error_name() + " has no method \"" + r_expr.text + "()\".");
 		}
 		if (!found->is_static) {
-			return fail_call(r_expr, "\"" + r_expr.text + "()\" of " + p_class.name + " is not static; call it on an object.");
+			return fail_call(r_expr, "\"" + r_expr.text + "()\" of " + p_class.error_name() + " is not static; call it on an object.");
 		}
 		method = *found;
 		method.return_type = localized(method.return_type);
@@ -1659,7 +1659,7 @@ Type Checker::check_foreign_constant(Expr &r_expr, const Type &p_class) {
 			continue;
 		}
 		if (!constant.type.is_storable()) {
-			return fail(r_expr, "The constant \"" + r_expr.text + "\" has type " + constant.type.to_string() + ", which is not supported yet.");
+			return fail(r_expr, "The constant \"" + r_expr.text + "\" has type " + constant.type.error_text() + ", which is not supported yet.");
 		}
 		const Type script = script_base(r_expr, p_class.script);
 		if (script.is_error()) {
@@ -1671,7 +1671,7 @@ Type Checker::check_foreign_constant(Expr &r_expr, const Type &p_class) {
 		refer(r_expr.name_token, foreign_id(constant.owner, r_expr.text));
 		return set(r_expr, localized(constant.type));
 	}
-	return fail(r_expr, p_class.name + " has no constant \"" + r_expr.text + "\".");
+	return fail(r_expr, p_class.error_name() + " has no constant \"" + r_expr.text + "\".");
 }
 
 Type Checker::check_call(Expr &r_expr, const Type &p_expected) {
@@ -1727,7 +1727,7 @@ void Checker::check_member_arguments(Expr &r_call, const Type &p_made, bool p_in
 		const VarDecl *found = decl ? find_named(decl->all_members, name) : nullptr;
 		if (!found) {
 			r_call.member_types.push_back(check_value(value));
-			error(value.range, missing(p_made.to_string() + " has no member \"" + name + "\".", p_made.script));
+			error(value.range, missing(p_made.error_text() + " has no member \"" + name + "\".", p_made.script));
 			continue;
 		}
 		const VarDecl &member = *found;
@@ -1735,7 +1735,7 @@ void Checker::check_member_arguments(Expr &r_call, const Type &p_made, bool p_in
 		refer(r_call.member_name_tokens[i], script_id(declared_in, name));
 		r_call.member_types.push_back(member.type);
 		const Type type = check_value(value, member.type);
-		if (refuse(value.range, hidden(member, declared_in, [&] { return "\"" + name + "\" of " + p_made.to_string() + " is not pub."; }))) {
+		if (refuse(value.range, hidden(member, declared_in, [&] { return "\"" + name + "\" of " + p_made.error_text() + " is not pub."; }))) {
 			continue;
 		}
 		if (!member.must_assign) {
@@ -1754,14 +1754,14 @@ void Checker::check_member_arguments(Expr &r_call, const Type &p_made, bool p_in
 		}
 		const std::string &owner = declaring(*decl, *member, &ClassDecl::members).path;
 		if (member->is_export) {
-			error(r_call.range, call + " needs " + member->name + " = ..., an export of " + p_made.to_string() + " that must be assigned" + (p_scene ? " and " + p_scene->path + " does not assign." : "."));
+			error(r_call.range, call + " needs " + member->name + " = ..., an export of " + p_made.error_text() + " that must be assigned" + (p_scene ? " and " + p_scene->path + " does not assign." : "."));
 			if (member->declared_type) {
 				fix_optional(*member->declared_type, owner);
 			}
-		} else if (const auto refusal = hidden(*member, owner, [&] { return call + " cannot give \"" + member->name + "\", a member of " + p_made.to_string() + " that must be assigned and is not pub. " + (p_instantiate ? "Export it, make it pub" : "Make it pub") + " or give it an initial value."; })) {
+		} else if (const auto refusal = hidden(*member, owner, [&] { return call + " cannot give \"" + member->name + "\", a member of " + p_made.error_text() + " that must be assigned and is not pub. " + (p_instantiate ? "Export it, make it pub" : "Make it pub") + " or give it an initial value."; })) {
 			error(r_call.range, *refusal);
 		} else {
-			error(r_call.range, call + " needs " + member->name + " = ..., a member of " + p_made.to_string() + " that must be assigned" + (p_instantiate ? " and the scene cannot." : "."));
+			error(r_call.range, call + " needs " + member->name + " = ..., a member of " + p_made.error_text() + " that must be assigned" + (p_instantiate ? " and the scene cannot." : "."));
 		}
 	}
 }
@@ -1786,7 +1786,7 @@ Type Checker::type_call(Expr &r_expr, const Type &p_expected) {
 	}
 	if (const EnumDecl *decl = named_enum(r_expr, true)) {
 		if (decl->has_payloads) {
-			return fail_call(r_expr, "No int converts to " + enum_spelling(decl->type) + ", an enum with payloads.");
+			return fail_call(r_expr, "No int converts to " + decl->type.error_text() + ", an enum with payloads.");
 		}
 		return check_enum_conversion(r_expr, decl->type);
 	}
@@ -2136,7 +2136,7 @@ Type Checker::type_method_call(Expr &r_expr, const Type &p_expected) {
 			}
 			return result;
 		}
-		fail_receiver(r_expr, missing(base_type.name + " has no method \"" + name + "()\".", base_type.script));
+		fail_receiver(r_expr, missing(base_type.error_name() + " has no method \"" + name + "()\".", base_type.script));
 		read_lacking(base, name);
 		fix_parent(base, builtin::MemberName::Kind::Method, name);
 		call_by_name(r_expr);
@@ -2151,7 +2151,7 @@ Type Checker::type_method_call(Expr &r_expr, const Type &p_expected) {
 	if (base_type.kind == TypeKind::Struct) {
 		return check_struct_call(r_expr, base_type, true);
 	}
-	return fail_receiver(r_expr, "Values of type " + base_type.to_string() + " have no methods.");
+	return fail_receiver(r_expr, "Values of type " + base_type.error_text() + " have no methods.");
 }
 
 // GDScript's range(to), range(from, to) and range(from, to, step) of ints,
@@ -2189,7 +2189,7 @@ Type Checker::check_gdscript_utility(Expr &r_expr) {
 		}
 		const Type value = check_value(*r_expr.args[0]);
 		if (!value.is_error() && !is_string_like(value) && !element_of(value) && !entries_of(value)) {
-			return fail(r_expr, "len() takes a String, a StringName, an Array, a Dictionary or a packed array, not " + value.to_string() + ".");
+			return fail(r_expr, "len() takes a String, a StringName, an Array, a Dictionary or a packed array, not " + value.error_text() + ".");
 		}
 		return set(r_expr, Type::of(TypeKind::Int));
 	}
@@ -2251,12 +2251,12 @@ Type Checker::check_script_test(Expr &r_expr) {
 	const Type wanted = Type::object("Script");
 	const bool of_script = script.kind == TypeKind::Object && is_a(script, wanted);
 	if (of_script && script.nullable) {
-		error(r_expr.args[1]->range, "The value may be None (" + script.to_string() + "); unwrap it first.");
+		error(r_expr.args[1]->range, "The value may be None (" + script.error_text() + "); unwrap it first.");
 	} else if (!of_script) {
 		const bool may_be = script.kind == TypeKind::Variant || (script.kind == TypeKind::Object && related(script, wanted));
-		error(r_expr.args[1]->range, "is_instance_of() takes a class name, a TYPE_* constant or a Script, not " + script.to_string() + (may_be ? "; test it with is Script first." : "."));
+		error(r_expr.args[1]->range, "is_instance_of() takes a class name, a TYPE_* constant or a Script, not " + script.error_text() + (may_be ? "; test it with is Script first." : "."));
 	} else if (value.kind != TypeKind::Object && value.kind != TypeKind::Variant) {
-		error(r_expr.args[0]->range, "is_instance_of() tests objects against a Script, not " + value.to_string() + ".");
+		error(r_expr.args[0]->range, "is_instance_of() tests objects against a Script, not " + value.error_text() + ".");
 	} else {
 		r_expr.target = Target::GDScriptUtility;
 		return set(r_expr, Type::of(TypeKind::Bool));

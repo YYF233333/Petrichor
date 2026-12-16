@@ -56,7 +56,7 @@ TEST_CASE("a variant is made with its fields by name, and compares and orders as
 	CHECK(contains(errors("\tvar a := Command.IDLE()\n\treturn 0"), "Command.IDLE has no payload; write it without parentheses."));
 	CHECK(contains(errors("\tvar a := Command.MOVE(Vector3.ZERO)\n\treturn 0"), "A variant takes its fields by name, as in Command.MOVE(target = ...)."));
 	CHECK(contains(errors("\tvar a := Command.ATTACK(power = 1)\n\treturn 0"), "Command.ATTACK() needs \"target\"."));
-	CHECK(contains(errors("\tvar a := Command(1)\n\treturn 0"), "No int converts to Command, an enum with payloads."));
+	CHECK(contains(errors("\tvar a := Command(1)\n\treturn 0"), "No int converts to Moves.Command, an enum with payloads."));
 	CHECK(contains(errors("\tprint(c.target)\n\treturn 0"), "The fields of a variant are read by match, as in Command.MOVE(var target, ..)."));
 	CHECK(contains(errors("\tprint(c < c)\n\treturn 0"), "Values of type Moves.Command are not ordered"));
 	CHECK(contains(errors("\treturn [1][c]"), "An index must be int, found Moves.Command."));
@@ -92,7 +92,7 @@ TEST_CASE("a pattern takes a variant, a struct or a T? apart, and binds its fiel
 }
 
 TEST_CASE("a match over an enum with payloads or a T? handles every value, also inside the fields") {
-	CHECK(contains(errors("\tmatch c:\n\t\tCommand.IDLE:\n\t\t\treturn 0\n\t\tCommand.MOVE(var target):\n\t\t\treturn 1\n\treturn 2"), "This match over Command does not handle ATTACK(..); handle them or add a `_` branch."));
+	CHECK(contains(errors("\tmatch c:\n\t\tCommand.IDLE:\n\t\t\treturn 0\n\t\tCommand.MOVE(var target):\n\t\t\treturn 1\n\treturn 2"), "This match over Moves.Command does not handle ATTACK(..); handle them or add a `_` branch."));
 	CHECK(contains(errors("\tmatch c:\n\t\tCommand.IDLE, Command.ATTACK(..):\n\t\t\treturn 0\n\t\tCommand.MOVE(target = Vector3.ZERO):\n\t\t\treturn 1\n\treturn 2"), "does not handle other MOVE(..);"));
 	CHECK(contains(errors("\tmatch o:\n\t\tSome(var x):\n\t\t\treturn x\n\treturn 0"), "This match over int? does not handle None;"));
 	// Each Gait and each bool of WALK: every value, so the match ends the function.
