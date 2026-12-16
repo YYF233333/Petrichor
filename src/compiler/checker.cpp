@@ -491,6 +491,7 @@ void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<boo
 	bool fits;
 	{
 		const Tentative tried(*this, &r_value);
+		const ScopedValue<const Expr *> checked(settled, r_value->base.get());
 		fits = p_check();
 	}
 	if (fits) {

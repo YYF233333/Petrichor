@@ -1818,6 +1818,9 @@ Type Checker::literal_type(const Expr &p_literal, const Type &p_to) const {
 // `p_expected` is the type the value goes to, if known; literals of arrays,
 // dictionaries, strings and None take their type from it.
 Type Checker::type_expr(Expr &r_expr, const Type &p_expected) {
+	if (&r_expr == settled) {
+		return r_expr.type;
+	}
 	if (completion && (r_expr.kind == ExprKind::Name || r_expr.kind == ExprKind::Member || r_expr.kind == ExprKind::Call || r_expr.kind == ExprKind::GetNode) && at_cursor(r_expr.text)) {
 		r_expr.kind == ExprKind::GetNode ? complete_node_path(r_expr) : complete(r_expr, p_expected);
 		return set(r_expr, Type::of(TypeKind::Error));

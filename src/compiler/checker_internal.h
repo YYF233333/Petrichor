@@ -162,6 +162,9 @@ class Checker : public ClassRelation, private CheckContext {
 	// point_to_method() is checking a call again with a receiver, which keeps
 	// no error: no call inside it is pointed to a method then.
 	bool trying_receivers = false;
+	// The value that fix_unwrap() checks again unwrapped, which it checked
+	// already: checking it again gives the type it has.
+	const Expr *settled = nullptr;
 	// The interfaces this class's own `implements` names, with where.
 	std::vector<std::pair<Type, const TypeRef *>> own_interfaces;
 	// Checking the default values that give parameters their types, which may
