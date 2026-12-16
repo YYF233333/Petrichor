@@ -545,7 +545,7 @@ Type Checker::check_type_test(Expr &r_expr) {
 		return fail(r_expr, "is tests objects, not " + value.error_text() + ".");
 	}
 	if (!related(value, tested)) {
-		return fail(r_expr, value.name + " and " + tested.name + " are unrelated classes; is would always be false.");
+		return fail(r_expr, value.error_name() + " and " + tested.error_name() + " are unrelated classes; is would always be false.");
 	}
 	r_expr.tested = tested;
 	return set(r_expr, Type::of(TypeKind::Bool));

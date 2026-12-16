@@ -90,7 +90,10 @@ TEST_CASE("errors name a script's types by the class_name of its file, or else b
 	has(assigned("func(Camera.Shot) -> Camera.Hit"), "Cannot assign a value of type func(res://units/camera.pet.Shot) -> res://units/camera.pet.Hit as String.");
 	// Two files of the same name in one error.
 	has(in("l: Left", "var r: Right = l"), "Cannot assign a value of type res://left/unit.pet as res://right/unit.pet.");
+	has(in("l: Left", "print(l is Right)"), "res://left/unit.pet and res://right/unit.pet are unrelated classes; is would always be false.");
+	has(in("l: Left", "print(l as Right)"), "res://left/unit.pet and res://right/unit.pet are unrelated classes; as would always give None.");
 	// Where an error names the class itself.
+	has(in("c: Camera", "c.nope()"), "res://units/camera.pet has no method \"nope()\".");
 	has(in("", "var h: Camera.Nope"), "res://units/camera.pet declares no class, interface, struct or enum \"Nope\".");
 	has(in("", "var t: Camera.Shot.Nope"), "res://units/camera.pet.Shot declares no class, interface, struct or enum \"Nope\".");
 }
