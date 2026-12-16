@@ -577,6 +577,15 @@ FakeProject foo_names_back(const std::string &p_foo_code = "func take(a: A) -> v
 	make.is_static = true;
 	make.return_type = compiler::Type::of(compiler::TypeKind::Int);
 	foo.methods = { make };
+	// The engine lists each function of the compiled script.
+	for (size_t at = p_foo_code.rfind("func ", 0) == 0 ? 0 : p_foo_code.find("\nfunc "); at != std::string::npos; at = p_foo_code.find("\nfunc ", at + 1)) {
+		const size_t name = p_foo_code.find("func ", at) + 5;
+		compiler::EngineMethod declared;
+		declared.name = p_foo_code.substr(name, p_foo_code.find('(', name) - name);
+		declared.owner = "res://foo.gd";
+		declared.return_type = compiler::Type::of(compiler::TypeKind::Void);
+		foo.methods.push_back(declared);
+	}
 	foo.constants = { { "SIZE", compiler::Type::of(compiler::TypeKind::Int), false, "res://foo.gd" } };
 	project.foreign["res://foo.gd"] = foo;
 	return project;

@@ -239,12 +239,12 @@ public:
 	// modules/gdscript/gdscript_parser.h:1703-1706; 6b1d992). An index may
 	// keep them per file.
 	virtual std::vector<std::pair<bool, std::string>> literal_loads(const std::string &p_path) const;
-	// Whether the source of a GDScript script declares a function at its top
-	// level, which its script lists as its own once compiled
-	// (modules/gdscript/gdscript_compiler.cpp:2539-2541, 3017-3025; 6b1d992).
-	// Functions of its inner classes and lambdas do not count, nor does one
+	// The names of the functions that the source of a GDScript script
+	// declares at its top level, each of which its script lists as its own
+	// once compiled (modules/gdscript/gdscript_compiler.cpp:2539-2541,
+	// 3017-3037; 6b1d992). Not those of its inner classes or lambdas, nor one
 	// that a reading of its tokens cannot place.
-	virtual bool declares_functions(const std::string &p_path) const;
+	virtual std::vector<std::string> declared_functions(const std::string &p_path) const;
 	// A script of another language by its res:// path, nullopt if there is
 	// none; its members only with `p_members`, which loads it, since a script
 	// of this language that is being loaded may load no other.
@@ -262,7 +262,7 @@ public:
 bool is_scene_file(const std::string &p_path, const ProjectApi *p_project);
 
 // A project over another, which answers what this one does not override; but
-// literal_loads() and declares_functions(), which read this one's sources.
+// literal_loads() and declared_functions(), which read this one's sources.
 class ProjectLayer : public ProjectApi {
 protected:
 	const ProjectApi &under;

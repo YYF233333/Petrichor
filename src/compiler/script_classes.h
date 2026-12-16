@@ -156,7 +156,7 @@ class ScriptClasses {
 		std::vector<std::string> input_actions() const override;
 		std::vector<std::string> script_paths() const override;
 		std::optional<std::string> script_source(const std::string &p_path) const override;
-		bool declares_functions(const std::string &p_path) const override;
+		std::vector<std::string> declared_functions(const std::string &p_path) const override;
 		std::optional<ForeignClass> foreign_class(const std::string &p_path, bool p_members) const override;
 	};
 

@@ -171,14 +171,15 @@ std::vector<std::pair<bool, std::string>> ProjectApi::literal_loads(const std::s
 // after `static` and annotations if any, as GDScript parses a class's members
 // (modules/gdscript/gdscript_parser.cpp:1128-1167; 6b1d992). A `func`
 // elsewhere on a line is a lambda's or an inner class's, or follows a
-// semicolon, which is rare enough to leave uncounted.
-bool ProjectApi::declares_functions(const std::string &p_path) const {
+// semicolon, which is rare enough to leave out.
+std::vector<std::string> ProjectApi::declared_functions(const std::string &p_path) const {
 	std::vector<Diagnostic> ignored;
 	const std::shared_ptr<const SourceFile> source = tokenize(script_source(p_path).value_or(std::string()), ignored);
 	const std::vector<Token> &tokens = source->tokens;
 	int blocks = 0;
 	int brackets = 0;
 	bool begins = true; // Whether a member may begin at the next token.
+	std::vector<std::string> names;
 	for (size_t i = 0; i < tokens.size(); i++) {
 		const TokenKind kind = tokens[i].kind;
 		if (kind >= TokenKind::Comment) {
@@ -190,8 +191,6 @@ bool ProjectApi::declares_functions(const std::string &p_path) const {
 			blocks++;
 		} else if (kind == TokenKind::Dedent) {
 			blocks--;
-		} else if (kind == TokenKind::Func && begins && blocks == 0 && brackets == 0) {
-			return true;
 		} else if (kind == TokenKind::At && begins && i + 1 < tokens.size() && tokens[i + 1].kind == TokenKind::Identifier) {
 			// An annotation, with its arguments if any.
 			i++;
@@ -207,6 +206,9 @@ bool ProjectApi::declares_functions(const std::string &p_path) const {
 				} while (open > 0 && i + 1 < tokens.size());
 			}
 		} else if (kind != TokenKind::Static) {
+			if (kind == TokenKind::Func && begins && blocks == 0 && brackets == 0 && i + 1 < tokens.size() && tokens[i + 1].kind == TokenKind::Identifier) {
+				names.push_back(tokens[i + 1].text);
+			}
 			begins = false;
 			if (is_opening(kind)) {
 				brackets++;
@@ -215,7 +217,7 @@ bool ProjectApi::declares_functions(const std::string &p_path) const {
 			}
 		}
 	}
-	return false;
+	return names;
 }
 
 uint64_t declaration_hash(const std::optional<std::string> &p_source) {
@@ -364,9 +366,9 @@ std::optional<std::string> ScriptClasses::RecordedProject::script_source(const s
 	return classes.sources->script_source(p_path);
 }
 
-bool ScriptClasses::RecordedProject::declares_functions(const std::string &p_path) const {
-	return ask<bool>("functions declared in " + p_path, [p_path](const ProjectApi &p_project) {
-		return p_project.declares_functions(p_path);
+std::vector<std::string> ScriptClasses::RecordedProject::declared_functions(const std::string &p_path) const {
+	return ask<std::vector<std::string>>("functions declared in " + p_path, [p_path](const ProjectApi &p_project) {
+		return p_project.declared_functions(p_path);
 	});
 }
 
