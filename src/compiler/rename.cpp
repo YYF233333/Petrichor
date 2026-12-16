@@ -808,9 +808,10 @@ MovedNodes move_nodes(Analysis &r_analysis, const std::string &p_scene, const st
 					strings.push_back(&tokens[close]);
 				}
 			}
-			// One String on self is a literal path, written anew above.
+			// One String on self is a literal path, written anew above, as is
+			// one on another node that the scenes give (spec §7.1).
 			const bool on_self = i == 0 || tokens[i - 1].kind != TokenKind::Period || (i >= 2 && tokens[i - 2].kind == TokenKind::Self);
-			if (on_self && close == i + 3 && strings.size() == 1) {
+			if (close == i + 3 && strings.size() == 1 && (on_self || walks[file].count(strings[0]->offset))) {
 				continue;
 			}
 			for (const Token *string : strings) {

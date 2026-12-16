@@ -2259,10 +2259,22 @@ void SceneChecks::check(std::vector<Scene> &r_scene, std::vector<Diagnostic> &r_
 
 namespace {
 
-// A literal path on this node, as get_node("…") or has_node("…") takes one.
-const Expr *literal_path_arg(const Expr &p_call, const char *p_method) {
-	const bool own = p_call.kind == ExprKind::Call && p_call.text == p_method && (!p_call.base || p_call.base->kind == ExprKind::Self);
-	return own && p_call.args.size() == 1 && p_call.args[0]->kind == ExprKind::StringLiteral && p_call.arg_names.empty() ? p_call.args[0].get() : nullptr;
+// The path from this node that a call of `p_method` of one String takes, as
+// get_node("…") or has_node("…"): on self, or on a node path on this node,
+// joined to it (spec §7.1). nullopt for a path from the root.
+std::optional<std::string> joined_path(const Expr &p_call, const char *p_method) {
+	if (p_call.kind != ExprKind::Call || p_call.text != p_method || p_call.args.size() != 1 || p_call.args[0]->kind != ExprKind::StringLiteral || !p_call.arg_names.empty()) {
+		return std::nullopt;
+	}
+	const std::string &path = p_call.args[0]->text;
+	if (!path.empty() && path[0] == '/') {
+		return std::nullopt;
+	}
+	if (!p_call.base || p_call.base->kind == ExprKind::Self) {
+		return path;
+	}
+	const std::optional<std::string> base = self_path(*p_call.base);
+	return base ? std::optional<std::string>(*base + "/" + path) : std::nullopt;
 }
 
 // The paths that a condition tests with has_node(), alone or joined by `and`.
@@ -2270,14 +2282,21 @@ void tested_paths(const Expr &p_condition, std::vector<std::string> &r_paths) {
 	if (p_condition.kind == ExprKind::Binary && p_condition.op == TokenKind::And) {
 		tested_paths(*p_condition.left, r_paths);
 		tested_paths(*p_condition.right, r_paths);
-	} else if (const Expr *path = literal_path_arg(p_condition, "has_node")) {
-		r_paths.push_back(path->text);
+	} else if (const std::optional<std::string> path = joined_path(p_condition, "has_node")) {
+		r_paths.push_back(*path);
 	}
 }
 
 } // namespace
 
-void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &, bool)> &p_fn) {
+std::optional<std::string> self_path(const Expr &p_expr) {
+	if (p_expr.kind == ExprKind::GetNode) {
+		return p_expr.text.empty() || p_expr.text[0] == '/' ? std::nullopt : std::optional<std::string>(p_expr.text);
+	}
+	return joined_path(p_expr, "get_node");
+}
+
+void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &, const std::string &, bool)> &p_fn) {
 	std::vector<std::string> guarded;
 	const auto visit = [&](const auto &p_self, const auto &p_node) -> void {
 		using Node = std::decay_t<decltype(p_node)>;
@@ -2304,11 +2323,10 @@ void for_each_node_path(const ClassDecl &p_class, const std::function<void(const
 				return;
 			}
 		} else if constexpr (std::is_same_v<Node, Expr>) {
-			const Expr *literal = literal_path_arg(p_node, "get_node");
-			literal = literal ? literal : literal_path_arg(p_node, "get_node_or_null");
-			if (p_node.kind == ExprKind::GetNode || literal) {
-				const std::string &path = literal ? literal->text : p_node.text;
-				p_fn(p_node, std::find(guarded.begin(), guarded.end(), path) != guarded.end());
+			std::optional<std::string> path = p_node.kind == ExprKind::GetNode ? std::optional<std::string>(p_node.text) : joined_path(p_node, "get_node");
+			path = path ? path : joined_path(p_node, "get_node_or_null");
+			if (path) {
+				p_fn(p_node, *path, std::find(guarded.begin(), guarded.end(), *path) != guarded.end());
 			}
 		}
 		for_each_child(p_node, [&](const auto &p_child) { p_self(p_self, p_child); });

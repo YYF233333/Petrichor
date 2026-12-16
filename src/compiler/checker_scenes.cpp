@@ -145,13 +145,13 @@ Checker::NodeWalk Checker::walk_node_path(const Scene &p_scene, const std::strin
 	return walk;
 }
 
-// Each node that the path `p_at` holds leads to from a node of a scene that
-// has the script (spec §7.1): in that scene, or, past its root, in each
-// scene that instances it, as it is there. A scene that lacks the node has the error
-// marked on it, at `p_marked`, unless the path is optional or the scene
-// is used only as the base of inherited scenes (spec §7.2).
-void Checker::walk_from(const Expr &p_at, const Scene &p_scene, const std::string &p_from, const std::string &p_marked, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found, int p_depth) {
-	NodeWalk walk = walk_node_path(p_scene, p_from, p_at.text);
+// Each node that `p_path`, written at `p_at`, leads to from a node of a
+// scene that has the class (spec §7.1): in that scene, or, past its root, in
+// each scene that instances it, as it is there. A scene that lacks the node
+// has the error marked on it, at `p_marked`, unless the path is optional or
+// the scene is used only as the base of inherited scenes (spec §7.2).
+void Checker::walk_from(const std::string &p_path, const TokenRange &p_at, const Scene &p_scene, const std::string &p_from, const std::string &p_marked, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found, int p_depth) {
+	NodeWalk walk = walk_node_path(p_scene, p_from, p_path);
 	if (walk.node) {
 		r_found.push_back(std::move(walk));
 		return;
@@ -163,7 +163,7 @@ void Checker::walk_from(const Expr &p_at, const Scene &p_scene, const std::strin
 		for (const SceneNode &node : outer.nodes) {
 			if (node.instance == p_scene.path) {
 				instanced = true;
-				walk_from(p_at, outer, p_from == "." ? node.path : node.path + "/" + p_from, node.path, p_shown, p_optional, r_found, p_depth + 1);
+				walk_from(p_path, p_at, outer, p_from == "." ? node.path : node.path + "/" + p_from, node.path, p_shown, p_optional, r_found, p_depth + 1);
 			}
 		}
 	}
@@ -171,7 +171,7 @@ void Checker::walk_from(const Expr &p_at, const Scene &p_scene, const std::strin
 		missing = p_scene.path + ": " + p_shown + " leads out of the scene, and no scene instances it.";
 	}
 	// Such as $"../Music" for an autoload beside the main scene (spec §7.3).
-	std::string named = p_at.text;
+	std::string named = p_path;
 	while (named.rfind("../", 0) == 0 || named.rfind("./", 0) == 0) {
 		named = named.substr(named.find('/') + 1);
 	}
@@ -183,7 +183,7 @@ void Checker::walk_from(const Expr &p_at, const Scene &p_scene, const std::strin
 		return p_outer.base == p_scene.path && std::none_of(p_outer.nodes.begin(), p_outer.nodes.end(), [&](const SceneNode &p_node) { return p_node.instance == p_scene.path; });
 	});
 	if (!instanced && !p_optional && !only_inherited) {
-		error_in_scene(p_at.range, p_scene, p_marked, missing);
+		error_in_scene(p_at, p_scene, p_marked, missing);
 	}
 }
 
@@ -264,20 +264,20 @@ Type Checker::check_get_node(Expr &r_expr) {
 		r_expr.owner = "Node";
 		return set(r_expr, Type::object("Node"));
 	}
-	const Type type = scene_node_at(r_expr, shown_path(path), false);
+	const Type type = scene_node_at(r_expr, path, shown_path(path), false);
 	r_expr.owner = type.engine_class();
 	return set(r_expr, type);
 }
 
-// Walks the path that `p_path_expr` holds from each node of the scenes with
-// the class; whether there is one.
-bool Checker::walk_placements(const std::vector<Scene> &p_scenes, const Expr &p_path_expr, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found) {
+// Walks `p_path`, written at `p_at`, from each node of the scenes with the
+// class at `p_class`; whether there is one.
+bool Checker::walk_placements(const std::vector<Scene> &p_scenes, const std::string &p_class, const std::string &p_path, const TokenRange &p_at, const std::string &p_shown, bool p_optional, std::vector<NodeWalk> &r_found) {
 	bool attached = false;
 	for (const Scene &scene : p_scenes) {
 		for (const SceneNode &node : scene.nodes) {
-			if (extends_script(node.script, options.path)) {
+			if (extends_script(node.script, p_class)) {
 				attached = true;
-				walk_from(p_path_expr, scene, node.path, node.path, p_shown, p_optional, r_found);
+				walk_from(p_path, p_at, scene, node.path, node.path, p_shown, p_optional, r_found);
 			}
 		}
 	}
@@ -292,22 +292,22 @@ bool Checker::walk_placements(const std::vector<Scene> &p_scenes, const Expr &p_
 // an `if` that tests has_node() of the path, that is what GDScript's get_node()
 // gave, which a migration applies.
 void Checker::check_node_paths() {
-	for_each_node_path(cls, [&](const Expr &p_expr, bool p_guarded) {
+	for_each_node_path(cls, [&](const Expr &p_expr, const std::string &p_path, bool p_guarded) {
 		const bool call = p_expr.kind == ExprKind::Call;
-		const Expr &path = call ? *p_expr.args[0] : p_expr;
-		if (path.text.empty() || path.text[0] == '/' || path.text == "..") {
+		const Expr &written = call ? *p_expr.args[0] : p_expr;
+		if (p_path.empty() || p_path[0] == '/' || p_path == "..") {
 			return;
 		}
-		const std::string shown = call ? p_expr.text + "(\"" + path.text + "\")" : shown_path(path.text);
+		const std::string shown = call ? p_expr.text + "(\"" + written.text + "\")" : shown_path(p_path);
 		const bool optional = p_expr.text == "get_node_or_null";
 		std::vector<NodeWalk> found;
 		const size_t first = errors.size();
 		{
 			Tentative lacking(*this);
-			walk_placements(scenes, path, shown, optional, found);
+			walk_placements(scenes, options.path, p_path, written.range, shown, optional, found);
 			if (found.empty() && !lacking.clean()) {
 				const Tentative elsewhere(*this);
-				walk_placements(classes.scenes_with_script(options.path), path, shown, optional, found);
+				walk_placements(classes.scenes_with_script(options.path), options.path, p_path, written.range, shown, optional, found);
 			}
 			lacking.keep = !found.empty();
 		}
@@ -317,32 +317,32 @@ void Checker::check_node_paths() {
 		errors.erase(std::remove_if(errors.begin() + first, errors.end(), unreferenced), errors.end());
 		const TokenRange at = unparenthesized(p_expr.range);
 		for (size_t i = first; i < errors.size(); i++) {
-			errors[i].fixes.push_back(writing({ { { call ? p_expr.name_token : at.first, at.last }, "get_node_or_null(" + quoted(path.text, '"') + ")" } }, p_guarded ? FixKind::GuardedNode : FixKind::GetNodeOrNull));
+			errors[i].fixes.push_back(writing({ { { call ? p_expr.name_token : at.first, at.last }, "get_node_or_null(" + quoted(written.text, '"') + ")" } }, p_guarded ? FixKind::GuardedNode : FixKind::GetNodeOrNull));
 		}
 	});
 }
 
-// The node at a literal path from this node, `p_path_expr` holding the
-// path, as `$X` and get_node() name it (spec §7.1, §7.2): its type in every
-// scene that gives this script a node, which must agree. With `p_optional`,
-// for get_node_or_null(), a scene may lack it and the type is T?, or Node?
-// when no scene has it. Where some scene has it, the checks of those that
-// lack it report them; completion still offers only
+// The node at a literal path from this node, `p_path`, whose last parts
+// `p_written` holds, as `$X` and get_node() name it (spec §7.1, §7.2): its
+// type in every scene that gives this script a node, which must agree. With
+// `p_optional`, for get_node_or_null(), a scene may lack it and the type is
+// T?, or Node? when no scene has it. Where some scene has it, the checks of
+// those that lack it report them; completion still offers only
 // the paths every scene has. Error after reporting.
-Type Checker::scene_node_at(const Expr &p_path_expr, const std::string &p_shown, bool p_optional) {
+Type Checker::scene_node_at(const Expr &p_written, const std::string &p_path, const std::string &p_shown, bool p_optional) {
 	std::vector<NodeWalk> found;
 	bool attached;
 	{
 		Tentative lacking(*this);
-		attached = walk_placements(scenes, p_path_expr, p_shown, p_optional, found);
+		attached = walk_placements(scenes, options.path, p_path, p_written.range, p_shown, p_optional, found);
 		lacking.keep = found.empty() || completion;
 	}
 	std::optional<Type> type;
 	std::string type_scene;
 	for (const NodeWalk &walk : found) {
-		refer_node_path(p_path_expr, walk);
-		record_walk(p_path_expr, walk);
-		const Type found_type = scene_node_type(p_path_expr.range, walk.node->node, p_shown);
+		refer_node_path(p_written, walk);
+		record_walk(p_written, walk);
+		const Type found_type = scene_node_type(p_written.range, walk.node->node, p_shown);
 		if (found_type.is_error()) {
 			return found_type;
 		}
@@ -350,7 +350,7 @@ Type Checker::scene_node_at(const Expr &p_path_expr, const std::string &p_shown,
 			type = found_type;
 			type_scene = walk.scene;
 		} else if (found_type != *type) {
-			error(p_path_expr.range, p_shown + " is a " + type->error_text() + " in " + type_scene + " but a " + found_type.error_text() + " in " + walk.scene + "; assign it to a variable typed with a class both extend.");
+			error(p_written.range, p_shown + " is a " + type->error_text() + " in " + type_scene + " but a " + found_type.error_text() + " in " + walk.scene + "; assign it to a variable typed with a class both extend.");
 			return Type::of(TypeKind::Error);
 		}
 	}
@@ -358,7 +358,7 @@ Type Checker::scene_node_at(const Expr &p_path_expr, const std::string &p_shown,
 		return Type::object("Node", true);
 	}
 	if (!attached) {
-		error(p_path_expr.range, p_shown + " is typed from the scenes that use this script, and no scene does.");
+		error(p_written.range, p_shown + " is typed from the scenes that use this script, and no scene does.");
 	}
 	if (!type) {
 		return Type::of(TypeKind::Error); // Reported for each scene above.
@@ -368,26 +368,70 @@ Type Checker::scene_node_at(const Expr &p_path_expr, const std::string &p_shown,
 	return result;
 }
 
-// get_node() and get_node_or_null() of a literal path from this node,
-// typed as `$X` (spec §7.1, §7.2); get_node("..") as `$".."`, and
-// get_node_or_null("..") as the engine types it (§7.3). nullopt for any
-// other call, and for a path from the root.
+// get_node() and get_node_or_null() of a literal path (spec §7.1, §7.2):
+// on this node, or on a node path on this node, by the path from this node,
+// typed as `$X`; get_node("..") on self as `$".."`, and get_node_or_null("..")
+// on self as the engine types it (§7.3). On another object of a class that
+// scenes have, by those scenes. nullopt for any other call, and for a path
+// from the root.
 std::optional<Type> Checker::literal_node_type(const Expr &p_call, const EngineMethod &p_method) {
 	const bool optional = p_method.name == "get_node_or_null";
-	if (p_method.owner != "Node" || (p_method.name != "get_node" && !optional) || p_call.args.size() != 1 || p_call.args[0]->kind != ExprKind::StringLiteral || (p_call.base && p_call.base->kind != ExprKind::Self)) {
+	if (p_method.owner != "Node" || (p_method.name != "get_node" && !optional) || p_call.args.size() != 1 || p_call.args[0]->kind != ExprKind::StringLiteral) {
 		return std::nullopt;
 	}
-	const std::string &path = p_call.args[0]->text;
-	if (path.empty() || path[0] == '/' || (optional && path == "..")) {
+	const Expr &written = *p_call.args[0];
+	if (written.text.empty() || written.text[0] == '/') {
+		return std::nullopt;
+	}
+	const bool on_self = !p_call.base || p_call.base->kind == ExprKind::Self;
+	const std::optional<std::string> base = on_self ? std::nullopt : self_path(*p_call.base);
+	if (on_self && optional && written.text == "..") {
+		return std::nullopt;
+	}
+	const Type *receiver = on_self || base ? nullptr : &p_call.base->type;
+	// Only a file's class is set on nodes (spec §4.1).
+	if (receiver && (receiver->kind != TypeKind::Object || receiver->is_interface || receiver->script.empty() || script_file(receiver->script) != receiver->script)) {
 		return std::nullopt;
 	}
 	if (loading()) {
 		return Type::of(TypeKind::Error); // Scenes are not read while loading.
 	}
-	if (path == "..") {
+	if (receiver) {
+		return class_node_type(written, receiver->script, optional);
+	}
+	if (on_self && written.text == "..") {
 		return cls.parent_ref ? cls.parent_type : Type::object("Node");
 	}
-	return scene_node_at(*p_call.args[0], p_call.text + "(\"" + path + "\")", optional);
+	return scene_node_at(written, base ? *base + "/" + written.text : written.text, p_call.text + "(\"" + written.text + "\")", optional);
+}
+
+// A literal path on an object of the class at `p_class` that is not this
+// node (spec §7.1): the class of the node at the path from the nodes with
+// the class in its scenes, where those that have it agree; a scene may lack
+// it. nullopt, the engine's type, where none has it, where they differ and
+// where no scene has the class. Reports nothing.
+std::optional<Type> Checker::class_node_type(const Expr &p_written, const std::string &p_class, bool p_optional) {
+	std::vector<NodeWalk> found;
+	std::optional<Type> type;
+	bool agree = true;
+	{
+		const Tentative quiet(*this);
+		walk_placements(classes.scenes_with_script(p_class), p_class, p_written.text, p_written.range, std::string(), true, found);
+		for (const NodeWalk &walk : found) {
+			const Type found_type = scene_node_type(p_written.range, walk.node->node, std::string());
+			agree = agree && !found_type.is_error() && (!type || found_type == *type);
+			type = found_type;
+		}
+	}
+	for (const NodeWalk &walk : found) {
+		refer_node_path(p_written, walk);
+		record_walk(p_written, walk);
+	}
+	if (!type || !agree) {
+		return std::nullopt;
+	}
+	type->nullable = p_optional;
+	return type;
 }
 
 // Each name in the path of `$X` refers to the node it reaches in a scene;
@@ -418,13 +462,15 @@ void Checker::refer_node_path(const Expr &p_get_node, const NodeWalk &p_walk) {
 			first = c + 1;
 		}
 	}
+	// The parts before are those of the node path it is on.
 	const std::vector<std::string> names = path_parts(p_get_node.text);
-	if (parts.size() != names.size() || p_walk.reached.size() != names.size()) {
+	if (parts.size() != names.size() || p_walk.reached.size() < names.size()) {
 		return;
 	}
+	const size_t on = p_walk.reached.size() - names.size();
 	for (size_t i = 0; i < names.size(); i++) {
 		if (parts[i] && !names[i].empty() && names[i] != "." && names[i] != "..") {
-			refer_bytes(parts[i]->first, parts[i]->second, { DeclId::Kind::Node, p_walk.reached[i]->scene, p_walk.reached[i]->node.path });
+			refer_bytes(parts[i]->first, parts[i]->second, { DeclId::Kind::Node, p_walk.reached[on + i]->scene, p_walk.reached[on + i]->node.path });
 		}
 	}
 }
@@ -445,10 +491,16 @@ void Checker::record_walk(const Expr &p_get_node, const NodeWalk &p_walk) {
 		}
 		return made;
 	};
+	// From the node that the node path it is on reaches, or else the walk's
+	// start, as far as a `%Name` in it.
 	const std::vector<std::string> parts = path_parts(p_get_node.text);
-	const ViewNode *from = p_walk.from;
-	for (size_t i = 0; i < parts.size() && i < p_walk.reached.size(); i++) {
-		from = parts[i][0] == '%' ? p_walk.reached[i] : from;
+	if (p_walk.reached.size() < parts.size()) {
+		return;
+	}
+	const size_t on = p_walk.reached.size() - parts.size();
+	const ViewNode *from = on > 0 ? p_walk.reached[on - 1] : p_walk.from;
+	for (size_t i = 0; i < parts.size(); i++) {
+		from = parts[i][0] == '%' ? p_walk.reached[on + i] : from;
 	}
 	const std::vector<Token> &tokens = cls.source->tokens;
 	outputs.node_paths->push_back({ tokens[range.first].offset, tokens[range.last].end(), p_get_node.text, p_walk.scene, walked(from), walked(p_walk.node) });

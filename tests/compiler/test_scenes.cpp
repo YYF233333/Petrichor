@@ -847,6 +847,90 @@ TEST_CASE("get_node() of a literal path is typed as $X; get_node_or_null() as T?
 	CHECK(contains(messages(compile_in("@parent(Node2D)\nextends Node\n\nfunc f():\n\tvar p: Label = get_node(\"..\")\n", FakeProject())), "Cannot assign a value of type Node2D as Label"));
 }
 
+TEST_CASE("get_node() on a node that a path on this node gives is typed by the two paths joined, as that path is (spec §7.1, §7.2)") {
+	FakeProject project = hud_scene();
+	project.scenes[0].nodes.push_back({ "HUD/Panel", "Control", "" });
+	project.scenes[0].nodes.push_back({ "HUD/Panel/Ammo", "Label", "", false, "", true });
+	project.scenes[0].nodes.push_back({ "HUD/Panel/Ammo/Icon", "TextureRect", "" });
+	const auto assigned = [&](const std::string &p_value) { return hud_errors("var n: Node3D = " + p_value, project); };
+	CHECK(contains(assigned("$Panel.get_node(\"Ammo\")"), "Cannot assign a value of type Label as Node3D"));
+	CHECK(contains(assigned("get_node(\"Panel\").get_node(\"Ammo/Icon\")"), "Cannot assign a value of type TextureRect as Node3D"));
+	CHECK(contains(assigned("self.get_node(\"Panel\").get_node(\"Ammo\").get_node(\"Icon\")"), "Cannot assign a value of type TextureRect as Node3D"));
+	CHECK(contains(assigned("%Ammo.get_node(\"Icon\")"), "Cannot assign a value of type TextureRect as Node3D"));
+	CHECK(contains(assigned("$Panel.get_node(\"../Health\")"), "Cannot assign a value of type Label as Node3D"));
+	CHECK(contains(assigned("$Panel.get_node_or_null(\"Ammo\")"), "Cannot assign a value of type Label? as Node3D"));
+	CHECK(contains(assigned("$Panel.get_node_or_null(\"Gun\")"), "Cannot assign a value of type Node? as Node3D"));
+	// Not through a variable, nor through what get_node_or_null() gives.
+	CHECK(contains(hud_errors("var panel: Control = $Panel\n\tvar n: Node3D = panel.get_node(\"Ammo\")", project), "Cannot assign a value of type Node as Node3D"));
+	CHECK(contains(assigned("get_node_or_null(\"Panel\").unwrap().get_node(\"Ammo\")"), "Cannot assign a value of type Node as Node3D"));
+	// A node that no scene has there, as $Panel/Gun.
+	CHECK(contains(hud_errors("$Panel.get_node(\"Gun\").queue_free()", project), "res://main.tscn: HUD has no node at \"Panel/Gun\"."));
+	// Checked at run time, in case the tree has changed since.
+	const compiler::CompileResult result = compile_in("extends CanvasLayer\n\nfunc f() -> Label:\n\treturn $Panel.get_node(\"Ammo\")\n", project);
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	find_instruction(function_named(result.module, "f"), bytecode::Op::CHECK_OBJECT);
+
+	// The scenes must agree on its class; one that lacks it has the error,
+	// whose fix gets the node with get_node_or_null(), under has_node() too.
+	compiler::Scene menu;
+	menu.path = "res://menu.tscn";
+	menu.nodes = { { ".", "CanvasLayer", "res://test.pet" }, { "Panel", "Control", "" }, { "Panel/Ammo", "TextureRect", "" }, { "Panel/Score", "Label", "" } };
+	project.scenes.push_back(menu);
+	CHECK(contains(hud_errors("var n = $Panel.get_node(\"Ammo\")", project), "is a Label in res://main.tscn but a TextureRect in res://menu.tscn"));
+	const std::string head = "extends CanvasLayer\n\nfunc f():\n\t";
+	const compiler::CompileResult lacking = check_scenes_in(head + "var n: Label = $Panel.get_node(\"Score\")\n", project);
+	REQUIRE(lacking.errors.size() == 1);
+	CHECK(lacking.errors[0].message == "res://main.tscn: HUD has no node at \"Panel/Score\".");
+	REQUIRE(lacking.errors[0].fixes.size() == 1);
+	CHECK(lacking.errors[0].fixes[0].kind == compiler::FixKind::GetNodeOrNull);
+	CHECK(lacking.errors[0].fixes[0].edits[0].change.new_text == "get_node_or_null(\"Score\")");
+	const compiler::CompileResult guarded = check_scenes_in(head + "if $Panel.has_node(\"Score\"):\n\t\t$Panel.get_node(\"Score\").queue_free()\n", project);
+	REQUIRE(guarded.errors.size() == 1);
+	REQUIRE(guarded.errors[0].fixes.size() == 1);
+	CHECK(guarded.errors[0].fixes[0].kind == compiler::FixKind::GuardedNode);
+}
+
+TEST_CASE("get_node() on an object of a class that scenes have is typed by those scenes, which report nothing (spec §7.1)") {
+	FakeProject project;
+	project.add_script("res://enemy.pet", "class_name Enemy\nextends Node2D\n", "Enemy");
+	project.add_script("res://boss.pet", "extends \"res://enemy.pet\"\n");
+	compiler::Scene grunt;
+	grunt.path = "res://grunt.tscn";
+	grunt.nodes = { { ".", "Node2D", "res://enemy.pet" }, { "Sprite", "Label", "" }, { "Hat", "Label", "" }, { "Aura", "Node2D", "" } };
+	// A scene with a subclass is one of the class's.
+	compiler::Scene boss;
+	boss.path = "res://boss.tscn";
+	boss.nodes = { { ".", "Node2D", "res://boss.pet" }, { "Sprite", "Label", "" }, { "Aura", "Timer", "" } };
+	project.scenes = { grunt, boss };
+	const auto errors = [&](const std::string &p_parameter, const std::string &p_body) {
+		return messages(compile_in("extends Node\n\nfunc f(" + p_parameter + "):\n\t" + p_body + "\n", project));
+	};
+	CHECK(contains(errors("enemy: Enemy", "var n: Node3D = enemy.get_node(\"Sprite\")"), "Cannot assign a value of type Label as Node3D"));
+	CHECK(contains(errors("enemy: Enemy", "var n: Node3D = enemy.get_node_or_null(\"Sprite\")"), "Cannot assign a value of type Label? as Node3D"));
+	// A scene that lacks the node leaves the type to the others.
+	CHECK(errors("enemy: Enemy", "enemy.get_node(\"Hat\").text = \"\"").empty());
+	// Classes that differ, and a node that no scene has, leave the engine's Node.
+	CHECK(errors("enemy: Enemy", "var a: Node = enemy.get_node(\"Aura\")\n\tvar g: Node = enemy.get_node(\"Gun\")").empty());
+	CHECK(contains(errors("enemy: Enemy", "var a: Node2D = enemy.get_node(\"Aura\")"), "Cannot assign a value of type Node as Node2D"));
+	// Checked at run time, as the scenes may not have built the object.
+	const compiler::CompileResult result = compile_in("extends Node\n\nfunc f(enemy: Enemy) -> Label:\n\treturn enemy.get_node(\"Sprite\")\n", project);
+	REQUIRE_MESSAGE(result.ok(), messages(result));
+	find_instruction(function_named(result.module, "f"), bytecode::Op::CHECK_OBJECT);
+	// A class of another language, by its scenes too.
+	project.sources["res://legacy.gd"] = "class_name Legacy\nextends Node2D\n";
+	project.global_classes["Legacy"] = "res://legacy.gd";
+	compiler::ForeignClass legacy;
+	legacy.name = "Legacy";
+	legacy.native = "Node2D";
+	project.foreign["res://legacy.gd"] = legacy;
+	project.scenes.push_back({ "res://legacy.tscn", { { ".", "Node2D", "res://legacy.gd" }, { "Sprite", "Label", "" } } });
+	CHECK(contains(errors("old: Legacy", "var n: Node3D = old.get_node(\"Sprite\")"), "Cannot assign a value of type Label as Node3D"));
+	// A class on no scene, and a class of the engine, leave Node.
+	project.add_script("res://loose.pet", "class_name Loose\nextends Node2D\n", "Loose");
+	CHECK(contains(errors("loose: Loose", "var n: Node2D = loose.get_node(\"Sprite\")"), "Cannot assign a value of type Node as Node2D"));
+	CHECK(contains(errors("node: Node2D", "var n: Node2D = node.get_node(\"Sprite\")"), "Cannot assign a value of type Node as Node2D"));
+}
+
 TEST_CASE("a scene used only as the base of inherited scenes may lack a node that they have (spec §7.2)") {
 	FakeProject project;
 	compiler::Scene base;
