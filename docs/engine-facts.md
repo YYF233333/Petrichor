@@ -154,6 +154,10 @@
 | GDScript 中作为值的原生类是 `GDScriptNativeClass` 对象，这个类不登记也不暴露给扩展 | `modules/gdscript/gdscript_compiler.cpp:110-114` | §2.6 |
 | GDScript 的 `@warning_ignore` 遇到不认识的警告名时报错 | `modules/gdscript/gdscript_parser.cpp:5138-5140` | §2.3 |
 | GDScript 的 `@warning_ignore` 按行忽略警告，从注解所在行到所注语句或声明的开头部分结束；`@warning_ignore_start` 忽略到同名的 `@warning_ignore_restore` | `modules/gdscript/gdscript_parser.cpp:301-304, 5143-5201, 5211-5240` | §2.3 |
+| Windows 和 macOS 的可执行文件以 8 MiB 的栈链接，带 sanitizer 的构建为 30 MiB | `platform/windows/detect.py:14-16, 575-578, 778-781`；`platform/macos/detect.py:11-13, 225-228` | §2.7 |
+| 除 Apple 平台外，`Thread` 创建线程时不指定栈大小，所以 Windows 上的线程用可执行文件的栈大小，Linux 上用 C 库的默认值（glibc 取 `RLIMIT_STACK`，通常为 8 MiB） | `core/os/thread.cpp:72-77`；`core/os/thread.h:53-60`；`thirdparty/mingw-std-threads/mingw.thread.h:191` | §2.7 |
+| macOS 和 iOS 上 `Thread` 的栈为 1 MiB，未优化的构建 2 MiB，带 ASan 或 TSan 的 4 MiB | `drivers/apple/thread_apple.cpp:109-122`；`platform/macos/platform_thread.h:33` | §2.7 |
+| 没有脚本文档缓存时，编辑器在 `loader_thread` 上加载项目中的每个脚本，取其文档 | `editor/doc/editor_help.cpp:3182-3184, 3244-3253, 3265-3299`；`editor/doc/editor_help.h:191` | §2.7 |
 | GDScript 的静态检查允许 String 与 StringName、NodePath 双向隐式转换，不允许 StringName 与 NodePath 之间转换 | `modules/gdscript/gdscript_analyzer.cpp:6432-6436`；`core/variant/variant.cpp:607-615, 763-778` | §10.7 |
 | GDScript 不允许带类型容器嵌套，即元素类型不能再是带类型容器 | `modules/gdscript/gdscript_parser.cpp:3890-3891` | §3.8 |
 | GDScript 的剩余参数只能是元素为 Variant 的 Array | `modules/gdscript/gdscript_analyzer.cpp:1816-1823` | §4.6 |
