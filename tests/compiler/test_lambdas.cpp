@@ -177,3 +177,38 @@ TEST_CASE("lambdas over several lines inside brackets, and several on one line (
 	require_ok(compile(in_function("child_entered_tree.connect(func(node):\n\tprint(node.name))\nprint(2)")));
 	require_ok(compile("extends Node\nvar on_hit := func(amount: int): print(amount)\nfunc f() -> void:\n\ton_hit.call(3)\n"));
 }
+
+// GDScript ends the expression around a lambda at the end of its block, so
+// the next line begins a statement, as after a lambda on one line followed by
+// `pass` (modules/gdscript/gdscript_parser.cpp:2027-2045, 2820; 6b1d992).
+TEST_CASE("the block of a lambda ends the expression around it, and the next line begins a statement (spec §3.11)") {
+	const auto errors = [](const std::string &p_lambda, const std::string &p_next) {
+		return joined(errors_of("extends Node\n\nvar items: Array = []\n\n\nfunc f(c: bool) -> void:\n\tvar g: Callable\n" + p_lambda + p_next));
+	};
+	const std::pair<std::string, std::string> lambdas[] = {
+		{ "\tvar h := func(x: int) -> void:\n\t\tprint(x)\n", "\tvar h := func(x: int) -> void: print(x)\n\tpass\n" },
+		{ "\tg = func(x: int) -> void:\n\t\tprint(x)\n", "\tg = func(x: int) -> void: print(x)\n\tpass\n" },
+	};
+	const char *const next_lines[] = {
+		"\tif c:\n\t\tprint(g)\n",
+		"\t(items).append(g)\n",
+		"\t[items].clear()\n",
+		"\t.call(1)\n",
+		"\t-1\n",
+		"\t* 2\n",
+		"\tnot in items\n",
+		"\tis Node\n",
+		"\tas Node\n",
+		"\t?\n",
+		"\telse:\n\t\tpass\n",
+	};
+	for (const auto &[block, line] : lambdas) {
+		for (const std::string next : next_lines) {
+			CAPTURE(block);
+			CAPTURE(next);
+			CHECK(errors(block, next) == errors(line, next));
+		}
+	}
+	// An `else` after the block belongs to the `if` around the lambda.
+	CHECK(errors("\tif c:\n\t\tg = func(x: int) -> void:\n\t\t\tprint(x)\n", "\telse:\n\t\tprint(g)\n").empty());
+}
