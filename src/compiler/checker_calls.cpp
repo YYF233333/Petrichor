@@ -1132,7 +1132,8 @@ Type Checker::check_bind(Expr &r_expr, const Type &p_function) {
 	const size_t least = function.required() > bound ? function.required() - bound : 0;
 	size_t first = params.size() - bound;
 	size_t last = first;
-	if (least == first) {
+	const bool positioned = least == first;
+	if (positioned) {
 		// The values go into known parameters, which they convert to.
 		check_arguments(r_expr, std::vector<Type>(params.begin() + least, params.end()), int(bound), false);
 	} else {
@@ -1167,11 +1168,22 @@ Type Checker::check_bind(Expr &r_expr, const Type &p_function) {
 	for (size_t i = 0; callee && i < bound && first + i < callee->params.size(); i++) {
 		flow(callee->params[first + i].slot, r_expr.args[i]->type, *r_expr.args[i]);
 	}
-	// The engine's Callable keeps them as Variants.
+	// The engine's Callable keeps them as Variants. Where the caller's count
+	// decides their parameters, the call converts each to the one it lands on,
+	// which then cannot be a T?? or a Variant? either (spec §3.11).
 	for (size_t i = 0; i < bound; i++) {
 		const std::string loss = encoding_loss(r_expr.param_types[i], "the engine", false);
 		if (!loss.empty()) {
 			error(r_expr.args[i]->range, "bind() keeps a value of type " + r_expr.param_types[i].error_text() + ", but " + loss);
+			continue;
+		}
+		for (size_t count = first; !positioned && count <= last; count++) {
+			const Type &param = params[count + i];
+			const std::string lands_loss = encoding_loss(param, "the engine", false);
+			if (!lands_loss.empty()) {
+				error(r_expr.args[i]->range, "bind() keeps a value of type " + r_expr.param_types[i].error_text() + ", which goes into " + param.error_text() + " when the result is called with " + std::to_string(count) + " argument(s), but " + lands_loss);
+				break;
+			}
 		}
 	}
 	r_expr.target = Target::BindArguments;
