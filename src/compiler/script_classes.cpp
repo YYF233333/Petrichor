@@ -860,15 +860,18 @@ class StaticWalk {
 		}
 	}
 
-	// A container that the code builds of a class of a script (spec §7.6).
+	// A container that the code builds of a class of a script (spec §7.6), not
+	// of an enum.
 	void container(const Scope &p_scope, const TypeRef &p_type, const std::optional<TokenRange> &p_at) {
 		if (p_type.name != "Array" && p_type.name != "Dictionary") {
 			return;
 		}
 		for (const TypeRef &item : p_type.args) {
-			const Named class_named = named(p_scope, item.name.substr(0, item.name.find('.')));
+			const size_t dot = item.name.find('.');
+			const Named class_named = named(p_scope, item.name.substr(0, dot));
 			const std::string file = script_file(class_named.path);
-			if (is_script_file(file)) {
+			const bool of_class = dot == std::string::npos || (!class_named.foreign && is_script_path(class_named.path) && !classes.inner_class_named(class_named.path, item.name.substr(dot + 1)).empty());
+			if (is_script_file(file) && of_class) {
 				evaluated(p_scope, file, item.name, item.range, true, p_at);
 			}
 		}
@@ -1064,7 +1067,7 @@ std::vector<LoadEdge> ScriptClasses::load_edges(const ClassDecl &p_file, const s
 		}
 	});
 	// The containers that a constant builds, but of the file's own classes,
-	// whose scripts the loading file gives them (spec §7.6).
+	// whose scripts the loading file gives them, of a class (spec §7.6).
 	for (const ClassDecl *cls : all) {
 		for (const ConstDecl &constant : cls->constants) {
 			for_each_in<TypeRef>(constant, [&](const TypeRef &p_type) {
@@ -1073,7 +1076,9 @@ std::vector<LoadEdge> ScriptClasses::load_edges(const ClassDecl &p_file, const s
 				}
 				for (const TypeRef &item : p_type.args) {
 					const std::string target = named_file(item.name);
-					if (is_script_file(target) && target != file) {
+					const size_t dot = item.name.find('.');
+					const bool of_class = dot == std::string::npos || (is_script_path(target) && !inner_class_named(target, item.name.substr(dot + 1)).empty());
+					if (is_script_file(target) && target != file && of_class) {
 						edges.push_back({ target, item.range, true });
 						edges.back().constant = true;
 					}
@@ -1101,6 +1106,33 @@ std::vector<LoadEdge> ScriptClasses::load_edges(const ClassDecl &p_file, const s
 	};
 	walk.follow(file, std::nullopt);
 	return edges;
+}
+
+std::string ScriptClasses::inner_class_named(const std::string &p_path, const std::string &p_names) {
+	std::string path = p_path;
+	for (size_t at = 0; at < p_names.size();) {
+		const size_t dot = p_names.find('.', at);
+		const std::string name = p_names.substr(at, dot == std::string::npos ? std::string::npos : dot - at);
+		at = dot == std::string::npos ? p_names.size() : dot + 1;
+		std::string found;
+		std::set<std::string> seen;
+		for (std::string scope = path; found.empty() && is_script_path(scope) && seen.insert(scope).second;) {
+			const ClassDecl *decl = header(scope);
+			if (!decl) {
+				break;
+			}
+			if (decl->find_class(name)) {
+				found = scope + "::" + name;
+			} else {
+				scope = base_path(*decl, scope);
+			}
+		}
+		if (found.empty()) {
+			return std::string();
+		}
+		path = found;
+	}
+	return path;
 }
 
 const std::vector<StaticLoad> &ScriptClasses::static_loads(const std::string &p_unit) {

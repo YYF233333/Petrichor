@@ -272,6 +272,11 @@ public:
 	// The edges of a load cycle from the script of this language at `p_path`,
 	// `p_file` being its class (spec §7.6).
 	std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_path);
+	// The class that the names after a type's first name give, from the class
+	// of this language at `p_path`: each an inner class that the one before
+	// declares or inherits (spec §4.1). Empty when one is not, as for an enum,
+	// whose containers hold ints and load no script (spec §7.6).
+	std::string inner_class_named(const std::string &p_path, const std::string &p_names);
 	// The files that loading a script loads with it besides its base (spec
 	// §7.6): for one of this language its load_edges(); for GDScript each
 	// preload() of one literal String, in function bodies too, and each
