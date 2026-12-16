@@ -159,6 +159,9 @@ class Checker : public ClassRelation, private CheckContext {
 	// fix_async() is checking a signature again, as async with the methods it
 	// overrides, which its fix makes async too.
 	bool trying_async = false;
+	// point_to_method() is checking a call again with a receiver, which keeps
+	// no error: no call inside it is pointed to a method then.
+	bool trying_receivers = false;
 	// The interfaces this class's own `implements` names, with where.
 	std::vector<std::pair<Type, const TypeRef *>> own_interfaces;
 	// Checking the default values that give parameters their types, which may

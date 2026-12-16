@@ -1968,7 +1968,7 @@ void Checker::point_to_method(Expr &r_call, size_t p_first) {
 	// Completion shows no errors, and checking again would complete again. A
 	// call that its check rewrote, as is_instance_of() and char(), is left as
 	// reported.
-	if (completion || r_call.kind != ExprKind::Call || r_call.name_token == NO_TOKEN) {
+	if (completion || trying_receivers || r_call.kind != ExprKind::Call || r_call.name_token == NO_TOKEN) {
 		return;
 	}
 	const std::string &name = r_call.text;
@@ -1981,6 +1981,7 @@ void Checker::point_to_method(Expr &r_call, size_t p_first) {
 	const std::string receiver = method_receiver(name, r_call.range, [&](std::unique_ptr<Expr> p_base) {
 		probe.base = std::move(p_base);
 		Tentative tried(*this);
+		const ScopedValue trying(trying_receivers, true);
 		return !type_call(probe, Type::of(TypeKind::Error)).is_error() && tried.clean();
 	});
 	if (!receiver.empty()) {
@@ -1993,12 +1994,14 @@ void Checker::point_to_method(Expr &r_call, size_t p_first) {
 
 // What reaches the method `p_name` where a direct call of the name calls
 // the utility function (spec §2.6): self, or where there is no instance the
-// struct, the class or the class around it; the first with which
-// `p_reaches` checks, "" for none.
+// struct, the class or the class around it, each where it has the name; the
+// first with which `p_reaches` checks, "" for none.
 std::string Checker::method_receiver(const std::string &p_name, const TokenRange &p_at, const std::function<bool(std::unique_ptr<Expr>)> &p_reaches) {
 	const auto named = [](const ClassDecl &p_decl) { return p_decl.name.empty() ? p_decl.class_name : p_decl.name; };
 	const Checker *around = class_around(p_name);
-	for (const std::string &receiver : { std::string("self"), structure ? structure->name : std::string(), named(cls), around ? named(around->cls) : std::string() }) {
+	const bool in_struct = structure && structure->find_method(p_name);
+	const bool in_class = declares(p_name);
+	for (const std::string &receiver : { (structure ? in_struct : in_class) ? std::string("self") : std::string(), in_struct ? structure->name : std::string(), in_class ? named(cls) : std::string(), around ? named(around->cls) : std::string() }) {
 		if (!receiver.empty() && p_reaches(receiver == "self" ? synthetic(ExprKind::Self, std::string(), p_at) : synthetic(ExprKind::Name, receiver, p_at))) {
 			return receiver;
 		}
