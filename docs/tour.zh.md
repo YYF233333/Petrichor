@@ -149,7 +149,7 @@ func run(command: Command):
 ```
 
 ```text
-main.pet:6:11: error: This match over Command does not handle ATTACK(..); handle them or add a `_` branch.
+main.pet:6:11: error: This match over res://main.pet.Command does not handle ATTACK(..); handle them or add a `_` branch.
 ```
 
 ## 失败写进类型

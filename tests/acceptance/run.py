@@ -138,7 +138,8 @@ def pet_check(godot, project):
 def check_tour(godot, addon, tmp, release):
     """Each script of a tour is a file of one project. A script followed by a
     ```text block gives the error of that block first, where the tour calls
-    every script main.pet, and any other script gives no error. The script
+    every script main.pet, also in the path that an error names its types by
+    (spec §8.4), and any other script gives no error. The script
     after ON_SCENE is on the project's scene."""
     tours = [DOCS / "tour.zh.md"]
     english = DOCS / "tour.md"
@@ -166,7 +167,7 @@ def check_tour(godot, addon, tmp, release):
         if SCENE_SCRIPT not in shown:
             wrong.append(f"{doc.name}: no example was extracted as {SCENE_SCRIPT}. See grey/GREY-0003/README.md")
         for name, error in shown.items():
-            errors = [line.replace(name, "main.pet", 1) for line in output.splitlines() if re.match(rf"{re.escape(name)}:\d+:\d+: error: ", line)]
+            errors = [line.replace(name, "main.pet") for line in output.splitlines() if re.match(rf"{re.escape(name)}:\d+:\d+: error: ", line)]
             if errors[:1] != error:
                 wrong.append(f"{name}: the tour shows {error or 'no error'} and pet check printed {errors or 'none'}")
         engine.expect(f"tour: the scripts of {doc.name} check as it says", not wrong, "\n".join([*wrong, output]))
