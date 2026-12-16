@@ -182,6 +182,8 @@ public:
 		// free() and queue_free(), whose places debug builds keep (spec §3.3).
 		bool frees = false;
 		bool queues_free = false;
+		// ResourceLoader.load(), whose path load_cycle() checks first (spec §7.6).
+		bool loads = false;
 	};
 	std::vector<NativeCall> native_calls;
 	std::deque<NativeValue> natives; // What native_values and NativeCall::defaults point to.

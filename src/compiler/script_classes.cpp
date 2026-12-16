@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <tuple>
 #include <type_traits>
 
 namespace petrichor::compiler {
@@ -564,6 +565,86 @@ bool is_script_file(const std::string &p_file) {
 	return ends_with(p_file, ".pet") || ends_with(p_file, ".gd") || ends_with(p_file, ".cs");
 }
 
+// Whether each token of a GDScript file is a name that GDScript looks up, as
+// it does a global class's (modules/gdscript/gdscript_analyzer.cpp:3962-3987;
+// 6b1d992). These are not: a member after "."; an annotation after "@"; a node
+// path after "$", or after a "%" where an operand begins, which GDScript
+// takes as a node's name and looks up nothing for
+// (modules/gdscript/gdscript_parser.cpp:3568-3580, 4288, 4350;
+// gdscript_analyzer.cpp:3938-3960); a name that "var", "const", "func",
+// "signal", "class", "class_name", "enum" or "for" declares, a parameter and
+// an enum's member; a key of a dictionary written as `{key = value}`
+// (gdscript_parser.cpp:3289-3320; gdscript_analyzer.cpp:3913-3917). A name
+// that a declaration of the file hides still counts.
+std::vector<bool> looked_up_names(const std::vector<Token> &p_tokens) {
+	enum class Bracket {
+		Other,
+		Parameters,
+		Enum,
+		Dictionary,
+	};
+	const auto trivia = [](TokenKind p_kind) {
+		return p_kind == TokenKind::Indent || p_kind == TokenKind::Dedent || p_kind == TokenKind::EndOfFile || p_kind >= TokenKind::Comment;
+	};
+	std::vector<bool> names(p_tokens.size());
+	std::vector<Bracket> open;
+	Bracket opens = Bracket::Other; // By the next "(" or "{".
+	TokenKind last = TokenKind::Newline; // Skipping indents and trivia.
+	TokenKind last_inside = TokenKind::Newline; // Skipping line breaks too.
+	bool operand = false; // Whether an operator after `last` is binary.
+	for (size_t i = 0; i < p_tokens.size(); i++) {
+		const TokenKind kind = p_tokens[i].kind;
+		if (trivia(kind)) {
+			continue;
+		}
+		if (kind == TokenKind::Newline) {
+			last = kind;
+			operand = false;
+			opens = Bracket::Other;
+			continue;
+		}
+		if (kind == TokenKind::Dollar || (kind == TokenKind::Percent && !operand)) {
+			bool complete = false;
+			i = node_path_end(p_tokens, i, complete) - 1;
+			last = last_inside = p_tokens[i].kind;
+			operand = true;
+			opens = Bracket::Other;
+			continue;
+		}
+		if (kind == TokenKind::Identifier) {
+			const Bracket inside = open.empty() ? Bracket::Other : open.back();
+			const bool listed = last_inside == TokenKind::ParenOpen || last_inside == TokenKind::BraceOpen || last_inside == TokenKind::Comma || (inside == Bracket::Parameters && last_inside == TokenKind::Ellipsis);
+			size_t next = i + 1;
+			while (next < p_tokens.size() && (trivia(p_tokens[next].kind) || p_tokens[next].kind == TokenKind::Newline)) {
+				next++;
+			}
+			const bool key = inside == Bracket::Dictionary && next < p_tokens.size() && p_tokens[next].kind == TokenKind::Equal;
+			const bool declared = last == TokenKind::Var || last == TokenKind::Const || last == TokenKind::Func || last == TokenKind::Signal || last == TokenKind::Class || last == TokenKind::ClassName || last == TokenKind::Enum || last == TokenKind::For || (listed && (inside == Bracket::Parameters || inside == Bracket::Enum || key));
+			names[i] = !declared && last != TokenKind::Period && last != TokenKind::At;
+		}
+		const Bracket pending = opens;
+		opens = Bracket::Other;
+		if (kind == TokenKind::Func || kind == TokenKind::Signal) {
+			opens = Bracket::Parameters;
+		} else if (kind == TokenKind::Enum) {
+			opens = Bracket::Enum;
+		} else if (kind == TokenKind::Identifier && (last == TokenKind::Func || last == TokenKind::Signal || last == TokenKind::Enum)) {
+			opens = pending; // After the name that it declares.
+		} else if (kind == TokenKind::ParenOpen) {
+			open.push_back(pending == Bracket::Parameters ? Bracket::Parameters : Bracket::Other);
+		} else if (kind == TokenKind::BraceOpen) {
+			open.push_back(pending == Bracket::Enum ? Bracket::Enum : Bracket::Dictionary);
+		} else if (kind == TokenKind::BracketOpen) {
+			open.push_back(Bracket::Other);
+		} else if (is_closing(kind) && !open.empty()) {
+			open.pop_back();
+		}
+		last = last_inside = kind;
+		operand = ends_operand(kind);
+	}
+	return names;
+}
+
 // preload() of one literal String, as the checker takes it, but one that
 // stands for a global name; "" for another.
 const std::string *preload_written(const Expr &p_expr) {
@@ -571,9 +652,328 @@ const std::string *preload_written(const Expr &p_expr) {
 	return literal ? &p_expr.args[0]->text : nullptr;
 }
 
+// The names that a function's code declares: its parameters, locals, loop
+// variables and match bindings, also those of its lambdas.
+std::set<std::string> local_names(const FuncDecl &p_function) {
+	std::set<std::string> names;
+	for (const ParamDecl &param : p_function.params) {
+		names.insert(param.name);
+	}
+	for_each_in<Stmt>(p_function, [&](const Stmt &p_stmt) {
+		if (p_stmt.kind == StmtKind::Var || p_stmt.kind == StmtKind::Const || p_stmt.kind == StmtKind::For) {
+			names.insert(p_stmt.name);
+		}
+	});
+	for_each_in<Pattern>(p_function, [&](const Pattern &p_pattern) {
+		if (p_pattern.kind == PatternKind::Bind) {
+			names.insert(p_pattern.name);
+		}
+	});
+	return names;
+}
+
+// Whether the class declares a member of the name that is no class and no
+// constant, which hides a class of that name elsewhere (spec §4.1).
+bool declares_value(const ClassDecl &p_class, const std::string &p_name) {
+	const auto named = [&](const auto &p_decls) {
+		return std::any_of(p_decls.begin(), p_decls.end(), [&](const auto &p_decl) { return p_decl.name == p_name; });
+	};
+	const bool enum_value = std::any_of(p_class.enums.begin(), p_class.enums.end(), [&](const EnumDecl &p_enum) { return p_enum.name.empty() && named(p_enum.values); });
+	return named(p_class.members) || named(p_class.static_vars) || named(p_class.functions) || named(p_class.signals) || named(p_class.enums) || named(p_class.structs) || named(p_class.interfaces) || enum_value;
+}
+
+// Code of this language that a class's static initialization runs as the
+// class loads (spec §7.6), walked by its text: a file's static
+// initialization, the static functions that it calls by a class's name or by
+// a bare name, and what new() of a class of this language runs, each once.
+// The static initialization of a class of this language that the code names
+// in another file runs too, as the name loads its script. Lambdas run later.
+// A check walks the code of its file from the declarations it holds, and asks
+// static_loads() for each unit of another file, whose answer it records.
+class StaticWalk {
+	// Where code is: its file, and the path of its class.
+	struct Scope {
+		std::string file;
+		std::string path;
+	};
+	// A class that a name names, of this language by its path, or the script
+	// of one of another language; a constant's preload is either.
+	struct Named {
+		std::string path;
+		bool foreign = false;
+		bool constant = false;
+	};
+
+	ScriptClasses &classes;
+	const ProjectApi &project;
+	std::string origin; // The file whose declarations are `origin_decl`; empty in a question.
+	const ClassDecl *origin_decl;
+	std::set<std::string> walked;
+
+	const ClassDecl *decl_at(const std::string &p_path) {
+		return origin_decl && script_file(p_path) == origin ? class_at_path(origin_decl, p_path) : classes.header(p_path);
+	}
+
+	// The base of the class at `p_path` when it is of this language.
+	std::string base_of(const ClassDecl &p_decl, const std::string &p_path) {
+		const std::string base = classes.base_path(p_decl, p_path);
+		return is_script_path(base) ? base : std::string();
+	}
+
+	Named named(const Scope &p_scope, const std::string &p_name) {
+		// The class and those around it, each with the classes it extends,
+		// nearest first (spec §4.1).
+		for (std::string around = p_scope.path;;) {
+			std::set<std::string> seen;
+			for (std::string path = around; !path.empty() && seen.insert(path).second;) {
+				const ClassDecl *decl = decl_at(path);
+				if (!decl) {
+					break;
+				}
+				if (decl->find_class(p_name)) {
+					return { path + "::" + p_name };
+				}
+				if (const ConstDecl *constant = find_named(decl->constants, p_name)) {
+					const std::string *preloaded = constant->initializer ? preload_written(*constant->initializer) : nullptr;
+					const std::string file = preloaded ? file_at(*preloaded, script_file(path), project) : std::string();
+					return { file, !file.empty() && !is_script_path(file), true };
+				}
+				if (declares_value(*decl, p_name)) {
+					return {};
+				}
+				path = base_of(*decl, path);
+			}
+			const size_t outer = around.rfind("::");
+			if (outer == std::string::npos) {
+				break;
+			}
+			around = around.substr(0, outer);
+		}
+		const ClassDecl *file = decl_at(p_scope.file);
+		if (file && file->class_name == p_name) {
+			return { p_scope.file };
+		}
+		const std::string global = project.global_class_path(p_name);
+		return { global, !global.empty() && !is_script_path(global) };
+	}
+
+	// The class of this language that an expression names, by its path; ""
+	// for none.
+	std::string class_of(const Scope &p_scope, const Expr &p_expr, const std::set<std::string> &p_locals) {
+		if (p_expr.kind == ExprKind::Name) {
+			if (p_expr.target == Target::Local || p_locals.count(p_expr.text)) {
+				return std::string();
+			}
+			const Named class_named = named(p_scope, p_expr.text);
+			return class_named.foreign ? std::string() : class_named.path;
+		}
+		if (p_expr.kind == ExprKind::Member && p_expr.base) {
+			std::set<std::string> seen;
+			for (std::string path = class_of(p_scope, *p_expr.base, p_locals); !path.empty() && seen.insert(path).second;) {
+				const ClassDecl *decl = decl_at(path);
+				if (!decl) {
+					break;
+				}
+				if (decl->find_class(p_expr.text)) {
+					return path + "::" + p_expr.text;
+				}
+				path = base_of(*decl, path);
+			}
+			return std::string();
+		}
+		const std::string *preloaded = preload_written(p_expr);
+		const std::string file = preloaded ? file_at(*preloaded, p_scope.file, project) : std::string();
+		return is_script_path(file) ? file : std::string();
+	}
+
+	// The unit of the function `p_name` of the class at `p_path` or of the
+	// nearest class it extends that declares one, when it is static.
+	std::string static_function(const std::string &p_path, const std::string &p_name, bool &r_declared) {
+		std::set<std::string> seen;
+		for (std::string path = p_path; !path.empty() && seen.insert(path).second;) {
+			const ClassDecl *decl = decl_at(path);
+			if (!decl) {
+				break;
+			}
+			if (const FuncDecl *function = find_named(decl->functions, p_name)) {
+				r_declared = true;
+				return function->is_static ? path + "#" + p_name : std::string();
+			}
+			path = base_of(*decl, path);
+		}
+		return std::string();
+	}
+
+	void evaluated(const Scope &p_scope, const std::string &p_file, const std::string &p_name, const TokenRange &p_range, bool p_container, const std::optional<TokenRange> &p_at) {
+		const ClassDecl *file = decl_at(p_scope.file);
+		const std::string where = file && file->source ? p_scope.file + ":" + std::to_string(file->source->line(p_range.first)) : p_scope.file;
+		found({ p_file, p_name, where, p_container }, p_range, p_at);
+	}
+
+	void expression(const Scope &p_scope, const Expr &p_expr, const std::set<std::string> &p_locals, const std::optional<TokenRange> &p_at) {
+		const TokenRange &here = p_at ? *p_at : p_expr.range;
+		// What the checker made of a global name of a class of another language
+		// whose member is used (Checker::script_base()).
+		if (p_expr.kind == ExprKind::Call && p_expr.target == Target::ScriptOfClass && p_expr.args.size() == 1) {
+			const ClassDecl *file = decl_at(p_scope.file);
+			const std::string name = file && file->source && p_expr.range.first < file->source->tokens.size() ? file->source->tokens[p_expr.range.first].text : p_expr.args[0]->text;
+			evaluated(p_scope, script_file(p_expr.args[0]->text), name, p_expr.range, false, p_at);
+			return;
+		}
+		if (p_expr.kind == ExprKind::Name) {
+			if (p_expr.target == Target::Local || p_locals.count(p_expr.text)) {
+				return;
+			}
+			const Named class_named = named(p_scope, p_expr.text);
+			if (class_named.constant) {
+				return; // Loaded with the class (load_edges()).
+			}
+			if (class_named.foreign) {
+				evaluated(p_scope, class_named.path, p_expr.text, p_expr.range, false, p_at);
+			} else if (!class_named.path.empty() && script_file(class_named.path) != p_scope.file) {
+				follow(script_file(class_named.path), here);
+			}
+			return;
+		}
+		if (p_expr.kind != ExprKind::Call) {
+			return;
+		}
+		std::string unit;
+		if (!p_expr.base) {
+			// A bare name finds a function of the class, of a class it extends or
+			// of a class around it (spec §4.1).
+			bool declared = false;
+			for (std::string around = p_scope.path; unit.empty() && !declared;) {
+				unit = static_function(around, p_expr.text, declared);
+				const size_t outer = around.rfind("::");
+				if (outer == std::string::npos) {
+					break;
+				}
+				around = around.substr(0, outer);
+			}
+		} else if (const std::string named_class = class_of(p_scope, *p_expr.base, p_locals); !named_class.empty()) {
+			bool declared = false;
+			unit = p_expr.text == "new" ? named_class + "#new" : static_function(named_class, p_expr.text, declared);
+		}
+		if (!unit.empty()) {
+			follow(unit, here);
+		}
+	}
+
+	// A container that the code builds of a class of a script (spec §7.6), not
+	// of an enum.
+	void container(const Scope &p_scope, const TypeRef &p_type, const std::optional<TokenRange> &p_at) {
+		if (p_type.name != "Array" && p_type.name != "Dictionary") {
+			return;
+		}
+		for (const TypeRef &item : p_type.args) {
+			const size_t dot = item.name.find('.');
+			const Named class_named = named(p_scope, item.name.substr(0, dot));
+			const std::string file = script_file(class_named.path);
+			const bool of_class = dot == std::string::npos || (!class_named.foreign && is_script_path(class_named.path) && !classes.inner_class_named(class_named.path, item.name.substr(dot + 1)).empty());
+			if (is_script_file(file) && of_class) {
+				evaluated(p_scope, file, item.name, item.range, true, p_at);
+			}
+		}
+	}
+
+	template <typename Node>
+	void code(const Scope &p_scope, const Node &p_node, const std::set<std::string> &p_locals, const std::optional<TokenRange> &p_at) {
+		if constexpr (std::is_same_v<Node, Expr>) {
+			if (p_node.kind == ExprKind::Lambda) {
+				return;
+			}
+			expression(p_scope, p_node, p_locals, p_at);
+		} else if constexpr (std::is_same_v<Node, TypeRef>) {
+			container(p_scope, p_node, p_at);
+		}
+		for_each_child(p_node, [&](const auto &p_child) { code(p_scope, p_child, p_locals, p_at); });
+	}
+
+	void walk(const std::string &p_unit, const std::optional<TokenRange> &p_at) {
+		const size_t mark = p_unit.find('#');
+		if (mark == std::string::npos) {
+			const auto initialize = [&](const auto &p_self, const ClassDecl &p_class, const std::string &p_path) -> void {
+				// Its base's file loads first, unless it is the file a check
+				// holds, whose base is an edge of its own (load_edges()).
+				const std::string base = base_of(p_class, p_path);
+				if (!base.empty() && script_file(base) != p_unit && p_unit != origin) {
+					follow(script_file(base), p_at);
+				}
+				const Scope scope{ p_unit, p_path };
+				for (const VarDecl &variable : p_class.static_vars) {
+					code(scope, variable, {}, p_at);
+				}
+				for (const FuncDecl &function : p_class.functions) {
+					if (function.name == "_static_init") {
+						code(scope, function, local_names(function), p_at);
+					}
+				}
+				for (const std::unique_ptr<ClassDecl> &inner : p_class.classes) {
+					p_self(p_self, *inner, p_path + "::" + inner->name);
+				}
+			};
+			if (const ClassDecl *file = decl_at(p_unit)) {
+				initialize(initialize, *file, p_unit);
+			}
+			return;
+		}
+		const std::string path = p_unit.substr(0, mark);
+		const std::string name = p_unit.substr(mark + 1);
+		if (name != "new") {
+			const ClassDecl *decl = decl_at(path);
+			const FuncDecl *function = decl ? find_named(decl->functions, name) : nullptr;
+			if (function) {
+				code(Scope{ script_file(path), path }, *function, local_names(*function), p_at);
+			}
+			return;
+		}
+		// The members' initializers and _init(), of the class and of each it
+		// extends.
+		std::set<std::string> seen;
+		for (std::string at = path; !at.empty() && seen.insert(at).second;) {
+			const ClassDecl *decl = decl_at(at);
+			if (!decl) {
+				break;
+			}
+			const Scope scope{ script_file(at), at };
+			for (const VarDecl &member : decl->members) {
+				code(scope, member, {}, p_at);
+			}
+			if (const FuncDecl *init = find_named(decl->functions, std::string("_init"))) {
+				code(scope, *init, local_names(*init), p_at);
+			}
+			at = base_of(*decl, at);
+		}
+	}
+
+public:
+	StaticWalk(ScriptClasses &r_classes, const std::string &p_origin, const ClassDecl *p_origin_decl) :
+			classes(r_classes), project(*r_classes.get_project()), origin(p_origin), origin_decl(p_origin_decl) {}
+
+	// What the code evaluates of another file, where, and where the walk
+	// entered it from the origin's static initialization, unless it started
+	// there.
+	std::function<void(const StaticLoad &, const TokenRange &, const std::optional<TokenRange> &)> found;
+	// A unit of another file than the origin's, which a check asks
+	// static_loads() for; null to walk it.
+	std::function<void(const std::string &, const std::optional<TokenRange> &)> elsewhere;
+
+	void follow(const std::string &p_unit, const std::optional<TokenRange> &p_at) {
+		if (!walked.insert(p_unit).second) {
+			return;
+		}
+		if (elsewhere && script_file(p_unit.substr(0, p_unit.find('#'))) != origin) {
+			elsewhere(p_unit, p_at);
+			return;
+		}
+		walk(p_unit, p_at);
+	}
+};
+
 } // namespace
 
-std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_path, const ProjectApi &p_project) {
+std::vector<LoadEdge> ScriptClasses::load_edges(const ClassDecl &p_file, const std::string &p_path) {
 	const std::string file = script_file(p_path);
 	const std::set<std::string> read = names_read(p_file);
 	std::map<std::string, const ConstDecl *> constants; // Those of inner classes too, the outer first.
@@ -602,22 +1002,22 @@ std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_p
 		const auto constant = constants.find(head);
 		const std::string *preloaded = constant != constants.end() && constant->second->initializer ? preload_written(*constant->second->initializer) : nullptr;
 		if (preloaded) {
-			return file_at(*preloaded, p_path, p_project);
+			return file_at(*preloaded, p_path, *project);
 		}
-		return classes.count(head) ? file : script_file(p_project.global_class_path(head));
+		return classes.count(head) ? file : script_file(project->global_class_path(head));
 	};
 	// The file of the preload that a constant holds: its own, or that of a
 	// constant or an inner class of another file that it copies, as
 	// `const P = Board.Piece` does.
 	const auto held = [&](const Expr &p_value) -> std::string {
 		if (const std::string *preloaded = preload_written(p_value)) {
-			return file_at(*preloaded, p_path, p_project);
+			return file_at(*preloaded, p_path, *project);
 		}
 		if (p_value.kind != ExprKind::Member || !p_value.base || p_value.base->kind != ExprKind::Name) {
 			return std::string();
 		}
 		const std::string from = named_file(p_value.base->text);
-		const std::optional<std::string> source = from.empty() || from == file || !is_script_path(from) ? std::nullopt : p_project.script_source(from);
+		const std::optional<std::string> source = from.empty() || from == file || !is_script_path(from) ? std::nullopt : project->script_source(from);
 		if (!source) {
 			return std::string();
 		}
@@ -626,7 +1026,7 @@ std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_p
 		for (const ConstDecl &constant : other.constants) {
 			const std::string *preloaded = constant.name == p_value.text && constant.initializer ? preload_written(*constant.initializer) : nullptr;
 			if (preloaded) {
-				return file_at(*preloaded, from, p_project);
+				return file_at(*preloaded, from, *project);
 			}
 		}
 		return other.find_class(p_value.text) ? from : std::string();
@@ -642,6 +1042,7 @@ std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_p
 			const std::string target = held(*constant.initializer);
 			if (!target.empty() && !type_only(constant, read, is_script_file(target))) {
 				edges.push_back({ target, constant.initializer->range, false });
+				edges.back().constant = true;
 			}
 		}
 	}
@@ -662,67 +1063,202 @@ std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_p
 	for_each_in<Expr>(p_file, [&](const Expr &p_expr) {
 		const std::string *preloaded = held_by_constants.count(&p_expr) ? nullptr : preload_written(p_expr);
 		if (preloaded) {
-			edges.push_back({ file_at(*preloaded, p_path, p_project), p_expr.range, false, !static_code.count(&p_expr) });
+			edges.push_back({ file_at(*preloaded, p_path, *project), p_expr.range, false, !static_code.count(&p_expr) });
 		}
 	});
-	// The containers built as the class loads, but of the file's own classes,
-	// whose scripts the loading file gives them (spec §7.6).
-	const auto containers = [&](const auto &p_node) {
-		for_each_in<TypeRef>(p_node, [&](const TypeRef &p_type) {
-			if (p_type.name != "Array" && p_type.name != "Dictionary") {
-				return;
-			}
-			for (const TypeRef &item : p_type.args) {
-				const std::string target = named_file(item.name);
-				if (is_script_file(target) && target != file) {
-					edges.push_back({ target, item.range, true });
-				}
-			}
-		});
-	};
+	// The containers that a constant builds, but of the file's own classes,
+	// whose scripts the loading file gives them, of a class (spec §7.6).
 	for (const ClassDecl *cls : all) {
 		for (const ConstDecl &constant : cls->constants) {
-			containers(constant);
-		}
-		for (const VarDecl &variable : cls->static_vars) {
-			containers(variable);
-		}
-		for (const FuncDecl &function : cls->functions) {
-			if (function.name == "_static_init") {
-				containers(function);
-			}
+			for_each_in<TypeRef>(constant, [&](const TypeRef &p_type) {
+				if (p_type.name != "Array" && p_type.name != "Dictionary") {
+					return;
+				}
+				for (const TypeRef &item : p_type.args) {
+					const std::string target = named_file(item.name);
+					const size_t dot = item.name.find('.');
+					const bool of_class = dot == std::string::npos || (is_script_path(target) && !inner_class_named(target, item.name.substr(dot + 1)).empty());
+					if (is_script_file(target) && target != file && of_class) {
+						edges.push_back({ target, item.range, true });
+						edges.back().constant = true;
+					}
+				}
+			});
 		}
 	}
+	// What the static initialization evaluates and builds of other files:
+	// classes of other languages, and containers, but of the file's classes.
+	std::set<std::tuple<std::string, uint32_t, uint32_t, bool>> added;
+	const auto add = [&](const StaticLoad &p_load, const TokenRange &p_range, const std::optional<TokenRange> &p_at, const std::string &p_through) {
+		const TokenRange at = p_at ? *p_at : p_range;
+		if (p_load.file != file && added.emplace(p_load.file, at.first, at.last, p_load.container).second) {
+			edges.push_back({ p_load.file, at, p_load.container, false, p_load.name, p_through });
+		}
+	};
+	StaticWalk walk(*this, file, &p_file);
+	walk.found = [&](const StaticLoad &p_load, const TokenRange &p_range, const std::optional<TokenRange> &p_at) {
+		add(p_load, p_range, p_at, p_at ? p_load.where : std::string());
+	};
+	walk.elsewhere = [&](const std::string &p_unit, const std::optional<TokenRange> &p_at) {
+		for (const StaticLoad &load : static_loads(p_unit)) {
+			add(load, p_at ? *p_at : TokenRange{}, p_at, load.where);
+		}
+	};
+	walk.follow(file, std::nullopt);
 	return edges;
 }
 
+std::string ScriptClasses::inner_class_named(const std::string &p_path, const std::string &p_names) {
+	std::string path = p_path;
+	for (size_t at = 0; at < p_names.size();) {
+		const size_t dot = p_names.find('.', at);
+		const std::string name = p_names.substr(at, dot == std::string::npos ? std::string::npos : dot - at);
+		at = dot == std::string::npos ? p_names.size() : dot + 1;
+		std::string found;
+		std::set<std::string> seen;
+		for (std::string scope = path; found.empty() && is_script_path(scope) && seen.insert(scope).second;) {
+			const ClassDecl *decl = header(scope);
+			if (!decl) {
+				break;
+			}
+			if (decl->find_class(name)) {
+				found = scope + "::" + name;
+			} else {
+				scope = base_path(*decl, scope);
+			}
+		}
+		if (found.empty()) {
+			return std::string();
+		}
+		path = found;
+	}
+	return path;
+}
+
+const std::vector<StaticLoad> &ScriptClasses::static_loads(const std::string &p_unit) {
+	return answer<std::vector<StaticLoad>>("static loads of " + p_unit, [p_unit](ScriptClasses &r_classes) {
+		std::vector<StaticLoad> loads;
+		StaticWalk walk(r_classes, std::string(), nullptr);
+		walk.found = [&](const StaticLoad &p_load, const TokenRange &, const std::optional<TokenRange> &) {
+			if (std::none_of(loads.begin(), loads.end(), [&](const StaticLoad &p_other) { return p_other.file == p_load.file && p_other.container == p_load.container; })) {
+				loads.push_back(p_load);
+			}
+		};
+		walk.follow(p_unit, std::nullopt);
+		return loads;
+	});
+}
+
 std::vector<std::string> ScriptClasses::loaded_files(const std::string &p_file) {
-	return recorded.ask<std::vector<std::string>>("files loaded with " + p_file, [p_file](const ProjectApi &p_project) {
+	return answer<std::vector<std::string>>("files loaded with " + p_file, [p_file](ScriptClasses &r_classes) {
+		const ProjectApi &project = *r_classes.sources;
 		std::vector<std::string> files;
 		if (is_script_path(p_file)) {
 			std::vector<Diagnostic> ignored;
-			for (const LoadEdge &edge : load_edges(parse(p_project.script_source(p_file).value_or(std::string()), ignored), p_file, p_project)) {
+			for (const LoadEdge &edge : r_classes.load_edges(parse(project.script_source(p_file).value_or(std::string()), ignored), p_file)) {
 				files.push_back(edge.file);
 			}
 			return files;
 		}
-		for (const auto &[preload, path] : p_project.literal_loads(p_file)) {
+		for (const auto &[preload, path] : project.literal_loads(p_file)) {
 			if (preload) {
-				files.push_back(file_at(path, p_file, p_project));
+				files.push_back(file_at(path, p_file, project));
 			}
 		}
 		std::vector<Diagnostic> ignored;
-		const std::shared_ptr<const SourceFile> source = tokenize(p_project.script_source(p_file).value_or(std::string()), ignored);
+		const std::shared_ptr<const SourceFile> source = tokenize(project.script_source(p_file).value_or(std::string()), ignored);
 		const std::vector<Token> &tokens = source->tokens;
-		const std::map<std::string, std::string> globals = p_project.global_class_paths();
+		// Asked once for every file.
+		const std::map<std::string, std::string> globals = r_classes.get_project()->global_class_paths();
+		const std::vector<std::string> autoloads = r_classes.get_project()->autoload_names();
+		const std::vector<bool> names = looked_up_names(tokens);
 		for (size_t i = 0; i < tokens.size(); i++) {
-			const auto global = tokens[i].kind == TokenKind::Identifier && (i == 0 || tokens[i - 1].kind != TokenKind::Period) ? globals.find(tokens[i].text) : globals.end();
-			if (global != globals.end() && is_script_file(global->second) && !ends_with(global->second, ".gd")) {
-				files.push_back(global->second);
+			if (!names[i]) {
+				continue;
+			}
+			const auto global = globals.find(tokens[i].text);
+			std::string named = global != globals.end() && is_script_file(global->second) ? global->second : std::string();
+			if (named.empty() && std::find(autoloads.begin(), autoloads.end(), tokens[i].text) != autoloads.end()) {
+				const std::string script = r_classes.get_project()->autoload_path(tokens[i].text);
+				named = ends_with(script, ".gd") ? script : std::string();
+			}
+			if (!named.empty() && named != p_file && std::find(files.begin(), files.end(), named) == files.end()) {
+				files.push_back(named);
 			}
 		}
 		return files;
 	});
+}
+
+std::vector<std::string> ScriptClasses::loaded_with(const std::string &p_file) {
+	if (!is_script_file(p_file)) {
+		return project->dependencies(p_file);
+	}
+	std::vector<std::string> files;
+	if (is_script_path(p_file)) {
+		if (const ClassDecl *decl = header(p_file)) {
+			files.push_back(script_file(base_path(*decl, p_file)));
+		}
+	} else if (const std::optional<ForeignClass> foreign = project->foreign_class(p_file, false)) {
+		files.push_back(foreign->base);
+	}
+	const std::vector<std::string> loaded = loaded_files(p_file);
+	files.insert(files.end(), loaded.begin(), loaded.end());
+	return files;
+}
+
+std::vector<std::string> ScriptClasses::loaded_by_loader(const std::string &p_file) {
+	std::vector<std::string> files;
+	const std::optional<std::string> source = project->script_source(p_file);
+	if (!source) {
+		return files;
+	}
+	std::vector<Diagnostic> ignored;
+	const ClassDecl decl = parse(*source, ignored);
+	const std::string base = script_file(base_path(decl, p_file));
+	if (is_script_file(base)) {
+		files.push_back(base);
+	}
+	for (const LoadEdge &edge : load_edges(decl, p_file)) {
+		if (edge.constant && std::find(files.begin(), files.end(), edge.file) == files.end()) {
+			files.push_back(edge.file);
+		}
+	}
+	return files;
+}
+
+std::map<std::string, std::vector<std::string>> ScriptClasses::engine_loads() {
+	std::map<std::string, std::vector<std::string>> loads;
+	for (const std::string &path : project->script_paths()) {
+		loads[path] = is_script_path(path) ? loaded_by_loader(path) : loaded_with(path);
+	}
+	// Every scene and resource of the engine's formats, whatever scripts it
+	// holds; scene_paths() leaves out those that no check reads.
+	for (const std::string &path : project->resource_files()) {
+		if (ends_with(path, ".tscn") || ends_with(path, ".scn") || ends_with(path, ".tres") || ends_with(path, ".res")) {
+			loads[path] = loaded_with(path);
+		}
+	}
+	std::set<std::string> reaching;
+	for (bool added = true; added;) {
+		added = false;
+		for (const auto &[path, files] : loads) {
+			if (!reaching.count(path) && std::any_of(files.begin(), files.end(), [&](const std::string &p_file) { return is_script_path(p_file) || reaching.count(p_file); })) {
+				reaching.insert(path);
+				added = true;
+			}
+		}
+	}
+	std::map<std::string, std::vector<std::string>> found;
+	for (const std::string &path : reaching) {
+		std::vector<std::string> &files = found[path];
+		for (const std::string &file : loads[path]) {
+			if ((is_script_path(file) || reaching.count(file)) && std::find(files.begin(), files.end(), file) == files.end()) {
+				files.push_back(file);
+			}
+		}
+	}
+	return found;
 }
 
 const std::optional<Scene> &ScriptClasses::scene(const std::string &p_path) {

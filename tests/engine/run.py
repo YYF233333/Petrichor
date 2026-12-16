@@ -24,7 +24,8 @@ Usage:
 Checks the game run, the editor side (placeholders, saving), the language with
 generated cases of typed containers that others write into (containers.py), the
 debugger, hot reload, an exported pack run in a directory without sources with
-each library of export templates, the language server, the language tests
+each library of export templates, the language server, load cycles that close
+through GDScript as a class of this language loads, the language tests
 converted back to GDScript, and the FPS starter kit, Ring's breakout and
 deck_builder_tutorial with their migrated scripts and converted back.
 Naming groups runs only those, after the build; the groups are those of
@@ -100,10 +101,14 @@ GAME_OUTPUT = [
     "check: Hello, from the scene",
     "check: Hello, set from GDScript",
     'check: has_method("greet") = true',
+    "check: a class whose load would load it again loads: true",
     "greeter: _ready, message = set from GDScript",
 ]
 
-GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
+# Spec §7.6: what main.tscn's check reports as cycle_check.pet loads.
+CYCLE_CHECK_ERROR = "Loading res://cycle_check_foo.gd here could load res://cycle_check.pet again before its load ends: res://cycle_check_foo.gd \u2192 res://cycle_check.pet."
+
+GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "cycles", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
 # The forward migration of each game's copy: the scripts it takes, the files
 # it leaves out, and at most the errors it leaves. In Ring the original 55
 # scripts keep the same 85 errors. The 93 @tool scripts in
@@ -947,13 +952,15 @@ def run_groups(work):
     if not editor_library.is_file():
         sys.exit(f"{editor_library} is missing. Build it with: scons")
 
-    # The lsp, pet, fps, ring, deck and reverse groups prepare projects of
-    # their own, so they run beside the groups of the test project.
+    # The lsp, pet, cycles, fps, ring, deck and reverse groups prepare
+    # projects of their own, so they run beside the groups of the test project.
     finishes = []
     if wanted("lsp"):
         finishes.append(beside("lsp", run_lsp_group, godot))
     if wanted("pet"):
         finishes.append(beside("pet", run_pet_group, godot))
+    if wanted("cycles"):
+        finishes.append(beside("cycles", run_cycles_group, godot))
     if wanted("fps"):
         finishes.append(beside("fps", run_migration_group, godot, "fps", prepare_fps, FPS_MIGRATED, True))
     if wanted("ring"):
@@ -970,7 +977,7 @@ def run_groups(work):
     elif not only:
         print(f"dotnet: skipped, as {godot} is not a .NET build")
 
-    if not only or only - {"lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"}:
+    if not only or only - {"lsp", "pet", "cycles", "fps", "ring", "deck", "reverse", "dotnet", "differential"}:
         # The game reads the bytecode the editor writes (architecture §2.4).
         # The checked build runs on an imported project, as import_project()
         # explains.
@@ -980,7 +987,7 @@ def run_groups(work):
 
     if wanted("game"):
         code, output = run(godot, "--path", str(PROJECT))
-        expect_run("game run", code, output, GAME_OUTPUT)
+        expect_run("game run", code, output, GAME_OUTPUT, [CYCLE_CHECK_ERROR])
 
     if wanted("editor"):
         # The checks write files, and a check stopped midway leaves them.
@@ -1671,6 +1678,144 @@ def run_pet_group(godot):
         expect("pet: the service reports no errors", not errors, output)
     check_tool_resource_read(godot)
     check_migrate(godot)
+
+
+def run_cycles_group(godot):
+    """Spec §7.6: load cycles that close through GDScript, in the shapes of
+    build/repro-cycle (12-15), where a game loading a.pet first crashed. Those
+    that code of this language closes as its class loads, out of sight of the
+    check, are stopped at run time with a program error, in either order of
+    loading and through a GDScript file between; the same shapes by class
+    names are compile errors. A class's name in a GDScript node path closes
+    no cycle, and what a stopped load leaves unloaded asks for no build."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "cycles"
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor"), PET):
+            shutil.copy(PROJECT / name, addon / name)
+        (addon / PET).chmod(0o755)
+        files = {
+            "project.godot": "config_version=5\n",
+            # load() of a path, which the check does not follow.
+            "a.pet": 'class_name A\nextends RefCounted\n\nstatic var foo := load("res://foo.gd")\n',
+            "foo.gd": "class_name Foo\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: A) -> void:\n\tpass\n",
+            "a2.pet": 'class_name A2\nextends RefCounted\n\nstatic var foo := load("res://foo2.gd")\n',
+            "foo2.gd": "class_name Foo2\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc mid() -> int:\n\treturn Mid.N\n",
+            "mid.gd": "class_name Mid\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A2) -> void:\n\tpass\n",
+            # A class's name in a lambda that the static initialization calls.
+            "a3.pet": "class_name A3\nextends RefCounted\n\nstatic var size_of := func() -> int: return Foo3.SIZE\nstatic var size: int = size_of.call()\n",
+            "foo3.gd": "class_name Foo3\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: A3) -> void:\n\tpass\n",
+            # Through a resource and a scene whose scripts are all GDScript,
+            # and through a scene that instances one, to a GDScript file that
+            # names another.
+            "a4.pet": 'class_name A4\nextends RefCounted\n\nstatic var thing := load("res://thing" + ".tres")\n',
+            "thing.tres": '[gd_resource type="Resource" script_class="Foo4" format=3]\n\n[ext_resource type="Script" path="res://foo4.gd" id="1"]\n\n[resource]\nscript = ExtResource("1")\n',
+            "foo4.gd": "class_name Foo4\nextends Resource\n\n\nfunc take(a: A4) -> void:\n\tpass\n",
+            "a5.pet": 'class_name A5\nextends RefCounted\n\nstatic var enemy := load("res://enemy" + ".tscn")\n',
+            "enemy.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://enemy.gd" id="1"]\n\n[node name="Enemy" type="Node"]\nscript = ExtResource("1")\n',
+            "enemy.gd": "extends Node\n\n\nfunc take(a: A5) -> void:\n\tpass\n",
+            "a6.pet": 'class_name A6\nextends RefCounted\n\nstatic var level := load("res://level" + ".tscn")\n',
+            "level.tscn": '[gd_scene format=3]\n\n[ext_resource type="PackedScene" path="res://part.tscn" id="1"]\n\n[node name="Level" type="Node"]\n\n[node name="Part" parent="." instance=ExtResource("1")]\n',
+            "part.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://part.gd" id="1"]\n\n[node name="Part" type="Node"]\nscript = ExtResource("1")\n',
+            "part.gd": "extends Node\n\n\nfunc mid() -> int:\n\treturn Mid6.N\n",
+            "mid6.gd": "class_name Mid6\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A6) -> void:\n\tpass\n",
+            # Not cycles (the review of 12-16): `$Player2` names a node, and
+            # GDScript looks up no class for it. The three files reach hud2*.gd
+            # by a class's name, a preload and load().
+            "s2a.pet": 'class_name S2A\nextends RefCounted\n\nstatic var size: int = Hud2.SIZE\n\n\nstatic func _static_init() -> void:\n\tprint("s2a: size = ", size)\n',
+            "hud2.gd": "class_name Hud2\nextends Node\n\nconst SIZE := 4\n\n\nfunc hide_player() -> void:\n\t$Player2.visible = false\n",
+            "player2.gd": "class_name Player2\nextends Node2D\n\n\nfunc take(a: S2A) -> void:\n\tpass\n",
+            "s2b.pet": 'class_name S2B\nextends RefCounted\n\nconst HUD = preload("res://hud2b.gd")\n\n\npub static func size() -> int:\n\treturn HUD.SIZE\n',
+            "hud2b.gd": "extends Node\n\nconst SIZE := 4\n\n\nfunc hide_player() -> void:\n\t$Player2b.visible = false\n",
+            "player2b.gd": "class_name Player2b\nextends Node2D\n\n\nfunc take(b: S2B) -> void:\n\tpass\n",
+            "s2c.pet": 'class_name S2C\nextends RefCounted\n\nstatic var hud := load("res://hud2c.gd")\n\n\nstatic func _static_init() -> void:\n\tprint("s2c: static init went on, hud = ", hud.resource_path)\n',
+            "hud2c.gd": "extends Node\n\nconst SIZE := 4\n\n\nfunc hide_player() -> void:\n\t$Player2c.visible = false\n",
+            "player2c.gd": "class_name Player2c\nextends Node2D\n\n\nfunc take(c: S2C) -> void:\n\tpass\n",
+            # Loads of a script of this language whose loader would load one
+            # still loading: through a constant's preload, and as the base.
+            # They are stopped where the code asks, and the script is not
+            # loaded, so it loads once that load has ended.
+            "s7a.pet": 'class_name S7A\nextends RefCounted\n\nstatic var x: int = S7B.y\n\n\nstatic func _static_init() -> void:\n\tprint("s7a: x = ", x)\n',
+            "s7b.pet": 'class_name S7B\nextends RefCounted\n\nconst F = preload("res://foo7.gd")\n\npub static var y: int = F.SIZE\n',
+            "foo7.gd": "class_name Foo7\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: S7A) -> void:\n\tpass\n",
+            "base8.pet": 'class_name Base8\nextends RefCounted\n\nstatic var sub := load("res://sub8.pet")\n',
+            "sub8.pet": "class_name Sub8\nextends Base8\n",
+            # The same loads asked for by GDScript, which this language does
+            # not stop: the script loads without its constant or its base, and
+            # no build is at fault.
+            "s9a.pet": 'class_name S9A\nextends RefCounted\n\nstatic var b := Loader9.load_b()\n',
+            "s9b.pet": 'class_name S9B\nextends RefCounted\n\nconst F = preload("res://foo9.gd")\n\npub static var y: int = F.SIZE\n',
+            "foo9.gd": "class_name Foo9\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: S9A) -> void:\n\tpass\n",
+            "base9.pet": 'class_name Base9\nextends RefCounted\n\nstatic var sub := Loader9.load_sub()\n',
+            "sub9.pet": "class_name Sub9\nextends Base9\n",
+            "loader9.gd": 'class_name Loader9\nextends RefCounted\n\n\nstatic func load_b() -> Script:\n\treturn load("res://s9b.pet")\n\n\nstatic func load_sub() -> Script:\n\treturn load("res://sub9.pet")\n',
+            # A container keyed by an enum of another class holds ints and
+            # loads no script, so with the preload back it closes no cycle.
+            "e10.pet": 'class_name E10\nextends RefCounted\n\npub const W: Dictionary[B10.P, float] = {B10.P.X: 1.0}\n\n\nstatic func _static_init() -> void:\n\tprint("e10: W = ", W, ", b10.pet cached: ", ResourceLoader.has_cached("res://b10.pet"))\n',
+            "b10.pet": 'class_name B10\nextends RefCounted\n\npub enum P { X, Y }\n\nconst E = preload("res://e10.pet")\n\n\nstatic func weight() -> float:\n\treturn E.W[P.X]\n',
+        }
+        after = {"s7a.pet": "s7b.pet", "base8.pet": "sub8.pet"}
+        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s9a.pet", "base9.pet", "e10.pet", "b10.pet"):
+            name = first.replace(".", "_")
+            then = f'\tprint("cycles: {after[first]} loads after it: ", (load("res://{after[first]}") as Script).can_instantiate())\n' if first in after else ""
+            files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n{then}\tget_tree().quit()\n'
+            files[f"{name}.tscn"] = f'[gd_scene format=3]\n\n[ext_resource type="Script" path="res://{name}.gd" id="1"]\n\n[node name="First" type="Node"]\nscript = ExtResource("1")\n'
+        for path, text in files.items():
+            (project / path).write_text(text, encoding="utf-8")
+        pet = partial(run_pet, project)
+        code, out, err = pet("build", "--godot", godot)
+        expect("cycles: what closes a cycle only as the code runs builds", code == 0, out + err)
+
+        arrow = "→"
+        cases = [
+            ("a.pet", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("foo.gd", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("a2.pet", f"Loading res://foo2.gd here could load res://a2.pet again before its load ends: res://foo2.gd {arrow} res://mid.gd {arrow} res://a2.pet."),
+            ("a3.pet", f"Loading res://foo3.gd here could load res://a3.pet again before its load ends: res://foo3.gd {arrow} res://a3.pet."),
+            ("a4.pet", f"Loading res://thing.tres here could load res://a4.pet again before its load ends: res://thing.tres {arrow} res://foo4.gd {arrow} res://a4.pet."),
+            ("a5.pet", f"Loading res://enemy.tscn here could load res://a5.pet again before its load ends: res://enemy.tscn {arrow} res://enemy.gd {arrow} res://a5.pet."),
+            ("a6.pet", f"Loading res://level.tscn here could load res://a6.pet again before its load ends: res://level.tscn {arrow} res://part.tscn {arrow} res://part.gd {arrow} res://mid6.gd {arrow} res://a6.pet."),
+        ]
+        for first, error in cases:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: loading {first} first ends in a program error, not a crash", code, output, [f"cycles: {first} loaded: true"], [error])
+        no_cycles = [
+            ("s2a.pet", ["s2a: size = 4"]),
+            ("s2b.pet", []),
+            ("s2c.pet", ["s2c: static init went on, hud = res://hud2c.gd"]),
+        ]
+        for first in ("e10.pet", "b10.pet"):
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: a container keyed by another class's enum loads no script: {first}", code, output, ["e10: W = { 0: 1.0 }, b10.pet cached: false", f"cycles: {first} loaded: true"])
+        for first, lines in no_cycles:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: a class named in a node path closes no cycle: {first} loads", code, output, lines + [f"cycles: {first} loaded: true"])
+        by_loader = [
+            ("s7a.pet", f"Loading res://s7b.pet here could load res://s7a.pet again before its load ends: res://s7b.pet {arrow} res://foo7.gd {arrow} res://s7a.pet."),
+            ("base8.pet", f"Loading res://sub8.pet here could load res://base8.pet again before its load ends: res://sub8.pet {arrow} res://base8.pet."),
+        ]
+        for first, error in by_loader:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: a load whose loader could load {first} again is stopped where it is asked for, and the file loads later: {first}", code, output, [f"cycles: {first} loaded: true", f"cycles: {after[first]} loads after it: true"], [error])
+        unbuilt = [
+            ("s9a.pet", [f"Loading res://foo9.gd here could load res://s9a.pet again before its load ends: res://foo9.gd {arrow} res://s9a.pet.", "res://s9b.pet A constant could not be computed."]),
+            ("base9.pet", ["res://sub9.pet Base script could not be loaded. res://base9.pet is still loading on this thread, so it cannot be loaded here."]),
+        ]
+        for first, errors in unbuilt:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: what a stopped load leaves unloaded does not ask for a build: {first}", code, output, [f"cycles: {first} loaded: true"], errors)
+
+        # The same cycles by the classes' names, which the check sees.
+        (project / "a.pet").write_text("class_name A\nextends RefCounted\n\nstatic var size: int = Foo.SIZE\n", encoding="utf-8")
+        (project / "a2.pet").write_text("class_name A2\nextends RefCounted\n\nstatic var size: int = Foo2.SIZE\n", encoding="utf-8")
+        code, out, err = pet("check", "--godot", godot)
+        tail = "and its script loads this script again ({}); evaluate it once the class has loaded, or migrate a GDScript file of the cycle too."
+        expected = [
+            "a.pet:4:24: error: Foo is evaluated as the class loads " + tail.format("res://foo.gd -> res://a.pet"),
+            "a2.pet:4:24: error: Foo2 is evaluated as the class loads " + tail.format("res://foo2.gd -> res://mid.gd -> res://a2.pet"),
+        ]
+        expect("cycles: a class of another language named in the static initialization is an edge of a cycle", code == 1 and all(line in out.splitlines() for line in expected), out + err)
 
 
 def check_tool_resource_read(godot):
@@ -2905,7 +3050,7 @@ def run_export_groups(godot):
         # exported games load.
         # Spec §8.3: a failed assert ends the function in a debug build, and is
         # removed in a release build.
-        for target, after_assert, errors in (("template_debug", 0, ["Assertion failed."]), ("template_release", 1, [])):
+        for target, after_assert, errors in (("template_debug", 0, ["Assertion failed.", CYCLE_CHECK_ERROR]), ("template_release", 1, [CYCLE_CHECK_ERROR])):
             library = host_library(target)
             runner = tmp / f"runner_{target}"
             (runner / ".godot").mkdir(parents=True)

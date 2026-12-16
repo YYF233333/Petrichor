@@ -559,10 +559,10 @@ void Checker::check_load_cycles() {
 	if (!options.project || loading()) {
 		return;
 	}
-	for (const LoadEdge &edge : load_edges(cls, options.path, *options.project)) {
-		std::set<std::string> seen;
+	std::set<std::string> no_way_back; // The files from which no load leads back to this script.
+	for (const LoadEdge &edge : classes.load_edges(cls, options.path)) {
 		std::vector<std::string> chain;
-		if (!loads_this_script(edge.file, seen, chain)) {
+		if (edge.file.empty() || !loads_this_script(edge.file, no_way_back, chain)) {
 			continue;
 		}
 		std::string cycle;
@@ -571,7 +571,11 @@ void Checker::check_load_cycles() {
 		}
 		cycle += script_file(options.path);
 		if (edge.container) {
-			error(edge.at, "A container of this class is built as the class loads, which loads this script again (" + cycle + "); build it where it is used.");
+			const std::string where = edge.through.empty() ? "A container of this class is built as the class loads" : "This builds a container of " + edge.evaluated + " as the class loads, at " + edge.through + ",";
+			error(edge.at, where + ", which loads this script again (" + cycle + "); build it where it is used.");
+		} else if (!edge.evaluated.empty()) {
+			const std::string where = edge.through.empty() ? edge.evaluated + " is evaluated as the class loads" : "This evaluates " + edge.evaluated + " as the class loads, at " + edge.through + ",";
+			error(edge.at, where + " and its script loads this script again (" + cycle + "); evaluate it once the class has loaded, or migrate a GDScript file of the cycle too.");
 		} else {
 			error(edge.at, "This preload loads this script again (" + cycle + "); load one of them with load() where it is used.");
 			// In code that runs after the class loads, load() of the path gives
@@ -584,46 +588,33 @@ void Checker::check_load_cycles() {
 	}
 }
 
-bool Checker::loads_this_script(const std::string &p_file, std::set<std::string> &r_seen, std::vector<std::string> &r_chain) {
-	if (p_file == script_file(options.path)) {
-		return true;
-	}
-	if (p_file.empty() || !r_seen.insert(p_file).second) {
-		return false;
-	}
-	r_chain.push_back(p_file);
-	for (const std::string &next : loaded_with(p_file)) {
-		if (loads_this_script(next, r_seen, r_chain)) {
+// The shortest chain of loads from `p_file` back to this script, found
+// breadth first, without its first file; false when there is none, and then
+// none of the files reached leads back either.
+bool Checker::loads_this_script(const std::string &p_file, std::set<std::string> &r_no_way_back, std::vector<std::string> &r_chain) {
+	const std::string self = script_file(options.path);
+	std::map<std::string, std::string> from{ { p_file, std::string() } }; // Each file reached, by the one that loads it.
+	for (std::deque<std::string> next{ p_file }; !next.empty(); next.pop_front()) {
+		const std::string &file = next.front();
+		if (file == self) {
+			for (std::string at = from[file]; !at.empty(); at = from[at]) {
+				r_chain.insert(r_chain.begin(), at);
+			}
 			return true;
 		}
-	}
-	r_chain.pop_back();
-	return false;
-}
-
-// What loading a file loads with it: a scene's or a resource's
-// ext_resources; a script's base and the files it preloads, which GDScript
-// loads as it compiles the script and this language as the class loads.
-const std::vector<std::string> &Checker::loaded_with(const std::string &p_file) {
-	const auto known = loaded_files.find(p_file);
-	if (known != loaded_files.end()) {
-		return known->second;
-	}
-	std::vector<std::string> files;
-	if (!is_script_file(p_file)) {
-		files = options.project->dependencies(p_file);
-	} else {
-		if (has_extension(p_file, { ".pet" })) {
-			if (const ClassDecl *header = classes.header(p_file)) {
-				files.push_back(script_file(classes.base_path(*header, p_file)));
-			}
-		} else if (const std::optional<ForeignClass> foreign = options.project->foreign_class(p_file, false)) {
-			files.push_back(foreign->base);
+		if (r_no_way_back.count(file)) {
+			continue;
 		}
-		const std::vector<std::string> loaded = classes.loaded_files(p_file);
-		files.insert(files.end(), loaded.begin(), loaded.end());
+		for (const std::string &loaded : classes.loaded_with(file)) {
+			if (!loaded.empty() && from.emplace(loaded, file).second) {
+				next.push_back(loaded);
+			}
+		}
 	}
-	return loaded_files.emplace(p_file, std::move(files)).first->second;
+	for (const auto &[file, _] : from) {
+		r_no_way_back.insert(file);
+	}
+	return false;
 }
 
 // The file at a preload's path: the file a uid names; empty when there is none.

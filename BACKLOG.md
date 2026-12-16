@@ -16,16 +16,6 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
 
 0.5, released once it passes the gate of architecture §5, step 12, in order:
 
-- A load cycle through a class of another language named globally crashes the game, and the check passes it (owner, 12-15: in 0.5). Spec §11.1 counts no edge for such a name, as its script loads where the name is evaluated, but a static variable's initializer and `_static_init()` are evaluated as the class loads.
-  - `a.pet` (`class_name A`) has `static var size: int = Foo.SIZE`; `foo.gd` (`class_name Foo`) has `const SIZE := 4` and `func take(a: A) -> void`. Run as a game on official 4.7.2 (12-15), loading a.pet first exits with 0xC0000005: its static initialization loads foo.gd, whose analyzer loads a.pet again, gets null for the load in progress and calls a method on it (`modules/gdscript/gdscript_analyzer.cpp:123, 803`, `ed1daf0`). Loading foo.gd first gives a program error at a.pet:4 that names a `preload("res://foo.gd")` the code does not have. `pet check` reports nothing. The editor initializes static variables at first use, so it does not meet the cycle.
-  - The cycle also closes through a GDScript file that names the next by its class_name: with `foo.gd` returning `Mid.N` in a function and `mid.gd` (`class_name Mid`) having `func take(a: A) -> void`, loading a.pet first ends the run the same way (12-15).
-  - Candidates, which the owner chooses between:
-    - count the global names that such code evaluates as edges, as spec §7.6 counts the typed containers that the class builds as it loads (`load_edges()` already tells that code apart, `src/compiler/script_classes.cpp`), and the global names between GDScript files on the way. It refuses code that GDScript runs;
-    - initialize static variables at first use also in a game, as the editor does (spec §4.8). It changes when the static initializers of legal code run. Leaving the class out of the loader before they run is not possible on 4.5 to 4.8: a load of a path from the thread that is loading it gets the task in progress and `ERR_BUSY`, and the cache is looked up only for a new task (`core/io/resource_loader.cpp:769-777, 800-811, 1046-1057`, `6b1d992`).
-  - Corpus v3 by text matching (12-15): 15 pairs of files close such a cycle directly with the GDScript file free to stay when the other migrates. By their lines, 10 have the crash's shape, a static initializer that uses a GDScript class whose code names the class back, in 6 repositories, three of them games (BDCC2's `Game/GM.gd`, youtd2's `src/towers/tower.gd`, sourceofmana's `sources/launcher/LauncherCommons.gd`); none was run. 5 are not cycles: read in their source, the name is in an instance method or in a lambda that the initializer only stores. 11 pairs close through one GDScript file and 13 through longer paths, not read. The crash needs the GDScript file to stay, as in a partial migration.
-  - For the second candidate nothing has run: there is no prototype, and the corpus's static initializers with side effects are not counted. `docs/design-notes.md` (the paragraph that begins "另外两种做法都没有采用") rejected loading every `preload` at first use because the preloaded scripts' static initialization would move to first use; the second candidate moves it so in a game.
-  - A cycle of static initialization whose two classes load on two loader threads deadlocks (`initialize_class` in `src/runtime/vm.cpp`), where spec §4.8 makes the cycle a program error. Whether GDScript deadlocks too is unchecked. It goes with the design chosen above.
-
 ## Later releases
 
 By release, as architecture §5 (step 12) themes them; each takes what the one before leaves.
@@ -124,6 +114,7 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Editor
 
+- `pet migrate --dry-run fluid_text_adventure/actions.gd` on corpus v3's godot-fluid-hierarchical-task-network grows its headless editor by about 1 GB a minute without end, with the editor library of `3a36c8e3` and with that of the branch for load cycles alike (official 4.8, 12-16). Stopped at 4-5 GB; the cause is not looked into. The file's static variables hold lambdas typed `Callable`.
 - Renaming through binary `.scn` and `.res` files, by an engine resave of `PackedScene._bundled` (design-notes). Until then such a reference refuses the rename. Done when someone asks for it.
 - A rename with a scene part writes the scene files and reloads the open ones that show their nodes, which clears their undo histories. An open scene with unsaved changes is saved first (architecture §2.3).
   - An open scene could take the change through its own history, as the editor rewrites NodePaths. Its nodes would first need the scripts' new exported properties.

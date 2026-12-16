@@ -362,6 +362,27 @@ TEST_CASE("a script is checked again when a file it preloads adds a preload of i
 	CHECK(contains(messages(*compile_all(checked, { "res://a.pet" })[0]), "This preload loads this script again (res://b.pet -> res://a.pet)"));
 }
 
+// Spec §7.6: what a static initialization reaches through another file's
+// function body or a GDScript file's code is read again in a later pass.
+TEST_CASE("a script is checked again when the code its static initialization calls, or a GDScript file it names, closes a load cycle") {
+	FakeProject project;
+	project.global_classes["A"] = "res://a.pet";
+	project.global_classes["Foo"] = "res://foo.gd";
+	project.sources["res://foo.gd"] = "class_name Foo\nextends RefCounted\n\nconst SIZE := 4\n";
+	compiler::ForeignClass foo;
+	foo.native = "RefCounted";
+	foo.constants = { { "SIZE", compiler::Type::of(compiler::TypeKind::Int), false, "res://foo.gd" } };
+	project.foreign["res://foo.gd"] = foo;
+	project.add_script("res://a.pet", "class_name A\nextends RefCounted\n\nstatic var size: int = Util.size()\n", "A");
+	project.add_script("res://util.pet", "class_name Util\nextends RefCounted\n\n\npub static func size() -> int:\n\treturn 4\n", "Util");
+	Checked checked(project);
+	REQUIRE(compile_all(checked, { "res://a.pet" })[0]->ok());
+	project.sources["res://util.pet"] = "class_name Util\nextends RefCounted\n\n\npub static func size() -> int:\n\treturn Foo.SIZE\n";
+	REQUIRE(compile_all(checked, { "res://a.pet" })[0]->ok());
+	project.sources["res://foo.gd"] += "\n\nfunc take(a: A) -> void:\n\tpass\n";
+	CHECK(contains(messages(*compile_all(checked, { "res://a.pet" })[0]), "This evaluates Foo as the class loads, at res://util.pet:6, and its script loads this script again (res://foo.gd -> res://a.pet)"));
+}
+
 // The workspace lays the editor's buffers over the files. Versions go into
 // the stamps of results used later, so one given twice would let a result of
 // another text through.

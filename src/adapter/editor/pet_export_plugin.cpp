@@ -4,6 +4,7 @@
 #include "adapter/editor/script_compiler.h"
 #include "adapter/pet_compiled.h"
 #include "compiler/analysis.h"
+#include "runtime/load_cycles.h"
 #include "runtime/text.h"
 
 #include <godot_cpp/classes/config_file.hpp>
@@ -62,6 +63,8 @@ String PetExportPlugin::_get_name() const {
 }
 
 void PetExportPlugin::_export_begin(const PackedStringArray &p_features, bool p_is_debug, const String &p_path, uint32_t p_flags) {
+	// The game reads it for the loads that its code starts (spec §7.6).
+	add_file(ENGINE_LOADS_PATH, engine_loads(), false);
 	const Ref<EditorExportPlatform> platform = get_export_platform();
 	const auto fail = [&](const String &p_what, const String &p_remedy) {
 		platform->add_message(EditorExportPlatform::EXPORT_MESSAGE_ERROR, "Petrichor", vformat("%s The exported game cannot load Petrichor, so its .pet scripts will not run. %s", p_what, p_remedy));

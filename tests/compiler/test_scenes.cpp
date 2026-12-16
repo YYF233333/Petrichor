@@ -1,4 +1,5 @@
 #include "bytecode/opcodes.h"
+#include "compiler/script_classes.h"
 #include "doctest.h"
 #include "helpers.h"
 
@@ -529,6 +530,181 @@ TEST_CASE("a preload constant used only as a type is no edge of a load cycle; a 
 	hud.native = "Node";
 	project.foreign["res://hud.gd"] = hud;
 	CHECK(contains(messages(compile_in("extends RefCounted\n\nconst Hud = preload(\"res://hud.gd\")\n\n\nfunc _init() -> void:\n\tprint(Hud)\n", project)), "(res://hud.gd -> res://board.pet -> res://test.pet)"));
+}
+
+// Spec §7.6: a container whose key or element is an enum of another file's
+// class holds ints, and building it loads no script: in the engine,
+// `const W: Dictionary[B.P, float] = {B.P.X: 1.0}` left b.pet unloaded
+// (12-17, build/check-crash-evidence/out/enumkey-*). Such a type is no edge of
+// a load cycle, in a constant or in the static initialization; an inner class
+// of that file is one.
+TEST_CASE("a container of an enum of another file's class is no edge of a load cycle; one of its inner class is") {
+	FakeProject project;
+	project.add_script("res://b.pet", "class_name B\nextends RefCounted\n\npub enum P { X, Y }\n\npub class Inner:\n\tpass\n\nconst SS = preload(\"res://test.pet\")\n\n\nstatic func weight() -> int:\n\treturn SS.W.size()\n", "B");
+	const std::string cycle = "(res://b.pet -> res://test.pet)";
+	for (const std::string code : { "pub const W: Dictionary[B.P, float] = {B.P.X: 1.0}\n", "pub const W: Array[B.P] = []\n", "pub const W: Dictionary[int, B.P] = {}\n", "pub const W := 1\nstatic var all: Array[B.P] = []\n" }) {
+		const std::string found = messages(compile_in("class_name T\nextends RefCounted\n\n" + code, project));
+		CHECK_MESSAGE(found.empty(), code, found);
+	}
+	CHECK(contains(messages(compile_in("class_name T\nextends RefCounted\n\npub const W: Array[B.Inner] = []\n", project)), cycle));
+	CHECK(contains(messages(compile_in("class_name T\nextends RefCounted\n\npub const W := 1\nstatic var all: Array[B.Inner] = []\n", project)), cycle));
+
+	// Nor is it in what the build lists for the run-time check.
+	project.sources["res://test.pet"] = "class_name T\nextends RefCounted\n\npub const W: Dictionary[B.P, float] = {B.P.X: 1.0}\n";
+	project.global_classes["T"] = "res://test.pet";
+	compiler::ScriptClasses classes(fake_engine(), &project);
+	CHECK(classes.loaded_by_loader("res://test.pet").empty());
+	project.sources["res://test.pet"] = "class_name T\nextends RefCounted\n\npub const W: Array[B.Inner] = []\n";
+	compiler::ScriptClasses again(fake_engine(), &project);
+	CHECK(again.loaded_by_loader("res://test.pet") == std::vector<std::string>{ "res://b.pet" });
+}
+
+namespace {
+
+// The shape of build/repro-cycle/static (12-15): res://foo.gd, of the GDScript
+// class Foo, names the class A of res://test.pet, which GDScript's analyzer
+// loads as it compiles foo.gd (spec §7.6).
+FakeProject foo_names_back(const std::string &p_foo_code = "func take(a: A) -> void:\n\tpass\n") {
+	FakeProject project;
+	project.global_classes["A"] = "res://test.pet";
+	project.global_classes["Foo"] = "res://foo.gd";
+	project.sources["res://foo.gd"] = "class_name Foo\nextends RefCounted\n\nconst SIZE := 4\n\n\nstatic func make() -> int:\n\treturn SIZE\n\n\n" + p_foo_code;
+	compiler::ForeignClass foo;
+	foo.native = "RefCounted";
+	compiler::EngineMethod make;
+	make.name = "make";
+	make.owner = "res://foo.gd";
+	make.is_static = true;
+	make.return_type = compiler::Type::of(compiler::TypeKind::Int);
+	foo.methods = { make };
+	foo.constants = { { "SIZE", compiler::Type::of(compiler::TypeKind::Int), false, "res://foo.gd" } };
+	project.foreign["res://foo.gd"] = foo;
+	return project;
+}
+
+std::string a_errors(const std::string &p_code, const FakeProject &p_project) {
+	return messages(compile_in("class_name A\nextends RefCounted\n\n" + p_code, p_project));
+}
+
+const char *const FOO_CYCLE = "and its script loads this script again (res://foo.gd -> res://test.pet); evaluate it once the class has loaded, or migrate a GDScript file of the cycle too.";
+
+} // namespace
+
+// Spec §7.6, §11.1. Run as a game, loading a.pet first ended the process at
+// 0xC0000005, as GDScript's analyzer called a method on the null that the
+// engine gave it for a.pet (build/repro-cycle/out-static-first-a-official.txt).
+TEST_CASE("a class of another language that the static initialization evaluates is an edge of a load cycle") {
+	const FakeProject project = foo_names_back();
+	CHECK(contains(a_errors("static var size: int = Foo.SIZE\n", project), std::string("4:24: Foo is evaluated as the class loads ") + FOO_CYCLE));
+	CHECK(contains(a_errors("static var made: int = 0\n\n\nstatic func _static_init() -> void:\n\tmade = Foo.make()\n", project), std::string("8:9: Foo is evaluated as the class loads ") + FOO_CYCLE));
+	CHECK(contains(a_errors("class Inner:\n\tstatic var made: Foo? = Foo.new()\n", project), std::string("5:26: Foo is evaluated as the class loads ") + FOO_CYCLE));
+	// Names that are not evaluated as the class loads.
+	CHECK(a_errors("func size() -> int:\n\treturn Foo.SIZE\n", project).empty());
+	CHECK(a_errors("static var size := func() -> int: return Foo.SIZE\n", project).empty());
+	CHECK(a_errors("static var none: Foo? = None\nstatic var seen: bool = RefCounted.new() is Foo\n", project).empty());
+	// No cycle when the GDScript class does not name this one.
+	CHECK(a_errors("static var size: int = Foo.SIZE\n", foo_names_back("func take() -> void:\n\tpass\n")).empty());
+}
+
+// Spec §7.6. Five of the cycles that corpus v3 has are reached only through a
+// static function's call (2026-12-15).
+TEST_CASE("the static initialization's edges include those of the calls known statically and of the classes of this language that it loads") {
+	FakeProject project = foo_names_back();
+	CHECK(contains(a_errors("static var size: int = _size()\n\n\nstatic func _size() -> int:\n\treturn Foo.SIZE\n", project), std::string("4:24: This evaluates Foo as the class loads, at res://test.pet:8, ") + FOO_CYCLE));
+	project.add_script("res://util.pet", "class_name Util\nextends RefCounted\n\n\npub static func size() -> int:\n\treturn Foo.SIZE\n\n\nfunc later() -> int:\n\treturn Foo.SIZE\n", "Util");
+	project.add_script("res://maker.pet", "class_name Maker\nextends RefCounted\n\nvar size: int = Foo.SIZE\n", "Maker");
+	project.add_script("res://holder.pet", "class_name Holder\nextends RefCounted\n\npub static var SIZE: int = Foo.SIZE\n", "Holder");
+	CHECK(contains(a_errors("static var size: int = Util.size()\n", project), std::string("4:24: This evaluates Foo as the class loads, at res://util.pet:6, ") + FOO_CYCLE));
+	CHECK(contains(a_errors("static var made: Maker = Maker.new()\n", project), std::string("4:26: This evaluates Foo as the class loads, at res://maker.pet:4, ") + FOO_CYCLE));
+	CHECK(contains(a_errors("static var size: int = Holder.SIZE\n", project), std::string("4:24: This evaluates Foo as the class loads, at res://holder.pet:4, ") + FOO_CYCLE));
+	// An instance method runs after the class has loaded, and a local of the
+	// name is no class.
+	CHECK(a_errors("static var util: Util = Util.new()\n", project).empty());
+	CHECK(a_errors("static var size: int = _size()\n\n\nstatic func _size() -> int:\n\tvar Foo := 3\n\treturn Foo\n", project).empty());
+}
+
+// Spec §7.6. GDScript compiles each GDScript script that a script it
+// compiles depends on, by a global class name or an autoload's name
+// (modules/gdscript/gdscript_cache.cpp:419-438; 6b1d992), as
+// build/repro-cycle/static's mid.gd showed (12-15).
+TEST_CASE("GDScript closes a load cycle through the GDScript classes and autoloads that it names") {
+	FakeProject project = foo_names_back("func mid() -> int:\n\treturn Mid.N\n");
+	project.global_classes["Mid"] = "res://mid.gd";
+	project.sources["res://mid.gd"] = "class_name Mid\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A) -> void:\n\tpass\n";
+	CHECK(contains(a_errors("static var size: int = Foo.SIZE\n", project), "(res://foo.gd -> res://mid.gd -> res://test.pet)"));
+	FakeProject autoload = foo_names_back("func ping() -> void:\n\tGlobal.ping()\n");
+	autoload.autoloads["Global"] = "res://global.gd";
+	autoload.sources["res://global.gd"] = "extends Node\n\n\nfunc take(a: A) -> void:\n\tpass\n";
+	CHECK(contains(a_errors("static var size: int = Foo.SIZE\n", autoload), "(res://foo.gd -> res://global.gd -> res://test.pet)"));
+}
+
+// Spec §7.6. In a node path a class's name is a node's, which GDScript does not
+// look up, as hud2.gd's `$Player2` in the review of 12-16 showed; nor does it
+// look up a name that it declares or a key of a dictionary written with "=".
+TEST_CASE("GDScript names a class where it looks the name up, not in a node path, a declaration or a key written with \"=\"") {
+	const char *const not_looked_up[] = {
+		"func hide() -> void:\n\t$A.visible = false\n",
+		"func hide() -> void:\n\t%A.visible = false\n",
+		"func hide() -> void:\n\tprint($Hud/A, $%A/A, $\"A\")\n",
+		"func hide(n: int) -> void:\n\tprint(n, %A)\n",
+		"var keys := { A = 1, B = 2 }\n",
+		"var A := 1\nconst B := 2\nsignal hit(A)\nenum { A2, A3 = 1 }\nenum Kind { B2, A }\n",
+		"func A2(A) -> void:\n\tfor A3 in []:\n\t\tpass\n\tvar f := func(A): pass\n",
+		"@warning_ignore(\"unused_variable\")\nfunc f() -> void:\n\tself.A = 1\n",
+	};
+	for (const std::string code : not_looked_up) {
+		CAPTURE(code);
+		CHECK(a_errors("static var size: int = Foo.SIZE\n", foo_names_back(code)).empty());
+	}
+	const char *const looked_up[] = {
+		"func size() -> int:\n\treturn 7 % A.N\n",
+		"var keys := { A: 1 }\n",
+		"var keys := { B = A }\n",
+		"func f(a := A) -> void:\n\tpass\n",
+		"enum { B = A.N }\n",
+	};
+	for (const std::string code : looked_up) {
+		CAPTURE(code);
+		CHECK(contains(a_errors("static var size: int = Foo.SIZE\n", foo_names_back(code)), std::string("4:24: Foo is evaluated as the class loads ") + FOO_CYCLE));
+	}
+}
+
+// Spec §7.6: the run-time check knows what the engine loads with each file.
+TEST_CASE("the engine's loads that reach a script of this language are listed for the run") {
+	FakeProject project = foo_names_back("func mid() -> int:\n\treturn Mid.N\n");
+	project.global_classes["Mid"] = "res://mid.gd";
+	project.sources["res://mid.gd"] = "class_name Mid\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A) -> void:\n\tpass\n";
+	project.sources["res://alone.gd"] = "extends Node\n";
+	project.sources["res://test.pet"] = "class_name A\nextends RefCounted\n";
+	// Of this language, what the loader loads before the class's code runs:
+	// the base, and the preloads that constants hold. A static variable's
+	// preload is code, which checks itself where it runs.
+	project.global_classes["Sub"] = "res://sub.pet";
+	project.sources["res://sub.pet"] = "class_name Sub\nextends A\n";
+	project.sources["res://held.pet"] = "extends RefCounted\n\nconst F = preload(\"res://foo.gd\")\n\n\nstatic func size() -> int:\n\treturn F.SIZE\n";
+	project.sources["res://later.pet"] = "extends RefCounted\n\nstatic var f := preload(\"res://foo.gd\")\n";
+	compiler::Scene level;
+	level.path = "res://level.tscn";
+	level.nodes = { { ".", "Node", "res://foo.gd" } };
+	compiler::Scene plain;
+	plain.path = "res://plain.tscn";
+	plain.nodes = { { ".", "Node", "res://alone.gd" } };
+	project.scenes = { level, plain };
+	project.loads["res://level.tscn"] = { "res://foo.gd" };
+	project.loads["res://plain.tscn"] = { "res://alone.gd" };
+	// A resource whose scripts are all GDScript, which no check reads.
+	project.loads["res://thing.tres"] = { "res://foo.gd" };
+	project.files = { "res://level.tscn", "res://plain.tscn", "res://thing.tres", "res://icon.png" };
+	compiler::ScriptClasses classes(fake_engine(), &project);
+	const std::map<std::string, std::vector<std::string>> expected = {
+		{ "res://foo.gd", { "res://mid.gd" } },
+		{ "res://held.pet", { "res://foo.gd" } },
+		{ "res://level.tscn", { "res://foo.gd" } },
+		{ "res://mid.gd", { "res://test.pet" } },
+		{ "res://sub.pet", { "res://test.pet" } },
+		{ "res://thing.tres", { "res://foo.gd" } },
+	};
+	CHECK(classes.engine_loads() == expected);
 }
 
 TEST_CASE("a path that a scene using the script lacks is an error marked with that scene (spec §7.1, §7.2)") {

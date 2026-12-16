@@ -1,5 +1,6 @@
 #include "runtime/values.h"
 
+#include "runtime/load_cycles.h"
 #include "runtime/method_callable.h"
 #include "runtime/task.h"
 #include "runtime/vm.h"
@@ -2173,11 +2174,21 @@ String script_path(const Ref<Script> &p_script) {
 }
 
 Variant load_resource(const String &p_path, bool p_load) {
+	set_refused_load(String());
 	if (p_path.is_empty()) {
 		return Variant();
 	}
 	const int64_t inner = p_path.find("::");
-	Variant script = ResourceLoader::get_singleton()->call(p_load ? "load" : "get_cached_ref", inner < 0 ? p_path : p_path.substr(0, inner));
+	const String file = inner < 0 ? p_path : p_path.substr(0, inner);
+	// A load that would close a cycle is not started (spec §7.6).
+	if (p_load) {
+		const String cycle = load_cycle(file);
+		if (!cycle.is_empty()) {
+			set_refused_load(cycle);
+			return Variant();
+		}
+	}
+	Variant script = ResourceLoader::get_singleton()->call(p_load ? "load" : "get_cached_ref", file);
 	if (inner < 0) {
 		return script;
 	}
@@ -2189,7 +2200,11 @@ Variant load_resource(const String &p_path, bool p_load) {
 
 Variant class_script(const String &p_path, bool p_load) {
 	const ClassHandle loading = loading_image(p_path);
-	return loading ? held_script(*loading) : load_resource(p_path, p_load);
+	if (loading) {
+		set_refused_load(String());
+		return held_script(*loading);
+	}
+	return load_resource(p_path, p_load);
 }
 
 Variant object_variant(GDExtensionObjectPtr p_object) {
@@ -2207,7 +2222,7 @@ static bool element_script(const String &p_path, Variant &r_script, String &r_er
 	if (r_script.get_type() == Variant::OBJECT && r_script.booleanize()) {
 		return true;
 	}
-	r_error = vformat("Cannot load %s, which types the container.", class_path_label(p_path));
+	r_error = refused_load().is_empty() ? vformat("Cannot load %s, which types the container.", class_path_label(p_path)) : refused_load();
 	return false;
 }
 
