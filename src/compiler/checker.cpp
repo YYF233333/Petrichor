@@ -950,12 +950,30 @@ Type Checker::value_around(Expr &r_expr, Checker &r_around) {
 
 // Without its members while only the declarations are checked, when the
 // script being loaded may load no other.
+//
+// A GDScript script that failed to compile is left half prepared once a
+// script that extends it compiles, which fills its engine class, variables,
+// constants and signals anew and none of its functions
+// (modules/gdscript/gdscript_compiler.cpp:2719-2762, 2783, 2803-2826,
+// 2843-3011; 6b1d992), while a script that compiled lists each function
+// declared at its top level (2539-2541, 3017-3025). So a script whose source
+// declares a function while the engine lists none of its own cannot be read,
+// nor can one that extends it.
 const ForeignClass *Checker::foreign_class(const std::string &p_path) const {
-	auto found = foreign_classes.find(p_path);
-	if (found == foreign_classes.end()) {
-		found = foreign_classes.emplace(p_path, options.project ? options.project->foreign_class(p_path, !loading()) : std::nullopt).first;
+	const auto found = foreign_classes.find(p_path);
+	if (found != foreign_classes.end()) {
+		return found->second ? &*found->second : nullptr;
 	}
-	return found->second ? &*found->second : nullptr;
+	std::optional<ForeignClass> &kept = foreign_classes[p_path]; // Unreadable while its bases are read.
+	std::optional<ForeignClass> foreign = options.project ? options.project->foreign_class(p_path, !loading()) : std::nullopt;
+	if (foreign && foreign->members_known && has_extension(p_path, { ".gd" })) {
+		const bool own = std::any_of(foreign->methods.begin(), foreign->methods.end(), [&](const EngineMethod &p_method) { return p_method.owner == p_path; });
+		if ((!own && options.project->declares_functions(p_path)) || (has_extension(foreign->base, { ".gd" }) && !foreign_class(foreign->base))) {
+			foreign.reset();
+		}
+	}
+	kept = std::move(foreign);
+	return kept ? &*kept : nullptr;
 }
 
 // The class an autoload's name stands for, as a value and in a type (spec

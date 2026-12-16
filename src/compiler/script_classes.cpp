@@ -167,6 +167,57 @@ std::vector<std::pair<bool, std::string>> ProjectApi::literal_loads(const std::s
 	return found;
 }
 
+// A function at the top level begins a line outside brackets and blocks,
+// after `static` and annotations if any, as GDScript parses a class's members
+// (modules/gdscript/gdscript_parser.cpp:1128-1167; 6b1d992). A `func`
+// elsewhere on a line is a lambda's or an inner class's, or follows a
+// semicolon, which is rare enough to leave uncounted.
+bool ProjectApi::declares_functions(const std::string &p_path) const {
+	std::vector<Diagnostic> ignored;
+	const std::shared_ptr<const SourceFile> source = tokenize(script_source(p_path).value_or(std::string()), ignored);
+	const std::vector<Token> &tokens = source->tokens;
+	int blocks = 0;
+	int brackets = 0;
+	bool begins = true; // Whether a member may begin at the next token.
+	for (size_t i = 0; i < tokens.size(); i++) {
+		const TokenKind kind = tokens[i].kind;
+		if (kind >= TokenKind::Comment) {
+			continue;
+		}
+		if (kind == TokenKind::Newline) {
+			begins = true;
+		} else if (kind == TokenKind::Indent) {
+			blocks++;
+		} else if (kind == TokenKind::Dedent) {
+			blocks--;
+		} else if (kind == TokenKind::Func && begins && blocks == 0 && brackets == 0) {
+			return true;
+		} else if (kind == TokenKind::At && begins && i + 1 < tokens.size() && tokens[i + 1].kind == TokenKind::Identifier) {
+			// An annotation, with its arguments if any.
+			i++;
+			if (i + 1 < tokens.size() && tokens[i + 1].kind == TokenKind::ParenOpen) {
+				int open = 0;
+				do {
+					i++;
+					if (is_opening(tokens[i].kind)) {
+						open++;
+					} else if (is_closing(tokens[i].kind)) {
+						open--;
+					}
+				} while (open > 0 && i + 1 < tokens.size());
+			}
+		} else if (kind != TokenKind::Static) {
+			begins = false;
+			if (is_opening(kind)) {
+				brackets++;
+			} else if (is_closing(kind) && brackets > 0) {
+				brackets--;
+			}
+		}
+	}
+	return false;
+}
+
 uint64_t declaration_hash(const std::optional<std::string> &p_source) {
 	if (!p_source) {
 		return 0;
@@ -311,6 +362,12 @@ std::vector<std::string> ScriptClasses::RecordedProject::script_paths() const {
 
 std::optional<std::string> ScriptClasses::RecordedProject::script_source(const std::string &p_path) const {
 	return classes.sources->script_source(p_path);
+}
+
+bool ScriptClasses::RecordedProject::declares_functions(const std::string &p_path) const {
+	return ask<bool>("functions declared in " + p_path, [p_path](const ProjectApi &p_project) {
+		return p_project.declares_functions(p_path);
+	});
 }
 
 std::optional<ForeignClass> ScriptClasses::RecordedProject::foreign_class(const std::string &p_path, bool p_members) const {

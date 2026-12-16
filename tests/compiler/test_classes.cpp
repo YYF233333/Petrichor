@@ -422,7 +422,7 @@ TEST_CASE("GDScript classes and autoloads as reflection shows them (spec §11.1)
 // GDScript can leave a script whose compile failed half prepared: compiling a
 // script that extends it filled its engine class, variables, constants and
 // signals, and none of its functions (modules/gdscript/gdscript_compiler.cpp:
-// 2723-2758, 2801-2826, 2843-3011; 6b1d992). A compiled script lists each
+// 2719-2762, 2783, 2803-2826, 2843-3011; 6b1d992). A compiled script lists each
 // function declared at its top level (2539-2541, 3017-3025).
 TEST_CASE("a GDScript class whose functions the engine does not list cannot be read") {
 	FakeProject p = project();
