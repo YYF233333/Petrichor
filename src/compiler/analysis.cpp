@@ -124,6 +124,10 @@ std::vector<std::shared_ptr<const CompileResult>> Analysis::check_scenes(const s
 			results[i] = found->second.result;
 			continue;
 		}
+		// What it kept goes before the checks made again.
+		if (found != compiled[on_disk].end()) {
+			compiled[on_disk].erase(found);
+		}
 		checks++;
 		for (const std::string &script : scene_scripts(p_paths[i], made[i].reads)) {
 			looked_at[script].push_back(i);
