@@ -1741,6 +1741,7 @@ def run_pet_group(godot):
         expect("pet: the service reports no errors", not errors, output)
     check_imported_before_addon(godot)
     check_tool_resource_read(godot)
+    check_service_reload(godot)
     check_migrate(godot)
 
 
@@ -1943,6 +1944,92 @@ def check_tool_resource_read(godot):
         )
         code, out, err = run_pet(project, "check", "--godot", godot)
         expect("pet: a tool resource that a check loads as it reads a scene leaves the check whole", (code, out.splitlines()) == (0, ["petrichor check: 2 script(s), 1 scene(s), 0 resource file(s), 0 with errors"]), out + err)
+
+
+def check_service_reload(godot):
+    """A headless editor's service, as pet lsp starts it, compiles again each
+    loaded GDScript file that changed on disk, as a graphical editor's file
+    system scan does and a headless one does not (docs/engine-facts.md): a
+    function added to Tool is read, also through SubTool, which extends it,
+    and one added to the @tool autoload Live, of which the editor holds an
+    instance. A Tool that no longer compiles cannot be read, as in a new
+    process, rather than read as it last compiled, until it compiles again.
+    The service prints the parse error, as the engine prints it. An LSP
+    session, as VS Code's through pet lsp, that has user.pet open is sent its
+    diagnostics again once a function it calls is added to tool.gd on disk."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "reload"
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor"), PET):
+            shutil.copy(PROJECT / name, addon / name)
+        (addon / PET).chmod(0o755)
+        (project / "project.godot").write_text('config_version=5\n\n[autoload]\n\nLiveNode="*res://live.gd"\n', encoding="utf-8")
+        tool = "class_name Tool\nextends RefCounted\n\n\nfunc a() -> int:\n\treturn 1\n"
+        live = '@tool\nclass_name Live\nextends Node\n\n\nfunc _ready() -> void:\n\tprint("live: ready in the editor")\n\n\nfunc a() -> int:\n\treturn 1\n'
+        b = "\n\nfunc b() -> int:\n\treturn 2\n"
+        user = "extends Node\n\n\nfunc f(t: Tool, s: SubTool, l: Live) -> void:\n\tprint(t.{0}(), s.{0}(), l.{0}())\n"
+        (project / "tool.gd").write_text(tool, encoding="utf-8")
+        (project / "sub_tool.gd").write_text("class_name SubTool\nextends Tool\n", encoding="utf-8")
+        (project / "live.gd").write_text(live, encoding="utf-8")
+        (project / "user.pet").write_text(user.format("a"), encoding="utf-8")
+        import_project(godot, project)
+        pet = partial(run_pet, project)
+        clean = (0, ["petrichor check: 1 script(s), 0 scene(s), 0 resource file(s), 0 with errors"])
+        info = project / ".godot" / "petrichor" / "lsp.json"
+        library_copy = addon / "bin" / ("~" + Path(host_library("editor")).name)
+        editor = Running(godot, "-e", "--path", str(project), "--", "--petrichor-lsp")
+        try:
+            while not info.exists() and not editor.ended and editor._remaining() > 0:
+                time.sleep(0.05)
+            code, out, err = pet("check")
+            expect("pet: reload: the project checks without errors, and the editor holds an instance of the @tool autoload", (code, out.splitlines()) == clean and editor.wait_for(b"live: ready in the editor"), out + err)
+            (project / "tool.gd").write_text(tool + b, encoding="utf-8")
+            (project / "live.gd").write_text(live + b, encoding="utf-8")
+            (project / "user.pet").write_text(user.format("b"), encoding="utf-8")
+            code, out, err = pet("check")
+            expect("pet: reload: a service compiles again a GDScript file changed on disk, so the function added to it is read", ": error: Tool has" not in out, out + err)
+            expect("pet: reload: a GDScript class that extends it reads the function added", ": error: SubTool has" not in out, out + err)
+            expect("pet: reload: a GDScript of which the editor holds an instance is compiled again too", ": error: Live has" not in out, out + err)
+            expect("pet: reload: the project checks without errors again", (code, out.splitlines()) == clean, out + err)
+            (project / "tool.gd").write_text(tool + b.replace("-> int:", "-> int"), encoding="utf-8")
+            code, out, err = pet("check")
+            # A new process checks a copy, without the service's files and
+            # the editor's copy of the library.
+            fresh = Path(tmp) / "fresh"
+            shutil.copytree(project, fresh, ignore=lambda p_dir, p_names: [n for n in p_names if n == ".godot" or (Path(p_dir) / n) == library_copy])
+            fresh_code, fresh_out, fresh_err = run_pet(fresh, "check", "--godot", godot)
+            expect("pet: reload: a GDScript file changed on disk that no longer compiles cannot be read, as in a new process", ": error: Tool (res://tool.gd) cannot be read." in out and (code, out) == (fresh_code, fresh_out), f"service:\n{out}{err}\nnew process:\n{fresh_out}{fresh_err}")
+            (project / "tool.gd").write_text(tool + b, encoding="utf-8")
+            code, out, err = pet("check")
+            expect("pet: reload: once it compiles again, it is read again", (code, out.splitlines()) == clean, out + err)
+
+            client = LspClient(json.loads(info.read_text(encoding="utf-8"))["port"])
+            client.initialize()
+            client.notify("initialized", {})
+            uri = file_uri(project / "user.pet")
+            client.open(uri, user.format("b") + "\n\nfunc g(t: Tool) -> void:\n\tprint(t.c())\n")
+            missing = 'Tool has no method "c()"'
+            before = client.diagnostics(uri, lambda p_published: says(p_published, missing))
+            (project / "tool.gd").write_text(tool + b + "\n\nfunc c() -> int:\n\treturn 3\n", encoding="utf-8")
+            # The walk each second, the scan and the idle delay of 1.5 s.
+            changed = time.monotonic()
+            after = client.diagnostics(uri, lambda p_published: not says(p_published, missing), 30)
+            say(f"reload: the diagnostics came again {time.monotonic() - changed:.1f} s after the change")
+            expect("pet: reload: an LSP session with a file open is sent its diagnostics again once a GDScript file it calls gains the function on disk", says(before, missing) and after is not None and not says(after, missing), f"before the change: {before}\nafter it: {after}")
+        finally:
+            editor.kill()
+            code, output = editor.finish()
+            # On Windows the editor holds its copy of the library until the
+            # console wrapper's job has ended it.
+            deadline = time.monotonic() + 10
+            while library_copy.exists() and time.monotonic() < deadline:
+                try:
+                    library_copy.unlink()
+                except OSError:
+                    time.sleep(0.1)
+        errors = [line for line in output.splitlines() if "ERROR" in line]
+        expect("pet: reload: the service prints the parse error of the GDScript file that no longer compiles, and no other error", errors and all(line.startswith("SCRIPT ERROR: Parse Error: ") for line in errors), output)
 
 
 def check_migrate(godot):

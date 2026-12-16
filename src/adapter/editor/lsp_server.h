@@ -113,6 +113,7 @@ private:
 	std::thread walker;
 	std::optional<std::map<std::string, FileStat>> saving; // Walked as the editor saved a scene.
 	bool scan_waiting = false; // For a loaded file that is empty (refresh()).
+	std::set<std::string> rereading; // Loaded GDScript files that changed (reread()).
 	// The files that changed on disk while Godot holds unsaved changes of
 	// them, as refresh() took them in.
 	std::set<std::string> conflicts;
@@ -133,6 +134,7 @@ private:
 	void release(const std::string &p_path);
 	void watch(const std::string &p_root);
 	void refresh();
+	void reread();
 	// The files Godot holds unsaved changes of: its unsaved tabs and scenes,
 	// and the edited resources in conflict, as no binding lists the others.
 	// A conflict on another file ends.

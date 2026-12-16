@@ -99,6 +99,7 @@ Writing entries:
 
 ### Fixed
 
+- Editor: `pet lsp`'s headless service compiles a GDScript file changed on disk again, and a file that no longer compiles cannot be read, where the service kept each file as first loaded until restarted ([501faca3](https://github.com/YYF233333/Petrichor/commit/501faca3)).
 - Language: A `Callable` local holding a function value, such as a lambda, goes into an array or dictionary literal or a typed array, as in `var a := [g]`, which since 0.1.0 failed with an internal compiler error ([37575f93](https://github.com/YYF233333/Petrichor/commit/37575f93)).
 - Editor: A GDScript class whose failed compile left the engine none of its functions, or that extends one, is unreadable in every check, where it could be read without functions, mostly from an editor's second check, giving missing-method errors ([f2eaf84f](https://github.com/YYF233333/Petrichor/commit/f2eaf84f)).
 - CLI: On Windows, `pet` waits for another `pet` command on the same project and for a Godot editor starting on it, where it started an editor that read the project wrongly ([e50d3717](https://github.com/YYF233333/Petrichor/commit/e50d3717)).

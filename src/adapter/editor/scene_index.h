@@ -57,6 +57,9 @@ class SceneIndex : public compiler::ProjectApi {
 	mutable std::map<std::string, std::shared_ptr<const Loads>> loads; // literal_loads() of each script read.
 	mutable std::map<std::string, std::shared_ptr<const Holds>> holds; // may_hold() of each file listed.
 	mutable std::set<std::string> written; // Not read again until read back (write_begins()).
+	// Scripts of another language that the engine failed to compile again from
+	// their files (script_compiled()).
+	mutable std::set<std::string> uncompiled;
 	// The scenes and resource files read while something holds them (hold()),
 	// which hold the files they load in the engine's cache
 	// (doc/classes/ResourceLoader.xml:168-173; ed1daf0).
@@ -128,6 +131,13 @@ public:
 	// core/variant/container_type_validate.h:135-137; ed1daf0).
 	void write_begins(const std::set<std::string> &p_files) const;
 	void read_back(const std::set<std::string> &p_files) const;
+	// Whether the engine compiled the loaded script of another language at
+	// `p_path` again from its changed file (LspServer::reread()). One that it
+	// failed to cannot be read until it compiles again, as in a new process:
+	// the engine keeps the functions of its last compile, which the file no
+	// longer declares (modules/gdscript/gdscript.cpp:811, 824-826, 846-850;
+	// 6b1d992).
+	void script_compiled(const std::string &p_path, bool p_compiled) const;
 	// The paths of the scenes that the file at `p_file` embeds.
 	std::vector<std::string> embedded_scenes(const std::string &p_file) const;
 
