@@ -1450,9 +1450,14 @@ func _error_names() -> void:
 	_check_errors(["unit.pet:21: Argument \"hit\" of take_hit(): expected %s.Hit, found res://language/same_name/right/unit.pet.Hit." % LEFT], OWN + "two structs of files of the same name in one program error are told apart by their paths")
 	left.unwrap_hit()
 	_check_errors(["unit.pet:47: unwrap() found Err(%s.Hit(damage = 3))." % LEFT], OWN + "a value in a program error names its struct as the error names types")
-	# What the program reads keeps the names it had.
-	_check(str(left.hits_out()) == "[Hit(damage = 3)]", OWN + "a box prints its struct by its name, as before: %s" % [left.hits_out()])
-	_check(left.hit_error({"damage": "x"}) == "Hit.damage: expected int, found String", OWN + "try_from() names the struct by its name, as before: %s" % left.hit_error({"damage": "x"}))
+	# GDScript printing a container of this language shows no error, and keeps
+	# the struct's own name.
+	_check(str(left.hits_out()) == "[Hit(damage = 3)]", OWN + "a box prints its struct by its own name: %s" % [left.hits_out()])
+	# Spec §5.3: a ConversionError's message is the entry check's error.
+	var message: String = left.hit_error({"damage": "x"})
+	left.callv("take_hit", [{"damage": "x"}])
+	_check_errors(["unit.pet:21: Argument \"hit\" of take_hit(): %s." % message], OWN + "the message of try_from() is the entry check's error, word for word")
+	_check(message == "%s.Hit.damage: expected int, found String" % LEFT, OWN + "the message of try_from() names a struct of a file without class_name by its path: %s" % message)
 
 
 # A GDScript inner class, whose script has no path.

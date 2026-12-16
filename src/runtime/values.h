@@ -320,13 +320,13 @@ bool less_values(const TypeImage &p_type, const uint8_t *p_a, const uint8_t *p_b
 bool variant_less(const godot::Variant &p_a, const godot::Variant &p_b);
 // variant_less() as a Callable, for sort_custom() and bsearch_custom().
 godot::Callable less_callable();
-// Who reads a text that names types of scripts: a diagnostic, which names
-// them as the compiler's errors do (spec §8.4); or the program, as the text of
-// a value that GDScript prints or the message of a ConversionError. Those name
-// a struct, an enum or an interface by the class_name of the class that
-// declares it and its own name, or else by its own name alone, and a class
-// without class_name by the path of its script, as
-// res://units/camera.pet::Leaf.
+// Who reads a text that names types of scripts: a diagnostic, or the message
+// of a ConversionError, which is a diagnostic's text (spec §5.3), names them
+// as the compiler's errors do (spec §8.4); the text of a value that GDScript
+// prints, which is no error, names a struct, an enum or an interface by the
+// class_name of the class that declares it and its own name, or else by its
+// own name alone, and a class without class_name by the path of its script,
+// as res://units/camera.pet::Leaf.
 enum class Reader {
 	Diagnostic,
 	Program,
@@ -471,6 +471,10 @@ void unshare(godot::Variant &r_value);
 void unshare(const TypeImage &p_type, uint8_t *p_slot);
 bool holds_packed(const TypeImage &p_type, const uint8_t *p_slot);
 
+// A class of this language by its path, its file's followed for an inner
+// class by "::" and its names, as diagnostics name it (bytecode::error_name()),
+// also where its script cannot be loaded.
+godot::String class_path_label(const godot::String &p_path);
 // A value as diagnostics name it: by its type or class, "None", "a freed object".
 godot::String describe_value(const godot::Variant &p_value, Reader p_reader = Reader::Diagnostic);
 // `v is T` of a built-in type: the Variant holds a value of exactly the type,

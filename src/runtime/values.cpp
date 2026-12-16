@@ -5,6 +5,7 @@
 #include "runtime/vm.h"
 
 #include <godot_cpp/classes/object.hpp>
+#include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/godot.hpp>
@@ -317,15 +318,22 @@ const BoxType *box_type(const std::vector<bytecode::TypeDesc> &p_types, uint32_t
 
 /* Diagnostics */
 
-// The class_name of the file at the path, which its declarations know also
-// once its script is freed; empty for none.
+// The class_name of the file at the path, without loading it: from the
+// declarations of its script when that is loaded, else from the project's
+// global classes; empty for none.
 std::string file_class(const String &p_file) {
-	const Ref<Script> file = load_resource(p_file);
-	if (file.is_null()) {
-		return std::string();
+	const Ref<Script> file = class_script(p_file, false);
+	if (const ClassHandle declared = file.is_valid() ? declared_image(file) : nullptr) {
+		return declared->file->classes[0].module.global_name;
 	}
-	const ClassHandle declared = declared_image(file);
-	return declared ? declared->file->classes[0].module.global_name : to_utf8(file->get_global_name());
+	const TypedArray<Dictionary> classes = ProjectSettings::get_singleton()->get_global_class_list();
+	for (int64_t i = 0; i < classes.size(); i++) {
+		const Dictionary entry = classes[i];
+		if (String(entry.get("path", String())) == p_file) {
+			return to_utf8(String(entry.get("class", String())));
+		}
+	}
+	return std::string();
 }
 
 // A class of this language as `p_reader` reads its name: a diagnostic by
@@ -380,7 +388,7 @@ String class_description(const StringName &p_class, const String &p_script, cons
 	}
 	if (!p_script.is_empty()) {
 		const String name = script_name(class_script(p_script), p_reader);
-		return name.is_empty() ? p_script : name;
+		return !name.is_empty() ? name : (p_reader == Reader::Diagnostic ? class_path_label(p_script) : p_script);
 	}
 	return p_class;
 }
@@ -421,6 +429,10 @@ String typed_description(int64_t p_builtin, const StringName &p_class, const Var
 }
 
 } // namespace
+
+String class_path_label(const String &p_path) {
+	return to_godot(bytecode::error_name(file_class(p_path.substr(0, p_path.find("::"))), to_utf8(p_path)));
+}
 
 String describe_value(const Variant &p_value, Reader p_reader) {
 	if (is_none(p_value)) {
@@ -1212,7 +1224,7 @@ bool try_from(const TypeImage &p_result, const Variant &p_value, uint8_t *p_slot
 	construct_value(*value.type, p_slot + value.offset);
 	tag(p_slot) = 1;
 	const FieldImage &error = p_result.fields[2];
-	*reinterpret_cast<String *>(p_slot + error.offset + error.type->fields[0].offset) = described(*value.type, p_value, true, Reader::Program);
+	*reinterpret_cast<String *>(p_slot + error.offset + error.type->fields[0].offset) = described(*value.type, p_value, true, Reader::Diagnostic);
 	return true;
 }
 
@@ -2181,7 +2193,7 @@ static bool element_script(const String &p_path, Variant &r_script, String &r_er
 	if (r_script.get_type() == Variant::OBJECT && r_script.booleanize()) {
 		return true;
 	}
-	r_error = vformat("Cannot load %s, which types the container.", p_path);
+	r_error = vformat("Cannot load %s, which types the container.", class_path_label(p_path));
 	return false;
 }
 
