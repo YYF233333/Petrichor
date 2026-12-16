@@ -49,7 +49,8 @@ Type Checker::check_unary(Expr &r_expr) {
 	if (operand.is_error()) {
 		return set(r_expr, operand);
 	}
-	if (r_expr.op != TokenKind::Minus && r_expr.op != TokenKind::Tilde) {
+	const bool sign = r_expr.op == TokenKind::Minus || r_expr.op == TokenKind::Plus;
+	if (!sign && r_expr.op != TokenKind::Tilde) {
 		if (operand.kind == TypeKind::Bool) {
 			return set(r_expr, operand);
 		}
@@ -61,19 +62,20 @@ Type Checker::check_unary(Expr &r_expr) {
 		about(r_expr.range, { typed_by(*r_expr.left) });
 		return r_expr.type;
 	}
-	if (r_expr.op == TokenKind::Minus) {
+	if (sign) {
 		if (operand.is_numeric()) {
 			return set(r_expr, operand);
 		}
+		const std::string name = r_expr.op == TokenKind::Minus ? "unary-" : "unary+";
 		if (operand.kind == TypeKind::Builtin) {
 			const builtin::Class *type = builtin::find_class(operand.name);
 			for (uint32_t i = 0; type && i < type->operator_count; i++) {
-				if (std::string(type->operators[i].name) == "unary-") {
+				if (type->operators[i].name == name) {
 					return set(r_expr, api_type(type->operators[i].return_type, false));
 				}
 			}
 		}
-		return fail(r_expr, "Cannot negate a value of type " + operand.to_string() + ".");
+		return fail(r_expr, (r_expr.op == TokenKind::Minus ? "Cannot negate" : "Cannot apply unary + to") + std::string(" a value of type ") + operand.to_string() + ".");
 	}
 	return operand.kind == TypeKind::Int ? set(r_expr, operand) : fail(r_expr, "\"~\" requires int, found " + operand.to_string() + ".");
 }
@@ -145,10 +147,15 @@ Type Checker::fix_truth(const std::vector<std::pair<TokenRange, const Expr *>> &
 	std::vector<Write> writes;
 	for (const auto &[range, value] : p_values) {
 		const std::string ready = once_ready(*value, truth_test(value->type, false, operand(*value)), p_negated);
-		writes.push_back({ range, ready.empty() ? truth_test(value->type, p_negated, operand(*value)) : ready });
-		if (writes.back().second.empty()) {
+		const std::string test = ready.empty() ? truth_test(value->type, p_negated, operand(*value)) : ready;
+		if (test.empty()) {
 			return Type::of(TypeKind::Error);
 		}
+		// `not x` may be the operand of an operator, as in `a == not x`, of
+		// which the test written there stays the operand (spec §1.2).
+		const TokenKind before = range.first > 0 ? cls.source->tokens[range.first - 1].kind : TokenKind::Newline;
+		const bool bound = before == TokenKind::In || before == TokenKind::Tilde || before == TokenKind::Await || (engine_operator(before) != OP_UNKNOWN && before != TokenKind::And && before != TokenKind::Or);
+		writes.push_back({ range, bound ? "(" + test + ")" : test });
 	}
 	fix(writes, FixKind::TruthTest);
 	return Type::of(TypeKind::Bool);
@@ -1818,6 +1825,9 @@ Type Checker::literal_type(const Expr &p_literal, const Type &p_to) const {
 // `p_expected` is the type the value goes to, if known; literals of arrays,
 // dictionaries, strings and None take their type from it.
 Type Checker::type_expr(Expr &r_expr, const Type &p_expected) {
+	if (&r_expr == settled) {
+		return r_expr.type;
+	}
 	if (completion && (r_expr.kind == ExprKind::Name || r_expr.kind == ExprKind::Member || r_expr.kind == ExprKind::Call || r_expr.kind == ExprKind::GetNode) && at_cursor(r_expr.text)) {
 		r_expr.kind == ExprKind::GetNode ? complete_node_path(r_expr) : complete(r_expr, p_expected);
 		return set(r_expr, Type::of(TypeKind::Error));

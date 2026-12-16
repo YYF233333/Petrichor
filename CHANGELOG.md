@@ -28,6 +28,9 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language: `not` and `!` after another operator, as in `a == not b`, and `await` after `**` are read as in GDScript, where they were syntax errors; `not` takes what follows up to `and`, `or` or a conditional, so `a == not b == c` is `a == (not (b == c))`, and `await b ** c` is `(await b) ** c` ([97d52df8](https://github.com/YYF233333/Petrichor/commit/97d52df8)).
+- Language: Unary `+`, as in `f(+1)`, gives its operand for int, float, vectors, Quaternion, Plane and Color, as in GDScript, where it was a syntax error ([f5a9e35c](https://github.com/YYF233333/Petrichor/commit/f5a9e35c)).
+- Migration: Files that write `not` or `!` after another operator, as in `a == not node`, now convert, with the truth test in parentheses, as in `a == (node == None)`, where they stopped at a syntax error ([97d52df8](https://github.com/YYF233333/Petrichor/commit/97d52df8)).
 - Language: In a file with CRLF line breaks, a backslash that ends a line inside a string keeps that line's `\n` in the value, as GDScript does, where it dropped it ([ed9307fb](https://github.com/YYF233333/Petrichor/commit/ed9307fb)).
 - Runtime: `Some(None)` of `int??` no longer arrives as `None` through `callv()`, `bind()` or a rest parameter, nor where a function value, override or coroutine has one Option more or fewer than the type it is called as ([b112ea03](https://github.com/YYF233333/Petrichor/commit/b112ea03)).
 - Runtime: A struct passed to a rest parameter is copied as other arguments are, sharing its containers instead of decoding new ones, so nesting past 100 levels is no longer a program error there ([b112ea03](https://github.com/YYF233333/Petrichor/commit/b112ea03)).
@@ -78,6 +81,8 @@ Writing entries:
 
 ### Fixed
 
+- Editor: Compiling a class whose member holds a struct whose field's default constructs that struct again, such as `var next: Variant = A()`, no longer crashes the editor or `pet`; constructing it is a program error past 1024 nested calls ([7665eea9](https://github.com/YYF233333/Petrichor/commit/7665eea9)).
+- Editor: An error inside nested calls of `abs()`, `str()` and other utility functions or built-in constructors, or in a chain such as `get_parent().get_parent()` on `T?` values, no longer makes checking take time that doubles with each level ([5dd881d7](https://github.com/YYF233333/Petrichor/commit/5dd881d7), [53c384cf](https://github.com/YYF233333/Petrichor/commit/53c384cf)).
 - Language: A statement that calls `get_node_or_null()` with a literal path and leaves its result unused, such as `get_node_or_null("Hud")`, compiles, where since 0.1.0 it crashed the compiler and with it the editor or the `pet` command ([761644af](https://github.com/YYF233333/Petrichor/commit/761644af)).
 - Runtime: Errors name a class of a file with `class_name` as code writes it, as `Player` or `Player.Shot` for an inner class, where many printed its path, as `res://player.pet::Shot`, and a class of a file without `class_name` by its path, as `res://enemies/unit.pet`, also where errors about static variables gave only the file's name, which files of one name in different folders share ([6c381612](https://github.com/YYF233333/Petrichor/commit/6c381612), [d00dfcae](https://github.com/YYF233333/Petrichor/commit/d00dfcae), [4da237c1](https://github.com/YYF233333/Petrichor/commit/4da237c1)).
 - Runtime: Errors name an object of a GDScript inner class, which has no path, by its engine class and its script's language, as in "Array[Node (a GDScript without a path)] holds Node (a GDScript without a path), not Node.", where it read as the engine class alone, as in "Array[Node] holds Node, not Node." ([6c381612](https://github.com/YYF233333/Petrichor/commit/6c381612)).

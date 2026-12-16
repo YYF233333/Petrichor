@@ -159,6 +159,12 @@ class Checker : public ClassRelation, private CheckContext {
 	// fix_async() is checking a signature again, as async with the methods it
 	// overrides, which its fix makes async too.
 	bool trying_async = false;
+	// point_to_method() is checking a call again with a receiver, which keeps
+	// no error: no call inside it is pointed to a method then.
+	bool trying_receivers = false;
+	// The value that fix_unwrap() checks again unwrapped, which it checked
+	// already: checking it again gives the type it has.
+	const Expr *settled = nullptr;
 	// The interfaces this class's own `implements` names, with where.
 	std::vector<std::pair<Type, const TypeRef *>> own_interfaces;
 	// Checking the default values that give parameters their types, which may
@@ -1036,8 +1042,9 @@ class Checker : public ClassRelation, private CheckContext {
 	void check_members();
 	void check_member_declaration(size_t p_index);
 	ConstPtr reflected_initial(const Expr *p_value, const Type &p_type) const;
+	ConstPtr reflected_initial(const Expr *p_value, const Type &p_type, std::vector<const Expr *> &r_open) const;
 	std::string inspector_class(const Type &p_type);
-	ConstPtr encoded_fields(const Type &p_type, const Expr *p_call) const;
+	ConstPtr encoded_fields(const Type &p_type, const Expr *p_call, std::vector<const Expr *> &r_open) const;
 	static ConstPtr encoded(const ConstPtr &p_value, const Type &p_type);
 	std::string node_field(const Type &p_type, const std::string &p_field, std::unordered_set<std::string> &r_seen) const;
 	void check_static_declaration(size_t p_index);

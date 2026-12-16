@@ -596,6 +596,17 @@ TEST_CASE("a type written for a T? value becomes T? where a branch of it is null
 	CHECK(migration.errors.empty());
 }
 
+// Corpus v3 writes `not` or `!` after another operator in 56 places, such as
+// galaxian2's game/tests/contract_frame.gd:95 and sourceofmana's
+// sources/gui/Login.gd:252 (spec §1.2).
+TEST_CASE("a truth test written for not after another operator stays its operand") {
+	FakeProject project;
+	project.add_script("res://shown.gd", "extends Node\n\n\nfunc shown(wide: bool, count: int) -> bool:\n\tvar panel: Node = get_node_or_null(\"Panel\")\n\treturn wide == not panel and wide != !count\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://shown.gd" }, 10);
+	CHECK(migration.texts.at("res://shown.pet") == "extends Node\n\n\nfunc shown(wide: bool, count: int) -> bool:\n\tvar panel: Node? = get_node_or_null(\"Panel\")\n\treturn wide == (panel == None) and wide != (count == 0)\n");
+	CHECK(migration.errors.empty());
+}
+
 // GDScript reads null before ready, which a creator's assignment comes before
 // (Ring's breakout/scenes/consumables/base/consumable.gd:10-14 and
 // breakout/scenes/managers/breakout_manager.gd:129-130).

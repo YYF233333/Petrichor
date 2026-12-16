@@ -76,6 +76,12 @@ TEST_CASE("a struct that contains itself without a container has no size") {
 	CHECK(contains(messages(compile_in(board, p)), "Cell contains itself through Cell.piece, Slot.cell"));
 }
 
+TEST_CASE("a field's default may construct its struct again, which recurses only when the program runs (spec §3.6, §8.1)") {
+	const std::string links = "extends Node\n\nstruct Link:\n\tvar next: Variant = Link()\n\nstruct Ping:\n\tvar pong: Variant = Pong()\n\nstruct Pong:\n\tvar ping: Variant = Ping()\n\n";
+	require_ok(compile(links + "var link := Link()\nvar unset: Link\nvar ping := Ping(pong = Pong())\n"));
+	CHECK(errors_of("extends Node\n\nstruct Link:\n\tvar next: Link = Link()\n\nvar link := Link()\nvar unset: Link\n") == std::vector<std::string>{ "3:8: Link contains itself through Link.next, so it has no finite size; hold it in a container or a RefCounted class." });
+}
+
 TEST_CASE("a struct or an enum with payloads holds itself through a container (spec §3.6)") {
 	require_ok(compile("extends Node\n\nstruct Twig:\n\tvar children: Array[Twig]\n\tvar parent: Dictionary[String, Twig?] = {}\n\n"
 					   "enum Expr { NUM(v: int), ADD(items: Array[Expr]), LET(names: Dictionary[Expr, Result[Expr, int]]) }\n\n"
