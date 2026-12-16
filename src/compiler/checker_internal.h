@@ -439,10 +439,7 @@ class Checker : public ClassRelation, private CheckContext {
 		return p_call || p_name.kind == ExprKind::Name || (p_name.kind == ExprKind::Member && p_name.base);
 	}
 
-	// How this file writes an enum: State for its own, Player.State for another class's.
-	std::string enum_spelling(const Type &p_enum) const {
-		return is_own_enum(p_enum) ? p_enum.interface_name() : p_enum.to_string();
-	}
+	std::string enum_spelling(const Type &p_enum);
 	// How an error quotes the code that names it: as this file writes its own,
 	// and another as errors name it (spec §8.4).
 	std::string enum_quoted(const Type &p_enum) const {
