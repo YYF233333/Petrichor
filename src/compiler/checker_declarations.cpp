@@ -1078,18 +1078,20 @@ bool Checker::override_assignable(const Type &p_from, const Type &p_to) const {
 
 // The override takes the types it does not write from the base, and is
 // compared with it unless the base has errors, which it reports instead.
+// It is pub, written or not, where the base is (spec §4.2).
 void Checker::check_script_override(FuncDecl &r_fn, const FuncDecl &p_base) {
 	r_fn.is_override = p_base.is_override;
-	r_fn.is_pub = r_fn.is_pub || r_fn.is_override;
+	const bool written_pub = r_fn.is_pub;
+	r_fn.is_pub = r_fn.is_pub || p_base.is_pub;
 	const std::optional<std::string> message = broken_in(*cls.base, p_base, &ClassDecl::functions);
 	if (message) {
 		error(r_fn.name_token, *message);
 	}
 	const bool compared = !message;
-	if (compared && r_fn.is_pub != p_base.is_pub) {
+	if (compared && written_pub && !p_base.is_pub) {
 		error(r_fn.name_token, "An override must preserve its base method's visibility.");
-		// On the side that lacks it, as the base's other overrides then must.
-		fix(r_fn.is_pub ? pub_fix(declaring(*cls.base, p_base, &ClassDecl::functions).path, p_base.name_token) : pub_fix(options.path, r_fn.name_token));
+		// The base's other overrides are pub then too.
+		fix(pub_fix(declaring(*cls.base, p_base, &ClassDecl::functions).path, p_base.name_token));
 	}
 	const bool base_async = p_base.is_async || (trying_async && r_fn.is_async);
 	if (compared && (r_fn.is_static != p_base.is_static || r_fn.is_async != base_async)) {

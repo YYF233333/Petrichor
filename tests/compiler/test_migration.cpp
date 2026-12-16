@@ -1002,6 +1002,19 @@ TEST_CASE("an error about an override's parameter withdraws the type of its base
 	CHECK(migration.withdrawn == 1);
 }
 
+// Spec §4.2.
+TEST_CASE("a base method that another file calls becomes pub, and its override stays as written") {
+	FakeProject project;
+	project.add_script("res://base.gd", "class_name Base\nextends Node\n\n\nfunc act() -> void:\n\tpass\n", "Base");
+	project.add_script("res://derived.gd", "extends Base\n\n\nfunc act() -> void:\n\tprint(1)\n");
+	project.add_script("res://user.gd", "extends Node\n\n\nfunc f(b: Base) -> void:\n\tb.act()\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://base.gd", "res://derived.gd", "res://user.gd" }, 10);
+	CHECK(migration.texts.at("res://base.pet") == "class_name Base\nextends Node\n\n\npub func act() -> void:\n\tpass\n");
+	CHECK(migration.texts.at("res://derived.pet") == "extends Base\n\n\nfunc act() -> void:\n\tprint(1)\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Pub, 1 } });
+	CHECK(migration.errors.empty());
+}
+
 TEST_CASE("an error that a declaration of another file has errors leaves the type that reads it") {
 	FakeProject project;
 	project.add_script("res://camera.gd", "class_name Camera\nextends Node\nvar speed: int = \"fast\"\n", "Camera");

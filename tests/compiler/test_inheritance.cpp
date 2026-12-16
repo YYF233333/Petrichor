@@ -75,10 +75,8 @@ pub func read() -> int:
 TEST_CASE("inheritance rejects incompatible overrides and member collisions") {
 	auto p = inheritance_project();
 	const auto errors = [&](const std::string &body) { return messages(compile_in("extends Base\n" + body, p)); };
-	CHECK(contains(errors("func choose(value: Node3D, extra: int = 1) -> Node:\n\treturn value\n"), "visibility"));
-	CHECK(contains(errors("pub func secret() -> int:\n\treturn 1\n"), "visibility"));
-	// The fix adds pub to the side without it, also the base in its file.
-	CHECK(fixed_in("extends Base\nfunc choose(value: Node3D, extra: int = 1) -> Node:\n\treturn value\n", p) == "res://test.pet:\nextends Base\npub func choose(value: Node3D, extra: int = 1) -> Node:\n\treturn value\n");
+	CHECK(contains(errors("pub func secret() -> int:\n\treturn 1\n"), "An override must preserve its base method's visibility."));
+	// The fix adds pub to the base in its file.
 	const std::string based = fixed_in("extends Base\npub func secret() -> int:\n\treturn 1\n", p);
 	CHECK(contains(based, "res://base.pet:\nclass_name Base\n"));
 	CHECK(contains(based, "\npub func secret() -> int:\n\treturn hidden\n"));
@@ -90,6 +88,18 @@ TEST_CASE("inheritance rejects incompatible overrides and member collisions") {
 	CHECK(contains(errors("pub async func choose(value: Node3D, extra: int = 1) -> Node:\n\treturn value\n"), "static and async"));
 	p.add_script("res://numeric.pet", "class_name Numeric\nfunc n(value: int) -> float:\n\treturn 1.0\n", "Numeric");
 	CHECK(contains(messages(compile_in("extends Numeric\nfunc n(value: float) -> int:\n\treturn 1\n", p)), "narrows"));
+}
+
+// Spec §4.2, §10.5: other files call it, and the engine finds it by name.
+TEST_CASE("an override of a pub method is pub without writing it") {
+	auto p = inheritance_project();
+	const std::string quiet = "extends Middle\nfunc choose(value: Node, extra = 2, last: int = 3) -> Node3D:\n\treturn Node3D.new()\n";
+	p.add_script("res://quiet.pet", "class_name Quiet\n" + quiet, "Quiet");
+	const compiler::CompileResult own = compile_in(quiet, p);
+	REQUIRE_MESSAGE(own.ok(), messages(own));
+	CHECK(function_named(own.module, "choose").is_pub);
+	const compiler::CompileResult caller = compile_in("extends Node\nfunc f(q: Quiet) -> Node3D:\n\treturn q.choose(self)\n", p);
+	CHECK_MESSAGE(caller.ok(), messages(caller));
 }
 
 // Spec §4.1, as GDScript checks it (modules/gdscript/gdscript_analyzer.cpp:234-253,
