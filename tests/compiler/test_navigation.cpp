@@ -126,9 +126,9 @@ bool has(const std::vector<compiler::DocMember> &p_members, const std::string &p
 }
 
 // The documentation of the script res://doc.pet of `p_source`, whose
-// declarations have no errors.
-std::vector<compiler::ClassDoc> documentation(const std::string &p_source, const std::string &p_class_name = std::string()) {
-	FakeProject classes = project();
+// declarations have no errors, in `p_classes`.
+std::vector<compiler::ClassDoc> documentation(const std::string &p_source, const std::string &p_class_name = std::string(), FakeProject p_classes = project()) {
+	FakeProject &classes = p_classes;
 	classes.add_script("res://doc.pet", p_source, p_class_name);
 	compiler::CompileOptions options;
 	options.path = "res://doc.pet";
@@ -217,6 +217,20 @@ class Inner extends Node3D:
 	CHECK(has(doc.properties, "hp: int"));
 	// Its inline getter is not a method.
 	CHECK(described(doc.methods) == std::vector<std::string>{ "make(x: int = 1): Doc static", "wait: int async" });
+}
+
+// An override takes the types it omits from the method it overrides (spec
+// §4.2), and its documentation, which the editor shows on hover, shows them.
+TEST_CASE("the documentation of an override shows the types it takes from its base") {
+	FakeProject classes = project();
+	classes.add_script("res://animal.pet", "class_name Animal\nextends Node\n\n\npub func speak() -> String:\n\treturn \"\"\n\n\npub func move(steps: int) -> void:\n\tpass\n", "Animal");
+	const std::vector<compiler::ClassDoc> docs = documentation("extends Animal\n\n\nfunc speak():\n\treturn \"woof\"\n\n\nfunc move(steps):\n\tpass\n", std::string(), classes);
+	REQUIRE(docs.size() == 1);
+	CHECK(described(docs[0].methods) == std::vector<std::string>{ "speak: String", "move(steps: int): void" });
+	const std::vector<compiler::ClassDoc> inner = documentation("extends Node\n\n\nclass Animal:\n\tpub func speak() -> String:\n\t\treturn \"\"\n\n\nclass Dog extends Animal:\n\tfunc speak():\n\t\treturn \"woof\"\n");
+	const auto dog = std::find_if(inner.begin(), inner.end(), [](const compiler::ClassDoc &p_doc) { return p_doc.name.size() >= 4 && p_doc.name.compare(p_doc.name.size() - 4, 4, ".Dog") == 0; });
+	REQUIRE(dog != inner.end());
+	CHECK(described(dog->methods) == std::vector<std::string>{ "speak: String" });
 }
 
 TEST_CASE("an interface's documentation inherits its parent, as the engine shows one parent, and names several in its first line") {
