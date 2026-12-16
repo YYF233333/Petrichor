@@ -405,3 +405,17 @@ pub func from_callable() -> Array[int]:
 	typed.append(g)
 	var d := {1: g}
 	return [a[0].call(1), typed[1].call(2), d[1].call(3), a.size() + typed.size() + d.size()]
+
+
+func triple(x: int) -> int:
+	return x * 3
+
+
+# So is one holding a method value.
+pub func from_method_value() -> Array[int]:
+	var g: Callable = triple
+	var a := [g]
+	var typed: Array[func(int) -> int] = []
+	typed.append(g)
+	var d := {1: g}
+	return [a[0].call(1), typed[0].call(2), d[1].call(3)]

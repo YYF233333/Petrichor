@@ -195,6 +195,10 @@ TEST_CASE("a Callable local narrowed to a function type goes into containers of 
 		"var g: Callable\nprint([g])",
 		"var g: Callable = func(x: int) -> void: print(x)\nvar a: Array[func(int) -> void] = [g]\na.append(g)\nprint(a.size())",
 		"var g: Callable = func(x: int) -> void: print(x)\nvar d := {1: g}\nprint(d.size())",
+		// A method value narrows it too.
+		"var g: Callable = f\nvar a := [g]\nprint(a.size())",
+		"var g: Callable = f\nvar a: Array[func() -> void] = []\na.append(g)\nprint(a.size())",
+		"var g: Callable = f\nvar d := {1: g}\nprint(d.size())",
 	};
 	for (const std::string form : forms) {
 		CAPTURE(form);
