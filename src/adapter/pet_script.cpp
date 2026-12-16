@@ -380,6 +380,14 @@ void PetScript::compile_in_full() {
 	if (!current || !current->module.declarations_only || full_failed) {
 		return;
 	}
+	// Not while a check on this thread reads the project: loading a scene
+	// whose resource has this class asks for its instance, and a compile here
+	// would take over the check's compile frame, leaving the check's class
+	// pointing into a freed syntax tree. That copy gets a placeholder
+	// (core/object/object.cpp:1066-1072; 6b1d992); a load outside checks runs.
+	if (analysis().in_check()) {
+		return;
+	}
 	const String path = get_script_path();
 	const String saved = FileAccess::file_exists(path) ? FileAccess::get_file_as_string(path) : source;
 	const ClassHandle full = compile_script(path, saved, nullptr, true);

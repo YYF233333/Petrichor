@@ -854,6 +854,7 @@ std::string ScriptClasses::root_use(const std::string &p_scene) {
 void ScriptClasses::begin_compile(const std::string &p_file, const std::string &p_source) {
 	compiled = { p_file, declaration_hash(p_source) };
 	frames.emplace_back(p_file, Reads());
+	compiles++;
 }
 
 Reads ScriptClasses::end_compile() {
@@ -881,6 +882,7 @@ Reads ScriptClasses::end_compile() {
 		partial.insert(partial.end(), read_by.begin(), read_by.end());
 	}
 	compiled = {};
+	compiles--;
 	return reads;
 }
 

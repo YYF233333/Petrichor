@@ -1669,7 +1669,35 @@ def run_pet_group(godot):
                     time.sleep(0.1)
         errors = [line for line in output.splitlines() if "ERROR" in line]
         expect("pet: the service reports no errors", not errors, output)
+    check_tool_resource_read(godot)
     check_migrate(godot)
+
+
+def check_tool_resource_read(godot):
+    """A check reads the scenes as it compiles the first script, here the tool
+    resource's own, and loading the scene that holds the resource makes the
+    engine ask for an instance of it (PetScript::_can_instantiate). Compiling
+    the class in full there lost the outer check's place: PNGTuber-Remix and
+    Miras-Journal, migrated, crashed pet check, and here a script extending
+    the class found it unreadable."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "tool_resource"
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor"), PET):
+            shutil.copy(PROJECT / name, addon / name)
+        (addon / PET).chmod(0o755)
+        (project / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+        (project / "b_tool.pet").write_text("@tool\nextends Resource\n\n@export var size := 1\n", encoding="utf-8")
+        (project / "c_child.pet").write_text('@tool\nextends "res://b_tool.pet"\n\n\nfunc doubled() -> int:\n\treturn size * 2\n', encoding="utf-8")
+        (project / "holder.tscn").write_text(
+            '[gd_scene load_steps=3 format=3]\n\n[ext_resource type="Script" path="res://b_tool.pet" id="1"]\n\n'
+            '[sub_resource type="Resource" id="Resource_a"]\nscript = ExtResource("1")\nsize = 2\n\n'
+            '[node name="Holder" type="Node"]\nmetadata/data = SubResource("Resource_a")\n',
+            encoding="utf-8",
+        )
+        code, out, err = run_pet(project, "check", "--godot", godot)
+        expect("pet: a tool resource that a check loads as it reads a scene leaves the check whole", (code, out.splitlines()) == (0, ["petrichor check: 2 script(s), 1 scene(s), 0 resource file(s), 0 with errors"]), out + err)
 
 
 def check_migrate(godot):

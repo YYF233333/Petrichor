@@ -127,6 +127,10 @@ public:
 	// Forgets the results for `p_path`, as for a script with no file whose
 	// unsaved text is gone.
 	void forget(const std::string &p_path);
+	// Whether a check runs on this thread, which may load resources to read
+	// the project; a script compiled from such a load would be checked inside
+	// it, as the compile frames of a pass do not nest.
+	bool in_check();
 	// How many scripts have been checked, for tests.
 	int checks_run() const { return checks; }
 };

@@ -47,6 +47,15 @@ Analysis::View::~View() {
 	analysis.viewed_on_disk = false;
 }
 
+bool Analysis::in_check() {
+	if (!mutex.try_lock()) {
+		return false; // Another thread's pass, which a compile waits for.
+	}
+	const bool inside = passes > 0 && classes->compiling();
+	mutex.unlock();
+	return inside;
+}
+
 bool Analysis::unchanged(const Reads &p_reads) {
 	for (const auto &[file, hash] : p_reads.scripts) {
 		if (classes->script_hash(file) != hash) {

@@ -154,6 +154,7 @@ class ScriptClasses {
 	std::vector<std::pair<std::string, Reads>> frames;
 	std::map<std::string, std::pair<uint64_t, uint64_t>> hashes; // declaration_hash() and hash_source() of files read.
 	std::pair<std::string, uint64_t> compiled; // The file being compiled, and its hash.
+	int compiles = 0; // Begun and not ended.
 	std::optional<std::vector<Scene>> listed; // The project's scenes, as scene_structure() gives them.
 	std::map<std::string, std::string> bases; // The base paths of the scripts on their nodes.
 	std::optional<std::map<std::string, std::string>> roots; // The uses of scenes as roots, as root_use() gives them.
@@ -263,6 +264,7 @@ public:
 	// end_compile(), after which nothing refers to its classes.
 	void begin_compile(const std::string &p_file, const std::string &p_source);
 	Reads end_compile();
+	bool compiling() const { return compiles > 0; }
 	// Within a compile, what the part of it from here reads, apart, until
 	// end_part(): as the check of one scene among those of the compile.
 	void begin_part();
