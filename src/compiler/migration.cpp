@@ -1413,7 +1413,15 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	for (const auto &[file, text] : r_project.texts) {
 		inflows.files.insert(file);
 	}
-	ScriptClasses classes(p_engine, &r_project);
+	// The headers of the classes that types name, read again after each
+	// check, so that they and the files of the check are not held together.
+	std::optional<ScriptClasses> headers;
+	const auto classes = [&]() -> ScriptClasses & {
+		if (!headers) {
+			headers.emplace(p_engine, &r_project);
+		}
+		return *headers;
+	};
 	// What the check reports already, which no type causes.
 	std::set<std::tuple<std::string, uint32_t, std::string>> reported;
 	std::map<std::string, Checked> results = checked_with(p_engine, r_project, inflows);
@@ -1427,7 +1435,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 		return p_slot.container.empty() ? Type::of(TypeKind::Variant) : Type::builtin(p_slot.container);
 	};
 	const auto merge = [&](const Inflows::Slot &p_slot, const std::vector<Received> &p_received, bool &r_numbers) {
-		return p_slot.container.empty() ? merged(p_received, classes, p_engine, r_numbers) : merged_container(p_slot.container, p_received, classes, p_engine, r_numbers);
+		return p_slot.container.empty() ? merged(p_received, classes(), p_engine, r_numbers) : merged_container(p_slot.container, p_received, classes(), p_engine, r_numbers);
 	};
 	// A declaration with a class written for it takes the widest class
 	// between it and a subclass that what flows in merges into, which each
@@ -1445,7 +1453,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 		if (p_type.kind != TypeKind::Object || p_to.kind != TypeKind::Object) {
 			return p_type == p_to;
 		}
-		const std::vector<Type> up = lineage(p_type, classes, p_engine);
+		const std::vector<Type> up = lineage(p_type, classes(), p_engine);
 		return std::any_of(up.begin(), up.end(), [&](const Type &p_class) { return key(p_class) == key(p_to); });
 	};
 	const auto read_as = [&](const Inflows::Key &p_key, const Type &p_type) {
@@ -1456,7 +1464,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	// each member that reads through the declaration found lacking.
 	const auto has_lacked = [&](const Inflows::Key &p_key, std::vector<Type>::const_iterator p_class, std::vector<Type>::const_iterator p_end) {
 		const auto declares = [&](const Type &p_each, const std::string &p_name) {
-			const ClassDecl *decl = p_each.script.empty() ? nullptr : classes.header(p_each.script);
+			const ClassDecl *decl = p_each.script.empty() ? nullptr : classes().header(p_each.script);
 			if (!decl) {
 				return p_engine.find_method(p_each.name, p_name) || p_engine.find_property(p_each.name, p_name) || p_engine.find_signal(p_each.name, p_name) || p_engine.find_constant(p_each.name, p_name);
 			}
@@ -1491,7 +1499,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 		if (narrower.kind != TypeKind::Object || narrower.is_interface || (!narrower.args.empty() && !scene(narrower))) {
 			return p_written;
 		}
-		const std::vector<Type> up = lineage(narrower, classes, p_engine);
+		const std::vector<Type> up = lineage(narrower, classes(), p_engine);
 		const auto written = std::find_if(up.begin() + 1, up.end(), [&](const Type &p_base) { return key(p_base) == key(p_written); });
 		for (auto below = std::make_reverse_iterator(written); written != up.end() && below != up.rend(); ++below) {
 			if (read_as(p_key, *below) && has_lacked(p_key, std::prev(below.base()), up.end())) {
@@ -1597,6 +1605,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			inflows.tried = std::move(next);
 			// Only the last round's results are used.
 			results.clear();
+			headers.reset();
 			results = checked_with(p_engine, r_project, inflows);
 		}
 		r_result.types_settled = r_result.types_settled && round < p_rounds;
@@ -1619,12 +1628,14 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			uses = uses_of(results, inflows, r_project);
 		}
 		if (numbers && joins(slots[i], *uses)) {
-			const std::optional<Type> received = merged(flowed[i], classes, p_engine, numbers, true);
+			const std::optional<Type> received = merged(flowed[i], classes(), p_engine, numbers, true);
 			tried[slots[i].key] = received && received->is_optional() ? optional_of(Type::of(TypeKind::Float)) : Type::of(TypeKind::Float);
 		} else {
 			r_result.numbers += numbers;
 		}
 	}
+	// The checks below have results of their own.
+	results.clear();
 
 	const std::map<std::string, std::string> original = r_project.texts;
 	std::map<Inflows::Key, Place> place;
@@ -1785,6 +1796,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			}
 			return { uint32_t(p_offset - shift), std::nullopt };
 		};
+		headers.reset();
 		const std::map<std::string, Checked> checked = checked_with(p_engine, r_project, check);
 		// The locals typed by a value, by where each is declared in the text
 		// written, with where the tokens that give the value its type are.
