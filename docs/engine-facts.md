@@ -140,7 +140,8 @@
 | GDScript 要求具体子类实现抽象方法，禁止构造抽象类和经 `super` 调用抽象方法 | `modules/gdscript/gdscript_analyzer.cpp:1557-1576, 3688-3701` | §4.1 |
 | GDScript 的覆盖检查允许返回类型协变、参数类型逆变。覆盖方法能接受的实参个数须涵盖原方法，因此可多出带默认值的参数或剩余参数 | `modules/gdscript/gdscript_analyzer.cpp:1906-1947` | §4.6 |
 | GDScript 的静态检查要求带类型的 Array、Dictionary 的元素类型完全相同，一边没有类型时不检查 | `modules/gdscript/gdscript_analyzer.cpp:6441-6455` | §3.8 |
-| GDScript 的单引号和双引号字符串可以跨行 | `modules/gdscript/gdscript_tokenizer.cpp:1099-1114` | §2.2 |
+| GDScript 的单引号和双引号字符串与三引号的一样可以跨行，换行原样计入值，`\r` 也计入。行尾的 `\` 和其后的 `\n` 不计入；行以 `\r\n` 结束时，`\` 之后只略去 `\r`，`\n` 计入 | `modules/gdscript/gdscript_tokenizer.cpp:1009-1022, 1094-1114` | §2.2 |
+| GDScript 和 `FileAccess::get_file_as_string()` 读文件时保留 `\r`；脚本编辑器的文本框去掉 `\r`，所以编辑器保存的脚本只有 `\n` | `modules/gdscript/gdscript.cpp:1162-1163`；`core/io/file_access.cpp:929-930`；`scene/gui/text_edit.cpp:10052-10053` | §2.2 |
 | GDScript 把以 `##` 开头的注释行（含 `###`）当作文档。紧贴在声明或其注解上方的一段，或写在声明同一行之后的一条，说明该声明。局部变量和常量也是如此。第一个成员之前的第一段说明类 | `modules/gdscript/gdscript_parser.cpp:842-862, 1079-1112, 2206-2239, 4070-4079` | §2.2 |
 | GDScript 的 `PI`、`TAU`、`INF`、`NAN` 是可被声明遮蔽的全局常量 | `modules/gdscript/gdscript.cpp:2163-2166`；`modules/gdscript/gdscript_tokenizer.cpp:202-207` | §2.6 |
 | GDScript 直接调用一个名字时，依次找内置类型构造、GDScript 自有工具函数和引擎工具函数，最后才找类的成员。同名的类方法要写出接收者才能调到 | `modules/gdscript/gdscript_analyzer.cpp:3317-3328, 3509, 3560, 3626-3629` | §2.6 |
