@@ -154,15 +154,15 @@ def demo_files(addon, top, godot):
 
 def format_scripts(godot, project, files):
     """Formats the .pet files of `files` in place, as the editor does (spec
-    §13.2). Of what the run writes, only they are taken: it also imports
-    the project and gives scripts .uid files."""
+    §13.2). Of what the runs write, only they are taken: they also import
+    the project and give scripts .uid files. The import comes first, as pet
+    does it, as an editor that loads the library in its first scan runs no
+    command."""
     library = f"{ADDON}/{engine_tests.host_library('editor')}"
     if library not in files:
         sys.exit(f"Formatting the demo needs this host's editor library, {library}, among the libraries.")
+    engine_tests.import_project(godot, project)
     _, output = engine_tests.run(godot, "-e", "--path", str(project), "--", "--petrichor-format")
-    # By the line it prints, not the exit code: the first editor run of a
-    # fresh project can crash as it exits, as import_project() of
-    # tests/engine/run.py explains.
     if not re.search(r"^petrichor format: \d+ script\(s\), \d+ formatted, 0 with errors", output, flags=re.M):
         sys.exit(f"Formatting the demo with {godot} failed:\n{output}")
     for name in files:
