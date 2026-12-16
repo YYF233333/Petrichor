@@ -191,6 +191,8 @@ TEST_CASE("the block of a lambda ends the expression around it, and the next lin
 	};
 	const char *const next_lines[] = {
 		"\tif c:\n\t\tprint(g)\n",
+		"\tif c:\n\t\tpass\n\telif not c:\n\t\tpass\n\telse:\n\t\tprint(g)\n",
+		"\t%Hud.hide()\n",
 		"\t(items).append(g)\n",
 		"\t[items].clear()\n",
 		"\t.call(1)\n",
