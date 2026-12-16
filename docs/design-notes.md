@@ -304,12 +304,14 @@ lambda 的三条关键限制都直接对应真实语料的用法分布：
 
 在[成员可见性调查](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/member-visibility.md)中，名字可判定的类成员约有 25% 会在其他文件里被访问。
 
+覆盖 `pub` 方法的方法不写 `pub` 也是 `pub`（维护者 2026-12-16）。覆盖本就须保持可见性，再写一遍 `pub` 不带来信息，基类方法改为 `pub` 时却要逐个改它的覆盖。[Kotlin](https://kotlinlang.org/docs/visibility-modifiers.html#class-members) 对 `protected` 和 `internal` 成员也这样规定：覆盖不写可见性时，取被覆盖成员的可见性。反过来给非 `pub` 方法写 `pub` 来覆盖仍是编译错误，因为它改变了可见性。想处处写明 `pub` 的项目可以用计划中的 lint。
+
 #### 补上 `pub` 的快速修复（§4.2、§10.4、§10.5）
 
 补上 `pub` 的快速修复默认自动应用：它完全可还原，而且在 GDScript 里原本所有成员都对外可见。
 
 - **字面量名字改用强类型引用**：当字面量名字指向本类方法或信号时，在 `call_deferred`、`Callable(o, "m")`、`connect`，以及作为语句的 `call` 和 `emit_signal` 中，优先改为方法值或信号本身。后两者作为表达式时的结果与改写后不同，其余按名访问则直接补 `pub`。
-- **覆盖可见性不一致**：`pub` 补在缺失的一侧。若补在基类上，基类的其他覆盖会随之报错，各自套用同一修复即可。
+- **覆盖可见性不一致**：覆盖写了 `pub` 而基类方法没有时，`pub` 补在基类方法上。基类的其他覆盖随之视为 `pub`，不必再改。
 
 #### 常量（§4.5）
 
@@ -628,6 +630,7 @@ Petrichor 沿用 GDScript 的做法，允许把 autoload 名直接写在类型�
 | 编译期检查跨类的静态初始化环 | 要知道其他文件的初始化读取什么；这样的环每次运行加载这些类时都会报出 | §4.8 |
 | 热重载时重新运行静态初始化，再按名字搬回旧值，与 GDScript 相同 | `_static_init` 的副作用（如登记）会再发生一次；只修改函数体时，正在运行的程序只换之后的调用（§12.4） | §4.8 |
 | `new(...)` 跟随类的可见性，不看 `_init` 是否 `pub`，与 GDScript 相同 | 与其他成员不一致：不带 `pub` 的 `_init` 改签名时，调用方不只在本文件和子类中。类也无法只经自己的方法构造 | §4.2 |
+| 覆盖 `pub` 方法时须再写一遍 `pub` | 覆盖本就须保持可见性，写出的 `pub` 不带来信息；基类方法改为 `pub` 时，每个覆盖都要跟着改。想处处写明的项目用 lint | §4.2 |
 | 一键应用本脚本中各种自动修复，跳过区间重叠的 | 不同修复会远距离互相影响：若同时把声明改为 `T?` 又给使用处加 `.unwrap()`，原本在 GDScript 能运行的代码会变成运行时错误。成熟工具都只按种类批量修复（Roslyn、IntelliJ 如此，VS Code 的 TypeScript fixAll 只收 3 种，rust-analyzer 无 fix-all，[TypeScript#29452](https://github.com/microsoft/TypeScript/issues/29452) 至今未做） | §13.2 |
 | Roslyn 式的 red-green 无损具体语法树 | 要重写解析器和检查器。格式化器像 gofmt、Ruff 一样建在 AST 和 token 上就够：节点记下首尾 token，注释另存在 token 之间（`SourceFile`，`src/compiler/lexer.h`） | §13.2 |
 | 声明可与引擎类或内置类型同名，近处的名字优先 | 同名声明只会误导读者；GDScript 也拒绝这类成员、对局部变量和参数报警告（不查函数）。具名 enum 的值和分支须经 enum 名访问（如 `enum Value { Vector2(v: Vector2), Color(c: Color) }` 的 `Value.Vector2`），不在此列 | §4.1 |
