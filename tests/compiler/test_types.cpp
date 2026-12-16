@@ -326,6 +326,24 @@ TEST_CASE("T?? and Variant? do not cross the engine, at any depth of encoding (s
 	CHECK(errors_of(head + "struct Branch:\n\tvar kids: Array[Branch]\n\tvar n: int?\n\npub var hits: Array[int??]\nsignal moved(o: Order, a: Array[Variant?])\n\nfunc f(b: Branch, o: Order) -> void:\n\tvar v: Variant = o\n\tprint(b, Array(b.kids))\n\nasync func g() -> Array[Hit]:\n\treturn []\n").empty());
 }
 
+// Spec §3.11: the engine keeps what bind() binds as Variants, which the call
+// converts to the parameters they land on; a T?? or Variant? there cannot
+// tell the None inside from the outer one, whatever the value's own type.
+TEST_CASE("a value that bind() keeps may not land on a T?? or Variant? parameter (spec §3.11)") {
+	const std::string head = "extends Node\n\nfunc f(n: int?, v: Variant) -> void:\n";
+	// The caller passes the tag, so the value lands on x, where an int? None
+	// would become None instead of Some(None) (§3.14).
+	CHECK(has_error(head + "\tvar take := func(_tag: int, x: int?? = None) -> void:\n\t\tpass\n\tvar g := take.bind(n)\n", "bind() keeps a value of type int?, which goes into int?? when the result is called with 1 argument(s), but the engine cannot tell its None from Some(None)."));
+	CHECK(has_error(head + "\tvar take := func(_tag: int, x: Variant? = None) -> void:\n\t\tpass\n\tvar g := take.bind(v)\n", "bind() keeps a value of type Variant, which goes into Variant? when the result is called with 1 argument(s), but the engine cannot tell its None from null."));
+	// One count of the caller's arguments that lands it there is enough.
+	CHECK(has_error(head + "\tvar take := func(a: int, b: int?? = None, c: int? = None) -> void:\n\t\tpass\n\tvar g := take.bind(n)\n", "bind() keeps a value of type int?, which goes into int?? when the result is called with 1 argument(s)"));
+	// A method value, and a value with no Option, as where the position is fixed.
+	CHECK(has_error("extends Node\n\nfunc take(_tag: int, x: int?? = None) -> void:\n\tpass\n\n\nfunc f() -> void:\n\tvar g := take.bind(5)\n", "bind() keeps a value of type int, which goes into int?? when the result is called with 1 argument(s)"));
+	CHECK(has_error("extends Node\n\nfunc take(x: int??) -> void:\n\tpass\n\n\nfunc f(n: int?) -> void:\n\tvar g := take.bind(n)\n", "bind() keeps a value of type int??, but the engine cannot tell its None from Some(None)."));
+	// Elsewhere the Variant carries it.
+	CHECK(errors_of(head + "\tvar take := func(a: int, c: int? = None, d: Variant = null) -> void:\n\t\tpass\n\tvar g := take.bind(n)\n\tvar h := take.bind(v)\n").empty());
+}
+
 TEST_CASE("Array[T] is the engine's typed array, with methods typed by T (spec §3.8)") {
 	const char *ints = "var a: Array[int] = [1, 2]";
 	CHECK(errors_of(in_function("var a: Array[int] = []\na.append(1)\nvar f: Array[float] = [1, 2.5]\nvar u: Array = []")).empty());
