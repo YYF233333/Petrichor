@@ -2235,6 +2235,9 @@ Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const 
 		}
 		result.rounds++;
 	}
+	// write_late() checks the project afresh first; the loop's results go
+	// before that check, and the checks after it start anew.
+	analysis.clear();
 	write_late(p_engine, project, check, result, report);
 	result.notes = report.written(project, p_originals ? &p_project : nullptr, result.errors);
 	result.texts = project.texts;
