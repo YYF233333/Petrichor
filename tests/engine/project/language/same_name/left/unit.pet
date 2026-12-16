@@ -53,3 +53,7 @@ pub func hit_error(value: Variant) -> String:
 			return e.message
 		_:
 			return ""
+
+
+pub func take_action(action: func(Leaf) -> Hit) -> void:
+	pass

@@ -276,3 +276,7 @@ pub class Inner:
 
 pub func take_twig(twig: Inner.Twig) -> void:
 	pass
+
+
+pub func take_grower(grow: func(Inner.Twig) -> Inner.Twig) -> void:
+	pass

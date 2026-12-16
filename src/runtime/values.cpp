@@ -1257,7 +1257,7 @@ String type_description(const TypeImage &p_type, Reader p_reader) {
 	if (is_struct(p_type) || (p_type.kind == bytecode::TypeKind::Enum && p_type.name.contains("::"))) {
 		return class_description(StringName(), String(), p_type.name, p_reader);
 	}
-	// An enum, or a function type as written.
+	// An enum, or a function type as errors write it.
 	if (p_type.kind == bytecode::TypeKind::Enum || (p_type.storage == ValueType::Callable && !p_type.name.is_empty())) {
 		return p_type.name;
 	}

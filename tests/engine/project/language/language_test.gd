@@ -1458,6 +1458,14 @@ func _error_names() -> void:
 	left.callv("take_hit", [{"damage": "x"}])
 	_check_errors(["unit.pet:21: Argument \"hit\" of take_hit(): %s." % message], OWN + "the message of try_from() is the entry check's error, word for word")
 	_check(message == "%s.Hit.damage: expected int, found String" % LEFT, OWN + "the message of try_from() names a struct of a file without class_name by its path: %s" % message)
+	left.callv("take_action", [Callable()])
+	var grower := StructCheck.new()
+	grower.callv("take_grower", [Callable()])
+	grower.free()
+	_check_errors([
+		"unit.pet:58: Argument \"action\" of take_action(): expected func(%s.Leaf) -> %s.Hit, found a null Callable." % [LEFT, LEFT],
+		"struct_check.pet:281: Argument \"grow\" of take_grower(): expected func(StructCheck.Inner.Twig) -> StructCheck.Inner.Twig, found a null Callable.",
+	], OWN + "a program error names the types in a function type by the class_name of their file, or else by its path")
 
 
 # A GDScript inner class, whose script has no path.

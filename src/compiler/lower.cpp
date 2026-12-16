@@ -301,9 +301,11 @@ class Lowerer : FunctionState {
 			}
 		} else {
 			type.value = value_type(p_type);
-			// A function type, which takes no null Callable (spec §4.3).
+			// A function type, which takes no null Callable (spec §4.3), as
+			// errors write it: a class of a file without class_name by its
+			// path, so that two files of one name give two types (spec §8.4).
 			if (p_type.kind == TypeKind::Function) {
-				type.name = p_type.to_string();
+				type.name = p_type.error_text();
 			}
 		}
 		return type_index(type);

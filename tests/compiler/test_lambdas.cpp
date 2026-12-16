@@ -84,6 +84,23 @@ TEST_CASE("a function type is a type of its own where modules meet, as hot reloa
 	CHECK(key("c") != key("d"));
 }
 
+// Spec §8.4: a function type is kept as errors write it, so that the classes of
+// two files of one name without class_name make two function types.
+TEST_CASE("function types that take classes of two files of one name are two types where modules meet") {
+	FakeProject project;
+	project.add_script("res://left/unit.pet", "extends Node\n");
+	project.add_script("res://right/unit.pet", "extends Node\n");
+	project.add_script("res://combat/hits.pet", "class_name Combat\nextends Node\n", "Combat");
+	const compiler::CompileResult result = compile_in("extends Node\n\nconst Left = preload(\"res://left/unit.pet\")\nconst Right = preload(\"res://right/unit.pet\")\n\nvar l: func(Left) = func(u: Left): pass\nvar r: func(Right) = func(u: Right): pass\nvar c: func(Combat) -> Combat = func(u: Combat) -> Combat: return u\n", project);
+	require_ok(result);
+	const auto type = [&](const char *p_member) { return member_named(result.module, p_member).type; };
+	CHECK(type("l") != type("r"));
+	CHECK(bytecode::type_key(result.module.types, type("l")) != bytecode::type_key(result.module.types, type("r")));
+	CHECK(result.module.types[type("l")].name == "func(res://left/unit.pet)");
+	CHECK(result.module.types[type("r")].name == "func(res://right/unit.pet)");
+	CHECK(result.module.types[type("c")].name == "func(Combat) -> Combat");
+}
+
 TEST_CASE("a lambda passed to an Array method takes the elements (spec §3.8, §4.6)") {
 	CHECK(type_of("a.filter(func(x): return x > 1)", "var a: Array[int] = [1, 2]") == "Array[int]");
 	CHECK(type_of("a.map(func(x): return x.length())", "var a: Array[String] = []") == "Array");
