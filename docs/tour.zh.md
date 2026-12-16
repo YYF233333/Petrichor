@@ -87,6 +87,8 @@ func fire():
 
 导出的场景写成 `PackedScene[T]`，`instantiate()` 得到 `T`。场景里为导出属性存的值也会检查：这个脚本只有在场景给 `bullet_scene` 赋了值时才能通过编译。
 
+`X` 是 autoload 时，`$"/root/X"` 和 `get_node("/root/X")` 的类型是这个 autoload 的类。编辑器会提示改写成全局名 `X`：autoload 被改名或替换后，路径会找到别的节点，`X` 仍是原来那个。
+
 ## struct
 
 `struct` 是值，和 `Vector3` 一样：赋值和传参都会复制。构造时用具名参数，比较时逐个字段比。
@@ -253,7 +255,7 @@ pub func take(amount: int):
     hp -= amount
 ```
 
-引擎按名字调用的方法（如 `_ready`）和导出的变量不用写也是 `pub`。
+引擎按名字调用的方法（如 `_ready`）和导出的变量不用写也是 `pub`。覆盖 `pub` 方法的方法也是。
 
 ## 接下来读什么
 
