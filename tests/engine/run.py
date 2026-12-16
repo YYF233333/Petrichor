@@ -113,7 +113,8 @@ GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "cyc
 # it leaves out, and at most the errors it leaves. In Ring the original 55
 # scripts keep the same 85 errors. The 93 @tool scripts in
 # breakout/addons/shaderV add 324 (238 missing returns and 86 calls on a Variant).
-MIGRATION_BUDGET = {"fps": (8, 0, 4), "ring": (148, 1, 409), "deck": (117, 6, 72)}
+# In fps, 18 are of fps_check.gd's untyped code.
+MIGRATION_BUDGET = {"fps": (8, 0, 21), "ring": (148, 1, 409), "deck": (117, 6, 72)}
 LSP = HERE / "lsp"
 DOTNET = HERE / "dotnet"
 DOTNET_ASSEMBLY = Path(".godot", "mono", "temp", "bin", "Debug", "DotnetCheck.dll")
