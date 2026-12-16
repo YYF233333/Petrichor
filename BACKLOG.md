@@ -16,8 +16,6 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
 
 0.5, released once it passes the gate of architecture §5, step 12, in order:
 
-- Static initialization in the editor runs once a class is first used, as spec §12.6 says since `0da4a19e` (owner, 12-15 and 12-16): its static functions called, `new()` and the instances that the engine makes for nodes count, and a class initializes in the order of a game. Today only reading or writing a static variable does (`static_ready()`, `src/runtime/vm.cpp`), so a class without static variables never runs `_static_init()`, inner classes do not follow their outer class, and a base's variable used through a subclass leaves the subclass alone. Next after the branch for load cycles.
-
 ## Later releases
 
 By release, as architecture §5 (step 12) themes them; each takes what the one before leaves.
