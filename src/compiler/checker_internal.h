@@ -44,6 +44,13 @@ inline std::unique_ptr<Expr> synthetic(ExprKind p_kind, const std::string &p_tex
 
 struct HintAnnotation;
 
+// Where `p_named`, as errors name it (spec §8.4), has errors: "(line 3)" when
+// the name begins with the file's path, else "(res://combat.pet, line 3)".
+inline std::string errors_at(const std::string &p_named, const std::pair<std::string, int> &p_at) {
+	const bool named_by_path = p_named.rfind(p_at.first, 0) == 0 && (p_named.size() == p_at.first.size() || p_named[p_at.first.size()] == '.');
+	return "(" + (named_by_path ? std::string() : p_at.first + ", ") + "line " + std::to_string(p_at.second) + ")";
+}
+
 inline bool at_cursor(const std::string &p_name) {
 	return p_name.find(CURSOR) != std::string::npos;
 }
@@ -278,7 +285,7 @@ class Checker : public ClassRelation, private CheckContext {
 		if constexpr (std::is_same_v<T, FuncDecl>) {
 			name += "()";
 		}
-		return broken(&p_decl, display_name(owner, owner.path) + "." + name);
+		return broken(&p_decl, error_name(owner, owner.path) + "." + name);
 	}
 
 	// Whether the project is read as while a script loads: for classes and
@@ -308,7 +315,7 @@ class Checker : public ClassRelation, private CheckContext {
 	}
 
 	std::string no_instance(const std::string &p_name, const Checker &p_around) const {
-		return "\"" + p_name + "\" belongs to an object of " + display_name(p_around.cls, p_around.path()) + ", which " + display_name(cls, options.path) + " does not have: an inner class has no object of the class around it.";
+		return "\"" + p_name + "\" belongs to an object of " + error_name(p_around.cls, p_around.path()) + ", which " + error_name(cls, options.path) + " does not have: an inner class has no object of the class around it.";
 	}
 
 	// Named as one of this language is.
@@ -435,7 +442,15 @@ class Checker : public ClassRelation, private CheckContext {
 
 	// How this file writes an enum: State for its own, Player.State for another class's.
 	std::string enum_spelling(const Type &p_enum) const {
-		return p_enum.values && !p_enum.values->is_engine && !p_enum.is_result() && p_enum.script == options.path ? p_enum.interface_name() : p_enum.to_string();
+		return is_own_enum(p_enum) ? p_enum.interface_name() : p_enum.to_string();
+	}
+	// How an error quotes the code that names it: as this file writes its own,
+	// and another as errors name it (spec §8.4).
+	std::string enum_quoted(const Type &p_enum) const {
+		return is_own_enum(p_enum) ? p_enum.interface_name() : p_enum.error_text();
+	}
+	bool is_own_enum(const Type &p_enum) const {
+		return p_enum.values && !p_enum.values->is_engine && !p_enum.is_result() && p_enum.script == options.path;
 	}
 
 	// Whether a type has a default value (spec §4.3): an enum when 0 is one of
@@ -686,8 +701,10 @@ class Checker : public ClassRelation, private CheckContext {
 	const ClassDecl *script_header(const std::string &p_path) const;
 	std::optional<std::string> broken(const void *p_decl, const std::string &p_what) const;
 	std::string missing(std::string p_message, const std::string &p_script) const;
-	// class_display_name(), with this file's classes as its checkers have them.
+	// class_display_name() and class_error_name(), with this file's classes
+	// as its checkers have them.
 	std::string display_name(const ClassDecl &p_decl, const std::string &p_path) const;
+	std::string error_name(const ClassDecl &p_decl, const std::string &p_path) const;
 	std::string inner_class_path(const std::string &p_path, const std::string &p_name) const;
 	bool declares(const std::string &p_name) const;
 	bool declares_in_script(const std::string &p_name) const;

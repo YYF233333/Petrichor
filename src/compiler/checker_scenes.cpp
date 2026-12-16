@@ -350,7 +350,7 @@ Type Checker::scene_node_at(const Expr &p_path_expr, const std::string &p_shown,
 			type = found_type;
 			type_scene = walk.scene;
 		} else if (found_type != *type) {
-			error(p_path_expr.range, p_shown + " is a " + type->to_string() + " in " + type_scene + " but a " + found_type.to_string() + " in " + walk.scene + "; assign it to a variable typed with a class both extend.");
+			error(p_path_expr.range, p_shown + " is a " + type->error_text() + " in " + type_scene + " but a " + found_type.error_text() + " in " + walk.scene + "; assign it to a variable typed with a class both extend.");
 			return Type::of(TypeKind::Error);
 		}
 	}
@@ -913,7 +913,7 @@ void Checker::check_connections() {
 			}
 			for (const size_t i : misfit.arguments) {
 				const ParamDecl *named = function && method.id.scope == options.path ? &function->params[std::min(i, function->params.size() - 1)] : nullptr;
-				error_in_scene(named ? TokenRange{ named->name_token, named->name_token } : at, scene, connection.target, where + ", which passes " + passed.params[i].to_string() + " here.");
+				error_in_scene(named ? TokenRange{ named->name_token, named->name_token } : at, scene, connection.target, where + ", which passes " + passed.params[i].error_text() + " here.");
 				fix_taking_none(passed.params[i], function && i < function->params.size() ? &function->params[i] : nullptr, method.id.scope);
 			}
 		}
@@ -943,7 +943,7 @@ void Checker::check_attached() {
 	const FuncDecl *init = init_of(cls);
 	const bool takes = init && init->required() > 0;
 	for_each_attached([&](const std::string &p_shown, const std::string &p_node) {
-		const std::string has = scenes[0].path + ": " + p_shown + " has " + display_name(cls, options.path);
+		const std::string has = scenes[0].path + ": " + p_shown + " has " + error_name(cls, options.path);
 		if (cls.is_abstract) {
 			error_in_scene(header, scenes[0], p_node, has + ", which is abstract and cannot be set on a " + (p_node.empty() ? "resource." : "node."));
 		}
@@ -979,7 +979,7 @@ void Checker::declare_requirement(const std::optional<TypeRef> &p_ref, Type &r_t
 		return;
 	}
 	if (r_type.kind != TypeKind::Object || r_type.nullable) {
-		error(p_ref->range, p_annotation + " takes a class or an interface, not " + r_type.to_string() + ".");
+		error(p_ref->range, p_annotation + " takes a class or an interface, not " + r_type.error_text() + ".");
 		r_type = Type::of(TypeKind::Error);
 	} else if (!engine.inherits(cls.native_base, "Node")) {
 		error(p_ref->range, p_annotation + " is for classes that extend Node.");
@@ -1011,7 +1011,7 @@ void Checker::check_required(const TokenRange &p_at, const Scene &p_scene, const
 
 void Checker::check_required_type(const TokenRange &p_at, const Scene &p_scene, const SceneNode &p_placed, const Type &p_found, const Type &p_required, const std::string &p_what, const std::string &p_annotation) {
 	if (!p_found.is_error() && !assignable(p_found, p_required)) {
-		error_in_scene(p_at, p_scene, p_placed.path, p_scene.path + ": " + p_what + " is " + p_found.to_string() + ", not " + p_required.to_string() + " (" + p_annotation + ").");
+		error_in_scene(p_at, p_scene, p_placed.path, p_scene.path + ": " + p_what + " is " + p_found.error_text() + ", not " + p_required.error_text() + " (" + p_annotation + ").");
 	}
 }
 
@@ -1287,13 +1287,13 @@ std::string Checker::unwritable(const Type &p_type, const SceneValue &p_value, b
 		return std::string();
 	}
 	const std::string at = p_at.empty() ? std::string() : p_at + ": ";
-	const std::string mismatch = at + "expected " + p_type.to_string() + ", found " + (p_value.type == "Nil" ? std::string("null") : stored_type(p_value).to_string());
+	const std::string mismatch = at + "expected " + p_type.error_text() + ", found " + (p_value.type == "Nil" ? std::string("null") : stored_type(p_value).error_text());
 	if (is_typed_container(p_type)) {
 		const bool array = p_type.args.size() == 1;
 		if (p_value.type != (array ? "Array" : "Dictionary") || (!p_converted && !typed_as(p_value, p_type))) {
 			return mismatch;
 		}
-		const std::string where = p_at.empty() ? p_type.to_string() : p_at;
+		const std::string where = p_at.empty() ? p_type.error_text() : p_at;
 		for (size_t i = 0; i < p_value.items.size(); i++) {
 			const bool key = !array && i % 2 == 0;
 			const Type &type = p_type.args[key || array ? 0 : 1];
@@ -1311,7 +1311,7 @@ std::string Checker::unwritable(const Type &p_type, const SceneValue &p_value, b
 	}
 	if (p_type.kind == TypeKind::Enum && p_value.type == "int") {
 		const bool closed = p_type.values && !p_type.values->is_engine;
-		return closed && !p_type.values->has(p_value.integer) ? at + "expected " + p_type.to_string() + ", found " + std::to_string(p_value.integer) + ", which is none of its values" : std::string();
+		return closed && !p_type.values->has(p_value.integer) ? at + "expected " + p_type.error_text() + ", found " + std::to_string(p_value.integer) + ", which is none of its values" : std::string();
 	}
 	// A scene whose root the project does not show, as an imported model's,
 	// is checked as instantiate() gives the root.
@@ -1381,14 +1381,14 @@ std::optional<SceneValue> Checker::with_nodes(const SceneValue &p_value, const T
 std::string Checker::undecodable(const Type &p_type, const SceneValue &p_value, const std::string &p_at, const std::vector<int> &p_path, const ReferStored &p_refer) {
 	const std::string at = p_at.empty() ? std::string() : p_at + ": ";
 	const auto mismatch = [&]() {
-		const std::string found = p_value.type == "Nil" ? std::string("null") : stored_type(p_value).to_string();
-		return at + "expected " + p_type.to_string() + ", found " + found;
+		const std::string found = p_value.type == "Nil" ? std::string("null") : stored_type(p_value).error_text();
+		return at + "expected " + p_type.error_text() + ", found " + found;
 	};
 	if (p_type.kind == TypeKind::Option && p_value.type != "Nil") {
 		return undecodable(p_type.args[0], p_value, p_at, p_path, p_refer);
 	}
 	if (p_type.kind == TypeKind::Struct || p_type.kind == TypeKind::PayloadEnum) {
-		return p_value.type == "Dictionary" ? undecodable_fields(p_type, p_value, p_at.empty() ? p_type.to_string() : p_at, p_path, p_refer) : mismatch();
+		return p_value.type == "Dictionary" ? undecodable_fields(p_type, p_value, p_at.empty() ? p_type.error_text() : p_at, p_path, p_refer) : mismatch();
 	}
 	// A container by its elements, as decoding builds a new one of them.
 	if (is_typed_container(p_type)) {
@@ -1396,7 +1396,7 @@ std::string Checker::undecodable(const Type &p_type, const SceneValue &p_value, 
 		if (p_value.type != (array ? "Array" : "Dictionary")) {
 			return mismatch();
 		}
-		const std::string where = p_at.empty() ? p_type.to_string() : p_at;
+		const std::string where = p_at.empty() ? p_type.error_text() : p_at;
 		std::string first_error;
 		for (size_t i = 0; i < p_value.items.size(); i++) {
 			const bool key = !array && i % 2 == 0;
@@ -1414,7 +1414,7 @@ std::string Checker::undecodable(const Type &p_type, const SceneValue &p_value, 
 	const bool integer = p_value.type == "int" || (p_value.type == "float" && p_value.whole);
 	if (p_type.kind == TypeKind::Enum && integer) {
 		const bool closed = p_type.values && !p_type.values->is_engine;
-		return closed && !p_type.values->has(p_value.integer) ? at + "expected " + p_type.to_string() + ", found " + std::to_string(p_value.integer) + ", which is none of its values" : std::string();
+		return closed && !p_type.values->has(p_value.integer) ? at + "expected " + p_type.error_text() + ", found " + std::to_string(p_value.integer) + ", which is none of its values" : std::string();
 	}
 	if (p_type.kind == TypeKind::Int && integer) {
 		return std::string();
@@ -1459,7 +1459,7 @@ std::string Checker::undecodable_fields(const Type &p_type, const SceneValue &p_
 		const auto &variants = p_type.values->list;
 		const auto named = std::find_if(variants.begin(), variants.end(), [&](const auto &p_variant) { return name && (name->type == "String" || name->type == "StringName") && name->text == p_variant.first; });
 		if (named == variants.end()) {
-			return p_at + ": expected " + p_type.to_string() + ", found a Dictionary whose \"$variant\" names none of its variants";
+			return p_at + ": expected " + p_type.error_text() + ", found a Dictionary whose \"$variant\" names none of its variants";
 		}
 		const std::string variant_id = p_type.interface_name() + "." + named->first;
 		refer_at(variant_id, key + 1);

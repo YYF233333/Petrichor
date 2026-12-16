@@ -315,7 +315,7 @@ TEST_CASE("preload() of a scene is a PackedScene of the scene's root") {
 
 	// The class of the root's script, when it has one of this language.
 	CHECK(errors("var shot := preload(\"res://objects/impact.tscn\").instantiate()\n\tshot.play_shot()").empty());
-	CHECK(contains(errors("var n: Label = preload(\"res://objects/impact.tscn\").instantiate()"), "Cannot assign a value of type impact.pet as Label"));
+	CHECK(contains(errors("var n: Label = preload(\"res://objects/impact.tscn\").instantiate()"), "Cannot assign a value of type res://objects/impact.pet as Label"));
 	CHECK(errors("var s: PackedScene[Node3D] = preload(\"res://objects/platform.tscn\")").empty());
 	CHECK(errors("var n: Node3D = preload(\"res://objects/legacy.tscn\").instantiate()").empty());
 	// Relative to the script's directory, and simplified as the engine does.
@@ -701,7 +701,7 @@ TEST_CASE("an abstract class is set on no node of a scene, which the scene's che
 	project.scenes = { scene };
 	const std::vector<compiler::Diagnostic> errors = check_scenes_in(source, project).errors;
 	REQUIRE(errors.size() == 1);
-	CHECK(errors[0].message == "res://enemies.tscn: Unit has test.pet, which is abstract and cannot be set on a node.");
+	CHECK(errors[0].message == "res://enemies.tscn: Unit has res://test.pet, which is abstract and cannot be set on a node.");
 	CHECK((errors[0].scene == "res://enemies.tscn" && errors[0].node == "Unit"));
 	CHECK((errors[0].file == "res://test.pet" && errors[0].line == 2));
 	CHECK(compile_in(source, project).errors.empty());
@@ -719,8 +719,8 @@ TEST_CASE("a scene or a resource file sets no script whose _init has required pa
 	// A subclass without its own _init() runs this one, and its check reports it.
 	const compiler::CompileResult checked = check_scenes_in(unit, project);
 	REQUIRE(checked.errors.size() == 2);
-	CHECK(messages(checked) == "1:9: res://enemies.tscn: Archer has archer.pet, whose _init() has required parameters, which the engine does not pass.\n"
-							   "5:6: res://enemies.tscn: Unit has test.pet, whose _init() has required parameters, which the engine does not pass.\n");
+	CHECK(messages(checked) == "1:9: res://enemies.tscn: Archer has res://archer.pet, whose _init() has required parameters, which the engine does not pass.\n"
+							   "5:6: res://enemies.tscn: Unit has res://test.pet, whose _init() has required parameters, which the engine does not pass.\n");
 	CHECK((checked.errors[1].scene == "res://enemies.tscn" && checked.errors[1].node == "Unit"));
 	CHECK_FALSE(checked.ok());
 	CHECK(compile_in(unit, project).errors.empty());
@@ -731,8 +731,8 @@ TEST_CASE("a scene or a resource file sets no script whose _init has required pa
 	file.resources = { { "res://loot.tres", "res://test.pet" }, { "res://loot.tres::Resource_k2x", "res://test.pet" } };
 	resources.scenes = { file };
 	const std::string loot = "extends Resource\n\nfunc _init(p_count: int):\n\tpass\n";
-	CHECK(messages(check_scenes_in(loot, resources)) == "3:6: res://loot.tres: the resource has test.pet, whose _init() has required parameters, which the engine does not pass.\n"
-														"3:6: res://loot.tres: the resource Resource_k2x has test.pet, whose _init() has required parameters, which the engine does not pass.\n");
+	CHECK(messages(check_scenes_in(loot, resources)) == "3:6: res://loot.tres: the resource has res://test.pet, whose _init() has required parameters, which the engine does not pass.\n"
+														"3:6: res://loot.tres: the resource Resource_k2x has res://test.pet, whose _init() has required parameters, which the engine does not pass.\n");
 	CHECK(check_scenes_in("extends Resource\n\nfunc _init(p_count: int = 1):\n\tpass\n", resources).errors.empty());
 }
 
@@ -904,8 +904,8 @@ TEST_CASE("a literal path from the root to an autoload has the autoload's class,
 		return text;
 	};
 	CHECK(hud_errors("$\"/root/Music\".play()\n\tget_node(\"/root/Music\").play()\n\tNode.new().get_node(\"/root/Music\").play()", project).empty());
-	CHECK(contains(hud_errors("var n: Label = $\"/root/Music\"", project), "Cannot assign a value of type music.pet as Label"));
-	CHECK(contains(hud_errors("var n: Label = get_node_or_null(\"/root/Music\")", project), "Cannot assign a value of type music.pet? as Label"));
+	CHECK(contains(hud_errors("var n: Label = $\"/root/Music\"", project), "Cannot assign a value of type res://music.pet as Label"));
+	CHECK(contains(hud_errors("var n: Label = get_node_or_null(\"/root/Music\")", project), "Cannot assign a value of type res://music.pet? as Label"));
 	// A discarded result, also of a path from this node, is not checked.
 	CHECK(hud_errors("get_node_or_null(\"/root/Music\")\n\tget_node_or_null(\"Health\")", project).empty());
 	// A path into it is a Node.

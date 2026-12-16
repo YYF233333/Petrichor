@@ -18,3 +18,6 @@ pub func read_in_place() -> int:
 	var x := $X
 	var count: int = x.counts.size()
 	return count
+
+pub func read_part() -> int:
+	return Callee.Part.count

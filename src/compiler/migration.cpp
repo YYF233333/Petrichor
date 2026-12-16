@@ -1722,7 +1722,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			written[slot.key] = text;
 			aliased_in[slot.key] = scripts;
 		} else if (found != tried.end()) {
-			refusals[slot.key] = found->second.to_string() + " has no name here";
+			refusals[slot.key] = found->second.error_text() + " has no name here";
 		} else {
 			refusals[slot.key] = "no type was tried for it in " + std::to_string(p_rounds) + " rounds";
 		}
@@ -1885,7 +1885,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 				withdrew = true;
 			} else if (written.erase(slot) > 0) {
 				// None when it tried what GDScript has, as no type fit its values.
-				refusals[slot] = tried.at(slot) == without(slots[size_t(inflows.found.at(slot))]) ? std::string() : tried.at(slot).to_string() + " does not check";
+				refusals[slot] = tried.at(slot) == without(slots[size_t(inflows.found.at(slot))]) ? std::string() : tried.at(slot).error_text() + " does not check";
 				withdrew = true;
 			}
 		}
@@ -1903,7 +1903,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			if (each.type.is_error()) {
 				continue;
 			}
-			from += std::string(from.empty() ? "" : ", ") + PARTS[size_t(each.part)] + each.type.to_string() + " (" + where(each.at) + ")";
+			from += std::string(from.empty() ? "" : ", ") + PARTS[size_t(each.part)] + each.type.error_text() + " (" + where(each.at) + ")";
 			if (each.type.kind == TypeKind::Variant) {
 				variants += (variants.empty() ? "" : ", ") + where(each.at);
 			} else if (each.by_name) {
@@ -1934,7 +1934,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			continue;
 		}
 		if (const auto was = lowered.find(slot.key); was != lowered.end()) {
-			note(slot.key, "\"" + slot.name + "\" is written " + written.at(slot.key) + ", the engine class of the roots of its scenes, as " + was->second.to_string() + " does not check.");
+			note(slot.key, "\"" + slot.name + "\" is written " + written.at(slot.key) + ", the engine class of the roots of its scenes, as " + was->second.error_text() + " does not check.");
 		}
 		std::vector<std::string> rests;
 		if (!by_name.empty()) {

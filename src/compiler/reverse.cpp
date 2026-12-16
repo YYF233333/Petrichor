@@ -328,7 +328,7 @@ class Converter {
 				erase(tokens[p_name + 1].offset, tokens[p_name + 1].end());
 			}
 		} else if (p_value && untyped(*p_value)) {
-			refuse(p_name, std::string(NOT_YET) + "`:=` of a value that GDScript reads untyped, here " + p_type.to_string() + ".");
+			refuse(p_name, std::string(NOT_YET) + "`:=` of a value that GDScript reads untyped, here " + p_type.error_text() + ".");
 		}
 	}
 
@@ -598,7 +598,7 @@ class Converter {
 		}
 		const std::string type = named(p_value.type);
 		if (type.empty()) {
-			refuse(p_value.range.first, std::string(NOT_YET) + "a literal of " + p_value.type.to_string() + " where GDScript knows no type for it.");
+			refuse(p_value.range.first, std::string(NOT_YET) + "a literal of " + p_value.type.error_text() + " where GDScript knows no type for it.");
 			return;
 		}
 		std::string gdscript;
