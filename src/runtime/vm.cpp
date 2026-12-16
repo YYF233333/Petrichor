@@ -1441,7 +1441,7 @@ class Execution {
 
 	// unwrap() or expect(message) of Err(e), which it shows, as Rust's does.
 	PETRICHOR_NOINLINE bool fail_unwrap_err(const bytecode::Function &p_fn, int p_line, const uint8_t *p_frame, const TypeImage &p_type, const uint8_t *p_value, uint32_t p_message) {
-		const String found = value_text(p_type, p_value);
+		const String found = value_text(p_type, p_value, Reader::Diagnostic);
 		return fail(p_fn, p_line, p_message == NO_SLOT ? vformat("unwrap() found %s.", found) : vformat("%s: %s", *reinterpret_cast<const String *>(p_frame + p_message), found));
 	}
 
