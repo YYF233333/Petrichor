@@ -12,6 +12,7 @@
 #include "runtime/text.h"
 
 #include <godot_cpp/classes/dir_access.hpp>
+#include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/editor_debugger_session.hpp>
 #include <godot_cpp/classes/editor_file_system.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
@@ -652,6 +653,7 @@ void LspServer::step() {
 	if (stale) {
 		refresh();
 	}
+	reread();
 	if (!conflicts.empty()) {
 		held();
 	}
@@ -877,6 +879,7 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 		if (files->is_scanning()) {
 			return false;
 		}
+		reread();
 		const Dictionary params = dictionary(p_params);
 		const Variant listed = params.get("args", Array());
 		std::vector<std::string> args;
@@ -902,6 +905,7 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 		// On the files as they are now.
 		if (session->disk) {
 			refresh();
+			reread();
 		}
 		failure = String();
 		Variant result;
@@ -958,13 +962,17 @@ void LspServer::watch(const std::string &p_root) {
 // is loaded of the others is read again, so that whatever the order a rename's
 // files are written in, nothing is read against a script's old members. Each
 // script's bytecode is written (script_written()). Other files, and files
-// removed, as the editor scans when it has focus again: a file loaded that
-// changed is read again (editor/editor_node.cpp:1049-1058, 1291-1323,
-// editor/file_system/editor_file_system.cpp:1597-1607, 1018-1025, 1076-1078;
-// ed1daf0). Updating the file system otherwise would take the change as seen,
-// and the scan would not read it again. A file as the editor last wrote or
-// read it is no change: the walk finds the editor's own saves too, and reading
-// a scene again clears its history.
+// removed, go to the editor's scan, as when it has focus again: it reads a
+// loaded resource that changed again, but not a script
+// (editor/editor_node.cpp:1124-1132, 1361-1394,
+// editor/file_system/editor_file_system.cpp:1015-1022, 1069-1075, 1593-1603;
+// 6b1d992). A graphical editor compiles a loaded script that changed again in
+// the scan's documentation update, which a headless editor skips (2253-2263,
+// 2304-2312; editor/editor_node.cpp:8569), so there reread() does. Updating
+// the file system otherwise would take the change as seen, and the scan would
+// not read it again. A file as the editor last wrote or read it is no change:
+// the walk finds the editor's own saves too, and reading a scene again clears
+// its history.
 //
 // A file that Godot holds unsaved changes of is a conflict, told once to Godot
 // and to every session. A tab or a scene keeps its
@@ -1009,6 +1017,7 @@ void LspServer::refresh() {
 			deleted.push_back(to_godot(file));
 		}
 	}
+	const bool headless = DisplayServer::get_singleton()->get_name() == "headless";
 	for (const std::string &file : changed) {
 		if (file_unchanged(file)) {
 			conflicts.erase(file);
@@ -1030,6 +1039,14 @@ void LspServer::refresh() {
 			}
 		} else {
 			scan = true;
+		}
+		if (headless && extension == "gd") {
+			if (ResourceLoader::get_singleton()->has_cached(to_godot(file))) {
+				rereading.insert(file);
+			} else {
+				// Loaded again, the file is compiled as it is now.
+				SceneIndex::get().script_compiled(file, true);
+			}
 		}
 	}
 	PackedStringArray told_now;
@@ -1078,6 +1095,47 @@ void LspServer::refresh() {
 		disk_changed();
 		EditorInterface::get_singleton()->get_resource_filesystem()->scan_sources();
 	}
+}
+
+// The loaded GDScript files that changed on disk, compiled again from their
+// files once the editor's scan has ended, which first reads their global
+// classes, as a graphical editor's scan compiles those that its script editor
+// does not have open (editor/file_system/editor_file_system.cpp:1781-1792,
+// 2253-2263, 2285-2302, 2304-2312; modules/gdscript/gdscript.cpp:2566-2568;
+// 6b1d992). With reload(true), which an instance does not refuse
+// (gdscript.cpp:751-755). One that fails is tried again after the others,
+// which it may use, while more compile; then it cannot be read until it
+// compiles again, as in a new process (SceneIndex::script_compiled()).
+void LspServer::reread() {
+	if (rereading.empty() || scan_waiting || EditorInterface::get_singleton()->get_resource_filesystem()->is_scanning()) {
+		return;
+	}
+	std::vector<std::string> pending(rereading.begin(), rereading.end());
+	rereading.clear();
+	for (size_t before = pending.size() + 1; !pending.empty() && pending.size() < before;) {
+		before = pending.size();
+		std::vector<std::string> failed;
+		for (const std::string &file : pending) {
+			const String path = to_godot(file);
+			const Ref<Script> script = ResourceLoader::get_singleton()->get_cached_ref(path);
+			if (script.is_null()) {
+				SceneIndex::get().script_compiled(file, true);
+				continue;
+			}
+			const Ref<FileAccess> source = FileAccess::open(path, FileAccess::READ);
+			bool compiled = false;
+			if (source.is_valid()) {
+				script->set_source_code(source->get_as_text());
+				compiled = script->reload(true) == OK;
+			}
+			SceneIndex::get().script_compiled(file, compiled);
+			if (!compiled) {
+				failed.push_back(file);
+			}
+		}
+		pending = std::move(failed);
+	}
+	disk_changed();
 }
 
 // Taken as the editor wrote them, so that they are not read back: that gives

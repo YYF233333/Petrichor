@@ -596,6 +596,16 @@ void SceneIndex::files_changed(const std::set<std::string> &p_files) const {
 	changes++;
 }
 
+void SceneIndex::script_compiled(const std::string &p_path, bool p_compiled) const {
+	std::lock_guard<std::mutex> lock(mutex);
+	if (p_compiled) {
+		uncompiled.erase(p_path);
+	} else {
+		uncompiled.insert(p_path);
+	}
+	changes++;
+}
+
 void SceneIndex::write_begins(const std::set<std::string> &p_files) const {
 	std::lock_guard<std::mutex> lock(mutex);
 	written.insert(p_files.begin(), p_files.end());
@@ -958,6 +968,12 @@ std::optional<compiler::ForeignClass> SceneIndex::foreign_class(const std::strin
 			}
 		}
 		return result;
+	}
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (uncompiled.count(p_path)) {
+			return std::nullopt;
+		}
 	}
 	const Ref<Script> script = load_resource(path);
 	if (script.is_null()) {
