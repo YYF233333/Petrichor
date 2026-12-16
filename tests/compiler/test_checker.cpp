@@ -1,5 +1,10 @@
 #include "doctest.h"
+#include "fake_engine.h"
 #include "helpers.h"
+
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
 
 using namespace petrichor;
 using namespace petrichor::tests;
@@ -301,6 +306,74 @@ TEST_CASE("GDScript's own functions") {
 	CHECK(has_error(in_function("var t: Variant = 3\nvar b := is_instance_of(self, t)"), "is_instance_of() takes a class name, a TYPE_* constant or a Script, not Variant; test it with is Script first."));
 	CHECK(has_error(in_function("var t := 3\nvar b := is_instance_of(self, t)"), "is_instance_of() takes a class name, a TYPE_* constant or a Script, not int."));
 	CHECK(has_error(in_function("var b := is_instance_of(3, GDScript.new())"), "is_instance_of() tests objects against a Script, not int."));
+}
+
+namespace {
+
+// The fake engine, counting the lookups a check makes in it: work that grows
+// as the check's, the same on every machine. Past `limit` the check would run
+// for long, so the run stops.
+class CountingEngine : public FakeEngine {
+	bool count() const {
+		if (++asked > limit) {
+			FAIL_CHECK("The check made more than " << limit << " lookups.");
+			std::cout << std::flush;
+			std::_Exit(EXIT_FAILURE);
+		}
+		return true;
+	}
+
+public:
+	mutable size_t asked = 0;
+	size_t limit = SIZE_MAX;
+
+	bool class_exists(const std::string &p_class) const override { return count() && FakeEngine::class_exists(p_class); }
+	bool is_singleton(const std::string &p_class) const override { return count() && FakeEngine::is_singleton(p_class); }
+	std::optional<EngineMethod> find_method(const std::string &p_class, const std::string &p_method) const override { return count() ? FakeEngine::find_method(p_class, p_method) : std::nullopt; }
+	std::optional<EngineProperty> find_property(const std::string &p_class, const std::string &p_property) const override { return count() ? FakeEngine::find_property(p_class, p_property) : std::nullopt; }
+	std::optional<EngineMethod> find_signal(const std::string &p_class, const std::string &p_signal) const override { return count() ? FakeEngine::find_signal(p_class, p_signal) : std::nullopt; }
+	std::optional<int64_t> find_constant(const std::string &p_class, const std::string &p_constant) const override { return count() ? FakeEngine::find_constant(p_class, p_constant) : std::nullopt; }
+};
+
+// The initializer of a local in a class with the header `p_head`: `p_inner`
+// with `p_open` before it and `p_close` after it `p_depth` times.
+std::string nested(const std::string &p_head, const std::string &p_open, const std::string &p_inner, const std::string &p_close, int p_depth) {
+	std::string value = p_inner;
+	for (int i = 0; i < p_depth; i++) {
+		value = p_open + value + p_close;
+	}
+	return p_head + "\n\nfunc f() -> void:\n\tvar x := " + value + "\n\tprint(x)\n";
+}
+
+// Checks that a source with an error, nested 30 levels deep, makes about
+// three times the lookups of one nested 10 levels deep.
+void check_linear(const std::string &p_head, const std::string &p_open, const std::string &p_inner, const std::string &p_close) {
+	compiler::CompileOptions options;
+	options.path = "res://test.pet";
+	CountingEngine shallow;
+	REQUIRE_MESSAGE(!compiler::compile(nested(p_head, p_open, p_inner, p_close, 10), shallow, options).ok(), nested(p_head, p_open, p_inner, p_close, 10));
+	CountingEngine deep;
+	deep.limit = 4 * shallow.asked;
+	INFO(nested(p_head, p_open, p_inner, p_close, 30));
+	CHECK(!compiler::compile(nested(p_head, p_open, p_inner, p_close, 30), deep, options).ok());
+}
+
+} // namespace
+
+// After an error, the checker tries other readings of a call, which check
+// its parts again: there a try at each level doubled the work. An editor
+// checks as code is written.
+TEST_CASE("an error inside nested calls of utility functions is checked in time that grows with their depth (spec §2.6)") {
+	check_linear("extends Node", "abs(", "missing", ")");
+	check_linear("class_name Probe\nextends Node", "abs(", "missing", ")");
+	check_linear("extends Node", "str(", "missing", ")");
+	check_linear("extends Node", "Vector2(", "missing", ")");
+}
+
+TEST_CASE("an error in a chain of calls on T? values is checked in time that grows with its length (spec §3.4)") {
+	check_linear("extends Node", "", "get_parent()", ".get_parent()");
+	check_linear("extends Node", "", "owner", ".owner");
+	check_linear("class_name Probe\nextends Node\n\nfunc me() -> Probe?:\n\treturn None", "", "me()", ".me()");
 }
 
 // The countdown of the documentation of _iter_init (doc/classes/Object.xml:217-240; ed1daf0).
