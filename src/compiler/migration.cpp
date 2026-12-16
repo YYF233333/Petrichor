@@ -391,48 +391,6 @@ std::string renamed_in_resource(const std::string &p_text, const std::map<std::s
 	return result + p_text.substr(done);
 }
 
-std::string triple_quoted(const std::string &p_text, int &r_count, std::vector<TextEdit> *r_edits) {
-	std::string text = p_text;
-	for (bool more = true; more;) {
-		more = false;
-		std::vector<Diagnostic> ignored;
-		const std::shared_ptr<const SourceFile> source = tokenize(text, ignored);
-		for (const Token &token : source->tokens) {
-			if (token.kind != TokenKind::String && token.kind != TokenKind::StringName && token.kind != TokenKind::NodePath) {
-				continue;
-			}
-			const bool raw = text[token.offset] == 'r';
-			const size_t quote = token.offset + (raw || token.kind != TokenKind::String ? 1 : 0);
-			const std::string triple(3, text[quote]);
-			if (text.compare(quote, 3, triple) == 0) {
-				continue;
-			}
-			// Where GDScript ends it, and whether a line ends before.
-			bool spans = false;
-			size_t end = quote + 1;
-			for (; end < text.size() && text[end] != text[quote]; end++) {
-				if (text[end] == '\\' && (!raw || text[end + 1] == text[quote] || text[end + 1] == '\\')) {
-					end += !raw && text.compare(end + 1, 2, "\r\n") == 0 ? 2 : 1;
-				} else if (text[end] == '\n') {
-					spans = true;
-				}
-			}
-			if (spans && end < text.size()) {
-				text.replace(end, 1, triple);
-				text.replace(quote, 1, triple);
-				if (r_edits) {
-					r_edits->push_back({ uint32_t(end), uint32_t(end + 1), 3 });
-					r_edits->push_back({ uint32_t(quote), uint32_t(quote + 1), 3 });
-				}
-				r_count++;
-				more = true;
-				break;
-			}
-		}
-	}
-	return text;
-}
-
 Migrated::Migrated(const ProjectApi &p_under, const std::set<std::string> &p_files) :
 		ProjectLayer(p_under) {
 	for (const std::string &file : p_files) {
@@ -441,9 +399,7 @@ Migrated::Migrated(const ProjectApi &p_under, const std::set<std::string> &p_fil
 	}
 	for (const std::string &file : p_files) {
 		int count = 0;
-		std::vector<TextEdit> &made = edits[migrated_path(file)];
-		const std::string text = triple_quoted(under.script_source(file).value_or(std::string()), quoted, &made);
-		texts[migrated_path(file)] = renamed_in_script(text, migrated_path(file), renamed, count, &made);
+		texts[migrated_path(file)] = renamed_in_script(under.script_source(file).value_or(std::string()), migrated_path(file), renamed, count, &edits[migrated_path(file)]);
 	}
 }
 
@@ -2167,7 +2123,6 @@ Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const 
 	Migrated project(p_project, p_files);
 	declare_emitted(project);
 	Migration result;
-	result.quoted = project.quoted;
 	Report report(project.edits);
 	publish_inits(project, infer(p_engine, project, p_rounds, result, report), result, report);
 	Workspace workspace(p_project);

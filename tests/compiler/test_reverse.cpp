@@ -267,8 +267,7 @@ TEST_CASE("the re-parse check finds GDScript whose tree differs from the file's 
 }
 
 // What the forward migration writes comes back as the GDScript it came from,
-// but for the known rewrites, which this case covers the first two of:
-// - a multiline string written in triple quotes;
+// but for the known rewrites, which this case covers the first of:
 // - the `_: pass` added to a match that was not exhaustive;
 // - an autoload's name for a literal path from the root into it;
 // - a path to a file left in this language, still .pet, which GDScript loads;
@@ -309,6 +308,6 @@ TEST_CASE("GDScript migrated and converted back is the original, but for the kno
 	const compiler::Reversal reversal = compiler::reverse(fake_engine(), migrated, {});
 	REQUIRE(reversal.refused.empty());
 	CHECK(reversal.defects.empty());
-	CHECK(reversal.texts.at("res://unit.pet") == "class_name Unit\nextends Node\nenum Type { A, B }\nvar target: Node\n\n\nfunc heal() -> void:\n\tpass\n\n\nfunc wait() -> void:\n\tawait ready\n\tvar parent: Node = get_parent()\n\tprint(parent, \"\"\"a\nb\"\"\")\n\n\nfunc pick(type: Type) -> void:\n\tmatch type:\n\t\tType.A:\n\t\t\twait()\n\t\t_: pass\n");
+	CHECK(reversal.texts.at("res://unit.pet") == "class_name Unit\nextends Node\nenum Type { A, B }\nvar target: Node\n\n\nfunc heal() -> void:\n\tpass\n\n\nfunc wait() -> void:\n\tawait ready\n\tvar parent: Node = get_parent()\n\tprint(parent, \"a\nb\")\n\n\nfunc pick(type: Type) -> void:\n\tmatch type:\n\t\tType.A:\n\t\t\twait()\n\t\t_: pass\n");
 	CHECK(reversal.texts.at("res://user.pet") == user);
 }

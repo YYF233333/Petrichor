@@ -44,8 +44,18 @@ TEST_CASE("one cause gives one error") {
 
 TEST_CASE("a mistake within a line is reported where it is") {
 	CHECK(errors_of("func f():\n\tx = a +\n\ty = 1\n") == Errors{ "2:9: Expected an expression, found line break." });
-	// GDScript lets the string go on to the next line (spec §2.2).
-	CHECK(errors_of("func f():\n\tvar s = \"abc\n\ty = 1\n") == Errors{ "2:10: Unterminated string; a string that spans lines is written in triple quotes." });
+	// A string goes on to the next lines, as in GDScript (spec §2.2).
+	CHECK(errors_of("func f():\n\tvar s = \"abc\n\ty = 1\n") == Errors{ "2:10: Unterminated string." });
 	CHECK(errors_of("func f():\n\tvar s = \"abc") == Errors{ "2:10: Unterminated string." });
 	CHECK(errors_of("func f():\n\tx = 1\n\t\ty = 2\n") == Errors{ "3:3: Unexpected indentation." });
+}
+
+// Spec §2.2: a string that lacks its closing quote goes on through the code
+// after it, up to the next quote, as in GDScript.
+TEST_CASE("a syntax error right after a string that spans lines names the line the string starts on") {
+	CHECK(joined(errors_of("func f():\n\tlabel.text = \"Hello\n\tprint(\"done\")\n")) == "3:9: Expected a line break, found identifier. The string before it starts on line 2.\n3:13: Unterminated string.\n");
+	CHECK(joined(errors_of("func f():\n\tsay(\"Hello\n\tworld\" 2)\n")) == "3:8: Missing \",\". The string before it starts on line 2.\n");
+	// Not where the error does not follow the string, nor after one on a line.
+	CHECK(joined(errors_of("func f():\n\tsay(\"Hello\n\tworld\")\n\tx = = 1\n")) == "4:6: Expected an expression, found \"=\".\n");
+	CHECK(joined(errors_of("func f():\n\tsay(\"Hello world\" 2)\n")) == "2:19: Missing \",\".\n");
 }

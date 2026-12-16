@@ -9,4 +9,12 @@ func values() -> Array[String]:
 b",
 		"""c\
 d""",
+		"e
+f",
+		'g
+h',
+		r"i\
+j",
+		"k
+		l",
 	]

@@ -535,15 +535,16 @@ func _direct_calls(v: ValuesCheck, target: TargetCheck, plain_node: Node) -> voi
 
 # Spec §2.2: strings that go on to the next line have the values GDScript
 # gives them, also in the copies with CRLF line breaks that run.py writes.
+# The paths are literal, for the reverse group to rename.
 func _strings() -> void:
-	var expected := {
-		"": ["ab", "cd"],
-		"_crlf": ["a\nb", "c\nd"],
-	}
-	for suffix: String in expected:
-		var own: Array[String] = load("res://language/strings_check%s.pet" % suffix).new().values()
-		var reference: Array[String] = load("res://language/strings_reference%s.gd" % suffix).new().values()
-		_check(own == reference and own == expected[suffix], "strings that go on to the next line read as in GDScript, with %s line breaks: %s, GDScript %s" % ["CRLF" if suffix else "LF", own, reference])
+	var cases := [
+		["LF", load("res://language/strings_check.pet"), load("res://language/strings_reference.gd"), ["ab", "cd", "e\nf", "g\nh", "i\\\nj", "k\n\t\tl"]],
+		["CRLF", load("res://language/strings_check_crlf.pet"), load("res://language/strings_reference_crlf.gd"), ["a\nb", "c\nd", "e\r\nf", "g\r\nh", "i\\\r\nj", "k\r\n\t\tl"]],
+	]
+	for each: Array in cases:
+		var own: Array[String] = each[1].new().values()
+		var reference: Array[String] = each[2].new().values()
+		_check(own == reference and own == each[3], "strings that go on to the next line read as in GDScript, with %s line breaks: %s, GDScript %s" % [each[0], own, reference])
 
 
 func _division_by_zero(c: LanguageCheck) -> void:

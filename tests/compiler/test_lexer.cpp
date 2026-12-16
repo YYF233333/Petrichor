@@ -81,15 +81,21 @@ TEST_CASE("a digit the base lacks, a letter after a number, or a second decimal 
 	CHECK(tokens[0].int_value == 5);
 }
 
-TEST_CASE("triple-quoted strings span lines") {
+// Spec §2.2, as GDScript adds each character up to the closing quote
+// (modules/gdscript/gdscript_tokenizer.cpp:1094-1114; 6b1d992).
+TEST_CASE("strings in any quotes span lines, which are part of their values") {
 	std::vector<Diagnostic> errors;
-	const auto file = tokenize("\"\"\"a\n\"b\"\n\"\"\" '''c'''", errors);
+	const auto file = tokenize("\"\"\"a\n\"b\"\n\"\"\" '''c''' \"d\n'e'\" 'f\r\ng' &\"h\ni\" x", errors);
 	const std::vector<Token> &tokens = file->tokens;
 	CHECK(errors.empty());
-	REQUIRE(tokens.size() >= 2);
+	REQUIRE(tokens.size() >= 6);
 	CHECK(tokens[0].kind == TokenKind::String);
 	CHECK(tokens[0].text == "a\n\"b\"\n");
 	CHECK(tokens[1].text == "c");
+	CHECK(tokens[2].text == "d\n'e'");
+	CHECK(tokens[3].text == "f\r\ng");
+	CHECK((tokens[4].kind == TokenKind::StringName && tokens[4].text == "h\ni"));
+	CHECK((tokens[5].kind == TokenKind::Identifier && tokens[5].text == "x"));
 }
 
 // modules/gdscript/gdscript_tokenizer.cpp:929-1062.

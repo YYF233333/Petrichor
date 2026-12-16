@@ -191,12 +191,13 @@ TEST_CASE("a script migrated is a value of the class that the loader of this lan
 	CHECK(migration.errors.empty());
 }
 
-TEST_CASE("a string in single or double quotes that spans lines is written in triple quotes, which GDScript reads the same") {
+// Spec §2.2.
+TEST_CASE("a string in single or double quotes that spans lines stays as written") {
 	FakeProject project;
-	project.add_script("res://say.gd", "extends Node\n\n\nfunc _ready() -> void:\n\tprint(\"a\nb\", 'c\\'\nd', r\"e\\\"\nf\", &\"g\nh\", \"i\\\nj\")  # \"k\n");
+	const std::string say = "extends Node\n\n\nfunc _ready() -> void:\n\tprint(\"a\nb\", 'c\\'\nd', r\"e\\\"\nf\", &\"g\nh\", \"i\\\nj\")  # \"k\n";
+	project.add_script("res://say.gd", say);
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://say.gd" }, 10);
-	CHECK(migration.texts.at("res://say.pet") == "extends Node\n\n\nfunc _ready() -> void:\n\tprint(\"\"\"a\nb\"\"\", '''c\\'\nd''', r\"\"\"e\\\"\nf\"\"\", &\"\"\"g\nh\"\"\", \"i\\\nj\")  # \"k\n");
-	CHECK(migration.quoted == 4);
+	CHECK(migration.texts.at("res://say.pet") == say);
 	CHECK(migration.errors.empty());
 }
 
