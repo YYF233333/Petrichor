@@ -532,6 +532,33 @@ TEST_CASE("a preload constant used only as a type is no edge of a load cycle; a 
 	CHECK(contains(messages(compile_in("extends RefCounted\n\nconst Hud = preload(\"res://hud.gd\")\n\n\nfunc _init() -> void:\n\tprint(Hud)\n", project)), "(res://hud.gd -> res://board.pet -> res://test.pet)"));
 }
 
+// Spec §7.6: a container whose key or element is an enum of another file's
+// class holds ints, and building it loads no script: in the engine,
+// `const W: Dictionary[B.P, float] = {B.P.X: 1.0}` left b.pet unloaded
+// (12-17, build/check-crash-evidence/out/enumkey-*). Such a type is no edge of
+// a load cycle, in a constant or in the static initialization; an inner class
+// of that file is one.
+TEST_CASE("a container of an enum of another file's class is no edge of a load cycle; one of its inner class is") {
+	FakeProject project;
+	project.add_script("res://b.pet", "class_name B\nextends RefCounted\n\npub enum P { X, Y }\n\npub class Inner:\n\tpass\n\nconst SS = preload(\"res://test.pet\")\n\n\nstatic func weight() -> int:\n\treturn SS.W.size()\n", "B");
+	const std::string cycle = "(res://b.pet -> res://test.pet)";
+	for (const std::string code : { "pub const W: Dictionary[B.P, float] = {B.P.X: 1.0}\n", "pub const W: Array[B.P] = []\n", "pub const W: Dictionary[int, B.P] = {}\n", "pub const W := 1\nstatic var all: Array[B.P] = []\n" }) {
+		const std::string found = messages(compile_in("class_name T\nextends RefCounted\n\n" + code, project));
+		CHECK_MESSAGE(found.empty(), code, found);
+	}
+	CHECK(contains(messages(compile_in("class_name T\nextends RefCounted\n\npub const W: Array[B.Inner] = []\n", project)), cycle));
+	CHECK(contains(messages(compile_in("class_name T\nextends RefCounted\n\npub const W := 1\nstatic var all: Array[B.Inner] = []\n", project)), cycle));
+
+	// Nor is it in what the build lists for the run-time check.
+	project.sources["res://test.pet"] = "class_name T\nextends RefCounted\n\npub const W: Dictionary[B.P, float] = {B.P.X: 1.0}\n";
+	project.global_classes["T"] = "res://test.pet";
+	compiler::ScriptClasses classes(fake_engine(), &project);
+	CHECK(classes.loaded_by_loader("res://test.pet").empty());
+	project.sources["res://test.pet"] = "class_name T\nextends RefCounted\n\npub const W: Array[B.Inner] = []\n";
+	compiler::ScriptClasses again(fake_engine(), &project);
+	CHECK(again.loaded_by_loader("res://test.pet") == std::vector<std::string>{ "res://b.pet" });
+}
+
 namespace {
 
 // The shape of build/repro-cycle/static (12-15): res://foo.gd, of the GDScript

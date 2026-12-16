@@ -1750,9 +1750,13 @@ def run_cycles_group(godot):
             "base9.pet": 'class_name Base9\nextends RefCounted\n\nstatic var sub := Loader9.load_sub()\n',
             "sub9.pet": "class_name Sub9\nextends Base9\n",
             "loader9.gd": 'class_name Loader9\nextends RefCounted\n\n\nstatic func load_b() -> Script:\n\treturn load("res://s9b.pet")\n\n\nstatic func load_sub() -> Script:\n\treturn load("res://sub9.pet")\n',
+            # A container keyed by an enum of another class holds ints and
+            # loads no script, so with the preload back it closes no cycle.
+            "e10.pet": 'class_name E10\nextends RefCounted\n\npub const W: Dictionary[B10.P, float] = {B10.P.X: 1.0}\n\n\nstatic func _static_init() -> void:\n\tprint("e10: W = ", W, ", b10.pet cached: ", ResourceLoader.has_cached("res://b10.pet"))\n',
+            "b10.pet": 'class_name B10\nextends RefCounted\n\npub enum P { X, Y }\n\nconst E = preload("res://e10.pet")\n\n\nstatic func weight() -> float:\n\treturn E.W[P.X]\n',
         }
         after = {"s7a.pet": "s7b.pet", "base8.pet": "sub8.pet"}
-        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s9a.pet", "base9.pet"):
+        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s9a.pet", "base9.pet", "e10.pet", "b10.pet"):
             name = first.replace(".", "_")
             then = f'\tprint("cycles: {after[first]} loads after it: ", (load("res://{after[first]}") as Script).can_instantiate())\n' if first in after else ""
             files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n{then}\tget_tree().quit()\n'
@@ -1781,6 +1785,9 @@ def run_cycles_group(godot):
             ("s2b.pet", []),
             ("s2c.pet", ["s2c: static init went on, hud = res://hud2c.gd"]),
         ]
+        for first in ("e10.pet", "b10.pet"):
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: a container keyed by another class's enum loads no script: {first}", code, output, ["e10: W = { 0: 1.0 }, b10.pet cached: false", f"cycles: {first} loaded: true"])
         for first, lines in no_cycles:
             code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
             expect_run(f"cycles: a class named in a node path closes no cycle: {first} loads", code, output, lines + [f"cycles: {first} loaded: true"])
