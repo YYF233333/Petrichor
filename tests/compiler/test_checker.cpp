@@ -376,6 +376,23 @@ TEST_CASE("an error in a chain of calls on T? values is checked in time that gro
 	check_linear("class_name Probe\nextends Node\n\nfunc me() -> Probe?:\n\treturn None", "", "me()", ".me()");
 }
 
+// Corpus v3 writes `not` or `!` after another operator in 56 places, 51 of
+// them after `==`.
+TEST_CASE("not after another operator negates what follows up to and, or or a conditional, as in GDScript (spec §1.2)") {
+	// sourceofmana sources/gui/Login.gd:252, Castlevania-Remnants-of-Darkness
+	// SampleProject/Scripts/Stage_elements/door.gd:48, terrain-autotiler
+	// addons/terrain_autotiler/core/updater/search_pattern_assigner.gd:431,
+	// galaxian2 game/tests/contract_frame.gd:95, landscapelab
+	// addons/building_graph_editor/BuildingGraphSystem/BuildingGraphEditor.gd:106.
+	const std::string signature = "func f(pressed: bool, started: bool, flip_h: bool, flipped_to_left: bool, patterns: Array, completed: bool, failed: bool, success: bool, kind: String, is_input: bool) -> void:";
+	require_ok(compile(in_function("print([pressed != not started, flip_h == !flipped_to_left, \"possible = %s\" % not patterns.is_empty()])\n"
+								   "print(completed == success and failed == not success, (kind != \"\") == is_input and (kind != \"\") == not is_input)",
+			signature)));
+	// The test that the fix writes for `not x` stays the operand.
+	CHECK(fixed(in_function("var n: Node? = None\nvar b := true == not n")) == in_function("var n: Node? = None\nvar b := true == (n == None)"));
+	CHECK(fixed(in_function("var s := \"\"\nvar b := false != !s")) == in_function("var s := \"\"\nvar b := false != (s == \"\")"));
+}
+
 // The countdown of the documentation of _iter_init (doc/classes/Object.xml:217-240; ed1daf0).
 static const char *const COUNTDOWN = "extends RefCounted\n\nvar from := 3\n\n"
 									 "func _iter_init(iter):\n\titer[0] = from\n\treturn from > 0\n\n"
