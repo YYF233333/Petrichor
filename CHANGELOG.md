@@ -33,6 +33,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language: A lambda's block ends the expression around it, as in GDScript, so a next line starting with `if`, an operator or a postfix begins a statement, where it was read into the expression, with errors or another meaning ([12925999](https://github.com/YYF233333/Petrichor/commit/12925999)).
 - Language: A container whose key or element is an enum of another file's class, as in `Dictionary[B.P, float]`, is no longer an edge of a load cycle, so a preload back from that file compiles ([0c425fbe](https://github.com/YYF233333/Petrichor/commit/0c425fbe)).
 - Runtime: An element that GDScript reads out of a container of this language's own types, such as `Array[(func(Enemy) -> void)?]`, and passes back where a function type is expected, as an argument, a member, a signal argument or an await result, now fails the entry check, where it was taken as a function value whose call reported a freed object ([b4c3d477](https://github.com/YYF233333/Petrichor/commit/b4c3d477)).
 - Runtime: Program errors write an Option of a function type as `(func(A) -> B)?`, as the compiler does, where they wrote `func(A) -> B?`, a function returning `B?` ([b4c3d477](https://github.com/YYF233333/Petrichor/commit/b4c3d477)).

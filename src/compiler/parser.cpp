@@ -50,10 +50,13 @@ class Parser {
 	int inline_lambdas = 0;
 	// The last statement ended in a semicolon, and another follows on its line.
 	bool semicolon = false;
-	// Right after the block of a lambda, which ends the statement it is in;
+	// Right after the block of a lambda, which ends the expression and the
+	// statement it is in, as in GDScript, so the next line begins a statement
+	// (modules/gdscript/gdscript_parser.cpp:2027-2045, 2820; 6b1d992);
 	// cleared when that statement ends.
 	uint32_t block_end = NO_OFFSET;
 	int block_end_stops = 0;
+	bool after_block() const { return at == block_end; }
 	// In the operand of `await`, outside brackets: `await f()?` is
 	// `(await f())?` (spec §8.2), so `?` ends the operand.
 	bool awaiting = false;
@@ -278,7 +281,7 @@ class Parser {
 		while (!check(TokenKind::EndOfFile) && !is_layout(peek().kind)) {
 			// The line ended with the block of a lambda. The statement around it
 			// ends there; stopping is bounded so that recovery always moves on.
-			if (at == block_end && block_end_stops < 8) {
+			if (after_block() && block_end_stops < 8) {
 				block_end_stops++;
 				failed = false;
 				return;
@@ -438,7 +441,7 @@ class Parser {
 		const bool was_awaiting = awaiting;
 		awaiting = false;
 		auto expr = conditional();
-		while (check(TokenKind::As) && wrap(peek())) {
+		while (!after_block() && check(TokenKind::As) && wrap(peek())) {
 			auto cast = make(ExprKind::Cast, advance());
 			cast->cast_type = type_ref();
 			cast->range = span(expr->range.first);
@@ -452,7 +455,7 @@ class Parser {
 	std::unique_ptr<Expr> conditional(std::unique_ptr<Expr> p_first = nullptr) {
 		const Chain chain(*this, !p_first);
 		auto expr = operators(OR, std::move(p_first));
-		if (!check(TokenKind::If) || !wrap(peek())) {
+		if (after_block() || !check(TokenKind::If) || !wrap(peek())) {
 			return expr;
 		}
 		auto result = make(ExprKind::Conditional, advance());
@@ -494,6 +497,9 @@ class Parser {
 
 	// Of the binary operator that comes next, or NONE.
 	Level binary_level() const {
+		if (after_block()) {
+			return NONE;
+		}
 		switch (peek().kind) {
 			case TokenKind::Or:
 				return OR;
@@ -630,7 +636,7 @@ class Parser {
 	std::unique_ptr<Expr> type_test() {
 		const Chain chain(*this);
 		auto expr = check(TokenKind::Await) ? awaited() : postfix();
-		while (check(TokenKind::Is) && wrap(peek())) {
+		while (!after_block() && check(TokenKind::Is) && wrap(peek())) {
 			auto test = make(ExprKind::TypeTest, advance());
 			test->bool_value = match(TokenKind::Not);
 			test->cast_type = type_ref();
@@ -674,7 +680,7 @@ class Parser {
 	// A call takes the place of the name or member it calls, at its level.
 	std::unique_ptr<Expr> postfix(std::unique_ptr<Expr> p_expr) {
 		auto expr = std::move(p_expr);
-		while (true) {
+		while (!after_block()) {
 			if ((check(TokenKind::Period) || check(TokenKind::BracketOpen) || (check(TokenKind::Question) && !awaiting)) && !wrap(peek())) {
 				return expr;
 			}
@@ -720,6 +726,7 @@ class Parser {
 				return expr;
 			}
 		}
+		return expr;
 	}
 
 	// `$Head/Camera`, `$"../Level"`, `%Name` or `$%Name/Child` (spec §7.1).
@@ -1020,12 +1027,12 @@ class Parser {
 	void end_of_statement() {
 		if (inline_lambdas > 0) {
 			semicolon = match(TokenKind::Semicolon) && !ends_inline();
-			if (!semicolon && !ends_inline() && at != block_end) {
+			if (!semicolon && !ends_inline() && !after_block()) {
 				fail(peek(), std::string("Expected the end of the lambda, found ") + token_name(peek().kind) + ".");
 			}
 			return;
 		}
-		if (at == block_end) {
+		if (after_block()) {
 			block_end = NO_OFFSET;
 			return;
 		}
