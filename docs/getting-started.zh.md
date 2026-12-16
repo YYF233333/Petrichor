@@ -44,6 +44,8 @@ WARNING: This Godot editor loaded Petrichor only after it started: ...
 
 这次会话里，用到 Petrichor 类的脚本可能报出实际不存在的错误，检查结果也可能不对。`pet` 交给这个编辑器的命令不会执行，而是以 `2` 退出并说明原因。重启编辑器即可，第二次打开就不再出现这条警告。
 
+想在新克隆上避开这一步，就先在项目根目录运行一次 `addons/petrichor/pet check`（它会先导入项目），或者 `godot --headless --import`，再打开编辑器。
+
 在 Windows 上，另一个 Godot 进程开着同一项目时启动编辑器，也会出现这条警告，例如 `pet` 命令正在运行时。等那个进程结束，再重启编辑器。
 
 出现这条警告时，Godot 还可能停用用到 Petrichor 类的插件，并把这一改动保存进 `project.godot`。重启之后，这些插件仍是停用状态。
