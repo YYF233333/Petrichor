@@ -1509,8 +1509,8 @@ def lsp_reply(stream, id):
 
 
 def run_pet(project, *args, env=None):
-    # A headless command empties pet.log before starting its editor
-    # (src/pet/pet.cpp, open_project). Read it before the next command.
+    # A headless command's log replaces pet.log as pet ends
+    # (src/pet/pet.cpp, run_headless). Read it before the next command.
     executable = project / "addons" / "petrichor" / PET
     try:
         ran = subprocess.run([executable, *args], capture_output=True, timeout=TIMEOUT, env=env)
@@ -2085,7 +2085,7 @@ def check_migrate(godot):
 
 def read_pet_logs(project):
     """The editors that pet starts write their output to its logs
-    (src/pet/pet.cpp:690, 729), which run.py reads for sanitizer reports."""
+    (src/pet/pet.cpp:825, 861), which run.py reads for sanitizer reports."""
     for log in (project / ".godot" / "petrichor").glob("*.log"):
         without_sanitizer_reports(log.read_text(encoding="utf-8", errors="replace"), f"pet's {log}")
 
