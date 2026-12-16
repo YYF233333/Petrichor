@@ -4,7 +4,6 @@
 #include "compiler/engine_api.h"
 #include "compiler/project_api.h"
 
-#include <any>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -71,12 +70,13 @@ std::vector<LoadEdge> load_edges(const ClassDecl &p_file, const std::string &p_p
 
 // What a check read: other scripts, by declaration_hash(),
 // and each question asked of the project, with a test of whether a later pass
-// still gets the same answer.
+// still gets the same answer. The reads that merge a test share it, and the
+// tests of a pass share its answers.
 struct Reads {
 	std::map<std::string, uint64_t> scripts;
 	// By their whole text: the scripts in whose lines a resource check reports.
 	std::map<std::string, uint64_t> sources;
-	std::map<std::string, std::function<bool(ScriptClasses &)>> answers;
+	std::map<std::string, std::shared_ptr<const std::function<bool(ScriptClasses &)>>> answers;
 	// It read a file whose check was in progress, so no later check reuses it.
 	bool partial = false;
 
@@ -149,7 +149,7 @@ class ScriptClasses {
 	std::map<std::string, std::set<std::string>> readers;
 	std::vector<std::string> partial;
 	std::map<std::string, Checking> checking;
-	std::map<std::string, std::any> answered; // By the questions' keys.
+	std::map<std::string, std::shared_ptr<const void>> answered; // By the questions' keys.
 	// The checks that record reads, innermost last, with their files.
 	std::vector<std::pair<std::string, Reads>> frames;
 	std::map<std::string, std::pair<uint64_t, uint64_t>> hashes; // declaration_hash() and hash_source() of files read.
@@ -166,7 +166,7 @@ class ScriptClasses {
 	// The answer to a question, asked once. What the question reads is its
 	// own, not the check's.
 	template <typename T>
-	const T &asked(const std::string &p_key, const std::function<T(ScriptClasses &)> &p_question);
+	std::shared_ptr<const T> asked(const std::string &p_key, const std::function<T(ScriptClasses &)> &p_question);
 	// Notes in the innermost check the answer to a question, which it gets
 	// again in a later pass to see whether the answer changed.
 	template <typename T>

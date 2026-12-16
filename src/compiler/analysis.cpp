@@ -59,7 +59,7 @@ bool Analysis::unchanged(const Reads &p_reads) {
 		}
 	}
 	for (const auto &[question, same] : p_reads.answers) {
-		if (!same(*classes)) {
+		if (!(*same)(*classes)) {
 			return false;
 		}
 	}
