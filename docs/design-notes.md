@@ -415,6 +415,8 @@ Petrichor 不为 `Node` 和 `Resource` 脚本的 `_init` 另设必须无参的�
 
 共享子资源被意外改写的典型案例出现在 `godot-open-rpg` 的 `interaction_popup.tscn`：内嵌的 `CircleShape2D` 没有设为局部于场景，`interaction_popup.gd:30` 修改了它的半径，而 `main.tscn:484-486` 中只有一个实例将其设为 64。资源环相关问题见[暗坑清单](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/pitfalls.md) G-19、G-20、G-34。
 
+导出的 packed 数组不另加按实例复制的机制，与 GDScript 一样由场景的各个实例共用（维护者 2026-12-16）。引擎实例化场景时只为每个实例复制 Array 和 Dictionary，packed 数组只在继承场景为根节点存下的值上深复制。存下的值经 `set` 交给节点，本语言分不出这次写入与代码的按名写入（[引擎事实](engine-facts.md)）。
+
 向上访问在[语料计数](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/corpus-counts.md)中的分布如下：
 
 - 调用自身的 `get_parent()` 共 174 处，其中 62 处直接访问成员（分布在 46 个文件），判空仅 3 处（含 `beehave` 在挂上父节点前运行的 setter）；v2 中判空增至 34 处，分布在 17 库（[v2 复跑](https://github.com/YYF233333/petrichor-corpus/blob/main/surveys/v2-rerun.md)）；
@@ -540,7 +542,7 @@ Petrichor 沿用 GDScript 的做法，允许把 autoload 名直接写在类型�
   - **静态变量**：GDScript 在编辑器中只初始化 tool 脚本的静态变量，非 tool 类的静态函数读到默认值或 null。编辑器的一次运行持续到重启编辑器，所以初始化式的改动也让静态变量重新开始，否则要重启编辑器才生效。结构改动即使没碰静态变量也重新开始。保留下来的值可能是旧版本类的实例，如 `Item` 改了成员之后的 `static var cache: Array[Item]`，类型就不再可信。只在所依赖的类都没变时保留，又要逐个分析每个静态变量的依赖。
   - **静态初始化在第一次用到类时运行**：编辑器中本语言的类本来就在名字被求值时才加载，所以即使让 tool 文件加载时就初始化，也回不到 GDScript 的时刻，还要为每个加载的 tool 文件完整编译一次。用到类就初始化，初始化的单位和顺序就与游戏相同：经子类读写基类的静态变量时子类也初始化，内部类随外层类初始化，没有静态变量的类也运行 `_static_init()`。语料 v3 中带静态代码的 tool 文件有 164 个，其中 16 个在编辑器里靠加载时运行的副作用，其余不靠。这 16 个分别是 twitcher 的 14 个日志上下文、godot-mcp 的 `mcp_logger.gd` 和 godot-global-project 的 `plugins_enabler.gd`（2026-12-16 读源码），列为已知限制。
   - **工具按钮**：游戏自有代码中有 105 处，分布在 56 个文件、10 库。抽取到的 90 处初始值中，86 处是方法名，3 处 `bind`，1 处 lambda。多选时要按名字转发，须给 `pub` 方法另造按名字的 `Callable`，成为方法值规则中仅此一处的例外。多选后使用工具按钮的频率从代码中看不出，所以先作为已知限制。
-- **续行缩进与测试框架**：真实代码里括号续行大多只缩进一层，而官方风格指南要求两层。由于 Petrichor 的类不能继承 `gdUnit4` 和 `GUT` 的 GDScript 基类，测试先留在 GDScript 中，通过 `pub` 成员驱动（v2 的 200 个仓库里有 23 个写了测试，全部使用这两者）。GDScript 本身没有内置测试运行器，Petrichor 的测试运行器同样留到第一版之后。
+- **续行缩进与测试框架**：真实代码里括号续行大多只缩进一层，而官方风格指南要求两层。由于 Petrichor 的类不能继承 `gdUnit4` 和 `GUT` 的 GDScript 基类，测试先留在 GDScript 中，通过 `pub` 成员驱动（v2 的 200 个仓库里有 23 个写了测试，全部使用这两者）。语料 v3 另有约 60 个仓库的测试不用这两者，多为自写的基类或 `extends SceneTree` 的脚本，可以随项目一起迁移；用 Vest 的 3 个仓库则同样留在 GDScript 中（2026-12-16 按文件特征估计）。GDScript 本身没有内置测试运行器。Petrichor 的原生测试框架排在 0.6，先取最小形态（维护者 2026-12-16），它做成后，迁移被这两种插件挡住时提示转用它。
 
 ## 3. 考虑过但没有采用的方案
 
