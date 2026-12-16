@@ -479,22 +479,32 @@ TEST_CASE("a base class has the types its scenes give, also after a script used 
 }
 
 #ifndef ASAN_ENABLED
-TEST_CASE("what the checks of the scenes placing a script keep grows with the scenes, not with their square") {
-	// The check of the script in a scene that lacks a node it names asks
-	// which scenes place the script, and each such check keeps the answer, to
-	// see in a later pass whether it changed.
-	const auto kept = [](int p_scenes) {
-		FakeProject project;
-		project.add_script("res://unit.pet", "extends Node\n\nfunc leave():\n\t$Missing.queue_free()\n");
-		for (int i = 0; i < p_scenes; i++) {
-			compiler::Scene scene;
-			scene.path = "res://level_" + std::to_string(i) + ".tscn";
-			scene.nodes = { { ".", "Node", "" }, { "Unit", "Node", "res://unit.pet" } };
-			for (int n = 0; n < 40; n++) {
-				scene.nodes.push_back({ "Prop" + std::to_string(n) + std::string(256, 'x'), "Node", "" });
-			}
-			project.scenes.push_back(scene);
+namespace {
+
+// A script that names a node its scenes lack, and `p_scenes` large scenes
+// that place it. Each check of the script in one of them asks which scenes
+// place the script, and keeps the answer, to see in a later pass whether it
+// changed.
+FakeProject placed(int p_scenes) {
+	FakeProject project;
+	project.add_script("res://unit.pet", "extends Node\n\nfunc leave():\n\t$Missing.queue_free()\n");
+	for (int i = 0; i < p_scenes; i++) {
+		compiler::Scene scene;
+		scene.path = "res://level_" + std::to_string(i) + ".tscn";
+		scene.nodes = { { ".", "Node", "" }, { "Unit", "Node", "res://unit.pet" } };
+		for (int n = 0; n < 40; n++) {
+			scene.nodes.push_back({ "Prop" + std::to_string(n) + std::string(256, 'x'), "Node", "" });
 		}
+		project.scenes.push_back(scene);
+	}
+	return project;
+}
+
+} // namespace
+
+TEST_CASE("what the checks of the scenes placing a script keep grows with the scenes, not with their square") {
+	const auto kept = [](int p_scenes) {
+		const FakeProject project = placed(p_scenes);
 		const size_t before = live_bytes();
 		compiler::Workspace workspace(project);
 		compiler::Analysis analysis(fake_engine(), workspace);
@@ -508,6 +518,30 @@ TEST_CASE("what the checks of the scenes placing a script keep grows with the sc
 	const size_t twenty = kept(20);
 	INFO(ten, " and ", twenty, " bytes");
 	CHECK(twenty < 3 * ten);
+}
+
+TEST_CASE("a pass that finds an answer unchanged keeps no second copy of it") {
+	FakeProject project = placed(20);
+	compiler::Workspace workspace(project);
+	compiler::Analysis analysis(fake_engine(), workspace);
+	const auto check = [&] {
+		workspace.disk_changed();
+		const compiler::Analysis::Pass pass(analysis);
+		analysis.check_scenes(project.scene_paths());
+	};
+	const int64_t before = int64_t(live_bytes());
+	check();
+	const int64_t first = int64_t(live_bytes()) - before;
+	// What one scene stores, which only that scene's check reads.
+	compiler::SceneValue value;
+	value.type = "int";
+	value.integer = 3;
+	project.scenes[0].nodes[0].properties = { { "speed", value } };
+	check();
+	REQUIRE(analysis.checks_run() == 21);
+	const int64_t second = int64_t(live_bytes()) - before;
+	INFO(first, " and ", second, " bytes");
+	CHECK(second - first < first / 4);
 }
 #endif
 
