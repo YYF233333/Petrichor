@@ -767,8 +767,14 @@ GDScript 采用渐进类型，场景中的静态信息（节点路径、信号�
 
 ### 7.3 向上访问
 
-- autoload 用全局名访问，类型为其脚本的类。全局名指引擎启动时以它登记的节点，此后该节点被替换或改名，全局名仍指它，与 GDScript 相同。`X` 是 autoload 时，字面量路径 `/root/X` 报编译错误，快速修复改为 `X`。
-- `X` 不是 autoload 时，`$"/root/X"` 与 `get_node("/root/X")` 相同，类型为 `Node`，转具体类型须显式转换。
+- autoload 用全局名访问，类型为其脚本的类。全局名指引擎启动时以它登记的节点，此后该节点被替换或改名，全局名仍指它，与 GDScript 相同。
+- 字面量路径 `/root/X` 指此时根节点下名为 `X` 的节点，`$"/root/X"` 与 `get_node("/root/X")` 相同。`X` 是 autoload 时：
+  - 类型为该 autoload 的类，`get_node_or_null` 的类型为其 `T?`；
+  - 取到的节点不属于这个类时报程序错误。取不到节点时，`get_node_or_null` 得 `None`，`$` 和 `get_node` 报程序错误；
+  - 更深的路径 `/root/X/…` 类型为 `Node`；
+  - 给出提示 `autoload_by_path`，建议改用全局名，因为 autoload 被改名或替换后，路径就指向别的节点。`X` 在此处被更近的声明遮蔽时不给提示；
+  - `$` 和对本节点调用的 `get_node` 有快速修复，改为 `X` 或 `X.get_node("…")`。
+- `X` 不是 autoload 时，类型为 `Node`，转具体类型须显式转换。
 - 父节点和 owner 要求写作类级注解 `@parent(T)`、`@owner(T)`，声明后 `get_parent()`、`$".."` 和 `owner` 的类型为 `T`。未声明时 `get_parent()` 和 `owner` 为 `Node?`，`$".."` 和 `get_node("..")` 为 `Node`，写 `get_parent().x` 或 `owner.x` 报编译错误。快速修复按场景推断公共类型，补上 `@parent(T)` / `@owner(T)`，或在调用处加 `.unwrap()`：
 
   ```gdscript
