@@ -1073,17 +1073,17 @@ def run_migration_group(godot, name, prepare, migrated_scripts, check_format, *s
         scripts = sorted(migrated_scripts.rglob("*.pet"))
         # Trigger the same scene analysis as a migrated script; this file is
         # never attached to a node and the original game stays GDScript. The
-        # build imports the copy in its first scan.
+        # copy is imported first, as pet does, so that the build's editor
+        # loads the library as it starts: one that loads it in its first
+        # scan runs no command.
         baseline = original / "petrichor_analysis_baseline.pet"
         assert not baseline.exists()
         baseline.write_text("extends Node\n", encoding="utf-8")
+        import_project(godot, original)
         code, output = run(godot, "-e", "--path", str(original), "--", "--petrichor-build")
         baseline.unlink()
         baseline.with_name(baseline.name + ".uid").unlink(missing_ok=True)
-        # Not its exit code: the first editor run of a fresh copy can crash at
-        # exit, as import_project() explains, and does when the build is
-        # quick. The migrated build below starts from the imported copy and is
-        # checked in full.
+        # Its errors only; the migrated build below is checked in full.
         expect(f"{name} original analysis baseline", ", 0 with errors" in output, output)
         known_build_errors = set(errors_in(output))
         code, output = run(godot, "--verbose", "--path", str(original), *scene)

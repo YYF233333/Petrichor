@@ -63,6 +63,15 @@ void PetCodeMenu::_popup_menu(const PackedStringArray &p_paths) {
 
 namespace {
 
+// pet's exit code for a command not run (src/pet/pet.cpp).
+constexpr int NOT_RUN = 2;
+
+// What an editor that loaded this library late says (loaded_late): one that
+// pet started, a service asked for a command, and an editor with a window.
+constexpr const char *LATE_HEADLESS = "The headless Godot editor loaded Petrichor only in its first scan, as an editor does while another Godot process holds its copy of Petrichor's library, so it could read the project wrongly and ran nothing. Run pet again once that process has ended.";
+constexpr const char *LATE_SERVICE = "The Godot editor open on the project loaded Petrichor only after it started, so it can read the project wrongly and ran nothing. Restart that editor once no other Godot process has the project open, then run pet again.";
+constexpr const char *LATE_EDITOR = "This Godot editor loaded Petrichor only after it started: another Godot process had the project open and held its copy of Petrichor's library, or the project's .godot/ did not list Petrichor yet. Until the editor restarts, scripts that use classes of Petrichor can show errors they do not have, and Petrichor's checks can be wrong. Restart the editor once no other Godot process has the project open.";
+
 // Applies `p_edits`, in bytes of `p_source`, the text of `p_code_edit`, as one
 // step to undo, as the editor trims trailing whitespace
 // (editor/gui/code_editor.cpp:1201-1226; ed1daf0). Each removes its range and
@@ -269,6 +278,14 @@ void PetEditorPlugin::_enter_tree() {
 		}
 	}
 	if (args.has("--petrichor-lsp") || !headless) {
+		if (loaded_late && headless) {
+			UtilityFunctions::printerr(LATE_HEADLESS);
+			get_tree()->quit(NOT_RUN);
+			return;
+		}
+		if (loaded_late) {
+			WARN_PRINT(LATE_EDITOR);
+		}
 		if (editor_compat::unsaved_files_unknown()) {
 			WARN_PRINT("Godot before 4.7 does not tell which scenes and scripts have unsaved changes. So the checks read open scenes as saved, a file with unsaved changes that changes on disk is not reported, a refactoring in Godot first saves the open scenes it affects, and one from another editor refuses to change what Godot may have unsaved.");
 		}
@@ -2150,6 +2167,9 @@ std::pair<std::string, int> PetEditorPlugin::write_migrated(const std::map<std::
 std::optional<std::pair<std::string, int>> PetEditorPlugin::run_command(const std::string &p_command, const std::vector<std::string> &p_args, const std::set<std::string> &p_conflicts) {
 	if (p_command != "check" && p_command != "build" && p_command != "format" && p_command != "migrate") {
 		return std::nullopt;
+	}
+	if (loaded_late) {
+		return std::make_pair(std::string(DisplayServer::get_singleton()->get_name() == "headless" ? LATE_HEADLESS : LATE_SERVICE), NOT_RUN);
 	}
 	std::string output;
 	for (const std::string &file : p_conflicts) {
