@@ -1684,9 +1684,19 @@ func _check_quick_fixes() -> void:
 	_check(target_code.text == made_pub, "opened, that script shows the fix")
 	await _press(target_code, "ui_undo")
 	_check(target_code.text == moved and FileAccess.get_file_as_string(target) == made_pub, "Ctrl+Z in that script undoes it, which changes that script alone")
+
+	# A hint has its fix too (spec §7.3).
+	var hinted := dir + "/hinted.pet"
+	_write(hinted, "extends Node\n\nfunc f() -> Node:\n\treturn $\"/root/Registered\"\n")
+	EditorInterface.edit_script(load(hinted))
+	var hinted_code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	list = _quick_fixes(hinted_code, 3)
+	var listed := list.get_item_text(0) if list.item_count == 1 else str(list.item_count)
+	_choose(list, 0)
+	_check(listed == "Write Registered" and hinted_code.text == "extends Node\n\nfunc f() -> Node:\n\treturn Registered\n", "the hint on a literal path from the root to an autoload lists its fix, which writes the autoload's name: " + listed)
 	_check_errors([], "quick fixes report nothing")
 
-	for file in [user, target]:
+	for file in [user, target, hinted]:
 		EditorInterface.get_script_editor().close_file(file)
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))

@@ -1535,7 +1535,7 @@ void PetEditorPlugin::refresh_fixes() {
 		return;
 	}
 	const std::string source = workspace().script_source(fixing.path).value_or(std::string());
-	fixing.errors = fixable(analysis().compile(fixing.path, source)->errors, fixing.path);
+	fixing.errors = fixable(*analysis().compile(fixing.path, source), fixing.path);
 	fixing.revision = workspace().revision();
 	fixing.stamp = { analysis().computed(fixing.path), { fixing.path } };
 	for (const compiler::Diagnostic &error : fixing.errors) {

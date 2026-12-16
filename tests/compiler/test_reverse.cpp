@@ -269,7 +269,6 @@ TEST_CASE("the re-parse check finds GDScript whose tree differs from the file's 
 // What the forward migration writes comes back as the GDScript it came from,
 // but for the known rewrites, which this case covers the first of:
 // - the `_: pass` added to a match that was not exhaustive;
-// - an autoload's name for a literal path from the root into it;
 // - a path to a file left in this language, still .pet, which GDScript loads;
 // - the value written back for an `as` that converts nothing, and the type
 //   written on a loop variable over such an Array;

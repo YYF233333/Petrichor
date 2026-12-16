@@ -187,18 +187,19 @@ void Checker::walk_from(const Expr &p_at, const Scene &p_scene, const std::strin
 	}
 }
 
-// A literal path from the root into an autoload, `r_expr` written as
-// `p_written`, is a compile error: the autoload is reached by its name (spec
-// §7.3). With `p_fixed` and the name reaching the autoload, the fix writes
-// the way there, and the check goes on with the type it gives, as GDScript
-// reaches the same node in the tree: its $ calls get_node() on the node
-// (modules/gdscript/gdscript_compiler.cpp:748-760; 6b1d992), and an absolute
+// A literal path from the root to an autoload, `r_expr` written as
+// `p_written`, gives the autoload's class, which the code checks the node
+// for as it does for $X, and a path into it Node (spec §7.3): an absolute
 // path starts at the topmost ancestor, named root (scene/main/node.cpp:1936-1939,
-// 1956; scene/main/scene_tree.cpp:2099; 6b1d992), which every autoload is added
-// to (main/main.cpp:4608-4610; 6b1d992). Out of the tree GDScript's get_node()
-// fails (scene/main/node.cpp:1928; 6b1d992), which real code does not meet:
-// tanks-of-freedom-ii's 125 such paths are all @onready initializers.
-// Nullopt for another path.
+// 1956; scene/main/scene_tree.cpp:2099; 6b1d992), which every autoload is
+// added to by its name (main/main.cpp:4608-4610; 6b1d992). Where the name
+// reaches the autoload, a hint has the way there by it, which a rename or a
+// replacement of the node does not change; with `p_fixed`, for $ and
+// get_node() on this node, its fix writes the way, as GDScript's $ calls
+// get_node() on the node (modules/gdscript/gdscript_compiler.cpp:748-760;
+// 6b1d992). Out of the tree get_node() fails (scene/main/node.cpp:1928;
+// 6b1d992), which real code does not meet: tanks-of-freedom-ii's 125 such
+// paths are all @onready initializers. Nullopt for another path.
 std::optional<Type> Checker::through_autoload(Expr &r_expr, const std::string &p_path, const std::string &p_written, bool p_fixed) {
 	const std::string root = "/root/";
 	const std::string way = p_path.rfind(root, 0) == 0 ? autoload_way(p_path.substr(root.size())) : std::string();
@@ -206,18 +207,18 @@ std::optional<Type> Checker::through_autoload(Expr &r_expr, const std::string &p
 		return std::nullopt;
 	}
 	const std::string name = way.substr(0, way.find('.'));
-	error(r_expr.range, p_written + (way == name ? " is the autoload " : " is in the autoload ") + name + "; write " + way + ".");
-	const std::unique_ptr<Expr> named = synthetic(ExprKind::Name, name, r_expr.range);
-	Type type;
+	bool reaches = false;
 	{
+		const std::unique_ptr<Expr> named = synthetic(ExprKind::Name, name, r_expr.range);
 		const Tentative tried(*this);
-		type = p_fixed ? check_value(*named) : Type::of(TypeKind::Error);
-		if (named->target != Target::Autoload || !tried.clean()) {
-			return Type::of(TypeKind::Error);
-		}
+		check_value(*named);
+		reaches = named->target == Target::Autoload && tried.clean();
 	}
-	fix({ { r_expr.range, way } }, FixKind::Autoload);
-	return way == name ? type : Type::object("Node");
+	if (reaches) {
+		const std::string message = p_written + (way == name ? " finds the autoload " : " finds a node in the autoload ") + name + " by the place it has in the tree, which a rename or a replacement of the autoload changes; write " + way + ".";
+		warn(r_expr.range, "autoload_by_path", message, Severity::Hint, p_fixed ? std::optional<Fix>(writing({ { r_expr.range, way } }, FixKind::Autoload)) : std::nullopt);
+	}
+	return way == name ? autoload_class(name, r_expr.range).value_or(Type::of(TypeKind::Error)) : Type::object("Node");
 }
 
 // How to reach what a path names when its first name is an autoload's:
@@ -252,6 +253,7 @@ Type Checker::check_get_node(Expr &r_expr) {
 		return set(r_expr, parent);
 	}
 	if (const std::optional<Type> autoload = through_autoload(r_expr, path, shown_path(path), true)) {
+		r_expr.owner = autoload->engine_class();
 		return set(r_expr, *autoload);
 	}
 	if (path.empty()) {

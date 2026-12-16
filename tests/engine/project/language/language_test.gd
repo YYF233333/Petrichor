@@ -564,10 +564,14 @@ func _division_by_zero(c: LanguageCheck) -> void:
 # Spec §7.3: an autoload's name is the node registered at startup.
 func _autoloads(c: LanguageCheck) -> void:
 	var registered := get_node("/root/Registered")
+	_check(c.registered_by_path() == registered, "a literal path from the root to an autoload reaches it (spec §7.3)")
 	var own_name := name
 	registered.name = "Renamed"
 	name = "Registered"
 	_check(c.registered() == registered, "an autoload's name is the node registered at startup, also once it is renamed and another node takes its name (spec §7.3)")
+	var taken = c.registered_by_path()
+	_check_errors(["language_check.pet:308: Expected res://language/registered.gd, found res://language/language_test.gd."], OWN + "the program error gives the autoload's class and what the path found")
+	_check(taken == null, OWN + "a literal path from the root to an autoload is typed as its class, so a node of another class at that place is a program error (spec §7.3)")
 	name = own_name
 	registered.name = "Registered"
 

@@ -1907,7 +1907,7 @@ Variant LspServer::on_code_action(const Dictionary &p_params) {
 	{
 		const compiler::Analysis::Pass pass(analysis());
 		result = analysis().compile(at->path, at->text);
-		errors = fixable(result->errors, at->path);
+		errors = fixable(*result, at->path);
 		revision = analysis().computed(at->path);
 		// A client that takes the edits with the list applies them as they
 		// are, and a kept result has those in other files at the offsets of
@@ -1923,7 +1923,7 @@ Variant LspServer::on_code_action(const Dictionary &p_params) {
 		}
 		if (!session->resolves_edits && workspace().changed(stamp)) {
 			result = std::make_shared<const compiler::CompileResult>(compiler::compile(at->text, ClassDBApi::get(), options));
-			errors = fixable(result->errors, at->path);
+			errors = fixable(*result, at->path);
 		}
 	}
 	std::vector<const compiler::Diagnostic *> on_lines;

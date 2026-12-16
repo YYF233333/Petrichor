@@ -651,16 +651,18 @@ TEST_CASE("Color8() and type_exists() become the call that GDScript makes for th
 	CHECK(migration.errors[0].line == 3);
 }
 
-TEST_CASE("a literal path from the root to an autoload becomes its name, whose class the inference reads") {
+// Spec §7.3.
+TEST_CASE("a literal path from the root to an autoload stays, and the inference reads the autoload's class through it") {
 	FakeProject project;
 	project.add_script("res://audio.gd", "extends Node\n\n\nfunc play(sound):\n\tprint(sound)\n");
 	project.autoloads["Audio"] = "res://audio.gd";
-	project.add_script("res://hud.gd", "extends Node\n@onready var audio = $\"/root/Audio\"\n\n\nfunc _ready() -> void:\n\taudio.play(\"click\")\n");
+	const std::string hud = "extends Node\n@onready var audio = $\"/root/Audio\"\n\n\nfunc _ready() -> void:\n\taudio.play(\"click\")\n";
+	project.add_script("res://hud.gd", hud);
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://audio.gd", "res://hud.gd" }, 10);
 	CHECK(migration.texts.at("res://audio.pet") == "extends Node\n\n\npub func play(sound: String):\n\tprint(sound)\n");
-	CHECK(migration.texts.at("res://hud.pet") == "extends Node\n@onready var audio = Audio\n\n\nfunc _ready() -> void:\n\taudio.play(\"click\")\n");
+	CHECK(migration.texts.at("res://hud.pet") == hud);
 	CHECK(migration.partial == 0);
-	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Pub, 1 }, { compiler::FixKind::Autoload, 1 } });
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Pub, 1 } });
 	CHECK(migration.errors.empty());
 }
 

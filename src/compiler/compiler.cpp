@@ -84,13 +84,15 @@ std::map<std::string, std::vector<CheckedEdit>> fixed_together(const std::vector
 
 namespace {
 
-// A round of fix_all().
+// A round of fix_all(), of the errors' fixes and the hints'.
 std::vector<CheckedEdit> fix_round(const CompileResult &p_result, FixKind p_kind) {
 	std::vector<std::pair<const Fix *, std::string>> fixes;
-	for (const Diagnostic &error : p_result.errors) {
-		for (const Fix &fix : error.fixes) {
-			if (fix.kind == p_kind && fix.automatic() && error.file.empty() && std::all_of(fix.edits.begin(), fix.edits.end(), [](const Fix::Edit &p_edit) { return p_edit.file.empty(); })) {
-				fixes.emplace_back(&fix, std::string());
+	for (const std::vector<Diagnostic> *diagnostics : { &p_result.errors, &p_result.warnings }) {
+		for (const Diagnostic &diagnostic : *diagnostics) {
+			for (const Fix &fix : diagnostic.fixes) {
+				if (fix.kind == p_kind && fix.automatic() && diagnostic.file.empty() && std::all_of(fix.edits.begin(), fix.edits.end(), [](const Fix::Edit &p_edit) { return p_edit.file.empty(); })) {
+					fixes.emplace_back(&fix, std::string());
+				}
 			}
 		}
 	}
