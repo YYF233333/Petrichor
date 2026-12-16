@@ -1039,6 +1039,7 @@ std::vector<LoadEdge> ScriptClasses::load_edges(const ClassDecl &p_file, const s
 			const std::string target = held(*constant.initializer);
 			if (!target.empty() && !type_only(constant, read, is_script_file(target))) {
 				edges.push_back({ target, constant.initializer->range, false });
+				edges.back().constant = true;
 			}
 		}
 	}
@@ -1074,6 +1075,7 @@ std::vector<LoadEdge> ScriptClasses::load_edges(const ClassDecl &p_file, const s
 					const std::string target = named_file(item.name);
 					if (is_script_file(target) && target != file) {
 						edges.push_back({ target, item.range, true });
+						edges.back().constant = true;
 					}
 				}
 			});
@@ -1173,12 +1175,30 @@ std::vector<std::string> ScriptClasses::loaded_with(const std::string &p_file) {
 	return files;
 }
 
+std::vector<std::string> ScriptClasses::loaded_by_loader(const std::string &p_file) {
+	std::vector<std::string> files;
+	const std::optional<std::string> source = project->script_source(p_file);
+	if (!source) {
+		return files;
+	}
+	std::vector<Diagnostic> ignored;
+	const ClassDecl decl = parse(*source, ignored);
+	const std::string base = script_file(base_path(decl, p_file));
+	if (is_script_file(base)) {
+		files.push_back(base);
+	}
+	for (const LoadEdge &edge : load_edges(decl, p_file)) {
+		if (edge.constant && std::find(files.begin(), files.end(), edge.file) == files.end()) {
+			files.push_back(edge.file);
+		}
+	}
+	return files;
+}
+
 std::map<std::string, std::vector<std::string>> ScriptClasses::engine_loads() {
 	std::map<std::string, std::vector<std::string>> loads;
 	for (const std::string &path : project->script_paths()) {
-		if (!is_script_path(path)) {
-			loads[path] = loaded_with(path);
-		}
+		loads[path] = is_script_path(path) ? loaded_by_loader(path) : loaded_with(path);
 	}
 	// Every scene and resource of the engine's formats, whatever scripts it
 	// holds; scene_paths() leaves out those that no check reads.

@@ -25,8 +25,8 @@ void end_file_load();
 // GDScript file that this thread is compiling is not in the cache either, and
 // nothing tells it from one not loaded, so a load that it would not repeat
 // is stopped too (spec §7.6). The files are those that the build wrote in
-// ENGINE_LOADS_PATH; a script of this language that they reach checks itself
-// what its code loads.
+// ENGINE_LOADS_PATH, for a script of this language those that its loader
+// loads before its code runs; that code checks its own loads as it runs.
 godot::String load_cycle(const godot::String &p_path);
 
 // Why the last load_resource() on this thread gave nothing when it did not

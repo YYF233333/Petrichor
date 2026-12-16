@@ -75,6 +75,9 @@ struct LoadEdge {
 	// static initialization of a class that it loads there, as
 	// "res://util.pet:12".
 	std::string through;
+	// Made by a constant, which the loader computes before the class's code
+	// runs: its preload, or a container that it builds.
+	bool constant = false;
 };
 
 // What code that the static initialization of a class runs as the class
@@ -282,12 +285,16 @@ public:
 	// What the engine loads when it loads a file (spec §7.6): a scene's or a
 	// resource's dependencies; a script's base and its loaded_files().
 	std::vector<std::string> loaded_with(const std::string &p_file);
-	// For the run-time check of load cycles (spec §7.6): each GDScript, scene
-	// or resource file of the project from which the engine's loads reach a
-	// script of this language without code of this language, with the files
-	// its load loads that are scripts of this language or such files. The
-	// engine loads a script of this language by its own loader, where the
-	// runtime checks what that script's code loads.
+	// What the loader of this language loads with a script of it before the
+	// class's code runs: its base's file and what its constants load.
+	std::vector<std::string> loaded_by_loader(const std::string &p_file);
+	// For the run-time check of load cycles (spec §7.6): each file of the
+	// project from which the loads that no code of this language asks for
+	// reach a script of this language, with the files its load loads that
+	// are scripts of this language or such files: for GDScript, a scene or a
+	// resource, what the engine loads with it (loaded_with()); for a script
+	// of this language, loaded_by_loader(). What the code of that script
+	// loads, the runtime checks where the code runs.
 	std::map<std::string, std::vector<std::string>> engine_loads();
 	// The scene at the path as a script check reads it:
 	// its nodes, without what it stores, connects or names.

@@ -54,19 +54,16 @@ String local_path(const String &p_path) {
 	return p_path.is_relative_path() ? ("res://" + p_path).simplify_path() : ProjectSettings::get_singleton()->localize_path(p_path);
 }
 
-bool is_script_of_this_language(const String &p_path) {
-	const String extension = p_path.get_extension().to_lower();
-	return extension == "pet" || extension == "petc";
-}
-
 // Whether loading the file reaches a script still loading, through the
-// files not loaded yet, with the chain from it to that script.
+// files not loaded yet, with the chain from it to that script. A script of
+// this language leads on to what its loader loads before its code runs, such
+// as its base: the code checks its own loads as it runs.
 bool reaches(const String &p_path, std::vector<String> &r_chain, HashSet<String> &r_seen) {
 	r_chain.push_back(p_path);
 	if (std::find(loading.begin(), loading.end(), p_path) != loading.end()) {
 		return true;
 	}
-	if (!r_seen.has(p_path) && !is_script_of_this_language(p_path) && !ResourceLoader::get_singleton()->has_cached(p_path)) {
+	if (!r_seen.has(p_path) && !ResourceLoader::get_singleton()->has_cached(p_path)) {
 		r_seen.insert(p_path);
 		const Variant loads = engine_loads().get(p_path, Variant());
 		const PackedStringArray next = loads.get_type() == Variant::PACKED_STRING_ARRAY ? PackedStringArray(loads) : PackedStringArray();
