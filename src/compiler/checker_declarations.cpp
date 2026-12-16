@@ -665,11 +665,19 @@ std::string Checker::inspector_class(const Type &p_type) {
 // it: the editor's default (spec §10.1). A constant, or a struct or a
 // variant built of constants and the defaults of the fields left out;
 // without an initializer, its type's default (spec §4.3), an empty Array[T]
-// typed too, a struct's of its fields. Null where code computes it, or a
-// part of it loads a resource.
+// typed too, a struct's of its fields. Null where code computes it, where a
+// part of it loads a resource, or where a construction is met again inside
+// itself through a field's default, which then constructs its struct until
+// the calls nest too deep (spec §3.6, §8.1).
 ConstPtr Checker::reflected_initial(const Expr *p_value, const Type &p_type) const {
+	std::vector<const Expr *> open;
+	return reflected_initial(p_value, p_type, open);
+}
+
+// `r_open` holds the constructions being encoded around `p_value`.
+ConstPtr Checker::reflected_initial(const Expr *p_value, const Type &p_type, std::vector<const Expr *> &r_open) const {
 	if (!p_value && p_type.kind == TypeKind::Struct) {
-		return encoded_fields(p_type, nullptr);
+		return encoded_fields(p_type, nullptr, r_open);
 	}
 	if (!p_value) {
 		auto none = std::make_shared<ConstValue>();
@@ -681,13 +689,19 @@ ConstPtr Checker::reflected_initial(const Expr *p_value, const Type &p_type) con
 		return value && !loads(*value) ? encoded(value, p_type) : nullptr;
 	}
 	const bool constructed = p_value->target == Target::StructConstructor || p_value->target == Target::VariantConstructor;
-	return constructed ? encoded_fields(p_value->type, p_value) : nullptr;
+	if (!constructed || std::find(r_open.begin(), r_open.end(), p_value) != r_open.end()) {
+		return nullptr;
+	}
+	r_open.push_back(p_value);
+	const ConstPtr fields = encoded_fields(p_value->type, p_value, r_open);
+	r_open.pop_back();
+	return fields;
 }
 
 // The struct, or the variant of the enum with payloads, that `p_call`
 // constructs, as a Dictionary by field name (spec §10.1); without a call,
 // the struct's defaults.
-ConstPtr Checker::encoded_fields(const Type &p_type, const Expr *p_call) const {
+ConstPtr Checker::encoded_fields(const Type &p_type, const Expr *p_call, std::vector<const Expr *> &r_open) const {
 	auto encoded = std::make_shared<ConstValue>();
 	encoded->kind = ConstValue::Kind::Dictionary;
 	encoded->type = Type::builtin("Dictionary");
@@ -727,7 +741,7 @@ ConstPtr Checker::encoded_fields(const Type &p_type, const Expr *p_call) const {
 		values[p_call->arg_fields[i]] = p_call->args[i].get();
 	}
 	for (size_t f = 0; f < fields.size(); f++) {
-		const ConstPtr value = values[f] ? reflected_initial(values[f], fields[f].second) : nullptr;
+		const ConstPtr value = values[f] ? reflected_initial(values[f], fields[f].second, r_open) : nullptr;
 		if (!value) {
 			return nullptr;
 		}
