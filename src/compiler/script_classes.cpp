@@ -201,27 +201,28 @@ void Reads::merge(const Reads &p_other) {
 }
 
 template <typename T>
-const T &ScriptClasses::asked(const std::string &p_key, const std::function<T(ScriptClasses &)> &p_question) {
+std::shared_ptr<const T> ScriptClasses::asked(const std::string &p_key, const std::function<T(ScriptClasses &)> &p_question, const std::shared_ptr<const T> &p_earlier) {
 	auto found = answered.find(p_key);
 	if (found == answered.end()) {
 		std::vector<std::pair<std::string, Reads>> asking;
 		asking.swap(frames);
-		T given = p_question(*this);
+		std::shared_ptr<const T> given = std::make_shared<const T>(p_question(*this));
 		frames.swap(asking);
-		found = answered.emplace(p_key, std::move(given)).first;
+		found = answered.emplace(p_key, p_earlier && *p_earlier == *given ? p_earlier : std::move(given)).first;
 	}
-	return *std::any_cast<T>(&found->second);
+	return std::static_pointer_cast<const T>(found->second);
 }
 
 template <typename T>
 const T &ScriptClasses::answer(const std::string &p_key, std::function<T(ScriptClasses &)> p_question) {
-	const T &given = asked(p_key, p_question);
-	if (!frames.empty()) {
-		frames.back().second.answers.emplace(p_key, [p_key, given, p_question](ScriptClasses &r_classes) {
-			return r_classes.asked(p_key, p_question) == given;
-		});
+	const std::shared_ptr<const T> given = asked(p_key, p_question);
+	if (!frames.empty() && !frames.back().second.answers.count(p_key)) {
+		frames.back().second.answers.emplace(p_key, std::make_shared<const std::function<bool(ScriptClasses &)>>([p_key, given, p_question](ScriptClasses &r_classes) {
+			const std::shared_ptr<const T> now = r_classes.asked(p_key, p_question, given);
+			return now == given || *now == *given;
+		}));
 	}
-	return given;
+	return *given;
 }
 
 template <typename T>

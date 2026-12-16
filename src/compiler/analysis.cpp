@@ -59,7 +59,7 @@ bool Analysis::unchanged(const Reads &p_reads) {
 		}
 	}
 	for (const auto &[question, same] : p_reads.answers) {
-		if (!same(*classes)) {
+		if (!(*same)(*classes)) {
 			return false;
 		}
 	}
@@ -123,6 +123,10 @@ std::vector<std::shared_ptr<const CompileResult>> Analysis::check_scenes(const s
 		if (found != compiled[on_disk].end() && current(found->second)) {
 			results[i] = found->second.result;
 			continue;
+		}
+		// What it kept goes before the checks made again.
+		if (found != compiled[on_disk].end()) {
+			compiled[on_disk].erase(found);
 		}
 		checks++;
 		for (const std::string &script : scene_scripts(p_paths[i], made[i].reads)) {

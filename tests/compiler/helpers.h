@@ -16,6 +16,11 @@ namespace petrichor::tests {
 
 const compiler::EngineApi &fake_engine();
 
+// The bytes that operator new has given out and that are not yet freed;
+// not in a build with the sanitizers, whose own operator new it would
+// replace.
+size_t live_bytes();
+
 // Checks that the bytecode of a result that compiled verifies: what the
 // compiler writes is what the runtime accepts.
 void check_verified(const compiler::CompileResult &p_result);
