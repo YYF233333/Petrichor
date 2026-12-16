@@ -411,5 +411,10 @@ tests_env.Append(CPPPATH=["thirdparty/doctest/"])
 tests_env.Replace(LIBS=[compiler_library, bytecode_library], LIBPATH=[])
 # Engine builds disable exceptions; a failed REQUIRE then ends the run.
 tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"])
+# The stack of the editor's main thread, where the compiler runs: 8 MiB, which
+# Godot links its Windows executables with (platform/windows/detect.py:575-578;
+# 6b1d992) and Linux and macOS give a main thread. Windows gives 1 MiB otherwise.
+if tests_env.get("is_msvc", False):
+    tests_env.Append(LINKFLAGS=["/STACK:8388608"])
 compiler_tests = tests_env.Program("tests/compiler/bin/compiler_tests" if build_dir == "build" else bin_dir + "/compiler_tests", Glob(build_dir + "/tests/compiler/*.cpp"))
 Alias("compiler_tests", compiler_tests)

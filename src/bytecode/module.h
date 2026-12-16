@@ -652,6 +652,10 @@ struct TablePrefix {
 	uint32_t method_calls = 0;
 };
 
+// How many levels source code nests at most (spec §2.7). The compiler takes
+// no deeper code, so a module's inner classes nest no deeper either.
+inline constexpr int MAX_NESTING = 256;
+
 struct Module {
 	uint64_t source_hash = 0; // Checked where the script loads with its source.
 	uint64_t compiler_id = 0; // Of the build that compiled it (architecture §2.4).

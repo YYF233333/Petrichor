@@ -678,7 +678,7 @@ void archive(Ar &r_ar, T &r_value) {
 		io(r_ar, r_value.method, r_value.params, r_value.defaults, r_value.is_vararg, r_value.is_async, r_value.result, r_value.static_class, r_value.receiver);
 	} else if constexpr (std::is_same_v<V, Module>) {
 		if constexpr (Ar::reading) {
-			if (r_ar.depth > 64) {
+			if (r_ar.depth > MAX_NESTING) {
 				r_ar.failed = true;
 				return;
 			}
