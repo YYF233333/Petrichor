@@ -957,6 +957,7 @@ func _constants() -> void:
 	_check(k.power(3, 39) == 4052555153018976267 and k.power(2, 64) == 0 and k.power(2, -1) == 0 and k.power(-1, -3) == -1 and ConstantCheck.POWERS == [64, -4, 4052555153018976267, 0, -1], "** of ints is exact and wraps as * does, in code and in constants (spec §5.1)")
 	_check(ConstantCheck.ROOT == pow(2.0, 0.5) and k.root(2.0) == pow(2.0, 0.5), "** of floats is the engine's pow")
 	_check(ConstantCheck.NEGATED == [false, "true"] and k.negated(true, false, 1) == [true, false, "true", true, 0], "not after another operator takes what follows up to and, or or a conditional, as in GDScript (spec §1.2)")
+	_check(ConstantCheck.POSITIVE == [3, -2.5, Vector2(1, -2)] and k.positive(3, Vector2(1, 2)) == [3, 8, Vector2(1, 2), Vector2(-1, -2)], "unary + gives its operand, as in GDScript (spec §1.2)")
 	_check(ConstantCheck.DECIMALS == k.decimals(0.9999), "an engine function that returns int gives a constant what it gives a function body, on each engine")
 	k.power(0, -1)
 	_check_errors(["constant_check.pet:103: Cannot compute 0 ** -1: division by zero."], "0 to a negative power is a program error")

@@ -16,6 +16,22 @@ TEST_CASE("operators follow the engine's table (spec §5.1)") {
 	CHECK(contains(type_of("Vector2(1, 2) + Vector2i(1, 2)"), "Invalid operands Vector2 and Vector2i"));
 }
 
+// GDScript's unary + gives its operand, for the types whose operator table
+// has it (core/variant/variant_op.cpp:468-478; 6b1d992).
+TEST_CASE("unary + gives its operand, of the types the engine's table gives it to (spec §1.2, §5.1)") {
+	CHECK(type_of("+1") == "int");
+	CHECK(type_of("-+1.5") == "float");
+	CHECK(type_of("+Vector3(1, 2, 3)") == "Vector3");
+	CHECK(type_of("+Color.RED") == "Color");
+	CHECK(contains(type_of("+\"a\""), "Cannot apply unary + to a value of type String."));
+	CHECK(contains(type_of("+v", "var v: Variant = 1"), "Cannot use \"+\" on a Variant."));
+	CHECK(errors_of("const N := +3\nconst M: int = -+N\nconst V := +Vector2(1, 2)\n").empty());
+	// Arrow scripts/core/central_mind.gd:2726, netfox addons/netfox/network-time.gd:452,
+	// resources_spreadsheet_view addons/resources_spreadsheet_view/text_editing_utils.gd:69.
+	require_ok(compile(in_function("history_rotate(+1)\nvar clock_stretch_f := inverse_lerp(-ticktime, +ticktime, clock_diff)\nif offset == +1:\n\tprint(clock_stretch_f)",
+			"func history_rotate(by: int) -> void:\n\tpass\n\nfunc f(ticktime: float, clock_diff: float, offset: int) -> void:")));
+}
+
 TEST_CASE("objects compare by identity, never when neither class extends the other (spec §5.2)") {
 	const std::string setup = "var node := Node.new()\nvar node2d := Node2D.new()\nvar label := Label.new()\nvar maybe: Node? = None";
 	CHECK(type_of("node == node2d and node2d != node and maybe == node and node2d != maybe and maybe == maybe", setup) == "bool");

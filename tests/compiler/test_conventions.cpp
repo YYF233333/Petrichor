@@ -169,6 +169,8 @@ TEST_CASE("a prefix operator starts any operand and takes what follows as in GDS
 		{ "-await b ** c", "(-((await b) ** c))" },
 		{ "await -b ** c", "(await (-(b ** c)))" },
 		{ "not a is T", "(not (a is T))" },
+		{ "a + +b ** c", "(a + (+(b ** c)))" },
+		{ "a ** +not b", "(a ** (+(not b)))" },
 	};
 	for (const auto &[source, tree] : trees) {
 		std::vector<Diagnostic> errors;
