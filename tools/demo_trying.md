@@ -5,7 +5,7 @@ This is Kenney's Starter Kit FPS with its seven scripts migrated to Petrichor. `
 ## Run it
 
 1. Open this folder with the official Godot 4.8 editor, standard or .NET.
-2. Wait for the import to end. The first session also compiles the scripts.
+2. Wait for the import to end. On this first opening the Output warns that Petrichor loaded only after the editor started: quit the editor and open the folder again.
 3. Press F5.
 
 On macOS, first run the `xattr` command from [Getting Started](addons/petrichor/docs/getting-started.md#macos-quarantine).

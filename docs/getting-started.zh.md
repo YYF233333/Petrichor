@@ -34,6 +34,20 @@ English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/gettin
 
 每个 Godot 小版本都有对应的插件包，请按自己的编辑器版本下载，例如 Godot 4.5.x 选 `godot-4.5`，4.8 及以上选 `godot-4.8`。如果误装了面向更高版本的包，Godot 会在启动时拒绝加载并提示所需的版本。
 
+### 第一次打开项目
+
+Godot 编辑器通常在启动时加载 Petrichor。第一次打开某个项目时，它要到启动之后才加载，刚解压的演示包和新克隆的仓库都是这样。这时输出面板里会出现一条警告：
+
+```
+WARNING: This Godot editor loaded Petrichor only after it started: ...
+```
+
+这次会话里，用到 Petrichor 类的脚本可能报出实际不存在的错误，检查结果也可能不对。`pet` 交给这个编辑器的命令不会执行，而是以 `2` 退出并说明原因。重启编辑器即可，第二次打开就不再出现这条警告。
+
+在 Windows 上，另一个 Godot 进程开着同一项目时启动编辑器，也会出现这条警告，例如 `pet` 命令正在运行时。等那个进程结束，再重启编辑器。
+
+出现这条警告时，Godot 还可能停用用到 Petrichor 类的插件，并把这一改动保存进 `project.godot`。重启之后，这些插件仍是停用状态。
+
 ### 旧版本 Godot
 
 Godot 从 4.7 起才告知扩展哪些场景有未保存的改动。在 4.5 和 4.6 上，Godot 启动时会给出相应的警告，有几处编辑器行为不同：
@@ -136,6 +150,10 @@ addons/petrichor/pet format --check --godot <godot>
 ```
 
 每条诊断占一行（如 `player.pet:12:5: error: ...`）。退出码 `0` 表示通过，`1` 表示存在错误或未格式化脚本，`2` 表示未能正常执行。由于 `pet check` 直接读取磁盘上的当前文件，AI 编码代理改完代码后运行它，就能立刻拿到最新检查结果。
+
+在 Windows 上，同一项目同时只有一个 `pet` 命令启动无界面 Godot。后来的命令先打印 `pet: waiting for the other pet command on the project to end.`，等前一个结束再运行。Godot 编辑器刚启动、还没准备好时，`pet` 也会等它，然后把命令交给它执行。如果占着项目的进程 60 秒内都没有接手，`pet` 会说明原因并以 `2` 退出。
+
+无界面 Godot 的输出记在 `.godot/petrichor/pet.log` 里，内容是最近一次跑完的 `pet` 命令。
 
 插件在 `addons/petrichor/docs/` 里附带本版本的上手指南和语言规范，`pet --help` 也指向这里，所以在项目里工作的代理读到的就是你所装版本的规则。Godot 不扫描这个文件夹，导出时也不会带上它。
 
