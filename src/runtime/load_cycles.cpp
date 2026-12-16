@@ -107,7 +107,7 @@ String load_cycle(const String &p_path) {
 	for (const String &file : chain) {
 		links += (links.is_empty() ? String() : String::utf8(" → ")) + file;
 	}
-	return vformat("Loading %s here would load %s again before its load ends: %s.", path, chain.back(), links);
+	return vformat("Loading %s here could load %s again before its load ends: %s.", path, chain.back(), links);
 }
 
 const String &refused_load() {

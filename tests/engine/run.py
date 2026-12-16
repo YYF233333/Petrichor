@@ -106,7 +106,7 @@ GAME_OUTPUT = [
 ]
 
 # Spec §7.6: what main.tscn's check reports as cycle_check.pet loads.
-CYCLE_CHECK_ERROR = "Loading res://cycle_check_foo.gd here would load res://cycle_check.pet again before its load ends: res://cycle_check_foo.gd \u2192 res://cycle_check.pet."
+CYCLE_CHECK_ERROR = "Loading res://cycle_check_foo.gd here could load res://cycle_check.pet again before its load ends: res://cycle_check_foo.gd \u2192 res://cycle_check.pet."
 
 GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "cycles", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
 # The forward migration of each game's copy: the scripts it takes, the files
@@ -1752,13 +1752,13 @@ def run_cycles_group(godot):
 
         arrow = "→"
         cases = [
-            ("a.pet", f"Loading res://foo.gd here would load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
-            ("foo.gd", f"Loading res://foo.gd here would load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
-            ("a2.pet", f"Loading res://foo2.gd here would load res://a2.pet again before its load ends: res://foo2.gd {arrow} res://mid.gd {arrow} res://a2.pet."),
-            ("a3.pet", f"Loading res://foo3.gd here would load res://a3.pet again before its load ends: res://foo3.gd {arrow} res://a3.pet."),
-            ("a4.pet", f"Loading res://thing.tres here would load res://a4.pet again before its load ends: res://thing.tres {arrow} res://foo4.gd {arrow} res://a4.pet."),
-            ("a5.pet", f"Loading res://enemy.tscn here would load res://a5.pet again before its load ends: res://enemy.tscn {arrow} res://enemy.gd {arrow} res://a5.pet."),
-            ("a6.pet", f"Loading res://level.tscn here would load res://a6.pet again before its load ends: res://level.tscn {arrow} res://part.tscn {arrow} res://part.gd {arrow} res://mid6.gd {arrow} res://a6.pet."),
+            ("a.pet", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("foo.gd", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("a2.pet", f"Loading res://foo2.gd here could load res://a2.pet again before its load ends: res://foo2.gd {arrow} res://mid.gd {arrow} res://a2.pet."),
+            ("a3.pet", f"Loading res://foo3.gd here could load res://a3.pet again before its load ends: res://foo3.gd {arrow} res://a3.pet."),
+            ("a4.pet", f"Loading res://thing.tres here could load res://a4.pet again before its load ends: res://thing.tres {arrow} res://foo4.gd {arrow} res://a4.pet."),
+            ("a5.pet", f"Loading res://enemy.tscn here could load res://a5.pet again before its load ends: res://enemy.tscn {arrow} res://enemy.gd {arrow} res://a5.pet."),
+            ("a6.pet", f"Loading res://level.tscn here could load res://a6.pet again before its load ends: res://level.tscn {arrow} res://part.tscn {arrow} res://part.gd {arrow} res://mid6.gd {arrow} res://a6.pet."),
         ]
         for first, error in cases:
             code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
@@ -1771,7 +1771,7 @@ def run_cycles_group(godot):
         for first, lines in no_cycles:
             code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
             expect_run(f"cycles: a class named in a node path closes no cycle: {first} loads", code, output, lines + [f"cycles: {first} loaded: true"])
-        stopped = f"Loading res://foo7.gd here would load res://s7a.pet again before its load ends: res://foo7.gd {arrow} res://s7a.pet."
+        stopped = f"Loading res://foo7.gd here could load res://s7a.pet again before its load ends: res://foo7.gd {arrow} res://s7a.pet."
         unbuilt = [
             ("s7a.pet", [stopped, "res://s7b.pet A constant could not be computed.", stopped]),
             ("base8.pet", ["res://sub8.pet Base script could not be loaded. res://base8.pet is still loading on this thread, so it cannot be loaded here."]),

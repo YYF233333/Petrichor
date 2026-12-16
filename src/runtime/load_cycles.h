@@ -19,11 +19,14 @@ void begin_file_load(const godot::String &p_path);
 void end_file_load();
 
 // Why code of this language may not load `p_path` now: the files that the
-// engine loads with it, not loaded yet, lead to a script of this language
+// engine loads with it, not in its cache, lead to a script of this language
 // still loading on this thread, which the engine would give them as null
-// (core/io/resource_loader.cpp:1046-1057; 6b1d992). Empty when it may. The
-// files are those that the build wrote in ENGINE_LOADS_PATH; a script of this
-// language that they reach checks itself what its code loads.
+// (core/io/resource_loader.cpp:1046-1057; 6b1d992). Empty when it may. A
+// GDScript file that this thread is compiling is not in the cache either, and
+// nothing tells it from one not loaded, so a load that it would not repeat
+// is stopped too (spec §7.6). The files are those that the build wrote in
+// ENGINE_LOADS_PATH; a script of this language that they reach checks itself
+// what its code loads.
 godot::String load_cycle(const godot::String &p_path);
 
 // Why the last load_resource() on this thread gave nothing when it did not
