@@ -178,6 +178,36 @@ TEST_CASE("lambdas over several lines inside brackets, and several on one line (
 	require_ok(compile("extends Node\nvar on_hit := func(amount: int): print(amount)\nfunc f() -> void:\n\ton_hit.call(3)\n"));
 }
 
+// A Callable local that holds a function value is narrowed to its function
+// type (spec §5.4), so an array literal of it is typed by that type (§3.13),
+// and the containers that keep function values keep it boxed as that type
+// (bytecode/module.h is_boxed()). Each compiles and verifies.
+TEST_CASE("a Callable local narrowed to a function type goes into containers of that type (spec §5.4, §3.13)") {
+	const char *const forms[] = {
+		"var g: Callable\ng = func(x: int) -> void: print(x)\npass\n[g].clear()",
+		"var g: Callable\ng = func(x: int) -> void: print(x)\n[g].clear()",
+		"var g: Callable = func(x: int) -> void: print(x)\n[g].clear()",
+		"var g := func(x: int) -> void: print(x)\n[g].clear()",
+		"var g: Callable = func(x: int) -> void: print(x)\nvar a := [g]\nprint(a.size())",
+		"var g: Callable = func(x: int) -> void: print(x)\nprint([g])",
+		"var g: Callable = f\nprint([g])",
+		"var g: Callable = func(x: int) -> void: print(x)\nvar a: Array = [g]\nprint(a.size())",
+		"var g: Callable\nprint([g])",
+		"var g: Callable = func(x: int) -> void: print(x)\nvar a: Array[func(int) -> void] = [g]\na.append(g)\nprint(a.size())",
+		"var g: Callable = func(x: int) -> void: print(x)\nvar d := {1: g}\nprint(d.size())",
+		// A method value narrows it too.
+		"var g: Callable = f\nvar a := [g]\nprint(a.size())",
+		"var g: Callable = f\nvar a: Array[func() -> void] = []\na.append(g)\nprint(a.size())",
+		"var g: Callable = f\nvar d := {1: g}\nprint(d.size())",
+	};
+	for (const std::string form : forms) {
+		CAPTURE(form);
+		const compiler::CompileResult result = compile(in_function(form));
+		CHECK_MESSAGE(result.ok(), messages(result));
+	}
+	CHECK(contains(joined(errors_of(in_function("var g: Callable = func(x: int) -> void: print(x)\nvar n: int = [g]"))), "Array[func(int)]"));
+}
+
 // GDScript ends the expression around a lambda at the end of its block, so
 // the next line begins a statement, as after a lambda on one line followed by
 // `pass` (modules/gdscript/gdscript_parser.cpp:2027-2045, 2820; 6b1d992).

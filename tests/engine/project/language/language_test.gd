@@ -1067,6 +1067,8 @@ func _lambdas() -> void:
 	_check(lambdas.static_lambda() == 3, "a lambda in a static function")
 	_check(lambdas.calls() == [12, 45, 42] and lambdas.sorted() == [3, 2, 1], "call(), callv() and bind() of lambdas, and a lambda the engine calls")
 	_check(lambdas.make_adder(3).call(4) == 7, "GDScript calls a lambda of this language")
+	_check(lambdas.from_callable() == [3, 6, 9, 4], "a Callable local holding a lambda goes into containers of its function type, whose elements call it (spec §5.4)")
+	_check(lambdas.from_method_value() == [3, 6, 9], "so does one holding a method value")
 	_check(str(lambdas.named()) == "on_tick(lambda)" and str(lambdas.make_adder(1)) == "(anonymous lambda)", "a lambda's name labels its Callable, as in GDScript")
 	lambdas.after_error = -1
 	lambdas.failing_call()
