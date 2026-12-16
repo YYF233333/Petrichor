@@ -6,6 +6,8 @@ pub func ready_base():
 	super._ready()
 pub func bump():
 	hidden += 1
+func level() -> int:
+	return 3
 pub func _leaf_tick():
 	trace += "T"
 pub func target_hidden() -> bool:

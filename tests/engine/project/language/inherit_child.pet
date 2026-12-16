@@ -24,6 +24,8 @@ func alive(value: Node) -> bool:
 	return super(value)
 func note_deferred():
 	trace += "O"
+func level() -> int:
+	return 2
 pub func freed_forward() -> bool:
 	var value := Node.new()
 	value.free()

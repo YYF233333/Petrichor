@@ -32,6 +32,8 @@ func secret() -> int:
 	return hidden
 pub func read() -> int:
 	return secret()
+pub func level() -> int:
+	return 1
 pub func callback() -> Callable:
 	return secret
 pub func map(value: int = 1) -> int?:

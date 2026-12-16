@@ -102,6 +102,23 @@ TEST_CASE("an override of a pub method is pub without writing it") {
 	CHECK_MESSAGE(caller.ok(), messages(caller));
 }
 
+// Spec §4.2: each file sees the override in the file before it as pub, though
+// none of them writes it.
+TEST_CASE("an override of an override of a pub method, in files of their own, is pub without writing it") {
+	FakeProject p;
+	p.add_script("res://top.pet", "class_name Top\nextends Node\npub func f() -> int:\n\treturn 1\n", "Top");
+	p.add_script("res://mid.pet", "class_name Mid\nextends Top\nfunc f() -> int:\n\treturn 2\n", "Mid");
+	const std::string leaf = "extends Mid\nfunc f() -> int:\n\treturn 3\n";
+	p.add_script("res://leaf.pet", "class_name Leaf\n" + leaf, "Leaf");
+	const compiler::CompileResult own = compile_in(leaf, p);
+	REQUIRE_MESSAGE(own.ok(), messages(own));
+	CHECK(function_named(own.module, "f").is_pub);
+	const compiler::CompileResult caller = compile_in("extends Node\nfunc g(leaf: Leaf) -> int:\n\treturn leaf.f()\n", p);
+	CHECK_MESSAGE(caller.ok(), messages(caller));
+	const compiler::CompileResult written = compile_in("extends Mid\npub func f() -> int:\n\treturn 3\n", p);
+	CHECK_MESSAGE(written.ok(), messages(written));
+}
+
 // Spec §4.1, as GDScript checks it (modules/gdscript/gdscript_analyzer.cpp:234-253,
 // 291-301; ed1daf0): only a function overrides.
 TEST_CASE("a member does not take the name of a member of a base class, except a function") {
