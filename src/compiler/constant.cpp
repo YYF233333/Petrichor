@@ -342,6 +342,14 @@ ConstPtr fold_unary(Expr &r_expr) {
 				return float_value(-operand->f);
 			}
 			break;
+		case TokenKind::Plus:
+			if (operand->kind == Kind::Int) {
+				return int_value(operand->i);
+			}
+			if (operand->kind == Kind::Float) {
+				return float_value(operand->f);
+			}
+			break;
 		case TokenKind::Not:
 			if (operand->kind == Kind::Bool) {
 				return bool_value(!operand->b);
@@ -356,7 +364,19 @@ ConstPtr fold_unary(Expr &r_expr) {
 			return nullptr;
 	}
 	auto value = make(Kind::Operator, r_expr.type);
-	value->index = r_expr.op == TokenKind::Minus ? OP_NEGATE : (r_expr.op == TokenKind::Not ? OP_NOT : OP_BIT_NEGATE);
+	switch (r_expr.op) {
+		case TokenKind::Minus:
+			value->index = OP_NEGATE;
+			break;
+		case TokenKind::Plus:
+			value->index = OP_POSITIVE;
+			break;
+		case TokenKind::Not:
+			value->index = OP_NOT;
+			break;
+		default:
+			value->index = OP_BIT_NEGATE;
+	}
 	value->items = { operand };
 	return value;
 }

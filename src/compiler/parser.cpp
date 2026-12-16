@@ -372,7 +372,7 @@ class Parser {
 		SHIFT,
 		ADDITIVE,
 		MULTIPLICATIVE,
-		SIGN, // `-` and `~`, as a prefix.
+		SIGN, // `-`, `+` and `~`, as a prefix.
 		POWER,
 	};
 
@@ -455,7 +455,7 @@ class Parser {
 	// starts, however tightly what is around it binds
 	// (modules/gdscript/gdscript_parser.cpp:2799-2810; 6b1d992).
 	bool at_prefix() const {
-		return check(TokenKind::Not) || check(TokenKind::Bang) || check(TokenKind::Minus) || check(TokenKind::Tilde);
+		return check(TokenKind::Not) || check(TokenKind::Bang) || check(TokenKind::Minus) || check(TokenKind::Plus) || check(TokenKind::Tilde);
 	}
 
 	// A prefix operator, which takes what follows by its own precedence, as

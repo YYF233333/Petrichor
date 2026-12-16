@@ -49,7 +49,8 @@ Type Checker::check_unary(Expr &r_expr) {
 	if (operand.is_error()) {
 		return set(r_expr, operand);
 	}
-	if (r_expr.op != TokenKind::Minus && r_expr.op != TokenKind::Tilde) {
+	const bool sign = r_expr.op == TokenKind::Minus || r_expr.op == TokenKind::Plus;
+	if (!sign && r_expr.op != TokenKind::Tilde) {
 		if (operand.kind == TypeKind::Bool) {
 			return set(r_expr, operand);
 		}
@@ -61,19 +62,20 @@ Type Checker::check_unary(Expr &r_expr) {
 		about(r_expr.range, { typed_by(*r_expr.left) });
 		return r_expr.type;
 	}
-	if (r_expr.op == TokenKind::Minus) {
+	if (sign) {
 		if (operand.is_numeric()) {
 			return set(r_expr, operand);
 		}
+		const std::string name = r_expr.op == TokenKind::Minus ? "unary-" : "unary+";
 		if (operand.kind == TypeKind::Builtin) {
 			const builtin::Class *type = builtin::find_class(operand.name);
 			for (uint32_t i = 0; type && i < type->operator_count; i++) {
-				if (std::string(type->operators[i].name) == "unary-") {
+				if (type->operators[i].name == name) {
 					return set(r_expr, api_type(type->operators[i].return_type, false));
 				}
 			}
 		}
-		return fail(r_expr, "Cannot negate a value of type " + operand.to_string() + ".");
+		return fail(r_expr, (r_expr.op == TokenKind::Minus ? "Cannot negate" : "Cannot apply unary + to") + std::string(" a value of type ") + operand.to_string() + ".");
 	}
 	return operand.kind == TypeKind::Int ? set(r_expr, operand) : fail(r_expr, "\"~\" requires int, found " + operand.to_string() + ".");
 }

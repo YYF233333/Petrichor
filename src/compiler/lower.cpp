@@ -2413,10 +2413,12 @@ class Lowerer : FunctionState {
 					instr(Op::NOT, result, operand);
 				} else if (p_expr.op == TokenKind::Tilde) {
 					instr(Op::NOT_INT, result, operand);
+				} else if (p_expr.op == TokenKind::Plus && (type == ValueType::Float || type == ValueType::Int)) {
+					move(result, operand);
 				} else if (type == ValueType::Float || type == ValueType::Int) {
 					instr(type == ValueType::Float ? Op::NEG_FLOAT : Op::NEG_INT, result, operand);
 				} else {
-					instr(Op::EVALUATE, result, operand, NO_REG, operator_call(OP_NEGATE, type, ValueType::Void, reg_type(result)));
+					instr(Op::EVALUATE, result, operand, NO_REG, operator_call(p_expr.op == TokenKind::Plus ? OP_POSITIVE : OP_NEGATE, type, ValueType::Void, reg_type(result)));
 				}
 				return result;
 			}
