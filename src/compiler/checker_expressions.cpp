@@ -145,10 +145,15 @@ Type Checker::fix_truth(const std::vector<std::pair<TokenRange, const Expr *>> &
 	std::vector<Write> writes;
 	for (const auto &[range, value] : p_values) {
 		const std::string ready = once_ready(*value, truth_test(value->type, false, operand(*value)), p_negated);
-		writes.push_back({ range, ready.empty() ? truth_test(value->type, p_negated, operand(*value)) : ready });
-		if (writes.back().second.empty()) {
+		const std::string test = ready.empty() ? truth_test(value->type, p_negated, operand(*value)) : ready;
+		if (test.empty()) {
 			return Type::of(TypeKind::Error);
 		}
+		// `not x` may be the operand of an operator, as in `a == not x`, of
+		// which the test written there stays the operand (spec §1.2).
+		const TokenKind before = range.first > 0 ? cls.source->tokens[range.first - 1].kind : TokenKind::Newline;
+		const bool bound = before == TokenKind::In || before == TokenKind::Tilde || before == TokenKind::Await || (engine_operator(before) != OP_UNKNOWN && before != TokenKind::And && before != TokenKind::Or);
+		writes.push_back({ range, bound ? "(" + test + ")" : test });
 	}
 	fix(writes, FixKind::TruthTest);
 	return Type::of(TypeKind::Bool);
