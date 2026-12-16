@@ -86,8 +86,9 @@ struct Place {
 	enum class Kind {
 		Local, // A register: a local, or a field of a struct in one.
 		NarrowedLocal, // A local of type T? where it is known to hold a T (spec §5.4).
-		// A Variant known to hold a T, or an untyped container known to be typed
-		// so (spec §3.8, §5.4): read converted to `type`, written back as declared.
+		// A Variant known to hold a T, an untyped container known to be typed
+		// so, or a Callable known to hold a function value (spec §3.8, §5.4):
+		// read converted to `type`, written back as declared.
 		Retyped,
 		Member,
 		MemberField, // A field of a struct in a member that has no accessors, at `offset` in it.
@@ -2663,7 +2664,7 @@ class Lowerer : FunctionState {
 				if (declared.kind == TypeKind::Option && p_expr.type != declared) {
 					place.kind = Place::Kind::NarrowedLocal;
 					place.index = uint32_t(p_expr.index);
-				} else if (p_expr.type != declared && (declared.kind == TypeKind::Variant || (!is_typed_container(declared) && is_typed_container(p_expr.type)))) {
+				} else if (p_expr.type != declared && (declared.kind == TypeKind::Variant || (!is_typed_container(declared) && is_typed_container(p_expr.type)) || (declared.kind == TypeKind::Builtin && declared.name == "Callable" && p_expr.type.kind == TypeKind::Function))) {
 					place.kind = Place::Kind::Retyped;
 				}
 				break;
