@@ -50,6 +50,7 @@ func _ready() -> void:
 	_must_assign()
 	_late()
 	_values(c, v, texture)
+	_strings()
 	var target := TargetCheck.new()
 	var plain_node := Node.new()
 	_interfaces(v, target, plain_node)
@@ -530,6 +531,19 @@ func _direct_calls(v: ValuesCheck, target: TargetCheck, plain_node: Node) -> voi
 	_check(listed == [1.0, 2.5] and listed.get_typed_builtin() == TYPE_FLOAT, "an array literal takes its element type from where it goes")
 	v.transform = Transform3D(Basis(), Vector3(7, 0, 0))
 	_check(v.origin_x() == 7.0, "a member of a member of a property")
+
+
+# Spec §2.2: strings that go on to the next line have the values GDScript
+# gives them, also in the copies with CRLF line breaks that run.py writes.
+func _strings() -> void:
+	var expected := {
+		"": ["ab", "cd"],
+		"_crlf": ["a\nb", "c\nd"],
+	}
+	for suffix: String in expected:
+		var own: Array[String] = load("res://language/strings_check%s.pet" % suffix).new().values()
+		var reference: Array[String] = load("res://language/strings_reference%s.gd" % suffix).new().values()
+		_check(own == reference and own == expected[suffix], "strings that go on to the next line read as in GDScript, with %s line breaks: %s, GDScript %s" % ["CRLF" if suffix else "LF", own, reference])
 
 
 func _division_by_zero(c: LanguageCheck) -> void:

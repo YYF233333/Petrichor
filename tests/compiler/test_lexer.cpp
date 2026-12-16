@@ -103,8 +103,9 @@ TEST_CASE("strings decode escapes") {
 	CHECK(tokens[1].text == "c");
 	CHECK(tokens[2].text == "\a\b\f\r\t\v\\'");
 	CHECK(tokens[3].text == "\xC3\xA9\xF0\x9F\x98\x80\xF0\x9F\x98\x80");
-	// A backslash at the end of a line continues the string.
-	CHECK(tokens[4].text == "def");
+	// A backslash at the end of a line continues the string; at the end of a
+	// CRLF line the \n stays, as in GDScript (spec §2.2).
+	CHECK(tokens[4].text == "de\nf");
 }
 
 TEST_CASE("an escape that is unknown or no code point is an error") {

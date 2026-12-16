@@ -707,12 +707,16 @@ class Lexer {
 			case '\'':
 				r_value.push_back(char(c));
 				return;
-			// A backslash at the end of a line continues the string on the next.
+			// A backslash at the end of a line continues the string on the
+			// next. At the end of a CRLF line it drops only the \r: GDScript
+			// takes the \n after it as a character of the string
+			// (modules/gdscript/gdscript_tokenizer.cpp:1009-1022, 1099-1114; 6b1d992).
 			case '\n':
 				return;
 			case '\r':
 				if (peek() == '\n') {
 					advance();
+					r_value.push_back('\n');
 					return;
 				}
 				break;

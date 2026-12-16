@@ -1,0 +1,14 @@
+extends RefCounted
+
+# Spec §2.2: strings that go on to the next line, as GDScript reads them.
+# strings_reference.gd has the same strings in GDScript, and run.py writes a
+# copy of both files with CRLF line breaks.
+
+
+pub func values() -> Array[String]:
+	return [
+		"a\
+b",
+		"""c\
+d""",
+	]
