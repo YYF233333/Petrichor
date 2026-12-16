@@ -1954,7 +1954,9 @@ def check_service_reload(godot):
     and one added to the @tool autoload Live, of which the editor holds an
     instance. A Tool that no longer compiles cannot be read, as in a new
     process, rather than read as it last compiled, until it compiles again.
-    The service prints the parse error, as the engine prints it."""
+    The service prints the parse error, as the engine prints it. An LSP
+    session, as VS Code's through pet lsp, that has user.pet open is sent its
+    diagnostics again once a function it calls is added to tool.gd on disk."""
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp).resolve() / "reload"
         addon = project / "addons" / "petrichor"
@@ -2001,6 +2003,20 @@ def check_service_reload(godot):
             (project / "tool.gd").write_text(tool + b, encoding="utf-8")
             code, out, err = pet("check")
             expect("pet: reload: once it compiles again, it is read again", (code, out.splitlines()) == clean, out + err)
+
+            client = LspClient(json.loads(info.read_text(encoding="utf-8"))["port"])
+            client.initialize()
+            client.notify("initialized", {})
+            uri = file_uri(project / "user.pet")
+            client.open(uri, user.format("b") + "\n\nfunc g(t: Tool) -> void:\n\tprint(t.c())\n")
+            missing = 'Tool has no method "c()"'
+            before = client.diagnostics(uri, lambda p_published: says(p_published, missing))
+            (project / "tool.gd").write_text(tool + b + "\n\nfunc c() -> int:\n\treturn 3\n", encoding="utf-8")
+            # The walk each second, the scan and the idle delay of 1.5 s.
+            changed = time.monotonic()
+            after = client.diagnostics(uri, lambda p_published: not says(p_published, missing), 30)
+            say(f"reload: the diagnostics came again {time.monotonic() - changed:.1f} s after the change")
+            expect("pet: reload: an LSP session with a file open is sent its diagnostics again once a GDScript file it calls gains the function on disk", says(before, missing) and after is not None and not says(after, missing), f"before the change: {before}\nafter it: {after}")
         finally:
             editor.kill()
             code, output = editor.finish()
