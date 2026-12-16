@@ -478,6 +478,39 @@ TEST_CASE("a base class has the types its scenes give, also after a script used 
 	check_as_alone(project, { "res://user.pet", "res://derived.pet" });
 }
 
+#ifndef ASAN_ENABLED
+TEST_CASE("what the checks of the scenes placing a script keep grows with the scenes, not with their square") {
+	// The check of the script in a scene that lacks a node it names asks
+	// which scenes place the script, and each such check keeps the answer, to
+	// see in a later pass whether it changed.
+	const auto kept = [](int p_scenes) {
+		FakeProject project;
+		project.add_script("res://unit.pet", "extends Node\n\nfunc leave():\n\t$Missing.queue_free()\n");
+		for (int i = 0; i < p_scenes; i++) {
+			compiler::Scene scene;
+			scene.path = "res://level_" + std::to_string(i) + ".tscn";
+			scene.nodes = { { ".", "Node", "" }, { "Unit", "Node", "res://unit.pet" } };
+			for (int n = 0; n < 40; n++) {
+				scene.nodes.push_back({ "Prop" + std::to_string(n) + std::string(256, 'x'), "Node", "" });
+			}
+			project.scenes.push_back(scene);
+		}
+		const size_t before = live_bytes();
+		compiler::Workspace workspace(project);
+		compiler::Analysis analysis(fake_engine(), workspace);
+		{
+			const compiler::Analysis::Pass pass(analysis);
+			REQUIRE(analysis.check_scenes(project.scene_paths()).size() == size_t(p_scenes));
+		}
+		return live_bytes() - before;
+	};
+	const size_t ten = kept(10);
+	const size_t twenty = kept(20);
+	INFO(ten, " and ", twenty, " bytes");
+	CHECK(twenty < 3 * ten);
+}
+#endif
+
 TEST_CASE("scripts that use each other compile in one pass as each does alone") {
 	FakeProject project;
 	project.add_script("res://a.pet", R"(class_name A
