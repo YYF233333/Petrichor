@@ -1603,13 +1603,17 @@ class Execution {
 		}
 	}
 
-	// In the game a static variable that the class inherits does not load it.
-	PETRICHOR_NOINLINE void op_use_class(const uint32_t *p_op) {
-		if (Engine::get_singleton()->is_editor_hint()) {
-			if (const ClassHandle used = image.link_class(p_op[1])) {
-				vm::use_class(*used);
-			}
+	// A static variable that the class inherits, used through its name, loads
+	// it as its own does (spec §4.8), with the check of a load that would
+	// close a cycle (§7.6), and in the editor runs its static initialization
+	// on its first use (§12.6).
+	PETRICHOR_NOINLINE bool op_use_class(const uint32_t *p_op, const bytecode::Function &p_fn, int p_line) {
+		const ClassHandle used = image.link_class(p_op[1]);
+		if (!used) {
+			return fail(p_fn, p_line, refused_load().is_empty() ? vformat("%s cannot be loaded.", class_path_label(image.class_scripts[p_op[1]])) : refused_load());
 		}
+		vm::use_class(*used);
+		return true;
 	}
 
 	// Of the type the compiler found, unless the file changed since.
@@ -3507,8 +3511,7 @@ public:
 					op_init_static(code + pc, frame);
 					NEXT(INIT_STATIC);
 				case Op::USE_CLASS:
-					op_use_class(code + pc);
-					NEXT(USE_CLASS);
+					NEXT_IF(USE_CLASS, op_use_class(code + pc, fn, record.line));
 				case Op::INIT_CONSTANT:
 					image.set_constant(code[pc + 2], frame + code[pc + 3]);
 					NEXT(INIT_CONSTANT);

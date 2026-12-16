@@ -116,7 +116,7 @@ namespace petrichor::bytecode {
 	X(LOAD_STATIC, "RdFI", "tl", "uoe") /* type, dst, class (NO_SLOT: this one), static variable (another class's: a property, linked by its name and type): the class is initialized first, and a variable not yet initialized is a program error (spec §4.8); u only until the class is initialized */ \
 	X(STORE_STATIC, "TFIA", "t..l", "ue") /* type, class (NO_SLOT: this one), static variable, src: as LOAD_STATIC */ \
 	X(INIT_STATIC, "SIA", "t.l", "") /* type, static variable, src: in the static initializer, which counts the variable as initialized then; the variable holds its type's default until then */ \
-	X(USE_CLASS, "I", "C", "u") /* class (of this language), whose name reaches a static variable it inherits, which LOAD_STATIC and STORE_STATIC take from the base that declares it: in the editor, the class's static initialization when this is its first use (spec §12.6); nothing in the game */ \
+	X(USE_CLASS, "I", "C", "ue") /* class (of this language), whose name reaches a static variable it inherits, which LOAD_STATIC and STORE_STATIC take from the base that declares it: loads the class (spec §4.8), a program error when it cannot, and in the editor runs its static initialization when this is its first use (§12.6) */ \
 	X(INT_TO_FLOAT, "dA", "fi", "") \
 	X(FLOAT_TO_INT, "dA", "if", "e") \
 	X(ADD_INT, "dAB", "iii", "") \
