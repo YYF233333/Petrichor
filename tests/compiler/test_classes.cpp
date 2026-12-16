@@ -457,6 +457,30 @@ TEST_CASE("a GDScript class whose functions the engine does not list cannot be r
 	p.global_classes["Plain"] = "res://plain.gd";
 	p.sources["res://plain.gd"] = "class_name Plain\nextends Resource\n\nvar amount: int\nvar make := func() -> int: return 1\nvar later := func():\n\tpass\n\n\n"
 								  "class Inner:\n\tfunc f() -> void:\n\t\tpass\n";
+	// A compile that stopped at a function keeps those before it, here a
+	// setter and reset() (gdscript_compiler.cpp:3017-3037); a valid one lists
+	// them all.
+	const auto method = [](const std::string &p_name, const std::string &p_owner) {
+		compiler::EngineMethod made;
+		made.name = p_name;
+		made.owner = p_owner;
+		made.return_type = Type::of(TypeKind::Void);
+		return made;
+	};
+	const std::string body = "extends Node\n\nvar most := 50:\n\tset(value):\n\t\tmost = value\n\n\nfunc reset() -> void:\n\tpass\n\n\nfunc damage() -> void:\n\tmost -= 1\n";
+	for (const std::string name : { "Display", "Whole" }) {
+		const std::string path = name == "Display" ? "res://display.gd" : "res://whole.gd";
+		compiler::ForeignClass compiled;
+		compiled.native = "Node";
+		compiled.properties = { { "most", Type::of(TypeKind::Int), true, path } };
+		compiled.methods = { method("@most_setter", path), method("reset", path) };
+		if (name == "Whole") {
+			compiled.methods.push_back(method("damage", path));
+		}
+		p.foreign[path] = compiled;
+		p.global_classes[name] = path;
+		p.sources[path] = "class_name " + name + "\n" + body;
+	}
 
 	const auto in = [&](const std::string &p_parameter, const std::string &p_body) {
 		return messages(compile_in("extends Node\n\nfunc f(" + p_parameter + ") -> void:\n\t" + p_body + "\n", p));
@@ -464,6 +488,8 @@ TEST_CASE("a GDScript class whose functions the engine does not list cannot be r
 	CHECK(contains(in("e: Event", "print(e.event_id)"), "Event (res://event.gd) cannot be read."));
 	CHECK(contains(in("h: EventHub", "h.open()"), "EventHub (res://event_hub.gd) cannot be read."));
 	CHECK(in("p: Plain", "p.amount += 1").empty());
+	CHECK(contains(in("d: Display", "d.reset()"), "Display (res://display.gd) cannot be read."));
+	CHECK(in("w: Whole", "w.reset()\n\tw.damage()").empty());
 }
 
 TEST_CASE("a constant of a preloaded script names its class (spec §2.1)") {
