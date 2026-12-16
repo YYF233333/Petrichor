@@ -42,8 +42,10 @@ struct EnumValues;
 struct Type {
 	TypeKind kind = TypeKind::Error;
 	// Builtin: the type, such as Vector3; Object: the class, or the name of a
-	// class or interface of this language; Struct: its name, such as
-	// Combat.Hit; Unsupported: the engine's name.
+	// class or interface of a script; Struct: its name, such as Combat.Hit;
+	// Unsupported: the engine's name. A class, interface, struct or enum of a
+	// script by bytecode::class_display_name(), followed for an interface,
+	// struct or enum by a dot and its own name.
 	std::string name;
 	bool nullable = false; // Object: T? rather than T (spec §3.3).
 	// Option: the value type inside; Array: the element type, if typed;
@@ -164,7 +166,14 @@ struct Type {
 	std::string builtin_name() const;
 	// An interface's or a struct's name in its script: Damageable of Combat.Damageable.
 	std::string interface_name() const { return name.substr(name.find_last_of('.') + 1); }
+	// As written, a type of a script by its name, as hover and completion show it.
 	std::string to_string() const;
+	// As errors write it (spec §8.4): a type of a script by error_name().
+	std::string error_text() const;
+	// The name errors give a class, interface, struct or enum of a script
+	// (spec §8.4): by the class_name of its file or else by the file's path
+	// (bytecode::error_name()); `name` for another type.
+	std::string error_name() const;
 };
 
 struct EnumValues {

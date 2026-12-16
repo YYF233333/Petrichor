@@ -50,6 +50,51 @@ TEST_CASE("a mistake within a line is reported where it is") {
 	CHECK(errors_of("func f():\n\tx = 1\n\t\ty = 2\n") == Errors{ "3:3: Unexpected indentation." });
 }
 
+// Spec §8.4: a type of a script by its file's class_name, or else by the
+// file's path, which tells apart files of the same name in two folders,
+// followed by the names inside the file.
+TEST_CASE("errors name a script's types by the class_name of its file, or else by its path") {
+	FakeProject project;
+	const std::string types = "pub class Shot:\n\tpub struct Trail:\n\t\tvar length: int\n\npub struct Hit:\n\tvar damage: int\n\npub enum Kind { NEAR, FAR }\n\npub interface Damageable:\n\tfunc hurt(amount: int) -> void\n";
+	project.add_script("res://combat/hits.pet", "class_name Combat\nextends Node\n\n" + types, "Combat");
+	project.add_script("res://units/camera.pet", "extends Node\n\n" + types);
+	project.add_script("res://left/unit.pet", "extends Node\n");
+	project.add_script("res://right/unit.pet", "extends Node\n");
+	const auto in = [&](const std::string &p_params, const std::string &p_body) {
+		return messages(compile_in("extends Node\n\nconst Camera = preload(\"res://units/camera.pet\")\nconst Left = preload(\"res://left/unit.pet\")\nconst Right = preload(\"res://right/unit.pet\")\n\nfunc f(" + p_params + ") -> void:\n\t" + p_body + "\n", project));
+	};
+	const auto assigned = [&](const std::string &p_type) {
+		return in("x: " + p_type, "var s: String = x");
+	};
+	const auto has = [](const std::string &p_messages, const std::string &p_message) {
+		CHECK_MESSAGE(contains(p_messages, p_message), p_messages);
+	};
+	has(assigned("Combat"), "Cannot assign a value of type Combat as String.");
+	has(assigned("Combat.Shot"), "Cannot assign a value of type Combat.Shot as String.");
+	has(assigned("Combat.Hit"), "Cannot assign a value of type Combat.Hit as String.");
+	has(assigned("Combat.Shot.Trail"), "Cannot assign a value of type Combat.Shot.Trail as String.");
+	has(assigned("Camera"), "Cannot assign a value of type res://units/camera.pet as String.");
+	has(assigned("Camera.Shot"), "Cannot assign a value of type res://units/camera.pet.Shot as String.");
+	has(assigned("Camera.Hit"), "Cannot assign a value of type res://units/camera.pet.Hit as String.");
+	has(assigned("Camera.Shot.Trail"), "Cannot assign a value of type res://units/camera.pet.Shot.Trail as String.");
+	has(assigned("Combat.Damageable"), "Cannot assign a value of type Combat.Damageable as String.");
+	has(assigned("Camera.Damageable"), "Cannot assign a value of type res://units/camera.pet.Damageable as String.");
+	has(assigned("Combat.Kind"), "Cannot assign a value of type Combat.Kind as String.");
+	has(assigned("Camera.Kind"), "Cannot assign a value of type res://units/camera.pet.Kind as String.");
+	has(in("", "var k := Camera.Kind(4)"), "4 is none of the values of res://units/camera.pet.Kind.");
+	// In containers, an Option and a function type.
+	has(assigned("Array[Camera.Hit]"), "Cannot assign a value of type Array[res://units/camera.pet.Hit] as String.");
+	has(assigned("Dictionary[Camera.Kind, Combat.Hit]"), "Cannot assign a value of type Dictionary[res://units/camera.pet.Kind, Combat.Hit] as String.");
+	has(assigned("Camera.Hit?"), "Cannot assign a value of type res://units/camera.pet.Hit? as String.");
+	has(assigned("Camera.Shot?"), "Cannot assign a value of type res://units/camera.pet.Shot? as String.");
+	has(assigned("func(Camera.Shot) -> Camera.Hit"), "Cannot assign a value of type func(res://units/camera.pet.Shot) -> res://units/camera.pet.Hit as String.");
+	// Two files of the same name in one error.
+	has(in("l: Left", "var r: Right = l"), "Cannot assign a value of type res://left/unit.pet as res://right/unit.pet.");
+	// Where an error names the class itself.
+	has(in("", "var h: Camera.Nope"), "res://units/camera.pet declares no class, interface, struct or enum \"Nope\".");
+	has(in("", "var t: Camera.Shot.Nope"), "res://units/camera.pet.Shot declares no class, interface, struct or enum \"Nope\".");
+}
+
 // Spec §2.2: a string that lacks its closing quote goes on through the code
 // after it, up to the next quote, as in GDScript.
 TEST_CASE("a syntax error right after a string that spans lines names the line the string starts on") {

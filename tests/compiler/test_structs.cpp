@@ -180,8 +180,8 @@ TEST_CASE("a struct's methods reach of the class only what needs no object") {
 		return errors("pass", around + score_with(p_head, p_body));
 	};
 	CHECK(method("print(MAX + cap())").empty());
-	CHECK(contains(method("print(hp)"), "\"hp\" belongs to an object of Shots, which Score does not have"));
-	CHECK(contains(method("print(get_child_count())"), "which Score does not have"));
+	CHECK(contains(method("print(hp)"), "\"hp\" belongs to an object of Shots, which Shots.Score does not have"));
+	CHECK(contains(method("print(get_child_count())"), "which Shots.Score does not have"));
 	CHECK(contains(method("print(points)", "static func check() -> void"), "\"points\" is a field of self, which the static function \"Score.check()\" does not have."));
 	CHECK(contains(method("print(self)", "static func check() -> void"), "has no self"));
 	CHECK(contains(errors("print(Score.total())", SCORE), "\"total()\" of Shots.Score is not static; call it on a value."));

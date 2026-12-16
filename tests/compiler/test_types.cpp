@@ -100,7 +100,7 @@ TEST_CASE("a member or a function is not named as an engine class or a built-in 
 TEST_CASE("an inner class named as a global enum of the engine is that class, in types too (spec §4.1)") {
 	const auto errors = [](const std::string &p_source) { return messages(compile_in("extends Node\n\n" + p_source, FakeProject())); };
 	CHECK(errors("class Key:\n\tvar code := 1\n\nfunc make() -> Key:\n\treturn Key.new()\n\nfunc code(k: Key) -> int:\n\treturn k.code\n").empty());
-	CHECK(contains(errors("class Key:\n\tpass\n\nfunc f() -> void:\n\tvar k: Key = KEY_ESCAPE\n"), "Cannot assign a value of type Key as test.pet.Key."));
+	CHECK(contains(errors("class Key:\n\tpass\n\nfunc f() -> void:\n\tvar k: Key = KEY_ESCAPE\n"), "Cannot assign a value of type Key as res://test.pet.Key."));
 	CHECK(errors("class Inner:\n\tfunc f() -> Key:\n\t\treturn KEY_ESCAPE\n").empty());
 }
 
