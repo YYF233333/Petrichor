@@ -890,24 +890,42 @@ TEST_CASE("a scene that nothing references may lack a node that another scene ha
 	CHECK(contains(messages(compile_in("extends Node2D\n\nfunc f():\n\t%Missing.name = &\"x\"\n", project)), "res://cpu_ship.tscn: %Missing leads out of the scene"));
 }
 
-TEST_CASE("a literal path from the root into an autoload names the autoload instead (spec §7.3)") {
+// Spec §7.3.
+TEST_CASE("a literal path from the root to an autoload has the autoload's class, with a hint to write its name") {
 	FakeProject project = hud_scene();
 	project.autoloads["Music"] = "res://music.pet";
 	project.add_script("res://music.pet", "extends Node\n\n\npub func play() -> void:\n\tpass\n");
-	CHECK(contains(hud_errors("var n: Node = $\"/root/Music\"", project), "$\"/root/Music\" is the autoload Music; write Music."));
-	CHECK(contains(hud_errors("var n: Node = $/root/Music/Player", project), "$\"/root/Music/Player\" is in the autoload Music; write Music.get_node(\"Player\")."));
-	CHECK(contains(hud_errors("var n := get_node_or_null(\"/root/Music\")", project), "get_node_or_null(\"/root/Music\") is the autoload Music; write Music."));
-	// The fix writes it, and the check goes on with what it gives.
 	const auto in_f = [](const std::string &p_body) { return "extends CanvasLayer\n\n\nfunc f() -> void:\n\t" + p_body + "\n"; };
+	const auto hints = [&](const std::string &p_source) {
+		std::string text;
+		for (const compiler::Diagnostic &hint : compile_in(p_source, project).warnings) {
+			text += std::to_string(hint.line) + ":" + std::to_string(hint.column) + ": " + hint.warning + ": " + hint.message + (hint.severity == compiler::Severity::Hint ? "" : " (not a hint)") + "\n";
+		}
+		return text;
+	};
+	CHECK(hud_errors("$\"/root/Music\".play()\n\tget_node(\"/root/Music\").play()\n\tNode.new().get_node(\"/root/Music\").play()", project).empty());
+	CHECK(contains(hud_errors("var n: Label = $\"/root/Music\"", project), "Cannot assign a value of type music.pet as Label"));
+	CHECK(contains(hud_errors("var n: Label = get_node_or_null(\"/root/Music\")", project), "Cannot assign a value of type music.pet? as Label"));
+	// A path into it is a Node.
+	CHECK(contains(hud_errors("var n: Label = $/root/Music/Player", project), "Cannot assign a value of type Node as Label"));
+	CHECK(hints(in_f("$\"/root/Music\".play()")) == "5:2: autoload_by_path: $\"/root/Music\" finds the autoload Music by the place it has in the tree, which a rename or a replacement of the autoload changes; write Music.\n");
+	CHECK(hints(in_f("var n := get_node(\"/root/Music/Player\")")) == "5:11: autoload_by_path: get_node(\"/root/Music/Player\") finds a node in the autoload Music by the place it has in the tree, which a rename or a replacement of the autoload changes; write Music.get_node(\"Player\").\n");
+	// The fix of $ and of get_node() on this node writes the name.
 	CHECK(fixed_in(in_f("$\"/root/Music\".play()"), project) == "res://test.pet:\n" + in_f("Music.play()"));
 	CHECK(fixed_in(in_f("get_node(\"/root/Music/Player\").queue_free()"), project) == "res://test.pet:\n" + in_f("Music.get_node(\"Player\").queue_free()"));
-	CHECK(contains(hud_errors("var n: Label = $\"/root/Music\"", project), "Cannot assign a value of type music.pet as Label"));
-	// get_node_or_null() gives None where the name fails.
+	// get_node_or_null() gives None where the name gives the autoload, and
+	// another receiver is evaluated.
+	CHECK(contains(hints(in_f("print(get_node_or_null(\"/root/Music\"))")), "autoload_by_path"));
 	CHECK(fixed_in(in_f("print(get_node_or_null(\"/root/Music\"))"), project) == "no such fix");
+	CHECK(fixed_in(in_f("print(Node.new().get_node(\"/root/Music\"))"), project) == "no such fix");
+	// Where a nearer declaration has the name, no hint; and @warning_ignore takes it.
+	CHECK(hints("extends CanvasLayer\nvar Music := 1\n\n\nfunc f() -> void:\n\t$\"/root/Music\".play()\n").empty());
+	CHECK(hints(in_f("@warning_ignore(\"autoload_by_path\")\n\t$\"/root/Music\".play()")).empty());
 	CHECK(hud_errors("var n := get_node(\"/root/Main\")", project).empty());
 	// Another node under the root is a Node, as get_node() gives it.
 	CHECK(hud_errors("var n: Node = $/root/Main", project).empty());
 	CHECK(contains(hud_errors("var n: Label = $\"/root/Main\"", project), "Cannot assign a value of type Node as Label"));
+	CHECK(hints(in_f("var n := $\"/root/Main\"")).empty());
 	// A relative path that misses names the autoload it may mean.
 	CHECK(contains(hud_errors("var n = $\"../Music/Player\"", project), "res://main.tscn: HUD has no node at \"../Music/Player\". Music is an autoload; write Music.get_node(\"Player\")."));
 	CHECK(contains(hud_errors("var n = $\"../../Music\"", project), "leads out of the scene, and no scene instances it. Music is an autoload; write Music."));

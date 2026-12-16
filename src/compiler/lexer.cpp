@@ -632,7 +632,8 @@ class Lexer {
 			advance();
 		}
 		const unsigned char quote = peek();
-		// """…""" and '''…''' may span lines, as in GDScript.
+		// In any quotes it may span lines, which are part of its value, as in
+		// GDScript (spec §2.2).
 		const bool triple = peek(1) == quote && peek(2) == quote;
 		for (int i = 0; i < (triple ? 3 : 1); i++) {
 			advance();
@@ -641,10 +642,6 @@ class Lexer {
 		while (true) {
 			if (at_end()) {
 				error(start, at, "Unterminated string.");
-				break;
-			}
-			if (peek() == '\n' && !triple) {
-				error(start, at, "Unterminated string; a string that spans lines is written in triple quotes.");
 				break;
 			}
 			const unsigned char c = peek();
@@ -707,12 +704,16 @@ class Lexer {
 			case '\'':
 				r_value.push_back(char(c));
 				return;
-			// A backslash at the end of a line continues the string on the next.
+			// A backslash at the end of a line continues the string on the
+			// next. At the end of a CRLF line it drops only the \r: GDScript
+			// takes the \n after it as a character of the string
+			// (modules/gdscript/gdscript_tokenizer.cpp:1009-1022, 1099-1114; 6b1d992).
 			case '\n':
 				return;
 			case '\r':
 				if (peek() == '\n') {
 					advance();
+					r_value.push_back('\n');
 					return;
 				}
 				break;

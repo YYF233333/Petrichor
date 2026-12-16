@@ -2147,6 +2147,28 @@ std::vector<std::pair<std::string, bool>> annotation_names(AnnotationPlace p_pla
 	return names;
 }
 
+namespace {
+
+// Whether the error comes right after a string that spans lines, as one
+// that lacks its closing quote goes on through the code after it; it then
+// names the line the string starts on (spec §2.2).
+bool after_lines_of_string(const SourceFile &p_file, Diagnostic &r_error) {
+	const std::vector<Token> &tokens = p_file.tokens;
+	const auto next = std::lower_bound(tokens.begin(), tokens.end(), r_error.begin, [](const Token &p_token, uint32_t p_at) { return p_token.offset < p_at; });
+	if (next == tokens.begin()) {
+		return false;
+	}
+	const Token &string = *std::prev(next);
+	const bool literal = string.kind == TokenKind::String || string.kind == TokenKind::StringName || string.kind == TokenKind::NodePath;
+	if (!literal || string.end() > r_error.begin || p_file.text.find('\n', string.offset) >= string.end()) {
+		return false;
+	}
+	r_error.message += " The string before it starts on line " + std::to_string(p_file.position(string.offset).line) + ".";
+	return true;
+}
+
+} // namespace
+
 ClassDecl parse(std::string p_source, std::vector<Diagnostic> &r_errors, bool p_header_only, const std::function<void(const Token &, AnnotationPlace)> &p_on_annotation) {
 	const auto file = std::make_shared<SourceFile>();
 	file->text = std::move(p_source);
@@ -2173,17 +2195,21 @@ ClassDecl parse(std::string p_source, std::vector<Diagnostic> &r_errors, bool p_
 		}
 		// One error for one cause: what the parser finds wrong inside a
 		// bracket that is never closed, or on a line with an error of the
-		// lexer, follows from that error.
+		// lexer, follows from that error. Right after a string that spans
+		// lines, it follows from the string, as an unterminated one after
+		// it on the line does.
 		std::vector<int> lexed_lines;
-		for (const Diagnostic &error : lexed) {
+		for (Diagnostic &error : lexed) {
 			lexed_lines.push_back(file->position(error.begin).line);
+			after_lines_of_string(*file, error);
 		}
 		r_errors.insert(r_errors.end(), lexed.begin(), lexed.end());
-		for (const Diagnostic &error : parsed) {
+		for (Diagnostic &error : parsed) {
 			const bool inside = std::any_of(recovered.begin(), recovered.end(), [&](const std::pair<uint32_t, uint32_t> &p_range) {
 				return error.begin >= p_range.first && error.begin <= p_range.second;
 			});
-			if (!inside && std::find(lexed_lines.begin(), lexed_lines.end(), file->position(error.begin).line) == lexed_lines.end()) {
+			const bool after_string = after_lines_of_string(*file, error);
+			if (!inside && (after_string || std::find(lexed_lines.begin(), lexed_lines.end(), file->position(error.begin).line) == lexed_lines.end())) {
 				r_errors.push_back(error);
 			}
 		}

@@ -890,10 +890,10 @@ func _check_completion() -> void:
 
 # The script editor colors a script by the lexer's tokens, in the colors of the
 # settings GDScript's highlighter reads. Columns count characters, not bytes,
-# and a string in triple quotes goes on to the next line.
+# and a string goes on to the next line, in triple quotes or not.
 func _check_highlighting() -> void:
 	var path := "res://editor_highlight.pet"
-	_write(path, "extends Node\n\n@export pub var speed := 1.0\nvar title := \"雨后\" + str(1)\nvar poem := \"\"\"雨\n后\"\"\" + \"!\"\n")
+	_write(path, "extends Node\n\n@export pub var speed := 1.0\nvar title := \"雨后\" + str(1)\nvar poem := \"\"\"雨\n后\"\"\" + \"!\"\nvar verse := \"晴\n天\" + \"!\"\n")
 	EditorInterface.edit_script(load(path))
 	var code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
 	var shown := func(line: int, column: int, setting: String) -> bool:
@@ -906,6 +906,7 @@ func _check_highlighting() -> void:
 	_check(shown.call(2, 1, "gdscript/annotation_color") and shown.call(2, 8, "keyword_color"), "the script editor colors annotations and keywords")
 	_check(shown.call(3, 18, "symbol_color") and shown.call(3, 20, "gdscript/global_function_color"), "the script editor colors by characters after Chinese text")
 	_check(shown.call(5, 0, "string_color") and shown.call(5, 5, "symbol_color"), "the script editor colors a string in triple quotes over its lines")
+	_check(shown.call(7, 0, "string_color") and shown.call(7, 3, "symbol_color"), "the script editor colors a string in double quotes over its lines (spec §2.2)")
 	_check_errors([], "highlighting reports nothing")
 	for file in [path, path + ".uid", path.replace("res://", "res://.godot/petrichor/").replace(".pet", ".petc")]:
 		DirAccess.remove_absolute(file)
@@ -1683,9 +1684,19 @@ func _check_quick_fixes() -> void:
 	_check(target_code.text == made_pub, "opened, that script shows the fix")
 	await _press(target_code, "ui_undo")
 	_check(target_code.text == moved and FileAccess.get_file_as_string(target) == made_pub, "Ctrl+Z in that script undoes it, which changes that script alone")
+
+	# A hint has its fix too (spec §7.3).
+	var hinted := dir + "/hinted.pet"
+	_write(hinted, "extends Node\n\nfunc f() -> Node:\n\treturn $\"/root/Registered\"\n")
+	EditorInterface.edit_script(load(hinted))
+	var hinted_code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	list = _quick_fixes(hinted_code, 3)
+	var listed := list.get_item_text(0) if list.item_count == 1 else str(list.item_count)
+	_choose(list, 0)
+	_check(listed == "Write Registered" and hinted_code.text == "extends Node\n\nfunc f() -> Node:\n\treturn Registered\n", "the hint on a literal path from the root to an autoload lists its fix, which writes the autoload's name: " + listed)
 	_check_errors([], "quick fixes report nothing")
 
-	for file in [user, target]:
+	for file in [user, target, hinted]:
 		EditorInterface.get_script_editor().close_file(file)
 	for file in DirAccess.get_files_at(dir):
 		DirAccess.remove_absolute(dir.path_join(file))

@@ -50,6 +50,7 @@ func _ready() -> void:
 	_must_assign()
 	_late()
 	_values(c, v, texture)
+	_strings()
 	var target := TargetCheck.new()
 	var plain_node := Node.new()
 	_interfaces(v, target, plain_node)
@@ -532,6 +533,20 @@ func _direct_calls(v: ValuesCheck, target: TargetCheck, plain_node: Node) -> voi
 	_check(v.origin_x() == 7.0, "a member of a member of a property")
 
 
+# Spec §2.2: strings that go on to the next line have the values GDScript
+# gives them, also in the copies with CRLF line breaks that run.py writes.
+# The paths are literal, for the reverse group to rename.
+func _strings() -> void:
+	var cases := [
+		["LF", load("res://language/strings_check.pet"), load("res://language/strings_reference.gd"), ["ab", "cd", "e\nf", "g\nh", "i\\\nj", "k\n\t\tl"]],
+		["CRLF", load("res://language/strings_check_crlf.pet"), load("res://language/strings_reference_crlf.gd"), ["a\nb", "c\nd", "e\r\nf", "g\r\nh", "i\\\r\nj", "k\r\n\t\tl"]],
+	]
+	for each: Array in cases:
+		var own: Array[String] = each[1].new().values()
+		var reference: Array[String] = each[2].new().values()
+		_check(own == reference and own == each[3], "strings that go on to the next line read as in GDScript, with %s line breaks: %s, GDScript %s" % [each[0], own, reference])
+
+
 func _division_by_zero(c: LanguageCheck) -> void:
 	var zero := c.divide(1, 0)
 	_check_errors(["language_check.pet:20: Division by zero."], "the program error of division by zero")
@@ -549,10 +564,14 @@ func _division_by_zero(c: LanguageCheck) -> void:
 # Spec §7.3: an autoload's name is the node registered at startup.
 func _autoloads(c: LanguageCheck) -> void:
 	var registered := get_node("/root/Registered")
+	_check(c.registered_by_path() == registered, "a literal path from the root to an autoload reaches it (spec §7.3)")
 	var own_name := name
 	registered.name = "Renamed"
 	name = "Registered"
 	_check(c.registered() == registered, "an autoload's name is the node registered at startup, also once it is renamed and another node takes its name (spec §7.3)")
+	var taken = c.registered_by_path()
+	_check_errors(["language_check.pet:308: Expected res://language/registered.gd, found res://language/language_test.gd."], OWN + "the program error gives the autoload's class and what the path found")
+	_check(taken == null, OWN + "a literal path from the root to an autoload is typed as its class, so a node of another class at that place is a program error (spec §7.3)")
 	name = own_name
 	registered.name = "Registered"
 

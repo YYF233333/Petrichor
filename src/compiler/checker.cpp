@@ -301,13 +301,17 @@ void Checker::error_in_scene(const TokenRange &p_range, const Scene &p_scene, co
 	errors.back().scene = p_scene.path;
 	errors.back().node = p_node;
 }
-void Checker::warn(const TokenRange &p_range, const char *p_warning, const std::string &p_message) {
+// A warning, or a hint (spec §1.4), which @warning_ignore takes by its name.
+void Checker::warn(const TokenRange &p_range, const char *p_warning, const std::string &p_message, Severity p_severity, std::optional<Fix> p_fix) {
 	if (!outputs.warnings) {
 		return;
 	}
 	Diagnostic warning{ cls.source->begin(p_range), cls.source->end(p_range), p_message };
-	warning.severity = Severity::Warning;
+	warning.severity = p_severity;
 	warning.warning = p_warning;
+	if (p_fix) {
+		warning.fixes.push_back(std::move(*p_fix));
+	}
 	outputs.warnings->push_back(std::move(warning));
 }
 

@@ -28,6 +28,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language: In a file with CRLF line breaks, a backslash that ends a line inside a string keeps that line's `\n` in the value, as GDScript does, where it dropped it ([ed9307fb](https://github.com/YYF233333/Petrichor/commit/ed9307fb)).
 - Runtime: `Some(None)` of `int??` no longer arrives as `None` through `callv()`, `bind()` or a rest parameter, nor where a function value, override or coroutine has one Option more or fewer than the type it is called as ([b112ea03](https://github.com/YYF233333/Petrichor/commit/b112ea03)).
 - Runtime: A struct passed to a rest parameter is copied as other arguments are, sharing its containers instead of decoding new ones, so nesting past 100 levels is no longer a program error there ([b112ea03](https://github.com/YYF233333/Petrichor/commit/b112ea03)).
 - Runtime: In an Android debug export, a recursive call that exceeds 1024 nested calls now reports a stack overflow where it could crash the game ([ca640681](https://github.com/YYF233333/Petrichor/commit/ca640681)).
@@ -46,6 +47,10 @@ Writing entries:
 
 ### Added
 
+- Language: A method that overrides a `pub` method is `pub` without writing `pub`, where it had to repeat it; writing `pub` over a method that is not `pub` stays a compile error ([bf6a4521](https://github.com/YYF233333/Petrichor/commit/bf6a4521)).
+- Language: Strings in single or double quotes span lines, as in GDScript, where they were a compile error, and a syntax error right after such a string names the line it starts on ([32b9d684](https://github.com/YYF233333/Petrichor/commit/32b9d684)).
+- Language: `$"/root/X"` and `get_node("/root/X")` of an autoload `X` have the autoload's class, with the hint `autoload_by_path` to write `X`, where they were a compile error; a node of another class at that place is a program error ([40887e4c](https://github.com/YYF233333/Petrichor/commit/40887e4c)).
+- Editor: Quick fixes of hints are listed with those of errors, in the script editor and the language server ([40887e4c](https://github.com/YYF233333/Petrichor/commit/40887e4c)).
 - Migration: Where the compiler only suggested alternatives, quick fixes and `pet migrate` now replace `Color8()` with `Color.from_rgba8()`, also in constants and `match` patterns, and `type_exists()` with `ClassDB.class_exists()` where a method call is allowed, when the receiver is in scope, and converting back writes `Color8()` in constants and patterns again ([74123945](https://github.com/YYF233333/Petrichor/commit/74123945), [ca5b9cb0](https://github.com/YYF233333/Petrichor/commit/ca5b9cb0), [8922108a](https://github.com/YYF233333/Petrichor/commit/8922108a), [876a8068](https://github.com/YYF233333/Petrichor/commit/876a8068)).
 - Language: `Color.from_rgba8()` is a constant expression, computed once as the class loads, so constants and `match` patterns take it, where it was a compile error ([8922108a](https://github.com/YYF233333/Petrichor/commit/8922108a)).
 - Platforms: Godot 4.8 and later take the new addon `godot-4.8`, where they took `godot-4.7`, which is now for Godot 4.7 alone, and the demo needs Godot 4.8, where it needed 4.7 ([83587b3b](https://github.com/YYF233333/Petrichor/commit/83587b3b)).
@@ -60,6 +65,7 @@ Writing entries:
 
 ### Changed
 
+- Migration: `pet migrate` keeps strings that span lines and literal paths to autoloads as written, where it rewrote them in triple quotes and as the autoload's name, and no longer writes `pub` on an override of a method it makes `pub` ([32b9d684](https://github.com/YYF233333/Petrichor/commit/32b9d684), [40887e4c](https://github.com/YYF233333/Petrichor/commit/40887e4c), [bf6a4521](https://github.com/YYF233333/Petrichor/commit/bf6a4521)).
 - Migration: `pet migrate` now includes scripts marked `@tool` and their inheritance trees under the same rules as other scripts, where it previously left the whole tree in GDScript ([7c1dd06b](https://github.com/YYF233333/Petrichor/commit/7c1dd06b)).
 - Editor: With the addon for Godot 4.8, an empty `##` line in a documentation comment starts a new paragraph in the help, as GDScript of 4.8 shows it, where the lines around it were joined by a space ([079fc305](https://github.com/YYF233333/Petrichor/commit/079fc305)).
 - Runtime: `x = d[k]`, `x as T`, `T.new()` and container literals store straight into the local, and a literal is built at once: per turn 66.7 to 45.7 ns, 66.5 to 38.6 and, for `[i, 1]`, 133.0 to 119.7 ([a8e6538a](https://github.com/YYF233333/Petrichor/commit/a8e6538a)).

@@ -612,6 +612,11 @@ def prepare_project(work):
             sys.exit(f"{libraries} is missing. Build it with: scons api_version={ENGINE}" + (" precision=double custom_api_file=<the engine's extension_api.json>" if DOUBLE else ""))
     PROJECT = work / "project"
     copy_with_libraries(HERE / "project", PROJECT, libraries, shutil.ignore_patterns(".godot"))
+    # The strings of spec §2.2 also with CRLF line breaks, as a checkout with
+    # git's autocrlf has them; the repository keeps LF.
+    for name in ("strings_check.pet", "strings_reference.gd"):
+        source = PROJECT / "language" / name
+        source.with_stem(source.stem + "_crlf").write_bytes(source.read_bytes().replace(b"\n", b"\r\n"))
     # Windows keeps the editor's data with its settings, and so does Linux here
     # (platform/windows/os_windows.cpp:2452-2474, platform/linuxbsd/os_linuxbsd.cpp:890-933,
     # editor/file_system/editor_paths.cpp:183-195; 6b1d992).

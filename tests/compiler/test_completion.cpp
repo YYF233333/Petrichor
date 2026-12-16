@@ -239,7 +239,7 @@ TEST_CASE("after $ and %, completion offers the paths that reach a node from the
 
 TEST_CASE("after func, completion offers what the function can override, with the parameters and without types") {
 	const std::vector<CompletionItem> items = complete("extends Enemy\n\nfunc think() -> void:\n\tpass\n\nfunc ‸\n");
-	CHECK(offers(items, { "shove", "_process", "_init", "_notification", "-think", "-hit", "-get_child", "-_static_init", "-_has_point" }));
+	CHECK(offers(items, { "shove", "hit", "_process", "_init", "_notification", "-think", "-get_child", "-_static_init", "-_has_point" }));
 	CHECK((find(items, "shove")->insert == "shove(force, far = false):" && find(items, "_process")->insert == "_process(delta):"));
 	CHECK((find(items, "shove")->depth == 1 && find(items, "_process")->depth == 3));
 	// With the modifiers of what it overrides.
