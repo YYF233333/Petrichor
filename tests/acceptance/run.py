@@ -335,8 +335,8 @@ def sign_android(tmp):
 
 
 def play_android(exported, last, kind):
-    """Runs the APK until the game's process ends or crashes: 0 when the game
-    printed its last line and ended without a crash. The game quits, and on
+    """Runs the APK until the game's processes end or one crashes: 0 when the
+    game printed its last line and ended without a crash. The game quits, and on
     Android that ends its process (platform/android/java_godot_lib_jni.cpp:
     137-143, 408-410, platform/android/java/lib/src/main/java/org/godotengine/
     godot/GodotActivity.kt:217-226, utils/ProcessPhoenix.java:108-112; 6b1d992)."""
@@ -345,7 +345,7 @@ def play_android(exported, last, kind):
         # The crashing process reports its crash with its pid (bionic's
         # debuggerd_handler.cpp); other processes of the device may crash
         # meanwhile.
-        crashed = pid is not None and re.search(rf"^Fatal signal .*, pid {pid} \(", output, flags=re.M) is not None
+        crashed = bool(pids) and re.search(rf"^Fatal signal .*, pid ({'|'.join(pids)}) \(", output, flags=re.M) is not None
         # logcat can lose whole groups of errors and their expected markers.
         # The debug APK writes user://logs/godot.log under getFilesDir()
         # (main/main.cpp:2313-2340, platform/android/java/lib/src/main/java/org/godotengine/godot/GodotIO.java:162-163, 6b1d992).
@@ -353,26 +353,57 @@ def play_android(exported, last, kind):
             output = adb("shell", "run-as", IDENTIFIER, "cat", "files/logs/godot.log", check=False)
         return crashed, output
 
+    # The processes of the package, as the activity manager logs their start
+    # (frameworks/base/services/core/java/com/android/server/am/ProcessList.java).
+    def started():
+        return re.findall(rf"^Start proc (\d+):{re.escape(IDENTIFIER)}/", adb("logcat", "-d", "-v", "raw", "-s", "ActivityManager:I"), flags=re.M)
+
+    # Those of `pids` that live, as their /proc entries tell from the fork on
+    # (the shell is in the group that /proc lets see every process: system/
+    # core/init/first_stage_init.cpp, packages/modules/adb/daemon/main.cpp,
+    # drop_privileges; android14-release). pidof can miss a process that has
+    # just started: the zygote returns its pid to the activity manager before
+    # the process takes the package's name, which pidof matches (frameworks/
+    # base/core/java/com/android/internal/os/ZygoteConnection.java,
+    # handleParentProc and handleChildProc; android14-release).
+    def living(pids):
+        return re.findall(r"^/proc/(\d+)\r?$", adb("shell", "ls", "-d", *(f"/proc/{pid}" for pid in pids), check=False), flags=re.M) if pids else []
+
     adb("uninstall", IDENTIFIER, check=False)
     adb("install", str(exported))
     adb("logcat", "-c")
+    # Those logged before the launch whose process has ended are not the game's.
+    earlier = started()
+    gone = [pid for pid in earlier if pid not in living(earlier)]
     adb("shell", "monkey", "-p", IDENTIFIER, "-c", "android.intent.category.LAUNCHER", "1")
-    deadline = time.monotonic() + engine.TIMEOUT
-    pid = None
+    launched = time.monotonic()
+    deadline = launched + engine.TIMEOUT
+    pids = []
+    # What the device said each time it changed, printed with the verdict.
+    seen = []
+
+    def record():
+        print(f"        Android processes that ended before the launch: {' '.join(gone) or '-'}; at seconds after it, the game's started / with a /proc entry / pidof: "
+              + "; ".join(f"{at:.1f}: {' '.join(a) or '-'} / {' '.join(b) or '-'} / {' '.join(c) or '-'}" for at, a, b, c in seen), flush=True)
+
     while True:
-        # The game's process, as the activity manager logs its start
-        # (frameworks/base/services/core/java/com/android/server/am/ProcessList.java).
-        if pid is None and (started := re.search(rf"^Start proc (\d+):{re.escape(IDENTIFIER)}/", adb("logcat", "-d", "-v", "raw", "-s", "ActivityManager:I"), flags=re.M)):
-            pid = started[1]
-        ended = pid is not None and pid not in adb("shell", "pidof", IDENTIFIER, check=False).split()
+        # The game runs while any of its processes lives.
+        pids = [pid for pid in started() if pid not in gone]
+        alive = living(pids)
+        named = adb("shell", "pidof", IDENTIFIER, check=False).split()
+        if not seen or seen[-1][1:] != (pids, alive, named):
+            seen.append((time.monotonic() - launched, pids, alive, named))
+        ended = bool(pids) and not alive
         crashed, output = logs()
         if crashed or ended:
+            record()
             # The lines written as the game ended, and the rest of a crash's report.
             time.sleep(2)
             crashed, output = logs()
             return (0 if not crashed and re.search(rf"^{last}$", output, flags=re.M) else -1), output
         if time.monotonic() > deadline:
-            return -1, output + ("\n(timed out)" if pid else "\n(timed out, with no start of the game's process logged)")
+            record()
+            return -1, output + ("\n(timed out)" if pids else "\n(timed out, with no start of the game's process logged)")
         time.sleep(1)
 
 
