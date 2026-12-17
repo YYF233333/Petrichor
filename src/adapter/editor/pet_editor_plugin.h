@@ -194,6 +194,14 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	void next_frame(const godot::Callable &p_call);
 	void check_shown();
 	void poll_lsp();
+	// The events of ui_toggle_fullscreen as they were before window_key()
+	// took those that match a key of the quick fix out, and as it left them,
+	// until fullscreen_back() puts them back.
+	godot::TypedArray<godot::InputEvent> fullscreen_events;
+	godot::TypedArray<godot::InputEvent> fullscreen_left;
+	bool fullscreen_taken = false;
+	void window_key(const godot::Ref<godot::InputEvent> &p_event);
+	void fullscreen_back();
 
 protected:
 	static void _bind_methods();

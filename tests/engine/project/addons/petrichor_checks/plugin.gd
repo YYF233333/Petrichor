@@ -52,6 +52,9 @@ func _run(only: String) -> void:
 		# Headless Godot through 4.6 take F2 in a GDScript tab elsewhere, also when
 		# the plugin leaves it, and no script editor of theirs renames on F2.
 		checks.append(_check_other_scripts_keys)
+		# Godot 4.8 binds Alt+Enter, the quick fix's key, to ui_toggle_fullscreen.
+		if InputMap.has_action("ui_toggle_fullscreen"):
+			checks.append(_check_quick_fix_fullscreen)
 	elif only.is_empty():
 		print("editor check: the refactorings and quick fixes are left out, as they need Godot 4.7")
 	if not only.is_empty():
@@ -1830,6 +1833,124 @@ func _check_other_scripts_keys() -> void:
 		_check(panels.call() == before + 1, "F2 in a GDScript tab renames with the script editor")
 	else:
 		_check(not get_viewport().is_input_handled(), "F2 in a GDScript tab is left to the script editor")
+
+
+# Godot 4.8's built-in action ui_toggle_fullscreen takes Alt+Enter, the quick
+# fix's key, at the root window before any plugin sees the key
+# (docs/engine-facts.md). While a key of the quick fix goes to a tab of this
+# language, the action lacks the events that match the key, and has them
+# back, in their order, once the frame ends. A GDScript tab keeps them, as do
+# the action's other keys and a key that the rebound quick fix does not take.
+# Whether the editor's window then changes its mode needs a window, not this
+# headless editor.
+func _check_quick_fix_fullscreen() -> void:
+	var action := "ui_toggle_fullscreen"
+	var original := InputMap.action_get_events(action)
+	var f11 := InputEventKey.new()
+	f11.keycode = KEY_F11
+	InputMap.action_add_event(action, f11)
+	var quick_fix: Shortcut = EditorInterface.get_editor_settings().get_shortcut("petrichor/quick_fix")
+	var bound := quick_fix.events
+	var during := []
+	var changed_during := [null]
+	# The tab the key is for, and whether it had the focus as the key came.
+	var target: Array[CodeEdit] = [null]
+	var focused := []
+	var record := func(event: InputEvent) -> void:
+		if event is InputEventKey and event.pressed:
+			during.append(PackedStringArray(InputMap.action_get_events(action).map(func(e: InputEvent) -> String: return e.as_text())))
+			focused.append(target[0].has_focus())
+			if changed_during[0] != null:
+				InputMap.action_add_event(action, changed_during[0])
+				changed_during[0] = null
+	get_tree().root.window_input.connect(record)
+	var listed := func() -> PackedStringArray:
+		return PackedStringArray(InputMap.action_get_events(action).map(func(e: InputEvent) -> String: return e.as_text()))
+	# Another check's panel can take the focus a frame after the tab shows.
+	var press := func(code: CodeEdit, keycode: Key, alt: bool, shift: bool, ctrl: bool) -> void:
+		code.grab_focus()
+		await get_tree().process_frame
+		code.grab_focus()
+		target[0] = code
+		during.clear()
+		focused.clear()
+		for pressed in [true, false]:
+			var key := InputEventKey.new()
+			key.keycode = keycode
+			key.physical_keycode = keycode
+			key.alt_pressed = alt
+			key.shift_pressed = shift
+			key.ctrl_pressed = ctrl
+			key.pressed = pressed
+			Input.parse_input_event(key)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		for list in get_tree().root.find_children("QuickFixes", "PopupMenu", true, false):
+			list.hide()
+	var whole := PackedStringArray(["Alt+Enter", "F11"])
+
+	var pet_path := "res://editor_fullscreen.pet"
+	var gd_path := "res://editor_fullscreen.gd"
+	_write(pet_path, "extends Node
+
+
+func f() -> void:
+	pass
+")
+	_write(gd_path, "extends Node
+
+
+func f() -> void:
+	pass
+")
+	_check(listed.call() == whole, "the action has Alt+Enter and the F11 added to it: %s" % [listed.call()])
+	EditorInterface.edit_script(load(pet_path))
+	var pet_code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	await press.call(pet_code, KEY_ENTER, true, false, false)
+	_check(focused == [true], "the tab has the focus as Alt+Enter comes: %s" % [focused])
+	_check(during == [PackedStringArray(["F11"])], "while Alt+Enter goes to a tab of this language, the action lacks it and keeps F11: %s" % [during])
+	_check(listed.call() == whole, "after the frame the action has its events back, in their order: %s" % [listed.call()])
+	await press.call(pet_code, KEY_F11, false, false, false)
+	_check(during == [whole], "F11 in that tab leaves the action whole: %s" % [during])
+
+	EditorInterface.edit_script(load(gd_path))
+	var gd_code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
+	await press.call(gd_code, KEY_ENTER, true, false, false)
+	_check(focused == [true] and during == [whole], "Alt+Enter in a GDScript tab, which has the focus, leaves the action whole: %s %s" % [focused, during])
+
+	EditorInterface.edit_script(load(pet_path))
+	var ctrl_enter := InputEventKey.new()
+	ctrl_enter.keycode = KEY_ENTER
+	ctrl_enter.ctrl_pressed = true
+	quick_fix.events = [ctrl_enter]
+	await press.call(pet_code, KEY_ENTER, true, false, false)
+	_check(during == [whole], "with the quick fix bound to Ctrl+Enter, Alt+Enter leaves the action whole: %s" % [during])
+	await press.call(pet_code, KEY_ENTER, false, false, true)
+	_check(during == [whole], "and Ctrl+Enter, which Alt+Enter does not match, too: %s" % [during])
+	var alt_shift_enter := InputEventKey.new()
+	alt_shift_enter.keycode = KEY_ENTER
+	alt_shift_enter.alt_pressed = true
+	alt_shift_enter.shift_pressed = true
+	quick_fix.events = [alt_shift_enter]
+	await press.call(pet_code, KEY_ENTER, true, true, false)
+	_check(during == [PackedStringArray(["F11"])], "with the quick fix bound to Alt+Shift+Enter, which Alt+Enter matches, the action lacks Alt+Enter while it goes to the tab: %s" % [during])
+	quick_fix.events = bound
+
+	var f12 := InputEventKey.new()
+	f12.keycode = KEY_F12
+	changed_during[0] = f12
+	await press.call(pet_code, KEY_ENTER, true, false, false)
+	_check(listed.call() == PackedStringArray(["F11", "F12"]), "an action changed while Alt+Enter was out is left as changed: %s" % [listed.call()])
+
+	get_tree().root.window_input.disconnect(record)
+	InputMap.action_erase_events(action)
+	for event in original:
+		InputMap.action_add_event(action, event)
+	for path in [pet_path, gd_path]:
+		EditorInterface.get_script_editor().close_file(path)
+		for file in [path, path + ".uid", "res://.godot/petrichor/editor_fullscreen.petc"]:
+			DirAccess.remove_absolute(file)
+	_scanned()
 
 
 # A tab shown again checks its script again when the

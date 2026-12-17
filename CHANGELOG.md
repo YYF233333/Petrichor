@@ -11,6 +11,12 @@ Writing entries:
 - Leave out tests, CI and refactorings that users cannot see. Known limitations belong in announcements and the README.
 -->
 
+## Unreleased
+
+### Fixed
+
+- Editor: On Godot 4.8, Alt+Enter in a script of this language opens its quick fixes without also switching the editor's window to or from fullscreen, which the engine's own Alt+Enter did, as it still does elsewhere ([3cb3af65](https://github.com/YYF233333/Petrichor/commit/3cb3af65)).
+
 ## [0.5.0] - 2026-12-17
 
 ### Breaking changes

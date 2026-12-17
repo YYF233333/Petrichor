@@ -24,6 +24,7 @@
 #include <godot_cpp/classes/editor_undo_redo_manager.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
+#include <godot_cpp/classes/input_map.hpp>
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/popup_menu.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
@@ -35,6 +36,7 @@
 #include <godot_cpp/classes/tab_bar.hpp>
 #include <godot_cpp/classes/text_edit.hpp>
 #include <godot_cpp/classes/viewport.hpp>
+#include <godot_cpp/classes/window.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/godot.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
@@ -211,10 +213,13 @@ void PetEditorPlugin::_enter_tree() {
 	// editor binds none before 4.8 (_shortcut_input()).
 	code_menu->rename = shortcut("petrichor/rename", "Rename", KEY_F2, false, false);
 	code_menu->add_menu_shortcut(code_menu->rename, callable_mp(this, &PetEditorPlugin::ask_name));
-	// Alt+Enter, as in JetBrains IDEs; the editor binds none, and Ctrl+. goes
-	// to the next breakpoint (editor/script/script_text_editor.cpp:2672; ed1daf0).
+	// Alt+Enter, as in JetBrains IDEs, and Ctrl+. goes to the next breakpoint
+	// (editor/script/script_text_editor.cpp:2672; ed1daf0). The script editor
+	// binds none; from 4.8 the editor's window toggles fullscreen on it
+	// (window_key()).
 	code_menu->quick_fix = shortcut("petrichor/quick_fix", "Quick Fix", KEY_ENTER, false, true);
 	code_menu->add_menu_shortcut(code_menu->quick_fix, callable_mp(this, &PetEditorPlugin::list_fixes));
+	get_tree()->get_root()->connect("window_input", callable_mp(this, &PetEditorPlugin::window_key));
 	add_context_menu_plugin(EditorContextMenuPlugin::CONTEXT_SLOT_SCRIPT_EDITOR_CODE, code_menu);
 	fix_list = memnew(PopupMenu);
 	fix_list->set_name("QuickFixes");
@@ -502,6 +507,74 @@ void PetEditorPlugin::_shortcut_input(const Ref<InputEvent> &p_event) {
 		list_fixes(current->get_base_editor());
 		get_viewport()->set_input_as_handled();
 	}
+}
+
+// From Godot 4.8 the built-in action ui_toggle_fullscreen takes Alt+Enter,
+// and the editor's window toggles fullscreen on it before it passes the key
+// on (core/input/input_map.cpp:891-892, scene/main/window.cpp:2084-2098;
+// 6b1d992). An action's key event matches a key pressed with the same key and
+// at least its modifiers, from a device it names or any
+// (core/input/input_event.cpp:569-596, core/input/input_map.cpp:147-165,
+// core/input/input_map.h:47). The window tells its input first, so
+// while a key of the quick fix goes to a tab of this language, as
+// _shortcut_input() takes it, the action lacks the events that match the key
+// (docs/engine-facts.md, the row on ui_toggle_fullscreen, which an engine
+// upgrade checks). The action, which the editor saves no part of
+// itself (editor/settings/editor_settings.cpp:2331-2378), has them back once
+// the frame ends, unless it changed meanwhile.
+void PetEditorPlugin::window_key(const Ref<InputEvent> &p_event) {
+	static const StringName ACTION = "ui_toggle_fullscreen";
+	constexpr int ALL_DEVICES = -1;
+	InputMap *input_map = InputMap::get_singleton();
+	const Ref<InputEventKey> key = p_event;
+	if (key.is_null() || !key->is_pressed() || key->is_echo() || !input_map->has_action(ACTION) || !code_menu->quick_fix->matches_event(key)) {
+		return;
+	}
+	ScriptEditor *script_editor = EditorInterface::get_singleton()->get_script_editor();
+	ScriptEditorBase *current = script_editor->get_current_editor();
+	if (!current || !Object::cast_to<PetScript>(script_editor->get_current_script().ptr()) || !current->get_base_editor()->has_focus()) {
+		return;
+	}
+	const TypedArray<InputEvent> events = input_map->action_get_events(ACTION);
+	TypedArray<InputEvent> left;
+	for (int64_t i = 0; i < events.size(); i++) {
+		const Ref<InputEventKey> event = events[i];
+		const bool matches = event.is_valid() && (event->get_device() == ALL_DEVICES || event->get_device() == key->get_device()) && event->is_match(key, false) && (event->get_modifiers_mask() & key->get_modifiers_mask()) == event->get_modifiers_mask();
+		if (!matches) {
+			left.push_back(events[i]);
+		}
+	}
+	if (left.size() == events.size()) {
+		return;
+	}
+	input_map->action_erase_events(ACTION);
+	for (int64_t i = 0; i < left.size(); i++) {
+		input_map->action_add_event(ACTION, left[i]);
+	}
+	if (!fullscreen_taken) {
+		fullscreen_events = events;
+		fullscreen_taken = true;
+		callable_mp(this, &PetEditorPlugin::fullscreen_back).call_deferred();
+	}
+	fullscreen_left = left;
+}
+
+void PetEditorPlugin::fullscreen_back() {
+	if (!fullscreen_taken) {
+		return;
+	}
+	fullscreen_taken = false;
+	static const StringName ACTION = "ui_toggle_fullscreen";
+	InputMap *input_map = InputMap::get_singleton();
+	if (!input_map->has_action(ACTION) || input_map->action_get_events(ACTION) != fullscreen_left) {
+		return;
+	}
+	input_map->action_erase_events(ACTION);
+	for (int64_t i = 0; i < fullscreen_events.size(); i++) {
+		input_map->action_add_event(ACTION, fullscreen_events[i]);
+	}
+	fullscreen_events.clear();
+	fullscreen_left.clear();
 }
 
 namespace {
@@ -1733,6 +1806,8 @@ String PetEditorPlugin::change_scripts_again(const Array &p_edits, bool p_undo, 
 }
 
 void PetEditorPlugin::_exit_tree() {
+	get_tree()->get_root()->disconnect("window_input", callable_mp(this, &PetEditorPlugin::window_key));
+	fullscreen_back();
 	lsp.reset();
 	remove_debugger_plugin(sessions);
 	sessions.unref();
