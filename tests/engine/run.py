@@ -1607,6 +1607,29 @@ def run_pet(project, *args, env=None):
     return ran.returncode, ran.stdout.decode("utf-8", "replace"), ran.stderr.decode("utf-8", "replace")
 
 
+# A stand-in for another process that has a project open, on Windows: it
+# maps the copy of the library that an editor loads, ~<library>, as an image,
+# as the editor does (platform/windows/os_windows.cpp:487-501; 6b1d992), with
+# none of its code run (DONT_RESOLVE_DLL_REFERENCES), for `seconds`.
+HOLDER = (
+    "import ctypes, os, shutil, sys, time\n"
+    "library, copy, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])\n"
+    "if os.path.exists(copy):\n"
+    "    os.remove(copy)\n"
+    "shutil.copy(library, copy)\n"
+    "kernel32 = ctypes.WinDLL('kernel32')\n"
+    "kernel32.LoadLibraryExW.restype = ctypes.c_void_p\n"
+    "print('held' if kernel32.LoadLibraryExW(copy, None, 1) else 'not held', flush=True)\n"
+    "time.sleep(seconds)\n"
+)
+
+
+def hold_library(library, seconds):
+    """The holding process, and whether it holds the copy."""
+    process = subprocess.Popen([sys.executable, "-I", "-c", HOLDER, library, library.with_name("~" + library.name), str(seconds)], stdout=subprocess.PIPE, text=True)
+    return process, process.stdout.readline().strip() == "held"
+
+
 def run_pet_group(godot):
     """pet (spec §13.1) in a project's addons/petrichor/. Without a
     service it runs a headless editor, which imports a fresh copy first. With
@@ -1691,35 +1714,22 @@ def run_pet_group(godot):
             # image, as the editor does (platform/windows/os_windows.cpp:487-501;
             # 6b1d992), with none of its code run (DONT_RESOLVE_DLL_REFERENCES).
             library = addon / "bin" / Path(host_library("editor")).name
-            holder = Path(tmp) / "holder.py"
-            holder.write_text(
-                "import ctypes, os, shutil, sys, time\n"
-                "library, copy, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])\n"
-                "if os.path.exists(copy):\n"
-                "    os.remove(copy)\n"
-                "shutil.copy(library, copy)\n"
-                "kernel32 = ctypes.WinDLL('kernel32')\n"
-                "kernel32.LoadLibraryExW.restype = ctypes.c_void_p\n"
-                "print('held' if kernel32.LoadLibraryExW(copy, None, 1) else 'not held', flush=True)\n"
-                "time.sleep(seconds)\n",
-                encoding="utf-8",
-            )
-
-            def hold(seconds):
-                process = subprocess.Popen([sys.executable, holder, library, library.with_name("~" + library.name), str(seconds)], stdout=subprocess.PIPE, text=True)
-                return process, process.stdout.readline().strip() == "held"
-
-            holding, held = hold(TIMEOUT)
+            holding, held = hold_library(library, TIMEOUT)
             result = Path(tmp) / "late.out"
             try:
                 code, output = Running(godot, "-e", "--path", str(project), "--", "--petrichor-check", f"--petrichor-output={result}").finish()
+                text = result.read_text(encoding="utf-8") if result.exists() else ""
+                expect("pet: an editor that cannot copy the library as it starts, as while another process holds the copy, loads it in its first scan, and then runs no command and says why", held and "Error copying library" in output and text.startswith("2\n") and "another Godot process" in text, text + output)
+                # That editor took the copy's name as it loaded the library,
+                # and deleted its copy as it exited (engine-facts.md).
+                code, out, err = pet("check", "--godot", godot)
+                log = (project / ".godot" / "petrichor" / "pet.log").read_text(encoding="utf-8", errors="replace")
+                expect("pet: run again while that process still holds its copy, pet's editor loads the library as it starts and runs the command", (code, out) == (1, headless) and "waiting" not in err and "Error copying library" not in log, out + err + log)
             finally:
                 holding.kill()
                 holding.wait()
-            text = result.read_text(encoding="utf-8") if result.exists() else ""
-            expect("pet: an editor that cannot copy the library as it starts, as while another process holds the copy, loads it in its first scan, and then runs no command and says why", held and "Error copying library" in output and text.startswith("2\n") and "another Godot process" in text, text + output)
 
-            holding, held = hold(4)
+            holding, held = hold_library(library, 4)
             code, out, err = pet("check", "--godot", godot)
             holding.wait()
             log = (project / ".godot" / "petrichor" / "pet.log").read_text(encoding="utf-8", errors="replace")
@@ -1829,26 +1839,10 @@ def run_pet_group(godot):
     check_migrate(godot)
 
 
-def check_late_restart(godot):
-    """An editor that loads this library late (register_types.cpp, loaded_late)
-    read the project without the classes of this language, so an autoload and
-    a plugin that use one failed to load, and the editor took the plugin off
-    the enabled ones in the project's settings in memory, which any save of
-    them, as a plugin's or the user's, then writes
-    (editor/file_system/editor_file_system.cpp:333-357;
-    editor/editor_node.cpp:1312-1313, 1330-1340, 4637-4653; 6b1d992). Such an
-    editor puts the plugin back in its place in the list once its first scan
-    has ended, and asks to restart. The editor it restarts into loads the
-    library as it starts, as on a new clone the first session listed it in
-    .godot/extension_list.cfg, and has the autoload and the plugin. The
-    project's settings, saved in each session, are as they were, as the
-    engine writes them."""
-    with tempfile.TemporaryDirectory() as tmp:
-        project = Path(tmp).resolve() / "late"
-        records = Path(tmp).resolve() / "records"
-        records.mkdir()
-        files = {
-            "project.godot": f"""; Engine configuration file.
+# The project of check_late_restart: an autoload and a plugin in GDScript
+# that use a class of this language. project.godot is as the engine writes
+# it, with the engine's version for {ENGINE}, so that a save shows as a change.
+LATE_SETTINGS = """; Engine configuration file.
 ; It's best edited using the editor UI and not directly,
 ; since the parameters that go here are not all obvious.
 ;
@@ -1870,43 +1864,78 @@ G="*res://g.gd"
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/uses_pet/plugin.cfg", "res://addons/probe/plugin.cfg")
-""",
-            "foo.pet": "class_name Foo\nextends RefCounted\n\n\npub func f() -> int:\n\treturn 1\n",
-            "g.gd": "@tool\nextends Node\n\n\nfunc g() -> int:\n\treturn Foo.new().f()\n",
-            "addons/uses_pet/plugin.cfg": '[plugin]\n\nname="uses_pet"\ndescription=""\nauthor=""\nversion="1"\nscript="plugin.gd"\n',
-            "addons/uses_pet/plugin.gd": "@tool\nextends EditorPlugin\n\n\nfunc _enter_tree() -> void:\n\tprint(Foo.new().f())\n",
-            "addons/probe/plugin.cfg": '[plugin]\n\nname="probe"\ndescription=""\nauthor=""\nversion="1"\nscript="plugin.gd"\n',
-        }
-        for name, text in files.items():
-            (project / name).parent.mkdir(parents=True, exist_ok=True)
-            (project / name).write_bytes(text.encode("utf-8"))
-        shutil.copy(HERE / "late_probe.gd", project / "addons" / "probe" / "plugin.gd")
-        addon = project / "addons" / "petrichor"
-        (addon / "bin").mkdir(parents=True)
-        for name in ("petrichor.gdextension", host_library("editor")):
-            shutil.copy(PROJECT / name, addon / name)
-        settings = (project / "project.godot").read_bytes()
-        # The editor restarts with the arguments it forwards, which include
-        # these but not --headless (main/main.cpp:1143-1157; 6b1d992).
-        running = Running(godot, "--display-driver", "headless", "--audio-driver", "Dummy", "-e", "--path", str(project), env=dict(os.environ, LATE_PROBE_DIR=str(records)))
-        first, second = records / "session-1.txt", records / "session-2.txt"
-        deadline = time.monotonic() + TIMEOUT
-        while time.monotonic() < deadline and not second.exists() and not (running.ended and first.exists() and "dialog: none" in first.read_text(encoding="utf-8")):
-            time.sleep(0.25)
-        restarted = second.read_text(encoding="utf-8") if second.exists() else "(no record)\n"
-        # It quits once it has written. On Linux and macOS no process of the
-        # run holds it, so it is ended here if it has not.
-        if sys.platform != "win32" and (pid := re.search(r"^pid: (\d+)$", restarted, re.M)):
-            with contextlib.suppress(OSError):
-                while time.monotonic() < deadline:
-                    os.kill(int(pid[1]), 0)
-                    time.sleep(0.25)
-                os.kill(int(pid[1]), signal.SIGKILL)
-        code, output = running.finish()
-        late = first.read_text(encoding="utf-8") if first.exists() else "(no record)\n"
-        expect("late restart: an editor that loaded Petrichor late asks to restart once its first scan has ended", "dialog: Restart | Continue" in late.splitlines() and "G: none" in late.splitlines(), late + output)
-        expect("late restart: the editor it restarts into does not ask, and has the autoload and the plugin that use a class of this language", restarted.splitlines()[1:] == ["dialog: none", "G: Node at /root/G", "uses_pet enabled: true"], restarted + output)
-        expect("late restart: project.godot stays as it was", (project / "project.godot").read_bytes() == settings, (project / "project.godot").read_text(encoding="utf-8"))
+"""
+LATE_FILES = {
+    "foo.pet": "class_name Foo\nextends RefCounted\n\n\npub func f() -> int:\n\treturn 1\n",
+    "g.gd": "@tool\nextends Node\n\n\nfunc g() -> int:\n\treturn Foo.new().f()\n",
+    "addons/uses_pet/plugin.cfg": '[plugin]\n\nname="uses_pet"\ndescription=""\nauthor=""\nversion="1"\nscript="plugin.gd"\n',
+    "addons/uses_pet/plugin.gd": "@tool\nextends EditorPlugin\n\n\nfunc _enter_tree() -> void:\n\tprint(Foo.new().f())\n",
+    "addons/probe/plugin.cfg": '[plugin]\n\nname="probe"\ndescription=""\nauthor=""\nversion="1"\nscript="plugin.gd"\n',
+}
+
+
+def check_late_restart(godot):
+    """An editor that loads this library late (register_types.cpp, loaded_late)
+    read the project without the classes of this language, so an autoload and
+    a plugin that use one failed to load, and the editor took the plugin off
+    the enabled ones in the project's settings in memory, which any save of
+    them, as a plugin's or the user's, then writes
+    (editor/file_system/editor_file_system.cpp:333-357;
+    editor/editor_node.cpp:1312-1313, 1330-1340, 4637-4653; 6b1d992). Such an
+    editor puts the plugin back in its place in the list once its first scan
+    has ended, and asks to restart. The editor it restarts into loads the
+    library as it starts and has the autoload and the plugin: on a new clone,
+    as the first session listed it in .godot/extension_list.cfg, and on
+    Windows also while another process still holds the copy that kept the
+    first session from loading it as it started, as that session took the
+    copy's name and deleted its copy as it exited (engine-facts.md). The
+    project's settings, saved in each session, are as they were, as the
+    engine writes them."""
+    cases = ["new clone"] + (["held by another process"] if sys.platform == "win32" else [])
+    for case in cases:
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp).resolve() / "late"
+            records = Path(tmp).resolve() / "records"
+            records.mkdir()
+            files = {**LATE_FILES, "project.godot": LATE_SETTINGS.replace("{ENGINE}", ENGINE)}
+            for name, text in files.items():
+                (project / name).parent.mkdir(parents=True, exist_ok=True)
+                (project / name).write_bytes(text.encode("utf-8"))
+            shutil.copy(HERE / "late_probe.gd", project / "addons" / "probe" / "plugin.gd")
+            addon = project / "addons" / "petrichor"
+            (addon / "bin").mkdir(parents=True)
+            for name in ("petrichor.gdextension", host_library("editor")):
+                shutil.copy(PROJECT / name, addon / name)
+            holding = None
+            if case == "held by another process":
+                import_project(godot, project)
+                holding, held = hold_library(addon / "bin" / Path(host_library("editor")).name, TIMEOUT)
+                expect(f"late restart, {case}: the library's copy is held", held)
+            settings = (project / "project.godot").read_bytes()
+            # The editor restarts with the arguments it forwards, which include
+            # these but not --headless (main/main.cpp:1143-1157; 6b1d992).
+            running = Running(godot, "--display-driver", "headless", "--audio-driver", "Dummy", "-e", "--path", str(project), env=dict(os.environ, LATE_PROBE_DIR=str(records)))
+            first, second = records / "session-1.txt", records / "session-2.txt"
+            deadline = time.monotonic() + TIMEOUT
+            while time.monotonic() < deadline and not second.exists() and not (running.ended and first.exists() and "dialog: none" in first.read_text(encoding="utf-8")):
+                time.sleep(0.25)
+            restarted = second.read_text(encoding="utf-8") if second.exists() else "(no record)\n"
+            # It quits once it has written. On Linux and macOS no process of the
+            # run holds it, so it is ended here if it has not.
+            if sys.platform != "win32" and (pid := re.search(r"^pid: (\d+)$", restarted, re.M)):
+                with contextlib.suppress(OSError):
+                    while time.monotonic() < deadline:
+                        os.kill(int(pid[1]), 0)
+                        time.sleep(0.25)
+                    os.kill(int(pid[1]), signal.SIGKILL)
+            code, output = running.finish()
+            if holding:
+                holding.kill()
+                holding.wait()
+            late = first.read_text(encoding="utf-8") if first.exists() else "(no record)\n"
+            expect(f"late restart, {case}: an editor that loaded Petrichor late asks to restart once its first scan has ended", "dialog: Restart | Continue" in late.splitlines() and "G: none" in late.splitlines(), late + output)
+            expect(f"late restart, {case}: the editor it restarts into does not ask, and has the autoload and the plugin that use a class of this language", restarted.splitlines()[1:] == ["dialog: none", "G: Node at /root/G", "uses_pet enabled: true"], restarted + output)
+            expect(f"late restart, {case}: project.godot stays as it was", (project / "project.godot").read_bytes() == settings, (project / "project.godot").read_text(encoding="utf-8"))
 
 
 def check_imported_before_addon(godot):

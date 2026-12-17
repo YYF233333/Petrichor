@@ -15,6 +15,9 @@ var session := 1
 
 func _enter_tree() -> void:
 	dir = OS.get_environment("LATE_PROBE_DIR")
+	# Not in the import of the held case.
+	if dir.is_empty():
+		return
 	while FileAccess.file_exists("%s/session-%d.txt" % [dir, session]):
 		session += 1
 	EditorInterface.get_resource_filesystem().sources_changed.connect(_on_sources, CONNECT_ONE_SHOT)
