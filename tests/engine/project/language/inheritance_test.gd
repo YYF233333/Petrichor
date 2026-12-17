@@ -34,6 +34,8 @@ func run(_errors) -> int:
 	check(node.map(4) == 7 and caller.convert(node, node.target) == node.target, "extra default and parameter/return variance, through an override of a pub method that GDScript calls by name without writing pub (spec §4.2)")
 	check(node.level() == 3 and node.call("level") == 3, "GDScript calls by name an override of an override of a pub method, neither writing pub (spec §4.2)")
 	check(node.option_layers() == [true, true, true], "an override whose parameter has one more Option, or whose result one fewer, keeps the layer as a Some (spec §3.14)")
+	var narrowed: Array = node.narrowed_layers()
+	check(narrowed == ["Some(None)", "Some(Some(5))", "Some(Some(None))", "Some(None)", "Some(None)", "Some(None)", "Some(None)"], "an override whose result has fewer Options inside an Option, or whose parameter more, of an int, a struct or a function type, keeps each layer, called through the base and as a method value (spec §3.14, §4.2): %s" % [narrowed])
 	var again := [readied(node, node.ready_again), readied(node, caller.ready_other.bind(node)), readied(node, node.ready_by_value), readied(node, node.ready_value()), readied(node, node.ready_base)]
 	check(again == ["RSVYZ3", "RSVYZ3", "RSVYZ3", "RSVYZ3", "YZ3"], "_ready() called on self, on another object and through a method value, also by the engine, first runs the @onready initializers of the leaf's whole chain once, and super._ready() none, also from a class without _ready(): %s" % [again])
 	check(node is InheritBase and node is InheritChild and node is InheritLeaf, "engine script ancestry")

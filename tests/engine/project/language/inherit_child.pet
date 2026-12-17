@@ -36,3 +36,15 @@ func found() -> Node?:
 	return None
 func any() -> Variant:
 	return null
+func count() -> int?:
+	return None
+func some_count() -> int?:
+	return Some(5)
+func deep_count() -> int?:
+	return None
+func counted(value: int??) -> String:
+	return two(value)
+func layer_hit() -> InheritBase.LayerHit?:
+	return None
+func layer_maker() -> (func() -> int)?:
+	return None

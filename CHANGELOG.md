@@ -35,6 +35,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Language: An override may return an Option with fewer layers inside than its base's, as `int?` for `int??`, or take one with more, and a call through the base gives `Some(None)` for its `None`, where it was refused ([28705053](https://github.com/YYF233333/Petrichor/commit/28705053)).
 - Runtime: A container where a function type is expected takes a `Callable` from GDScript, checked as it is called, as a parameter does, where an `Array[Callable]` of a lambda failed the entry check ([576100df](https://github.com/YYF233333/Petrichor/commit/576100df)).
 - Language: A lambda's block ends the expression around it, as in GDScript, so a next line starting with `if`, an operator or a postfix begins a statement, where it was read into the expression, with errors or another meaning ([12925999](https://github.com/YYF233333/Petrichor/commit/12925999)).
 - Language: A container whose key or element is an enum of another file's class, as in `Dictionary[B.P, float]`, is no longer an edge of a load cycle, so a preload back from that file compiles ([0c425fbe](https://github.com/YYF233333/Petrichor/commit/0c425fbe)).

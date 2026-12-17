@@ -1075,8 +1075,10 @@ bool Checker::override_assignable(const Type &p_from, const Type &p_to) const {
 	if (p_to.kind == TypeKind::Variant) {
 		return assignable(p_from, p_to);
 	}
+	// An Option with fewer layers inside, as int? for int??, which a call
+	// through the base converts as §3.14 does, a Some for each layer.
 	if (p_to.kind == TypeKind::Option) {
-		return p_from.kind == TypeKind::Option ? p_from.args == p_to.args : override_assignable(p_from, p_to.args[0]);
+		return p_from.kind == TypeKind::Option ? (p_from.args == p_to.args || override_assignable(p_from, p_to.args[0])) : override_assignable(p_from, p_to.args[0]);
 	}
 	if (p_from.kind == TypeKind::Object && p_to.kind == TypeKind::Object) {
 		return assignable(p_from, p_to);
@@ -1145,10 +1147,13 @@ void Checker::check_script_override(FuncDecl &r_fn, const FuncDecl &p_base) {
 	// A rest parameter takes each argument of the base from where it is.
 	const Misfit misfit = compiler::misfit(signature_of(r_fn), base_signature, [&](const Type &p_from, const Type &p_to) { return override_assignable(p_from, p_to); });
 	const ParamDecl *reported = nullptr;
+	const Signature signature = signature_of(r_fn);
 	for (const size_t argument : misfit.arguments) {
 		const ParamDecl &param = r_fn.params[std::min(argument, r_fn.params.size() - 1)];
 		if (&param != reported) {
-			error(param.name_token, "The override narrows its base parameter type.");
+			const std::optional<Type> own = signature.argument(argument);
+			const bool narrows = own && override_assignable(*own, *base_signature.argument(argument));
+			error(param.name_token, narrows ? "The override narrows its base parameter type." : "The override's parameter type is neither its base parameter type nor wider.");
 		}
 		reported = &param;
 	}
@@ -1158,7 +1163,8 @@ void Checker::check_script_override(FuncDecl &r_fn, const FuncDecl &p_base) {
 		error(r_fn.name_token, "The override must accept every argument count of its base method.");
 	}
 	if (misfit.result) {
-		error(r_fn.name_token, "The override widens its base return type.");
+		const bool widens = override_assignable(base_signature.result, signature.result);
+		error(r_fn.name_token, widens ? "The override widens its base return type." : "The override's return type is neither its base return type nor narrower.");
 	}
 }
 
