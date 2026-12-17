@@ -1254,15 +1254,22 @@ def run_dotnet_group(godot, dotnet):
         # ed1daf0).
         target, twin = ("Object", "Node") if older(ENGINE, "4.8") else ("Node", "Counter")
         code, output = run(godot, "-e", "--path", str(project), "--", "--petrichor-build")
-        refused = [(message, line) for line, message in re.findall(r"^cs_limits\.pet:(\d+):\d+: error: ([^\r\n]*)", output, flags=re.M)]
+        refused = {}
+        for line, message in re.findall(r"^cs_limits\.pet:(\d+):\d+: error: ([^\r\n]*)", output, flags=re.M):
+            refused.setdefault(int(line), []).append(message)
         expect("dotnet build: only cs_limits.pet has errors", ", 1 with errors" in output, output)
-        expect("dotnet build: a C# class has no constructor arguments and no constants, its object members and results are T?, and its untyped ones Variant", [
-            ('Function "new()" takes 0 argument(s), 1 given.', "6"),
-            ('Counter has no constant "Limit".', "7"),
-            (f"Cannot assign a value of type {target}? as Node.", "8"),
-            (f"Cannot assign a value of type {twin}? as Node.", "9"),
-            ("Cannot assign a value of type Variant as int. Convert it first with int(v), or narrow it with `if v is int:`.", "10"),
-        ] == refused, output)
+        expect("dotnet build: cs_limits.pet has one error on each of lines 6 to 10", {line: len(messages) for line, messages in refused.items()} == dict.fromkeys(range(6, 11), 1), output)
+        # Each line for its reason, or for its value's type, named whole (Node?
+        # is not Node??); the compiler's tests hold the rest of the wording.
+        for line, shown, pattern in (
+            (6, "a C# class has no constructor arguments", r"takes 0 argument\(s\)"),
+            (7, "a C# class has no constants", r'no constant "Limit"'),
+            (8, f"an exported object property of a C# class is {target}?", rf"(?<![\w.]){target}\?(?![\w.?])"),
+            (9, f"an object result of a C# class is {twin}?", rf"(?<![\w.]){twin}\?(?![\w.?])"),
+            (10, "an untyped property of a C# class is Variant", r"(?<![\w.])Variant(?![\w.?])"),
+        ):
+            messages = refused.get(line, [])
+            expect(f"dotnet build: {shown}", any(re.search(pattern, message) for message in messages), "\n".join(messages) or f"line {line} has no error")
         code, output = run(godot, "--path", str(project))
         expect_run("dotnet run", code, output, ["dotnet: 0 failure(s)"], expected_errors(output, "dotnet"))
 
