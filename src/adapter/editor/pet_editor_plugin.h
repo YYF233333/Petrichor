@@ -194,6 +194,10 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	void next_frame(const godot::Callable &p_call);
 	void check_shown();
 	void poll_lsp();
+	// What editor_plugins/enabled was as this library loaded late.
+	godot::PackedStringArray plugins_at_start;
+	void restore_plugins();
+	void ask_restart();
 	// The events of ui_toggle_fullscreen as they were before window_key()
 	// took those that match a key of the quick fix out, and as it left them,
 	// until fullscreen_back() puts them back.
