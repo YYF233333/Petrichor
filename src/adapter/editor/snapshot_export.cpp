@@ -48,9 +48,10 @@ std::string utf8(const Variant &p_text) {
 	return to_utf8(String(p_text));
 }
 
-// The members of every object written here go in the byte order of their
-// keys, as tests/compare/format.md §1 asks, and each writer below lists them
-// so. A member equal to the default of the structure that reads it (B1's
+// As tests/compare/format.md §1 asks, an object that stands for a structure
+// has its members in the order the format's tables list them (§5), and each
+// writer below writes them so; one that maps paths to values has its keys in
+// byte order. A member equal to the default of the structure that reads it (B1's
 // snapshot/engine_api.h, snapshot/foreign.h, snapshot/snapshot.h,
 // scene/scene_model.h) is left out: empty text, a zero, false, an empty list.
 // The members those structures default otherwise, and those that name what
@@ -102,11 +103,11 @@ bool write_document(const std::string &p_path, JsonWriter &r_json, std::string &
 void engine_type(JsonWriter &r_json, const char *p_key, const Dictionary &p_info) {
 	r_json.key(p_key);
 	r_json.begin_object();
+	number(r_json, "variant", int64_t(p_info.get("type", 0)));
 	text(r_json, "class_name", utf8(p_info.get("class_name", String())));
 	number(r_json, "hint", int64_t(p_info.get("hint", 0)));
 	text(r_json, "hint_string", utf8(p_info.get("hint_string", String())));
 	number(r_json, "usage", int64_t(uint32_t(int64_t(p_info.get("usage", 0)))));
-	number(r_json, "variant", int64_t(p_info.get("type", 0)));
 	r_json.end_object();
 }
 
@@ -126,12 +127,12 @@ void engine_params(JsonWriter &r_json, const Dictionary &p_info, bool p_defaults
 		const Dictionary arg = args[a];
 		const int64_t d = a - (args.size() - defaults.size());
 		r_json.begin_object();
+		named(r_json, "name", utf8(arg.get("name", String())));
+		engine_type(r_json, "type", arg);
 		if (p_defaults && d >= 0) {
 			text(r_json, "default_value", to_utf8(UtilityFunctions::var_to_str(defaults[d])));
 		}
 		flag(r_json, "has_default", !p_defaults && d >= 0);
-		named(r_json, "name", utf8(arg.get("name", String())));
-		engine_type(r_json, "type", arg);
 		r_json.end_object();
 	}
 	r_json.end_array();
@@ -150,16 +151,16 @@ void engine_method(JsonWriter &r_json, const std::string &p_class, const Diction
 	const uint32_t flags = method_flags(p_info);
 	const std::optional<compiler::EngineMethod> found = ClassDBApi::get().find_method(p_class, name);
 	r_json.begin_object();
-	number(r_json, "default_count", Array(p_info.get("default_args", Array())).size());
-	number(r_json, "hash", found ? found->hash : 0);
-	// core/object/method_info.h:36-46 (6b1d992).
-	flag(r_json, "is_static", (flags & METHOD_FLAG_STATIC) != 0);
-	flag(r_json, "is_vararg", (flags & METHOD_FLAG_VARARG) != 0);
-	flag(r_json, "is_virtual", (flags & (METHOD_FLAG_VIRTUAL | METHOD_FLAG_VIRTUAL_REQUIRED)) != 0);
 	named(r_json, "name", name);
 	named(r_json, "owner", p_class);
 	engine_params(r_json, p_info, true);
+	number(r_json, "default_count", Array(p_info.get("default_args", Array())).size());
 	engine_type(r_json, "return_type", p_info.get("return", Dictionary()));
+	// core/object/method_info.h:36-46 (6b1d992).
+	flag(r_json, "is_vararg", (flags & METHOD_FLAG_VARARG) != 0);
+	flag(r_json, "is_static", (flags & METHOD_FLAG_STATIC) != 0);
+	flag(r_json, "is_virtual", (flags & (METHOD_FLAG_VIRTUAL | METHOD_FLAG_VIRTUAL_REQUIRED)) != 0);
+	number(r_json, "hash", found ? found->hash : 0);
 	r_json.end_object();
 }
 
@@ -173,15 +174,15 @@ void engine_property(JsonWriter &r_json, const std::string &p_class, const Dicti
 	const String name = p_info.get("name", String());
 	const String setter = db->class_get_property_setter(cls, name);
 	r_json.begin_object();
-	text(r_json, "getter", utf8(db->class_get_property_getter(cls, name)));
-	r_json.key("index");
-	r_json.integer(compiler::builtin::property_index(p_class, to_utf8(name)));
 	named(r_json, "name", to_utf8(name));
-	named(r_json, "owner", p_class);
-	text(r_json, "setter", to_utf8(setter));
 	engine_type(r_json, "type", p_info);
+	named(r_json, "owner", p_class);
 	r_json.key("writable");
 	r_json.boolean(!setter.is_empty() && db->class_has_method(cls, setter, false));
+	text(r_json, "getter", utf8(db->class_get_property_getter(cls, name)));
+	text(r_json, "setter", to_utf8(setter));
+	r_json.key("index");
+	r_json.integer(compiler::builtin::property_index(p_class, to_utf8(name)));
 	r_json.end_object();
 }
 
@@ -269,42 +270,9 @@ std::string engine_inputs() {
 		const StringName cls = to_godot(name);
 		const Declared own = declared(cls);
 		json.begin_object();
+		named(json, "name", name);
+		text(json, "parent", utf8(db->get_parent_class(cls)));
 		flag(json, "can_instantiate", db->can_instantiate(cls));
-		if (!own.constants.is_empty()) {
-			json.key("constants");
-			json.begin_array();
-			for (const String &constant : own.constants) {
-				json.begin_object();
-				text(json, "enum_name", utf8(db->class_get_integer_constant_enum(cls, constant, true)));
-				named(json, "name", to_utf8(constant));
-				number(json, "value", db->class_get_integer_constant(cls, constant));
-				json.end_object();
-			}
-			json.end_array();
-		}
-		if (!own.enums.is_empty()) {
-			json.key("enums");
-			json.begin_array();
-			for (const String &enumeration : own.enums) {
-				json.begin_object();
-				flag(json, "is_bitfield", db->is_class_enum_bitfield(cls, enumeration, true));
-				named(json, "name", to_utf8(enumeration));
-				const PackedStringArray values = db->class_get_enum_constants(cls, enumeration, true);
-				if (!values.is_empty()) {
-					json.key("values");
-					json.begin_array();
-					for (const String &value : values) {
-						json.begin_array();
-						json.string(to_utf8(value));
-						json.integer(db->class_get_integer_constant(cls, value));
-						json.end_array();
-					}
-					json.end_array();
-				}
-				json.end_object();
-			}
-			json.end_array();
-		}
 		// core/core_bind.cpp:2165 (6b1d992), as ClassDBApi::is_singleton() asks.
 		flag(json, "is_singleton", Engine::get_singleton()->has_singleton(cls));
 		if (!own.methods.empty()) {
@@ -315,8 +283,6 @@ std::string engine_inputs() {
 			}
 			json.end_array();
 		}
-		named(json, "name", name);
-		text(json, "parent", utf8(db->get_parent_class(cls)));
 		if (!own.properties.empty()) {
 			json.key("properties");
 			json.begin_array();
@@ -333,6 +299,41 @@ std::string engine_inputs() {
 				named(json, "name", utf8(signal.get("name", String())));
 				named(json, "owner", name);
 				engine_params(json, signal, true);
+				json.end_object();
+			}
+			json.end_array();
+		}
+		if (!own.constants.is_empty()) {
+			json.key("constants");
+			json.begin_array();
+			for (const String &constant : own.constants) {
+				json.begin_object();
+				named(json, "name", to_utf8(constant));
+				number(json, "value", db->class_get_integer_constant(cls, constant));
+				text(json, "enum_name", utf8(db->class_get_integer_constant_enum(cls, constant, true)));
+				json.end_object();
+			}
+			json.end_array();
+		}
+		if (!own.enums.is_empty()) {
+			json.key("enums");
+			json.begin_array();
+			for (const String &enumeration : own.enums) {
+				json.begin_object();
+				named(json, "name", to_utf8(enumeration));
+				flag(json, "is_bitfield", db->is_class_enum_bitfield(cls, enumeration, true));
+				const PackedStringArray values = db->class_get_enum_constants(cls, enumeration, true);
+				if (!values.is_empty()) {
+					json.key("values");
+					json.begin_array();
+					for (const String &value : values) {
+						json.begin_array();
+						json.string(to_utf8(value));
+						json.integer(db->class_get_integer_constant(cls, value));
+						json.end_array();
+					}
+					json.end_array();
+				}
 				json.end_object();
 			}
 			json.end_array();
@@ -457,13 +458,13 @@ std::string global_class_inputs() {
 	json.begin_array();
 	for (const Dictionary &entry : classes) {
 		json.begin_object();
-		text(json, "base", utf8(entry.get("base", String())));
 		named(json, "class", utf8(entry.get("class", String())));
+		named(json, "path", utf8(entry.get("path", String())));
+		text(json, "language", utf8(entry.get("language", String())));
+		text(json, "base", utf8(entry.get("base", String())));
 		text(json, "icon", utf8(entry.get("icon", String())));
 		flag(json, "is_abstract", bool(entry.get("is_abstract", false)));
 		flag(json, "is_tool", bool(entry.get("is_tool", false)));
-		text(json, "language", utf8(entry.get("language", String())));
-		named(json, "path", utf8(entry.get("path", String())));
 		json.end_object();
 	}
 	json.end_array();
@@ -553,10 +554,10 @@ void value_type(JsonWriter &r_json, const Variant &p_value) {
 	}
 	r_json.key("type");
 	r_json.begin_object();
+	number(r_json, "variant", int64_t(p_value.get_type()));
 	text(r_json, "class_name", to_utf8(class_name));
 	number(r_json, "hint", hint);
 	text(r_json, "hint_string", to_utf8(hint_string));
-	number(r_json, "variant", int64_t(p_value.get_type()));
 	r_json.end_object();
 }
 
@@ -568,17 +569,14 @@ void foreign_members(JsonWriter &r_json, const Ref<Script> &p_script, bool p_com
 	r_json.boolean(p_compiled);
 	if (p_compiled && p_script.is_valid()) {
 		const Ref<Script> base = p_script->get_base_script();
-		const Dictionary constants = p_script->get_script_constant_map();
-		const Array names = constants.keys();
-		if (!names.is_empty()) {
-			r_json.key("constants");
+		const std::vector<Dictionary> properties = own_entries(script_variables(p_script), script_variables(base));
+		if (!properties.empty()) {
+			r_json.key("properties");
 			r_json.begin_array();
-			for (int64_t i = 0; i < names.size(); i++) {
-				const Variant value = constants[names[i]];
+			for (const Dictionary &property : properties) {
 				r_json.begin_object();
-				named(r_json, "name", utf8(names[i]));
-				value_type(r_json, value);
-				text(r_json, "value_text", to_utf8(UtilityFunctions::var_to_str(value)));
+				named(r_json, "name", utf8(property.get("name", String())));
+				engine_type(r_json, "type", property);
 				r_json.end_object();
 			}
 			r_json.end_array();
@@ -590,23 +588,11 @@ void foreign_members(JsonWriter &r_json, const Ref<Script> &p_script, bool p_com
 			for (const Dictionary &method : methods) {
 				const uint32_t flags = method_flags(method);
 				r_json.begin_object();
-				flag(r_json, "is_static", (flags & METHOD_FLAG_STATIC) != 0);
-				flag(r_json, "is_vararg", (flags & METHOD_FLAG_VARARG) != 0);
 				named(r_json, "name", utf8(method.get("name", String())));
 				engine_params(r_json, method, false);
 				engine_type(r_json, "return_type", method.get("return", Dictionary()));
-				r_json.end_object();
-			}
-			r_json.end_array();
-		}
-		const std::vector<Dictionary> properties = own_entries(script_variables(p_script), script_variables(base));
-		if (!properties.empty()) {
-			r_json.key("properties");
-			r_json.begin_array();
-			for (const Dictionary &property : properties) {
-				r_json.begin_object();
-				named(r_json, "name", utf8(property.get("name", String())));
-				engine_type(r_json, "type", property);
+				flag(r_json, "is_static", (flags & METHOD_FLAG_STATIC) != 0);
+				flag(r_json, "is_vararg", (flags & METHOD_FLAG_VARARG) != 0);
 				r_json.end_object();
 			}
 			r_json.end_array();
@@ -623,6 +609,21 @@ void foreign_members(JsonWriter &r_json, const Ref<Script> &p_script, bool p_com
 			}
 			r_json.end_array();
 		}
+		const Dictionary constants = p_script->get_script_constant_map();
+		const Array names = constants.keys();
+		if (!names.is_empty()) {
+			r_json.key("constants");
+			r_json.begin_array();
+			for (int64_t i = 0; i < names.size(); i++) {
+				const Variant value = constants[names[i]];
+				r_json.begin_object();
+				named(r_json, "name", utf8(names[i]));
+				value_type(r_json, value);
+				text(r_json, "value_text", to_utf8(UtilityFunctions::var_to_str(value)));
+				r_json.end_object();
+			}
+			r_json.end_array();
+		}
 	}
 	r_json.end_object();
 }
@@ -632,20 +633,20 @@ void foreign_members(JsonWriter &r_json, const Ref<Script> &p_script, bool p_com
 // (scene/resources/packed_scene.cpp:473-499; 6b1d992); none leaves it as the
 // instanced or inherited scene has it.
 void node_script(JsonWriter &r_json, const Ref<SceneState> &p_state, int32_t p_node) {
-	r_json.key("script");
-	r_json.begin_object();
 	const char *state = "inherited";
+	Ref<Script> script;
 	for (int32_t p = 0; p < p_state->get_node_property_count(p_node); p++) {
-		if (p_state->get_node_property_name(p_node, p) != StringName("script")) {
-			continue;
-		}
-		const Ref<Script> script = p_state->get_node_property_value(p_node, p);
-		state = script.is_valid() ? "set" : "cleared";
-		if (script.is_valid()) {
-			named(r_json, "path", to_utf8(script->get_path()));
+		if (p_state->get_node_property_name(p_node, p) == StringName("script")) {
+			script = p_state->get_node_property_value(p_node, p);
+			state = script.is_valid() ? "set" : "cleared";
 		}
 	}
+	r_json.key("script");
+	r_json.begin_object();
 	named(r_json, "state", state);
+	if (script.is_valid()) {
+		named(r_json, "path", to_utf8(script->get_path()));
+	}
 	r_json.end_object();
 }
 
@@ -660,38 +661,38 @@ bool scene_model(const std::string &p_path, JsonWriter &r_json) {
 		return false;
 	}
 	r_json.begin_object();
-	if (state->get_connection_count() > 0) {
-		r_json.key("connections");
-		r_json.begin_array();
-		for (int32_t i = 0; i < state->get_connection_count(); i++) {
-			r_json.begin_object();
-			number(r_json, "flags", state->get_connection_flags(i));
-			named(r_json, "from", utf8(state->get_connection_source(i)));
-			named(r_json, "method", utf8(state->get_connection_method(i)));
-			named(r_json, "signal", utf8(state->get_connection_signal(i)));
-			named(r_json, "to", utf8(state->get_connection_target(i)));
-			number(r_json, "unbinds", state->get_connection_unbinds(i));
-			r_json.end_object();
-		}
-		r_json.end_array();
-	}
 	r_json.key("nodes");
 	r_json.begin_array();
 	for (int32_t i = 0; i < state->get_node_count(); i++) {
 		const Ref<PackedScene> instance = state->get_node_instance(i);
 		r_json.begin_object();
+		named(r_json, "name", utf8(state->get_node_name(i)));
+		text(r_json, "parent", utf8(state->get_node_path(i, true)));
+		text(r_json, "type", utf8(state->get_node_type(i)));
+		text(r_json, "instance", instance.is_valid() ? to_utf8(instance->get_path()) : std::string());
+		text(r_json, "instance_placeholder", to_utf8(state->get_node_instance_placeholder(i)));
+		node_script(r_json, state, i);
 		texts(r_json, "groups", state->get_node_groups(i));
 		r_json.key("index");
 		r_json.integer(state->get_node_index(i));
-		text(r_json, "instance", instance.is_valid() ? to_utf8(instance->get_path()) : std::string());
-		text(r_json, "instance_placeholder", to_utf8(state->get_node_instance_placeholder(i)));
-		named(r_json, "name", utf8(state->get_node_name(i)));
-		text(r_json, "parent", utf8(state->get_node_path(i, true)));
-		node_script(r_json, state, i);
-		text(r_json, "type", utf8(state->get_node_type(i)));
 		r_json.end_object();
 	}
 	r_json.end_array();
+	if (state->get_connection_count() > 0) {
+		r_json.key("connections");
+		r_json.begin_array();
+		for (int32_t i = 0; i < state->get_connection_count(); i++) {
+			r_json.begin_object();
+			named(r_json, "signal", utf8(state->get_connection_signal(i)));
+			named(r_json, "from", utf8(state->get_connection_source(i)));
+			named(r_json, "to", utf8(state->get_connection_target(i)));
+			named(r_json, "method", utf8(state->get_connection_method(i)));
+			number(r_json, "flags", state->get_connection_flags(i));
+			number(r_json, "unbinds", state->get_connection_unbinds(i));
+			r_json.end_object();
+		}
+		r_json.end_array();
+	}
 	r_json.end_object();
 	return true;
 }
