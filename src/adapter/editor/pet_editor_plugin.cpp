@@ -363,6 +363,7 @@ void PetEditorPlugin::ask_restart() {
 	}
 	ConfirmationDialog *dialog = memnew(ConfirmationDialog);
 	dialog->set_name("PetrichorRestart");
+	dialog->set_title("Petrichor");
 	dialog->set_text(LATE_ASK);
 	dialog->set_autowrap(true);
 	dialog->get_label()->set_custom_minimum_size(Vector2(500, 0) * EditorInterface::get_singleton()->get_editor_scale());
