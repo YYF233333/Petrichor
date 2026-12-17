@@ -43,6 +43,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
@@ -2020,6 +2021,34 @@ std::pair<std::string, int> PetEditorPlugin::migrate(const std::vector<std::stri
 	}
 	for (const auto &[file, why] : set.left_out) {
 		output += relative(file) + ": left out: " + why + "\n";
+		const auto by = set.kept_by.find(file);
+		for (const compiler::ClassAccess &access : by == set.kept_by.end() ? std::vector<compiler::ClassAccess>() : by->second) {
+			output += "  " + relative(access.user) + ":" + std::to_string(access.line) + ": " + access.said("it") + "\n";
+		}
+	}
+	// Spec §13.4: the files that what stays keeps, by what keeps them, with
+	// the test frameworks named; their share of the project's own files; and
+	// the plugins that may be the project's own.
+	if (!set.kept.empty()) {
+		const size_t own = std::count_if(set.kept.begin(), set.kept.end(), [](const std::string &p_file) { return p_file.rfind("res://addons/", 0) != 0; });
+		char percent[16];
+		snprintf(percent, sizeof(percent), "%.1f%%", set.own_files == 0 ? 0.0 : 100.0 * double(own) / double(set.own_files));
+		output += std::to_string(set.kept.size()) + " file(s) stay in GDScript as GDScript left out accesses them at class level, with their trees: " + std::to_string(own) + " of the project's " + std::to_string(set.own_files) + " own GDScript file(s), outside addons/ (" + percent + "). By what keeps them:\n";
+		const std::map<std::string, std::string> frameworks = { { "res://addons/gut", "GUT" }, { "res://addons/gdUnit4", "gdUnit4" } };
+		for (const auto &[origin, files] : set.kept_for) {
+			const auto framework = frameworks.find(origin);
+			std::string what;
+			if (framework != frameworks.end()) {
+				what = " (" + framework->second + ", a test framework)";
+			} else if (origin.rfind("res://addons/", 0) != 0) {
+				what = ", whose .pet is there already";
+			}
+			output += "  " + relative(origin) + what + ": " + std::to_string(files.size()) + " file(s)\n";
+		}
+	}
+	for (const compiler::PluginUse &use : set.own_plugins) {
+		const std::string how = use.line == 0 ? relative(use.file) + " extends " + relative(use.used) : relative(use.file) + ":" + std::to_string(use.line) + " uses " + relative(use.used);
+		output += relative(use.plugin) + ": hint: It may be the project's own plugin, as " + how + ". Give its path to migrate it too.\n";
 	}
 	const SceneIndex taken(set.files);
 	const int rounds = 20;
@@ -2043,6 +2072,14 @@ std::pair<std::string, int> PetEditorPlugin::migrate(const std::vector<std::stri
 	}
 	if (!migration.settled) {
 		output += "warning: The fixes still change the files after " + std::to_string(migration.rounds) + " rounds.\n";
+	}
+	// A file given by its own path migrates though GDScript left out accesses
+	// it at class level; each such access breaks (spec §13.4).
+	for (const auto &[file, access] : set.broken) {
+		const std::string migrated = compiler::migrated_path(file);
+		const auto text = migration.texts.find(migrated);
+		const bool pub = access.kind == compiler::ClassAccess::StaticCall && text != migration.texts.end() && compiler::static_pub(text->second, access.name).value_or(false);
+		output += relative(access.user) + ":" + std::to_string(access.line) + ": warning: It " + access.breaks(relative(migrated), pub) + ".\n";
 	}
 	for (const compiler::Diagnostic &error : migration.errors) {
 		output += diagnostic_line(error) + "\n";

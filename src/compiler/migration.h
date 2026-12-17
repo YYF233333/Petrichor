@@ -170,6 +170,42 @@ void each_record(Inflows::Records &r_records, const F &p_f) {
 	p_f(kept);
 }
 
+// A class-level access from a GDScript file to the class of another that
+// GDScript cannot make to a class of this language (spec §11.3), at its line.
+struct ClassAccess {
+	enum Kind {
+		StaticCall,
+		Type,
+		Constant,
+		EnumMember,
+		Autoload,
+	};
+	std::string user;
+	int line = 0;
+	Kind kind = StaticCall;
+	std::string name; // As written; a static call's method after its inner classes.
+
+	bool operator==(const ClassAccess &p_other) const {
+		return user == p_other.user && line == p_other.line && kind == p_other.kind && name == p_other.name;
+	}
+	// What the user does, with the target as `p_target` says.
+	std::string said(const std::string &p_target) const;
+	// How it fails once the target is `p_target`, of this language, whose
+	// static method it calls is pub there or not (`p_pub`).
+	std::string breaks(const std::string &p_target, bool p_pub) const;
+};
+// A plugin's file that extends or uses a class of the project outside
+// res://addons/ (`used`), at its line, or 0 for its base.
+struct PluginUse {
+	std::string plugin;
+	std::string file;
+	int line = 0;
+	std::string used;
+
+	bool operator==(const PluginUse &p_other) const {
+		return plugin == p_other.plugin && file == p_other.file && line == p_other.line && used == p_other.used;
+	}
+};
 // The GDScript files that migrating those under `p_paths` (res://, the whole
 // project when none) takes. Their whole inheritance trees
 // come with them (spec §11.2), and the GDScript files that make a class-level
@@ -179,16 +215,38 @@ void each_record(Inflows::Records &r_records, const F &p_f) {
 // there already, and then a file that one left out
 // accesses so, with its tree. So are the script templates, the files under
 // `p_templates`.
+// A path given that is a GDScript file's own path takes that file and its
+// tree even where GDScript left out accesses it so, unless the tree has a
+// file left out for what it is; the accesses then break.
 struct MigrationSet {
 	std::set<std::string> files;
 	std::vector<std::pair<std::string, std::string>> added; // Each with why.
 	std::vector<std::pair<std::string, std::string>> left_out; // Each with why, by path; a plugin by its folder.
 	std::vector<std::string> unknown; // Paths given without a GDScript file there.
+	// Each file left out as GDScript left out accesses it at class level: all
+	// such accesses.
+	std::map<std::string, std::vector<ClassAccess>> kept_by;
+	// Those files with their trees, by what keeps them in the end: a plugin by
+	// its folder, or a file whose .pet is there already. A file can have more.
+	std::map<std::string, std::set<std::string>> kept_for;
+	std::set<std::string> kept; // All of them.
+	size_t own_files = 0; // GDScript files outside res://addons/, but templates.
+	// The accesses from GDScript left out to a file that migrates, as a given
+	// path that is its own takes it, by that file.
+	std::vector<std::pair<std::string, ClassAccess>> broken;
+	// For each plugin left out, the first of its files to extend or use a
+	// class outside res://addons/: it may be the project's own.
+	std::vector<PluginUse> own_plugins;
 };
 MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_project, const std::vector<std::string> &p_paths, const std::string &p_templates = std::string());
 
 // res://a.gd once migrated: res://a.pet.
 std::string migrated_path(const std::string &p_file);
+
+// Whether the static method `p_name`, after its inner classes as
+// ClassAccess::name has it, is pub in `p_text`, a file of this language;
+// nullopt when it has none so named.
+std::optional<bool> static_pub(const std::string &p_text, const std::string &p_name);
 
 // An edit of a text: its bytes from `begin` to `end` became `size` bytes.
 struct TextEdit {

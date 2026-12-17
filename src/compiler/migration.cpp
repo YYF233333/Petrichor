@@ -23,36 +23,7 @@ bool is_gdscript(const std::string &p_path) {
 	return p_path.size() > 3 && p_path.compare(p_path.size() - 3, 3, ".gd") == 0;
 }
 
-// A class-level access from a GDScript file to the class of another that
-// GDScript cannot make to a class of this language (spec §11.3).
-struct Access {
-	enum Kind {
-		StaticCall,
-		Type,
-		Constant,
-		EnumMember,
-		Autoload,
-	};
-	std::string user;
-	Kind kind = StaticCall;
-	std::string name;
-
-	// What the user does, with the target as `p_target` says.
-	std::string said(const std::string &p_target) const {
-		switch (kind) {
-			case StaticCall:
-				return "calls the static method " + name + "() of " + p_target;
-			case Type:
-				return "uses " + name + " of " + p_target + " as a type";
-			case Constant:
-				return "uses " + name + " of " + p_target + " in a constant expression";
-			case EnumMember:
-				return "reads " + name + " of " + p_target;
-			default:
-				return "uses the autoload " + name + " of " + p_target + " as a type";
-		}
-	}
-};
+using Access = ClassAccess;
 
 // Where GDScript reads the name at token `p_at` as a type: after `->`, `as`,
 // `is` and the colon of a declaration, and between the brackets of a typed
@@ -95,6 +66,10 @@ struct Scripts {
 	std::set<std::string> files;
 	std::map<std::string, std::string> up; // Toward the representative of its tree.
 	std::map<std::string, std::vector<Access>> accessed; // By the file accessed.
+	std::map<std::string, std::string> bases; // The file each file's class or an inner one extends, the first.
+	// The other files whose class each file names, with the line of the first
+	// time: a global class, an autoload, or a preload() or load() of a path.
+	std::map<std::string, std::vector<std::pair<std::string, int>>> uses;
 
 	std::string tree(const std::string &p_file) {
 		std::string &next = up[p_file];
@@ -152,10 +127,12 @@ struct Scripts {
 		// Where GDScript looks a name up, as a global class's: not in a node's
 		// path after "$" (looked_up_names()).
 		const std::vector<bool> looked_up = looked_up_names(tokens);
+		std::set<std::string> named;
 		for (size_t i = 0; i < tokens.size(); i++) {
 			if (tokens[i].kind != TokenKind::Identifier || !looked_up[i]) {
 				continue;
 			}
+			const int line = p_source.position(tokens[i].offset).line;
 			// The class that the name binds, or that a preload() or load() of one
 			// path written here gives, as popochiu's preload(...).PLAY_MODE.
 			std::string target;
@@ -173,9 +150,12 @@ struct Scripts {
 			if (target.empty() || !files.count(target) || target == p_file) {
 				continue;
 			}
+			if (named.insert(target).second) {
+				uses[p_file].emplace_back(target, line);
+			}
 			const auto member_at = [&](size_t p_at) { return p_at + 1 < tokens.size() && tokens[p_at].kind == TokenKind::Period && tokens[p_at + 1].kind == TokenKind::Identifier; };
 			if (autoload && !member_at(at) && in_type(tokens, i, typed, parenthesized)) {
-				accessed[target].push_back({ p_file, Access::Autoload, tokens[i].text });
+				accessed[target].push_back({ p_file, line, Access::Autoload, tokens[i].text });
 			}
 			if (!member_at(at)) {
 				continue;
@@ -203,19 +183,55 @@ struct Scripts {
 			// (modules/gdscript/gdscript_analyzer.cpp:3808-3810, 4650-4658;
 			// 6b1d992).
 			if (!autoload && r_classes.has_static(within, name)) {
-				accessed[target].push_back({ p_file, Access::StaticCall, inside + name });
+				accessed[target].push_back({ p_file, line, Access::StaticCall, inside + name });
 			} else if (declared && in_type(tokens, i, typed, parenthesized)) {
-				accessed[target].push_back({ p_file, Access::Type, written });
+				accessed[target].push_back({ p_file, line, Access::Type, written });
 			} else if (declared && in_constant(tokens, i)) {
-				accessed[target].push_back({ p_file, Access::Constant, written });
+				accessed[target].push_back({ p_file, line, Access::Constant, written });
 			} else if (is_enum && !autoload && member_at(at + 2)) {
-				accessed[target].push_back({ p_file, Access::EnumMember, written + "." + tokens[at + 3].text });
+				accessed[target].push_back({ p_file, line, Access::EnumMember, written + "." + tokens[at + 3].text });
 			}
 		}
 	}
 };
 
 } // namespace
+
+std::string ClassAccess::said(const std::string &p_target) const {
+	switch (kind) {
+		case StaticCall:
+			return "calls the static method " + name + "() of " + p_target;
+		case Type:
+			return "uses " + name + " of " + p_target + " as a type";
+		case Constant:
+			return "uses " + name + " of " + p_target + " in a constant expression";
+		case EnumMember:
+			return "reads " + name + " of " + p_target;
+		default:
+			return "uses the autoload " + name + " of " + p_target + " as a type";
+	}
+}
+
+// As Godot 4.8's GDScript takes a class of another language: it finds a
+// static method only among the members that the class shows, which are pub
+// (spec §10.5), and no nested type or constant at all
+// (modules/gdscript/gdscript_analyzer.cpp:965, 3830, 4184); it calls no
+// static method of it, which a debug build reports where the call runs and
+// a release build goes on without (modules/gdscript/gdscript_vm.cpp:1964-2016);
+// and it takes the name of an autoload whose script is of another language
+// as no type, without an error (:685-687, 835-854 of the analyzer; 6b1d992),
+// so that `is` with it held for a RefCounted on 4.8.
+std::string ClassAccess::breaks(const std::string &p_target, bool p_pub) const {
+	const std::string whole = ": GDScript does not compile the script, so none of it runs";
+	switch (kind) {
+		case StaticCall:
+			return said(p_target) + (p_pub ? ", which GDScript compiles but cannot call: a debug build reports an error where it runs, and a release build goes on without the call" : ", which is not pub" + whole);
+		case Autoload:
+			return said(p_target) + ", which GDScript then takes as untyped: `is` with it is true of any value";
+		default:
+			return said(p_target) + whole;
+	}
+}
 
 MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_project, const std::vector<std::string> &p_paths, const std::string &p_templates) {
 	ScriptClasses classes(p_engine, &p_project, true);
@@ -249,6 +265,7 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 			const std::string base = script_file(classes.base_path(p_class, p_path));
 			if (scripts.files.count(base) && base != file) {
 				scripts.up[scripts.tree(base)] = scripts.tree(file);
+				scripts.bases.emplace(file, base);
 			}
 			for (const std::unique_ptr<ClassDecl> &inner : p_class.classes) {
 				p_self(*inner, p_path + "::" + inner->name, p_self);
@@ -261,6 +278,7 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 	MigrationSet result;
 	std::map<std::string, std::string> taken; // Each with why it was added; "" when asked for.
 	std::set<std::string> asked_templates;
+	std::set<std::string> named; // Given by their own paths.
 	for (const std::string &path : p_paths) {
 		const std::string directory = path.back() == '/' ? path : path + "/";
 		const auto under = [&](const std::string &p_file) { return p_file == path || p_file.rfind(directory, 0) == 0; };
@@ -271,6 +289,9 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 			if (under(file)) {
 				taken[file];
 			}
+		}
+		if (scripts.files.count(path)) {
+			named.insert(path);
 		}
 		std::copy_if(templates.begin(), templates.end(), std::inserter(asked_templates, asked_templates.end()), under);
 	}
@@ -295,32 +316,97 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 		asked_plugins.insert(plugin(path));
 	}
 	std::map<std::string, std::string> left;
-	const auto leave = [&](const std::string &p_file, const std::string &p_why, const std::string &p_tree) {
-		left.emplace(p_file, p_why);
-		for (const std::string &member : scripts.members(p_file)) {
-			left.emplace(member, "in the inheritance tree of " + p_file + p_tree);
+	// What keeps each file left out at the start of the chain: a plugin by its
+	// folder, or a file whose .pet is there already.
+	std::map<std::string, std::set<std::string>> origins;
+	const auto leave = [&](const std::string &p_file, const std::string &p_why, const std::string &p_tree, const std::string &p_origin) {
+		std::vector<std::string> newly;
+		if (left.emplace(p_file, p_why).second) {
+			newly.push_back(p_file);
 		}
+		for (const std::string &member : scripts.members(p_file)) {
+			if (left.emplace(member, "in the inheritance tree of " + p_file + p_tree).second) {
+				newly.push_back(member);
+			}
+		}
+		for (const std::string &file : newly) {
+			if (!p_origin.empty()) {
+				origins[file].insert(p_origin);
+			}
+		}
+		return newly;
 	};
 	for (const std::string &file : scripts.files) {
 		if (!plugin(file).empty() && !asked_plugins.count(plugin(file))) {
-			leave(file, std::string(), ", of a plugin left out");
+			leave(file, std::string(), ", of a plugin left out", plugin(file));
 		}
 	}
 	for (const std::string &file : scripts.files) {
 		if (p_project.script_source(migrated_path(file))) {
-			leave(file, migrated_path(file) + " is there already", ", left out");
+			leave(file, migrated_path(file) + " is there already", ", left out", file);
 		}
 	}
-	for (bool more = true; more;) {
-		more = false;
-		for (const std::string &file : scripts.files) {
-			const std::vector<Access> &accesses = scripts.accessed[file];
-			const auto user = std::find_if(accesses.begin(), accesses.end(), [&](const Access &p_access) { return left.count(p_access.user) > 0; });
-			if (!left.count(file) && user != accesses.end()) {
-				leave(file, user->user + ", left out, " + user->said("it"), ", left out");
-				more = true;
+	// What GDScript left out accesses at class level stays too, with its tree;
+	// but a file given by its own path that only such an access keeps migrates
+	// with its tree. Freeing a tree keeps no more files, so a second pass with
+	// those trees free settles it.
+	const std::map<std::string, std::string> fixed = left;
+	const std::map<std::string, std::set<std::string>> fixed_origins = origins;
+	std::set<std::string> accessed_left; // Left out as GDScript left out accesses them.
+	std::set<std::string> kept; // Those with their trees.
+	std::set<std::string> free_trees;
+	for (int pass = 0; pass < 2; pass++) {
+		left = fixed;
+		origins = fixed_origins;
+		accessed_left.clear();
+		kept.clear();
+		for (bool more = true; more;) {
+			more = false;
+			for (const std::string &file : scripts.files) {
+				if (left.count(file) || free_trees.count(scripts.tree(file))) {
+					continue;
+				}
+				const std::vector<Access> &accesses = scripts.accessed[file];
+				if (std::any_of(accesses.begin(), accesses.end(), [&](const Access &p_access) { return left.count(p_access.user) > 0; })) {
+					const std::vector<std::string> newly = leave(file, "GDScript left out accesses it at class level", ", left out", std::string());
+					kept.insert(newly.begin(), newly.end());
+					accessed_left.insert(file);
+					more = true;
+				}
 			}
 		}
+		for (const std::string &file : named) {
+			const std::vector<std::string> members = scripts.members(file);
+			if (accessed_left.count(file) && std::none_of(members.begin(), members.end(), [&](const std::string &p_member) { return fixed.count(p_member) > 0; })) {
+				free_trees.insert(scripts.tree(file));
+			}
+		}
+		if (free_trees.empty()) {
+			break;
+		}
+	}
+	// Each such file is kept by what keeps the files that access it, and its
+	// tree by what keeps any file of it.
+	for (bool more = true; more;) {
+		more = false;
+		for (const std::string &file : kept) {
+			std::set<std::string> &mine = origins[file];
+			const size_t before = mine.size();
+			for (const Access &access : scripts.accessed[file]) {
+				if (left.count(access.user)) {
+					const std::set<std::string> theirs = origins[access.user];
+					mine.insert(theirs.begin(), theirs.end());
+				}
+			}
+			for (const std::string &member : scripts.members(file)) {
+				const std::set<std::string> theirs = origins[member];
+				mine.insert(theirs.begin(), theirs.end());
+			}
+			more = more || mine.size() != before;
+		}
+	}
+	for (const std::string &file : scripts.files) {
+		result.own_files += plugin(file).empty();
 	}
 	// What the files asked for take with them; a file left out takes only
 	// its tree, which the report names with it.
@@ -339,6 +425,24 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 		for (const Access &access : left.count(file) ? std::vector<Access>() : scripts.accessed[file]) {
 			if (taken.emplace(access.user, access.said(file)).second) {
 				pending.push_back(access.user);
+			}
+		}
+	}
+	// The report tells of the files kept that the run takes.
+	for (const std::string &file : kept) {
+		if (!taken.count(file)) {
+			continue;
+		}
+		result.kept.insert(file);
+		for (const std::string &origin : origins[file]) {
+			result.kept_for[origin].insert(file);
+		}
+		if (accessed_left.count(file)) {
+			std::vector<Access> &by = result.kept_by[file];
+			for (const Access &access : scripts.accessed[file]) {
+				if (left.count(access.user)) {
+					by.push_back(access);
+				}
 			}
 		}
 	}
@@ -366,11 +470,59 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 			result.added.emplace_back(file, why);
 		}
 	}
+	// A file that migrates breaks each access to it from GDScript left out,
+	// which only a given path that is its own allows.
+	for (const std::string &file : result.files) {
+		for (const Access &access : scripts.accessed[file]) {
+			if (left.count(access.user)) {
+				result.broken.emplace_back(file, access);
+			}
+		}
+	}
+	// A plugin whose files extend or use the project's classes outside
+	// res://addons/ may be the project's own (spec §13.4).
+	for (const std::string &folder : plugins) {
+		for (const std::string &file : scripts.files) {
+			if (plugin(file) != folder) {
+				continue;
+			}
+			const auto base = scripts.bases.find(file);
+			if (base != scripts.bases.end() && plugin(base->second).empty()) {
+				result.own_plugins.push_back({ folder, file, 0, base->second });
+				break;
+			}
+			const std::vector<std::pair<std::string, int>> &used = scripts.uses[file];
+			const auto outside = std::find_if(used.begin(), used.end(), [&](const std::pair<std::string, int> &p_use) { return plugin(p_use.first).empty(); });
+			if (outside != used.end()) {
+				result.own_plugins.push_back({ folder, file, outside->second, outside->first });
+				break;
+			}
+		}
+	}
 	return result;
 }
 
 std::string migrated_path(const std::string &p_file) {
 	return p_file.substr(0, p_file.size() - 3) + ".pet";
+}
+
+std::optional<bool> static_pub(const std::string &p_text, const std::string &p_name) {
+	std::vector<Diagnostic> ignored;
+	const ClassDecl file = parse(p_text, ignored);
+	const ClassDecl *within = &file;
+	size_t from = 0;
+	for (size_t dot = p_name.find('.'); dot != std::string::npos && within; from = dot + 1, dot = p_name.find('.', from)) {
+		within = within->find_class(p_name.substr(from, dot - from));
+	}
+	if (!within) {
+		return std::nullopt;
+	}
+	for (const FuncDecl &function : within->functions) {
+		if (function.is_static && function.name == p_name.substr(from)) {
+			return function.is_pub;
+		}
+	}
+	return std::nullopt;
 }
 
 std::string renamed_in_script(const std::string &p_text, const std::string &p_path, const std::map<std::string, std::string> &p_renamed, int &r_count, std::vector<TextEdit> *r_edits) {
