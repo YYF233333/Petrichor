@@ -1,0 +1,975 @@
+// Expressions, types and patterns: the PARSE-EXPR half of the parser
+// (parser_internal.h). The grammar, its messages and its count of the levels of
+// spec §2.7 are the old parser's (src/compiler/parser.cpp:325-944, 1164-1277);
+// what differs is the shape of the tree (parser.h) and that one call of
+// nested() parses every binary level of an expression in one frame.
+
+#include "compiler/syntax/parser_internal.h"
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <string>
+
+namespace petrichor::compiler::syntax {
+
+namespace {
+
+using Done = TreeBuilder::Done;
+using Marker = TreeBuilder::Marker;
+
+constexpr uint8_t bit(uint8_t p_slot) {
+	return uint8_t(1u << p_slot);
+}
+
+// How tightly the operators bind, loosest first, as in GDScript
+// (modules/gdscript/gdscript_parser.h:1437-1450; ed1daf0). The bitwise
+// operators bind tighter than comparisons, `in` and `not in` looser. NOT and
+// SIGN are prefix only: they say where the operand of `not` and of a sign
+// ends (old parser.cpp:478-496).
+enum Precedence : uint8_t {
+	NONE,
+	OR,
+	AND,
+	NOT,
+	CONTENT,
+	COMPARISON,
+	BIT_OR,
+	BIT_XOR,
+	BIT_AND,
+	SHIFT,
+	ADDITIVE,
+	MULTIPLICATIVE,
+	SIGN,
+	POWER,
+};
+// The binary ones, which are at most the chains open in one frame.
+constexpr size_t BINARY_PRECEDENCES = POWER - OR + 1 - 2;
+
+// What one call of Grammar::nested() parses, one level deeper.
+enum class Frame : uint8_t {
+	Expression, // with `as` and the ternary (old expression())
+	Condition, // a ternary's condition: without `as` (old conditional())
+	NotOperand, // after `not` or `!` (old operators(NOT))
+	SignOperand, // after `-`, `+` or `~` (old operators(SIGN))
+	AwaitOperand, // after `await` (old awaited())
+	Type,
+	Pattern,
+};
+
+// The private state of the parser that this half shares with PARSE-STMT, as
+// the two halves agreed on 12-18 (report of PARSE-EXPR): what the old parser
+// kept in `depth`, `deepest`, `failed`, `inline_lambdas`, `block_end` and
+// `block_end_stops` (parser.cpp:40-75), and its comma().
+struct Inside {
+	const uint32_t &level;
+	uint32_t &deepest;
+	bool &line_failed;
+	uint32_t &inline_lambdas;
+	TokenIndex &block_end;
+	uint32_t &block_end_stops;
+	bool (Parser::*comma)();
+};
+
+class Grammar {
+public:
+	Grammar(Parser &r_parser, const Inside &p_inside) :
+			p_(r_parser), in_(p_inside) {}
+
+	Done nested(uint32_t p_levels, Frame p_frame, bool p_awaiting = false);
+	Done expression() { return nested(1, Frame::Expression); }
+	Done call_arguments();
+
+private:
+	// One level deeper (Parser::Level) with a chain measure of its own: a
+	// link of a chain inside it counts from this level, and what the measure
+	// reaches is kept for the chains around it (old Nested and Chain,
+	// parser.cpp:79-127, whose resets of `deepest` all follow a Nested).
+	class Nest {
+	public:
+		Nest(Grammar &r_grammar, uint32_t p_levels) :
+				grammar_(r_grammar), guard_(r_grammar.p_, p_levels), saved_(r_grammar.in_.deepest) {
+			r_grammar.in_.deepest = r_grammar.in_.level;
+		}
+		~Nest() { grammar_.in_.deepest = std::max(saved_, grammar_.in_.deepest); }
+		Nest(const Nest &) = delete;
+		Nest &operator=(const Nest &) = delete;
+		bool too_deep() const { return guard_.too_deep(); }
+
+	private:
+		Grammar &grammar_;
+		Parser::Level guard_;
+		uint32_t saved_;
+	};
+
+	// The ternary chain of a frame: its value parts after the first, and the
+	// level of the one being parsed.
+	struct Ternary {
+		Marker marker;
+		bool open = false;
+		uint32_t parts = 0;
+		bool past = false; // a link passed the limit: the parts go on flat
+		std::optional<Nest> part;
+	};
+
+	Done climb(Precedence p_min, bool p_ternary, bool p_cast, bool p_awaiting);
+	Done ternary_link(Ternary &r_ternary, Done p_value);
+	Done close_ternary(Ternary &r_ternary);
+	Done operand(bool p_awaiting);
+	Done prefixed(bool p_awaiting);
+	Done awaited(bool p_awaiting);
+	Done postfix(Done p_base, bool p_awaiting);
+	void subscript(bool p_dictionary);
+	Done primary();
+	Done get_node();
+	Done array_literal();
+	Done dictionary_literal();
+	bool string_key(TokenIndex p_start) const;
+	Done lambda();
+	Done type_body();
+	Done function_type();
+	uint8_t questions();
+	Done pattern_body();
+	Done container_pattern();
+	Done constructor_pattern(uint32_t p_names);
+	uint32_t called_names() const;
+	Done rest_pattern();
+
+	Precedence binary_precedence() const;
+	bool at_prefix() const;
+	// Right after the block of a lambda, which ends the expression and the
+	// statement it is in, as in GDScript (old parser.cpp:53-59).
+	bool after_block() const { return p_.at() == in_.block_end; }
+	// Where a production would take no token: a wrapper node opened here would
+	// be empty, which only Missing nodes may be.
+	bool nothing_to_take() const { return p_.line_failed() || p_.at_line_end() || after_block(); }
+	bool link() { return p_.chain_link(in_.deepest); }
+	void refuse();
+	bool comma() { return (p_.*in_.comma)(); }
+
+	Marker open() { return p_.builder().open(); }
+	Done close(Marker p_marker, NodeKind p_kind, uint8_t p_slots = 0, uint8_t p_attrs = 0) { return p_.builder().close(p_marker, p_kind, p_slots, p_attrs); }
+	Marker precede(Done p_done) { return p_.builder().precede(p_done); }
+	Done leaf(NodeKind p_kind);
+	Done fail_missing(const std::string &p_message);
+
+	Parser &p_;
+	Inside in_;
+	// The last node parsed that a call may follow: a Name, a chain ending in a
+	// MemberLink, or parentheses around one, by its event in the builder.
+	uint32_t callable_ = Marker().event;
+};
+
+Done Grammar::nested(uint32_t p_levels, Frame p_frame, bool p_awaiting) {
+	const Nest nest(*this, p_levels);
+	if (nest.too_deep()) {
+		return p_.skip_too_deep();
+	}
+	switch (p_frame) {
+		case Frame::Expression:
+			return climb(OR, true, true, false);
+		case Frame::Condition:
+			return climb(OR, true, false, false);
+		case Frame::NotOperand:
+			return climb(NOT, false, false, p_awaiting);
+		case Frame::SignOperand:
+			return climb(SIGN, false, false, p_awaiting);
+		case Frame::AwaitOperand:
+			if (at_prefix()) {
+				return prefixed(true);
+			}
+			return p_.at_kind(TokenKind::Await) ? awaited(true) : postfix(primary(), true);
+		case Frame::Type:
+			return type_body();
+		case Frame::Pattern:
+			return pattern_body();
+	}
+	return p_.builder().missing();
+}
+
+// Past the limit a link would wrap what is parsed in one more node, and the
+// tree would get deeper than MAX_TREE_DEPTH: the rest of the line is skipped
+// instead, as the old parser skipped it (parser.cpp:140-147), and fail()
+// reports nothing on a line that has failed. A link that only lengthens a
+// chain (a list) adds no depth and goes on.
+void Grammar::refuse() {
+	in_.line_failed = true;
+	p_.fail(p_.at(), std::string());
+}
+
+// The binary operators of the frame and, for an expression, the ternary and
+// `as`, with an explicit stack where the old parser recursed into
+// operators(level + 1) for each right operand (parser.cpp:555-583): each open
+// chain holds the level and the measure of its current right operand.
+Done Grammar::climb(Precedence p_min, bool p_ternary, bool p_cast, bool p_awaiting) {
+	struct Chain {
+		Marker marker;
+		Precedence precedence = NONE;
+		std::optional<Nest> operand;
+	};
+	std::array<Chain, BINARY_PRECEDENCES> chains;
+	size_t count = 0;
+	const auto close_chain = [&]() {
+		Chain &chain = chains[--count];
+		chain.operand.reset();
+		return close(chain.marker, NodeKind::BinaryChain);
+	};
+	Ternary ternary;
+	Done current = operand(p_awaiting);
+	while (!after_block()) {
+		const Precedence precedence = binary_precedence();
+		if (precedence != NONE && precedence >= p_min) {
+			while (count > 0 && chains[count - 1].precedence > precedence) {
+				current = close_chain();
+			}
+			const bool lengthens = count > 0 && chains[count - 1].precedence == precedence;
+			if (lengthens) {
+				chains[count - 1].operand.reset();
+			}
+			// `not in` was two nodes, `not (a in b)` (old parser.cpp:563-580).
+			const bool negated = p_.at_kind(TokenKind::Not);
+			bool fits = link();
+			if (negated) {
+				fits = link() && fits;
+			}
+			if (!lengthens) {
+				if (!fits) {
+					refuse();
+					break;
+				}
+				chains[count].marker = precede(current);
+				chains[count].precedence = precedence;
+				count++;
+			}
+			Chain &chain = chains[count - 1];
+			p_.advance();
+			if (negated) {
+				p_.advance();
+			}
+			chain.operand.emplace(*this, negated ? 2 : 1);
+			current = chain.operand->too_deep() ? p_.skip_too_deep() : operand(p_awaiting);
+			continue;
+		}
+		while (count > 0) {
+			current = close_chain();
+		}
+		if (p_ternary && p_.at_kind(TokenKind::If)) {
+			current = ternary_link(ternary, current);
+			continue;
+		}
+		// `as` binds loosest, then the ternary, as in GDScript
+		// (gdscript_parser.h:1435-1436); the cast is then the first operand of
+		// what follows, as `x as int == 1` is `(x as int) == 1`
+		// (modules/gdscript/gdscript_parser.cpp:2793-2810; ed1daf0).
+		if (p_cast && p_.at_kind(TokenKind::As)) {
+			if (ternary.open) {
+				current = close_ternary(ternary);
+			}
+			if (!link()) {
+				refuse();
+				break;
+			}
+			const Marker cast = precede(current);
+			p_.advance();
+			nested(1, Frame::Type);
+			current = close(cast, NodeKind::Cast, bit(slot::Typed::Operand) | bit(slot::Typed::Type));
+			continue;
+		}
+		break;
+	}
+	while (count > 0) {
+		current = close_chain();
+	}
+	if (ternary.open) {
+		current = close_ternary(ternary);
+	}
+	return current;
+}
+
+// `v if c else w`: the chain so far is the value, and `w` may go on with
+// another `if`. In the old tree each part after an `else` was a ternary of
+// its own inside the one before (spec §2.7), so the condition and the value
+// of the k-th link are k levels deeper than the first value, until a link
+// passes the limit; then the chain, which is a list here, goes on flat.
+Done Grammar::ternary_link(Ternary &r_ternary, Done p_value) {
+	const bool fits = link();
+	if (!r_ternary.open) {
+		if (!fits) {
+			refuse();
+			return p_value;
+		}
+		r_ternary.marker = precede(p_value);
+		r_ternary.open = true;
+	}
+	r_ternary.past = r_ternary.past || !fits;
+	r_ternary.part.reset();
+	p_.advance();
+	const uint32_t levels = r_ternary.past ? 1 : r_ternary.parts + 1;
+	nested(levels, Frame::Condition);
+	if (!p_.expect(TokenKind::Else, "\"else\"")) {
+		return p_.builder().missing();
+	}
+	r_ternary.parts++;
+	r_ternary.part.emplace(*this, levels);
+	return r_ternary.part->too_deep() ? p_.skip_too_deep() : operand(false);
+}
+
+Done Grammar::close_ternary(Ternary &r_ternary) {
+	r_ternary.part.reset();
+	r_ternary.open = false;
+	r_ternary.parts = 0;
+	r_ternary.past = false;
+	return close(r_ternary.marker, NodeKind::TernaryChain);
+}
+
+// A prefix operator with what it takes, or a value with its calls, members,
+// subscripts and `?`, then `is` tests, which bind tighter than any binary
+// operator (old parser.cpp:555-560, 634-648; gdscript_parser.h:1451).
+Done Grammar::operand(bool p_awaiting) {
+	if (at_prefix()) {
+		return prefixed(p_awaiting);
+	}
+	Done current = p_.at_kind(TokenKind::Await) ? awaited(p_awaiting) : postfix(primary(), p_awaiting);
+	while (!after_block() && p_.at_kind(TokenKind::Is)) {
+		if (!link()) {
+			refuse();
+			break;
+		}
+		const Marker test = precede(current);
+		p_.advance();
+		const uint8_t attrs = p_.match(TokenKind::Not) ? attr::NEGATED : 0;
+		nested(1, Frame::Type);
+		current = close(test, NodeKind::TypeTest, bit(slot::Typed::Operand) | bit(slot::Typed::Type), attrs);
+	}
+	return current;
+}
+
+// GDScript takes a prefix operator wherever an operand starts, and the
+// operator takes what follows by its own precedence: `not` up to an `and`, an
+// `or` or a ternary, a sign and `~` up to a `**`, so `a == not b == c` is
+// `a == (not (b == c))` (modules/gdscript/gdscript_parser.cpp:2799-2810,
+// 2948-2990; 6b1d992). `!` stays `!` in the tree.
+Done Grammar::prefixed(bool p_awaiting) {
+	const Marker unary = open();
+	const bool logical = p_.at_kind(TokenKind::Not) || p_.at_kind(TokenKind::Bang);
+	p_.advance();
+	nested(1, logical ? Frame::NotOperand : Frame::SignOperand, p_awaiting);
+	return close(unary, NodeKind::Unary, bit(slot::Single::Value));
+}
+
+// `await` takes a prefix operator with what it takes, or a value with its
+// calls, members and subscripts; a `**` or an `is` after that applies to what
+// it gives (modules/gdscript/gdscript_parser.cpp:3226-3240; 6b1d992). Outside
+// brackets `?` ends its operand, so `await f()?` is `(await f())?` (spec
+// §8.2), unless an `await` around it takes the `?` instead.
+Done Grammar::awaited(bool p_awaiting) {
+	const Marker node = open();
+	p_.advance();
+	nested(1, Frame::AwaitOperand, true);
+	const Done done = close(node, NodeKind::Await, bit(slot::Single::Value));
+	return p_awaiting ? done : postfix(done, false);
+}
+
+// A call takes the place of the name or member it calls (old
+// parser.cpp:680-730): it follows only a Name or a MemberLink, or parentheses
+// around one, which the old parser did not keep, so `(int)(x)` is `int(x)` as
+// in GDScript, while `f()()` and `a[0](x)` are not calls. A call does not put
+// the chain a level deeper.
+Done Grammar::postfix(Done p_base, bool p_awaiting) {
+	bool callable = p_base.kind == NodeKind::Name || p_base.event == callable_;
+	// `Dictionary[K, V]` names a type, as before `.try_from(v)` (spec §5.3).
+	bool dictionary = callable && p_.tokens().is_word(p_.tokens().previous_syntax(p_.at()), "Dictionary");
+	Marker chain;
+	bool chained = false;
+	while (!after_block()) {
+		const TokenKind kind = p_.peek();
+		const bool call = kind == TokenKind::ParenOpen && callable;
+		if (!call && kind != TokenKind::Period && kind != TokenKind::BracketOpen && (kind != TokenKind::Question || p_awaiting)) {
+			break;
+		}
+		const bool fits = call || link();
+		if (!chained) {
+			if (!fits) {
+				refuse();
+				break;
+			}
+			chain = precede(p_base);
+			chained = true;
+		}
+		if (call) {
+			call_arguments();
+		} else if (kind == TokenKind::Period) {
+			const Marker member = open();
+			p_.advance();
+			// A keyword names a member too, as in GDScript, such as or() of T?
+			// (modules/gdscript/gdscript_parser.cpp:3417-3419; ed1daf0).
+			p_.expect_name("a member name", true);
+			close(member, NodeKind::MemberLink);
+		} else if (kind == TokenKind::BracketOpen) {
+			subscript(dictionary);
+		} else {
+			leaf(NodeKind::TryLink);
+		}
+		callable = kind == TokenKind::Period;
+		dictionary = false;
+	}
+	const Done done = chained ? close(chain, NodeKind::PostfixChain) : p_base;
+	if (callable) {
+		callable_ = done.event;
+	}
+	return done;
+}
+
+void Grammar::subscript(bool p_dictionary) {
+	const Marker node = open();
+	p_.advance();
+	expression();
+	while (p_dictionary && p_.match(TokenKind::Comma)) {
+		expression();
+	}
+	p_.expect(TokenKind::BracketClose, "\"]\"");
+	close(node, NodeKind::SubscriptLink);
+}
+
+Done Grammar::call_arguments() {
+	const Marker call = open();
+	p_.expect(TokenKind::ParenOpen, "\"(\"");
+	while (!p_.line_failed() && !p_.at_kind(TokenKind::ParenClose)) {
+		if (p_.at_kind(TokenKind::Identifier) && p_.peek(1) == TokenKind::Equal) {
+			const Marker named = open();
+			p_.advance();
+			p_.advance();
+			expression();
+			close(named, NodeKind::NamedArg, bit(slot::Single::Value));
+		} else {
+			expression();
+		}
+		if (!comma()) {
+			break;
+		}
+	}
+	p_.expect(TokenKind::ParenClose, "\")\"");
+	return close(call, NodeKind::CallLink);
+}
+
+Done Grammar::primary() {
+	if (p_.line_failed()) {
+		return p_.builder().missing();
+	}
+	switch (p_.peek()) {
+		case TokenKind::Int:
+		case TokenKind::Float:
+		case TokenKind::String:
+		case TokenKind::StringName:
+		case TokenKind::NodePath:
+		case TokenKind::True:
+		case TokenKind::False:
+		case TokenKind::Null:
+			return leaf(NodeKind::Literal);
+		case TokenKind::Identifier:
+			if (p_.at_word("None")) {
+				return leaf(NodeKind::Literal);
+			}
+			if (p_.at_word("async") && p_.peek(1) == TokenKind::Func) {
+				return lambda();
+			}
+			return leaf(NodeKind::Name);
+		case TokenKind::Super:
+			return leaf(NodeKind::Name);
+		case TokenKind::Self:
+			return leaf(NodeKind::SelfExpr);
+		case TokenKind::Dollar:
+		case TokenKind::Percent:
+			return get_node();
+		case TokenKind::BracketOpen:
+			return array_literal();
+		case TokenKind::BraceOpen:
+			return dictionary_literal();
+		case TokenKind::Func:
+			return lambda();
+		case TokenKind::ParenOpen: {
+			const Marker paren = open();
+			p_.advance();
+			const Done inner = expression();
+			p_.expect(TokenKind::ParenClose, "\")\"");
+			const Done done = close(paren, NodeKind::Paren, bit(slot::Single::Value));
+			if (inner.event == callable_) {
+				callable_ = done.event;
+			}
+			return done;
+		}
+		case TokenKind::Ellipsis:
+			// Spread arguments wait for a later version (spec §4.6, §14.2).
+			return fail_missing("Arguments cannot be spread with \"...\"; to pass those of an Array, use callv().");
+		default:
+			return fail_missing(std::string("Expected an expression, found ") + token_name(p_.peek()) + ".");
+	}
+}
+
+// `$Head/Camera`, `$"../Level"`, `%Name` or `$%Name/Child` (spec §7.1), with
+// any whitespace between the parts.
+Done Grammar::get_node() {
+	const Marker node = open();
+	bool complete = false;
+	const TokenIndex last = node_path_last(p_.tokens(), p_.at(), complete);
+	while (p_.at() <= last && !p_.at_kind(TokenKind::EndOfFile)) {
+		p_.advance();
+	}
+	const Done done = close(node, NodeKind::GetNode);
+	if (!complete) {
+		p_.fail(p_.at(), std::string("Expected a node path after ") + token_name(p_.tokens().kind(last)) + ", found " + token_name(p_.peek()) + ".");
+	}
+	return done;
+}
+
+Done Grammar::array_literal() {
+	const Marker array = open();
+	p_.advance();
+	while (!p_.line_failed() && !p_.at_kind(TokenKind::BracketClose)) {
+		expression();
+		if (!comma()) {
+			break;
+		}
+	}
+	p_.expect(TokenKind::BracketClose, "\"]\"");
+	return close(array, NodeKind::ArrayLiteral);
+}
+
+// `{k: v}`, or `{name = v}` with names or strings as keys, one style per
+// literal, as in GDScript (modules/gdscript/gdscript_parser.cpp:3302-3342).
+Done Grammar::dictionary_literal() {
+	const Marker dictionary = open();
+	p_.advance();
+	bool first = true;
+	bool lua_style = false;
+	while (!p_.line_failed() && !p_.at_kind(TokenKind::BraceClose)) {
+		if (nothing_to_take()) {
+			expression();
+			break;
+		}
+		const TokenIndex start = p_.at();
+		const Marker entry = open();
+		const bool name_key = p_.at_kind(TokenKind::Identifier) && p_.peek(1) == TokenKind::Equal;
+		if (name_key) {
+			const Nest key(*this, 1);
+			if (key.too_deep()) {
+				p_.skip_too_deep();
+			} else {
+				leaf(NodeKind::Name);
+			}
+		} else {
+			expression();
+		}
+		const bool lua = p_.at_kind(TokenKind::Equal);
+		if (!first && lua != lua_style) {
+			p_.fail(p_.at(), "A dictionary is written with \":\" or \"=\" after every key, not both.");
+		} else if (lua && !name_key && !string_key(start)) {
+			p_.fail(start, "A key written with \"=\" is a name or a string, as in { key = value }.");
+		}
+		first = false;
+		lua_style = lua;
+		if (!p_.match(TokenKind::Equal)) {
+			p_.expect(TokenKind::Colon, "\":\" or \"=\" after the key");
+		}
+		expression();
+		close(entry, NodeKind::DictEntry, bit(slot::Entry::Key) | bit(slot::Entry::Value), lua ? attr::LUA_STYLE : 0);
+		if (!comma()) {
+			break;
+		}
+	}
+	p_.expect(TokenKind::BraceClose, "\"}\"");
+	return close(dictionary, NodeKind::DictLiteral);
+}
+
+// Whether the key from `p_start` to the cursor is a string literal, in
+// parentheses or not: the old parser returned the expression inside
+// parentheses, so it took `("a") = 1` too (parser.cpp:834-839, 928).
+bool Grammar::string_key(TokenIndex p_start) const {
+	const TokenArray &tokens = p_.tokens();
+	uint32_t parens = 0;
+	TokenIndex token = p_start;
+	while (tokens.kind(token) == TokenKind::ParenOpen) {
+		parens++;
+		token = tokens.next_syntax(token);
+	}
+	const TokenKind kind = tokens.kind(token);
+	if (kind != TokenKind::String && kind != TokenKind::StringName && kind != TokenKind::NodePath) {
+		return false;
+	}
+	for (token = tokens.next_syntax(token); parens > 0 && tokens.kind(token) == TokenKind::ParenClose; parens--) {
+		token = tokens.next_syntax(token);
+	}
+	return parens == 0 && token == p_.at();
+}
+
+// `[async] func [name](params) [-> T]: body`, the name and the return type
+// optional (spec §3.11). The body is an indented block, or statements on the
+// same line up to what ends the expression the lambda is in; an indented one
+// ends the expression and the statement around it (old parser.cpp:851-890).
+Done Grammar::lambda() {
+	const Marker node = open();
+	uint8_t attrs = 0;
+	if (p_.at_word("async")) {
+		p_.advance();
+		attrs |= attr::ASYNC;
+	}
+	p_.expect(TokenKind::Func, "\"func\"");
+	if (p_.at_kind(TokenKind::Identifier)) {
+		p_.advance();
+	}
+	uint8_t slots = bit(slot::Func::Params) | bit(slot::Func::Body);
+	p_.params(TokenKind::ParenClose);
+	if (p_.match(TokenKind::Arrow)) {
+		nested(1, Frame::Type);
+		slots |= bit(slot::Func::Return);
+	}
+	if (p_.expect(TokenKind::Colon, "\":\"") && !p_.line_failed()) {
+		const bool indented = p_.at_kind(TokenKind::Newline);
+		const uint32_t was_inline = in_.inline_lambdas;
+		in_.inline_lambdas = indented ? 0 : was_inline + 1;
+		p_.block();
+		in_.inline_lambdas = was_inline;
+		if (indented) {
+			in_.block_end = p_.at();
+			in_.block_end_stops = 0;
+		}
+	} else {
+		p_.builder().missing();
+	}
+	return close(node, NodeKind::Lambda, slots, attrs);
+}
+
+Done Grammar::type_body() {
+	if (p_.at_kind(TokenKind::ParenOpen)) {
+		// `(func(Enemy) -> bool)?`, where ? would otherwise belong to the
+		// return type (spec §2.4).
+		const Marker paren = open();
+		p_.advance();
+		nested(1, Frame::Type);
+		p_.expect(TokenKind::ParenClose, "\")\"");
+		const uint8_t options = questions();
+		return close(paren, NodeKind::ParenType, bit(slot::Single::Value), options);
+	}
+	if (p_.at_kind(TokenKind::Func) || (p_.at_word("async") && p_.peek(1) == TokenKind::Func)) {
+		return function_type();
+	}
+	if (!p_.at_kind(TokenKind::Identifier)) {
+		return fail_missing(std::string("Expected a type name, found ") + token_name(p_.peek()) + ".");
+	}
+	const Marker name = open();
+	p_.advance();
+	// A type declared in a class, such as Combat.Damageable.
+	while (p_.at_kind(TokenKind::Period) && p_.peek(1) == TokenKind::Identifier) {
+		p_.advance();
+		p_.advance();
+	}
+	if (p_.match(TokenKind::BracketOpen)) {
+		do {
+			nested(1, Frame::Type);
+		} while (comma());
+		p_.expect(TokenKind::BracketClose, "\"]\"");
+	}
+	const uint8_t options = questions();
+	return close(name, NodeKind::TypeName, 0, options);
+}
+
+// `[async] func(T, U = ...) -> R` (spec §2.4, §3.11): only the last
+// parameters may be left out.
+Done Grammar::function_type() {
+	const Marker function = open();
+	uint8_t attrs = 0;
+	if (p_.at_word("async")) {
+		p_.advance();
+		attrs = attr::ASYNC;
+	}
+	p_.advance();
+	if (p_.at_kind(TokenKind::ParenOpen)) {
+		const Marker params = open();
+		p_.advance();
+		bool elided = false;
+		while (!p_.line_failed() && !p_.at_kind(TokenKind::ParenClose)) {
+			if (nothing_to_take()) {
+				nested(1, Frame::Type);
+				break;
+			}
+			const TokenIndex first = p_.at();
+			const Marker param = open();
+			nested(1, Frame::Type);
+			uint8_t param_attrs = 0;
+			if (p_.match(TokenKind::Equal)) {
+				if (p_.expect(TokenKind::Ellipsis, "\"...\", as a function type has no default values")) {
+					param_attrs = attr::ELIDED;
+				}
+				elided = true;
+			} else if (elided) {
+				p_.report(first, "Only the last parameters of a function type may be left out; write this one as `T = ...` too.");
+			}
+			close(param, NodeKind::FuncTypeParam, bit(slot::Single::Value), param_attrs);
+			if (!comma()) {
+				break;
+			}
+		}
+		p_.expect(TokenKind::ParenClose, "\")\"");
+		close(params, NodeKind::List);
+	} else {
+		p_.builder().missing();
+		p_.expect(TokenKind::ParenOpen, "\"(\"");
+	}
+	uint8_t slots = bit(slot::FuncType::Params);
+	if (p_.match(TokenKind::Arrow)) {
+		nested(1, Frame::Type);
+		slots |= bit(slot::FuncType::Return);
+	} else if (p_.at_kind(TokenKind::Question)) {
+		p_.fail(p_.at(), "A function type that may be None is written in parentheses, as (func(int))?.");
+	}
+	return close(function, NodeKind::FuncType, slots, attrs);
+}
+
+// The ?s after a type: T? or the nested T?? (spec §3.4), as many as the
+// attribute byte holds (cst.h).
+uint8_t Grammar::questions() {
+	uint32_t count = 0;
+	while (p_.at_kind(TokenKind::Question)) {
+		if (count == 255) {
+			p_.report(p_.at(), "A type takes at most 255 \"?\".");
+		}
+		p_.advance();
+		count++;
+	}
+	return uint8_t(std::min<uint32_t>(count, 255));
+}
+
+// A pattern of `match` (spec §5.6).
+Done Grammar::pattern_body() {
+	if (p_.at_word("_")) {
+		return leaf(NodeKind::WildcardPattern);
+	}
+	if (p_.at_kind(TokenKind::Var)) {
+		const Marker bind = open();
+		p_.advance();
+		p_.expect_name("a variable name");
+		return close(bind, NodeKind::BindPattern);
+	}
+	if (p_.at_kind(TokenKind::BracketOpen) || p_.at_kind(TokenKind::BraceOpen)) {
+		return container_pattern();
+	}
+	if (const uint32_t names = called_names()) {
+		return constructor_pattern(names);
+	}
+	// A value pattern's expression is a level deeper than the pattern.
+	if (nothing_to_take()) {
+		return expression();
+	}
+	const Marker value = open();
+	expression();
+	return close(value, NodeKind::ValuePattern, bit(slot::Single::Value));
+}
+
+Done Grammar::container_pattern() {
+	const bool array = p_.at_kind(TokenKind::BracketOpen);
+	const TokenKind closing = array ? TokenKind::BracketClose : TokenKind::BraceClose;
+	const Marker container = open();
+	p_.advance();
+	bool rest = false;
+	while (!p_.line_failed() && !p_.at_kind(closing)) {
+		if (rest) {
+			p_.report(p_.at(), array ? "`..` ends an array pattern." : "`..` ends a dictionary pattern.");
+		}
+		if (p_.at_kind(TokenKind::Period) && p_.peek(1) == TokenKind::Period) {
+			rest_pattern();
+			rest = true;
+		} else if (array) {
+			nested(1, Frame::Pattern);
+		} else if (nothing_to_take()) {
+			expression();
+			break;
+		} else {
+			const Marker entry = open();
+			expression();
+			uint8_t slots = bit(slot::Entry::Key);
+			if (p_.match(TokenKind::Colon)) {
+				nested(1, Frame::Pattern);
+				slots |= bit(slot::Entry::Value);
+			}
+			close(entry, NodeKind::DictPatternEntry, slots);
+		}
+		if (!p_.match(TokenKind::Comma)) {
+			break;
+		}
+	}
+	p_.expect(closing, array ? "\"]\"" : "\"}\"");
+	return close(container, array ? NodeKind::ArrayPattern : NodeKind::DictPattern);
+}
+
+// `A.B(...)`, a constructor or a call, which the checker tells apart. The
+// callee is a level deeper, and each `.` in it a link.
+Done Grammar::constructor_pattern(uint32_t p_names) {
+	Marker pattern;
+	{
+		const Nest callee(*this, 1);
+		if (callee.too_deep()) {
+			return p_.skip_too_deep();
+		}
+		pattern = open();
+		for (uint32_t i = 0; i < p_names; i++) {
+			if (i > 0) {
+				link();
+				p_.advance();
+			}
+			p_.advance();
+		}
+	}
+	p_.advance();
+	while (!p_.line_failed() && !p_.at_kind(TokenKind::ParenClose)) {
+		if (p_.at_kind(TokenKind::Period) && p_.peek(1) == TokenKind::Period) {
+			rest_pattern();
+		} else if (p_.at_kind(TokenKind::Identifier) && p_.peek(1) == TokenKind::Equal) {
+			const Marker field = open();
+			p_.advance();
+			p_.advance();
+			nested(1, Frame::Pattern);
+			close(field, NodeKind::FieldPattern, bit(slot::Single::Value));
+		} else {
+			nested(1, Frame::Pattern);
+		}
+		if (!p_.match(TokenKind::Comma)) {
+			break;
+		}
+	}
+	p_.expect(TokenKind::ParenClose, "\")\"");
+	return close(pattern, NodeKind::ConstructorPattern);
+}
+
+// How many names `A.B.C(` has before its parenthesis, or 0 if it is not one.
+uint32_t Grammar::called_names() const {
+	uint32_t names = 0;
+	for (uint32_t ahead = 0; p_.peek(ahead) == TokenKind::Identifier; ahead += 2) {
+		names++;
+		if (p_.peek(ahead + 1) == TokenKind::ParenOpen) {
+			return names;
+		}
+		if (p_.peek(ahead + 1) != TokenKind::Period) {
+			return 0;
+		}
+	}
+	return 0;
+}
+
+Done Grammar::rest_pattern() {
+	const Marker rest = open();
+	p_.advance();
+	p_.advance();
+	return close(rest, NodeKind::RestPattern);
+}
+
+// Of the binary operator that comes next, or NONE.
+Precedence Grammar::binary_precedence() const {
+	switch (p_.peek()) {
+		case TokenKind::Or:
+			return OR;
+		case TokenKind::And:
+			return AND;
+		case TokenKind::In:
+			return CONTENT;
+		case TokenKind::Not:
+			return p_.peek(1) == TokenKind::In ? CONTENT : NONE;
+		case TokenKind::EqualEqual:
+		case TokenKind::BangEqual:
+		case TokenKind::Less:
+		case TokenKind::LessEqual:
+		case TokenKind::Greater:
+		case TokenKind::GreaterEqual:
+			return COMPARISON;
+		case TokenKind::Pipe:
+			return BIT_OR;
+		case TokenKind::Caret:
+			return BIT_XOR;
+		case TokenKind::Ampersand:
+			return BIT_AND;
+		case TokenKind::ShiftLeft:
+		case TokenKind::ShiftRight:
+			return SHIFT;
+		case TokenKind::Plus:
+		case TokenKind::Minus:
+			return ADDITIVE;
+		case TokenKind::Star:
+		case TokenKind::Slash:
+		case TokenKind::Percent:
+			return MULTIPLICATIVE;
+		case TokenKind::StarStar:
+			return POWER;
+		default:
+			return NONE;
+	}
+}
+
+bool Grammar::at_prefix() const {
+	switch (p_.peek()) {
+		case TokenKind::Not:
+		case TokenKind::Bang:
+		case TokenKind::Minus:
+		case TokenKind::Plus:
+		case TokenKind::Tilde:
+			return true;
+		default:
+			return false;
+	}
+}
+
+Done Grammar::leaf(NodeKind p_kind) {
+	const Marker node = open();
+	p_.advance();
+	return close(node, p_kind);
+}
+
+// A required part the source lacks, at the token that should have begun it,
+// which the error then skips with the rest of the line.
+Done Grammar::fail_missing(const std::string &p_message) {
+	const Done missing = p_.builder().missing();
+	p_.fail(p_.at(), p_message);
+	return missing;
+}
+
+} // namespace
+
+bool Parser::run_expression() {
+	const TreeBuilder::Marker file = builder_.open();
+	expression();
+	match(TokenKind::Newline);
+	if (!at_kind(TokenKind::EndOfFile)) {
+		fail(at(), std::string("Expected the end of the expression, found ") + token_name(peek()) + ".");
+		// Lines after the one that failed.
+		if (!at_kind(TokenKind::EndOfFile)) {
+			const TreeBuilder::Marker rest = builder_.open();
+			while (!at_kind(TokenKind::EndOfFile)) {
+				advance();
+			}
+			builder_.close(rest, NodeKind::Error);
+		}
+	}
+	builder_.consume_until(tokens().size());
+	builder_.close(file, NodeKind::File);
+	return !stopped();
+}
+
+TreeBuilder::Done Parser::expression() {
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma }).expression();
+}
+
+TreeBuilder::Done Parser::expression_or_target() {
+	return expression();
+}
+
+TreeBuilder::Done Parser::type() {
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma }).nested(1, Frame::Type);
+}
+
+TreeBuilder::Done Parser::pattern() {
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma }).nested(1, Frame::Pattern);
+}
+
+TreeBuilder::Done Parser::call_arguments() {
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma }).call_arguments();
+}
+
+} // namespace petrichor::compiler::syntax
