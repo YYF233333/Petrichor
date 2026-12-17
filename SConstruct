@@ -63,6 +63,7 @@ def configure_godot_cpp():
         cpp_tool = Tool("godotcpp", toolpath=[godot_cpp.Dir("tools").abspath])
         cpp_tool.options(opts, env)
         opts.Add(BoolVariable("sanitize", "Build with AddressSanitizer and UndefinedBehaviorSanitizer", False))
+        opts.Add(BoolVariable("coverage", "Build with clang's source-based code coverage", False))
         opts.Update(env)
         if tuple(map(int, env["api_version"].split("."))) < tuple(map(int, MIN_API.split("."))):
             print(f"Petrichor requires Godot {MIN_API} or newer; api_version={env['api_version']} is unsupported.")
@@ -150,7 +151,7 @@ if godot_cpp_env.get("is_msvc", False) and godot_cpp_env["debug_symbols"]:
 godot_cpp_env.Decider("content-timestamp")
 SetOption("implicit_cache", 1)
 
-only_compiler_tests = list(COMMAND_LINE_TARGETS) == ["compiler_tests"] and not GetOption("clean") and not GetOption("help")
+only_compiler_tests = bool(COMMAND_LINE_TARGETS) and set(COMMAND_LINE_TARGETS) <= {"compiler_tests", "compare"} and not GetOption("clean") and not GetOption("help")
 godot_cpp_stamp_node = None
 if not only_compiler_tests:
     godot_cpp_lib_path = "{}/bin/libgodot-cpp{}{}".format(godot_cpp_dir, godot_cpp_env["suffix"], godot_cpp_env["LIBSUFFIX"])
@@ -336,6 +337,12 @@ if env["sanitize"]:
     shared_suffix += ".sanitize"
     sanitizers = ["-fsanitize=address,undefined", "-fno-sanitize=function"]
     env.Append(CCFLAGS=sanitizers + ["-fno-omit-frame-pointer"], LINKFLAGS=sanitizers, CPPDEFINES=["ASAN_ENABLED", "UBSAN_ENABLED"])
+# The nightly list of the code that no test reaches (BACKLOG 0.6): clang's
+# source-based coverage, on Linux with use_llvm=yes. Its objects stay apart
+# from a plain build's, as a sanitized build's do.
+if env["coverage"]:
+    shared_suffix += ".coverage"
+    env.Append(CCFLAGS=["-fprofile-instr-generate", "-fcoverage-mapping"], LINKFLAGS=["-fprofile-instr-generate"])
 shared_env = env.Clone()
 shared_env["CPPDEFINES"] = [d for d in shared_env["CPPDEFINES"] if d != "TOOLS_ENABLED"]
 shared_env["OBJSUFFIX"] = shared_env["OBJSUFFIX"].replace(env["suffix"], shared_suffix)
@@ -362,6 +369,10 @@ if not only_compiler_tests:
         env["OBJSUFFIX"] = ".sanitize" + env["OBJSUFFIX"]
         if env["SHOBJSUFFIX"] != "$OBJSUFFIX":
             env["SHOBJSUFFIX"] = ".sanitize" + env["SHOBJSUFFIX"]
+    if env["coverage"]:
+        env["OBJSUFFIX"] = ".coverage" + env["OBJSUFFIX"]
+        if env["SHOBJSUFFIX"] != "$OBJSUFFIX":
+            env["SHOBJSUFFIX"] = ".coverage" + env["SHOBJSUFFIX"]
     # Exported games contain no compiler (architecture §1).
     runtime_objects = [shared_env.SharedObject(src) for src in Glob(build_dir + "/src/runtime/*.cpp")]
     sources = runtime_objects + Glob(build_dir + "/src/adapter/*.cpp")
@@ -409,6 +420,8 @@ Targets:
     pet             the command line's client of the project service
     compiler_tests  the compiler's tests, without the engine; then run
                     tests/compiler/bin/compiler_tests
+    compare         the comparison tool of the compiler's rewrite; then run
+                    tests/compiler/bin/compare
 """
 )
 tests_env = core_env.Clone()
@@ -421,5 +434,25 @@ tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"
 # 6b1d992) and Linux and macOS give a main thread. Windows gives 1 MiB otherwise.
 if tests_env.get("is_msvc", False):
     tests_env.Append(LINKFLAGS=["/STACK:8388608"])
-compiler_tests = tests_env.Program("tests/compiler/bin/compiler_tests" if build_dir == "build" else bin_dir + "/compiler_tests", Glob(build_dir + "/tests/compiler/*.cpp") + Glob(build_dir + "/tests/compiler/*/*.cpp"))
+# A project's snapshot is read and written by code that uses nothing of the
+# engine: the editor library builds it with src/adapter/editor/, and the
+# compiler tests and the comparison tool take the same files. Each is globbed
+# by its name, so that a tree without them yet builds the tests, while the
+# editor's snapshot_export.cpp, which needs the engine, stays out.
+snapshot_io = [node for name in ("json", "format", "facts") for node in Glob(build_dir + "/src/adapter/editor/snapshot_" + name + ".cpp")]
+compiler_tests = tests_env.Program(
+    "tests/compiler/bin/compiler_tests" if build_dir == "build" else bin_dir + "/compiler_tests",
+    Glob(build_dir + "/tests/compiler/*.cpp") + Glob(build_dir + "/tests/compiler/*/*.cpp") + snapshot_io,
+)
 Alias("compiler_tests", compiler_tests)
+
+# The comparison tool of the compiler's rewrite: it runs the old compiler and,
+# from B3 on, the new pipeline on a project's snapshot and compares what they
+# report. Built on demand, not by CI, whose compiler tests build its library
+# code; it goes with the old compiler (B9). Its test_* files are the tests'.
+compare_sources = [node for node in Glob(build_dir + "/tests/compiler/compare/*.cpp") if not node.name.startswith("test_")]
+compare = tests_env.Program(
+    "tests/compiler/bin/compare" if build_dir == "build" else bin_dir + "/compare",
+    [build_dir + "/tests/compare/main.cpp"] + compare_sources + snapshot_io,
+)
+Alias("compare", compare)
