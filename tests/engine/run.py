@@ -147,6 +147,9 @@ TIMEOUT =float(os.environ.get("PETRICHOR_TEST_TIMEOUT", 60))
 EDITOR_TIMEOUT = 3 * TIMEOUT
 # A recovery that allocates without end once took the whole machine.
 MEMORY_LIMIT = 6 << 30
+# How long the processes of a run may take to end once it ends them. An editor
+# ended through its job lets go of its files some 50 ms later.
+ENDING = 30
 PROMPT = b"debug> "
 # A scene whose GDScript failed to load never quits, and no run expects it.
 GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
@@ -271,6 +274,11 @@ def run(godot, *args, env=None, timeout=None):
     return (-1, output + "\n(stopped: a GDScript file failed to load)") if broken else (code, output)
 
 
+class JobProcessIds(ctypes.Structure):
+    """JOBOBJECT_BASIC_PROCESS_ID_LIST, for up to 64 processes."""
+    _fields_ = [("assigned", ctypes.c_uint32), ("listed", ctypes.c_uint32), ("ids", ctypes.c_size_t * 64)]
+
+
 class Running:
     """A run whose output is read while it goes on, so that the test can answer it."""
 
@@ -296,6 +304,7 @@ class Running:
             limits = (ctypes.c_uint64 * 18)()
             limits[2] = 0x2000
             ctypes.windll.kernel32.SetInformationJobObject(self.job, 9, limits, 144)
+            self.held = []
             ctypes.windll.kernel32.AssignProcessToJobObject(self.job, ctypes.c_void_p(int(self.process._handle)))
             ctypes.windll.ntdll.NtResumeProcess(ctypes.c_void_p(int(self.process._handle)))
         self.output = bytearray()
@@ -327,12 +336,40 @@ class Running:
 
     def kill(self):
         """Ends the run with every process it started: a console executable
-        starts the engine as a process of its own."""
+        starts the engine as a process of its own. finish() waits until each
+        has ended."""
         if sys.platform == "win32":
+            self._hold()
             ctypes.windll.kernel32.TerminateJobObject(self.job, 1)
         else:
             subprocess.run(["pkill", "-KILL", "-P", str(self.process.pid)])
             self.process.kill()
+
+    def _hold(self):
+        """Takes a handle to each process of the job, to wait on. The job stops
+        counting a process it ends at once, but the process holds the files
+        it mapped, such as the copy of a library it loaded, until it has
+        ended, which its handle tells."""
+        ids = JobProcessIds()
+        ctypes.windll.kernel32.QueryInformationJobObject(self.job, 3, ctypes.byref(ids), ctypes.sizeof(ids), None)
+        for pid in ids.ids[:ids.listed]:
+            if handle := ctypes.windll.kernel32.OpenProcess(0x100000, False, ctypes.c_uint32(pid)):  # SYNCHRONIZE
+                self.held.append((pid, handle))
+
+    def _end_all(self):
+        """Ends the processes of the run that are left and waits until each
+        has ended, so that none holds a file of its project any more: the ids
+        of those that have not within ENDING."""
+        if sys.platform != "win32":
+            return []
+        self.kill()
+        deadline = time.monotonic() + ENDING
+        kernel32 = ctypes.windll.kernel32
+        left = [pid for pid, handle in self.held if kernel32.WaitForSingleObject(ctypes.c_void_p(handle), int(max(0, deadline - time.monotonic()) * 1000)) != 0]
+        for _, handle in self.held:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+        self.held = []
+        return left
 
     def _read(self):
         while chunk := self.process.stdout.read1(4096):
@@ -372,9 +409,12 @@ class Running:
             self.kill()
             code = self.process.wait()
             self.timed_out = True
+        left = self._end_all()
         self.reader.join()
         if sys.platform == "win32":
             ctypes.windll.kernel32.CloseHandle(self.job)
+        if left:
+            raise RuntimeError(f"processes {left} of godot {' '.join(map(str, self.process.args[1:]))} were still running {ENDING} s after the run ended them")
         text = without_sanitizer_reports(self.output.decode("utf-8", "replace"), f"godot {' '.join(map(str, self.process.args[1:]))}")
         if self.over_memory:
             return -1, text + f"\n(stopped: Godot held more than {MEMORY_LIMIT >> 30} GB)"
