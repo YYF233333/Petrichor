@@ -4,6 +4,7 @@
 #include "adapter/editor/project_files.h"
 #include "adapter/editor/scene_index.h"
 #include "adapter/editor/script_compiler.h"
+#include "adapter/editor/snapshot_export.h"
 #include "adapter/pet_script.h"
 #include "compiler/ast.h"
 #include "compiler/builtin_api.h"
@@ -285,6 +286,12 @@ void PetEditorPlugin::_enter_tree() {
 	for (const char *command : { "check", "build", "format", "migrate" }) {
 		if (args.has(String("--petrichor-") + command)) {
 			callable_mp(this, &PetEditorPlugin::run_headless).call_deferred(String(command));
+			return;
+		}
+	}
+	for (const String &arg : args) {
+		if (arg.begins_with("--petrichor-snapshot=")) {
+			callable_mp(this, &PetEditorPlugin::run_snapshot).call_deferred(arg.trim_prefix("--petrichor-snapshot="));
 			return;
 		}
 	}
@@ -1930,6 +1937,25 @@ void PetEditorPlugin::run_headless(const String &p_command) {
 		UtilityFunctions::print(to_godot(ran.first));
 	}
 	get_tree()->quit(ran.second);
+}
+
+// As run_headless() runs a command, once the first scan has ended.
+void PetEditorPlugin::run_snapshot(const String &p_dir) {
+	if (EditorInterface::get_singleton()->get_resource_filesystem()->is_scanning()) {
+		get_tree()->connect("process_frame", callable_mp(this, &PetEditorPlugin::run_snapshot).bind(p_dir), CONNECT_ONE_SHOT);
+		return;
+	}
+	if (loaded_late) {
+		UtilityFunctions::printerr(LATE_HEADLESS);
+		get_tree()->quit(NOT_RUN);
+		return;
+	}
+	std::string error;
+	const bool written = export_snapshot(to_utf8(p_dir), error);
+	if (!written) {
+		UtilityFunctions::printerr(to_godot("petrichor snapshot: " + error));
+	}
+	get_tree()->quit(written ? 0 : 1);
 }
 
 namespace {

@@ -182,6 +182,9 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	std::set<std::string> saved_after; // Written by the editor, taken as saved once read back (files_written()).
 	void saved_written(const std::set<std::string> &p_files);
 	void run_headless(const godot::String &p_command);
+	// -- --petrichor-snapshot=<dir>: export_snapshot() of the project, for the
+	// tests of the compiler's rewrite (snapshot_export.h).
+	void run_snapshot(const godot::String &p_dir);
 	std::pair<std::string, int> migrate(const std::vector<std::string> &p_args);
 	std::pair<std::string, int> migrate_back(const std::vector<std::string> &p_paths, bool p_dry_run, bool p_allow_dirty);
 	std::pair<std::string, int> write_migrated(const std::map<std::string, std::string> &p_renamed, const std::map<std::string, std::string> &p_texts, std::string p_output, const std::function<std::string(int)> &p_summary, bool p_dry_run, bool p_allow_dirty, bool p_failed);
