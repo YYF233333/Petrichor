@@ -862,7 +862,7 @@ private:
 				const Param &param = out_.params[decl.first_param + i];
 				add_name(builder, param.name);
 				add_type(builder, param.type);
-				builder.add_u8(uint8_t(param.inferred | param.rest << 1 | param.elided << 2 | (param.default_body != NONE) << 3));
+				builder.add_u8(uint8_t((param.inferred ? 1 : 0) | (param.rest ? 2 : 0) | (param.elided ? 4 : 0) | (param.default_body != NONE ? 8 : 0)));
 			}
 			// Which bodies it has, not what they hold.
 			builder.add_u32(decl.body_count);

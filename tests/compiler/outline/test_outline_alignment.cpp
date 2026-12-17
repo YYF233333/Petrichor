@@ -3,13 +3,16 @@
 // it (B9). Not compiler/navigation.h, whose function `outline` would clash
 // with the namespace of that name here.
 #include "base/support.h"
+#include "bytecode/module.h"
 #include "compiler/ast.h"
 #include "compiler/outline/outline.h"
 #include "compiler/parser.h"
+#include "compiler/syntax/lexer.h"
 #include "doctest.h"
 
 #include <algorithm>
 #include <iterator>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -163,39 +166,154 @@ std::vector<std::string> new_lines(const base::ProjectTables &p_tables, const ou
 	return lines;
 }
 
-// The lines only one side has, marked "-" for the old parser and "+" for the
-// outline; empty when the two agree.
-std::string differences(std::vector<std::string> p_old, std::vector<std::string> p_new) {
+// The lines only one side has, each after "- " for the old parser or "+ "
+// for the outline; none when the two agree.
+std::vector<std::string> differences(std::vector<std::string> p_old, std::vector<std::string> p_new) {
 	std::sort(p_old.begin(), p_old.end());
 	std::sort(p_new.begin(), p_new.end());
 	std::vector<std::string> only_old;
 	std::vector<std::string> only_new;
 	std::set_difference(p_old.begin(), p_old.end(), p_new.begin(), p_new.end(), std::back_inserter(only_old));
 	std::set_difference(p_new.begin(), p_new.end(), p_old.begin(), p_old.end(), std::back_inserter(only_new));
-	std::string report;
+	std::vector<std::string> lines;
 	for (const std::string &line : only_old) {
-		report += "  - " + line + "\n";
+		lines.push_back("- " + line);
 	}
 	for (const std::string &line : only_new) {
-		report += "  + " + line + "\n";
+		lines.push_back("+ " + line);
 	}
-	return report;
+	return lines;
 }
 
-void compare(const std::vector<SourceFile> &p_sources, size_t &r_compared, size_t &r_differing) {
+#define PETRICHOR_MUTANT_NONE(m_name, m_text)
+#define PETRICHOR_MUTANT_SPELLING(m_name, m_text) m_text,
+
+// TREE's mutation, a copy of tests/compiler/syntax/conventions.cpp:482-543
+// (itself the old helpers.cpp:35-83), which conventions.h does not export:
+// one slip of typing, a token deleted, repeated, swapped with the next or
+// replaced by another of its kind, or a line deleted or copied from elsewhere.
+std::string mutated(const std::string &p_source, std::mt19937_64 &r_random) {
+	static const std::vector<std::string> spelled[] = { {}, {}, { PETRICHOR_SYNTAX_TOKENS(PETRICHOR_MUTANT_NONE, PETRICHOR_MUTANT_SPELLING, PETRICHOR_MUTANT_NONE) }, { PETRICHOR_SYNTAX_TOKENS(PETRICHOR_MUTANT_NONE, PETRICHOR_MUTANT_NONE, PETRICHOR_MUTANT_SPELLING) } };
+	const auto pick = [&](size_t p_count) { return size_t(r_random() % p_count); };
+	struct Token {
+		syntax::TokenKind kind;
+		uint32_t offset;
+		uint32_t length;
+		uint32_t end() const { return offset + length; }
+	};
+	Tables tables;
+	const syntax::LexResult lexed = syntax::lex(tables.file("res://mutant.pet"), base::SourceText::make(p_source), syntax::LexHints());
+	std::vector<Token> tokens;
+	for (syntax::TokenIndex token = 0; token < lexed.tokens.size(); token++) {
+		const base::Span span = lexed.tokens.span(token);
+		if (!syntax::is_trivia(lexed.tokens.kind(token)) && span.size() > 0) {
+			tokens.push_back({ lexed.tokens.kind(token), span.begin, span.size() });
+		}
+	}
+	const auto text = [&](const Token &p_token) { return p_source.substr(p_token.offset, p_token.length); };
+	const auto kind = [](const Token &p_token) { return p_token.kind == syntax::TokenKind::Identifier ? 0 : 1 + int(p_token.kind >= syntax::TokenKind::Await) + int(p_token.kind >= syntax::TokenKind::At); };
+	std::string result = p_source;
+	if (tokens.size() >= 2 && pick(4) > 0) {
+		const size_t at = pick(tokens.size() - 1);
+		const Token &token = tokens[at];
+		const Token &next = tokens[at + 1];
+		switch (pick(4)) {
+			case 0:
+				return result.erase(token.offset, token.length);
+			case 1:
+				return result.insert(token.end(), " " + text(token));
+			case 2:
+				return result.replace(next.offset, next.length, text(token)).replace(token.offset, token.length, text(next));
+			default: {
+				std::vector<std::string> others = spelled[kind(token)];
+				for (const Token &other : tokens) {
+					if (kind(other) == kind(token) && kind(token) < 2) {
+						others.push_back(text(other));
+					}
+				}
+				return result.replace(token.offset, token.length, others[pick(others.size())]);
+			}
+		}
+	}
+	const base::LineTable lines(p_source);
+	const auto line = [&](uint32_t p_line) { return p_source.substr(lines.line_start(p_line), p_line + 1 < lines.line_count() ? lines.line_start(p_line + 1) - lines.line_start(p_line) : std::string::npos); };
+	const uint32_t at = uint32_t(pick(lines.line_count()));
+	if (pick(2) == 0) {
+		return result.erase(lines.line_start(at), line(at).size());
+	}
+	std::string copied = line(uint32_t(pick(lines.line_count())));
+	if (copied.empty() || copied.back() != '\n') {
+		copied += "\n";
+	}
+	return result.insert(lines.line_start(at), copied);
+}
+
+// Mutant `p_index` of a source, numbered as TREE's check_syntax_mutants
+// numbers them (conventions.cpp:561-567).
+std::string mutant(const std::string &p_source, FuzzSettings p_fuzz, int p_index) {
+	std::mt19937_64 random(bytecode::hash_source(p_source) ^ (p_fuzz.seed * 0x9E3779B97F4A7C15ull + uint64_t(p_index)));
+	std::string text = mutated(p_source, random);
+	if (random() % 2 == 0) {
+		text = mutated(text, random);
+	}
+	return text;
+}
+
+struct Compared {
+	std::vector<std::string> lines;
+	bool errors = false; // either parser reports a syntax error
+};
+
+Compared compare(const std::string &p_text) {
+	Compared compared;
+	std::vector<old::Diagnostic> errors;
+	const old::ClassDecl decl = old::parse(p_text, errors);
+	std::vector<std::string> expected;
+	old_lines(decl, std::string(), expected);
+	Tables tables;
+	const std::shared_ptr<const syntax::ParsedFile> file = parse_text(tables, p_text);
+	const std::shared_ptr<const outline::Outline> outlined = outline::build_outline(*file, tables.tables);
+	compared.lines = differences(expected, new_lines(tables.tables, *outlined));
+	compared.errors = !errors.empty() || file->has_errors();
+	return compared;
+}
+
+struct Totals {
+	size_t files = 0;
+	size_t files_differing = 0;
+	size_t mutants = 0;
+	size_t mutants_with_errors = 0;
+	size_t mutants_differing = 0;
+	std::string clean_differing; // mutants without syntax errors that differ
+	std::string listing; // each difference of a mutant, a line each
+};
+
+// A difference on a source fails; one on a mutant is listed as
+// `<file> mutant <number> <-|+> <kind and name path>`, for a judgment.
+void compare_all(const std::vector<SourceFile> &p_sources, FuzzSettings p_fuzz, Totals &r_totals) {
 	for (const SourceFile &source : p_sources) {
-		std::vector<old::Diagnostic> errors;
-		const old::ClassDecl decl = old::parse(source.text, errors);
-		std::vector<std::string> expected;
-		old_lines(decl, std::string(), expected);
-		Tables tables;
-		const std::shared_ptr<const syntax::ParsedFile> file = parse_text(tables, source.text);
-		const std::shared_ptr<const outline::Outline> outlined = outline::build_outline(*file, tables.tables);
-		const std::string report = differences(expected, new_lines(tables.tables, *outlined));
-		const std::string heading = source.path + (errors.empty() ? "" : " (with syntax errors)") + ", old parser - and outline +:\n";
+		const Compared original = compare(source.text);
+		std::string report;
+		for (const std::string &line : original.lines) {
+			report += "  " + line + "\n";
+		}
+		const std::string heading = source.path + (original.errors ? " (with syntax errors)" : "") + ", old parser - and outline +:\n";
 		CHECK_MESSAGE(report.empty(), heading << report);
-		r_compared++;
-		r_differing += !report.empty();
+		r_totals.files++;
+		r_totals.files_differing += report.empty() ? 0 : 1;
+		for (int index = 0; index < p_fuzz.count; index++) {
+			const Compared mutated = compare(mutant(source.text, p_fuzz, index));
+			const std::string name = source.path + " mutant " + std::to_string(index);
+			r_totals.mutants++;
+			r_totals.mutants_with_errors += mutated.errors ? 1 : 0;
+			r_totals.mutants_differing += mutated.lines.empty() ? 0 : 1;
+			if (!mutated.lines.empty() && !mutated.errors) {
+				r_totals.clean_differing += "  " + name + "\n";
+			}
+			for (const std::string &line : mutated.lines) {
+				r_totals.listing += name + " " + line + "\n";
+			}
+		}
 	}
 }
 
@@ -203,16 +321,26 @@ void compare(const std::vector<SourceFile> &p_sources, size_t &r_compared, size_
 
 // Rewrite plan B1, "恢复对齐": on every engine test script, and on the corpus
 // when PETRICHOR_CORPUS_DIR names one, the outline declares what the old
-// parser declared, with and without syntax errors. This shows the new
-// recovery is the old one (rewrite-plan.md:149), no more; each difference
-// is listed for a judgment.
-TEST_CASE("the outline declares what the old parser's ClassDecl declares, on every engine test script and the corpus") {
-	size_t compared = 0;
-	size_t differing = 0;
-	compare(engine_test_sources(), compared, differing);
-	CHECK(compared > 200);
-	compare(corpus_sources(), compared, differing);
-	MESSAGE(compared << " files compared, " << differing << " differ");
+// parser declared. The scripts have no syntax errors, so their mutants (of
+// --fuzz, or of seed 1 and two each as TREE's test takes them) carry the
+// recovery half: their differences are listed for a judgment and fail
+// nothing, while one on a script fails. This shows the new recovery is the
+// old one (rewrite-plan.md:149), no more.
+TEST_CASE("the outline declares what the old parser's ClassDecl declares, on every engine test script, its mutants and the corpus") {
+	FuzzSettings fuzz = fuzz_settings();
+	if (fuzz.count == 0) {
+		fuzz = { 1, 2 };
+	}
+	Totals totals;
+	compare_all(engine_test_sources(), fuzz, totals);
+	CHECK(totals.files > 200);
+	compare_all(corpus_sources(), fuzz, totals);
+	MESSAGE(totals.files << " files compared, " << totals.files_differing << " differ");
+	MESSAGE(totals.mutants << " mutants of --fuzz=" << fuzz.seed << ":" << fuzz.count << " compared, " << totals.mutants_with_errors << " with syntax errors, " << totals.mutants_differing << " differ" << (totals.clean_differing.empty() ? std::string() : "; these without syntax errors:\n" + totals.clean_differing));
+	if (!totals.listing.empty()) {
+		MESSAGE("The mutants' differences, - only the old parser and + only the outline:\n"
+				<< totals.listing);
+	}
 }
 
 } // namespace petrichor::tests
