@@ -49,6 +49,10 @@ struct SceneView {
 // The file of a path that a script at `p_from` writes: from its directory
 // when relative, the file of a uid.
 std::string file_at(const std::string &p_path, const std::string &p_from, const ProjectApi &p_project);
+// Whether each token of a GDScript file is a name that GDScript looks up,
+// as a global class's: not a member after ".", a node's path after "$" or
+// "%", nor a name a declaration declares (script_classes.cpp).
+std::vector<bool> looked_up_names(const std::vector<Token> &p_tokens);
 
 // A file that loading a script of this language loads with it (spec §7.6),
 // and where the script names it: a preload, unless a constant that names a

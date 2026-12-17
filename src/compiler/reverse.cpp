@@ -1452,11 +1452,13 @@ std::vector<Access> class_accesses(const std::string &p_file, const ClassDecl &p
 		}
 	}
 	std::vector<Access> found;
+	// Not a node's path after "$", which names a node (looked_up_names()).
+	const std::vector<bool> looked_up = looked_up_names(tokens);
 	bool in_constant = false;
 	for (size_t i = 0; i + 2 < tokens.size(); i++) {
 		const TokenKind kind = tokens[i].kind;
 		in_constant = kind == TokenKind::Const || (in_constant && kind != TokenKind::Newline && kind != TokenKind::Semicolon);
-		const auto named = kind == TokenKind::Identifier && (i == 0 || tokens[i - 1].kind != TokenKind::Period) && tokens[i + 1].kind == TokenKind::Period ? names.find(tokens[i].text) : names.end();
+		const auto named = kind == TokenKind::Identifier && looked_up[i] && tokens[i + 1].kind == TokenKind::Period ? names.find(tokens[i].text) : names.end();
 		const bool autoload = named != names.end() && named->second.rfind('*', 0) == 0;
 		const std::string target = named == names.end() ? std::string() : named->second.substr(autoload ? 1 : 0);
 		const ClassDecl *decl = target.empty() || target == p_file || !is_script_path(target) ? nullptr : r_classes.declaring(target, tokens[i + 2].text);

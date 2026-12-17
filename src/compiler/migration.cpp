@@ -149,37 +149,67 @@ struct Scripts {
 				open.pop_back();
 			}
 		}
+		// Where GDScript looks a name up, as a global class's: not in a node's
+		// path after "$" (looked_up_names()).
+		const std::vector<bool> looked_up = looked_up_names(tokens);
 		for (size_t i = 0; i < tokens.size(); i++) {
-			const auto named = tokens[i].kind == TokenKind::Identifier && (i == 0 || tokens[i - 1].kind != TokenKind::Period) ? names.find(tokens[i].text) : names.end();
-			if (named == names.end() || !files.count(named->second.first) || named->second.first == p_file) {
+			if (tokens[i].kind != TokenKind::Identifier || !looked_up[i]) {
 				continue;
 			}
-			const auto &[target, autoload] = named->second;
-			const bool member = i + 2 < tokens.size() && tokens[i + 1].kind == TokenKind::Period && tokens[i + 2].kind == TokenKind::Identifier;
-			if (autoload && !member && in_type(tokens, i, typed, parenthesized)) {
+			// The class that the name binds, or that a preload() or load() of one
+			// path written here gives, as popochiu's preload(...).PLAY_MODE.
+			std::string target;
+			bool autoload = false;
+			size_t at = i + 1; // After the name, or the call.
+			std::string written = tokens[i].text;
+			const bool loaded = (is_word(tokens[i], "preload") || is_word(tokens[i], "load")) && i + 3 < tokens.size() && tokens[i + 1].kind == TokenKind::ParenOpen && tokens[i + 2].kind == TokenKind::String && tokens[i + 3].kind == TokenKind::ParenClose;
+			if (loaded) {
+				target = file_at(tokens[i + 2].text, p_file, *r_classes.get_project());
+				at = i + 4;
+				written += "(\"" + tokens[i + 2].text + "\")";
+			} else if (const auto named = names.find(tokens[i].text); named != names.end()) {
+				std::tie(target, autoload) = named->second;
+			}
+			if (target.empty() || !files.count(target) || target == p_file) {
+				continue;
+			}
+			const auto member_at = [&](size_t p_at) { return p_at + 1 < tokens.size() && tokens[p_at].kind == TokenKind::Period && tokens[p_at + 1].kind == TokenKind::Identifier; };
+			if (autoload && !member_at(at) && in_type(tokens, i, typed, parenthesized)) {
 				accessed[target].push_back({ p_file, Access::Autoload, tokens[i].text });
 			}
-			const ClassDecl *decl = member ? r_classes.declaring(target, tokens[i + 2].text) : nullptr;
+			if (!member_at(at)) {
+				continue;
+			}
+			// Through its inner classes, as netfox's Vest.__.LocalSettings.flush().
+			std::string within = target;
+			std::string inside;
+			for (const ClassDecl *outer = autoload ? nullptr : r_classes.header(within); outer && member_at(at + 2) && outer->find_class(tokens[at + 1].text); outer = r_classes.header(within)) {
+				within += "::" + tokens[at + 1].text;
+				inside += tokens[at + 1].text + ".";
+				written += "." + tokens[at + 1].text;
+				at += 2;
+			}
+			const ClassDecl *decl = r_classes.declaring(within, tokens[at + 1].text);
 			if (!decl) {
 				continue;
 			}
-			const std::string &name = tokens[i + 2].text;
+			const std::string &name = tokens[at + 1].text;
 			const bool is_enum = find_named(decl->enums, name) != nullptr;
 			const bool declared = is_enum || find_named(decl->constants, name) || decl->find_class(name);
-			const std::string written = tokens[i].text + "." + name;
+			written += "." + name;
 			// A static call or an enum's member through an autoload is not a
 			// class-level access: GDScript takes an autoload of this language as a
 			// Node, on which a method it lacks only warns
 			// (modules/gdscript/gdscript_analyzer.cpp:3808-3810, 4650-4658;
 			// 6b1d992).
-			if (!autoload && r_classes.has_static(target, name)) {
-				accessed[target].push_back({ p_file, Access::StaticCall, name });
+			if (!autoload && r_classes.has_static(within, name)) {
+				accessed[target].push_back({ p_file, Access::StaticCall, inside + name });
 			} else if (declared && in_type(tokens, i, typed, parenthesized)) {
 				accessed[target].push_back({ p_file, Access::Type, written });
 			} else if (declared && in_constant(tokens, i)) {
 				accessed[target].push_back({ p_file, Access::Constant, written });
-			} else if (is_enum && !autoload && i + 4 < tokens.size() && tokens[i + 3].kind == TokenKind::Period && tokens[i + 4].kind == TokenKind::Identifier) {
-				accessed[target].push_back({ p_file, Access::EnumMember, written + "." + tokens[i + 4].text });
+			} else if (is_enum && !autoload && member_at(at + 2)) {
+				accessed[target].push_back({ p_file, Access::EnumMember, written + "." + tokens[at + 3].text });
 			}
 		}
 	}
