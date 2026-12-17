@@ -106,6 +106,22 @@ GAME_OUTPUT = [
     "greeter: _ready, message = set from GDScript",
 ]
 
+# Code of this language that takes as an Object the singleton GDExtensionManager,
+# the GDExtension of this library, or the singleton Time (exit_check.gd).
+EXIT_CHECK = """extends RefCounted
+
+
+pub func take(form: String) -> String:
+	if form == "manager":
+		var manager: Object = Engine.get_singleton("GDExtensionManager")
+		return str(manager is Node)
+	if form == "extension":
+		var extension: Object = GDExtensionManager.get_extension(GDExtensionManager.get_loaded_extensions()[0])
+		return str(extension is Resource)
+	var time: Object = Time
+	return str(time is Node)
+"""
+
 # Spec §7.6: what main.tscn's check reports as cycle_check.pet loads.
 CYCLE_CHECK_ERROR = "Loading res://cycle_check_foo.gd here could load res://cycle_check.pet again before its load ends: res://cycle_check_foo.gd \u2192 res://cycle_check.pet."
 
@@ -201,6 +217,12 @@ UPSTREAM_REPORTS = {
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:2002:18",
     "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:772:8",
     "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:779:52",
+    # The engine decodes a NodePath constant of an exported GDScript's binary
+    # tokens through int32_t (core/io/marshalls.cpp:631-633, from
+    # modules/gdscript/gdscript_tokenizer_buffer.cpp:193), which only a run
+    # from an exported pack reads.
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change core/io/marshalls.cpp:631:21",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change core/io/marshalls.cpp:633:8",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:156",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:23",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:176:28",
@@ -650,6 +672,17 @@ def scratch():
         yield project
 
 
+def write_line_breaks(project):
+    """The strings of spec §2.2 in a copy of the test project with LF line
+    breaks and, in their _crlf copies, with CRLF. A checkout may give them
+    either, as git's autocrlf gives CRLF."""
+    for name in ("strings_check.pet", "strings_reference.gd"):
+        source = project / "language" / name
+        text = source.read_bytes().replace(b"\r\n", b"\n")
+        source.write_bytes(text)
+        source.with_stem(source.stem + "_crlf").write_bytes(text.replace(b"\n", b"\r\n"))
+
+
 def prepare_project(work):
     """The groups of the test project run on a copy of it in `work`, so that a
     run changes nothing in the repository. On Windows and Linux the editor's
@@ -666,11 +699,7 @@ def prepare_project(work):
             sys.exit(f"{libraries} is missing. Build it with: scons api_version={ENGINE}" + (" precision=double custom_api_file=<the engine's extension_api.json>" if DOUBLE else ""))
     PROJECT = work / "project"
     copy_with_libraries(HERE / "project", PROJECT, libraries, shutil.ignore_patterns(".godot"))
-    # The strings of spec §2.2 also with CRLF line breaks, as a checkout with
-    # git's autocrlf has them; the repository keeps LF.
-    for name in ("strings_check.pet", "strings_reference.gd"):
-        source = PROJECT / "language" / name
-        source.with_stem(source.stem + "_crlf").write_bytes(source.read_bytes().replace(b"\n", b"\r\n"))
+    write_line_breaks(PROJECT)
     # Windows keeps the editor's data with its settings, and so does Linux here
     # (platform/windows/os_windows.cpp:2452-2474, platform/linuxbsd/os_linuxbsd.cpp:890-933,
     # editor/file_system/editor_paths.cpp:183-195; 6b1d992).
@@ -1832,7 +1861,8 @@ def run_cycles_group(godot):
     build/repro-cycle (12-15), where a game loading a.pet first crashed. Those
     that code of this language closes as its class loads, out of sight of the
     check, are stopped at run time with a program error, in either order of
-    loading and through a GDScript file between; the same shapes by class
+    loading, also where another GDScript's preload compiles the GDScript, and
+    through a GDScript file between; the same shapes by class
     names are compile errors. A class's name in a GDScript node path closes
     no cycle, and what a stopped load leaves unloaded asks for no build."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -1847,6 +1877,9 @@ def run_cycles_group(godot):
             # load() of a path, which the check does not follow.
             "a.pet": 'class_name A\nextends RefCounted\n\nstatic var foo := load("res://foo.gd")\n',
             "foo.gd": "class_name Foo\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: A) -> void:\n\tpass\n",
+            # foo.gd compiled for another GDScript's preload, which starts no
+            # load of it that the engine could find in progress.
+            "bar.gd": 'extends RefCounted\n\nconst F = preload("res://foo.gd")\n',
             "a2.pet": 'class_name A2\nextends RefCounted\n\nstatic var foo := load("res://foo2.gd")\n',
             "foo2.gd": "class_name Foo2\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc mid() -> int:\n\treturn Mid.N\n",
             "mid.gd": "class_name Mid\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A2) -> void:\n\tpass\n",
@@ -1909,7 +1942,7 @@ def run_cycles_group(godot):
             "b10.pet": 'class_name B10\nextends RefCounted\n\npub enum P { X, Y }\n\nconst E = preload("res://e10.pet")\n\n\nstatic func weight() -> float:\n\treturn E.W[P.X]\n',
         }
         after = {"s7a.pet": "s7b.pet", "base8.pet": "sub8.pet", "s11a.pet": "s11sub.pet"}
-        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s11a.pet", "s9a.pet", "base9.pet", "e10.pet", "b10.pet"):
+        for first in ("a.pet", "foo.gd", "bar.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s11a.pet", "s9a.pet", "base9.pet", "e10.pet", "b10.pet"):
             name = first.replace(".", "_")
             then = f'\tprint("cycles: {after[first]} loads after it: ", (load("res://{after[first]}") as Script).can_instantiate())\n' if first in after else ""
             files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n{then}\tget_tree().quit()\n'
@@ -1924,6 +1957,7 @@ def run_cycles_group(godot):
         cases = [
             ("a.pet", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
             ("foo.gd", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("bar.gd", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
             ("a2.pet", f"Loading res://foo2.gd here could load res://a2.pet again before its load ends: res://foo2.gd {arrow} res://mid.gd {arrow} res://a2.pet."),
             ("a3.pet", f"Loading res://foo3.gd here could load res://a3.pet again before its load ends: res://foo3.gd {arrow} res://a3.pet."),
             ("a4.pet", f"Loading res://thing.tres here could load res://a4.pet again before its load ends: res://thing.tres {arrow} res://foo4.gd {arrow} res://a4.pet."),
@@ -2170,7 +2204,7 @@ def check_migrate(godot):
                 and after["boss.pet.uid"] == before["boss.gd.uid"].decode()
                 and 'path="res://boss.pet"' in after["level.tscn"] and 'path="res://stats.pet"' in after["stats.tres"] and 'Game="*res://game.pet"' in after["project.godot"]
                 and 'preload("res://boss.pet")' in after["addons/kit/kit.gd"] and 'preload("res://game.pet")' in after["hud.pet"]
-                and after.get("tool.pet", "").startswith("@tool\n") and 'extends "res://tool.pet"' in after.get("tool_child.pet", "")
+                and after.get("tool.pet", "").splitlines()[:1] == ["@tool"] and 'extends "res://tool.pet"' in after.get("tool_child.pet", "")
                 and "pub func hit(amount: int)" in after["enemy.pet"] and "async func roar" in after["boss.pet"] and "get_parent().unwrap()" in after["game.pet"]
                 # A resource file gives the export a value, which it keeps its class for.
                 and "@export var curve: Curve" in after["stats.pet"].splitlines(),
@@ -2210,7 +2244,7 @@ def check_migrate(godot):
             and after["boss.gd.uid"] == before["boss.gd.uid"].decode()
             and 'path="res://boss.gd"' in after["level.tscn"] and 'Game="*res://game.gd"' in after["project.godot"]
             and 'preload("res://boss.gd")' in after["addons/kit/kit.gd"] and 'preload("res://game.gd")' in after["hud.gd"]
-            and after.get("tool.gd", "").startswith("@tool\n") and 'extends "res://tool.gd"' in after.get("tool_child.gd", "")
+            and after.get("tool.gd", "").splitlines()[:1] == ["@tool"] and 'extends "res://tool.gd"' in after.get("tool_child.gd", "")
             and "func hit(amount: int) -> void:" in after["enemy.gd"].splitlines() and "func roar() -> void:" in after["boss.gd"].splitlines()
             and "\tvar parent: Node = enemy.get_parent()" in after["game.gd"].splitlines(),
             out + err,
@@ -3234,6 +3268,7 @@ def run_export_groups(godot):
         # A script with errors is left out, not exported as source (spec §1.3).
         with scratch() as project:
             (project / "broken_export_check.pet").write_text('extends Node\n\nfunc f() -> int:\n\treturn "not an int"\n', encoding="utf-8")
+            (project / "exit_check.pet").write_text(EXIT_CHECK, encoding="utf-8")
             code, output = run(godot, "--path", str(project), "--export-pack", HOST_PLATFORM, str(pack))
         expected = ("broken_export_check.pet", "Cannot return a value of type String as int.")
         unexpected = [line for line in output.splitlines() if "ERROR" in line and not any(part in line for part in expected)]
@@ -3305,6 +3340,18 @@ def run_export_groups(godot):
             (runner / "petrichor.gdextension").write_text(f'{configuration}[libraries]\n\ndebug = "{library}"\n', encoding="utf-8")
             code, output = run(godot, "--path", str(runner), "--script", str(HERE / "export_check.gd"), "--", str(pack))
             expect_run(f"exported pack run with the {target} library", code, output, ["export check: greeter.petc header = PETC", f"export check: after a failed assert: {after_assert}", *GAME_OUTPUT], errors)
+            # An engine object that the engine frees only once it has closed
+            # this library, taken as an Object by code of this language, which
+            # gives it a binding of this library; the game still exits as
+            # quit() says (docs/engine-facts.md).
+            for form, value in (("manager", "false"), ("extension", "true"), ("time", "false")):
+                code, output = run(godot, "--path", str(runner), "--script", str(HERE / "exit_check.gd"), "--", str(pack), form)
+                expect(f"exported pack run with the {target} library: after taking {form} as an Object, the game exits as quit() says", code == 3 and f"exit check: {form} {value}" in output.splitlines(), f"exit code {code}\n{output}")
+            # The language tests take such objects too, as exported games run
+            # them on Android and the Web (tests/acceptance/run.py).
+            if target == "template_debug":
+                code, output = run(godot, "--path", str(runner), "--script", str(HERE / "exit_check.gd"), "--", str(pack), "res://language/language.tscn")
+                expect_run(f"exported pack run with the {target} library: the language tests", code, output, ["language: 0 failure(s)"], expected_errors(output, "language"))
 
 
 def libraries():

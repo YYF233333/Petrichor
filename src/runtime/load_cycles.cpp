@@ -2,10 +2,13 @@
 
 #include "runtime/text.h"
 
+#include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/resource_uid.hpp>
+#include <godot_cpp/classes/script.hpp>
+#include <godot_cpp/core/version.hpp>
 #include <godot_cpp/templates/hash_set.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
@@ -54,6 +57,24 @@ String local_path(const String &p_path) {
 	return p_path.is_relative_path() ? ("res://" + p_path).simplify_path() : ProjectSettings::get_singleton()->localize_path(p_path);
 }
 
+bool cached(const String &p_path) {
+	ResourceLoader *loader = ResourceLoader::get_singleton();
+	if (!loader->has_cached(p_path)) {
+		return false;
+	}
+#if GODOT_VERSION_MINOR < 6
+	// Before 4.6 a GDScript is cached from when it starts compiling, and
+	// becomes valid when the compile ends (docs/engine-facts.md). This build
+	// also loads in later engines.
+	static const bool compiling_cached = int64_t(Engine::get_singleton()->get_version_info()["hex"]) < 0x040600;
+	if (compiling_cached) {
+		const Ref<Script> script = loader->get_cached_ref(p_path);
+		return script.is_null() || !script->is_class("GDScript") || script->can_instantiate();
+	}
+#endif
+	return true;
+}
+
 // Whether loading the file reaches a script still loading, through the
 // files not loaded yet, with the chain from it to that script. A script of
 // this language leads on to what its loader loads before its code runs, such
@@ -63,7 +84,7 @@ bool reaches(const String &p_path, std::vector<String> &r_chain, HashSet<String>
 	if (std::find(loading.begin(), loading.end(), p_path) != loading.end()) {
 		return true;
 	}
-	if (!r_seen.has(p_path) && !ResourceLoader::get_singleton()->has_cached(p_path)) {
+	if (!r_seen.has(p_path) && !cached(p_path)) {
 		r_seen.insert(p_path);
 		const Variant loads = engine_loads().get(p_path, Variant());
 		const PackedStringArray next = loads.get_type() == Variant::PACKED_STRING_ARRAY ? PackedStringArray(loads) : PackedStringArray();
