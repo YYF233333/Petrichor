@@ -212,6 +212,17 @@
 compare run --pipeline=old --snapshot=<目录> --out=<文件> [--seed=N] [--kinds=diagnostic,summary,...]
 compare godot --snapshot=<目录> --out=<文件>
 compare diff <A> <B> --ledger=<台账> --out=<差异文件> [--previous=<差异文件>]
+compare inputs <目录>
+compare --help
 ```
 
-退出码：0 为没有未定性的差异；1 为有；2 为出错（读不了快照、台账或记录，台账里的模式只有字面错误时也在读入时报出）。`diff` 把摘要打印到标准输出。
+`diff` 把摘要打印到标准输出。
+
+`inputs` 用新管线的读者 `load_snapshot_input()` 读快照的 `inputs/` 和它要的 `project_api/` 文档（§5），读法与 B3 相同。读进时向标准输出打印 `files: N`；每个有文件的种类一行 `  <FileKind 的枚举名>: N`，次序同枚举，0 个的不列；有读不出文本的文件时打印 `unreadable: N`；再打印 `engine classes: N` 与 `scene models: N`（快照带的引擎读出的模型）。读不进时，读者的每条错误向标准输出打印一行 `error: <消息>`，不打印计数。
+
+`--help` 把用法打印到标准输出。
+
+退出码：
+- 0：命令做完了，`diff` 没有未定性的差异，`inputs` 读进了；`--help` 也是 0。
+- 1：`diff` 有未定性的差异，或 `inputs` 有读不进的输入。
+- 2：出错。包括读不了快照、台账或记录（台账里的模式只有字面错误时，也在读入时报出）；用法错；不认识的子命令；不带参数。都打印到标准错误：不带参数时只打印用法；其余打印一行 `compare: <原因>`，不认识的子命令再接用法。
