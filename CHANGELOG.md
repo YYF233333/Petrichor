@@ -13,6 +13,11 @@ Writing entries:
 
 ## Unreleased
 
+### Added
+
+- Migration: `pet migrate` takes a file given by its own path even where a GDScript file that stays uses its class by name in a way GDScript cannot use a class of this language: calling its static method, reading its enum value, or taking its enum, constant or inner class as a type or in a constant, or the file's autoload as a type. For each such place in the GDScript that stays, the report gives a `warning:` saying how it then fails: GDScript does not compile that script, or, for a static method that is `pub` after the migration, the script compiles but the call does not run, with an error in a debug build and nothing in a release build, or the autoload is taken as untyped. A directory given does not take such a file ([2187e895](https://github.com/YYF233333/Petrichor/commit/2187e895)).
+- Migration: For each file that stays in GDScript because GDScript that stays uses its class so, the report lists every such use with its file and line, where it named only the first, and then sums up those files: how many of the project's scripts outside `addons/` they are, and which plugin keeps them, with GUT and gdUnit4 named as test frameworks. A plugin whose files extend or use the project's classes outside `addons/` gets a `hint:` that it may be the project's own, which migrates with the project when its path is given ([2187e895](https://github.com/YYF233333/Petrichor/commit/2187e895)).
+
 ### Fixed
 
 - Editor: On Godot 4.8, Alt+Enter in a script of this language opens its quick fixes without also switching the editor's window to or from fullscreen, which the engine's own Alt+Enter did, as it still does elsewhere ([3cb3af65](https://github.com/YYF233333/Petrichor/commit/3cb3af65)).
