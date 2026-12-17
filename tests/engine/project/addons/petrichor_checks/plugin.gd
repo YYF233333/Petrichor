@@ -2097,7 +2097,7 @@ func _check_inheritance_recovery() -> void:
 	base.source_code = valid.replace("-> int:", "-> String:").replace("return 1", 'return "bad"')
 	_check(ResourceSaver.save(base, base_path) == OK, "saving a changed base recompiles its child")
 	_check(not _has_script_method(child, "read"), "incompatible override invalidates the child")
-	_check_errors(["editor_inherit_child.pet:3: The override widens its base return type."], "the child reports the incompatible override")
+	_check_errors(["editor_inherit_child.pet:3: The override's return type is neither its base return type nor narrower."], "the child reports the incompatible override")
 	base.source_code = valid
 	_check(ResourceSaver.save(base, base_path) == OK, "the repaired base saves")
 	_check(_has_script_method(child, "read") and node.get("speed") == 1 and node.get("own") == 9, "repairing only the base recovers the failed child and its placeholder")

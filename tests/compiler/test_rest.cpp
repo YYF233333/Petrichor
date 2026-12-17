@@ -37,8 +37,8 @@ TEST_CASE("an override keeps every argument count of its base, a rest parameter 
 	CHECK(errors("pub func one(a: int, ...more: Array[int]) -> int:\n\treturn a + more.size()\n").empty());
 	CHECK(errors("pub func one(...all: Array[int]) -> int:\n\treturn all.size()\n").empty());
 	CHECK(contains(errors("pub func say(level: int) -> void:\n\tpass\n"), "keep the rest parameter"));
-	CHECK(contains(errors("pub func say(level: int, ...parts: Array[int]) -> void:\n\tpass\n"), "narrows"));
-	CHECK(contains(errors("pub func one(...all: Array[float]) -> int:\n\treturn 0\n"), "narrows"));
+	CHECK(contains(errors("pub func say(level: int, ...parts: Array[int]) -> void:\n\tpass\n"), "neither its base parameter type nor wider"));
+	CHECK(contains(errors("pub func one(...all: Array[float]) -> int:\n\treturn 0\n"), "neither its base parameter type nor wider"));
 	CHECK(contains(errors("pub func one(a: int, b: int, ...more: Array) -> int:\n\treturn 0\n"), "argument count"));
 	// An engine virtual method, to which the engine passes one argument.
 	CHECK(compile("extends Node\nfunc _process(delta: float, scale: float = 1.0) -> void:\n\tpass\nfunc _physics_process(...rest: Array) -> void:\n\tpass\n").ok());

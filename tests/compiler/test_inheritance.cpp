@@ -87,7 +87,21 @@ TEST_CASE("inheritance rejects incompatible overrides and member collisions") {
 	CHECK(contains(errors("func tick():\n\tpass\n"), "already declared"));
 	CHECK(contains(errors("pub async func choose(value: Node3D, extra: int = 1) -> Node:\n\treturn value\n"), "static and async"));
 	p.add_script("res://numeric.pet", "class_name Numeric\nfunc n(value: int) -> float:\n\treturn 1.0\n", "Numeric");
-	CHECK(contains(messages(compile_in("extends Numeric\nfunc n(value: float) -> int:\n\treturn 1\n", p)), "narrows"));
+	CHECK(messages(compile_in("extends Numeric\nfunc n(value: float) -> int:\n\treturn 1\n", p)) == "2:6: The override's return type is neither its base return type nor narrower.\n2:8: The override's parameter type is neither its base parameter type nor wider.\n");
+}
+
+// Spec §4.2: an override's result may be narrower and its parameters wider,
+// also by Option layers, which a call through the base converts as §3.14
+// does; a type that is neither is not called widening or narrowing.
+TEST_CASE("an override narrows its result and widens its parameters by Option layers") {
+	FakeProject p;
+	p.add_script("res://layered.pet", "class_name Layered\nextends RefCounted\n\npub struct Hit:\n\tvar n := 1\n\n\nfunc count() -> int??:\n\treturn None\n\n\nfunc deep() -> int???:\n\treturn None\n\n\nfunc hit() -> Hit??:\n\treturn None\n\n\nfunc maker() -> (func() -> int)??:\n\treturn None\n\n\nfunc given(v: int?) -> void:\n\tpass\n\n\nfunc plain() -> int?:\n\treturn None\n\n\nfunc taken(v: int??) -> void:\n\tpass\n", "Layered");
+	const auto errors = [&](const std::string &p_body) { return messages(compile_in("extends Layered\n\n\n" + p_body, p)); };
+	CHECK(errors("func count() -> int?:\n\treturn None\n\n\nfunc deep() -> int?:\n\treturn None\n\n\nfunc hit() -> Layered.Hit?:\n\treturn None\n\n\nfunc maker() -> (func() -> int)?:\n\treturn None\n\n\nfunc given(v: int??) -> void:\n\tpass\n") == "");
+	CHECK(errors("func plain() -> int??:\n\treturn None\n") == "4:6: The override widens its base return type.\n");
+	CHECK(errors("func plain() -> String?:\n\treturn None\n") == "4:6: The override's return type is neither its base return type nor narrower.\n");
+	CHECK(errors("func taken(v: int?) -> void:\n\tpass\n") == "4:12: The override narrows its base parameter type.\n");
+	CHECK(errors("func given(v: String?) -> void:\n\tpass\n") == "4:12: The override's parameter type is neither its base parameter type nor wider.\n");
 }
 
 // Spec §4.2, §10.5: other files call it, and the engine finds it by name.
