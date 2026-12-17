@@ -11,7 +11,7 @@ Writing entries:
 - Leave out tests, CI and refactorings that users cannot see. Known limitations belong in announcements and the README.
 -->
 
-## [0.5.0] - YYYY-MM-DD
+## [0.5.0] - 2026-12-17
 
 ### Breaking changes
 
