@@ -65,6 +65,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -1822,9 +1823,64 @@ def run_pet_group(godot):
         errors = [line for line in output.splitlines() if "ERROR" in line]
         expect("pet: the service reports no errors", not errors, output)
     check_imported_before_addon(godot)
+    check_late_restart(godot)
     check_tool_resource_read(godot)
     check_service_reload(godot)
     check_migrate(godot)
+
+
+def check_late_restart(godot):
+    """An editor that loads this library late (register_types.cpp, loaded_late)
+    read the project without the classes of this language, so an autoload and
+    a plugin that use one failed to load, and the plugin was disabled in the
+    project's settings (editor/file_system/editor_file_system.cpp:333-357;
+    editor/editor_node.cpp:1312-1313, 1330-1340, 4637-4653; 6b1d992). Such an
+    editor asks to restart once its first scan has ended. The editor it
+    restarts into loads the library as it starts, as on a new clone the first
+    session listed it in .godot/extension_list.cfg, and has the autoload and
+    the plugin, with project.godot as it was."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "late"
+        records = Path(tmp).resolve() / "records"
+        records.mkdir()
+        files = {
+            "project.godot": 'config_version=5\n\n[autoload]\n\nG="*res://g.gd"\n\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/probe/plugin.cfg", "res://addons/uses_pet/plugin.cfg")\n',
+            "foo.pet": "class_name Foo\nextends RefCounted\n\n\npub func f() -> int:\n\treturn 1\n",
+            "g.gd": "@tool\nextends Node\n\n\nfunc g() -> int:\n\treturn Foo.new().f()\n",
+            "addons/uses_pet/plugin.cfg": '[plugin]\n\nname="uses_pet"\ndescription=""\nauthor=""\nversion="1"\nscript="plugin.gd"\n',
+            "addons/uses_pet/plugin.gd": "@tool\nextends EditorPlugin\n\n\nfunc _enter_tree() -> void:\n\tprint(Foo.new().f())\n",
+            "addons/probe/plugin.cfg": '[plugin]\n\nname="probe"\ndescription=""\nauthor=""\nversion="1"\nscript="plugin.gd"\n',
+        }
+        for name, text in files.items():
+            (project / name).parent.mkdir(parents=True, exist_ok=True)
+            (project / name).write_text(text, encoding="utf-8")
+        shutil.copy(HERE / "late_probe.gd", project / "addons" / "probe" / "plugin.gd")
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor")):
+            shutil.copy(PROJECT / name, addon / name)
+        settings = (project / "project.godot").read_bytes()
+        # The editor restarts with the arguments it forwards, which include
+        # these but not --headless (main/main.cpp:1143-1157; 6b1d992).
+        running = Running(godot, "--display-driver", "headless", "--audio-driver", "Dummy", "-e", "--path", str(project), env=dict(os.environ, LATE_PROBE_DIR=str(records)))
+        first, second = records / "session-1.txt", records / "session-2.txt"
+        deadline = time.monotonic() + TIMEOUT
+        while time.monotonic() < deadline and not second.exists() and not (running.ended and first.exists() and "dialog: none" in first.read_text(encoding="utf-8")):
+            time.sleep(0.25)
+        restarted = second.read_text(encoding="utf-8") if second.exists() else "(no record)\n"
+        # It quits once it has written. On Linux and macOS no process of the
+        # run holds it, so it is ended here if it has not.
+        if sys.platform != "win32" and (pid := re.search(r"^pid: (\d+)$", restarted, re.M)):
+            with contextlib.suppress(OSError):
+                while time.monotonic() < deadline:
+                    os.kill(int(pid[1]), 0)
+                    time.sleep(0.25)
+                os.kill(int(pid[1]), signal.SIGKILL)
+        code, output = running.finish()
+        late = first.read_text(encoding="utf-8") if first.exists() else "(no record)\n"
+        expect("late restart: an editor that loaded Petrichor late asks to restart once its first scan has ended", "dialog: Restart | Continue" in late.splitlines() and "G: none" in late.splitlines(), late + output)
+        expect("late restart: the editor it restarts into does not ask, and has the autoload and the plugin that use a class of this language", restarted.splitlines()[1:] == ["dialog: none", "G: Node at /root/G", "uses_pet enabled: true"], restarted + output)
+        expect("late restart: project.godot stays as it was", (project / "project.godot").read_bytes() == settings, (project / "project.godot").read_text(encoding="utf-8"))
 
 
 def check_imported_before_addon(godot):
