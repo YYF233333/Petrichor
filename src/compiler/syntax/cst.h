@@ -478,9 +478,16 @@ TokenIndex name_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, Node
 // first own syntax token. NO_TOKEN for an empty node.
 TokenIndex lead_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_node);
 // The operator between operand `p_operand` (from 1) and the one before it
-// in a BinaryChain, and its first token.
+// in a BinaryChain, and its first token. O(p_operand): finding the operand
+// hops over the ones before it.
 BinaryOp binary_operator(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_chain, uint32_t p_operand);
 TokenIndex binary_operator_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_chain, uint32_t p_operand);
+// The same, after the operand node `p_left` of the chain `p_chain`, in time
+// independent of the chain's length: what walking a long chain uses, with
+// the operands from children(). NodeIndex and the operand's number are both
+// uint32_t, so these take their own names rather than overload the above.
+BinaryOp binary_operator_after(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_chain, NodeIndex p_left);
+TokenIndex binary_operator_token_after(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_chain, NodeIndex p_left);
 UnaryOp unary_operator(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_unary);
 // The operator token of an AssignStmt: Equal or a compound one.
 TokenIndex assign_operator_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_assign);

@@ -31,7 +31,9 @@ public:
 	Marker open();
 	// Ends the node of `p_marker`, with its kind, its slot mask (for a Slots
 	// kind: which parts were parsed, Missing ones included) and attributes.
-	// Debug builds check the child count against the mask.
+	// That the children besides Error nodes are as many as the mask names is
+	// an invariant of cst.h, which check_syntax (tests/compiler/syntax/
+	// conventions.h) checks on every tree the tests parse.
 	Done close(Marker p_marker, NodeKind p_kind, uint8_t p_slots = 0, uint8_t p_attrs = 0);
 	// Starts a node that will be the parent of `p_done` and of what follows:
 	// how a chain wraps the operand or base already parsed.

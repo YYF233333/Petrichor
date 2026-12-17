@@ -211,19 +211,29 @@ TokenIndex lead_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, Node
 	return first_own(p_tree, p_tokens, p_node);
 }
 
-TokenIndex binary_operator_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_chain, uint32_t p_operand) {
-	if (p_operand == 0) {
+TokenIndex binary_operator_token_after(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_chain, NodeIndex p_left) {
+	const NodeIndex end = p_chain + p_tree.subtree_size(p_chain);
+	if (p_left <= p_chain || p_left >= end) {
 		return NO_TOKEN;
 	}
-	const NodeIndex before = operand(p_tree, p_chain, p_operand - 1);
-	if (before == NO_NODE) {
-		return NO_TOKEN;
+	// The chain's own tokens up to the next operand, passing over Error nodes.
+	TokenIndex token = p_tree.end_token(p_left);
+	for (NodeIndex next = p_left + p_tree.subtree_size(p_left);; next += p_tree.subtree_size(next)) {
+		const TokenIndex until = next < end ? p_tree.begin_token(next) : p_tree.end_token(p_chain);
+		for (; token < until; token++) {
+			if (!is_trivia(p_tokens.kind(token))) {
+				return token;
+			}
+		}
+		if (next >= end || p_tree.kind(next) != NodeKind::Error) {
+			return NO_TOKEN;
+		}
+		token = std::max(token, p_tree.end_token(next));
 	}
-	return first_own(p_tree, p_tokens, p_chain, p_tree.end_token(before));
 }
 
-BinaryOp binary_operator(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_chain, uint32_t p_operand) {
-	const TokenIndex token = binary_operator_token(p_tree, p_tokens, p_chain, p_operand);
+BinaryOp binary_operator_after(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_chain, NodeIndex p_left) {
+	const TokenIndex token = binary_operator_token_after(p_tree, p_tokens, p_chain, p_left);
 	switch (token == NO_TOKEN ? TokenKind::EndOfFile : p_tokens.kind(token)) {
 		case TokenKind::Or:
 			return BinaryOp::Or;
@@ -271,6 +281,17 @@ BinaryOp binary_operator(const SyntaxTree &p_tree, const TokenArray &p_tokens, N
 			// Only a tree the parser did not make has no operator here.
 			return BinaryOp::Add;
 	}
+}
+
+// A missing operand is NO_NODE, which the functions above take as no operand.
+TokenIndex binary_operator_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_chain, uint32_t p_operand) {
+	const NodeIndex left = p_operand == 0 ? NO_NODE : operand(p_tree, p_chain, p_operand - 1);
+	return binary_operator_token_after(p_tree, p_tokens, p_chain, left);
+}
+
+BinaryOp binary_operator(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_chain, uint32_t p_operand) {
+	const NodeIndex left = p_operand == 0 ? NO_NODE : operand(p_tree, p_chain, p_operand - 1);
+	return binary_operator_after(p_tree, p_tokens, p_chain, left);
 }
 
 UnaryOp unary_operator(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_unary) {

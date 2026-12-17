@@ -390,6 +390,79 @@ TEST_CASE("a list of 100,000 elements and nesting 100,000 deep are built, walked
 	CHECK(walked.sexpr_size == std::string("File(ExprStmt(a))").size() + std::string("Paren()").size() * COUNT);
 }
 
+TEST_CASE("each operator of a chain of 100,000 operands is read in time independent of the chain's length") {
+	constexpr uint32_t COUNT = 100000;
+	// a + a - a + a - ... a: the operator before operand k is `+` for odd k.
+	std::string text = "a";
+	std::vector<std::pair<TokenKind, uint32_t>> tokens = { { TokenKind::Identifier, 0 } };
+	for (uint32_t k = 1; k < COUNT; k++) {
+		tokens.push_back({ k % 2 ? TokenKind::Plus : TokenKind::Minus, uint32_t(text.size() + 1) });
+		tokens.push_back({ TokenKind::Identifier, uint32_t(text.size() + 3) });
+		text += k % 2 ? " + a" : " - a";
+	}
+	tokens.push_back({ TokenKind::Newline, uint32_t(text.size()) });
+	text += "\n";
+	tokens.push_back({ TokenKind::EndOfFile, uint32_t(text.size()) });
+	const auto file = by_hand(text, tokens);
+	uint32_t operators = 0;
+	uint32_t right = 0;
+	TokenIndex after_last = 0;
+	const bool ran = base::run_on_stack(base::TEST_STACK_BYTES, [&] {
+		TreeBuilder builder(file->tokens);
+		const TreeBuilder::Marker root = builder.open();
+		const TreeBuilder::Marker statement = builder.open();
+		const TreeBuilder::Marker chain = builder.precede(leaf(builder, NodeKind::Name, 1));
+		for (uint32_t k = 1; k < COUNT; k++) {
+			builder.consume_until(2 * k);
+			leaf(builder, NodeKind::Name, 2 * k + 1);
+		}
+		builder.close(chain, NodeKind::BinaryChain);
+		builder.close(statement, NodeKind::ExprStmt, bit(syntax::slot::Single::Value));
+		builder.consume_until(2 * COUNT + 1);
+		builder.close(root, NodeKind::File);
+		file->tree = builder.finish();
+		const syntax::SyntaxTree &tree = file->tree;
+		NodeIndex left = syntax::NO_NODE;
+		for (const NodeIndex operand : tree.children(2)) {
+			if (left != syntax::NO_NODE) {
+				operators++;
+				const syntax::BinaryOp expected = operators % 2 ? syntax::BinaryOp::Add : syntax::BinaryOp::Subtract;
+				if (syntax::binary_operator_after(tree, file->tokens, 2, left) == expected && syntax::binary_operator_token_after(tree, file->tokens, 2, left) == 2 * operators - 1) {
+					right++;
+				}
+			}
+			left = operand;
+		}
+		after_last = syntax::binary_operator_token_after(tree, file->tokens, 2, left);
+	});
+	REQUIRE(ran);
+	CHECK(operators == COUNT - 1);
+	CHECK(right == COUNT - 1);
+	CHECK(after_last == syntax::NO_TOKEN);
+	CHECK(syntax::binary_operator(file->tree, file->tokens, 2, 1) == syntax::BinaryOp::Add);
+	CHECK(syntax::binary_operator(file->tree, file->tokens, 2, 2) == syntax::BinaryOp::Subtract);
+	CHECK(syntax::binary_operator_token(file->tree, file->tokens, 2, COUNT - 1) == 2 * (COUNT - 1) - 1);
+
+	// An Error node between an operand and its operator is passed over.
+	const auto broken = by_hand("a ) + b\n", { { TokenKind::Identifier, 0 }, { TokenKind::ParenClose, 2 }, { TokenKind::Plus, 4 }, { TokenKind::Identifier, 6 }, { TokenKind::Newline, 7 }, { TokenKind::EndOfFile, 8 } });
+	TreeBuilder builder(broken->tokens);
+	const TreeBuilder::Marker root = builder.open();
+	const TreeBuilder::Marker statement = builder.open();
+	const TreeBuilder::Marker chain = builder.precede(leaf(builder, NodeKind::Name, 1));
+	leaf(builder, NodeKind::Error, 2);
+	builder.consume_until(3);
+	leaf(builder, NodeKind::Name, 4);
+	builder.close(chain, NodeKind::BinaryChain);
+	builder.close(statement, NodeKind::ExprStmt, bit(syntax::slot::Single::Value));
+	builder.consume_until(6);
+	builder.close(root, NodeKind::File);
+	broken->tree = builder.finish();
+	CHECK(layout(broken->tree) == "File[0,6)6 ExprStmt[0,4)5 BinaryChain[0,4)4 Name[0,1)1 Error[1,2)1 Name[3,4)1");
+	CHECK(syntax::binary_operator_token_after(broken->tree, broken->tokens, 2, 3) == 2);
+	CHECK(syntax::binary_operator(broken->tree, broken->tokens, 2, 1) == syntax::BinaryOp::Add);
+	CHECK(syntax::binary_operator_token_after(broken->tree, broken->tokens, 2, 5) == syntax::NO_TOKEN);
+}
+
 // Port of test_conventions.cpp:16-32, with the benchmark's scripts and
 // mutants of a fixed seed when --fuzz gives none: the B1 criterion that the
 // tree gives the text back byte for byte.
