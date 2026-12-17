@@ -106,6 +106,22 @@ GAME_OUTPUT = [
     "greeter: _ready, message = set from GDScript",
 ]
 
+# Code of this language that takes as an Object the singleton GDExtensionManager,
+# the GDExtension of this library, or the singleton Time (exit_check.gd).
+EXIT_CHECK = """extends RefCounted
+
+
+pub func take(form: String) -> String:
+	if form == "manager":
+		var manager: Object = Engine.get_singleton("GDExtensionManager")
+		return str(manager is Node)
+	if form == "extension":
+		var extension: Object = GDExtensionManager.get_extension(GDExtensionManager.get_loaded_extensions()[0])
+		return str(extension is Resource)
+	var time: Object = Time
+	return str(time is Node)
+"""
+
 # Spec §7.6: what main.tscn's check reports as cycle_check.pet loads.
 CYCLE_CHECK_ERROR = "Loading res://cycle_check_foo.gd here could load res://cycle_check.pet again before its load ends: res://cycle_check_foo.gd \u2192 res://cycle_check.pet."
 
@@ -3246,6 +3262,7 @@ def run_export_groups(godot):
         # A script with errors is left out, not exported as source (spec §1.3).
         with scratch() as project:
             (project / "broken_export_check.pet").write_text('extends Node\n\nfunc f() -> int:\n\treturn "not an int"\n', encoding="utf-8")
+            (project / "exit_check.pet").write_text(EXIT_CHECK, encoding="utf-8")
             code, output = run(godot, "--path", str(project), "--export-pack", HOST_PLATFORM, str(pack))
         expected = ("broken_export_check.pet", "Cannot return a value of type String as int.")
         unexpected = [line for line in output.splitlines() if "ERROR" in line and not any(part in line for part in expected)]
@@ -3317,6 +3334,18 @@ def run_export_groups(godot):
             (runner / "petrichor.gdextension").write_text(f'{configuration}[libraries]\n\ndebug = "{library}"\n', encoding="utf-8")
             code, output = run(godot, "--path", str(runner), "--script", str(HERE / "export_check.gd"), "--", str(pack))
             expect_run(f"exported pack run with the {target} library", code, output, ["export check: greeter.petc header = PETC", f"export check: after a failed assert: {after_assert}", *GAME_OUTPUT], errors)
+            # An engine object that the engine frees only once it has closed
+            # this library, taken as an Object by code of this language, which
+            # gives it a binding of this library; the game still exits as
+            # quit() says (docs/engine-facts.md).
+            for form, value in (("manager", "false"), ("extension", "true"), ("time", "false")):
+                code, output = run(godot, "--path", str(runner), "--script", str(HERE / "exit_check.gd"), "--", str(pack), form)
+                expect(f"exported pack run with the {target} library: after taking {form} as an Object, the game exits as quit() says", code == 3 and f"exit check: {form} {value}" in output.splitlines(), f"exit code {code}\n{output}")
+            # The language tests take such objects too, as exported games run
+            # them on Android and the Web (tests/acceptance/run.py).
+            if target == "template_debug":
+                code, output = run(godot, "--path", str(runner), "--script", str(HERE / "exit_check.gd"), "--", str(pack), "res://language/language.tscn")
+                expect_run(f"exported pack run with the {target} library: the language tests", code, output, ["language: 0 failure(s)"], expected_errors(output, "language"))
 
 
 def libraries():
