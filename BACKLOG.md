@@ -46,7 +46,7 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
 
 By release, as architecture §5 (step 12) themes them; each takes what the one before leaves.
 
-- 0.7, the semantics that would change what legal code means: the open questions that spec §14.3 sets before 0.9; checks that refuse legal code, such as narrowing after branches meet (Language); the defects of Runtime.
+- 0.7, the semantics that would change what legal code means: the open questions that spec §14.3 sets before 0.9; checks that refuse legal code (Language), and whether narrowing holds where branches meet (spec §5.4); the defects of Runtime.
 - 0.8, the tools the spec names: its warnings and hints, with the IR's liveness (Editor, Performance); the debugger's gaps and the call stack across `await` and deferred calls; function times in the profiler; diagnostics that serve programs. Also the editor's gaps, such as the panel of errors and the inspector of exported structs. The project then stays at 0.8 for outside projects.
 - 0.8.x, while it stays: user-defined generics (spec §14.3); when and how native code is generated and delivered; the agent evaluation; what promotion needs; performance; and the migration tool by outside reports.
 - Outside trials widen by release, and each contact brings measurements of the other side's project:
