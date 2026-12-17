@@ -290,17 +290,19 @@ jobs:
           sudo rm -f "$crashes"
 
       # Continuous mode at work: the compiler tests, killed a few seconds in,
-      # leave a profile that counts what they ran, out of the measurement.
+      # leave a profile of their own that counts what they ran, out of the
+      # measurement. By then their stack probes have written theirs too.
       - name: Check that a killed process keeps its counts
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           LLVM_PROFILE_FILE: ${{ runner.temp }}/check/%c%p-%m.profraw
         run: |
           tests/compiler/bin/compiler_tests > /dev/null &
+          killed=$!
           sleep 5
-          kill -KILL $!
-          wait $! || true
-          llvm-profdata show "$RUNNER_TEMP"/check/*.profraw | tee "$RUNNER_TEMP/check.txt"
+          kill -KILL "$killed"
+          wait "$killed" || true
+          llvm-profdata show "$RUNNER_TEMP"/check/"$killed"-*.profraw | tee "$RUNNER_TEMP/check.txt"
           ! grep -qx 'Maximum function count: 0' "$RUNNER_TEMP/check.txt"
 
       - name: Compiler tests
@@ -410,6 +412,7 @@ jobs:
           for log in "$RUNNER_TEMP"/profiles/*/launches.txt "$RUNNER_TEMP/profiles/crashes.txt"; do
             [ ! -f "$log" ] || cp "$log" "$out/$(basename "$(dirname "$log")")-$(basename "$log")"
           done
+          cp "$RUNNER_TEMP/profiles.txt" "$out/"
           ls -l "$out"
           python tools/coverage_report.py "$out/coverage.json" --root src --profiles "$RUNNER_TEMP/profiles" --out "$out/unreached.md"
 
