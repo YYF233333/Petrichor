@@ -127,7 +127,12 @@ jobs:
 
   # Each set of groups on a runner of its own, which keeps the run within
   # about two hours. The differential programs come from new seeds each
-  # night, which name each failure; 1,500 programs took 9 to 15 minutes here.
+  # night, which name each failure. Their builds run one at a time: with three
+  # at once, the default, every job ended about 2 minutes in on the runner's
+  # shutdown signal (Nightly 49956614944), most likely out of memory, which
+  # is not checked. Three at once took 546 to 1,610 s for 2,500 programs
+  # (12-11 to 12-15), and one at a time takes up to three times as long. So
+  # each job has 1,250, which leaves the 90 minutes a margin.
   test:
     name: sanitized ${{ matrix.name }}
     needs: [engine, library]
@@ -154,13 +159,21 @@ jobs:
           - name: fps ring deck
             groups: fps ring deck
           - name: differential 1
-            groups: differential --seed=$(date -u +%Y%m%d)1 --count=2500 --minimize=5 --jobs=1
+            groups: differential --seed=$(date -u +%Y%m%d)1 --count=1250 --minimize=5 --jobs=1
           - name: differential 2
-            groups: differential --seed=$(date -u +%Y%m%d)2 --count=2500 --minimize=5 --jobs=1
+            groups: differential --seed=$(date -u +%Y%m%d)2 --count=1250 --minimize=5 --jobs=1
           - name: differential 3
-            groups: differential --seed=$(date -u +%Y%m%d)3 --count=2500 --minimize=5 --jobs=1
+            groups: differential --seed=$(date -u +%Y%m%d)3 --count=1250 --minimize=5 --jobs=1
           - name: differential 4
-            groups: differential --seed=$(date -u +%Y%m%d)4 --count=2500 --minimize=5 --jobs=1
+            groups: differential --seed=$(date -u +%Y%m%d)4 --count=1250 --minimize=5 --jobs=1
+          - name: differential 5
+            groups: differential --seed=$(date -u +%Y%m%d)5 --count=1250 --minimize=5 --jobs=1
+          - name: differential 6
+            groups: differential --seed=$(date -u +%Y%m%d)6 --count=1250 --minimize=5 --jobs=1
+          - name: differential 7
+            groups: differential --seed=$(date -u +%Y%m%d)7 --count=1250 --minimize=5 --jobs=1
+          - name: differential 8
+            groups: differential --seed=$(date -u +%Y%m%d)8 --count=1250 --minimize=5 --jobs=1
     env:
       PETRICHOR_PREBUILT: "1"
       PETRICHOR_TEST_TIMEOUT: "900"
