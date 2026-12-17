@@ -74,6 +74,19 @@ TEST_CASE("a migration takes the files that use a class at class level through i
 	CHECK(taken.files == std::set<std::string>{ "res://cli.gd", "res://layer.gd", "res://resources.gd", "res://vest.gd" });
 }
 
+// GDScript has no Result or Task, so a file may take their names, which a
+// class of this language may not (spec §4.1); the migration's error names the
+// file and says what to do.
+TEST_CASE("a migration of a class named as a standard type says to rename it") {
+	FakeProject project;
+	project.add_script("res://result.gd", "class_name Result\nextends RefCounted\n\nvar ok := true\n", "Result");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://result.gd" }, 10);
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(migration.errors[0].file == "res://result.pet");
+	CHECK(migration.errors[0].line == 1);
+	CHECK(migration.errors[0].message == "\"Result\" is the name of a standard type of this language; rename the class.");
+}
+
 // Spec §12.6 runs a file with @tool in the editor, as GDScript does.
 TEST_CASE("a migration takes a file with @tool and its inheritance tree") {
 	const FakeProject project = gdscript_project();
