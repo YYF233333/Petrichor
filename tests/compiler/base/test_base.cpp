@@ -489,15 +489,17 @@ TEST_CASE("work given a stack size runs on a new thread with that stack") {
 	CHECK(worker != caller);
 	INFO(size, " bytes of stack for ", base::TEST_STACK_BYTES, " asked");
 	CHECK(size >= base::TEST_STACK_BYTES);
-	CHECK(size <= 2 * base::TEST_STACK_BYTES);
 
 	// About 400 KiB of a 512 KiB stack.
 	Spanned spanned;
 	uint8_t changed = 1;
 	REQUIRE(base::run_on_stack(base::TEST_STACK_BYTES, [&] { changed = descend(100, spanned); }));
 	CHECK(changed == 0);
+	// The budget only in plain builds: under the sanitizers, Linux gave the
+	// thread 16 MiB for 4 MiB asked (CI run 50135972750), and AddressSanitizer
+	// may keep frames apart from the stack.
 #ifndef ASAN_ENABLED
-	// AddressSanitizer may keep frames apart from the stack.
+	CHECK(size <= 2 * base::TEST_STACK_BYTES);
 	CHECK(spanned.high - spanned.low >= 400 * 1024);
 #endif
 }
