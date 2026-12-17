@@ -451,17 +451,24 @@ size_t stack_size_here() {
 #endif
 }
 
-// Recurses `p_depth` times with 4 KiB of stack per call, and gives how far the
-// deepest frame is from the first.
-size_t descend(int p_depth, uintptr_t p_top) {
+// The bytes from the lowest to the highest of the frames' arrays, which are all
+// live at once. Not the distance from the first array to the deepest: gcc may
+// lay out the arrays of a call inlined into its caller in either order.
+struct Spanned {
+	uintptr_t low = UINTPTR_MAX;
+	uintptr_t high = 0;
+};
+
+// Recurses `p_depth` times with 4 KiB of stack per call.
+uint8_t descend(int p_depth, Spanned &r_spanned) {
 	volatile unsigned char frame[4096];
 	frame[0] = uint8_t(p_depth);
 	frame[sizeof(frame) - 1] = uint8_t(p_depth);
-	const uintptr_t here = reinterpret_cast<uintptr_t>(&frame[0]);
-	const uintptr_t top = p_top ? p_top : here;
-	const size_t reached = p_depth == 0 ? (top > here ? top - here : here - top) : descend(p_depth - 1, top);
+	r_spanned.low = std::min(r_spanned.low, reinterpret_cast<uintptr_t>(&frame[0]));
+	r_spanned.high = std::max(r_spanned.high, reinterpret_cast<uintptr_t>(&frame[sizeof(frame) - 1]) + 1);
+	const uint8_t below = p_depth == 0 ? 0 : descend(p_depth - 1, r_spanned);
 	// Read after the call, so that it is no tail call.
-	return reached + (frame[sizeof(frame) - 1] != uint8_t(p_depth));
+	return uint8_t(below + frame[sizeof(frame) - 1] - uint8_t(p_depth));
 }
 
 } // namespace
@@ -485,11 +492,13 @@ TEST_CASE("work given a stack size runs on a new thread with that stack") {
 	CHECK(size <= 2 * base::TEST_STACK_BYTES);
 
 	// About 400 KiB of a 512 KiB stack.
-	size_t reached = 0;
-	REQUIRE(base::run_on_stack(base::TEST_STACK_BYTES, [&] { reached = descend(100, 0); }));
+	Spanned spanned;
+	uint8_t changed = 1;
+	REQUIRE(base::run_on_stack(base::TEST_STACK_BYTES, [&] { changed = descend(100, spanned); }));
+	CHECK(changed == 0);
 #ifndef ASAN_ENABLED
 	// AddressSanitizer may keep frames apart from the stack.
-	CHECK(reached >= 400 * 1024);
+	CHECK(spanned.high - spanned.low >= 400 * 1024);
 #endif
 }
 
