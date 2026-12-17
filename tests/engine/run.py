@@ -2182,7 +2182,7 @@ def check_migrate(godot):
                 and after["boss.pet.uid"] == before["boss.gd.uid"].decode()
                 and 'path="res://boss.pet"' in after["level.tscn"] and 'path="res://stats.pet"' in after["stats.tres"] and 'Game="*res://game.pet"' in after["project.godot"]
                 and 'preload("res://boss.pet")' in after["addons/kit/kit.gd"] and 'preload("res://game.pet")' in after["hud.pet"]
-                and after.get("tool.pet", "").startswith("@tool\n") and 'extends "res://tool.pet"' in after.get("tool_child.pet", "")
+                and after.get("tool.pet", "").splitlines()[:1] == ["@tool"] and 'extends "res://tool.pet"' in after.get("tool_child.pet", "")
                 and "pub func hit(amount: int)" in after["enemy.pet"] and "async func roar" in after["boss.pet"] and "get_parent().unwrap()" in after["game.pet"]
                 # A resource file gives the export a value, which it keeps its class for.
                 and "@export var curve: Curve" in after["stats.pet"].splitlines(),
@@ -2222,7 +2222,7 @@ def check_migrate(godot):
             and after["boss.gd.uid"] == before["boss.gd.uid"].decode()
             and 'path="res://boss.gd"' in after["level.tscn"] and 'Game="*res://game.gd"' in after["project.godot"]
             and 'preload("res://boss.gd")' in after["addons/kit/kit.gd"] and 'preload("res://game.gd")' in after["hud.gd"]
-            and after.get("tool.gd", "").startswith("@tool\n") and 'extends "res://tool.gd"' in after.get("tool_child.gd", "")
+            and after.get("tool.gd", "").splitlines()[:1] == ["@tool"] and 'extends "res://tool.gd"' in after.get("tool_child.gd", "")
             and "func hit(amount: int) -> void:" in after["enemy.gd"].splitlines() and "func roar() -> void:" in after["boss.gd"].splitlines()
             and "\tvar parent: Node = enemy.get_parent()" in after["game.gd"].splitlines(),
             out + err,
