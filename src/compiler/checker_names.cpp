@@ -223,7 +223,7 @@ std::string Checker::taken_type_name(const std::string &p_name, bool p_class_nam
 		return taken;
 	}
 	if (p_class_name && (p_name == "Result" || p_name == "Task" || p_name == "Settled" || p_name == "CancelReason" || p_name == "ConversionError")) {
-		return "is the name of a standard type.";
+		return "is the name of a standard type of this language; rename the class.";
 	}
 	const std::string path = p_class && options.project ? options.project->global_class_path(p_name) : std::string();
 	if (!path.empty() && path != script_file(options.path)) {
