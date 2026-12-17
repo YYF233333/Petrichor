@@ -248,12 +248,12 @@ TEST_CASE("Decoding reports a missing field, a field of another kind and each fi
 
 	// Below a file's name, and of a value that is no object.
 	JsonErrors root_errors;
-	JsonFields root(parsed("{}"), "check.json", root_errors);
+	const JsonValue empty = parsed("{}");
+	JsonFields root(empty, "check.json", root_errors);
 	int64_t scripts = 0;
 	CHECK_FALSE(root.required("scripts", scripts));
 	root.finish();
-	CHECK(root_errors.messages.size() == 1);
-	CHECK(starts_with(root_errors.messages.front(), "check.json: scripts: "));
+	CHECK((root_errors.messages.size() == 1 && starts_with(root_errors.messages.front(), "check.json: scripts: ")));
 	JsonErrors number_errors;
 	const JsonValue number = parsed("3");
 	JsonFields not_object(number, "check.json", number_errors);
