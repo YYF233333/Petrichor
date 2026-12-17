@@ -1832,7 +1832,8 @@ def run_cycles_group(godot):
     build/repro-cycle (12-15), where a game loading a.pet first crashed. Those
     that code of this language closes as its class loads, out of sight of the
     check, are stopped at run time with a program error, in either order of
-    loading and through a GDScript file between; the same shapes by class
+    loading, also where another GDScript's preload compiles the GDScript, and
+    through a GDScript file between; the same shapes by class
     names are compile errors. A class's name in a GDScript node path closes
     no cycle, and what a stopped load leaves unloaded asks for no build."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -1847,6 +1848,9 @@ def run_cycles_group(godot):
             # load() of a path, which the check does not follow.
             "a.pet": 'class_name A\nextends RefCounted\n\nstatic var foo := load("res://foo.gd")\n',
             "foo.gd": "class_name Foo\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: A) -> void:\n\tpass\n",
+            # foo.gd compiled for another GDScript's preload, which starts no
+            # load of it that the engine could find in progress.
+            "bar.gd": 'extends RefCounted\n\nconst F = preload("res://foo.gd")\n',
             "a2.pet": 'class_name A2\nextends RefCounted\n\nstatic var foo := load("res://foo2.gd")\n',
             "foo2.gd": "class_name Foo2\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc mid() -> int:\n\treturn Mid.N\n",
             "mid.gd": "class_name Mid\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A2) -> void:\n\tpass\n",
@@ -1909,7 +1913,7 @@ def run_cycles_group(godot):
             "b10.pet": 'class_name B10\nextends RefCounted\n\npub enum P { X, Y }\n\nconst E = preload("res://e10.pet")\n\n\nstatic func weight() -> float:\n\treturn E.W[P.X]\n',
         }
         after = {"s7a.pet": "s7b.pet", "base8.pet": "sub8.pet", "s11a.pet": "s11sub.pet"}
-        for first in ("a.pet", "foo.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s11a.pet", "s9a.pet", "base9.pet", "e10.pet", "b10.pet"):
+        for first in ("a.pet", "foo.gd", "bar.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s11a.pet", "s9a.pet", "base9.pet", "e10.pet", "b10.pet"):
             name = first.replace(".", "_")
             then = f'\tprint("cycles: {after[first]} loads after it: ", (load("res://{after[first]}") as Script).can_instantiate())\n' if first in after else ""
             files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n{then}\tget_tree().quit()\n'
@@ -1924,6 +1928,7 @@ def run_cycles_group(godot):
         cases = [
             ("a.pet", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
             ("foo.gd", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("bar.gd", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
             ("a2.pet", f"Loading res://foo2.gd here could load res://a2.pet again before its load ends: res://foo2.gd {arrow} res://mid.gd {arrow} res://a2.pet."),
             ("a3.pet", f"Loading res://foo3.gd here could load res://a3.pet again before its load ends: res://foo3.gd {arrow} res://a3.pet."),
             ("a4.pet", f"Loading res://thing.tres here could load res://a4.pet again before its load ends: res://thing.tres {arrow} res://foo4.gd {arrow} res://a4.pet."),
