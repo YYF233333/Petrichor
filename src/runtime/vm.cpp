@@ -1342,7 +1342,12 @@ class Execution {
 
 	// A function value whose object was freed or, when `p_freed` is false,
 	// that cannot be called; in the editor its object may have become a
-	// placeholder since it was made, as a save makes one (spec §12.6).
+	// placeholder since it was made, as a save makes one (spec §12.6). The
+	// engine reports a custom Callable that is not valid as it does a null
+	// object (core/variant/callable.cpp:44-52; 6b1d992), also one that names
+	// no object, as Callable.create() of a method its value lacks or a bind()
+	// of a box of another type, so freed is told only of one that names an
+	// object that is gone.
 	PETRICHOR_NOINLINE bool fail_value_gone(const Callable &p_function, bool p_freed, const bytecode::Function &p_fn, int p_line) {
 		String why;
 		bool exported = false;
@@ -1352,7 +1357,9 @@ class Execution {
 		if (const String made = made_before_save(p_function); !made.is_empty()) {
 			return fail(p_fn, p_line, vformat("The function value cannot be called: %s changed more than function bodies since it was made.", made));
 		}
-		return p_freed ? fail_freed(p_fn, p_line, "The function value's object was freed.", p_function.get_object_id()) : fail_cstr(p_fn, p_line, "The function value cannot be called.");
+		const uint64_t object = uint64_t(p_function.get_object_id());
+		const bool freed = p_freed && object != 0 && !gdextension_interface::object_get_instance_from_id(object);
+		return freed ? fail_freed(p_fn, p_line, "The function value's object was freed.", object) : fail_cstr(p_fn, p_line, "The function value cannot be called.");
 	}
 
 	// A function value that `p_method`() could not call with `p_count`
