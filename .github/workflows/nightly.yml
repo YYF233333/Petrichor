@@ -236,7 +236,7 @@ jobs:
           clang --version
           ls /usr/bin | grep -E '^llvm-(profdata|cov|cxxfilt)' || true
           llvm=$(dirname "$(clang -print-prog-name=llvm-profdata)")
-          for tool in llvm-profdata llvm-cov llvm-cxxfilt; do
+          for tool in llvm-profdata llvm-cov llvm-cxxfilt llvm-readelf; do
             "$llvm/$tool" --version
           done
           echo "$llvm" >> "$GITHUB_PATH"
@@ -268,6 +268,24 @@ jobs:
           scons compiler_tests use_llvm=yes coverage=yes
           # SCons touches cache hits. Keep only what these builds used.
           find .scons_cache -mindepth 2 -type f ! -newer "$RUNNER_TEMP/scons-start" -delete
+
+      # For each process that ends on a signal that dumps core, as a crash
+      # does, the kernel runs the helper of a piped core pattern, which
+      # writes the process id, the signal and the executable's name, and
+      # reads none of the core. A process that a test kills dumps none. A
+      # shell that aborts itself shows that the kernel runs the helper.
+      - name: Log the processes that end on a signal
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/profiles"
+          crashes=$RUNNER_TEMP/profiles/crashes.txt
+          printf '#!/bin/sh\necho "$1 $2 $3" >> %s\n' "$crashes" > "$RUNNER_TEMP/crashed"
+          chmod +x "$RUNNER_TEMP/crashed"
+          sudo sysctl -w "kernel.core_pattern=|$RUNNER_TEMP/crashed %p %s %e"
+          sh -c 'kill -ABRT $$' || true
+          for _ in 1 2 3 4 5; do [ -s "$crashes" ] && break; sleep 1; done
+          cat "$crashes" || echo "The kernel ran no helper: the report lists no process that ended on a signal."
+          sudo rm -f "$crashes"
 
       - name: Compiler tests
         id: compiler
@@ -336,7 +354,11 @@ jobs:
       # A profile that a process left unfinished is named and left out. The
       # editor library comes first: of a function that several binaries hold,
       # llvm-cov takes the first one's regions, and the runs of every copy
-      # that is the same.
+      # that is the same. A function whose hash no profile record has
+      # ("mismatched data") is left out; -dump names each, in the export of
+      # each binary alone, whose standard output it also fills with lines
+      # that are not JSON. Each module (%m) of the profiles is named by the
+      # build id that its raw profiles record.
       - name: Report
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
@@ -354,8 +376,20 @@ jobs:
           find "$RUNNER_TEMP/profiles" -name '*.profraw' > "$RUNNER_TEMP/profiles.txt"
           llvm-profdata merge -sparse --failure-mode=all --input-files="$RUNNER_TEMP/profiles.txt" -o "$out/merged.profdata" 2>&1 | tee "$out/merge.txt"
           bin=tests/engine/project/bin
-          llvm-cov export -format=text -skip-expansions -instr-profile="$out/merged.profdata" "$bin/libpetrichor.linux.editor.x86_64.so" -object "$bin/libpetrichor.linux.template_debug.x86_64.so" -object "$bin/libpetrichor.linux.template_release.x86_64.so" -object "$bin/pet.linux.x86_64" -object tests/compiler/bin/compiler_tests -sources "$PWD/src" > "$out/coverage.json" 2> "$out/export.txt" || { cat "$out/export.txt"; exit 1; }
-          cat "$out/export.txt"
+          binaries=("$bin/libpetrichor.linux.editor.x86_64.so" "$bin/libpetrichor.linux.template_debug.x86_64.so" "$bin/libpetrichor.linux.template_release.x86_64.so" "$bin/pet.linux.x86_64" tests/compiler/bin/compiler_tests)
+          objects=("${binaries[@]:1}")
+          llvm-cov export -format=text -skip-expansions -instr-profile="$out/merged.profdata" "${binaries[0]}" "${objects[@]/#/-object=}" -sources "$PWD/src" > "$out/coverage.json" 2> "$out/export.txt" || { cat "$out/export.txt"; exit 1; }
+          head -n 20 "$out/export.txt"
+          for binary in "${binaries[@]}"; do
+            llvm-cov export -summary-only -dump -instr-profile="$out/merged.profdata" "$binary" > /dev/null 2> "$out/mismatched-$(basename "$binary").txt"
+            echo "$binary: $(grep -c '^hash-mismatch' "$out/mismatched-$(basename "$binary").txt") mismatched, $(llvm-readelf --notes "$binary" | grep -o 'Build ID: [0-9a-f]*')"
+          done | tee "$out/modules.txt"
+          awk -F/ '{ module = $NF; sub(/^[0-9]+-/, "", module); if (!seen[module]++) print }' "$RUNNER_TEMP/profiles.txt" | while read -r profile; do
+            echo "$(basename "$profile"): $(llvm-profdata show --binary-ids "$profile" | tr '\n' ' ')"
+          done | tee -a "$out/modules.txt"
+          for log in "$RUNNER_TEMP"/profiles/*/launches.txt "$RUNNER_TEMP/profiles/crashes.txt"; do
+            [ ! -f "$log" ] || cp "$log" "$out/$(basename "$(dirname "$log")")-$(basename "$log")"
+          done
           ls -l "$out"
           python tools/coverage_report.py "$out/coverage.json" --root src --profiles "$RUNNER_TEMP/profiles" --out "$out/unreached.md"
 

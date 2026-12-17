@@ -27,7 +27,10 @@ LLVM_PROFILE_FILE=<run>/%p-%m.profraw names them, and where Godot ran, the
 job's godot/launch wrote launches.txt, a line for each launch with its
 process id and arguments. The report counts each run's profiles by module
 and lists the launches that left none: a process that crashed or was killed
-writes none, and the code it ran counts as never run.
+writes none at exit, and the code it ran counts as never run. Beside the
+runs, crashes.txt, where the kernel's core pattern of the job writes a line
+for each process that ended on a signal that dumps core, with its process
+id, the signal and the executable's name, gives the runs that ended so.
 """
 
 import argparse
@@ -163,25 +166,39 @@ def unreached(functions, branches):
     return entries
 
 
+def lines(path):
+    return [line for line in path.read_text(encoding="utf-8", errors="replace").splitlines() if line] if path.is_file() else None
+
+
 def profile_runs(directory):
-    """The tables of each run's profiles, and the launches that left none."""
-    counts, modules, lost = [], [], []
+    """The tables of each run's profiles, the launches that left none, and
+    the processes that ended on a signal, each with its run, process id,
+    arguments if Godot's, and signal."""
+    crashed = lines(Path(directory) / "crashes.txt")
+    signals = {}
+    for line in crashed or []:
+        pid, signal, name = (line.split(" ", 2) + ["", ""])[:3]
+        signals[pid] = f"{signal} ({name})" if name else signal
+    counts, modules, lost, ended = [], [], [], []
     for run in sorted(path for path in Path(directory).iterdir() if path.is_dir()):
         by_module = defaultdict(list)
         for profile in run.glob("*.profraw"):
             found = PROFILE.match(profile.name)
             by_module[found[2] if found else profile.name].append(found[1] if found else "")
-        launched = None
-        if (run / "launches.txt").is_file():
-            launched = [line.partition(" ")[::2] for line in (run / "launches.txt").read_text(encoding="utf-8", errors="replace").splitlines() if line]
+        launched = lines(run / "launches.txt")
+        arguments = dict(line.partition(" ")[::2] for line in launched or [])
         profiled = {pid for pids in by_module.values() for pid in pids}
-        without = [(run.name, pid, arguments) for pid, arguments in launched or [] if pid not in profiled]
-        launches = {pid for pid, _ in launched or []}
-        counts.append((run.name, sum(map(len, by_module.values())), "" if launched is None else len(launched), "" if launched is None else len(without)))
+        without = [(run.name, pid, arguments[pid], signals.get(pid)) for pid in arguments if pid not in profiled]
+        here = [(run.name, pid, arguments.get(pid), signals[pid]) for pid in sorted((profiled | arguments.keys()) & signals.keys(), key=lambda pid: (len(pid), pid))]
+        row = [run.name, sum(map(len, by_module.values())), "" if launched is None else len(launched), "" if launched is None else len(without)]
+        counts.append(row + ([len(here)] if crashed is not None else []))
         for module, pids in sorted(by_module.items(), key=lambda item: (-len(item[1]), item[0])):
-            modules.append((run.name, module, len(pids), "" if launched is None else sum(pid in launches for pid in pids)))
+            modules.append((run.name, module, len(pids), "" if launched is None else sum(pid in arguments for pid in pids)))
         lost += without
-    return counts, modules, lost
+        ended += here
+    placed = {pid for _, pid, _, _ in ended}
+    ended += [("", pid, None, signal) for pid, signal in signals.items() if pid not in placed]
+    return counts, modules, lost, ended, crashed is not None
 
 
 def main():
@@ -211,10 +228,11 @@ def main():
         for (_, _, kind), _ in entries.get(path, []):
             counts[kind] += 1
     head = []
-    lost = []
+    lost, ended = [], []
     if args.profiles:
-        runs, modules, lost = profile_runs(args.profiles)
-        head += ["## Profiles", "", *table(["Run", "Profiles", "Godot launches", "Launches without one"], runs), "", *table(["Run", "Module", "Profiles", "Of Godot launches"], modules), ""]
+        runs, modules, lost, ended, logged = profile_runs(args.profiles)
+        header = ["Run", "Profiles", "Godot launches", "Launches without one"] + (["Ended on a signal"] if logged else [])
+        head += ["## Profiles", "", *table(header, runs), "", *table(["Run", "Module", "Profiles", "Of Godot launches"], modules), ""]
     rows = [(name, *counts) for name, counts in sorted(directories.items())]
     head += ["## By directory", "", *table(["Directory", "Functions", "Branches"], rows + [("all", *map(sum, zip(*directories.values())))])]
 
@@ -228,7 +246,9 @@ def main():
     for path in sorted(entries, key=shown):
         report += ["", f"## {shown(path)}", ""] + [f"- {text}" for _, text in sorted(entries[path])]
     if lost:
-        report += ["", "## Launches without a profile", ""] + [f"- {run} {pid}: {code(arguments)}" for run, pid, arguments in lost]
+        report += ["", "## Launches without a profile", ""] + [f"- {run} {pid}: {code(arguments)}{f', signal {signal}' if signal else ''}" for run, pid, arguments, signal in lost]
+    if ended:
+        report += ["", "## Processes that ended on a signal", ""] + [f"- {run or '?'} {pid}, signal {signal}{f': {code(arguments)}' if arguments is not None else ''}" for run, pid, arguments, signal in ended]
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(report) + "\n", encoding="utf-8", newline="\n")
