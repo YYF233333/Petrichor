@@ -1,4 +1,5 @@
 #define DOCTEST_CONFIG_IMPLEMENT
+#include "base/support.h"
 #include "doctest.h"
 #include "helpers.h"
 
@@ -125,6 +126,10 @@ void operator delete(void *p_pointer, const std::nothrow_t &) noexcept {
 void operator delete[](void *p_pointer, const std::nothrow_t &) noexcept {
 	counted_delete(p_pointer);
 }
+#else
+size_t petrichor::tests::live_bytes() {
+	return 0;
+}
 #endif
 
 #ifdef DEBUG_ENABLED
@@ -147,7 +152,10 @@ int main(int p_argc, char **p_argv) {
 	for (int i = 1; i < p_argc; i++) {
 		const std::string arg = p_argv[i];
 		if (arg.rfind("--fuzz=", 0) == 0) {
-			petrichor::tests::fuzz(std::stoull(arg.substr(7)), std::stoi(arg.substr(arg.find(':') + 1)));
+			const uint64_t seed = std::stoull(arg.substr(7));
+			const int count = std::stoi(arg.substr(arg.find(':') + 1));
+			petrichor::tests::fuzz(seed, count);
+			petrichor::tests::set_fuzz({ seed, count });
 		}
 	}
 	return doctest::Context(p_argc, p_argv).run();

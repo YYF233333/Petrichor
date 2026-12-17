@@ -14,6 +14,11 @@ PROCESS_END = re.compile(r"(?<![\w.>:])(?:std::|::)?(?:abort|exit|_Exit|quick_ex
 TOOLS_ENABLED = re.compile(r"\bTOOLS_ENABLED\b")
 CLI = re.compile(r"(?:^|/)src/pet/")
 SHARED = re.compile(r"(?:^|/)src/(?:bytecode|compiler|runtime)/")
+PIPELINE = re.compile(r"(?:^|/)src/compiler/[^/]+/")
+INCLUDE = re.compile(r"\s*#\s*include\b")
+OLD_COMPILER_HEADER = re.compile(r'\s*#\s*include\s*["<](compiler/[^/">]+\.h)[">]')
+# The one header of the old compiler that the new pipeline keeps.
+KEPT_HEADERS = {"compiler/builtin_api.h"}
 
 
 def strip(text):
@@ -77,7 +82,12 @@ def check(path, text):
     for line, literal in literals:
         if "§" in literal:
             yield line, "a string cites a spec section, which the reader of a diagnostic cannot look up and which moves as the spec changes; let the message state the reason itself instead."
+    lines = text.split("\n")
     for line, each in enumerate(code.split("\n"), 1):
+        if PIPELINE.search(path) and INCLUDE.match(each):
+            header = OLD_COMPILER_HEADER.match(lines[line - 1])
+            if header and header.group(1) not in KEPT_HEADERS:
+                yield line, "the new pipeline under src/compiler/<area>/ is built beside the old compiler, which is frozen and is deleted when the new one replaces it, so it takes nothing from it; include the headers of src/compiler/<area>/ instead (only compiler/builtin_api.h stays)."
         if STRING_TO_NUMBER.search(each):
             yield line, "std::sto* throws on bad input or overflow, which ends the editor with its unsaved work as engine builds disable exceptions, and the floating-point ones follow the host's locale; parse with std::from_chars from <charconv> instead."
         if PROCESS_END.search(each) and not CLI.search(path):

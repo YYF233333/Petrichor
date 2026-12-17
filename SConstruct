@@ -349,6 +349,11 @@ core_env = shared_env.Clone()
 core_env.Replace(CPPPATH=["src/", gen_dir + "/"])
 bytecode_library = core_env.StaticLibrary(build_dir + "/petrichor_bytecode" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/bytecode/*.cpp"))
 compiler_library = core_env.StaticLibrary(build_dir + "/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*.cpp") + [builtin_api_source])
+# The new pipeline: built beside the old compiler and linked into the compiler
+# tests only, not into the editor library or pet, until it replaces the old
+# compiler. Its directories are below src/compiler/, which the old compiler's
+# globs and COMPILER_ID do not descend into.
+pipeline_library = core_env.StaticLibrary(build_dir + "/petrichor_pipeline" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*/*.cpp"))
 
 if not only_compiler_tests:
     # A sanitized build's objects stay apart from a plain one's; its library
@@ -407,8 +412,8 @@ Targets:
 """
 )
 tests_env = core_env.Clone()
-tests_env.Append(CPPPATH=["thirdparty/doctest/"])
-tests_env.Replace(LIBS=[compiler_library, bytecode_library], LIBPATH=[])
+tests_env.Append(CPPPATH=["thirdparty/doctest/", "tests/compiler/"])
+tests_env.Replace(LIBS=[compiler_library, pipeline_library, bytecode_library], LIBPATH=[])
 # Engine builds disable exceptions; a failed REQUIRE then ends the run.
 tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"])
 # The stack of the editor's main thread, where the compiler runs: 8 MiB, which
@@ -416,5 +421,5 @@ tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"
 # 6b1d992) and Linux and macOS give a main thread. Windows gives 1 MiB otherwise.
 if tests_env.get("is_msvc", False):
     tests_env.Append(LINKFLAGS=["/STACK:8388608"])
-compiler_tests = tests_env.Program("tests/compiler/bin/compiler_tests" if build_dir == "build" else bin_dir + "/compiler_tests", Glob(build_dir + "/tests/compiler/*.cpp"))
+compiler_tests = tests_env.Program("tests/compiler/bin/compiler_tests" if build_dir == "build" else bin_dir + "/compiler_tests", Glob(build_dir + "/tests/compiler/*.cpp") + Glob(build_dir + "/tests/compiler/*/*.cpp"))
 Alias("compiler_tests", compiler_tests)
