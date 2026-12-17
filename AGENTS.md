@@ -6,15 +6,16 @@ Petrichor is a statically typed scripting language for Godot that keeps GDScript
 
 `docs/language-spec.zh.md` is the single source of truth for language rules. If a rule proves unworkable, change the spec in a separate commit. Never relax it in code.
 
-Check engine behavior against the Godot source commit pinned in `docs/engine-facts.md`, which can differ from the build target. Cite the commit and `path:line` for every engine fact recorded.
+Check engine behavior against the Godot source commit pinned in `docs/engine-facts.md`, which can differ from the build target, never from memory. Cite the commit and `path:line` for every engine fact recorded.
 
 ## Design
 
 - Code is a liability: keep only real complexity. For what that asks of code, see [Implementation](skills/implementation.md).
+- Prefer a design that rules out the error at its source.
 - A design models facts it can name: lifetimes and aliasing, who can run code, the engine's behavior, measured costs, the code users write. Where the facts allow every option, taste decides, and the choice says so. How a fact bears on a choice stays open to argument at any time: a check can show that a fact's source changed, never that a choice still holds or no longer does.
 - A restriction must prevent a wrong meaning or keep a later design open. Allow what has a determined meaning. Style belongs to lints. Refusing such code requires real code that meets it (a corpus count or migrated script), or it waits as a question in spec §14.3. Never restrict users or work around a design to save implementation work, and do not optimize for hypothetical needs (the goals of spec §1 and §13 are real).
 - Each stage is part of the final design. A shortcut taken now must not show users behavior that the final design changes.
-- Where unsure, provide the default and keep it consistent with the defaults around it. Consult `docs/tradeoffs.md` before deciding a similar case.
+- Where unsure, provide the default rather than refuse, and keep it consistent with the defaults around it. Consult `docs/tradeoffs.md` before deciding a similar case.
 
 ## Writing (SCP)
 
@@ -24,11 +25,12 @@ Make every text self-contained for its reader, including replies, agent instruct
 - Leave out what the reader already knows, does not need or may not see. Keep drafting history, authorial intent and guesses about the reader out of instructions.
 - Keep shared startup documents useful to every reader. List task-specific instructions in the index below.
 - Anyone can question a premise. Keep the original sources available to authorized readers and supply omitted context on request within those limits.
-- Write reports and internal docs for a developer who knows the repository but missed the discussion. State the trigger, mechanism and changed outcome.
+- Write reports and internal docs for a developer who knows the repository but missed the discussion. State the trigger, mechanism and changed outcome rather than attribution labels like "fixed state race" or "improved cache invalidation".
 
 ## Workflow
 
-- Fix ordinary defects by impact. A crash, memory corruption or a broken type guarantee on a legal script is never ordinary, however rare its path.
+- Slow iteration is worse than more bugs. Push work into real use, and do not keep proving that nothing goes wrong in uses that do not exist yet; fix ordinary defects by impact. A crash, memory corruption or a broken type guarantee on a legal script is never ordinary, however rare its path. Fix a small gap or make a cheap fix in the area at hand now rather than deferring it, and clean up debt in touched code; when fitting a change cleanly requires a structural adjustment first, pause and propose it rather than patching around the existing shape.
+- A behavioral defect stands on a reproduction that was run. To reject one, run the reproduction at the current commit or show the covering test.
 - Ask the owner first about:
   - what cannot be changed back compatibly: run-time meaning of legal code, stored formats and user-facing promises;
   - the roadmap (`docs/architecture.md` §5 and `BACKLOG.md`);
