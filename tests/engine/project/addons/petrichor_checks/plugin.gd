@@ -1887,7 +1887,15 @@ func _check_quick_fix_fullscreen() -> void:
 		await get_tree().process_frame
 		for list in get_tree().root.find_children("QuickFixes", "PopupMenu", true, false):
 			list.hide()
-	var whole := PackedStringArray(["Alt+Enter", "F11"])
+	# The action's events as this platform binds them, with F11 after them:
+	# macOS has Ctrl+Command+F before Alt+Enter, which it names Option+Enter
+	# (core/input/input_map.cpp:890-897, core/os/keyboard.cpp:67-73; 6b1d992).
+	var alt_enter := InputEventKey.new()
+	alt_enter.keycode = KEY_ENTER
+	alt_enter.alt_pressed = true
+	var whole := PackedStringArray(original.map(func(e: InputEvent) -> String: return e.as_text()))
+	whole.append(f11.as_text())
+	var lacking := PackedStringArray(Array(whole).filter(func(text: String) -> bool: return text != alt_enter.as_text()))
 
 	var pet_path := "res://editor_fullscreen.pet"
 	var gd_path := "res://editor_fullscreen.gd"
@@ -1903,12 +1911,12 @@ func f() -> void:
 func f() -> void:
 	pass
 ")
-	_check(listed.call() == whole, "the action has Alt+Enter and the F11 added to it: %s" % [listed.call()])
+	_check(listed.call() == whole and whole.has(alt_enter.as_text()), "the action has Alt+Enter and the F11 added to it: %s" % [listed.call()])
 	EditorInterface.edit_script(load(pet_path))
 	var pet_code: CodeEdit = EditorInterface.get_script_editor().get_current_editor().get_base_editor()
 	await press.call(pet_code, KEY_ENTER, true, false, false)
 	_check(focused == [true], "the tab has the focus as Alt+Enter comes: %s" % [focused])
-	_check(during == [PackedStringArray(["F11"])], "while Alt+Enter goes to a tab of this language, the action lacks it and keeps F11: %s" % [during])
+	_check(during == [lacking], "while Alt+Enter goes to a tab of this language, the action lacks it and keeps its other events: %s" % [during])
 	_check(listed.call() == whole, "after the frame the action has its events back, in their order: %s" % [listed.call()])
 	await press.call(pet_code, KEY_F11, false, false, false)
 	_check(during == [whole], "F11 in that tab leaves the action whole: %s" % [during])
@@ -1933,14 +1941,14 @@ func f() -> void:
 	alt_shift_enter.shift_pressed = true
 	quick_fix.events = [alt_shift_enter]
 	await press.call(pet_code, KEY_ENTER, true, true, false)
-	_check(during == [PackedStringArray(["F11"])], "with the quick fix bound to Alt+Shift+Enter, which Alt+Enter matches, the action lacks Alt+Enter while it goes to the tab: %s" % [during])
+	_check(during == [lacking], "with the quick fix bound to Alt+Shift+Enter, which Alt+Enter matches, the action lacks Alt+Enter while it goes to the tab: %s" % [during])
 	quick_fix.events = bound
 
 	var f12 := InputEventKey.new()
 	f12.keycode = KEY_F12
 	changed_during[0] = f12
 	await press.call(pet_code, KEY_ENTER, true, false, false)
-	_check(listed.call() == PackedStringArray(["F11", "F12"]), "an action changed while Alt+Enter was out is left as changed: %s" % [listed.call()])
+	_check(listed.call() == lacking + PackedStringArray([f12.as_text()]), "an action changed while Alt+Enter was out is left as changed: %s" % [listed.call()])
 
 	get_tree().root.window_input.disconnect(record)
 	InputMap.action_erase_events(action)
