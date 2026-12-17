@@ -14,33 +14,39 @@ Refactorings that unify split concepts or remove debt, taken in this order. Each
 
 ## Next release
 
-0.6, released once it passes the gate of architecture §5, step 12, in order:
+0.6, released once it passes the gate of architecture §5, step 12. Its focus is the rewrite of the compiler and the work around it (owner, 12-18). In order:
 
-- First after 0.5's release (owner, 12-11): a list of the functions and branches of `src/` that no test reaches. llvm-cov makes it in the nightly run, over the engine tests, the three migrated games and the generated programs, for the removal batches to take ([Briefs and acceptance](skills/coordination.md)).
-- A native code probe, not waiting for what is left of the groundwork (0.x, unscheduled). One complete AOT path from the same bytecode, for an integer loop and a particle loop. Check its results, error lines, call stack, fallback to the interpreter and speed. When and how native code is generated and delivered follows from it (architecture §7).
+- The whole compiler, redesigned and rewritten within 0.6 (owner, 12-17 and 12-18). The new pipeline is built beside the old one and replaces it in one cutover. Its design and plan are not in the tree yet; `docs/architecture.md` is rewritten at the cutover.
+  - The old compiler is frozen as the comparison. Until the cutover it takes only fixes for a crash, memory corruption or a broken type guarantee on a legal script.
+  - Each batch of the new pipeline is compared with the old compiler on the corpus, file by file. The cutover comes once every difference is classified, and the batch that cuts over deletes the old code.
+  - The first code generator of the new pipeline writes the present bytecode format, so that old and new are compared on one runtime.
+  - The first batch includes a list of the functions and branches of `src/` that no test reaches (owner, 12-11). llvm-cov makes it in the nightly run, over the engine tests, the three migrated games and the generated programs. The list shows which rules of the old compiler have no test to carry them over.
+  - Its acceptance cases include nine defects of the present compiler, confirmed on dev `3deace9b` by a build of the compiler alone (12-18), each given with its reproduction: seven under Language and two under Editor. One of them counts only if spec §5.4 keeps narrowing where branches meet.
+- With the rewrite, the compiler topics the owner set for 0.6 on 12-17, none of them in the old compiler:
+  - The compiler's use of the stack. The nesting limit of 256 levels (spec §2.7) holds on 8 MiB stacks, not on macOS's background threads of 1 MiB, where by clang's arm64 frames about 240 nested calls already exhaust it, nor across files whose checks run on one stack: six files of about 250 nested calls exhaust 8 MiB (design notes). Smaller frames per level, or a compiler that does not recurse, would hold both. The rewrite takes it; measure its code on macOS first.
+  - Whether function values can cross to the engine as plain Callables, without the box that carries them today: an evaluation. A function value, or an Option of one, reaches the engine as a box, a CallableCustom of this library, so the engine and GDScript see only a Callable, which GDScript finds not valid. After `6b553882` this still shows: a box passed to a `Callable` parameter and called fails with "The function value's object was freed.", `is Callable` holds for an Option box, and a GDScript lambda put into an `Array[func() -> int]` is refused at the entry check yet taken when read out. The owner's aim is that a Callable and a function type convert both ways without loss. It follows the cutover, as its outcome can change what legal code does at run time.
+  - The memory of migrations and checks. A syntax tree takes about 200 bytes per byte of source, each scene is kept three times and each `Reference` about 0.7 KB. Since `143c061e` migrating Thru3D-Media-Player peaks at 4.7 GB, and `pet check` and `pet build` on migrated wutw-public at 3.2 GB (12-17). Migrating EraLife (corpus v3), whose `scenes/MainScene.gd` is 7 MB, peaks at 6.1 GB and takes 469 s (dev `95b3841a`, 12-17). The rewrite takes it.
+  - Joining node paths (spec §7.1) through a member or a local that holds a self path, narrowed to members that are not `pub` and are assigned only where declared. Corpus v3 has 612 such sites, 399 of them compile errors today. It is a rule of the new checker.
+  - A placeholder that tool code keeps from a check's load (spec §12.6, a known limitation since `f7586a16`), taken by the rewrite. Two fixes to weigh: when the check's pass ends, compile in full the classes it refused and turn their placeholders still alive into instances; or let compile frames nest, so that such a class compiles inside the check as it did before `04f76a23`. Loading with `CACHE_MODE_IGNORE_DEEP` closes it too, but `pet check` on migrated wutw-public did not finish in 600 s, against 105 s (12-17).
+- Beside the rewrite, a native code probe from the same bytecode (spec §1.3, §12.2), not waiting for what is left of the groundwork (0.x, unscheduled). One translator runs an integer loop and a particle loop in two configurations: frame slots kept in memory, and scalar slots promoted to registers. The first bounds what stitched templates can reach, the second what LLVM gains, so their speeds decide between handing code generation to LLVM and stitching templates. The probe also checks whether a generated module loads and runs without a toolchain on the user's machine, and whether its floating-point results equal the interpreter's bit for bit. It checks error lines, call stacks and fallback to the interpreter, with calls between native and interpreted functions both ways. When and how native code is generated and delivered follows from it (architecture §7).
   - It reads only engine layouts that have not moved from 4.0 to 4.7.2 and master, as the engine's C# glue mirrors them: a Variant's type, payload and object pair, and a Vector's data pointer. A loop over an Array or a packed array may then take its length and first element once. CowData's header moved in 4.3 and 4.6, and Object's fields in most releases. Dictionary lookup, ObjectDB and reference counting are protocols as well as layouts, so they stay with the engine. Check what is read when the library loads.
   - Before 4.5, the engine hands out a read-only Array's elements through a stand-in, not their address (`core/variant/array.cpp`, commit `883ca56517`).
   - The interpreter stays: it generates no machine code, so it runs on iOS and consoles, which forbid generating code at run time.
   - Its benchmarks and targets are set before it starts, and native code supports the profiler from the start, as it does the debugger and error lines. CPython's Steering Council asked its JIT for a PEP with a maintenance plan, compatibility with profilers and debuggers, and measurable targets, or removal from main after six months ([announcement](https://discuss.python.org/t/an-announcement-from-the-steering-council-regarding-the-jit-project/107638), 2026-06-05). [PEP 836](https://peps.python.org/pep-0836/), written for it, was withdrawn on 2026-10-19.
-- The headless service that stays between commands (Editor), after a probe of what the analysis lacks without `-e`.
-- A native test framework in its smallest form (owner, 12-16). What that form holds is for the owner to decide. Once it is done, a migration that GUT or gdUnit4 stops tells the user to move the tests to it. The corpus survey of 12-16 counts which test classes each set of features would cover (`local/memos/2026-12-16-test-plugin-usage.md`).
-- Mods end to end, as an internal feature that users are not told of: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1). The package must be mounted before its targets first load (engine facts). With it, the decisions of the bytecode format (Runtime).
+- After the cutover, the decisions of the bytecode format (Runtime), with Mods end to end as an internal feature that users are not told of: a package compiled alone from declarations without bodies, with the four link checks working once it is mounted (architecture §6.1). The package must be mounted before its targets first load (engine facts).
+- After the cutover, a native test framework in its smallest form (owner, 12-16). What that form holds is for the owner to decide. Its rules are written in the new checker, not in code about to be deleted. Once it is done, a migration that GUT or gdUnit4 stops tells the user to move the tests to it. The corpus survey of 12-16 counts which test classes each set of features would cover (`local/memos/2026-12-16-test-plugin-usage.md`).
+- The headless service that stays between commands (Editor). Its probe of what the analysis lacks without `-e` waits for the cutover, as the rewrite changes what the analysis needs from the editor. If 0.6 has no room for it, it moves to 0.7.
 - Exported games on Android, iOS and Web (architecture §6.3) run in CI on the Web (4.5 to 4.8) and on Android emulators (4.7 and 4.8 on x86_64 and x86, 4.5 on x86_64), with the language scene for the 32-bit layouts. Left:
   - arm32 has not run, as CI has no ARM emulator;
   - iOS in the simulator. 4.7.2's simulator `libgodot.a` has no `_main` for arm64 under Xcode 16.4, so the build is x86_64, which runs only under Rosetta;
   - `playwright install --with-deps` once hung for over 6 minutes in CI (run 47153738742);
   - the addon's deepest path, in the iOS xcframework, is 125 characters, so unpacked deep on Windows it passes the 260 of `MAX_PATH`.
-- The compiler's use of the stack (owner, 12-17). The nesting limit of 256 levels (spec §2.7) holds on 8 MiB stacks, not on macOS's background threads of 1 MiB, where by clang's arm64 frames about 240 nested calls already exhaust it, nor across files whose checks run on one stack: six files of about 250 nested calls exhaust 8 MiB (design notes). Smaller frames per level, or a compiler that does not recurse, would hold both; measure on macOS first.
-- Whether function values can cross to the engine as plain Callables, without the box that carries them today (owner, 12-17): an evaluation. A function value, or an Option of one, reaches the engine as a box, a CallableCustom of this library, so the engine and GDScript see only a Callable, which GDScript finds not valid. After `6b553882` this still shows: a box passed to a `Callable` parameter and called fails with "The function value's object was freed.", `is Callable` holds for an Option box, and a GDScript lambda put into an `Array[func() -> int]` is refused at the entry check yet taken when read out. The owner's aim is that a Callable and a function type convert both ways without loss.
-- The memory of migrations and checks (owner, 12-17). A syntax tree takes about 200 bytes per byte of source, each scene is kept three times and each `Reference` about 0.7 KB. Since `143c061e` migrating Thru3D-Media-Player peaks at 4.7 GB, and `pet check` and `pet build` on migrated wutw-public at 3.2 GB (12-17). Migrating EraLife (corpus v3), whose `scenes/MainScene.gd` is 7 MB, peaks at 6.1 GB and takes 469 s (dev `95b3841a`, 12-17).
-- Joining node paths (spec §7.1) through a member or a local that holds a self path, narrowed to members that are not `pub` and are assigned only where declared (owner, 12-17). Corpus v3 has 612 such sites, 399 of them compile errors today.
-- A placeholder that tool code keeps from a check's load (spec §12.6, a known limitation since `f7586a16`), with the rework of the compile pipeline (owner, 12-17). Two fixes to weigh: when the check's pass ends, compile in full the classes it refused and turn their placeholders still alive into instances; or let compile frames nest, so that such a class compiles inside the check as it did before `04f76a23`. Loading with `CACHE_MODE_IGNORE_DEEP` closes it too, but `pet check` on migrated wutw-public did not finish in 600 s, against 105 s (12-17).
 
 ## Later releases
 
 By release, as architecture §5 (step 12) themes them; each takes what the one before leaves.
 
-- 0.7, the semantics that would change what legal code means: the open questions that spec §14.3 sets before 0.9; checks that refuse legal code, such as narrowing after branches meet (Language); the defects of Runtime.
+- 0.7, the semantics that would change what legal code means: the open questions that spec §14.3 sets before 0.9; checks that refuse legal code (Language), and whether narrowing holds where branches meet (spec §5.4); the defects of Runtime.
 - 0.8, the tools the spec names: its warnings and hints, with the IR's liveness (Editor, Performance); the debugger's gaps and the call stack across `await` and deferred calls; function times in the profiler; diagnostics that serve programs. Also the editor's gaps, such as the panel of errors and the inspector of exported structs. The project then stays at 0.8 for outside projects.
 - 0.8.x, while it stays: user-defined generics (spec §14.3); when and how native code is generated and delivered; the agent evaluation; what promotion needs; performance; and the migration tool by outside reports.
 - Outside trials widen by release, and each contact brings measurements of the other side's project:
@@ -85,11 +91,76 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - Types of a C# class's members that are narrower than what is seen (spec §11.1):
   - an exported object property is `Object?`, as its class is only in the hint string;
   - a method's parameters and results have their native class, as the engine's generator drops the script class.
-- An assignment inside a branch forgets the `None` narrowing of every level, the outer ones and sibling branches included (`Checker::forget()`). An `if` keeps one branch's narrowing only when the other must leave. So legal code that relies on narrowing after branches meet can be refused. The fix keeps the outer state per branch and intersects it where they meet.
+- An assignment inside a branch forgets the `None` narrowing of every level, the outer ones and sibling branches included (`Checker::forget()`), and an `if` keeps one branch's narrowing only when the other must leave. On dev `3deace9b` both refuse code with "Cannot return a value of type int? as int." (12-18):
+  - In `func g(a: int?, b: bool) -> int`, after `if a == None: return 0`, the `return a` here is refused for the assignment in the other branch:
+    ```gdscript
+    if b:
+    	a = 1
+    else:
+    	return a
+    ```
+    Nothing on the `else` path assigns `a`, so by spec §5.4 it is still narrowed there, and the code is legal. It compiles when the first branch only reads `a`.
+  - `return x` is refused here, though `x` is an `int` on both paths:
+    ```gdscript
+    func f(x: int?) -> int:
+    	if x == None:
+    		x = 0
+    	return x
+    ```
+    Whether that is legal depends on whether spec §5.4 keeps narrowing where branches meet, which it does not say.
+
+  The fix keeps the outer state per branch and intersects it where they meet. The rewrite of 0.6 fixes the first case, whose reproduction is an acceptance case of the new pipeline. The second becomes one if spec §5.4 keeps narrowing where branches meet.
 - Whether GDScript should see a `pub` function's containers whose elements exist only in this language (spec §3.14). Overrides of engine virtuals returning `Variant` and `pub` static variables do not apply that rule now. A foreign element is a program error when read, with no memory problem.
 - In an inner class, a bare value naming an outer class's instance function is refused for want of an outer object. That holds even when the inner class's engine base has a method of the name. Bare-name resolution looks up engine members first (spec §4.1), and GDScript takes the engine method.
 - A script without a path cannot take a method of its own struct as a value. The value names its class by the script's path. The verifier then rejects the module as an internal compiler error (`src/compiler/lower.cpp`, `struct_method_call`). A script made at run time in the editor, as by `PetScript.new()`, has no path.
 - An index of a vector constant, as `V[0]` of `const V := Vector3(1, 2, 3)`, is refused in a constant expression, though spec §4.5 lists indexes of constants. The engine computes the vector when the class loads, and the compiler folds only indexes of what it knows (`fold_subscript` in `src/compiler/constant.cpp`); the constants function could index the computed vector with GET_INDEX. The same holds for `Color`, `Basis` and the other values the engine indexes.
+- Constants of two files that read each other's, with no cycle among the constants themselves, as `res://a.pet` and `res://b.pet` here:
+  ```gdscript
+  class_name A
+  extends Node
+
+  pub const X = B.Y
+  pub const Z = 1
+  ```
+  ```gdscript
+  class_name B
+  extends Node
+
+  pub const Y = A.Z
+  ```
+  `a.pet` gets "B.Y has errors (res://b.pet, line 4)." whichever file compiles first, and `b.pet` compiles clean. When `a.pet` asks for `B.Y` midway through its declarations, the check of `b.pet` gets null for `A` (`ScriptClasses::declarations()` in `src/compiler/script_classes.cpp`). A member typed by its initializer fails the same way, as `pub var m := B.K` against `pub const K := A.Z`. Spec §4.5 lets a constant read another class's constant as `B.Y`, so both files compile. The rewrite of 0.6 fixes it, and the reproduction is an acceptance case of the new pipeline (dev `3deace9b`, 12-18).
+- The check of spec §6.5 on an async setter of a must-assign member walks a statement in source order, not in the order it runs (`walk_stmt()` in `src/compiler/checker.cpp`). With `@export var relic: Node : set = set_relic`, it misses one error and makes one up (dev `3deace9b`, 12-18):
+  - In a script that extends Node2D, with `signal moved(to: Vector2)` and a method `func holder() -> Node2D` that returns `self`, this compiles:
+    ```gdscript
+    async func set_relic(new_relic: Node) -> void:
+    	holder().position = await moved
+    	relic = new_relic
+    ```
+    The right side runs before the call in the target (spec §3.6), so the setter reaches the `await` before it stores `relic` or calls a method of its own, which spec §6.5 makes a compile error. The error comes with `var p: Vector2 = await moved` first, which runs in the same order. By spec §6.2 the node then reports a program error at ready; that was not run.
+  - In a script that extends Node, with `signal picked(n: Node)` and a method `func ready_now() -> bool`, this is refused with "The setter may reach this await before it stores "relic", which must be assigned, so the member is still unassigned at ready. Store it before the await.":
+    ```gdscript
+    async func set_relic(new_relic: Node) -> void:
+    	relic = (await picked) if self.ready_now() else new_relic
+    ```
+    The condition runs first, so the setter calls a method of its own before the `await`, and by spec §6.5 the code is legal. It compiles with `var now := self.ready_now()` first.
+
+  The rewrite of 0.6 fixes both, and each reproduction is an acceptance case of the new pipeline.
+- A GDScript class written by its autoload's name in a container type differs from the class written by its `class_name`. With `res://export_manager.gd`, a GDScript class `ExportManager` that extends Node, and an autoload `Export` of it:
+  ```gdscript
+  extends Node
+
+  func f(a: Array[Export]) -> Array[ExportManager]:
+  	return a
+  ```
+  This is refused with "Cannot return a value of type Array[ExportManager] as Array[ExportManager].", and so is the other direction. Returning an `Export` as an `ExportManager` compiles, and an autoload of a class of this language is not affected. By spec §11.1 an autoload's name in a type names the same class, so the two types are one (spec §3.14). The rewrite of 0.6 fixes it, and the reproduction is an acceptance case of the new pipeline (dev `3deace9b`, 12-18).
+- A constant's error dropped by a tentative check. With no script at `res://missing.pet`:
+  ```gdscript
+  extends Node
+  const Alias = preload("res://missing.pet")
+  struct S:
+  	var x := Alias.Hit.try_from(1)
+  ```
+  The checker reports nothing, and lowering then reports "Internal compiler error: the checker gave this expression no type." `Alias` is first checked inside the tentative check of the field's default (`Checker::named_type()`), which drops its error, and it is not checked again. With `try_from({})` only the empty dictionary's error shows. The code is illegal either way, but spec §8.4 has a diagnostic give its reason, here "There is no script of this language at res://missing.pet.", which is what reading `Alias` in a function body gives. The rewrite of 0.6 fixes it, and the reproduction is an acceptance case of the new pipeline (dev `3deace9b`, 12-18).
 
 ## Runtime
 
@@ -224,6 +295,29 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 - Before 0.9, diagnostics and semantic queries that serve programs, not only the editor's interface. The agent evaluation that accepts them runs its first round once the lints land.
 - Before 0.9, function times in Godot's profiler. The `_profiling_*` methods of `PetLanguage` are empty, so the profiler shows no function of this language. Deeper integration comes after 1.0 (spec §14.2).
   - Before it, one entry into functions of this language. Now `vm::call`, `call_function`, `call_directly`, `construct_directly`, `call_value` and `start_task` each find the callee's image, index and `self_image`. Spec §8.1's chain or engine entry becomes a field of the callee, not a thread-local protocol.
+- A script can keep its result from before a change to a scene that its scene instances. `res://hud.tscn` has a Control root with `res://hud.pet`, a Node `Other` with `res://other.pet`, and `Bar`, an instance of `res://bar.tscn`, whose Control root has a Label `Fill`:
+  ```gdscript
+  extends Control
+
+  func f():
+  	$Bar/Fill.text = "a"
+  ```
+  ```gdscript
+  extends Node
+
+  func g():
+  	$"../Bar/Fill".text = "b"
+  ```
+  One `Analysis` compiles both. Then `Fill` becomes a TextureRect, which has no `text`, and it compiles both again. The script compiled second the first time keeps its result: no error, and the module made for a Label. The other, and either one from scratch, gets "TextureRect has no property "text"." The second script to use `hud.tscn`'s view in a pass does not record that it read `bar.tscn`. Architecture §2.1 asks an incremental check for the diagnostics and results of a check from scratch. What a game does with the old module was not run. The rewrite of 0.6 fixes it, and the reproduction is an acceptance case of the new pipeline (dev `3deace9b`, 12-18).
+- Completion after an error that hover sees past. Completing at the end of this gives no items:
+  ```gdscript
+  extends Node
+
+  func f(n: Node2D?) -> void:
+  	var p := n.position
+  	p.
+  ```
+  With `print(p)` as the last line, the check reports "The value may be None (Node2D?); check it before reading "position"." and goes on with `p` as a `Vector2`, which hover shows. With `n: Node2D`, completion gives Vector2's 51 members. Hover and completion should agree on `p` (spec §13.2), and code past bad input can still be completed (architecture §2.1), so both take `Vector2`. The rewrite of 0.6 fixes it, and the reproduction is an acceptance case of the new pipeline (dev `3deace9b`, 12-18).
 
 ## Tests
 
