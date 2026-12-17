@@ -826,7 +826,14 @@ void Parser::match_branch() {
 	while (match(TokenKind::Comma)) {
 		pattern();
 	}
-	finish_or_missing(patterns, NodeKind::List);
+	// Where the patterns took no token (a branch begun at a line break that a
+	// failed line left, as the old parser began one), their only node is the
+	// Missing one the first pattern gave, which then fills the slot itself.
+	if (took(patterns)) {
+		finish(patterns, NodeKind::List);
+	} else {
+		builder_.abandon(patterns.marker);
+	}
 	uint8_t slots = bit(slot::MatchBranch::Patterns) | bit(slot::MatchBranch::Body);
 	if (at_word("when")) {
 		advance();
@@ -1646,7 +1653,7 @@ void Parser::accessor(bool &r_setter, bool &r_getter) {
 	taken = true;
 	expect(TokenKind::Colon, "\":\"");
 	block();
-	slots |= bit(is_set ? slot::Setter::Body : slot::Getter::Body);
+	slots |= is_set ? bit(slot::Setter::Body) : bit(slot::Getter::Body);
 	finish(node, is_set ? NodeKind::SetterDecl : NodeKind::GetterDecl, slots, attrs);
 }
 

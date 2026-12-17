@@ -277,6 +277,30 @@ TEST_CASE("a value or a call where a match expects a branch, without a colon, is
 	CHECK(bind.kinds(branch) == Kinds{ NodeKind::MatchBranch });
 }
 
+// A branch whose body on its line fails at the line's end, not inside a
+// statement, leaves the line break to the branches, and the old parser began
+// a branch there (parser.cpp:1112-1147), of one pattern that took nothing: its
+// Missing node fills the slot. In corpus v2, five scripts with the line of a
+// branch cut, as while typing, met this (feedback.pet:98 of Legacy_SM63Redux,
+// chat_service.pet:276 of godot-tiny-mmo among them): the cut leaves a string
+// open, which takes the lines after it up to the next quote. The last two
+// sources are those two cuts, made small.
+TEST_CASE("a branch begun where a failed line left its line break has one pattern, a Missing one") {
+	const Parsed parsed("func f():\n\tmatch x:\n\t\t1: a b\n\t\t2:\n\t\t\tpass\n");
+	CHECK(diagnostic_lines(*parsed.file) == Errors{ "3:8: Expected a line break, found identifier." });
+	const NodeIndex branches = parsed.tree().slot(parsed.child(parsed.body(), NodeKind::MatchStmt), syntax::slot::Match::Branches);
+	REQUIRE(parsed.kinds(branches) == Kinds{ NodeKind::MatchBranch, NodeKind::MatchBranch, NodeKind::MatchBranch });
+	CHECK(parsed.kinds(parsed.child(branches, NodeKind::MatchBranch, 1)) == Kinds{ NodeKind::Missing, NodeKind::Block });
+
+	const Parsed pattern_cut("func f(x):\n\tmatch x:\n\t\t\"Ne\n\t\t\ty = \":a: Negative\"\n\t\t\"Neutral\":\n\t\t\ty = 2\n\tprint(y)\n");
+	CHECK(!pattern_cut.file->diagnostics.empty());
+	CHECK(pattern_cut.kinds(pattern_cut.tree().slot(pattern_cut.child(pattern_cut.body(), NodeKind::MatchStmt), syntax::slot::Match::Branches)) == Kinds{ NodeKind::MatchBranch, NodeKind::MatchBranch });
+
+	const Parsed body_cut("func f(channel):\n\tmatch channel:\n\t\t1: return \"World\"\n\t\t_: return \"C\n\tvar out = \"x\"\n");
+	CHECK(!body_cut.file->diagnostics.empty());
+	CHECK(body_cut.kinds(body_cut.tree().slot(body_cut.child(body_cut.body(), NodeKind::MatchStmt), syntax::slot::Match::Branches)) == Kinds{ NodeKind::MatchBranch, NodeKind::MatchBranch, NodeKind::MatchBranch });
+}
+
 // Brackets left open are recovered by lexing again where the parser asks,
 // each time at a line break no earlier run asked at (parser.h). Here every
 // line opens a bracket that swallows the next, deeper line, so each line needs
