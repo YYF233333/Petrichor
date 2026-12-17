@@ -27,6 +27,14 @@ void check_syntax(const SourceFile &p_source);
 // without bound.
 void check_syntax_mutants(const SourceFile &p_source);
 
+// The mutant numbered `p_index` of a source, the one check_syntax_mutants()
+// checks: one or two slips of typing, chosen by the seed of
+// fuzz_settings(), the source and `p_index` alone, as the old check_mutants()
+// chose them, so that tests that compare on mutants share them. Each source
+// has fuzz_settings().count mutants, numbered from 0: none unless `--fuzz`
+// is given.
+std::string syntax_mutant(const SourceFile &p_source, int p_index);
+
 // A node as text for tests that pin a tree's shape (the port of the 25
 // precedence cases, test_conventions.cpp:147-180): `Kind(child child)`, a
 // leaf as its tokens' text, Error and Missing by name.

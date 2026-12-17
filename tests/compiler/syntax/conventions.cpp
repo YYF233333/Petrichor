@@ -553,18 +553,19 @@ void check_syntax(const SourceFile &p_source) {
 }
 
 // The numbering of the old check_mutants (helpers.cpp:85-99).
+std::string syntax_mutant(const SourceFile &p_source, int p_index) {
+	std::mt19937_64 random(bytecode::hash_source(p_source.text) ^ (fuzz_settings().seed * 0x9E3779B97F4A7C15ull + uint64_t(p_index)));
+	std::string mutant = mutated(p_source.text, random);
+	if (random() % 2 == 0) {
+		mutant = mutated(mutant, random);
+	}
+	return mutant;
+}
+
 void check_syntax_mutants(const SourceFile &p_source) {
 	const FuzzSettings fuzz = fuzz_settings();
-	if (fuzz.count <= 0) {
-		return;
-	}
-	const uint64_t hash = bytecode::hash_source(p_source.text);
 	for (int i = 0; i < fuzz.count; i++) {
-		std::mt19937_64 random(hash ^ (fuzz.seed * 0x9E3779B97F4A7C15ull + uint64_t(i)));
-		std::string mutant = mutated(p_source.text, random);
-		if (random() % 2 == 0) {
-			mutant = mutated(mutant, random);
-		}
+		const std::string mutant = syntax_mutant(p_source, i);
 		INFO("mutant ", i, " of --fuzz=", fuzz.seed, ":", fuzz.count, " of ", p_source.path, ":\n", mutant);
 		Tables tables;
 		const std::shared_ptr<const syntax::ParsedFile> parsed = parse_text(tables, mutant, p_source.path);
