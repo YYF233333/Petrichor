@@ -132,6 +132,7 @@ Writing entries:
 - Editor: The debugger lists only the locals in scope at the line, where same-named locals of blocks side by side were both listed and the evaluator took the first ([50a62bed](https://github.com/YYF233333/Petrichor/commit/50a62bed)).
 - Language: A flag of `@export_flags` whose value is padded with zeros past ten digits, as `"Fire:00000000004"`, compiles, as in GDScript, where it was a compile error ([0f17f342](https://github.com/YYF233333/Petrichor/commit/0f17f342)).
 - Runtime: A hot reload of the running game swaps in new function bodies also when a static variable only gained or lost its initializer, where the game kept its old code until it ran again ([24518a37](https://github.com/YYF233333/Petrichor/commit/24518a37)).
+- Runtime: An exported game no longer crashes as it exits after code of this language took the `GDExtensionManager` singleton or a `GDExtension` object as an Object, as by `is`, `as` or a method value, as it did since 0.4.0 ([a664ae90](https://github.com/YYF233333/Petrichor/commit/a664ae90)).
 
 [0.5.0]: https://github.com/YYF233333/Petrichor/releases/tag/v0.5.0
 

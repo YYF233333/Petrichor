@@ -93,6 +93,10 @@ By release, as architecture §5 (step 12) themes them; each takes what the one b
 
 ## Runtime
 
+- Bindings of this library on objects that outlive it. The engine frees GDExtensionManager, ResourceUID, IP, Time and the GDExtension objects only after it has closed this library (docs/engine-facts.md), so `free_bindings_left()` (`src/adapter/register_types.cpp`, `a664ae90`) frees this library's bindings on the singletons recorded by instance ID at the last level initialized, and on the GDExtension objects. Left (12-17):
+  - a singleton registered after that record, as by `Engine.register_singleton`;
+  - any other object that has a binding of this library and lives past the unload, such as a leaked object, which the engine frees only in `ObjectDB::cleanup` (`core/register_core_types.cpp:493`, `6b1d992`);
+  - the fix at the root: `is`, `as` and the other ways code of this language takes an engine object as an Object without making a binding. Its cost in speed is not measured yet.
 - When the `_init(...)` that `new(...)` calls with arguments is a program error, the chain ends, but the object already sits in a temporary (spec §6.1). A RefCounted one is released with the frame without first losing its script instance, and a Node is not freed. GDScript frees both (`modules/gdscript/gdscript.cpp:195-203, 241-246`, `ed1daf0`). The initializers' and a bare `_init()`'s errors already free it (`discard()`, `src/runtime/method_callable.cpp`).
 
 - A struct method taken as a value binds the class image of its creation (`src/runtime/method_callable.h`, `StructMethodCallable`). After a hot reload it still runs the old body, unlike spec §12.4.

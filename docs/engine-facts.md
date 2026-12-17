@@ -90,6 +90,7 @@
 | ClassDB 由 MethodBind 生成、交给脚本和扩展的方法信息不带返回值和参数的元数据。非空标记和整数宽度只有 `extension_api.json` 直接从 MethodBind 读出 | `core/object/method_info.h:55-56`；`core/object/class_db.cpp:905-924`；`core/extension/extension_api_dump.cpp:1142-1143` | §10.3 |
 | 对象释放时调用每个实例绑定的释放回调 | `core/object/object.cpp:2435-2440` | §9.7 |
 | 一个对象可以同时持有多个标识不同的实例绑定 | `core/object/object.cpp:2242-2276` | §9.7 |
+| 引擎退出时先反初始化扩展的 CORE 级，再删除 GDExtensionManager，由此关闭扩展库；之后才删除 ResourceUID、IP 和 Time。对象析构时才调用各实例绑定的释放回调，所以扩展在这些对象和 GDExtension 对象上取的绑定，回调都调进已卸载的库。删除的单例仍留在 Engine 的单例表里，此前由 Main::cleanup 删除的服务器也是，只有 `unregister_singleton` 移除它们 | `main/main.cpp:360-362, 5397-5418, 5439, 5445`；`core/register_core_types.cpp:440-444, 492`；`core/extension/gdextension.cpp:875-877`；`core/object/object.cpp:2435-2440`；`core/config/engine.cpp:332-353, 380-388`；`core/core_bind.cpp:2048` | §1.3 |
 | 对象析构时静默断开它的所有信号连接 | `core/object/object.cpp:2402-2417` | §9.7 |
 | 引擎不记录对象的创建位置。退出时 `ObjectDB::cleanup` 只报泄漏的个数，加 `--verbose` 才逐个列出类和 ID，以及节点路径、资源路径或引用计数 | `core/object/object.cpp:2605-2641` | §6.7 |
 | 连接信号和 debug 构建发出信号时，引擎按名字向脚本核对信号是否存在 | `core/object/object.cpp:1274-1279, 1600-1605` | §10.5 |
