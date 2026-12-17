@@ -1,8 +1,8 @@
 # 上手指南
 
-English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/getting-started.md)
+English: [v0.5.0](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/getting-started.md)
 
-本文涵盖 Petrichor 的环境要求、安装、升级、VS Code 集成、`pet` 命令行、从 GDScript 迁移与从源码构建步骤。语言定位、核心特性与版本路线图见 [README.md](../README.md)。
+本文涵盖 Petrichor 的环境要求、安装、升级、在编辑器中运行的脚本、VS Code 集成、`pet` 命令行、从 GDScript 迁移与从源码构建步骤。语言定位、核心特性与版本路线图见 [README.md](../README.md)。
 
 ## 环境要求与支持平台
 
@@ -32,11 +32,11 @@ English: [v0.4.0](https://github.com/YYF233333/Petrichor/blob/v0.4.0/docs/gettin
 - **演示包（`petrichor-<版本>-demo.zip`）**：包含 Kenney FPS 起步工程与迁移后的脚本，面向 Godot 4.8。解压后用 Godot 打开，等资源导入完成就能直接运行。
 - **插件包（`petrichor-<版本>-godot-4.<m>-addon.zip`）**：解压到项目根目录生成 `addons/petrichor/`，重启编辑器即可新建 `.pet` 脚本。
 
-每个 Godot 小版本都有对应的插件包，请按自己的编辑器版本下载，例如 Godot 4.5.x 选 `godot-4.5`，4.8 及以上选 `godot-4.8`。如果误装了面向更高版本的包，Godot 会在启动时拒绝加载并提示所需的版本。
+每个 Godot 小版本都有对应的插件包，请按自己的编辑器版本下载，例如 Godot 4.5.x 选 `godot-4.5`，4.7.x 选 `godot-4.7`，4.8 及以上选 `godot-4.8`。如果误装了面向更高版本的包，Godot 会在启动时拒绝加载并提示所需的版本。
 
 ### 第一次打开项目
 
-Godot 编辑器通常在启动时加载 Petrichor。第一次打开某个项目时，它要到启动之后才加载，刚解压的演示包和新克隆的仓库都是这样。这时输出面板里会出现一条警告：
+Godot 编辑器通常在启动时加载 Petrichor。第一次打开某个项目时，它要到启动之后才加载，刚解压的演示包和新克隆的仓库都是这样。给已有的项目装上插件后第一次打开，也是这样。这时输出面板里会出现一条警告：
 
 ```
 WARNING: This Godot editor loaded Petrichor only after it started: ...
@@ -118,6 +118,48 @@ xattr -dr com.apple.quarantine addons/petrichor
 1. 先关闭 Godot 编辑器。
 2. 用新版本的 `addons/petrichor/` 覆盖项目中的旧目录。
 3. 重新打开项目并从编辑器运行一次，让全部脚本重新编译。
+
+从 0.4 升级时，还要注意插件包的选择：0.5 起，Godot 4.8 及以上用新的 `godot-4.8` 包，`godot-4.7` 包只用于 4.7。在 Godot 4.8 上用过 `godot-4.7` 包的项目，要换成 `godot-4.8`。仍在用 Godot 4.4 的项目，先升级到 4.5。
+
+## 在编辑器中运行的脚本
+
+文件开头写上 `@tool`，脚本就在编辑器里运行，和 GDScript 的 tool 脚本一样。把下面的脚本挂到场景里的一个 `Node2D` 上，圆就画在编辑器的视口里：
+
+```gdscript
+@tool
+extends Node2D
+
+@export var radius := 32.0:
+	set(value):
+		radius = value
+		queue_redraw()
+@export_tool_button("Random radius") var reroll := pick_radius
+
+
+func pick_radius() -> void:
+	radius = randf_range(8.0, 64.0)
+
+
+func _draw() -> void:
+	draw_circle(Vector2.ZERO, radius, Color.CORNFLOWER_BLUE)
+```
+
+在检查器里改 `radius`，或者点 **Random radius** 按钮，圆都会立刻重画。按钮来自 `@export_tool_button`，按下时不带实参调用成员的值。它只能写在带 `@tool` 的文件里，否则是编译错误。
+
+节点在编辑器里运行哪些代码，只看所挂的脚本。脚本带 `@tool` 时，节点得到真实例，基类的代码也随之运行，基类不带 `@tool` 也一样。子类不继承基类的 `@tool`。不带 `@tool` 的脚本在编辑器里得到占位实例：检查器照常编辑它的 `@export` 成员，tool 代码也能读写这些成员，但调用它的方法会报程序错误。
+
+不论类带不带 `@tool`，`new()` 和静态函数在编辑器里都照常运行，GDScript 的 tool 代码调用它们也一样。类在第一次被用到时运行静态初始化，顺序与游戏中相同。整个编辑器进程算作一次运行，切换或重开场景不会重置静态变量。编辑器里的程序错误会中止这次调用，错误和调用栈记入输出面板，编辑器照常运行。
+
+保存脚本后，场景里已有的实例这样更新：
+
+- 只改了函数体：实例直接换上新代码，成员的值保持不变。
+- 改了成员、签名、常量或类的结构：实例先变成占位实例，编辑器列出需要重开的场景。保存之前创建的方法值和 lambda，再调用时报程序错误。这个类的静态变量从头初始化。
+
+和 GDScript 的 tool 脚本相比，还有三点不同：
+
+- 编辑器加载脚本时不运行静态初始化，要等第一次用到这个类。只在 `_static_init()` 里登记的 tool 代码，会因此晚一些运行。
+- 编辑器检查脚本时会载入项目里的场景和资源文件。tool 代码要是在这时把其中的资源留住，比如存进静态变量，这份资源里的对象会一直是占位实例。留住它的代码放手、用到它的场景都关闭后就会恢复，重启编辑器也可以。
+- 同时选中多个节点时，`@export_tool_button` 的按钮不会对每个节点各调用一次：Godot 4.6 起不可用，4.5 只调用第一个选中节点的值。
 
 ## 在 VS Code 中编辑
 
