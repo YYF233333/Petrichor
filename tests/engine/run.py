@@ -2167,6 +2167,26 @@ def check_migrate(godot):
         expect("pet migrate: nothing is written over a file that git could not give back", code == 1 and refused in out.splitlines() and out.rstrip().endswith("; nothing was written"), out + err)
         (project / "level.tscn").write_bytes(before["level.tscn"])
 
+        # A plugin's file that takes the autoload Game as a type keeps game.gd
+        # in GDScript, unless a path names game.gd itself (spec §13.4).
+        probe = project / "addons" / "kit" / "probe.gd"
+        probe.write_text("extends Node\n\nvar game: Game\n", encoding="utf-8")
+        code, out, err = pet("migrate", "--dry-run", "--allow-dirty", "--godot", godot)
+        kept = [
+            "game.gd: left out: GDScript left out accesses it at class level",
+            "  addons/kit/probe.gd:3: uses the autoload Game of it as a type",
+            "1 file(s) stay in GDScript as GDScript left out accesses them at class level, with their trees: 1 of the project's 6 own GDScript file(s), outside addons/ (16.7%). By what keeps them:",
+            "  addons/kit: 1 file(s)",
+        ]
+        expect("pet migrate: the report lists each access that keeps a file in GDScript, with its line, and sums up the files kept", code == 0 and all(line in out.splitlines() for line in kept) and "game.gd → game.pet" not in out.splitlines(), out + err)
+        code, out, err = pet("migrate", "--dry-run", "--allow-dirty", "game.gd", "--godot", godot)
+        broken = "addons/kit/probe.gd:3: warning: It uses the autoload Game of game.pet as a type, which GDScript then takes as untyped: `is` with it is true of any value."
+        expect("pet migrate: a file named by its own path migrates though GDScript left out takes it as a type, and the report says how that breaks", code == 0 and out.splitlines()[0] == "game.gd → game.pet" and broken in out.splitlines(), out + err)
+        code, out, err = pet("migrate", "--dry-run", "--allow-dirty", ".", "--godot", godot)
+        expect("pet migrate: a directory does not name the files in it", code == 0 and kept[0] in out.splitlines() and "game.gd → game.pet" not in out.splitlines(), out + err)
+        probe.unlink()
+        probe.with_name("probe.gd.uid").unlink(missing_ok=True)
+
         info = project / ".godot" / "petrichor" / "lsp.json"
         editor = Running(godot, "-e", "--path", str(project), "--", "--petrichor-lsp")
         try:
@@ -2190,6 +2210,7 @@ def check_migrate(godot):
             report = [
                 "addons/kit: left out: a plugin, which migrates only when a path names it",
                 "script_templates/Node/greet.gd: left out: a script template, from which the editor makes new scripts",
+                "addons/kit: hint: It may be the project's own plugin, as addons/kit/kit.gd:3 uses boss.gd. Give its path to migrate it too.",
                 "1 × Write the type",
                 "1 × Make it pub",
                 "1 × Write .unwrap()",
