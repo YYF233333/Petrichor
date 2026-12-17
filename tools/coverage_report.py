@@ -23,11 +23,13 @@ so the files must be those that were built.
 
 --profiles names the directory of the raw profiles, a directory for each run
 of tests. Its files are named <process id>-<module>_<n>.profraw, as
-LLVM_PROFILE_FILE=<run>/%p-%m.profraw names them, and where Godot ran, the
+LLVM_PROFILE_FILE=<run>/%c%p-%m.profraw names them, and where Godot ran, the
 job's godot/launch wrote launches.txt, a line for each launch with its
 process id and arguments. The report counts each run's profiles by module
-and lists the launches that left none: a process that crashed or was killed
-writes none at exit, and the code it ran counts as never run. Beside the
+and lists the launches that left none: a launch that never loaded an
+instrumented binary, as --version, or whose profile could not be made. Without
+continuous mode (%c), a process that crashes or is killed writes none, and the
+code it ran counts as never run. Beside the
 runs, crashes.txt, where the kernel's core pattern of the job writes a line
 for each process that ended on a signal that dumps core, with its process
 id, the signal and the executable's name, gives the runs that ended so.

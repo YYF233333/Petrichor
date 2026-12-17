@@ -212,7 +212,9 @@ jobs:
   # engine tests with the three migrated games, and the generated programs.
   # tools/coverage_report.py lists them. On ubuntu-24.04 for clang 18, as the
   # sanitizer jobs. Each run of tests writes its profiles to a directory of
-  # its own, a file for each process and instrumented binary (%p-%m).
+  # its own, a file for each process and instrumented binary (%p-%m), which
+  # holds the counters as they change (%c, continuous mode), so that a
+  # process that crashes or is killed keeps what it ran.
   coverage:
     name: coverage
     runs-on: ubuntu-24.04
@@ -287,12 +289,26 @@ jobs:
           cat "$crashes" || echo "The kernel ran no helper: the report lists no process that ended on a signal."
           sudo rm -f "$crashes"
 
+      # Continuous mode at work: the compiler tests, killed a few seconds in,
+      # leave a profile that counts what they ran, out of the measurement.
+      - name: Check that a killed process keeps its counts
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          LLVM_PROFILE_FILE: ${{ runner.temp }}/check/%c%p-%m.profraw
+        run: |
+          tests/compiler/bin/compiler_tests > /dev/null &
+          sleep 5
+          kill -KILL $!
+          wait $! || true
+          llvm-profdata show "$RUNNER_TEMP"/check/*.profraw | tee "$RUNNER_TEMP/check.txt"
+          ! grep -qx 'Maximum function count: 0' "$RUNNER_TEMP/check.txt"
+
       - name: Compiler tests
         id: compiler
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 15
         env:
-          LLVM_PROFILE_FILE: ${{ runner.temp }}/profiles/compiler/%p-%m.profraw
+          LLVM_PROFILE_FILE: ${{ runner.temp }}/profiles/compiler/%c%p-%m.profraw
         run: |
           mkdir -p "$RUNNER_TEMP/profiles/compiler"
           tests/compiler/bin/compiler_tests
@@ -302,15 +318,14 @@ jobs:
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 30
         env:
-          LLVM_PROFILE_FILE: ${{ runner.temp }}/profiles/compiler/%p-%m.profraw
+          LLVM_PROFILE_FILE: ${{ runner.temp }}/profiles/compiler/%c%p-%m.profraw
         run: tests/compiler/bin/compiler_tests --fuzz=1:40
 
       # The official editor, as the full matrix's engine tests take it,
       # started through godot/launch, which first writes each launch's
-      # process id and arguments to GODOT_LAUNCHES. A process that crashes or
-      # is killed writes no profile, as an editor that crashes as it exits
-      # may (godot#111048, tests/engine/run.py import_project()); the report
-      # lists the launches that left none.
+      # process id and arguments to GODOT_LAUNCHES. The report lists the
+      # launches that left no profile: those that never loaded the library,
+      # as --version.
       - name: Fetch the engine
         id: fetch
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -331,7 +346,7 @@ jobs:
         env:
           PETRICHOR_PREBUILT: "1"
           PETRICHOR_TEST_TIMEOUT: "300"
-          LLVM_PROFILE_FILE: ${{ runner.temp }}/profiles/engine/%p-%m.profraw
+          LLVM_PROFILE_FILE: ${{ runner.temp }}/profiles/engine/%c%p-%m.profraw
           GODOT_LAUNCHES: ${{ runner.temp }}/profiles/engine/launches.txt
         run: |
           mkdir -p "$RUNNER_TEMP/profiles/engine"
@@ -345,7 +360,7 @@ jobs:
         env:
           PETRICHOR_PREBUILT: "1"
           PETRICHOR_TEST_TIMEOUT: "300"
-          LLVM_PROFILE_FILE: ${{ runner.temp }}/profiles/differential/%p-%m.profraw
+          LLVM_PROFILE_FILE: ${{ runner.temp }}/profiles/differential/%c%p-%m.profraw
           GODOT_LAUNCHES: ${{ runner.temp }}/profiles/differential/launches.txt
         run: |
           mkdir -p "$RUNNER_TEMP/profiles/differential"
@@ -374,6 +389,11 @@ jobs:
             echo "profiles: $(du -sh "$RUNNER_TEMP/profiles" | cut -f 1)"
           } | tee "$out/run.txt"
           find "$RUNNER_TEMP/profiles" -name '*.profraw' > "$RUNNER_TEMP/profiles.txt"
+          # A profile whose counters continuous mode never mapped counts nothing.
+          while read -r profile; do
+            if llvm-profdata show "$profile" | grep -x 'Maximum function count: 0' > /dev/null; then echo "$profile"; fi
+          done < "$RUNNER_TEMP/profiles.txt" > "$out/zero-profiles.txt"
+          echo "profiles that count nothing: $(wc -l < "$out/zero-profiles.txt") of $(wc -l < "$RUNNER_TEMP/profiles.txt")" | tee -a "$out/run.txt"
           llvm-profdata merge -sparse --failure-mode=all --input-files="$RUNNER_TEMP/profiles.txt" -o "$out/merged.profdata" 2>&1 | tee "$out/merge.txt"
           bin=tests/engine/project/bin
           binaries=("$bin/libpetrichor.linux.editor.x86_64.so" "$bin/libpetrichor.linux.template_debug.x86_64.so" "$bin/libpetrichor.linux.template_release.x86_64.so" "$bin/pet.linux.x86_64" tests/compiler/bin/compiler_tests)
