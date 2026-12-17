@@ -400,11 +400,13 @@ constexpr size_t RECOVERY_LIMIT = 128 * 1024;
 // Port of check_recovery (conventions.cpp:314-377): each line of two or more
 // bytes cut in the middle, as while typing; every statement of the other
 // lines must still begin a statement, except where an open bracket or string
-// may take the lines after the cut. Reports the first cut that loses one.
-void check_recovery(const syntax::ParsedFile &p_original, const SourceFile &p_source) {
+// may take the lines after the cut. Gives the cuts that lose one, the first
+// alone when `p_first` (as check_syntax() reports only that).
+std::vector<LostStatements> losses(const syntax::ParsedFile &p_original, const SourceFile &p_source, bool p_first) {
+	std::vector<LostStatements> result;
 	const std::string &text = p_source.text;
 	if (text.size() > RECOVERY_LIMIT) {
-		return;
+		return result;
 	}
 	const std::vector<StatementStart> starts = statement_starts(p_original);
 	const base::LineTable &lines = p_original.lines;
@@ -431,7 +433,7 @@ void check_recovery(const syntax::ParsedFile &p_original, const SourceFile &p_so
 		Tables tables;
 		const std::shared_ptr<const syntax::ParsedFile> recovered = parse_text(tables, truncated, p_source.path);
 		if (!check_conventions(*recovered, context)) {
-			return;
+			return result;
 		}
 		std::set<uint32_t> found;
 		for (const StatementStart &entry : statement_starts(*recovered)) {
@@ -458,22 +460,25 @@ void check_recovery(const syntax::ParsedFile &p_original, const SourceFile &p_so
 			exempt_from = line + 2;
 			exempt_to = lines.line_count() + 1;
 		}
-		std::string lost;
+		LostStatements lost{ line + 1, cut, end, {} };
 		for (const StatementStart &statement : starts) {
 			// A lambda whose head is cut leaves its body to the code around it.
 			const bool headless = std::find(statement.lambdas.begin(), statement.lambdas.end(), line + 1) != statement.lambdas.end();
 			if (statement.line != line + 1 && !headless && (statement.line < exempt_from || statement.line >= exempt_to)) {
 				const uint32_t begin = statement.begin < cut ? statement.begin : statement.begin - (end - cut);
 				if (!found.count(begin)) {
-					lost += (lost.empty() ? "" : ", ") + std::to_string(statement.line);
+					lost.statements.push_back({ statement.line, statement.begin });
 				}
 			}
 		}
-		CHECK_MESSAGE(lost.empty(), "the statements of lines ", lost, " are lost: ", context);
-		if (!lost.empty()) {
-			return;
+		if (!lost.statements.empty()) {
+			result.push_back(std::move(lost));
+			if (p_first) {
+				return result;
+			}
 		}
 	}
+	return result;
 }
 
 #define PETRICHOR_FUZZ_NONE(m_name, m_text)
@@ -547,9 +552,28 @@ std::string mutated(const std::string &p_source, std::mt19937_64 &r_random) {
 void check_syntax(const SourceFile &p_source) {
 	Tables tables;
 	const std::shared_ptr<const syntax::ParsedFile> parsed = parse_text(tables, p_source.text, p_source.path);
-	if (check_conventions(*parsed, p_source.path + shown(p_source.text)) && !parsed->has_errors()) {
-		check_recovery(*parsed, p_source);
+	if (!check_conventions(*parsed, p_source.path + shown(p_source.text)) || parsed->has_errors()) {
+		return;
 	}
+	for (const LostStatements &lost : losses(*parsed, p_source, true)) {
+		std::string lines;
+		for (const std::pair<uint32_t, uint32_t> &statement : lost.statements) {
+			lines += (lines.empty() ? "" : ", ") + std::to_string(statement.first);
+		}
+		const std::string truncated = p_source.text.substr(0, lost.cut) + p_source.text.substr(lost.end);
+		CHECK_MESSAGE(lost.statements.empty(), "the statements of lines ", lines, " are lost: ", p_source.path, " with line ", lost.line, " cut", shown(truncated));
+	}
+}
+
+void check_syntax_conventions(const SourceFile &p_source) {
+	Tables tables;
+	check_conventions(*parse_text(tables, p_source.text, p_source.path), p_source.path + shown(p_source.text));
+}
+
+std::vector<LostStatements> lost_statements(const SourceFile &p_source) {
+	Tables tables;
+	const std::shared_ptr<const syntax::ParsedFile> parsed = parse_text(tables, p_source.text, p_source.path);
+	return parsed->has_errors() ? std::vector<LostStatements>() : losses(*parsed, p_source, false);
 }
 
 // The numbering of the old check_mutants (helpers.cpp:85-99).

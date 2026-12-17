@@ -490,6 +490,8 @@ TEST_CASE("an empty file, unclosed strings, bad numbers, mixed indentation and N
 	check_syntax({ "res://edge.pet", std::string("a\0b\n", 4) });
 }
 
+// Their cuts line by line are judged against the old parser in
+// test_tree_recovery_alignment.cpp.
 TEST_CASE("the scripts of the corpus keep the conventions of the syntax tree") {
 	const std::vector<SourceFile> corpus = corpus_sources();
 	if (corpus.empty()) {
@@ -497,7 +499,7 @@ TEST_CASE("the scripts of the corpus keep the conventions of the syntax tree") {
 		return;
 	}
 	for (const SourceFile &source : corpus) {
-		check_syntax(source);
+		check_syntax_conventions(source);
 	}
 	MESSAGE(corpus.size(), " scripts of the corpus checked.");
 }

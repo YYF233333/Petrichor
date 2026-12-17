@@ -6,7 +6,10 @@
 #include "base/support.h"
 #include "compiler/base/decl_id.h"
 
+#include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace petrichor::tests {
 
@@ -20,6 +23,29 @@ namespace petrichor::tests {
 // still, with the old exemptions (conventions.cpp:314-377). Fails the current
 // doctest case with the source in its message.
 void check_syntax(const SourceFile &p_source);
+
+// check_syntax() without the recovery check: for the corpus, whose cuts
+// test_tree_recovery_alignment.cpp judges against the old parser.
+void check_syntax_conventions(const SourceFile &p_source);
+
+// A cut of the recovery check that loses statements: the line cut, by
+// removing the bytes [cut, end) of the source, and each statement of another
+// line that no longer begins one, by its line and its offset in the source as
+// it was. Lines are from 1.
+struct LostStatements {
+	uint32_t line = 0;
+	uint32_t cut = 0;
+	uint32_t end = 0;
+	std::vector<std::pair<uint32_t, uint32_t>> statements;
+};
+
+// The recovery check of check_syntax() for tests that judge its losses
+// themselves: every cut that loses statements, with the same exemptions, for
+// a source without syntax errors up to 128 KiB (past which cutting each line
+// takes minutes); empty for others. Each cut is checked against the token and
+// tree invariants as check_syntax() checks them, which fail the current case;
+// the first cut that breaks them ends the check.
+std::vector<LostStatements> lost_statements(const SourceFile &p_source);
 
 // Mutants of a source, made from it, the fuzz seed and their number alone
 // (old helpers.cpp:35-99): each is lexed, parsed, outlined, walked and
