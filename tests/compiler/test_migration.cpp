@@ -103,10 +103,11 @@ TEST_CASE("a migration leaves out the tree of what a file left out uses at class
 	const compiler::MigrationSet base = compiler::migration_set(fake_engine(), project, { "res://maker.gd", "res://other.gd" });
 	CHECK(base.files == std::set<std::string>{ "res://maker.gd" });
 	CHECK(base.left_out == Pairs{
-								   { "res://base.gd", "res://addons/kit/inspector.gd, left out, uses Base.Kind of it as a type" },
+								   { "res://base.gd", "GDScript left out accesses it at class level" },
 								   { "res://child.gd", "in the inheritance tree of res://base.gd, left out" },
 								   { "res://other.gd", "in the inheritance tree of res://base.gd, left out" },
 						   });
+	CHECK(base.kept_by == std::map<std::string, std::vector<compiler::ClassAccess>>{ { "res://base.gd", { { "res://addons/kit/inspector.gd", 3, compiler::ClassAccess::Type, "Base.Kind" } } } });
 }
 
 TEST_CASE("a migration leaves out a file whose .pet is there already, as converting back does") {
@@ -134,7 +135,7 @@ TEST_CASE("a migration leaves out each plugin under addons/ that no path lies in
 	CHECK(whole.left_out == Pairs{
 									{ "res://addons/dialogue", "a plugin, which migrates only when a path names it" },
 									{ "res://addons/grid", "a plugin, which migrates only when a path names it" },
-									{ "res://game.gd", "res://addons/dialogue/starter.gd, left out, calls the static method start() of it" },
+									{ "res://game.gd", "GDScript left out accesses it at class level" },
 									{ "res://ring_manager.gd", "in the inheritance tree of res://addons/dialogue/manager.gd, of a plugin left out" },
 							});
 	CHECK(compiler::migration_set(fake_engine(), project, { "res://" }).left_out == whole.left_out);
@@ -142,6 +143,104 @@ TEST_CASE("a migration leaves out each plugin under addons/ that no path lies in
 	CHECK(asked.files == std::set<std::string>{ "res://addons/dialogue/manager.gd", "res://ring_manager.gd" });
 	CHECK(asked.left_out.empty());
 	CHECK(compiler::migration_set(fake_engine(), project, { "res://addons/dialogue" }).files == std::set<std::string>{ "res://addons/dialogue/balloon.gd", "res://addons/dialogue/manager.gd", "res://addons/dialogue/starter.gd", "res://ring_manager.gd" });
+	// Given by its own path, a file whose tree has a plugin's file stays.
+	const compiler::MigrationSet heir = compiler::migration_set(fake_engine(), project, { "res://ring_manager.gd" });
+	CHECK(heir.files.empty());
+	CHECK(heir.left_out == Pairs{ { "res://addons/dialogue", "a plugin, which migrates only when a path names it" }, { "res://ring_manager.gd", "in the inheritance tree of res://addons/dialogue/manager.gd, of a plugin left out" } });
+	CHECK(whole.own_plugins == std::vector<compiler::PluginUse>{ { "res://addons/dialogue", "res://addons/dialogue/starter.gd", 5, "res://game.gd" } });
+}
+
+namespace {
+
+// GUT's base class, tests of the project on it, a plugin of the project's
+// own and the classes they use at class level (spec §13.4).
+FakeProject kept_project() {
+	FakeProject project;
+	project.add_script("res://addons/gut/test.gd", "class_name GutTest\nextends Node\n", "GutTest");
+	project.add_script("res://test/test_ai.gd", "extends GutTest\n\n\nfunc test_make() -> void:\n\tAi.make()\n\tvar k := Ai.Kind.A\n");
+	project.add_script("res://test/helper.gd", "extends GutTest\nvar kind: Ai.Kind\n");
+	project.add_script("res://addons/tools/panel.gd", "@tool\nextends Node\n\n\nfunc f() -> void:\n\tLevel.load_all()\n");
+	project.add_script("res://ai.gd", "class_name Ai\nextends Node\nenum Kind { A, B }\n\n\nstatic func make() -> Node:\n\treturn null\n", "Ai");
+	project.add_script("res://ai_child.gd", "extends \"ai.gd\"\n");
+	project.add_script("res://level.gd", "class_name Level\nextends Node\n\n\nstatic func load_all() -> void:\n\tMap.size()\n", "Level");
+	project.add_script("res://map.gd", "class_name Map\nextends Node\n\n\nstatic func size() -> int:\n\treturn 0\n", "Map");
+	project.add_script("res://main.gd", "extends Node\n");
+	return project;
+}
+
+using Access = compiler::ClassAccess;
+
+} // namespace
+
+TEST_CASE("a migration lists every access that keeps a file in GDScript, with its line, and the files kept by what keeps them") {
+	const compiler::MigrationSet whole = compiler::migration_set(fake_engine(), kept_project(), {});
+	CHECK(whole.files == std::set<std::string>{ "res://main.gd" });
+	CHECK(whole.left_out == Pairs{
+									{ "res://addons/gut", "a plugin, which migrates only when a path names it" },
+									{ "res://addons/tools", "a plugin, which migrates only when a path names it" },
+									{ "res://ai.gd", "GDScript left out accesses it at class level" },
+									{ "res://ai_child.gd", "in the inheritance tree of res://ai.gd, left out" },
+									{ "res://level.gd", "GDScript left out accesses it at class level" },
+									{ "res://map.gd", "GDScript left out accesses it at class level" },
+									{ "res://test/helper.gd", "in the inheritance tree of res://addons/gut/test.gd, of a plugin left out" },
+									{ "res://test/test_ai.gd", "in the inheritance tree of res://addons/gut/test.gd, of a plugin left out" },
+							});
+	CHECK(whole.kept_by == std::map<std::string, std::vector<Access>>{
+								   { "res://ai.gd", { { "res://test/helper.gd", 2, Access::Type, "Ai.Kind" }, { "res://test/test_ai.gd", 5, Access::StaticCall, "make" }, { "res://test/test_ai.gd", 6, Access::EnumMember, "Ai.Kind.A" } } },
+								   { "res://level.gd", { { "res://addons/tools/panel.gd", 6, Access::StaticCall, "load_all" } } },
+								   { "res://map.gd", { { "res://level.gd", 6, Access::StaticCall, "size" } } },
+						   });
+	CHECK(whole.kept == std::set<std::string>{ "res://ai.gd", "res://ai_child.gd", "res://level.gd", "res://map.gd" });
+	CHECK(whole.kept_for == std::map<std::string, std::set<std::string>>{
+									{ "res://addons/gut", { "res://ai.gd", "res://ai_child.gd" } },
+									{ "res://addons/tools", { "res://level.gd", "res://map.gd" } },
+							});
+	CHECK(whole.own_files == 7);
+	CHECK(whole.broken.empty());
+	CHECK(whole.own_plugins == std::vector<compiler::PluginUse>{ { "res://addons/tools", "res://addons/tools/panel.gd", 6, "res://level.gd" } });
+	// A directory is not a file's own path.
+	CHECK(compiler::migration_set(fake_engine(), kept_project(), { "res://" }).left_out == whole.left_out);
+	// A run reports what it takes alone.
+	const compiler::MigrationSet main = compiler::migration_set(fake_engine(), kept_project(), { "res://main.gd" });
+	CHECK(main.kept.empty());
+	CHECK(main.kept_by.empty());
+	CHECK(main.kept_for.empty());
+}
+
+TEST_CASE("a migration takes a file given by its own path though GDScript left out accesses it, and lists each access that breaks") {
+	const compiler::MigrationSet named = compiler::migration_set(fake_engine(), kept_project(), { "res://ai.gd" });
+	CHECK(named.files == std::set<std::string>{ "res://ai.gd", "res://ai_child.gd" });
+	CHECK(named.added == Pairs{ { "res://ai_child.gd", "in the inheritance tree of res://ai.gd" } });
+	// Its users that stay are named, as left out.
+	CHECK(named.left_out == Pairs{
+									{ "res://addons/gut", "a plugin, which migrates only when a path names it" },
+									{ "res://test/helper.gd", "in the inheritance tree of res://addons/gut/test.gd, of a plugin left out" },
+									{ "res://test/test_ai.gd", "in the inheritance tree of res://addons/gut/test.gd, of a plugin left out" },
+							});
+	// Another file of its tree, given alone, stays: the access is to Ai.
+	CHECK(compiler::migration_set(fake_engine(), kept_project(), { "res://ai_child.gd" }).files.empty());
+	CHECK(named.broken == std::vector<std::pair<std::string, Access>>{
+								  { "res://ai.gd", { "res://test/helper.gd", 2, Access::Type, "Ai.Kind" } },
+								  { "res://ai.gd", { "res://test/test_ai.gd", 5, Access::StaticCall, "make" } },
+								  { "res://ai.gd", { "res://test/test_ai.gd", 6, Access::EnumMember, "Ai.Kind.A" } },
+						  });
+	// A file that only a named file kept goes with it; GDScript left out
+	// keeps the named file no more.
+	const compiler::MigrationSet chain = compiler::migration_set(fake_engine(), kept_project(), { "res://level.gd", "res://map.gd" });
+	CHECK(chain.files == std::set<std::string>{ "res://level.gd", "res://map.gd" });
+	CHECK(chain.broken == std::vector<std::pair<std::string, Access>>{ { "res://level.gd", { "res://addons/tools/panel.gd", 6, Access::StaticCall, "load_all" } } });
+}
+
+TEST_CASE("an access that a migration breaks says how GDScript then fails") {
+	CHECK(Access{ "res://t.gd", 5, Access::StaticCall, "make" }.breaks("res://ai.pet", true) == "calls the static method make() of res://ai.pet, which GDScript compiles but cannot call: a debug build reports an error where it runs, and a release build goes on without the call");
+	CHECK(Access{ "res://t.gd", 5, Access::StaticCall, "make" }.breaks("res://ai.pet", false) == "calls the static method make() of res://ai.pet, which is not pub: GDScript does not compile the script, so none of it runs");
+	CHECK(Access{ "res://t.gd", 2, Access::Type, "Ai.Kind" }.breaks("res://ai.pet", false) == "uses Ai.Kind of res://ai.pet as a type: GDScript does not compile the script, so none of it runs");
+	CHECK(Access{ "res://t.gd", 2, Access::Autoload, "Store" }.breaks("res://store.pet", false) == "uses the autoload Store of res://store.pet as a type, which GDScript then takes as untyped: `is` with it is true of any value");
+	const std::string text = "extends Node\n\n\npub static func a() -> void:\n\tpass\n\n\nstatic func b() -> void:\n\tpass\n\n\nclass Inner:\n\tpub static func c() -> void:\n\t\tpass\n";
+	CHECK(compiler::static_pub(text, "a") == true);
+	CHECK(compiler::static_pub(text, "b") == false);
+	CHECK(compiler::static_pub(text, "Inner.c") == true);
+	CHECK(compiler::static_pub(text, "Inner.a") == std::nullopt);
 }
 
 TEST_CASE("a migration of the whole project, and of a directory, takes every GDScript file there") {

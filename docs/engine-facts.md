@@ -203,6 +203,7 @@
 | GDScript 在编译期对常量取下标，取不到时报错；字典字面量中重复的常量键是编译错误 | `modules/gdscript/gdscript_analyzer.cpp:3919-3921, 4987-4994` | §4.5 |
 | GDScript 把常量中的数组和字典逐层设为只读 | `modules/gdscript/gdscript_analyzer.cpp:5387-5434` | §4.5 |
 | GDScript 只为 GDScript 写的 autoload 定型 | `modules/gdscript/gdscript_analyzer.cpp:835-855, 4650-4687` | §11.3 |
+| GDScript 的方法调用出错时，如对象没有这个方法，debug 构建在调用处报错并中止当前函数；release 构建不检查调用的结果，接着执行。迁移报告据此说明调用本语言类静态方法的 GDScript 怎样失效（`ClassAccess::breaks()`） | `modules/gdscript/gdscript_vm.cpp:1964-2016` | §11.3、§13.4 |
 | GDScript 的类型中可以写 autoload 名，指它的脚本的类；场景 autoload 指根节点的脚本 | `modules/gdscript/gdscript_analyzer.cpp:835-865` | §11.1 |
 | 编辑器拒绝与全局脚本类同名的 autoload | `editor/settings/editor_autoload_settings.cpp:98` | §11.1 |
 | 游戏启动时，引擎把每个单例 autoload 节点以其名字登记为各脚本语言的全局常量；GDScript 运行时从全局数组读它 | `main/main.cpp:4601-4603`；`modules/gdscript/gdscript_compiler.cpp:420-428`；`modules/gdscript/gdscript_vm.cpp:3794-3803` | §7.3 |

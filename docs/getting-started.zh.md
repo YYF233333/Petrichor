@@ -313,9 +313,34 @@ addons/petrichor/pet migrate objects/enemy.gd ui   # 只迁移这些文件和目
 - `res://addons/` 下的插件，每个插件一行。想迁移某个插件，把它目录里的路径传给命令；
 - 脚本模板，也就是编辑器新建脚本时用的文件。它们在项目设置 `editor/script/templates_search_path` 所指的目录里，默认是 `res://script_templates`；
 - 同一目录下已有同名 `.pet` 的脚本和它的整棵继承树；
-- 被以上文件通过类名直接使用的脚本。
+- 被以上文件通过类名直接使用的脚本和它的整棵继承树。
 
 最后一条的原因在 GDScript 一侧。GDScript 可以创建 Petrichor 类的实例并调用实例的方法，但不能通过类名调用它的静态方法或读它的 enum 值。它也不能把 Petrichor 类的 enum、常量或内部类用作类型。所以这样使用某个类的 GDScript 文件留下时，这个类也得留下。
+
+因此留下的文件，报告在它的 `left out:` 行下列出用到它的每一处，带文件和行号。随后一段汇总这样留下的文件：它们占 `addons/` 以外的脚本的多少，各被哪个插件拖住。测试框架 GUT 和 gdUnit4 会标出来。下面是一个用 GUT 写测试的项目：
+
+```text
+scripts/input/action_router.gd: left out: GDScript left out accesses it at class level
+  test/input/test_action_router.gd:15: calls the static method is_mkb() of it
+...
+5 file(s) stay in GDScript as GDScript left out accesses them at class level, with their trees: 5 of the project's 48 own GDScript file(s), outside addons/ (10.4%). By what keeps them:
+  addons/gut (GUT, a test framework): 5 file(s)
+```
+
+插件里有文件继承或用到 `addons/` 以外的类时，这个插件很可能是项目自己写的。报告为它写一行 `hint:`，指出是哪个文件的哪一行。把插件的路径传给命令，它就和项目一起迁移。
+
+### 点名带走留下的文件
+
+想让上面这样留下的文件也迁移，就把它自己的路径传给命令，如 `pet migrate scripts/input/action_router.gd`。它和它的继承树照常迁移，用到它的 GDScript 文件则留下并因此出错。只传它所在的目录不算点名。它的继承树上有插件或已有 `.pet` 的文件时，它仍然留下。
+
+报告为每一处出错的地方写一行 `warning:`，说明它怎样出错：
+
+- 把这个类的 enum、常量或内部类用作类型或用在常量表达式里，或经类名读 enum 的值：GDScript 编译不了这个脚本，脚本里的代码都不会运行；
+- 调用没有 `pub` 的静态方法：同上；
+- 调用有 `pub` 的静态方法：脚本能编译，但调用不会执行。debug 构建运行到这里时报错，release 构建跳过这次调用；
+- 把用这个脚本的 autoload 用作类型：GDScript 把它当作无类型，`is` 判断对任何值都成立。
+
+方法有没有 `pub` 按迁移后的代码算。只被 GDScript 调用的静态方法，迁移不会给它补 `pub`。
 
 ### 只迁移一部分
 
