@@ -253,10 +253,13 @@ def check_targets(godot, templates, addon, tmp, presets):
             # Before 4.8 a Web game with threads and without sound finishes at
             # exit the audio driver it did not start (servers/audio/
             # audio_server.cpp:1653-1655, platform/web/audio_driver_web.cpp:
-            # 450-453; ed1daf0), which 4.8 skips (:458-462; 6b1d992).
+            # 450-453; ed1daf0), which 4.8 skips (:458-462; 6b1d992). The
+            # engine's error is allowed once there, not required: the game ran
+            # as well without it.
             expected = engine.expected_errors(output, "language")
-            if preset == "Web" and engine.older(engine.ENGINE, "4.8"):
-                expected.append("Attempt of waiting to finish on a thread that was never started.")
+            unstarted = "Attempt of waiting to finish on a thread that was never started."
+            if preset == "Web" and engine.older(engine.ENGINE, "4.8") and unstarted in output:
+                expected.append(unstarted)
             if engine.expect_run(f"{name}: {kind} export runs on {preset}", code, output, lines, expected):
                 # The engine and the game's last line, as the run's record.
                 print("\n".join("        " + line.strip() for line in output.splitlines() if line.startswith(("Godot Engine v", "OpenGL API", "Build configuration")) or re.fullmatch(last, line.strip())), flush=True)
@@ -331,10 +334,17 @@ def sign_android(tmp):
 
 
 def play_android(exported, last, kind):
-    """Run the APK until the game prints its last line or crashes."""
+    """Runs the APK until the game's process ends or crashes: 0 when the game
+    printed its last line and ended without a crash. The game quits, and on
+    Android that ends its process (platform/android/java_godot_lib_jni.cpp:
+    137-143, 408-410, platform/android/java/lib/src/main/java/org/godotengine/
+    godot/GodotActivity.kt:217-226, utils/ProcessPhoenix.java:108-112; 6b1d992)."""
     def logs():
         output = adb("logcat", "-d", "-v", "raw", "-s", "godot:V", "libc:F", "DEBUG:F")
-        crashed = "Fatal signal" in output
+        # The crashing process reports its crash with its pid (bionic's
+        # debuggerd_handler.cpp); other processes of the device may crash
+        # meanwhile.
+        crashed = pid is not None and re.search(rf"^Fatal signal .*, pid {pid} \(", output, flags=re.M) is not None
         # logcat can lose whole groups of errors and their expected markers.
         # The debug APK writes user://logs/godot.log under getFilesDir()
         # (main/main.cpp:2313-2340, platform/android/java/lib/src/main/java/org/godotengine/godot/GodotIO.java:162-163, 6b1d992).
@@ -347,15 +357,21 @@ def play_android(exported, last, kind):
     adb("logcat", "-c")
     adb("shell", "monkey", "-p", IDENTIFIER, "-c", "android.intent.category.LAUNCHER", "1")
     deadline = time.monotonic() + engine.TIMEOUT
+    pid = None
     while True:
+        # The game's process, as the activity manager logs its start
+        # (frameworks/base/services/core/java/com/android/server/am/ProcessList.java).
+        if pid is None and (started := re.search(rf"^Start proc (\d+):{re.escape(IDENTIFIER)}/", adb("logcat", "-d", "-v", "raw", "-s", "ActivityManager:I"), flags=re.M)):
+            pid = started[1]
+        ended = pid is not None and pid not in adb("shell", "pidof", IDENTIFIER, check=False).split()
         crashed, output = logs()
-        if crashed or re.search(rf"^{last}$", output, flags=re.M):
-            # The engine's lines after the one waited for.
+        if crashed or ended:
+            # The lines written as the game ended, and the rest of a crash's report.
             time.sleep(2)
             crashed, output = logs()
-            return (-1 if crashed else 0), output
+            return (0 if not crashed and re.search(rf"^{last}$", output, flags=re.M) else -1), output
         if time.monotonic() > deadline:
-            return -1, output + "\n(timed out)"
+            return -1, output + ("\n(timed out)" if pid else "\n(timed out, with no start of the game's process logged)")
         time.sleep(1)
 
 

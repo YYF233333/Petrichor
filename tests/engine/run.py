@@ -44,7 +44,8 @@ fails to load the extension.
 Environment:
     PETRICHOR_PREBUILT=1          the libraries in tests/engine/project/bin were
                                   built elsewhere: they only have to exist
-    PETRICHOR_TEST_TIMEOUT=<s>    the limit of each engine run, 60 s by default
+    PETRICHOR_TEST_TIMEOUT=<s>    the limit of each engine run, 60 s by default;
+                                  the editor checks, all in one, have three times it
     PETRICHOR_MIGRATION_BUDGET=0  the fps, ring and deck groups leave out the
                                   forward migration held to MIGRATION_BUDGET
     PETRICHOR_OFF=<names>         the library turns off these optimizations,
@@ -139,8 +140,16 @@ departing = []
 
 
 TIMEOUT =float(os.environ.get("PETRICHOR_TEST_TIMEOUT", 60))
+# The editor checks run one after another in one editor. Beside the other
+# groups, that run takes about the default TIMEOUT, every check slowed alike;
+# three times it leaves room for a machine's speed to vary threefold, as the
+# macOS x86_64 runners' does (full-matrix.yml).
+EDITOR_TIMEOUT = 3 * TIMEOUT
 # A recovery that allocates without end once took the whole machine.
 MEMORY_LIMIT = 6 << 30
+# How long the processes of a run may take to end once it ends them. An editor
+# ended through its job lets go of its files some 50 ms later.
+ENDING = 30
 PROMPT = b"debug> "
 # A scene whose GDScript failed to load never quits, and no run expects it.
 GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
@@ -241,11 +250,11 @@ def without_sanitizer_reports(text, source):
     return SANITIZER_REPORT.sub("", text)
 
 
-def run(godot, *args, env=None):
+def run(godot, *args, env=None, timeout=None):
     """Runs to the end. A scene is stopped early when a GDScript file fails to
     load, and by the timeout when another script error keeps it from quitting.
     The editor (-e) quits by itself."""
-    running = Running(godot, *args, env=env)
+    running = Running(godot, *args, env=env, timeout=timeout)
     scanned = 0
     found = None
 
@@ -265,10 +274,15 @@ def run(godot, *args, env=None):
     return (-1, output + "\n(stopped: a GDScript file failed to load)") if broken else (code, output)
 
 
+class JobProcessIds(ctypes.Structure):
+    """JOBOBJECT_BASIC_PROCESS_ID_LIST, for up to 64 processes."""
+    _fields_ = [("assigned", ctypes.c_uint32), ("listed", ctypes.c_uint32), ("ids", ctypes.c_size_t * 64)]
+
+
 class Running:
     """A run whose output is read while it goes on, so that the test can answer it."""
 
-    def __init__(self, godot, *args, stdin=False, env=None):
+    def __init__(self, godot, *args, stdin=False, env=None, timeout=None):
         # In English: the checks read the editor's texts, which otherwise take
         # the language of the editor's settings or of the system
         # (editor/settings/editor_settings.cpp:1458-1465, 2031-2059; ed1daf0).
@@ -290,12 +304,13 @@ class Running:
             limits = (ctypes.c_uint64 * 18)()
             limits[2] = 0x2000
             ctypes.windll.kernel32.SetInformationJobObject(self.job, 9, limits, 144)
+            self.held = []
             ctypes.windll.kernel32.AssignProcessToJobObject(self.job, ctypes.c_void_p(int(self.process._handle)))
             ctypes.windll.ntdll.NtResumeProcess(ctypes.c_void_p(int(self.process._handle)))
         self.output = bytearray()
         self.ended = False
         self.changed = threading.Condition()
-        self.deadline = time.monotonic() + TIMEOUT
+        self.deadline = time.monotonic() + (TIMEOUT if timeout is None else timeout)
         self.timed_out = self.over_memory = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
@@ -321,12 +336,40 @@ class Running:
 
     def kill(self):
         """Ends the run with every process it started: a console executable
-        starts the engine as a process of its own."""
+        starts the engine as a process of its own. finish() waits until each
+        has ended."""
         if sys.platform == "win32":
+            self._hold()
             ctypes.windll.kernel32.TerminateJobObject(self.job, 1)
         else:
             subprocess.run(["pkill", "-KILL", "-P", str(self.process.pid)])
             self.process.kill()
+
+    def _hold(self):
+        """Takes a handle to each process of the job, to wait on. The job stops
+        counting a process it ends at once, but the process holds the files
+        it mapped, such as the copy of a library it loaded, until it has
+        ended, which its handle tells."""
+        ids = JobProcessIds()
+        ctypes.windll.kernel32.QueryInformationJobObject(self.job, 3, ctypes.byref(ids), ctypes.sizeof(ids), None)
+        for pid in ids.ids[:ids.listed]:
+            if handle := ctypes.windll.kernel32.OpenProcess(0x100000, False, ctypes.c_uint32(pid)):  # SYNCHRONIZE
+                self.held.append((pid, handle))
+
+    def _end_all(self):
+        """Ends the processes of the run that are left and waits until each
+        has ended, so that none holds a file of its project any more: the ids
+        of those that have not within ENDING."""
+        if sys.platform != "win32":
+            return []
+        self.kill()
+        deadline = time.monotonic() + ENDING
+        kernel32 = ctypes.windll.kernel32
+        left = [pid for pid, handle in self.held if kernel32.WaitForSingleObject(ctypes.c_void_p(handle), int(max(0, deadline - time.monotonic()) * 1000)) != 0]
+        for _, handle in self.held:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+        self.held = []
+        return left
 
     def _read(self):
         while chunk := self.process.stdout.read1(4096):
@@ -366,9 +409,12 @@ class Running:
             self.kill()
             code = self.process.wait()
             self.timed_out = True
+        left = self._end_all()
         self.reader.join()
         if sys.platform == "win32":
             ctypes.windll.kernel32.CloseHandle(self.job)
+        if left:
+            raise RuntimeError(f"processes {left} of godot {' '.join(map(str, self.process.args[1:]))} were still running {ENDING} s after the run ended them")
         text = without_sanitizer_reports(self.output.decode("utf-8", "replace"), f"godot {' '.join(map(str, self.process.args[1:]))}")
         if self.over_memory:
             return -1, text + f"\n(stopped: Godot held more than {MEMORY_LIMIT >> 30} GB)"
@@ -993,7 +1039,7 @@ def run_groups(work):
     if wanted("editor"):
         # The checks write files, and a check stopped midway leaves them.
         with scratch() as project:
-            code, output = run(godot, "-e", "--path", str(project), "--", "--editor-checks" + (f"={check}" if check else ""))
+            code, output = run(godot, "-e", "--path", str(project), "--", "--editor-checks" + (f"={check}" if check else ""), timeout=EDITOR_TIMEOUT)
         passed = expect_run("editor checks", code, output, ["editor check: 0 failure(s)"], expected_errors(output, "editor check"))
         if not passed and not check and (first := re.search(r"editor check: FAILED in (\w+): ", output)):
             say(f"Run the check that failed first alone: python tests/engine/run.py <godot> editor --check={first[1]}")
@@ -1248,15 +1294,22 @@ def run_dotnet_group(godot, dotnet):
         # ed1daf0).
         target, twin = ("Object", "Node") if older(ENGINE, "4.8") else ("Node", "Counter")
         code, output = run(godot, "-e", "--path", str(project), "--", "--petrichor-build")
-        refused = [(message, line) for line, message in re.findall(r"^cs_limits\.pet:(\d+):\d+: error: ([^\r\n]*)", output, flags=re.M)]
+        refused = {}
+        for line, message in re.findall(r"^cs_limits\.pet:(\d+):\d+: error: ([^\r\n]*)", output, flags=re.M):
+            refused.setdefault(int(line), []).append(message)
         expect("dotnet build: only cs_limits.pet has errors", ", 1 with errors" in output, output)
-        expect("dotnet build: a C# class has no constructor arguments and no constants, its object members and results are T?, and its untyped ones Variant", [
-            ('Function "new()" takes 0 argument(s), 1 given.', "6"),
-            ('Counter has no constant "Limit".', "7"),
-            (f"Cannot assign a value of type {target}? as Node.", "8"),
-            (f"Cannot assign a value of type {twin}? as Node.", "9"),
-            ("Cannot assign a value of type Variant as int. Convert it first with int(v), or narrow it with `if v is int:`.", "10"),
-        ] == refused, output)
+        expect("dotnet build: cs_limits.pet has one error on each of lines 6 to 10", {line: len(messages) for line, messages in refused.items()} == dict.fromkeys(range(6, 11), 1), output)
+        # Each line for its reason, or for its value's type, named whole (Node?
+        # is not Node??); the compiler's tests hold the rest of the wording.
+        for line, shown, pattern in (
+            (6, "a C# class has no constructor arguments", r"takes 0 argument\(s\)"),
+            (7, "a C# class has no constants", r'no constant "Limit"'),
+            (8, f"an exported object property of a C# class is {target}?", rf"(?<![\w.]){target}\?(?![\w.?])"),
+            (9, f"an object result of a C# class is {twin}?", rf"(?<![\w.]){twin}\?(?![\w.?])"),
+            (10, "an untyped property of a C# class is Variant", r"(?<![\w.])Variant(?![\w.?])"),
+        ):
+            messages = refused.get(line, [])
+            expect(f"dotnet build: {shown}", any(re.search(pattern, message) for message in messages), "\n".join(messages) or f"line {line} has no error")
         code, output = run(godot, "--path", str(project))
         expect_run("dotnet run", code, output, ["dotnet: 0 failure(s)"], expected_errors(output, "dotnet"))
 
