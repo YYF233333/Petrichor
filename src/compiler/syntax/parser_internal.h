@@ -55,9 +55,11 @@ public:
 	bool at_line_end() const; // Newline, Indent, Dedent or EndOfFile
 	TokenIndex advance(); // consumes the current token, returns it
 	bool match(TokenKind p_kind); // consumes it if it is there
-	// Consumes the token if it is there; otherwise reports "Expected
-	// {p_what}, found {token}." (old parser.cpp:206-224) and returns false
-	// without consuming.
+	// Consumes the token if it is there. Otherwise fails at the current token
+	// with "Expected {p_what}, found {token}." (old parser.cpp:206-224): the
+	// message is reported unless the line has failed already, the rest of the
+	// logical line goes into an Error node as fail() takes it, and the result
+	// is false with the cursor at the line's end.
 	bool expect(TokenKind p_kind, const char *p_what);
 	// The name after a keyword: consumes an identifier (or, where
 	// `p_keywords`, any name-like token) and reports "Expected {p_what}…"
@@ -103,8 +105,17 @@ public:
 	// ---- Productions: declarations and statements (PARSE-STMT). ----
 	TreeBuilder::Done class_items(bool p_file); // File or a class Block
 	TreeBuilder::Done member(); // one class item, annotations first
-	TreeBuilder::Done annotations(uint8_t p_places); // a List of Annotation; places are AnnotationPlace bits
-	TreeBuilder::Done params(TokenKind p_close); // a List of Param, up to `)`
+	// The annotations before a member, by the names `p_places` (AnnotationPlace
+	// bits) accepts: a List of Annotation. Where the old parser dropped them,
+	// after an error in them or before an annotation that stands alone (an
+	// export group, a warning region), no node: the result is TreeBuilder::Done{}
+	// (its event 0xFFFFFFFF), and the annotations parsed are left to the node
+	// around, which the caller then closes as an Error or abandons.
+	TreeBuilder::Done annotations(uint8_t p_places);
+	// From `(` at the cursor, the parameters up to the closing bracket
+	// `p_close`, `)` for every caller: a List of Param that owns both brackets.
+	// Without `(` it fails as expect() does and gives a Missing node.
+	TreeBuilder::Done params(TokenKind p_close);
 	TreeBuilder::Done block(); // a Block after a colon: inline or indented
 	TreeBuilder::Done statement();
 
@@ -196,6 +207,7 @@ private:
 
 	// Levels.
 	void lower_level(uint32_t p_level);
+	void hold_report(uint32_t p_level);
 	void too_deep_error(TokenIndex p_token);
 	TreeBuilder::Done take_too_deep_block();
 
@@ -208,6 +220,8 @@ private:
 	TreeBuilder::Done if_statement(const Start &p_node);
 	TreeBuilder::Done match_statement();
 	void match_branch();
+	TokenIndex callee_end(TokenIndex p_token) const;
+	bool call_line() const;
 
 	// Declarations.
 	TreeBuilder::Done annotation(TokenIndex &r_name);

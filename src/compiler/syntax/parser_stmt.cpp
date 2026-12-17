@@ -372,6 +372,16 @@ void Parser::lower_level(uint32_t p_level) {
 	}
 }
 
+// A chain that goes on flat past the limit brings its later parts back to a
+// shallower level while it lasts, which lower_level() would take for the end
+// of the structure: the report, wherever in the chain it was made, then holds
+// until the construct at `p_level` that holds the chain ends.
+void Parser::hold_report(uint32_t p_level) {
+	if (reported_level_ != 0) {
+		reported_level_ = std::min(reported_level_, p_level + 1);
+	}
+}
+
 void Parser::too_deep_error(TokenIndex p_token) {
 	if (!line_failed_ && reported_level_ == 0) {
 		error(tokens().span(p_token), "Code nested more than " + std::to_string(LIMIT) + " levels deep would overflow the compiler's stack; split it up, as into variables or functions.");
@@ -715,6 +725,9 @@ TreeBuilder::Done Parser::if_statement(const Start &p_node) {
 			// report holds for the rest of the chain and ends with the statement.
 			level_ = outer + 1;
 			r_past = !chain_link(r_depth) || r_past;
+			if (r_past) {
+				hold_report(outer);
+			}
 			level_ = r_past ? outer + 1 : r_depth - 1;
 			deepest_ = std::max(deepest_, level_);
 		}
@@ -771,14 +784,50 @@ TreeBuilder::Done Parser::match_statement() {
 	return finish(node, NodeKind::MatchStmt, bit(slot::Match::Subject) | bit(slot::Match::Branches));
 }
 
+// A branch: its patterns, a `when` guard and a block. A line whose only
+// pattern is a value or a call of values and that ends without a colon is a
+// statement where a pattern should be, as when a line cut short leaves the
+// first line of a branch's body there: it is kept as a statement, in an Error
+// node with the block under it (old parser.cpp:1124-1146, with pattern_call(),
+// ast.h:522-543). A value is told from a pattern after it is parsed, a call
+// before, by its tokens, as a call and a constructor pattern make different
+// nodes.
 void Parser::match_branch() {
+	const Start whole = start();
 	const Start node = start();
-	uint8_t slots = bit(slot::MatchBranch::Patterns) | bit(slot::MatchBranch::Body);
 	const Start patterns = start();
-	do {
+	bool statement_line = false;
+	const bool value = !at_word("_") && !at_kind(TokenKind::Var) && !at_kind(TokenKind::BracketOpen) && !at_kind(TokenKind::BraceOpen) && callee_end(cursor_) == NO_TOKEN;
+	if (value || call_line()) {
+		// The pattern's level, then its expression's, as pattern() counts them.
+		const Level level(*this);
+		if (level.too_deep()) {
+			skip_too_deep();
+		} else if (line_failed_ || at_line_end() || after_block()) {
+			expression();
+		} else {
+			const Start part = start();
+			expression();
+			statement_line = !line_failed_ && at_kind(TokenKind::Newline);
+			finish(part, statement_line ? NodeKind::ExprStmt : NodeKind::ValuePattern, bit(slot::Single::Value));
+		}
+	} else {
 		pattern();
-	} while (match(TokenKind::Comma));
+	}
+	if (statement_line) {
+		builder_.abandon(patterns.marker);
+		builder_.abandon(node.marker);
+		expect(TokenKind::Colon, "\":\"");
+		block();
+		finish(whole, NodeKind::Error);
+		return;
+	}
+	builder_.abandon(whole.marker);
+	while (match(TokenKind::Comma)) {
+		pattern();
+	}
 	finish_or_missing(patterns, NodeKind::List);
+	uint8_t slots = bit(slot::MatchBranch::Patterns) | bit(slot::MatchBranch::Body);
 	if (at_word("when")) {
 		advance();
 		expression();
@@ -787,6 +836,60 @@ void Parser::match_branch() {
 	expect(TokenKind::Colon, "\":\"");
 	block();
 	finish(node, NodeKind::MatchBranch, slots);
+}
+
+// The `(` after `A.B` at `p_token`, the callee of a constructor pattern or a
+// call, or NO_TOKEN (old called_names(), parser.cpp:1262-1277).
+TokenIndex Parser::callee_end(TokenIndex p_token) const {
+	TokenIndex token = p_token;
+	while (tokens().kind(token) == TokenKind::Identifier) {
+		token = tokens().next_syntax(token);
+		if (tokens().kind(token) == TokenKind::ParenOpen) {
+			return token;
+		}
+		if (tokens().kind(token) != TokenKind::Period) {
+			return NO_TOKEN;
+		}
+		token = tokens().next_syntax(token);
+	}
+	return NO_TOKEN;
+}
+
+// Whether the line at the cursor is `A.B(...)` and nothing after it, each
+// argument a value: no `_`, `var`, array or dictionary pattern, `..`, field
+// `name =` or constructor, which pattern_call() refused (ast.h:522-543).
+bool Parser::call_line() const {
+	TokenIndex token = callee_end(cursor_);
+	if (token == NO_TOKEN) {
+		return false;
+	}
+	uint32_t depth = 0;
+	bool argument = true;
+	while (true) {
+		token = tokens().next_syntax(token);
+		const TokenKind kind = tokens().kind(token);
+		if (is_layout(kind)) {
+			return false;
+		}
+		if (depth == 0 && argument) {
+			const TokenKind after = tokens().kind(tokens().next_syntax(token));
+			if (kind == TokenKind::Var || kind == TokenKind::BracketOpen || kind == TokenKind::BraceOpen || tokens().is_word(token, "_") || (kind == TokenKind::Period && after == TokenKind::Period) || (kind == TokenKind::Identifier && (after == TokenKind::Equal || callee_end(token) != NO_TOKEN))) {
+				return false;
+			}
+		}
+		argument = false;
+		if (is_opening(kind)) {
+			depth++;
+		} else if (is_closing(kind)) {
+			if (depth == 0) {
+				break;
+			}
+			depth--;
+		} else if (kind == TokenKind::Comma && depth == 0) {
+			argument = true;
+		}
+	}
+	return tokens().kind(tokens().next_syntax(token)) == TokenKind::Newline;
 }
 
 /* Annotations */

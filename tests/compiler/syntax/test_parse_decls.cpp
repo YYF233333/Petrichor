@@ -154,6 +154,22 @@ TEST_CASE("@warning_ignore stands before members and statements, and its regions
 	CHECK(contains(joined(errors_of(in_function("@export pub var y := 1"))), "A statement takes only @warning_ignore."));
 }
 
+// test_checker.cpp:435-461, the parser's part: what parses without a syntax
+// error, each as a script of corpus v1 writes it.
+TEST_CASE("the parser takes GDScript's names match and when, blocks on a line, accessors and lambdas over lines") {
+	CHECK(errors_of(in_function("var a := !true; var b := not a")).empty());
+	// A block on the line of its colon takes the statements up to the end of the
+	// line (modules/gdscript/gdscript_parser.cpp:1966-2010; ed1daf0).
+	CHECK(errors_of(in_function("if randi() > 0: var x := 1; print(x)\nelse: var x := 2; x += 1\nvar x := 3")).empty());
+	CHECK(errors_of("extends Node\n\nfunc f() -> int: print(1); return 0\n").empty());
+	CHECK(errors_of("extends Node\nvar when: Label?\nfunc match(m: Array) -> int:\n\tvar start := m.size()\n\tfor match in m:\n\t\tstart += 1\n\tmatch start:\n\t\t0 when when != None:\n\t\t\tpass\n\treturn start\n").empty());
+	CHECK(errors_of("extends Node\n@export var priority: int = 0:\n\tset = set_priority,\n\tget = get_priority\nvar position_x := 0.0:\n\tget():\n\t\treturn position_x\nfunc set_priority(value: int) -> void:\n\tpriority = value\nfunc get_priority() -> int:\n\treturn priority\n").empty());
+	CHECK(errors_of("extends Node\nvar map:\n\tset = _set_map\nfunc _set_map(value: Node) -> void:\n\tpass\n").empty());
+	CHECK(errors_of(in_function("var add := (func named(a: int,\n\t\tb: int) -> void:\n\tprint(a + b))\nadd.call(1, 2)")).empty());
+	CHECK(errors_of("extends Node\nfunc run(f: Callable, a: float, b: float) -> void:\n\tpass\nfunc go() -> void:\n\trun(\n\t\t\tfunc(v: float) -> void:\n\t\t\t\tprint(v), 0.0, 1.0\n\t\t)\n").empty());
+	CHECK(errors_of("@warning_ignore(\"unused_variable\")\nclass_name Reporter\nextends Node\n").empty());
+}
+
 // test_checker.cpp:418-421. Spec §8.3.
 TEST_CASE("assert takes its condition and message in parentheses") {
 	CHECK(joined(errors_of(in_function("var n := randi()\nassert(n >= 0)\nassert(n >= 0, \"negative: \" + str(n))\nassert(n >= 0, \"negative\",)\nassert(\n\tn >= 0,\n\t\"negative\"\n)"))) == "");

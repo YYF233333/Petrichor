@@ -253,6 +253,30 @@ TEST_CASE("a syntax error in a function body stays in the body, and the declarat
 	}
 }
 
+// A line in a match block whose only pattern is a value or a call of values
+// and that ends without a colon is a statement, as the first line of a
+// branch's body is once the branch's own line is cut away (old
+// parser.cpp:1124-1146, which tests/engine/project/language/release_check.pet
+// meets in the recovery check).
+TEST_CASE("a value or a call where a match expects a branch, without a colon, is kept as a statement") {
+	const Parsed call("func f():\n\tmatch x:\n\t\t\n\t\t\tnotes.append(\"arm\")\n\tnotes.append(\"after\")\n");
+	CHECK(diagnostic_lines(*call.file) == Errors{ "4:23: Expected \":\", found line break." });
+	const NodeIndex branches = call.tree().slot(call.child(call.body(), NodeKind::MatchStmt), syntax::slot::Match::Branches);
+	REQUIRE(call.kinds(branches) == Kinds{ NodeKind::Error });
+	CHECK(call.kinds(call.child(branches, NodeKind::Error)) == Kinds{ NodeKind::ExprStmt, NodeKind::Block });
+	// The block under it is the old branch's body, its errors reported.
+	const Parsed value("func f():\n\tmatch x:\n\t\tcount\n\t\t\tvar y = = 1\n");
+	CHECK(diagnostic_lines(*value.file) == Errors{ "3:8: Expected \":\", found line break.", "4:12: Expected an expression, found \"=\"." });
+	const NodeIndex kept = value.child(value.tree().slot(value.child(value.body(), NodeKind::MatchStmt), syntax::slot::Match::Branches), NodeKind::Error);
+	REQUIRE(value.kinds(kept) == Kinds{ NodeKind::ExprStmt, NodeKind::Block });
+	CHECK(value.kinds(value.child(kept, NodeKind::Block)) == Kinds{ NodeKind::VarDecl });
+	// A pattern that is no value stays a pattern of its branch.
+	const Parsed bind("func f():\n\tmatch x:\n\t\tSome(var y)\n\t\t\tpass\n");
+	CHECK(diagnostic_lines(*bind.file) == Errors{ "3:14: Expected \":\", found line break." });
+	const NodeIndex branch = bind.tree().slot(bind.child(bind.body(), NodeKind::MatchStmt), syntax::slot::Match::Branches);
+	CHECK(bind.kinds(branch) == Kinds{ NodeKind::MatchBranch });
+}
+
 // Brackets left open are recovered by lexing again where the parser asks,
 // each time at a line break no earlier run asked at (parser.h). Here every
 // line opens a bracket that swallows the next, deeper line, so each line needs

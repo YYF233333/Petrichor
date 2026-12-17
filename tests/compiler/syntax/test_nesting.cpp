@@ -156,6 +156,10 @@ TEST_CASE("the parser reports code nested far past the limit once, without a cra
 		body + repeat("(", 20000) + "1" + repeat(")", 20000) + "\n",
 		body + "1" + repeat(" + 1", 20000) + "\n",
 		body + "\"a\"" + repeat(".to_upper()", 5000) + "\n",
+		// Not in the old test; a ternary chain past the limit goes on flat,
+		// as the elif chain below does, and is reported once as the old parser
+		// reported it (parser.cpp:455-476, 131-147).
+		body + repeat("1 if c else ", 2000) + "1\n",
 		"extends Node\n\nfunc f() -> void:\n\tvar c := 0\n\tif c == 0:\n\t\tpass\n" + repeat("\telif c == 1:\n\t\tpass\n", 20000),
 		blocks,
 	};
