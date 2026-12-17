@@ -238,6 +238,22 @@ TEST_CASE("a file converted takes the trees whose enums and static methods it us
 	CHECK(reversal.texts.size() == 2);
 }
 
+// A node's path after "$" or "%" names a node, through which a call is no
+// class-level access (spec §11.3).
+TEST_CASE("a file converted that reaches a node by a class's name takes no tree for it") {
+	FakeProject project;
+	compiler::Scene scene;
+	scene.path = "res://hud.tscn";
+	scene.nodes = { { ".", "Node", "res://hud.pet" }, { "Base", "Node", "res://base.pet" } };
+	project.scenes = { scene };
+	project.add_script("res://base.pet", "class_name Base\nextends Node\n\n\npub static func make() -> int:\n\treturn 1\n", "Base");
+	project.add_script("res://hud.pet", "extends Node\n\n\nfunc f() -> int:\n\treturn $Base.make()\n");
+	const compiler::Reversal reversal = compiler::reverse(fake_engine(), project, { "res://hud.pet" });
+	CHECK(reversal.added.empty());
+	CHECK(reversal.left_out.empty());
+	CHECK(reversal.texts.count("res://hud.pet") == 1);
+}
+
 TEST_CASE("the paths of the files converted are renamed in their scripts") {
 	FakeProject project;
 	project.add_script("res://a.pet", "extends Node\nconst B = preload(\"b.pet\")\nconst C = preload(\"res://c.pet\")\n");

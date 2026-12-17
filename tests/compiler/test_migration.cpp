@@ -56,6 +56,24 @@ TEST_CASE("a migration takes the inheritance tree and the files that GDScript co
 	CHECK(taken.unknown.empty());
 }
 
+// GDScript looks a class up through its inner classes and in a preload()
+// written where it is used too, and not in a node path after "$", which names
+// a node (spec §11.3; modules/gdscript/gdscript_parser.cpp:3568-3580; 6b1d992).
+TEST_CASE("a migration takes the files that use a class at class level through its inner classes or a preload, and not through a node's path") {
+	FakeProject project;
+	project.add_script("res://vest.gd", "class_name Vest\nextends Node\n\n\nstatic func make() -> Node:\n\treturn null\n\n\nclass Inner:\n\tclass Settings:\n\t\tstatic func flush() -> void:\n\t\t\tpass\n", "Vest");
+	project.add_script("res://layer.gd", "extends Node\nenum PlayMode { IN, OUT }\n");
+	project.add_script("res://cli.gd", "extends Node\n\n\nfunc f() -> void:\n\tVest.Inner.Settings.flush()\n");
+	project.add_script("res://resources.gd", "extends Node\nconst MODE = \\\npreload(\"res://layer.gd\").PlayMode\n");
+	project.add_script("res://hud.gd", "extends Node\n\n\nfunc f() -> void:\n\t$Vest.make()\n\t%Vest.make()\n");
+	const compiler::MigrationSet taken = compiler::migration_set(fake_engine(), project, { "res://vest.gd", "res://layer.gd" });
+	CHECK(taken.added == Pairs{
+								 { "res://cli.gd", "calls the static method Inner.Settings.flush() of res://vest.gd" },
+								 { "res://resources.gd", "uses preload(\"res://layer.gd\").PlayMode of res://layer.gd in a constant expression" },
+						 });
+	CHECK(taken.files == std::set<std::string>{ "res://cli.gd", "res://layer.gd", "res://resources.gd", "res://vest.gd" });
+}
+
 // Spec §12.6 runs a file with @tool in the editor, as GDScript does.
 TEST_CASE("a migration takes a file with @tool and its inheritance tree") {
 	const FakeProject project = gdscript_project();
