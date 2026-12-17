@@ -213,6 +213,7 @@ def check_targets(godot, templates, addon, tmp, presets):
     # place of the build and the acceptance project's presets.
     language = tmp / "language"
     shutil.copytree(engine.PROJECT, language, ignore=shutil.ignore_patterns(".godot", "bin", "petrichor.gdextension*", "editor_check_*"))
+    engine.write_line_breaks(language)
     shutil.copy(project / "export_presets.cfg", language)
     settings = language / "project.godot"
     settings.write_text(re.sub(r"^run/main_scene=.*$", 'run/main_scene="res://language/language.tscn"', settings.read_text(encoding="utf-8"), flags=re.M), encoding="utf-8")
