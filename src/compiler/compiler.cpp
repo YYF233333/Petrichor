@@ -22,7 +22,7 @@ CompileResult compile(const std::string &p_source, const EngineApi &p_engine, co
 	CompileResult result;
 	r_class = parse(p_source, result.errors);
 	// With syntax errors only they are reported, but the checker runs on the
-	// recovered tree all the same, as the tools will (architecture §2.1).
+	// recovered tree all the same, as the tools will.
 	std::vector<Diagnostic> unreported;
 	const bool parsed = result.errors.empty();
 	check(r_class, p_engine, p_options, parsed ? result.errors : unreported, r_classes, &result.references, parsed ? &result.warnings : nullptr, nullptr, &result.node_paths);
@@ -35,12 +35,7 @@ CompileResult compile(const std::string &p_source, const EngineApi &p_engine, co
 		});
 	}
 	if (result.ok() && !p_options.inflows) {
-		const StructLookup structs = [&](const Type &p_struct) -> const StructDecl * {
-			const ClassDecl *decl = r_classes.declarations(p_struct.script);
-			const StructDecl *found = decl ? decl->find_struct(p_struct.interface_name()) : nullptr;
-			return found && !r_classes.errors_in(found) ? found : nullptr;
-		};
-		result.module = lower(r_class, p_options.mode == CheckMode::Declarations, result.errors, structs, p_options.optimizations);
+		result.module = lower(r_class, p_options.mode == CheckMode::Declarations, result.errors, &r_classes, p_options.optimizations);
 		const uint64_t source_hash = bytecode::hash_source(p_source);
 		const auto hash = [&](bytecode::Module &r_module, const auto &p_self) -> void {
 			r_module.source_hash = source_hash;
@@ -89,13 +84,15 @@ std::map<std::string, std::vector<CheckedEdit>> fixed_together(const std::vector
 
 namespace {
 
-// A round of fix_all().
+// A round of fix_all(), of the errors' fixes and the hints'.
 std::vector<CheckedEdit> fix_round(const CompileResult &p_result, FixKind p_kind) {
 	std::vector<std::pair<const Fix *, std::string>> fixes;
-	for (const Diagnostic &error : p_result.errors) {
-		for (const Fix &fix : error.fixes) {
-			if (fix.kind == p_kind && fix.automatic() && error.file.empty() && std::all_of(fix.edits.begin(), fix.edits.end(), [](const Fix::Edit &p_edit) { return p_edit.file.empty(); })) {
-				fixes.emplace_back(&fix, std::string());
+	for (const std::vector<Diagnostic> *diagnostics : { &p_result.errors, &p_result.warnings }) {
+		for (const Diagnostic &diagnostic : *diagnostics) {
+			for (const Fix &fix : diagnostic.fixes) {
+				if (fix.kind == p_kind && fix.automatic() && diagnostic.file.empty() && std::all_of(fix.edits.begin(), fix.edits.end(), [](const Fix::Edit &p_edit) { return p_edit.file.empty(); })) {
+					fixes.emplace_back(&fix, std::string());
+				}
 			}
 		}
 	}

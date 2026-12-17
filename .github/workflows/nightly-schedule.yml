@@ -1,0 +1,19 @@
+name: Nightly schedule
+
+# GitHub runs a schedule on the default branch, main, which changes only at a
+# release. This starts Nightly on dev, with dev's definition, each night.
+on:
+  schedule:
+    - cron: "0 18 * * *"
+
+jobs:
+  dispatch:
+    name: start Nightly on dev
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run nightly.yml --ref dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

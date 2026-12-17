@@ -1,6 +1,6 @@
 # 开发方式
 
-English: [how-it-is-built.md](how-it-is-built.md)
+English: [v0.5.0](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/how-it-is-built.md)
 
 Petrichor 的大部分代码由 AI 编码代理写成，没有人逐行读过。本页说明谁做什么，正确性靠什么建立，出了缺陷谁负责，以及哪些地方还没有验证。
 
@@ -21,7 +21,13 @@ Petrichor 的大部分代码由 AI 编码代理写成，没有人逐行读过。
 - **优化和自己比。** 按种子生成的程序在全部优化打开、每项单独关闭和全部关闭时各跑一遍，输出必须相同。重跑的命令是 `python tests/engine/run.py <Godot 编辑器> differential`。
 - **改坏的源码不能让编译器崩溃。** `tests/compiler/bin/compiler_tests --fuzz=<种子>:<个数>` 把每个测试源码的 token 和行删除、重复或交换，再逐个编译。
 
-[CI](https://github.com/YYF233333/Petrichor/actions) 在每次推送时运行这些检查，结果公开。编译器测试在 Windows、Linux 和 macOS 上运行，还在 sanitizer 下再跑一遍；引擎测试在每个支持的 Godot 版本上运行。CI 还把发布包装进官方编辑器，用官方模板导出。
+推送到 `dev` 或 `main` 的改动涉及教程或 Markdown 以外的文件时，会触发 [Fast CI](../.github/workflows/ci.yml)。
+它在 Linux 上跑编译器测试，还用 sanitizer 检查编译器。
+引擎部分用 Godot 4.8 跑 `game` 和 `language` 两组测试，再用打包的插件检查教程示例。
+
+[完整矩阵](../.github/workflows/full-matrix.yml)由每晚测试 `dev` 的[夜间任务](../.github/workflows/nightly.yml)调用，推送 `v*` 标签或手动启动也会运行。
+它在 Windows、Linux 和 macOS 上跑编译器测试，覆盖多个引擎版本，还用官方编辑器和模板验收导出。
+要确认某次改动通过了哪些检查，可以在[公开记录](https://github.com/YYF233333/Petrichor/actions)里按提交号查看对应任务。
 
 ## 出了缺陷谁负责
 

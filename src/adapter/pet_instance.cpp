@@ -9,7 +9,6 @@
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/node.hpp>
 
-#include <algorithm>
 #include <new>
 #include <optional>
 
@@ -103,21 +102,16 @@ void free_method_list(GDExtensionScriptInstanceDataPtr, const GDExtensionMethodI
 
 /* Instance */
 
-static std::vector<std::shared_ptr<const ClassImage>> image_chain(const std::shared_ptr<const ClassImage> &p_image) {
-	std::vector<std::shared_ptr<const ClassImage>> chain;
-	for (auto image = p_image; image; image = image->base) {
-		chain.push_back(image);
+static bool parent_fits(const ClassHandle &p_image, Object *p_node) {
+	for (ClassLocation ancestor : p_image->lineage) {
+		if (!vm::check_parent(p_image.file->at(ancestor), p_node)) {
+			return false;
+		}
 	}
-	return chain;
+	return true;
 }
 
-// @parent(T) of each class of the chain, base first (spec §6.4).
-static bool parent_fits(const std::shared_ptr<const ClassImage> &p_image, Object *p_node) {
-	const auto chain = image_chain(p_image);
-	return std::all_of(chain.rbegin(), chain.rend(), [&](const auto &p_class) { return vm::check_parent(*p_class, p_node); });
-}
-
-PetInstance::PetInstance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, Object *p_owner) :
+PetInstance::PetInstance(PetScript *p_script, const ClassHandle &p_image, Object *p_owner) :
 		owner(p_owner->_owner), owner_object(p_owner), script(Ref<PetScript>(p_script)), storage(std::make_shared<InstanceStorage>(p_image, instance_id(p_owner))), image(p_image) {
 	p_script->instance_made(this);
 	storage->script_instance = gdextension_interface::script_instance_create3(&info, this);
@@ -142,45 +136,25 @@ bool PetInstance::initialize(bool p_init_later) {
 	const bytecode::Function &init = made_as.module.functions[made_as.user_init];
 	if (!init.takes(0)) {
 		// GDScript creates no instance then (modules/gdscript/gdscript.cpp:192-203, 406-424).
-		vm::report_error(made_as, "_init", int(init.line), vformat("%s was constructed without arguments, but its _init() requires them; construct it with new(...).", made_as.global_name == StringName() ? String(made_as.path) : String(made_as.global_name)));
+		vm::report_error(made_as, "_init", int(init.line), vformat("%s was constructed without arguments, but its _init() requires them; construct it with new(...).", class_label(made_as)));
 		return false;
 	}
 	GDExtensionCallError error;
 	bool failed = false;
-	vm::call(made_on.self_image, made_as.user_init, made_on, nullptr, 0, error, &failed);
+	vm::invoke_engine(made_on.self_image, made_as.user_init, made_on, nullptr, 0, error, &failed);
 	return !failed;
 }
 
-#if GODOT_VERSION_MINOR < 5
-// Godot lets an extension set a script instance on an object from 4.5 (engine
-// facts). Before, new() sets the script, and the engine makes the instance in
-// set_script(), which then takes this.
-struct Attaching {
-	bool without_init;
-	bool initialized = false;
-};
-static thread_local Attaching *attaching = nullptr;
-#endif
-
-void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImage> &p_image, Object *p_owner) {
+void *create_instance(PetScript *p_script, const ClassHandle &p_image, Object *p_owner) {
+	vm::use_class(*p_image);
 	PetInstance *instance = memnew(PetInstance(p_script, p_image, p_owner));
 	void *made = instance->storage->script_instance;
-#if GODOT_VERSION_MINOR >= 5
 	// On the object before the initializers run, as GDScript's
 	// instance_create() sets its own (modules/gdscript/gdscript.cpp:406-424,
 	// 168; ed1daf0); the engine then sets the same pointer
 	// (core/object/object.cpp:987).
 	gdextension_interface::object_set_script_instance(p_owner->_owner, made);
 	const bool initialized = instance->initialize(false);
-#else
-	// The engine sets it once this returns (core/object/object.cpp:982;
-	// 4.4.1-stable).
-	Attaching *asked = std::exchange(attaching, nullptr);
-	const bool initialized = instance->initialize(asked && asked->without_init);
-	if (asked) {
-		asked->initialized = initialized;
-	}
-#endif
 	// A script that joins a node with a parent, by set_script() or as an
 	// inherited scene sets it, gets no NOTIFICATION_PARENTED (spec §6.4). A
 	// scene sets a parent's script before its children's
@@ -192,15 +166,7 @@ void *create_instance(PetScript *p_script, const std::shared_ptr<const ClassImag
 	return made;
 }
 
-bool attaching_new() {
-#if GODOT_VERSION_MINOR < 5
-	return attaching != nullptr;
-#else
-	return false;
-#endif
-}
-
-bool attach_instance(Object *p_object, const StringName &p_class, const Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized) {
+bool attach_instance(Object *p_object, const StringName &p_class, const Variant &p_script, const ClassHandle &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized) {
 	// The image names its script by its ObjectID.
 	if (!p_image || object_id_of(p_script) != uint64_t(p_image->script) || p_image->module.declarations_only || p_image->module.is_abstract ||
 			(p_class != p_image->base_class && !ClassDBSingleton::get_singleton()->is_parent_class(p_class, p_image->base_class))) {
@@ -209,24 +175,15 @@ bool attach_instance(Object *p_object, const StringName &p_class, const Variant 
 		p_object->set_script(p_script);
 		return false;
 	}
-#if GODOT_VERSION_MINOR >= 5
 	PetScript *script = static_cast<PetScript *>(internal::get_object_instance_binding(object_pointer(p_script)));
+	vm::use_class(*p_image);
 	PetInstance *instance = memnew(PetInstance(script, p_image, p_object));
 	gdextension_interface::object_set_script_instance(p_object->_owner, instance->storage->script_instance);
 	if (r_instance) {
-		*r_instance = ScriptedObject{ p_image, instance->context() };
+		*r_instance = ScriptedObject{ p_image, { instance->storage, p_object, p_image } };
 	}
 	r_initialized = instance->initialize(p_without_init);
 	return true;
-#else
-	Attaching asked{ p_without_init };
-	attaching = &asked;
-	p_object->set_script(p_script);
-	attaching = nullptr;
-	r_initialized = asked.initialized;
-	ScriptedObject made;
-	return resolve_instance(p_object->_owner, r_instance ? *r_instance : made);
-#endif
 }
 
 // The members go when no call runs on them any more (spec §3.3).
@@ -269,29 +226,29 @@ bool resolve_placeholder(GDExtensionObjectPtr p_object, const StringName &p_memb
 	if (script.is_null() || !script->has_placeholder(object)) {
 		return false;
 	}
-	const String path = script->get_script_path();
+	// Of its file, which has the @tool, the errors and the saves.
+	const String path = script->get_script_path().get_slice("::", 0);
 	if (!script->_is_tool()) {
 		r_why = vformat("%s has no @tool, so it does not run in the editor", path);
-	} else if (!script->get_image()) {
+	} else if (!script->snapshot(ImageUse::Current)) {
 		r_why = vformat("%s has errors", path);
 	} else {
 		// The object's instance was retired by a save (PetScript::retire()).
 		r_why = vformat("%s changed more than function bodies since this object ran it; reopen its scene to run the new version", path);
 	}
-	const std::shared_ptr<const ClassImage> declared = script->declared();
+	const ClassHandle declared = script->snapshot(ImageUse::Declarations);
 	const int index = declared ? declared->find_member(p_member) : -1;
 	r_exported = index >= 0 && declared->module.members[index].is_export;
 	return true;
 }
 
-// For code that runs, so in the editor compiled in full first.
-std::shared_ptr<const ClassImage> resolve_script(const Variant &p_script, bool p_linked) {
+// For code that runs, so in the editor compiled in full first, or as declared.
+ClassHandle resolve_script(const Variant &p_script, bool p_declared) {
 	const Ref<PetScript> script = p_script;
 	if (script.is_null()) {
 		return nullptr;
 	}
-	script->runnable_image();
-	return p_linked ? script->linked_image() : script->get_image();
+	return script->snapshot(p_declared ? ImageUse::Declarations : ImageUse::ForCall);
 }
 
 Variant resolve_inner_script(const Variant &p_script, const String &p_name) {
@@ -326,9 +283,9 @@ static const bytecode::Member *visible_member(const ClassImage &p_image, const S
 // A call that took the script freed the instance, so the context is taken
 // once, before the first (spec §3.3).
 template <typename Handled>
-static bool call_each(PetInstance *p_instance, const std::shared_ptr<const ClassImage> &p_image, ClassImage::Virtual p_virtual, const Variant **p_args, int p_argc, const Handled &p_handled) {
+static bool call_each(PetInstance *p_instance, const ClassHandle &p_image, ClassImage::Virtual p_virtual, const Variant **p_args, int p_argc, const Handled &p_handled) {
 	std::optional<InstanceContext> context;
-	for (const ClassImage *owner = p_image.get(); owner; owner = owner->base.get()) {
+	for (const ClassImage *owner = p_image.get(); owner; owner = owner->base_ptr()) {
 		const int index = owner->virtual_function(p_virtual);
 		if (index < 0 || owner->module.functions[index].is_inherited) {
 			continue;
@@ -339,7 +296,7 @@ static bool call_each(PetInstance *p_instance, const std::shared_ptr<const Class
 		}
 		GDExtensionCallError error;
 		bool failed = false;
-		const Variant result = vm::call(owner->self(), index, *context, p_args, p_argc, error, &failed);
+		const Variant result = vm::invoke_engine(owner->self_handle(), index, *context, p_args, p_argc, error, &failed);
 		if (failed || error.error != GDEXTENSION_CALL_OK) {
 			return false;
 		}
@@ -353,7 +310,7 @@ static bool call_each(PetInstance *p_instance, const std::shared_ptr<const Class
 // The nearest _validate_property(), an ordinary override, changes a property
 // in the dictionary it is given (doc/classes/Object.xml:369;
 // modules/gdscript/gdscript.cpp:1710-1729; ed1daf0).
-static bool validate_property(PetInstance *p_instance, const std::shared_ptr<const ClassImage> &p_image, Dictionary &r_property) {
+static bool validate_property(PetInstance *p_instance, const ClassHandle &p_image, Dictionary &r_property) {
 	const int index = p_image->virtual_function(ClassImage::Virtual::ValidateProperty);
 	if (index < 0) {
 		return false;
@@ -362,13 +319,13 @@ static bool validate_property(PetInstance *p_instance, const std::shared_ptr<con
 	const Variant *args[] = { &property };
 	GDExtensionCallError error;
 	bool failed = false;
-	vm::call(p_image, index, p_instance->context(), args, 1, error, &failed);
+	vm::invoke_engine(p_image, index, p_instance->context(), args, 1, error, &failed);
 	return !failed && error.error == GDEXTENSION_CALL_OK;
 }
 
 static GDExtensionBool instance_set(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionConstVariantPtr p_value) {
 	PetInstance *instance = self(p_instance);
-	const std::shared_ptr<const ClassImage> image = instance->current_image();
+	const ClassHandle image = instance->current_image();
 	const bytecode::Member *member = visible_member(*image, as_name(p_name));
 	const Variant &value = *reinterpret_cast<const Variant *>(p_value);
 	if (!member) {
@@ -387,7 +344,7 @@ static GDExtensionBool instance_set(GDExtensionScriptInstanceDataPtr p_instance,
 
 static GDExtensionBool instance_get(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionVariantPtr r_ret) {
 	PetInstance *instance = self(p_instance);
-	const std::shared_ptr<const ClassImage> image = instance->current_image();
+	const ClassHandle image = instance->current_image();
 	const bytecode::Member *member = visible_member(*image, as_name(p_name));
 	if (!member) {
 		// A signal reads as a Signal, as in GDScript (modules/gdscript/gdscript.cpp:1648-1651).
@@ -425,7 +382,7 @@ static GDExtensionBool instance_get(GDExtensionScriptInstanceDataPtr p_instance,
 // _validate_property(), as in GDScript (modules/gdscript/gdscript.cpp:1731-1848; ed1daf0).
 static const GDExtensionPropertyInfo *instance_get_property_list(GDExtensionScriptInstanceDataPtr p_instance, uint32_t *r_count) {
 	PetInstance *instance = self(p_instance);
-	const std::shared_ptr<const ClassImage> image = instance->current_image();
+	const ClassHandle image = instance->current_image();
 	TypedArray<Dictionary> list = visible_properties(*image);
 	call_each(instance, image, ClassImage::Virtual::GetPropertyList, nullptr, 0, [&](const ClassImage &p_class, const bytecode::Function &p_function, const Variant &p_added) {
 		const Array added = p_added;
@@ -452,7 +409,7 @@ static const GDExtensionPropertyInfo *instance_get_property_list(GDExtensionScri
 // has no value to keep; writing its null back would fail the entry check.
 static void instance_property_state(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionScriptInstancePropertyStateAdd p_add, void *p_userdata) {
 	PetInstance *instance = self(p_instance);
-	const std::shared_ptr<const ClassImage> image = instance->current_image();
+	const ClassHandle image = instance->current_image();
 	uint32_t count = 0;
 	const GDExtensionPropertyInfo *list = instance_get_property_list(p_instance, &count);
 	for (uint32_t i = 0; i < count; i++) {
@@ -473,7 +430,7 @@ static void instance_property_state(GDExtensionScriptInstanceDataPtr p_instance,
 // revert to; other initializers run per instance (spec §6.1).
 static GDExtensionBool instance_property_can_revert(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name) {
 	PetInstance *instance = self(p_instance);
-	const std::shared_ptr<const ClassImage> image = instance->current_image();
+	const ClassHandle image = instance->current_image();
 	const Variant name = as_name(p_name);
 	const Variant *args[] = { &name };
 	if (call_each(instance, image, ClassImage::Virtual::PropertyCanRevert, args, 1, [](const ClassImage &, const bytecode::Function &, const Variant &p_can) { return bool(p_can); })) {
@@ -485,7 +442,7 @@ static GDExtensionBool instance_property_can_revert(GDExtensionScriptInstanceDat
 
 static GDExtensionBool instance_property_get_revert(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionVariantPtr r_ret) {
 	PetInstance *instance = self(p_instance);
-	const std::shared_ptr<const ClassImage> image = instance->current_image();
+	const ClassHandle image = instance->current_image();
 	Variant &ret = *reinterpret_cast<Variant *>(r_ret);
 	const Variant name = as_name(p_name);
 	const Variant *args[] = { &name };
@@ -507,7 +464,7 @@ static GDExtensionBool instance_property_get_revert(GDExtensionScriptInstanceDat
 // script last (core/object/object.cpp:565, core/object/script_language_extension.h:757-778; ed1daf0).
 static GDExtensionBool instance_validate_property(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionPropertyInfo *p_property) {
 	PetInstance *instance = self(p_instance);
-	const std::shared_ptr<const ClassImage> image = instance->current_image();
+	const ClassHandle image = instance->current_image();
 	if (image->virtual_function(ClassImage::Virtual::ValidateProperty) < 0) {
 		return false;
 	}
@@ -538,14 +495,14 @@ static GDExtensionObjectPtr instance_get_owner(GDExtensionScriptInstanceDataPtr 
 }
 
 static const GDExtensionMethodInfo *instance_get_method_list(GDExtensionScriptInstanceDataPtr p_instance, uint32_t *r_count) {
-	const std::shared_ptr<const ClassImage> image = self(p_instance)->current_image();
+	const ClassHandle image = self(p_instance)->current_image();
 	const TypedArray<Dictionary> list = visible_methods(*image);
 	*r_count = uint32_t(list.size());
 	return make_method_list(list);
 }
 
 static GDExtensionVariantType instance_get_property_type(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionBool *r_is_valid) {
-	const std::shared_ptr<const ClassImage> image = self(p_instance)->current_image();
+	const ClassHandle image = self(p_instance)->current_image();
 	const bytecode::Member *member = visible_member(*image, as_name(p_name));
 	*r_is_valid = member != nullptr;
 	return member ? GDExtensionVariantType(variant_type(image->types[member->type])) : GDEXTENSION_VARIANT_TYPE_NIL;
@@ -556,7 +513,7 @@ static GDExtensionBool instance_has_method(GDExtensionScriptInstanceDataPtr p_in
 }
 
 static GDExtensionInt instance_get_method_argument_count(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionConstStringNamePtr p_name, GDExtensionBool *r_is_valid) {
-	const std::shared_ptr<const ClassImage> image = self(p_instance)->current_image();
+	const ClassHandle image = self(p_instance)->current_image();
 	const int index = PetScript::find_visible_function(*image, as_name(p_name));
 	*r_is_valid = index >= 0;
 	return index >= 0 ? GDExtensionInt(image->module.functions[index].fixed_params()) : 0;
@@ -570,7 +527,7 @@ static void instance_call(GDExtensionScriptInstanceDataPtr p_instance, GDExtensi
 	r_error->error = GDEXTENSION_CALL_OK;
 
 	// One snapshot for the lookup and the call.
-	std::shared_ptr<const ClassImage> image = instance->current_image();
+	ClassHandle image = instance->current_image();
 	const int index = PetScript::find_visible_function(*image, method);
 	if (index < 0) {
 		// A _ready() runs the @onready initializers itself (READY), and the
@@ -583,44 +540,37 @@ static void instance_call(GDExtensionScriptInstanceDataPtr p_instance, GDExtensi
 		r_error->error = GDEXTENSION_CALL_ERROR_INVALID_METHOD;
 		return;
 	}
-	result = vm::call(std::move(image), index, instance->context(), args, p_argument_count, *r_error);
+	result = vm::invoke_engine(std::move(image), index, instance->context(), args, p_argument_count, *r_error);
 }
 
-// The engine sends notifications to the script instance instead of calling
-// _notification(); GDScript calls it on every script of the inheritance chain
-// (modules/gdscript/gdscript.cpp:1968-2000), and a class of this language is one.
 static void instance_notification(GDExtensionScriptInstanceDataPtr p_instance, int32_t p_what, GDExtensionBool p_reversed) {
 	PetInstance *instance = self(p_instance);
 	if (p_what == Object::NOTIFICATION_PREDELETE) {
 		vm::record_free(instance->storage->owner_id);
 		tasks::cancel_owner(instance->storage);
 	}
-	const std::shared_ptr<const ClassImage> image = instance->current_image();
-	// Sent as the node gets a parent (scene/main/node.cpp:1699; ed1daf0), before
-	// _notification() (spec §6.4).
+	const ClassHandle image = instance->current_image();
 	if (p_what == Node::NOTIFICATION_PARENTED && !parent_fits(image, instance->owner_object)) {
 		return;
 	}
-	// A class lists the _notification() it inherits.
 	if (image->virtual_function(ClassImage::Virtual::Notification) < 0) {
 		return;
-	}
-	auto chain = image_chain(image);
-	if (!p_reversed) {
-		std::reverse(chain.begin(), chain.end());
 	}
 	InstanceContext context = instance->context();
 	context.self_image = image;
 	const Variant what = int64_t(p_what);
 	const Variant *args[] = { &what };
-	for (const auto &owner : chain) {
-		const int index = owner->virtual_function(ClassImage::Virtual::Notification);
-		if (index < 0 || owner->module.functions[index].is_inherited) {
+	const std::vector<ClassLocation> &lineage = image->lineage;
+	for (size_t i = 0; i < lineage.size(); i++) {
+		const ClassLocation ancestor = lineage[p_reversed ? lineage.size() - 1 - i : i];
+		const ClassImage &owner = image.file->at(ancestor);
+		const int index = owner.virtual_function(ClassImage::Virtual::Notification);
+		if (index < 0 || owner.module.functions[index].is_inherited) {
 			continue;
 		}
 		GDExtensionCallError error;
 		bool failed = false;
-		vm::call(owner, index, context, args, 1, error, &failed);
+		vm::invoke_engine(image.file->resolve(ancestor), index, context, args, 1, error, &failed);
 		if (failed) {
 			return;
 		}
@@ -630,7 +580,7 @@ static void instance_notification(GDExtensionScriptInstanceDataPtr p_instance, i
 // The engine's to_string() asks the instance (modules/gdscript/gdscript.cpp:2003-2022).
 static void instance_to_string(GDExtensionScriptInstanceDataPtr p_instance, GDExtensionBool *r_is_valid, GDExtensionStringPtr r_out) {
 	PetInstance *instance = self(p_instance);
-	const std::shared_ptr<const ClassImage> image = instance->current_image();
+	const ClassHandle image = instance->current_image();
 	const int index = image->virtual_function(ClassImage::Virtual::ToString);
 	*r_is_valid = false;
 	if (index < 0) {
@@ -638,7 +588,7 @@ static void instance_to_string(GDExtensionScriptInstanceDataPtr p_instance, GDEx
 	}
 	GDExtensionCallError error;
 	bool failed = false;
-	const Variant text = vm::call(image, index, instance->context(), nullptr, 0, error, &failed);
+	const Variant text = vm::invoke_engine(image, index, instance->context(), nullptr, 0, error, &failed);
 	if (!failed && error.error == GDEXTENSION_CALL_OK) {
 		*reinterpret_cast<String *>(r_out) = text;
 		*r_is_valid = true;

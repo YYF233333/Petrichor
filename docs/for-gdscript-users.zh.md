@@ -1,6 +1,6 @@
 # 给 GDScript 用户
 
-English: [for-gdscript-users.md](for-gdscript-users.md)
+English: [v0.5.0](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/for-gdscript-users.md)
 
 Petrichor 沿用 GDScript 的语法，改变的是编译器检查什么。本页说明它为什么是一门独立的语言，你的代码搬过来会遇到什么，哪些地方行为不同，以及怎么迁移、怎么转回去。
 
@@ -82,7 +82,7 @@ GDScript 在运行时出错，或者悄悄给出错误结果（比如默认值�
 addons/petrichor/pet migrate --dry-run
 ```
 
-可以迁移整个项目，也可以只迁移一部分文件和文件夹。有些文件会留在 GDScript：带 `@tool` 的脚本（等 0.5），`addons/` 下的插件，以及这些文件通过类名用到的脚本。四个步骤和报告的读法见上手指南的[从 GDScript 迁移](getting-started.zh.md#从-gdscript-迁移)。
+可以迁移整个项目，也可以只迁移一部分文件和文件夹。0.5 起，带 `@tool` 的脚本和它的继承树也按普通脚本的规则迁移。`res://addons/` 下的插件默认留在 GDScript。想迁移某个插件，把它目录里的路径传给命令。四个步骤和报告的读法见上手指南的[从 GDScript 迁移](getting-started.zh.md#从-gdscript-迁移)。
 
 ## 转回去
 

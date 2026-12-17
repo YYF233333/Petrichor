@@ -2,7 +2,7 @@
 
 Petrichor 是面向 Godot 4 的静态类型脚本语言，沿用 GDScript 的语法。它以标准 GDExtension 交付，装进官方编辑器即可使用，导出也复用官方模板，无需自编译引擎。除规范明确列出的几处差异外，按 GDScript 习惯写出的代码要么行为一致，要么在编译期报错并给出修改建议。
 
-当前版本：**0.4.0**（0.x 预览阶段，详见[状态与路线图](#状态与路线图)） · English: [README.md](README.md)
+当前版本：**0.5.0**（0.x 预览阶段，详见[状态与路线图](#状态与路线图)） · English: [v0.5.0](https://github.com/YYF233333/Petrichor/blob/v0.5.0/README.md)
 
 ![脚本中的节点路径对不上节点时，场景面板会在对应节点上标出错误](docs/images/scene-error.png)
 
@@ -90,7 +90,7 @@ func restart_cast(enemy: Node3D):
 
 内置编辑器支持补全、悬停类型、跳转定义、查找引用、重命名、快速修复、格式化、断点和函数体热重载。在场景面板重命名或移动节点时，脚本里的对应路径也会同步更新。除内置编辑器外，还提供 VS Code 扩展、`pet` 命令行工具和 LSP 桥接，并可与项目里的 GDScript 插件和 C# 代码直接混用。完整规则见[语言规范](docs/language-spec.zh.md)。
 
-在微基准测试中，纯计算比 GDScript 快 1.2 到 3.5 倍，引擎属性读写快约 1.6 倍。调用引擎方法、发信号和创建对象主要耗时在引擎内部，两者表现相近，项目启动时间也持平（[基准数据](docs/architecture.md#4-性能)）。
+在微基准测试中，纯计算比 GDScript 快 1.2 到 3.5 倍，引擎属性读写快约 1.6 倍。调用引擎方法、发信号和创建对象主要耗时在引擎内部，两者表现相近，项目启动时间也持平（[基准数据](https://github.com/YYF233333/Petrichor/blob/6fddfd68f736fceb4ff35ece6b3af3b4870ee351/docs/architecture.md#4-性能)）。
 
 整段程序的结果目前有快有慢。[GDNC](https://github.com/anomaleigh/gdnc) 的 46 项基准（其中 10 项取自 [Grit](https://github.com/DasDarki/grit)）先由 `pet migrate` 转换，留下的编译错误由人工处理，然后在导出的游戏里运行（2026-12-05，早于 0.4）。结果是 13 项快于 GDScript，33 项慢于 GDScript；按几何平均算，Petrichor 的耗时约为 GDScript 的 1.8 倍。带类型的数值循环，速度是 GDScript 的 2.0 到 2.5 倍。大量使用数组、字典、字符串、脚本对象和无类型值的代码更慢，最慢的一项只有 GDScript 的十分之一。0.4 已经处理了其中两个原因（packed 数组改为共享，成员访问更快），0.5 接着处理跨类的调用和类型判断。这 46 项之后还没有重测。
 
@@ -98,12 +98,12 @@ func restart_cast(enemy: Node3D):
 
 ## 试用
 
-运行 Petrichor 需要 4.4 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。预编译库支持在 Windows、Linux 和 macOS 上编辑，并能导出到这三个平台以及 Android 和 Web。从 [Releases](https://github.com/YYF233333/Petrichor/releases) 页面按需下载：
+运行 Petrichor 需要 4.5 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。预编译库支持在 Windows、Linux 和 macOS 上编辑，并能导出到这三个平台以及 Android 和 Web。从 [Releases](https://github.com/YYF233333/Petrichor/releases) 页面按需下载：
 
-- **演示包（`petrichor-<版本>-demo.zip`）**：含 Kenney FPS 起步工程与迁移脚本，面向 Godot 4.7，解压后用 Godot 打开即可运行。
-- **插件包（`petrichor-<版本>-godot-4.<m>-addon.zip`）**：按编辑器版本选，例如 Godot 4.5.x 用 `godot-4.5`，4.7 及更新的版本用 `godot-4.7`。解压到项目根目录生成 `addons/petrichor/`，重启编辑器即可新建 `.pet` 脚本。
+- **演示包（`petrichor-<版本>-demo.zip`）**：含 Kenney FPS 起步工程与迁移脚本，面向 Godot 4.8，解压后用 Godot 打开即可运行。
+- **插件包（`petrichor-<版本>-godot-4.<m>-addon.zip`）**：按编辑器版本选，例如 Godot 4.5.x 用 `godot-4.5`，4.8 及更新的版本用 `godot-4.8`。解压到项目根目录生成 `addons/petrichor/`，重启编辑器即可新建 `.pet` 脚本。
 
-Godot 4.3 及更早版本的项目，请先升级到 4.4。
+Godot 4.4 及更早版本的项目，请先升级到 4.5。
 
 macOS 预编译库未经公证，解压后需解除系统隔离标记，详见[macOS 解除隔离](docs/getting-started.zh.md#macos-解除隔离)。
 
@@ -126,19 +126,19 @@ Petrichor 处于 0.x 预览阶段（自首个公开版 0.1 起），目标是在
 - **稳定承诺**：0.9 之前语义还可能调整，不兼容的改动都列在 [CHANGELOG](CHANGELOG.md) 里。从 0.9 起，升级不会悄悄改变现有代码的含义：规则有变时，旧写法会报编译错误。
 - **与 GDScript 的差异**：少数写法与 GDScript 相同、行为却不同，也不报编译错误。[语言规范](docs/language-spec.zh.md#12-与-gdscript-的关系)逐条列出了它们，0.9 之前都可以讨论。
 - **字节码与 lint**：字节码不跨构建版本兼容，升级后需要重编全部脚本。编辑器 lint 和标准库扩展还没有加入，也不绑定哪一版，做好了就随下一版发布。
-- **迁移与退路**：`pet migrate` 把需要你判断的地方都留作编译错误，并附上快速修复。带 `@tool` 的脚本留在 GDScript，等 0.5 再迁移。没有用到独有特性的脚本随时可以转回 GDScript。用到 `struct`、`Result` 等特性的文件不会转回，工具列出每一处。
-- **引擎版本**：支持 Godot 4.4 及之后的版本。4.7 之前 Godot 不告知哪些场景有未保存的改动，所以有几项编辑器功能的做法不同，见[旧版本 Godot](docs/getting-started.zh.md#旧版本-godot)。
+- **迁移与退路**：`pet migrate` 把需要你判断的地方都留作编译错误，并附上快速修复。0.5 起，带 `@tool` 的脚本和它的继承树也按普通脚本的规则迁移。没有用到独有特性的脚本随时可以转回 GDScript。用到 `struct`、`Result` 等特性的文件不会转回，工具列出每一处。
+- **引擎版本**：支持 Godot 4.5 及之后的版本。4.7 之前 Godot 不告知哪些场景有未保存的改动，所以有几项编辑器功能的做法不同，见[旧版本 Godot](docs/getting-started.zh.md#旧版本-godot)。
 
 路线图速览：
 
 - **0.2.x**：核心静态语言、场景检查、内置编辑器与 VS Code/LSP 工具、`pet` 命令行及桌面三平台预编译库。
 - **0.3.x**：GDScript 双向迁移工具，上千个脚本的大项目里工具链的速度，以及面向 Godot 4.4–4.6 的构建。
-- **0.4（当前）**：Android 和 Web 导出，双精度引擎，packed 数组与 GDScript 一样共享，成员访问更快。
+- **0.4**：Android 和 Web 导出，双精度引擎，packed 数组与 GDScript 一样共享，成员访问更快。
+- **0.5（当前）**：Godot 4.8，在编辑器里运行的 `@tool` 脚本，以及类与类之间更快的调用和类型判断。最低支持的版本提高到 Godot 4.5。
 
 接下来的计划：
 
-- **0.5**：Godot 4.8，`@tool`，以及类与类之间更快的调用和类型判断。
-- **0.6**：用同一份字节码生成原生代码的第一次尝试，在两次命令之间常驻的 `pet`，以及其余导出平台。
+- **0.6**：迁移与检查占用的内存，编译器占用的栈，最小形态的原生测试框架，用同一份字节码生成原生代码的第一次尝试。另有在两次命令之间常驻的 `pet`，以及其余导出平台。
 - **0.7**：定下会改变合法代码含义的待定问题，如容器中的 NaN。
 - **0.8**：规范中描述的警告，以及调试器、性能分析器和编辑器的缺口。之后项目停在 0.8，直到至少两个外部项目用迁移工具跑通并反馈结果；用户定义泛型和原生代码在停留期间到来。
 - **0.9（语言冻结）**：交付 1.0 的全部技术内容。上面的稳定承诺从这一版生效。
@@ -161,7 +161,7 @@ Petrichor 处于 0.x 预览阶段（自首个公开版 0.1 起），目标是在
 ### 用户文档
 
 - [上手指南](docs/getting-started.zh.md)：安装、升级、支持平台、VS Code 集成、`pet` 命令行与从源码构建
-- [语言规范](docs/language-spec.zh.md)：完整语言规则（另附[英文版](docs/language-spec.md)）
+- [语言规范](docs/language-spec.zh.md)：完整语言规则（另附[英文版](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.md)）
 
 ### 设计与实现
 
@@ -170,7 +170,7 @@ Petrichor 处于 0.x 预览阶段（自首个公开版 0.1 起），目标是在
 - [引擎事实](docs/engine-facts.md)：所依赖的引擎行为及源码出处
 - [语料调查](https://github.com/YYF233333/petrichor-corpus)：覆盖语料 v1（20 个 Godot 4 项目）与 v2（200 个项目），附复现脚本与规则依据索引
 
-面向用户的 README 与上手指南维护中英双语。语言规范的英文版由中文版生成，两版有出入时以中文版为准。其余设计与实现文档以中文维护。
+开发期间以中文文档为准。英文指南和规范在发版冻结时生成。
 
 ## 许可证
 

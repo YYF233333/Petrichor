@@ -10,7 +10,7 @@ namespace petrichor {
 
 // The script instance of this language on an object: its image and members.
 struct ScriptedObject {
-	std::shared_ptr<const ClassImage> image;
+	ClassHandle image;
 	InstanceContext context;
 };
 
@@ -24,14 +24,13 @@ using StorageResolver = InstanceStorage *(*)(GDExtensionObjectPtr p_object);
 // Sets the script of this language on a new object, made as engine class
 // `p_class`, as GDScript's new() sets its own
 // (modules/gdscript/gdscript.cpp:154-194, 229-241; ed1daf0): the instance,
-// which takes `p_image`, the script's, runs the member initializers and
-// _init() without arguments, on the object from Godot 4.5; with
-// `p_without_init` it leaves _init() to the caller, which passes the arguments
-// of new(...) (spec §6.1). False when the object gets no instance of this language, after the
-// engine said why; `r_initialized` is false after a program error in the
-// initializers or that _init(), which was reported (§6.1, §8.1). `r_instance`,
-// when given, gets the instance.
-using ScriptAttacher = bool (*)(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
+// which takes `p_image`, is on the object before its member initializers and
+// _init() run. With `p_without_init`, the caller runs _init() with the arguments
+// of new(...) (spec §6.1). False when the engine reports that the instance
+// could not be attached. `r_initialized` is false after a reported program
+// error in the initializers or _init() (§6.1, §8.1). `r_instance`, when given,
+// gets the instance.
+using ScriptAttacher = bool (*)(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const ClassHandle &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
 // Whether the object has a placeholder of this language, which the editor
 // gives an object whose class does not run there (spec §12.6): why, naming
 // its script, and whether `p_member` is an @export member of the class.
@@ -40,7 +39,7 @@ void set_instance_resolver(InstanceResolver p_resolver, StorageResolver p_storag
 bool scripted_object(GDExtensionObjectPtr p_object, ScriptedObject &r_instance);
 InstanceStorage *instance_storage(GDExtensionObjectPtr p_object);
 bool placeholder_of(GDExtensionObjectPtr p_object, const godot::StringName &p_member, godot::String &r_why, bool &r_exported);
-bool attach_script(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const std::shared_ptr<const ClassImage> &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
+bool attach_script(godot::Object *p_object, const godot::StringName &p_class, const godot::Variant &p_script, const ClassHandle &p_image, bool p_without_init, ScriptedObject *r_instance, bool &r_initialized);
 // Lets go of a new object that new() does not hand out, as GDScript's new()
 // does (modules/gdscript/gdscript.cpp:179-185, 197-203, 241-246; ed1daf0):
 // without its script instance, and freed unless it is RefCounted, which the
@@ -52,44 +51,33 @@ void discard(const godot::Variant &p_object);
 // (spec §6.1). Null when they do not fit or the initializers or _init() end in
 // a program error, which is then the error of a pending call of a function
 // value (§8.1).
-godot::Variant construct(const std::shared_ptr<const ClassImage> &p_image, const godot::Variant &p_script, const godot::Variant **p_args, int p_argcount, GDExtensionCallError &r_error);
+godot::Variant construct(const ClassHandle &p_image, const godot::Variant &p_script, const godot::Variant **p_args, int p_argcount, GDExtensionCallError &r_error, CallBridge *p_bridge);
 // Likewise with `p_init` calling _init() on the instance; null when it fails.
 // `r_uninitialized` is set when a program error ended the initializers.
-godot::Variant construct(const std::shared_ptr<const ClassImage> &p_image, const godot::Variant &p_script, const std::function<bool(const ScriptedObject &)> &p_init, bool &r_uninitialized);
+godot::Variant construct(const ClassHandle &p_image, const godot::Variant &p_script, const std::function<bool(const ScriptedObject &)> &p_init, bool &r_uninitialized);
 
-// Likewise the current image of a script of this language, which a static
-// method is called on (spec §4.8); null when it has none. With `p_linked` the
-// script keeps the image when it gets another, until it goes itself, so that a
-// link may point to it (architecture §2.2).
-using ScriptResolver = std::shared_ptr<const ClassImage> (*)(const godot::Variant &p_script, bool p_linked);
+// The image of a script of this language: one to run, compiled in full, or
+// with `p_declared` the one it has, which a message may name without
+// compiling it in full.
+using ScriptResolver = ClassHandle (*)(const godot::Variant &p_script, bool p_declared);
 void set_script_resolver(ScriptResolver p_resolver);
 // The image of the script at the path, and the image of a script to link.
-std::shared_ptr<const ClassImage> script_image(const godot::String &p_path);
-std::shared_ptr<const ClassImage> linked_image(const godot::Variant &p_script);
+ClassHandle script_image(const godot::String &p_path);
+ClassHandle resolve_script_image(const godot::Variant &p_script);
+// The image a script of this language has, also while it has errors.
+ClassHandle declared_image(const godot::Variant &p_script);
 // A file whose script is loading on this thread, which script_image() finds
 // before the loader hands the script to the engine: its static
 // initialization runs then (spec §4.8). Nested loads end in reverse order.
-void begin_loading(const std::shared_ptr<const ClassImage> &p_image);
+void begin_loading(const ClassHandle &p_image);
 void end_loading();
 bool loading_any();
 // A class of such a file by its path; null for any other.
-std::shared_ptr<const ClassImage> loading_image(const godot::String &p_path);
+ClassHandle loading_image(const godot::String &p_path);
 
 // Whether the object's script of this language implements the interface,
 // named "script::Name" (spec §3.9).
 bool implements_interface(godot::Object *p_object, const godot::String &p_interface);
-
-// A call of a function value from this language (spec §8.1), which the engine
-// passes on, also through bind(): the first call of a lambda or a method value
-// that the engine makes for it is its callee, whose program error aborts the
-// caller too. Per thread; the caller keeps the one it may be inside of.
-struct ValueCall {
-	bool pending = false; // Made, and no callee has run yet.
-	bool entered = false;
-	bool failed = false;
-	bool task = false; // The caller takes an async callee's Task (spec §3.11).
-};
-ValueCall &value_call();
 
 // A method value (spec §3.11): a Callable that calls a function of the script
 // instance on an object directly, whether or not reflection shows the function
@@ -132,7 +120,8 @@ godot::Variant held_script(const ClassImage &p_image);
 
 // The class of a function value of this language made before a save in the
 // editor changed more than the class's function bodies, whose call is a
-// program error (spec §12.6): its path; empty for another Callable.
+// program error (spec §12.6): the path of the class's file, which changed;
+// empty for another Callable.
 godot::String made_before_save(const godot::Callable &p_function);
 
 // A static function as a value (spec §3.11): of a class of this language,
@@ -146,7 +135,9 @@ class StaticCallable : public godot::CallableCustom {
 	bool of_engine;
 	bool constructs;
 	godot::Variant script; // held_script(), for one of this language.
-	std::shared_ptr<const std::atomic<bool>> retired; // Of the class's image as the value was made.
+	// Of the class's image as the value was made: the flag, not the image, which
+	// the value would keep alive.
+	std::shared_ptr<const std::atomic<bool>> retired;
 
 	static bool compare_equal(const godot::CallableCustom *p_a, const godot::CallableCustom *p_b);
 	static bool compare_less(const godot::CallableCustom *p_a, const godot::CallableCustom *p_b);
@@ -166,18 +157,18 @@ public:
 	const godot::String &get_owner() const { return owner; }
 	// The static function of this language it calls, on the class's current
 	// image, and its index there; false for one of the engine, or for new.
-	bool resolve(std::shared_ptr<const ClassImage> &r_image, int &r_function) const;
+	bool resolve(ClassHandle &r_image, int &r_function) const;
 	// For new, the class's current image, with its script loaded into
 	// `r_script` as new_object() loads it, so that it is held while it
 	// constructs; null for another function, or without an image.
-	std::shared_ptr<const ClassImage> constructed(godot::Variant &r_script) const;
+	ClassHandle constructed(godot::Variant &r_script) const;
 };
 
 // A method of a struct as a value (spec §3.11): a Callable that runs the
 // method, found as the value is made, with a copy of the struct, as a lambda
 // runs with its captures. Equal only to itself.
 class StructMethodCallable : public godot::CallableCustom {
-	std::shared_ptr<const ClassImage> image;
+	ClassHandle image;
 	int function;
 	ValueBuffer self;
 	godot::Variant script; // held_script()
@@ -187,7 +178,7 @@ class StructMethodCallable : public godot::CallableCustom {
 
 public:
 	// `p_self` is the struct in the layout of the method's first parameter.
-	StructMethodCallable(const std::shared_ptr<const ClassImage> &p_image, int p_function, const uint8_t *p_self);
+	StructMethodCallable(const ClassHandle &p_image, int p_function, const uint8_t *p_self);
 
 	uint32_t hash() const override;
 	godot::String get_as_text() const override;
@@ -198,7 +189,7 @@ public:
 	int get_argument_count(bool &r_is_valid) const override;
 	void call(const godot::Variant **p_arguments, int p_argcount, godot::Variant &r_return_value, GDExtensionCallError &r_call_error) const override;
 
-	const std::shared_ptr<const ClassImage> &get_image() const { return image; }
+	const ClassHandle &get_image() const { return image; }
 	int get_function() const { return function; }
 	const uint8_t *get_self() const { return self.data; }
 };
@@ -210,14 +201,14 @@ public:
 // (modules/gdscript/gdscript_lambda_callable.cpp:285-291). Equal only to
 // itself, as GDScript's (:37-45).
 class LambdaCallable : public godot::CallableCustom {
-	std::shared_ptr<const ClassImage> image;
+	ClassHandle image;
 	int function;
 	InstanceContext context; // Without storage when it does not use self.
 	godot::ObjectID owner; // The instance, or without self the script.
 	godot::Variant kept; // Holds a RefCounted owner, or the script (held_script()).
 	// The captures, each in its parameter's layout, one after another; in the
 	// object itself when they fit, so that making a lambda allocates no more.
-	alignas(16) uint8_t inline_captures[64];
+	alignas(8) uint8_t inline_captures[64];
 	std::unique_ptr<uint64_t[]> large_captures;
 	uint8_t *captures;
 
@@ -226,7 +217,7 @@ class LambdaCallable : public godot::CallableCustom {
 
 public:
 	// The captures are the (type, offset) pairs of MAKE_LAMBDA in `p_frame`.
-	LambdaCallable(const std::shared_ptr<const ClassImage> &p_image, int p_function, const InstanceContext &p_context, const uint8_t *p_frame, const uint32_t *p_captures);
+	LambdaCallable(const ClassHandle &p_image, int p_function, const InstanceContext &p_context, const uint8_t *p_frame, const uint32_t *p_captures);
 	~LambdaCallable() override;
 	LambdaCallable(const LambdaCallable &) = delete;
 	LambdaCallable &operator=(const LambdaCallable &) = delete;
@@ -240,10 +231,13 @@ public:
 	int get_argument_count(bool &r_is_valid) const override;
 	void call(const godot::Variant **p_arguments, int p_argcount, godot::Variant &r_return_value, GDExtensionCallError &r_call_error) const override;
 
-	const std::shared_ptr<const ClassImage> &get_image() const { return image; }
+	const ClassHandle &get_image() const { return image; }
 	int get_function() const { return function; }
 	const InstanceContext &get_context() const { return context; }
 	const uint8_t *get_captures() const { return captures; }
 };
+
+static_assert(alignof(StructMethodCallable) <= 8);
+static_assert(alignof(LambdaCallable) <= 8);
 
 } // namespace petrichor

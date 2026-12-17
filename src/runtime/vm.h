@@ -36,7 +36,7 @@ struct TaskList {
 // whoever lets go of them last destroys them. Code that then uses self or a
 // member stops with a program error (spec §3.3).
 class InstanceStorage : public std::enable_shared_from_this<InstanceStorage> {
-	std::shared_ptr<const ClassImage> image; // Whose layout the members have, which a reload keeps.
+	ClassHandle image;
 
 public:
 	const ClassImage &layout() const { return *image; }
@@ -52,7 +52,7 @@ public:
 	Site made;
 #endif
 
-	InstanceStorage(const std::shared_ptr<const ClassImage> &p_image, uint64_t p_owner_id);
+	InstanceStorage(const ClassHandle &p_image, uint64_t p_owner_id);
 	~InstanceStorage();
 	InstanceStorage(const InstanceStorage &) = delete;
 	InstanceStorage &operator=(const InstanceStorage &) = delete;
@@ -63,11 +63,49 @@ public:
 struct InstanceContext {
 	std::shared_ptr<InstanceStorage> storage; // None for a static function.
 	godot::Object *owner = nullptr;
-	std::shared_ptr<const ClassImage> self_image;
+	ClassHandle self_image;
 };
 
-// An entry of this language's call stack, kept per thread for error messages
-// and the debugger.
+enum class CallBoundary : uint8_t {
+	ScriptChain,
+	EngineEntry,
+};
+
+// A call of a function value that this language makes through the engine, as
+// after bind() (spec §8.1). The callee of this language knows it by `result`,
+// which the engine passes on unchanged.
+struct CallBridge {
+	bool task;
+	bool failed = false;
+	godot::Variant result{};
+	// The Variants the caller gave the engine, each of the type and from the
+	// slot that `pairs` names in `frame`, as a call instruction names them. The
+	// engine passes them on unchanged too: a callee of this language takes the
+	// value from the slot, with its every layer of Option (spec §3.4).
+	const godot::Variant *const *arguments = nullptr;
+	const uint32_t *pairs = nullptr;
+	uint32_t count = 0;
+	const std::vector<TypeImage> *types = nullptr;
+	const uint8_t *frame = nullptr;
+	// The slot of the caller's result, of `result_type`, which such a callee
+	// assigns its result to, setting `delivered`, rather than `result`.
+	const TypeImage *result_type = nullptr;
+	uint8_t *destination = nullptr;
+	bool delivered = false;
+
+	// The argument that `p_value` points to, as the caller holds it.
+	bool argument(const godot::Variant *p_value, const TypeImage *&r_type, const uint8_t *&r_slot) const {
+		for (uint32_t i = 0; i < count; i++) {
+			if (arguments[i] == p_value) {
+				r_type = &(*types)[pairs[2 * i]];
+				r_slot = frame + pairs[2 * i + 1];
+				return true;
+			}
+		}
+		return false;
+	}
+};
+
 struct StackFrame {
 	const ClassImage *image = nullptr;
 	const ClassImage *self_image = nullptr;
@@ -75,27 +113,19 @@ struct StackFrame {
 	uint8_t *frame = nullptr;
 	const InstanceStorage *storage = nullptr; // Of the context it was called in.
 	int line = 0;
+	CallBridge *bridge = nullptr;
 };
 
 namespace vm {
 
 #ifdef DEBUG_ENABLED
 // Called, when set, with each function of this language as it is entered,
-// before its frame is pushed: the stress mode of hot reload (architecture §3).
+// before its frame is pushed: the stress mode of hot reload.
 extern void (*entering)(const ClassImage &p_class, uint32_t p_function);
 #endif
 
-// Calls a function from the engine or another language. The arguments pass the
-// entry checks (spec §10.1); after a program error the engine gets the default
-// value of the return type (spec §8.1), and `r_failed`, when given, is set. A
-// lambda's captures, its last parameters, are copied from `p_captures`, one
-// after another, each in its parameter's layout (spec §3.11). An async
-// function gives the engine its Task's `completed` signal, or the result when
-// it ended at once; with `p_task`, a caller of this language gets the Task,
-// whose failure is not the caller's (§9.1). A struct's method value passes
-// its copy of the struct, the first parameter, as `p_bound_self` in that
-// parameter's layout.
-godot::Variant call(std::shared_ptr<const ClassImage> p_image, int p_function, InstanceContext p_context, const godot::Variant **p_args, int64_t p_argc, GDExtensionCallError &r_error, bool *r_failed = nullptr, const uint8_t *p_captures = nullptr, bool p_task = false, const uint8_t *p_bound_self = nullptr);
+CallBridge *take_call_bridge(const godot::Variant &p_result);
+godot::Variant invoke_engine(ClassHandle p_image, int p_function, InstanceContext p_context, const godot::Variant **p_args, int64_t p_argc, GDExtensionCallError &r_error, bool *r_failed = nullptr, const uint8_t *p_captures = nullptr, CallBridge *p_bridge = nullptr, const uint8_t *p_bound_self = nullptr);
 
 // The member initializers of the class and its bases, base first, on the
 // instance as `p_context` has it, with its image: with `p_ready`, the check of
@@ -106,21 +136,29 @@ bool run_initializers(const ClassImage &p_class, const InstanceContext &p_contex
 // Initializes the static variables of a class that has loaded (spec §4.8):
 // its base's first, unless done, then its own and its inner classes'. False
 // when any initialization ended in a program error, which was reported.
-bool initialize_statics(const std::shared_ptr<const ClassImage> &p_image);
+bool initialize_statics(const ClassHandle &p_image);
+
+// A use of the class that the editor initializes its static variables for
+// when it is the first (spec §12.6): through its name, a static variable's read
+// or write or a static function's call, or the making of an instance but a
+// placeholder. The class's file initializes as its load does in the game,
+// where this does nothing. While the file initializes, a class of it waits its
+// turn.
+void use_class(const ClassImage &p_image);
 
 // A pub static variable that the class declares or inherits (spec §4.8), as
 // the engine and GDScript read and write it by name (§10.5), once its class
 // is initialized; false when there is none. In the editor, where scripts do
 // not run, its accessors do not either.
-bool get_static(const std::shared_ptr<const ClassImage> &p_image, const godot::StringName &p_name, godot::Variant &r_value);
-bool set_static(const std::shared_ptr<const ClassImage> &p_image, const godot::StringName &p_name, const godot::Variant &p_value);
+bool get_static(const ClassHandle &p_image, const godot::StringName &p_name, godot::Variant &r_value);
+bool set_static(const ClassHandle &p_image, const godot::StringName &p_name, const godot::Variant &p_value);
 
 // A member or static variable of the class, its value at `p_slot`, read or
 // written by name (spec §10.5): through its accessors when `p_accessors`. A
 // value that fails the entry check is a program error (§7.5, §10.1),
 // reported at the variable, which keeps its value.
-godot::Variant read_variable(const std::shared_ptr<const ClassImage> &p_image, const bytecode::Member &p_variable, uint8_t *p_slot, const InstanceContext &p_context, bool p_accessors);
-void write_variable(const std::shared_ptr<const ClassImage> &p_image, const bytecode::Member &p_variable, uint8_t *p_slot, const InstanceContext &p_context, bool p_accessors, const godot::Variant &p_value);
+godot::Variant read_variable(const ClassHandle &p_image, const bytecode::Member &p_variable, uint8_t *p_slot, const InstanceContext &p_context, bool p_accessors);
+void write_variable(const ClassHandle &p_image, const bytecode::Member &p_variable, uint8_t *p_slot, const InstanceContext &p_context, bool p_accessors, const godot::Variant &p_value);
 
 // The call stack of the current thread, innermost last.
 const std::vector<StackFrame> &stack();

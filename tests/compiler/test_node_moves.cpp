@@ -130,3 +130,16 @@ TEST_CASE("a get_node() of a path built at run time is listed when its Strings n
 	project.scenes = { { "res://spawner.tscn", { node(".", "Node", "res://spawner.pet"), node("Foes", "Node"), node("Foes/Boss", "Node") } } };
 	CHECK(moved(project, "res://spawner.tscn", { { "Enemies", "Foes" }, { "Enemies/Boss", "Foes/Boss" } }) == "res://spawner.pet:7 \"Enemies/Boss\" -> \"Foes/Boss\"\nres://spawner.pet:4: This get_node() is not updated, though \"Enemies/\" names a node renamed or moved.\n");
 }
+
+TEST_CASE("a path on a node that a path on this node or a class's scenes give is written anew too (spec §7.1)") {
+	FakeProject project;
+	project.add_script("res://player.pet", "extends Node2D\n\n@onready var arm: Node2D = $Body.get_node(\"Arm\")\n");
+	project.add_script("res://enemy.pet", "class_name Enemy\nextends Node2D\n", "Enemy");
+	project.add_script("res://hit.pet", "extends Node\n\nfunc hit(enemy: Enemy) -> Node2D:\n\treturn enemy.get_node(\"Sprite\")\n");
+	project.scenes = {
+		{ "res://player.tscn", { node(".", "Node2D", "res://player.pet"), node("Body", "Node2D"), node("Body/Limb", "Node2D") } },
+		{ "res://enemy.tscn", { node(".", "Node2D", "res://enemy.pet"), node("Look", "Node2D") } },
+	};
+	CHECK(moved(project, "res://player.tscn", { { "Body/Arm", "Body/Limb" } }) == "res://player.pet:3 \"Arm\" -> \"Limb\"\n");
+	CHECK(moved(project, "res://enemy.tscn", { { "Sprite", "Look" } }) == "res://hit.pet:4 \"Sprite\" -> \"Look\"\n");
+}

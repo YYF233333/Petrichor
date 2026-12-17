@@ -21,10 +21,10 @@ namespace petrichor::bytecode {
 // functions for each type; values are stored in the engine's own layout, except
 // Bool, which takes 8 bytes like Int and Float, Object, which is held as the
 // data of a Variant with it, its ObjectID and the engine's pointer, and a
-// packed array, held in a Variant of its type that copies share (architecture
-// §2.2, spec §3.8). Variant is a slot that holds any engine value. Task,
-// after the engine's types, holds a Task[T] as the runtime's own handle, which
-// the engine sees as a CoroutineTask object (spec §9.1).
+// packed array, held in a Variant of its type that copies share (spec §3.8).
+// Variant is a slot that holds any engine value. Task, after the engine's
+// types, holds a Task[T] as the runtime's own handle, which the engine sees as
+// a CoroutineTask object (spec §9.1).
 enum class ValueType : uint8_t {
 	Void,
 	Bool,
@@ -83,7 +83,7 @@ ValueType packed_element(ValueType p_type);
 // An Array, a Dictionary or a packed array, whose default is made on the heap.
 // A frame's slot of one, also inside a struct or T?, is dead, all zero bytes,
 // until it is written, and again after CLEAR. verify() refuses code that may
-// read it dead (architecture §2.2).
+// read it dead.
 inline bool starts_dead(ValueType p_type) {
 	return p_type >= ValueType::Dictionary && p_type <= ValueType::PackedVector4Array;
 }
@@ -145,7 +145,7 @@ enum class Replaced : uint8_t {
 	Any,
 	All,
 	// The rest on a container that keeps boxes, which the engine would hash or
-	// leave shared (architecture §2.2).
+	// leave shared.
 	Hash,
 	HasAll, // Its keys may be boxes of elements, which are not hashed.
 	Duplicate, // With deep, the boxes are copied after the engine.
@@ -183,11 +183,11 @@ struct ClassRef {
 	bool operator==(const ClassRef &p_other) const { return name == p_other.name && script == p_other.script && interface_name == p_other.interface_name; }
 };
 
-// What a type is (architecture §2.2). A module lists each type that its slots,
-// members, signatures, constants and instructions use once, and they refer to
-// it by its index. A type inside another comes before it, except the element
-// and the key of a container, through which a struct may hold itself (spec
-// §3.6); every cycle passes through a struct's or an enum's field.
+// What a type is. A module lists each type that its slots, members,
+// signatures, constants and instructions use once, and they refer to it by its
+// index. A type inside another comes before it, except the element and the key
+// of a container, through which a struct may hold itself (spec §3.6); every
+// cycle passes through a struct's or an enum's field.
 enum class TypeKind : uint8_t {
 	Value, // An engine value type in its own layout, or Variant: `value`.
 	Object, // An object of the class `object`, or also None when `nullable` (spec §3.3).
@@ -222,6 +222,10 @@ struct FieldDesc {
 	bool operator==(const FieldDesc &p_other) const { return name == p_other.name && type == p_other.type && keeps_none_key == p_other.keeps_none_key; }
 };
 
+// Type information new to the bytecode refers to a type by its index in this
+// table, which a specializer of generics can rewrite, not by a string as
+// task_result, a function type's name, base_signature and
+// interface_signatures still do.
 struct TypeDesc {
 	TypeKind kind = TypeKind::Value;
 	ValueType value = ValueType::Void;
@@ -232,7 +236,7 @@ struct TypeDesc {
 	std::string task_result; // Object: a Task[T], stored as a Task, with T's signature key.
 	// Struct and the enums: "script::Name", as interfaces are named; the
 	// engine's enum as it names it, such as "Node.ProcessMode". A Callable of a
-	// function type, which is never null: the type as written.
+	// function type, which is never null: the type as errors write it (spec §8.4).
 	std::string name;
 	std::vector<FieldDesc> fields; // Struct and PayloadEnum.
 	std::vector<EnumValueDesc> values; // The enums, in declaration order.
@@ -268,9 +272,9 @@ std::string type_key(const std::vector<TypeDesc> &p_types, uint32_t p_type);
 // be copied from one slot to the other as they are.
 std::string layout_key(const std::vector<TypeDesc> &p_types, uint32_t p_type);
 // Whether a container keeps values of the type boxed, each in a Callable of
-// this library (architecture §2.2): a struct, a PayloadEnum, a T?, a Callable
-// of a function type, a Task[T], or a container that keeps its elements or
-// keys boxed, which is then boxed in turn.
+// this library: a struct, a PayloadEnum, a T?, a Callable of a function type,
+// a Task[T], or a container that keeps its elements or keys boxed, which is
+// then boxed in turn.
 bool is_boxed(const std::vector<TypeDesc> &p_types, uint32_t p_type);
 // Whether a value of the type can hold a reference to an object, so that
 // releasing it can be seen (spec §6.8): an object, a Variant, a container or a
@@ -327,7 +331,8 @@ struct Member : Slot {
 	bool is_late = false; // Assigned by later code (spec §6.3); a static variable too.
 	// The 8 bytes right after its slot are not zero once it has been assigned:
 	// of one that must be, and of an @onready or @late one, which is read only
-	// after (spec §6.3).
+	// after (spec §6.3). A mark apart from the value, for every type, since a
+	// struct or an enum with payloads has no value left to mean unassigned.
 	bool tracks_assignment() const { return must_assign || is_onready || is_late; }
 	// The functions that reading and writing it from outside the class call
 	// (spec §4.4); -1 without one.
@@ -339,7 +344,8 @@ struct Member : Slot {
 	// An exported member's class of a script, or that of its container's
 	// elements and keys, as the inspector names it: the nearest class along
 	// its bases with a global name, or its engine class; empty for one of the
-	// engine.
+	// engine. Written here, so that listing the properties loads no script,
+	// not even one that a constant used only as a type names (spec §2.1).
 	std::string export_class;
 	std::string export_key_class;
 	// For the inspector and scenes: PropertyUsageFlags as the engine numbers
@@ -362,10 +368,6 @@ struct Rpc {
 	uint8_t transfer_mode = 2;
 	bool call_local = false;
 	int32_t channel = 0;
-
-	bool operator==(const Rpc &p_other) const {
-		return mode == p_other.mode && transfer_mode == p_other.transfer_mode && call_local == p_other.call_local && channel == p_other.channel;
-	}
 };
 
 // A slot of an int, a float or a bool that the frame starts with a value in:
@@ -450,6 +452,35 @@ inline std::string engine_signal_name(const std::string &p_name, bool p_is_pub) 
 	return p_is_pub ? p_name : "@" + p_name;
 }
 
+// `p_head` followed by the names inside a file down to the class, interface,
+// struct or enum at `p_path`, which is the file's path followed for one inside
+// it by "::" and those names: Shot of res://player.pet::Shot.
+inline std::string dotted_names(std::string p_head, const std::string &p_path) {
+	for (size_t at = p_path.find("::"); at != std::string::npos;) {
+		const size_t next = p_path.find("::", at + 2);
+		p_head += "." + p_path.substr(at + 2, next == std::string::npos ? next : next - at - 2);
+		at = next;
+	}
+	return p_head;
+}
+
+// The name the compiler gives a class, interface, struct or enum where no
+// error shows it, as in types, hover and completion: the class_name of its
+// file, or else the file's name, followed by the names inside the file, as
+// Player.Shot or player.pet.Shot.
+inline std::string class_display_name(const std::string &p_file_class, const std::string &p_path) {
+	const std::string file = p_path.substr(0, p_path.find("::"));
+	return dotted_names(p_file_class.empty() ? file.substr(file.find_last_of('/') + 1) : p_file_class, p_path);
+}
+
+// The name errors give it, at compile time and at run time (spec §8.4): the
+// class_name of its file, or else the file's path, which tells apart files of
+// the same name, followed by the names inside the file, as Combat.Hit or
+// res://units/camera.pet.Leaf.
+inline std::string error_name(const std::string &p_file_class, const std::string &p_path) {
+	return dotted_names(p_file_class.empty() ? p_path.substr(0, p_path.find("::")) : p_file_class, p_path);
+}
+
 // `@export_category`, `@export_group` or `@export_subgroup`: a heading the
 // inspector shows before a member.
 struct ExportGroup {
@@ -462,7 +493,9 @@ struct ExportGroup {
 // A method of an engine class, or of another language's class, called by name
 // with Variants. One with an `owner` is called through the MethodBind the
 // engine finds by the hash, with pointers to the arguments and the result in
-// the layouts of `params` and `return_type` (an object by its pointer).
+// the layouts of `params` and `return_type` (an object by its pointer). After
+// a change to the engine's API, that lookup finds no method and linking fails;
+// it never calls another.
 struct EngineCall {
 	std::string method;
 	uint32_t result_type = 0; // The slot that receives the result, by type.
@@ -501,7 +534,7 @@ struct MethodCall {
 	int32_t static_class = -1;
 	// A method called on an object of a class of this language or of an
 	// interface: that class, an index into the classes, by which the runtime
-	// links the name (architecture §2.2); -1 otherwise.
+	// links the name; -1 otherwise.
 	int32_t receiver = -1;
 };
 
@@ -581,7 +614,9 @@ struct BuiltinMethodCall {
 	// The container's type, when it has types and an untyped container fills
 	// it: what fills it is checked against that whole, inner types, enum
 	// values and interfaces too. NO_SLOT through an untyped view, which knows
-	// only the types the engine keeps.
+	// only the types the engine keeps. The call carries it, as its base is a
+	// place, which may be a member of self or of another object, a type the
+	// frame's slots do not give.
 	uint32_t filled_type = NO_SLOT;
 	std::vector<ValueType> params;
 	ValueType return_type = ValueType::Void;
@@ -597,6 +632,8 @@ bool is_plain(const BuiltinMethodCall &p_call);
 // Callable or Object. Of Array, Dictionary, Callable, Signal and
 // PackedByteArray, which reach objects, only the methods checked against the
 // engine run none, as a method the engine adds does not until it is checked.
+// One not yet checked that runs none costs only speed: the call works on a
+// copy of its base.
 bool runs_code(const BuiltinMethodCall &p_call);
 
 // How many entries of each table there were once the init function was
@@ -615,8 +652,12 @@ struct TablePrefix {
 	uint32_t method_calls = 0;
 };
 
+// How many levels source code nests at most (spec §2.7). The compiler takes
+// no deeper code, so a module's inner classes nest no deeper either.
+inline constexpr int MAX_NESTING = 256;
+
 struct Module {
-	uint64_t source_hash = 0;
+	uint64_t source_hash = 0; // Checked where the script loads with its source.
 	uint64_t compiler_id = 0; // Of the build that compiled it (architecture §2.4).
 	// Compiled without function bodies, to describe the class while it is
 	// being loaded in the editor; it cannot run.
@@ -700,6 +741,7 @@ struct Module {
 
 uint64_t hash_source(const std::string &p_utf8);
 
+bool same_class_declarations(const Module &p_a, const Module &p_b);
 std::vector<uint8_t> serialize(const Module &p_module);
 // Returns false and sets r_error when the data is not a module of this format,
 // or does not pass verify().

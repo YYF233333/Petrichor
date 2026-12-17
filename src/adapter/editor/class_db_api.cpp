@@ -84,8 +84,9 @@ EngineMethod method_of(const Dictionary &p_info, const std::string &p_owner) {
 }
 
 // The hash the engine finds a MethodBind by, from what ClassDB tells of it
-// (core/object/method_info.cpp:87-116, core/object/class_db.cpp:955-974). A
-// change in the engine's hash makes every native call fail to load.
+// (core/object/method_info.cpp:88-117, core/object/method_bind.cpp:35-45,
+// core/object/class_db.cpp:905-924, 1073-1100; 6b1d992). A change in the
+// engine's hash makes every native call fail to load.
 static uint32_t method_hash(const Dictionary &p_info) {
 	const Dictionary result = p_info.get("return", Dictionary());
 	const Array args = p_info.get("args", Array());

@@ -1,0 +1,15 @@
+class_name ColorCheck extends RefCounted
+
+# Spec §4.5, §5.6: Color.from_rgba8() is a constructor of Color, which the
+# engine computes as the class loads, in a constant and a pattern. Converted
+# back, both are GDScript's Color8() (§13.4), which the reverse group runs.
+
+pub const GRASS = Color.from_rgba8(34, 139, 34)
+
+
+pub func name_of(c: Color) -> String:
+	match c:
+		Color.from_rgba8(34, 139, 34):
+			return "grass"
+		_:
+			return "other"

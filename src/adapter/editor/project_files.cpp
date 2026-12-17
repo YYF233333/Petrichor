@@ -104,7 +104,9 @@ std::vector<Entry> entries(const std::string &p_directory) {
 // whose names begin with a dot, and directories with another project or a
 // .gdignore file. The editor puts a .gdignore file in the project's data
 // directory (editor/file_system/editor_file_system.cpp:1174-1185, 3488-3508,
-// editor/file_system/editor_paths.cpp:269-279; ed1daf0).
+// editor/file_system/editor_paths.cpp:269-279; ed1daf0). Not by extension:
+// listing a directory costs no less, and any file added or removed needs the
+// editor's scan.
 void walk(const std::string &p_directory, const std::string &p_path, bool p_root, std::map<std::string, FileStat> &r_files) {
 	const std::vector<Entry> found = entries(p_directory);
 	const auto skips = [](const Entry &p_entry) { return !p_entry.directory && (p_entry.name == "project.godot" || p_entry.name == ".gdignore"); };

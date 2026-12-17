@@ -16,7 +16,7 @@ namespace petrichor::compiler {
 
 // The compiled scripts of a project and the checks of its scenes, each kept for
 // as long as what its check read is unchanged: its source, the declarations of
-// other scripts and the project's answers (architecture §2.1). In a pass the project is taken to stay
+// other scripts and the project's answers. In a pass the project is taken to stay
 // as it is, so each answer is checked once and each other script's
 // declarations are checked once; between passes only the results are kept,
 // since checked declarations point into the syntax trees of other files. A
@@ -56,6 +56,8 @@ class Analysis {
 	// The scripts of this language whose classes the check of the scene at
 	// `p_path` looks at; `r_reads` gets what finding them read.
 	std::set<std::string> scene_scripts(const std::string &p_path, Reads &r_reads);
+	// The failed result of a check asked for while another runs.
+	std::shared_ptr<const CompileResult> nested(const std::string &p_path);
 
 public:
 	Analysis(const EngineApi &p_engine, Workspace &r_workspace) :
@@ -87,7 +89,7 @@ public:
 
 	// While it lives, passes given no project read `p_project`, and
 	// project_api() gives it: what an LSP session sees, its view with its
-	// documents over it (architecture §2.4). `p_disk` tells the disk view.
+	// documents over it (architecture §6.5). `p_disk` tells the disk view.
 	class View {
 		Analysis &analysis;
 		std::lock_guard<std::recursive_mutex> lock;
@@ -102,7 +104,7 @@ public:
 	// The script at `p_path` (res://) compiled from `p_source` with its scenes,
 	// as compile() does; the previous result if nothing it read has changed.
 	std::shared_ptr<const CompileResult> compile(const std::string &p_path, const std::string &p_source);
-	// The check of the scene at `p_path` (architecture §6.4): its errors in how
+	// The check of the scene at `p_path` (spec §7): its errors in how
 	// it places scripts of this language on its nodes, each in the source of
 	// its `file`, and its references to their declarations, without a module;
 	// the previous result if nothing it read has changed, the text of those
@@ -113,7 +115,7 @@ public:
 	std::vector<std::shared_ptr<const CompileResult>> check_scenes(const std::vector<std::string> &p_paths);
 	// The errors that the checks of the scenes placing the script at `p_path`,
 	// or instancing such a scene, and of the files whose resources have
-	// scripts of this language, report in its source (architecture §6.4);
+	// scripts of this language, report in its source;
 	// the previous ones while the workspace's revision stays.
 	std::vector<Diagnostic> placed_errors(const std::string &p_path);
 	// The workspace's revision when the result kept for `p_path` was computed,
@@ -127,6 +129,10 @@ public:
 	// Forgets the results for `p_path`, as for a script with no file whose
 	// unsaved text is gone.
 	void forget(const std::string &p_path);
+	// Whether a check runs on this thread, which may load resources to read
+	// the project. A compile or a check of a scene asked for meanwhile fails:
+	// the compile frames of a pass do not nest.
+	bool in_check();
 	// How many scripts have been checked, for tests.
 	int checks_run() const { return checks; }
 };

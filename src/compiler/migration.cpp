@@ -94,7 +94,6 @@ bool in_constant(const std::vector<Token> &p_tokens, size_t p_at) {
 struct Scripts {
 	std::set<std::string> files;
 	std::map<std::string, std::string> up; // Toward the representative of its tree.
-	std::set<std::string> tools;
 	std::map<std::string, std::vector<Access>> accessed; // By the file accessed.
 
 	std::string tree(const std::string &p_file) {
@@ -124,9 +123,6 @@ struct Scripts {
 		const std::vector<Token> &tokens = p_source.tokens;
 		std::map<std::string, std::pair<std::string, bool>> names = p_global;
 		for (size_t i = 0; i + 1 < tokens.size(); i++) {
-			if (tokens[i].kind == TokenKind::At && is_word(tokens[i + 1], "tool")) {
-				tools.insert(p_file);
-			}
 			if ((tokens[i].kind != TokenKind::Const && tokens[i].kind != TokenKind::Var) || tokens[i + 1].kind != TokenKind::Identifier) {
 				continue;
 			}
@@ -149,36 +145,71 @@ struct Scripts {
 			} else if (kind == TokenKind::BracketOpen) {
 				const bool container = i > 0 && (is_word(tokens[i - 1], "Array") || is_word(tokens[i - 1], "Dictionary"));
 				open.emplace_back(kind, container || typed[i]);
-			} else if ((kind == TokenKind::ParenClose || kind == TokenKind::BracketClose || kind == TokenKind::BraceClose) && !open.empty()) {
+			} else if (is_closing(kind) && !open.empty()) {
 				open.pop_back();
 			}
 		}
+		// Where GDScript looks a name up, as a global class's: not in a node's
+		// path after "$" (looked_up_names()).
+		const std::vector<bool> looked_up = looked_up_names(tokens);
 		for (size_t i = 0; i < tokens.size(); i++) {
-			const auto named = tokens[i].kind == TokenKind::Identifier && (i == 0 || tokens[i - 1].kind != TokenKind::Period) ? names.find(tokens[i].text) : names.end();
-			if (named == names.end() || !files.count(named->second.first) || named->second.first == p_file) {
+			if (tokens[i].kind != TokenKind::Identifier || !looked_up[i]) {
 				continue;
 			}
-			const auto &[target, autoload] = named->second;
-			const bool member = i + 2 < tokens.size() && tokens[i + 1].kind == TokenKind::Period && tokens[i + 2].kind == TokenKind::Identifier;
-			if (autoload && !member && in_type(tokens, i, typed, parenthesized)) {
+			// The class that the name binds, or that a preload() or load() of one
+			// path written here gives, as popochiu's preload(...).PLAY_MODE.
+			std::string target;
+			bool autoload = false;
+			size_t at = i + 1; // After the name, or the call.
+			std::string written = tokens[i].text;
+			const bool loaded = (is_word(tokens[i], "preload") || is_word(tokens[i], "load")) && i + 3 < tokens.size() && tokens[i + 1].kind == TokenKind::ParenOpen && tokens[i + 2].kind == TokenKind::String && tokens[i + 3].kind == TokenKind::ParenClose;
+			if (loaded) {
+				target = file_at(tokens[i + 2].text, p_file, *r_classes.get_project());
+				at = i + 4;
+				written += "(\"" + tokens[i + 2].text + "\")";
+			} else if (const auto named = names.find(tokens[i].text); named != names.end()) {
+				std::tie(target, autoload) = named->second;
+			}
+			if (target.empty() || !files.count(target) || target == p_file) {
+				continue;
+			}
+			const auto member_at = [&](size_t p_at) { return p_at + 1 < tokens.size() && tokens[p_at].kind == TokenKind::Period && tokens[p_at + 1].kind == TokenKind::Identifier; };
+			if (autoload && !member_at(at) && in_type(tokens, i, typed, parenthesized)) {
 				accessed[target].push_back({ p_file, Access::Autoload, tokens[i].text });
 			}
-			const ClassDecl *decl = member ? r_classes.declaring(target, tokens[i + 2].text) : nullptr;
+			if (!member_at(at)) {
+				continue;
+			}
+			// Through its inner classes, as netfox's Vest.__.LocalSettings.flush().
+			std::string within = target;
+			std::string inside;
+			for (const ClassDecl *outer = autoload ? nullptr : r_classes.header(within); outer && member_at(at + 2) && outer->find_class(tokens[at + 1].text); outer = r_classes.header(within)) {
+				within += "::" + tokens[at + 1].text;
+				inside += tokens[at + 1].text + ".";
+				written += "." + tokens[at + 1].text;
+				at += 2;
+			}
+			const ClassDecl *decl = r_classes.declaring(within, tokens[at + 1].text);
 			if (!decl) {
 				continue;
 			}
-			const std::string &name = tokens[i + 2].text;
-			const bool is_enum = std::any_of(decl->enums.begin(), decl->enums.end(), [&](const EnumDecl &p_enum) { return p_enum.name == name; });
-			const bool declared = is_enum || std::any_of(decl->constants.begin(), decl->constants.end(), [&](const ConstDecl &p_constant) { return p_constant.name == name; }) || decl->find_class(name);
-			const std::string written = tokens[i].text + "." + name;
-			if (!autoload && r_classes.has_static(target, name)) {
-				accessed[target].push_back({ p_file, Access::StaticCall, name });
+			const std::string &name = tokens[at + 1].text;
+			const bool is_enum = find_named(decl->enums, name) != nullptr;
+			const bool declared = is_enum || find_named(decl->constants, name) || decl->find_class(name);
+			written += "." + name;
+			// A static call or an enum's member through an autoload is not a
+			// class-level access: GDScript takes an autoload of this language as a
+			// Node, on which a method it lacks only warns
+			// (modules/gdscript/gdscript_analyzer.cpp:3808-3810, 4650-4658;
+			// 6b1d992).
+			if (!autoload && r_classes.has_static(within, name)) {
+				accessed[target].push_back({ p_file, Access::StaticCall, inside + name });
 			} else if (declared && in_type(tokens, i, typed, parenthesized)) {
 				accessed[target].push_back({ p_file, Access::Type, written });
 			} else if (declared && in_constant(tokens, i)) {
 				accessed[target].push_back({ p_file, Access::Constant, written });
-			} else if (is_enum && !autoload && i + 4 < tokens.size() && tokens[i + 3].kind == TokenKind::Period && tokens[i + 4].kind == TokenKind::Identifier) {
-				accessed[target].push_back({ p_file, Access::EnumMember, written + "." + tokens[i + 4].text });
+			} else if (is_enum && !autoload && member_at(at + 2)) {
+				accessed[target].push_back({ p_file, Access::EnumMember, written + "." + tokens[at + 3].text });
 			}
 		}
 	}
@@ -253,8 +284,8 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 		result.left_out.emplace_back(file, "a script template, from which the editor makes new scripts");
 	}
 	// A plugin stays in GDScript unless a path lies inside it (spec §1), and
-	// so do the trees with @tool or a file whose .pet is there already, and
-	// what a file staying there accesses at class level.
+	// so do the trees with a file whose .pet is there already, and what a file
+	// staying there accesses at class level.
 	const auto plugin = [](const std::string &p_path) {
 		const std::string addons = "res://addons/";
 		return p_path.rfind(addons, 0) == 0 ? p_path.substr(0, p_path.find('/', addons.size())) : std::string();
@@ -274,9 +305,6 @@ MigrationSet migration_set(const EngineApi &p_engine, const ProjectApi &p_projec
 		if (!plugin(file).empty() && !asked_plugins.count(plugin(file))) {
 			leave(file, std::string(), ", of a plugin left out");
 		}
-	}
-	for (const std::string &tool : scripts.tools) {
-		leave(tool, "it has @tool", ", which has @tool");
 	}
 	for (const std::string &file : scripts.files) {
 		if (p_project.script_source(migrated_path(file))) {
@@ -393,48 +421,6 @@ std::string renamed_in_resource(const std::string &p_text, const std::map<std::s
 	return result + p_text.substr(done);
 }
 
-std::string triple_quoted(const std::string &p_text, int &r_count, std::vector<TextEdit> *r_edits) {
-	std::string text = p_text;
-	for (bool more = true; more;) {
-		more = false;
-		std::vector<Diagnostic> ignored;
-		const std::shared_ptr<const SourceFile> source = tokenize(text, ignored);
-		for (const Token &token : source->tokens) {
-			if (token.kind != TokenKind::String && token.kind != TokenKind::StringName && token.kind != TokenKind::NodePath) {
-				continue;
-			}
-			const bool raw = text[token.offset] == 'r';
-			const size_t quote = token.offset + (raw || token.kind != TokenKind::String ? 1 : 0);
-			const std::string triple(3, text[quote]);
-			if (text.compare(quote, 3, triple) == 0) {
-				continue;
-			}
-			// Where GDScript ends it, and whether a line ends before.
-			bool spans = false;
-			size_t end = quote + 1;
-			for (; end < text.size() && text[end] != text[quote]; end++) {
-				if (text[end] == '\\' && (!raw || text[end + 1] == text[quote] || text[end + 1] == '\\')) {
-					end += !raw && text.compare(end + 1, 2, "\r\n") == 0 ? 2 : 1;
-				} else if (text[end] == '\n') {
-					spans = true;
-				}
-			}
-			if (spans && end < text.size()) {
-				text.replace(end, 1, triple);
-				text.replace(quote, 1, triple);
-				if (r_edits) {
-					r_edits->push_back({ uint32_t(end), uint32_t(end + 1), 3 });
-					r_edits->push_back({ uint32_t(quote), uint32_t(quote + 1), 3 });
-				}
-				r_count++;
-				more = true;
-				break;
-			}
-		}
-	}
-	return text;
-}
-
 Migrated::Migrated(const ProjectApi &p_under, const std::set<std::string> &p_files) :
 		ProjectLayer(p_under) {
 	for (const std::string &file : p_files) {
@@ -443,9 +429,7 @@ Migrated::Migrated(const ProjectApi &p_under, const std::set<std::string> &p_fil
 	}
 	for (const std::string &file : p_files) {
 		int count = 0;
-		std::vector<TextEdit> &made = edits[migrated_path(file)];
-		const std::string text = triple_quoted(under.script_source(file).value_or(std::string()), quoted, &made);
-		texts[migrated_path(file)] = renamed_in_script(text, migrated_path(file), renamed, count, &made);
+		texts[migrated_path(file)] = renamed_in_script(under.script_source(file).value_or(std::string()), migrated_path(file), renamed, count, &edits[migrated_path(file)]);
 	}
 }
 
@@ -509,33 +493,16 @@ std::optional<ResourceInfo> Migrated::resource(const std::string &p_path) const 
 	return under.resource(p_path);
 }
 
-std::vector<std::string> Migrated::dependencies(const std::string &p_path) const {
-	std::vector<std::string> paths = under.dependencies(p_path);
-	for (std::string &each : paths) {
+std::vector<std::string> Migrated::renamed_paths(std::vector<std::string> p_paths) const {
+	for (std::string &each : p_paths) {
 		each = path(each);
 	}
-	return paths;
+	return p_paths;
 }
 
 std::map<std::string, std::string> Migrated::global_class_paths() const {
 	std::map<std::string, std::string> paths = under.global_class_paths();
 	for (auto &[name, each] : paths) {
-		each = path(each);
-	}
-	return paths;
-}
-
-std::vector<std::string> Migrated::resource_files() const {
-	std::vector<std::string> paths = under.resource_files();
-	for (std::string &each : paths) {
-		each = path(each);
-	}
-	return paths;
-}
-
-std::vector<std::string> Migrated::script_paths() const {
-	std::vector<std::string> paths = under.script_paths();
-	for (std::string &each : paths) {
 		each = path(each);
 	}
 	return paths;
@@ -609,13 +576,15 @@ const Fix *loop_fix(const Diagnostic &p_error, const Migrated &p_project) {
 }
 
 // Each signal that a file migrated declares without parameters takes those
-// that its emits pass (architecture §6.6), untyped, for the inference to type:
+// that its emits pass, untyped, for the inference to type:
 // where the project declares no other signal of its name, every use of the
 // name in its scripts emits it with the same number of arguments or connects
 // it, and no emit_signal() or Signal() names one by a computed string. GDScript
 // passes what an emit passes, whatever the declaration says
-// (core/variant/variant_call.cpp:1985-1987; ed1daf0). Each takes the name that
-// ends every emit's argument, else argN.
+// (core/variant/variant_call.cpp:1945-1947, 2467; 6b1d992). Each takes the
+// name that ends every emit's argument, else argN. A signal declared with
+// parameters stays as written: emits that contradict them are most likely a
+// defect.
 void declare_emitted(Migrated &r_project) {
 	struct Named {
 		std::string file;
@@ -684,8 +653,7 @@ void declare_emitted(Migrated &r_project) {
 			at += literal && more;
 			for (int depth = 1; more && at < tokens.size(); at++) {
 				const TokenKind each = tokens[at].kind;
-				depth += each == TokenKind::ParenOpen || each == TokenKind::BracketOpen || each == TokenKind::BraceOpen;
-				depth -= each == TokenKind::ParenClose || each == TokenKind::BracketClose || each == TokenKind::BraceClose;
+				depth += bracket_delta(each);
 				const bool ends = depth == 0 || (depth == 1 && each == TokenKind::Comma);
 				if (ends && (names.empty() || kind(tokens, at - 1) != TokenKind::Comma || depth != 0)) {
 					const bool name = tokens[at - 1].kind == TokenKind::Identifier && (at < 2 || kind(tokens, at - 2) == TokenKind::Period || kind(tokens, at - 2) == TokenKind::Comma || kind(tokens, at - 2) == TokenKind::ParenOpen);
@@ -725,11 +693,19 @@ void declare_emitted(Migrated &r_project) {
 	}
 }
 
+// A script's check: its result, and its errors with those that the checks of
+// the scenes report in it, each naming its file. The result is the one the
+// check kept, not a copy.
+struct Checked {
+	std::shared_ptr<const CompileResult> result;
+	std::vector<Diagnostic> errors;
+};
+
 // Each script of this language in the project, and each scene, checked once
 // with the types that `r_inflows` tries, recording afresh what flows into
-// the slots; the results of the scripts by path, with the errors that the
-// checks of the scenes report in them, each error naming its file.
-std::map<std::string, CompileResult> checked_with(const EngineApi &p_engine, const ProjectApi &p_project, Inflows &r_inflows) {
+// the slots; the checks of the scripts by path. A file that only the checks
+// of the scenes report in has an empty result.
+std::map<std::string, Checked> checked_with(const EngineApi &p_engine, const ProjectApi &p_project, Inflows &r_inflows) {
 	each_record(r_inflows.records, [](auto &r_record) { r_record.clear(); });
 	r_inflows.unknown.clear();
 	r_inflows.widened.clear();
@@ -738,19 +714,24 @@ std::map<std::string, CompileResult> checked_with(const EngineApi &p_engine, con
 	Analysis analysis(p_engine, workspace);
 	analysis.inflows = &r_inflows;
 	const Analysis::Pass pass(analysis, &p_project);
-	std::map<std::string, CompileResult> results;
+	std::map<std::string, Checked> results;
 	for (const std::string &path : p_project.script_paths()) {
 		const std::optional<std::string> source = is_script_path(path) ? p_project.script_source(path) : std::nullopt;
 		if (source) {
-			results[path] = *analysis.compile(path, *source);
-			for (Diagnostic &error : results[path].errors) {
+			Checked &checked = results[path];
+			checked.result = analysis.compile(path, *source);
+			checked.errors = checked.result->errors;
+			for (Diagnostic &error : checked.errors) {
 				error.file = path;
 			}
 		}
 	}
-	for (const std::shared_ptr<const CompileResult> &checked : analysis.check_scenes(p_project.scene_paths())) {
-		for (const Diagnostic &error : checked->errors) {
-			results[error.file].errors.push_back(error);
+	const std::shared_ptr<const CompileResult> none = std::make_shared<const CompileResult>();
+	for (const std::shared_ptr<const CompileResult> &scene : analysis.check_scenes(p_project.scene_paths())) {
+		for (const Diagnostic &error : scene->errors) {
+			Checked &checked = results[error.file];
+			checked.result = checked.result ? checked.result : none;
+			checked.errors.push_back(error);
 		}
 	}
 	return results;
@@ -766,8 +747,9 @@ struct Received {
 };
 
 // What each slot received in the check, once from each place, by the slot's
-// index. A call by name passes its arguments to each function so named
-// that takes as many (architecture §6.6).
+// index. Keyed by place, so that the merge does not depend on the order the
+// files are checked in. A call by name passes its arguments to each function
+// so named that takes as many.
 std::vector<std::vector<Received>> received(const Inflows &p_inflows) {
 	std::vector<std::map<Inflows::Key, Received>> found(p_inflows.slots.size());
 	// A place checked twice, as an initializer is with the declarations for
@@ -846,7 +828,7 @@ std::optional<Type> common_class(const std::vector<Type> &p_classes, ScriptClass
 	return common.empty() ? std::nullopt : std::optional<Type>(common.front());
 }
 
-// What the types received merge into (architecture §6.6): the one type, as
+// What the types received merge into: the one type, as
 // T? with None, and a class so with the null that GDScript gives a variable
 // declared without a value; the nearest common base of classes, and a scene
 // of that of their roots; an untyped Array or Dictionary for containers of
@@ -907,8 +889,8 @@ std::optional<Type> merged(const std::vector<Received> &p_received, ScriptClasse
 	return none && result.kind != TypeKind::Variant ? optional_of(result) : result;
 }
 
-// What flows into an empty container of the kind merges into (architecture
-// §6.6): Array[T] or Dictionary[K, V] when its elements, and its keys,
+// What flows into an empty container of the kind merges into:
+// Array[T] or Dictionary[K, V] when its elements, and its keys,
 // merge to a type; otherwise the untyped container. A container that flows
 // in gives its elements and keys. Nullopt when no type is known.
 std::optional<Type> merged_container(const std::string &p_kind, const std::vector<Received> &p_received, ScriptClasses &r_classes, const EngineApi &p_engine, bool &r_numbers) {
@@ -1039,7 +1021,7 @@ std::map<Inflows::Key, Place> places(const std::string &p_file, const std::strin
 }
 
 // The reads of locals and members that a check found, each by where its name
-// is, to tell whether an int joins a float (architecture §6.6).
+// is, to tell whether an int joins a float.
 struct Uses {
 	std::set<Inflows::Key> kept; // Of those that give for an int what the same float gives.
 	std::set<Inflows::Key> written; // As the targets of assignments with =.
@@ -1049,7 +1031,7 @@ struct Uses {
 	std::set<std::string> outside; // The names read after a dot in the GDScript files left out, which no check sees.
 };
 
-Uses uses_of(const std::map<std::string, CompileResult> &p_results, const Inflows &p_inflows, const ProjectApi &p_project) {
+Uses uses_of(const std::map<std::string, Checked> &p_results, const Inflows &p_inflows, const ProjectApi &p_project) {
 	Uses found;
 	// A read that flows into a slot whose type the check tried keeps nothing.
 	std::set<std::tuple<std::string, uint32_t, uint32_t>> flowed;
@@ -1061,7 +1043,7 @@ Uses uses_of(const std::map<std::string, CompileResult> &p_results, const Inflow
 			found.kept.insert(name);
 		}
 	}
-	for (const auto &[path, result] : p_results) {
+	for (const auto &[path, checked] : p_results) {
 		std::vector<Diagnostic> ignored;
 		const ClassDecl decl = parse(p_project.script_source(path).value_or(std::string()), ignored);
 		const auto at = [&](uint32_t p_token) { return Inflows::Key(path, decl.source->tokens[p_token].offset); };
@@ -1076,7 +1058,7 @@ Uses uses_of(const std::map<std::string, CompileResult> &p_results, const Inflow
 				found.initializes[at(read->name_token)] = at(p_stmt.name_token);
 			}
 		});
-		for (const Reference &reference : result.references) {
+		for (const Reference &reference : checked.result->references) {
 			const DeclId &target = reference.target;
 			if (reference.declares || !reference.scene.empty()) {
 				continue;
@@ -1105,7 +1087,7 @@ Uses uses_of(const std::map<std::string, CompileResult> &p_results, const Inflow
 	return found;
 }
 
-// Whether an int joins a float in the slot (architecture §6.6): each read of
+// Whether an int joins a float in the slot: each read of
 // it gives for an int what the same float gives, or initializes a local whose
 // reads do. Those of a parameter or a local are in its function; those of a
 // member, in every file, so none joins that a GDScript file left out reads.
@@ -1146,7 +1128,7 @@ std::string pascal_case(const std::string &p_name) {
 }
 
 // The constants by which a file names the classes of files without a
-// class_name in the types written into it (architecture §6.6).
+// class_name in the types written into it.
 class Aliases {
 	struct File {
 		std::map<std::string, std::string> names; // By the script's file.
@@ -1339,7 +1321,7 @@ bool aliased(Type &r_type, const std::string &p_file, Aliases &r_aliases, std::s
 // What the report says of places in the texts, each found in a text as it
 // was then and moved by every edit made after: the notes, the places their
 // messages cite, and the casts left as x as T, which give None for a value
-// of another class where GDScript fails (architecture §6.6). Their lines and
+// of another class where GDScript fails. Their lines and
 // columns are those of the texts written, or of the .gd files.
 class Report {
 	static constexpr char CITED = '\x1f'; // Around a place's index in a message.
@@ -1450,8 +1432,8 @@ public:
 
 } // namespace
 
-// Stage 2 of a migration (architecture §6.6): rounds of checks that record
-// what flows into each slot without a type, trying for each what it
+// The inference of a migration (architecture §6.6): rounds of checks that
+// record what flows into each slot without a type, trying for each what it
 // received, merged, until the types tried stay; then for those still
 // without one, Variant. The types are written into the texts, and those
 // whose written form the check then refuses are withdrawn, with a hint each
@@ -1461,10 +1443,18 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	for (const auto &[file, text] : r_project.texts) {
 		inflows.files.insert(file);
 	}
-	ScriptClasses classes(p_engine, &r_project);
+	// The headers of the classes that types name, read again after each
+	// check, so that they and the files of the check are not held together.
+	std::optional<ScriptClasses> headers;
+	const auto classes = [&]() -> ScriptClasses & {
+		if (!headers) {
+			headers.emplace(p_engine, &r_project);
+		}
+		return *headers;
+	};
 	// What the check reports already, which no type causes.
 	std::set<std::tuple<std::string, uint32_t, std::string>> reported;
-	std::map<std::string, CompileResult> results = checked_with(p_engine, r_project, inflows);
+	std::map<std::string, Checked> results = checked_with(p_engine, r_project, inflows);
 	for (const auto &[path, result] : results) {
 		for (const Diagnostic &error : result.errors) {
 			reported.emplace(path, error.begin, error.message);
@@ -1475,7 +1465,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 		return p_slot.container.empty() ? Type::of(TypeKind::Variant) : Type::builtin(p_slot.container);
 	};
 	const auto merge = [&](const Inflows::Slot &p_slot, const std::vector<Received> &p_received, bool &r_numbers) {
-		return p_slot.container.empty() ? merged(p_received, classes, p_engine, r_numbers) : merged_container(p_slot.container, p_received, classes, p_engine, r_numbers);
+		return p_slot.container.empty() ? merged(p_received, classes(), p_engine, r_numbers) : merged_container(p_slot.container, p_received, classes(), p_engine, r_numbers);
 	};
 	// A declaration with a class written for it takes the widest class
 	// between it and a subclass that what flows in merges into, which each
@@ -1485,7 +1475,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	// Node without one (spec §7.4), and an Array of them, its elements'. An
 	// untyped Array, or an Array of them, takes the type of the elements, and
 	// of their elements, which each read of those takes; a container does not
-	// convert (spec §3.14), so there is no wider one (architecture §6.6).
+	// convert (spec §3.14), so there is no wider one.
 	const auto scene = [](const Type &p_type) { return p_type.kind == TypeKind::Object && p_type.name == "PackedScene" && !p_type.args.empty(); };
 	const auto key = [](const Type &p_class) { return p_class.script.empty() ? p_class.name : p_class.script; };
 	// Whether a value of the type goes where `p_to` is expected.
@@ -1493,7 +1483,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 		if (p_type.kind != TypeKind::Object || p_to.kind != TypeKind::Object) {
 			return p_type == p_to;
 		}
-		const std::vector<Type> up = lineage(p_type, classes, p_engine);
+		const std::vector<Type> up = lineage(p_type, classes(), p_engine);
 		return std::any_of(up.begin(), up.end(), [&](const Type &p_class) { return key(p_class) == key(p_to); });
 	};
 	const auto read_as = [&](const Inflows::Key &p_key, const Type &p_type) {
@@ -1504,12 +1494,12 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	// each member that reads through the declaration found lacking.
 	const auto has_lacked = [&](const Inflows::Key &p_key, std::vector<Type>::const_iterator p_class, std::vector<Type>::const_iterator p_end) {
 		const auto declares = [&](const Type &p_each, const std::string &p_name) {
-			const ClassDecl *decl = p_each.script.empty() ? nullptr : classes.header(p_each.script);
+			const ClassDecl *decl = p_each.script.empty() ? nullptr : classes().header(p_each.script);
 			if (!decl) {
 				return p_engine.find_method(p_each.name, p_name) || p_engine.find_property(p_each.name, p_name) || p_engine.find_signal(p_each.name, p_name) || p_engine.find_constant(p_each.name, p_name);
 			}
-			const auto named = [&](const auto &p_list) { return std::any_of(p_list.begin(), p_list.end(), [&](const auto &p_decl) { return p_decl.name == p_name; }); };
-			return named(decl->members) || named(decl->static_vars) || named(decl->constants) || named(decl->functions) || named(decl->signals) || named(decl->enums) || decl->find_class(p_name);
+			return find_named(decl->members, p_name) || find_named(decl->static_vars, p_name) || find_named(decl->constants, p_name) ||
+					find_named(decl->functions, p_name) || find_named(decl->signals, p_name) || find_named(decl->enums, p_name) || decl->find_class(p_name);
 		};
 		const auto lacked = inflows.lacked.find(p_key);
 		return lacked == inflows.lacked.end() || std::all_of(lacked->second.begin(), lacked->second.end(), [&](const std::string &p_name) {
@@ -1539,7 +1529,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 		if (narrower.kind != TypeKind::Object || narrower.is_interface || (!narrower.args.empty() && !scene(narrower))) {
 			return p_written;
 		}
-		const std::vector<Type> up = lineage(narrower, classes, p_engine);
+		const std::vector<Type> up = lineage(narrower, classes(), p_engine);
 		const auto written = std::find_if(up.begin() + 1, up.end(), [&](const Type &p_base) { return key(p_base) == key(p_written); });
 		for (auto below = std::make_reverse_iterator(written); written != up.end() && below != up.rend(); ++below) {
 			if (read_as(p_key, *below) && has_lacked(p_key, std::prev(below.base()), up.end())) {
@@ -1643,6 +1633,9 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 				break;
 			}
 			inflows.tried = std::move(next);
+			// Only the last round's results are used.
+			results.clear();
+			headers.reset();
 			results = checked_with(p_engine, r_project, inflows);
 		}
 		r_result.types_settled = r_result.types_settled && round < p_rounds;
@@ -1665,12 +1658,14 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			uses = uses_of(results, inflows, r_project);
 		}
 		if (numbers && joins(slots[i], *uses)) {
-			const std::optional<Type> received = merged(flowed[i], classes, p_engine, numbers, true);
+			const std::optional<Type> received = merged(flowed[i], classes(), p_engine, numbers, true);
 			tried[slots[i].key] = received && received->is_optional() ? optional_of(Type::of(TypeKind::Float)) : Type::of(TypeKind::Float);
 		} else {
 			r_result.numbers += numbers;
 		}
 	}
+	// The checks below have results of their own.
+	results.clear();
 
 	const std::map<std::string, std::string> original = r_project.texts;
 	std::map<Inflows::Key, Place> place;
@@ -1757,7 +1752,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			written[slot.key] = text;
 			aliased_in[slot.key] = scripts;
 		} else if (found != tried.end()) {
-			refusals[slot.key] = found->second.to_string() + " has no name here";
+			refusals[slot.key] = found->second.error_text() + " has no name here";
 		} else {
 			refusals[slot.key] = "no type was tried for it in " + std::to_string(p_rounds) + " rounds";
 		}
@@ -1831,7 +1826,8 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			}
 			return { uint32_t(p_offset - shift), std::nullopt };
 		};
-		const std::map<std::string, CompileResult> checked = checked_with(p_engine, r_project, check);
+		headers.reset();
+		const std::map<std::string, Checked> checked = checked_with(p_engine, r_project, check);
 		// The locals typed by a value, by where each is declared in the text
 		// written, with where the tokens that give the value its type are.
 		using Range = Inflows::Range;
@@ -1909,7 +1905,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 				}
 				std::set<Inflows::Key> seen;
 				for (const Range &range : about ? places : std::vector<Range>{ { error.begin, error.end } }) {
-					involved(path, result, range.first, range.second, seen, refused, involved);
+					involved(path, *result.result, range.first, range.second, seen, refused, involved);
 				}
 			}
 		}
@@ -1919,7 +1915,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 				withdrew = true;
 			} else if (written.erase(slot) > 0) {
 				// None when it tried what GDScript has, as no type fit its values.
-				refusals[slot] = tried.at(slot) == without(slots[size_t(inflows.found.at(slot))]) ? std::string() : tried.at(slot).to_string() + " does not check";
+				refusals[slot] = tried.at(slot) == without(slots[size_t(inflows.found.at(slot))]) ? std::string() : tried.at(slot).error_text() + " does not check";
 				withdrew = true;
 			}
 		}
@@ -1937,7 +1933,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			if (each.type.is_error()) {
 				continue;
 			}
-			from += std::string(from.empty() ? "" : ", ") + PARTS[size_t(each.part)] + each.type.to_string() + " (" + where(each.at) + ")";
+			from += std::string(from.empty() ? "" : ", ") + PARTS[size_t(each.part)] + each.type.error_text() + " (" + where(each.at) + ")";
 			if (each.type.kind == TypeKind::Variant) {
 				variants += (variants.empty() ? "" : ", ") + where(each.at);
 			} else if (each.by_name) {
@@ -1968,7 +1964,7 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 			continue;
 		}
 		if (const auto was = lowered.find(slot.key); was != lowered.end()) {
-			note(slot.key, "\"" + slot.name + "\" is written " + written.at(slot.key) + ", the engine class of the roots of its scenes, as " + was->second.to_string() + " does not check.");
+			note(slot.key, "\"" + slot.name + "\" is written " + written.at(slot.key) + ", the engine class of the roots of its scenes, as " + was->second.error_text() + " does not check.");
 		}
 		std::vector<std::string> rests;
 		if (!by_name.empty()) {
@@ -2000,9 +1996,10 @@ static std::vector<Inflows::Call> infer(const EngineApi &p_engine, Migrated &r_p
 	return std::move(check.records.calls);
 }
 
-// GDScript's new() on a value calls _init by name (spec §4.2): each _init of
+// GDScript's new() on a value calls the nearest _init by name (spec §4.2;
+// modules/gdscript/gdscript.cpp:131-142, 188-190, 1091; 6b1d992): each _init of
 // the files migrated that takes as many arguments as one of `p_calls` becomes
-// pub, as a call by name reaches each function so named (architecture §6.6).
+// pub, as a call by name reaches each function so named.
 static void publish_inits(Migrated &r_project, const std::vector<Inflows::Call> &p_calls, Migration &r_result, Report &r_report) {
 	std::set<size_t> counts;
 	for (const Inflows::Call &call : p_calls) {
@@ -2047,14 +2044,13 @@ static void publish_inits(Migrated &r_project, const std::vector<Inflows::Call> 
 // (spec §6.2), which is assigned only T values and whose every read the
 // loop of fixes unwrapped, fails where an @late member fails (spec §6.3):
 // it becomes one, with its setter's parameter, unless the check then
-// reports an error at one of its places (architecture §6.6).
+// reports an error at one of its places.
 static void write_late(const EngineApi &p_engine, Migrated &r_project, const std::function<std::vector<Diagnostic>()> &p_check, Migration &r_result, Report &r_report) {
 	Inflows recorded;
 	recorded.trying = false;
 	for (const auto &[file, text] : r_project.texts) {
 		recorded.files.insert(file);
 	}
-	const std::map<std::string, CompileResult> checked = checked_with(p_engine, r_project, recorded);
 	const std::string unwrap = ".unwrap()";
 	// What each edit replaces, by file and where it begins: to where, and with what.
 	using Edits = std::map<std::pair<std::string, uint32_t>, std::pair<uint32_t, std::string>>;
@@ -2064,54 +2060,58 @@ static void write_late(const EngineApi &p_engine, Migrated &r_project, const std
 		bool refused = false;
 	};
 	std::map<std::pair<std::string, std::string>, Late> members; // By class and name.
-	for (const auto &[file, text] : r_project.texts) {
-		std::vector<Diagnostic> ignored;
-		const ClassDecl decl = parse(text, ignored);
-		const SourceFile &source = *decl.source;
-		const auto unmarked = [&](const TypeRef &p_type) { return Edits::value_type({ file, source.end(p_type.range) - 1 }, { source.end(p_type.range), std::string() }); };
-		for (const auto *list : { &decl.members, &decl.static_vars }) {
-			for (const VarDecl &variable : *list) {
-				const std::string written = variable.declared_type ? source.text_of(variable.declared_type->range) : std::string();
-				if (variable.initializer || written.empty() || written.back() != '?' || recorded.nullable.count({ file, source.tokens[variable.name_token].offset })) {
-					continue;
-				}
-				Late &late = members[{ file, variable.name }];
-				const uint32_t begin = source.begin(variable.range);
-				late.edits = { { { file, begin }, { begin, "@late " } }, unmarked(*variable.declared_type) };
-				late.places = { { file, { begin, source.end(variable.declared_type->range) } } };
-				const auto setter = std::find_if(decl.functions.begin(), decl.functions.end(), [&](const FuncDecl &p_function) { return p_function.name == variable.setter; });
-				if (setter != decl.functions.end()) {
-					late.places.push_back({ file, { source.begin(setter->range), source.end(setter->range) } });
-					// An inline setter's parameter takes the member's type.
-					if (setter->params.size() == 1 && setter->params[0].declared_type && source.text_of(setter->params[0].declared_type->range) == written) {
-						late.edits.insert(unmarked(*setter->params[0].declared_type));
+	{
+		// Its results go before the checks below.
+		const std::map<std::string, Checked> checked = checked_with(p_engine, r_project, recorded);
+		for (const auto &[file, text] : r_project.texts) {
+			std::vector<Diagnostic> ignored;
+			const ClassDecl decl = parse(text, ignored);
+			const SourceFile &source = *decl.source;
+			const auto unmarked = [&](const TypeRef &p_type) { return Edits::value_type({ file, source.end(p_type.range) - 1 }, { source.end(p_type.range), std::string() }); };
+			for (const auto *list : { &decl.members, &decl.static_vars }) {
+				for (const VarDecl &variable : *list) {
+					const std::string written = variable.declared_type ? source.text_of(variable.declared_type->range) : std::string();
+					if (variable.initializer || written.empty() || written.back() != '?' || recorded.nullable.count({ file, source.tokens[variable.name_token].offset })) {
+						continue;
+					}
+					Late &late = members[{ file, variable.name }];
+					const uint32_t begin = source.begin(variable.range);
+					late.edits = { { { file, begin }, { begin, "@late " } }, unmarked(*variable.declared_type) };
+					late.places = { { file, { begin, source.end(variable.declared_type->range) } } };
+					const auto setter = std::find_if(decl.functions.begin(), decl.functions.end(), [&](const FuncDecl &p_function) { return p_function.name == variable.setter; });
+					if (setter != decl.functions.end()) {
+						late.places.push_back({ file, { source.begin(setter->range), source.end(setter->range) } });
+						// An inline setter's parameter takes the member's type.
+						if (setter->params.size() == 1 && setter->params[0].declared_type && source.text_of(setter->params[0].declared_type->range) == written) {
+							late.edits.insert(unmarked(*setter->params[0].declared_type));
+						}
 					}
 				}
 			}
 		}
-	}
-	// Each read is unwrapped, and each other reference assigned to. A file
-	// outside the migration is not edited; of those, the checks see only the
-	// scripts of this language.
-	for (const auto &[path, result] : checked) {
-		const auto text = r_project.texts.find(path);
-		for (const Reference &reference : result.references) {
-			const auto found = reference.declares || !reference.scene.empty() || reference.target.kind != DeclId::Kind::Script ? members.end() : members.find({ reference.target.scope, reference.target.name });
-			if (found == members.end()) {
-				continue;
-			}
-			if (text == r_project.texts.end()) {
-				found->second.refused = true;
-				continue;
-			}
-			const std::string &source = text->second;
-			const size_t next = source.find_first_not_of(" \t", reference.end);
-			if (source.compare(reference.end, unwrap.size(), unwrap) == 0) {
-				const uint32_t end = reference.end + uint32_t(unwrap.size());
-				found->second.edits[{ path, reference.end }] = { end, std::string() };
-				found->second.places.push_back({ path, { reference.begin, end } });
-			} else if (next == std::string::npos || source[next] != '=' || source[next + 1] == '=') {
-				found->second.refused = true;
+		// Each read is unwrapped, and each other reference assigned to. A file
+		// outside the migration is not edited; of those, the checks see only the
+		// scripts of this language.
+		for (const auto &[path, result] : checked) {
+			const auto text = r_project.texts.find(path);
+			for (const Reference &reference : result.result->references) {
+				const auto found = reference.declares || !reference.scene.empty() || reference.target.kind != DeclId::Kind::Script ? members.end() : members.find({ reference.target.scope, reference.target.name });
+				if (found == members.end()) {
+					continue;
+				}
+				if (text == r_project.texts.end()) {
+					found->second.refused = true;
+					continue;
+				}
+				const std::string &source = text->second;
+				const size_t next = source.find_first_not_of(" \t", reference.end);
+				if (source.compare(reference.end, unwrap.size(), unwrap) == 0) {
+					const uint32_t end = reference.end + uint32_t(unwrap.size());
+					found->second.edits[{ path, reference.end }] = { end, std::string() };
+					found->second.places.push_back({ path, { reference.begin, end } });
+				} else if (next == std::string::npos || source[next] != '=' || source[next + 1] == '=') {
+					found->second.refused = true;
+				}
 			}
 		}
 	}
@@ -2183,7 +2183,6 @@ Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const 
 	Migrated project(p_project, p_files);
 	declare_emitted(project);
 	Migration result;
-	result.quoted = project.quoted;
 	Report report(project.edits);
 	publish_inits(project, infer(p_engine, project, p_rounds, result, report), result, report);
 	Workspace workspace(p_project);
@@ -2266,6 +2265,9 @@ Migration migrate(const EngineApi &p_engine, const ProjectApi &p_project, const 
 		}
 		result.rounds++;
 	}
+	// write_late() checks the project afresh first; the loop's results go
+	// before that check, and the checks after it start anew.
+	analysis.clear();
 	write_late(p_engine, project, check, result, report);
 	result.notes = report.written(project, p_originals ? &p_project : nullptr, result.errors);
 	result.texts = project.texts;

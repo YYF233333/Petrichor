@@ -1,17 +1,19 @@
+<!-- Generated from docs/tour.zh.md, git blob 0c5235df4198ae8c9faea8e218f21d9188bcdba9 -->
+
 # A Tour of Petrichor
 
 中文：[tour.zh.md](tour.zh.md)
 
-This tour is for people who write GDScript. It walks through what Petrichor adds, one feature at a time, with a complete script for each. Every script here was compiled with `pet check`, and every error message is what it printed. The [specification](language-spec.md) has the full rules.
+This tour is for developers who know GDScript. It walks through what Petrichor adds, one feature at a time, with a complete script for each. Every script here was compiled with `pet check`, and every error shown is its actual output. See the [language specification](language-spec.md) for the full rules.
 
 ## Types everywhere, written rarely
 
-Every variable has a static type. Most of the time you do not write it: a variable takes its type from its initial value. You write the type where there is no value to take it from, as for a parameter or an empty container.
+Every variable has a static type. Most of the time you omit it, because a variable infers its type from its initial value. You write the type only when there is no value to infer from, such as for parameters and empty containers.
 
 ```gdscript
 extends Node
 
-var speed = 5.0                   # float, from the value
+var speed = 5.0                   # float, from the initial value
 var hp = 10                       # int
 var names: Array[String] = []     # an empty container needs its type written
 
@@ -20,7 +22,7 @@ func damage(amount: int) -> bool:
     return hp <= 0
 ```
 
-Conditions are `bool`. GDScript lets any value stand in a condition and decides by its type what counts as true; Petrichor asks you to write the comparison you mean.
+Conditions must be `bool`. GDScript lets any value act as a condition and decides by its type what counts as true; Petrichor requires an explicit comparison.
 
 ```gdscript
 extends Node
@@ -37,9 +39,9 @@ func is_alive() -> bool:
 main.pet:6:8: error: A condition must be bool, found int. Test it explicitly, for example x != 0.
 ```
 
-## Objects that cannot be null
+## Objects that are never null
 
-A plain object type such as `Node3D` is never null. A value that may be missing has the type `Node3D?`, and the compiler asks for a check before you use it. A check narrows a local variable, so a member is first read into one.
+A plain object type such as `Node3D` is never null. A value that may be missing has the type `Node3D?`, and the compiler requires a check before use. Null checks narrow only local variables, so read a member into a local first.
 
 ```gdscript
 extends Node3D
@@ -47,7 +49,7 @@ extends Node3D
 var target: Node3D?
 
 func aim():
-    var t := target               # members do not narrow; read into a local
+    var t := target               # members do not narrow; read into a local first
     if t != None:
         look_at(t.global_position)
 
@@ -61,11 +63,11 @@ func must_aim():
     look_at(target.unwrap().global_position)
 ```
 
-The check `t != None` also tells whether the object has been freed: a freed object reads as `None` through a `T?`. `.unwrap()` says that the value is there, and stops the program at that line when it is not.
+`t != None` also checks whether the object has been freed: a freed object reads as `None` through a `T?`. `.unwrap()` asserts that a value is present and aborts at that line if it is missing.
 
 ## Nodes typed by the scene
 
-`$Path` takes its type from the scene the script is attached to, so `camera` below is a `Camera3D` without an annotation. A path that no scene has is a compile error. A node that only some scenes have is read with `get_node_or_null`, which gives a `T?`.
+`$Path` takes its type from the scene the script is attached to, so `camera` below is a `Camera3D` without an annotation. A path missing from the scene is a compile error. For a node present only in some scenes, use `get_node_or_null`, which returns `T?`.
 
 <!-- On the scene of tests/acceptance/tour. -->
 ```gdscript
@@ -85,11 +87,15 @@ func fire():
         t.restart()
 ```
 
-An exported scene is written `PackedScene[T]`, and `instantiate()` gives a `T`. The values a scene stores for exports are checked too: this script compiles only when its scene assigns `bullet_scene`.
+An exported scene is written `PackedScene[T]`, and `instantiate()` returns `T`. Exported property values stored in scenes are checked too: this script compiles only if its scene assigns `bullet_scene`.
+
+Calling `get_node("…")` on a node returned by `$Path` combines both paths for typing: `$Head.get_node("Camera")` is a `Camera3D`, just like `$Head/Camera`. When a variable has a script class attached in scenes, calling `get_node("…")` on it uses those scenes for its type. For example, `enemy.get_node("Sprite")` on a parameter `enemy: Enemy` takes the node's class from `Enemy`'s scenes. If those scenes disagree on the class, or none contains the node, the type falls back to `Node`.
+
+When `X` is an autoload, `$"/root/X"` and `get_node("/root/X")` take the class of that autoload. The editor suggests using the global name `X` instead: if the autoload is renamed or replaced, a path can match another node, whereas `X` stays bound to the original one.
 
 ## struct
 
-A `struct` is a value, like `Vector3`: assigning it or passing it makes a copy. It is constructed with named arguments, and compares field by field.
+A `struct` is a value type, like `Vector3`: assigning or passing it makes a copy. It is constructed with named arguments and compared field by field.
 
 ```gdscript
 extends Node
@@ -112,7 +118,7 @@ func _ready():
 
 ## enum with payloads, and match
 
-A variant of an `enum` can carry named fields. `match` takes them apart, and it has to cover every variant.
+A variant of an `enum` can carry named fields. `match` extracts those fields and must cover every variant.
 
 ```gdscript
 extends Node3D
@@ -131,7 +137,7 @@ func describe(command: Command) -> String:
             return "attack"
 ```
 
-Leave a variant out, and the compiler names it:
+Leave out a variant, and the compiler names it:
 
 ```gdscript
 extends Node3D
@@ -147,14 +153,14 @@ func run(command: Command):
 ```
 
 ```text
-main.pet:6:11: error: This match over Command does not handle ATTACK(..); handle them or add a `_` branch.
+main.pet:6:11: error: This match over res://main.pet.Command does not handle ATTACK(..); handle them or add a `_` branch.
 ```
 
 ## Failures in the type
 
-A function that can fail says so in its return type. `T?` is a value or `None`, for a failure that needs no explanation. `Result[T, E]` is `Ok(value)` or `Err(error)`, and cannot be thrown away.
+A function that can fail declares so in its return type. `T?` holds a value or `None` when no error detail is needed. `Result[T, E]` holds `Ok(value)` or `Err(error)` and cannot be discarded unhandled.
 
-Engine functions that return an empty value on failure, such as `FileAccess.open`, have a `try_` form that returns a `Result`. A postfix `?` passes a failure on to the caller, and `match` handles it.
+Every engine function that returns an empty value on failure, such as `FileAccess.open`, has a `try_` counterpart returning `Result`. A postfix `?` propagates a failure to the caller, and `match` handles it directly.
 
 ```gdscript
 extends Node
@@ -173,10 +179,10 @@ func _ready():
 var ages: Dictionary[String, int] = {"ann": 3}
 
 func age_of(name: String) -> int:
-    return ages.get(name).unwrap_or(0)    # get gives int?, None for a missing key
+    return ages.get(name).unwrap_or(0)    # get gives int?, which is None for a missing key
 ```
 
-Calling a function that returns a `Result` and ignoring what it returns is a compile error:
+Ignoring a returned `Result` is a compile error:
 
 ```gdscript
 extends Node
@@ -194,7 +200,7 @@ main.pet:7:5: error: A Result cannot be discarded: handle its error, or ignore i
 
 ## Interfaces
 
-An `interface` lists the members a class must have. A class says which interfaces it implements, and a function can then ask for the interface instead of a base class.
+An `interface` lists the members a class must provide. A class declares which interfaces it implements, and a function can then accept an interface instead of a concrete base class.
 
 ```gdscript
 extends Node
@@ -213,9 +219,9 @@ func hit(target: Damageable):
     target.take_damage(1)
 ```
 
-## Tasks that end with their owner
+## Tasks that end with their owning object
 
-A function that contains `await` is written `async func`. Calling it starts it and gives a `Task`, which you can await, keep, or cancel. A task has an owner and is cancelled when the owner is freed; below, the owner is the node whose `cast` was called.
+A function containing `await` is written `async func`. Calling it starts the coroutine and returns a `Task` that you can await, store, or cancel. Each task has an owning object and is cancelled automatically when that object is freed; in the example below, the owning object is the node on which `cast` was called.
 
 ```gdscript
 extends Node3D
@@ -237,26 +243,26 @@ func cast_and_forget(enemy: Node3D):
     cast(enemy).detach()
 ```
 
-A task cannot be dropped by accident: calling `cast(enemy)` and ignoring the `Task` is a compile error, and `.detach()` says that you mean it.
+A task cannot be dropped by accident: calling `cast(enemy)` and ignoring the returned `Task` is a compile error, and calling `.detach()` makes it explicit that you do not intend to wait.
 
 ## pub
 
-A member without `pub` is visible in its own file and in subclasses. Write `pub` on what other files use.
+A member without `pub` is visible only in its own file and in subclasses. Write `pub` on members that other files use.
 
 ```gdscript
 class_name Health extends Node
 
-var regen = 1.0                   # this file and subclasses only
+var regen = 1.0                   # only this file and subclasses can use it
 pub var hp = 10
 
 pub func take(amount: int):
     hp -= amount
 ```
 
-Methods that the engine calls by name, such as `_ready`, and exported variables are `pub` without your writing it.
+Engine callbacks such as `_ready` and exported variables are implicitly `pub`. So is any method that overrides a `pub` method.
 
 ## Where to go next
 
-- [For GDScript Users](for-gdscript-users.md) lists where Petrichor behaves differently from GDScript, and how to migrate a project and go back.
-- [Getting Started](getting-started.md) covers installing, the editor and the `pet` command-line tool.
-- The [specification](language-spec.md) has every rule.
+- [For GDScript Users](for-gdscript-users.md) lists where Petrichor behaves differently from GDScript, and explains how to migrate a project and convert it back.
+- [Getting Started](getting-started.md) covers installation, the editor, and the `pet` CLI.
+- See the [language specification](language-spec.md) for every rule.

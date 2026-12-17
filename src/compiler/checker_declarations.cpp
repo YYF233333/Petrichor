@@ -102,7 +102,40 @@ const ConstValue *Checker::annotation_argument(Expr &r_arg) {
 	return r_arg.constant.get();
 }
 
-const HintAnnotation *Checker::hint_annotation(const std::string &p_name) {
+struct HintAnnotation {
+	const char *name;
+	uint32_t hint;
+	const char *target;
+	uint32_t least;
+	uint32_t most;
+};
+
+const HintAnnotation HINT_ANNOTATIONS[] = {
+	{ "export", 0, nullptr, 0, 0 },
+	{ "export_storage", 0, nullptr, 0, 0 },
+	{ "export_enum", 2, "int and String", 1, UINT32_MAX },
+	{ "export_file", 13, "String", 0, UINT32_MAX },
+	{ "export_file_path", 44, "String", 0, UINT32_MAX },
+	{ "export_dir", 14, "String", 0, 0 },
+	{ "export_global_file", 15, "String", 0, UINT32_MAX },
+	{ "export_global_dir", 16, "String", 0, 0 },
+	{ "export_multiline", 18, "String and Dictionary", 0, UINT32_MAX },
+	{ "export_placeholder", 20, "String", 1, 1 },
+	{ "export_range", 1, "int and float", 2, UINT32_MAX },
+	{ "export_exp_easing", 4, "int and float", 0, UINT32_MAX },
+	{ "export_color_no_alpha", 21, "Color", 0, 0 },
+	{ "export_node_path", 26, "NodePath", 0, UINT32_MAX },
+	{ "export_flags", 6, "int and float", 1, UINT32_MAX },
+	{ "export_flags_2d_render", 7, "int and float", 0, 0 },
+	{ "export_flags_2d_physics", 8, "int and float", 0, 0 },
+	{ "export_flags_2d_navigation", 9, "int and float", 0, 0 },
+	{ "export_flags_3d_render", 10, "int and float", 0, 0 },
+	{ "export_flags_3d_physics", 11, "int and float", 0, 0 },
+	{ "export_flags_3d_navigation", 12, "int and float", 0, 0 },
+	{ "export_flags_avoidance", 37, "int and float", 0, 0 },
+};
+
+static const HintAnnotation *hint_annotation(const std::string &p_name) {
 	for (const HintAnnotation &annotation : HINT_ANNOTATIONS) {
 		if (p_name == annotation.name) {
 			return &annotation;
@@ -138,8 +171,6 @@ void Checker::check_hint(VarDecl &r_member, const Annotation &p_annotation, cons
 		}
 		if (p_annotation.name == "export_storage") {
 			r_member.usage = 2; // PROPERTY_USAGE_STORAGE
-		} else if ((r_member.type.kind == TypeKind::Variant || r_member.type.kind == TypeKind::Option) && builtin::ENGINE_MINOR < 5) {
-			error(p_annotation.range, "@export of " + r_member.type.to_string() + " needs Godot 4.5, the first whose inspector edits a Variant.");
 		}
 		return;
 	}
@@ -147,17 +178,11 @@ void Checker::check_hint(VarDecl &r_member, const Annotation &p_annotation, cons
 	const bool of_elements = element && element->kind != TypeKind::Variant;
 	const Type &target = of_elements ? *element : r_member.type;
 	if (!fits(p_hint.target, target)) {
-		error(p_annotation.range, name + " applies to " + p_hint.target + ", not " + r_member.type.to_string() + ".");
+		error(p_annotation.range, name + " applies to " + p_hint.target + ", not " + r_member.type.error_text() + ".");
 		return;
 	}
 	const size_t count = p_annotation.args.size();
-	// What GDScript and the inspector have from a later engine than the build's
-	// (engine-facts.md, 旧引擎版本).
-	if (p_hint.hint == 44 && builtin::ENGINE_MINOR < 5) {
-		error(p_annotation.range, name + " needs Godot 4.5.");
-		return;
-	}
-	if (p_hint.hint == 18 && count > 0 && builtin::ENGINE_MINOR < 6) {
+	if (p_hint.hint == 18 && count > 0 && !builtin::ENGINE_CAPS.multiline_takes_hint_args) {
 		error(p_annotation.range, "The arguments of @export_multiline need Godot 4.6.");
 		return;
 	}
@@ -312,7 +337,7 @@ void Checker::check_tool_button(VarDecl &r_member, const Annotation &p_annotatio
 	const Type &type = r_member.type;
 	const bool callable = type.kind == TypeKind::Builtin && type.name == "Callable";
 	if (!callable && !(type.kind == TypeKind::Function && type.args.size() - 1 == type.optional_params) && !type.is_error()) {
-		error(r_member.name_token, "A tool button's member is a function that takes no arguments, or a Callable, not " + type.to_string() + ".");
+		error(r_member.name_token, "A tool button's member is a function that takes no arguments, or a Callable, not " + type.error_text() + ".");
 		return;
 	}
 	r_member.hint = 39; // PROPERTY_HINT_TOOL_BUTTON
@@ -533,20 +558,16 @@ void Checker::check_member_declaration(size_t p_index) {
 	if (member.initializer) {
 		initializing = registered->second;
 		initializing_onready = member.is_onready;
-		untyped_value = member.declared_type ? nullptr : member.initializer.get();
-		untyped_name = member.name_token;
-		untyped_fixed = false;
-		const Type value = check_value(*member.initializer, written_target(member.declared_type.has_value(), type));
+		const Type value = check_initializer(*member.initializer, written_target(member.declared_type.has_value(), type), { member.declared_type ? nullptr : member.initializer.get(), member.name_token });
 		initializing = -1;
 		initializing_onready = false;
-		untyped_value = nullptr;
 		flow(container.empty() ? member.slot : -1, value, *member.initializer);
 		if (typed) {
 			expect_assignable(*member.initializer, value, type, "assign", member.declared_type ? &*member.declared_type : nullptr);
 		} else {
 			type = inferred(value, member.name_token, member.name);
 			expect_scene_fits(*member.initializer, type);
-			// A migration takes it as a slot (architecture §6.6): an int, or one
+			// A migration takes it as a slot: an int, or one
 			// that another file read without its type from the scenes, which
 			// takes the type it has here.
 			member.slot = type.kind == TypeKind::Int && !member.infers_type ? valued_slot({ Inflows::Kind::Member, member.name }, member.name_token) : found_slot(member.name_token);
@@ -567,7 +588,7 @@ void Checker::check_member_declaration(size_t p_index) {
 	}
 	const TypeKind kind = type.unwrapped().kind;
 	if (member.is_export && is_typed_container(type.unwrapped()) && is_boxed(type.unwrapped())) {
-		error(member.name_token, "Containers whose elements exist only in this language, such as " + type.to_string() + ", cannot be exported: exports go through reflection, which does not list them.");
+		error(member.name_token, "Containers whose elements exist only in this language, such as " + type.error_text() + ", cannot be exported: exports go through reflection, which does not list them.");
 	} else if (member.is_export && (kind == TypeKind::Struct || kind == TypeKind::PayloadEnum)) {
 		std::unordered_set<std::string> seen;
 		const std::string field = node_field(type.unwrapped(), std::string(), seen);
@@ -579,7 +600,7 @@ void Checker::check_member_declaration(size_t p_index) {
 		error(member.name_token, "An exported scene is written PackedScene[T], with the type of its root.");
 	}
 	// A migration writes the class of the roots that flow in, as for a class
-	// written too wide (architecture §6.6).
+	// written too wide.
 	if (member.is_export && is_untyped_scenes(type) && options.inflows && options.inflows->files.count(script_file(options.path))) {
 		options.inflows->widened.insert({ script_file(options.path), cls.source->tokens[member.name_token].offset });
 	}
@@ -597,7 +618,8 @@ void Checker::check_member_declaration(size_t p_index) {
 	}
 	// The inspector's Dictionary editor reads any hint string as the types
 	// of the keys and the values; "0:" keeps the keys untyped, and names the
-	// type after it (architecture §6.2).
+	// type after it
+	// (editor/inspector/editor_properties_array_dict.cpp:1208-1231; 6b1d992).
 	if (member.is_export && member.hint == 0 && member.hint_string.empty() && (kind == TypeKind::Struct || kind == TypeKind::PayloadEnum)) {
 		member.hint_string = "0:" + type.to_string();
 	}
@@ -643,11 +665,19 @@ std::string Checker::inspector_class(const Type &p_type) {
 // it: the editor's default (spec §10.1). A constant, or a struct or a
 // variant built of constants and the defaults of the fields left out;
 // without an initializer, its type's default (spec §4.3), an empty Array[T]
-// typed too, a struct's of its fields. Null where code computes it, or a
-// part of it loads a resource.
+// typed too, a struct's of its fields. Null where code computes it, where a
+// part of it loads a resource, or where a construction is met again inside
+// itself through a field's default, which then constructs its struct until
+// the calls nest too deep (spec §3.6, §8.1).
 ConstPtr Checker::reflected_initial(const Expr *p_value, const Type &p_type) const {
+	std::vector<const Expr *> open;
+	return reflected_initial(p_value, p_type, open);
+}
+
+// `r_open` holds the constructions being encoded around `p_value`.
+ConstPtr Checker::reflected_initial(const Expr *p_value, const Type &p_type, std::vector<const Expr *> &r_open) const {
 	if (!p_value && p_type.kind == TypeKind::Struct) {
-		return encoded_fields(p_type, nullptr);
+		return encoded_fields(p_type, nullptr, r_open);
 	}
 	if (!p_value) {
 		auto none = std::make_shared<ConstValue>();
@@ -659,13 +689,19 @@ ConstPtr Checker::reflected_initial(const Expr *p_value, const Type &p_type) con
 		return value && !loads(*value) ? encoded(value, p_type) : nullptr;
 	}
 	const bool constructed = p_value->target == Target::StructConstructor || p_value->target == Target::VariantConstructor;
-	return constructed ? encoded_fields(p_value->type, p_value) : nullptr;
+	if (!constructed || std::find(r_open.begin(), r_open.end(), p_value) != r_open.end()) {
+		return nullptr;
+	}
+	r_open.push_back(p_value);
+	const ConstPtr fields = encoded_fields(p_value->type, p_value, r_open);
+	r_open.pop_back();
+	return fields;
 }
 
 // The struct, or the variant of the enum with payloads, that `p_call`
 // constructs, as a Dictionary by field name (spec §10.1); without a call,
 // the struct's defaults.
-ConstPtr Checker::encoded_fields(const Type &p_type, const Expr *p_call) const {
+ConstPtr Checker::encoded_fields(const Type &p_type, const Expr *p_call, std::vector<const Expr *> &r_open) const {
 	auto encoded = std::make_shared<ConstValue>();
 	encoded->kind = ConstValue::Kind::Dictionary;
 	encoded->type = Type::builtin("Dictionary");
@@ -692,7 +728,7 @@ ConstPtr Checker::encoded_fields(const Type &p_type, const Expr *p_call) const {
 		name->type = Type::of(TypeKind::String);
 		name->text = p_type.values->list[p_call->index].first;
 		add("$variant", name);
-		fields = p_type.values->fields[p_call->index];
+		fields = variant_fields(p_type, p_call->index);
 		values.resize(fields.size());
 		keeps_none.resize(fields.size(), false);
 	} else {
@@ -705,7 +741,7 @@ ConstPtr Checker::encoded_fields(const Type &p_type, const Expr *p_call) const {
 		values[p_call->arg_fields[i]] = p_call->args[i].get();
 	}
 	for (size_t f = 0; f < fields.size(); f++) {
-		const ConstPtr value = values[f] ? reflected_initial(values[f], fields[f].second) : nullptr;
+		const ConstPtr value = values[f] ? reflected_initial(values[f], fields[f].second, r_open) : nullptr;
 		if (!value) {
 			return nullptr;
 		}
@@ -754,7 +790,8 @@ ConstPtr Checker::encoded(const ConstPtr &p_value, const Type &p_type) {
 // The field of an exported struct or enum with payloads that holds a
 // node at any depth, such as "Hit.source"; "" for none. The engine stores
 // as paths only the nodes of an exported member and of the typed
-// container in it (architecture §6.2).
+// container in it (scene/resources/packed_scene.cpp:463-467, 673-713;
+// 6b1d992).
 std::string Checker::node_field(const Type &p_type, const std::string &p_field, std::unordered_set<std::string> &r_seen) const {
 	if (p_type.kind == TypeKind::Object) {
 		const std::string &native = p_type.engine_class();
@@ -773,8 +810,8 @@ std::string Checker::node_field(const Type &p_type, const std::string &p_field, 
 				parts.emplace_back(name + field.name, field.type);
 			}
 		}
-		for (size_t v = 0; p_type.kind == TypeKind::PayloadEnum && p_type.values && v < p_type.values->fields.size(); v++) {
-			for (const auto &[field, type] : p_type.values->fields[v]) {
+		for (size_t v = 0; p_type.kind == TypeKind::PayloadEnum && p_type.values && v < p_type.values->list.size(); v++) {
+			for (const auto &[field, type] : variant_fields(p_type, v)) {
 				parts.emplace_back(name + p_type.values->list[v].first + "." + field, type);
 			}
 		}
@@ -808,12 +845,8 @@ void Checker::check_static_declaration(size_t p_index) {
 	const bool typed = variable.declared_type || variable.slot >= 0;
 	if (variable.initializer && !(loading() && typed)) {
 		static_initializing = int(p_index);
-		untyped_value = variable.declared_type ? nullptr : variable.initializer.get();
-		untyped_name = variable.name_token;
-		untyped_fixed = false;
-		const Type value = check_value(*variable.initializer, type);
+		const Type value = check_initializer(*variable.initializer, type, { variable.declared_type ? nullptr : variable.initializer.get(), variable.name_token });
 		static_initializing = -1;
-		untyped_value = nullptr;
 		flow(container.empty() ? variable.slot : -1, value, *variable.initializer);
 		if (typed) {
 			expect_assignable(*variable.initializer, value, type, "assign", variable.declared_type ? &*variable.declared_type : nullptr);
@@ -828,9 +861,9 @@ void Checker::check_static_declaration(size_t p_index) {
 	} else if (!typed) {
 		error(variable.name_token, "\"" + variable.name + "\" needs a type or an initial value.");
 	} else if (!variable.initializer && !variable.is_late && !enum_has_default(type)) {
-		error(variable.name_token, "\"" + variable.name + "\" needs an initial value: " + enum_spelling(type) + " has no value 0 to start at.");
+		error(variable.name_token, "\"" + variable.name + "\" needs an initial value: " + type.error_text() + " has no value 0 to start at.");
 	} else if (!variable.initializer && !variable.is_late && !has_value_without_initializer(type)) {
-		error(variable.name_token, "The static variable \"" + variable.name + "\" needs an initial value: " + type.to_string() + " has no default value. Give it one, mark it @late, or give it the type " + optional_of(type).to_string() + ".");
+		error(variable.name_token, "The static variable \"" + variable.name + "\" needs an initial value: " + type.error_text() + " has no default value. Give it one, mark it @late, or give it the type " + optional_of(type).error_text() + ".");
 	}
 	variable.type = type;
 	check_late(variable);
@@ -849,7 +882,7 @@ void Checker::check_late(const VarDecl &p_variable) {
 	} else if (p_variable.initializer) {
 		error(p_variable.name_token, "An @late member takes no initializer: later code assigns it.");
 	} else if (!p_variable.type.is_error() && has_value_without_initializer(p_variable.type)) {
-		error(p_variable.name_token, p_variable.type.to_string() + " has a default value, which \"" + p_variable.name + "\" starts at; @late is for a type without one.");
+		error(p_variable.name_token, p_variable.type.error_text() + " has a default value, which \"" + p_variable.name + "\" starts at; @late is for a type without one.");
 	}
 }
 
@@ -885,8 +918,8 @@ void Checker::check_accessors(VarDecl &r_member) {
 			refer(p_setter ? r_member.setter_token : r_member.getter_token, script_id(options.path, p_name));
 			const bool fits = p_setter ? function->params.size() == 1 && !function->has_rest() && function->params[0].type == r_member.type && function->return_type.kind == TypeKind::Void : function->params.empty() && function->return_type == r_member.type;
 			if (!fits && !r_member.type.is_error()) {
-				error(function->name_token, "As the " + kind + " of \"" + r_member.name + "\", " + p_name + "() " + (p_setter ? "takes one argument of type " + r_member.type.to_string() + " and returns nothing" : "takes no argument and returns " + r_member.type.to_string()) + ".");
-				// Of a member that became T?, as a migration makes it (architecture §6.6).
+				error(function->name_token, "As the " + kind + " of \"" + r_member.name + "\", " + p_name + "() " + (p_setter ? "takes one argument of type " + r_member.type.error_text() + " and returns nothing" : "takes no argument and returns " + r_member.type.error_text()) + ".");
+				// Of a member that became T?, as a migration makes it.
 				const ParamDecl *param = p_setter && function->params.size() == 1 ? &function->params[0] : nullptr;
 				if (param && param->declared_type && r_member.type.kind == TypeKind::Object && r_member.type.nullable && param->type == r_member.type.unwrapped()) {
 					fix_optional(*param->declared_type, std::string());
@@ -914,7 +947,7 @@ void Checker::check_accessors(VarDecl &r_member) {
 			r_member.async_setter = function->is_async;
 		}
 		// A migration that narrows the member writes the parameter, which
-		// has its type (architecture §6.6).
+		// has its type.
 		if (p_setter && is_wide(r_member.slot) && function->params.size() == 1 && function->params[0].declared_type) {
 			const TokenRange &written = function->params[0].declared_type->range;
 			options.inflows->wide.at(options.inflows->slots[size_t(r_member.slot)].key).setter = Inflows::Range(cls.source->begin(written), cls.source->end(written));
@@ -986,7 +1019,7 @@ void Checker::untyped(ParamDecl &r_param, const std::string &p_why) {
 void Checker::check_rest(const FuncDecl &p_function) {
 	const ParamDecl *rest = p_function.has_rest() ? &p_function.params.back() : nullptr;
 	if (rest && !rest->type.is_error() && rest->type.builtin_name() != "Array") {
-		error(rest->declared_type ? rest->declared_type->range : rest->range, "The rest parameter takes the arguments as an Array or an Array[T], not as " + rest->type.to_string() + ".");
+		error(rest->declared_type ? rest->declared_type->range : rest->range, "The rest parameter takes the arguments as an Array or an Array[T], not as " + rest->type.error_text() + ".");
 	}
 }
 
@@ -994,7 +1027,7 @@ void Checker::check_rest(const FuncDecl &p_function) {
 // self, is written bare there or after the class's name.
 bool Checker::refuse_in_static(const Expr &p_expr, const std::string &p_name, const std::string &p_member) {
 	if (structure) {
-		error(p_expr.range, "\"" + p_name + "\" belongs to an object of " + display_name(cls, options.path) + ", which " + structure->name + " does not have: a struct's methods have no object of the class around it.");
+		error(p_expr.range, "\"" + p_name + "\" belongs to an object of " + error_name(cls, options.path) + ", which " + structure_type.error_name() + " does not have: a struct's methods have no object of the class around it.");
 		return true;
 	}
 	if (function ? !function->is_static : static_initializing < 0) {
@@ -1042,8 +1075,10 @@ bool Checker::override_assignable(const Type &p_from, const Type &p_to) const {
 	if (p_to.kind == TypeKind::Variant) {
 		return assignable(p_from, p_to);
 	}
+	// An Option with fewer layers inside, as int? for int??, which a call
+	// through the base converts as §3.14 does, a Some for each layer.
 	if (p_to.kind == TypeKind::Option) {
-		return p_from.kind == TypeKind::Option ? p_from.args == p_to.args : override_assignable(p_from, p_to.args[0]);
+		return p_from.kind == TypeKind::Option ? (p_from.args == p_to.args || override_assignable(p_from, p_to.args[0])) : override_assignable(p_from, p_to.args[0]);
 	}
 	if (p_from.kind == TypeKind::Object && p_to.kind == TypeKind::Object) {
 		return assignable(p_from, p_to);
@@ -1058,20 +1093,21 @@ bool Checker::override_assignable(const Type &p_from, const Type &p_to) const {
 }
 
 // The override takes the types it does not write from the base, and is
-// compared with it unless the base has errors, which it reports instead
-// (architecture §2.1).
+// compared with it unless the base has errors, which it reports instead.
+// It is pub, written or not, where the base is (spec §4.2).
 void Checker::check_script_override(FuncDecl &r_fn, const FuncDecl &p_base) {
 	r_fn.is_override = p_base.is_override;
-	r_fn.is_pub = r_fn.is_pub || r_fn.is_override;
+	const bool written_pub = r_fn.is_pub;
+	r_fn.is_pub = r_fn.is_pub || p_base.is_pub;
 	const std::optional<std::string> message = broken_in(*cls.base, p_base, &ClassDecl::functions);
 	if (message) {
 		error(r_fn.name_token, *message);
 	}
 	const bool compared = !message;
-	if (compared && r_fn.is_pub != p_base.is_pub) {
+	if (compared && written_pub && !p_base.is_pub) {
 		error(r_fn.name_token, "An override must preserve its base method's visibility.");
-		// On the side that lacks it, as the base's other overrides then must.
-		fix(r_fn.is_pub ? pub_fix(declaring(*cls.base, p_base, &ClassDecl::functions).path, p_base.name_token) : pub_fix(options.path, r_fn.name_token));
+		// The base's other overrides are pub then too.
+		fix(pub_fix(declaring(*cls.base, p_base, &ClassDecl::functions).path, p_base.name_token));
 	}
 	const bool base_async = p_base.is_async || (trying_async && r_fn.is_async);
 	if (compared && (r_fn.is_static != p_base.is_static || r_fn.is_async != base_async)) {
@@ -1111,10 +1147,13 @@ void Checker::check_script_override(FuncDecl &r_fn, const FuncDecl &p_base) {
 	// A rest parameter takes each argument of the base from where it is.
 	const Misfit misfit = compiler::misfit(signature_of(r_fn), base_signature, [&](const Type &p_from, const Type &p_to) { return override_assignable(p_from, p_to); });
 	const ParamDecl *reported = nullptr;
+	const Signature signature = signature_of(r_fn);
 	for (const size_t argument : misfit.arguments) {
 		const ParamDecl &param = r_fn.params[std::min(argument, r_fn.params.size() - 1)];
 		if (&param != reported) {
-			error(param.name_token, "The override narrows its base parameter type.");
+			const std::optional<Type> own = signature.argument(argument);
+			const bool narrows = own && override_assignable(*own, *base_signature.argument(argument));
+			error(param.name_token, narrows ? "The override narrows its base parameter type." : "The override's parameter type is neither its base parameter type nor wider.");
 		}
 		reported = &param;
 	}
@@ -1124,7 +1163,8 @@ void Checker::check_script_override(FuncDecl &r_fn, const FuncDecl &p_base) {
 		error(r_fn.name_token, "The override must accept every argument count of its base method.");
 	}
 	if (misfit.result) {
-		error(r_fn.name_token, "The override widens its base return type.");
+		const bool widens = override_assignable(base_signature.result, signature.result);
+		error(r_fn.name_token, widens ? "The override widens its base return type." : "The override's return type is neither its base return type nor narrower.");
 	}
 }
 
@@ -1144,7 +1184,7 @@ void Checker::check_abstract(const FuncDecl &p_function) {
 	} else if (p_function.is_abstract && p_function.has_body) {
 		error(p_function.name_token, "An abstract function has no body; a class that extends this one gives it one.");
 	} else if (p_function.is_abstract && !cls.is_abstract) {
-		error(p_function.name_token, display_name(cls, options.path) + " is not abstract but declares the abstract \"" + p_function.name + "()\"; mark the class @abstract.");
+		error(p_function.name_token, error_name(cls, options.path) + " is not abstract but declares the abstract \"" + p_function.name + "()\"; mark the class @abstract.");
 	}
 }
 
@@ -1156,7 +1196,7 @@ void Checker::check_implemented() {
 	for (const FuncDecl *function : cls.all_functions) {
 		if (function->is_abstract && std::none_of(cls.functions.begin(), cls.functions.end(), [&](const FuncDecl &p_own) { return &p_own == function; })) {
 			const ClassDecl &owner = declaring(*cls.base, *function, &ClassDecl::functions);
-			error(cls.extends_token, display_name(cls, options.path) + " must implement \"" + display_name(owner, owner.path) + "." + function->name + "()\", and the other abstract methods it inherits, or be marked @abstract.");
+			error(cls.extends_token, error_name(cls, options.path) + " must implement \"" + error_name(owner, owner.path) + "." + function->name + "()\", and the other abstract methods it inherits, or be marked @abstract.");
 			return;
 		}
 	}
@@ -1255,7 +1295,7 @@ void Checker::check_signature(FuncDecl &r_function) {
 		if (r_function.name == "_init") {
 			error(r_function.name_token, "_init() cannot be async: construction does not wait for it.");
 		} else if (r_function.is_override && !engine_method->return_type.is_error() && engine_method->return_type.kind != TypeKind::Void) {
-			error(r_function.name_token, "An engine virtual method returning " + engine_method->return_type.to_string() + " cannot be async: the engine takes the result at once, without waiting.");
+			error(r_function.name_token, "An engine virtual method returning " + engine_method->return_type.error_text() + " cannot be async: the engine takes the result at once, without waiting.");
 		}
 	}
 	// It takes as many arguments as the engine passes (spec §4.6).
@@ -1271,7 +1311,7 @@ void Checker::check_signature(FuncDecl &r_function) {
 			// The engine passes its own objects to virtual methods.
 			engine_type.nullable = false;
 			if (!engine_type.is_storable()) {
-				error(param.name_token, "Parameters of type " + engine_type.to_string() + " are not supported yet.");
+				error(param.name_token, "Parameters of type " + engine_type.error_text() + " are not supported yet.");
 				engine_type = Type::of(TypeKind::Error);
 			}
 			engine_types.push_back(engine_type);
@@ -1314,13 +1354,13 @@ void Checker::check_signature(FuncDecl &r_function) {
 		// a Variant, as for _iter_get() (§5.7).
 		const Type &overridden = r_function.is_override ? engine_method->return_type : Type::of(TypeKind::Error);
 		if (!override_assignable(r_function.return_type, overridden) && (overridden.kind != TypeKind::Variant || r_function.return_type.kind == TypeKind::Void)) {
-			error(r_function.return_type_ref->range, "The overridden method returns " + engine_method->return_type.to_string() + ".");
+			error(r_function.return_type_ref->range, "The overridden method returns " + engine_method->return_type.error_text() + ".");
 		}
 		r_function.slot = wide_slot({ Inflows::Kind::Return, r_function.name }, r_function.name_token, *r_function.return_type_ref, r_function.return_type);
 	} else if (r_function.is_override) {
 		r_function.return_type = engine_method->return_type;
 		if (r_function.return_type.kind != TypeKind::Void && !r_function.return_type.is_storable()) {
-			error(r_function.name_token, "Return values of type " + r_function.return_type.to_string() + " are not supported yet.");
+			error(r_function.name_token, "Return values of type " + r_function.return_type.error_text() + " are not supported yet.");
 			r_function.return_type = Type::of(TypeKind::Error);
 		}
 	} else if (r_function.accessor_of.empty() && r_function.name != "_init" && returns_value(r_function.body) && (r_function.slot = untyped_slot({ Inflows::Kind::Return, r_function.name }, r_function.name_token)) >= 0) {
@@ -1336,7 +1376,7 @@ void Checker::check_engine_param(const ParamDecl &p_param, const std::vector<Typ
 	const Type taken = p_param.is_rest ? rest_element(p_param.type) : p_param.type;
 	for (const Type &engine_type : p_engine_types) {
 		if (!engine_type.is_error() && !taken.is_error() && !assignable(engine_type, taken)) {
-			error(p_at, p_param.is_rest ? "The overridden method passes " + engine_type.to_string() + " in this rest parameter." : "The overridden method declares this parameter as " + engine_type.to_string() + ".");
+			error(p_at, p_param.is_rest ? "The overridden method passes " + engine_type.error_text() + " in this rest parameter." : "The overridden method declares this parameter as " + engine_type.error_text() + ".");
 		}
 	}
 }
@@ -1351,12 +1391,11 @@ void Checker::infer_params(FuncDecl &r_function) {
 	}
 	r_function.inference = FuncDecl::Inference::Running;
 	{
-		const ClassScope scope(*this);
+		const ScopedValue scope(context(), CheckContext());
 		function = &r_function;
 		scopes.emplace_back();
-		std::vector<LocalInfo> outer_locals = std::move(r_function.locals);
-		r_function.locals.clear();
-		inferring_params++;
+		const ScopedValue locals(r_function.locals, std::vector<LocalInfo>());
+		const ScopedValue depth(inferring_params, inferring_params + 1);
 		for (StructDecl &decl : cls.structs) {
 			if (r_function.of_struct && is_own(r_function, decl.methods)) {
 				structure = &decl;
@@ -1372,7 +1411,7 @@ void Checker::infer_params(FuncDecl &r_function) {
 		for (size_t i = 0; i < r_function.params.size(); i++) {
 			ParamDecl &param = r_function.params[i];
 			if (param.infers_type && param.default_value) {
-				param.type = param.default_value->kind == ExprKind::Error ? Type::of(TypeKind::Error) : inferred(check_untyped_whole(*param.default_value, param.name_token, Type::of(TypeKind::Error)), param.name_token, param.name);
+				param.type = param.default_value->kind == ExprKind::Error ? Type::of(TypeKind::Error) : inferred(check_initializer(*param.default_value, Type::of(TypeKind::Error), { param.default_value.get(), param.name_token, false }), param.name_token, param.name);
 				const std::optional<Type> base = parent && !classes.errors_in(parent) ? signature_of(*parent).argument(i) : std::nullopt;
 				if (base && !override_assignable(*base, param.type)) {
 					error(param.name_token, "The override narrows its base parameter type.");
@@ -1386,8 +1425,6 @@ void Checker::infer_params(FuncDecl &r_function) {
 			scopes.back()[param.name] = int(r_function.locals.size());
 			r_function.locals.push_back({ param.name, param.type, param.name_token });
 		}
-		inferring_params--;
-		r_function.locals = std::move(outer_locals);
 	}
 	r_function.inference = FuncDecl::Inference::Done;
 }
@@ -1464,7 +1501,7 @@ void Checker::check_body(FuncDecl &r_function) {
 	}
 	declare_params(r_function, true);
 	const size_t cursor = completion ? cls.source->text.find(CURSOR) : std::string::npos;
-	// Other files use what _init assigns (architecture §6.4), so a check of
+	// Other files use what _init assigns, so a check of
 	// their declarations checks its body for that, without its errors.
 	const bool init = r_function.name == "_init" && !r_function.is_static;
 	const bool for_others = init && (options.mode == CheckMode::ForOthers || options.mode == CheckMode::ForOthersWithScenes || options.mode == CheckMode::Scene);
@@ -1477,7 +1514,9 @@ void Checker::check_body(FuncDecl &r_function) {
 	check_block(r_function.body);
 	const bool ends = always_ends(r_function.body, false);
 	if (!ends) {
-		// GDScript returns null (architecture §6.6).
+		// GDScript returns null
+		// (modules/gdscript/gdscript_byte_codegen.cpp:184,
+		// modules/gdscript/gdscript_vm.cpp:496, 3944-3949, 4027; 6b1d992).
 		flow(r_function.slot, Type::of(TypeKind::None), TokenRange{ r_function.name_token, r_function.name_token });
 	}
 	if (r_function.has_body && r_function.return_type.kind != TypeKind::Void && !r_function.return_type.is_error() && !ends) {
@@ -1499,7 +1538,7 @@ void Checker::check_body(FuncDecl &r_function) {
 			r_function.assigned.push_back(cls.all_members[member]->name);
 		}
 	}
-	body.end(!for_others);
+	body.keep = !for_others;
 	function = nullptr;
 	scopes.clear();
 }
@@ -1549,7 +1588,7 @@ void Checker::declare_interfaces() {
 		for (const TypeRef &ref : interface.extends) {
 			const Type parent = resolve(ref, false);
 			if (!parent.is_error() && !parent.is_interface) {
-				error(ref.range, parent.to_string() + " is not an interface.");
+				error(ref.range, parent.error_text() + " is not an interface.");
 			} else if (!parent.is_error()) {
 				interface.parents.push_back(parent);
 			}
@@ -1574,14 +1613,14 @@ void Checker::check_interface_parents(const InterfaceDecl &p_interface) {
 		for (const InterfaceMember &inherited : interface_members({ parent })) {
 			if (const std::optional<std::pair<InterfaceMember, uint32_t>> mine = own_interface_member(p_interface, self, inherited.name())) {
 				if (!fits_inherited(mine->first, inherited, true)) {
-					error(mine->second, "\"" + inherited.name() + "\" does not fit \"" + inherited.name() + "\" of " + inherited.owner.name + ".");
+					error(mine->second, "\"" + inherited.name() + "\" does not fit \"" + inherited.name() + "\" of " + inherited.owner.error_name() + ".");
 				}
 				continue;
 			}
 			// Another parent's must agree, unless one extends the other.
 			const auto found = std::find_if(all.begin(), all.end(), [&](const InterfaceMember &p_known) { return p_known.name() == inherited.name(); });
 			if (found != all.end() && !(found->owner == inherited.owner) && !is_a(found->owner, inherited.owner) && !fits_inherited(*found, inherited, false)) {
-				error(p_interface.name_token, found->owner.name + " and " + inherited.owner.name + " declare \"" + inherited.name() + "\" differently; redeclare it in " + p_interface.name + ".");
+				error(p_interface.name_token, found->owner.error_name() + " and " + inherited.owner.error_name() + " declare \"" + inherited.name() + "\" differently; redeclare it in " + p_interface.name + ".");
 			}
 		}
 	}
@@ -1641,7 +1680,7 @@ void Checker::check_implements() {
 			continue;
 		}
 		if (!type.is_interface) {
-			error(ref.range, type.to_string() + " is not an interface.");
+			error(ref.range, type.error_text() + " is not an interface.");
 			continue;
 		}
 		named.push_back({ type, &ref });
@@ -1680,7 +1719,7 @@ void Checker::check_implements() {
 			const FuncDecl &method = *member.method;
 			const auto found = function_index.find(method.name);
 			if (found == function_index.end()) {
-				error(ref.range, "The class does not implement " + method.name + "() of " + member.owner.name + ".");
+				error(ref.range, "The class does not implement " + method.name + "() of " + member.owner.error_name() + ".");
 				continue;
 			}
 			const FuncDecl &function = *cls.all_functions[found->second];
@@ -1693,11 +1732,11 @@ void Checker::check_implements() {
 			}
 			known_params(function);
 			if (!function.is_pub) {
-				error(own_name(function, cls.functions, ref.range), "\"" + function.name + "()\" implements " + member.owner.name + " and must be pub.");
+				error(own_name(function, cls.functions, ref.range), "\"" + function.name + "()\" implements " + member.owner.error_name() + " and must be pub.");
 				fix(pub_fix(declaring(cls, function, &ClassDecl::functions).path, function.name_token));
 			}
 			if (function.is_static) {
-				error(own_name(function, cls.functions, ref.range), "\"" + function.name + "()\" implements " + member.owner.name + ", so it cannot be static.");
+				error(own_name(function, cls.functions, ref.range), "\"" + function.name + "()\" implements " + member.owner.error_name() + ", so it cannot be static.");
 			}
 			// It gives the defaults of the arguments that a call through the
 			// interface may leave out, and may have more.
@@ -1706,9 +1745,9 @@ void Checker::check_implements() {
 			const bool defaults = own.optional >= required.optional;
 			own.optional = required.optional;
 			if (own == required && !defaults) {
-				error(own_name(function, cls.functions, ref.range), "\"" + function.name + "()\" implements " + member.owner.name + ", whose callers may leave out \"" + function.params[required.required()].name + "\"; give it a default value.");
+				error(own_name(function, cls.functions, ref.range), "\"" + function.name + "()\" implements " + member.owner.error_name() + ", whose callers may leave out \"" + function.params[required.required()].name + "\"; give it a default value.");
 			} else if (!(own == required)) {
-				error(own_name(function, cls.functions, ref.range), "\"" + function.name + "()\" does not have the signature that " + member.owner.name + " declares, " + signature_text(method) + ".");
+				error(own_name(function, cls.functions, ref.range), "\"" + function.name + "()\" does not have the signature that " + member.owner.error_name() + " declares, " + signature_text(method) + ".");
 			}
 		}
 		note_implementation(type, ref, reported);
@@ -1726,7 +1765,7 @@ void Checker::note_implementation(const Type &p_interface, const TypeRef &p_ref,
 }
 
 // A class used as an interface that it or a base has errors in implementing
-// in another file, as other declarations with errors are (architecture §2.1).
+// in another file, refused as broken() refuses other declarations with errors.
 void Checker::expect_implemented(const Expr &p_value, const Type &p_from, const Type &p_to) {
 	if (!p_to.is_interface || p_from.is_interface || !is_script_path(p_from.script)) {
 		return;
@@ -1741,7 +1780,7 @@ void Checker::expect_implemented(const Expr &p_value, const Type &p_from, const 
 		if (type == interface && !in_this_file(at.first)) {
 			Type from = p_from;
 			from.nullable = false;
-			error(p_value.range, from.to_string() + " implements " + interface.to_string() + " with errors (" + at.first + ", line " + std::to_string(at.second) + ").");
+			error(p_value.range, from.error_text() + " implements " + interface.error_text() + " with errors " + errors_at(from.error_text(), at) + ".");
 		}
 	}
 }
@@ -1762,7 +1801,7 @@ void Checker::check_interface_properties() {
 				continue;
 			}
 			const InterfaceProperty &required = *member.property;
-			const std::string &owner = member.owner.name;
+			const std::string owner = member.owner.error_name();
 			const auto found = member_index.find(required.name);
 			if (found != member_index.end()) {
 				const VarDecl &provided = *cls.all_members[found->second];
@@ -1773,7 +1812,7 @@ void Checker::check_interface_properties() {
 					error(own_name(provided, cls.members, ref->range), "\"" + provided.name + "\" implements " + owner + " and must be pub.");
 					fix(pub_fix(declaring(cls, provided, &ClassDecl::members).path, provided.name_token));
 				} else if (!provided.type.is_error() && provided.type != required.type) {
-					error(own_name(provided, cls.members, ref->range), "\"" + provided.name + "\" has type " + provided.type.to_string() + ", but " + owner + " requires " + required.type.to_string() + ".");
+					error(own_name(provided, cls.members, ref->range), "\"" + provided.name + "\" has type " + provided.type.error_text() + ", but " + owner + " requires " + required.type.error_text() + ".");
 				}
 				continue;
 			}
@@ -1781,7 +1820,7 @@ void Checker::check_interface_properties() {
 			if (!property) {
 				error(ref->range, "The class does not implement the property \"" + required.name + "\" of " + owner + ".");
 			} else if (property->type != required.type) {
-				error(ref->range, "The engine property \"" + required.name + "\" has type " + property->type.to_string() + ", but " + owner + " requires " + required.type.to_string() + ".");
+				error(ref->range, "The engine property \"" + required.name + "\" has type " + property->type.error_text() + ", but " + owner + " requires " + required.type.error_text() + ".");
 			} else if (!property->writable && !required.is_readonly) {
 				error(ref->range, "The engine property \"" + required.name + "\" is read-only, so it satisfies only a @readonly property of " + owner + ".");
 			}
@@ -1796,7 +1835,7 @@ void Checker::check_interface_signal(const InterfaceMember &p_member, const Type
 	if (std::any_of(wanted.args.begin(), wanted.args.end(), [](const Type &p_type) { return p_type.is_error(); })) {
 		return;
 	}
-	const std::string &owner = p_member.owner.name;
+	const std::string owner = p_member.owner.error_name();
 	const auto found = signal_index.find(required.name);
 	if (found != signal_index.end()) {
 		const SignalDecl &provided = *cls.all_signals[found->second];
@@ -1808,7 +1847,7 @@ void Checker::check_interface_signal(const InterfaceMember &p_member, const Type
 			error(own_name(provided, cls.signals, p_ref.range), "\"" + provided.name + "\" implements " + owner + " and must be pub.");
 			fix(pub_fix(declaring(cls, provided, &ClassDecl::signals).path, provided.name_token));
 		} else if (std::none_of(given.args.begin(), given.args.end(), [](const Type &p_type) { return p_type.is_error(); }) && given != wanted) {
-			error(own_name(provided, cls.signals, p_ref.range), "\"" + provided.name + "\" is " + given.to_string() + ", but " + owner + " requires " + wanted.to_string() + ".");
+			error(own_name(provided, cls.signals, p_ref.range), "\"" + provided.name + "\" is " + given.error_text() + ", but " + owner + " requires " + wanted.error_text() + ".");
 		}
 		return;
 	}
@@ -1816,7 +1855,7 @@ void Checker::check_interface_signal(const InterfaceMember &p_member, const Type
 	if (!signal) {
 		error(p_ref.range, "The class does not implement the signal \"" + required.name + "\" of " + owner + ".");
 	} else if (signal_type(*signal) != wanted) {
-		error(p_ref.range, "The engine signal \"" + required.name + "\" is " + signal_type(*signal).to_string() + ", but " + owner + " requires " + wanted.to_string() + ".");
+		error(p_ref.range, "The engine signal \"" + required.name + "\" is " + signal_type(*signal).error_text() + ", but " + owner + " requires " + wanted.error_text() + ".");
 	}
 }
 
@@ -1966,7 +2005,7 @@ std::optional<Checker::Refusal> Checker::hidden_part(const Type &p_type, const s
 		if (!p_decl || p_decl->is_pub || (p_decl->name_token == p_name && p_class == p_owner)) {
 			return std::optional<Refusal>();
 		}
-		return std::optional<Refusal>(Refusal{ shown.to_string() + " is not pub, but " + p_but + ".", p_fixed ? pub_fix(p_class, p_decl->name_token, p_decl->range) : std::nullopt });
+		return std::optional<Refusal>(Refusal{ shown.error_text() + " is not pub, but " + p_but + ".", p_fixed ? pub_fix(p_class, p_decl->name_token, p_decl->range) : std::nullopt });
 	};
 	const ClassDecl *header = script_header(p_type.script);
 	const std::string name = p_type.interface_name();
@@ -1983,6 +2022,12 @@ std::optional<Checker::Refusal> Checker::hidden_part(const Type &p_type, const s
 		found = refusal(script_header(path), path.substr(0, path.rfind("::")));
 	}
 	return found;
+}
+
+static std::vector<Type> signature_types(const FuncDecl &p_function) {
+	std::vector<Type> types = param_types(p_function.params);
+	types.insert(types.begin(), p_function.return_type);
+	return types;
 }
 
 // What each declaration of `p_cls` shows when it is pub: the types of its
@@ -2018,8 +2063,8 @@ std::vector<Checker::ShownPart> Checker::shown_parts(const ClassDecl &p_cls) {
 	for (const EnumDecl &decl : p_cls.enums) {
 		for (size_t v = 0; decl.has_payloads && decl.type.values && v < decl.values.size(); v++) {
 			std::vector<Type> fields;
-			for (const auto &[name, type] : decl.type.values->fields[v]) {
-				fields.push_back(type);
+			for (const VarDecl &field : decl.values[v].fields) {
+				fields.push_back(field.type);
 			}
 			shows(decl, decl.values[v].name_token, "the variant " + decl.values[v].name + " of the pub " + decl.name, fields);
 		}
@@ -2063,7 +2108,7 @@ void Checker::check_engine_options() {
 	const auto check = [&](uint32_t p_token, const std::string &p_what, const Type &p_type) {
 		const std::string loss = encoding_loss(p_type, "the engine", false);
 		if (!loss.empty()) {
-			error(p_token, p_what + " " + p_type.to_string() + ", but " + loss);
+			error(p_token, p_what + " " + p_type.error_text() + ", but " + loss);
 		}
 	};
 	for (const std::vector<VarDecl> *variables : { &cls.members, &cls.static_vars }) {
@@ -2130,3 +2175,15 @@ void Checker::type_signal_params(SignalDecl &r_signal) {
 }
 
 } // namespace petrichor::compiler::checking
+
+namespace petrichor::compiler {
+
+std::vector<std::pair<std::string, bool>> export_annotations() {
+	std::vector<std::pair<std::string, bool>> names = { { "export_custom", true } };
+	for (const checking::HintAnnotation &annotation : checking::HINT_ANNOTATIONS) {
+		names.emplace_back(annotation.name, annotation.most > 0);
+	}
+	return names;
+}
+
+} //namespace petrichor::compiler

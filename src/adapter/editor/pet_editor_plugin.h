@@ -1,5 +1,6 @@
 #pragma once
 
+#include "adapter/editor/editor_compat.h"
 #include "adapter/editor/lsp_server.h"
 #include "adapter/editor/pet_export_plugin.h"
 #include "adapter/editor/pet_highlighter.h"
@@ -50,7 +51,9 @@ public:
 };
 
 // Compiles the project before it runs (architecture §2.4), provides the
-// commands of pet, also headless (spec §13.1, §13.2, architecture §6.5):
+// commands of pet, also headless (spec §13.1, §13.2). A command is a request
+// of the language server; its headless argument is only the fallback while no
+// editor serves the project, and both run run_command():
 //   godot --headless -e --path <project> -- --petrichor-check
 //   godot --headless -e --path <project> -- --petrichor-build
 //   godot --headless -e --path <project> -- --petrichor-format [--check]
@@ -95,7 +98,8 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	};
 	std::map<int32_t, Recorded> recorded;
 	// The steps in the editor's other histories since the first rename, which
-	// may come before a rename in its undo (architecture §2.3).
+	// may come before a rename in its undo, as it undoes the newest step of the
+	// global and the scene's history (editor/editor_undo_redo_manager.cpp:305-315, 509-538; 6b1d992).
 	uint64_t elsewhere = 0;
 	uint64_t global_version = 0;
 	// The tabs' versions after a refactoring added a step to them, and after a
@@ -110,17 +114,8 @@ class PetEditorPlugin : public godot::EditorPlugin {
 	uint64_t scene_root = 0;
 	std::set<uint64_t> touched;
 	bool merging = false;
-	// While open scenes are saved before a rename: the tab shown before, and
-	// the scenes saved.
 	int32_t shown_before = -1;
-	std::set<std::string> saving;
-#if GODOT_VERSION_MINOR < 7
-	// The scenes saved first, with their history and its version then; the
-	// open scenes not read again after their files changed, until Godot saves,
-	// reloads or closes them (saved_first()).
-	std::map<std::string, std::pair<int32_t, uint64_t>> saved_history;
-	std::set<std::string> stale;
-#endif
+	editor_compat::SceneSaves scene_saves;
 	godot::Timer *marks = nullptr; // Asks the nodes for their errors once scenes stop changing.
 	uint64_t checked = 0; // The workspace's revision when the nodes last asked.
 	std::map<uint64_t, uint64_t> tab_checks; // The workspace's revision at each tab's last check, by its CodeEdit.
@@ -208,6 +203,9 @@ public:
 	// pet runs has while it starts unless the project has one (register_types.cpp).
 	static constexpr const char *LOG_LINES = "editor_overrides/run/output/max_lines";
 	static inline bool log_lines_given = false;
+	// Loaded in the editor's first scan, whose global classes and autoloads
+	// may lack this language's until the editor starts again (register_types.cpp).
+	static inline bool loaded_late = false;
 
 	void _enter_tree() override;
 	void _exit_tree() override;

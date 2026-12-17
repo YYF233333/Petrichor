@@ -12,10 +12,10 @@
 namespace petrichor::compiler::builtin {
 
 // The engine's built-in types (Vector3, String, Array…) and utility functions
-// (lerp, print…), as godot-cpp's extension_api-4-7.json describes them; the
+// (lerp, print…), as the extension API of the build describes them; the
 // tables are generated at build time (builtin_api_gen.py). ClassDB does not
 // describe these, and the engine offers an extension no way to list them, so
-// the editor uses the same tables as the tests (architecture §2.1). Types are
+// the editor uses the same tables as the tests. Types are
 // the JSON's names: "float", "Vector3", "Variant", "enum::Vector3.Axis"…; an
 // empty name is void.
 
@@ -85,8 +85,14 @@ struct Utility {
 	bool is_math; // Filed under math, which constant expressions may call (spec §4.5).
 };
 
-// The minor version of Godot 4 that the build is for (architecture §6.3).
-extern const uint32_t ENGINE_MINOR;
+struct EngineCaps {
+	bool multiline_takes_hint_args;
+	bool lists_unsaved_files;
+	bool tracks_resource_edits;
+	bool empty_doc_line_starts_paragraph;
+};
+
+extern const EngineCaps ENGINE_CAPS;
 
 const Class *find_class(std::string_view p_name);
 const Utility *find_utility(std::string_view p_name);

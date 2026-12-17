@@ -1,0 +1,24 @@
+YYF233333/Petrichor · Fast CI (ci.yml) on dev · times in UTC
+
+run          commit    started      ended  conclusion  failed job   FAILED lines
+48736654075  24518a37  12-11 07:28  07:37  failure     linux_smoke  leaks at exit
+48741843239  6bfc26db  12-11 08:06  08:09  failure     linux_smoke  leaks at exit
+48743868637  482d0a29  12-11 08:20  08:23  failure     linux_smoke  leaks at exit
+48752696280  fe020c2a  12-11 09:17  09:20  failure     linux_smoke  leaks at exit
+49084118447  19826855  12-13 07:53  07:56  success
+49084594621  eb97cf0f  12-13 07:58  08:01  success
+49090591388  32280e88  12-13 09:04  09:07  cancelled
+49090823646  47516c45  12-13 09:07  09:10  success
+
+Each failed run ends its engine step with "1 failure(s)".
+24518a37 added the order that "leaks at exit" checks. 91399b72, pushed with 19826855, changed the check.
+A run is at https://github.com/YYF233333/Petrichor/actions/runs/<run>.
+
+tools/last_ci.py on the runs known at each push
+12-11 07:28  push of 24518a37  nothing
+12-11 08:06  push of 6bfc26db  CI failed at 24518a37
+12-11 08:20  push of 482d0a29  CI failed at 6bfc26db
+12-11 09:17  push of fe020c2a  CI failed at 482d0a29
+12-13 07:53  push of 19826855  CI failed at fe020c2a
+12-13 07:58  push of eb97cf0f  nothing
+12-13 09:07  push of 47516c45  nothing

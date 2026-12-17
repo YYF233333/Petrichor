@@ -25,7 +25,9 @@
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include <algorithm>
 #include <set>
+#include <utility>
 
 using namespace godot;
 
@@ -250,7 +252,8 @@ bool has_statics(const ClassImage &p_image) {
 	if (!p_image.module.statics.empty() || p_image.module.static_init_function >= 0) {
 		return true;
 	}
-	for (const std::shared_ptr<const ClassImage> &inner : p_image.inner_classes) {
+	for (ClassLocation child : p_image.children) {
+		const ClassHandle inner = p_image.file->resolve(child);
 		if (has_statics(*inner)) {
 			return true;
 		}
@@ -259,17 +262,12 @@ bool has_statics(const ClassImage &p_image) {
 }
 
 // Whether code of this language on an object runs in this process (spec
-// §12.6): in the game always; in the editor only a class with @tool, or one
-// that new() makes, as new() and static functions run there too.
+// §12.6): in the game always; in the editor only a class with @tool.
+// Explicit new() attaches its instance directly.
 static bool runs_attached(const ClassImage &p_image) {
 	static const bool editor = Engine::get_singleton()->is_editor_hint();
-	return !editor || p_image.module.is_tool || attaching_new();
+	return !editor || p_image.module.is_tool;
 }
-
-#if GODOT_VERSION_MINOR < 5
-// While retire() sets the script again, the engine makes a placeholder.
-static thread_local bool retiring = false;
-#endif
 
 String header_icon_path(const PetHeader &p_header, const String &p_path) {
 	if (p_header.icon.is_empty() || p_header.icon.is_absolute_path()) {
@@ -288,13 +286,13 @@ void PetScript::_bind_methods() {
 
 Variant PetScript::_new(const Variant **p_args, GDExtensionInt p_argcount, GDExtensionCallError &r_error) {
 	r_error.error = GDEXTENSION_CALL_OK;
-	const std::shared_ptr<const ClassImage> current = runnable_image();
+	const ClassHandle current = snapshot(ImageUse::ForCall);
 	ERR_FAIL_COND_V_MSG(!current, Variant(), get_script_path() + " cannot be constructed: it has errors.");
 	if (!constructible(*current)) {
 		r_error.error = GDEXTENSION_CALL_ERROR_INVALID_METHOD;
-		ERR_FAIL_V_MSG(Variant(), get_script_path() + " cannot be constructed here: its _init() is not pub.");
+		ERR_FAIL_V_MSG(Variant(), class_label(*current) + " cannot be constructed here: its _init() is not pub.");
 	}
-	return construct(current, Ref<PetScript>(this), p_args, int(p_argcount), r_error);
+	return construct(current, Ref<PetScript>(this), p_args, int(p_argcount), r_error, nullptr);
 }
 
 String PetScript::get_script_path() const {
@@ -308,52 +306,31 @@ Ref<PetScript> PetScript::get_inner_script(const StringName &p_name) const {
 	return found == inner_scripts.end() ? Ref<PetScript>() : found->value;
 }
 
-// Each inner class's script takes its image (spec §4.1); one that is gone is
-// dropped, and its instances keep it.
-void PetScript::update_inner_scripts(const std::shared_ptr<const ClassImage> &p_image) {
+void PetScript::update_inner_scripts(const ClassHandle &p_image) {
 	if (!p_image) {
 		return;
 	}
 	HashMap<StringName, Ref<PetScript>> next;
-	for (const std::shared_ptr<const ClassImage> &inner : p_image->inner_classes) {
+	for (ClassLocation child : p_image->children) {
+		const ClassHandle inner = p_image->file->resolve(child);
 		const StringName name = to_godot(inner->module.name);
 		Ref<PetScript> script = get_inner_script(name);
 		if (script.is_null()) {
 			script.instantiate();
-			// The image's path: while the file loads, its own is not set yet.
 			script->inner_path = inner->path;
 		}
-		script->set_image(inner->self());
+		script->publish(inner);
 		next.insert(name, script);
 	}
 	std::lock_guard<std::mutex> lock(mutex);
 	inner_scripts = next;
 }
 
-std::shared_ptr<const ClassImage> PetScript::get_image() const {
-	compile_pending();
-	std::lock_guard<std::mutex> lock(mutex);
-	return image;
-}
-
-std::shared_ptr<const ClassImage> PetScript::linked_image() const {
-	compile_pending();
-	std::lock_guard<std::mutex> lock(mutex);
-	if (image) {
-		image->linked = true;
-	}
-	return image;
-}
-
-std::shared_ptr<const ClassImage> PetScript::declared() const {
-	compile_pending();
-	std::lock_guard<std::mutex> lock(mutex);
-	return image ? image : last_good;
-}
-
 // For its declarations only, as the question may come while another file
-// loads (architecture §2.4). A question from another thread meanwhile waits
-// for the image; one from this thread, as the image is set, gets it.
+// loads, and the engine would refuse a scene read then as a cyclic load
+// (core/io/resource_loader.cpp:1049-1056). A question from another thread
+// meanwhile waits for the image; one from this thread, as the image is set,
+// gets it.
 void PetScript::compile_pending() const {
 #ifdef TOOLS_ENABLED
 	if (compile_state == CompileState::Compiled) {
@@ -364,14 +341,21 @@ void PetScript::compile_pending() const {
 		return;
 	}
 	compile_state = CompileState::Compiling;
-	const_cast<PetScript *>(this)->set_image(compile_script(get_script_path(), source, nullptr, true, compiler::CheckMode::Declarations));
+	const_cast<PetScript *>(this)->publish(compile_script(get_script_path(), source, nullptr, true, compiler::CheckMode::Declarations));
 	compile_state = CompileState::Compiled;
 #endif
 }
 
-std::shared_ptr<const ClassImage> PetScript::runnable_image() const {
-	std::shared_ptr<const ClassImage> current = get_image();
-	if (!current || !current->module.declarations_only) {
+ClassHandle PetScript::snapshot(ImageUse p_use) const {
+	compile_pending();
+	ClassHandle current;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		if (images.current_valid || p_use == ImageUse::Declarations) {
+			current = images.last_success;
+		}
+	}
+	if (p_use != ImageUse::ForCall || !current || !current->module.declarations_only) {
 		return current;
 	}
 	// An inner class takes its image with its file's.
@@ -381,27 +365,38 @@ std::shared_ptr<const ClassImage> PetScript::runnable_image() const {
 	} else {
 		const_cast<PetScript *>(this)->compile_in_full();
 	}
-	return get_image();
+	return snapshot(ImageUse::Current);
 }
 
 // From the saved text, as saving compiles it, through the analysis, which
 // reads the scenes that type the class's node paths. Code runs after the file
-// that held it loaded (architecture §2.4).
+// that held it loaded, but for the tool script of a resource, which runs as it
+// loads: a class it constructs that reads the loading file's scene finds it
+// refused (core/io/resource_loader.cpp:1049-1056).
 void PetScript::compile_in_full() {
 #ifdef TOOLS_ENABLED
 	std::lock_guard<std::recursive_mutex> lock(compiling);
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	if (!current || !current->module.declarations_only || full_failed) {
+		return;
+	}
+	// Not while a check on this thread reads the project: loading a scene
+	// whose resource has this class asks for its instance, and a check does
+	// not run inside another (Analysis::nested()), so a compile here would
+	// fail and stay failed. That copy gets a placeholder
+	// (core/object/object.cpp:1066-1072; 6b1d992); a load outside checks
+	// compiles the class.
+	if (analysis().in_check()) {
 		return;
 	}
 	const String path = get_script_path();
 	const String saved = FileAccess::file_exists(path) ? FileAccess::get_file_as_string(path) : source;
-	const std::shared_ptr<const ClassImage> full = compile_script(path, saved, nullptr, true);
+	const ClassHandle full = compile_script(path, saved, nullptr, true);
 	if (!full) {
 		full_failed = true;
 		return;
 	}
-	set_image(full);
+	publish(full);
 	// The editor's process is one run, where the static variables stay (spec §12.6).
 	if (has_statics(*full)) {
 		PetLanguage::get_singleton()->keep_loaded(Ref<PetScript>(this));
@@ -409,62 +404,56 @@ void PetScript::compile_in_full() {
 #endif
 }
 
-void PetScript::set_loaded(const String &p_source, const std::shared_ptr<const ClassImage> &p_image, const Ref<PetScript> &p_base) {
+void PetScript::set_loaded(const String &p_source, const ClassHandle &p_image, const Ref<PetScript> &p_base) {
 	source = p_source;
 	described = p_source;
 	header = Engine::get_singleton()->is_editor_hint() ? parse_header(p_source) : PetHeader();
-	set_image(p_image, p_base);
+	publish(p_image, p_base);
 	if (!p_image && Engine::get_singleton()->is_editor_hint()) {
 		compile_state = CompileState::Pending;
 	}
 }
 
-void PetScript::set_image(const std::shared_ptr<const ClassImage> &p_image, const Ref<PetScript> &p_base) {
+void PetScript::publish(const ClassHandle &p_image, const Ref<PetScript> &p_base) {
 	std::lock_guard<std::recursive_mutex> compile_lock(compiling);
-	// A pending script is published once it has its image, as compile_pending()
-	// publishes it: another thread meanwhile waits.
 	const bool pending = compile_state == CompileState::Pending;
 	if (pending) {
 		compile_state = CompileState::Compiling;
 	}
-	const bool replaced = image && p_image != image;
+	bool replaced;
+	ClassHandle previous;
+	std::shared_ptr<const FileImage> previous_full;
 	full_failed = false;
 	std::vector<PetInstance *> retired;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
-		// In the game a new image of the class has the same declarations
-		// (_reload()), and keeps the static variables and the constants' values
-		// (spec §4.5, §4.8, §12.4); in the editor its compile took them
-		// (share_values()).
-		if (p_image && image && p_image != image && !Engine::get_singleton()->is_editor_hint()) {
-			p_image->adopt_statics(*image);
-			p_image->adopt_constants(*image);
+		previous = images.last_success;
+		replaced = images.current_valid && p_image != previous;
+		if (p_image && !p_image->module.declarations_only && inner_path.is_empty()) {
+			if (Engine::get_singleton()->is_editor_hint()) {
+				previous_full = std::exchange(images.last_full, p_image.file);
+			} else if (replaced) {
+				p_image->adopt_statics(*previous);
+				p_image->adopt_constants(*previous);
+			}
 		}
 		if (p_image) {
 			p_image->script = ObjectID(get_instance_id());
-			last_good = p_image;
+			images.last_success = p_image;
 		}
-		if (replaced && image->linked) {
-			linked_before.push_back(image);
-		}
-		image = p_image;
+		images.current_valid = bool(p_image);
 		if (p_base.is_valid()) {
 			base_script = p_base;
 		} else if (!p_image || p_image->module.base_script.empty() || (base_script.is_valid() && base_script->get_script_path() != to_godot(p_image->module.base_script))) {
 			base_script.unref();
 		}
-		// The instances switch to new code that keeps their layout, and frames
-		// already running finish with the old (spec §12.4); in the game a reload
-		// gets here only then (_reload()). In the editor other changes turn them
-		// into placeholders (§12.6), and an image of declarations only, as of
-		// unsaved text, leaves them their code.
-		std::shared_ptr<const ClassImage> compared; // The instances share a few images at most.
+		ClassHandle compared;
 		bool same = false;
 		for (PetInstance *instance : instances) {
 			if (!p_image || p_image->module.declarations_only) {
 				break;
 			}
-			if (const std::shared_ptr<const ClassImage> own = instance->current_image(); own != compared) {
+			if (const ClassHandle own = instance->current_image(); own != compared) {
 				compared = own;
 				same = p_image->same_declarations(*own);
 			}
@@ -480,8 +469,6 @@ void PetScript::set_image(const std::shared_ptr<const ClassImage> &p_image, cons
 	if (p_image && !p_image->module.declarations_only) {
 		vm::forget_errors(p_image->source);
 	}
-	// After the image, so that a link made meanwhile to the old one is of the
-	// generation before (ClassImage::link_class()).
 	if (replaced) {
 		next_link_generation();
 	}
@@ -510,7 +497,7 @@ void PetScript::retire(const std::vector<PetInstance *> &p_instances) {
 	PackedStringArray scenes;
 	for (PetInstance *instance : p_instances) {
 		Object *owner = instance->owner_object;
-		const std::shared_ptr<const ClassImage> old = instance->current_image();
+		const ClassHandle old = instance->current_image();
 		std::vector<std::pair<StringName, Variant>> stored;
 		for (size_t i = 0; i < old->module.members.size(); i++) {
 			const bytecode::Member &member = old->module.members[i];
@@ -518,20 +505,9 @@ void PetScript::retire(const std::vector<PetInstance *> &p_instances) {
 				stored.emplace_back(old->member_names[i], vm::read_variable(old, member, instance->storage->members + member.offset, instance->context(), false));
 			}
 		}
-#if GODOT_VERSION_MINOR >= 5
 		// Frees the instance, and emits nothing (core/object/object.cpp:998-1008; ed1daf0).
 		gdextension_interface::object_set_script_instance(owner->_owner, _placeholder_instance_create(owner));
 		owner->notify_property_list_changed();
-#else
-		// The extension cannot set the instance before 4.5 (engine facts). Setting
-		// the script again frees it and emits script_changed twice, on which the
-		// scene dock only redraws the node (core/object/object.cpp:972-990,
-		// editor/gui/scene_tree_editor.cpp:742-750; 4.4.1-stable).
-		retiring = true;
-		owner->set_script(Variant());
-		owner->set_script(Ref<PetScript>(this));
-		retiring = false;
-#endif
 		for (const auto &[name, value] : stored) {
 			owner->set(name, value);
 		}
@@ -547,7 +523,7 @@ void PetScript::retire(const std::vector<PetInstance *> &p_instances) {
 	if (p_instances.empty()) {
 		return;
 	}
-	const String message = vformat("%s changed more than function bodies, so %d of its objects in the editor stopped running it.%s", get_script_path(), int64_t(p_instances.size()), scenes.is_empty() ? String() : " Reopen these scenes to run the new version: " + String(", ").join(scenes));
+	const String message = vformat("%s changed more than function bodies, so %d of its objects in the editor stopped running it.%s", get_script_path().get_slice("::", 0), int64_t(p_instances.size()), scenes.is_empty() ? String() : " Reopen these scenes to run the new version: " + String(", ").join(scenes));
 	UtilityFunctions::push_warning(message);
 #ifdef TOOLS_ENABLED
 	// Headless, the output alone.
@@ -565,12 +541,13 @@ String file_of(const String &p_path) {
 
 // Whether the class or one of its inner classes extends a class of the file.
 bool depends_on(const ClassImage &p_image, const String &p_file) {
-	for (auto base = p_image.base; base; base = base->base) {
+	for (auto base = p_image.base_class_image(); base; base = base->base_class_image()) {
 		if (file_of(base->path) == p_file) {
 			return true;
 		}
 	}
-	for (const std::shared_ptr<const ClassImage> &inner : p_image.inner_classes) {
+	for (ClassLocation child : p_image.children) {
+		const ClassHandle inner = p_image.file->resolve(child);
 		if (depends_on(*inner, p_file)) {
 			return true;
 		}
@@ -580,20 +557,20 @@ bool depends_on(const ClassImage &p_image, const String &p_file) {
 
 // The image again with `p_new` in place of the image of its file wherever it
 // extends one of that file's classes.
-std::shared_ptr<const ClassImage> rebased(const std::shared_ptr<const ClassImage> &p_image, const std::shared_ptr<const ClassImage> &p_new, String &r_error) {
+ClassHandle rebased(const ClassHandle &p_image, const ClassHandle &p_new, String &r_error) {
 	if (file_of(p_image->path) == p_new->path) {
 		const auto found = p_new->find_class(p_image->path);
 		if (!found) {
-			r_error = p_image->path + String(" is gone.");
+			r_error = class_label(*p_image) + " is gone.";
 		}
 		return found;
 	}
 	if (!depends_on(*p_image, p_new->path)) {
 		return p_image;
 	}
-	std::shared_ptr<const ClassImage> base;
-	if (p_image->base) {
-		base = rebased(p_image->base, p_new, r_error);
+	ClassHandle base;
+	if (p_image->base_class_image()) {
+		base = rebased(p_image->base_class_image(), p_new, r_error);
 		if (!base) {
 			return nullptr;
 		}
@@ -605,15 +582,15 @@ std::shared_ptr<const ClassImage> rebased(const std::shared_ptr<const ClassImage
 }
 } //namespace
 
-bool PetScript::apply_image(const std::shared_ptr<const ClassImage> &p_image, const Ref<PetScript> &p_base, bool p_report) {
+bool PetScript::apply_image(const ClassHandle &p_image, const Ref<PetScript> &p_base, bool p_report) {
 	if (!p_image) {
 		// The editor's script has errors: its placeholders keep what scenes
 		// give them (_is_placeholder_fallback_enabled()), as GDScript's do
 		// after a failed reload (modules/gdscript/gdscript.cpp:575-576, 811).
-		set_image(nullptr);
+		publish(nullptr);
 		return false;
 	}
-	std::vector<std::pair<Ref<PetScript>, std::shared_ptr<const ClassImage>>> updates;
+	std::vector<std::pair<Ref<PetScript>, ClassHandle>> updates;
 	String error;
 	for (const Ref<PetScript> &script : loaded()) {
 		// An inner class takes its image with its file's, and a pending script
@@ -621,7 +598,7 @@ bool PetScript::apply_image(const std::shared_ptr<const ClassImage> &p_image, co
 		if (script.ptr() == this || !script->inner_path.is_empty() || script->is_pending()) {
 			continue;
 		}
-		const auto old = script->get_image();
+		const auto old = script->snapshot(ImageUse::Current);
 		bool dependent = old && depends_on(*old, p_image->path);
 #ifdef TOOLS_ENABLED
 		if (!old && Engine::get_singleton()->is_editor_hint()) {
@@ -631,7 +608,7 @@ bool PetScript::apply_image(const std::shared_ptr<const ClassImage> &p_image, co
 		if (!dependent) {
 			continue;
 		}
-		std::shared_ptr<const ClassImage> next;
+		ClassHandle next;
 #ifdef TOOLS_ENABLED
 		if (Engine::get_singleton()->is_editor_hint()) {
 			// Declarations of unsaved text give theirs only, which leave the
@@ -650,9 +627,9 @@ bool PetScript::apply_image(const std::shared_ptr<const ClassImage> &p_image, co
 		}
 		updates.emplace_back(script, next);
 	}
-	set_image(p_image, p_base);
+	publish(p_image, p_base);
 	for (const auto &update : updates) {
-		update.first->set_image(update.second);
+		update.first->publish(update.second);
 	}
 	return true;
 }
@@ -723,25 +700,6 @@ std::vector<Ref<PetScript>> PetScript::loaded() {
 	return live;
 }
 
-void PetScript::clear_values() {
-	if (is_pending()) {
-		return;
-	}
-	std::vector<std::shared_ptr<const ClassImage>> images;
-	{
-		std::lock_guard<std::mutex> lock(mutex);
-		images.swap(linked_before);
-	}
-	if (const std::shared_ptr<const ClassImage> current = get_image()) {
-		images.push_back(current);
-	}
-	// An inner class's script holds its file's image, which may outlive the
-	// file's script and link the inner class's.
-	for (const std::shared_ptr<const ClassImage> &each : images) {
-		(each->file_image ? *each->file_image : *each).clear_values();
-	}
-}
-
 std::vector<std::pair<String, Site>> PetScript::live_instances() {
 	std::vector<std::pair<String, Site>> made;
 #ifdef DEBUG_ENABLED
@@ -749,8 +707,8 @@ std::vector<std::pair<String, Site>> PetScript::live_instances() {
 	for (PetScript *script : scripts) {
 		std::lock_guard<std::mutex> instances_lock(script->mutex);
 		for (PetInstance *instance : script->instances) {
-			const std::shared_ptr<const ClassImage> image = instance->current_image();
-			made.emplace_back(image->global_name == StringName() ? image->path : String(image->global_name), instance->storage->made);
+			const ClassHandle image = instance->current_image();
+			made.emplace_back(class_label(*image), instance->storage->made);
 		}
 	}
 #endif
@@ -758,16 +716,11 @@ std::vector<std::pair<String, Site>> PetScript::live_instances() {
 }
 
 bool PetScript::_can_instantiate() const {
-#if GODOT_VERSION_MINOR < 5
-	if (retiring) {
-		return false;
-	}
-#endif
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	if (!current || current->module.is_abstract || !runs_attached(*current)) {
 		return false;
 	}
-	const std::shared_ptr<const ClassImage> runnable = runnable_image();
+	const ClassHandle runnable = snapshot(ImageUse::ForCall);
 	return runnable && !runnable->module.declarations_only;
 }
 
@@ -778,7 +731,7 @@ Ref<Script> PetScript::_get_base_script() const {
 			return base_script;
 		}
 	}
-	const auto current = get_image();
+	const auto current = snapshot(ImageUse::Current);
 	String path = current ? to_godot(current->module.base_script) : String();
 #ifdef TOOLS_ENABLED
 	if (!current && Engine::get_singleton()->is_editor_hint()) {
@@ -803,7 +756,7 @@ Ref<Script> PetScript::_get_base_script() const {
 }
 
 StringName PetScript::_get_global_name() const {
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	return current ? current->global_name : StringName(header.class_name);
 }
 
@@ -815,7 +768,8 @@ bool PetScript::_inherits_script(const Ref<Script> &p_script) const {
 	if (other.is_null()) {
 		return false;
 	}
-	for (auto current = get_image(); current; current = current->base) {
+	const ClassHandle own = snapshot(ImageUse::Current);
+	for (const ClassImage *current = own.get(); current; current = current->base_ptr()) {
 		if (current->path == other->get_script_path()) {
 			return true;
 		}
@@ -824,7 +778,7 @@ bool PetScript::_inherits_script(const Ref<Script> &p_script) const {
 }
 
 StringName PetScript::_get_instance_base_type() const {
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 #ifdef TOOLS_ENABLED
 	if (!current && Engine::get_singleton()->is_editor_hint()) {
 		return StringName(script_native_base(get_script_path(), _get_source_code()));
@@ -834,11 +788,11 @@ StringName PetScript::_get_instance_base_type() const {
 }
 
 void *PetScript::_instance_create(Object *p_for_object) const {
-	const std::shared_ptr<const ClassImage> current = runnable_image();
+	const ClassHandle current = snapshot(ImageUse::ForCall);
 	ERR_FAIL_COND_V_MSG(!current, nullptr, get_script_path() + " has errors and cannot be instantiated.");
-	ERR_FAIL_COND_V_MSG(current->module.declarations_only, nullptr, get_script_path() + " was only described for the editor; it runs once the project is built.");
+	ERR_FAIL_COND_V_MSG(current->module.declarations_only, nullptr, class_label(*current) + " was only described for the editor; it runs once the project is built.");
 	if (!ClassDBSingleton::get_singleton()->is_parent_class(p_for_object->get_class(), current->base_class)) {
-		ERR_PRINT(vformat("%s extends %s and cannot be attached to %s.", get_script_path(), current->base_class, p_for_object->get_class()));
+		ERR_PRINT(vformat("%s extends %s and cannot be attached to %s.", class_label(*current), current->base_class, p_for_object->get_class()));
 		return nullptr;
 	}
 	return create_instance(const_cast<PetScript *>(this), current, p_for_object);
@@ -893,12 +847,12 @@ Error PetScript::_reload(bool p_keep_state) {
 	const String new_source = FileAccess::get_file_as_string(path);
 	String error;
 	Ref<PetScript> base;
-	const std::shared_ptr<const ClassImage> loaded = load_compiled(cache_path(path), path, &new_source, error, &base);
+	const ClassHandle loaded = load_compiled(cache_path(path), path, &new_source, error, base);
 	if (!loaded) {
 		ERR_PRINT(vformat("%s %s", path, error));
 		return ERR_FILE_CORRUPT;
 	}
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	if (current && !loaded->same_declarations(*current)) {
 		language->reloads_refused = true;
 		WARN_PRINT(vformat("%s: more than function bodies changed, so the running game keeps its code, and reloads no script until it runs again.", path));
@@ -932,18 +886,18 @@ String PetScript::_get_class_icon_path() const {
 }
 
 bool PetScript::_has_method(const StringName &p_method) const {
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	return current && (find_visible_function(*current, p_method) >= 0 || (p_method == init_name() && constructible(*current)));
 }
 
 bool PetScript::_has_static_method(const StringName &p_method) const {
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	return p_method == init_name() && current && constructible(*current);
 }
 
 Variant PetScript::_get_script_method_argument_count(const StringName &p_method) const {
 	// One snapshot: a reload may replace the image between two reads.
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	const int index = current ? find_visible_function(*current, p_method) : -1;
 	if (index < 0) {
 		return Variant();
@@ -952,13 +906,15 @@ Variant PetScript::_get_script_method_argument_count(const StringName &p_method)
 }
 
 Dictionary PetScript::_get_method_info(const StringName &p_method) const {
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	if (!current) {
 		return Dictionary();
 	}
 	if (p_method == init_name()) {
 		// A static method with the parameters of the nearest _init(), returning
-		// the class, which is how GDScript types `new` (spec §10.1).
+		// the class, which is how GDScript types `new` (spec §10.1). None for one
+		// that is not pub: GDScript then checks `new()` as taking no arguments
+		// (modules/gdscript/gdscript_analyzer.cpp:6067-6093; 6b1d992), which _new() refuses.
 		if (!constructible(*current)) {
 			return Dictionary();
 		}
@@ -979,12 +935,12 @@ bool PetScript::_is_tool() const {
 	if (inner_path.is_empty() && Engine::get_singleton()->is_editor_hint()) {
 		return header.is_tool;
 	}
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	return current && current->module.is_tool;
 }
 
 bool PetScript::_is_valid() const {
-	return bool(get_image());
+	return bool(snapshot(ImageUse::Current));
 }
 
 // From the header, as the global class list has it, also while the script
@@ -994,7 +950,7 @@ bool PetScript::_is_abstract() const {
 	if (inner_path.is_empty() && Engine::get_singleton()->is_editor_hint()) {
 		return header.is_abstract;
 	}
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	return current && current->module.is_abstract;
 }
 
@@ -1006,7 +962,7 @@ ScriptLanguage *PetScript::_get_language() const {
 // emits it too, so a non-pub one is found by the name only it uses, and is
 // not listed (spec §10.5).
 bool PetScript::_has_script_signal(const StringName &p_signal) const {
-	const std::shared_ptr<const ClassImage> current = declared();
+	const ClassHandle current = snapshot(ImageUse::Declarations);
 	if (!current) {
 		return false;
 	}
@@ -1020,7 +976,7 @@ bool PetScript::_has_script_signal(const StringName &p_signal) const {
 
 TypedArray<Dictionary> PetScript::_get_script_signal_list() const {
 	TypedArray<Dictionary> list;
-	if (const std::shared_ptr<const ClassImage> current = declared()) {
+	if (const ClassHandle current = snapshot(ImageUse::Declarations)) {
 		for (const bytecode::SignalInfo &signal : current->module.signals) {
 			if (!signal.is_pub) {
 				continue;
@@ -1040,7 +996,7 @@ TypedArray<Dictionary> PetScript::_get_script_signal_list() const {
 // (modules/gdscript/gdscript.cpp:390-404, ed1daf0).
 bool PetScript::_has_property_default_value(const StringName &p_property) const {
 #ifdef TOOLS_ENABLED
-	const std::shared_ptr<const ClassImage> current = declared();
+	const ClassHandle current = snapshot(ImageUse::Declarations);
 	if (!current) {
 		return false;
 	}
@@ -1062,7 +1018,7 @@ bool PetScript::_has_property_default_value(const StringName &p_property) const 
 }
 
 Variant PetScript::_get_property_default_value(const StringName &p_property) const {
-	const std::shared_ptr<const ClassImage> current = declared();
+	const ClassHandle current = snapshot(ImageUse::Declarations);
 	if (!current) {
 		return Variant();
 	}
@@ -1082,7 +1038,7 @@ void PetScript::_update_exports() {
 #ifdef TOOLS_ENABLED
 	if (Engine::get_singleton()->is_editor_hint() && inner_path.is_empty() && source != described) {
 		described = source;
-		if (const std::shared_ptr<const ClassImage> compiled = compile_script(get_script_path(), source, nullptr, false, compiler::CheckMode::Declarations)) {
+		if (const ClassHandle compiled = compile_script(get_script_path(), source, nullptr, false, compiler::CheckMode::Declarations)) {
 			apply_image(compiled, Ref<PetScript>(), false);
 			return;
 		}
@@ -1092,7 +1048,7 @@ void PetScript::_update_exports() {
 }
 
 void PetScript::update_placeholders() {
-	if (!get_image()) {
+	if (!snapshot(ImageUse::Current)) {
 		return; // The placeholders keep what they have (_is_placeholder_fallback_enabled()).
 	}
 	Vector<PetPlaceholder *> targets;
@@ -1108,12 +1064,12 @@ void PetScript::update_placeholders() {
 }
 
 TypedArray<Dictionary> PetScript::_get_script_method_list() const {
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	return current ? visible_methods(*current) : TypedArray<Dictionary>();
 }
 
 TypedArray<Dictionary> PetScript::_get_script_property_list() const {
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	return current ? visible_properties(*current) : TypedArray<Dictionary>();
 }
 
@@ -1122,7 +1078,7 @@ TypedArray<Dictionary> PetScript::_get_script_property_list() const {
 // function the class declares, from 1, as GDScript gives it
 // (modules/gdscript/editor/gdscript_docgen.cpp:411).
 int32_t PetScript::_get_member_line(const StringName &p_member) const {
-	const std::shared_ptr<const ClassImage> current = declared();
+	const ClassHandle current = snapshot(ImageUse::Declarations);
 	const int index = current ? current->find_function(p_member) : -1;
 	if (index < 0 || current->module.functions[index].is_inherited) {
 		return -1;
@@ -1135,7 +1091,7 @@ int32_t PetScript::_get_member_line(const StringName &p_member) const {
 // modules/gdscript/gdscript_editor.cpp:1358-1364).
 Dictionary PetScript::_get_constants() const {
 	Dictionary constants;
-	if (const std::shared_ptr<const ClassImage> current = get_image()) {
+	if (const ClassHandle current = snapshot(ImageUse::Current)) {
 		for (const bytecode::NamedConstant &constant : current->module.named_constants) {
 			Variant value;
 			const StringName name = to_godot(constant.name);
@@ -1145,7 +1101,8 @@ Dictionary PetScript::_get_constants() const {
 		}
 		// And the pub inner classes, as GDScript lists its inner classes
 		// (modules/gdscript/gdscript_compiler.cpp:3003).
-		for (const std::shared_ptr<const ClassImage> &inner : current->inner_classes) {
+		for (ClassLocation child : current->children) {
+			const ClassHandle inner = current->file->resolve(child);
 			const StringName name = to_godot(inner->module.name);
 			if (inner->module.is_pub) {
 				constants[name] = get_inner_script(name);
@@ -1155,8 +1112,8 @@ Dictionary PetScript::_get_constants() const {
 	return constants;
 }
 
-static bool declares_static(std::shared_ptr<const ClassImage> p_image, const StringName &p_name) {
-	for (; p_image; p_image = p_image->base) {
+static bool declares_static(ClassHandle p_image, const StringName &p_name) {
+	for (; p_image; p_image = p_image->base_class_image()) {
 		if (p_image->find_static(p_name) >= 0) {
 			return true;
 		}
@@ -1169,14 +1126,15 @@ static bool declares_static(std::shared_ptr<const ClassImage> p_image, const Str
 // modules/gdscript/gdscript_vm.cpp:1260-1287), which Object::get asks after
 // the script instance, which a script has none of (core/object/object.cpp:316-389).
 bool PetScript::_get(const StringName &p_name, Variant &r_value) const {
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	if (!current) {
 		return false;
 	}
 	if (pub_constant(*current, p_name, r_value)) {
 		return true;
 	}
-	for (const std::shared_ptr<const ClassImage> &inner : current->inner_classes) {
+	for (ClassLocation child : current->children) {
+		const ClassHandle inner = current->file->resolve(child);
 		if (inner->module.is_pub && to_godot(inner->module.name) == String(p_name)) {
 			r_value = get_inner_script(p_name);
 			return true;
@@ -1185,17 +1143,17 @@ bool PetScript::_get(const StringName &p_name, Variant &r_value) const {
 	// And its pub static variables, as GDScript's scripts give theirs
 	// (modules/gdscript/gdscript.cpp:973-985; spec §4.8), which their
 	// initializers give first, also in the editor (§12.6).
-	return declares_static(current, p_name) && vm::get_static(runnable_image(), p_name, r_value);
+	return declares_static(current, p_name) && vm::get_static(snapshot(ImageUse::ForCall), p_name, r_value);
 }
 
 bool PetScript::_set(const StringName &p_name, const Variant &p_value) {
-	const std::shared_ptr<const ClassImage> current = get_image();
-	return current && declares_static(current, p_name) && vm::set_static(runnable_image(), p_name, p_value);
+	const ClassHandle current = snapshot(ImageUse::Current);
+	return current && declares_static(current, p_name) && vm::set_static(snapshot(ImageUse::ForCall), p_name, p_value);
 }
 
 TypedArray<StringName> PetScript::_get_members() const {
 	TypedArray<StringName> members;
-	if (const std::shared_ptr<const ClassImage> current = get_image()) {
+	if (const ClassHandle current = snapshot(ImageUse::Current)) {
 		for (size_t i = 0; i < current->module.members.size(); i++) {
 			if (is_visible(*current, current->module.members[i])) {
 				members.push_back(current->member_names[i]);
@@ -1210,14 +1168,14 @@ TypedArray<StringName> PetScript::_get_members() const {
 // for GDScript (modules/gdscript/gdscript.cpp:575-581,
 // core/object/script_language.cpp:854-884).
 bool PetScript::_is_placeholder_fallback_enabled() const {
-	return !get_image();
+	return !snapshot(ImageUse::Current);
 }
 
 // The methods with @rpc, as SceneRPCInterface reads them
 // (modules/multiplayer/scene_rpc_interface.cpp:75-95).
 Variant PetScript::_get_rpc_config() const {
 	Dictionary config;
-	const std::shared_ptr<const ClassImage> current = get_image();
+	const ClassHandle current = snapshot(ImageUse::Current);
 	for (size_t i = 0; current && i < current->module.functions.size(); i++) {
 		const bytecode::Rpc &rpc = current->module.functions[i].rpc;
 		if (rpc.mode == 0) {
@@ -1233,9 +1191,8 @@ Variant PetScript::_get_rpc_config() const {
 	return config;
 }
 
-// 4.7 no longer calls it (core/object/script_language.h:204, ed1daf0), but in
-// 4.4 to 4.6 Script.instance_has() reaches it (4.4-stable:
-// core/object/script_language.h:148), and 0.4 builds for those.
+// Script.instance_has() reaches this override through Godot 4.6
+// (core/object/script_language.h:157, 35e80b3a; :204, ed1daf0).
 bool PetScript::_instance_has(Object *p_object) const {
 	return find_instance(p_object) != nullptr;
 }

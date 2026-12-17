@@ -28,6 +28,7 @@ compiler::DocName doc_names(const FakeProject &p_project) {
 FakeProject project() {
 	FakeProject project;
 	project.add_script("res://hit.pet", "class_name Hit\nextends RefCounted\n\npub var damage := 1\n\npub class Crit:\n\tpub const FACTOR := 2\n", "Hit");
+	project.add_script("res://place.pet", "extends RefCounted\n\npub struct Spot:\n\tvar x := 1\n");
 	project.sources["res://legacy_base.gd"] = "extends Node\n\n@export_range(0, 10) var speed := 2.0\n";
 	project.sources["res://legacy.gd"] = "extends \"res://legacy_base.gd\"\nclass_name Legacy\n";
 	compiler::ForeignClass base;
@@ -58,6 +59,8 @@ func f(hit: Hit, l: Legacy, timer: Timer) -> void:
 	## Which way.
 	@warning_ignore("unused_variable")
 	var along := a
+	const Place = preload("res://place.pet")
+	var spot := Place.Spot()
 )";
 
 // The lookup at the second byte of the nth `p_text` of SOURCE.
@@ -123,9 +126,9 @@ bool has(const std::vector<compiler::DocMember> &p_members, const std::string &p
 }
 
 // The documentation of the script res://doc.pet of `p_source`, whose
-// declarations have no errors.
-std::vector<compiler::ClassDoc> documentation(const std::string &p_source, const std::string &p_class_name = std::string()) {
-	FakeProject classes = project();
+// declarations have no errors, in `p_classes`.
+std::vector<compiler::ClassDoc> documentation(const std::string &p_source, const std::string &p_class_name = std::string(), FakeProject p_classes = project()) {
+	FakeProject &classes = p_classes;
 	classes.add_script("res://doc.pet", p_source, p_class_name);
 	compiler::CompileOptions options;
 	options.path = "res://doc.pet";
@@ -152,6 +155,8 @@ TEST_CASE("a local or parameter shows its type and leads to its declaration") {
 	CHECK(lookup("total", 1) == "local int res://test.pet:7");
 	CHECK(lookup("MAX", 1) == "local constant int res://test.pet:6");
 	CHECK(lookup("hit", 1) == "local Hit res://test.pet:5");
+	// By its file's name, where errors give the path (spec §8.4).
+	CHECK(lookup("spot") == "local place.pet.Spot res://test.pet:17");
 	// With its comment, which may be above its annotations (spec §2.2).
 	CHECK(find("along")->comment.description == "Which way.");
 }
@@ -212,6 +217,20 @@ class Inner extends Node3D:
 	CHECK(has(doc.properties, "hp: int"));
 	// Its inline getter is not a method.
 	CHECK(described(doc.methods) == std::vector<std::string>{ "make(x: int = 1): Doc static", "wait: int async" });
+}
+
+// An override takes the types it omits from the method it overrides (spec
+// §4.2), and its documentation, which the editor shows on hover, shows them.
+TEST_CASE("the documentation of an override shows the types it takes from its base") {
+	FakeProject classes = project();
+	classes.add_script("res://animal.pet", "class_name Animal\nextends Node\n\n\npub func speak() -> String:\n\treturn \"\"\n\n\npub func move(steps: int) -> void:\n\tpass\n", "Animal");
+	const std::vector<compiler::ClassDoc> docs = documentation("extends Animal\n\n\nfunc speak():\n\treturn \"woof\"\n\n\nfunc move(steps):\n\tpass\n", std::string(), classes);
+	REQUIRE(docs.size() == 1);
+	CHECK(described(docs[0].methods) == std::vector<std::string>{ "speak: String", "move(steps: int): void" });
+	const std::vector<compiler::ClassDoc> inner = documentation("extends Node\n\n\nclass Animal:\n\tpub func speak() -> String:\n\t\treturn \"\"\n\n\nclass Dog extends Animal:\n\tfunc speak():\n\t\treturn \"woof\"\n");
+	const auto dog = std::find_if(inner.begin(), inner.end(), [](const compiler::ClassDoc &p_doc) { return p_doc.name.size() >= 4 && p_doc.name.compare(p_doc.name.size() - 4, 4, ".Dog") == 0; });
+	REQUIRE(dog != inner.end());
+	CHECK(described(dog->methods) == std::vector<std::string>{ "speak: String" });
 }
 
 TEST_CASE("an interface's documentation inherits its parent, as the engine shows one parent, and names several in its first line") {
@@ -299,6 +318,14 @@ class Inner:
 	const std::vector<compiler::ClassDoc> ignored = documentation("extends Node\n## Of x.\n@warning_ignore(\"await_in_assignment\")\nvar x := 1\n");
 	CHECK(ignored[0].comment.brief.empty());
 	CHECK(comment_of(ignored[0].properties, "x").description == "Of x.");
+}
+
+// From Godot 4.8 an empty line starts a paragraph, where 4.7.2 joined the
+// lines around it with a space (modules/gdscript/gdscript_parser.cpp:3957-3958;
+// 6b1d992).
+TEST_CASE("an empty line of a ## comment starts a paragraph, as GDScript of Godot 4.8 reads it") {
+	const std::vector<compiler::ClassDoc> docs = documentation("extends Node\n## Its speed,\n##\n## in meters.\n##\n##\n## Per second.\nvar speed := 1.0\n");
+	CHECK(comment_of(docs[0].properties, "speed").description == "Its speed,\nin meters.\nPer second.");
 }
 
 TEST_CASE("a declaration of the engine is filed as its documentation files it") {

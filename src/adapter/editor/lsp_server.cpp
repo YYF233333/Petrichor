@@ -1,6 +1,7 @@
 #include "adapter/editor/lsp_server.h"
 
 #include "adapter/editor/class_db_api.h"
+#include "adapter/editor/editor_compat.h"
 #include "adapter/editor/scene_index.h"
 #include "adapter/editor/script_compiler.h"
 #include "adapter/pet_compiled.h"
@@ -11,6 +12,7 @@
 #include "runtime/text.h"
 
 #include <godot_cpp/classes/dir_access.hpp>
+#include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/editor_debugger_session.hpp>
 #include <godot_cpp/classes/editor_file_system.hpp>
 #include <godot_cpp/classes/editor_interface.hpp>
@@ -22,7 +24,6 @@
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/script.hpp>
-#include <godot_cpp/classes/script_editor.hpp>
 #include <godot_cpp/classes/time.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
@@ -484,24 +485,6 @@ constexpr int COMPLETION_KINDS[] = { 7, 2, 23, 6, 10, 13, 21, 18, 17, 1, 14 };
 // LSP 3.17, SymbolKind, by compiler::Symbol::Kind.
 constexpr int SYMBOL_KINDS[] = { 5, 11, 23, 10, 22, 14, 8, 6, 24 };
 
-// The project's files that Godot holds unsaved changes of: the script
-// editor's tabs, and the open scenes (editor/script/script_editor_plugin.cpp:2408-2418,
-// editor/editor_interface.cpp:738-748; ed1daf0). Godot tells them from 4.7.
-std::set<std::string> godot_unsaved() {
-	std::set<std::string> files;
-#if GODOT_VERSION_MINOR >= 7
-	EditorInterface *editor = EditorInterface::get_singleton();
-	for (const PackedStringArray &paths : { editor->get_script_editor()->get_unsaved_files(), editor->get_unsaved_scenes() }) {
-		for (const String &path : paths) {
-			if (path.begins_with("res://") && !path.contains("::")) {
-				files.insert(to_utf8(path));
-			}
-		}
-	}
-#endif
-	return files;
-}
-
 // For the title of a quick fix refused for the files held.
 String held_note(const Held &p_held) {
 	PackedStringArray godot;
@@ -554,6 +537,11 @@ LspServer::~LspServer() {
 		walker.join();
 	}
 	for (Session &each : sessions) {
+		if (!each.disk) {
+			for (const auto &[path, _] : each.documents) {
+				drop_client_script(path, &each);
+			}
+		}
 		each.connection.peer->disconnect_from_host();
 	}
 	server->stop();
@@ -665,6 +653,7 @@ void LspServer::step() {
 	if (stale) {
 		refresh();
 	}
+	reread();
 	if (!conflicts.empty()) {
 		held();
 	}
@@ -674,7 +663,7 @@ void LspServer::step() {
 	}
 	// Once the workspace and the documents have stayed for as long as the
 	// script editor waits before it checks a script, or the editor has taken
-	// in a change; a script just opened at once (architecture §2.4). One a
+	// in a change; a script just opened at once. One a
 	// frame at least, more within the frame's budget, the rest the frame after.
 	const uint64_t now = revision();
 	if (now != seen) {
@@ -855,13 +844,10 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 		state = State::ShutDown;
 		reply(out, p_id, Variant());
 	} else if (p_method == "petrichor/unsavedFiles") {
-#if GODOT_VERSION_MINOR < 7
-		if (may_hold_unsaved()) {
+		if (editor_compat::unsaved_files_unknown()) {
 			reply_error(out, p_id, INVALID_REQUEST, "Godot before 4.7 does not tell which files it has unsaved changes to.");
 			return true;
 		}
-#endif
-		// On either view (architecture §6.5).
 		refresh();
 		Array files;
 		for (const std::string &file : held()) {
@@ -872,12 +858,13 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 		}
 		reply(out, p_id, files);
 	} else if (p_method == "petrichor/run") {
-		// A command of pet, on the files as they are now (architecture §6.5),
-		// once the editor's scan of them has ended, as without a service
+		// A command of pet, on the files as they are now, once the editor's
+		// scan of them has ended, as without a service
 		// (PetEditorPlugin::run_headless()). Until then the editor puts off
 		// what it learns of global classes, so a script written meanwhile would
 		// compile against those of before
-		// (editor/file_system/editor_file_system.cpp:1074, 2552-2554; ed1daf0).
+		// (editor/file_system/editor_file_system.cpp:1071, 2545-2547, 2304-2305;
+		// 6b1d992).
 		EditorFileSystem *files = EditorInterface::get_singleton()->get_resource_filesystem();
 		if (files->is_scanning()) {
 			return false;
@@ -892,6 +879,7 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 		if (files->is_scanning()) {
 			return false;
 		}
+		reread();
 		const Dictionary params = dictionary(p_params);
 		const Variant listed = params.get("args", Array());
 		std::vector<std::string> args;
@@ -914,9 +902,10 @@ bool LspServer::request(const Variant &p_id, const String &p_method, const Varia
 			reply_error(out, p_id, INVALID_PARAMS, "The command is none of check, build, format and migrate.");
 		}
 	} else if (const auto query = QUERIES.find(to_utf8(p_method)); query != QUERIES.end()) {
-		// On the files as they are now (architecture §6.5).
+		// On the files as they are now.
 		if (session->disk) {
 			refresh();
+			reread();
 		}
 		failure = String();
 		Variant result;
@@ -953,7 +942,7 @@ void LspServer::notification(const String &p_method, const Dictionary &p_params)
 }
 
 // About once a second, the files compared with those last taken in, which
-// refresh() then takes in on the main thread (architecture §6.5).
+// refresh() then takes in on the main thread.
 void LspServer::watch(const std::string &p_root) {
 	std::unique_lock<std::mutex> lock(walking);
 	while (!wake.wait_for(lock, std::chrono::seconds(1), [this] { return stopping; })) {
@@ -973,16 +962,20 @@ void LspServer::watch(const std::string &p_root) {
 // is loaded of the others is read again, so that whatever the order a rename's
 // files are written in, nothing is read against a script's old members. Each
 // script's bytecode is written (script_written()). Other files, and files
-// removed, as the editor scans when it has focus again: a file loaded that
-// changed is read again (editor/editor_node.cpp:1049-1058, 1291-1323,
-// editor/file_system/editor_file_system.cpp:1597-1607, 1018-1025, 1076-1078;
-// ed1daf0). Updating the file system otherwise would take the change as seen,
-// and the scan would not read it again. A file as the editor last wrote or
-// read it is no change: the walk finds the editor's own saves too, and reading
-// a scene again clears its history.
+// removed, go to the editor's scan, as when it has focus again: it reads a
+// loaded resource that changed again, but not a script
+// (editor/editor_node.cpp:1124-1132, 1361-1394,
+// editor/file_system/editor_file_system.cpp:1015-1022, 1069-1075, 1593-1603;
+// 6b1d992). A graphical editor compiles a loaded script that changed again in
+// the scan's documentation update, which a headless editor skips (2253-2263,
+// 2304-2312; editor/editor_node.cpp:8569), so there reread() does. Updating
+// the file system otherwise would take the change as seen, and the scan would
+// not read it again. A file as the editor last wrote or read it is no change:
+// the walk finds the editor's own saves too, and reading a scene again clears
+// its history.
 //
 // A file that Godot holds unsaved changes of is a conflict, told once to Godot
-// and to every session (architecture §6.5). A tab or a scene keeps its
+// and to every session. A tab or a scene keeps its
 // changes, and its file time, so that Godot asks which to keep once it has
 // focus (editor/script/script_editor_plugin.cpp:803-850, editor/editor_node.cpp:1550-1591;
 // ed1daf0). Its file is not taken as seen, so that refactorings refuse to
@@ -1015,15 +1008,16 @@ void LspServer::refresh() {
 	bool scan = !removed.empty();
 	std::set<std::string> outside;
 	std::set<std::string> taken;
-	const std::set<std::string> unsaved = godot_unsaved();
+	const std::set<std::string> unsaved = editor_compat::unsaved_files();
 	PackedStringArray asked;
 	PackedStringArray replaced;
 	PackedStringArray deleted;
 	for (const std::string &file : removed) {
-		if ((unsaved.count(file) || edited_resource(file)) && conflicts.insert(file).second) {
+		if ((unsaved.count(file) || editor_compat::edited_resource(file)) && conflicts.insert(file).second) {
 			deleted.push_back(to_godot(file));
 		}
 	}
+	const bool headless = DisplayServer::get_singleton()->get_name() == "headless";
 	for (const std::string &file : changed) {
 		if (file_unchanged(file)) {
 			conflicts.erase(file);
@@ -1031,7 +1025,7 @@ void LspServer::refresh() {
 		}
 		outside.insert(file);
 		const bool asks = unsaved.count(file) > 0;
-		const bool edited = !asks && edited_resource(file);
+		const bool edited = !asks && editor_compat::edited_resource(file);
 		if (!asks && !edited) {
 			conflicts.erase(file);
 		} else if (conflicts.insert(file).second) {
@@ -1045,6 +1039,14 @@ void LspServer::refresh() {
 			}
 		} else {
 			scan = true;
+		}
+		if (headless && extension == "gd") {
+			if (ResourceLoader::get_singleton()->has_cached(to_godot(file))) {
+				rereading.insert(file);
+			} else {
+				// Loaded again, the file is compiled as it is now.
+				SceneIndex::get().script_compiled(file, true);
+			}
 		}
 	}
 	PackedStringArray told_now;
@@ -1095,6 +1097,47 @@ void LspServer::refresh() {
 	}
 }
 
+// The loaded GDScript files that changed on disk, compiled again from their
+// files once the editor's scan has ended, which first reads their global
+// classes, as a graphical editor's scan compiles those that its script editor
+// does not have open (editor/file_system/editor_file_system.cpp:1781-1792,
+// 2253-2263, 2285-2302, 2304-2312; modules/gdscript/gdscript.cpp:2566-2568;
+// 6b1d992). With reload(true), which an instance does not refuse
+// (gdscript.cpp:751-755). One that fails is tried again after the others,
+// which it may use, while more compile; then it cannot be read until it
+// compiles again, as in a new process (SceneIndex::script_compiled()).
+void LspServer::reread() {
+	if (rereading.empty() || scan_waiting || EditorInterface::get_singleton()->get_resource_filesystem()->is_scanning()) {
+		return;
+	}
+	std::vector<std::string> pending(rereading.begin(), rereading.end());
+	rereading.clear();
+	for (size_t before = pending.size() + 1; !pending.empty() && pending.size() < before;) {
+		before = pending.size();
+		std::vector<std::string> failed;
+		for (const std::string &file : pending) {
+			const String path = to_godot(file);
+			const Ref<Script> script = ResourceLoader::get_singleton()->get_cached_ref(path);
+			if (script.is_null()) {
+				SceneIndex::get().script_compiled(file, true);
+				continue;
+			}
+			const Ref<FileAccess> source = FileAccess::open(path, FileAccess::READ);
+			bool compiled = false;
+			if (source.is_valid()) {
+				script->set_source_code(source->get_as_text());
+				compiled = script->reload(true) == OK;
+			}
+			SceneIndex::get().script_compiled(file, compiled);
+			if (!compiled) {
+				failed.push_back(file);
+			}
+		}
+		pending = std::move(failed);
+	}
+	disk_changed();
+}
+
 // Taken as the editor wrote them, so that they are not read back: that gives
 // a resource it edited sub-resources other than those its undo history and
 // inspector hold. A change made elsewhere before is left to refresh().
@@ -1121,9 +1164,9 @@ void LspServer::resources_saved() {
 }
 
 std::set<std::string> LspServer::held() {
-	std::set<std::string> files = godot_unsaved();
+	std::set<std::string> files = editor_compat::unsaved_files();
 	for (auto each = conflicts.begin(); each != conflicts.end();) {
-		if (files.count(*each) || edited_resource(*each)) {
+		if (files.count(*each) || editor_compat::edited_resource(*each)) {
 			files.insert(*each);
 			++each;
 		} else {
@@ -1232,7 +1275,7 @@ void LspServer::closed(const Dictionary &p_params) {
 
 // A script that the session closed, on the human's view, goes to the text of
 // another session that has it open, else to its tab or its file (architecture
-// §2.4). What the analysis kept for a script with no file goes with its text. A
+// §6.5). What the analysis kept for a script with no file goes with its text. A
 // loaded script that took the session's unsaved text, as reading a scene or a
 // resource again gives it, takes the text the workspace has now, as the
 // script editor reloads a script whose tab's changes are discarded
@@ -1251,7 +1294,7 @@ void LspServer::release(const std::string &p_path) {
 }
 
 // What the session sees: its view, the human's or the disk's, with the texts
-// of its documents where they differ (architecture §2.4). The analysis reads
+// of its documents where they differ (architecture §6.5). The analysis reads
 // it while `p_do` runs. A session on the human's view that changed its
 // documents last sees the workspace.
 void LspServer::in_view(const std::function<void()> &p_do) {
@@ -1262,16 +1305,12 @@ void LspServer::in_view(const std::function<void()> &p_do) {
 			own.scripts[path] = document.text;
 		}
 	}
-	view = own.scripts.empty() ? &under : &own;
-	{
-		const compiler::Analysis::View viewing(analysis(), *view, session->disk);
-		p_do();
-	}
-	view = nullptr;
+	const compiler::Analysis::View viewing(analysis(), own.scripts.empty() ? under : static_cast<const compiler::ProjectApi &>(own), session->disk);
+	p_do();
 }
 
 // The diagnostics that the script editor shows for the session's text: the
-// script's own, with those of the scenes that place it (architecture §2.4).
+// script's own, with those of the scenes that place it.
 void LspServer::publish(const std::string &p_path, Document &r_document) {
 	const uint64_t now = revision();
 	const std::string &text = r_document.text;
@@ -1366,7 +1405,7 @@ Dictionary LspServer::location(const std::string &p_path, const std::string &p_t
 // Against the texts the session sees, the edits in `p_confirm`, by file and
 // start, annotated to need confirmation. None where a file that the session
 // does not have open is held, which `r_held` lists: the client edits the file
-// (architecture §2.4). That is anything Godot holds unsaved or has not seen of
+// (architecture §6.5). That is anything Godot holds unsaved or has not seen of
 // it, and on the human's view also another session's text.
 Dictionary LspServer::edit_of(const std::map<std::string, std::vector<compiler::CheckedEdit>> &p_edits, Held &r_held, const std::set<std::pair<std::string, uint32_t>> &p_confirm) const {
 	std::set<std::string> files;
@@ -1380,7 +1419,7 @@ Dictionary LspServer::edit_of(const std::map<std::string, std::vector<compiler::
 	r_held = Held::of(files, own, !session->disk);
 	Array changes;
 	for (const auto &[file, in_file] : p_edits) {
-		const std::string text = view->script_source(file).value_or(std::string());
+		const std::string text = analysis().project_api().script_source(file).value_or(std::string());
 		const auto open = session->documents.find(file);
 		std::vector<compiler::CheckedEdit> ordered = in_file;
 		std::stable_sort(ordered.begin(), ordered.end(), [](const compiler::CheckedEdit &p_a, const compiler::CheckedEdit &p_b) { return p_a.begin < p_b.begin; });
@@ -1426,7 +1465,7 @@ Dictionary LspServer::edit_of(const std::map<std::string, std::vector<compiler::
 // (scene/gui/code_edit.cpp:2614-2618, 3916-3927). Typed right after "(", the
 // list is empty unless it is forced, as in the editor (:3832-3835).
 Variant LspServer::on_completion(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	if (!at) {
 		return Variant();
 	}
@@ -1477,7 +1516,7 @@ Variant LspServer::on_completion(const Dictionary &p_params) {
 // The editor's call hint, one signature for each of its lines, the
 // parameter it marks as the active one.
 Variant LspServer::on_signature_help(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	if (!at) {
 		return Variant();
 	}
@@ -1670,7 +1709,7 @@ static String marked_documentation(const String &p_bbcode) {
 // What the editor's lookup gives, as Markdown: the declaration, as far as it
 // is known, then its documentation.
 Variant LspServer::on_hover(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	const std::optional<compiler::Lookup> found = at ? lookup_name(to_godot(at->path), at->text, at->offset) : std::nullopt;
 	if (!found) {
 		return Variant();
@@ -1701,13 +1740,14 @@ Variant LspServer::on_hover(const Dictionary &p_params) {
 // engine's. A node path leads to the node's header in each text scene that
 // places the script.
 Variant LspServer::on_definition(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const compiler::ProjectApi &view = analysis().project_api();
+	const std::optional<Place> at = place_of(view, p_params, true);
 	if (!at) {
 		return Variant();
 	}
 	const std::optional<compiler::Lookup> found = lookup_name(to_godot(at->path), at->text, at->offset);
 	if (found && !found->path.empty()) {
-		return location(found->path, view->script_source(found->path).value_or(std::string()), found->begin, found->end);
+		return location(found->path, view.script_source(found->path).value_or(std::string()), found->begin, found->end);
 	}
 	std::vector<compiler::DeclId> nodes;
 	{
@@ -1720,7 +1760,7 @@ Variant LspServer::on_definition(const Dictionary &p_params) {
 	}
 	Array headers;
 	for (const compiler::DeclId &node : nodes) {
-		const std::optional<std::string> text = is_text(node.scope) ? view->script_source(node.scope) : std::nullopt;
+		const std::optional<std::string> text = is_text(node.scope) ? view.script_source(node.scope) : std::nullopt;
 		const std::optional<uint32_t> header = text ? compiler::node_header(*text, node.name) : std::nullopt;
 		if (header) {
 			headers.push_back(location(node.scope, *text, *header, *header));
@@ -1730,20 +1770,22 @@ Variant LspServer::on_definition(const Dictionary &p_params) {
 }
 
 Variant LspServer::on_type_definition(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const compiler::ProjectApi &view = analysis().project_api();
+	const std::optional<Place> at = place_of(view, p_params, true);
 	Array found;
 	for (const compiler::Lookup &each : at ? type_definition(at->path, at->text, at->offset) : std::vector<compiler::Lookup>()) {
-		found.push_back(location(each.path, view->script_source(each.path).value_or(std::string()), each.begin, each.end));
+		found.push_back(location(each.path, view.script_source(each.path).value_or(std::string()), each.begin, each.end));
 	}
 	return found;
 }
 
-// Without candidates, which a Location cannot mark (architecture §2.4). A
+// Without candidates, which a Location cannot mark. A
 // place in a scene or a resource file is where renaming rewrites the name
 // in its text, as compiler::rename() finds it; the line it would refuse at;
 // or the file's start, of a binary one.
 Variant LspServer::on_references(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const compiler::ProjectApi &view = analysis().project_api();
+	const std::optional<Place> at = place_of(view, p_params, true);
 	const std::optional<std::vector<compiler::Occurrence>> found = at ? find_references(at->path, at->offset) : std::nullopt;
 	if (!found) {
 		return Variant();
@@ -1761,7 +1803,7 @@ Variant LspServer::on_references(const Dictionary &p_params) {
 	const auto text_of = [&](const std::string &p_file) -> const std::string & {
 		auto known = texts.find(p_file);
 		if (known == texts.end()) {
-			known = texts.emplace(p_file, is_text(p_file) ? view->script_source(p_file).value_or(std::string()) : std::string()).first;
+			known = texts.emplace(p_file, is_text(p_file) ? view.script_source(p_file).value_or(std::string()) : std::string()).first;
 		}
 		return known->second;
 	};
@@ -1800,7 +1842,7 @@ Variant LspServer::on_references(const Dictionary &p_params) {
 }
 
 Variant LspServer::on_document_symbol(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, false);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, false);
 	if (!at) {
 		return Variant();
 	}
@@ -1840,7 +1882,7 @@ Variant LspServer::on_document_symbol(const Dictionary &p_params) {
 // from its own references; each one of a node path, which refers to the node
 // in each scene, once.
 Variant LspServer::on_highlight(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	if (!at) {
 		return Variant();
 	}
@@ -1869,7 +1911,7 @@ Variant LspServer::on_highlight(const Dictionary &p_params) {
 
 // As the editor's Format, which fails with the reason on a syntax error.
 Variant LspServer::on_formatting(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, false);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, false);
 	if (!at) {
 		return Variant();
 	}
@@ -1898,7 +1940,7 @@ Variant LspServer::on_formatting(const Dictionary &p_params) {
 
 // The quick fixes on the lines of the range (quick_fixes()).
 Variant LspServer::on_code_action(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, false);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, false);
 	const Dictionary span = dictionary(p_params.get("range", Variant()));
 	const std::optional<compiler::Utf16Position> start = position(span.get("start", Variant()));
 	const std::optional<compiler::Utf16Position> end = position(span.get("end", Variant()));
@@ -1914,14 +1956,33 @@ Variant LspServer::on_code_action(const Dictionary &p_params) {
 	const uint32_t to = compiler::utf16_offset(at->text, *end);
 	const uint32_t first = compiler::utf16_offset(at->text, { start->line, 0 });
 	const uint32_t last = compiler::utf16_offset(at->text, { end->line, UINT32_MAX });
+	compiler::CompileOptions options;
+	options.path = at->path;
+	options.project = &analysis().project_api();
 	std::shared_ptr<const compiler::CompileResult> result;
 	std::vector<compiler::Diagnostic> errors;
 	uint64_t revision = 0;
 	{
 		const compiler::Analysis::Pass pass(analysis());
 		result = analysis().compile(at->path, at->text);
-		errors = fixable(result->errors, at->path);
+		errors = fixable(*result, at->path);
 		revision = analysis().computed(at->path);
+		// A client that takes the edits with the list applies them as they
+		// are, and a kept result has those in other files at the offsets of
+		// their texts of its time. So it is computed again once one of them
+		// changed, as for a fix chosen later (fix_again()).
+		compiler::Stamp stamp{ revision, {} };
+		for (const compiler::Diagnostic &error : errors) {
+			for (const compiler::Fix &fix : error.fixes) {
+				for (const compiler::Fix::Edit &edit : fix.edits) {
+					stamp.files.insert(edit.file);
+				}
+			}
+		}
+		if (!session->resolves_edits && workspace().changed(stamp)) {
+			result = std::make_shared<const compiler::CompileResult>(compiler::compile(at->text, ClassDBApi::get(), options));
+			errors = fixable(*result, at->path);
+		}
 	}
 	std::vector<const compiler::Diagnostic *> on_lines;
 	for (const compiler::Diagnostic &error : errors) {
@@ -1972,9 +2033,6 @@ Variant LspServer::on_code_action(const Dictionary &p_params) {
 		data["file"] = to_godot(error->file);
 		add(to_godot(fix->title), edits, error, fix->automatic(), data);
 	}
-	compiler::CompileOptions options;
-	options.path = at->path;
-	options.project = &analysis().project_api();
 	for (const compiler::FixKind kind : listed.all) {
 		Dictionary data;
 		data["kind"] = int64_t(kind);
@@ -2030,7 +2088,7 @@ Variant LspServer::on_resolve_action(const Dictionary &p_params) {
 // The name, where the editor asks for a new one (PetEditorPlugin::ask_name());
 // otherwise why it renames nothing there.
 Variant LspServer::on_prepare_rename(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	if (!at) {
 		return Variant();
 	}
@@ -2046,11 +2104,11 @@ Variant LspServer::on_prepare_rename(const Dictionary &p_params) {
 }
 
 // What the editor's rename changes (PetEditorPlugin::rename_to()), as one edit
-// that the client previews, applies and undoes (architecture §2.4). The
+// that the client previews, applies and undoes. The
 // candidates need confirmation, so they start unchecked. A client that cannot
 // mark them does not get them.
 Variant LspServer::on_rename(const Dictionary &p_params) {
-	const std::optional<Place> at = place_of(*view, p_params, true);
+	const std::optional<Place> at = place_of(analysis().project_api(), p_params, true);
 	const Variant name = p_params.get("newName", Variant());
 	if (!at || name.get_type() != Variant::STRING) {
 		return Variant();

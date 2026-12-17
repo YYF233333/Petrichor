@@ -14,7 +14,7 @@ enum class Severity {
 };
 
 // A change to a file that names the text it replaces, which whoever applies it
-// checks first (architecture §2.1).
+// checks first.
 struct CheckedEdit {
 	uint32_t begin = 0;
 	uint32_t end = 0;
@@ -34,8 +34,19 @@ inline std::string applied(const std::string &p_text, const std::vector<CheckedE
 }
 
 // What a quick fix (spec §13.2) does, which decides whether it is automatic:
-// it keeps what the code meant in GDScript, comes first, needs no input,
-// and fixing all applies the fixes of one such kind (architecture §2.1).
+// it is the one obvious change, keeps what the code meant in GDScript, comes
+// first, needs no input, and fixing all applies the fixes of one such kind.
+// An automatic one changes the expression or statement reported, or the call
+// or local declaration around it: the call's other int arguments, the call
+// whose literal name or null argument is reported, the type written for the
+// local that the reported value initializes. Two reach further. Pub writes
+// pub before one declaration, which may be in another file. MemberItself, for
+// a signal connected to a local declared with Callable(obj, "m") and not
+// assigned again, declares the local `:= obj.m`; each connection to it gives
+// that edit, which fixing all applies once (fixed_together()).
+// Clang and Swift ask a fix-it on an error to be the likely one, and the
+// compiler to go on as if it were applied, as assumed() says
+// (clang/docs/InternalsManual.rst, "Fix-It Hints"; swift/docs/Diagnostics.md, "Fix-its").
 // Each with whether it is automatic and what fixing all of the kind in a
 // file is called: "Fix all '…' in file".
 #define PETRICHOR_FIX_KINDS(F) \
@@ -59,6 +70,7 @@ inline std::string applied(const std::string &p_text, const std::vector<CheckedE
 	F(NeverNone, true, "Write what the test of None gives") /* false for x == None of a built-in value, and true for !=, as GDScript's comparison with null gives. */ \
 	F(GetNull, true, "Write get(k, null)") /* d.get(k, null) for d.get(k) whose value `is` tests, as GDScript's get() gives null. */ \
 	F(GetNone, true, "Write get(k)") /* d.get(k) for d.get(k, null) of a typed Dictionary, whose None is GDScript's null. */ \
+	F(Replacement, true, "Write the replacement") /* Color.from_rgba8() for Color8() and ClassDB.class_exists() for type_exists(), deprecated in GDScript, which calls the same. */ \
 	/* The ones offered for the user to choose. */ \
 	F(FloatResult, false, "Write the int arguments as float") /* float arguments where the result's type or value then changes. */ \
 	F(Unwrap, false, "Write .unwrap()") \
@@ -112,7 +124,7 @@ struct Fix {
 	bool automatic() const { return FIX_KINDS[size_t(kind)].automatic; }
 	// Whether the check goes on as if it were applied and a migration applies
 	// it: an automatic one, or int(x) and T(x) of another built-in value, as
-	// GDScript converts there (architecture §2.1).
+	// GDScript converts there.
 	bool assumed() const { return automatic() || kind == FixKind::IntConversion || kind == FixKind::Conversion; }
 };
 
@@ -131,8 +143,8 @@ struct Diagnostic {
 	// that scene that has it (spec §7, §13.2), by its path from the root.
 	std::string scene;
 	std::string node;
-	// The script whose source its range is in, when a scene's check reports it
-	// (architecture §6.4); empty for the script compiled.
+	// The script whose source its range is in, when a scene's check reports it;
+	// empty for the script compiled.
 	std::string file;
 	// An error of a scene's check after which the game still runs, as a check
 	// at run time reports it too: a value that a scene lacks (spec §7.5).

@@ -342,6 +342,14 @@ ConstPtr fold_unary(Expr &r_expr) {
 				return float_value(-operand->f);
 			}
 			break;
+		case TokenKind::Plus:
+			if (operand->kind == Kind::Int) {
+				return int_value(operand->i);
+			}
+			if (operand->kind == Kind::Float) {
+				return float_value(operand->f);
+			}
+			break;
 		case TokenKind::Not:
 			if (operand->kind == Kind::Bool) {
 				return bool_value(!operand->b);
@@ -356,7 +364,19 @@ ConstPtr fold_unary(Expr &r_expr) {
 			return nullptr;
 	}
 	auto value = make(Kind::Operator, r_expr.type);
-	value->index = r_expr.op == TokenKind::Minus ? OP_NEGATE : (r_expr.op == TokenKind::Not ? OP_NOT : OP_BIT_NEGATE);
+	switch (r_expr.op) {
+		case TokenKind::Minus:
+			value->index = OP_NEGATE;
+			break;
+		case TokenKind::Plus:
+			value->index = OP_POSITIVE;
+			break;
+		case TokenKind::Not:
+			value->index = OP_NOT;
+			break;
+		default:
+			value->index = OP_BIT_NEGATE;
+	}
 	value->items = { operand };
 	return value;
 }
@@ -537,6 +557,32 @@ ConstPtr fold_utility(Expr &r_expr) {
 	value->returns = r_expr.engine_return;
 	for (size_t a = 0; a < args.size(); a++) {
 		value->items.push_back(a < r_expr.param_types.size() ? converted(args[a], r_expr.param_types[a]) : args[a]);
+	}
+	return value;
+}
+
+// Color.from_rgba8(), which constant expressions take as a constructor of
+// Color (spec §4.5): GDScript code has Color8() in constants, which migrates
+// to it (§2.6). It cannot fail (core/math/color.cpp:478-480; 6b1d992).
+// Called on a value, the value must be a constant, which has no effect.
+ConstPtr fold_static(Expr &r_expr) {
+	if (!r_expr.is_static || r_expr.owner != "Color" || r_expr.text != "from_rgba8" || r_expr.args.size() != r_expr.engine_params.size()) {
+		return nullptr;
+	}
+	if (r_expr.static_on_value && !(r_expr.base && r_expr.base->constant)) {
+		return nullptr;
+	}
+	auto value = make(Kind::Static, r_expr.type);
+	value->text = r_expr.text;
+	value->hash = r_expr.hash;
+	value->params = r_expr.engine_params;
+	value->returns = r_expr.engine_return;
+	for (size_t i = 0; i < r_expr.args.size(); i++) {
+		const ConstPtr &arg = r_expr.args[i]->constant;
+		if (!arg || arg->kind == Kind::Preload) {
+			return nullptr;
+		}
+		value->items.push_back(converted(arg, r_expr.engine_params[i]));
 	}
 	return value;
 }
@@ -767,6 +813,8 @@ ConstPtr fold(Expr &r_expr) {
 					return fold_conversion(r_expr);
 				case Target::Utility:
 					return fold_utility(r_expr);
+				case Target::BuiltinMethod:
+					return fold_static(r_expr);
 				default:
 					return nullptr;
 			}

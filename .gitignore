@@ -34,6 +34,8 @@ gen/
 
 # Machine-local agent notes and the owner's own agent setup
 /AGENTS.local.md
+/ORCHESTRATOR.md
 /.claude/
+/.codex/config.toml
 /.agents/
 /local/

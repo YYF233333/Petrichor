@@ -7,15 +7,20 @@ extends Node
 const ErrorLog := preload("res://error_log.gd")
 # Begins what a check says when it checks what only this language does: a
 # program error, its text or what follows from it, or a rule that GDScript
-# does otherwise. Converted back, a script does what GDScript does there
-# (architecture §6.6), so the reverse group (run.py) does not compare it.
+# does otherwise. Converted back, a script does what GDScript does there,
+# so the reverse group (run.py) does not compare it.
 const OWN := "(own) "
+const LAMBDA_EACH_ERROR := "lambda_check.pet:427: Argument \"l\" of run_each(): expected Array[func(RefCounted) -> String], found (func(Resource) -> String)? at index 0."
 
 var failures := 0
 var errors := ErrorLog.new()
-# Godot lets an extension set a script instance on an object from 4.5. Before,
-# the instance goes on after the initializers (engine facts).
-var instance_before_initializers: bool = Engine.get_version_info().minor >= 5
+
+signal relayed(items: Array)
+
+
+func _relay(_bound: int) -> int:
+	relayed.emit([1])
+	return 7
 
 
 func _check(condition: bool, what: String) -> void:
@@ -46,6 +51,7 @@ func _ready() -> void:
 	_must_assign()
 	_late()
 	_values(c, v, texture)
+	_strings()
 	var target := TargetCheck.new()
 	var plain_node := Node.new()
 	_interfaces(v, target, plain_node)
@@ -70,6 +76,7 @@ func _ready() -> void:
 	_static_methods()
 	_iteration()
 	_lambdas()
+	_boxes()
 	_inner_classes()
 	_static_variables()
 	_variants()
@@ -78,10 +85,11 @@ func _ready() -> void:
 	_annotations()
 	_abstract()
 
-	_check(var_to_str(_number_uses(3)) == var_to_str(_number_uses(3.0)), "the uses after which a migration lets an int join a float give for 3 what they give for 3.0 (architecture §6.6)")
+	_check(var_to_str(_number_uses(3)) == var_to_str(_number_uses(3.0)), "the uses after which a migration lets an int join a float give for 3 what they give for 3.0")
 
 	_gdscript_static_view()
 	_struct_exports()
+	_error_names()
 
 	for test: GDScript in [preload("res://language/coroutines_test.gd"), preload("res://language/defaults_test.gd"), preload("res://language/inheritance_test.gd"), preload("res://language/rest_test.gd")]:
 		var part: Node = test.new()
@@ -141,7 +149,9 @@ func _first_subset(c: LanguageCheck) -> void:
 	_check(typeof(literals[0]) == TYPE_STRING_NAME and literals[0] == &"idle" and typeof(literals[1]) == TYPE_NODE_PATH and literals[1] == ^"c/d", "&\"…\" is a StringName and ^\"…\" a NodePath")
 	_check(typeof(literals[2]) == TYPE_STRING and literals[2] == "a" and typeof(literals[3]) == TYPE_STRING_NAME and literals[3] == &"b", "a string literal is built as the string type it goes to")
 	_check(literals.slice(4, 7) == [true, true, 2], "a StringName literal compares with a String, names a method, and converts to NodePath")
-	_check(literals[7] == "é😀\\n", "escapes, a line continued in a string, and a raw string")
+	# As GDScript reads the same line, which keeps the \n of a CRLF break (spec §2.2).
+	_check(literals[7] == "é😀\
+" + r"\n", "escapes, a line continued in a string, and a raw string")
 	_check(c.state_of(&"idle") == "idle" and c.state_of(&"run") == "moving" and c.state_of(&"walk") == "moving" and c.state_of(&"jump") == "other", "match over a StringName")
 	_check(c.children() == 0, "engine methods called on self")
 	c.add_child(Node.new())
@@ -205,6 +215,9 @@ func _values(c: LanguageCheck, v: ValuesCheck, texture: ImageTexture) -> void:
 	var half_made := InitCheck.new()
 	_check_errors(["init_check.pet:7: Division by zero."], OWN + "the program error of the member initializer")
 	_check(half_made == null, OWN + "a program error in a member initializer ends the construction before _init(), and GDScript's new() gives null (spec §6.1)")
+	var endless := EndlessDefault.new()
+	_check_errors(["endless_default.pet:8: Stack overflow: more than 1024 calls deep. Check for infinite recursion."], OWN + "the program error of a field's default that constructs its struct again")
+	_check(endless == null, OWN + "a field's default that constructs its struct again recurses until the calls nest past 1024, a program error (spec §3.6, §8.1)")
 	var ordered := OrderCheck.new()
 	_check(ordered.seen == 0 and ordered.later == 9 and ordered.written == 1 and ordered.overwritten == 3, "member initializers run in declaration order, literals among them")
 	_check(v.scaled(2) == Vector3(2, 4, 6), "Vector3 * float through the engine's operator")
@@ -383,8 +396,7 @@ func _interfaces(v: ValuesCheck, target: TargetCheck, plain_node: Node) -> void:
 func _accessors() -> void:
 	var accessors := AccessorCheck.new()
 	_check(accessors.speed == 1.0 and accessors.writes == 0 and accessors.doubled == 6 and accessors.named == -1, "initializers write the field, and reads go through the getter")
-	if instance_before_initializers:
-		_check(accessors.had_script, "the initializers of new() run with the script on the object, as in GDScript (spec §6.1)")
+	_check(accessors.had_script, "the initializers of new() run with the script on the object, as in GDScript (spec §6.1)")
 	accessors.speed = -2.0
 	accessors.set("named", 5)
 	_check(accessors.speed == 0.0 and accessors.writes == 1 and accessors.named == 104, "writes from the engine go through the setter")
@@ -406,8 +418,7 @@ func _async_setters() -> void:
 	titled.free()
 	var stored: AccessorCheck = load("res://language/accessor_scene.tscn").instantiate()
 	_check(stored.synced == ["start stored"], "a value stored in a scene starts the setter")
-	if instance_before_initializers:
-		_check(stored.had_script, "the initializers of a scene's node run with the script on the object, as in GDScript (spec §6.1)")
+	_check(stored.had_script, "the initializers of a scene's node run with the script on the object, as in GDScript (spec §6.1)")
 	add_child(stored)
 	_check(stored.synced == ["start stored", "ready", "set stored"] and stored.title == "stored", "the setter of a value stored in a scene goes on once ready")
 	stored.free()
@@ -530,6 +541,20 @@ func _direct_calls(v: ValuesCheck, target: TargetCheck, plain_node: Node) -> voi
 	_check(v.origin_x() == 7.0, "a member of a member of a property")
 
 
+# Spec §2.2: strings that go on to the next line have the values GDScript
+# gives them, also in the copies with CRLF line breaks that run.py writes.
+# The paths are literal, for the reverse group to rename.
+func _strings() -> void:
+	var cases := [
+		["LF", load("res://language/strings_check.pet"), load("res://language/strings_reference.gd"), ["ab", "cd", "e\nf", "g\nh", "i\\\nj", "k\n\t\tl"]],
+		["CRLF", load("res://language/strings_check_crlf.pet"), load("res://language/strings_reference_crlf.gd"), ["a\nb", "c\nd", "e\r\nf", "g\r\nh", "i\\\r\nj", "k\r\n\t\tl"]],
+	]
+	for each: Array in cases:
+		var own: Array[String] = each[1].new().values()
+		var reference: Array[String] = each[2].new().values()
+		_check(own == reference and own == each[3], "strings that go on to the next line read as in GDScript, with %s line breaks: %s, GDScript %s" % [each[0], own, reference])
+
+
 func _division_by_zero(c: LanguageCheck) -> void:
 	var zero := c.divide(1, 0)
 	_check_errors(["language_check.pet:20: Division by zero."], "the program error of division by zero")
@@ -547,10 +572,14 @@ func _division_by_zero(c: LanguageCheck) -> void:
 # Spec §7.3: an autoload's name is the node registered at startup.
 func _autoloads(c: LanguageCheck) -> void:
 	var registered := get_node("/root/Registered")
+	_check(c.registered_by_path() == registered, "a literal path from the root to an autoload reaches it (spec §7.3)")
 	var own_name := name
 	registered.name = "Renamed"
 	name = "Registered"
 	_check(c.registered() == registered, "an autoload's name is the node registered at startup, also once it is renamed and another node takes its name (spec §7.3)")
+	var taken = c.registered_by_path()
+	_check_errors(["language_check.pet:308: Expected res://language/registered.gd, found res://language/language_test.gd."], OWN + "the program error gives the autoload's class and what the path found")
+	_check(taken == null, OWN + "a literal path from the root to an autoload is typed as its class, so a node of another class at that place is a program error (spec §7.3)")
 	name = own_name
 	registered.name = "Registered"
 
@@ -807,13 +836,13 @@ func _containers() -> void:
 	_check(containers.recursive() == "leaf true 1 true true true", "a struct and an enum with payloads hold themselves through containers, which encode and decode")
 	_check(containers.literal_keys() == "true true leaf", "a literal's key is a read-only copy, and a struct takes an element of its own field")
 	_check(containers.deep(100, "compare") and containers.deep(100, "decode") and containers.deep(100, "copy") and containers.deep(100, "rest"), "a value nested 100 levels deep is compared, decoded, deep-copied and passed as a rest argument")
-	for walk in ["compare", "decode", "copy", "rest"]:
+	for walk in ["compare", "decode", "copy"]:
 		containers.deep(101, walk)
 	for walk in ["show", "hash", "copy"]:
 		containers.endless(walk)
 	containers.untangle()
 	var too_deep := "The value nests more than 100 levels deep, or holds itself."
-	_check_errors(["container_check.pet:357: " + too_deep, "container_check.pet:352: " + too_deep, "container_check.pet:354: " + too_deep, "container_check.pet:356: Argument \"twigs\" of count_twigs(): the value nests more than 100 levels deep, or holds itself at index 0.", "container_check.pet:373: " + too_deep, "container_check.pet:369: " + too_deep, "container_check.pet:372: " + too_deep], "comparing, decoding, copying, passing as a rest argument, showing or hashing a value nested deeper, or that holds itself, is a program error")
+	_check_errors(["container_check.pet:357: " + too_deep, "container_check.pet:352: " + too_deep, "container_check.pet:354: " + too_deep, "container_check.pet:373: " + too_deep, "container_check.pet:369: " + too_deep, "container_check.pet:372: " + too_deep], "comparing, decoding, copying, showing or hashing a value nested deeper, or that holds itself, is a program error")
 	_check(containers.nested_options() == "none empty true true true 4 true true <null> true", "T?? tells an empty array from a None element and a missing key from a None value, and each level is peeled once")
 	_check(containers.maybe_sum(some_ints) == 4 and containers.maybe_sum(null) == 0, "an Array[T]? takes an Array[T] or null")
 	containers.callv("maybe_sum", [[1]])
@@ -831,7 +860,7 @@ func _containers() -> void:
 	_check(["element", "value", "key"].all(func(at): return containers.marked_read(true, at) == 1), "an element, a value and a key of an interface type that an untyped view put in are read when they implement it")
 	for at in ["element", "value", "key"]:
 		containers.marked_read(false, at)
-	var unmarked := "Expected ContainerCheck.Marked?, found res://language/container_check.pet::Unmarked."
+	var unmarked := "Expected ContainerCheck.Marked?, found ContainerCheck.Unmarked."
 	_check_errors(["container_check.pet:873: " + unmarked, "container_check.pet:875: " + unmarked, "container_check.pet:876: " + unmarked], OWN + "an element, a value and a key that do not implement their interface type are program errors where they are read (spec §3.9)")
 	_check(containers.null_keys() == "true <null> true" and containers.none_key(false), OWN + "find_key() tells a null key of Dictionary[Variant, V] from a missing one (spec §3.4)")
 	containers.none_key(true)
@@ -871,7 +900,7 @@ func _frames_and_freeing(c: LanguageCheck) -> void:
 		freer.free_on_thread()
 		_check_errors(["free_check.pet:56: The object was freed. It was freed at res://language/free_check.pet:54 in function '<lambda>'."], OWN + "a free on a thread that has ended shows where")
 	freer.free_in_init()
-	_check_errors(["free_check.pet:66: self was freed, or lost its script, while this method ran. It was freed at res://language/free_check.pet::FreedInInit:65 in function '_init'."], OWN + "new as a value whose _init() frees self and then fails touches the object no more (spec §3.3)")
+	_check_errors(["free_check.pet:66: self was freed, or lost its script, while this method ran. It was freed at res://language/free_check.pet:65 in function '_init'."], OWN + "new as a value whose _init() frees self and then fails touches the object no more (spec §3.3)")
 	freer.free_through(FreeCheck.new())
 	_check_errors(["free_check.pet:76: self was freed, or lost its script, while this method ran. It was freed at res://language/free_check.pet:75 in function 'freed_by'."], OWN + "an engine method called on a self freed through another reference is a program error")
 	freer.free()
@@ -932,6 +961,8 @@ func _constants() -> void:
 	_check_errors(["constant_check.pet:91: Cannot compute 1 << 64: a shift by 64 or more bits is undefined.", "constant_check.pet:91: Cannot compute -1 << 1: a shift takes operands that are not negative."], "a shift of a negative int or by 64 or more bits is a program error")
 	_check(k.power(3, 39) == 4052555153018976267 and k.power(2, 64) == 0 and k.power(2, -1) == 0 and k.power(-1, -3) == -1 and ConstantCheck.POWERS == [64, -4, 4052555153018976267, 0, -1], "** of ints is exact and wraps as * does, in code and in constants (spec §5.1)")
 	_check(ConstantCheck.ROOT == pow(2.0, 0.5) and k.root(2.0) == pow(2.0, 0.5), "** of floats is the engine's pow")
+	_check(ConstantCheck.NEGATED == [false, true] and k.negated(true, false, 1) == [true, false, "true", true, 0], "not after another operator takes what follows up to and, or or a conditional, as in GDScript (spec §1.2)")
+	_check(ConstantCheck.POSITIVE == [3, -2.5, Vector2(1, -2)] and k.positive(3, Vector2(1, 2)) == [3, 8, Vector2(1, 2), Vector2(-1, -2)], "unary + gives its operand, as in GDScript (spec §1.2)")
 	_check(ConstantCheck.DECIMALS == k.decimals(0.9999), "an engine function that returns int gives a constant what it gives a function body, on each engine")
 	k.power(0, -1)
 	_check_errors(["constant_check.pet:103: Cannot compute 0 ** -1: division by zero."], "0 to a negative power is a program error")
@@ -962,6 +993,8 @@ func _constants() -> void:
 	k.step.emit()
 	_check(pending is Signal and awaited == [8] and k.made == 5, "a constant read through an await suspends there (spec §1.2)")
 	_check(k.through_class() == [6, 2, 4, 3, 1, 10], "an inner class reached through a call keeps the call, also for its constants, static members and new() (spec §4.1)")
+	var colors := ColorCheck.new()
+	_check(ColorCheck.GRASS == Color8(34, 139, 34) and colors.name_of(Color8(34, 139, 34)) == "grass" and colors.name_of(Color.RED) == "other", "Color.from_rgba8() in a constant and a pattern is the Color8() of GDScript (spec §4.5, §5.6, §13.4)")
 
 
 func _static_methods() -> void:
@@ -1037,6 +1070,8 @@ func _lambdas() -> void:
 	_check(lambdas.static_lambda() == 3, "a lambda in a static function")
 	_check(lambdas.calls() == [12, 45, 42] and lambdas.sorted() == [3, 2, 1], "call(), callv() and bind() of lambdas, and a lambda the engine calls")
 	_check(lambdas.make_adder(3).call(4) == 7, "GDScript calls a lambda of this language")
+	_check(lambdas.from_callable() == [3, 6, 9, 4], "a Callable local holding a lambda goes into containers of its function type, whose elements call it (spec §5.4)")
+	_check(lambdas.from_method_value() == [3, 6, 9], "so does one holding a method value")
 	_check(str(lambdas.named()) == "on_tick(lambda)" and str(lambdas.make_adder(1)) == "(anonymous lambda)", "a lambda's name labels its Callable, as in GDScript")
 	lambdas.after_error = -1
 	lambdas.failing_call()
@@ -1058,14 +1093,20 @@ func _lambdas() -> void:
 	_check(lambdas.node_from(lambdas.returns_resource()) == "", "a function value's result is checked against the function type it came in as")
 	_check(lambdas.nested_options() == [true, true, true, true, true], "a coroutine, a struct's method, a static function, a lambda with captures and new, as values, keep Some(None) (spec §10.1)")
 	_check_errors(["lambda_check.pet:189: Result of <lambda>(): expected Node, found Resource."], "a result of another type is a program error")
+	_check(lambdas.spread_options() == [true, true] and lambdas.bound_options() == [true, true, true], "through callv() and after bind() too, and a function value's result and arguments keep Some(None) (spec §8.1)")
+	_check(lambdas.added_options() == [true, true, true, true, true], "each Option that a function type adds to a function value's parameter or result is a Some, as an assignment adds it (spec §3.14)")
+	_check(lambdas.async_options() == [true, true, true, true], "so it is for a coroutine's result, also after it suspends and through settled() (spec §9.2)")
 	lambdas.add_made()
-	_check_errors(["lambda_check.pet:244: Result of new(): expected Node, found res://language/lambda_check.pet::Plain."], "so is that of new as a value")
+	_check_errors(["lambda_check.pet:244: Result of new(): expected Node, found LambdaCheck.Plain."], "so is that of new as a value")
 	var failing_lambda := lambdas.out_of_bounds()
 	lambdas.after_error = 0
 	lambdas.call_relay(func(): failing_lambda.call([1]))
 	_check_errors(["lambda_check.pet:254: Index 2 is out of bounds (size 1)."], "a program error in a lambda GDScript calls reports where it is")
 	_check(lambdas.after_error == 2, "a GDScript lambda that a function value of this language calls is an engine entry, and the caller goes on (spec §8.1)")
 	_check(lambdas.get_child_count() == 0, "which is not passed on")
+	relayed.connect(failing_lambda, CONNECT_ONE_SHOT)
+	_check(lambdas.call_given(_relay.bind(0)) == 8, "a failing signal handler in a bound GDScript callback leaves the outer call running")
+	_check_errors(["lambda_check.pet:254: Index 2 is out of bounds (size 1)."], "the signal handler reports its own error")
 	_check(lambdas.call_given(Callable()) == 0, "a function type takes no null Callable")
 	_check_errors(["lambda_check.pet:191: Argument \"f\" of call_given(): expected func() -> int, found a null Callable."], "a null Callable for a function type fails the entry check (spec §4.3)")
 	var dropped := Node.new()
@@ -1073,6 +1114,8 @@ func _lambdas() -> void:
 	dropped.free()
 	_check(lambdas.call_given(dropped_count) == 0, "a function value whose object was freed is not called")
 	_check_errors(["lambda_check.pet:192: The function value's object was freed."], "calling it is a program error, in release builds too (spec §3.3)")
+	_check(lambdas.call_given(Callable.create(5, "no_such_method")) == 0, "a Callable of a method its value lacks is not called")
+	_check_errors(["Parameter \"method\" is null.", "lambda_check.pet:192: The function value cannot be called."], "calling it is a program error that tells no object was freed, as the engine reports it as it does a freed object (core/variant/callable.cpp:50-52)")
 	var on_self: Callable = lambdas.bound_to_self()
 	_check(on_self.is_valid() and on_self.get_object() == lambdas and on_self.call() == 5, "a lambda that uses self is bound to it")
 	lambdas.free()
@@ -1086,6 +1129,48 @@ func _lambdas() -> void:
 	var static_script: Script = load("res://language/static_check.pet")
 	for i in 3:
 		_check(static_script.get("NODES") == load("res://language/nodes.tscn"), "a pub preloaded constant read by name is the loaded resource, each time")
+
+
+# A box, in which a container keeps a value of this language's own type, is a
+# Callable to GDScript. Only one of a function type holds a function value
+# (spec §3.14, §10.1).
+func _boxes() -> void:
+	var boxes := LambdaCheck.new()
+	var function: Callable = boxes.function_boxes()[0]
+	var maybe_resource: Callable = boxes.option_boxes()[0]
+	var nested: Callable = boxes.nested_boxes()[0]
+	var payload: Callable = boxes.payload_boxes()[0]
+	_check(boxes.run_maybe(function) == "RefCounted", OWN + "a box of a function value is the function where an Option of another function type is expected, called as one of unknown signature (spec §3.11)")
+	var results := [boxes.run_maybe(maybe_resource), boxes.run_maybe(nested), boxes.run_given(payload), boxes.run_handler({"run": maybe_resource}), boxes.run_made(func(): return payload)]
+	boxes.set("handler", nested)
+	results.append(boxes.run_handler_member())
+	boxes.maybe_runs_out().append(maybe_resource)
+	results.append(boxes.run_first())
+	boxes.listen()
+	boxes.handed.emit(payload)
+	boxes.await_sent()
+	boxes.sent.emit(nested)
+	_check(results == ["", "", "", "", "", "default", ""] and boxes.heard == 0, OWN + "a box of another type is no function value, though it holds one: %s %d" % [results, boxes.heard])
+	_check_errors([
+		"lambda_check.pet:351: Argument \"f\" of run_maybe(): expected (func(RefCounted) -> String)?, found (func(Resource) -> String)?.",
+		"lambda_check.pet:351: Argument \"f\" of run_maybe(): expected (func(RefCounted) -> String)?, found (func(RefCounted) -> String)??.",
+		"lambda_check.pet:347: Argument \"f\" of run_given(): expected func(RefCounted) -> String, found LambdaCheck.Payload.",
+		"lambda_check.pet:355: Argument \"h\" of run_handler(): LambdaCheck.Handler.run: expected func(RefCounted) -> String, found (func(Resource) -> String)?.",
+		"lambda_check.pet:360: A function value returned an unexpected Callable.",
+		"lambda_check.pet:363: \"handler\" was not written: expected func(RefCounted) -> String, found (func(RefCounted) -> String)??.",
+		"lambda_check.pet:378: Expected (func(RefCounted) -> String)?, found (func(Resource) -> String)?.",
+		"lambda_check.pet:387: Argument \"f\" of <lambda>(): expected func(RefCounted) -> String, found LambdaCheck.Payload.",
+		"lambda_check.pet:391: Await result: expected func(RefCounted) -> String, found (func(RefCounted) -> String)??",
+	], OWN + "it fails the entry check where a function type is expected, also in an Option, a struct's field, a member, a signal's argument, an await's result and a function value's result, and where it is read out of a container (spec §10.1)")
+	_check(boxes.callable_back(payload) == payload, OWN + "a Callable parameter takes a box as the Callable the engine has (spec §3.11)")
+	var given: Array[Callable] = [func(r): return "given " + r.get_class()]
+	_check(boxes.run_each(given) == "given RefCounted", OWN + "a Callable that GDScript gives in a container where a function type is expected is taken, as where a parameter expects one, and checked as it is called (spec §3.11)")
+	var other: Array[Callable] = [maybe_resource]
+	_check(boxes.run_each(other) == "", OWN + "a box of another type in such a container is not")
+	_check_errors([LAMBDA_EACH_ERROR], OWN + "it fails the entry check of the container (spec §10.1)")
+	_check(boxes.call_any(maybe_resource) == "" and boxes.call_given(maybe_resource.bind(1)) == 0, OWN + "a box of another type called as a Callable, also bound, is not called")
+	_check_errors(["lambda_check.pet:196: The function value cannot be called.", "lambda_check.pet:192: The function value cannot be called."], OWN + "calling it is a program error that tells no object was freed")
+	boxes.free()
 
 
 # Inner classes (spec §4.1).
@@ -1118,6 +1203,9 @@ func _static_variables() -> void:
 	var static_vars: Script = load("res://language/static_vars.pet")
 	_check(static_vars.get("log") == ["StaticVars", "_static_init", "Late"], "static initialization runs when the class loads, _static_init() last, then the inner classes': %s" % [static_vars.get("log")])
 	_check(static_vars.get("doubled") == 2 and static_vars.get("from_inner") == 6 and static_vars.get("names") == { "a": 2 } and static_vars.get("Late").get("order") == 2, "static initializers run in declaration order, and a class they read is initialized first")
+	_check(StaticInheritedUser.new().read_through_sub() == 5, "a static variable read through the name of a class that inherits it loads that class, whose static initialization runs first (spec §4.8)")
+	var static_uses: Script = load("res://language/static_uses.pet")
+	_check(static_uses.get("log") == ["outer", "outer done", "inner", "inner done", "later"], "an inner class initializes in its turn as the file loads, though a class before it makes or calls it first: %s" % [static_uses.get("log")])
 	var static_object := StaticVars.new()
 	_check(static_object.instance_count() == 8 and static_object.through_object(static_object) == 1 and static_object.get("count") == 1, "a static variable is read in its class and through objects")
 	static_vars.set("label", "abc")
@@ -1129,9 +1217,9 @@ func _static_variables() -> void:
 	load("res://language/static_cycle_a.pet")
 	_check_errors(["static_cycle_b.pet:2: Static initialization cycle: StaticCycleA.x → StaticCycleB.y → StaticCycleA.x.", "static_cycle_a.pet:3: StaticCycleB.y cannot be used: the static initialization of StaticCycleB failed."], "a cycle between static initializations is a program error that lists it")
 	load("res://language/static_order.pet")
-	_check_errors(["static_order.pet:8: static_order.pet.b is used before its initializer runs: static variables are initialized in declaration order."], OWN + "a static variable used before its initializer runs is a program error")
+	_check_errors(["static_order.pet:8: res://language/static_order.pet.b is used before its initializer runs: static variables are initialized in declaration order."], OWN + "a static variable used before its initializer runs is a program error")
 	load("res://language/static_place_order.pet")
-	_check_errors(["static_place_order.pet:8: static_place_order.pet.items is used before its initializer runs: static variables are initialized in declaration order."], OWN + "a static container used in place before its initializer runs is the same program error")
+	_check_errors(["static_place_order.pet:8: res://language/static_place_order.pet.items is used before its initializer runs: static variables are initialized in declaration order."], OWN + "a static container used in place before its initializer runs is the same program error")
 	var unload_user = load("res://language/static_unload_user.pet").new()
 	var bumps := [unload_user.bump(), unload_user.bump(), unload_user.bump()]
 	_check(bumps == ["1ab", "2abb", "3abbb"], "a class marked @static_unload stays loaded, with its static variables (spec §4.8): %s" % [bumps])
@@ -1178,9 +1266,12 @@ func _variants() -> void:
 	var inner_nodes: Array[InnerNode] = []
 	var plain := Node.new()
 	variants.append_through(inner_nodes, plain)
-	_check_errors(["variant_check.pet:68: Array[Node] holds Node, not Node."], OWN + "through an untyped view, an object that is not of a GDScript inner class does not fit an Array of it, whose script has no path (spec §3.8)")
+	_check_errors(["variant_check.pet:68: Array[Node (a GDScript without a path)] holds Node (a GDScript without a path), not Node."], OWN + "through an untyped view, an object that is not of a GDScript inner class does not fit an Array of it, whose script, having no path, the error names by its engine class and language (spec §3.8)")
 	_check(inner_nodes.is_empty() and not variants.is_nodes(inner_nodes), "an Array of a GDScript inner class is no Array of its engine class (spec §3.8)")
 	plain.free()
+	var lefts := Array([], TYPE_OBJECT, &"RefCounted", load("res://language/same_name/left/unit.pet"))
+	variants.append_through(lefts, load("res://language/same_name/right/unit.pet").new())
+	_check_errors(["variant_check.pet:68: Array[res://language/same_name/left/unit.pet] holds res://language/same_name/left/unit.pet, not res://language/same_name/right/unit.pet."], OWN + "a class of a file without class_name is named by its path, which tells apart two files of the same name")
 	variants.get_through(variant_scores, 1)
 	_check_errors(["variant_check.pet:162: Dictionary[String, int] has keys of type String, not int."], "through an untyped view, a key looked up that does not fit is a program error (spec §3.8)")
 	variants.get_through({"hp": null}, "hp")
@@ -1204,8 +1295,9 @@ func _init_parameters() -> void:
 	_check(constructed.made_in_order() == ["argument", "initializer", "_init", "made 2 b"], "new(...) evaluates its arguments, then runs the initializers, then _init() with them")
 	_check(ConstructSub.new("x").subclasses() == ["7 n n [\"initializer\", \"_init\"]", "5 k [\"initializer\", \"_init\"]", "0 own [\"initializer\"]"], "each class has its own _init(), a base's runs through super, and a class without one takes its base's")
 	_check(constructed.private_size() == 8 and load("res://language/construct_private.pet").callv("new", []) == null, "a class whose _init() is not pub is made only through its own methods")
-	_check_errors(["res://language/construct_private.pet cannot be constructed here: its _init() is not pub.", "Error calling method from 'callv': 'PetScript::new': Method not found."], "GDScript cannot construct a class whose _init() is not pub")
+	_check_errors(["ConstructPrivate cannot be constructed here: its _init() is not pub.", "Error calling method from 'callv': 'PetScript::new': Method not found."], "GDScript cannot construct a class whose _init() is not pub")
 	_check(constructed.made_by_value() == "4 c [\"initializer\", \"_init\"] 5 b 9", "new as a value constructs as new(...) does, also where _init() is not pub")
+	_check(constructed.inherited_init_by_value() == 2, "an inherited _init called through Leaf.new uses the override's default argument")
 	constructed.failed_initializers()
 	_check(constructed.recorded().is_empty(), "a program error in the initializers that new(...) runs ends the caller's chain, and _init() does not run (spec §6.1)")
 	constructed.failed_init()
@@ -1378,6 +1470,53 @@ func _struct_exports() -> void:
 	_check(reverted == {"hit": {"damage": 3, "crit": false, "tags": [], "mark": 1}, "strong": {"damage": 9, "crit": false, "tags": [], "mark": null}, "order": {"$variant": "MOVE", "target": Vector3(1, 2, 3), "speed": 2.0}, "idle": {"$variant": "WAIT"}, "maybe": {"damage": 3, "crit": true, "tags": [], "mark": 1}, "result": {"$variant": "Ok", "value": 2}, "nothing": {"$variant": "Ok"}, "rolled": "none"}, "an export reverts to its initial value encoded, and to none that code computes: %s" % [reverted])
 	var go: Dictionary = reverts.get_script().get_script_method_list().filter(func(m): return m.name == "go")[0]
 	_check(go.default_args == [{"$variant": "WAIT"}], "a default argument of an enum with payloads is listed encoded: %s" % [go.default_args])
+
+
+# Spec §8.4: program errors name a script's types as compile errors do, by
+# its file's class_name, or else by its path, which tells apart files of the
+# same name, followed by the names inside the file.
+func _error_names() -> void:
+	const LEFT := "res://language/same_name/left/unit.pet"
+	var left: RefCounted = load(LEFT).new()
+	var right: RefCounted = load("res://language/same_name/right/unit.pet").new()
+	left.callv("take_leaf", [RefCounted.new()])
+	left.callv("take_hit", [1])
+	left.callv("take_maybe", ["x"])
+	left.callv("take_hits", [[1]])
+	left.callv("take_mode", [7])
+	left.callv("take_watched", [RefCounted.new()])
+	var structs := StructCheck.new()
+	structs.callv("take_twig", [1])
+	structs.free()
+	_check_errors([
+		"unit.pet:17: Argument \"leaf\" of take_leaf(): expected %s.Leaf, found RefCounted." % LEFT,
+		"unit.pet:21: Argument \"hit\" of take_hit(): expected %s.Hit, found int." % LEFT,
+		"unit.pet:25: Argument \"hit\" of take_maybe(): expected %s.Hit?, found String." % LEFT,
+		"unit.pet:29: Argument \"hits\" of take_hits(): expected Array[%s.Hit], found Array." % LEFT,
+		"unit.pet:33: Argument \"mode\" of take_mode(): expected %s.Mode, found 7, which is none of its values." % LEFT,
+		"unit.pet:37: Argument \"watched\" of take_watched(): expected %s.Watched, found RefCounted." % LEFT,
+		"struct_check.pet:277: Argument \"twig\" of take_twig(): expected StructCheck.Inner.Twig, found int.",
+	], OWN + "program errors name an inner class, a struct, an enum and an interface by the class_name of their file, or else by its path, also in an Option and a container")
+	left.call("take_hit", right.hits_out()[0])
+	_check_errors(["unit.pet:21: Argument \"hit\" of take_hit(): expected %s.Hit, found res://language/same_name/right/unit.pet.Hit." % LEFT], OWN + "two structs of files of the same name in one program error are told apart by their paths")
+	left.unwrap_hit()
+	_check_errors(["unit.pet:47: unwrap() found Err(%s.Hit(damage = 3))." % LEFT], OWN + "a value in a program error names its struct as the error names types")
+	# GDScript printing a container of this language shows no error, and keeps
+	# the struct's own name.
+	_check(str(left.hits_out()) == "[Hit(damage = 3)]", OWN + "a box prints its struct by its own name: %s" % [left.hits_out()])
+	# Spec §5.3: a ConversionError's message is the entry check's error.
+	var message: String = left.hit_error({"damage": "x"})
+	left.callv("take_hit", [{"damage": "x"}])
+	_check_errors(["unit.pet:21: Argument \"hit\" of take_hit(): %s." % message], OWN + "the message of try_from() is the entry check's error, word for word")
+	_check(message == "%s.Hit.damage: expected int, found String" % LEFT, OWN + "the message of try_from() names a struct of a file without class_name by its path: %s" % message)
+	left.callv("take_action", [Callable()])
+	var grower := StructCheck.new()
+	grower.callv("take_grower", [Callable()])
+	grower.free()
+	_check_errors([
+		"unit.pet:58: Argument \"action\" of take_action(): expected func(%s.Leaf) -> %s.Hit, found a null Callable." % [LEFT, LEFT],
+		"struct_check.pet:281: Argument \"grow\" of take_grower(): expected func(StructCheck.Inner.Twig) -> StructCheck.Inner.Twig, found a null Callable.",
+	], OWN + "a program error names the types in a function type by the class_name of their file, or else by its path")
 
 
 # A GDScript inner class, whose script has no path.

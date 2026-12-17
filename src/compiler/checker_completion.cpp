@@ -290,10 +290,12 @@ std::optional<CompletionItem> Checker::probe(Expr &r_site, const std::string &p_
 			probe.base = std::move(r_site.base);
 		}
 		const Tentative tried(*this);
-		probing = true;
-		probed_params = -1;
-		const Type type = type_expr(probe, Type::of(TypeKind::Error));
-		probing = false;
+		int params = -1;
+		Type type;
+		{
+			const ScopedValue scope(probe_params, &params);
+			type = type_expr(probe, Type::of(TypeKind::Error));
+		}
 		const bool accepted = tried.clean() && !type.is_error();
 		const std::optional<DeclId> target = tried.referred_at(at);
 		if (moves_base) {
@@ -307,8 +309,8 @@ std::optional<CompletionItem> Checker::probe(Expr &r_site, const std::string &p_
 		item.insert = p_name;
 		item.kind = call ? CompletionKind::Function : value_kind(probe);
 		if (item.kind == CompletionKind::Function) {
-			const int params = call ? probed_params : int(type.args.size()) - 1;
-			item.insert += params == 0 ? "()" : "(";
+			const int count = call ? params : int(type.args.size()) - 1;
+			item.insert += count == 0 ? "()" : "(";
 		}
 		// A method whose direct call calls the utility function of its name
 		// goes in with a receiver (spec §2.6).
@@ -320,10 +322,8 @@ std::optional<CompletionItem> Checker::probe(Expr &r_site, const std::string &p_
 					const std::unique_ptr<Expr> method = synthetic(ExprKind::Call, p_name, r_site.range);
 					method->base = std::move(p_base);
 					const Tentative reached(*this);
-					probing = true;
-					const bool checks = !type_call(*method, Type::of(TypeKind::Error)).is_error() && reached.clean();
-					probing = false;
-					return checks;
+					const ScopedValue scope(probe_params, &params);
+					return !type_call(*method, Type::of(TypeKind::Error)).is_error() && reached.clean();
 				});
 				item.insert = receiver.empty() ? item.insert : receiver + "." + item.insert;
 			}

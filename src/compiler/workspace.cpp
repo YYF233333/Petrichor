@@ -5,7 +5,7 @@
 
 namespace petrichor::compiler {
 
-// A pass of Analysis reads it as one state (architecture §2.1): a write
+// A pass of Analysis reads it as one state: a write
 // meanwhile is a defect, reported and dropped rather than ending the editor.
 bool Workspace::writable() const {
 	if (passes > 0) {

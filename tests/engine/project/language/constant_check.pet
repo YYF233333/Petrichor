@@ -197,3 +197,18 @@ pub const DECIMALS = step_decimals(0.9999)
 
 pub func decimals(x: float) -> int:
 	return step_decimals(x)
+
+# Spec §1.2: a prefix operator starts any operand, as in GDScript, and `not`
+# takes what follows up to an `and`, an `or` or a conditional.
+pub const NEGATED = [true == not false == false, true == not 1 == 0]
+
+
+pub func negated(on: bool, wide: bool, count: int) -> Array:
+	return [on == not wide, on != !wide, "%s" % not count == 0, on == not wide == on, 2 ** -count]
+
+# Unary + gives its operand, as in GDScript.
+pub const POSITIVE: Array = [+3, -+2.5, +Vector2(1, -2)]
+
+
+pub func positive(n: int, v: Vector2) -> Array:
+	return [+n, 2 ** +n, +v, -+v]

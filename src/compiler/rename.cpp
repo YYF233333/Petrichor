@@ -61,7 +61,7 @@ public:
 		const auto found = scenes.find(p_path);
 		return found == scenes.end() ? Overlay::scene(p_path) : std::optional<Scene>(found->second);
 	}
-	// The edits rewrite the headers that name the class (architecture §6.4).
+	// The edits rewrite the headers that name the class.
 	std::optional<ResourceInfo> resource(const std::string &p_path) const override {
 		std::optional<ResourceInfo> found = Overlay::resource(p_path);
 		if (found && !global_path.empty() && found->script_class == old_global) {
@@ -479,7 +479,10 @@ Rename rename(Analysis &r_analysis, const std::string &p_path, uint32_t p_offset
 				}
 			}
 			// The header of a resource file names its script's class, by which
-			// preload() types it (scene/resources/resource_format_text.cpp:1806; ed1daf0).
+			// preload() types it (scene/resources/resource_format_text.cpp:1750; 6b1d992).
+			// A binary file's is neither rewritten nor refused: only the editor
+			// reads it, to show and filter files, and saving writes it anew
+			// (core/io/resource_format_binary.cpp:2154-2166; 6b1d992).
 			const std::optional<ResourceInfo> info = !global.empty() && type == "tres" && path.find("::") == std::string::npos ? project.resource(path) : std::nullopt;
 			if (info && info->script_class == old_name && std::any_of(scene->resources.begin(), scene->resources.end(), [&](const SceneResource &p_resource) { return p_resource.path == path && p_resource.script == global; })) {
 				StoredName header;
@@ -669,8 +672,10 @@ MovedNodes move_nodes(Analysis &r_analysis, const std::string &p_scene, const st
 		}
 	}
 	const auto after_move = [&](const NodePathWalk::Node &p_node) { return moved_node(p_node, moving, p_moved); };
-	// A path keeps what it has up to its last `%Name`, which takes the node's
-	// new name, and goes on from that node.
+	// A path goes from its start's new place to its target's, as the editor
+	// rewrites a NodePath property (editor/docks/scene_tree_dock.cpp:2104-2147;
+	// 6b1d992). One with a `%Name` keeps what it has up to the last, which takes
+	// the node's new name, and goes on from that node.
 	const auto anew = [&](const NodePathWalk &p_walk) {
 		const std::string from = after_move(p_walk.from);
 		const std::string to = after_move(p_walk.to);
@@ -803,9 +808,10 @@ MovedNodes move_nodes(Analysis &r_analysis, const std::string &p_scene, const st
 					strings.push_back(&tokens[close]);
 				}
 			}
-			// One String on self is a literal path, written anew above.
+			// One String on self is a literal path, written anew above, as is
+			// one on another node that the scenes give (spec §7.1).
 			const bool on_self = i == 0 || tokens[i - 1].kind != TokenKind::Period || (i >= 2 && tokens[i - 2].kind == TokenKind::Self);
-			if (on_self && close == i + 3 && strings.size() == 1) {
+			if (close == i + 3 && strings.size() == 1 && (on_self || walks[file].count(strings[0]->offset))) {
 				continue;
 			}
 			for (const Token *string : strings) {

@@ -302,3 +302,7 @@ pub func snapped_to(x: float, step: int) -> int:
 
 pub func registered() -> Node:
 	return Registered
+
+pub func registered_by_path() -> Node:
+	@warning_ignore("autoload_by_path")
+	return $"/root/Registered"

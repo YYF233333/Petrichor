@@ -1,14 +1,12 @@
-# Translating the specification
+# Generating the English release documentation
 
-`docs/language-spec.md` is the English edition of `docs/language-spec.zh.md`. It is generated, never edited by hand. The Chinese edition is the only source of rules, and this procedure never changes it.
+Freeze the Chinese source commit as `<source-ref>`. In an isolated release checkout, rename its Chinese `README.md` to `README.zh.md` before writing the English `README.md`. Generate all seven English editions in `PAIRS` in `tools/check_spec_translation.py` from the complete Chinese texts. The glossary below and compiler diagnostics supply the terminology.
 
-## Inputs
+Write this exact first line in each English file. Use the Chinese path in the release checkout for `<source>`. Get the blob with `git rev-parse <source-ref>:<source>`. For the README, the marker names `README.zh.md` and the command is `git rev-parse <source-ref>:README.md`.
 
-- `docs/language-spec.zh.md`: the source.
-- `docs/language-spec.md`: the previous output, with the blob id of the source it was made from.
-- The glossary below: the fixed English term for each recurring Chinese term.
-- `README.md`: its English terms are authoritative for the terms it uses.
-- The diagnostics in `src/compiler/*.cpp`: where they use a term, the specification uses the same term.
+    <!-- Generated from <source>, git blob <40-hex> -->
+
+Keep the meaning, examples and commitments of each user guide in idiomatic English. Link to the matching edition in the snapshot and check the translated heading anchors. Preserve the tour fences, diagnostics, coordinates and scene marker. For the specification apply the following additional rules.
 
 ## Rules
 
@@ -29,7 +27,7 @@
   - Translate Chinese comments, and keep the column where each comment starts.
   - Leave identifiers and string literals as they are, Chinese string literals included.
 - Translate Chinese placeholders in inline code, such as `expect(消息)` to `expect(message)`.
-- Follow the house style in `tools/doc_style.md`.
+- Follow the house style in `skills/doc-style.md`.
   - Write clear, idiomatic specification English. The style check flags sentences over 40 words, excluding status markers (`**[Open]**` and `**[Known limitation]**`).
   - Where one sentence would still pile up ideas, split it cleanly without changing the meaning.
   - Integrate short parenthetical examples naturally into their sentence rather than breaking them out into mechanical "Examples are ..." sentences.
@@ -41,41 +39,14 @@
   - This edition is generated from the Chinese one.
   - The Chinese edition prevails where the two differ.
   - The linked documents are in Chinese only.
-- The line after the title block records the source, in exactly this form:
 
-  ```
-  <!-- Generated from language-spec.zh.md, git blob <40-hex blob id>. Do not edit by hand; see tools/spec_translation.md. -->
-  ```
+## Release checks
 
-- Where the Chinese has two readings that behave differently, translate literally and report the place. Do not fix the specification.
-
-## Procedure
-
-1. Read `AGENTS.md`, `README.md` and this file.
-2. Read the recorded blob id from the comment in `docs/language-spec.md`.
-3. Run `git diff <recorded blob id> docs/language-spec.zh.md` to see what changed in the Chinese edition.
-4. For each changed hunk, find the corresponding item in the English edition under the same heading and matching paragraph or rule item.
-5. When a hunk brings a new recurring term, add it to the glossary first.
-   - Look for the term in `README.md` and in the compiler diagnostics before choosing one.
-6. Translate only the changed items again, with the glossary. Leave the other items untouched.
-7. Run `git hash-object docs/language-spec.zh.md` and write the result into the comment.
-8. Run the checks below until they report nothing.
-
-With no previous output, translate every section in order, in one session, and build the glossary first.
-
-## Checks
-
-- `python tools/check_doc_style.py --all docs/language-spec.md tools/spec_translation.md` reports nothing.
-- Once both editions are staged, `python tools/check_spec_translation.py` exits with zero.
-- These counts are equal in the two editions:
-  - headings, per level;
-  - fenced code blocks;
-  - table rows, per table;
-  - 【待定】 against `**[Open]**`, and 【已知限制】 against `**[Known limitation]**`.
-- Each section preserves the same inline code (apart from translated placeholders), numbers and link targets as the Chinese.
-- Outside code blocks, the English edition has no Chinese character.
-- Inside code blocks, only comments differ between the two editions.
-- Reread the changed sections against the Chinese to verify every rule and edge case.
+1. Run `python tools/check_doc_pairs.py --source-ref <source-ref> --directory <release-root>`. This verifies all seven markers and the Chinese files that will ship.
+2. From the release root run `python tools/check_doc_style.py --all README.md docs/getting-started.md docs/tour.md docs/for-gdscript-users.md docs/status.md docs/how-it-is-built.md docs/language-spec.md`.
+3. Check the spec section numbers, table rows, code blocks, status markers and link targets against the Chinese. Read each rule, including its conditions and exceptions.
+4. Commit the release snapshot and build its binaries. Package them with `python tools/package.py <libraries> <version> <output> --release --godot <editor>`, using the version in `VERSION` and the default build's editor. Run `python tests/acceptance/run.py <editor> <addon> --tour --release` on the resulting addon.
+5. Build the site from the same release commit in a clean site checkout. Verify HTML, raw Markdown, anchors and llms.txt before publishing the tag and packages. Development resumes on the Chinese tree.
 
 ## Glossary
 

@@ -1,0 +1,7 @@
+class_name StaticInheritedBase
+extends RefCounted
+
+# Its static variable, read and written through a subclass's name
+# (static_inherited_user.pet, spec §4.8).
+
+pub static var shared := 1

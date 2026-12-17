@@ -8,6 +8,7 @@
 #include "runtime/vm.h"
 
 #ifdef TOOLS_ENABLED
+#include "adapter/editor/editor_compat.h"
 #include "adapter/editor/script_compiler.h"
 
 #include <godot_cpp/classes/engine.hpp>
@@ -55,19 +56,17 @@ String PetLanguage::_get_extension() const {
 
 void PetLanguage::_finish() {
 	debugger::set_language(nullptr);
-	// Links look their classes up again, as the scripts let go of the old
-	// images they kept for them.
+	tasks::clear();
 	next_link_generation();
-	// A static variable or a constant may hold the script again, through an
-	// object or a container of its class, and keeps what it preloads. GDScript
-	// clears every script still loaded at exit, its constants and static
-	// variables with it (modules/gdscript/gdscript.cpp:1343, 1453, 1471,
-	// 2239-2265; ed1daf0).
-	for (const Ref<PetScript> &script : PetScript::loaded()) {
-		script->clear_values();
+	// Static variables and constants back to their defaults break the cycles
+	// back to a script through objects or containers of its classes, and let go
+	// of what the scripts of leaked objects preload.
+	FileImage::clear_live_values();
+	decltype(kept_scripts) released;
+	{
+		std::lock_guard<std::mutex> lock(kept_mutex);
+		released.swap(kept_scripts);
 	}
-	std::lock_guard<std::mutex> lock(kept_mutex);
-	kept_scripts.clear();
 }
 
 void PetLanguage::keep_loaded(const Ref<Script> &p_script) {
@@ -212,7 +211,7 @@ Dictionary PetLanguage::_validate(const String &p_script, const String &p_path, 
 #ifdef TOOLS_ENABLED
 	std::vector<compiler::Diagnostic> diagnostics;
 	std::vector<compiler::Diagnostic> warning_diagnostics;
-	const std::shared_ptr<const ClassImage> image = compile_script(p_path, p_script, &diagnostics, false, compiler::CheckMode::Program, &warning_diagnostics);
+	const ClassHandle image = compile_script(p_path, p_script, &diagnostics, false, compiler::CheckMode::Program, &warning_diagnostics);
 	// Only for a valid script, as GDScript (modules/gdscript/gdscript_editor.cpp:168-201; ed1daf0).
 	if (image) {
 		std::map<uint32_t, std::string> lines;
@@ -221,7 +220,7 @@ Dictionary PetLanguage::_validate(const String &p_script, const String &p_path, 
 			functions.push_back(to_godot(name + ":" + std::to_string(line)));
 		}
 	}
-	// Those of the scenes are listed, but the script stays valid (architecture §6.4).
+	// Those of the scenes are listed, but the script stays valid (spec §7.5).
 	result["valid"] = diagnostics.empty();
 	const std::vector<compiler::Diagnostic> placed = analysis().placed_errors(to_utf8(p_path));
 	diagnostics.insert(diagnostics.end(), placed.begin(), placed.end());
@@ -328,7 +327,6 @@ Dictionary PetLanguage::_complete_code(const String &p_code, const String &p_pat
 	String call_hint;
 	bool force = false;
 #ifdef TOOLS_ENABLED
-	// By compiler::CompletionKind.
 	static const CodeCompletionKind KINDS[] = {
 		CODE_COMPLETION_KIND_CLASS,
 		CODE_COMPLETION_KIND_FUNCTION,
@@ -340,12 +338,7 @@ Dictionary PetLanguage::_complete_code(const String &p_code, const String &p_pat
 		CODE_COMPLETION_KIND_NODE_PATH,
 		CODE_COMPLETION_KIND_FILE_PATH,
 		CODE_COMPLETION_KIND_PLAIN_TEXT,
-#if GODOT_VERSION_MINOR >= 7
-		CODE_COMPLETION_KIND_KEYWORD,
-#else
-		// GDScript's keywords before Godot 4.7.
-		CODE_COMPLETION_KIND_PLAIN_TEXT,
-#endif
+		editor_compat::keyword_kind(),
 	};
 	const compiler::Completion found = completion(p_path, to_utf8(p_code));
 	call_hint = to_godot(found.call_hint);
@@ -507,6 +500,10 @@ Dictionary PetLanguage::_debug_get_stack_level_locals(int32_t p_level, int32_t p
 	PackedStringArray names;
 	Array values;
 	const uint32_t line = uint32_t(frame->line);
+	// Not a dead slot: copying one, the engine reports an error for an Array
+	// and reads through a null pointer for a Dictionary
+	// (core/variant/array.cpp:56-59, core/variant/dictionary.cpp:302-304;
+	// 6b1d992), and calling its methods crashes.
 	for (const bytecode::Slot &slot : frame->function->slots) {
 		const TypeImage &type = frame->image->types[slot.type];
 		const bool in_scope = slot.last_line == 0 || (slot.first_line <= line && line <= slot.last_line);
@@ -577,7 +574,8 @@ void PetLanguage::_reload_all_scripts() {
 // (editor/editor_node.cpp:1291-1323, core/object/script_language.cpp:200-207;
 // ed1daf0). It first takes the workspace's text: the file's, unless a tab or
 // the LSP client holds unsaved text. GDScript reads its file
-// (modules/gdscript/gdscript.cpp:2556-2559).
+// (modules/gdscript/gdscript.cpp:2556-2559). Else a script without a tab keeps
+// its old declarations, and the scenes read again lose the exports it adds.
 static void reload_script(const Ref<PetScript> &p_script) {
 #ifdef TOOLS_ENABLED
 	if (Engine::get_singleton()->is_editor_hint() && p_script->get_path().begins_with("res://")) {

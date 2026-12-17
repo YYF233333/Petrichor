@@ -55,7 +55,7 @@ ConstPtr Checker::constant_value(Expr &r_initializer, const std::optional<TypeRe
 	if (p_declared) {
 		r_type = resolve(*p_declared, false);
 	}
-	const Type value = p_declared ? check_value(r_initializer, r_type) : check_untyped_whole(r_initializer, p_name_token, r_type);
+	const Type value = p_declared ? check_value(r_initializer, r_type) : check_initializer(r_initializer, r_type, { &r_initializer, p_name_token, false });
 	if (value.is_error()) {
 		// While loading, a preload's type is unknown, and so is that of a
 		// container of them; the constant still holds its value, for
@@ -94,7 +94,7 @@ void Checker::check_constant(ConstDecl &r_decl) {
 	}
 	r_decl.state = ConstDecl::State::Checking;
 	{
-		const ClassScope scope(*this);
+		const ScopedValue scope(context(), CheckContext());
 		in_constant = true;
 		// One initialized with the name of an enum with payloads names the
 		// enum, but has no value, as the name has none (spec §3.7).
@@ -108,7 +108,7 @@ void Checker::check_constant(ConstDecl &r_decl) {
 			r_decl.value = constant_value(*r_decl.initializer, r_decl.declared_type, r_decl.name_token, r_decl.name, r_decl.type);
 		}
 		// Another file read it without its type, so a migration took it as a
-		// slot (architecture §6.6), which takes the type it has here.
+		// slot, which takes the type it has here.
 		if (const int slot = r_decl.declared_type ? -1 : found_slot(r_decl.name_token); slot >= 0) {
 			flow(slot, r_decl.initializer->type, *r_decl.initializer);
 			r_decl.type = r_decl.type.is_error() ? tried(slot) : r_decl.type;
@@ -129,9 +129,9 @@ Type Checker::use_constant(Expr &r_expr, const ConstDecl &p_decl, const ClassDec
 	}
 	if (p_decl.type.is_error() && script_file(p_owner.path) != script_file(options.path)) {
 		// Typed by a resource, which the check of another script does not
-		// read. A migration writes its type (architecture §6.6).
+		// read. A migration writes its type.
 		read_untyped(p_owner, p_decl.name, p_decl.name_token);
-		return fail(r_expr, "The type of " + display_name(p_owner, p_owner.path) + "." + p_decl.name + " is not known here; declare it, as in `pub const " + p_decl.name + ": T = ...`.");
+		return fail(r_expr, "The type of " + error_name(p_owner, p_owner.path) + "." + p_decl.name + " is not known here; declare it, as in `pub const " + p_decl.name + ": T = ...`.");
 	}
 	if (p_decl.type.is_error()) {
 		return set(r_expr, p_decl.type);
@@ -223,7 +223,7 @@ std::string Checker::taken_type_name(const std::string &p_name, bool p_class_nam
 		return taken;
 	}
 	if (p_class_name && (p_name == "Result" || p_name == "Task" || p_name == "Settled" || p_name == "CancelReason" || p_name == "ConversionError")) {
-		return "is the name of a standard type.";
+		return "is the name of a standard type of this language; rename the class.";
 	}
 	const std::string path = p_class && options.project ? options.project->global_class_path(p_name) : std::string();
 	if (!path.empty() && path != script_file(options.path)) {
@@ -238,9 +238,9 @@ std::string Checker::taken_type_name(const std::string &p_name, bool p_class_nam
 // The names of the types the class declares and of its unnamed enums'
 // values (spec §4.1), after everything else is declared: each once among
 // the class's declarations and those it inherits. A type may not take the
-// file's class_name, which GDScript takes before it in a type but after it
-// in a value (modules/gdscript/gdscript_analyzer.cpp:789-791, 847,
-// 4473-4481, 4572-4575; ed1daf0), as spec §4.1 does not settle yet.
+// file's class_name (spec §4.1), which GDScript takes before it in a type but
+// after it in a value (modules/gdscript/gdscript_analyzer.cpp:789-791, 847,
+// 4473-4481, 4572-4575; ed1daf0).
 void Checker::check_type_names() {
 	if (!cls.class_name.empty()) {
 		const std::string taken = taken_type_name(cls.class_name, true, true);
@@ -286,11 +286,9 @@ void Checker::check_enum(EnumDecl &r_decl) {
 	}
 	r_decl.state = EnumDecl::State::Checking;
 	{
-		const ClassScope scope(*this);
-		const EnumDecl *was_enum = current_enum;
-		const size_t was_value = current_value;
+		const ScopedValue scope(context(), CheckContext());
+		const ScopedValue<const EnumDecl *> cursor(current_enum, &r_decl);
 		in_constant = true;
-		current_enum = &r_decl;
 		std::unordered_set<std::string> names;
 		int64_t next = 0;
 		if (r_decl.has_payloads && r_decl.name.empty()) {
@@ -301,12 +299,11 @@ void Checker::check_enum(EnumDecl &r_decl) {
 			if (!r_decl.name.empty() && !names.insert(value.name).second) {
 				error(value.name_token, "\"" + value.name + "\" is already a value of " + r_decl.name + ".");
 			}
-			current_value = i;
 			if (r_decl.has_payloads) {
 				if (value.value) {
 					error(value.value->range, "The variants of an enum with payloads have no int values.");
 				}
-				check_variant_fields(r_decl, value);
+				check_variant_fields(value);
 				r_decl.numbers->list.push_back({ value.name, int64_t(i) });
 				r_decl.constants.push_back(enum_constant(int64_t(i), r_decl.type));
 				continue;
@@ -315,7 +312,7 @@ void Checker::check_enum(EnumDecl &r_decl) {
 				const Type type = check_value(*value.value, Type::of(TypeKind::Int));
 				if (type.is_error()) {
 				} else if (type.kind != TypeKind::Int && type.kind != TypeKind::Enum) {
-					error(value.value->range, "The values of an enum are ints, not " + type.to_string() + ".");
+					error(value.value->range, "The values of an enum are ints, not " + type.error_text() + ".");
 				} else if (!value.value->constant || value.value->constant->kind != ConstValue::Kind::Int) {
 					error(value.value->range, "The values of an enum must be known at compile time." + why_unknown(value.value->constant.get()));
 				} else {
@@ -329,22 +326,17 @@ void Checker::check_enum(EnumDecl &r_decl) {
 		if (!r_decl.name.empty() && !r_decl.has_payloads) {
 			r_decl.dictionary = enum_dictionary(*r_decl.numbers, r_decl.type);
 		}
-		current_enum = was_enum;
-		current_value = was_value;
 	}
 	r_decl.state = EnumDecl::State::Checked;
 }
 
-// The fields of a variant: named and typed, each once (spec §3.7).
-void Checker::check_variant_fields(EnumDecl &r_decl, EnumValueDecl &r_value) {
+void Checker::check_variant_fields(EnumValueDecl &r_value) {
 	std::unordered_set<std::string> names;
-	std::vector<std::pair<std::string, Type>> &fields = r_decl.numbers->fields.emplace_back();
 	for (VarDecl &field : r_value.fields) {
 		if (!names.insert(field.name).second) {
 			error(field.name_token, "The field \"" + field.name + "\" is already declared in " + r_value.name + ".");
 		}
 		field.type = field.declared_type ? resolve(*field.declared_type, false) : Type::of(TypeKind::Error);
-		fields.push_back({ field.name, field.type });
 	}
 }
 
@@ -352,7 +344,7 @@ void Checker::check_variant_fields(EnumDecl &r_decl, EnumValueDecl &r_value) {
 const EnumDecl *Checker::own_enum(const std::string &p_name) {
 	for (const EnumDecl *decl : cls.all_enums) {
 		if (!decl->name.empty() && decl->name == p_name) {
-			if (is_own(*decl)) {
+			if (is_own(*decl, cls.enums)) {
 				check_enum(const_cast<EnumDecl &>(*decl));
 			}
 			return decl;
@@ -366,7 +358,7 @@ const EnumDecl *Checker::own_enum(const std::string &p_name) {
 std::optional<std::pair<const EnumDecl *, int>> Checker::bare_enum_value(const std::string &p_name) {
 	if (current_enum && !current_enum->name.empty()) {
 		const int index = current_enum->find(p_name);
-		if (index >= 0 && size_t(index) < current_value) {
+		if (index >= 0 && size_t(index) < current_enum->constants.size()) {
 			return std::pair(current_enum, index);
 		}
 	}
@@ -378,9 +370,9 @@ std::optional<std::pair<const EnumDecl *, int>> Checker::bare_enum_value(const s
 		if (index < 0) {
 			continue;
 		}
-		if (is_own(*decl)) {
+		if (is_own(*decl, cls.enums)) {
 			EnumDecl &own = const_cast<EnumDecl &>(*decl);
-			if (own.state == EnumDecl::State::Checking && (decl != current_enum || size_t(index) >= current_value)) {
+			if (own.state == EnumDecl::State::Checking && (decl != current_enum || size_t(index) >= decl->constants.size())) {
 				return std::nullopt; // Not computed yet, which the caller reports.
 			}
 			check_enum(own);
@@ -449,7 +441,7 @@ const EnumDecl *Checker::named_enum(Expr &r_name, bool p_call) {
 			refer(r_name.name_token, aliased ? alias_id(name) : enum_id(*decl));
 		}
 		if (decl && !aliased && classes.errors_in(decl)) {
-			error_elsewhere(r_name.range, *broken(decl, display_name(*script_header(decl->script), decl->script) + "." + name));
+			error_elsewhere(r_name.range, *broken(decl, error_name(*script_header(decl->script), decl->script) + "." + name));
 		}
 		return decl;
 	}
@@ -474,9 +466,9 @@ const EnumDecl *Checker::named_enum(Expr &r_name, bool p_call) {
 	if (const EnumDecl *checked = local ? local->own_enum(name) : nullptr) {
 		found = checked;
 	}
-	if (const auto refusal = hidden(*found, found->script, [&] { return "The enum " + named->name + "." + found->name + " is not pub."; })) {
+	if (const auto refusal = hidden(*found, found->script, [&] { return "The enum " + named->error_name() + "." + found->name + " is not pub."; })) {
 		error(r_name.range, *refusal);
-	} else if (const auto message = local ? std::nullopt : broken(found, named->name + "." + found->name)) {
+	} else if (const auto message = local ? std::nullopt : broken(found, named->error_name() + "." + found->name)) {
 		error_elsewhere(r_name.range, *message);
 	}
 	refer(r_name.name_token, script_id(found->script, found->name));
@@ -564,7 +556,7 @@ Type Checker::check_engine_enum_value(Expr &r_expr, const Type &p_enum) {
 			return set(r_expr, p_enum);
 		}
 	}
-	return fail(r_expr, p_enum.name + " has no value \"" + r_expr.text + "\".");
+	return fail(r_expr, p_enum.error_name() + " has no value \"" + r_expr.text + "\".");
 }
 
 // The enum of a class of this language that `Class.Name` names, as its
@@ -658,7 +650,7 @@ void Checker::refer_engine_enum(const std::string &p_name, uint32_t p_first, uin
 // the engine is open, and the int is only marked as one of it.
 Type Checker::check_enum_conversion(Expr &r_expr, const Type &p_enum) {
 	if (r_expr.args.size() != 1 || !r_expr.arg_names.empty()) {
-		return fail_call(r_expr, enum_spelling(p_enum) + "() takes one int.");
+		return fail_call(r_expr, enum_quoted(p_enum) + "() takes one int.");
 	}
 	Expr &arg = *r_expr.args[0];
 	const Type value = check_value(arg, Type::of(TypeKind::Int));
@@ -666,11 +658,11 @@ Type Checker::check_enum_conversion(Expr &r_expr, const Type &p_enum) {
 		return set(r_expr, value);
 	}
 	if (value.kind != TypeKind::Int && value.kind != TypeKind::Enum) {
-		return fail(r_expr, enum_spelling(p_enum) + "() converts an int, not " + value.to_string() + "." + (value.kind == TypeKind::Float ? " Convert it with int(x) first." : ""));
+		return fail(r_expr, enum_quoted(p_enum) + "() converts an int, not " + value.error_text() + "." + (value.kind == TypeKind::Float ? " Convert it with int(x) first." : ""));
 	}
 	if (arg.constant && arg.constant->kind == ConstValue::Kind::Int) {
 		if (!p_enum.values->is_engine && !p_enum.values->has(arg.constant->i)) {
-			return fail(r_expr, std::to_string(arg.constant->i) + " is none of the values of " + enum_spelling(p_enum) + ".");
+			return fail(r_expr, std::to_string(arg.constant->i) + " is none of the values of " + p_enum.error_text() + ".");
 		}
 		r_expr.constant = enum_constant(arg.constant->i, p_enum);
 	}
@@ -699,6 +691,39 @@ ConstPtr Checker::class_alias(const std::string &p_name) {
 	}
 	const ConstDecl *decl = alias_decl(p_name).first;
 	return decl && decl->value && !decl->value->script.empty() ? decl->value : nullptr;
+}
+
+// How this file writes an enum (spec §3.7): State for its own, Player.State
+// for another class's, and one of a file without a class_name as this file
+// reaches it: through its inner class in this file, or through a constant that
+// preloads the file, as X.State. Empty where no name here reaches it: errors
+// name such a file by its path (§8.4), which is no code.
+std::string Checker::enum_spelling(const Type &p_enum) {
+	if (is_own_enum(p_enum)) {
+		return p_enum.interface_name();
+	}
+	const std::string written = p_enum.to_string();
+	if (!p_enum.values || p_enum.values->is_engine || p_enum.script.empty()) {
+		return written;
+	}
+	const std::string file = script_file(p_enum.script);
+	const std::string file_name = file.substr(file.find_last_of('/') + 1);
+	if (written.compare(0, file_name.size() + 1, file_name + ".") != 0) {
+		return written; // By the class_name of its file.
+	}
+	const std::string inside = written.substr(file_name.size() + 1);
+	if (file == script_file(options.path)) {
+		return inside;
+	}
+	for (Checker *around = this; around; around = around->outer_checker) {
+		for (const ConstDecl *constant : around->cls.all_constants) {
+			const ConstPtr alias = class_alias(constant->name);
+			if (alias && alias->script == file) {
+				return constant->name + "." + inside;
+			}
+		}
+	}
+	return std::string();
 }
 
 // A constant of this class or of one around it (spec §4.1), and the class
@@ -754,7 +779,7 @@ std::optional<Type> Checker::named_class(Expr &r_base) {
 		}
 		const ClassDecl *header = script_header(path);
 		refer(r_base.name_token, script_id(path));
-		if (refuse(r_base.range, hidden(*header, path.substr(0, path.rfind("::")), [&] { return display_name(*header, path) + " is not pub."; }))) {
+		if (refuse(r_base.range, hidden(*header, path.substr(0, path.rfind("::")), [&] { return error_name(*header, path) + " is not pub."; }))) {
 			return Type::of(TypeKind::Error);
 		}
 		return script_class_type(*header, path);
@@ -841,11 +866,11 @@ Type Checker::use_static(Expr &r_expr, const VarDecl &p_variable, const ClassDec
 		return fail(r_expr, "\"" + p_variable.name + "\" is not initialized yet: static variables are initialized in declaration order.");
 	}
 	if (inferring_params > 0 && p_variable.state == VarDecl::State::Unchecked && &p_owner == &cls) {
-		const ClassScope scope(*this);
+		const ScopedValue scope(context(), CheckContext());
 		check_static_declaration(size_t(index));
 	}
 	if (p_variable.type.is_error()) {
-		return fail(r_expr, "The type of " + display_name(p_owner, p_owner.path) + "." + p_variable.name + " is not known here" + (p_variable.declared_type ? std::string(".") : "; declare it, as in `static var " + p_variable.name + ": T`."));
+		return fail(r_expr, "The type of " + error_name(p_owner, p_owner.path) + "." + p_variable.name + " is not known here" + (p_variable.declared_type ? std::string(".") : "; declare it, as in `static var " + p_variable.name + ": T`."));
 	}
 	r_expr.target = Target::StaticVar;
 	r_expr.owner = p_owner.path;
@@ -919,7 +944,7 @@ std::optional<Type> Checker::check_self_name(Expr &r_expr) {
 			if (read.state == VarDecl::State::Checking) {
 				return fail(r_expr, "The type of \"" + r_expr.text + "\" depends on itself, through the default value of a parameter.");
 			}
-			const ClassScope scope(*this);
+			const ScopedValue scope(context(), CheckContext());
 			check_member_declaration(size_t(&read - cls.members.data()));
 		}
 		r_expr.target = Target::Member;
@@ -1071,7 +1096,7 @@ Type Checker::struct_method_value(Expr &r_expr, const Type &p_struct, bool p_on_
 	}
 	const FuncDecl *method = decl->find_method(r_expr.text);
 	if (!method) {
-		return fail(r_expr, missing(p_struct.name + " has no method \"" + r_expr.text + "()\".", p_struct.script));
+		return fail(r_expr, missing(p_struct.error_name() + " has no method \"" + r_expr.text + "()\".", p_struct.script));
 	}
 	refer(r_expr.name_token, script_id(p_struct.script, method->name));
 	if (method->is_static) {
@@ -1080,7 +1105,7 @@ Type Checker::struct_method_value(Expr &r_expr, const Type &p_struct, bool p_on_
 	}
 	if (!p_on_value) {
 		if (r_expr.base) {
-			return fail(r_expr, "\"" + r_expr.text + "()\" of " + p_struct.name + " is not static; take it from a value.");
+			return fail(r_expr, "\"" + r_expr.text + "()\" of " + p_struct.error_name() + " is not static; take it from a value.");
 		}
 		if (!has_struct_self()) {
 			return fail(r_expr, "\"" + r_expr.text + "()\" needs self, which the " + selfless() + " does not have.");
@@ -1107,7 +1132,7 @@ Type Checker::check_name(Expr &r_expr) {
 		r_expr.index = local;
 		r_expr.constant = function->locals[local].constant;
 		refer(r_expr.name_token, local_id(function->locals[local].token));
-		const Type *narrowed_to = narrowed_type(local);
+		const Type *narrowed_to = narrowed_in(narrowed, local);
 		return set(r_expr, narrowed_to ? *narrowed_to : function->locals[local].type);
 	}
 	if (const std::optional<Type> found = structure ? struct_name(r_expr) : std::nullopt) {
@@ -1186,7 +1211,7 @@ std::optional<Type> Checker::script_member(Expr &r_expr, const Type &p_class) {
 	}
 	if (p_class.is_interface) {
 		if (const InterfaceDecl *interface = interface_decl(p_class)) {
-			if (const auto message = broken(interface, p_class.name)) {
+			if (const auto message = broken(interface, p_class.error_name())) {
 				return fail(r_expr, *message);
 			}
 		}
@@ -1213,7 +1238,7 @@ std::optional<Type> Checker::script_member(Expr &r_expr, const Type &p_class) {
 	// A constant or an inner class needs no object, but a value that takes
 	// more than a name is computed for it (spec §4.5).
 	const bool computed = !r_expr.base->constant && r_expr.base->kind != ExprKind::Name;
-	if (const std::optional<Type> constant = class_constant(r_expr, p_class.script, p_class.name)) {
+	if (const std::optional<Type> constant = class_constant(r_expr, p_class.script, p_class.error_name())) {
 		if (computed) {
 			r_expr.read_through = std::move(r_expr.constant);
 		}
@@ -1227,7 +1252,7 @@ std::optional<Type> Checker::script_member(Expr &r_expr, const Type &p_class) {
 	}
 	// A static variable, through an object as in GDScript, which is
 	// evaluated first (spec §4.8).
-	if (const std::optional<Type> variable = class_static(r_expr, p_class.script, p_class.name)) {
+	if (const std::optional<Type> variable = class_static(r_expr, p_class.script, p_class.error_name())) {
 		r_expr.static_on_value = r_expr.target == Target::StaticVar;
 		return variable;
 	}
@@ -1235,14 +1260,14 @@ std::optional<Type> Checker::script_member(Expr &r_expr, const Type &p_class) {
 		const VarDecl &member = *entry;
 		const ClassDecl &declared = declaring(*decl, member, &ClassDecl::members);
 		const std::string &owner = declared.path;
-		if (refuse(r_expr.range, refused(member, owner, "", p_class.name, member.name))) {
+		if (refuse(r_expr.range, refused(member, owner, "", p_class.error_name(), member.name))) {
 			return set(r_expr, Type::of(TypeKind::Error));
 		}
 		if (member.type.is_error() && member.slot < 0) {
 			// Typed from the scenes, which are not read for another script, or
-			// not checked yet. A migration writes its type (architecture §6.6).
+			// not checked yet. A migration writes its type.
 			read_untyped(declared, member.name, member.name_token);
-			return fail(r_expr, "The type of " + p_class.name + "." + member.name + " is not known here; declare it, as in `pub var " + member.name + ": T`.");
+			return fail(r_expr, "The type of " + p_class.error_name() + "." + member.name + " is not known here; declare it, as in `pub var " + member.name + ": T`.");
 		}
 		r_expr.target = Target::ObjectProperty;
 		r_expr.owner = p_class.engine_class();
@@ -1253,7 +1278,7 @@ std::optional<Type> Checker::script_member(Expr &r_expr, const Type &p_class) {
 	if (const SignalDecl *entry = find_named(decl->all_signals, r_expr.text)) {
 		const SignalDecl &signal = *entry;
 		// The engine knows every signal a class declares.
-		if (refuse(r_expr.range, refused(signal, declaring(*decl, signal, &ClassDecl::signals).path, "The signal ", p_class.name, signal.name))) {
+		if (refuse(r_expr.range, refused(signal, declaring(*decl, signal, &ClassDecl::signals).path, "The signal ", p_class.error_name(), signal.name))) {
 			return set(r_expr, Type::of(TypeKind::Error));
 		}
 		r_expr.target = Target::ObjectSignal;
@@ -1265,7 +1290,7 @@ std::optional<Type> Checker::script_member(Expr &r_expr, const Type &p_class) {
 	if (const FuncDecl *entry = find_named(decl->all_functions, r_expr.text)) {
 		const FuncDecl &function = *entry;
 		const std::string &owner = declaring(*decl, function, &ClassDecl::functions).path;
-		if (refuse(r_expr.range, refused(function, owner, "", p_class.name, function.name + "()", function.is_override))) {
+		if (refuse(r_expr.range, refused(function, owner, "", p_class.error_name(), function.name + "()", function.is_override))) {
 			return set(r_expr, Type::of(TypeKind::Error));
 		}
 		refer(r_expr.name_token, script_id(owner, function.name));
@@ -1287,6 +1312,9 @@ Type Checker::class_member_value(Expr &r_expr, const std::string &p_path, const 
 		return *constant;
 	}
 	if (const std::optional<Type> variable = class_static(r_expr, p_path, p_class)) {
+		if (r_expr.target == Target::StaticVar && r_expr.owner != p_path) {
+			r_expr.through_class = p_path;
+		}
 		return *variable;
 	}
 	const std::string inner = inner_class_path(p_path, r_expr.text);
@@ -1361,19 +1389,9 @@ Type Checker::method_value(Expr &r_expr, const FuncDecl &p_method, const std::st
 	return function_type(p_method);
 }
 
-// The methods an interface declares (spec §3.9).
 const InterfaceDecl *Checker::interface_decl(const Type &p_interface) const {
 	const ClassDecl *decl = script_decl(p_interface.script);
-	if (!decl) {
-		return nullptr;
-	}
-	const std::string name = p_interface.interface_name();
-	for (const InterfaceDecl &interface : decl->interfaces) {
-		if (interface.name == name) {
-			return &interface;
-		}
-	}
-	return nullptr;
+	return decl ? find_named(decl->interfaces, p_interface.interface_name()) : nullptr;
 }
 
 // The interfaces from `p_roots` up through those they extend, each once
@@ -1461,7 +1479,7 @@ std::optional<Type> Checker::script_method(Expr &r_expr, const Type &p_class) {
 	std::string owner = p_class.script; // The class that declares it.
 	if (p_class.is_interface) {
 		if (const InterfaceDecl *interface = interface_decl(p_class)) {
-			if (const auto message = broken(interface, p_class.name)) {
+			if (const auto message = broken(interface, p_class.error_name())) {
 				return fail_call(r_expr, *message);
 			}
 			const std::optional<InterfaceMember> member = interface_member(p_class, r_expr.text);
@@ -1484,7 +1502,7 @@ std::optional<Type> Checker::script_method(Expr &r_expr, const Type &p_class) {
 	if (!callee) {
 		return std::nullopt;
 	}
-	if (refuse(r_expr.range, refused(*callee, owner, "", p_class.name, callee->name + "()", callee->is_override))) {
+	if (refuse(r_expr.range, refused(*callee, owner, "", p_class.error_name(), callee->name + "()", callee->is_override))) {
 		return fail_call(r_expr);
 	}
 	const Type result = call_declared(r_expr, *callee, *declarer, callee->return_type);
@@ -1520,9 +1538,9 @@ Type Checker::call_declared(Expr &r_expr, const FuncDecl &p_callee, const ClassD
 
 // Whether a function of another file, called or taken as a value at
 // `r_expr`, has a parameter typed by its default value that that file's
-// check for others does not type, as a preload of a resource; reported
-// (architecture §2.1). The check of this file reports its own, and one
-// that reads no resources itself has no code that needs the type.
+// check for others does not type, as a preload of a resource; reported.
+// The check of this file reports its own, and one that reads no resources
+// itself has no code that needs the type.
 bool Checker::unknown_param(Expr &r_expr, const FuncDecl &p_function, bool p_elsewhere) {
 	for (const ParamDecl &param : p_function.params) {
 		if (p_elsewhere && !loading() && param.infers_type && param.type.is_error()) {
@@ -1586,7 +1604,7 @@ Type Checker::check_member_access(Expr &r_expr) {
 			}
 			return *found;
 		}
-		return refuse_in_static(base, "self") ? set(r_expr, Type::of(TypeKind::Error)) : fail(r_expr, missing(display_name(cls, options.path) + " has no member \"" + r_expr.text + "\".", options.path));
+		return refuse_in_static(base, "self") ? set(r_expr, Type::of(TypeKind::Error)) : fail(r_expr, missing(error_name(cls, options.path) + " has no member \"" + r_expr.text + "\".", options.path));
 	}
 	if (const EnumDecl *decl = named_enum(base)) {
 		return check_enum_value(r_expr, *decl);
@@ -1608,7 +1626,7 @@ Type Checker::check_member_access(Expr &r_expr) {
 		if (!is_script_path(named->script)) {
 			return r_expr.text == "new" ? check_foreign_class_call(r_expr, *named, true) : check_foreign_constant(r_expr, *named);
 		}
-		return class_member_value(r_expr, named->script, named->name);
+		return class_member_value(r_expr, named->script, named->error_name());
 	}
 	// Such as Tween.TransitionType, Vector3.Axis or Input.MouseMode, an enum's name as a value (spec §3.7).
 	const std::optional<Type> enum_named = names_type(base, true) ? named_engine_enum(base.text + "." + r_expr.text) : std::nullopt;
@@ -1663,7 +1681,7 @@ Type Checker::check_member_access(Expr &r_expr) {
 	if (base.target == Target::ClassScript) {
 		// An inner class reached through an object (spec §4.1), whose object
 		// is computed as for the class alone.
-		const Type type = class_member_value(r_expr, base.owner, display_name(*script_header(base.owner), base.owner));
+		const Type type = class_member_value(r_expr, base.owner, error_name(*script_header(base.owner), base.owner));
 		if (base.static_on_value) {
 			r_expr.static_on_value = true;
 			r_expr.read_through = std::move(r_expr.constant);
@@ -1671,9 +1689,9 @@ Type Checker::check_member_access(Expr &r_expr) {
 		return type;
 	}
 	if (base_type.is_optional()) {
-		fail(r_expr, "The value may be None (" + base_type.to_string() + "); check it before reading \"" + r_expr.text + "\".");
+		fail(r_expr, "The value may be None (" + base_type.error_text() + "); check it before reading \"" + r_expr.text + "\".");
 		about(r_expr.range, { typed_by(base) });
-		// The check goes on with what it reads unwrapped (architecture §2.1).
+		// The check goes on with what it reads unwrapped.
 		Type read = Type::of(TypeKind::Error);
 		fix_owner(base, builtin::MemberName::Kind::Property, r_expr.text);
 		fix_parent(base, builtin::MemberName::Kind::Property, r_expr.text);
@@ -1704,14 +1722,14 @@ Type Checker::check_member_access(Expr &r_expr) {
 		if (decl->find_method(r_expr.text)) {
 			return struct_method_value(r_expr, base_type, true);
 		}
-		return fail(r_expr, missing(base_type.name + " has no field \"" + r_expr.text + "\".", base_type.script));
+		return fail(r_expr, missing(base_type.error_name() + " has no field \"" + r_expr.text + "\".", base_type.script));
 	}
 	const std::string builtin_name = base_type.builtin_name();
 	if (!builtin_name.empty()) {
 		const builtin::Class *type = builtin::find_class(builtin_name);
 		const builtin::Member *member = type ? builtin::find_member(*type, r_expr.text) : nullptr;
 		if (!member) {
-			fail(r_expr, base_type.to_string() + " has no member \"" + r_expr.text + "\".");
+			fail(r_expr, base_type.error_text() + " has no member \"" + r_expr.text + "\".");
 			fix_key_index(r_expr, base_type);
 			return r_expr.type;
 		}
@@ -1741,7 +1759,7 @@ Type Checker::check_member_access(Expr &r_expr) {
 			if (const auto method = engine.find_method(engine_class, r_expr.text)) {
 				return engine_method_value(r_expr, *method);
 			}
-			fail(r_expr, missing(base_type.name + " has no property \"" + r_expr.text + "\".", base_type.script));
+			fail(r_expr, missing(base_type.error_name() + " has no property \"" + r_expr.text + "\".", base_type.script));
 			about(r_expr.range, { typed_by(base) });
 			read_lacking(base, r_expr.text);
 			fix_parent(base, builtin::MemberName::Kind::Property, r_expr.text);
@@ -1755,16 +1773,16 @@ Type Checker::check_member_access(Expr &r_expr) {
 	if (base_type.kind == TypeKind::PayloadEnum && !base_type.is_result()) {
 		// As the variant that has such a field writes it.
 		std::string example;
-		for (size_t v = 0; v < base_type.values->fields.size() && example.empty(); v++) {
-			for (const auto &[name, type] : base_type.values->fields[v]) {
+		for (size_t v = 0; v < base_type.values->list.size() && example.empty(); v++) {
+			for (const auto &[name, type] : variant_fields(base_type, v)) {
 				if (name == r_expr.text) {
-					example = ", as in " + enum_spelling(base_type) + "." + base_type.values->list[v].first + "(var " + name + ", ..)";
+					example = ", as in " + enum_quoted(base_type) + "." + base_type.values->list[v].first + "(var " + name + ", ..)";
 				}
 			}
 		}
 		return fail(r_expr, "The fields of a variant are read by match" + example + ".");
 	}
-	return fail(r_expr, "Values of type " + base_type.to_string() + " have no members.");
+	return fail(r_expr, "Values of type " + base_type.error_text() + " have no members.");
 }
 
 } // namespace petrichor::compiler::checking

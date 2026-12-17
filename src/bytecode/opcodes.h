@@ -12,7 +12,14 @@ namespace petrichor::bytecode {
 // index into the type table. A field of a struct in a slot is a slot of its
 // own at the struct's offset plus the field's (module.h). The list is the
 // single definition from which the compiler emits and the virtual machine
-// dispatches (architecture §2.2).
+// dispatches.
+//
+// A specializer of generics is to rewrite operands and tables only, never
+// choose or insert instructions. So byte offsets are emit's alone, the code
+// before it reaching a field by register and field index (lower's field views
+// and member and static layouts do not yet), and an operation on values acts
+// by its `type` operand (not yet SOME and BOX, which the compiler emits or not
+// by the type).
 //
 // X(name, emit_schema, verify_schema, effects); an emit_schema of "*" marks a call:
 // `target, dst, base, argc` followed by argc (type, offset) pairs. dst and
@@ -67,7 +74,7 @@ namespace petrichor::bytecode {
 // they live, who may write them and whether they must be initialized, so an
 // instruction finds its place where it runs and keeps no pointer to it: one
 // that may run user code works on a copy of the value, which shares a
-// container's elements, as the copy in a slot would (architecture §2.2).
+// container's elements, as the copy in a slot would.
 //
 // The effects are what an instruction may do besides writing its dst, as the
 // virtual machine implements it, in this order: u, it may run code of a
@@ -109,6 +116,7 @@ namespace petrichor::bytecode {
 	X(LOAD_STATIC, "RdFI", "tl", "uoe") /* type, dst, class (NO_SLOT: this one), static variable (another class's: a property, linked by its name and type): the class is initialized first, and a variable not yet initialized is a program error (spec §4.8); u only until the class is initialized */ \
 	X(STORE_STATIC, "TFIA", "t..l", "ue") /* type, class (NO_SLOT: this one), static variable, src: as LOAD_STATIC */ \
 	X(INIT_STATIC, "SIA", "t.l", "") /* type, static variable, src: in the static initializer, which counts the variable as initialized then; the variable holds its type's default until then */ \
+	X(USE_CLASS, "I", "C", "ue") /* class (of this language), whose name reaches a static variable it inherits, which LOAD_STATIC and STORE_STATIC take from the base that declares it: loads the class (spec §4.8), a program error when it cannot, and in the editor runs its static initialization when this is its first use (§12.6) */ \
 	X(INT_TO_FLOAT, "dA", "fi", "") \
 	X(FLOAT_TO_INT, "dA", "if", "e") \
 	X(ADD_INT, "dAB", "iii", "") \

@@ -9,6 +9,7 @@
 #include "compiler/ast.h"
 #include "compiler/parser.h"
 #include "compiler/script_classes.h"
+#include "runtime/load_cycles.h"
 #include "runtime/text.h"
 
 #include <godot_cpp/classes/dir_access.hpp>
@@ -48,39 +49,40 @@ compiler::Analysis &analysis() {
 // In the process, which the build prints for its budget (benchmarks/large.py).
 static std::atomic<int> compiled_outside;
 
-// The editor's process is one run (spec §12.6), where a class has one set of
-// static variables while their declarations, initializers and _static_init()
-// stay, and one value of each constant while its declarations do (§4.5): an
-// image compiled to run takes those of the last of its file still held, as a
-// subclass's compile gives its base a image of its own, and the compile that
-// writes the bytecode one that goes at once. Declarations that differ turn the
-// instances into placeholders (PetScript::set_image()), and the function
-// values the images before made fail too (§12.6).
-static void share_values(const std::shared_ptr<const ClassImage> &p_image) {
+// A class whose declarations stay the same has one set of static variables and
+// constant values in the editor, though a subclass's compile and the one that
+// writes bytecode each make an image of it: a new image takes them from the
+// file's latest image still held, and one with other declarations retires
+// those before it.
+static void share_values(const ClassHandle &p_image) {
 	static std::mutex mutex;
-	static std::map<std::string, std::vector<std::weak_ptr<const ClassImage>>> sharing;
+	struct Version {
+		std::weak_ptr<const FileImage> file;
+		std::weak_ptr<std::atomic<bool>> retired;
+	};
+	static std::map<std::string, std::vector<Version>> sharing;
 	std::lock_guard<std::mutex> lock(mutex);
-	std::vector<std::weak_ptr<const ClassImage>> &images = sharing[to_utf8(p_image->path)];
-	std::shared_ptr<const ClassImage> kept;
+	std::vector<Version> &images = sharing[to_utf8(p_image->path)];
+	ClassHandle kept;
 	for (auto each = images.rbegin(); each != images.rend() && !kept; ++each) {
-		kept = each->lock();
+		kept = { each->file.lock(), 0 };
 	}
-	images.erase(std::remove_if(images.begin(), images.end(), [](const std::weak_ptr<const ClassImage> &p_image) { return p_image.expired(); }), images.end());
+	images.erase(std::remove_if(images.begin(), images.end(), [](const Version &p_image) { return p_image.retired.expired(); }), images.end());
 	if (kept && kept->same_declarations(*p_image)) {
 		p_image->adopt_statics(*kept, true);
 		p_image->adopt_constants(*kept);
 	} else {
-		for (const std::weak_ptr<const ClassImage> &each : images) {
-			if (const std::shared_ptr<const ClassImage> old = each.lock()) {
-				old->retire();
+		for (const Version &each : images) {
+			if (const auto retired = each.retired.lock()) {
+				retired->store(true, std::memory_order_relaxed);
 			}
 		}
 		images.clear();
 	}
-	images.push_back(p_image);
+	images.push_back({ p_image.file, p_image.file->retired });
 }
 
-std::shared_ptr<const ClassImage> compile_script(const String &p_path, const String &p_source, std::vector<compiler::Diagnostic> *r_errors, bool p_report, compiler::CheckMode p_mode, std::vector<compiler::Diagnostic> *r_warnings, String *r_load_error) {
+ClassHandle compile_script(const String &p_path, const String &p_source, std::vector<compiler::Diagnostic> *r_errors, bool p_report, compiler::CheckMode p_mode, std::vector<compiler::Diagnostic> *r_warnings, String *r_load_error) {
 	std::shared_ptr<const compiler::CompileResult> result;
 	// Declarations, compiled when a loaded script is first asked about, take
 	// no part in the analysis, whose passes take a lock while they load scenes.
@@ -114,7 +116,7 @@ std::shared_ptr<const ClassImage> compile_script(const String &p_path, const Str
 		return nullptr;
 	}
 	String load_error;
-	std::shared_ptr<const ClassImage> image;
+	ClassHandle image;
 	// The game verifies what it reads; the editor checks the compiler's output
 	// the same way, so that a compiler error is reported instead of run.
 	std::string problem;
@@ -125,7 +127,7 @@ std::shared_ptr<const ClassImage> compile_script(const String &p_path, const Str
 		// file compiled as this one is. Inner classes of two files can extend
 		// each other's classes, which no image can be loaded for.
 		thread_local std::vector<String> extending;
-		const ClassImage::BaseLoader compiled = [&](const String &p_class) -> std::shared_ptr<const ClassImage> {
+		const ClassImage::BaseLoader compiled = [&](const String &p_class) -> ClassHandle {
 			const String file = p_class.get_slice("::", 0);
 			if (std::find(extending.begin(), extending.end(), file) != extending.end()) {
 				load_error = "The classes of this script and of " + file + " extend each other's.";
@@ -133,11 +135,11 @@ std::shared_ptr<const ClassImage> compile_script(const String &p_path, const Str
 			}
 			extending.push_back(p_path);
 			const compiler::ProjectApi &project = analysis_pass ? *analysis().pass_classes().get_project() : SceneIndex::get();
-			const std::shared_ptr<const ClassImage> image = compile_script(file, to_godot(project.script_source(to_utf8(file)).value_or(std::string())), nullptr, p_report, p_mode);
+			const ClassHandle image = compile_script(file, to_godot(project.script_source(to_utf8(file)).value_or(std::string())), nullptr, p_report, p_mode);
 			extending.pop_back();
 			return image ? image->find_class(p_class) : nullptr;
 		};
-		std::shared_ptr<const ClassImage> base;
+		ClassHandle base;
 		if (!result->module.base_script.empty()) {
 			const String base_path = to_godot(result->module.base_script);
 			base = compiled(base_path);
@@ -169,7 +171,7 @@ bool write_bytecode(const String &p_path) {
 		return false;
 	}
 	const compiler::Analysis::Pass analysis_pass(analysis(), &SceneIndex::get());
-	const std::shared_ptr<const ClassImage> image = compile_script(p_path, FileAccess::get_file_as_string(p_path), nullptr, false);
+	const ClassHandle image = compile_script(p_path, FileAccess::get_file_as_string(p_path), nullptr, false);
 	return image && write_compiled(compiled_path, *image);
 }
 
@@ -204,7 +206,7 @@ ProjectReport build_project(bool p_write, bool p_command) {
 		std::vector<compiler::Diagnostic> found;
 		std::vector<compiler::Diagnostic> warnings;
 		String load_error;
-		const std::shared_ptr<const ClassImage> image = compile_script(path, FileAccess::get_file_as_string(path), &found, false, compiler::CheckMode::Program, &warnings, &load_error);
+		const ClassHandle image = compile_script(path, FileAccess::get_file_as_string(path), &found, false, compiler::CheckMode::Program, &warnings, &load_error);
 		if (!image && found.empty()) {
 			found.emplace_back().message = to_utf8(load_error);
 		} else if (image && p_write && !write_compiled(cache_path(path), *image)) {
@@ -229,12 +231,27 @@ ProjectReport build_project(bool p_write, bool p_command) {
 	}
 	report.scripts = int(paths.size());
 	report.resources = int(checked.size()) - report.scenes;
+	// A run reads it for the loads that its code starts (spec §7.6).
+	if (p_write) {
+		const String path = ENGINE_LOADS_PATH;
+		DirAccess::make_dir_recursive_absolute(path.get_base_dir());
+		const Ref<FileAccess> file = FileAccess::open(path, FileAccess::WRITE);
+		if (file.is_null() || !file->store_buffer(engine_loads_bytes(analysis().pass_classes().engine_loads()))) {
+			report.failed++;
+			report.diagnostics.emplace_back().message = to_utf8(path + String(" cannot be written."));
+		}
+	}
 	UtilityFunctions::print_verbose(vformat("petrichor build: %d compile(s) outside the analysis, %d check(s)", compiled_outside.load(), analysis().checks_run()));
 	return report;
 }
 
+PackedByteArray engine_loads() {
+	const compiler::Analysis::Pass analysis_pass(analysis(), &SceneIndex::get());
+	return engine_loads_bytes(analysis().pass_classes().engine_loads());
+}
+
 void engine_classes_changed() {
-	// An extension unloads its singletons, which links let go (architecture §2.2).
+	// An extension unloads its singletons, which links let go (next_link_generation()).
 	next_link_generation();
 	ClassDBApi::extensions_changed();
 	analysis().clear();
@@ -338,10 +355,6 @@ namespace {
 // Whether an open scene that has no file yet has a node with one of the
 // scripts, or with a script extending one.
 bool unnamed_scene_places(const std::set<std::string> &p_scripts) {
-#if GODOT_VERSION_MINOR < 5
-	// Godot gives the open scenes' roots from 4.5; it may have any nodes.
-	return EditorInterface::get_singleton()->get_open_scenes().has(String());
-#else
 	const TypedArray<Node> roots = EditorInterface::get_singleton()->get_open_scene_roots();
 	for (int64_t i = 0; i < roots.size(); i++) {
 		Node *root = Object::cast_to<Node>(roots[i]);
@@ -359,7 +372,6 @@ bool unnamed_scene_places(const std::set<std::string> &p_scripts) {
 		}
 	}
 	return false;
-#endif
 }
 
 } // namespace
@@ -380,11 +392,7 @@ compiler::Rename rename(const std::string &p_path, uint32_t p_offset, const std:
 	if (!declaring.empty() && unnamed_scene_places(declaring)) {
 		compiler::Diagnostic refusal;
 		refusal.file = p_path;
-#if GODOT_VERSION_MINOR >= 5
 		refusal.message = "An open scene that has no file yet has nodes with this script. Save that scene first.";
-#else
-		refusal.message = "An open scene has no file yet, and Godot before 4.5 does not tell whether it has nodes with this script. Save that scene first.";
-#endif
 		found.edits.clear();
 		found.refusals.push_back(refusal);
 	}
@@ -416,11 +424,13 @@ int completion_location(const compiler::CompletionItem &p_item) {
 	return LOCATIONS[int(p_item.place)] | (p_item.place == compiler::CompletionItem::Place::Member ? p_item.depth : 0);
 }
 
-std::vector<compiler::Diagnostic> fixable(std::vector<compiler::Diagnostic> p_errors, const std::string &p_path) {
+std::vector<compiler::Diagnostic> fixable(const compiler::CompileResult &p_result, const std::string &p_path) {
+	std::vector<compiler::Diagnostic> diagnostics = p_result.errors;
 	const std::vector<compiler::Diagnostic> placed = analysis().placed_errors(p_path);
-	p_errors.insert(p_errors.end(), placed.begin(), placed.end());
+	diagnostics.insert(diagnostics.end(), placed.begin(), placed.end());
+	diagnostics.insert(diagnostics.end(), p_result.warnings.begin(), p_result.warnings.end());
 	std::vector<compiler::Diagnostic> found;
-	for (compiler::Diagnostic &error : p_errors) {
+	for (compiler::Diagnostic &error : diagnostics) {
 		for (compiler::Fix &fix : error.fixes) {
 			for (compiler::Fix::Edit &edit : fix.edits) {
 				edit.file = edit.file.empty() ? p_path : edit.file;
@@ -494,7 +504,7 @@ FileEdits fix_again(const std::string &p_path, const compiler::Stamp &p_stamp, c
 			changes[p_path] = edits;
 		}
 	}
-	for (const compiler::Diagnostic &error : p_error ? fixable(result->errors, p_path) : std::vector<compiler::Diagnostic>()) {
+	for (const compiler::Diagnostic &error : p_error ? fixable(*result, p_path) : std::vector<compiler::Diagnostic>()) {
 		const auto fix = std::find_if(error.fixes.begin(), error.fixes.end(), [&](const compiler::Fix &p_fix) { return p_fix.title == p_title; });
 		if (changes.empty() && error.begin == p_error->begin && error.end == p_error->end && error.message == p_error->message && error.file == p_error->file && fix != error.fixes.end()) {
 			for (const compiler::Fix::Edit &edit : fix->edits) {

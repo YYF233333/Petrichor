@@ -57,6 +57,9 @@ class SceneIndex : public compiler::ProjectApi {
 	mutable std::map<std::string, std::shared_ptr<const Loads>> loads; // literal_loads() of each script read.
 	mutable std::map<std::string, std::shared_ptr<const Holds>> holds; // may_hold() of each file listed.
 	mutable std::set<std::string> written; // Not read again until read back (write_begins()).
+	// Scripts of another language that the engine failed to compile again from
+	// their files (script_compiled()).
+	mutable std::set<std::string> uncompiled;
 	// The scenes and resource files read while something holds them (hold()),
 	// which hold the files they load in the engine's cache
 	// (doc/classes/ResourceLoader.xml:168-173; ed1daf0).
@@ -65,8 +68,8 @@ class SceneIndex : public compiler::ProjectApi {
 	// were read from, which the editor replaces when they change.
 	mutable std::shared_ptr<const std::map<std::string, std::string>> global_classes;
 	mutable std::optional<godot::Array> global_list;
-	// GDScript files read as of this language, as a migration reads them
-	// (architecture §6.6): what scenes and resources store for their exports.
+	// GDScript files read as of this language, as a migration reads them:
+	// what scenes and resources store for their exports.
 	const std::set<std::string> taken;
 
 	// The scene, read again unless it is up to date.
@@ -74,7 +77,9 @@ class SceneIndex : public compiler::ProjectApi {
 	// Whether a scene or resource file may hold something the checks read: a
 	// script of this language or a scene among its external resources, which
 	// the engine lists without loading it. The scenes it embeds refer to its
-	// external resources.
+	// external resources. A file without either holds nothing the checks read,
+	// as the scripts on nodes and resources and the scenes instanced or stored
+	// are all external resources.
 	bool may_hold(const std::string &p_path) const;
 	// The engine loads each dependency as it is on disk, an imported one as
 	// its import made it, and one by a uid once that resolves. So `r_files`
@@ -126,6 +131,13 @@ public:
 	// core/variant/container_type_validate.h:135-137; ed1daf0).
 	void write_begins(const std::set<std::string> &p_files) const;
 	void read_back(const std::set<std::string> &p_files) const;
+	// Whether the engine compiled the loaded script of another language at
+	// `p_path` again from its changed file (LspServer::reread()). One that it
+	// failed to cannot be read until it compiles again, as in a new process:
+	// the engine keeps the functions of its last compile, which the file no
+	// longer declares (modules/gdscript/gdscript.cpp:811, 824-826, 846-850;
+	// 6b1d992).
+	void script_compiled(const std::string &p_path, bool p_compiled) const;
 	// The paths of the scenes that the file at `p_file` embeds.
 	std::vector<std::string> embedded_scenes(const std::string &p_file) const;
 
@@ -136,7 +148,7 @@ public:
 // (scene/gui/text_edit.cpp:9253-9254; ed1daf0), as from a file with CRLF.
 std::string without_cr(std::string p_text);
 
-// The project as the editor has it (architecture §2.1), over SceneIndex.
+// The project as the editor has it, over SceneIndex.
 // Outside a pass of the analysis, it first takes in the text of each script
 // open in the script editor that changed. A tab without unsaved changes that
 // has its file's text is what the editor last read or wrote of the file
@@ -144,7 +156,8 @@ std::string without_cr(std::string p_text);
 compiler::Workspace &workspace();
 // Takes the scenes open with unsaved changes into the workspace, packed as
 // saving packs them (editor/editor_node.cpp:2505; ed1daf0), and drops the
-// others.
+// others. It runs once scene edits pause, so what reads the scenes at once,
+// as finding references and renaming do, calls it first.
 void pack_open_scenes();
 // The open script's editor, or null.
 godot::CodeEdit *open_code_edit(const std::string &p_path);
@@ -152,14 +165,14 @@ godot::CodeEdit *open_code_edit(const std::string &p_path);
 std::set<std::string> client_scripts();
 // The text of a script open in such a session, which the workspace takes over
 // its tab's: of the session that changed it last, until it closes it, and
-// then of the one that did among the others (architecture §2.4).
+// then of the one that did among the others (architecture §6.5).
 void set_client_script(const std::string &p_path, const void *p_session, std::string p_text);
 void drop_client_script(const std::string &p_path, const void *p_session);
 // Whether such a session has a text of the script that its file does not.
 bool client_unsaved(const std::string &p_path);
 // Godot wrote the file of a script that such sessions have open without
 // unsaved changes, which they read again: the workspace takes the file's text
-// until one of them changes or closes it (architecture §2.3).
+// until one of them changes or closes it.
 void client_reloads(const std::string &p_path);
 // The bytes of a file, an unsaved scene's as the text saver writes it;
 // nullopt if it cannot be read.
@@ -168,32 +181,15 @@ std::optional<std::string> file_text(const std::string &p_path);
 void file_seen(const std::string &p_path);
 // Whether the file is as the editor last wrote or read it.
 bool file_unchanged(const std::string &p_path);
-// An external resource edited in Godot, which it saves with the next scene
-// (editor/editor_node.cpp:2374-2408, editor/editor_interface.cpp:719-722;
-// ed1daf0). A script's or a scene's unsaved changes are its tab's or the open
-// scene's.
-bool edited_resource(const std::string &p_path);
-// A loaded external resource that differs from its file, which before 4.6,
-// without a flag of the edit, tells no more: the file may have changed.
-bool differs_from_file(const std::string &p_path);
-
-#if GODOT_VERSION_MINOR < 7
-// Whether Godot may hold a person's unsaved changes: in an editor with a
-// display. Before 4.7 it does not tell which (BACKLOG.md).
-bool may_hold_unsaved();
-#endif
-
-// The files not to be written over now, each with why (architecture §2.3,
-// §6.5). Each writer refuses some of the kinds.
+// The files not to be written over now, each with why.
+// Each writer refuses some of the kinds.
 struct Held {
 	enum Kind {
 		Unsaved, // In Godot: a tab of the script editor, an open scene or an edited resource.
 		Conflicting, // So, and the file changed on disk since Godot last read or wrote it.
 		Unseen, // A tab without unsaved changes shows it, and the file changed so.
 		Elsewhere, // An LSP session on the human's view has unsaved changes to it.
-#if GODOT_VERSION_MINOR < 7
-		Unknown, // Loaded in Godot, which does not tell before 4.7 whether it is unsaved.
-#endif
+		Unknown,
 	};
 	std::map<std::string, Kind> files;
 

@@ -2,7 +2,7 @@
 extends EditorPlugin
 
 # Renames apples in draft.pet, which no tab has, as the redo of a rename does,
-# which writes it (architecture §2.3). Leaves an unsaved change in a tab of
+# which writes it. Leaves an unsaved change in a tab of
 # user.pet, and saves tour.tscn as a binary scene too. Opens arena.tscn, and
 # gunner.pet in a tab. Once the file res://check is there, prints what the loaded blaster.tres
 # holds and saves the scene shown, as Ctrl+S does. Once res://refactor is

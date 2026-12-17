@@ -39,10 +39,10 @@ if not GetOption("help"):
     except OSError:
         print("Another SCons is building in this tree; wait for it to end.")
         Exit(1)
-# Each minor version of Godot from 4.4 has a build of its own, chosen by
-# godot-cpp's api_version (architecture §6.3). The tests and benchmarks load
-# the default one.
-DEFAULT_API = "4.7"
+# Each minor version of Godot from 4.5 has a build of its own, chosen by
+# godot-cpp's api_version. The tests and benchmarks load the default one.
+DEFAULT_API = "4.8"
+MIN_API = "4.5"
 
 
 def configure_godot_cpp():
@@ -64,6 +64,9 @@ def configure_godot_cpp():
         cpp_tool.options(opts, env)
         opts.Add(BoolVariable("sanitize", "Build with AddressSanitizer and UndefinedBehaviorSanitizer", False))
         opts.Update(env)
+        if tuple(map(int, env["api_version"].split("."))) < tuple(map(int, MIN_API.split("."))):
+            print(f"Petrichor requires Godot {MIN_API} or newer; api_version={env['api_version']} is unsupported.")
+            Exit(1)
         Help(opts.GenerateHelpText(env))
         unknown = opts.UnknownVariables()
         if unknown:
@@ -79,7 +82,7 @@ def configure_godot_cpp():
     return env
 
 
-# Walking godot-cpp's generated bindings parses extension_api-4-7.json twice
+# Walking godot-cpp's generated bindings parses extension_api-4-8.json twice
 # and registers ~7,000 file nodes on every build. Once libgodot-cpp is built,
 # skip that registration unless compiler flags or godot-cpp's sources changed.
 def godot_cpp_stamp(env):
@@ -194,6 +197,9 @@ if not only_compiler_tests:
 # project go into copies, or every change to them would rebuild godot-cpp.
 env = godot_cpp_env.Clone()
 env.Append(CPPPATH=["src/", gen_dir + "/"])
+# C++17 comes from godot-cpp (thirdparty/godot-cpp/tools/common_compiler_flags.py:33-39),
+# as the engine's own SConstruct sets it (SConstruct:915-928; 6b1d992). C++20 waits for
+# the engine: it brings only conveniences, and a guaranteed tail call is an extension there too.
 # The three compilers are kept in step where their defaults differ. MSVC alone
 # binds a temporary to a non-const reference. GCC and Clang alone optimize by
 # the types of pointers, and the interpreter reads frame bytes through casts
@@ -204,7 +210,7 @@ else:
     env.Append(CCFLAGS=["-fno-strict-aliasing"])
 
 # The compiler's tables of built-in types and utility functions come from the
-# extension API that godot-cpp is built against (architecture §2.1).
+# extension API that godot-cpp is built against.
 sys.path.insert(0, Dir("src/compiler").abspath)
 import builtin_api_gen
 
@@ -217,14 +223,13 @@ def generate_value_types(target, source, env):
     builtin_api_gen.generate_value_types(str(source[0]), str(target[0]), source[2].read())
 
 
-# Generated where it is compiled, so that the object depends on the generator's
-# inputs: a source the variant directory below reads from gen/ is never rebuilt.
-# Engines before 4.7 mark fewer results and parameters never null, or none;
-# their builds take 4.7's marks, audited for them (engine-facts.md).
 builtin_api_source = build_dir + "/gen/builtin_api.gen.cpp"
+builtin_api_inputs = [File(api_file), File("src/compiler/binding_metadata.txt"), File("src/compiler/builtin_api_gen.py")]
+if api_version in ("4.5", "4.6"):
+    builtin_api_inputs.append(File("thirdparty/godot-cpp/gdextension/extension_api-4-7.json"))
 env.Command(
     builtin_api_source,
-    [api_file, "src/compiler/binding_metadata.txt", "src/compiler/builtin_api_gen.py"] + (["thirdparty/godot-cpp/gdextension/extension_api-4-7.json"] if api_version in ("4.4", "4.5", "4.6") else []),
+    builtin_api_inputs,
     Action(generate_builtin_api, "Generating $TARGET"),
 )
 # The sizes of 64-bit builds, which builds for 32-bit platforms take too.
@@ -272,27 +277,23 @@ env.Command(
     [Value(source_id(Glob("src/bytecode/*.h") + Glob("src/bytecode/*.cpp")))] + value_types,
     Action(id_header("FORMAT_ID", "petrichor::bytecode", "src/bytecode/ and the value sizes"), "Generating $TARGET"),
 )
-# With the inputs of the generated tables, but not the tools' files, which
-# change neither the module nor the errors of a compile: completion,
-# formatting, migration, navigation, renaming, the scenes' text and the
-# warnings, which the compiled file does not keep.
 compiler_tools = ["checker_completion", "formatter", "migration", "navigation", "rename", "scene_text", "warnings"]
 compiler_inputs = [
     node
-    for node in Glob("src/compiler/*.h") + Glob("src/compiler/*.cpp") + Glob("src/compiler/*.py") + Glob("src/compiler/*.txt")
+    for node in Glob("src/compiler/*.h") + Glob("src/compiler/*.cpp")
     if os.path.splitext(node.name)[0] not in compiler_tools
 ]
 env.Command(
     gen_dir + "/compiler_id.gen.h",
-    Value(source_id(compiler_inputs + [File(api_file)])),
+    Value(source_id(compiler_inputs + builtin_api_inputs)),
     Action(id_header("COMPILER_ID", "petrichor::compiler", "src/compiler/ but its tools, and the extension API"), "Generating $TARGET"),
 )
 
 
 # pet and the library carry the commit they are built from, which pet compares
-# before it talks to the library (architecture §6.5). Not a hash of the
-# sources: every edit would then compile both again. pet also carries the
-# release's version, which VERSION holds for CI's packages too.
+# before it talks to the library. Not a hash of the sources: every edit would
+# then compile both again. pet also carries the release's version, which
+# VERSION holds for CI's packages too.
 def build_commit():
     try:
         return subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=Dir("#").abspath, capture_output=True, text=True, check=True).stdout.strip()
@@ -341,7 +342,7 @@ shared_env["OBJSUFFIX"] = shared_env["OBJSUFFIX"].replace(env["suffix"], shared_
 if shared_env["SHOBJSUFFIX"] != "$OBJSUFFIX":
     shared_env["SHOBJSUFFIX"] = shared_suffix + shared_env["SHOBJSUFFIX"]
 
-# The bytecode and the compiler do not depend on Godot (architecture §2.1):
+# The bytecode and the compiler do not depend on Godot:
 # they are built without the godot-cpp include paths, once, for the library and
 # the compiler tests.
 core_env = shared_env.Clone()
@@ -368,8 +369,6 @@ if not only_compiler_tests:
         libraries.insert(0, compiler_library)
 
     env.Prepend(LIBS=libraries)
-    # Android's 16 KB pages, which NDKs before r28, as the 4.4 package's, do
-    # not align for by default.
     if env["platform"] == "android":
         env.Append(LINKFLAGS=["-Wl,-z,max-page-size=16384", "-Wl,-z,common-page-size=16384"])
     library = env.SharedLibrary(
@@ -384,8 +383,8 @@ if not only_compiler_tests:
     env.NoCache(library)
     Default(library)
 
-#   scons pet: the command line's client of the project service, without Godot
-# (architecture §6.5), which the editor build also gives.
+#   scons pet: the command line's client of the project service, without Godot,
+# which the editor build also gives.
 pet_env = core_env.Clone()
 pet_env.Replace(LIBS=[], LIBPATH=[])
 if pet_env["platform"] == "windows":
@@ -412,5 +411,10 @@ tests_env.Append(CPPPATH=["thirdparty/doctest/"])
 tests_env.Replace(LIBS=[compiler_library, bytecode_library], LIBPATH=[])
 # Engine builds disable exceptions; a failed REQUIRE then ends the run.
 tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"])
+# The stack of the editor's main thread, where the compiler runs: 8 MiB, which
+# Godot links its Windows executables with (platform/windows/detect.py:575-578;
+# 6b1d992) and Linux and macOS give a main thread. Windows gives 1 MiB otherwise.
+if tests_env.get("is_msvc", False):
+    tests_env.Append(LINKFLAGS=["/STACK:8388608"])
 compiler_tests = tests_env.Program("tests/compiler/bin/compiler_tests" if build_dir == "build" else bin_dir + "/compiler_tests", Glob(build_dir + "/tests/compiler/*.cpp"))
 Alias("compiler_tests", compiler_tests)

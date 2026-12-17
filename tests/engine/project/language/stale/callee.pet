@@ -9,3 +9,7 @@ pub static var shared: Node? = None
 
 pub func value(x: int) -> int:
 	return x + 1
+
+# Gone from callee_changed.pet, so that caller.pet cannot load it.
+pub class Part:
+	pub static var count := 2

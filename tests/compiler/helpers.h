@@ -16,6 +16,11 @@ namespace petrichor::tests {
 
 const compiler::EngineApi &fake_engine();
 
+// The bytes that operator new has given out and that are not yet freed;
+// not in a build with the sanitizers, whose own operator new it would
+// replace.
+size_t live_bytes();
+
 // Checks that the bytecode of a result that compiled verifies: what the
 // compiler writes is what the runtime accepts.
 void check_verified(const compiler::CompileResult &p_result);
@@ -33,7 +38,7 @@ void fuzz(uint64_t p_seed, int p_count);
 void check_mutants(const std::string &p_source, const std::function<compiler::CompileResult(const std::string &)> &p_compile);
 
 // Compiles a source; when it compiles, also verifies it, checks its
-// references and cuts it line by line (architecture §3), and compiles its
+// references and cuts it line by line (architecture §2.1), and compiles its
 // mutants.
 compiler::CompileResult compile(const std::string &p_source);
 
@@ -81,7 +86,7 @@ public:
 compiler::CompileResult compile_in(const std::string &p_source, const FakeProject &p_project, bool p_declarations_only = false);
 
 // The errors and references of the checks of each scene of `p_project`
-// (architecture §6.4), with res://test.pet as `p_source`; checked together,
+// (`Analysis::check_scene`), with res://test.pet as `p_source`; checked together,
 // each as checked alone.
 compiler::CompileResult check_scenes_in(const std::string &p_source, FakeProject p_project);
 
@@ -102,9 +107,9 @@ std::string fixed(const std::string &p_source, const std::string &p_title = std:
 // may change: each file it changes and res://test.pet, by path, after its
 // path and a colon, followed by its errors.
 std::string fixed_in(const std::string &p_source, FakeProject p_project, const std::string &p_title = std::string());
-// Compiles a source and fixes all of an automatic kind once (architecture
-// §2.1), giving the text after it; compiled again, as rustfix's tests do,
-// it has no error whose message the source's errors lack.
+// Compiles a source and fixes all of an automatic kind once, giving the text
+// after it; compiled again, as rustfix's tests do, it has no error whose
+// message the source's errors lack.
 std::string fixed_all(const std::string &p_source, compiler::FixKind p_kind);
 
 std::string joined(const std::vector<std::string> &p_lines);

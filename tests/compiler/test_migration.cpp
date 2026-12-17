@@ -5,7 +5,7 @@
 using namespace petrichor;
 using namespace petrichor::tests;
 
-// The migration tool (architecture §6.6, spec §13.4) in memory: the files it
+// The migration tool (spec §13.4) in memory: the files it
 // takes, the project as they will be once renamed, and the loop of fixes.
 
 namespace {
@@ -56,21 +56,54 @@ TEST_CASE("a migration takes the inheritance tree and the files that GDScript co
 	CHECK(taken.unknown.empty());
 }
 
-TEST_CASE("a migration leaves out the trees with @tool, and what a file left out uses at class level") {
-	FakeProject project = gdscript_project();
-	const compiler::MigrationSet tool = compiler::migration_set(fake_engine(), project, { "res://tool_child.gd", "res://none" });
-	CHECK(tool.files.empty());
-	CHECK(tool.left_out == Pairs{
-								   { "res://tool.gd", "it has @tool" },
-								   { "res://tool_child.gd", "in the inheritance tree of res://tool.gd, which has @tool" },
-						   });
-	CHECK(tool.unknown == std::vector<std::string>{ "res://none" });
+// GDScript looks a class up through its inner classes and in a preload()
+// written where it is used too, and not in a node path after "$", which names
+// a node (spec §11.3; modules/gdscript/gdscript_parser.cpp:3568-3580; 6b1d992).
+TEST_CASE("a migration takes the files that use a class at class level through its inner classes or a preload, and not through a node's path") {
+	FakeProject project;
+	project.add_script("res://vest.gd", "class_name Vest\nextends Node\n\n\nstatic func make() -> Node:\n\treturn null\n\n\nclass Inner:\n\tclass Settings:\n\t\tstatic func flush() -> void:\n\t\t\tpass\n", "Vest");
+	project.add_script("res://layer.gd", "extends Node\nenum PlayMode { IN, OUT }\n");
+	project.add_script("res://cli.gd", "extends Node\n\n\nfunc f() -> void:\n\tVest.Inner.Settings.flush()\n");
+	project.add_script("res://resources.gd", "extends Node\nconst MODE = \\\npreload(\"res://layer.gd\").PlayMode\n");
+	project.add_script("res://hud.gd", "extends Node\n\n\nfunc f() -> void:\n\t$Vest.make()\n\t%Vest.make()\n");
+	const compiler::MigrationSet taken = compiler::migration_set(fake_engine(), project, { "res://vest.gd", "res://layer.gd" });
+	CHECK(taken.added == Pairs{
+								 { "res://cli.gd", "calls the static method Inner.Settings.flush() of res://vest.gd" },
+								 { "res://resources.gd", "uses preload(\"res://layer.gd\").PlayMode of res://layer.gd in a constant expression" },
+						 });
+	CHECK(taken.files == std::set<std::string>{ "res://cli.gd", "res://layer.gd", "res://resources.gd", "res://vest.gd" });
+}
 
-	project.add_script("res://inspector.gd", "@tool\nextends Node\nvar kind: Base.Kind\n");
+// GDScript has no Result or Task, so a file may take their names, which a
+// class of this language may not (spec §4.1); the migration's error names the
+// file and says what to do.
+TEST_CASE("a migration of a class named as a standard type says to rename it") {
+	FakeProject project;
+	project.add_script("res://result.gd", "class_name Result\nextends RefCounted\n\nvar ok := true\n", "Result");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://result.gd" }, 10);
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(migration.errors[0].file == "res://result.pet");
+	CHECK(migration.errors[0].line == 1);
+	CHECK(migration.errors[0].message == "\"Result\" is the name of a standard type of this language; rename the class.");
+}
+
+// Spec §12.6 runs a file with @tool in the editor, as GDScript does.
+TEST_CASE("a migration takes a file with @tool and its inheritance tree") {
+	const FakeProject project = gdscript_project();
+	const compiler::MigrationSet tool = compiler::migration_set(fake_engine(), project, { "res://tool_child.gd", "res://none" });
+	CHECK(tool.files == std::set<std::string>{ "res://tool.gd", "res://tool_child.gd" });
+	CHECK(tool.added == Pairs{ { "res://tool.gd", "in the inheritance tree of res://tool_child.gd" } });
+	CHECK(tool.left_out.empty());
+	CHECK(tool.unknown == std::vector<std::string>{ "res://none" });
+}
+
+TEST_CASE("a migration leaves out the tree of what a file left out uses at class level") {
+	FakeProject project = gdscript_project();
+	project.add_script("res://addons/kit/inspector.gd", "@tool\nextends Node\nvar kind: Base.Kind\n");
 	const compiler::MigrationSet base = compiler::migration_set(fake_engine(), project, { "res://maker.gd", "res://other.gd" });
 	CHECK(base.files == std::set<std::string>{ "res://maker.gd" });
 	CHECK(base.left_out == Pairs{
-								   { "res://base.gd", "res://inspector.gd, left out, uses Base.Kind of it as a type" },
+								   { "res://base.gd", "res://addons/kit/inspector.gd, left out, uses Base.Kind of it as a type" },
 								   { "res://child.gd", "in the inheritance tree of res://base.gd, left out" },
 								   { "res://other.gd", "in the inheritance tree of res://base.gd, left out" },
 						   });
@@ -189,12 +222,13 @@ TEST_CASE("a script migrated is a value of the class that the loader of this lan
 	CHECK(migration.errors.empty());
 }
 
-TEST_CASE("a string in single or double quotes that spans lines is written in triple quotes, which GDScript reads the same") {
+// Spec §2.2.
+TEST_CASE("a string in single or double quotes that spans lines stays as written") {
 	FakeProject project;
-	project.add_script("res://say.gd", "extends Node\n\n\nfunc _ready() -> void:\n\tprint(\"a\nb\", 'c\\'\nd', r\"e\\\"\nf\", &\"g\nh\", \"i\\\nj\")  # \"k\n");
+	const std::string say = "extends Node\n\n\nfunc _ready() -> void:\n\tprint(\"a\nb\", 'c\\'\nd', r\"e\\\"\nf\", &\"g\nh\", \"i\\\nj\")  # \"k\n";
+	project.add_script("res://say.gd", say);
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://say.gd" }, 10);
-	CHECK(migration.texts.at("res://say.pet") == "extends Node\n\n\nfunc _ready() -> void:\n\tprint(\"\"\"a\nb\"\"\", '''c\\'\nd''', r\"\"\"e\\\"\nf\"\"\", &\"\"\"g\nh\"\"\", \"i\\\nj\")  # \"k\n");
-	CHECK(migration.quoted == 4);
+	CHECK(migration.texts.at("res://say.pet") == say);
 	CHECK(migration.errors.empty());
 }
 
@@ -345,7 +379,7 @@ TEST_CASE("an export written PackedScene takes the class of the roots of the sce
 
 // starship-olympics' Parade.alien_scene (actors/environments/Parade.gd:4,
 // 31-37; Parade.tscn), whose scene's root has Alien.gd, a GDScript class left
-// out with the @tool tree of its base, whose members cannot be read; a
+// out, whose members cannot be read; a
 // TileMap and a RigidBody2D there.
 TEST_CASE("an export written PackedScene takes the engine class of its scenes' roots, where their class's PackedScene[T] does not check") {
 	FakeProject project;
@@ -593,6 +627,17 @@ TEST_CASE("a type written for a T? value becomes T? where a branch of it is null
 	CHECK(migration.errors.empty());
 }
 
+// Corpus v3 writes `not` or `!` after another operator in 56 places, such as
+// galaxian2's game/tests/contract_frame.gd:95 and sourceofmana's
+// sources/gui/Login.gd:252 (spec §1.2).
+TEST_CASE("a truth test written for not after another operator stays its operand") {
+	FakeProject project;
+	project.add_script("res://shown.gd", "extends Node\n\n\nfunc shown(wide: bool, count: int) -> bool:\n\tvar panel: Node = get_node_or_null(\"Panel\")\n\treturn wide == not panel and wide != !count\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://shown.gd" }, 10);
+	CHECK(migration.texts.at("res://shown.pet") == "extends Node\n\n\nfunc shown(wide: bool, count: int) -> bool:\n\tvar panel: Node? = get_node_or_null(\"Panel\")\n\treturn wide == (panel == None) and wide != (count == 0)\n");
+	CHECK(migration.errors.empty());
+}
+
 // GDScript reads null before ready, which a creator's assignment comes before
 // (Ring's breakout/scenes/consumables/base/consumable.gd:10-14 and
 // breakout/scenes/managers/breakout_manager.gd:129-130).
@@ -635,16 +680,31 @@ TEST_CASE("a bare new() in static code constructs the class by its name, and one
 	CHECK(migration.errors[0].line == 13);
 }
 
-TEST_CASE("a literal path from the root to an autoload becomes its name, whose class the inference reads") {
+// Both replacements call the same engine function as the GDScript original
+// (modules/gdscript/gdscript_utility_functions.cpp:113-117, 333-345, 584-585;
+// core/variant/variant_call.cpp:2404; core/core_bind.cpp:1611-1613; 6b1d992).
+// Of the two, Color.from_rgba8() alone is a constant expression (spec §4.5).
+TEST_CASE("Color8() and type_exists() become the call that GDScript makes for them, type_exists() but in a constant") {
+	FakeProject project;
+	project.add_script("res://palette.gd", "extends Node\nconst FILL := Color8(43, 28, 0)\nconst HAS_3D := type_exists(\"Node3D\")\nvar ink = Color8(255, 236, 170)\n\n\nfunc tint(alpha: int) -> Color:\n\tconst DIM := Color8(130, 130, 130)\n\tif type_exists(\"Node3D\"):\n\t\treturn Color8(96, 40, 112, alpha)\n\treturn ink\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://palette.gd" }, 10);
+	CHECK(migration.texts.at("res://palette.pet") == "extends Node\nconst FILL := Color.from_rgba8(43, 28, 0)\nconst HAS_3D := type_exists(\"Node3D\")\nvar ink = Color.from_rgba8(255, 236, 170)\n\n\nfunc tint(alpha: int) -> Color:\n\tconst DIM := Color.from_rgba8(130, 130, 130)\n\tif ClassDB.class_exists(\"Node3D\"):\n\t\treturn Color.from_rgba8(96, 40, 112, alpha)\n\treturn ink\n");
+	REQUIRE(migration.errors.size() == 1);
+	CHECK(migration.errors[0].line == 3);
+}
+
+// Spec §7.3.
+TEST_CASE("a literal path from the root to an autoload stays, and the inference reads the autoload's class through it") {
 	FakeProject project;
 	project.add_script("res://audio.gd", "extends Node\n\n\nfunc play(sound):\n\tprint(sound)\n");
 	project.autoloads["Audio"] = "res://audio.gd";
-	project.add_script("res://hud.gd", "extends Node\n@onready var audio = $\"/root/Audio\"\n\n\nfunc _ready() -> void:\n\taudio.play(\"click\")\n");
+	const std::string hud = "extends Node\n@onready var audio = $\"/root/Audio\"\n\n\nfunc _ready() -> void:\n\taudio.play(\"click\")\n";
+	project.add_script("res://hud.gd", hud);
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://audio.gd", "res://hud.gd" }, 10);
 	CHECK(migration.texts.at("res://audio.pet") == "extends Node\n\n\npub func play(sound: String):\n\tprint(sound)\n");
-	CHECK(migration.texts.at("res://hud.pet") == "extends Node\n@onready var audio = Audio\n\n\nfunc _ready() -> void:\n\taudio.play(\"click\")\n");
+	CHECK(migration.texts.at("res://hud.pet") == hud);
 	CHECK(migration.partial == 0);
-	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Pub, 1 }, { compiler::FixKind::Autoload, 1 } });
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Pub, 1 } });
 	CHECK(migration.errors.empty());
 }
 
@@ -985,6 +1045,19 @@ TEST_CASE("an error about an override's parameter withdraws the type of its base
 	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://base.gd", "res://derived.gd" }, 10);
 	CHECK(migration.texts.at("res://base.pet") == "class_name Base\nextends Node\n\n\nfunc act(target):\n\tprint(target)\n\n\nfunc _ready() -> void:\n\tact(5)\n");
 	CHECK(migration.withdrawn == 1);
+}
+
+// Spec §4.2.
+TEST_CASE("a base method that another file calls becomes pub, and its override stays as written") {
+	FakeProject project;
+	project.add_script("res://base.gd", "class_name Base\nextends Node\n\n\nfunc act() -> void:\n\tpass\n", "Base");
+	project.add_script("res://derived.gd", "extends Base\n\n\nfunc act() -> void:\n\tprint(1)\n");
+	project.add_script("res://user.gd", "extends Node\n\n\nfunc f(b: Base) -> void:\n\tb.act()\n");
+	const compiler::Migration migration = compiler::migrate(fake_engine(), project, { "res://base.gd", "res://derived.gd", "res://user.gd" }, 10);
+	CHECK(migration.texts.at("res://base.pet") == "class_name Base\nextends Node\n\n\npub func act() -> void:\n\tpass\n");
+	CHECK(migration.texts.at("res://derived.pet") == "extends Base\n\n\nfunc act() -> void:\n\tprint(1)\n");
+	CHECK(migration.fixes == std::map<compiler::FixKind, int>{ { compiler::FixKind::Pub, 1 } });
+	CHECK(migration.errors.empty());
 }
 
 TEST_CASE("an error that a declaration of another file has errors leaves the type that reads it") {

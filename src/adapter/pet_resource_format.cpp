@@ -3,6 +3,7 @@
 #include "adapter/pet_compiled.h"
 #include "adapter/pet_language.h"
 #include "adapter/pet_script.h"
+#include "runtime/load_cycles.h"
 #include "runtime/method_callable.h"
 
 #ifdef TOOLS_ENABLED
@@ -39,13 +40,18 @@ String PetResourceLoader::_get_resource_type(const String &p_path) const {
 }
 
 Variant PetResourceLoader::_load(const String &p_path, const String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const {
+	// What its code loads before the engine has the script may not load it
+	// again (spec §7.6).
+	begin_file_load(p_original_path);
+	struct End {
+		~End() { end_file_load(); }
+	} end;
 	String source;
 	String error;
-	std::shared_ptr<const ClassImage> image;
+	ClassHandle image;
 	Ref<PetScript> base;
 	if (p_path.get_extension().to_lower() == "petc") {
-		// An exported game: the export plugin put the bytecode in place of the source.
-		image = load_compiled(p_path, p_original_path, nullptr, error, &base);
+		image = load_compiled(p_path, p_original_path, nullptr, error, base);
 	} else {
 		source = FileAccess::get_file_as_string(p_path);
 		const Error open_error = FileAccess::get_open_error();
@@ -57,7 +63,7 @@ Variant PetResourceLoader::_load(const String &p_path, const String &p_original_
 		// (PetScript::compile_pending()), as a scene read for what it holds
 		// loads every script on its nodes and asks them nothing.
 		if (!Engine::get_singleton()->is_editor_hint()) {
-			image = load_compiled(cache_path(p_original_path), p_original_path, &source, error, &base);
+			image = load_compiled(cache_path(p_original_path), p_original_path, &source, error, base);
 		}
 	}
 	if (!error.is_empty()) {
@@ -101,7 +107,7 @@ Error PetResourceSaver::_save(const Ref<Resource> &p_resource, const String &p_p
 		// The scripts that use it compile as it reloads, before the editor
 		// reports the save.
 		disk_changed();
-		const std::shared_ptr<const ClassImage> image = compile_script(p_path, script->_get_source_code(), nullptr, false);
+		const ClassHandle image = compile_script(p_path, script->_get_source_code(), nullptr, false);
 		// Keeps the bytecode cache current, so that a running game can reload
 		// the script right after the editor saves it (spec §12.4).
 		write_bytecode(p_path);

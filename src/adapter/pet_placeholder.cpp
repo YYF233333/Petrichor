@@ -36,7 +36,7 @@ bool PetPlaceholder::default_value(const StringName &p_name, Variant &r_value) c
 void PetPlaceholder::update(bool p_notify) {
 	const TypedArray<Dictionary> list = script->_get_script_property_list();
 	HashMap<StringName, Variant> initial;
-	if (const std::shared_ptr<const ClassImage> current = script->get_image()) {
+	if (const ClassHandle current = script->snapshot(ImageUse::Current)) {
 		for (size_t i = 0; i < current->module.members.size(); i++) {
 			const bytecode::Member &member = current->module.members[i];
 			if (PetScript::is_visible(*current, member) && member.has_initial) {
@@ -113,7 +113,7 @@ static GDExtensionBool placeholder_set(GDExtensionScriptInstanceDataPtr p_instan
 		return true;
 	}
 	// Also one of another type, as an int stored for what is now a struct,
-	// which the resource check reports (architecture §6.4).
+	// which the resource check reports (spec §7).
 	if (has_default && !at_default) {
 		placeholder->values[name] = value;
 	}
@@ -176,7 +176,7 @@ static GDExtensionBool placeholder_has_method(GDExtensionScriptInstanceDataPtr p
 // root of an instanced scene, in that scene, and in the scene of each owner
 // up the chain, whose root owns the roots of the scenes it instances, which
 // own their nodes (scene/resources/packed_scene.cpp:567-573; ed1daf0); by the
-// script's check and by those scenes' (architecture §6.4).
+// script's check and by those scenes'.
 static PackedStringArray node_errors(const PetPlaceholder &p_placeholder) {
 	PackedStringArray errors;
 	Node *node = Object::cast_to<Node>(p_placeholder.owner);

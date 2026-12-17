@@ -56,6 +56,7 @@ void Checker::check_match(Stmt &r_stmt) {
 			if (branch.patterns.size() > 1 && binds(pattern)) {
 				error(pattern.range, "Patterns separated by commas cannot bind.");
 			}
+			const ScopedValue matching(in_pattern_or_local_const, true);
 			check_pattern(pattern, pattern.kind == PatternKind::Bind && none_handled ? matched.unwrapped() : matched, r_stmt.local, r_stmt.value.get());
 			none_handled = none_handled || (!branch.guard && pattern.kind == PatternKind::Constructor && matched.is_optional() && pattern.variant == 0);
 		}
@@ -91,7 +92,7 @@ void Checker::check_pattern(Pattern &r_pattern, const Type &p_matched, int p_loc
 		case PatternKind::Value: {
 			if (r_pattern.value->kind == ExprKind::NoneLiteral && p_matched.is_optional()) {
 				if (r_pattern.value->op == TokenKind::Null && p_matched.is_two_level()) {
-					error(r_pattern.value->range, "In GDScript, null here stands for both levels of the " + p_matched.to_string() + ". Match the outer level with None, or both by matching x.unwrap_or(null).");
+					error(r_pattern.value->range, "In GDScript, null here stands for both levels of the " + p_matched.error_text() + ". Match the outer level with None, or both by matching x.unwrap_or(null).");
 					if (p_subject) {
 						// It changes what the other patterns match.
 						fix({ { p_subject->range, operand(*p_subject) + ".unwrap_or(null)" } }, FixKind::NullPattern);
@@ -102,7 +103,7 @@ void Checker::check_pattern(Pattern &r_pattern, const Type &p_matched, int p_loc
 				return;
 			}
 			// Finished of a Task[void], which has no value (spec §9.2).
-			if (r_pattern.value->kind == ExprKind::Name && r_pattern.value->text == "Finished" && p_matched.is_settled() && p_matched.values->fields[0].empty() && !declares_in_script("Finished")) {
+			if (r_pattern.value->kind == ExprKind::Name && r_pattern.value->text == "Finished" && p_matched.is_settled() && variant_fields(p_matched, 0).empty() && !declares_in_script("Finished")) {
 				refer(r_pattern.value->name_token, language_id("Settled", "Finished"));
 				r_pattern.kind = PatternKind::Constructor;
 				r_pattern.type = p_matched;
@@ -135,7 +136,7 @@ void Checker::check_pattern(Pattern &r_pattern, const Type &p_matched, int p_loc
 			if (!value.type.is_error() && !value.constant && !value.read_through && named->kind != ExprKind::Name) {
 				error(value.range, "A pattern is a literal, a constant expression, an identifier or an attribute access.");
 			} else if (!r_pattern.value->type.is_error() && !pattern_fits(value.type, p_matched)) {
-				error(value.range, "The pattern is " + value.type.to_string() + ", but the value matched is " + p_matched.to_string() + "; a value pattern must have its type.");
+				error(value.range, "The pattern is " + value.type.error_text() + ", but the value matched is " + p_matched.error_text() + "; a value pattern must have its type.");
 			}
 			return;
 		}
@@ -148,31 +149,33 @@ void Checker::check_constructor_pattern(Pattern &r_pattern, const Type &p_matche
 	Expr &callee = *r_pattern.value;
 	const auto fits = [&](const Type &p_type) {
 		if (!p_matched.is_error() && p_type != p_matched) {
-			error(r_pattern.range, "The pattern is " + p_type.to_string() + ", but the value matched is " + p_matched.to_string() + ".");
+			error(r_pattern.range, "The pattern is " + p_type.error_text() + ", but the value matched is " + p_matched.error_text() + ".");
 			return false;
 		}
 		return true;
 	};
 	if (callee.kind == ExprKind::Name && (callee.text == "Finished" || callee.text == "Cancelled") && !declares_in_script(callee.text)) {
-		const int variant = callee.text == "Finished" ? 0 : 1;
-		if (!p_matched.is_error() && !p_matched.is_settled()) {
-			error(r_pattern.range, callee.text + "(...) matches a value of a type Settled[T], not " + p_matched.to_string() + ".");
-		} else if (!p_matched.is_error() && p_matched.values->fields[variant].empty()) {
-			error(r_pattern.range, "Finished of " + p_matched.to_string() + " has no value; match it without parentheses.");
+		std::vector<Type> fields;
+		if (p_matched.is_settled()) {
+			const int variant = callee.text == "Finished" ? 0 : 1;
+			fields = constructor_fields(p_matched, variant);
+			if (fields.empty()) {
+				error(r_pattern.range, callee.text + " of " + p_matched.error_text() + " has no value; match it without parentheses.");
+			} else {
+				refer(callee.name_token, language_id("Settled", callee.text));
+				r_pattern.type = p_matched;
+				r_pattern.variant = variant;
+			}
 		} else if (!p_matched.is_error()) {
-			refer(callee.name_token, language_id("Settled", callee.text));
-			r_pattern.type = p_matched;
-			r_pattern.variant = variant;
-			check_items(r_pattern, {}, { p_matched.values->fields[variant][0].second }, std::string(), std::string());
-			return;
+			error(r_pattern.range, callee.text + "(...) matches a value of a type Settled[T], not " + p_matched.error_text() + ".");
 		}
-		check_items(r_pattern, {}, {}, std::string(), std::string());
+		check_items(r_pattern, {}, fields, std::string(), std::string());
 		return;
 	}
 	if (callee.kind == ExprKind::Name && (callee.text == "Some" || callee.text == "Ok" || callee.text == "Err") && !declares_in_script(callee.text)) {
 		const bool some = callee.text == "Some";
 		if (!p_matched.is_error() && (some ? !p_matched.is_optional() : !p_matched.is_result())) {
-			error(r_pattern.range, callee.text + "(...) matches a value of a type " + (some ? "T?" : "Result[T, E]") + ", not " + p_matched.to_string() + ".");
+			error(r_pattern.range, callee.text + "(...) matches a value of a type " + (some ? "T?" : "Result[T, E]") + ", not " + p_matched.error_text() + ".");
 		} else if (!p_matched.is_error()) {
 			r_pattern.type = p_matched;
 			r_pattern.variant = callee.text == "Ok" ? 0 : 1;
@@ -188,7 +191,7 @@ void Checker::check_constructor_pattern(Pattern &r_pattern, const Type &p_matche
 	if (callee.kind == ExprKind::Member) {
 		if (const EnumDecl *decl = payload_enum_named(*callee.base)) {
 			const int index = decl->find(callee.text);
-			const std::string written = enum_spelling(decl->type) + "." + callee.text;
+			const std::string written = enum_quoted(decl->type) + "." + callee.text;
 			if (index < 0) {
 				error(callee.range, missing(decl->name + " has no variant \"" + callee.text + "\".", decl->script));
 			} else if (decl->values[index].fields.empty()) {
@@ -221,7 +224,7 @@ void Checker::check_constructor_pattern(Pattern &r_pattern, const Type &p_matche
 				names.push_back(field.name);
 				types.push_back(field.type);
 			}
-			check_items(r_pattern, names, types, constructed->interface_name(), decl->name + ".");
+			check_items(r_pattern, names, types, constructed->error_name(), decl->name + ".");
 			return;
 		}
 		check_items(r_pattern, {}, {}, std::string(), std::string());
@@ -252,7 +255,7 @@ void Checker::check_container_pattern(Pattern &r_pattern, const Type &p_matched)
 	} else if (p_matched.kind == TypeKind::Builtin && p_matched.name == kind) {
 		entries = array ? std::make_pair(Type::of(TypeKind::Int), *element_of(p_matched)) : *entries_of(p_matched);
 	} else if (!p_matched.is_error()) {
-		error(r_pattern.range, std::string(array ? "An array pattern matches an Array" : "A dictionary pattern matches a Dictionary") + " or a Variant, not " + p_matched.to_string() + ".");
+		error(r_pattern.range, std::string(array ? "An array pattern matches an Array" : "A dictionary pattern matches a Dictionary") + " or a Variant, not " + p_matched.error_text() + ".");
 	}
 	const Type key = entries ? entries->first : Type::of(TypeKind::Error);
 	const Type element = entries ? entries->second : Type::of(TypeKind::Error);
@@ -264,7 +267,7 @@ void Checker::check_container_pattern(Pattern &r_pattern, const Type &p_matched)
 			} else if (!item.key->constant) {
 				error(item.key->range, "A key of a dictionary pattern is a constant expression.");
 			} else if (!assignable(type, key)) {
-				error(item.key->range, "The keys of " + p_matched.to_string() + " are " + key.to_string() + ", not " + type.to_string() + ".");
+				error(item.key->range, "The keys of " + p_matched.error_text() + " are " + key.error_text() + ", not " + type.error_text() + ".");
 			} else if (const ConstPtr value = converted(item.key->constant, key); value && value->is_known()) {
 				const auto same = [&](const ConstPtr &p_other) {
 					return p_other->kind == value->kind && p_other->type == value->type && p_other->i == value->i && p_other->f == value->f && p_other->b == value->b && p_other->text == value->text;
@@ -374,17 +377,13 @@ std::optional<std::vector<int64_t>> Checker::constructors(const Type &p_type) co
 std::vector<Type> Checker::constructor_fields(const Type &p_type, int64_t p_constructor) const {
 	std::vector<Type> fields;
 	if (p_type.kind == TypeKind::PayloadEnum) {
-		for (const auto &[name, type] : p_type.values->fields[p_constructor]) {
+		for (const auto &[name, type] : variant_fields(p_type, p_constructor)) {
 			fields.push_back(type);
 		}
 	} else if (p_type.is_optional() && p_constructor == 1) {
 		fields.push_back(p_type.unwrapped());
 	} else if (p_type.kind == TypeKind::Struct) {
-		if (const StructDecl *decl = struct_decl(p_type)) {
-			for (const VarDecl &field : decl->fields) {
-				fields.push_back(field.type);
-			}
-		}
+		return this->fields(p_type);
 	}
 	return fields;
 }
@@ -491,14 +490,16 @@ void Checker::check_exhaustive(Stmt &r_match, const Type &p_matched) {
 	if (r_match.exhaustive || !(own_enum || p_matched.is_optional() || p_matched.kind == TypeKind::Enum)) {
 		return;
 	}
-	// GDScript runs no branch when none matches (architecture §6.6).
+	// GDScript runs no branch when none matches
+	// (modules/gdscript/gdscript_compiler.cpp:1939-1944, 1984, 2000-2003;
+	// 6b1d992).
 	const auto fix_wildcard = [&] {
 		if (const std::optional<Fix::Edit> edit = r_match.branches.empty() ? std::nullopt : line_after(r_match.range, r_match.branches.front().range.first, "_: pass")) {
 			fix(Fix{ "Write _: pass", FixKind::Wildcard, { *edit } });
 		}
 	};
 	if (p_matched.kind == TypeKind::Enum && (!p_matched.values || p_matched.values->is_engine)) {
-		error(r_match.value->range, "A match over " + enum_spelling(p_matched) + " needs a `_` branch: the engine's enums are open, it gives values outside them and later versions add more.");
+		error(r_match.value->range, "A match over " + p_matched.error_text() + " needs a `_` branch: the engine's enums are open, it gives values outside them and later versions add more.");
 		fix_wildcard();
 		return;
 	}
@@ -532,7 +533,7 @@ void Checker::check_exhaustive(Stmt &r_match, const Type &p_matched) {
 	if (missing.size() > 8) {
 		names += " and " + std::to_string(missing.size() - 8) + " more";
 	}
-	error(r_match.value->range, "This match over " + (own_enum ? enum_spelling(p_matched) : p_matched.to_string()) + " does not handle " + names + "; handle them or add a `_` branch.");
+	error(r_match.value->range, "This match over " + p_matched.error_text() + " does not handle " + names + "; handle them or add a `_` branch.");
 	fix_wildcard();
 }
 
@@ -564,7 +565,7 @@ void Checker::check_for(Stmt &r_stmt) {
 	if (r_stmt.declared_type) {
 		Type declared = resolve(*r_stmt.declared_type, false);
 		// An untyped Array of an Array of them, whose inner type a migration
-		// takes from the Arrays (architecture §6.6).
+		// takes from the Arrays.
 		if (declared == Type::builtin("Array") && options.inflows) {
 			if (is_untyped_nested(iterated) && options.inflows->files.count(script_file(options.path))) {
 				options.inflows->widened.insert({ script_file(options.path), cls.source->tokens[r_stmt.name_token].offset });
@@ -579,7 +580,7 @@ void Checker::check_for(Stmt &r_stmt) {
 		r_stmt.narrows = objects && !declared.nullable && !declared.is_interface && !element.is_interface && declared.args.empty() && !assignable(element, declared) && assignable(declared, element);
 		const bool fits = declared == element || (objects && assignable(element, declared)) || r_stmt.narrows;
 		if (!declared.is_error() && !element.is_error() && !fits) {
-			error(r_stmt.declared_type->range, "The elements are " + element.to_string() + ", which the loop variable of type " + declared.to_string() + " cannot hold.");
+			error(r_stmt.declared_type->range, "The elements are " + element.error_text() + ", which the loop variable of type " + declared.error_text() + " cannot hold.");
 			needs_element(*r_stmt.value, declared);
 		}
 		type = declared;
@@ -599,13 +600,13 @@ Type Checker::element_type(Stmt &r_stmt, const Type &p_iterated) {
 		return p_iterated;
 	}
 	if (p_iterated.kind == TypeKind::Float || (p_iterated.kind == TypeKind::Builtin && (name == "Vector2" || name == "Vector2i" || name == "Vector3" || name == "Vector3i"))) {
-		error(r_stmt.value->range, "Cannot iterate over " + p_iterated.to_string() + "; iterate over range(...) instead.");
+		error(r_stmt.value->range, "Cannot iterate over " + p_iterated.error_text() + "; iterate over range(...) instead.");
 	} else if (const std::optional<std::pair<Type, Type>> entries = entries_of(p_iterated)) {
 		return entries->first;
 	} else if (const std::optional<Type> elements = element_of(p_iterated)) {
 		return *elements;
 	} else if (p_iterated.is_optional()) {
-		error(r_stmt.value->range, "The value may be None (" + p_iterated.to_string() + "); check it before iterating over it.");
+		error(r_stmt.value->range, "The value may be None (" + p_iterated.error_text() + "); check it before iterating over it.");
 		fix_unwrap(r_stmt.value);
 	} else if (p_iterated.kind == TypeKind::Object) {
 		return check_iteration(r_stmt, p_iterated);
@@ -615,7 +616,7 @@ Type Checker::element_type(Stmt &r_stmt, const Type &p_iterated) {
 	} else if (p_iterated.kind == TypeKind::String) {
 		return Type::of(TypeKind::String);
 	} else if (!p_iterated.is_error()) {
-		error(r_stmt.value->range, "Cannot iterate over " + p_iterated.to_string() + ".");
+		error(r_stmt.value->range, "Cannot iterate over " + p_iterated.error_text() + ".");
 	}
 	return Type::of(TypeKind::Error);
 }
@@ -639,7 +640,7 @@ Type Checker::check_iteration(Stmt &r_stmt, const Type &p_object) {
 		for (size_t i = 0; i < missing.size(); i++) {
 			names += (i == 0 ? "" : (i + 1 == missing.size() ? " and " : ", ")) + missing[i];
 		}
-		error(r_stmt.value->range, "Cannot iterate over " + p_object.to_string() + ", whose class lacks " + names + ".");
+		error(r_stmt.value->range, "Cannot iterate over " + p_object.error_text() + ", whose class lacks " + names + ".");
 		return Type::of(TypeKind::Error);
 	}
 	static const char *const holders[] = { "@object", "@iter", "@state" };
@@ -656,7 +657,7 @@ Type Checker::check_iteration(Stmt &r_stmt, const Type &p_object) {
 		check_value(*call);
 		// Another language's may declare another type.
 		if (method != methods[2] && !call->type.is_error() && call->type.kind != TypeKind::Bool) {
-			error(r_stmt.value->range, std::string(method) + "() of " + p_object.to_string() + " returns " + call->type.to_string() + ", where for needs a bool.");
+			error(r_stmt.value->range, std::string(method) + "() of " + p_object.error_text() + " returns " + call->type.error_text() + ", where for needs a bool.");
 		}
 		r_stmt.iteration.push_back(std::move(call));
 	}
@@ -691,11 +692,7 @@ bool Checker::predelete_branch(const Expr &p_matched, const MatchBranch &p_branc
 // Whether the expression has an await outside the lambdas in it.
 static bool awaits(const Expr &p_expr) {
 	bool found = p_expr.kind == ExprKind::Await;
-	for_each_child(p_expr, [&](const auto &p_child) {
-		if constexpr (std::is_same_v<std::decay_t<decltype(p_child)>, Expr>) {
-			found = found || awaits(p_child);
-		}
-	});
+	for_each_operand(p_expr, [&](const Expr &p_child) { found = found || awaits(p_child); });
 	return found;
 }
 
@@ -727,16 +724,12 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			const bool typed = r_stmt.declared_type || slot >= 0;
 			Type value;
 			if (r_stmt.value) {
-				untyped_value = r_stmt.declared_type ? nullptr : r_stmt.value.get();
-				untyped_name = r_stmt.name_token;
-				untyped_fixed = false;
-				value = check_value(*r_stmt.value, written_target(r_stmt.declared_type.has_value(), type));
-				untyped_value = nullptr;
+				value = check_initializer(*r_stmt.value, written_target(r_stmt.declared_type.has_value(), type), { r_stmt.declared_type ? nullptr : r_stmt.value.get(), r_stmt.name_token });
 				flow(container.empty() ? slot : -1, value, *r_stmt.value);
 				if (typed) {
 					expect_assignable(*r_stmt.value, value, type, "assign", r_stmt.declared_type ? &*r_stmt.declared_type : nullptr);
 					// Written Array, as GDScript gives a signal's arguments, the local
-					// takes them without the type (spec §9.6, architecture §6.6).
+					// takes them without the type (spec §9.6).
 					if (r_stmt.declared_type && value.is_arguments() && type == Type::builtin("Array")) {
 						const TokenRange written = r_stmt.declared_type->range;
 						fix({ { TokenRange{ written.first - 1, written.last }, std::string() } }, FixKind::ArgumentsLocal);
@@ -753,9 +746,9 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			} else if (!typed) {
 				error(r_stmt.name_token, "\"" + r_stmt.name + "\" needs a type or an initial value.");
 			} else if (!enum_has_default(type)) {
-				error(r_stmt.name_token, "\"" + r_stmt.name + "\" needs an initial value: " + enum_spelling(type) + " has no value 0 to start at.");
+				error(r_stmt.name_token, "\"" + r_stmt.name + "\" needs an initial value: " + type.error_text() + " has no value 0 to start at.");
 			} else if (!has_value_without_initializer(type)) {
-				error(r_stmt.name_token, "\"" + r_stmt.name + "\" of type " + type.to_string() + " needs an initial value.");
+				error(r_stmt.name_token, "\"" + r_stmt.name + "\" of type " + type.error_text() + " needs an initial value.");
 			}
 			if (!r_stmt.value) {
 				starts_null(slot, r_stmt.declared_type ? &*r_stmt.declared_type : nullptr, type, r_stmt.name_token);
@@ -766,6 +759,7 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			return;
 		}
 		case StmtKind::Const: {
+			const ScopedValue constant(in_pattern_or_local_const, true);
 			Type type;
 			const ConstPtr value = constant_value(*r_stmt.value, r_stmt.declared_type, r_stmt.name_token, r_stmt.name, type);
 			declare_local(r_stmt, type);
@@ -778,8 +772,8 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			const Expr *outer = std::exchange(assigned, &target);
 			Type target_type = target.kind == ExprKind::Subscript ? check_subscript(target) : check_expr(target);
 			assigned = outer;
-			// GDScript sets a property that an Object lacks by name (architecture
-			// §6.6). An Object? is unwrapped first, which leaves the code that
+			// GDScript sets a property that an Object lacks by name.
+			// An Object? is unwrapped first, which leaves the code that
 			// the migration writes with its fixes one after the other.
 			if (!compound && target_type.is_error() && target.kind == ExprKind::Member && target.base && target.base->type.unwrapped() == Type::object("Object") && target.name_token < cls.source->tokens.size()) {
 				std::vector<Write> writes;
@@ -855,9 +849,9 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			}
 			const size_t reported = errors.size();
 			// GDScript converts what a compound assignment computes, not its
-			// right side.
+			// right side (modules/gdscript/gdscript_compiler.cpp:1349-1385; 6b1d992).
 			expect_assignable(*r_stmt.value, value, target_type, "assign", type_written_for(target), !compound && !variant_in_gdscript(target));
-			// A Variant says nothing of the target's type (architecture §6.6).
+			// A Variant says nothing of the target's type.
 			if (errors.size() > reported && value.kind != TypeKind::Variant) {
 				about(r_stmt.value->range, { typed_by(*r_stmt.value), target.range });
 				// GDScript holds a local declared with a value and no type as a
@@ -916,10 +910,12 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			}
 			const Type expected = function->return_type;
 			if (!r_stmt.value) {
-				// GDScript returns null (architecture §6.6).
+				// GDScript returns null (modules/gdscript/gdscript_compiler.cpp:2163-2176,
+				// modules/gdscript/gdscript_codegen.h:51,
+				// modules/gdscript/gdscript_byte_codegen.h:367-368; 6b1d992).
 				flow(function->slot, Type::of(TypeKind::None), r_stmt.range);
 				if (expected.kind != TypeKind::Void && !expected.is_error()) {
-					error(r_stmt.range, function_label() + " must return a value of type " + expected.to_string() + ".");
+					error(r_stmt.range, function_label() + " must return a value of type " + expected.error_text() + ".");
 					if (assignable(Type::of(TypeKind::None), expected)) {
 						fix({ { r_stmt.range, "return None" } }, FixKind::ReturnNone);
 					} else if (function->return_type_ref && expected.kind == TypeKind::Object) {
@@ -931,7 +927,7 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			const Type value = check_value(*r_stmt.value, expected);
 			flow(function->slot, value, *r_stmt.value);
 			if (expected.kind == TypeKind::Void) {
-				error(r_stmt.value->range, function_label() + " returns void. Declare its return type, for example -> " + (value.is_error() ? std::string("int") : value.to_string()) + ".");
+				error(r_stmt.value->range, function_label() + " returns void. Declare its return type, for example -> " + (value.is_error() ? std::string("int") : value.error_text()) + ".");
 				return;
 			}
 			expect_assignable(*r_stmt.value, value, expected, "return", function->return_type_ref ? &*function->return_type_ref : nullptr);
@@ -944,7 +940,7 @@ void Checker::check_stmt(Stmt &r_stmt) {
 			if (r_stmt.value) {
 				const Type message = check_value(*r_stmt.value, Type::of(TypeKind::String));
 				if (!message.is_error() && message.kind != TypeKind::String) {
-					error(r_stmt.value->range, "The message of an assert must be a String, found " + message.to_string() + ". Convert it with str(x).");
+					error(r_stmt.value->range, "The message of an assert must be a String, found " + message.error_text() + ". Convert it with str(x).");
 				}
 			}
 			in_assert = false;

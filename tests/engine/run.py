@@ -1,5 +1,5 @@
 """Engine tests: run the test project headless with a Godot editor binary,
-4.7 or later, or 4.4 to 4.6 with the build for it (scons api_version=4.6),
+4.8 or later, or 4.5 to 4.7 with the build for it (scons api_version=4.7),
 or one built with precision=double with the build for it (scons
 precision=double custom_api_file=<the API file the editor dumps>).
 
@@ -7,7 +7,7 @@ Usage:
     scons target=editor
     scons target=template_debug      (for the export group)
     scons target=template_release    (for the export group)
-    python tests/engine/run.py <godot editor binary> [group...]    (or set GODOT)
+    python tests/engine/run.py <godot editor binary> [group...]    (with no arguments, uses GODOT)
     python tests/engine/run.py <godot editor binary> editor --check=<name>
                                      (one editor check alone, such as _check_scene)
     python tests/engine/run.py <godot editor binary> differential [--seed=<n>]
@@ -24,13 +24,15 @@ Usage:
 Checks the game run, the editor side (placeholders, saving), the language with
 generated cases of typed containers that others write into (containers.py), the
 debugger, hot reload, an exported pack run in a directory without sources with
-each library of export templates, the language server, the language tests
+each library of export templates, the language server, load cycles that close
+through GDScript as a class of this language loads, the language tests
 converted back to GDScript, and the FPS starter kit, Ring's breakout and
 deck_builder_tutorial with their migrated scripts and converted back.
 Naming groups runs only those, after the build; the groups are those of
 GROUPS, hot reload being part of debugger. The dotnet group, classes written
-in C#, runs on a .NET editor or when named; it needs the .NET SDK 8 or later
-on PATH.
+in C#, runs on a .NET editor or when named; it needs on PATH the .NET SDK of
+the version that the editor's projects target, 8 for Godot 4.7 and 10 from
+4.8.
 
 Run them on an optimized dev build of the engine, made in its source tree
 with `scons platform=windows target=editor dev_build=yes
@@ -42,15 +44,16 @@ fails to load the extension.
 Environment:
     PETRICHOR_PREBUILT=1          the libraries in tests/engine/project/bin were
                                   built elsewhere: they only have to exist
-    PETRICHOR_TEST_TIMEOUT=<s>    the limit of each engine run, 60 s by default
+    PETRICHOR_TEST_TIMEOUT=<s>    the limit of each engine run, 60 s by default;
+                                  the editor checks, all in one, have three times it
     PETRICHOR_MIGRATION_BUDGET=0  the fps, ring and deck groups leave out the
                                   forward migration held to MIGRATION_BUDGET
     PETRICHOR_OFF=<names>         the library turns off these optimizations,
                                   separated by commas (differential.OPTIMIZATIONS),
                                   in every run
     PETRICHOR_RELOAD_EVERY=<n>    in a game, the debug library reloads the file
-                                  of every n-th function entered first
-                                  (architecture §3); --reload-every sets it
+                                  of every n-th function entered first;
+                                  --reload-every sets it
 """
 
 import configparser
@@ -71,6 +74,7 @@ import threading
 import time
 import urllib.parse
 from collections import Counter
+from functools import partial
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -79,7 +83,7 @@ PROJECT = HERE / "project"
 # The engine's minor version, and whether it is built with precision=double.
 # The test project has the build for the default one; an older engine's, or
 # a double-precision one's, is under build/ (SConstruct).
-DEFAULT_ENGINE = ENGINE = "4.7"
+DEFAULT_ENGINE = ENGINE = "4.8"
 DOUBLE = False
 FPS_UPSTREAM = ROOT / "thirdparty" / "starter-kit-fps"
 FPS_MIGRATED = HERE / "fps"
@@ -98,13 +102,36 @@ GAME_OUTPUT = [
     "check: Hello, from the scene",
     "check: Hello, set from GDScript",
     'check: has_method("greet") = true',
+    "check: a class whose load would load it again loads: true",
     "greeter: _ready, message = set from GDScript",
 ]
 
-GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
+# Code of this language that takes as an Object the singleton GDExtensionManager,
+# the GDExtension of this library, or the singleton Time (exit_check.gd).
+EXIT_CHECK = """extends RefCounted
+
+
+pub func take(form: String) -> String:
+	if form == "manager":
+		var manager: Object = Engine.get_singleton("GDExtensionManager")
+		return str(manager is Node)
+	if form == "extension":
+		var extension: Object = GDExtensionManager.get_extension(GDExtensionManager.get_loaded_extensions()[0])
+		return str(extension is Resource)
+	var time: Object = Time
+	return str(time is Node)
+"""
+
+# Spec §7.6: what main.tscn's check reports as cycle_check.pet loads.
+CYCLE_CHECK_ERROR = "Loading res://cycle_check_foo.gd here could load res://cycle_check.pet again before its load ends: res://cycle_check_foo.gd \u2192 res://cycle_check.pet."
+
+GROUPS = ["game", "editor", "language", "debugger", "export", "lsp", "pet", "cycles", "fps", "ring", "deck", "reverse", "dotnet", "differential"]
 # The forward migration of each game's copy: the scripts it takes, the files
-# it leaves out, and at most the errors it leaves (architecture §3).
-MIGRATION_BUDGET = {"fps": (8, 0, 4), "ring": (55, 94, 87), "deck": (117, 6, 72)}
+# it leaves out, and at most the errors it leaves. In Ring the original 55
+# scripts keep the same 85 errors. The 93 @tool scripts in
+# breakout/addons/shaderV add 324 (238 missing returns and 86 calls on a Variant).
+# In fps, 18 are of fps_check.gd's untyped code.
+MIGRATION_BUDGET = {"fps": (8, 0, 21), "ring": (148, 1, 409), "deck": (117, 6, 72)}
 LSP = HERE / "lsp"
 DOTNET = HERE / "dotnet"
 DOTNET_ASSEMBLY = Path(".godot", "mono", "temp", "bin", "Debug", "DotnetCheck.dll")
@@ -121,11 +148,24 @@ PREBUILT = os.environ.get("PETRICHOR_PREBUILT") == "1"
 HOLD_MIGRATION_BUDGET = os.environ.get("PETRICHOR_MIGRATION_BUDGET") != "0"
 
 failures = []
+# What passes without holding, for the last line: the checks that fail as
+# needing a newer Godot (NEEDS), and the numbers of generated cases that depart
+# from the spec as a list allows (KNOWN in containers.py).
+waiting = []
+departing = []
 
 
-TIMEOUT = float(os.environ.get("PETRICHOR_TEST_TIMEOUT", 60))
+TIMEOUT =float(os.environ.get("PETRICHOR_TEST_TIMEOUT", 60))
+# The editor checks run one after another in one editor. Beside the other
+# groups, that run takes about the default TIMEOUT, every check slowed alike;
+# three times it leaves room for a machine's speed to vary threefold, as the
+# macOS x86_64 runners' does (full-matrix.yml).
+EDITOR_TIMEOUT = 3 * TIMEOUT
 # A recovery that allocates without end once took the whole machine.
 MEMORY_LIMIT = 6 << 30
+# How long the processes of a run may take to end once it ends them. An editor
+# ended through its job lets go of its files some 50 ms later.
+ENDING = 30
 PROMPT = b"debug> "
 # A scene whose GDScript failed to load never quits, and no run expects it.
 GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
@@ -133,16 +173,17 @@ GDSCRIPT_NOT_LOADED = re.compile(rb'Failed to load script "[^"]*\.gd"')
 RELOADS = re.compile(r"^PETRICHOR_RELOAD_EVERY: (\d+) reloads\s*$", re.M)
 # An error that AddressSanitizer or UndefinedBehaviorSanitizer reports in a
 # sanitized engine or library, up to the summary that ends it. Each fails the
-# tests once, whichever run printed it (architecture §3).
+# tests once, whichever run printed it.
 SANITIZER_REPORT = re.compile(r"(?:==\d+==ERROR: \w+Sanitizer|\S+:\d+:\d+: runtime error: )(?s:.*?)SUMMARY: (\w+Sanitizer: [^\n]*)")
 sanitizer_reports = {}
 # The engine's own reports that its suppressions
 # (misc/error_suppressions/ubsan.txt) leave, and godot-cpp's, by their
-# summaries, which say where in Godot 4.7.2's source or godot-cpp's each is.
+# summaries, which say where in Godot 4.8-stable's source (6b1d992) or
+# godot-cpp's each is.
 UPSTREAM_REPORTS = {
     # godot-cpp's MethodBindVarArgBase calls the class derived from it as it
     # constructs (method_bind.hpp:201, 209), which the engine's own does
-    # through a static function (core/object/method_bind.h:213-214; ed1daf0).
+    # through a static function (core/object/method_bind.h:214-215).
     "UndefinedBehaviorSanitizer: dynamic-type-mismatch thirdparty/godot-cpp/include/godot_cpp/core/method_bind.hpp:209:51",
     # The engine's lookup of an object's script instance takes any instance
     # for an extension's (core/extension/gdextension_interface.cpp:1589),
@@ -150,57 +191,73 @@ UPSTREAM_REPORTS = {
     "UndefinedBehaviorSanitizer: dynamic-type-mismatch core/extension/gdextension_interface.cpp:1594:62",
     # The engine converts any finite float to int64_t as it prints it, as
     # print() in either language does with one beyond int64_t's range.
-    "UndefinedBehaviorSanitizer: float-cast-overflow core/string/ustring.cpp:1578:32",
+    "UndefinedBehaviorSanitizer: float-cast-overflow core/string/ustring.cpp:1583:32",
     # Godot issue #111048, which import_project() tells.
-    "UndefinedBehaviorSanitizer: null-pointer-use editor/doc/editor_help.cpp:3084:7",
+    "UndefinedBehaviorSanitizer: null-pointer-use editor/doc/editor_help.cpp:3159:7",
     "UndefinedBehaviorSanitizer: null-pointer-use editor/doc/doc_tools.cpp:422:16",
     # The engine's, with no frame of this library: as it starts, in the
     # editor, in GDScript, and in the games' audio, physics and drawing.
-    "UndefinedBehaviorSanitizer: invalid-null-argument core/string/ustring.cpp:227:14",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change drivers/png/image_loader_png.cpp:59:51",
-    "UndefinedBehaviorSanitizer: invalid-enum-load editor/docks/editor_dock_manager.cpp:373:45",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/docks/editor_dock_manager.cpp:373:37",
+    "UndefinedBehaviorSanitizer: invalid-null-argument core/string/ustring.cpp:232:14",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change drivers/png/image_loader_png.cpp:56:51",
+    "UndefinedBehaviorSanitizer: invalid-enum-load editor/docks/editor_dock_manager.cpp:389:101",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/docks/editor_dock_manager.cpp:389:93",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/2d/audio_stream_player_2d.h:58:28",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/3d/audio_stream_player_3d.h:83:28",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/particle_process_material.cpp:2271:24",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/font.cpp:1101:23",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/openxr/scene/openxr_composition_layer.cpp:819:24",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/property_list_helper.cpp:167:19",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/text_server_adv/text_server_adv.cpp:7038:18",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/thorvg/src/renderer/sw_engine/tvgSwCommon.h:398:12",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:453:32",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:453:46",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/resources/style_box_flat.cpp:442:35",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:485:97",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:486:97",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:1985:46",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:1985:18",
-    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:809:8",
-    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:816:52",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/3d/audio_stream_player_3d.h:84:28",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/particle_process_material.cpp:2279:24",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/font.cpp:1102:23",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/openxr/scene/openxr_composition_layer.cpp:828:24",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/property_list_helper.cpp:165:18",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/text_server_adv/text_server_adv.cpp:7087:18",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/thorvg/src/renderer/cpu_engine/tvgSwCommon.h:410:12",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:372:32",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero thirdparty/thorvg/src/common/tvgMath.cpp:372:46",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:464:98",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero scene/debugger/view_3d_controller.cpp:465:98",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:2002:46",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:2002:18",
+    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:772:8",
+    "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:779:52",
+    # The engine decodes a NodePath constant of an exported GDScript's binary
+    # tokens through int32_t (core/io/marshalls.cpp:631-633, from
+    # modules/gdscript/gdscript_tokenizer_buffer.cpp:193), which only a run
+    # from an exported pack reads.
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change core/io/marshalls.cpp:631:21",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change core/io/marshalls.cpp:633:8",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:156",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:23",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:176:28",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1389:62",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1426:62",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/audio/audio_stream.h:137:37",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/audio/audio_stream.cpp:229:27",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/freetype/src/raster/ftraster.c:2032:19",
-    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:715:39",
-    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:733:45",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/animation/animation_player.cpp:302:15",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1396:62",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/dr_libs/dr_mp3.h:1433:62",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/audio/audio_stream.h:137:37",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/audio/audio_stream.cpp:235:27",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/freetype/src/raster/ftraster.c:2050:19",
+    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:714:39",
+    "UndefinedBehaviorSanitizer: nullptr-with-offset thirdparty/freetype/src/base/ftstroke.c:732:45",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/libwebp/sharpyuv/sharpyuv.c:317:30",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:19",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:33",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:469:47",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:255:19",
-    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:255:33",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:466:19",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:466:33",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:466:47",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:459:4",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:460:4",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector3.h:461:4",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:257:19",
+    "UndefinedBehaviorSanitizer: float-divide-by-zero core/math/vector2.h:257:33",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/3d/sprite_3d.cpp:218:12",
-    "UndefinedBehaviorSanitizer: invalid-enum-load servers/rendering/shader_language.cpp:4299:9",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/rendering/shader_language.cpp:4299:9",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/packed_scene.cpp:1321:25",
-    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/script/script_editor_base.h:51:33",
-    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2735:54",
-    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2151:12",
+    "UndefinedBehaviorSanitizer: invalid-enum-load servers/rendering/shader_language.cpp:4434:9",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change servers/rendering/shader_language.cpp:4434:9",
+    "UndefinedBehaviorSanitizer: float-cast-overflow servers/rendering/rendering_server.cpp:623:18",
+    "UndefinedBehaviorSanitizer: float-cast-overflow servers/rendering/rendering_server.cpp:624:18",
+    "UndefinedBehaviorSanitizer: float-cast-overflow servers/rendering/rendering_server.cpp:693:19",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/resources/packed_scene.cpp:1402:25",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change scene/gui/tree.cpp:5726:18",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change editor/script/script_editor_base.h:62:33",
+    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2768:54",
+    "UndefinedBehaviorSanitizer: null-pointer-use scene/main/node.cpp:2169:12",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/harfbuzz/src/hb-bit-set.hh:1116:21",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/mbedtls/tf-psa-crypto/utilities/base64.c:48:54",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/mbedtls/tf-psa-crypto/utilities/base64.c:49:54",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/zstd/decompress/huf_decompress.c:1236:33",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change thirdparty/zstd/decompress/huf_decompress.c:1241:57",
 }
 
 
@@ -215,11 +272,11 @@ def without_sanitizer_reports(text, source):
     return SANITIZER_REPORT.sub("", text)
 
 
-def run(godot, *args, env=None):
+def run(godot, *args, env=None, timeout=None):
     """Runs to the end. A scene is stopped early when a GDScript file fails to
     load, and by the timeout when another script error keeps it from quitting.
     The editor (-e) quits by itself."""
-    running = Running(godot, *args, env=env)
+    running = Running(godot, *args, env=env, timeout=timeout)
     scanned = 0
     found = None
 
@@ -239,10 +296,15 @@ def run(godot, *args, env=None):
     return (-1, output + "\n(stopped: a GDScript file failed to load)") if broken else (code, output)
 
 
+class JobProcessIds(ctypes.Structure):
+    """JOBOBJECT_BASIC_PROCESS_ID_LIST, for up to 64 processes."""
+    _fields_ = [("assigned", ctypes.c_uint32), ("listed", ctypes.c_uint32), ("ids", ctypes.c_size_t * 64)]
+
+
 class Running:
     """A run whose output is read while it goes on, so that the test can answer it."""
 
-    def __init__(self, godot, *args, stdin=False, env=None):
+    def __init__(self, godot, *args, stdin=False, env=None, timeout=None):
         # In English: the checks read the editor's texts, which otherwise take
         # the language of the editor's settings or of the system
         # (editor/settings/editor_settings.cpp:1458-1465, 2031-2059; ed1daf0).
@@ -264,12 +326,13 @@ class Running:
             limits = (ctypes.c_uint64 * 18)()
             limits[2] = 0x2000
             ctypes.windll.kernel32.SetInformationJobObject(self.job, 9, limits, 144)
+            self.held = []
             ctypes.windll.kernel32.AssignProcessToJobObject(self.job, ctypes.c_void_p(int(self.process._handle)))
             ctypes.windll.ntdll.NtResumeProcess(ctypes.c_void_p(int(self.process._handle)))
         self.output = bytearray()
         self.ended = False
         self.changed = threading.Condition()
-        self.deadline = time.monotonic() + TIMEOUT
+        self.deadline = time.monotonic() + (TIMEOUT if timeout is None else timeout)
         self.timed_out = self.over_memory = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
@@ -295,12 +358,40 @@ class Running:
 
     def kill(self):
         """Ends the run with every process it started: a console executable
-        starts the engine as a process of its own."""
+        starts the engine as a process of its own. finish() waits until each
+        has ended."""
         if sys.platform == "win32":
+            self._hold()
             ctypes.windll.kernel32.TerminateJobObject(self.job, 1)
         else:
             subprocess.run(["pkill", "-KILL", "-P", str(self.process.pid)])
             self.process.kill()
+
+    def _hold(self):
+        """Takes a handle to each process of the job, to wait on. The job stops
+        counting a process it ends at once, but the process holds the files
+        it mapped, such as the copy of a library it loaded, until it has
+        ended, which its handle tells."""
+        ids = JobProcessIds()
+        ctypes.windll.kernel32.QueryInformationJobObject(self.job, 3, ctypes.byref(ids), ctypes.sizeof(ids), None)
+        for pid in ids.ids[:ids.listed]:
+            if handle := ctypes.windll.kernel32.OpenProcess(0x100000, False, ctypes.c_uint32(pid)):  # SYNCHRONIZE
+                self.held.append((pid, handle))
+
+    def _end_all(self):
+        """Ends the processes of the run that are left and waits until each
+        has ended, so that none holds a file of its project any more: the ids
+        of those that have not within ENDING."""
+        if sys.platform != "win32":
+            return []
+        self.kill()
+        deadline = time.monotonic() + ENDING
+        kernel32 = ctypes.windll.kernel32
+        left = [pid for pid, handle in self.held if kernel32.WaitForSingleObject(ctypes.c_void_p(handle), int(max(0, deadline - time.monotonic()) * 1000)) != 0]
+        for _, handle in self.held:
+            kernel32.CloseHandle(ctypes.c_void_p(handle))
+        self.held = []
+        return left
 
     def _read(self):
         while chunk := self.process.stdout.read1(4096):
@@ -340,9 +431,12 @@ class Running:
             self.kill()
             code = self.process.wait()
             self.timed_out = True
+        left = self._end_all()
         self.reader.join()
         if sys.platform == "win32":
             ctypes.windll.kernel32.CloseHandle(self.job)
+        if left:
+            raise RuntimeError(f"processes {left} of godot {' '.join(map(str, self.process.args[1:]))} were still running {ENDING} s after the run ended them")
         text = without_sanitizer_reports(self.output.decode("utf-8", "replace"), f"godot {' '.join(map(str, self.process.args[1:]))}")
         if self.over_memory:
             return -1, text + f"\n(stopped: Godot held more than {MEMORY_LIMIT >> 30} GB)"
@@ -486,7 +580,7 @@ def run_stale_bytecode(godot):
     inherit_base.pet and layout_base.pet replaced by other versions while the
     scripts that use them are not built again, is the way to break it."""
     code, output = run(godot, "--path", str(PROJECT), "res://language/stale/stale_test.tscn")
-    expect_run("stale bytecode: as built", code, output, ["stale: 2", "stale member: true static: true in place: 2", "stale inheritance: valid: 1", "stale layout: valid: 1"])
+    expect_run("stale bytecode: as built", code, output, ["stale: 2", "stale member: true static: true in place: 2", "stale part: 2", "stale inheritance: valid: 1", "stale layout: valid: 1"])
     with scratch() as project:
         for name in ("callee", "inherit_base", "layout_base"):
             shutil.copy(project / STALE / f"{name}_changed.pet", project / STALE / f"{name}.pet")
@@ -496,6 +590,8 @@ def run_stale_bytecode(godot):
     expect("stale bytecode: a call to a changed signature is a program error", code == 0 and changed in output and "stale: 0" in output, output)
     retyped = ['"held" is not the member this script was compiled against.', "A static variable of res://language/stale/callee.pet is not the one this script was compiled against.", '"counts" is not the member this script was compiled against.', "caller.pet:19"]
     expect("stale bytecode: a member or static variable whose type changed is a program error, also where it is used in place", all(text in output for text in retyped) and "stale member: false static: false in place: 0" in output, output)
+    gone = "res://language/stale/callee.pet.Part cannot be loaded."
+    expect("stale bytecode: a class that cannot be loaded is named as errors name types (spec §8.4)", gone in output and "stale part: 0" in output, output)
     refused = "inherit_derived.pet Base method declaration changed. Rebuild the project."
     expect("stale bytecode: a class whose base changed is refused", refused in output and "stale inheritance: rejected" in output, output)
     relaid = "layout_derived.pet Inherited member layout changed. Rebuild the project."
@@ -503,19 +599,10 @@ def run_stale_bytecode(godot):
 
 
 def drain(connection):
-    """Reads the game's messages to the editor, which are not checked here,
-    and continues each break the game enters. Before 4.5 it stops at an error
-    though breakpoints are skipped, as there is no set_ignore_error_breaks
-    (core/debugger/remote_debugger.cpp:404, 568-573; 4.4.1-stable)."""
-    entered = encode_variant("debug_enter")
-    received = bytearray()
-    continued = 0
+    """Keep the game's debugger connection drained while it runs."""
     try:
-        while chunk := connection.recv(65536):
-            received.extend(chunk)
-            for _ in range(received.count(entered) - continued):
-                send_editor_message(connection, "continue", [])
-                continued += 1
+        while connection.recv(65536):
+            pass
     except OSError:
         pass
 
@@ -529,55 +616,7 @@ BEFORE = [
     # GDScript's @export_multiline takes a hint from 4.6.
     ("4.6", "language/annotation_check.pet", '@export_multiline("Hint")', "@export_multiline"),
     ("4.6", "language/annotation_reference.gd", '@export_multiline("Hint")', "@export_multiline"),
-    ("4.5", "language/annotation_check.pet", "@export_file_path pub", "@export_file pub"),
-    ("4.5", "language/annotation_reference.gd", "@export_file_path var", "@export_file var"),
-    ("4.5", "language/constant_check.pet", "PROPERTY_HINT_FILE_PATH", "PROPERTY_HINT_FILE"),
-    ("4.5", "language/language_test.gd", "PROPERTY_HINT_FILE_PATH", "PROPERTY_HINT_FILE"),
-    ("4.5", "language/container_check.pet", "resources.duplicate_deep(Resource.DEEP_DUPLICATE_ALL)", "resources.duplicate(true)"),
-    ("4.5", "language/language_test.gd", '"true true [1] false"', '"true true [1] true"'),
-    # GDScript exports a Variant from 4.5, and this language a value type's T?
-    # too, which the inspector edits as a Variant from 4.5.
-    ("4.5", "language/annotation_check.pet", "@export pub var anything: Variant", "pub var anything: Variant"),
-    ("4.5", "language/annotation_reference.gd", "@export var anything: Variant", "var anything: Variant"),
-    ("4.5", "language/export_revert.pet", "@export pub var maybe: Hit?", "@export pub var maybe: Hit"),
-    # Logger is from 4.5 (ERROR_LOG_BEFORE_LOGGER).
-    ("4.5", "language/language_test.gd", "OS.add_logger(", "ErrorLog.add_logger("),
-    ("4.5", "language/language_test.gd", "OS.remove_logger(", "ErrorLog.remove_logger("),
-    ("4.5", "addons/petrichor_checks/plugin.gd", "OS.add_logger(", "ErrorLog.add_logger("),
-    ("4.5", "addons/petrichor_checks/plugin.gd", "OS.remove_logger(", "ErrorLog.remove_logger("),
-    ("4.5", "addons/petrichor_checks/plugin.gd", " extends Logger:", " extends RefCounted:"),
-    ("4.5", "addons/petrichor_checks/plugin.gd", "Array[ScriptBacktrace]", "Array"),
-    ("4.5", "addons/petrichor_checks/plugin.gd", "error_type == ERROR_TYPE_WARNING", "error_type == 2"),
-    # Godot 4.4 reports the override twice.
-    ("4.5", "addons/petrichor_checks/plugin.gd", '["editor_inherit_child.pet:3: The override widens its base return type."]', '["editor_inherit_child.pet:3: The override widens its base return type.", "editor_inherit_child.pet:3: The override widens its base return type."]'),
-    # The engine's texts before 4.5 (core/io/resource_loader.cpp:344,
-    # modules/gdscript/gdscript_warning.cpp:120; 4.4.1-stable).
-    ("4.5", "language/language_test.gd", "Failed loading resource: res://language/missing.tres.", "Failed loading resource: res://language/missing.tres. Make sure resources have been imported by opening the project in the editor at least once."),
-    ("4.5", "language/language_test.gd", "keyword is unnecessary because", "keyword not needed in this case, because"),
 ]
-
-# Before 4.5 the checks cannot read the engine's errors, as there is no
-# Logger: each check takes those it expects as reported, and expect_run()
-# finds each in the output, and no other.
-ERROR_LOG_BEFORE_LOGGER = '''@tool
-extends RefCounted
-
-
-static func add_logger(_logger: Object) -> void:
-	pass
-
-
-static func remove_logger(_logger: Object) -> void:
-	pass
-
-
-func compare(expected: Array[String], prefix: String) -> String:
-	var where := RegEx.create_from_string("^[^:]+:\\\\d+: ")
-	for error in expected:
-		var found := where.search(error)
-		print(prefix, ": expected error: ", error.substr(found.get_end()) if found else error)
-	return ""
-'''
 
 
 # Checks of what an engine has from a version, which fail before it; one that
@@ -605,8 +644,6 @@ def needed(name):
 
 
 def for_engine(root):
-    if older(ENGINE, "4.5") and (root / "error_log.gd").is_file():
-        (root / "error_log.gd").write_text(ERROR_LOG_BEFORE_LOGGER, encoding="utf-8")
     for version, file, text, before in BEFORE:
         path = root / file
         if older(ENGINE, version) and path.is_file():
@@ -635,13 +672,25 @@ def scratch():
         yield project
 
 
+def write_line_breaks(project):
+    """The strings of spec §2.2 in a copy of the test project with LF line
+    breaks and, in their _crlf copies, with CRLF. A checkout may give them
+    either, as git's autocrlf gives CRLF."""
+    for name in ("strings_check.pet", "strings_reference.gd"):
+        source = project / "language" / name
+        text = source.read_bytes().replace(b"\r\n", b"\n")
+        source.write_bytes(text)
+        source.with_stem(source.stem + "_crlf").write_bytes(text.replace(b"\n", b"\r\n"))
+
+
 def prepare_project(work):
     """The groups of the test project run on a copy of it in `work`, so that a
-    run changes nothing in the repository, and two runs share nothing
-    (architecture §3). For an engine other than the default one, or a
-    double-precision one, the copy has the build for it (SConstruct), as the
-    tracked one has the default build and names its version as the least it
-    loads in."""
+    run changes nothing in the repository. On Windows and Linux the editor's
+    settings, data and caches are in `work` too, so that two runs share none
+    of them; macOS takes them from HOME, which stays. For an engine other than
+    the default one, or a double-precision one, the copy has the build for it
+    (SConstruct), as the tracked one has the default build and names its
+    version as the least it loads in."""
     global PROJECT
     libraries = HERE / "project" / "bin"
     if older(ENGINE, DEFAULT_ENGINE) or DOUBLE:
@@ -650,18 +699,24 @@ def prepare_project(work):
             sys.exit(f"{libraries} is missing. Build it with: scons api_version={ENGINE}" + (" precision=double custom_api_file=<the engine's extension_api.json>" if DOUBLE else ""))
     PROJECT = work / "project"
     copy_with_libraries(HERE / "project", PROJECT, libraries, shutil.ignore_patterns(".godot"))
+    write_line_breaks(PROJECT)
+    # Windows keeps the editor's data with its settings, and so does Linux here
+    # (platform/windows/os_windows.cpp:2452-2474, platform/linuxbsd/os_linuxbsd.cpp:890-933,
+    # editor/file_system/editor_paths.cpp:183-195; 6b1d992).
+    config = work / "config"
+    cache = work / "cache"
+    config.mkdir()
+    cache.mkdir()
+    if sys.platform == "win32":
+        os.environ.update(APPDATA=str(config), LOCALAPPDATA=str(cache))
+    elif sys.platform == "linux":
+        os.environ.update(XDG_CONFIG_HOME=str(config), XDG_DATA_HOME=str(config), XDG_CACHE_HOME=str(cache))
     if libraries.parent == HERE / "project":
         return
-    # Before 4.6 the editor takes its language from its settings, not from
-    # --language (editor/settings/editor_settings.cpp:431, 1324-1332;
-    # 4.5.2-stable), so the runs, which read English texts, take settings of
-    # their own.
     if older(ENGINE, "4.6"):
-        config = work / "config"
         settings = config / ("Godot" if sys.platform == "win32" else "godot") / f"editor_settings-{ENGINE}.tres"
         settings.parent.mkdir(parents=True)
         settings.write_text('[gd_resource type="EditorSettings" format=3]\n\n[resource]\ninterface/editor/editor_language = "en"\n', encoding="utf-8")
-        os.environ["APPDATA" if sys.platform == "win32" else "XDG_CONFIG_HOME"] = str(config)
     (PROJECT / "petrichor.gdextension").write_text(extension_for(ENGINE), encoding="utf-8")
     for_engine(PROJECT)
 
@@ -795,7 +850,7 @@ def prepare_deck(project):
 
 def migrate(project, migrated):
     """Puts each migrated script in place of its GDScript original, as the
-    migration tool does (architecture §3)."""
+    migration tool does."""
     replaced = {}
     for script in migrated.rglob("*.pet"):
         relative = script.relative_to(migrated)
@@ -833,6 +888,7 @@ def expect(name, ok, output=""):
     version = needed(name)
     if version and not ok:
         say(f"known   {name} (needs Godot {version})")
+        waiting.append(name)
         return
     if version:
         ok, name = False, f"{name}: passes, though listed as needing Godot {version}"
@@ -842,7 +898,9 @@ def expect(name, ok, output=""):
         if output:
             say(output)
             failed = [line.strip() for line in output.splitlines() if ": FAILED" in line]
-            # The checks of a run share its process (architecture §3).
+            # The checks of a run share its process, which starts the engine once
+            # for them all, so a failure may follow from one before; an editor
+            # check runs alone with --check=<name>.
             if len(failed) > 1:
                 say(f"The first failure is {failed[0]!r}; the {len(failed) - 1} after it may follow from it.")
         for library in sorted(set(re.findall(r"petrichor\.[\w.]+\.dll(?=\+0x)", output))):
@@ -899,7 +957,7 @@ def expect_run(name, code, output, lines=(), expected_errors=()):
 def reloading(name, godot, every, *args):
     """Spec §12.4: the run, and again for each n of `every`, with every n-th
     function of this language entered first reloading its file from the same
-    text and bytecode (PETRICHOR_RELOAD_EVERY, architecture §3). Each
+    text and bytecode (PETRICHOR_RELOAD_EVERY). Each
     reloads, as the count the library prints at exit tells, and prints what
     the first did, line for line, but for the ids of objects, of which a
     reload makes more."""
@@ -926,6 +984,14 @@ def expected_errors(output, prefix):
 
 
 def main():
+    temp_root = ROOT / "build" if sys.platform == "win32" else None
+    if temp_root is not None:
+        temp_root.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="petrichor-tests-", dir=temp_root) as work:
+        run_groups(Path(work))
+
+
+def run_groups(work):
     # The engine prints characters that a console of a Windows code page lacks.
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
@@ -957,19 +1023,20 @@ def main():
     DOUBLE = "double" in version
     dotnet = "mono" in version
     HOST_FEATURES = HOST_FEATURES | {"double" if DOUBLE else "single"}
-    work = tempfile.TemporaryDirectory(prefix="petrichor-tests-")
-    prepare_project(Path(work.name))
+    prepare_project(work)
     editor_library = PROJECT / host_library("editor")
     if not editor_library.is_file():
         sys.exit(f"{editor_library} is missing. Build it with: scons")
 
-    # The lsp, pet, fps, ring, deck and reverse groups prepare projects of
-    # their own, so they run beside the groups of the test project.
+    # The lsp, pet, cycles, fps, ring, deck and reverse groups prepare
+    # projects of their own, so they run beside the groups of the test project.
     finishes = []
     if wanted("lsp"):
         finishes.append(beside("lsp", run_lsp_group, godot))
     if wanted("pet"):
         finishes.append(beside("pet", run_pet_group, godot))
+    if wanted("cycles"):
+        finishes.append(beside("cycles", run_cycles_group, godot))
     if wanted("fps"):
         finishes.append(beside("fps", run_migration_group, godot, "fps", prepare_fps, FPS_MIGRATED, True))
     if wanted("ring"):
@@ -986,7 +1053,7 @@ def main():
     elif not only:
         print(f"dotnet: skipped, as {godot} is not a .NET build")
 
-    if not only or only - {"lsp", "pet", "fps", "ring", "deck", "reverse", "dotnet", "differential"}:
+    if not only or only - {"lsp", "pet", "cycles", "fps", "ring", "deck", "reverse", "dotnet", "differential"}:
         # The game reads the bytecode the editor writes (architecture §2.4).
         # The checked build runs on an imported project, as import_project()
         # explains.
@@ -996,12 +1063,12 @@ def main():
 
     if wanted("game"):
         code, output = run(godot, "--path", str(PROJECT))
-        expect_run("game run", code, output, GAME_OUTPUT)
+        expect_run("game run", code, output, GAME_OUTPUT, [CYCLE_CHECK_ERROR])
 
     if wanted("editor"):
         # The checks write files, and a check stopped midway leaves them.
         with scratch() as project:
-            code, output = run(godot, "-e", "--path", str(project), "--", "--editor-checks" + (f"={check}" if check else ""))
+            code, output = run(godot, "-e", "--path", str(project), "--", "--editor-checks" + (f"={check}" if check else ""), timeout=EDITOR_TIMEOUT)
         passed = expect_run("editor checks", code, output, ["editor check: 0 failure(s)"], expected_errors(output, "editor check"))
         if not passed and not check and (first := re.search(r"editor check: FAILED in (\w+): ", output)):
             say(f"Run the check that failed first alone: python tests/engine/run.py <godot> editor --check={first[1]}")
@@ -1017,10 +1084,11 @@ def main():
         code, output = run(godot, "--path", str(PROJECT), "res://language/leak.tscn")
         reloading("leaks at exit", godot, reload_every, "--path", str(PROJECT), "res://language/leak.tscn")
         expect_run("leaks at exit", code, output, [
+            "exit static predelete",
             "WARNING: 4 objects of this language leaked at exit, at 3 places:",
-            "2 × LeakPair, made at res://language/leak_check.pet:18 in pair()",
+            "2 × LeakPair, made at res://language/leak_check.pet:23 in pair()",
             "1 × AccessorCheck, made outside this language",
-            "1 × Node, made at res://language/leak_check.pet:8 in _ready()",
+            "1 × Node, made at res://language/leak_check.pet:11 in _ready()",
         ], ["2 resources still in use at exit (run with --verbose for details)."])
         run_stale_bytecode(godot)
         # The generated cases of typed containers, which reloads do not change.
@@ -1040,7 +1108,8 @@ def main():
     for summary, report in sanitizer_reports.items():
         expect(f"sanitizers: {summary}", False, report)
 
-    print(f"{len(failures)} failure(s)")
+    allowed = [(sum(departing), "case(s) as known departures from the spec"), (len(waiting), "check(s) known to need a newer Godot")]
+    print("; ".join([f"{len(failures)} failure(s)"] + [f"{count} {what}" for count, what in allowed if count]))
     sys.exit(1 if failures else 0)
 
 
@@ -1060,7 +1129,7 @@ def errors_in(output):
 
 
 def run_migration_group(godot, name, prepare, migrated_scripts, check_format, *scene):
-    """A real project runs with its migrated scripts (architecture §3). The
+    """A real project runs with its migrated scripts. The
     original reports errors of its own in a headless run, such as the FPS
     kit's sounds still playing at exit and weapon models it removes without
     freeing, so the migrated run may only repeat those, and keep no resource
@@ -1080,17 +1149,17 @@ def run_migration_group(godot, name, prepare, migrated_scripts, check_format, *s
         scripts = sorted(migrated_scripts.rglob("*.pet"))
         # Trigger the same scene analysis as a migrated script; this file is
         # never attached to a node and the original game stays GDScript. The
-        # build imports the copy in its first scan.
+        # copy is imported first, as pet does, so that the build's editor
+        # loads the library as it starts: one that loads it in its first
+        # scan runs no command.
         baseline = original / "petrichor_analysis_baseline.pet"
         assert not baseline.exists()
         baseline.write_text("extends Node\n", encoding="utf-8")
+        import_project(godot, original)
         code, output = run(godot, "-e", "--path", str(original), "--", "--petrichor-build")
         baseline.unlink()
         baseline.with_name(baseline.name + ".uid").unlink(missing_ok=True)
-        # Not its exit code: the first editor run of a fresh copy can crash at
-        # exit, as import_project() explains, and does when the build is
-        # quick. The migrated build below starts from the imported copy and is
-        # checked in full.
+        # Its errors only; the migrated build below is checked in full.
         expect(f"{name} original analysis baseline", ", 0 with errors" in output, output)
         known_build_errors = set(errors_in(output))
         code, output = run(godot, "--verbose", "--path", str(original), *scene)
@@ -1169,7 +1238,7 @@ def run_reverse_group(godot):
     tests' scripts that convert back to GDScript give the results they gave,
     line for line. Converted, a script can give errors to the .pet files that
     stay, which see it as GDScript (spec §11.1), and to the GDScript calling
-    it, which GDScript reports as it loads (architecture §6.6). So each
+    it, which GDScript reports as it loads. So each
     script that those name stays, with its inheritance tree, until none has
     an error; one converted back that GDScript refuses is a failure."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -1228,10 +1297,10 @@ def run_dotnet_group(godot, dotnet):
     the project it opens. The editor builds the C# with the .NET SDK
     (main/main.cpp:5181-5194; ed1daf0), then this language's scripts."""
     if not dotnet:
-        expect("dotnet: the editor is a .NET build", False, f"{godot} is not. The group needs Godot 4.7's .NET editor.")
+        expect("dotnet: the editor is a .NET build", False, f"{godot} is not. The group needs a .NET editor of Godot.")
         return
     if shutil.which("dotnet") is None:
-        expect("dotnet: the .NET SDK is on PATH", False, "dotnet was not found. The editor builds the group's C# with the .NET SDK 8 or later.")
+        expect("dotnet: the .NET SDK is on PATH", False, "dotnet was not found. The editor builds the group's C# with the .NET SDK, 8 or later for Godot 4.7 and 10 from 4.8.")
         return
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp) / "dotnet"
@@ -1244,16 +1313,32 @@ def run_dotnet_group(godot, dotnet):
             expect("dotnet: the editor builds the C# assembly", False, output)
             return
         # The static view of C# classes refuses what spec §11.1 says it does.
+        # An exported object property and an object result are of the class
+        # that the C# source generators name: from 4.8 a [GlobalClass] or else
+        # the native class, before none for a property and the native class for
+        # a result (in modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/,
+        # ExtensionMethods.cs:51-60, ScriptPropertiesGenerator.cs:632-636,
+        # 702-703, ScriptMethodsGenerator.cs:368-371, 6b1d992;
+        # ScriptPropertiesGenerator.cs:626-627, ScriptMethodsGenerator.cs:401-404,
+        # ed1daf0).
+        target, twin = ("Object", "Node") if older(ENGINE, "4.8") else ("Node", "Counter")
         code, output = run(godot, "-e", "--path", str(project), "--", "--petrichor-build")
-        refused = [(message, line) for line, message in re.findall(r"^cs_limits\.pet:(\d+):\d+: error: ([^\r\n]*)", output, flags=re.M)]
+        refused = {}
+        for line, message in re.findall(r"^cs_limits\.pet:(\d+):\d+: error: ([^\r\n]*)", output, flags=re.M):
+            refused.setdefault(int(line), []).append(message)
         expect("dotnet build: only cs_limits.pet has errors", ", 1 with errors" in output, output)
-        expect("dotnet build: a C# class has no constructor arguments and no constants, its object members and results are T?, and its untyped ones Variant", [
-            ('Function "new()" takes 0 argument(s), 1 given.', "6"),
-            ('Counter has no constant "Limit".', "7"),
-            ("Cannot assign a value of type Object? as Node.", "8"),
-            ("Cannot assign a value of type Node? as Node.", "9"),
-            ("Cannot assign a value of type Variant as int. Convert it first with int(v), or narrow it with `if v is int:`.", "10"),
-        ] == refused, output)
+        expect("dotnet build: cs_limits.pet has one error on each of lines 6 to 10", {line: len(messages) for line, messages in refused.items()} == dict.fromkeys(range(6, 11), 1), output)
+        # Each line for its reason, or for its value's type, named whole (Node?
+        # is not Node??); the compiler's tests hold the rest of the wording.
+        for line, shown, pattern in (
+            (6, "a C# class has no constructor arguments", r"takes 0 argument\(s\)"),
+            (7, "a C# class has no constants", r'no constant "Limit"'),
+            (8, f"an exported object property of a C# class is {target}?", rf"(?<![\w.]){target}\?(?![\w.?])"),
+            (9, f"an object result of a C# class is {twin}?", rf"(?<![\w.]){twin}\?(?![\w.?])"),
+            (10, "an untyped property of a C# class is Variant", r"(?<![\w.])Variant(?![\w.?])"),
+        ):
+            messages = refused.get(line, [])
+            expect(f"dotnet build: {shown}", any(re.search(pattern, message) for message in messages), "\n".join(messages) or f"line {line} has no error")
         code, output = run(godot, "--path", str(project))
         expect_run("dotnet run", code, output, ["dotnet: 0 failure(s)"], expected_errors(output, "dotnet"))
 
@@ -1390,8 +1475,9 @@ class LspClient:
     def open(self, uri, text, version=1):
         self.notify("textDocument/didOpen", {"textDocument": {"uri": uri, "languageId": "petrichor", "version": version, "text": text}})
 
-    def initialize(self, annotations=True, view=None):
-        document = {"completion": {"completionItem": {"snippetSupport": True}}, "codeAction": {"disabledSupport": True, "resolveSupport": {"properties": ["edit"]}}, "rename": {"honorsChangeAnnotations": annotations}}
+    def initialize(self, annotations=True, view=None, resolves=True):
+        actions = {"disabledSupport": True, **({"resolveSupport": {"properties": ["edit"]}} if resolves else {})}
+        document = {"completion": {"completionItem": {"snippetSupport": True}}, "codeAction": actions, "rename": {"honorsChangeAnnotations": annotations}}
         workspace = {"applyEdit": True, "workspaceEdit": {"changeAnnotationSupport": {}}}
         options = {} if view is None else {"initializationOptions": {"view": view}}
         return self.request("initialize", {"capabilities": {"workspace": workspace, "textDocument": document}, **options})
@@ -1443,9 +1529,9 @@ def hold(project, editor, name, printed, content=""):
 
 
 def run_lsp_group(godot):
-    """The language server (architecture §2.4) in a headless editor on a copy
+    """The language server (architecture §6.5) in a headless editor on a copy
     of tests/engine/lsp, at a path with a space and CJK."""
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(dir=PROJECT.parent) as tmp:
         project = Path(tmp).resolve() / "lsp 项目"
         shutil.copytree(LSP, project)
         # With CRLF, as a Windows checkout may write it; its tab in Godot has
@@ -1505,8 +1591,23 @@ def lsp_reply(stream, id):
     return body[0] if body else None
 
 
+def run_pet(project, *args, env=None):
+    # A headless command's log replaces pet.log as pet ends
+    # (src/pet/pet.cpp, run_headless). Read it before the next command.
+    executable = project / "addons" / "petrichor" / PET
+    try:
+        ran = subprocess.run([executable, *args], capture_output=True, timeout=TIMEOUT, env=env)
+    except subprocess.TimeoutExpired:
+        for log in (project / ".godot" / "petrichor").glob("*.log"):
+            say(f"End of {log}:\n" + log.read_text(encoding="utf-8", errors="replace")[-4000:])
+        raise
+    if "--godot" in args:
+        read_pet_logs(project)
+    return ran.returncode, ran.stdout.decode("utf-8", "replace"), ran.stderr.decode("utf-8", "replace")
+
+
 def run_pet_group(godot):
-    """pet (architecture §6.5) in a project's addons/petrichor/. Without a
+    """pet (spec §13.1) in a project's addons/petrichor/. Without a
     service it runs a headless editor, which imports a fresh copy first. With
     one it asks the service, which reads the files as they are, imported files
     as their imports are, and refuses a service of another build."""
@@ -1525,42 +1626,103 @@ def run_pet_group(godot):
         script = project / "broken.pet"
         script.write_text('extends Node\n\n\nfunc _ready() -> void:\n\tvar x: int = "a"\n', encoding="utf-8")
 
-        def pet(*args, env=None):
-            ran = subprocess.run([addon / PET, *args], capture_output=True, timeout=TIMEOUT, env=env)
-            return ran.returncode, ran.stdout.decode("utf-8", "replace"), ran.stderr.decode("utf-8", "replace")
-
+        pet = partial(run_pet, project)
         code, out, err = pet("--version")
         version = (ROOT / "VERSION").read_text(encoding="utf-8").strip()
         expect("pet: --version prints the version the repository's VERSION gives", (code, out) == (0, f"petrichor {version}\n"), out + err)
         error = "broken.pet:5:15: error: Cannot assign a value of type String as int."
         summary = "petrichor check: 1 script(s), 0 scene(s), 0 resource file(s), {} with errors"
+        started = time.monotonic()
         code, headless, err = pet("check", "--godot", godot)
+        say(f"first pet check (--import and --petrichor-check combined) took {time.monotonic() - started:.2f} s")
         expect("pet: without a service, a headless editor checks a fresh copy, and pet prints only the command's text", (code, headless.splitlines()) == (1, [error, summary.format(1)]), headless + err)
         expect("pet: check writes no bytecode", not list(project.glob(".godot/**/*.petc")))
 
+        def stand_in(name, source):
+            """An executable that pet can run as its editor: the Python source."""
+            script = Path(tmp) / f"{name}.py"
+            script.write_text(source, encoding="utf-8")
+            if sys.platform == "win32":
+                wrapper = Path(tmp) / f"{name}.cmd"
+                wrapper.write_text(f'@"{sys.executable}" "{script}" %*\n', encoding="utf-8")
+            else:
+                wrapper = Path(tmp) / f"{name}.sh"
+                wrapper.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+                wrapper.chmod(0o755)
+            return str(wrapper)
+
         # A stand-in for an editor that crashes as it exits (godot#111048):
         # after renaming its whole result into place, or before.
-        stand_in = Path(tmp) / "crashing.py"
-        stand_in.write_text(
+        crashing = stand_in(
+            "crashing",
             "import os, sys\n"
             "out = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('--petrichor-output='))\n"
             "open(out + '.tmp', 'w', newline='').write('1\\nbroken.pet:1:1: error: stand-in\\n')\n"
             "if os.environ['PET_RENAMED'] == '1':\n"
             "    os.replace(out + '.tmp', out)\n"
             "sys.exit(134)\n",
-            encoding="utf-8",
         )
-        if sys.platform == "win32":
-            crashing = Path(tmp) / "crashing.cmd"
-            crashing.write_text(f'@"{sys.executable}" "{stand_in}" %*\n', encoding="utf-8")
-        else:
-            crashing = Path(tmp) / "crashing.sh"
-            crashing.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{stand_in}" "$@"\n', encoding="utf-8")
-            crashing.chmod(0o755)
-        code, out, err = pet("check", "--godot", str(crashing), env={**os.environ, "PET_RENAMED": "1"})
+        code, out, err = pet("check", "--godot", crashing, env={**os.environ, "PET_RENAMED": "1"})
         expect("pet: a whole result counts though the editor then crashes", (code, out) == (1, "broken.pet:1:1: error: stand-in\n"), out + err)
-        code, out, err = pet("check", "--godot", str(crashing), env={**os.environ, "PET_RENAMED": "0"})
+        code, out, err = pet("check", "--godot", crashing, env={**os.environ, "PET_RENAMED": "0"})
         expect("pet: an editor that crashes before its result is whole gives 2, with its log", code == 2 and "pet.log" in err and not out, out + err)
+
+        # Two commands at once, whose editors write their results and end only
+        # later: the first ends after the second has written its own.
+        lingering = stand_in(
+            "lingering",
+            "import os, sys, time\n"
+            "out = next(a.split('=', 1)[1] for a in sys.argv if a.startswith('--petrichor-output='))\n"
+            "command = next(a[12:] for a in sys.argv if a in ('--petrichor-check', '--petrichor-build'))\n"
+            "open(out + '.tmp', 'w', newline='').write(f'0\\n{command}\\n')\n"
+            "os.replace(out + '.tmp', out)\n"
+            "time.sleep({'check': 2, 'build': 3}[command])\n",
+        )
+        first = subprocess.Popen([addon / PET, "check", "--godot", lingering], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        time.sleep(1)
+        code, out, err = pet("build", "--godot", lingering)
+        first_out, first_err = (text.decode("utf-8", "replace") for text in first.communicate(timeout=TIMEOUT))
+        expect("pet: two commands at once each print their own result", (first.returncode, first_out, code, out) == (0, "check\n", 0, "build\n"), first_out + first_err + out + err)
+
+        if sys.platform == "win32":
+            # A stand-in for another process that has the project open: it maps
+            # the copy of the library that an editor loads, ~<library>, as an
+            # image, as the editor does (platform/windows/os_windows.cpp:487-501;
+            # 6b1d992), with none of its code run (DONT_RESOLVE_DLL_REFERENCES).
+            library = addon / "bin" / Path(host_library("editor")).name
+            holder = Path(tmp) / "holder.py"
+            holder.write_text(
+                "import ctypes, os, shutil, sys, time\n"
+                "library, copy, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])\n"
+                "if os.path.exists(copy):\n"
+                "    os.remove(copy)\n"
+                "shutil.copy(library, copy)\n"
+                "kernel32 = ctypes.WinDLL('kernel32')\n"
+                "kernel32.LoadLibraryExW.restype = ctypes.c_void_p\n"
+                "print('held' if kernel32.LoadLibraryExW(copy, None, 1) else 'not held', flush=True)\n"
+                "time.sleep(seconds)\n",
+                encoding="utf-8",
+            )
+
+            def hold(seconds):
+                process = subprocess.Popen([sys.executable, holder, library, library.with_name("~" + library.name), str(seconds)], stdout=subprocess.PIPE, text=True)
+                return process, process.stdout.readline().strip() == "held"
+
+            holding, held = hold(TIMEOUT)
+            result = Path(tmp) / "late.out"
+            try:
+                code, output = Running(godot, "-e", "--path", str(project), "--", "--petrichor-check", f"--petrichor-output={result}").finish()
+            finally:
+                holding.kill()
+                holding.wait()
+            text = result.read_text(encoding="utf-8") if result.exists() else ""
+            expect("pet: an editor that cannot copy the library as it starts, as while another process holds the copy, loads it in its first scan, and then runs no command and says why", held and "Error copying library" in output and text.startswith("2\n") and "another Godot process" in text, text + output)
+
+            holding, held = hold(4)
+            code, out, err = pet("check", "--godot", godot)
+            holding.wait()
+            log = (project / ".godot" / "petrichor" / "pet.log").read_text(encoding="utf-8", errors="replace")
+            expect("pet: while another process holds the library's copy and serves no project, pet waits until it lets go, so that its editor loads the library as it starts", held and (code, out) == (1, headless) and "waiting" in err and "Error copying library" not in log, out + err + log)
 
         info = project / ".godot" / "petrichor" / "lsp.json"
         editor = Running(godot, "-e", "--path", str(project), "--", "--petrichor-lsp")
@@ -1657,28 +1819,320 @@ def run_pet_group(godot):
                     copy.unlink()
                 except OSError:
                     time.sleep(0.1)
-        # Before 4.5 a headless editor makes a preview of each scene it
-        # imports, as of the GLBs, and the dummy renderer has no image for it
-        # (editor/import/3d/resource_importer_scene.cpp:3185,
-        # editor/editor_interface.cpp:212; 4.4.1-stable).
-        errors = [line for line in output.splitlines() if "ERROR" in line and not (older(ENGINE, "4.5") and 'Parameter "t" is null' in line)]
+        errors = [line for line in output.splitlines() if "ERROR" in line]
         expect("pet: the service reports no errors", not errors, output)
-        read_pet_logs(project)
+    check_imported_before_addon(godot)
+    check_tool_resource_read(godot)
+    check_service_reload(godot)
     check_migrate(godot)
 
 
+def check_imported_before_addon(godot):
+    """pet on a project that an editor opened before the addon was added. An
+    editor loads an extension that .godot/extension_list.cfg does not list
+    only in its first scan, after the project's autoloads read their scripts
+    (core/extension/gdextension_manager.cpp:329-344,
+    editor/file_system/editor_file_system.cpp:333-352; 6b1d992). pet imports
+    such a project first, so that the editor of its command loads this
+    language as it starts, and an autoload that uses one of its classes reads."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "imported"
+        project.mkdir()
+        files = {
+            "project.godot": 'config_version=5\n\n[autoload]\n\nG="*res://g.gd"\n',
+            "foo.pet": "class_name Foo\nextends Node\n\n\nfunc f() -> int:\n\treturn 1\n",
+            "g.gd": "extends Node\n\n\nfunc g() -> int:\n\treturn Foo.new().f()\n",
+            "uses.pet": "extends Node\n\n\nfunc h() -> int:\n\treturn G.g()\n",
+        }
+        for name, text in files.items():
+            (project / name).write_text(text, encoding="utf-8")
+        import_project(godot, project)
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor"), PET):
+            shutil.copy(PROJECT / name, addon / name)
+        (addon / PET).chmod(0o755)
+        code, out, err = run_pet(project, "check", "--godot", godot)
+        expect("pet: on a project an editor opened before the addon was added, an autoload that uses a class of this language reads", (code, out.splitlines()) == (0, ["petrichor check: 2 script(s), 0 scene(s), 0 resource file(s), 0 with errors"]), out + err)
+
+
+def run_cycles_group(godot):
+    """Spec §7.6: load cycles that close through GDScript, in the shapes of
+    build/repro-cycle (12-15), where a game loading a.pet first crashed. Those
+    that code of this language closes as its class loads, out of sight of the
+    check, are stopped at run time with a program error, in either order of
+    loading, also where another GDScript's preload compiles the GDScript, and
+    through a GDScript file between; the same shapes by class
+    names are compile errors. A class's name in a GDScript node path closes
+    no cycle, and what a stopped load leaves unloaded asks for no build."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "cycles"
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor"), PET):
+            shutil.copy(PROJECT / name, addon / name)
+        (addon / PET).chmod(0o755)
+        files = {
+            "project.godot": "config_version=5\n",
+            # load() of a path, which the check does not follow.
+            "a.pet": 'class_name A\nextends RefCounted\n\nstatic var foo := load("res://foo.gd")\n',
+            "foo.gd": "class_name Foo\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: A) -> void:\n\tpass\n",
+            # foo.gd compiled for another GDScript's preload, which starts no
+            # load of it that the engine could find in progress.
+            "bar.gd": 'extends RefCounted\n\nconst F = preload("res://foo.gd")\n',
+            "a2.pet": 'class_name A2\nextends RefCounted\n\nstatic var foo := load("res://foo2.gd")\n',
+            "foo2.gd": "class_name Foo2\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc mid() -> int:\n\treturn Mid.N\n",
+            "mid.gd": "class_name Mid\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A2) -> void:\n\tpass\n",
+            # A class's name in a lambda that the static initialization calls.
+            "a3.pet": "class_name A3\nextends RefCounted\n\nstatic var size_of := func() -> int: return Foo3.SIZE\nstatic var size: int = size_of.call()\n",
+            "foo3.gd": "class_name Foo3\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: A3) -> void:\n\tpass\n",
+            # Through a resource and a scene whose scripts are all GDScript,
+            # and through a scene that instances one, to a GDScript file that
+            # names another.
+            "a4.pet": 'class_name A4\nextends RefCounted\n\nstatic var thing := load("res://thing" + ".tres")\n',
+            "thing.tres": '[gd_resource type="Resource" script_class="Foo4" format=3]\n\n[ext_resource type="Script" path="res://foo4.gd" id="1"]\n\n[resource]\nscript = ExtResource("1")\n',
+            "foo4.gd": "class_name Foo4\nextends Resource\n\n\nfunc take(a: A4) -> void:\n\tpass\n",
+            "a5.pet": 'class_name A5\nextends RefCounted\n\nstatic var enemy := load("res://enemy" + ".tscn")\n',
+            "enemy.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://enemy.gd" id="1"]\n\n[node name="Enemy" type="Node"]\nscript = ExtResource("1")\n',
+            "enemy.gd": "extends Node\n\n\nfunc take(a: A5) -> void:\n\tpass\n",
+            "a6.pet": 'class_name A6\nextends RefCounted\n\nstatic var level := load("res://level" + ".tscn")\n',
+            "level.tscn": '[gd_scene format=3]\n\n[ext_resource type="PackedScene" path="res://part.tscn" id="1"]\n\n[node name="Level" type="Node"]\n\n[node name="Part" parent="." instance=ExtResource("1")]\n',
+            "part.tscn": '[gd_scene format=3]\n\n[ext_resource type="Script" path="res://part.gd" id="1"]\n\n[node name="Part" type="Node"]\nscript = ExtResource("1")\n',
+            "part.gd": "extends Node\n\n\nfunc mid() -> int:\n\treturn Mid6.N\n",
+            "mid6.gd": "class_name Mid6\nextends RefCounted\n\nconst N := 1\n\n\nfunc take(a: A6) -> void:\n\tpass\n",
+            # Not cycles (the review of 12-16): `$Player2` names a node, and
+            # GDScript looks up no class for it. The three files reach hud2*.gd
+            # by a class's name, a preload and load().
+            "s2a.pet": 'class_name S2A\nextends RefCounted\n\nstatic var size: int = Hud2.SIZE\n\n\nstatic func _static_init() -> void:\n\tprint("s2a: size = ", size)\n',
+            "hud2.gd": "class_name Hud2\nextends Node\n\nconst SIZE := 4\n\n\nfunc hide_player() -> void:\n\t$Player2.visible = false\n",
+            "player2.gd": "class_name Player2\nextends Node2D\n\n\nfunc take(a: S2A) -> void:\n\tpass\n",
+            "s2b.pet": 'class_name S2B\nextends RefCounted\n\nconst HUD = preload("res://hud2b.gd")\n\n\npub static func size() -> int:\n\treturn HUD.SIZE\n',
+            "hud2b.gd": "extends Node\n\nconst SIZE := 4\n\n\nfunc hide_player() -> void:\n\t$Player2b.visible = false\n",
+            "player2b.gd": "class_name Player2b\nextends Node2D\n\n\nfunc take(b: S2B) -> void:\n\tpass\n",
+            "s2c.pet": 'class_name S2C\nextends RefCounted\n\nstatic var hud := load("res://hud2c.gd")\n\n\nstatic func _static_init() -> void:\n\tprint("s2c: static init went on, hud = ", hud.resource_path)\n',
+            "hud2c.gd": "extends Node\n\nconst SIZE := 4\n\n\nfunc hide_player() -> void:\n\t$Player2c.visible = false\n",
+            "player2c.gd": "class_name Player2c\nextends Node2D\n\n\nfunc take(c: S2C) -> void:\n\tpass\n",
+            # Loads of a script of this language whose loader would load one
+            # still loading: through a constant's preload, and as the base.
+            # They are stopped where the code asks, and the script is not
+            # loaded, so it loads once that load has ended.
+            "s7a.pet": 'class_name S7A\nextends RefCounted\n\nstatic var x: int = S7B.y\n\n\nstatic func _static_init() -> void:\n\tprint("s7a: x = ", x)\n',
+            "s7b.pet": 'class_name S7B\nextends RefCounted\n\nconst F = preload("res://foo7.gd")\n\npub static var y: int = F.SIZE\n',
+            "foo7.gd": "class_name Foo7\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: S7A) -> void:\n\tpass\n",
+            "base8.pet": 'class_name Base8\nextends RefCounted\n\nstatic var sub := load("res://sub8.pet")\n',
+            "sub8.pet": "class_name Sub8\nextends Base8\n",
+            # As the code reads a static variable through the name of a class
+            # that inherits it, which loads that class (spec §4.8).
+            "s11a.pet": 'class_name S11A\nextends RefCounted\n\nstatic var x: int = S11Sub.y\n\n\nstatic func _static_init() -> void:\n\tprint("s11a: x = ", x)\n',
+            "s11base.pet": "class_name S11Base\nextends RefCounted\n\npub static var y := 4\n",
+            "s11sub.pet": 'class_name S11Sub\nextends S11Base\n\nconst F = preload("res://foo11.gd")\n\n\npub static func size() -> int:\n\treturn F.SIZE\n',
+            "foo11.gd": "class_name Foo11\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: S11A) -> void:\n\tpass\n",
+            # The same loads asked for by GDScript, which this language does
+            # not stop: the script loads without its constant or its base, and
+            # no build is at fault.
+            "s9a.pet": 'class_name S9A\nextends RefCounted\n\nstatic var b := Loader9.load_b()\n',
+            "s9b.pet": 'class_name S9B\nextends RefCounted\n\nconst F = preload("res://foo9.gd")\n\npub static var y: int = F.SIZE\n',
+            "foo9.gd": "class_name Foo9\nextends RefCounted\n\nconst SIZE := 4\n\n\nfunc take(a: S9A) -> void:\n\tpass\n",
+            "base9.pet": 'class_name Base9\nextends RefCounted\n\nstatic var sub := Loader9.load_sub()\n',
+            "sub9.pet": "class_name Sub9\nextends Base9\n",
+            "loader9.gd": 'class_name Loader9\nextends RefCounted\n\n\nstatic func load_b() -> Script:\n\treturn load("res://s9b.pet")\n\n\nstatic func load_sub() -> Script:\n\treturn load("res://sub9.pet")\n',
+            # A container keyed by an enum of another class holds ints and
+            # loads no script, so with the preload back it closes no cycle.
+            "e10.pet": 'class_name E10\nextends RefCounted\n\npub const W: Dictionary[B10.P, float] = {B10.P.X: 1.0}\n\n\nstatic func _static_init() -> void:\n\tprint("e10: W = ", W, ", b10.pet cached: ", ResourceLoader.has_cached("res://b10.pet"))\n',
+            "b10.pet": 'class_name B10\nextends RefCounted\n\npub enum P { X, Y }\n\nconst E = preload("res://e10.pet")\n\n\nstatic func weight() -> float:\n\treturn E.W[P.X]\n',
+        }
+        after = {"s7a.pet": "s7b.pet", "base8.pet": "sub8.pet", "s11a.pet": "s11sub.pet"}
+        for first in ("a.pet", "foo.gd", "bar.gd", "a2.pet", "a3.pet", "a4.pet", "a5.pet", "a6.pet", "s2a.pet", "s2b.pet", "s2c.pet", "s7a.pet", "base8.pet", "s11a.pet", "s9a.pet", "base9.pet", "e10.pet", "b10.pet"):
+            name = first.replace(".", "_")
+            then = f'\tprint("cycles: {after[first]} loads after it: ", (load("res://{after[first]}") as Script).can_instantiate())\n' if first in after else ""
+            files[f"{name}.gd"] = f'extends Node\n\n\nfunc _ready() -> void:\n\tprint("cycles: loading {first}")\n\tvar loaded: Resource = load("res://{first}")\n\tprint("cycles: {first} loaded: ", loaded != null)\n{then}\tget_tree().quit()\n'
+            files[f"{name}.tscn"] = f'[gd_scene format=3]\n\n[ext_resource type="Script" path="res://{name}.gd" id="1"]\n\n[node name="First" type="Node"]\nscript = ExtResource("1")\n'
+        for path, text in files.items():
+            (project / path).write_text(text, encoding="utf-8")
+        pet = partial(run_pet, project)
+        code, out, err = pet("build", "--godot", godot)
+        expect("cycles: what closes a cycle only as the code runs builds", code == 0, out + err)
+
+        arrow = "→"
+        cases = [
+            ("a.pet", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("foo.gd", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("bar.gd", f"Loading res://foo.gd here could load res://a.pet again before its load ends: res://foo.gd {arrow} res://a.pet."),
+            ("a2.pet", f"Loading res://foo2.gd here could load res://a2.pet again before its load ends: res://foo2.gd {arrow} res://mid.gd {arrow} res://a2.pet."),
+            ("a3.pet", f"Loading res://foo3.gd here could load res://a3.pet again before its load ends: res://foo3.gd {arrow} res://a3.pet."),
+            ("a4.pet", f"Loading res://thing.tres here could load res://a4.pet again before its load ends: res://thing.tres {arrow} res://foo4.gd {arrow} res://a4.pet."),
+            ("a5.pet", f"Loading res://enemy.tscn here could load res://a5.pet again before its load ends: res://enemy.tscn {arrow} res://enemy.gd {arrow} res://a5.pet."),
+            ("a6.pet", f"Loading res://level.tscn here could load res://a6.pet again before its load ends: res://level.tscn {arrow} res://part.tscn {arrow} res://part.gd {arrow} res://mid6.gd {arrow} res://a6.pet."),
+        ]
+        for first, error in cases:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: loading {first} first ends in a program error, not a crash", code, output, [f"cycles: {first} loaded: true"], [error])
+        no_cycles = [
+            ("s2a.pet", ["s2a: size = 4"]),
+            ("s2b.pet", []),
+            ("s2c.pet", ["s2c: static init went on, hud = res://hud2c.gd"]),
+        ]
+        for first in ("e10.pet", "b10.pet"):
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: a container keyed by another class's enum loads no script: {first}", code, output, ["e10: W = { 0: 1.0 }, b10.pet cached: false", f"cycles: {first} loaded: true"])
+        for first, lines in no_cycles:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: a class named in a node path closes no cycle: {first} loads", code, output, lines + [f"cycles: {first} loaded: true"])
+        by_loader = [
+            ("s7a.pet", f"Loading res://s7b.pet here could load res://s7a.pet again before its load ends: res://s7b.pet {arrow} res://foo7.gd {arrow} res://s7a.pet."),
+            ("base8.pet", f"Loading res://sub8.pet here could load res://base8.pet again before its load ends: res://sub8.pet {arrow} res://base8.pet."),
+            ("s11a.pet", f"Loading res://s11sub.pet here could load res://s11a.pet again before its load ends: res://s11sub.pet {arrow} res://foo11.gd {arrow} res://s11a.pet."),
+        ]
+        for first, error in by_loader:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: a load whose loader could load {first} again is stopped where it is asked for, and the file loads later: {first}", code, output, [f"cycles: {first} loaded: true", f"cycles: {after[first]} loads after it: true"], [error])
+        unbuilt = [
+            ("s9a.pet", [f"Loading res://foo9.gd here could load res://s9a.pet again before its load ends: res://foo9.gd {arrow} res://s9a.pet.", "res://s9b.pet A constant could not be computed."]),
+            ("base9.pet", ["res://sub9.pet Base script could not be loaded. res://base9.pet is still loading on this thread, so it cannot be loaded here."]),
+        ]
+        for first, errors in unbuilt:
+            code, output = run(godot, "--path", str(project), f"res://{first.replace('.', '_')}.tscn")
+            expect_run(f"cycles: what a stopped load leaves unloaded does not ask for a build: {first}", code, output, [f"cycles: {first} loaded: true"], errors)
+
+        # The same cycles by the classes' names, which the check sees.
+        (project / "a.pet").write_text("class_name A\nextends RefCounted\n\nstatic var size: int = Foo.SIZE\n", encoding="utf-8")
+        (project / "a2.pet").write_text("class_name A2\nextends RefCounted\n\nstatic var size: int = Foo2.SIZE\n", encoding="utf-8")
+        code, out, err = pet("check", "--godot", godot)
+        tail = "and its script loads this script again ({}); evaluate it once the class has loaded, or migrate a GDScript file of the cycle too."
+        expected = [
+            "a.pet:4:24: error: Foo is evaluated as the class loads " + tail.format("res://foo.gd -> res://a.pet"),
+            "a2.pet:4:24: error: Foo2 is evaluated as the class loads " + tail.format("res://foo2.gd -> res://mid.gd -> res://a2.pet"),
+        ]
+        expect("cycles: a class of another language named in the static initialization is an edge of a cycle", code == 1 and all(line in out.splitlines() for line in expected), out + err)
+
+
+def check_tool_resource_read(godot):
+    """A check reads the scenes as it compiles the first script, here the tool
+    resource's own, and loading the scene that holds the resource makes the
+    engine ask for an instance of it (PetScript::_can_instantiate). Compiling
+    the class in full there lost the outer check's place: PNGTuber-Remix and
+    Miras-Journal, migrated, crashed pet check, and here a script extending
+    the class found it unreadable."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "tool_resource"
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor"), PET):
+            shutil.copy(PROJECT / name, addon / name)
+        (addon / PET).chmod(0o755)
+        (project / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+        (project / "b_tool.pet").write_text("@tool\nextends Resource\n\n@export var size := 1\n", encoding="utf-8")
+        (project / "c_child.pet").write_text('@tool\nextends "res://b_tool.pet"\n\n\nfunc doubled() -> int:\n\treturn size * 2\n', encoding="utf-8")
+        (project / "holder.tscn").write_text(
+            '[gd_scene load_steps=3 format=3]\n\n[ext_resource type="Script" path="res://b_tool.pet" id="1"]\n\n'
+            '[sub_resource type="Resource" id="Resource_a"]\nscript = ExtResource("1")\nsize = 2\n\n'
+            '[node name="Holder" type="Node"]\nmetadata/data = SubResource("Resource_a")\n',
+            encoding="utf-8",
+        )
+        code, out, err = run_pet(project, "check", "--godot", godot)
+        expect("pet: a tool resource that a check loads as it reads a scene leaves the check whole", (code, out.splitlines()) == (0, ["petrichor check: 2 script(s), 1 scene(s), 0 resource file(s), 0 with errors"]), out + err)
+
+
+def check_service_reload(godot):
+    """A headless editor's service, as pet lsp starts it, compiles again each
+    loaded GDScript file that changed on disk, as a graphical editor's file
+    system scan does and a headless one does not (docs/engine-facts.md): a
+    function added to Tool is read, also through SubTool, which extends it,
+    and one added to the @tool autoload Live, of which the editor holds an
+    instance. A Tool that no longer compiles cannot be read, as in a new
+    process, rather than read as it last compiled, until it compiles again.
+    The service prints the parse error, as the engine prints it. An LSP
+    session, as VS Code's through pet lsp, that has user.pet open is sent its
+    diagnostics again once a function it calls is added to tool.gd on disk."""
+    with tempfile.TemporaryDirectory() as tmp:
+        project = Path(tmp).resolve() / "reload"
+        addon = project / "addons" / "petrichor"
+        (addon / "bin").mkdir(parents=True)
+        for name in ("petrichor.gdextension", host_library("editor"), PET):
+            shutil.copy(PROJECT / name, addon / name)
+        (addon / PET).chmod(0o755)
+        (project / "project.godot").write_text('config_version=5\n\n[autoload]\n\nLiveNode="*res://live.gd"\n', encoding="utf-8")
+        tool = "class_name Tool\nextends RefCounted\n\n\nfunc a() -> int:\n\treturn 1\n"
+        live = '@tool\nclass_name Live\nextends Node\n\n\nfunc _ready() -> void:\n\tprint("live: ready in the editor")\n\n\nfunc a() -> int:\n\treturn 1\n'
+        b = "\n\nfunc b() -> int:\n\treturn 2\n"
+        user = "extends Node\n\n\nfunc f(t: Tool, s: SubTool, l: Live) -> void:\n\tprint(t.{0}(), s.{0}(), l.{0}())\n"
+        (project / "tool.gd").write_text(tool, encoding="utf-8")
+        (project / "sub_tool.gd").write_text("class_name SubTool\nextends Tool\n", encoding="utf-8")
+        (project / "live.gd").write_text(live, encoding="utf-8")
+        (project / "user.pet").write_text(user.format("a"), encoding="utf-8")
+        import_project(godot, project)
+        pet = partial(run_pet, project)
+        clean = (0, ["petrichor check: 1 script(s), 0 scene(s), 0 resource file(s), 0 with errors"])
+        info = project / ".godot" / "petrichor" / "lsp.json"
+        library_copy = addon / "bin" / ("~" + Path(host_library("editor")).name)
+        editor = Running(godot, "-e", "--path", str(project), "--", "--petrichor-lsp")
+        try:
+            while not info.exists() and not editor.ended and editor._remaining() > 0:
+                time.sleep(0.05)
+            code, out, err = pet("check")
+            expect("pet: reload: the project checks without errors, and the editor holds an instance of the @tool autoload", (code, out.splitlines()) == clean and editor.wait_for(b"live: ready in the editor"), out + err)
+            (project / "tool.gd").write_text(tool + b, encoding="utf-8")
+            (project / "live.gd").write_text(live + b, encoding="utf-8")
+            (project / "user.pet").write_text(user.format("b"), encoding="utf-8")
+            code, out, err = pet("check")
+            expect("pet: reload: a service compiles again a GDScript file changed on disk, so the function added to it is read", ": error: Tool has" not in out, out + err)
+            expect("pet: reload: a GDScript class that extends it reads the function added", ": error: SubTool has" not in out, out + err)
+            expect("pet: reload: a GDScript of which the editor holds an instance is compiled again too", ": error: Live has" not in out, out + err)
+            expect("pet: reload: the project checks without errors again", (code, out.splitlines()) == clean, out + err)
+            (project / "tool.gd").write_text(tool + b.replace("-> int:", "-> int"), encoding="utf-8")
+            code, out, err = pet("check")
+            # A new process checks a copy, without the service's files and
+            # the editor's copy of the library.
+            fresh = Path(tmp) / "fresh"
+            shutil.copytree(project, fresh, ignore=lambda p_dir, p_names: [n for n in p_names if n == ".godot" or (Path(p_dir) / n) == library_copy])
+            fresh_code, fresh_out, fresh_err = run_pet(fresh, "check", "--godot", godot)
+            expect("pet: reload: a GDScript file changed on disk that no longer compiles cannot be read, as in a new process", ": error: Tool (res://tool.gd) cannot be read." in out and (code, out) == (fresh_code, fresh_out), f"service:\n{out}{err}\nnew process:\n{fresh_out}{fresh_err}")
+            (project / "tool.gd").write_text(tool + b, encoding="utf-8")
+            code, out, err = pet("check")
+            expect("pet: reload: once it compiles again, it is read again", (code, out.splitlines()) == clean, out + err)
+
+            client = LspClient(json.loads(info.read_text(encoding="utf-8"))["port"])
+            client.initialize()
+            client.notify("initialized", {})
+            uri = file_uri(project / "user.pet")
+            client.open(uri, user.format("b") + "\n\nfunc g(t: Tool) -> void:\n\tprint(t.c())\n")
+            missing = 'Tool has no method "c()"'
+            before = client.diagnostics(uri, lambda p_published: says(p_published, missing))
+            (project / "tool.gd").write_text(tool + b + "\n\nfunc c() -> int:\n\treturn 3\n", encoding="utf-8")
+            # The walk each second, the scan and the idle delay of 1.5 s.
+            changed = time.monotonic()
+            after = client.diagnostics(uri, lambda p_published: not says(p_published, missing), 30)
+            say(f"reload: the diagnostics came again {time.monotonic() - changed:.1f} s after the change")
+            expect("pet: reload: an LSP session with a file open is sent its diagnostics again once a GDScript file it calls gains the function on disk", says(before, missing) and after is not None and not says(after, missing), f"before the change: {before}\nafter it: {after}")
+        finally:
+            editor.kill()
+            code, output = editor.finish()
+            # On Windows the editor holds its copy of the library until the
+            # console wrapper's job has ended it.
+            deadline = time.monotonic() + 10
+            while library_copy.exists() and time.monotonic() < deadline:
+                try:
+                    library_copy.unlink()
+                except OSError:
+                    time.sleep(0.1)
+        errors = [line for line in output.splitlines() if "ERROR" in line]
+        expect("pet: reload: the service prints the parse error of the GDScript file that no longer compiles, and no other error", errors and all(line.startswith("SCRIPT ERROR: Parse Error: ") for line in errors), output)
+
+
 def check_migrate(godot):
-    """pet migrate (architecture §6.6) on a copy of tests/engine/migrate: a dry
+    """pet migrate (spec §13.4) on a copy of tests/engine/migrate: a dry
     run of one file names what it takes and what git could not give back,
     writes nothing and exits as the run would; through a service,
     it writes nothing while an LSP client has unsaved changes to a file it
     rewrites, and once it has none, after Godot's scan of the files, it
     renames the files with their .uid
     files, rewrites the paths naming them, writes the types it infers and
-    applies the fixes that keep the meaning, leaving out the script templates
-    from the project setting. Godot then reads the project again, which checks
-    without errors. Converted back by a headless editor, the GDScript loads
-    in a game run that no editor scanned for, the scene by its script's uid."""
+    applies the fixes that keep the meaning, with the @tool file and its
+    subclass, leaving out the script templates from the project setting and a
+    plugin, whose path to a renamed file it rewrites. Godot then reads the
+    project again, which checks without errors. A headless editor converts
+    the scripts back to GDScript. The game loads them without another scan
+    and finds the scene's script by its uid."""
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp).resolve() / "migrate"
         shutil.copytree(HERE / "migrate", project)
@@ -1690,17 +2144,15 @@ def check_migrate(godot):
         # The import gives the scripts their .uid files.
         import_project(godot, project)
 
-        def pet(*args):
-            ran = subprocess.run([addon / PET, *args], capture_output=True, timeout=TIMEOUT)
-            return ran.returncode, ran.stdout.decode("utf-8", "replace"), ran.stderr.decode("utf-8", "replace")
+        pet = partial(run_pet, project)
 
         def files():
-            return {path.relative_to(project).as_posix(): path.read_bytes() for path in project.rglob("*") if path.is_file() and not {".git", ".godot", "addons"} & set(path.relative_to(project).parts)}
+            return {path.relative_to(project).as_posix(): path.read_bytes() for path in project.rglob("*") if path.is_file() and path.relative_to(project).parts[0] not in (".git", ".godot") and path.relative_to(project).parts[:2] != ("addons", "petrichor")}
 
         def git(*args):
             return subprocess.run(["git", "-C", project, "-c", "user.name=petrichor", "-c", "user.email=petrichor@localhost", *args], capture_output=True, timeout=TIMEOUT, check=True)
 
-        (project / ".gitignore").write_text(".godot/\naddons/\n", encoding="utf-8")
+        (project / ".gitignore").write_text(".godot/\naddons/petrichor/\n", encoding="utf-8")
         git("init", "-q")
         git("add", "-A")
         git("commit", "-q", "-m", "GDScript")
@@ -1736,22 +2188,23 @@ def check_migrate(godot):
             code, out, err = ran.get("exitCode"), ran.get("output", ""), ""
             after = {name: text.decode() for name, text in files().items()}
             report = [
-                "tool.gd: left out: it has @tool",
+                "addons/kit: left out: a plugin, which migrates only when a path names it",
                 "script_templates/Node/greet.gd: left out: a script template, from which the editor makes new scripts",
                 "1 × Write the type",
                 "1 × Make it pub",
                 "1 × Write .unwrap()",
                 "1 × Write async func",
-                "petrichor migrate: 4 script(s), 0 added, 3 left out, 1 type(s), 0 withdrawn, 3 fix(es), 6 path(s) renamed, 0 error(s)",
+                "petrichor migrate: 6 script(s), 0 added, 2 left out, 1 type(s), 0 withdrawn, 3 fix(es), 8 path(s) renamed, 0 error(s)",
             ]
-            renamed = [name for name in before if name.endswith((".gd", ".gd.uid")) and not name.startswith(("tool", "script_templates"))]
+            renamed = [name for name in before if name.endswith((".gd", ".gd.uid")) and not name.startswith(("addons", "script_templates"))]
             expect(
                 "pet migrate: it renames the files with their .uid files, rewrites the paths naming them, writes the types and applies the fixes",
                 code == 0 and all(line in out.splitlines() for line in report)
                 and all(name not in after and after[name.replace(".gd", ".pet")] for name in renamed)
                 and after["boss.pet.uid"] == before["boss.gd.uid"].decode()
                 and 'path="res://boss.pet"' in after["level.tscn"] and 'path="res://stats.pet"' in after["stats.tres"] and 'Game="*res://game.pet"' in after["project.godot"]
-                and 'preload("res://boss.pet")' in after["tool.gd"] and 'preload("res://game.pet")' in after["hud.pet"]
+                and 'preload("res://boss.pet")' in after["addons/kit/kit.gd"] and 'preload("res://game.pet")' in after["hud.pet"]
+                and after.get("tool.pet", "").splitlines()[:1] == ["@tool"] and 'extends "res://tool.pet"' in after.get("tool_child.pet", "")
                 and "pub func hit(amount: int)" in after["enemy.pet"] and "async func roar" in after["boss.pet"] and "get_parent().unwrap()" in after["game.pet"]
                 # A resource file gives the export a value, which it keeps its class for.
                 and "@export var curve: Curve" in after["stats.pet"].splitlines(),
@@ -1783,14 +2236,15 @@ def check_migrate(godot):
         expect("pet migrate --reverse: nothing is written over what the migration wrote and git has not taken", code == 1 and untracked in out.splitlines() and changed in out.splitlines() and files() == migrated, out + err)
         code, out, err = pet("migrate", "--reverse", "--allow-dirty", "--godot", godot)
         after = {name: text.decode() for name, text in files().items()}
-        converted = ["boss.gd", "enemy.gd", "game.gd", "hud.gd", "stats.gd"]
+        converted = ["boss.gd", "enemy.gd", "game.gd", "hud.gd", "stats.gd", "tool.gd", "tool_child.gd"]
         expect(
             "pet migrate --reverse: with --allow-dirty it renames the .pet files back with their .uid files, rewrites the paths naming them and erases what GDScript lacks",
             code == 0 and "boss.pet → boss.gd" in out.splitlines()
             and not [name for name in after if name.endswith(".pet")] and all(after.get(name) for name in converted)
             and after["boss.gd.uid"] == before["boss.gd.uid"].decode()
             and 'path="res://boss.gd"' in after["level.tscn"] and 'Game="*res://game.gd"' in after["project.godot"]
-            and 'preload("res://boss.gd")' in after["tool.gd"] and 'preload("res://game.gd")' in after["hud.gd"]
+            and 'preload("res://boss.gd")' in after["addons/kit/kit.gd"] and 'preload("res://game.gd")' in after["hud.gd"]
+            and after.get("tool.gd", "").splitlines()[:1] == ["@tool"] and 'extends "res://tool.gd"' in after.get("tool_child.gd", "")
             and "func hit(amount: int) -> void:" in after["enemy.gd"].splitlines() and "func roar() -> void:" in after["boss.gd"].splitlines()
             and "\tvar parent: Node = enemy.get_parent()" in after["game.gd"].splitlines(),
             out + err,
@@ -1809,12 +2263,11 @@ def check_migrate(godot):
         code, output = run(godot, "--headless", "--path", str(project), "-s", "res://reverse_check.gd")
         loaded = [f"reverse check: {name} true" for name in converted] + ["reverse check: level res://boss.gd"]
         expect("pet migrate --reverse: the GDScript written loads in a game run, the scene by its script's uid", code == 0 and all(line in output.splitlines() for line in loaded) and "ERROR" not in output, output)
-        read_pet_logs(project)
 
 
 def read_pet_logs(project):
     """The editors that pet starts write their output to its logs
-    (src/pet/pet.cpp:690, 729), which run.py reads for sanitizer reports."""
+    (src/pet/pet.cpp:825, 861), which run.py reads for sanitizer reports."""
     for log in (project / ".godot" / "petrichor").glob("*.log"):
         without_sanitizer_reports(log.read_text(encoding="utf-8", errors="replace"), f"pet's {log}")
 
@@ -1828,7 +2281,11 @@ def short_path(path):
         return path
     buffer = ctypes.create_unicode_buffer(32768)
     size = ctypes.windll.kernel32.GetShortPathNameW(str(path), buffer, len(buffer))
-    return Path(buffer.value) if 0 < size < len(buffer) else path
+    if not size:
+        raise ctypes.WinError()
+    if size >= len(buffer):
+        raise OSError(f"GetShortPathNameW needs {size} characters for {path}")
+    return Path(buffer.value)
 
 
 def outside_uris(project, uri):
@@ -1936,10 +2393,8 @@ def check_lsp(project, info, editor):
         f"{both}\n{published}\n{changed}",
     )
 
-    # The project's path in Windows' 8.3 names, which a client may have as
-    # well as the long ones that the editor has.
     short = short_path(project)
-    if "~" not in str(short):
+    if short == project:
         say("lsp: skipped the 8.3 names of the project's path, as the volume makes none")
     else:
         short_enemy = file_uri(short / "enemy.pet")
@@ -1983,6 +2438,7 @@ def check_lsp(project, info, editor):
 
     # While user.pet has an unsaved change in Godot, which a quick fix and a rename are refused for.
     check_queries(first, project, uri)
+    check_listed_edit(project, uri, server["port"])
     check_rename(first, project, uri)
 
     # Architecture §2.3: a refactoring in Godot writes the scripts it changes,
@@ -2049,8 +2505,8 @@ def check_lsp(project, info, editor):
     expect("lsp: a save writes the bytecode of the file as the files on disk compile it", bytecode.exists(), str(bytecode))
 
     # A file changed and a file added on disk, with no notification, reach the
-    # editor's class list and the human's view within seconds (architecture
-    # §6.5; godotengine/godot#42786).
+    # editor's class list and the human's view within seconds
+    # (godotengine/godot#42786).
     board = uri("board.pet")
     first.open(board, (project / "board.pet").read_text(encoding="utf-8"))
     published = first.diagnostics(board, lambda p: says(p, "Rank") and says(p, "Bonus"))
@@ -2213,6 +2669,42 @@ def check_queries(client, project, uri):
     broken = client.request("textDocument/formatting", {"textDocument": {"uri": tour}, "options": {}})
     client.notify("textDocument/didClose", {"textDocument": {"uri": tour}})
     expect("lsp: formatting edits make the editor's layout, and a syntax error fails it", formatted == text and broken and broken["error"]["code"] == -32803, f"{formatted!r}\n{broken}")
+
+
+def check_listed_edit(project, uri, port):
+    """A client that does not resolve code actions gets a fix's edit with the
+    list, for the other file's text as it is then: the check of the script
+    is kept while that file's declarations only move."""
+    client = LspClient(port)
+    client.initialize(resolves=False)
+    tour, player = uri("tour.pet"), uri("player.pet")
+    text = (project / "tour.pet").read_text(encoding="utf-8")
+    old = (project / "player.pet").read_text(encoding="utf-8")
+    new = old.replace("var armor", "# var armor := 1\nvar armor")
+    client.open(tour, text)
+    client.open(player, old)
+    at = lsp_position(text, text.index("User.new().f"))
+
+    def listed():
+        actions = client.request("textDocument/codeAction", {"textDocument": {"uri": tour}, "range": {"start": at, "end": at}, "context": {"diagnostics": []}})["result"]
+        return [edits(each.get("edit")) for each in actions if each["title"] == 'Make "armor" pub']
+
+    def edit(source, version):
+        start = source.rindex("var armor")
+        return [[("player.pet", version, [{"range": {"start": lsp_position(source, start), "end": lsp_position(source, start + len("var armor"))}, "newText": "pub var armor"}])]]
+
+    before = listed()
+    client.notify("textDocument/didChange", {"textDocument": {"uri": player, "version": 2}, "contentChanges": [{"text": new}]})
+    after = listed()
+    for each in (tour, player):
+        client.notify("textDocument/didClose", {"textDocument": {"uri": each}})
+    client.request("shutdown")
+    client.notify("exit", None)
+    expect(
+        "lsp: a fix listed with its edit changes the other file's declaration where it is, also once it moved",
+        before == edit(old, 1) and after == edit(new, 2),
+        f"See grey/GREY-0002/README.md\n{before}\n{after}",
+    )
 
 
 def check_rename(client, project, uri):
@@ -2476,8 +2968,8 @@ def check_rename_in_godot_client_open(client, project, uri, editor):
 
 
 def check_conflicts(client, project, editor, port):
-    """Files changed on disk while Godot holds unsaved changes of them
-    (architecture §6.5). arena.tscn, open without unsaved changes, is reloaded
+    """Files changed on disk while Godot holds unsaved changes of
+    them. arena.tscn, open without unsaved changes, is reloaded
     once it changes on disk, and stays open while it is empty, as a writer that
     truncates it leaves it, also as another file written meanwhile has Godot
     scan the files. Then note.pet, given an unsaved change in a tab,
@@ -2587,7 +3079,7 @@ def check_conflicts(client, project, editor, port):
 
 
 def check_sessions(project, uri, port):
-    """Sessions served at once (architecture §2.4). Those on the human's view
+    """Sessions served at once (architecture §6.5). Those on the human's view
     share the workspace, its text of a file being the session's that changed
     it last, and each sees its own documents. One on the disk view sees the
     files with its own documents."""
@@ -2616,7 +3108,7 @@ def check_sessions(project, uri, port):
         all(reply and "result" in reply for reply in replies) and own and says(shared, "amount") and apart and not says(apart, "amount") and says(saved, "amount"),
         f"{replies}\n{own}\n{shared}\n{apart}\n{saved}",
     )
-    # The disk view answers from a file added just before, with no notification (architecture §6.5).
+    # The disk view answers from a file added just before, with no notification.
     fresh = uri("fresh_use.pet")
     fresh_text = "extends Node\n\n\nfunc f() -> int:\n\treturn Fresh.N\n"
     disk.open(fresh, fresh_text)
@@ -2776,6 +3268,7 @@ def run_export_groups(godot):
         # A script with errors is left out, not exported as source (spec §1.3).
         with scratch() as project:
             (project / "broken_export_check.pet").write_text('extends Node\n\nfunc f() -> int:\n\treturn "not an int"\n', encoding="utf-8")
+            (project / "exit_check.pet").write_text(EXIT_CHECK, encoding="utf-8")
             code, output = run(godot, "--path", str(project), "--export-pack", HOST_PLATFORM, str(pack))
         expected = ("broken_export_check.pet", "Cannot return a value of type String as int.")
         unexpected = [line for line in output.splitlines() if "ERROR" in line and not any(part in line for part in expected)]
@@ -2796,26 +3289,25 @@ def run_export_groups(godot):
         for file in ("export_presets.cfg", "petrichor.gdextension", ".godot/extension_list.cfg", host_library("editor")):
             shutil.copy(PROJECT / file, unassigned / file)
         (unassigned / "unassigned_export_check.pet").write_text("extends Node\n\n@export pub var target: Node\n", encoding="utf-8")
-        # The scene's own check (architecture §6.4) reports it, and an abstract
+        # The scene's own check reports it, and an abstract
         # class on a node (spec §4.1), whose script compiles too.
         (unassigned / "abstract_export_check.pet").write_text("@abstract\nextends Node\n", encoding="utf-8")
         (unassigned / "unassigned_export_check.tscn").write_text('[gd_scene format=3]\n\n[ext_resource type="Script" path="res://unassigned_export_check.pet" id="1"]\n[ext_resource type="Script" path="res://abstract_export_check.pet" id="2"]\n\n[node name="Root" type="Node"]\n\n[node name="Child" type="Node" parent="."]\nscript = ExtResource("1")\n\n[node name="Unit" type="Node" parent="."]\nscript = ExtResource("2")\n', encoding="utf-8")
         # So does a resource file's check: a struct it stores that does not
-        # decode (spec §4.3). A value type's T? is exported from 4.5 (BEFORE).
-        optional = "" if older(ENGINE, "4.5") else "?"
-        (unassigned / "loot_export_check.pet").write_text(f"extends Resource\n\npub struct Hit:\n\tvar damage: int\n\n@export pub var hit: Hit{optional}\n", encoding="utf-8")
+        # decode (spec §4.3).
+        (unassigned / "loot_export_check.pet").write_text("extends Resource\n\npub struct Hit:\n\tvar damage: int\n\n@export pub var hit: Hit?\n", encoding="utf-8")
         (unassigned / "loot_export_check.tres").write_text('[gd_resource type="Resource" format=3]\n\n[ext_resource type="Script" path="res://loot_export_check.pet" id="1"]\n\n[resource]\nscript = ExtResource("1")\nhit = {\n"damage": "5"\n}\n', encoding="utf-8")
         code, built = run(godot, "-e", "--path", str(unassigned), "--", "--petrichor-build")
         code_export, output = run(godot, "--path", str(unassigned), "--export-pack", HOST_PLATFORM, str(tmp / "unassigned.pck"))
         lacking = 'res://unassigned_export_check.tscn: Child has no value for "target", an export that must be assigned.'
-        abstract = "res://unassigned_export_check.tscn: Unit has abstract_export_check.pet, which is abstract and cannot be set on a node."
+        abstract = "res://unassigned_export_check.tscn: Unit has res://abstract_export_check.pet, which is abstract and cannot be set on a node."
         loot = 'res://loot_export_check.tres: the value stored for "hit" of the resource does not fit its type: '
         expect("export: the headless build fails on a value that a scene lacks", code != 0 and "3 script(s), 1 scene(s), 1 resource file(s), 2 with errors" in built and lacking in built, built)
         expect("export: a value that a scene lacks is an export error", code_export == 0 and lacking in output and "has errors and is left out" not in output, output)
         expect("export: the headless build and the export fail on the checks of a scene and a resource file", all(error in built and error in output for error in (abstract, loot)), built + output)
 
         # An export whose game could not load the extension fails
-        # (architecture §5). The copy lacks the file of the release library.
+        # (architecture §6.3). The copy lacks the file of the release library.
         # The extension lists no library for Linux on arm64, and the Web preset
         # has no extension support.
         expect("export: a library that the project lacks is an export error", f"res://petrichor.gdextension names res://{host_library('template_release')} as the library for a release export to " in output and lacks_library(output) == (False, False), output)
@@ -2833,7 +3325,7 @@ def run_export_groups(godot):
         # exported games load.
         # Spec §8.3: a failed assert ends the function in a debug build, and is
         # removed in a release build.
-        for target, after_assert, errors in (("template_debug", 0, ["Assertion failed."]), ("template_release", 1, [])):
+        for target, after_assert, errors in (("template_debug", 0, ["Assertion failed.", CYCLE_CHECK_ERROR]), ("template_release", 1, [CYCLE_CHECK_ERROR])):
             library = host_library(target)
             runner = tmp / f"runner_{target}"
             (runner / ".godot").mkdir(parents=True)
@@ -2848,6 +3340,18 @@ def run_export_groups(godot):
             (runner / "petrichor.gdextension").write_text(f'{configuration}[libraries]\n\ndebug = "{library}"\n', encoding="utf-8")
             code, output = run(godot, "--path", str(runner), "--script", str(HERE / "export_check.gd"), "--", str(pack))
             expect_run(f"exported pack run with the {target} library", code, output, ["export check: greeter.petc header = PETC", f"export check: after a failed assert: {after_assert}", *GAME_OUTPUT], errors)
+            # An engine object that the engine frees only once it has closed
+            # this library, taken as an Object by code of this language, which
+            # gives it a binding of this library; the game still exits as
+            # quit() says (docs/engine-facts.md).
+            for form, value in (("manager", "false"), ("extension", "true"), ("time", "false")):
+                code, output = run(godot, "--path", str(runner), "--script", str(HERE / "exit_check.gd"), "--", str(pack), form)
+                expect(f"exported pack run with the {target} library: after taking {form} as an Object, the game exits as quit() says", code == 3 and f"exit check: {form} {value}" in output.splitlines(), f"exit code {code}\n{output}")
+            # The language tests take such objects too, as exported games run
+            # them on Android and the Web (tests/acceptance/run.py).
+            if target == "template_debug":
+                code, output = run(godot, "--path", str(runner), "--script", str(HERE / "exit_check.gd"), "--", str(pack), "res://language/language.tscn")
+                expect_run(f"exported pack run with the {target} library: the language tests", code, output, ["language: 0 failure(s)"], expected_errors(output, "language"))
 
 
 def libraries():

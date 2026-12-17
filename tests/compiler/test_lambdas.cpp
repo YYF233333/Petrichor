@@ -84,6 +84,23 @@ TEST_CASE("a function type is a type of its own where modules meet, as hot reloa
 	CHECK(key("c") != key("d"));
 }
 
+// Spec §8.4: a function type is kept as errors write it, so that the classes of
+// two files of one name without class_name make two function types.
+TEST_CASE("function types that take classes of two files of one name are two types where modules meet") {
+	FakeProject project;
+	project.add_script("res://left/unit.pet", "extends Node\n");
+	project.add_script("res://right/unit.pet", "extends Node\n");
+	project.add_script("res://combat/hits.pet", "class_name Combat\nextends Node\n", "Combat");
+	const compiler::CompileResult result = compile_in("extends Node\n\nconst Left = preload(\"res://left/unit.pet\")\nconst Right = preload(\"res://right/unit.pet\")\n\nvar l: func(Left) = func(u: Left): pass\nvar r: func(Right) = func(u: Right): pass\nvar c: func(Combat) -> Combat = func(u: Combat) -> Combat: return u\n", project);
+	require_ok(result);
+	const auto type = [&](const char *p_member) { return member_named(result.module, p_member).type; };
+	CHECK(type("l") != type("r"));
+	CHECK(bytecode::type_key(result.module.types, type("l")) != bytecode::type_key(result.module.types, type("r")));
+	CHECK(result.module.types[type("l")].name == "func(res://left/unit.pet)");
+	CHECK(result.module.types[type("r")].name == "func(res://right/unit.pet)");
+	CHECK(result.module.types[type("c")].name == "func(Combat) -> Combat");
+}
+
 TEST_CASE("a lambda passed to an Array method takes the elements (spec §3.8, §4.6)") {
 	CHECK(type_of("a.filter(func(x): return x > 1)", "var a: Array[int] = [1, 2]") == "Array[int]");
 	CHECK(type_of("a.map(func(x): return x.length())", "var a: Array[String] = []") == "Array");
@@ -159,4 +176,71 @@ TEST_CASE("lambdas over several lines inside brackets, and several on one line (
 	require_ok(compile(in_function("child_entered_tree.connect(func(node):\n\tif node.name == &\"a\":\n\t\tprint(1)\n\tchild_entered_tree.connect(func(other):\n\t\tprint(other.name)\n\t)\n)\nprint(2)")));
 	require_ok(compile(in_function("child_entered_tree.connect(func(node):\n\tprint(node.name))\nprint(2)")));
 	require_ok(compile("extends Node\nvar on_hit := func(amount: int): print(amount)\nfunc f() -> void:\n\ton_hit.call(3)\n"));
+}
+
+// A Callable local that holds a function value is narrowed to its function
+// type (spec §5.4), so an array literal of it is typed by that type (§3.13),
+// and the containers that keep function values keep it boxed as that type
+// (bytecode/module.h is_boxed()). Each compiles and verifies.
+TEST_CASE("a Callable local narrowed to a function type goes into containers of that type (spec §5.4, §3.13)") {
+	const char *const forms[] = {
+		"var g: Callable\ng = func(x: int) -> void: print(x)\npass\n[g].clear()",
+		"var g: Callable\ng = func(x: int) -> void: print(x)\n[g].clear()",
+		"var g: Callable = func(x: int) -> void: print(x)\n[g].clear()",
+		"var g := func(x: int) -> void: print(x)\n[g].clear()",
+		"var g: Callable = func(x: int) -> void: print(x)\nvar a := [g]\nprint(a.size())",
+		"var g: Callable = func(x: int) -> void: print(x)\nprint([g])",
+		"var g: Callable = f\nprint([g])",
+		"var g: Callable = func(x: int) -> void: print(x)\nvar a: Array = [g]\nprint(a.size())",
+		"var g: Callable\nprint([g])",
+		"var g: Callable = func(x: int) -> void: print(x)\nvar a: Array[func(int) -> void] = [g]\na.append(g)\nprint(a.size())",
+		"var g: Callable = func(x: int) -> void: print(x)\nvar d := {1: g}\nprint(d.size())",
+		// A method value narrows it too.
+		"var g: Callable = f\nvar a := [g]\nprint(a.size())",
+		"var g: Callable = f\nvar a: Array[func() -> void] = []\na.append(g)\nprint(a.size())",
+		"var g: Callable = f\nvar d := {1: g}\nprint(d.size())",
+	};
+	for (const std::string form : forms) {
+		CAPTURE(form);
+		const compiler::CompileResult result = compile(in_function(form));
+		CHECK_MESSAGE(result.ok(), messages(result));
+	}
+	CHECK(contains(joined(errors_of(in_function("var g: Callable = func(x: int) -> void: print(x)\nvar n: int = [g]"))), "Array[func(int)]"));
+}
+
+// GDScript ends the expression around a lambda at the end of its block, so
+// the next line begins a statement, as after a lambda on one line followed by
+// `pass` (modules/gdscript/gdscript_parser.cpp:2027-2045, 2820; 6b1d992).
+TEST_CASE("the block of a lambda ends the expression around it, and the next line begins a statement (spec §3.11)") {
+	const auto errors = [](const std::string &p_lambda, const std::string &p_next) {
+		return joined(errors_of("extends Node\n\nvar items: Array = []\n\n\nfunc f(c: bool) -> void:\n\tvar g: Callable\n" + p_lambda + p_next));
+	};
+	const std::pair<std::string, std::string> lambdas[] = {
+		{ "\tvar h := func(x: int) -> void:\n\t\tprint(x)\n", "\tvar h := func(x: int) -> void: print(x)\n\tpass\n" },
+		{ "\tg = func(x: int) -> void:\n\t\tprint(x)\n", "\tg = func(x: int) -> void: print(x)\n\tpass\n" },
+	};
+	const char *const next_lines[] = {
+		"\tif c:\n\t\tprint(g)\n",
+		"\tif c:\n\t\tpass\n\telif not c:\n\t\tpass\n\telse:\n\t\tprint(g)\n",
+		"\t%Hud.hide()\n",
+		"\t(items).append(g)\n",
+		"\t[items].clear()\n",
+		"\t.call(1)\n",
+		"\t-1\n",
+		"\t* 2\n",
+		"\tnot in items\n",
+		"\tis Node\n",
+		"\tas Node\n",
+		"\t?\n",
+		"\telse:\n\t\tpass\n",
+	};
+	for (const auto &[block, line] : lambdas) {
+		for (const std::string next : next_lines) {
+			CAPTURE(block);
+			CAPTURE(next);
+			CHECK(errors(block, next) == errors(line, next));
+		}
+	}
+	// An `else` after the block belongs to the `if` around the lambda.
+	CHECK(errors("\tif c:\n\t\tg = func(x: int) -> void:\n\t\t\tprint(x)\n", "\telse:\n\t\tprint(g)\n").empty());
 }

@@ -1,6 +1,6 @@
-"""Typed containers that others write into (spec §1.5, §3.8, §10.1;
-architecture §3). Generated cases each write or look up one value in an
-Array or Dictionary typed with an element or key type, by this language
+"""Typed containers that others write into (spec §1.5, §3.8, §10.1).
+Generated cases each write or look up one value in an Array or Dictionary
+typed with an element or key type, by this language
 through an untyped view or a typed container's own methods, by GDScript, by
 the engine's methods called by name, or by set() of the member holding the
 container. A value that went in is then read by subscript, for, a method's
@@ -521,9 +521,8 @@ KNOWN = {
     # A for loop reports an element that does not fit after the first at its
     # body's last line, which the loop goes back from.
     "a for loop's misfit after the first is reported at its body's last line": lambda c, position, line: c.line == c.marks[f"for {position}"] and line == c.line + 3,
-    # Whether an entry check (a parameter, set() of a member) looks at each
-    # element for an enum's value and None in a type that is not T?, or
-    # leaves them to the read (BACKLOG.md, Open questions).
+    # Spec §10.1 requires the error at the call or set(), even if no one
+    # reads the element (BACKLOG.md, Runtime).
     "an entry check leaves an enum's value and None in a container to the read": lambda c, position, line: c.group[2] in ("27", "none", "resize") and c.line in (c.marks[f"entry {position}"], c.marks[f"member {position}"]) and
     line in [c.marks[k] for k in c.marks if k.endswith(position) or k == f"method {position} back"] + [c.marks[f"for {position}"] + 3],
 }
@@ -776,4 +775,5 @@ def run_group(tests, godot):
             tests.expect(f"containers: {file}: {len(cases)} cases as the rules say", code == 0 and not failures and not unlogged, "\n".join(report + ([f"{unlogged} error(s) outside the cases"] if unlogged else []) + ([output[-3000:]] if code != 0 else [])))
         for name in KNOWN:
             tests.expect(f"containers: still departs as known: {name}", name in known, "no case departs so: drop it from KNOWN and BACKLOG.md")
+        tests.departing.append(sum(known.values()))
         tests.say(f"containers: {count} cases in {time.monotonic() - started:.0f} s, {failed} failed, {sum(known.values())} as known ({', '.join(f'{n} {name}' for name, n in known.items())})")

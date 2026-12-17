@@ -45,6 +45,7 @@
 | 大小比较运算只有 bool、数值、String、StringName、向量、RID 和 Array 有，对象、Dictionary、Callable 没有 | `core/variant/variant_op.cpp:731-793` | §3.6、§5.2 |
 | Array 的 `sort`、`bsearch`、`min`、`max` 和 Dictionary 的 `sort` 按运算表比较。`sort` 把做不了的比较当作假；`min`、`max` 返回 null，在空数组上也是；都不报错 | `core/variant/array.cpp:738-753, 773-778, 847-887`；`core/variant/dictionary.cpp:330-345` | §3.8 |
 | 带类型的 Array 的 `resize` 以该类型的默认值填充新元素，对象为 null | `core/variant/array.cpp:315-327` | §3.8 |
+| Array 的 `map`、`filter`、`reduce`、`any`、`all`、`find_custom`、`rfind_custom` 把指向数组中元素的指针交给回调，每一步按数组当时的长度判断是否结束。`map` 和 `filter` 按开始时的长度分配结果，回调使数组变长时写过结果的末尾（godot#125402）。`filter` 留下的是回调之后的元素 | `core/variant/array.cpp:405-420, 459-477, 621-736` | §3.8 |
 | 带类型的容器收到不合元素类型的值时，能按 `can_convert_strict` 转换的先转换，float 因此截断为 int。不能转换的报错，不写入也不查找 | `core/variant/container_type_validate.h:59-63`；`core/variant/container_type_validate.cpp:33-49`；`core/variant/variant.cpp:585-594`；`core/variant/array.cpp:283, 386, 514, 536`；`core/variant/dictionary.cpp:210-214, 230` | §3.8、§5.1 |
 | 带类型的 Array 的 `assign` 同样按 `can_convert_strict` 转换元素，转换不了时报错，数组不变 | `core/variant/array.cpp:250-264, 274` | §3.8 |
 | 引擎为容器的元素以及 Dictionary 的键和值只记录一层类型：一个内置类型、一个类和一个脚本 | `core/variant/container_type_validate.h:37-40` | §3.8 |
@@ -53,10 +54,16 @@
 | `bind` 把绑定的实参接在调用实参之后 | `core/variant/callable_bind.cpp:141-150` | §3.11 |
 | GDScript 函数被少传实参调用时，用自己的默认值补齐；少于必填个数时报错 | `modules/gdscript/gdscript_vm.cpp:523-538` | §3.11 |
 | 从 String 构造 StringName 需要在全局表的互斥锁下查找 | `core/string/string_name.cpp:280-302` | §10.7 |
+| String 绑定的方法按内容替换字符，按位置只能插入和删除，没有按位置替换的 | `core/variant/variant_call.cpp:1998-2007` | §5.1 |
 | JSON 中的数字都解析为浮点数 | `core/io/json.cpp:390-396` | §10.8 |
 | `JSON.stringify` 把 `Vector2` 等引擎值写成字符串。`JSON.from_native` 按类型编码，`to_native` 能还原 | `core/io/json.cpp:193-197, 647-692, 1035` | §10.8 |
 | 资源按路径缓存，`load` 默认复用缓存 | `core/io/resource_loader.cpp:800-810`；`core/io/resource_loader.h:259` | §7.6 |
-| 资源的循环加载返回 null | `core/io/resource_loader.cpp:1049-1056` | §7.6 |
+| 资源的循环加载返回 null：同一线程再次请求正在加载的路径时，先找到进行中的任务，返回 null 和 `ERR_BUSY`。缓存只在新建任务时查，所以加载完成前放进缓存也无用 | `core/io/resource_loader.cpp:769-778, 800-811, 1046-1057` | §7.6、§11.1 |
+| GDScript 分析器经全局类名指到其他语言的类时，当场以 `ResourceLoader::load` 加载它的脚本，不检查结果就调用其方法，得到 null 时进程崩溃。标识符、类型标注和属性的类型提示中的类名都如此 | `modules/gdscript/gdscript_analyzer.cpp:121-128, 819-832, 3963-3987, 4643-4645, 5890-5895` | §7.6、§11.1 |
+| GDScript 编译完一个脚本后，再完整编译它依赖的每个 GDScript 脚本。依赖包括经全局类名、autoload 名、`preload` 和基类指到的脚本，所以 GDScript 之间的加载沿这些名字一直传下去 | `modules/gdscript/gdscript_cache.cpp:213-217, 299-304, 419-438`；`modules/gdscript/gdscript_parser.cpp:872-885`；`modules/gdscript/gdscript_analyzer.cpp:4088-4093, 4650-4661`；`modules/gdscript/gdscript_compiler.cpp:3313` | §7.6 |
+| 完整编译的 GDScript 脚本在编译结束后才进入资源缓存；只解析过的浅脚本不进 | `modules/gdscript/gdscript_cache.cpp:317, 393-400` | §7.6 |
+| 一个路径正由其他线程加载时，`load` 等那次加载结束。等的一方在主线程或 `Thread` 上，或被等的一方不是 WorkerThreadPool 任务时，用轮询或条件变量等，不查环；双方都是 WorkerThreadPool 任务时查等待环，由编号最小的线程接过任务重新加载 | `core/io/resource_loader.cpp:339-363, 378-494, 1059-1096` | §4.8 |
+| 编辑器每次运行游戏之前都调用各插件的 `_build()`，有一个返回 false 就不运行 | `editor/run/editor_run_bar.cpp:350-353`；`editor/editor_node.cpp:7858-7874`；`editor/editor_data.cpp:434-441` | §7.6 |
 | GDScript 之间的 `preload` 可以成环：分析器绕过 `ResourceLoader` 取浅脚本，编译完再补全依赖 | `modules/gdscript/gdscript_analyzer.cpp:4822-4831`；`modules/gdscript/gdscript_cache.cpp:299-339, 348-364, 419-443` | §2.1、§7.6 |
 | GDScript 的循环变量标注的类型比元素类型窄时，每次迭代做一次带检查的赋值 | `modules/gdscript/gdscript_analyzer.cpp:2414-2417`；`modules/gdscript/gdscript_compiler.cpp:2102` | §5.7 |
 | GDScript 的静态初始化在脚本编译完后进行，依赖先于拥有者 | `modules/gdscript/gdscript.cpp:856, 889-894` | §2.1 |
@@ -65,19 +72,35 @@
 | 脚本语言所需的钩子对 GDExtension 公开 | `core/object/script_language_extension.h:393, 493, 533, 596, 754` | §1.3 |
 | 编辑器在运行中途加载扩展时（如新副本的首次扫描），先把它初始化到当前级别，再发出 `extension_loaded`，参数是它的 `GDExtension` 对象。扩展对这个对象取的实例绑定在对象析构时才释放，那时扩展库已经关闭，释放回调调进已卸载的库 | `editor/file_system/editor_file_system.cpp:348`；`core/extension/gdextension_manager.cpp:44-69`；`core/extension/gdextension.cpp:875-877`；`core/object/object.cpp:2435-2438` | §1.3 |
 | 编辑器的文档线程把后续工作延后到主线程。编辑器做完就退出时，这些回调可能在文档释放后才执行，退出时崩溃。两种运行会重新生成文档：在扫描中加载了注册类的扩展（新副本的首次运行），或文档缓存由别的构建写下 | `core/extension/gdextension_manager.cpp:438-441`；`editor/editor_node.cpp:638-647, 9923`；`editor/doc/editor_help.cpp:3027-3034, 3104-3120, 3149-3153, 3158-3159, 3447-3450`；`scene/main/scene_tree.cpp:856-865`；`main/main.cpp:5310` | §1.3 |
+| 编辑器在建立主循环之前初始化 `.godot/extension_list.cfg` 列出的扩展，其余扩展在首次扫描时补载。首次扫描先读全局类名，剔除这次扫描没找到的全局类，再补载扩展，随后才创建 autoload 和插件 | `core/extension/gdextension_manager.cpp:329-344`；`main/main.cpp:3862, 4477`；`editor/file_system/editor_file_system.cpp:333-352` | §13.1 |
+| Windows 上的编辑器从库旁边的副本 `~<库文件名>` 加载扩展，先删旧副本再复制。启动时安全保存（编辑器设置 `filesystem/on_save/safe_save_on_backup_then_rename`，默认开）尚未打开，复制直接以写方式打开副本，另一个进程映射着副本时就失败，扩展这次不加载。首次扫描补载时安全保存已打开，复制先写临时文件，再用 `ReplaceFileW` 把被占的副本改名挪开（`~<库文件名>~RF*.TMP`），加载成功 | `core/extension/gdextension_library_loader.cpp:202`；`platform/windows/os_windows.cpp:487-501`；`drivers/windows/file_access_windows.cpp:198-218, 254`；`editor/editor_node.cpp:8635`；`editor/settings/editor_settings.cpp:691` | §13.1 |
+| 编辑器的输出面板最多保留 `run/output/max_lines` 行，默认 10,000。面板创建时读入上限，编辑器设置变更时重读。超过上限后每来一行就删去第一段，删除要遍历其余各行 | `editor/settings/editor_settings.cpp:1155`；`editor/editor_log.cpp:138, 469-470, 505`；`scene/gui/rich_text_label.cpp:4754-4790` | §13.1 |
+| 编辑器的文件系统扫描在窗口重新获得焦点时运行，`scan_sources` 也触发它。修改时间变了的非导入文件只有已载入的才重读。扫描先更新全局类名，再更新脚本文档。文档更新把不在脚本编辑器中打开的已载入脚本从磁盘重读并 `reload(true)`。无界面的编辑器跳过文档更新，所以从不重读磁盘上改过的脚本 | `editor/editor_node.cpp:1124-1132, 8569`；`editor/file_system/editor_file_system.cpp:1015-1022, 1060-1063, 1069-1075, 1593-1603, 2253-2263, 2285-2302, 2304-2312`；`core/object/script_language.cpp:200-210`；`modules/gdscript/gdscript.cpp:2566-2568` | §13.1 |
+| 扫描在主线程上做完重读和全局类名的更新之后，`is_scanning()` 才变回 false | `editor/file_system/editor_file_system.cpp:1781-1792, 1830-1832` | §13.1 |
+| 脚本编辑器中打开的脚本在窗口获得焦点时比较文件的修改时间。编辑器设置 `text_editor/behavior/files/auto_reload_scripts_on_external_change`（默认开）且标签页没有未保存的修改时直接重读，否则询问 | `editor/script/script_editor_plugin.cpp:1533-1575, 2238-2242, 2863-2893`；`editor/settings/editor_settings.cpp:870` | §13.1 |
+| 编辑器重载磁盘上改过的已载入资源时跳过脚本 | `editor/editor_node.cpp:1361-1394`；`core/object/script_language.h:125` | §13.1 |
+| GDScript 的 `reload(true)` 在有实例时照常重编译，实例保留状态；`reload(false)` 有实例时拒绝。重编译失败时脚本标为无效并返回错误码，但不清除上次成功编译的函数表。以 `CACHE_MODE_IGNORE` 载入 GDScript 时就地重读并重编译缓存中的同一对象，解析出错也报成功 | `modules/gdscript/gdscript.cpp:737-755, 811, 824-826, 846-850, 866-869`；`modules/gdscript/gdscript_resource_format.cpp:44-56`；`modules/gdscript/gdscript_cache.cpp:342-389`；`core/object/script_language.cpp:169` | §13.1 |
 | 扩展实现的脚本语言经 `_is_abstract` 和全局类表报告抽象性 | `core/object/script_language_extension.h:143-147, 756-769` | §4.1 |
 | 脚本语言通过 `get_extension` 自报扩展名 | `core/object/script_language_extension.h:287` | §1.4 |
 | 脚本实例创建时不接受构造参数 | `core/object/script_language.h:156` | §6.2 |
+| 扩展的脚本实例不提供 `refcount_decremented` 回调时，引擎当它答否，RefCounted 的引用计数归零也不释放 | `core/object/script_language_extension.h:989-994`；`core/object/ref_counted.cpp:97-101` | §6.6 |
+| 扩展的脚本实例不提供 `set_fallback`、`get_fallback` 回调时，编辑器构建按名读写对象，在其他查找都失败后读未初始化的 `valid`，可能当作找到 | `core/object/script_language_extension.h:1011-1028`；`core/object/object.cpp:244-252, 321-330` | §10.5 |
+| `object_get_script_instance` 不区分占位实例：它把对象的脚本实例都当作 `ScriptInstanceExtension` 读，语言相符就交出其中的数据指针 | `core/extension/gdextension_interface.cpp:1583-1600` | §12.6 |
 | `RequiredResult` 标注只在出错时为 null 的返回值 | `core/object/object.h:950-952` | §10.2 |
+| ClassDB 由 MethodBind 生成、交给脚本和扩展的方法信息不带返回值和参数的元数据。非空标记和整数宽度只有 `extension_api.json` 直接从 MethodBind 读出 | `core/object/method_info.h:55-56`；`core/object/class_db.cpp:905-924`；`core/extension/extension_api_dump.cpp:1142-1143` | §10.3 |
 | 对象释放时调用每个实例绑定的释放回调 | `core/object/object.cpp:2435-2440` | §9.7 |
 | 一个对象可以同时持有多个标识不同的实例绑定 | `core/object/object.cpp:2242-2276` | §9.7 |
+| 引擎退出时先反初始化扩展的 CORE 级，再删除 GDExtensionManager，由此关闭扩展库；之后才删除 ResourceUID、IP 和 Time。对象析构时才调用各实例绑定的释放回调，所以扩展在这些对象和 GDExtension 对象上取的绑定，回调都调进已卸载的库。删除的单例仍留在 Engine 的单例表里，此前由 Main::cleanup 删除的服务器也是，只有 `unregister_singleton` 移除它们 | `main/main.cpp:360-362, 5397-5418, 5439, 5445`；`core/register_core_types.cpp:440-444, 492`；`core/extension/gdextension.cpp:875-877`；`core/object/object.cpp:2435-2440`；`core/config/engine.cpp:332-353, 380-388`；`core/core_bind.cpp:2048` | §1.3 |
 | 对象析构时静默断开它的所有信号连接 | `core/object/object.cpp:2402-2417` | §9.7 |
+| 引擎不记录对象的创建位置。退出时 `ObjectDB::cleanup` 只报泄漏的个数，加 `--verbose` 才逐个列出类和 ID，以及节点路径、资源路径或引用计数 | `core/object/object.cpp:2605-2641` | §6.7 |
 | 连接信号和 debug 构建发出信号时，引擎按名字向脚本核对信号是否存在 | `core/object/object.cpp:1274-1279, 1600-1605` | §10.5 |
+| 扩展经 `classdb_construct_object2` 或 `classdb_construct_object3` 构造的对象不经 `postinitialize_handler`，`_postinitialize` 不为它们分配信号互斥锁。连接、断开和发出信号时按对象的互斥锁加锁，锁为空就不加（godot#125308）。4.5.2 和 4.6.3 同样如此。godot#119985（`ad409c22`，4.9）起每个对象内含这把锁 | `core/extension/gdextension_interface.cpp:1663-1672`；`core/object/object.cpp:70-96, 191-196, 1271, 1588, 1702, 2451-2454` | §12.3 |
 | 按实例列出的属性族名字带 `/`，如元数据、主题覆盖和着色器参数。ClassDB 注册的属性名都不带 `/`（由 `extension_api.json` 核对） | `core/object/object.cpp:608`；`scene/gui/control.cpp:501-536`；`scene/resources/material.cpp:343` | §10.4 |
 | 按名读写对象时，先交给脚本实例，再交给扩展类，最后才按 ClassDB 调 getter 和 setter。这个顺序出自开源时的第一个提交（`0b806ee0fc9`） | `core/object/object.cpp:198-224, 271-293` | §4.1、§10.5 |
 | GDScript 实例对不是自身成员的名字都先调 `_set`、`_get`，引擎类的属性名也是。Object 的文档却说它们不处理内置属性（`29a3f56701`） | `modules/gdscript/gdscript.cpp:1610-1621, 1693-1702`；`doc/classes/Object.xml:39, 303` | §10.5 |
 | Object 的文档说 `_get_property_list` 加入的属性不经过 `_validate_property`。GDScript 实例却让它们经过 | `doc/classes/Object.xml:369`；`modules/gdscript/gdscript.cpp:1827, 1857` | §10.5 |
 | GDScript 的 `obj.prop` 按名读写，只对内置类型的成员用 validated 访问。对已知类的方法则直接调用 MethodBind，所以 `label.set_text(s)` 不经 `_set` | `modules/gdscript/gdscript_byte_codegen.cpp:848-883`；`modules/gdscript/gdscript_vm.cpp:1187, 1244, 2268-2308` | §10.5 |
+| 引擎由方法信息算出 MethodBind 的 hash，依次混入有无返回值、参数个数、返回值和各参数的类型与类名、默认值个数及各默认值的 hash、const 与 vararg 标记。ClassDB 交给扩展的方法信息取自同一 MethodBind，扩展按类名、方法名和 hash 取 MethodBind | `core/object/method_info.cpp:88-117`；`core/object/method_bind.cpp:35-45`；`core/object/class_db.cpp:905-924, 1073-1100`；`core/extension/gdextension_interface.cpp:1633-1637` | §10.5 |
 | 对对象用 `in` 时，引擎按名字调用 `Object::get`，看是否找到。它与按名读取走同一条路，脚本实例分不清两者 | `core/variant/variant_op.h:1264-1278, 1301-1315` | §5.1、§10.5 |
 | C# 绑定的引擎属性调用 getter 和 setter 方法 | `modules/mono/editor/bindings_generator.cpp:2796, 2814` | §10.5 |
 | 对象设置脚本后发出 `script_changed` | `core/object/object.cpp:1076` | §9.8 |
@@ -98,7 +121,9 @@
 | `queue_free` 把节点放入删除队列，在每个物理步和处理帧的末尾删除 | `scene/main/node.cpp:3503-3513`；`scene/main/scene_tree.cpp:667, 736, 1646-1661` | §3.3、§9.7 |
 | Area3D 的 `body_shape_entered` 在物体的节点不在树中时以 null 作为节点参数 | `scene/3d/physics/area_3d.cpp:234-235` | §10.2 |
 | 没有设为局部于场景的子资源，由场景的所有实例共用 | `scene/resources/packed_scene.cpp:789-790` | §7.6 |
+| 实例化场景时，节点现有的值也是 Array 或 Dictionary，引擎才把存下的 Array 或 Dictionary 复制一份交给节点：类型相同时浅复制，不同时按节点的元素类型转换。packed 数组不复制，各实例与场景共用存下的那一个。只有继承场景为根节点存下的值先整个深复制。存下的值都经 `set` 交给节点，与按名写入走同一条路 | `scene/resources/packed_scene.cpp:298-309, 518-558, 570` | §7.6 |
 | 实例化场景时，先设置保存的属性，再把节点加到父节点下。属性写入是否成功不检查 | `scene/resources/packed_scene.cpp:570, 619` | §6.5、§13.3 |
+| 被实例化或继承的场景先建好并设下自己存的值，外层场景再设下它存的值，每个值都经 `set` 写入 | `scene/resources/packed_scene.cpp:334-337, 570` | §7.2 |
 | 节点引用以路径保存，实例化时解析 | `scene/resources/packed_scene.cpp:449-468` | §7.5 |
 | 保存场景时只写节点当前属性列表中的属性 | `scene/resources/packed_scene.cpp:944-953` | §13.3 |
 | 场景的根被实例化到另一个场景中时，owner 是外层场景的根 | `scene/resources/packed_scene.cpp:643-646, 1125-1127` | §7.3 |
@@ -108,6 +133,13 @@
 | 编辑器的撤销管理器在提交后发出 `history_changed` | `editor/editor_undo_redo_manager.cpp:298` | §13.3 |
 | 若新动作与前一动作同名、`backward_undo_ops` 相同、合并方式为 `MERGE_ALL`，且距其创建或上次并入不足 800 毫秒，就并入前一动作并保留原有操作。每次并入都会重新计时 | `core/object/undo_redo.cpp:95, 114-115, 120` | §13.3 |
 | 撤销管理器按动作的上下文对象选择撤销历史，被编辑场景中的节点进入该场景的历史 | `editor/editor_undo_redo_manager.cpp:63-105, 149-156` | §13.3 |
+| 编辑器的撤销取全局、远程和当前场景三个历史中最后一步最晚的那个 | `editor/editor_undo_redo_manager.cpp:305-315, 509-538` | §13.3 |
+| 节点入树和改名时，SceneTree 发出 `node_added` 和 `node_renamed`。撤销管理器只在 `commit_action` 中让 `is_committing_action()` 为真，撤销和重做都不经过它 | `scene/main/node.cpp:366, 1472`；`editor/editor_undo_redo_manager.cpp:252-297, 301-303` | §13.3 |
+| 节点面板剪切时先把所选节点的副本放进剪贴板，再删除原节点；粘贴和粘贴为替换都加入剪贴板中节点的副本 | `editor/docks/scene_tree_dock.cpp:744-804, 4746, 4813` | §13.3 |
+| 节点面板一次改名多个节点和批量改名时，建的动作带 `backward_undo_ops` | `editor/scene/scene_tree_editor.cpp:1792`；`editor/scene/rename_dialog.cpp:600` | §13.3 |
+| `EditorInterface.save_scene` 和 `save_scene_as` 都只保存当前显示的场景 | `editor/editor_interface.cpp:784-798`；`editor/editor_node.h:1010-1016`；`editor/editor_node.cpp:2540-2543`；`editor/editor_data.cpp:845-848` | §13.3 |
+| 编辑器默认开启安全保存。Windows 上的写入先进同目录的临时文件，关闭文件时才替换目标。替换失败只打印错误：`close()` 不返回结果，`get_error()` 也不变 | `editor/settings/editor_settings.cpp:691`；`editor/editor_node.cpp:8635`；`drivers/windows/file_access_windows.cpp:197-216, 245-277` | §13.3 |
+| 扩展清单的 `compatibility_minimum` 不高于引擎版本即可加载。`compatibility_maximum` 可以不写，不写就没有上限 | `core/extension/gdextension_library_loader.cpp:346-360, 362-363` | §1.3 |
 | Web 导出开启 Extensions Support 时使用带动态链接的模板；跨域隔离响应头只在开启线程支持时需要 | `platform/web/export/export_plugin.cpp:374`；`platform/web/export/export_plugin.h:59-73`；`platform/web/doc_classes/EditorExportPlatformWeb.xml:93-95` | §1.3 |
 | 导出插件的钩子都不能使导出失败 | `editor/export/editor_export_platform.cpp:2533-2541`；`editor/export/editor_export_plugin.h:132-134` | §7.5 |
 | 导出插件报告的错误只让导出窗口显示失败。命令行导出只在导出函数返回错误时以非零退出码结束 | `editor/export/editor_export_platform.cpp:131, 146-148`；`editor/editor_node.cpp:1478-1494` | §7.5 |
@@ -117,11 +149,13 @@
 | GDScript 要求具体子类实现抽象方法，禁止构造抽象类和经 `super` 调用抽象方法 | `modules/gdscript/gdscript_analyzer.cpp:1557-1576, 3688-3701` | §4.1 |
 | GDScript 的覆盖检查允许返回类型协变、参数类型逆变。覆盖方法能接受的实参个数须涵盖原方法，因此可多出带默认值的参数或剩余参数 | `modules/gdscript/gdscript_analyzer.cpp:1906-1947` | §4.6 |
 | GDScript 的静态检查要求带类型的 Array、Dictionary 的元素类型完全相同，一边没有类型时不检查 | `modules/gdscript/gdscript_analyzer.cpp:6441-6455` | §3.8 |
-| GDScript 的单引号和双引号字符串可以跨行 | `modules/gdscript/gdscript_tokenizer.cpp:1099-1114` | §2.2 |
+| GDScript 的单引号和双引号字符串与三引号的一样可以跨行，换行原样计入值，`\r` 也计入。行尾的 `\` 和其后的 `\n` 不计入；行以 `\r\n` 结束时，`\` 之后只略去 `\r`，`\n` 计入 | `modules/gdscript/gdscript_tokenizer.cpp:1009-1022, 1094-1114` | §2.2 |
+| GDScript 和 `FileAccess::get_file_as_string()` 读文件时保留 `\r`；脚本编辑器的文本框去掉 `\r`，所以编辑器保存的脚本只有 `\n` | `modules/gdscript/gdscript.cpp:1162-1163`；`core/io/file_access.cpp:929-930`；`scene/gui/text_edit.cpp:10052-10053` | §2.2 |
 | GDScript 把以 `##` 开头的注释行（含 `###`）当作文档。紧贴在声明或其注解上方的一段，或写在声明同一行之后的一条，说明该声明。局部变量和常量也是如此。第一个成员之前的第一段说明类 | `modules/gdscript/gdscript_parser.cpp:842-862, 1079-1112, 2206-2239, 4070-4079` | §2.2 |
 | GDScript 的 `PI`、`TAU`、`INF`、`NAN` 是可被声明遮蔽的全局常量 | `modules/gdscript/gdscript.cpp:2163-2166`；`modules/gdscript/gdscript_tokenizer.cpp:202-207` | §2.6 |
 | GDScript 直接调用一个名字时，依次找内置类型构造、GDScript 自有工具函数和引擎工具函数，最后才找类的成员。同名的类方法要写出接收者才能调到 | `modules/gdscript/gdscript_analyzer.cpp:3317-3328, 3509, 3560, 3626-3629` | §2.6 |
 | GDScript 的 `Color8`、`convert`、`type_exists`、`inst_to_dict`、`dict_to_inst` 在禁用弃用功能的构建中不存在，文档给出替代写法 | `modules/gdscript/gdscript_utility_functions.cpp:573-586`；`modules/gdscript/doc_classes/@GDScript.xml:14, 61, 77, 106, 269` | §2.6 |
+| `Color8()` 调用 `Color.from_rgba8()`，两者的透明度参数都默认为 255。`type_exists()` 与 `ClassDB.class_exists()` 调用同一个引擎函数 | `modules/gdscript/gdscript_utility_functions.cpp:113-117, 333-345, 584-585`、`core/variant/variant_call.cpp:2404`、`core/core_bind.cpp:1611-1613` | §2.6 |
 | GDScript 的 `is_instance_of` 的第二个参数可以是 `TYPE_*` 常量、原生类或脚本，三者都可以是变量中的值 | `modules/gdscript/gdscript_utility_functions.cpp:455-507` | §2.6 |
 | GDScript 中 `is_instance_of` 的第二个参数是 `TYPE_*` 常量时，只比较值的 Variant 类型，不查对象是否已释放，所以 `is_instance_of(freed, TYPE_OBJECT)` 为真。第二个参数是类或脚本时，对已释放的值报错。值为 null 或不是对象时得到假，此前不查第二个参数是不是类或脚本 | `modules/gdscript/gdscript_utility_functions.cpp:458-463, 472-478, 480-506` | §2.6 |
 | `typeof` 只返回 Variant 中记下的类型，所以已释放对象仍得 `TYPE_OBJECT`。已释放对象转为文本是 `<Freed Object>` | `core/variant/variant_utility.cpp:846-848`；`core/variant/variant.h:386-388`；`core/variant/variant.cpp:1740-1743` | §2.6、§3.3 |
@@ -129,6 +163,10 @@
 | GDScript 中作为值的原生类是 `GDScriptNativeClass` 对象，这个类不登记也不暴露给扩展 | `modules/gdscript/gdscript_compiler.cpp:110-114` | §2.6 |
 | GDScript 的 `@warning_ignore` 遇到不认识的警告名时报错 | `modules/gdscript/gdscript_parser.cpp:5138-5140` | §2.3 |
 | GDScript 的 `@warning_ignore` 按行忽略警告，从注解所在行到所注语句或声明的开头部分结束；`@warning_ignore_start` 忽略到同名的 `@warning_ignore_restore` | `modules/gdscript/gdscript_parser.cpp:301-304, 5143-5201, 5211-5240` | §2.3 |
+| Windows 和 macOS 的可执行文件以 8 MiB 的栈链接，带 sanitizer 的构建为 30 MiB | `platform/windows/detect.py:14-16, 575-578, 778-781`；`platform/macos/detect.py:11-13, 225-228` | §2.7 |
+| 除 Apple 平台外，`Thread` 创建线程时不指定栈大小，所以 Windows 上的线程用可执行文件的栈大小，Linux 上用 C 库的默认值（glibc 取 `RLIMIT_STACK`，通常为 8 MiB） | `core/os/thread.cpp:72-77`；`core/os/thread.h:53-60`；`thirdparty/mingw-std-threads/mingw.thread.h:191` | §2.7 |
+| macOS 和 iOS 上 `Thread` 的栈为 1 MiB，未优化的构建 2 MiB，带 ASan 或 TSan 的 4 MiB | `drivers/apple/thread_apple.cpp:109-122`；`platform/macos/platform_thread.h:33` | §2.7 |
+| 没有脚本文档缓存时，编辑器在 `loader_thread` 上加载项目中的每个脚本，取其文档 | `editor/doc/editor_help.cpp:3182-3184, 3244-3253, 3265-3299`；`editor/doc/editor_help.h:191` | §2.7 |
 | GDScript 的静态检查允许 String 与 StringName、NodePath 双向隐式转换，不允许 StringName 与 NodePath 之间转换 | `modules/gdscript/gdscript_analyzer.cpp:6432-6436`；`core/variant/variant.cpp:607-615, 763-778` | §10.7 |
 | GDScript 不允许带类型容器嵌套，即元素类型不能再是带类型容器 | `modules/gdscript/gdscript_parser.cpp:3890-3891` | §3.8 |
 | GDScript 的剩余参数只能是元素为 Variant 的 Array | `modules/gdscript/gdscript_analyzer.cpp:1816-1823` | §4.6 |
@@ -144,6 +182,7 @@
 | GDScript 把没有报告 `_init` 的其他语言的脚本当作只有无参的构造 | `modules/gdscript/gdscript_analyzer.cpp:6067-6093` | §10.1、§11.1 |
 | C# 脚本的方法列表只有普通方法，不含构造器 | `modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptMethodsGenerator.cs:130-134`；`modules/mono/csharp_script.cpp:2710-2723` | §11.1 |
 | C# 脚本不提供常量：`get_constants` 用基类的空实现，`_get` 只认 `script/source` | `core/object/script_language.h:196`；`modules/mono/csharp_script.cpp:2329-2335` | §11.1 |
+| 编辑器构建中，C# 脚本的属性列表只有加了 `[Export]` 的字段和属性 | `modules/mono/csharp_script.cpp:2226-2231, 2960-2969` | §11.1 |
 | GDScript 的脚本对象按名字调用静态函数，读取常量、静态变量和静态函数 | `modules/gdscript/gdscript.cpp:935-950, 972-1008` | §4.8、§11.1 |
 | GDScript 实例从自己的脚本往上按名字查找方法，包括静态函数 | `modules/gdscript/gdscript.cpp:1965-1983` | §4.8、§6.3 |
 | 在实例上调用静态方法，GDScript 默认只给警告 | `modules/gdscript/gdscript_analyzer.cpp:3757-3761`；`modules/gdscript/gdscript_warning.h:132` | §4.8 |
@@ -158,6 +197,8 @@
 | GDScript 把其他语言类的常量定型为其值种类的元类型，其后的 `.` 只查该内置类型自己的常量，所以经类读不到 enum 的值 | `modules/gdscript/gdscript_analyzer.cpp:4144-4155, 4385-4393` | §11.3 |
 | GDScript 的常量初始化式必须是常量表达式 | `modules/gdscript/gdscript_analyzer.cpp:2197-2204` | §4.5 |
 | GDScript 在编译期求值两边都是常量的运算，求值无效时报错 | `modules/gdscript/gdscript_analyzer.cpp:3187-3205` | §4.5 |
+| GDScript 只在实参都是常量时把三种调用当作常量：非共享内置类型的构造、登记为常量的自有工具函数（含 `Color8`）和 math 类引擎工具函数。方法调用不在其中，模式中的调用又须是常量。所以 `Color8()` 可用于 `const` 和 `match` 模式，`Color.from_rgba8()` 两处都报错：12-15 在 4.8 官方编辑器上实测如此 | `modules/gdscript/gdscript_analyzer.cpp:3336, 3516, 3567, 2197-2204, 2525-2542`；`modules/gdscript/gdscript_utility_functions.cpp:584` | §4.5、§13.4 |
+| `Color.from_rgba8()` 把四个 `int64_t` 实参各除以 `255.0f`，不检查范围，没有报错的路径 | `core/math/color.cpp:478-480` | §4.5 |
 | GDScript 在编译期对常量取下标，取不到时报错；字典字面量中重复的常量键是编译错误 | `modules/gdscript/gdscript_analyzer.cpp:3919-3921, 4987-4994` | §4.5 |
 | GDScript 把常量中的数组和字典逐层设为只读 | `modules/gdscript/gdscript_analyzer.cpp:5387-5434` | §4.5 |
 | GDScript 只为 GDScript 写的 autoload 定型 | `modules/gdscript/gdscript_analyzer.cpp:835-855, 4650-4687` | §11.3 |
@@ -173,9 +214,12 @@
 | GDScript 中不写 `extends` 的内部类继承 RefCounted，`extends` 可以写在类体第一行 | `modules/gdscript/gdscript_analyzer.cpp:427-431`；`modules/gdscript/gdscript_parser.cpp:974-980` | §2.1、§4.1 |
 | GDScript 的内部类按裸名解析外层类的常量、enum 和内部类，不解析其静态函数和静态变量 | `modules/gdscript/gdscript_analyzer.cpp:4293, 4313, 4334-4335` | §4.1、§4.8 |
 | GDScript 中的裸名先在本类、脚本基类和外层类中找。然后在原生基类的属性、方法、信号、enum 和整数常量中找。类型中的裸名也可以是原生基类的 enum | `modules/gdscript/gdscript_analyzer.cpp:334-345, 866-868, 4249-4339, 4397-4451` | §4.1、§4.8 |
+| GDScript 解析类型时，全局类名先于本文件的内部类和 enum，名字是本文件的 `class_name` 时取本类；解析值时，本类的成员先于全局类名 | `modules/gdscript/gdscript_analyzer.cpp:819-821, 876, 4544-4551, 4643-4645` | §4.1 |
 | GDScript 中类的变量、常量、信号、enum、匿名 enum 值和内部类与引擎类或内置类型同名是编译错误。具名 enum 的值不是类的成员，不受检查。局部变量和参数与它们同名只给出警告，函数名不检查 | `modules/gdscript/gdscript_analyzer.cpp:278-287, 1800, 2305, 2314, 2448, 2553, 6186-6212` | §4.1 |
 | GDScript 中类的变量、常量、信号、enum、匿名 enum 值和内部类与原生基类的信号、属性或整数常量同名是编译错误，名为 `script` 也是 | `modules/gdscript/gdscript_analyzer.cpp:257-278, 1079, 1139, 1150, 1179, 1242, 1258, 1276`；`modules/gdscript/gdscript_parser.cpp:1644, 1662` | §4.1 |
+| GDScript 中类的成员与脚本基类的变量、常量、信号、enum、匿名 enum 值或内部类同名是编译错误。函数可以覆盖基类的函数，其他成员不能与基类的函数同名 | `modules/gdscript/gdscript_analyzer.cpp:237-255, 293-307` | §4.1 |
 | GDScript 的内部类是单独的脚本，没有资源路径和全局名，列在外层类的常量中 | `modules/gdscript/gdscript.cpp:1095-1097`；`modules/gdscript/gdscript_parser.h:798-800`；`modules/gdscript/gdscript_compiler.cpp:3010` | §4.1、§10.5 |
+| GDScript 内部类的脚本把自己的名字存在 `local_name` 中，只有内联的 C++ 函数读取它，`Script` 和 `GDScript` 绑定的方法都不返回它。GDScript 在调试构建中的运行时错误按这个名字写内部类，如 `RefCounted (Circle)`、`Array[Circle]` | `modules/gdscript/gdscript_compiler.cpp:3118`；`modules/gdscript/gdscript.h:228`；`core/object/script_language.cpp:163-198`；`modules/gdscript/gdscript.cpp:1090-1092, 1371-1391`；`modules/gdscript/gdscript_vm.cpp:53-91` | §8.1 |
 | GDScript 的内部类中不能写 `class_name`、`@tool`、`@icon` 和 `@static_unload` | `modules/gdscript/gdscript_parser.cpp:146-149, 1221, 1876-1878` | §4.1 |
 | 抽象方法的声明不写冒号 | `modules/gdscript/gdscript_parser.cpp:1790-1791` | §2.4 |
 | `@abstract` 注解，不能用于 static 方法 | `modules/gdscript/gdscript_parser.cpp:4504-4528` | §4.1 |
@@ -252,73 +296,75 @@
 | GDScript 的 lambda 每次调用都把捕获作为实参接收。给捕获赋值既不改变外面的变量，也影响不到下一次调用。GDScript 对此给出警告 | `modules/gdscript/gdscript_lambda_callable.cpp:101-120`；`modules/gdscript/gdscript_analyzer.cpp:2943-2965` | §3.11 |
 | GDScript 的 lambda 可以命名，名字用于标识它的 Callable，不在其函数体中声明 | `modules/gdscript/gdscript_parser.cpp:3717-3719`；`modules/gdscript/gdscript_lambda_callable.cpp:61-62` | §3.11 |
 | GDScript 重新加载时把 lambda 换成新版本中同一位置的 lambda，lambda 的个数、捕获或参数不同时使它失效 | `modules/gdscript/gdscript_compiler.cpp:3218-3255`；`modules/gdscript/gdscript.cpp:1425-1435` | §12.4 |
+| Array 和 Dictionary 的复制都经 `_ref`。来源的内部指针为空时，Array 报错，不复制；Dictionary 不检查，经空指针读写引用计数 | `core/variant/array.cpp:56-59, 208-213, 974-977`；`core/variant/dictionary.cpp:302-304, 751-756, 776-779` | §12.5 |
 | GDScript 的 `@tool` 作用于整个文件，内部类同样带标记 | `modules/gdscript/gdscript_compiler.cpp:2764, 3007` | §12.6 |
 | 编辑器中挂脚本时，只按所挂脚本能否实例化选择真实例或占位实例。GDScript 脚本不是抽象类，且带 `@tool` 或开启了脚本运行时才能实例化 | `core/object/object.cpp:1065-1072`；`modules/gdscript/gdscript.cpp:257-263` | §12.6 |
 | GDScript 实例的方法沿基类链查找，不看基类是否带 `@tool`；`new()` 也不看，在编辑器中照样创建真实例 | `modules/gdscript/gdscript.cpp:202-254, 1965-1979` | §12.6 |
 | 非 tool 脚本继承 tool 脚本时，GDScript 给出 `MISSING_TOOL` 警告 | `modules/gdscript/gdscript_analyzer.cpp:459-461, 493-495, 523-525` | §12.6 |
 | 占位实例读写导出属性的值并读出常量，调用它的方法报错 | `core/object/script_language.cpp:597-646, 710-720` | §12.6 |
+| GDScript 脚本的解析或分析失败时，导出属性的默认值和信号表保留上次成功时的内容：只在成功时清空重建 | `modules/gdscript/gdscript.cpp:528, 548-550, 575-578` | §12.6 |
 | 编辑器中带 `@tool` 的 autoload 加入编辑器的场景树；不带的单例 autoload 以占位实例注册为全局名，不入树 | `editor/settings/editor_autoload_settings.cpp:378-404` | §12.6 |
 | 未给 `-d` 或 `--remote-debug` 的进程不创建调试器，平常启动的编辑器即如此 | `main/main.cpp:1068, 1864-1866, 1896`；`core/debugger/engine_debugger.cpp:128-130` | §12.6 |
 | 编辑器构建定义 `DEBUG_ENABLED` | `SConstruct:550, 566-569` | §8.3、§12.6 |
 | 编辑器在约 19.6 万条错误后崩溃：提示框为每条错误延后一次调用，消息队列满后其统计销毁消息却不释放所占页面，下一次清空队列时崩溃 | `editor/gui/editor_toaster.cpp:154-157`；`core/object/message_queue.cpp:347-440` | §12.6 |
 | GDScript 保存 tool 脚本后以保留状态的方式重载它 | `modules/gdscript/gdscript_resource_format.cpp:173-174` | §12.6 |
 | `EditorInterface.reload_scene_from_path` 从磁盘重新加载场景，丢掉未保存的改动，并清空该场景的撤销历史 | `editor/editor_interface.cpp:727-733`；`editor/editor_node.cpp:7317-7344` | §12.6 |
+| 编辑器重载场景时先移除它再从文件加载，加载失败就不再打开，场景因此被关掉 | `editor/editor_node.cpp:7336-7340` | §12.6 |
 | 子场景文件改动后，编辑器在内部替换各场景中的实例并保留改动，同样清空撤销历史 | `editor/editor_node.cpp:7450-7507` | §12.6 |
 | GDScript 只在开启了脚本运行或脚本带 `@tool` 时运行静态初始化；否则静态变量只有内置类型取默认值，其余为 null | `modules/gdscript/gdscript.cpp:685-688, 853, 889-894` | §12.6 |
 | GDScript 保留状态的重载先重跑静态初始化，再按名字恢复旧的静态变量 | `modules/gdscript/gdscript.cpp:714-742, 803-808, 889-899` | §12.6 |
 | `@export_tool_button` 只能用于 tool 脚本，它的属性只供编辑器显示，不存储 | `modules/gdscript/gdscript_parser.cpp:5064-5067, 5097-5099` | §12.6 |
 | 检查器按下工具按钮时不带实参调用属性的值。多选时按方法名为各节点重建 `Callable`，值为自定义 `Callable` 时按钮不可用。4.4 和 4.5 多选时不禁用，读多选对象上的值，即第一个选中节点的值 | `editor/inspector/tool_button_editor_plugin.cpp:37-66, 85-92`；`editor/multi_node_edit.cpp:94-118`（`4.4.1-stable`） | §12.6 |
 | GDScript 的 LSP 是编辑器插件 | `modules/gdscript/language_server/gdscript_language_server.h:35`；`modules/gdscript/register_types.cpp:170` | §13.1 |
+| GDScript 的语言服务器监听编辑器设置或命令行给定的端口，监听失败时只在输出面板打印一条消息 | `modules/gdscript/language_server/gdscript_language_server.cpp:92-100` | §13.1 |
+| 编辑器在 Windows 上把扩展库复制为同目录下名字前加 `~` 的副本再加载，复制前删除残留的副本，复制失败就不加载。所以同一项目的第二个编辑器进程加载不了扩展：12-14 在 4.7.2 上开两个编辑器进程实测，第二个报 `Error copying library` 后不加载扩展 | `core/extension/gdextension_library_loader.cpp:199-204`；`platform/windows/os_windows.cpp:486-502` | §13.1 |
 | 编辑器默认用制表符缩进。在开括号后换行时多缩进一层；闭括号紧随光标时移到下一行，回到原来的缩进 | `editor/settings/editor_settings.cpp:859`；`scene/gui/code_edit.cpp:1414-1450, 4263-4266` | §13.2 |
 | 编辑器注释选中的多行时，把 `#` 插在其中非空行最小的缩进处，短于它的行插在行尾。只注释一行时插在缩进之后，全是空行时插在行首 | `editor/gui/code_editor.cpp:1359-1392`；`scene/gui/text_edit.cpp:4817-4825` | §13.2 |
+| 脚本编辑器只在插入文本后重新请求补全；退格时只在已有的补全列表中筛选，不再请求 | `editor/gui/code_editor.cpp:1011-1015`；`scene/gui/code_edit.cpp:838-842` | §13.2 |
+| 扩展语言的 `_validate` 以字典交出错误和警告。错误须带 `line`、`column` 和 `message`，可带 `path`；警告须带 `start_line`、`end_line`、`string_code` 和 `message`，缺键的被跳过。脚本编辑器把行和列当作从 1 起算 | `core/object/script_language_extension.h:408-447`；`editor/script/script_text_editor.cpp:754-755, 788-789, 1050-1052` | §13.2 |
+| TextEdit 每次插入或删除文本时版本号加一；撤销一步回到该步之前的版本号，重做回到该步的版本号 | `scene/gui/text_edit.cpp:5483-5491, 5539-5547, 9992, 10032` | §13.1 |
+| `FileAccess.get_modified_time` 只精确到秒：Windows 把以 100 纳秒计的写入时间除成秒，Unix 取 `st_mtime` | `drivers/windows/file_access_windows.cpp:445-450`；`drivers/unix/file_access_unix.cpp:374` | §13.1 |
 | GDScript 导出时至多把源码转为词法单元，加载时才解析和编译 | `modules/gdscript/register_types.cpp:100-117`；`modules/gdscript/gdscript_cache.cpp:369-375, 388` | §1.3、§4.5 |
+| `ProjectSettings.load_resource_pack` 挂载的包中，`.remap` 同样生效。挂载不刷新已缓存的资源，已加载的路径仍取缓存中的对象 | `core/config/project_settings.cpp:585-589`；`core/io/resource_loader.cpp:622, 801, 1491-1519` | Mod（BACKLOG） |
 
 ## 旧引擎版本
 
-4.4 到 4.6 各有自己的构建，用各自的接口（实现架构 §6.3）。下表是实现用到的、4.4 之后才有的接口与行为，以及更早版本的情况。出处后括号里是版本标签或提交。
+4.5 到 4.7 各有自己的构建，用各自的接口（实现架构 §6.3）。下表是实现用到的、4.5 之后才有的接口与行为，以及更早版本的情况。出处后括号里是版本标签或提交。
 
 | 事实 | 出处 | 用处 |
 |---|---|---|
-| `ResourceUID.uid_to_path` 和 `ensure_path` 从 4.5 起绑定。它们就是 `get_id_path(text_to_id())`，各版本都用后者 | `core/io/resource_uid.cpp:181-199, 327, 334`（`4.4.1-stable`）；`:370-372`（`4.5.2-stable`）；`:239-257`（`ed1daf0`） | 场景索引 |
 | `StreamPeerTCP` 从 4.6 起继承 `StreamPeerSocket`，连接状态的枚举随之移入后者。经 `StreamPeerTCP` 取名在各版本都成立 | `core/io/stream_peer_tcp.h:38`（`4.5.2-stable`）；`:37`（`4.6.3-stable`） | 语言服务器 |
-| `SceneState.get_base_scene_state` 从 4.5 起绑定。各版本的 `get_node_instance(0)` 都给出继承场景的基场景 | `scene/resources/packed_scene.cpp:1724-1737, 2102`（`4.4.1-stable`）；`:2137`（`4.5.2-stable`）；`:1912-1925`（`ed1daf0`） | 场景索引 |
-| Array 和 Dictionary 的 `duplicate_deep` 从 4.5 起才有。4.4 的编译器表里没有它，调用它是编译错误 | `core/variant/variant_call.cpp:2470, 2529`（`4.5.2-stable`） | 规范 §3.8、§7.6 |
-| `EditorSyntaxHighlighter._create` 从 4.5 起可覆盖。4.4 的脚本编辑器给每个标签页新建基类的高亮器，扩展的高亮器不起作用 | `editor/plugins/script_editor_plugin.cpp:90-97, 2614`（`4.4.1-stable`）；`editor/script/script_editor_plugin.cpp:92-102, 110`（`4.5.2-stable`） | 脚本编辑器的高亮 |
-| `EditorInterface.get_open_scene_roots` 从 4.5 起才有。之前只有 `get_open_scenes`，没有文件的场景给出空路径 | `editor/editor_interface.cpp:666-678, 832`（`4.4.1-stable`）；`:849`（`4.5.2-stable`） | 重构 |
-| `EditorUndoRedoManager.create_action` 的 `mark_unsaved` 从 4.5 起才有。4.4 的每个操作都让历史变为未保存 | `editor/editor_undo_redo_manager.cpp:381-384, 495`（`4.4.1-stable`）；`:523`（`4.5.2-stable`） | 重构的撤销 |
-| 扩展接口 `object_set_script_instance` 从 4.5 起才有，GDScript 在引擎内直接设实例。4.4 上 `new()` 因此经 `set_script()` 挂脚本：引擎先设脚本，`instance_create` 返回后才挂上实例，再发出 `property_list_changed` 和 `script_changed`。初始化式运行时 `get_script()` 已有脚本，`has_method()` 和按名调用还找不到实例。初始化失败时以 `set_script(null)` 卸下实例，它释放实例，也发出这两个信号 | `core/extension/gdextension_interface.cpp:1583-1590, 1834`（`4.5.2-stable`）；`core/object/object.cpp:681-701, 961-1009, 1682-1684`；`modules/gdscript/gdscript.cpp:168, 180, 198`（`4.4.1-stable`） | 规范 §6.1 |
 | `EditorInterface.is_object_edited` 从 4.6 起才有。之前无从得知资源是否在编辑器中改过 | `editor/editor_interface.cpp:909`（`4.6.3-stable`） | 项目服务 |
 | `EditorSettings.add_shortcut` 从 4.6 起绑定 | `editor/settings/editor_settings.cpp:2284`（`4.6.3-stable`） | 快捷键 |
 | `EditorInterface.get_unsaved_scenes` 和 `ScriptEditor.get_unsaved_files` 从 4.7 起才有。之前无从得知哪些场景和脚本未保存 | `editor/editor_interface.cpp:927`；`editor/script/script_editor_plugin.cpp:3801`（`ed1daf0`） | 项目服务、重构 |
 | 编辑器保存场景失败时只弹出对话框，扩展得不到结果；成功时才写文件、把场景记为已保存。场景历史的版本等于保存时的版本，就算没有未保存改动，4.7 之前只能这样判断 | `editor/editor_node.cpp:1996-2021`；`editor/editor_undo_redo_manager.cpp:61-77, 371-384`（`4.4.1-stable`） | 重构先保存 |
 | 4.7 之前编辑器换场景要到它延后的一次调用才结束，期间 `EditorInterface.reload_scene_from_path` 什么都不做。重载场景本身就要换场景，同一次调用里接着重载另一个场景因此不生效。4.7 起换场景当即结束 | `editor/editor_interface.cpp:654-660`；`editor/editor_node.cpp:3835-3840, 3899, 3944, 6074-6082`（`4.4.1-stable`）；`editor/editor_node.cpp:4198, 4254`（`4.5.2-stable`）；`:4521, 4577`（`4.6.3-stable`）；`:4716, 4764`（`ed1daf0`） | 重构后重载场景 |
 | 4.7 之前显示场景时，编辑器延后的 `_set_main_scene_state` 经 `set_filter` 再延后对所选节点面板项的 `Tree.scroll_to_item`，参数是面板项的原始指针，排在其间延后的调用之后。面板项在此之前被释放时，调用的参数检查读到已释放的对象。4.7 起 `_set_main_scene_state` 当即执行 | `editor/editor_node.cpp:3866-3867, 3944`；`editor/gui/scene_tree_editor.cpp:1086-1088, 1664-1666`（`4.4.1-stable`）；`editor/editor_node.cpp:4544-4545, 4624`；`editor/scene/scene_tree_editor.cpp:1113-1115, 1713-1715`（`4.6.3-stable`）；`core/variant/binder_common.h:145-150`（`4.6.3-stable`）；`editor/editor_node.cpp:4760`（`ed1daf0`） | 重构后切换和重载场景 |
+| 4.8 之前节点面板经延后调用 `Tree.scroll_to_item` 滚到所选的面板项，参数是面板项的原始指针。其间切换标签页或重载场景释放了这些面板项时，延后的调用读到已释放的对象。4.8 起延后的调用带面板项的 ObjectID，找不到就跳过 | `editor/scene/scene_tree_editor.cpp:995-1004, 1131-1141`（`ed1daf0`）；`editor/scene/scene_tree_editor.cpp:1097-1106, 1233-1243, 1465-1471`（`6b1d992`） | 重构后切换和重载场景 |
 | 4.7 之前重载一个未显示的场景时，编辑器把它载入新的最后一个标签页，标签栏随之以它为当前页。随后编辑器把它移回原位，再向标签栏要回原来显示的标签页。原来显示的若是最后一个标签页，标签栏认为没有变化，不发信号，编辑器便停在被重载的场景上。4.7 由编辑器自己切回 | `editor/editor_node.cpp:4035-4041, 4173, 6052, 6074-6082`；`editor/editor_data.cpp:829-837`；`editor/gui/editor_scene_tabs.cpp:299-303, 387-389`；`scene/gui/tab_bar.cpp:686-702`（`4.4.1-stable`）；`editor/editor_node.cpp:6989-6997`（`4.6.3-stable`）；`:7153-7159`（`ed1daf0`） | 重构后重载场景 |
 | 只开着一个场景时从磁盘重载它，编辑器释放了节点面板所显示的节点，却不让面板换掉它，直到延后恢复场景的选择。其间脚本标签页的检查会让节点面板读这个已释放的节点 | `editor/editor_node.cpp:1272-1299, 3763-3785, 4152-4161`；`editor/editor_data.cpp:644-653, 1301-1310`；`editor/plugins/script_text_editor.cpp:526-575`；`editor/plugins/script_editor_plugin.cpp:3938-3940`；`editor/node_dock.cpp:86-88`；`editor/connections_dialog.cpp:1412-1431`（`4.4.1-stable`） | 脚本标签页的检查 |
 | 编辑器获得焦点时，对文件在磁盘上变过的已打开场景弹出询问框。只有“从磁盘重新加载”（先关闭场景再载入）和“忽略外部改动”（保存）处理它们，直接关掉询问框什么都不做，下次获得焦点再问。关闭场景时先通知各插件 | `editor/editor_node.cpp:774-779, 1230-1299, 7915-7920`；`editor/editor_data.cpp:644-649`（`4.4.1-stable`）；`editor/editor_node.cpp:1479-1561`（`4.6.3-stable`） | 重构先保存 |
 | `Resource.copy_from_resource` 从 4.7 起绑定，之前 `copy_from` 不对扩展开放 | `core/io/resource.cpp:225-252`（`4.6.3-stable`）；`:762`（`ed1daf0`） | 重构 |
 | 以 `CACHE_MODE_REPLACE` 加载时，文本资源读进缓存中的同一对象，先重置其状态 | `scene/resources/resource_format_text.cpp:679-684`（`4.4.1-stable`） | 4.7 之前重构后重读资源 |
 | `INT64_MIN` 等整数界限从 4.7 起是全局常量，之前扩展接口里没有全局常量 | `core/core_constants.cpp:739-749`（`ed1daf0`）；`core/extension/extension_api_dump.cpp:524`（`4.6.3-stable`） | 规范 §4.5 |
-| 4.4 的 `Node.set_name` 接受 String，而 `name` 的读取方法返回 StringName；4.5 起两者都是 StringName。各版本中只有这一处属性的写入方法与读取方法类型不同 | `scene/main/node.h:458`（`4.4.1-stable`）；`:480`（`4.5.2-stable`） | 属性经写入方法写入 |
-| `PROPERTY_HINT_FILE_PATH` 与 GDScript 的 `@export_file_path` 从 4.5 起才有 | `core/object/object.h:98`；`modules/gdscript/gdscript_parser.cpp:106`（`4.5.2-stable`） | 规范 §2.3 |
 | GDScript 的 `@export_multiline` 从 4.6 起接受一个提示参数，检查器从 4.6 起读它的 `monospace`、`no_wrap`；4.5 的检查器不读提示 | `modules/gdscript/gdscript_parser.cpp:110`；`editor/inspector/editor_properties.cpp:3814-3816`（`4.5.2-stable`）；`modules/gdscript/gdscript_parser.cpp:163`；`editor/inspector/editor_properties.cpp:3982-3991`（`4.6.3-stable`） | 规范 §2.3 |
 | `ResourceUID.get_id_path` 查不到 uid 时，4.6 起只在读过缓存后报错，之前总报错。编辑器扫描到新文件时查它的 uid，4.6 起先看缓存里有没有 | `core/io/resource_uid.cpp:202`；`editor/file_system/editor_file_system.cpp:905-906`（`4.5.2-stable`）；`core/io/resource_uid.cpp:211`；`editor/file_system/editor_file_system.cpp:905-907`（`4.6.3-stable`） | 迁移测试 |
-| 4.5 之前无界面编辑器导入场景时也生成预览，假渲染器取不到视口的图像，报 `Parameter "t" is null`；4.5 起画不出窗口时不生成 | `editor/import/3d/resource_importer_scene.cpp:3185`；`editor/editor_interface.cpp:212`（`4.4.1-stable`）；`editor/editor_interface.cpp:233`（`4.5.2-stable`） | 引擎测试 |
 | 4.6 之前编辑器的语言只取自编辑器设置，命令行的 `--language` 不改变它 | `editor/settings/editor_settings.cpp:431, 1324-1332`（`4.5.2-stable`） | 引擎测试 |
 | Web 导出从 4.5 起把预设的 `variant/extensions_support` 报为特性 `web_extensions` 或 `web_noextensions`，各版本的导出插件都能用 `get_option` 读这一选项 | `platform/web/export/export_plugin.cpp:358-360`（`4.5.2-stable`）；`editor/export/editor_export_plugin.cpp:137-140`（`4.4.1-stable`） | 导出检查 |
-| `Logger` 与 `OS.add_logger` 从 4.5 起才有 | `core/core_bind.h:123-124`；`core/core_bind.cpp:847`（`4.5.2-stable`） | 引擎测试读错误 |
 | `Script.has_script_method`、`ScriptEditor.close_file` 和 `save_all_scripts` 从 4.7 起绑定 | `core/object/script_language.cpp:175`；`editor/script/script_editor_plugin.cpp:3803-3804`（`ed1daf0`） | 编辑器检查 |
 | `Tree.get_custom_drawing_canvas_item` 从 4.7 起才有。之前自定义绘制画在 Tree 自己的画布项上；4.6 的单元格画在它的子画布项上，盖住所画 | `scene/gui/tree.cpp:1976, 2481`（`4.4.1-stable`）；`:2644, 6958-6959`（`4.6.3-stable`）；`:7228`（`ed1daf0`） | 引用面板 |
 | 补全类别 `CODE_COMPLETION_KIND_KEYWORD` 从 4.7 起才有。之前 GDScript 把关键字作为纯文本补全 | `core/object/script_language.h:299`；`modules/gdscript/gdscript_editor.cpp:1564-1588`（`4.6.3-stable`）；`core/object/script_language.h:304`（`ed1daf0`） | 补全 |
 | 扩展接口从 4.6 起标出必不为空的结果和参数，之前没有这类标记 | `core/extension/extension_api_dump.cpp:91`（`4.6.3-stable`） | 规范 §10.2、§10.3 |
-| 4.4 到 4.6 的构建取 4.7 扩展接口标出的非空结果与参数，只取该版本有同一方法、同位置同名同类型参数的那些。这些结果与 `binding_metadata.txt` 的 26 条在 4.4.1、4.5.2、4.6.3 都成立，没有去掉的；`Tween.tween_await` 从 4.7 起才有。核对时把各版本的函数定义与 4.7.2 逐个比较。差别只在报错的写法、改了名的辅助函数和与返回值无关的语句，返回 null 前都报错。`SceneTree` 的 `root` 只在构造时赋值、在 `finalize` 中清空，`set_multiplayer` 拒绝 null，与 4.7.2 相同 | `scene/main/scene_tree.h:290`；`scene/main/scene_tree.cpp:721, 1654, 1858, 1886`；`scene/animation/tween.cpp:78-90`（`4.4.1-stable`）；`scene/main/scene_tree.h:302`；`scene/main/scene_tree.cpp:851, 1811, 2034, 2066`（`4.5.2-stable`）；`scene/main/scene_tree.h:303`；`scene/main/scene_tree.cpp:853, 1818, 2042, 2074`（`4.6.3-stable`） | 规范 §10.2 |
-| 扩展接口的头部从 4.5 起写出浮点精度 | `core/extension/extension_api_dump.cpp:121-123`（`4.5.2-stable`） | 内置类型表的生成 |
+| 4.5 和 4.6 的构建取 4.7 扩展接口标出的非空结果与参数，只取该版本有同一方法、同位置同名同类型参数的那些。这些结果与 `binding_metadata.txt` 的 26 条在 4.4.1、4.5.2、4.6.3 都成立，没有去掉的；`Tween.tween_await` 从 4.7 起才有。核对时把各版本的函数定义与 4.7.2 逐个比较。差别只在报错的写法、改了名的辅助函数和与返回值无关的语句，返回 null 前都报错。`SceneTree` 的 `root` 只在构造时赋值、在 `finalize` 中清空，`set_multiplayer` 拒绝 null，与 4.7.2 相同 | `scene/main/scene_tree.h:290`；`scene/main/scene_tree.cpp:721, 1654, 1858, 1886`；`scene/animation/tween.cpp:78-90`（`4.4.1-stable`）；`scene/main/scene_tree.h:302`；`scene/main/scene_tree.cpp:851, 1811, 2034, 2066`（`4.5.2-stable`）；`scene/main/scene_tree.h:303`；`scene/main/scene_tree.cpp:853, 1818, 2042, 2074`（`4.6.3-stable`） | 规范 §10.2 |
 | 4.5 起检查器以 `EditorPropertyVariant` 编辑标了 `PROPERTY_USAGE_NIL_IS_VARIANT` 的 NIL 属性，GDScript 也从 4.5 起导出 Variant。4.4 的检查器对任何 NIL 属性只显示空值 | `editor/editor_properties.cpp:3518-3521`；`modules/gdscript/gdscript_parser.cpp:4535-4542`（`4.4.1-stable`）；`editor/inspector/editor_properties.cpp:3703-3708`（`4.5.2-stable`） | 导出 Variant 和值类型的 T? |
-| GDScript 的 `@abstract` 从 4.5 起才有 | `modules/gdscript/gdscript_parser.cpp:96-98`（`4.4.1-stable`）；`:99`（`4.5.2-stable`） | 反向转换 |
-| 调试器的 `set_ignore_error_breaks` 从 4.5 起才有。之前跳过断点时仍停在错误处 | `core/debugger/remote_debugger.cpp:404, 568-573`（`4.4.1-stable`）；`:528-530`（`4.5.2-stable`） | 引擎测试 |
 | 4.8 之前 GDScript 解析 `extends 全局类名` 时把基类文件当作 GDScript 解析，失败时只报“Could not resolve super class” | `modules/gdscript/gdscript_analyzer.cpp:469-485`；`modules/gdscript/gdscript_cache.cpp:83-92`（`ed1daf0`） | 规范 §11.2 |
 | 4.8 之前 `GDScriptFunctionState` 还绑定 `resume` 和 `is_valid`，`is_valid` 在恢复执行之后总是为假 | `modules/gdscript/gdscript_function.cpp:288-307, 337, 364-370`（`ed1daf0`） | 规范 §9.8 |
 | 4.8 之前 GDScript 保留状态的重载按成员名搬移旧值，不检查类型，新增的成员为 null | `modules/gdscript/gdscript.cpp:2038-2064`（`ed1daf0`） | 规范 §12.4、§12.6 |
 | 4.8 之前 UndoRedo 只跳过对象已不存在的操作，不问 Callable 是否有效 | `core/object/undo_redo.cpp:357-360`（`ed1daf0`） | 函数值以脚本为对象 |
 | 4.8 之前 GDScript 脚本能否实例化不看它是否抽象 | `modules/gdscript/gdscript.cpp:256-262`（`ed1daf0`） | 规范 §12.6 |
 | 4.8 之前编辑器注释选中的行时，把 `#` 插在每行的缩进之后，空行则插在行首 | `editor/gui/code_editor.cpp:1356-1371`（`ed1daf0`） | 格式化保留注释的层级 |
+| 4.8 之前 GDScript 用空格连接 `##` 注释中的空行与前后的行，4.8 起空行开始新的一段 | `modules/gdscript/gdscript_parser.cpp:3955-3956`（`ed1daf0`）；`:3957-3958`（`6b1d992`） | 帮助与悬停 |
+| 4.8 之前运算符表中 bool 只有 `<` 和 `>`，4.8 起也有 `<=` 和 `>=` | `core/variant/variant_op.cpp:731, 762`（`ed1daf0`）；`:747, 779`（`6b1d992`） | 检查器 |
+| 4.8 之前 C# 源码生成器不给对象属性标类名，给对象返回值标原生类。4.8 起两者都标 `[GlobalClass]` 的类名，没有时标原生类 | `modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptPropertiesGenerator.cs:626-627`；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptMethodsGenerator.cs:401-404`（`ed1daf0`）；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ExtensionMethods.cs:51-60`；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptPropertiesGenerator.cs:632-636, 702-703`；`modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptMethodsGenerator.cs:368-371`（`6b1d992`） | 规范 §11.1 |
+| 4.8 之前带线程的 Web 游戏退出时等待未启动的音频线程并报错，4.8 起先检查线程是否启动 | `platform/web/audio_driver_web.cpp:450-453`（`ed1daf0`）；`:458-462`（`6b1d992`） | 验收测试 |
+| 4.6 之前 GDScript 一开始编译就以 `set_path` 进入资源缓存，编译结束才成为有效脚本，游戏中 `can_instantiate()` 即是否有效。4.6 起编译中的脚本只记下路径，编译结束才进缓存（引擎提交 `b4203f7f64`） | `modules/gdscript/gdscript_cache.cpp:315`；`core/io/resource.cpp:102`；`modules/gdscript/gdscript.cpp:253-258, 819`；`modules/gdscript/gdscript_compiler.cpp:3125`（`4.5.2-stable`）；`modules/gdscript/gdscript_cache.cpp:316, 396-399`（`4.6.3-stable`） | 规范 §7.6 |

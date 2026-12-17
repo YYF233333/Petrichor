@@ -49,11 +49,12 @@ Type Checker::check_unary(Expr &r_expr) {
 	if (operand.is_error()) {
 		return set(r_expr, operand);
 	}
-	if (r_expr.op != TokenKind::Minus && r_expr.op != TokenKind::Tilde) {
+	const bool sign = r_expr.op == TokenKind::Minus || r_expr.op == TokenKind::Plus;
+	if (!sign && r_expr.op != TokenKind::Tilde) {
 		if (operand.kind == TypeKind::Bool) {
 			return set(r_expr, operand);
 		}
-		error(r_expr.range, "\"not\" requires bool, found " + operand.to_string() + "." + truth_hint(operand, true));
+		error(r_expr.range, "\"not\" requires bool, found " + operand.error_text() + "." + truth_hint(operand, true));
 		return set(r_expr, fix_truth({ { unparenthesized(r_expr.range), r_expr.left.get() } }, true));
 	}
 	if (operand.kind == TypeKind::Variant) {
@@ -61,21 +62,22 @@ Type Checker::check_unary(Expr &r_expr) {
 		about(r_expr.range, { typed_by(*r_expr.left) });
 		return r_expr.type;
 	}
-	if (r_expr.op == TokenKind::Minus) {
+	if (sign) {
 		if (operand.is_numeric()) {
 			return set(r_expr, operand);
 		}
+		const std::string name = r_expr.op == TokenKind::Minus ? "unary-" : "unary+";
 		if (operand.kind == TypeKind::Builtin) {
 			const builtin::Class *type = builtin::find_class(operand.name);
 			for (uint32_t i = 0; type && i < type->operator_count; i++) {
-				if (std::string(type->operators[i].name) == "unary-") {
+				if (type->operators[i].name == name) {
 					return set(r_expr, api_type(type->operators[i].return_type, false));
 				}
 			}
 		}
-		return fail(r_expr, "Cannot negate a value of type " + operand.to_string() + ".");
+		return fail(r_expr, (r_expr.op == TokenKind::Minus ? "Cannot negate" : "Cannot apply unary + to") + std::string(" a value of type ") + operand.error_text() + ".");
 	}
-	return operand.kind == TypeKind::Int ? set(r_expr, operand) : fail(r_expr, "\"~\" requires int, found " + operand.to_string() + ".");
+	return operand.kind == TypeKind::Int ? set(r_expr, operand) : fail(r_expr, "\"~\" requires int, found " + operand.error_text() + ".");
 }
 
 // GDScript's truth test of a value of the type, written out for `p_value`
@@ -145,10 +147,15 @@ Type Checker::fix_truth(const std::vector<std::pair<TokenRange, const Expr *>> &
 	std::vector<Write> writes;
 	for (const auto &[range, value] : p_values) {
 		const std::string ready = once_ready(*value, truth_test(value->type, false, operand(*value)), p_negated);
-		writes.push_back({ range, ready.empty() ? truth_test(value->type, p_negated, operand(*value)) : ready });
-		if (writes.back().second.empty()) {
+		const std::string test = ready.empty() ? truth_test(value->type, p_negated, operand(*value)) : ready;
+		if (test.empty()) {
 			return Type::of(TypeKind::Error);
 		}
+		// `not x` may be the operand of an operator, as in `a == not x`, of
+		// which the test written there stays the operand (spec §1.2).
+		const TokenKind before = range.first > 0 ? cls.source->tokens[range.first - 1].kind : TokenKind::Newline;
+		const bool bound = before == TokenKind::In || before == TokenKind::Tilde || before == TokenKind::Await || (engine_operator(before) != OP_UNKNOWN && before != TokenKind::And && before != TokenKind::Or);
+		writes.push_back({ range, bound ? "(" + test + ")" : test });
 	}
 	fix(writes, FixKind::TruthTest);
 	return Type::of(TypeKind::Bool);
@@ -165,7 +172,7 @@ Type Checker::binary_type(TokenKind p_op, const Type &p_left, const Type &p_righ
 	// (spec §5.1, §10.1).
 	if (p_op == TokenKind::Percent && is_string_like(p_left)) {
 		if (!assignable(p_right, Type::of(TypeKind::Variant))) {
-			error(p_at, "Cannot format a value of type " + p_right.to_string() + "." + variant_refusal(p_right));
+			error(p_at, "Cannot format a value of type " + p_right.error_text() + "." + variant_refusal(p_right));
 			return Type::of(TypeKind::Error);
 		}
 		return Type::of(TypeKind::String);
@@ -176,7 +183,7 @@ Type Checker::binary_type(TokenKind p_op, const Type &p_left, const Type &p_righ
 	// `<` does not wrap a T into T?.
 	if (ordering && p_left == p_right && (p_left.kind == TypeKind::Struct || p_left.kind == TypeKind::PayloadEnum || p_left.kind == TypeKind::Option || (is_typed_container(p_left) && p_left.name == "Array"))) {
 		if (!has_less(p_left)) {
-			error(p_at, "Values of type " + p_left.to_string() + " are not ordered: a struct or an enum with payloads is when all its fields are, T? and Array[T] when T is.");
+			error(p_at, "Values of type " + p_left.error_text() + " are not ordered: a struct or an enum with payloads is when all its fields are, T? and Array[T] when T is.");
 			return Type::of(TypeKind::Error);
 		}
 		return Type::of(TypeKind::Bool);
@@ -193,7 +200,7 @@ Type Checker::binary_type(TokenKind p_op, const Type &p_left, const Type &p_righ
 	}
 	if (p_left.kind == TypeKind::Option || p_right.kind == TypeKind::Option) {
 		const Type &optional = p_left.kind == TypeKind::Option ? p_left : p_right;
-		error(p_at, "The value may be None (" + optional.to_string() + "); unwrap it first.");
+		error(p_at, "The value may be None (" + optional.error_text() + "); unwrap it first.");
 		return Type::of(TypeKind::Error);
 	}
 	// Only == and != take a Variant, by the engine's operator table when
@@ -206,7 +213,7 @@ Type Checker::binary_type(TokenKind p_op, const Type &p_left, const Type &p_righ
 			}
 			return Type::of(TypeKind::Bool);
 		}
-		error(p_at, equality ? "Cannot compare a Variant with " + other.to_string() + "." : std::string("Cannot use ") + token_name(p_op) + " on a Variant." + variant_hint());
+		error(p_at, equality ? "Cannot compare a Variant with " + other.error_text() + "." : std::string("Cannot use ") + token_name(p_op) + " on a Variant." + variant_hint());
 		return Type::of(TypeKind::Error);
 	}
 	// Objects and tasks by identity (spec §5.2), when one could be the other:
@@ -219,7 +226,7 @@ Type Checker::binary_type(TokenKind p_op, const Type &p_left, const Type &p_righ
 			return Type::of(TypeKind::Bool);
 		}
 		const bool object = left.kind == TypeKind::Object;
-		error(p_at, left.to_string() + " and " + right.to_string() + (object ? " are never the same object, since neither class extends the other." : " are never the same task, since neither result type is the other."));
+		error(p_at, left.error_text() + " and " + right.error_text() + (object ? " are never the same object, since neither class extends the other." : " are never the same task, since neither result type is the other."));
 		return Type::of(TypeKind::Error);
 	}
 	if (p_left.kind == TypeKind::Enum || p_right.kind == TypeKind::Enum) {
@@ -244,13 +251,13 @@ Type Checker::binary_type(TokenKind p_op, const Type &p_left, const Type &p_righ
 	}
 	if (equality && left == "Array" && right == "Array" && !p_left.args.empty() && !p_right.args.empty() && p_left.args[0] != p_right.args[0]) {
 		// The engine compares elements only of the same type (spec §5.2).
-		error(p_at, p_left.to_string() + " and " + p_right.to_string() + " are equal only when both are empty, so comparing them is an error.");
+		error(p_at, p_left.error_text() + " and " + p_right.error_text() + " are equal only when both are empty, so comparing them is an error.");
 		return Type::of(TypeKind::Error);
 	}
 	if (const builtin::Operator *op = table_operator(p_op, p_left, p_right)) {
 		return api_type(op->return_type, false);
 	}
-	error(p_at, std::string("Invalid operands ") + p_left.to_string() + " and " + p_right.to_string() + " for " + token_name(p_op) + ".");
+	error(p_at, std::string("Invalid operands ") + p_left.error_text() + " and " + p_right.error_text() + " for " + token_name(p_op) + ".");
 	return Type::of(TypeKind::Error);
 }
 
@@ -304,12 +311,12 @@ Type Checker::primitive_binary_type(TokenKind p_op, const Type &p_left, const Ty
 			if (numeric || (p_left == p_right && (p_left.kind == TypeKind::Bool || p_left.kind == TypeKind::String))) {
 				return Type::of(TypeKind::Bool);
 			}
-			error(p_at, "Cannot compare " + p_left.to_string() + " with " + p_right.to_string() + ".");
+			error(p_at, "Cannot compare " + p_left.error_text() + " with " + p_right.error_text() + ".");
 			return Type::of(TypeKind::Error);
 		default:
 			break;
 	}
-	error(p_at, std::string("Invalid operands ") + p_left.to_string() + " and " + p_right.to_string() + " for " + token_name(p_op) + ".");
+	error(p_at, std::string("Invalid operands ") + p_left.error_text() + " and " + p_right.error_text() + " for " + token_name(p_op) + ".");
 	return Type::of(TypeKind::Error);
 }
 
@@ -344,7 +351,7 @@ Type Checker::check_binary(Expr &r_expr) {
 				hint = hint.empty() ? truth_hint(side->type, false) : hint;
 			}
 		}
-		error(r_expr.range, std::string(token_name(r_expr.op)) + " requires bool operands, found " + left.to_string() + " and " + right.to_string() + "." + hint);
+		error(r_expr.range, std::string(token_name(r_expr.op)) + " requires bool operands, found " + left.error_text() + " and " + right.error_text() + "." + hint);
 		about_variant(r_expr.range, *r_expr.left, *r_expr.right);
 		return set(r_expr, fix_truth(tested, false));
 	} else if (r_expr.op == TokenKind::Percent && is_string_like(left)) {
@@ -397,8 +404,8 @@ Type Checker::check_none_comparison(Expr &r_expr) {
 		return set(r_expr, type);
 	}
 	if (!type.is_optional() && type.kind != TypeKind::Variant) {
-		const std::string hint = type.kind == TypeKind::Object ? " Check whether it is alive with is_instance_valid(x), or make its type " + type.to_string() + "?." : "";
-		error(r_expr.range, "A value of type " + type.to_string() + " is never None." + hint);
+		const std::string hint = type.kind == TypeKind::Object ? " Check whether it is alive with is_instance_valid(x), or make its type " + type.error_text() + "?." : "";
+		error(r_expr.range, "A value of type " + type.error_text() + " is never None." + hint);
 		if (type.kind == TypeKind::Object) {
 			// GDScript's x == null is true of a freed object too
 			// (core/variant/variant_op.h:484-488; ed1daf0).
@@ -423,7 +430,7 @@ Type Checker::check_none_comparison(Expr &r_expr) {
 	if (literal.op == TokenKind::Null && type.is_two_level()) {
 		const std::string op = r_expr.op == TokenKind::BangEqual ? " != " : " == ";
 		const bool get = value.kind == ExprKind::Call && value.target == Target::GetOrNone;
-		error(r_expr.range, "In GDScript, null here stands for both levels of the " + type.to_string() + ". Test the outer level with x" + op + "None, or both with " + (get ? "d.get(k, null)" : "x.unwrap_or(null)") + op + "null.");
+		error(r_expr.range, "In GDScript, null here stands for both levels of the " + type.error_text() + ". Test the outer level with x" + op + "None, or both with " + (get ? "d.get(k, null)" : "x.unwrap_or(null)") + op + "null.");
 		const uint32_t begin = cls.source->begin(value.range);
 		const std::string text = cls.source->text_of(value.range);
 		const size_t key_end = get ? cls.source->end(value.args.back()->range) - begin : 0;
@@ -452,14 +459,14 @@ Type Checker::check_in(Expr &r_expr) {
 	if (container.kind == TypeKind::Object) {
 		const Type name = check_value(*r_expr.left);
 		if (container.nullable) {
-			fail(r_expr, "The value may be None (" + container.to_string() + "); unwrap it first.");
+			fail(r_expr, "The value may be None (" + container.error_text() + "); unwrap it first.");
 			// GDScript fails there as the unwrap does: the engine has no `in`
 			// with null on the right (core/variant/variant_op.cpp:922-1032; ed1daf0).
 			fix_unwrap(r_expr.right);
 			return r_expr.type;
 		}
 		if (!name.is_error() && !is_string_like(name)) {
-			error(r_expr.left->range, "\"in\" on an object looks for a member by name, a String or StringName, not " + name.to_string() + ".");
+			error(r_expr.left->range, "\"in\" on an object looks for a member by name, a String or StringName, not " + name.error_text() + ".");
 			return set(r_expr, Type::of(TypeKind::Error));
 		}
 		r_expr.target = Target::HasMember;
@@ -473,11 +480,11 @@ Type Checker::check_in(Expr &r_expr) {
 	if (!method || method->argument_count != 1) {
 		const Type value = check_value(*r_expr.left);
 		if (container.kind == TypeKind::Option) {
-			fail(r_expr, "The value may be None (" + container.to_string() + "); unwrap it first.");
+			fail(r_expr, "The value may be None (" + container.error_text() + "); unwrap it first.");
 			fix_unwrap(r_expr.right);
 			return r_expr.type;
 		}
-		return value.is_error() ? set(r_expr, value) : fail(r_expr, "Invalid operands " + value.to_string() + " and " + container.to_string() + " for \"in\".");
+		return value.is_error() ? set(r_expr, value) : fail(r_expr, "Invalid operands " + value.error_text() + " and " + container.error_text() + " for \"in\".");
 	}
 	r_expr.engine_params = { api_type(method->arguments[0].type, false) };
 	Type element = r_expr.engine_params[0];
@@ -486,7 +493,7 @@ Type Checker::check_in(Expr &r_expr) {
 	}
 	const Type value = check_value(*r_expr.left, element);
 	if (!value.is_error() && !assignable(value, element)) {
-		std::string message = "\"in\" looks for a value of type " + element.to_string() + " in " + container.to_string() + ", not " + value.to_string() + ".";
+		std::string message = "\"in\" looks for a value of type " + element.error_text() + " in " + container.error_text() + ", not " + value.error_text() + ".";
 		if (value.kind == TypeKind::Float && element.kind == TypeKind::Int) {
 			message += " Convert explicitly with int(x).";
 		}
@@ -515,7 +522,7 @@ Type Checker::check_type_test(Expr &r_expr) {
 	if (value.kind == TypeKind::Variant || untyped) {
 		const bool object = tested.kind == TypeKind::Object && !tested.nullable;
 		if (!object && !testable(tested)) {
-			return fail(r_expr, "is tests classes and built-in types, not " + tested.to_string() + ".");
+			return fail(r_expr, "is tests classes and built-in types, not " + tested.error_text() + ".");
 		}
 		r_expr.tested = tested;
 		return set(r_expr, Type::of(TypeKind::Bool));
@@ -532,13 +539,13 @@ Type Checker::check_type_test(Expr &r_expr) {
 		return set(r_expr, Type::of(TypeKind::Bool));
 	}
 	if (tested.kind != TypeKind::Object || tested.nullable) {
-		return fail(r_expr, "is tests classes, not " + tested.to_string() + ".");
+		return fail(r_expr, "is tests classes, not " + tested.error_text() + ".");
 	}
 	if (value.kind != TypeKind::Object) {
-		return fail(r_expr, "is tests objects, not " + value.to_string() + ".");
+		return fail(r_expr, "is tests objects, not " + value.error_text() + ".");
 	}
 	if (!related(value, tested)) {
-		return fail(r_expr, value.name + " and " + tested.name + " are unrelated classes; is would always be false.");
+		return fail(r_expr, value.error_name() + " and " + tested.error_name() + " are unrelated classes; is would always be false.");
 	}
 	r_expr.tested = tested;
 	return set(r_expr, Type::of(TypeKind::Bool));
@@ -754,7 +761,7 @@ Type Checker::check_lambda(Expr &r_expr, const Type &p_expected) {
 	// Its task keeps the result as the engine does (§9.8).
 	const std::string loss = lambda.is_async ? encoding_loss(lambda.return_type, "the engine", false) : std::string();
 	if (!loss.empty()) {
-		error(r_expr.range, function_label() + " returns " + lambda.return_type.to_string() + ", but " + loss);
+		error(r_expr.range, function_label() + " returns " + lambda.return_type.error_text() + ", but " + loss);
 	}
 	context() = std::move(enclosing.back());
 	enclosing.pop_back();
@@ -785,7 +792,7 @@ void Checker::check_handler(const Expr &p_handler, const Type &p_signal) {
 	// A Callable is checked by its declaration.
 	const FuncDecl *declared = rest_function(p_handler);
 	if (!declared && handler.kind != TypeKind::Function) {
-		error(p_handler.range, "A signal is connected to a function value, such as a method name, whose parameters it can check; found " + handler.to_string() + ".");
+		error(p_handler.range, "A signal is connected to a function value, such as a method name, whose parameters it can check; found " + handler.error_text() + ".");
 		// Callable(obj, "m") is the method itself, obj.m, which GDScript reads
 		// as that Callable (core/variant/callable.cpp:392,
 		// modules/gdscript/gdscript.cpp:1660-1662; ed1daf0).
@@ -823,15 +830,17 @@ void Checker::check_handler(const Expr &p_handler, const Type &p_signal) {
 		return;
 	}
 	const Signature taking = declared ? signature_of(*declared) : Signature::of(handler);
-	const std::string shown = declared ? signature_text(*declared) : handler.to_string();
+	const std::string shown = declared ? signature_text(*declared) : handler.error_text();
 	Signature passed;
 	passed.params = p_signal.args;
 	const Misfit misfit = compiler::misfit(taking, passed, [&](const Type &p_from, const Type &p_to) { return assignable(p_from, p_to); });
 	if (misfit.counts) {
-		error(p_handler.range, p_signal.to_string() + " passes " + std::to_string(p_signal.args.size()) + " argument(s), but " + shown + " takes " + argument_count(taking) + ".");
+		error(p_handler.range, p_signal.error_text() + " passes " + std::to_string(p_signal.args.size()) + " argument(s), but " + shown + " takes " + argument_count(taking) + ".");
 	} else if (!misfit.arguments.empty()) {
 		const size_t i = misfit.arguments[0];
-		error(p_handler.range, p_signal.to_string() + " passes " + p_signal.args[i].to_string() + " as argument " + std::to_string(i + 1) + ", which " + shown + " does not take.");
+		error(p_handler.range, p_signal.error_text() + " passes " + p_signal.args[i].error_text() + " as argument " + std::to_string(i + 1) + ", which " + shown + " does not take.");
+		// No fix widens the parameter: that takes a new name, and a lambda
+		// around the function leaves disconnect() unable to find it.
 		const FuncDecl *function = method.kind == ExprKind::Lambda ? method.function.get() : callee;
 		fix_taking_none(p_signal.args[i], function && i < function->params.size() ? &function->params[i] : nullptr, method.owner);
 	}
@@ -864,11 +873,11 @@ Type Checker::check_language_method(Expr &r_expr, const Type &p_base, const Type
 	const bool of_result = p_base.is_result();
 	const LanguageFunction *method = language_function(of_result ? LanguageFunction::Of::Result : LanguageFunction::Of::Option, name);
 	if (!method && of_result) {
-		return fail_receiver(r_expr, p_base.to_string() + " has no method \"" + name + "()\".");
+		return fail_receiver(r_expr, p_base.error_text() + " has no method \"" + name + "()\".");
 	}
 	if (!method) {
-		fail_receiver(r_expr, "The value may be None (" + p_base.to_string() + "); check it before calling \"" + name + "()\".");
-		// The check goes on with what it gives unwrapped (architecture §2.1).
+		fail_receiver(r_expr, "The value may be None (" + p_base.error_text() + "); check it before calling \"" + name + "()\".");
+		// The check goes on with what it gives unwrapped.
 		Type given = Type::of(TypeKind::Error);
 		fix_owner(*r_expr.base, builtin::MemberName::Kind::Method, name);
 		fix_parent(*r_expr.base, builtin::MemberName::Kind::Method, name);
@@ -923,7 +932,7 @@ Type Checker::check_language_method(Expr &r_expr, const Type &p_base, const Type
 		const std::vector<Type> params = method->sides[1] == Gives::Argument ? std::vector<Type>{ result } : (*method->takes ? std::vector<Type>{ Type::of(TypeKind::String) } : std::vector<Type>());
 		check_arguments(r_expr, params, int(params.size()), false);
 		if (!of_result && method->sides[1] == Gives::Default && !value.is_optional()) {
-			return fail_call(r_expr, p_base.to_string() + " has no method \"flatten()\", which makes a T?? into a T?.");
+			return fail_call(r_expr, p_base.error_text() + " has no method \"flatten()\", which makes a T?? into a T?.");
 		}
 		return set(r_expr, result);
 	}
@@ -946,7 +955,7 @@ Type Checker::check_language_method(Expr &r_expr, const Type &p_base, const Type
 	const size_t kept = wanted.is_result() && wanted.args[0].is_error() ? 1 : 0;
 	const bool fits = wanted.is_error() ? returned->kind != TypeKind::Void : (!partial(wanted) ? assignable(*returned, wanted) : (wanted.is_result() ? returned->is_result() && returned->args[kept] == wanted.args[kept] : returned->is_optional()));
 	if (!fits) {
-		error(r_expr.args[0]->range, "The function passed to " + name + "() returns " + returned->to_string() + ", not " + takes.substr(takes.find("-> ") + 3) + ".");
+		error(r_expr.args[0]->range, "The function passed to " + name + "() returns " + returned->error_text() + ", not " + takes.substr(takes.find("-> ") + 3) + ".");
 		return set(r_expr, Type::of(TypeKind::Error));
 	}
 	if (gives == Gives::Filtered) {
@@ -995,7 +1004,7 @@ Type Checker::check_result_construction(Expr &r_expr, const Type &p_expected) {
 			return fail_call(r_expr, r_expr.text + "(...) takes its value by position, as in " + r_expr.text + "(x).");
 		}
 		if (!result.is_error()) {
-			return fail_call(r_expr, r_expr.text + "(...) makes a Result, but a value of type " + result.to_string() + " goes here.");
+			return fail_call(r_expr, r_expr.text + "(...) makes a Result, but a value of type " + result.error_text() + " goes here.");
 		}
 		return fail_call(r_expr, r_expr.text + "(...) takes its type from where it goes, as in `var r: Result[int, String] = " + r_expr.text + "(...)`; nothing here gives one.");
 	}
@@ -1041,8 +1050,8 @@ std::optional<Type> Checker::check_function_argument(Expr &r_call, const std::ve
 	Signature taken;
 	taken.params = p_params;
 	if (function.kind != TypeKind::Function || function.is_async || !compiler::misfit(Signature::of(function), taken, [&](const Type &p_from, const Type &p_to) { return assignable(p_from, p_to); }).takes_arguments()) {
-		const std::string wanted = p_params.empty() ? "without parameters" : "of one parameter, which takes " + p_params[0].to_string();
-		error(arg.range, "\"" + r_call.text + "()\" takes a function " + wanted + "; found " + function.to_string() + ".");
+		const std::string wanted = p_params.empty() ? "without parameters" : "of one parameter, which takes " + p_params[0].error_text();
+		error(arg.range, "\"" + r_call.text + "()\" takes a function " + wanted + "; found " + function.error_text() + ".");
 		return std::nullopt;
 	}
 	r_call.param_types.push_back(function);
@@ -1117,7 +1126,7 @@ Type Checker::check_conditional(Expr &r_expr, const Type &p_expected) {
 		result = optional_of(a.kind == TypeKind::None ? b : a);
 	}
 	if (result.is_error()) {
-		return fail(r_expr, "The branches have types " + a.to_string() + " and " + b.to_string() + ", which have no common type; declare the type.");
+		return fail(r_expr, "The branches have types " + a.error_text() + " and " + b.error_text() + ", which have no common type; declare the type.");
 	}
 	return set(r_expr, result);
 }
@@ -1131,7 +1140,7 @@ Type Checker::check_subscript(Expr &r_expr) {
 		return set(r_expr, Type::of(TypeKind::Error));
 	}
 	if (base.is_optional()) {
-		fail(r_expr, "The value may be None (" + base.to_string() + "); check it before indexing it.");
+		fail(r_expr, "The value may be None (" + base.error_text() + "); check it before indexing it.");
 		fix_unwrap(r_expr.base);
 		return set(r_expr, Type::of(TypeKind::Error));
 	}
@@ -1160,7 +1169,7 @@ Type Checker::check_subscript(Expr &r_expr) {
 		// A key of another type still reads an element, as an argument of
 		// another type still gives the call's result.
 		if (!assignable(index, entries->first)) {
-			error(r_expr.right->range, "The keys of " + base.to_string() + " are " + entries->first.to_string() + ", not " + index.to_string() + ".");
+			error(r_expr.right->range, "The keys of " + base.error_text() + " are " + entries->first.error_text() + ", not " + index.error_text() + ".");
 		}
 		r_expr.param_types = { entries->first };
 		untyped_element(r_expr, base);
@@ -1172,10 +1181,10 @@ Type Checker::check_subscript(Expr &r_expr) {
 		element = part_of(base);
 	}
 	if (!element) {
-		return fail(r_expr, "Values of type " + base.to_string() + " cannot be indexed.");
+		return fail(r_expr, "Values of type " + base.error_text() + " cannot be indexed.");
 	}
 	if (!assignable(index, Type::of(TypeKind::Int))) {
-		error(r_expr.right->range, "An index must be int, found " + index.to_string() + ".");
+		error(r_expr.right->range, "An index must be int, found " + index.error_text() + ".");
 		if (index.kind == TypeKind::Float) {
 			// GDScript indexes with the float made an int, toward zero
 			// (core/variant/variant_setget.cpp:1270-1272; ed1daf0).
@@ -1217,7 +1226,7 @@ Type Checker::check_array_literal(Expr &r_expr, const Type &p_expected) {
 		const Type type = check_value(*arg, element);
 		r_expr.param_types.push_back(element);
 		if (!assignable(type, element)) {
-			error(arg->range, "Cannot put a value of type " + type.to_string() + " in " + expected.to_string() + ".");
+			error(arg->range, "Cannot put a value of type " + type.error_text() + " in " + expected.error_text() + ".");
 			if (type.is_optional() && assignable(type.unwrapped(), element)) {
 				fix({ { arg->range, operand(*arg) + ".unwrap()" } }, FixKind::Unwrap);
 			}
@@ -1233,7 +1242,7 @@ Type Checker::check_array_literal(Expr &r_expr, const Type &p_expected) {
 // errors give the fix that declares it so, as the check goes on as if it
 // were applied (fix_untyped()); otherwise an error.
 Type Checker::untyped_or_error(Expr &r_literal, const char *p_container) {
-	if (&r_literal != untyped_value || !untyped_fixed) {
+	if (&r_literal != initializer.value || !initializer.fixed) {
 		return set(r_literal, Type::of(TypeKind::Error));
 	}
 	r_literal.param_types.assign(r_literal.args.size(), Type::of(TypeKind::Variant));
@@ -1260,7 +1269,7 @@ std::optional<Type> Checker::common_element(Expr &r_literal, size_t p_first, siz
 		}
 		const Type next = common ? common_type(*common, type) : type;
 		if (next.is_error()) {
-			error(r_values[i]->range, "The " + p_what + " have types " + common->to_string() + " and " + type.to_string() + ", which have no common type; declare the type.");
+			error(r_values[i]->range, "The " + p_what + " have types " + common->error_text() + " and " + type.error_text() + ", which have no common type; declare the type.");
 			fix_untyped(r_literal);
 			ok = false;
 			continue;
@@ -1313,13 +1322,13 @@ Type Checker::check_dictionary_literal(Expr &r_expr, const Type &p_expected) {
 		r_expr.param_types.push_back(want_key);
 		r_expr.param_types.push_back(entries->second);
 		if (!assignable(key, want_key)) {
-			error(r_expr.args[i]->range, "The keys of " + expected.to_string() + " are " + entries->first.to_string() + ", not " + key.to_string() + ".");
+			error(r_expr.args[i]->range, "The keys of " + expected.error_text() + " are " + entries->first.error_text() + ", not " + key.error_text() + ".");
 		} else {
 			expect_implemented(*r_expr.args[i], key, want_key);
 			expect_scene_fits(*r_expr.args[i], want_key);
 		}
 		if (!assignable(value, entries->second)) {
-			error(r_expr.args[i + 1]->range, "Cannot put a value of type " + value.to_string() + " in " + expected.to_string() + ".");
+			error(r_expr.args[i + 1]->range, "Cannot put a value of type " + value.error_text() + " in " + expected.error_text() + ".");
 		} else {
 			expect_implemented(*r_expr.args[i + 1], value, entries->second);
 			expect_scene_fits(*r_expr.args[i + 1], entries->second);
@@ -1339,7 +1348,7 @@ Type Checker::check_cast(Expr &r_expr, const Type &p_expected) {
 		return set(r_expr, Type::of(TypeKind::Error));
 	}
 	if (to.kind != TypeKind::Object) {
-		const std::string name = to.unwrapped().to_string();
+		const std::string name = to.unwrapped().error_text();
 		fail(r_expr, "as only converts objects; convert to " + name + " with " + name + "(x) or " + name + ".try_from(x).");
 		if (literal && to == p_expected.unwrapped()) {
 			fix({ { r_expr.range, cls.source->text_of(r_expr.left->range) } }, FixKind::LiteralCast);
@@ -1362,10 +1371,10 @@ Type Checker::check_cast(Expr &r_expr, const Type &p_expected) {
 		return set(r_expr, result);
 	}
 	if (from.kind != TypeKind::Object) {
-		return fail(r_expr, "as only converts objects, not " + from.to_string() + ".");
+		return fail(r_expr, "as only converts objects, not " + from.error_text() + ".");
 	}
 	if (!related(from, to)) {
-		return fail(r_expr, from.name + " and " + to.name + " are unrelated classes; as would always give None.");
+		return fail(r_expr, from.error_name() + " and " + to.error_name() + " are unrelated classes; as would always give None.");
 	}
 	r_expr.tested = to;
 	// Already a T: nothing to convert.
@@ -1517,7 +1526,7 @@ Type Checker::check_task_function(Expr &r_expr) {
 	} else if (signal.builtin_name() == "Signal") {
 		result = Type::of(TypeKind::Variant);
 	} else if (!signal.is_error()) {
-		error(r_expr.args[0]->range, "Task.of() takes a signal, not " + signal.to_string() + ".");
+		error(r_expr.args[0]->range, "Task.of() takes a signal, not " + signal.error_text() + ".");
 	}
 	if (!result) {
 		return set(r_expr, Type::of(TypeKind::Error));
@@ -1529,8 +1538,8 @@ Type Checker::check_task_function(Expr &r_expr) {
 
 // The tasks of Task.any() or Task.all(), listed in brackets, where a task
 // started is the join's own, or in an Array[Task[T]] (spec §9.5). any gives
-// the index of the first to finish; all gives nothing, as tuples could give
-// the results (BACKLOG).
+// the index of the first to finish; all gives nothing until tuples give the
+// results (spec §9.5, §14.2).
 Type Checker::check_task_join(Expr &r_expr) {
 	const bool any = r_expr.text == "any";
 	if (r_expr.args.size() != 1) {
@@ -1544,14 +1553,14 @@ Type Checker::check_task_join(Expr &r_expr) {
 		for (auto &member : list.args) {
 			const Type type = check_value(*member);
 			if (!type.is_error() && (type.kind != TypeKind::Task || type.nullable)) {
-				error(member->range, "Task." + r_expr.text + "() takes tasks, not " + type.to_string() + ".");
+				error(member->range, "Task." + r_expr.text + "() takes tasks, not " + type.error_text() + ".");
 			}
 		}
 		set(list, Type::builtin("Array"));
 	} else {
 		const Type tasks = check_value(list);
 		if (!tasks.is_error() && (!is_typed_container(tasks) || tasks.name != "Array" || tasks.args[0].kind != TypeKind::Task || tasks.args[0].nullable)) {
-			error(list.range, "Task." + r_expr.text + "() takes tasks in brackets or an Array[Task[T]], not " + tasks.to_string() + ".");
+			error(list.range, "Task." + r_expr.text + "() takes tasks in brackets or an Array[Task[T]], not " + tasks.error_text() + ".");
 		}
 	}
 	r_expr.target = any ? Target::TaskAny : Target::TaskAll;
@@ -1562,7 +1571,7 @@ Type Checker::check_task_join(Expr &r_expr) {
 // §9.1), as GDScript's with an await is a coroutine: where the lambda goes,
 // or as a method whose signature then has no more errors than it has. An
 // override is made async with the methods it overrides, and the other
-// overrides then need the fix too (architecture §6.6). A setter can be async
+// overrides then need the fix too. A setter can be async
 // and a getter cannot (§4.4), and a stray block has no `func` to write it
 // before.
 void Checker::fix_async(FuncDecl &r_function) {
@@ -1587,40 +1596,35 @@ void Checker::fix_async(FuncDecl &r_function) {
 	}
 	Fix async = writing({ { { keyword, keyword }, "async func" } }, FixKind::Async);
 	for (const ClassDecl *owner = r_function.name == "_init" ? nullptr : cls.base; owner;) {
-		const auto base = std::find_if(owner->all_functions.begin(), owner->all_functions.end(), [&](const FuncDecl *p_function) { return p_function->name == r_function.name; });
-		if (base == owner->all_functions.end()) {
+		const FuncDecl *base = find_named(owner->all_functions, r_function.name);
+		if (!base) {
 			break;
 		}
-		// An engine virtual method that returns a value cannot be async.
-		if ((*base)->is_override && (*base)->return_type.kind != TypeKind::Void) {
+		if (base->is_override && base->return_type.kind != TypeKind::Void) {
 			return;
 		}
-		// Its edit replaces the text from the keyword through the name, which
-		// identifies the declaration, as pub_fix() does.
-		const ClassDecl &declarer = declaring(*owner, **base, &ClassDecl::functions);
-		const Token &word = declarer.source->tokens[(*base)->name_token - 1];
-		if (!(*base)->is_async) {
+		const ClassDecl &declarer = declaring(*owner, *base, &ClassDecl::functions);
+		const Token &word = declarer.source->tokens[base->name_token - 1];
+		if (!base->is_async) {
 			if (word.kind != TokenKind::Func) {
 				return;
 			}
 			const std::string path = script_file(declarer.path);
-			const std::string text = declarer.source->text.substr(word.offset, declarer.source->tokens[(*base)->name_token].end() - word.offset);
+			const std::string text = declarer.source->text.substr(word.offset, declarer.source->tokens[base->name_token].end() - word.offset);
 			async.edits.push_back({ in_this_file(path) ? std::string() : path, { word.offset, word.offset + uint32_t(text.size()), text, "async " + text } });
 		}
 		owner = declarer.base;
 	}
-	const ClassScope scope(*this);
-	trying_async = true;
+	const ScopedValue scope(context(), CheckContext());
+	const ScopedValue async_probe(trying_async, true);
 	const auto reported = [&](bool p_async) {
 		const Tentative tried(*this);
 		const size_t before = errors.size();
-		r_function.is_async = p_async;
+		const ScopedValue signature_async(r_function.is_async, p_async);
 		check_signature(r_function);
-		r_function.is_async = false;
 		return errors.size() - before;
 	};
 	const bool fits = reported(true) <= reported(false);
-	trying_async = false;
 	if (fits && std::none_of(cls.interface_methods.begin(), cls.interface_methods.end(), [&](const FuncDecl *p_method) { return p_method->name == r_function.name && !p_method->is_async; })) {
 		fix(std::move(async));
 	}
@@ -1694,9 +1698,9 @@ void Checker::add_returned(Type p_value, const TokenRange &p_at) {
 // A type a lambda returns, as a diagnostic shows it, even if partial.
 std::string Checker::returned_text(const Type &p_type) {
 	if (p_type.kind == TypeKind::None || p_type.kind == TypeKind::Option) {
-		return p_type.kind == TypeKind::None || p_type.args[0].is_error() ? std::string("None") : p_type.to_string();
+		return p_type.kind == TypeKind::None || p_type.args[0].is_error() ? std::string("None") : p_type.error_text();
 	}
-	return p_type.is_result() && partial(p_type) ? (p_type.args[0].is_error() ? "Err(" + p_type.args[1].to_string() + ")" : "Ok(" + p_type.args[0].to_string() + ")") : p_type.to_string();
+	return p_type.is_result() && partial(p_type) ? (p_type.args[0].is_error() ? "Err(" + p_type.args[1].error_text() + ")" : "Ok(" + p_type.args[0].error_text() + ")") : p_type.error_text();
 }
 
 // `x?` (spec §8.2): the value inside x, or the function returns the Err or
@@ -1709,9 +1713,9 @@ Type Checker::check_try(Expr &r_expr) {
 	}
 	const bool result = type.is_result();
 	if (!result && !type.is_optional()) {
-		return fail(r_expr, "? takes apart a Result or a T?, not " + type.to_string() + ".");
+		return fail(r_expr, "? takes apart a Result or a T?, not " + type.error_text() + ".");
 	}
-	const std::string found = result ? "the Err(...) of " + type.to_string() : "the None of " + type.to_string();
+	const std::string found = result ? "the Err(...) of " + type.error_text() : "the None of " + type.error_text();
 	if (in_assert) {
 		return fail(r_expr, "? cannot appear in an assert: it would vanish with the assertion in release builds.");
 	}
@@ -1719,7 +1723,7 @@ Type Checker::check_try(Expr &r_expr) {
 		return fail(r_expr, "? returns " + found + " from the function, and cannot appear in an initializer.");
 	}
 	if (returns && returns->expected.is_error()) {
-		return fail(r_expr, "? returns " + found + " from the lambda, whose return type is then needed; write it, as in `func(x) -> " + (result ? "Result[int, " + type.args[1].to_string() + "]" : std::string("int?")) + ":`.");
+		return fail(r_expr, "? returns " + found + " from the lambda, whose return type is then needed; write it, as in `func(x) -> " + (result ? "Result[int, " + type.args[1].error_text() + "]" : std::string("int?")) + ":`.");
 	}
 	// A lambda returns what the function type it goes to does.
 	const Type to = returns ? returns->expected : function->return_type;
@@ -1727,11 +1731,11 @@ Type Checker::check_try(Expr &r_expr) {
 		return set(r_expr, Type::of(TypeKind::Error));
 	}
 	if (result && to.is_result() && to.args[1] != type.args[1]) {
-		return fail(r_expr, "? returns " + found + ", but " + function_label() + " returns " + to.to_string() + "; convert the error with map_err().");
+		return fail(r_expr, "? returns " + found + ", but " + function_label() + " returns " + to.error_text() + "; convert the error with map_err().");
 	}
 	if (result ? !to.is_result() : !to.is_optional()) {
 		const std::string convert = to.is_optional() ? "; convert it with ok()" : (to.is_result() ? "; convert it with ok_or()" : "");
-		return fail(r_expr, "? returns " + found + ", but " + function_label() + " returns " + to.to_string() + convert + ".");
+		return fail(r_expr, "? returns " + found + ", but " + function_label() + " returns " + to.error_text() + convert + ".");
 	}
 	if (returns) {
 		add_returned(to, r_expr.range);
@@ -1789,7 +1793,7 @@ void Checker::require_constant(const Expr &p_expr) {
 	std::string what = "This is not a constant expression";
 	switch (part.kind) {
 		case ExprKind::Call:
-			what = "\"" + part.text + "()\" is not a constant expression: of calls, only constructors of built-in types and math functions are";
+			what = "\"" + part.text + "()\" is not a constant expression: of calls, only constructors of built-in types, Color.from_rgba8() and math functions are";
 			break;
 		case ExprKind::Name:
 		case ExprKind::Member:
@@ -1821,6 +1825,9 @@ Type Checker::literal_type(const Expr &p_literal, const Type &p_to) const {
 // `p_expected` is the type the value goes to, if known; literals of arrays,
 // dictionaries, strings and None take their type from it.
 Type Checker::type_expr(Expr &r_expr, const Type &p_expected) {
+	if (&r_expr == settled) {
+		return r_expr.type;
+	}
 	if (completion && (r_expr.kind == ExprKind::Name || r_expr.kind == ExprKind::Member || r_expr.kind == ExprKind::Call || r_expr.kind == ExprKind::GetNode) && at_cursor(r_expr.text)) {
 		r_expr.kind == ExprKind::GetNode ? complete_node_path(r_expr) : complete(r_expr, p_expected);
 		return set(r_expr, Type::of(TypeKind::Error));
@@ -1889,7 +1896,7 @@ Type Checker::check_value(Expr &r_expr, const Type &p_expected) {
 		return Type::of(TypeKind::Error);
 	}
 	if (type.kind == TypeKind::Unsupported) {
-		error(r_expr.range, "Values of type " + type.to_string() + " are not supported yet.");
+		error(r_expr.range, "Values of type " + type.error_text() + " are not supported yet.");
 		return Type::of(TypeKind::Error);
 	}
 	return type;
@@ -1898,22 +1905,22 @@ Type Checker::check_value(Expr &r_expr, const Type &p_expected) {
 // What a Variant needs before it is used as a value of a type (spec §3.14).
 std::string Checker::variant_hint(const Type &p_to) {
 	if (p_to.kind == TypeKind::Object) {
-		return " Convert it first with v as " + p_to.name + ", or narrow it with `if v is " + p_to.name + ":`.";
+		return " Convert it first with v as " + p_to.error_name() + ", or narrow it with `if v is " + p_to.error_name() + ":`.";
 	}
 	if (is_typed_container(p_to)) {
-		return " Narrow it first with `if v is " + p_to.to_string() + ":`.";
+		return " Narrow it first with `if v is " + p_to.error_text() + ":`.";
 	}
 	if (p_to.is_error()) {
 		// Data whose shape is known decodes into a struct once (spec §3.13).
 		return " Convert it first with T(v), decode it into a struct with T.try_from(v), or narrow it with `if v is T:`.";
 	}
-	const std::string name = p_to.kind == TypeKind::Builtin || p_to.is_primitive() ? p_to.to_string() : "T";
+	const std::string name = p_to.kind == TypeKind::Builtin || p_to.is_primitive() ? p_to.error_text() : "T";
 	return " Convert it first with " + name + "(v), or narrow it with `if v is " + name + ":`.";
 }
 
 // Whether the expression is a place that can be written: a local, a
 // member, a property, or a member of a built-in value in such a place,
-// which is then written back (architecture §2.1).
+// which is then written back.
 bool Checker::check_place(const Expr &p_target) {
 	const std::string constant = constant_root(p_target);
 	if (!constant.empty()) {
@@ -1961,7 +1968,7 @@ bool Checker::check_place(const Expr &p_target) {
 			}
 			const InterfaceProperty *required = p_target.base && p_target.base->type.is_interface ? interface_property(p_target.base->type, p_target.text) : nullptr;
 			if (required && required->is_readonly) {
-				error(p_target.range, "The property \"" + p_target.text + "\" of " + p_target.base->type.to_string() + " is @readonly.");
+				error(p_target.range, "The property \"" + p_target.text + "\" of " + p_target.base->type.error_text() + " is @readonly.");
 				return false;
 			}
 			return true;
@@ -2014,7 +2021,7 @@ void Checker::expect_scene_fits(const Expr &p_value, const Type &p_to) {
 	const std::optional<Scene> scene = known_scene(p_value);
 	const Type from = p_value.type.unwrapped();
 	if (scene || is_typed_scene(from)) {
-		report_unfit_scene(scene ? &*scene : nullptr, from, p_to, [&](const std::string &p_why) { error(p_value.range, (scene ? scene->path : "A " + from.to_string()) + " " + p_why); });
+		report_unfit_scene(scene ? &*scene : nullptr, from, p_to, [&](const std::string &p_why) { error(p_value.range, (scene ? scene->path : "A " + from.error_text()) + " " + p_why); });
 	}
 }
 
@@ -2048,7 +2055,7 @@ void Checker::report_unfit_scene(const Scene *p_known, const Type &p_from, const
 	for (size_t i = 0; i < left.size(); i++) {
 		names += (i == 0 ? "\"" : (i + 1 == left.size() ? " and \"" : ", \"")) + left[i]->name + "\"";
 	}
-	p_report("leaves " + names + " to instantiate(), but a " + p_to.to_string() + " does not ask for " + (left.size() == 1 ? "it." : "them."));
+	p_report("leaves " + names + " to instantiate(), but a " + p_to.error_text() + " does not ask for " + (left.size() == 1 ? "it." : "them."));
 	Fix optional{ std::string(), FixKind::Optional, {} };
 	Fix late{ left.size() == 1 ? "Mark it @late" : "Mark them @late", FixKind::Late, {} };
 	for (const VarDecl *member : left) {
@@ -2080,7 +2087,7 @@ std::string Checker::encoding_loss(const Type &p_type, const std::string &p_who,
 	}
 	const bool variant = lost->args[0].kind == TypeKind::Variant;
 	const bool whole = *lost == p_type;
-	const std::string none = whole ? (p_what.empty() ? std::string("its None") : "the None of " + p_what) : "the None of the " + lost->to_string() + " inside" + (p_what.empty() ? std::string() : " " + p_what);
+	const std::string none = whole ? (p_what.empty() ? std::string("its None") : "the None of " + p_what) : "the None of the " + lost->error_text() + " inside" + (p_what.empty() ? std::string() : " " + p_what);
 	std::string text = p_who + " cannot tell " + none + " from " + (variant ? "null" : "Some(None)");
 	if (whole && p_fix) {
 		text += "; pass x" + fitting_call(p_type);
@@ -2336,18 +2343,18 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		return;
 	}
 	// GDScript holds the null there that the code gives or tests for, not
-	// failing where an unwrap would (architecture §6.6).
+	// failing where an unwrap would.
 	const bool here = p_owner.empty() || in_this_file(p_owner);
 	if (p_written && p_to.kind == TypeKind::Object && !p_to.is_optional() && (null_branch(p_value) || (p_from.is_optional() && here && tested_for_null(*p_written)))) {
 		write_optional(*p_written, p_owner);
 	}
-	std::string message = std::string("Cannot ") + p_action + " a value of type " + p_from.to_string() + " as " + p_to.to_string() + ".";
+	std::string message = std::string("Cannot ") + p_action + " a value of type " + p_from.error_text() + " as " + p_to.error_text() + ".";
 	if (p_from.kind == TypeKind::Float && p_to.kind == TypeKind::Int && p_converts) {
 		message += " Convert explicitly with int(x).";
 	}
 	const Type &to = p_to.unwrapped();
 	if (to.kind == TypeKind::Enum && (p_from.kind == TypeKind::Int || p_from.kind == TypeKind::Enum)) {
-		message += " Convert explicitly with " + enum_spelling(to) + "(x)" + (to.values->is_engine ? "." : ", which checks that it is one of the values.");
+		message += " Convert explicitly with " + enum_quoted(to) + "(x)" + (to.values->is_engine ? "." : ", which checks that it is one of the values.");
 	}
 	const bool untyped_view = p_to.kind == TypeKind::Builtin && p_to.args.empty() && p_to.name == p_from.name;
 	if (p_to.kind == TypeKind::Variant || untyped_view) {
@@ -2360,7 +2367,7 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		message += variant_hint(p_to.unwrapped());
 	}
 	if (is_typed_container(p_to) && p_from.kind == TypeKind::Builtin && p_from.args.empty() && p_from.name == p_to.name) {
-		message += " Its elements may be of any type; narrow it with `if x is " + p_to.to_string() + ":`, or copy them in with assign().";
+		message += " Its elements may be of any type; narrow it with `if x is " + p_to.error_text() + ":`, or copy them in with assign().";
 	}
 	error(p_value.range, message);
 	about(p_value.range, { typed_by(p_value) });
@@ -2394,7 +2401,9 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		// engine, which is open, and for one of the values; it checks any other
 		// (spec §3.7).
 		const bool kept = to.values->is_engine || (p_value.constant && p_value.constant->kind == ConstValue::Kind::Int && to.values->has(p_value.constant->i));
-		fix({ { p_value.range, enum_spelling(to) + "(" + cls.source->text_of(p_value.range) + ")" } }, kept ? FixKind::Enum : FixKind::CheckedEnum);
+		if (const std::string spelled = enum_spelling(to); !spelled.empty()) {
+			fix({ { p_value.range, spelled + "(" + cls.source->text_of(p_value.range) + ")" } }, kept ? FixKind::Enum : FixKind::CheckedEnum);
+		}
 	} else if (p_from.kind == TypeKind::None && p_written) {
 		fix_optional(*p_written, p_owner); // As GDScript holds the null.
 	} else if (p_from.kind == TypeKind::Option && p_from.args[0].is_optional() && p_to.is_optional() && assignable(p_from.args[0], p_to)) {
@@ -2413,12 +2422,13 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 			fix_optional(*p_written, p_owner);
 		}
 	} else if (is_untyped_scenes(p_from) && p_from.kind == TypeKind::Object && is_typed_scene(p_to.unwrapped())) {
-		read_wide(p_value, p_to); // A scene of unknown root, which the roots that flow in may type (architecture §6.6).
+		read_wide(p_value, p_to); // A scene of unknown root, which the roots that flow in may type.
 	} else if (downcast(p_from, p_to)) {
-		// GDScript checks it as the program runs (architecture §6.6): its null
-		// goes through, and a value of another class fails where unwrap()
-		// does. A name that reads without calling anything is tested for None
-		// first; another value that may be None gives None for any class.
+		// GDScript checks it as the program runs, in debug builds
+		// (modules/gdscript/gdscript_vm.cpp:1521-1613; 6b1d992): its null goes through,
+		// and a value of another class fails where unwrap() does. A name that
+		// reads without calling anything is tested for None first; another value
+		// that may be None gives None for any class.
 		read_wide(p_value, p_to);
 		const std::string cast = operand(p_value) + " as " + p_to.unwrapped().to_string();
 		const bool plain = p_value.kind == ExprKind::Name && (p_value.target == Target::Local || (p_value.target == Target::Member && cls.all_members[size_t(p_value.index)]->getter.empty()));
@@ -2447,7 +2457,7 @@ void Checker::expect_condition(Expr &r_condition) {
 	if (type.is_error() || type.kind == TypeKind::Bool) {
 		return;
 	}
-	error(r_condition.range, "A condition must be bool, found " + type.to_string() + "." + truth_hint(type, false));
+	error(r_condition.range, "A condition must be bool, found " + type.error_text() + "." + truth_hint(type, false));
 	if (type.kind == TypeKind::Variant) {
 		about(r_condition.range, { typed_by(r_condition) });
 	}

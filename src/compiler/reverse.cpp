@@ -2,7 +2,6 @@
 
 #include "compiler/analysis.h"
 #include "compiler/ast.h"
-#include "compiler/builtin_api.h"
 #include "compiler/checker.h"
 #include "compiler/migration.h"
 #include "compiler/parser.h"
@@ -27,19 +26,10 @@ namespace {
 const char *const LACKS = "GDScript has no ";
 const char *const NOT_YET = "This is not converted back yet: ";
 
-bool opens(TokenKind p_kind) {
-	return p_kind == TokenKind::ParenOpen || p_kind == TokenKind::BracketOpen || p_kind == TokenKind::BraceOpen;
-}
-
-bool closes(TokenKind p_kind) {
-	return p_kind == TokenKind::ParenClose || p_kind == TokenKind::BracketClose || p_kind == TokenKind::BraceClose;
-}
-
-// The bracket that closes the one at `p_open`.
 uint32_t closing(const std::vector<Token> &p_tokens, uint32_t p_open) {
 	int depth = 0;
 	for (uint32_t i = p_open; i < p_tokens.size(); i++) {
-		depth += opens(p_tokens[i].kind) ? 1 : (closes(p_tokens[i].kind) ? -1 : 0);
+		depth += bracket_delta(p_tokens[i].kind);
 		if (depth == 0) {
 			return i;
 		}
@@ -70,7 +60,7 @@ bool atomic(const std::vector<Token> &p_tokens, const Expr &p_expr) {
 // A typed container of typed containers, whose elements GDScript reads as
 // untyped containers, since it writes only the outer type (spec §10.1).
 bool nested(const Type &p_type) {
-	return is_typed_container(p_type) && !p_type.args.empty() && is_typed_container(p_type.args.back());
+	return is_typed_container(p_type) && is_typed_container(p_type.args.back());
 }
 
 // What GDScript lacks of a type (spec §13.4), or "".
@@ -146,7 +136,7 @@ struct StaticRead {
 };
 
 // The edits that write a .pet file's checked tree back in GDScript, by
-// deleting or replacing its tokens (architecture §6.6), what they erase from
+// deleting or replacing its tokens, what they erase from
 // its tree, and each place GDScript lacks.
 class Converter {
 	const std::string &path;
@@ -157,7 +147,10 @@ class Converter {
 	const std::set<std::string> &globals; // The global classes' names.
 	const FuncDecl *function = nullptr; // Whose locals the statements declare.
 	const ClassDecl *klass = nullptr; // Whose members the names read.
-	bool constant = false; // In a constant's value.
+	bool constant = false; // In a constant's value or a pattern.
+	// The call that a value pattern is, which parses as a constructor's
+	// pattern, its arguments as its items.
+	const Expr *whole_pattern = nullptr;
 	std::set<const Expr *> settled; // Task values awaited or detached, and T?? or Variant? values that GDScript holds with one null.
 	// Calls that a statement after theirs takes apart: expect(), whose message
 	// goes to an assert, and new() or instantiate() with members by name.
@@ -204,21 +197,6 @@ class Converter {
 	// The token and the spaces after it.
 	void erase_word(uint32_t p_at) {
 		erase(tokens[p_at].offset, spaces_after(tokens[p_at].end()));
-	}
-
-	// The `abstract` of the class's @abstract: the file's first for the file's
-	// class, whose header it opens, else the last before the inner class's name.
-	uint32_t abstract_token(const ClassDecl &p_class) const {
-		uint32_t found = 0;
-		for (uint32_t i = 1; i < tokens.size() && i < p_class.name_token; i++) {
-			if (tokens[i - 1].kind == TokenKind::At && is_word(tokens[i], "abstract")) {
-				found = i;
-				if (p_class.name_token == NO_TOKEN) {
-					break;
-				}
-			}
-		}
-		return found;
 	}
 
 	// The tokens from `p_first` to `p_last`, with their line when nothing
@@ -314,7 +292,9 @@ class Converter {
 	// elements and GDScript only by the type written for it
 	// (modules/gdscript/gdscript_analyzer.cpp:2109-2137, 2157-2158; ed1daf0):
 	// written, so that a typed variable it goes to takes it there too
-	// (modules/gdscript/gdscript_vm.cpp:1454).
+	// (modules/gdscript/gdscript_vm.cpp:1454; 6b1d992). Not a member or a parameter
+	// declared with :=, which, typed, would refuse the untyped containers that
+	// GDScript in other files assigns it.
 	void constant_type(const ConstDecl &p_constant) {
 		const Expr *value = p_constant.initializer.get();
 		const bool literal = value && (value->kind == ExprKind::ArrayLiteral || (value->kind == ExprKind::DictionaryLiteral && !value->bool_value));
@@ -348,7 +328,7 @@ class Converter {
 				erase(tokens[p_name + 1].offset, tokens[p_name + 1].end());
 			}
 		} else if (p_value && untyped(*p_value)) {
-			refuse(p_name, std::string(NOT_YET) + "`:=` of a value that GDScript reads untyped, here " + p_type.to_string() + ".");
+			refuse(p_name, std::string(NOT_YET) + "`:=` of a value that GDScript reads untyped, here " + p_type.error_text() + ".");
 		}
 	}
 
@@ -430,8 +410,14 @@ class Converter {
 		return plain(x) && test.kind == ExprKind::Binary && test.op == TokenKind::BangEqual && same(*test.left) && test.right->kind == ExprKind::NoneLiteral ? p_value.left.get() : nullptr;
 	}
 
-	// Whether GDScript types what an assignment to a name or a property takes
-	// (architecture §6.6).
+	// Whether GDScript types what an assignment to a name or a property takes:
+	// it checks the class there in debug builds and lets null through
+	// (modules/gdscript/gdscript_vm.cpp:552-564, 1521-1613, 2925-3026,
+	// core/variant/variant_caster.h:135-145, 159-174; 6b1d992), for a property through
+	// set_named() and the member or the engine's setter
+	// (modules/gdscript/gdscript_compiler.cpp:1162-1163,
+	// modules/gdscript/gdscript.cpp:1553-1568, core/object/object.cpp:370-376,
+	// modules/gdscript/gdscript_vm.cpp:1186-1207; 6b1d992).
 	bool typed(const Expr &p_target) const {
 		if (p_target.kind == ExprKind::Member) {
 			return !p_target.variable || p_target.variable->declared_type || p_target.variable->infers_type;
@@ -542,7 +528,7 @@ class Converter {
 	}
 
 	// The methods of T? but unwrap() and expect() on a name, as GDScript's
-	// conditional expression (architecture §6.6); other receivers stay, and
+	// conditional expression; other receivers stay, and
 	// so do arguments that GDScript would not always evaluate where it could
 	// be seen, as this language evaluates the arguments of a call (spec §3.4).
 	void option_method(const Expr &p_call, bool p_operand) {
@@ -612,7 +598,7 @@ class Converter {
 		}
 		const std::string type = named(p_value.type);
 		if (type.empty()) {
-			refuse(p_value.range.first, std::string(NOT_YET) + "a literal of " + p_value.type.to_string() + " where GDScript knows no type for it.");
+			refuse(p_value.range.first, std::string(NOT_YET) + "a literal of " + p_value.type.error_text() + " where GDScript knows no type for it.");
 			return;
 		}
 		std::string gdscript;
@@ -771,6 +757,11 @@ class Converter {
 			case Target::TryFrom:
 				refuse(p_call.name_token, std::string(LACKS) + "try_from().");
 				break;
+			case Target::BuiltinMethod:
+				if (constant && p_call.is_static && p_call.owner == "Color" && p_call.text == "from_rgba8") {
+					color8(p_call);
+				}
+				break;
 			case Target::TaskCancel:
 			case Target::TaskSettled:
 			case Target::TaskAny:
@@ -806,8 +797,30 @@ class Converter {
 		}
 	}
 
-	// A statement written after `p_stmt`, at its indent on a line of its own
-	// (architecture §6.6).
+	// Color.from_rgba8() in a constant expression, as Color8() (spec §13.4),
+	// without the constant it may be called on: GDScript takes no method call
+	// there, but computes Color8(), which calls the same engine function
+	// (modules/gdscript/gdscript_analyzer.cpp:2197-2204, 2525-2542, 3516;
+	// modules/gdscript/gdscript_utility_functions.cpp:333-345, 584; 6b1d992).
+	void color8(const Expr &p_call) {
+		erase(tokens[p_call.base->range.first].offset, tokens[p_call.name_token].end(), "Color8");
+		if (&p_call == whole_pattern) {
+			erased.rewrites[p_call.name_token] = { "Color8", {} };
+			return;
+		}
+		std::string gdscript = "Color8(";
+		std::vector<TokenRange> operands;
+		for (const std::unique_ptr<Expr> &arg : p_call.args) {
+			// Not the engine's default for an argument left out.
+			if (arg->range.first > p_call.name_token) {
+				gdscript += (operands.empty() ? "" : ", ") + operand(operands.size());
+				operands.push_back(arg->range);
+			}
+		}
+		erased.rewrites[p_call.name_token] = { gdscript + ")", operands };
+	}
+
+	// A statement written after `p_stmt`, at its indent on a line of its own.
 	void append(const Stmt &p_stmt, const std::string &p_gdscript, const Rewrite &p_rewrite) {
 		const uint32_t first = tokens[p_stmt.range.first].offset;
 		uint32_t line = first;
@@ -1029,6 +1042,18 @@ public:
 			} else if (p_node.kind == PatternKind::Constructor && !is_none(p_node)) {
 				refuse(p_node.range.first, std::string(NOT_YET) + "a pattern of a struct, a variant or a constructor.");
 			}
+			// As in a constant: GDScript takes a call in a pattern only as a
+			// constant expression (modules/gdscript/gdscript_analyzer.cpp:2525-2542;
+			// 6b1d992). The checker compares a value pattern's value with `==`;
+			// one in parentheses is no constructor's.
+			const Expr *compared = p_node.kind == PatternKind::Value && p_node.value && p_node.value->kind == ExprKind::Binary ? p_node.value->right.get() : nullptr;
+			const bool whole = compared && compared->range.first == p_node.range.first && compared->range.last == p_node.range.last && tokens[p_node.range.first].kind == TokenKind::Identifier;
+			const bool was_constant = std::exchange(constant, true);
+			const Expr *was_whole = std::exchange(whole_pattern, whole ? compared : nullptr);
+			for_each_child(p_node, [&](const auto &p_child) { visit(p_child); });
+			constant = was_constant;
+			whole_pattern = was_whole;
+			return;
 		} else if constexpr (std::is_same_v<T, StructDecl>) {
 			refuse(p_node.name_token, std::string(LACKS) + "struct.");
 			return;
@@ -1043,10 +1068,6 @@ public:
 		} else if constexpr (std::is_same_v<T, ClassDecl>) {
 			if (!p_node.implements.empty()) {
 				refuse(p_node.implements[0].name_token, std::string(LACKS) + "interface.");
-			}
-			if (p_node.is_abstract && builtin::ENGINE_MINOR < 5) {
-				const std::string name = !p_node.name.empty() ? p_node.name : (!p_node.class_name.empty() ? p_node.class_name : path);
-				refuse(abstract_token(p_node), std::string(LACKS) + "@abstract before Godot 4.5, and " + name + " is abstract.");
 			}
 			// @owner(T) and @parent(T) go, and `owner` is the Node GDScript has
 			// (spec §7.3).
@@ -1431,11 +1452,13 @@ std::vector<Access> class_accesses(const std::string &p_file, const ClassDecl &p
 		}
 	}
 	std::vector<Access> found;
+	// Not a node's path after "$", which names a node (looked_up_names()).
+	const std::vector<bool> looked_up = looked_up_names(tokens);
 	bool in_constant = false;
 	for (size_t i = 0; i + 2 < tokens.size(); i++) {
 		const TokenKind kind = tokens[i].kind;
 		in_constant = kind == TokenKind::Const || (in_constant && kind != TokenKind::Newline && kind != TokenKind::Semicolon);
-		const auto named = kind == TokenKind::Identifier && (i == 0 || tokens[i - 1].kind != TokenKind::Period) && tokens[i + 1].kind == TokenKind::Period ? names.find(tokens[i].text) : names.end();
+		const auto named = kind == TokenKind::Identifier && looked_up[i] && tokens[i + 1].kind == TokenKind::Period ? names.find(tokens[i].text) : names.end();
 		const bool autoload = named != names.end() && named->second.rfind('*', 0) == 0;
 		const std::string target = named == names.end() ? std::string() : named->second.substr(autoload ? 1 : 0);
 		const ClassDecl *decl = target.empty() || target == p_file || !is_script_path(target) ? nullptr : r_classes.declaring(target, tokens[i + 2].text);
@@ -1444,8 +1467,8 @@ std::vector<Access> class_accesses(const std::string &p_file, const ClassDecl &p
 		}
 		const std::string &member = tokens[i + 2].text;
 		const bool is_static = !autoload && r_classes.has_static(target, member);
-		const bool type = decl->find_class(member) || std::any_of(decl->enums.begin(), decl->enums.end(), [&](const EnumDecl &p_enum) { return p_enum.name == member; });
-		const bool constant = in_constant && std::any_of(decl->constants.begin(), decl->constants.end(), [&](const ConstDecl &p_constant) { return p_constant.name == member; });
+		const bool type = decl->find_class(member) || find_named(decl->enums, member);
+		const bool constant = in_constant && find_named(decl->constants, member);
 		if (is_static || type || constant) {
 			found.push_back({ target, tokens[i].text + "." + member + (is_static ? "()" : "") });
 		}
@@ -1667,8 +1690,7 @@ Reversal reverse(const EngineApi &p_engine, const ProjectApi &p_project, const s
 	for (const auto &[name, path] : p_project.global_class_paths()) {
 		globals.insert(name);
 	}
-	// The first error that the checks of the scenes report in each file
-	// (architecture §6.4).
+	// The first error that the checks of the scenes report in each file.
 	std::map<std::string, Diagnostic> in_scenes;
 	{
 		Workspace workspace(p_project);

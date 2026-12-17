@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef DEBUG_ENABLED
+#include <atomic>
+#endif
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -39,8 +42,10 @@ struct EnumValues;
 struct Type {
 	TypeKind kind = TypeKind::Error;
 	// Builtin: the type, such as Vector3; Object: the class, or the name of a
-	// class or interface of this language; Struct: its name, such as
-	// Combat.Hit; Unsupported: the engine's name.
+	// class or interface of a script; Struct: its name, such as Combat.Hit;
+	// Unsupported: the engine's name. A class, interface, struct or enum of a
+	// script by bytecode::class_display_name(), followed for an interface,
+	// struct or enum by a dot and its own name.
 	std::string name;
 	bool nullable = false; // Object: T? rather than T (spec §3.3).
 	// Option: the value type inside; Array: the element type, if typed;
@@ -57,8 +62,19 @@ struct Type {
 	uint32_t optional_params = 0; // Function: how many of the last parameters a call may leave out (spec §3.11).
 	std::shared_ptr<const EnumValues> values; // Enum and PayloadEnum; the name and the script say which enum it is.
 	// Signal: the names of its parameters, which equality ignores; the struct
-	// of its arguments: the names of its fields.
+	// of its arguments: the names of its fields; an object of a script that
+	// `name` calls otherwise, as an autoload names a class of another
+	// language: the name errors give it (spec §8.4).
 	std::vector<std::string> names;
+#ifdef DEBUG_ENABLED
+	struct Lifetime {
+		static inline std::atomic<int64_t> live{ 0 };
+		Lifetime() noexcept { live.fetch_add(1, std::memory_order_relaxed); }
+		Lifetime(const Lifetime &) noexcept : Lifetime() {}
+		Lifetime &operator=(const Lifetime &) = default;
+		~Lifetime() { live.fetch_sub(1, std::memory_order_relaxed); }
+	} lifetime;
+#endif
 	static Type task(const Type &p_result) { return Type{ TypeKind::Task, std::string(), false, { p_result } }; }
 
 	static Type of(TypeKind p_kind) { return Type{ p_kind }; }
@@ -136,6 +152,7 @@ struct Type {
 	// Of the language's generic enums, which no script declares.
 	bool is_result() const { return kind == TypeKind::PayloadEnum && args.size() == 2 && name == "Result"; }
 	bool is_settled() const { return kind == TypeKind::PayloadEnum && args.size() == 1 && name == "Settled"; }
+	bool is_script_payload_enum() const { return kind == TypeKind::PayloadEnum && args.empty(); }
 	bool is_arguments() const;
 	// May be None: T? of an object or of a value type.
 	bool is_optional() const { return kind == TypeKind::Option || ((kind == TypeKind::Object || kind == TypeKind::Task) && nullable); }
@@ -151,15 +168,18 @@ struct Type {
 	std::string builtin_name() const;
 	// An interface's or a struct's name in its script: Damageable of Combat.Damageable.
 	std::string interface_name() const { return name.substr(name.find_last_of('.') + 1); }
+	// As written, a type of a script by its name, as hover and completion show it.
 	std::string to_string() const;
+	// As errors write it (spec §8.4): a type of a script by error_name().
+	std::string error_text() const;
+	// The name errors give a class, interface, struct or enum of a script
+	// (spec §8.4): by the class_name of its file or else by the file's path
+	// (bytecode::error_name()); `name` for another type.
+	std::string error_name() const;
 };
 
-// The values of an enum in declaration order (spec §3.7): without payloads,
-// each name and int; with payloads, each variant's name and index, and the
-// names and types of its fields.
 struct EnumValues {
 	std::vector<std::pair<std::string, int64_t>> list;
-	std::vector<std::vector<std::pair<std::string, Type>>> fields; // PayloadEnum, of each variant.
 	bool is_engine = false; // An enum of the engine, named as it names it.
 
 	bool has(int64_t p_value) const {
@@ -227,7 +247,6 @@ public:
 	virtual ~ClassRelation() = default;
 	// Whether every object of class `p_from` is a `p_to`; nullability aside.
 	virtual bool is_a(const Type &p_from, const Type &p_to) const = 0;
-	// The types of a struct's fields; none when they are not known.
 	virtual std::vector<Type> fields(const Type &) const { return {}; }
 };
 
@@ -287,7 +306,7 @@ bool is_text(const Type &p_type);
 // Result[T, E] holds both; a container holds a reference.
 std::vector<Type> held_types(const Type &p_type);
 
-// Whether a container keeps values of the type boxed (architecture §2.2): a
+// Whether a container keeps values of the type boxed: a
 // struct, an enum with payloads, a T? of a value type, a function value, a
 // Task, or a container that keeps its elements or keys boxed, which then
 // enters a Variant only through `Array(hits)` or `Dictionary(d)` (spec §3.8).

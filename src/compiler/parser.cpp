@@ -27,7 +27,7 @@ bool is_named(const AnnotationNames &p_names, const std::string &p_name) {
 	return std::any_of(p_names.begin(), p_names.end(), [&](const auto &p_entry) { return p_entry.first == p_name; });
 }
 
-// Recovery works by line (architecture §2.1). An error sets `failed` and skips
+// Recovery works by line. An error sets `failed` and skips
 // the rest of its line; what the line parsed is kept, a missing expression or
 // type becomes an error node, and the next line break clears `failed`. Inside
 // brackets the line ends at the next line break, where the lexer takes the
@@ -50,13 +50,114 @@ class Parser {
 	int inline_lambdas = 0;
 	// The last statement ended in a semicolon, and another follows on its line.
 	bool semicolon = false;
-	// Right after the block of a lambda, which ends the statement it is in;
+	// Right after the block of a lambda, which ends the expression and the
+	// statement it is in, as in GDScript, so the next line begins a statement
+	// (modules/gdscript/gdscript_parser.cpp:2027-2045, 2820; 6b1d992);
 	// cleared when that statement ends.
 	uint32_t block_end = NO_OFFSET;
 	int block_end_stops = 0;
+	bool after_block() const { return at == block_end; }
 	// In the operand of `await`, outside brackets: `await f()?` is
 	// `(await f())?` (spec §8.2), so `?` ends the operand.
 	bool awaiting = false;
+	// The level of the statement, expression, type, pattern or inner class
+	// being parsed, counting those around it and brackets (spec §2.7). Every
+	// pass over the tree recurses as deep, its destructor too, so nothing
+	// nested past bytecode::MAX_NESTING is built.
+	int depth = 0;
+	// The deepest level of what was parsed since the innermost Chain began,
+	// as it lies now.
+	int deepest = 0;
+	// The level of the structure where nesting past the limit was reported,
+	// or 0. Until the structure around that one ends, as the block or the
+	// elif chain it is in, more nesting past the limit follows from the same
+	// error.
+	int reported_at = 0;
+
+	// A structure `p_levels` deeper while it lives. Past the limit it is
+	// reported and its line skipped; the caller builds none of it.
+	class Nested {
+		Parser &parser;
+		const int levels;
+
+	public:
+		const uint32_t first;
+		const bool too_deep;
+
+		explicit Nested(Parser &r_parser, int p_levels = 1) :
+				parser(r_parser), levels(p_levels), first(uint32_t(r_parser.at)), too_deep((r_parser.depth += p_levels) > bytecode::MAX_NESTING) {
+			parser.deepest = std::max(parser.deepest, parser.depth);
+			if (too_deep) {
+				parser.nested_too_deep(parser.peek());
+			}
+		}
+		~Nested() {
+			parser.depth -= levels;
+			if (parser.depth <= std::max(parser.reported_at - 2, 0)) {
+				parser.reported_at = 0;
+			}
+		}
+		Nested(const Nested &) = delete;
+		Nested &operator=(const Nested &) = delete;
+	};
+
+	// Measures `deepest` over a node and the nodes that take it as their
+	// first operand, as `a + b` takes `a`: each puts all of it a level deeper
+	// (wrap()). With `p_own` false, the measure of the caller, which parsed
+	// that operand, goes on.
+	class Chain {
+		Parser &parser;
+		const int outer;
+		const bool own;
+
+	public:
+		explicit Chain(Parser &r_parser, bool p_own = true) :
+				parser(r_parser), outer(r_parser.deepest), own(p_own) {
+			if (own) {
+				parser.deepest = parser.depth;
+			}
+		}
+		~Chain() {
+			if (own) {
+				parser.deepest = std::max(outer, parser.deepest);
+			}
+		}
+		Chain(const Chain &) = delete;
+		Chain &operator=(const Chain &) = delete;
+	};
+
+	// What was parsed since the innermost Chain began becomes the first
+	// operand of a node at `depth`; false past the limit, reported at `p_at`.
+	bool wrap(const Token &p_at) {
+		if (deepest + 1 > bytecode::MAX_NESTING) {
+			nested_too_deep(p_at);
+			return false;
+		}
+		deepest++;
+		return true;
+	}
+
+	void nested_too_deep(const Token &p_at) {
+		if (!failed && reported_at == 0) {
+			report(p_at, "Code nested more than " + std::to_string(bytecode::MAX_NESTING) + " levels deep would overflow the compiler's stack; split it up, as into variables or functions.");
+			reported_at = depth;
+		}
+		failed = true;
+		skip_line();
+	}
+
+	// After a line skipped: its line break and the block it opens, unparsed.
+	void skip_block() {
+		match(TokenKind::Newline);
+		if (!check(TokenKind::Indent)) {
+			return;
+		}
+		int open = 0;
+		do {
+			const TokenKind kind = advance().kind;
+			open += kind == TokenKind::Indent ? 1 : (kind == TokenKind::Dedent ? -1 : 0);
+		} while (open > 0 && !check(TokenKind::EndOfFile));
+	}
 
 	const Token &peek(size_t p_offset = 0) const {
 		const size_t index = at + p_offset;
@@ -180,7 +281,7 @@ class Parser {
 		while (!check(TokenKind::EndOfFile) && !is_layout(peek().kind)) {
 			// The line ended with the block of a lambda. The statement around it
 			// ends there; stopping is bounded so that recovery always moves on.
-			if (at == block_end && block_end_stops < 8) {
+			if (after_block() && block_end_stops < 8) {
 				block_end_stops++;
 				failed = false;
 				return;
@@ -224,6 +325,12 @@ class Parser {
 	TypeRef type_ref() {
 		TypeRef ref;
 		const uint32_t first = uint32_t(at);
+		const Nested level(*this);
+		if (level.too_deep) {
+			ref.range = span(first);
+			ref.name_token = first;
+			return ref;
+		}
 		if (check(TokenKind::ParenOpen)) {
 			// `(func(Enemy) -> bool)?`, where ? would otherwise belong to the return type (spec §2.4).
 			advance();
@@ -326,10 +433,15 @@ class Parser {
 	// what follows, as `x as int == 1` is `(x as int) == 1`
 	// (modules/gdscript/gdscript_parser.cpp:2793-2810; ed1daf0).
 	std::unique_ptr<Expr> expression() {
+		const Nested level(*this);
+		if (level.too_deep) {
+			return error_expr(level.first);
+		}
+		const Chain chain(*this);
 		const bool was_awaiting = awaiting;
 		awaiting = false;
 		auto expr = conditional();
-		while (check(TokenKind::As)) {
+		while (!after_block() && check(TokenKind::As) && wrap(peek())) {
 			auto cast = make(ExprKind::Cast, advance());
 			cast->cast_type = type_ref();
 			cast->range = span(expr->range.first);
@@ -341,17 +453,24 @@ class Parser {
 	}
 
 	std::unique_ptr<Expr> conditional(std::unique_ptr<Expr> p_first = nullptr) {
+		const Chain chain(*this, !p_first);
 		auto expr = operators(OR, std::move(p_first));
-		if (!check(TokenKind::If)) {
+		if (after_block() || !check(TokenKind::If) || !wrap(peek())) {
 			return expr;
 		}
 		auto result = make(ExprKind::Conditional, advance());
 		result->op_token = result->range.first;
 		const uint32_t first = expr->range.first;
 		result->left = std::move(expr);
-		result->base = conditional();
+		{
+			const Nested part(*this);
+			result->base = conditional();
+		}
 		expect(TokenKind::Else, "\"else\"");
-		result->right = conditional();
+		{
+			const Nested part(*this);
+			result->right = conditional();
+		}
 		result->range = span(first);
 		return result;
 	}
@@ -372,12 +491,15 @@ class Parser {
 		SHIFT,
 		ADDITIVE,
 		MULTIPLICATIVE,
-		SIGN, // `-`, `~` and `await`, as a prefix.
+		SIGN, // `-`, `+` and `~`, as a prefix.
 		POWER,
 	};
 
 	// Of the binary operator that comes next, or NONE.
 	Level binary_level() const {
+		if (after_block()) {
+			return NONE;
+		}
 		switch (peek().kind) {
 			case TokenKind::Or:
 				return OR;
@@ -431,26 +553,28 @@ class Parser {
 	// (modules/gdscript/gdscript_parser.cpp:2942, 2981-2993, 3001; ed1daf0).
 	// With `p_first`, the operand already parsed is the left of what follows.
 	std::unique_ptr<Expr> operators(int p_level, std::unique_ptr<Expr> p_first = nullptr) {
+		const Chain chain(*this, !p_first);
 		std::unique_ptr<Expr> left = std::move(p_first);
-		if (!left && p_level <= NOT && (check(TokenKind::Not) || check(TokenKind::Bang))) {
-			// `!` is `not`, as in GDScript.
-			const Token &op = advance();
-			left = unary_op(op, TokenKind::Not, operators(NOT), index(op));
-		} else if (!left && (p_level <= SIGN || check(TokenKind::Minus) || check(TokenKind::Tilde))) {
-			// The right side of `**` may start with a sign, as in `2 ** -1`.
-			left = unary();
-		} else if (!left) {
-			left = type_test();
+		if (!left) {
+			left = at_prefix() ? prefixed() : type_test();
 		}
 		for (int level = binary_level(); level >= p_level; level = binary_level()) {
 			const Token &first = peek();
 			const bool negated = first.kind == TokenKind::Not;
+			if (!wrap(first) || (negated && !wrap(first))) {
+				return left;
+			}
 			if (negated) {
 				advance();
 			}
 			const Token &op = advance();
 			const uint32_t start = left->range.first;
-			left = binary(op, std::move(left), operators(level + 1));
+			std::unique_ptr<Expr> right;
+			{
+				const Nested operand(*this, negated ? 2 : 1);
+				right = operators(level + 1);
+			}
+			left = binary(op, std::move(left), std::move(right));
 			if (negated) {
 				left = unary_op(first, TokenKind::Not, std::move(left), start);
 			}
@@ -458,36 +582,61 @@ class Parser {
 		return left;
 	}
 
-	std::unique_ptr<Expr> unary() {
-		if (check(TokenKind::Await)) {
-			auto expr = make(ExprKind::Await, advance());
-			const bool was_awaiting = awaiting;
-			awaiting = true;
-			expr->left = unary();
-			awaiting = was_awaiting;
-			expr->range = span(expr->range.first);
-			return awaiting ? std::move(expr) : postfix(std::move(expr));
+	// A prefix operator comes next. GDScript takes one wherever an operand
+	// starts, however tightly what is around it binds
+	// (modules/gdscript/gdscript_parser.cpp:2799-2810; 6b1d992).
+	bool at_prefix() const {
+		return check(TokenKind::Not) || check(TokenKind::Bang) || check(TokenKind::Minus) || check(TokenKind::Plus) || check(TokenKind::Tilde);
+	}
+
+	// A prefix operator, which takes what follows by its own precedence, as
+	// in GDScript: `not` up to an `and`, an `or` or a conditional, a sign and
+	// `~` up to a `**` (modules/gdscript/gdscript_parser.cpp:2948-2990; 6b1d992).
+	// So `a == not b == c` is `a == (not (b == c))`.
+	std::unique_ptr<Expr> prefixed() {
+		const Token &op = advance();
+		std::unique_ptr<Expr> operand;
+		{
+			const Nested level(*this);
+			operand = level.too_deep ? error_expr(level.first) : operators(op.kind == TokenKind::Not || op.kind == TokenKind::Bang ? NOT : SIGN);
 		}
-		if (check(TokenKind::Minus) || check(TokenKind::Tilde)) {
-			const Token &op = advance();
-			auto expr = unary_op(op, op.kind, unary(), index(op));
-			if (op.kind == TokenKind::Minus && expr->left->kind == ExprKind::IntLiteral && expr->left->int_overflows) {
-				// -9223372036854775808 is the smallest int; its magnitude alone is not.
-				auto literal = std::move(expr->left);
-				literal->int_overflows = false;
-				literal->range = expr->range;
-				return literal;
-			}
-			return expr;
+		if (op.kind == TokenKind::Not || op.kind == TokenKind::Bang) {
+			// `!` is `not`, as in GDScript.
+			return unary_op(op, TokenKind::Not, std::move(operand), index(op));
 		}
-		return operators(POWER);
+		auto expr = unary_op(op, op.kind, std::move(operand), index(op));
+		if (op.kind == TokenKind::Minus && expr->left->kind == ExprKind::IntLiteral && expr->left->int_overflows) {
+			// -9223372036854775808 is the smallest int; its magnitude alone is not.
+			auto literal = std::move(expr->left);
+			literal->int_overflows = false;
+			literal->range = expr->range;
+			return literal;
+		}
+		return expr;
+	}
+
+	// `await` takes a prefix operator with what it takes, or a value with its
+	// calls, members and subscripts; a `**` or an `is` after that applies to
+	// what it gives (modules/gdscript/gdscript_parser.cpp:3226-3240; 6b1d992).
+	std::unique_ptr<Expr> awaited() {
+		auto expr = make(ExprKind::Await, advance());
+		const bool was_awaiting = awaiting;
+		awaiting = true;
+		{
+			const Nested operand(*this);
+			expr->left = operand.too_deep ? error_expr(operand.first) : (at_prefix() ? prefixed() : (check(TokenKind::Await) ? awaited() : postfix()));
+		}
+		awaiting = was_awaiting;
+		expr->range = span(expr->range.first);
+		return awaiting ? std::move(expr) : postfix(std::move(expr));
 	}
 
 	// `x is T` and `x is not T` bind tighter than arithmetic, as in GDScript
 	// (gdscript_parser.h:1451).
 	std::unique_ptr<Expr> type_test() {
-		auto expr = postfix();
-		while (check(TokenKind::Is)) {
+		const Chain chain(*this);
+		auto expr = check(TokenKind::Await) ? awaited() : postfix();
+		while (!after_block() && check(TokenKind::Is) && wrap(peek())) {
 			auto test = make(ExprKind::TypeTest, advance());
 			test->bool_value = match(TokenKind::Not);
 			test->cast_type = type_ref();
@@ -524,12 +673,17 @@ class Parser {
 	}
 
 	std::unique_ptr<Expr> postfix() {
+		const Chain chain(*this);
 		return postfix(primary());
 	}
 
+	// A call takes the place of the name or member it calls, at its level.
 	std::unique_ptr<Expr> postfix(std::unique_ptr<Expr> p_expr) {
 		auto expr = std::move(p_expr);
-		while (true) {
+		while (!after_block()) {
+			if ((check(TokenKind::Period) || check(TokenKind::BracketOpen) || (check(TokenKind::Question) && !awaiting)) && !wrap(peek())) {
+				return expr;
+			}
 			if (check(TokenKind::ParenOpen) && (expr->kind == ExprKind::Name || expr->kind == ExprKind::Member)) {
 				// `f(...)` or `base.f(...)`.
 				auto call = make(ExprKind::Call, peek());
@@ -572,6 +726,7 @@ class Parser {
 				return expr;
 			}
 		}
+		return expr;
 	}
 
 	// `$Head/Camera`, `$"../Level"`, `%Name` or `$%Name/Child` (spec §7.1).
@@ -758,6 +913,10 @@ class Parser {
 			const Token &start = peek();
 			std::unique_ptr<Expr> key;
 			if (start.kind == TokenKind::Identifier && peek(1).kind == TokenKind::Equal) {
+				const Nested level(*this);
+				if (level.too_deep) {
+					break;
+				}
 				key = make(ExprKind::StringLiteral, advance());
 				key->text = start.text;
 			} else {
@@ -821,7 +980,12 @@ class Parser {
 				auto stmt = std::make_unique<Stmt>();
 				stmt->kind = StmtKind::Error;
 				const uint32_t first = uint32_t(at);
-				stmt->body = stray_block();
+				const Nested level(*this);
+				if (level.too_deep) {
+					skip_block();
+				} else {
+					stmt->body = stray_block();
+				}
 				stmt->range = span(first);
 				r_body.push_back(std::move(stmt));
 			} else if (check(TokenKind::At)) {
@@ -863,12 +1027,12 @@ class Parser {
 	void end_of_statement() {
 		if (inline_lambdas > 0) {
 			semicolon = match(TokenKind::Semicolon) && !ends_inline();
-			if (!semicolon && !ends_inline() && at != block_end) {
+			if (!semicolon && !ends_inline() && !after_block()) {
 				fail(peek(), std::string("Expected the end of the lambda, found ") + token_name(peek().kind) + ".");
 			}
 			return;
 		}
-		if (at == block_end) {
+		if (after_block()) {
 			block_end = NO_OFFSET;
 			return;
 		}
@@ -903,7 +1067,7 @@ class Parser {
 	// At the colon, as GDScript reports it after the line break
 	// (modules/gdscript/gdscript_parser.cpp:238-240, 610, 1956), so that the
 	// error is that of the declaration or statement without its block, which
-	// other scripts then cannot use (architecture §2.1).
+	// other scripts then cannot use.
 	void missing_block(const char *p_what) {
 		report(tokens[last], std::string("Expected ") + p_what + ", found " + token_name(peek().kind) + ".");
 	}
@@ -921,8 +1085,17 @@ class Parser {
 		expect(TokenKind::Colon, "\":\"");
 		stmt->body = block();
 		if (check(TokenKind::Elif)) {
-			const Token &elif = advance();
-			stmt->else_body.push_back(if_statement(elif));
+			// Each `elif` is an `if` in the branch before it.
+			const Nested branch(*this);
+			if (!branch.too_deep) {
+				const Token &elif = advance();
+				stmt->else_body.push_back(if_statement(elif));
+			} else {
+				do {
+					skip_line();
+					skip_block();
+				} while (match(TokenKind::Elif) || match(TokenKind::Else));
+			}
 		} else if (match(TokenKind::Else)) {
 			expect(TokenKind::Colon, "\":\"");
 			stmt->else_body = block();
@@ -991,6 +1164,11 @@ class Parser {
 	Pattern pattern() {
 		Pattern result;
 		const uint32_t first = uint32_t(at);
+		const Nested level(*this);
+		if (level.too_deep) {
+			result.range = span(first);
+			return result;
+		}
 		if (check(TokenKind::Identifier) && peek().text == "_") {
 			advance();
 		} else if (match(TokenKind::Var)) {
@@ -1028,17 +1206,27 @@ class Parser {
 		} else if (const int names = called_names()) {
 			// `A.B(...)`, a constructor or a call, which the checker tells apart.
 			result.kind = PatternKind::Constructor;
-			for (int i = 0; i < names; i++) {
-				if (i > 0) {
-					advance();
+			{
+				const Nested callee_level(*this);
+				const Chain chain(*this);
+				for (int i = 0; !callee_level.too_deep && i < names && (i == 0 || wrap(peek())); i++) {
+					if (i > 0) {
+						advance();
+					}
+					const Token &name = advance();
+					auto callee = make(i == 0 ? ExprKind::Name : ExprKind::Member, name);
+					callee->text = name.text;
+					callee->name_token = index(name);
+					callee->base = std::move(result.value);
+					callee->range = span(first);
+					result.value = std::move(callee);
 				}
-				const Token &name = advance();
-				auto callee = make(i == 0 ? ExprKind::Name : ExprKind::Member, name);
-				callee->text = name.text;
-				callee->name_token = index(name);
-				callee->base = std::move(result.value);
-				callee->range = span(first);
-				result.value = std::move(callee);
+			}
+			if (failed) {
+				result.kind = PatternKind::Wildcard;
+				result.value = nullptr;
+				result.range = span(first);
+				return result;
 			}
 			advance();
 			while (!failed && !check(TokenKind::ParenClose)) {
@@ -1090,6 +1278,13 @@ class Parser {
 
 	std::unique_ptr<Stmt> statement() {
 		const Token &token = peek();
+		const Nested level(*this);
+		if (level.too_deep) {
+			auto stmt = make_stmt(StmtKind::Error, token);
+			stmt->range = span(level.first);
+			skip_block();
+			return stmt;
+		}
 		// Elsewhere a name, as in GDScript (modules/gdscript/gdscript_parser.cpp:2079).
 		if (is_word(token, "match")) {
 			advance();
@@ -1437,6 +1632,15 @@ class Parser {
 	// begin with `extends` and `implements` lines (spec §2.1, §4.1).
 	std::unique_ptr<ClassDecl> inner_class(bool p_is_pub, bool p_is_abstract, uint32_t p_first) {
 		auto decl = std::make_unique<ClassDecl>();
+		const Nested level(*this);
+		if (level.too_deep) {
+			const Token &name = tokens[level.first];
+			decl->name = name.kind == TokenKind::Identifier ? name.text : std::string();
+			decl->name_token = level.first;
+			skip_block();
+			decl->range = span(p_first);
+			return decl;
+		}
 		const Token &name = declared_name("a class name");
 		decl->name = name.text;
 		decl->name_token = index(name);
@@ -2147,12 +2351,35 @@ std::vector<std::pair<std::string, bool>> annotation_names(AnnotationPlace p_pla
 	return names;
 }
 
+namespace {
+
+// Whether the error comes right after a string that spans lines, as one
+// that lacks its closing quote goes on through the code after it; it then
+// names the line the string starts on (spec §2.2).
+bool after_lines_of_string(const SourceFile &p_file, Diagnostic &r_error) {
+	const std::vector<Token> &tokens = p_file.tokens;
+	const auto next = std::lower_bound(tokens.begin(), tokens.end(), r_error.begin, [](const Token &p_token, uint32_t p_at) { return p_token.offset < p_at; });
+	if (next == tokens.begin()) {
+		return false;
+	}
+	const Token &string = *std::prev(next);
+	const bool literal = string.kind == TokenKind::String || string.kind == TokenKind::StringName || string.kind == TokenKind::NodePath;
+	if (!literal || string.end() > r_error.begin || p_file.text.find('\n', string.offset) >= string.end()) {
+		return false;
+	}
+	r_error.message += " The string before it starts on line " + std::to_string(p_file.position(string.offset).line) + ".";
+	return true;
+}
+
+} // namespace
+
 ClassDecl parse(std::string p_source, std::vector<Diagnostic> &r_errors, bool p_header_only, const std::function<void(const Token &, AnnotationPlace)> &p_on_annotation) {
 	const auto file = std::make_shared<SourceFile>();
 	file->text = std::move(p_source);
 	std::vector<Diagnostic> lexed;
 	const std::vector<uint32_t> unclosed = lex(*file, {}, {}, lexed);
 	std::vector<uint32_t> resets;
+	ClassDecl result;
 	while (true) {
 		std::vector<std::pair<uint32_t, uint32_t>> recovered;
 		if (!unclosed.empty()) {
@@ -2162,7 +2389,7 @@ ClassDecl parse(std::string p_source, std::vector<Diagnostic> &r_errors, bool p_
 		std::vector<Diagnostic> parsed;
 		Parser parser(*file, parsed, !unclosed.empty(), resets);
 		parser.on_annotation = p_on_annotation;
-		ClassDecl result = parser.run(p_header_only);
+		result = parser.run(p_header_only);
 		if (p_header_only) {
 			return result;
 		}
@@ -2172,17 +2399,21 @@ ClassDecl parse(std::string p_source, std::vector<Diagnostic> &r_errors, bool p_
 		}
 		// One error for one cause: what the parser finds wrong inside a
 		// bracket that is never closed, or on a line with an error of the
-		// lexer, follows from that error.
+		// lexer, follows from that error. Right after a string that spans
+		// lines, it follows from the string, as an unterminated one after
+		// it on the line does.
 		std::vector<int> lexed_lines;
-		for (const Diagnostic &error : lexed) {
+		for (Diagnostic &error : lexed) {
 			lexed_lines.push_back(file->position(error.begin).line);
+			after_lines_of_string(*file, error);
 		}
 		r_errors.insert(r_errors.end(), lexed.begin(), lexed.end());
-		for (const Diagnostic &error : parsed) {
+		for (Diagnostic &error : parsed) {
 			const bool inside = std::any_of(recovered.begin(), recovered.end(), [&](const std::pair<uint32_t, uint32_t> &p_range) {
 				return error.begin >= p_range.first && error.begin <= p_range.second;
 			});
-			if (!inside && std::find(lexed_lines.begin(), lexed_lines.end(), file->position(error.begin).line) == lexed_lines.end()) {
+			const bool after_string = after_lines_of_string(*file, error);
+			if (!inside && (after_string || std::find(lexed_lines.begin(), lexed_lines.end(), file->position(error.begin).line) == lexed_lines.end())) {
 				r_errors.push_back(error);
 			}
 		}

@@ -81,27 +81,21 @@ TEST_CASE("a digit the base lacks, a letter after a number, or a second decimal 
 	CHECK(tokens[0].int_value == 5);
 }
 
-TEST_CASE("an integer literal beyond int64 is an error") {
+// Spec §2.2, as GDScript adds each character up to the closing quote
+// (modules/gdscript/gdscript_tokenizer.cpp:1094-1114; 6b1d992).
+TEST_CASE("strings in any quotes span lines, which are part of their values") {
 	std::vector<Diagnostic> errors;
-	tokenize("9223372036854775809", errors);
-	CHECK(errors.size() == 1);
-	// The magnitude of the smallest int is kept for a unary minus.
-	errors.clear();
-	const auto file = tokenize("9223372036854775808", errors);
+	const auto file = tokenize("\"\"\"a\n\"b\"\n\"\"\" '''c''' \"d\n'e'\" 'f\r\ng' &\"h\ni\" x", errors);
 	const std::vector<Token> &tokens = file->tokens;
 	CHECK(errors.empty());
-	CHECK(tokens[0].int_overflows);
-}
-
-TEST_CASE("triple-quoted strings span lines") {
-	std::vector<Diagnostic> errors;
-	const auto file = tokenize("\"\"\"a\n\"b\"\n\"\"\" '''c'''", errors);
-	const std::vector<Token> &tokens = file->tokens;
-	CHECK(errors.empty());
-	REQUIRE(tokens.size() >= 2);
+	REQUIRE(tokens.size() >= 6);
 	CHECK(tokens[0].kind == TokenKind::String);
 	CHECK(tokens[0].text == "a\n\"b\"\n");
 	CHECK(tokens[1].text == "c");
+	CHECK(tokens[2].text == "d\n'e'");
+	CHECK(tokens[3].text == "f\r\ng");
+	CHECK((tokens[4].kind == TokenKind::StringName && tokens[4].text == "h\ni"));
+	CHECK((tokens[5].kind == TokenKind::Identifier && tokens[5].text == "x"));
 }
 
 // modules/gdscript/gdscript_tokenizer.cpp:929-1062.
@@ -115,8 +109,9 @@ TEST_CASE("strings decode escapes") {
 	CHECK(tokens[1].text == "c");
 	CHECK(tokens[2].text == "\a\b\f\r\t\v\\'");
 	CHECK(tokens[3].text == "\xC3\xA9\xF0\x9F\x98\x80\xF0\x9F\x98\x80");
-	// A backslash at the end of a line continues the string.
-	CHECK(tokens[4].text == "def");
+	// A backslash at the end of a line continues the string; at the end of a
+	// CRLF line the \n stays, as in GDScript (spec §2.2).
+	CHECK(tokens[4].text == "de\nf");
 }
 
 TEST_CASE("an escape that is unknown or no code point is an error") {

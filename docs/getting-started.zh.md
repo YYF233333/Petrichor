@@ -1,14 +1,14 @@
 # 上手指南
 
-English: [getting-started.md](getting-started.md)
+English: [v0.5.0](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/getting-started.md)
 
-本文涵盖 Petrichor 的环境要求、安装、升级、VS Code 集成、`pet` 命令行、从 GDScript 迁移与从源码构建步骤。语言定位、核心特性与版本路线图见 [README.zh.md](../README.zh.md)。
+本文涵盖 Petrichor 的环境要求、安装、升级、在编辑器中运行的脚本、VS Code 集成、`pet` 命令行、从 GDScript 迁移与从源码构建步骤。语言定位、核心特性与版本路线图见 [README.md](../README.md)。
 
 ## 环境要求与支持平台
 
-运行 Petrichor 需要 4.4 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。仍在用 Godot 4.3 或更早版本的项目请先升级到 4.4。更早的引擎缺少带类型字典等基础设施，无法让带类型容器在各版本间保持一致的 FFI 行为。用 `precision=double` 编译的引擎需要自己编库，见[双精度构建的 Godot](#双精度构建的-godot)。
+运行 Petrichor 需要 4.5 及以上的官方 Godot 编辑器（标准版或 .NET 版均可）。仍在用 Godot 4.4 或更早版本的项目请先升级到 4.5。用 `precision=double` 编译的引擎需要自己编库，见[双精度构建的 Godot](#双精度构建的-godot)。
 
-每次发布都会在 CI 中使用官方编辑器和官方导出模板做完整验证，覆盖编辑、运行以及 debug / release 导出。Godot 4.7 在三个平台上验证，4.4、4.5、4.6 各取最新补丁版在 Linux 上验证。
+每次发布都会在 CI 中使用官方编辑器和官方导出模板做完整验证，覆盖编辑、运行以及 debug / release 导出。Godot 4.8 在三个平台上验证，4.5 到 4.7 各取最新补丁版在 Linux 上验证。
 
 | 平台 | 库 | 测试环境 |
 |---|---|---|
@@ -20,30 +20,45 @@ English: [getting-started.md](getting-started.md)
 
 | 导出平台 | 库 | 测试环境 |
 |---|---|---|
-| Android | arm64、arm32、x86_64、x86（需要 Android 7.0 及以上） | 模拟器：Godot 4.7 的 x86_64 和 x86，Godot 4.4 的 x86_64 |
-| Web | wasm32，带线程与不带线程 | 无头 Chromium，Godot 4.4 到 4.7 |
+| Android | arm64、arm32、x86_64、x86（需要 Android 7.0 及以上） | 模拟器上，Godot 4.7 和 4.8 测 x86_64 和 x86，4.5 只测 x86_64 |
+| Web | wasm32，带线程与不带线程 | 无头 Chromium，Godot 4.5 到 4.8 |
 
-导出到 Web 时，在 Web 导出预设里勾选 **Extensions Support**。Godot 的 Web 模板只在这个模式下加载扩展，没勾选时 Petrichor 会报错并停止导出。Android 在各 Godot 版本上都需要 7.0（API 24）及以上，4.4 也一样，尽管它自己的模板还能装到 5.0。ARM 架构的 Android 库还没有实际运行过，因为 CI 没有 ARM 模拟器。插件包里也有 iOS 的库，但还没在真机或模拟器上跑过，所以暂不支持 iOS。
+导出到 Web 时，在 Web 导出预设里勾选 **Extensions Support**。Godot 的 Web 模板只在这个模式下加载扩展，没勾选时 Petrichor 会报错并停止导出。Android 在各 Godot 版本上都需要 7.0（API 24）及以上。ARM 架构的 Android 库还没有实际运行过，因为 CI 没有 ARM 模拟器。插件包里也有 iOS 的库，但还没在真机或模拟器上跑过，所以暂不支持 iOS。
 
 ## 安装与运行
 
 从 [Releases](https://github.com/YYF233333/Petrichor/releases) 页面按需下载预编译包（同一页面也提供下文的 VS Code 扩展）：
 
-- **演示包（`petrichor-<版本>-demo.zip`）**：包含 Kenney FPS 起步工程与迁移后的脚本，面向 Godot 4.7。解压后用 Godot 打开，等资源导入完成就能直接运行。
+- **演示包（`petrichor-<版本>-demo.zip`）**：包含 Kenney FPS 起步工程与迁移后的脚本，面向 Godot 4.8。解压后用 Godot 打开，等资源导入完成就能直接运行。
 - **插件包（`petrichor-<版本>-godot-4.<m>-addon.zip`）**：解压到项目根目录生成 `addons/petrichor/`，重启编辑器即可新建 `.pet` 脚本。
 
-每个 Godot 小版本都有对应的插件包，请按自己的编辑器版本下载，例如 Godot 4.5.x 选 `godot-4.5`，4.7 及以上选 `godot-4.7`。如果误装了面向更高版本的包，Godot 会在启动时拒绝加载并提示所需的版本。
+每个 Godot 小版本都有对应的插件包，请按自己的编辑器版本下载，例如 Godot 4.5.x 选 `godot-4.5`，4.7.x 选 `godot-4.7`，4.8 及以上选 `godot-4.8`。如果误装了面向更高版本的包，Godot 会在启动时拒绝加载并提示所需的版本。
+
+### 第一次打开项目
+
+Godot 编辑器通常在启动时加载 Petrichor。第一次打开某个项目时，它要到启动之后才加载，刚解压的演示包和新克隆的仓库都是这样。给已有的项目装上插件后第一次打开，也是这样。这时输出面板里会出现一条警告：
+
+```
+WARNING: This Godot editor loaded Petrichor only after it started: ...
+```
+
+这次会话里，用到 Petrichor 类的脚本可能报出实际不存在的错误，检查结果也可能不对。`pet` 交给这个编辑器的命令不会执行，而是以 `2` 退出并说明原因。重启编辑器即可，第二次打开就不再出现这条警告。
+
+想在新克隆上避开这一步，就先在项目根目录运行一次 `addons/petrichor/pet check`（它会先导入项目），或者 `godot --headless --import`，再打开编辑器。
+
+在 Windows 上，另一个 Godot 进程开着同一项目时启动编辑器，也会出现这条警告，例如 `pet` 命令正在运行时。等那个进程结束，再重启编辑器。
+
+出现这条警告时，Godot 还可能停用用到 Petrichor 类的插件，并把这一改动保存进 `project.godot`。重启之后，这些插件仍是停用状态。
 
 ### 旧版本 Godot
 
-Godot 从 4.7 起才告知扩展哪些场景有未保存的改动。在 4.4 到 4.6 上，Godot 启动时会给出相应的警告，有几处编辑器行为不同：
+Godot 从 4.7 起才告知扩展哪些场景有未保存的改动。在 4.5 和 4.6 上，Godot 启动时会给出相应的警告，有几处编辑器行为不同：
 
 - 在 Godot 内执行重命名时，受影响的已打开场景都会先保存，不只是有未保存改动的那些。预览在 "Saved first" 下列出它们。
 - 从 VS Code 等其他编辑器发起重命名，以及在 Godot 开着时运行 `pet format` 或 `pet migrate`，都会拒绝修改正在 Godot 中打开的场景，4.6 之前也会拒绝修改 Godot 已加载的资源。先在 Godot 里关掉它，或者改在 Godot 内重命名。
 - 检查按磁盘上的文件读取已打开的场景，看不到其中未保存的改动。
 - 其他工具改了磁盘上某个已打开的场景时，Godot 获得焦点后会询问怎么处理。在 Godot 里重新加载或保存它之前，重命名不会先保存它，而是拒绝。
-- 当前引擎版本的 GDScript 或检查器尚未支持的导出写法会在编译时直接报错，并写明所需的版本。4.4 上包括 `@export_file_path`、导出 `Variant` 或值类型的 `T?`；4.6 之前还包括 `@export_multiline` 的参数。
-- 在 4.4 上，`.pet` 脚本用 Godot 的标准高亮；转回 GDScript 时抽象类留在本语言，因为 GDScript 4.4 还没有 `@abstract`。
+- 当前引擎版本的 GDScript 或检查器尚未支持的导出写法会在编译时直接报错，并写明所需的版本，例如 4.6 之前 `@export_multiline` 的参数。
 
 ### 双精度构建的 Godot
 
@@ -74,7 +89,7 @@ ERROR: This Godot is built with precision=double, and this Petrichor library is 
    scons precision=double custom_api_file=<路径>/extension_api.json target=template_release
    ```
 
-   Godot 4.4 到 4.6 在每条 `scons` 命令后加上 `api_version=4.<m>`。编出的库在 `build/godot-4.<m>-double/bin/`。
+   Godot 4.5 到 4.7 在每条 `scons` 命令后加上 `api_version=4.<m>`。编出的库在 `build/godot-4.<m>-double/bin/`。
 
 3. 把它们复制到项目的 `addons/petrichor/bin/`，再在 `addons/petrichor/petrichor.gdextension` 的 `[libraries]` 一节按下面的顺序加三行。Windows 上是：
 
@@ -103,6 +118,48 @@ xattr -dr com.apple.quarantine addons/petrichor
 1. 先关闭 Godot 编辑器。
 2. 用新版本的 `addons/petrichor/` 覆盖项目中的旧目录。
 3. 重新打开项目并从编辑器运行一次，让全部脚本重新编译。
+
+从 0.4 升级时，还要注意插件包的选择：0.5 起，Godot 4.8 及以上用新的 `godot-4.8` 包，`godot-4.7` 包只用于 4.7。在 Godot 4.8 上用过 `godot-4.7` 包的项目，要换成 `godot-4.8`。仍在用 Godot 4.4 的项目，先升级到 4.5。
+
+## 在编辑器中运行的脚本
+
+文件开头写上 `@tool`，脚本就在编辑器里运行，和 GDScript 的 tool 脚本一样。把下面的脚本挂到场景里的一个 `Node2D` 上，圆就画在编辑器的视口里：
+
+```gdscript
+@tool
+extends Node2D
+
+@export var radius := 32.0:
+	set(value):
+		radius = value
+		queue_redraw()
+@export_tool_button("Random radius") var reroll := pick_radius
+
+
+func pick_radius() -> void:
+	radius = randf_range(8.0, 64.0)
+
+
+func _draw() -> void:
+	draw_circle(Vector2.ZERO, radius, Color.CORNFLOWER_BLUE)
+```
+
+在检查器里改 `radius`，或者点 **Random radius** 按钮，圆都会立刻重画。按钮来自 `@export_tool_button`，按下时不带实参调用成员的值。它只能写在带 `@tool` 的文件里，否则是编译错误。
+
+节点在编辑器里运行哪些代码，只看所挂的脚本。脚本带 `@tool` 时，节点得到真实例，基类的代码也随之运行，基类不带 `@tool` 也一样。子类不继承基类的 `@tool`。不带 `@tool` 的脚本在编辑器里得到占位实例：检查器照常编辑它的 `@export` 成员，tool 代码也能读写这些成员，但调用它的方法会报程序错误。
+
+不论类带不带 `@tool`，`new()` 和静态函数在编辑器里都照常运行，GDScript 的 tool 代码调用它们也一样。类在第一次被用到时运行静态初始化，顺序与游戏中相同。整个编辑器进程算作一次运行，切换或重开场景不会重置静态变量。编辑器里的程序错误会中止这次调用，错误和调用栈记入输出面板，编辑器照常运行。
+
+保存脚本后，场景里已有的实例这样更新：
+
+- 只改了函数体：实例直接换上新代码，成员的值保持不变。
+- 改了成员、签名、常量或类的结构：实例先变成占位实例，编辑器列出需要重开的场景。保存之前创建的方法值和 lambda，再调用时报程序错误。这个类的静态变量从头初始化。
+
+和 GDScript 的 tool 脚本相比，还有三点不同：
+
+- 编辑器加载脚本时不运行静态初始化，要等第一次用到这个类。只在 `_static_init()` 里登记的 tool 代码，会因此晚一些运行。
+- 编辑器检查脚本时会载入项目里的场景和资源文件。tool 代码要是在这时把其中的资源留住，比如存进静态变量，这份资源里的对象会一直是占位实例。留住它的代码放手、用到它的场景都关闭后就会恢复，重启编辑器也可以。
+- 同时选中多个节点时，`@export_tool_button` 的按钮不会对每个节点各调用一次：Godot 4.6 起不可用，4.5 只调用第一个选中节点的值。
 
 ## 在 VS Code 中编辑
 
@@ -137,6 +194,10 @@ addons/petrichor/pet format --check --godot <godot>
 ```
 
 每条诊断占一行（如 `player.pet:12:5: error: ...`）。退出码 `0` 表示通过，`1` 表示存在错误或未格式化脚本，`2` 表示未能正常执行。由于 `pet check` 直接读取磁盘上的当前文件，AI 编码代理改完代码后运行它，就能立刻拿到最新检查结果。
+
+在 Windows 上，同一项目同时只有一个 `pet` 命令启动无界面 Godot。后来的命令先打印 `pet: waiting for the other pet command on the project to end.`，等前一个结束再运行。Godot 编辑器刚启动、还没准备好时，`pet` 也会等它，然后把命令交给它执行。如果占着项目的进程 60 秒内都没有接手，`pet` 会说明原因并以 `2` 退出。
+
+无界面 Godot 的输出记在 `.godot/petrichor/pet.log` 里，内容是最近一次跑完的 `pet` 命令。
 
 插件在 `addons/petrichor/docs/` 里附带本版本的上手指南和语言规范，`pet --help` 也指向这里，所以在项目里工作的代理读到的就是你所装版本的规则。Godot 不扫描这个文件夹，导出时也不会带上它。
 
@@ -221,6 +282,8 @@ addons/petrichor/pet migrate objects/enemy.gd ui   # 只迁移这些文件和目
 
 路径从项目根目录算起。只迁移一部分时，有些文件必须跟着一起迁移，见下文“只迁移一部分”。
 
+0.5 起，`pet migrate` 不再因为脚本带 `@tool` 就把整棵继承树留在 GDScript。迁移后保留 `@tool`。把脚本挂到节点上时，只有脚本自己带 `@tool` 才在编辑器中运行。子类不会继承基类的 `@tool`。
+
 脚本、文本场景（`.tscn`）、文本资源（`.tres`）和 `project.godot` 中写明的脚本路径，工具会一并改好。有三种路径它不改：
 
 - 二进制场景和资源（`.scn`、`.res`）里的路径。它们靠 uid 仍能找到脚本，报告用一条 `warning:` 列出；
@@ -247,8 +310,7 @@ addons/petrichor/pet migrate objects/enemy.gd ui   # 只迁移这些文件和目
 
 即使迁移整个项目，下面几种文件也留在 GDScript，报告里各有一行 `left out:`：
 
-- 带 `@tool` 的脚本和它的整棵继承树。`@tool` 要到 0.5 才支持；
-- `addons/` 下的插件，每个插件一行。想迁移某个插件，把它目录里的路径传给命令；
+- `res://addons/` 下的插件，每个插件一行。想迁移某个插件，把它目录里的路径传给命令；
 - 脚本模板，也就是编辑器新建脚本时用的文件。它们在项目设置 `editor/script/templates_search_path` 所指的目录里，默认是 `res://script_templates`；
 - 同一目录下已有同名 `.pet` 的脚本和它的整棵继承树；
 - 被以上文件通过类名直接使用的脚本。
@@ -296,14 +358,16 @@ scons
 
 首次构建会顺带编译 godot-cpp，需要几分钟。产物是编辑器扩展库和 `pet` 工具，在 `tests/engine/project/bin/` 下。再次构建前，先关掉已加载这个库的 Godot 编辑器：Godot 不能重新加载扩展，Windows 上也无法覆盖正在使用的库。
 
-构建选项用 `scons -h` 查看。其中 `target=template_debug` 和 `target=template_release` 构建导出游戏用的库，`api_version=4.4`（或 `4.5`、`4.6`）为旧版 Godot 构建，产物在 `build/godot-<版本>/bin/`。
+构建选项用 `scons -h` 查看。其中 `target=template_debug` 和 `target=template_release` 构建导出游戏用的库，`api_version=4.5`（到 `4.7`）为旧版 Godot 构建，产物在 `build/godot-<版本>/bin/`。
 
-运行测试：
+运行编译器测试和默认的引擎测试。默认分组包含导出测试，需要先构建两种导出库。
 
 ```sh
 scons compiler_tests
 tests/compiler/bin/compiler_tests
-python tests/engine/run.py <Godot 4.7 编辑器的路径> [分组...]
+scons target=template_debug
+scons target=template_release
+python tests/engine/run.py <Godot 4.8 编辑器的路径> [分组...]
 ```
 
 编译器测试不需要 Godot。引擎测试用你给的编辑器无界面运行测试项目，分组和可用的其他版本写在 `tests/engine/run.py` 开头。
@@ -315,7 +379,9 @@ pip install pre-commit
 git config core.hooksPath tools/hooks
 ```
 
-它们会格式化代码，并检查提交信息、文档和测试拦不住的几类 C++ 错误。CI 也运行同一套检查。
+本地钩子会检查提交信息和文档里改动的行，格式化代码，并检查几类 C++ 错误。
+推送时，如果目标分支上一次 CI 失败，钩子会给出那次运行的链接，推送照常进行。这一步需要已登录的 `gh`。
+这些检查只在本地运行。
 
 ## 下一步
 

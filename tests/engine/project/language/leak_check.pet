@@ -4,6 +4,9 @@
 # run.py runs it in a process of its own.
 extends Node
 
+static var held: ExitGuard?
+
+
 func _ready():
 	var lost := Node.new()
 	lost.name = "Lost"
@@ -11,8 +14,27 @@ func _ready():
 	var b := pair()
 	a.other = b
 	b.other = a
+	held = ExitGuard.new()
 	remove_child($Placed)
 	get_tree().quit()
 
+
 func pair() -> LeakPair:
 	return LeakPair.new()
+
+
+class ExitSink:
+	# A warning, as the report of the leaks is: at exit the engine writes both
+	# to stderr at once, where print() fills stdout's buffer, which a pipe gets
+	# only as the process ends (core/string/print_string.cpp:41-47, 80-88,
+	# core/error/error_macros.cpp:50-61, 110-114; ed1daf0).
+	pub static func trace() -> void:
+		push_warning("exit static predelete")
+
+
+class ExitGuard:
+	extends RefCounted
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			ExitSink.trace()

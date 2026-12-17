@@ -55,8 +55,9 @@ class FakeEngine : public compiler::EngineApi {
 		{ "FileAccess", "RefCounted" },
 		{ "Area3D", "Node3D" },
 		{ "HTTPRequest", "Node" },
+		{ "ClassDB", "Object" },
 	};
-	std::vector<std::string> singletons = { "Input", "ResourceLoader" };
+	std::vector<std::string> singletons = { "Input", "ResourceLoader", "ClassDB" };
 	std::map<std::string, int64_t> constants = {
 		{ "Input.MOUSE_MODE_VISIBLE", 0 },
 		{ "Input.MOUSE_MODE_HIDDEN", 1 },
@@ -175,6 +176,7 @@ public:
 		methods["ResourceLoader"] = {
 			method("load", { { "path", t(TypeKind::String) }, { "type_hint", t(TypeKind::String) }, { "cache_mode", t(TypeKind::Int) } }, Type::object("Resource", true), false, 2),
 		};
+		methods["ClassDB"] = { method("class_exists", { { "class", Type::builtin("StringName") } }, t(TypeKind::Bool)) };
 		methods["SceneTree"] = {
 			method("get_root", {}, Type::object("Window", true)),
 			method("reload_current_scene", {}, t(TypeKind::Int)),

@@ -2,6 +2,6 @@
 # Only the files being committed: without --files, pre-commit stashes every
 # unstaged change in the tree, also those of other sessions.
 git diff --cached --name-only -z --diff-filter=d | xargs -0 -r pre-commit run -c tools/pre-commit-config.yaml --files || {
-	echo 'Where a hook above says "files were modified by this hook", it has fixed them in the working tree: check the diff, stage them and commit again.' >&2
+	echo 'If a hook reports edits, compare git diff -- <paths> with git diff --cached -- <paths>. Stage only the changes you intend to commit.' >&2
 	exit 1
 }

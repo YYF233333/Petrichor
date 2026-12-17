@@ -9,7 +9,7 @@
 
 namespace petrichor::compiler {
 
-// When a result that is used later was computed (architecture §2.1): the
+// When a result that is used later was computed: the
 // workspace's revision then, and the files it holds places in. A file whose
 // version is later has changed since.
 struct Stamp {
@@ -17,7 +17,7 @@ struct Stamp {
 	std::set<std::string> files;
 };
 
-// The project as the editor has it (architecture §2.1): the scripts open in
+// The project as the editor has it: the scripts open in
 // it and the scenes with unsaved changes, over the files. Every check in the
 // editor reads it, so that all see one text of each file. Its revision goes up
 // when what it gives changes. A file's version is the revision of its last
@@ -61,7 +61,7 @@ public:
 };
 
 // Another project with texts of its own for some scripts, as an LSP session
-// lays the documents it has open over its view (architecture §2.4).
+// lays the documents it has open over its view (architecture §6.5).
 class Overlay : public ProjectLayer {
 public:
 	std::map<std::string, std::string> scripts;

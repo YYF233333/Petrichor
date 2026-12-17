@@ -1,4 +1,4 @@
-// pet, the command line's client of the project service (architecture §6.5).
+// pet, the command line's client of the project service.
 // It runs check, build, format and migrate in the Godot editor that the project's
 // .godot/petrichor/lsp.json names, else in a headless editor, and bridges a
 // language client on stdio to the service. It does not depend on Godot.
@@ -74,8 +74,7 @@ const char *const USAGE =
 		"gives 1 only when it refuses or fails, and a dry run as the run would.\n"
 		"\n"
 		"The guide and the language specification of this version are in\n"
-		"addons/petrichor/docs/: getting-started.md and language-spec.md, and in\n"
-		"Chinese getting-started.zh.md and language-spec.zh.md.\n";
+		"addons/petrichor/docs/.\n";
 
 // Platform layer: text and files, processes, sockets.
 
@@ -179,8 +178,7 @@ void remove_file(const std::string &p_path) {
 #endif
 }
 
-// Empty, with the directories it is in.
-void empty_file(const std::string &p_path) {
+void make_directories_for(const std::string &p_path) {
 	for (size_t slash = p_path.find('/', 1); slash != std::string::npos; slash = p_path.find('/', slash + 1)) {
 #ifdef _WIN32
 		CreateDirectoryW(wide(p_path.substr(0, slash)).c_str(), nullptr);
@@ -188,6 +186,11 @@ void empty_file(const std::string &p_path) {
 		mkdir(p_path.substr(0, slash).c_str(), 0755);
 #endif
 	}
+}
+
+// Empty, with the directories it is in.
+void empty_file(const std::string &p_path) {
+	make_directories_for(p_path);
 #ifdef _WIN32
 	FILE *file = _wfopen(wide(p_path).c_str(), L"wb");
 #else
@@ -196,6 +199,22 @@ void empty_file(const std::string &p_path) {
 	if (file) {
 		std::fclose(file);
 	}
+}
+
+void rename_over(const std::string &p_from, const std::string &p_to) {
+#ifdef _WIN32
+	MoveFileExW(wide(p_from).c_str(), wide(p_to).c_str(), MOVEFILE_REPLACE_EXISTING);
+#else
+	rename(p_from.c_str(), p_to.c_str());
+#endif
+}
+
+long process_id() {
+#ifdef _WIN32
+	return long(GetCurrentProcessId());
+#else
+	return long(getpid());
+#endif
 }
 
 std::string executable_path() {
@@ -293,7 +312,8 @@ void start(const std::vector<std::string> &p_command, const std::string &p_log) 
 	}
 	SECURITY_ATTRIBUTES inherited = { sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE };
 	const HANDLE nothing = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherited, OPEN_EXISTING, 0, nullptr);
-	const HANDLE log = CreateFileW(wide(p_log).c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
+	// Renamed as pet ends, which a process the child started may outlive.
+	const HANDLE log = CreateFileW(wide(p_log).c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS, 0, nullptr);
 	// The editor's builds flush a file at each line they write to it, which
 	// waits for the disk, about 5 ms an error (platform/windows/windows_terminal_logger.cpp:72-74;
 	// ed1daf0), so the child writes to a pipe that a thread copies into the log.
@@ -618,7 +638,8 @@ struct Connection {
 };
 
 // The service that lsp.json names: its process runs and takes a connection.
-// One of another build ends pet.
+// One of another build ends pet, which leaves restarting that editor to the
+// human, who may have unsaved work in it.
 std::optional<Connection> connect_service(const std::string &p_info) {
 	const std::optional<std::string> info = read_file(p_info);
 	const long pid = info ? number_of(member(*info, "pid")) : -1;
@@ -651,14 +672,120 @@ std::string find_godot(const std::string &p_root, const std::string &p_given) {
 	return *recorded;
 }
 
-// Empties the log that the headless editor writes to. A fresh copy, without
-// .godot/, is imported first. That run loads the extension in its first scan
-// and generates the documentation again, so it can crash as it exits
-// (godot#111048; engine-facts.md), and its exit code is not checked.
-void open_project(const std::string &p_root, const std::string &p_godot, const std::string &p_log) {
-	const bool fresh = !exists(p_root + "/.godot");
+// One pet at a time starts editors on the project: on Windows a second one
+// could not load the library as it starts (held_copy()). The lock goes with
+// the process.
+#ifdef _WIN32
+HANDLE project_lock = INVALID_HANDLE_VALUE;
+#endif
+
+void hold_project(const std::string &p_root) {
+#ifdef _WIN32
+	const std::string path = p_root + "/.godot/petrichor/pet.lock";
+	make_directories_for(path);
+	project_lock = CreateFileW(wide(path).c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS, 0, nullptr);
+	OVERLAPPED whole = {};
+	if (project_lock != INVALID_HANDLE_VALUE && !LockFileEx(project_lock, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &whole)) {
+		print(2, "pet: waiting for the other pet command on the project to end.\n");
+		LockFileEx(project_lock, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &whole);
+	}
+#else
+	(void)p_root;
+#endif
+}
+
+void let_go_of_project() {
+#ifdef _WIN32
+	if (project_lock != INVALID_HANDLE_VALUE) {
+		CloseHandle(project_lock);
+		project_lock = INVALID_HANDLE_VALUE;
+	}
+#endif
+}
+
+// The name of the library's copy that another process holds, as an editor
+// open on the project holds the one it loaded. On Windows each editor loads a
+// copy, ~<library> beside it, which it opens to write as it starts and an
+// editor that has mapped it refuses; it then loads the library only in its
+// first scan (platform/windows/os_windows.cpp:487-501,
+// drivers/windows/file_access_windows.cpp:198-218, editor/editor_node.cpp:8635;
+// 6b1d992), too late to read the project (register_types.cpp).
+std::optional<std::string> held_copy(const std::string &p_bin) {
+#ifdef _WIN32
+	WIN32_FIND_DATAW found;
+	const HANDLE search = FindFirstFileW(wide(p_bin + "/~*.dll").c_str(), &found);
+	if (search == INVALID_HANDLE_VALUE) {
+		return std::nullopt;
+	}
+	std::optional<std::string> held;
+	do {
+		const std::string name = narrow(found.cFileName);
+		const HANDLE file = CreateFileW(wide(p_bin + "/" + name).c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+		if (file != INVALID_HANDLE_VALUE) {
+			CloseHandle(file);
+		} else if (GetLastError() == ERROR_SHARING_VIOLATION && name.size() > 4 && name.compare(name.size() - 4, 4, ".dll") == 0) {
+			held = name;
+		}
+	} while (!held && FindNextFileW(search, &found));
+	FindClose(search);
+	return held;
+#else
+	(void)p_bin;
+	return std::nullopt;
+#endif
+}
+
+// Another process that holds the library's copy, as an editor while it
+// starts, takes the command once its service answers. Else pet waits for the
+// copy to be let go, as long as an editor takes to start its service: pets
+// hold the project instead (hold_project()).
+std::optional<Connection> wait_for_editor(const std::string &p_bin, const std::string &p_info) {
+	const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+	bool told = false;
+	while (const std::optional<std::string> copy = held_copy(p_bin)) {
+		if (std::optional<Connection> service = connect_service(p_info)) {
+			return service;
+		}
+		if (std::chrono::steady_clock::now() > deadline) {
+			fail("another Godot process has the project open, which holds " + *copy + ", Petrichor's library, but has started no Petrichor service in 60 s. An editor started now would load Petrichor only after it started, and could read the project wrongly. Run pet again once that process has ended.");
+		}
+		if (!told) {
+			print(2, "pet: waiting for the Godot process that has the project open, which holds " + *copy + ", to start Petrichor's service or to end.\n");
+			told = true;
+		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(250));
+	}
+	return std::nullopt;
+}
+
+// The last lines of a log.
+std::string log_end(const std::string &p_log) {
+	const std::string text = read_file(p_log).value_or(std::string());
+	size_t from = text.size();
+	for (int i = 0; i <= 20 && from > 0; i++) {
+		const size_t newline = text.rfind('\n', from - 1);
+		from = newline == std::string::npos ? 0 : newline;
+	}
+	return text.substr(from == 0 ? 0 : from + 1);
+}
+
+// Empties the log that the headless editor writes to. An editor loads the
+// library as it starts only where .godot/extension_list.cfg lists it, else
+// in its first scan, too late (register_types.cpp), so a project without the
+// entry, as a fresh copy, is imported first. That run loads the extension in
+// its first scan and generates the documentation again, so it can crash as
+// it exits (godot#111048; engine-facts.md), and its exit code is not checked.
+void open_project(const std::string &p_root, const std::string &p_addon, const std::string &p_godot, const std::string &p_log) {
+	std::string listed = read_file(p_root + "/.godot/extension_list.cfg").value_or(std::string());
+	std::string entry = "res://" + p_addon + "/";
+#if defined(_WIN32) || defined(__APPLE__)
+	// The paths, as the file system takes them.
+	for (std::string *text : { &listed, &entry }) {
+		std::transform(text->begin(), text->end(), text->begin(), [](char c) { return c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c; });
+	}
+#endif
 	empty_file(p_log);
-	if (fresh) {
+	if (listed.find(entry) == std::string::npos) {
 		start({ p_godot, "--headless", "--path", p_root, "--import" }, p_log);
 		ended(true);
 	}
@@ -666,8 +793,13 @@ void open_project(const std::string &p_root, const std::string &p_godot, const s
 
 // The same from the service and from a headless editor.
 int report(const std::string &p_output, long p_code) {
-	print(1, p_output.empty() || p_output.back() == '\n' ? p_output : p_output + "\n");
-	return p_code == NO_ERRORS || p_code == ERRORS ? int(p_code) : NOT_RUN;
+	const std::string text = p_output.empty() || p_output.back() == '\n' ? p_output : p_output + "\n";
+	if (p_code != NO_ERRORS && p_code != ERRORS) {
+		print(2, "pet: " + text);
+		return NOT_RUN;
+	}
+	print(1, text);
+	return int(p_code);
 }
 
 int run_in_service(Connection &r_service, const std::string &p_command, const std::vector<std::string> &p_args) {
@@ -685,11 +817,14 @@ int run_in_service(Connection &r_service, const std::string &p_command, const st
 // once it is whole, so a result there is complete even when the editor
 // crashes as it exits. It does when another build, such as the .NET editor,
 // wrote the documentation cache (godot#111048; engine-facts.md). An editor
-// that gives none is shown by the end of its log.
-int run_headless(const std::string &p_root, const std::string &p_godot, const std::string &p_command, const std::vector<std::string> &p_args) {
-	const std::string log = p_root + "/.godot/petrichor/pet.log";
-	const std::string result = p_root + "/.godot/petrichor/pet.out";
-	open_project(p_root, p_godot, log);
+// that gives none is shown by the end of its log. The file and the log are
+// this pet's, apart from another's on the project; the log then becomes
+// pet.log.
+int run_headless(const std::string &p_root, const std::string &p_addon, const std::string &p_godot, const std::string &p_command, const std::vector<std::string> &p_args) {
+	const std::string run = p_root + "/.godot/petrichor/pet-" + std::to_string(process_id());
+	const std::string log = run + ".log";
+	const std::string result = run + ".out";
+	open_project(p_root, p_addon, p_godot, log);
 	remove_file(result);
 	std::vector<std::string> command = { p_godot, "--headless", "-e", "--path", p_root, "--", "--petrichor-" + p_command, "--petrichor-output=" + result };
 	command.insert(command.end(), p_args.begin(), p_args.end());
@@ -697,15 +832,11 @@ int run_headless(const std::string &p_root, const std::string &p_godot, const st
 	const int code = ended(true).value_or(-1);
 	const std::string output = read_file(result).value_or(std::string());
 	remove_file(result);
+	const std::string end = log_end(log);
+	rename_over(log, p_root + "/.godot/petrichor/pet.log");
 	const size_t newline = output.find('\n');
 	if (newline == std::string::npos) {
-		const std::string text = read_file(log).value_or(std::string());
-		size_t from = text.size();
-		for (int i = 0; i <= 20 && from > 0; i++) {
-			const size_t newline = text.rfind('\n', from - 1);
-			from = newline == std::string::npos ? 0 : newline;
-		}
-		fail("the headless Godot editor ended with code " + std::to_string(code) + " and no result. The end of .godot/petrichor/pet.log:\n" + text.substr(from == 0 ? 0 : from + 1));
+		fail("the headless Godot editor ended with code " + std::to_string(code) + " and no result. The end of .godot/petrichor/pet.log:\n" + end);
 	}
 	return report(output.substr(newline + 1), std::strtol(output.c_str(), nullptr, 10));
 }
@@ -723,20 +854,22 @@ int run_headless(const std::string &p_root, const std::string &p_godot, const st
 
 // Bytes both ways, until the client closes standard input or the service
 // the connection. Without a service, a headless editor serves the client.
-[[noreturn]] void bridge(std::optional<Connection> p_service, const std::string &p_root, const std::string &p_godot, const std::string &p_info) {
+// It holds the project until that editor's service answers.
+[[noreturn]] void bridge(std::optional<Connection> p_service, const std::string &p_root, const std::string &p_addon, const std::string &p_godot, const std::string &p_info) {
 	if (!p_service) {
 		const std::string godot = find_godot(p_root, p_godot);
 		const std::string log = p_root + "/.godot/petrichor/lsp.log";
-		open_project(p_root, godot, log);
+		open_project(p_root, p_addon, godot, log);
 		remove_file(p_info);
 		start({ godot, "--headless", "-e", "--path", p_root, "--", "--petrichor-lsp" }, log);
 		const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(2);
 		while (!(p_service = connect_service(p_info))) {
 			if (ended(false) || std::chrono::steady_clock::now() > deadline) {
-				fail("the headless Godot editor did not start its language server. Its output is in .godot/petrichor/lsp.log.");
+				fail("the headless Godot editor did not start its language server. The end of .godot/petrichor/lsp.log:\n" + log_end(log));
 			}
 			std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		}
+		let_go_of_project();
 	}
 	const Socket socket = p_service->socket;
 	std::thread([socket] {
@@ -782,19 +915,29 @@ int run(const std::vector<std::string> &p_args) {
 		fail("unknown command " + command + ".\n\n" + USAGE);
 	}
 	// This copy is the project's own: <root>/addons/petrichor/bin/pet.
-	std::string root = executable_path();
-	for (int i = 0; i < 4; i++) {
-		root.erase(std::min(root.size(), root.find_last_of('/')));
-	}
+	const auto parent = [](const std::string &p_path) { return p_path.substr(0, std::min(p_path.size(), p_path.find_last_of('/'))); };
+	const std::string bin = parent(executable_path());
+	const std::string root = parent(parent(parent(bin)));
 	if (!exists(root + "/project.godot")) {
 		fail("pet runs from a project's addons/petrichor/bin/, which " + executable_path() + " is not in.");
 	}
+	const std::string addon = parent(bin).substr(root.size() + 1);
 	const std::string info = root + "/.godot/petrichor/lsp.json";
 	std::optional<Connection> service = connect_service(info);
-	if (command == "lsp") {
-		bridge(std::move(service), root, godot, info);
+	if (!service) {
+		hold_project(root);
+		service = connect_service(info);
+		if (!service) {
+			service = wait_for_editor(bin, info);
+		}
+		if (service) {
+			let_go_of_project();
+		}
 	}
-	return service ? run_in_service(*service, command, passed) : run_headless(root, find_godot(root, godot), command, passed);
+	if (command == "lsp") {
+		bridge(std::move(service), root, addon, godot, info);
+	}
+	return service ? run_in_service(*service, command, passed) : run_headless(root, addon, find_godot(root, godot), command, passed);
 }
 
 #ifndef _WIN32

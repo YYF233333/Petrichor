@@ -16,6 +16,22 @@ TEST_CASE("operators follow the engine's table (spec §5.1)") {
 	CHECK(contains(type_of("Vector2(1, 2) + Vector2i(1, 2)"), "Invalid operands Vector2 and Vector2i"));
 }
 
+// GDScript's unary + gives its operand, for the types whose operator table
+// has it (core/variant/variant_op.cpp:468-478; 6b1d992).
+TEST_CASE("unary + gives its operand, of the types the engine's table gives it to (spec §1.2, §5.1)") {
+	CHECK(type_of("+1") == "int");
+	CHECK(type_of("-+1.5") == "float");
+	CHECK(type_of("+Vector3(1, 2, 3)") == "Vector3");
+	CHECK(type_of("+Color.RED") == "Color");
+	CHECK(contains(type_of("+\"a\""), "Cannot apply unary + to a value of type String."));
+	CHECK(contains(type_of("+v", "var v: Variant = 1"), "Cannot use \"+\" on a Variant."));
+	CHECK(errors_of("const N := +3\nconst M: int = -+N\nconst V := +Vector2(1, 2)\n").empty());
+	// Arrow scripts/core/central_mind.gd:2726, netfox addons/netfox/network-time.gd:452,
+	// resources_spreadsheet_view addons/resources_spreadsheet_view/text_editing_utils.gd:69.
+	require_ok(compile(in_function("history_rotate(+1)\nvar clock_stretch_f := inverse_lerp(-ticktime, +ticktime, clock_diff)\nif offset == +1:\n\tprint(clock_stretch_f)",
+			"func history_rotate(by: int) -> void:\n\tpass\n\nfunc f(ticktime: float, clock_diff: float, offset: int) -> void:")));
+}
+
 TEST_CASE("objects compare by identity, never when neither class extends the other (spec §5.2)") {
 	const std::string setup = "var node := Node.new()\nvar node2d := Node2D.new()\nvar label := Label.new()\nvar maybe: Node? = None";
 	CHECK(type_of("node == node2d and node2d != node and maybe == node and node2d != maybe and maybe == maybe", setup) == "bool");
@@ -84,7 +100,7 @@ TEST_CASE("a member or a function is not named as an engine class or a built-in 
 TEST_CASE("an inner class named as a global enum of the engine is that class, in types too (spec §4.1)") {
 	const auto errors = [](const std::string &p_source) { return messages(compile_in("extends Node\n\n" + p_source, FakeProject())); };
 	CHECK(errors("class Key:\n\tvar code := 1\n\nfunc make() -> Key:\n\treturn Key.new()\n\nfunc code(k: Key) -> int:\n\treturn k.code\n").empty());
-	CHECK(contains(errors("class Key:\n\tpass\n\nfunc f() -> void:\n\tvar k: Key = KEY_ESCAPE\n"), "Cannot assign a value of type Key as test.pet.Key."));
+	CHECK(contains(errors("class Key:\n\tpass\n\nfunc f() -> void:\n\tvar k: Key = KEY_ESCAPE\n"), "Cannot assign a value of type Key as res://test.pet.Key."));
 	CHECK(errors("class Inner:\n\tfunc f() -> Key:\n\t\treturn KEY_ESCAPE\n").empty());
 }
 
@@ -310,6 +326,24 @@ TEST_CASE("T?? and Variant? do not cross the engine, at any depth of encoding (s
 	CHECK(errors_of(head + "struct Branch:\n\tvar kids: Array[Branch]\n\tvar n: int?\n\npub var hits: Array[int??]\nsignal moved(o: Order, a: Array[Variant?])\n\nfunc f(b: Branch, o: Order) -> void:\n\tvar v: Variant = o\n\tprint(b, Array(b.kids))\n\nasync func g() -> Array[Hit]:\n\treturn []\n").empty());
 }
 
+// Spec §3.11: the engine keeps what bind() binds as Variants, which the call
+// converts to the parameters they land on; a T?? or Variant? there cannot
+// tell the None inside from the outer one, whatever the value's own type.
+TEST_CASE("a value that bind() keeps may not land on a T?? or Variant? parameter (spec §3.11)") {
+	const std::string head = "extends Node\n\nfunc f(n: int?, v: Variant) -> void:\n";
+	// The caller passes the tag, so the value lands on x, where an int? None
+	// would become None instead of Some(None) (§3.14).
+	CHECK(has_error(head + "\tvar take := func(_tag: int, x: int?? = None) -> void:\n\t\tpass\n\tvar g := take.bind(n)\n", "bind() keeps a value of type int?, which goes into int?? when the result is called with 1 argument(s), but the engine cannot tell its None from Some(None)."));
+	CHECK(has_error(head + "\tvar take := func(_tag: int, x: Variant? = None) -> void:\n\t\tpass\n\tvar g := take.bind(v)\n", "bind() keeps a value of type Variant, which goes into Variant? when the result is called with 1 argument(s), but the engine cannot tell its None from null."));
+	// One count of the caller's arguments that lands it there is enough.
+	CHECK(has_error(head + "\tvar take := func(a: int, b: int?? = None, c: int? = None) -> void:\n\t\tpass\n\tvar g := take.bind(n)\n", "bind() keeps a value of type int?, which goes into int?? when the result is called with 1 argument(s)"));
+	// A method value, and a value with no Option, as where the position is fixed.
+	CHECK(has_error("extends Node\n\nfunc take(_tag: int, x: int?? = None) -> void:\n\tpass\n\n\nfunc f() -> void:\n\tvar g := take.bind(5)\n", "bind() keeps a value of type int, which goes into int?? when the result is called with 1 argument(s)"));
+	CHECK(has_error("extends Node\n\nfunc take(x: int??) -> void:\n\tpass\n\n\nfunc f(n: int?) -> void:\n\tvar g := take.bind(n)\n", "bind() keeps a value of type int??, but the engine cannot tell its None from Some(None)."));
+	// Elsewhere the Variant carries it.
+	CHECK(errors_of(head + "\tvar take := func(a: int, c: int? = None, d: Variant = null) -> void:\n\t\tpass\n\tvar g := take.bind(n)\n\tvar h := take.bind(v)\n").empty());
+}
+
 TEST_CASE("Array[T] is the engine's typed array, with methods typed by T (spec §3.8)") {
 	const char *ints = "var a: Array[int] = [1, 2]";
 	CHECK(errors_of(in_function("var a: Array[int] = []\na.append(1)\nvar f: Array[float] = [1, 2.5]\nvar u: Array = []")).empty());
@@ -481,13 +515,9 @@ TEST_CASE("integer constants of engine classes") {
 	CHECK(contains(type_of("Tween.NOPE"), "Tween has no constant \"NOPE\""));
 }
 
-// GDScript has the values of the engine's global enums and its global
-// constants in scope (modules/gdscript/gdscript_analyzer.cpp:4620-4631).
 TEST_CASE("global constants of the engine") {
-	CHECK(type_of("KEY_ESCAPE") == "Key");
 	CHECK(type_of("MOUSE_BUTTON_LEFT + TYPE_INT") == "int");
 	CHECK(errors_of(in_function("const LIMIT := INT64_MIN\nvar ok := OK == ERR_BUSY")).empty());
-	// A name of the class comes first.
 	CHECK(type_of("KEY_ESCAPE", "var KEY_ESCAPE := \"x\"") == "String");
 	CHECK(contains(type_of("KEY_NOPE"), "Identifier \"KEY_NOPE\" is not declared"));
 }

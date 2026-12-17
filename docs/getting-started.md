@@ -1,69 +1,86 @@
+<!-- Generated from docs/getting-started.zh.md, git blob e38e015d2e94e0c63e31d8ef5acceab453be19be -->
+
 # Getting Started
 
 中文：[getting-started.zh.md](getting-started.zh.md)
 
-This guide covers installing Petrichor, upgrading between builds, editing in VS Code, running the `pet` command-line tool, migrating from GDScript, and building from source. For the language overview, design goals, and roadmap, see the [README](../README.md).
+This guide covers Petrichor's requirements, installation, upgrades, editor scripts, VS Code integration, the `pet` CLI, migrating from GDScript, and building from source. For the project's motivation, main features, and release roadmap, see the [README](../README.md).
 
-## Requirements & Supported Platforms
+## Requirements and Supported Platforms
 
-Petrichor requires an official Godot editor, 4.4 or later, standard or .NET. Projects on Godot 4.3 or earlier need to upgrade to 4.4 first, because older engines lack typed dictionaries and related infrastructure needed to keep typed-container FFI behavior consistent across versions. An engine built with `precision=double` needs libraries you build yourself; see [Double-precision Godot builds](#double-precision-godot-builds).
+Petrichor requires an official Godot 4.5 or later editor (standard or .NET). Projects still on Godot 4.4 or earlier must upgrade to 4.5 first. Engines built with `precision=double` require building the libraries from source; see [Double-precision Godot builds](#double-precision-godot-builds).
 
-Every release is tested in CI with the official Godot editor and official export templates, covering editing, running, and exporting both debug and release builds. That runs on all three platforms with Godot 4.7, and on Linux with the latest patch of 4.4, 4.5 and 4.6.
+Every release is tested end to end in CI with the official Godot editor and export templates, covering editing, running, and debug and release exports. Godot 4.8 is tested on all three desktop platforms, and the latest patch release of each of 4.5 through 4.7 is tested on Linux.
 
 | Platform | Library | Tested on |
 |---|---|---|
 | Windows | x86_64 | Windows Server 2022 |
-| Linux | x86_64 (requires glibc 2.35+) | Ubuntu 22.04 |
-| macOS | universal (x86_64 and arm64; requires macOS 11+) | macOS 15 on arm64; x86_64 via Rosetta |
+| Linux | x86_64 (requires glibc 2.35 or later) | Ubuntu 22.04 |
+| macOS | universal binary (x86_64 and arm64; requires macOS 11 or later) | macOS 15 (arm64; x86_64 through Rosetta) |
 
-The same package also exports games to Android and the Web:
+The same addon package also exports games to Android and the Web:
 
 | Export platform | Library | Tested on |
 |---|---|---|
-| Android | arm64, arm32, x86_64, x86 (requires Android 7.0+) | Emulators: Godot 4.7 on x86_64 and x86, Godot 4.4 on x86_64 |
-| Web | wasm32, with and without threads | Headless Chromium, Godot 4.4 to 4.7 |
+| Android | arm64, arm32, x86_64, x86 (requires Android 7.0 or later) | Emulators: x86_64 and x86 on Godot 4.7 and 4.8, x86_64 only on 4.5 |
+| Web | wasm32, with and without threads | Headless Chromium, Godot 4.5 to 4.8 |
 
-For the Web, enable **Extensions Support** in the Web export preset. Godot's Web templates load extensions only in that mode, and Petrichor stops the export with an error if it is off. Android needs 7.0 (API 24) or later on every Godot version, including 4.4, whose own templates still install on 5.0. The ARM libraries for Android have not run yet, as CI has no ARM emulator. The package also holds iOS libraries, but they have not run on a device or a simulator, so iOS is not yet supported.
+For the Web, enable **Extensions Support** in the Web export preset. Godot's Web templates load extensions only in that mode; when it is off, Petrichor reports an error and stops the export. Android requires 7.0 (API 24) or later on every Godot version. The ARM Android libraries have not been run on hardware yet, because CI has no ARM emulator. The addon package also includes iOS libraries, but they have not been run on a device or simulator, so iOS is not supported yet.
 
-## Installing
+## Installing and Running
 
-Download one of the packages from the [Releases](https://github.com/YYF233333/Petrichor/releases) page. The same page also includes the optional VS Code extension.
+Download the prebuilt package you need from the [Releases](https://github.com/YYF233333/Petrichor/releases) page, which also hosts the VS Code extension described below:
 
-- **Demo (`petrichor-<version>-demo.zip`)**: Kenney's FPS starter kit with migrated scripts, for Godot 4.7. Unpack it, open the project in Godot, and run it once import finishes.
-- **Extension (`petrichor-<version>-godot-4.<m>-addon.zip`)**: Unpack it into your project root to create `addons/petrichor/`. Restart the editor, then create `.pet` scripts as usual.
+- **Demo (`petrichor-<version>-demo.zip`)**: Kenney's FPS starter kit with migrated scripts, built for Godot 4.8. Unpack it, open it in Godot, and run it once the import finishes.
+- **Addon (`petrichor-<version>-godot-4.<m>-addon.zip`)**: Unpack it into your project root to create `addons/petrichor/`, then restart the editor to create `.pet` scripts.
 
-Each Godot minor version has its own extension package. Download the one matching your editor, such as `godot-4.5` for Godot 4.5.x, or `godot-4.7` for 4.7 and newer. If you install a package built for a newer Godot version, the editor refuses to load it and names the version required.
+Each Godot minor version has its own addon package. Download the package matching your editor version, for example `godot-4.5` for Godot 4.5.x, `godot-4.7` for 4.7.x, and `godot-4.8` for 4.8 and later. If you install a package built for a newer version by mistake, Godot refuses to load it at startup and reports the version it requires.
+
+### Opening a project for the first time
+
+The Godot editor normally loads Petrichor at startup. The first time it opens a project, however, it loads Petrichor only after starting, such as with a freshly unpacked demo or a new repository clone. The same happens the first time you open an existing project after installing the addon. The Output panel then prints a warning:
+
+```
+WARNING: This Godot editor loaded Petrichor only after it started: ...
+```
+
+In that session, scripts referencing Petrichor classes may report spurious errors, and check results may be inaccurate. Commands that `pet` hands off to that editor refuse to run, exit with code `2`, and explain why. Restart the editor, and the warning will not reappear.
+
+To avoid this on a fresh clone, run `addons/petrichor/pet check` once in the project root (which imports the project), or run `godot --headless --import`, before opening the editor.
+
+On Windows, the warning also appears if you start the editor while another Godot process has the same project open, such as while a `pet` command is running. Wait for that process to exit, then restart the editor.
+
+When this warning appears, Godot may also disable plugins that reference Petrichor classes and save that change to `project.godot`. After restarting, those plugins remain disabled until you re-enable them.
 
 ### Older Godot versions
 
-Godot reports which scenes have unsaved changes only starting in 4.7. On 4.4 to 4.6, Godot shows a warning about this at startup, and a few editor operations behave differently:
+Godot reports which scenes have unsaved changes to extensions starting in 4.7. On 4.5 and 4.6, Godot shows a warning about this at startup, and a few editor behaviors differ:
 
 - Renaming inside Godot saves every affected open scene first, not only those with unsaved changes. The preview lists them under "Saved first".
-- Renaming from VS Code or another editor, and running `pet format` or `pet migrate` while Godot is open, refuse to modify any scene currently open in Godot. Before 4.6 they also refuse a resource Godot has loaded. Close it in Godot, or rename inside Godot.
-- The checks read an open scene as it is on disk, without its unsaved changes.
-- When another tool changes an open scene on disk, Godot asks about it once it has the focus. Until you reload or save it there, a rename refuses to save it first.
-- Exports that your engine version's GDScript or Inspector does not yet support produce a compile error naming the required version. On 4.4 these are `@export_file_path` and exporting a `Variant` or a value type's `T?`. Before 4.6 they include the arguments of `@export_multiline`.
-- On 4.4, `.pet` scripts show with Godot's standard highlighter, and converting back to GDScript keeps abstract classes in this language, since GDScript 4.4 has no `@abstract`.
+- Renaming from VS Code or another editor, and running `pet format` or `pet migrate` while Godot is open, refuse to modify any scene currently open in Godot. Before 4.6 they also refuse to modify any resource Godot has loaded. Close it in Godot first, or rename inside Godot.
+- Checks read open scenes as they exist on disk, without unsaved changes.
+- When another tool modifies an open scene on disk, Godot asks what to do once it regains focus. Until you reload or save the scene in Godot, renaming refuses to proceed rather than saving it first.
+- An export form unsupported by that engine version's GDScript or Inspector is a compile error naming the minimum version required, such as arguments on `@export_multiline` before 4.6.
 
 ### Double-precision Godot builds
 
-The packages hold libraries for standard Godot builds. If your engine is built with `precision=double`, Godot keeps running but leaves Petrichor unloaded, with this error:
+The libraries in the release packages work only with standard builds of Godot. If your engine is built with `precision=double`, Godot keeps running without loading Petrichor and reports this error:
 
 ```
 ERROR: This Godot is built with precision=double, and this Petrichor library is not. Build Petrichor with precision=double for it, as the getting-started guide tells.
 ```
 
-Build the libraries for your engine instead, with the toolchain from [Building from Source](#building-from-source):
+In that case, build the libraries for your engine from source using the toolchain in [Building from Source](#building-from-source):
 
 1. Dump your engine's API. In an empty directory, run your double-precision editor:
 
    ```sh
-   <your-godot-editor> --headless --dump-extension-api
+   <your Godot editor> --headless --dump-extension-api
    ```
 
-   This writes `extension_api.json` there.
+   This writes `extension_api.json` in that directory.
 
-2. Clone Petrichor at the release you installed, and build its three libraries against that file:
+2. Clone Petrichor at the version of the release package you installed, and build its three libraries against that file:
 
    ```sh
    git clone --branch v<version> https://github.com/YYF233333/Petrichor
@@ -74,7 +91,7 @@ Build the libraries for your engine instead, with the toolchain from [Building f
    scons precision=double custom_api_file=<path>/extension_api.json target=template_release
    ```
 
-   For Godot 4.4 to 4.6, add `api_version=4.<m>` to each `scons` command. The libraries land in `build/godot-4.<m>-double/bin/`.
+   For Godot 4.5 to 4.7, add `api_version=4.<m>` to each `scons` command. The libraries land in `build/godot-4.<m>-double/bin/`.
 
 3. Copy them into your project's `addons/petrichor/bin/`. Then add three lines to the `[libraries]` section of `addons/petrichor/petrichor.gdextension`, in this order. On Windows:
 
@@ -86,63 +103,111 @@ Build the libraries for your engine instead, with the toolchain from [Building f
 
    On Linux the keys are `linux.editor.x86_64.double` and so on, for `libpetrichor.linux.<target>.double.x86_64.so`. On macOS they are `macos.editor.double`, `macos.debug.double` and `macos.release.double`, for `libpetrichor.macos.<target>.double.universal.dylib`.
 
-Restart the editor. The `pet` tool from the package works with these libraries as it is. When you update Petrichor or move your engine to another commit, dump the API again and rebuild.
+Restart the editor. The `pet` binary from the release package does not need to be replaced and works as usual. After upgrading Petrichor or moving your engine to another commit, dump the API again and rebuild.
 
 ### macOS quarantine
 
-On macOS, the shipped binaries are ad-hoc signed and not notarized. Because of that, macOS quarantines browser downloads and blocks them from loading. After unpacking, clear the quarantine attribute from your project directory:
+On macOS, the prebuilt libraries are ad-hoc signed and not notarized, so macOS quarantines them when downloaded through a browser and refuses to load them. After unpacking, run this command in your project directory to clear the quarantine attribute:
 
 ```sh
 xattr -dr com.apple.quarantine addons/petrichor
 ```
 
-## Upgrading
+## Upgrading the Addon
 
-Close the Godot editor, then replace `addons/petrichor/` with the files from the new release. Run the project once from the editor afterward so every script recompiles against the new build.
+Compiled bytecode is not compatible across builds, so upgrade the addon in three steps:
+
+1. Close the Godot editor first.
+2. Replace the old `addons/petrichor/` in your project with the one from the new release.
+3. Reopen the project and run it once from the editor so every script recompiles.
+
+When upgrading from 0.4, make sure to choose the matching addon package. Starting in 0.5, Godot 4.8 and later use the new `godot-4.8` package, and the `godot-4.7` package now targets 4.7 only. If you previously used the `godot-4.7` package on Godot 4.8, switch to `godot-4.8`. If your project is still on Godot 4.4, upgrade to 4.5 first.
+
+## Scripts That Run in the Editor
+
+Add `@tool` at the top of a file to run the script in the editor, just like a GDScript tool script. Attach the script below to a `Node2D` in a scene, and the circle appears in the editor viewport:
+
+```gdscript
+@tool
+extends Node2D
+
+@export var radius := 32.0:
+	set(value):
+		radius = value
+		queue_redraw()
+@export_tool_button("Random radius") var reroll := pick_radius
+
+
+func pick_radius() -> void:
+	radius = randf_range(8.0, 64.0)
+
+
+func _draw() -> void:
+	draw_circle(Vector2.ZERO, radius, Color.CORNFLOWER_BLUE)
+```
+
+Change `radius` in the Inspector, or click the **Random radius** button, and the circle redraws immediately. The button comes from `@export_tool_button`, and clicking it invokes the member's callable with no arguments. It is only allowed in files with `@tool`; anywhere else it is a compile error.
+
+Whether a node runs script code in the editor depends only on the script attached to it. When that script has `@tool`, the node gets a real instance, and its base classes run with it even if a base class lacks `@tool`. A subclass does not inherit `@tool` from its base class. A script without `@tool` gets a placeholder instance in the editor. The Inspector edits its `@export` members as usual, and tool code can read and write them, but calling its methods is a program error.
+
+Whether or not a class has `@tool`, `new()` and static functions run in the editor as usual, including when called from GDScript tool code. A class runs its static initialization the first time it is used, in the same order as in the game. The entire editor session counts as a single run, so switching or reopening scenes does not reset static variables. A program error in the editor aborts that call and prints the error and its call stack to the Output panel while the editor keeps running.
+
+When you save a script, instances already in scenes update as follows:
+
+- Only function bodies changed: instances switch to the new code directly, and members keep their values.
+- Members, signatures, constants, or class structure changed: instances first become placeholder instances, and the editor lists the scenes to reopen. Calling a method value or lambda created before the save is a program error. The class's static variables re-initialize from scratch.
+
+Three more details differ from GDScript tool scripts:
+
+- The editor does not run static initialization when loading a script, waiting instead until the class is first used. Tool code that registers itself only in `_static_init()` therefore runs later.
+- While checking scripts, the editor loads the project's scene and resource files. If tool code retains one of those resources (for example, in a static variable), objects in that resource remain placeholder instances. They recover once the reference is released and every scene using it is closed, or after an editor restart.
+- When multiple nodes are selected, `@export_tool_button` does not invoke the callable for each node. Starting in Godot 4.6 the button is disabled for multi-selection, and in 4.5 it invokes only the first selected node's callable.
 
 ## Editing in VS Code
 
-Download `petrichor-<version>.vsix` from the [Releases](https://github.com/YYF233333/Petrichor/releases) page and install it via **Extensions: Install from VSIX…**. Open your project in Godot first, then open the same folder in VS Code.
+To edit `.pet` scripts in VS Code, download `petrichor-<version>.vsix` from the same [Releases](https://github.com/YYF233333/Petrichor/releases) page. Install it in VS Code via **Extensions: Install from VSIX…**.
 
-VS Code connects to that Godot editor for diagnostics and language tools, except breakpoints. Saving a script in VS Code hot reloads a running game the same way saving in Godot does.
+Open the project in the Godot editor first, then open the same project folder in VS Code. VS Code connects to the running editor automatically and provides diagnostics and every language tool except breakpoints. Saving a script in VS Code also hot reloads a running game.
 
-Keep three workflow details in mind:
+Keep a few details in mind when using VS Code:
 
-- Type checking reads scenes and classes through Godot, so without a running editor you only get syntax highlighting. When a `.pet` file is active, the status bar shows whether VS Code is connected.
-- After undoing a rename in VS Code, save the modified files manually. VS Code auto-saves after a rename, not after undoing one.
-- When Godot is in the background, it sleeps 100 ms per frame, which can delay completion and other requests by up to that amount. Lowering **Interface → Editor → Timers → Unfocused Low Processor Mode Sleep (µsec)** reduces that delay at the cost of higher power usage.
+- Static checking reads scenes and classes through the engine, so without an open Godot editor you get syntax highlighting only. When the active tab is a `.pet` script, the bottom status bar shows the connection state.
+- After undoing a rename in VS Code, save the reverted files manually. VS Code saves automatically after a rename, but not after undoing one.
+- In the background, Godot sleeps 100 ms per frame by default, which can delay completion and other requests by up to 100 ms. If responses feel sluggish, lower **Interface → Editor → Timers → Unfocused Low Processor Mode Sleep (µsec)** in editor settings, at the cost of higher background power use.
 
-## Command-Line Tool (pet)
+## The pet Command-Line Tool
 
-Run `pet` from the project root to check, build, format or migrate the entire project, or to bridge LSP:
+Run `pet` in the project root to check, build, format or migrate the whole project, or to start the LSP bridge:
 
 ```sh
-addons/petrichor/pet check            # check files on disk without writing bytecode
-addons/petrichor/pet build            # check files and write bytecode
-addons/petrichor/pet format --check   # list unformatted scripts; omit --check to format in place
+addons/petrichor/pet check            # check the files on disk without writing bytecode
+addons/petrichor/pet build            # check and write bytecode
+addons/petrichor/pet format --check   # list unformatted scripts; without --check, format them in place
 addons/petrichor/pet migrate          # convert GDScript scripts to Petrichor; see "Migrating from GDScript" below
-addons/petrichor/pet lsp              # bridge stdio for LSP clients such as Neovim and Helix
+addons/petrichor/pet lsp              # bridge LSP clients such as Neovim and Helix over stdio
 addons/petrichor/pet --version        # print the version, which a defect report should include
 ```
 
-On Windows, use `addons\petrichor\pet`.
-
-If the Godot editor already has the project open, `pet` runs inside that editor without spawning another process. Otherwise, it launches a headless copy of the Godot binary last recorded by the editor. You can also pass `--godot <path>` explicitly, for example in CI:
+On Windows, the command is `addons\petrichor\pet`. If a Godot editor has the project open, `pet` runs the command in that editor process instead of starting another instance. Otherwise `pet` starts a headless Godot from the path recorded when the project was last opened. If there is no record, as in CI, pass the path with `--godot <path>`:
 
 ```sh
 addons/petrichor/pet build --godot <godot>
 addons/petrichor/pet format --check --godot <godot>
 ```
 
-Diagnostics are printed one per line (`player.pet:12:5: error: ...`). Exit codes are `0` for success, `1` for errors or unformatted scripts, and `2` if the command could not run. Because `pet check` inspects files directly on disk, AI coding agents can run it right after editing files to verify their changes.
+Each diagnostic prints on a single line, such as `player.pet:12:5: error: ...`. Exit code `0` means success, `1` means errors or unformatted scripts, and `2` means the command could not run normally. Because `pet check` reads current files on disk, an AI coding agent can run it right after editing code and get up-to-date results.
 
-The addon also carries this version's guide and language specification in `addons/petrichor/docs/`, and `pet --help` points there, so an agent working in your project reads the rules of the version you installed. Godot skips the folder, and exports leave it out.
+On Windows, only one `pet` command at a time starts a headless Godot for a project. A second command prints `pet: waiting for the other pet command on the project to end.` and proceeds once the earlier one exits. When a Godot editor has just started and is not ready yet, `pet` waits for it too and then forwards the command to it. If the process holding the project does not take over within 60 seconds, `pet` explains why and exits with `2`.
 
-On a fresh clone, as in CI, the first headless run of Godot with this addon finishes its work but may then crash instead of exiting with `0` (on Windows, with `0xC0000005`). The first run after you have used another Godot build, such as the .NET editor or another patch release, can do the same. This is an engine bug ([godot#111048](https://github.com/godotengine/godot/issues/111048)), and `pet` already handles it. If you export with Godot directly, run `godot --headless --import` once first and ignore its exit code; the runs after it exit normally.
+Headless Godot output goes to `.godot/petrichor/pet.log`, which holds the log from the most recent completed `pet` command.
+
+The addon ships this version's guide and language specification in `addons/petrichor/docs/`, and `pet --help` points there so agents working in your project read the rules for the installed version. Godot ignores that folder during scanning, and exports omit it.
+
+On a fresh clone (such as in CI), the first headless Godot run with this addon completes its work but may then crash on exit instead of returning `0` (on Windows, with `0xC0000005`). The first run after switching Godot builds, such as to the .NET editor or another patch release, can do the same. This is an engine bug ([godot#111048](https://github.com/godotengine/godot/issues/111048)), and `pet` already handles it. If you export directly with Godot, run `godot --headless --import` once first and ignore its exit code; subsequent runs exit normally.
 
 ## Migrating from GDScript
 
-`pet migrate` converts a project's GDScript scripts to Petrichor. It renames each `.gd` file to `.pet`, writes the types it can infer from your code and scenes, and updates the paths that point to those scripts. Where it cannot be sure, it does not guess: it leaves a compile error for you to resolve with the editor's quick fixes. If you later decide to leave, `pet migrate --reverse` converts the code back to GDScript.
+`pet migrate` converts a project's GDScript scripts to Petrichor. It renames each `.gd` file to `.pet`, adds the types it can infer from your code and scenes, and updates paths referencing those scripts. Where it cannot be sure, it does not guess: it leaves a compile error for you to resolve one by one with the editor's quick fixes. If you decide to switch back after a trial, `pet migrate --reverse` converts the code back to GDScript.
 
 ```sh
 addons/petrichor/pet migrate [--reverse] [--dry-run] [--allow-dirty] [<path>...]
@@ -157,11 +222,11 @@ A migration takes four steps:
 
 ### Step 1: Prepare
 
-A migration renames scripts and rewrites paths in scenes, resources and `project.godot`. Commit the project to git first, so that you can restore everything if you do not like the result.
+A migration renames scripts and rewrites paths in scenes, resources, and `project.godot`. Commit the project to git first so you can easily restore everything if you do not like the result.
 
-The tool refuses to run if any file it would change has uncommitted changes or is not tracked by git, and it lists those files. To skip this check, pass `--allow-dirty`; you also need it when the project is not in a git repository.
+If any file the migration would touch has uncommitted changes or is untracked in git, the tool refuses to run and lists those files. If you do not want to commit, or the project is not in a git repository, pass `--allow-dirty` to skip this check.
 
-Next, save any unsaved changes in Godot and other editors, and close the scripts you are migrating in Godot's script editor. Otherwise the tool again writes nothing and lists the files that are in the way. Godot itself can stay open; it reloads the project after the migration.
+Next, save any unsaved changes in Godot and other editors, and close the scripts you are migrating in Godot's script editor. Otherwise the tool writes nothing and lists the blocking files. Godot itself can stay open, because it reloads the project after migration.
 
 ### Step 2: Dry run
 
@@ -171,7 +236,7 @@ With `--dry-run`, the tool prints its report and writes no files:
 addons/petrichor/pet migrate --dry-run
 ```
 
-Here is the report for Kenney's FPS starter kit, cut where `...` appears:
+Here is the dry-run report for Kenney's FPS starter kit, shortened with `...`:
 
 ```text
 objects/enemy.gd → objects/enemy.pet
@@ -189,101 +254,102 @@ objects/enemy.pet:30:17: error: Parameter "amount" needs a type.
 petrichor migrate: 7 script(s), 0 added, 0 left out, 8 type(s), 3 withdrawn, 16 fix(es), 9 path(s) renamed, 5 error(s), dry run
 ```
 
-The report has five kinds of lines, followed by a last line of totals:
+The report has five kinds of lines, and its last line holds the totals:
 
 | Line | Meaning |
 |---|---|
-| `a.gd → a.pet` | The file will be migrated. A line ending in `added:` is a file you did not name that has to migrate too, with the reason |
-| `a.gd: left out: …` | The file stays in GDScript, for the reason given |
-| `N × …` | One kind of change the tool made and how many times, such as writing a type or adding `pub` |
-| `hint:` | A place for you to review |
+| `a.gd → a.pet` | The file will be migrated. A line ending in `added:` names a file that you did not name but that has to migrate too, followed by the reason |
+| `a.gd: left out: …` | The file stays in GDScript, for the reason after the colon |
+| `N × …` | One kind of change that the tool makes by itself and how many times, such as writing a type or adding `pub` |
+| `hint:` | A place worth reviewing |
 | `error:` | A compile error left after the migration, in the format of `pet check` |
 
-Read every `hint:` line. There are four kinds:
+Each `hint:` is worth reading. There are four kinds:
 
-- a variable or parameter that got no type, with the type and location of each value it receives;
+- a variable or parameter that got no type, followed by the type and location of each value it receives;
 - a type inferred from incomplete evidence, for example only from calls by name;
-- a member still accessed dynamically by name. GDScript works this way, so the tool keeps the code as it is, and the compiler cannot check it;
-- a conversion written as `x as T`. It gives `None` when `x` is not a `T`, where a debug build of GDScript stops with an error.
+- a member still accessed dynamically by name. GDScript works this way, so the tool keeps the code as it is, and the compiler cannot check those accesses;
+- a conversion written as `x as T`. It gives `None` when `x` is not a `T`, where a debug build of GDScript reports an error.
 
-Take `amount` in the report above. `damage(amount)` receives an `int` from the enemy and a `float` from the player. Subtracting it from an integer health gives different results for the two types, so the tool cannot choose for you. It writes no type, and leaves a `hint:` with the reason and an `error:` for you to settle. The line `2 slot(s) received both int and float` counts places like this one.
+Take `amount` in the report above. `damage(amount)` receives an `int` from the enemy and a `float` from the player. Subtracting it from an integer health produces different behavior for the two types, so the tool cannot choose for you. It omits the type and leaves a `hint:` with the reason plus an `error:` for you to resolve. The line `2 slot(s) received both int and float` counts cases like this.
 
 ### Step 3: Migrate
 
-If the report holds no surprises, run the command again without `--dry-run`. The tool writes all the files or none of them.
+If the report holds no surprises, run the command again without `--dry-run`. The tool either writes all files or writes none.
 
 ```sh
 addons/petrichor/pet migrate                       # migrate the whole project
 addons/petrichor/pet migrate objects/enemy.gd ui   # migrate only these files and folders
 ```
 
-Paths are relative to the project root. When you migrate part of a project, some other files have to migrate with it; see "Migrating part of a project" below.
+Paths are relative to the project root. When migrating part of a project, some additional files must migrate along with it; see "Migrating part of a project" below.
 
-The tool updates the script paths written in scripts, text scenes (`.tscn`), text resources (`.tres`) and `project.godot`. It does not change three kinds of paths:
+Starting in 0.5, `pet migrate` no longer skips `@tool` scripts and their inheritance trees. Migration preserves `@tool`. A script attached to a node runs in the editor only when the script itself carries `@tool`, and subclasses do not inherit `@tool` from base classes.
 
-- paths in binary scenes and resources (`.scn`, `.res`). These still find the scripts by uid, and the report lists each with a `warning:`;
+The tool also updates script paths in scripts, text scenes (`.tscn`), text resources (`.tres`), and `project.godot`. Three kinds of paths are left untouched:
+
+- paths in binary scenes and resources (`.scn`, `.res`). These still locate scripts by UID, and the report flags them with a `warning:`;
 - paths in C# code;
-- paths built at run time, such as `"res://levels/" + name + ".gd"`.
+- paths constructed at run time, such as `"res://levels/" + name + ".gd"`.
 
-Compile errors left in the code are not a failure, and neither is a file the report leaves out: the exit code is `0`. When the tool refuses to run or a write fails, it writes nothing and exits with `1`. It also exits with `1` when a path you pass contains nothing to migrate. A dry run exits with the code the real run would give, so a dry run that exits with `0` means the migration will not be refused.
+Compile errors left in the code are not treated as failures, and neither are skipped files with a reason: the exit code is `0`. When the tool refuses to run or a write fails, it writes nothing and exits with `1`. It also exits with `1` when the given paths contain nothing to migrate. A dry run returns the same exit code as a real migration, so exit code `0` confirms the migration will not be refused.
 
 ### Step 4: Fix the compile errors
 
-Wherever a change needs your judgment, the tool leaves a compile error. Open the project in Godot, or run `pet check`, to work through them. Settling one error can bring up the next: once you write `amount: float`, the compiler also checks `health -= amount`, and asks for an explicit conversion there.
+Wherever a change needs your judgment, the tool leaves a compile error. Open the project in Godot or run `pet check` to work through them one by one. Resolving one error can surface the next: once you write `amount: float`, the compiler also checks `health -= amount` and asks for an explicit conversion there.
 
-In Godot's script editor, click the light bulb beside an error line, press Alt+Enter, or choose **Quick Fix...** from the context menu to list the fixes for that place. When a script has two or more errors with the same automatic fix, **Fix all '…' in file** applies them at once. VS Code offers the same fixes as code actions.
+In Godot's script editor, click the light bulb beside an error line, press Alt+Enter, or choose **Quick Fix...** from the context menu to list available fixes. When a script has two or more errors that the same automatic fix can resolve, **Fix all '…' in file** applies them all at once. In VS Code, the same fixes appear as code actions.
 
-The tool writes three things around null that are worth reviewing afterward:
+The tool introduces three null-related forms worth reviewing after migration:
 
-- **`.unwrap()`**: the original code used this value without checking it for null. If the value is null, the program fails at the `.unwrap()`, which may be earlier than where GDScript fails. Where null is a real possibility, replace it with a check.
-- **`T?`**: the value can be null, for example an export that no scene sets, a member with no initial value, or a variable that is assigned `null`.
-- **`@late T`**: when a member is assigned only after creation and every read would need `.unwrap()`, the tool uses `@late` instead, and the reads need no `.unwrap()`. Reading the member before it is assigned still fails at the read.
+- **`.unwrap()`**: the original code used this value without checking for null. If the value actually is null, the program reports an error at `.unwrap()`, which may be earlier than where GDScript fails. Where null is a real possibility, replace it with a check.
+- **`T?`**: the value may be null, such as an export assigned by no scene, a member with no initial value, or a variable assigned `null`.
+- **`@late T`**: when a member is assigned only after creation and every read would otherwise need `.unwrap()`, the tool emits `@late` instead so reads need no `.unwrap()`. Reading the member before assignment still reports an error at the read.
 
-The tool does not reformat files; run `pet format` when you are done.
+The tool does not reformat code, so run `pet format` when you are done.
 
-### What stays in GDScript
+### Files that stay in GDScript
 
-Even when you migrate the whole project, these files stay in GDScript, each with a `left out:` line in the report:
+Even when migrating the whole project, these files stay in GDScript, each with a `left out:` line in the report:
 
-- a script with `@tool`, together with its whole inheritance tree. Support for `@tool` arrives in 0.5;
-- plugins under `addons/`, one line per plugin. To migrate a plugin, pass a path inside its folder;
-- script templates, the files the editor creates new scripts from. They live in the folder named by the `editor/script/templates_search_path` project setting, `res://script_templates` by default;
-- a script that has a `.pet` file of the same name in its folder, together with its whole inheritance tree;
-- a script that any of the files above uses directly through its class name.
+- plugins under `res://addons/`, one line per plugin. To migrate a plugin, pass a path inside its folder;
+- script templates used by the editor to create new scripts, located in the folder set by `editor/script/templates_search_path` (`res://script_templates` by default);
+- any script that already has a `.pet` file of the same name in its folder, together with its whole inheritance tree;
+- any script that one of the files above accesses directly through its class name.
 
-The last rule comes from GDScript's side. GDScript can create instances of a Petrichor class and call their methods. It cannot call the class's static methods or read its enum values through the class name. Nor can it use the class's enums, constants or inner classes as types. So when a GDScript file that uses a class in these ways stays, the class has to stay too.
+The last rule exists because of GDScript's interop limits. GDScript can instantiate a Petrichor class and call its instance methods, but it cannot call static methods or read enum values through the class name, nor use the class's enums, constants, or inner classes as types. When a GDScript file relying on those stays in GDScript, the target class must stay too.
 
 ### Migrating part of a project
 
-Pass files or folders to `pet migrate` to migrate only those. The tool adds the files that have to migrate with them and marks each with `added:` in the report:
+Pass files or folders to `pet migrate` to migrate only those paths. The tool automatically includes any additional files that must migrate alongside them, marking each with `added:` in the report:
 
 - scripts in the same inheritance tree, because neither language can extend the other's classes;
-- GDScript files that use these classes directly through their class names, for the reason given in the previous section.
+- GDScript files that access these classes directly through their class names, for the reason above.
 
-For example, migrating only `boss.gd` also migrates its base class, reported as `enemy.gd → enemy.pet, added: in the inheritance tree of res://boss.gd`. The tool reads the remaining GDScript files without changing them, except to update their paths to the renamed scripts.
+For example, migrating only `boss.gd` also migrates its base class, reported as `enemy.gd → enemy.pet, added: in the inheritance tree of res://boss.gd`. Other GDScript files are left unchanged, except for updating their paths to the renamed scripts.
 
-### Converting back
+### Converting back to GDScript
 
-`pet migrate --reverse` converts `.pet` files back to `.gd`. It works like a migration: commit to git first, do a dry run if you like, and pass paths to convert only part of the project.
+`pet migrate --reverse` converts `.pet` files back to `.gd`. It follows the same workflow: commit to git first, run a dry run if you want to preview, and pass paths to convert only part of the project.
 
-Converting back is meant for Petrichor code written after a migration, for example when a team leaves after a trial. If you only want to undo a migration you just ran, restoring with git is simpler.
+Reverse migration is meant for Petrichor code written after an earlier migration, such as when a team decides to switch back after trying Petrichor. If you only want to undo a migration you just ran, restoring with git is simpler.
 
-The tool removes what GDScript has no syntax for, such as `pub`, `async`, `@late`, `.unwrap()` and the `?` after object types. It writes each type only as far as GDScript can express it.
+During reverse migration, the tool strips forms GDScript lacks, such as `pub`, `async`, `@late`, `.unwrap()`, and the `?` after object types, keeping each type to the precision GDScript can express.
 
-Two kinds of files cannot be converted, and they stay `.pet` files together with their whole inheritance trees:
+Two kinds of files cannot be converted back and stay `.pet` files together with their whole inheritance trees:
 
-- a file with compile errors;
-- a file that uses a feature GDScript lacks, such as `struct`, payload enums, interfaces or `Result`.
+- files with compile errors;
+- files using a feature GDScript lacks, such as `struct`, enums with payloads, interfaces, or `Result`.
 
-The report gives such a file a `left out:` line and lists each place with a `hint:`, such as `hint: GDScript has no struct.` Leaving a file out is not a failure: the command exits with `0` even when no file can be converted.
+The report marks such files with `left out:` and lists each blocker with a `hint:`, such as `hint: GDScript has no struct.` Skipping a file is not a failure: the command exits with `0` even if no file can be converted back.
 
-When you convert back part of a project, the tool again adds the files that have to go along. These are the inheritance trees of the files you pass, and the trees of the `.pet` classes that those files use directly through their class names. The `.pet` files that stay now face GDScript classes, so the tool checks them again and lists the errors this causes. For example, an object member of a converted class now reads as `T?`. These errors do not stop the write; they are left for you to fix. GDScript files that call the converted code are not checked, and Godot reports any problems when it loads them.
+When converting back part of a project, the tool again includes required dependencies: the inheritance trees of the files you pass, and the inheritance trees of any `.pet` classes they access directly by class name. Remaining `.pet` files now face GDScript classes, so the tool re-checks them and lists any new errors (for example, an object member on a converted class now reads as `T?`). Those errors do not block writing and are left for you to address. GDScript files calling the converted code are not checked, and Godot reports any issues when loading them.
 
-Before writing, the tool parses each converted file again and compares it with the original `.pet` file. A difference means a defect in the converter. In that case it writes nothing, exits with `1`, and asks you to report the output in [Issues](https://github.com/YYF233333/Petrichor/issues). A dry run makes the same comparison and exits the same way.
+Before writing, the tool re-parses each converted file and compares it against the original `.pet` file. Any discrepancy indicates a converter bug. In that case, the tool writes nothing, exits with `1`, and asks you to report the output in [Issues](https://github.com/YYF233333/Petrichor/issues). A dry run performs the same verification and returns the same exit code.
 
 ## Building from Source
 
-Building needs Python 3, SCons and a C++17 toolchain (MSVC on Windows). Clone the repository with its submodule, then build:
+Building requires Python 3, SCons, and a C++17 toolchain (MSVC on Windows). Clone the repository, initialize its submodule, and build:
 
 ```sh
 git clone https://github.com/YYF233333/Petrichor.git
@@ -292,30 +358,32 @@ git submodule update --init
 scons
 ```
 
-The first build also compiles godot-cpp and takes a few minutes. It writes the editor library and the `pet` tool to `tests/engine/project/bin/`. Close any Godot editor that has loaded the library before you build again: Godot cannot reload an extension, and on Windows the build cannot replace a library in use.
+The first build also compiles godot-cpp and takes a few minutes. It outputs the editor extension library and the `pet` tool to `tests/engine/project/bin/`. Before rebuilding, close any Godot editor that has loaded the library: Godot cannot reload an extension, and Windows locks libraries in use against overwriting.
 
-`scons -h` lists the build options. Among them, `target=template_debug` and `target=template_release` build the libraries for exported games, and `api_version=4.4` (or `4.5`, `4.6`) builds for an older Godot into `build/godot-<version>/bin/`.
+`scons -h` lists all build options. In particular, `target=template_debug` and `target=template_release` build the libraries for exported games, and `api_version=4.5` (up to `4.7`) builds for an older Godot version into `build/godot-<version>/bin/`.
 
-To run the tests:
+Run the compiler tests and the default engine tests. The default engine test groups include export tests, which require both export libraries built first.
 
 ```sh
 scons compiler_tests
 tests/compiler/bin/compiler_tests
-python tests/engine/run.py <path to a Godot 4.7 editor> [group...]
+scons target=template_debug
+scons target=template_release
+python tests/engine/run.py <path to a Godot 4.8 editor> [group...]
 ```
 
-The compiler tests run without Godot. The engine tests run a test project headless with the editor you pass; the top of `tests/engine/run.py` lists the groups and the other editors it accepts.
+The compiler tests need no Godot binary. The engine tests run a test project headless with the editor you pass; the top of `tests/engine/run.py` lists all groups and supported versions.
 
-Before your first commit, turn on the checks that run at each commit:
+Before your first commit, enable the local commit hooks:
 
 ```sh
 pip install pre-commit
 git config core.hooksPath tools/hooks
 ```
 
-They format the code and check the commit message, the documentation and a few C++ mistakes that tests do not catch. CI runs the same checks.
+These local hooks check commit messages and changed documentation lines, format code, and catch common C++ mistakes. On push, if the latest CI run on the target branch failed, the hook prints a link to that run while letting the push proceed (requiring an authenticated `gh` CLI). These checks run locally only.
 
 ## Next Steps
 
-- Read the [language specification](language-spec.md) for the full rule set.
-- File defects in [Issues](https://github.com/YYF233333/Petrichor/issues) and share language feedback in [Discussions](https://github.com/YYF233333/Petrichor/discussions); both receive a reply within 48 hours.
+- Read the [language specification](language-spec.md) for the full syntax, type rules, and differences from GDScript.
+- Report bugs in [Issues](https://github.com/YYF233333/Petrichor/issues) and share ideas about language rules in [Discussions](https://github.com/YYF233333/Petrichor/discussions); both receive a reply within 48 hours.

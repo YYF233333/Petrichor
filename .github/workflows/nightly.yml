@@ -12,18 +12,27 @@ defaults:
     shell: bash
 
 env:
-  GODOT: 4.7.2-stable
+  GODOT: 4.8-stable
 
 # The engine tests and differential programs on an editor built with
 # AddressSanitizer and UndefinedBehaviorSanitizer, which loads the library
-# built with them too (architecture §3). With clang, as CI's sanitizer job:
+# built with them too. With clang, as CI's sanitizer job:
 # the editor holds the sanitizers' runtime, which the library calls.
 jobs:
+  full-matrix:
+    uses: ./.github/workflows/full-matrix.yml
+
   engine:
     name: sanitized engine
     runs-on: ubuntu-24.04
-    # The engine's build, when it is not cached, takes about 40 minutes.
+    # The engine's build, when it is not cached, takes about 50 minutes.
     timeout-minutes: 120
+    env:
+      # As in Godot's clang sanitizer build, without the drivers a headless
+      # run does not use, and with -Og. At -O0 pet's first import and check
+      # exceeded 900 s (.github/workflows/linux_builds.yml:66-78,
+      # SConstruct:906-909; 6b1d992).
+      ENGINE_FLAGS: platform=linuxbsd target=editor dev_build=yes optimize=debug use_asan=yes use_ubsan=yes use_llvm=yes linker=lld accesskit=no wayland=no
     outputs:
       key: ${{ steps.engine.outputs.cache-primary-key }}
     steps:
@@ -33,12 +42,13 @@ jobs:
         run: |
           echo "engine=$(git ls-remote https://github.com/godotengine/godot "refs/tags/$GODOT" "refs/tags/$GODOT^{}" | tail -n 1 | cut -f 1)" >> "$GITHUB_OUTPUT"
           echo "clang=$(clang -dumpversion)" >> "$GITHUB_OUTPUT"
+          echo "flags=$(echo "$ENGINE_FLAGS" | sha256sum | cut -c 1-12)" >> "$GITHUB_OUTPUT"
 
       - id: engine
         uses: actions/cache/restore@v4
         with:
           path: engine
-          key: godot-sanitize-linux-editor-${{ steps.commits.outputs.engine }}-clang-${{ steps.commits.outputs.clang }}
+          key: godot-sanitize-linux-editor-${{ steps.commits.outputs.engine }}-clang-${{ steps.commits.outputs.clang }}-${{ steps.commits.outputs.flags }}
           lookup-only: true
 
       - if: steps.engine.outputs.cache-hit != 'true'
@@ -46,19 +56,18 @@ jobs:
         with:
           python-version: "3.11"
 
-      # As the engine's CI builds its editor with clang's sanitizers
-      # (.github/workflows/linux_builds.yml:65-77; ed1daf0), without the
-      # drivers that a headless run does not use. Its objects take the disk
-      # space that the engine's CI frees too.
+      # Its objects take the disk space that the engine's CI frees too.
+      # The build compresses with zstandard before Python 3.14
+      # (methods.py:1582-1607; 6b1d992).
       - name: Build the engine
         if: steps.engine.outputs.cache-hit != 'true'
         run: |
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
           sudo apt-get update -q
           sudo apt-get install -y -q lld
-          python -m pip install scons==4.9.1
+          python -m pip install scons==4.9.1 zstandard
           git clone --quiet --depth 1 --branch "$GODOT" https://github.com/godotengine/godot godot-source
-          (cd godot-source && scons platform=linuxbsd target=editor dev_build=yes use_asan=yes use_ubsan=yes use_llvm=yes linker=lld accesskit=no wayland=no)
+          (cd godot-source && scons ${{ env.ENGINE_FLAGS }})
           mkdir engine
           mv godot-source/bin/godot.linuxbsd.editor.dev.x86_64.llvm.san engine/godot
           cp godot-source/misc/error_suppressions/ubsan.txt engine/
@@ -85,27 +94,32 @@ jobs:
 
       - run: python -m pip install scons==4.9.1
 
-      - id: commits
+      - id: toolchain
         run: |
-          echo "godot_cpp=$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
-          echo "image=$ImageVersion" >> "$GITHUB_OUTPUT"
+          echo "key=scons-linux-sanitize-$(git rev-parse HEAD:thirdparty/godot-cpp)-$ImageVersion" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: scons-linux-sanitize-${{ steps.commits.outputs.godot_cpp }}-${{ steps.commits.outputs.image }}
+          key: ${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'VERSION', 'src/**') }}
+          restore-keys: |
+            ${{ steps.toolchain.outputs.key }}-
+            ${{ steps.toolchain.outputs.key }}
 
       - name: Build the library
         env:
           SCONS_CACHE: ${{ github.workspace }}/.scons_cache
         run: |
+          touch "$RUNNER_TEMP/scons-start"
           for target in editor template_debug template_release; do
             scons target=$target use_llvm=yes debug_symbols=yes sanitize=yes
           done
+          # SCons touches cache hits. Keep only what these three builds used.
+          find .scons_cache -mindepth 2 -type f ! -newer "$RUNNER_TEMP/scons-start" -delete
 
       - uses: actions/upload-artifact@v4
         with:
-          name: petrichor-linux-sanitize
+          name: sanitized-linux-libraries
           path: |
             tests/engine/project/bin/*.so
             tests/engine/project/bin/pet.*
@@ -113,7 +127,12 @@ jobs:
 
   # Each set of groups on a runner of its own, which keeps the run within
   # about two hours. The differential programs come from new seeds each
-  # night, which name each failure; 1,500 programs took 9 to 15 minutes here.
+  # night, which name each failure. Their builds run one at a time: with three
+  # at once, the default, every job ended about 2 minutes in on the runner's
+  # shutdown signal (Nightly 49956614944), most likely out of memory, which
+  # is not checked. Three at once took 546 to 1,610 s for 2,500 programs
+  # (12-11 to 12-15), and one at a time takes up to three times as long. So
+  # each job has 1,250, which leaves the 90 minutes a margin.
   test:
     name: sanitized ${{ matrix.name }}
     needs: [engine, library]
@@ -140,20 +159,28 @@ jobs:
           - name: fps ring deck
             groups: fps ring deck
           - name: differential 1
-            groups: differential --seed=$(date -u +%Y%m%d)1 --count=2500 --minimize=5
+            groups: differential --seed=$(date -u +%Y%m%d)1 --count=1250 --minimize=5 --jobs=1
           - name: differential 2
-            groups: differential --seed=$(date -u +%Y%m%d)2 --count=2500 --minimize=5
+            groups: differential --seed=$(date -u +%Y%m%d)2 --count=1250 --minimize=5 --jobs=1
           - name: differential 3
-            groups: differential --seed=$(date -u +%Y%m%d)3 --count=2500 --minimize=5
+            groups: differential --seed=$(date -u +%Y%m%d)3 --count=1250 --minimize=5 --jobs=1
           - name: differential 4
-            groups: differential --seed=$(date -u +%Y%m%d)4 --count=2500 --minimize=5
+            groups: differential --seed=$(date -u +%Y%m%d)4 --count=1250 --minimize=5 --jobs=1
+          - name: differential 5
+            groups: differential --seed=$(date -u +%Y%m%d)5 --count=1250 --minimize=5 --jobs=1
+          - name: differential 6
+            groups: differential --seed=$(date -u +%Y%m%d)6 --count=1250 --minimize=5 --jobs=1
+          - name: differential 7
+            groups: differential --seed=$(date -u +%Y%m%d)7 --count=1250 --minimize=5 --jobs=1
+          - name: differential 8
+            groups: differential --seed=$(date -u +%Y%m%d)8 --count=1250 --minimize=5 --jobs=1
     env:
       PETRICHOR_PREBUILT: "1"
       PETRICHOR_TEST_TIMEOUT: "900"
       PETRICHOR_MIGRATION_BUDGET: "0"
       # Without leak detection. The engine's suppressions, which its build
       # keeps beside it, as its own CI takes them
-      # (.github/workflows/linux_builds.yml:22; ed1daf0).
+      # (.github/workflows/linux_builds.yml:22; 6b1d992).
       ASAN_OPTIONS: detect_leaks=0
       UBSAN_OPTIONS: print_stacktrace=1:report_error_type=1:suppressions=${{ github.workspace }}/engine/ubsan.txt
     steps:
@@ -173,7 +200,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          name: petrichor-linux-sanitize
+          name: sanitized-linux-libraries
           path: tests/engine/project/bin
 
       - name: Engine tests

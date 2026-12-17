@@ -1,5 +1,5 @@
 # callee.pet with another signature for value(), and members of other types
-# laid out alike.
+# laid out alike; its inner class Part is gone.
 extends Node
 
 pub var held: Resource? = None

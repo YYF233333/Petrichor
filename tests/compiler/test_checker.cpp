@@ -1,42 +1,13 @@
 #include "doctest.h"
+#include "fake_engine.h"
 #include "helpers.h"
+
+#include <cstdint>
+#include <cstdlib>
+#include <iostream>
 
 using namespace petrichor;
 using namespace petrichor::tests;
-
-TEST_CASE("a well-formed class compiles") {
-	const char *source = R"(class_name Counter
-extends Node
-
-@export pub var speed: float = 2.0
-var count := 0
-var label = "n"
-
-func _process(delta):
-	count += 1
-	var step: float = delta * speed
-
-pub func add(a: int, b: int) -> int:
-	return a + b
-
-pub func clamp_step(x: float) -> float:
-	var y := x * 2
-	if y > 10.0:
-		return 10.0
-	elif y < 0:
-		return 0
-	while y < 1.0:
-		y += 1
-	return y
-
-func _ready():
-	print("ready ", count, " ", label)
-	set_process(true)
-	var children := get_child_count()
-	var half: int = 7 / 2
-)";
-	CHECK(joined(errors_of(source)) == "");
-}
 
 TEST_CASE("a class annotation is reported once, and the header after it still reads") {
 	CHECK(joined(errors_of("@tool\n@tool\nclass_name X\nextends Node\n")) == "2:2: The class already has @tool.\n");
@@ -104,7 +75,7 @@ TEST_CASE("float to int and an Array to a packed array need an explicit conversi
 	CHECK(has_error(in_function("var hp: int = 10\nhp = 2.5"), "Convert explicitly with int(x)."));
 	CHECK(errors_of(in_function("var hp: int = int(2.5)")).empty());
 	// Offered, but not fixed with the others: a float there more often means a
-	// float variable (architecture §2.1).
+	// float variable.
 	CHECK(fixed(in_function("var hp: int = 10\nhp = 2.5"), "Write int(2.5)") == in_function("var hp: int = 10\nhp = int(2.5)"));
 	CHECK(fixed_all(in_function("var hp: int = 10\nhp = 2.5"), compiler::FixKind::IntConversion) == in_function("var hp: int = 10\nhp = 2.5"));
 	// A compound assignment would truncate the result, not the right side, so
@@ -167,14 +138,14 @@ TEST_CASE("% requires int operands") {
 	CHECK(has_error(in_function("var x := 5.0 % 2.0"), "fmod"));
 }
 
-// Spec §5.2, equality.
 TEST_CASE("comparisons") {
 	CHECK(errors_of(in_function("var a := 1 == 1.0")).empty());
 	CHECK(has_error(in_function("var hp := 3\nvar b := hp == \"3\""), "Cannot compare int with String"));
-	// Strings, and bools by < and >, are ordered as the engine's operator table
-	// has them (core/variant/variant_op.cpp:731-782; ed1daf0).
-	CHECK(type_of("\"a\" < \"b\" and \"a\" >= \"b\" and true > false") == "bool");
-	CHECK(has_error(in_function("var b := true <= false"), "Invalid operands bool and bool"));
+	CHECK(type_of("x < 1.0", "var x := randf()") == "bool");
+	// Bools by all four, as Godot 4.8's operator table has them
+	// (core/variant/variant_op.cpp:731, 747, 763, 779; 6b1d992), where 4.7.2's
+	// lacks <= and >= (:731, 762; ed1daf0).
+	CHECK(type_of("\"a\" < \"b\" and \"a\" >= \"b\" and true > false and true <= false and false >= true") == "bool");
 }
 
 // Spec §5.4, narrowing: conditions must be bool, and the fix writes out
@@ -305,6 +276,20 @@ TEST_CASE("GDScript's own functions") {
 	CHECK(type_of("get_stack()") == "Array[Dictionary]");
 	CHECK(has_error(in_function("var n := len(3)"), "len() takes a String, a StringName, an Array, a Dictionary or a packed array, not int."));
 	CHECK(has_error(in_function("var c := Color8(1, 2, 3)"), "use Color.from_rgba8() instead"));
+	// The replacement needs the engine's ClassDB.
+	CHECK(fixed(in_function("var b := type_exists(\"Node\")")) == in_function("var b := ClassDB.class_exists(\"Node\")"));
+	CHECK(fixed(in_function("var ClassDB := 1\nvar b := type_exists(\"Node\")"), "Write ClassDB.class_exists") == "no such fix");
+	// Color.from_rgba8() is a constant expression, which a constant and a
+	// pattern are (spec §4.5, §5.6); ClassDB.class_exists() is not.
+	const std::string keyed = "func f(d: Dictionary[Color, int]) -> void:";
+	CHECK(fixed(in_function("match d:\n\t{Color8(1, 2, 3): var n}:\n\t\tprint(n)", keyed)) == in_function("match d:\n\t{Color.from_rgba8(1, 2, 3): var n}:\n\t\tprint(n)", keyed));
+	CHECK(fixed(in_function("match c:\n\tColor8(1, 2, 3):\n\t\tpass", "func f(c: Color) -> void:")) == in_function("match c:\n\tColor.from_rgba8(1, 2, 3):\n\t\tpass", "func f(c: Color) -> void:"));
+	CHECK(fixed("const GRASS := Color8(34, 139, 34)\n") == "const GRASS := Color.from_rgba8(34, 139, 34)\n");
+	CHECK(fixed("const HAS_3D := type_exists(\"Node3D\")\n") == "no such fix");
+	CHECK(fixed(in_function("match b:\n\ttype_exists(\"Node3D\"):\n\t\tpass", "func f(b: bool) -> void:")) == "no such fix");
+	// Where the compiler must know the value, the fix leaves that error (§4.5).
+	CHECK(fixed("const D := {Color8(1, 2, 3): 1}\n") == "const D := {Color.from_rgba8(1, 2, 3): 1}\n1:13: The keys of a dictionary in a constant must be known at compile time.\n");
+	CHECK(fixed("enum { A = Color8(1, 2, 3).r8 }\n") == "enum { A = Color.from_rgba8(1, 2, 3).r8 }\n1:12: The values of an enum must be known at compile time.\n");
 	// A direct call of the name is not the method of the class; its fix writes the receiver.
 	const std::string own = "func lerp(from: float, weight: float) -> float:\n\treturn from * weight\n\nfunc f() -> void:";
 	CHECK(fixed(in_function("var x := lerp(1.0, 0.5)", own), "Write self.lerp") == in_function("var x := self.lerp(1.0, 0.5)", own));
@@ -321,6 +306,91 @@ TEST_CASE("GDScript's own functions") {
 	CHECK(has_error(in_function("var t: Variant = 3\nvar b := is_instance_of(self, t)"), "is_instance_of() takes a class name, a TYPE_* constant or a Script, not Variant; test it with is Script first."));
 	CHECK(has_error(in_function("var t := 3\nvar b := is_instance_of(self, t)"), "is_instance_of() takes a class name, a TYPE_* constant or a Script, not int."));
 	CHECK(has_error(in_function("var b := is_instance_of(3, GDScript.new())"), "is_instance_of() tests objects against a Script, not int."));
+}
+
+namespace {
+
+// The fake engine, counting the lookups a check makes in it: work that grows
+// as the check's, the same on every machine. Past `limit` the check would run
+// for long, so the run stops.
+class CountingEngine : public FakeEngine {
+	bool count() const {
+		if (++asked > limit) {
+			FAIL_CHECK("The check made more than " << limit << " lookups.");
+			std::cout << std::flush;
+			std::_Exit(EXIT_FAILURE);
+		}
+		return true;
+	}
+
+public:
+	mutable size_t asked = 0;
+	size_t limit = SIZE_MAX;
+
+	bool class_exists(const std::string &p_class) const override { return count() && FakeEngine::class_exists(p_class); }
+	bool is_singleton(const std::string &p_class) const override { return count() && FakeEngine::is_singleton(p_class); }
+	std::optional<EngineMethod> find_method(const std::string &p_class, const std::string &p_method) const override { return count() ? FakeEngine::find_method(p_class, p_method) : std::nullopt; }
+	std::optional<EngineProperty> find_property(const std::string &p_class, const std::string &p_property) const override { return count() ? FakeEngine::find_property(p_class, p_property) : std::nullopt; }
+	std::optional<EngineMethod> find_signal(const std::string &p_class, const std::string &p_signal) const override { return count() ? FakeEngine::find_signal(p_class, p_signal) : std::nullopt; }
+	std::optional<int64_t> find_constant(const std::string &p_class, const std::string &p_constant) const override { return count() ? FakeEngine::find_constant(p_class, p_constant) : std::nullopt; }
+};
+
+// The initializer of a local in a class with the header `p_head`: `p_inner`
+// with `p_open` before it and `p_close` after it `p_depth` times.
+std::string nested(const std::string &p_head, const std::string &p_open, const std::string &p_inner, const std::string &p_close, int p_depth) {
+	std::string value = p_inner;
+	for (int i = 0; i < p_depth; i++) {
+		value = p_open + value + p_close;
+	}
+	return p_head + "\n\nfunc f() -> void:\n\tvar x := " + value + "\n\tprint(x)\n";
+}
+
+// Checks that a source with an error, nested 30 levels deep, makes about
+// three times the lookups of one nested 10 levels deep.
+void check_linear(const std::string &p_head, const std::string &p_open, const std::string &p_inner, const std::string &p_close) {
+	compiler::CompileOptions options;
+	options.path = "res://test.pet";
+	CountingEngine shallow;
+	REQUIRE_MESSAGE(!compiler::compile(nested(p_head, p_open, p_inner, p_close, 10), shallow, options).ok(), nested(p_head, p_open, p_inner, p_close, 10));
+	CountingEngine deep;
+	deep.limit = 4 * shallow.asked;
+	INFO(nested(p_head, p_open, p_inner, p_close, 30));
+	CHECK(!compiler::compile(nested(p_head, p_open, p_inner, p_close, 30), deep, options).ok());
+}
+
+} // namespace
+
+// After an error, the checker tries other readings of a call, which check
+// its parts again: there a try at each level doubled the work. An editor
+// checks as code is written.
+TEST_CASE("an error inside nested calls of utility functions is checked in time that grows with their depth (spec §2.6)") {
+	check_linear("extends Node", "abs(", "missing", ")");
+	check_linear("class_name Probe\nextends Node", "abs(", "missing", ")");
+	check_linear("extends Node", "str(", "missing", ")");
+	check_linear("extends Node", "Vector2(", "missing", ")");
+}
+
+TEST_CASE("an error in a chain of calls on T? values is checked in time that grows with its length (spec §3.4)") {
+	check_linear("extends Node", "", "get_parent()", ".get_parent()");
+	check_linear("extends Node", "", "owner", ".owner");
+	check_linear("class_name Probe\nextends Node\n\nfunc me() -> Probe?:\n\treturn None", "", "me()", ".me()");
+}
+
+// Corpus v3 writes `not` or `!` after another operator in 56 places, 51 of
+// them after `==`.
+TEST_CASE("not after another operator negates what follows up to and, or or a conditional, as in GDScript (spec §1.2)") {
+	// sourceofmana sources/gui/Login.gd:252, Castlevania-Remnants-of-Darkness
+	// SampleProject/Scripts/Stage_elements/door.gd:48, terrain-autotiler
+	// addons/terrain_autotiler/core/updater/search_pattern_assigner.gd:431,
+	// galaxian2 game/tests/contract_frame.gd:95, landscapelab
+	// addons/building_graph_editor/BuildingGraphSystem/BuildingGraphEditor.gd:106.
+	const std::string signature = "func f(pressed: bool, started: bool, flip_h: bool, flipped_to_left: bool, patterns: Array, completed: bool, failed: bool, success: bool, kind: String, is_input: bool) -> void:";
+	require_ok(compile(in_function("print([pressed != not started, flip_h == !flipped_to_left, \"possible = %s\" % not patterns.is_empty()])\n"
+								   "print(completed == success and failed == not success, (kind != \"\") == is_input and (kind != \"\") == not is_input)",
+			signature)));
+	// The test that the fix writes for `not x` stays the operand.
+	CHECK(fixed(in_function("var n: Node? = None\nvar b := true == not n")) == in_function("var n: Node? = None\nvar b := true == (n == None)"));
+	CHECK(fixed(in_function("var s := \"\"\nvar b := false != !s")) == in_function("var s := \"\"\nvar b := false != (s == \"\")"));
 }
 
 // The countdown of the documentation of _iter_init (doc/classes/Object.xml:217-240; ed1daf0).
@@ -479,6 +549,7 @@ TEST_CASE("objects the engine returns are nullable until audited (spec §10.2)")
 TEST_CASE("the smallest int can be written in decimal") {
 	CHECK(errors_of(in_function("var x := -9223372036854775808")).empty());
 	CHECK(has_error(in_function("var x := 9223372036854775808"), "too large for int"));
+	CHECK(errors_of(in_function("var x := 9223372036854775809")) == std::vector<std::string>{ "4:11: Integer literal is too large for int." });
 }
 
 // Spec §2.1.

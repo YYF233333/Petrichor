@@ -27,7 +27,7 @@ struct TaskLinks {
 
 // A task of this language (spec §9), which Task values refer to. The engine
 // sees it as a CoroutineTask, made only once the task crosses into the engine,
-// so that calling a coroutine makes no engine object (architecture §2.2).
+// so that calling a coroutine makes no engine object.
 struct TaskState {
 	enum class State { Running,
 		Suspended,
@@ -49,6 +49,9 @@ struct TaskState {
 	InstanceStorage *owner_storage = nullptr;
 	std::atomic<uint64_t> owner_freed_frame{ 0 };
 	godot::Variant result; // Written before the state says Finished.
+	// Of the type that `result` was made from, which an await into a type with
+	// more Options wraps (spec §3.14), as `result` is written.
+	OptionShape result_shape;
 	std::string result_signature;
 	std::shared_ptr<CoroutineFrame> continuation;
 	std::shared_ptr<TaskJoin> join; // Instead of a continuation, for a task that waits for others.

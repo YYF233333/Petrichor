@@ -80,3 +80,15 @@ pub var given: Array = []
 
 pub func _init(...args: Array) -> void:
 	given = args
+
+
+# Each argument keeps its Options, and gets those the element type adds
+# (spec §3.4, §3.14).
+func first_of(...values: Array[int??]) -> int??:
+	return values[0]
+
+
+pub func layered() -> Array[bool]:
+	var inner_none: int?? = Some(None)
+	var none: int? = None
+	return [first_of(inner_none) == inner_none, first_of(none) == inner_none]

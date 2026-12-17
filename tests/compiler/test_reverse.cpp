@@ -6,7 +6,7 @@
 using namespace petrichor;
 using namespace petrichor::tests;
 
-// Reverse conversion (spec §13.4, architecture §6.6): what it writes back,
+// Reverse conversion (spec §13.4): what it writes back,
 // the files it takes and refuses, and the re-parse check.
 
 namespace {
@@ -56,6 +56,14 @@ TEST_CASE("reverse conversion writes PackedScene[T] as PackedScene and drops thi
 TEST_CASE("reverse conversion writes the typed container of a constant's literal, which GDScript types only by a written type") {
 	CHECK(reversed("extends Node\nconst SMB1_TARGETS := [[32000, 38000], [40000, 24000]]\nconst SMBLL_TARGETS = [[40000, 28000], [32000, 45000]]\nconst NAMES := {\"SMB1\": 1}\n\n\nfunc check_for_achievement(campaign: String) -> void:\n\tvar target: Array[Array[int]]\n\tmatch campaign:\n\t\t\"SMBLL\": target = SMBLL_TARGETS\n\t\t_: target = SMB1_TARGETS\n\tprint(target[0][0], NAMES)\n") ==
 			"extends Node\nconst SMB1_TARGETS: Array[Array] = [[32000, 38000] as Array[int], [40000, 24000] as Array[int]]\nconst SMBLL_TARGETS: Array[Array] = [[40000, 28000] as Array[int], [32000, 45000] as Array[int]]\nconst NAMES: Dictionary[String, int] = {\"SMB1\": 1}\n\n\nfunc check_for_achievement(campaign: String) -> void:\n\tvar target: Array[Array]\n\tmatch campaign:\n\t\t\"SMBLL\": target = SMBLL_TARGETS\n\t\t_: target = SMB1_TARGETS\n\tprint(target[0][0], NAMES)\n");
+}
+
+// GDScript takes no method call in a constant or a pattern, but computes
+// Color8() there (modules/gdscript/gdscript_analyzer.cpp:2197-2204, 2525-2542,
+// 3516; 6b1d992); as the official 4.8 editor ran it on 12-15.
+TEST_CASE("reverse conversion writes Color.from_rgba8() in a constant expression as Color8()") {
+	CHECK(reversed("extends Node\nconst GRASS := Color.from_rgba8(34, 139, 34)\nconst SHADE = Color.WHITE.from_rgba8(0, 0, 0, 128)\nvar ink := Color.from_rgba8(255, 236, 170)\n\n\nfunc name_of(c: Color, d: Dictionary[Color, int]) -> String:\n\tconst DIM := Color.from_rgba8(130, 130, 130)\n\tmatch d:\n\t\t{Color.from_rgba8(1, 2, 3): var n}:\n\t\t\treturn str(n)\n\tmatch c:\n\t\tColor.from_rgba8(34, 139, 34):\n\t\t\treturn \"grass\"\n\t\t(Color.from_rgba8(1, 2, 3)):\n\t\t\treturn \"dim\"\n\treturn str(DIM)\n") ==
+			"extends Node\nconst GRASS := Color8(34, 139, 34)\nconst SHADE = Color8(0, 0, 0, 128)\nvar ink := Color.from_rgba8(255, 236, 170)\n\n\nfunc name_of(c: Color, d: Dictionary[Color, int]) -> String:\n\tconst DIM := Color8(130, 130, 130)\n\tmatch d:\n\t\t{Color8(1, 2, 3): var n}:\n\t\t\treturn str(n)\n\tmatch c:\n\t\tColor8(34, 139, 34):\n\t\t\treturn \"grass\"\n\t\t(Color8(1, 2, 3)):\n\t\t\treturn \"dim\"\n\treturn str(DIM)\n");
 }
 
 TEST_CASE("a file that uses what GDScript lacks stays, with each place listed") {
@@ -230,6 +238,22 @@ TEST_CASE("a file converted takes the trees whose enums and static methods it us
 	CHECK(reversal.texts.size() == 2);
 }
 
+// A node's path after "$" or "%" names a node, through which a call is no
+// class-level access (spec §11.3).
+TEST_CASE("a file converted that reaches a node by a class's name takes no tree for it") {
+	FakeProject project;
+	compiler::Scene scene;
+	scene.path = "res://hud.tscn";
+	scene.nodes = { { ".", "Node", "res://hud.pet" }, { "Base", "Node", "res://base.pet" } };
+	project.scenes = { scene };
+	project.add_script("res://base.pet", "class_name Base\nextends Node\n\n\npub static func make() -> int:\n\treturn 1\n", "Base");
+	project.add_script("res://hud.pet", "extends Node\n\n\nfunc f() -> int:\n\treturn $Base.make()\n");
+	const compiler::Reversal reversal = compiler::reverse(fake_engine(), project, { "res://hud.pet" });
+	CHECK(reversal.added.empty());
+	CHECK(reversal.left_out.empty());
+	CHECK(reversal.texts.count("res://hud.pet") == 1);
+}
+
 TEST_CASE("the paths of the files converted are renamed in their scripts") {
 	FakeProject project;
 	project.add_script("res://a.pet", "extends Node\nconst B = preload(\"b.pet\")\nconst C = preload(\"res://c.pet\")\n");
@@ -259,8 +283,32 @@ TEST_CASE("the re-parse check finds GDScript whose tree differs from the file's 
 }
 
 // What the forward migration writes comes back as the GDScript it came from,
-// but for the strings it wrote in triple quotes and the `_: pass` it added
-// (architecture §6.6).
+// but for the known rewrites, which this case covers the first of:
+// - the `_: pass` added to a match that was not exhaustive;
+// - a path to a file left in this language, still .pet, which GDScript loads;
+// - the value written back for an `as` that converts nothing, and the type
+//   written on a loop variable over such an Array;
+// - `return null` for an added `return None`, also where the original wrote
+//   only `return` in a function of an object type;
+// - the types that the inference wrote or narrowed, which the reverse cannot
+//   tell from those written by hand: each passed the checker;
+// - a comparison, is_empty() or is_instance_valid() written for a truth test,
+//   which GDScript takes as the negation of is_zero(), an object by whether
+//   it lives (core/variant/variant.cpp:906-981,
+//   core/variant/variant_op.cpp:1122-1124; 6b1d992);
+// - the conversions that fixes wrote: int(x), float(x), a packed array's
+//   constructor, 6 written 6.0, call_deferred() and emit() on the method or
+//   the signal itself, and `x as E` for an E(x) written where an enum is
+//   expected, as GDScript takes the int there
+//   (modules/gdscript/gdscript_analyzer.cpp:6459-6462; 6b1d992);
+// - the Array or Dictionary declared for an untyped container;
+// - `(x as T)` and `(x as T) if x != null else null` for an implicit downcast
+//   where GDScript writes no type, and `x as T` for a value that may be None;
+// - `x` for an explicit `x as T` where a type is written;
+// - the preload constant added for a class without class_name, which
+//   GDScript loads and types as that class, or as the script of one left in
+//   this language (modules/gdscript/gdscript_analyzer.cpp:4822-4847,
+//   5798-5807, 5842-5852; 6b1d992).
 TEST_CASE("GDScript migrated and converted back is the original, but for the known rewrites") {
 	FakeProject project;
 	const std::string unit = "class_name Unit\nextends Node\nenum Type { A, B }\nvar target: Node\n\n\nfunc heal() -> void:\n\tpass\n\n\nfunc wait() -> void:\n\tawait ready\n\tvar parent: Node = get_parent()\n\tprint(parent, \"a\nb\")\n\n\nfunc pick(type: Type) -> void:\n\tmatch type:\n\t\tType.A:\n\t\t\twait()\n";
@@ -275,6 +323,6 @@ TEST_CASE("GDScript migrated and converted back is the original, but for the kno
 	const compiler::Reversal reversal = compiler::reverse(fake_engine(), migrated, {});
 	REQUIRE(reversal.refused.empty());
 	CHECK(reversal.defects.empty());
-	CHECK(reversal.texts.at("res://unit.pet") == "class_name Unit\nextends Node\nenum Type { A, B }\nvar target: Node\n\n\nfunc heal() -> void:\n\tpass\n\n\nfunc wait() -> void:\n\tawait ready\n\tvar parent: Node = get_parent()\n\tprint(parent, \"\"\"a\nb\"\"\")\n\n\nfunc pick(type: Type) -> void:\n\tmatch type:\n\t\tType.A:\n\t\t\twait()\n\t\t_: pass\n");
+	CHECK(reversal.texts.at("res://unit.pet") == "class_name Unit\nextends Node\nenum Type { A, B }\nvar target: Node\n\n\nfunc heal() -> void:\n\tpass\n\n\nfunc wait() -> void:\n\tawait ready\n\tvar parent: Node = get_parent()\n\tprint(parent, \"a\nb\")\n\n\nfunc pick(type: Type) -> void:\n\tmatch type:\n\t\tType.A:\n\t\t\twait()\n\t\t_: pass\n");
 	CHECK(reversal.texts.at("res://user.pet") == user);
 }

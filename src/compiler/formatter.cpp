@@ -15,22 +15,6 @@ bool is_layout(TokenKind p_kind) {
 	return p_kind == TokenKind::Newline || p_kind == TokenKind::Indent || p_kind == TokenKind::Dedent || p_kind == TokenKind::EndOfFile;
 }
 
-bool is_opening(TokenKind p_kind) {
-	return p_kind == TokenKind::ParenOpen || p_kind == TokenKind::BracketOpen || p_kind == TokenKind::BraceOpen;
-}
-
-bool is_closing(TokenKind p_kind) {
-	return p_kind == TokenKind::ParenClose || p_kind == TokenKind::BracketClose || p_kind == TokenKind::BraceClose;
-}
-
-// How the token changes the depth of brackets.
-int nesting(TokenKind p_kind) {
-	if (is_opening(p_kind)) {
-		return 1;
-	}
-	return is_closing(p_kind) ? -1 : 0;
-}
-
 bool is_unary(TokenKind p_kind) {
 	return p_kind == TokenKind::Minus || p_kind == TokenKind::Plus || p_kind == TokenKind::Bang || p_kind == TokenKind::Tilde || p_kind == TokenKind::Percent;
 }
@@ -261,7 +245,7 @@ class Formatter {
 			t += 2;
 			if (tokens[t].kind == TokenKind::ParenOpen) {
 				for (int depth = 0;; t++) {
-					depth += nesting(tokens[t].kind);
+					depth += bracket_delta(tokens[t].kind);
 					if (depth == 0) {
 						t++;
 						break;
@@ -280,7 +264,7 @@ class Formatter {
 			// A method without a body has no colon outside its brackets.
 			int depth = 0;
 			for (size_t u = t + 1; tokens[u].kind != TokenKind::Newline && tokens[u].kind != TokenKind::EndOfFile; u++) {
-				depth += nesting(tokens[u].kind);
+				depth += bracket_delta(tokens[u].kind);
 				if (depth == 0 && tokens[u].kind == TokenKind::Colon) {
 					spaced = true;
 					break;
@@ -298,7 +282,7 @@ class Formatter {
 	// beyond it, as code the editor comments out does. Before the first line
 	// of a block they are in it; where several blocks end, each belongs to the
 	// one its original column falls in, but to none shallower than the next
-	// comment's (architecture §2.1).
+	// comment's (spec §13.2).
 	void place_comments(const Line *p_next) {
 		if (comments.empty()) {
 			return;

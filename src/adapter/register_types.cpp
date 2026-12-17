@@ -2,7 +2,6 @@
 #include "adapter/pet_language.h"
 #include "adapter/pet_resource_format.h"
 #include "adapter/pet_script.h"
-#include "compiler/compiler.h"
 #include "runtime/method_callable.h"
 #include "runtime/task.h"
 #include "runtime/values.h"
@@ -11,14 +10,15 @@
 #ifdef TOOLS_ENABLED
 #include "adapter/editor/pet_editor_plugin.h"
 #include "adapter/editor/script_compiler.h"
+#include "compiler/compiler.h"
 
 #include <godot_cpp/classes/editor_plugin_registration.hpp>
-#include <godot_cpp/classes/gd_extension_manager.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #endif
 
 #include <gdextension_interface.h>
 #include <godot_cpp/classes/engine.hpp>
+#include <godot_cpp/classes/gd_extension_manager.hpp>
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/resource_saver.hpp>
@@ -31,6 +31,7 @@
 #include <cstring>
 #include <iterator>
 #include <utility>
+#include <vector>
 
 using namespace godot;
 using namespace petrichor;
@@ -38,6 +39,48 @@ using namespace petrichor;
 static PetLanguage *language = nullptr;
 static Ref<PetResourceLoader> loader;
 static Ref<PetResourceSaver> saver;
+
+// The engine frees some of its singletons and the GDExtension objects only
+// after it has closed this library, and then calls the binding of this
+// library that each got when code of this language took it as an Object
+// (docs/engine-facts.md). A freed singleton stays in the engine's list, so
+// they are kept by instance ID at the last level this library initializes,
+// when all of them live.
+static std::vector<uint64_t> singleton_ids;
+
+static void keep_singletons() {
+	singleton_ids.clear();
+	for (const String &name : Engine::get_singleton()->get_singleton_list()) {
+		if (const GDExtensionObjectPtr singleton = gdextension_interface::global_get_singleton(StringName(name)._native_ptr())) {
+			singleton_ids.push_back(gdextension_interface::object_get_instance_id(singleton));
+		}
+	}
+}
+
+static void free_bindings_left() {
+	std::vector<GDExtensionObjectPtr> objects;
+	for (const uint64_t id : singleton_ids) {
+		if (const GDExtensionObjectPtr singleton = gdextension_interface::object_get_instance_from_id(id)) {
+			objects.push_back(singleton);
+		}
+	}
+	// Taken through Variants, which give them no binding of this library;
+	// the GDExtensionManager keeps them alive.
+	GDExtensionManager *extensions = GDExtensionManager::get_singleton();
+	for (const String &path : extensions->get_loaded_extensions()) {
+		const Variant extension = extensions->call("get_extension", path);
+		if (extension.get_type() == Variant::OBJECT && object_pointer(extension)) {
+			objects.push_back(object_pointer(extension));
+		}
+	}
+	// Before godot-cpp frees those of its singletons that this left
+	// (thirdparty/godot-cpp/src/godot.cpp:274-281), which leave its list as
+	// their binding is freed.
+	for (const GDExtensionObjectPtr object : objects) {
+		gdextension_interface::object_free_instance_binding(object, gdextension_interface::token);
+	}
+	singleton_ids.clear();
+}
 
 #ifdef TOOLS_ENABLED
 // core/extension/gdextension_manager.cpp:483-485 (ed1daf0). Without the
@@ -68,19 +111,25 @@ static void connect_extension_signals(bool p_connect) {
 // (tests/engine/differential.py).
 static void turn_off_optimizations() {
 #ifdef TOOLS_ENABLED
-	compiler::Optimizations &compiled = compile_optimizations;
+	bool *places = &compile_optimizations.places;
+	bool *folding = &compile_optimizations.folding;
+	bool *engine_properties = &compile_optimizations.engine_properties;
+	bool *loop_sources = &compile_optimizations.loop_sources;
 #else
-	compiler::Optimizations compiled; // Nothing is compiled here.
+	bool *places = nullptr;
+	bool *folding = nullptr;
+	bool *engine_properties = nullptr;
+	bool *loop_sources = nullptr;
 #endif
 	const std::pair<const char *, bool *> optimizations[] = {
-		{ "places", &compiled.places },
-		{ "folding", &compiled.folding },
+		{ "places", places },
+		{ "folding", folding },
 		{ "engine_calls", &fast_paths.engine_calls },
-		{ "engine_properties", &compiled.engine_properties },
+		{ "engine_properties", engine_properties },
 		{ "builtin_calls", &fast_paths.builtin_calls },
 		{ "scalar_arrays", &fast_paths.scalar_arrays },
 		{ "packed_elements", &fast_paths.packed_elements },
-		{ "loop_sources", &compiled.loop_sources },
+		{ "loop_sources", loop_sources },
 		{ "lazy_tasks", &fast_paths.lazy_tasks },
 	};
 	for (const String &name : OS::get_singleton()->get_environment("PETRICHOR_OFF").split(",", false)) {
@@ -93,14 +142,16 @@ static void turn_off_optimizations() {
 			ERR_PRINT(vformat("PETRICHOR_OFF names \"%s\", which is no optimization. They are %s.", name, names));
 			continue;
 		}
-		*found->second = false;
+		if (found->second) {
+			*found->second = false;
+		}
 	}
 }
 
 #ifdef DEBUG_ENABLED
 // PETRICHOR_RELOAD_EVERY=<n>: in a game, every n-th function of this language
 // entered first has its file reload, from the same text and bytecode, for the
-// tests that compare what programs print with and without (architecture §3).
+// tests that compare what programs print with and without.
 // The count printed at exit tells them that it did.
 static uint64_t reload_every = 0;
 static std::atomic<uint64_t> reloads{ 0 };
@@ -167,6 +218,7 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 		ResourceLoader::get_singleton()->add_resource_format_loader(loader);
 		saver.instantiate();
 		ResourceSaver::get_singleton()->add_resource_format_saver(saver);
+		keep_singletons();
 	}
 
 #ifdef TOOLS_ENABLED
@@ -178,6 +230,17 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 		GDREGISTER_INTERNAL_CLASS(PetEditorPlugin);
 		EditorPlugins::add_by_type<PetEditorPlugin>();
 		connect_extension_signals(true);
+		keep_singletons();
+		// An editor loads this library as it starts, before it makes its main
+		// loop, unless it cannot: when .godot/extension_list.cfg does not list
+		// it, and on Windows while another process holds the copy that each
+		// editor loads. It then loads the library in its first scan, which has
+		// dropped the global classes of this language by then, and makes its
+		// autoloads and plugins next (main/main.cpp:3862, 4477;
+		// core/extension/gdextension_manager.cpp:329-344;
+		// platform/windows/os_windows.cpp:487-501;
+		// editor/file_system/editor_file_system.cpp:333-352; 6b1d992).
+		PetEditorPlugin::loaded_late = Engine::get_singleton()->get_main_loop() != nullptr;
 		// No one sees the log of an editor that pet runs headless, as only pet
 		// passes these arguments. Past the 10,000 lines
 		// it keeps, it drops the first for each new one, walking all the others
@@ -186,7 +249,6 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 		// project's override gives before the user's, as the editor makes it
 		// (editor/settings/editor_settings.cpp:1576-1577), and the plugin takes
 		// the override away as it starts (PetEditorPlugin::_enter_tree()).
-		// Before 4.5 the editor reads no override.
 		if (!ProjectSettings::get_singleton()->has_setting(PetEditorPlugin::LOG_LINES)) {
 			for (const String &arg : OS::get_singleton()->get_cmdline_user_args()) {
 				if (arg.begins_with("--petrichor-")) {
@@ -217,7 +279,6 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 		ResourceLoader::get_singleton()->remove_resource_format_loader(loader);
 		loader.unref();
 
-		tasks::clear();
 		clear_box_types();
 		clear_autoloads();
 		set_instance_resolver(nullptr, nullptr, nullptr, nullptr);
@@ -231,16 +292,7 @@ static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
 	// is what is left a leak (main/main.cpp:5259, 5295-5391, ed1daf0).
 	if (p_level == MODULE_INITIALIZATION_LEVEL_CORE) {
 		vm::report_leaks(PetScript::live_instances());
-		// The engine frees these singletons after it has closed this library,
-		// and would then call the binding one got when a script took it as an
-		// Object (core/register_core_types.cpp:433-487,
-		// core/object/object.cpp:2360-2363; ed1daf0). No platform is without
-		// the other two, as it may be without IP (core/register_core_types.cpp:437).
-		for (const char *name : { "ResourceUID", "IP", "Time" }) {
-			if (const GDExtensionObjectPtr singleton = gdextension_interface::global_get_singleton(StringName(name)._native_ptr())) {
-				gdextension_interface::object_free_instance_binding(singleton, gdextension_interface::token);
-			}
-		}
+		free_bindings_left();
 	}
 }
 

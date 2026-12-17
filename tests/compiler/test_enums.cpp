@@ -24,8 +24,8 @@ FakeProject project() {
 
 TEST_CASE("an enum's values count on from the one before, and its values are ints") {
 	CHECK(errors("var i: int = State.FALL + 1\nvar f: float = State.RUN\nn = s\nvar a: State = State(6)\nvar t: State = State(HIGH + 1)\nvar k: String = Other.keys()[s]").empty());
-	CHECK(contains(errors("var a := State(4)"), "4 is none of the values of State."));
-	CHECK(contains(errors("var a := State(HIGH)"), "4 is none of the values of State."));
+	CHECK(contains(errors("var a := State(4)"), "4 is none of the values of Moves.State."));
+	CHECK(contains(errors("var a := State(HIGH)"), "4 is none of the values of Moves.State."));
 	CHECK(errors("var x: bool = s == State.RUN and s != 1 and s < State.FALL and State.RUN in [s]\nvar m: int = -s + ~State.RUN").empty());
 	// Written as a constant int known at compile time, also from earlier values (spec §4.5).
 	CHECK(errors("pass", "enum Flags { ONE = 1, TWO = ONE << 1, FOUR = TWO << 1 }\n\n").empty());
@@ -57,7 +57,7 @@ TEST_CASE("an enum's name as a value is a read-only Dictionary typed by the enum
 
 TEST_CASE("an enum without the value 0 has no default value (spec §3.7, §4.3)") {
 	CHECK(errors("var t: State\nvar o: Other", "var state: State\n\n").empty());
-	CHECK(contains(errors("var l: Level"), "\"l\" needs an initial value: Level has no value 0 to start at."));
+	CHECK(contains(errors("var l: Level"), "\"l\" needs an initial value: Moves.Level has no value 0 to start at."));
 	CHECK(errors("level = Level.HARD", "var level: Level\n\n").empty()); // A member that must be assigned (spec §6.2).
 	CHECK(errors("pass", "var level := Level.EASY\n\n").empty());
 }
@@ -65,7 +65,7 @@ TEST_CASE("an enum without the value 0 has no default value (spec §3.7, §4.3)"
 TEST_CASE("a match over an enum handles every value or has _ (spec §5.6)") {
 	CHECK(errors("match s:\n\tState.IDLE, State.RUN:\n\t\tpass\n\tState.JUMP:\n\t\tpass\n\tState.FALL:\n\t\tpass").empty());
 	CHECK(errors("match s:\n\tState.IDLE:\n\t\tpass\n\t_:\n\t\tpass").empty());
-	CHECK(contains(errors("match s:\n\tState.IDLE:\n\t\tpass\n\tState.RUN:\n\t\tpass"), "This match over State does not handle JUMP and FALL; handle them or add a `_` branch."));
+	CHECK(contains(errors("match s:\n\tState.IDLE:\n\t\tpass\n\tState.RUN:\n\t\tpass"), "This match over Moves.State does not handle JUMP and FALL; handle them or add a `_` branch."));
 	// Branches with `when` do not count.
 	CHECK(contains(errors("match s:\n\tState.IDLE, State.RUN, State.JUMP:\n\t\tpass\n\tState.FALL when n > 0:\n\t\tpass"), "does not handle FALL;"));
 	CHECK(errors("match n:\n\t1:\n\t\tpass").empty());
@@ -82,6 +82,27 @@ TEST_CASE("an enum of another class is written through its class, if pub (spec �
 	CHECK(errors_in("var lives: int = Player.MAX_LIVES\nvar names: Array[String] = Player.State.keys()\nreturn Player.State.RUN if p == Player.State.IDLE else Player.State(0)").empty());
 	CHECK(contains(errors_in("return 1"), "Cannot return a value of type int as Player.State."));
 	CHECK(contains(errors_in("var s: Player.Secret = Player.Secret.HIDDEN\nreturn p"), "Player.Secret is not pub."));
+}
+
+// Errors name an enum of a file without a class_name by the file's path
+// (spec §8.4), which is no code; the conversion's fix writes it as this file
+// reaches it: through a constant that preloads the file, its own's through
+// its inner class, and none where no name reaches it.
+TEST_CASE("the fix converting to an enum of a file without a class_name writes code that compiles") {
+	FakeProject project;
+	project.add_script("res://x.pet", "extends RefCounted\n\npub enum State { IDLE, RUN }\n\n\npub func set_state(s: State) -> void:\n\tpass\n");
+	const std::string message = "Cannot pass a value of type int as res://x.pet.State. Convert explicitly with res://x.pet.State(x), which checks that it is one of the values.";
+	const std::string constant = "extends Node\n\nconst X = preload(\"res://x.pet\")\n\n\nfunc f(n: int) -> void:\n\tX.new().set_state(n)\n";
+	CHECK(contains(messages(compile_in(constant, project)), message));
+	CHECK(fixed_in(constant, project, "Write X.State(n)") == "res://test.pet:\nextends Node\n\nconst X = preload(\"res://x.pet\")\n\n\nfunc f(n: int) -> void:\n\tX.new().set_state(X.State(n))\n");
+	const std::string around = "extends Node\n\nconst X = preload(\"res://x.pet\")\n\n\nclass Inner:\n\tfunc f(n: int) -> void:\n\t\tX.new().set_state(n)\n";
+	CHECK(fixed_in(around, project, "Write X.State(n)") == "res://test.pet:\nextends Node\n\nconst X = preload(\"res://x.pet\")\n\n\nclass Inner:\n\tfunc f(n: int) -> void:\n\t\tX.new().set_state(X.State(n))\n");
+	const compiler::CompileResult unnamed = compile_in("extends Node\n\n\nfunc f(n: int) -> void:\n\tpreload(\"res://x.pet\").new().set_state(n)\n", project);
+	REQUIRE(unnamed.errors.size() == 1);
+	CHECK(unnamed.errors[0].message == message);
+	CHECK(unnamed.errors[0].fixes.empty());
+	const std::string own = "extends Node\n\nclass Inner:\n\tpub enum State { IDLE, RUN }\n\n\nfunc f(n: int) -> void:\n\tvar s: Inner.State = n\n\tprint(s)\n";
+	CHECK(fixed_in(own, project, "Write Inner.State(n)") == "res://test.pet:\nextends Node\n\nclass Inner:\n\tpub enum State { IDLE, RUN }\n\n\nfunc f(n: int) -> void:\n\tvar s: Inner.State = Inner.State(n)\n\tprint(s)\n");
 }
 
 TEST_CASE("a constant initialized with an enum's name names the same enum (spec §3.7)") {

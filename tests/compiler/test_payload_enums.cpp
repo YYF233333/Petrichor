@@ -1,3 +1,5 @@
+#include "compiler/lower.h"
+#include "compiler/script_classes.h"
 #include "doctest.h"
 #include "helpers.h"
 
@@ -21,13 +23,40 @@ std::string errors(const std::string &p_body) {
 
 } // namespace
 
+TEST_CASE("lowering a file resolves payload enums throughout its inner classes") {
+	const std::string script = "extends RefCounted\n\n"
+							   "class Inner:\n"
+							   "\tclass Nested:\n"
+							   "\t\tenum Detail { Count(n: int), Empty }\n"
+							   "\tenum Choice { A(n: int), B, More(child: Nested.Detail) }\n\n"
+							   "func use(x: Inner.Choice) -> void:\n\tpass\n";
+	compiler::ClassDecl tree;
+	compiler::ScriptClasses classes(fake_engine(), nullptr);
+	compiler::CompileOptions options;
+	options.path = "res://main.pet";
+	compiler::CompileResult result = compiler::compile(script, fake_engine(), options, classes, tree);
+	require_ok(result);
+	const bytecode::Module module = compiler::lower(tree, false, result.errors);
+	CHECK_MESSAGE(result.errors.empty(), messages(result));
+	CHECK(module.types == result.module.types);
+}
+
+#ifdef DEBUG_ENABLED
+TEST_CASE("checking a recursive List releases its payload types") {
+	const compiler::EngineApi &engine = fake_engine();
+	const int64_t before = compiler::Type::Lifetime::live.load();
+	CHECK(contains(messages(compiler::compile("extends Node\n\nenum List { Cons(tail: List), Nil }\n", engine)), "List contains itself through List.Cons.tail"));
+	CHECK(compiler::Type::Lifetime::live.load() - before == 0);
+}
+#endif
+
 TEST_CASE("a variant is made with its fields by name, and compares and orders as a struct does") {
 	CHECK(errors("\tvar a := Command.IDLE\n\tvar b := Command.MOVE(target = Vector3.ZERO)\n\tvar d := Command.ATTACK(power = 2, target = n)\n\tprint(a == b, b != d, s < s)\n\treturn 0").empty());
 	CHECK(contains(errors("\tvar a := Command.MOVE\n\treturn 0"), "Command.MOVE has a payload; make it with Command.MOVE(target = ...)."));
 	CHECK(contains(errors("\tvar a := Command.IDLE()\n\treturn 0"), "Command.IDLE has no payload; write it without parentheses."));
 	CHECK(contains(errors("\tvar a := Command.MOVE(Vector3.ZERO)\n\treturn 0"), "A variant takes its fields by name, as in Command.MOVE(target = ...)."));
 	CHECK(contains(errors("\tvar a := Command.ATTACK(power = 1)\n\treturn 0"), "Command.ATTACK() needs \"target\"."));
-	CHECK(contains(errors("\tvar a := Command(1)\n\treturn 0"), "No int converts to Command, an enum with payloads."));
+	CHECK(contains(errors("\tvar a := Command(1)\n\treturn 0"), "No int converts to Moves.Command, an enum with payloads."));
 	CHECK(contains(errors("\tprint(c.target)\n\treturn 0"), "The fields of a variant are read by match, as in Command.MOVE(var target, ..)."));
 	CHECK(contains(errors("\tprint(c < c)\n\treturn 0"), "Values of type Moves.Command are not ordered"));
 	CHECK(contains(errors("\treturn [1][c]"), "An index must be int, found Moves.Command."));
@@ -63,7 +92,7 @@ TEST_CASE("a pattern takes a variant, a struct or a T? apart, and binds its fiel
 }
 
 TEST_CASE("a match over an enum with payloads or a T? handles every value, also inside the fields") {
-	CHECK(contains(errors("\tmatch c:\n\t\tCommand.IDLE:\n\t\t\treturn 0\n\t\tCommand.MOVE(var target):\n\t\t\treturn 1\n\treturn 2"), "This match over Command does not handle ATTACK(..); handle them or add a `_` branch."));
+	CHECK(contains(errors("\tmatch c:\n\t\tCommand.IDLE:\n\t\t\treturn 0\n\t\tCommand.MOVE(var target):\n\t\t\treturn 1\n\treturn 2"), "This match over Moves.Command does not handle ATTACK(..); handle them or add a `_` branch."));
 	CHECK(contains(errors("\tmatch c:\n\t\tCommand.IDLE, Command.ATTACK(..):\n\t\t\treturn 0\n\t\tCommand.MOVE(target = Vector3.ZERO):\n\t\t\treturn 1\n\treturn 2"), "does not handle other MOVE(..);"));
 	CHECK(contains(errors("\tmatch o:\n\t\tSome(var x):\n\t\t\treturn x\n\treturn 0"), "This match over int? does not handle None;"));
 	// Each Gait and each bool of WALK: every value, so the match ends the function.

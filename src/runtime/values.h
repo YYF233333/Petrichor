@@ -20,7 +20,7 @@
 namespace petrichor {
 
 // How values of each slot type are made, copied, destroyed and exchanged with
-// the engine (architecture §2.2).
+// the engine.
 
 // Fills the table of the engine's functions for each type; once the library is
 // initialized, before any value is made.
@@ -52,11 +52,24 @@ inline godot::Variant::Type type_of(const godot::Variant &p_value) {
 inline const uint8_t *data_of(const godot::Variant &p_value) {
 	return reinterpret_cast<const uint8_t *>(&p_value) + 8;
 }
+// Hot paths leave out godot-cpp's conveniences that cost a lookup or a call
+// into the engine. Its conversion of a Variant to Object * and its
+// ObjectDB::get_instance() find or make the object's wrapper under a lock of
+// the object's (thirdparty/godot-cpp/src/variant/variant.cpp:443-450,
+// thirdparty/godot-cpp/include/godot_cpp/core/object.hpp:110-116,
+// thirdparty/godot-cpp/src/core/object.cpp:39-61; 8070599;
+// core/object/object.cpp:2242-2244; 6b1d992). Where only the engine's pointer
+// or the ID is needed, object_pointer(), object_id_of() and
+// gdextension_interface::object_get_instance_from_id() give it without
+// either. The default is_valid() of a CallableCustom finds the wrapper too,
+// so each Callable of this library overrides it
+// (thirdparty/godot-cpp/src/variant/callable_custom.cpp:100-103; 8070599).
+// StringName::is_empty() and Object::get_instance_id() are each a call into
+// the engine (thirdparty/godot-cpp/binding_generator.py:1405-1428, 2205-2232;
+// 8070599).
 inline uint64_t object_id_of(const godot::Variant &p_value) {
 	return *reinterpret_cast<const uint64_t *>(data_of(p_value));
 }
-// The engine's pointer to the object, without the wrapper godot-cpp would
-// look up for it.
 inline GDExtensionObjectPtr object_pointer(const godot::Variant &p_value) {
 	return *reinterpret_cast<const GDExtensionObjectPtr *>(data_of(p_value) + 8);
 }
@@ -102,7 +115,7 @@ inline bool scalar_from_variant(bytecode::ValueType p_type, const godot::Variant
 // A packed array's slot holds a Variant of its type, which a copy of the slot
 // shares, as GDScript shares the array (spec §3.8). The engine's functions for
 // the type take the array inside it, which the engine's getter of a Variant's
-// insides gives (architecture §2.2).
+// insides gives.
 inline bool is_packed(bytecode::ValueType p_type) {
 	return p_type >= bytecode::ValueType::PackedByteArray && p_type <= bytecode::ValueType::PackedVector4Array;
 }
@@ -174,8 +187,8 @@ struct FieldImage {
 	bool keeps_none_key = false; // As bytecode::FieldDesc's.
 };
 
-// A type of a module's table as the runtime uses it (architecture §2.2): how
-// its values are made, copied, destroyed and exchanged with the engine.
+// A type of a module's table as the runtime uses it: how its values are made,
+// copied, destroyed and exchanged with the engine.
 struct TypeImage {
 	bytecode::TypeKind kind = bytecode::TypeKind::Value;
 	// How a slot holds it in the engine's layout; Void for T?, whose slot is
@@ -230,10 +243,11 @@ godot::Variant to_variant(const TypeImage &p_type, const uint8_t *p_slot);
 // Stores the value when it fits the type, and with `p_check` the type's
 // entry check too, which looks at the elements of a container whose type the
 // engine does not keep: boxes, or containers typed one level deep (spec §3.8).
-// A box of exactly the type is opened. A struct is decoded from a Dictionary
-// whose fields are there or have defaults, as `T.try_from` decodes the field
-// (spec §3.6, §5.3), containers in it into new ones when they are not of the
-// field's type.
+// A box of exactly the type is opened, and for T? one that T takes; any other
+// box fits only Variant and Callable, as the Callable the engine has. A struct
+// is decoded from a Dictionary whose fields are there or have defaults, as
+// `T.try_from` decodes the field (spec §3.6, §5.3), containers in it into new
+// ones when they are not of the field's type.
 bool from_variant(const TypeImage &p_type, const godot::Variant &p_value, uint8_t *p_slot, bool p_check);
 // from_variant() with the entry check, for a value whose mismatch is a
 // program error (spec §8.1): false with why in `r_mismatch`. That stays empty
@@ -243,6 +257,24 @@ bool entry_check(const TypeImage &p_type, const godot::Variant &p_value, uint8_t
 // entry_check() into a slot that keeps its value when the check fails, as a
 // member or a static variable does (spec §7.5).
 bool entry_write(const TypeImage &p_type, const godot::Variant &p_value, uint8_t *p_slot, godot::String &r_mismatch);
+// The value of type `p_from` at `p_src` into a slot of `p_to`, as assigning it
+// converts it (spec §3.14): each Option that `p_to` has over `p_from` is a
+// Some, which the value's Variant would lose (§3.4). Otherwise entry_check()
+// of its Variant, as for a Variant going into another type.
+bool assign_value(const TypeImage &p_from, const uint8_t *p_src, const TypeImage &p_to, uint8_t *p_dst, godot::String &r_mismatch);
+// The Options around a type, and whether a Variant is inside them; -1 layers
+// for a value made from no type of this language.
+struct OptionShape {
+	int layers = -1;
+	bool variant_inside = false;
+};
+OptionShape option_shape(const TypeImage &p_type);
+// Whether a value of a type of the shape `p_from` goes into a type of the
+// shape `p_to` as a Some of it.
+bool adds_options(const OptionShape &p_from, const OptionShape &p_to);
+// entry_check() of the Variant of a value whose type had the shape `p_from`,
+// each Option that `p_type` has over it a Some, as assign_value() makes it.
+bool entry_check_as(const TypeImage &p_type, const godot::Variant &p_value, const OptionShape &p_from, uint8_t *p_slot, godot::String &r_mismatch);
 // `T.try_from(v)` into the slot of a Result[T, ConversionError] (spec §5.3):
 // Ok of the value decoded as a struct's field of type T is (§3.6), or Err
 // naming where it does not fit. False after a default's program error, or a
@@ -264,10 +296,10 @@ godot::Variant encode(const TypeImage &p_type, const uint8_t *p_slot);
 // encoded so.
 godot::Variant encode_variant(const TypeImage &p_type, size_t p_variant, const std::vector<godot::Variant> &p_fields);
 
-// Boxes (architecture §2.2): a container keeps a value of a boxed type in a
-// Callable of this library that cannot be called, compared by the value as
-// containers match keys (spec §5.2), and printed as the value. A key's box
-// hashes the value when it is made.
+// Boxes: a container keeps a value of a boxed type in a Callable of this
+// library that cannot be called, compared by the value as containers match
+// keys (spec §5.2), and printed as the value. A key's box hashes the value
+// when it is made.
 godot::Variant make_box(const TypeImage &p_type, const uint8_t *p_value, bool p_key);
 // The value in a box of exactly the type, or for Task[T]? also of Task[T]; or
 // null.
@@ -289,13 +321,24 @@ bool less_values(const TypeImage &p_type, const uint8_t *p_a, const uint8_t *p_b
 bool variant_less(const godot::Variant &p_a, const godot::Variant &p_b);
 // variant_less() as a Callable, for sort_custom() and bsearch_custom().
 godot::Callable less_callable();
+// Who reads a text that names types of scripts: a diagnostic, or the message
+// of a ConversionError, which is a diagnostic's text (spec §5.3), names them
+// as the compiler's errors do (spec §8.4); the text of a value that GDScript
+// prints, which is no error, names a struct, an enum or an interface by the
+// class_name of the class that declares it and its own name, or else by its
+// own name alone, and a class without class_name by the path of its script,
+// as res://units/camera.pet::Leaf.
+enum class Reader {
+	Diagnostic,
+	Program,
+};
 godot::String entry_mismatch(const TypeImage &p_type, const godot::Variant &p_value);
 godot::Variant default_variant(const TypeImage &p_type);
 // The type as the source writes it: "int?", "Array[Enemy]"…
-godot::String type_description(const TypeImage &p_type);
-// A value as a program error shows it: "Hit(damage = 3, crit = false)",
+godot::String type_description(const TypeImage &p_type, Reader p_reader = Reader::Diagnostic);
+// A value as the source writes it: "Hit(damage = 3, crit = false)",
 // "Command.IDLE", "Err(\"missing\")".
-godot::String value_text(const TypeImage &p_type, const uint8_t *p_slot);
+godot::String value_text(const TypeImage &p_type, const uint8_t *p_slot, Reader p_reader);
 // What the engine sees: NIL for T?, Dictionary for a struct (spec §10.1).
 godot::Variant::Type variant_type(const TypeImage &p_type);
 // `==` of the type: of a struct, field by field (spec §3.6); of an object, by
@@ -306,7 +349,7 @@ bool equal_values(const TypeImage &p_type, const uint8_t *p_a, const uint8_t *p_
 // destroyed by its type; on the C++ stack when it is small.
 class ValueBuffer {
 	const TypeImage &type;
-	alignas(16) uint8_t small[80];
+	alignas(8) uint8_t small[80];
 	std::unique_ptr<uint64_t[]> large;
 
 public:
@@ -375,9 +418,9 @@ SlotLayout SlotLayout::of(uint32_t p_size, const std::vector<T> &p_slots, const 
 // given. A freed object is accepted as it is (spec §3.3).
 bool from_variant(bytecode::ValueType p_type, const godot::Variant &p_value, uint8_t *p_slot, const ValueCheck *p_check = nullptr);
 // Why a value failed the entry check, as its diagnostic says it (spec §8.4):
-// "expected Array[int], found Array[float]", with classes of this language by
-// their class_name.
-godot::String entry_mismatch(bytecode::ValueType p_type, const godot::Variant &p_value, const ValueCheck &p_check);
+// "expected Array[int], found Array[float]", with the types of scripts named
+// for `p_reader`.
+godot::String entry_mismatch(bytecode::ValueType p_type, const godot::Variant &p_value, const ValueCheck &p_check, Reader p_reader = Reader::Diagnostic);
 godot::Variant default_variant(bytecode::ValueType p_type);
 godot::Variant::Type variant_type(bytecode::ValueType p_type);
 // The resource at a path, a script or another, as ResourceLoader loads it;
@@ -429,9 +472,12 @@ void unshare(godot::Variant &r_value);
 void unshare(const TypeImage &p_type, uint8_t *p_slot);
 bool holds_packed(const TypeImage &p_type, const uint8_t *p_slot);
 
+// A class of this language by its path, its file's followed for an inner
+// class by "::" and its names, as diagnostics name it (bytecode::error_name()),
+// also where its script cannot be loaded.
+godot::String class_path_label(const godot::String &p_path);
 // A value as diagnostics name it: by its type or class, "None", "a freed object".
-godot::String describe_value(const godot::Variant &p_value);
-
+godot::String describe_value(const godot::Variant &p_value, Reader p_reader = Reader::Diagnostic);
 // `v is T` of a built-in type: the Variant holds a value of exactly the type,
 // and a typed container one typed exactly so, as GDScript's `is` asks
 // (modules/gdscript/gdscript_vm.cpp:879-895; ed1daf0); any container is an
@@ -453,10 +499,10 @@ inline bool is_none(const godot::Variant &p_value) {
 	return type == godot::Variant::NIL || (type == godot::Variant::OBJECT && object_id_of(p_value) == 0);
 }
 // An object slot holds the data of a Variant with the object, its ObjectID and
-// the engine's pointer, or zeros for None (architecture §2.2). The ObjectID's
-// top bit says whether the object is RefCounted (core/object/object_id.h:45),
-// and the slot then holds a reference to it, which Variants take and drop by
-// the same bit (core/variant/variant.cpp:1074-1092).
+// the engine's pointer, or zeros for None. The ObjectID's top bit says whether
+// the object is RefCounted (core/object/object_id.h:45), and the slot then
+// holds a reference to it, which Variants take and drop by the same bit
+// (core/variant/variant.cpp:1074-1092).
 
 // A Variant with the slot's object that takes no reference, for the engine to
 // read while a call runs; it is never destroyed.

@@ -2,7 +2,7 @@
 
 namespace petrichor::compiler::checking {
 
-/* Inference of a migration (architecture §6.6) */
+/* Inference of a migration (spec §13.4) */
 
 // The slot that a declaration without a type, whose name is token
 // `p_name_token`, is in a migrated file; -1 elsewhere.
@@ -16,7 +16,7 @@ int Checker::untyped_slot(Inflows::Slot p_slot, uint32_t p_name_token) {
 }
 
 // The slot of a variable declared with an int value and no type: GDScript
-// holds it as a Variant, which a float may join (architecture §6.6). It
+// holds it as a Variant, which a float may join. It
 // stays an int as the checks go.
 int Checker::valued_slot(Inflows::Slot p_slot, uint32_t p_name_token) {
 	p_slot.valued = true;
@@ -72,8 +72,8 @@ void Checker::flow(int p_slot, const Type &p_type, const Expr &p_value, Inflows:
 
 // The slot of a declaration with a class written for it, `r_type`, whose
 // value a read in the last round found where a subclass is expected, of an
-// export of scenes of unknown roots, or of untyped Arrays (architecture
-// §6.6); it then has the type tried for it, an Array's elements being the
+// export of scenes of unknown roots, or of untyped Arrays; it
+// then has the type tried for it, an Array's elements being the
 // slot. -1 for any other.
 int Checker::wide_slot(Inflows::Slot p_slot, uint32_t p_name_token, const TypeRef &p_written, Type &r_type, bool p_export) {
 	if (!options.inflows) {
@@ -107,12 +107,12 @@ bool Checker::is_wide(int p_slot) const {
 // The declaration of a migrated file that a value reads: what its name
 // refers to, a member, a parameter, a local or what a function returns.
 std::optional<Inflows::Key> Checker::read_declaration(const Expr &p_value) {
-	if (!options.inflows || !references || p_value.name_token >= cls.source->tokens.size()) {
+	if (!options.inflows || !outputs.references || p_value.name_token >= cls.source->tokens.size()) {
 		return std::nullopt;
 	}
 	const uint32_t offset = cls.source->tokens[p_value.name_token].offset;
-	const auto read = std::find_if(references->rbegin(), references->rend(), [&](const Reference &p_reference) { return p_reference.begin == offset && !p_reference.declares; });
-	if (read == references->rend()) {
+	const auto read = std::find_if(outputs.references->rbegin(), outputs.references->rend(), [&](const Reference &p_reference) { return p_reference.begin == offset && !p_reference.declares; });
+	if (read == outputs.references->rend()) {
 		return std::nullopt;
 	}
 	const DeclId &target = read->target;
@@ -148,7 +148,7 @@ void Checker::read_wide(const Expr &p_value, const Type &p_needed) {
 
 // That a member read of `p_value` is one that its class lacks, which
 // GDScript looks up by name: the declaration that it reads is a slot from the
-// next round (architecture §6.6).
+// next round.
 void Checker::read_lacking(const Expr &p_value, const std::string &p_member) {
 	if (const std::optional<Inflows::Key> key = read_declaration(p_value)) {
 		options.inflows->widened.insert(*key);
@@ -165,7 +165,7 @@ void Checker::need(const Inflows::Key &p_declaration, const Type &p_needed) {
 
 // That the elements of `p_inner`, an untyped Array, are read where
 // `p_needed` is: of its declaration, or of one written as an Array of them
-// that it is read from (architecture §6.6).
+// that it is read from.
 void Checker::needs_element(const Expr &p_inner, const Type &p_needed) {
 	const Expr *read = nullptr;
 	if (p_inner.kind == ExprKind::Subscript) {
@@ -178,9 +178,8 @@ void Checker::needs_element(const Expr &p_inner, const Type &p_needed) {
 	}
 }
 
-// A variable declared without a value, which GDScript starts as null
-// (architecture §6.6): its slot receives that null, and a class type written
-// for it becomes T?.
+// A variable declared without a value, which GDScript starts as null:
+// its slot receives that null, and a class type written for it becomes T?.
 void Checker::starts_null(int p_slot, const TypeRef *p_written, const Type &p_type, uint32_t p_name_token) {
 	if (p_slot >= 0) {
 		flow(p_slot, Type::of(TypeKind::None), TokenRange{ p_name_token, p_name_token }, Inflows::Part::Implicit);
@@ -200,8 +199,8 @@ void Checker::write_optional(const TypeRef &p_written, const std::string &p_owne
 	}
 }
 
-// A use of the value that gives for an int what the same float gives
-// (architecture §6.6), when the value reads a variable named in the source.
+// A use of the value that gives for an int what the same float gives,
+// when the value reads a variable named in the source.
 void Checker::keep(const Expr &p_value) {
 	const bool read = p_value.kind == ExprKind::Name || p_value.kind == ExprKind::Member;
 	if (options.inflows && read && p_value.name_token < cls.source->tokens.size()) {
@@ -228,8 +227,8 @@ int Checker::container_slot(const Expr &p_expr) const {
 	return slot >= 0 && !options.inflows->slots[size_t(slot)].container.empty() ? slot : -1;
 }
 
-// What a method of an empty container's variable puts in it (architecture
-// §6.6); whether `p_base` is one.
+// What a method of an empty container's variable puts in it; whether
+// `p_base` is one.
 bool Checker::fill_container(const Expr &p_base, const Expr &p_call) {
 	const int slot = container_slot(p_base);
 	if (slot < 0) {
@@ -302,14 +301,18 @@ void Checker::error_in_scene(const TokenRange &p_range, const Scene &p_scene, co
 	errors.back().scene = p_scene.path;
 	errors.back().node = p_node;
 }
-void Checker::warn(const TokenRange &p_range, const char *p_warning, const std::string &p_message) {
-	if (!warnings) {
+// A warning, or a hint (spec §1.4), which @warning_ignore takes by its name.
+void Checker::warn(const TokenRange &p_range, const char *p_warning, const std::string &p_message, Severity p_severity, std::optional<Fix> p_fix) {
+	if (!outputs.warnings) {
 		return;
 	}
 	Diagnostic warning{ cls.source->begin(p_range), cls.source->end(p_range), p_message };
-	warning.severity = Severity::Warning;
+	warning.severity = p_severity;
 	warning.warning = p_warning;
-	warnings->push_back(std::move(warning));
+	if (p_fix) {
+		warning.fixes.push_back(std::move(*p_fix));
+	}
+	outputs.warnings->push_back(std::move(warning));
 }
 
 // A quick fix (spec §13.2) that writes each text over its tokens, named
@@ -328,7 +331,7 @@ void Checker::fix(const std::vector<Write> &p_writes, FixKind p_kind) {
 	fix(writing(p_writes, p_kind));
 }
 
-// The automatic fix first (architecture §2.1).
+// The automatic fix first (PETRICHOR_FIX_KINDS in diagnostic.h).
 void Checker::fix(std::optional<Fix> p_fix) {
 	if (p_fix) {
 		std::vector<Fix> &fixes = errors.back().fixes;
@@ -375,8 +378,7 @@ void Checker::error(const TokenRange &p_range, const Refusal &p_refusal) {
 }
 
 // An error about a declaration of another file, hidden or with errors of
-// its own, which no type that a migration tries here causes (architecture
-// §6.6).
+// its own, which no type that a migration tries here causes.
 void Checker::error_elsewhere(const TokenRange &p_range, const std::string &p_message) {
 	error(p_range, p_message);
 	about(p_range, {});
@@ -384,7 +386,7 @@ void Checker::error_elsewhere(const TokenRange &p_range, const std::string &p_me
 
 // Reports why code here cannot use a declaration, if it cannot; whether the
 // check stops there. With the fix that makes it pub, the check goes on as if
-// it were (architecture §2.1).
+// it were.
 bool Checker::refuse(const TokenRange &p_range, const std::optional<Refusal> &p_refusal) {
 	if (p_refusal) {
 		error(p_range, *p_refusal);
@@ -435,37 +437,70 @@ std::string Checker::operand(const Expr &p_expr) const {
 	}
 }
 
-// Gives the error reported last the fix that unwraps `r_value`, a T? (spec
-// §3.4), which fails where GDScript fails on null, when `p_check` holds of the
-// code checked again with the value unwrapped. What else that code lacks
-// stays to fix after it. A value that is not shared, as an object, an Array
-// or a Dictionary is, unwrapped where it is a part of what is assigned, is a
-// copy: the place must take the write, with no errors but those that an
-// automatic fix or another unwrap fixes, as a member that is not pub.
+Checker::Tentative::Tentative(Checker &r_checker, std::unique_ptr<Expr> *p_unwrap) :
+		checker(r_checker), errors(checker.errors.size()), references(checker.outputs.references), node_paths(checker.outputs.node_paths), warnings(checker.outputs.warnings), call_hint(checker.completion ? checker.completion->call_hint : std::string()), hint_at(checker.hint_at), wrapped(p_unwrap) {
+	if (checker.options.inflows) {
+		each_record(checker.options.inflows->records, [&](const auto &record) { records.push_back(record.size()); });
+	}
+	if (wrapped) {
+		std::unique_ptr<Expr> call = synthetic(ExprKind::Call, "unwrap", (*wrapped)->range);
+		call->base = std::move(*wrapped);
+		*wrapped = std::move(call);
+	}
+}
+
+Checker::Tentative::~Tentative() {
+	if (wrapped) {
+		std::unique_ptr<Expr> call = std::move(*wrapped);
+		*wrapped = std::move(call->base);
+	}
+	if (keep) {
+		return;
+	}
+	checker.errors.resize(errors);
+	references.restore(checker.outputs.references);
+	node_paths.restore(checker.outputs.node_paths);
+	warnings.restore(checker.outputs.warnings);
+	if (checker.completion) {
+		checker.completion->call_hint = call_hint;
+	}
+	if (checker.options.inflows) {
+		auto size = records.begin();
+		each_record(checker.options.inflows->records, [&](auto &record) { record.resize(*size++); });
+	}
+	checker.hint_at = hint_at;
+}
+
+std::optional<DeclId> Checker::Tentative::referred_at(uint32_t p_begin) const {
+	const std::vector<Reference> &output = *checker.outputs.references;
+	const auto found = std::find_if(output.begin() + std::ptrdiff_t(references.size), output.end(), [&](const Reference &p_reference) { return p_reference.begin == p_begin; });
+	return found == output.end() ? std::nullopt : std::optional<DeclId>(found->target);
+}
+
 void Checker::fix_unwrap(std::unique_ptr<Expr> &r_value, const std::function<bool()> &p_check) {
 	// Completion shows no errors, and checking again would complete again.
 	if (completion) {
 		return;
 	}
-	const Expr *written = nullptr;
-	for (const Expr *part = assigned; !written && part && (part->kind == ExprKind::Member || part->kind == ExprKind::Subscript); part = part->base.get()) {
-		written = part->base == r_value && r_value->type.kind != TypeKind::Object && !is_shared(r_value->type.unwrapped()) ? part : nullptr;
+	for (const Expr *part = assigned; part && (part->kind == ExprKind::Member || part->kind == ExprKind::Subscript); part = part->base.get()) {
+		if (part->base == r_value && r_value->type.kind != TypeKind::Object && !is_shared(r_value->type.unwrapped())) {
+			return;
+		}
 	}
 	const Write unwrap{ r_value->range, operand(*r_value) + ".unwrap()" };
-	std::unique_ptr<Expr> unwrapped = synthetic(ExprKind::Call, "unwrap", r_value->range);
-	unwrapped->base = std::move(r_value);
-	r_value = std::move(unwrapped);
-	Tentative tried(*this);
-	const bool fits = p_check() && (!written || (check_place(*written) && tried.fixed()));
-	tried.end(false);
-	r_value = std::move(r_value->base);
+	bool fits;
+	{
+		const Tentative tried(*this, &r_value);
+		const ScopedValue<const Expr *> checked(settled, r_value->base.get());
+		fits = p_check();
+	}
 	if (fits) {
 		fix({ unwrap }, FixKind::Unwrap);
 	}
 }
 
 // Gives the error reported last the fix that reaches `p_name` of an Object
-// by name, as GDScript looks it up (architecture §6.6): `p_writes`, and pub
+// by name, as GDScript looks it up: `p_writes`, and pub
 // for each method so named in the project's classes of this language, or
 // each member for a property, which only then can be found by name (spec
 // §10.5). None, and false, where one cannot be pub.
@@ -538,42 +573,38 @@ void Checker::fix_optional(const TypeRef &p_written, const std::string &p_owner)
 // that declares the variable whose initializer holds it the untyped
 // container that GDScript makes of the initializer, when the literal is
 // reached through literals only, whose elements then go where a Variant is
-// expected (spec §3.13, architecture §6.6). An empty initializer says
+// expected (spec §3.13). An empty initializer says
 // nothing of its elements, which the code that fills it may.
 void Checker::fix_untyped(const Expr &p_literal) {
 	const auto reaches = [&](const Expr &p_at, const auto &p_self) -> bool {
 		const bool literal = p_at.kind == ExprKind::ArrayLiteral || p_at.kind == ExprKind::DictionaryLiteral;
 		return &p_at == &p_literal || (literal && std::any_of(p_at.args.begin(), p_at.args.end(), [&](const std::unique_ptr<Expr> &p_arg) { return p_self(*p_arg, p_self); }));
 	};
-	if (!untyped_value || (untyped_value->args.empty() && untyped_filled) || !reaches(*untyped_value, reaches)) {
+	if (!initializer.value || (initializer.value->args.empty() && initializer.filled) || !reaches(*initializer.value, reaches)) {
 		return;
 	}
-	// Over the colon of :=, which GDScript types as the literal.
-	const uint32_t last = untyped_name + (cls.source->tokens[untyped_name + 1].kind == TokenKind::Colon);
-	const std::string type = untyped_value->kind == ExprKind::ArrayLiteral ? "Array" : "Dictionary";
-	fix({ { TokenRange{ untyped_name, last }, cls.source->tokens[untyped_name].text + ": " + type + (last > untyped_name ? " " : "") } }, FixKind::Untyped);
-	untyped_fixed = true;
+	// Over the colon of :=, which GDScript types as the literal
+	// (modules/gdscript/gdscript_analyzer.cpp:2230-2241; 6b1d992).
+	const uint32_t last = initializer.name + (cls.source->tokens[initializer.name + 1].kind == TokenKind::Colon);
+	const std::string type = initializer.value->kind == ExprKind::ArrayLiteral ? "Array" : "Dictionary";
+	fix({ { TokenRange{ initializer.name, last }, cls.source->tokens[initializer.name].text + ": " + type + (last > initializer.name ? " " : "") } }, FixKind::Untyped);
+	initializer.fixed = true;
 }
 
-// A constant's initializer or the default of a parameter `p := …`, which
-// GDScript types as the container the literal is, also an empty one
-// (modules/gdscript/gdscript_analyzer.cpp:2157-2168; ed1daf0).
-Type Checker::check_untyped_whole(Expr &r_value, uint32_t p_name, const Type &p_expected) {
-	const Expr *value = std::exchange(untyped_value, &r_value);
-	const uint32_t name = std::exchange(untyped_name, p_name);
-	const bool fixed = std::exchange(untyped_fixed, false);
-	const bool filled = std::exchange(untyped_filled, false);
-	const Type type = check_value(r_value, p_expected);
-	untyped_value = value;
-	untyped_name = name;
-	untyped_fixed = fixed;
-	untyped_filled = filled;
-	return type;
+Type Checker::check_initializer(Expr &r_value, const Type &p_expected, Initializer p_initializer) {
+	const ScopedValue scope(initializer, p_initializer);
+	return check_value(r_value, p_expected);
 }
 
 // Gives the error reported last the fix that makes the parameter `p_param`,
 // in this file or else in that of the class at `p_owner`, take the T? that a
-// signal passes it, as GDScript passes the null on (architecture §6.6).
+// signal passes it, as GDScript passes the null on: it checks no emit
+// against the signal (core/variant/variant_call.cpp:2467,
+// modules/gdscript/gdscript_analyzer.cpp:5976-5995, 6135-6148; 6b1d992),
+// calls each connection with the arguments given
+// (core/object/object.cpp:1324-1367; 6b1d992), and a parameter of an object
+// type takes null (modules/gdscript/gdscript_vm.cpp:554-564,
+// modules/gdscript/gdscript_function.cpp:83-86, 102-106; 6b1d992).
 void Checker::fix_taking_none(const Type &p_passed, const ParamDecl *p_param, const std::string &p_owner) {
 	if (p_param && p_param->declared_type && p_passed.kind == TypeKind::Object && p_passed.nullable && assignable(p_passed.unwrapped(), p_param->type)) {
 		fix_optional(*p_param->declared_type, p_owner);
@@ -607,7 +638,7 @@ bool Checker::variant_in_gdscript(const Expr &p_target) const {
 	return variable && !variable->declared_type && !variable->infers_type;
 }
 
-/* References (architecture §2.1) */
+/* References */
 
 // A name of this file, unless the compiler made it or a syntax error left
 // it empty; the entry, if one is recorded.
@@ -624,15 +655,15 @@ Reference *Checker::refer(uint32_t p_token, const DeclId &p_target, std::optiona
 }
 
 Reference *Checker::refer_bytes(uint32_t p_begin, uint32_t p_end, const DeclId &p_target) {
-	if (!references) {
+	if (!outputs.references) {
 		return nullptr;
 	}
 	Reference reference;
 	reference.target = p_target;
 	reference.begin = p_begin;
 	reference.end = p_end;
-	references->push_back(std::move(reference));
-	return &references->back();
+	outputs.references->push_back(std::move(reference));
+	return &outputs.references->back();
 }
 
 void Checker::refer_local(uint32_t p_token, const Type &p_type, bool p_constant) {
@@ -673,7 +704,7 @@ const ClassDecl *Checker::script_decl(const std::string &p_path) const {
 	}
 	if (Checker *local = file ? file->find(p_path) : nullptr) {
 		local->declare();
-		return local->state == State::Declared && !local->declared ? nullptr : &local->cls;
+		return local->state == State::Declared && !local->cls.declared ? nullptr : &local->cls;
 	}
 	return classes.declarations(p_path);
 }
@@ -698,7 +729,7 @@ std::optional<std::string> Checker::broken(const void *p_decl, const std::string
 	if (!found) {
 		return std::nullopt;
 	}
-	return p_what + " has errors (" + found->first + ", line " + std::to_string(found->second) + ").";
+	return p_what + " has errors " + errors_at(p_what, *found) + ".";
 }
 
 // The message for a name that the class at `p_script` lacks, which a
@@ -716,6 +747,10 @@ std::string Checker::missing(std::string p_message, const std::string &p_script)
 
 std::string Checker::display_name(const ClassDecl &p_decl, const std::string &p_path) const {
 	return class_display_name(p_path.find("::") == std::string::npos ? &p_decl : script_header(script_file(p_path)), p_path);
+}
+
+std::string Checker::error_name(const ClassDecl &p_decl, const std::string &p_path) const {
+	return class_error_name(p_path.find("::") == std::string::npos ? &p_decl : script_header(script_file(p_path)), p_path);
 }
 
 /* Inner classes (spec §4.1) */
@@ -781,7 +816,7 @@ bool Checker::declares_constant(const std::string &p_name) const {
 bool Checker::refuse_ambiguous_engine_name(const std::string &p_name, const TokenRange &p_at, bool p_of_self, bool p_constant) {
 	for (Checker *around = outer_checker; around; around = around->outer_checker) {
 		if (p_constant ? around->declares_constant(p_name) : around->declares_in_script(p_name)) {
-			error(p_at, "\"" + p_name + "\" is both a name of " + cls.native_base + ", which " + display_name(cls, options.path) + " extends, and one of " + display_name(around->cls, around->path()) + "; write " + (p_of_self ? std::string("self") : cls.native_base) + "." + p_name + " or " + display_name(around->cls, around->path()) + "." + p_name + ".");
+			error(p_at, "\"" + p_name + "\" is both a name of " + cls.native_base + ", which " + error_name(cls, options.path) + " extends, and one of " + error_name(around->cls, around->path()) + "; write " + (p_of_self ? std::string("self") : cls.native_base) + "." + p_name + " or " + error_name(around->cls, around->path()) + "." + p_name + ".");
 			return true;
 		}
 	}
@@ -859,7 +894,7 @@ Type Checker::class_value(Expr &r_expr, const std::string &p_path) {
 	}
 	refer(r_expr.name_token, script_id(p_path));
 	const size_t inner = p_path.rfind("::");
-	if (refuse(r_expr.range, inner == std::string::npos ? std::nullopt : hidden(*header, p_path.substr(0, inner), [&] { return display_name(*header, p_path) + " is not pub."; }))) {
+	if (refuse(r_expr.range, inner == std::string::npos ? std::nullopt : hidden(*header, p_path.substr(0, inner), [&] { return error_name(*header, p_path) + " is not pub."; }))) {
 		return set(r_expr, Type::of(TypeKind::Error));
 	}
 	r_expr.target = Target::ClassScript;
@@ -915,12 +950,30 @@ Type Checker::value_around(Expr &r_expr, Checker &r_around) {
 
 // Without its members while only the declarations are checked, when the
 // script being loaded may load no other.
+//
+// A GDScript script that failed to compile is left half prepared once a
+// script that extends it compiles, which fills its engine class, variables,
+// constants and signals anew and none of its functions
+// (modules/gdscript/gdscript_compiler.cpp:2719-2762, 2783, 2803-2826,
+// 2843-3011; 6b1d992), while a script that compiled lists each function
+// declared at its top level (2539-2541, 3017-3025). So a script whose source
+// declares a function while the engine lists none of its own cannot be read,
+// nor can one that extends it.
 const ForeignClass *Checker::foreign_class(const std::string &p_path) const {
-	auto found = foreign_classes.find(p_path);
-	if (found == foreign_classes.end()) {
-		found = foreign_classes.emplace(p_path, options.project ? options.project->foreign_class(p_path, !loading()) : std::nullopt).first;
+	const auto found = foreign_classes.find(p_path);
+	if (found != foreign_classes.end()) {
+		return found->second ? &*found->second : nullptr;
 	}
-	return found->second ? &*found->second : nullptr;
+	std::optional<ForeignClass> &kept = foreign_classes[p_path]; // Unreadable while its bases are read.
+	std::optional<ForeignClass> foreign = options.project ? options.project->foreign_class(p_path, !loading()) : std::nullopt;
+	if (foreign && foreign->members_known && has_extension(p_path, { ".gd" })) {
+		const bool own = std::any_of(foreign->methods.begin(), foreign->methods.end(), [&](const EngineMethod &p_method) { return p_method.owner == p_path; });
+		if ((!own && options.project->declares_functions(p_path)) || (has_extension(foreign->base, { ".gd" }) && !foreign_class(foreign->base))) {
+			foreign.reset();
+		}
+	}
+	kept = std::move(foreign);
+	return kept ? &*kept : nullptr;
 }
 
 // The class an autoload's name stands for, as a value and in a type (spec
@@ -944,7 +997,11 @@ std::optional<Type> Checker::autoload_class(const std::string &p_name, const Tok
 			return scene_node_type(p_at, *root, "The root of the autoload " + p_name);
 		}
 	} else if (const ForeignClass *foreign = foreign_class(path); foreign && !foreign->native.empty()) {
-		return Type::script_class(p_name, path, foreign->native);
+		// Named as code writes it, by the autoload, and in errors as its
+		// script is named at run time.
+		Type type = Type::script_class(p_name, path, foreign->native);
+		type.names = { bytecode::error_name(foreign->name, path) };
+		return type;
 	} else if (loading()) {
 		// Without loading it, which only the declarations do not, a script without a global name is not known.
 		return Type::of(TypeKind::Error);
@@ -985,13 +1042,19 @@ Type Checker::localized(Type p_type) {
 	return local;
 }
 
+// A class as errors name it, followed by the path of its script where the
+// name is its class_name: Legacy (res://legacy.gd).
+static std::string with_path(const std::string &p_name, const std::string &p_path) {
+	return p_name.rfind(script_file(p_path), 0) == 0 ? p_name : p_name + " (" + p_path + ")";
+}
+
 // While only the declarations are checked, the members of a class of
 // another language are not known, as the scenes are not.
 Type Checker::unknown_foreign(Expr &r_expr, const Type &p_class) {
 	if (loading()) {
 		return set(r_expr, Type::of(TypeKind::Error));
 	}
-	return fail(r_expr, p_class.name + " (" + p_class.script + ") cannot be read.");
+	return fail(r_expr, with_path(p_class.error_name(), p_class.script) + " cannot be read.");
 }
 
 // GDScript has no pub: its members are all reached by name.
@@ -1003,7 +1066,7 @@ std::optional<Type> Checker::foreign_member(Expr &r_expr, const Type &p_class) {
 	for (const EngineProperty &property : foreign->properties) {
 		if (property.name == r_expr.text) {
 			if (!property.type.is_storable()) {
-				return fail(r_expr, "The property \"" + r_expr.text + "\" has type " + property.type.to_string() + ", which is not supported yet.");
+				return fail(r_expr, "The property \"" + r_expr.text + "\" has type " + property.type.error_text() + ", which is not supported yet.");
 			}
 			r_expr.target = Target::ObjectProperty;
 			r_expr.owner = p_class.engine_class();
@@ -1107,9 +1170,20 @@ bool Checker::is_a(const Type &p_from, const Type &p_to) const {
 	return engine.inherits(p_from.engine_class(), p_to.name);
 }
 
-std::vector<Type> Checker::fields(const Type &p_struct) const {
+VariantFields Checker::variant_fields(const Type &p_type, size_t p_index) const {
+	const ClassDecl *owner = p_type.is_script_payload_enum() ? script_decl(p_type.script) : nullptr;
+	return compiler::variant_fields(p_type, p_index, owner ? owner->find_enum(p_type.interface_name()) : nullptr);
+}
+
+std::vector<Type> Checker::fields(const Type &p_type) const {
 	std::vector<Type> types;
-	if (const StructDecl *decl = struct_decl(p_struct)) {
+	if (p_type.kind == TypeKind::PayloadEnum) {
+		for (size_t i = 0; i < p_type.values->list.size(); i++) {
+			for (const auto &[name, type] : variant_fields(p_type, i)) {
+				types.push_back(type);
+			}
+		}
+	} else if (const StructDecl *decl = struct_decl(p_type)) {
 		for (const VarDecl &field : decl->fields) {
 			types.push_back(field.type);
 		}
@@ -1213,7 +1287,7 @@ std::optional<Type> Checker::script_type(const TypeRef &p_ref) {
 		const std::string inner = inner_class_path(path, names[i]);
 		if (inner.empty()) {
 			if (i + 1 < names.size()) {
-				error(p_ref.range, missing(display_name(*header, path) + " declares no class \"" + names[i] + "\".", path));
+				error(p_ref.range, missing(error_name(*header, path) + " declares no class \"" + names[i] + "\".", path));
 				return Type::of(TypeKind::Error);
 			}
 			break;
@@ -1238,7 +1312,7 @@ std::optional<Type> Checker::script_type(const TypeRef &p_ref) {
 			if (refuse(p_ref.range, hidden(interface, path, written_not_pub))) {
 				return Type::of(TypeKind::Error);
 			}
-			if (const auto message = broken(&interface, display_name(*header, path) + "." + inner)) {
+			if (const auto message = broken(&interface, error_name(*header, path) + "." + inner)) {
 				error_elsewhere(p_ref.range, *message);
 				return Type::of(TypeKind::Error);
 			}
@@ -1254,31 +1328,31 @@ std::optional<Type> Checker::script_type(const TypeRef &p_ref) {
 		// structs name each other.
 		const ClassDecl *checked = script_decl(path);
 		const StructDecl *checked_struct = checked ? checked->find_struct(inner) : nullptr;
-		if (const auto message = broken(checked_struct ? checked_struct : found, display_name(*header, path) + "." + inner)) {
+		if (const auto message = broken(checked_struct ? checked_struct : found, error_name(*header, path) + "." + inner)) {
 			error_elsewhere(p_ref.range, *message);
 			return Type::of(TypeKind::Error);
 		}
 		refer(at, script_id(path, inner));
 		return Type::structure(display_name(*header, path) + "." + inner, path);
 	}
-	if (std::any_of(header->enums.begin(), header->enums.end(), [&](const EnumDecl &p_enum) { return p_enum.name == inner; })) {
+	if (find_named(header->enums, inner)) {
 		const ClassDecl *checked = path == options.path ? &cls : script_decl(path);
 		const EnumDecl *found = checked ? checked->find_enum(inner) : nullptr;
 		if (!found) {
-			error(p_ref.range, display_name(*header, path) + " (" + path + ") has errors.");
+			error(p_ref.range, with_path(error_name(*header, path), path) + " has errors.");
 			return Type::of(TypeKind::Error);
 		}
 		if (refuse(p_ref.range, hidden(*found, path, written_not_pub))) {
 			return Type::of(TypeKind::Error);
 		}
-		if (const auto message = broken(found, display_name(*header, path) + "." + inner)) {
+		if (const auto message = broken(found, error_name(*header, path) + "." + inner)) {
 			error_elsewhere(p_ref.range, *message);
 			return Type::of(TypeKind::Error);
 		}
 		refer(at, script_id(found->script, inner));
 		return found->type;
 	}
-	error(p_ref.range, missing(display_name(*header, path) + " declares no class, interface, struct or enum \"" + inner + "\".", path));
+	error(p_ref.range, missing(error_name(*header, path) + " declares no class, interface, struct or enum \"" + inner + "\".", path));
 	return Type::of(TypeKind::Error);
 }
 
@@ -1287,7 +1361,7 @@ std::optional<Type> Checker::script_type(const TypeRef &p_ref) {
 // files' class names (spec §4.1).
 bool Checker::declares_type(const std::string &p_name) const {
 	const auto declared = [&](const ClassDecl &p_class) {
-		return p_class.find_struct(p_name) || p_class.find_enum(p_name) || std::any_of(p_class.interfaces.begin(), p_class.interfaces.end(), [&](const InterfaceDecl &p_interface) { return p_interface.name == p_name; });
+		return p_class.find_struct(p_name) || p_class.find_enum(p_name) || find_named(p_class.interfaces, p_name);
 	};
 	const Checker *around = class_around(p_name);
 	return declared(cls) || (around && declared(around->cls));
@@ -1301,11 +1375,9 @@ std::optional<Type> Checker::own_type(const std::string &p_name, uint32_t p_toke
 		refer(p_token, alias_id(p_name));
 		return decl ? decl->type : *aliased;
 	}
-	for (const InterfaceDecl &interface : cls.interfaces) {
-		if (interface.name == p_name) {
-			refer(p_token, script_id(options.path, interface.name));
-			return Type::interface(display_name(cls, options.path) + "." + interface.name, options.path);
-		}
+	if (find_named(cls.interfaces, p_name)) {
+		refer(p_token, script_id(options.path, p_name));
+		return Type::interface(display_name(cls, options.path) + "." + p_name, options.path);
 	}
 	if (cls.find_struct(p_name)) {
 		refer(p_token, script_id(options.path, p_name));
@@ -1507,7 +1579,7 @@ Type Checker::resolve_generic(const TypeRef &p_ref) {
 			return root;
 		}
 		if (root.kind != TypeKind::Object || root.nullable || !is_a(root, Type::object("Node"))) {
-			error(p_ref.args[0].range, "The root of a scene is a node, not " + root.to_string() + ".");
+			error(p_ref.args[0].range, "The root of a scene is a node, not " + root.error_text() + ".");
 			return Type::of(TypeKind::Error);
 		}
 		return Type::scene(root);
@@ -1531,7 +1603,7 @@ Type Checker::resolve_generic(const TypeRef &p_ref) {
 Type Checker::container_element(const TypeRef &p_ref, const std::string &p_what) {
 	const Type element = resolve(p_ref, false);
 	if (!element.is_error() && !element.args.empty() && !is_boxed(element) && !is_typed_container(element) && !is_typed_scene(element)) {
-		error(p_ref.range, p_what + element.to_string() + " are not supported yet.");
+		error(p_ref.range, p_what + element.error_text() + " are not supported yet.");
 		return Type::of(TypeKind::Error);
 	}
 	return element;
@@ -1549,10 +1621,10 @@ Type Checker::function_type(const FuncDecl &p_function) {
 std::string Checker::signature_text(const FuncDecl &p_function) {
 	Type type = signature_of(p_function).type();
 	if (p_function.has_rest()) {
-		type.args.push_back(Type::builtin("..." + p_function.params.back().type.to_string())); // Only written out.
+		type.args.push_back(Type::builtin("..." + p_function.params.back().type.error_text())); // Only written out.
 		type.optional_params = 0;
 	}
-	return type.to_string();
+	return type.error_text();
 }
 
 /* Results of expressions */
@@ -1592,7 +1664,7 @@ Type Checker::fail_receiver(Expr &r_call, const std::string &p_message) {
 }
 
 // In a migration, that the error just reported at `p_error` is about the
-// places of `p_places`, not its own range (architecture §6.6).
+// places of `p_places`, not its own range.
 void Checker::about(const TokenRange &p_error, std::initializer_list<TokenRange> p_places) {
 	if (!options.inflows) {
 		return;
@@ -1783,11 +1855,7 @@ void Checker::init_reads(const Expr &p_expr, const std::set<int> &p_assigned, st
 	if (member && (member->must_assign || member->is_late) && !p_assigned.count(p_expr.index) && r_reported.insert(p_expr.index).second) {
 		error(p_expr.range, "_init reads \"" + p_expr.text + "\" before assigning it: " + (member->is_late ? "an @late member has a value only once code assigns it." : "a member that must be assigned gets its value from the scene or the creator only after _init."));
 	}
-	for_each_child(p_expr, [&](const auto &p_child) {
-		if constexpr (std::is_same_v<std::decay_t<decltype(p_child)>, Expr>) {
-			init_reads(p_child, p_assigned, r_reported);
-		}
-	});
+	for_each_operand(p_expr, [&](const Expr &p_child) { init_reads(p_child, p_assigned, r_reported); });
 }
 
 // A setter of a member that must be assigned which may reach an await
@@ -1802,11 +1870,7 @@ void Checker::check_setter_awaits(const FuncDecl &p_setter, int p_member) {
 		if (p_expr.kind == ExprKind::Lambda) {
 			return; // It runs later.
 		}
-		for_each_child(p_expr, [&](const auto &p_child) {
-			if constexpr (std::is_same_v<std::decay_t<decltype(p_child)>, Expr>) {
-				visit(p_child, r_assigned);
-			}
-		});
+		for_each_operand(p_expr, [&](const Expr &p_child) { visit(p_child, r_assigned); });
 		const bool on_self = !p_expr.base || p_expr.base->kind == ExprKind::Self;
 		if (p_expr.kind == ExprKind::Call && on_self && (p_expr.target == Target::ScriptFunction || p_expr.target == Target::ScriptMethod || p_expr.target == Target::SuperMethod)) {
 			r_assigned.insert(p_member);
@@ -1870,15 +1934,14 @@ void Checker::declare() {
 		return;
 	}
 	state = State::Declaring;
-	declared = declare_class();
-	cls.declared = declared;
+	cls.declared = declare_class();
 	state = State::Declared;
 }
 
 // _init's body, once, after those of the classes of this file it extends:
 // the other bodies use what it assigns, and super() what theirs do.
 void Checker::check_init() {
-	if (init_checked || !declared) {
+	if (init_checked || !cls.declared) {
 		return;
 	}
 	init_checked = true;
@@ -1893,7 +1956,7 @@ void Checker::check_init() {
 }
 
 void Checker::check_function_bodies() {
-	if (!declared) {
+	if (!cls.declared) {
 		return;
 	}
 	check_init();
@@ -1930,7 +1993,7 @@ void Checker::check_function_bodies() {
 // The checks of how the scene, alone in `r_scene`, places the class; the
 // check holds it until it gives it back at the end.
 void Checker::check_scene(std::vector<Scene> &r_scene) {
-	if (!declared) {
+	if (!cls.declared) {
 		return;
 	}
 	scenes.swap(r_scene);
@@ -2000,7 +2063,7 @@ bool Checker::declare_class() {
 		std::unordered_set<std::string> seen{ options.path };
 		for (std::string path = cls.base_script; !path.empty();) {
 			if (!seen.insert(path).second) {
-				error(cls.extends_token, "Inheritance cycle involving " + path + ".");
+				error(cls.extends_token, "Inheritance cycle involving " + class_error_name(script_header(script_file(path)), path) + ".");
 				return false;
 			}
 			const ClassDecl *header = script_header(path);
@@ -2022,10 +2085,10 @@ bool Checker::declare_class() {
 		if (Checker *local = file->find(cls.base_script)) {
 			local->declare();
 			if (local->state != State::Declared) {
-				error(cls.extends_token, display_name(local->cls, local->path()) + " uses " + display_name(cls, options.path) + " in its declarations, so it cannot be its base class.");
+				error(cls.extends_token, error_name(local->cls, local->path()) + " uses " + error_name(cls, options.path) + " in its declarations, so it cannot be its base class.");
 				return false;
 			}
-			parent = local->declared ? &local->cls : nullptr;
+			parent = local->cls.declared ? &local->cls : nullptr;
 		} else {
 			parent = classes.declarations(cls.base_script, !loading());
 			// Checked all the same, but without bytecode, as its base has none.
@@ -2214,10 +2277,22 @@ void SceneChecks::check(std::vector<Scene> &r_scene, std::vector<Diagnostic> &r_
 
 namespace {
 
-// A literal path on this node, as get_node("…") or has_node("…") takes one.
-const Expr *literal_path_arg(const Expr &p_call, const char *p_method) {
-	const bool own = p_call.kind == ExprKind::Call && p_call.text == p_method && (!p_call.base || p_call.base->kind == ExprKind::Self);
-	return own && p_call.args.size() == 1 && p_call.args[0]->kind == ExprKind::StringLiteral && p_call.arg_names.empty() ? p_call.args[0].get() : nullptr;
+// The path from this node that a call of `p_method` of one String takes, as
+// get_node("…") or has_node("…"): on self, or on a node path on this node,
+// joined to it (spec §7.1). nullopt for a path from the root.
+std::optional<std::string> joined_path(const Expr &p_call, const char *p_method) {
+	if (p_call.kind != ExprKind::Call || p_call.text != p_method || p_call.args.size() != 1 || p_call.args[0]->kind != ExprKind::StringLiteral || !p_call.arg_names.empty()) {
+		return std::nullopt;
+	}
+	const std::string &path = p_call.args[0]->text;
+	if (!path.empty() && path[0] == '/') {
+		return std::nullopt;
+	}
+	if (!p_call.base || p_call.base->kind == ExprKind::Self) {
+		return path;
+	}
+	const std::optional<std::string> base = self_path(*p_call.base);
+	return base ? std::optional<std::string>(*base + "/" + path) : std::nullopt;
 }
 
 // The paths that a condition tests with has_node(), alone or joined by `and`.
@@ -2225,14 +2300,21 @@ void tested_paths(const Expr &p_condition, std::vector<std::string> &r_paths) {
 	if (p_condition.kind == ExprKind::Binary && p_condition.op == TokenKind::And) {
 		tested_paths(*p_condition.left, r_paths);
 		tested_paths(*p_condition.right, r_paths);
-	} else if (const Expr *path = literal_path_arg(p_condition, "has_node")) {
-		r_paths.push_back(path->text);
+	} else if (const std::optional<std::string> path = joined_path(p_condition, "has_node")) {
+		r_paths.push_back(*path);
 	}
 }
 
 } // namespace
 
-void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &, bool)> &p_fn) {
+std::optional<std::string> self_path(const Expr &p_expr) {
+	if (p_expr.kind == ExprKind::GetNode) {
+		return p_expr.text.empty() || p_expr.text[0] == '/' ? std::nullopt : std::optional<std::string>(p_expr.text);
+	}
+	return joined_path(p_expr, "get_node");
+}
+
+void for_each_node_path(const ClassDecl &p_class, const std::function<void(const Expr &, const std::string &, bool)> &p_fn) {
 	std::vector<std::string> guarded;
 	const auto visit = [&](const auto &p_self, const auto &p_node) -> void {
 		using Node = std::decay_t<decltype(p_node)>;
@@ -2259,24 +2341,15 @@ void for_each_node_path(const ClassDecl &p_class, const std::function<void(const
 				return;
 			}
 		} else if constexpr (std::is_same_v<Node, Expr>) {
-			const Expr *literal = literal_path_arg(p_node, "get_node");
-			literal = literal ? literal : literal_path_arg(p_node, "get_node_or_null");
-			if (p_node.kind == ExprKind::GetNode || literal) {
-				const std::string &path = literal ? literal->text : p_node.text;
-				p_fn(p_node, std::find(guarded.begin(), guarded.end(), path) != guarded.end());
+			std::optional<std::string> path = p_node.kind == ExprKind::GetNode ? std::optional<std::string>(p_node.text) : joined_path(p_node, "get_node");
+			path = path ? path : joined_path(p_node, "get_node_or_null");
+			if (path) {
+				p_fn(p_node, *path, std::find(guarded.begin(), guarded.end(), *path) != guarded.end());
 			}
 		}
 		for_each_child(p_node, [&](const auto &p_child) { p_self(p_self, p_child); });
 	};
 	visit(visit, p_class);
-}
-
-std::vector<std::pair<std::string, bool>> export_annotations() {
-	std::vector<std::pair<std::string, bool>> names = { { "export_custom", true } };
-	for (const HintAnnotation &annotation : HINT_ANNOTATIONS) {
-		names.emplace_back(annotation.name, annotation.most > 0);
-	}
-	return names;
 }
 
 std::string signature(const std::string &p_name, std::vector<std::string> p_params, bool p_vararg, int p_current, const std::string &p_result) {

@@ -1,33 +1,35 @@
+<!-- Generated from docs/status.zh.md, git blob d10d6212485ef9f498ac911da1d2dde13c486e44 -->
+
 # Status and Roadmap
 
 中文：[status.zh.md](status.zh.md)
 
-Petrichor is in its 0.x preview series to gather feedback on the language semantics before 1.0. This page says what it is fit for today, what each release so far brought, and what the next ones plan.
+Petrichor is in 0.x preview, starting from its first public release, 0.1. The goal is to gather feedback on the language semantics before 1.0. This page explains which projects it suits today, what each release so far has added, and what upcoming releases plan to cover.
 
 ## What to expect today
 
-Petrichor suits projects that already rely heavily on typed GDScript and can accommodate code changes during 0.x.
+Petrichor suits projects that already rely heavily on typed GDScript and can accommodate code changes as semantics evolve during 0.x.
 
-- **Stability.** Before 0.9, language semantics may still change, and the [changelog](../CHANGELOG.md) lists every breaking change. From 0.9 onward, upgrades do not silently change what existing code means; any breaking semantic change turns the old form into a compile error.
-- **Differences from GDScript.** A few constructs deliberately behave differently from GDScript without a compile error. The [specification](language-spec.md#12-relation-to-gdscript) lists each one, and they stay open for feedback until 0.9.
-- **Engine versions.** Petrichor supports Godot 4.4 and later. Before 4.7, Godot does not tell which scenes have unsaved changes, so a few editor features work differently; see [Older Godot versions](getting-started.md#older-godot-versions).
-- **Mobile and the Web.** Exports to Android (7.0 and later) and the Web are new in 0.4. They run in CI on emulators and in a browser; Android on ARM devices has not run yet. iOS libraries are in the package but untested, so iOS is not yet supported.
-- **Migration and the way back.** `pet migrate` leaves a compile error wherever a change needs your judgment, with quick fixes to settle it. Scripts with `@tool` stay in GDScript until 0.5. Files sticking to GDScript-compatible features convert back to GDScript even if Petrichor is discontinued. Files using Petrichor-only features such as `struct` or `Result` are not converted back, and the tool lists each place.
-- **Bytecode.** Compiled bytecode is not compatible across builds, so upgrading recompiles every script.
-- **Not in yet.** Editor lints and standard-library extensions are not in yet. Neither is tied to a release; each ships with whichever 0.x it is ready for.
+- **Stability.** Before 0.9, semantics may still change, and every incompatible change is listed in the [CHANGELOG](../CHANGELOG.md). From 0.9 onward, upgrades will not silently change what existing code means: when a rule changes, the old form becomes a compile error.
+- **Differences from GDScript.** A few forms are written as in GDScript yet behave differently without raising a compile error. The [language specification](language-spec.md#12-relation-to-gdscript) lists each one, and all remain open for discussion until 0.9.
+- **Engine versions.** Godot 4.5 and later are supported. Before 4.7, Godot does not report which scenes have unsaved changes, so a few editor features behave differently; see [Older Godot versions](getting-started.md#older-godot-versions).
+- **Mobile and the Web.** Since 0.4, games export to Android (7.0 and later) and the Web, with CI running them on emulators and in a browser. The ARM Android libraries have not been run on hardware yet. The addon package also includes iOS libraries, but they are untested, so iOS is not supported yet.
+- **Migration and the way back.** `pet migrate` leaves a compile error with quick fixes wherever a change needs your judgment. Since 0.5, `@tool` scripts and their inheritance trees migrate by the same rules as other scripts. Scripts without Petrichor-only features can return to GDScript at any time, even if Petrichor stops being maintained. Files using features such as `struct` or `Result` are skipped, and the tool lists each place.
+- **Bytecode.** Bytecode is not compatible across builds, so every script must be recompiled after an upgrade.
+- **Not in yet.** Editor lints and standard-library extensions are not included yet. Neither is tied to a specific release; each will ship as soon as it is ready.
 
 ## Releases so far
 
-- **0.2.x**: Core static language, scene checking, built-in editor and LSP/VS Code tooling, `pet` CLI, and prebuilt desktop libraries.
-- **0.3.x**: The two-way GDScript migration tool, toolchain speed on projects with a thousand scripts, and builds for Godot 4.4–4.6.
-- **0.4 (current)**: Android and Web exports, double-precision engines, packed arrays shared as in GDScript, and faster member access.
+- **0.2.x**: The core static language, scene checking, built-in editor and VS Code/LSP tooling, the `pet` CLI, and prebuilt libraries for the three desktop platforms.
+- **0.3.x**: The two-way GDScript migration tool, faster tooling on large projects of around a thousand scripts, and builds for Godot 4.4–4.6.
+- **0.4**: Android and Web exports, double-precision engine support, packed arrays shared as in GDScript, and faster member access.
+- **0.5 (current)**: Godot 4.8 support, `@tool` scripts running in the editor, and faster cross-class calls and type tests. The minimum supported version rises to Godot 4.5.
 
 ## Planned next
 
-- **0.5**: Godot 4.8, `@tool`, and faster calls and type tests between classes.
-- **0.6**: A first native-code build of the same bytecode, a `pet` that stays running between commands, and the remaining export platforms.
-- **0.7**: The open questions that would change what legal code means, such as NaN in containers.
-- **0.8**: The warnings the spec describes, and the gaps in the debugger, the profiler and the editor. The project then stays at 0.8 until at least two outside projects have migrated with the tool and reported back. User-defined generics and native code arrive during that stay.
-- **0.9 (language freeze)**: All of 1.0's technical content. The upgrade guarantee above takes effect with this release.
+- **0.6**: Lower memory usage during migration and checking, lower compiler stack usage, a minimal native test framework, and a first experiment compiling the same bytecode to native code. Also a persistent `pet` process between commands, and the remaining export platforms.
+- **0.7**: Resolving open questions that affect what legal code means, such as NaN in containers.
+- **0.8**: Implementing the warnings defined in the specification and closing gaps in the debugger, profiler, and editor. The project will then stay on 0.8 until at least two external projects have migrated with the tool and reported feedback. User-defined generics and native code will land during that period.
+- **0.9 (language freeze)**: All of 1.0's technical scope. The stability promise above takes effect with this release.
 
-The detailed roadmap is in [Architecture](architecture.md#5-推进顺序) (Chinese), and open items are in [BACKLOG.md](../BACKLOG.md).
+The full roadmap is in [Architecture](architecture.md#5-推进顺序) (in Chinese), and open items are in [BACKLOG.md](../BACKLOG.md).

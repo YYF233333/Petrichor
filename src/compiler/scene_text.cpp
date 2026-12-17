@@ -12,7 +12,7 @@ namespace {
 
 // A value of the engine's text format, as far as the names in it go: the
 // tokens are those of VariantParser::get_token(), without building the value
-// (core/variant/variant_parser.cpp:160-505; ed1daf0).
+// (core/variant/variant_parser.cpp:163-521; 6b1d992).
 struct Value {
 	enum class Kind {
 		String, // Also a StringName, &"…" or @"…".
@@ -30,7 +30,8 @@ struct Value {
 	std::vector<Value> items;
 };
 
-// `key = value` after a section's header (variant_parser.cpp:1910-1957).
+// `key = value` after a section's header
+// (core/variant/variant_parser.cpp:1769-1836; 6b1d992).
 struct Entry {
 	uint32_t begin = 0; // The key as written, quotes included.
 	uint32_t end = 0;
@@ -39,7 +40,9 @@ struct Entry {
 };
 
 // A `[tag field=value …]` header and the entries after it, up to the next
-// (variant_parser.cpp:1750-1867).
+// (core/variant/variant_parser.cpp:1631-1751; 6b1d992). Read by tokens, not
+// lines: a value or a string over several lines may begin a line with `[` or
+// `key =`.
 struct Section {
 	std::string tag;
 	uint32_t begin = 0;
@@ -72,7 +75,7 @@ class Reader {
 	char peek() const { return at < text.size() ? text[at] : '\0'; }
 
 	// Whitespace and `;` comments, which run to the end of the line
-	// (variant_parser.cpp:215-229).
+	// (core/variant/variant_parser.cpp:216-230; 6b1d992).
 	void skip_space() {
 		while (at < text.size()) {
 			if (text[at] == ';') {
@@ -112,8 +115,8 @@ class Reader {
 
 	// Values up to `p_close`, apart by commas, or by colons in a Dictionary
 	// and in Object(…) of format 2. The engine writes containers at most 102
-	// deep (core/typedefs.h:242, core/variant/variant_parser.cpp:2303-2314,
-	// 2373-2377; ed1daf0), each two of these when typed, as Array[int]([…]);
+	// deep (core/typedefs.h:260, core/variant/variant_parser.cpp:2127-2144,
+	// 2172-2185; 6b1d992), each two of these when typed, as Array[int]([…]);
 	// deeper ones are not read, rather than running out of stack.
 	void items(Value &r_value, char p_close, int p_depth) {
 		if (p_depth > 256) {
@@ -245,10 +248,12 @@ public:
 
 	// A string's text as the engine reads a name in it, with the offset in
 	// `p_text` where each byte of it begins, and its end. In the names and
-	// node paths it writes, the engine escapes only quotes, apostrophes and
-	// backslashes (core/string/ustring.cpp:4473-4494, 5052-5063; ed1daf0).
-	// Another escape reads here as the character after the backslash, so a
-	// name with one does not match the old name, which refuses.
+	// node paths it writes, the engine escapes quotes, apostrophes,
+	// backslashes and control characters, as a tab to \t, and in keys only
+	// quotes and backslashes (core/string/ustring.cpp:4489-4511, 5068-5079;
+	// 6b1d992). Each escape reads here as the character after the backslash,
+	// right for the first three: a name with another does not match the old
+	// name, which refuses.
 	static std::string decode(const std::string &p_text, const Value &p_string, std::vector<uint32_t> *r_offsets = nullptr) {
 		std::string decoded;
 		for (uint32_t i = p_string.begin; i < p_string.end; i++) {
@@ -291,8 +296,8 @@ bool holds(const std::string &p_text, const Section &p_section, const StoredName
 		return !value ? std::string() : (value->kind == Value::Kind::String ? Reader::decode(p_text, *value) : p_text.substr(value->begin, value->end - value->begin));
 	};
 	// The engine writes the ends of a connection simplified, as the scene
-	// index reads them (scene/resources/resource_format_text.cpp:2107-2108;
-	// ed1daf0).
+	// index reads them (scene/resources/resource_format_text.cpp:2051-2052;
+	// 6b1d992).
 	if (p_name.kind == StoredName::Kind::Connection) {
 		const SceneConnection &connection = p_name.connection;
 		return p_section.tag == "connection" && field("signal") == connection.signal && field("from") == connection.source && field("to") == connection.target && field("method") == connection.method;
@@ -394,7 +399,7 @@ LocatedNames locate_names(const std::string &p_text, const std::set<StoredName> 
 		return refuse(reader.error_at, "The file cannot be read: " + reader.error + ".");
 	}
 	// A key is written plain unless it needs quotes; in a string, a name needs
-	// no escapes (core/string/ustring.cpp:4474-4496, 5053-5064; ed1daf0).
+	// no escapes (core/string/ustring.cpp:4489-4511, 5068-5079; 6b1d992).
 	const bool plain = std::none_of(p_new.begin(), p_new.end(), [](char p_char) { return static_cast<unsigned char>(p_char) > 126; });
 	const auto edit = [&](const Value &p_string) {
 		return CheckedEdit{ p_string.begin, p_string.end, p_text.substr(p_string.begin, p_string.end - p_string.begin), p_new };
@@ -438,8 +443,8 @@ LocatedNames locate_names(const std::string &p_text, const std::set<StoredName> 
 				} else if (name.kind == Kind::Key && name.items.empty()) {
 					found.push_back({ { entry.begin, entry.end, p_text.substr(entry.begin, entry.end - entry.begin), plain ? p_new : "\"" + p_new + "\"" }, entry.key });
 					// The engine makes a node's value a node only under a key
-					// that the header lists (scene/resources/resource_format_text.cpp:225-232,
-					// 305; ed1daf0).
+					// that the header lists (scene/resources/resource_format_text.cpp:228-235,
+					// 306; 6b1d992).
 					const Value *paths = name.node ? field_value(section, "node_paths") : nullptr;
 					for (size_t i = 0; paths && i < paths->items.size(); i++) {
 						if (paths->items[i].kind == Value::Kind::String && Reader::decode(p_text, paths->items[i]) == p_old) {

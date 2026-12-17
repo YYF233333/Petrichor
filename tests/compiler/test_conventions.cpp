@@ -10,7 +10,7 @@
 using namespace petrichor;
 using namespace petrichor::compiler;
 
-// Architecture §2.1, §3: real code, which the compiler tests can parse but not
+// Architecture §2.1: real code, which the compiler tests can parse but not
 // check without the engine's API, beyond what its mutants are compiled for.
 // Run from the repository's root.
 TEST_CASE("the scripts of the engine tests keep the conventions of the syntax tree, also cut line by line") {
@@ -109,6 +109,74 @@ TEST_CASE("a function header left open still takes the body under it") {
 	const Block &body = body_of(cls);
 	REQUIRE(body.size() == 2);
 	CHECK(body[0]->kind == StmtKind::Var);
+}
+
+namespace {
+
+// An expression with each operation in parentheses, as parsed.
+std::string grouped(const Expr &p_expr) {
+	switch (p_expr.kind) {
+		case ExprKind::Binary:
+			return "(" + grouped(*p_expr.left) + " " + token_text(p_expr.op) + " " + grouped(*p_expr.right) + ")";
+		case ExprKind::Unary:
+			return "(" + std::string(p_expr.op == TokenKind::Not ? "not " : token_text(p_expr.op)) + grouped(*p_expr.left) + ")";
+		case ExprKind::Await:
+			return "(await " + grouped(*p_expr.left) + ")";
+		case ExprKind::TypeTest:
+			return "(" + grouped(*p_expr.left) + " is T)";
+		case ExprKind::Cast:
+			return "(" + grouped(*p_expr.left) + " as T)";
+		case ExprKind::Conditional:
+			return "(" + grouped(*p_expr.left) + " if " + grouped(*p_expr.base) + " else " + grouped(*p_expr.right) + ")";
+		case ExprKind::Call:
+			return (p_expr.base ? grouped(*p_expr.base) + "." : std::string()) + p_expr.text + "()";
+		case ExprKind::Member:
+			return grouped(*p_expr.base) + "." + p_expr.text;
+		default:
+			return p_expr.text;
+	}
+}
+
+} // namespace
+
+// GDScript takes a prefix operator wherever an operand starts, and the
+// operator takes what follows by its own precedence: `not` and `!` up to an
+// `and`, an `or` or a conditional, a sign and `~` up to a `**`, `await` only
+// calls, members and subscripts (modules/gdscript/gdscript_parser.cpp:2799-2810,
+// 2948-2990, 3009-3017, 3226-3240; 6b1d992).
+TEST_CASE("a prefix operator starts any operand and takes what follows as in GDScript (spec §1.2)") {
+	const std::pair<const char *, const char *> trees[] = {
+		{ "a == not b", "(a == (not b))" },
+		{ "a == not b == c", "(a == (not (b == c)))" },
+		{ "a != !b", "(a != (not b))" },
+		{ "a < not b in c", "(a < (not (b in c)))" },
+		{ "a not in not b", "(not (a in (not b)))" },
+		{ "a + not b * c", "(a + (not (b * c)))" },
+		{ "a % not b.c()", "(a % (not b.c()))" },
+		{ "a | not b << c", "(a | (not (b << c)))" },
+		{ "a ** not b", "(a ** (not b))" },
+		{ "a == not b and c == not d or e", "(((a == (not b)) and (c == (not d))) or e)" },
+		{ "a == not b if c else d", "((a == (not b)) if c else d)" },
+		{ "a == not b as T", "((a == (not b)) as T)" },
+		{ "a == not not b", "(a == (not (not b)))" },
+		{ "-not b == c", "(-(not (b == c)))" },
+		{ "a * ~!b", "(a * (~(not b)))" },
+		{ "a ** -b ** c", "(a ** (-(b ** c)))" },
+		{ "a ** await b ** c", "((a ** (await b)) ** c)" },
+		{ "await not b", "(await (not b))" },
+		{ "await b ** c", "((await b) ** c)" },
+		{ "await b.c() is T", "((await b.c()) is T)" },
+		{ "-await b ** c", "(-((await b) ** c))" },
+		{ "await -b ** c", "(await (-(b ** c)))" },
+		{ "not a is T", "(not (a is T))" },
+		{ "a + +b ** c", "(a + (+(b ** c)))" },
+		{ "a ** +not b", "(a ** (+(not b)))" },
+	};
+	for (const auto &[source, tree] : trees) {
+		std::vector<Diagnostic> errors;
+		const std::unique_ptr<Expr> expr = parse_expression(source, errors);
+		CHECK((expr ? grouped(*expr) : source + std::string(": ") + errors.front().message) == std::string(tree));
+	}
 }
 
 TEST_CASE("with syntax errors, diagnostics report only them") {

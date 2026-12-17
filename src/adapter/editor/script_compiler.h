@@ -20,7 +20,7 @@
 namespace petrichor {
 
 // The project's scripts as the editor and the headless build check them,
-// each checked again only when what it read changes (architecture §2.4). It
+// each checked again only when what it read changes. It
 // reads workspace(), the build and the export SceneIndex, and an LSP session
 // what it sees (compiler::Analysis::View).
 compiler::Analysis &analysis();
@@ -33,7 +33,7 @@ extern compiler::Optimizations compile_optimizations;
 // (core/io/resource_loader.cpp:1049-1056). Returns null when there are
 // errors; with `p_report`, each error is printed as a script error at its line.
 // `r_load_error` gets why a script without errors gives no class.
-std::shared_ptr<const ClassImage> compile_script(const godot::String &p_path, const godot::String &p_source, std::vector<compiler::Diagnostic> *r_errors, bool p_report, compiler::CheckMode p_mode = compiler::CheckMode::Program, std::vector<compiler::Diagnostic> *r_warnings = nullptr, godot::String *r_load_error = nullptr);
+ClassHandle compile_script(const godot::String &p_path, const godot::String &p_source, std::vector<compiler::Diagnostic> *r_errors, bool p_report, compiler::CheckMode p_mode = compiler::CheckMode::Program, std::vector<compiler::Diagnostic> *r_warnings = nullptr, godot::String *r_load_error = nullptr);
 
 // What build_project() found: the files checked, and the files with errors
 // that keep the game from running, or with any error for a command.
@@ -47,13 +47,18 @@ struct ProjectReport {
 };
 
 // Compiles every .pet file of the project as it is on disk, and checks every
-// scene and resource file (§6.4). `p_write` writes the bytecode cache
-// (architecture §2.4). For the commands (spec §13.1, §7.5), `p_command`
-// counts every error and gives the warnings and hints too.
+// scene and resource file. `p_write` writes the bytecode cache. For the
+// commands (spec §13.1, §7.5), `p_command` counts every error and gives the
+// warnings and hints too.
 ProjectReport build_project(bool p_write, bool p_command);
 
+// What the engine loads with each file of the project as it is on disk, for
+// the run-time check of load cycles, as ENGINE_LOADS_PATH holds it (spec
+// §7.6, runtime/load_cycles.h). Called outside any pass.
+godot::PackedByteArray engine_loads();
+
 // Writes the bytecode of the script at the path as its file compiles against
-// the project's files, as the build compiles it (architecture §2.4), so that
+// the project's files, as the build compiles it, so that
 // a game reads what the files on disk give. Called outside any pass; whether
 // it compiled.
 bool write_bytecode(const godot::String &p_path);
@@ -64,15 +69,14 @@ bool write_bytecode(const godot::String &p_path);
 // editor/debugger/debugger_editor_plugin.cpp:238; ed1daf0).
 void script_written(const godot::String &p_path, const godot::Ref<godot::EditorDebuggerPlugin> &p_sessions);
 
-// The check of the scene or resource file at the path (architecture §6.4);
+// The check of the scene or resource file at the path (Analysis::check_scene);
 // with `p_report`, each error is printed as a script error at its line.
 std::shared_ptr<const compiler::CompileResult> check_scene(const godot::String &p_path, bool p_report);
 
 // When an extension loads, unloads or reloads, ClassDB changes, and every
 // compiled script may change with it.
 void engine_classes_changed();
-// Files changed on disk, or the project settings, as the editor's events tell
-// (architecture §2.1).
+// Files changed on disk, or the project settings, as the editor's events tell.
 void disk_changed();
 
 // The errors of the script, for the nodes that the scene dock asks at each of
@@ -101,22 +105,25 @@ compiler::RenamedName renamed_name(const std::string &p_path, uint32_t p_offset)
 std::optional<uint32_t> declaration_offset(const std::string &p_path, const compiler::DeclId &p_id);
 
 // What can be written at the cursor, which U+FFFF marks in `p_source`, for
-// the script editor's completion (spec §13.2).
+// the script editor's completion (spec §13.2). All of it, not only what
+// begins with the word typed: the editor asks again only as text goes in, and
+// after a backspace filters the list it has (editor/gui/code_editor.cpp:1011-1015,
+// scene/gui/code_edit.cpp:838-842; 6b1d992).
 compiler::Completion completion(const godot::String &p_path, const std::string &p_source);
 // The engine's location of the item, by which the editor orders the list.
 int completion_location(const compiler::CompletionItem &p_item);
 
-// The errors with quick fixes of the script at `p_path` (spec §13.2), from
-// `p_errors` of its own check and from the checks of its scenes, by
-// position, each edit naming its file. Those of the scenes count with fixes
-// in this script only.
-std::vector<compiler::Diagnostic> fixable(std::vector<compiler::Diagnostic> p_errors, const std::string &p_path);
+// The diagnostics with quick fixes of the script at `p_path` (spec §13.2),
+// from `p_result` of its own check, its hints too, and from the checks of
+// its scenes, by position, each edit naming its file. Those of the scenes
+// count with fixes in this script only.
+std::vector<compiler::Diagnostic> fixable(const compiler::CompileResult &p_result, const std::string &p_path);
 // The quick fixes that the script editor and the LSP server list for
-// `p_errors`, those of `p_fixable` on the lines asked for (architecture
-// §2.4): first the fixes of the errors that meet the range from `p_from` to
+// `p_errors`, those of `p_fixable` on the lines asked for: first the
+// fixes of the errors that meet the range from `p_from` to
 // `p_to`, then of the others by position, each once. Apart, each automatic
 // kind among them where the script's own check has more than one fix of it
-// that changes only this script, as fixing all takes them (§2.1).
+// that changes only this script, as fixing all takes them (compiler::FixKind).
 struct QuickFixes {
 	std::vector<std::pair<const compiler::Diagnostic *, const compiler::Fix *>> fixes;
 	std::vector<compiler::FixKind> all;
@@ -127,7 +134,7 @@ QuickFixes quick_fixes(std::vector<const compiler::Diagnostic *> p_errors, uint3
 using FileEdits = std::map<std::string, std::vector<compiler::CheckedEdit>>;
 
 // A quick fix listed from the check of the script at `p_path` that `p_stamp`
-// stamps, found again (architecture §2.4): the fix titled `p_title` of the
+// stamps, found again: the fix titled `p_title` of the
 // error with the range, the message and the file of `p_error`, or without
 // `p_error`, fixing all of `p_kind`. It is found in that check while the
 // files its fixes edit are unchanged since. Otherwise it is found in a check

@@ -115,6 +115,18 @@ const char *token_name(TokenKind p_kind);
 // Its text in PETRICHOR_TOKENS unquoted: an operator's spelling.
 const char *token_text(TokenKind p_kind);
 
+inline bool is_opening(TokenKind p_kind) {
+	return p_kind == TokenKind::ParenOpen || p_kind == TokenKind::BracketOpen || p_kind == TokenKind::BraceOpen;
+}
+
+inline bool is_closing(TokenKind p_kind) {
+	return p_kind == TokenKind::ParenClose || p_kind == TokenKind::BracketClose || p_kind == TokenKind::BraceClose;
+}
+
+inline int bracket_delta(TokenKind p_kind) {
+	return int(is_opening(p_kind)) - int(is_closing(p_kind));
+}
+
 // Names in a node path may be keywords, as in GDScript.
 inline bool is_node_name(TokenKind p_kind) {
 	return p_kind == TokenKind::Identifier || (p_kind >= TokenKind::Await && p_kind <= TokenKind::While);
@@ -155,7 +167,7 @@ inline bool is_word(const Token &p_token, const char *p_word) {
 }
 
 // The first and last syntax token of a node, by index in SourceFile::tokens;
-// parentheses around the node are included (architecture §2.1).
+// parentheses around the node are included.
 struct TokenRange {
 	uint32_t first = 0;
 	uint32_t last = 0;
@@ -186,9 +198,8 @@ std::vector<Utf16Position> utf16_positions(const std::string &p_text, const std:
 // is the line's end; past the last line, the text's end (LSP 3.17, Position).
 uint32_t utf16_offset(const std::string &p_text, Utf16Position p_position);
 
-// A source file as the lexer gives it to the parser and the tools
-// (architecture §2.1). Merged by offset, its tokens and trivia leave only
-// whitespace between them.
+// A source file as the lexer gives it to the parser and the tools. Merged by
+// offset, its tokens and trivia leave only whitespace between them.
 struct SourceFile {
 	std::string text;
 	std::vector<Token> tokens; // What the parser reads.
@@ -209,7 +220,7 @@ std::shared_ptr<const SourceFile> tokenize(std::string p_source, std::vector<Dia
 
 // Fills the tokens, trivia and line starts of `r_file` from its text, and
 // returns the offsets of the brackets open at the end. How brackets left open
-// are recovered from (architecture §2.1): one at `p_unclosed` is taken as
+// are recovered from: one at `p_unclosed` is taken as
 // closed at the first line break after it that is followed by a line indented
 // no deeper than its own and not beginning with a closing bracket; at the
 // line breaks at `p_resets`, which the parser asks for, all are. Each at

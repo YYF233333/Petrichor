@@ -16,6 +16,26 @@
 
 namespace petrichor::compiler {
 
+template <typename T>
+const T *find_named(const std::vector<T> &p_decls, const std::string &p_name) {
+	for (const T &decl : p_decls) {
+		if (decl.name == p_name) {
+			return &decl;
+		}
+	}
+	return nullptr;
+}
+
+template <typename T>
+const T *find_named(const std::vector<const T *> &p_decls, const std::string &p_name) {
+	for (const T *decl : p_decls) {
+		if (decl->name == p_name) {
+			return decl;
+		}
+	}
+	return nullptr;
+}
+
 // The name token of a node the compiler made, which has none.
 constexpr uint32_t NO_TOKEN = UINT32_MAX;
 
@@ -69,7 +89,7 @@ enum class ExprKind {
 	// `func(x): body` (spec §3.11), in `function`; the checker puts what it
 	// captures, as read where it is made, in `args`.
 	Lambda,
-	Error, // What a syntax error left of an expression (architecture §2.1).
+	Error, // What a syntax error left of an expression.
 };
 
 // What a name, a member access or a call refers to, decided by the checker.
@@ -355,6 +375,9 @@ struct Expr {
 	std::vector<std::optional<bytecode::IntRange>> arg_ranges;
 	std::optional<bytecode::IntRange> int_range;
 	std::string owner; // The type a field, constant, method, signal or constructor belongs to.
+	// StaticVar through the name of a class that inherits it, as `Sub.count`
+	// of a variable of Base: that class, which this uses (spec §12.6).
+	std::string through_class;
 	Type tested; // TypeTest and Cast: the class after is or as.
 	// StaticVar; ObjectProperty: the member of a class of this language, which
 	// the object holds in a slot (spec §10.5).
@@ -375,7 +398,7 @@ struct Expr {
 };
 
 // The tokens whose slots give a value its type, which a migration's error at
-// the value is about (architecture §6.6): the name of a member read or a
+// the value is about: the name of a member read or a
 // callee, not what it is read or called on nor the arguments; of an element,
 // its container's.
 inline TokenRange typed_by(const Expr &p_value) {
@@ -709,6 +732,22 @@ struct SignalDecl {
 	std::vector<ParamDecl> params;
 };
 
+inline std::vector<Type> param_types(const std::vector<ParamDecl> &p_params) {
+	std::vector<Type> types;
+	for (const ParamDecl &param : p_params) {
+		types.push_back(param.type);
+	}
+	return types;
+}
+
+inline Type signal_of(const SignalDecl &p_signal) {
+	std::vector<std::string> names;
+	for (const ParamDecl &param : p_signal.params) {
+		names.push_back(param.name);
+	}
+	return Type::signal(param_types(p_signal.params), names);
+}
+
 // `var name: T` in an interface, `@readonly` when it need only be readable
 // (spec §3.9).
 struct InterfaceProperty {
@@ -808,6 +847,27 @@ struct EnumDecl {
 		return -1;
 	}
 };
+
+using VariantFields = std::vector<std::pair<std::string, Type>>;
+
+inline VariantFields variant_fields(const Type &p_type, size_t p_index, const EnumDecl *p_decl) {
+	if (p_type.is_result()) {
+		return { { p_index == 0 ? "value" : "error", p_type.args[p_index] } };
+	}
+	if (p_type.is_settled()) {
+		if (p_index == 1) {
+			return { { "reason", Type::cancel_reason() } };
+		}
+		return p_type.args[0].kind == TypeKind::Void ? VariantFields{} : VariantFields{ { "value", p_type.args[0] } };
+	}
+	VariantFields fields;
+	if (p_decl && p_index < p_decl->values.size()) {
+		for (const VarDecl &field : p_decl->values[p_index].fields) {
+			fields.emplace_back(field.name, field.type);
+		}
+	}
+	return fields;
+}
 
 // `interface Name:` with the signatures of its methods and its properties (spec §3.9).
 struct InterfaceDecl {
@@ -913,8 +973,7 @@ struct ClassDecl {
 	std::vector<const FuncDecl *> interface_methods; // Filled by the checker: the methods of `implemented`.
 	// Filled by the checker: the interfaces of `implemented` it or a base has
 	// errors in implementing, with the file and line of their `implements`,
-	// which other files report where they use the class as one (architecture
-	// §2.1).
+	// which other files report where they use the class as one.
 	std::vector<std::pair<Type, std::pair<std::string, int>>> implemented_with_errors;
 	bool is_node = false; // Filled by the checker: it extends Node, and becomes ready.
 	// Filled by the checker: its declarations were checked, whether or not
@@ -933,27 +992,12 @@ struct ClassDecl {
 	std::vector<Annotation> warning_ignores;
 
 	const StructDecl *find_struct(const std::string &p_name) const {
-		for (const StructDecl &decl : structs) {
-			if (decl.name == p_name) {
-				return &decl;
-			}
-		}
-		return nullptr;
+		return find_named(structs, p_name);
 	}
 
-	// A named enum, its own or inherited once checked.
 	const EnumDecl *find_enum(const std::string &p_name) const {
-		for (const EnumDecl &decl : enums) {
-			if (decl.name == p_name) {
-				return &decl;
-			}
-		}
-		for (const EnumDecl *decl : all_enums) {
-			if (decl->name == p_name) {
-				return decl;
-			}
-		}
-		return nullptr;
+		const EnumDecl *own = find_named(enums, p_name);
+		return own ? own : find_named(all_enums, p_name);
 	}
 
 	const ClassDecl *find_class(const std::string &p_name) const {
@@ -965,6 +1009,26 @@ struct ClassDecl {
 		return nullptr;
 	}
 };
+
+template <typename T>
+bool is_own(const T &p_decl, const std::vector<T> &p_own) {
+	for (const T &decl : p_own) {
+		if (&decl == &p_decl) {
+			return true;
+		}
+	}
+	return false;
+}
+
+template <typename T>
+const ClassDecl &declaring(const ClassDecl &p_class, const T &p_decl, std::vector<T> ClassDecl::*p_own) {
+	for (const ClassDecl *owner = &p_class; owner; owner = owner->base) {
+		if (is_own(p_decl, owner->*p_own)) {
+			return *owner;
+		}
+	}
+	return p_class;
+}
 
 // Calls `p_fn` on each direct child AST node of `p_node`, in source order
 // within each list. If `p_fn` accepts a second `bool` argument, it is true for
@@ -1087,22 +1151,20 @@ void for_each_in(const Node &p_node, Fn &&p_fn) {
 }
 
 // The name of a script's file without its folders, which names a class
-// without class_name.
+// without class_name where no error shows it.
 inline std::string file_name(const std::string &p_path) {
 	return p_path.substr(p_path.find_last_of('/') + 1);
 }
 
-// The class name used in messages and types, `p_file` being the header of
-// its file, if read: class_name, or the file's name, followed by the names of
-// the inner classes down to it, as Player.Shot.
+// The class name used in types (bytecode::class_display_name()), `p_file`
+// being the header of its file, if read.
 inline std::string class_display_name(const ClassDecl *p_file, const std::string &p_path) {
-	std::string name = p_file && !p_file->class_name.empty() ? p_file->class_name : file_name(script_file(p_path));
-	for (size_t at = p_path.find("::"); at != std::string::npos;) {
-		const size_t next = p_path.find("::", at + 2);
-		name += "." + p_path.substr(at + 2, next == std::string::npos ? next : next - at - 2);
-		at = next;
-	}
-	return name;
+	return bytecode::class_display_name(p_file ? p_file->class_name : std::string(), p_path);
+}
+
+// The one errors use (bytecode::error_name()).
+inline std::string class_error_name(const ClassDecl *p_file, const std::string &p_path) {
+	return bytecode::error_name(p_file ? p_file->class_name : std::string(), p_path);
 }
 
 // The names that the file's expressions read, as names, members or callees.
