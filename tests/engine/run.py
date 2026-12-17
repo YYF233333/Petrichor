@@ -1841,7 +1841,8 @@ def run_pet_group(godot):
 
 # The project of check_late_restart: an autoload and a plugin in GDScript
 # that use a class of this language. project.godot is as the engine writes
-# it, with the engine's version for {ENGINE}, so that a save shows as a change.
+# it, with the features of this build for {FEATURES}, so that a save shows as
+# a change.
 LATE_SETTINGS = """; Engine configuration file.
 ; It's best edited using the editor UI and not directly,
 ; since the parameters that go here are not all obvious.
@@ -1855,7 +1856,7 @@ config_version=5
 [application]
 
 config/name="late"
-config/features=PackedStringArray("{ENGINE}")
+config/features=PackedStringArray({FEATURES})
 
 [autoload]
 
@@ -1897,7 +1898,12 @@ def check_late_restart(godot):
             project = Path(tmp).resolve() / "late"
             records = Path(tmp).resolve() / "records"
             records.mkdir()
-            files = {**LATE_FILES, "project.godot": LATE_SETTINGS.replace("{ENGINE}", ENGINE)}
+            # A save adds the features the build requires, its version and,
+            # built with precision=double, "Double Precision", and sorts them
+            # (core/config/project_settings.cpp:81-88, 149-156, 1263; 6b1d992).
+            required = [ENGINE] + (["Double Precision"] if DOUBLE else [])
+            features = ", ".join(f'"{feature}"' for feature in sorted(required))
+            files = {**LATE_FILES, "project.godot": LATE_SETTINGS.replace("{FEATURES}", features)}
             for name, text in files.items():
                 (project / name).parent.mkdir(parents=True, exist_ok=True)
                 (project / name).write_bytes(text.encode("utf-8"))
