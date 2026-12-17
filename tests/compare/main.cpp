@@ -4,6 +4,7 @@
 
 #include "adapter/editor/snapshot_json.h"
 #include "compare/diff.h"
+#include "compare/inputs_report.h"
 #include "compare/observations.h"
 #include "compare/pipeline.h"
 #include "compare/snapshot_dir.h"
@@ -36,21 +37,24 @@ using namespace petrichor::compare;
 namespace {
 
 constexpr int DONE = 0;
-constexpr int UNCLASSIFIED = 1;
+constexpr int FOUND = 1; // an unclassified difference, or inputs that do not decode
 constexpr int FAILED = 2;
 
 const char *const USAGE = R"(usage:
   compare run --pipeline=old --snapshot=<dir> --out=<file> [--seed=N] [--kinds=<kind>,...]
   compare godot --snapshot=<dir> --out=<file>
   compare diff <A> <B> --ledger=<file> --out=<file> [--previous=<file>]
+  compare inputs <dir>
 
-run    the old compiler on a snapshot as pet check runs it in the editor; seed 0
-       keeps pet check's order, another shuffles the scripts and the scenes
-godot  what pet check reported in the editor that exported the snapshot
-diff   the records of B against those of A, classified by the ledger
+run     the old compiler on a snapshot as pet check runs it in the editor; seed 0
+        keeps pet check's order, another shuffles the scripts and the scenes
+godot   what pet check reported in the editor that exported the snapshot
+diff    the records of B against those of A, classified by the ledger
+inputs  the snapshot's inputs for the new pipeline, read by its reader
 
 kinds: summary, diagnostic, reference, node_path, module, verify
-exit:  0 done, and diff found no unclassified difference; 1 diff found some; 2 error
+exit:  0 done; 1 diff found an unclassified difference, or inputs an input that
+       does not decode; 2 error, such as a command or a file that is wrong
 )";
 
 struct Command {
@@ -254,13 +258,50 @@ int run_diff(const std::vector<std::string> &p_args) {
 	for (const LedgerClass &each : ledger.classes) {
 		std::printf("  %s (%s): %zu\n", each.id.c_str(), conclusion_name(each.conclusion), summary.by_class.at(each.id));
 	}
-	return summary.unclassified ? UNCLASSIFIED : DONE;
+	return summary.unclassified ? FOUND : DONE;
+}
+
+int run_inputs(const std::vector<std::string> &p_args) {
+	Command command;
+	std::string error;
+	if (!parse(p_args, {}, command, error) || !complete(command, {}, 1, error)) {
+		return fail(error);
+	}
+	const std::unique_ptr<SnapshotDir> snapshot = SnapshotDir::open(command.operands[0], error);
+	if (!snapshot) {
+		return fail(error);
+	}
+	const InputsReport report = report_inputs(*snapshot);
+	for (const std::string &message : report.errors) {
+		std::printf("error: %s\n", message.c_str());
+	}
+	if (!report.errors.empty()) {
+		return FOUND;
+	}
+	std::printf("files: %zu\n", report.files);
+	for (const auto &[kind, count] : report.kinds) {
+		if (count) {
+			std::printf("  %s: %zu\n", kind.c_str(), count);
+		}
+	}
+	if (report.unreadable) {
+		std::printf("unreadable: %zu\n", report.unreadable);
+	}
+	std::printf("engine classes: %zu\nscene models: %zu\n", report.engine_classes, report.scene_models);
+	return DONE;
 }
 
 int run(const std::vector<std::string> &p_args) {
 	if (p_args.empty()) {
 		std::fputs(USAGE, stderr);
 		return FAILED;
+	}
+	if (p_args[0] == "--help") {
+		std::fputs(USAGE, stdout);
+		return DONE;
+	}
+	if (p_args[0] == "inputs") {
+		return run_inputs(p_args);
 	}
 	if (p_args[0] == "run") {
 		return run_pipeline(p_args);
