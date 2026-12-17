@@ -1832,19 +1832,45 @@ def run_pet_group(godot):
 def check_late_restart(godot):
     """An editor that loads this library late (register_types.cpp, loaded_late)
     read the project without the classes of this language, so an autoload and
-    a plugin that use one failed to load, and the plugin was disabled in the
-    project's settings (editor/file_system/editor_file_system.cpp:333-357;
+    a plugin that use one failed to load, and the editor took the plugin off
+    the enabled ones in the project's settings in memory, which any save of
+    them, as a plugin's or the user's, then writes
+    (editor/file_system/editor_file_system.cpp:333-357;
     editor/editor_node.cpp:1312-1313, 1330-1340, 4637-4653; 6b1d992). Such an
-    editor asks to restart once its first scan has ended. The editor it
-    restarts into loads the library as it starts, as on a new clone the first
-    session listed it in .godot/extension_list.cfg, and has the autoload and
-    the plugin, with project.godot as it was."""
+    editor puts the plugin back in its place in the list once its first scan
+    has ended, and asks to restart. The editor it restarts into loads the
+    library as it starts, as on a new clone the first session listed it in
+    .godot/extension_list.cfg, and has the autoload and the plugin. The
+    project's settings, saved in each session, are as they were, as the
+    engine writes them."""
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp).resolve() / "late"
         records = Path(tmp).resolve() / "records"
         records.mkdir()
         files = {
-            "project.godot": 'config_version=5\n\n[autoload]\n\nG="*res://g.gd"\n\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/probe/plugin.cfg", "res://addons/uses_pet/plugin.cfg")\n',
+            "project.godot": f"""; Engine configuration file.
+; It's best edited using the editor UI and not directly,
+; since the parameters that go here are not all obvious.
+;
+; Format:
+;   [section] ; section goes between []
+;   param=value ; assign values to parameters
+
+config_version=5
+
+[application]
+
+config/name="late"
+config/features=PackedStringArray("{ENGINE}")
+
+[autoload]
+
+G="*res://g.gd"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/uses_pet/plugin.cfg", "res://addons/probe/plugin.cfg")
+""",
             "foo.pet": "class_name Foo\nextends RefCounted\n\n\npub func f() -> int:\n\treturn 1\n",
             "g.gd": "@tool\nextends Node\n\n\nfunc g() -> int:\n\treturn Foo.new().f()\n",
             "addons/uses_pet/plugin.cfg": '[plugin]\n\nname="uses_pet"\ndescription=""\nauthor=""\nversion="1"\nscript="plugin.gd"\n',
@@ -1853,7 +1879,7 @@ def check_late_restart(godot):
         }
         for name, text in files.items():
             (project / name).parent.mkdir(parents=True, exist_ok=True)
-            (project / name).write_text(text, encoding="utf-8")
+            (project / name).write_bytes(text.encode("utf-8"))
         shutil.copy(HERE / "late_probe.gd", project / "addons" / "probe" / "plugin.gd")
         addon = project / "addons" / "petrichor"
         (addon / "bin").mkdir(parents=True)

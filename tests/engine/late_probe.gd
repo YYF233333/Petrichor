@@ -3,10 +3,11 @@ extends EditorPlugin
 
 # The editor plugin of check_late_restart (tests/engine/run.py). In each
 # session of the editor, a second after its first scan has ended
-# (sources_changed), it writes session-<n>.txt into LATE_PROBE_DIR, n counting
-# the sessions there: Petrichor's restart dialog, and the autoload and the
-# plugin that use a class of this language. The first session then presses
-# the dialog's Restart, and the one the editor restarts into quits.
+# (sources_changed), it saves the project's settings and writes
+# session-<n>.txt into LATE_PROBE_DIR, n counting the sessions there:
+# Petrichor's restart dialog, and the autoload and the plugin that use a
+# class of this language. The first session then presses the dialog's
+# Restart, and the one the editor restarts into quits.
 
 var dir := ""
 var session := 1
@@ -21,6 +22,7 @@ func _enter_tree() -> void:
 
 func _on_sources(_exist: bool) -> void:
 	await get_tree().create_timer(1.0).timeout
+	ProjectSettings.save()
 	var dialog: ConfirmationDialog = null
 	for window in get_tree().root.find_children("PetrichorRestart", "ConfirmationDialog", true, false):
 		if window.visible:
@@ -37,7 +39,7 @@ func _on_sources(_exist: bool) -> void:
 	file.store_string("\n".join(lines) + "\n")
 	file.close()
 	DirAccess.rename_absolute(path + ".tmp", path)
-	if dialog and session == 1:
-		dialog.get_ok_button().pressed.emit()
-	else:
+	if not dialog or session > 1:
 		get_tree().quit()
+		return
+	dialog.get_ok_button().pressed.emit()
