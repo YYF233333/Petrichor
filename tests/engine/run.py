@@ -44,7 +44,8 @@ fails to load the extension.
 Environment:
     PETRICHOR_PREBUILT=1          the libraries in tests/engine/project/bin were
                                   built elsewhere: they only have to exist
-    PETRICHOR_TEST_TIMEOUT=<s>    the limit of each engine run, 60 s by default
+    PETRICHOR_TEST_TIMEOUT=<s>    the limit of each engine run, 60 s by default;
+                                  the editor checks, all in one, have three times it
     PETRICHOR_MIGRATION_BUDGET=0  the fps, ring and deck groups leave out the
                                   forward migration held to MIGRATION_BUDGET
     PETRICHOR_OFF=<names>         the library turns off these optimizations,
@@ -139,6 +140,11 @@ departing = []
 
 
 TIMEOUT =float(os.environ.get("PETRICHOR_TEST_TIMEOUT", 60))
+# The editor checks run one after another in one editor. Beside the other
+# groups, that run takes about the default TIMEOUT, every check slowed alike;
+# three times it leaves room for a machine's speed to vary threefold, as the
+# macOS x86_64 runners' does (full-matrix.yml).
+EDITOR_TIMEOUT = 3 * TIMEOUT
 # A recovery that allocates without end once took the whole machine.
 MEMORY_LIMIT = 6 << 30
 PROMPT = b"debug> "
@@ -241,11 +247,11 @@ def without_sanitizer_reports(text, source):
     return SANITIZER_REPORT.sub("", text)
 
 
-def run(godot, *args, env=None):
+def run(godot, *args, env=None, timeout=None):
     """Runs to the end. A scene is stopped early when a GDScript file fails to
     load, and by the timeout when another script error keeps it from quitting.
     The editor (-e) quits by itself."""
-    running = Running(godot, *args, env=env)
+    running = Running(godot, *args, env=env, timeout=timeout)
     scanned = 0
     found = None
 
@@ -268,7 +274,7 @@ def run(godot, *args, env=None):
 class Running:
     """A run whose output is read while it goes on, so that the test can answer it."""
 
-    def __init__(self, godot, *args, stdin=False, env=None):
+    def __init__(self, godot, *args, stdin=False, env=None, timeout=None):
         # In English: the checks read the editor's texts, which otherwise take
         # the language of the editor's settings or of the system
         # (editor/settings/editor_settings.cpp:1458-1465, 2031-2059; ed1daf0).
@@ -295,7 +301,7 @@ class Running:
         self.output = bytearray()
         self.ended = False
         self.changed = threading.Condition()
-        self.deadline = time.monotonic() + TIMEOUT
+        self.deadline = time.monotonic() + (TIMEOUT if timeout is None else timeout)
         self.timed_out = self.over_memory = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
@@ -993,7 +999,7 @@ def run_groups(work):
     if wanted("editor"):
         # The checks write files, and a check stopped midway leaves them.
         with scratch() as project:
-            code, output = run(godot, "-e", "--path", str(project), "--", "--editor-checks" + (f"={check}" if check else ""))
+            code, output = run(godot, "-e", "--path", str(project), "--", "--editor-checks" + (f"={check}" if check else ""), timeout=EDITOR_TIMEOUT)
         passed = expect_run("editor checks", code, output, ["editor check: 0 failure(s)"], expected_errors(output, "editor check"))
         if not passed and not check and (first := re.search(r"editor check: FAILED in (\w+): ", output)):
             say(f"Run the check that failed first alone: python tests/engine/run.py <godot> editor --check={first[1]}")
