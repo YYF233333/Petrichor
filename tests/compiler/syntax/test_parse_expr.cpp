@@ -477,12 +477,16 @@ TEST_CASE("chains of 100,000 links are lists that parse and walk on a small stac
 // TooDeep node, so no path in the tree is longer than MAX_TREE_DEPTH (cst.h).
 // A cast or a type test is a node around what it applies to, not a list, so
 // past the limit the rest of the line is not parsed (old parser.cpp:131-147).
+// A ternary chain goes on flat past the limit, and brackets nested past it in
+// a later part follow from the same error: the old parser skipped the rest of
+// the line after it.
 TEST_CASE("code nested far past the limit is one error and keeps the tree's depth bounded") {
-	const std::string head = "extends Node\n\nfunc f() -> void:\n\tvar x = ";
+	const std::string head = "extends Node\n\nfunc f() -> void:\n\tvar c := true\n\tvar x = ";
 	const std::pair<std::string, int> sources[] = {
 		{ head + repeat("(", 20000) + "1" + repeat(")", 20000) + "\n", 1 },
 		{ head + "1" + repeat(" as int", 20000) + "\n", 0 },
 		{ head + "1" + repeat(" is int", 20000) + "\n", 0 },
+		{ head + repeat("1 if c else ", 300) + repeat("(", 255) + "1" + repeat(")", 255) + "\n", 1 },
 	};
 	for (const std::pair<std::string, int> &nesting : sources) {
 		CAPTURE(nesting.first.substr(0, 120));

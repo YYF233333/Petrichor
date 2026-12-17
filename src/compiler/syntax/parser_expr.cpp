@@ -60,7 +60,8 @@ enum class Frame : uint8_t {
 // The private state of the parser that this half shares with PARSE-STMT, as
 // the two halves agreed on 12-18 (report of PARSE-EXPR): what the old parser
 // kept in `depth`, `deepest`, `failed`, `inline_lambdas`, `block_end` and
-// `block_end_stops` (parser.cpp:40-75), and its comma().
+// `block_end_stops` (parser.cpp:40-75), its comma(), and hold_report(), which
+// keeps a report of nesting past the limit until a structure ends.
 struct Inside {
 	const uint32_t &level;
 	uint32_t &deepest;
@@ -69,6 +70,7 @@ struct Inside {
 	TokenIndex &block_end;
 	uint32_t &block_end_stops;
 	bool (Parser::*comma)();
+	void (Parser::*hold_report)(uint32_t);
 };
 
 class Grammar {
@@ -113,7 +115,7 @@ private:
 	};
 
 	Done climb(Precedence p_min, bool p_ternary, bool p_cast, bool p_awaiting);
-	Done ternary_link(Ternary &r_ternary, Done p_value);
+	Done ternary_link(Ternary &r_ternary, Done p_value, uint32_t p_frame);
 	Done close_ternary(Ternary &r_ternary);
 	Done operand(bool p_awaiting);
 	Done prefixed(bool p_awaiting);
@@ -215,6 +217,7 @@ Done Grammar::climb(Precedence p_min, bool p_ternary, bool p_cast, bool p_awaiti
 		return close(chain.marker, NodeKind::BinaryChain);
 	};
 	Ternary ternary;
+	const uint32_t frame = in_.level;
 	Done current = operand(p_awaiting);
 	while (!after_block()) {
 		const Precedence precedence = binary_precedence();
@@ -254,7 +257,7 @@ Done Grammar::climb(Precedence p_min, bool p_ternary, bool p_cast, bool p_awaiti
 			current = close_chain();
 		}
 		if (p_ternary && p_.at_kind(TokenKind::If)) {
-			current = ternary_link(ternary, current);
+			current = ternary_link(ternary, current, frame);
 			continue;
 		}
 		// `as` binds loosest, then the ternary, as in GDScript
@@ -290,9 +293,14 @@ Done Grammar::climb(Precedence p_min, bool p_ternary, bool p_cast, bool p_awaiti
 // another `if`. In the old tree each part after an `else` was a ternary of
 // its own inside the one before (spec §2.7), so the condition and the value
 // of the k-th link are k levels deeper than the first value, until a link
-// passes the limit; then the chain, which is a list here, goes on flat.
-Done Grammar::ternary_link(Ternary &r_ternary, Done p_value) {
+// passes the limit; then the chain, which is a list here, goes on flat, and
+// the report of the limit holds for all of it: the old parser skipped the
+// rest of the line (parser.cpp:131-147), so it reported nothing more there.
+Done Grammar::ternary_link(Ternary &r_ternary, Done p_value, uint32_t p_frame) {
 	const bool fits = link();
+	if (!fits) {
+		(p_.*in_.hold_report)(p_frame);
+	}
 	if (!r_ternary.open) {
 		if (!fits) {
 			refuse();
@@ -953,7 +961,7 @@ bool Parser::run_expression() {
 }
 
 TreeBuilder::Done Parser::expression() {
-	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma }).expression();
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).expression();
 }
 
 TreeBuilder::Done Parser::expression_or_target() {
@@ -961,15 +969,15 @@ TreeBuilder::Done Parser::expression_or_target() {
 }
 
 TreeBuilder::Done Parser::type() {
-	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma }).nested(1, Frame::Type);
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).nested(1, Frame::Type);
 }
 
 TreeBuilder::Done Parser::pattern() {
-	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma }).nested(1, Frame::Pattern);
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).nested(1, Frame::Pattern);
 }
 
 TreeBuilder::Done Parser::call_arguments() {
-	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma }).call_arguments();
+	return Grammar(*this, { level_, deepest_, line_failed_, inline_lambdas_, block_end_, block_end_stops_, &Parser::comma, &Parser::hold_report }).call_arguments();
 }
 
 } // namespace petrichor::compiler::syntax
