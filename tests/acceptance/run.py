@@ -253,10 +253,13 @@ def check_targets(godot, templates, addon, tmp, presets):
             # Before 4.8 a Web game with threads and without sound finishes at
             # exit the audio driver it did not start (servers/audio/
             # audio_server.cpp:1653-1655, platform/web/audio_driver_web.cpp:
-            # 450-453; ed1daf0), which 4.8 skips (:458-462; 6b1d992).
+            # 450-453; ed1daf0), which 4.8 skips (:458-462; 6b1d992). The
+            # engine's error is allowed once there, not required: the game ran
+            # as well without it.
             expected = engine.expected_errors(output, "language")
-            if preset == "Web" and engine.older(engine.ENGINE, "4.8"):
-                expected.append("Attempt of waiting to finish on a thread that was never started.")
+            unstarted = "Attempt of waiting to finish on a thread that was never started."
+            if preset == "Web" and engine.older(engine.ENGINE, "4.8") and unstarted in output:
+                expected.append(unstarted)
             if engine.expect_run(f"{name}: {kind} export runs on {preset}", code, output, lines, expected):
                 # The engine and the game's last line, as the run's record.
                 print("\n".join("        " + line.strip() for line in output.splitlines() if line.startswith(("Godot Engine v", "OpenGL API", "Build configuration")) or re.fullmatch(last, line.strip())), flush=True)
