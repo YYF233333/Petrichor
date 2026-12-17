@@ -1,6 +1,7 @@
 #include "adapter/editor/snapshot_format.h"
 #include "adapter/editor/snapshot_json.h"
 #include "compare/observations.h"
+#include "compare/old_render.h"
 #include "compare/pipeline.h"
 #include "compare/snapshot_dir.h"
 #include "compare/test_support.h"
@@ -64,72 +65,19 @@ std::vector<Record> of_kind(const std::vector<Record> &p_records, RecordKind p_k
 	return found;
 }
 
-compare::DiagnosticFields diagnostic_fields(const compiler::Diagnostic &p_diagnostic) {
-	const char *const SEVERITIES[] = { "error", "warning", "hint" };
-	compare::DiagnosticFields fields;
-	if (p_diagnostic.line > 0) {
-		fields.start = std::to_string(p_diagnostic.line) + (p_diagnostic.column > 0 ? ":" + std::to_string(p_diagnostic.column) : std::string());
+// A record's line, as lines() gives it, from fields written out.
+std::string line(RecordKind p_kind, const std::string &p_file, const std::vector<std::string> &p_fields) {
+	std::string text = std::string(compare::kind_name(p_kind)) + "\t" + p_file;
+	for (const std::string &field : p_fields) {
+		text += "\t" + field;
 	}
-	fields.severity = SEVERITIES[size_t(p_diagnostic.severity)];
-	fields.message = p_diagnostic.message;
-	fields.warning = p_diagnostic.warning;
-	return fields;
+	return text + "\n";
 }
 
-std::string target(const compiler::DeclId &p_id, const std::string *p_text) {
-	const char *const KINDS[] = { "Script", "Foreign", "Engine", "Language", "Local", "Node", "Autoload", "Unresolved" };
-	const bool local = p_id.kind == compiler::DeclId::Kind::Local;
-	return std::string(KINDS[size_t(p_id.kind)]) + "|" + p_id.scope + "|" + (local ? compare::position(p_text ? *p_text : std::string(), p_id.local_offset()) : p_id.name);
-}
-
-void add_references(const std::string &p_file, const std::string &p_via, const compiler::CompileResult &p_result, const std::string *p_text, std::vector<Record> &r_records) {
-	const char *const DECLARES[] = { "Class", "Constant", "Property", "Method", "Signal", "Enum", "Local", "LocalConstant" };
-	for (const compiler::Reference &reference : p_result.references) {
-		compare::ReferenceFields fields;
-		if (p_text && reference.scene.empty()) {
-			fields.start = compare::position(*p_text, reference.begin);
-			fields.end = compare::position(*p_text, reference.end);
-		}
-		fields.via = p_via;
-		fields.target = target(reference.target, p_text);
-		if (reference.declares) {
-			fields.declares = DECLARES[size_t(*reference.declares)];
-		}
-		if (reference.overrides) {
-			fields.overrides = target(*reference.overrides, p_text);
-		}
-		fields.type = reference.type;
-		fields.scene = reference.scene;
-		fields.node = reference.node;
-		fields.resource = reference.resource;
-		fields.property = reference.property;
-		const compiler::SceneConnection &connection = reference.connection;
-		if (!connection.signal.empty() || !connection.source.empty() || !connection.target.empty() || !connection.method.empty()) {
-			fields.connection = connection.signal + "|" + connection.source + "|" + connection.target + "|" + connection.method;
-		}
-		const compiler::SceneNamedMember &named = reference.named;
-		if (!named.from.empty() || !named.animation.empty() || !named.node.empty() || !named.name.empty()) {
-			fields.named = named.from + "|" + named.animation + "|" + named.node + "|" + named.name + "|" + (named.method ? "method" : "property");
-		}
-		for (const int index : reference.value_path) {
-			fields.value_path += (fields.value_path.empty() ? "" : ",") + std::to_string(index);
-		}
-		r_records.push_back(compare::reference_record(p_file, fields));
-	}
-}
-
-std::string walked(const compiler::NodePathWalk::Node &p_node) {
-	std::string text = p_node.path;
-	for (const auto &[scene, path] : p_node.scenes) {
-		text += ";" + scene + "@" + path;
-	}
-	return text;
-}
-
-// The records of tests/compare/format.md §6 for `p_project` without a
-// snapshot: each script of this language compiled alone by the facade on the
-// project itself, then the scenes checked together as the build checks them.
-// A script here fails to load only when verify() refuses it.
+// The records of `p_project` without a snapshot, rendered as the old pipeline
+// renders its results: each script of this language compiled alone by the
+// facade on the project itself, then the scenes checked together as the build
+// checks them. A script here fails to load only when verify() refuses it.
 std::vector<Record> direct_records(const FakeProject &p_project) {
 	std::vector<Record> records;
 	int64_t scripts = 0;
@@ -151,16 +99,9 @@ std::vector<Record> direct_records(const FakeProject &p_project) {
 		failed += !found.empty();
 		found.insert(found.end(), result.warnings.begin(), result.warnings.end());
 		for (const compiler::Diagnostic &each : found) {
-			records.push_back(compare::diagnostic_record(path, diagnostic_fields(each)));
+			records.push_back(compare::diagnostic_record(path, compare::diagnostic_fields(each)));
 		}
-		add_references(path, "compile", result, &source, records);
-		for (const compiler::NodePathWalk &walk : result.node_paths) {
-			records.push_back(compare::node_path_record(path, { compare::position(source, walk.begin), compare::position(source, walk.end), walk.text, walk.scene, walked(walk.from), walked(walk.to) }));
-		}
-		if (result.errors.empty()) {
-			compare::add_module_records(path, result.module, records);
-			records.push_back(compare::verify_record(path, result.module));
-		}
+		compare::add_compiled_records(path, source, result, p_project, records);
 	}
 	compiler::Workspace workspace(p_project);
 	compiler::Analysis analysis(fake_engine(), workspace);
@@ -171,9 +112,9 @@ std::vector<Record> direct_records(const FakeProject &p_project) {
 	for (size_t i = 0; i < scenes.size(); i++) {
 		failed += !results[i]->errors.empty();
 		for (const compiler::Diagnostic &error : results[i]->errors) {
-			records.push_back(compare::diagnostic_record(error.file, diagnostic_fields(error)));
+			records.push_back(compare::diagnostic_record(error.file, compare::diagnostic_fields(error)));
 		}
-		add_references(scenes[i], "scene:" + scenes[i], *results[i], nullptr, records);
+		compare::add_scene_records(scenes[i], *results[i], p_project, records);
 		scene_files += scenes[i].size() > 5 && (scenes[i].compare(scenes[i].size() - 5, 5, ".tscn") == 0 || scenes[i].compare(scenes[i].size() - 4, 4, ".scn") == 0);
 	}
 	records.push_back(compare::summary_record(scripts, scene_files, int64_t(scenes.size()) - scene_files, failed));
@@ -208,6 +149,143 @@ FakeProject everything() {
 }
 
 } // namespace
+
+TEST_CASE("a diagnostic is rendered as pet check prints it: its line and column, or its line, or none") {
+	const auto rendered = [](int p_line, int p_column, compiler::Severity p_severity, const std::string &p_warning, const std::string &p_message) {
+		compiler::Diagnostic diagnostic;
+		diagnostic.line = p_line;
+		diagnostic.column = p_column;
+		diagnostic.severity = p_severity;
+		diagnostic.warning = p_warning;
+		diagnostic.message = p_message;
+		return lines({ compare::diagnostic_record("res://a.pet", compare::diagnostic_fields(diagnostic)) });
+	};
+	CHECK(rendered(3, 7, compiler::Severity::Error, "", "Identifier \"x\" is not declared.") == "diagnostic\tres://a.pet\t3:7\terror\tIdentifier \"x\" is not declared.\t\n");
+	CHECK(rendered(4, 2, compiler::Severity::Warning, "unused_variable", "unused") == "diagnostic\tres://a.pet\t4:2\twarning\tunused\tunused_variable\n");
+	CHECK(rendered(2, 0, compiler::Severity::Hint, "unused_ignore", "ignores nothing") == "diagnostic\tres://a.pet\t2\thint\tignores nothing\tunused_ignore\n");
+	CHECK(rendered(0, 0, compiler::Severity::Error, "", "Base script res://b.pet could not be compiled.") == "diagnostic\tres://a.pet\t-\terror\tBase script res://b.pet could not be compiled.\t\n");
+}
+
+TEST_CASE("a script's references and node paths are rendered at their places in its text, and those in a scene without places") {
+	using Kind = compiler::DeclId::Kind;
+	// Offsets 19 "f", 37 "s :=", 48 "print", 54 "s)"; é is 2 bytes, one column.
+	const std::string source = "extends Node\n\nfunc f() -> void:\n\tvar s := \"\xC3\xA9\"\n\tprint(s)\n";
+	FakeProject project;
+	project.sources["res://b.pet"] = "ab\ncd";
+	compiler::Reference declared;
+	declared.target = { Kind::Local, "res://a.pet", "37" };
+	declared.declares = compiler::SymbolKind::Local;
+	declared.type = "String";
+	declared.begin = 37;
+	declared.end = 38;
+	compiler::Reference used;
+	used.target = declared.target;
+	used.begin = 54;
+	used.end = 55;
+	compiler::Reference print;
+	print.target = { Kind::Engine, "@GlobalScope", "print" };
+	print.begin = 48;
+	print.end = 53;
+	compiler::Reference method;
+	method.target = { Kind::Script, "res://a.pet", "f" };
+	method.declares = compiler::SymbolKind::Method;
+	method.overrides = compiler::DeclId{ Kind::Engine, "Node", "_ready" };
+	method.begin = 19;
+	method.end = 20;
+	// A local of another file, at offset 3 of its text.
+	compiler::Reference elsewhere;
+	elsewhere.target = { Kind::Local, "res://b.pet", "3" };
+	elsewhere.begin = 54;
+	elsewhere.end = 55;
+	compiler::Reference connected;
+	connected.target = method.target;
+	connected.scene = "res://a.tscn";
+	connected.node = ".";
+	connected.connection = { "timeout", "Timer", ".", "f" };
+	compiler::Reference named;
+	named.target = { Kind::Script, "res://a.pet", "frame" };
+	named.scene = "res://a.tscn";
+	named.node = "Sprite";
+	named.resource = "res://a.tscn::Animation_1";
+	named.property = "tracks/0/path";
+	named.named.from = ".";
+	named.named.animation = "idle";
+	named.named.node = "Sprite";
+	named.named.name = "frame";
+	named.value_path = { 1, 3 };
+	compiler::NodePathWalk walk;
+	walk.begin = 48;
+	walk.end = 53;
+	walk.text = "Timer";
+	walk.scene = "res://a.tscn";
+	walk.from = { ".", { { "res://inner.tscn", "." }, { "res://a.tscn", "Inner" } } };
+	walk.to = { "Timer", { { "res://a.tscn", "." } } };
+	compiler::CompileResult compiled;
+	// With an error, so without a module.
+	compiled.errors.emplace_back();
+	compiled.references = { declared, used, print, method, elsewhere, connected, named };
+	compiled.node_paths = { walk };
+	std::vector<Record> records;
+	compare::add_compiled_records("res://a.pet", source, compiled, project, records);
+	const auto reference = [](const std::string &p_file, const std::vector<std::string> &p_fields) { return line(RecordKind::Reference, p_file, p_fields); };
+	CHECK(lines(records) == reference("res://a.pet", { "4:6", "4:7", "compile", "Local|res://a.pet|4:6", "Local", "-", "String", "", "", "", "", "", "", "" }) + reference("res://a.pet", { "5:8", "5:9", "compile", "Local|res://a.pet|4:6", "-", "-", "", "", "", "", "", "", "", "" }) + reference("res://a.pet", { "5:2", "5:7", "compile", "Engine|@GlobalScope|print", "-", "-", "", "", "", "", "", "", "", "" }) + reference("res://a.pet", { "3:6", "3:7", "compile", "Script|res://a.pet|f", "Method", "Engine|Node|_ready", "", "", "", "", "", "", "", "" }) + reference("res://a.pet", { "5:8", "5:9", "compile", "Local|res://b.pet|2:1", "-", "-", "", "", "", "", "", "", "", "" }) + reference("res://a.pet", { "-", "-", "compile", "Script|res://a.pet|f", "-", "-", "", "res://a.tscn", ".", "", "", "timeout|Timer|.|f", "", "" }) + reference("res://a.pet", { "-", "-", "compile", "Script|res://a.pet|frame", "-", "-", "", "res://a.tscn", "Sprite", "res://a.tscn::Animation_1", "tracks/0/path", "", ".|idle|Sprite|frame|property", "1,3" }) + line(RecordKind::NodePath, "res://a.pet", { "5:2", "5:7", "Timer", "res://a.tscn", ".;res://inner.tscn@.;res://a.tscn@Inner", "Timer;res://a.tscn@." }));
+
+	compiler::CompileResult checked;
+	checked.references = { connected, named };
+	records.clear();
+	compare::add_scene_records("res://a.tscn", checked, project, records);
+	CHECK(lines(records) == reference("res://a.tscn", { "-", "-", "scene:res://a.tscn", "Script|res://a.pet|f", "-", "-", "", "res://a.tscn", ".", "", "", "timeout|Timer|.|f", "", "" }) + reference("res://a.tscn", { "-", "-", "scene:res://a.tscn", "Script|res://a.pet|frame", "-", "-", "", "res://a.tscn", "Sprite", "res://a.tscn::Animation_1", "tracks/0/path", "", ".|idle|Sprite|frame|property", "1,3" }));
+}
+
+TEST_CASE("a module is rendered class by class: a function by its flags and signature, the lambdas by their count") {
+	bytecode::TypeDesc void_type;
+	bytecode::TypeDesc int_type;
+	int_type.value = bytecode::ValueType::Int;
+	bytecode::Function fire;
+	fire.name = "fire";
+	fire.is_async = true;
+	fire.is_pub = true;
+	fire.params = { { "power", 1 }, { "times", 1 } };
+	fire.defaults = { -1 };
+	fire.result.type = 1;
+	fire.base_signature = "1s|v2|v2->v2";
+	bytecode::Function lambda;
+	lambda.name = "@lambda";
+	lambda.is_lambda = true;
+	bytecode::Function hit;
+	hit.name = "hit";
+	hit.is_static = true;
+	hit.is_vararg = true;
+	hit.is_override = true;
+	hit.is_abstract = true;
+	hit.is_inherited = true;
+	bytecode::Module shot;
+	shot.name = "Shot";
+	shot.base_script = "res://player.pet::Base";
+	shot.is_abstract = true;
+	shot.types = { void_type };
+	shot.functions = { hit };
+	bytecode::Module player;
+	player.global_name = "Player";
+	player.base_class = "Node2D";
+	player.is_tool = true;
+	player.types = { void_type, int_type };
+	player.functions = { fire, lambda, lambda };
+	player.inner_classes = { shot };
+	std::vector<Record> records;
+	compare::add_module_records("res://player.pet", player, records);
+	// A type by bytecode::type_key(): "v" and the ValueType, Int being 2.
+	const auto module = [](const std::vector<std::string> &p_fields) { return line(RecordKind::Module, "res://player.pet", p_fields); };
+	CHECK(lines(records) == module({ "res://player.pet", "class", "Player", "Node2D", "", "true", "false" }) + module({ "res://player.pet", "function fire", "async,pub", "power:v2,times:v2", "v2", "1", "1s|v2|v2->v2" }) + module({ "res://player.pet", "lambdas", "2" }) + module({ "res://player.pet::Shot", "class", "", "", "res://player.pet::Base", "false", "true" }) + module({ "res://player.pet::Shot", "function hit", "static,vararg,override,abstract,inherited", "", "v0", "0", "" }) + module({ "res://player.pet::Shot", "lambdas", "0" }));
+
+	// verify() of a module that compiled, and of one that it refuses
+	// (src/bytecode/verify.cpp:1425-1427).
+	compiler::CompileResult result = compiler::compile("extends Node\n", fake_engine());
+	REQUIRE(result.errors.empty());
+	CHECK(lines({ compare::verify_record("res://a.pet", result.module) }) == "verify\tres://a.pet\tok\n");
+	result.module.inner_classes.emplace_back();
+	CHECK(lines({ compare::verify_record("res://a.pet", result.module) }) == "verify\tres://a.pet\tfail\tan inner class without a name\n");
+}
 
 TEST_CASE("the old pipeline gives on a snapshot the records that the facade gives on the project it was written from") {
 	const FakeProject project = everything();

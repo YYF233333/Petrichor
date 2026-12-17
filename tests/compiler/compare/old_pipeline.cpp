@@ -1,4 +1,5 @@
 #include "adapter/editor/snapshot_facts.h"
+#include "compare/old_render.h"
 #include "compare/pipeline.h"
 #include "compare/replay.h"
 #include "compiler/analysis.h"
@@ -108,15 +109,6 @@ std::string file_of(const std::string &p_class) {
 	return p_class.substr(0, p_class.find("::"));
 }
 
-DiagnosticFields diagnostic_fields(const compiler::Diagnostic &p_diagnostic) {
-	DiagnosticFields fields;
-	fields.start = printed_start(p_diagnostic.line, p_diagnostic.column);
-	fields.severity = severity_name(p_diagnostic.severity);
-	fields.message = p_diagnostic.message;
-	fields.warning = p_diagnostic.warning;
-	return fields;
-}
-
 // The nodes of a NodePathWalk as tests/compare/format.md §6 writes them.
 std::string walked(const compiler::NodePathWalk::Node &p_node) {
 	std::string text = p_node.path;
@@ -124,6 +116,60 @@ std::string walked(const compiler::NodePathWalk::Node &p_node) {
 		text += ";" + scene + "@" + path;
 	}
 	return text;
+}
+
+// A local by the line and column of its declaration, in the text of its
+// file: `p_text`, that of `p_path`, or the one `p_project` gives.
+std::string target(const compiler::DeclId &p_id, const std::string &p_path, const std::string *p_text, const compiler::ProjectApi &p_project) {
+	std::string name = p_id.name;
+	if (p_id.kind == compiler::DeclId::Kind::Local) {
+		std::optional<std::string> other;
+		std::string_view text;
+		if (p_text && p_id.scope == p_path) {
+			text = *p_text;
+		} else if ((other = p_project.script_source(p_id.scope))) {
+			text = *other;
+		}
+		name = position(text, p_id.local_offset());
+	}
+	return std::string(decl_kind_name(p_id.kind)) + "|" + p_id.scope + "|" + name;
+}
+
+// `p_text` is the source of the script compiled, null for a scene's check,
+// whose references are all in the scene.
+void add_references(const std::string &p_file, const std::string &p_via, const compiler::CompileResult &p_result, const std::string *p_text, const compiler::ProjectApi &p_project, std::vector<Record> &r_records) {
+	for (const compiler::Reference &reference : p_result.references) {
+		ReferenceFields fields;
+		if (p_text && reference.scene.empty()) {
+			fields.start = position(*p_text, reference.begin);
+			fields.end = position(*p_text, reference.end);
+		}
+		fields.via = p_via;
+		fields.target = target(reference.target, p_file, p_text, p_project);
+		if (reference.declares) {
+			fields.declares = symbol_kind_name(*reference.declares);
+		}
+		if (reference.overrides) {
+			fields.overrides = target(*reference.overrides, p_file, p_text, p_project);
+		}
+		fields.type = reference.type;
+		fields.scene = reference.scene;
+		fields.node = reference.node;
+		fields.resource = reference.resource;
+		fields.property = reference.property;
+		const compiler::SceneConnection &connection = reference.connection;
+		if (!connection.signal.empty() || !connection.source.empty() || !connection.target.empty() || !connection.method.empty()) {
+			fields.connection = connection.signal + "|" + connection.source + "|" + connection.target + "|" + connection.method;
+		}
+		const compiler::SceneNamedMember &named = reference.named;
+		if (!named.from.empty() || !named.animation.empty() || !named.node.empty() || !named.name.empty()) {
+			fields.named = named.from + "|" + named.animation + "|" + named.node + "|" + named.name + "|" + (named.method ? "method" : "property");
+		}
+		for (const int index : reference.value_path) {
+			fields.value_path += (fields.value_path.empty() ? "" : ",") + std::to_string(index);
+		}
+		r_records.push_back(reference_record(p_file, fields));
+	}
 }
 
 // pet check as the editor runs it, build_project(false, true)
@@ -148,9 +194,6 @@ private:
 	bool loads(const std::string &p_path, const compiler::CompileResult &p_result, std::string &r_load_error);
 	bool compiled(const std::string &p_from, const std::string &p_class);
 	void link(const std::string &p_path, const bytecode::Module &p_module);
-
-	std::string target(const compiler::DeclId &p_id, const std::string &p_path, const std::string *p_text) const;
-	void add_references(const std::string &p_file, const std::string &p_via, const compiler::CompileResult &p_result, const std::string *p_text);
 };
 
 // compile_script() in the build's pass: whether it gives an image.
@@ -234,59 +277,6 @@ void OldRun::link(const std::string &p_path, const bytecode::Module &p_module) {
 	}
 }
 
-// A local by the line and column of its declaration, in the text of its file.
-std::string OldRun::target(const compiler::DeclId &p_id, const std::string &p_path, const std::string *p_text) const {
-	std::string name = p_id.name;
-	if (p_id.kind == compiler::DeclId::Kind::Local) {
-		std::optional<std::string> other;
-		std::string_view text;
-		if (p_text && p_id.scope == p_path) {
-			text = *p_text;
-		} else if ((other = project.script_source(p_id.scope))) {
-			text = *other;
-		}
-		name = position(text, p_id.local_offset());
-	}
-	return std::string(decl_kind_name(p_id.kind)) + "|" + p_id.scope + "|" + name;
-}
-
-// `p_text` is the source of the script compiled, null for a scene's check,
-// whose references are all in the scene.
-void OldRun::add_references(const std::string &p_file, const std::string &p_via, const compiler::CompileResult &p_result, const std::string *p_text) {
-	for (const compiler::Reference &reference : p_result.references) {
-		ReferenceFields fields;
-		if (p_text && reference.scene.empty()) {
-			fields.start = position(*p_text, reference.begin);
-			fields.end = position(*p_text, reference.end);
-		}
-		fields.via = p_via;
-		fields.target = target(reference.target, p_file, p_text);
-		if (reference.declares) {
-			fields.declares = symbol_kind_name(*reference.declares);
-		}
-		if (reference.overrides) {
-			fields.overrides = target(*reference.overrides, p_file, p_text);
-		}
-		fields.type = reference.type;
-		fields.scene = reference.scene;
-		fields.node = reference.node;
-		fields.resource = reference.resource;
-		fields.property = reference.property;
-		const compiler::SceneConnection &connection = reference.connection;
-		if (!connection.signal.empty() || !connection.source.empty() || !connection.target.empty() || !connection.method.empty()) {
-			fields.connection = connection.signal + "|" + connection.source + "|" + connection.target + "|" + connection.method;
-		}
-		const compiler::SceneNamedMember &named = reference.named;
-		if (!named.from.empty() || !named.animation.empty() || !named.node.empty() || !named.name.empty()) {
-			fields.named = named.from + "|" + named.animation + "|" + named.node + "|" + named.name + "|" + (named.method ? "method" : "property");
-		}
-		for (const int index : reference.value_path) {
-			fields.value_path += (fields.value_path.empty() ? "" : ",") + std::to_string(index);
-		}
-		observations.records.push_back(reference_record(p_file, fields));
-	}
-}
-
 void OldRun::run(const SnapshotDir &p_snapshot, uint64_t p_seed) {
 	const compiler::Analysis::Pass pass(analysis, &project);
 	std::vector<Record> &records = observations.records;
@@ -306,21 +296,7 @@ void OldRun::run(const SnapshotDir &p_snapshot, uint64_t p_seed) {
 		for (const compiler::Diagnostic &each : found) {
 			records.push_back(diagnostic_record(path, diagnostic_fields(each)));
 		}
-		add_references(path, "compile", *result, &source);
-		for (const compiler::NodePathWalk &walk : result->node_paths) {
-			NodePathFields fields;
-			fields.start = position(source, walk.begin);
-			fields.end = position(source, walk.end);
-			fields.text = walk.text;
-			fields.scene = walk.scene;
-			fields.from = walked(walk.from);
-			fields.to = walked(walk.to);
-			records.push_back(node_path_record(path, fields));
-		}
-		if (result->errors.empty()) {
-			add_module_records(path, result->module, records);
-			records.push_back(verify_record(path, result->module));
-		}
+		add_compiled_records(path, source, *result, project, records);
 	}
 	const std::vector<std::string> scenes = p_seed ? shuffled(project.scene_paths(), p_seed + 1) : project.scene_paths();
 	const std::vector<std::shared_ptr<const compiler::CompileResult>> results = analysis.check_scenes(scenes);
@@ -330,7 +306,7 @@ void OldRun::run(const SnapshotDir &p_snapshot, uint64_t p_seed) {
 		for (const compiler::Diagnostic &error : results[i]->errors) {
 			records.push_back(diagnostic_record(error.file, diagnostic_fields(error)));
 		}
-		add_references(scenes[i], "scene:" + scenes[i], *results[i], nullptr);
+		add_scene_records(scenes[i], *results[i], project, records);
 		const std::string extension = lower_extension(scenes[i]);
 		scene_files += extension == "tscn" || extension == "scn";
 	}
@@ -399,6 +375,37 @@ uint64_t splitmix64(uint64_t &r_state) {
 }
 
 } // namespace
+
+DiagnosticFields diagnostic_fields(const compiler::Diagnostic &p_diagnostic) {
+	DiagnosticFields fields;
+	fields.start = printed_start(p_diagnostic.line, p_diagnostic.column);
+	fields.severity = severity_name(p_diagnostic.severity);
+	fields.message = p_diagnostic.message;
+	fields.warning = p_diagnostic.warning;
+	return fields;
+}
+
+void add_compiled_records(const std::string &p_path, const std::string &p_source, const compiler::CompileResult &p_result, const compiler::ProjectApi &p_project, std::vector<Record> &r_records) {
+	add_references(p_path, "compile", p_result, &p_source, p_project, r_records);
+	for (const compiler::NodePathWalk &walk : p_result.node_paths) {
+		NodePathFields fields;
+		fields.start = position(p_source, walk.begin);
+		fields.end = position(p_source, walk.end);
+		fields.text = walk.text;
+		fields.scene = walk.scene;
+		fields.from = walked(walk.from);
+		fields.to = walked(walk.to);
+		r_records.push_back(node_path_record(p_path, fields));
+	}
+	if (p_result.errors.empty()) {
+		add_module_records(p_path, p_result.module, r_records);
+		r_records.push_back(verify_record(p_path, p_result.module));
+	}
+}
+
+void add_scene_records(const std::string &p_path, const compiler::CompileResult &p_result, const compiler::ProjectApi &p_project, std::vector<Record> &r_records) {
+	add_references(p_path, "scene:" + p_path, p_result, nullptr, p_project, r_records);
+}
 
 std::unique_ptr<Pipeline> make_old_pipeline() {
 	return std::make_unique<OldPipeline>();
