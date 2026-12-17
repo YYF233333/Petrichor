@@ -342,7 +342,7 @@ if env["sanitize"]:
 # from a plain build's, as a sanitized build's do.
 if env["coverage"]:
     shared_suffix += ".coverage"
-    env.Append(CCFLAGS=["-fprofile-instr-generate", "-fcoverage-mapping"], LINKFLAGS=["-fprofile-instr-generate"])
+    env.Append(CCFLAGS=["-fprofile-instr-generate", "-fcoverage-mapping", "-mllvm", "-runtime-counter-relocation"], LINKFLAGS=["-fprofile-instr-generate"])
 shared_env = env.Clone()
 shared_env["CPPDEFINES"] = [d for d in shared_env["CPPDEFINES"] if d != "TOOLS_ENABLED"]
 shared_env["OBJSUFFIX"] = shared_env["OBJSUFFIX"].replace(env["suffix"], shared_suffix)
