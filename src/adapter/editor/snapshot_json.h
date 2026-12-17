@@ -115,6 +115,8 @@ public:
 	// `p_value` must outlive this. Not an object: an error, and every getter
 	// then fails.
 	JsonFields(const JsonValue &p_value, std::string p_where, JsonErrors &r_errors);
+	// A temporary would die before the getters read it.
+	JsonFields(const JsonValue &&, std::string, JsonErrors &) = delete;
 	JsonFields(const JsonFields &) = delete;
 	JsonFields &operator=(const JsonFields &) = delete;
 
