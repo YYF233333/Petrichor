@@ -15,6 +15,7 @@
 #include "runtime/text.h"
 
 #include <godot_cpp/classes/code_edit.hpp>
+#include <godot_cpp/classes/confirmation_dialog.hpp>
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/display_server.hpp>
 #include <godot_cpp/classes/editor_file_system.hpp>
@@ -25,6 +26,7 @@
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/input_event_key.hpp>
 #include <godot_cpp/classes/input_map.hpp>
+#include <godot_cpp/classes/label.hpp>
 #include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/classes/popup_menu.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
@@ -73,7 +75,8 @@ constexpr int NOT_RUN = 2;
 // pet started, a service asked for a command, and an editor with a window.
 constexpr const char *LATE_HEADLESS = "The headless Godot editor loaded Petrichor only in its first scan, as an editor does while another Godot process holds its copy of Petrichor's library, so it could read the project wrongly and ran nothing. Run pet again once that process has ended.";
 constexpr const char *LATE_SERVICE = "The Godot editor open on the project loaded Petrichor only after it started, so it can read the project wrongly and ran nothing. Restart that editor once no other Godot process has the project open, then run pet again.";
-constexpr const char *LATE_EDITOR = "This Godot editor loaded Petrichor only after it started: another Godot process had the project open and held its copy of Petrichor's library, or the project's .godot/ did not list Petrichor yet. Until the editor restarts, scripts that use classes of Petrichor can show errors they do not have, and Petrichor's checks can be wrong. Restart the editor once no other Godot process has the project open.";
+constexpr const char *LATE_EDITOR = "This Godot editor loaded Petrichor only after it started: another Godot process had the project open and held its copy of Petrichor's library, or the project's .godot/ did not list Petrichor yet. Until the editor restarts, scripts that use classes of Petrichor can show errors they do not have, and Petrichor's checks can be wrong. Restart the editor.";
+constexpr const char *LATE_ASK = "Godot loaded Petrichor after the editor started, so scripts that use Petrichor classes failed to load, and so did the autoloads and plugins that use them. Restart the editor to load them.";
 
 // Applies `p_edits`, in bytes of `p_source`, the text of `p_code_edit`, as one
 // step to undo, as the editor trims trailing whitespace
@@ -283,15 +286,19 @@ void PetEditorPlugin::_enter_tree() {
 			return;
 		}
 	}
-	if (args.has("--petrichor-lsp") || !headless) {
-		if (loaded_late && headless) {
-			UtilityFunctions::printerr(LATE_HEADLESS);
-			get_tree()->quit(NOT_RUN);
-			return;
-		}
-		if (loaded_late) {
-			WARN_PRINT(LATE_EDITOR);
-		}
+	const bool serving = args.has("--petrichor-lsp") || !headless;
+	if (loaded_late && serving && headless) {
+		UtilityFunctions::printerr(LATE_HEADLESS);
+		get_tree()->quit(NOT_RUN);
+		return;
+	}
+	if (loaded_late && !headless) {
+		WARN_PRINT(LATE_EDITOR);
+	}
+	if (loaded_late) {
+		ask_restart();
+	}
+	if (serving) {
 		if (editor_compat::unsaved_files_unknown()) {
 			WARN_PRINT("Godot before 4.7 does not tell which scenes and scripts have unsaved changes. So the checks read open scenes as saved, a file with unsaved changes that changes on disk is not reported, a refactoring in Godot first saves the open scenes it affects, and one from another editor refuses to change what Godot may have unsaved.");
 		}
@@ -309,6 +316,33 @@ void PetEditorPlugin::_enter_tree() {
 			file->store_string(executable);
 		}
 	}
+}
+
+// Once the first scan has ended, over the editor's own dialogs, such as the
+// one that disables a plugin which failed to load
+// (editor/editor_node.cpp:1312-1313, 4637-4653; 6b1d992). Restart is the
+// Reload Current Project of the Project menu, which asks first to save what
+// has unsaved changes (:2680-2682, 3832-3953). The editor it restarts into
+// starts before this one unloads the library, and on Windows loads it late
+// again, and asks again, if it copies the library before
+// (main/main.cpp:5421-5425, 5445). A headless editor asks too, unseen, so that
+// the engine tests can answer.
+void PetEditorPlugin::ask_restart() {
+	if (EditorInterface::get_singleton()->get_resource_filesystem()->is_scanning()) {
+		get_tree()->connect("process_frame", callable_mp(this, &PetEditorPlugin::ask_restart), CONNECT_ONE_SHOT);
+		return;
+	}
+	ConfirmationDialog *dialog = memnew(ConfirmationDialog);
+	dialog->set_name("PetrichorRestart");
+	dialog->set_text(LATE_ASK);
+	dialog->set_autowrap(true);
+	dialog->get_label()->set_custom_minimum_size(Vector2(500, 0) * EditorInterface::get_singleton()->get_editor_scale());
+	dialog->set_ok_button_text("Restart");
+	dialog->set_cancel_button_text("Continue");
+	dialog->connect("confirmed", Callable(EditorInterface::get_singleton(), "restart_editor").bind(false));
+	dialog->connect("confirmed", Callable(dialog, "queue_free"));
+	dialog->connect("canceled", Callable(dialog, "queue_free"));
+	EditorInterface::get_singleton()->popup_dialog_centered(dialog);
 }
 
 void PetEditorPlugin::poll_lsp() {
