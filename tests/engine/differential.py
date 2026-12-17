@@ -704,9 +704,15 @@ def run_programs(t, godot, work, name, texts, off, reload=0, until=math.inf):
     project = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=work))
     shutil.copytree(t.PROJECT / "bin", project / "bin", copy_function=t.link_or_copy)
     shutil.copy(t.PROJECT / "petrichor.gdextension", project)
-    (project / "p").mkdir()
-    for path, text in [("project.godot", PROJECT_GODOT), ("driver.tscn", DRIVER_SCENE), ("driver.gd", DRIVER)] + [(f"p/p{i}.pet", text) for i, text in enumerate(texts)]:
+    for path, text in [("project.godot", PROJECT_GODOT), ("driver.tscn", DRIVER_SCENE), ("driver.gd", DRIVER)]:
         (project / path).write_text(text, encoding="utf-8", newline="\n")
+    # An editor opened on a project for the first time loads the extension
+    # only in its first scan, and then runs no command of this language; the
+    # import lists it in .godot/, before the programs are there to scan.
+    t.import_project(godot, project)
+    (project / "p").mkdir()
+    for i, text in enumerate(texts):
+        (project / f"p/p{i}.pet").write_text(text, encoding="utf-8", newline="\n")
     env = dict(os.environ, PETRICHOR_OFF=",".join(off), PETRICHOR_RELOAD_EVERY=str(reload))
     building = t.Running(godot, "-e", "--path", str(project), "--", "--petrichor-build", env=env)
     building.deadline += 0.1 * len(texts)  # Some 30 ms a program here.
