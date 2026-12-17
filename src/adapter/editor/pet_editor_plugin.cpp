@@ -75,8 +75,8 @@ constexpr const char *PLUGINS = "editor_plugins/enabled";
 
 // What an editor that loaded this library late says (loaded_late): one that
 // pet started, a service asked for a command, and an editor with a window.
-constexpr const char *LATE_HEADLESS = "The headless Godot editor loaded Petrichor only in its first scan, as an editor does while another Godot process holds its copy of Petrichor's library, so it could read the project wrongly and ran nothing. Run pet again once that process has ended.";
-constexpr const char *LATE_SERVICE = "The Godot editor open on the project loaded Petrichor only after it started, so it can read the project wrongly and ran nothing. Restart that editor once no other Godot process has the project open, then run pet again.";
+constexpr const char *LATE_HEADLESS = "The headless Godot editor loaded Petrichor only in its first scan, as an editor does while another Godot process holds its copy of Petrichor's library, so it could read the project wrongly and ran nothing. Run pet again.";
+constexpr const char *LATE_SERVICE = "The Godot editor open on the project loaded Petrichor only after it started, so it can read the project wrongly and ran nothing. Restart that editor, then run pet again.";
 constexpr const char *LATE_EDITOR = "This Godot editor loaded Petrichor only after it started: another Godot process had the project open and held its copy of Petrichor's library, or the project's .godot/ did not list Petrichor yet. Until the editor restarts, scripts that use classes of Petrichor can show errors they do not have, and Petrichor's checks can be wrong. Restart the editor.";
 constexpr const char *LATE_ASK = "Godot loaded Petrichor after the editor started, so scripts that use Petrichor classes failed to load, and so did the autoloads and plugins that use them. Restart the editor to load them.";
 
