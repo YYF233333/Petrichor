@@ -1112,6 +1112,8 @@ func _lambdas() -> void:
 	dropped.free()
 	_check(lambdas.call_given(dropped_count) == 0, "a function value whose object was freed is not called")
 	_check_errors(["lambda_check.pet:192: The function value's object was freed."], "calling it is a program error, in release builds too (spec §3.3)")
+	_check(lambdas.call_given(Callable.create(5, "no_such_method")) == 0, "a Callable of a method its value lacks is not called")
+	_check_errors(["Parameter \"method\" is null.", "lambda_check.pet:192: The function value cannot be called."], "calling it is a program error that tells no object was freed, as the engine reports it as it does a freed object (core/variant/callable.cpp:50-52)")
 	var on_self: Callable = lambdas.bound_to_self()
 	_check(on_self.is_valid() and on_self.get_object() == lambdas and on_self.call() == 5, "a lambda that uses self is bound to it")
 	lambdas.free()
@@ -1164,6 +1166,8 @@ func _boxes() -> void:
 	var other: Array[Callable] = [maybe_resource]
 	_check(boxes.run_each(other) == "", OWN + "a box of another type in such a container is not")
 	_check_errors([LAMBDA_EACH_ERROR], OWN + "it fails the entry check of the container (spec §10.1)")
+	_check(boxes.call_any(maybe_resource) == "" and boxes.call_given(maybe_resource.bind(1)) == 0, OWN + "a box of another type called as a Callable, also bound, is not called")
+	_check_errors(["lambda_check.pet:196: The function value cannot be called.", "lambda_check.pet:192: The function value cannot be called."], OWN + "calling it is a program error that tells no object was freed")
 	boxes.free()
 
 
