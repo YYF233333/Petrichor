@@ -568,21 +568,28 @@ func f(x):
 	z[1][2] -= 11
 )";
 	Tables tables;
-	const Outlined outlined = outline_of(tables, source);
-	CHECK_FALSE(outlined.file->has_errors());
-	std::vector<std::string> assigned;
-	for (const outline::AssignedName &name : outlined->assigned) {
-		std::string forms;
-		forms += (name.forms & outline::AssignedName::BARE) ? "B" : "";
-		forms += (name.forms & outline::AssignedName::MEMBER) ? "M" : "";
-		forms += (name.forms & outline::AssignedName::COMPOUND) ? "C" : "";
-		forms += (name.forms & outline::AssignedName::SUBSCRIPT) ? "S" : "";
-		forms += (name.forms & outline::AssignedName::WRITE_BACK) ? "W" : "";
-		assigned.push_back(text_of(tables, name.name) + ":" + forms);
-	}
-	// x.n writes back x and q.f writes back q (spec §3.6); a call's result is
-	// no place, so get_w is written back by nothing.
-	CHECK(joined(assigned) == "arr:W, f:M, g:B, k:B, m:B, n:M, o:BC, p:S, q:W, r:M, s:W, t:M, u:W, v:S, w:M, x:W, y:M, z:CS");
+	const auto assigned_of = [&](const std::string &p_text) {
+		const Outlined outlined = outline_of(tables, p_text);
+		CHECK_FALSE(outlined.file->has_errors());
+		std::vector<std::string> assigned;
+		for (const outline::AssignedName &name : outlined->assigned) {
+			std::string forms;
+			forms += (name.forms & outline::AssignedName::BARE) ? "B" : "";
+			forms += (name.forms & outline::AssignedName::MEMBER) ? "M" : "";
+			forms += (name.forms & outline::AssignedName::COMPOUND) ? "C" : "";
+			forms += (name.forms & outline::AssignedName::SUBSCRIPT) ? "S" : "";
+			forms += (name.forms & outline::AssignedName::WRITE_BACK) ? "W" : "";
+			assigned.push_back(text_of(tables, name.name) + ":" + forms);
+		}
+		return joined(assigned);
+	};
+	// x.n writes back x, q.f q and u.v[0] v and u (spec §3.6); a call's
+	// result is no place, so get_w is written back by nothing.
+	CHECK(assigned_of(source) == "arr:W, f:M, g:B, k:B, m:B, n:M, o:BC, p:S, q:W, r:M, s:W, t:M, u:W, v:SW, w:M, x:W, y:M, z:CS");
+	// Every member after the root and before the last link is written back,
+	// also behind a call (player.last_hit.damage = 3 writes back last_hit,
+	// spec §3.6); a called member is not.
+	CHECK(assigned_of("func h():\n\ta.b.c = 1\n\tself.m.f.g += 1\n\tget_player().last_hit.damage = 3\n\td.e().x = 4\n") == "a:W, b:W, c:M, damage:M, f:W, g:MC, last_hit:W, m:W, x:M");
 
 	const auto print = [&](const std::string &p_body) { return outline_of(tables, "var m\nvar n\nfunc f():\n" + p_body)->assigned_fingerprint; };
 	const Fingerprint plain = print("\tm = x\n");

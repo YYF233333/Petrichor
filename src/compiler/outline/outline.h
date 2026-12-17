@@ -27,8 +27,12 @@ inline constexpr uint32_t NONE = 0xFFFFFFFFu;
 struct BodyRef {
 	base::BodyId id;
 	syntax::NodeIndex root = syntax::NO_NODE;
-	// Of its syntax tokens: their kinds, and the text of names and literals,
-	// with the §2.7 level the body starts at. No offsets, no trivia: typing
+	// Of its syntax tokens (their kinds, and the text of names and literals)
+	// and of its nodes (kind, slot mask, attributes, subtree size, and range
+	// counted in syntax tokens from the body's first), with its role and the
+	// kinds of the declarations from it up to the file class, which decide the
+	// level of spec §2.7 the body starts at (the same text in a deeper inner
+	// class may be cut to TooDeep sooner). No offsets, no trivia: typing
 	// whitespace or a comment, or an edit above it, changes no body
 	// fingerprint (target architecture §8.1). Equal fingerprints mean equal
 	// subtrees, node for node, so results keyed by syntax::BodyNode carry
@@ -74,9 +78,11 @@ struct BaseSyntax {
 // The `##` comment that documents a declaration, by the old rules
 // (navigation.cpp:330-401): a doc comment after code on the line of the
 // declaration's name; otherwise the block of lines holding only doc comments
-// right above the declaration's first token, annotations included. The file
-// class's is the first such block above its first member that is not right
-// above that member.
+// right above the declaration's first token, annotations included. Of enum
+// values on one line, the comment after them is the last one's alone, and
+// the others take none (navigation.cpp:1244-1247); a payload field takes
+// none. The file class's is the first such block above its first member that
+// is not right above that member.
 struct DocComment {
 	syntax::TokenIndex first = syntax::NO_TOKEN; // DocComment tokens, inclusive
 	syntax::TokenIndex last = syntax::NO_TOKEN;
@@ -124,10 +130,13 @@ struct Decl {
 	// Of this declaration alone: its kind, name, ordinal, flags, written types,
 	// annotations with their arguments' tokens, parameters (names, types,
 	// flags, whether a default is written; not the defaults themselves, which
-	// are bodies), class header. For an EnumValue and a Field also its position
-	// among its siblings, which is meaningful (implicit enum values, field
-	// order); for an Interface its `extends` list. Not its children, not its
-	// bodies, not its doc comment, no offsets.
+	// are bodies), which bodies it has (roles and indices, not what they hold),
+	// a property's accessors (which there are, an inline setter's `async`, the
+	// functions of `set = f` and `get = g`), its preload literal, class
+	// header. For an EnumValue and a Field also its position among its
+	// siblings, which is meaningful (implicit enum values, field order); for an
+	// Interface its `extends` list. Not its children, not what its bodies hold,
+	// not its doc comment, no offsets.
 	base::Fingerprint shape;
 };
 
@@ -146,7 +155,11 @@ struct ClassHeader {
 };
 
 // `@export_category`, `@export_group`, `@export_subgroup`: where the
-// inspector starts a group (old ast.h ExportGroupDecl).
+// inspector starts a group (old ast.h ExportGroupDecl). It belongs to no
+// declaration; its arguments are a body of the class it stands in (role
+// AnnotationArgs), numbered after that class's own annotations in the order
+// of the groups: with `@tool` and `@icon(...)` on the file class, its first
+// group's arguments are AnnotationArgs 2.
 struct ExportGroup {
 	uint32_t annotation = NONE; // into Outline::annotations
 	uint32_t before_decl = NONE; // the member it precedes, or NONE at the end
@@ -163,7 +176,15 @@ struct AssignedName {
 		MEMBER = 1 << 1, // `x.m = …`, `self.m = …`
 		COMPOUND = 1 << 2, // with `+=` and the like
 		SUBSCRIPT = 1 << 3, // `m[i] = …`, `x.m[i] = …`: m is the name before the subscripts
-		WRITE_BACK = 1 << 4, // `m.f = …`, `m.f[i] = …`: m is the chain's root name, written back (spec §3.6)
+		// Written back by the assignment (spec §3.6: `player.last_hit.damage = 3`
+		// writes back last_hit): in the target's chain, after `self.` if it
+		// starts so, the root name when only members and subscripts lead from it
+		// to the target (`m` of `m.f = …`, `m.f[i] = …`), and every member name
+		// after the root and before the last link that is not called (`b` of
+		// `a.b.c = …`, `f` of `self.m.f.g += …`). Without types the outline
+		// cannot tell which are values, so it takes them all (decision 2.4):
+		// taking too many only narrows fewer types.
+		WRITE_BACK = 1 << 4,
 	};
 	base::NameId name;
 	uint8_t forms = 0;

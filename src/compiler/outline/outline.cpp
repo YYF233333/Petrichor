@@ -785,44 +785,47 @@ private:
 				continue;
 			}
 			// The part the target names: its last member, or what the
-			// subscripts at its end follow.
+			// subscripts at its end follow; none when it ends in a call.
 			size_t at = chain.size() - 1;
-			uint8_t form = AssignedName::MEMBER;
+			uint8_t form = 0;
 			if (tree_.kind(chain[at]) == NodeKind::SubscriptLink) {
 				form = AssignedName::SUBSCRIPT;
 				while (at > 0 && tree_.kind(chain[at]) == NodeKind::SubscriptLink) {
 					at--;
 				}
-			} else if (tree_.kind(chain[at]) != NodeKind::MemberLink) {
-				continue;
+			} else if (tree_.kind(chain[at]) == NodeKind::MemberLink) {
+				form = AssignedName::MEMBER;
 			}
 			NameId name;
-			if (at == 0) {
+			if (form != 0 && at == 0) {
 				name = identifier(chain[0]);
-			} else if (tree_.kind(chain[at]) == NodeKind::MemberLink) {
+			} else if (form != 0 && tree_.kind(chain[at]) == NodeKind::MemberLink) {
 				name = member_name(chain[at]);
 			}
-			if (!name.is_valid()) {
-				continue;
-			}
 			record(name, uint8_t(form | compound));
-			// The root, whose value the assignment writes back (spec §3.6) when
-			// only members and subscripts lead from it to the target: the base
-			// name, or after `self` the first member.
+			// What the assignment writes back (spec §3.6; outline.h WRITE_BACK):
+			// the root, the base name or after `self` the first member, when only
+			// members and subscripts lead from it to the target; and every member
+			// after it and before the last link that is not called.
 			size_t root = 0;
 			NameId root_name;
-			if (at > 0 && tree_.kind(chain[0]) == NodeKind::Name) {
+			if (tree_.kind(chain[0]) == NodeKind::Name) {
 				root_name = identifier(chain[0]);
-			} else if (at > 1 && tree_.kind(chain[0]) == NodeKind::SelfExpr && tree_.kind(chain[1]) == NodeKind::MemberLink) {
+			} else if (tree_.kind(chain[0]) == NodeKind::SelfExpr && tree_.kind(chain[1]) == NodeKind::MemberLink) {
 				root = 1;
 				root_name = member_name(chain[1]);
 			}
-			bool place = true;
+			bool place = name.is_valid() && root < at;
 			for (size_t i = root + 1; i < at; i++) {
 				place = place && (tree_.kind(chain[i]) == NodeKind::MemberLink || tree_.kind(chain[i]) == NodeKind::SubscriptLink);
 			}
 			if (place) {
 				record(root_name, AssignedName::WRITE_BACK);
+			}
+			for (size_t i = root + 1; i + 1 < chain.size(); i++) {
+				if (tree_.kind(chain[i]) == NodeKind::MemberLink && tree_.kind(chain[i + 1]) != NodeKind::CallLink) {
+					record(member_name(chain[i]), AssignedName::WRITE_BACK);
+				}
 			}
 		}
 		for (const auto &[name, written] : forms) {
