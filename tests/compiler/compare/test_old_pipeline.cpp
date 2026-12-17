@@ -418,6 +418,9 @@ TEST_CASE("a shuffled order is Fisher-Yates driven by splitmix64 from the seed, 
 	CHECK(order(2) == "fchebdag");
 	CHECK(order(3) == "habecgdf");
 	CHECK(order(18446744073709551615ull) == "hdfecgba");
-	CHECK(compare::shuffled({ "a", "b" }, 0) == std::vector<std::string>{ "b", "a" });
+	// Two items swap when the first output is even: 0xE220A8397B1DCDAF from
+	// seed 0 is odd, so the last item swaps with itself.
+	CHECK(compare::shuffled({ "a", "b" }, 0) == std::vector<std::string>{ "a", "b" });
+	CHECK(compare::shuffled({ "a", "b" }, 2) == std::vector<std::string>{ "b", "a" });
 	CHECK(compare::shuffled({}, 1).empty());
 }
