@@ -1,6 +1,7 @@
 #include "adapter/editor/snapshot_facts.h"
 
 #include "adapter/editor/snapshot_format.h"
+#include "adapter/editor/snapshot_io_util.h"
 
 #include <algorithm>
 #include <iterator>
@@ -22,6 +23,7 @@ using compiler::SceneResource;
 using compiler::SceneValue;
 using compiler::Type;
 using compiler::TypeKind;
+using namespace util;
 
 namespace {
 
@@ -32,43 +34,6 @@ static_assert(std::size(TYPE_KINDS) == size_t(TypeKind::Unsupported) + 1, "a nam
 // Fields equal to their member's default initializer are left out
 // (tests/compare/format.md §1); a Type is always written, as its operator==
 // leaves fields out.
-
-void put_text(JsonWriter &r_writer, const char *p_key, const std::string &p_text) {
-	if (!p_text.empty()) {
-		r_writer.key(p_key);
-		r_writer.string(p_text);
-	}
-}
-
-void put_flag(JsonWriter &r_writer, const char *p_key, bool p_value, bool p_default = false) {
-	if (p_value != p_default) {
-		r_writer.key(p_key);
-		r_writer.boolean(p_value);
-	}
-}
-
-void put_number(JsonWriter &r_writer, const char *p_key, int64_t p_number, int64_t p_default = 0) {
-	if (p_number != p_default) {
-		r_writer.key(p_key);
-		r_writer.integer(p_number);
-	}
-}
-
-void put_texts(JsonWriter &r_writer, const char *p_key, const std::vector<std::string> &p_texts) {
-	if (p_texts.empty()) {
-		return;
-	}
-	r_writer.key(p_key);
-	r_writer.begin_array();
-	for (const std::string &text : p_texts) {
-		r_writer.string(text);
-	}
-	r_writer.end_array();
-}
-
-void put_texts(JsonWriter &r_writer, const char *p_key, const std::set<std::string> &p_texts) {
-	put_texts(r_writer, p_key, std::vector<std::string>(p_texts.begin(), p_texts.end()));
-}
 
 template <typename T>
 void put_list(JsonWriter &r_writer, const char *p_key, const std::vector<T> &p_items, void (*p_write)(JsonWriter &, const T &)) {
@@ -321,34 +286,9 @@ void write_class(JsonWriter &r_writer, const EngineFacts::Class &p_class) {
 // Reading. Each reader starts from the default value and is false when it
 // added an error.
 
-std::string item_where(const std::string &p_where, size_t p_index) {
-	return p_where + "[" + std::to_string(p_index) + "]";
-}
-
 // An entry of a map: `p_where` is a file's name or a member's path.
 std::string entry_where(const std::string &p_where, const std::string &p_key) {
 	return p_where + (p_where.find(": ") == std::string::npos ? ": [\"" : "[\"") + p_key + "\"]";
-}
-
-void get_texts(JsonFields &r_fields, const char *p_key, std::vector<std::string> &r_texts) {
-	const JsonValue *array = r_fields.optional(p_key, JsonKind::Array);
-	if (!array) {
-		return;
-	}
-	for (size_t i = 0; i < array->array().size(); i++) {
-		const JsonValue &item = array->array()[i];
-		if (item.is(JsonKind::String)) {
-			r_texts.push_back(item.string());
-		} else {
-			r_fields.errors().add(item_where(r_fields.where(p_key), i), "is not a string");
-		}
-	}
-}
-
-void get_texts(JsonFields &r_fields, const char *p_key, std::set<std::string> &r_texts) {
-	std::vector<std::string> texts;
-	get_texts(r_fields, p_key, texts);
-	r_texts.insert(texts.begin(), texts.end());
 }
 
 template <typename T>

@@ -66,6 +66,11 @@ bool starts_with(const std::string &p_text, const std::string &p_start) {
 	return p_text.compare(0, p_start.size(), p_start) == 0;
 }
 
+// A backslash, "u" and `p_hex`: JSON's escape of a UTF-16 code unit.
+std::string escaped(const char *p_hex) {
+	return std::string("\\") + "u" + p_hex;
+}
+
 } // namespace
 
 TEST_CASE("JSON strings get the escapes RFC 8259 requires and no others, and read back as they were") {
@@ -76,9 +81,12 @@ TEST_CASE("JSON strings get the escapes RFC 8259 requires and no others, and rea
 	CHECK(written == std::string("\"q\\\"b\\\\s/\\b\\f\\n\\r\\t\\u0000\\u0001\\u001f\x7f") + "\xc3\xa9\xe4\xb8\xad\xf0\x9f\x98\x80\"");
 	CHECK(parsed(written).string() == text);
 	// Every escape JSON has, \u ones by a surrogate pair too, in either case.
-	CHECK(parsed(R"("\"\\\/\b\f\n\r\té中😀")").string() == "\"\\/\b\f\n\r\t\xc3\xa9\xe4\xb8\xad\xf0\x9f\x98\x80");
-	CHECK_FALSE(parses(R"("\x")"));
-	CHECK_FALSE(parses("\"a\nb\""));
+	const std::string escapes = "\"\\\"\\\\\\/\\b\\f\\n\\r\\t" + escaped("00e9") + escaped("4E2D") + escaped("d83d") + escaped("DE00") + "\"";
+	CHECK(parsed(escapes).string() == "\"\\/\b\f\n\r\t\xc3\xa9\xe4\xb8\xad\xf0\x9f\x98\x80");
+	const std::string unknown_escape = "\"\\x\"";
+	CHECK_FALSE(parses(unknown_escape));
+	const std::string unescaped_newline = "\"a\nb\"";
+	CHECK_FALSE(parses(unescaped_newline));
 }
 
 TEST_CASE("JSON integers span int64_t, its least value too, and a number beyond it is refused") {
@@ -133,11 +141,23 @@ TEST_CASE("A JSON string that is not well-formed UTF-8 is refused") {
 }
 
 TEST_CASE("A \\u escape of a lone surrogate is refused") {
-	for (const char *text : { R"("\ud800")", R"("\udc00")", R"("\ud800A")", R"("\ud800x")", R"("\udbff\udbff")", R"("\ud800\u12")" }) {
+	const std::string quote = "\"";
+	// A high or a low one alone; a high one before an escape of another code
+	// unit, before a character, before another high one, before a cut escape.
+	const std::vector<std::string> lone = {
+		quote + escaped("d800") + quote,
+		quote + escaped("dc00") + quote,
+		quote + escaped("d800") + escaped("0041") + quote,
+		quote + escaped("d800") + "x" + quote,
+		quote + escaped("dbff") + escaped("dbff") + quote,
+		quote + escaped("d800") + escaped("12") + quote,
+	};
+	for (const std::string &text : lone) {
 		INFO(text);
 		CHECK_FALSE(parses(text));
 	}
-	CHECK(parsed(R"("􏿿")").string() == "\xf4\x8f\xbf\xbf");
+	const std::string last = quote + escaped("dbff") + escaped("dfff") + quote;
+	CHECK(parsed(last).string() == "\xf4\x8f\xbf\xbf");
 }
 
 TEST_CASE("JSON nested 256 deep is read, and deeper is refused without running out of stack") {

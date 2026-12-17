@@ -1,51 +1,14 @@
 #include "adapter/editor/snapshot_format.h"
 
+#include "adapter/editor/snapshot_io_util.h"
+
 #include <charconv>
 
 namespace petrichor::snapshot_io {
 
+using namespace util;
+
 namespace {
-
-void put_text(JsonWriter &r_writer, const char *p_key, const std::string &p_text) {
-	if (!p_text.empty()) {
-		r_writer.key(p_key);
-		r_writer.string(p_text);
-	}
-}
-
-void put_number(JsonWriter &r_writer, const char *p_key, int64_t p_number) {
-	if (p_number != 0) {
-		r_writer.key(p_key);
-		r_writer.integer(p_number);
-	}
-}
-
-void put_texts(JsonWriter &r_writer, const char *p_key, const std::vector<std::string> &p_texts) {
-	if (p_texts.empty()) {
-		return;
-	}
-	r_writer.key(p_key);
-	r_writer.begin_array();
-	for (const std::string &text : p_texts) {
-		r_writer.string(text);
-	}
-	r_writer.end_array();
-}
-
-void get_texts(JsonFields &r_fields, const char *p_key, std::vector<std::string> &r_texts) {
-	const JsonValue *array = r_fields.optional(p_key, JsonKind::Array);
-	if (!array) {
-		return;
-	}
-	for (size_t i = 0; i < array->array().size(); i++) {
-		const JsonValue &item = array->array()[i];
-		if (item.is(JsonKind::String)) {
-			r_texts.push_back(item.string());
-		} else {
-			r_fields.errors().add(r_fields.where(p_key) + "[" + std::to_string(i) + "]", "is not a string");
-		}
-	}
-}
 
 // A 64-bit hash as "0x" and 16 lower-case hexadecimal digits.
 std::string hash_text(uint64_t p_hash) {
@@ -128,7 +91,7 @@ bool read_manifest(const JsonValue &p_value, Manifest &r_manifest, JsonErrors &r
 	fields.optional("exported_at", r_manifest.exported_at);
 	if (const JsonValue *files = fields.optional("files", JsonKind::Array)) {
 		for (size_t i = 0; i < files->array().size(); i++) {
-			const std::string where = fields.where("files") + "[" + std::to_string(i) + "]";
+			const std::string where = item_where(fields.where("files"), i);
 			JsonFields entry(files->array()[i], where, r_errors);
 			SnapshotFile file;
 			entry.required("path", file.path);
@@ -171,10 +134,7 @@ std::string write_check(const GodotCheck &p_check) {
 			put_text(writer, "message", diagnostic.message);
 			put_text(writer, "scene", diagnostic.scene);
 			put_text(writer, "node", diagnostic.node);
-			if (diagnostic.runs) {
-				writer.key("runs");
-				writer.boolean(true);
-			}
+			put_flag(writer, "runs", diagnostic.runs);
 			writer.end_object();
 		}
 		writer.end_array();
@@ -193,7 +153,7 @@ bool read_check(const JsonValue &p_value, GodotCheck &r_check, JsonErrors &r_err
 	fields.optional("failed", r_check.failed);
 	if (const JsonValue *diagnostics = fields.optional("diagnostics", JsonKind::Array)) {
 		for (size_t i = 0; i < diagnostics->array().size(); i++) {
-			JsonFields entry(diagnostics->array()[i], fields.where("diagnostics") + "[" + std::to_string(i) + "]", r_errors);
+			JsonFields entry(diagnostics->array()[i], item_where(fields.where("diagnostics"), i), r_errors);
 			CheckDiagnostic diagnostic;
 			entry.optional("file", diagnostic.file);
 			entry.optional("begin", diagnostic.begin);
