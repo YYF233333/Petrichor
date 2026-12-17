@@ -217,6 +217,12 @@ UPSTREAM_REPORTS = {
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/gdscript/gdscript.cpp:2002:18",
     "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:772:8",
     "UndefinedBehaviorSanitizer: misaligned-pointer-use modules/gdscript/gdscript_vm.cpp:779:52",
+    # The engine decodes a NodePath constant of an exported GDScript's binary
+    # tokens through int32_t (core/io/marshalls.cpp:631-633, from
+    # modules/gdscript/gdscript_tokenizer_buffer.cpp:193), which only a run
+    # from an exported pack reads.
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change core/io/marshalls.cpp:631:21",
+    "UndefinedBehaviorSanitizer: implicit-integer-sign-change core/io/marshalls.cpp:633:8",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:156",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:156:23",
     "UndefinedBehaviorSanitizer: implicit-integer-sign-change modules/ogg/ogg_packet_sequence.cpp:176:28",
