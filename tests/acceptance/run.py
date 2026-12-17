@@ -334,10 +334,17 @@ def sign_android(tmp):
 
 
 def play_android(exported, last, kind):
-    """Run the APK until the game prints its last line or crashes."""
+    """Runs the APK until the game's process ends or crashes: 0 when the game
+    printed its last line and ended without a crash. The game quits, and on
+    Android that ends its process (platform/android/java_godot_lib_jni.cpp:
+    137-143, 408-410, platform/android/java/lib/src/main/java/org/godotengine/
+    godot/GodotActivity.kt:217-226, utils/ProcessPhoenix.java:108-112; 6b1d992)."""
     def logs():
         output = adb("logcat", "-d", "-v", "raw", "-s", "godot:V", "libc:F", "DEBUG:F")
-        crashed = "Fatal signal" in output
+        # The crashing process reports its crash with its pid (bionic's
+        # debuggerd_handler.cpp); other processes of the device may crash
+        # meanwhile.
+        crashed = pid is not None and re.search(rf"^Fatal signal .*, pid {pid} \(", output, flags=re.M) is not None
         # logcat can lose whole groups of errors and their expected markers.
         # The debug APK writes user://logs/godot.log under getFilesDir()
         # (main/main.cpp:2313-2340, platform/android/java/lib/src/main/java/org/godotengine/godot/GodotIO.java:162-163, 6b1d992).
@@ -350,15 +357,21 @@ def play_android(exported, last, kind):
     adb("logcat", "-c")
     adb("shell", "monkey", "-p", IDENTIFIER, "-c", "android.intent.category.LAUNCHER", "1")
     deadline = time.monotonic() + engine.TIMEOUT
+    pid = None
     while True:
+        # The game's process, as the activity manager logs its start
+        # (frameworks/base/services/core/java/com/android/server/am/ProcessList.java).
+        if pid is None and (started := re.search(rf"^Start proc (\d+):{re.escape(IDENTIFIER)}/", adb("logcat", "-d", "-v", "raw", "-s", "ActivityManager:I"), flags=re.M)):
+            pid = started[1]
+        ended = pid is not None and pid not in adb("shell", "pidof", IDENTIFIER, check=False).split()
         crashed, output = logs()
-        if crashed or re.search(rf"^{last}$", output, flags=re.M):
-            # The engine's lines after the one waited for.
+        if crashed or ended:
+            # The lines written as the game ended, and the rest of a crash's report.
             time.sleep(2)
             crashed, output = logs()
-            return (-1 if crashed else 0), output
+            return (0 if not crashed and re.search(rf"^{last}$", output, flags=re.M) else -1), output
         if time.monotonic() > deadline:
-            return -1, output + "\n(timed out)"
+            return -1, output + ("\n(timed out)" if pid else "\n(timed out, with no start of the game's process logged)")
         time.sleep(1)
 
 
