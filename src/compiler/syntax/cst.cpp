@@ -122,6 +122,9 @@ TokenKind keyword_of(NodeKind p_kind, const char *&r_word) {
 		case NodeKind::SetterDecl:
 			r_word = "set";
 			return TokenKind::Identifier;
+		case NodeKind::GetterDecl:
+			r_word = "get";
+			return TokenKind::Identifier;
 		default:
 			return TokenKind::EndOfFile;
 	}

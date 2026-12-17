@@ -51,7 +51,7 @@ inline constexpr NodeIndex NO_NODE = 0xFFFFFFFFu;
 	N(Param, Slots) /* slot::Param */ \
 	N(AccessorList, List) /* a property's SetterDecl, GetterDecl and NamedAccessor nodes */ \
 	N(SetterDecl, Slots) /* `[async] set(value): body`; slot::Setter */ \
-	N(GetterDecl, Slots) /* `get: body` or `get(): body`; slot::Getter; attr::PARENS */ \
+	N(GetterDecl, Slots) /* `get: body` or `get(): body`; slot::Getter; attr::PARENS; attr::ASYNC where `async` is written, an error later stages report */ \
 	N(NamedAccessor, Slots) /* `set = f` or `get = g`; attr::SETTER; the function's name is its name token */ \
 	/* Blocks and lists. */ \
 	N(Block, List) /* statements, or class items in a class, struct or interface body */ \
@@ -198,7 +198,7 @@ enum : uint8_t {
 namespace Interface {
 enum : uint8_t {
 	Annotations,
-	Extends, // List of TypeName
+	Extends, // List of TypeName, with the `extends` keyword
 	Body,
 };
 }
@@ -285,7 +285,7 @@ namespace attr {
 enum : uint8_t {
 	PUB = 1 << 0, // `pub` was written (spec §2.3); declarations
 	STATIC = 1 << 1, // VarDecl, ConstDecl (an error, kept), FuncDecl
-	ASYNC = 1 << 2, // FuncDecl, Lambda, SetterDecl, FuncType
+	ASYNC = 1 << 2, // FuncDecl, Lambda, SetterDecl, GetterDecl (an error, kept), FuncType
 	INFERRED = 1 << 3, // `:=`: VarDecl, ConstDecl, Param
 	REST = 1 << 4, // `...name`: Param
 	ELIDED = 1 << 5, // `= ...`: Param of an interface method, FuncTypeParam
@@ -444,12 +444,17 @@ inline constexpr uint32_t MAX_TREE_DEPTH = 2048;
 //   in its Params List.
 // - A List, CallLink, SubscriptLink, ArrayLiteral, DictLiteral, ArrayPattern,
 //   DictPattern or ConstructorPattern owns its brackets and the commas
-//   between its children.
+//   between its children. An interface's Extends List also owns the
+//   `extends` before its types, so that it is not empty where the types are
+//   missing.
 // - A Block owns the layout tokens (Newline, Indent, Dedent) and the `;`
 //   around and between its children; a statement or class item does not own
 //   the Newline that ends it. A Block runs from the first token after the
-//   colon that opens it to its Dedent (indented) or its last statement
-//   (inline).
+//   colon that opens it to its Dedent (indented) or to the Newline that ends
+//   its line (inline): the old parser consumed that Newline with the block,
+//   and an `elif` or `else` on the next line is found after it. An
+//   AccessorList and a MatchStmt's Branches List likewise own the Newline,
+//   Indent and Dedent of the block they stand for.
 // - A BinaryChain owns the operators between its operands; each link of a
 //   PostfixChain owns its `.`, `(` `)`, `[` `]` or `?`; a TernaryChain owns
 //   its `if` and `else` tokens.
