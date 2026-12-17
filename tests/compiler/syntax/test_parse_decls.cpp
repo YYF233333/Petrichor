@@ -1,0 +1,336 @@
+#include "base/support.h"
+#include "compiler/syntax/cst.h"
+#include "compiler/syntax/parser.h"
+#include "doctest.h"
+#include "syntax/conventions.h"
+
+#include <initializer_list>
+#include <memory>
+#include <string>
+#include <vector>
+
+using namespace petrichor;
+using namespace petrichor::tests;
+using syntax::NodeIndex;
+using syntax::NodeKind;
+namespace attr = syntax::attr;
+namespace slot = syntax::slot;
+
+// Declarations and statements: the parser's messages that the old tests pin
+// (test_checker, test_inner_classes, test_rest, test_structs, test_static_vars,
+// test_accessors, test_inheritance, test_classes; where a source has a syntax
+// error the old compile() reported only those, so its expectation is the
+// parser's), and the tree each declaration makes, as cst.h lays it out.
+
+namespace {
+
+using Errors = std::vector<std::string>;
+using Kinds = std::vector<NodeKind>;
+
+std::string joined(const Errors &p_lines) {
+	std::string text;
+	for (const std::string &line : p_lines) {
+		text += line + "\n";
+	}
+	return text;
+}
+
+Errors errors_of(const std::string &p_text) {
+	Tables tables;
+	return diagnostic_lines(*parse_text(tables, p_text));
+}
+
+bool contains(const std::string &p_text, const std::string &p_part) {
+	return p_text.find(p_part) != std::string::npos;
+}
+
+bool has_error(const std::string &p_text, const std::string &p_part) {
+	return contains(joined(errors_of(p_text)), p_part);
+}
+
+// A function's body, as the old helpers write it (tests/compiler/helpers.cpp:393).
+std::string in_function(const std::string &p_body) {
+	std::string body;
+	size_t start = 0;
+	while (start <= p_body.size()) {
+		const size_t end = p_body.find('\n', start);
+		body += "\t" + p_body.substr(start, end == std::string::npos ? std::string::npos : end - start) + "\n";
+		if (end == std::string::npos) {
+			break;
+		}
+		start = end + 1;
+	}
+	return "extends Node\n\nfunc f() -> void:\n" + body;
+}
+
+struct Parsed {
+	Tables tables;
+	std::shared_ptr<const syntax::ParsedFile> file;
+
+	explicit Parsed(const std::string &p_text) :
+			file(parse_text(tables, p_text)) {
+		check_syntax({ "res://test.pet", p_text });
+	}
+
+	const syntax::SyntaxTree &tree() const { return file->tree; }
+	Kinds kinds(NodeIndex p_node) const {
+		Kinds kinds;
+		for (const NodeIndex child : tree().children(p_node)) {
+			kinds.push_back(tree().kind(child));
+		}
+		return kinds;
+	}
+	NodeIndex child(NodeIndex p_node, NodeKind p_kind, uint32_t p_nth = 0) const {
+		for (const NodeIndex child : tree().children(p_node)) {
+			if (tree().kind(child) == p_kind && p_nth-- == 0) {
+				return child;
+			}
+		}
+		return syntax::NO_NODE;
+	}
+	NodeIndex item(NodeKind p_kind, uint32_t p_nth = 0) const { return child(tree().root(), p_kind, p_nth); }
+	NodeIndex slot(NodeIndex p_node, uint8_t p_slot) const { return tree().slot(p_node, p_slot); }
+	bool has(NodeIndex p_node, uint8_t p_slot) const { return tree().has(p_node, p_slot); }
+	uint8_t attrs(NodeIndex p_node) const { return tree().attrs(p_node); }
+	bool slot_mask_is(NodeIndex p_node, std::initializer_list<uint8_t> p_slots) const {
+		uint8_t mask = 0;
+		for (const uint8_t each : p_slots) {
+			mask |= uint8_t(1u << each);
+		}
+		return tree().slot_mask(p_node) == mask;
+	}
+	std::string text(NodeIndex p_node) const {
+		const base::Span span = tree().span(file->tokens, p_node);
+		return std::string(file->text().text().substr(span.begin, span.size()));
+	}
+};
+
+} // namespace
+
+// test_checker.cpp:12-21.
+TEST_CASE("a class annotation is reported once, and the header after it still reads") {
+	CHECK(joined(errors_of("@tool\n@tool\nclass_name X\nextends Node\n")) == "2:2: The class already has @tool.\n");
+	CHECK(joined(errors_of("@icon(\"res://a#b.svg\") class_name X extends Node\n")) == "");
+	// GDScript takes a string literal, and only once (modules/gdscript/gdscript_parser.cpp:4422-4440, 4465-4473).
+	CHECK(joined(errors_of("@icon(\"\")\nextends Node\n")) == "1:7: @icon takes the path to the icon.\n");
+	CHECK(contains(joined(errors_of("const ICON := \"a.svg\"\n@icon(ICON)\nextends Node\n")), "belongs to the class header"));
+	CHECK(contains(joined(errors_of("@icon(\"a.svg\")\n@icon(\"b.svg\")\nextends Node\n")), "The class already has @icon."));
+	CHECK(joined(errors_of("@static_unload\nextends Node\n")) == "");
+	CHECK(joined(errors_of("extends Node\n@export pub var x := 1\n")) == "");
+}
+
+// test_checker.cpp:23-27; modules/gdscript/gdscript_parser.cpp:798-806, 1182-1190, 2177-2182.
+TEST_CASE("a string on a line of its own is a comment") {
+	CHECK(errors_of("\"What the class is for.\"\nclass_name X\nextends Node\n'Its state.'\nvar x := 1\nr\"a\\b\"\n\nfunc f() -> int:\n\t\"What f gives.\"\n\treturn x\n").empty());
+	CHECK(contains(joined(errors_of("extends Node\n\"a\" var x := 1\n")), "Expected a line break after a comment string."));
+}
+
+// test_checker.cpp:29-41. Spec §2.2: the keywords this language adds are
+// keywords only where their syntax begins.
+TEST_CASE("pub, struct, interface, implements, async and None are names elsewhere") {
+	CHECK(errors_of("extends Node\nenum TranslationSource { None, Guess }\npub var pub := 1\nvar interface := TranslationSource.None\n\n\n"
+					"pub func struct(implements: int) -> int:\n\tvar async := implements + pub\n\treturn async\n")
+					.empty());
+	// A bare None is always the empty Option, so nothing its bare name reaches is named None.
+	CHECK(has_error("extends Node\nvar None := 1\n", "None cannot be a variable name: a bare None is always the empty Option."));
+	CHECK(has_error("extends Node\n\n\nfunc None():\n\tpass\n", "None cannot be a function name"));
+	CHECK(has_error("extends Node\nenum { None, Guess }\n", "None cannot be the name of a value"));
+	CHECK(has_error("extends Node\n\n\nstruct Hit:\n\tvar None := 0\n", "None cannot be a field name"));
+	// No class could implement an interface member named None.
+	CHECK(has_error("extends Node\n\n\ninterface Named:\n\tfunc None() -> void\n", "None cannot be a method name"));
+}
+
+// test_checker.cpp:43-61; modules/gdscript/gdscript_parser.cpp:187, 5238-5298.
+TEST_CASE("@rpc applies to functions, and the other member annotations to variables") {
+	CHECK(errors_of("extends Node\n@rpc(\"any_peer\", \"call_local\", \"unreliable\", 1)\npub func hit(amount: int):\n\tpass\n\n@rpc\npub func sync_state():\n\tpass\n").empty());
+	CHECK(contains(joined(errors_of("extends Node\n@rpc\nvar x := 1\n")), "@rpc applies to functions."));
+	CHECK(contains(joined(errors_of("extends Node\n@export\nfunc f():\n\tpass\n")), "@export applies to variables."));
+}
+
+// test_checker.cpp:63-71; modules/gdscript/gdscript_parser.cpp:182-184.
+TEST_CASE("@warning_ignore stands before members and statements, and its regions anywhere") {
+	CHECK(errors_of("extends Node\n@warning_ignore_start(\"unused_variable\")\n@warning_ignore(\"unused_parameter\")\nfunc f(x: int):\n\t@warning_ignore(\"integer_division\")\n\tvar y := x / 2\n\t@warning_ignore_start(\"narrowing_conversion\")\n\tprint(y)\n\t@warning_ignore_restore(\"narrowing_conversion\")\n@warning_ignore_restore(\"unused_variable\")\n@warning_ignore(\"x\")\nvar z := 1\n").empty());
+	CHECK(errors_of(in_function("@warning_ignore\nprint(1)")).empty());
+	CHECK(contains(joined(errors_of(in_function("@export pub var y := 1"))), "A statement takes only @warning_ignore."));
+}
+
+// test_checker.cpp:418-421. Spec §8.3.
+TEST_CASE("assert takes its condition and message in parentheses") {
+	CHECK(joined(errors_of(in_function("var n := randi()\nassert(n >= 0)\nassert(n >= 0, \"negative: \" + str(n))\nassert(n >= 0, \"negative\",)\nassert(\n\tn >= 0,\n\t\"negative\"\n)"))) == "");
+	CHECK(has_error(in_function("assert true"), "Expected \"(\", found \"true\"."));
+}
+
+// test_checker.cpp:555-560, test_inner_classes.cpp:238-240. Spec §2.1.
+TEST_CASE("the class header comes before the members, and only the file's class has one with class_name") {
+	CHECK(has_error("class_name A\nclass_name B\nextends Node\n", "already has a name"));
+	CHECK(has_error("extends Node\nvar a := 1\nclass_name A\n", "class header"));
+	CHECK(has_error("extends Node\n\nfunc f():\n\tpass\n\nextends Node2D\n", "class header"));
+	CHECK(has_error("extends Node\nclass Shot:\n\tclass_name Shot\n", "class_name belongs to the file's class."));
+	CHECK(has_error("extends Node\nclass Shot:\n\t@icon(\"res://a.svg\")\n\tvar x := 1\n", "@icon belongs to the file's class."));
+	CHECK(has_error("extends Node\nclass Shot:\n\tvar x := 1\n\textends Node\n", "\"extends\" belongs to the class header, before the members."));
+}
+
+// test_rest.cpp:22-28: the parser's part; a rest parameter's type is checked later.
+TEST_CASE("a rest parameter is the last, without a default, and not a signal's") {
+	CHECK(errors_of("func f(...rest) -> void:\n\tpass\n").empty());
+	CHECK(has_error("func f(...rest: Array = []) -> void:\n\tpass\n", "cannot have a default value"));
+	CHECK(has_error("func f(...rest: Array, last: int) -> void:\n\tpass\n", "must be the last"));
+	CHECK(has_error("signal said(...words: Array)\n", "A signal cannot have a rest parameter"));
+}
+
+// test_structs.cpp:35-36, test_static_vars.cpp:83-88, test_accessors.cpp:56,
+// test_inheritance.cpp:234, test_classes.cpp:594-596.
+TEST_CASE("declarations that the parser refuses") {
+	// A field not yet named.
+	CHECK(errors_of("struct Hit:\n\tvar : int\n\nfunc f() -> void:\n\tHit(3)\n") == Errors{ "2:6: Expected a field name, found \":\"." });
+	CHECK(has_error("extends Node\n@export static var a := 1\n", "@export cannot be applied to a static variable."));
+	CHECK(has_error("extends Node\n@onready static var a := 1\n", "@onready cannot be applied to a static variable."));
+	CHECK(has_error("extends Node\nstatic const A := 1\n", "Only variables and functions can be static."));
+	CHECK(has_error("extends Node\nvar y: int = 0:\n\tset(a):\n\t\tpass\n\tset(b):\n\t\tpass\n", "The property already has a setter."));
+	CHECK(has_error("extends Node\n@abstract var x := 1\n", "@abstract applies to classes and functions."));
+	CHECK(has_error("extends Node\n@readonly\nvar x: int = 1\n", "@readonly is only for interface properties."));
+	CHECK(has_error("pub interface Kind:\n\tfunc a():\n\t\tpass\n", "Default methods of interfaces are not supported yet."));
+}
+
+// The tree of each declaration, as cst.h lays it out; what the outline and
+// later stages read.
+TEST_CASE("the file's header is items of the file: its annotations, class_name, extends and implements") {
+	const Parsed parsed("@tool\n@icon(\"res://i.svg\")\nclass_name Player extends CharacterBody3D implements Combat.Damageable, Named\n@export_group(\"Stats\")\n@export var hp := 3\n");
+	CHECK(parsed.file->diagnostics.empty());
+	CHECK(parsed.kinds(parsed.tree().root()) == Kinds{ NodeKind::Annotation, NodeKind::Annotation, NodeKind::ClassNameClause, NodeKind::ExtendsClause, NodeKind::ImplementsClause, NodeKind::Annotation, NodeKind::VarDecl });
+	CHECK(parsed.attrs(parsed.item(NodeKind::Annotation, 1)) == attr::PARENS);
+	CHECK(parsed.kinds(parsed.item(NodeKind::Annotation, 1)) == Kinds{ NodeKind::Literal });
+	CHECK(parsed.text(parsed.slot(parsed.item(NodeKind::ExtendsClause), slot::Extends::Target)) == "CharacterBody3D");
+	CHECK(parsed.kinds(parsed.item(NodeKind::ImplementsClause)) == Kinds{ NodeKind::TypeName, NodeKind::TypeName });
+	const NodeIndex hp = parsed.item(NodeKind::VarDecl);
+	CHECK(parsed.attrs(hp) == attr::INFERRED);
+	CHECK(parsed.kinds(parsed.slot(hp, slot::Var::Annotations)) == Kinds{ NodeKind::Annotation });
+	CHECK(parsed.has(hp, slot::Var::Initializer));
+	CHECK(!parsed.has(hp, slot::Var::Type));
+	// @abstract heads the class where the header follows it (gdscript_parser.cpp:715-754).
+	const Parsed abstract("@abstract\nextends Node\n@abstract func f()\n");
+	CHECK(abstract.file->diagnostics.empty());
+	CHECK(abstract.kinds(abstract.tree().root()) == Kinds{ NodeKind::Annotation, NodeKind::ExtendsClause, NodeKind::FuncDecl });
+	const NodeIndex f = abstract.item(NodeKind::FuncDecl);
+	CHECK(abstract.has(f, slot::Func::Annotations));
+	CHECK(!abstract.has(f, slot::Func::Body));
+}
+
+// As the old parser, which dropped such annotations (parser.cpp:1974-1978).
+TEST_CASE("member annotations before an export group are no member's") {
+	const Parsed parsed("extends Node\n@export\n@export_group(\"G\")\nvar x := 1\n");
+	CHECK(parsed.file->diagnostics.empty());
+	CHECK(parsed.kinds(parsed.tree().root()) == Kinds{ NodeKind::ExtendsClause, NodeKind::Annotation, NodeKind::Annotation, NodeKind::VarDecl });
+	CHECK(!parsed.has(parsed.item(NodeKind::VarDecl), slot::Var::Annotations));
+}
+
+TEST_CASE("an inner class takes its header on its line or at the top of its body") {
+	const Parsed parsed("extends Node\n@abstract pub class Shape extends Node2D implements Drawn:\n\tvar x := 1\nclass Square:\n\textends Shape\n\tfunc area() -> float:\n\t\treturn 1.0\n");
+	CHECK(parsed.file->diagnostics.empty());
+	const NodeIndex shape = parsed.item(NodeKind::ClassDecl);
+	CHECK(parsed.attrs(shape) == attr::PUB);
+	CHECK(parsed.kinds(shape) == Kinds{ NodeKind::List, NodeKind::ExtendsClause, NodeKind::ImplementsClause, NodeKind::Block });
+	CHECK(parsed.kinds(parsed.slot(shape, slot::Class::Body)) == Kinds{ NodeKind::VarDecl });
+	const NodeIndex square = parsed.item(NodeKind::ClassDecl, 1);
+	CHECK(parsed.kinds(square) == Kinds{ NodeKind::Block });
+	CHECK(parsed.kinds(parsed.slot(square, slot::Class::Body)) == Kinds{ NodeKind::ExtendsClause, NodeKind::FuncDecl });
+}
+
+TEST_CASE("a property keeps its accessors under it, in a block or on its line") {
+	const Parsed parsed("extends Node\nvar y: int = 0:\n\tset(value):\n\t\tpass\n\tget:\n\t\treturn 1\nvar z: int: set = put, get = take\nvar w:\n\tget():\n\t\treturn 2\n\tset = put\n");
+	CHECK(parsed.file->diagnostics.empty());
+	const NodeIndex y = parsed.item(NodeKind::VarDecl);
+	CHECK(parsed.slot_mask_is(y, { slot::Var::Type, slot::Var::Initializer, slot::Var::Accessors }));
+	const NodeIndex accessors = parsed.slot(y, slot::Var::Accessors);
+	REQUIRE(parsed.kinds(accessors) == Kinds{ NodeKind::SetterDecl, NodeKind::GetterDecl });
+	const NodeIndex setter = parsed.child(accessors, NodeKind::SetterDecl);
+	CHECK(parsed.kinds(parsed.slot(setter, slot::Setter::Params)) == Kinds{ NodeKind::Param });
+	CHECK(parsed.kinds(parsed.slot(setter, slot::Setter::Body)) == Kinds{ NodeKind::PassStmt });
+	const NodeIndex z = parsed.item(NodeKind::VarDecl, 1);
+	const NodeIndex named = parsed.slot(z, slot::Var::Accessors);
+	REQUIRE(parsed.kinds(named) == Kinds{ NodeKind::NamedAccessor, NodeKind::NamedAccessor });
+	CHECK(parsed.attrs(parsed.child(named, NodeKind::NamedAccessor)) == attr::SETTER);
+	CHECK(parsed.attrs(parsed.child(named, NodeKind::NamedAccessor, 1)) == 0);
+	const NodeIndex w = parsed.item(NodeKind::VarDecl, 2);
+	CHECK(!parsed.has(w, slot::Var::Type));
+	const NodeIndex mixed = parsed.slot(w, slot::Var::Accessors);
+	REQUIRE(parsed.kinds(mixed) == Kinds{ NodeKind::GetterDecl, NodeKind::NamedAccessor });
+	CHECK(parsed.attrs(parsed.child(mixed, NodeKind::GetterDecl)) == attr::PARENS);
+}
+
+TEST_CASE("functions, signals and parameters record what is written") {
+	const Parsed parsed("extends Node\npub static func f(a: int, b := 2, ...rest: Array) -> int:\n\treturn a\nasync func g(): pass\nsignal died\nsignal hit(amount: int)\n");
+	CHECK(parsed.file->diagnostics.empty());
+	const NodeIndex f = parsed.item(NodeKind::FuncDecl);
+	CHECK(parsed.attrs(f) == (attr::PUB | attr::STATIC));
+	CHECK(parsed.has(f, slot::Func::Return));
+	const NodeIndex params = parsed.slot(f, slot::Func::Params);
+	REQUIRE(parsed.kinds(params) == Kinds{ NodeKind::Param, NodeKind::Param, NodeKind::Param });
+	CHECK(parsed.has(parsed.child(params, NodeKind::Param), slot::Param::Type));
+	const NodeIndex b = parsed.child(params, NodeKind::Param, 1);
+	CHECK(parsed.attrs(b) == attr::INFERRED);
+	CHECK(parsed.has(b, slot::Param::Default));
+	CHECK(parsed.attrs(parsed.child(params, NodeKind::Param, 2)) == attr::REST);
+	const NodeIndex g = parsed.item(NodeKind::FuncDecl, 1);
+	CHECK(parsed.attrs(g) == attr::ASYNC);
+	CHECK(parsed.kinds(parsed.slot(g, slot::Func::Params)).empty());
+	CHECK(parsed.kinds(parsed.slot(g, slot::Func::Body)) == Kinds{ NodeKind::PassStmt });
+	CHECK(!parsed.has(parsed.item(NodeKind::SignalDecl), slot::Signal::Params));
+	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::SignalDecl, 1), slot::Signal::Params)) == Kinds{ NodeKind::Param });
+}
+
+TEST_CASE("enums, structs and interfaces keep their members under them") {
+	const Parsed parsed("extends Node\nenum { A, B = 2 }\nenum Command { IDLE, MOVE(target: Vector3, speed: float) }\n"
+						"struct Hit:\n\tvar damage: int\n\tvar crit := false\n\tstatic func make() -> Hit:\n\t\treturn Hit(damage = 1)\n"
+						"pub interface Damageable extends Named, Killable:\n\t@readonly\n\tvar hp: int\n\tsignal died\n\tfunc take(amount: int, kind: int = ...) -> void\n");
+	CHECK(parsed.file->diagnostics.empty());
+	const NodeIndex anonymous = parsed.item(NodeKind::EnumDecl);
+	const NodeIndex values = parsed.slot(anonymous, slot::Enum::Values);
+	REQUIRE(parsed.kinds(values) == Kinds{ NodeKind::EnumValue, NodeKind::EnumValue });
+	CHECK(parsed.has(parsed.child(values, NodeKind::EnumValue, 1), slot::EnumValue::Value));
+	const NodeIndex command = parsed.slot(parsed.item(NodeKind::EnumDecl, 1), slot::Enum::Values);
+	const NodeIndex move = parsed.child(command, NodeKind::EnumValue, 1);
+	CHECK(parsed.kinds(parsed.slot(move, slot::EnumValue::Payload)) == Kinds{ NodeKind::PayloadField, NodeKind::PayloadField });
+	const NodeIndex hit = parsed.slot(parsed.item(NodeKind::StructDecl), slot::Struct::Body);
+	REQUIRE(parsed.kinds(hit) == Kinds{ NodeKind::VarDecl, NodeKind::VarDecl, NodeKind::FuncDecl });
+	CHECK(parsed.attrs(parsed.child(hit, NodeKind::VarDecl, 1)) == attr::INFERRED);
+	CHECK(parsed.attrs(parsed.child(hit, NodeKind::FuncDecl)) == attr::STATIC);
+	const NodeIndex damageable = parsed.item(NodeKind::InterfaceDecl);
+	CHECK(parsed.attrs(damageable) == attr::PUB);
+	CHECK(parsed.kinds(parsed.slot(damageable, slot::Interface::Extends)) == Kinds{ NodeKind::TypeName, NodeKind::TypeName });
+	const NodeIndex members = parsed.slot(damageable, slot::Interface::Body);
+	REQUIRE(parsed.kinds(members) == Kinds{ NodeKind::VarDecl, NodeKind::SignalDecl, NodeKind::FuncDecl });
+	CHECK(parsed.has(parsed.child(members, NodeKind::VarDecl), slot::Var::Annotations));
+	const NodeIndex take = parsed.child(members, NodeKind::FuncDecl);
+	CHECK(!parsed.has(take, slot::Func::Body));
+	const NodeIndex kind = parsed.child(parsed.slot(take, slot::Func::Params), NodeKind::Param, 1);
+	CHECK(parsed.attrs(kind) == attr::ELIDED);
+	CHECK(!parsed.has(kind, slot::Param::Default));
+}
+
+// cst.h attr::STATIC: a static constant is an error the tree keeps.
+TEST_CASE("a static constant is reported and kept") {
+	const Parsed parsed("extends Node\nstatic const A := 1\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "2:8: Only variables and functions can be static.\n");
+	const NodeIndex constant = parsed.item(NodeKind::ConstDecl);
+	REQUIRE(constant != syntax::NO_NODE);
+	CHECK(parsed.attrs(constant) == (attr::STATIC | attr::INFERRED));
+}
+
+TEST_CASE("statements are nodes of their block, elif branches of their if") {
+	const Parsed parsed(in_function("@warning_ignore(\"unused_variable\")\nvar v := 1\nif a:\n\tpass\nelif b:\n\tpass\nelse:\n\tpass\nfor x: int in y:\n\tpass\nwhile c:\n\tbreak\nmatch d:\n\t1, 2 when e:\n\t\tcontinue\n\t_:\n\t\tpass\nconst K = 2\nx += 1\nassert(a, \"m\")\nbreakpoint\nif a: x = 1; y = 2\nreturn"));
+	CHECK(parsed.file->diagnostics.empty());
+	const NodeIndex body = parsed.slot(parsed.item(NodeKind::FuncDecl), slot::Func::Body);
+	REQUIRE(parsed.kinds(body) == Kinds{ NodeKind::Annotation, NodeKind::VarDecl, NodeKind::IfStmt, NodeKind::ForStmt, NodeKind::WhileStmt, NodeKind::MatchStmt, NodeKind::ConstDecl, NodeKind::AssignStmt, NodeKind::AssertStmt, NodeKind::BreakpointStmt, NodeKind::IfStmt, NodeKind::ReturnStmt });
+	CHECK(parsed.kinds(parsed.child(body, NodeKind::IfStmt)) == Kinds{ NodeKind::IfBranch, NodeKind::IfBranch, NodeKind::ElseBranch });
+	CHECK(parsed.slot_mask_is(parsed.child(body, NodeKind::ForStmt), { slot::For::Type, slot::For::Iterable, slot::For::Body }));
+	const NodeIndex branches = parsed.slot(parsed.child(body, NodeKind::MatchStmt), slot::Match::Branches);
+	REQUIRE(parsed.kinds(branches) == Kinds{ NodeKind::MatchBranch, NodeKind::MatchBranch });
+	const NodeIndex first = parsed.child(branches, NodeKind::MatchBranch);
+	CHECK(parsed.slot_mask_is(first, { slot::MatchBranch::Patterns, slot::MatchBranch::Guard, slot::MatchBranch::Body }));
+	CHECK(parsed.tree().child_count(parsed.slot(first, slot::MatchBranch::Patterns)) == 2);
+	CHECK(parsed.kinds(parsed.child(body, NodeKind::AssertStmt)).size() == 2);
+	const NodeIndex inline_if = parsed.child(body, NodeKind::IfStmt, 1);
+	CHECK(parsed.kinds(parsed.slot(parsed.child(inline_if, NodeKind::IfBranch), slot::Branch::Body)) == Kinds{ NodeKind::AssignStmt, NodeKind::AssignStmt });
+	CHECK(!parsed.has(parsed.child(body, NodeKind::ReturnStmt), slot::Single::Value));
+}
