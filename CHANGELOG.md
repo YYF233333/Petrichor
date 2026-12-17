@@ -35,6 +35,7 @@ Writing entries:
 
 ### Fixed to match the spec
 
+- Runtime: A container where a function type is expected takes a `Callable` from GDScript, checked as it is called, as a parameter does, where an `Array[Callable]` of a lambda failed the entry check ([576100df](https://github.com/YYF233333/Petrichor/commit/576100df)).
 - Language: A lambda's block ends the expression around it, as in GDScript, so a next line starting with `if`, an operator or a postfix begins a statement, where it was read into the expression, with errors or another meaning ([12925999](https://github.com/YYF233333/Petrichor/commit/12925999)).
 - Language: A container whose key or element is an enum of another file's class, as in `Dictionary[B.P, float]`, is no longer an edge of a load cycle, so a preload back from that file compiles ([0c425fbe](https://github.com/YYF233333/Petrichor/commit/0c425fbe)).
 - Runtime: An element that GDScript reads out of a container of this language's own types, such as `Array[(func(Enemy) -> void)?]`, and passes back where a function type is expected, as an argument, a member, a signal argument or an await result, now fails the entry check, where it was taken as a function value whose call reported a freed object ([b4c3d477](https://github.com/YYF233333/Petrichor/commit/b4c3d477)).
@@ -99,6 +100,10 @@ Writing entries:
 
 ### Fixed
 
+- Editor: The fix converting to an enum of a file without a `class_name` writes it through a constant that preloads the file, as `X.State(n)`, where it wrote `x.pet.State(n)`, which did not compile ([fa21f60b](https://github.com/YYF233333/Petrichor/commit/fa21f60b)).
+- Migration: A migration also takes the GDScript files that use a migrated class through its inner classes or straight from a `preload()`, and no longer takes one for a node's path such as `$Player` ([bb751b39](https://github.com/YYF233333/Petrichor/commit/bb751b39)).
+- Language: A `class_name` that is a standard type's name, as `Result`, is told to rename the class, where the error only said whose name it was ([e373c6fa](https://github.com/YYF233333/Petrichor/commit/e373c6fa)).
+- Runtime: Calling a `Callable` that is not valid and names no freed object, such as `Callable.create(5, "no_such_method")`, reports that it cannot be called, where it said its object was freed ([ef2326aa](https://github.com/YYF233333/Petrichor/commit/ef2326aa)).
 - Editor: `pet lsp`'s headless service compiles a GDScript file changed on disk again, and a file that no longer compiles cannot be read, where the service kept each file as first loaded until restarted ([501faca3](https://github.com/YYF233333/Petrichor/commit/501faca3)).
 - Language: A `Callable` local holding a function value, such as a lambda, goes into an array or dictionary literal or a typed array, as in `var a := [g]`, which since 0.1.0 failed with an internal compiler error ([37575f93](https://github.com/YYF233333/Petrichor/commit/37575f93)).
 - Editor: A GDScript class whose failed compile left the engine none of its functions, or that extends one, is unreadable in every check, where it could be read without functions, mostly from an editor's second check, giving missing-method errors ([f2eaf84f](https://github.com/YYF233333/Petrichor/commit/f2eaf84f)).

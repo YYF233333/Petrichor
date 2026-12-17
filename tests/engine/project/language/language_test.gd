@@ -10,6 +10,7 @@ const ErrorLog := preload("res://error_log.gd")
 # does otherwise. Converted back, a script does what GDScript does there,
 # so the reverse group (run.py) does not compare it.
 const OWN := "(own) "
+const LAMBDA_EACH_ERROR := "lambda_check.pet:427: Argument \"l\" of run_each(): expected Array[func(RefCounted) -> String], found (func(Resource) -> String)? at index 0."
 
 var failures := 0
 var errors := ErrorLog.new()
@@ -1111,6 +1112,8 @@ func _lambdas() -> void:
 	dropped.free()
 	_check(lambdas.call_given(dropped_count) == 0, "a function value whose object was freed is not called")
 	_check_errors(["lambda_check.pet:192: The function value's object was freed."], "calling it is a program error, in release builds too (spec §3.3)")
+	_check(lambdas.call_given(Callable.create(5, "no_such_method")) == 0, "a Callable of a method its value lacks is not called")
+	_check_errors(["Parameter \"method\" is null.", "lambda_check.pet:192: The function value cannot be called."], "calling it is a program error that tells no object was freed, as the engine reports it as it does a freed object (core/variant/callable.cpp:50-52)")
 	var on_self: Callable = lambdas.bound_to_self()
 	_check(on_self.is_valid() and on_self.get_object() == lambdas and on_self.call() == 5, "a lambda that uses self is bound to it")
 	lambdas.free()
@@ -1158,6 +1161,13 @@ func _boxes() -> void:
 		"lambda_check.pet:391: Await result: expected func(RefCounted) -> String, found (func(RefCounted) -> String)??",
 	], OWN + "it fails the entry check where a function type is expected, also in an Option, a struct's field, a member, a signal's argument, an await's result and a function value's result, and where it is read out of a container (spec §10.1)")
 	_check(boxes.callable_back(payload) == payload, OWN + "a Callable parameter takes a box as the Callable the engine has (spec §3.11)")
+	var given: Array[Callable] = [func(r): return "given " + r.get_class()]
+	_check(boxes.run_each(given) == "given RefCounted", OWN + "a Callable that GDScript gives in a container where a function type is expected is taken, as where a parameter expects one, and checked as it is called (spec §3.11)")
+	var other: Array[Callable] = [maybe_resource]
+	_check(boxes.run_each(other) == "", OWN + "a box of another type in such a container is not")
+	_check_errors([LAMBDA_EACH_ERROR], OWN + "it fails the entry check of the container (spec §10.1)")
+	_check(boxes.call_any(maybe_resource) == "" and boxes.call_given(maybe_resource.bind(1)) == 0, OWN + "a box of another type called as a Callable, also bound, is not called")
+	_check_errors(["lambda_check.pet:196: The function value cannot be called.", "lambda_check.pet:192: The function value cannot be called."], OWN + "calling it is a program error that tells no object was freed")
 	boxes.free()
 
 

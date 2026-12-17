@@ -84,6 +84,27 @@ TEST_CASE("an enum of another class is written through its class, if pub (spec �
 	CHECK(contains(errors_in("var s: Player.Secret = Player.Secret.HIDDEN\nreturn p"), "Player.Secret is not pub."));
 }
 
+// Errors name an enum of a file without a class_name by the file's path
+// (spec §8.4), which is no code; the conversion's fix writes it as this file
+// reaches it: through a constant that preloads the file, its own's through
+// its inner class, and none where no name reaches it.
+TEST_CASE("the fix converting to an enum of a file without a class_name writes code that compiles") {
+	FakeProject project;
+	project.add_script("res://x.pet", "extends RefCounted\n\npub enum State { IDLE, RUN }\n\n\npub func set_state(s: State) -> void:\n\tpass\n");
+	const std::string message = "Cannot pass a value of type int as res://x.pet.State. Convert explicitly with res://x.pet.State(x), which checks that it is one of the values.";
+	const std::string constant = "extends Node\n\nconst X = preload(\"res://x.pet\")\n\n\nfunc f(n: int) -> void:\n\tX.new().set_state(n)\n";
+	CHECK(contains(messages(compile_in(constant, project)), message));
+	CHECK(fixed_in(constant, project, "Write X.State(n)") == "res://test.pet:\nextends Node\n\nconst X = preload(\"res://x.pet\")\n\n\nfunc f(n: int) -> void:\n\tX.new().set_state(X.State(n))\n");
+	const std::string around = "extends Node\n\nconst X = preload(\"res://x.pet\")\n\n\nclass Inner:\n\tfunc f(n: int) -> void:\n\t\tX.new().set_state(n)\n";
+	CHECK(fixed_in(around, project, "Write X.State(n)") == "res://test.pet:\nextends Node\n\nconst X = preload(\"res://x.pet\")\n\n\nclass Inner:\n\tfunc f(n: int) -> void:\n\t\tX.new().set_state(X.State(n))\n");
+	const compiler::CompileResult unnamed = compile_in("extends Node\n\n\nfunc f(n: int) -> void:\n\tpreload(\"res://x.pet\").new().set_state(n)\n", project);
+	REQUIRE(unnamed.errors.size() == 1);
+	CHECK(unnamed.errors[0].message == message);
+	CHECK(unnamed.errors[0].fixes.empty());
+	const std::string own = "extends Node\n\nclass Inner:\n\tpub enum State { IDLE, RUN }\n\n\nfunc f(n: int) -> void:\n\tvar s: Inner.State = n\n\tprint(s)\n";
+	CHECK(fixed_in(own, project, "Write Inner.State(n)") == "res://test.pet:\nextends Node\n\nclass Inner:\n\tpub enum State { IDLE, RUN }\n\n\nfunc f(n: int) -> void:\n\tvar s: Inner.State = Inner.State(n)\n\tprint(s)\n");
+}
+
 TEST_CASE("a constant initialized with an enum's name names the same enum (spec §3.7)") {
 	CHECK(errors("var t: ALIAS = ALIAS.RUN\nt = ALIAS(n)\nvar u: State = t\nvar names: Array[String] = ALIAS.keys()\nmatch t:\n\tALIAS.IDLE, ALIAS.RUN, ALIAS.JUMP, ALIAS.FALL:\n\t\tpass", "const ALIAS = State\n\n").empty());
 	// gdUnit4's `const STATE = GdUnitInspectorTreeConstants.STATE`.

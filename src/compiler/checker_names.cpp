@@ -223,7 +223,7 @@ std::string Checker::taken_type_name(const std::string &p_name, bool p_class_nam
 		return taken;
 	}
 	if (p_class_name && (p_name == "Result" || p_name == "Task" || p_name == "Settled" || p_name == "CancelReason" || p_name == "ConversionError")) {
-		return "is the name of a standard type.";
+		return "is the name of a standard type of this language; rename the class.";
 	}
 	const std::string path = p_class && options.project ? options.project->global_class_path(p_name) : std::string();
 	if (!path.empty() && path != script_file(options.path)) {
@@ -691,6 +691,39 @@ ConstPtr Checker::class_alias(const std::string &p_name) {
 	}
 	const ConstDecl *decl = alias_decl(p_name).first;
 	return decl && decl->value && !decl->value->script.empty() ? decl->value : nullptr;
+}
+
+// How this file writes an enum (spec §3.7): State for its own, Player.State
+// for another class's, and one of a file without a class_name as this file
+// reaches it: through its inner class in this file, or through a constant that
+// preloads the file, as X.State. Empty where no name here reaches it: errors
+// name such a file by its path (§8.4), which is no code.
+std::string Checker::enum_spelling(const Type &p_enum) {
+	if (is_own_enum(p_enum)) {
+		return p_enum.interface_name();
+	}
+	const std::string written = p_enum.to_string();
+	if (!p_enum.values || p_enum.values->is_engine || p_enum.script.empty()) {
+		return written;
+	}
+	const std::string file = script_file(p_enum.script);
+	const std::string file_name = file.substr(file.find_last_of('/') + 1);
+	if (written.compare(0, file_name.size() + 1, file_name + ".") != 0) {
+		return written; // By the class_name of its file.
+	}
+	const std::string inside = written.substr(file_name.size() + 1);
+	if (file == script_file(options.path)) {
+		return inside;
+	}
+	for (Checker *around = this; around; around = around->outer_checker) {
+		for (const ConstDecl *constant : around->cls.all_constants) {
+			const ConstPtr alias = class_alias(constant->name);
+			if (alias && alias->script == file) {
+				return constant->name + "." + inside;
+			}
+		}
+	}
+	return std::string();
 }
 
 // A constant of this class or of one around it (spec §4.1), and the class

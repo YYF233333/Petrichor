@@ -1120,9 +1120,13 @@ static bool checked_one_by_one(const TypeImage &p_type) {
 	return p_type.box || p_type.kind == bytecode::TypeKind::Array || p_type.kind == bytecode::TypeKind::Dictionary;
 }
 
+// As the element would be read out (from_variant()): a box of the type, or a
+// Callable that the engine passes where a function type is expected, of
+// unknown signature until it is called (spec §3.11); not a box of another
+// type (§3.14).
 static bool kept_fits(const TypeImage &p_type, const Variant &p_value) {
-	if (p_type.box) {
-		return opened(p_type, p_value) != nullptr;
+	if (p_type.box && opened(p_type, p_value)) {
+		return true;
 	}
 	ValueBuffer value(p_type);
 	return from_variant(p_type, p_value, value.data, true);

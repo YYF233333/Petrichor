@@ -612,16 +612,6 @@ std::string file_at(const std::string &p_path, const std::string &p_from, const 
 	return path.rfind("uid://", 0) == 0 ? p_project.uid_path(path) : path;
 }
 
-namespace {
-
-bool ends_with(const std::string &p_text, const std::string &p_end) {
-	return p_text.size() > p_end.size() && p_text.compare(p_text.size() - p_end.size(), p_end.size(), p_end) == 0;
-}
-
-bool is_script_file(const std::string &p_file) {
-	return ends_with(p_file, ".pet") || ends_with(p_file, ".gd") || ends_with(p_file, ".cs");
-}
-
 // Whether each token of a GDScript file is a name that GDScript looks up, as
 // it does a global class's (modules/gdscript/gdscript_analyzer.cpp:3962-3987;
 // 6b1d992). These are not: a member after "."; an annotation after "@"; a node
@@ -700,6 +690,16 @@ std::vector<bool> looked_up_names(const std::vector<Token> &p_tokens) {
 		operand = ends_operand(kind);
 	}
 	return names;
+}
+
+namespace {
+
+bool ends_with(const std::string &p_text, const std::string &p_end) {
+	return p_text.size() > p_end.size() && p_text.compare(p_text.size() - p_end.size(), p_end.size(), p_end) == 0;
+}
+
+bool is_script_file(const std::string &p_file) {
+	return ends_with(p_file, ".pet") || ends_with(p_file, ".gd") || ends_with(p_file, ".cs");
 }
 
 // preload() of one literal String, as the checker takes it, but one that

@@ -2401,7 +2401,9 @@ void Checker::expect_assignable(const Expr &p_value, const Type &p_from, const T
 		// engine, which is open, and for one of the values; it checks any other
 		// (spec §3.7).
 		const bool kept = to.values->is_engine || (p_value.constant && p_value.constant->kind == ConstValue::Kind::Int && to.values->has(p_value.constant->i));
-		fix({ { p_value.range, enum_spelling(to) + "(" + cls.source->text_of(p_value.range) + ")" } }, kept ? FixKind::Enum : FixKind::CheckedEnum);
+		if (const std::string spelled = enum_spelling(to); !spelled.empty()) {
+			fix({ { p_value.range, spelled + "(" + cls.source->text_of(p_value.range) + ")" } }, kept ? FixKind::Enum : FixKind::CheckedEnum);
+		}
 	} else if (p_from.kind == TypeKind::None && p_written) {
 		fix_optional(*p_written, p_owner); // As GDScript holds the null.
 	} else if (p_from.kind == TypeKind::Option && p_from.args[0].is_optional() && p_to.is_optional() && assignable(p_from.args[0], p_to)) {
