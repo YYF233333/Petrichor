@@ -4,5 +4,6 @@
 - Do not rebase or force-push.
 - Write commit `Why:` lines for the same audience as reports.
 - Write commit messages in English. A commit that changes only `BACKLOG.md` takes the area `Backlog`. Omit the body when the subject, diff and updated docs already explain the change. The local commit hook checks the format and prints an example (`tools/check_commit_msg.py`).
+- A commit that makes a choice the facts leave open writes a `Why: Choice: …` line (`Why: Taste: …` when taste decided) that ends with `Reopen if …` and the evidence that would reopen it (principle 4.7). The commit message is the only record of that condition (principle 2.41); `git log --grep=Reopen` lists them.
 - A commit that fixes a defect ends with `Found-by:`, saying how the defect was found, and with `Fixes:` and the commit that brought it, when known. The hook lists the values.
 - For a recurring problem the next person may not know to look up, put the observed difference and the [Grey](grey.md) entry in the output they use to decide what to do.
