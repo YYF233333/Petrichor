@@ -3,8 +3,8 @@ name: Fast CI
 # Not for a push that changes only Markdown, which no job here reads but the
 # tour that linux_smoke checks, or only what the Lean workflow builds. The
 # build compiles the primitives of lean/Ops, with the Lean that the package
-# names. A push that skips this workflow does not cancel the run of an
-# earlier push.
+# names, and encodes the Core-K programs of the tests with lean/CoreK. A push
+# that skips this workflow does not cancel the run of an earlier push.
 on:
   push:
     branches: [dev, main, rebuild-0.6]
@@ -18,7 +18,10 @@ on:
       - "lean/lakefile.toml"
       - "lean/lake-manifest.json"
       - "lean/lean-toolchain"
-      - "!tests/core-k/**"
+      # The executor's artifact format and its tests (src/exec/format_gen.py).
+      - "lean/CoreK/Syntax.lean"
+      - "lean/CoreK/Text.lean"
+      - "lean/CoreK/Check.lean"
       - "!tests/core-e/**"
       - "!tests/lean-runtime/**"
       - "!.github/workflows/lean.yml"
@@ -59,7 +62,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**', 'lean/Ops/**', 'lean/*.lean', 'lean/lakefile.toml', 'lean/lean-toolchain') }}
+          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/*.lean', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/exec/**') }}
           restore-keys: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-
       - run: &start_cache touch "$RUNNER_TEMP/scons-start"
       # The primitives' C, for each platform that a release ships to, compiled
