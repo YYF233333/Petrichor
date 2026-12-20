@@ -74,7 +74,9 @@ theorem leaveTo_rel {σ : Nat → VarId} {hE : List HoldE} {hS : List (Nat × Va
   simp only [List.map_reverse] at h3 ⊢
   rw [h3]
 
-/-- An error or a stop releases the same holdings in the same order. -/
+/-- Agreeing holding lists name the same holdings in the same order, so the
+release order of an exit that releases all of them, last established first,
+is the same on both sides. -/
 theorem exitAll_rel {σ : Nat → VarId} {hE : List HoldE} {hS : List (Nat × VarId)}
     (hr : LRel (HoldRel σ) hE hS) : (hE.map (·.tag)).reverse.map σ = (hS.map (·.2)).reverse := by
   rw [List.map_reverse, LRel.vars hr]

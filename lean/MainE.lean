@@ -260,12 +260,13 @@ def runCases : List RunCase := [
 /-- Programs the Core-E check rejects, with the rule they break. -/
 def rejectCases : List (String × String) := [
   ("reject/await.e", "await outside a task body"),
+  ("reject/heldat.e", "a0 is not defined here"),
   ("reject/jointy.e", "a join parameter has a type outside the subset"),
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
   ("reject/jump.e", "a jump argument carries a holding"),
   ("reject/merge.e", "paths merge with other results or holdings"),
   ("reject/replace.e", "replace: the new value carries no holding of its own"),
-  ("reject/reuse.e", "variable 1 is not defined here"),
+  ("reject/reuse.e", "a0 is not defined here"),
   ("reject/shadow.e", "k shadows a variable in scope"),
   ("reject/take.e", "consume takes a holding not held")
 ]

@@ -355,11 +355,11 @@ def bindG (gam : Array (Option Atom)) : List EVar → List Atom → Array (Optio
   | x :: xs, a :: as => bindG (gam.setIfInBounds x.toNat (some a)) xs as
   | _, _ => gam
 
-def resolve (c : Cfg) : Atom → GenM Atom
+def resolve (cx : LCx) (c : Cfg) : Atom → GenM Atom
   | .var x =>
     match c.gam[x.toNat]? with
     | some (some a) => return a
-    | _ => throw s!"variable {x} is not defined here"
+    | _ => throw s!"{cx.e.vars[x.toNat]?.getD "?"} is not defined here"
   | .lit l => if l.value.isSome then return .lit l else throw s!"literal {repr l} outside the subset"
 
 /-! ## Lexical scope -/
@@ -525,7 +525,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   match hc : c.ctl with
   | .eval e =>
     match e with
-    | .atom a => do gen cx { c with ctl := .ret [← resolve c a] }
+    | .atom a => do gen cx { c with ctl := .ret [← resolve cx c a] }
     | .values [] => gen cx { c with ctl := .ret [] }
     | .values (x :: xs) => gen cx { c with ctl := .eval x, sk := .values [] xs :: c.sk }
     | .let_ xs x b => gen cx { c with ctl := .eval x, sk := .let_ xs b :: c.sk }
@@ -555,7 +555,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         | .at y => some y
         | _ => none
       let atK ← atVars.mapM fun y => do
-        let k := argVar (← resolve c (.var y))
+        let k := argVar (← resolve cx c (.var y))
         need (heldVar c.held (.var k)) s!"held at {cx.e.vars[y.toNat]?.getD "?"}: it carries no holding"
         return (y, k)
       let gam0 := atVars.foldl (fun g y => g.setIfInBounds y.toNat none) c.gam
@@ -606,7 +606,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let (ss, ed) ← gen cx { c with ctl := .ret [.var u], held := c.held ++ [(c.lvl, u)] }
       return (.hold u t :: ss, ed)
     | .replace x y => do
-      let xk := argVar (← resolve c (.var x))
+      let xk := argVar (← resolve cx c (.var x))
       need (heldVar c.held (.var xk)) s!"replace: {cx.e.vars[x.toNat]?.getD "?"} carries no holding"
       gen cx { c with ctl := .eval y, sk := .replace x xk (c.held.map (·.2)) :: c.sk }
     | .jump h [] => do
