@@ -241,6 +241,15 @@ def Cfg.live (c : Cfg) : List VarId :=
   (atomVars (c.gam.toList.filterMap id) ++ c.held.map (·.2) ++ c.joins.flatMap (·.uses) ++
     c.sk.flatMap SFrame.vars ++ c.ctl.vars).eraseDups
 
+/-- What a merge block carries of the variables `live` the code after it can
+read: each that carries no holding by type (`owned`), or still has it on
+arrival. A path that moved or released a held variable (into both arms of a
+`case`, say) arrives without it, and the merge does not carry it. -/
+def outLive (owned : VarId → Bool) (held : List (Nat × VarId)) (live : List Atom) : List Atom :=
+  live.filter fun
+    | .var y => !owned y || held.any (·.2 == y)
+    | .lit _ => true
+
 /-- What a block opened at `c` carries over: the live variables, except one
 whose type carries a holding (`owned`) once it is no longer held, that is,
 moved or released, whatever an enclosing merge recorded. -/
@@ -249,10 +258,12 @@ def Cfg.carried (c : Cfg) (owned : VarId → Bool) : List VarId :=
 
 /-! ## Generator state -/
 
-/-- What the first path into a merge block fixed: result types, types of the
-held values no name reaches after the merge, and the holdings as (level,
-position among the carried variables, results and those held values). -/
+/-- What the first path into a merge block fixed: the variables it carries,
+result types, types of the held values no name reaches after the merge, and
+the holdings as (level, position among the carried variables, results and
+those held values). -/
 structure OutRec where
+  uses : List VarId
   tys : List TyId
   hide : List TyId
   holds : List (Nat × Nat)
@@ -656,8 +667,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
         let hs ← r.hide.mapM (fresh "h")
-        let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (ob.uses ++ rs ++ hs) }
-        setBlock ob.block (← typed (rs ++ hs)) ob.uses (← gen cx co)
+        -- Names of what the arriving paths no longer hold retire.
+        let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (r.uses ++ rs ++ hs),
+                                    gam := forget base.gam (ob.uses.filter (!r.uses.contains ·)) }
+        setBlock ob.block (← typed (rs ++ hs)) r.uses (← gen cx co)
       return body
     | .join defs x => do
       need (defs.all fun (_, ps, _) => ps.all fun (_, t, _) => cx.sig.subsetTy t) "a join parameter has a type outside the subset"
@@ -709,8 +722,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
         let hs ← r.hide.mapM (fresh "h")
-        let co : Cfg := { baseOut with ctl := .ret (rs.map Atom.var), held := mergeHeld r (live ++ rs ++ hs) }
-        setBlock ob.block (← typed (rs ++ hs)) live (← gen cx co)
+        let co : Cfg := { baseOut with ctl := .ret (rs.map Atom.var), held := mergeHeld r (r.uses ++ rs ++ hs),
+                                       gam := forget baseOut.gam (live.filter (!r.uses.contains ·)) }
+        setBlock ob.block (← typed (rs ++ hs)) r.uses (← gen cx co)
       return body
     | .replace x y => do
       let a ← resolve cx c (.var x)
@@ -807,12 +821,14 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         checkExit cx .fault a
         gen cx (exitBy cx c .fault [a] c.held)
       | _ => arityErr
-    | .out b live :: _ => do
+    | .out b live0 :: _ => do
+      let tys := (← get).tys
+      let live := outLive (fun y => cx.sig.owns ((tys[y.toNat]?).getD noRef)) c.held live0
       -- Holdings on values no name reaches after the merge go along as extra arguments.
       let hidden := (c.held.map (·.2)).filter fun x => !live.contains (.var x) && !as.contains (.var x)
       let args := as ++ hidden.map Atom.var
       let some holds := holdPositions c.held live args | throw "paths merge with other holdings"
-      let r : OutRec := { tys := ← as.mapM (atomTy cx), hide := ← hidden.mapM varTyG, holds }
+      let r : OutRec := { uses := atomVars live, tys := ← as.mapM (atomTy cx), hide := ← hidden.mapM varTyG, holds }
       let s ← get
       match (s.outs[b.toNat]?).join with
       | none => set { s with outs := s.outs.set! b.toNat (some r) }

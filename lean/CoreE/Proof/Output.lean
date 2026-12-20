@@ -30,9 +30,10 @@ def Res (gam : Array (Option Atom)) : Atom → Atom → Prop
   | .lit l, a' => l.value.isSome = true ∧ a' = .lit l
 
 /-- A merge block's configuration agrees with the one whose continuation it
-takes over, except in control and holdings. -/
+takes over, except in control and holdings, and in the names of variables the
+arriving paths no longer hold, which retire. -/
 def SameBase (co base : Cfg) : Prop :=
-  co.gam = base.gam ∧ co.joins = base.joins ∧ co.lvl = base.lvl ∧ co.sk = base.sk
+  (∃ ks, co.gam = forget base.gam ks) ∧ co.joins = base.joins ∧ co.lvl = base.lvl ∧ co.sk = base.sk
 
 /-- Each variable among `as` has the type at its position in `ts`. -/
 def VarsTyped (T : VarId → TyId) (as : List Atom) (ts : List TyId) : Prop :=
@@ -380,12 +381,13 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   /-- Falling through to a merge block: the results, then the held values no
   name reaches after the merge, become its parameters, and each holding moves
   with its value. -/
-  | out {c : Cfg} {as : List Atom} {b : BlockId} {live : List Atom} {k : List SFrame} {co : Cfg}
-      {ps : List VarId} : c.ctl = .ret as → c.sk = .out b live :: k →
+  | out {c : Cfg} {as : List Atom} {b : BlockId} {live0 live : List Atom} {k : List SFrame} {co : Cfg}
+      {ps : List VarId} : c.ctl = .ret as → c.sk = .out b live0 :: k →
+      live = outLive (fun y => cx.sig.owns (T y)) c.held live0 →
       W b.toNat = some co → Params ke T b.toNat ps → ps.length = (outArgs c.held live as).length →
       holdPositions c.held live (outArgs c.held live as) ≠ none →
       co.ctl = .ret ((ps.take as.length).map .var) → co.held = outHeld c.held (outArgs c.held live as) ps →
-      (∀ y ∈ ps, y ∉ atomVars live) → ps.Nodup →
+      (∀ y ∈ ps, y ∉ atomVars live0) → ps.Nodup →
       Impl cx ke T W c [] (.jump { block := b, args := (outArgs c.held live as).toArray })
   | cleanJump {c : Cfg} {h : Label} {as : List Atom} {j : JInfo} : c.ctl = .clean [] (.jump h as) →
       c.joins.find? (·.label == h) = some j →

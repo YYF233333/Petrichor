@@ -143,6 +143,9 @@ def countSlot : String := "member.script.Counter.count"
 
 /-- Runs of the fixtures, with the outcome the spec gives (§8.2.1, §4.3.1). -/
 def runCases : List RunCase := [
+  { file := "merge-move.e", entry := "f", args := [.bool true]
+    script := [reply 0 [obj 9], reply 0 []]
+    expect := "make(1); consume(obj9) => ok(2) gives []" },
   { file := "prims.e", entry := "prims", args := [.int (-7), .int 2, .bool true]
     expect := " => ok(-1, false) gives []" },
   { file := "prims.e", entry := "prims", args := [.int 7, .int 0, .bool false]
@@ -375,6 +378,7 @@ def rejectCases : List (String × String) := [
   ("reject/jointy.e", "a join parameter has a type outside the subset"),
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
   ("reject/merge.e", "paths merge with other results or holdings"),
+  ("reject/merge-move.e", "paths merge with other results or holdings"),
   -- Full(n) and case b move the holding; n and b are not used after (hole ledger N2).
   ("reject/moved-full.e", "n is not defined here"),
   ("reject/moved-case.e", "b is not defined here"),
