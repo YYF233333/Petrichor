@@ -143,4 +143,118 @@ def PlanGoal : Prop :=
 def ParkGoal : Prop :=
   CaseGoal fun _ st => ∃ t, st.ctl = .park t
 
+/-! ## Theorem 2: the second wave of case problems -/
+
+/-- P13: the pushes not yet proven: `case`, `join`, `replace`, `scope`,
+`values []`, `op o []`. Core-K stays; the measure falls. -/
+def PushGoal : Prop :=
+  CaseGoal fun _ st => ∃ e, st.ctl = .eval e ∧
+    ((∃ x arms, e = .case x arms) ∨ (∃ defs x, e = .join defs x) ∨ (∃ x y, e = .replace x y) ∨
+      (∃ n x, e = .scope n x) ∨ e = .values [] ∨ ∃ o l, e = .op o [] l)
+
+/-- A pop case: from a `Match` whose static continuation does not start with
+a merge jump, which `SingleGoal` first runs (MergeGoal). -/
+def PopGoal (P : LCx → State → Prop) : Prop :=
+  ∀ (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
+    (h : THost) (σ : Nat → VarId) (sE : State) (tr : List Event) (c : Cfg) (fr : CoreK.Frame) (vs : List EVar)
+    (y : CoreK.State × List Event),
+    Setting cx ke T W eid es h → Match cx ke T W eid σ sE c fr vs → y.1.stack = [fr] → y.2 = tr →
+    y.1.status = .run → y.1.store = sE.store → sE.status = .run → (∀ b l k, c.sk ≠ .out b l :: k) →
+    P cx sE → SimOne cx ke T W eid es h (sE, tr) y
+
+/-- The frames a value returns to with Core-K silent and no holding moving. -/
+def silentFrame : Frame → Prop
+  | .values .. | .op .. | .seq _ | .let_ .. => True
+  | .jump _ _ (_ :: _) | .ret _ (_ :: _) => True
+  | _ => False
+
+/-- P14: silent pops, and a cleanup with nothing left before a return. -/
+def SilentPopGoal : Prop :=
+  PopGoal (fun _ st => ∃ vs f k, st.ctl = .ret vs ∧ st.kont = f :: k ∧ silentFrame f) ∧
+    CaseGoal fun _ st => ∃ vs, st.ctl = .clean [] (.ret vs)
+
+/-- The frames whose pop moves holdings or ends the expression. -/
+def holdingFrame : Frame → Prop
+  | .scope | .replace _ | .fail | .await => True
+  | .jump _ _ [] | .ret _ [] => True
+  | _ => False
+
+/-- P15: pops that move holdings or end the body, a value with no frame left,
+and `return()` and `jump h()`, which need no operand. -/
+def HoldPopGoal : Prop :=
+  PopGoal (fun _ st => (∃ vs f k, st.ctl = .ret vs ∧ st.kont = f :: k ∧ holdingFrame f) ∨
+      ∃ vs, st.ctl = .ret vs ∧ st.kont = []) ∧
+    CaseGoal fun _ st => st.ctl = .eval (.ret []) ∨ ∃ h, st.ctl = .eval (.jump h [])
+
+/-- P16: a value returns to a `case` frame. -/
+def CasePopGoal : Prop :=
+  PopGoal fun _ st => ∃ v arms k, st.ctl = .ret [v] ∧ st.kont = .case arms :: k
+
+/-- P17: a value returns to a `join` frame: Core-K jumps to its merge block. -/
+def JoinPopGoal : Prop :=
+  CaseGoal fun _ st => ∃ vs defs k, st.ctl = .ret vs ∧ st.kont = .join defs :: k
+
+/-- P18: one release of a cleanup. -/
+def ReleaseGoal : Prop :=
+  CaseGoal fun _ st => ∃ t todo next, st.ctl = .clean (t :: todo) next
+
+/-- P19: a cleanup done before a jump, which enters the `join` definition, or
+before an exit, the last step of a run alone. -/
+def CleanDoneGoal : Prop :=
+  CaseGoal fun _ st => (∃ h vs, st.ctl = .clean [] (.jump h vs)) ∨
+    ∃ k vals given handed, st.ctl = .clean [] (.exit k vals given handed)
+
+/-- P20: a request. -/
+def AskGoal : Prop :=
+  CaseGoal fun _ st => ∃ r args, st.ctl = .exec (.ask r) args
+
+/-- P21: slot and value ops. -/
+def SlotOpGoal : Prop :=
+  CaseGoal fun _ st => ∃ o args, st.ctl = .exec o args ∧
+    ((∃ s, o = .load s ∨ o = .swapIn s ∨ o = .swapOut s) ∨ ∃ ty, o = .full ty ∨ o = .empty ty ∨ o = .view ty)
+
+/-- P24: every running Core-E state not at a call steps as the simulation
+asks, from the case goals. -/
+def SingleGoal : Prop :=
+  MergeGoal → PrimPreGoal → PlanGoal → ParkGoal → PushGoal → SilentPopGoal → HoldPopGoal →
+    CasePopGoal → JoinPopGoal → ReleaseGoal → CleanDoneGoal → AskGoal → SlotOpGoal →
+    CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct f) args
+
+/-! ## Theorem 2: the stack -/
+
+/-- What one related pair of runs must allow, as `SimStep` asks. -/
+def SimOneP (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) (x : Run × List Event)
+    (y : CoreK.State × List Event) : Prop :=
+  (SimRelP p wit (tP p h x) y ∧ μP (tP p h x) < μP x) ∨
+  ∃ k, SimRelP p wit (tP p h x) (iter (tK { p.sigma with entries := es } h) (k + 1) y) ∧
+    ∀ i ≤ k, obsY (iter (tK { p.sigma with entries := es } h) i y) = obsY y ∨
+      obsY (iter (tK { p.sigma with entries := es } h) i y) = ((tP p h x).1.top.status, (tP p h x).2)
+
+/-- What a stack case assumes. -/
+structure StackSetting (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) : Prop where
+  wit : WitOk p es wit
+  sigma : checkSigma p.sigma = .ok ()
+  host : THost.ok p.sigma h
+
+/-- P22: a call. -/
+def CallGoal : Prop :=
+  ∀ (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) (x : Run × List Event)
+    (y : CoreK.State × List Event),
+    StackSetting p es wit h → SimRelP p wit x y → x.1.top.status = .run →
+    (∃ f args, x.1.top.ctl = .exec (.direct f) args) → SimOneP p es wit h x y
+
+/-- P23: a callee's last step, which returns to its caller. -/
+def ReturnGoal : Prop :=
+  ∀ (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) (x : Run × List Event)
+    (y : CoreK.State × List Event),
+    StackSetting p es wit h → SimRelP p wit x y → x.1.top.status = .run → x.1.calls ≠ [] →
+    (∃ k vals given handed, x.1.top.ctl = .clean [] (.exit k vals given handed)) → SimOneP p es wit h x y
+
+/-- P25: theorem 2, from the single-frame step lifted over the callers, the
+call, the return, the start and a witness for every checked program. -/
+def RunGoal : Prop :=
+  SingleGoal → LiftGoal → CallGoal → ReturnGoal → StartGoal →
+    (∀ p, checkE p = .ok () → ∃ es wit, lowerE p = { p.sigma with entries := es } ∧ WitOk p es wit) →
+    LoweringPreserves
+
 end CoreE.Problems
