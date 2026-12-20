@@ -41,20 +41,28 @@ theorem pos_lt {pos : Array UInt32} {n : Nat} (h : ∀ j (hj : j < pos.size), po
 theorem Value.ofKind_base {v : Value} {k : Kind} (h : v.ofKind k = true) : k.isBase = true := by
   cases v <;> cases k <;> simp_all [Value.ofKind, Kind.isBase]
 
-theorem flat_filter_empty {env : Env} {x : VarId} (hx : env.get x = some .empty) :
+/-- Dropping a variable whose value holds no object leaves the holdings alone. -/
+theorem flat_filter_untok {env : Env} {x : VarId} {v : Value} (hx : env.get x = some v) (ht : v.tokens = []) :
     ∀ S : List VarId, flat env (S.filter (· != x)) = flat env S
   | [] => rfl
   | y :: ys => by
     by_cases hy : y = x
     · subst hy
-      have ih := flat_filter_empty hx ys
+      have ih := flat_filter_untok hx ht ys
       simp only [List.filter_cons, bne_self_eq_false, Bool.false_eq_true, ite_false, flat,
-        List.flatMap_cons, hx, Option.map_some, Option.getD_some, Value.tokens, List.nil_append]
+        List.flatMap_cons, hx, Option.map_some, Option.getD_some, ht, List.nil_append]
       exact ih
     · have hne : (y != x) = true := by simpa using hy
       simp only [List.filter_cons, hne, ite_true, flat, List.flatMap_cons]
       congr 1
-      exact flat_filter_empty hx ys
+      exact flat_filter_untok hx ht ys
+
+/-- An arm that passed `checkArm` with no payload types binds nothing. -/
+theorem binds_none {cx : Ctx} {b n : Nat} {S : List VarId} {give : Array UInt32} {arm : Arm}
+    (h : checkArm cx b n S #[] give arm = .ok ()) : arm.binds[0]? = none := by
+  simp only [checkArm, Except.bind_unit_ok, req_ok, beq_iff_eq] at h
+  have : arm.binds.size = 0 := by simpa using h.1
+  simp [this]
 
 theorem exitTys_size_fault (cx : Ctx) (c : Contract) : (exitTys cx c .fault).size = 1 := rfl
 theorem exitTys_size_stop (cx : Ctx) (c : Contract) : (exitTys cx c .stop).size = 1 := rfl
@@ -105,20 +113,26 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       have harmt : ∀ j (hj : j < arms.size), arms[j].target ∈ (p.entry fr.entry).blocks[fr.block].edge.targets := by
         intro j hj; rw [hedge]; exact Array.mem_map.mpr ⟨arms[j], Array.getElem_mem hj, rfl⟩
       simp only [evalAtom, hv, Option.map_some]
-      -- Taking the arm for `tag` with no payload and no change of holdings.
-      have plain : ∀ (tag : String) (arm : Arm), findArm arms tag = some arm →
+      -- Taking the arm for `tag`, which has no payload: the scrutinee holds no object.
+      have plain : ∀ (tag : String) (arm : Arm), findArm arms tag = some arm → v.tokens = [] →
           (∀ j (hj : j < arms.size), arms[j] = arm →
-            checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S #[] #[] arm = .ok ()) →
+            checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size
+              (refine S x arm.binds) #[] #[] arm = .ok ()) →
           Inv p (match takeArm p fr arm [] [] with
             | .ok f => { st with stack := f :: rest, store := st.store }
             | .error e => st.stuck e) := by
-        intro tag arm hfind hca
+        intro tag arm hfind htok hca
         obtain ⟨hmem, -⟩ := findArm_mem hfind
         obtain ⟨j, hj, hjeq⟩ := arm_index hmem
         subst hjeq
-        obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (hsite j hj) (hca j hj rfl)
+        have hca' := hca j hj rfl
+        simp only [refine, binds_none hca'] at hca'
+        obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (hsite j hj) hca'
           (payload := []) (acquired := []) rfl (fun k h1 => by simp at h1) hrel.env
-          (by simp [Env.bind_nil_right, pickVars]; exact hrel.held) hrel.size
+          (by
+            simp only [Env.bind_nil_right, pickVars, List.append_nil, List.filterMap_nil]
+            exact hrel.held.trans (List.Perm.of_eq (flat_filter_untok hv htok S).symm))
+          hrel.size
         simp only [hf]
         exact inv_of hrun hstore hok (he ▸ hcallers)
       split at hchk
@@ -129,7 +143,8 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         have hk' : p.kindOf ((ctxOf p fr.entry).varTy x) = .bool := by simpa [Ctx.kind, hcx] using hk
         have hvk := ofKind_of_hasTy hk' rfl hvt
         have hca : ∀ arm, ∀ j (hj : j < arms.size), arms[j] = arm →
-            checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S #[] #[] arm = .ok () := by
+            checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size
+              (refine S x arm.binds) #[] #[] arm = .ok () := by
           intro arm j hj e
           have := forIdx_ok harms j hj
           rw [Array.getElem?_eq_getElem hj, Option.getD_some, e] at this
@@ -141,12 +156,12 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 0) (by simp)
             have hfind' : findArm arms "false" = some arm := hfind
             simp only [caseTag, Bool.false_eq_true, ite_false, hfind']
-            exact plain _ arm hfind' (hca arm)
+            exact plain _ arm hfind' rfl (hca arm)
           | true =>
             obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 1) (by simp)
             have hfind' : findArm arms "true" = some arm := hfind
             simp only [caseTag, ite_true, hfind']
-            exact plain _ arm hfind' (hca arm)
+            exact plain _ arm hfind' rfl (hca arm)
         | _ => simp [Value.ofKind] at hvk
       · -- `Empty+c`.
         rename_i c hk
@@ -165,14 +180,14 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           subst hjeq
           have hca := forIdx_ok harms j hj
           simp only [Array.getElem?_eq_getElem hj, Option.getD_some, htag] at hca
-          simp only [refine] at hca
+          simp only [refine, binds_none hca] at hca
           obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (hsite j hj) hca
             (payload := []) (acquired := []) rfl (fun k h1 => by simp at h1) hrel.env
             (by
               simp only [Env.bind_nil_right, pickVars, List.append_nil,
                 List.filterMap_nil]
               refine hrel.held.trans (List.Perm.of_eq ?_)
-              exact (flat_filter_empty hv S).symm)
+              exact (flat_filter_untok hv rfl S).symm)
             hrel.size
           simp only [hf]
           exact inv_of hrun hstore hok (he ▸ hcallers)

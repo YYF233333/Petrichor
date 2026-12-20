@@ -254,13 +254,12 @@ def substParam (params : Array (VarId × TyId)) (args : Array Atom) (y : VarId) 
   | some k => (args[k]?).getD (.var y)
   | none => .var y
 
-/-- Holdings on the arms of a `case`: on `Full(z)` the scrutinee's holding is
-now on `z`, on `Empty` it holds nothing. -/
-def refine (S : List VarId) (x : VarId) (tag : String) (binds : Array VarId) : List VarId :=
-  match tag, binds[0]? with
-  | "Full", some z => S.map fun y => if y == x then z else y
-  | "Empty", _ => S.filter (· != x)
-  | _, _ => S
+/-- Holdings on an arm of a `case`: the scrutinee's holding moves to the arm's
+payload name at the same position, or goes when the arm has no payload. -/
+def refine (S : List VarId) (x : VarId) (binds : Array VarId) : List VarId :=
+  match binds[0]? with
+  | some z => S.map fun y => if y == x then z else y
+  | none => S.filter (· != x)
 
 /-! ## Statements -/
 
@@ -364,13 +363,15 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     match cx.kind (cx.varTy x) with
     | .bool =>
       checkCover w #["false", "true"] arms
-      forIdx arms.size fun j => checkArm cx b n S #[] #[] (arms[j]?.getD default)
+      forIdx arms.size fun j =>
+        let arm := arms[j]?.getD default
+        checkArm cx b n (refine S x arm.binds) #[] #[] arm
     | .opt c =>
       checkCover w #["Empty", "Full"] arms
       forIdx arms.size fun j =>
         let arm := arms[j]?.getD default
         let tys := if arm.tag == "Full" then #[c] else #[]
-        checkArm cx b n (refine S x arm.tag arm.binds) tys #[] arm
+        checkArm cx b n (refine S x arm.binds) tys #[] arm
     | _ => fail w .subset "case-type" fun _ => "case on a type other than bool or Empty+B"
   | .call (.var _) _ _ _ => fail w .subset "call-value" fun _ => "call through a function value"
   | .call (.op o) args _ arms =>
