@@ -60,7 +60,10 @@ jobs:
       # SCons touches cache hits. Drop superseded objects before saving.
       - run: &trim_cache find .scons_cache -mindepth 2 -type f ! -newer "$RUNNER_TEMP/scons-start" -delete
 
+  # Off on rebuild-0.6: it builds the editor library and runs tests/engine
+  # and tests/acceptance, which went with the 0.5 implementation.
   linux_smoke:
+    if: false
     runs-on: ubuntu-24.04
     env:
       GODOT: 4.8-stable

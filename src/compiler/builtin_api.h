@@ -1,7 +1,5 @@
 #pragma once
 
-#include "bytecode/opcodes.h"
-
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -140,10 +138,23 @@ struct Keyed {
 	const char *value;
 };
 
+// An engine integer narrower than int64, which the engine truncates or wraps
+// a value to: the extension API's "meta" of the argument.
+enum class IntRange : uint32_t {
+	INT8,
+	INT16,
+	INT32,
+	UINT8,
+	UINT16,
+	UINT32,
+	CHAR32, // A char32_t, unsigned 32 bits.
+	COUNT,
+};
+
 // The range of an engine integer parameter, or of the value a property's
 // setter takes, when it is narrower than int64 or unsigned (spec §10.6).
-std::optional<bytecode::IntRange> param_int_range(std::string_view p_class, std::string_view p_method, uint32_t p_index);
-std::optional<bytecode::IntRange> property_int_range(std::string_view p_class, std::string_view p_property);
+std::optional<IntRange> param_int_range(std::string_view p_class, std::string_view p_method, uint32_t p_index);
+std::optional<IntRange> property_int_range(std::string_view p_class, std::string_view p_property);
 
 // Of `try_m`, a try_ version of the static method m of an engine class (spec
 // §10.3): the static getter of the Error that m sets; null for another name.

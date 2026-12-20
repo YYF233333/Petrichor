@@ -332,11 +332,11 @@ TEST_CASE("a comment keeps a carriage return that does not end its line") {
 }
 
 // Architecture §2.1: real code. Run from the repository's root.
-TEST_CASE("formatting the scripts of the tests and benchmarks keeps their code and changes nothing the second time") {
-	const std::vector<SourceFile> sources = engine_test_sources();
+TEST_CASE("formatting the benchmark's scripts keeps their code and changes nothing the second time") {
+	const std::vector<SourceFile> sources = benchmark_sources();
 	for (const SourceFile &source : sources) {
 		INFO(source.path);
 		check_formatting(source.text);
 	}
-	CHECK(sources.size() > 90);
+	CHECK(sources.size() > 20);
 }

@@ -1,5 +1,0 @@
-extends CanvasLayer
-
-
-pub func _on_health_updated(health: int):
-	$Health.text = str(health) + "%"

@@ -340,8 +340,8 @@ TEST_CASE("comments, line continuations and invalid characters are trivia") {
 }
 
 // Architecture §2.1: real code.
-TEST_CASE("the tokens of the engine tests' scripts keep the invariants of token.h") {
-	const std::vector<petrichor::tests::SourceFile> sources = petrichor::tests::engine_test_sources();
+TEST_CASE("the tokens of the benchmark's scripts keep the invariants of token.h") {
+	const std::vector<petrichor::tests::SourceFile> sources = petrichor::tests::benchmark_sources();
 	CHECK(sources.size() > 20);
 	for (const petrichor::tests::SourceFile &source : sources) {
 		INFO(source.path);

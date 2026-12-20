@@ -1,9 +1,0 @@
-class_name StaticInheritedUser
-extends RefCounted
-
-# A static variable that StaticInheritedSub inherits, read through its name,
-# which loads it first (spec §4.8).
-
-
-pub func read_through_sub() -> int:
-	return StaticInheritedSub.shared

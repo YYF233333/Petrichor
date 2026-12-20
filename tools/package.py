@@ -41,6 +41,7 @@ from pathlib import Path
 import check_spec_translation
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.exit("Off on rebuild-0.6: a package holds the editor and template libraries and pet, which went with the 0.5 implementation, and is made with tests/engine/run.py, which went with its tests.")
 sys.path.insert(0, str(ROOT / "tests" / "engine"))
 import run as engine_tests  # noqa: E402
 

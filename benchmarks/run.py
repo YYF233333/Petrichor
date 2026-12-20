@@ -209,6 +209,7 @@ def startup(godot, root):
 
 
 def main():
+    sys.exit("Off on rebuild-0.6: the cases run on the editor library, which went with the 0.5 implementation.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("godot", type=Path)
     parser.add_argument("--group", choices=GROUPS, action="append", help="repeat to select groups; default: all")

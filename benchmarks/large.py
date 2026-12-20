@@ -54,6 +54,7 @@ def generate(project):
 
 
 def main():
+    sys.exit("Off on rebuild-0.6: the project is built by the editor library, which went with the 0.5 implementation.")
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     godot = Path(sys.argv[1]).resolve()

@@ -21,11 +21,17 @@ defaults:
     shell: bash
 
 jobs:
+  # Off on rebuild-0.6, as is every job here but compiler_tests, sanitizers and
+  # vscode: they build the editor and template libraries, which went with the
+  # 0.5 implementation, or test or package them with tests/engine,
+  # tests/acceptance and tools/package.py.
+  #
   # The default build, which the engine tests load on Godot 4.8 and later, apart
   # from those for older engines (build_older), so that those tests wait for it
   # alone.
   build:
     name: ${{ matrix.platform }}
+    if: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -132,6 +138,7 @@ jobs:
   # builds under build/godot-<version>/.
   build_older:
     name: ${{ matrix.platform }} for Godot ${{ matrix.api }}
+    if: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -153,6 +160,7 @@ jobs:
   # without threads.
   build_export:
     name: ${{ matrix.platform }}${{ matrix.api && format(' for Godot {0}', matrix.api) || '' }}
+    if: false
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -262,6 +270,7 @@ jobs:
   # the next one while there is one.
   test:
     name: ${{ matrix.platform }} engine tests on ${{ matrix.godot }}
+    if: false
     needs: build
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -382,6 +391,7 @@ jobs:
   # what differs between engine versions is the same on every platform.
   test_older:
     name: linux engine tests on ${{ matrix.godot }}
+    if: false
     needs: build_older
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -424,6 +434,7 @@ jobs:
   # engine commit, and the library built against the API it dumps.
   test_double:
     name: linux engine tests on ${{ matrix.godot }} double
+    if: false
     outputs:
       engine: ${{ steps.engine.outputs.cache-primary-key }}
     runs-on: ubuntu-22.04
@@ -501,6 +512,7 @@ jobs:
   # can build and run their own tests while the desktop builds run.
   precision_mismatch:
     name: double editor rejects the single-precision library
+    if: false
     needs: [build, test_double]
     runs-on: ubuntu-22.04
     timeout-minutes: 10
@@ -535,6 +547,7 @@ jobs:
   # editor.
   dotnet:
     name: linux .NET tests
+    if: false
     needs: build
     runs-on: ubuntu-22.04
     timeout-minutes: 30
@@ -573,6 +586,7 @@ jobs:
   # addon for each minor version of Godot.
   package:
     name: packages
+    if: false
     needs: [build, build_older, build_export]
     runs-on: ubuntu-22.04
     timeout-minutes: 15
@@ -621,6 +635,7 @@ jobs:
   # exported with the official templates and run on each platform.
   acceptance:
     name: ${{ matrix.platform }} acceptance on ${{ matrix.godot }}
+    if: false
     needs: package
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
@@ -696,6 +711,7 @@ jobs:
   # For each older minor version of Godot, its package on Linux.
   acceptance_older:
     name: linux acceptance on ${{ matrix.godot }}
+    if: false
     needs: package
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -711,6 +727,7 @@ jobs:
   # headless Chromium, with and without threads, for each minor version.
   acceptance_web:
     name: web acceptance on ${{ matrix.godot }}
+    if: false
     needs: package
     runs-on: ubuntu-22.04
     timeout-minutes: 30
@@ -764,6 +781,7 @@ jobs:
   # On emulators of the x86 ABIs, with the official APKs (no Gradle build).
   acceptance_android:
     name: android acceptance on ${{ matrix.godot }}, API ${{ matrix.api }} ${{ matrix.arch }}
+    if: false
     needs: package
     runs-on: ubuntu-22.04
     timeout-minutes: 45
@@ -847,6 +865,7 @@ jobs:
   # The 4.8 device template links Metal symbols from the iOS 26 SDK.
   acceptance_ios:
     name: ios acceptance on ${{ matrix.godot }}
+    if: false
     needs: package
     runs-on: macos-26
     timeout-minutes: 45

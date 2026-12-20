@@ -1,16 +1,20 @@
 #include "syntax/conventions.h"
 
-#include "bytecode/module.h"
+#include "compiler/base/fingerprint.h"
 #include "compiler/outline/outline.h"
 #include "compiler/syntax/cst.h"
 #include "compiler/syntax/lexer.h"
 #include "doctest.h"
 
 #include <algorithm>
+#include <cstdint>
 #include <iterator>
+#include <optional>
 #include <random>
 #include <set>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace petrichor::tests {
 
@@ -397,16 +401,27 @@ bool blank(std::string_view p_text, const base::LineTable &p_lines, uint32_t p_l
 // largest engine test is 30 KB), are checked without it.
 constexpr size_t RECOVERY_LIMIT = 128 * 1024;
 
+// A cut that loses statements: the line cut, by removing the bytes
+// [cut, end) of the source, and each statement of another line that no longer
+// begins one, by its line and its offset in the source as it was. Lines are
+// from 1.
+struct LostStatements {
+	uint32_t line = 0;
+	uint32_t cut = 0;
+	uint32_t end = 0;
+	std::vector<std::pair<uint32_t, uint32_t>> statements;
+};
+
 // Port of check_recovery (conventions.cpp:314-377): each line of two or more
 // bytes cut in the middle, as while typing; every statement of the other
 // lines must still begin a statement, except where an open bracket or string
-// may take the lines after the cut. Gives the cuts that lose one, the first
-// alone when `p_first` (as check_syntax() reports only that).
-std::vector<LostStatements> losses(const syntax::ParsedFile &p_original, const SourceFile &p_source, bool p_first) {
-	std::vector<LostStatements> result;
+// may take the lines after the cut. Gives the first cut that loses one. Each
+// cut is checked against the token and tree invariants, which fail the
+// current case; the first cut that breaks them ends the check.
+std::optional<LostStatements> first_loss(const syntax::ParsedFile &p_original, const SourceFile &p_source) {
 	const std::string &text = p_source.text;
 	if (text.size() > RECOVERY_LIMIT) {
-		return result;
+		return std::nullopt;
 	}
 	const std::vector<StatementStart> starts = statement_starts(p_original);
 	const base::LineTable &lines = p_original.lines;
@@ -433,7 +448,7 @@ std::vector<LostStatements> losses(const syntax::ParsedFile &p_original, const S
 		Tables tables;
 		const std::shared_ptr<const syntax::ParsedFile> recovered = parse_text(tables, truncated, p_source.path);
 		if (!check_conventions(*recovered, context)) {
-			return result;
+			return std::nullopt;
 		}
 		std::set<uint32_t> found;
 		for (const StatementStart &entry : statement_starts(*recovered)) {
@@ -472,13 +487,10 @@ std::vector<LostStatements> losses(const syntax::ParsedFile &p_original, const S
 			}
 		}
 		if (!lost.statements.empty()) {
-			result.push_back(std::move(lost));
-			if (p_first) {
-				return result;
-			}
+			return lost;
 		}
 	}
-	return result;
+	return std::nullopt;
 }
 
 #define PETRICHOR_FUZZ_NONE(m_name, m_text)
@@ -486,8 +498,6 @@ std::vector<LostStatements> losses(const syntax::ParsedFile &p_original, const S
 
 // One slip of typing: a token deleted, repeated, swapped with the next or
 // replaced by another of its kind, or a line deleted or copied from elsewhere.
-// The old helpers.cpp:35-83 to the letter, so that a seed gives the old
-// mutants where the two lexers agree.
 std::string mutated(const std::string &p_source, std::mt19937_64 &r_random) {
 	// Keywords and punctuation, by kind(); identifiers and literals come from
 	// the source.
@@ -555,13 +565,13 @@ void check_syntax(const SourceFile &p_source) {
 	if (!check_conventions(*parsed, p_source.path + shown(p_source.text)) || parsed->has_errors()) {
 		return;
 	}
-	for (const LostStatements &lost : losses(*parsed, p_source, true)) {
+	if (const std::optional<LostStatements> lost = first_loss(*parsed, p_source)) {
 		std::string lines;
-		for (const std::pair<uint32_t, uint32_t> &statement : lost.statements) {
+		for (const std::pair<uint32_t, uint32_t> &statement : lost->statements) {
 			lines += (lines.empty() ? "" : ", ") + std::to_string(statement.first);
 		}
-		const std::string truncated = p_source.text.substr(0, lost.cut) + p_source.text.substr(lost.end);
-		CHECK_MESSAGE(lost.statements.empty(), "the statements of lines ", lines, " are lost: ", p_source.path, " with line ", lost.line, " cut", shown(truncated));
+		const std::string truncated = p_source.text.substr(0, lost->cut) + p_source.text.substr(lost->end);
+		FAIL_CHECK("the statements of lines ", lines, " are lost: ", p_source.path, " with line ", lost->line, " cut", shown(truncated));
 	}
 }
 
@@ -570,15 +580,10 @@ void check_syntax_conventions(const SourceFile &p_source) {
 	check_conventions(*parse_text(tables, p_source.text, p_source.path), p_source.path + shown(p_source.text));
 }
 
-std::vector<LostStatements> lost_statements(const SourceFile &p_source) {
-	Tables tables;
-	const std::shared_ptr<const syntax::ParsedFile> parsed = parse_text(tables, p_source.text, p_source.path);
-	return parsed->has_errors() ? std::vector<LostStatements>() : losses(*parsed, p_source, false);
-}
-
-// The numbering of the old check_mutants (helpers.cpp:85-99).
-std::string syntax_mutant(const SourceFile &p_source, int p_index) {
-	std::mt19937_64 random(bytecode::hash_source(p_source.text) ^ (fuzz_settings().seed * 0x9E3779B97F4A7C15ull + uint64_t(p_index)));
+// The mutant numbered `p_index` of a source: one or two slips of typing,
+// chosen by the fuzz seed, the source and `p_index` alone.
+static std::string syntax_mutant(const SourceFile &p_source, int p_index) {
+	std::mt19937_64 random(base::fingerprint_of(p_source.text).low ^ (fuzz_settings().seed * 0x9E3779B97F4A7C15ull + uint64_t(p_index)));
 	std::string mutant = mutated(p_source.text, random);
 	if (random() % 2 == 0) {
 		mutant = mutated(mutant, random);

@@ -4,7 +4,6 @@
 // parser's (src/compiler/parser.cpp), whose lines the comments cite; the tree
 // is cst.h's.
 
-#include "bytecode/module.h"
 #include "compiler/syntax/parser_internal.h"
 
 #include <algorithm>
@@ -13,7 +12,7 @@ namespace petrichor::compiler::syntax {
 
 namespace {
 
-constexpr uint32_t LIMIT = uint32_t(bytecode::MAX_NESTING);
+constexpr uint32_t LIMIT = MAX_NESTING;
 // Room under MAX_TREE_DEPTH for the nodes one level opens before the next
 // Level; PARSE-EXPR keeps the same margin in its frames.
 constexpr uint32_t TREE_MARGIN = 32;

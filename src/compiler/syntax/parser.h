@@ -81,7 +81,7 @@ public:
 // operand (two for `not in`), a prefix or `await` operand, a constructor
 // pattern's callee one deeper; each link of a chain (`as`, ternary `if`, a
 // binary operator, `.`, `[`, `?`, `is`, a dotted pattern part) puts the whole
-// chain before it one deeper. Past 256 (bytecode::MAX_NESTING) the error
+// chain before it one deeper. Past MAX_NESTING the error
 // "Code nested more than 256 levels deep would overflow the compiler's stack;
 // split it up, as into variables or functions." is reported once for the
 // structure, at the token where the count first passes the limit; then:
@@ -99,6 +99,7 @@ public:
 // (cst.h): the parser makes a TooDeep node rather than open a deeper one.
 // The parser itself recurses only along real nesting, so its stack depth is
 // bounded by the same limits.
+inline constexpr uint32_t MAX_NESTING = 256;
 std::shared_ptr<const ParsedFile> parse(base::FileId p_file, std::shared_ptr<const base::SourceText> p_text);
 
 // Parses `p_text` as one expression: the default values of engine methods,

@@ -1,11 +1,11 @@
 #define DOCTEST_CONFIG_IMPLEMENT
 #include "base/support.h"
 #include "doctest.h"
-#include "helpers.h"
 
 #include <atomic>
 #include <cstdlib>
 #include <new>
+#include <string>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -132,29 +132,13 @@ size_t petrichor::tests::live_bytes() {
 }
 #endif
 
-#ifdef DEBUG_ENABLED
-static void check_live_types() {
-	const int64_t live = petrichor::compiler::Type::Lifetime::live.load();
-	std::cerr << "Live compiler Types: " << live << std::endl;
-	if (live != 0) {
-		std::_Exit(EXIT_FAILURE);
-	}
-}
-#endif
-
 int main(int p_argc, char **p_argv) {
-#ifdef DEBUG_ENABLED
-	if (std::atexit(check_live_types) != 0) {
-		return EXIT_FAILURE;
-	}
-#endif
 	limit_memory();
 	for (int i = 1; i < p_argc; i++) {
 		const std::string arg = p_argv[i];
 		if (arg.rfind("--fuzz=", 0) == 0) {
 			const uint64_t seed = std::stoull(arg.substr(7));
 			const int count = std::stoi(arg.substr(arg.find(':') + 1));
-			petrichor::tests::fuzz(seed, count);
 			petrichor::tests::set_fuzz({ seed, count });
 		}
 	}

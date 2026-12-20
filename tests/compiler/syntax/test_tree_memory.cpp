@@ -1,9 +1,4 @@
-// One of the two tests of the new pipeline that include the old compiler
-// (chunks.md §1): it measures the old parser beside the new with the same
-// counter, so that the two figures compare.
-
 #include "base/support.h"
-#include "compiler/parser.h"
 #include "compiler/syntax/parser.h"
 #include "doctest.h"
 
@@ -69,45 +64,24 @@ struct Measured {
 	}
 };
 
-// What the old parse() keeps of a file: its ClassDecl, whose SourceFile holds
-// a copy of the text.
-int64_t old_kept(const SourceFile &p_source) {
-	const std::string text = p_source.text;
-	const int64_t before = int64_t(live_bytes());
-	std::vector<compiler::Diagnostic> errors;
-	const compiler::ClassDecl parsed = compiler::parse(text, errors);
-	return int64_t(live_bytes()) - before;
-}
-
 } // namespace
 
 // B1's memory criterion (rewrite plan B1; open.md §3): the bytes per source
-// byte, which the design put at about 3 for tokens and tree together and the
-// old parser at 147 or 200 by two earlier counts. The bound only keeps a
-// regression from passing unseen.
-TEST_CASE("the parse of a file keeps a few bytes per byte of its source, measured beside the old parser's") {
-	// Tables that either parser fills on its first use are not the file's.
+// byte, which the design put at about 3 for tokens and tree together. The
+// bound only keeps a regression from passing unseen.
+TEST_CASE("the parse of a file keeps a few bytes per byte of its source") {
+	// Tables that the parser fills on its first use are not the file's.
 	Tables warm_tables;
 	syntax::parse(warm_tables.file("res://warm.pet"), base::SourceText::make("var x := 1\n"));
-	old_kept({ "res://warm.pet", "var x := 1\n" });
 
 	Measured fresh;
-	int64_t old_live = 0;
-	for (const SourceFile &source : engine_test_sources()) {
-		if (source.path.rfind("tests/engine/", 0) != 0) {
-			continue;
-		}
+	for (const SourceFile &source : benchmark_sources()) {
 		fresh.add(source);
-		old_live += old_kept(source);
 	}
 	REQUIRE(fresh.files > 20);
-	MESSAGE("The engine tests' scripts, new parser: ", fresh.report());
-	MESSAGE("The same, old parser: per source byte ", per_byte(old_live, fresh.source_bytes), " live, ", per_byte(old_live - int64_t(fresh.source_bytes), fresh.source_bytes), " without its copy of the text.");
+	MESSAGE("The benchmark's scripts: ", fresh.report());
 	CHECK(fresh.live < 32 * int64_t(fresh.source_bytes));
 
-	// The corpus, when given, without the old parser, which needs about 1 GB
-	// for its largest file (EraLife's 7 MB script) and would pass the test
-	// binary's limit.
 	const std::vector<SourceFile> corpus = corpus_sources();
 	if (!corpus.empty()) {
 		Measured all;
@@ -120,8 +94,8 @@ TEST_CASE("the parse of a file keeps a few bytes per byte of its source, measure
 		}
 		Measured one;
 		one.add(*largest);
-		MESSAGE("The corpus, new parser: ", all.report());
-		MESSAGE("Its largest script, new parser: ", one.report());
+		MESSAGE("The corpus: ", all.report());
+		MESSAGE("Its largest script: ", one.report());
 	}
 }
 

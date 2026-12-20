@@ -1,3 +1,0 @@
-class_name Stat extends RefCounted
-
-pub const K := 1

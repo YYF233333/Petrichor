@@ -1,6 +1,7 @@
 #include "compiler/builtin_api.h"
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 
@@ -48,14 +49,18 @@ const Keyed *find_keyed(const Keyed *p_list, size_t p_count, const std::string &
 	return found == end || p_key != found->key ? nullptr : found;
 }
 
-std::optional<bytecode::IntRange> int_range(const Keyed *p_list, size_t p_count, const std::string &p_key) {
+// By IntRange, as the generator writes them (builtin_api_gen.py NARROW_INTS).
+constexpr std::string_view INT_RANGE_NAMES[] = { "int8", "int16", "int32", "uint8", "uint16", "uint32", "char32" };
+static_assert(std::size(INT_RANGE_NAMES) == size_t(IntRange::COUNT), "one name per range");
+
+std::optional<IntRange> int_range(const Keyed *p_list, size_t p_count, const std::string &p_key) {
 	const Keyed *found = find_keyed(p_list, p_count, p_key);
 	if (!found) {
 		return std::nullopt;
 	}
-	for (uint32_t range = 0; range < uint32_t(bytecode::IntRange::COUNT); range++) {
-		if (std::string_view(found->value) == bytecode::int_range_name(bytecode::IntRange(range))) {
-			return bytecode::IntRange(range);
+	for (uint32_t range = 0; range < uint32_t(IntRange::COUNT); range++) {
+		if (found->value == INT_RANGE_NAMES[range]) {
+			return IntRange(range);
 		}
 	}
 	return std::nullopt;
@@ -132,11 +137,11 @@ bool signal_param_nullable(std::string_view p_class, std::string_view p_signal, 
 	return listed(NULLABLE_SIGNAL_PARAMS, NULLABLE_SIGNAL_PARAMS_COUNT, std::string(p_class) + "." + std::string(p_signal) + ":" + std::to_string(p_index));
 }
 
-std::optional<bytecode::IntRange> param_int_range(std::string_view p_class, std::string_view p_method, uint32_t p_index) {
+std::optional<IntRange> param_int_range(std::string_view p_class, std::string_view p_method, uint32_t p_index) {
 	return int_range(INT_PARAMS, INT_PARAMS_COUNT, std::string(p_class) + "." + std::string(p_method) + ":" + std::to_string(p_index));
 }
 
-std::optional<bytecode::IntRange> property_int_range(std::string_view p_class, std::string_view p_property) {
+std::optional<IntRange> property_int_range(std::string_view p_class, std::string_view p_property) {
 	return int_range(INT_PROPERTIES, INT_PROPERTIES_COUNT, std::string(p_class) + "." + std::string(p_property));
 }
 

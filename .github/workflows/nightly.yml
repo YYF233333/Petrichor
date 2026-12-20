@@ -22,8 +22,12 @@ jobs:
   full-matrix:
     uses: ./.github/workflows/full-matrix.yml
 
+  # Off on rebuild-0.6, as are library, test and coverage: they build the
+  # editor and template libraries and run tests/engine, which went with the
+  # 0.5 implementation.
   engine:
     name: sanitized engine
+    if: false
     runs-on: ubuntu-24.04
     # The engine's build, when it is not cached, takes about 50 minutes.
     timeout-minutes: 120
@@ -81,6 +85,7 @@ jobs:
 
   library:
     name: sanitized library
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -136,6 +141,7 @@ jobs:
   test:
     name: sanitized ${{ matrix.name }}
     needs: [engine, library]
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -217,6 +223,7 @@ jobs:
   # process that crashes or is killed keeps what it ran.
   coverage:
     name: coverage
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:

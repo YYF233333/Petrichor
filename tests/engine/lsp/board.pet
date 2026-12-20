@@ -1,4 +1,0 @@
-extends Node
-
-func top() -> int:
-	return Rank.TOP + Bonus.VALUE

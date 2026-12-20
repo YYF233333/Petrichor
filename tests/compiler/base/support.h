@@ -1,9 +1,6 @@
 #pragma once
 
-// What the tests of every B1 chunk share. Not the old tests/compiler/helpers.h,
-// which includes the old compiler: tests of the new pipeline include this and
-// the new headers only (the outline's alignment test and the tree's memory
-// test, which compare with the old parser, are the two exceptions, chunks.md).
+// What the compiler's tests share.
 
 #include "compiler/base/decl_id.h"
 #include "compiler/base/source.h"
@@ -24,9 +21,9 @@ namespace syntax = compiler::syntax;
 // tests skip themselves there).
 size_t live_bytes();
 
-// The mutation settings of `--fuzz=seed:count` (test_main.cpp passes them to
-// both the old helpers and these). count 0 unless the flag is given; CI gives
-// 1:40 under the sanitizers (.github/workflows/ci.yml:59).
+// The mutation settings of `--fuzz=seed:count`, which test_main.cpp passes
+// here. count 0 unless the flag is given; CI gives 1:40 under the sanitizers
+// (.github/workflows/ci.yml).
 struct FuzzSettings {
 	uint64_t seed = 0;
 	int count = 0;
@@ -38,11 +35,9 @@ struct SourceFile {
 	std::string path; // as given: a repository path or a corpus path
 	std::string text;
 };
-// Every .pet under tests/engine (298 at d2fa731e) and benchmarks/project,
-// read from the working directory, which is the repository's root when the
-// tests run (as tests/compiler/test_conventions.cpp reads them). Sorted by
-// path.
-std::vector<SourceFile> engine_test_sources();
+// Every .pet under benchmarks/project, read from the working directory, which
+// is the repository's root when the tests run. Sorted by path.
+std::vector<SourceFile> benchmark_sources();
 // Every .pet under the directory named by the environment variable
 // PETRICHOR_CORPUS_DIR, recursively; empty when it is not set. The corpus
 // runs of B1's criteria set it; CI does not.
