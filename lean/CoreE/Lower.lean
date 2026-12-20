@@ -36,8 +36,8 @@ Rules beyond the grammar, as this subset reads them:
   `held at x` position taken by its argument, then the arguments of `held`
   parameters; other arguments carry no holding;
 - `replace(x, e)`: `x` is held and `e`'s value carries a holding made inside
-  `e`; `x` is not used afterwards, nor `y` of `held at y` in the definitions
-  of its `join` or after it;
+  `e`; `x` and its `let` aliases are not used afterwards, nor `y` of
+  `held at y` and its aliases in the definitions of its `join` or after it;
 - `await` only in an entry whose contract has `ctx run`.
 -/
 import CoreE.Semantics
@@ -355,6 +355,13 @@ def bindG (gam : Array (Option Atom)) : List EVar → List Atom → Array (Optio
   | x :: xs, a :: as => bindG (gam.setIfInBounds x.toNat (some a)) xs as
   | _, _ => gam
 
+/-- `gam` without the names whose value is one of the Core-K variables `ks`:
+a variable and its `let` aliases. -/
+def forget (gam : Array (Option Atom)) (ks : List VarId) : Array (Option Atom) :=
+  gam.map fun
+    | some (.var k) => if ks.contains k then none else some (.var k)
+    | a => a
+
 def resolve (cx : LCx) (c : Cfg) : Atom → GenM Atom
   | .var x =>
     match c.gam[x.toNat]? with
@@ -558,7 +565,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let a ← resolve cx c (.var y)
         need (heldVar c.held a) s!"held at {cx.e.vars[y.toNat]?.getD "?"}: it carries no holding"
         return (y, argVar a)
-      let gam0 := atVars.foldl (fun g y => g.setIfInBounds y.toNat none) c.gam
+      let gam0 := forget c.gam (atK.map (·.2))
       let baseOut : Cfg := { c with ctl := .ret [], gam := gam0,
                                     held := c.held.filter fun (_, v) => !(atK.map (·.2)).contains v }
       let ob ← openBlock "out" baseOut []
@@ -689,7 +696,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         need (heldVar c.held (.var xk)) s!"replace: {cx.e.vars[x.toNat]?.getD "?"} lost its holding"
         let lvl := ((c.held.find? (·.2 == xk)).map (·.1)).getD c.lvl
         let held := (c.held.filter (·.2 != r)).map fun (l, v) => if v == xk then (lvl, r) else (l, v)
-        let gam := c.gam.setIfInBounds x.toNat none
+        let gam := forget c.gam [xk]
         gen cx { c with ctl := .clean [xk] (.ret [.var r]), held := held ++ [(lvl, xk)], gam, sk := k }
       | _ => throw "replace takes one value carrying a holding"
     | .fail :: _ =>

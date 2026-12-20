@@ -290,6 +290,8 @@ def runCases : List RunCase := [
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
 def rejectCases : List (String × String) := [
+  ("reject/alias.e", "v is not defined here"),
+  ("reject/alias-replace.e", "v is not defined here"),
   ("reject/await.e", "await outside a task body"),
   ("reject/heldat.e", "a0 is not defined here"),
   ("reject/heldat-literal.e", "held at y: it carries no holding"),
