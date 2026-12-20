@@ -450,6 +450,8 @@ def rejectCases : List (String × String) := [
   ("reject/heldat.e", "a0 is not defined here"),
   -- A holding has one place (§8.2.1): two `at x` parameters of one definition would share x's.
   ("reject/heldat-twice.e", "two parameters take over the same holding"),
+  -- The stop self-check of run(t) stops the entry (§8.2.3 point 5), which needs a stop exit.
+  ("reject/plan-stop.e", "the contract has no stop exit"),
   ("reject/heldat-literal.e", "held at y: it carries no holding"),
   ("reject/jointy.e", "a join parameter has a type outside the subset"),
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
