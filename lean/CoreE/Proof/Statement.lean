@@ -44,10 +44,10 @@ def obsK (k : Program) (eid : Nat) (h : THost) (vs : List Value) (store : Store)
 
 /-- The theorem: run against the same host, a well-formed Core-E entry and its
 lowering, started in a context the entry runs in, pass through the same
-observations: every prefix of one run's
-events, with its exit or stuck state, is one of the other's. Events are the
-requests with their arguments (releases included, so their order counts),
-waits, and slot reads and writes with the values read and written. -/
+observations: every prefix of one run's events, with its exit or stuck state,
+is one of the other's. Events are the requests with their arguments (releases
+included, so their order counts), waits, and slot reads and writes with the
+values read and written. -/
 def LoweringPreserves : Prop :=
   ∀ (p : EProgram) (eid : Nat) (he : eid < p.entries.size) (vs : List Value) (store : Store) (h : THost),
     checkE p = .ok () → vs.length = p.entries[eid].params.length → CtxFits p eid vs → THost.ok p.sigma h →

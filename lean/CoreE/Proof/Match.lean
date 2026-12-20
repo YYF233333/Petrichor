@@ -168,15 +168,13 @@ def EV.Below (n : Nat) (ev : EV) : Prop := ∀ t, ev.tag = some t → t < n
 def Match.ctx (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) : Ctx :=
   ⟨σ, sE.held, c.held, sE.env, fr.env⟩
 
-/-- A running Core-E state of entry `cx.e`, a static configuration `c` with
-scope `vs`, and a Core-K frame of the lowered entry `ke` (entry `eid`), whose
-remaining code is what `gen` emits from `c`. -/
-structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
+/-- What a Core-E state of entry `cx.e` with scope `vs`, a static
+configuration `c` and a Core-K frame of the lowered entry `ke` (entry `eid`)
+agree on, wherever the code stands: values, holdings, continuation and the
+run's context. -/
+structure Agrees (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
     (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) (vs : List EVar) : Prop where
   entry : fr.entry = eid
-  code : CodeAt cx ke T W c fr
-  ctl : CtlRel cx (Match.ctx σ sE c fr) sE.ctl c.ctl
-  wellScoped : ∀ e', sE.ctl = .eval e' → scopeOk cx.e vs (c.joins.map (·.label)) e' = .ok ()
   agree : Agree (Match.ctx σ sE c fr) c.gam vs
   held : LRel (HoldRel σ) sE.held c.held
   distinct : Distinct σ sE.held
@@ -185,7 +183,6 @@ structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   tags : ∀ h ∈ sE.held, h.tag < sE.tags
   envTags : ∀ (v : Nat) (ev : EV) (t : Nat), (sE.env[v]?).join = some ev → ev.tag = some t → t < sE.tags
   kontTags : ∀ f ∈ sE.kont, ∀ ev ∈ f.evs, ev.Below sE.tags
-  ctlTags : ∀ ev ∈ sE.ctl.evs, ev.Below sE.tags
   envSize : fr.env.size = ke.vars.size
   depth : depth sE.kont = c.lvl
   kont : KontOk cx ke T W (Match.ctx σ sE c fr) sE.kont c vs
@@ -195,6 +192,16 @@ structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   runCtx : ∀ cv, c.ctxVar = some cv → (∃ blk0, ke.blocks[0]? = some blk0 ∧ cv ∈ blk0.params.toList.map (·.1)) ∧
     ∃ k n, sE.ctx = some (.ctx k n) ∧ evalAtom fr.env (.var cv) = some (.ctx k n) ∧ k ∈ cx.c.ctxs
   noCtx : c.ctxVar = none → sE.ctx = none
+
+/-- A running Core-E state, a static configuration and a Core-K frame that
+agree, where the frame's remaining code is what `gen` emits from `c`. -/
+structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
+    (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) (vs : List EVar) : Prop
+    extends Agrees cx ke T W eid σ sE c fr vs where
+  code : CodeAt cx ke T W c fr
+  ctl : CtlRel cx (Match.ctx σ sE c fr) sE.ctl c.ctl
+  wellScoped : ∀ e', sE.ctl = .eval e' → scopeOk cx.e vs (c.joins.map (·.label)) e' = .ok ()
+  ctlTags : ∀ ev ∈ sE.ctl.evs, ev.Below sE.tags
 
 /-- The last step of a run: Core-E is about to finish with `vals`, giving
 `given` and handing `handed`, and the Core-K frame is at the `end` that does
@@ -210,13 +217,61 @@ structure MatchExit (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Op
     (evalAtoms fr.env (hand.map Atom.var)).map (·.flatMap Value.tokens) = some handed ∧
     fr.held.Perm (given ++ handed)
 
-/-- The relation of theorem 2 between traced runs of entry `eid`: the same
-trace, status and store, and while running, one Core-K frame that matches the
-Core-E state. -/
+/-- The relation of theorem 2 between traced runs of entry `eid` alone: the
+same trace, status and store, and while running, one Core-K frame that
+matches the Core-E state. -/
 def SimRel (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
     (x : State × List Event) (y : CoreK.State × List Event) : Prop :=
   x.2 = y.2 ∧ x.1.status = y.1.status ∧ x.1.store = y.1.store ∧
   (x.1.status = .run → ∃ c fr, y.1.stack = [fr] ∧
     ((∃ σ vs, Match cx ke T W eid σ x.1 c fr vs) ∨ MatchExit cx ke T W eid x.1 c fr))
+
+/-! ## The stack -/
+
+/-- What the relation keeps for one entry: its lowering context, its Core-K
+entry, the types of its variables and the configuration of each block. -/
+structure Wit where
+  cx : LCx
+  ke : Entry
+  T : VarId → TyId
+  W : Nat → Option Cfg
+
+/-- `wit` witnesses the lowering `es` of every entry of `p`. -/
+def WitOk (p : EProgram) (es : Array Entry) (wit : Nat → Wit) : Prop :=
+  ∀ i (h : i < p.entries.size), (wit i).cx.p = p ∧ (wit i).cx.e = p.entries[i] ∧
+    p.sigma.contractOf p.entries[i].name = some (wit i).cx.c ∧ es[i]? = some (wit i).ke ∧
+    Lowered (wit i).cx (wit i).ke (wit i).T (wit i).W
+
+/-- The configuration in which `c`, at `call` of an entry with contract `ce`
+on `as`, awaits the callee's exit, `held1` being what it still holds: the
+moved names retire (`replyCfg` continues from it). -/
+def callCfg (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (held1 : List (Nat × VarId)) : Cfg :=
+  { c with ctl := .ret [], held := held1,
+           gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
+
+/-- A caller of entry `eid` suspended at `op[direct f]`: the Core-E state as
+`callE` keeps it, the callee's holdings taken, and the Core-K frame at the
+`call` edge `gen` emits for it, which agree on the configuration that
+receives the callee's exit. The store is the callee's. -/
+structure CallerMatch (w : Wit) (eid : Nat) (sE : State) (fr : CoreK.Frame) : Prop where
+  run : sE.status = .run
+  call : ∃ (f : UInt32) (args : List EV) (c : Cfg) (l : String) (as : List Atom) (fe : EEntry) (ce : Contract)
+      (held1 : List (Nat × VarId)) (blk : Block) (σ : Nat → VarId) (vs : List EVar),
+    sE.ctl = .exec (.direct f) args ∧ c.ctl = .exec (.direct f) l as ∧
+    w.cx.p.entries[f.toNat]? = some fe ∧ w.cx.sig.contractOf fe.name = some ce ∧
+    takeS c.held as (w.cx.sig.ownPos ce.inputs).toList = some held1 ∧
+    w.ke.blocks[fr.block]? = some blk ∧ OpImpl w.cx w.ke w.T w.W c [] (blk.stmts.toList.drop fr.pc) blk.edge ∧
+    Agrees w.cx w.ke w.T w.W eid σ sE (callCfg w.cx c as ce held1) fr vs
+
+/-- The relation of theorem 2 between traced runs of program `p` and its
+lowering: the top frames are related as `SimRel` relates an entry run alone,
+and while the top runs, each suspended Core-E caller matches the Core-K frame
+at the same depth. -/
+def SimRelP (p : EProgram) (wit : Nat → Wit) (x : Run × List Event) (y : CoreK.State × List Event) : Prop :=
+  x.1.entry < p.entries.size ∧
+  SimRel (wit x.1.entry).cx (wit x.1.entry).ke (wit x.1.entry).T (wit x.1.entry).W x.1.entry
+    (x.1.top, x.2) ({ y.1 with stack := y.1.stack.take 1 }, y.2) ∧
+  (x.1.top.status = .run → LRel (fun cl fr => cl.entry < p.entries.size ∧
+    CallerMatch (wit cl.entry) cl.entry cl.st fr) x.1.calls (y.1.stack.drop 1))
 
 end CoreE

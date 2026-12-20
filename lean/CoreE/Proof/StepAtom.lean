@@ -50,6 +50,9 @@ def Ctl.sz : Ctl → Nat
 continuation. -/
 def μE (x : State × List Event) : Nat := x.1.ctl.sz + kontSz x.1.kont
 
+/-- The measure over runs: the top frame's. -/
+def μP (x : Run × List Event) : Nat := μE (x.1.top, x.2)
+
 /-- One traced Core-E step from a running state that neither emits an event
 nor waits. -/
 theorem tE_quiet {p : EProgram} {e : EEntry} {h : THost} {st : State} {tr : List Event}
