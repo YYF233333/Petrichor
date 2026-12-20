@@ -786,6 +786,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     req (cx.inScope b n q) w .inv1 "undefined" fun _ => s!"park on undefined {cx.varName q}"
     let .ticket ta := cx.kind (cx.varTy q) | fail w .inv1 "ticket" fun _ => "park needs a Ticket[B]"
     req (cx.inRun b) w .inv5 "sync" fun _ => "park where the context may be sync(i), which never waits"
+    req cx.c.final w .inv5 "park" fun _ => "park outside a task body: only the task's own frame sleeps"
     checkArm cx b n S (cx.kept b) #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
     checkArm cx b n S (cx.kept b) #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
     match t3, cx.p.callPres with

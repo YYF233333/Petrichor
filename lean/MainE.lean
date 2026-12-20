@@ -256,10 +256,10 @@ def runCases : List RunCase := [
     expect := "release(obj1) => ok(0) gives []" },
   { file := "await.e", entry := "task", args := [obj 1, .int 3]
     script := [reply 0 [obj 30], reply 0 [.ticket 7], reply 0 [obj 31], .stop (.reason 2) {}, rel, rel, rel]
-    expect := "make(3); wait(obj30); make(3); await ticket7; release(obj31); release(obj30); release(obj1) => stop(reason2) gives []" },
+    expect := "make(3); wait(obj30); make(3); await ticket7 => stop(reason2) gives [] hands [1, 30, 31]" },
   { file := "await.e", entry := "task", args := [obj 1, .int 3]
     script := [reply 0 [obj 30], reply 0 [.ticket 7], reply 0 [obj 31], .resume (.int 4) {}, reply 0 [.int 6], rel, rel, rel]
-    expect := "make(3); wait(obj30); make(3); await ticket7; use(obj31); release(obj31); release(obj30); release(obj1) => ok(10) gives []" },
+    expect := "make(3); wait(obj30); make(3); await ticket7; use(obj31); release(obj31); release(obj30) => ok(10) gives [] hands [1]" },
   { file := "swap.e", entry := "replace", args := [obj 1, obj 2], store := [(("child", [obj 1]), obj 9)]
     script := [reply 0 [], rel]
     expect := "swap child[obj1]:obj2<-Full(obj9); consume(obj9); release(obj1) => ok(true) gives []" },
@@ -445,6 +445,8 @@ def rejectCases : List (String × String) := [
   ("reject/alias.e", "y is not defined here"),
   ("reject/alias-replace.e", "a0 is not defined here"),
   ("reject/await.e", "await outside a task body"),
+  -- Only a task body sleeps (§8.2.3 point 5): a run-only entry that is not final cannot wait.
+  ("reject/await-callee.e", "await outside a task body"),
   ("reject/heldat.e", "a0 is not defined here"),
   ("reject/heldat-literal.e", "held at y: it carries no holding"),
   ("reject/jointy.e", "a join parameter has a type outside the subset"),

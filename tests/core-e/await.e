@@ -3,7 +3,7 @@ request release(Node) take [0] releases { reply() }
 request make(int) { made(Node) failed(Fault) fault }
 request use(Node) borrow [0] { used(int) failed(Fault) fault }
 request wait(Node) borrow [0] { reply(Ticket[int]) }
-contract task(Node, int) -> (int) ctx run { ok fault stop }
+contract task(Node, int) -> (int) ctx run final { ok fault stop }
 
 task(o: Node, k: int) -> (int) {
     scope s1 {
