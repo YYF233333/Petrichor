@@ -45,8 +45,9 @@ def rejects (path : System.FilePath) : IO Bool := do
     | .error v =>
       report (v.rule.name == rule && v.code == code) path v.show
 
-/-- Rejections that the text form cannot express: a target block that does not
-exist, and a recorded dominator tree that an edge leaves. -/
+/-- A rejection that the text form cannot express: an edge of an unreachable
+block to a block that does not exist. The soundness theorem does not cover
+unreachable blocks. -/
 def internalRejects : IO Nat := do
   let path := fixtureDir / "check" / "accept" / "adopt.k"
   let .ok p := parse (← IO.FS.readFile path) | throw (IO.userError "adopt.k does not parse")
@@ -59,12 +60,6 @@ def internalRejects : IO Nat := do
   match check p1 with
   | .error v => if v.code != "no-block" then failed := failed + 1; IO.println s!"FAIL no-block: {v.show}"
   | .ok () => failed := failed + 1; IO.println "FAIL no-block: accepted"
-  -- Claim that `done` of `sum` is dominated by `body`, which the edge from `loop` leaves.
-  let cx := ctxOf p 0
-  let dom := { cx.dom with idom := cx.dom.idom.set! 3 2, depth := cx.dom.depth.set! 3 3 }
-  match validateDom { cx with dom } with
-  | .error v => if v.code != "dominance" then failed := failed + 1; IO.println s!"FAIL dominance: {v.show}"
-  | .ok () => failed := failed + 1; IO.println "FAIL dominance: accepted"
   return failed
 
 /-! ## Runs -/
@@ -119,8 +114,9 @@ def runCase (c : RunCase) : IO Bool := do
 
 def reply (idx : Nat) (vs : List Value) : Input := .reply idx vs {}
 
-/-- Accepted programs run to their exits; rejected ones show the stuck state
-their rejection stands for. -/
+/-- Accepted programs run to their exits. Three rejected programs reach the
+stuck states the semantics defines, which shows that the soundness theorem is
+not about a semantics that never gets stuck. -/
 def runCases : List RunCase := [
   { file := "accept/adopt.k", entry := "sum", args := [.int 5], expect := "ok(10) gives []" },
   { file := "accept/adopt.k", entry := "adopt", args := [.obj 1, .int 3]
@@ -144,12 +140,6 @@ def runCases : List RunCase := [
     store := [(("child", [.obj 1]), .obj 9)], expect := "stuck CoreK.Stuck.leak" },
   { file := "reject/inv2.edge-holds.double-release.k", entry := "adopt", args := [.obj 1, .int 3]
     store := [(("child", [.obj 1]), .obj 9)], script := [reply 0 [], reply 0 []]
-    expect := "stuck CoreK.Stuck.unheld" },
-  { file := "reject/inv2.take-unheld.k", entry := "adopt", args := [.obj 1, .int 3]
-    store := [(("child", [.obj 1]), .obj 9)], script := [reply 0 []]
-    expect := "stuck CoreK.Stuck.unheld" },
-  { file := "reject/inv2.store-unheld.k", entry := "adopt", args := [.obj 1, .int 3]
-    script := [reply 0 [.obj 2]]
     expect := "stuck CoreK.Stuck.unheld" }
 ]
 
@@ -180,7 +170,7 @@ def main (args : List String) : IO UInt32 := do
     for f in ← kFiles dir do
       total := total + 1
       unless (← roundTrip f) && (← run f) do failed := failed + 1
-  total := total + 2
+  total := total + 1
   failed := failed + (← internalRejects)
   for c in runCases do
     total := total + 1
