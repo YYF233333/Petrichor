@@ -161,6 +161,7 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               exact Agree.keep hkeep M.agree (fun v hv => hv) (fun v _ z hz => mem_live_gam hz)
             held := M.held
             distinct := M.distinct
+            unique := M.unique
             vals := by
               intro hh hm
               obtain ⟨hv, hty⟩ := M.vals hh hm

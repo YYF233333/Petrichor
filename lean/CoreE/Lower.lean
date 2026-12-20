@@ -580,9 +580,10 @@ def checkJump (cx : LCx) (c : Cfg) (h : Label) (as : List Atom) : GenM JInfo := 
   need (held.filter (·.1 ≤ j.lvl) == arrival j as) "the jump arrives with other holdings than its join"
   return j
 
+/-- The configuration that releases what a jump to `j` leaves, at `j`'s level. -/
 def jumpCfg (c : Cfg) (j : JInfo) (h : Label) (as : List Atom) : Cfg :=
   { c with ctl := .clean (leaveToS c.held j.lvl (heldArgs j as)).2 (.jump h as),
-           held := (leaveToS c.held j.lvl (heldArgs j as)).1, sk := [] }
+           held := (leaveToS c.held j.lvl (heldArgs j as)).1, lvl := j.lvl, sk := [] }
 
 /-- A new block for configuration `c` plus payload values of types `extra`:
 it carries over the live variables and takes the payload as parameters. -/

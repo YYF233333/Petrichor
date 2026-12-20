@@ -178,6 +178,8 @@ structure Agrees (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   agree : Agree (Match.ctx σ sE c fr) c.gam vs
   held : LRel (HoldRel σ) sE.held c.held
   distinct : Distinct σ sE.held
+  /-- Each holding has its own tag: a new one always takes a fresh tag. -/
+  unique : (sE.held.map (·.tag)).Nodup
   vals : ∀ h ∈ sE.held, evalAtom fr.env (.var (σ h.tag)) = some h.val ∧ T (σ h.tag) = h.ty
   ledger : fr.held.Perm (sE.held.flatMap (·.val.tokens))
   tags : ∀ h ∈ sE.held, h.tag < sE.tags

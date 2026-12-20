@@ -48,6 +48,7 @@ theorem step_push {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               agree := M.agree
               held := M.held
               distinct := M.distinct
+              unique := M.unique
               vals := M.vals
               ledger := M.ledger
               tags := M.tags

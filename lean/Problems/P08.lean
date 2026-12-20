@@ -191,6 +191,17 @@ private theorem rel_cases {α β : Type} {R : α → β → Prop} {a : Option α
   | none => exact .inl ⟨rfl, rfl⟩
   | some h => exact .inr ⟨_, _, rfl, rfl, h⟩
 
+private theorem start_unique (p : EProgram) (e : EEntry) (vs : List Value) (store : Store) :
+    ((startE p e vs store).held.map (·.tag)).Nodup := by
+  simp only [startE, List.map_map]
+  rw [show ∀ (l : List Nat) (f : Nat × Nat → HoldE), (∀ x, (f x).tag = x.2) →
+      l.zipIdx.map ((·.tag) ∘ f) = List.range l.length from by
+    intro l f hf
+    rw [show ((·.tag) ∘ f) = Prod.snd from funext fun x => hf x]
+    simp [List.range_eq_range']]
+  · exact List.nodup_range
+  · intro x; rfl
+
 private theorem start_match {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg}
     {kp : Program} {eid : Nat} {vs : List Value} (store : Store)
     (low : Lowered cx ke T W) (he : kp.entry eid = ke) (hv : vs.length = cx.e.params.length)
@@ -221,6 +232,7 @@ private theorem start_match {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Na
     agree := ?_
     held := input_holds cx xs vs
     distinct := input_distinct vs hx hn
+    unique := start_unique _ _ _ _
     vals := ?_
     ledger := List.Perm.of_eq (input_ledger hv (hx ▸ input_bound hn) low.head.1)
     tags := ?_

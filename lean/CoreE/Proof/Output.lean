@@ -224,13 +224,14 @@ def caseTags (p : Program) (t : TyId) : Option (List (String × List TyId)) :=
   | .opt b => some [("Empty", []), ("Full", [b])]
   | _ => none
 
-/-- A Core-K arm that takes payload names `zs` and passes them to the block
-`ob`, which takes them as its parameters `ps` and implements `cb`. -/
+/-- A Core-K arm that takes payload names `zs`, each its own, and passes them
+to the block `ob`, which takes them as its parameters `ps` and implements
+`cb`. -/
 def ArmTo (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (live : List VarId) (arm : Arm)
     (tag : String) (tys : List TyId) (cb : List VarId → Cfg) : Prop :=
   ∃ zs ps, arm.tag = tag ∧ arm.binds.toList = zs ∧ arm.target.args.toList = zs.map .var ∧
     zs.length = tys.length ∧ ps.length = tys.length ∧ (∀ yt ∈ ps.zip tys, T yt.1 = yt.2) ∧
-    (∀ z ∈ zs, z ∉ live) ∧ (∀ y ∈ ps, y ∉ live) ∧ ps.Nodup ∧
+    (∀ z ∈ zs, z ∉ live) ∧ (∀ y ∈ ps, y ∉ live) ∧ zs.Nodup ∧ ps.Nodup ∧
     Params ke T arm.target.block.toNat ps ∧ W arm.target.block.toNat = some (cb ps)
 
 /-- The configuration of the block a reply `y` leads to, given its payload
@@ -320,8 +321,9 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   /-- An op: the checks it needs first (`opChecks`), then the op itself. -/
   | op {c : Cfg} {o : Op} {l : String} {as : List Atom} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec o l as → OpImpl cx ke T W c (opChecks cx o as) ss ed → Impl cx ke T W c ss ed
-  /-- `await`: the resumed block returns the value; the stopped block exits by
-  stop; the deep block, if any, raises the call key's error. -/
+  /-- `await`, which only a task body, run only in run(t), reaches: the
+  resumed block returns the value; the stopped block exits by stop; the deep
+  block, if any, raises the call key's error. -/
   | park {c : Cfg} {q : VarId} {l : String} {rt : TyId} {z w : VarId} {t1 t2 : Target} {t3 : Option Target} :
       c.ctl = .park (.var q) l → cx.sig.kindOf (T q) = .ticket rt →
       z ∉ c.live → w ∉ c.live → t1.args = #[.var z] → t2.args = #[.var w] →
@@ -329,7 +331,7 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
         W t1.block.toNat = some (checkedCfg cx { c with ctl := .ret [.var y] } (.ret [.var y]) { c with ctl := .ret [.var y] })) →
       (∃ y, Params ke T t2.block.toNat [y] ∧ T y = reasonTy cx ∧ y ∉ c.live ∧
         W t2.block.toNat = some (exitBy cx c .stop [.var y] c.held)) →
-      DeepImpl cx ke T W c l t3 →
+      DeepImpl cx ke T W c l t3 → cx.c.ctxs = [.run] →
       Impl cx ke T W c [] (.park (.var q) z t1 w t2 t3)
   /-- The stop self-check (§8.2.3 point 5): a `case` on the run's context `cv`
   goes on in block `go` for sync(i); for run(t), block `chk` loads `t`'s
@@ -358,18 +360,22 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
         ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg c x aa.2.2.1 aa.2.2.2 k)) →
       Impl cx ke T W c [] (.case (.var x) armsK.toArray)
   /-- Falling through to a merge block: the results, then the held values no
-  name reaches after the merge, become its parameters, and each holding moves
-  with its value. -/
+  name reaches after the merge, become its parameters, of their types, and
+  each holding moves with its value. -/
   | out {c : Cfg} {as : List Atom} {b : BlockId} {live0 live : List Atom} {k : List SFrame} {co : Cfg}
       {ps : List VarId} : c.ctl = .ret as → c.sk = .out b live0 :: k →
       live = outLive (fun y => cx.sig.owns (T y)) c.held live0 →
       W b.toNat = some co → Params ke T b.toNat ps → ps.length = (outArgs c.held live as).length →
       holdPositions c.held live (outArgs c.held live as) ≠ none →
       co.ctl = .ret ((ps.take as.length).map .var) → co.held = outHeld c.held (outArgs c.held live as) ps →
-      (∀ y ∈ ps, y ∉ atomVars live0) → ps.Nodup →
+      (∀ y ∈ ps, y ∉ atomVars live0) → ps.Nodup → VarsTyped T (outArgs c.held live as) (ps.map T) →
       Impl cx ke T W c [] (.jump { block := b, args := (outArgs c.held live as).toArray })
+  /-- The jump to a `join` definition once the holdings it leaves are
+  released: what `checkJump` found of the arguments still holds, and exactly
+  the holdings the definition is entered with are left. -/
   | cleanJump {c : Cfg} {h : Label} {as : List Atom} {j : JInfo} : c.ctl = .clean [] (.jump h as) →
-      c.joins.find? (·.label == h) = some j →
+      c.joins.find? (·.label == h) = some j → VarsTyped T as j.params →
+      (∀ ma ∈ j.modes.zip as, heldVar c.held ma.2 = (ma.1 != .none)) → c.held = arrival j as →
       Impl cx ke T W c [] (.jump { block := j.block, args := as.toArray })
   | endOk {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .ok as hand) →
       Impl cx ke T W c [] (.endOk as.toArray hand.toArray)
