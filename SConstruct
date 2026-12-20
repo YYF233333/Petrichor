@@ -2,6 +2,8 @@
 
 import atexit
 import os
+import re
+import shutil
 import subprocess
 import sys
 
@@ -172,6 +174,66 @@ env.Command(
     builtin_api_inputs,
     Action(generate_builtin_api, "Generating $TARGET"),
 )
+
+# The scalar primitives, written in Lean (lean/Ops), of which the build
+# compiles the C that Lean emits. Lake builds them and ops-gen, which writes
+# their rows and their results on boundary values; the kernel checks the
+# results against the definitions.
+sys.path.insert(0, Dir("src/ops").abspath)
+import prims_c
+
+ops_gen_dir = build_dir + "/gen/ops/"
+# lean.h and the headers it includes.
+lean_headers = [ops_gen_dir + "include/lean/" + h for h in ("lean.h", "config.h", "version.h", "mimalloc.h")]
+lean_outputs = [ops_gen_dir + f for f in ("prims.rows.txt", "prims.vectors.gen.inc", "Vectors.lean", "prims.gen.c", "prims.gen.h")]
+
+
+def lean_sources():
+    files = ["lean/Ops.lean", "lean/lakefile.toml", "lean/lean-toolchain", "lean/lake-manifest.json", "src/ops/prims_c.py"]
+    for root, _, names in os.walk("lean/Ops"):
+        files += [os.path.join(root, n) for n in sorted(names) if n.endswith(".lean")]
+    return [File(f) for f in files]
+
+
+def generate_prims(target, source, env):
+    lake = shutil.which("lake")
+    if not lake:
+        with open("lean/lean-toolchain", encoding="utf-8") as file:
+            release = file.read().strip()
+        print(
+            "Building needs Lean: the scalar primitives are written in lean/Ops, and Lake compiles them to C. "
+            f"No lake is on PATH. Install elan (https://github.com/leanprover/elan), which fetches the release "
+            f"that lean/lean-toolchain names ({release}), or put that release's bin directory on PATH."
+        )
+        return 1
+    rows, vectors, kernel, out_c, out_h = (str(t) for t in target[:5])
+
+    def lake_run(*args):
+        return subprocess.run([lake, *args], cwd="lean", check=True, capture_output=True, text=True).stdout
+
+    try:
+        lake_run("-q", "build", "Ops", "ops-gen")
+        lake_run("exe", "ops-gen", os.path.abspath(rows), os.path.abspath(vectors), os.path.abspath(kernel))
+        lake_run("env", "lean", "-M1200", os.path.abspath(kernel))
+        emitted = lake_run("query", "+Ops.Prims:c").strip().splitlines()[-1]
+        include = os.path.join(lake_run("env", "lean", "--print-prefix").strip(), "include", "lean")
+    except subprocess.CalledProcessError as error:
+        print(f"{' '.join(error.cmd)} failed:\n{error.stdout}{error.stderr}")
+        return 1
+    for header in target[5:]:
+        shutil.copyfile(os.path.join(include, os.path.basename(str(header))), str(header))
+    with open(rows, encoding="utf-8") as file:
+        names = re.findall(r"\bc (\w+)$", file.read(), re.M)
+    try:
+        prims_c.extract(emitted, names, out_c, out_h)
+    except ValueError as error:
+        print(error)
+        return 1
+    return None
+
+
+env.Command(lean_outputs + lean_headers, lean_sources(), Action(generate_prims, "Generating the primitives from lean/Ops"))
+
 # Objects and the static libraries go to build/, not next to the sources.
 VariantDir(build_dir + "/src", "src", duplicate=0)
 VariantDir(build_dir + "/tests", "tests", duplicate=0)
@@ -212,6 +274,34 @@ core_env = shared_env.Clone()
 core_env.Replace(CPPPATH=["src/"])
 compiler_library = core_env.StaticLibrary(build_dir + "/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*.cpp") + Glob(build_dir + "/src/compiler/*/*.cpp") + [builtin_api_source])
 
+# The primitives' C alone has lean.h on its include path. What the build
+# compiles of it must refer to nothing of Lean's runtime (prims_c.py).
+prims_env = core_env.Clone()
+prims_env.Append(CPPPATH=[ops_gen_dir + "include"])
+prims_object = prims_env.Object(ops_gen_dir + "prims.gen.c")
+
+
+def check_prims(target, source, env):
+    nm = env.WhereIs("llvm-nm") or env.WhereIs("nm")
+    if not nm:
+        print("Checking the primitives' object needs llvm-nm, from the LLVM release that builds, or nm.")
+        return 1
+    with open(str(source[1]), encoding="utf-8") as file:
+        names = re.findall(r"\b(pet_\w+)\(", file.read())
+    try:
+        listing = prims_c.check(nm, str(source[0]), names)
+    except ValueError as error:
+        print(error)
+        return 1
+    with open(str(target[0]), "w", encoding="utf-8") as file:
+        file.write(f"{nm} {source[0]}\n{listing}")
+    return None
+
+
+prims_symbols = env.Command(str(prims_object[0]) + ".symbols.txt", prims_object + [ops_gen_dir + "prims.gen.h"], Action(check_prims, "Checking $SOURCE for Lean's runtime"))
+ops_library = core_env.StaticLibrary(build_dir + "/petrichor_ops" + shared_suffix + core_env["LIBSUFFIX"], prims_object)
+Depends(ops_library, prims_symbols)
+
 Help(
     """
 Targets:
@@ -222,7 +312,7 @@ Targets:
 )
 tests_env = core_env.Clone()
 tests_env.Append(CPPPATH=["thirdparty/doctest/", "tests/compiler/"])
-tests_env.Replace(LIBS=[compiler_library], LIBPATH=[])
+tests_env.Replace(LIBS=[compiler_library, ops_library], LIBPATH=[])
 # Engine builds disable exceptions; a failed REQUIRE then ends the run.
 tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"])
 # The stack of the editor's main thread, where the compiler runs: 8 MiB, which

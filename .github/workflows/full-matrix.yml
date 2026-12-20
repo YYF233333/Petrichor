@@ -241,6 +241,10 @@ jobs:
 
       - run: python -m pip install scons==4.9.1
 
+      # The build compiles the primitives of lean/Ops. LLVM after Lean, whose
+      # own clang it then comes before on PATH.
+      - uses: ./.github/actions/lean
+
       - uses: ./.github/actions/llvm
 
       - name: Compiler tests
@@ -262,6 +266,8 @@ jobs:
           python-version: "3.11"
 
       - run: python -m pip install scons==4.9.1
+
+      - uses: ./.github/actions/lean
 
       - uses: ./.github/actions/llvm
 

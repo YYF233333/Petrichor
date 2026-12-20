@@ -19,8 +19,10 @@ runs:
   steps:
     # The driver and its resource directory, which holds the intrinsics'
     # headers and the sanitizers' runtimes, of a release that unpacks to 4 to
-    # 12 GB. On Linux also llvm-symbolizer, which the sanitizer jobs take from
-    # beside clang. The cache key changes with this file.
+    # 12 GB, and llvm-nm, which reads the objects of every target for the
+    # check of the primitives (SConstruct, src/ops/prims_c.py). On Linux also
+    # llvm-symbolizer, which the sanitizer jobs take from beside clang. The
+    # cache key changes with this file.
     - id: release
       shell: bash
       run: |
@@ -29,15 +31,15 @@ runs:
           Linux-X64)
             archive=LLVM-$version-Linux-X64
             sha256=c5ac8ef89ca39d30cb32e9b83772f995dd891c685ebc188d593c943a64d5f8b5
-            files="bin/clang-${version%%.*} bin/clang bin/clang++ bin/llvm-symbolizer" ;;
+            files="bin/clang-${version%%.*} bin/clang bin/clang++ bin/llvm-nm bin/llvm-symbolizer" ;;
           macOS-ARM64)
             archive=LLVM-$version-macOS-ARM64
             sha256=8059d9d9eeb059c30d812b4a37291888f8dcba04d2b5ace61fd12d2904eaa0e9
-            files="bin/clang-${version%%.*} bin/clang bin/clang++" ;;
+            files="bin/clang-${version%%.*} bin/clang bin/clang++ bin/llvm-nm" ;;
           Windows-X64)
             archive=clang+llvm-$version-x86_64-pc-windows-msvc
             sha256=657343edf361ca463bd642e39c74b251c6338b96cdbd55ff277555298b027696
-            files=bin/clang-cl.exe ;;
+            files="bin/clang-cl.exe bin/llvm-nm.exe" ;;
           *)
             echo "LLVM $version has no release archive for $RUNNER_OS-$RUNNER_ARCH." >&2
             exit 1 ;;

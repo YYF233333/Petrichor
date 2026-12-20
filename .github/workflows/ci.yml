@@ -1,8 +1,10 @@
 name: Fast CI
 
 # Not for a push that changes only Markdown, which no job here reads but the
-# tour that linux_smoke checks, or only what the Lean workflow builds. A push
-# that skips this workflow does not cancel the run of an earlier push.
+# tour that linux_smoke checks, or only what the Lean workflow builds. The
+# build compiles the primitives of lean/Ops, with the Lean that the package
+# names. A push that skips this workflow does not cancel the run of an
+# earlier push.
 on:
   push:
     branches: [dev, main, rebuild-0.6]
@@ -11,11 +13,15 @@ on:
       - "!**.md"
       - "docs/tour*.md"
       - "!lean/**"
+      - "lean/Ops/**"
+      - "lean/Ops.lean"
+      - "lean/lakefile.toml"
+      - "lean/lake-manifest.json"
+      - "lean/lean-toolchain"
       - "!tests/core-k/**"
       - "!tests/core-e/**"
       - "!tests/lean-runtime/**"
       - "!.github/workflows/lean.yml"
-      - "!.github/actions/lean/**"
   pull_request:
     branches: [dev, main]
     paths: *read
@@ -44,6 +50,8 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install scons==4.9.1
+      - uses: ./.github/actions/lean
+      # After Lean, whose own clang it then comes before on PATH.
       - id: llvm
         uses: ./.github/actions/llvm
       - id: toolchain
@@ -51,13 +59,16 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**') }}
+          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**', 'lean/Ops/**', 'lean/*.lean', 'lean/lakefile.toml', 'lean/lean-toolchain') }}
           restore-keys: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-
       - run: &start_cache touch "$RUNNER_TEMP/scons-start"
+      # The primitives' C, for each platform that a release ships to, compiled
+      # without a sysroot and checked as the build checks its own object.
       - if: matrix.build == 'default'
         run: |
           scons -j"$(nproc)" compiler_tests
           tests/compiler/bin/compiler_tests
+          python src/ops/prims_c.py cross build/gen/ops/prims.gen.c build/gen/ops/include clang llvm-nm build/prims-cross
       - if: matrix.build == 'sanitized'
         env:
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
