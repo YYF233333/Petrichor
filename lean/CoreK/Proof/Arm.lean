@@ -64,11 +64,34 @@ theorem bind_params {cx : Ctx} (hsites : validateSites cx = .ok ()) (hback : val
     rw [e] at this
     exact hy j this
 
+theorem mapM_map' {α β γ : Type} (f : α → β) (g : β → Option γ) :
+    ∀ l : List α, (l.map f).mapM g = l.mapM (fun a => g (f a))
+  | [] => rfl
+  | a :: l => by simp only [List.map_cons, List.mapM_cons, mapM_map' f g l]
+
+/-- A target block's fact holds on arrival when the edge's reading of it held
+before the jump. -/
+theorem fact_subst {env env' : Env} {params : Array (VarId × TyId)} {args : Array Atom} {f : Fact}
+    (h : (substFact params args f).Holds env)
+    (hsub : ∀ y, evalAtom env (substParam params args y) = env'.get y) : f.Holds env' := by
+  obtain ⟨q, hq, vs, hvs, hv⟩ := h
+  refine ⟨q, hq, vs, ?_, hv⟩
+  have e : ∀ a ∈ f.args.toList, CArg.eval env' a = CArg.eval env (substArg params args a) := by
+    intro a _
+    cases a with
+    | var y =>
+      show env'.get y = CArg.eval env (CArg.ofAtom (substParam params args y))
+      rw [← hsub y]; cases substParam params args y <;> rfl
+    | _ => rfl
+  rw [mapM_congr e, ← mapM_map']
+  simpa [substFact] using hvs
+
 theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
     (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
-    {arm : ArmCtx} {S : List VarId} {t : Target}
-    (hchk : checkTarget (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size arm S t
+    {arm : ArmCtx} {S : List VarId} {extra : List Fact} {t : Target}
+    (hchk : checkTarget (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size arm S extra t
       = .ok ())
+    (hfacts : ∀ f ∈ ((ctxOf p fr.entry).facts fr.block).toList ++ extra, f.Holds fr.env)
     (henv : EnvOk p (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size fr.env)
     (harm : ArmOk p arm fr.env)
     (hheld : fr.held.Perm (flat fr.env S))
@@ -87,7 +110,7 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
   have BFb := BF.body
   simp only [ctxOf_e, htb, Option.getD_some, ctxOf_p] at BFs BFp BFb
   simp only [checkTarget, ctxOf_e, htb, Except.bind_unit_ok, req_ok, beq_iff_eq] at hchk
-  obtain ⟨hlen, hargs, huses, hholds⟩ := hchk
+  obtain ⟨hlen, hargs, huses, hholds, hfk⟩ := hchk
   -- The arguments evaluate to values of the parameter types.
   obtain ⟨vs, hvs, hty⟩ := atoms_eval (ctxOf_p p fr.entry) henv harm (as := t.args) (ts := tb.params.map (·.2))
     (by simpa using hlen) (fun j hj => by simpa using BFp j (by simpa using hj))
@@ -98,11 +121,40 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
   have hdssize : fr.env.size = (ctxOf p fr.entry).ds.size := by rw [hsize, G.entry.dsSize]
   obtain ⟨hbind, hkeep⟩ := bind_params (cx := ctxOf p fr.entry) G.entry.sites G.entry.back hdssize
     (b := t.block.toNat) (by simpa [ctxOf_e] using htb) hvl
+  -- What an atom of the edge reads before the jump, its parameter reads after.
+  have hsub : ∀ y, evalAtom fr.env (substParam tb.params t.args y) =
+      (Env.bind fr.env (tb.params.toList.map (·.1)) vs).get y := by
+    intro y
+    unfold substParam
+    split
+    · rename_i k hk
+      obtain ⟨hkp, hky, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp hk
+      have hky' : tb.params[k].1 = y := by simpa using hky
+      have hka : k < t.args.size := by omega
+      obtain ⟨-, hg⟩ := evalAtoms_spec hvs
+      have := hg k (by simpa using hka) (by omega)
+      simp only [Array.getElem_toList] at this
+      rw [Array.getElem?_eq_getElem hka, Option.getD_some, this, ← hky', hbind k hkp]
+    · rename_i hn
+      have hnot : ∀ k, siteOf (ctxOf p fr.entry).ds y ≠ .param t.block.toNat k := by
+        intro k hk
+        have hreal := (back_real G.entry.back (by rw [hk]; simp)).2
+        rw [hk] at hreal
+        obtain ⟨hb', hkk, hx'⟩ := hreal
+        have htb' : (ctxOf p fr.entry).e.blocks[t.block.toNat] = tb := by
+          have := Array.getElem?_eq_getElem hb'
+          simp only [ctxOf_e] at this
+          rw [htb] at this; exact (Option.some.inj this).symm
+        have hkk' : k < tb.params.size := by rw [← htb']; exact hkk
+        have := (Array.findIdx?_eq_none_iff.mp hn) tb.params[k] (Array.getElem_mem hkk')
+        have hx'' : tb.params[k].1 = y := by subst htb'; exact hx'
+        simp [hx''] at this
+      simp [evalAtom, hkeep y hnot]
   refine ⟨{ fr with block := t.block.toNat, pc := 0, env := Env.bind fr.env (tb.params.toList.map (·.1)) vs },
     by simp [goto, htb, hvs], ?_, rfl, rfl⟩
   refine ⟨hfe, htn, Nat.zero_le _, tb.contract.holds.toList, ?_, ?_⟩
   · simpa [Frame.blk, htb] using BFb
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
   · -- Every variable in scope on arrival has a value of its type.
     intro x hx
     by_cases hp : ∃ k, siteOf (ctxOf p fr.entry).ds x = .param t.block.toNat k
@@ -144,33 +196,17 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
     rw [List.flatMap_map]
     simp only [flat]
     apply flatMap_congr'
-    intro y hy
-    unfold substParam
-    split
-    · rename_i k hk
-      obtain ⟨hkp, hky, -⟩ := Array.findIdx?_eq_some_iff_getElem.mp hk
-      have hky' : tb.params[k].1 = y := by simpa using hky
-      have hka : k < t.args.size := by omega
-      obtain ⟨-, hg⟩ := evalAtoms_spec hvs
-      have := hg k (by simpa using hka) (by omega)
-      simp only [Array.getElem_toList] at this
-      rw [Array.getElem?_eq_getElem hka, Option.getD_some, this, ← hky', hbind k hkp]
-    · rename_i hn
-      have hnot : ∀ k, siteOf (ctxOf p fr.entry).ds y ≠ .param t.block.toNat k := by
-        intro k hk
-        have hreal := (back_real G.entry.back (by rw [hk]; simp)).2
-        rw [hk] at hreal
-        obtain ⟨hb', hkk, hx'⟩ := hreal
-        have htb' : (ctxOf p fr.entry).e.blocks[t.block.toNat] = tb := by
-          have := Array.getElem?_eq_getElem hb'
-          simp only [ctxOf_e] at this
-          rw [htb] at this; exact (Option.some.inj this).symm
-        have hkk' : k < tb.params.size := by rw [← htb']; exact hkk
-        have := (Array.findIdx?_eq_none_iff.mp hn) tb.params[k] (Array.getElem_mem hkk')
-        have hx'' : tb.params[k].1 = y := by subst htb'; exact hx'
-        simp [hx''] at this
-      simp [evalAtom, hkeep y hnot]
+    intro y _
+    rw [hsub y]
   · rw [Env.size_bind, hsize]; rfl
+  · -- The target's facts: the edge knew each of them, read through its arguments.
+    intro f hf
+    rw [Ctx.facts_eq, ctxOf_e, htb, Option.getD_some] at hf
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hf
+    have hk' : k < tb.contract.facts.size := by simpa using hk
+    have := forIdx_ok hfk k hk'
+    simp only [Array.getElem?_eq_getElem hk', Option.getD_some, req_ok] at this
+    exact fact_subst (knows_holds this hfacts) hsub
 
 /-- Binding the payload names of an arm, which are defined only there. -/
 theorem bind_binds {cx : Ctx} (hback : validateSitesBack cx = .ok ()) {env : Env}
@@ -227,9 +263,9 @@ theorem held_arm {cx : Ctx} (hback : validateSitesBack cx = .ok ()) {fr : Frame}
 
 theorem takeArm_ok (hc : check p = .ok ()) {fr : Frame}
     (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
-    {S : List VarId} {tys : Array TyId} {give : Array UInt32} {arm : Arm} {j : Nat}
+    {S : List VarId} {extra : List Fact} {tys : Array TyId} {give : Array UInt32} {arm : Arm} {j : Nat}
     (hsite : ∀ k (hk : k < arm.binds.size), siteOf (ctxOf p fr.entry).ds arm.binds[k] = .arm fr.block j k)
-    (hchk : checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S tys give arm
+    (hchk : checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S extra tys give arm
       = .ok ())
     {payload : List Value} {acquired : List UInt64}
     (hpl : payload.length = tys.size)
@@ -237,7 +273,9 @@ theorem takeArm_ok (hc : check p = .ok ()) {fr : Frame}
       p.hasTy payload[k] tys[k] = true)
     (henv : EnvOk p (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size fr.env)
     (hheld : (fr.held ++ acquired).Perm (flat (Env.bind fr.env arm.binds.toList payload) (S ++ pickVars arm.binds give)))
-    (hsize : fr.env.size = (p.entry fr.entry).vars.size) :
+    (hsize : fr.env.size = (p.entry fr.entry).vars.size)
+    (hfacts : ∀ f ∈ ((ctxOf p fr.entry).facts fr.block).toList ++ extra, f.Holds fr.env ∧
+      ∀ y, CArg.var y ∈ f.args.toList → ∀ bb jj kk, siteOf (ctxOf p fr.entry).ds y ≠ .arm bb jj kk) :
     ∃ fr', takeArm p fr arm payload acquired = .ok fr' ∧ FrameOk p fr' ∧ fr'.entry = fr.entry := by
   have G := good hc hfe
   simp only [checkArm, Except.bind_unit_ok, req_ok, beq_iff_eq] at hchk
@@ -246,6 +284,7 @@ theorem takeArm_ok (hc : check p = .ok ()) {fr : Frame}
   obtain ⟨hget, hkeep⟩ := bind_binds G.entry.back hdssize hsite (payload := payload) (by omega)
   let fr1 : Frame := { fr with env := Env.bind fr.env arm.binds.toList payload, held := fr.held ++ acquired }
   obtain ⟨fr', hg, hok, he, -⟩ := goto_ok hc (fr := fr1) hfe hb hchk
+    (fun f hf => Fact.holds_congr (hfacts f hf).1 fun y hy => hkeep y ((hfacts f hf).2 y hy))
     (fun x hx => by
       obtain ⟨v, hv, hvt⟩ := henv x hx
       exact ⟨v, by rw [hkeep x (not_arm_of_scope hx)]; exact hv, hvt⟩)
@@ -257,5 +296,14 @@ theorem takeArm_ok (hc : check p = .ok ()) {fr : Frame}
       · simp only [Array.getElem_zip]; exact hpty k (by omega) hk2)
     hheld (by rw [Env.size_bind]; exact hsize)
   exact ⟨fr', hg, hok, he⟩
+
+/-- A block's facts, ready for `takeArm_ok`: they hold, and name no arm's payload. -/
+theorem facts_ready {eid : Nat} (G : Good p eid) {b : Nat} (hb : b < (p.entry eid).blocks.size) {env : Env}
+    (hf : ∀ f ∈ ((ctxOf p eid).facts b).toList, f.Holds env) :
+    ∀ f ∈ ((ctxOf p eid).facts b).toList ++ [], f.Holds env ∧
+      ∀ y, CArg.var y ∈ f.args.toList → ∀ bb jj kk, siteOf (ctxOf p eid).ds y ≠ .arm bb jj kk := by
+  intro f hf'
+  rw [List.append_nil] at hf'
+  exact ⟨hf f hf', fun y hy => not_arm_of_scope ((G.blocks b hb).factScope f hf' y hy)⟩
 
 end CoreK

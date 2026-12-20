@@ -1,8 +1,8 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
-request wait(Node) { reply(Ticket[int]) }
-contract body(Node, int) -> (Node) ctx run final take [0] { ok give [0] fault stop }
+request make(int) { made(Node) failed(Fault) fault }
+request wait(Node) borrow [0] { reply(Ticket[int]) }
+contract body(Node, int) -> (Node) ctx run final { ok fault stop }
 
 body(o: Node, k: int) -> (Node) {
     let (a) = op[ask make](k) @L2_1_2 in

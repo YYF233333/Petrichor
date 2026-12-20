@@ -3,8 +3,8 @@ Executable semantics of the Core-K subset.
 
 A frame carries its holdings explicitly: `held` lists one object id per
 holding. Releasing or handing over a holding the frame does not have, leaving
-holdings behind at an `end`, and reading a variable that has no value are
-stuck states, not silent steps.
+holdings behind at an `end`, reading a variable that has no value, and running
+a primitive outside its precondition are stuck states, not silent steps.
 
 The host is an adversary bound by Σ. At an `ask` it picks any declared reply
 with payload values of the declared types, and at a `park` it resumes with a
@@ -18,18 +18,6 @@ import CoreK.Check
 
 namespace CoreK
 open Std
-
-inductive Value where
-  | int (v : Int64)
-  | bool (b : Bool)
-  | obj (id : UInt64)
-  | fault (n : Nat)
-  | reason (n : Nat)
-  | site
-  | ticket (n : Nat)
-  | empty
-  | full (v : Value)
-  deriving DecidableEq, Hashable, Repr, Inhabited
 
 /-- Object ids whose holding comes with this value when it is held. -/
 def Value.tokens : Value → List UInt64
@@ -45,7 +33,11 @@ def Value.ofKind : Value → Kind → Bool
 def Program.hasTy (p : Program) (v : Value) (t : TyId) : Bool :=
   match v, p.kindOf t with
   | .empty, .opt _ => true
-  | .full w, .opt a => w.ofKind (p.kindOf a)
+  | .full w, .opt a =>
+    match p.kindOf a with
+    | .ref c => w.ofKind (p.kindOf c)
+    | k => w.ofKind k
+  | v, .ref a => v.ofKind (p.kindOf a)
   | .ticket _, .ticket _ => true
   | v, k => v.ofKind k
 
@@ -53,25 +45,6 @@ def Program.hasTys (p : Program) : List Value → List TyId → Bool
   | [], [] => true
   | v :: vs, t :: ts => p.hasTy v t && p.hasTys vs ts
   | _, _ => false
-
-def Lit.value : Lit → Option Value
-  | .int v => some (.int v)
-  | .bool b => some (.bool b)
-  | .loc _ => some .site
-  | _ => Option.none
-
-def Prim.eval : Prim → List Value → Option Value
-  | .addInt, [.int a, .int b] => some (.int (a + b))
-  | .subInt, [.int a, .int b] => some (.int (a - b))
-  | .mulInt, [.int a, .int b] => some (.int (a * b))
-  | .negInt, [.int a] => some (.int (-a))
-  | .eqInt, [.int a, .int b] => some (.bool (a == b))
-  | .ltInt, [.int a, .int b] => some (.bool (a < b))
-  | .leInt, [.int a, .int b] => some (.bool (a ≤ b))
-  | .not, [.bool a] => some (.bool !a)
-  | .and, [.bool a, .bool b] => some (.bool (a && b))
-  | .or, [.bool a, .bool b] => some (.bool (a || b))
-  | _, _ => none
 
 /-- Slot contents keyed by storage family and locator values. -/
 abbrev Store := HashMap (UInt32 × List Value) Value
@@ -199,7 +172,7 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         | .opt _, "Empty", [] => some .empty
         | .opt _, "Full", _ => none
         | .opt _, "Empty", _ => none
-        | _, _, _ => (Prim.all[op.ref.toNat]?).bind (·.eval vs)
+        | _, _, _ => (Prim.all[op.ref.toNat]?).bind fun q => if q.holds vs then q.eval vs else none
       match r with
       | some v => next { fr with env := Env.bind fr.env [x] [v] } st.store
       | none => st.stuck .badOp
@@ -222,18 +195,17 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         | none => .empty
       match new with
       | none =>
-        let held := if sto.own then fr.held ++ old.tokens else fr.held
+        let held := if p.owns sto.content then fr.held ++ old.tokens else fr.held
         next { fr with env := Env.bind fr.env [x] [old], held } (st.store.erase key)
       | some a =>
         match evalAtom fr.env a with
         | none => st.stuck .undefined
         | some v =>
-          match (if sto.own then eraseAll fr.held v.tokens else some fr.held) with
+          match (if p.owns sto.content then eraseAll fr.held v.tokens else some fr.held) with
           | some h =>
-            let h := if sto.own then h ++ old.tokens else h
+            let h := if p.owns sto.content then h ++ old.tokens else h
             next { fr with env := Env.bind fr.env [x] [old], held := h } (st.store.insert key v)
           | none => st.stuck .unheld
-  | .hold x _ => next { fr with env := Env.bind fr.env [x] [.empty] } st.store
 
 /-- Hands an exit of the top frame to its caller, or finishes the run. Only a
 run's own entry hands holdings to the finisher. -/
@@ -299,7 +271,7 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
       | none, _ => st.stuck .noEntry
       | _, none => st.stuck .undefined
       | some c, some vs =>
-        let taken := pickTokens vs c.take
+        let taken := pickTokens vs (p.ownPos c.inputs)
         match eraseAll fr.held taken with
         | none => st.stuck .unheld
         | some held => { st with stack := enter p o.ref.toNat vs taken :: { fr with held } :: rest }
@@ -316,7 +288,7 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
         | some y =>
           match findArm arms y.tag with
           | none => st.stuck .noArm
-          | some arm => move (takeArm p { fr with held } arm ans (pickTokens ans y.give)) store
+          | some arm => move (takeArm p { fr with held } arm ans (pickTokens ans (p.ownPos y.payload))) store
       | some _, .none => st
       | some _, _ => st.stuck .badInput
   | .park _ z t1 r t2 =>
@@ -330,8 +302,8 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
     match c.exits.find? (·.kind == .ok), evalAtoms fr.env vals.toList, handOf fr hand with
     | none, _, _ => st.stuck .badOp
     | _, none, _ | _, _, none => st.stuck .undefined
-    | some x, some vs, some handed =>
-      let given := pickTokens vs x.give
+    | some _, some vs, some handed =>
+      let given := pickTokens vs (p.ownPos c.outputs)
       match eraseAll fr.held (given ++ handed) with
       | some [] => deliver p st rest .ok vs given handed
       | some _ => st.stuck .leak
@@ -354,7 +326,7 @@ def step (st : State) (inp : Input) : State :=
 holdings its contract takes. -/
 def start (eid : Nat) (vs : List Value) (store : Store) : State :=
   let c := (p.contractOf (p.entry eid).name).getD default
-  { stack := [enter p eid vs (pickTokens vs c.take)], store, status := .run }
+  { stack := [enter p eid vs (pickTokens vs (p.ownPos c.inputs))], store, status := .run }
 
 /-- The host sees the whole state before each step. -/
 abbrev Host := State → Input

@@ -71,7 +71,8 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
     simp [enter, hfirst, env0]
   rw [henter]
   refine ⟨he, hn, Nat.zero_le _, first.contract.holds.toList, by simpa [Frame.blk, hfirst] using BFb, ?_⟩
-  refine ⟨?_, ?_, ?_, by simp only [env0, Env.size_bind, Array.size_replicate]; rfl⟩
+  refine ⟨?_, ?_, ?_, by simp only [env0, Env.size_bind, Array.size_replicate]; rfl,
+    by simp [BF.firstFacts rfl], fun j hj => absurd hj (Nat.not_lt_zero _)⟩
   · intro x hx
     -- The first block carries nothing over.
     have hp : ∃ k, siteOf (ctxOf p eid).ds x = .param 0 k := by
@@ -144,7 +145,7 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
     obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (j := j) hsite hchk (payload := vs) (acquired := given)
       (hpl cf.entry) (hpty cf.entry) hrel.env
       (by rw [hgiven]; exact held_arm G.entry.back hdssize hsite (by rw [hbl]; exact hpl cf.entry) hrel.scope hrel.held _)
-      hrel.size
+      hrel.size (facts_ready G hb hrel.facts)
     have : deliver p st (cf :: rest') k vs given [] = { st with stack := f :: rest' } := by
       simp [deliver, hblk, hedge, hfind, hf]
     rw [this]

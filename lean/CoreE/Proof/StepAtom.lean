@@ -119,6 +119,18 @@ theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               ledger := M.ledger
               tags := M.tags
               envTags := M.envTags
+              kontTags := M.kontTags
+              ctlTags := by
+                intro ev' hev' t ht
+                simp only [Ctl.evs, List.mem_singleton] at hev'
+                rw [hev'] at ht
+                cases a with
+                | var v => exact M.envTags v.toNat ev t (by simpa [evalAtomE] using hev) ht
+                | lit l =>
+                  simp only [evalAtomE] at hev
+                  obtain ⟨w, -, rfl⟩ := Option.map_eq_some_iff.mp hev
+                  cases ht
+              envSize := M.envSize
               depth := M.depth
               kont := by
                 have := M.kont

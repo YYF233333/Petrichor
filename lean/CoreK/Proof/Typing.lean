@@ -100,6 +100,103 @@ theorem evalAtoms_of_get {env : Env} : ∀ {as : List Atom},
     obtain ⟨vs, hvs⟩ := evalAtoms_of_get (as := as) (fun j hj => h (j + 1) (by simp; omega))
     exact ⟨v :: vs, by simp [evalAtoms, hv', hvs]⟩
 
+/-! ## Facts -/
+
+def CArg.eval (env : Env) : CArg → Option Value
+  | .var x => env.get x
+  | .lit l => l.value
+  | .pos _ => none
+
+/-- Fact `f` holds in `env`: its primitive gives `true` on its arguments. -/
+def Fact.Holds (env : Env) (f : Fact) : Prop :=
+  ∃ q, Prim.byName f.pred = some q ∧ ∃ vs, f.args.toList.mapM (CArg.eval env) = some vs ∧ q.eval vs = some (.bool true)
+
+theorem mapM_lit (env : Env) : ∀ (l : List CArg) (vs : List Value),
+    l.mapM CArg.litValue = some vs → l.mapM (CArg.eval env) = some vs
+  | [], vs, h => by simpa using h
+  | .lit c :: l, vs, h => by
+    simp only [List.mapM_cons, CArg.litValue] at h
+    cases hc : c.value with
+    | none => simp [hc] at h
+    | some v =>
+      cases hl : l.mapM CArg.litValue with
+      | none => simp [hc, hl] at h
+      | some ws =>
+        simp only [hc, hl, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq] at h
+        simp [CArg.eval, hc, mapM_lit env l ws hl, h]
+  | .var _ :: _, _, h | .pos _ :: _, _, h => by simp [CArg.litValue] at h
+
+/-- A fact on literals alone that its primitive makes true holds everywhere. -/
+theorem Fact.ground_holds {f : Fact} (h : f.ground = true) (env : Env) : f.Holds env := by
+  unfold Fact.ground at h
+  split at h
+  · rename_i q vs hq hvs
+    exact ⟨q, hq, vs, mapM_lit env _ vs hvs, by simpa using h⟩
+  · simp at h
+
+/-- What a block knows holds there. -/
+theorem knows_holds {cx : Ctx} {b : Nat} {extra : List Fact} {f : Fact} {env : Env}
+    (h : cx.knows b extra f = true) (hf : ∀ g ∈ (cx.facts b).toList ++ extra, g.Holds env) :
+    f.Holds env := by
+  simp only [Ctx.knows, Bool.or_eq_true, List.contains_iff_mem] at h
+  rcases h with h | h
+  · exact Fact.ground_holds h env
+  · exact hf f h
+
+theorem Prim.byName_name (q : Prim) : Prim.byName q.name = some q := by
+  cases q <;> rfl
+
+theorem mapM_ofAtom (env : Env) : ∀ as : List Atom, (as.map CArg.ofAtom).mapM (CArg.eval env) = evalAtoms env as
+  | [] => rfl
+  | a :: as => by
+    have ha : CArg.eval env (CArg.ofAtom a) = evalAtom env a := by cases a <;> rfl
+    simp only [List.map_cons, List.mapM_cons, ha, mapM_ofAtom env as, evalAtoms]
+
+theorem factOf_args (q : Prim) (as : List Atom) : (factOf q as).args.toList = as.map CArg.ofAtom := by
+  simp [factOf]
+
+theorem factOf_holds {env : Env} {q : Prim} {as : List Atom} {vs : List Value}
+    (hvs : evalAtoms env as = some vs) (hq : q.eval vs = some (.bool true)) : (factOf q as).Holds env :=
+  ⟨q, Prim.byName_name q, vs, by rw [factOf_args, mapM_ofAtom]; exact hvs, hq⟩
+
+theorem factOf_holds_iff {env : Env} {q : Prim} {as : List Atom} (h : (factOf q as).Holds env) :
+    ∃ vs, evalAtoms env as = some vs ∧ q.eval vs = some (.bool true) := by
+  obtain ⟨q', hq', vs, hvs, he⟩ := h
+  rw [show (factOf q as).pred = q.name from rfl, Prim.byName_name] at hq'
+  cases hq'
+  rw [factOf_args, mapM_ofAtom] at hvs
+  exact ⟨vs, hvs, he⟩
+
+theorem mapM_congr {α β : Type} {f g : α → Option β} : ∀ {l : List α}, (∀ a ∈ l, f a = g a) → l.mapM f = l.mapM g
+  | [], _ => rfl
+  | a :: l, h => by
+    simp only [List.mapM_cons, h a (List.mem_cons_self ..), mapM_congr (fun b hb => h b (List.mem_cons_of_mem _ hb))]
+
+/-- A fact holds in another environment that agrees on its variables. -/
+theorem Fact.holds_congr {env env' : Env} {f : Fact} (h : f.Holds env)
+    (he : ∀ y, CArg.var y ∈ f.args.toList → env'.get y = env.get y) : f.Holds env' := by
+  obtain ⟨q, hq, vs, hvs, hv⟩ := h
+  refine ⟨q, hq, vs, ?_, hv⟩
+  rw [mapM_congr (g := CArg.eval env) (fun a ha => ?_)]
+  · exact hvs
+  · cases a with
+    | var y => exact he y ha
+    | _ => rfl
+
+/-- The operands at positions `ks` of atoms that evaluate to `vs`. -/
+theorem evalAtoms_pick {env : Env} {as : List Atom} {vs : List Value} (h : evalAtoms env as = some vs) :
+    ∀ {ks : List Nat}, (∀ k ∈ ks, k < as.length) →
+      evalAtoms env (ks.map fun k => as[k]?.getD (.lit .none)) = some (ks.map fun k => vs.getD k default)
+  | [], _ => rfl
+  | k :: ks, hk => by
+    obtain ⟨hl, hg⟩ := evalAtoms_spec h
+    have h1 : k < as.length := hk k (List.mem_cons_self ..)
+    have e1 := hg k h1 (by omega)
+    simp only [List.map_cons, evalAtoms, List.getElem?_eq_getElem h1, Option.getD_some, e1,
+      evalAtoms_pick h (fun k' hk' => hk k' (List.mem_cons_of_mem _ hk')), List.getD_eq_getElem?_getD,
+      List.getElem?_eq_getElem (show k < vs.length by omega)]
+    rfl
+
 /-- Every variable in scope at position `i` of block `b` has a value of its type. -/
 def EnvOk (p : Program) (cx : Ctx) (b i : Nat) (env : Env) : Prop :=
   ∀ x, cx.inScope b i x = true → ∃ v, env.get x = some v ∧ p.hasTy v (cx.varTy x) = true

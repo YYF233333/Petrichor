@@ -1,27 +1,26 @@
 type Node = class
-storage child(Node): Node own
-request release(Node) take [0] yields { reply() }
-request make(int) yields { made(Node) give [0] failed(Fault) }
-request wait(Node) yields { reply(Ticket[int]) }
+storage child(Node): Node
+request release(Node) take [0] yields releases { reply() }
+request make(int) yields { made(Node) failed(Fault) }
+request wait(Node) borrow [0] yields { reply(Ticket[int]) }
 contract sum(int) -> (int) { ok }
-contract adopt(Node, int) -> (int) ctx run take [0] { ok fault stop }
+contract adopt(Node, int) -> (int) ctx run { ok fault stop }
 block sum loop uses [n]
 block sum body uses [n, i, acc]
 block sum done uses [acc]
-block adopt start holds [o]
-block adopt keep uses [o, k] holds [o]
+block adopt keep uses [o, k]
 block adopt early uses [k]
-block adopt fresh uses [o, k] holds [o]
-block adopt got uses [o] holds [o, n]
-block adopt drop uses [o] holds [o, x]
-block adopt waitIt uses [o] holds [o]
-block adopt sleep uses [o] holds [o]
-block adopt woke uses [o] holds [o]
-block adopt fin uses [o] holds [o]
+block adopt fresh uses [o, k]
+block adopt got uses [o]
+block adopt drop uses [o]
+block adopt waitIt uses [o]
+block adopt sleep uses [o]
+block adopt woke uses [o]
+block adopt fin uses [o]
 block adopt out uses [res]
-block adopt halted uses [o] holds [o]
+block adopt halted uses [o]
 block adopt stopped uses [r]
-block adopt fail uses [o] holds [o]
+block adopt fail uses [o]
 block adopt failed uses [e]
 
 sum(int) -> (int) {
@@ -44,7 +43,7 @@ done():
 
 adopt(Node, int) -> (int) {
 start(o: Node, k: int):
-    cur: Empty+Node = load child(o)
+    cur: Empty+&Node = load child(o)
     case cur {
         Empty() -> fresh()
         Full(c) -> keep()

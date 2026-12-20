@@ -1,9 +1,9 @@
 type Node = class
-storage child(Node): Node own
+storage child(Node): Node
 request release(Node) take [0] releases { reply() }
 request consume(Node) take [0] { done() }
-contract replace(Node, Node) -> (bool) take [0, 1] { ok }
-contract clear(Node) -> (bool) { ok }
+contract replace(Node, Node) -> (bool) { ok }
+contract clear(&Node) -> (bool) { ok }
 
 replace(o: Node, n: Node) -> (bool) {
     scope s {
@@ -18,7 +18,7 @@ replace(o: Node, n: Node) -> (bool) {
     }
 }
 
-clear(o: Node) -> (bool) {
+clear(o: &Node) -> (bool) {
     scope s {
         let (old) = op[swapOut child](o) @L3_1_2 in
         values(true)

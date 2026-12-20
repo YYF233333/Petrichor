@@ -10,6 +10,7 @@ declarations come before the entries that use them. `print` emits one
 canonical layout; `parse` accepts any whitespace.
 -/
 import CoreK.Text
+import CoreK.Check
 import CoreE.Syntax
 
 namespace CoreE
@@ -114,10 +115,8 @@ partial def parseExpr (sg : SigNames) : P Expr := do
         let x ← varDef (← ident)
         expectSym ":"
         let t ← parseTy
-        let hold ← if ← isKw "held" then
-            advance
-            if ← isKw "at" then advance; pure (Hold.at (← varRef (← ident))) else pure Hold.append
-          else pure Hold.none
+        -- Whether the parameter takes a holding follows from its type (`holdsFromTypes`).
+        let hold ← if ← isKw "at" then advance; pure (Hold.at (← varRef (← ident))) else pure Hold.none
         return (x, t, hold)
       expectSym "="
       defs := defs.push (h, ps.toList, ← parseExpr sg)
@@ -129,14 +128,6 @@ partial def parseExpr (sg : SigNames) : P Expr := do
     let h ← blockRef (← ident)
     return .jump h (← parseExprs sg)
   | .ident "return", .sym "(" => advance; return .ret (← parseExprs sg)
-  | .ident "reserve", .sym "(" =>
-    advance
-    expectSym "("
-    let t ← parseTy
-    -- The placeholder's value has type `Empty+t`.
-    discard <| intern (.emptyPlus t)
-    expectSym ")"
-    return .reserve t
   | .ident "replace", .sym "(" =>
     advance
     expectSym "("
@@ -199,10 +190,29 @@ partial def parseProgramE : P EProgram := do
   let sigma : CoreK.Program := { types := s.types, typeDecls, storages, requests, contracts, entries := #[] }
   return { sigma, entries }
 
+/-- A `join` parameter whose type carries a holding takes its argument's (§8.2.1). -/
+partial def holdsFromTypes (sig : CoreK.Program) : Expr → Expr
+  | .atom a => .atom a
+  | .values es => .values (es.map (holdsFromTypes sig))
+  | .let_ xs e b => .let_ xs (holdsFromTypes sig e) (holdsFromTypes sig b)
+  | .seq a b => .seq (holdsFromTypes sig a) (holdsFromTypes sig b)
+  | .scope n e => .scope n (holdsFromTypes sig e)
+  | .op o es l => .op o (es.map (holdsFromTypes sig)) l
+  | .await e l => .await (holdsFromTypes sig e) l
+  | .case e arms => .case (holdsFromTypes sig e) (arms.map fun (t, xs, b) => (t, xs, holdsFromTypes sig b))
+  | .join defs e =>
+    .join (defs.map fun (h, ps, b) =>
+        (h, ps.map (fun (x, t, m) => (x, t, if m == .none && sig.owns t then .append else m)), holdsFromTypes sig b))
+      (holdsFromTypes sig e)
+  | .jump h es => .jump h (es.map (holdsFromTypes sig))
+  | .ret es => .ret (es.map (holdsFromTypes sig))
+  | .fail l e => .fail l (holdsFromTypes sig e)
+  | .replace x e => .replace x (holdsFromTypes sig e)
+
 def parse (text : String) : Except String EProgram := do
   let toks ← lex text
   let (p, _) ← parseProgramE.run { toks }
-  return p
+  return { p with entries := p.entries.map fun e => { e with body := holdsFromTypes p.sigma e.body } }
 
 /-! ## Printer -/
 
@@ -254,14 +264,12 @@ partial def showExpr (n : Nat) : Expr → String
         ind (n + 1) ++ labelName e h ++ "(" ++
           commas (ps.map fun (y, t, hold) => varName e y ++ ": " ++ showTy p.sigma.types t ++
             (match hold with
-              | .none => ""
-              | .append => " held"
-              | .at x => " held at " ++ varName e x)) ++ ") = " ++
+              | .none | .append => ""
+              | .at x => " at " ++ varName e x)) ++ ") = " ++
           showExpr (n + 1) b ++ "\n") ++
       ind n ++ "} in\n" ++ ind n ++ showExpr n x
   | .jump h es => "jump " ++ labelName e h ++ "(" ++ commas (es.map (showExpr n)) ++ ")"
   | .ret es => "return(" ++ commas (es.map (showExpr n)) ++ ")"
-  | .reserve t => "reserve(" ++ showTy p.sigma.types t ++ ")"
   | .replace x y => "replace(" ++ varName e x ++ ", " ++ showExpr n y ++ ")"
   | .fail l x => "fail @" ++ l ++ " (" ++ showExpr n x ++ ")"
 

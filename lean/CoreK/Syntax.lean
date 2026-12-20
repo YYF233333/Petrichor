@@ -69,20 +69,19 @@ inductive Callee where
   deriving Repr, DecidableEq, Inhabited
 
 /-- The four statements. `ty` is the declared type of `dst`; for `swap` and
-`hold` it is the whole `Empty+A`. `new = none` is `Empty`, `some a` is
-`Full(a)`. `hold` defines `dst` as `Empty` with a holding that holds no object. -/
+`pure Empty` it is the whole `Empty+A`. `new = none` is `Empty`, `some a` is
+`Full(a)`. -/
 inductive Stmt where
   | pure (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom)
   | load (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom)
   | swap (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom) (new : Option Atom)
-  | hold (dst : VarId) (ty : TyId)
   deriving Repr, DecidableEq, Inhabited
 
 def Stmt.dst : Stmt → VarId
-  | .pure x .. | .load x .. | .swap x .. | .hold x _ => x
+  | .pure x .. | .load x .. | .swap x .. => x
 
 def Stmt.ty : Stmt → TyId
-  | .pure _ t .. | .load _ t .. | .swap _ t .. | .hold _ t => t
+  | .pure _ t .. | .load _ t .. | .swap _ t .. => t
 
 structure Target where
   block : BlockId
@@ -123,17 +122,17 @@ structure Fact where
   deriving Repr, DecidableEq, Inhabited
 
 /-- Σ② block contract: the variables carried over from predecessors, and
-facts, ordered holdings and live borrows required on arrival. Stored with its
-block. -/
+facts and live borrows required on arrival. Stored with its block. Its
+holdings are not written: they are the parameters and carried variables whose
+type carries a holding (`Program.owns`). -/
 structure BlockContract where
   uses : Array VarId := #[]
   facts : Array Fact := #[]
-  holds : Array VarId := #[]
   borrows : Array VarId := #[]
   deriving Repr, DecidableEq, Inhabited
 
 def BlockContract.isEmpty (c : BlockContract) : Bool :=
-  c.uses.isEmpty && c.facts.isEmpty && c.holds.isEmpty && c.borrows.isEmpty
+  c.uses.isEmpty && c.facts.isEmpty && c.borrows.isEmpty
 
 structure Block where
   name : String
@@ -171,11 +170,10 @@ def ExitKind.tag : ExitKind → String
   | .fault => "fault"
   | .stop => "stop"
 
-/-- One allowed exit and which positions of its payload carry holdings to the
-receiver. -/
+/-- One allowed exit. The positions of its payload whose type carries a
+holding hand it to the receiver. -/
 structure ExitSpec where
   kind : ExitKind
-  give : Array UInt32
   deriving Repr, DecidableEq, Inhabited
 
 /-- Σ① entry contract λ. -/
@@ -193,8 +191,8 @@ structure Contract where
   thread : Option String
   version : Option String
   pre : Array Fact
-  /-- Input positions whose holdings the entry consumes. -/
-  take : Array UInt32
+  /-- The entry takes the holding of each input whose type carries one, and
+  borrows an input typed `&A` until it returns. -/
   exits : Array ExitSpec
   effects : Array String
   deriving Repr, DecidableEq, Inhabited
@@ -204,15 +202,14 @@ inductive Access where
   | readWrite
   deriving Repr, DecidableEq, Inhabited
 
-/-- Σ③ storage family. -/
+/-- Σ③ storage family. A slot whose content type carries a holding owns the
+holding of its content. -/
 structure Storage where
   name : String
   locators : Array TyId
   content : TyId
   access : Access
   shared : Bool
-  /-- The slot owns the holding of a stored value. -/
-  own : Bool
   deriving Repr, DecidableEq, Inhabited
 
 /-- What a reply is to a Core-E `op` (Σ⑤): its normal result, a program
@@ -224,8 +221,8 @@ inductive ReplyKind where
 /-- One visible reply of a host request. -/
 structure Reply where
   tag : String
+  /-- A payload position whose type carries a holding comes with a new one. -/
   payload : Array TyId
-  give : Array UInt32
   kind : ReplyKind := .normal
   deriving Repr, DecidableEq, Inhabited
 
@@ -233,13 +230,18 @@ structure Reply where
 structure Request where
   name : String
   params : Array TyId
+  /-- Argument positions whose holding the request takes. -/
   take : Array UInt32
-  /-- Argument positions borrowed for the duration of the request. -/
+  /-- Argument positions borrowed until the request answers. A position whose
+  type carries a holding is in exactly one of `take` and `borrows`. -/
   borrows : Array UInt32
   /-- Whether the request may hand over control (callbacks, reentry). -/
   yields : Bool
   /-- The request releases a holding of the type of its one parameter (Σ⑤). -/
   releases : Bool := false
+  /-- The request raises the program error of this kind (`rt.fail[K]`): it
+  takes the site of the error, and its one reply is that error. -/
+  fails : Option String := none
   replies : Array Reply
   deriving Repr, DecidableEq, Inhabited
 
@@ -266,17 +268,45 @@ structure Program where
 /-! ## Builtin primitives (Σ④) -/
 
 inductive Prim where
-  | addInt | subInt | mulInt | negInt
+  | addInt | subInt | mulInt | negInt | divInt
   | eqInt | ltInt | leInt
   | not | and | or
+  /-- A check: the divisor of `divInt` is not zero. -/
+  | divisorOk
   deriving Repr, DecidableEq, Inhabited
 
 def Prim.all : Array Prim :=
-  #[.addInt, .subInt, .mulInt, .negInt, .eqInt, .ltInt, .leInt, .not, .and, .or]
+  #[.addInt, .subInt, .mulInt, .negInt, .divInt, .eqInt, .ltInt, .leInt, .not, .and, .or, .divisorOk]
 
 def Prim.name : Prim → String
   | .addInt => "addInt" | .subInt => "subInt" | .mulInt => "mulInt" | .negInt => "negInt"
+  | .divInt => "divInt"
   | .eqInt => "eqInt" | .ltInt => "ltInt" | .leInt => "leInt"
   | .not => "not" | .and => "and" | .or => "or"
+  | .divisorOk => "divisorOk"
+
+/-- The position of a primitive in `Prim.all`. -/
+def Prim.idx : Prim → Nat
+  | .addInt => 0 | .subInt => 1 | .mulInt => 2 | .negInt => 3 | .divInt => 4
+  | .eqInt => 5 | .ltInt => 6 | .leInt => 7
+  | .not => 8 | .and => 9 | .or => 10
+  | .divisorOk => 11
+
+theorem Prim.all_idx (q : Prim) : Prim.all[q.idx]? = some q := by
+  cases q <;> rfl
+
+def Prim.byName (n : String) : Option Prim := Prim.all.find? (·.name == n)
+
+/-- A row's precondition (Σ④): the check applied to the operands at
+positions `args`, and the program error raised where it is false. -/
+structure PrimPre where
+  check : Prim
+  args : List Nat
+  fault : String
+  deriving Repr, DecidableEq, Inhabited
+
+def Prim.pre : Prim → Option PrimPre
+  | .divInt => some { check := .divisorOk, args := [1], fault := "IntDivByZero" }
+  | _ => none
 
 end CoreK

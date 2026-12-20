@@ -1,7 +1,7 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
-request find(int) { found(Empty+Node) give [0] }
+request make(int) { made(Node) failed(Fault) fault }
+request find(int) { found(Empty+Node) }
 request flag(int) { got(bool) }
 request count(int) { got(int) }
 request wait(int) { reply(Ticket[int]) }
@@ -10,7 +10,7 @@ contract look(int) -> (int) { ok fault }
 contract clear(int) -> (int) { ok fault }
 contract add(int) -> (int) { ok fault }
 contract pick(int) -> (int) { ok fault }
-contract body(int) -> (Node) ctx run final { ok give [0] fault stop }
+contract body(int) -> (Node) ctx run final { ok fault stop }
 contract tick(int) -> (int) ctx run { ok fault stop }
 
 drop(k: int) -> (int) {
