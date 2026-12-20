@@ -24,10 +24,13 @@ where
       if let some n := s.dropPrefix? "fault" then return .fault (← n.toNat?)
       if let some n := s.dropPrefix? "reason" then return .reason (← n.toNat?)
       if let some n := s.dropPrefix? "ticket" then return .ticket (← n.toNat?)
+      if let some n := s.dropPrefix? "sync" then return .ctx .sync (← n.toNat?)
+      if let some n := s.dropPrefix? "run" then return .ctx .run (← n.toNat?)
       match s.copy with
       | "true" => return .bool true
       | "false" => return .bool false
       | "site" => return .site
+      | "()" => return .unit
       | "Empty" => return .empty
       | _ =>
         let i ← s.toInt?
@@ -65,6 +68,8 @@ def showV : Value → String
   | .reason n => s!"reason{n}"
   | .site => "site"
   | .ticket n => s!"ticket{n}"
+  | .ctx c n => s!"{match c with | .sync => "sync" | .run => "run"}{n}"
+  | .unit => "()"
   | .empty => "Empty"
   | .full v => s!"Full({showV v})"
 
