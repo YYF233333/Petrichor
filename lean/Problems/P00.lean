@@ -23,6 +23,9 @@ theorem p00 : HaltedGoal := by
   · intro i hi
     have : i = 0 := by omega
     subst this
-    rfl
+    refine ⟨Or.inl rfl, fun h' => ?_⟩
+    change y1.status = .run at h'
+    rw [h'] at hK
+    cases hK
 
 end CoreE.Problems

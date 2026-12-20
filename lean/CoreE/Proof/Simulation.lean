@@ -5,8 +5,10 @@ From a stuttering simulation to equal observations.
 traced Core-E and Core-K configurations (state and trace) gives equal
 observations, and from related configurations either Core-E takes a step
 Core-K does not mirror while a measure on Core-E falls, or Core-E takes one
-step and Core-K some positive number of steps whose prefix leaves its
-observation unchanged, then every observation of one run is one of the other.
+step and Core-K some positive number of steps each of whose intermediate
+observations is Core-E's before or after its step, then every observation of
+one run is one of the other. (Core-K may read a slot, the step's event, and
+then branch on what it read.)
 -/
 import CoreE.Proof.Statement
 
@@ -54,9 +56,9 @@ variable {α β O : Type} (tA : α → α) (tB : β → β) (oA : α → O) (oB 
 /-- What one related pair of configurations must allow. -/
 def SimStep : Prop :=
   ∀ x y, R x y → (R (tA x) y ∧ μ (tA x) < μ x) ∨
-    ∃ k, R (tA x) (iter tB (k + 1) y) ∧ ∀ i ≤ k, oB (iter tB i y) = oB y
+    ∃ k, R (tA x) (iter tB (k + 1) y) ∧ ∀ i ≤ k, oB (iter tB i y) = oB y ∨ oB (iter tB i y) = oA (tA x)
 
-theorem sim_fwd (hs : SimStep tA tB oB R μ) : ∀ (n : Nat) (x : α) (y : β), R x y → ∃ m, R (iter tA n x) (iter tB m y)
+theorem sim_fwd (hs : SimStep tA tB oA oB R μ) : ∀ (n : Nat) (x : α) (y : β), R x y → ∃ m, R (iter tA n x) (iter tB m y)
   | 0, _, _, h => ⟨0, h⟩
   | n + 1, x, y, h => by
     show ∃ m, R (iter tA n (tA x)) _
@@ -65,7 +67,7 @@ theorem sim_fwd (hs : SimStep tA tB oB R μ) : ∀ (n : Nat) (x : α) (y : β), 
     · obtain ⟨m, hm⟩ := sim_fwd hs n _ _ h1
       exact ⟨m + (k + 1), by rwa [iter_add]⟩
 
-theorem sim_bwd (hs : SimStep tA tB oB R μ) (hobs : ∀ x y, R x y → oA x = oB y) :
+theorem sim_bwd (hs : SimStep tA tB oA oB R μ) (hobs : ∀ x y, R x y → oA x = oB y) :
     ∀ (m : Nat) (x : α) (y : β), R x y → ∃ n, oB (iter tB m y) = oA (iter tA n x) := by
   intro m
   induction m using Nat.strongRecOn with
@@ -78,17 +80,19 @@ theorem sim_bwd (hs : SimStep tA tB oB R μ) (hobs : ∀ x y, R x y → oA x = o
       · obtain ⟨n, hn⟩ := ihu _ (hμ ▸ hlt) (tA x) rfl y h1
         exact ⟨n + 1, hn⟩
       · by_cases hm : m ≤ k
-        · exact ⟨0, by rw [hpre m hm, ← hobs x y h]; rfl⟩
+        · rcases hpre m hm with e | e
+          · exact ⟨0, by rw [e, ← hobs x y h]; rfl⟩
+          · exact ⟨1, by rw [e]; rfl⟩
         · obtain ⟨n, hn⟩ := ihm (m - (k + 1)) (by omega) (tA x) (iter tB (k + 1) y) h1
           refine ⟨n + 1, ?_⟩
           rw [show m = (m - (k + 1)) + (k + 1) by omega, iter_add]
           exact hn
 
 /-- Related start configurations reach the same observations. -/
-theorem sim_obs (hs : SimStep tA tB oB R μ) (hobs : ∀ x y, R x y → oA x = oB y) {x : α} {y : β} (h : R x y) :
+theorem sim_obs (hs : SimStep tA tB oA oB R μ) (hobs : ∀ x y, R x y → oA x = oB y) {x : α} {y : β} (h : R x y) :
     (∀ n, ∃ m, oB (iter tB m y) = oA (iter tA n x)) ∧ (∀ m, ∃ n, oB (iter tB m y) = oA (iter tA n x)) := by
   refine ⟨fun n => ?_, fun m => sim_bwd tA tB oA oB R μ hs hobs m x y h⟩
-  obtain ⟨m, hm⟩ := sim_fwd tA tB oB R μ hs n x y h
+  obtain ⟨m, hm⟩ := sim_fwd tA tB oA oB R μ hs n x y h
   exact ⟨m, (hobs _ _ hm).symm⟩
 
 end
@@ -113,7 +117,7 @@ theorem preserves_of_sim
       ∃ (R : Run × List Event → CoreK.State × List Event → Prop) (μ : Run × List Event → Nat),
         R (startP p eid vs store, []) (start (lowerE p) eid vs store, []) ∧
         (∀ x y, R x y → (x.1.top.status, x.2) = (y.1.status, y.2)) ∧
-        SimStep (tP p h) (tK (lowerE p) h) (fun y => (y.1.status, y.2)) R μ) :
+        SimStep (tP p h) (tK (lowerE p) h) (fun x => (x.1.top.status, x.2)) (fun y => (y.1.status, y.2)) R μ) :
     LoweringPreserves := by
   intro p eid he vs store h hc hlen hctx hh
   obtain ⟨R, μ, h0, hobs, hs⟩ := hsim p eid he vs store h hc hlen hctx hh
