@@ -85,7 +85,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/lean-sources
-          key: lean-sources-4.34.1-mimalloc-3.4.4-libuv-1.52.1
+          key: lean-sources-4.34.1-runtime-util-include-mimalloc-3.4.4-libuv-1.52.1
       - name: Fetch the runtime's sources
         if: steps.sources.outputs.cache-hit != 'true'
         working-directory: ${{ runner.temp }}
@@ -100,7 +100,7 @@ jobs:
             tar -xzf source.tar.gz -C lean-sources $members
             rm source.tar.gz
           done <<'LIST'
-          https://github.com/leanprover/lean4/archive/refs/tags/v4.34.1.tar.gz 9bb0bed7bae752a281e9923163d50da4193e36480cf5f639658e2e1502294056 lean4-4.34.1/src/runtime lean4-4.34.1/src/include
+          https://github.com/leanprover/lean4/archive/refs/tags/v4.34.1.tar.gz 9bb0bed7bae752a281e9923163d50da4193e36480cf5f639658e2e1502294056 lean4-4.34.1/src/runtime lean4-4.34.1/src/util lean4-4.34.1/src/include
           https://github.com/microsoft/mimalloc/archive/refs/tags/v3.4.4.tar.gz 8ba991a7266983bd5eefc36e140c24734f720fd9b1fd79ddaeff44ea85d16760
           https://github.com/libuv/libuv/archive/refs/tags/v1.52.1.tar.gz 478baf2599bfbc882c355288c9cb6f92e0e7dda435fa04031fa5b607cf3f414c
           LIST

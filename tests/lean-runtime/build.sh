@@ -4,11 +4,11 @@
 # from a separate host program, the way the extension will load the checker.
 #   tests/lean-runtime/build.sh <Lean toolchain> <sources> <output>
 # Run from the repository root after `lake build` in lean/. <sources> holds
-# lean4-<version>/src, mimalloc-<version> and libuv-<version> (lean.yml). The
-# runtime's flags follow Lean's src/CMakeLists.txt for a Release build, with
-# the default TLS model of a library that is loaded later, and its sources
-# src/runtime/CMakeLists.txt:1-36 without openssl.cpp, which only the Lean
-# package calls. libuv's sources and defines follow its CMakeLists.txt:175-335.
+# lean4-<version>/src (runtime, util, include), mimalloc-<version> and
+# libuv-<version> (lean.yml). The runtime's flags follow Lean's
+# src/CMakeLists.txt for a Release build, with the default TLS model of a
+# library that is loaded later, and its sources src/runtime/CMakeLists.txt:1-36
+# without openssl.cpp, which only the Lean package calls. libuv's sources and defines follow its CMakeLists.txt:175-335.
 set -eu
 # Clang on Windows takes Windows paths alone.
 path() { case $(uname -s) in MINGW* | MSYS*) cygpath -m "$1" ;; *) echo "$1" ;; esac; }
