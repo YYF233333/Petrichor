@@ -157,7 +157,7 @@ structure Entry where
 inductive ExecCtx where
   | sync
   | run
-  deriving Repr, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Hashable, Inhabited
 
 inductive ExitKind where
   | ok
@@ -182,7 +182,9 @@ structure Contract where
   typeParams : Array TypeParam
   inputs : Array TyId
   outputs : Array TyId
-  ctx : Option ExecCtx
+  /-- The execution contexts the entry accepts; its `ctx` input carries one
+  of them. Text leaves the list out when it is both. -/
+  ctxs : List ExecCtx := [.sync, .run]
   /-- A task body or an independent `sync(i)`: its exits are final and hand
   what remains held to the finisher; `call` cannot enter it. -/
   final : Bool := false
@@ -210,6 +212,8 @@ structure Storage where
   content : TyId
   access : Access
   shared : Bool
+  /-- The program error a read raises when it finds the slot `Empty`. -/
+  empty : Option String := none
   deriving Repr, DecidableEq, Inhabited
 
 /-- What a reply is to a Core-E `op` (Σ⑤): its normal result, a program
@@ -247,13 +251,13 @@ structure Request where
 
 /-- Named types used by `name[A*]`. Not one of Σ's five tables. -/
 inductive TypeDecl where
-  /-- A reference class: its values can carry holdings. -/
-  | cls (name : String)
+  /-- A reference class, with its direct base class if it has one. -/
+  | cls (name : String) (base : Option String)
   | sum (name : String) (params : Array String) (body : TyId)
   deriving Repr, DecidableEq, Inhabited
 
 def TypeDecl.name : TypeDecl → String
-  | .cls n | .sum n .. => n
+  | .cls n _ | .sum n .. => n
 
 /-- Σ④ is the builtin primitive table in `CoreK.Prim`; it is not written in text. -/
 structure Program where
@@ -267,30 +271,35 @@ structure Program where
 
 /-! ## Builtin primitives (Σ④) -/
 
+/-- The names are the op table's (src/ops/ops.txt). `and` and `or` short-circuit,
+so they are `case`s, not primitives. -/
 inductive Prim where
-  | addInt | subInt | mulInt | negInt | divInt
+  | addInt | subInt | mulInt | negInt | divInt | modInt
   | eqInt | ltInt | leInt
-  | not | and | or
-  /-- A check: the divisor of `divInt` is not zero. -/
+  | notBool | eqBool
+  /-- A check: the divisor of `divInt` or `modInt` is not zero. -/
   | divisorOk
+  /-- A check: the active call depth is below 1024 (§4.1.3 point 2). -/
+  | depthOk
   deriving Repr, DecidableEq, Inhabited
 
 def Prim.all : Array Prim :=
-  #[.addInt, .subInt, .mulInt, .negInt, .divInt, .eqInt, .ltInt, .leInt, .not, .and, .or, .divisorOk]
+  #[.addInt, .subInt, .mulInt, .negInt, .divInt, .modInt, .eqInt, .ltInt, .leInt, .notBool, .eqBool,
+    .divisorOk, .depthOk]
 
 def Prim.name : Prim → String
   | .addInt => "addInt" | .subInt => "subInt" | .mulInt => "mulInt" | .negInt => "negInt"
-  | .divInt => "divInt"
+  | .divInt => "divInt" | .modInt => "modInt"
   | .eqInt => "eqInt" | .ltInt => "ltInt" | .leInt => "leInt"
-  | .not => "not" | .and => "and" | .or => "or"
-  | .divisorOk => "divisorOk"
+  | .notBool => "notBool" | .eqBool => "eqBool"
+  | .divisorOk => "divisorOk" | .depthOk => "depthOk"
 
 /-- The position of a primitive in `Prim.all`. -/
 def Prim.idx : Prim → Nat
-  | .addInt => 0 | .subInt => 1 | .mulInt => 2 | .negInt => 3 | .divInt => 4
-  | .eqInt => 5 | .ltInt => 6 | .leInt => 7
-  | .not => 8 | .and => 9 | .or => 10
-  | .divisorOk => 11
+  | .addInt => 0 | .subInt => 1 | .mulInt => 2 | .negInt => 3 | .divInt => 4 | .modInt => 5
+  | .eqInt => 6 | .ltInt => 7 | .leInt => 8
+  | .notBool => 9 | .eqBool => 10
+  | .divisorOk => 11 | .depthOk => 12
 
 theorem Prim.all_idx (q : Prim) : Prim.all[q.idx]? = some q := by
   cases q <;> rfl
@@ -306,7 +315,7 @@ structure PrimPre where
   deriving Repr, DecidableEq, Inhabited
 
 def Prim.pre : Prim → Option PrimPre
-  | .divInt => some { check := .divisorOk, args := [1], fault := "IntDivByZero" }
+  | .divInt | .modInt => some { check := .divisorOk, args := [1], fault := "IntDivByZero" }
   | _ => none
 
 end CoreK

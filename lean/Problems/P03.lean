@@ -1,12 +1,10 @@
 import Problems.Goals
+import CoreK.Proof.Soundness
 
 namespace CoreE.Problems
-open CoreK
 
-theorem p03_soundness : SoundnessGoal := by
-  sorry
+theorem p03_soundness : SoundnessGoal := @CoreK.soundness
 
-theorem p03_exits : ExitsCleanGoal := by
-  sorry
+theorem p03_exits : ExitsCleanGoal := @CoreK.exits_clean
 
 end CoreE.Problems

@@ -9,7 +9,8 @@ that a solver cannot edit the list it is checked against. A manifest names:
   goals     [[theorem, goal]]: each theorem must have exactly the frozen goal's type;
   editable  the files the solver may change or create;
   frozen    path -> SHA-256 of every other file the build reads (lean sources,
-            lakefile, toolchain, fixtures, this script), written by --freeze;
+            lakefile, toolchain, fixtures, this script), written by --freeze,
+            which refuses files git does not track;
   commands  extra commands that must exit 0 (an implementation problem's
             speed line or sample run), each with a time limit in seconds.
 Exit status 0 means accepted; every failed check is printed.
@@ -123,6 +124,13 @@ def main():
 
     if args.freeze:
         keep = [f for f in frozen_candidates(repo, man.get("depends_files", [])) if f not in editable]
+        # A file outside git (a test's leftover output) is missing from every clean checkout.
+        tracked = set(subprocess.run(["git", "ls-files"], cwd=repo, capture_output=True, text=True,
+                                     encoding="utf-8", check=True).stdout.splitlines())
+        untracked = [f for f in keep if f not in tracked]
+        if untracked:
+            print("not tracked by git, so not frozen; commit or remove:\n  " + "\n  ".join(untracked))
+            return 1
         man["frozen"] = {f: sha(repo / f) for f in keep}
         mpath.write_text(json.dumps(man, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
         print(f"froze {len(keep)} files")

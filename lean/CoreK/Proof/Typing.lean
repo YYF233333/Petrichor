@@ -38,6 +38,30 @@ theorem ofKind_of_hasTy {v : Value} {t : TyId} {k : Kind} (hk : p.kindOf t = k) 
     (h : p.hasTy v t = true) : v.ofKind k = true := by
   rw [hasTy_base (by rw [hk]; exact hb), hk] at h; exact h
 
+theorem hasTy_ofKind {v : Value} {t : TyId} (h : v.ofKind (p.kindOf t) = true) : p.hasTy v t = true := by
+  have hb : (p.kindOf t).isBase = true := by
+    cases v <;> cases hk : p.kindOf t <;> simp [hk, Value.ofKind, Kind.isBase] at h ⊢
+  rw [hasTy_base hb]; exact h
+
+theorem hasTy_ref {v : Value} {t a : TyId} (hk : p.kindOf t = .ref a) :
+    p.hasTy v t = v.ofKind (p.kindOf a) := by
+  cases v <;> simp [Program.hasTy, hk]
+
+/-- An optional payload in the subset is a base value or a borrowed object. -/
+theorem opt_payload {t a : TyId} (hk : p.kindOf t = .opt a) (hs : p.subsetTy t = true) :
+    p.subsetTy a = true ∧ ∀ v, p.hasTy (.full v) t = p.hasTy v a := by
+  simp only [Program.subsetTy, hk, Program.isBorrow] at hs
+  cases ha : p.kindOf a <;> simp [ha, Kind.isBase] at hs <;>
+    simp [Program.subsetTy, Program.hasTy, Kind.isBase, *]
+
+theorem hasTy_of_full {v : Value} {t a : TyId} (hk : p.kindOf t = .opt a)
+    (h : p.hasTy (.full v) t = true) : p.hasTy v a = true := by
+  simp only [Program.hasTy, hk] at h
+  split at h
+  · rename_i c hc
+    rw [hasTy_ref hc]; exact h
+  · exact hasTy_ofKind h
+
 theorem Lit.fits_value {l : Lit} {k : Kind} (h : l.fits k = true) :
     ∃ v, l.value = some v ∧ v.ofKind k = true ∧ k.isBase = true := by
   cases l <;> cases k <;> simp_all [Lit.fits, Lit.value, Value.ofKind, Kind.isBase]
@@ -242,18 +266,47 @@ theorem atomKindOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a :
     obtain ⟨v, hv, hty⟩ := henv x h.1
     exact ⟨v, hv, ofKind_of_hasTy h.2 hb hty⟩
 
-/-- Typed atoms evaluate to a typed list. -/
-theorem atoms_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {arm : ArmCtx} {env : Env}
-    {as : Array Atom} {ts : Array TyId}
-    (henv : EnvOk p cx b i env) (harm : ArmOk p arm env) (hlen : as.size = ts.size)
-    (hsub : ∀ j (h : j < ts.size), p.subsetTy ts[j] = true)
-    (h : ∀ j, j < as.size → cx.atomOk b i arm (as[j]?.getD (.lit .none)) (ts[j]?.getD noRef) = true) :
+theorem atomOk_lendOk {cx : Ctx} {b i : Nat} {a : Atom} {t : TyId}
+    (h : cx.atomOk b i #[] a t = true) : cx.lendOk b i a t = true := by
+  cases a <;> simp [Ctx.atomOk, Ctx.lendOk] at h ⊢
+  · exact ⟨h.1, Or.inl h.2⟩
+  · exact h
+
+theorem lendOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : Atom} {t : TyId}
+    (henv : EnvOk p cx b i env) (h : cx.lendOk b i a t = true) :
+    ∃ v, evalAtom env a = some v ∧ p.hasTy v t = true := by
+  subst hcx
+  cases a with
+  | lit l => exact hasTy_lit (by simpa [Ctx.lendOk, Ctx.kind] using h)
+  | var x =>
+    simp only [Ctx.lendOk, Ctx.kind, Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
+    obtain ⟨v, hv, ht⟩ := henv x h.1
+    refine ⟨v, hv, ?_⟩
+    rcases h.2 with rfl | href
+    · exact ht
+    · rw [hasTy_ref href] at ht; exact hasTy_ofKind ht
+
+theorem inputOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : Atom} {t : TyId}
+    (henv : EnvOk p cx b i env) (hs : p.subsetTy t = true) (h : cx.inputOk b i a t = true) :
+    ∃ v, evalAtom env a = some v ∧ p.hasTy v t = true := by
+  simp only [Ctx.inputOk, Ctx.kind, hcx] at h
+  split at h
+  · rename_i u hk
+    have hu : p.kindOf u = .cls := by simpa [Program.subsetTy, hk] using hs
+    obtain ⟨v, hv, ht⟩ := lendOk_eval hcx henv h
+    exact ⟨v, hv, by rw [hasTy_ref hk, hu]; exact ofKind_of_hasTy hu rfl ht⟩
+  · exact atomOk_eval hcx henv ArmOk.empty hs h
+
+/-- Typed atoms evaluate to a typed list, for each of the argument checks. -/
+theorem atoms_eval_of_typed {env : Env} {as : Array Atom} {ts : Array TyId} (hlen : as.size = ts.size)
+    (h : ∀ j, j < as.size → ∃ v, evalAtom env (as[j]?.getD (.lit .none)) = some v ∧
+      p.hasTy v (ts[j]?.getD noRef) = true) :
     ∃ vs, evalAtoms env as.toList = some vs ∧ p.hasTys vs ts.toList = true := by
   have each : ∀ j (hj : j < as.size), ∃ v, evalAtom env as[j] = some v ∧ p.hasTy v ts[j] = true := by
     intro j hj
     have := h j hj
     rw [Array.getElem?_eq_getElem hj, Array.getElem?_eq_getElem (hlen ▸ hj)] at this
-    exact atomOk_eval hcx henv harm (hsub j (hlen ▸ hj)) this
+    exact this
   obtain ⟨vs, hvs⟩ := evalAtoms_of_get (env := env) (as := as.toList)
     (fun j hj => by obtain ⟨v, hv, -⟩ := each j (by simpa using hj); exact ⟨v, by simpa using hv⟩)
   obtain ⟨hl, hg⟩ := evalAtoms_spec hvs
@@ -263,6 +316,17 @@ theorem atoms_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {arm : ArmCtx} {env :
   have := hg j (by simpa using hj) h1
   simp only [Array.getElem_toList] at this ⊢
   rw [hv] at this; cases this; exact ht
+
+theorem atoms_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {arm : ArmCtx} {env : Env}
+    {as : Array Atom} {ts : Array TyId}
+    (henv : EnvOk p cx b i env) (harm : ArmOk p arm env) (hlen : as.size = ts.size)
+    (hsub : ∀ j (h : j < ts.size), p.subsetTy ts[j] = true)
+    (h : ∀ j, j < as.size → cx.atomOk b i arm (as[j]?.getD (.lit .none)) (ts[j]?.getD noRef) = true) :
+    ∃ vs, evalAtoms env as.toList = some vs ∧ p.hasTys vs ts.toList = true := by
+  apply atoms_eval_of_typed hlen
+  intro j hj
+  refine atomOk_eval hcx henv harm ?_ (h j hj)
+  simpa [Array.getElem?_eq_getElem (hlen ▸ hj : j < ts.size)] using hsub j (hlen ▸ hj)
 
 /-! ## Primitives -/
 

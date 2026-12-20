@@ -44,17 +44,59 @@ theorem arm_sites {cx : Ctx} (hsites : validateSites cx = .ok ()) {b : Nat} (hb 
 
 /-! ## Entering an entry -/
 
+/-- Distinct parameter names bound the number of parameters, so converting a
+parameter position to UInt32 cannot wrap. -/
+theorem params_size {ds : Array Site} {b : Nat} {ps : Array (VarId × TyId)}
+    (hsite : ∀ k (hk : k < ps.size), siteOf ds ps[k].1 = .param b k) :
+    ps.size ≤ 2 ^ 32 := by
+  have hn : (ps.toList.map (fun pr => pr.1.toNat)).Nodup := by
+    apply List.pairwise_iff_getElem.mpr
+    intro i j hi hj hij he
+    simp only [List.getElem_map, Array.getElem_toList] at he
+    have h := hsite i (by simpa using hi)
+    rw [UInt32.toNat_inj.mp he, hsite j (by simpa using hj)] at h
+    exact Nat.ne_of_lt hij (Site.param.inj h).2.symm
+  have hs : ps.toList.map (fun pr => pr.1.toNat) ⊆ List.range (2 ^ 32) := by
+    intro i hi
+    obtain ⟨pr, _, rfl⟩ := List.mem_map.mp hi
+    exact List.mem_range.mpr (UInt32.toNat_lt _)
+  simpa only [List.length_map, Array.length_toList, List.length_range] using hn.length_le_of_subset hs
+
+theorem pickVars_ownPos (p : Program) (ps : Array (VarId × TyId)) (hsize : ps.size ≤ 2 ^ 32) :
+    pickVars (ps.map (·.1)) (p.ownPos (ps.map (·.2))) =
+      (ps.toList.filter (p.owns ·.2)).map (·.1) := by
+  let get := fun i : Nat => ps[i]?.getD default
+  have hall : (List.range ps.size).map get = ps.toList := by
+    apply List.ext_getElem
+    · simp
+    · intro i _ hi
+      simp [get, Array.getElem?_eq_getElem (show i < ps.size by simpa using hi)]
+  simp only [pickVars, Program.ownPos, Array.toList_map, Array.size_map]
+  rw [← hall]
+  have hks : ∀ i ∈ List.range ps.size, i < ps.size := fun _ => List.mem_range.mp
+  generalize List.range ps.size = ks at hks ⊢
+  induction ks with
+  | nil => rfl
+  | cons i is ih =>
+    have hi := hks i (List.mem_cons_self ..)
+    have he : (UInt32.ofNat i).toNat = i := by
+      rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hi hsize)]
+    have tail := ih (fun j hj => hks j (List.mem_cons_of_mem _ hj))
+    simp only [List.filter_cons, List.map_cons, Array.getElem?_map, get, Array.getElem?_eq_getElem hi,
+      Option.map_some, Option.getD_some] at tail ⊢
+    split <;> simp only [List.map_cons, List.filterMap_cons, he,
+      Array.getElem?_eq_getElem hi, Option.map_some, tail]
+
 theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size) {c : Contract}
     (hcon : p.contractOf (p.entry eid).name = some c) {vs : List Value} (hvs : p.hasTys vs c.inputs.toList = true) :
-    FrameOk p (enter p eid vs (pickTokens vs c.take)) := by
+    FrameOk p (enter p eid vs (pickTokens vs (p.ownPos c.inputs))) := by
   have G := good hc he
   have hc' : (ctxOf p eid).c = c := by
     have := G.entry.contract; rw [hcon] at this; exact (Option.some.inj this).symm
   have hn := G.entry.nonempty
   obtain ⟨first, hfirst⟩ : ∃ first, (p.entry eid).blocks[0]? = some first := ⟨_, Array.getElem?_eq_getElem hn⟩
   have hfp := G.entry.firstParams
-  have hfh := G.entry.firstHolds
-  simp only [hfirst, Option.getD_some, hc'] at hfp hfh
+  simp only [hfirst, Option.getD_some, hc'] at hfp
   have hvl : vs.length = first.params.size := by
     have := hasTys_length hvs; rw [← hfp] at this; simpa using this
   have hsize : (Array.replicate (p.entry eid).vars.size (none : Option Value)).size = (ctxOf p eid).ds.size := by
@@ -64,13 +106,14 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
   have BF := G.blocks 0 hn
   have BFs := BF.scope
   have BFb := BF.body
-  simp only [ctxOf_e, hfirst, Option.getD_some] at BFs BFb
+  have h0 := BF.first rfl
+  simp only [ctxOf_e, hfirst, Option.getD_some] at BFs BFb h0
   let env0 : Env := Env.bind (Array.replicate (p.entry eid).vars.size none) (first.params.toList.map (·.1)) vs
-  have henter : enter p eid vs (pickTokens vs c.take) =
-      { entry := eid, block := 0, pc := 0, env := env0, held := pickTokens vs c.take } := by
+  have henter : enter p eid vs (pickTokens vs (p.ownPos c.inputs)) =
+      { entry := eid, block := 0, pc := 0, env := env0, held := pickTokens vs (p.ownPos c.inputs) } := by
     simp [enter, hfirst, env0]
   rw [henter]
-  refine ⟨he, hn, Nat.zero_le _, first.contract.holds.toList, by simpa [Frame.blk, hfirst] using BFb, ?_⟩
+  refine ⟨he, hn, Nat.zero_le _, (ctxOf p eid).blockHolds first, by simpa [Frame.blk, hfirst] using BFb, ?_⟩
   refine ⟨?_, ?_, ?_, by simp only [env0, Env.size_bind, Array.size_replicate]; rfl,
     by simp [BF.firstFacts rfl], fun j hj => absurd hj (Nat.not_lt_zero _)⟩
   · intro x hx
@@ -79,8 +122,6 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
       refine Classical.byContradiction fun hnp => ?_
       have hu := carried (cx := ctxOf p eid) (by simpa [ctxOf_e] using hfirst) hx
         (fun k e => hnp ⟨k, e⟩)
-      have h0 := BF.first rfl
-      simp only [ctxOf_e, hfirst, Option.getD_some] at h0
       simp [h0] at hu
     obtain ⟨k, hk⟩ := hp
     have hreal := (back_real G.entry.back (by rw [hk]; simp)).2
@@ -99,10 +140,12 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
     have h2 : (ctxOf p eid).e.blocks[0].params[k].2 = c.inputs[k]'(by rw [← hfp]; simpa using hkk') := by
       simp only [hf', ← hfp]; simp
     rw [h2]; simpa using h1
-  · intro x hx
-    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hx
-    simpa using BFs k (by simpa using hk)
-  · refine List.Perm.trans ?_ (flat_perm hfh.symm)
+  · exact BFs
+  · have hsites := (sites_block G.entry.sites hn).1
+    have hfirst' : (p.entry eid).blocks[0] = first := (Array.getElem?_eq_some_iff.mp hfirst).2
+    simp only [ctxOf_e, hfirst'] at hsites
+    simp only [Ctx.blockHolds, ctxOf_p, h0, Array.toList_empty, List.filter_nil, List.append_nil]
+    rw [← pickVars_ownPos p first.params (params_size hsites), hfp]
     apply List.Perm.of_eq
     symm
     apply flat_pick (by simpa using hvl)
@@ -118,7 +161,8 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
     (hpl : ∀ e, vs.length = (exitTys (ctxOf p e) c k).size)
     (hpty : ∀ e j (h1 : j < vs.length) (h2 : j < (exitTys (ctxOf p e) c k).size),
       p.subsetTy (exitTys (ctxOf p e) c k)[j] = true → p.hasTy vs[j] (exitTys (ctxOf p e) c k)[j] = true)
-    (hgiven : given = pickTokens vs (exitGive x)) {handed : List UInt64} (hhand : c.final = false → handed = []) :
+    (hgiven : ∀ e, given = pickTokens vs (exitGive (ctxOf p e) c k))
+    {handed : List UInt64} (hhand : c.final = false → handed = []) :
     Inv p (deliver p st rest k vs given handed) := by
   cases rest with
   | nil => simp [deliver, Inv]
@@ -144,7 +188,7 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
     have hdssize := env_size_ds G hrel
     obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (j := j) hsite hchk (payload := vs) (acquired := given)
       (hpl cf.entry) (hpty cf.entry) hrel.env
-      (by rw [hgiven]; exact held_arm G.entry.back hdssize hsite (by rw [hbl]; exact hpl cf.entry) hrel.scope hrel.held _)
+      (by rw [hgiven cf.entry]; exact held_arm G.entry.back hdssize hsite (by rw [hbl]; exact hpl cf.entry) hrel.scope hrel.held _)
       hrel.size (facts_ready G hb hrel.facts)
     have : deliver p st (cf :: rest') k vs given [] = { st with stack := f :: rest' } := by
       simp [deliver, hblk, hedge, hfind, hf]

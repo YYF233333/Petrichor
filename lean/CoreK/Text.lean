@@ -495,7 +495,8 @@ def parseTypeDecl : P TypeDecl := do
   if ← isKw "class" then
     advance
     unless params.isEmpty do P.fail "a class takes no type parameters here"
-    return .cls name
+    let base ← if ← isKw "extends" then advance; pure (some (← ident)) else pure none
+    return .cls name base
   return .sum name params (← parseTy)
 
 def parseStorage : P Storage := do
@@ -507,7 +508,8 @@ def parseStorage : P Storage := do
   let mut shared := false
   if ← isKw "ro" then advance; access := .read
   if ← isKw "shared" then advance; shared := true
-  return { name, locators, content, access, shared }
+  let empty ← if ← isKw "empty" then advance; pure (some (← ident)) else pure none
+  return { name, locators, content, access, shared, empty }
 
 partial def parseRequest : P Request := do
   let name ← ident
@@ -537,13 +539,17 @@ partial def parseContract : P Contract := do
   let inputs ← listOf "(" ")" parseTy
   expectSym "->"
   let outputs ← listOf "(" ")" parseTy
-  let ctx ← if ← isKw "ctx" then
-      advance
-      match ← ident with
-      | "sync" => pure (some ExecCtx.sync)
-      | "run" => pure (some ExecCtx.run)
-      | k => P.fail s!"expected sync or run, found '{k}'"
-    else pure none
+  let mut ctxs := [ExecCtx.sync, .run]
+  if ← isKw "ctx" then
+    advance
+    ctxs := []
+    repeat
+      match ← peek with
+      | .ident "sync" => advance; ctxs := ctxs ++ [.sync]
+      | .ident "run" => advance; ctxs := ctxs ++ [.run]
+      | _ => break
+    if ctxs.isEmpty then P.fail "expected sync or run after ctx"
+    if ctxs == [.run, .sync] then ctxs := [.sync, .run]
   let final ← if ← isKw "final" then advance; pure true else pure false
   let delta ← if ← isKw "delta" then
       advance
@@ -566,7 +572,7 @@ partial def parseContract : P Contract := do
       | k => P.fail s!"expected ok, fault or stop, found '{k}'"
     exits := exits.push { kind }
   advance
-  return { name, typeParams, inputs, outputs, ctx, final, delta, thread, version, pre, exits, effects }
+  return { name, typeParams, inputs, outputs, ctxs, final, delta, thread, version, pre, exits, effects }
 
 def parseRawBlockContract : P RawBlockContract := do
   let line := ((← get).toks[(← get).pos]?.map (·.2)).getD 0
@@ -712,7 +718,7 @@ def Program.print (p : Program) : String := Id.run do
   let mut out := ""
   for d in p.typeDecls do
     match d with
-    | .cls n => out := out ++ s!"type {n} = class\n"
+    | .cls n b => out := out ++ s!"type {n} = class{(b.map (" extends " ++ ·)).getD ""}\n"
     | .sum n ps body =>
       let ps := if ps.isEmpty then "" else "[" ++ commas ps.toList ++ "]"
       out := out ++ s!"type {n}{ps} = {ty body}\n"
@@ -720,6 +726,7 @@ def Program.print (p : Program) : String := Id.run do
     out := out ++ s!"storage {s.name}({commas (s.locators.toList.map ty)}): {ty s.content}"
     if s.access == .read then out := out ++ " ro"
     if s.shared then out := out ++ " shared"
+    if let some k := s.empty then out := out ++ s!" empty {k}"
     out := out ++ "\n"
   for r in p.requests do
     out := out ++ s!"request {r.name}({commas (r.params.toList.map ty)})"
@@ -749,10 +756,10 @@ def Program.print (p : Program) : String := Id.run do
     f.pred ++ "(" ++ commas (f.args.toList.map (carg vars)) ++ ")"
   for c in p.contracts do
     out := out ++ s!"contract {c.name}{tps c.typeParams}({commas (c.inputs.toList.map ty)}) -> ({commas (c.outputs.toList.map ty)})"
-    match c.ctx with
-    | some .sync => out := out ++ " ctx sync"
-    | some .run => out := out ++ " ctx run"
-    | none => pure ()
+    match c.ctxs with
+    | [.sync] => out := out ++ " ctx sync"
+    | [.run] => out := out ++ " ctx run"
+    | _ => pure ()
     if c.final then out := out ++ " final"
     match c.delta with
     | some d => out := out ++ (if d then " delta 1" else " delta 0")
