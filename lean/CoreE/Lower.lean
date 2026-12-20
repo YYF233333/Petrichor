@@ -119,6 +119,9 @@ structure Cfg where
   joins : List JInfo
   lvl : Nat
   sk : List SFrame
+  /-- On a path to a stop, the `Ctx` variable that is known to be `run(t)`
+  (§8.2.3 point 5): each block opened here carries the fact `isRun` of it. -/
+  runCtx : Option VarId := none
   deriving Inhabited
 
 /-! ## Measure -/
@@ -557,17 +560,59 @@ structure Opened where
   uses : List VarId
   params : List (VarId × TyId)
   payload : List VarId
+  facts : List Fact := []
 
 def openBlock (cx : LCx) (hint : String) (c : Cfg) (extra : List TyId) : GenM Opened := do
   let b ← reserve hint
   let zs ← extra.mapM (fresh "z")
   let tys := (← get).tys
   let uses := c.carried fun y => cx.sig.owns ((tys[y.toNat]?).getD noRef)
-  return { block := b, uses, params := ← typed zs, payload := zs }
+  -- A block on a path to a stop carries the Ctx known to be run(t), and knows it.
+  match c.runCtx with
+  | some v =>
+    let uses := if uses.contains v then uses else uses ++ [v]
+    return { block := b, uses, params := ← typed zs, payload := zs, facts := [isRunOf v] }
+  | none => return { block := b, uses, params := ← typed zs, payload := zs }
 
 /-- Fills block `ob` with `body`, the code for its configuration. -/
 def fill (ob : Opened) (body : List Stmt × Edge) : GenM Unit :=
-  setBlock ob.block ob.params ob.uses body
+  setBlock ob.block ob.params ob.uses body ob.facts
+
+/-- The operands of the stop self-check (§8.2.3 point 5) at `c`: the Core-K
+variable of the entry's first `Ctx` input and Σ's `rt.task_plan`, where the
+entry may run in run(t). Core-E's `planOf` reads the same input and family. -/
+def planVar (cx : LCx) (c : Cfg) : Option (VarId × UInt32) :=
+  if !cx.c.ctxs.contains .run then none else
+  match cx.sig.storageId? "rt.task_plan", cx.e.params.find? (cx.sig.kindOf ·.2 == .ctx) with
+  | some s, some (x, _) =>
+    match c.gam[x.toNat]? with
+    | some (some (.var v)) => some (v, UInt32.ofNat s)
+    | _ => none
+  | _, _ => none
+
+/-- The stop self-check, then `goBody` (§8.2.3 point 5): `case cv { sync(i) ->
+go(), run(t) -> chk(t) }`; `chk` loads `plan(t)` and goes to `go` where it is
+`Empty`, to `halt(r)` where it is `Full(r)`. `c` is the configuration at the
+check; `halt` stops from it. -/
+def planned (cx : LCx) (c : Cfg) (cv : VarId) (s : UInt32) (goBody : List Stmt × Edge) (halt : Opened) :
+    GenM (List Stmt × Edge) := do
+  let some sto := cx.sig.storages[s.toNat]? | throw "no storage rt.task_plan"
+  let tref := cx.sig.tyIdOf (.borrow (cx.sig.tyIdOf (.named "Task" #[])))
+  need (tref != noRef) "&Task is not declared"
+  let pty := slotTy cx.sig s
+  need (pty != noRef) "Empty+ of rt.task_plan's content is not declared"
+  let go ← openBlock cx "go" c []
+  fill go goBody
+  let ck ← openBlock cx "chk" { c with runCtx := some cv } [tref]
+  let pl ← fresh "plan" pty
+  let r ← fresh "r" (sto.content)
+  fill ck ([.load pl pty (opRef sto.name s) #[.var (ck.payload.headD 0)]],
+    .case (.var pl) #[{ tag := "Empty", binds := #[], target := { block := go.block, args := #[] } },
+      { tag := "Full", binds := #[r], target := { block := halt.block, args := #[.var r] } }])
+  let i ← fresh "i" (cx.sig.findTy .int)
+  let t ← fresh "t" tref
+  return ([], .case (.var cv) #[{ tag := "sync", binds := #[i], target := { block := go.block, args := #[] } },
+    { tag := "run", binds := #[t], target := { block := ck.block, args := #[.var t] } }])
 
 /-- Where each holding lies among `live ++ results`; `none` if one is missing,
 or if a result's holding is also visible through `live` or passed twice. -/
@@ -739,14 +784,26 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .jump h (x :: xs) => gen cx { c with ctl := .eval x, sk := .jump h [] xs :: c.sk }
     | .ret [] => do
       let rest ← returnRest cx c []
-      gen cx (exitBy cx c .ok [] rest)
+      match planVar cx c with
+      | some (cv, s) => do
+        let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
+        let hb ← openBlock cx "halt" eb [reasonTy cx]
+        fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
+        planned cx c cv s (← gen cx (exitBy cx c .ok [] rest)) hb
+      | none => gen cx (exitBy cx c .ok [] rest)
     | .ret (x :: xs) => gen cx { c with ctl := .eval x, sk := .ret [] xs :: c.sk }
     | .fail _ x => gen cx { c with ctl := .eval x, sk := .fail :: c.sk }
   | .ret as =>
     match hk : c.sk with
     | [] => do
       let rest ← returnRest cx c as
-      gen cx (exitBy cx c .ok as rest)
+      match planVar cx c with
+      | some (cv, s) => do
+        let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
+        let hb ← openBlock cx "halt" eb [reasonTy cx]
+        fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
+        planned cx c cv s (← gen cx (exitBy cx c .ok as rest)) hb
+      | none => gen cx (exitBy cx c .ok as rest)
     | .values done rest :: k =>
       match as, rest with
       | [a], x :: xs => gen cx { c with ctl := .eval x, sk := .values (done ++ [a]) xs :: k }
@@ -804,7 +861,13 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | [a], x :: xs => gen cx { c with ctl := .eval x, sk := .ret (done ++ [a]) xs :: k }
       | [a], [] => do
         let rest ← returnRest cx c (done ++ [a])
-        gen cx (exitBy cx c .ok (done ++ [a]) rest)
+        match planVar cx c with
+        | some (cv, s) => do
+          let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
+          let hb ← openBlock cx "halt" eb [reasonTy cx]
+          fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
+          planned cx c cv s (← gen cx (exitBy cx c .ok (done ++ [a]) rest)) hb
+        | none => gen cx (exitBy cx c .ok (done ++ [a]) rest)
       | _, _ => arityErr
     | .replace x xk :: k =>
       match as with
@@ -929,11 +992,22 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let ob ← openBlock cx "ok" c1 tys
           let gives := (cx.sig.ownPos ce.outputs).toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
           let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
-          fill ob (← gen cx cy)
+          match planVar cx cy with
+          | some (cv, s) =>
+            let eb := exitBy cx { cy with runCtx := some cv } .stop [] cy.held
+            let hb ← openBlock cx "halt" eb [reasonTy cx]
+            fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
+            fill ob (← planned cx cy cv s (← gen cx cy) hb)
+          | none => fill ob (← gen cx cy)
           pure ob.block
         | k => do
           need ((exitOf cx k).isSome) s!"the contract has no {k.tag} exit"
-          let eb := exitBy cx c1 k [] c1.held
+          -- A callee stops only in run(t), so its stop arm knows that of a Ctx argument.
+          let ran := if k == .stop then
+            ((as.zip ce.inputs.toList).find? fun (a, t) => a matches .var _ && cx.sig.kindOf t == .ctx).bind
+              fun | (.var y, _) => some y | _ => none
+            else none
+          let eb := exitBy cx { c1 with runCtx := ran } k [] c1.held
           let ob ← openBlock cx k.tag eb tys
           let ce' := exitBy cx eb k (ob.payload.map Atom.var) eb.held
           fill ob (← gen cx ce')
@@ -989,7 +1063,13 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let ob ← openBlock cx y.tag c1 tys
           let gives := (cx.sig.ownPos y.payload).toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
           let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
-          fill ob (← gen cx cy)
+          match planVar cx cy with
+          | some (cv, s) =>
+            let eb := exitBy cx { cy with runCtx := some cv } .stop [] cy.held
+            let hb ← openBlock cx "halt" eb [reasonTy cx]
+            fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
+            fill ob (← planned cx cy cv s (← gen cx cy) hb)
+          | none => fill ob (← gen cx cy)
           pure ob.block
         | k => do
           let kind := if k == .fault then ExitKind.fault else .stop
@@ -1015,14 +1095,29 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let c1 : Cfg := { c with ctl := .ret [] }
     let ok ← openBlock cx "woke" c1 [rt]
     let co : Cfg := { c1 with ctl := .ret (ok.payload.map Atom.var) }
-    fill ok (← gen cx co)
+    -- A wait that resumes is checked for a planned stop, as is one about to begin.
+    match planVar cx co with
+    | some (cv, s) =>
+      let eb := exitBy cx { co with runCtx := some cv } .stop [] co.held
+      let hb ← openBlock cx "halt" eb [reasonTy cx]
+      fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
+      fill ok (← planned cx co cv s (← gen cx co) hb)
+    | none => fill ok (← gen cx co)
     let eb := exitBy cx c .stop [] c.held
     let st ← openBlock cx "stopped" eb [reasonTy cx]
     let ce := exitBy cx eb .stop (st.payload.map Atom.var) eb.held
     fill st (← gen cx ce)
     let z ← fresh "v" rt
     let w ← fresh "why" (reasonTy cx)
-    return ([], .park t z { block := ok.block, args := #[Atom.var z] } w { block := st.block, args := #[Atom.var w] })
+    let parkCode : List Stmt × Edge :=
+      ([], .park t z { block := ok.block, args := #[Atom.var z] } w { block := st.block, args := #[Atom.var w] })
+    match planVar cx c with
+    | some (cv, s) =>
+      let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
+      let hb ← openBlock cx "halt" eb [reasonTy cx]
+      fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
+      planned cx c cv s parkCode hb
+    | none => return parkCode
   | .clean [] next =>
     match next with
     | .ret as => gen cx { c with ctl := .ret as }
@@ -1032,9 +1127,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .exit .ok as hand => return ([], .endOk as.toArray hand.toArray)
     | .exit .fault as hand => return ([], .endFault (as.headD (.lit .none)) hand.toArray)
     | .exit .stop as hand => do
-      -- A sync context never stops (§8.2.3 point 5); Core-K admission needs to
-      -- know that the run is run(t) here, which only a task body tells it so far.
-      need (cx.c.ctxs == [.run]) "a stop where the context may be sync(i)"
+      -- A sync context never stops (§8.2.3 point 5): Core-K admission needs to
+      -- know that the run is run(t) here, from the entry or from the path.
+      need (cx.c.ctxs == [.run] || c.runCtx.isSome) "a stop where the context may be sync(i)"
       return ([], .endStop (as.headD (.lit .none)) hand.toArray)
   | .clean (x :: todo) next => do
     let xt ← varTyG x
@@ -1045,17 +1140,24 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let nb : Cfg := { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] }
     let n ← openBlock cx "rel" nb []
     fill n (← gen cx nb)
-    let ret (a : Atom) : Edge :=
-      .ask (opRef rq.name rel) #[a] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n.block, args := #[] } }]
+    -- The request takes its class without type arguments, or a base class: a
+    -- `view` gives it the held value as that type first.
+    let pt := (rq.params[0]?).getD noRef
+    let rel1 (a : VarId) (ty : TyId) : GenM (List Stmt × Edge) := do
+      let edge (b : Atom) : Edge :=
+        .ask (opRef rq.name rel) #[b] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n.block, args := #[] } }]
+      if ty == pt then return ([], edge (.var a)) else
+      let v ← fresh "o" pt
+      return ([.pure v pt (opRef "view" noRef) #[.var a]], edge (.var v))
     match cx.sig.kindOf xt with
     | .opt cls => do
       let br ← reserve "rel"
       let o ← fresh "o" cls
-      setBlock br [(o, cls)] n.uses ([], ret (.var o))
+      setBlock br [(o, cls)] n.uses (← rel1 o cls)
       let z ← fresh "o" cls
       return ([], .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n.block, args := #[] } },
         { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }])
-    | _ => return ([], ret (.var x))
+    | _ => rel1 x xt
 termination_by (c.msr, c.ctl.todo, c.ctl.rank cx.quiet)
 decreasing_by
   all_goals
@@ -1090,12 +1192,27 @@ def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
   let ((), s) ← go.run {}
   return { name := e.name, typeParams := #[], inputs := c.inputs, outputs := c.outputs, blocks := s.blocks, vars := s.names }
 
+/-- `sig` with type `n` in its table. -/
+def internTy (sig : Program) (n : TyNode) : Program :=
+  if sig.tyIdOf n == noRef then { sig with types := sig.types.push n } else sig
+
+/-- Σ with the types the stop self-check names (`planned`): `&Task`, and
+`Empty+` of `rt.task_plan`'s content. New types go at the end of the table, so
+no type Core-E reads changes its id. -/
+def withPlanTypes (sig : Program) : Program :=
+  match sig.storageNamed "rt.task_plan" with
+  | some st =>
+    let sig := internTy sig (.named "Task" #[])
+    internTy (internTy sig (.borrow (sig.tyIdOf (.named "Task" #[])))) (.emptyPlus st.content)
+  | none => sig
+
 /-- The Core-E program and its Core-K lowering, or the first rule it breaks. -/
 def lowerChecked (p : EProgram) : Except String Program := do
   unless p.sigma.entries.isEmpty do throw "Σ carries entries"
   match checkSigma p.sigma with
   | .ok () => pure ()
   | .error v => throw v.show
+  let p := { p with sigma := withPlanTypes p.sigma }
   let entries ← p.entries.mapM (lowerEntry p)
   return { p.sigma with entries }
 

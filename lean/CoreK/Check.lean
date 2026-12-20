@@ -987,7 +987,7 @@ def reqKeys {α : Type} [BEq α] (w : Where) (table : String) (name : α → Str
 /-- Each key a lookup reads names one row of its table (§8.2.2). Types are
 hash-consed, so the type table lists a type once; the named types, the builtin
 ones included, Σ①, Σ③, Σ⑤ and the entries go by name, a request's replies by
-tag, a contract's exits by kind; one request at most releases a given type
+tag, a contract's exits by kind; one request at most releases a given class
 (`EProgram.releaseOf`) or raises a given program error (`EProgram.failOf`).
 The builtin primitives Σ④ are distinct by definition. -/
 def checkKeys (p : Program) : CheckM Unit := do
@@ -997,8 +997,8 @@ def checkKeys (p : Program) : CheckM Unit := do
   reqKeys {} "Σ③" id (p.storages.toList.map (·.name))
   reqKeys {} "Σ⑤" id (p.requests.toList.map (·.name))
   reqKeys {} "the entries" id (p.entries.toList.map (·.name))
-  reqKeys {} "the release requests" (fun t => (p.className t).getD s!"type {t}")
-    (p.requests.toList.filterMap fun r => if r.releases then r.params[0]? else none)
+  reqKeys {} "the release requests" id
+    (p.requests.toList.filterMap fun r => if r.releases then r.params[0]?.bind p.className else none)
   reqKeys {} "the requests that raise an error" id (p.requests.toList.filterMap (·.fails))
   forIdx p.requests.size fun k =>
     let r := p.requests[k]?.getD default

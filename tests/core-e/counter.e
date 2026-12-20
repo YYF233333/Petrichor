@@ -7,6 +7,7 @@ storage member.script.Counter.count(script.Counter): int shared pre @rt.binding_
 storage rt.binding_live(script.Counter): bool ro shared
 storage rt.object_alive(Object): bool ro shared
 storage rt.depth(): int ro
+storage rt.task_plan(Task): Reason ro shared
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
 request rt.fail.ObjectFreed(Site) fails ObjectFreed { failed(Fault) fault }
