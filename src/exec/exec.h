@@ -96,7 +96,6 @@ struct EntryInfo {
 	const k::Contract *contract;
 	bool counts; // Entering counts a layer of call depth (δ = 1).
 	bool final; // A task body or an independent sync(i).
-	bool parks; // It has a park: a Task runs it, with its frame on the heap, and no call enters it.
 };
 
 // Held by shared_ptr from load: a host's request that starts a task on it
@@ -144,6 +143,10 @@ struct Outcome {
 		DONE,
 		PARKED, // A task body parked on `ticket`.
 		WAITING, // A request gave NO_ANSWER; the run is dropped.
+		// The run did what admission rules out (spec §8.2.3 第 5 点), which
+		// only a program that no checker admitted does: a stop reached a call
+		// without a stop arm, or a sync run parked. The run is dropped.
+		STUCK,
 	};
 	Status status = DONE;
 	k::ExitKind exit = k::ExitKind::OK;
@@ -189,12 +192,14 @@ private:
 
 Thread &this_thread();
 
-// Runs an entry that cannot park to its end, with its frame in the thread's
-// area. `p_args` are the first block's parameters, slot after slot.
+// Runs an entry to its end, with its frames in the thread's area. `p_args` are
+// the first block's parameters, slot after slot. A park is STUCK: only a
+// run(t) waits.
 Outcome run_sync(Thread &p_thread, const Image &p_image, uint32_t p_entry, const Slot *p_args);
 
 // A task body (spec §5.3): its frame lives on the heap, and it runs on the
-// thread that starts it until it parks or ends. It keeps its image.
+// thread that starts it until it parks or ends. It keeps its image. The frames
+// of the calls it parks in leave the thread's area while it sleeps.
 class Task {
 public:
 	static std::unique_ptr<Task> make(std::shared_ptr<const Image> p_image, uint32_t p_entry, const Slot *p_args);
@@ -210,12 +215,18 @@ public:
 	const Image &image() const { return *held; }
 
 private:
-	Task() = default;
+	struct Saved;
+
+	Task();
+	Outcome run(Thread &p_thread, Frame *p_top, const uint32_t *p_pc);
+	Frame *restore(Thread &p_thread);
+
 	std::shared_ptr<const Image> held;
 	std::unique_ptr<Slot[]> memory;
 	Frame *frame = nullptr;
 	uint32_t entry = 0;
 	const uint32_t *park = nullptr;
+	std::vector<Saved> saved; // The frames above `frame` while it sleeps, outermost first.
 };
 
 } // namespace petrichor::exec

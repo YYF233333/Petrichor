@@ -449,7 +449,12 @@ std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t
 	Thread &thread = this_thread();
 	Outcome out;
 	std::unique_ptr<Task> task;
-	if (info.parks) {
+	// An entry that may run in run(t) runs as a task, which may park.
+	bool may_run = false;
+	for (ExecCtx x : info.contract->ctxs) {
+		may_run = may_run || x == ExecCtx::RUN;
+	}
+	if (may_run) {
 		task = Task::make(image, uint32_t(entry), args.data());
 		out = task->start(thread);
 		while (out.status == Outcome::PARKED) {
@@ -485,7 +490,9 @@ std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t
 		return "script: " + host.error;
 	}
 	std::string status;
-	if (out.status != Outcome::DONE) {
+	if (out.status == Outcome::STUCK) {
+		status = "stuck";
+	} else if (out.status != Outcome::DONE) {
 		status = "running";
 	} else {
 		const Contract &c = *info.contract;

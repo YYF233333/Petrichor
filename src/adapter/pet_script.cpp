@@ -265,7 +265,7 @@ bool PetScript::read(std::string &r_error) {
 			sync = sync || c == k::ExecCtx::SYNC;
 		}
 		k::TyId inner;
-		if (!sync || info.parks || params.size() < 2 || image->kind(params[0].second, inner) != exec::ValueKind::CTX || image->type_text(params[1].second) != cls) {
+		if (!sync || params.size() < 2 || image->kind(params[0].second, inner) != exec::ValueKind::CTX || image->type_text(params[1].second) != cls) {
 			r_error = info.name + " is no entry for the host: (Ctx, " + cls + ", ...) with the context sync";
 			return false;
 		}

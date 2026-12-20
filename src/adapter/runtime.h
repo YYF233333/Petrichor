@@ -90,6 +90,7 @@ public:
 	// The text of a ProgramError of a run of the image.
 	static std::string fault_text(const exec::Image &p_image, exec::Slot p_fault);
 	void report(const exec::Image &p_image, exec::Slot p_fault, const std::string &p_entry);
+	void report_stuck(const std::string &p_entry);
 	std::string last_report;
 	// For tests: each task's end as "entry exit(values)", while on.
 	bool log_tasks = false;

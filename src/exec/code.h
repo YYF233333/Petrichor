@@ -25,7 +25,8 @@
 //   READ     storage dst n (slot width)*n  a check's read: LOAD through StorageFns::read
 //   SWAP     storage dst n (slot width)*n new  new: a slot, or NO_SLOT for Empty
 //   CALL     entry ok fault stop n (src dst width)*n
-//            ok, fault and stop are offsets from the CALL to its arms, or 0
+//            ok, fault and stop are offsets from the CALL to its arms, or 0:
+//            a stop that meets 0 leaves the run STUCK
 //   ASK      site payload n (slot width)*n m arm_offset*m
 //            one arm per reply of Σ⑤; payload: the slots of the largest reply
 //            arm: pc k (dst width)*k
@@ -80,8 +81,9 @@ struct alignas(8) Frame {
 static_assert(sizeof(Frame) % sizeof(Slot) == 0, "slots follow the header");
 constexpr size_t FRAME_HEADER_SLOTS = sizeof(Frame) / sizeof(Slot);
 
-// Runs from `p_pc` in `p_base` until that frame ends, parks (at `r_park`) or
-// waits.
-Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uint32_t *&r_park);
+// Runs from `p_pc` in `p_top`, a frame that `p_base` calls into or `p_base`
+// itself, until `p_base` ends, a frame parks (`r_top` at `r_park`) or the run
+// waits or is stuck.
+Outcome execute(Thread &p_thread, Frame *p_base, Frame *p_top, const uint32_t *p_pc, const uint32_t *&r_park, Frame *&r_top);
 
 } // namespace petrichor::exec

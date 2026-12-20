@@ -91,9 +91,9 @@ Thread &this_thread() {
 	return thread;
 }
 
-Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uint32_t *&r_park) {
+Outcome execute(Thread &p_thread, Frame *p_base, Frame *p_top, const uint32_t *p_pc, const uint32_t *&r_park, Frame *&r_top) {
 	Thread &t = p_thread;
-	Frame *f = p_base;
+	Frame *f = p_top;
 	Slot *fp = f->slots();
 	const uint32_t *code = f->image->code.data();
 	const uint32_t *pc = p_pc;
@@ -287,6 +287,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 	}
 	OP(PARK) {
 		r_park = pc;
+		r_top = f;
 		out.status = Outcome::PARKED;
 		out.ticket = fp[pc[1]];
 		return out;
@@ -313,6 +314,16 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		Frame *caller = f->caller;
 		const uint32_t *call = f->ret;
 		Slot *cp = caller->slots();
+		if (call[2 + (op - OP_END_OK)] == 0) {
+			// A stop, where the call has no stop arm.
+			while (f != p_base) {
+				caller = f->caller;
+				leave(t, f);
+				f = caller;
+			}
+			out.status = Outcome::STUCK;
+			return out;
+		}
 		const uint32_t *arm = call + call[2 + (op - OP_END_OK)];
 		if (op == OP_END_OK) {
 			for (uint32_t i = 0; i < pc[1]; i++) {
@@ -355,10 +366,25 @@ Outcome run_sync(Thread &p_thread, const Image &p_image, uint32_t p_entry, const
 		p_args += info.param_widths[i];
 	}
 	const uint32_t *park = nullptr;
-	Outcome out = execute(p_thread, f, p_image.code.data() + info.start, park);
+	Frame *top = nullptr;
+	Outcome out = execute(p_thread, f, f, p_image.code.data() + info.start, park, top);
+	if (out.status == Outcome::PARKED) {
+		for (Frame *g = top; g != f; g = g->caller) {
+			p_thread.depth -= g->counted;
+		}
+		out = Outcome();
+		out.status = Outcome::STUCK;
+	}
 	leave(p_thread, f);
 	return out;
 }
+
+struct Task::Saved {
+	Frame header;
+	std::vector<Slot> slots;
+};
+
+Task::Task() = default;
 
 std::unique_ptr<Task> Task::make(std::shared_ptr<const Image> p_image, uint32_t p_entry, const Slot *p_args) {
 	std::unique_ptr<Task> task(new Task());
@@ -378,33 +404,63 @@ std::unique_ptr<Task> Task::make(std::shared_ptr<const Image> p_image, uint32_t 
 
 Task::~Task() = default;
 
-namespace {
-
-Outcome step(Thread &p_thread, Frame *p_frame, const uint32_t *p_pc, const uint32_t *&r_park) {
-	// A task gives up its layer while it sleeps (spec §4.1.3).
-	p_thread.depth += p_frame->counted;
-	r_park = nullptr;
-	Outcome out = execute(p_thread, p_frame, p_pc, r_park);
-	p_thread.depth -= p_frame->counted;
+// A task gives up its layers while it sleeps (spec §4.1.3): when it parks in a
+// call, the frames from its own up to the parked one move off the thread's
+// area, which the thread goes on to use.
+Outcome Task::run(Thread &p_thread, Frame *p_top, const uint32_t *p_pc) {
+	p_thread.depth += frame->counted;
+	park = nullptr;
+	Frame *top = nullptr;
+	Outcome out = execute(p_thread, frame, p_top, p_pc, park, top);
+	if (out.status == Outcome::PARKED && top != frame) {
+		std::vector<Frame *> chain;
+		for (Frame *g = top; g != frame; g = g->caller) {
+			chain.push_back(g);
+		}
+		std::reverse(chain.begin(), chain.end());
+		for (Frame *g : chain) {
+			const Slot *slots = g->slots();
+			saved.push_back({ *g, std::vector<Slot>(slots, slots + g->image->entries[g->entry].slots) });
+			p_thread.depth -= g->counted;
+		}
+		p_thread.release(chain.front()->below);
+	}
+	p_thread.depth -= frame->counted;
 	return out;
 }
 
-} // namespace
+// The frames it parked in, back on the thread's area: the frame of the park.
+Frame *Task::restore(Thread &p_thread) {
+	Frame *top = frame;
+	for (const Saved &s : saved) {
+		const Thread::Mark below = p_thread.mark();
+		Frame *g = new (p_thread.push(FRAME_HEADER_SLOTS + s.slots.size())) Frame(s.header);
+		g->caller = top;
+		g->below = below;
+		copy_in(g->slots(), s.slots.data(), uint32_t(s.slots.size()));
+		p_thread.depth += g->counted;
+		top = g;
+	}
+	saved.clear();
+	return top;
+}
 
 Outcome Task::start(Thread &p_thread) {
-	return step(p_thread, frame, held->code.data() + held->entries[entry].start, park);
+	return run(p_thread, frame, held->code.data() + held->entries[entry].start);
 }
 
 Outcome Task::resume(Thread &p_thread, const Slot *p_value) {
 	const uint32_t *at = park;
-	copy_in(frame->slots() + at[3], p_value, at[4]);
-	return step(p_thread, frame, held->code.data() + at[2], park);
+	Frame *top = restore(p_thread);
+	copy_in(top->slots() + at[3], p_value, at[4]);
+	return run(p_thread, top, held->code.data() + at[2]);
 }
 
 Outcome Task::stop(Thread &p_thread, Slot p_reason) {
 	const uint32_t *at = park;
-	frame->slots()[at[6]] = p_reason;
-	return step(p_thread, frame, held->code.data() + at[5], park);
+	Frame *top = restore(p_thread);
+	top->slots()[at[6]] = p_reason;
+	return run(p_thread, top, held->code.data() + at[5]);
 }
 
 } // namespace petrichor::exec

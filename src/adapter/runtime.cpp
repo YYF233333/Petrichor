@@ -128,6 +128,9 @@ public:
 
 // "ok(1)", "stop(reason0)", "fault(CallDepth)".
 std::string outcome_text(const exec::Image &p_image, const std::string &p_entry, const exec::Outcome &p_outcome) {
+	if (p_outcome.status == exec::Outcome::STUCK) {
+		return "stuck";
+	}
 	switch (p_outcome.exit) {
 		case k::ExitKind::OK: {
 			std::string text;
@@ -598,7 +601,9 @@ void Runtime::settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_
 	p_task->outcome = std::move(p_outcome);
 	p_task->done = true;
 	const exec::Image &image = p_task->task->image();
-	if (p_task->outcome.exit == k::ExitKind::FAULT) {
+	if (p_task->outcome.status == exec::Outcome::STUCK) {
+		report_stuck(p_task->entry);
+	} else if (p_task->outcome.exit == k::ExitKind::FAULT) {
 		report(image, p_task->outcome.values[0], p_task->entry);
 	}
 	if (log_tasks) {
@@ -773,6 +778,10 @@ Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, Object *p_se
 	}
 	finish(p_image, out);
 	const exec::EntryInfo &info = p_image.entry(p_entry);
+	if (out.status == exec::Outcome::STUCK) {
+		report_stuck(info.name);
+		return Variant();
+	}
 	if (out.exit == k::ExitKind::FAULT) {
 		report(p_image, out.values[0], info.name);
 	}
@@ -856,6 +865,12 @@ std::string Runtime::fault_text(const exec::Image &p_image, Slot p_fault) {
 
 void Runtime::report(const exec::Image &p_image, Slot p_fault, const std::string &p_entry) {
 	last_report = fault_text(p_image, p_fault) + " (" + p_entry + ")";
+	UtilityFunctions::push_error(String(last_report.c_str()));
+}
+
+// Only a program that no checker admitted gets stuck (exec::Outcome::STUCK).
+void Runtime::report_stuck(const std::string &p_entry) {
+	last_report = "the run of " + p_entry + " did what admission rules out (a stop without a stop arm, or a park in sync(i)) and is dropped";
 	UtilityFunctions::push_error(String(last_report.c_str()));
 }
 

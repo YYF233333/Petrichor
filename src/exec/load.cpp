@@ -23,6 +23,7 @@ enum class Scalar : uint8_t {
 	NONE,
 	INT,
 	BOOL,
+	CTX, // Only isRun takes one.
 };
 
 struct PrimInfo {
@@ -119,7 +120,27 @@ public:
 	}
 
 	Scalar scalar(TyId p_type) const {
-		return is_named(p_type, "int") ? Scalar::INT : (is_named(p_type, "bool") ? Scalar::BOOL : Scalar::NONE);
+		return is_named(p_type, "int") ? Scalar::INT : (is_named(p_type, "bool") ? Scalar::BOOL : (is_named(p_type, "Ctx") ? Scalar::CTX : Scalar::NONE));
+	}
+
+	// The first type that is int, or &Task: what the sync and run arms of a
+	// case on a Ctx bind (CoreK.ctxOf); NO_TYPE where the table has none.
+	TyId int_type() const {
+		for (TyId t = 0; t < p.types.size(); t++) {
+			if (is_named(t, "int")) {
+				return t;
+			}
+		}
+		return NO_TYPE;
+	}
+
+	TyId task_ref_type() const {
+		for (TyId t = 0; t < p.types.size(); t++) {
+			if (p.types[t].kind() == TyNode::BORROW && is_named(p.types[t].as<TyNode::Borrow>().a, "Task")) {
+				return t;
+			}
+		}
+		return NO_TYPE;
 	}
 
 	bool load_types() {
@@ -331,10 +352,6 @@ public:
 		}
 		info.counts = info.contract->delta.value_or(false);
 		info.final = info.contract->final;
-		info.parks = false;
-		for (const Block &b : e.blocks) {
-			info.parks = info.parks || b.edge.kind() == Edge::PARK;
-		}
 		if (e.blocks.empty()) {
 			return fail(LoadError::MALFORMED, info.name + " has no block");
 		}
@@ -386,7 +403,10 @@ public:
 					if (s(arm.tag) == "Full" && a != NO_TYPE && !layout_binds(e, l, arm, typed({ a }))) {
 						return false;
 					}
-					if (ctx && (s(arm.tag) == "sync" || s(arm.tag) == "run") && !layout_binds(e, l, arm, { { NO_TYPE, width::CTX - width::TAG } })) {
+					if (ctx && s(arm.tag) == "sync" && !layout_binds(e, l, arm, { { int_type(), width::INT } })) {
+						return false;
+					}
+					if (ctx && s(arm.tag) == "run" && !layout_binds(e, l, arm, { { task_ref_type(), width::TASK } })) {
 						return false;
 					}
 				}
@@ -687,6 +707,15 @@ public:
 
 	// PRIM_x dst a0 [a1] on operands of the kinds that x takes.
 	bool primitive(const Entry &e, const std::string &p_name, uint32_t p_dst, Scalar p_result, const std::vector<uint32_t> &p_slots, const std::vector<Scalar> &p_kinds) {
+		// isRun(c), which Lean's Σ④ has for facts (CoreK.Prim.isRun) and the op
+		// table has not: the tag of the Ctx, 1 for run(t).
+		if (p_name == "isRun") {
+			if (p_slots.size() != 1 || p_kinds[0] != Scalar::CTX || p_result != Scalar::BOOL) {
+				return fail(LoadError::MALFORMED, s(e.name) + ": isRun takes a Ctx and gives a bool");
+			}
+			emit({ OP_MOVE, p_dst, p_slots[0] + width::TASK, 1 });
+			return true;
+		}
 		const PrimInfo *prim = nullptr;
 		for (const PrimInfo &q : PRIMS) {
 			prim = p_name == q.name ? &q : prim;
@@ -733,11 +762,12 @@ public:
 				case CArg::LIT: {
 					const Atom a = arg.kind() == CArg::VAR ? Atom{ Atom::Var{ arg.as<CArg::Var>().x } } : Atom{ Atom::Lit{ arg.as<CArg::Lit>().l } };
 					uint32_t slot, w;
-					if (!atom(e, p_entry, a, slot, w) || !expect(e, w, 1, "an operand of a check")) {
+					const Scalar kind = atom_scalar(l, a);
+					if (!atom(e, p_entry, a, slot, w) || !expect(e, w, kind == Scalar::CTX ? width::CTX : 1, "an operand of a check")) {
 						return false;
 					}
 					slots.push_back(slot);
-					kinds.push_back(atom_scalar(l, a));
+					kinds.push_back(kind);
 					break;
 				}
 				case CArg::READ: {
@@ -858,7 +888,7 @@ public:
 					return fail(LoadError::MALFORMED, s(e.name) + ": a call to no entry of the program");
 				}
 				const EntryInfo &callee = image.entries[op->r.ref];
-				if (callee.final || callee.parks) {
+				if (callee.final) {
 					return fail(LoadError::MALFORMED, s(e.name) + ": a call to " + callee.name + ", which a task or the host starts");
 				}
 				std::vector<uint32_t> ops;
@@ -869,15 +899,17 @@ public:
 				for (size_t i = 0; i < c.args.size(); i++) {
 					emit({ ops[2 * i], callee.param_slots[i], ops[2 * i + 1] });
 				}
-				// An entry with no `end stop` cannot stop, so its stop exit needs no
-				// arm (lean/CoreK/Check.lean, Entry.mayStop).
-				bool may_stop = false;
-				for (const Block &b : p.entries[op->r.ref].blocks) {
-					may_stop = may_stop || b.edge.kind() == Edge::END_STOP;
+				// A sync context never stops: a caller that runs only in sync(i)
+				// takes no stop arm (spec §8.2.3 第 5 点; CoreK.checkEdge). The run
+				// is STUCK where a stop meets no arm, which only a program that no
+				// checker admitted reaches.
+				bool may_run = false;
+				for (ExecCtx x : image.entries[p_entry].contract->ctxs) {
+					may_run = may_run || x == ExecCtx::RUN;
 				}
 				for (const ExitSpec &x : callee.contract->exits) {
 					const Arm *a = find_arm(c.arms, exit_tag(x.kind));
-					if (!a && x.kind == ExitKind::STOP && !may_stop) {
+					if (!a && x.kind == ExitKind::STOP && !may_run) {
 						continue;
 					}
 					if (!a) {
