@@ -243,6 +243,14 @@ def runCases : List RunCase := [
   { file := "unset.e", entry := "clear", args := [.bool false]
     script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
     expect := "find(1); make(2); release(obj2); release(obj5) => ok(7) gives []" },
+  -- Integer division: where the divisor is 0 the op is the error IntDivByZero at its site,
+  -- raised by the request Σ marks for it; leaving by that error releases n.
+  { file := "div.e", entry := "quot", args := [.int 7, .int 2]
+    script := [reply 0 [obj 5], rel]
+    expect := "make(1); release(obj5) => ok(3) gives []" },
+  { file := "div.e", entry := "quot", args := [.int 7, .int 0]
+    script := [reply 0 [obj 5], reply 0 [.fault 4], rel]
+    expect := "make(1); failDiv(site); release(obj5) => fault(fault4) gives []" },
   -- var t: Node, first assigned in a loop: Full takes over the new value's holding; n is
   -- still usable without it.
   { file := "unset.e", entry := "wrap", args := [.int 2]

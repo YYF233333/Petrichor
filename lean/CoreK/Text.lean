@@ -525,6 +525,7 @@ partial def parseRequest : P Request := do
   let borrows ← if ← isKw "borrow" then advance; parseIdxList else pure #[]
   let yields ← if ← isKw "yields" then advance; pure true else pure false
   let releases ← if ← isKw "releases" then advance; pure true else pure false
+  let fails ← if ← isKw "fails" then advance; pure (some (← ident)) else pure none
   expectSym "{"
   let mut replies := #[]
   while !(← isSym "}") do
@@ -538,7 +539,7 @@ partial def parseRequest : P Request := do
       | _, _ => pure .normal
     replies := replies.push { tag, payload, give, kind }
   advance
-  return { name, params, take, borrows, yields, releases, replies }
+  return { name, params, take, borrows, yields, releases, fails, replies }
 
 partial def parseContract : P Contract := do
   let name ← ident
@@ -746,6 +747,7 @@ def Program.print (p : Program) : String := Id.run do
     if !r.borrows.isEmpty then out := out ++ " borrow " ++ showIdx r.borrows
     if r.yields then out := out ++ " yields"
     if r.releases then out := out ++ " releases"
+    if let some k := r.fails then out := out ++ s!" fails {k}"
     out := out ++ " {"
     for y in r.replies do
       out := out ++ s!" {y.tag}({commas (y.payload.toList.map ty)})"

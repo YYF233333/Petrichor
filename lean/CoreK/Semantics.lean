@@ -3,8 +3,8 @@ Executable semantics of the Core-K subset.
 
 A frame carries its holdings explicitly: `held` lists one object id per
 holding. Releasing or handing over a holding the frame does not have, leaving
-holdings behind at an `end`, and reading a variable that has no value are
-stuck states, not silent steps.
+holdings behind at an `end`, reading a variable that has no value, and running
+a primitive outside its precondition are stuck states, not silent steps.
 
 The host is an adversary bound by Σ. At an `ask` it picks any declared reply
 with payload values of the declared types, and at a `park` it resumes with a
@@ -65,13 +65,22 @@ def Prim.eval : Prim → List Value → Option Value
   | .subInt, [.int a, .int b] => some (.int (a - b))
   | .mulInt, [.int a, .int b] => some (.int (a * b))
   | .negInt, [.int a] => some (.int (-a))
+  | .divInt, [.int a, .int b] => some (.int (a / b))
   | .eqInt, [.int a, .int b] => some (.bool (a == b))
   | .ltInt, [.int a, .int b] => some (.bool (a < b))
   | .leInt, [.int a, .int b] => some (.bool (a ≤ b))
   | .not, [.bool a] => some (.bool !a)
   | .and, [.bool a, .bool b] => some (.bool (a && b))
   | .or, [.bool a, .bool b] => some (.bool (a || b))
+  | .divisorOk, [.int b] => some (.bool (b != 0))
   | _, _ => none
+
+/-- The precondition of `q` holds of its operands `vs`. Outside it `q` still
+has a value (`divInt a 0 = 0`), which no run may use. -/
+def Prim.holds (q : Prim) (vs : List Value) : Bool :=
+  match q.pre with
+  | none => true
+  | some pr => pr.check.eval (pr.args.map fun k => vs.getD k default) == some (.bool true)
 
 /-- Slot contents keyed by storage family and locator values. -/
 abbrev Store := HashMap (UInt32 × List Value) Value
@@ -199,7 +208,7 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         | .opt _, "Empty", [] => some .empty
         | .opt _, "Full", _ => none
         | .opt _, "Empty", _ => none
-        | _, _, _ => (Prim.all[op.ref.toNat]?).bind (·.eval vs)
+        | _, _, _ => (Prim.all[op.ref.toNat]?).bind fun q => if q.holds vs then q.eval vs else none
       match r with
       | some v => next { fr with env := Env.bind fr.env [x] [v] } st.store
       | none => st.stuck .badOp

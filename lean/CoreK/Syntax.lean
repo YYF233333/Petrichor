@@ -240,6 +240,9 @@ structure Request where
   yields : Bool
   /-- The request releases a holding of the type of its one parameter (Σ⑤). -/
   releases : Bool := false
+  /-- The request raises the program error of this kind (`rt.fail[K]`): it
+  takes the site of the error, and its one reply is that error. -/
+  fails : Option String := none
   replies : Array Reply
   deriving Repr, DecidableEq, Inhabited
 
@@ -266,17 +269,35 @@ structure Program where
 /-! ## Builtin primitives (Σ④) -/
 
 inductive Prim where
-  | addInt | subInt | mulInt | negInt
+  | addInt | subInt | mulInt | negInt | divInt
   | eqInt | ltInt | leInt
   | not | and | or
+  /-- A check: the divisor of `divInt` is not zero. -/
+  | divisorOk
   deriving Repr, DecidableEq, Inhabited
 
 def Prim.all : Array Prim :=
-  #[.addInt, .subInt, .mulInt, .negInt, .eqInt, .ltInt, .leInt, .not, .and, .or]
+  #[.addInt, .subInt, .mulInt, .negInt, .divInt, .eqInt, .ltInt, .leInt, .not, .and, .or, .divisorOk]
 
 def Prim.name : Prim → String
   | .addInt => "addInt" | .subInt => "subInt" | .mulInt => "mulInt" | .negInt => "negInt"
+  | .divInt => "divInt"
   | .eqInt => "eqInt" | .ltInt => "ltInt" | .leInt => "leInt"
   | .not => "not" | .and => "and" | .or => "or"
+  | .divisorOk => "divisorOk"
+
+def Prim.byName (n : String) : Option Prim := Prim.all.find? (·.name == n)
+
+/-- A row's precondition (Σ④): the check applied to the operands at
+positions `args`, and the program error raised where it is false. -/
+structure PrimPre where
+  check : Prim
+  args : List Nat
+  fault : String
+  deriving Repr, DecidableEq, Inhabited
+
+def Prim.pre : Prim → Option PrimPre
+  | .divInt => some { check := .divisorOk, args := [1], fault := "IntDivByZero" }
+  | _ => none
 
 end CoreK

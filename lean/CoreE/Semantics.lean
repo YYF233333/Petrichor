@@ -28,6 +28,10 @@ holds the position of a local without initialiser with a holding on `Empty`,
 and `replace(x, e)` puts the new value's holding at the position and level of
 `x`'s, then releases `x`'s at once.
 
+A primitive with a precondition (Σ④) whose check fails on its operands
+raises the program error its row names, by the request Σ⑤ marks as raising
+it, with the site of the `op`.
+
 A final entry (a task body or an independent `sync(i)`, marked `final` in its
 contract) releases nothing when it exits: `return`, an error or a stop hands
 what the frame still holds, in establishment order, to the finisher (§5.3.2),
@@ -142,6 +146,10 @@ def relClass (p : Program) (t : TyId) : TyId :=
 /-- The request Σ⑤ marks as releasing a holding of type `t`. -/
 def EProgram.releaseOf (p : EProgram) (t : TyId) : Option UInt32 :=
   (p.sigma.requests.findIdx? fun r => r.releases && r.params[0]? == some (relClass p.sigma t)).map UInt32.ofNat
+
+/-- The request Σ⑤ marks as raising the program error `k`. -/
+def EProgram.failOf (p : EProgram) (k : String) : Option UInt32 :=
+  (p.sigma.requests.findIdx? (·.fails == some k)).map UInt32.ofNat
 
 /-- `Empty+content` of a storage family, as an id of the type table. -/
 def slotTy (p : Program) (s : UInt32) : TyId :=
@@ -341,9 +349,15 @@ def oldAt (store : Store) (key : UInt32 × List Value) : Value :=
 
 def execE (st : State) (inp : Input) : Op → List EV → State
   | .prim q, args =>
-    match q.eval (args.map (·.v)) with
-    | some r => { st with ctl := .ret [{ v := r }] }
-    | none => st.stuck .badOp
+    if q.holds (args.map (·.v)) then
+      match q.eval (args.map (·.v)) with
+      | some r => { st with ctl := .ret [{ v := r }] }
+      | none => st.stuck .badOp
+    else
+      -- Outside its precondition the op is the program error its row names, at its site.
+      match (q.pre.map (·.fault)).bind p.failOf with
+      | some r => { st with ctl := .exec (.ask r) [{ v := .site }] }
+      | none => st.stuck .badOp
   | .full ty, [a] =>
     match heldTag st.held a with
     | some t =>

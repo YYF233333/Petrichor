@@ -33,18 +33,66 @@ theorem env_size_ds {eid : Nat} (G : Good p eid) {b i : Nat} {S : List VarId} {f
     (hrel : Rel p (ctxOf p eid) b i S fr) : fr.env.size = (ctxOf p eid).ds.size :=
   hrel.size.trans G.entry.dsSize.symm
 
+theorem inScope_le {cx : Ctx} {b j i : Nat} {y : VarId} (hji : j ≤ i) (h : cx.inScope b j y = true) :
+    cx.inScope b i y = true := by
+  induction hji with
+  | refl => exact h
+  | step _ ih => exact inScope_mono ih
+
+theorem evalAtoms_congr {env env' : Env} :
+    ∀ {as : List Atom}, (∀ y, Atom.var y ∈ as → env'.get y = env.get y) → evalAtoms env' as = evalAtoms env as
+  | [], _ => rfl
+  | a :: as, h => by
+    have ha : evalAtom env' a = evalAtom env a := by
+      cases a with
+      | var y => exact h y (List.mem_cons_self ..)
+      | lit _ => rfl
+    simp only [evalAtoms, ha, evalAtoms_congr (fun y hy => h y (List.mem_cons_of_mem _ hy))]
+
+theorem Prim.pre_args_lt (q : Prim) {pre : PrimPre} (h : q.pre = some pre) :
+    ∀ k ∈ pre.args, k < q.sig.args.length := by
+  cases q <;> simp [Prim.pre] at h <;> subst h <;> simp [Prim.sig]
+
+/-- The statement recorded at position `j` of block `b` defines its result there. -/
+theorem site_of_stmt {eid : Nat} (G : Good p eid) {b j : Nat} {s : Stmt}
+    (h : ((ctxOf p eid).e.blocks[b]?).bind (·.stmts[j]?) = some s) : siteOf (ctxOf p eid).ds s.dst = .stmt b j := by
+  cases hb : (ctxOf p eid).e.blocks[b]? with
+  | none => rw [hb] at h; cases h
+  | some blk =>
+    rw [hb] at h
+    obtain ⟨hb', rfl⟩ := Array.getElem?_eq_some_iff.mp hb
+    obtain ⟨hj, rfl⟩ := Array.getElem?_eq_some_iff.mp h
+    exact (sites_block G.entry.sites hb').2.1 j hj
+
+/-- A statement that is not a primitive's `bool` result records nothing. -/
+theorem valAt_of_not {cx : Ctx} {b i : Nat} {env : Env} {s : Stmt}
+    (hs : (cx.e.blocks[b]?).bind (·.stmts[i]?) = some s)
+    (hn : ∀ x ty op args, s = .pure x ty op args → cx.kind ty ≠ .bool) : ValAt cx b i env := by
+  intro x ty op args q h hk _
+  rw [hs] at h; cases h
+  exact absurd hk (hn x ty op args rfl)
+
 /-- Defining the result of statement `i` of block `b`. -/
 theorem rel_define {eid : Nat} (G : Good p eid) {b i : Nat} {S S' : List VarId} {fr : Frame} {x : VarId}
     {v : Value} {held' : List UInt64}
     (hrel : Rel p (ctxOf p eid) b i S fr) (hsite : siteOf (ctxOf p eid).ds x = .stmt b i)
     (hv : p.hasTy v ((ctxOf p eid).varTy x) = true)
     (hS' : ∀ y ∈ S', y ∈ S ∨ y = x)
-    (hheld : held'.Perm (flat (Env.bind fr.env [x] [v]) S')) :
+    (hheld : held'.Perm (flat (Env.bind fr.env [x] [v]) S'))
+    (hval : ValAt (ctxOf p eid) b i (Env.bind fr.env [x] [v])) :
     Rel p (ctxOf p eid) b (i + 1) S' { fr with env := Env.bind fr.env [x] [v], held := held' } := by
   have hx : x.toNat < fr.env.size := by
     rw [env_size_ds G hrel]; exact site_lt G.entry.back (by rw [hsite]; simp)
-  rw [Env.bind_one] at hheld ⊢
-  refine ⟨?_, ?_, hheld, by simp [hrel.size]⟩
+  -- What was in scope up to here keeps its value.
+  have hkeep : ∀ y j, j ≤ i → (ctxOf p eid).inScope b j y = true →
+      Env.get (fr.env.setIfInBounds x.toNat (some v)) y = fr.env.get y := by
+    intro y j hj hy
+    apply Env.get_set_ne
+    intro e; subst e
+    have := inScope_le hj hy
+    rw [not_inScope_stmt hsite] at this; cases this
+  rw [Env.bind_one] at hheld hval ⊢
+  refine ⟨?_, ?_, hheld, by simp [hrel.size], ?_, ?_⟩
   · intro y hy
     rcases inScope_succ hy with hy | hy
     · have hne : y ≠ x := by
@@ -63,6 +111,19 @@ theorem rel_define {eid : Nat} (G : Good p eid) {b i : Nat} {S S' : List VarId} 
     rcases hS' y hy with h | h
     · exact inScope_mono (hrel.scope y h)
     · subst h; exact inScope_stmt hsite
+  · intro f hf
+    obtain ⟨hb, -, -⟩ := (back_real G.entry.back (x := x) (by rw [hsite]; simp)).2 |> fun h => by
+      rw [hsite] at h; exact h
+    have BF := G.blocks b (by simpa [ctxOf_e] using hb)
+    exact Fact.holds_congr (hrel.facts f hf) (fun y hy => hkeep y 0 (Nat.zero_le _) (BF.factScope f hf y hy))
+  · intro j hj
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
+    · intro x' ty op args q hs hk hq
+      obtain ⟨hsc, vs, hvs, heq⟩ := hrel.vals j hj x' ty op args q hs hk hq
+      refine ⟨hsc, vs, ?_, ?_⟩
+      · rw [evalAtoms_congr (fun y hy => hkeep y j (Nat.le_of_lt hj) (hsc y hy))]; exact hvs
+      · rw [heq, hkeep x' (j + 1) hj (inScope_stmt (site_of_stmt G hs))]
+    · exact hval
 
 /-- The holdings named before statement `i` do not mention its result. -/
 theorem flat_define {eid : Nat} {b i : Nat} {S : List VarId} {fr : Frame} {x : VarId} {v : Value}
@@ -135,6 +196,9 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
   have hsite := (sites_block G.entry.sites hb).2.1 i hi
   have hty := varTy_stmt (cx := ctxOf p fr.entry) hsite hb hi
   simp only [ctxOf_e] at hsite hty
+  have hsi : ((ctxOf p fr.entry).e.blocks[fr.block]?).bind (·.stmts[i]?) =
+      some (p.entry fr.entry).blocks[fr.block].stmts[i] := by
+    simp [ctxOf_e, Array.getElem?_eq_getElem hb, Array.getElem?_eq_getElem hi]
   generalize hs : (p.entry fr.entry).blocks[fr.block].stmts[i] = s at *
   have hcx := ctxOf_p p fr.entry
   have hxsize := env_size_ds G hrel
@@ -167,7 +231,8 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         have := hrel.scope y hy
         rw [not_inScope_stmt hsite] at this; cases this
       refine ⟨{ fr with env := Env.bind fr.env [x] [.full v], held := fr.held }, st.store, ?_, rfl, rfl, rfl,
-        rel_define G hrel hsite ?_ ?_ ?_, hstore⟩
+        rel_define G hrel hsite ?_ ?_ ?_ (valAt_of_not hsi fun _ _ _ _ h => by cases h; simp [Ctx.kind, hcx, hk]),
+        hstore⟩
       · simp [execStmt, hargs, evalAtoms, hv, hk, hn]
       · rw [hty]
         simp only [Program.hasTy, hk]
@@ -208,7 +273,8 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       subst h1
       have hk : p.kindOf ty = .opt a := by simpa [Ctx.kind, hcx] using hk
       refine ⟨{ fr with env := Env.bind fr.env [x] [.empty], held := fr.held }, st.store, ?_, rfl, rfl, rfl,
-        rel_define G hrel hsite ?_ (fun y hy => Or.inl hy) ?_, hstore⟩
+        rel_define G hrel hsite ?_ (fun y hy => Or.inl hy) ?_
+          (valAt_of_not hsi fun _ _ _ _ h => by cases h; simp [Ctx.kind, hcx, hk]), hstore⟩
       · simp [execStmt, evalAtoms, hk, hn]
       · rw [hty]; simp [Program.hasTy, hk]
       · rw [flat_define hrel hsite]; exact hrel.held
@@ -218,20 +284,61 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       | none => simp [hpr] at hchk
       | some pr =>
         simp only [hpr, Except.bind_unit_ok, req_ok, beq_iff_eq, Except.pure_ok_iff] at hchk
-        obtain ⟨-, hlen, hargs, hres, rfl⟩ := hchk
+        obtain ⟨-, hlen, hargs, hres, hdom, rfl⟩ := hchk
         obtain ⟨vs, hvs, hks⟩ := atomsKind_eval hcx hrel.env (as := args) (ks := pr.sig.args)
           (by simpa using hlen) pr.sig_args_base
           (fun j hj => by simpa using forIdx_ok hargs j hj)
         obtain ⟨v, hv, hvk⟩ := Prim.eval_ok pr vs hks
         have hk : p.kindOf ty = pr.sig.res := by simpa [Ctx.kind, hcx] using hres
+        have hx : x.toNat < fr.env.size := by
+          rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
+        -- The block's contract knows the precondition, so it holds.
+        have hholds : pr.holds vs = true := by
+          unfold Prim.holds
+          cases hpre : pr.pre with
+          | none => rfl
+          | some pre =>
+            simp only [preFact, hpre, Option.map_some, Option.all_some] at hdom
+            have hf : factOf pre.check (pre.args.map fun k => args[k]?.getD (.lit .none)) ∈
+                ((ctxOf p fr.entry).facts fr.block).toList := by simpa using hdom
+            obtain ⟨ws, hws, hw⟩ := factOf_holds_iff (hrel.facts _ hf)
+            have hpick := evalAtoms_pick (as := args.toList) hvs (ks := pre.args)
+              (fun k hk => by have := Prim.pre_args_lt pr hpre k hk; simp at hlen ⊢; omega)
+            simp only [Array.getElem?_toList] at hpick
+            rw [hpick] at hws; cases hws
+            show (pre.check.eval (pre.args.map fun k => vs.getD k default) == some (Value.bool true)) = true
+            rw [hw]; rfl
+        have hsc : ∀ y, Atom.var y ∈ args.toList → (ctxOf p fr.entry).inScope fr.block i y = true := by
+          intro y hy
+          obtain ⟨k, hk, e⟩ := List.mem_iff_getElem.mp hy
+          have hk' : k < args.size := by simpa using hk
+          have := forIdx_ok hargs k hk'
+          simp only [Array.getElem_toList] at e
+          rw [Array.getElem?_eq_getElem hk', Option.getD_some, e] at this
+          simp only [req_ok, Ctx.atomKindOk, Bool.and_eq_true] at this
+          exact this.1
         refine ⟨{ fr with env := Env.bind fr.env [x] [v], held := fr.held }, st.store, ?_, rfl, rfl, rfl,
-          rel_define G hrel hsite ?_ (fun y hy => Or.inl hy) ?_, hstore⟩
+          rel_define G hrel hsite ?_ (fun y hy => Or.inl hy) ?_ ?_, hstore⟩
         · rcases pr.sig_res with hr | hr <;>
           · rw [hr] at hk
-            simp [execStmt, hvs, hk, hpr, hv]
+            simp [execStmt, hvs, hk, hpr, hv, hholds]
         · rw [hty, hasTy_base (by rw [hk]; rcases pr.sig_res with hr | hr <;> simp [hr, Kind.isBase]), hk]
           exact hvk
         · rw [flat_define hrel hsite]; exact hrel.held
+        · -- The result records the primitive's value on its operands.
+          intro x' ty' op' args' q h _ hq
+          rw [hsi] at h
+          simp only [Option.some.injEq, Stmt.pure.injEq] at h
+          obtain ⟨rfl, rfl, rfl, rfl⟩ := h
+          rw [hpr] at hq; cases hq
+          have hne : ∀ y, Atom.var y ∈ args.toList → (Env.bind fr.env [x] [v]).get y = fr.env.get y := by
+            intro y hy
+            rw [Env.bind_one]; apply Env.get_set_ne
+            intro e; subst e
+            have := hsc _ hy
+            rw [not_inScope_stmt hsite] at this; cases this
+          refine ⟨hsc, vs, by rw [evalAtoms_congr hne]; exact hvs, ?_⟩
+          simp [Env.bind_one, Env.get_set_eq hx, hv]
   | load x ty op args =>
     simp only [Stmt.dst, Stmt.ty] at hsite hty
     simp only [checkStmt, Except.bind_unit_ok, req_ok, Stmt.ty] at hchk
@@ -252,7 +359,8 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         | some w => Value.full w
         | none => Value.empty) = old
       refine ⟨{ fr with env := Env.bind fr.env [x] [old], held := fr.held }, st.store, ?_, rfl, rfl, rfl,
-        rel_define G hrel hsite ?_ (fun y hy => Or.inl hy) ?_, hstore⟩
+        rel_define G hrel hsite ?_ (fun y hy => Or.inl hy) ?_ (valAt_of_not hsi fun _ _ _ _ h => by cases h),
+        hstore⟩
       · subst hold; simp only [execStmt, hvs]; rfl
       · rw [hty, ← hold]
         split
@@ -301,7 +409,8 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         subst hchk
         let fr1 : Frame := { fr with env := Env.bind fr.env [x] [old], held := if sto.own then fr.held ++ old.tokens else fr.held }
         refine ⟨fr1, st.store.erase (op.ref, vs), ?_,
-          rfl, rfl, rfl, rel_define G hrel hsite (by rw [hty]; exact hold_ty) ?_ ?_, storeOk_erase hstore⟩
+          rfl, rfl, rfl, rel_define G hrel hsite (by rw [hty]; exact hold_ty) ?_ ?_
+            (valAt_of_not hsi fun _ _ _ _ h => by cases h), storeOk_erase hstore⟩
         · subst hold; simp only [execStmt, hst, hvs, fr1]; rfl
         · intro y hy; split at hy
           · simp at hy; rcases hy with h | h
@@ -330,7 +439,8 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil] at he1
             refine ⟨{ fr with env := Env.bind fr.env [x] [old], held := h1 ++ old.tokens },
               st.store.insert (op.ref, vs) v, ?_, rfl, rfl, rfl,
-              rel_define G hrel hsite (by rw [hty]; exact hold_ty) ?_ ?_, hstore'⟩
+              rel_define G hrel hsite (by rw [hty]; exact hold_ty) ?_ ?_
+                (valAt_of_not hsi fun _ _ _ _ h => by cases h), hstore'⟩
             · subst hold; simp only [execStmt, hst, hvs, hv, hown, ite_true, he1]; rfl
             · intro y hy; simp at hy; rcases hy with h | h
               · exact Or.inl (hsub1 y h)
@@ -347,7 +457,8 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           subst hchk
           refine ⟨{ fr with env := Env.bind fr.env [x] [old], held := fr.held },
             st.store.insert (op.ref, vs) v, ?_, rfl, rfl, rfl,
-            rel_define G hrel hsite (by rw [hty]; exact hold_ty) (fun y hy => Or.inl hy) ?_, hstore'⟩
+            rel_define G hrel hsite (by rw [hty]; exact hold_ty) (fun y hy => Or.inl hy) ?_
+              (valAt_of_not hsi fun _ _ _ _ h => by cases h), hstore'⟩
           · subst hold; simp [execStmt, hst, hvs, hv, hown]; rfl
           · rw [flat_define hrel hsite]; exact hrel.held
   | hold x ty =>
@@ -362,7 +473,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       have hx : x.toNat < fr.env.size := by
         rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
       refine ⟨{ fr with env := Env.bind fr.env [x] [.empty] }, st.store, rfl, rfl, rfl, rfl,
-        rel_define G hrel hsite ?_ ?_ ?_, hstore⟩
+        rel_define G hrel hsite ?_ ?_ ?_ (valAt_of_not hsi fun _ _ _ _ h => by cases h), hstore⟩
       · rw [hty]; simp [Program.hasTy, hk]
       · intro y hy
         rcases List.mem_append.mp hy with h | h

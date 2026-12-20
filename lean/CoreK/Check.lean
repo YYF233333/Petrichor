@@ -8,8 +8,11 @@ that contract allows, and only a final entry's `end` hands holdings on). Invaria
 are behind `checkInv3`, `checkInv4` and `checkInv5`, which report that they are
 not implemented; `admit` runs all five.
 
-Subset: no type parameters, existentials, borrows, facts, static arguments or
-function values. Value types are `int`, `bool`, `Fault`, `Reason`, `Site`,
+Subset: no type parameters, existentials, borrows, static arguments or
+function values. A fact says that a primitive gives `true` on some atoms; a
+block contract lists the facts it needs, a `case` arm on such a primitive's
+result adds one, and a primitive with a precondition runs only where its
+block's contract lists it. Value types are `int`, `bool`, `Fault`, `Reason`, `Site`,
 declared classes, `Empty+B` and `Ticket[B]` for one of the former six `B`.
 `case` takes `bool` or `Empty+B`. Primitives are the builtin table `Prim`.
 
@@ -128,11 +131,12 @@ structure PrimSig where
   res : Kind
 
 def Prim.sig : Prim → PrimSig
-  | .addInt | .subInt | .mulInt => ⟨[.int, .int], .int⟩
+  | .addInt | .subInt | .mulInt | .divInt => ⟨[.int, .int], .int⟩
   | .negInt => ⟨[.int], .int⟩
   | .eqInt | .ltInt | .leInt => ⟨[.int, .int], .bool⟩
   | .not => ⟨[.bool], .bool⟩
   | .and | .or => ⟨[.bool, .bool], .bool⟩
+  | .divisorOk => ⟨[.int], .bool⟩
 
 /-! ## Definition sites -/
 
@@ -262,6 +266,46 @@ def refine (S : List VarId) (x : VarId) (binds : Array VarId) : List VarId :=
   | some z => S.map fun y => if y == x then z else y
   | none => S.filter (· != x)
 
+/-! ## Facts -/
+
+def CArg.ofAtom : Atom → CArg
+  | .var x => .var x
+  | .lit l => .lit l
+
+/-- That primitive `q` gives `true` on `as`. -/
+def factOf (q : Prim) (as : List Atom) : Fact := { pred := q.name, args := (as.map CArg.ofAtom).toArray }
+
+/-- The precondition of primitive `q` on operands `args`, if it has one. -/
+def preFact (q : Prim) (args : Array Atom) : Option Fact :=
+  q.pre.map fun pr => factOf pr.check (pr.args.map fun k => args[k]?.getD (.lit .none))
+
+/-- An argument of a target block's fact, read at an edge that passes `args`
+to its parameters. -/
+def substArg (params : Array (VarId × TyId)) (args : Array Atom) : CArg → CArg
+  | .var y => CArg.ofAtom (substParam params args y)
+  | a => a
+
+def substFact (params : Array (VarId × TyId)) (args : Array Atom) (f : Fact) : Fact :=
+  { f with args := f.args.map (substArg params args) }
+
+/-- The facts block `b` needs on arrival, and knows throughout. -/
+def Ctx.facts (cx : Ctx) (b : Nat) : Array Fact := ((cx.e.blocks[b]?).map (·.contract.facts)).getD #[]
+
+/-- What the `true` arm of a `case` on `x` at the edge of block `b` (after `n`
+statements) learns: if statement `j` of this block defined `x` as a
+primitive's `bool` result, that the primitive gives `true` on its operands. -/
+def Ctx.armFact (cx : Ctx) (b n : Nat) (x : VarId) : List Fact :=
+  match siteOf cx.ds x with
+  | .stmt d j =>
+    if d == b && j < n then
+      match (cx.e.blocks[b]?).bind (·.stmts[j]?) with
+      | some (.pure _ ty op args) =>
+        if cx.kind ty == .bool then ((Prim.all[op.ref.toNat]?).map fun q => [factOf q args.toList]).getD []
+        else []
+      | _ => []
+    else []
+  | _ => []
+
 /-! ## Statements -/
 
 def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List VarId) := do
@@ -290,6 +334,8 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
         req (cx.atomKindOk b i (args[j]?.getD (.lit .none)) (sig.args.getD j .other)) w .inv1 "operand"
           fun _ => s!"statement {i}: operand {j} of {op.name}"
       req (k == sig.res) w .inv1 "result" fun _ => s!"statement {i}: {op.name} result type"
+      req ((preFact prim args).all (cx.facts b).contains) w .inv1 "domain"
+        fun _ => s!"statement {i}: {op.name} runs where its precondition is not known"
       return S
   | .load _ ty op args =>
     let some st := cx.p.storages[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no storage {op.name}"
@@ -324,7 +370,9 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
 
 /-! ## Edges -/
 
-def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (t : Target) : CheckM Unit := do
+/-- The edge to `t`, which knows the facts of block `b` and `extra`. -/
+def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (extra : List Fact) (t : Target) :
+    CheckM Unit := do
   let w := cx.where_ b
   let some tb := cx.e.blocks[t.block.toNat]? | fail w .inv1 "no-block" fun _ => s!"target {t.block} does not exist"
   req (t.args.size == tb.params.size) w .inv1 "target-arity" fun _ => s!"{tb.name} takes {tb.params.size}"
@@ -336,13 +384,16 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (t : Targ
       fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, not available here"
   req ((S.map Atom.var).isPerm (tb.contract.holds.toList.map (substParam tb.params t.args))) w .inv2 "edge-holds"
     fun _ => s!"holdings on the edge to {tb.name} differ from its contract"
+  forIdx tb.contract.facts.size fun j =>
+    req (((cx.facts b).toList ++ extra).contains (substFact tb.params t.args (tb.contract.facts[j]?.getD default)))
+      w .inv1 "edge-facts" fun _ => s!"fact {j} of {tb.name} is not known on the edge"
 
 /-- One arm: payload names typed by `tys`, positions `give` acquire holdings. -/
-def checkArm (cx : Ctx) (b n : Nat) (S : List VarId) (tys : Array TyId) (give : Array UInt32)
+def checkArm (cx : Ctx) (b n : Nat) (S : List VarId) (extra : List Fact) (tys : Array TyId) (give : Array UInt32)
     (arm : Arm) : CheckM Unit := do
   let w := cx.where_ b
   req (arm.binds.size == tys.size) w .inv1 "payload-arity" fun _ => s!"arm {arm.tag} binds {arm.binds.size}"
-  checkTarget cx b n (arm.binds.zip tys) (S ++ pickVars arm.binds give) arm.target
+  checkTarget cx b n (arm.binds.zip tys) (S ++ pickVars arm.binds give) extra arm.target
 
 /-- Each tag in `tags` has exactly one arm, and every arm has one of them. -/
 def checkCover (w : Where) (tags : Array String) (arms : Array Arm) : CheckM Unit := do
@@ -364,7 +415,7 @@ def findArm (arms : Array Arm) (tag : String) : Option Arm := arms.find? (·.tag
 def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : CheckM Unit := do
   let w := cx.where_ b
   match edge with
-  | .jump t => checkTarget cx b n #[] S t
+  | .jump t => checkTarget cx b n #[] S [] t
   | .case a arms =>
     let .var x := a | fail w .subset "case-literal" fun _ => "case on a literal"
     req (cx.inScope b n x) w .inv1 "undefined" fun _ => s!"case on undefined {cx.varName x}"
@@ -373,13 +424,13 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
       checkCover w #["false", "true"] arms
       forIdx arms.size fun j =>
         let arm := arms[j]?.getD default
-        checkArm cx b n (refine S x arm.binds) #[] #[] arm
+        checkArm cx b n (refine S x arm.binds) (if arm.tag == "true" then cx.armFact b n x else []) #[] #[] arm
     | .opt c =>
       checkCover w #["Empty", "Full"] arms
       forIdx arms.size fun j =>
         let arm := arms[j]?.getD default
         let tys := if arm.tag == "Full" then #[c] else #[]
-        checkArm cx b n (refine S x arm.binds) tys #[] arm
+        checkArm cx b n (refine S x arm.binds) [] tys #[] arm
     | _ => fail w .subset "case-type" fun _ => "case on a type other than bool or Empty+B"
   | .call (.var _) _ _ _ => fail w .subset "call-value" fun _ => "call through a function value"
   | .call (.op o) args _ arms =>
@@ -396,7 +447,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     forIdx c.exits.size fun k =>
       let x := c.exits[k]?.getD default
       match findArm arms x.kind.tag with
-      | some arm => checkArm cx b n S' (exitTys cx c x.kind) (exitGive x) arm
+      | some arm => checkArm cx b n S' [] (exitTys cx c x.kind) (exitGive x) arm
       | none => fail w .inv1 "arm-cover" fun _ => s!"no arm {x.kind.tag}"
   | .ask o args _ arms =>
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
@@ -410,14 +461,14 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     forIdx r.replies.size fun k =>
       let y := r.replies[k]?.getD default
       match findArm arms y.tag with
-      | some arm => checkArm cx b n S' y.payload y.give arm
+      | some arm => checkArm cx b n S' [] y.payload y.give arm
       | none => fail w .inv1 "arm-cover" fun _ => s!"no arm {y.tag}"
   | .park a z t1 r t2 =>
     let .var q := a | fail w .subset "park-literal" fun _ => "park on a literal"
     req (cx.inScope b n q) w .inv1 "undefined" fun _ => s!"park on undefined {cx.varName q}"
     let .ticket ta := cx.kind (cx.varTy q) | fail w .inv1 "ticket" fun _ => "park needs a Ticket[B]"
-    checkArm cx b n S #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
-    checkArm cx b n S #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
+    checkArm cx b n S [] #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
+    checkArm cx b n S [] #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
   | .endOk vals hand =>
     let some x := cx.c.exits.find? (·.kind == .ok) | fail w .inv5 "exit" fun _ => "the contract has no ok exit"
     req (vals.size == cx.c.outputs.size) w .inv1 "arity" fun _ => s!"ok gives {cx.c.outputs.size}"
@@ -451,9 +502,14 @@ def checkFrom (cx : Ctx) (b : Nat) (blk : Block) (i : Nat) (S : List VarId) : Ch
 def checkBlock (cx : Ctx) (b : Nat) : CheckM Unit := do
   let w := cx.where_ b
   let blk := cx.e.blocks[b]?.getD default
-  req (blk.contract.facts.isEmpty && blk.contract.borrows.isEmpty) w .subset "contract"
-    fun _ => "facts and borrows in a block contract"
+  req blk.contract.borrows.isEmpty w .subset "contract" fun _ => "borrows in a block contract"
   req (b != 0 || blk.contract.uses.isEmpty) w .inv1 "carried" fun _ => "the first block carries nothing over"
+  req (b != 0 || blk.contract.facts.isEmpty) w .inv1 "first-facts" fun _ => "the first block needs no facts"
+  forIdx blk.contract.facts.size fun k =>
+    req ((blk.contract.facts[k]?.getD default).args.all fun
+      | .var x => cx.inScope b 0 x
+      | .lit _ => true
+      | .pos _ => false) w .inv1 "contract-scope" fun _ => s!"contract fact {k} is not defined on arrival"
   forIdx blk.contract.uses.size fun k =>
     let x := blk.contract.uses[k]?.getD 0
     req (match siteOf cx.ds x with
@@ -539,6 +595,11 @@ def checkMarks (p : Program) : CheckM Unit :=
         fun _ => "a release request takes one class value and has one reply without payload"
       req ((p.requests.filter fun q => q.releases && q.params[0]? == some cls).size == 1) w .sigma "release"
         fun _ => "two requests release the same class"
+    if let some k := r.fails then
+      req (r.params.map p.kindOf == #[.site] && r.take.isEmpty && r.replies.size == 1 &&
+          r.replies.all (fun y => y.payload.map p.kindOf == #[.fault] && y.give.isEmpty && y.kind == .fault))
+        w .sigma "fails" fun _ => "a request that raises an error takes its site and has one error reply"
+      req ((p.requests.filter (·.fails == some k)).size == 1) w .sigma "fails" fun _ => s!"two requests raise {k}"
 
 /-- Σ tables the subset reads. -/
 def checkSigma (p : Program) : CheckM Unit := do

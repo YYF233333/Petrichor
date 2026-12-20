@@ -264,9 +264,25 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       Impl cx ke T W { c with ctl := .ret [.var u], held := c.held ++ [(c.lvl, u)] } ss ed →
       Impl cx ke T W c (.hold u (cx.sig.findTy (.opt a)) :: ss) ed
   | prim {c : Cfg} {q : Prim} {l : String} {as : List Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
-      c.ctl = .exec (.prim q) l as → cx.sig.findTy q.sig.res ≠ noRef → x ∉ c.live →
+      c.ctl = .exec (.prim q) l as → q.pre = none → cx.sig.findTy q.sig.res ≠ noRef → x ∉ c.live →
       T x = cx.sig.findTy q.sig.res → Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
       Impl cx ke T W c (.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray :: ss) ed
+  /-- A primitive with a precondition: the check, then a `case` whose `true`
+  arm runs the primitive in block `good`, and whose `false` arm goes to block
+  `bad`, which asks for the precondition's error at the op's site. -/
+  | primCheck {c : Cfg} {q : Prim} {pr : PrimPre} {l : String} {as : List Atom} {x ok : VarId} {r : UInt32}
+      {good bad : BlockId} {blk : Block} {ss : List Stmt} :
+      c.ctl = .exec (.prim q) l as → q.pre = some pr → cx.p.failOf pr.fault = some r →
+      cx.sig.findTy q.sig.res ≠ noRef → x ∉ c.live → T x = cx.sig.findTy q.sig.res →
+      cx.sig.findTy .bool ≠ noRef → ok ∉ c.live → T ok = cx.sig.findTy .bool →
+      ke.blocks[good.toNat]? = some blk → blk.params = #[] →
+      blk.stmts.toList = .pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray :: ss →
+      Impl cx ke T W { c with ctl := .ret [.var x] } ss blk.edge →
+      Params ke T bad.toNat [] → W bad.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] } →
+      Impl cx ke T W c [.pure ok (cx.sig.findTy .bool) (primRef pr.check)
+          (pr.args.map fun k => as.getD k (.lit .none)).toArray]
+        (.case (.var ok) #[{ tag := "false", binds := #[], target := { block := bad, args := #[] } },
+          { tag := "true", binds := #[], target := { block := good, args := #[] } }])
   | full {c : Cfg} {ty b : TyId} {l : String} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.full ty) l [a] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →
       Impl cx ke T W { c with ctl := .ret [.var x], held := fullHeld c.held x a } ss ed →

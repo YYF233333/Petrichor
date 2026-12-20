@@ -38,7 +38,10 @@ Rules beyond the grammar, as this subset reads them:
 - `replace(x, e)`: `x` is held and `e`'s value carries a holding made inside
   `e`; `x` and its `let` aliases are not used afterwards, nor `y` of
   `held at y` and its aliases in the definitions of its `join` or after it;
-- `await` only in an entry whose contract has `ctx run`.
+- `await` only in an entry whose contract has `ctx run`;
+- a primitive with a precondition runs in a block whose contract states it,
+  entered from the `true` arm of a `case` on its check; the `false` arm asks
+  the request Σ⑤ marks as raising the precondition's error, at the op's site.
 -/
 import CoreE.Semantics
 
@@ -174,6 +177,11 @@ def SCtl.todo : SCtl → Nat
   | .clean todo _ => todo.length
   | _ => 0
 
+/-- A primitive may go on to the request that raises its precondition's error. -/
+def SCtl.rank : SCtl → Nat
+  | .exec (.prim _) .. => 1
+  | _ => 0
+
 def Cfg.msr (c : Cfg) : Nat := c.ctl.sz + skSz c.sk
 
 theorem Expr.sz_pos (e : Expr) : 0 < e.sz := by
@@ -279,11 +287,12 @@ def reserve (hint : String) : GenM BlockId := do
   return b
 
 def setBlock (b : BlockId) (params : List (VarId × TyId)) (uses : List VarId) (held : List (Nat × VarId))
-    (body : List Stmt × Edge) : GenM Unit :=
+    (body : List Stmt × Edge) (facts : List Fact := []) : GenM Unit :=
   modify fun s =>
     let name := (s.blocks[b.toNat]?.map (·.name)).getD ""
     let blk : Block := { name, params := params.toArray, stmts := body.1.toArray, edge := body.2,
-                         contract := { uses := uses.toArray, holds := (held.map (·.2)).toArray } }
+                         contract := { uses := uses.toArray, holds := (held.map (·.2)).toArray,
+                                       facts := facts.toArray } }
     { s with blocks := s.blocks.set! b.toNat blk }
 
 def typed (xs : List VarId) : GenM (List (VarId × TyId)) := xs.mapM fun x => do return (x, ← varTyG x)
@@ -533,6 +542,9 @@ def reasonTy (cx : LCx) : TyId := cx.sig.findTy .reason
 
 def faultTy (cx : LCx) : TyId := cx.sig.findTy .fault
 
+/-- `c` with the result of an operation in `x`, holdings `held`. -/
+def retVar (c : Cfg) (x : VarId) (held : List (Nat × VarId)) : Cfg := { c with ctl := .ret [.var x], held }
+
 def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   match hc : c.ctl with
   | .eval e =>
@@ -721,91 +733,105 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | none => set { s with outs := s.outs.set! b.toNat (some r) }
       | some r0 => need (r0 == r) "paths merge with other results or holdings"
       return ([], .jump { block := b, args := args.toArray })
-  | .exec o l as =>
-    let next (x : VarId) (held : List (Nat × VarId)) : Cfg := { c with ctl := .ret [.var x], held }
-    match o with
-    | .prim q => do
-      let sig := q.sig
-      need (as.length == sig.args.length) s!"{q.name} takes {sig.args.length}"
-      for (a, k) in as.zip sig.args do
-        need ((← kindOfAtom cx a) == k) s!"operand of {q.name}"
-      let rt := cx.sig.findTy sig.res
-      need (rt != noRef) "result type not declared"
-      let x ← fresh "t" rt
-      let (ss, ed) ← gen cx (next x c.held)
-      return (.pure x rt (primRef q) as.toArray :: ss, ed)
-    | .full ty => do
-      let .opt b := cx.sig.kindOf ty | throw "Full builds an Empty+B"
-      let [a] := as | throw "Full takes one value"
-      need (← fits cx a b) "Full: wrong payload type"
-      let x ← fresh "t" ty
-      let (ss, ed) ← gen cx (next x (fullHeld c.held x a))
-      return (.pure x ty (opRef "Full" noRef) #[a] :: ss, ed)
-    | .empty ty => do
-      let .opt _ := cx.sig.kindOf ty | throw "Empty builds an Empty+B"
-      need as.isEmpty "Empty takes nothing"
-      let x ← fresh "t" ty
-      let (ss, ed) ← gen cx (next x c.held)
-      return (.pure x ty (opRef "Empty" noRef) #[] :: ss, ed)
-    | .load s => do
-      let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
-      needFits cx as sto.locators.toList s!"load {sto.name}"
-      let rt := slotTy cx.sig s
-      need (rt != noRef) "Empty+ of the slot content is not declared"
-      let x ← fresh "t" rt
-      let (ss, ed) ← gen cx (next x c.held)
-      return (.load x rt (opRef sto.name s) as.toArray :: ss, ed)
-    | .swapIn s => do
-      let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
-      need (sto.access == .readWrite) s!"{sto.name} is read-only"
-      let some new := as.getLast? | throw "swapIn takes the new content last"
-      needFits cx as (sto.locators.toList ++ [sto.content]) s!"swapIn {sto.name}"
-      let rt := slotTy cx.sig s
-      need (rt != noRef) "Empty+ of the slot content is not declared"
-      need (!sto.own || (heldVar c.held new && holdable cx rt)) "storing into an owning slot needs a held value"
-      let x ← fresh "old" rt
-      let held := if sto.own then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held
-      let (ss, ed) ← gen cx (next x held)
-      return (.swap x rt (opRef sto.name s) as.dropLast.toArray (some new) :: ss, ed)
-    | .swapOut s => do
-      let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
-      need (sto.access == .readWrite) s!"{sto.name} is read-only"
-      needFits cx as sto.locators.toList s!"swapOut {sto.name}"
-      let rt := slotTy cx.sig s
-      need (rt != noRef && (!sto.own || holdable cx rt)) "Empty+ of the slot content is not declared or not releasable"
-      let x ← fresh "old" rt
-      let held := if sto.own then c.held ++ [(c.lvl, x)] else c.held
-      let (ss, ed) ← gen cx (next x held)
-      return (.swap x rt (opRef sto.name s) as.toArray none :: ss, ed)
-    | .ask r => do
-      let some rq := cx.sig.requests[r.toNat]? | throw "no request"
-      needFits cx as rq.params.toList s!"ask {rq.name}"
-      let some held := takeS c.held as rq.take.toList | throw s!"{rq.name} takes a holding not held"
-      need ((rq.replies.toList.filter (·.kind == .normal)).length ≤ 1) s!"{rq.name} has more than one normal reply"
-      let c1 : Cfg := { c with ctl := .ret [], held }
-      let arms ← rq.replies.toList.mapM fun y => do
-        let tys := y.payload.toList
-        let zs ← tys.mapM (fresh "y")
-        let target ← match y.kind with
-          | .normal => do
-            need (y.give.all fun j => holdable cx (tys.getD j.toNat noRef)) s!"{rq.name} gives a holding outside the subset"
-            need (y.give.toList.eraseDups.length == y.give.size) s!"{rq.name} gives one position twice"
-            let ob ← openBlock y.tag c1 tys
-            let gives := y.give.toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
-            let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
-            fill ob cy (← gen cx cy)
-            pure ob.block
-          | k => do
-            let kind := if k == .fault then ExitKind.fault else .stop
-            need y.give.isEmpty s!"{rq.name}: a {kind.tag} reply gives a holding"
-            need ((exitOf cx kind).isSome) s!"the contract has no {kind.tag} exit"
-            let eb := exitBy cx c1 kind [] c1.held
-            let ob ← openBlock y.tag eb tys
-            let ce := exitBy cx eb kind (ob.payload.map Atom.var) eb.held
-            fill ob ce (← gen cx ce)
-            pure ob.block
-        return ({ tag := y.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
-      return ([], .ask (opRef rq.name r) as.toArray l arms.toArray)
+  | .exec (.prim q) l as => do
+    let sig := q.sig
+    need (as.length == sig.args.length) s!"{q.name} takes {sig.args.length}"
+    for (a, k) in as.zip sig.args do
+      need ((← kindOfAtom cx a) == k) s!"operand of {q.name}"
+    let rt := cx.sig.findTy sig.res
+    need (rt != noRef) "result type not declared"
+    let x ← fresh "t" rt
+    let (ss, ed) ← gen cx (retVar c x c.held)
+    let run : List Stmt × Edge := (.pure x rt (primRef q) as.toArray :: ss, ed)
+    match q.pre with
+    | none => return run
+    | some pr => do
+      -- The check first: where it is false, the op is the error its row names, at its site.
+      let some r := cx.p.failOf pr.fault | throw s!"no request raises {pr.fault}"
+      let bt := cx.sig.findTy .bool
+      need (bt != noRef) "bool is not declared"
+      let checked := pr.args.map fun k => as.getD k (.lit .none)
+      let good ← openBlock "ok" c []
+      setBlock good.block [] good.uses c.held run [factOf pr.check checked]
+      let bad ← openBlock "bad" c []
+      let cb : Cfg := { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
+      fill bad cb (← gen cx cb)
+      let ok ← fresh "ok" bt
+      return ([.pure ok bt (primRef pr.check) checked.toArray],
+        .case (.var ok) #[{ tag := "false", binds := #[], target := { block := bad.block, args := #[] } },
+          { tag := "true", binds := #[], target := { block := good.block, args := #[] } }])
+  | .exec (.full ty) _ as => do
+    let .opt b := cx.sig.kindOf ty | throw "Full builds an Empty+B"
+    let [a] := as | throw "Full takes one value"
+    need (← fits cx a b) "Full: wrong payload type"
+    let x ← fresh "t" ty
+    let (ss, ed) ← gen cx (retVar c x (fullHeld c.held x a))
+    return (.pure x ty (opRef "Full" noRef) #[a] :: ss, ed)
+  | .exec (.empty ty) _ as => do
+    let .opt _ := cx.sig.kindOf ty | throw "Empty builds an Empty+B"
+    need as.isEmpty "Empty takes nothing"
+    let x ← fresh "t" ty
+    let (ss, ed) ← gen cx (retVar c x c.held)
+    return (.pure x ty (opRef "Empty" noRef) #[] :: ss, ed)
+  | .exec (.load s) _ as => do
+    let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
+    needFits cx as sto.locators.toList s!"load {sto.name}"
+    let rt := slotTy cx.sig s
+    need (rt != noRef) "Empty+ of the slot content is not declared"
+    let x ← fresh "t" rt
+    let (ss, ed) ← gen cx (retVar c x c.held)
+    return (.load x rt (opRef sto.name s) as.toArray :: ss, ed)
+  | .exec (.swapIn s) _ as => do
+    let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
+    need (sto.access == .readWrite) s!"{sto.name} is read-only"
+    let some new := as.getLast? | throw "swapIn takes the new content last"
+    needFits cx as (sto.locators.toList ++ [sto.content]) s!"swapIn {sto.name}"
+    let rt := slotTy cx.sig s
+    need (rt != noRef) "Empty+ of the slot content is not declared"
+    need (!sto.own || (heldVar c.held new && holdable cx rt)) "storing into an owning slot needs a held value"
+    let x ← fresh "old" rt
+    let held := if sto.own then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held
+    let (ss, ed) ← gen cx (retVar c x held)
+    return (.swap x rt (opRef sto.name s) as.dropLast.toArray (some new) :: ss, ed)
+  | .exec (.swapOut s) _ as => do
+    let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
+    need (sto.access == .readWrite) s!"{sto.name} is read-only"
+    needFits cx as sto.locators.toList s!"swapOut {sto.name}"
+    let rt := slotTy cx.sig s
+    need (rt != noRef && (!sto.own || holdable cx rt)) "Empty+ of the slot content is not declared or not releasable"
+    let x ← fresh "old" rt
+    let held := if sto.own then c.held ++ [(c.lvl, x)] else c.held
+    let (ss, ed) ← gen cx (retVar c x held)
+    return (.swap x rt (opRef sto.name s) as.toArray none :: ss, ed)
+  | .exec (.ask r) l as => do
+    let some rq := cx.sig.requests[r.toNat]? | throw "no request"
+    needFits cx as rq.params.toList s!"ask {rq.name}"
+    let some held := takeS c.held as rq.take.toList | throw s!"{rq.name} takes a holding not held"
+    need ((rq.replies.toList.filter (·.kind == .normal)).length ≤ 1) s!"{rq.name} has more than one normal reply"
+    let c1 : Cfg := { c with ctl := .ret [], held }
+    let arms ← rq.replies.toList.mapM fun y => do
+      let tys := y.payload.toList
+      let zs ← tys.mapM (fresh "y")
+      let target ← match y.kind with
+        | .normal => do
+          need (y.give.all fun j => holdable cx (tys.getD j.toNat noRef)) s!"{rq.name} gives a holding outside the subset"
+          need (y.give.toList.eraseDups.length == y.give.size) s!"{rq.name} gives one position twice"
+          let ob ← openBlock y.tag c1 tys
+          let gives := y.give.toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
+          let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
+          fill ob cy (← gen cx cy)
+          pure ob.block
+        | k => do
+          let kind := if k == .fault then ExitKind.fault else .stop
+          need y.give.isEmpty s!"{rq.name}: a {kind.tag} reply gives a holding"
+          need ((exitOf cx kind).isSome) s!"the contract has no {kind.tag} exit"
+          let eb := exitBy cx c1 kind [] c1.held
+          let ob ← openBlock y.tag eb tys
+          let ce := exitBy cx eb kind (ob.payload.map Atom.var) eb.held
+          fill ob ce (← gen cx ce)
+          pure ob.block
+      return ({ tag := y.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
+    return ([], .ask (opRef rq.name r) as.toArray l arms.toArray)
   | .park t => do
     need (cx.c.ctx == some .run) "await outside a task body"
     need ((exitOf cx .stop).isSome) "the contract has no stop exit"
@@ -851,12 +877,12 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       return ([], .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n.block, args := #[] } },
         { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }])
     | _ => return ([], ret (.var x))
-termination_by (c.msr, c.ctl.todo)
+termination_by (c.msr, c.ctl.todo, c.ctl.rank)
 decreasing_by
   all_goals
     simp_wf
     try simp only [Cfg.msr, exitBy_sz, exitBy_sk] at *
-    simp only [Prod.lex_def, jumpCfg, SCtl.sz, SCtl.todo,
+    simp only [Prod.lex_def, jumpCfg, retVar, SCtl.sz, SCtl.todo, SCtl.rank,
       skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_cons, wfParam] at *
     try simp only [SNext.w] at *
     try simp only [hk, skSz, SFrame.sz, Expr.szs] at *
