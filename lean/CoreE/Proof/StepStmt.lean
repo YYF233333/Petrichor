@@ -57,12 +57,14 @@ theorem impl_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
       Impl cx ke T W { c with ctl := .ret [.var x] } ss' ed := by
   cases h with
   | silent hs hi => cases hs <;> simp_all
-  | prim hc' _ hrt hx hT hi =>
+  | op hc' hi =>
     rw [hc] at hc'; cases hc'
-    exact ⟨_, _, rfl, hrt, hx, hT, hi⟩
-  | primCheck hc' hp =>
-    rw [hc] at hc'; cases hc'
-    rw [hpre] at hp; cases hp
+    simp only [opChecks, hpre, Option.toList_none, List.map_nil, List.append_nil, List.filter_nil] at hi
+    cases hi with
+    | prim hq hrt hx hT himpl =>
+      rw [hc] at hq; cases hq
+      exact ⟨_, _, rfl, hrt, hx, hT, himpl⟩
+    | _ => simp_all
   | _ => simp_all
 
 /-- A primitive without a precondition: Core-E returns its value, Core-K runs
@@ -102,8 +104,8 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
     findTy_kind hrt
   have hholds : q.holds (args.map (·.v)) = true := by simp [Prim.holds, hpre]
   have hE : ∀ inp, stepE cx.p cx.e st inp = execE cx.p cx.e st inp (.prim q) args := by
-    intro inp; simp [stepE, hrun, hc]
-  rw [tE_quiet hrun (by simp [eventE, hc]) (by simp [waitsE, hc]), hE,
+    intro inp; simp [stepE, hrun, hc, failedPre]
+  rw [tE_quiet hrun (by simp [eventE, hrun, hc, failedPre]) (by simp [waitsE, hc]), hE,
     tK_quiet hy1 (by simp [eventK, hy1, hstack, hpc', hstmt']) (by simp [waitsK, hy1, hstack, hpc'])]
   have hK : ∀ inp, step { cx.sig with entries := es } y1 inp =
       execStmt { cx.sig with entries := es } y1 fr [] (.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray) := by

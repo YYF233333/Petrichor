@@ -20,6 +20,7 @@ theorem check_entry (h : check p = .ok ()) {eid : Nat} (he : eid < p.entries.siz
 
 structure SigmaFacts (p : Program) : Prop where
   types : p.types.size < noRef.toNat
+  storageSize : p.storages.size < noRef.toNat
   storage : ∀ k (hk : k < p.storages.size), (p.kindOf p.storages[k].content).isBase = true
   reqTake : ∀ k (hk : k < p.requests.size) j (hj : j < p.requests[k].take.size),
     p.requests[k].take[j].toNat < p.requests[k].params.size
@@ -39,16 +40,19 @@ theorem Array.all_get {α : Type} {f : α → Bool} {xs : Array α} (h : xs.all 
 
 theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨ht, -, hs, hr, hc, -⟩ := h
-  refine ⟨by simpa using ht, ?_, ?_, ?_⟩
+  obtain ⟨ht, -, -, hs, hr, -, hc, -⟩ := h
+  have bound : ∀ t ∈ p.tableSizes, t.2 < noRef.toNat := by
+    simpa [Program.oversized] using ht
+  refine ⟨bound ("the type table", p.types.size) (by simp [Program.tableSizes]),
+    bound ("Σ③", p.storages.size) (by simp [Program.tableSizes]), ?_, ?_, ?_⟩
   · intro k hk
     have := forIdx_ok hs k hk
-    simp only [req_ok, Array.getElem?_eq_getElem hk, Option.getD_some, Bool.and_eq_true] at this
-    exact this.2
+    simp only [Except.bind_unit_ok, req_ok, Array.getElem?_eq_getElem hk, Option.getD_some, Bool.and_eq_true] at this
+    exact this.1.2
   · intro k hk j hj
     have := forIdx_ok hr k hk
     simp only [Array.getElem?_eq_getElem hk, Option.getD_some, Except.bind_unit_ok, req_ok] at this
-    exact validatePos_ok this.2.1 j hj
+    exact validatePos_ok this.2.2.1 j hj
   · intro k hk
     have := forIdx_ok hc k hk
     simpa [Array.getElem?_eq_getElem hk] using this
