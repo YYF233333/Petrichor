@@ -89,17 +89,18 @@ block script.Peer.watch go8 uses [ctx_0, self_1, pinger_2, src_3]
 block script.Peer.watch chk9 uses [ctx_0, self_1, pinger_2, src_3] facts [isRun(ctx_0)]
 block script.Peer.watch go10 uses [ctx_0, self_1, pinger_2, src_3, z_9]
 block script.Peer.watch chk11 uses [ctx_0, self_1, pinger_2, src_3, z_9] facts [isRun(ctx_0)]
-block script.Peer.watch halt13 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Peer.watch go14 uses [ctx_0, self_1, pinger_2, src_3, z_7]
-block script.Peer.watch chk15 uses [ctx_0, self_1, pinger_2, src_3, z_7] facts [isRun(ctx_0)]
+block script.Peer.watch deep13 uses [ctx_0, self_1, pinger_2, src_3, z_7]
+block script.Peer.watch halt15 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Peer.watch go16 uses [ctx_0, self_1, pinger_2, src_3, z_7]
 block script.Peer.watch chk17 uses [ctx_0, self_1, pinger_2, src_3, z_7] facts [isRun(ctx_0)]
-block script.Peer.watch bad19 uses [ctx_0, self_1, pinger_2, src_3, t_5]
-block script.Peer.watch ok21 uses [ctx_0, self_1, pinger_2, src_3, t_5] facts [@rt.object_alive(t_5)]
-block script.Peer.watch go22 uses [ctx_0, self_1, pinger_2, src_3]
-block script.Peer.watch chk23 uses [ctx_0, self_1, pinger_2, src_3] facts [isRun(ctx_0)]
-block script.Peer.watch bad24 uses [ctx_0, self_1, pinger_2, src_3]
-block script.Peer.watch ok26 uses [ctx_0, self_1, pinger_2, src_3] facts [@rt.object_alive(pinger_2)]
+block script.Peer.watch go18 uses [ctx_0, self_1, pinger_2, src_3, z_7]
+block script.Peer.watch chk19 uses [ctx_0, self_1, pinger_2, src_3, z_7] facts [isRun(ctx_0)]
+block script.Peer.watch bad21 uses [ctx_0, self_1, pinger_2, src_3, t_5]
+block script.Peer.watch ok23 uses [ctx_0, self_1, pinger_2, src_3, t_5] facts [@rt.object_alive(t_5)]
+block script.Peer.watch go24 uses [ctx_0, self_1, pinger_2, src_3]
+block script.Peer.watch chk25 uses [ctx_0, self_1, pinger_2, src_3] facts [isRun(ctx_0)]
+block script.Peer.watch bad26 uses [ctx_0, self_1, pinger_2, src_3]
+block script.Peer.watch ok28 uses [ctx_0, self_1, pinger_2, src_3] facts [@rt.object_alive(pinger_2)]
 block script.Peer.start_watch started1 uses [ctx_0, self_1, pinger_2, src_3]
 block script.Peer.start_watch halt2 uses [z_5, ctx_0] facts [isRun(ctx_0)]
 block script.Peer.start_watch rel3 uses [z_6, ctx_0] facts [isRun(ctx_0)]
@@ -128,13 +129,14 @@ block script.Peer.child go6 uses [ctx_0, src_1]
 block script.Peer.child chk7 uses [ctx_0, src_1] facts [isRun(ctx_0)]
 block script.Peer.child go8 uses [ctx_0, src_1, z_5]
 block script.Peer.child chk9 uses [ctx_0, src_1, z_5] facts [isRun(ctx_0)]
-block script.Peer.child halt11 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Peer.child go12 uses [ctx_0, src_1, z_3]
-block script.Peer.child chk13 uses [ctx_0, src_1, z_3] facts [isRun(ctx_0)]
+block script.Peer.child deep11 uses [ctx_0, src_1, z_3]
+block script.Peer.child halt13 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Peer.child go14 uses [ctx_0, src_1, z_3]
 block script.Peer.child chk15 uses [ctx_0, src_1, z_3] facts [isRun(ctx_0)]
-block script.Peer.child bad17 uses [ctx_0, src_1]
-block script.Peer.child ok19 uses [ctx_0, src_1] facts [@rt.object_alive(src_1)]
+block script.Peer.child go16 uses [ctx_0, src_1, z_3]
+block script.Peer.child chk17 uses [ctx_0, src_1, z_3] facts [isRun(ctx_0)]
+block script.Peer.child bad19 uses [ctx_0, src_1]
+block script.Peer.child ok21 uses [ctx_0, src_1] facts [@rt.object_alive(src_1)]
 block script.Peer.linger started1 uses [ctx_0, self_1, pinger_2, src_3]
 block script.Peer.linger halt2 uses [z_5, ctx_0] facts [isRun(ctx_0)]
 block script.Peer.linger waiting3 uses [ctx_0, self_1, pinger_2, src_3, t_7]
@@ -155,17 +157,19 @@ block script.Peer.linger ok17 uses [ctx_0, self_1, pinger_2, src_3, t_7] facts [
 block script.Peer.linger go18 uses [ctx_0, self_1, pinger_2, src_3, t_7, z_11]
 block script.Peer.linger chk19 uses [ctx_0, self_1, pinger_2, src_3, t_7, z_11] facts [isRun(ctx_0)]
 block script.Peer.linger stopped20 uses [t_7]
-block script.Peer.linger halt21 uses [t_7, ctx_0] facts [isRun(ctx_0)]
-block script.Peer.linger go22 uses [ctx_0, self_1, pinger_2, src_3, t_7, z_9]
-block script.Peer.linger chk23 uses [ctx_0, self_1, pinger_2, src_3, t_7, z_9] facts [isRun(ctx_0)]
+block script.Peer.linger deep21 uses [ctx_0, self_1, pinger_2, src_3, t_7, z_9]
+block script.Peer.linger failed22 uses [t_7]
+block script.Peer.linger halt23 uses [t_7, ctx_0] facts [isRun(ctx_0)]
 block script.Peer.linger go24 uses [ctx_0, self_1, pinger_2, src_3, t_7, z_9]
 block script.Peer.linger chk25 uses [ctx_0, self_1, pinger_2, src_3, t_7, z_9] facts [isRun(ctx_0)]
-block script.Peer.linger failed26 uses [t_7]
-block script.Peer.linger bad27 uses [ctx_0, self_1, pinger_2, src_3, t_7]
+block script.Peer.linger go26 uses [ctx_0, self_1, pinger_2, src_3, t_7, z_9]
+block script.Peer.linger chk27 uses [ctx_0, self_1, pinger_2, src_3, t_7, z_9] facts [isRun(ctx_0)]
 block script.Peer.linger failed28 uses [t_7]
-block script.Peer.linger ok29 uses [ctx_0, self_1, pinger_2, src_3, t_7] facts [@rt.object_alive(pinger_2)]
-block script.Peer.linger go30 uses [ctx_0, self_1, pinger_2, src_3, z_5]
-block script.Peer.linger chk31 uses [ctx_0, self_1, pinger_2, src_3, z_5] facts [isRun(ctx_0)]
+block script.Peer.linger bad29 uses [ctx_0, self_1, pinger_2, src_3, t_7]
+block script.Peer.linger failed30 uses [t_7]
+block script.Peer.linger ok31 uses [ctx_0, self_1, pinger_2, src_3, t_7] facts [@rt.object_alive(pinger_2)]
+block script.Peer.linger go32 uses [ctx_0, self_1, pinger_2, src_3, z_5]
+block script.Peer.linger chk33 uses [ctx_0, self_1, pinger_2, src_3, z_5] facts [isRun(ctx_0)]
 block script.Peer.start_linger started1 uses [ctx_0, self_1, pinger_2, src_3]
 block script.Peer.start_linger halt2 uses [z_5, ctx_0] facts [isRun(ctx_0)]
 block script.Peer.start_linger rel3 uses [z_6, ctx_0] facts [isRun(ctx_0)]
@@ -460,22 +464,22 @@ ok5():
 
 script.Peer.watch(Ctx, script.Peer, Object, Node) -> () {
 start0(ctx_0: Ctx, self_1: script.Peer, pinger_2: Object, src_3: Node):
-    ok_48: bool = check @rt.object_alive(pinger_2)
-    case ok_48 {
-        false() -> bad24()
-        true() -> ok26()
+    ok_50: bool = check @rt.object_alive(pinger_2)
+    case ok_50 {
+        false() -> bad26()
+        true() -> ok28()
     }
 ok1():
     case ctx_0 {
-        sync(i_44) -> go22()
-        run(t_45) -> chk23(t_45)
+        sync(i_46) -> go24()
+        run(t_47) -> chk25(t_47)
     }
 halt2(z_4: Reason):
     end stop(z_4)
 waiting3(z_7: Ticket[()]):
     case ctx_0 {
-        sync(i_34) -> go16()
-        run(t_35) -> chk17(t_35)
+        sync(i_36) -> go18()
+        run(t_37) -> chk19(t_37)
     }
 halt4(z_8: Reason):
     end stop(z_8)
@@ -509,63 +513,70 @@ chk11(z_17: &Task):
     }
 stopped12(z_22: Reason):
     end stop(z_22)
-halt13(z_25: Reason):
-    end stop(z_25)
-go14():
-    park z_7 {
-        resume(v_23) -> woke5(v_23),
-        stop(why_24) -> stopped12(why_24)
+deep13():
+    ask rt.fail.CallDepth(L6_2_4) @L6_2_4 {
+        failed(y_23) -> failed14(y_23)
     }
-chk15(z_26: &Task):
-    plan_27: Empty+Reason = load rt.task_plan(z_26)
-    case plan_27 {
-        Empty() -> go14()
-        Full(r_28) -> halt13(r_28)
-    }
+failed14(z_24: Fault):
+    end fault(z_24)
+halt15(z_27: Reason):
+    end stop(z_27)
 go16():
-    case ctx_0 {
-        sync(i_29) -> go14()
-        run(t_30) -> chk15(t_30)
+    park z_7 {
+        resume(v_25) -> woke5(v_25),
+        stop(why_26) -> stopped12(why_26),
+        deep -> deep13()
     }
-chk17(z_31: &Task):
-    plan_32: Empty+Reason = load rt.task_plan(z_31)
-    case plan_32 {
+chk17(z_28: &Task):
+    plan_29: Empty+Reason = load rt.task_plan(z_28)
+    case plan_29 {
         Empty() -> go16()
-        Full(r_33) -> halt4(r_33)
+        Full(r_30) -> halt15(r_30)
     }
-failed18(z_37: Fault):
-    end fault(z_37)
-bad19():
-    ask rt.fail.SignalSourceGone(L6_2_3) @L6_2_3 {
-        failed(y_38) -> failed20(y_38)
+go18():
+    case ctx_0 {
+        sync(i_31) -> go16()
+        run(t_32) -> chk17(t_32)
+    }
+chk19(z_33: &Task):
+    plan_34: Empty+Reason = load rt.task_plan(z_33)
+    case plan_34 {
+        Empty() -> go18()
+        Full(r_35) -> halt4(r_35)
     }
 failed20(z_39: Fault):
     end fault(z_39)
-ok21():
+bad21():
+    ask rt.fail.SignalSourceGone(L6_2_3) @L6_2_3 {
+        failed(y_40) -> failed22(y_40)
+    }
+failed22(z_41: Fault):
+    end fault(z_41)
+ok23():
     ask task.wait_signal.Node.ready(t_5) @L6_2_3 {
         waiting(y_6) -> waiting3(y_6)
-        failed(y_36) -> failed18(y_36)
+        failed(y_38) -> failed20(y_38)
     }
-go22():
+go24():
     t_5: Object = pure view(src_3)
-    ok_40: bool = check @rt.object_alive(t_5)
-    case ok_40 {
-        false() -> bad19()
-        true() -> ok21()
+    ok_42: bool = check @rt.object_alive(t_5)
+    case ok_42 {
+        false() -> bad21()
+        true() -> ok23()
     }
-chk23(z_41: &Task):
-    plan_42: Empty+Reason = load rt.task_plan(z_41)
-    case plan_42 {
-        Empty() -> go22()
-        Full(r_43) -> halt2(r_43)
+chk25(z_43: &Task):
+    plan_44: Empty+Reason = load rt.task_plan(z_43)
+    case plan_44 {
+        Empty() -> go24()
+        Full(r_45) -> halt2(r_45)
     }
-bad24():
+bad26():
     ask rt.fail.ObjectFreed(L6_0_1) @L6_0_1 {
-        failed(y_46) -> failed25(y_46)
+        failed(y_48) -> failed27(y_48)
     }
-failed25(z_47: Fault):
-    end fault(z_47)
-ok26():
+failed27(z_49: Fault):
+    end fault(z_49)
+ok28():
     ask engine.call.Object.notification(pinger_2, 77, false) @L6_0_1 {
         ok() -> ok1()
     }
@@ -673,15 +684,15 @@ ok5():
 
 script.Peer.child(Ctx, Object) -> () {
 start0(ctx_0: Ctx, src_1: Object):
-    ok_36: bool = check @rt.object_alive(src_1)
-    case ok_36 {
-        false() -> bad17()
-        true() -> ok19()
+    ok_38: bool = check @rt.object_alive(src_1)
+    case ok_38 {
+        false() -> bad19()
+        true() -> ok21()
     }
 waiting1(z_3: Ticket[()]):
     case ctx_0 {
-        sync(i_30) -> go14()
-        run(t_31) -> chk15(t_31)
+        sync(i_32) -> go16()
+        run(t_33) -> chk17(t_33)
     }
 halt2(z_4: Reason):
     end stop(z_4)
@@ -715,42 +726,49 @@ chk9(z_13: &Task):
     }
 stopped10(z_18: Reason):
     end stop(z_18)
-halt11(z_21: Reason):
-    end stop(z_21)
-go12():
-    park z_3 {
-        resume(v_19) -> woke3(v_19),
-        stop(why_20) -> stopped10(why_20)
+deep11():
+    ask rt.fail.CallDepth(L11_0_2) @L11_0_2 {
+        failed(y_19) -> failed12(y_19)
     }
-chk13(z_22: &Task):
-    plan_23: Empty+Reason = load rt.task_plan(z_22)
-    case plan_23 {
-        Empty() -> go12()
-        Full(r_24) -> halt11(r_24)
-    }
+failed12(z_20: Fault):
+    end fault(z_20)
+halt13(z_23: Reason):
+    end stop(z_23)
 go14():
-    case ctx_0 {
-        sync(i_25) -> go12()
-        run(t_26) -> chk13(t_26)
+    park z_3 {
+        resume(v_21) -> woke3(v_21),
+        stop(why_22) -> stopped10(why_22),
+        deep -> deep11()
     }
-chk15(z_27: &Task):
-    plan_28: Empty+Reason = load rt.task_plan(z_27)
-    case plan_28 {
+chk15(z_24: &Task):
+    plan_25: Empty+Reason = load rt.task_plan(z_24)
+    case plan_25 {
         Empty() -> go14()
-        Full(r_29) -> halt2(r_29)
+        Full(r_26) -> halt13(r_26)
     }
-failed16(z_33: Fault):
-    end fault(z_33)
-bad17():
-    ask rt.fail.SignalSourceGone(L11_0_1) @L11_0_1 {
-        failed(y_34) -> failed18(y_34)
+go16():
+    case ctx_0 {
+        sync(i_27) -> go14()
+        run(t_28) -> chk15(t_28)
+    }
+chk17(z_29: &Task):
+    plan_30: Empty+Reason = load rt.task_plan(z_29)
+    case plan_30 {
+        Empty() -> go16()
+        Full(r_31) -> halt2(r_31)
     }
 failed18(z_35: Fault):
     end fault(z_35)
-ok19():
+bad19():
+    ask rt.fail.SignalSourceGone(L11_0_1) @L11_0_1 {
+        failed(y_36) -> failed20(y_36)
+    }
+failed20(z_37: Fault):
+    end fault(z_37)
+ok21():
     ask task.wait_signal.Node.ready(src_1) @L11_0_1 {
         waiting(y_2) -> waiting1(y_2)
-        failed(y_32) -> failed16(y_32)
+        failed(y_34) -> failed18(y_34)
     }
 }
 
@@ -758,19 +776,19 @@ script.Peer.linger(Ctx, script.Peer, Object, Object) -> () {
 start0(ctx_0: Ctx, self_1: script.Peer, pinger_2: Object, src_3: Object):
     ask task.start.script.Peer.child(ctx_0, src_3) @L12_0_1 {
         started(y_4) -> started1(y_4)
-        failed(y_57) -> failed32(y_57)
+        failed(y_59) -> failed34(y_59)
     }
 started1(z_5: Task[()]):
     case ctx_0 {
-        sync(i_55) -> go30()
-        run(t_56) -> chk31(t_56)
+        sync(i_57) -> go32()
+        run(t_58) -> chk33(t_58)
     }
 halt2(z_6: Reason):
     end stop(z_6) hand(z_5)
 waiting3(z_9: Ticket[()]):
     case ctx_0 {
-        sync(i_45) -> go24()
-        run(t_46) -> chk25(t_46)
+        sync(i_47) -> go26()
+        run(t_48) -> chk27(t_48)
     }
 halt4(z_10: Reason):
     end stop(z_10) hand(t_7)
@@ -837,58 +855,65 @@ chk19(z_28: &Task):
     }
 stopped20(z_33: Reason):
     end stop(z_33) hand(t_7)
-halt21(z_36: Reason):
-    end stop(z_36) hand(t_7)
-go22():
-    park z_9 {
-        resume(v_34) -> woke5(v_34),
-        stop(why_35) -> stopped20(why_35)
+deep21():
+    ask rt.fail.CallDepth(L12_1_3) @L12_1_3 {
+        failed(y_34) -> failed22(y_34)
     }
-chk23(z_37: &Task):
-    plan_38: Empty+Reason = load rt.task_plan(z_37)
-    case plan_38 {
-        Empty() -> go22()
-        Full(r_39) -> halt21(r_39)
-    }
+failed22(z_35: Fault):
+    end fault(z_35) hand(t_7)
+halt23(z_38: Reason):
+    end stop(z_38) hand(t_7)
 go24():
-    case ctx_0 {
-        sync(i_40) -> go22()
-        run(t_41) -> chk23(t_41)
+    park z_9 {
+        resume(v_36) -> woke5(v_36),
+        stop(why_37) -> stopped20(why_37),
+        deep -> deep21()
     }
-chk25(z_42: &Task):
-    plan_43: Empty+Reason = load rt.task_plan(z_42)
-    case plan_43 {
+chk25(z_39: &Task):
+    plan_40: Empty+Reason = load rt.task_plan(z_39)
+    case plan_40 {
         Empty() -> go24()
-        Full(r_44) -> halt4(r_44)
+        Full(r_41) -> halt23(r_41)
     }
-failed26(z_48: Fault):
-    end fault(z_48) hand(t_7)
-bad27():
-    ask rt.fail.SignalSourceGone(L12_1_2) @L12_1_2 {
-        failed(y_49) -> failed28(y_49)
+go26():
+    case ctx_0 {
+        sync(i_42) -> go24()
+        run(t_43) -> chk25(t_43)
+    }
+chk27(z_44: &Task):
+    plan_45: Empty+Reason = load rt.task_plan(z_44)
+    case plan_45 {
+        Empty() -> go26()
+        Full(r_46) -> halt4(r_46)
     }
 failed28(z_50: Fault):
     end fault(z_50) hand(t_7)
-ok29():
+bad29():
+    ask rt.fail.SignalSourceGone(L12_1_2) @L12_1_2 {
+        failed(y_51) -> failed30(y_51)
+    }
+failed30(z_52: Fault):
+    end fault(z_52) hand(t_7)
+ok31():
     ask task.wait_signal.Resource.changed(pinger_2) @L12_1_2 {
         waiting(y_8) -> waiting3(y_8)
-        failed(y_47) -> failed26(y_47)
+        failed(y_49) -> failed28(y_49)
     }
-go30():
+go32():
     t_7: Task = pure view(z_5)
-    ok_51: bool = check @rt.object_alive(pinger_2)
-    case ok_51 {
-        false() -> bad27()
-        true() -> ok29()
+    ok_53: bool = check @rt.object_alive(pinger_2)
+    case ok_53 {
+        false() -> bad29()
+        true() -> ok31()
     }
-chk31(z_52: &Task):
-    plan_53: Empty+Reason = load rt.task_plan(z_52)
-    case plan_53 {
-        Empty() -> go30()
-        Full(r_54) -> halt2(r_54)
+chk33(z_54: &Task):
+    plan_55: Empty+Reason = load rt.task_plan(z_54)
+    case plan_55 {
+        Empty() -> go32()
+        Full(r_56) -> halt2(r_56)
     }
-failed32(z_58: Fault):
-    end fault(z_58)
+failed34(z_60: Fault):
+    end fault(z_60)
 }
 
 script.Peer.start_linger(Ctx, script.Peer, Object, Object) -> () {

@@ -566,15 +566,9 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
 		return;
 	}
 	task->ticket = 0;
+	// At depth 1024 the task takes its park's deep arm, which raises CallDepth
+	// and hands on or releases what it holds (Task::resume).
 	exec::Thread &thread = exec::this_thread();
-	if (thread.depth >= MAX_DEPTH) {
-		// Not resumed: the task ends in the error (spec §4.1.3 第 2 点).
-		exec::Outcome out;
-		out.exit = k::ExitKind::FAULT;
-		out.values = { make_fault("CallDepth") };
-		settle(task, out);
-		return;
-	}
 	const exec::Image &image = task->task->image();
 	const k::TyId type = task->task->resume_type();
 	std::vector<Slot> value;

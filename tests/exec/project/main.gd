@@ -15,6 +15,16 @@ class Pinger:
 			action = Callable()
 			run.call()
 
+# Emits `source`'s changed when the notification 13 reaches it.
+class Emitter:
+	extends Object
+	var source: Resource
+
+	func _notification(what: int) -> void:
+		if what == 13 and source != null:
+			source.emit_changed()
+
+
 var failures := 0
 var waiter: Object
 var counter_node: Node
@@ -225,6 +235,30 @@ func planned_stop() -> void:
 	pinger.emit_changed()
 	check(ended("script.Peer.linger stop(reason1)") and not is_instance_valid(peer), "freeing the peer while linger runs plans its stop with OWNER_FREED, which linger takes at its next check")
 	check(ended("script.Peer.child stop(reason0)"), "stopping, linger lets go of its child, which stops with REQUESTED")
+	idle.free()
+	deep_wake()
+
+
+# A wake at layer 1024 (spec §4.1.3 第 2 点): linger sleeps holding a child task,
+# and Peer.dive, 1023 calls down, has an Emitter wake it. linger ends in
+# CallDepth, and what it holds goes to the finisher: the child stops.
+func deep_wake() -> void:
+	PetExecTest.log_tasks(true) # Clears the log, where planned_stop's child stopped.
+	var peer := Node.new()
+	peer.set_script(artifact("exec/k/peer"))
+	var pinger := Pinger.new()
+	var idle := Node.new()
+	peer.call("start_linger", pinger, idle)
+	var emitter := Emitter.new()
+	emitter.source = pinger
+	var diver := Node.new()
+	diver.set_script(artifact("exec/k/peer"))
+	diver.call("dive", 1023, emitter)
+	check(ended("script.Peer.linger fault(CallDepth)") and PetExecTest.depth() == 0, "a wake at layer 1024 ends linger in a CallDepth error")
+	check(ended("script.Peer.child stop(reason0)"), "the child task that linger held is let go of, and stops with REQUESTED: %s" % [PetExecTest.task_log()])
+	diver.free()
+	emitter.free()
+	peer.free()
 	idle.free()
 
 
