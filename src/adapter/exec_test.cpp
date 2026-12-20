@@ -1,0 +1,157 @@
+#include "adapter/exec_test.h"
+
+#include "adapter/pet_script.h"
+#include "exec/script.h"
+
+#include <godot_cpp/classes/file_access.hpp>
+#include <godot_cpp/core/class_db.hpp>
+
+#include <atomic>
+#include <vector>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#else
+#include <pthread.h>
+#endif
+
+using namespace godot;
+
+namespace petrichor {
+
+namespace {
+
+std::atomic<bool> recording{ false };
+std::vector<int64_t> marks;
+
+String text(const std::string &p_text) {
+	return String::utf8(p_text.c_str(), int64_t(p_text.size()));
+}
+
+} // namespace
+
+void PetExecTest::_bind_methods() {
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("allow_unadmitted", "allow"), &PetExecTest::allow_unadmitted);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("run_cases", "runs", "dir"), &PetExecTest::run_cases);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("log_tasks", "log"), &PetExecTest::log_tasks);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("task_log"), &PetExecTest::task_log);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("last_report"), &PetExecTest::last_report);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("depth"), &PetExecTest::depth);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("record_stack", "record"), &PetExecTest::record_stack);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("stack_marks"), &PetExecTest::stack_marks);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("notify_on_thread", "stack_bytes", "object", "what"), &PetExecTest::notify_on_thread);
+}
+
+void PetExecTest::allow_unadmitted(bool p_allow) {
+	PetLoader::unadmitted = p_allow;
+}
+
+PackedStringArray PetExecTest::run_cases(const String &p_runs, const String &p_dir) {
+	PackedStringArray out;
+	std::vector<exec::ScriptCase> cases;
+	std::string error;
+	if (!exec::parse_cases(p_runs.utf8().get_data(), cases, error)) {
+		out.push_back(text("FAIL " + error));
+		return out;
+	}
+	for (const exec::ScriptCase &c : cases) {
+		std::string name = c.program.substr(0, c.program.size() - 2);
+		for (char &ch : name) {
+			ch = ch == '/' ? '-' : ch;
+		}
+		const PackedByteArray bytes = FileAccess::get_file_as_bytes(p_dir.path_join(text(name + ".petk")));
+		const std::string got = exec::run_case(c, bytes.ptr(), size_t(bytes.size()));
+		const auto trimmed = [](const std::string &s) {
+			const size_t start = s.find_first_not_of(' ');
+			return start == std::string::npos ? std::string() : s.substr(start);
+		};
+		const std::string line = std::to_string(c.line);
+		out.push_back(text(trimmed(got) == trimmed(c.expect) ? "ok " + line : "FAIL " + line + " " + c.program + " " + c.entry + "\n  want " + c.expect + "\n  got  " + got));
+	}
+	return out;
+}
+
+void PetExecTest::log_tasks(bool p_log) {
+	Runtime::get().log_tasks = p_log;
+	Runtime::get().task_log.clear();
+}
+
+PackedStringArray PetExecTest::task_log() {
+	PackedStringArray out;
+	for (const std::string &line : Runtime::get().task_log) {
+		out.push_back(text(line));
+	}
+	return out;
+}
+
+String PetExecTest::last_report() {
+	return text(Runtime::get().last_report);
+}
+
+int64_t PetExecTest::depth() {
+	return exec::this_thread().depth;
+}
+
+void PetExecTest::record_stack(bool p_record) {
+	marks.clear();
+	recording = p_record;
+}
+
+PackedInt64Array PetExecTest::stack_marks() {
+	PackedInt64Array out;
+	for (int64_t m : marks) {
+		out.push_back(m);
+	}
+	return out;
+}
+
+void PetExecTest::mark_stack() {
+	if (recording) {
+		volatile char here = 0;
+		marks.push_back(int64_t(reinterpret_cast<uintptr_t>(&here)));
+		marks.push_back(exec::this_thread().depth);
+	}
+}
+
+namespace {
+
+struct Notify {
+	Object *object;
+	int32_t what;
+};
+
+void notify(Notify *p_notify) {
+	p_notify->object->notification(p_notify->what);
+}
+
+} // namespace
+
+void PetExecTest::notify_on_thread(int64_t p_stack_bytes, Object *p_object, int64_t p_what) {
+	ERR_FAIL_NULL(p_object);
+	Notify job{ p_object, int32_t(p_what) };
+#ifdef _WIN32
+	const HANDLE thread = CreateThread(
+			nullptr, SIZE_T(p_stack_bytes), [](LPVOID p_job) -> DWORD {
+				notify(static_cast<Notify *>(p_job));
+				return 0;
+			},
+			&job, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+	ERR_FAIL_NULL(thread);
+	WaitForSingleObject(thread, INFINITE);
+	CloseHandle(thread);
+#else
+	pthread_attr_t attr;
+	pthread_attr_init(&attr);
+	pthread_attr_setstacksize(&attr, size_t(p_stack_bytes));
+	pthread_t thread;
+	const int error = pthread_create(&thread, &attr, [](void *p_job) -> void * {
+		notify(static_cast<Notify *>(p_job));
+		return nullptr; }, &job);
+	pthread_attr_destroy(&attr);
+	ERR_FAIL_COND(error != 0);
+	pthread_join(thread, nullptr);
+#endif
+}
+
+} // namespace petrichor

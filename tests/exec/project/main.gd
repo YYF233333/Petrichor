@@ -1,0 +1,201 @@
+extends SceneTree
+
+# The executor in Godot (tests/exec/run.py copies the project, the library and
+# the artifacts of tests/exec/k as k/<path with - for />.petk). Prints one
+# line per check and quits with the number that failed.
+
+# Frees `victim` when the notification 77 reaches it.
+class Pinger:
+	extends Resource
+	var victim: Object
+
+	func _notification(what: int) -> void:
+		if what == 77 and victim != null:
+			victim.free()
+			victim = null
+
+var failures := 0
+var waiter: Object
+var counter_node: Node
+var freed_counter: Node
+var frames := 0
+
+
+func check(ok: bool, what: String) -> void:
+	if ok:
+		print("ok   ", what)
+	else:
+		failures += 1
+		printerr("FAIL ", what)
+
+
+# The checker admits the programs that Lean lowered; the samples written by
+# hand use what it does not cover yet (UNADMITTED).
+const UNADMITTED := ["exec/k/step1/stop_check"]
+
+
+func artifact(path: String) -> Script:
+	PetExecTest.allow_unadmitted(path in UNADMITTED)
+	var script: Script = load("res://k/" + path.replace("/", "-") + ".petk")
+	PetExecTest.allow_unadmitted(false)
+	return script
+
+
+func _initialize() -> void:
+	PetExecTest.log_tasks(true)
+	run_cases()
+	int_loop()
+	call_depth()
+	reentry()
+	start_waits()
+	stop_checks()
+	counter()
+
+
+func ended(entry_and_exit: String) -> bool:
+	return entry_and_exit in PetExecTest.task_log()
+
+
+# The cases of tests/exec/runs.txt, whose events and exits are those of
+# Lean's semantics, here inside Godot.
+func run_cases() -> void:
+	var results := PetExecTest.run_cases(FileAccess.get_file_as_string("res://runs.txt"), "res://k")
+	var bad := 0
+	for line in results:
+		if not line.begins_with("ok"):
+			bad += 1
+			printerr(line)
+	check(bad == 0 and results.size() > 0, "%d scripted runs give Lean's events and exits" % results.size())
+
+
+func int_loop() -> void:
+	var expected := 0
+	for i in 1000:
+		expected += i * i % 7
+	for name in ["int_loop", "int_loop_unchecked"]:
+		var o: Object = artifact("exec/k/step1/" + name).new()
+		check(o.call("run", 1000) == expected, "%s(1000) = %d" % [name, expected])
+
+
+# spec §4.1.3: the call that would enter layer 1025 fails where it is made.
+func call_depth() -> void:
+	var o: Object = artifact("exec/k/step1/recurse").new()
+	check(o.call("main", 1023) == 1024, "recursion reaches layer 1024")
+	check(PetExecTest.depth() == 0, "the depth is back to 0")
+	check(o.call("main", 1024) == null and PetExecTest.last_report().contains("CallDepth"), "the call into layer 1025 is a CallDepth error: " + PetExecTest.last_report())
+	check(PetExecTest.depth() == 0, "the depth is back to 0 after the error")
+
+
+func engine_call() -> void:
+	var script := artifact("exec/k/step1/get_tree")
+	var node := Node.new()
+	node.set_script(script)
+	root.add_child(node)
+	check(node.call("tree_of") == self, "Node.get_tree through ptrcall gives the tree")
+	root.remove_child(node)
+	check(node.call("tree_of") == null and PetExecTest.last_report().contains("NullFromEngine"), "a null result is the null reply: " + PetExecTest.last_report())
+	node.free()
+
+
+# Reentry through the engine: _notification -> dive -> Object.notification ->
+# _notification. Each layer's machine stack, on this thread.
+func reentry() -> void:
+	var o: Object = artifact("exec/k/step1/reenter").new()
+	PetExecTest.record_stack(true)
+	o.notification(100000 + 200)
+	var marks := PetExecTest.stack_marks()
+	PetExecTest.record_stack(false)
+	var layers := marks.size() / 2
+	var per_layer := (marks[0] - marks[marks.size() - 2]) / float(layers - 1)
+	print("stack: %d reentries, %.1f bytes a layer on the main thread" % [layers, per_layer])
+	check(layers == 201 and marks[marks.size() - 1] == 200, "200 reentries reach depth 200")
+	var before := PetExecTest.last_report()
+	o.notification(100000 + 1024)
+	check(PetExecTest.depth() == 0 and PetExecTest.last_report() == before, "1024 reentries fit on the main thread")
+	PetExecTest.record_stack(true)
+	o.notification(100000 + 1025)
+	marks = PetExecTest.stack_marks()
+	PetExecTest.record_stack(false)
+	check(marks[marks.size() - 1] == 1024 and PetExecTest.last_report().contains("CallDepth"), "the 1025th reentry is a CallDepth error: " + PetExecTest.last_report())
+	o.free()
+
+
+# spec §5.3: tasks that a host entry starts with task.start, detaches to its
+# object and lets go of: one awaits process_frame, one whose signal comes
+# from another thread first. One let go of undetached stops where it sleeps.
+func start_waits() -> void:
+	var frame := artifact("exec/k/step1/wait_frame")
+	waiter = frame.new()
+	waiter.call("start", self)
+	check(PetExecTest.task_log().is_empty(), "the task sleeps after it starts")
+	process_frame.connect(on_frame)
+	waiter.call("start_dropped", self)
+	check(ended("script.Waiter.wait_frame stop(reason0)"), "a sleeping task let go of undetached takes its stop arm with REQUESTED")
+	var source := Resource.new()
+	var pinged: Object = artifact("exec/k/step1/wait_ping").new()
+	pinged.call("start", source)
+	var thread := Thread.new()
+	thread.start(func() -> void: source.emit_signal("changed"))
+	thread.wait_to_finish()
+	check(not ended("script.Pinged.wait_ping ok(2)") and PetExecTest.last_report().contains("another thread"), "a signal from another thread leaves the wait: " + PetExecTest.last_report())
+	source.emit_signal("changed")
+	check(ended("script.Pinged.wait_ping ok(2)"), "the same signal on the task's thread resumes it")
+
+
+# The stop check that the lowering writes into a sync helper: case on the
+# context, and in a task a load of rt.task_plan (tests/exec/k/step1/stop_check.k).
+func stop_checks() -> void:
+	var script := artifact("exec/k/step1/stop_check")
+	var o: Object = script.new()
+	check(o.call("plain") == 5, "a helper called from a sync entry takes the sync arm of its context")
+	var source := Pinger.new()
+	o.call("start", source)
+	source.emit_changed()
+	check(ended("script.Checker.checked ok(6)"), "in a task with no stop planned the helper goes on")
+	o.call("start", source)
+	source.victim = o
+	source.emit_changed()
+	check(ended("script.Checker.checked stop(reason1)") and not is_instance_valid(o), "freeing the task's object while the task runs plans the stop, which the helper's check finds")
+
+
+# The program of the vertical step as Lean lowers it (tests/core-e/counter.e):
+# create sets count to 0, _ready starts tick and detaches it to the node,
+# tick awaits a frame and adds step(10) to count.
+func counter() -> void:
+	var script := artifact("exec/k/lowered/counter")
+	counter_node = Node.new()
+	counter_node.set_script(script)
+	check(counter_node.get("count") == 0, "creating the instance sets count to 0")
+	root.add_child(counter_node)
+	freed_counter = Node.new()
+	freed_counter.set_script(script)
+	root.add_child(freed_counter)
+	var other := Node.new()
+	other.set_script(script)
+	other.set("count", 40)
+	check(other.get("count") == 40, "count is a property the engine reads and writes")
+	other.free()
+
+
+# Connected before the counters' waits, so called before them in each emission.
+func on_frame() -> void:
+	frames += 1
+	if frames == 1:
+		check(ended("script.Waiter.wait_frame ok(1)"), "the task started before the first frame resumed at its process_frame")
+
+
+# The root enters the tree after _initialize, before the first frame. Godot
+# runs this before it emits process_frame (scene/main/scene_tree.cpp:701, 714;
+# 6b1d992).
+func _process(_delta: float) -> bool:
+	if frames == 0:
+		engine_call()
+		check(counter_node.get("count") == 0 and not ended("script.Counter.tick ok()"), "_ready started tick, which sleeps until the first frame")
+		freed_counter.free()
+		check(ended("script.Counter.tick stop(reason1)"), "freeing a node stops the tick it owns with OWNER_FREED")
+	if frames >= 1:
+		check(counter_node.get("count") == 2, "a frame later tick's step(10) made count 2: %s" % counter_node.get("count"))
+		waiter = null
+		print("%d failed" % failures)
+		quit(failures)
+	return false

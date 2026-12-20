@@ -1,0 +1,1013 @@
+#include "exec/code.h"
+#include "exec/print.h"
+
+#include <algorithm>
+#include <map>
+#include <string>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+// Turns an artifact into code. What it checks is what the bytes must satisfy
+// for the code to stay inside its frames: every index in range, every
+// construct known, the counts and widths of each move agreeing. Each operand
+// is looked at once.
+
+namespace petrichor::exec {
+
+namespace {
+
+using namespace k;
+
+enum class Scalar : uint8_t {
+	NONE,
+	INT,
+	BOOL,
+};
+
+struct PrimInfo {
+	const char *name;
+	Op op;
+	uint32_t arity;
+	Scalar result;
+	Scalar args[2];
+};
+
+const PrimInfo PRIMS[] = {
+#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_a0, m_a1) { #m_name, OP_PRIM_##m_name, m_arity, Scalar::m_result, { Scalar::m_a0, Scalar::m_a1 } },
+#include "exec/prims.gen.inc"
+#undef PETRICHOR_PRIM
+};
+
+// Bounds that keep a frame and a type of reasonable size.
+constexpr uint32_t MAX_WIDTH = 1 << 16;
+constexpr uint64_t MAX_FRAME = 1 << 20;
+
+struct Layout {
+	std::vector<uint32_t> offset; // Per variable; NO_SLOT when nothing defines it.
+	std::vector<uint32_t> width;
+	std::vector<TyId> type; // NO_TYPE when the definition names none (a fault or stop payload).
+	std::unordered_map<Slot, uint32_t> literal_slot;
+};
+
+struct Move {
+	uint32_t src, dst, width;
+};
+
+class Loader {
+public:
+	Image &image;
+	Host &host;
+	LoadError &error;
+	const Program &p;
+	std::vector<Layout> layouts;
+	std::map<std::pair<uint32_t, std::vector<TyId>>, uint32_t> ask_sites;
+	std::unordered_map<std::string, uint64_t> site_index;
+	std::vector<bool> storage_used;
+
+	Loader(Image &p_image, Host &p_host, LoadError &r_error) :
+			image(p_image), host(p_host), error(r_error), p(p_image.source.program) {}
+
+	bool fail(LoadError::Kind p_kind, const std::string &p_detail) {
+		error = { p_kind, p_detail };
+		return false;
+	}
+
+	const std::string &s(Str p_index) const { return image.str(p_index); }
+
+	// Types ------------------------------------------------------------
+
+	const TyNode *node(TyId p_type) const { return p_type < p.types.size() ? &p.types[p_type] : nullptr; }
+
+	bool is_named(TyId p_type, const char *p_name) const {
+		const TyNode *n = node(p_type);
+		return n && n->kind() == TyNode::NAMED && n->as<TyNode::Named>().args.empty() && s(n->as<TyNode::Named>().name) == p_name;
+	}
+
+	bool is_class(TyId p_type) const {
+		const TyNode *n = node(p_type);
+		if (!n || n->kind() != TyNode::NAMED || !n->as<TyNode::Named>().args.empty()) {
+			return false;
+		}
+		for (const TypeDecl &d : p.type_decls) {
+			const TypeDecl::Cls *cls = d.if_is<TypeDecl::Cls>();
+			if (cls && s(cls->name) == s(n->as<TyNode::Named>().name)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	// The A of Empty+A, or NO_TYPE.
+	TyId empty_plus(TyId p_type) const {
+		const TyNode *n = node(p_type);
+		return n && n->kind() == TyNode::EMPTY_PLUS ? n->as<TyNode::EmptyPlus>().a : NO_TYPE;
+	}
+
+	// The A of Ticket[A], or NO_TYPE.
+	TyId ticket(TyId p_type) const {
+		const TyNode *n = node(p_type);
+		if (n && n->kind() == TyNode::NAMED && s(n->as<TyNode::Named>().name) == "Ticket" && n->as<TyNode::Named>().args.size() == 1) {
+			return n->as<TyNode::Named>().args[0];
+		}
+		return NO_TYPE;
+	}
+
+	Scalar scalar(TyId p_type) const {
+		return is_named(p_type, "int") ? Scalar::INT : (is_named(p_type, "bool") ? Scalar::BOOL : Scalar::NONE);
+	}
+
+	bool load_types() {
+		image.widths.assign(p.types.size(), NO_FORM);
+		for (TyId t = 0; t < p.types.size(); t++) {
+			const TyNode &n = p.types[t];
+			std::vector<TyId> children;
+			uint32_t w = NO_FORM;
+			switch (n.kind()) {
+				case TyNode::NAMED: {
+					const TyNode::Named &named = n.as<TyNode::Named>();
+					children = named.args;
+					const std::string &name = s(named.name);
+					if (named.args.empty()) {
+						if (name == "int") {
+							w = width::INT;
+						} else if (name == "bool") {
+							w = width::BOOL;
+						} else if (name == "Fault") {
+							w = width::FAULT;
+						} else if (name == "Reason") {
+							w = width::REASON;
+						} else if (name == "Site") {
+							w = width::SITE;
+						} else if (name == "Ctx") {
+							w = width::CTX;
+						} else if (name == "Task") {
+							w = width::TASK;
+						} else if (is_class(t)) {
+							w = width::OBJECT;
+						}
+					} else if (name == "Ticket" && named.args.size() == 1) {
+						w = width::TICKET;
+					} else if (name == "Task") {
+						w = width::TASK;
+					}
+					break;
+				}
+				case TyNode::OPTION:
+					children = { n.as<TyNode::Option>().a };
+					w = is_class(children[0]) ? width::OBJECT : NO_FORM;
+					break;
+				case TyNode::TUPLE:
+					children = n.as<TyNode::Tuple>().elems;
+					break;
+				case TyNode::SUM:
+					for (const auto &arm : n.as<TyNode::Sum>().arms) {
+						children.insert(children.end(), arm.second.begin(), arm.second.end());
+					}
+					break;
+				case TyNode::EMPTY_PLUS:
+					children = { n.as<TyNode::EmptyPlus>().a };
+					break;
+				case TyNode::BORROW:
+					children = { n.as<TyNode::Borrow>().a };
+					break;
+				case TyNode::EXIST:
+					children = { n.as<TyNode::Exist>().body };
+					break;
+			}
+			// Children come first, so that no type holds itself.
+			for (TyId c : children) {
+				if (c >= t) {
+					return fail(LoadError::MALFORMED, "type " + std::to_string(t) + " refers to type " + std::to_string(c) + ", which does not come before it");
+				}
+			}
+			// A tuple is its items one after another (() takes no slot), Empty+A
+			// is A's slots and a tag, &A is A's slots.
+			if (n.kind() == TyNode::BORROW) {
+				w = image.widths[children[0]];
+			}
+			if (n.kind() == TyNode::TUPLE || n.kind() == TyNode::EMPTY_PLUS) {
+				uint64_t sum = n.kind() == TyNode::EMPTY_PLUS ? width::TAG : 0;
+				for (TyId c : children) {
+					sum += image.widths[c];
+				}
+				w = sum < MAX_WIDTH ? uint32_t(sum) : NO_FORM;
+			}
+			image.widths[t] = w;
+		}
+		return true;
+	}
+
+	// Variables --------------------------------------------------------
+
+	bool define(const Entry &e, Layout &l, VarId x, TyId p_type, uint32_t p_width) {
+		if (x >= e.vars.size()) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": variable " + std::to_string(x) + " is past the variable table");
+		}
+		if (p_width == NO_FORM) {
+			return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + s(e.vars[x]) + " has type " + (p_type == NO_TYPE ? "?" : image.type_text(p_type)) + ", which the executor has no form for");
+		}
+		if (l.width[x] != NO_FORM && l.width[x] != p_width) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": " + s(e.vars[x]) + " is defined with two widths");
+		}
+		l.width[x] = p_width;
+		if (l.type[x] == NO_TYPE) {
+			l.type[x] = p_type;
+		}
+		return true;
+	}
+
+	bool define_type(const Entry &e, Layout &l, VarId x, TyId p_type) {
+		return define(e, l, x, p_type, image.width(p_type));
+	}
+
+	const Contract *contract_of(const std::string &p_name) const {
+		for (const Contract &c : p.contracts) {
+			if (s(c.name) == p_name) {
+				return &c;
+			}
+		}
+		return nullptr;
+	}
+
+	const Arm *find_arm(const std::vector<Arm> &p_arms, const char *p_tag) const {
+		for (const Arm &a : p_arms) {
+			if (s(a.tag) == p_tag) {
+				return &a;
+			}
+		}
+		return nullptr;
+	}
+
+	// The types that an atom stands for, where a definition gives one.
+	TyId atom_type(const Layout &l, const Atom &a) const {
+		const Atom::Var *v = a.if_is<Atom::Var>();
+		return v && v->x < l.type.size() ? l.type[v->x] : NO_TYPE;
+	}
+
+	bool layout_entry(uint32_t p_entry) {
+		const Entry &e = p.entries[p_entry];
+		Layout &l = layouts[p_entry];
+		const size_t n = e.vars.size();
+		l.offset.assign(n, NO_SLOT);
+		l.width.assign(n, NO_FORM);
+		l.type.assign(n, NO_TYPE);
+		// Parameters and statements name their types; arm payloads take theirs
+		// from the edge, which may read a scrutinee or ticket defined above.
+		for (const Block &b : e.blocks) {
+			for (const auto &[x, t] : b.params) {
+				if (!define_type(e, l, x, t)) {
+					return false;
+				}
+			}
+			for (const Stmt &st : b.stmts) {
+				VarId x = 0;
+				TyId t = 0;
+				std::visit([&](const auto &v) { x = v.dst, t = v.ty; }, st.v);
+				if (!define_type(e, l, x, t)) {
+					return false;
+				}
+			}
+		}
+		for (const Block &b : e.blocks) {
+			if (!layout_arms(e, l, b.edge)) {
+				return false;
+			}
+		}
+		uint64_t next = 0;
+		for (size_t x = 0; x < n; x++) {
+			if (l.width[x] != NO_FORM) {
+				l.offset[x] = uint32_t(next);
+				next += l.width[x];
+				if (next > MAX_FRAME) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the frame is too large");
+				}
+			}
+		}
+		EntryInfo &info = image.entries[p_entry];
+		info.name = s(e.name);
+		info.literal_base = uint32_t(next);
+		info.contract = contract_of(info.name);
+		if (!info.contract) {
+			return fail(LoadError::MALFORMED, info.name + " has no contract");
+		}
+		info.counts = info.contract->delta.value_or(false);
+		info.final = info.contract->final;
+		info.parks = false;
+		for (const Block &b : e.blocks) {
+			info.parks = info.parks || b.edge.kind() == Edge::PARK;
+		}
+		if (e.blocks.empty()) {
+			return fail(LoadError::MALFORMED, info.name + " has no block");
+		}
+		for (const auto &[x, t] : e.blocks[0].params) {
+			info.param_slots.push_back(l.offset[x]);
+			info.param_widths.push_back(l.width[x]);
+		}
+		return true;
+	}
+
+	bool layout_binds(const Entry &e, Layout &l, const Arm &p_arm, const std::vector<std::pair<TyId, uint32_t>> &p_payload) {
+		if (p_arm.binds.size() != p_payload.size()) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": arm " + s(p_arm.tag) + " binds " + std::to_string(p_arm.binds.size()) + " of " + std::to_string(p_payload.size()));
+		}
+		for (size_t i = 0; i < p_payload.size(); i++) {
+			if (!define(e, l, p_arm.binds[i], p_payload[i].first, p_payload[i].second)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	std::vector<std::pair<TyId, uint32_t>> typed(const std::vector<TyId> &p_types) const {
+		std::vector<std::pair<TyId, uint32_t>> out;
+		for (TyId t : p_types) {
+			out.push_back({ t, image.width(t) });
+		}
+		return out;
+	}
+
+	std::vector<std::pair<TyId, uint32_t>> exit_payload(const Contract &c, ExitKind p_kind) const {
+		if (p_kind == ExitKind::OK) {
+			return typed(c.outputs);
+		}
+		return { { NO_TYPE, p_kind == ExitKind::FAULT ? width::FAULT : width::REASON } };
+	}
+
+	static const char *exit_tag(ExitKind p_kind) {
+		return p_kind == ExitKind::OK ? "ok" : (p_kind == ExitKind::FAULT ? "fault" : "stop");
+	}
+
+	bool layout_arms(const Entry &e, Layout &l, const Edge &p_edge) {
+		switch (p_edge.kind()) {
+			case Edge::CASE: {
+				const Edge::Case &c = p_edge.as<Edge::Case>();
+				const TyId a = empty_plus(atom_type(l, c.scrut));
+				const bool ctx = is_named(atom_type(l, c.scrut), "Ctx");
+				for (const Arm &arm : c.arms) {
+					if (s(arm.tag) == "Full" && a != NO_TYPE && !layout_binds(e, l, arm, typed({ a }))) {
+						return false;
+					}
+					if (ctx && (s(arm.tag) == "sync" || s(arm.tag) == "run") && !layout_binds(e, l, arm, { { NO_TYPE, width::CTX - width::TAG } })) {
+						return false;
+					}
+				}
+				return true;
+			}
+			case Edge::CALL: {
+				const Edge::Call &c = p_edge.as<Edge::Call>();
+				const Callee::Op *op = c.callee.if_is<Callee::Op>();
+				if (!op || op->r.ref >= p.entries.size()) {
+					return true; // Refused where the call is emitted.
+				}
+				const Contract *callee = contract_of(s(p.entries[op->r.ref].name));
+				if (!callee) {
+					return true;
+				}
+				for (const ExitSpec &x : callee->exits) {
+					const Arm *arm = find_arm(c.arms, exit_tag(x.kind));
+					if (arm && !layout_binds(e, l, *arm, exit_payload(*callee, x.kind))) {
+						return false;
+					}
+				}
+				return true;
+			}
+			case Edge::ASK: {
+				const Edge::Ask &a = p_edge.as<Edge::Ask>();
+				if (a.op.ref >= p.requests.size()) {
+					return true;
+				}
+				for (const Reply &y : p.requests[a.op.ref].replies) {
+					const Arm *arm = find_arm(a.arms, s(y.tag).c_str());
+					if (arm && !layout_binds(e, l, *arm, typed(y.payload))) {
+						return false;
+					}
+				}
+				return true;
+			}
+			case Edge::PARK: {
+				const Edge::Park &k = p_edge.as<Edge::Park>();
+				const TyId a = ticket(atom_type(l, k.ticket));
+				if (a == NO_TYPE) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": park needs a Ticket[A]");
+				}
+				return define_type(e, l, k.resume, a) && define(e, l, k.stop, NO_TYPE, width::REASON);
+			}
+			default:
+				return true;
+		}
+	}
+
+	// Code -------------------------------------------------------------
+
+	std::vector<uint32_t> &code = image.code;
+	// Operands that wait for the code of a block: (position, block).
+	std::vector<std::pair<size_t, BlockId>> patches;
+
+	void emit(std::initializer_list<uint32_t> p_words) { code.insert(code.end(), p_words); }
+
+	bool atom(const Entry &e, uint32_t p_entry, const Atom &a, uint32_t &r_slot, uint32_t &r_width) {
+		Layout &l = layouts[p_entry];
+		if (const Atom::Var *v = a.if_is<Atom::Var>()) {
+			if (v->x >= l.width.size() || l.width[v->x] == NO_FORM) {
+				return fail(LoadError::MALFORMED, s(e.name) + ": a variable that nothing defines is read");
+			}
+			r_slot = l.offset[v->x];
+			r_width = l.width[v->x];
+			return true;
+		}
+		const Lit &lit = a.as<Atom::Lit>().l;
+		Slot value;
+		switch (lit.kind()) {
+			case Lit::INT:
+				value = Slot(lit.as<Lit::Int>().v);
+				break;
+			case Lit::BOOL:
+				value = lit.as<Lit::Bool>().b;
+				break;
+			case Lit::LOC: {
+				const std::string &text = s(lit.as<Lit::Loc>().text);
+				auto [it, added] = site_index.try_emplace(text, image.sites.size());
+				if (added) {
+					image.sites.push_back(text);
+				}
+				value = it->second;
+				break;
+			}
+			default:
+				return fail(LoadError::UNSUPPORTED, s(e.name) + ": a literal of a kind the executor has no form for");
+		}
+		EntryInfo &info = image.entries[p_entry];
+		auto [it, added] = l.literal_slot.try_emplace(value, uint32_t(info.literal_base + info.literals.size()));
+		if (added) {
+			info.literals.push_back(value);
+		}
+		r_slot = it->second;
+		r_width = 1;
+		return true;
+	}
+
+	bool expect(const Entry &e, uint32_t p_got, uint32_t p_want, const char *p_what) {
+		return p_got == p_want || fail(LoadError::MALFORMED, s(e.name) + ": " + p_what + " has " + std::to_string(p_got) + " slots where " + std::to_string(p_want) + " are due");
+	}
+
+	// The operands (slot width)* of atoms that fill the given widths.
+	bool operands(const Entry &e, uint32_t p_entry, const std::vector<Atom> &p_atoms, const std::vector<uint32_t> &p_widths, const char *p_what, std::vector<uint32_t> &r_out) {
+		if (p_atoms.size() != p_widths.size()) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": " + p_what + " takes " + std::to_string(p_widths.size()) + " values, given " + std::to_string(p_atoms.size()));
+		}
+		for (size_t i = 0; i < p_atoms.size(); i++) {
+			uint32_t slot, w;
+			if (p_widths[i] == NO_FORM) {
+				return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + p_what + " takes a type the executor has no form for");
+			}
+			if (!atom(e, p_entry, p_atoms[i], slot, w) || !expect(e, w, p_widths[i], p_what)) {
+				return false;
+			}
+			r_out.push_back(slot);
+			r_out.push_back(w);
+		}
+		return true;
+	}
+
+	std::vector<uint32_t> widths_of(const std::vector<TyId> &p_types) const {
+		std::vector<uint32_t> out;
+		for (TyId t : p_types) {
+			out.push_back(image.width(t));
+		}
+		return out;
+	}
+
+	// A pc for the target: its block's code when it moves nothing, else a
+	// JUMP emitted here. The pc goes to code[p_at] now or once the block has
+	// code.
+	bool target(const Entry &e, uint32_t p_entry, const Target &t, size_t p_at) {
+		if (t.block >= e.blocks.size()) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": a target past the blocks");
+		}
+		const Layout &l = layouts[p_entry];
+		const auto &params = e.blocks[t.block].params;
+		if (t.args.size() != params.size()) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": " + s(e.blocks[t.block].name) + " takes " + std::to_string(params.size()) + " values");
+		}
+		std::vector<Move> moves;
+		for (size_t i = 0; i < params.size(); i++) {
+			uint32_t slot, w;
+			if (!atom(e, p_entry, t.args[i], slot, w) || !expect(e, w, l.width[params[i].first], "a target argument")) {
+				return false;
+			}
+			if (w && slot != l.offset[params[i].first]) {
+				moves.push_back({ slot, l.offset[params[i].first], w });
+			}
+		}
+		if (moves.empty()) {
+			patches.push_back({ p_at, t.block });
+			return true;
+		}
+		code[p_at] = uint32_t(code.size());
+		jump(moves, t.block);
+		return true;
+	}
+
+	static bool overlap(const Move &a_dst, const Move &b_src) {
+		return a_dst.dst < b_src.src + b_src.width && b_src.src < a_dst.dst + a_dst.width;
+	}
+
+	// Moves all at once (spec §8.2.3 第 1 条: parallel binding).
+	void jump(std::vector<Move> moves, BlockId p_block) {
+		bool hazard = false;
+		for (size_t i = 0; i < moves.size(); i++) {
+			for (size_t j = i + 1; j < moves.size(); j++) {
+				hazard = hazard || overlap(moves[i], moves[j]);
+			}
+		}
+		if (hazard && moves.size() == 2 && !overlap(moves[1], moves[0])) {
+			std::swap(moves[0], moves[1]);
+			hazard = false;
+		}
+		const bool narrow = !hazard && moves.size() <= 2 && moves[0].width == 1 && moves.back().width == 1;
+		patches.push_back({ code.size() + 1, p_block });
+		if (narrow && moves.size() == 1) {
+			emit({ OP_JUMP1, 0, moves[0].src, moves[0].dst });
+		} else if (narrow) {
+			emit({ OP_JUMP2, 0, moves[0].src, moves[0].dst, moves[1].src, moves[1].dst });
+		} else {
+			emit({ OP_JUMPN, 0, uint32_t(moves.size()), hazard });
+			for (const Move &m : moves) {
+				emit({ m.src, m.dst, m.width });
+			}
+		}
+	}
+
+	// An arm record: pc k (dst width)*k.
+	bool arm(const Entry &e, uint32_t p_entry, const Arm &p_arm, size_t p_offset_at, size_t p_instruction) {
+		const Layout &l = layouts[p_entry];
+		code[p_offset_at] = uint32_t(code.size() - p_instruction);
+		const size_t record = code.size();
+		emit({ 0, uint32_t(p_arm.binds.size()) });
+		for (VarId x : p_arm.binds) {
+			emit({ l.offset[x], l.width[x] });
+		}
+		return target(e, p_entry, p_arm.target, record);
+	}
+
+	bool statement(const Entry &e, uint32_t p_entry, const Stmt &st) {
+		const Layout &l = layouts[p_entry];
+		switch (st.kind()) {
+			case Stmt::PURE: {
+				const Stmt::Pure &x = st.as<Stmt::Pure>();
+				const TyId a = empty_plus(x.ty);
+				const std::string &name = s(x.op.name);
+				if (a != NO_TYPE && (name == "Full" || name == "Empty")) {
+					if (name == "Empty") {
+						return x.args.empty() ? (emit({ OP_EMPTY, l.offset[x.dst], image.width(a) }), true) : fail(LoadError::MALFORMED, s(e.name) + ": Empty takes nothing");
+					}
+					std::vector<uint32_t> ops;
+					if (!operands(e, p_entry, x.args, { image.width(a) }, "Full", ops)) {
+						return false;
+					}
+					emit({ OP_FULL, l.offset[x.dst], ops[0], ops[1] });
+					return true;
+				}
+				// view(x): x as a value of its class's base, the same slots.
+				if (name == "view") {
+					std::vector<uint32_t> ops;
+					if (x.args.size() != 1 || image.width(x.ty) != width::OBJECT || !operands(e, p_entry, x.args, { width::OBJECT }, "view", ops)) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": view takes one object and gives one");
+					}
+					emit({ OP_MOVE, l.offset[x.dst], ops[0], ops[1] });
+					return true;
+				}
+				const PrimInfo *prim = nullptr;
+				for (const PrimInfo &q : PRIMS) {
+					prim = name == q.name ? &q : prim;
+				}
+				if (!prim) {
+					return fail(LoadError::UNBOUND, s(e.name) + ": no primitive " + name);
+				}
+				if (!x.op.args.empty()) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + name + " with static arguments");
+				}
+				if (x.args.size() != prim->arity || scalar(x.ty) != prim->result) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": " + name + " takes other operands or gives another type");
+				}
+				code.push_back(prim->op);
+				code.push_back(l.offset[x.dst]);
+				for (uint32_t i = 0; i < prim->arity; i++) {
+					uint32_t slot, w;
+					if (!atom(e, p_entry, x.args[i], slot, w)) {
+						return false;
+					}
+					const TyId t = atom_type(l, x.args[i]);
+					const Atom::Lit *lit = x.args[i].if_is<Atom::Lit>();
+					const Scalar kind = lit ? (lit->l.kind() == Lit::INT ? Scalar::INT : (lit->l.kind() == Lit::BOOL ? Scalar::BOOL : Scalar::NONE)) : scalar(t);
+					if (kind != prim->args[i]) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": operand " + std::to_string(i) + " of " + name + " has another type");
+					}
+					code.push_back(slot);
+				}
+				return true;
+			}
+			case Stmt::LOAD:
+			case Stmt::SWAP: {
+				const bool swap = st.kind() == Stmt::SWAP;
+				const OpRef &op = swap ? st.as<Stmt::Swap>().op : st.as<Stmt::Load>().op;
+				const std::vector<Atom> &args = swap ? st.as<Stmt::Swap>().args : st.as<Stmt::Load>().args;
+				const VarId dst = swap ? st.as<Stmt::Swap>().dst : st.as<Stmt::Load>().dst;
+				if (op.ref >= p.storages.size()) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": no storage family " + s(op.name));
+				}
+				if (!op.args.empty()) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + s(op.name) + " with static arguments");
+				}
+				const Storage &family = p.storages[op.ref];
+				const uint32_t content = image.width(family.content);
+				if (content == NO_FORM) {
+					return fail(LoadError::UNSUPPORTED, s(family.name) + " holds a type the executor has no form for");
+				}
+				if (!expect(e, l.width[dst], content + width::TAG, "the result of a load or swap")) {
+					return false;
+				}
+				std::vector<uint32_t> ops;
+				if (!operands(e, p_entry, args, widths_of(family.locators), "a storage locator", ops)) {
+					return false;
+				}
+				storage_used[op.ref] = true;
+				emit({ swap ? OP_SWAP : OP_LOAD, op.ref, l.offset[dst], uint32_t(args.size()) });
+				code.insert(code.end(), ops.begin(), ops.end());
+				if (swap) {
+					uint32_t slot = NO_SLOT, w = content;
+					if (st.as<Stmt::Swap>().new_ && !atom(e, p_entry, *st.as<Stmt::Swap>().new_, slot, w)) {
+						return false;
+					}
+					if (!expect(e, w, content, "the value stored")) {
+						return false;
+					}
+					code.push_back(slot);
+				}
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool hand(const Entry &e, uint32_t p_entry, const std::vector<VarId> &p_hand) {
+		const Layout &l = layouts[p_entry];
+		if (!p_hand.empty() && !image.entries[p_entry].final) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": only a final exit hands holdings on");
+		}
+		code.push_back(uint32_t(p_hand.size()));
+		for (VarId x : p_hand) {
+			if (x >= l.width.size() || l.width[x] == NO_FORM) {
+				return fail(LoadError::MALFORMED, s(e.name) + ": hand lists a variable that nothing defines");
+			}
+			emit({ l.offset[x], l.width[x], l.type[x] });
+		}
+		return true;
+	}
+
+	bool allows(const Entry &e, uint32_t p_entry, ExitKind p_kind) {
+		for (const ExitSpec &x : image.entries[p_entry].contract->exits) {
+			if (x.kind == p_kind) {
+				return true;
+			}
+		}
+		return fail(LoadError::MALFORMED, s(e.name) + ": its contract has no " + exit_tag(p_kind) + " exit");
+	}
+
+	bool edge(const Entry &e, uint32_t p_entry, const Edge &p_edge) {
+		const size_t at = code.size();
+		switch (p_edge.kind()) {
+			case Edge::JUMP:
+				emit({ OP_JUMP, 0 });
+				return target(e, p_entry, p_edge.as<Edge::Jump>().t, at + 1);
+			case Edge::CASE: {
+				const Edge::Case &c = p_edge.as<Edge::Case>();
+				uint32_t slot, w;
+				if (!atom(e, p_entry, c.scrut, slot, w)) {
+					return false;
+				}
+				const TyId type = atom_type(layouts[p_entry], c.scrut);
+				const Atom::Lit *lit = c.scrut.if_is<Atom::Lit>();
+				if ((lit && lit->l.kind() == Lit::BOOL) || scalar(type) == Scalar::BOOL) {
+					const Arm *yes = find_arm(c.arms, "true");
+					const Arm *no = find_arm(c.arms, "false");
+					if (!yes || !no || !yes->binds.empty() || !no->binds.empty()) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": a case on a bool needs the arms true() and false()");
+					}
+					emit({ OP_BR, slot, 0, 0 });
+					return target(e, p_entry, yes->target, at + 2) && target(e, p_entry, no->target, at + 3);
+				}
+				const Layout &l = layouts[p_entry];
+				if (is_named(type, "Ctx")) {
+					const Arm *sync = find_arm(c.arms, "sync");
+					const Arm *run = find_arm(c.arms, "run");
+					if (!sync || !run || sync->binds.size() != 1 || run->binds.size() != 1) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": a case on Ctx needs the arms sync(i) and run(t)");
+					}
+					emit({ OP_CASE, slot, width::CTX - width::TAG, 0, l.offset[sync->binds[0]], 0, l.offset[run->binds[0]] });
+					return target(e, p_entry, sync->target, at + 3) && target(e, p_entry, run->target, at + 5);
+				}
+				const TyId a = empty_plus(type);
+				const Arm *empty = find_arm(c.arms, "Empty");
+				const Arm *full = find_arm(c.arms, "Full");
+				if (a == NO_TYPE) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a case on a type other than bool, Empty+A or Ctx");
+				}
+				if (!empty || !full || !empty->binds.empty() || full->binds.size() != 1) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": a case on Empty+A needs the arms Empty() and Full(x)");
+				}
+				emit({ OP_CASE, slot, image.width(a), 0, NO_SLOT, 0, l.offset[full->binds[0]] });
+				return target(e, p_entry, empty->target, at + 3) && target(e, p_entry, full->target, at + 5);
+			}
+			case Edge::CALL: {
+				const Edge::Call &c = p_edge.as<Edge::Call>();
+				const Callee::Op *op = c.callee.if_is<Callee::Op>();
+				if (!op) {
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a call through a function value");
+				}
+				if (op->r.ref >= p.entries.size() || !op->r.args.empty()) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": a call to no entry of the program");
+				}
+				const EntryInfo &callee = image.entries[op->r.ref];
+				if (callee.final || callee.parks) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": a call to " + callee.name + ", which a task or the host starts");
+				}
+				std::vector<uint32_t> ops;
+				if (!operands(e, p_entry, c.args, callee.param_widths, "a call", ops)) {
+					return false;
+				}
+				emit({ OP_CALL, op->r.ref, 0, 0, 0, uint32_t(c.args.size()) });
+				for (size_t i = 0; i < c.args.size(); i++) {
+					emit({ ops[2 * i], callee.param_slots[i], ops[2 * i + 1] });
+				}
+				// An entry with no `end stop` cannot stop, so its stop exit needs no
+				// arm (lean/CoreK/Check.lean, Entry.mayStop).
+				bool may_stop = false;
+				for (const Block &b : p.entries[op->r.ref].blocks) {
+					may_stop = may_stop || b.edge.kind() == Edge::END_STOP;
+				}
+				for (const ExitSpec &x : callee.contract->exits) {
+					const Arm *a = find_arm(c.arms, exit_tag(x.kind));
+					if (!a && x.kind == ExitKind::STOP && !may_stop) {
+						continue;
+					}
+					if (!a) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": the call to " + callee.name + " has no arm " + exit_tag(x.kind));
+					}
+					if (!arm(e, p_entry, *a, at + 2 + uint32_t(x.kind), at)) {
+						return false;
+					}
+				}
+				return true;
+			}
+			case Edge::ASK: {
+				const Edge::Ask &a = p_edge.as<Edge::Ask>();
+				if (a.op.ref >= p.requests.size()) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": no request " + s(a.op.name));
+				}
+				const Request &r = p.requests[a.op.ref];
+				std::vector<uint32_t> ops;
+				if (!operands(e, p_entry, a.args, widths_of(r.params), "a request", ops)) {
+					return false;
+				}
+				uint32_t site;
+				if (!ask_site(a.op.ref, a.op.args, site)) {
+					return false;
+				}
+				uint32_t payload = 0;
+				for (const Reply &y : r.replies) {
+					uint32_t w = 0;
+					for (TyId t : y.payload) {
+						w += image.width(t);
+					}
+					payload = std::max(payload, w);
+				}
+				emit({ OP_ASK, site, payload, uint32_t(a.args.size()) });
+				code.insert(code.end(), ops.begin(), ops.end());
+				code.push_back(uint32_t(r.replies.size()));
+				const size_t offsets = code.size();
+				code.resize(code.size() + r.replies.size());
+				for (size_t i = 0; i < r.replies.size(); i++) {
+					const Arm *y = find_arm(a.arms, s(r.replies[i].tag).c_str());
+					if (!y) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": " + s(r.name) + " has no arm " + s(r.replies[i].tag));
+					}
+					if (!arm(e, p_entry, *y, offsets + i, at)) {
+						return false;
+					}
+				}
+				return true;
+			}
+			case Edge::PARK: {
+				const Edge::Park &k = p_edge.as<Edge::Park>();
+				uint32_t slot, w;
+				if (!atom(e, p_entry, k.ticket, slot, w)) {
+					return false;
+				}
+				const Layout &l = layouts[p_entry];
+				emit({ OP_PARK, slot, 0, l.offset[k.resume], l.width[k.resume], 0, l.offset[k.stop], l.type[k.resume] });
+				return target(e, p_entry, k.on_resume, at + 2) && target(e, p_entry, k.on_stop, at + 5);
+			}
+			case Edge::END_OK: {
+				const Edge::EndOk &x = p_edge.as<Edge::EndOk>();
+				std::vector<uint32_t> ops;
+				if (!allows(e, p_entry, ExitKind::OK) || !operands(e, p_entry, x.vals, widths_of(image.entries[p_entry].contract->outputs), "ok", ops)) {
+					return false;
+				}
+				emit({ OP_END_OK, uint32_t(x.vals.size()) });
+				code.insert(code.end(), ops.begin(), ops.end());
+				return hand(e, p_entry, x.hand);
+			}
+			case Edge::END_FAULT:
+			case Edge::END_STOP: {
+				const bool fault = p_edge.kind() == Edge::END_FAULT;
+				const Atom &a = fault ? p_edge.as<Edge::EndFault>().a : p_edge.as<Edge::EndStop>().a;
+				uint32_t slot, w;
+				if (!allows(e, p_entry, fault ? ExitKind::FAULT : ExitKind::STOP) || !atom(e, p_entry, a, slot, w) || !expect(e, w, 1, fault ? "fault" : "stop")) {
+					return false;
+				}
+				emit({ fault ? OP_END_FAULT : OP_END_STOP, slot });
+				return hand(e, p_entry, fault ? p_edge.as<Edge::EndFault>().hand : p_edge.as<Edge::EndStop>().hand);
+			}
+		}
+		return false;
+	}
+
+	bool ask_site(uint32_t p_request, const std::vector<TyId> &p_static, uint32_t &r_site) {
+		auto [it, added] = ask_sites.try_emplace({ p_request, p_static }, uint32_t(image.asks.size()));
+		if (added) {
+			for (TyId t : p_static) {
+				if (t >= p.types.size()) {
+					return fail(LoadError::MALFORMED, "a static argument past the types");
+				}
+			}
+			RequestFn fn{};
+			std::string why;
+			if (!host.bind_request(image, p_request, p_static, fn, why)) {
+				return fail(LoadError::UNBOUND, image.request_text(p_request) + ": " + why);
+			}
+			image.asks.push_back(fn);
+		}
+		r_site = it->second;
+		return true;
+	}
+
+	bool emit_entry(uint32_t p_entry) {
+		const Entry &e = p.entries[p_entry];
+		EntryInfo &info = image.entries[p_entry];
+		patches.clear();
+		std::vector<uint32_t> block_pc(e.blocks.size());
+		for (size_t b = 0; b < e.blocks.size(); b++) {
+			block_pc[b] = uint32_t(code.size());
+			for (const Stmt &st : e.blocks[b].stmts) {
+				if (!statement(e, p_entry, st)) {
+					return false;
+				}
+			}
+			if (!edge(e, p_entry, e.blocks[b].edge)) {
+				return false;
+			}
+		}
+		for (const auto &[at, block] : patches) {
+			code[at] = block_pc[block];
+		}
+		info.start = block_pc[0];
+		info.slots = info.literal_base + uint32_t(info.literals.size());
+		return true;
+	}
+
+	bool run() {
+		if (!load_types()) {
+			return false;
+		}
+		image.entries.resize(p.entries.size());
+		layouts.resize(p.entries.size());
+		for (uint32_t i = 0; i < p.entries.size(); i++) {
+			if (!layout_entry(i)) {
+				return false;
+			}
+		}
+		storage_used.assign(p.storages.size(), false);
+		for (uint32_t i = 0; i < p.entries.size(); i++) {
+			if (!emit_entry(i)) {
+				return false;
+			}
+		}
+		image.storages.resize(p.storages.size());
+		for (uint32_t i = 0; i < p.storages.size(); i++) {
+			std::string why;
+			if (storage_used[i] && !host.bind_storage(image, i, image.storages[i], why)) {
+				return fail(LoadError::UNBOUND, image.storage_text(i) + ": " + why);
+			}
+		}
+		return true;
+	}
+};
+
+} // namespace
+
+bool Image::owns(k::TyId p_type) const {
+	const k::Program &p = source.program;
+	if (p_type >= p.types.size()) {
+		return false;
+	}
+	const k::TyId cls = p.types[p_type].kind() == k::TyNode::EMPTY_PLUS ? p.types[p_type].as<k::TyNode::EmptyPlus>().a : p_type;
+	const k::TyNode::Named *named = p.types[cls].if_is<k::TyNode::Named>();
+	if (!named || !named->args.empty()) {
+		return false;
+	}
+	bool declared = false;
+	for (const k::TypeDecl &d : p.type_decls) {
+		const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
+		declared = declared || (c && str(c->name) == str(named->name));
+	}
+	for (const k::Request &r : p.requests) {
+		if (declared && r.releases && !r.params.empty() && r.params[0] == cls) {
+			return true;
+		}
+	}
+	return false;
+}
+
+std::string Image::type_text(k::TyId p_type) const {
+	return print_type(source, p_type);
+}
+
+std::string Image::storage_text(uint32_t p_storage) const {
+	return print_storage(source, p_storage);
+}
+
+std::string Image::request_text(uint32_t p_request) const {
+	return print_request(source, p_request);
+}
+
+ValueKind Image::kind(k::TyId p_type, k::TyId &r_inner) const {
+	const k::Program &p = source.program;
+	if (p_type >= p.types.size() || widths[p_type] == NO_FORM) {
+		return ValueKind::OTHER;
+	}
+	const k::TyNode &n = p.types[p_type];
+	if (const k::TyNode::Borrow *b = n.if_is<k::TyNode::Borrow>()) {
+		return kind(b->a, r_inner);
+	}
+	if (const k::TyNode::EmptyPlus *e = n.if_is<k::TyNode::EmptyPlus>()) {
+		r_inner = e->a;
+		return ValueKind::EMPTY_PLUS;
+	}
+	if (n.kind() == k::TyNode::TUPLE) {
+		return ValueKind::TUPLE;
+	}
+	if (n.kind() == k::TyNode::OPTION) {
+		return ValueKind::OBJECT;
+	}
+	const std::string &name = str(n.as<k::TyNode::Named>().name);
+	if (name == "Ticket") {
+		r_inner = n.as<k::TyNode::Named>().args[0];
+		return ValueKind::TICKET;
+	}
+	static const std::pair<const char *, ValueKind> NAMES[] = {
+		{ "int", ValueKind::INT },
+		{ "bool", ValueKind::BOOL },
+		{ "Fault", ValueKind::FAULT },
+		{ "Reason", ValueKind::REASON },
+		{ "Site", ValueKind::SITE },
+		{ "Task", ValueKind::TASK },
+		{ "Ctx", ValueKind::CTX },
+	};
+	for (const auto &[text, kind] : NAMES) {
+		if (name == text) {
+			return kind;
+		}
+	}
+	return ValueKind::OBJECT;
+}
+
+int32_t Image::find_entry(const std::string &p_name) const {
+	for (size_t i = 0; i < entries.size(); i++) {
+		if (entries[i].name == p_name) {
+			return int32_t(i);
+		}
+	}
+	return -1;
+}
+
+std::shared_ptr<const Image> load(const uint8_t *p_data, size_t p_size, Host &p_host, bool p_require_admission, LoadError &r_error) {
+	std::shared_ptr<Image> image = std::make_shared<Image>();
+	std::string why;
+	if (!k::decode(p_data, p_size, image->source, why)) {
+		r_error = { LoadError::CORRUPT, why };
+		return nullptr;
+	}
+	const k::Header &h = image->source.header;
+	if (p_require_admission && (h.checker_id != k::CHECKER_ID || h.admitted_hash != h.body_hash)) {
+		r_error = { LoadError::NOT_ADMITTED, "no checker of this build admitted the program" };
+		return nullptr;
+	}
+	if (!Loader(*image, p_host, r_error).run()) {
+		return nullptr;
+	}
+	return image;
+}
+
+} // namespace petrichor::exec

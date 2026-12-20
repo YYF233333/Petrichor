@@ -1,0 +1,68 @@
+#include "doctest.h"
+#include "exec/exec.h"
+#include "exec/print.h"
+#include "fixtures.h"
+
+#include <string>
+
+// The artifact format (src/exec/format_gen.py): what Lean writes, C++ reads
+// back to the program that Lean printed, and the admission it records.
+
+namespace {
+
+using namespace petrichor;
+using namespace petrichor::exec;
+
+// Binds every storage family and request to one that does nothing.
+class NullHost : public Host {
+public:
+	bool bind_storage(const Image &, uint32_t, StorageFns &r_fns, std::string &) override {
+		r_fns = { [](Thread &, void *, const Slot *, Slot *) {}, [](Thread &, void *, const Slot *, const Slot *, Slot *) {}, nullptr };
+		return true;
+	}
+	bool bind_request(const Image &, uint32_t, const std::vector<k::TyId> &, RequestFn &r_fn, std::string &) override {
+		r_fn = { [](Thread &, void *, const Slot *, Slot *) { return 0u; }, nullptr };
+		return true;
+	}
+};
+
+TEST_CASE("Each test program that Lean encodes prints in C++ as Lean prints it") {
+	size_t count;
+	const tests::Fixture *all = tests::fixtures(count);
+	REQUIRE(count > 0);
+	for (size_t i = 0; i < count; i++) {
+		INFO(all[i].path);
+		k::Artifact artifact;
+		std::string error;
+		REQUIRE_MESSAGE(k::decode(all[i].artifact, all[i].size, artifact, error), error);
+		CHECK(print(artifact) == all[i].text);
+	}
+}
+
+TEST_CASE("An artifact records the admission of exactly the programs that the checker accepts") {
+	size_t count;
+	const tests::Fixture *all = tests::fixtures(count);
+	int accepted = 0, rejected = 0;
+	for (size_t i = 0; i < count; i++) {
+		const std::string path = all[i].path;
+		const bool accept = path.rfind("core-k/check/accept/", 0) == 0;
+		if (!accept && path.rfind("core-k/check/reject/", 0) != 0) {
+			continue;
+		}
+		INFO(path);
+		NullHost host;
+		LoadError error;
+		const bool loaded = load(all[i].artifact, all[i].size, host, true, error) != nullptr;
+		if (accept) {
+			CHECK_MESSAGE(loaded, error.detail);
+			accepted++;
+		} else {
+			CHECK((!loaded && error.kind == LoadError::NOT_ADMITTED));
+			rejected++;
+		}
+	}
+	CHECK(accepted > 0);
+	CHECK(rejected > 0);
+}
+
+} // namespace

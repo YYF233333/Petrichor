@@ -28,6 +28,13 @@ name = "coree-test"
 root = "MainE"
 moreLeanArgs = ["-j1", "-M1200"]
 
+# Problem P90 (lean/Problems/P90.json): Lean's Core-K semantics on the runs
+# of tests/exec/runs.txt, the cases the C++ executor runs.
+[[lean_exe]]
+name = "corek-trace"
+root = "Problems.P90"
+moreLeanArgs = ["-j1", "-M1200"]
+
 # The scalar primitives and the rows of Σ④ (src/ops/ops.txt has the rest of
 # the operation table). The C++ build compiles the C emitted for Ops.Prims and
 # reads what ops-gen writes (SConstruct).
@@ -38,4 +45,19 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 [[lean_exe]]
 name = "ops-gen"
 root = "Ops.Gen"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# The artifact form of Core-K programs, which src/exec/format_gen.py writes
+# into the build tree from CoreK/Syntax.lean, with the C++ decoder: SConstruct
+# generates it, builds it and encodes the test programs with k-artifact.
+[[lean_lib]]
+name = "KArtifact"
+roots = ["KArtifact.Codec"]
+srcDir = "../build/gen/lean"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_exe]]
+name = "k-artifact"
+srcDir = "../build/gen/lean"
+root = "KArtifact.Main"
 moreLeanArgs = ["-j1", "-M1200"]
