@@ -303,6 +303,8 @@ def caseTag : Value → Option (String × List Value)
   | .bool b => some (if b then "true" else "false", [])
   | .empty => some ("Empty", [])
   | .full w => some ("Full", [w])
+  | .ctx .sync i => some ("sync", [.int (Int64.ofNat i)])
+  | .ctx .run t => some ("run", [.obj (UInt64.ofNat t)])
   | _ => none
 
 def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State :=

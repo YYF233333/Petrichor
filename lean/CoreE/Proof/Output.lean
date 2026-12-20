@@ -244,9 +244,9 @@ def viewCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (a : Atom) : Cfg :=
   else { c with ctl := .ret [.var x] }
 
 /-- The exits of entry `f` (contract `ce`) that a `call` of it has arms for:
-all but a stop exit when `f` cannot stop. -/
-def callExits (cx : LCx) (f : UInt32) (ce : Contract) : List ExitSpec :=
-  ce.exits.toList.filter fun x => x.kind != .stop || cx.stops[f.toNat]?.getD false
+all but a stop exit where the caller runs only in sync(i), which never stops. -/
+def callExits (cx : LCx) (ce : Contract) : List ExitSpec :=
+  ce.exits.toList.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
 
 /-- An exit of a called entry as the reply it is to the caller's `op`. -/
 def exitReply (cx : LCx) (ce : Contract) (x : ExitSpec) : Reply :=
@@ -409,14 +409,14 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
         (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray rq.take)) } held1 ay.2)) →
       OpImpl cx ke T W c [] [] (.ask (opRef rq.name r) as.toArray l arms.toArray)
   /-- `direct f`: a `call` with one arm per exit of `f`, but none for stop
-  where `f` cannot stop (`LCx.stops`); an arm's block is the one a reply of
+  where the caller runs only in sync(i); an arm's block is the one a reply of
   that kind leads to (`exitReply`). -/
   | direct {c : Cfg} {f : UInt32} {fe : EEntry} {ce : Contract} {l : String} {as : List Atom}
       {held1 : List (Nat × VarId)} {arms : List Arm} :
       c.ctl = .exec (.direct f) l as → cx.p.entries[f.toNat]? = some fe → cx.sig.contractOf fe.name = some ce →
       ce.final = false → takeS c.held as (cx.sig.ownPos ce.inputs).toList = some held1 →
-      arms.length = (callExits cx f ce).length →
-      (∀ ax ∈ arms.zip (callExits cx f ce), ArmTo ke T W c.live ax.1 ax.2.kind.tag (exitReply cx ce ax.2).payload.toList
+      arms.length = (callExits cx ce).length →
+      (∀ ax ∈ arms.zip (callExits cx ce), ArmTo ke T W c.live ax.1 ax.2.kind.tag (exitReply cx ce ax.2).payload.toList
         (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
           held1 (exitReply cx ce ax.2))) →
       OpImpl cx ke T W c [] [] (.call (.op (opRef fe.name f)) as.toArray l arms.toArray)

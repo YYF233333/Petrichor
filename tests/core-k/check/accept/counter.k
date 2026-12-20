@@ -52,12 +52,12 @@ block script.Counter.tick ok1 uses [ctx_0, self_1]
 block script.Counter.tick waiting2 uses [ctx_0, self_1]
 block script.Counter.tick woke3 uses [ctx_0, self_1]
 block script.Counter.tick ok4 uses [ctx_0, self_1]
-block script.Counter.tick bad6 uses [ctx_0, self_1]
-block script.Counter.tick ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
-block script.Counter.tick bad11 uses [ctx_0, self_1, t_5]
-block script.Counter.tick ok13 uses [ctx_0, self_1, t_5] facts [@rt.object_alive(t_5)]
-block script.Counter.tick bad15 uses [ctx_0, self_1, t_2]
-block script.Counter.tick ok17 uses [ctx_0, self_1, t_2] facts [@rt.object_alive(t_2)]
+block script.Counter.tick bad7 uses [ctx_0, self_1]
+block script.Counter.tick ok9 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
+block script.Counter.tick bad12 uses [ctx_0, self_1, t_5]
+block script.Counter.tick ok14 uses [ctx_0, self_1, t_5] facts [@rt.object_alive(t_5)]
+block script.Counter.tick bad16 uses [ctx_0, self_1, t_2]
+block script.Counter.tick ok18 uses [ctx_0, self_1, t_2] facts [@rt.object_alive(t_2)]
 block script.Counter._ready started1 uses [ctx_0, self_1]
 block script.Counter._ready done2 uses [ctx_0, self_1, t_4]
 block script.Counter._ready rel3 uses [ctx_0, self_1]
@@ -212,71 +212,74 @@ ok25():
 script.Counter.tick(Ctx, script.Counter) -> () {
 start0(ctx_0: Ctx, self_1: script.Counter):
     t_2: Node = pure view(self_1)
-    ok_28: bool = check @rt.object_alive(t_2)
-    case ok_28 {
-        false() -> bad15()
-        true() -> ok17()
+    ok_30: bool = check @rt.object_alive(t_2)
+    case ok_30 {
+        false() -> bad16()
+        true() -> ok18()
     }
 ok1(z_4: SceneTree):
     t_5: Object = pure view(z_4)
-    ok_23: bool = check @rt.object_alive(t_5)
-    case ok_23 {
-        false() -> bad11()
-        true() -> ok13()
+    ok_25: bool = check @rt.object_alive(t_5)
+    case ok_25 {
+        false() -> bad12()
+        true() -> ok14()
     }
 waiting2(z_7: Ticket[()]):
     park z_7 {
-        resume(v_17) -> woke3(v_17),
-        stop(why_18) -> stopped9(why_18)
+        resume(v_19) -> woke3(v_19),
+        stop(why_20) -> stopped10(why_20)
     }
 woke3(z_8: ()):
-    ok_15: bool = check depthOk(@rt.depth())
-    case ok_15 {
-        false() -> bad6()
-        true() -> ok8()
+    ok_17: bool = check depthOk(@rt.depth())
+    case ok_17 {
+        false() -> bad7()
+        true() -> ok9()
     }
 ok4(z_10: int):
     end ok()
 fault5(z_12: Fault):
     end fault(z_12)
-bad6():
+stop6(z_14: Reason):
+    end stop(z_14)
+bad7():
     ask rt.fail.CallDepth(L0_8_12) @L0_8_12 {
-        failed(y_13) -> failed7(y_13)
+        failed(y_15) -> failed8(y_15)
     }
-failed7(z_14: Fault):
-    end fault(z_14)
-ok8():
+failed8(z_16: Fault):
+    end fault(z_16)
+ok9():
     call script.Counter.step(ctx_0, self_1, 10) @L0_8_12 {
         ok(y_9) -> ok4(y_9)
         fault(y_11) -> fault5(y_11)
+        stop(y_13) -> stop6(y_13)
     }
-stopped9(z_16: Reason):
-    end stop(z_16)
-failed10(z_20: Fault):
-    end fault(z_20)
-bad11():
-    ask rt.fail.SignalSourceGone(L0_0_7) @L0_0_7 {
-        failed(y_21) -> failed12(y_21)
-    }
-failed12(z_22: Fault):
+stopped10(z_18: Reason):
+    end stop(z_18)
+failed11(z_22: Fault):
     end fault(z_22)
-ok13():
+bad12():
+    ask rt.fail.SignalSourceGone(L0_0_7) @L0_0_7 {
+        failed(y_23) -> failed13(y_23)
+    }
+failed13(z_24: Fault):
+    end fault(z_24)
+ok14():
     ask task.wait_signal.SceneTree.process_frame(t_5) @L0_0_7 {
         waiting(y_6) -> waiting2(y_6)
-        failed(y_19) -> failed10(y_19)
+        failed(y_21) -> failed11(y_21)
     }
-null14(z_25: Fault):
-    end fault(z_25)
-bad15():
-    ask rt.fail.ObjectFreed(L0_1_4) @L0_1_4 {
-        failed(y_26) -> failed16(y_26)
-    }
-failed16(z_27: Fault):
+null15(z_27: Fault):
     end fault(z_27)
-ok17():
+bad16():
+    ask rt.fail.ObjectFreed(L0_1_4) @L0_1_4 {
+        failed(y_28) -> failed17(y_28)
+    }
+failed17(z_29: Fault):
+    end fault(z_29)
+ok18():
     ask engine.call.Node.get_tree(t_2) @L0_1_4 {
         ok(y_3) -> ok1(y_3)
-        null(y_24) -> null14(y_24)
+        null(y_26) -> null15(y_26)
     }
 }
 

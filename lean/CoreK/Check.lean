@@ -204,6 +204,10 @@ def Program.findTy (p : Program) (k : Kind) : TyId :=
   | some i => UInt32.ofNat i
   | none => noRef
 
+/-- The id of type `n`, or `noRef`. -/
+def Program.tyIdOf (p : Program) (n : TyNode) : TyId :=
+  ((p.types.findIdx? (· == n)).map UInt32.ofNat).getD noRef
+
 def Program.contractOf (p : Program) (name : String) : Option Contract :=
   p.contracts.find? (·.name == name)
 
@@ -233,6 +237,7 @@ def Prim.sig : Prim → PrimSig
   | .notBool => ⟨[.bool], .bool⟩
   | .eqBool => ⟨[.bool, .bool], .bool⟩
   | .divisorOk | .depthOk => ⟨[.int], .bool⟩
+  | .isRun => ⟨[.ctx], .bool⟩
 
 /-! ## Definition sites -/
 
@@ -291,12 +296,16 @@ structure Ctx where
   c : Contract
   faultTy : TyId
   reasonTy : TyId
+  /-- `int` and `&Task`: what the `sync` and `run` arms of a `case` on a `Ctx` bind. -/
+  intTy : TyId
+  taskRefTy : TyId
 
 def ctxOf (p : Program) (eid : Nat) : Ctx :=
   let e := p.entries[eid]?.getD default
   { p, e, ds := defSites e
     c := (p.contractOf e.name).getD default
-    faultTy := p.findTy .fault, reasonTy := p.findTy .reason }
+    faultTy := p.findTy .fault, reasonTy := p.findTy .reason
+    intTy := p.findTy .int, taskRefTy := p.tyIdOf (.borrow (p.tyIdOf (.named "Task" #[]))) }
 
 def Ctx.varTy (cx : Ctx) (x : VarId) : TyId := varTyAt cx.e (siteOf cx.ds x)
 
@@ -360,10 +369,20 @@ def Ctx.live (cx : Ctx) (S : List VarId) : Atom → Bool
   | .var x => !cx.p.owns (cx.varTy x) || S.contains x
   | .lit _ => true
 
+/-- Block `b` ends in a `case` on a `Ctx`, whose `run` arm lends the running
+task for as long as the run lasts. -/
+def Ctx.ctxCase (cx : Ctx) (b : Nat) : Bool :=
+  match (cx.e.blocks[b]?).map (·.edge) with
+  | some (Edge.case (Atom.var x) _) => cx.kind (cx.varTy x) == .ctx
+  | _ => false
+
 /-- A borrow read from a slot (by `load`, or a `case` on one). Unlike a borrowed
 input, it is good only until the next `swap` or yield (§8.2.3 point 3). -/
 def Ctx.slotBorrow (cx : Ctx) (x : VarId) : Bool :=
-  cx.p.borrowish (cx.varTy x) && !(siteOf cx.ds x matches .param ..)
+  cx.p.borrowish (cx.varTy x) && (match siteOf cx.ds x with
+    | .param .. => false
+    | .arm d _ _ => !cx.ctxCase d
+    | _ => true)
 
 /-- No `swap` among statements `j + 1` to `i - 1` of block `b`. -/
 def Ctx.noSwap (cx : Ctx) (b j i : Nat) : Bool :=
@@ -486,6 +505,15 @@ def Ctx.armFact (cx : Ctx) (b n : Nat) (x : VarId) : List Fact :=
 /-- The facts of block `b` that still hold after a `call`, `ask` or `park`:
 code that the step runs may change any slot (§8.2.3 point 4). -/
 def Ctx.kept (cx : Ctx) (b : Nat) : List Fact := (cx.facts b).toList.filter (!·.reads)
+
+/-- That `Ctx` value `x` is `run(t)`. -/
+def isRunOf (x : VarId) : Fact := { pred := Prim.isRun.name, args := #[.var x] }
+
+/-- Block `b` runs only in `run(t)`: the entry accepts no other context, or the
+block knows a fact `isRun` (§8.2.3 point 5). Every `Ctx` value of a run is the
+run's context, so any such fact will do. -/
+def Ctx.inRun (cx : Ctx) (b : Nat) : Bool :=
+  cx.c.ctxs == [.run] || (cx.facts b).any (·.pred == Prim.isRun.name)
 
 /-- An argument of a `check` at position `i` of block `b` gives a `k`: a usable
 atom, or a read of a read-only family on usable locators. A locator of a class
@@ -665,9 +693,6 @@ def lentLive (cx : Ctx) (S : List VarId) (args : Array Atom) (lent : List Nat) :
 
 def findArm (arms : Array Arm) (tag : String) : Option Arm := arms.find? (·.tag == tag)
 
-/-- The entry can exit by stop: one of its blocks ends in `end stop`. -/
-def Entry.mayStop (e : Entry) : Bool := e.blocks.any fun b => b.edge matches .endStop ..
-
 def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : CheckM Unit := do
   let w := cx.where_ b
   match edge with
@@ -690,7 +715,13 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
         let arm := arms[j]?.getD default
         let tys := if arm.tag == "Full" then #[c] else #[]
         checkArm cx b n (refine S x arm.binds) (cx.facts b).toList tys #[] arm
-    | _ => fail w .subset "case-type" fun _ => "case on a type other than bool or Empty+B"
+    | .ctx =>
+      checkCover w #["sync", "run"] arms
+      forIdx arms.size fun j =>
+        let arm := arms[j]?.getD default
+        if arm.tag == "run" then checkArm cx b n S ((cx.facts b).toList ++ [isRunOf x]) #[cx.taskRefTy] #[] arm
+        else checkArm cx b n S (cx.facts b).toList #[cx.intTy] #[] arm
+    | _ => fail w .subset "case-type" fun _ => "case on a type other than bool, Empty+B or Ctx"
   | .call (.var _) _ _ _ => fail w .subset "call-value" fun _ => "call through a function value"
   | .call (.op o) args _ arms =>
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
@@ -709,8 +740,12 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     let some S' := takeAll S (picks args (cx.p.ownPos c.inputs)) | fail w .inv2 "take-unheld" fun _ => s!"{o.name} takes a holding not held"
     req (lentLive cx S' args ((List.range args.size).filter fun j => cx.p.isBorrow (c.inputs[j]?.getD noRef)))
       w .inv2 "moved" fun _ => s!"{o.name} borrows a value after it moved"
-    -- An entry with no `end stop` cannot stop, so its stop exit needs no arm.
-    let needs := c.exits.filter fun x => x.kind != .stop || ce.mayStop
+    -- A sync context never stops (§8.2.3 point 5): a caller that runs only in
+    -- sync(i) takes no stop arm, and the stop arm learns that this run is run(t).
+    let needs := c.exits.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
+    let ran := (args.toList.zip c.inputs.toList).filterMap fun
+      | (.var y, t) => if cx.kind t == .ctx then some (isRunOf y) else none
+      | _ => none
     checkCover w (needs.map (·.kind.tag)) (arms.filter fun a => needs.any (·.kind.tag == a.tag))
     forIdx arms.size fun j =>
       let tag := (arms[j]?.map (·.tag)).getD ""
@@ -719,7 +754,9 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     forIdx c.exits.size fun k =>
       let x := c.exits[k]?.getD default
       match findArm arms x.kind.tag with
-      | some arm => checkArm cx b n S' (cx.kept b) (exitTys cx c x.kind) (exitGive cx c x.kind) arm
+      | some arm =>
+        checkArm cx b n S' (cx.kept b ++ if x.kind == .stop then ran else []) (exitTys cx c x.kind)
+          (exitGive cx c x.kind) arm
       | none => .ok ()
   | .ask o args _ arms =>
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
@@ -747,6 +784,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     let .var q := a | fail w .subset "park-literal" fun _ => "park on a literal"
     req (cx.inScope b n q) w .inv1 "undefined" fun _ => s!"park on undefined {cx.varName q}"
     let .ticket ta := cx.kind (cx.varTy q) | fail w .inv1 "ticket" fun _ => "park needs a Ticket[B]"
+    req (cx.inRun b) w .inv5 "sync" fun _ => "park where the context may be sync(i), which never waits"
     checkArm cx b n S (cx.kept b) #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
     checkArm cx b n S (cx.kept b) #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
   | .endOk vals hand =>
@@ -767,6 +805,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
   | .endStop a hand =>
     req (cx.c.exits.any (·.kind == .stop)) w .inv5 "exit" fun _ => "the contract has no stop exit"
     req (cx.atomKindOk b n a .reason) w .inv1 "operand" fun _ => "stop gives a Reason"
+    req (cx.inRun b) w .inv5 "sync" fun _ => "end stop where the context may be sync(i), which never stops"
     req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
     req (S.isPerm hand.toList) w .inv2 "leak" fun _ => "holdings left at the stop exit differ from its hand list"
 
@@ -968,11 +1007,24 @@ def checkKeys (p : Program) : CheckM Unit := do
     let c := p.contracts[k]?.getD default
     reqKeys { entry := c.name } "its exits" ExitKind.tag (c.exits.toList.map (·.kind))
 
+/-- The types a type node is built from. -/
+def TyNode.parts : TyNode → List TyId
+  | .named _ args => args.toList
+  | .option a | .emptyPlus a | .borrow a | .exist _ a => [a]
+  | .tuple es => es.toList
+  | .sum arms => arms.toList.flatMap (·.2.toList)
+
 /-- Σ tables the subset reads. -/
 def checkSigma (p : Program) : CheckM Unit := do
   req (p.oversized noRef.toNat).isNone {} .sigma "size"
     fun _ => s!"{(p.oversized noRef.toNat).getD ""} has more rows than a 32-bit word numbers"
   checkKeys p
+  -- A run's `Ctx` values all come through entry inputs, so each is the run's
+  -- context (§8.2.3 point 5): `Ctx` is no part of another type (so no value
+  -- holds one inside it, and no resume gives one), and no slot or reply gives one.
+  req (p.types.all (·.parts.all (p.kindOf · != .ctx)) && p.storages.all (p.kindOf ·.content != .ctx) &&
+      p.requests.all (·.replies.all (·.payload.all (p.kindOf · != .ctx))))
+    {} .sigma "ctx" fun _ => "Ctx is part of another type, or a slot or a reply gives one"
   forIdx p.typeDecls.size fun k =>
     match p.typeDecls[k]?.getD default with
     | .cls n (some b) _ =>

@@ -7,12 +7,19 @@ import CoreK.Semantics
 
 namespace CoreK
 
+/-- A `Ctx` value is context `x`; other values are not contexts. -/
+def Value.inCtx (x : ExecCtx) : Value → Bool
+  | .ctx k _ => k == x
+  | _ => true
+
 /-- The call `eid(vs)` from outside meets the entry contract λ: the arguments
-have its input types, and every slot holds a value of its content type. The
-frame starts with the holdings λ takes. -/
+have its input types, the run is in a context λ accepts and every `Ctx`
+argument is that context, and every slot holds a value of its content type.
+The frame starts with the holdings λ takes. -/
 def Ready (p : Program) (eid : Nat) (vs : List Value) (store : Store) : Prop :=
   eid < p.entries.size ∧
-  (∃ c, p.contractOf (p.entry eid).name = some c ∧ p.hasTys vs c.inputs.toList = true) ∧
+  (∃ c, p.contractOf (p.entry eid).name = some c ∧ p.hasTys vs c.inputs.toList = true ∧
+    ∃ x ∈ c.ctxs, vs.all (·.inCtx x) = true) ∧
   p.storeOk store
 
 /-- The holdings a frame has when it reaches an `end`: exactly those the exit

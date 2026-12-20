@@ -45,6 +45,7 @@ def Prim.eval : Prim → List Value → Option Value
   | .eqBool, [.bool a, .bool b] => some (.bool (a == b))
   | .divisorOk, [.int b] => some (.bool (b != 0))
   | .depthOk, [.int d] => some (.bool (d < 1024))
+  | .isRun, [.ctx c _] => some (.bool (c == .run))
   | _, _ => none
 
 /-- The precondition of `q` holds of its operands `vs`. Outside it `q` still
