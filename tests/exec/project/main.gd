@@ -4,15 +4,16 @@ extends SceneTree
 # the artifacts of tests/exec/k as k/<path with - for />.petk). Prints one
 # line per check and quits with the number that failed.
 
-# Frees `victim` when the notification 77 reaches it.
+# Runs `action` once when the notification 77 reaches it.
 class Pinger:
 	extends Resource
-	var victim: Object
+	var action := Callable()
 
 	func _notification(what: int) -> void:
-		if what == 77 and victim != null:
-			victim.free()
-			victim = null
+		if what == 77 and action.is_valid():
+			var run := action
+			action = Callable()
+			run.call()
 
 var failures := 0
 var waiter: Object
@@ -50,6 +51,7 @@ func _initialize() -> void:
 	start_waits()
 	stop_checks()
 	counter()
+	check_failures()
 
 
 func ended(entry_and_exit: String) -> bool:
@@ -153,7 +155,7 @@ func stop_checks() -> void:
 	source.emit_changed()
 	check(ended("script.Checker.checked ok(6)"), "in a task with no stop planned the helper goes on")
 	o.call("start", source)
-	source.victim = o
+	source.action = o.free
 	source.emit_changed()
 	check(ended("script.Checker.checked stop(reason1)") and not is_instance_valid(o), "freeing the task's object while the task runs plans the stop, which the helper's check finds")
 
@@ -177,6 +179,47 @@ func counter() -> void:
 	other.free()
 
 
+# The checks that the lowering writes before what needs them, in a program
+# that coree-test lowers (tests/exec/e/peer.e into tests/exec/k/peer.k). In
+# each case a notification to a Pinger first ends what the next step needs.
+func check_failures() -> void:
+	var pinger := Pinger.new()
+	var peer := Node.new()
+	peer.set_script(artifact("exec/k/peer"))
+	check(peer.get("n") == 5, "creating a Peer sets n to 5")
+	# The peer holds the only reference to its script: removing it ends the
+	# binding while poke runs (spec §4.2.2 第 2 点) and frees the script.
+	var script_ref: WeakRef = weakref(peer.get_script())
+	var freed := []
+	pinger.action = func() -> void:
+		peer.set_script(null)
+		freed.append(script_ref.get_ref() == null)
+	var got: Variant = peer.call("poke", pinger)
+	check(freed == [true], "removing the script frees it while poke runs")
+	check(got == null and PetExecTest.last_report().begins_with("ProgramError: BindingTerminated"), "reading a member after the script is removed is a BindingTerminated error: " + PetExecTest.last_report())
+	peer.set_script(artifact("exec/k/peer"))
+	var other := Node.new()
+	pinger.action = other.free
+	peer.call("ping", pinger, other)
+	check(PetExecTest.last_report().begins_with("ProgramError: ObjectFreed"), "an engine call on an object freed meanwhile is an ObjectFreed error: " + PetExecTest.last_report())
+	var source := Node.new()
+	pinger.action = source.free
+	peer.call("start_watch", pinger, source)
+	check(ended("script.Peer.watch fault(SignalSourceGone)"), "waiting for a signal of an object freed meanwhile is a SignalSourceGone error")
+	peer.free()
+
+
+# Counter's host._ready entered from layer 1024: its check of the depth
+# before it calls _ready fails (spec §4.1.3 第 2 点). NOTIFICATION_READY calls
+# the script's _ready (scene/main/node.cpp:255-279; 6b1d992).
+func deep_ready() -> void:
+	var diver := Node.new()
+	diver.set_script(artifact("exec/k/peer"))
+	diver.call("dive", 1023, counter_node)
+	check(PetExecTest.last_report().contains("CallDepth") and PetExecTest.last_report().ends_with("(script.Counter.host._ready)") and PetExecTest.depth() == 0, "counter's _ready entered at layer 1024 is a CallDepth error: " + PetExecTest.last_report())
+	diver.free()
+
+
 # Connected before the counters' waits, so called before them in each emission.
 func on_frame() -> void:
 	frames += 1
@@ -190,6 +233,7 @@ func on_frame() -> void:
 func _process(_delta: float) -> bool:
 	if frames == 0:
 		engine_call()
+		deep_ready()
 		check(counter_node.get("count") == 0 and not ended("script.Counter.tick ok()"), "_ready started tick, which sleeps until the first frame")
 		freed_counter.free()
 		check(ended("script.Counter.tick stop(reason1)"), "freeing a node stops the tick it owns with OWNER_FREED")
