@@ -1,0 +1,9 @@
+type C = class
+storage live(C): bool ro shared
+storage n(C): int pre @live(#0) else Gone empty Unset
+request rt.fail.Unset(Site) fails Unset { failed(Fault) fault }
+contract get(C) -> (int) { ok fault }
+
+get(c: C) -> (int) {
+    op[load n](c) @L1_0_1
+}

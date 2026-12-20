@@ -182,9 +182,11 @@ def SCtl.todo : SCtl → Nat
   | .clean todo _ => todo.length
   | _ => 0
 
-/-- A primitive or a slot read may go on to the request that raises its error. -/
-def SCtl.rank : SCtl → Nat
-  | .exec (.prim _) .. | .exec (.load _) .. => 1
+/-- An op may go on to the request that raises its error, which `quiet`
+says needs no check first. -/
+def SCtl.rank (quiet : UInt32 → Bool) : SCtl → Nat
+  | .exec (.ask r) .. => if quiet r then 0 else 1
+  | .exec .. => 1
   | _ => 0
 
 def Cfg.msr (c : Cfg) : Nat := c.ctl.sz + skSz c.sk
@@ -286,6 +288,9 @@ structure LCx where
   stops : Array Bool := #[]
 
 def LCx.sig (cx : LCx) : Program := cx.p.sigma
+
+/-- Asking request `r` needs no check first. -/
+def LCx.quiet (cx : LCx) (r : UInt32) : Bool := ((cx.sig.requests[r.toNat]?).map (·.pres.isEmpty)).getD true
 
 def fresh (hint : String) (ty : TyId) : GenM VarId := do
   let s ← get
@@ -624,9 +629,46 @@ def refineS (held : List (Nat × VarId)) (x : VarId) (zs : List VarId) : List (N
 /-- The operands of `q`'s check, for a precondition `pr` of `q` on operands `as`. -/
 def checkArgs (pr : PrimPre) (as : List Atom) : List Atom := pr.args.map fun k => as.getD k (.lit .none)
 
-/-- Primitive `q` on `as` runs without a check: it has no precondition, or its
-precondition is a fact on literals alone that holds. -/
-def preKnown (q : Prim) (as : List Atom) : Bool := q.pre.all fun pr => (factOf pr.check (checkArgs pr as)).ground
+/-- The checks op `o` on `as` needs first, in order: the fact each states, and
+the error raised where it is false. A check on literals alone that holds is
+left out: Core-K admission knows it. -/
+def opChecks (cx : LCx) (o : Op) (as : List Atom) : List (Fact × String) :=
+  let pres : List Pre := match o with
+    | .load s | .swapIn s | .swapOut s => ((cx.sig.storages[s.toNat]?).map Storage.pres).getD []
+    | .ask r => ((cx.sig.requests[r.toNat]?).map Request.pres).getD []
+    | .direct f => cx.sig.callPresOf (contract cx.p ((cx.p.entries[f.toNat]?).getD default))
+    | _ => []
+  let prim := match o with
+    | .prim q => q.pre.toList.map fun pr => (factOf pr.check (checkArgs pr as), pr.fault)
+    | _ => []
+  (prim ++ pres.map fun pr => (pr.inst as.toArray, pr.fault)).filter (!·.1.ground)
+
+/-- The request that raises error `k`, which needs no check itself. -/
+def raiser (cx : LCx) (k : String) : GenM { r : UInt32 // cx.quiet r = true } := do
+  let some r := cx.p.failOf k | throw s!"no request raises {k}"
+  if h : cx.quiet r = true then pure ⟨r, h⟩ else throw s!"the request that raises {k} needs a check first"
+
+/-- Each check with the request that raises its error. -/
+def raisers (cx : LCx) (cs : List (Fact × String)) : GenM (List { x : Fact × UInt32 // cx.quiet x.2 = true }) :=
+  cs.mapM fun (f, k) => do
+    let ⟨r, h⟩ ← raiser cx k
+    pure ⟨(f, r), h⟩
+
+/-- `run` behind the checks `cs`: each `check`'s `false` arm goes to its
+block, which raises the error at the op's site; its `true` arm goes on in a
+block that knows the facts checked so far. -/
+def wrapChecks (cx : LCx) (c : Cfg) : List (Fact × BlockId) → List Fact → List Stmt × Edge →
+    GenM (List Stmt × Edge)
+  | [], _, run => return run
+  | (f, bad) :: rest, known, run => do
+    let bt := cx.sig.findTy .bool
+    need (bt != noRef) "bool is not declared"
+    let good ← openBlock cx "ok" c []
+    setBlock good.block [] good.uses (← wrapChecks cx c rest (known ++ [f]) run) (known ++ [f])
+    let ok ← fresh "ok" bt
+    return ([.check ok bt f],
+      .case (.var ok) #[{ tag := "false", binds := #[], target := { block := bad, args := #[] } },
+        { tag := "true", binds := #[], target := { block := good.block, args := #[] } }])
 
 /-- The holdings after `Full(a)` builds `x`: `a`'s holding, if any, moves to `x`. -/
 def fullHeld (held : List (Nat × VarId)) (x : VarId) : Atom → List (Nat × VarId)
@@ -843,26 +885,12 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (rt != noRef) "result type not declared"
     let x ← fresh "t" rt
     let (ss, ed) ← gen cx (retVar c x c.held)
-    let run : List Stmt × Edge := (.pure x rt (primRef q) as.toArray :: ss, ed)
-    match q.pre with
-    | none => return run
-    | some pr => do
-      let checked := checkArgs pr as
-      -- A check on literals alone that holds is left out: Core-K admission knows it.
-      if (factOf pr.check checked).ground then return run
-      -- The check first: where it is false, the op is the error its row names, at its site.
-      let some r := cx.p.failOf pr.fault | throw s!"no request raises {pr.fault}"
-      let bt := cx.sig.findTy .bool
-      need (bt != noRef) "bool is not declared"
-      let good ← openBlock cx "ok" c []
-      setBlock good.block [] good.uses run [factOf pr.check checked]
+    -- The checks first: where one is false, the op is the error its row names, at its site.
+    let bads ← (← raisers cx (opChecks cx (.prim q) as)).mapM fun ⟨(f, r), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
-      let cb : Cfg := { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
-      fill bad (← gen cx cb)
-      let ok ← fresh "ok" bt
-      return ([.pure ok bt (primRef pr.check) checked.toArray],
-        .case (.var ok) #[{ tag := "false", binds := #[], target := { block := bad.block, args := #[] } },
-          { tag := "true", binds := #[], target := { block := good.block, args := #[] } }])
+      fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+      pure (f, bad.block)
+    wrapChecks cx c bads [] (.pure x rt (primRef q) as.toArray :: ss, ed)
   | .exec (.full ty) _ as => do
     let .opt b := cx.sig.kindOf ty | throw "Full builds an Empty+B"
     let [a] := as | throw "Full takes one value"
@@ -882,7 +910,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     needArgs cx as sto.locators.toList (List.range sto.locators.size) s!"load {sto.name}"
     need (!cx.sig.owns sto.content) s!"load {sto.name}: a content that carries a holding is read as a borrow, outside the subset"
     let some k := sto.empty | throw s!"load {sto.name}: Σ③ names no error for an Empty slot"
-    let some r := cx.p.failOf k | throw s!"no request raises {k}"
+    let ⟨r, _hq⟩ ← raiser cx k
     let rt := slotTy cx.sig s
     need (rt != noRef) "Empty+ of the slot content is not declared"
     let x ← fresh "t" rt
@@ -892,7 +920,11 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let bad ← openBlock cx "bad" c []
     fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
     let z ← fresh "o" sto.content
-    return ([.load x rt (opRef sto.name s) as.toArray],
+    let bads ← (← raisers cx (opChecks cx (.load s) as)).mapM fun ⟨(f, r), _hq⟩ => do
+      let bad ← openBlock cx "bad" c []
+      fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+      pure (f, bad.block)
+    wrapChecks cx c bads [] ([.load x rt (opRef sto.name s) as.toArray],
       .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad.block, args := #[] } },
         { tag := "Full", binds := #[z], target := { block := got.block, args := #[.var z] } }])
   | .exec (.view ty) _ as => do
@@ -947,8 +979,12 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           fill ob (← gen cx ce')
           pure ob.block
       return ({ tag := x.kind.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
-    return ([], .call (.op (opRef ke.name f)) as.toArray l arms.toArray)
-  | .exec (.swapIn s) _ as => do
+    let bads ← (← raisers cx (opChecks cx (.direct f) as)).mapM fun ⟨(fc, r), _hq⟩ => do
+      let bad ← openBlock cx "bad" c []
+      fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+      pure (fc, bad.block)
+    wrapChecks cx c bads [] ([], .call (.op (opRef ke.name f)) as.toArray l arms.toArray)
+  | .exec (.swapIn s) l as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
     need (sto.access == .readWrite) s!"{sto.name} is read-only"
     let some new := as.getLast? | throw "swapIn takes the new content last"
@@ -960,8 +996,12 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let x ← fresh "old" rt
     let held := if own then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held
     let (ss, ed) ← gen cx (retVar { c with gam := forget c.gam (movedVars c.held [new]) } x held)
-    return (.swap x rt (opRef sto.name s) as.dropLast.toArray (some new) :: ss, ed)
-  | .exec (.swapOut s) _ as => do
+    let bads ← (← raisers cx (opChecks cx (.swapIn s) as)).mapM fun ⟨(f, r), _hq⟩ => do
+      let bad ← openBlock cx "bad" c []
+      fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+      pure (f, bad.block)
+    wrapChecks cx c bads [] (.swap x rt (opRef sto.name s) as.dropLast.toArray (some new) :: ss, ed)
+  | .exec (.swapOut s) l as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
     need (sto.access == .readWrite) s!"{sto.name} is read-only"
     needArgs cx as sto.locators.toList (List.range sto.locators.size) s!"swapOut {sto.name}"
@@ -970,7 +1010,11 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let x ← fresh "old" rt
     let held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held
     let (ss, ed) ← gen cx (retVar c x held)
-    return (.swap x rt (opRef sto.name s) as.toArray none :: ss, ed)
+    let bads ← (← raisers cx (opChecks cx (.swapOut s) as)).mapM fun ⟨(f, r), _hq⟩ => do
+      let bad ← openBlock cx "bad" c []
+      fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+      pure (f, bad.block)
+    wrapChecks cx c bads [] (.swap x rt (opRef sto.name s) as.toArray none :: ss, ed)
   | .exec (.ask r) l as => do
     let some rq := cx.sig.requests[r.toNat]? | throw "no request"
     needArgs cx as rq.params.toList (rq.borrows.toList.map (·.toNat)) s!"ask {rq.name}"
@@ -996,7 +1040,13 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           fill ob (← gen cx ce)
           pure ob.block
       return ({ tag := y.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
-    return ([], .ask (opRef rq.name r) as.toArray l arms.toArray)
+    let run : List Stmt × Edge := ([], .ask (opRef rq.name r) as.toArray l arms.toArray)
+    if _h0 : cx.quiet r = true then return run else
+    let bads ← (← raisers cx (opChecks cx (.ask r) as)).mapM fun ⟨(f, r'), _hq⟩ => do
+      let bad ← openBlock cx "bad" c []
+      fill bad (← gen cx { c with ctl := .exec (.ask r') l [.lit (.loc l)] })
+      pure (f, bad.block)
+    wrapChecks cx c bads [] run
   | .park t => do
     need (cx.c.ctxs == [.run]) "await outside a task body"
     need ((exitOf cx .stop).isSome) "the contract has no stop exit"
@@ -1042,13 +1092,15 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       return ([], .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n.block, args := #[] } },
         { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }])
     | _ => return ([], ret (.var x))
-termination_by (c.msr, c.ctl.todo, c.ctl.rank)
+termination_by (c.msr, c.ctl.todo, c.ctl.rank cx.quiet)
 decreasing_by
   all_goals
     simp_wf
     try simp only [Cfg.msr, exitBy_sz, exitBy_sk] at *
     simp only [Prod.lex_def, jumpCfg, retVar, caseBase, SCtl.sz, SCtl.todo, SCtl.rank,
       skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_cons, wfParam] at *
+    try simp only [_hq, ↓reduceIte] at *
+    try simp only [_h0, Bool.false_eq_true, ↓reduceIte] at *
     try simp only [SNext.w] at *
     try simp only [hk, skSz, SFrame.sz, Expr.szs] at *
     try simp only [true_and] at *

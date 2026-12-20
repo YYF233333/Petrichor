@@ -51,53 +51,40 @@ theorem hasTy_of_full {v : Value} {t a : TyId} (hk : p.kindOf t = .opt a)
     rw [hasTy_ref hc]; exact h
   · exact hasTy_ofKind h
 
-/-- A class or a borrow of a class. -/
-def Program.ClassLike (p : Program) (t : TyId) : Prop :=
-  p.kindOf t = .cls ∨ p.isBorrow t = true
-
-/-- A class declaration can share a builtin name. For example, declaring
-`int` as a subclass of `A` lets `view` produce an integer at type `A`.
-No primitive or case split requires a class value to be an object, so the
-invariant leaves its shape open, including in borrows and `Full` payloads.
-Holdings still use the actual value's tokens. -/
-def Program.Fits (p : Program) (v : Value) (t : TyId) : Prop :=
-  p.hasTy v t = true ∨ p.ClassLike t ∨
-    ∃ a w, p.kindOf t = .opt a ∧ v = .full w ∧ p.ClassLike a
-
-theorem fits_class {v : Value} {t : TyId} (hk : p.kindOf t = .cls) : p.Fits v t :=
-  .inr (.inl (.inl hk))
-
-theorem fits_base {v : Value} {t : TyId} (hk : (p.kindOf t).isBase = true) :
-    p.Fits v t ↔ v.ofKind (p.kindOf t) = true ∨ p.kindOf t = .cls := by
-  rw [Program.Fits, hasTy_base hk]
-  cases h : p.kindOf t <;> simp [h, Kind.isBase] at hk <;>
-    simp [Program.ClassLike, Program.isBorrow, h]
-
-theorem fits_ref {v : Value} {t a : TyId} (hk : p.kindOf t = .ref a) :
-    p.Fits v t ↔ v.ofKind (p.kindOf a) = true ∨ p.kindOf a = .cls := by
-  simp [Program.Fits, Program.ClassLike, Program.isBorrow, hasTy_ref hk, hk]
+/-- The shape required of a value in the frame or the store. -/
+abbrev Program.Fits (p : Program) (v : Value) (t : TyId) : Prop := p.hasTy v t = true
 
 theorem ofKind_of_fits {v : Value} {t : TyId} {k : Kind} (hk : p.kindOf t = k)
-    (hb : k.isBase = true ∧ k ≠ .cls) (h : p.Fits v t) : v.ofKind k = true := by
-  rw [fits_base (by rw [hk]; exact hb.1), hk] at h
-  exact h.resolve_right hb.2
+    (hb : k.isBase = true) (h : p.Fits v t) : v.ofKind k = true := by
+  rwa [Program.Fits, hasTy_base (by rw [hk]; exact hb), hk] at h
+
+theorem fits_view {v : Value} {a t : TyId} (hk : p.kindOf t = .cls)
+    (hs : p.sub a t = true) (h : p.Fits v a) : p.Fits v t := by
+  have ha : p.kindOf a = .cls := by
+    unfold Program.sub at hs
+    split at hs
+    · rename_i m n hm _
+      unfold Program.className at hm
+      split at hm
+      · assumption
+      · contradiction
+    · contradiction
+  apply hasTy_ofKind
+  rw [hk]
+  exact ofKind_of_fits ha rfl h
 
 theorem opt_payload {t a : TyId} (hk : p.kindOf t = .opt a) (hs : p.subsetTy t = true) :
     p.subsetTy a = true ∧ ∀ v, p.Fits (.full v) t ↔ p.Fits v a := by
   simp only [Program.subsetTy, hk, Program.isBorrow] at hs
   cases ha : p.kindOf a <;> simp [ha, Kind.isBase] at hs <;>
-    simp [Program.subsetTy, Program.Fits, Program.ClassLike, Program.isBorrow, Program.hasTy, Kind.isBase, *]
+    simp [Program.subsetTy, Program.Fits, Program.hasTy, Kind.isBase, *]
 
 theorem fits_opt {v : Value} {t a : TyId} (hk : p.kindOf t = .opt a) (h : p.Fits v t) :
     v = .empty ∨ ∃ w, v = .full w ∧ p.Fits w a := by
-  rcases h with h | h | ⟨b, w, hb, rfl, hw⟩
-  · cases v with
-    | empty => exact .inl rfl
-    | full w => exact .inr ⟨w, rfl, .inl (hasTy_of_full hk h)⟩
-    | _ => simp [Program.hasTy, hk, Value.ofKind] at h
-  · simp [Program.ClassLike, Program.isBorrow, hk] at h
-  · rw [hk] at hb; cases hb
-    exact .inr ⟨w, rfl, .inr (.inl hw)⟩
+  cases v with
+  | empty => exact .inl rfl
+  | full w => exact .inr ⟨w, rfl, hasTy_of_full hk h⟩
+  | _ => simp [Program.Fits, Program.hasTy, hk, Value.ofKind] at h
 
 theorem Lit.fits_value {l : Lit} {k : Kind} (h : l.fits k = true) :
     ∃ v, l.value = some v ∧ v.ofKind k = true ∧ k.isBase = true := by
@@ -106,7 +93,7 @@ theorem Lit.fits_value {l : Lit} {k : Kind} (h : l.fits k = true) :
 theorem fits_lit {l : Lit} {t : TyId} (h : l.fits (p.kindOf t) = true) :
     ∃ v, l.value = some v ∧ p.Fits v t := by
   obtain ⟨v, hv, hk, -⟩ := Lit.fits_value h
-  exact ⟨v, hv, .inl (hasTy_ofKind hk)⟩
+  exact ⟨v, hv, hasTy_ofKind hk⟩
 
 theorem hasTys_length : ∀ {vs : List Value} {ts : List TyId}, p.hasTys vs ts = true → vs.length = ts.length
   | [], [], _ => rfl
@@ -128,7 +115,7 @@ def Program.FitsList (p : Program) (vs : List Value) (ts : List TyId) : Prop :=
 
 theorem fitsList_of_hasTys {vs : List Value} {ts : List TyId} (h : p.hasTys vs ts = true) :
     p.FitsList vs ts :=
-  ⟨hasTys_length h, fun j h1 h2 => .inl (hasTys_get h j h1 h2)⟩
+  ⟨hasTys_length h, fun j h1 h2 => hasTys_get h j h1 h2⟩
 
 /-! ## Atoms -/
 
@@ -161,17 +148,26 @@ theorem evalAtoms_of_get {env : Env} : ∀ {as : List Atom},
 
 /-! ## Facts -/
 
-def CArg.eval (env : Env) : CArg → Option Value
-  | .var x => env.get x
-  | .lit l => l.value
-  | .pos _ => none
+def Fact.Holds (p : Program) (store : Store) (env : Env) (f : Fact) : Prop :=
+  f.test p store env = true
 
-/-- Fact `f` holds in `env`: its primitive gives `true` on its arguments. -/
-def Fact.Holds (env : Env) (f : Fact) : Prop :=
-  ∃ q, Prim.byName f.pred = some q ∧ ∃ vs, f.args.toList.mapM (CArg.eval env) = some vs ∧ q.eval vs = some (.bool true)
+variable {store : Store} {env : Env}
 
-theorem mapM_lit (env : Env) : ∀ (l : List CArg) (vs : List Value),
-    l.mapM CArg.litValue = some vs → l.mapM (CArg.eval env) = some vs
+theorem mapM_congr {α β : Type} {f g : α → Option β} : ∀ {l : List α}, (∀ a ∈ l, f a = g a) → l.mapM f = l.mapM g
+  | [], _ => rfl
+  | a :: l, h => by
+    simp only [List.mapM_cons, h a (List.mem_cons_self ..), mapM_congr (fun b hb => h b (List.mem_cons_of_mem _ hb))]
+
+theorem evalAtoms_mapM (env : Env) (as : List Atom) : evalAtoms env as = as.mapM (evalAtom env) := by
+  induction as with
+  | nil => rfl
+  | cons a as ih => simp only [evalAtoms, List.mapM_cons, ih]
+
+theorem CArg.value_ofAtom (p : Program) (store : Store) (env : Env) (a : Atom) :
+    (CArg.ofAtom a).value p store env = evalAtom env a := by cases a <;> rfl
+
+theorem mapM_lit (p : Program) (store : Store) (env : Env) : ∀ (l : List CArg) (vs : List Value),
+    l.mapM CArg.litValue = some vs → l.mapM (CArg.value p store env) = some vs
   | [], vs, h => by simpa using h
   | .lit c :: l, vs, h => by
     simp only [List.mapM_cons, CArg.litValue] at h
@@ -182,65 +178,129 @@ theorem mapM_lit (env : Env) : ∀ (l : List CArg) (vs : List Value),
       | none => simp [hc, hl] at h
       | some ws =>
         simp only [hc, hl, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq] at h
-        simp [CArg.eval, hc, mapM_lit env l ws hl, h]
-  | .var _ :: _, _, h | .pos _ :: _, _, h => by simp [CArg.litValue] at h
-
-/-- A fact on literals alone that its primitive makes true holds everywhere. -/
-theorem Fact.ground_holds {f : Fact} (h : f.ground = true) (env : Env) : f.Holds env := by
-  unfold Fact.ground at h
-  split at h
-  · rename_i q vs hq hvs
-    exact ⟨q, hq, vs, mapM_lit env _ vs hvs, by simpa using h⟩
-  · simp at h
-
-/-- What a block knows holds there. -/
-theorem knows_holds {cx : Ctx} {b : Nat} {extra : List Fact} {f : Fact} {env : Env}
-    (h : cx.knows b extra f = true) (hf : ∀ g ∈ (cx.facts b).toList ++ extra, g.Holds env) :
-    f.Holds env := by
-  simp only [Ctx.knows, Bool.or_eq_true, List.contains_iff_mem] at h
-  rcases h with h | h
-  · exact Fact.ground_holds h env
-  · exact hf f h
+        simp [CArg.value, hc, mapM_lit p store env l ws hl, h]
+  | .var _ :: _, _, h | .pos _ :: _, _, h | .read .. :: _, _, h => by simp [CArg.litValue] at h
 
 theorem Prim.byName_name (q : Prim) : Prim.byName q.name = some q := by
   cases q <;> rfl
 
-theorem mapM_ofAtom (env : Env) : ∀ as : List Atom, (as.map CArg.ofAtom).mapM (CArg.eval env) = evalAtoms env as
-  | [] => rfl
-  | a :: as => by
-    have ha : CArg.eval env (CArg.ofAtom a) = evalAtom env a := by cases a <;> rfl
-    simp only [List.map_cons, List.mapM_cons, ha, mapM_ofAtom env as, evalAtoms]
+theorem Prim.name_nonempty (q : Prim) : q.name.isEmpty = false := by
+  cases q <;> rfl
 
-theorem factOf_args (q : Prim) (as : List Atom) : (factOf q as).args.toList = as.map CArg.ofAtom := by
-  simp [factOf]
+theorem Fact.ground_holds {f : Fact} (h : f.ground = true) (p : Program) (store : Store) (env : Env) :
+    f.Holds p store env := by
+  unfold Fact.ground at h
+  split at h
+  · rename_i q vs hq hvs
+    have hn : f.pred.isEmpty = false := by
+      have he : q.name = f.pred := by
+        unfold Prim.byName at hq
+        simpa using Array.find?_some hq
+      rw [← he, Prim.name_nonempty]
+    simpa only [Fact.Holds, Fact.test, mapM_lit p store env _ vs hvs, predHolds, hn, Bool.false_eq_true,
+      ite_false, hq] using h
+  · simp at h
 
-theorem factOf_holds {env : Env} {q : Prim} {as : List Atom} {vs : List Value}
-    (hvs : evalAtoms env as = some vs) (hq : q.eval vs = some (.bool true)) : (factOf q as).Holds env :=
-  ⟨q, Prim.byName_name q, vs, by rw [factOf_args, mapM_ofAtom]; exact hvs, hq⟩
+theorem Fact.knownIn_holds {known : List Fact} {f : Fact} (h : f.knownIn known = true)
+    (hf : ∀ g ∈ known, g.Holds p store env) : f.Holds p store env := by
+  simp only [Fact.knownIn, Bool.or_eq_true, List.contains_iff_mem] at h
+  exact h.elim (fun hg => Fact.ground_holds hg p store env) (hf f)
 
-theorem factOf_holds_iff {env : Env} {q : Prim} {as : List Atom} (h : (factOf q as).Holds env) :
+theorem knows_holds {cx : Ctx} {b : Nat} {f : Fact} (h : cx.knows b [] f = true)
+    (hf : ∀ g ∈ (cx.facts b).toList, g.Holds p store env) : f.Holds p store env := by
+  apply Fact.knownIn_holds (known := (cx.facts b).toList) _ hf
+  simpa only [Ctx.knows, List.append_nil, Fact.knownIn] using h
+
+theorem factOf_holds_iff {q : Prim} {as : List Atom} (h : (factOf q as).Holds p store env) :
     ∃ vs, evalAtoms env as = some vs ∧ q.eval vs = some (.bool true) := by
-  obtain ⟨q', hq', vs, hvs, he⟩ := h
-  rw [show (factOf q as).pred = q.name from rfl, Prim.byName_name] at hq'
-  cases hq'
-  rw [factOf_args, mapM_ofAtom] at hvs
-  exact ⟨vs, hvs, he⟩
+  simp only [Fact.Holds, Fact.test, factOf, List.toList_toArray, List.mapM_map, Function.comp_def,
+    CArg.value_ofAtom, ← evalAtoms_mapM] at h
+  split at h
+  · rename_i vs he
+    exact ⟨vs, he, by simpa [predHolds, Prim.name_nonempty, Prim.byName_name] using h⟩
+  · contradiction
 
-theorem mapM_congr {α β : Type} {f g : α → Option β} : ∀ {l : List α}, (∀ a ∈ l, f a = g a) → l.mapM f = l.mapM g
-  | [], _ => rfl
-  | a :: l, h => by
-    simp only [List.mapM_cons, h a (List.mem_cons_self ..), mapM_congr (fun b hb => h b (List.mem_cons_of_mem _ hb))]
+/-- The direct variables and the slot locators are exactly what a fact reads from the frame. -/
+theorem Fact.mem_vars {f : Fact} {y : VarId} :
+    y ∈ f.vars ↔ CArg.var y ∈ f.args.toList ∨
+      ∃ s ls, CArg.read s ls ∈ f.args.toList ∧ Atom.var y ∈ ls.toList := by
+  rw [Fact.vars, List.mem_flatMap]
+  constructor
+  · rintro ⟨a, ha, hy⟩
+    cases a with
+    | var x => simp only [List.mem_singleton] at hy; exact .inl (hy ▸ ha)
+    | read s ls =>
+      obtain ⟨a, hm, he⟩ := List.mem_filterMap.mp hy
+      cases a <;> cases he
+      exact .inr ⟨s, ls, ha, hm⟩
+    | _ => simp at hy
+  · rintro (h | ⟨s, ls, h, hy⟩)
+    · exact ⟨.var y, h, List.mem_singleton_self _⟩
+    · exact ⟨.read s ls, h, List.mem_filterMap.mpr ⟨.var y, hy, rfl⟩⟩
 
-/-- A fact holds in another environment that agrees on its variables. -/
-theorem Fact.holds_congr {env env' : Env} {f : Fact} (h : f.Holds env)
-    (he : ∀ y, CArg.var y ∈ f.args.toList → env'.get y = env.get y) : f.Holds env' := by
-  obtain ⟨q, hq, vs, hvs, hv⟩ := h
-  refine ⟨q, hq, vs, ?_, hv⟩
-  rw [mapM_congr (g := CArg.eval env) (fun a ha => ?_)]
-  · exact hvs
-  · cases a with
-    | var y => exact he y ha
-    | _ => rfl
+theorem Fact.test_congr {env' : Env} {store' : Store} {f : Fact}
+    (he : ∀ y ∈ f.vars, env'.get y = env.get y)
+    (hs : ∀ s ls, CArg.read s ls ∈ f.args.toList → p.readSlot store' s = p.readSlot store s) :
+    f.test p store' env' = f.test p store env := by
+  unfold Fact.test
+  rw [mapM_congr (g := CArg.value p store env) (fun a ha => ?_)]
+  cases a with
+  | var y => exact he y (mem_vars.mpr (.inl ha))
+  | read s ls =>
+    simp only [CArg.value, hs s ls ha, evalAtoms_mapM]
+    rw [mapM_congr (g := evalAtom env) (fun a hm => ?_)]
+    cases a with
+    | var y => exact he y (mem_vars.mpr (.inr ⟨s, ls, ha, hm⟩))
+    | lit _ => rfl
+  | _ => rfl
+
+theorem Fact.holds_congr {env' : Env} {f : Fact} (h : f.Holds p store env)
+    (he : ∀ y ∈ f.vars, env'.get y = env.get y) : f.Holds p store env' :=
+  (Fact.test_congr he (fun _ _ _ => rfl)).trans h
+
+/-- Substituting the operands and then testing uses the same values, even inside a read. -/
+theorem Pre.test_inst {as : Array Atom} {vs : List Value} (h : evalAtoms env as.toList = some vs)
+    (pr : Pre) (p : Program) (store : Store) : (pr.inst as).test p store env = pr.holds p store vs := by
+  let atom : PArg → Atom
+    | .arg i => as[i]?.getD (.lit .none)
+    | .lit l => .lit l
+  let arg : PArg → Option Value
+    | .arg i => vs[i]?
+    | .lit l => l.value
+  have ha : ∀ a, evalAtom env (atom a) = arg a := by
+    rintro (i | l)
+    · obtain ⟨hl, hg⟩ := evalAtoms_spec h
+      simp only [Array.length_toList] at hl
+      by_cases hi : i < as.size
+      · have hi' : i < vs.length := by omega
+        have hgi := hg i (by simpa using hi) hi'
+        rw [Array.getElem_toList] at hgi
+        simpa [atom, arg, Array.getElem?_eq_getElem hi, List.getElem?_eq_getElem hi'] using hgi
+      · have h1 : as[i]? = none := by simp; omega
+        have h2 : vs[i]? = none := by simp; omega
+        simp [atom, arg, h1, h2, evalAtom, Lit.value]
+    · rfl
+  simp only [Pre.inst, Fact.test, List.toList_toArray, List.mapM_map, Pre.holds]
+  let leaf : PLeaf → Option Value
+    | .val a => arg a
+    | .read s ls => (ls.mapM arg).bind (p.readSlot store s)
+  rw [mapM_congr (g := leaf) (fun a _ => ?_)]
+  · rfl
+  cases a with
+  | val a => exact (CArg.value_ofAtom p store env (atom a)).trans (ha a)
+  | read s ls =>
+    change (evalAtoms env (ls.map atom).toArray.toList).bind (p.readSlot store s) =
+      (ls.mapM arg).bind (p.readSlot store s)
+    simp [evalAtoms_mapM, Function.comp_def, ha]
+
+theorem pres_hold {cx : Ctx} {b : Nat} {as : Array Atom} {vs : List Value} {pres : List Pre}
+    (h : pres.all (fun pr => cx.knows b [] (pr.inst as)) = true)
+    (hf : ∀ f ∈ (cx.facts b).toList, f.Holds p store env) (he : evalAtoms env as.toList = some vs) :
+    pres.all (·.holds p store vs) = true := by
+  apply List.all_eq_true.mpr
+  intro pr hm
+  rw [← Pre.test_inst he]
+  exact knows_holds (List.all_eq_true.mp h pr hm) hf
 
 /-- The operands at positions `ks` of atoms that evaluate to `vs`. -/
 theorem evalAtoms_pick {env : Env} {as : List Atom} {vs : List Value} (h : evalAtoms env as = some vs) :
@@ -289,7 +349,7 @@ theorem atomOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {arm : ArmCtx} {env 
       exact ⟨v, hv, h.2 ▸ hty⟩
 
 theorem atomKindOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : Atom} {k : Kind}
-    (henv : EnvOk p cx b i env) (hb : k.isBase = true ∧ k ≠ .cls)
+    (henv : EnvOk p cx b i env) (hb : k.isBase = true)
     (h : cx.atomKindOk b i a k = true) : ∃ v, evalAtom env a = some v ∧ v.ofKind k = true := by
   subst hcx
   cases a with
@@ -319,8 +379,8 @@ theorem lendOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : Ato
     refine ⟨v, hv, ?_⟩
     rcases h.2 with rfl | href
     · exact ht
-    · rw [fits_ref href] at ht
-      exact ht.elim (fun h => .inl (hasTy_ofKind h)) fits_class
+    · rw [Program.Fits, hasTy_ref href] at ht
+      exact hasTy_ofKind ht
 
 theorem inputOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : Atom} {t : TyId}
     (henv : EnvOk p cx b i env) (hs : p.subsetTy t = true) (h : cx.inputOk b i a t = true) :
@@ -329,8 +389,10 @@ theorem inputOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : At
   split at h
   · rename_i u hk
     have hu : p.kindOf u = .cls := by simpa [Program.subsetTy, hk] using hs
-    obtain ⟨v, hv, -⟩ := lendOk_eval hcx henv h
-    exact ⟨v, hv, (fits_ref hk).mpr (.inr hu)⟩
+    obtain ⟨v, hv, ht⟩ := lendOk_eval hcx henv h
+    refine ⟨v, hv, ?_⟩
+    rw [Program.Fits, hasTy_ref hk, hu]
+    exact ofKind_of_fits hu rfl ht
   · exact atomOk_eval hcx henv ArmOk.empty hs h
 
 /-- Each argument check yields a list of values with the required shapes. -/

@@ -9,30 +9,44 @@ variable {p : Program}
 
 /-! ## The invariant -/
 
-/-- Statement `j` of block `b`, if it gives a primitive's `bool` result, still
-has the value of that primitive on its operands, which were in scope there. -/
-def ValAt (cx : Ctx) (b j : Nat) (env : Env) : Prop :=
-  ∀ x ty op args q, (cx.e.blocks[b]?).bind (·.stmts[j]?) = some (.pure x ty op args) → cx.kind ty = .bool →
-    Prim.all[op.ref.toNat]? = some q →
-    (∀ y, Atom.var y ∈ args.toList → cx.inScope b j y = true) ∧
-    ∃ vs, evalAtoms env args.toList = some vs ∧ q.eval vs = env.get x
+/-- All variable references are available, including locators, and reads
+only depend on families that statements cannot write. -/
+structure Fact.Scoped (cx : Ctx) (b i : Nat) (f : Fact) : Prop where
+  scope : ∀ y ∈ f.vars, cx.inScope b i y = true
+  read : ∀ s ls, CArg.read s ls ∈ f.args.toList →
+    ∃ sto, cx.p.storageNamed s = some sto ∧ sto.access = .read
+
+theorem Fact.scoped_of {cx : Ctx} {b i : Nat} {f : Fact}
+    (hv : ∀ y, CArg.var y ∈ f.args.toList → cx.inScope b i y = true)
+    (hr : ∀ s ls, CArg.read s ls ∈ f.args.toList →
+      (∃ sto, cx.p.storageNamed s = some sto ∧ sto.access = .read) ∧
+      ∀ y, Atom.var y ∈ ls.toList → cx.inScope b i y = true) : f.Scoped cx b i := by
+  refine ⟨fun y hy => ?_, fun s ls h => (hr s ls h).1⟩
+  rcases mem_vars.mp hy with h | ⟨s, ls, h, hm⟩
+  · exact hv y h
+  · exact (hr s ls h).2 y hm
+
+/-- The result of an earlier check still describes its fact at the current store. -/
+def ValAt (cx : Ctx) (b j : Nat) (store : Store) (env : Env) : Prop :=
+  ∀ x ty f, (cx.e.blocks[b]?).bind (·.stmts[j]?) = some (.check x ty f) →
+    f.Scoped cx b j ∧ env.get x = some (.bool (f.test cx.p store env))
 
 /-- Static state `S` describes frame `fr` at position `i` of block `b`. -/
-structure Rel (p : Program) (cx : Ctx) (b i : Nat) (S : List VarId) (fr : Frame) : Prop where
+structure Rel (p : Program) (store : Store) (cx : Ctx) (b i : Nat) (S : List VarId) (fr : Frame) : Prop where
   env : EnvOk p cx b i fr.env
   scope : ∀ x ∈ S, cx.inScope b i x = true
   held : fr.held.Perm (flat fr.env S)
   size : fr.env.size = cx.e.vars.size
-  facts : ∀ f ∈ (cx.facts b).toList, f.Holds fr.env
-  vals : ∀ j < i, ValAt cx b j fr.env
+  facts : ∀ f ∈ (cx.facts b).toList, f.Holds p store fr.env
+  vals : ∀ j < i, ValAt cx b j store fr.env
 
 /-- A running frame: its position passed the checker from some static state
 that describes it. -/
-def FrameOk (p : Program) (fr : Frame) : Prop :=
+def FrameOk (p : Program) (store : Store) (fr : Frame) : Prop :=
   fr.entry < p.entries.size ∧ fr.block < (p.entry fr.entry).blocks.size ∧
   fr.pc ≤ (fr.blk p).stmts.size ∧
   ∃ S, checkFrom (ctxOf p fr.entry) fr.block (fr.blk p) fr.pc S = .ok () ∧
-    Rel p (ctxOf p fr.entry) fr.block fr.pc S fr
+    Rel p store (ctxOf p fr.entry) fr.block fr.pc S fr
 
 /-- A frame suspended at a `call` of `callee`. The callee is nonfinal.
 Every exit it can deliver has a checked arm for the remaining holdings.
@@ -44,28 +58,22 @@ def CallerOk (p : Program) (cf : Frame) (callee : Nat) : Prop :=
     callee < p.entries.size ∧ p.contractOf (p.entry callee).name = some c ∧ c.final = false ∧
     (∀ x ∈ c.exits.filter (fun x => x.kind != .stop || (p.entry callee).mayStop),
       ∃ arm, findArm arms x.kind.tag = some arm ∧
-      checkArm (ctxOf p cf.entry) cf.block cf.pc S [] (exitTys (ctxOf p cf.entry) c x.kind)
+      checkArm (ctxOf p cf.entry) cf.block cf.pc S ((ctxOf p cf.entry).kept cf.block)
+        (exitTys (ctxOf p cf.entry) c x.kind)
         (exitGive (ctxOf p cf.entry) c x.kind) arm = .ok ()) ∧
-    Rel p (ctxOf p cf.entry) cf.block cf.pc S cf
+    ∃ store, Rel p store (ctxOf p cf.entry) cf.block cf.pc S cf
 
 def CallersOk (p : Program) : Nat → List Frame → Prop
   | _, [] => True
   | callee, cf :: rest => CallerOk p cf callee ∧ CallersOk p cf.entry rest
 
-def StackOk (p : Program) : List Frame → Prop
+def StackOk (p : Program) (store : Store) : List Frame → Prop
   | [] => False
-  | fr :: rest => FrameOk p fr ∧ CallersOk p fr.entry rest
-
-def Program.StoreFits (p : Program) (s : Store) : Prop :=
-  ∀ (k : UInt32 × List Value) (v : Value), s[k]? = some v →
-    p.Fits v ((p.storages[k.1.toNat]?.map (·.content)).getD noRef)
-
-theorem storeFits_of_storeOk {s : Store} (h : p.storeOk s) : p.StoreFits s :=
-  fun k v hv => .inl (h k v hv)
+  | fr :: rest => FrameOk p store fr ∧ CallersOk p fr.entry rest
 
 def Inv (p : Program) (st : State) : Prop :=
   match st.status with
-  | .run => p.StoreFits st.store ∧ StackOk p st.stack
+  | .run => p.storeOk st.store ∧ StackOk p st.store st.stack
   | .done _ _ _ _ => True
   | .stuck _ => False
 
@@ -92,7 +100,7 @@ theorem Ctx.facts_eq (cx : Ctx) (b : Nat) : cx.facts b = (cx.e.blocks[b]?.getD d
 structure BlockFacts (cx : Ctx) (b : Nat) : Prop where
   first : b = 0 → (cx.e.blocks[b]?.getD default).contract.uses = #[]
   firstFacts : b = 0 → cx.facts b = #[]
-  factScope : ∀ f ∈ (cx.facts b).toList, ∀ y, CArg.var y ∈ f.args.toList → cx.inScope b 0 y = true
+  factScope : ∀ f ∈ (cx.facts b).toList, f.Scoped cx b 0
   scope : ∀ x ∈ cx.blockHolds (cx.e.blocks[b]?.getD default), cx.inScope b 0 x = true
   params : ∀ k (hk : k < (cx.e.blocks[b]?.getD default).params.size),
     cx.p.subsetTy (cx.e.blocks[b]?.getD default).params[k].2 = true
@@ -102,18 +110,22 @@ theorem block_facts {cx : Ctx} {b : Nat} (hsites : validateSites cx = .ok ()) (h
     (h : checkBlock cx b = .ok ()) : BlockFacts cx b := by
   simp only [checkBlock, Except.bind_unit_ok, req_ok] at h
   obtain ⟨-, hf, hff, hfs, hu, hp, hb⟩ := h
-  refine ⟨fun h0 => ?_, fun h0 => ?_, fun f hf y hy => ?_, fun x hx => ?_, fun k hk => ?_, hb⟩
+  refine ⟨fun h0 => ?_, fun h0 => ?_, fun f hf => ?_, fun x hx => ?_, fun k hk => ?_, hb⟩
   · subst h0; simpa using hf
   · subst h0; rw [Ctx.facts_eq]; simpa using hff
   · rw [Ctx.facts_eq] at hf
-    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hf
-    have := forIdx_ok hfs k (by simpa using hk)
-    simp only [Array.getElem?_eq_getElem (show k < _ by simpa using hk), Option.getD_some, req_ok,
-      Array.all_eq_true] at this
-    obtain ⟨i, hi, e⟩ := List.mem_iff_getElem.mp hy
-    have := this i (by simpa using hi)
-    simp only [Array.getElem_toList] at e
-    simpa [e] using this
+    obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp (Array.mem_def.mpr hf)
+    have hall := forIdx_ok hfs k hk
+    simp only [Array.getElem?_eq_getElem hk, Option.getD_some, req_ok,
+      Array.all_eq_true_iff_forall_mem] at hall
+    apply Fact.scoped_of
+    · intro y hy
+      exact hall _ (Array.mem_def.mpr hy)
+    · intro s ls hm
+      have := hall _ (Array.mem_def.mpr hm)
+      simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem] at this
+      obtain ⟨sto, hsto, ha⟩ := option_getD_map_true this.1
+      exact ⟨⟨sto, hsto, beq_iff_eq.mp ha⟩, fun _ hy => this.2 _ (Array.mem_def.mpr hy)⟩
   · simp only [Ctx.blockHolds, Array.getElem?_eq_getElem hlt, Option.getD_some] at hx hu
     rcases List.mem_append.mp hx with hx | hx
     · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hx

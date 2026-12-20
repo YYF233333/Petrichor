@@ -6,13 +6,17 @@ pieces of invariant 5 that the soundness theorem needs (a `call` names an entry
 of the program that has a contract and is not final, each `end` is an exit
 that contract allows, and only a final entry's `end` hands holdings on). Invariants 3, 4 and 5 as a whole
 are behind `checkInv3`, `checkInv4` and `checkInv5`, which report that they are
-not implemented; `admit` runs all five.
+not implemented; `admit` runs all five. Before them, Σ and the program list
+each key of a table once (§8.2.2), and no table has more rows than a 32-bit
+word numbers.
 
 Subset: no type parameters, existentials, static arguments or
-function values. A fact says that a primitive gives `true` on some atoms; a
-block contract lists the facts it needs, a `case` arm on such a primitive's
-result adds one, and a primitive with a precondition runs only where its
-block's contract lists it. Value types are `int`, `bool`, `Fault`, `Reason`, `Site`,
+function values. A fact says that a check primitive gives `true` on some atoms
+and slot reads, or that one slot read is `true`; a block contract lists the
+facts it needs, the `true` arm of a `case` on a `check` result adds the fact
+checked, and a primitive, slot access, request or call with a precondition
+runs only where its block's contract lists it. Facts that read slots do not
+survive a `call`, `ask` or `park`. Value types are `int`, `bool`, `Fault`, `Reason`, `Site`,
 `Ctx`, `()`, declared classes, `Empty+B` and `Ticket[B]` for one of the former
 `B`, and `&A` of a class.
 `case` takes `bool` or `Empty+B`. Primitives are the builtin table `Prim`.
@@ -97,13 +101,19 @@ def Kind.isBase : Kind → Bool
 
 def Program.isClass (p : Program) (n : String) : Bool :=
   p.typeDecls.any fun
-    | .cls m _ => m == n
+    | .cls m .. => m == n
     | _ => false
+
+/-- The number of type parameters class `n` declares. -/
+def Program.classArity (p : Program) (n : String) : Option Nat :=
+  p.typeDecls.findSome? fun
+    | .cls m _ ps => if m == n then some ps.size else none
+    | _ => none
 
 /-- The direct base class of class `n`. -/
 def Program.baseOf (p : Program) (n : String) : Option String :=
   (p.typeDecls.findSome? fun
-    | .cls m b => if m == n then some b else none
+    | .cls m b _ => if m == n then some b else none
     | _ => none).join
 
 /-- Class `n` and its base classes, nearest first. -/
@@ -125,7 +135,10 @@ def Program.kindOf (p : Program) (t : TyId) : Kind :=
       | "Site" => .site
       | "Ctx" => .ctx
       | _ => if p.isClass n then .cls else .other
-    else if n == "Ticket" && args.size == 1 then .ticket args[0]! else .other
+    else if n == "Ticket" && args.size == 1 then .ticket args[0]!
+    -- A class with type parameters applied to as many types; `Task` alone is
+    -- the class whatever its arguments.
+    else if p.classArity n == some args.size then .cls else .other
   | some (.tuple es) => if es.isEmpty then .unit else .other
   | some (.emptyPlus a) => .opt a
   | some (.borrow a) => .ref a
@@ -149,11 +162,11 @@ def relClass (p : Program) (t : TyId) : TyId :=
   | .opt c => c
   | _ => t
 
-/-- The class named by type `t`. -/
+/-- The class named by type `t`, a type of kind `cls`. -/
 def Program.className (p : Program) (t : TyId) : Option String :=
-  match p.types[t.toNat]? with
-  | some (.named n args) => if args.isEmpty && p.isClass n then some n else none
-  | _ => none
+  match p.kindOf t, p.types[t.toNat]? with
+  | .cls, some (.named n _) => some n
+  | _, _ => none
 
 /-- Class `a` is class `t` or derives from it. -/
 def Program.sub (p : Program) (a t : TyId) : Bool :=
@@ -193,6 +206,16 @@ def Program.findTy (p : Program) (k : Kind) : TyId :=
 
 def Program.contractOf (p : Program) (name : String) : Option Contract :=
   p.contracts.find? (·.name == name)
+
+/-- The storage family named `s`, and its index. -/
+def Program.storageId? (p : Program) (s : String) : Option Nat := p.storages.findIdx? (·.name == s)
+
+def Program.storageNamed (p : Program) (s : String) : Option Storage := (p.storageId? s).bind (p.storages[·]?)
+
+/-- What a `call` of an entry with contract `c` needs first: the call key's
+checks, where the entry counts a layer (δ = 1). -/
+def Program.callPresOf (p : Program) (c : Contract) : List Pre :=
+  if c.delta == some true then p.callPres else []
 
 def Lit.fits : Kind → Lit → Bool
   | .int, .int _ | .bool, .bool _ | .site, .loc _ => true
@@ -393,6 +416,19 @@ def CArg.ofAtom : Atom → CArg
   | .var x => .var x
   | .lit l => .lit l
 
+/-- What precondition `pr` states of an op's operands `as`. -/
+def Pre.inst (pr : Pre) (as : Array Atom) : Fact :=
+  let atom : PArg → Atom
+    | .arg i => as[i]?.getD (.lit .none)
+    | .lit l => .lit l
+  { pred := pr.check
+    args := (pr.args.map fun
+      | .val a => CArg.ofAtom (atom a)
+      | .read s ls => .read s (ls.map atom).toArray).toArray }
+
+/-- The fact reads a slot, so a step that may change the store may undo it. -/
+def Fact.reads (f : Fact) : Bool := f.args.any (· matches .read ..)
+
 /-- That primitive `q` gives `true` on `as`. -/
 def factOf (q : Prim) (as : List Atom) : Fact := { pred := q.name, args := (as.map CArg.ofAtom).toArray }
 
@@ -415,6 +451,9 @@ def preFact (q : Prim) (args : Array Atom) : Option Fact :=
 to its parameters. -/
 def substArg (params : Array (VarId × TyId)) (args : Array Atom) : CArg → CArg
   | .var y => CArg.ofAtom (substParam params args y)
+  | .read s ls => .read s (ls.map fun
+    | .var y => substParam params args y
+    | a => a)
   | a => a
 
 def substFact (params : Array (VarId × TyId)) (args : Array Atom) (f : Fact) : Fact :=
@@ -427,20 +466,55 @@ def Ctx.facts (cx : Ctx) (b : Nat) : Array Fact := ((cx.e.blocks[b]?).map (·.co
 def Ctx.knows (cx : Ctx) (b : Nat) (extra : List Fact) (f : Fact) : Bool :=
   f.ground || ((cx.facts b).toList ++ extra).contains f
 
+/-- Whether fact `f` is known on an edge that knows the facts `known`. -/
+def Fact.knownIn (f : Fact) (known : List Fact) : Bool := f.ground || known.contains f
+
 /-- What the `true` arm of a `case` on `x` at the edge of block `b` (after `n`
-statements) learns: if statement `j` of this block defined `x` as a
-primitive's `bool` result, that the primitive gives `true` on its operands. -/
+statements) learns: if statement `j` of this block defined `x` by `check f`,
+that `f` holds. No statement changes a slot a fact may read, so it still
+holds at the edge. -/
 def Ctx.armFact (cx : Ctx) (b n : Nat) (x : VarId) : List Fact :=
   match siteOf cx.ds x with
   | .stmt d j =>
     if d == b && j < n then
       match (cx.e.blocks[b]?).bind (·.stmts[j]?) with
-      | some (.pure _ ty op args) =>
-        if cx.kind ty == .bool then ((Prim.all[op.ref.toNat]?).map fun q => [factOf q args.toList]).getD []
-        else []
+      | some (.check _ _ f) => [f]
       | _ => []
     else []
   | _ => []
+
+/-- The facts of block `b` that still hold after a `call`, `ask` or `park`:
+code that the step runs may change any slot (§8.2.3 point 4). -/
+def Ctx.kept (cx : Ctx) (b : Nat) : List Fact := (cx.facts b).toList.filter (!·.reads)
+
+/-- An argument of a `check` at position `i` of block `b` gives a `k`: a usable
+atom, or a read of a read-only family on usable locators. A locator of a class
+may be an object of a derived class: it is the same object. -/
+def Ctx.cargOk (cx : Ctx) (b i : Nat) (S : List VarId) (k : Kind) : CArg → Bool
+  | .pos _ => false
+  | .var x => cx.atomKindOk b i (.var x) k && cx.live S (.var x) && cx.fresh b i (.var x)
+  | .lit l => l.fits k
+  | .read s ls =>
+    match cx.p.storageNamed s with
+    | some st =>
+      st.access == .read && cx.kind st.content == k && ls.size == st.locators.size &&
+        (List.range ls.size).all fun j =>
+          let a := ls[j]?.getD (.lit .none)
+          let t := st.locators[j]?.getD noRef
+          (cx.lendOk b i a t || (match a with
+            | .var x => cx.inScope b i x && cx.p.sub (cx.varTy x) t
+            | .lit _ => false)) && cx.live S a && cx.fresh b i a
+    | none => false
+
+/-- `check f` at position `i` of block `b` is well typed: its primitive gives
+`bool` and takes its arguments, or its one argument is a `bool`. -/
+def Ctx.checkOk (cx : Ctx) (b i : Nat) (S : List VarId) (f : Fact) : Bool :=
+  if f.pred.isEmpty then f.args.size == 1 && f.args.all (cx.cargOk b i S .bool)
+  else match Prim.byName f.pred with
+    | some q =>
+      q.sig.res == .bool && q.sig.args.length == f.args.size &&
+        (List.range f.args.size).all fun j => cx.cargOk b i S (q.sig.args.getD j .other) (f.args[j]?.getD default)
+    | none => false
 
 /-! ## Statements -/
 
@@ -504,6 +578,8 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
     req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
     req (args.size == st.locators.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
     locatorsOk cx b i S w op.name args st
+    req (st.pres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
+      fun _ => s!"statement {i}: {op.name} runs where its precondition is not known"
     req (match cx.kind ty with
       | .opt r => if cx.p.owns st.content then cx.kind r == .ref st.content else r == st.content
       | _ => false) w .inv1 "result"
@@ -514,6 +590,8 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
     req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
     req (args.size == st.locators.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
     locatorsOk cx b i S w op.name args st
+    req (st.pres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
+      fun _ => s!"statement {i}: {op.name} runs where its precondition is not known"
     req (cx.kind ty == .opt st.content) w .inv1 "result" fun _ => s!"statement {i}: swap gives Empty+ of the content"
     req (st.access == .readWrite) w .inv1 "read-only" fun _ => s!"statement {i}: {op.name} is read-only"
     -- A slot whose content carries a holding owns it: the new value's holding
@@ -527,11 +605,16 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
         | some S' => return S' ++ [x]
         | none => fail w .inv2 "store-unheld" fun _ => s!"statement {i}: stores a value without its holding"
       else return S
+  | .check _ ty f =>
+    req (cx.kind ty == .bool) w .inv1 "result" fun _ => s!"statement {i}: check gives bool"
+    req (cx.checkOk b i S f) w .inv1 "operand"
+      fun _ => s!"statement {i}: check takes usable values and reads of read-only families"
+    return S
 
 /-! ## Edges -/
 
-/-- The edge to `t`, which knows the facts of block `b` and `extra`. -/
-def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (extra : List Fact) (t : Target) :
+/-- The edge to `t`, which knows the facts `known`. -/
+def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (known : List Fact) (t : Target) :
     CheckM Unit := do
   let w := cx.where_ b
   let some tb := cx.e.blocks[t.block.toNat]? | fail w .inv1 "no-block" fun _ => s!"target {t.block} does not exist"
@@ -549,15 +632,15 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (extra : 
   req ((S.map Atom.var).isPerm ((cx.blockHolds tb).map (substParam tb.params t.args))) w .inv2 "edge-holds"
     fun _ => s!"holdings on the edge to {tb.name} differ from its contract"
   forIdx tb.contract.facts.size fun j =>
-    req (cx.knows b extra (substFact tb.params t.args (tb.contract.facts[j]?.getD default)))
+    req ((substFact tb.params t.args (tb.contract.facts[j]?.getD default)).knownIn known)
       w .inv1 "edge-facts" fun _ => s!"fact {j} of {tb.name} is not known on the edge"
 
 /-- One arm: payload names typed by `tys`, positions `give` acquire holdings. -/
-def checkArm (cx : Ctx) (b n : Nat) (S : List VarId) (extra : List Fact) (tys : Array TyId) (give : Array UInt32)
+def checkArm (cx : Ctx) (b n : Nat) (S : List VarId) (known : List Fact) (tys : Array TyId) (give : Array UInt32)
     (arm : Arm) : CheckM Unit := do
   let w := cx.where_ b
   req (arm.binds.size == tys.size) w .inv1 "payload-arity" fun _ => s!"arm {arm.tag} binds {arm.binds.size}"
-  checkTarget cx b n (arm.binds.zip tys) (S ++ pickVars arm.binds give) extra arm.target
+  checkTarget cx b n (arm.binds.zip tys) (S ++ pickVars arm.binds give) known arm.target
 
 /-- Each tag in `tags` has exactly one arm, and every arm has one of them. -/
 def checkCover (w : Where) (tags : Array String) (arms : Array Arm) : CheckM Unit := do
@@ -588,7 +671,7 @@ def Entry.mayStop (e : Entry) : Bool := e.blocks.any fun b => b.edge matches .en
 def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : CheckM Unit := do
   let w := cx.where_ b
   match edge with
-  | .jump t => checkTarget cx b n #[] S [] t
+  | .jump t => checkTarget cx b n #[] S (cx.facts b).toList t
   | .case a arms =>
     let .var x := a | fail w .subset "case-literal" fun _ => "case on a literal"
     req (cx.inScope b n x) w .inv1 "undefined" fun _ => s!"case on undefined {cx.varName x}"
@@ -599,13 +682,14 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
       checkCover w #["false", "true"] arms
       forIdx arms.size fun j =>
         let arm := arms[j]?.getD default
-        checkArm cx b n (refine S x arm.binds) (if arm.tag == "true" then cx.armFact b n x else []) #[] #[] arm
+        checkArm cx b n (refine S x arm.binds)
+          ((cx.facts b).toList ++ if arm.tag == "true" then cx.armFact b n x else []) #[] #[] arm
     | .opt c =>
       checkCover w #["Empty", "Full"] arms
       forIdx arms.size fun j =>
         let arm := arms[j]?.getD default
         let tys := if arm.tag == "Full" then #[c] else #[]
-        checkArm cx b n (refine S x arm.binds) [] tys #[] arm
+        checkArm cx b n (refine S x arm.binds) (cx.facts b).toList tys #[] arm
     | _ => fail w .subset "case-type" fun _ => "case on a type other than bool or Empty+B"
   | .call (.var _) _ _ _ => fail w .subset "call-value" fun _ => "call through a function value"
   | .call (.op o) args _ arms =>
@@ -620,6 +704,8 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
       req (cx.inputOk b n (args[j]?.getD (.lit .none)) (c.inputs[j]?.getD noRef)) w .inv1 "operand"
         fun _ => s!"argument {j} to {o.name}"
     req (args.all cx.stable) w .inv3 "yield" fun _ => s!"{o.name} gets a borrow read from a slot across the call"
+    req ((cx.p.callPresOf c).all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
+      fun _ => s!"{o.name} is called where the call's precondition is not known"
     let some S' := takeAll S (picks args (cx.p.ownPos c.inputs)) | fail w .inv2 "take-unheld" fun _ => s!"{o.name} takes a holding not held"
     req (lentLive cx S' args ((List.range args.size).filter fun j => cx.p.isBorrow (c.inputs[j]?.getD noRef)))
       w .inv2 "moved" fun _ => s!"{o.name} borrows a value after it moved"
@@ -633,7 +719,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     forIdx c.exits.size fun k =>
       let x := c.exits[k]?.getD default
       match findArm arms x.kind.tag with
-      | some arm => checkArm cx b n S' [] (exitTys cx c x.kind) (exitGive cx c x.kind) arm
+      | some arm => checkArm cx b n S' (cx.kept b) (exitTys cx c x.kind) (exitGive cx c x.kind) arm
       | none => .ok ()
   | .ask o args _ arms =>
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
@@ -646,6 +732,8 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
         "operand" fun _ => s!"argument {j} to {o.name}"
       req (cx.fresh b n a && (!r.yields || cx.stable a)) w .inv3 "yield"
         fun _ => s!"argument {j} to {o.name} is a borrow read from a slot, gone stale or kept across a yield"
+    req (r.pres.all fun pr => cx.knows b [] (pr.inst args)) w .inv4 "pre"
+      fun _ => s!"{o.name} is asked where its precondition is not known"
     let some S' := takeAll S (picks args r.take) | fail w .inv2 "take-unheld" fun _ => s!"{o.name} takes a holding not held"
     req (lentLive cx S' args (r.borrows.toList.map (·.toNat))) w .inv2 "moved"
       fun _ => s!"{o.name} borrows a value after it moved"
@@ -653,14 +741,14 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     forIdx r.replies.size fun k =>
       let y := r.replies[k]?.getD default
       match findArm arms y.tag with
-      | some arm => checkArm cx b n S' [] y.payload (cx.p.ownPos y.payload) arm
+      | some arm => checkArm cx b n S' (cx.kept b) y.payload (cx.p.ownPos y.payload) arm
       | none => fail w .inv1 "arm-cover" fun _ => s!"no arm {y.tag}"
   | .park a z t1 r t2 =>
     let .var q := a | fail w .subset "park-literal" fun _ => "park on a literal"
     req (cx.inScope b n q) w .inv1 "undefined" fun _ => s!"park on undefined {cx.varName q}"
     let .ticket ta := cx.kind (cx.varTy q) | fail w .inv1 "ticket" fun _ => "park needs a Ticket[B]"
-    checkArm cx b n S [] #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
-    checkArm cx b n S [] #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
+    checkArm cx b n S (cx.kept b) #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
+    checkArm cx b n S (cx.kept b) #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
   | .endOk vals hand =>
     let some x := cx.c.exits.find? (·.kind == .ok) | fail w .inv5 "exit" fun _ => "the contract has no ok exit"
     req (vals.size == cx.c.outputs.size) w .inv1 "arity" fun _ => s!"ok gives {cx.c.outputs.size}"
@@ -701,7 +789,11 @@ def checkBlock (cx : Ctx) (b : Nat) : CheckM Unit := do
     req ((blk.contract.facts[k]?.getD default).args.all fun
       | .var x => cx.inScope b 0 x
       | .lit _ => true
-      | .pos _ => false) w .inv1 "contract-scope" fun _ => s!"contract fact {k} is not defined on arrival"
+      | .read s ls => ((cx.p.storageNamed s).map (·.access == .read)).getD false && ls.all fun
+        | .var x => cx.inScope b 0 x
+        | .lit _ => true
+      | .pos _ => false) w .inv1 "contract-scope"
+      fun _ => s!"contract fact {k} is not defined on arrival, or reads a family that is not read-only"
   forIdx blk.contract.uses.size fun k =>
     let x := blk.contract.uses[k]?.getD 0
     req (match siteOf cx.ds x with
@@ -757,14 +849,12 @@ def checkContract (p : Program) (c : Contract) : CheckM Unit := do
   -- An input may be borrowed (`&A`); nothing else in a contract is a borrow.
   req (c.inputs.all (fun t => p.isBorrow t || !p.borrowish t) && c.outputs.all (!p.borrowish ·)) w .sigma
     "borrow" fun _ => "only an input is borrowed, and only as &A"
-  forIdx c.exits.size fun k => do
-    let x := c.exits[k]?.getD default
-    req ((c.exits.filter (·.kind == x.kind)).size == 1) w .sigma "exit" fun _ => s!"{x.kind.tag} listed twice"
 
 /-- The Σ⑤ marks a Core-E program reads: an error reply carries one `Fault`
 and a stop reply one `Reason`, neither handing over holdings; a release
-request takes its one parameter, of a class, and has one plain reply; no two
-release the same class. -/
+request takes its one parameter, of a class, and has one plain reply. A
+release request and one that raises an error need no check first: cleanup and
+a failed check ask them as they are. -/
 def checkMarks (p : Program) : CheckM Unit :=
   forIdx p.requests.size fun k => do
     let r := p.requests[k]?.getD default
@@ -780,36 +870,129 @@ def checkMarks (p : Program) : CheckM Unit :=
     if r.releases then
       let cls := r.params[0]?.getD noRef
       req (r.params.size == 1 && r.take == #[0] && p.kindOf cls == .cls && r.replies.size == 1 &&
-          r.replies.all (fun y => y.payload.isEmpty && y.kind == .normal)) w .sigma "release"
-        fun _ => "a release request takes one class value and has one reply without payload"
-      req ((p.requests.filter fun q => q.releases && q.params[0]? == some cls).size == 1) w .sigma "release"
-        fun _ => "two requests release the same class"
-    if let some k := r.fails then
+          r.replies.all (fun y => y.payload.isEmpty && y.kind == .normal) && r.pres.isEmpty) w .sigma "release"
+        fun _ => "a release request takes one class value, has one reply without payload and no precondition"
+    if r.fails.isSome then
       req (r.params.map p.kindOf == #[.site] && r.take.isEmpty && r.replies.size == 1 &&
-          r.replies.all (fun y => y.payload.map p.kindOf == #[.fault] && y.kind == .fault))
-        w .sigma "fails" fun _ => "a request that raises an error takes its site and has one error reply"
-      req ((p.requests.filter (·.fails == some k)).size == 1) w .sigma "fails" fun _ => s!"two requests raise {k}"
+          r.replies.all (fun y => y.payload.map p.kindOf == #[.fault] && y.kind == .fault) && r.pres.isEmpty)
+        w .sigma "fails" fun _ => "a request that raises an error takes its site, has one error reply and no precondition"
+
+/-- An operand or literal of a precondition gives a `k`. -/
+def Program.pargOk (p : Program) (tys : Array TyId) (k : Kind) : PArg → Bool
+  | .arg i => (tys[i]?.map fun t => p.kindOf t == k).getD false
+  | .lit l => l.fits k
+
+/-- A leaf of a precondition gives a `k`: an operand, a literal, or a read of
+a read-only family on operands or literals. -/
+def Program.leafOk (p : Program) (tys : Array TyId) (k : Kind) : PLeaf → Bool
+  | .val a => p.pargOk tys k a
+  | .read s ls =>
+    match p.storageNamed s with
+    | some st =>
+      st.access == .read && p.kindOf st.content == k && ls.length == st.locators.size &&
+        (ls.zip st.locators.toList).all fun (a, t) => p.pargOk tys (p.kindOf t) a
+    | none => false
+
+/-- Precondition `pr` of an op whose operands have types `tys` is a `bool`
+term: a check primitive on leaves, or one `bool` leaf. -/
+def Program.preOk (p : Program) (tys : Array TyId) (pr : Pre) : Bool :=
+  if pr.check.isEmpty then (match pr.args with
+    | [l] => p.leafOk tys .bool l
+    | _ => false)
+  else match Prim.byName pr.check with
+    | some q =>
+      q.sig.res == .bool && q.sig.args.length == pr.args.length &&
+        (q.sig.args.zip pr.args).all fun (k, l) => p.leafOk tys k l
+    | none => false
+
+/-- The type names `kindOf` reads as builtin types. -/
+def builtinTyNames : List String := ["int", "bool", "Fault", "Reason", "Site", "Ctx", "Ticket"]
+
+/-! ## Tables -/
+
+/-- The tables of `p` whose rows a 32-bit word numbers, with their sizes: the
+type table (`TyId`), Σ's storage families, requests and the entries (`OpRef.ref`,
+and a slot's key in the store), Σ① (Core-E's `direct`), each entry's variables
+(`VarId`) and blocks (`BlockId`), and the lists that `UInt32` positions index:
+a request's parameters (`take`, `borrows`), a reply's payload and a contract's
+inputs and outputs (`Program.ownPos`). The executor numbers them in 32-bit
+words too, with `0xFFFFFFFF` for none (src/exec/code.h and exec.h on
+rebuild-0.6). -/
+def Program.tableSizes (p : Program) : List (String × Nat) :=
+  [("the type table", p.types.size), ("Σ①", p.contracts.size), ("Σ③", p.storages.size),
+    ("Σ⑤", p.requests.size), ("the entries", p.entries.size)] ++
+  p.requests.toList.flatMap (fun r => (s!"the parameters of {r.name}", r.params.size) ::
+    r.replies.toList.map fun y => (s!"the payload of {r.name} {y.tag}", y.payload.size)) ++
+  p.contracts.toList.flatMap (fun c =>
+    [(s!"the inputs of {c.name}", c.inputs.size), (s!"the outputs of {c.name}", c.outputs.size)]) ++
+  p.entries.toList.flatMap fun e =>
+    [(s!"the variables of {e.name}", e.vars.size), (s!"the blocks of {e.name}", e.blocks.size)]
+
+/-- A table of `p` with `bound` rows or more. Admission takes `noRef` for
+`bound`, so that a row's number converts to `UInt32` and back unchanged and
+is never `noRef`. -/
+def Program.oversized (p : Program) (bound : Nat) : Option String :=
+  (p.tableSizes.find? (bound ≤ ·.2)).map (·.1)
+
+/-- The first key `ks` lists twice. -/
+def firstDup {α : Type} [BEq α] : List α → Option α
+  | [] => none
+  | k :: ks => if ks.contains k then some k else firstDup ks
+
+/-- No key of `table` names two rows. -/
+def reqKeys {α : Type} [BEq α] (w : Where) (table : String) (name : α → String) (ks : List α) : CheckM Unit :=
+  match firstDup ks with
+  | some k => fail w .sigma "unique" fun _ => s!"{name k} is listed twice in {table}"
+  | none => .ok ()
+
+/-- Each key a lookup reads names one row of its table (§8.2.2). Types are
+hash-consed, so the type table lists a type once; the named types, the builtin
+ones included, Σ①, Σ③, Σ⑤ and the entries go by name, a request's replies by
+tag, a contract's exits by kind; one request at most releases a given type
+(`EProgram.releaseOf`) or raises a given program error (`EProgram.failOf`).
+The builtin primitives Σ④ are distinct by definition. -/
+def checkKeys (p : Program) : CheckM Unit := do
+  reqKeys {} "the type table" (fun _ => "a type") p.types.toList
+  reqKeys {} "the type names, builtin ones included" id (builtinTyNames ++ p.typeDecls.toList.map TypeDecl.name)
+  reqKeys {} "Σ①" id (p.contracts.toList.map (·.name))
+  reqKeys {} "Σ③" id (p.storages.toList.map (·.name))
+  reqKeys {} "Σ⑤" id (p.requests.toList.map (·.name))
+  reqKeys {} "the entries" id (p.entries.toList.map (·.name))
+  reqKeys {} "the release requests" (fun t => (p.className t).getD s!"type {t}")
+    (p.requests.toList.filterMap fun r => if r.releases then r.params[0]? else none)
+  reqKeys {} "the requests that raise an error" id (p.requests.toList.filterMap (·.fails))
+  forIdx p.requests.size fun k =>
+    let r := p.requests[k]?.getD default
+    reqKeys { entry := r.name } "its replies" (s!"reply {·}") (r.replies.toList.map (·.tag))
+  forIdx p.contracts.size fun k =>
+    let c := p.contracts[k]?.getD default
+    reqKeys { entry := c.name } "its exits" ExitKind.tag (c.exits.toList.map (·.kind))
 
 /-- Σ tables the subset reads. -/
 def checkSigma (p : Program) : CheckM Unit := do
-  -- `noRef` must not name a type.
-  req (p.types.size < noRef.toNat) {} .sigma "types" fun _ => "too many types"
+  req (p.oversized noRef.toNat).isNone {} .sigma "size"
+    fun _ => s!"{(p.oversized noRef.toNat).getD ""} has more rows than a 32-bit word numbers"
+  checkKeys p
   forIdx p.typeDecls.size fun k =>
     match p.typeDecls[k]?.getD default with
-    | .cls n (some b) =>
+    | .cls n (some b) _ =>
       req (p.isClass b && (p.chain n).eraseDups.length == (p.chain n).length) { entry := n } .sigma "base"
         fun _ => s!"the base class {b} is not a class, or the bases form a cycle"
     | _ => .ok ()
-  forIdx p.storages.size fun k =>
+  forIdx p.storages.size fun k => do
     let st := p.storages[k]?.getD default
     req (st.locators.all (fun t => p.subsetTy t && !p.borrowish t) && (p.kindOf st.content).isBase)
       { entry := st.name } .subset "storage"
       fun _ => "storage type outside the subset"
+    req (st.pres.all (p.preOk st.locators)) { entry := st.name } .sigma "pre"
+      fun _ => "a precondition is a bool term on the locators and reads of read-only families"
   forIdx p.requests.size fun k => do
     let r := p.requests[k]?.getD default
     let w : Where := { entry := r.name }
     req (r.params.all fun t => p.subsetTy t && !p.borrowish t) w .subset "request"
       fun _ => "request outside the subset"
+    req (r.pres.all (p.preOk r.params)) w .sigma "pre"
+      fun _ => "a precondition is a bool term on the arguments and reads of read-only families"
     validatePos w "take" r.take r.params.size
     validatePos w "borrow" r.borrows r.params.size
     -- Σ⑤ marks each argument whose type carries a holding as taken or borrowed,
@@ -822,9 +1005,10 @@ def checkSigma (p : Program) : CheckM Unit := do
         fun _ => s!"argument {j}: a holding is taken or borrowed, and only a holding is taken"
     forIdx r.replies.size fun j => do
       let y := r.replies[j]?.getD default
-      req ((r.replies.filter (·.tag == y.tag)).size == 1) w .sigma "reply" fun _ => s!"reply {y.tag} listed twice"
       req (y.payload.all fun t => p.subsetTy t && !p.borrowish t) w .subset "request"
         fun _ => "reply type outside the subset"
+  req (p.callPres.all (p.preOk #[])) { entry := "call direct" } .sigma "pre"
+    fun _ => "the call's precondition is a bool term on reads of read-only families"
   forIdx p.contracts.size fun k => checkContract p (p.contracts[k]?.getD default)
   checkMarks p
 

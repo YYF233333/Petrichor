@@ -64,39 +64,38 @@ theorem bind_params {cx : Ctx} (hsites : validateSites cx = .ok ()) (hback : val
     rw [e] at this
     exact hy j this
 
-theorem mapM_map' {α β γ : Type} (f : α → β) (g : β → Option γ) :
-    ∀ l : List α, (l.map f).mapM g = l.mapM (fun a => g (f a))
-  | [] => rfl
-  | a :: l => by simp only [List.map_cons, List.mapM_cons, mapM_map' f g l]
-
-/-- A target block's fact holds on arrival when the edge's reading of it held
-before the jump. -/
-theorem fact_subst {env env' : Env} {params : Array (VarId × TyId)} {args : Array Atom} {f : Fact}
-    (h : (substFact params args f).Holds env)
-    (hsub : ∀ y, evalAtom env (substParam params args y) = env'.get y) : f.Holds env' := by
-  obtain ⟨q, hq, vs, hvs, hv⟩ := h
-  refine ⟨q, hq, vs, ?_, hv⟩
-  have e : ∀ a ∈ f.args.toList, CArg.eval env' a = CArg.eval env (substArg params args a) := by
+/-- Parameters are bound in parallel. Substitution therefore gives the value
+on arrival for both a direct argument and each locator of a read. -/
+theorem fact_subst {store : Store} {env env' : Env} {params : Array (VarId × TyId)} {args : Array Atom} {f : Fact}
+    (h : (substFact params args f).Holds p store env)
+    (hsub : ∀ y, evalAtom env (substParam params args y) = env'.get y) : f.Holds p store env' := by
+  have e : ∀ a ∈ f.args.toList, CArg.value p store env' a = CArg.value p store env (substArg params args a) := by
     intro a _
     cases a with
-    | var y =>
-      show env'.get y = CArg.eval env (CArg.ofAtom (substParam params args y))
-      rw [← hsub y]; cases substParam params args y <;> rfl
+    | var y => rw [substArg, CArg.value_ofAtom, hsub]; rfl
+    | read s ls =>
+      simp only [substArg, CArg.value, Array.toList_map, evalAtoms_mapM, List.mapM_map]
+      congr 1
+      apply mapM_congr
+      rintro (y | l) _
+      · exact (hsub y).symm
+      · rfl
     | _ => rfl
-  rw [mapM_congr e, ← mapM_map']
-  simpa [substFact] using hvs
+  simp only [Fact.Holds, Fact.test, substFact, Array.toList_map, List.mapM_map] at h ⊢
+  rw [mapM_congr e]
+  exact h
 
-theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
+theorem goto_ok (hc : check p = .ok ()) {store : Store} {fr : Frame}
     (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
-    {arm : ArmCtx} {S : List VarId} {extra : List Fact} {t : Target}
-    (hchk : checkTarget (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size arm S extra t
+    {arm : ArmCtx} {S : List VarId} {known : List Fact} {t : Target}
+    (hchk : checkTarget (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size arm S known t
       = .ok ())
-    (hfacts : ∀ f ∈ ((ctxOf p fr.entry).facts fr.block).toList ++ extra, f.Holds fr.env)
+    (hfacts : ∀ f ∈ known, f.Holds p store fr.env)
     (henv : EnvOk p (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size fr.env)
     (harm : ArmOk p arm fr.env)
     (hheld : fr.held.Perm (flat fr.env S))
     (hsize : fr.env.size = (p.entry fr.entry).vars.size) :
-    ∃ fr', goto p fr t = .ok fr' ∧ FrameOk p fr' ∧ fr'.entry = fr.entry ∧ fr'.held = fr.held := by
+    ∃ fr', goto p fr t = .ok fr' ∧ FrameOk p store fr' ∧ fr'.entry = fr.entry ∧ fr'.held = fr.held := by
   have G := good hc hfe
   obtain ⟨tb, htb⟩ : ∃ tb, (p.entry fr.entry).blocks[t.block.toNat]? = some tb := by
     simp only [checkTarget, ctxOf_e] at hchk
@@ -203,7 +202,7 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
     have hk' : k < tb.contract.facts.size := by simpa using hk
     have := forIdx_ok hfk k hk'
     simp only [Array.getElem?_eq_getElem hk', Option.getD_some, req_ok] at this
-    exact fact_subst (knows_holds this hfacts) hsub
+    exact fact_subst (Fact.knownIn_holds this hfacts) hsub
 
 /-- Binding the payload names of an arm, which are defined only there. -/
 theorem bind_binds {cx : Ctx} (hback : validateSitesBack cx = .ok ()) {env : Env}
@@ -258,11 +257,11 @@ theorem held_arm {cx : Ctx} (hback : validateSitesBack cx = .ok ()) {fr : Frame}
     flat_pick hl (fun k hk _ => hget k hk) give]
   exact hheld.append_right _
 
-theorem takeArm_ok (hc : check p = .ok ()) {fr : Frame}
+theorem takeArm_ok (hc : check p = .ok ()) {store : Store} {fr : Frame}
     (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
-    {S : List VarId} {extra : List Fact} {tys : Array TyId} {give : Array UInt32} {arm : Arm} {j : Nat}
+    {S : List VarId} {known : List Fact} {tys : Array TyId} {give : Array UInt32} {arm : Arm} {j : Nat}
     (hsite : ∀ k (hk : k < arm.binds.size), siteOf (ctxOf p fr.entry).ds arm.binds[k] = .arm fr.block j k)
-    (hchk : checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S extra tys give arm
+    (hchk : checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S known tys give arm
       = .ok ())
     {payload : List Value} {acquired : List UInt64}
     (hpl : payload.length = tys.size)
@@ -271,9 +270,9 @@ theorem takeArm_ok (hc : check p = .ok ()) {fr : Frame}
     (henv : EnvOk p (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size fr.env)
     (hheld : (fr.held ++ acquired).Perm (flat (Env.bind fr.env arm.binds.toList payload) (S ++ pickVars arm.binds give)))
     (hsize : fr.env.size = (p.entry fr.entry).vars.size)
-    (hfacts : ∀ f ∈ ((ctxOf p fr.entry).facts fr.block).toList ++ extra, f.Holds fr.env ∧
-      ∀ y, CArg.var y ∈ f.args.toList → ∀ bb jj kk, siteOf (ctxOf p fr.entry).ds y ≠ .arm bb jj kk) :
-    ∃ fr', takeArm p fr arm payload acquired = .ok fr' ∧ FrameOk p fr' ∧ fr'.entry = fr.entry := by
+    (hfacts : ∀ f ∈ known, f.Holds p store fr.env ∧
+      ∀ y ∈ f.vars, ∀ bb jj kk, siteOf (ctxOf p fr.entry).ds y ≠ .arm bb jj kk) :
+    ∃ fr', takeArm p fr arm payload acquired = .ok fr' ∧ FrameOk p store fr' ∧ fr'.entry = fr.entry := by
   have G := good hc hfe
   simp only [checkArm, Except.bind_unit_ok, req_ok, beq_iff_eq] at hchk
   obtain ⟨hbl, hchk⟩ := hchk
@@ -295,12 +294,24 @@ theorem takeArm_ok (hc : check p = .ok ()) {fr : Frame}
   exact ⟨fr', hg, hok, he⟩
 
 /-- A block's facts, ready for `takeArm_ok`: they hold, and name no arm's payload. -/
-theorem facts_ready {eid : Nat} (G : Good p eid) {b : Nat} (hb : b < (p.entry eid).blocks.size) {env : Env}
-    (hf : ∀ f ∈ ((ctxOf p eid).facts b).toList, f.Holds env) :
-    ∀ f ∈ ((ctxOf p eid).facts b).toList ++ [], f.Holds env ∧
-      ∀ y, CArg.var y ∈ f.args.toList → ∀ bb jj kk, siteOf (ctxOf p eid).ds y ≠ .arm bb jj kk := by
-  intro f hf'
-  rw [List.append_nil] at hf'
-  exact ⟨hf f hf', fun y hy => not_arm_of_scope ((G.blocks b hb).factScope f hf' y hy)⟩
+theorem facts_ready {eid : Nat} (G : Good p eid) {b : Nat} (hb : b < (p.entry eid).blocks.size)
+    {store : Store} {env : Env} (hf : ∀ f ∈ ((ctxOf p eid).facts b).toList, f.Holds p store env) :
+    ∀ f ∈ ((ctxOf p eid).facts b).toList, f.Holds p store env ∧
+      ∀ y ∈ f.vars, ∀ bb jj kk, siteOf (ctxOf p eid).ds y ≠ .arm bb jj kk :=
+  fun f hm => ⟨hf f hm, fun y hy => not_arm_of_scope (((G.blocks b hb).factScope f hm).scope y hy)⟩
+
+/-- A host reply or a callee may change any slot. The checker keeps only
+facts whose evaluation does not inspect the store. -/
+theorem kept_ready {eid : Nat} (G : Good p eid) {b : Nat} (hb : b < (p.entry eid).blocks.size)
+    {store : Store} {env : Env} (hf : ∀ f ∈ ((ctxOf p eid).facts b).toList, f.Holds p store env) (store' : Store) :
+    ∀ f ∈ (ctxOf p eid).kept b, f.Holds p store' env ∧
+      ∀ y ∈ f.vars, ∀ bb jj kk, siteOf (ctxOf p eid).ds y ≠ .arm bb jj kk := by
+  intro f hm
+  obtain ⟨hm, hn⟩ := List.mem_filter.mp hm
+  obtain ⟨h, hs⟩ := facts_ready G hb hf f hm
+  refine ⟨(Fact.test_congr (fun _ _ => rfl) ?_).trans h, hs⟩
+  intro s ls hr
+  have : f.reads = true := Array.any_eq_true'.mpr ⟨_, Array.mem_def.mpr hr, rfl⟩
+  simp [this] at hn
 
 end CoreK

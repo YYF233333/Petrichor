@@ -20,13 +20,13 @@ theorem fault_ty_ok (hs : SigmaFacts p) {v : Value} (hv : v.ofKind .fault = true
     p.subsetTy (p.findTy .fault) = true → p.Fits v (p.findTy .fault) := by
   intro hsub
   have hk := findTy_kind (subsetTy_ne_noRef hs.types hsub)
-  rw [fits_base (by rw [hk]; rfl), hk]; exact .inl hv
+  exact hasTy_ofKind (by rw [hk]; exact hv)
 
 theorem reason_ty_ok (hs : SigmaFacts p) {v : Value} (hv : v.ofKind .reason = true) :
     p.subsetTy (p.findTy .reason) = true → p.Fits v (p.findTy .reason) := by
   intro hsub
   have hk := findTy_kind (subsetTy_ne_noRef hs.types hsub)
-  rw [fits_base (by rw [hk]; rfl), hk]; exact .inl hv
+  exact hasTy_ofKind (by rw [hk]; exact hv)
 
 theorem Value.ofKind_fault {v : Value} (h : v.ofKind .fault = true) : ∃ n, v = .fault n := by
   cases v <;> simp_all [Value.ofKind]
@@ -87,9 +87,9 @@ theorem pickVars_ownPos (p : Program) (ps : Array (VarId × TyId)) (hsize : ps.s
     split <;> simp only [List.map_cons, List.filterMap_cons, he,
       Array.getElem?_eq_getElem hi, Option.map_some, tail]
 
-theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size) {c : Contract}
+theorem enter_ok {store : Store} (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size) {c : Contract}
     (hcon : p.contractOf (p.entry eid).name = some c) {vs : List Value} (hvs : p.FitsList vs c.inputs.toList) :
-    FrameOk p (enter p eid vs (pickTokens vs (p.ownPos c.inputs))) := by
+    FrameOk p store (enter p eid vs (pickTokens vs (p.ownPos c.inputs))) := by
   have G := good hc he
   have hc' : (ctxOf p eid).c = c := by
     have := G.entry.contract; rw [hcon] at this; exact (Option.some.inj this).symm
@@ -155,7 +155,7 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
 /-! ## Handing an exit to the caller -/
 
 theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {callee : Nat} {k : ExitKind}
-    {vs : List Value} {given : List UInt64} (hrun : st.status = .run) (hstore : p.StoreFits st.store)
+    {vs : List Value} {given : List UInt64} (hrun : st.status = .run) (hstore : p.storeOk st.store)
     (hcallers : CallersOk p callee rest) {c : Contract}
     (hcon : p.contractOf (p.entry callee).name = some c) {x : ExitSpec} (hx : x ∈ c.exits) (hk : x.kind = k)
     (hneed : (k != .stop || (p.entry callee).mayStop) = true)
@@ -168,7 +168,7 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
   cases rest with
   | nil => simp [deliver, Inv]
   | cons cf rest' =>
-    obtain ⟨⟨hfe, hb, hpc, o, args, loc, arms, S, c', hedge, hcallee, hlt, hcon', hfin, harms, hrel⟩, hrest⟩ :=
+    obtain ⟨⟨hfe, hb, hpc, o, args, loc, arms, S, c', hedge, hcallee, hlt, hcon', hfin, harms, _, hrel⟩, hrest⟩ :=
       hcallers
     rw [hcon] at hcon'; cases hcon'
     have hh := hhand hfin
@@ -190,7 +190,7 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
     obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (j := j) hsite hchk (payload := vs) (acquired := given)
       (hpl cf.entry) (hpty cf.entry) hrel.env
       (by rw [hgiven cf.entry]; exact held_arm G.entry.back hdssize hsite (by rw [hbl]; exact hpl cf.entry) hrel.scope hrel.held _)
-      hrel.size (facts_ready G hb hrel.facts)
+      hrel.size (kept_ready G hb hrel.facts st.store)
     have : deliver p st (cf :: rest') k vs given [] = { st with stack := f :: rest' } := by
       simp [deliver, hblk, hedge, hfind, hf]
     rw [this]

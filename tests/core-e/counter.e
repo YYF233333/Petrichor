@@ -1,14 +1,23 @@
-type Node = class
-type SceneTree = class
+type Object = class
+type Node = class extends Object
+type SceneTree = class extends Object
 type script.Counter = class extends Node
-type Task = class
-storage member.script.Counter.count(script.Counter): int empty SlotEmpty
+type Task[R] = class
+storage member.script.Counter.count(script.Counter): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live(script.Counter): bool ro shared
+storage rt.object_alive(Object): bool ro shared
+storage rt.depth(): int ro
 request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
-request task.release(Task) take [0] releases { done() }
-request engine.call.Node.get_tree(Node) borrow [0] yields { ok(SceneTree) null(Fault) fault }
-request task.wait_signal.SceneTree.process_frame(SceneTree) borrow [0] yields { waiting(Ticket[()]) failed(Fault) fault }
-request task.start.script.Counter.tick(Ctx, script.Counter) borrow [1] yields { started(Task) failed(Fault) fault }
+request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
+request rt.fail.ObjectFreed(Site) fails ObjectFreed { failed(Fault) fault }
+request rt.fail.SignalSourceGone(Site) fails SignalSourceGone { failed(Fault) fault }
+request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
+request task.release(Task) take [0] yields releases { done() }
+request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }
+request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }
+request task.start.script.Counter.tick(Ctx, script.Counter) borrow [1] yields { started(Task[()]) failed(Fault) fault }
 request task.detach(Task, script.Counter) borrow [0, 1] { done() failed(Fault) fault }
+call direct pre depthOk(@rt.depth()) else CallDepth
 contract script.Counter.init.count(Ctx, script.Counter) -> (int) delta 1 { ok fault stop }
 contract script.Counter.create(Ctx, script.Counter) -> () ctx sync final { ok fault }
 contract script.Counter.step(Ctx, script.Counter, int) -> (int) delta 1 { ok fault stop }
@@ -72,7 +81,7 @@ script.Counter.step(ctx: Ctx, self: script.Counter, n: int) -> (int) {
 script.Counter.tick(ctx: Ctx, self: script.Counter) -> () {
     seq(
         scope s_0 {
-            await(op[ask task.wait_signal.SceneTree.process_frame](op[ask engine.call.Node.get_tree](op[view Node](self) @L0_1_4) @L0_1_4) @L0_0_7) @L0_0_7
+            await(op[ask task.wait_signal.SceneTree.process_frame](op[view Object](op[ask engine.call.Node.get_tree](op[view Node](self) @L0_1_4) @L0_1_4) @L0_0_7) @L0_0_7) @L0_0_7
         },
         scope s_1 {
             seq(
@@ -85,7 +94,7 @@ script.Counter.tick(ctx: Ctx, self: script.Counter) -> () {
 
 script.Counter._ready(ctx: Ctx, self: script.Counter) -> () {
     scope s_0 {
-        op[ask task.detach](op[ask task.start.script.Counter.tick](ctx, self) @L0_0_3, self) @L0_0_7
+        op[ask task.detach](op[view Task](op[ask task.start.script.Counter.tick](ctx, self) @L0_0_3) @L0_0_3, self) @L0_0_7
     }
 }
 
