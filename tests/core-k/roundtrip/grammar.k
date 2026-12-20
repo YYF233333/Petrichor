@@ -1,0 +1,57 @@
+type Obj = class
+type Pair[X] = { Both(X, X), None() }
+storage member(Obj): Empty+Obj own
+storage table(int, &V): (int, bool) ro shared
+request release(Obj) take [0] yields { reply() }
+request invoke(MethodBind, &V) borrow [1] yields { reply(CallError, V) give [1] failed(Fault) }
+contract walk[X, Y: Obj](X, Y, Entry[walk]) -> (Y?) ctx run delta 1 thread main version v1 pre [nonzero(#0), le(#0, 3)] take [1] effects [reads, yields] { ok give [0] fault stop }
+contract leaf() -> () { ok }
+block walk loop facts [nonzero(n)] holds [y, w] borrows [s]
+
+walk[X, Y: Obj](X, Y, Entry[walk]) -> (Y?) {
+start(x: X, y: Y, f: Entry[walk]):
+    n: int = pure addInt(1, -2)
+    b: bool = pure not(true)
+    w: Empty+Obj = load member(y)
+    t: (int, bool) = load table[Obj](n, x)
+    old: Empty+Obj = swap member(y, Empty)
+    k: ∃Z. (Z, Entry[leaf]) = pure pack[Z](x)
+    s: &Obj = pure borrow(y)
+    g: { Hit(int), Miss() }?? = pure wrap(None, 0.5, ℓ, L1_2_3)
+    jump loop(n)
+loop(i: int):
+    r: Empty+Obj = swap member(y, Full(y))
+    case b {
+        true() -> loop(i)
+        false() -> next()
+    }
+next():
+    call f(x, y, f) @L4_5_6 {
+        ok(z) -> back(z)
+        fault(e) -> fail(e)
+        stop(q) -> halt(q)
+    }
+back(z: Y?):
+    ask invoke(m, s) @ℓ {
+        reply(c, v) -> parked(v)
+        failed(e) -> fail(e)
+    }
+parked(v: V):
+    park v {
+        resume(u) -> leave(u),
+        stop(q) -> halt(q)
+    }
+leave(u: int):
+    call leaf() @L7_8_9 { }
+fail(e: Fault):
+    end fault(e)
+halt(q: Reason):
+    end stop(q)
+done():
+    case n { }
+}
+
+leaf() -> () {
+start():
+    end ok()
+}

@@ -1,0 +1,264 @@
+/-
+Core-K abstract syntax (spec §8.2.2) and the descriptor table Σ.
+
+Types are hash-consed into one table per program, so structural type equality
+is id equality. Variables, blocks and entries are numbered; names are kept only
+for printing.
+-/
+namespace CoreK
+
+abbrev TyId := UInt32
+abbrev VarId := UInt32
+abbrev BlockId := UInt32
+
+/-- The `ref` of an op reference that no declaration matched. -/
+def noRef : UInt32 := 0xFFFFFFFF
+
+/-- Type parameter `X` or `X: A` of an entry or contract head. -/
+structure TypeParam where
+  name : String
+  bound : Option TyId
+  deriving Repr, BEq, Inhabited
+
+/-- One node of the type system A. Children are ids into the same table. -/
+inductive TyNode where
+  /-- Language value type `T`, type parameter `X`, named type `name[A*]`,
+  internal atom (`Nat`, `Ticket`, `V`, ...) and `Entry[λ]`. -/
+  | named (name : String) (args : Array TyId)
+  /-- `T?`. -/
+  | option (a : TyId)
+  /-- `(A1, A2, ...)`. -/
+  | tuple (elems : Array TyId)
+  /-- `{ Tag1(...), Tag2(...) }`. -/
+  | sum (arms : Array (String × Array TyId))
+  /-- `Empty+A`, written short for `{ Empty(), Full(A) }`. -/
+  | emptyPlus (a : TyId)
+  /-- `&A`. -/
+  | borrow (a : TyId)
+  /-- `∃X. A`. -/
+  | exist (x : String) (body : TyId)
+  deriving Repr, BEq, Hashable, Inhabited
+
+inductive Lit where
+  | int (v : Int64)
+  /-- Kept as written; no float arithmetic is defined here. -/
+  | float (text : String)
+  | bool (b : Bool)
+  | none
+  /-- Source position `L<line>_<from>_<to>` or `ℓ`. -/
+  | loc (text : String)
+  deriving Repr, BEq, Inhabited
+
+inductive Atom where
+  | var (x : VarId)
+  | lit (l : Lit)
+  deriving Repr, BEq, Inhabited
+
+/-- `id [ "[" static_args "]" ]`. `ref` is the matched declaration: a builtin
+primitive for `pure`, a storage family for `load` and `swap`, a host request
+for `ask`, an entry for `call`; `noRef` when none matched. -/
+structure OpRef where
+  name : String
+  args : Array TyId
+  ref : UInt32
+  deriving Repr, BEq, Inhabited
+
+inductive Callee where
+  | op (r : OpRef)
+  | var (x : VarId)
+  deriving Repr, BEq, Inhabited
+
+/-- The three statements. `ty` is the declared type of `dst`; for `swap` it is
+the whole `Empty+A`. `new = none` is `Empty`, `some a` is `Full(a)`. -/
+inductive Stmt where
+  | pure (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom)
+  | load (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom)
+  | swap (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom) (new : Option Atom)
+  deriving Repr, BEq, Inhabited
+
+def Stmt.dst : Stmt → VarId
+  | .pure x .. | .load x .. | .swap x .. => x
+
+def Stmt.ty : Stmt → TyId
+  | .pure _ t .. | .load _ t .. | .swap _ t .. => t
+
+structure Target where
+  block : BlockId
+  args : Array Atom
+  deriving Repr, BEq, Inhabited
+
+structure Arm where
+  tag : String
+  binds : Array VarId
+  target : Target
+  deriving Repr, BEq, Inhabited
+
+/-- The eight edges. `loc` is the text after `@`. -/
+inductive Edge where
+  | jump (t : Target)
+  | case (scrut : Atom) (arms : Array Arm)
+  | call (callee : Callee) (args : Array Atom) (loc : String) (arms : Array Arm)
+  | ask (op : OpRef) (args : Array Atom) (loc : String) (arms : Array Arm)
+  | park (ticket : Atom) (resume : VarId) (onResume : Target) (stop : VarId) (onStop : Target)
+  | endOk (vals : Array Atom)
+  | endFault (a : Atom)
+  | endStop (a : Atom)
+  deriving Repr, BEq, Inhabited
+
+/-- Argument of a fact: an input position of a contract (`#i`), a variable of
+the entry, or a literal. -/
+inductive CArg where
+  | pos (i : UInt32)
+  | var (x : VarId)
+  | lit (l : Lit)
+  deriving Repr, BEq, Inhabited
+
+structure Fact where
+  pred : String
+  args : Array CArg
+  deriving Repr, BEq, Inhabited
+
+/-- Σ② block contract: facts, ordered holdings and live borrows required on
+arrival. Stored with its block. -/
+structure BlockContract where
+  facts : Array Fact := #[]
+  holds : Array VarId := #[]
+  borrows : Array VarId := #[]
+  deriving Repr, BEq, Inhabited
+
+def BlockContract.isEmpty (c : BlockContract) : Bool :=
+  c.facts.isEmpty && c.holds.isEmpty && c.borrows.isEmpty
+
+structure Block where
+  name : String
+  params : Array (VarId × TyId)
+  stmts : Array Stmt
+  edge : Edge
+  contract : BlockContract := {}
+  deriving Repr, BEq, Inhabited
+
+structure Entry where
+  name : String
+  typeParams : Array TypeParam
+  inputs : Array TyId
+  outputs : Array TyId
+  blocks : Array Block
+  /-- Variable names, indexed by `VarId`. -/
+  vars : Array String
+  deriving Repr, BEq, Inhabited
+
+/-! ## Σ -/
+
+inductive Ctx where
+  | sync
+  | run
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+inductive ExitKind where
+  | ok
+  | fault
+  | stop
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+def ExitKind.tag : ExitKind → String
+  | .ok => "ok"
+  | .fault => "fault"
+  | .stop => "stop"
+
+/-- One allowed exit and which positions of its payload carry holdings to the
+receiver. -/
+structure ExitSpec where
+  kind : ExitKind
+  give : Array UInt32
+  deriving Repr, BEq, Inhabited
+
+/-- Σ① entry contract λ. -/
+structure Contract where
+  name : String
+  typeParams : Array TypeParam
+  inputs : Array TyId
+  outputs : Array TyId
+  ctx : Option Ctx
+  /-- Active call depth increment δ ∈ {0, 1}. -/
+  delta : Option Bool
+  thread : Option String
+  version : Option String
+  pre : Array Fact
+  /-- Input positions whose holdings the entry consumes. -/
+  take : Array UInt32
+  exits : Array ExitSpec
+  effects : Array String
+  deriving Repr, BEq, Inhabited
+
+inductive Access where
+  | read
+  | readWrite
+  deriving Repr, BEq, Inhabited
+
+/-- Σ③ storage family. -/
+structure Storage where
+  name : String
+  locators : Array TyId
+  content : TyId
+  access : Access
+  shared : Bool
+  /-- The slot owns the holding of a stored value. -/
+  own : Bool
+  deriving Repr, BEq, Inhabited
+
+/-- One visible reply of a host request. -/
+structure Reply where
+  tag : String
+  payload : Array TyId
+  give : Array UInt32
+  deriving Repr, BEq, Inhabited
+
+/-- Σ⑤ host request ω. -/
+structure Request where
+  name : String
+  params : Array TyId
+  take : Array UInt32
+  /-- Argument positions borrowed for the duration of the request. -/
+  borrows : Array UInt32
+  /-- Whether the request may hand over control (callbacks, reentry). -/
+  yields : Bool
+  replies : Array Reply
+  deriving Repr, BEq, Inhabited
+
+/-- Named types used by `name[A*]`. Not one of Σ's five tables. -/
+inductive TypeDecl where
+  /-- A reference class: its values can carry holdings. -/
+  | cls (name : String)
+  | sum (name : String) (params : Array String) (body : TyId)
+  deriving Repr, BEq, Inhabited
+
+def TypeDecl.name : TypeDecl → String
+  | .cls n | .sum n .. => n
+
+/-- Σ④ is the builtin primitive table in `CoreK.Prim`; it is not written in text. -/
+structure Program where
+  types : Array TyNode
+  typeDecls : Array TypeDecl
+  storages : Array Storage
+  requests : Array Request
+  contracts : Array Contract
+  entries : Array Entry
+  deriving Repr, BEq, Inhabited
+
+/-! ## Builtin primitives (Σ④) -/
+
+inductive Prim where
+  | addInt | subInt | mulInt | negInt
+  | eqInt | ltInt | leInt
+  | not | and | or
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+def Prim.all : Array Prim :=
+  #[.addInt, .subInt, .mulInt, .negInt, .eqInt, .ltInt, .leInt, .not, .and, .or]
+
+def Prim.name : Prim → String
+  | .addInt => "addInt" | .subInt => "subInt" | .mulInt => "mulInt" | .negInt => "negInt"
+  | .eqInt => "eqInt" | .ltInt => "ltInt" | .leInt => "leInt"
+  | .not => "not" | .and => "and" | .or => "or"
+
+end CoreK

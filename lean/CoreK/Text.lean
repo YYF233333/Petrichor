@@ -1,0 +1,809 @@
+/-
+Text form of Core-K programs: Σ declarations followed by entries.
+
+The entry part follows the grammar of spec §8.2.2. The spec gives no concrete
+syntax for types, literals, static arguments or Σ; the forms used here are this
+implementation's. `print` emits one canonical layout and `parse` accepts any
+whitespace, so a file in canonical layout reads back byte for byte.
+-/
+import Std.Data.HashMap
+import CoreK.Syntax
+
+namespace CoreK
+open Std
+
+/-! ## Lexer -/
+
+inductive Tok where
+  | ident (s : String)
+  | int (v : Int)
+  | float (s : String)
+  | sym (s : String)
+  | eof
+  deriving Repr, BEq, Inhabited
+
+def Tok.show : Tok → String
+  | .ident s => s!"'{s}'"
+  | .int v => s!"'{v}'"
+  | .float s => s!"'{s}'"
+  | .sym s => s!"'{s}'"
+  | .eof => "end of input"
+
+private def isIdStart (c : Char) : Bool := c.isAlpha || c == '_'
+private def isIdChar (c : Char) : Bool := c.isAlphanum || c == '_'
+
+/-- Splits text into tokens with their line numbers. A `.` joins two
+identifier segments only when an identifier character follows it. -/
+def lex (s : String) : Except String (Array (Tok × Nat)) := Id.run do
+  let cs := s.toList.toArray
+  let n := cs.size
+  let mut i := 0
+  let mut line := 1
+  let mut out : Array (Tok × Nat) := #[]
+  while i < n do
+    let c := cs[i]!
+    if c == '\n' then
+      line := line + 1
+      i := i + 1
+    else if c == ' ' || c == '\t' || c == '\r' then
+      i := i + 1
+    else if isIdStart c then
+      let mut j := i + 1
+      while j < n && (isIdChar cs[j]! ||
+          (cs[j]! == '.' && j + 1 < n && isIdStart cs[j+1]!)) do
+        j := j + 1
+      out := out.push (.ident (String.ofList (cs.extract i j).toList), line)
+      i := j
+    else if c.isDigit || (c == '-' && i + 1 < n && cs[i+1]!.isDigit) then
+      let mut j := i + 1
+      while j < n && cs[j]!.isDigit do
+        j := j + 1
+      if j + 1 < n && cs[j]! == '.' && cs[j+1]!.isDigit then
+        j := j + 1
+        while j < n && cs[j]!.isDigit do
+          j := j + 1
+        out := out.push (.float (String.ofList (cs.extract i j).toList), line)
+      else
+        let text := String.ofList (cs.extract i j).toList
+        match text.toInt? with
+        | some v => out := out.push (.int v, line)
+        | none => return .error s!"line {line}: bad number {text}"
+      i := j
+    else if c == '-' && i + 1 < n && cs[i+1]! == '>' then
+      out := out.push (.sym "->", line)
+      i := i + 2
+    else if "()[]{},:=@&?#+.".contains c || c == 'ℓ' || c == '∃' then
+      out := out.push (.sym (String.singleton c), line)
+      i := i + 1
+    else
+      return .error s!"line {line}: unexpected character '{c}'"
+  out := out.push (.eof, line)
+  return .ok out
+
+/-! ## Parser state -/
+
+/-- What a block contract line names before the entries are read. -/
+structure RawBlockContract where
+  entry : String
+  block : String
+  facts : Array (String × Array (Sum UInt32 (Sum String Lit)))
+  holds : Array String
+  borrows : Array String
+  line : Nat
+
+structure PState where
+  toks : Array (Tok × Nat)
+  pos : Nat := 0
+  types : Array TyNode := #[]
+  tyMap : HashMap TyNode TyId := {}
+  vars : Array String := #[]
+  varMap : HashMap String VarId := {}
+  defined : HashMap String Unit := {}
+  blkMap : HashMap String BlockId := {}
+  blkNames : Array String := #[]
+
+abbrev P := StateT PState (Except String)
+
+def P.fail {α : Type} (msg : String) : P α := do
+  let s ← get
+  let line := (s.toks[s.pos]?.map (·.2)).getD 0
+  throw s!"line {line}: {msg}"
+
+def peek : P Tok := do
+  let s ← get
+  return (s.toks[s.pos]?.map (·.1)).getD .eof
+
+def peekAt (k : Nat) : P Tok := do
+  let s ← get
+  return (s.toks[s.pos + k]?.map (·.1)).getD .eof
+
+def advance : P Unit := modify fun s => { s with pos := s.pos + 1 }
+
+def isSym (c : String) : P Bool := do return (← peek) == .sym c
+
+def isKw (k : String) : P Bool := do return (← peek) == .ident k
+
+def expectSym (c : String) : P Unit := do
+  let t ← peek
+  if t == .sym c then advance else P.fail s!"expected '{c}', found {t.show}"
+
+def expectKw (k : String) : P Unit := do
+  let t ← peek
+  if t == .ident k then advance else P.fail s!"expected '{k}', found {t.show}"
+
+def ident : P String := do
+  match ← peek with
+  | .ident s => advance; return s
+  | t => P.fail s!"expected a name, found {t.show}"
+
+def natLit : P UInt32 := do
+  match ← peek with
+  | .int v =>
+    if 0 ≤ v && v < 4294967296 then advance; return UInt32.ofNat v.toNat
+    else P.fail s!"index {v} out of range"
+  | t => P.fail s!"expected an index, found {t.show}"
+
+/-- `open x { sep x } close`, or just `open close`. -/
+partial def listOf {α : Type} (opn cls : String) (item : P α) : P (Array α) := do
+  expectSym opn
+  if ← isSym cls then advance; return #[]
+  let mut out := #[← item]
+  while ← isSym "," do
+    advance
+    out := out.push (← item)
+  expectSym cls
+  return out
+
+def intern (n : TyNode) : P TyId := do
+  let s ← get
+  match s.tyMap[n]? with
+  | some id => return id
+  | none =>
+    let id := UInt32.ofNat s.types.size
+    set { s with types := s.types.push n, tyMap := s.tyMap.insert n id }
+    return id
+
+/-! ## Types -/
+
+mutual
+partial def parseTy : P TyId := do
+  match ← peek with
+  | .ident "Empty" =>
+    if (← peekAt 1) == .sym "+" then
+      advance; advance
+      return ← intern (.emptyPlus (← parseTy))
+    parsePost
+  | .sym "&" => advance; intern (.borrow (← parseTy))
+  | .sym "∃" =>
+    advance
+    let x ← ident
+    expectSym "."
+    intern (.exist x (← parseTy))
+  | _ => parsePost
+
+partial def parsePost : P TyId := do
+  let mut t ← parseTyAtom
+  while ← isSym "?" do
+    advance
+    t ← intern (.option t)
+  return t
+
+partial def parseTyAtom : P TyId := do
+  match ← peek with
+  | .ident n =>
+    advance
+    let args ← if ← isSym "[" then listOf "[" "]" parseTy else pure #[]
+    intern (.named n args)
+  | .sym "(" => intern (.tuple (← listOf "(" ")" parseTy))
+  | .sym "{" =>
+    let arms ← listOf "{" "}" do
+      let tag ← ident
+      let tys ← listOf "(" ")" parseTy
+      return (tag, tys)
+    intern (.sum arms)
+  | t => P.fail s!"expected a type, found {t.show}"
+end
+
+/-! ## Names -/
+
+def varRef (name : String) : P VarId := do
+  let s ← get
+  match s.varMap[name]? with
+  | some x => return x
+  | none =>
+    let x := UInt32.ofNat s.vars.size
+    set { s with vars := s.vars.push name, varMap := s.varMap.insert name x }
+    return x
+
+def varDef (name : String) : P VarId := do
+  modify fun s => { s with defined := s.defined.insert name () }
+  varRef name
+
+def blockRef (name : String) : P BlockId := do
+  let s ← get
+  match s.blkMap[name]? with
+  | some b => return b
+  | none =>
+    let b := UInt32.ofNat s.blkNames.size
+    set { s with blkNames := s.blkNames.push name, blkMap := s.blkMap.insert name b }
+    return b
+
+private def isLocName (s : String) : Bool :=
+  match s.toList with
+  | 'L' :: rest =>
+    match (String.ofList rest).splitOn "_" with
+    | [a, b, c] => [a, b, c].all fun p => !p.isEmpty && p.all Char.isDigit
+    | _ => false
+  | _ => false
+
+def int64Lit (v : Int) : P Lit :=
+  if -9223372036854775808 ≤ v && v < 9223372036854775808 then
+    return .int (Int64.ofInt v)
+  else P.fail s!"integer {v} does not fit in 64 bits"
+
+def parseAtom : P Atom := do
+  match ← peek with
+  | .ident "true" => advance; return .lit (.bool true)
+  | .ident "false" => advance; return .lit (.bool false)
+  | .ident "None" => advance; return .lit .none
+  | .ident s =>
+    advance
+    if isLocName s then return .lit (.loc s) else return .var (← varRef s)
+  | .int v => advance; return .lit (← int64Lit v)
+  | .float s => advance; return .lit (.float s)
+  | .sym "ℓ" => advance; return .lit (.loc "ℓ")
+  | t => P.fail s!"expected an atom, found {t.show}"
+
+def parseLoc : P String := do
+  match ← peek with
+  | .sym "ℓ" => advance; return "ℓ"
+  | .ident s => if isLocName s then advance; return s else P.fail s!"expected a source position, found '{s}'"
+  | t => P.fail s!"expected a source position, found {t.show}"
+
+def parseOpRef : P OpRef := do
+  let name ← ident
+  let args ← if ← isSym "[" then listOf "[" "]" parseTy else pure #[]
+  return { name, args, ref := noRef }
+
+def parseTarget : P Target := do
+  let b ← blockRef (← ident)
+  return { block := b, args := ← listOf "(" ")" parseAtom }
+
+def parseArm : P Arm := do
+  let tag ← ident
+  let binds ← listOf "(" ")" do varDef (← ident)
+  expectSym "->"
+  return { tag, binds, target := ← parseTarget }
+
+partial def parseArms : P (Array Arm) := do
+  expectSym "{"
+  let mut arms := #[]
+  while !(← isSym "}") do
+    arms := arms.push (← parseArm)
+  advance
+  return arms
+
+/-! ## Statements, edges, blocks, entries -/
+
+/-- The argument list of `swap`: atoms, then `Empty` or `Full(atom)`. -/
+def parseSwapArgs : P (Array Atom × Option Atom) := do
+  let items ← listOf "(" ")" do
+    match ← peek, ← peekAt 1 with
+    | .ident "Full", .sym "(" =>
+      advance; advance
+      let a ← parseAtom
+      expectSym ")"
+      return Sum.inr (some a)
+    | .ident "Empty", .sym ")" => advance; return Sum.inr none
+    | .ident "Empty", .sym "," => advance; return Sum.inr none
+    | _, _ => return Sum.inl (← parseAtom)
+  let some last := items.back? | P.fail "swap needs Empty or Full(atom)"
+  let .inr new := last | P.fail "swap needs Empty or Full(atom) last"
+  let mut args := #[]
+  for it in items.pop do
+    match it with
+    | .inl a => args := args.push a
+    | .inr _ => P.fail "Empty or Full(atom) may only come last in swap"
+  return (args, new)
+
+def parseStmt : P Stmt := do
+  let dst ← varDef (← ident)
+  expectSym ":"
+  let ty ← parseTy
+  expectSym "="
+  match ← ident with
+  | "pure" =>
+    let op ← parseOpRef
+    return .pure dst ty op (← listOf "(" ")" parseAtom)
+  | "load" =>
+    let op ← parseOpRef
+    return .load dst ty op (← listOf "(" ")" parseAtom)
+  | "swap" =>
+    let s ← get
+    unless s.types[ty.toNat]? matches some (.emptyPlus _) do
+      P.fail "the result of swap is declared Empty+A"
+    let op ← parseOpRef
+    let (args, new) ← parseSwapArgs
+    return .swap dst ty op args new
+  | k => P.fail s!"expected pure, load or swap, found '{k}'"
+
+def parseEdge : P Edge := do
+  match ← ident with
+  | "jump" => return .jump (← parseTarget)
+  | "case" =>
+    let a ← parseAtom
+    return .case a (← parseArms)
+  | "call" =>
+    let op ← parseOpRef
+    let args ← listOf "(" ")" parseAtom
+    expectSym "@"
+    let loc ← parseLoc
+    return .call (.op op) args loc (← parseArms)
+  | "ask" =>
+    let op ← parseOpRef
+    let args ← listOf "(" ")" parseAtom
+    expectSym "@"
+    let loc ← parseLoc
+    return .ask op args loc (← parseArms)
+  | "park" =>
+    let a ← parseAtom
+    expectSym "{"
+    expectKw "resume"
+    expectSym "("
+    let z ← varDef (← ident)
+    expectSym ")"
+    expectSym "->"
+    let t1 ← parseTarget
+    expectSym ","
+    expectKw "stop"
+    expectSym "("
+    let r ← varDef (← ident)
+    expectSym ")"
+    expectSym "->"
+    let t2 ← parseTarget
+    expectSym "}"
+    return .park a z t1 r t2
+  | "end" =>
+    match ← ident with
+    | "ok" => return .endOk (← listOf "(" ")" parseAtom)
+    | "fault" =>
+      expectSym "("
+      let a ← parseAtom
+      expectSym ")"
+      return .endFault a
+    | "stop" =>
+      expectSym "("
+      let a ← parseAtom
+      expectSym ")"
+      return .endStop a
+    | k => P.fail s!"expected ok, fault or stop, found '{k}'"
+  | k => P.fail s!"expected a statement or an edge, found '{k}'"
+
+partial def parseBlock : P (BlockId × Block) := do
+  let name ← ident
+  let b ← blockRef name
+  let params ← listOf "(" ")" do
+    let x ← varDef (← ident)
+    expectSym ":"
+    return (x, ← parseTy)
+  expectSym ":"
+  let mut stmts := #[]
+  while (← peekAt 1) == .sym ":" do
+    stmts := stmts.push (← parseStmt)
+  let edge ← parseEdge
+  return (b, { name, params, stmts, edge })
+
+def Edge.mapTargets (f : BlockId → BlockId) : Edge → Edge
+  | .jump t => .jump { t with block := f t.block }
+  | .case a arms => .case a (arms.map fun r => { r with target.block := f r.target.block })
+  | .call c xs l arms => .call c xs l (arms.map fun r => { r with target.block := f r.target.block })
+  | .ask o xs l arms => .ask o xs l (arms.map fun r => { r with target.block := f r.target.block })
+  | .park a z t1 r t2 => .park a z { t1 with block := f t1.block } r { t2 with block := f t2.block }
+  | e => e
+
+def parseTypeParams : P (Array TypeParam) := do
+  if ← isSym "[" then
+    listOf "[" "]" do
+      let name ← ident
+      if ← isSym ":" then advance; return { name, bound := some (← parseTy) }
+      return { name, bound := none }
+  else return #[]
+
+/-- Calls whose callee names a variable of the entry become `Callee.var`. -/
+def fixCallees (defined : HashMap String Unit) (vars : HashMap String VarId) (e : Edge) : Edge :=
+  match e with
+  | .call (.op r) xs l arms =>
+    match r.args.isEmpty, defined[r.name]?, vars[r.name]? with
+    | true, some _, some x => .call (.var x) xs l arms
+    | _, _, _ => e
+  | e => e
+
+partial def parseEntry : P (Entry × HashMap String VarId) := do
+  modify fun s => { s with vars := #[], varMap := {}, defined := {}, blkMap := {}, blkNames := #[] }
+  let name ← ident
+  let typeParams ← parseTypeParams
+  let inputs ← listOf "(" ")" parseTy
+  expectSym "->"
+  let outputs ← listOf "(" ")" parseTy
+  expectSym "{"
+  let mut blocks : Array (BlockId × Block) := #[]
+  while !(← isSym "}") do
+    blocks := blocks.push (← parseBlock)
+  advance
+  if blocks.isEmpty then P.fail s!"entry {name} has no block"
+  let s ← get
+  -- Renumber blocks by position.
+  let mut pos : Array BlockId := Array.replicate s.blkNames.size noRef
+  for h : k in [0:blocks.size] do
+    let b := blocks[k].1
+    if pos[b.toNat]! != noRef then P.fail s!"block {blocks[k].2.name} is defined twice in {name}"
+    pos := pos.set! b.toNat (UInt32.ofNat k)
+  for h : t in [0:pos.size] do
+    if pos[t] == noRef then P.fail s!"block {s.blkNames[t]!} is not defined in {name}"
+  let fix := fun (b : BlockId) => pos[b.toNat]!
+  let fixed := blocks.map fun (_, blk) =>
+    { blk with edge := fixCallees s.defined s.varMap (blk.edge.mapTargets fix) }
+  return ({ name, typeParams, inputs, outputs, blocks := fixed, vars := s.vars }, s.varMap)
+
+/-! ## Σ declarations -/
+
+def parseIdxList : P (Array UInt32) := listOf "[" "]" natLit
+
+def parseFactArg : P (Sum UInt32 (Sum String Lit)) := do
+  if ← isSym "#" then
+    advance
+    return .inl (← natLit)
+  match ← parseAtomRaw with
+  | .inl n => return .inr (.inl n)
+  | .inr l => return .inr (.inr l)
+where
+  parseAtomRaw : P (Sum String Lit) := do
+    match ← peek with
+    | .ident "true" => advance; return .inr (.bool true)
+    | .ident "false" => advance; return .inr (.bool false)
+    | .ident "None" => advance; return .inr .none
+    | .ident s => advance; return if isLocName s then .inr (.loc s) else .inl s
+    | .int v => advance; return .inr (← int64Lit v)
+    | .float s => advance; return .inr (.float s)
+    | .sym "ℓ" => advance; return .inr (.loc "ℓ")
+    | t => P.fail s!"expected a fact argument, found {t.show}"
+
+def parseRawFact : P (String × Array (Sum UInt32 (Sum String Lit))) := do
+  let pred ← ident
+  return (pred, ← listOf "(" ")" parseFactArg)
+
+def posFact (f : String × Array (Sum UInt32 (Sum String Lit))) : P Fact := do
+  let args ← f.2.mapM fun
+    | .inl i => pure (CArg.pos i)
+    | .inr (.inr l) => pure (CArg.lit l)
+    | .inr (.inl n) => P.fail s!"contract facts name inputs by position (#i), not '{n}'"
+  return { pred := f.1, args }
+
+def parseTypeDecl : P TypeDecl := do
+  let name ← ident
+  let params ← if ← isSym "[" then listOf "[" "]" ident else pure #[]
+  expectSym "="
+  if ← isKw "class" then
+    advance
+    unless params.isEmpty do P.fail "a class takes no type parameters here"
+    return .cls name
+  return .sum name params (← parseTy)
+
+def parseStorage : P Storage := do
+  let name ← ident
+  let locators ← listOf "(" ")" parseTy
+  expectSym ":"
+  let content ← parseTy
+  let mut access := Access.readWrite
+  let mut shared := false
+  let mut own := false
+  if ← isKw "ro" then advance; access := .read
+  if ← isKw "shared" then advance; shared := true
+  if ← isKw "own" then advance; own := true
+  return { name, locators, content, access, shared, own }
+
+partial def parseRequest : P Request := do
+  let name ← ident
+  let params ← listOf "(" ")" parseTy
+  let take ← if ← isKw "take" then advance; parseIdxList else pure #[]
+  let borrows ← if ← isKw "borrow" then advance; parseIdxList else pure #[]
+  let yields ← if ← isKw "yields" then advance; pure true else pure false
+  expectSym "{"
+  let mut replies := #[]
+  while !(← isSym "}") do
+    let tag ← ident
+    let payload ← listOf "(" ")" parseTy
+    let give ← if ← isKw "give" then advance; parseIdxList else pure #[]
+    replies := replies.push { tag, payload, give }
+  advance
+  return { name, params, take, borrows, yields, replies }
+
+partial def parseContract : P Contract := do
+  let name ← ident
+  let typeParams ← parseTypeParams
+  let inputs ← listOf "(" ")" parseTy
+  expectSym "->"
+  let outputs ← listOf "(" ")" parseTy
+  let ctx ← if ← isKw "ctx" then
+      advance
+      match ← ident with
+      | "sync" => pure (some Ctx.sync)
+      | "run" => pure (some Ctx.run)
+      | k => P.fail s!"expected sync or run, found '{k}'"
+    else pure none
+  let delta ← if ← isKw "delta" then
+      advance
+      match ← peek with
+      | .int 0 => advance; pure (some false)
+      | .int 1 => advance; pure (some true)
+      | t => P.fail s!"expected 0 or 1, found {t.show}"
+    else pure none
+  let thread ← if ← isKw "thread" then advance; pure (some (← ident)) else pure none
+  let version ← if ← isKw "version" then advance; pure (some (← ident)) else pure none
+  let pre ← if ← isKw "pre" then advance; (← listOf "[" "]" parseRawFact).mapM posFact else pure #[]
+  let take ← if ← isKw "take" then advance; parseIdxList else pure #[]
+  let effects ← if ← isKw "effects" then advance; listOf "[" "]" ident else pure #[]
+  expectSym "{"
+  let mut exits := #[]
+  while !(← isSym "}") do
+    let kind ← match ← ident with
+      | "ok" => pure ExitKind.ok
+      | "fault" => pure ExitKind.fault
+      | "stop" => pure ExitKind.stop
+      | k => P.fail s!"expected ok, fault or stop, found '{k}'"
+    let give ← if ← isKw "give" then advance; parseIdxList else pure #[]
+    exits := exits.push { kind, give }
+  advance
+  return { name, typeParams, inputs, outputs, ctx, delta, thread, version, pre, take, exits, effects }
+
+def parseRawBlockContract : P RawBlockContract := do
+  let line := ((← get).toks[(← get).pos]?.map (·.2)).getD 0
+  let entry ← ident
+  let block ← ident
+  let facts ← if ← isKw "facts" then advance; listOf "[" "]" parseRawFact else pure #[]
+  let holds ← if ← isKw "holds" then advance; listOf "[" "]" ident else pure #[]
+  let borrows ← if ← isKw "borrows" then advance; listOf "[" "]" ident else pure #[]
+  return { entry, block, facts, holds, borrows, line }
+
+/-- Resolves names a block contract line uses inside its entry. -/
+def resolveBlockContract (r : RawBlockContract) (e : Entry) (vm : HashMap String VarId) :
+    Except String Entry := do
+  let some k := e.blocks.findIdx? (·.name == r.block)
+    | throw s!"line {r.line}: no block {r.block} in {r.entry}"
+  let mut vars := e.vars
+  let mut vm := vm
+  -- A name the entry never mentions gets a fresh variable, which no block defines.
+  let res (vars : Array String) (vm : HashMap String VarId) (n : String) :
+      VarId × Array String × HashMap String VarId :=
+    match vm[n]? with
+    | some x => (x, vars, vm)
+    | none => (UInt32.ofNat vars.size, vars.push n, vm.insert n (UInt32.ofNat vars.size))
+  let mut facts := #[]
+  for (pred, args) in r.facts do
+    let mut out := #[]
+    for a in args do
+      match a with
+      | .inl i => out := out.push (CArg.pos i)
+      | .inr (.inr l) => out := out.push (CArg.lit l)
+      | .inr (.inl n) =>
+        let (x, v', m') := res vars vm n
+        vars := v'; vm := m'
+        out := out.push (CArg.var x)
+    facts := facts.push { pred, args := out : Fact }
+  let mut holds := #[]
+  for n in r.holds do
+    let (x, v', m') := res vars vm n
+    vars := v'; vm := m'
+    holds := holds.push x
+  let mut borrows := #[]
+  for n in r.borrows do
+    let (x, v', m') := res vars vm n
+    vars := v'; vm := m'
+    borrows := borrows.push x
+  let blk := e.blocks[k]!
+  unless blk.contract.isEmpty do throw s!"line {r.line}: block {r.block} of {r.entry} has two contracts"
+  let blocks := e.blocks.set! k { blk with contract := { facts, holds, borrows } }
+  return { e with blocks, vars }
+
+/-! ## Linking op references -/
+
+def nameIndex (names : Array String) : HashMap String UInt32 := Id.run do
+  let mut m : HashMap String UInt32 := {}
+  for h : i in [0:names.size] do
+    if !(m.contains names[i]) then m := m.insert names[i] (UInt32.ofNat i)
+  return m
+
+def Program.link (p : Program) : Program :=
+  let prims := nameIndex (Prim.all.map Prim.name)
+  let stores := nameIndex (p.storages.map (·.name))
+  let reqs := nameIndex (p.requests.map (·.name))
+  let ents := nameIndex (p.entries.map (·.name))
+  let r (m : HashMap String UInt32) (o : OpRef) : OpRef := { o with ref := m[o.name]?.getD noRef }
+  let stmt : Stmt → Stmt
+    | .pure x t o as => .pure x t (r prims o) as
+    | .load x t o as => .load x t (r stores o) as
+    | .swap x t o as n => .swap x t (r stores o) as n
+  let edge : Edge → Edge
+    | .call (.op o) xs l arms => .call (.op (r ents o)) xs l arms
+    | .ask o xs l arms => .ask (r reqs o) xs l arms
+    | e => e
+  { p with entries := p.entries.map fun e =>
+      { e with blocks := e.blocks.map fun b =>
+          { b with stmts := b.stmts.map stmt, edge := edge b.edge } } }
+
+partial def parseProgram : P Program := do
+  let mut typeDecls := #[]
+  let mut storages := #[]
+  let mut requests := #[]
+  let mut contracts := #[]
+  let mut raws := #[]
+  let mut entries := #[]
+  let mut maps := #[]
+  repeat
+    match ← peek, ← peekAt 1 with
+    | .eof, _ => break
+    | .ident "type", .ident _ => advance; typeDecls := typeDecls.push (← parseTypeDecl)
+    | .ident "storage", .ident _ => advance; storages := storages.push (← parseStorage)
+    | .ident "request", .ident _ => advance; requests := requests.push (← parseRequest)
+    | .ident "contract", .ident _ => advance; contracts := contracts.push (← parseContract)
+    | .ident "block", .ident _ => advance; raws := raws.push (← parseRawBlockContract)
+    | _, _ =>
+      let (e, m) ← parseEntry
+      entries := entries.push e
+      maps := maps.push m
+  for r in raws do
+    let some k := entries.findIdx? (·.name == r.entry)
+      | P.fail s!"line {r.line}: no entry {r.entry}"
+    match resolveBlockContract r entries[k]! maps[k]! with
+    | .ok e => entries := entries.set! k e
+    | .error msg => throw msg
+  let s ← get
+  return Program.link { types := s.types, typeDecls, storages, requests, contracts, entries }
+
+def parse (text : String) : Except String Program := do
+  let toks ← lex text
+  let (p, _) ← parseProgram.run { toks }
+  return p
+
+/-! ## Printer -/
+
+section Print
+variable (types : Array TyNode)
+
+partial def showTy (t : TyId) : String :=
+  match types[t.toNat]? with
+  | none => s!"?{t}"
+  | some (.named n args) => if args.isEmpty then n else n ++ "[" ++ ", ".intercalate (args.toList.map showTy) ++ "]"
+  | some (.option a) => showTy a ++ "?"
+  | some (.tuple es) => "(" ++ ", ".intercalate (es.toList.map showTy) ++ ")"
+  | some (.sum arms) =>
+    if arms.isEmpty then "{ }" else
+    "{ " ++ ", ".intercalate (arms.toList.map fun (g, ts) => g ++ "(" ++ ", ".intercalate (ts.toList.map showTy) ++ ")") ++ " }"
+  | some (.emptyPlus a) => "Empty+" ++ showTy a
+  | some (.borrow a) => "&" ++ showTy a
+  | some (.exist x b) => "∃" ++ x ++ ". " ++ showTy b
+end Print
+
+def showLit : Lit → String
+  | .int v => toString v.toInt
+  | .float s => s
+  | .bool b => if b then "true" else "false"
+  | .none => "None"
+  | .loc s => s
+
+def commas (xs : List String) : String := ", ".intercalate xs
+
+def showIdx (xs : Array UInt32) : String := "[" ++ commas (xs.toList.map toString) ++ "]"
+
+def Program.print (p : Program) : String := Id.run do
+  let ty := showTy p.types
+  let mut out := ""
+  for d in p.typeDecls do
+    match d with
+    | .cls n => out := out ++ s!"type {n} = class\n"
+    | .sum n ps body =>
+      let ps := if ps.isEmpty then "" else "[" ++ commas ps.toList ++ "]"
+      out := out ++ s!"type {n}{ps} = {ty body}\n"
+  for s in p.storages do
+    out := out ++ s!"storage {s.name}({commas (s.locators.toList.map ty)}): {ty s.content}"
+    if s.access == .read then out := out ++ " ro"
+    if s.shared then out := out ++ " shared"
+    if s.own then out := out ++ " own"
+    out := out ++ "\n"
+  for r in p.requests do
+    out := out ++ s!"request {r.name}({commas (r.params.toList.map ty)})"
+    if !r.take.isEmpty then out := out ++ " take " ++ showIdx r.take
+    if !r.borrows.isEmpty then out := out ++ " borrow " ++ showIdx r.borrows
+    if r.yields then out := out ++ " yields"
+    out := out ++ " {"
+    for y in r.replies do
+      out := out ++ s!" {y.tag}({commas (y.payload.toList.map ty)})"
+      if !y.give.isEmpty then out := out ++ " give " ++ showIdx y.give
+    out := out ++ " }\n"
+  let tps (xs : Array TypeParam) : String :=
+    if xs.isEmpty then "" else
+    "[" ++ commas (xs.toList.map fun x => match x.bound with
+      | none => x.name
+      | some b => x.name ++ ": " ++ ty b) ++ "]"
+  let carg (vars : Array String) : CArg → String
+    | .pos i => s!"#{i}"
+    | .var x => vars[x.toNat]?.getD s!"?{x}"
+    | .lit l => showLit l
+  let fact (vars : Array String) (f : Fact) : String :=
+    f.pred ++ "(" ++ commas (f.args.toList.map (carg vars)) ++ ")"
+  for c in p.contracts do
+    out := out ++ s!"contract {c.name}{tps c.typeParams}({commas (c.inputs.toList.map ty)}) -> ({commas (c.outputs.toList.map ty)})"
+    match c.ctx with
+    | some .sync => out := out ++ " ctx sync"
+    | some .run => out := out ++ " ctx run"
+    | none => pure ()
+    match c.delta with
+    | some d => out := out ++ (if d then " delta 1" else " delta 0")
+    | none => pure ()
+    if let some t := c.thread then out := out ++ " thread " ++ t
+    if let some v := c.version then out := out ++ " version " ++ v
+    if !c.pre.isEmpty then out := out ++ " pre [" ++ commas (c.pre.toList.map (fact #[])) ++ "]"
+    if !c.take.isEmpty then out := out ++ " take " ++ showIdx c.take
+    if !c.effects.isEmpty then out := out ++ " effects [" ++ commas c.effects.toList ++ "]"
+    out := out ++ " {"
+    for x in c.exits do
+      out := out ++ " " ++ x.kind.tag
+      if !x.give.isEmpty then out := out ++ " give " ++ showIdx x.give
+    out := out ++ " }\n"
+  for e in p.entries do
+    let v := fun (x : VarId) => e.vars[x.toNat]?.getD s!"?{x}"
+    for b in e.blocks do
+      let c := b.contract
+      if !c.isEmpty then
+        out := out ++ s!"block {e.name} {b.name}"
+        if !c.facts.isEmpty then out := out ++ " facts [" ++ commas (c.facts.toList.map (fact e.vars)) ++ "]"
+        if !c.holds.isEmpty then out := out ++ " holds [" ++ commas (c.holds.toList.map v) ++ "]"
+        if !c.borrows.isEmpty then out := out ++ " borrows [" ++ commas (c.borrows.toList.map v) ++ "]"
+        out := out ++ "\n"
+  let mut first := out.isEmpty
+  for e in p.entries do
+    if !first then out := out ++ "\n"
+    first := false
+    let v := fun (x : VarId) => e.vars[x.toNat]?.getD s!"?{x}"
+    let atom : Atom → String
+      | .var x => v x
+      | .lit l => showLit l
+    let atoms (xs : Array Atom) := commas (xs.toList.map atom)
+    let blockName := fun (b : BlockId) => (e.blocks[b.toNat]?.map (·.name)).getD s!"?{b}"
+    let target (t : Target) := s!"{blockName t.block}({atoms t.args})"
+    let opref (o : OpRef) := if o.args.isEmpty then o.name else o.name ++ "[" ++ commas (o.args.toList.map ty) ++ "]"
+    let arms (xs : Array Arm) : String :=
+      if xs.isEmpty then " { }\n" else
+      " {\n" ++ String.join (xs.toList.map fun r =>
+        s!"        {r.tag}({commas (r.binds.toList.map v)}) -> {target r.target}\n") ++ "    }\n"
+    out := out ++ s!"{e.name}{tps e.typeParams}({commas (e.inputs.toList.map ty)}) -> ({commas (e.outputs.toList.map ty)}) \{\n"
+    for b in e.blocks do
+      out := out ++ s!"{b.name}({commas (b.params.toList.map fun (x, t) => v x ++ ": " ++ ty t)}):\n"
+      for s in b.stmts do
+        match s with
+        | .pure x t o as => out := out ++ s!"    {v x}: {ty t} = pure {opref o}({atoms as})\n"
+        | .load x t o as => out := out ++ s!"    {v x}: {ty t} = load {opref o}({atoms as})\n"
+        | .swap x t o as n =>
+          let last := match n with
+            | none => "Empty"
+            | some a => s!"Full({atom a})"
+          let all := if as.isEmpty then last else atoms as ++ ", " ++ last
+          out := out ++ s!"    {v x}: {ty t} = swap {opref o}({all})\n"
+      match b.edge with
+      | .jump t => out := out ++ s!"    jump {target t}\n"
+      | .case a xs => out := out ++ s!"    case {atom a}" ++ arms xs
+      | .call c xs l ys =>
+        let callee := match c with
+          | .op o => opref o
+          | .var x => v x
+        out := out ++ s!"    call {callee}({atoms xs}) @{l}" ++ arms ys
+      | .ask o xs l ys => out := out ++ s!"    ask {opref o}({atoms xs}) @{l}" ++ arms ys
+      | .park a z t1 r t2 =>
+        out := out ++ s!"    park {atom a} \{\n        resume({v z}) -> {target t1},\n        stop({v r}) -> {target t2}\n    }\n"
+      | .endOk xs => out := out ++ s!"    end ok({atoms xs})\n"
+      | .endFault a => out := out ++ s!"    end fault({atom a})\n"
+      | .endStop a => out := out ++ s!"    end stop({atom a})\n"
+    out := out ++ "}\n"
+  return out
+
+end CoreK

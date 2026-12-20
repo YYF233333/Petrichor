@@ -1,0 +1,14 @@
+name = "corek"
+defaultTargets = ["CoreK", "corek-test"]
+
+[leanOptions]
+autoImplicit = false
+
+[[lean_lib]]
+name = "CoreK"
+moreLeanArgs = ["-j1", "-M1200"]
+
+[[lean_exe]]
+name = "corek-test"
+root = "Main"
+moreLeanArgs = ["-j1", "-M1200"]
