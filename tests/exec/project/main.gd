@@ -207,6 +207,25 @@ func check_failures() -> void:
 	peer.call("start_watch", pinger, source)
 	check(ended("script.Peer.watch fault(SignalSourceGone)"), "waiting for a signal of an object freed meanwhile is a SignalSourceGone error")
 	peer.free()
+	planned_stop()
+
+
+# A stop planned while the task runs (spec §8.2.3 第 5 点): linger, detached to
+# its peer, holds a child task that waits for a node that is never ready;
+# freeing the peer while linger runs plans its stop, which its next check
+# finds. It stops, and letting go of the child it holds stops that.
+func planned_stop() -> void:
+	var peer := Node.new()
+	peer.set_script(artifact("exec/k/peer"))
+	var pinger := Pinger.new()
+	var idle := Node.new()
+	peer.call("start_linger", pinger, idle)
+	check(not ended("script.Peer.linger stop(reason1)") and not ended("script.Peer.child stop(reason0)"), "linger and its child sleep after they start")
+	pinger.action = peer.free
+	pinger.emit_changed()
+	check(ended("script.Peer.linger stop(reason1)") and not is_instance_valid(peer), "freeing the peer while linger runs plans its stop with OWNER_FREED, which linger takes at its next check")
+	check(ended("script.Peer.child stop(reason0)"), "stopping, linger lets go of its child, which stops with REQUESTED")
+	idle.free()
 
 
 # Counter's host._ready entered from layer 1024: its check of the depth
