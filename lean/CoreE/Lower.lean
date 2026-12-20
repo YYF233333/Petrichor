@@ -625,6 +625,7 @@ check; `halt` stops from it. -/
 def planned (cx : LCx) (c : Cfg) (cv : VarId) (s : UInt32) (goBody : List Stmt × Edge) (halt : Opened) :
     GenM (List Stmt × Edge) := do
   let some sto := cx.sig.storages[s.toNat]? | throw "no storage rt.task_plan"
+  need sto.pres.isEmpty "rt.task_plan has a read precondition"
   let tref := cx.sig.tyIdOf (.borrow (cx.sig.tyIdOf (.named "Task" #[])))
   need (tref != noRef) "&Task is not declared"
   let pty := slotTy cx.sig s

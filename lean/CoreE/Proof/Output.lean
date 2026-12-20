@@ -338,7 +338,7 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   block `halt` with the reason where there is. -/
   | plan {c : Cfg} {cv : VarId} {s : UInt32} {next : SPlanNext} {sto : Storage} {i t y pl r yh : VarId}
       {go chk halt : BlockId} {blk : Block} {co : Cfg} :
-      c.ctl = .plan cv s next → planVar cx c = some (cv, s) → cx.sig.storages[s.toNat]? = some sto →
+      c.ctl = .plan cv s next → planVar cx c = some (cv, s) → cx.sig.storages[s.toNat]? = some sto → sto.pres = [] →
       i ∉ c.live → t ∉ c.live → y ∉ c.live → pl ∉ c.live → r ∉ c.live → yh ∉ c.live →
       ke.blocks[chk.toNat]? = some blk → blk.params = #[(y, T y)] →
       blk.stmts = #[.load pl (slotTy cx.sig s) (opRef sto.name s) #[.var y]] →
