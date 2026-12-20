@@ -24,12 +24,12 @@
 | packed 数组在 Variant 中按引用共享：复制或赋值 Variant 时共享同一个 `PackedArrayRef`。GDScript 的带类型参数在类型相符时不经构造，同类型赋值直接赋 Variant，所以脚本之间传递的都是同一个数组。packed 数组的构造函数复制 | `core/variant/variant.cpp:1269-1274, 2795-2798, 3470-3487`；`modules/gdscript/gdscript_vm.cpp:552-555, 1433-1436`；`doc/classes/PackedInt32Array.xml:9` | §4.2.1 |
 | 引擎属性的 getter 交出的 packed 数组是副本，如 `Line2D.points` 的 getter 按值返回 | `scene/2d/line_2d.cpp:125-127`；`doc/classes/PackedInt32Array.xml:9` | §3.5.5、§4.3.2 |
 | 4.7 起 GDScript 把 packed 数组算作共享类型，沿属性链修改其元素时不再调用属性的 setter | `core/variant/variant.cpp:3470-3487`；`modules/gdscript/gdscript_compiler.cpp:1204-1239` | §4.3.2 |
-| Array 的 `==` 逐元素用 `hash_compare`，它要求元素类型相同 | `core/variant/array.cpp:153-156`；`core/variant/variant.cpp:3209-3212` | §4.4.2 |
+| Array 的 `==` 只比较长度和各元素，不读数组记录的元素类型标签。元素逐个用 `hash_compare` 比较，它要求元素类型相同；元素是 Array 或 Dictionary 时，用 `==` 所用的同一个函数递归比较 | `core/variant/variant_op.cpp:521`；`core/variant/array.cpp:49, 135-160`；`core/variant/variant.cpp:3209-3212, 3337-3357` | §4.4.2 |
 | `Array` 的 `==` 遇两边是同一个数组时直接为真，含 NaN 也一样；递归超过 100 层时打印错误并按相等返回 | `core/variant/array.cpp:127-129, 135-158`；`core/typedefs.h:260` | §4.4.2、§4.4.3 |
 | `hash_compare` 只在语义比较时认为 float 的 NaN 与 NaN 匹配。Array 的 `==` 不做语义比较，float 元素的 NaN 因此不匹配；Dictionary 查键做语义比较。向量、Color、Quaternion 按 `is_same` 比较，NaN 总是匹配 | `core/variant/variant.cpp:3171-3190, 3219-3220, 3432-3434`；`core/variant/variant.h:837`；`core/variant/array.cpp:154` | §4.4.2、§6.1.2 |
 | Array 的 `<` 逐元素比较，比不出大小的元素当作相等，接着比下一个。元素按 `Variant::operator<` 比较：类型不同时按类型编号排序，查不到运算时为假 | `core/variant/array.cpp:162-177`；`core/variant/variant.cpp:896-904` | §4.4.2 |
 | Array 的 `<=` 是 `not (b < a)`，`>=` 是 `not (a < b)` | `core/variant/array.cpp:179-186` | §4.4.2 |
-| Dictionary 的 `==` 按键查找后逐项比较值，与顺序无关 | `core/variant/dictionary.cpp:270-300` | §4.4.2 |
+| Dictionary 的 `==` 按键查找后逐项比较值，与顺序无关，不读字典记录的键和值的类型标签 | `core/variant/variant_op.cpp:520`；`core/variant/dictionary.cpp:47-48, 270-300` | §4.4.2 |
 | Dictionary 的哈希按插入顺序逐项累积键和值的哈希 | `core/variant/dictionary.cpp:384-398` | §4.4.3、§6.1.2 |
 | 已释放的对象在条件中为假：对象的 `is_zero` 检查对象是否仍然有效 | `core/variant/variant.cpp:980-981`；`core/variant/variant_op.cpp:1122-1124` | §3.5.1 |
 | Variant 转为对象指针时不检查对象是否存活。引擎方法的对象参数经它取出：debug 构建按类检查时就使用这个指针，release 构建直接交给方法 | `core/variant/variant.cpp:2052-2054`；`core/variant/binder_common.h:57-60`；`core/variant/variant_caster.h:139-140` | §6.1.1 |
