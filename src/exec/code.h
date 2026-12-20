@@ -30,8 +30,9 @@
 //   ASK      site payload n (slot width)*n m arm_offset*m
 //            one arm per reply of Σ⑤; payload: the slots of the largest reply
 //            arm: pc k (dst width)*k
-//   PARK     ticket resume_pc resume_bind width stop_pc stop_bind type
-//            type: what a resume carries
+//   PARK     ticket resume_pc resume_bind width stop_pc stop_bind type deep_pc
+//            type: what a resume carries; deep_pc: where a wake goes on which
+//            the call key's precondition fails, or NO_SLOT
 //   END_OK   n (src width)*n h slot*h      h: the hand list of a final exit
 //   END_FAULT src h slot*h
 //   END_STOP src h slot*h

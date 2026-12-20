@@ -112,7 +112,7 @@ reply 0 obj2 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_a
 reply 0 ticket5 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
 resume () ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=1024
 reply 0 fault8
-expect engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; load rt.task_plan[obj0]=Empty; rt.fail.CallDepth(site) => fault(fault8) gives []
+expect engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; rt.fail.CallDepth(site) => fault(fault8) gives []
 
 case exec/k/lowered/counter.k script.Counter.tick run0 obj1
 store rt.binding_live[obj1]=true
@@ -360,6 +360,20 @@ case exec/k/lowered/final.k body obj1 3
 reply 0 obj9
 reply 1 fault4
 expect make(3); make(3) => fault(fault4) gives [] hands [1, 9]
+
+case exec/k/lowered/deep-wake.k body obj1 3
+reply 0 obj9
+reply 0 ticket7
+resume 4 ; rt.depth[]=1024
+reply 0 fault8
+expect make(3); wait(obj9); await ticket7; rt.fail.CallDepth(site) => fault(fault8) gives [] hands [1, 9]
+
+case exec/k/lowered/deep-wake.k body obj1 3
+reply 0 obj9
+reply 0 ticket7
+resume 4 ; rt.depth[]=1023
+reply 0 ; rt.depth[]=1023
+expect make(3); wait(obj9); await ticket7; note(4) => ok(obj9) gives [9] hands [1]
 
 case exec/k/lowered/reassign.k three 7
 reply 0 obj1

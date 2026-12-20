@@ -449,8 +449,46 @@ Outcome Task::start(Thread &p_thread) {
 	return run(p_thread, frame, held->code.data() + held->entries[entry].start);
 }
 
+bool Image::call_pres_hold(Thread &p_thread) const {
+	for (const CallPre &pre : call_pres) {
+		Slot values[2] = { 0, 0 };
+		for (size_t i = 0; i < pre.leaves.size(); i++) {
+			const CallPre::Leaf &leaf = pre.leaves[i];
+			if (leaf.storage == NO_FORM) {
+				values[i] = leaf.value;
+				continue;
+			}
+			Slot read[2]; // One slot of content, and its tag.
+			const StorageFns &fns = storages[leaf.storage];
+			fns.read(p_thread, fns.context, leaf.locators.data(), read);
+			if (!read[1]) {
+				return false;
+			}
+			values[i] = read[0];
+		}
+		if (!(pre.prim ? pre.prim(values[0], values[1]) : values[0])) {
+			return false;
+		}
+	}
+	return true;
+}
+
+// A wake enters a layer again, so it first checks the call key's
+// preconditions on the store, before the task's frames count; where they fail
+// it takes the park's deep arm (spec §8.2.3 第 5 点), which only a program
+// that no checker admitted lacks.
 Outcome Task::resume(Thread &p_thread, const Slot *p_value) {
 	const uint32_t *at = park;
+	if (!held->call_pres_hold(p_thread)) {
+		if (at[8] == NO_SLOT) {
+			saved.clear();
+			park = nullptr;
+			Outcome out;
+			out.status = Outcome::STUCK;
+			return out;
+		}
+		return run(p_thread, restore(p_thread), held->code.data() + at[8]);
+	}
 	Frame *top = restore(p_thread);
 	copy_in(top->slots() + at[3], p_value, at[4]);
 	return run(p_thread, top, held->code.data() + at[2]);

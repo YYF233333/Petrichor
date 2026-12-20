@@ -1,5 +1,6 @@
 #include "exec/code.h"
 #include "exec/print.h"
+#include "ops/prims.gen.h"
 
 #include <algorithm>
 #include <map>
@@ -32,13 +33,18 @@ struct PrimInfo {
 	uint32_t arity;
 	Scalar result;
 	Scalar args[2];
+	Slot (*eval)(Slot, Slot); // Outside the code: a wake's check of the call key.
 };
 
+#define PETRICHOR_EVAL_1(m_c) [](Slot a, Slot) { return Slot(m_c(a)); }
+#define PETRICHOR_EVAL_2(m_c) [](Slot a, Slot b) { return Slot(m_c(a, b)); }
 const PrimInfo PRIMS[] = {
-#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_a0, m_a1) { #m_name, OP_PRIM_##m_name, m_arity, Scalar::m_result, { Scalar::m_a0, Scalar::m_a1 } },
+#define PETRICHOR_PRIM(m_name, m_c, m_arity, m_result, m_a0, m_a1) { #m_name, OP_PRIM_##m_name, m_arity, Scalar::m_result, { Scalar::m_a0, Scalar::m_a1 }, PETRICHOR_EVAL_##m_arity(m_c) },
 #include "exec/prims.gen.inc"
 #undef PETRICHOR_PRIM
 };
+#undef PETRICHOR_EVAL_1
+#undef PETRICHOR_EVAL_2
 
 // Bounds that keep a frame and a type of reasonable size.
 constexpr uint32_t MAX_WIDTH = 1 << 16;
@@ -737,6 +743,71 @@ public:
 		return true;
 	}
 
+	// An int or bool literal of a precondition, or false.
+	static bool pre_literal(const PArg &p_arg, Slot &r_value, Scalar &r_kind) {
+		const PArg::Lit *lit = p_arg.if_is<PArg::Lit>();
+		if (!lit || (lit->l.kind() != Lit::INT && lit->l.kind() != Lit::BOOL)) {
+			return false;
+		}
+		r_value = lit->l.kind() == Lit::INT ? Slot(lit->l.as<Lit::Int>().v) : Slot(lit->l.as<Lit::Bool>().b);
+		r_kind = lit->l.kind() == Lit::INT ? Scalar::INT : Scalar::BOOL;
+		return true;
+	}
+
+	// Σ's call key's preconditions, which a wake checks on the store before it
+	// takes a park's resume arm (spec §8.2.3 第 5 点). They name no operand.
+	bool call_pres() {
+		for (const Pre &pre : p.call_pres) {
+			CallPre out{ nullptr, {} };
+			std::vector<Scalar> kinds;
+			for (const PLeaf &leaf : pre.args) {
+				Slot value = 0;
+				Scalar kind = Scalar::NONE;
+				const PLeaf::Read *read = leaf.if_is<PLeaf::Read>();
+				if (!read) {
+					if (!pre_literal(leaf.as<PLeaf::Val>().a, value, kind)) {
+						return fail(LoadError::UNSUPPORTED, "call direct: a precondition on an operand or on a literal other than int or bool");
+					}
+					out.leaves.push_back({ NO_FORM, value, {} });
+					kinds.push_back(kind);
+					continue;
+				}
+				const auto it = storage_index.find(s(read->s));
+				const Storage *st = it == storage_index.end() ? nullptr : &p.storages[it->second];
+				if (!st || st->locators.size() != read->locs.size() || image.width(st->content) != 1) {
+					return fail(LoadError::UNSUPPORTED, "call direct: a precondition reads " + s(read->s) + ", which is no family of one-slot content on these locators");
+				}
+				std::vector<Slot> locators;
+				for (size_t i = 0; i < read->locs.size(); i++) {
+					if (!pre_literal(read->locs[i], value, kind) || image.width(st->locators[i]) != 1) {
+						return fail(LoadError::UNSUPPORTED, "call direct: a locator of " + s(read->s) + " other than an int or bool literal");
+					}
+					locators.push_back(value);
+				}
+				storage_used[it->second] = true;
+				out.leaves.push_back({ it->second, 0, locators });
+				kinds.push_back(scalar(st->content));
+			}
+			const std::string &name = s(pre.check);
+			if (name.empty()) {
+				if (kinds.size() != 1 || kinds[0] != Scalar::BOOL) {
+					return fail(LoadError::MALFORMED, "call direct: a precondition without a primitive is one bool");
+				}
+			} else {
+				const PrimInfo *prim = nullptr;
+				for (const PrimInfo &q : PRIMS) {
+					prim = name == q.name ? &q : prim;
+				}
+				if (!prim || prim->result != Scalar::BOOL || kinds.size() != prim->arity || kinds[0] != prim->args[0] || (prim->arity == 2 && kinds[1] != prim->args[1])) {
+					return fail(LoadError::MALFORMED, "call direct: " + name + " is no check on these leaves");
+				}
+				out.prim = prim->eval;
+			}
+			image.call_pres.push_back(std::move(out));
+		}
+		return true;
+	}
+
 	uint32_t read_family(const CArg::Read &p_read) const {
 		const auto it = storage_index.find(s(p_read.s));
 		return it == storage_index.end() ? NO_SLOT : it->second;
@@ -966,8 +1037,8 @@ public:
 					return false;
 				}
 				const Layout &l = layouts[p_entry];
-				emit({ OP_PARK, slot, 0, l.offset[k.resume], l.width[k.resume], 0, l.offset[k.stop], l.type[k.resume] });
-				return target(e, p_entry, k.on_resume, at + 2) && target(e, p_entry, k.on_stop, at + 5);
+				emit({ OP_PARK, slot, 0, l.offset[k.resume], l.width[k.resume], 0, l.offset[k.stop], l.type[k.resume], NO_SLOT });
+				return target(e, p_entry, k.on_resume, at + 2) && target(e, p_entry, k.on_stop, at + 5) && (!k.on_deep || target(e, p_entry, *k.on_deep, at + 8));
 			}
 			case Edge::END_OK: {
 				const Edge::EndOk &x = p_edge.as<Edge::EndOk>();
@@ -1056,6 +1127,9 @@ public:
 			if (!emit_entry(i)) {
 				return false;
 			}
+		}
+		if (!call_pres()) {
+			return false;
 		}
 		image.storages.resize(p.storages.size());
 		for (uint32_t i = 0; i < p.storages.size(); i++) {

@@ -100,6 +100,19 @@ struct EntryInfo {
 
 // Held by shared_ptr from load: a host's request that starts a task on it
 // (task.start) keeps it with shared_from_this.
+// The precondition of Σ's call key (`call direct pre ...`), as a wake checks
+// it on the store (CoreK.Pre.holds): a primitive, or one bool, on leaves that
+// are literals or reads of one-slot contents.
+struct CallPre {
+	struct Leaf {
+		uint32_t storage; // NO_FORM: `value` is a literal.
+		Slot value;
+		std::vector<Slot> locators;
+	};
+	Slot (*prim)(Slot, Slot); // Null: the one leaf is the bool.
+	std::vector<Leaf> leaves;
+};
+
 class Image : public std::enable_shared_from_this<Image> {
 public:
 	const k::Artifact &artifact() const { return source; }
@@ -121,6 +134,9 @@ public:
 	int32_t find_entry(const std::string &p_name) const;
 	const EntryInfo &entry(uint32_t p_entry) const { return entries[p_entry]; }
 	const std::string &site(uint64_t p_site) const { return sites[p_site]; }
+	// Whether the call key's preconditions hold on the store now, where a
+	// read of an Empty slot fails one.
+	bool call_pres_hold(Thread &p_thread) const;
 
 	// Internal to the executor.
 	k::Artifact source;
@@ -130,6 +146,7 @@ public:
 	std::vector<StorageFns> storages;
 	std::vector<RequestFn> asks; // One per bound pair of request and static arguments.
 	std::vector<std::string> sites;
+	std::vector<CallPre> call_pres;
 };
 
 // Loads an artifact. Without `p_require_admission`, a program that no checker

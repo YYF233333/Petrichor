@@ -302,7 +302,8 @@ struct Printer {
 				}
 				case Edge::PARK: {
 					const Edge::Park &x = edge.as<Edge::Park>();
-					out += "    park " + atom(e.vars, x.ticket) + " {\n        resume(" + v(x.resume) + ") -> " + target(x.on_resume) + ",\n        stop(" + v(x.stop) + ") -> " + target(x.on_stop) + "\n    }\n";
+					const std::string deep = x.on_deep ? ",\n        deep -> " + target(*x.on_deep) : "";
+					out += "    park " + atom(e.vars, x.ticket) + " {\n        resume(" + v(x.resume) + ") -> " + target(x.on_resume) + ",\n        stop(" + v(x.stop) + ") -> " + target(x.on_stop) + deep + "\n    }\n";
 					break;
 				}
 				case Edge::END_OK:

@@ -169,9 +169,16 @@ def read_types(path):
                 fields.append((field, _type(rest.split(" := ")[0], at)))
             types[name] = ("structure", fields)
         else:
-            ctors = []
+            # A constructor's fields may go on over the next lines.
+            lines_of = []
             for at, text in body:
-                assert text.startswith("|"), f"{at}: expected a constructor: {text}"
+                if text.startswith("|"):
+                    lines_of.append((at, text))
+                else:
+                    assert lines_of, f"{at}: expected a constructor: {text}"
+                    lines_of[-1] = (lines_of[-1][0], lines_of[-1][1] + " " + text)
+            ctors = []
+            for at, text in lines_of:
                 for part in text.split("|")[1:]:
                     ctor, _, rest = part.strip().partition(" ")
                     ctors.append((ctor, _fields(rest, at)))
