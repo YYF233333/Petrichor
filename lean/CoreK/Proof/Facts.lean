@@ -44,7 +44,7 @@ theorem Array.all_get {α : Type} {f : α → Bool} {xs : Array α} (h : xs.all 
 
 theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨ht, hs, hr, hc⟩ := h
+  obtain ⟨ht, hs, hr, hc, -⟩ := h
   refine ⟨by simpa using ht, ?_, ?_, ?_, ?_, ?_⟩
   · intro k hk
     have := forIdx_ok hs k hk
@@ -111,12 +111,12 @@ structure EntryFacts (p : Program) (eid : Nat) : Prop where
   dsSize : (ctxOf p eid).ds.size = (p.entry eid).vars.size
   sites : validateSites (ctxOf p eid) = .ok ()
   back : validateSitesBack (ctxOf p eid) = .ok ()
-  dom : validateDom (ctxOf p eid) = .ok ()
+  nonempty : 0 < (p.entry eid).blocks.size
   firstParams : (((p.entry eid).blocks[0]?.getD default).params.map (fun (x : VarId × TyId) => x.2)) =
     (ctxOf p eid).c.inputs
-  firstHolds : ((p.entry eid).blocks[0]?.getD default).contract.holds.toList =
-    pickVars (((p.entry eid).blocks[0]?.getD default).params.map (fun (x : VarId × TyId) => x.1))
-      (ctxOf p eid).c.take
+  firstHolds : ((p.entry eid).blocks[0]?.getD default).contract.holds.toList.Perm
+    (pickVars (((p.entry eid).blocks[0]?.getD default).params.map (fun (x : VarId × TyId) => x.1))
+      (ctxOf p eid).c.take)
   blocks : ∀ b, b < (p.entry eid).blocks.size → checkBlock (ctxOf p eid) b = .ok ()
 
 theorem ctxOf_e (p : Program) (eid : Nat) : (ctxOf p eid).e = p.entry eid := rfl
@@ -124,8 +124,8 @@ theorem ctxOf_p (p : Program) (eid : Nat) : (ctxOf p eid).p = p := rfl
 
 theorem entry_facts {eid : Nat} (h : checkEntry p eid = .ok ()) : EntryFacts p eid := by
   simp only [checkEntry, Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨hc, ⟨⟨-, hi⟩, ho⟩, hds, hs, hb, hd, hfp, hfh, hbl⟩ := h
-  refine ⟨?_, hi, ho, hds, hs, hb, hd, hfp, hfh, forIdx_ok hbl⟩
+  obtain ⟨hc, ⟨⟨-, hi⟩, ho⟩, hds, hne, hs, hb, hfp, hfh, hbl⟩ := h
+  refine ⟨?_, hi, ho, hds, hs, hb, by simpa [ctxOf_e, decide_eq_true_eq] using of_decide_eq_true hne, hfp, List.isPerm_iff.mp hfh, forIdx_ok hbl⟩
   obtain ⟨c, hc'⟩ := Option.isSome_iff_exists.mp hc
   simp only [ctxOf, Program.entry] at hc' ⊢
   rw [hc']; rfl

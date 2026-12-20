@@ -1,0 +1,263 @@
+import CoreE
+
+open CoreK CoreE
+
+/-- Fixtures live in `tests/core-e` at the repository root. -/
+def fixtureDir : System.FilePath := ".." / "tests" / "core-e"
+
+def eFiles (dir : System.FilePath) : IO (Array System.FilePath) := do
+  let files ← dir.readDir
+  return (files.map (·.path)).filter (·.extension == some "e") |>.qsort (·.toString < ·.toString)
+
+def name (path : System.FilePath) : String := path.fileName.getD ""
+
+def report (ok : Bool) (path : System.FilePath) (what : String) : IO Bool := do
+  IO.println s!"{if ok then "ok  " else "FAIL"} {name path}: {what}"
+  return ok
+
+def roundTrip (path : System.FilePath) : IO Bool := do
+  let text ← IO.FS.readFile path
+  match CoreE.parse text with
+  | .error e => report false path e
+  | .ok p =>
+    let out := p.print
+    if out == text then return true
+    IO.FS.writeFile (path.withExtension "printed") out
+    report false path "printed text differs"
+
+/-- `fmt <in> <out>` writes the canonical text of a program. -/
+def format (src dst : String) : IO UInt32 := do
+  match CoreE.parse (← IO.FS.readFile src) with
+  | .error e => IO.eprintln s!"{src}: {e}"; return 1
+  | .ok p => IO.FS.writeFile dst p.print; return 0
+
+/-- `lower <file>` prints the Core-K lowering and its admission result. -/
+def lowerFile (src : String) : IO UInt32 := do
+  match CoreE.parse (← IO.FS.readFile src) with
+  | .error e => IO.eprintln s!"{src}: {e}"; return 1
+  | .ok p =>
+    match lowerChecked p with
+    | .error e => IO.println s!"rejected: {e}"; return 1
+    | .ok k =>
+      IO.println k.print
+      match check k with
+      | .ok () => IO.println "-- admitted"; return 0
+      | .error v => IO.println s!"-- check: {v.show}"; return 1
+
+/-! ## Runs -/
+
+def showV : Value → String
+  | .int v => toString v.toInt
+  | .bool b => toString b
+  | .obj o => s!"obj{o}"
+  | .fault n => s!"fault{n}"
+  | .reason n => s!"reason{n}"
+  | .site => "site"
+  | .ticket n => s!"ticket{n}"
+  | .empty => "Empty"
+  | .full v => s!"Full({showV v})"
+
+def showVs (vs : List Value) : String := ", ".intercalate (vs.map showV)
+
+def showStatus : Status → String
+  | .run => "running"
+  | .done k vs given handed =>
+    s!"{k.tag}({showVs vs}) gives {given}" ++ (if handed.isEmpty then "" else s!" hands {handed}")
+  | .stuck why => s!"stuck {repr why}"
+
+def showEvent (p : EProgram) : Event → String
+  | .load s key got => s!"load {(p.sigma.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]={showV got}"
+  | .swap s key new old =>
+    s!"swap {(p.sigma.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]:{(new.map showV).getD "Empty"}<-{showV old}"
+  | .ask r args => s!"{(p.sigma.requests[r.toNat]?.map (·.name)).getD "?"}({showVs args})"
+  | .park t => s!"await {showV t}"
+
+def showRun (p : EProgram) (st : Status) (tr : List Event) : String :=
+  "; ".intercalate (tr.map (showEvent p)) ++ " => " ++ showStatus st
+
+/-- Answers the n-th request or wait of the trace with the n-th input. -/
+def scripted (script : List Input) : THost := fun tr =>
+  let n := (tr.filter fun | .ask .. | .park _ => true | _ => false).length
+  (script[n - 1]?).getD .none
+
+structure RunCase where
+  file : String
+  entry : String
+  args : List Value
+  store : List ((String × List Value) × Value) := []
+  script : List Input := []
+  expect : String
+
+def storeOf (p : EProgram) (xs : List ((String × List Value) × Value)) : Store :=
+  xs.foldl (init := {}) fun m ((n, loc), v) =>
+    m.insert (UInt32.ofNat ((p.sigma.storages.findIdx? (·.name == n)).getD 0), loc) v
+
+def reply (idx : Nat) (vs : List Value) : Input := .reply idx vs {}
+
+def rel : Input := reply 0 []
+
+def obj (n : UInt64) : Value := .obj n
+
+/-- Runs `c` in Core-E and in its Core-K lowering with the same host script;
+both must give the expected events and exit. -/
+def runBoth (c : RunCase) : IO Bool := do
+  let path := fixtureDir / c.file
+  let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
+  let some eid := p.entries.findIdx? (·.name == c.entry) | report false path s!"no entry {c.entry}"
+  let e := p.entries[eid]!
+  let store := storeOf p c.store
+  let (st, tr) := CoreE.runE p e (scripted c.script) 10000 (startE p e c.args store)
+  let gotE := showRun p st.status tr
+  let k := lowerE p
+  let (stK, trK) := runK k (scripted c.script) 10000 (start k eid c.args store)
+  let gotK := showRun p stK.status trK
+  if gotE != gotK then return ← report false path s!"{c.entry}: Core-E {gotE}, Core-K {gotK}"
+  report (gotE == c.expect) path s!"{c.entry}: {gotE}"
+
+/-- The lowering of every fixture passes Core-K admission (`check`). -/
+def admitted (path : System.FilePath) : IO Bool := do
+  let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
+  match lowerChecked p with
+  | .error e => report false path s!"rejected by the Core-E check: {e}"
+  | .ok k =>
+    match check k with
+    | .ok () => report true path "lowered and admitted"
+    | .error v => report false path v.show
+
+/-- Runs of the fixtures, with the outcome the spec gives (§8.2.1, §4.3.1). -/
+def runCases : List RunCase := [
+  { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
+    script := [reply 0 [obj 10], reply 0 [obj 11], reply 0 [.int 7], rel, reply 0 [.int 3], rel, rel]
+    expect := "make(5); make(6); use(obj11); release(obj11); use(obj10); release(obj10); release(obj1) => ok(3) gives []" },
+  { file := "scopes.e", entry := "nest", args := [obj 1, .int (-1), .fault 9]
+    script := [reply 0 [obj 10], reply 0 [obj 11], rel, rel, rel]
+    expect := "make(-1); make(0); release(obj11); release(obj10); release(obj1) => ok(-1) gives []" },
+  { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
+    script := [reply 0 [obj 10], reply 0 [obj 11], reply 0 [.int 0], rel, rel, rel]
+    expect := "make(5); make(6); use(obj11); release(obj11); release(obj10); release(obj1) => fault(fault9) gives []" },
+  { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
+    script := [reply 1 [.fault 4], rel]
+    expect := "make(5); release(obj1) => fault(fault4) gives []" },
+  { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
+    script := [reply 0 [obj 10], reply 0 [obj 11], reply 1 [.fault 4], rel, rel, rel]
+    expect := "make(5); make(6); use(obj11); release(obj11); release(obj10); release(obj1) => fault(fault4) gives []" },
+  { file := "loop.e", entry := "count", args := [obj 1, .int 2]
+    script := [reply 0 [obj 20], reply 0 [.int 5], rel, reply 0 [obj 21], reply 0 [.int 0], rel, rel]
+    expect := "make(0); use(obj20); release(obj20); make(1); use(obj21); release(obj21); release(obj1) => ok(5) gives []" },
+  { file := "loop.e", entry := "count", args := [obj 1, .int 0], script := [rel]
+    expect := "release(obj1) => ok(0) gives []" },
+  { file := "await.e", entry := "task", args := [obj 1, .int 3]
+    script := [reply 0 [obj 30], reply 0 [.ticket 7], reply 0 [obj 31], .stop (.reason 2) {}, rel, rel, rel]
+    expect := "make(3); wait(obj30); make(3); await ticket7; release(obj31); release(obj30); release(obj1) => stop(reason2) gives []" },
+  { file := "await.e", entry := "task", args := [obj 1, .int 3]
+    script := [reply 0 [obj 30], reply 0 [.ticket 7], reply 0 [obj 31], .resume (.int 4) {}, reply 0 [.int 6], rel, rel, rel]
+    expect := "make(3); wait(obj30); make(3); await ticket7; use(obj31); release(obj31); release(obj30); release(obj1) => ok(10) gives []" },
+  { file := "swap.e", entry := "replace", args := [obj 1, obj 2], store := [(("child", [obj 1]), obj 9)]
+    script := [reply 0 [], rel]
+    expect := "swap child[obj1]:obj2<-Full(obj9); consume(obj9); release(obj1) => ok(true) gives []" },
+  { file := "swap.e", entry := "replace", args := [obj 1, obj 2], script := [rel]
+    expect := "swap child[obj1]:obj2<-Empty; release(obj1) => ok(false) gives []" },
+  { file := "swap.e", entry := "clear", args := [obj 1], store := [(("child", [obj 1]), obj 5)], script := [rel]
+    expect := "swap child[obj1]:Empty<-Full(obj5); release(obj5) => ok(true) gives []" },
+  { file := "swap.e", entry := "clear", args := [obj 1]
+    expect := "swap child[obj1]:Empty<-Empty => ok(true) gives []" },
+  { file := "keep.e", entry := "keep", args := [.int 3]
+    script := [reply 0 [obj 80], reply 0 [obj 81], rel, reply 0 []]
+    expect := "make(3); make(3); release(obj80); consume(obj81) => ok(3) gives []" },
+  { file := "give.e", entry := "f", args := [.int 3]
+    script := [reply 0 [obj 70, obj 71], rel, rel]
+    expect := "two(3); release(obj70); release(obj71) => ok(3) gives []" },
+  { file := "order.e", entry := "order", args := [.int 3]
+    script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], .reply 0 [.int 2] (({} : Store).insert (0, [.int 3]) (.int 10))]
+    expect := "pair(3); tick(4); tick(5); load cell[3]=Full(10); swap cell[3]:5<-Full(10) => ok(5, false) gives []" },
+  { file := "order.e", entry := "order", args := [.int 3]
+    script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], reply 0 [.int 2]]
+    expect := "pair(3); tick(4); tick(5); load cell[3]=Empty; swap cell[3]:5<-Empty => ok(5, true) gives []" },
+  { file := "merge.e", entry := "pick", args := [.bool false, .int 2]
+    script := [reply 0 [obj 40], reply 0 [.int 7], rel]
+    expect := "make(2); use(obj40); release(obj40) => ok(7) gives []" },
+  { file := "merge.e", entry := "pick", args := [.bool true, .int 2]
+    script := [reply 0 [obj 41], reply 0 [.int 8], rel]
+    expect := "make(3); use(obj41); release(obj41) => ok(8) gives []" },
+  { file := "merge.e", entry := "pick", args := [.bool true, .int 2]
+    script := [reply 1 [.fault 3]]
+    expect := "make(3) => fault(fault3) gives []" },
+  { file := "walk.e", entry := "walk", args := [obj 1, .int 1]
+    script := [reply 0 [obj 50], reply 0 [obj 60], rel, reply 0 [obj 61], rel, rel, rel]
+    expect := "make(1); make(0); release(obj60); make(1); release(obj61); release(obj50); release(obj1) => ok(1) gives []" },
+  { file := "walk.e", entry := "walk", args := [obj 1, .int 1]
+    script := [reply 0 [obj 50], reply 0 [obj 60], rel, reply 1 [.fault 5], rel, rel]
+    expect := "make(1); make(0); release(obj60); make(1); release(obj50); release(obj1) => fault(fault5) gives []" },
+  -- Σ⑤ marks which reply is an error; a normal reply may carry a Fault as data.
+  { file := "data.e", entry := "look", args := [.int 5], script := [reply 0 [.fault 3]]
+    expect := "probe(5) => ok(fault3) gives []" },
+  { file := "data.e", entry := "look", args := [.int 5], script := [reply 1 [.fault 3]]
+    expect := "probe(5) => fault(fault3) gives []" },
+  -- A final entry releases nothing at its exits and hands the rest to the
+  -- finisher in establishment order: o, a, c (a and b are one object).
+  { file := "final.e", entry := "body", args := [obj 1, .int 3]
+    script := [reply 0 [obj 9], reply 0 [obj 5], reply 0 [obj 9], reply 0 [.ticket 7], .resume (.int 4) {}]
+    expect := "make(3); make(3); make(3); wait(obj9); await ticket7 => ok(obj9) gives [9] hands [1, 9, 5]" },
+  { file := "final.e", entry := "body", args := [obj 1, .int 3]
+    script := [reply 0 [obj 9], reply 0 [obj 5], reply 0 [obj 9], reply 0 [.ticket 7], .stop (.reason 2) {}]
+    expect := "make(3); make(3); make(3); wait(obj9); await ticket7 => stop(reason2) gives [] hands [1, 9, 5, 9]" },
+  { file := "final.e", entry := "body", args := [obj 1, .int 3]
+    script := [reply 0 [obj 9], reply 1 [.fault 4]]
+    expect := "make(3); make(3) => fault(fault4) gives [] hands [1, 9]" },
+  -- §4.3.1 point 2: var a = v1; var b = v2; a = v3 releases v1 at once, then b, then a.
+  { file := "reassign.e", entry := "three", args := [.int 7]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 3], rel, rel, rel]
+    expect := "make(1); make(2); make(3); release(obj1); release(obj2); release(obj3) => ok(7) gives []" },
+  -- var a; var b = v2; a = v3: the placeholder releases nothing, and a still goes after b.
+  { file := "reassign.e", entry := "later", args := [.int 7]
+    script := [reply 0 [obj 2], reply 0 [obj 3], rel, rel]
+    expect := "make(2); make(3); release(obj2); release(obj3) => ok(7) gives []" },
+  -- A final exit hands a (v3) before b.
+  { file := "reassign.e", entry := "body", args := [.int 7]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 3], rel]
+    expect := "make(1); make(2); make(3); release(obj1) => ok(7) gives [] hands [3, 2]" },
+  -- Reassigned in a loop: each old value goes at once; at the end b, then a.
+  { file := "reloop.e", entry := "spin", args := [.int 2]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [obj 12], rel, rel, rel]
+    expect := "make(1); make(2); make(10); release(obj1); make(11); release(obj11); release(obj2); release(obj12) => ok(2) gives []" }
+]
+
+/-- Programs the Core-E check rejects, with the rule they break. -/
+def rejectCases : List (String × String) := [
+  ("reject/await.e", "await outside a task body"),
+  ("reject/jointy.e", "a join parameter has a type outside the subset"),
+  ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
+  ("reject/jump.e", "a jump argument carries a holding"),
+  ("reject/merge.e", "paths merge with other results or holdings"),
+  ("reject/replace.e", "replace: the new value carries no holding of its own"),
+  ("reject/reuse.e", "variable 1 is not defined here"),
+  ("reject/shadow.e", "k shadows a variable in scope"),
+  ("reject/take.e", "consume takes a holding not held")
+]
+
+def rejects (file msg : String) : IO Bool := do
+  let path := fixtureDir / file
+  let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
+  match checkE p with
+  | .ok () => report false path "accepted"
+  | .error e => report (e == msg) path e
+
+def main (args : List String) : IO UInt32 := do
+  if let ["fmt", src, dst] := args then return ← format src dst
+  if let ["lower", src] := args then return ← lowerFile src
+  let mut total := 0
+  let mut failed := 0
+  for f in ← eFiles fixtureDir do
+    total := total + 1
+    unless (← roundTrip f) && (← admitted f) do failed := failed + 1
+  for f in ← eFiles (fixtureDir / "reject") do
+    total := total + 1
+    unless ← roundTrip f do failed := failed + 1
+  for (f, msg) in rejectCases do
+    total := total + 1
+    unless ← rejects f msg do failed := failed + 1
+  for c in runCases do
+    total := total + 1
+    unless ← runBoth c do failed := failed + 1
+  IO.println s!"{total - failed}/{total} passed"
+  return if failed == 0 then 0 else 1

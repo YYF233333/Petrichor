@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "corek-test"]
+defaultTargets = ["CoreK", "CoreE", "corek-test", "coree-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -8,7 +8,16 @@ autoImplicit = false
 name = "CoreK"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
+[[lean_lib]]
+name = "CoreE"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
 [[lean_exe]]
 name = "corek-test"
 root = "Main"
+moreLeanArgs = ["-j1", "-M1200"]
+
+[[lean_exe]]
+name = "coree-test"
+root = "MainE"
 moreLeanArgs = ["-j1", "-M1200"]

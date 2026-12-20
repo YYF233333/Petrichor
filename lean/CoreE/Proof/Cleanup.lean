@@ -1,0 +1,135 @@
+/-
+Cleanup in the lowering against cleanup in the semantics.
+
+The lowering decides at compile time which holdings an exit releases and in
+which order (`leaveToS`, `takeS`, `exitBy` on Core-K variables); the Core-E
+machine decides at run time (`leaveTo`, `takeAt`, `exitAll` on holding tags).
+When the two holding lists agree position by position (same levels, and a
+renaming `σ` from tags to variables), and the values to keep agree, both pick
+the same holdings in the same order, and leave agreeing lists behind.
+-/
+import CoreE.Lower
+import CoreE.Proof.Order
+
+namespace CoreE
+open CoreK
+
+/-- Two lists related position by position. -/
+inductive LRel {α β : Type} (R : α → β → Prop) : List α → List β → Prop
+  | nil : LRel R [] []
+  | cons {a : α} {b : β} {as : List α} {bs : List β} : R a b → LRel R as bs → LRel R (a :: as) (b :: bs)
+
+/-- A Core-E holding and a static one stand for the same holding. -/
+def HoldRel (σ : Nat → VarId) (h : HoldE) (s : Nat × VarId) : Prop := h.level = s.1 ∧ σ h.tag = s.2
+
+theorem LRel.map {α β γ δ : Type} {R : α → β → Prop} {R' : γ → δ → Prop} {f : α → γ} {g : β → δ}
+    (hf : ∀ a b, R a b → R' (f a) (g b)) : ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → LRel R' (l1.map f) (l2.map g)
+  | _, _, .nil => .nil
+  | _, _, .cons h t => .cons (hf _ _ h) (LRel.map hf t)
+
+theorem LRel.filter {α β : Type} {R : α → β → Prop} {p : α → Bool} {q : β → Bool}
+    (hpq : ∀ a b, R a b → p a = q b) : ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → LRel R (l1.filter p) (l2.filter q)
+  | _, _, .nil => .nil
+  | _, _, @LRel.cons _ _ _ x y _ _ h t => by
+    simp only [List.filter_cons, hpq x y h]
+    split
+    · exact .cons h (LRel.filter hpq t)
+    · exact LRel.filter hpq t
+
+theorem LRel.vars {σ : Nat → VarId} : ∀ {hE : List HoldE} {hS : List (Nat × VarId)},
+    LRel (HoldRel σ) hE hS → (hE.map (·.tag)).map σ = hS.map (·.2)
+  | _, _, .nil => rfl
+  | _, _, .cons h t => by simp [LRel.vars t, h.2]
+
+theorem leaveTo_rel {σ : Nat → VarId} {hE : List HoldE} {hS : List (Nat × VarId)} (d : Nat)
+    {kT : List Nat} {kV : List VarId} (hr : LRel (HoldRel σ) hE hS)
+    (hk : ∀ h s, HoldRel σ h s → kT.contains h.tag = kV.contains s.2) :
+    LRel (HoldRel σ) (leaveTo hE d kT).1 (leaveToS hS d kV).1 ∧
+      (leaveTo hE d kT).2.map σ = (leaveToS hS d kV).2 := by
+  have h1 : LRel (HoldRel σ) (leaveTo hE d kT).1 (leaveToS hS d kV).1 := by
+    unfold leaveTo leaveToS
+    refine LRel.map (fun h s hhs => ?_) hr
+    have hc := hk h s hhs
+    obtain ⟨hl, ht⟩ := hhs
+    by_cases hd : d < h.level
+    · by_cases hx : kT.contains h.tag = true
+      · have hs : (decide (d < s.1) && kV.contains s.2) = true := by rw [← hl, ← hc, hx]; simp [hd]
+        have he : (decide (d < h.level) && kT.contains h.tag) = true := by rw [hx]; simp [hd]
+        simp only [he, hs, ite_true]
+        exact ⟨rfl, ht⟩
+      · have hs : (decide (d < s.1) && kV.contains s.2) = false := by rw [← hc]; simp only [Bool.not_eq_true] at hx; rw [hx]; simp
+        have he : (decide (d < h.level) && kT.contains h.tag) = false := by
+          simp only [Bool.not_eq_true] at hx; rw [hx]; simp
+        simp only [he, hs]
+        exact ⟨hl, ht⟩
+    · have hs : (decide (d < s.1) && kV.contains s.2) = false := by rw [← hl]; simp [hd]
+      have he : (decide (d < h.level) && kT.contains h.tag) = false := by simp [hd]
+      simp only [he, hs]
+      exact ⟨hl, ht⟩
+  refine ⟨h1, ?_⟩
+  have h2 := LRel.filter (p := fun h : HoldE => decide (d < h.level)) (q := fun s : Nat × VarId => decide (d < s.1))
+    (fun h s hhs => by simp [hhs.1]) h1
+  have h3 := LRel.vars h2
+  unfold leaveTo leaveToS at *
+  simp only [List.map_reverse] at h3 ⊢
+  rw [h3]
+
+/-- An error or a stop releases the same holdings in the same order. -/
+theorem exitAll_rel {σ : Nat → VarId} {hE : List HoldE} {hS : List (Nat × VarId)}
+    (hr : LRel (HoldRel σ) hE hS) : (hE.map (·.tag)).reverse.map σ = (hS.map (·.2)).reverse := by
+  rw [List.map_reverse, LRel.vars hr]
+
+/-- A Core-E value and the atom the lowering keeps for it agree on which
+holding, if any, comes with them. -/
+def ValRel (σ : Nat → VarId) (hE : List HoldE) (hS : List (Nat × VarId)) (v : EV) (a : Atom) : Prop :=
+  (∀ t, v.tag = some t → hE.any (·.tag == t) = true → a = .var (σ t)) ∧
+  (∀ x, a = .var x → hS.any (·.2 == x) = true → ∃ t, v.tag = some t ∧ σ t = x)
+
+/-- `σ` tells the holdings of `hE` apart. -/
+def Distinct (σ : Nat → VarId) (hE : List HoldE) : Prop :=
+  ∀ h ∈ hE, ∀ h' ∈ hE, σ h.tag = σ h'.tag → h.tag = h'.tag
+
+theorem LRel.any_tag {σ : Nat → VarId} {t : Nat} : ∀ {hE : List HoldE} {hS : List (Nat × VarId)},
+    LRel (HoldRel σ) hE hS → hE.any (·.tag == t) = true → hS.any (·.2 == σ t) = true
+  | _, _, .nil, h => by simp at h
+  | _, _, @LRel.cons _ _ _ x y _ _ hxy tl, h => by
+    simp only [List.any_cons, Bool.or_eq_true, beq_iff_eq] at h ⊢
+    rcases h with h | h
+    · left; rw [← hxy.2, h]
+    · right; simpa using LRel.any_tag tl (by simpa using h)
+
+theorem LRel.any_var {σ : Nat → VarId} {x : VarId} : ∀ {hE : List HoldE} {hS : List (Nat × VarId)},
+    LRel (HoldRel σ) hE hS → hS.any (·.2 == x) = true → ∃ h ∈ hE, σ h.tag = x
+  | _, _, .nil, h => by simp at h
+  | _, _, @LRel.cons _ _ _ a b _ _ hab tl, h => by
+    simp only [List.any_cons, Bool.or_eq_true, beq_iff_eq] at h
+    rcases h with h | h
+    · exact ⟨a, List.mem_cons_self .., by rw [hab.2, h]⟩
+    · obtain ⟨h', hm, he⟩ := LRel.any_var tl (by simpa using h)
+      exact ⟨h', List.mem_cons_of_mem _ hm, he⟩
+
+theorem LRel.filterMem {α β : Type} {R : α → β → Prop} {p : α → Bool} {q : β → Bool} :
+    ∀ {l1 : List α} {l2 : List β}, LRel R l1 l2 → (∀ a ∈ l1, ∀ b, R a b → p a = q b) →
+      LRel R (l1.filter p) (l2.filter q)
+  | _, _, .nil, _ => .nil
+  | _, _, @LRel.cons _ _ _ x y _ _ h t, hpq => by
+    simp only [List.filter_cons, hpq x (List.mem_cons_self ..) y h]
+    have ht := LRel.filterMem t (fun a ha b hab => hpq a (List.mem_cons_of_mem _ ha) b hab)
+    split
+    · exact .cons h ht
+    · exact ht
+
+/-- Removing one holding by tag and by variable keeps the lists agreeing. -/
+theorem takeTag_rel {σ : Nat → VarId} {hE : List HoldE} {hS : List (Nat × VarId)} {t : Nat}
+    (hr : LRel (HoldRel σ) hE hS) (hd : Distinct σ hE) (ht : hE.any (·.tag == t) = true) :
+    LRel (HoldRel σ) (hE.filter (·.tag != t)) (hS.filter (·.2 != σ t)) := by
+  obtain ⟨h0, hm0, he0⟩ : ∃ h0 ∈ hE, h0.tag = t := by simpa using ht
+  refine LRel.filterMem hr (fun h hm s hhs => ?_)
+  show (h.tag != t) = (s.2 != σ t)
+  rw [← hhs.2]
+  by_cases h1 : h.tag = t
+  · rw [h1]; simp
+  · have : σ h.tag ≠ σ t := fun e => h1 (he0 ▸ hd h hm h0 hm0 (he0 ▸ e))
+    rw [bne_iff_ne.mpr h1, bne_iff_ne.mpr this]
+
+end CoreE

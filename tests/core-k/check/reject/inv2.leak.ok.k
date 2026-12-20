@@ -5,18 +5,24 @@ request make(int) yields { made(Node) give [0] failed(Fault) }
 request wait(Node) yields { reply(Ticket[int]) }
 contract sum(int) -> (int) { ok }
 contract adopt(Node, int) -> (int) ctx run take [0] { ok fault stop }
+block sum loop uses [n]
+block sum body uses [n, i, acc]
+block sum done uses [acc]
 block adopt start holds [o]
-block adopt keep holds [o]
-block adopt early holds [o]
-block adopt fresh holds [o]
-block adopt got holds [o, n]
-block adopt drop holds [o, x]
-block adopt waitIt holds [o]
-block adopt sleep holds [o]
-block adopt woke holds [o]
-block adopt fin holds [o]
-block adopt halted holds [o]
-block adopt fail holds [o]
+block adopt keep uses [o, k] holds [o]
+block adopt early uses [o, k] holds [o]
+block adopt fresh uses [o, k] holds [o]
+block adopt got uses [o] holds [o, n]
+block adopt drop uses [o] holds [o, x]
+block adopt waitIt uses [o] holds [o]
+block adopt sleep uses [o] holds [o]
+block adopt woke uses [o] holds [o]
+block adopt fin uses [o] holds [o]
+block adopt out uses [res]
+block adopt halted uses [o] holds [o]
+block adopt stopped uses [r]
+block adopt fail uses [o] holds [o]
+block adopt failed uses [e]
 
 sum(int) -> (int) {
 start(n: int):

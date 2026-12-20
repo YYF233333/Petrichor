@@ -52,8 +52,7 @@ def internalRejects : IO Nat := do
   let path := fixtureDir / "check" / "accept" / "adopt.k"
   let .ok p := parse (← IO.FS.readFile path) | throw (IO.userError "adopt.k does not parse")
   let mut failed := 0
-  -- An unreachable block of `sum` jumps to a block index past the end. (From a
-  -- reachable block the dominator validation reports such an edge first.)
+  -- An unreachable block of `sum` jumps to a block index past the end.
   let e := p.entries[0]!
   let bad : Block := { name := "dead", params := #[], stmts := #[], edge := .jump { block := 99, args := #[] } }
   let p1 := { p with entries := p.entries.set! 0 { e with blocks := e.blocks.push bad } }
@@ -77,7 +76,9 @@ def CoreK.Value.show : Value → String
 
 def showStatus : Status → String
   | .run => "running"
-  | .done k vs given => s!"{k.tag}({", ".intercalate (vs.map Value.show)}) gives {given}"
+  | .done k vs given handed =>
+    s!"{k.tag}({", ".intercalate (vs.map Value.show)}) gives {given}" ++
+      (if handed.isEmpty then "" else s!" hands {handed}")
   | .stuck why => s!"stuck {repr why}"
 
 /-- Steps until the run ends, answering each request with the next scripted input. -/
@@ -134,7 +135,7 @@ def runCases : List RunCase := [
   { file := "accept/clear.k", entry := "clear", args := [.obj 1]
     store := [(("child", [.obj 1]), .obj 5)], script := [reply 0 [], reply 0 []]
     expect := "ok(true) gives []" },
-  { file := "reject/inv1.operand.dominance.k", entry := "sum", args := [.int 0]
+  { file := "reject/inv1.carried.sibling.k", entry := "sum", args := [.int 0]
     expect := "stuck CoreK.Stuck.undefined" },
   { file := "reject/inv2.leak.ok.k", entry := "adopt", args := [.obj 1, .int 3]
     store := [(("child", [.obj 1]), .obj 9)], expect := "stuck CoreK.Stuck.leak" },

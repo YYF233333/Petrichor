@@ -100,9 +100,11 @@ inductive Edge where
   | call (callee : Callee) (args : Array Atom) (loc : String) (arms : Array Arm)
   | ask (op : OpRef) (args : Array Atom) (loc : String) (arms : Array Arm)
   | park (ticket : Atom) (resume : VarId) (onResume : Target) (stop : VarId) (onStop : Target)
-  | endOk (vals : Array Atom)
-  | endFault (a : Atom)
-  | endStop (a : Atom)
+  /-- `hand` lists, in establishment order, the holdings a final exit hands to
+  the finisher (§5.3.2); empty for an entry entered by `call`. -/
+  | endOk (vals : Array Atom) (hand : Array VarId)
+  | endFault (a : Atom) (hand : Array VarId)
+  | endStop (a : Atom) (hand : Array VarId)
   deriving Repr, DecidableEq, Inhabited
 
 /-- Argument of a fact: an input position of a contract (`#i`), a variable of
@@ -118,16 +120,18 @@ structure Fact where
   args : Array CArg
   deriving Repr, DecidableEq, Inhabited
 
-/-- Σ② block contract: facts, ordered holdings and live borrows required on
-arrival. Stored with its block. -/
+/-- Σ② block contract: the variables carried over from predecessors, and
+facts, ordered holdings and live borrows required on arrival. Stored with its
+block. -/
 structure BlockContract where
+  uses : Array VarId := #[]
   facts : Array Fact := #[]
   holds : Array VarId := #[]
   borrows : Array VarId := #[]
   deriving Repr, DecidableEq, Inhabited
 
 def BlockContract.isEmpty (c : BlockContract) : Bool :=
-  c.facts.isEmpty && c.holds.isEmpty && c.borrows.isEmpty
+  c.uses.isEmpty && c.facts.isEmpty && c.holds.isEmpty && c.borrows.isEmpty
 
 structure Block where
   name : String
@@ -179,6 +183,9 @@ structure Contract where
   inputs : Array TyId
   outputs : Array TyId
   ctx : Option ExecCtx
+  /-- A task body or an independent `sync(i)`: its exits are final and hand
+  what remains held to the finisher; `call` cannot enter it. -/
+  final : Bool := false
   /-- Active call depth increment δ ∈ {0, 1}. -/
   delta : Option Bool
   thread : Option String
@@ -206,11 +213,18 @@ structure Storage where
   own : Bool
   deriving Repr, DecidableEq, Inhabited
 
+/-- What a reply is to a Core-E `op` (Σ⑤): its normal result, a program
+error carrying one `Fault`, or a task stop carrying one `Reason`. -/
+inductive ReplyKind where
+  | normal | fault | stop
+  deriving Repr, DecidableEq, Inhabited
+
 /-- One visible reply of a host request. -/
 structure Reply where
   tag : String
   payload : Array TyId
   give : Array UInt32
+  kind : ReplyKind := .normal
   deriving Repr, DecidableEq, Inhabited
 
 /-- Σ⑤ host request ω. -/
@@ -222,6 +236,8 @@ structure Request where
   borrows : Array UInt32
   /-- Whether the request may hand over control (callbacks, reentry). -/
   yields : Bool
+  /-- The request releases a holding of the type of its one parameter (Σ⑤). -/
+  releases : Bool := false
   replies : Array Reply
   deriving Repr, DecidableEq, Inhabited
 

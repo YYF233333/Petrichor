@@ -1,9 +1,10 @@
 /-
 Admission checker for Core-K (spec §8.2.3).
 
-`check` implements invariants 1 and 2 on the subset described below, plus the two pieces of invariant 5 that the soundness
-theorem needs (a `call` names an entry of the program that has a contract, and
-each `end` is an exit that contract allows). Invariants 3, 4 and 5 as a whole
+`check` implements invariants 1 and 2 on the subset described below, plus the
+pieces of invariant 5 that the soundness theorem needs (a `call` names an entry
+of the program that has a contract and is not final, each `end` is an exit
+that contract allows, and only a final entry's `end` hands holdings on). Invariants 3, 4 and 5 as a whole
 are behind `checkInv3`, `checkInv4` and `checkInv5`, which report that they are
 not implemented; `admit` runs all five.
 
@@ -12,9 +13,10 @@ function values. Value types are `int`, `bool`, `Fault`, `Reason`, `Site`,
 declared classes, `Empty+B` and `Ticket[B]` for one of the former six `B`.
 `case` takes `bool` or `Empty+B`. Primitives are the builtin table `Prim`.
 
-Each table the checker computes (definition sites, dominators) is validated by
-a separate local check before use, so a wrong computation can only reject a
-program, never admit one.
+The definition-site table the checker computes is validated by a separate
+local check before use, so a wrong computation can only reject a program, never
+admit one. Scope is local: a block sees its parameters, the variables its
+contract carries over, and what it defines itself.
 -/
 import CoreK.Syntax
 
@@ -179,115 +181,12 @@ def varTyAt (e : Entry) : Site → TyId
   | .stmt b i => ((e.blocks[b]?).bind (·.stmts[i]?) |>.map Stmt.ty).getD noRef
   | _ => noRef
 
-/-! ## Dominators -/
-
-structure Dom where
-  reach : Array Bool
-  /-- Immediate dominator; `noRef` for the first block and unreachable blocks. -/
-  idom : Array UInt32
-  depth : Array Nat
-  deriving Inhabited
-
-def Dom.idomOf (d : Dom) (b : Nat) : Option Nat :=
-  match d.idom[b]? with
-  | some m => if m == noRef then none else some m.toNat
-  | none => none
-
-def Dom.depthOf (d : Dom) (b : Nat) : Nat := d.depth[b]?.getD 0
-
-/-- `k` steps up the dominator tree. -/
-def Dom.climb (d : Dom) : Nat → Nat → Option Nat
-  | 0, b => some b
-  | k + 1, b => match d.idomOf b with
-    | some m => d.climb k m
-    | none => none
-
-/-- `a` dominates `b` in the recorded tree (reflexive). -/
-def Dom.isAnc (d : Dom) (a b : Nat) : Bool :=
-  d.depthOf a ≤ d.depthOf b && d.climb (d.depthOf b - d.depthOf a) b == some a
-
-def succs (e : Entry) (b : Nat) : Array Nat :=
-  match e.blocks[b]? with
-  | some blk => (blk.edge.targets.map (·.block.toNat)).filter (· < e.blocks.size)
-  | none => #[]
-
-/-- Reachability, reverse postorder, and immediate dominators by the iterative
-algorithm of Cooper, Harvey and Kennedy. -/
-def computeDom (e : Entry) : Dom := Id.run do
-  let n := e.blocks.size
-  if n == 0 then return { reach := #[], idom := #[], depth := #[] }
-  -- Iterative depth-first search for postorder.
-  let mut reach := Array.replicate n false
-  let mut post : Array Nat := #[]
-  let mut stack : Array (Nat × Nat) := #[(0, 0)]
-  reach := reach.set! 0 true
-  let mut fuel := n * (n + 2) + 2
-  while !stack.isEmpty && fuel > 0 do
-    fuel := fuel - 1
-    let (b, k) := stack.back!
-    let ss := succs e b
-    if h : k < ss.size then
-      stack := stack.set! (stack.size - 1) (b, k + 1)
-      let s := ss[k]
-      if !reach[s]! then
-        reach := reach.set! s true
-        stack := stack.push (s, 0)
-    else
-      stack := stack.pop
-      post := post.push b
-  let mut po := Array.replicate n 0
-  for h : i in [0:post.size] do
-    po := po.set! post[i] i
-  let rpo := post.reverse
-  let mut preds : Array (Array Nat) := Array.replicate n #[]
-  for b in rpo do
-    for s in succs e b do
-      preds := preds.modify s (·.push b)
-  let mut idom : Array Nat := Array.replicate n n
-  idom := idom.set! 0 0
-  let mut changed := true
-  let mut rounds := n + 2
-  while changed && rounds > 0 do
-    changed := false
-    rounds := rounds - 1
-    for b in rpo do
-      if b == 0 then continue
-      let mut cur := n
-      for q in preds[b]! do
-        if idom[q]! == n then continue
-        if cur == n then
-          cur := q
-        else
-          -- Walk both fingers up to their common ancestor.
-          let mut a := q
-          let mut c := cur
-          let mut steps := 2 * n + 2
-          while a != c && steps > 0 do
-            steps := steps - 1
-            while po[a]! < po[c]! && steps > 0 do
-              steps := steps - 1
-              a := idom[a]!
-            while po[c]! < po[a]! && steps > 0 do
-              steps := steps - 1
-              c := idom[c]!
-          cur := a
-      if cur != n && idom[b]! != cur then
-        idom := idom.set! b cur
-        changed := true
-  let mut depth := Array.replicate n 0
-  for b in rpo do
-    if b != 0 && idom[b]! < n then depth := depth.set! b (depth[idom[b]!]! + 1)
-  let idomOut := (List.range n).toArray.map fun b =>
-    if b == 0 || !reach[b]! || idom[b]! ≥ n then noRef else UInt32.ofNat idom[b]!
-  return { reach, idom := idomOut, depth }
-
 /-! ## Per-entry context -/
 
 structure Ctx where
   p : Program
   e : Entry
   ds : Array Site
-  dom : Dom
   /-- This entry's contract λ. -/
   c : Contract
   faultTy : TyId
@@ -295,7 +194,7 @@ structure Ctx where
 
 def ctxOf (p : Program) (eid : Nat) : Ctx :=
   let e := p.entries[eid]?.getD default
-  { p, e, ds := defSites e, dom := computeDom e
+  { p, e, ds := defSites e
     c := (p.contractOf e.name).getD default
     faultTy := p.findTy .fault, reasonTy := p.findTy .reason }
 
@@ -305,13 +204,16 @@ def Ctx.kind (cx : Ctx) (t : TyId) : Kind := cx.p.kindOf t
 
 def Ctx.varName (cx : Ctx) (x : VarId) : String := cx.e.vars[x.toNat]?.getD s!"?{x}"
 
-/-- `x` is defined at position `i` of block `b`: a parameter of `b`, an earlier
-statement of `b`, or a parameter or statement of a block strictly dominating
-`b`. Arm payload names are never in scope. -/
+/-- The variables block `b` carries over from its predecessors. -/
+def Ctx.uses (cx : Ctx) (b : Nat) : Array VarId := ((cx.e.blocks[b]?).map (·.contract.uses)).getD #[]
+
+/-- `x` is available at position `i` of block `b`: a parameter of `b`, an
+earlier statement of `b`, or a parameter or statement of another block that
+`b` carries over. Arm payload names are never in scope. -/
 def Ctx.inScope (cx : Ctx) (b i : Nat) (x : VarId) : Bool :=
   match siteOf cx.ds x with
-  | .param d _ => d == b || (d != b && cx.dom.isAnc d b)
-  | .stmt d j => (d == b && j < i) || (d != b && cx.dom.isAnc d b)
+  | .param d _ => d == b || (d != b && (cx.uses b).contains x)
+  | .stmt d j => (d == b && j < i) || (d != b && (cx.uses b).contains x)
   | _ => false
 
 def Ctx.where_ (cx : Ctx) (b : Nat) : Where :=
@@ -353,13 +255,12 @@ def substParam (params : Array (VarId × TyId)) (args : Array Atom) (y : VarId) 
   | some k => (args[k]?).getD (.var y)
   | none => .var y
 
-/-- Holdings on the arms of a `case`: on `Full(z)` the scrutinee's holding is
-now on `z`, on `Empty` it holds nothing. -/
-def refine (S : List VarId) (x : VarId) (tag : String) (binds : Array VarId) : List VarId :=
-  match tag, binds[0]? with
-  | "Full", some z => S.map fun y => if y == x then z else y
-  | "Empty", _ => S.filter (· != x)
-  | _, _ => S
+/-- Holdings on an arm of a `case`: the scrutinee's holding moves to the arm's
+payload name at the same position, or goes when the arm has no payload. -/
+def refine (S : List VarId) (x : VarId) (binds : Array VarId) : List VarId :=
+  match binds[0]? with
+  | some z => S.map fun y => if y == x then z else y
+  | none => S.filter (· != x)
 
 /-! ## Statements -/
 
@@ -423,7 +324,10 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (t : Targ
   forIdx t.args.size fun j =>
     req (cx.atomOk b n arm (t.args[j]?.getD (.lit .none)) ((tb.params[j]?.map (·.2)).getD noRef)) w .inv1
       "target-type" fun _ => s!"argument {j} to {tb.name}"
-  req (S.map Atom.var == tb.contract.holds.toList.map (substParam tb.params t.args)) w .inv2 "edge-holds"
+  forIdx tb.contract.uses.size fun j =>
+    req (cx.inScope b n (tb.contract.uses[j]?.getD 0)) w .inv1 "carried"
+      fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, not available here"
+  req ((S.map Atom.var).isPerm (tb.contract.holds.toList.map (substParam tb.params t.args))) w .inv2 "edge-holds"
     fun _ => s!"holdings on the edge to {tb.name} differ from its contract"
 
 /-- One arm: payload names typed by `tys`, positions `give` acquire holdings. -/
@@ -460,19 +364,22 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     match cx.kind (cx.varTy x) with
     | .bool =>
       checkCover w #["false", "true"] arms
-      forIdx arms.size fun j => checkArm cx b n S #[] #[] (arms[j]?.getD default)
+      forIdx arms.size fun j =>
+        let arm := arms[j]?.getD default
+        checkArm cx b n (refine S x arm.binds) #[] #[] arm
     | .opt c =>
       checkCover w #["Empty", "Full"] arms
       forIdx arms.size fun j =>
         let arm := arms[j]?.getD default
         let tys := if arm.tag == "Full" then #[c] else #[]
-        checkArm cx b n (refine S x arm.tag arm.binds) tys #[] arm
+        checkArm cx b n (refine S x arm.binds) tys #[] arm
     | _ => fail w .subset "case-type" fun _ => "case on a type other than bool or Empty+B"
   | .call (.var _) _ _ _ => fail w .subset "call-value" fun _ => "call through a function value"
   | .call (.op o) args _ arms =>
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
     let some ce := cx.p.entries[o.ref.toNat]? | fail w .inv5 "no-entry" fun _ => s!"no entry {o.name}"
     let some c := cx.p.contractOf ce.name | fail w .inv5 "no-contract" fun _ => s!"no contract {o.name}"
+    req (!c.final) w .inv5 "final-call" fun _ => s!"{o.name} is a final entry, not entered by call"
     req (args.size == c.inputs.size) w .inv1 "arity" fun _ => s!"{o.name} takes {c.inputs.size}"
     forIdx args.size fun j =>
       req (cx.atomOk b n #[] (args[j]?.getD (.lit .none)) (c.inputs[j]?.getD noRef)) w .inv1 "operand"
@@ -504,24 +411,26 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     let .ticket ta := cx.kind (cx.varTy q) | fail w .inv1 "ticket" fun _ => "park needs a Ticket[B]"
     checkArm cx b n S #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
     checkArm cx b n S #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
-  | .endOk vals =>
+  | .endOk vals hand =>
     let some x := cx.c.exits.find? (·.kind == .ok) | fail w .inv5 "exit" fun _ => "the contract has no ok exit"
     req (vals.size == cx.c.outputs.size) w .inv1 "arity" fun _ => s!"ok gives {cx.c.outputs.size}"
     forIdx vals.size fun j =>
       req (cx.atomOk b n #[] (vals[j]?.getD (.lit .none)) (cx.c.outputs[j]?.getD noRef)) w .inv1 "operand"
         fun _ => s!"result {j}"
+    req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
     match takeAll S (picks vals x.give) with
-    | some [] => return ()
-    | some _ => fail w .inv2 "leak" fun _ => "holdings left at the ok exit"
+    | some rest => req (rest.isPerm hand.toList) w .inv2 "leak" fun _ => "holdings left at the ok exit differ from its hand list"
     | none => fail w .inv2 "give-unheld" fun _ => "the ok exit gives a holding not held"
-  | .endFault a =>
+  | .endFault a hand =>
     req (cx.c.exits.any (·.kind == .fault)) w .inv5 "exit" fun _ => "the contract has no fault exit"
     req (cx.atomKindOk b n a .fault) w .inv1 "operand" fun _ => "fault gives a Fault"
-    req S.isEmpty w .inv2 "leak" fun _ => "holdings left at the fault exit"
-  | .endStop a =>
+    req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
+    req (S.isPerm hand.toList) w .inv2 "leak" fun _ => "holdings left at the fault exit differ from its hand list"
+  | .endStop a hand =>
     req (cx.c.exits.any (·.kind == .stop)) w .inv5 "exit" fun _ => "the contract has no stop exit"
     req (cx.atomKindOk b n a .reason) w .inv1 "operand" fun _ => "stop gives a Reason"
-    req S.isEmpty w .inv2 "leak" fun _ => "holdings left at the stop exit"
+    req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
+    req (S.isPerm hand.toList) w .inv2 "leak" fun _ => "holdings left at the stop exit differ from its hand list"
 
 /-- Statements from position `i`, then the edge. -/
 def checkFrom (cx : Ctx) (b : Nat) (blk : Block) (i : Nat) (S : List VarId) : CheckM Unit :=
@@ -537,6 +446,12 @@ def checkBlock (cx : Ctx) (b : Nat) : CheckM Unit := do
   let blk := cx.e.blocks[b]?.getD default
   req (blk.contract.facts.isEmpty && blk.contract.borrows.isEmpty) w .subset "contract"
     fun _ => "facts and borrows in a block contract"
+  req (b != 0 || blk.contract.uses.isEmpty) w .inv1 "carried" fun _ => "the first block carries nothing over"
+  forIdx blk.contract.uses.size fun k =>
+    let x := blk.contract.uses[k]?.getD 0
+    req (match siteOf cx.ds x with
+      | .param d _ | .stmt d _ => d != b
+      | _ => false) w .inv1 "carried" fun _ => s!"{cx.varName x} is not defined in another block"
   forIdx blk.contract.holds.size fun k =>
     req (cx.inScope b 0 (blk.contract.holds[k]?.getD 0)) w .inv1 "contract-scope"
       fun _ => s!"contract holding {k} is not defined on arrival"
@@ -578,31 +493,6 @@ def validateSitesBack (cx : Ctx) : CheckM Unit :=
         ((cx.e.blocks[b]?).bind (fun blk => (blk.edge.armBinds[j]?).bind (·[k]?)) |>.map (· == v)).getD false
     req real { entry := cx.e.name } .inv1 "vars" fun _ => s!"variable {x}"
 
-/-- The recorded dominator tree is consistent along every edge out of a
-reachable block. -/
-def validateDom (cx : Ctx) : CheckM Unit := do
-  let d := cx.dom
-  let n := cx.e.blocks.size
-  let w : Where := { entry := cx.e.name }
-  req (decide (0 < n) && d.reach[0]?.getD false && d.depthOf 0 == 0) w .inv1 "dom" fun _ => "first block"
-  forIdx n fun b =>
-    if b != 0 && d.reach[b]?.getD false then
-      match d.idomOf b with
-      | some m => req (m < n && d.depthOf b == d.depthOf m + 1) (cx.where_ b) .inv1 "dom" fun _ => "dominator depth"
-      | none => fail (cx.where_ b) .inv1 "dom" fun _ => "no dominator"
-    else .ok ()
-  forIdx n fun src =>
-    if d.reach[src]?.getD false then
-      let ts := ((cx.e.blocks[src]?.map (·.edge.targets)).getD #[])
-      forIdx ts.size fun k =>
-        let tgt := ((ts[k]?.map (·.block.toNat)).getD n)
-        req (tgt < n && d.reach[tgt]?.getD false &&
-            (tgt == 0 || match d.idomOf tgt with
-              | some m => d.isAnc m src
-              | none => false)) (cx.where_ src) .inv1 "dominance"
-          fun _ => s!"edge to block {tgt} leaves its dominator"
-    else .ok ()
-
 def validatePos (w : Where) (code : String) (pos : Array UInt32) (size : Nat) : CheckM Unit :=
   forIdx pos.size fun k =>
     req ((pos[k]?.map (fun i => decide (i.toNat < size))).getD false) w .sigma code
@@ -618,6 +508,30 @@ def checkContract (p : Program) (c : Contract) : CheckM Unit := do
     req ((c.exits.filter (·.kind == x.kind)).size == 1) w .sigma "exit" fun _ => s!"{x.kind.tag} listed twice"
     req (x.kind == .ok || x.give.isEmpty) w .sigma "exit" fun _ => s!"{x.kind.tag} gives nothing"
     validatePos w "give" x.give c.outputs.size
+
+/-- The Σ⑤ marks a Core-E program reads: an error reply carries one `Fault`
+and a stop reply one `Reason`, neither handing over holdings; a release
+request takes its one parameter, of a class, and has one plain reply; no two
+release the same class. -/
+def checkMarks (p : Program) : CheckM Unit :=
+  forIdx p.requests.size fun k => do
+    let r := p.requests[k]?.getD default
+    let w : Where := { entry := r.name }
+    forIdx r.replies.size fun j => do
+      let y := r.replies[j]?.getD default
+      let want : Option Kind := match y.kind with
+        | .normal => none
+        | .fault => some .fault
+        | .stop => some .reason
+      req (want.all fun t => y.payload.map p.kindOf == #[t] && y.give.isEmpty) w .sigma "reply-kind"
+        fun _ => s!"reply {y.tag}: an error carries one Fault and a stop one Reason, without holdings"
+    if r.releases then
+      let cls := r.params[0]?.getD noRef
+      req (r.params.size == 1 && r.take == #[0] && p.kindOf cls == .cls && r.replies.size == 1 &&
+          r.replies.all (fun y => y.payload.isEmpty && y.give.isEmpty && y.kind == .normal)) w .sigma "release"
+        fun _ => "a release request takes one class value and has one reply without payload"
+      req ((p.requests.filter fun q => q.releases && q.params[0]? == some cls).size == 1) w .sigma "release"
+        fun _ => "two requests release the same class"
 
 /-- Σ tables the subset reads. -/
 def checkSigma (p : Program) : CheckM Unit := do
@@ -638,6 +552,7 @@ def checkSigma (p : Program) : CheckM Unit := do
       req (y.payload.all p.subsetTy) w .subset "request" fun _ => "reply type outside the subset"
       validatePos w "give" y.give y.payload.size
   forIdx p.contracts.size fun k => checkContract p (p.contracts[k]?.getD default)
+  checkMarks p
 
 /-- The entry against its contract λ, then every block. -/
 def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
@@ -648,13 +563,13 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
   req (e.typeParams.isEmpty && e.inputs == cx.c.inputs && e.outputs == cx.c.outputs) w .inv1 "signature"
     fun _ => "entry head differs from its contract"
   req (cx.ds.size == e.vars.size) w .inv1 "vars" fun _ => "variable table"
+  req (decide (0 < e.blocks.size)) w .inv1 "blocks" fun _ => "the entry has no block"
   validateSites cx
   validateSitesBack cx
-  validateDom cx
   let first := e.blocks[0]?.getD default
   req (first.params.map (·.2) == cx.c.inputs) (cx.where_ 0) .inv1 "first-block"
     fun _ => "first block parameters differ from the entry inputs"
-  req (first.contract.holds.toList == pickVars (first.params.map (·.1)) cx.c.take) (cx.where_ 0) .inv2 "entry-holds"
+  req (first.contract.holds.toList.isPerm (pickVars (first.params.map (·.1)) cx.c.take)) (cx.where_ 0) .inv2 "entry-holds"
     fun _ => "first block holdings differ from what the contract takes"
   forIdx e.blocks.size fun b => checkBlock cx b
 

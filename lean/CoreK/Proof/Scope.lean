@@ -1,5 +1,5 @@
 /-
-Definition sites, the dominator certificate and scope.
+Definition sites and scope.
 -/
 import CoreK.Proof.Facts
 
@@ -82,49 +82,6 @@ theorem back_real (h : validateSitesBack cx = .ok ()) {x : VarId} (hx : siteOf c
 
 end Sites
 
-/-! ## Dominator certificate -/
-
-def Dom.reached (d : Dom) (b : Nat) : Prop := d.reach[b]?.getD false = true
-
-structure DomFacts (cx : Ctx) : Prop where
-  nonempty : 0 < cx.e.blocks.size
-  root : cx.dom.reached 0
-  depth0 : cx.dom.depthOf 0 = 0
-  tree : ∀ b, b < cx.e.blocks.size → b ≠ 0 → cx.dom.reached b →
-    ∃ m, cx.dom.idomOf b = some m ∧ m < cx.e.blocks.size ∧ cx.dom.depthOf b = cx.dom.depthOf m + 1
-  edge : ∀ src (hs : src < cx.e.blocks.size), cx.dom.reached src →
-    ∀ t ∈ cx.e.blocks[src].edge.targets, t.block.toNat < cx.e.blocks.size ∧ cx.dom.reached t.block.toNat ∧
-      (t.block.toNat = 0 ∨ ∃ m, cx.dom.idomOf t.block.toNat = some m ∧ cx.dom.isAnc m src = true)
-
-theorem dom_facts {cx : Ctx} (h : validateDom cx = .ok ()) : DomFacts cx := by
-  simp only [validateDom, Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at h
-  obtain ⟨⟨⟨hn, hr⟩, hd⟩, ht, he⟩ := h
-  refine ⟨by simpa using hn, hr, hd, fun b hb hb0 hrb => ?_, fun src hs hrs t ht' => ?_⟩
-  · have := forIdx_ok ht b hb
-    simp only [Dom.reached] at hrb
-    have hcond : ((b != 0) = true ∧ cx.dom.reach[b]?.getD false = true) := ⟨by simpa using hb0, hrb⟩
-    simp only [hcond, and_self, ite_true] at this
-    split at this
-    · rename_i m hm
-      simp only [req_ok, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at this
-      exact ⟨m, hm, this.1, this.2⟩
-    · simp at this
-  · have := forIdx_ok he src hs
-    simp only [Dom.reached] at hrs
-    simp only [hrs, ite_true, Array.getElem?_eq_getElem hs, Option.map_some, Option.getD_some] at this
-    obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp ht'
-    have := forIdx_ok this k hk
-    simp only [Array.getElem?_eq_getElem hk, Option.map_some, Option.getD_some, req_ok,
-      Bool.and_eq_true, decide_eq_true_eq, Bool.or_eq_true, beq_iff_eq] at this
-    obtain ⟨⟨h1, h2⟩, h3⟩ := this
-    refine ⟨h1, h2, ?_⟩
-    rcases h3 with h3 | h3
-    · exact Or.inl h3
-    · right
-      split at h3
-      · rename_i m hm; exact ⟨m, hm, h3⟩
-      · simp at h3
-
 /-! ## Scope -/
 
 section Scope
@@ -157,7 +114,7 @@ theorem inScope_succ {b i : Nat} {x : VarId} (h : cx.inScope b (i + 1) x = true)
         have : j = i := by omega
         subst this
         first | exact hs | rfl
-    · left; simp [h]
+    · left; simp [h.1, Array.contains_iff_mem.mp h.2]
   · simp at h
 
 theorem not_inScope_stmt {b i : Nat} {x : VarId} (h : siteOf cx.ds x = .stmt b i) :
@@ -176,53 +133,26 @@ theorem not_inScope_arm {b i bb j k : Nat} {x : VarId} (h : siteOf cx.ds x = .ar
     cx.inScope b i x = false := by
   simp [Ctx.inScope, h]
 
-/-- A variable in scope on arrival at `tgt` that is not a parameter of `tgt` is
-in scope at the end of any reachable `src` with an edge to `tgt`. -/
-theorem scope_transfer (hd : DomFacts cx) (hback : validateSitesBack cx = .ok ())
-    {src : Nat} (hs : src < cx.e.blocks.size) (hrs : cx.dom.reached src)
-    {t : Target} (ht : t ∈ cx.e.blocks[src].edge.targets)
-    {x : VarId} (hx : cx.inScope t.block.toNat 0 x = true)
-    (hnp : ∀ k, siteOf cx.ds x ≠ .param t.block.toNat k) :
-    cx.inScope src cx.e.blocks[src].stmts.size x = true := by
-  obtain ⟨htn, hrt, hidom⟩ := hd.edge src hs hrs t ht
-  -- The definition site strictly dominates the target.
-  have key : ∀ d, d ≠ t.block.toNat → cx.dom.isAnc d t.block.toNat = true → cx.dom.isAnc d src = true := by
-    intro d hne hanc
-    rcases hidom with h0 | ⟨m, hm, hms⟩
-    · rw [h0] at hne hanc
-      exact absurd (Dom.isAnc_zero hd.depth0 hanc) hne
-    · have h0 : t.block.toNat ≠ 0 := by
-        intro h0; rw [h0] at hne hanc; exact absurd (Dom.isAnc_zero hd.depth0 hanc) hne
-      obtain ⟨m', hm', -, hdep⟩ := hd.tree _ htn h0 hrt
-      rw [hm] at hm'; cases hm'
-      exact Dom.isAnc_trans (Dom.isAnc_idom hm hdep hanc hne) hms
-  unfold Ctx.inScope at hx ⊢
-  cases hsite : siteOf cx.ds x with
-  | none => rw [hsite] at hx; simp at hx
-  | arm => rw [hsite] at hx; simp at hx
-  | param d k =>
-    rw [hsite] at hx
-    simp only [Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, bne_iff_ne, ne_eq] at hx ⊢
-    rcases hx with rfl | ⟨hne, hanc⟩
-    · exact absurd hsite (hnp k)
-    · have := key d hne hanc
-      by_cases hds : d = src
-      · exact Or.inl hds
-      · exact Or.inr ⟨hds, this⟩
-  | stmt d j =>
-    rw [hsite] at hx
-    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, bne_iff_ne, ne_eq] at hx ⊢
-    rcases hx with ⟨-, hj0⟩ | ⟨hne, hanc⟩
+/-- A variable in scope on arrival at block `t` that is not one of its
+parameters is one that `t` carries over. -/
+theorem carried {t : Nat} {tb : Block} (htb : cx.e.blocks[t]? = some tb) {x : VarId}
+    (hx : cx.inScope t 0 x = true) (hnp : ∀ k, siteOf cx.ds x ≠ .param t k) :
+    tb.contract.uses.contains x = true := by
+  unfold Ctx.inScope Ctx.uses at hx
+  rw [htb] at hx
+  split at hx
+  · rename_i d k hs
+    simp only [Option.map_some, Option.getD_some, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, bne_iff_ne,
+      ne_eq] at hx
+    rcases hx with rfl | ⟨-, h⟩
+    · exact absurd hs (hnp k)
+    · exact h
+  · simp only [Option.map_some, Option.getD_some, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true,
+      decide_eq_true_eq, bne_iff_ne, ne_eq] at hx
+    rcases hx with ⟨-, hj⟩ | ⟨-, h⟩
     · omega
-    · have hsrc := key d hne hanc
-      by_cases hds : d = src
-      · left
-        subst hds
-        have hreal := (back_real hback (by rw [hsite]; simp)).2
-        rw [hsite] at hreal
-        obtain ⟨_, hj, _⟩ := hreal
-        exact ⟨rfl, hj⟩
-      · exact Or.inr ⟨hds, hsrc⟩
+    · exact h
+  · simp at hx
 
 end Scope
 
