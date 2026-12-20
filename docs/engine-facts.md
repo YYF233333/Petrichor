@@ -114,6 +114,9 @@
 | C# 绑定的引擎属性调用 getter 和 setter 方法 | `modules/mono/editor/bindings_generator.cpp:2796, 2814` | §10.5 |
 | 对象设置脚本后发出 `script_changed` | `core/object/object.cpp:1076` | §9.8 |
 | 引擎不给对象设置抽象脚本 | `core/object/object.cpp:1057` | §4.1 |
+| 脚本是否登记为全局类由它的语言决定：编辑器向语言要全局类名，名字为空就不登记。扩展语言的 `_get_global_class_name` 返回的字典没有 `name` 时，名字为空 | `editor/file_system/editor_file_system.cpp:2095-2104, 2564-2582`；`core/object/script_language_extension.h:756-761` | §2.1.1 |
+| 新建节点和新建脚本时选基类的对话框，列出 ClassDB 的类和已登记的全局类。脚本类沿登记的基类往上找，遇到未登记的名字就算不是所需基类的子类，不列出。所以继承泛型类的非泛型子类登记时，报的基类须是已登记的全局类或原生类 | `editor/gui/create_dialog.cpp:97-100, 208-214`；`editor/editor_data.cpp:1040-1056`；`editor/script/script_create_dialog.cpp:1014-1016` | §2.1.1 |
+| 编辑器从 `res://addons` 逐层找插件：子目录里有 `plugin.cfg` 就算一个插件，不再往下找，否则接着找它的子目录。新建插件的对话框把插件建在 `res://addons/<子目录>/plugin.cfg`，按短名启用插件时也按这个位置找 | `editor/plugins/editor_plugin_settings.cpp:71-77, 199-213`；`editor/plugins/plugin_config_dialog.cpp:56, 156`；`editor/editor_node.cpp:4586-4591, 4684-4688` | §7.3.2 |
 | PREDELETE 按逆序发出，先通知脚本实例，再通知原生类 | `core/object/object.cpp:140, 1009-1012` | §9.7 |
 | RefCounted 在 PREDELETE 时引用计数已归零，再加引用会失败 | `core/object/ref_counted.cpp:94-95`；`core/templates/safe_refcount.h:137-147`；`core/variant/variant.cpp:1132-1136, 2539-2543` | §6.6 |
 | 脚本语言的每帧回调在场景树处理完删除队列之后调用 | `main/main.cpp:5156-5159`；`core/object/script_language_extension.h:750`；`scene/main/scene_tree.cpp:736` | §3.3、§9.7 |
