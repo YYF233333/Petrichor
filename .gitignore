@@ -24,6 +24,10 @@ __pycache__/
 # Compiler tests
 tests/compiler/bin/
 
+# Executor tests: the library and the artifacts that the build puts there
+tests/exec/project/bin/
+tests/exec/project/k/
+
 # VS Code extension: packaging copies the license in
 editors/vscode/node_modules/
 editors/vscode/*.vsix
