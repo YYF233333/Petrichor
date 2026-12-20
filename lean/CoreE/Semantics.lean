@@ -22,10 +22,11 @@ Releasing is a host request (Σ names one per class), so each release waits
 for the host like any other request. A release that finds `Empty` asks
 nothing.
 
-The final exit of a task body hands what the frame still holds to the task's
-finisher (§5.3.2), which first collects child tasks and then releases in
-reverse order. The subset has no child tasks, so the release sequence above is
-that finisher's sequence.
+A final entry (a task body or an independent `sync(i)`, marked `final` in its
+contract) releases nothing when it exits: `return`, an error or a stop hands
+what the frame still holds, in establishment order, to the finisher (§5.3.2),
+which first collects child tasks and then releases in reverse order. The run
+ends there with the handed holdings in its status.
 
 The host answers through `CoreK.Input`, as in the Core-K semantics: a reply to
 a request, a resume value or a stop for `await`, or no answer yet, which
@@ -69,7 +70,7 @@ inductive Frame where
 inductive Next where
   | ret (vs : List EV)
   | jump (h : Label) (vs : List EV)
-  | exit (k : ExitKind) (vs : List Value) (given : List UInt64)
+  | exit (k : ExitKind) (vs : List Value) (given handed : List UInt64)
   deriving Inhabited
 
 inductive Ctl where
@@ -201,8 +202,15 @@ def acquireAll (st : State) (y : Reply) (vals : List Value) : State × List EV :
     ({ level := depth st.kont, tag := st.tags + i, val := vals.getD j default, ty := y.payload.getD j noRef } : HoldE)
   ({ st with held := st.held ++ new, tags := st.tags + give.length }, evs)
 
-def exitAll (st : State) (k : ExitKind) (v : Value) : State :=
-  { st with ctl := .clean (st.held.map (·.tag)).reverse (.exit k [v] []) }
+/-- Exits by `k` with `vals`, giving `given`; `rest` is what else is held.
+An entry entered by `call` releases it, last established first; a final entry
+hands it to the finisher in establishment order. -/
+def exitWith (st : State) (rest : List HoldE) (k : ExitKind) (vals : List Value) (given : List UInt64) : State :=
+  if (contract p e).final then
+    { st with ctl := .clean [] (.exit k vals given (rest.flatMap (·.val.tokens))), held := [] }
+  else { st with ctl := .clean (rest.map (·.tag)).reverse (.exit k vals given []) }
+
+def exitAll (st : State) (k : ExitKind) (v : Value) : State := exitWith p e st st.held k [v] []
 
 def doReturn (st : State) (vs : List EV) : State :=
   match (contract p e).exits.find? (·.kind == .ok) with
@@ -212,7 +220,7 @@ def doReturn (st : State) (vs : List EV) : State :=
     | none => st.stuck .unheld
     | some rest =>
       let vals := vs.map (·.v)
-      { st with ctl := .clean (rest.map (·.tag)).reverse (.exit .ok vals (pickTokens vals x.give)) }
+      exitWith p e st rest .ok vals (pickTokens vals x.give)
 
 def doJump (st : State) (h : Label) (vs : List EV) : State :=
   match findJoin h st.kont with
@@ -275,7 +283,7 @@ def retTo (st : State) (vs : List EV) : State :=
     match rest with
     | x :: xs => { st with ctl := .eval x, kont := .ret (done ++ [v]) xs :: k }
     | [] => doReturn p e { st with kont := k } (done ++ [v])
-  | .fail :: k => one fun v => exitAll { st with kont := k } .fault v.v
+  | .fail :: k => one fun v => exitAll p e { st with kont := k } .fault v.v
 
 def evalE (st : State) : Expr → State
   | .atom a =>
@@ -355,8 +363,8 @@ def execE (st : State) (inp : Input) : Op → List EV → State
           | .normal, _ =>
             let (st, evs) := acquireAll st y vals
             { st with ctl := .ret evs }
-          | .fault, [f] => exitAll st .fault f
-          | .stop, [w] => exitAll st .stop w
+          | .fault, [f] => exitAll p e st .fault f
+          | .stop, [w] => exitAll p e st .stop w
           | _, _ => st.stuck .badInput
       | some _, _ => st.stuck .badInput
 
@@ -389,7 +397,7 @@ def cleanE (st : State) (inp : Input) : List Nat → Next → State
         else st.stuck .badOp
       | none => st.stuck .noBlock
     | _ => st.stuck .noBlock
-  | [], .exit k vs given => { st with kont := [], status := .done k vs given }
+  | [], .exit k vs given handed => { st with kont := [], status := .done k vs given handed }
   | t :: todo, next =>
     let rest := { st with held := st.held.filter (·.tag != t), ctl := .clean todo next }
     match releaseReq p st t with
@@ -410,12 +418,12 @@ def stepE (st : State) (inp : Input) : State :=
     match st.ctl with
     | .eval x => evalE p e st x
     | .ret vs => retTo p e st vs
-    | .exec o args => execE p st inp o args
+    | .exec o args => execE p e st inp o args
     | .park _ =>
       match inp with
       | .none => st
       | .resume v store => { st with ctl := .ret [{ v }], store }
-      | .stop w store => exitAll { st with store } .stop w
+      | .stop w store => exitAll p e { st with store } .stop w
       | _ => st.stuck .badInput
     | .clean todo next => cleanE p st inp todo next
   | _ => st

@@ -60,7 +60,8 @@ inductive SFrame where
 inductive SNext where
   | ret (as : List Atom)
   | jump (h : Label) (as : List Atom)
-  | exit (k : ExitKind) (as : List Atom)
+  /-- `hand`: what a final entry hands to the finisher. -/
+  | exit (k : ExitKind) (as : List Atom) (hand : List VarId)
   deriving Inhabited
 
 inductive SCtl where
@@ -193,7 +194,8 @@ def SFrame.vars : SFrame → List VarId
   | _ => []
 
 def SNext.vars : SNext → List VarId
-  | .ret as | .jump _ as | .exit _ as => atomVars as
+  | .ret as | .jump _ as => atomVars as
+  | .exit _ as hand => atomVars as ++ hand
 
 def SCtl.vars : SCtl → List VarId
   | .eval _ => []
@@ -383,11 +385,24 @@ end
 def exitOf (cx : LCx) (k : ExitKind) : Option ExitSpec := cx.c.exits.find? (·.kind == k)
 
 
-/-- The configuration that releases everything still held, then exits. -/
+/-- The configuration that releases `todo`, then takes `next`. -/
 def exitCfg (c : Cfg) (todo : List VarId) (next : SNext) : Cfg :=
   { c with ctl := .clean todo next, gam := #[], joins := [], sk := [] }
 
-def allTodo (c : Cfg) : List VarId := (c.held.map (·.2)).reverse
+/-- The configuration that exits by `k` with `as`; `rest` is what else is
+held. An entry entered by `call` releases it, last established first; a final
+entry hands it to the finisher in establishment order. -/
+def exitBy (cx : LCx) (c : Cfg) (k : ExitKind) (as : List Atom) (rest : List (Nat × VarId)) : Cfg :=
+  if cx.c.final then exitCfg c [] (.exit k as (rest.map (·.2)))
+  else exitCfg c (rest.map (·.2)).reverse (.exit k as [])
+
+theorem exitBy_sz (cx : LCx) (c : Cfg) (k : ExitKind) (as : List Atom) (rest : List (Nat × VarId)) :
+    (exitBy cx c k as rest).ctl.sz = 0 := by
+  unfold exitBy; split <;> rfl
+
+theorem exitBy_sk (cx : LCx) (c : Cfg) (k : ExitKind) (as : List Atom) (rest : List (Nat × VarId)) :
+    (exitBy cx c k as rest).sk = [] := by
+  unfold exitBy; split <;> rfl
 
 /-- Checks of `return(as)`; the holdings left after the `ok` exit's gives. -/
 def returnRest (cx : LCx) (c : Cfg) (as : List Atom) : GenM (List (Nat × VarId)) := do
@@ -510,14 +525,14 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .jump h (x :: xs) => gen cx { c with ctl := .eval x, sk := .jump h [] xs :: c.sk }
     | .ret [] => do
       let rest ← returnRest cx c []
-      gen cx (exitCfg c (rest.map (·.2)).reverse (.exit .ok []))
+      gen cx (exitBy cx c .ok [] rest)
     | .ret (x :: xs) => gen cx { c with ctl := .eval x, sk := .ret [] xs :: c.sk }
     | .fail _ x => gen cx { c with ctl := .eval x, sk := .fail :: c.sk }
   | .ret as =>
     match hk : c.sk with
     | [] => do
       let rest ← returnRest cx c as
-      gen cx (exitCfg c (rest.map (·.2)).reverse (.exit .ok as))
+      gen cx (exitBy cx c .ok as rest)
     | .values done rest :: k =>
       match as, rest with
       | [a], x :: xs => gen cx { c with ctl := .eval x, sk := .values (done ++ [a]) xs :: k }
@@ -574,13 +589,13 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | [a], x :: xs => gen cx { c with ctl := .eval x, sk := .ret (done ++ [a]) xs :: k }
       | [a], [] => do
         let rest ← returnRest cx c (done ++ [a])
-        gen cx (exitCfg c (rest.map (·.2)).reverse (.exit .ok (done ++ [a])))
+        gen cx (exitBy cx c .ok (done ++ [a]) rest)
       | _, _ => arityErr
     | .fail :: _ =>
       match as with
       | [a] => do
         checkExit cx .fault a
-        gen cx (exitCfg c (allTodo c) (.exit .fault [a]))
+        gen cx (exitBy cx c .fault [a] c.held)
       | _ => arityErr
     | .out b live :: _ => do
       let some holds := holdPositions c.held live as | throw "paths merge with other holdings"
@@ -668,9 +683,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
             let kind := if k == .fault then ExitKind.fault else .stop
             need y.give.isEmpty s!"{rq.name}: a {kind.tag} reply gives a holding"
             need ((exitOf cx kind).isSome) s!"the contract has no {kind.tag} exit"
-            let eb := exitCfg c1 (allTodo c1) (.exit kind [])
+            let eb := exitBy cx c1 kind [] c1.held
             let ob ← openBlock y.tag eb tys
-            let ce := exitCfg eb (allTodo eb) (.exit kind (ob.payload.map Atom.var))
+            let ce := exitBy cx eb kind (ob.payload.map Atom.var) eb.held
             fill ob ce (← gen cx ce)
             pure ob.block
         return ({ tag := y.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
@@ -684,9 +699,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let ok ← openBlock "woke" c1 [rt]
     let co : Cfg := { c1 with ctl := .ret (ok.payload.map Atom.var) }
     fill ok co (← gen cx co)
-    let eb := exitCfg c (allTodo c) (.exit .stop [])
+    let eb := exitBy cx c .stop [] c.held
     let st ← openBlock "stopped" eb [reasonTy cx]
-    let ce := exitCfg eb (allTodo eb) (.exit .stop (st.payload.map Atom.var))
+    let ce := exitBy cx eb .stop (st.payload.map Atom.var) eb.held
     fill st ce (← gen cx ce)
     let z ← fresh "v" rt
     let w ← fresh "why" (reasonTy cx)
@@ -697,9 +712,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .jump h as => do
       let some j := c.joins.find? (·.label == h) | throw "jump target lost"
       return ([], .jump { block := j.block, args := as.toArray })
-    | .exit .ok as => return ([], .endOk as.toArray)
-    | .exit .fault as => return ([], .endFault (as.headD (.lit .none)))
-    | .exit .stop as => return ([], .endStop (as.headD (.lit .none)))
+    | .exit .ok as hand => return ([], .endOk as.toArray hand.toArray)
+    | .exit .fault as hand => return ([], .endFault (as.headD (.lit .none)) hand.toArray)
+    | .exit .stop as hand => return ([], .endStop (as.headD (.lit .none)) hand.toArray)
   | .clean (x :: todo) next => do
     let xt ← varTyG x
     let some rel := cx.p.releaseOf xt | throw "no release request for a holding"
@@ -724,7 +739,8 @@ termination_by (c.msr, c.ctl.todo)
 decreasing_by
   all_goals
     simp_wf
-    simp only [Prod.lex_def, Cfg.msr, exitCfg, jumpCfg, SCtl.sz, SCtl.todo,
+    try simp only [Cfg.msr, exitBy_sz, exitBy_sk] at *
+    simp only [Prod.lex_def, jumpCfg, SCtl.sz, SCtl.todo,
       skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_cons, wfParam] at *
     try simp only [SNext.w] at *
     try simp only [hk, skSz, SFrame.sz, Expr.szs] at *

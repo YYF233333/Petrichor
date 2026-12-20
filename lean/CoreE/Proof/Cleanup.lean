@@ -2,7 +2,7 @@
 Cleanup in the lowering against cleanup in the semantics.
 
 The lowering decides at compile time which holdings an exit releases and in
-which order (`leaveToS`, `takeS`, `allTodo` on Core-K variables); the Core-E
+which order (`leaveToS`, `takeS`, `exitBy` on Core-K variables); the Core-E
 machine decides at run time (`leaveTo`, `takeAt`, `exitAll` on holding tags).
 When the two holding lists agree position by position (same levels, and a
 renaming `σ` from tags to variables), and the values to keep agree, both pick

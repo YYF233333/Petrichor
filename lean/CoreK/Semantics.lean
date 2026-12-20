@@ -136,7 +136,8 @@ inductive Stuck where
 
 inductive Status where
   | run
-  | done (k : ExitKind) (vals : List Value) (given : List UInt64)
+  /-- `given` goes with the results; `handed` goes to the finisher. -/
+  | done (k : ExitKind) (vals : List Value) (given : List UInt64) (handed : List UInt64)
   | stuck (why : Stuck)
   deriving Inhabited
 
@@ -233,11 +234,14 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
             next { fr with env := Env.bind fr.env [x] [old], held := h } (st.store.insert key v)
           | none => st.stuck .unheld
 
-/-- Hands an exit of the top frame to its caller, or finishes the run. -/
-def deliver (st : State) (rest : List Frame) (k : ExitKind) (vs : List Value) (given : List UInt64) : State :=
+/-- Hands an exit of the top frame to its caller, or finishes the run. Only a
+run's own entry hands holdings to the finisher. -/
+def deliver (st : State) (rest : List Frame) (k : ExitKind) (vs : List Value) (given handed : List UInt64) :
+    State :=
   match rest with
-  | [] => { st with stack := [], status := .done k vs given }
+  | [] => { st with stack := [], status := .done k vs given handed }
   | cf :: rest' =>
+    if !handed.isEmpty then st.stuck .leak else
     match (cf.blk p).edge with
     | .call _ _ _ arms =>
       match findArm arms k.tag with
@@ -247,6 +251,21 @@ def deliver (st : State) (rest : List Frame) (k : ExitKind) (vs : List Value) (g
         | .error e => st.stuck e
       | none => st.stuck .noArm
     | _ => st.stuck .badOp
+
+/-- The objects the variables of a `hand` list hold, in its order. -/
+def handOf (fr : Frame) (hand : Array VarId) : Option (List UInt64) :=
+  (evalAtoms fr.env (hand.toList.map Atom.var)).map (·.flatMap Value.tokens)
+
+/-- `end fault(a)` or `end stop(a)`: nothing goes with the value; the frame
+holds exactly what `hand` hands over. -/
+def finish (st : State) (fr : Frame) (rest : List Frame) (k : ExitKind) (a : Atom) (hand : Array VarId) : State :=
+  match evalAtom fr.env a, handOf fr hand with
+  | none, _ | _, none => st.stuck .undefined
+  | some v, some handed =>
+    match eraseAll fr.held handed with
+    | some [] => deliver p st rest k [v] [] handed
+    | some _ => st.stuck .leak
+    | none => st.stuck .unheld
 
 /-- The case tag and payload of a scrutinee. -/
 def caseTag : Value → Option (String × List Value)
@@ -305,25 +324,19 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
     | .stop w store => move (takeArm p fr { tag := "stop", binds := #[r], target := t2 } [w] []) store
     | .none => st
     | _ => st.stuck .badInput
-  | .endOk vals =>
+  | .endOk vals hand =>
     let c := (p.contractOf (p.entry fr.entry).name).getD default
-    match c.exits.find? (·.kind == .ok), evalAtoms fr.env vals.toList with
-    | none, _ => st.stuck .badOp
-    | _, none => st.stuck .undefined
-    | some x, some vs =>
+    match c.exits.find? (·.kind == .ok), evalAtoms fr.env vals.toList, handOf fr hand with
+    | none, _, _ => st.stuck .badOp
+    | _, none, _ | _, _, none => st.stuck .undefined
+    | some x, some vs, some handed =>
       let given := pickTokens vs x.give
-      match eraseAll fr.held given with
-      | some [] => deliver p st rest .ok vs given
+      match eraseAll fr.held (given ++ handed) with
+      | some [] => deliver p st rest .ok vs given handed
       | some _ => st.stuck .leak
       | none => st.stuck .unheld
-  | .endFault a =>
-    match evalAtom fr.env a with
-    | none => st.stuck .undefined
-    | some v => if fr.held.isEmpty then deliver p st rest .fault [v] [] else st.stuck .leak
-  | .endStop a =>
-    match evalAtom fr.env a with
-    | none => st.stuck .undefined
-    | some v => if fr.held.isEmpty then deliver p st rest .stop [v] [] else st.stuck .leak
+  | .endFault a hand => finish p st fr rest .fault a hand
+  | .endStop a hand => finish p st fr rest .stop a hand
 
 /-- One step of the top frame. `inp` is read only at `ask` and `park`; there
 `Input.none` means no answer yet and the state stays as it is. -/

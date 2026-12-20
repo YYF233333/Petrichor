@@ -378,6 +378,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
     let some ce := cx.p.entries[o.ref.toNat]? | fail w .inv5 "no-entry" fun _ => s!"no entry {o.name}"
     let some c := cx.p.contractOf ce.name | fail w .inv5 "no-contract" fun _ => s!"no contract {o.name}"
+    req (!c.final) w .inv5 "final-call" fun _ => s!"{o.name} is a final entry, not entered by call"
     req (args.size == c.inputs.size) w .inv1 "arity" fun _ => s!"{o.name} takes {c.inputs.size}"
     forIdx args.size fun j =>
       req (cx.atomOk b n #[] (args[j]?.getD (.lit .none)) (c.inputs[j]?.getD noRef)) w .inv1 "operand"
@@ -409,24 +410,26 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     let .ticket ta := cx.kind (cx.varTy q) | fail w .inv1 "ticket" fun _ => "park needs a Ticket[B]"
     checkArm cx b n S #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
     checkArm cx b n S #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
-  | .endOk vals =>
+  | .endOk vals hand =>
     let some x := cx.c.exits.find? (·.kind == .ok) | fail w .inv5 "exit" fun _ => "the contract has no ok exit"
     req (vals.size == cx.c.outputs.size) w .inv1 "arity" fun _ => s!"ok gives {cx.c.outputs.size}"
     forIdx vals.size fun j =>
       req (cx.atomOk b n #[] (vals[j]?.getD (.lit .none)) (cx.c.outputs[j]?.getD noRef)) w .inv1 "operand"
         fun _ => s!"result {j}"
+    req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
     match takeAll S (picks vals x.give) with
-    | some [] => return ()
-    | some _ => fail w .inv2 "leak" fun _ => "holdings left at the ok exit"
+    | some rest => req (rest == hand.toList) w .inv2 "leak" fun _ => "holdings left at the ok exit differ from its hand list"
     | none => fail w .inv2 "give-unheld" fun _ => "the ok exit gives a holding not held"
-  | .endFault a =>
+  | .endFault a hand =>
     req (cx.c.exits.any (·.kind == .fault)) w .inv5 "exit" fun _ => "the contract has no fault exit"
     req (cx.atomKindOk b n a .fault) w .inv1 "operand" fun _ => "fault gives a Fault"
-    req S.isEmpty w .inv2 "leak" fun _ => "holdings left at the fault exit"
-  | .endStop a =>
+    req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
+    req (S == hand.toList) w .inv2 "leak" fun _ => "holdings left at the fault exit differ from its hand list"
+  | .endStop a hand =>
     req (cx.c.exits.any (·.kind == .stop)) w .inv5 "exit" fun _ => "the contract has no stop exit"
     req (cx.atomKindOk b n a .reason) w .inv1 "operand" fun _ => "stop gives a Reason"
-    req S.isEmpty w .inv2 "leak" fun _ => "holdings left at the stop exit"
+    req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
+    req (S == hand.toList) w .inv2 "leak" fun _ => "holdings left at the stop exit differ from its hand list"
 
 /-- Statements from position `i`, then the edge. -/
 def checkFrom (cx : Ctx) (b : Nat) (blk : Block) (i : Nat) (S : List VarId) : CheckM Unit :=

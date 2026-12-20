@@ -117,14 +117,16 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
     (hpl : ∀ e, vs.length = (exitTys (ctxOf p e) c k).size)
     (hpty : ∀ e j (h1 : j < vs.length) (h2 : j < (exitTys (ctxOf p e) c k).size),
       p.subsetTy (exitTys (ctxOf p e) c k)[j] = true → p.hasTy vs[j] (exitTys (ctxOf p e) c k)[j] = true)
-    (hgiven : given = pickTokens vs (exitGive x)) :
-    Inv p (deliver p st rest k vs given) := by
+    (hgiven : given = pickTokens vs (exitGive x)) {handed : List UInt64} (hhand : c.final = false → handed = []) :
+    Inv p (deliver p st rest k vs given handed) := by
   cases rest with
   | nil => simp [deliver, Inv]
   | cons cf rest' =>
-    obtain ⟨⟨hfe, hb, hpc, o, args, loc, arms, S, c', hedge, hcallee, hlt, hcon', harms, hrel⟩, hrest⟩ :=
+    obtain ⟨⟨hfe, hb, hpc, o, args, loc, arms, S, c', hedge, hcallee, hlt, hcon', hfin, harms, hrel⟩, hrest⟩ :=
       hcallers
     rw [hcon] at hcon'; cases hcon'
+    have hh := hhand hfin
+    subst hh
     obtain ⟨arm, hfind, hchk⟩ := harms x hx
     rw [hk] at hfind
     have G := good hc hfe
@@ -143,7 +145,7 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
       (hpl cf.entry) (hpty cf.entry) hrel.env
       (by rw [hgiven]; exact held_arm G.entry.back hdssize hsite (by rw [hbl]; exact hpl cf.entry) hrel.scope hrel.held _)
       hrel.size
-    have : deliver p st (cf :: rest') k vs given = { st with stack := f :: rest' } := by
+    have : deliver p st (cf :: rest') k vs given [] = { st with stack := f :: rest' } := by
       simp [deliver, hblk, hedge, hfind, hf]
     rw [this]
     simp only [Inv, hrun]

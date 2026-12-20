@@ -24,13 +24,14 @@ def FrameOk (p : Program) (fr : Frame) : Prop :=
   ∃ S, checkFrom (ctxOf p fr.entry) fr.block (fr.blk p) fr.pc S = .ok () ∧
     Rel p (ctxOf p fr.entry) fr.block fr.pc S fr
 
-/-- A frame suspended at a `call` of `callee`: every exit of the callee has an
-arm that passed the checker from the state left after the call took its holdings. -/
+/-- A frame suspended at a `call` of `callee`: the callee is not a final
+entry, and every exit of the callee has an arm that passed the checker from
+the state left after the call took its holdings. -/
 def CallerOk (p : Program) (cf : Frame) (callee : Nat) : Prop :=
   cf.entry < p.entries.size ∧ cf.block < (p.entry cf.entry).blocks.size ∧
   cf.pc = (cf.blk p).stmts.size ∧
   ∃ o args loc arms S c, (cf.blk p).edge = .call (.op o) args loc arms ∧ o.ref.toNat = callee ∧
-    callee < p.entries.size ∧ p.contractOf (p.entry callee).name = some c ∧
+    callee < p.entries.size ∧ p.contractOf (p.entry callee).name = some c ∧ c.final = false ∧
     (∀ x ∈ c.exits, ∃ arm, findArm arms x.kind.tag = some arm ∧
       checkArm (ctxOf p cf.entry) cf.block cf.pc S (exitTys (ctxOf p cf.entry) c x.kind) (exitGive x) arm = .ok ()) ∧
     Rel p (ctxOf p cf.entry) cf.block cf.pc S cf
@@ -46,7 +47,7 @@ def StackOk (p : Program) : List Frame → Prop
 def Inv (p : Program) (st : State) : Prop :=
   match st.status with
   | .run => p.storeOk st.store ∧ StackOk p st.stack
-  | .done _ _ _ => True
+  | .done _ _ _ _ => True
   | .stuck _ => False
 
 /-! ## Unfolding the checker -/

@@ -76,7 +76,9 @@ def CoreK.Value.show : Value → String
 
 def showStatus : Status → String
   | .run => "running"
-  | .done k vs given => s!"{k.tag}({", ".intercalate (vs.map Value.show)}) gives {given}"
+  | .done k vs given handed =>
+    s!"{k.tag}({", ".intercalate (vs.map Value.show)}) gives {given}" ++
+      (if handed.isEmpty then "" else s!" hands {handed}")
   | .stuck why => s!"stuck {repr why}"
 
 /-- Steps until the run ends, answering each request with the next scripted input. -/

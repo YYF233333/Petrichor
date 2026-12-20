@@ -100,9 +100,11 @@ inductive Edge where
   | call (callee : Callee) (args : Array Atom) (loc : String) (arms : Array Arm)
   | ask (op : OpRef) (args : Array Atom) (loc : String) (arms : Array Arm)
   | park (ticket : Atom) (resume : VarId) (onResume : Target) (stop : VarId) (onStop : Target)
-  | endOk (vals : Array Atom)
-  | endFault (a : Atom)
-  | endStop (a : Atom)
+  /-- `hand` lists, in establishment order, the holdings a final exit hands to
+  the finisher (§5.3.2); empty for an entry entered by `call`. -/
+  | endOk (vals : Array Atom) (hand : Array VarId)
+  | endFault (a : Atom) (hand : Array VarId)
+  | endStop (a : Atom) (hand : Array VarId)
   deriving Repr, DecidableEq, Inhabited
 
 /-- Argument of a fact: an input position of a contract (`#i`), a variable of
@@ -181,6 +183,9 @@ structure Contract where
   inputs : Array TyId
   outputs : Array TyId
   ctx : Option ExecCtx
+  /-- A task body or an independent `sync(i)`: its exits are final and hand
+  what remains held to the finisher; `call` cannot enter it. -/
+  final : Bool := false
   /-- Active call depth increment δ ∈ {0, 1}. -/
   delta : Option Bool
   thread : Option String

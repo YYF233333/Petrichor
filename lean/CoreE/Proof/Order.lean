@@ -29,8 +29,13 @@ theorem leaveToS_todo (held : List (Nat × VarId)) (d : Nat) (keep : List VarId)
     by_cases hl : d < l <;> by_cases hx : x ∈ keep <;> simp [hl, hx]
   rw [h1, h2]
 
-/-- An exit by error or stop releases every holding, last established first. -/
-theorem allTodo_eq (c : Cfg) : allTodo c = (c.held.map (·.2)).reverse := rfl
+/-- An exit from an entry entered by `call` releases what it does not give,
+last established first (all of it on an error or a stop); a final entry
+releases nothing and hands it on in establishment order. -/
+theorem exitBy_ctl (cx : LCx) (c : Cfg) (k : ExitKind) (as : List Atom) (rest : List (Nat × VarId)) :
+    (exitBy cx c k as rest).ctl = if cx.c.final then .clean [] (.exit k as (rest.map (·.2)))
+      else .clean (rest.map (·.2)).reverse (.exit k as []) := by
+  unfold exitBy; split <;> rfl
 
 /-- `return` releases every holding except those its `ok` exit gives, last
 established first. -/

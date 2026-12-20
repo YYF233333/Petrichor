@@ -328,6 +328,13 @@ def parseStmt : P Stmt := do
     return .swap dst ty op args new
   | k => P.fail s!"expected pure, load or swap, found '{k}'"
 
+/-- `hand(x, ...)` after an `end`; `hand` is a keyword there. -/
+def parseHand : P (Array VarId) := do
+  if ← isKw "hand" then
+    advance
+    (← listOf "(" ")" ident).mapM varRef
+  else pure #[]
+
 def parseEdge : P Edge := do
   match ← ident with
   | "jump" => return .jump (← parseTarget)
@@ -366,17 +373,19 @@ def parseEdge : P Edge := do
     return .park a z t1 r t2
   | "end" =>
     match ← ident with
-    | "ok" => return .endOk (← listOf "(" ")" parseAtom)
+    | "ok" =>
+      let vals ← listOf "(" ")" parseAtom
+      return .endOk vals (← parseHand)
     | "fault" =>
       expectSym "("
       let a ← parseAtom
       expectSym ")"
-      return .endFault a
+      return .endFault a (← parseHand)
     | "stop" =>
       expectSym "("
       let a ← parseAtom
       expectSym ")"
-      return .endStop a
+      return .endStop a (← parseHand)
     | k => P.fail s!"expected ok, fault or stop, found '{k}'"
   | k => P.fail s!"expected a statement or an edge, found '{k}'"
 
@@ -538,6 +547,7 @@ partial def parseContract : P Contract := do
       | "run" => pure (some ExecCtx.run)
       | k => P.fail s!"expected sync or run, found '{k}'"
     else pure none
+  let final ← if ← isKw "final" then advance; pure true else pure false
   let delta ← if ← isKw "delta" then
       advance
       match ← peek with
@@ -561,7 +571,7 @@ partial def parseContract : P Contract := do
     let give ← if ← isKw "give" then advance; parseIdxList else pure #[]
     exits := exits.push { kind, give }
   advance
-  return { name, typeParams, inputs, outputs, ctx, delta, thread, version, pre, take, exits, effects }
+  return { name, typeParams, inputs, outputs, ctx, final, delta, thread, version, pre, take, exits, effects }
 
 def parseRawBlockContract : P RawBlockContract := do
   let line := ((← get).toks[(← get).pos]?.map (·.2)).getD 0
@@ -755,6 +765,7 @@ def Program.print (p : Program) : String := Id.run do
     | some .sync => out := out ++ " ctx sync"
     | some .run => out := out ++ " ctx run"
     | none => pure ()
+    if c.final then out := out ++ " final"
     match c.delta with
     | some d => out := out ++ (if d then " delta 1" else " delta 0")
     | none => pure ()
@@ -788,6 +799,7 @@ def Program.print (p : Program) : String := Id.run do
       | .var x => v x
       | .lit l => showLit l
     let atoms (xs : Array Atom) := commas (xs.toList.map atom)
+    let hand (h : Array VarId) := if h.isEmpty then "" else s!" hand({commas (h.toList.map v)})"
     let blockName := fun (b : BlockId) => (e.blocks[b.toNat]?.map (·.name)).getD s!"?{b}"
     let target (t : Target) := s!"{blockName t.block}({atoms t.args})"
     let opref (o : OpRef) := if o.args.isEmpty then o.name else o.name ++ "[" ++ commas (o.args.toList.map ty) ++ "]"
@@ -819,9 +831,9 @@ def Program.print (p : Program) : String := Id.run do
       | .ask o xs l ys => out := out ++ s!"    ask {opref o}({atoms xs}) @{l}" ++ arms ys
       | .park a z t1 r t2 =>
         out := out ++ s!"    park {atom a} \{\n        resume({v z}) -> {target t1},\n        stop({v r}) -> {target t2}\n    }\n"
-      | .endOk xs => out := out ++ s!"    end ok({atoms xs})\n"
-      | .endFault a => out := out ++ s!"    end fault({atom a})\n"
-      | .endStop a => out := out ++ s!"    end stop({atom a})\n"
+      | .endOk xs h => out := out ++ s!"    end ok({atoms xs})" ++ hand h ++ "\n"
+      | .endFault a h => out := out ++ s!"    end fault({atom a})" ++ hand h ++ "\n"
+      | .endStop a h => out := out ++ s!"    end stop({atom a})" ++ hand h ++ "\n"
     out := out ++ "}\n"
   return out
 

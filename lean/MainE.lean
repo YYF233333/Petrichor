@@ -61,7 +61,8 @@ def showVs (vs : List Value) : String := ", ".intercalate (vs.map showV)
 
 def showStatus : Status → String
   | .run => "running"
-  | .done k vs given => s!"{k.tag}({showVs vs}) gives {given}"
+  | .done k vs given handed =>
+    s!"{k.tag}({showVs vs}) gives {given}" ++ (if handed.isEmpty then "" else s!" hands {handed}")
   | .stuck why => s!"stuck {repr why}"
 
 def showEvent (p : EProgram) : Event → String
@@ -191,7 +192,18 @@ def runCases : List RunCase := [
   { file := "data.e", entry := "look", args := [.int 5], script := [reply 0 [.fault 3]]
     expect := "probe(5) => ok(fault3) gives []" },
   { file := "data.e", entry := "look", args := [.int 5], script := [reply 1 [.fault 3]]
-    expect := "probe(5) => fault(fault3) gives []" }
+    expect := "probe(5) => fault(fault3) gives []" },
+  -- A final entry releases nothing at its exits and hands the rest to the
+  -- finisher in establishment order: o, a, c (a and b are one object).
+  { file := "final.e", entry := "body", args := [obj 1, .int 3]
+    script := [reply 0 [obj 9], reply 0 [obj 5], reply 0 [obj 9], reply 0 [.ticket 7], .resume (.int 4) {}]
+    expect := "make(3); make(3); make(3); wait(obj9); await ticket7 => ok(obj9) gives [9] hands [1, 9, 5]" },
+  { file := "final.e", entry := "body", args := [obj 1, .int 3]
+    script := [reply 0 [obj 9], reply 0 [obj 5], reply 0 [obj 9], reply 0 [.ticket 7], .stop (.reason 2) {}]
+    expect := "make(3); make(3); make(3); wait(obj9); await ticket7 => stop(reason2) gives [] hands [1, 9, 5, 9]" },
+  { file := "final.e", entry := "body", args := [obj 1, .int 3]
+    script := [reply 0 [obj 9], reply 1 [.fault 4]]
+    expect := "make(3); make(3) => fault(fault4) gives [] hands [1, 9]" }
 ]
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
