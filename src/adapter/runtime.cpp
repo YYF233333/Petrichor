@@ -373,7 +373,9 @@ uint32_t Runtime::engine_call(exec::Thread &, void *p_context, const Slot *p_arg
 			r_payload[0] = make_fault("ObjectFreed");
 			return c.null;
 		}
-		std::memset(r_payload, 0, sizeof(Slot) * (c.result == ValueKind::OTHER ? 0 : 1));
+		if (c.result != ValueKind::OTHER) {
+			r_payload[0] = 0;
+		}
 		return c.ok;
 	}
 	int64_t ints[MAX_ENGINE_ARGS];

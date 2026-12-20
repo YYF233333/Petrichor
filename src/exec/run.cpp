@@ -19,15 +19,25 @@ namespace {
 
 constexpr size_t CHUNK_SLOTS = size_t(1) << 15;
 
+// Both pointers lie in a frame or the thread's area, so neither is null.
 inline void copy(Slot *p_dst, const Slot *p_src, uint32_t p_slots) {
 	std::memcpy(p_dst, p_src, size_t(p_slots) * SLOT_BYTES);
+}
+
+// From an entry's literals or a host's arguments or value, whose pointer is
+// null when there is nothing (std::vector::data() of an empty vector), which
+// memcpy may not take even for no bytes.
+inline void copy_in(Slot *p_dst, const Slot *p_src, uint32_t p_slots) {
+	if (p_slots != 0) {
+		copy(p_dst, p_src, p_slots);
+	}
 }
 
 Frame *enter(Thread &p_thread, Frame *p_caller, const uint32_t *p_ret, const Image &p_image, uint32_t p_entry) {
 	const EntryInfo &info = p_image.entries[p_entry];
 	const Thread::Mark below = p_thread.mark();
 	Frame *f = new (p_thread.push(FRAME_HEADER_SLOTS + info.slots)) Frame{ p_caller, p_ret, &p_image, below, p_entry, info.counts };
-	copy(f->slots() + info.literal_base, info.literals.data(), uint32_t(info.literals.size()));
+	copy_in(f->slots() + info.literal_base, info.literals.data(), uint32_t(info.literals.size()));
 	p_thread.depth += info.counts;
 	return f;
 }
@@ -329,7 +339,7 @@ Outcome run_sync(Thread &p_thread, const Image &p_image, uint32_t p_entry, const
 	const EntryInfo &info = p_image.entries[p_entry];
 	Frame *f = enter(p_thread, nullptr, nullptr, p_image, p_entry);
 	for (size_t i = 0; i < info.param_slots.size(); i++) {
-		copy(f->slots() + info.param_slots[i], p_args, info.param_widths[i]);
+		copy_in(f->slots() + info.param_slots[i], p_args, info.param_widths[i]);
 		p_args += info.param_widths[i];
 	}
 	const uint32_t *park = nullptr;
@@ -344,9 +354,9 @@ std::unique_ptr<Task> Task::make(std::shared_ptr<const Image> p_image, uint32_t 
 	task->memory = std::make_unique<Slot[]>(FRAME_HEADER_SLOTS + info.slots);
 	task->frame = new (task->memory.get()) Frame{ nullptr, nullptr, p_image.get(), { nullptr, 0 }, p_entry, info.counts };
 	Slot *fp = task->frame->slots();
-	copy(fp + info.literal_base, info.literals.data(), uint32_t(info.literals.size()));
+	copy_in(fp + info.literal_base, info.literals.data(), uint32_t(info.literals.size()));
 	for (size_t i = 0; i < info.param_slots.size(); i++) {
-		copy(fp + info.param_slots[i], p_args, info.param_widths[i]);
+		copy_in(fp + info.param_slots[i], p_args, info.param_widths[i]);
 		p_args += info.param_widths[i];
 	}
 	task->entry = p_entry;
@@ -375,7 +385,7 @@ Outcome Task::start(Thread &p_thread) {
 
 Outcome Task::resume(Thread &p_thread, const Slot *p_value) {
 	const uint32_t *at = park;
-	copy(frame->slots() + at[3], p_value, at[4]);
+	copy_in(frame->slots() + at[3], p_value, at[4]);
 	return step(p_thread, frame, held->code.data() + at[2], park);
 }
 
