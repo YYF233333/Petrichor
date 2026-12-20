@@ -18,6 +18,8 @@ PAIRS = (
 
 
 def verify(directory, source_ref):
+    yield "Off on rebuild-0.6: PAIRS holds the old spec, docs/language-spec.zh.md, which docs/spec/ replaced, and which English editions a release of the new spec ships is not decided."
+    return
     for source, translation in PAIRS:
         output = directory / translation
         source_path = directory / source

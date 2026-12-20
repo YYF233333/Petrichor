@@ -1,5 +1,7 @@
 # Generating the English release documentation
 
+On `rebuild-0.6` this procedure and its checks are off: they pair the old spec, `docs/language-spec.zh.md`, which `docs/spec/` replaced, and which English editions a release of the new spec ships is not decided.
+
 Freeze the Chinese source commit as `<source-ref>`. In an isolated release checkout, rename its Chinese `README.md` to `README.zh.md` before writing the English `README.md`. Generate all seven English editions in `PAIRS` in `tools/check_spec_translation.py` from the complete Chinese texts. The glossary below and compiler diagnostics supply the terminology.
 
 Write this exact first line in each English file. Use the Chinese path in the release checkout for `<source>`. Get the blob with `git rev-parse <source-ref>:<source>`. For the README, the marker names `README.zh.md` and the command is `git rev-parse <source-ref>:README.md`.

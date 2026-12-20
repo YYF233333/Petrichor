@@ -64,6 +64,7 @@ def check(path, everything):
             continue
         if wanted is not None and number not in wanted:
             continue
+        # Off on rebuild-0.6: these two checks were for the old spec, docs/language-spec.zh.md, and no file on this branch matches them.
         if "language-spec" in path and "§" in line:
             errors.append(f"{path}:{number}: names a section by number, which goes stale when sections move; name the rule by its concept instead, such as 比较规则 or the comparison rules.")
         if "language-spec" in path and SOURCE_LINE.search(line):
