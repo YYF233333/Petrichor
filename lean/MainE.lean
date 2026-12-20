@@ -97,13 +97,31 @@ def rel : Input := reply 0 []
 
 def obj (n : UInt64) : Value := .obj n
 
-def runE (c : RunCase) : IO Bool := do
+/-- Runs `c` in Core-E and in its Core-K lowering with the same host script;
+both must give the expected events and exit. -/
+def runBoth (c : RunCase) : IO Bool := do
   let path := fixtureDir / c.file
   let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
-  let some e := p.entries.find? (·.name == c.entry) | report false path s!"no entry {c.entry}"
-  let (st, tr) := CoreE.runE p e (scripted c.script) 10000 (startE p e c.args (storeOf p c.store))
-  let got := showRun p st.status tr
-  report (got == c.expect) path s!"E {c.entry}: {got}"
+  let some eid := p.entries.findIdx? (·.name == c.entry) | report false path s!"no entry {c.entry}"
+  let e := p.entries[eid]!
+  let store := storeOf p c.store
+  let (st, tr) := CoreE.runE p e (scripted c.script) 10000 (startE p e c.args store)
+  let gotE := showRun p st.status tr
+  let k := lowerE p
+  let (stK, trK) := runK k (scripted c.script) 10000 (start k eid c.args store)
+  let gotK := showRun p stK.status trK
+  if gotE != gotK then return ← report false path s!"{c.entry}: Core-E {gotE}, Core-K {gotK}"
+  report (gotE == c.expect) path s!"{c.entry}: {gotE}"
+
+/-- The lowering of every fixture passes Core-K admission (`check`). -/
+def admitted (path : System.FilePath) : IO Bool := do
+  let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
+  match lowerChecked p with
+  | .error e => report false path s!"rejected by the Core-E check: {e}"
+  | .ok k =>
+    match check k with
+    | .ok () => report true path "lowered and admitted"
+    | .error v => report false path v.show
 
 /-- Runs of the fixtures, with the outcome the spec gives (§8.2.1, §4.3.1). -/
 def runCases : List RunCase := [
@@ -141,7 +159,28 @@ def runCases : List RunCase := [
   { file := "swap.e", entry := "clear", args := [obj 1], store := [(("child", [obj 1]), obj 5)], script := [rel]
     expect := "swap child[obj1]:Empty<-Full(obj5); release(obj5) => ok(true) gives []" },
   { file := "swap.e", entry := "clear", args := [obj 1]
-    expect := "swap child[obj1]:Empty<-Empty => ok(true) gives []" }
+    expect := "swap child[obj1]:Empty<-Empty => ok(true) gives []" },
+  { file := "order.e", entry := "order", args := [.int 3]
+    script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], .reply 0 [.int 2] (({} : Store).insert (0, [.int 3]) (.int 10))]
+    expect := "pair(3); tick(4); tick(5); load cell[3]=Full(10); swap cell[3]:5<-Full(10) => ok(5, false) gives []" },
+  { file := "order.e", entry := "order", args := [.int 3]
+    script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], reply 0 [.int 2]]
+    expect := "pair(3); tick(4); tick(5); load cell[3]=Empty; swap cell[3]:5<-Empty => ok(5, true) gives []" },
+  { file := "merge.e", entry := "pick", args := [.bool false, .int 2]
+    script := [reply 0 [obj 40], reply 0 [.int 7], rel]
+    expect := "make(2); use(obj40); release(obj40) => ok(7) gives []" },
+  { file := "merge.e", entry := "pick", args := [.bool true, .int 2]
+    script := [reply 0 [obj 41], reply 0 [.int 8], rel]
+    expect := "make(3); use(obj41); release(obj41) => ok(8) gives []" },
+  { file := "merge.e", entry := "pick", args := [.bool true, .int 2]
+    script := [reply 1 [.fault 3]]
+    expect := "make(3) => fault(fault3) gives []" },
+  { file := "walk.e", entry := "walk", args := [obj 1, .int 1]
+    script := [reply 0 [obj 50], reply 0 [obj 60], rel, reply 0 [obj 61], rel, rel, rel]
+    expect := "make(1); make(0); release(obj60); make(1); release(obj61); release(obj50); release(obj1) => ok(1) gives []" },
+  { file := "walk.e", entry := "walk", args := [obj 1, .int 1]
+    script := [reply 0 [obj 50], reply 0 [obj 60], rel, reply 1 [.fault 5], rel, rel]
+    expect := "make(1); make(0); release(obj60); make(1); release(obj50); release(obj1) => fault(fault5) gives []" }
 ]
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
@@ -167,7 +206,7 @@ def main (args : List String) : IO UInt32 := do
   let mut failed := 0
   for f in ← eFiles fixtureDir do
     total := total + 1
-    unless ← roundTrip f do failed := failed + 1
+    unless (← roundTrip f) && (← admitted f) do failed := failed + 1
   for f in ← eFiles (fixtureDir / "reject") do
     total := total + 1
     unless ← roundTrip f do failed := failed + 1
@@ -176,6 +215,6 @@ def main (args : List String) : IO UInt32 := do
     unless ← rejects f msg do failed := failed + 1
   for c in runCases do
     total := total + 1
-    unless ← runE c do failed := failed + 1
+    unless ← runBoth c do failed := failed + 1
   IO.println s!"{total - failed}/{total} passed"
   return if failed == 0 then 0 else 1

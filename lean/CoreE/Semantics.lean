@@ -106,8 +106,9 @@ inductive Event where
 /-- A host that sees only the events so far, the pending request included. -/
 abbrev THost := List Event → Input
 
-/-- Runs `fuel` steps, extending the trace with each step's event. A step that
-waits for the host and gets no answer changes nothing. -/
+/-- Runs `fuel` steps, extending the trace with each step's event. The host
+answers with the pending event in view; a step that waits for an answer and
+gets none adds nothing to the trace. -/
 def traced {σ : Type} (step : σ → Input → σ) (ev : σ → Option Event) (waits : σ → Bool)
     (running : σ → Bool) (host : THost) : Nat → σ × List Event → σ × List Event
   | 0, x => x
@@ -115,9 +116,10 @@ def traced {σ : Type} (step : σ → Input → σ) (ev : σ → Option Event) (
     if running st then
       let tr' := tr ++ (ev st).toList
       let inp := host tr'
-      match waits st, inp with
-      | true, .none => traced step ev waits running host fuel (st, tr)
-      | _, _ => traced step ev waits running host fuel (step st inp, tr')
+      let tr'' := match waits st, inp with
+        | true, .none => tr
+        | _, _ => tr'
+      traced step ev waits running host fuel (step st inp, tr'')
     else (st, tr)
 
 /-! ## Static helpers shared with the checker -/
