@@ -135,4 +135,18 @@ theorem takeTag_rel {σ : Nat → VarId} {hE : List HoldE} {hS : List (Nat × Va
   · have : σ h.tag ≠ σ t := fun e => h1 (he0 ▸ hd h hm h0 hm0 (he0 ▸ e))
     rw [bne_iff_ne.mpr h1, bne_iff_ne.mpr this]
 
+/-- A cleanup of some of the holdings, last established first, releases each
+held tag once. -/
+theorem todo_sublist {held rem : List HoldE} (hu : (held.map (·.tag)).Nodup) (hs : rem.Sublist held) :
+    ((rem.map (·.tag)).reverse).Nodup ∧ ∀ t ∈ (rem.map (·.tag)).reverse, held.any (·.tag == t) = true := by
+  refine ⟨(List.reverse_perm _).symm.nodup_iff.mp (hu.sublist (hs.map _)), fun t ht => ?_⟩
+  obtain ⟨h, hm, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp ht)
+  exact List.any_eq_true.mpr ⟨h, hs.subset hm, by simp⟩
+
+@[simp] theorem EEnv.size_bind : ∀ (env : Array (Option EV)) (xs : List EVar) (vs : List EV),
+    (EEnv.bind env xs vs).size = env.size
+  | _, [], _ => rfl
+  | _, _ :: _, [] => rfl
+  | env, x :: xs, v :: vs => by simp [EEnv.bind, EEnv.size_bind _ xs vs]
+
 end CoreE

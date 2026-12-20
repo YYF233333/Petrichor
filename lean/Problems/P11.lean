@@ -123,6 +123,7 @@ private theorem exit_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
             code := Or.inl code
             ctl := ⟨exitAll_rel hr, rfl, hvals, hg, rfl⟩
             wellScoped := by intro _ he; cases he
+            todo := fun _ _ h => by cases h; exact todo_sublist A.unique sub
             ctlTags := by simp [Ctl.evs] }
   · refine ⟨rfl, hs, hstore, fun _ =>
       ⟨exitCfg c [] (.exit k as (rest.map (·.2))), fr, rfl, Or.inr ?_⟩⟩
@@ -137,7 +138,7 @@ private theorem done_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
     (hw : W fr.block = some (exitBy cx c .ok as rest)) :
     SimRel cx ke T W eid (doReturn cx.p cx.e st evs, tr) ({ ks with stack := [fr] }, tr) := by
   obtain ⟨ex, hex⟩ := Option.isSome_iff_exists.mp ok.1
-  obtain ⟨rem, ht, sub, hr, hp⟩ := take_results A hv (.refl _) A.held ok.2
+  obtain ⟨rem, ht, sub, hr, hp⟩ := take_results A hv (.refl _) A.held ok.2.1
   unfold doReturn
   rw [contract_eq S, show cx.c.exits.find? (·.kind == .ok) = some ex from hex]
   change takeAt st.held evs (cx.p.sigma.ownPos cx.c.outputs).toList = some rem at ht
@@ -167,6 +168,7 @@ private theorem go_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W ei
             code := Or.inl (at_target S.lowered hw hpc)
             ctl := hn
             wellScoped := by intro _ he; cases he
+            todo := fun _ _ h => by cases h
             ctlTags := tags }
 
 /-- The two cases and the load write only fresh variables. They preserve

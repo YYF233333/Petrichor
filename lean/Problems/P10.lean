@@ -159,6 +159,7 @@ private theorem prim_step (H : Setting cx ke T W eid es h)
              code := Or.inl ⟨blk, hb, by simp only [hrest]; exact hnext⟩
              ctl := ?_
              wellScoped := by intro _ he; cases he
+             todo := fun _ _ h => by cases h
              ctlTags := by intro ev hev t ht; simp [Ctl.evs] at hev; subst hev; cases ht }
     refine LRel.cons ⟨?_, (fun _ ht => by cases ht), ?_⟩ LRel.nil
     · simp [Match.ctx, evalAtom, Env.bind_one, Env.get_set_eq hbound]
@@ -242,6 +243,7 @@ theorem p10 : PrimPreGoal := by
                  code := Or.inl ⟨err, herr, himpl⟩
                  ctl := ⟨rfl, LRel.cons ⟨rfl, (fun _ ht => by cases ht), fun _ hz => by cases hz⟩ LRel.nil⟩
                  wellScoped := by intro _ he; cases he
+                 todo := fun _ _ h => by cases h
                  ctlTags := by intro ev hev t ht; simp [Ctl.evs] at hev; subst hev; cases ht }
       · have ha' : evalAtoms fr2.env as = some (args.map EV.v) := by
           rw [← hvs, evalAtoms_mapM, evalAtoms_mapM]
