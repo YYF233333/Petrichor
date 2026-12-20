@@ -190,6 +190,11 @@ structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   depth : depth sE.kont = c.lvl
   kont : KontOk cx ke T W (Match.ctx σ sE c fr) sE.kont c vs
   labels : (c.joins.map (·.label)).Nodup
+  /-- The run's context: a context the entry runs in, on both sides, in
+  Core-K a variable among the entry's inputs. -/
+  runCtx : ∀ cv, c.ctxVar = some cv → (∃ blk0, ke.blocks[0]? = some blk0 ∧ cv ∈ blk0.params.toList.map (·.1)) ∧
+    ∃ k n, sE.ctx = some (.ctx k n) ∧ evalAtom fr.env (.var cv) = some (.ctx k n) ∧ k ∈ cx.c.ctxs
+  noCtx : c.ctxVar = none → sE.ctx = none
 
 /-- The last step of a run: Core-E is about to finish with `vals`, giving
 `given` and handing `handed`, and the Core-K frame is at the `end` that does

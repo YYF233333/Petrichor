@@ -191,6 +191,15 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               refine ⟨vf, hvf, ?_⟩
               rw [hctx]
               exact KontRel.keep hkeep hkr (fun z hz => mem_live_sk hz) hvf M.kontTags
-            labels := M.labels }
+            labels := M.labels
+            runCtx := by
+              intro cv hcv
+              obtain ⟨⟨blk0, hb0, hcv0⟩, k, n, h1, h2, h3⟩ := M.runCtx cv hcv
+              have hin := (hL.inputs _ _ _ hblk hb0).2.1 _ hmem
+              simp only [Stmt.dst] at hin
+              have hne : cv ≠ x := fun e => hin (e ▸ hcv0)
+              refine ⟨⟨blk0, hb0, hcv0⟩, k, n, h1, ?_, h3⟩
+              simpa [evalAtom, fr', Env.bind_one, Env.get_set_ne hne] using h2
+            noCtx := M.noCtx }
 
 end CoreE

@@ -140,7 +140,9 @@ theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
                 have := M.kont
                 simp only [KontOk, hcc] at this ⊢
                 exact this
-              labels := M.labels }
+              labels := M.labels
+              runCtx := M.runCtx
+              noCtx := M.noCtx }
     · simp [μE, Ctl.sz, hc, Expr.sz]
   · obtain ⟨_, _, _, _, _, _, h1, -⟩ := M.next
     rw [hc] at h1; cases h1

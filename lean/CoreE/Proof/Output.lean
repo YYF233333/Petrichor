@@ -33,7 +33,8 @@ def Res (gam : Array (Option Atom)) : Atom → Atom → Prop
 takes over, except in control and holdings, and in the names of variables the
 arriving paths no longer hold, which retire. -/
 def SameBase (co base : Cfg) : Prop :=
-  (∃ ks, co.gam = forget base.gam ks) ∧ co.joins = base.joins ∧ co.lvl = base.lvl ∧ co.sk = base.sk
+  (∃ ks, co.gam = forget base.gam ks) ∧ co.joins = base.joins ∧ co.lvl = base.lvl ∧ co.sk = base.sk ∧
+    co.ctxVar = base.ctxVar
 
 /-- Each variable among `as` has the type at its position in `ts`. -/
 def VarsTyped (T : VarId → TyId) (as : List Atom) (ts : List TyId) : Prop :=
@@ -469,7 +470,9 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   | direct {c : Cfg} {f : UInt32} {fe : EEntry} {ce : Contract} {l : String} {as : List Atom}
       {held1 : List (Nat × VarId)} {arms : List Arm} :
       c.ctl = .exec (.direct f) l as → cx.p.entries[f.toNat]? = some fe → cx.sig.contractOf fe.name = some ce →
-      ce.final = false → takeS c.held as (cx.sig.ownPos ce.inputs).toList = some held1 →
+      ce.final = false → cx.c.ctxs.all (ce.ctxs.contains ·) = true →
+      (∀ at_ ∈ as.zip ce.inputs.toList, cx.sig.kindOf at_.2 = .ctx → ∃ cv, c.ctxVar = some cv ∧ at_.1 = .var cv) →
+      takeS c.held as (cx.sig.ownPos ce.inputs).toList = some held1 →
       arms.length = (callExits cx ce).length →
       (∀ ax ∈ arms.zip (callExits cx ce), ArmTo ke T W c.live ax.1 ax.2.kind.tag (exitReply cx ce ax.2).payload.toList
         (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
@@ -492,9 +495,15 @@ structure Lowered (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Opti
     W 0 = some { ctl := .eval cx.e.body, gam := bindG (Array.replicate cx.e.vars.size none) (cx.e.params.map (·.1)) (xs.map .var),
                  held := ((List.range cx.e.params.length).filter fun k =>
                    cx.sig.owns ((cx.e.params[k]?.map (·.2)).getD noRef)).map fun k => (0, xs.getD k 0),
-                 joins := [], lvl := 0, sk := [] }
+                 joins := [], lvl := 0, sk := [],
+                 ctxVar := ((xs.zip cx.e.params).find? fun (_, _, t) => cx.sig.kindOf t == .ctx).map (·.1) }
   blocks : ∀ b cb, W b = some cb → ∃ blk, ke.blocks[b]? = some blk ∧ Impl cx ke T W cb blk.stmts.toList blk.edge
   /-- Every variable a block binds is one of the entry's. -/
   binds : ∀ (b : Nat) blk, ke.blocks[b]? = some blk → Block.BindsIn ke.vars.size blk
+  /-- The inputs, block 0's parameters, keep their values: no edge goes back
+  to block 0, and no statement or arm binds one again. -/
+  inputs : ∀ (b : Nat) blk blk0, ke.blocks[b]? = some blk → ke.blocks[0]? = some blk0 →
+    (∀ t ∈ blk.edge.targets.toList, t.block ≠ 0) ∧ (∀ s ∈ blk.stmts.toList, s.dst ∉ blk0.params.toList.map (·.1)) ∧
+    ∀ zs ∈ blk.edge.armBinds.toList, ∀ z ∈ zs.toList, z ∉ blk0.params.toList.map (·.1)
 
 end CoreE

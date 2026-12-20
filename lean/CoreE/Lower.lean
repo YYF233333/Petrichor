@@ -133,6 +133,9 @@ structure Cfg where
   /-- On a path to a stop, the `Ctx` variable that is known to be `run(t)`
   (§8.2.3 point 5): each block opened here carries the fact `isRun` of it. -/
   runCtx : Option VarId := none
+  /-- The variable of the entry's first `Ctx` input, the run's context: a
+  `call` passes it on, and the stop self-check reads it. -/
+  ctxVar : Option VarId := none
   deriving Inhabited
 
 /-! ## Measure -/
@@ -606,16 +609,13 @@ def openBlock (cx : LCx) (hint : String) (c : Cfg) (extra : List TyId) : GenM Op
 def fill (ob : Opened) (body : List Stmt × Edge) : GenM Unit :=
   setBlock ob.block ob.params ob.uses body ob.facts
 
-/-- The operands of the stop self-check (§8.2.3 point 5) at `c`: the Core-K
-variable of the entry's first `Ctx` input and Σ's `rt.task_plan`, where the
-entry may run in run(t). Core-E's `planOf` reads the same input and family. -/
+/-- The operands of the stop self-check (§8.2.3 point 5) at `c`: the run's
+context and Σ's `rt.task_plan`, where the entry may run in run(t). Core-E's
+`planOf` reads the same context and family. -/
 def planVar (cx : LCx) (c : Cfg) : Option (VarId × UInt32) :=
   if !cx.c.ctxs.contains .run then none else
-  match cx.sig.storageId? "rt.task_plan", cx.e.params.find? (cx.sig.kindOf ·.2 == .ctx) with
-  | some s, some (x, _) =>
-    match c.gam[x.toNat]? with
-    | some (some (.var v)) => some (v, UInt32.ofNat s)
-    | _ => none
+  match cx.sig.storageId? "rt.task_plan", c.ctxVar with
+  | some s, some v => some (v, UInt32.ofNat s)
   | _, _ => none
 
 /-- The stop self-check, then `goBody` (§8.2.3 point 5): `case cv { sync(i) ->
@@ -986,6 +986,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     need (!ce.final) s!"direct {ke.name}: a final entry is not entered by a call"
     need (cx.c.ctxs.all (ce.ctxs.contains ·)) s!"direct {ke.name}: it does not accept every context this entry runs in"
     need (as.length == ce.inputs.size) s!"direct {ke.name}: {ce.inputs.size} values expected, {as.length} given"
+    -- A frame has one context, its own, which is the only one it passes on (§8.2.3 point 5).
+    need ((as.zip ce.inputs.toList).all fun (a, t) => cx.sig.kindOf t != .ctx || c.ctxVar.any (a == .var ·))
+      s!"direct {ke.name}: a context other than the run's"
     -- An input typed `&u` is lent a `u` or a borrow; the others take their argument.
     for (a, t) in as.zip ce.inputs.toList do
       let ok ← match cx.sig.kindOf t with
@@ -1216,7 +1219,8 @@ def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
     -- The inputs whose type carries a holding come with one, in parameter order (§4.3.1).
     let held := ((List.range e.params.length).filter fun k => cx.sig.owns ((e.params[k]?.map (·.2)).getD noRef)).map
       fun k => (0, xs.getD k 0)
-    let c0 : Cfg := { ctl := .eval e.body, gam, held, joins := [], lvl := 0, sk := [] }
+    let ctxVar := ((xs.zip e.params).find? fun (_, _, t) => cx.sig.kindOf t == .ctx).map (·.1)
+    let c0 : Cfg := { ctl := .eval e.body, gam, held, joins := [], lvl := 0, sk := [], ctxVar }
     setBlock b0 (← typed xs) [] (← gen cx c0)
   let ((), s) ← go.run {}
   return { name := e.name, typeParams := #[], inputs := c.inputs, outputs := c.outputs, blocks := s.blocks, vars := s.names }
