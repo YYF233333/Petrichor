@@ -195,6 +195,9 @@ partial def parseProgramE : P EProgram := do
     discard <| intern (.named n #[])
   for st in storages do
     discard <| intern (.emptyPlus st.content)
+  -- The stop self-check reads plan(t) with t: &Task (`planned`).
+  if storages.any (·.name == "rt.task_plan") then
+    discard <| intern (.borrow (← intern (.named "Task" #[])))
   let s ← get
   let sigma : CoreK.Program := { types := s.types, typeDecls, storages, requests, contracts, callPres, entries := #[] }
   return { sigma, entries }

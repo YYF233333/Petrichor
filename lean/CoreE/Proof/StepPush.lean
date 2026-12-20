@@ -48,6 +48,7 @@ theorem step_push {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               agree := M.agree
               held := M.held
               distinct := M.distinct
+              unique := M.unique
               vals := M.vals
               ledger := M.ledger
               tags := M.tags
@@ -61,7 +62,10 @@ theorem step_push {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               envSize := M.envSize
               depth := by rw [hdepth]; exact M.depth
               kont := ⟨vs, fun _ h => h, KontRel.frame (hrel _) hfo hvf hk⟩
-              labels := M.labels }
+              labels := M.labels
+              runCtx := M.runCtx
+              noCtx := M.noCtx
+              ctxStart := M.ctxStart }
     · simp only [μE, Ctl.sz, hc, kontSz]; omega
   · obtain ⟨_, _, _, _, _, _, h1, -⟩ := M.next
     rw [hc] at h1; cases h1

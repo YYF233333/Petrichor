@@ -130,6 +130,8 @@ structure State where
   tags : Nat
   store : Store
   status : Status
+  /-- The run's context, the value of the entry's first `Ctx` input. -/
+  ctx : Option Value := none
   deriving Inhabited
 
 /-! ## Observable events, shared with Core-K -/
@@ -266,14 +268,11 @@ def doReturn (st : State) (vs : List EV) : State :=
       exitWith p e st rest .ok vals (pickTokens vals give)
 
 /-- The slot the stop self-check reads (§8.2.3 point 5): where Σ has
-`rt.task_plan` and the entry's `Ctx` input is `run(t)`, the family and `t`.
-An entry without a `Ctx` input has no task whose plan it could read. -/
+`rt.task_plan` and the run's context is `run(t)`, the family and `t`. An
+entry without a `Ctx` input has no task whose plan it could read. -/
 def planOf (st : State) : Option (UInt32 × Nat) :=
-  match p.sigma.storageId? "rt.task_plan", e.params.find? (p.sigma.kindOf ·.2 == .ctx) with
-  | some s, some (x, _) =>
-    match (st.env[x.toNat]?).join with
-    | some { v := .ctx .run t, .. } => some (UInt32.ofNat s, t)
-    | _ => none
+  match p.sigma.storageId? "rt.task_plan", st.ctx with
+  | some s, some (.ctx .run t) => some (UInt32.ofNat s, t)
   | _, _ => none
 
 def planKey (s : UInt32) (t : Nat) : UInt32 × List Value := (s, [.obj (UInt64.ofNat t)])
@@ -288,7 +287,7 @@ def goOn (st : State) : PlanNext → State
 after a `call`, an `ask` or a wait returns, before a `park` and before a normal
 return (§8.2.3 point 5). -/
 def checked (st : State) (next : PlanNext) : State :=
-  match planOf p e st with
+  match planOf p st with
   | some (s, t) => { st with ctl := .plan s t next }
   | none => goOn p e st next
 
@@ -616,7 +615,8 @@ def startE (vs : List Value) (store : Store) : State :=
     ((List.range e.params.length).zipWith (fun j v => { v, tag := tagOf j }) vs)
   let held := (take.zipIdx).map fun (j, t) =>
     { level := 0, tag := t, val := vs[j]?.getD default, ty := ((e.params[j]?).map (·.2)).getD noRef }
-  { ctl := .eval e.body, env, kont := [], held, tags := take.length, store, status := .run }
+  let ctx := ((e.params.zip vs).find? fun ((_, t), _) => p.sigma.kindOf t == .ctx).map (·.2)
+  { ctl := .eval e.body, env, kont := [], held, tags := take.length, store, status := .run, ctx }
 
 def runE (host : THost) (fuel : Nat) (st : State) : State × List Event :=
   traced (stepE p e) (eventE p) (waitsE p) (fun s => s.status matches .run) host fuel (st, [])
@@ -657,13 +657,19 @@ def callE (r : Run) (f : UInt32) (args : List EV) : Run :=
 /-- The top frame, of entry `callee`, has exited by `k`: its caller resumes
 with the store as the callee left it. Results return with holdings on the
 owning positions of the callee's outputs; an error or a stop exits the
-caller. A callee hands nothing to the finisher. -/
+caller. A callee hands nothing to the finisher. The `call` has an arm for
+each exit of the callee's contract, but none for stop where the caller runs
+only in sync(i) (§8.2.3 point 5): an exit without an arm, which only a
+context or an exit against the contracts brings, is stuck there. -/
 def returnE (callee : Nat) (cl : Caller) (rest : List Caller) (done : State) (k : ExitKind)
     (vals : List Value) (handed : List UInt64) : Run :=
   let e := p.entry cl.entry
   let st := { cl.st with store := done.store }
+  let armed := (contract p (p.entry callee)).exits.any (·.kind == k) &&
+    (k != .stop || (contract p e).ctxs.contains .run)
   let top : State :=
     if !handed.isEmpty then st.stuck .leak else
+    if !armed then st.stuck .noArm else
     match k, vals with
     | .ok, _ =>
       let outs := (contract p (p.entry callee)).outputs

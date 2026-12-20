@@ -468,6 +468,7 @@ def rejectCases : List (String × String) := [
   ("reject/view.e", "view: the value's class does not derive from it"),
   ("reject/direct-final.e", "direct body: a final entry is not entered by a call"),
   ("reject/direct-ctx.e", "direct task: it does not accept every context this entry runs in"),
+  ("reject/direct-other-ctx.e", "direct task: a context other than the run's"),
   -- helper may run in sync(i), which never stops, so its stop reply cannot end it by stop.
   ("reject/direct-stop.e", "a stop where the context may be sync(i)")
 ]

@@ -131,8 +131,10 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
       rcases Prim.sig_res q with hr | hr <;> simp only [hr] at hres ⊢ <;>
         simp [execStmt, hvs, hres, primRef_ref, hholds, hq, fr']
     rw [e1, e2]
+    have hmem : Stmt.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray ∈ blk.stmts.toList := by
+      rw [← hstmt]; exact Array.getElem_mem_toList hpc
     have hxv : x.toNat < fr.env.size := by
-      rw [M.envSize]; exact hL.vars x (by rw [hT]; exact hrt)
+      rw [M.envSize]; exact (hL.binds _ _ hblk).2.1 _ hmem
     have hxV : x ∉ c.live := hx
     -- What changes: Core-K binds `x`, which nothing pending reads.
     have hkeep := keeps_bindK (x := Match.ctx σ st c fr) (ys := [x]) (ws := [r]) (V := c.live) (n := st.tags)
@@ -159,6 +161,7 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               exact Agree.keep hkeep M.agree (fun v hv => hv) (fun v _ z hz => mem_live_gam hz)
             held := M.held
             distinct := M.distinct
+            unique := M.unique
             vals := by
               intro hh hm
               obtain ⟨hv, hty⟩ := M.vals hh hm
@@ -189,6 +192,16 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               refine ⟨vf, hvf, ?_⟩
               rw [hctx]
               exact KontRel.keep hkeep hkr (fun z hz => mem_live_sk hz) hvf M.kontTags
-            labels := M.labels }
+            labels := M.labels
+            runCtx := by
+              intro cv hcv
+              obtain ⟨⟨blk0, hb0, hcv0⟩, k, n, h1, h2, h3⟩ := M.runCtx cv hcv
+              have hin := (hL.inputs _ _ _ hblk hb0).2.2.1 _ hmem
+              simp only [Stmt.dst] at hin
+              have hne : cv ≠ x := fun e => hin (e ▸ hcv0)
+              refine ⟨⟨blk0, hb0, hcv0⟩, k, n, h1, ?_, h3⟩
+              simpa [evalAtom, fr', Env.bind_one, Env.get_set_ne hne] using h2
+            noCtx := M.noCtx
+            ctxStart := M.ctxStart }
 
 end CoreE

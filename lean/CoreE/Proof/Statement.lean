@@ -20,6 +20,15 @@ def THost.ok (sig : Program) (h : THost) : Prop :=
       ∃ y, (sig.requests[r.toNat]?).bind (·.replies[idx]?) = some y ∧ vals.length = y.payload.size
     | _ => True
 
+/-- The run's context fits entry `eid`'s contract: each `Ctx` argument is a
+context the entry runs in. The lowering omits the stop self-check from an
+entry that runs only in sync(i) (§8.2.3 point 5); a `call` passes the
+caller's context on, to an entry that accepts every context the caller runs
+in. -/
+def CtxFits (p : EProgram) (eid : Nat) (vs : List Value) : Prop :=
+  ∀ c, p.sigma.contractOf (p.entry eid).name = some c →
+    ∀ pv ∈ (p.entry eid).params.zip vs, p.sigma.kindOf pv.1.2 = .ctx → ∃ k n, pv.2 = .ctx k n ∧ k ∈ c.ctxs
+
 /-- Exit (or still running, or stuck) and events after `n` steps of Core-E,
 entry `eid` called from outside. -/
 def obsE (p : EProgram) (eid : Nat) (h : THost) (vs : List Value) (store : Store) (n : Nat) :
@@ -34,13 +43,14 @@ def obsK (k : Program) (eid : Nat) (h : THost) (vs : List Value) (store : Store)
   (r.1.status, r.2)
 
 /-- The theorem: run against the same host, a well-formed Core-E entry and its
-lowering pass through the same observations: every prefix of one run's
-events, with its exit or stuck state, is one of the other's. Events are the
-requests with their arguments (releases included, so their order counts),
-waits, and slot reads and writes with the values read and written. -/
+lowering, started in a context the entry runs in, pass through the same
+observations: every prefix of one run's events, with its exit or stuck state,
+is one of the other's. Events are the requests with their arguments (releases
+included, so their order counts), waits, and slot reads and writes with the
+values read and written. -/
 def LoweringPreserves : Prop :=
   ∀ (p : EProgram) (eid : Nat) (he : eid < p.entries.size) (vs : List Value) (store : Store) (h : THost),
-    checkE p = .ok () → vs.length = p.entries[eid].params.length → THost.ok p.sigma h →
+    checkE p = .ok () → vs.length = p.entries[eid].params.length → CtxFits p eid vs → THost.ok p.sigma h →
     (∀ n, ∃ m, obsK (lowerE p) eid h vs store m = obsE p eid h vs store n) ∧
     (∀ m, ∃ n, obsK (lowerE p) eid h vs store m = obsE p eid h vs store n)
 

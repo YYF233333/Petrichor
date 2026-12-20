@@ -35,17 +35,23 @@ def Next.w : Next → Nat
   | .ret _ => 2
   | _ => 0
 
+/-- Size of a Core-E control. The stop self-check counts 0: Core-E enters it
+from a return or an `await` frame while Core-K stays, and Core-K always moves
+from it. -/
 def Ctl.sz : Ctl → Nat
   | .eval e => e.sz
   | .ret _ => 1
   | .exec .. => 2
   | .park _ => 2
   | .clean _ n => n.w
-  | .plan .. => 3
+  | .plan .. => 0
 
 /-- The measure of the simulation: what is left of the Core-E control and
 continuation. -/
 def μE (x : State × List Event) : Nat := x.1.ctl.sz + kontSz x.1.kont
+
+/-- The measure over runs: the top frame's. -/
+def μP (x : Run × List Event) : Nat := μE (x.1.top, x.2)
 
 /-- One traced Core-E step from a running state that neither emits an event
 nor waits. -/
@@ -116,6 +122,7 @@ theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               agree := M.agree
               held := M.held
               distinct := M.distinct
+              unique := M.unique
               vals := M.vals
               ledger := M.ledger
               tags := M.tags
@@ -137,7 +144,10 @@ theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
                 have := M.kont
                 simp only [KontOk, hcc] at this ⊢
                 exact this
-              labels := M.labels }
+              labels := M.labels
+              runCtx := M.runCtx
+              noCtx := M.noCtx
+              ctxStart := M.ctxStart }
     · simp [μE, Ctl.sz, hc, Expr.sz]
   · obtain ⟨_, _, _, _, _, _, h1, -⟩ := M.next
     rw [hc] at h1; cases h1
