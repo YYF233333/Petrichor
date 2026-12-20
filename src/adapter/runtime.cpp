@@ -1,5 +1,6 @@
 #include "adapter/runtime.h"
 
+#include "adapter/pet_script.h"
 #include "ops/ops.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
@@ -8,7 +9,7 @@
 #include <godot_cpp/variant/callable_custom.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
-#include <charconv>
+#include <atomic>
 #include <cstring>
 
 using namespace godot;
@@ -21,16 +22,12 @@ using exec::Slot;
 using exec::ValueKind;
 
 constexpr uint32_t NO_SITE = 0xFFFFFFFF;
-constexpr uint32_t NO_REPLY = 0xFFFFFFFF;
 // spec §4.1.3 第 2 点.
 constexpr int64_t MAX_DEPTH = 1024;
 constexpr size_t MAX_ENGINE_ARGS = 8;
 
-// A Fault is the row of ops::FAULTS and the site where it arose, in the image
-// that raised it.
-Slot make_fault(const char *p_kind, uint32_t p_site) {
-	const ops::Fault *kind = ops::find_fault(p_kind);
-	return (uint64_t(kind - ops::FAULTS) + 1) << 32 | p_site;
+Slot make_fault(const char *p_kind) {
+	return Runtime::fault(p_kind);
 }
 
 ValueKind kind_of(const exec::Image &p_image, k::TyId p_type) {
@@ -43,26 +40,63 @@ std::string name_of(const exec::Image &p_image, k::TyId p_type) {
 	return n && n->args.empty() ? p_image.str(n->name) : std::string();
 }
 
-uint32_t reply(const k::Request &p_request, const exec::Image &p_image, const char *p_tag) {
-	for (uint32_t i = 0; i < p_request.replies.size(); i++) {
-		if (p_image.str(p_request.replies[i].tag) == p_tag) {
-			return i;
-		}
-	}
-	return NO_REPLY;
+bool starts_with(const std::string &p_text, const char *p_prefix) {
+	return p_text.rfind(p_prefix, 0) == 0;
 }
 
-bool fault_reply(const exec::Image &p_image, const k::Request &p_request, uint32_t p_reply) {
-	if (p_reply == NO_REPLY) {
-		return true;
+// The row's replies have these tags in turn; one named failed or null is a
+// fault reply with a Fault.
+bool replies_are(const exec::Image &p_image, const k::Request &p_request, std::initializer_list<const char *> p_tags) {
+	if (p_request.replies.size() != p_tags.size()) {
+		return false;
 	}
-	const k::Reply &y = p_request.replies[p_reply];
-	return y.payload.size() == 1 && kind_of(p_image, y.payload[0]) == ValueKind::FAULT && y.kind == k::ReplyKind::FAULT;
+	size_t i = 0;
+	for (const char *tag : p_tags) {
+		const k::Reply &y = p_request.replies[i++];
+		if (p_image.str(y.tag) != tag) {
+			return false;
+		}
+		const bool fault = std::strcmp(tag, "failed") == 0 || std::strcmp(tag, "null") == 0;
+		if (fault && !(y.kind == k::ReplyKind::FAULT && y.payload.size() == 1 && kind_of(p_image, y.payload[0]) == ValueKind::FAULT)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+bool kinds_are(const exec::Image &p_image, const std::vector<k::TyId> &p_types, std::initializer_list<ValueKind> p_kinds) {
+	if (p_types.size() != p_kinds.size()) {
+		return false;
+	}
+	size_t i = 0;
+	for (ValueKind kind : p_kinds) {
+		if (kind_of(p_image, p_types[i++]) != kind) {
+			return false;
+		}
+	}
+	return true;
+}
+
+ValueKind kind_for(int64_t p_type) {
+	return p_type == Variant::INT ? ValueKind::INT : (p_type == Variant::BOOL ? ValueKind::BOOL : (p_type == Variant::OBJECT ? ValueKind::OBJECT : ValueKind::OTHER));
 }
 
 Object *object(Slot p_id) {
 	return p_id ? ObjectDB::get_instance(p_id) : nullptr;
 }
+
+TaskRecord *running_task() {
+	const Ctx &ctx = current_ctx();
+	return ctx.run ? reinterpret_cast<TaskRecord *>(uintptr_t(ctx.n)) : nullptr;
+}
+
+// The context while a run goes on, and the one before it after.
+struct Entered {
+	Ctx saved;
+	explicit Entered(Ctx p_ctx) :
+			saved(current_ctx()) { current_ctx() = p_ctx; }
+	~Entered() { current_ctx() = saved; }
+};
 
 class WaitCallable : public CallableCustom {
 public:
@@ -92,11 +126,32 @@ public:
 	}
 };
 
+// "ok(1)", "stop(reason0)", "fault(CallDepth)".
+std::string outcome_text(const exec::Image &p_image, const std::string &p_entry, const exec::Outcome &p_outcome) {
+	switch (p_outcome.exit) {
+		case k::ExitKind::OK: {
+			std::string text;
+			size_t at = 0;
+			for (k::TyId t : p_image.entry(uint32_t(p_image.find_entry(p_entry))).contract->outputs) {
+				text += (text.empty() ? "" : ", ") + std::string(Runtime::to_variant(p_image, t, p_outcome.values.data() + at).stringify().utf8().get_data());
+				at += p_image.width(t);
+			}
+			return "ok(" + text + ")";
+		}
+		case k::ExitKind::STOP:
+			return "stop(reason" + std::to_string(p_outcome.values[0]) + ")";
+		default: {
+			const uint64_t kind = (p_outcome.values[0] >> 32) - 1;
+			return "fault(" + std::string(kind < ops::FAULTS_COUNT ? ops::FAULTS[kind].name : "?") + ")";
+		}
+	}
+}
+
 } // namespace
 
-TaskRecord *&current_task() {
-	thread_local TaskRecord *task = nullptr;
-	return task;
+Ctx &current_ctx() {
+	thread_local Ctx ctx;
+	return ctx;
 }
 
 Runtime &Runtime::get() {
@@ -113,6 +168,7 @@ void Runtime::clear() {
 	tasks.clear();
 	wait_sites.clear();
 	engine_calls.clear();
+	start_sites.clear();
 }
 
 // Storage families -------------------------------------------------------------
@@ -120,12 +176,11 @@ void Runtime::clear() {
 bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
 	const k::Storage &st = p_image.program().storages[p_storage];
 	const std::string name = p_image.str(st.name);
+	if (starts_with(name, "member.")) {
+		return bind_member(p_image, p_storage, r_fns, r_error);
+	}
 	const auto shape = [&](std::initializer_list<ValueKind> p_locators, ValueKind p_content) {
-		bool fits = st.access == k::Access::READ && st.locators.size() == p_locators.size() && kind_of(p_image, st.content) == p_content;
-		size_t i = 0;
-		for (ValueKind locator : p_locators) {
-			fits = fits && kind_of(p_image, st.locators[i++]) == locator;
-		}
+		const bool fits = st.access == k::Access::READ && kinds_are(p_image, st.locators, p_locators) && kind_of(p_image, st.content) == p_content;
 		if (!fits) {
 			r_error = "the run time's " + name + " has another form";
 		}
@@ -138,6 +193,15 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec:
 	}
 	if (name == "rt.object_alive") {
 		r_fns = { [](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = p_key[0] && gdextension_interface::object_get_instance_from_id(p_key[0]), r_out[1] = 1; }, no_swap, nullptr };
+		return shape({ ValueKind::OBJECT }, ValueKind::BOOL);
+	}
+	// Whether the object's binding to a script of this image still holds.
+	if (name == "rt.binding_live") {
+		r_fns = { [](exec::Thread &, void *p_image, const Slot *p_key, Slot *r_out) {
+					 const PetInstance *instance = PetInstance::of(p_key[0]);
+					 r_out[0] = instance && instance->script->image.get() == p_image, r_out[1] = 1;
+				 },
+			no_swap, const_cast<exec::Image *>(&p_image) };
 		return shape({ ValueKind::OBJECT }, ValueKind::BOOL);
 	}
 	// plan(t): Full(r) once a stop for reason r is planned.
@@ -155,86 +219,140 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec:
 
 // Requests -----------------------------------------------------------------------
 
+// Each row's name carries its static arguments, as the table's printing rule
+// writes them (rt.fail.SlotEmpty for rt.fail[K]); its replies come in the
+// table's order.
 bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const std::vector<k::TyId> &p_static, exec::RequestFn &r_fn, std::string &r_error) {
 	const k::Request &r = p_image.program().requests[p_request];
 	const std::string name = p_image.str(r.name);
+	if (!p_static.empty()) {
+		r_error = "the run time's rows carry their static arguments in the name";
+		return false;
+	}
 	std::lock_guard<std::mutex> lock(mutex);
-	// A request that fails K, (Site) { failed(Fault) fault }: raises the
-	// ProgramError K at the site.
+	// rt.fail.K(Site) fails K { failed(Fault) fault }: raises the ProgramError
+	// K at the site.
 	if (r.fails) {
-		const ops::Fault *kind = ops::find_fault(p_image.str(*r.fails));
-		if (!kind) {
-			r_error = "it fails with no fault kind of src/ops/ops.txt";
-			return false;
-		}
-		if (!p_static.empty() || r.params.size() != 1 || kind_of(p_image, r.params[0]) != ValueKind::SITE || r.replies.size() != 1 || !fault_reply(p_image, r, 0)) {
-			r_error = "a request that fails has another form";
+		const std::string fault = p_image.str(*r.fails);
+		const ops::Fault *kind = ops::find_fault(fault);
+		if (!kind || name != "rt.fail." + fault || !kinds_are(p_image, r.params, { ValueKind::SITE }) || !replies_are(p_image, r, { "failed" })) {
+			r_error = "a request that fails is rt.fail.K(Site) { failed(Fault) fault }, with K a fault of src/ops/ops.txt";
 			return false;
 		}
 		r_fn = { &Runtime::fail, reinterpret_cast<void *>(uintptr_t(kind - ops::FAULTS)) };
 		return true;
 	}
-	// engine.call[Class, method, h<hash>](receiver, arguments): the method
-	// that the compiler saw, by the hash it recorded.
-	if (name.rfind("engine.call", 0) == 0) {
-		uint64_t hash = 0;
-		const std::string h = p_static.size() == 3 ? name_of(p_image, p_static[2]) : std::string();
-		if (h.size() < 2 || h[0] != 'h' || std::from_chars(h.data() + 1, h.data() + h.size(), hash).ec != std::errc()) {
-			r_error = "an engine call names a class, a method and its hash";
-			return false;
+	const auto split = [&](const char *p_prefix, StringName &r_class, StringName &r_member) {
+		const std::string rest = name.substr(std::strlen(p_prefix));
+		const size_t dot = rest.rfind('.');
+		r_class = StringName(rest.substr(0, dot).c_str());
+		r_member = StringName(rest.substr(dot + 1).c_str());
+		return dot != std::string::npos && dot > 0 && dot + 1 < rest.size();
+	};
+	ClassDBSingleton *db = ClassDBSingleton::get_singleton();
+	// engine.call.Class.method(receiver, arguments) { ok(R) [null(Fault) fault] }:
+	// the method of the running engine, by the hash it gives.
+	if (starts_with(name, "engine.call.")) {
+		StringName cls, method;
+		Dictionary info;
+		if (split("engine.call.", cls, method)) {
+			for (const Variant &m : db->class_get_method_list(cls, false)) {
+				if (String(Dictionary(m)["name"]) == String(method)) {
+					info = m;
+				}
+			}
 		}
-		const StringName cls(name_of(p_image, p_static[0]).c_str());
-		const StringName method(name_of(p_image, p_static[1]).c_str());
-		const GDExtensionMethodBindPtr bind = gdextension_interface::classdb_get_method_bind(cls._native_ptr(), method._native_ptr(), GDExtensionInt(hash));
+		const int64_t hash = info.get("hash", 0);
+		const GDExtensionMethodBindPtr bind = info.is_empty() ? nullptr : gdextension_interface::classdb_get_method_bind(cls._native_ptr(), method._native_ptr(), hash);
 		if (!bind) {
-			r_error = "this Godot has no " + name_of(p_image, p_static[0]) + "." + name_of(p_image, p_static[1]) + " with hash " + h.substr(1);
+			r_error = "this Godot has no such method";
 			return false;
 		}
 		// The row must read and write what the method takes and gives.
-		Dictionary info;
-		for (const Variant &m : ClassDBSingleton::get_singleton()->class_get_method_list(cls, false)) {
-			if (String(Dictionary(m)["name"]) == String(method)) {
-				info = m;
-			}
-		}
 		const Array args = info.get("args", Array());
 		const Dictionary result = info.get("return", Dictionary());
-		EngineCall call{ bind, {}, ValueKind::OTHER, reply(r, p_image, "ok"), reply(r, p_image, "null") };
-		bool fits = !info.is_empty() && r.params.size() == size_t(args.size()) + 1 && args.size() <= int64_t(MAX_ENGINE_ARGS) && kind_of(p_image, r.params[0]) == ValueKind::OBJECT && call.ok != NO_REPLY && fault_reply(p_image, r, call.null);
-		const auto kind_for = [](int64_t p_type) {
-			return p_type == Variant::INT ? ValueKind::INT : (p_type == Variant::BOOL ? ValueKind::BOOL : (p_type == Variant::OBJECT ? ValueKind::OBJECT : ValueKind::OTHER));
-		};
+		const int64_t returned = result.get("type", 0);
+		EngineCall call{ bind, {}, returned == Variant::NIL ? ValueKind::OTHER : kind_for(returned), 0, 1 };
+		bool fits = r.params.size() == size_t(args.size()) + 1 && args.size() <= int64_t(MAX_ENGINE_ARGS) && kind_of(p_image, r.params[0]) == ValueKind::OBJECT;
 		for (int64_t i = 0; fits && i < args.size(); i++) {
 			const ValueKind kind = kind_for(int64_t(Dictionary(args[i]).get("type", 0)));
 			fits = kind != ValueKind::OTHER && kind == kind_of(p_image, r.params[size_t(i) + 1]);
 			call.args.push_back(kind);
 		}
-		const int64_t returned = result.get("type", 0);
+		const bool null = call.result == ValueKind::OBJECT && r.replies.size() == 2;
+		fits = fits && (null ? replies_are(p_image, r, { "ok", "null" }) : replies_are(p_image, r, { "ok" }));
 		if (fits) {
-			const std::vector<k::TyId> &payload = r.replies[call.ok].payload;
-			call.result = returned == Variant::NIL ? ValueKind::OTHER : kind_for(returned);
+			const std::vector<k::TyId> &payload = r.replies[0].payload;
 			fits = returned == Variant::NIL ? payload.empty() : (call.result != ValueKind::OTHER && payload.size() == 1 && kind_of(p_image, payload[0]) == call.result);
 			// A RefCounted result comes with a holding, which this run time
 			// does not take over yet.
-			fits = fits && !(call.result == ValueKind::OBJECT && ClassDBSingleton::get_singleton()->is_parent_class(StringName(result.get("class_name", String())), "RefCounted"));
+			fits = fits && !(call.result == ValueKind::OBJECT && db->is_parent_class(StringName(result.get("class_name", String())), "RefCounted"));
 		}
 		if (!fits) {
 			r_error = "the row does not read and write what the method takes and gives";
 			return false;
 		}
+		call.null = null ? 1 : exec::NO_ANSWER;
 		engine_calls.push_back(call);
 		r_fn = { &Runtime::engine_call, &engine_calls.back() };
 		return true;
 	}
-	// task.wait_signal[Class, signal](source) { waiting(Ticket[A]) failed(Fault) fault }
-	if (name == "task.wait_signal") {
-		const uint32_t waiting = reply(r, p_image, "waiting"), failed = reply(r, p_image, "failed");
-		if (p_static.size() != 2 || r.params.size() != 1 || kind_of(p_image, r.params[0]) != ValueKind::OBJECT || waiting == NO_REPLY || failed == NO_REPLY || !fault_reply(p_image, r, failed) || r.replies[waiting].payload.size() != 1 || kind_of(p_image, r.replies[waiting].payload[0]) != ValueKind::TICKET) {
-			r_error = "the run time's task.wait_signal has another form";
+	// task.wait_signal.Class.signal(source) { waiting(Ticket[P]) failed(Fault) fault }
+	if (starts_with(name, "task.wait_signal.")) {
+		StringName cls, signal;
+		bool fits = split("task.wait_signal.", cls, signal) && db->class_has_signal(cls, signal) && kinds_are(p_image, r.params, { ValueKind::OBJECT }) && replies_are(p_image, r, { "waiting", "failed" }) && kinds_are(p_image, r.replies[0].payload, { ValueKind::TICKET });
+		if (fits) {
+			// What resumes the task: () for a signal without arguments, else
+			// its one argument.
+			k::TyId value = exec::NO_TYPE;
+			p_image.kind(r.replies[0].payload[0], value);
+			const Array args = Dictionary(db->class_get_signal(cls, signal)).get("args", Array());
+			fits = args.is_empty() ? p_image.width(value) == 0 && kind_of(p_image, value) == ValueKind::TUPLE : args.size() == 1 && kind_for(int64_t(Dictionary(args[0]).get("type", 0))) == kind_of(p_image, value);
+		}
+		if (!fits) {
+			r_error = "the row does not wait for a signal of this Godot";
 			return false;
 		}
-		wait_sites.push_back({ StringName(name_of(p_image, p_static[1]).c_str()), waiting, failed });
+		wait_sites.push_back({ signal, 0, 1 });
 		r_fn = { &Runtime::wait_signal, &wait_sites.back() };
+		return true;
+	}
+	// task.start.E(Ctx, arguments) { started(Task) failed(Fault) fault }: E,
+	// an entry of the program that runs as a task, on the arguments.
+	if (starts_with(name, "task.start.")) {
+		const int32_t entry = p_image.find_entry(name.substr(std::strlen("task.start.")));
+		const k::Contract *c = entry < 0 ? nullptr : p_image.entry(uint32_t(entry)).contract;
+		const bool fits = c && c->final && c->ctxs.size() == 1 && c->ctxs[0] == k::ExecCtx::RUN && r.params == c->inputs && !r.params.empty() && replies_are(p_image, r, { "started", "failed" }) && kinds_are(p_image, r.replies[0].payload, { ValueKind::TASK });
+		if (!fits) {
+			r_error = "it starts no task body of the program with its arguments";
+			return false;
+		}
+		StartSite site{ &p_image, uint32_t(entry), 0, false, 0, 1 };
+		for (k::TyId t : r.params) {
+			site.width += p_image.width(t);
+		}
+		std::string why;
+		site.method = r.params.size() >= 2 && p_image.type_text(r.params[1]) == script_class(p_image, why);
+		start_sites.push_back(site);
+		r_fn = { &Runtime::task_start, &start_sites.back() };
+		return true;
+	}
+	// task.detach(Task, C) { done() failed(Fault) fault }
+	if (name == "task.detach") {
+		if (!kinds_are(p_image, r.params, { ValueKind::TASK, ValueKind::OBJECT }) || !replies_are(p_image, r, { "done", "failed" }) || !r.replies[0].payload.empty()) {
+			r_error = "the run time's task.detach has another form";
+			return false;
+		}
+		r_fn = { &Runtime::task_detach, nullptr };
+		return true;
+	}
+	// task.release(Task) take [0] releases { done() }
+	if (name == "task.release") {
+		if (!kinds_are(p_image, r.params, { ValueKind::TASK }) || !r.releases || !replies_are(p_image, r, { "done" }) || !r.replies[0].payload.empty()) {
+			r_error = "the run time's task.release has another form";
+			return false;
+		}
+		r_fn = { &Runtime::task_release, nullptr };
 		return true;
 	}
 	r_error = "the run time has no request " + name;
@@ -251,8 +369,8 @@ uint32_t Runtime::engine_call(exec::Thread &, void *p_context, const Slot *p_arg
 	const GDExtensionObjectPtr self = gdextension_interface::object_get_instance_from_id(p_args[0]);
 	if (!self) {
 		// The program checked the receiver alive just before (rt.object_alive).
-		if (c.null != NO_REPLY) {
-			r_payload[0] = make_fault("ObjectFreed", NO_SITE);
+		if (c.null != exec::NO_ANSWER) {
+			r_payload[0] = make_fault("ObjectFreed");
 			return c.null;
 		}
 		std::memset(r_payload, 0, sizeof(Slot) * (c.result == ValueKind::OTHER ? 0 : 1));
@@ -293,8 +411,8 @@ uint32_t Runtime::engine_call(exec::Thread &, void *p_context, const Slot *p_arg
 			r_payload[0] = result.b != 0;
 			break;
 		case ValueKind::OBJECT:
-			if (!result.o && c.null != NO_REPLY) {
-				r_payload[0] = make_fault("NullFromEngine", NO_SITE);
+			if (!result.o && c.null != exec::NO_ANSWER) {
+				r_payload[0] = make_fault("NullFromEngine");
 				return c.null;
 			}
 			r_payload[0] = result.o ? gdextension_interface::object_get_instance_id(result.o) : 0;
@@ -309,15 +427,14 @@ uint32_t Runtime::engine_call(exec::Thread &, void *p_context, const Slot *p_arg
 
 uint32_t Runtime::wait_signal(exec::Thread &, void *p_context, const Slot *p_args, Slot *r_payload) {
 	const WaitSite &site = *static_cast<const WaitSite *>(p_context);
-	TaskRecord *task = current_task();
+	TaskRecord *task = running_task();
 	if (!task) {
-		r_payload[0] = make_fault("TaskNotOwner", NO_SITE);
+		r_payload[0] = make_fault("TaskNotOwner");
 		return site.failed;
 	}
-	std::string why;
-	const uint64_t ticket = get().open_wait(task, p_args[0], site.signal, why);
+	const uint64_t ticket = get().open_wait(task, p_args[0], site.signal);
 	if (!ticket) {
-		r_payload[0] = make_fault("SignalSourceGone", NO_SITE);
+		r_payload[0] = make_fault("SignalSourceGone");
 		return site.failed;
 	}
 	r_payload[0] = ticket;
@@ -327,7 +444,7 @@ uint32_t Runtime::wait_signal(exec::Thread &, void *p_context, const Slot *p_arg
 // Registers the wait with a connection of its own, without CONNECT_ONE_SHOT:
 // the engine would drop that before it calls, also from another thread
 // (docs/engine-facts.md, E7). The callable takes the ticket itself.
-uint64_t Runtime::open_wait(TaskRecord *p_task, uint64_t p_source, const StringName &p_signal, std::string &r_error) {
+uint64_t Runtime::open_wait(TaskRecord *p_task, uint64_t p_source, const StringName &p_signal) {
 	Object *source = object(p_source);
 	if (!source) {
 		return 0;
@@ -392,12 +509,25 @@ void Runtime::close_wait(uint64_t p_ticket) {
 }
 
 std::shared_ptr<TaskRecord> Runtime::find(TaskRecord *p_task) {
+	std::lock_guard<std::mutex> lock(mutex);
 	for (const std::shared_ptr<TaskRecord> &t : tasks) {
 		if (t.get() == p_task) {
 			return t;
 		}
 	}
 	return nullptr;
+}
+
+void Runtime::forget(TaskRecord *p_task) {
+	std::shared_ptr<TaskRecord> last; // Destroyed after the lock.
+	std::lock_guard<std::mutex> lock(mutex);
+	for (size_t i = 0; i < tasks.size(); i++) {
+		if (tasks[i].get() == p_task) {
+			last = std::move(tasks[i]);
+			tasks.erase(tasks.begin() + i);
+			break;
+		}
+	}
 }
 
 void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
@@ -432,7 +562,7 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
 		// Not resumed: the task ends in the error (spec §4.1.3 第 2 点).
 		exec::Outcome out;
 		out.exit = k::ExitKind::FAULT;
-		out.values = { make_fault("CallDepth", NO_SITE) };
+		out.values = { make_fault("CallDepth") };
 		settle(task, out);
 		return;
 	}
@@ -442,14 +572,15 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
 	if (kind_of(image, type) != ValueKind::TUPLE && !(p_count == 1 && to_slots(image, type, *p_args[0], value))) {
 		exec::Outcome out;
 		out.exit = k::ExitKind::FAULT;
-		out.values = { make_fault("SignalSourceGone", NO_SITE) };
+		out.values = { make_fault("SignalSourceGone") };
 		settle(task, out);
 		return;
 	}
-	TaskRecord *outer = current_task();
-	current_task() = task.get();
-	exec::Outcome out = task->task->resume(thread, value.data());
-	current_task() = outer;
+	exec::Outcome out;
+	{
+		Entered in({ Slot(uintptr_t(task.get())), 1 });
+		out = task->task->resume(thread, value.data());
+	}
 	settle(task, std::move(out));
 }
 
@@ -460,13 +591,26 @@ void Runtime::settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_
 	}
 	p_task->outcome = std::move(p_outcome);
 	p_task->done = true;
+	const exec::Image &image = p_task->task->image();
 	if (p_task->outcome.exit == k::ExitKind::FAULT) {
-		report(p_task->task->image(), p_task->outcome.values[0], p_task->entry);
+		report(image, p_task->outcome.values[0], p_task->entry);
 	}
-	for (size_t i = 0; i < tasks.size(); i++) {
-		if (tasks[i] == p_task) {
-			tasks.erase(tasks.begin() + i);
-			break;
+	if (log_tasks) {
+		task_log.push_back(p_task->entry + " " + outcome_text(image, p_task->entry, p_task->outcome));
+	}
+	finish(image, p_task->outcome);
+	if (!p_task->held) {
+		forget(p_task.get());
+	}
+}
+
+// What a final exit hands to the finisher: each Task handle is released.
+void Runtime::finish(const exec::Image &p_image, const exec::Outcome &p_outcome) {
+	for (const auto &[type, slots] : p_outcome.hand) {
+		k::TyId inner = exec::NO_TYPE;
+		const ValueKind kind = p_image.kind(type, inner);
+		if (kind == ValueKind::TASK || (kind == ValueKind::EMPTY_PLUS && kind_of(p_image, inner) == ValueKind::TASK && slots[1])) {
+			release(reinterpret_cast<TaskRecord *>(uintptr_t(slots[0])));
 		}
 	}
 }
@@ -475,103 +619,157 @@ void Runtime::stop(TaskRecord &p_task, uint64_t p_reason) {
 	if (p_task.done) {
 		return;
 	}
-	if (!p_task.task->asleep() || current_task() == &p_task) {
-		p_task.stop_planned = true;
-		p_task.stop_reason = p_reason;
+	if (!p_task.task->asleep() || running_task() == &p_task) {
+		if (!p_task.stop_planned) {
+			p_task.stop_planned = true;
+			p_task.stop_reason = p_reason;
+		}
 		return;
 	}
 	close_wait(p_task.ticket);
 	p_task.ticket = 0;
 	const std::shared_ptr<TaskRecord> task = find(&p_task);
-	TaskRecord *outer = current_task();
-	current_task() = &p_task;
-	exec::Outcome out = p_task.task->stop(exec::this_thread(), p_reason);
-	current_task() = outer;
+	exec::Outcome out;
+	{
+		Entered in({ Slot(uintptr_t(&p_task)), 1 });
+		out = p_task.task->stop(exec::this_thread(), p_reason);
+	}
 	settle(task, std::move(out));
+}
+
+void Runtime::close_root(uint64_t p_object) {
+	std::vector<std::shared_ptr<TaskRecord>> owned;
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		for (const std::shared_ptr<TaskRecord> &t : tasks) {
+			if (!t->done && (t->root == p_object || t->receiver == p_object)) {
+				owned.push_back(t);
+			}
+		}
+	}
+	for (const std::shared_ptr<TaskRecord> &t : owned) {
+		stop(*t, OWNER_FREED);
+	}
+}
+
+void Runtime::release(TaskRecord *p_task) {
+	p_task->held = false;
+	if (p_task->done) {
+		forget(p_task);
+	} else if (!p_task->root) {
+		stop(*p_task, REQUESTED);
+	}
+}
+
+TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, const Slot *p_args) {
+	std::shared_ptr<TaskRecord> task = std::make_shared<TaskRecord>();
+	task->thread = std::this_thread::get_id();
+	task->entry = p_site.image->entry(p_site.entry).name;
+	task->owner = { p_args[0], p_args[1] };
+	task->receiver = p_site.method ? p_args[2] : 0;
+	std::vector<Slot> args(p_args, p_args + p_site.width);
+	args[0] = Slot(uintptr_t(task.get()));
+	args[1] = 1;
+	task->task = exec::Task::make(p_site.image->shared_from_this(), p_site.entry, args.data());
+	{
+		std::lock_guard<std::mutex> lock(mutex);
+		tasks.push_back(task);
+	}
+	exec::Outcome out;
+	{
+		Entered in({ args[0], 1 });
+		out = task->task->start(p_thread);
+	}
+	settle(task, std::move(out));
+	return task.get();
+}
+
+// A task is started for the context that asks, its direct owner (spec
+// §5.3.1). It runs to its first park or its end before the handle comes
+// back; a fault on the way ends the task, not the asker.
+uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
+	const StartSite &site = *static_cast<const StartSite *>(p_context);
+	const char *fault = p_thread.depth >= MAX_DEPTH ? "CallDepth" : (site.method && !PetInstance::of(p_args[2]) ? "BindingTerminated" : nullptr);
+	if (fault) {
+		r_payload[0] = make_fault(fault);
+		return site.failed;
+	}
+	r_payload[0] = Slot(uintptr_t(get().start(site, p_thread, p_args)));
+	return site.started;
+}
+
+// Moves the task to root(b) of the object, which must be bound and asked by
+// the task's direct owner on its thread (spec §5.3.1).
+uint32_t Runtime::task_detach(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
+	TaskRecord *task = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
+	const bool owner = !task->root && task->owner == current_ctx() && task->thread == std::this_thread::get_id();
+	const char *fault = !owner ? "TaskNotOwner" : (!PetInstance::of(p_args[1]) ? "BindingTerminated" : nullptr);
+	if (fault) {
+		r_payload[0] = make_fault(fault);
+		return 1;
+	}
+	task->root = p_args[1];
+	return 0;
+}
+
+uint32_t Runtime::task_release(exec::Thread &, void *, const Slot *p_args, Slot *) {
+	get().release(reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0])));
+	return 0;
 }
 
 // The host's entries -----------------------------------------------------------------
 
 namespace {
 
-// The first block's parameters as the host fills them: the Ctx, the owner
-// for a parameter named self, the arguments in turn.
-bool arguments(const exec::Image &p_image, uint32_t p_entry, Object *p_self, const Slot p_ctx[2], const Variant **p_args, int p_count, std::vector<Slot> &r_slots, GDExtensionCallError &r_error) {
-	const k::Entry &e = p_image.program().entries[p_entry];
-	int next = 0;
-	for (const auto &[var, type] : e.blocks[0].params) {
-		const ValueKind kind = kind_of(p_image, type);
-		if (kind == ValueKind::CTX) {
-			r_slots.insert(r_slots.end(), p_ctx, p_ctx + 2);
-		} else if (p_image.str(e.vars[var]) == "self" && kind == ValueKind::OBJECT) {
-			r_slots.push_back(p_self ? uint64_t(p_self->get_instance_id()) : 0);
-		} else if (next >= p_count) {
-			r_error.error = GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS;
-			r_error.expected = next + 1;
-			return false;
-		} else if (!Runtime::to_slots(p_image, type, *p_args[next], r_slots)) {
+// The first block's parameters as the host fills them: the Ctx, the owner,
+// the arguments in turn.
+bool arguments(const exec::Image &p_image, uint32_t p_entry, Object *p_self, Ctx p_ctx, const Variant **p_args, int p_count, std::vector<Slot> &r_slots, GDExtensionCallError &r_error) {
+	const std::vector<std::pair<k::VarId, k::TyId>> &params = p_image.program().entries[p_entry].blocks[0].params;
+	r_slots = { p_ctx.n, p_ctx.run, uint64_t(p_self->get_instance_id()) };
+	if (size_t(p_count) != params.size() - 2) {
+		r_error.error = size_t(p_count) < params.size() - 2 ? GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS : GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
+		r_error.expected = int32_t(params.size() - 2);
+		return false;
+	}
+	for (int i = 0; i < p_count; i++) {
+		const k::TyId type = params[size_t(i) + 2].second;
+		if (!Runtime::to_slots(p_image, type, *p_args[i], r_slots)) {
+			const ValueKind kind = kind_of(p_image, type);
 			r_error.error = GDEXTENSION_CALL_ERROR_INVALID_ARGUMENT;
-			r_error.argument = next;
+			r_error.argument = i;
 			r_error.expected = kind == ValueKind::INT ? Variant::INT : (kind == ValueKind::BOOL ? Variant::BOOL : Variant::OBJECT);
 			return false;
-		} else {
-			next++;
 		}
-	}
-	if (next < p_count) {
-		r_error.error = GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
-		r_error.expected = next;
-		return false;
 	}
 	return true;
 }
 
+std::atomic<uint64_t> next_sync{ 1 };
+
 } // namespace
 
-Variant Runtime::call(const std::shared_ptr<const exec::Image> &p_image, uint32_t p_entry, Object *p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error) {
+Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, Object *p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error) {
 	r_error.error = GDEXTENSION_CALL_OK;
-	const exec::EntryInfo &info = p_image->entry(p_entry);
-	if (info.parks) {
-		String why;
-		start(p_image, p_entry, p_self, p_args, p_count, why);
-		return Variant();
-	}
-	const Slot ctx[2] = { next_sync++, 0 };
+	const Ctx ctx{ next_sync++, 0 };
 	std::vector<Slot> slots;
-	if (!arguments(*p_image, p_entry, p_self, ctx, p_args, p_count, slots, r_error)) {
+	if (!arguments(p_image, p_entry, p_self, ctx, p_args, p_count, slots, r_error)) {
 		return Variant();
 	}
-	const exec::Outcome out = exec::run_sync(exec::this_thread(), *p_image, p_entry, slots.data());
+	exec::Outcome out;
+	{
+		Entered in(ctx);
+		out = exec::run_sync(exec::this_thread(), p_image, p_entry, slots.data());
+	}
+	finish(p_image, out);
+	const exec::EntryInfo &info = p_image.entry(p_entry);
+	if (out.exit == k::ExitKind::FAULT) {
+		report(p_image, out.values[0], info.name);
+	}
 	if (out.exit != k::ExitKind::OK) {
-		report(*p_image, out.values[0], info.name);
 		return Variant();
 	}
 	const std::vector<k::TyId> &outputs = info.contract->outputs;
-	if (outputs.empty()) {
-		return Variant();
-	}
-	return to_variant(*p_image, outputs[0], out.values.data());
-}
-
-std::shared_ptr<TaskRecord> Runtime::start(const std::shared_ptr<const exec::Image> &p_image, uint32_t p_entry, Object *p_self, const Variant **p_args, int p_count, String &r_error) {
-	std::shared_ptr<TaskRecord> task = std::make_shared<TaskRecord>();
-	task->thread = std::this_thread::get_id();
-	task->entry = p_image->entry(p_entry).name;
-	const Slot ctx[2] = { Slot(uintptr_t(task.get())), 1 };
-	std::vector<Slot> slots;
-	GDExtensionCallError error;
-	if (!arguments(*p_image, p_entry, p_self, ctx, p_args, p_count, slots, error)) {
-		r_error = "the task's arguments do not fit";
-		return nullptr;
-	}
-	task->task = exec::Task::make(p_image, p_entry, slots.data());
-	tasks.push_back(task);
-	TaskRecord *outer = current_task();
-	current_task() = task.get();
-	exec::Outcome out = task->task->start(exec::this_thread());
-	current_task() = outer;
-	settle(task, std::move(out));
-	return task;
+	return outputs.empty() ? Variant() : to_variant(p_image, outputs[0], out.values.data());
 }
 
 // Values ---------------------------------------------------------------------------
@@ -604,10 +802,19 @@ bool Runtime::to_slots(const exec::Image &p_image, k::TyId p_type, const Variant
 			r_out.push_back(bool(p_value));
 			return true;
 		case ValueKind::OBJECT: {
-			// Of the declared class, which engine calls take as given.
+			// Of the declared class, which engine calls take as given; a
+			// script's class is that of the object's live binding.
 			Object *o = p_value.get_type() == Variant::OBJECT ? static_cast<Object *>(p_value) : nullptr;
 			const std::string cls = name_of(p_image, p_type);
-			if (!o || (!cls.empty() && !o->is_class(String(cls.c_str())))) {
+			if (!o) {
+				return false;
+			}
+			if (starts_with(cls, "script.")) {
+				const PetInstance *instance = PetInstance::of(o->get_instance_id());
+				if (!instance || instance->script->cls != cls) {
+					return false;
+				}
+			} else if (!cls.empty() && !o->is_class(String(cls.c_str()))) {
 				return false;
 			}
 			r_out.push_back(uint64_t(o->get_instance_id()));
@@ -616,6 +823,13 @@ bool Runtime::to_slots(const exec::Image &p_image, k::TyId p_type, const Variant
 		default:
 			return false;
 	}
+}
+
+// A Fault is the row of ops::FAULTS and the site where it arose, in the image
+// that raised it.
+Slot Runtime::fault(const char *p_kind) {
+	const ops::Fault *kind = ops::find_fault(p_kind);
+	return (uint64_t(kind - ops::FAULTS) + 1) << 32 | NO_SITE;
 }
 
 std::string Runtime::fault_text(const exec::Image &p_image, Slot p_fault) {

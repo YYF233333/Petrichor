@@ -62,7 +62,7 @@ enum class ValueKind {
 
 // Binds what a program declares to what runs it. Each method reports why it
 // cannot in `r_error`. A request is bound for each set of static arguments
-// that the program asks it with (`engine.call[Node, get_tree, h2958820483]`).
+// that the program asks it with.
 class Host {
 public:
 	virtual ~Host() = default;
@@ -96,7 +96,9 @@ struct EntryInfo {
 	bool parks; // It has a park: a Task runs it, with its frame on the heap, and no call enters it.
 };
 
-class Image {
+// Held by shared_ptr from load: a host's request that starts a task on it
+// (task.start) keeps it with shared_from_this.
+class Image : public std::enable_shared_from_this<Image> {
 public:
 	const k::Artifact &artifact() const { return source; }
 	const k::Program &program() const { return source.program; }

@@ -31,50 +31,11 @@ String text(const std::string &p_text) {
 
 } // namespace
 
-void PetTask::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("is_done"), &PetTask::is_done);
-	ClassDB::bind_method(D_METHOD("is_asleep"), &PetTask::is_asleep);
-	ClassDB::bind_method(D_METHOD("exit_kind"), &PetTask::exit_kind);
-	ClassDB::bind_method(D_METHOD("result"), &PetTask::result);
-	ClassDB::bind_method(D_METHOD("stop"), &PetTask::stop);
-}
-
-String PetTask::exit_kind() const {
-	if (!is_done()) {
-		return String();
-	}
-	const k::ExitKind exit = record->outcome.exit;
-	return exit == k::ExitKind::OK ? "ok" : (exit == k::ExitKind::FAULT ? "fault" : "stop");
-}
-
-Variant PetTask::result() const {
-	if (!is_done()) {
-		return Variant();
-	}
-	const exec::Image &image = record->task->image();
-	const exec::Outcome &out = record->outcome;
-	switch (out.exit) {
-		case k::ExitKind::OK: {
-			const exec::EntryInfo &info = image.entry(uint32_t(image.find_entry(record->entry)));
-			return info.contract->outputs.empty() ? Variant() : Runtime::to_variant(image, info.contract->outputs[0], out.values.data());
-		}
-		case k::ExitKind::STOP:
-			return int64_t(out.values[0]);
-		default:
-			return text(Runtime::fault_text(image, out.values[0]));
-	}
-}
-
-void PetTask::stop() {
-	if (record) {
-		Runtime::get().stop(*record, 0);
-	}
-}
-
 void PetExecTest::_bind_methods() {
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("allow_unadmitted", "allow"), &PetExecTest::allow_unadmitted);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("run_cases", "runs", "dir"), &PetExecTest::run_cases);
-	ClassDB::bind_static_method("PetExecTest", D_METHOD("start_task", "script", "entry", "args"), &PetExecTest::start_task);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("log_tasks", "log"), &PetExecTest::log_tasks);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("task_log"), &PetExecTest::task_log);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("last_report"), &PetExecTest::last_report);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("depth"), &PetExecTest::depth);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("record_stack", "record"), &PetExecTest::record_stack);
@@ -111,21 +72,17 @@ PackedStringArray PetExecTest::run_cases(const String &p_runs, const String &p_d
 	return out;
 }
 
-Ref<PetTask> PetExecTest::start_task(const Ref<Script> &p_script, const String &p_entry, const Array &p_args) {
-	const Ref<PetScript> script = p_script;
-	ERR_FAIL_COND_V(script.is_null() || !script->image, Ref<PetTask>());
-	const int32_t entry = script->image->find_entry(p_entry.utf8().get_data());
-	ERR_FAIL_COND_V_MSG(entry < 0 || !script->image->entry(uint32_t(entry)).parks, Ref<PetTask>(), "no task body " + p_entry);
-	std::vector<const Variant *> args;
-	for (int64_t i = 0; i < p_args.size(); i++) {
-		args.push_back(&p_args[i]);
+void PetExecTest::log_tasks(bool p_log) {
+	Runtime::get().log_tasks = p_log;
+	Runtime::get().task_log.clear();
+}
+
+PackedStringArray PetExecTest::task_log() {
+	PackedStringArray out;
+	for (const std::string &line : Runtime::get().task_log) {
+		out.push_back(text(line));
 	}
-	String why;
-	Ref<PetTask> task;
-	task.instantiate();
-	task->record = Runtime::get().start(script->image, uint32_t(entry), nullptr, args.data(), int(args.size()), why);
-	ERR_FAIL_COND_V_MSG(!task->record, Ref<PetTask>(), why);
-	return task;
+	return out;
 }
 
 String PetExecTest::last_report() {

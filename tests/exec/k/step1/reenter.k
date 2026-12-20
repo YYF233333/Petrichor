@@ -1,14 +1,16 @@
 type Object = class
+type script.Reenter = class extends Object
 storage rt.depth(): int ro
-request failDepth(Site) fails CallDepth { failed(Fault) fault }
-request engine.call(Object, int, bool) yields { ok() }
-contract _notification(Ctx, Object, int) -> () ctx sync final { ok fault }
-contract dive(Ctx, Object, int) -> () delta 1 { ok fault }
-block _notification check uses [c, self, what]
-block _notification go uses [c, self, what]
+request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
+request engine.call.Object.notification(Object, int, bool) borrow [0] yields { ok() }
+contract script.Reenter.host._notification(Ctx, script.Reenter, int) -> () ctx sync final { ok fault }
+contract script.Reenter.dive(Ctx, script.Reenter, int) -> () delta 1 { ok fault }
+block script.Reenter.host._notification check uses [c, self, what]
+block script.Reenter.host._notification test uses [c, self, what]
+block script.Reenter.host._notification go uses [c, self, what]
 
-_notification(Ctx, Object, int) -> () {
-start(c: Ctx, self: Object, what: int):
+script.Reenter.host._notification(Ctx, script.Reenter, int) -> () {
+start(c: Ctx, self: script.Reenter, what: int):
     deeper: bool = pure ltInt(100000, what)
     case deeper {
         true() -> check()
@@ -29,22 +31,23 @@ test(v1: int):
         false() -> limit()
     }
 go():
-    call dive(c, self, what) @L4_9_25 {
+    call script.Reenter.dive(c, self, what) @L4_9_25 {
         ok() -> out()
         fault(e) -> failed(e)
     }
 limit():
-    ask failDepth(L4_9_25) @L4_9_25 {
+    ask rt.fail.CallDepth(L4_9_25) @L4_9_25 {
         failed(e2) -> failed(e2)
     }
 failed(f: Fault):
     end fault(f)
 }
 
-dive(Ctx, Object, int) -> () {
-start(c: Ctx, self: Object, what: int):
+script.Reenter.dive(Ctx, script.Reenter, int) -> () {
+start(c: Ctx, self: script.Reenter, what: int):
     next: int = pure subInt(what, 1)
-    ask engine.call[Object, notification, h4023243586](self, next, false) @L5_9_30 {
+    o: Object = pure view(self)
+    ask engine.call.Object.notification(o, next, false) @L5_9_30 {
         ok() -> done()
     }
 done():

@@ -1,15 +1,16 @@
+type script.Rec = class
 storage rt.depth(): int ro
-request failDepth(Site) fails CallDepth { failed(Fault) fault }
-contract main(Ctx, int) -> (int) ctx sync final { ok fault }
-contract rec(Ctx, int) -> (int) delta 1 { ok fault }
-block main check uses [c, n]
-block main go uses [c, n]
-block rec step uses [c, n]
-block rec check uses [c, m]
-block rec go uses [c, m]
+request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
+contract script.Rec.host.main(Ctx, script.Rec, int) -> (int) ctx sync final { ok fault }
+contract script.Rec.rec(Ctx, int) -> (int) delta 1 { ok fault }
+block script.Rec.host.main check uses [c, n]
+block script.Rec.host.main go uses [c, n]
+block script.Rec.rec step uses [c, n]
+block script.Rec.rec check uses [c, m]
+block script.Rec.rec go uses [c, m]
 
-main(Ctx, int) -> (int) {
-start(c: Ctx, n: int):
+script.Rec.host.main(Ctx, script.Rec, int) -> (int) {
+start(c: Ctx, self: script.Rec, n: int):
     d: Empty+int = load rt.depth()
     case d {
         Empty() -> deep()
@@ -22,21 +23,21 @@ check(v1: int):
         false() -> deep()
     }
 go():
-    call rec(c, n) @L2_5_11 {
+    call script.Rec.rec(c, n) @L2_5_11 {
         ok(r) -> done(r)
         fault(e) -> failed(e)
     }
 done(r1: int):
     end ok(r1)
 deep():
-    ask failDepth(L2_5_11) @L2_5_11 {
+    ask rt.fail.CallDepth(L2_5_11) @L2_5_11 {
         failed(e2) -> failed(e2)
     }
 failed(f: Fault):
     end fault(f)
 }
 
-rec(Ctx, int) -> (int) {
+script.Rec.rec(Ctx, int) -> (int) {
 start(c: Ctx, n: int):
     last: bool = pure leInt(n, 0)
     case last {
@@ -65,12 +66,12 @@ check(v3: int):
         false() -> deep()
     }
 go():
-    call rec(c, m) @L5_12_20 {
+    call script.Rec.rec(c, m) @L5_12_20 {
         ok(r2) -> fin(r2)
         fault(e) -> failed(e)
     }
 deep():
-    ask failDepth(L5_12_20) @L5_12_20 {
+    ask rt.fail.CallDepth(L5_12_20) @L5_12_20 {
         failed(e2) -> failed(e2)
     }
 failed(f: Fault):

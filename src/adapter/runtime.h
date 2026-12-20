@@ -23,8 +23,24 @@ namespace petrichor {
 
 namespace k = exec::k;
 
+// spec §5.3.3.
+enum StopReason : uint64_t {
+	REQUESTED = 0,
+	OWNER_FREED = 1,
+	AWAITED_FREED = 2,
+};
+
+// A Ctx as its two slots: sync(i) is { i, 0 }, run(t) { t, 1 } with t the
+// address of the task's record.
+struct Ctx {
+	exec::Slot n = 0;
+	exec::Slot run = 0;
+	bool operator==(const Ctx &p_other) const { return n == p_other.n && run == p_other.run; }
+};
+
 // A task body (spec §5.3.1): it belongs to the thread that starts it, sleeps
-// in at most one wait at a time, and ends once.
+// in at most one wait at a time, and ends once. Its Task handle is its
+// address.
 struct TaskRecord {
 	std::unique_ptr<exec::Task> task;
 	std::thread::id thread;
@@ -34,6 +50,13 @@ struct TaskRecord {
 	// plan(t) (§8.2.3 第 5 条): a stop asked for while it ran.
 	bool stop_planned = false;
 	uint64_t stop_reason = 0;
+	// Its direct owner: the context that started it, until task.detach
+	// moves it to root(b) of the object `root`.
+	Ctx owner;
+	uint64_t root = 0;
+	// The object of a method's task, whose binding ending stops it.
+	uint64_t receiver = 0;
+	bool held = true; // Its handle, until task.release.
 	std::string entry;
 };
 
@@ -44,17 +67,17 @@ public:
 	bool bind_storage(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) override;
 	bool bind_request(const exec::Image &p_image, uint32_t p_request, const std::vector<k::TyId> &p_static_args, exec::RequestFn &r_fn, std::string &r_error) override;
 
-	// The host enters an entry that does not park: an independent sync(i)
-	// (spec §5.3.1). Its Ctx parameter takes a new sync(i), a parameter
-	// named self the owner, the others the arguments in turn. A ProgramError
-	// is reported here and gives null with CALL_OK (spec §4.1.3).
-	godot::Variant call(const std::shared_ptr<const exec::Image> &p_image, uint32_t p_entry, godot::Object *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error);
-	// Starts a task body with run(t) as its Ctx and runs it to its first park
-	// or its end.
-	std::shared_ptr<TaskRecord> start(const std::shared_ptr<const exec::Image> &p_image, uint32_t p_entry, godot::Object *p_self, const godot::Variant **p_args, int p_count, godot::String &r_error);
-	// A task that sleeps: revoke its wait, then run its stop arm (not a
-	// layer, spec §4.1.3). A task on the stack: only plan(t).
-	void stop(TaskRecord &p_task, uint64_t p_reason);
+	// The host enters an entry that takes the context sync: an independent
+	// sync(i) (spec §5.3.1). Its parameters are the Ctx, `p_self` and the
+	// arguments in turn. A ProgramError is reported here and gives null with
+	// CALL_OK (spec §4.1.3).
+	godot::Variant call(const exec::Image &p_image, uint32_t p_entry, godot::Object *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error);
+	// root(b) of the object closes and its binding ends: the tasks it owns or
+	// runs a method of stop with OWNER_FREED (spec §5.3.3).
+	void close_root(uint64_t p_object);
+	// Drops a Task handle (task.release). A task that is not detached stops
+	// with REQUESTED.
+	void release(TaskRecord *p_task);
 
 	// The wait's callable, on the thread that emitted the signal.
 	void wake(uint64_t p_ticket, const godot::Variant **p_args, int p_count);
@@ -62,10 +85,15 @@ public:
 
 	static godot::Variant to_variant(const exec::Image &p_image, k::TyId p_type, const exec::Slot *p_slots);
 	static bool to_slots(const exec::Image &p_image, k::TyId p_type, const godot::Variant &p_value, std::vector<exec::Slot> &r_out);
+	// A Fault of the run time's, of a kind of src/ops/ops.txt, without a site.
+	static exec::Slot fault(const char *p_kind);
 	// The text of a ProgramError of a run of the image.
 	static std::string fault_text(const exec::Image &p_image, exec::Slot p_fault);
 	void report(const exec::Image &p_image, exec::Slot p_fault, const std::string &p_entry);
 	std::string last_report;
+	// For tests: each task's end as "entry exit(values)", while on.
+	bool log_tasks = false;
+	std::vector<std::string> task_log;
 
 	// Before the library closes: the engine's values it keeps go while the
 	// engine is still there.
@@ -84,6 +112,14 @@ private:
 		uint32_t waiting;
 		uint32_t failed;
 	};
+	struct StartSite {
+		const exec::Image *image;
+		uint32_t entry;
+		uint32_t width; // Of the arguments, the Ctx first.
+		bool method; // The second argument is the receiver.
+		uint32_t started;
+		uint32_t failed;
+	};
 	struct Wait {
 		uint32_t generation = 0;
 		bool live = false;
@@ -94,24 +130,32 @@ private:
 		godot::Callable callable;
 	};
 
-	std::mutex mutex; // Over the bindings and the waits, which another thread's signal may reach.
+	std::mutex mutex; // Over the bindings, the waits and the task list, which other threads reach.
 	std::deque<EngineCall> engine_calls;
 	std::deque<WaitSite> wait_sites;
+	std::deque<StartSite> start_sites;
 	std::vector<Wait> waits;
-	std::vector<std::shared_ptr<TaskRecord>> tasks; // Each until it ends.
-	uint64_t next_sync = 1;
+	std::vector<std::shared_ptr<TaskRecord>> tasks; // Each until it ends and its handle is gone.
 
+	TaskRecord *start(const StartSite &p_site, exec::Thread &p_thread, const exec::Slot *p_args);
+	void stop(TaskRecord &p_task, uint64_t p_reason);
+	// Takes what a run gave back: its holdings to the finisher, a park, an end.
 	void settle(const std::shared_ptr<TaskRecord> &p_task, exec::Outcome p_outcome);
-	uint64_t open_wait(TaskRecord *p_task, uint64_t p_source, const godot::StringName &p_signal, std::string &r_error);
+	void finish(const exec::Image &p_image, const exec::Outcome &p_outcome);
+	void forget(TaskRecord *p_task);
+	uint64_t open_wait(TaskRecord *p_task, uint64_t p_source, const godot::StringName &p_signal);
 	void close_wait(uint64_t p_ticket);
 	std::shared_ptr<TaskRecord> find(TaskRecord *p_task);
 
 	static uint32_t fail(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t engine_call(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 	static uint32_t wait_signal(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t task_start(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t task_detach(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
+	static uint32_t task_release(exec::Thread &, void *p_context, const exec::Slot *p_args, exec::Slot *r_payload);
 };
 
-// The task that runs on this thread now, if any.
-TaskRecord *&current_task();
+// The context that runs on this thread now: sync(0) outside any run.
+Ctx &current_ctx();
 
 } // namespace petrichor

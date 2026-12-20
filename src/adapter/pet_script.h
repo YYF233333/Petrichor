@@ -5,16 +5,30 @@
 #include <godot_cpp/classes/resource_format_loader.hpp>
 #include <godot_cpp/classes/script_extension.hpp>
 #include <godot_cpp/classes/script_language.hpp>
+#include <godot_cpp/templates/hash_map.hpp>
 
 #include <memory>
+#include <string>
+#include <vector>
 
 // A script whose code is a Core-K artifact (.petk), until the front end
-// compiles .pet: its methods are the program's entries. A parameter of type
-// Ctx takes the entry's context, one named self the object the script is
-// attached to, whose class is the base of the script (RefCounted when no
-// entry has a self).
+// compiles .pet. The artifact declares one class named script.<Name>, whose
+// base is the script's; the engine reaches its host entries C.host.m as
+// methods m, C.create runs as each instance is made, and the storage
+// families member.C.s are its members, kept with the instance.
 
 namespace petrichor {
+
+namespace k = exec::k;
+
+// A member of the script's class: storage member.C.s, whose cell Empty+T
+// each instance keeps at `offset`.
+struct Member {
+	godot::StringName name;
+	k::TyId content;
+	uint32_t offset;
+	uint32_t width; // Of T; the cell has one slot more, Full or Empty.
+};
 
 class PetScript : public godot::ScriptExtension {
 	GDCLASS(PetScript, godot::ScriptExtension);
@@ -24,12 +38,21 @@ protected:
 
 public:
 	std::shared_ptr<const exec::Image> image;
+	std::string cls; // script.<Name>.
+	godot::StringName base;
+	godot::HashMap<godot::StringName, uint32_t> methods; // m: the entry C.host.m.
+	int32_t create = -1;
+	std::vector<Member> members;
+	uint32_t member_slots = 0;
+
+	// Fills in what the image declares of its class, or says why it is no
+	// script.
+	bool read(std::string &r_error);
+	int32_t find(const godot::StringName &p_method) const;
+	const Member *member(const godot::StringName &p_name) const;
 
 	// An object of the base class with this script, as GDScript's new().
 	godot::Variant _new(const godot::Variant **p_args, GDExtensionInt p_count, GDExtensionCallError &r_error);
-	godot::StringName base;
-
-	int32_t find(const godot::StringName &p_method) const;
 
 	bool _editor_can_reload_from_file() override { return false; }
 	bool _can_instantiate() const override { return image != nullptr; }
@@ -68,6 +91,28 @@ public:
 	bool _is_placeholder_fallback_enabled() const override { return false; }
 	godot::Variant _get_rpc_config() const override { return godot::Variant(); }
 };
+
+// The binding of a PetScript to an object: the instance's members, until the
+// binding ends.
+struct PetInstance {
+	godot::Object *owner;
+	uint64_t id;
+	godot::Ref<PetScript> script;
+	std::unique_ptr<exec::Slot[]> members;
+	bool live = true;
+
+	// The object's binding to a PetScript while it holds, or null.
+	static PetInstance *of(uint64_t p_object);
+};
+
+// The one class named script.<Name> that the image declares, or "" with why.
+std::string script_class(const exec::Image &p_image, std::string &r_error);
+// Where the cell of the image's storage member.C.s lies in an instance; past
+// the last member for the storage count.
+uint32_t member_offset(const exec::Image &p_image, uint32_t p_storage);
+// Binds member.C.s to the cells of the object's binding to a script of the
+// image. An object without one reads Empty and keeps nothing.
+bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error);
 
 class PetLoader : public godot::ResourceFormatLoader {
 	GDCLASS(PetLoader, godot::ResourceFormatLoader);

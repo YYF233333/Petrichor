@@ -22,7 +22,6 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(PetScript);
 	GDREGISTER_INTERNAL_CLASS(PetLoader);
 #ifdef DEBUG_ENABLED
-	GDREGISTER_CLASS(PetTask);
 	GDREGISTER_CLASS(PetExecTest);
 #endif
 	language = memnew(PetLanguage);

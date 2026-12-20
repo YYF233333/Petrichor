@@ -1,12 +1,13 @@
-request failDiv(Site) fails IntDivByZero { failed(Fault) fault }
-contract run(Ctx, int) -> (int) ctx sync final { ok fault }
-block run loop uses [n]
-block run body uses [n, i, total]
-block run div uses [n, i, total, sq]
-block run done uses [total]
+type script.Bench = class
+request rt.fail.IntDivByZero(Site) fails IntDivByZero { failed(Fault) fault }
+contract script.Bench.host.run(Ctx, script.Bench, int) -> (int) ctx sync final { ok fault }
+block script.Bench.host.run loop uses [n]
+block script.Bench.host.run body uses [n, i, total]
+block script.Bench.host.run div uses [n, i, total, sq]
+block script.Bench.host.run done uses [total]
 
-run(Ctx, int) -> (int) {
-start(c: Ctx, n: int):
+script.Bench.host.run(Ctx, script.Bench, int) -> (int) {
+start(c: Ctx, self: script.Bench, n: int):
     jump loop(0, 0)
 loop(i: int, total: int):
     more: bool = pure ltInt(i, n)
@@ -27,7 +28,7 @@ div():
     i2: int = pure addInt(i, 1)
     jump loop(i2, total2)
 zero():
-    ask failDiv(L4_18_23) @L4_18_23 {
+    ask rt.fail.IntDivByZero(L4_18_23) @L4_18_23 {
         failed(e) -> failed(e)
     }
 failed(f: Fault):

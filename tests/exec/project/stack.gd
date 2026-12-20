@@ -6,7 +6,6 @@ extends SceneTree
 # took. A stack too small for the layers ends the process.
 
 func _initialize() -> void:
-	PetExecTest.allow_unadmitted(true)
 	var args := OS.get_cmdline_user_args()
 	var bytes := int(args[0])
 	var layers := int(args[1])

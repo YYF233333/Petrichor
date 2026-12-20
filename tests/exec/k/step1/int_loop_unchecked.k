@@ -1,10 +1,11 @@
-contract run(Ctx, int) -> (int) ctx sync final { ok }
-block run loop uses [n]
-block run body uses [n, i, total]
-block run done uses [total]
+type script.Bench = class
+contract script.Bench.host.run(Ctx, script.Bench, int) -> (int) ctx sync final { ok }
+block script.Bench.host.run loop uses [n]
+block script.Bench.host.run body uses [n, i, total]
+block script.Bench.host.run done uses [total]
 
-run(Ctx, int) -> (int) {
-start(c: Ctx, n: int):
+script.Bench.host.run(Ctx, script.Bench, int) -> (int) {
+start(c: Ctx, self: script.Bench, n: int):
     jump loop(0, 0)
 loop(i: int, total: int):
     more: bool = pure ltInt(i, n)
