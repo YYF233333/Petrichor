@@ -45,21 +45,40 @@ def rejects (path : System.FilePath) : IO Bool := do
     | .error v =>
       report (v.rule.name == rule && v.code == code) path v.show
 
-/-- A rejection that the text form cannot express: an edge of an unreachable
-block to a block that does not exist. The soundness theorem does not cover
-unreachable blocks. -/
-def internalRejects : IO Nat := do
+def expect (what : String) (ok : Bool) (detail : String) : IO Bool := do
+  IO.println s!"{if ok then "ok  " else "FAIL"} {what}: {detail}"
+  return ok
+
+/-- `check` rejects `p` by check `code`. -/
+def expectReject (what code : String) (p : Program) : IO Bool :=
+  match check p with
+  | .error v => expect what (v.code == code) v.show
+  | .ok () => expect what false "accepted"
+
+/-- What the text form cannot express, by count of checks and of failures:
+an edge of an unreachable block to a block that does not exist (the soundness
+theorem does not cover unreachable blocks); a type table that lists a type
+twice (the parser hash-conses types); tables too large for a 32-bit word,
+tried with a smaller bound; and that the builtin primitives have distinct
+names. -/
+def internalRejects : IO (Nat × Nat) := do
   let path := fixtureDir / "check" / "accept" / "adopt.k"
   let .ok p := parse (← IO.FS.readFile path) | throw (IO.userError "adopt.k does not parse")
-  let mut failed := 0
-  -- An unreachable block of `sum` jumps to a block index past the end.
   let e := p.entries[0]!
   let bad : Block := { name := "dead", params := #[], stmts := #[], edge := .jump { block := 99, args := #[] } }
-  let p1 := { p with entries := p.entries.set! 0 { e with blocks := e.blocks.push bad } }
-  match check p1 with
-  | .error v => if v.code != "no-block" then failed := failed + 1; IO.println s!"FAIL no-block: {v.show}"
-  | .ok () => failed := failed + 1; IO.println "FAIL no-block: accepted"
-  return failed
+  let empty : Program := default
+  let stores : Program := { empty with storages := #["a", "b", "c"].map fun n => { (default : Storage) with name := n } }
+  let one : Program := { empty with entries := #[e] }
+  let results := [
+    -- An unreachable block of `sum` jumps to a block index past the end.
+    ← expectReject "no-block" "no-block" { p with entries := p.entries.set! 0 { e with blocks := e.blocks.push bad } },
+    ← expectReject "type listed twice" "unique" { p with types := p.types.push p.types[0]! },
+    ← expect "three storage families, bound 3" (stores.oversized 3 == some "Σ③") s!"{stores.oversized 3}",
+    ← expect "three storage families, bound 4" (stores.oversized 4 == none) s!"{stores.oversized 4}",
+    ← expect s!"{e.vars.size} variables, bound {e.vars.size}"
+      (one.oversized e.vars.size == some s!"the variables of {e.name}") s!"{one.oversized e.vars.size}",
+    ← expect "builtin primitive names" (firstDup (Prim.all.toList.map Prim.name) == none) "distinct"]
+  return (results.length, (results.filter (!·)).length)
 
 /-! ## Runs -/
 
@@ -173,8 +192,9 @@ def main (args : List String) : IO UInt32 := do
     for f in ← kFiles dir do
       total := total + 1
       unless (← roundTrip f) && (← run f) do failed := failed + 1
-  total := total + 1
-  failed := failed + (← internalRejects)
+  let (ran, bad) ← internalRejects
+  total := total + ran
+  failed := failed + bad
   for c in runCases do
     total := total + 1
     unless ← runCase c do failed := failed + 1

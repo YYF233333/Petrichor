@@ -6,7 +6,9 @@ pieces of invariant 5 that the soundness theorem needs (a `call` names an entry
 of the program that has a contract and is not final, each `end` is an exit
 that contract allows, and only a final entry's `end` hands holdings on). Invariants 3, 4 and 5 as a whole
 are behind `checkInv3`, `checkInv4` and `checkInv5`, which report that they are
-not implemented; `admit` runs all five.
+not implemented; `admit` runs all five. Before them, Σ and the program list
+each key of a table once (§8.2.2), and no table has more rows than a 32-bit
+word numbers.
 
 Subset: no type parameters, existentials, static arguments or
 function values. A fact says that a check primitive gives `true` on some atoms
@@ -847,15 +849,12 @@ def checkContract (p : Program) (c : Contract) : CheckM Unit := do
   -- An input may be borrowed (`&A`); nothing else in a contract is a borrow.
   req (c.inputs.all (fun t => p.isBorrow t || !p.borrowish t) && c.outputs.all (!p.borrowish ·)) w .sigma
     "borrow" fun _ => "only an input is borrowed, and only as &A"
-  forIdx c.exits.size fun k => do
-    let x := c.exits[k]?.getD default
-    req ((c.exits.filter (·.kind == x.kind)).size == 1) w .sigma "exit" fun _ => s!"{x.kind.tag} listed twice"
 
 /-- The Σ⑤ marks a Core-E program reads: an error reply carries one `Fault`
 and a stop reply one `Reason`, neither handing over holdings; a release
-request takes its one parameter, of a class, and has one plain reply; no two
-release the same class. A release request and one that raises an error need
-no check first: cleanup and a failed check ask them as they are. -/
+request takes its one parameter, of a class, and has one plain reply. A
+release request and one that raises an error need no check first: cleanup and
+a failed check ask them as they are. -/
 def checkMarks (p : Program) : CheckM Unit :=
   forIdx p.requests.size fun k => do
     let r := p.requests[k]?.getD default
@@ -873,13 +872,10 @@ def checkMarks (p : Program) : CheckM Unit :=
       req (r.params.size == 1 && r.take == #[0] && p.kindOf cls == .cls && r.replies.size == 1 &&
           r.replies.all (fun y => y.payload.isEmpty && y.kind == .normal) && r.pres.isEmpty) w .sigma "release"
         fun _ => "a release request takes one class value, has one reply without payload and no precondition"
-      req ((p.requests.filter fun q => q.releases && q.params[0]? == some cls).size == 1) w .sigma "release"
-        fun _ => "two requests release the same class"
-    if let some k := r.fails then
+    if r.fails.isSome then
       req (r.params.map p.kindOf == #[.site] && r.take.isEmpty && r.replies.size == 1 &&
           r.replies.all (fun y => y.payload.map p.kindOf == #[.fault] && y.kind == .fault) && r.pres.isEmpty)
         w .sigma "fails" fun _ => "a request that raises an error takes its site, has one error reply and no precondition"
-      req ((p.requests.filter (·.fails == some k)).size == 1) w .sigma "fails" fun _ => s!"two requests raise {k}"
 
 /-- An operand or literal of a precondition gives a `k`. -/
 def Program.pargOk (p : Program) (tys : Array TyId) (k : Kind) : PArg → Bool
@@ -910,20 +906,78 @@ def Program.preOk (p : Program) (tys : Array TyId) (pr : Pre) : Bool :=
     | none => false
 
 /-- The type names `kindOf` reads as builtin types. -/
-def builtinTyNames : List String := ["int", "bool", "Fault", "Reason", "Site", "Ctx"]
+def builtinTyNames : List String := ["int", "bool", "Fault", "Reason", "Site", "Ctx", "Ticket"]
+
+/-! ## Tables -/
+
+/-- The tables of `p` whose rows a 32-bit word numbers, with their sizes: the
+type table (`TyId`), Σ's storage families, requests and the entries (`OpRef.ref`,
+and a slot's key in the store), Σ① (Core-E's `direct`), each entry's variables
+(`VarId`) and blocks (`BlockId`), and the lists that `UInt32` positions index:
+a request's parameters (`take`, `borrows`), a reply's payload and a contract's
+inputs and outputs (`Program.ownPos`). The executor numbers them in 32-bit
+words too, with `0xFFFFFFFF` for none (src/exec/code.h and exec.h on
+rebuild-0.6). -/
+def Program.tableSizes (p : Program) : List (String × Nat) :=
+  [("the type table", p.types.size), ("Σ①", p.contracts.size), ("Σ③", p.storages.size),
+    ("Σ⑤", p.requests.size), ("the entries", p.entries.size)] ++
+  p.requests.toList.flatMap (fun r => (s!"the parameters of {r.name}", r.params.size) ::
+    r.replies.toList.map fun y => (s!"the payload of {r.name} {y.tag}", y.payload.size)) ++
+  p.contracts.toList.flatMap (fun c =>
+    [(s!"the inputs of {c.name}", c.inputs.size), (s!"the outputs of {c.name}", c.outputs.size)]) ++
+  p.entries.toList.flatMap fun e =>
+    [(s!"the variables of {e.name}", e.vars.size), (s!"the blocks of {e.name}", e.blocks.size)]
+
+/-- A table of `p` with `bound` rows or more. Admission takes `noRef` for
+`bound`, so that a row's number converts to `UInt32` and back unchanged and
+is never `noRef`. -/
+def Program.oversized (p : Program) (bound : Nat) : Option String :=
+  (p.tableSizes.find? (bound ≤ ·.2)).map (·.1)
+
+/-- The first key `ks` lists twice. -/
+def firstDup {α : Type} [BEq α] : List α → Option α
+  | [] => none
+  | k :: ks => if ks.contains k then some k else firstDup ks
+
+/-- No key of `table` names two rows. -/
+def reqKeys {α : Type} [BEq α] (w : Where) (table : String) (name : α → String) (ks : List α) : CheckM Unit :=
+  match firstDup ks with
+  | some k => fail w .sigma "unique" fun _ => s!"{name k} is listed twice in {table}"
+  | none => .ok ()
+
+/-- Each key a lookup reads names one row of its table (§8.2.2). Types are
+hash-consed, so the type table lists a type once; the named types, the builtin
+ones included, Σ①, Σ③, Σ⑤ and the entries go by name, a request's replies by
+tag, a contract's exits by kind; one request at most releases a given type
+(`EProgram.releaseOf`) or raises a given program error (`EProgram.failOf`).
+The builtin primitives Σ④ are distinct by definition. -/
+def checkKeys (p : Program) : CheckM Unit := do
+  reqKeys {} "the type table" (fun _ => "a type") p.types.toList
+  reqKeys {} "the type names, builtin ones included" id (builtinTyNames ++ p.typeDecls.toList.map TypeDecl.name)
+  reqKeys {} "Σ①" id (p.contracts.toList.map (·.name))
+  reqKeys {} "Σ③" id (p.storages.toList.map (·.name))
+  reqKeys {} "Σ⑤" id (p.requests.toList.map (·.name))
+  reqKeys {} "the entries" id (p.entries.toList.map (·.name))
+  reqKeys {} "the release requests" (fun t => (p.className t).getD s!"type {t}")
+    (p.requests.toList.filterMap fun r => if r.releases then r.params[0]? else none)
+  reqKeys {} "the requests that raise an error" id (p.requests.toList.filterMap (·.fails))
+  forIdx p.requests.size fun k =>
+    let r := p.requests[k]?.getD default
+    reqKeys { entry := r.name } "its replies" (s!"reply {·}") (r.replies.toList.map (·.tag))
+  forIdx p.contracts.size fun k =>
+    let c := p.contracts[k]?.getD default
+    reqKeys { entry := c.name } "its exits" ExitKind.tag (c.exits.toList.map (·.kind))
 
 /-- Σ tables the subset reads. -/
 def checkSigma (p : Program) : CheckM Unit := do
-  -- `noRef` must not name a type.
-  req (p.types.size < noRef.toNat) {} .sigma "types" fun _ => "too many types"
+  req (p.oversized noRef.toNat).isNone {} .sigma "size"
+    fun _ => s!"{(p.oversized noRef.toNat).getD ""} has more rows than a 32-bit word numbers"
+  checkKeys p
   forIdx p.typeDecls.size fun k =>
     match p.typeDecls[k]?.getD default with
-    | .cls n base _ => do
-      req (!builtinTyNames.contains n) { entry := n } .sigma "class-name"
-        fun _ => s!"a class may not take the builtin type name {n}"
-      if let some b := base then
-        req (p.isClass b && (p.chain n).eraseDups.length == (p.chain n).length) { entry := n } .sigma "base"
-          fun _ => s!"the base class {b} is not a class, or the bases form a cycle"
+    | .cls n (some b) _ =>
+      req (p.isClass b && (p.chain n).eraseDups.length == (p.chain n).length) { entry := n } .sigma "base"
+        fun _ => s!"the base class {b} is not a class, or the bases form a cycle"
     | _ => .ok ()
   forIdx p.storages.size fun k => do
     let st := p.storages[k]?.getD default
@@ -951,7 +1005,6 @@ def checkSigma (p : Program) : CheckM Unit := do
         fun _ => s!"argument {j}: a holding is taken or borrowed, and only a holding is taken"
     forIdx r.replies.size fun j => do
       let y := r.replies[j]?.getD default
-      req ((r.replies.filter (·.tag == y.tag)).size == 1) w .sigma "reply" fun _ => s!"reply {y.tag} listed twice"
       req (y.payload.all fun t => p.subsetTy t && !p.borrowish t) w .subset "request"
         fun _ => "reply type outside the subset"
   req (p.callPres.all (p.preOk #[])) { entry := "call direct" } .sigma "pre"
