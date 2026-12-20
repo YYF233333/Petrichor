@@ -1,0 +1,132 @@
+/-
+Theorem 2, step 3, first case: Core-E evaluates an atom, Core-K does not move.
+
+Also the measure on Core-E states that every step Core-K does not mirror
+lowers: the size `gen`'s termination uses, read off the Core-E control and
+continuation.
+-/
+import CoreE.Proof.Match
+import CoreE.Proof.Simulation
+
+namespace CoreE
+open CoreK
+
+/-- Size of a Core-E continuation frame, as `SFrame.sz` for the static one; a
+`join` frame, which has no static counterpart, counts 1. -/
+def Frame.sz : Frame → Nat
+  | .values _ rest => Expr.szs rest + 1
+  | .let_ _ b => b.sz + 1
+  | .seq b => b.sz + 1
+  | .scope => 2
+  | .op _ _ rest => Expr.szs rest + 2
+  | .await => 2
+  | .case arms => Expr.armsSz arms + 1
+  | .join _ => 1
+  | .replace _ => 2
+  | .jump _ _ rest => Expr.szs rest + 2
+  | .ret _ rest => Expr.szs rest + 2
+  | .fail => 2
+
+def kontSz : List Frame → Nat
+  | [] => 0
+  | f :: k => f.sz + kontSz k
+
+def Next.w : Next → Nat
+  | .ret _ => 2
+  | _ => 0
+
+def Ctl.sz : Ctl → Nat
+  | .eval e => e.sz
+  | .ret _ => 1
+  | .exec .. => 2
+  | .park _ => 2
+  | .clean _ n => n.w
+
+/-- The measure of the simulation: what is left of the Core-E control and
+continuation. -/
+def μE (x : State × List Event) : Nat := x.1.ctl.sz + kontSz x.1.kont
+
+/-- One traced Core-E step from a running state that neither emits an event
+nor waits. -/
+theorem tE_quiet {p : EProgram} {e : EEntry} {h : THost} {st : State} {tr : List Event}
+    (hrun : st.status = .run) (hev : eventE p st = none) (hw : waitsE p st = false) :
+    tE p e h (st, tr) = (stepE p e st (h tr), tr) := by
+  simp [tE, tstep, traced, hrun, hev, hw]
+
+theorem impl_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {c : Cfg} {ss : List Stmt}
+    {ed : Edge} {a : Atom} (h : Impl cx ke T W c ss ed) (hc : c.ctl = .eval (.atom a)) :
+    ∃ a', Res c.gam a a' ∧ Impl cx ke T W { c with ctl := .ret [a'] } ss ed := by
+  cases h with
+  | silent hs hi =>
+    cases hs <;> simp_all
+    exact ⟨_, by assumption, by assumption⟩
+  | _ => simp_all
+
+theorem codeAt_eval {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {c : Cfg}
+    {fr : CoreK.Frame} {x : Expr} (h : CodeAt cx ke T W c fr) (hc : c.ctl = .eval x) :
+    ∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge := by
+  rcases h with h | ⟨_, _, _, _, _, _, _, _, _, _, _, _, h1, -⟩
+  · exact h
+  · rw [hc] at h1; cases h1
+
+/-- Evaluating an atom: Core-E returns its value, Core-K stays, the measure falls. -/
+theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
+    {h : THost} {x : State × List Event} {y : CoreK.State × List Event} {a : Atom}
+    (hR : SimRel cx ke T W eid x y) (hrun : x.1.status = .run) (hc : x.1.ctl = .eval (.atom a)) :
+    SimRel cx ke T W eid (tE cx.p cx.e h x) y ∧ μE (tE cx.p cx.e h x) < μE x := by
+  obtain ⟨st, tr⟩ := x
+  obtain ⟨htr, hst, hsto, hm⟩ := hR
+  simp only at hrun hc htr hst hsto hm
+  obtain ⟨c, fr, hstack, hm⟩ := hm hrun
+  rcases hm with ⟨σ, vs, M⟩ | M
+  · -- The configuration evaluates the same atom.
+    have hcc : c.ctl = .eval (.atom a) := by
+      have := M.ctl; rw [hc] at this
+      cases hcl : c.ctl <;> rw [hcl] at this <;> simp [CtlRel] at this
+      rw [this]
+    obtain ⟨blk, hblk, himpl⟩ := codeAt_eval M.code hcc
+    obtain ⟨a', hres, himpl'⟩ := impl_atom himpl hcc
+    -- Core-E finds the value the configuration's atom has.
+    obtain ⟨ev, hev, hag⟩ : ∃ ev, evalAtomE st.env a = some ev ∧ VAgree (Match.ctx σ st c fr) ev a' := by
+      cases a with
+      | var v =>
+        have hin : v ∈ vs := by
+          have := M.wellScoped _ hc
+          refine Classical.byContradiction fun hn => ?_
+          simp [scopeOk, hn] at this
+        obtain ⟨ev, h1, h2⟩ := M.agree v hin a' hres
+        exact ⟨ev, h1, h2⟩
+      | lit l =>
+        obtain ⟨hl, rfl⟩ := hres
+        obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hl
+        refine ⟨{ v := w }, by simp [evalAtomE, hw], ?_, ?_, ?_⟩
+        · simp [evalAtom, hw]
+        · intro t ht; cases ht
+        · intro z hz; cases hz
+    have hstep : tE cx.p cx.e h (st, tr) = ({ st with ctl := .ret [ev] }, tr) := by
+      rw [tE_quiet hrun (by simp [eventE, hc]) (by simp [waitsE, hc])]
+      simp [stepE, hrun, hc, evalE, hev]
+    rw [hstep]
+    refine ⟨⟨htr, hst, hsto, fun _ => ⟨{ c with ctl := .ret [a'] }, fr, hstack, Or.inl ⟨σ, vs, ?_⟩⟩⟩, ?_⟩
+    · exact { entry := M.entry
+              code := Or.inl ⟨blk, hblk, himpl'⟩
+              ctl := by simpa [CtlRel, Match.ctx] using LRel.cons hag LRel.nil
+              wellScoped := by intro e' he'; cases he'
+              agree := M.agree
+              held := M.held
+              distinct := M.distinct
+              vals := M.vals
+              ledger := M.ledger
+              tags := M.tags
+              envTags := M.envTags
+              depth := M.depth
+              kont := by
+                have := M.kont
+                simp only [KontOk, hcc] at this ⊢
+                exact this
+              labels := M.labels }
+    · simp [μE, Ctl.sz, hc, Expr.sz]
+  · obtain ⟨_, _, _, _, _, _, h1, -⟩ := M.next
+    rw [hc] at h1; cases h1
+
+end CoreE
