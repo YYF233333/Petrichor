@@ -284,8 +284,6 @@ structure LCx where
   p : EProgram
   e : EEntry
   c : Contract
-  /-- Per entry of `p`, whether it can exit by stop (`stopsOf`). -/
-  stops : Array Bool := #[]
 
 def LCx.sig (cx : LCx) : Program := cx.p.sigma
 
@@ -483,44 +481,6 @@ def scopeDefs (e : EEntry) (vs : List EVar) (ls : List Label) : List (Label × L
 end
 
 /-! ## Stops -/
-
-/-- Whether op `o` can stop the task: a request with a stop reply, or an entry
-that can stop (`st`, per entry). -/
-def opStops (p : EProgram) (st : Array Bool) : Op → Bool
-  | .ask r => ((p.sigma.requests[r.toNat]?).map fun rq => rq.replies.any (·.kind == .stop)).getD false
-  | .direct f => st[f.toNat]?.getD false
-  | _ => false
-
-mutual
-/-- Whether evaluating an expression can stop the task: it waits, or runs an
-op that can stop. -/
-def Expr.stops (p : EProgram) (st : Array Bool) : Expr → Bool
-  | .atom _ => false
-  | .values es | .ret es | .jump _ es => Expr.stopsL p st es
-  | .op o es _ => opStops p st o || Expr.stopsL p st es
-  | .let_ _ x b | .seq x b => x.stops p st || b.stops p st
-  | .scope _ x | .fail _ x | .replace _ x => x.stops p st
-  | .await _ _ => true
-  | .case x arms => x.stops p st || Expr.stopsA p st arms
-  | .join defs x => Expr.stopsD p st defs || x.stops p st
-def Expr.stopsL (p : EProgram) (st : Array Bool) : List Expr → Bool
-  | [] => false
-  | x :: xs => x.stops p st || Expr.stopsL p st xs
-def Expr.stopsA (p : EProgram) (st : Array Bool) : List (String × List EVar × Expr) → Bool
-  | [] => false
-  | (_, _, b) :: as => b.stops p st || Expr.stopsA p st as
-def Expr.stopsD (p : EProgram) (st : Array Bool) : List (Label × List JParam × Expr) → Bool
-  | [] => false
-  | (_, _, b) :: ds => b.stops p st || Expr.stopsD p st ds
-end
-
-/-- Per entry, whether it can exit by stop: the least solution, reached after
-at most one round per entry. The lowering gives a `call` a stop arm exactly
-when its entry can stop, which is when that entry's Core-K has an `end stop`
-(Core-K admission reads the latter). -/
-def stopsOf (p : EProgram) : Array Bool :=
-  (List.range (p.entries.size + 1)).foldl (init := p.entries.map fun _ => false) fun st _ =>
-    p.entries.map (·.body.stops p st)
 
 /-! ## Exits -/
 
@@ -956,8 +916,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       if cx.sig.isBorrow t && heldVar c.held a then
         need (heldVar held a) s!"direct {ke.name} lends a value it also takes"
     let c1 : Cfg := { c with ctl := .ret [], held, gam := forget c.gam (movedVars c.held (picks as.toArray take)) }
-    -- An entry that cannot stop needs no stop arm.
-    let exits := ce.exits.toList.filter fun x => x.kind != .stop || cx.stops[f.toNat]?.getD false
+    -- A sync context never stops: a caller that runs only in sync(i) takes no stop arm.
+    let exits := ce.exits.toList.filter fun x => x.kind != .stop || cx.c.ctxs.contains .run
     let arms ← exits.mapM fun x => do
       let tys : List TyId := match x.kind with
         | .ok => ce.outputs.toList
@@ -1071,7 +1031,11 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       return ([], .jump { block := j.block, args := as.toArray })
     | .exit .ok as hand => return ([], .endOk as.toArray hand.toArray)
     | .exit .fault as hand => return ([], .endFault (as.headD (.lit .none)) hand.toArray)
-    | .exit .stop as hand => return ([], .endStop (as.headD (.lit .none)) hand.toArray)
+    | .exit .stop as hand => do
+      -- A sync context never stops (§8.2.3 point 5); Core-K admission needs to
+      -- know that the run is run(t) here, which only a task body tells it so far.
+      need (cx.c.ctxs == [.run]) "a stop where the context may be sync(i)"
+      return ([], .endStop (as.headD (.lit .none)) hand.toArray)
   | .clean (x :: todo) next => do
     let xt ← varTyG x
     let some rel := cx.p.releaseOf xt | throw "no release request for a holding"
@@ -1108,12 +1072,12 @@ decreasing_by
 
 /-! ## Entries and programs -/
 
-def lowerEntry (p : EProgram) (stops : Array Bool) (e : EEntry) : Except String Entry := do
+def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
   let some c := p.sigma.contractOf e.name | throw s!"no contract for {e.name}"
   unless e.params.map (·.2) == c.inputs.toList && e.outputs == c.outputs.toList do
     throw s!"{e.name}: entry head differs from its contract"
   scopeOk e (e.params.map (·.1)) [] e.body
-  let cx : LCx := { p, e, c, stops }
+  let cx : LCx := { p, e, c }
   let go : GenM Unit := do
     let b0 ← reserve "start"
     let xs ← e.params.mapM fun (x, t) => fresh (e.vars[x.toNat]?.getD "p") t
@@ -1132,7 +1096,7 @@ def lowerChecked (p : EProgram) : Except String Program := do
   match checkSigma p.sigma with
   | .ok () => pure ()
   | .error v => throw v.show
-  let entries ← p.entries.mapM (lowerEntry p (stopsOf p))
+  let entries ← p.entries.mapM (lowerEntry p)
   return { p.sigma with entries }
 
 /-- Core-E well-formedness: the rules above hold, so the lowering is defined. -/

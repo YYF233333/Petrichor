@@ -308,8 +308,8 @@ structure Program where
 
 /-! ## Builtin primitives (Σ④) -/
 
-/-- The names are the op table's (src/ops/ops.txt). `and` and `or` short-circuit,
-so they are `case`s, not primitives. -/
+/-- The names are the op table's (src/ops/ops.txt), except `isRun`, which only
+facts name. `and` and `or` short-circuit, so they are `case`s, not primitives. -/
 inductive Prim where
   | addInt | subInt | mulInt | negInt | divInt | modInt
   | eqInt | ltInt | leInt
@@ -318,25 +318,28 @@ inductive Prim where
   | divisorOk
   /-- A check: the active call depth is below 1024 (§4.1.3 point 2). -/
   | depthOk
+  /-- The execution context is `run(t)`: the fact the `run` arm of a `case` on
+  a `Ctx` adds (§8.2.3 point 5). -/
+  | isRun
   deriving Repr, DecidableEq, Inhabited
 
 def Prim.all : Array Prim :=
   #[.addInt, .subInt, .mulInt, .negInt, .divInt, .modInt, .eqInt, .ltInt, .leInt, .notBool, .eqBool,
-    .divisorOk, .depthOk]
+    .divisorOk, .depthOk, .isRun]
 
 def Prim.name : Prim → String
   | .addInt => "addInt" | .subInt => "subInt" | .mulInt => "mulInt" | .negInt => "negInt"
   | .divInt => "divInt" | .modInt => "modInt"
   | .eqInt => "eqInt" | .ltInt => "ltInt" | .leInt => "leInt"
   | .notBool => "notBool" | .eqBool => "eqBool"
-  | .divisorOk => "divisorOk" | .depthOk => "depthOk"
+  | .divisorOk => "divisorOk" | .depthOk => "depthOk" | .isRun => "isRun"
 
 /-- The position of a primitive in `Prim.all`. -/
 def Prim.idx : Prim → Nat
   | .addInt => 0 | .subInt => 1 | .mulInt => 2 | .negInt => 3 | .divInt => 4 | .modInt => 5
   | .eqInt => 6 | .ltInt => 7 | .leInt => 8
   | .notBool => 9 | .eqBool => 10
-  | .divisorOk => 11 | .depthOk => 12
+  | .divisorOk => 11 | .depthOk => 12 | .isRun => 13
 
 theorem Prim.all_idx (q : Prim) : Prim.all[q.idx]? = some q := by
   cases q <;> rfl

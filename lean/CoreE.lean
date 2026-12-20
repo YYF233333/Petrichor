@@ -12,4 +12,3 @@ import CoreE.Proof.Match
 import CoreE.Proof.Preserve
 import CoreE.Proof.StepAtom
 import CoreE.Proof.StepPush
-import CoreE.Proof.StepStmt

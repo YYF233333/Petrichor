@@ -153,6 +153,15 @@ def runCases : List RunCase := [
   { file := "accept/adopt.k", entry := "adopt", args := [.obj 1, .int 3]
     store := [(("child", [.obj 1]), .obj 9)], script := [reply 0 []]
     expect := "ok(3) gives []" },
+  -- The stop self-check: sync(i) never stops; run(t) stops once a stop is planned.
+  { file := "accept/stop-check.k", entry := "helper", args := [.ctx .sync 0], expect := "ok(5) gives []" },
+  { file := "accept/stop-check.k", entry := "helper", args := [.ctx .run 7], expect := "ok(6) gives []" },
+  { file := "accept/stop-check.k", entry := "helper", args := [.ctx .run 7]
+    store := [(("rt.task_plan", [.obj 7]), .reason 3)], expect := "stop(reason3) gives []" },
+  { file := "accept/stop-check.k", entry := "body", args := [.ctx .run 7]
+    store := [(("rt.task_plan", [.obj 7]), .reason 3)], expect := "stop(reason3) gives []" },
+  { file := "accept/stop-check.k", entry := "host", args := [.ctx .sync 0]
+    store := [(("rt.task_plan", [.obj 7]), .reason 3)], expect := "ok(5) gives []" },
   { file := "accept/clear.k", entry := "clear", args := [.obj 1]
     store := [(("child", [.obj 1]), .obj 5)], script := [reply 0 [], reply 0 []]
     expect := "ok(true) gives []" },
