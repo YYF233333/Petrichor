@@ -86,6 +86,7 @@ def lex (s : String) : Except String (Array (Tok × Nat)) := Id.run do
 structure RawBlockContract where
   entry : String
   block : String
+  uses : Array String
   facts : Array (String × Array (Sum UInt32 (Sum String Lit)))
   holds : Array String
   borrows : Array String
@@ -560,10 +561,11 @@ def parseRawBlockContract : P RawBlockContract := do
   let line := ((← get).toks[(← get).pos]?.map (·.2)).getD 0
   let entry ← ident
   let block ← ident
+  let uses ← if ← isKw "uses" then advance; listOf "[" "]" ident else pure #[]
   let facts ← if ← isKw "facts" then advance; listOf "[" "]" parseRawFact else pure #[]
   let holds ← if ← isKw "holds" then advance; listOf "[" "]" ident else pure #[]
   let borrows ← if ← isKw "borrows" then advance; listOf "[" "]" ident else pure #[]
-  return { entry, block, facts, holds, borrows, line }
+  return { entry, block, uses, facts, holds, borrows, line }
 
 /-- Resolves names a block contract line uses inside its entry. -/
 def resolveBlockContract (r : RawBlockContract) (e : Entry) (vm : HashMap String VarId) :
@@ -590,6 +592,11 @@ def resolveBlockContract (r : RawBlockContract) (e : Entry) (vm : HashMap String
         vars := v'; vm := m'
         out := out.push (CArg.var x)
     facts := facts.push { pred, args := out : Fact }
+  let mut uses := #[]
+  for n in r.uses do
+    let (x, v', m') := res vars vm n
+    vars := v'; vm := m'
+    uses := uses.push x
   let mut holds := #[]
   for n in r.holds do
     let (x, v', m') := res vars vm n
@@ -602,7 +609,7 @@ def resolveBlockContract (r : RawBlockContract) (e : Entry) (vm : HashMap String
     borrows := borrows.push x
   let blk := e.blocks[k]!
   unless blk.contract.isEmpty do throw s!"line {r.line}: block {r.block} of {r.entry} has two contracts"
-  let blocks := e.blocks.set! k { blk with contract := { facts, holds, borrows } }
+  let blocks := e.blocks.set! k { blk with contract := { uses, facts, holds, borrows } }
   return { e with blocks, vars }
 
 /-! ## Linking op references -/
@@ -756,6 +763,7 @@ def Program.print (p : Program) : String := Id.run do
       let c := b.contract
       if !c.isEmpty then
         out := out ++ s!"block {e.name} {b.name}"
+        if !c.uses.isEmpty then out := out ++ " uses [" ++ commas (c.uses.toList.map v) ++ "]"
         if !c.facts.isEmpty then out := out ++ " facts [" ++ commas (c.facts.toList.map (fact e.vars)) ++ "]"
         if !c.holds.isEmpty then out := out ++ " holds [" ++ commas (c.holds.toList.map v) ++ "]"
         if !c.borrows.isEmpty then out := out ++ " borrows [" ++ commas (c.borrows.toList.map v) ++ "]"

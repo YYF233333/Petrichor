@@ -50,8 +50,7 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
   have G := good hc he
   have hc' : (ctxOf p eid).c = c := by
     have := G.entry.contract; rw [hcon] at this; exact (Option.some.inj this).symm
-  have hn := G.dom.nonempty
-  simp only [ctxOf_e] at hn
+  have hn := G.entry.nonempty
   obtain ⟨first, hfirst⟩ : ∃ first, (p.entry eid).blocks[0]? = some first := ⟨_, Array.getElem?_eq_getElem hn⟩
   have hfp := G.entry.firstParams
   have hfh := G.entry.firstHolds
@@ -71,25 +70,17 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
       { entry := eid, block := 0, pc := 0, env := env0, held := pickTokens vs c.take } := by
     simp [enter, hfirst, env0]
   rw [henter]
-  refine ⟨he, hn, G.dom.root, Nat.zero_le _, first.contract.holds.toList, by simpa [Frame.blk, hfirst] using BFb, ?_⟩
+  refine ⟨he, hn, Nat.zero_le _, first.contract.holds.toList, by simpa [Frame.blk, hfirst] using BFb, ?_⟩
   refine ⟨?_, ?_, ?_, by simp only [env0, Env.size_bind, Array.size_replicate]; rfl⟩
   · intro x hx
-    -- Nothing strictly dominates the first block.
+    -- The first block carries nothing over.
     have hp : ∃ k, siteOf (ctxOf p eid).ds x = .param 0 k := by
-      unfold Ctx.inScope at hx
-      split at hx
-      · rename_i d k hs
-        simp only [Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, bne_iff_ne, ne_eq] at hx
-        rcases hx with rfl | ⟨hne, hanc⟩
-        · exact ⟨k, hs⟩
-        · exact absurd (Dom.isAnc_zero G.dom.depth0 hanc) hne
-      · rename_i d j hs
-        simp only [Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, bne_iff_ne, ne_eq,
-          decide_eq_true_eq] at hx
-        rcases hx with ⟨-, hj⟩ | ⟨hne, hanc⟩
-        · omega
-        · exact absurd (Dom.isAnc_zero G.dom.depth0 hanc) hne
-      · simp at hx
+      refine Classical.byContradiction fun hnp => ?_
+      have hu := carried (cx := ctxOf p eid) (by simpa [ctxOf_e] using hfirst) hx
+        (fun k e => hnp ⟨k, e⟩)
+      have h0 := BF.first rfl
+      simp only [ctxOf_e, hfirst, Option.getD_some] at h0
+      simp [h0] at hu
     obtain ⟨k, hk⟩ := hp
     have hreal := (back_real G.entry.back (by rw [hk]; simp)).2
     rw [hk] at hreal
@@ -131,7 +122,7 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
   cases rest with
   | nil => simp [deliver, Inv]
   | cons cf rest' =>
-    obtain ⟨⟨hfe, hb, hreach, hpc, o, args, loc, arms, S, c', hedge, hcallee, hlt, hcon', harms, hrel⟩, hrest⟩ :=
+    obtain ⟨⟨hfe, hb, hpc, o, args, loc, arms, S, c', hedge, hcallee, hlt, hcon', harms, hrel⟩, hrest⟩ :=
       hcallers
     rw [hcon] at hcon'; cases hcon'
     obtain ⟨arm, hfind, hchk⟩ := harms x hx
@@ -148,8 +139,7 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
     rw [hpc] at hchk hrel
     rw [hk] at hchk
     have hdssize := env_size_ds G hrel
-    obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb hreach (j := j)
-      (by rw [hedge]; exact Array.mem_map.mpr ⟨arms[j], Array.getElem_mem hj, rfl⟩) hsite hchk (payload := vs) (acquired := given)
+    obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (j := j) hsite hchk (payload := vs) (acquired := given)
       (hpl cf.entry) (hpty cf.entry) hrel.env
       (by rw [hgiven]; exact held_arm G.entry.back hdssize hsite (by rw [hbl]; exact hpl cf.entry) hrel.scope hrel.held _)
       hrel.size

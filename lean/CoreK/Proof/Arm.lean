@@ -66,9 +66,7 @@ theorem bind_params {cx : Ctx} (hsites : validateSites cx = .ok ()) (hback : val
 
 theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
     (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
-    (hreach : (ctxOf p fr.entry).dom.reached fr.block)
     {arm : ArmCtx} {S : List VarId} {t : Target}
-    (ht : t ∈ (p.entry fr.entry).blocks[fr.block].edge.targets)
     (hchk : checkTarget (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size arm S t
       = .ok ())
     (henv : EnvOk p (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size fr.env)
@@ -77,16 +75,19 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
     (hsize : fr.env.size = (p.entry fr.entry).vars.size) :
     ∃ fr', goto p fr t = .ok fr' ∧ FrameOk p fr' ∧ fr'.entry = fr.entry ∧ fr'.held = fr.held := by
   have G := good hc hfe
-  obtain ⟨htn, hrt, -⟩ := G.dom.edge fr.block hb hreach t ht
-  obtain ⟨tb, htb⟩ : ∃ tb, (p.entry fr.entry).blocks[t.block.toNat]? = some tb :=
-    ⟨_, Array.getElem?_eq_getElem htn⟩
+  obtain ⟨tb, htb⟩ : ∃ tb, (p.entry fr.entry).blocks[t.block.toNat]? = some tb := by
+    simp only [checkTarget, ctxOf_e] at hchk
+    split at hchk
+    · rename_i tb h; exact ⟨tb, h⟩
+    · simp [fail] at hchk
+  have htn : t.block.toNat < (p.entry fr.entry).blocks.size := (Array.getElem?_eq_some_iff.mp htb).1
   have BF := G.blocks t.block.toNat htn
   have BFs := BF.scope
   have BFp := BF.params
   have BFb := BF.body
   simp only [ctxOf_e, htb, Option.getD_some, ctxOf_p] at BFs BFp BFb
   simp only [checkTarget, ctxOf_e, htb, Except.bind_unit_ok, req_ok, beq_iff_eq] at hchk
-  obtain ⟨hlen, hargs, hholds⟩ := hchk
+  obtain ⟨hlen, hargs, huses, hholds⟩ := hchk
   -- The arguments evaluate to values of the parameter types.
   obtain ⟨vs, hvs, hty⟩ := atoms_eval (ctxOf_p p fr.entry) henv harm (as := t.args) (ts := tb.params.map (·.2))
     (by simpa using hlen) (fun j hj => by simpa using BFp j (by simpa using hj))
@@ -99,7 +100,7 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
     (b := t.block.toNat) (by simpa [ctxOf_e] using htb) hvl
   refine ⟨{ fr with block := t.block.toNat, pc := 0, env := Env.bind fr.env (tb.params.toList.map (·.1)) vs },
     by simp [goto, htb, hvs], ?_, rfl, rfl⟩
-  refine ⟨hfe, htn, hrt, Nat.zero_le _, tb.contract.holds.toList, ?_, ?_⟩
+  refine ⟨hfe, htn, Nat.zero_le _, tb.contract.holds.toList, ?_, ?_⟩
   · simpa [Frame.blk, htb] using BFb
   refine ⟨?_, ?_, ?_, ?_⟩
   · -- Every variable in scope on arrival has a value of its type.
@@ -122,7 +123,10 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
       simp only [htb']
       simpa using this
     · have hnp : ∀ k, siteOf (ctxOf p fr.entry).ds x ≠ .param t.block.toNat k := fun k e => hp ⟨k, e⟩
-      have hin := scope_transfer G.dom G.entry.back hb hreach ht hx hnp
+      have hu := carried (cx := ctxOf p fr.entry) (by simpa [ctxOf_e] using htb) hx hnp
+      obtain ⟨j, hj, hjx⟩ := Array.mem_iff_getElem.mp (Array.contains_iff_mem.mp hu)
+      have hin := forIdx_ok huses j hj
+      simp only [Array.getElem?_eq_getElem hj, Option.getD_some, hjx, req_ok] at hin
       obtain ⟨v, hv, hvt⟩ := henv x hin
       exact ⟨v, by rw [hkeep x hnp]; exact hv, hvt⟩
   · intro x hx
@@ -219,9 +223,7 @@ theorem held_arm {cx : Ctx} (hback : validateSitesBack cx = .ok ()) {fr : Frame}
 
 theorem takeArm_ok (hc : check p = .ok ()) {fr : Frame}
     (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
-    (hreach : (ctxOf p fr.entry).dom.reached fr.block)
     {S : List VarId} {tys : Array TyId} {give : Array UInt32} {arm : Arm} {j : Nat}
-    (ht : arm.target ∈ (p.entry fr.entry).blocks[fr.block].edge.targets)
     (hsite : ∀ k (hk : k < arm.binds.size), siteOf (ctxOf p fr.entry).ds arm.binds[k] = .arm fr.block j k)
     (hchk : checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S tys give arm
       = .ok ())
@@ -239,7 +241,7 @@ theorem takeArm_ok (hc : check p = .ok ()) {fr : Frame}
   have hdssize : fr.env.size = (ctxOf p fr.entry).ds.size := by rw [hsize, G.entry.dsSize]
   obtain ⟨hget, hkeep⟩ := bind_binds G.entry.back hdssize hsite (payload := payload) (by omega)
   let fr1 : Frame := { fr with env := Env.bind fr.env arm.binds.toList payload, held := fr.held ++ acquired }
-  obtain ⟨fr', hg, hok, he, -⟩ := goto_ok hc (fr := fr1) hfe hb hreach ht hchk
+  obtain ⟨fr', hg, hok, he, -⟩ := goto_ok hc (fr := fr1) hfe hb hchk
     (fun x hx => by
       obtain ⟨v, hv, hvt⟩ := henv x hx
       exact ⟨v, by rw [hkeep x (not_arm_of_scope hx)]; exact hv, hvt⟩)

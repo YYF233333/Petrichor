@@ -63,7 +63,6 @@ theorem exitTys_size_stop (cx : Ctx) (c : Contract) : (exitTys cx c .stop).size 
 theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List Frame} {inp : Input}
     (hrun : st.status = .run) (hstack : st.stack = fr :: rest) (hstore : p.storeOk st.store)
     (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
-    (hreach : (ctxOf p fr.entry).dom.reached fr.block)
     (hpc : fr.pc = (p.entry fr.entry).blocks[fr.block].stmts.size) {S : List VarId}
     (hchk : checkEdge (ctxOf p fr.entry) fr.block S (p.entry fr.entry).blocks[fr.block].edge
       (p.entry fr.entry).blocks[fr.block].stmts.size = .ok ())
@@ -85,7 +84,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
   | jump t =>
     rw [hedge] at hchk
     simp only [checkEdge] at hchk
-    obtain ⟨f, hf, hok, he, -⟩ := goto_ok hc hfe hb hreach (by rw [hedge]; simp [Edge.targets]) hchk hrel.env
+    obtain ⟨f, hf, hok, he, -⟩ := goto_ok hc hfe hb hchk hrel.env
       ArmOk.empty hrel.held hrel.size
     simp only [hf]
     exact inv_of hrun hstore hok (he ▸ hcallers)
@@ -117,7 +116,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         obtain ⟨hmem, -⟩ := findArm_mem hfind
         obtain ⟨j, hj, hjeq⟩ := arm_index hmem
         subst hjeq
-        obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb hreach (harmt j hj) (hsite j hj) (hca j hj rfl)
+        obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (hsite j hj) (hca j hj rfl)
           (payload := []) (acquired := []) rfl (fun k h1 => by simp at h1) hrel.env
           (by simp [Env.bind_nil_right, pickVars]; exact hrel.held) hrel.size
         simp only [hf]
@@ -167,7 +166,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           have hca := forIdx_ok harms j hj
           simp only [Array.getElem?_eq_getElem hj, Option.getD_some, htag] at hca
           simp only [refine] at hca
-          obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb hreach (harmt j hj) (hsite j hj) hca
+          obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (hsite j hj) hca
             (payload := []) (acquired := []) rfl (fun k h1 => by simp at h1) hrel.env
             (by
               simp only [Env.bind_nil_right, pickVars, List.append_nil,
@@ -192,7 +191,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           have hz : arms[j].binds[0]? = some arms[j].binds[0] := Array.getElem?_eq_getElem (by omega)
           simp only [refine, hz] at hca
           obtain ⟨hget, hkeep⟩ := bind_binds G.entry.back hdssize (hsite j hj) (payload := [w]) (by simp [hbl])
-          obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb hreach (harmt j hj) (hsite j hj) hca
+          obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (hsite j hj) hca
             (payload := [w]) (acquired := []) (by simp)
             (fun k h1 h2 hs => by
               simp at h1; subst h1
@@ -249,7 +248,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               simp [Program.entry, hce]
             simp only [hce, hcon, hvs, he']
             refine inv_of hrun hstore (enter_ok hc hlt (by rw [hent]; exact hcon) hvty) ?_
-            refine ⟨⟨hfe, hb, hreach, (hblk ▸ hpc : fr.pc = (fr.blk p).stmts.size), o, args, loc, arms, S', c,
+            refine ⟨⟨hfe, hb, (hblk ▸ hpc : fr.pc = (fr.blk p).stmts.size), o, args, loc, arms, S', c,
               (by show (fr.blk p).edge = _; rw [hblk, hedge]), rfl, hlt,
               (by show p.contractOf (p.entry o.ref.toNat).name = some c; rw [hent]; exact hcon), ?_, ?_⟩, hcallers⟩
             · intro x hx
@@ -308,8 +307,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             have hbl : arms[j].binds.size = y.payload.size := by
               have := this; simp only [checkArm, Except.bind_unit_ok, req_ok, beq_iff_eq] at this; exact this.1
             have hal := hasTys_length hans
-            obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb hreach (fr := { fr with held := h' })
-              (by rw [hedge]; exact Array.mem_map.mpr ⟨arms[j], Array.getElem_mem hj, rfl⟩)
+            obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (fr := { fr with held := h' })
               hsite this (payload := ans) (acquired := pickTokens ans y.give) (by simpa using hal)
               (fun k h1 h2 _ => by
                 have := hasTys_get hans k h1 (by simpa using h2)
@@ -347,9 +345,9 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         cases inp with
         | resume v store' =>
           obtain ⟨hvt, hstore'⟩ := hin
-          obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb hreach (j := 0)
+          obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (j := 0)
             (arm := { tag := "resume", binds := #[z], target := t1 })
-            (by rw [hedge]; simp [Edge.targets]) (fun k hk => by simp at hk; subst hk; simpa using hz) h1
+            (fun k hk => by simp at hk; subst hk; simpa using hz) h1
             (payload := [v]) (acquired := []) rfl
             (fun k h1 h2 _ => by simp at h1; subst h1; simpa using hvt) hrel.env
             (by
@@ -361,9 +359,9 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           exact inv_of hrun hstore' hok (he ▸ hcallers)
         | stop w store' =>
           obtain ⟨⟨n, rfl⟩, hstore'⟩ := hin
-          obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb hreach (j := 1)
+          obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (j := 1)
             (arm := { tag := "stop", binds := #[r], target := t2 })
-            (by rw [hedge]; simp [Edge.targets]) (fun k hk => by simp at hk; subst hk; simpa using hr) h2
+            (fun k hk => by simp at hk; subst hk; simpa using hr) h2
             (payload := [.reason n]) (acquired := []) rfl
             (fun k h1 h2 hs => by
               simp at h1; subst h1
@@ -461,7 +459,7 @@ theorem step_inv (hc : check p = .ok ()) {st : State} {inp : Input} (hinv : Inv 
     | nil => simp [hst, StackOk] at hstack
     | cons fr rest =>
       rw [hst] at hstack
-      obtain ⟨⟨hfe, hb, hreach, hpcle, S, hcheck, hrel⟩, hcallers⟩ := hstack
+      obtain ⟨⟨hfe, hb, hpcle, S, hcheck, hrel⟩, hcallers⟩ := hstack
       simp only
       have hblk := frame_blk hb
       simp only [Frame.blk, Array.getElem?_eq_getElem hb, Option.getD_some] at hcheck hpcle ⊢
@@ -474,7 +472,7 @@ theorem step_inv (hc : check p = .ok ()) {st : State} {inp : Input} (hinv : Inv 
         simp only at he hbk hpc1
         subst he hbk hpc1
         simp only [Inv, hs, StackOk]
-        refine ⟨hstore', ⟨hfe, hb, hreach, ?_, S', ?_, ⟨hrel1.env, hrel1.scope, hrel1.held, hrel1.size⟩⟩, hcallers⟩
+        refine ⟨hstore', ⟨hfe, hb, ?_, S', ?_, ⟨hrel1.env, hrel1.scope, hrel1.held, hrel1.size⟩⟩, hcallers⟩
         · simp [Frame.blk, Array.getElem?_eq_getElem hb]; omega
         · simpa [Frame.blk, Array.getElem?_eq_getElem hb] using hnext
       · rename_i hlt
@@ -483,9 +481,9 @@ theorem step_inv (hc : check p = .ok ()) {st : State} {inp : Input} (hinv : Inv 
         rw [hpc] at hrel
         have hinv : Inv p st := by
           simp only [Inv, hs, hst, StackOk]
-          exact ⟨hstore, ⟨hfe, hb, hreach, by simpa [Frame.blk, Array.getElem?_eq_getElem hb] using hpcle, S,
+          exact ⟨hstore, ⟨hfe, hb, by simpa [Frame.blk, Array.getElem?_eq_getElem hb] using hpcle, S,
             by simpa [Frame.blk, Array.getElem?_eq_getElem hb] using hcheck, hpc ▸ hrel⟩, hcallers⟩
-        exact edge_ok hc hs hst hstore hfe hb hreach hpc hedge hrel hcallers hinv hin
+        exact edge_ok hc hs hst hstore hfe hb hpc hedge hrel hcallers hinv hin
 
 theorem run_inv (hc : check p = .ok ()) {host : Host} (hhost : host.ok p) :
     ∀ (fuel : Nat) (st : State), Inv p st → Inv p (run p host fuel st)
@@ -538,7 +536,7 @@ theorem exit_clean_of_inv (hc : check p = .ok ()) {st : State} {fr : Frame} {res
     (hinv : Inv p st) (hrun : st.status = .run) (hst : st.stack = fr :: rest)
     (hpc : ¬ fr.pc < (fr.blk p).stmts.size) : ExitClean p fr := by
   simp only [Inv, hrun, hst, StackOk] at hinv
-  obtain ⟨-, ⟨hfe, hb, -, hpcle, S, hcheck, hrel⟩, -⟩ := hinv
+  obtain ⟨-, ⟨hfe, hb, hpcle, S, hcheck, hrel⟩, -⟩ := hinv
   have G := good hc hfe
   have hcx := ctxOf_p p fr.entry
   have hchk := checkFrom_edge hcheck hpc

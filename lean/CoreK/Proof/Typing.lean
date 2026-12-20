@@ -1,5 +1,5 @@
 /-
-Typing of values and atoms, primitives, and the recorded dominator tree.
+Typing of values and atoms, and primitives.
 -/
 import CoreK.Proof.Basic
 
@@ -192,50 +192,5 @@ theorem Prim.eval_ok (pr : Prim) (vs : List Value) (h : Value.hasKinds vs pr.sig
   (first
     | (cases a <;> cases b <;> simp_all [Value.ofKind, Prim.eval, Prim.sig])
     | (cases a <;> simp_all [Value.ofKind, Prim.eval, Prim.sig]))
-
-/-! ## The recorded dominator tree -/
-
-theorem Dom.climb_add (d : Dom) : ∀ (m n b : Nat), d.climb (m + n) b = (d.climb n b).bind (d.climb m)
-  | m, 0, b => by simp [Dom.climb]
-  | m, n + 1, b => by
-    rw [show m + (n + 1) = (m + n) + 1 by omega]
-    simp only [Dom.climb]
-    split
-    · exact Dom.climb_add d m n _
-    · rfl
-
-theorem Dom.isAnc_iff {d : Dom} {a b : Nat} :
-    d.isAnc a b = true ↔ d.depthOf a ≤ d.depthOf b ∧ d.climb (d.depthOf b - d.depthOf a) b = some a := by
-  simp [Dom.isAnc]
-
-theorem Dom.isAnc_trans {d : Dom} {a b c : Nat} (h1 : d.isAnc a b = true) (h2 : d.isAnc b c = true) :
-    d.isAnc a c = true := by
-  rw [Dom.isAnc_iff] at *
-  refine ⟨by omega, ?_⟩
-  have : d.depthOf c - d.depthOf a = (d.depthOf b - d.depthOf a) + (d.depthOf c - d.depthOf b) := by omega
-  rw [this, Dom.climb_add, h2.2]
-  simpa using h1.2
-
-/-- A proper ancestor of `t` is an ancestor of its recorded immediate dominator. -/
-theorem Dom.isAnc_idom {d : Dom} {a t m : Nat} (hm : d.idomOf t = some m)
-    (hdep : d.depthOf t = d.depthOf m + 1) (h : d.isAnc a t = true) (hne : a ≠ t) : d.isAnc a m = true := by
-  rw [Dom.isAnc_iff] at *
-  obtain ⟨hle, hc⟩ := h
-  cases hk : d.depthOf t - d.depthOf a with
-  | zero => rw [hk] at hc; simp [Dom.climb] at hc; exact absurd hc.symm hne
-  | succ k =>
-    rw [hk] at hc
-    simp only [Dom.climb, hm] at hc
-    refine ⟨by omega, ?_⟩
-    rw [show d.depthOf m - d.depthOf a = k by omega]
-    exact hc
-
-theorem Dom.isAnc_zero {d : Dom} {a : Nat} (h0 : d.depthOf 0 = 0) (h : d.isAnc a 0 = true) : a = 0 := by
-  rw [Dom.isAnc_iff, h0] at h
-  have : d.depthOf 0 - d.depthOf a = 0 := by omega
-  rw [h0] at this
-  rw [this] at h
-  simp [Dom.climb] at h
-  exact h.2.symm
 
 end CoreK

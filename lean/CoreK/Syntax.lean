@@ -118,16 +118,18 @@ structure Fact where
   args : Array CArg
   deriving Repr, DecidableEq, Inhabited
 
-/-- Σ② block contract: facts, ordered holdings and live borrows required on
-arrival. Stored with its block. -/
+/-- Σ② block contract: the variables carried over from predecessors, and
+facts, ordered holdings and live borrows required on arrival. Stored with its
+block. -/
 structure BlockContract where
+  uses : Array VarId := #[]
   facts : Array Fact := #[]
   holds : Array VarId := #[]
   borrows : Array VarId := #[]
   deriving Repr, DecidableEq, Inhabited
 
 def BlockContract.isEmpty (c : BlockContract) : Bool :=
-  c.facts.isEmpty && c.holds.isEmpty && c.borrows.isEmpty
+  c.uses.isEmpty && c.facts.isEmpty && c.holds.isEmpty && c.borrows.isEmpty
 
 structure Block where
   name : String

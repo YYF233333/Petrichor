@@ -20,7 +20,7 @@ structure Rel (p : Program) (cx : Ctx) (b i : Nat) (S : List VarId) (fr : Frame)
 that describes it. -/
 def FrameOk (p : Program) (fr : Frame) : Prop :=
   fr.entry < p.entries.size ∧ fr.block < (p.entry fr.entry).blocks.size ∧
-  (ctxOf p fr.entry).dom.reached fr.block ∧ fr.pc ≤ (fr.blk p).stmts.size ∧
+  fr.pc ≤ (fr.blk p).stmts.size ∧
   ∃ S, checkFrom (ctxOf p fr.entry) fr.block (fr.blk p) fr.pc S = .ok () ∧
     Rel p (ctxOf p fr.entry) fr.block fr.pc S fr
 
@@ -28,7 +28,7 @@ def FrameOk (p : Program) (fr : Frame) : Prop :=
 arm that passed the checker from the state left after the call took its holdings. -/
 def CallerOk (p : Program) (cf : Frame) (callee : Nat) : Prop :=
   cf.entry < p.entries.size ∧ cf.block < (p.entry cf.entry).blocks.size ∧
-  (ctxOf p cf.entry).dom.reached cf.block ∧ cf.pc = (cf.blk p).stmts.size ∧
+  cf.pc = (cf.blk p).stmts.size ∧
   ∃ o args loc arms S c, (cf.blk p).edge = .call (.op o) args loc arms ∧ o.ref.toNat = callee ∧
     callee < p.entries.size ∧ p.contractOf (p.entry callee).name = some c ∧
     (∀ x ∈ c.exits, ∃ arm, findArm arms x.kind.tag = some arm ∧
@@ -67,6 +67,7 @@ theorem checkFrom_edge {cx : Ctx} {b : Nat} {blk : Block} {i : Nat} {S : List Va
   simpa [hi] using h
 
 structure BlockFacts (cx : Ctx) (b : Nat) : Prop where
+  first : b = 0 → (cx.e.blocks[b]?.getD default).contract.uses = #[]
   scope : ∀ k (hk : k < (cx.e.blocks[b]?.getD default).contract.holds.size),
     cx.inScope b 0 (cx.e.blocks[b]?.getD default).contract.holds[k] = true
   params : ∀ k (hk : k < (cx.e.blocks[b]?.getD default).params.size),
@@ -75,8 +76,9 @@ structure BlockFacts (cx : Ctx) (b : Nat) : Prop where
 
 theorem block_facts {cx : Ctx} {b : Nat} (h : checkBlock cx b = .ok ()) : BlockFacts cx b := by
   simp only [checkBlock, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨-, hs, hp, hb⟩ := h
-  refine ⟨fun k hk => ?_, fun k hk => ?_, hb⟩
+  obtain ⟨-, hf, -, hs, hp, hb⟩ := h
+  refine ⟨fun h0 => ?_, fun k hk => ?_, fun k hk => ?_, hb⟩
+  · subst h0; simpa using hf
   · have := forIdx_ok hs k hk
     simpa [Array.getElem?_eq_getElem hk] using this
   · have := forIdx_ok hp k hk
@@ -86,12 +88,11 @@ theorem block_facts {cx : Ctx} {b : Nat} (h : checkBlock cx b = .ok ()) : BlockF
 structure Good (p : Program) (eid : Nat) : Prop where
   sigma : SigmaFacts p
   entry : EntryFacts p eid
-  dom : DomFacts (ctxOf p eid)
   blocks : ∀ b, b < (p.entry eid).blocks.size → BlockFacts (ctxOf p eid) b
 
 theorem good (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size) : Good p eid :=
   have ef := entry_facts (check_entry hc he)
-  ⟨sigma_facts (check_sigma hc), ef, dom_facts ef.dom, fun b hb => block_facts (ef.blocks b hb)⟩
+  ⟨sigma_facts (check_sigma hc), ef, fun b hb => block_facts (ef.blocks b hb)⟩
 
 theorem findArm_of_cover {w : Where} {tags : Array String} {arms : Array Arm}
     (h : checkCover w tags arms = .ok ()) {k : Nat} (hk : k < tags.size) :

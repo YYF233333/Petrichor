@@ -12,9 +12,10 @@ function values. Value types are `int`, `bool`, `Fault`, `Reason`, `Site`,
 declared classes, `Empty+B` and `Ticket[B]` for one of the former six `B`.
 `case` takes `bool` or `Empty+B`. Primitives are the builtin table `Prim`.
 
-Each table the checker computes (definition sites, dominators) is validated by
-a separate local check before use, so a wrong computation can only reject a
-program, never admit one.
+The definition-site table the checker computes is validated by a separate
+local check before use, so a wrong computation can only reject a program, never
+admit one. Scope is local: a block sees its parameters, the variables its
+contract carries over, and what it defines itself.
 -/
 import CoreK.Syntax
 
@@ -179,115 +180,12 @@ def varTyAt (e : Entry) : Site → TyId
   | .stmt b i => ((e.blocks[b]?).bind (·.stmts[i]?) |>.map Stmt.ty).getD noRef
   | _ => noRef
 
-/-! ## Dominators -/
-
-structure Dom where
-  reach : Array Bool
-  /-- Immediate dominator; `noRef` for the first block and unreachable blocks. -/
-  idom : Array UInt32
-  depth : Array Nat
-  deriving Inhabited
-
-def Dom.idomOf (d : Dom) (b : Nat) : Option Nat :=
-  match d.idom[b]? with
-  | some m => if m == noRef then none else some m.toNat
-  | none => none
-
-def Dom.depthOf (d : Dom) (b : Nat) : Nat := d.depth[b]?.getD 0
-
-/-- `k` steps up the dominator tree. -/
-def Dom.climb (d : Dom) : Nat → Nat → Option Nat
-  | 0, b => some b
-  | k + 1, b => match d.idomOf b with
-    | some m => d.climb k m
-    | none => none
-
-/-- `a` dominates `b` in the recorded tree (reflexive). -/
-def Dom.isAnc (d : Dom) (a b : Nat) : Bool :=
-  d.depthOf a ≤ d.depthOf b && d.climb (d.depthOf b - d.depthOf a) b == some a
-
-def succs (e : Entry) (b : Nat) : Array Nat :=
-  match e.blocks[b]? with
-  | some blk => (blk.edge.targets.map (·.block.toNat)).filter (· < e.blocks.size)
-  | none => #[]
-
-/-- Reachability, reverse postorder, and immediate dominators by the iterative
-algorithm of Cooper, Harvey and Kennedy. -/
-def computeDom (e : Entry) : Dom := Id.run do
-  let n := e.blocks.size
-  if n == 0 then return { reach := #[], idom := #[], depth := #[] }
-  -- Iterative depth-first search for postorder.
-  let mut reach := Array.replicate n false
-  let mut post : Array Nat := #[]
-  let mut stack : Array (Nat × Nat) := #[(0, 0)]
-  reach := reach.set! 0 true
-  let mut fuel := n * (n + 2) + 2
-  while !stack.isEmpty && fuel > 0 do
-    fuel := fuel - 1
-    let (b, k) := stack.back!
-    let ss := succs e b
-    if h : k < ss.size then
-      stack := stack.set! (stack.size - 1) (b, k + 1)
-      let s := ss[k]
-      if !reach[s]! then
-        reach := reach.set! s true
-        stack := stack.push (s, 0)
-    else
-      stack := stack.pop
-      post := post.push b
-  let mut po := Array.replicate n 0
-  for h : i in [0:post.size] do
-    po := po.set! post[i] i
-  let rpo := post.reverse
-  let mut preds : Array (Array Nat) := Array.replicate n #[]
-  for b in rpo do
-    for s in succs e b do
-      preds := preds.modify s (·.push b)
-  let mut idom : Array Nat := Array.replicate n n
-  idom := idom.set! 0 0
-  let mut changed := true
-  let mut rounds := n + 2
-  while changed && rounds > 0 do
-    changed := false
-    rounds := rounds - 1
-    for b in rpo do
-      if b == 0 then continue
-      let mut cur := n
-      for q in preds[b]! do
-        if idom[q]! == n then continue
-        if cur == n then
-          cur := q
-        else
-          -- Walk both fingers up to their common ancestor.
-          let mut a := q
-          let mut c := cur
-          let mut steps := 2 * n + 2
-          while a != c && steps > 0 do
-            steps := steps - 1
-            while po[a]! < po[c]! && steps > 0 do
-              steps := steps - 1
-              a := idom[a]!
-            while po[c]! < po[a]! && steps > 0 do
-              steps := steps - 1
-              c := idom[c]!
-          cur := a
-      if cur != n && idom[b]! != cur then
-        idom := idom.set! b cur
-        changed := true
-  let mut depth := Array.replicate n 0
-  for b in rpo do
-    if b != 0 && idom[b]! < n then depth := depth.set! b (depth[idom[b]!]! + 1)
-  let idomOut := (List.range n).toArray.map fun b =>
-    if b == 0 || !reach[b]! || idom[b]! ≥ n then noRef else UInt32.ofNat idom[b]!
-  return { reach, idom := idomOut, depth }
-
 /-! ## Per-entry context -/
 
 structure Ctx where
   p : Program
   e : Entry
   ds : Array Site
-  dom : Dom
   /-- This entry's contract λ. -/
   c : Contract
   faultTy : TyId
@@ -295,7 +193,7 @@ structure Ctx where
 
 def ctxOf (p : Program) (eid : Nat) : Ctx :=
   let e := p.entries[eid]?.getD default
-  { p, e, ds := defSites e, dom := computeDom e
+  { p, e, ds := defSites e
     c := (p.contractOf e.name).getD default
     faultTy := p.findTy .fault, reasonTy := p.findTy .reason }
 
@@ -305,13 +203,16 @@ def Ctx.kind (cx : Ctx) (t : TyId) : Kind := cx.p.kindOf t
 
 def Ctx.varName (cx : Ctx) (x : VarId) : String := cx.e.vars[x.toNat]?.getD s!"?{x}"
 
-/-- `x` is defined at position `i` of block `b`: a parameter of `b`, an earlier
-statement of `b`, or a parameter or statement of a block strictly dominating
-`b`. Arm payload names are never in scope. -/
+/-- The variables block `b` carries over from its predecessors. -/
+def Ctx.uses (cx : Ctx) (b : Nat) : Array VarId := ((cx.e.blocks[b]?).map (·.contract.uses)).getD #[]
+
+/-- `x` is available at position `i` of block `b`: a parameter of `b`, an
+earlier statement of `b`, or a parameter or statement of another block that
+`b` carries over. Arm payload names are never in scope. -/
 def Ctx.inScope (cx : Ctx) (b i : Nat) (x : VarId) : Bool :=
   match siteOf cx.ds x with
-  | .param d _ => d == b || (d != b && cx.dom.isAnc d b)
-  | .stmt d j => (d == b && j < i) || (d != b && cx.dom.isAnc d b)
+  | .param d _ => d == b || (d != b && (cx.uses b).contains x)
+  | .stmt d j => (d == b && j < i) || (d != b && (cx.uses b).contains x)
   | _ => false
 
 def Ctx.where_ (cx : Ctx) (b : Nat) : Where :=
@@ -423,6 +324,9 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (t : Targ
   forIdx t.args.size fun j =>
     req (cx.atomOk b n arm (t.args[j]?.getD (.lit .none)) ((tb.params[j]?.map (·.2)).getD noRef)) w .inv1
       "target-type" fun _ => s!"argument {j} to {tb.name}"
+  forIdx tb.contract.uses.size fun j =>
+    req (cx.inScope b n (tb.contract.uses[j]?.getD 0)) w .inv1 "carried"
+      fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, not available here"
   req (S.map Atom.var == tb.contract.holds.toList.map (substParam tb.params t.args)) w .inv2 "edge-holds"
     fun _ => s!"holdings on the edge to {tb.name} differ from its contract"
 
@@ -537,6 +441,12 @@ def checkBlock (cx : Ctx) (b : Nat) : CheckM Unit := do
   let blk := cx.e.blocks[b]?.getD default
   req (blk.contract.facts.isEmpty && blk.contract.borrows.isEmpty) w .subset "contract"
     fun _ => "facts and borrows in a block contract"
+  req (b != 0 || blk.contract.uses.isEmpty) w .inv1 "carried" fun _ => "the first block carries nothing over"
+  forIdx blk.contract.uses.size fun k =>
+    let x := blk.contract.uses[k]?.getD 0
+    req (match siteOf cx.ds x with
+      | .param d _ | .stmt d _ => d != b
+      | _ => false) w .inv1 "carried" fun _ => s!"{cx.varName x} is not defined in another block"
   forIdx blk.contract.holds.size fun k =>
     req (cx.inScope b 0 (blk.contract.holds[k]?.getD 0)) w .inv1 "contract-scope"
       fun _ => s!"contract holding {k} is not defined on arrival"
@@ -577,31 +487,6 @@ def validateSitesBack (cx : Ctx) : CheckM Unit :=
       | .arm b j k =>
         ((cx.e.blocks[b]?).bind (fun blk => (blk.edge.armBinds[j]?).bind (·[k]?)) |>.map (· == v)).getD false
     req real { entry := cx.e.name } .inv1 "vars" fun _ => s!"variable {x}"
-
-/-- The recorded dominator tree is consistent along every edge out of a
-reachable block. -/
-def validateDom (cx : Ctx) : CheckM Unit := do
-  let d := cx.dom
-  let n := cx.e.blocks.size
-  let w : Where := { entry := cx.e.name }
-  req (decide (0 < n) && d.reach[0]?.getD false && d.depthOf 0 == 0) w .inv1 "dom" fun _ => "first block"
-  forIdx n fun b =>
-    if b != 0 && d.reach[b]?.getD false then
-      match d.idomOf b with
-      | some m => req (m < n && d.depthOf b == d.depthOf m + 1) (cx.where_ b) .inv1 "dom" fun _ => "dominator depth"
-      | none => fail (cx.where_ b) .inv1 "dom" fun _ => "no dominator"
-    else .ok ()
-  forIdx n fun src =>
-    if d.reach[src]?.getD false then
-      let ts := ((cx.e.blocks[src]?.map (·.edge.targets)).getD #[])
-      forIdx ts.size fun k =>
-        let tgt := ((ts[k]?.map (·.block.toNat)).getD n)
-        req (tgt < n && d.reach[tgt]?.getD false &&
-            (tgt == 0 || match d.idomOf tgt with
-              | some m => d.isAnc m src
-              | none => false)) (cx.where_ src) .inv1 "dominance"
-          fun _ => s!"edge to block {tgt} leaves its dominator"
-    else .ok ()
 
 def validatePos (w : Where) (code : String) (pos : Array UInt32) (size : Nat) : CheckM Unit :=
   forIdx pos.size fun k =>
@@ -648,9 +533,9 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
   req (e.typeParams.isEmpty && e.inputs == cx.c.inputs && e.outputs == cx.c.outputs) w .inv1 "signature"
     fun _ => "entry head differs from its contract"
   req (cx.ds.size == e.vars.size) w .inv1 "vars" fun _ => "variable table"
+  req (decide (0 < e.blocks.size)) w .inv1 "blocks" fun _ => "the entry has no block"
   validateSites cx
   validateSitesBack cx
-  validateDom cx
   let first := e.blocks[0]?.getD default
   req (first.params.map (·.2) == cx.c.inputs) (cx.where_ 0) .inv1 "first-block"
     fun _ => "first block parameters differ from the entry inputs"

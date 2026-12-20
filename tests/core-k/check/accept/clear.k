@@ -3,8 +3,9 @@ storage child(Node): Node own
 request release(Node) take [0] yields { reply() }
 contract clear(Node) -> (bool) take [0] { ok }
 block clear start holds [o]
-block clear drop holds [o, x]
-block clear done holds [o]
+block clear drop uses [o] holds [o, x]
+block clear done uses [o] holds [o]
+block clear out uses [had]
 
 clear(Node) -> (bool) {
 start(o: Node):
