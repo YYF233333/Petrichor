@@ -82,12 +82,19 @@ def lex (s : String) : Except String (Array (Tok × Nat)) := Id.run do
 
 /-! ## Parser state -/
 
+/-- A fact argument before names are resolved. -/
+inductive RawArg where
+  | pos (i : UInt32)
+  | name (n : String)
+  | lit (l : Lit)
+  | read (s : String) (locs : Array (Sum String Lit))
+
 /-- What a block contract line names before the entries are read. -/
 structure RawBlockContract where
   entry : String
   block : String
   uses : Array String
-  facts : Array (String × Array (Sum UInt32 (Sum String Lit)))
+  facts : Array (String × Array RawArg)
   borrows : Array String
   line : Nat
 
@@ -306,6 +313,49 @@ def parseSwapArgs : P (Array Atom × Option Atom) := do
     | .inr _ => P.fail "Empty or Full(atom) may only come last in swap"
   return (args, new)
 
+/-- An argument of a `check`: an atom, or a slot read `@s(atoms)`. -/
+def parseCheckArg : P CArg := do
+  if ← isSym "@" then
+    advance
+    let s ← ident
+    return .read s (← listOf "(" ")" parseAtom)
+  match ← parseAtom with
+  | .var x => return .var x
+  | .lit l => return .lit l
+
+/-- `q(args)`, or one argument alone. -/
+def parseCheck : P Fact := do
+  match ← peek, ← peekAt 1 with
+  | .ident q, .sym "(" => advance; return { pred := q, args := ← listOf "(" ")" parseCheckArg }
+  | _, _ => return { pred := "", args := #[← parseCheckArg] }
+
+def parsePArg : P PArg := do
+  if ← isSym "#" then
+    advance
+    return .arg (← natLit).toNat
+  match ← parseAtom with
+  | .lit l => return .lit l
+  | .var _ => P.fail "a precondition names operands by position (#i)"
+
+def parseLeaf : P PLeaf := do
+  if ← isSym "@" then
+    advance
+    let s ← ident
+    return .read s (← listOf "(" ")" parsePArg).toList
+  return .val (← parsePArg)
+
+/-- `pre TERM else K`, repeated. -/
+partial def parsePres : P (List Pre) := do
+  if ← isKw "pre" then
+    advance
+    let (check, args) ← match ← peek, ← peekAt 1 with
+      | .ident q, .sym "(" => do advance; pure (q, (← listOf "(" ")" parseLeaf).toList)
+      | _, _ => do pure ("", [← parseLeaf])
+    expectKw "else"
+    let pr : Pre := { check, args, fault := ← ident }
+    return pr :: (← parsePres)
+  else return []
+
 def parseStmt : P Stmt := do
   let dst ← varDef (← ident)
   expectSym ":"
@@ -325,7 +375,8 @@ def parseStmt : P Stmt := do
     let op ← parseOpRef
     let (args, new) ← parseSwapArgs
     return .swap dst ty op args new
-  | k => P.fail s!"expected pure, load or swap, found '{k}'"
+  | "check" => return .check dst ty (← parseCheck)
+  | k => P.fail s!"expected pure, load, swap or check, found '{k}'"
 
 /-- `hand(x, ...)` after an `end`; `hand` is a keyword there. -/
 def parseHand : P (Array VarId) := do
@@ -458,13 +509,17 @@ partial def parseEntry : P (Entry × HashMap String VarId) := do
 
 def parseIdxList : P (Array UInt32) := listOf "[" "]" natLit
 
-def parseFactArg : P (Sum UInt32 (Sum String Lit)) := do
+def parseFactArg : P RawArg := do
   if ← isSym "#" then
     advance
-    return .inl (← natLit)
+    return .pos (← natLit)
+  if ← isSym "@" then
+    advance
+    let s ← ident
+    return .read s (← listOf "(" ")" parseAtomRaw)
   match ← parseAtomRaw with
-  | .inl n => return .inr (.inl n)
-  | .inr l => return .inr (.inr l)
+  | .inl n => return .name n
+  | .inr l => return .lit l
 where
   parseAtomRaw : P (Sum String Lit) := do
     match ← peek with
@@ -477,15 +532,18 @@ where
     | .sym "ℓ" => advance; return .inr (.loc "ℓ")
     | t => P.fail s!"expected a fact argument, found {t.show}"
 
-def parseRawFact : P (String × Array (Sum UInt32 (Sum String Lit))) := do
+/-- `q(args)`, or one slot read `@s(...)` alone (`pred` empty). -/
+def parseRawFact : P (String × Array RawArg) := do
+  if ← isSym "@" then return ("", #[← parseFactArg])
   let pred ← ident
   return (pred, ← listOf "(" ")" parseFactArg)
 
-def posFact (f : String × Array (Sum UInt32 (Sum String Lit))) : P Fact := do
+def posFact (f : String × Array RawArg) : P Fact := do
   let args ← f.2.mapM fun
-    | .inl i => pure (CArg.pos i)
-    | .inr (.inr l) => pure (CArg.lit l)
-    | .inr (.inl n) => P.fail s!"contract facts name inputs by position (#i), not '{n}'"
+    | .pos i => pure (CArg.pos i)
+    | .lit l => pure (CArg.lit l)
+    | .name n => P.fail s!"contract facts name inputs by position (#i), not '{n}'"
+    | .read s _ => P.fail s!"a contract precondition reads no slot, not {s}"
   return { pred := f.1, args }
 
 def parseTypeDecl : P TypeDecl := do
@@ -494,9 +552,8 @@ def parseTypeDecl : P TypeDecl := do
   expectSym "="
   if ← isKw "class" then
     advance
-    unless params.isEmpty do P.fail "a class takes no type parameters here"
     let base ← if ← isKw "extends" then advance; pure (some (← ident)) else pure none
-    return .cls name base
+    return .cls name base params
   return .sum name params (← parseTy)
 
 def parseStorage : P Storage := do
@@ -508,8 +565,9 @@ def parseStorage : P Storage := do
   let mut shared := false
   if ← isKw "ro" then advance; access := .read
   if ← isKw "shared" then advance; shared := true
+  let pres ← parsePres
   let empty ← if ← isKw "empty" then advance; pure (some (← ident)) else pure none
-  return { name, locators, content, access, shared, empty }
+  return { name, locators, content, access, shared, pres, empty }
 
 partial def parseRequest : P Request := do
   let name ← ident
@@ -519,6 +577,7 @@ partial def parseRequest : P Request := do
   let yields ← if ← isKw "yields" then advance; pure true else pure false
   let releases ← if ← isKw "releases" then advance; pure true else pure false
   let fails ← if ← isKw "fails" then advance; pure (some (← ident)) else pure none
+  let pres ← parsePres
   expectSym "{"
   let mut replies := #[]
   while !(← isSym "}") do
@@ -531,7 +590,7 @@ partial def parseRequest : P Request := do
       | _, _ => pure .normal
     replies := replies.push { tag, payload, kind }
   advance
-  return { name, params, take, borrows, yields, releases, fails, replies }
+  return { name, params, take, borrows, yields, releases, fails, pres, replies }
 
 partial def parseContract : P Contract := do
   let name ← ident
@@ -601,12 +660,22 @@ def resolveBlockContract (r : RawBlockContract) (e : Entry) (vm : HashMap String
     let mut out := #[]
     for a in args do
       match a with
-      | .inl i => out := out.push (CArg.pos i)
-      | .inr (.inr l) => out := out.push (CArg.lit l)
-      | .inr (.inl n) =>
+      | .pos i => out := out.push (CArg.pos i)
+      | .lit l => out := out.push (CArg.lit l)
+      | .name n =>
         let (x, v', m') := res vars vm n
         vars := v'; vm := m'
         out := out.push (CArg.var x)
+      | .read s locs =>
+        let mut ls := #[]
+        for l in locs do
+          match l with
+          | .inr l => ls := ls.push (Atom.lit l)
+          | .inl n =>
+            let (x, v', m') := res vars vm n
+            vars := v'; vm := m'
+            ls := ls.push (Atom.var x)
+        out := out.push (CArg.read s ls)
     facts := facts.push { pred, args := out : Fact }
   let mut uses := #[]
   for n in r.uses do
@@ -641,6 +710,7 @@ def Program.link (p : Program) : Program :=
     | .pure x t o as => .pure x t (r prims o) as
     | .load x t o as => .load x t (r stores o) as
     | .swap x t o as n => .swap x t (r stores o) as n
+    | .check x t f => .check x t f
   let edge : Edge → Edge
     | .call (.op o) xs l arms => .call (.op (r ents o)) xs l arms
     | .ask o xs l arms => .ask (r reqs o) xs l arms
@@ -657,9 +727,11 @@ partial def parseProgram : P Program := do
   let mut raws := #[]
   let mut entries := #[]
   let mut maps := #[]
+  let mut callPres := []
   repeat
     match ← peek, ← peekAt 1 with
     | .eof, _ => break
+    | .ident "call", .ident "direct" => advance; advance; callPres ← parsePres
     | .ident "type", .ident _ => advance; typeDecls := typeDecls.push (← parseTypeDecl)
     | .ident "storage", .ident _ => advance; storages := storages.push (← parseStorage)
     | .ident "request", .ident _ => advance; requests := requests.push (← parseRequest)
@@ -676,7 +748,7 @@ partial def parseProgram : P Program := do
     | .ok e => entries := entries.set! k e
     | .error msg => throw msg
   let s ← get
-  return Program.link { types := s.types, typeDecls, storages, requests, contracts, entries }
+  return Program.link { types := s.types, typeDecls, storages, requests, contracts, callPres, entries }
 
 def parse (text : String) : Except String Program := do
   let toks ← lex text
@@ -711,6 +783,32 @@ def showLit : Lit → String
 
 def commas (xs : List String) : String := ", ".intercalate xs
 
+def showPArg : PArg → String
+  | .arg i => s!"#{i}"
+  | .lit l => showLit l
+
+def showLeaf : PLeaf → String
+  | .val a => showPArg a
+  | .read s ls => "@" ++ s ++ "(" ++ commas (ls.map showPArg) ++ ")"
+
+def showPres (prs : List Pre) : String :=
+  String.join <| prs.map fun pr =>
+    let t := commas (pr.args.map showLeaf)
+    s!" pre {if pr.check.isEmpty then t else pr.check ++ "(" ++ t ++ ")"} else {pr.fault}"
+
+/-- A fact, with variables named by `v`. -/
+def showFact (v : VarId → String) (f : Fact) : String :=
+  let atom : Atom → String
+    | .var x => v x
+    | .lit l => showLit l
+  let carg : CArg → String
+    | .pos i => s!"#{i}"
+    | .var x => v x
+    | .lit l => showLit l
+    | .read s ls => "@" ++ s ++ "(" ++ commas (ls.toList.map atom) ++ ")"
+  if f.pred.isEmpty then commas (f.args.toList.map carg)
+  else f.pred ++ "(" ++ commas (f.args.toList.map carg) ++ ")"
+
 def showIdx (xs : Array UInt32) : String := "[" ++ commas (xs.toList.map toString) ++ "]"
 
 def Program.print (p : Program) : String := Id.run do
@@ -718,7 +816,9 @@ def Program.print (p : Program) : String := Id.run do
   let mut out := ""
   for d in p.typeDecls do
     match d with
-    | .cls n b => out := out ++ s!"type {n} = class{(b.map (" extends " ++ ·)).getD ""}\n"
+    | .cls n b ps =>
+      let tp := if ps.isEmpty then "" else "[" ++ commas ps.toList ++ "]"
+      out := out ++ s!"type {n}{tp} = class{(b.map (" extends " ++ ·)).getD ""}\n"
     | .sum n ps body =>
       let ps := if ps.isEmpty then "" else "[" ++ commas ps.toList ++ "]"
       out := out ++ s!"type {n}{ps} = {ty body}\n"
@@ -726,6 +826,7 @@ def Program.print (p : Program) : String := Id.run do
     out := out ++ s!"storage {s.name}({commas (s.locators.toList.map ty)}): {ty s.content}"
     if s.access == .read then out := out ++ " ro"
     if s.shared then out := out ++ " shared"
+    out := out ++ showPres s.pres
     if let some k := s.empty then out := out ++ s!" empty {k}"
     out := out ++ "\n"
   for r in p.requests do
@@ -735,6 +836,7 @@ def Program.print (p : Program) : String := Id.run do
     if r.yields then out := out ++ " yields"
     if r.releases then out := out ++ " releases"
     if let some k := r.fails then out := out ++ s!" fails {k}"
+    out := out ++ showPres r.pres
     out := out ++ " {"
     for y in r.replies do
       out := out ++ s!" {y.tag}({commas (y.payload.toList.map ty)})"
@@ -743,17 +845,13 @@ def Program.print (p : Program) : String := Id.run do
       | .fault => out := out ++ " fault"
       | .stop => out := out ++ " stop"
     out := out ++ " }\n"
+  if !p.callPres.isEmpty then out := out ++ "call direct" ++ showPres p.callPres ++ "\n"
   let tps (xs : Array TypeParam) : String :=
     if xs.isEmpty then "" else
     "[" ++ commas (xs.toList.map fun x => match x.bound with
       | none => x.name
       | some b => x.name ++ ": " ++ ty b) ++ "]"
-  let carg (vars : Array String) : CArg → String
-    | .pos i => s!"#{i}"
-    | .var x => vars[x.toNat]?.getD s!"?{x}"
-    | .lit l => showLit l
-  let fact (vars : Array String) (f : Fact) : String :=
-    f.pred ++ "(" ++ commas (f.args.toList.map (carg vars)) ++ ")"
+  let fact (vars : Array String) (f : Fact) : String := showFact (fun x => vars[x.toNat]?.getD s!"?{x}") f
   for c in p.contracts do
     out := out ++ s!"contract {c.name}{tps c.typeParams}({commas (c.inputs.toList.map ty)}) -> ({commas (c.outputs.toList.map ty)})"
     match c.ctxs with
@@ -812,6 +910,7 @@ def Program.print (p : Program) : String := Id.run do
             | some a => s!"Full({atom a})"
           let all := if as.isEmpty then last else atoms as ++ ", " ++ last
           out := out ++ s!"    {v x}: {ty t} = swap {opref o}({all})\n"
+        | .check x t f => out := out ++ s!"    {v x}: {ty t} = check {showFact v f}\n"
       match b.edge with
       | .jump t => out := out ++ s!"    jump {target t}\n"
       | .case a xs => out := out ++ s!"    case {atom a}" ++ arms xs

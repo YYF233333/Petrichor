@@ -68,20 +68,40 @@ inductive Callee where
   | var (x : VarId)
   deriving Repr, DecidableEq, Inhabited
 
-/-- The four statements. `ty` is the declared type of `dst`; for `swap` and
+/-- Argument of a fact: an input position of a contract (`#i`), a variable of
+the entry, a literal, or the content of the slot `s(locs)` of the storage
+family named `s` (`@s(locs)`), read where the fact is known. -/
+inductive CArg where
+  | pos (i : UInt32)
+  | var (x : VarId)
+  | lit (l : Lit)
+  | read (s : String) (locs : Array Atom)
+  deriving Repr, DecidableEq, Inhabited
+
+/-- That primitive `pred` gives `true` on `args`; with `pred` empty, that the
+one argument is `true`. A fact whose arguments read slots is about the store
+where it is known (Σ③, Σ⑤ and `call direct` preconditions). -/
+structure Fact where
+  pred : String
+  args : Array CArg
+  deriving Repr, DecidableEq, Inhabited
+
+/-- The statements. `ty` is the declared type of `dst`; for `swap` and
 `pure Empty` it is the whole `Empty+A`. `new = none` is `Empty`, `some a` is
-`Full(a)`. -/
+`Full(a)`. `check` gives whether fact `f` holds now, `false` where a slot it
+reads is `Empty`; it reads slots and writes nothing. -/
 inductive Stmt where
   | pure (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom)
   | load (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom)
   | swap (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom) (new : Option Atom)
+  | check (dst : VarId) (ty : TyId) (f : Fact)
   deriving Repr, DecidableEq, Inhabited
 
 def Stmt.dst : Stmt → VarId
-  | .pure x .. | .load x .. | .swap x .. => x
+  | .pure x .. | .load x .. | .swap x .. | .check x .. => x
 
 def Stmt.ty : Stmt → TyId
-  | .pure _ t .. | .load _ t .. | .swap _ t .. => t
+  | .pure _ t .. | .load _ t .. | .swap _ t .. | .check _ t .. => t
 
 structure Target where
   block : BlockId
@@ -106,19 +126,6 @@ inductive Edge where
   | endOk (vals : Array Atom) (hand : Array VarId)
   | endFault (a : Atom) (hand : Array VarId)
   | endStop (a : Atom) (hand : Array VarId)
-  deriving Repr, DecidableEq, Inhabited
-
-/-- Argument of a fact: an input position of a contract (`#i`), a variable of
-the entry, or a literal. -/
-inductive CArg where
-  | pos (i : UInt32)
-  | var (x : VarId)
-  | lit (l : Lit)
-  deriving Repr, DecidableEq, Inhabited
-
-structure Fact where
-  pred : String
-  args : Array CArg
   deriving Repr, DecidableEq, Inhabited
 
 /-- Σ② block contract: the variables carried over from predecessors, and
@@ -199,6 +206,28 @@ structure Contract where
   effects : Array String
   deriving Repr, DecidableEq, Inhabited
 
+/-- An operand of a precondition term: `#i`, or a literal. -/
+inductive PArg where
+  | arg (i : Nat)
+  | lit (l : Lit)
+  deriving Repr, DecidableEq, Inhabited
+
+/-- An argument of a precondition's check: an operand, or a read `@s(...)` of
+storage family `s` on operands. -/
+inductive PLeaf where
+  | val (a : PArg)
+  | read (s : String) (locs : List PArg)
+  deriving Repr, DecidableEq, Inhabited
+
+/-- `pre TERM else K` (Σ③, Σ⑤, `call direct`): TERM is a check primitive
+`check(args)`, or one `bool` leaf (`check` empty, one argument); `K` is the
+program error raised where it is false. -/
+structure Pre where
+  check : String
+  args : List PLeaf
+  fault : String
+  deriving Repr, DecidableEq, Inhabited
+
 inductive Access where
   | read
   | readWrite
@@ -212,6 +241,8 @@ structure Storage where
   content : TyId
   access : Access
   shared : Bool
+  /-- What reading or writing a slot needs first, checked in order. -/
+  pres : List Pre := []
   /-- The program error a read raises when it finds the slot `Empty`. -/
   empty : Option String := none
   deriving Repr, DecidableEq, Inhabited
@@ -246,18 +277,21 @@ structure Request where
   /-- The request raises the program error of this kind (`rt.fail[K]`): it
   takes the site of the error, and its one reply is that error. -/
   fails : Option String := none
+  /-- What the request needs before it is asked, checked in order. -/
+  pres : List Pre := []
   replies : Array Reply
   deriving Repr, DecidableEq, Inhabited
 
 /-- Named types used by `name[A*]`. Not one of Σ's five tables. -/
 inductive TypeDecl where
-  /-- A reference class, with its direct base class if it has one. -/
-  | cls (name : String) (base : Option String)
+  /-- A reference class, with its direct base class if it has one, and its
+  type parameters (`Task[R]`). -/
+  | cls (name : String) (base : Option String) (params : Array String)
   | sum (name : String) (params : Array String) (body : TyId)
   deriving Repr, DecidableEq, Inhabited
 
 def TypeDecl.name : TypeDecl → String
-  | .cls n _ | .sum n .. => n
+  | .cls n .. | .sum n .. => n
 
 /-- Σ④ is the builtin primitive table in `CoreK.Prim`; it is not written in text. -/
 structure Program where
@@ -266,6 +300,9 @@ structure Program where
   storages : Array Storage
   requests : Array Request
   contracts : Array Contract
+  /-- What every `call` of an entry needs first (`call direct pre ...`), the
+  call depth check; its terms use no operand. -/
+  callPres : List Pre := []
   entries : Array Entry
   deriving Repr, DecidableEq, Inhabited
 

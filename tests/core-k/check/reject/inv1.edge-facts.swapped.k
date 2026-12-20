@@ -16,7 +16,7 @@ start0(a_0: int, b_1: int):
         made(y_2) -> made1(y_2)
     }
 made1(z_3: Node):
-    ok_7: bool = pure divisorOk(b_1)
+    ok_7: bool = check divisorOk(b_1)
     case ok_7 {
         false() -> ok3()
         true() -> bad4()

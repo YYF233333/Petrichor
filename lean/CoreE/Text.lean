@@ -177,9 +177,11 @@ partial def parseProgramE : P EProgram := do
   let mut requests := #[]
   let mut contracts := #[]
   let mut entries := #[]
+  let mut callPres := []
   repeat
     match ← peek, ← peekAt 1 with
     | .eof, _ => break
+    | .ident "call", .ident "direct" => advance; advance; callPres ← parsePres
     | .ident "type", .ident _ => advance; typeDecls := typeDecls.push (← parseTypeDecl)
     | .ident "storage", .ident _ => advance; storages := storages.push (← parseStorage)
     | .ident "request", .ident _ => advance; requests := requests.push (← parseRequest)
@@ -194,7 +196,7 @@ partial def parseProgramE : P EProgram := do
   for st in storages do
     discard <| intern (.emptyPlus st.content)
   let s ← get
-  let sigma : CoreK.Program := { types := s.types, typeDecls, storages, requests, contracts, entries := #[] }
+  let sigma : CoreK.Program := { types := s.types, typeDecls, storages, requests, contracts, callPres, entries := #[] }
   return { sigma, entries }
 
 /-- A `join` parameter whose type carries a holding takes its argument's (§8.2.1). -/

@@ -4,7 +4,7 @@ Executable semantics of the Core-K subset.
 A frame carries its holdings explicitly: `held` lists one object id per
 holding. Releasing or handing over a holding the frame does not have, leaving
 holdings behind at an `end`, reading a variable that has no value, and running
-a primitive outside its precondition are stuck states, not silent steps.
+an op outside its precondition are stuck states, not silent steps.
 
 The host is an adversary bound by Σ. At an `ask` it picks any declared reply
 with payload values of the declared types, and at a `park` it resumes with a
@@ -52,6 +52,33 @@ abbrev Store := HashMap (UInt32 × List Value) Value
 def Program.storeOk (p : Program) (s : Store) : Prop :=
   ∀ (k : UInt32 × List Value) (v : Value), s[k]? = some v →
     p.hasTy v ((p.storages[k.1.toNat]?.map (·.content)).getD noRef) = true
+
+/-! ## Facts on the store -/
+
+/-- The content of slot `s(vs)` of the family named `s`; `none` where the slot
+is `Empty` or no family has the name. -/
+def Program.readSlot (p : Program) (store : Store) (s : String) (vs : List Value) : Option Value :=
+  (p.storageId? s).bind fun i => store[(UInt32.ofNat i, vs)]?
+
+/-- Primitive `pred` gives `true` on `vs`; with `pred` empty, `vs` is `[true]`. -/
+def predHolds (pred : String) (vs : List Value) : Bool :=
+  if pred.isEmpty then vs == [.bool true]
+  else match Prim.byName pred with
+    | some q => q.eval vs == some (.bool true)
+    | none => false
+
+/-- Precondition `pr` holds of operands `vs` on `store`. A read of an `Empty`
+slot makes it false. -/
+def Pre.holds (p : Program) (store : Store) (vs : List Value) (pr : Pre) : Bool :=
+  let arg : PArg → Option Value
+    | .arg i => vs[i]?
+    | .lit l => l.value
+  let leaf : PLeaf → Option Value
+    | .val a => arg a
+    | .read s ls => (ls.mapM arg).bind (p.readSlot store s)
+  match pr.args.mapM leaf with
+  | some ws => predHolds pr.check ws
+  | none => false
 
 /-! ## Frames and states -/
 
@@ -158,6 +185,28 @@ def enter (eid : Nat) (vs : List Value) (taken : List UInt64) : Frame :=
     env := Env.bind (Array.replicate e.vars.size none) (first.params.toList.map (·.1)) vs
     held := taken }
 
+/-- The value of fact argument `a` in a frame: a read gives the slot's content. -/
+def CArg.value (p : Program) (store : Store) (env : Env) : CArg → Option Value
+  | .pos _ => none
+  | .var x => env.get x
+  | .lit l => l.value
+  | .read s ls => (evalAtoms env ls.toList).bind (p.readSlot store s)
+
+/-- Fact `f` holds in a frame. A read of an `Empty` slot makes it false. -/
+def Fact.test (p : Program) (store : Store) (env : Env) (f : Fact) : Bool :=
+  match f.args.toList.mapM (CArg.value p store env) with
+  | some vs => predHolds f.pred vs
+  | none => false
+
+/-- The variables fact `f` reads. -/
+def Fact.vars (f : Fact) : List VarId :=
+  f.args.toList.flatMap fun
+    | .var x => [x]
+    | .read _ ls => ls.toList.filterMap fun
+      | .var x => some x
+      | .lit _ => none
+    | _ => []
+
 def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
   let next (fr' : Frame) (store : Store) : State :=
     { st with stack := { fr' with pc := fr'.pc + 1 } :: rest, store }
@@ -179,9 +228,11 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
       | some v => next { fr with env := Env.bind fr.env [x] [v] } st.store
       | none => st.stuck .badOp
   | .load x _ op args =>
-    match evalAtoms fr.env args.toList with
-    | none => st.stuck .undefined
-    | some vs =>
+    match p.storages[op.ref.toNat]?, evalAtoms fr.env args.toList with
+    | none, _ => st.stuck .badOp
+    | _, none => st.stuck .undefined
+    | some sto, some vs =>
+      if !sto.pres.all (·.holds p st.store vs) then st.stuck .badOp else
       let v := match st.store[(op.ref, vs)]? with
         | some w => Value.full w
         | none => .empty
@@ -191,6 +242,7 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
     | none, _ => st.stuck .badOp
     | _, none => st.stuck .undefined
     | some sto, some vs =>
+      if !sto.pres.all (·.holds p st.store vs) then st.stuck .badOp else
       let key := (op.ref, vs)
       let old := match st.store[key]? with
         | some w => Value.full w
@@ -208,6 +260,10 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
             let h := if p.owns sto.content then h ++ old.tokens else h
             next { fr with env := Env.bind fr.env [x] [old], held := h } (st.store.insert key v)
           | none => st.stuck .unheld
+  | .check x _ f =>
+    if f.vars.all fun y => (fr.env.get y).isSome then
+      next { fr with env := Env.bind fr.env [x] [.bool (f.test p st.store fr.env)] } st.store
+    else st.stuck .undefined
 
 /-- Hands an exit of the top frame to its caller, or finishes the run. Only a
 run's own entry hands holdings to the finisher. -/
@@ -273,6 +329,7 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
       | none, _ => st.stuck .noEntry
       | _, none => st.stuck .undefined
       | some c, some vs =>
+        if !(p.callPresOf c).all (·.holds p st.store vs) then st.stuck .badOp else
         let taken := pickTokens vs (p.ownPos c.inputs)
         match eraseAll fr.held taken with
         | none => st.stuck .unheld
@@ -282,6 +339,7 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
     | none, _ => st.stuck .badOp
     | _, none => st.stuck .undefined
     | some r, some vs =>
+      if !r.pres.all (·.holds p st.store vs) then st.stuck .badOp else
       match eraseAll fr.held (pickTokens vs r.take), inp with
       | none, _ => st.stuck .unheld
       | some held, .reply idx ans store =>

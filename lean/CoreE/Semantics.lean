@@ -479,13 +479,33 @@ def cleanE (st : State) (inp : Input) : List Nat → Next → State
         | none => st.stuck .badInput
       | _ => st.stuck .badInput
 
+/-- The first precondition of op `o` that is false of `args` now (Σ③, Σ⑤,
+`call direct`). -/
+def failedPre (st : State) (o : Op) (args : List EV) : Option Pre :=
+  let pres := match o with
+    | .load s | .swapIn s | .swapOut s => ((p.sigma.storages[s.toNat]?).map Storage.pres).getD []
+    | .ask r => ((p.sigma.requests[r.toNat]?).map Request.pres).getD []
+    | .direct f => p.sigma.callPresOf (contract p ((p.entries[f.toNat]?).getD default))
+    | _ => []
+  pres.find? fun pr => !pr.holds p.sigma st.store (args.map EV.v)
+
+/-- Where a precondition is false, the op is the program error its row names,
+at its site. -/
+def raise (st : State) (pr : Pre) : State :=
+  match p.failOf pr.fault with
+  | some r => { st with ctl := .exec (.ask r) [{ v := .site }] }
+  | none => st.stuck .badOp
+
 def stepE (st : State) (inp : Input) : State :=
   match st.status with
   | .run =>
     match st.ctl with
     | .eval x => evalE p e st x
     | .ret vs => retTo p e st vs
-    | .exec o args => execE p e st inp o args
+    | .exec o args =>
+      match failedPre p st o args with
+      | some pr => raise p st pr
+      | none => execE p e st inp o args
     | .park _ =>
       match inp with
       | .none => st
@@ -498,11 +518,16 @@ def stepE (st : State) (inp : Input) : State :=
 /-- The event of the next step, known before the host answers. -/
 def eventE (st : State) : Option Event :=
   match st.status, st.ctl with
-  | .run, .exec (.load s) args => some (.load s (args.map (·.v)) (oldAt st.store (slotKey s args)))
-  | .run, .exec (.swapIn s) args =>
-    some (.swap s (args.dropLast.map (·.v)) ((args.getLast?).map (·.v)) (oldAt st.store (slotKey s args.dropLast)))
-  | .run, .exec (.swapOut s) args => some (.swap s (args.map (·.v)) none (oldAt st.store (slotKey s args)))
-  | .run, .exec (.ask r) args => some (.ask r (args.map (·.v)))
+  | .run, .exec o args =>
+    -- Where a precondition is false, the step raises its error instead.
+    if (failedPre p st o args).isSome then none else
+    match o with
+    | .load s => some (.load s (args.map (·.v)) (oldAt st.store (slotKey s args)))
+    | .swapIn s =>
+      some (.swap s (args.dropLast.map (·.v)) ((args.getLast?).map (·.v)) (oldAt st.store (slotKey s args.dropLast)))
+    | .swapOut s => some (.swap s (args.map (·.v)) none (oldAt st.store (slotKey s args)))
+    | .ask r => some (.ask r (args.map (·.v)))
+    | _ => none
   | .run, .park t => some (.park t.v)
   | .run, .clean (t :: _) _ =>
     match releaseReq p st t with
@@ -513,7 +538,8 @@ def eventE (st : State) : Option Event :=
 /-- Whether the next step needs the host's answer. -/
 def waitsE (st : State) : Bool :=
   match st.status, st.ctl with
-  | .run, .exec (.ask _) _ | .run, .park _ => true
+  | .run, .exec (.ask r) args => (failedPre p st (.ask r) args).isNone
+  | .run, .park _ => true
   | .run, .clean (t :: _) _ =>
     match releaseReq p st t with
     | .ok (some _) => true
@@ -591,7 +617,10 @@ def returnE (callee : Nat) (cl : Caller) (rest : List Caller) (done : State) (k 
 their own, as Core-K's `call` and `end` are. -/
 def stepP (r : Run) (inp : Input) : Run :=
   match r.top.status, r.top.ctl with
-  | .run, .exec (.direct f) args => callE p r f args
+  | .run, .exec (.direct f) args =>
+    match failedPre p r.top (.direct f) args with
+    | some pr => { r with top := raise p r.top pr }
+    | none => callE p r f args
   | _, _ =>
     let top := stepE p (p.entry r.entry) r.top inp
     match top.status, r.calls with
