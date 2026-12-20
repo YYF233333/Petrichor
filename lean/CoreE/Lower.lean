@@ -62,7 +62,7 @@ inductive SFrame where
   | seq (b : Expr)
   | scope
   | op (o : Op) (loc : String) (done : List Atom) (rest : List Expr)
-  | await
+  | await (loc : String)
   | case (arms : List (String × List EVar × Expr))
   | jump (h : Label) (done : List Atom) (rest : List Expr)
   | ret (done : List Atom) (rest : List Expr)
@@ -84,7 +84,7 @@ inductive SCtl where
   | eval (e : Expr)
   | ret (as : List Atom)
   | exec (o : Op) (loc : String) (as : List Atom)
-  | park (t : Atom)
+  | park (t : Atom) (loc : String)
   /-- Holdings still to release, in this order; they stay in `held` until then. -/
   | clean (todo : List VarId) (next : SNext)
   deriving Inhabited
@@ -158,7 +158,7 @@ def SFrame.sz : SFrame → Nat
   | .seq b => b.sz + 1
   | .scope => 2
   | .op _ _ _ rest => Expr.szs rest + 2
-  | .await => 2
+  | .await _ => 2
   | .case arms => Expr.armsSz arms + 1
   | .jump _ _ rest => Expr.szs rest + 2
   | .ret _ rest => Expr.szs rest + 2
@@ -178,18 +178,18 @@ def SCtl.sz : SCtl → Nat
   | .eval e => e.sz
   | .ret _ => 1
   | .exec .. => 2
-  | .park _ => 2
+  | .park .. => 2
   | .clean _ n => n.w
 
 def SCtl.todo : SCtl → Nat
   | .clean todo _ => todo.length
   | _ => 0
 
-/-- An op may go on to the request that raises its error, which `quiet`
-says needs no check first. -/
+/-- An op, and a wait too deep to resume, may go on to the request that
+raises its error, which `quiet` says needs no check first. -/
 def SCtl.rank (quiet : UInt32 → Bool) : SCtl → Nat
   | .exec (.ask r) .. => if quiet r then 0 else 1
-  | .exec .. => 1
+  | .exec .. | .park .. => 1
   | _ => 0
 
 def Cfg.msr (c : Cfg) : Nat := c.ctl.sz + skSz c.sk
@@ -238,7 +238,7 @@ def SNext.vars : SNext → List VarId
 def SCtl.vars : SCtl → List VarId
   | .eval _ => []
   | .ret as | .exec _ _ as => atomVars as
-  | .park t => atomVars [t]
+  | .park t _ => atomVars [t]
   | .clean todo next => todo ++ next.vars
 
 /-- Variables a configuration can still read, each once, in a fixed order. -/
@@ -704,7 +704,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .scope _ x => gen cx { c with ctl := .eval x, sk := .scope :: c.sk, lvl := c.lvl + 1 }
     | .op o [] l => gen cx { c with ctl := .exec o l [] }
     | .op o (x :: xs) l => gen cx { c with ctl := .eval x, sk := .op o l [] xs :: c.sk }
-    | .await x _ => gen cx { c with ctl := .eval x, sk := .await :: c.sk }
+    | .await x l => gen cx { c with ctl := .eval x, sk := .await l :: c.sk }
     | .case x arms => do
       let base := caseBase c x
       let ob ← openBlock cx "out" base []
@@ -821,9 +821,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | [a], x :: xs => gen cx { c with ctl := .eval x, sk := .op o l (done ++ [a]) xs :: k }
       | [a], [] => gen cx { c with ctl := .exec o l (done ++ [a]), sk := k }
       | _, _ => arityErr
-    | .await :: k =>
+    | .await l :: k =>
       match as with
-      | [t] => gen cx { c with ctl := .park t, sk := k }
+      | [t] => gen cx { c with ctl := .park t l, sk := k }
       | _ => arityErr
     | .case arms :: k =>
       match as with
@@ -1087,7 +1087,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       fill bad (← gen cx { c with ctl := .exec (.ask r') l [.lit (.loc l)] })
       pure (f, bad.block)
     wrapChecks cx c bads [] run
-  | .park t => do
+  | .park t l => do
     need (cx.c.ctxs == [.run]) "await outside a task body"
     need ((exitOf cx .stop).isSome) "the contract has no stop exit"
     let .var q := t | throw "await on a literal"
@@ -1107,10 +1107,20 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let st ← openBlock cx "stopped" eb [reasonTy cx]
     let ce := exitBy cx eb .stop (st.payload.map Atom.var) eb.held
     fill st (← gen cx ce)
+    -- A wake too deep for the call key's precondition raises its error at the
+    -- await's site instead of resuming (§8.2.3 point 5).
+    let deep ← match cx.sig.callPres with
+      | [] => pure none
+      | [pr] => do
+        let ⟨r, _hq⟩ ← raiser cx pr.fault
+        let db ← openBlock cx "deep" c []
+        fill db (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+        pure (some { block := db.block, args := #[] })
+      | _ => throw "the call key has more than one precondition"
     let z ← fresh "v" rt
     let w ← fresh "why" (reasonTy cx)
     let parkCode : List Stmt × Edge :=
-      ([], .park t z { block := ok.block, args := #[Atom.var z] } w { block := st.block, args := #[Atom.var w] })
+      ([], .park t z { block := ok.block, args := #[Atom.var z] } w { block := st.block, args := #[Atom.var w] } deep)
     match planVar cx c with
     | some (cv, s) =>
       let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held

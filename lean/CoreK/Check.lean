@@ -250,16 +250,17 @@ inductive Site where
   | arm (b j k : Nat)
   deriving Repr, DecidableEq, Inhabited
 
-/-- Payload names of each arm of an edge; `park` has two arms. -/
+/-- Payload names of each arm of an edge; `park`'s arms with payload are
+`resume` and `stop`. -/
 def Edge.armBinds : Edge → Array (Array VarId)
   | .case _ arms | .call _ _ _ arms | .ask _ _ _ arms => arms.map (·.binds)
-  | .park _ z _ r _ => #[#[z], #[r]]
+  | .park _ z _ r _ _ => #[#[z], #[r]]
   | _ => #[]
 
 def Edge.targets : Edge → Array Target
   | .jump t => #[t]
   | .case _ arms | .call _ _ _ arms | .ask _ _ _ arms => arms.map (·.target)
-  | .park _ _ t1 _ t2 => #[t1, t2]
+  | .park _ _ t1 _ t2 t3 => #[t1, t2] ++ t3.toArray
   | _ => #[]
 
 /-- Records the last definition site of every variable. `validateSites` then
@@ -780,13 +781,17 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
       match findArm arms y.tag with
       | some arm => checkArm cx b n S' (cx.kept b) y.payload (cx.p.ownPos y.payload) arm
       | none => fail w .inv1 "arm-cover" fun _ => s!"no arm {y.tag}"
-  | .park a z t1 r t2 =>
+  | .park a z t1 r t2 t3 =>
     let .var q := a | fail w .subset "park-literal" fun _ => "park on a literal"
     req (cx.inScope b n q) w .inv1 "undefined" fun _ => s!"park on undefined {cx.varName q}"
     let .ticket ta := cx.kind (cx.varTy q) | fail w .inv1 "ticket" fun _ => "park needs a Ticket[B]"
     req (cx.inRun b) w .inv5 "sync" fun _ => "park where the context may be sync(i), which never waits"
     checkArm cx b n S (cx.kept b) #[ta] #[] { tag := "resume", binds := #[z], target := t1 }
     checkArm cx b n S (cx.kept b) #[cx.reasonTy] #[] { tag := "stop", binds := #[r], target := t2 }
+    match t3, cx.p.callPres with
+    | some t3, _ :: _ => checkArm cx b n S (cx.kept b) #[] #[] { tag := "deep", binds := #[], target := t3 }
+    | none, [] => pure ()
+    | _, _ => fail w .inv1 "arm-cover" fun _ => "park has a deep arm exactly where the call key has a precondition"
   | .endOk vals hand =>
     let some x := cx.c.exits.find? (·.kind == .ok) | fail w .inv5 "exit" fun _ => "the contract has no ok exit"
     req (vals.size == cx.c.outputs.size) w .inv1 "arity" fun _ => s!"ok gives {cx.c.outputs.size}"
@@ -1059,8 +1064,8 @@ def checkSigma (p : Program) : CheckM Unit := do
       let y := r.replies[j]?.getD default
       req (y.payload.all fun t => p.subsetTy t && !p.borrowish t) w .subset "request"
         fun _ => "reply type outside the subset"
-  req (p.callPres.all (p.preOk #[])) { entry := "call direct" } .sigma "pre"
-    fun _ => "the call's precondition is a bool term on reads of read-only families"
+  req (p.callPres.length ≤ 1 && p.callPres.all (p.preOk #[])) { entry := "call direct" } .sigma "pre"
+    fun _ => "the call key has at most one precondition, a bool term on reads of read-only families"
   forIdx p.contracts.size fun k => checkContract p (p.contracts[k]?.getD default)
   checkMarks p
 

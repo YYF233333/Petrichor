@@ -117,7 +117,7 @@ theorem step_await {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opt
     {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {x : Expr} {l : String}
     (hR : SimRel cx ke T W eid (st, tr) y) (hrun : st.status = .run) (hc : st.ctl = .eval (.await x l)) :
     SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr) :=
-  step_push (x := x) (f := .await) (sf := .await) hR hrun hc
+  step_push (x := x) (f := .await) (sf := .await l) hR hrun hc
     (fun _ => by simp [stepE, hrun, hc, evalE])
     (fun c ss ed hcc hi => by
       cases hi with

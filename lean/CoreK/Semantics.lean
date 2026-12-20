@@ -8,7 +8,9 @@ an op outside its precondition are stuck states, not silent steps.
 
 The host is an adversary bound by Σ. At an `ask` it picks any declared reply
 with payload values of the declared types, and at a `park` it resumes with a
-value of the ticket's type or stops the task. It may also not answer yet
+value of the ticket's type or stops the task; a resume on a store where the
+call key's precondition is false (the thread is too deep) enters the park's
+`deep` arm instead of `resume` (§8.2.3 point 5). It may also not answer yet
 (`Input.none`), which leaves the frame waiting. When it answers it may first replace
 every storage slot by any value of the slot's content type, which stands for
 callbacks and other code running while control is away.
@@ -353,9 +355,14 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
           | some arm => move (takeArm p { fr with held } arm ans (pickTokens ans (p.ownPos y.payload))) store
       | some _, .none => st
       | some _, _ => st.stuck .badInput
-  | .park _ z t1 r t2 =>
+  | .park _ z t1 r t2 t3 =>
     match inp with
-    | .resume v store => move (takeArm p fr { tag := "resume", binds := #[z], target := t1 } [v] []) store
+    | .resume v store =>
+      if p.callPres.all (·.holds p store []) then
+        move (takeArm p fr { tag := "resume", binds := #[z], target := t1 } [v] []) store
+      else match t3 with
+        | some t => move (takeArm p fr { tag := "deep", binds := #[], target := t } [] []) store
+        | none => st.stuck .noArm
     | .stop w store => move (takeArm p fr { tag := "stop", binds := #[r], target := t2 } [w] []) store
     | .none => st
     | _ => st.stuck .badInput
@@ -420,7 +427,7 @@ def awaits (st : State) : Await :=
       match p.requests[o.ref.toNat]? with
       | some r => .reply r
       | none => .nothing
-    | .park (.var q) _ _ _ _ =>
+    | .park (.var q) _ _ _ _ _ =>
       let e := p.entry fr.entry
       match p.kindOf (varTyAt e (siteOf (defSites e) q)) with
       | .ticket a => .park a

@@ -40,6 +40,10 @@ its owning inputs from the caller's, runs, and on an `ok` exit its results,
 with holdings on their owning positions, return to the caller; an error or a
 stop exits the caller in turn, as such replies of a request do.
 
+A wake from `await` checks the call key's precondition on the store it
+finds, as the resumed code counts a layer again; where it is false, the
+`await` raises that error at its site instead of resuming.
+
 A final entry (a task body or an independent `sync(i)`, marked `final` in its
 contract) releases nothing when it exits: `return`, an error or a stop hands
 what the frame still holds, in establishment order, to the finisher (§5.3.2),
@@ -556,7 +560,12 @@ def stepE (st : State) (inp : Input) : State :=
     | .park _ =>
       match inp with
       | .none => st
-      | .resume v store => checked p e { st with store } (.ret [{ v }])
+      | .resume v store =>
+        -- A resume counts a layer again: a wake too deep raises the call
+        -- key's error instead (§8.2.1, `await`).
+        match p.sigma.callPres.find? (!·.holds p.sigma store []) with
+        | some pr => raise p { st with store } pr
+        | none => checked p e { st with store } (.ret [{ v }])
       | .stop w store => exitAll p e { st with store } .stop w
       | _ => st.stuck .badInput
     | .clean todo next => cleanE p st inp todo next

@@ -120,7 +120,10 @@ inductive Edge where
   | case (scrut : Atom) (arms : Array Arm)
   | call (callee : Callee) (args : Array Atom) (loc : String) (arms : Array Arm)
   | ask (op : OpRef) (args : Array Atom) (loc : String) (arms : Array Arm)
+  /-- `onDeep`: where a wake that fails the call key's precondition goes
+  (§8.2.3 point 5); present exactly where Σ's call key has one. -/
   | park (ticket : Atom) (resume : VarId) (onResume : Target) (stop : VarId) (onStop : Target)
+      (onDeep : Option Target)
   /-- `hand` lists, in establishment order, the holdings a final exit hands to
   the finisher (§5.3.2); empty for an entry entered by `call`. -/
   | endOk (vals : Array Atom) (hand : Array VarId)

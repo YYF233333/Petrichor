@@ -419,8 +419,14 @@ def parseEdge : P Edge := do
     expectSym ")"
     expectSym "->"
     let t2 ← parseTarget
+    let t3 ← if ← isSym "," then
+        advance
+        expectKw "deep"
+        expectSym "->"
+        pure (some (← parseTarget))
+      else pure none
     expectSym "}"
-    return .park a z t1 r t2
+    return .park a z t1 r t2 t3
   | "end" =>
     match ← ident with
     | "ok" =>
@@ -458,7 +464,8 @@ def Edge.mapTargets (f : BlockId → BlockId) : Edge → Edge
   | .case a arms => .case a (arms.map fun r => { r with target.block := f r.target.block })
   | .call c xs l arms => .call c xs l (arms.map fun r => { r with target.block := f r.target.block })
   | .ask o xs l arms => .ask o xs l (arms.map fun r => { r with target.block := f r.target.block })
-  | .park a z t1 r t2 => .park a z { t1 with block := f t1.block } r { t2 with block := f t2.block }
+  | .park a z t1 r t2 t3 =>
+    .park a z { t1 with block := f t1.block } r { t2 with block := f t2.block } (t3.map fun t => { t with block := f t.block })
   | e => e
 
 def parseTypeParams : P (Array TypeParam) := do
@@ -920,8 +927,11 @@ def Program.print (p : Program) : String := Id.run do
           | .var x => v x
         out := out ++ s!"    call {callee}({atoms xs}) @{l}" ++ arms ys
       | .ask o xs l ys => out := out ++ s!"    ask {opref o}({atoms xs}) @{l}" ++ arms ys
-      | .park a z t1 r t2 =>
-        out := out ++ s!"    park {atom a} \{\n        resume({v z}) -> {target t1},\n        stop({v r}) -> {target t2}\n    }\n"
+      | .park a z t1 r t2 t3 =>
+        let deep := match t3 with
+          | some t => s!",\n        deep -> {target t}"
+          | none => ""
+        out := out ++ s!"    park {atom a} \{\n        resume({v z}) -> {target t1},\n        stop({v r}) -> {target t2}{deep}\n    }\n"
       | .endOk xs h => out := out ++ s!"    end ok({atoms xs})" ++ hand h ++ "\n"
       | .endFault a h => out := out ++ s!"    end fault({atom a})" ++ hand h ++ "\n"
       | .endStop a h => out := out ++ s!"    end stop({atom a})" ++ hand h ++ "\n"
