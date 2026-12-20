@@ -448,6 +448,8 @@ def rejectCases : List (String × String) := [
   -- Only a task body sleeps (§8.2.3 point 5): a run-only entry that is not final cannot wait.
   ("reject/await-callee.e", "await outside a task body"),
   ("reject/heldat.e", "a0 is not defined here"),
+  -- A holding has one place (§8.2.1): two `at x` parameters of one definition would share x's.
+  ("reject/heldat-twice.e", "two parameters take over the same holding"),
   ("reject/heldat-literal.e", "held at y: it carries no holding"),
   ("reject/jointy.e", "a join parameter has a type outside the subset"),
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
