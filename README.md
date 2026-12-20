@@ -88,7 +88,7 @@ func restart_cast(enemy: Node3D):
 
 ### 工具链、性能与真实项目验证
 
-内置编辑器支持补全、悬停类型、跳转定义、查找引用、重命名、快速修复、格式化、断点和函数体热重载。在场景面板重命名或移动节点时，脚本里的对应路径也会同步更新。除内置编辑器外，还提供 VS Code 扩展、`pet` 命令行工具和 LSP 桥接，并可与项目里的 GDScript 插件和 C# 代码直接混用。完整规则见[语言规范](docs/language-spec.zh.md)。
+内置编辑器支持补全、悬停类型、跳转定义、查找引用、重命名、快速修复、格式化、断点和函数体热重载。在场景面板重命名或移动节点时，脚本里的对应路径也会同步更新。除内置编辑器外，还提供 VS Code 扩展、`pet` 命令行工具和 LSP 桥接，并可与项目里的 GDScript 插件和 C# 代码直接混用。完整规则见[语言规范](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.zh.md)。
 
 在微基准测试中，纯计算比 GDScript 快 1.2 到 3.5 倍，引擎属性读写快约 1.6 倍。调用引擎方法、发信号和创建对象主要耗时在引擎内部，两者表现相近，项目启动时间也持平（[基准数据](https://github.com/YYF233333/Petrichor/blob/6fddfd68f736fceb4ff35ece6b3af3b4870ee351/docs/architecture.md#4-性能)）。
 
@@ -124,7 +124,7 @@ Petrichor 处于 0.x 预览阶段（自首个公开版 0.1 起），目标是在
 - **适合**：已大量使用带类型 GDScript、能接受 0.x 期间代码随语义调整的项目。
 - **移动端与 Web**：0.4 起可以导出到 Android（7.0 及以上）和 Web，CI 在模拟器和浏览器中运行它们；ARM 架构的 Android 设备还没有实际运行过。插件包里也有 iOS 的库，但还没测过，暂不支持 iOS。
 - **稳定承诺**：0.9 之前语义还可能调整，不兼容的改动都列在 [CHANGELOG](CHANGELOG.md) 里。从 0.9 起，升级不会悄悄改变现有代码的含义：规则有变时，旧写法会报编译错误。
-- **与 GDScript 的差异**：少数写法与 GDScript 相同、行为却不同，也不报编译错误。[语言规范](docs/language-spec.zh.md#12-与-gdscript-的关系)逐条列出了它们，0.9 之前都可以讨论。
+- **与 GDScript 的差异**：少数写法与 GDScript 相同、行为却不同，也不报编译错误。[语言规范](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.zh.md#12-与-gdscript-的关系)逐条列出了它们，0.9 之前都可以讨论。
 - **字节码与 lint**：字节码不跨构建版本兼容，升级后需要重编全部脚本。编辑器 lint 和标准库扩展还没有加入，也不绑定哪一版，做好了就随下一版发布。
 - **迁移与退路**：`pet migrate` 把需要你判断的地方都留作编译错误，并附上快速修复。0.5 起，带 `@tool` 的脚本和它的继承树也按普通脚本的规则迁移。没有用到独有特性的脚本随时可以转回 GDScript。用到 `struct`、`Result` 等特性的文件不会转回，工具列出每一处。
 - **引擎版本**：支持 Godot 4.5 及之后的版本。4.7 之前 Godot 不告知哪些场景有未保存的改动，所以有几项编辑器功能的做法不同，见[旧版本 Godot](docs/getting-started.zh.md#旧版本-godot)。
@@ -161,12 +161,12 @@ Petrichor 处于 0.x 预览阶段（自首个公开版 0.1 起），目标是在
 ### 用户文档
 
 - [上手指南](docs/getting-started.zh.md)：安装、升级、支持平台、VS Code 集成、`pet` 命令行与从源码构建
-- [语言规范](docs/language-spec.zh.md)：完整语言规则（另附[英文版](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.md)）
+- [语言规范](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.zh.md)：完整语言规则（另附[英文版](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.md)）
 
 ### 设计与实现
 
 - [实现架构](docs/architecture.md)：编译器、虚拟机实现、性能基准与推进路线
-- [设计说明](docs/design-notes.md)：规则背后的取舍、语料计数与被否决的方案
+- [设计说明](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/design-notes.md)：规则背后的取舍、语料计数与被否决的方案
 - [引擎事实](docs/engine-facts.md)：所依赖的引擎行为及源码出处
 - [语料调查](https://github.com/YYF233333/petrichor-corpus)：覆盖语料 v1（20 个 Godot 4 项目）与 v2（200 个项目），附复现脚本与规则依据索引
 

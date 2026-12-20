@@ -2,7 +2,7 @@
 
 English: [v0.5.0](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/tour.md)
 
-这份导览写给会 GDScript 的人。它逐项介绍 Petrichor 新增的东西，每项配一个完整的脚本。文中每个脚本都用 `pet check` 编译过，每条报错都是它实际打印的内容。完整规则见[语言规范](language-spec.zh.md)。
+这份导览写给会 GDScript 的人。它逐项介绍 Petrichor 新增的东西，每项配一个完整的脚本。文中每个脚本都用 `pet check` 编译过，每条报错都是它实际打印的内容。完整规则见[语言规范](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.zh.md)。
 
 ## 处处有类型，很少要写
 
@@ -263,4 +263,4 @@ pub func take(amount: int):
 
 - [给 GDScript 用户](for-gdscript-users.zh.md)列出 Petrichor 与 GDScript 行为不同的地方，以及怎么迁移项目、怎么转回去。
 - [上手指南](getting-started.zh.md)讲安装、编辑器和 `pet` 命令行。
-- [语言规范](language-spec.zh.md)有每一条规则。
+- [语言规范](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.zh.md)有每一条规则。

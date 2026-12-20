@@ -55,7 +55,7 @@ func aim():
 - **失败必须处理。** 可能失败的函数返回 `Option` 或 `Result[T, E]`，调用方要么处理失败，要么用后缀 `?` 把它传出去。
 - **给外部用的成员要写 `pub`。** 不带 `pub` 的成员只在本文件和子类里可见，按名字的反射也看不到它。
 
-完整规则见[语言规范](language-spec.zh.md)。
+完整规则见[语言规范](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.zh.md)。
 
 ## 哪些地方行为不同
 
@@ -70,7 +70,7 @@ GDScript 在运行时出错，或者悄悄给出错误结果（比如默认值�
 - 只出现在类型位置的 `preload` 常量，不会加载它指向的脚本。
 - 读写引擎类的属性时直接调用它的 getter 和 setter，不经过对象脚本的 `_get` 和 `_set`。
 
-这份清单出自语言规范的[与 GDScript 的关系](language-spec.zh.md#12-与-gdscript-的关系)，以规范为准。0.9 之前这些都可以讨论。
+这份清单出自语言规范的[与 GDScript 的关系](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.zh.md#12-与-gdscript-的关系)，以规范为准。0.9 之前这些都可以讨论。
 
 ## 迁移
 

@@ -6,7 +6,7 @@ Petrichor 的大部分代码由 AI 编码代理写成，没有人逐行读过。
 
 ## 谁做什么
 
-维护者设计这门语言，[语言规范](language-spec.zh.md)里的每条规则都由维护者决定。路线图也由维护者决定，还有一切改了就无法兼容地改回去的事：合法代码运行时的含义、存储格式和对用户的承诺。
+维护者设计这门语言，[语言规范](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.zh.md)里的每条规则都由维护者决定。路线图也由维护者决定，还有一切改了就无法兼容地改回去的事：合法代码运行时的含义、存储格式和对用户的承诺。
 
 实现、测试、文档和[语料调查](https://github.com/YYF233333/petrichor-corpus)主要由 AI 编码代理完成。它们按 [AGENTS.md](../AGENTS.md) 里的规则工作，改动由别的代理审查。生成的代码没有人逐行审阅。
 
@@ -41,6 +41,6 @@ Petrichor 的大部分代码由 AI 编码代理写成，没有人逐行读过。
 - ARM 架构的 Android 库从未运行过：CI 只有 x86 的模拟器。
 - 插件包里的 iOS 库没有在真机或模拟器上跑过，所以暂不支持 iOS。
 - 第三方的 46 项基准是在 0.4 之前测的，之后没有重测。
-- 少数写法与 GDScript 相同、行为却不同，也不报编译错误。[语言规范](language-spec.zh.md#12-与-gdscript-的关系)逐条列出了它们，0.9 之前都可以讨论。
+- 少数写法与 GDScript 相同、行为却不同，也不报编译错误。[语言规范](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.zh.md#12-与-gdscript-的关系)逐条列出了它们，0.9 之前都可以讨论。
 
 已知的缺陷和未完成的工作见 [BACKLOG.md](../BACKLOG.md)。

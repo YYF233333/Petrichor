@@ -414,5 +414,5 @@ git config core.hooksPath tools/hooks
 
 ## 下一步
 
-- 阅读[语言规范](language-spec.zh.md)，了解完整语法、类型规则以及与 GDScript 的差异。
+- 阅读[语言规范](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/language-spec.zh.md)，了解完整语法、类型规则以及与 GDScript 的差异。
 - 遇到缺陷请在 [Issues](https://github.com/YYF233333/Petrichor/issues) 反馈，对语言规则有想法请发到 [Discussions](https://github.com/YYF233333/Petrichor/discussions)，两边都会在 48 小时内回复。
