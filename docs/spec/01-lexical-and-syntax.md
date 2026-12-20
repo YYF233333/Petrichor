@@ -93,16 +93,19 @@
 
 ## 1.4 句法产生式
 
-以下产生式中，`[ X ]` 表示可选，`{ X }` 表示零次或多次重复，`"..."` 为终结符字面量，`block(X)` 表示换行后缩进一层的非空 `X` 序列。圆括号实参表、形参表、容器字面量、枚举项、类型实参表等逗号分隔列表均允许尾逗号（单个括号表达式 `(e)` 与单个下标 `[e]` 不允许尾逗号）。
+以下产生式中，`[ X ]` 表示可选，`{ X }` 表示零次或多次重复，`"..."` 为终结符字面量，`block(X)` 表示换行后缩进一层的非空 `X` 序列。圆括号实参表、形参表、容器字面量、枚举项、类型参数表、类型实参表等逗号分隔列表均允许尾逗号（单个括号表达式 `(e)` 与单个下标 `[e]` 不允许尾逗号）。
 
 ### 1.4.1 文件与声明
 
 ```ebnf
 file             = { annotation } file_head { member } ;
-file_head        = ( [ "class_name" id ] [ base ] | base "class_name" id ) [ interfaces ] ;
+file_head        = ( [ global_name ] [ base ] | base global_name ) [ interfaces ] ;
+global_name      = "class_name" id [ type_params ] ;
 head             = [ base ] [ interfaces ] ;
-base             = "extends" ( path | string_lit ) ;
+base             = "extends" ( type_path | string_lit ) ;
 interfaces       = "implements" type { "," type } ;
+type_params      = "[" type_param { "," type_param } [ "," ] "]" ;
+type_param       = id [ ":" type_path { "&" type_path } ] ;
 
 member           = { annotation } [ "pub" ]
                    ( storage_or_func | const_decl | enum_decl | signal_decl
@@ -121,7 +124,7 @@ interface_member = { annotation } ( "var" id ":" type | func_decl | signal_decl 
                  | "pass" ;
 
 storage_or_func  = [ "static" ] ( var_decl [ ":" accessors ] | func_decl ) ;
-func_decl        = [ "async" ] "func" id signature [ ":" suite ] ;
+func_decl        = [ "async" ] "func" id [ type_params ] signature [ ":" suite ] ;
 lambda_expr      = [ "async" ] "func" [ id ] signature ":" suite ;
 signature        = "(" [ param_list ] ")" [ "->" type ] ;
 param_list       = param { "," param } [ "," ] ;
@@ -131,10 +134,11 @@ var_decl         = "var" id [ ":" type ] [ ( "=" | ":=" ) expr ] ;
 const_decl       = "const" id [ ":" type ] ( "=" | ":=" ) expr ;
 signal_decl      = "signal" id [ "(" [ param_list ] ")" ] ;
 
-class_decl       = "class" id head ":" block(member) ;
-struct_decl      = "struct" id ":" block(struct_member) ;
-interface_decl   = "interface" id [ "extends" type { "," type } ] ":" block(interface_member) ;
-enum_decl        = "enum" [ id ] "{" enum_case { "," enum_case } [ "," ] "}" ;
+class_decl       = "class" id [ type_params ] head ":" block(member) ;
+struct_decl      = "struct" id [ type_params ] ":" block(struct_member) ;
+interface_decl   = "interface" id [ type_params ] [ "extends" type { "," type } ]
+                   ":" block(interface_member) ;
+enum_decl        = "enum" [ id [ type_params ] ] "{" enum_case { "," enum_case } [ "," ] "}" ;
 enum_case        = id [ "=" expr | "(" field_list ")" ] ;
 field_list       = field { "," field } [ "," ] ;
 field            = id ":" type ;
@@ -152,6 +156,8 @@ warning_range_directive
                    "(" [ annotation_arg { "," annotation_arg } [ "," ] ] ")" ;
 annotation_arg   = type | expr ;
 path             = id { "." member_name } ;
+type_path        = id [ type_args ] { "." member_name [ type_args ] } ;
+type_args        = "[" type_list "]" ;
 member_name      = id | reserved_word ;
 ```
 
@@ -172,7 +178,7 @@ member_name      = id | reserved_word ;
    - 函数/方法/lambda 形参表与函数类型形参表中，**所有必需固定参数必须排在可省固定参数（带默认表达式或 `= ...`）之前**；变长尾参数 `...xs: Array[T]` 或 `...xs: Array` 只能作为最后一项，且不得附默认表达式或 `= ...`。
 4. **类型句法**：
    ```ebnf
-   type            = ( path [ "[" type_list "]" ] | "(" type ")" ) { "?" }
+   type            = ( type_path | "(" type ")" ) { "?" }
                    | [ "async" ] "func" "(" [ func_param_types ] ")" [ "->" type ] ;
    type_list       = type { "," type } [ "," ] ;
    func_param_types= func_param_type { "," func_param_type } [ "," ] ;
@@ -180,6 +186,11 @@ member_name      = id | reserved_word ;
    ```
    - 函数类型省略 `-> type` 等价于 `-> void`。
    - 后缀 `?` 紧绑右侧：`func() -> int?` 表示返回 `int?` 的不可空函数；可空函数类型写作 `(func() -> int)?`。
+   - 类型路径的每一段都可带类型实参，如 `Cache[int, String].Entry`。
+5. **类型参数表**（语义见 §2.7）：
+   - 类型参数表紧跟在声明的名字后面，如 `func first[T](items: Array[T]) -> T?`、`class_name Cache[K, V]`。
+   - 约束写在类型参数名后的 `:` 之后，多个约束以 `&` 连接，如 `[T: Node & Damageable]`。这里的 `&` 只作分隔，不是按位与。
+   - 基类的类型实参写在路径后，如 `extends Pool[Bullet]`。路径字符串形式 `extends "res://…"` 不带类型实参。它指向泛型文件类时缺类型实参，按 §2.7.2 第 2 项报编译错误。泛型文件类必有 `class_name`，改用名字写全。
 
 ### 1.4.2 语句与表达式
 
@@ -208,13 +219,20 @@ suite         = simple_stmt { ";" simple_stmt } [ ";" ] | block(stmt) ;
 （语句前的 `annotation` 仅允许 `@warning_ignore(...)`。）
 
 表达式（`expr`，由以下原子项按 §1.5 运算符优先级与结合性归纳组合）原子项与复合形式：
-- **原子项**：字面量、标识符、`self`、括号表达式 `(expr)`、节点路径字面式、数组字面量 `[e, ...]`、字典字面量、lambda 表达式（`lambda_expr`）、`super(...)` / `super.m(...)`。
+- **原子项**：字面量、标识符、`self`、括号表达式 `(expr)`、节点路径字面式、数组字面量 `[e, ...]`、字典字面量、lambda 表达式（`lambda_expr`）、`super(...)` / `super.m(...)`。被调方法是泛型方法时，`super` 或 `m` 后可写类型实参，如 `super.m[int](x)`。
 - **字典字面量**：支持冒号风格 `{k: v, ...}` 或 Lua 标识符风格 `{id = v, ...}`（后者等价于以字符串 `"id"` 为键），**同一字典字面量内禁止混用两种风格**；空字典为 `{}`。
 - **节点路径表达式**：`$` 后接可选 `/` 与一个或多个以 `/` 分隔的路径段；每段可为标识符（含关键字）或字符串字面量，段首可带 `%`。处于表达式前缀/原子位置的 `%段 { "/" 段 }`（含单段 `%Name`、`%"..."` 与多段 `%A/B`）等价于 `$%段 { "/" 段 }`。解析时尽可能贪婪吸纳后续合法的 `/段`。
 - **调用实参**：`([arg {"," arg} [","]])`，其中 `arg = [id "="] expr`。所有位置实参必须排在具名实参之前；具名实参仅在结构体/带载荷枚举构造、`C.new(...)` 与 `scene.instantiate(...)` 配置位置合法。
-- **类型限定与表达式后缀消歧（`lhs[...]` 与 `T.try_from(...)`）**：
-  - `.try_from(...)` 调用点左侧允许书写符合 §1.4.1 的带后缀或括号包裹的完整类型 `( path [ "[" type_list "]" ] | "(" type ")" ) { "?" }`（涵盖括号包裹的函数类型如 `(func(int) -> String)?.try_from(v)`、多参容器类型如 `Dictionary[String, int??].try_from(v)` 及多层可空类型如 `int??.try_from(v)`）。
-  - 句法解析阶段不查询跨作用域符号表：凡仅能由类型句法产生的前缀（如括号函数类型 `(func(...) -> ...)`、含多类型实参或内层类型后缀的 `[...]`）直接解析为静态目标类型 `T`；凡同时符合普通值后缀语法与类型语法的前缀（如构造/静态限定处的 `lhs[arg]`，或 `.try_from` 前的 `Name?.try_from(v)`、`A.B??.try_from(v)`），语法树保留待消歧节点交由 §2.3 名字解析按左端根名身份唯一判定——根名命中类型时整段前缀（含 `[...]` 类型实参与末尾全部 `?`）作为静态类型限定词（不产生运行时值，其中的 `?` 不触发早返）；根名命中普通值时按普通下标或表达式后缀链求值（如 `x?.try_from(v)` 先按 §3.4.4 对 `x` 传播，再选取并调用成员 `try_from`）。名字身份一经 §2.3 选定，严禁因后续类型检查失败而回退改按另一分支重选。
+- **类型实参、类型限定与表达式后缀消歧（`name[...]` 与 `T.try_from(...)`）**：
+  - 表达式中紧跟在名字后的 `[...]` 可以是类型实参表，与下标同形，如 `first[int]([])`、`Stack[int].new()`、`recv.m[int](x)`、`hit.connect(on_hit[Enemy])`。
+  - `.try_from(...)` 调用点左侧允许书写符合 §1.4.1 的带后缀或括号包裹的完整类型 `( type_path | "(" type ")" ) { "?" }`（涵盖括号包裹的函数类型如 `(func(int) -> String)?.try_from(v)`、多参容器类型如 `Dictionary[String, int??].try_from(v)` 及多层可空类型如 `int??.try_from(v)`）。
+  - 句法解析阶段不查询跨作用域符号表。只能由类型句法产生的写法直接解析为类型：括号函数类型 `(func(...) -> ...)`，以及含多项或带尾逗号的 `[...]`。
+  - `[...]` 内以 `[async] func` 开头的一项，若签名及可选的 `-> type` 之后不接 `:`，按函数类型解析，如 `first[func(int) -> bool](fs)`。接 `:` 时按 lambda 解析。
+  - 同时符合值后缀语法与类型语法的写法，语法树保留待消歧节点，如 `name[arg]`，以及 `.try_from` 前的 `Name?.try_from(v)`、`A.B??.try_from(v)`。§2.3 名字解析逐段选名后唯一判定：
+    - 紧邻 `[` 的名字选中带类型参数的声明（泛型类型、泛型函数、泛型方法或内建参数化类型）时，`[...]` 是类型实参表。选中其他声明时，`[...]` 是普通下标。
+    - 左端根名命中类型时，用作构造、静态限定或 `.try_from` 前缀的整段（含 `[...]` 类型实参与末尾全部 `?`）是静态类型限定词。它不产生运行时值，其中的 `?` 不触发早返。
+    - 根名命中普通值时按表达式后缀链求值，如 `x?.try_from(v)` 先按 §3.4.4 对 `x` 传播，再选取并调用成员 `try_from`。
+    - 名字身份一经 §2.3 选定，严禁因后续类型检查失败而回退改按另一分支重选。例如 `recv.m[e]` 中 `m` 选中泛型方法时，`e` 不是类型即报编译错误，不改按下标求值。
 
 ---
 
@@ -263,7 +281,7 @@ suite         = simple_stmt { ";" simple_stmt } [ ";" ] | block(stmt) ;
 ```ebnf
 pattern      = "_"
              | "var" id
-             | path "(" [ pattern_part { "," pattern_part } [ "," ] ] ")"
+             | type_path "(" [ pattern_part { "," pattern_part } [ "," ] ] ")"
              | "[" [ seq_item { "," seq_item } [ "," ] ] "]"
              | "{" [ map_pair { "," map_pair } [ "," ] ] "}"
              | expr ;
@@ -276,5 +294,5 @@ map_pair     = expr [ ":" pattern ] | ".." ;
 模式切分规则：
 1. 优先识别通配符 `_`、变量绑定 `var id`、序列模式 `[...]` 与映射模式 `{...}`。
 2. 余项标记 `..` 仅允许在构造子模式列表、序列模式列表或映射模式列表的**末尾**最多出现一次。
-3. 形如 `path(...)` 的带括号限定名：若 `path` 解析为枚举带载荷分支、结构体或内建分支构造器（`Some`、`Ok`、`Err`、`Finished`、`Cancelled`），则解析为构造解构模式；否则按值模式解析。
+3. 形如 `type_path(...)` 的带括号限定名：若 `type_path` 解析为枚举带载荷分支、结构体或内建分支构造器（`Some`、`Ok`、`Err`、`Finished`、`Cancelled`），则解析为构造解构模式；否则按值模式解析。
 4. **值模式的表达式范围**：落入 `expr` 分支的值模式**仅允许字面量、常量表达式（§3.6.3）、标识符或属性访问链 `e.attr`**（非常量函数调用等动态表达式报编译错误）。若需将某个常量构造表达式强制作为值模式按 `==` 比较而非解构，可用外层圆括号包裹整个表达式，如 `(Hit(damage = 1, crit = false))` 或 `(Some(1))`。
