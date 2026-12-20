@@ -9,6 +9,46 @@ variable {p : Program}
 
 /-! ## The invariant -/
 
+/-- Every context in the environment agrees with the context chosen at entry. -/
+def Env.InCtx (env : Env) (ec : ExecCtx) : Prop :=
+  ∀ y v, env.get y = some v → v.inCtx ec = true
+
+theorem Env.InCtx.set {env : Env} {ec : ExecCtx} {v : Value} (h : env.InCtx ec)
+    (x : VarId) (hv : v.inCtx ec = true) : Env.InCtx (env.setIfInBounds x.toNat (some v)) ec := by
+  intro y w hw
+  by_cases he : y = x
+  · subst y
+    by_cases hi : x.toNat < env.size
+    · rw [Env.get_set_eq hi] at hw
+      cases hw; exact hv
+    · simp [Env.get, hi] at hw
+  · rw [Env.get_set_ne he] at hw
+    exact h y w hw
+
+theorem Env.InCtx.bind {env : Env} {ec : ExecCtx} {vs : List Value} (h : env.InCtx ec)
+    (xs : List VarId) (hv : vs.all (·.inCtx ec) = true) : (Env.bind env xs vs).InCtx ec := by
+  induction xs generalizing env vs with
+  | nil => exact h
+  | cons x xs ih =>
+    cases vs with
+    | nil => exact h
+    | cons v vs =>
+      simp only [List.all_cons, Bool.and_eq_true] at hv
+      exact ih (h.set x hv.1) hv.2
+
+theorem Env.InCtx.eval {env : Env} {ec : ExecCtx} {as : List Atom} {vs : List Value}
+    (h : env.InCtx ec) (he : evalAtoms env as = some vs) : vs.all (·.inCtx ec) = true := by
+  apply List.all_eq_true.mpr
+  intro v hv
+  obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp hv
+  obtain ⟨hl, hg⟩ := evalAtoms_spec he
+  have ha := hg i (by omega) hi
+  generalize as[i] = a at ha
+  cases a with
+  | var y => exact h y _ ha
+  | lit l =>
+    cases l <;> simp [evalAtom, Lit.value] at ha <;> rw [← ha] <;> rfl
+
 /-- All variable references are available, including locators, and reads
 only depend on families that statements cannot write. -/
 structure Fact.Scoped (cx : Ctx) (b i : Nat) (f : Fact) : Prop where
@@ -32,48 +72,55 @@ def ValAt (cx : Ctx) (b j : Nat) (store : Store) (env : Env) : Prop :=
     f.Scoped cx b j ∧ env.get x = some (.bool (f.test cx.p store env))
 
 /-- Static state `S` describes frame `fr` at position `i` of block `b`. -/
-structure Rel (p : Program) (store : Store) (cx : Ctx) (b i : Nat) (S : List VarId) (fr : Frame) : Prop where
+structure Rel (p : Program) (ec : ExecCtx) (store : Store) (cx : Ctx) (b i : Nat) (S : List VarId) (fr : Frame) : Prop where
   env : EnvOk p cx b i fr.env
   scope : ∀ x ∈ S, cx.inScope b i x = true
   held : fr.held.Perm (flat fr.env S)
   size : fr.env.size = cx.e.vars.size
   facts : ∀ f ∈ (cx.facts b).toList, f.Holds p store fr.env
   vals : ∀ j < i, ValAt cx b j store fr.env
+  accepts : ec ∈ cx.c.ctxs
+  context : fr.env.InCtx ec
 
 /-- A running frame: its position passed the checker from some static state
 that describes it. -/
-def FrameOk (p : Program) (store : Store) (fr : Frame) : Prop :=
+def FrameOk (p : Program) (ec : ExecCtx) (store : Store) (fr : Frame) : Prop :=
   fr.entry < p.entries.size ∧ fr.block < (p.entry fr.entry).blocks.size ∧
   fr.pc ≤ (fr.blk p).stmts.size ∧
   ∃ S, checkFrom (ctxOf p fr.entry) fr.block (fr.blk p) fr.pc S = .ok () ∧
-    Rel p store (ctxOf p fr.entry) fr.block fr.pc S fr
+    Rel p ec store (ctxOf p fr.entry) fr.block fr.pc S fr
 
-/-- A frame suspended at a `call` of `callee`. The callee is nonfinal.
-Every exit it can deliver has a checked arm for the remaining holdings.
-Only a callee with an `end stop` edge needs a stop arm. -/
-def CallerOk (p : Program) (cf : Frame) (callee : Nat) : Prop :=
+/-- Facts that hold before the payload is bound and do not mention its names. -/
+def ArmFacts (p : Program) (eid : Nat) (store : Store) (env : Env) (known : List Fact) : Prop :=
+  ∀ f ∈ known, f.Holds p store env ∧
+    ∀ y ∈ f.vars, ∀ bb jj kk, siteOf (ctxOf p eid).ds y ≠ .arm bb jj kk
+
+/-- A frame suspended at a call has a checked arm for every exit possible
+in the execution context. Its arm's facts hold in any store on return. -/
+def CallerOk (p : Program) (ec : ExecCtx) (cf : Frame) (callee : Nat) : Prop :=
   cf.entry < p.entries.size ∧ cf.block < (p.entry cf.entry).blocks.size ∧
   cf.pc = (cf.blk p).stmts.size ∧
   ∃ o args loc arms S c, (cf.blk p).edge = .call (.op o) args loc arms ∧ o.ref.toNat = callee ∧
     callee < p.entries.size ∧ p.contractOf (p.entry callee).name = some c ∧ c.final = false ∧
-    (∀ x ∈ c.exits.filter (fun x => x.kind != .stop || (p.entry callee).mayStop),
-      ∃ arm, findArm arms x.kind.tag = some arm ∧
-      checkArm (ctxOf p cf.entry) cf.block cf.pc S ((ctxOf p cf.entry).kept cf.block)
+    (∀ x ∈ c.exits, (x.kind = .stop → ec = .run) →
+      ∃ arm known, findArm arms x.kind.tag = some arm ∧
+      checkArm (ctxOf p cf.entry) cf.block cf.pc S known
         (exitTys (ctxOf p cf.entry) c x.kind)
-        (exitGive (ctxOf p cf.entry) c x.kind) arm = .ok ()) ∧
-    ∃ store, Rel p store (ctxOf p cf.entry) cf.block cf.pc S cf
+        (exitGive (ctxOf p cf.entry) c x.kind) arm = .ok () ∧
+      ∀ store, ArmFacts p cf.entry store cf.env known) ∧
+    ∃ store, Rel p ec store (ctxOf p cf.entry) cf.block cf.pc S cf
 
-def CallersOk (p : Program) : Nat → List Frame → Prop
+def CallersOk (p : Program) (ec : ExecCtx) : Nat → List Frame → Prop
   | _, [] => True
-  | callee, cf :: rest => CallerOk p cf callee ∧ CallersOk p cf.entry rest
+  | callee, cf :: rest => CallerOk p ec cf callee ∧ CallersOk p ec cf.entry rest
 
-def StackOk (p : Program) (store : Store) : List Frame → Prop
+def StackOk (p : Program) (ec : ExecCtx) (store : Store) : List Frame → Prop
   | [] => False
-  | fr :: rest => FrameOk p store fr ∧ CallersOk p fr.entry rest
+  | fr :: rest => FrameOk p ec store fr ∧ CallersOk p ec fr.entry rest
 
-def Inv (p : Program) (st : State) : Prop :=
+def Inv (p : Program) (ec : ExecCtx) (st : State) : Prop :=
   match st.status with
-  | .run => p.storeOk st.store ∧ StackOk p st.store st.stack
+  | .run => p.storeOk st.store ∧ StackOk p ec st.store st.stack
   | .done _ _ _ _ => True
   | .stuck _ => False
 
