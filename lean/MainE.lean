@@ -242,7 +242,19 @@ def runCases : List RunCase := [
     expect := "find(1); make(2); release(obj5); release(obj2) => ok(7) gives []" },
   { file := "unset.e", entry := "clear", args := [.bool false]
     script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
-    expect := "find(1); make(2); release(obj2); release(obj5) => ok(7) gives []" }
+    expect := "find(1); make(2); release(obj2); release(obj5) => ok(7) gives []" },
+  -- Out of a loop by falling through its join: the code after it uses the new value, which
+  -- keeps the position of a, before b.
+  { file := "after.e", entry := "after", args := [.int 1]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [.int 5], rel, rel]
+    expect := "make(1); make(2); make(10); release(obj1); use(obj11); release(obj2); release(obj11) => ok(5) gives []" },
+  { file := "after.e", entry := "after", args := [.int 0]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [.int 5], rel, rel]
+    expect := "make(1); make(2); use(obj1); release(obj2); release(obj1) => ok(5) gives []" },
+  -- The same without naming the new value after the join: it is still released in a's position.
+  { file := "after.e", entry := "drop", args := [.int 1]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, rel, rel]
+    expect := "make(1); make(2); make(10); release(obj1); release(obj2); release(obj11) => ok(1) gives []" }
 ]
 
 /-- Programs the Core-E check rejects, with the rule they break. -/

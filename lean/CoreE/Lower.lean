@@ -19,7 +19,8 @@ block of its own, entered by `jump`.
 
 A new block carries over every variable its code can still use (Σ② `uses`)
 and takes as parameters only what differs by incoming edge: arm and reply
-payloads, `join` parameters and merged results. The same traversal checks
+payloads, `join` parameters, merged results, and held values that arrive at
+a merge without a name the code after it can use. The same traversal checks
 the Core-E rules it relies on and fails with a message otherwise; that check
 is `checkE`.
 
@@ -229,10 +230,12 @@ def Cfg.live (c : Cfg) : List VarId :=
 
 /-! ## Generator state -/
 
-/-- What the first path into a merge block fixed: result types, and the
-holdings as (level, parameter position). -/
+/-- What the first path into a merge block fixed: result types, types of the
+held values no name reaches after the merge, and the holdings as (level,
+position among the carried variables, results and those held values). -/
 structure OutRec where
   tys : List TyId
+  hide : List TyId
   holds : List (Nat × Nat)
   deriving BEq, Inhabited
 
@@ -509,7 +512,8 @@ def refineS (held : List (Nat × VarId)) (x : VarId) (zs : List VarId) : List (N
   | [z] => held.map fun (l, y) => (l, if y == x then z else y)
   | _ => held.filter (·.2 != x)
 
-/-- The holdings of a merge block whose carried variables and results are `vs`. -/
+/-- The holdings of a merge block whose carried variables, results and
+unnamed held values are `vs`. -/
 def mergeHeld (r : OutRec) (vs : List VarId) : List (Nat × VarId) :=
   r.holds.map fun (l, i) => (l, vs.getD i 0)
 
@@ -538,8 +542,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | none => pure ()
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
-        let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (ob.uses ++ rs) }
-        setBlock ob.block (← typed rs) ob.uses co.held (← gen cx co)
+        let hs ← r.hide.mapM (fresh "h")
+        let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (ob.uses ++ rs ++ hs) }
+        setBlock ob.block (← typed (rs ++ hs)) ob.uses co.held (← gen cx co)
       return body
     | .join defs x => do
       need (defs.all fun (_, ps, _) => ps.all fun (_, t, _) => cx.sig.subsetTy t) "a join parameter has a type outside the subset"
@@ -590,8 +595,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | none => pure ()
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
-        let co : Cfg := { baseOut with ctl := .ret (rs.map Atom.var), held := mergeHeld r (live ++ rs) }
-        setBlock ob.block (← typed rs) live co.held (← gen cx co)
+        let hs ← r.hide.mapM (fresh "h")
+        let co : Cfg := { baseOut with ctl := .ret (rs.map Atom.var), held := mergeHeld r (live ++ rs ++ hs) }
+        setBlock ob.block (← typed (rs ++ hs)) live co.held (← gen cx co)
       return body
     | .reserve a => do
       let t := cx.sig.findTy (.opt a)
@@ -691,13 +697,16 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         gen cx (exitBy cx c .fault [a] c.held)
       | _ => arityErr
     | .out b live :: _ => do
-      let some holds := holdPositions c.held live as | throw "paths merge with other holdings"
-      let r : OutRec := { tys := ← as.mapM (atomTy cx), holds }
+      -- Holdings on values no name reaches after the merge go along as extra arguments.
+      let hidden := (c.held.map (·.2)).filter fun x => !live.contains (.var x) && !as.contains (.var x)
+      let args := as ++ hidden.map Atom.var
+      let some holds := holdPositions c.held live args | throw "paths merge with other holdings"
+      let r : OutRec := { tys := ← as.mapM (atomTy cx), hide := ← hidden.mapM varTyG, holds }
       let s ← get
       match (s.outs[b.toNat]?).join with
       | none => set { s with outs := s.outs.set! b.toNat (some r) }
       | some r0 => need (r0 == r) "paths merge with other results or holdings"
-      return ([], .jump { block := b, args := as.toArray })
+      return ([], .jump { block := b, args := args.toArray })
   | .exec o l as =>
     let next (x : VarId) (held : List (Nat × VarId)) : Cfg := { c with ctl := .ret [.var x], held }
     match o with
