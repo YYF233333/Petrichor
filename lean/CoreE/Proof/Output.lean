@@ -269,7 +269,7 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       Impl cx ke T W c (.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray :: ss) ed
   | full {c : Cfg} {ty b : TyId} {l : String} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.full ty) l [a] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →
-      Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
+      Impl cx ke T W { c with ctl := .ret [.var x], held := fullHeld c.held x a } ss ed →
       Impl cx ke T W c (.pure x ty (opRef "Full" noRef) #[a] :: ss) ed
   | empty {c : Cfg} {ty b : TyId} {l : String} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.empty ty) l [] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →

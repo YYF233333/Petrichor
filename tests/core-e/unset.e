@@ -2,9 +2,11 @@ type Node = class
 request release(Node) take [0] releases { reply() }
 request make(int) { made(Node) give [0] failed(Fault) fault }
 request find(int) { found(Empty+Node) give [0] }
+request use(Node) { used(int) }
 contract inloop(int) -> (int) { ok fault }
 contract inbranch(bool) -> (int) { ok fault }
 contract clear(bool) -> (int) { ok fault }
+contract wrap(int) -> (int) { ok fault }
 
 inloop(k: int) -> (int) {
     let (t0) = reserve(Node) in
@@ -49,4 +51,20 @@ clear(b: bool) -> (int) {
         } in
         values(7)
     }
+}
+
+wrap(k: int) -> (int) {
+    let (t0) = reserve(Node) in
+    join {
+        loop(t: Empty+Node held at t0, i: int) = case op[ltInt](i, k) @L3_1_9 {
+            false() -> return(i)
+            true() -> jump loop(replace(t, let (n) = op[ask make](i) @L6_1_5 in
+            let (w) = op[Full[Node]](n) @L6_1_3 in
+            seq(
+                op[ask use](n) @L6_1_7,
+                w
+            )), op[addInt](i, 1) @L6_1_9)
+        }
+    } in
+    jump loop(t0, 0)
 }

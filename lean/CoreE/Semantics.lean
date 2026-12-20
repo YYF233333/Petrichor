@@ -10,7 +10,8 @@ value a `swap` takes out of a slot that owns its content, and by an input
 position the contract `take`s. It is handed over by a request's `take`
 position, by storing into an owning slot, and by a `give` position of the `ok`
 exit. `case` re-records the scrutinee's holding on its payload, or drops it on
-an arm without payload.
+an arm without payload; `Full` re-records its operand's holding on the result.
+Re-recording gives the holding a new tag, so the old value no longer carries it.
 
 Cleanup (§8.2.1, §4.3.1). Leaving a scope normally keeps the holdings of its
 result values, moving them to the enclosing level, and releases the rest of
@@ -236,9 +237,14 @@ def doJump (st : State) (h : Label) (vs : List EV) : State :=
     let (held, todo) := leaveTo st.held (depth k) (tagsOf vs)
     { st with ctl := .clean todo (.jump h vs), kont := .join defs :: k, held }
 
-/-- `case` moves the holding with tag `t` onto the payload `w` under tag `t'`. -/
-def rerecord (held : List HoldE) (t t' : Nat) (w : Value) : List HoldE :=
-  held.map fun h => if h.tag == t then { h with tag := t', val := w, ty := relClass p.sigma h.ty } else h
+/-- Moves the holding with tag `t` onto `w` under tag `t'`, of type `ty` of its
+old type: `case` moves a scrutinee's onto its payload, `Full` an operand's
+onto the result. -/
+def rerecord (held : List HoldE) (t t' : Nat) (w : Value) (ty : TyId → TyId) : List HoldE :=
+  held.map fun h => if h.tag == t then { h with tag := t', val := w, ty := ty h.ty } else h
+
+/-- The tag of `v`'s holding, if the frame has it. -/
+def heldTag (held : List HoldE) (v : EV) : Option Nat := v.tag.filter fun t => held.any (·.tag == t)
 
 /-- Values handed to the top frame. -/
 def retTo (st : State) (vs : List EV) : State :=
@@ -274,9 +280,9 @@ def retTo (st : State) (vs : List EV) : State :=
         if xs.length != payload.length then st.stuck .badOp else
         -- The scrutinee's holding moves to the payload, or goes with no payload.
         let (st, evs) : State × List EV :=
-          match v.tag.filter (fun t => st.held.any (·.tag == t)), payload with
+          match heldTag st.held v, payload with
           | some t, [w] =>
-            ({ st with held := rerecord p st.held t st.tags w, tags := st.tags + 1 },
+            ({ st with held := rerecord st.held t st.tags w (relClass p.sigma), tags := st.tags + 1 },
              [{ v := w, tag := some st.tags }])
           | some t, _ => ({ st with held := st.held.filter (·.tag != t) }, payload.map ({ v := · }))
           | none, _ => (st, payload.map ({ v := · }))
@@ -338,7 +344,12 @@ def execE (st : State) (inp : Input) : Op → List EV → State
     match q.eval (args.map (·.v)) with
     | some r => { st with ctl := .ret [{ v := r }] }
     | none => st.stuck .badOp
-  | .full _, [a] => { st with ctl := .ret [{ v := .full a.v }] }
+  | .full ty, [a] =>
+    match heldTag st.held a with
+    | some t =>
+      { st with ctl := .ret [{ v := .full a.v, tag := some st.tags }],
+                held := rerecord st.held t st.tags (.full a.v) fun _ => ty, tags := st.tags + 1 }
+    | none => { st with ctl := .ret [{ v := .full a.v }] }
   | .empty _, [] => { st with ctl := .ret [{ v := .empty }] }
   | .full _, _ | .empty _, _ => st.stuck .badOp
   | .load s, args => { st with ctl := .ret [{ v := oldAt st.store (slotKey s args) }] }

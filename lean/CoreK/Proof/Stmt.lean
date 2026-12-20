@@ -76,6 +76,25 @@ theorem flat_define {eid : Nat} {b i : Nat} {S : List VarId} {fr : Frame} {x : V
   have := hrel.scope y hy
   rw [not_inScope_stmt hsite] at this; cases this
 
+theorem refine_one (S : List VarId) (z x : VarId) :
+    refine S z #[x] = S.map fun y => if y == z then x else y := rfl
+
+/-- Moving the holdings on `z` to `x`, whose value carries the same objects,
+names the same objects. -/
+theorem flat_move {env env' : Env} {S : List VarId} {z x : VarId}
+    (h : ∀ y ∈ S, env'.get y = env.get y)
+    (hz : z ∈ S → (env'.get x).map Value.tokens = (env.get z).map Value.tokens) :
+    flat env' (S.map fun y => if y == z then x else y) = flat env S := by
+  induction S with
+  | nil => rfl
+  | cons y S ih =>
+    simp only [List.map_cons, flat, List.flatMap_cons] at ih ⊢
+    rw [ih (fun w hw => h w (List.mem_cons_of_mem _ hw)) (fun hm => hz (List.mem_cons_of_mem _ hm))]
+    congr 1
+    by_cases e : y = z
+    · subst e; simp [hz (List.mem_cons_self ..)]
+    · simp [beq_iff_eq, e, h y (List.mem_cons_self ..)]
+
 theorem Prim.sig_args_base (pr : Prim) : ∀ k ∈ pr.sig.args, k.isBase = true := by
   cases pr <;> simp [Prim.sig, Kind.isBase]
 
@@ -125,27 +144,63 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     simp only [checkStmt, Except.bind_unit_ok, req_ok, Stmt.ty] at hchk
     obtain ⟨hsub, hchk⟩ := hchk
     split at hchk
-    · -- `Full(a)`.
+    · -- `Full(a)`: the holding on `a`, if any, moves to the result.
       rename_i a hk hn
-      simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq, Except.pure_ok_iff] at hchk
-      obtain ⟨⟨h1, h2⟩, rfl⟩ := hchk
+      simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at hchk
+      obtain ⟨⟨h1, h2⟩, hchk⟩ := hchk
       have hk : p.kindOf ty = .opt a := by simpa [Ctx.kind, hcx] using hk
       have hka : (p.kindOf a).isBase = true := by
         have := hsub; simp only [hcx, Program.subsetTy, hk] at this; exact this
       have h0 : 0 < args.size := by omega
-      rw [Array.getElem?_eq_getElem h0, Option.getD_some] at h2
+      rw [Array.getElem?_eq_getElem h0, Option.getD_some] at h2 hchk
       obtain ⟨v, hv, hvt⟩ := atomOk_eval hcx hrel.env ArmOk.empty (subsetTy_of_base hka) h2
       have hargs : args.toList = [args[0]] := by
         apply List.ext_getElem
         · simp [h1]
         · intro n h1' h2'; simp at h2'; subst h2'; simp
+      have hx : x.toNat < fr.env.size := by
+        rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
+      have hS : ∀ y ∈ S, (Env.bind fr.env [x] [.full v]).get y = fr.env.get y := by
+        intro y hy
+        rw [Env.bind_one]; apply Env.get_set_ne
+        intro e; subst e
+        have := hrel.scope y hy
+        rw [not_inScope_stmt hsite] at this; cases this
       refine ⟨{ fr with env := Env.bind fr.env [x] [.full v], held := fr.held }, st.store, ?_, rfl, rfl, rfl,
-        rel_define G hrel hsite ?_ (fun y hy => Or.inl hy) ?_, hstore⟩
+        rel_define G hrel hsite ?_ ?_ ?_, hstore⟩
       · simp [execStmt, hargs, evalAtoms, hv, hk, hn]
       · rw [hty]
         simp only [Program.hasTy, hk]
         exact ofKind_of_hasTy rfl hka hvt
-      · rw [flat_define hrel hsite]; exact hrel.held
+      · cases ha : args[0] with
+        | var z =>
+          rw [ha] at hchk
+          simp only [Except.pure_ok_iff] at hchk
+          subst hchk
+          intro y hy
+          rw [refine_one] at hy
+          obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hy
+          by_cases e : w = z
+          · right; simp [e]
+          · left; simp [beq_iff_eq, e, hw]
+        | lit l =>
+          rw [ha] at hchk
+          simp only [Except.pure_ok_iff] at hchk
+          subst hchk
+          exact fun y hy => Or.inl hy
+      · cases ha : args[0] with
+        | var z =>
+          rw [ha] at hchk
+          simp only [Except.pure_ok_iff] at hchk
+          subst hchk
+          have hz : fr.env.get z = some v := by rw [ha] at hv; simpa [evalAtom] using hv
+          rw [refine_one, flat_move (z := z) (x := x) hS (fun _ => by simp [Env.bind_one, Env.get_set_eq hx, Value.tokens, hz])]
+          exact hrel.held
+        | lit l =>
+          rw [ha] at hchk
+          simp only [Except.pure_ok_iff] at hchk
+          subst hchk
+          rw [flat_define hrel hsite]; exact hrel.held
     · -- `Empty()`.
       rename_i a hk hn
       simp only [Except.bind_unit_ok, req_ok, Except.pure_ok_iff, Array.isEmpty_iff] at hchk

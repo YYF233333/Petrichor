@@ -268,12 +268,16 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
   let w := cx.where_ b
   req (cx.p.subsetTy s.ty) w .subset "type" fun _ => s!"statement {i}: type outside the subset"
   match s with
-  | .pure _ ty op args =>
+  | .pure x ty op args =>
     match cx.kind ty, op.name with
     | .opt a, "Full" =>
-      req (args.size == 1 && cx.atomOk b i #[] (args[0]?.getD (.lit .none)) a) w .inv1 "operand"
+      let arg := args[0]?.getD (.lit .none)
+      req (args.size == 1 && cx.atomOk b i #[] arg a) w .inv1 "operand"
         fun _ => s!"statement {i}: Full takes one {a}"
-      return S
+      -- The operand's holding moves to the result, the converse of a `case` arm.
+      match arg with
+      | .var z => return refine S z #[x]
+      | .lit _ => return S
     | .opt _, "Empty" =>
       req args.isEmpty w .inv1 "operand" fun _ => s!"statement {i}: Empty takes nothing"
       return S

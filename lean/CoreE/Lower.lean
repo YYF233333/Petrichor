@@ -519,6 +519,11 @@ def refineS (held : List (Nat × VarId)) (x : VarId) (zs : List VarId) : List (N
   | [z] => held.map fun (l, y) => (l, if y == x then z else y)
   | _ => held.filter (·.2 != x)
 
+/-- The holdings after `Full(a)` builds `x`: `a`'s holding, if any, moves to `x`. -/
+def fullHeld (held : List (Nat × VarId)) (x : VarId) : Atom → List (Nat × VarId)
+  | .var y => refineS held y [x]
+  | .lit _ => held
+
 /-- The holdings of a merge block whose carried variables, results and
 unnamed held values are `vs`. -/
 def mergeHeld (r : OutRec) (vs : List VarId) : List (Nat × VarId) :=
@@ -734,7 +739,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let [a] := as | throw "Full takes one value"
       need (← fits cx a b) "Full: wrong payload type"
       let x ← fresh "t" ty
-      let (ss, ed) ← gen cx (next x c.held)
+      let (ss, ed) ← gen cx (next x (fullHeld c.held x a))
       return (.pure x ty (opRef "Full" noRef) #[a] :: ss, ed)
     | .empty ty => do
       let .opt _ := cx.sig.kindOf ty | throw "Empty builds an Empty+B"

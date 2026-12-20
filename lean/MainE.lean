@@ -243,6 +243,11 @@ def runCases : List RunCase := [
   { file := "unset.e", entry := "clear", args := [.bool false]
     script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
     expect := "find(1); make(2); release(obj2); release(obj5) => ok(7) gives []" },
+  -- var t: Node, first assigned in a loop: Full takes over the new value's holding; n is
+  -- still usable without it.
+  { file := "unset.e", entry := "wrap", args := [.int 2]
+    script := [reply 0 [obj 5], reply 0 [.int 1], reply 0 [obj 6], reply 0 [.int 1], rel, rel]
+    expect := "make(0); use(obj5); make(1); use(obj6); release(obj5); release(obj6) => ok(2) gives []" },
   -- Out of a loop by falling through its join: the code after it uses the new value, which
   -- keeps the position of a, before b.
   { file := "after.e", entry := "after", args := [.int 1]
