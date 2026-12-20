@@ -176,6 +176,7 @@ structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   envTags : ∀ (v : Nat) (ev : EV) (t : Nat), (sE.env[v]?).join = some ev → ev.tag = some t → t < sE.tags
   kontTags : ∀ f ∈ sE.kont, ∀ ev ∈ f.evs, ev.Below sE.tags
   ctlTags : ∀ ev ∈ sE.ctl.evs, ev.Below sE.tags
+  envSize : fr.env.size = ke.vars.size
   depth : depth sE.kont = c.lvl
   kont : KontOk cx ke T W (Match.ctx σ sE c fr) sE.kont c vs
   labels : (c.joins.map (·.label)).Nodup

@@ -345,7 +345,7 @@ def heldVar (held : List (Nat × VarId)) : Atom → Bool
 
 def opRef (name : String) (ref : UInt32) : OpRef := { name, args := #[], ref }
 
-def primRef (q : Prim) : OpRef := opRef q.name (UInt32.ofNat ((Prim.all.findIdx? (· == q)).getD 0))
+def primRef (q : Prim) : OpRef := opRef q.name (UInt32.ofNat q.idx)
 
 /-- Static mirror of `leaveTo`: holdings above level `d` whose variable is in
 `keep` move to `d`; the others are due, last established first. -/

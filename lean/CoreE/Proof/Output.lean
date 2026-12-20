@@ -380,5 +380,7 @@ structure Lowered (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Opti
     W 0 = some { ctl := .eval cx.e.body, gam := bindG (Array.replicate cx.e.vars.size none) (cx.e.params.map (·.1)) (xs.map .var),
                  held := cx.c.take.toList.map (fun k => (0, xs.getD k.toNat 0)), joins := [], lvl := 0, sk := [] }
   blocks : ∀ b cb, W b = some cb → ∃ blk, ke.blocks[b]? = some blk ∧ Impl cx ke T W cb blk.stmts.toList blk.edge
+  /-- Every variable with a type is one of the entry's. -/
+  vars : ∀ z, T z ≠ noRef → z.toNat < ke.vars.size
 
 end CoreE

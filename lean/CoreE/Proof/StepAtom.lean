@@ -130,6 +130,7 @@ theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
                   simp only [evalAtomE] at hev
                   obtain ⟨w, -, rfl⟩ := Option.map_eq_some_iff.mp hev
                   cases ht
+              envSize := M.envSize
               depth := M.depth
               kont := by
                 have := M.kont

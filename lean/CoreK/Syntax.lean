@@ -286,6 +286,16 @@ def Prim.name : Prim → String
   | .not => "not" | .and => "and" | .or => "or"
   | .divisorOk => "divisorOk"
 
+/-- The position of a primitive in `Prim.all`. -/
+def Prim.idx : Prim → Nat
+  | .addInt => 0 | .subInt => 1 | .mulInt => 2 | .negInt => 3 | .divInt => 4
+  | .eqInt => 5 | .ltInt => 6 | .leInt => 7
+  | .not => 8 | .and => 9 | .or => 10
+  | .divisorOk => 11
+
+theorem Prim.all_idx (q : Prim) : Prim.all[q.idx]? = some q := by
+  cases q <;> rfl
+
 def Prim.byName (n : String) : Option Prim := Prim.all.find? (·.name == n)
 
 /-- A row's precondition (Σ④): the check applied to the operands at
