@@ -131,8 +131,10 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
       rcases Prim.sig_res q with hr | hr <;> simp only [hr] at hres ⊢ <;>
         simp [execStmt, hvs, hres, primRef_ref, hholds, hq, fr']
     rw [e1, e2]
+    have hmem : Stmt.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray ∈ blk.stmts.toList := by
+      rw [← hstmt]; exact Array.getElem_mem_toList hpc
     have hxv : x.toNat < fr.env.size := by
-      rw [M.envSize]; exact hL.vars x (by rw [hT]; exact hrt)
+      rw [M.envSize]; exact (hL.binds _ _ hblk).2.1 _ hmem
     have hxV : x ∉ c.live := hx
     -- What changes: Core-K binds `x`, which nothing pending reads.
     have hkeep := keeps_bindK (x := Match.ctx σ st c fr) (ys := [x]) (ws := [r]) (V := c.live) (n := st.tags)

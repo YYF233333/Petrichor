@@ -104,13 +104,21 @@ def NextRel (cx : LCx) (x : Ctx) : Next → SNext → Prop
       (evalAtoms x.envK (hand.map Atom.var)).map (·.flatMap Value.tokens) = some handed
   | _, _ => False
 
-/-- The control of a Core-E state and of a static configuration. -/
+/-- What follows the stop self-check, on both sides. -/
+def PlanRel (x : Ctx) : PlanNext → SPlanNext → Prop
+  | .ret vs, .ret as | .done vs, .done as => LRel (VAgree x) vs as
+  | .park t, .park a _ => VAgree x t a
+  | _, _ => False
+
+/-- The control of a Core-E state and of a static configuration. The stop
+self-check of task `t` reads the context `cv` holds. -/
 def CtlRel (cx : LCx) (x : Ctx) : Ctl → SCtl → Prop
   | .eval e, .eval e' => e = e'
   | .ret vs, .ret as => LRel (VAgree x) vs as
   | .exec o vs, .exec o' _ as => o = o' ∧ LRel (VAgree x) vs as
   | .park t, .park a _ => VAgree x t a
   | .clean todo n, .clean todo' n' => todo.map x.σ = todo' ∧ NextRel cx x n n'
+  | .plan s t n, .plan cv s' n' => s = s' ∧ evalAtom x.envK (.var cv) = some (.ctx .run t) ∧ PlanRel x n n'
   | _, _ => False
 
 /-- The continuation part of a match. While a jump's cleanup runs, Core-E's
@@ -149,6 +157,8 @@ def Ctl.evs : Ctl → List EV
   | .ret vs | .exec _ vs => vs
   | .park t => [t]
   | .clean _ (.ret vs) | .clean _ (.jump _ vs) => vs
+  | .plan _ _ (.ret vs) | .plan _ _ (.done vs) => vs
+  | .plan _ _ (.park t) => [t]
   | _ => []
 
 /-- Every holding tag that `ev` carries is below `n`. -/

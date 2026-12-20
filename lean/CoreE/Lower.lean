@@ -80,11 +80,22 @@ inductive SNext where
   | exit (k : ExitKind) (as : List Atom) (hand : List VarId)
   deriving Inhabited
 
+/-- What follows the stop self-check (Core-E's `PlanNext`). -/
+inductive SPlanNext where
+  | ret (as : List Atom)
+  | park (t : Atom) (loc : String)
+  /-- Returns from the entry with `as`. -/
+  | done (as : List Atom)
+  deriving Inhabited
+
 inductive SCtl where
   | eval (e : Expr)
   | ret (as : List Atom)
   | exec (o : Op) (loc : String) (as : List Atom)
   | park (t : Atom) (loc : String)
+  /-- The stop self-check (§8.2.3 point 5) of a run that may be run(t), whose
+  `Ctx` is `cv`, reading family `s`; then `next` (Core-E's `Ctl.plan`). -/
+  | plan (cv : VarId) (s : UInt32) (next : SPlanNext)
   /-- Holdings still to release, in this order; they stay in `held` until then. -/
   | clean (todo : List VarId) (next : SNext)
   deriving Inhabited
@@ -174,12 +185,24 @@ def SNext.w : SNext → Nat
   | .ret _ => 2
   | _ => 0
 
+/-- What follows the stop self-check, as `SCtl.sz` counts it. -/
+def SPlanNext.w : SPlanNext → Nat
+  | .ret _ => 1
+  | .park .. => 2
+  | .done _ => 0
+
 def SCtl.sz : SCtl → Nat
   | .eval e => e.sz
   | .ret _ => 1
   | .exec .. => 2
   | .park .. => 2
   | .clean _ n => n.w
+  | .plan _ _ n => n.w + 1
+
+/-- Falls where `gen` enters the stop self-check and nothing else does. -/
+def SCtl.flag : SCtl → Nat
+  | .plan .. => 0
+  | _ => 1
 
 def SCtl.todo : SCtl → Nat
   | .clean todo _ => todo.length
@@ -235,11 +258,16 @@ def SNext.vars : SNext → List VarId
   | .ret as | .jump _ as => atomVars as
   | .exit _ as hand => atomVars as ++ hand
 
+def SPlanNext.vars : SPlanNext → List VarId
+  | .ret as | .done as => atomVars as
+  | .park t _ => atomVars [t]
+
 def SCtl.vars : SCtl → List VarId
   | .eval _ => []
   | .ret as | .exec _ _ as => atomVars as
   | .park t _ => atomVars [t]
   | .clean todo next => todo ++ next.vars
+  | .plan _ _ n => n.vars
 
 /-- Variables a configuration can still read, each once, in a fixed order. -/
 def Cfg.live (c : Cfg) : List VarId :=
@@ -785,11 +813,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .ret [] => do
       let rest ← returnRest cx c []
       match planVar cx c with
-      | some (cv, s) => do
-        let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
-        let hb ← openBlock cx "halt" eb [reasonTy cx]
-        fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
-        planned cx c cv s (← gen cx (exitBy cx c .ok [] rest)) hb
+      | some (cv, s) => gen cx { c with ctl := .plan cv s (.done []) }
       | none => gen cx (exitBy cx c .ok [] rest)
     | .ret (x :: xs) => gen cx { c with ctl := .eval x, sk := .ret [] xs :: c.sk }
     | .fail _ x => gen cx { c with ctl := .eval x, sk := .fail :: c.sk }
@@ -798,11 +822,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | [] => do
       let rest ← returnRest cx c as
       match planVar cx c with
-      | some (cv, s) => do
-        let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
-        let hb ← openBlock cx "halt" eb [reasonTy cx]
-        fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
-        planned cx c cv s (← gen cx (exitBy cx c .ok as rest)) hb
+      | some (cv, s) => gen cx { c with ctl := .plan cv s (.done as) }
       | none => gen cx (exitBy cx c .ok as rest)
     | .values done rest :: k =>
       match as, rest with
@@ -823,7 +843,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | _, _ => arityErr
     | .await l :: k =>
       match as with
-      | [t] => gen cx { c with ctl := .park t l, sk := k }
+      | [t] =>
+        match planVar cx c with
+        | some (cv, s) => gen cx { c with ctl := .plan cv s (.park t l), sk := k }
+        | none => gen cx { c with ctl := .park t l, sk := k }
       | _ => arityErr
     | .case arms :: k =>
       match as with
@@ -862,11 +885,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | [a], [] => do
         let rest ← returnRest cx c (done ++ [a])
         match planVar cx c with
-        | some (cv, s) => do
-          let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
-          let hb ← openBlock cx "halt" eb [reasonTy cx]
-          fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
-          planned cx c cv s (← gen cx (exitBy cx c .ok (done ++ [a]) rest)) hb
+        | some (cv, s) => gen cx { c with ctl := .plan cv s (.done (done ++ [a])), sk := k }
         | none => gen cx (exitBy cx c .ok (done ++ [a]) rest)
       | _, _ => arityErr
     | .replace x xk :: k =>
@@ -993,11 +1012,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let gives := (cx.sig.ownPos ce.outputs).toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
           let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
           match planVar cx cy with
-          | some (cv, s) =>
-            let eb := exitBy cx { cy with runCtx := some cv } .stop [] cy.held
-            let hb ← openBlock cx "halt" eb [reasonTy cx]
-            fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
-            fill ob (← planned cx cy cv s (← gen cx cy) hb)
+          | some (cv, s) => fill ob (← gen cx { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) })
           | none => fill ob (← gen cx cy)
           pure ob.block
         | k => do
@@ -1064,11 +1079,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let gives := (cx.sig.ownPos y.payload).toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
           let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
           match planVar cx cy with
-          | some (cv, s) =>
-            let eb := exitBy cx { cy with runCtx := some cv } .stop [] cy.held
-            let hb ← openBlock cx "halt" eb [reasonTy cx]
-            fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
-            fill ob (← planned cx cy cv s (← gen cx cy) hb)
+          | some (cv, s) => fill ob (← gen cx { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) })
           | none => fill ob (← gen cx cy)
           pure ob.block
         | k => do
@@ -1095,13 +1106,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let c1 : Cfg := { c with ctl := .ret [] }
     let ok ← openBlock cx "woke" c1 [rt]
     let co : Cfg := { c1 with ctl := .ret (ok.payload.map Atom.var) }
-    -- A wait that resumes is checked for a planned stop, as is one about to begin.
+    -- A wait that resumes is checked for a planned stop, as is one about to
+    -- begin (the `await` frame's return).
     match planVar cx co with
-    | some (cv, s) =>
-      let eb := exitBy cx { co with runCtx := some cv } .stop [] co.held
-      let hb ← openBlock cx "halt" eb [reasonTy cx]
-      fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
-      fill ok (← planned cx co cv s (← gen cx co) hb)
+    | some (cv, s) => fill ok (← gen cx { co with ctl := .plan cv s (.ret (ok.payload.map Atom.var)) })
     | none => fill ok (← gen cx co)
     let eb := exitBy cx c .stop [] c.held
     let st ← openBlock cx "stopped" eb [reasonTy cx]
@@ -1119,15 +1127,25 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | _ => throw "the call key has more than one precondition"
     let z ← fresh "v" rt
     let w ← fresh "why" (reasonTy cx)
-    let parkCode : List Stmt × Edge :=
-      ([], .park t z { block := ok.block, args := #[Atom.var z] } w { block := st.block, args := #[Atom.var w] } deep)
-    match planVar cx c with
-    | some (cv, s) =>
+    return ([], .park t z { block := ok.block, args := #[Atom.var z] } w { block := st.block, args := #[Atom.var w] } deep)
+  | .plan cv s next => do
+    let halt : GenM Opened := do
       let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
       let hb ← openBlock cx "halt" eb [reasonTy cx]
       fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
-      planned cx c cv s parkCode hb
-    | none => return parkCode
+      pure hb
+    match _hn : next with
+    | .ret as => do
+      let hb ← halt
+      planned cx c cv s (← gen cx { c with ctl := .ret as }) hb
+    | .done as => do
+      let hb ← halt
+      let rest ← returnRest cx c as
+      planned cx c cv s (← gen cx (exitBy cx c .ok as rest)) hb
+    -- A park's own blocks come before the check's.
+    | .park t l => do
+      let body ← gen cx { c with ctl := .park t l }
+      planned cx c cv s body (← halt)
   | .clean [] next =>
     match next with
     | .ret as => gen cx { c with ctl := .ret as }
@@ -1168,16 +1186,17 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       return ([], .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n.block, args := #[] } },
         { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }])
     | _ => rel1 x xt
-termination_by (c.msr, c.ctl.todo, c.ctl.rank cx.quiet)
+termination_by (c.msr, c.ctl.todo, c.ctl.rank cx.quiet, c.ctl.flag)
 decreasing_by
   all_goals
     simp_wf
     try simp only [Cfg.msr, exitBy_sz, exitBy_sk] at *
-    simp only [Prod.lex_def, jumpCfg, retVar, caseBase, SCtl.sz, SCtl.todo, SCtl.rank,
+    simp only [Prod.lex_def, jumpCfg, retVar, caseBase, SCtl.sz, SCtl.todo, SCtl.rank, SCtl.flag,
       skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_cons, wfParam] at *
     try simp only [_hq, ↓reduceIte] at *
     try simp only [_h0, Bool.false_eq_true, ↓reduceIte] at *
-    try simp only [SNext.w] at *
+    try simp only [_hn] at *
+    try simp only [SNext.w, SPlanNext.w] at *
     try simp only [hk, skSz, SFrame.sz, Expr.szs] at *
     try simp only [true_and] at *
     omega

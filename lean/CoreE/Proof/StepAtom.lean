@@ -35,13 +35,16 @@ def Next.w : Next → Nat
   | .ret _ => 2
   | _ => 0
 
+/-- Size of a Core-E control. The stop self-check counts 0: Core-E enters it
+from a return or an `await` frame while Core-K stays, and Core-K always moves
+from it. -/
 def Ctl.sz : Ctl → Nat
   | .eval e => e.sz
   | .ret _ => 1
   | .exec .. => 2
   | .park _ => 2
   | .clean _ n => n.w
-  | .plan .. => 3
+  | .plan .. => 0
 
 /-- The measure of the simulation: what is left of the Core-E control and
 continuation. -/

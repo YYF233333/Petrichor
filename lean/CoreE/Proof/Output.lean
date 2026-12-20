@@ -126,6 +126,13 @@ def scopeCfg (c : Cfg) (as : List Atom) (k : List SFrame) : Cfg :=
 def replaceCfg (c : Cfg) (r xk : VarId) (k : List SFrame) : Cfg :=
   { c with ctl := .clean [xk] (.ret [.var r]), held := replaceHeld c r xk, gam := forget c.gam [xk], sk := k }
 
+/-- The configuration that goes on to `next` after the stop self-check, where
+the run may be run(t) (§8.2.3 point 5), or `go` where it never is. -/
+def checkedCfg (cx : LCx) (c : Cfg) (next : SPlanNext) (go : Cfg) : Cfg :=
+  match planVar cx c with
+  | some (cv, s) => { c with ctl := .plan cv s next }
+  | none => go
+
 /-- The steps of `gen` that emit nothing. -/
 inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) : Cfg → Cfg → Prop
   | atom {c : Cfg} {a a' : Atom} : c.ctl = .eval (.atom a) → Res c.gam a a' →
@@ -161,13 +168,13 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   | jump {c : Cfg} {h : Label} {x : Expr} {xs : List Expr} : c.ctl = .eval (.jump h (x :: xs)) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .jump h [] xs :: c.sk }
   | ret0 {c : Cfg} {rest : List (Nat × VarId)} : c.ctl = .eval (.ret []) → ReturnOk cx c [] rest →
-      SStep cx ke T W c (exitBy cx c .ok [] rest)
+      SStep cx ke T W c (checkedCfg cx c (.done []) (exitBy cx c .ok [] rest))
   | ret {c : Cfg} {x : Expr} {xs : List Expr} : c.ctl = .eval (.ret (x :: xs)) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .ret [] xs :: c.sk }
   | fail {c : Cfg} {l : String} {x : Expr} : c.ctl = .eval (.fail l x) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .fail :: c.sk }
   | top {c : Cfg} {as : List Atom} {rest : List (Nat × VarId)} : c.ctl = .ret as → c.sk = [] →
-      ReturnOk cx c as rest → SStep cx ke T W c (exitBy cx c .ok as rest)
+      ReturnOk cx c as rest → SStep cx ke T W c (checkedCfg cx c (.done as) (exitBy cx c .ok as rest))
   | valuesNext {c : Cfg} {a : Atom} {done : List Atom} {x : Expr} {xs : List Expr} {k : List SFrame} :
       c.ctl = .ret [a] → c.sk = .values done (x :: xs) :: k →
       SStep cx ke T W c { c with ctl := .eval x, sk := .values (done ++ [a]) xs :: k }
@@ -188,7 +195,7 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
       c.ctl = .ret [a] → c.sk = .op o l done [] :: k →
       SStep cx ke T W c { c with ctl := .exec o l (done ++ [a]), sk := k }
   | awaitRet {c : Cfg} {t : Atom} {l : String} {k : List SFrame} : c.ctl = .ret [t] → c.sk = .await l :: k →
-      SStep cx ke T W c { c with ctl := .park t l, sk := k }
+      SStep cx ke T W c (checkedCfg cx { c with sk := k } (.park t l) { c with ctl := .park t l, sk := k })
   | jumpNext {c : Cfg} {a : Atom} {h : Label} {done : List Atom} {x : Expr} {xs : List Expr} {k : List SFrame} :
       c.ctl = .ret [a] → c.sk = .jump h done (x :: xs) :: k →
       SStep cx ke T W c { c with ctl := .eval x, sk := .jump h (done ++ [a]) xs :: k }
@@ -200,7 +207,7 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
       SStep cx ke T W c { c with ctl := .eval x, sk := .ret (done ++ [a]) xs :: k }
   | retDone {c : Cfg} {a : Atom} {done : List Atom} {k : List SFrame} {rest : List (Nat × VarId)} :
       c.ctl = .ret [a] → c.sk = .ret done [] :: k → ReturnOk cx c (done ++ [a]) rest →
-      SStep cx ke T W c (exitBy cx c .ok (done ++ [a]) rest)
+      SStep cx ke T W c (checkedCfg cx { c with sk := k } (.done (done ++ [a])) (exitBy cx c .ok (done ++ [a]) rest))
   | replaceRet {c : Cfg} {r : VarId} {x : EVar} {xk : VarId} {k : List SFrame} :
       c.ctl = .ret [.var r] → c.sk = .replace x xk :: k →
       heldVar c.held (.var r) = true → r ≠ xk → heldVar c.held (.var xk) = true →
@@ -228,11 +235,13 @@ def ArmTo (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (live : Lis
 
 /-- The configuration of the block a reply `y` leads to, given its payload
 parameters `ps`: a normal reply returns the payload with its `give` positions
-held, an error or a stop exits with it. -/
+held, after the stop self-check; an error or a stop exits with it. -/
 def replyCfg (cx : LCx) (c : Cfg) (held1 : List (Nat × VarId)) (y : Reply) (ps : List VarId) : Cfg :=
   match y.kind with
-  | .normal => { c with ctl := .ret (ps.map .var),
-                        held := held1 ++ (cx.sig.ownPos y.payload).toList.map fun j => (c.lvl, ps.getD j.toNat 0) }
+  | .normal =>
+    let go : Cfg := { c with ctl := .ret (ps.map .var),
+                             held := held1 ++ (cx.sig.ownPos y.payload).toList.map fun j => (c.lvl, ps.getD j.toNat 0) }
+    checkedCfg cx go (.ret (ps.map .var)) go
   | .fault => exitBy cx { c with ctl := .ret [], held := held1 } .fault (ps.map .var) held1
   | .stop => exitBy cx { c with ctl := .ret [], held := held1 } .stop (ps.map .var) held1
 
@@ -285,6 +294,24 @@ def DeepImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cf
       t.args = #[] ∧ Params ke T t.block.toNat [] ∧
       W t.block.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
 
+/-- `co` is what the stop self-check at `c` goes on with where no stop is
+planned. -/
+def PlanGo (cx : LCx) (c : Cfg) : SPlanNext → Cfg → Prop
+  | .ret as, co => co = { c with ctl := .ret as }
+  | .park t l, co => co = { c with ctl := .park t l }
+  | .done as, co => ∃ rest, ReturnOk cx c as rest ∧ co = exitBy cx c .ok as rest
+
+/-- Releasing `a`, of type `ty`, by request `rq` (`rel`, reply `y`), then
+block `n`: the request takes its parameter's type, which a `view` gives `a`
+first where `ty` differs. -/
+def RelCode (T : VarId → TyId) (live : List VarId) (rel : UInt32) (rq : Request) (y : Reply) (n : BlockId)
+    (a : VarId) (ty : TyId) (ss : List Stmt) (ed : Edge) : Prop :=
+  let pt := (rq.params[0]?).getD noRef
+  let ask (b : VarId) : Edge :=
+    .ask (opRef rq.name rel) #[.var b] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
+  if ty = pt then ss = [] ∧ ed = ask a
+  else ∃ v, v ∉ live ∧ T v = pt ∧ ss = [.pure v pt (opRef "view" noRef) #[.var a]] ∧ ed = ask v
+
 mutual
 /-- What `gen` emits from a configuration: `ss` then `ed`. -/
 inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) : Cfg → List Stmt → Edge → Prop
@@ -299,11 +326,28 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       c.ctl = .park (.var q) l → cx.sig.kindOf (T q) = .ticket rt →
       z ∉ c.live → w ∉ c.live → t1.args = #[.var z] → t2.args = #[.var w] →
       (∃ y, Params ke T t1.block.toNat [y] ∧ T y = rt ∧ y ∉ c.live ∧
-        W t1.block.toNat = some { c with ctl := .ret [.var y] }) →
+        W t1.block.toNat = some (checkedCfg cx { c with ctl := .ret [.var y] } (.ret [.var y]) { c with ctl := .ret [.var y] })) →
       (∃ y, Params ke T t2.block.toNat [y] ∧ T y = reasonTy cx ∧ y ∉ c.live ∧
         W t2.block.toNat = some (exitBy cx c .stop [.var y] c.held)) →
       DeepImpl cx ke T W c l t3 →
       Impl cx ke T W c [] (.park (.var q) z t1 w t2 t3)
+  /-- The stop self-check (§8.2.3 point 5): a `case` on the run's context `cv`
+  goes on in block `go` for sync(i); for run(t), block `chk` loads `t`'s
+  planned stop, goes on in `go` where there is none, and exits by stop in
+  block `halt` with the reason where there is. -/
+  | plan {c : Cfg} {cv : VarId} {s : UInt32} {next : SPlanNext} {sto : Storage} {i t y pl r yh : VarId}
+      {go chk halt : BlockId} {blk : Block} {co : Cfg} :
+      c.ctl = .plan cv s next → planVar cx c = some (cv, s) → cx.sig.storages[s.toNat]? = some sto →
+      i ∉ c.live → t ∉ c.live → y ∉ c.live → pl ∉ c.live → r ∉ c.live → yh ∉ c.live →
+      ke.blocks[chk.toNat]? = some blk → blk.params = #[(y, T y)] →
+      blk.stmts = #[.load pl (slotTy cx.sig s) (opRef sto.name s) #[.var y]] →
+      blk.edge = .case (.var pl) #[{ tag := "Empty", binds := #[], target := { block := go, args := #[] } },
+        { tag := "Full", binds := #[r], target := { block := halt, args := #[.var r] } }] →
+      Params ke T go.toNat [] → W go.toNat = some co → PlanGo cx c next co →
+      Params ke T halt.toNat [yh] →
+      W halt.toNat = some (exitBy cx { c with runCtx := some cv } .stop [.var yh] c.held) →
+      Impl cx ke T W c [] (.case (.var cv) #[{ tag := "sync", binds := #[i], target := { block := go, args := #[] } },
+        { tag := "run", binds := #[t], target := { block := chk, args := #[.var t] } }])
   /-- `case` on `x`: one arm per tag, in the order of the Core-E arms; each
   arm's block evaluates the arm body with `x`'s holding moved to the payload. -/
   | case {c : Cfg} {x : VarId} {arms : List (String × List EVar × Expr)} {k : List SFrame} {tags : List (String × List TyId)}
@@ -336,19 +380,18 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   /-- Releasing `x`: the release request, after a `case` when `x` is an
   `Empty+C`, whose `Empty` arm asks nothing; then block `n` goes on. -/
   | release {c : Cfg} {x : VarId} {todo : List VarId} {next : SNext} {rel : UInt32} {rq : Request} {y : Reply}
-      {n : BlockId} {ed : Edge} : c.ctl = .clean (x :: todo) next →
+      {n : BlockId} {ss : List Stmt} {ed : Edge} : c.ctl = .clean (x :: todo) next →
       cx.p.releaseOf (T x) = some rel → cx.sig.requests[rel.toNat]? = some rq → rq.replies[0]? = some y →
       Params ke T n.toNat [] →
       W n.toNat = some { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] } →
       (match cx.sig.kindOf (T x) with
-        | .opt cls => ∃ br z o, z ∉ c.live ∧ o ∉ c.live ∧
+        | .opt cls => ∃ br z o, z ∉ c.live ∧ o ∉ c.live ∧ ss = [] ∧
             ed = .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n, args := #[] } },
               { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }] ∧
-            ∃ blk, ke.blocks[br.toNat]? = some blk ∧ blk.params = #[(o, cls)] ∧ blk.stmts = #[] ∧
-              blk.edge = .ask (opRef rq.name rel) #[.var o] "ℓ"
-                #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
-        | _ => ed = .ask (opRef rq.name rel) #[.var x] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]) →
-      Impl cx ke T W c [] ed
+            ∃ blk, ke.blocks[br.toNat]? = some blk ∧ blk.params = #[(o, cls)] ∧
+              RelCode T c.live rel rq y n o cls blk.stmts.toList blk.edge
+        | _ => RelCode T c.live rel rq y n x (T x) ss ed) →
+      Impl cx ke T W c ss ed
 
 
 /-- What `gen` emits for the op of `c` with the checks `cs` still to make
@@ -434,6 +477,12 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       OpImpl cx ke T W c [] [] (.call (.op (opRef fe.name f)) as.toArray l arms.toArray)
 end
 
+/-- Every variable `blk` binds, as a parameter, a statement's result or an
+arm's payload, is below `n`. -/
+def Block.BindsIn (n : Nat) (blk : Block) : Prop :=
+  (∀ yt ∈ blk.params.toList, yt.1.toNat < n) ∧ (∀ s ∈ blk.stmts.toList, s.dst.toNat < n) ∧
+  ∀ zs ∈ blk.edge.armBinds.toList, ∀ z ∈ zs.toList, z.toNat < n
+
 /-- `ke` is the lowering of entry `cx.e` with witness `W` and types `T`:
 block 0 starts the entry body, and every witnessed block implements its
 configuration. -/
@@ -445,7 +494,7 @@ structure Lowered (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Opti
                    cx.sig.owns ((cx.e.params[k]?.map (·.2)).getD noRef)).map fun k => (0, xs.getD k 0),
                  joins := [], lvl := 0, sk := [] }
   blocks : ∀ b cb, W b = some cb → ∃ blk, ke.blocks[b]? = some blk ∧ Impl cx ke T W cb blk.stmts.toList blk.edge
-  /-- Every variable with a type is one of the entry's. -/
-  vars : ∀ z, T z ≠ noRef → z.toNat < ke.vars.size
+  /-- Every variable a block binds is one of the entry's. -/
+  binds : ∀ (b : Nat) blk, ke.blocks[b]? = some blk → Block.BindsIn ke.vars.size blk
 
 end CoreE
