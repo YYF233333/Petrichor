@@ -1,0 +1,167 @@
+#pragma once
+
+// What a function body check reads of the declaration half (pipeline memo
+// §4), and the record of what it read.
+//
+// Every answer is a declaration's one committed result, or Waiting: that
+// declaration is not resolved yet. A body check that meets Waiting gives up
+// this attempt (check.h CheckOutcome) and is run again once the declaration
+// is resolved; nothing it made in the attempt is kept. A declaration that
+// waits for this body (an initializer whose type is inferred, spec §3.2.2)
+// asks for it the same way, so a cycle between them is found by the
+// declaration half's SCC search, not here.
+//
+// Every read, including one that found nothing, is recorded with the
+// fingerprint of the answer (BodyDeps), so a later version reuses the body's
+// result exactly when every answer it read is unchanged.
+
+#include "compiler/base/decl_id.h"
+#include "compiler/base/fingerprint.h"
+#include "compiler/types/type.h"
+
+#include <cstdint>
+#include <optional>
+#include <variant>
+#include <vector>
+
+namespace petrichor::compiler::body {
+
+struct Waiting {
+	base::DeclId decl;
+};
+
+template <typename T>
+using Read = std::variant<T, Waiting>;
+
+// A class as typing needs it (spec §2.1.1 第 3 项).
+struct ClassFacts {
+	types::ClassRef cls;
+	// The direct base: a script class, or the engine class it extends; none
+	// for Object.
+	std::optional<types::ClassRef> base;
+	base::NameId native_base; // nativeBase(C)
+	// Values of the class carry a holding: it derives RefCounted (ops.txt
+	// `holds RefCounted`).
+	bool holds = false;
+	bool is_abstract = false;
+};
+
+struct Param {
+	base::NameId name;
+	types::TypeId type;
+	bool optional = false; // has a default value
+};
+
+struct Signature {
+	std::vector<Param> params;
+	bool rest = false; // a `...xs` tail
+	types::TypeId result;
+	bool is_async = false;
+	bool is_static = false;
+};
+
+// One member as name lookup finds it (spec §2.3 第 3 项): the nearest of
+// that name along the class's extends chain, script classes first, then the
+// engine classes from nativeBase up.
+struct Member {
+	enum class Kind : uint8_t {
+		Var, // a script member variable: `decl`, `type`
+		Const, // `decl`, `type`
+		Method, // a script function: `decl`, `signature`
+		Signal, // a script signal: `decl`, `type`
+		EngineMethod, // `signature`, `request`
+		EngineProperty, // `type`, `request` of its getter
+		EngineSignal, // `type`
+	};
+	Kind kind = Kind::Var;
+	types::ClassRef owner;
+	base::DeclId decl;
+	std::optional<types::TypeId> type;
+	Signature signature;
+	bool is_static = false;
+	// Var: read and written through its backing slot here (spec §2.2 第 4 项:
+	// no accessor, or this body is the accessor's), so through its storage
+	// family member[C.s].
+	bool backing_slot = false;
+	// EngineMethod, EngineProperty: the row of ops::REQUESTS the call is.
+	uint32_t request = 0xFFFFFFFFu;
+	// EngineMethod: an engine virtual a script function may override.
+	bool is_virtual = false;
+};
+
+// A name in value position past the class chain (spec §2.3 第 3 项): a
+// global class, an autoload, an engine class, a built-in utility.
+struct Global {
+	enum class Kind : uint8_t {
+		Class, // `cls`
+		Autoload, // `cls`, the singleton's class
+		Utility, // `name`: spec §3.5.3
+	};
+	Kind kind = Kind::Class;
+	types::ClassRef cls;
+	base::NameId name;
+};
+
+// The declaration half as a body check sees it.
+class Declarations {
+public:
+	virtual ~Declarations() = default;
+
+	virtual Read<ClassFacts> class_facts(const types::ClassRef &p_class) = 0;
+	virtual Read<std::optional<Member>> member(const types::ClassRef &p_class, base::NameId p_name) = 0;
+	virtual Read<std::optional<Global>> global(base::NameId p_name) = 0;
+	// The engine signal `p_name` of `p_class` or a base, with its parameter
+	// types: what `await obj.signal` waits for (spec §3.4.3).
+	virtual Read<std::optional<std::vector<types::TypeId>>> engine_signal(base::NameId p_class, base::NameId p_name) = 0;
+
+	// The two type relations (pipeline memo §4): pure functions of the type
+	// table and the classes' bases, with no diagnostic. Value-keeping upcast
+	// S ⊑ T (spec §2.6.2) and assignment conversion S ⇒ T (spec §3.1.1).
+	virtual Read<bool> keeps_value(types::TypeId p_from, types::TypeId p_to) = 0;
+	virtual Read<std::optional<types::TypeId>> converts(types::TypeId p_from, types::TypeId p_to) = 0;
+};
+
+// One answer a body read: what was asked, and the fingerprint of the
+// answer, which a later version compares.
+struct Dependency {
+	enum class Kind : uint8_t {
+		ClassFacts,
+		Member,
+		Global,
+		EngineSignal,
+		Relation,
+	};
+	Kind kind = Kind::ClassFacts;
+	types::ClassRef cls;
+	base::NameId name;
+	base::Fingerprint answer;
+};
+
+// What one body read, in the order of the questions' text (base::decl_text
+// and the names' text), never in the order they were asked.
+struct BodyDeps {
+	std::vector<Dependency> reads;
+	base::Fingerprint fingerprint;
+};
+
+// The Declarations a body check is given, recording every answer it reads.
+class RecordingDeclarations final : public Declarations {
+public:
+	explicit RecordingDeclarations(Declarations &p_inner) :
+			inner_(&p_inner) {}
+
+	Read<ClassFacts> class_facts(const types::ClassRef &p_class) override;
+	Read<std::optional<Member>> member(const types::ClassRef &p_class, base::NameId p_name) override;
+	Read<std::optional<Global>> global(base::NameId p_name) override;
+	Read<std::optional<std::vector<types::TypeId>>> engine_signal(base::NameId p_class, base::NameId p_name) override;
+	Read<bool> keeps_value(types::TypeId p_from, types::TypeId p_to) override;
+	Read<std::optional<types::TypeId>> converts(types::TypeId p_from, types::TypeId p_to) override;
+
+	BodyDeps take();
+
+private:
+	Declarations *inner_;
+	std::vector<Dependency> reads_;
+};
+
+} // namespace petrichor::compiler::body
