@@ -1202,27 +1202,12 @@ def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
   let ((), s) ← go.run {}
   return { name := e.name, typeParams := #[], inputs := c.inputs, outputs := c.outputs, blocks := s.blocks, vars := s.names }
 
-/-- `sig` with type `n` in its table. -/
-def internTy (sig : Program) (n : TyNode) : Program :=
-  if sig.tyIdOf n == noRef then { sig with types := sig.types.push n } else sig
-
-/-- Σ with the types the stop self-check names (`planned`): `&Task`, and
-`Empty+` of `rt.task_plan`'s content. New types go at the end of the table, so
-no type Core-E reads changes its id. -/
-def withPlanTypes (sig : Program) : Program :=
-  match sig.storageNamed "rt.task_plan" with
-  | some st =>
-    let sig := internTy sig (.named "Task" #[])
-    internTy (internTy sig (.borrow (sig.tyIdOf (.named "Task" #[])))) (.emptyPlus st.content)
-  | none => sig
-
 /-- The Core-E program and its Core-K lowering, or the first rule it breaks. -/
 def lowerChecked (p : EProgram) : Except String Program := do
   unless p.sigma.entries.isEmpty do throw "Σ carries entries"
   match checkSigma p.sigma with
   | .ok () => pure ()
   | .error v => throw v.show
-  let p := { p with sigma := withPlanTypes p.sigma }
   let entries ← p.entries.mapM (lowerEntry p)
   return { p.sigma with entries }
 
