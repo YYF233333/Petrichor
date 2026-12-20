@@ -1,0 +1,123 @@
+/-
+The rows of Σ④ (spec §8.2.2): each primitive's signature, written once, with
+its meaning from Ops.Prims. The type of a row's meaning is computed from its
+signature, so a meaning that does not fit does not compile. A precondition
+names a check of this table and the fault that the lowering raises where the
+check is false; a check carries the proof that it decides its precondition.
+
+The rest of the operation table is src/ops/ops.txt. `ops-gen` (Ops.Gen)
+prints these rows in its line format, and src/ops/ops_gen.py reads them with
+it; a fault named here needs a `fault` row there.
+-/
+import Ops.Prims
+
+namespace Ops
+
+inductive Ty where
+  | int | bool
+  deriving DecidableEq, Repr
+
+abbrev Ty.denote : Ty → Type
+  | .int => Int64
+  | .bool => Bool
+
+/-- The Lean type of a function from arguments `as` to `r`. -/
+abbrev Fn : List Ty → Ty → Type
+  | [], r => r.denote
+  | a :: as, r => a.denote → Fn as r
+
+/-- The Lean type of a proposition about arguments `as`. -/
+abbrev Pred : List Ty → Type
+  | [] => Prop
+  | a :: as => a.denote → Pred as
+
+/-- `f` is true exactly where `p` holds. -/
+def Decides : (as : List Ty) → Fn as .bool → Pred as → Prop
+  | [], f, p => f = true ↔ p
+  | _ :: as, f, p => ∀ x, Decides as (f x) (p x)
+
+structure Pre where
+  /-- A check of this table. -/
+  check : String
+  /-- The operands passed to the check, by position. -/
+  args : List Nat
+  fault : String
+  deriving Repr
+
+structure Prim where
+  name : String
+  args : List Ty
+  res : Ty
+  eval : Fn args res
+  /-- The C name of the `@[export]` definition. -/
+  c : String
+  pre : Option Pre := none
+
+structure Check where
+  name : String
+  args : List Ty
+  eval : Fn args .bool
+  c : String
+  /-- The precondition that the check decides. -/
+  holds : Pred args
+  decides : Decides args eval holds
+
+def prims : List Prim := [
+  { name := "addInt", args := [.int, .int], res := .int, eval := addInt, c := "pet_add_int" },
+  { name := "subInt", args := [.int, .int], res := .int, eval := subInt, c := "pet_sub_int" },
+  { name := "mulInt", args := [.int, .int], res := .int, eval := mulInt, c := "pet_mul_int" },
+  { name := "negInt", args := [.int], res := .int, eval := negInt, c := "pet_neg_int" },
+  { name := "divInt", args := [.int, .int], res := .int, eval := divInt, c := "pet_div_int",
+    pre := some { check := "divisorOk", args := [1], fault := "IntDivByZero" } },
+  { name := "modInt", args := [.int, .int], res := .int, eval := modInt, c := "pet_mod_int",
+    pre := some { check := "divisorOk", args := [1], fault := "IntDivByZero" } },
+  { name := "eqInt", args := [.int, .int], res := .bool, eval := eqInt, c := "pet_eq_int" },
+  { name := "ltInt", args := [.int, .int], res := .bool, eval := ltInt, c := "pet_lt_int" },
+  { name := "leInt", args := [.int, .int], res := .bool, eval := leInt, c := "pet_le_int" },
+  { name := "notBool", args := [.bool], res := .bool, eval := notBool, c := "pet_not_bool" },
+  { name := "eqBool", args := [.bool, .bool], res := .bool, eval := eqBool, c := "pet_eq_bool" }]
+
+def checks : List Check := [
+  { name := "divisorOk", args := [.int], eval := divisorOk, c := "pet_divisor_ok",
+    holds := fun b => b ≠ 0,
+    decides := fun b => by simp [Decides, divisorOk] },
+  { name := "depthOk", args := [.int], eval := depthOk, c := "pet_depth_ok",
+    holds := fun d => d < 1024,
+    decides := fun d => by simp [Decides, depthOk] }]
+
+/-- A precondition names a check, gives it as many operands as it takes,
+each of the check's type, and every operand is an argument of the row. -/
+def Prim.preOk (p : Prim) : Bool :=
+  match p.pre with
+  | none => true
+  | some q =>
+    match checks.find? (·.name == q.check) with
+    | none => false
+    | some c => c.args.length == q.args.length &&
+        (q.args.zip c.args).all fun (i, t) => p.args[i]? == some t
+
+def names : List String := prims.map (·.name) ++ checks.map (·.name)
+def cNames : List String := prims.map (·.c) ++ checks.map (·.c)
+
+theorem table_wf : names.Nodup ∧ cNames.Nodup ∧ prims.all Prim.preOk = true := by
+  decide
+
+/-! ## Rows as text, in the line format of src/ops/ops.txt -/
+
+def Ty.text : Ty → String
+  | .int => "int"
+  | .bool => "bool"
+
+def signature (name : String) (args : List Ty) (res : Ty) : String :=
+  s!"{name}({", ".intercalate (args.map Ty.text)}) -> {res.text}"
+
+def Prim.line (p : Prim) : String :=
+  let pre := match p.pre with
+    | none => ""
+    | some q => s!"  pre {q.check}({", ".intercalate (q.args.map (s!"#{·}"))}) else {q.fault}"
+  s!"prim {signature p.name p.args p.res}{pre}  c {p.c}"
+
+def Check.line (c : Check) : String :=
+  s!"check {signature c.name c.args .bool}  c {c.c}"
+
+end Ops
