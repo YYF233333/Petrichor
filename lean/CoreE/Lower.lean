@@ -904,7 +904,9 @@ def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
     for k in c.take do
       need (holdable cx ((e.params[k.toNat]?.map (·.2)).getD noRef)) s!"{e.name} takes a holding outside the subset"
     let gam := bindG (Array.replicate e.vars.size none) (e.params.map (·.1)) (xs.map Atom.var)
-    let held := c.take.toList.map fun k => (0, xs.getD k.toNat 0)
+    -- Holdings are established in parameter order (§4.3.1), whatever order `take` lists them in.
+    let held := ((List.range e.params.length).filter (c.take.toList.map (·.toNat)).contains).map
+      fun k => (0, xs.getD k 0)
     let c0 : Cfg := { ctl := .eval e.body, gam, held, joins := [], lvl := 0, sk := [] }
     setBlock b0 (← typed xs) [] held (← gen cx c0)
   let ((), s) ← go.run {}

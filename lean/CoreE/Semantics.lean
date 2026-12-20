@@ -498,9 +498,10 @@ def waitsE (st : State) : Bool :=
     | _ => false
   | _, _ => false
 
-/-- Entry `e` called with `vs`: the contract's `take` positions come with holdings. -/
+/-- Entry `e` called with `vs`: the contract's `take` positions come with holdings,
+established in parameter order (§4.3.1), whatever order `take` lists them in. -/
 def startE (vs : List Value) (store : Store) : State :=
-  let take := (contract p e).take.toList.map (·.toNat)
+  let take := (List.range e.params.length).filter ((contract p e).take.toList.map (·.toNat)).contains
   let tagOf (j : Nat) : Option Nat := take.idxOf? j
   let env := EEnv.bind (Array.replicate e.vars.size none) (e.params.map (·.1))
     ((List.range e.params.length).zipWith (fun j v => { v, tag := tagOf j }) vs)

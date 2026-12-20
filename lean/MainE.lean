@@ -243,6 +243,10 @@ def runCases : List RunCase := [
   { file := "unset.e", entry := "clear", args := [.bool false]
     script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
     expect := "find(1); make(2); release(obj2); release(obj5) => ok(7) gives []" },
+  -- `take [1, 0]`: the entry's holdings are still established in parameter order, a then b,
+  -- so the exit releases b, then a (§4.3.1).
+  { file := "take.e", entry := "g", args := [obj 1, obj 2], script := [rel, rel]
+    expect := "release(obj2); release(obj1) => ok(1) gives []" },
   -- Integer division: where the divisor is 0 the op is the error IntDivByZero at its site,
   -- raised by the request Σ marks for it; leaving by that error releases n.
   { file := "div.e", entry := "quot", args := [.int 7, .int 2]
