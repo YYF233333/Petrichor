@@ -1,19 +1,19 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request find(int) { found(Empty+Node) give [0] }
+request find(int) { found(Empty+Node) }
 contract seek(int) -> (int) { ok }
-block seek loop uses [k] holds [t]
-block seek more uses [k, i, t] holds [t]
-block seek got uses [k, i, t] holds [t, g]
-block seek drop uses [k, i, g] holds [o, g]
-block seek next uses [k, i, g] holds [g]
-block seek done uses [i, t] holds [t]
-block seek fin uses [i] holds [o2]
+block seek loop uses [k]
+block seek more uses [k, i, t]
+block seek got uses [k, i, t]
+block seek drop uses [k, i, g]
+block seek next uses [k, i, g]
+block seek done uses [i, t]
+block seek fin uses [i]
 block seek out uses [i]
 
 seek(int) -> (int) {
 start(k: int):
-    u: Empty+Node = hold Empty
+    u: Empty+Node = pure Empty()
     jump loop(u, 0)
 loop(t: Empty+Node, i: int):
     lt: bool = pure ltInt(i, k)

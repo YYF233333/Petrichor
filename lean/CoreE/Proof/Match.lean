@@ -55,7 +55,7 @@ def FrameRel (x : Ctx) : Frame → SFrame → Prop
   | .jump h d r, .jump h' d' r' => h = h' ∧ r = r' ∧ LRel (VAgree x) d d'
   | .ret d r, .ret d' r' => r = r' ∧ LRel (VAgree x) d d'
   | .fail, .fail => True
-  | .replace y, .replace y' yk _ => y = y' ∧ ∃ ev, (x.envE[y.toNat]?).join = some ev ∧ VAgree x ev (.var yk)
+  | .replace y, .replace y' yk => y = y' ∧ ∃ ev, (x.envE[y.toNat]?).join = some ev ∧ VAgree x ev (.var yk)
   | _, _ => False
 
 /-- The expressions a frame still evaluates are well scoped in `vs`, with the
@@ -66,6 +66,7 @@ def FrameOk (e : EEntry) (vs : List EVar) (ls : List Label) : Frame → Prop
   | .let_ xs b => ∃ vs', bindNames e vs xs = .ok vs' ∧ scopeOk e vs' ls b = .ok ()
   | .seq b => scopeOk e vs ls b = .ok ()
   | .case arms => scopeArms e vs ls arms = .ok ()
+  | .replace y => y ∈ vs
   | _ => True
 
 /-- A Core-E continuation, the static one, the `join` definitions in scope and
@@ -99,7 +100,7 @@ def NextRel (cx : LCx) (x : Ctx) : Next → SNext → Prop
   | .jump h vs, .jump h' as => h = h' ∧ LRel (VAgree x) vs as
   | .exit k vals given handed, .exit k' as hand =>
       k = k' ∧ evalAtoms x.envK as = some vals ∧
-      given = (if k = .ok then ((exitOf cx .ok).map fun xs => pickTokens vals xs.give).getD [] else []) ∧
+      given = (if k = .ok then ((exitOf cx .ok).map fun _ => pickTokens vals (cx.sig.ownPos cx.c.outputs)).getD [] else []) ∧
       (evalAtoms x.envK (hand.map Atom.var)).map (·.flatMap Value.tokens) = some handed
   | _, _ => False
 
@@ -138,6 +139,21 @@ def CodeAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
     blk.edge = .ask (opRef rq.name rel) #[.var o] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }] ∧
     evalAtom fr.env (.var x) = some (.full w) ∧ evalAtom fr.env (.var o) = some w)
 
+/-- The values a continuation frame holds. -/
+def Frame.evs : Frame → List EV
+  | .values d _ | .op _ d _ | .jump _ d _ | .ret d _ => d
+  | _ => []
+
+/-- The values the control holds. -/
+def Ctl.evs : Ctl → List EV
+  | .ret vs | .exec _ vs => vs
+  | .park t => [t]
+  | .clean _ (.ret vs) | .clean _ (.jump _ vs) => vs
+  | _ => []
+
+/-- Every holding tag that `ev` carries is below `n`. -/
+def EV.Below (n : Nat) (ev : EV) : Prop := ∀ t, ev.tag = some t → t < n
+
 /-- The renaming and both sides at one moment. -/
 def Match.ctx (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) : Ctx :=
   ⟨σ, sE.held, c.held, sE.env, fr.env⟩
@@ -158,6 +174,9 @@ structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   ledger : fr.held.Perm (sE.held.flatMap (·.val.tokens))
   tags : ∀ h ∈ sE.held, h.tag < sE.tags
   envTags : ∀ (v : Nat) (ev : EV) (t : Nat), (sE.env[v]?).join = some ev → ev.tag = some t → t < sE.tags
+  kontTags : ∀ f ∈ sE.kont, ∀ ev ∈ f.evs, ev.Below sE.tags
+  ctlTags : ∀ ev ∈ sE.ctl.evs, ev.Below sE.tags
+  envSize : fr.env.size = ke.vars.size
   depth : depth sE.kont = c.lvl
   kont : KontOk cx ke T W (Match.ctx σ sE c fr) sE.kont c vs
   labels : (c.joins.map (·.label)).Nodup
@@ -172,7 +191,7 @@ structure MatchExit (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Op
   code : ∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge
   next : ∃ k vals given handed as hand, sE.ctl = .clean [] (.exit k vals given handed) ∧
     c.ctl = .clean [] (.exit k as hand) ∧ evalAtoms fr.env as = some vals ∧
-    given = (if k = .ok then ((exitOf cx .ok).map fun xs => pickTokens vals xs.give).getD [] else []) ∧
+    given = (if k = .ok then ((exitOf cx .ok).map fun _ => pickTokens vals (cx.sig.ownPos cx.c.outputs)).getD [] else []) ∧
     (evalAtoms fr.env (hand.map Atom.var)).map (·.flatMap Value.tokens) = some handed ∧
     fr.held.Perm (given ++ handed)
 

@@ -1,18 +1,18 @@
 type Obj = class
 type Pair[X] = { Both(X, X), None() }
-storage member(Obj): Empty+Obj own
+storage member(Obj): Empty+Obj
 storage table(int, &V): (int, bool) ro shared
-request release(Obj) take [0] yields { reply() }
-request invoke(MethodBind, &V) borrow [1] yields { reply(CallError, V) give [1] failed(Fault) }
-contract walk[X, Y: Obj](X, Y, Entry[walk]) -> (Y?) ctx run delta 1 thread main version v1 pre [nonzero(#0), le(#0, 3)] take [1] effects [reads, yields] { ok give [0] fault stop }
+request release(Obj) take [0] yields releases { reply() }
+request invoke(MethodBind, &V) borrow [1] yields { reply(CallError, V) failed(Fault) }
+contract walk[X, Y: Obj](X, Y, Entry[walk]) -> (Y?) ctx run delta 1 thread main version v1 pre [nonzero(#0), le(#0, 3)] effects [reads, yields] { ok fault stop }
 contract leaf() -> () { ok }
-block walk loop facts [nonzero(n)] holds [y, w] borrows [s]
+block walk loop facts [nonzero(n)] borrows [s]
 
 walk[X, Y: Obj](X, Y, Entry[walk]) -> (Y?) {
 start(x: X, y: Y, f: Entry[walk]):
     n: int = pure addInt(1, -2)
     b: bool = pure not(true)
-    w: Empty+Obj = load member(y)
+    w: Empty+&Obj = load member(y)
     t: (int, bool) = load table[Obj](n, x)
     old: Empty+Obj = swap member(y, Empty)
     k: ∃Z. (Z, Entry[leaf]) = pure pack[Z](x)

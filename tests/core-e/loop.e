@@ -1,8 +1,8 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
-request use(Node) { used(int) failed(Fault) fault }
-contract count(Node, int) -> (int) take [0] { ok fault }
+request make(int) { made(Node) failed(Fault) fault }
+request use(Node) borrow [0] { used(int) failed(Fault) fault }
+contract count(Node, int) -> (int) { ok fault }
 
 count(o: Node, k: int) -> (int) {
     join {

@@ -1,8 +1,8 @@
 type Node = class
-request make(int) { made(Node) give [0] }
-contract keep(Node, int) -> (int) final take [0] { ok }
-block keep start holds [o]
-block keep got uses [o, k] holds [o, n]
+request release(Node) take [0] releases { reply() }
+request make(int) { made(Node) }
+contract keep(Node, int) -> (int) final { ok }
+block keep got uses [o, k]
 
 keep(Node, int) -> (int) {
 start(o: Node, k: int):

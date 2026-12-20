@@ -54,6 +54,8 @@ def showV : Value → String
   | .reason n => s!"reason{n}"
   | .site => "site"
   | .ticket n => s!"ticket{n}"
+  | .ctx c n => s!"{match c with | .sync => "sync" | .run => "run"}{n}"
+  | .unit => "()"
   | .empty => "Empty"
   | .full v => s!"Full({showV v})"
 
@@ -104,15 +106,27 @@ def runBoth (c : RunCase) : IO Bool := do
   let path := fixtureDir / c.file
   let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
   let some eid := p.entries.findIdx? (·.name == c.entry) | report false path s!"no entry {c.entry}"
-  let e := p.entries[eid]!
   let store := storeOf p c.store
-  let (st, tr) := CoreE.runE p e (scripted c.script) 10000 (startE p e c.args store)
-  let gotE := showRun p st.status tr
+  let (r, tr) := runP p (scripted c.script) 10000 (startP p eid c.args store)
+  let gotE := showRun p r.top.status tr
   let k := lowerE p
   let (stK, trK) := runK k (scripted c.script) 10000 (start k eid c.args store)
   let gotK := showRun p stK.status trK
   if gotE != gotK then return ← report false path s!"{c.entry}: Core-E {gotE}, Core-K {gotK}"
   report (gotE == c.expect) path s!"{c.entry}: {gotE}"
+
+/-- Entries whose lowering runs no check of the named primitive: its
+precondition is a fact on literals that holds. -/
+def uncheckedCases : List (String × String × String) := [("div.e", "quot7", "divisorOk")]
+
+def unchecked (file entry prim : String) : IO Bool := do
+  let path := fixtureDir / file
+  let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
+  let some ke := (lowerE p).entries.find? (·.name == entry) | report false path s!"no entry {entry}"
+  let used := ke.blocks.any fun b => b.stmts.any fun
+    | .pure _ _ op _ => op.name == prim
+    | _ => false
+  report (!used) path s!"{entry}: runs {if used then "a" else "no"} {prim} check"
 
 /-- The lowering of every fixture passes Core-K admission (`check`). -/
 def admitted (path : System.FilePath) : IO Bool := do
@@ -124,8 +138,39 @@ def admitted (path : System.FilePath) : IO Bool := do
     | .ok () => report true path "lowered and admitted"
     | .error v => report false path v.show
 
+/-- The member slot of `counter.e`. -/
+def countSlot : String := "member.script.Counter.count"
+
 /-- Runs of the fixtures, with the outcome the spec gives (§8.2.1, §4.3.1). -/
 def runCases : List RunCase := [
+  { file := "merge-move.e", entry := "f", args := [.bool true]
+    script := [reply 0 [obj 9], reply 0 []]
+    expect := "make(1); consume(obj9) => ok(2) gives []" },
+  { file := "prims.e", entry := "prims", args := [.int (-7), .int 2, .bool true]
+    expect := " => ok(-1, false) gives []" },
+  { file := "prims.e", entry := "prims", args := [.int 7, .int 0, .bool false]
+    script := [reply 0 [.fault 5]]
+    expect := "rt.fail.IntDivByZero(site) => fault(fault5) gives []" },
+  { file := "counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
+    store := [((countSlot, [obj 1]), .int 5)]
+    expect := "load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4) => ok(4) gives []" },
+  { file := "counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
+    script := [reply 0 [.fault 3]]
+    expect := "load member.script.Counter.count[obj1]=Empty; rt.fail.SlotEmpty(site) => fault(fault3) gives []" },
+  { file := "counter.e", entry := "script.Counter.create", args := [.ctx .sync 0, obj 1]
+    expect := "swap member.script.Counter.count[obj1]:0<-Empty => ok() gives []" },
+  { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
+    script := [reply 0 [obj 2], reply 0 [.ticket 5], .resume .unit (({} : Store).insert (0, [obj 1]) (.int 1))]
+    expect := "engine.call.Node.get_tree(obj1); task.wait_signal.SceneTree.process_frame(obj2); await ticket5; load member.script.Counter.count[obj1]=Full(1); swap member.script.Counter.count[obj1]:3<-Full(1); load member.script.Counter.count[obj1]=Full(3) => ok() gives []" },
+  { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
+    script := [reply 0 [obj 2], reply 0 [.ticket 5], .stop (.reason 4) {}]
+    expect := "engine.call.Node.get_tree(obj1); task.wait_signal.SceneTree.process_frame(obj2); await ticket5 => stop(reason4) gives []" },
+  { file := "counter.e", entry := "script.Counter.host._ready", args := [.ctx .sync 0, obj 1]
+    script := [reply 0 [obj 7], reply 0 [], rel]
+    expect := "task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => ok() gives []" },
+  { file := "counter.e", entry := "script.Counter.host._ready", args := [.ctx .sync 0, obj 1]
+    script := [reply 0 [obj 7], reply 1 [.fault 2], rel]
+    expect := "task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => fault(fault2) gives []" },
   { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
     script := [reply 0 [obj 10], reply 0 [obj 11], reply 0 [.int 7], rel, reply 0 [.int 3], rel, rel]
     expect := "make(5); make(6); use(obj11); release(obj11); use(obj10); release(obj10); release(obj1) => ok(3) gives []" },
@@ -166,13 +211,13 @@ def runCases : List RunCase := [
     expect := "make(3); make(3); release(obj80); consume(obj81) => ok(3) gives []" },
   { file := "give.e", entry := "f", args := [.int 3]
     script := [reply 0 [obj 70, obj 71], rel, rel]
-    expect := "two(3); release(obj70); release(obj71) => ok(3) gives []" },
+    expect := "two(3); release(obj71); release(obj70) => ok(3) gives []" },
   { file := "order.e", entry := "order", args := [.int 3]
     script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], .reply 0 [.int 2] (({} : Store).insert (0, [.int 3]) (.int 10))]
     expect := "pair(3); tick(4); tick(5); load cell[3]=Full(10); swap cell[3]:5<-Full(10) => ok(5, false) gives []" },
   { file := "order.e", entry := "order", args := [.int 3]
-    script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], reply 0 [.int 2]]
-    expect := "pair(3); tick(4); tick(5); load cell[3]=Empty; swap cell[3]:5<-Empty => ok(5, true) gives []" },
+    script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], reply 0 [.int 2], reply 0 [.fault 7]]
+    expect := "pair(3); tick(4); tick(5); load cell[3]=Empty; rt.fail.CellEmpty(site) => fault(fault7) gives []" },
   { file := "merge.e", entry := "pick", args := [.bool false, .int 2]
     script := [reply 0 [obj 40], reply 0 [.int 7], rel]
     expect := "make(2); use(obj40); release(obj40) => ok(7) gives []" },
@@ -243,6 +288,41 @@ def runCases : List RunCase := [
   { file := "unset.e", entry := "clear", args := [.bool false]
     script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
     expect := "find(1); make(2); release(obj2); release(obj5) => ok(7) gives []" },
+  -- `take [1, 0]`: the entry's holdings are still established in parameter order, a then b,
+  -- so the exit releases b, then a (§4.3.1).
+  { file := "take.e", entry := "g", args := [obj 1, obj 2], script := [rel, rel]
+    expect := "release(obj2); release(obj1) => ok(1) gives []" },
+  -- A value with a holding moves to a new place: a join parameter typed Node (jump-take),
+  -- one taking over a position (param-at), replace's position (replace-move, from the
+  -- case payload in case-replace and replace-case). Each is released once, by its new name.
+  { file := "jump-take.e", entry := "f", args := [.int 3], script := [reply 0 [obj 5], rel]
+    expect := "make(3); release(obj5) => ok(3) gives []" },
+  { file := "param-at.e", entry := "f", args := [.int 3], script := [reply 0 [obj 5], reply 0 [.int 1], rel]
+    expect := "make(1); use(obj5); release(obj5) => ok(3) gives []" },
+  { file := "replace-move.e", entry := "steal", args := [.int 3], script := [reply 0 [obj 1], reply 0 [obj 2], rel, rel]
+    expect := "make(1); make(2); release(obj1); release(obj2) => ok(3) gives []" },
+  { file := "case-replace.e", entry := "f", args := [.int 3], script := [reply 0 [obj 1], reply 0 [.full (obj 5)], rel, rel]
+    expect := "make(1); find(2); release(obj1); release(obj5) => ok(3) gives []" },
+  { file := "replace-case.e", entry := "f", args := [.int 3], script := [reply 0 [.full (obj 5)], rel]
+    expect := "find(2); release(obj5) => ok(3) gives []" },
+  -- Integer division: where the divisor is 0 the op is the error IntDivByZero at its site,
+  -- raised by the request Σ marks for it; leaving by that error releases n.
+  { file := "div.e", entry := "quot", args := [.int 7, .int 2]
+    script := [reply 0 [obj 5], rel]
+    expect := "make(1); release(obj5) => ok(3) gives []" },
+  { file := "div.e", entry := "quot", args := [.int 7, .int 0]
+    script := [reply 0 [obj 5], reply 0 [.fault 4], rel]
+    expect := "make(1); failDiv(site); release(obj5) => fault(fault4) gives []" },
+  -- A literal divisor that is not 0 needs no check; a literal 0 is still checked.
+  { file := "div.e", entry := "quot7", args := [.int 15]
+    expect := " => ok(2) gives []" },
+  { file := "div.e", entry := "quot0", args := [.int 15], script := [reply 0 [.fault 4]]
+    expect := "failDiv(site) => fault(fault4) gives []" },
+  -- var t: Node, first assigned in a loop: use borrows the new value n, then Full takes
+  -- over its holding.
+  { file := "unset.e", entry := "wrap", args := [.int 2]
+    script := [reply 0 [obj 5], reply 0 [.int 1], reply 0 [obj 6], reply 0 [.int 1], rel, rel]
+    expect := "make(0); use(obj5); make(1); use(obj6); release(obj5); release(obj6) => ok(2) gives []" },
   -- Out of a loop by falling through its join: the code after it uses the new value, which
   -- keeps the position of a, before b.
   { file := "after.e", entry := "after", args := [.int 1]
@@ -290,22 +370,28 @@ def runCases : List RunCase := [
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
 def rejectCases : List (String × String) := [
-  ("reject/alias.e", "v is not defined here"),
-  ("reject/alias-replace.e", "v is not defined here"),
+  ("reject/alias.e", "y is not defined here"),
+  ("reject/alias-replace.e", "a0 is not defined here"),
   ("reject/await.e", "await outside a task body"),
   ("reject/heldat.e", "a0 is not defined here"),
   ("reject/heldat-literal.e", "held at y: it carries no holding"),
   ("reject/jointy.e", "a join parameter has a type outside the subset"),
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
-  ("reject/jump.e", "a jump argument carries a holding"),
   ("reject/merge.e", "paths merge with other results or holdings"),
-  ("reject/replace.e", "replace: the new value carries no holding of its own"),
+  ("reject/merge-move.e", "paths merge with other results or holdings"),
+  -- Full(n) and case b move the holding; n and b are not used after (hole ledger N2).
+  ("reject/moved-full.e", "n is not defined here"),
+  ("reject/moved-case.e", "b is not defined here"),
   ("reject/replace-literal.e", "replace: x carries no holding"),
   ("reject/replace-taken.e", "replace: a0 lost its holding"),
   ("reject/reuse.e", "a0 is not defined here"),
   ("reject/sibling.e", "the jump arrives with other holdings than its join"),
   ("reject/shadow.e", "k shadows a variable in scope"),
-  ("reject/take.e", "consume takes a holding not held")
+  ("reject/take.e", "o is not defined here"),
+  ("reject/view.e", "view: the value's class does not derive from it"),
+  ("reject/direct-final.e", "direct body: a final entry is not entered by a call"),
+  ("reject/direct-ctx.e", "direct task: it does not accept every context this entry runs in"),
+  ("reject/direct-stop.e", "the contract has no stop exit")
 ]
 
 def rejects (file msg : String) : IO Bool := do
@@ -329,6 +415,9 @@ def main (args : List String) : IO UInt32 := do
   for (f, msg) in rejectCases do
     total := total + 1
     unless ← rejects f msg do failed := failed + 1
+  for (f, en, q) in uncheckedCases do
+    total := total + 1
+    unless ← unchecked f en q do failed := failed + 1
   for c in runCases do
     total := total + 1
     unless ← runBoth c do failed := failed + 1

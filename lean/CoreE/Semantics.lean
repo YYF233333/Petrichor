@@ -10,7 +10,8 @@ value a `swap` takes out of a slot that owns its content, and by an input
 position the contract `take`s. It is handed over by a request's `take`
 position, by storing into an owning slot, and by a `give` position of the `ok`
 exit. `case` re-records the scrutinee's holding on its payload, or drops it on
-an arm without payload.
+an arm without payload; `Full` re-records its operand's holding on the result.
+Re-recording gives the holding a new tag, so the old value no longer carries it.
 
 Cleanup (§8.2.1, §4.3.1). Leaving a scope normally keeps the holdings of its
 result values, moving them to the enclosing level, and releases the rest of
@@ -26,6 +27,18 @@ A reassignable local (§4.3.1 point 2) is a chain of names: `reserve(A)`
 holds the position of a local without initialiser with a holding on `Empty`,
 and `replace(x, e)` puts the new value's holding at the position and level of
 `x`'s, then releases `x`'s at once.
+
+A primitive with a precondition (Σ④) whose check fails on its operands
+raises the program error its row names, by the request Σ⑤ marks as raising
+it, with the site of the `op`. A slot read gives the content; an `Empty`
+slot raises the error Σ③ names for the family in the same way. `view T`
+gives the same value; where `T` carries a holding, the operand's moves to
+the result, as with `Full`.
+
+`direct f` enters entry `f` (`Run`): the callee's frame takes the holdings of
+its owning inputs from the caller's, runs, and on an `ok` exit its results,
+with holdings on their owning positions, return to the caller; an error or a
+stop exits the caller in turn, as such replies of a request do.
 
 A final entry (a task body or an independent `sync(i)`, marked `final` in its
 contract) releases nothing when it exits: `return`, an error or a stop hands
@@ -132,15 +145,13 @@ def traced {σ : Type} (step : σ → Input → σ) (ev : σ → Option Event) (
 
 /-! ## Static helpers shared with the checker -/
 
-/-- The class whose release request a holding of type `t` uses. -/
-def relClass (p : Program) (t : TyId) : TyId :=
-  match p.kindOf t with
-  | .opt c => c
-  | _ => t
-
 /-- The request Σ⑤ marks as releasing a holding of type `t`. -/
 def EProgram.releaseOf (p : EProgram) (t : TyId) : Option UInt32 :=
   (p.sigma.requests.findIdx? fun r => r.releases && r.params[0]? == some (relClass p.sigma t)).map UInt32.ofNat
+
+/-- The request Σ⑤ marks as raising the program error `k`. -/
+def EProgram.failOf (p : EProgram) (k : String) : Option UInt32 :=
+  (p.sigma.requests.findIdx? (·.fails == some k)).map UInt32.ofNat
 
 /-- `Empty+content` of a storage family, as an id of the type table. -/
 def slotTy (p : Program) (s : UInt32) : TyId :=
@@ -200,10 +211,10 @@ def acquire (st : State) (v : Value) (ty : TyId) : State × EV :=
   ({ st with held := st.held ++ [{ level := depth st.kont, tag := st.tags, val := v, ty }], tags := st.tags + 1 },
    { v, tag := some st.tags })
 
-/-- Results of a reply: positions in `give` come with a new holding,
-established in the order `give` lists them. -/
-def acquireAll (st : State) (y : Reply) (vals : List Value) : State × List EV :=
-  let give := y.give.toList.map (·.toNat)
+/-- Results of a reply: positions in `gives`, those whose type carries a
+holding, come with a new one, established in position order. -/
+def acquireAll (st : State) (y : Reply) (gives : Array UInt32) (vals : List Value) : State × List EV :=
+  let give := gives.toList.map (·.toNat)
   let evs := vals.zipIdx.map fun (v, j) => ({ v, tag := (give.idxOf? j).map (st.tags + ·) } : EV)
   let new := give.zipIdx.map fun (j, i) =>
     ({ level := depth st.kont, tag := st.tags + i, val := vals.getD j default, ty := y.payload.getD j noRef } : HoldE)
@@ -222,12 +233,13 @@ def exitAll (st : State) (k : ExitKind) (v : Value) : State := exitWith p e st s
 def doReturn (st : State) (vs : List EV) : State :=
   match (contract p e).exits.find? (·.kind == .ok) with
   | none => st.stuck .badOp
-  | some x =>
-    match takeAt st.held vs x.give.toList with
+  | some _ =>
+    let give := p.sigma.ownPos (contract p e).outputs
+    match takeAt st.held vs give.toList with
     | none => st.stuck .unheld
     | some rest =>
       let vals := vs.map (·.v)
-      exitWith p e st rest .ok vals (pickTokens vals x.give)
+      exitWith p e st rest .ok vals (pickTokens vals give)
 
 def doJump (st : State) (h : Label) (vs : List EV) : State :=
   match findJoin h st.kont with
@@ -236,9 +248,14 @@ def doJump (st : State) (h : Label) (vs : List EV) : State :=
     let (held, todo) := leaveTo st.held (depth k) (tagsOf vs)
     { st with ctl := .clean todo (.jump h vs), kont := .join defs :: k, held }
 
-/-- `case` moves the holding with tag `t` onto the payload `w` under tag `t'`. -/
-def rerecord (held : List HoldE) (t t' : Nat) (w : Value) : List HoldE :=
-  held.map fun h => if h.tag == t then { h with tag := t', val := w, ty := relClass p.sigma h.ty } else h
+/-- Moves the holding with tag `t` onto `w` under tag `t'`, of type `ty` of its
+old type: `case` moves a scrutinee's onto its payload, `Full` an operand's
+onto the result. -/
+def rerecord (held : List HoldE) (t t' : Nat) (w : Value) (ty : TyId → TyId) : List HoldE :=
+  held.map fun h => if h.tag == t then { h with tag := t', val := w, ty := ty h.ty } else h
+
+/-- The tag of `v`'s holding, if the frame has it. -/
+def heldTag (held : List HoldE) (v : EV) : Option Nat := v.tag.filter fun t => held.any (·.tag == t)
 
 /-- Values handed to the top frame. -/
 def retTo (st : State) (vs : List EV) : State :=
@@ -274,9 +291,9 @@ def retTo (st : State) (vs : List EV) : State :=
         if xs.length != payload.length then st.stuck .badOp else
         -- The scrutinee's holding moves to the payload, or goes with no payload.
         let (st, evs) : State × List EV :=
-          match v.tag.filter (fun t => st.held.any (·.tag == t)), payload with
+          match heldTag st.held v, payload with
           | some t, [w] =>
-            ({ st with held := rerecord p st.held t st.tags w, tags := st.tags + 1 },
+            ({ st with held := rerecord st.held t st.tags w (relClass p.sigma), tags := st.tags + 1 },
              [{ v := w, tag := some st.tags }])
           | some t, _ => ({ st with held := st.held.filter (·.tag != t) }, payload.map ({ v := · }))
           | none, _ => (st, payload.map ({ v := · }))
@@ -321,9 +338,6 @@ def evalE (st : State) : Expr → State
   | .ret [] => doReturn p e st []
   | .ret (x :: xs) => { st with ctl := .eval x, kont := .ret [] xs :: st.kont }
   | .fail _ x => { st with ctl := .eval x, kont := .fail :: st.kont }
-  | .reserve a =>
-    let (st, v) := acquire st .empty (p.sigma.findTy (.opt a))
-    { st with ctl := .ret [v] }
   | .replace x y => { st with ctl := .eval y, kont := .replace x :: st.kont }
 
 def slotKey (s : UInt32) (args : List EV) : UInt32 × List Value := (s, args.map (·.v))
@@ -335,20 +349,53 @@ def oldAt (store : Store) (key : UInt32 × List Value) : Value :=
 
 def execE (st : State) (inp : Input) : Op → List EV → State
   | .prim q, args =>
-    match q.eval (args.map (·.v)) with
-    | some r => { st with ctl := .ret [{ v := r }] }
-    | none => st.stuck .badOp
-  | .full _, [a] => { st with ctl := .ret [{ v := .full a.v }] }
-  | .empty _, [] => { st with ctl := .ret [{ v := .empty }] }
+    if q.holds (args.map (·.v)) then
+      match q.eval (args.map (·.v)) with
+      | some r => { st with ctl := .ret [{ v := r }] }
+      | none => st.stuck .badOp
+    else
+      -- Outside its precondition the op is the program error its row names, at its site.
+      match (q.pre.map (·.fault)).bind p.failOf with
+      | some r => { st with ctl := .exec (.ask r) [{ v := .site }] }
+      | none => st.stuck .badOp
+  | .full ty, [a] =>
+    match heldTag st.held a with
+    | some t =>
+      { st with ctl := .ret [{ v := .full a.v, tag := some st.tags }],
+                held := rerecord st.held t st.tags (.full a.v) fun _ => ty, tags := st.tags + 1 }
+    | none => { st with ctl := .ret [{ v := .full a.v }] }
+  | .empty ty, [] =>
+    -- Where the type carries a holding, `Empty` comes with one that holds no object.
+    if p.sigma.owns ty then
+      let (st, ev) := acquire st .empty ty
+      { st with ctl := .ret [ev] }
+    else { st with ctl := .ret [{ v := .empty }] }
   | .full _, _ | .empty _, _ => st.stuck .badOp
-  | .load s, args => { st with ctl := .ret [{ v := oldAt st.store (slotKey s args) }] }
+  | .view ty, [a] =>
+    -- Where the class carries a holding, the operand's moves to the result.
+    match (if p.sigma.owns ty then heldTag st.held a else none) with
+    | some t =>
+      { st with ctl := .ret [{ v := a.v, tag := some st.tags }],
+                held := rerecord st.held t st.tags a.v fun _ => ty, tags := st.tags + 1 }
+    | none => { st with ctl := .ret [{ v := a.v }] }
+  | .view _, _ => st.stuck .badOp
+  -- A frame alone cannot enter another entry; `stepP` does.
+  | .direct _, _ => st.stuck .badOp
+  | .load s, args =>
+    match st.store[slotKey s args]? with
+    | some w => { st with ctl := .ret [{ v := w }] }
+    | none =>
+      -- An `Empty` slot is the error Σ③ names for the family, at the op's site.
+      match ((p.sigma.storages[s.toNat]?).bind (·.empty)).bind p.failOf with
+      | some r => { st with ctl := .exec (.ask r) [{ v := .site }] }
+      | none => st.stuck .badOp
   | .swapIn s, args =>
     match p.sigma.storages[s.toNat]?, args.getLast? with
     | some sto, some new =>
       let key := slotKey s args.dropLast
       let old := oldAt st.store key
       let store := st.store.insert key new.v
-      if sto.own then
+      if p.sigma.owns sto.content then
         match new.tag.bind (takeTag st.held) with
         | none => st.stuck .unheld
         | some held =>
@@ -363,7 +410,7 @@ def execE (st : State) (inp : Input) : Op → List EV → State
       let key := slotKey s args
       let old := oldAt st.store key
       let store := st.store.erase key
-      if sto.own then
+      if p.sigma.owns sto.content then
         let (st, ev) := acquire { st with store } old (slotTy p.sigma s)
         { st with ctl := .ret [ev] }
       else { st with ctl := .ret [{ v := old }], store }
@@ -381,7 +428,7 @@ def execE (st : State) (inp : Input) : Op → List EV → State
           let st := { st with held, store }
           match y.kind, vals with
           | .normal, _ =>
-            let (st, evs) := acquireAll st y vals
+            let (st, evs) := acquireAll st y (p.sigma.ownPos y.payload) vals
             { st with ctl := .ret evs }
           | .fault, [f] => exitAll p e st .fault f
           | .stop, [w] => exitAll p e st .stop w
@@ -473,9 +520,10 @@ def waitsE (st : State) : Bool :=
     | _ => false
   | _, _ => false
 
-/-- Entry `e` called with `vs`: the contract's `take` positions come with holdings. -/
+/-- Entry `e` called with `vs`: the inputs whose type carries a holding come
+with one, established in parameter order (§4.3.1). -/
 def startE (vs : List Value) (store : Store) : State :=
-  let take := (contract p e).take.toList.map (·.toNat)
+  let take := (List.range e.params.length).filter fun j => p.sigma.owns ((e.params[j]?.map (·.2)).getD noRef)
   let tagOf (j : Nat) : Option Nat := take.idxOf? j
   let env := EEnv.bind (Array.replicate e.vars.size none) (e.params.map (·.1))
     ((List.range e.params.length).zipWith (fun j v => { v, tag := tagOf j }) vs)
@@ -485,6 +533,78 @@ def startE (vs : List Value) (store : Store) : State :=
 
 def runE (host : THost) (fuel : Nat) (st : State) : State × List Event :=
   traced (stepE p e) (eventE p) (waitsE p) (fun s => s.status matches .run) host fuel (st, [])
+
+end
+
+/-! ## Calls -/
+
+/-- A caller suspended at `op[direct f]`: its entry and its state. -/
+structure Caller where
+  entry : Nat
+  st : State
+  deriving Inhabited
+
+/-- A run: the top frame, a state of entry `entry`, and the suspended
+callers, innermost first. -/
+structure Run where
+  entry : Nat
+  top : State
+  calls : List Caller := []
+  deriving Inhabited
+
+section
+variable (p : EProgram)
+
+def EProgram.entry (i : Nat) : EEntry := p.entries[i]?.getD default
+
+/-- `op[direct f](args)` from the top frame: `f` starts with the arguments,
+taking the holdings of its owning inputs from the caller. -/
+def callE (r : Run) (f : UInt32) (args : List EV) : Run :=
+  let callee := p.entry f.toNat
+  match takeAt r.top.held args (p.sigma.ownPos (contract p callee).inputs).toList with
+  | none => { r with top := r.top.stuck .unheld }
+  | some held =>
+    { entry := f.toNat, top := startE p callee (args.map (·.v)) r.top.store,
+      calls := ⟨r.entry, { r.top with held }⟩ :: r.calls }
+
+/-- The top frame, of entry `callee`, has exited by `k`: its caller resumes
+with the store as the callee left it. Results return with holdings on the
+owning positions of the callee's outputs; an error or a stop exits the
+caller. A callee hands nothing to the finisher. -/
+def returnE (callee : Nat) (cl : Caller) (rest : List Caller) (done : State) (k : ExitKind)
+    (vals : List Value) (handed : List UInt64) : Run :=
+  let e := p.entry cl.entry
+  let st := { cl.st with store := done.store }
+  let top : State :=
+    if !handed.isEmpty then st.stuck .leak else
+    match k, vals with
+    | .ok, _ =>
+      let outs := (contract p (p.entry callee)).outputs
+      let (st, evs) := acquireAll st { tag := "ok", payload := outs } (p.sigma.ownPos outs) vals
+      { st with ctl := .ret evs }
+    | .fault, [f] => exitAll p e st .fault f
+    | .stop, [w] => exitAll p e st .stop w
+    | _, _ => st.stuck .badOp
+  { entry := cl.entry, top, calls := rest }
+
+/-- One step of a run. Entering a callee and returning from it are steps of
+their own, as Core-K's `call` and `end` are. -/
+def stepP (r : Run) (inp : Input) : Run :=
+  match r.top.status, r.top.ctl with
+  | .run, .exec (.direct f) args => callE p r f args
+  | _, _ =>
+    let top := stepE p (p.entry r.entry) r.top inp
+    match top.status, r.calls with
+    | .done k vals _ handed, cl :: rest => returnE p r.entry cl rest top k vals handed
+    | _, _ => { r with top }
+
+/-- Entry `eid` called from outside with `vs`. -/
+def startP (eid : Nat) (vs : List Value) (store : Store) : Run :=
+  { entry := eid, top := startE p (p.entry eid) vs store }
+
+def runP (host : THost) (fuel : Nat) (r : Run) : Run × List Event :=
+  traced (stepP p) (fun r => eventE p r.top) (fun r => waitsE p r.top) (fun r => r.top.status matches .run)
+    host fuel (r, [])
 
 end
 

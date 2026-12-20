@@ -1,10 +1,9 @@
 type Node = class
-storage child(Node): Node own
-request release(Node) take [0] yields { reply() }
-contract clear(Node) -> (bool) take [0] { ok }
-block clear start holds [o]
-block clear drop uses [o] holds [o, x]
-block clear done uses [o] holds [o]
+storage child(Node): Node
+request release(Node) take [0] yields releases { reply() }
+contract clear(Node) -> (bool) { ok }
+block clear drop uses [o]
+block clear done uses [o]
 block clear out uses [had]
 
 clear(Node) -> (bool) {

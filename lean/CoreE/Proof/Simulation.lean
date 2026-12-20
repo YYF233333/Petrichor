@@ -97,6 +97,10 @@ end
 abbrev tE (p : EProgram) (e : EEntry) (h : THost) : State × List Event → State × List Event :=
   tstep (stepE p e) (eventE p) (waitsE p) (fun s => s.status matches .run) h
 
+/-- One traced step of a Core-E run, calls included. -/
+abbrev tP (p : EProgram) (h : THost) : Run × List Event → Run × List Event :=
+  tstep (stepP p) (fun r => eventE p r.top) (fun r => waitsE p r.top) (fun r => r.top.status matches .run) h
+
 /-- One traced step of Core-K. -/
 abbrev tK (k : Program) (h : THost) : CoreK.State × List Event → CoreK.State × List Event :=
   tstep (step k) (eventK k) (waitsK k) (fun s => s.status matches .run) h
@@ -106,16 +110,16 @@ entry's run by its lowering's, started together. -/
 theorem preserves_of_sim
     (hsim : ∀ (p : EProgram) (eid : Nat) (he : eid < p.entries.size) (vs : List Value) (store : Store) (h : THost),
       checkE p = .ok () → vs.length = p.entries[eid].params.length → THost.ok p.sigma h →
-      ∃ (R : State × List Event → CoreK.State × List Event → Prop) (μ : State × List Event → Nat),
-        R (startE p p.entries[eid] vs store, []) (start (lowerE p) eid vs store, []) ∧
-        (∀ x y, R x y → (x.1.status, x.2) = (y.1.status, y.2)) ∧
-        SimStep (tE p p.entries[eid] h) (tK (lowerE p) h) (fun y => (y.1.status, y.2)) R μ) :
+      ∃ (R : Run × List Event → CoreK.State × List Event → Prop) (μ : Run × List Event → Nat),
+        R (startP p eid vs store, []) (start (lowerE p) eid vs store, []) ∧
+        (∀ x y, R x y → (x.1.top.status, x.2) = (y.1.status, y.2)) ∧
+        SimStep (tP p h) (tK (lowerE p) h) (fun y => (y.1.status, y.2)) R μ) :
     LoweringPreserves := by
   intro p eid he vs store h hc hlen hh
   obtain ⟨R, μ, h0, hobs, hs⟩ := hsim p eid he vs store h hc hlen hh
-  have := sim_obs (tE p p.entries[eid] h) (tK (lowerE p) h) (fun x => (x.1.status, x.2)) (fun y => (y.1.status, y.2))
+  have := sim_obs (tP p h) (tK (lowerE p) h) (fun x => (x.1.top.status, x.2)) (fun y => (y.1.status, y.2))
     R μ hs hobs h0
-  simp only [obsE, obsK, runE, runK, traced_iter]
+  simp only [obsE, obsK, runP, runK, traced_iter]
   exact this
 
 end CoreE

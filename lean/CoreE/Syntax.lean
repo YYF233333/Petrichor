@@ -22,7 +22,8 @@ inductive Op where
   | full (ty : TyId)
   /-- `Empty[B]`. -/
   | empty (ty : TyId)
-  /-- Reads a slot: locators in, `Empty+content` out. -/
+  /-- Reads a slot: locators in, the content out; an `Empty` slot is Σ③'s
+  empty-slot error. -/
   | load (s : UInt32)
   /-- Stores a value: locators and the new content in, the old `Empty+content` out. -/
   | swapIn (s : UInt32)
@@ -30,14 +31,22 @@ inductive Op where
   | swapOut (s : UInt32)
   /-- A host request: its normal reply's payload is the result. -/
   | ask (r : UInt32)
+  /-- `view T`: the same object as class `T`, a base of its class. -/
+  | view (ty : TyId)
+  /-- `direct f`: enters entry `f` (an index into the program's entries);
+  its `ok` results are the result. -/
+  | direct (f : UInt32)
   deriving Repr, DecidableEq, Inhabited
 
-/-- How a `join` parameter takes its argument's holding (§8.2.1). -/
+/-- How a `join` parameter takes its argument's holding (§8.2.1). Text writes
+only `at x`; whether a parameter takes one follows from its type
+(`holdsFromTypes`). -/
 inductive Hold where
+  /-- A type that carries no holding. -/
   | none
-  /-- `held`: after the holdings the `join` was entered with. -/
+  /-- After the holdings the `join` was entered with. -/
   | append
-  /-- `held at x`: at the position of `x`'s holding as the `join` was entered. -/
+  /-- `at x`: at the position of `x`'s holding as the `join` was entered. -/
   | at (x : EVar)
   deriving Repr, DecidableEq, Inhabited
 
@@ -56,8 +65,6 @@ inductive Expr where
   | jump (h : Label) (es : List Expr)
   | ret (es : List Expr)
   | fail (loc : String) (e : Expr)
-  /-- `reserve(A)`: keeps the position of a local without initialiser. -/
-  | reserve (a : TyId)
   /-- `replace(x, e)`: reassigns the local whose current name is `x`. -/
   | replace (x : EVar) (e : Expr)
   deriving Repr, Inhabited

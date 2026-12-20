@@ -9,12 +9,22 @@ variable {p : Program}
 
 /-! ## The invariant -/
 
+/-- Statement `j` of block `b`, if it gives a primitive's `bool` result, still
+has the value of that primitive on its operands, which were in scope there. -/
+def ValAt (cx : Ctx) (b j : Nat) (env : Env) : Prop :=
+  ∀ x ty op args q, (cx.e.blocks[b]?).bind (·.stmts[j]?) = some (.pure x ty op args) → cx.kind ty = .bool →
+    Prim.all[op.ref.toNat]? = some q →
+    (∀ y, Atom.var y ∈ args.toList → cx.inScope b j y = true) ∧
+    ∃ vs, evalAtoms env args.toList = some vs ∧ q.eval vs = env.get x
+
 /-- Static state `S` describes frame `fr` at position `i` of block `b`. -/
 structure Rel (p : Program) (cx : Ctx) (b i : Nat) (S : List VarId) (fr : Frame) : Prop where
   env : EnvOk p cx b i fr.env
   scope : ∀ x ∈ S, cx.inScope b i x = true
   held : fr.held.Perm (flat fr.env S)
   size : fr.env.size = cx.e.vars.size
+  facts : ∀ f ∈ (cx.facts b).toList, f.Holds fr.env
+  vals : ∀ j < i, ValAt cx b j fr.env
 
 /-- A running frame: its position passed the checker from some static state
 that describes it. -/
@@ -24,16 +34,18 @@ def FrameOk (p : Program) (fr : Frame) : Prop :=
   ∃ S, checkFrom (ctxOf p fr.entry) fr.block (fr.blk p) fr.pc S = .ok () ∧
     Rel p (ctxOf p fr.entry) fr.block fr.pc S fr
 
-/-- A frame suspended at a `call` of `callee`: the callee is not a final
-entry, and every exit of the callee has an arm that passed the checker from
-the state left after the call took its holdings. -/
+/-- A frame suspended at a `call` of `callee`. The callee is nonfinal.
+Every exit it can deliver has a checked arm for the remaining holdings.
+Only a callee with an `end stop` edge needs a stop arm. -/
 def CallerOk (p : Program) (cf : Frame) (callee : Nat) : Prop :=
   cf.entry < p.entries.size ∧ cf.block < (p.entry cf.entry).blocks.size ∧
   cf.pc = (cf.blk p).stmts.size ∧
   ∃ o args loc arms S c, (cf.blk p).edge = .call (.op o) args loc arms ∧ o.ref.toNat = callee ∧
     callee < p.entries.size ∧ p.contractOf (p.entry callee).name = some c ∧ c.final = false ∧
-    (∀ x ∈ c.exits, ∃ arm, findArm arms x.kind.tag = some arm ∧
-      checkArm (ctxOf p cf.entry) cf.block cf.pc S (exitTys (ctxOf p cf.entry) c x.kind) (exitGive x) arm = .ok ()) ∧
+    (∀ x ∈ c.exits.filter (fun x => x.kind != .stop || (p.entry callee).mayStop),
+      ∃ arm, findArm arms x.kind.tag = some arm ∧
+      checkArm (ctxOf p cf.entry) cf.block cf.pc S [] (exitTys (ctxOf p cf.entry) c x.kind)
+        (exitGive (ctxOf p cf.entry) c x.kind) arm = .ok ()) ∧
     Rel p (ctxOf p cf.entry) cf.block cf.pc S cf
 
 def CallersOk (p : Program) : Nat → List Frame → Prop
@@ -44,9 +56,16 @@ def StackOk (p : Program) : List Frame → Prop
   | [] => False
   | fr :: rest => FrameOk p fr ∧ CallersOk p fr.entry rest
 
+def Program.StoreFits (p : Program) (s : Store) : Prop :=
+  ∀ (k : UInt32 × List Value) (v : Value), s[k]? = some v →
+    p.Fits v ((p.storages[k.1.toNat]?.map (·.content)).getD noRef)
+
+theorem storeFits_of_storeOk {s : Store} (h : p.storeOk s) : p.StoreFits s :=
+  fun k v hv => .inl (h k v hv)
+
 def Inv (p : Program) (st : State) : Prop :=
   match st.status with
-  | .run => p.storeOk st.store ∧ StackOk p st.stack
+  | .run => p.StoreFits st.store ∧ StackOk p st.stack
   | .done _ _ _ _ => True
   | .stuck _ => False
 
@@ -67,21 +86,45 @@ theorem checkFrom_edge {cx : Ctx} {b : Nat} {blk : Block} {i : Nat} {S : List Va
   rw [checkFrom] at h
   simpa [hi] using h
 
+theorem Ctx.facts_eq (cx : Ctx) (b : Nat) : cx.facts b = (cx.e.blocks[b]?.getD default).contract.facts := by
+  unfold Ctx.facts; cases cx.e.blocks[b]? <;> rfl
+
 structure BlockFacts (cx : Ctx) (b : Nat) : Prop where
   first : b = 0 → (cx.e.blocks[b]?.getD default).contract.uses = #[]
-  scope : ∀ k (hk : k < (cx.e.blocks[b]?.getD default).contract.holds.size),
-    cx.inScope b 0 (cx.e.blocks[b]?.getD default).contract.holds[k] = true
+  firstFacts : b = 0 → cx.facts b = #[]
+  factScope : ∀ f ∈ (cx.facts b).toList, ∀ y, CArg.var y ∈ f.args.toList → cx.inScope b 0 y = true
+  scope : ∀ x ∈ cx.blockHolds (cx.e.blocks[b]?.getD default), cx.inScope b 0 x = true
   params : ∀ k (hk : k < (cx.e.blocks[b]?.getD default).params.size),
     cx.p.subsetTy (cx.e.blocks[b]?.getD default).params[k].2 = true
-  body : checkFrom cx b (cx.e.blocks[b]?.getD default) 0 (cx.e.blocks[b]?.getD default).contract.holds.toList = .ok ()
+  body : checkFrom cx b (cx.e.blocks[b]?.getD default) 0 (cx.blockHolds (cx.e.blocks[b]?.getD default)) = .ok ()
 
-theorem block_facts {cx : Ctx} {b : Nat} (h : checkBlock cx b = .ok ()) : BlockFacts cx b := by
+theorem block_facts {cx : Ctx} {b : Nat} (hsites : validateSites cx = .ok ()) (hlt : b < cx.e.blocks.size)
+    (h : checkBlock cx b = .ok ()) : BlockFacts cx b := by
   simp only [checkBlock, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨-, hf, -, hs, hp, hb⟩ := h
-  refine ⟨fun h0 => ?_, fun k hk => ?_, fun k hk => ?_, hb⟩
+  obtain ⟨-, hf, hff, hfs, hu, hp, hb⟩ := h
+  refine ⟨fun h0 => ?_, fun h0 => ?_, fun f hf y hy => ?_, fun x hx => ?_, fun k hk => ?_, hb⟩
   · subst h0; simpa using hf
-  · have := forIdx_ok hs k hk
-    simpa [Array.getElem?_eq_getElem hk] using this
+  · subst h0; rw [Ctx.facts_eq]; simpa using hff
+  · rw [Ctx.facts_eq] at hf
+    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hf
+    have := forIdx_ok hfs k (by simpa using hk)
+    simp only [Array.getElem?_eq_getElem (show k < _ by simpa using hk), Option.getD_some, req_ok,
+      Array.all_eq_true] at this
+    obtain ⟨i, hi, e⟩ := List.mem_iff_getElem.mp hy
+    have := this i (by simpa using hi)
+    simp only [Array.getElem_toList] at e
+    simpa [e] using this
+  · simp only [Ctx.blockHolds, Array.getElem?_eq_getElem hlt, Option.getD_some] at hx hu
+    rcases List.mem_append.mp hx with hx | hx
+    · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hx
+      obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp (Array.mem_def.mpr (List.mem_filter.mp hpr).1)
+      exact inScope_param ((sites_block hsites hlt).1 k hk)
+    · have hm := Array.mem_def.mpr (List.mem_filter.mp hx).1
+      obtain ⟨k, hk, he⟩ := Array.mem_iff_getElem.mp hm
+      have := forIdx_ok hu k hk
+      simp only [Array.getElem?_eq_getElem hk, Option.getD_some, he, req_ok] at this
+      cases hs : siteOf cx.ds x <;> simp [hs] at this <;>
+        simp [Ctx.inScope, hs, this, Ctx.uses, hlt, hm]
   · have := forIdx_ok hp k hk
     simpa [Array.getElem?_eq_getElem hk] using this
 
@@ -93,7 +136,7 @@ structure Good (p : Program) (eid : Nat) : Prop where
 
 theorem good (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size) : Good p eid :=
   have ef := entry_facts (check_entry hc he)
-  ⟨sigma_facts (check_sigma hc), ef, fun b hb => block_facts (ef.blocks b hb)⟩
+  ⟨sigma_facts (check_sigma hc), ef, fun b hb => block_facts ef.sites hb (ef.blocks b hb)⟩
 
 theorem findArm_of_cover {w : Where} {tags : Array String} {arms : Array Arm}
     (h : checkCover w tags arms = .ok ()) {k : Nat} (hk : k < tags.size) :
@@ -101,20 +144,24 @@ theorem findArm_of_cover {w : Where} {tags : Array String} {arms : Array Arm}
   simp only [checkCover, Except.bind_unit_ok] at h
   have := forIdx_ok h.1 k hk
   simp only [req_ok, beq_iff_eq] at this
-  cases hf : findArm arms tags[k] with
-  | some a => exact ⟨a, rfl⟩
-  | none =>
-    exfalso
-    have hpos : 0 < (arms.filter (·.tag == tags[k]!)).size := by omega
-    obtain ⟨a, ha⟩ := Array.exists_mem_of_size_pos hpos
-    rw [Array.mem_filter] at ha
-    have := (Array.find?_eq_none.mp hf) a ha.1
-    simp only [getElem!_pos tags k hk] at ha
-    exact this ha.2
+  have hpos : 0 < (arms.filter (·.tag == tags[k]!)).size := by omega
+  obtain ⟨a, ha⟩ := Array.exists_mem_of_size_pos hpos
+  simp only [Array.mem_filter, getElem!_pos tags k hk] at ha
+  exact Option.isSome_iff_exists.mp (Array.find?_isSome.mpr ⟨a, ha⟩)
 
 theorem findArm_mem {arms : Array Arm} {tag : String} {arm : Arm} (h : findArm arms tag = some arm) :
     arm ∈ arms ∧ arm.tag = tag := by
   exact ⟨Array.mem_of_find?_eq_some h, by simpa using Array.find?_some h⟩
+
+/-- Coverage of the filtered call arms gives a matching arm in the original array. -/
+theorem findArm_of_call_cover {w : Where} {needs : Array ExitSpec} {arms : Array Arm}
+    (h : checkCover w (needs.map (·.kind.tag)) (arms.filter fun a => needs.any (·.kind.tag == a.tag)) = .ok ())
+    {x : ExitSpec} (hx : x ∈ needs) : ∃ arm, findArm arms x.kind.tag = some arm := by
+  obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp hx
+  obtain ⟨a, ha⟩ := findArm_of_cover h (k := k) (by simpa using hk)
+  obtain ⟨hmem, htag⟩ := findArm_mem ha
+  exact Option.isSome_iff_exists.mp (Array.find?_isSome.mpr
+    ⟨a, (Array.mem_filter.mp hmem).1, by simpa using htag⟩)
 
 /-! ## Holdings handed through positions -/
 

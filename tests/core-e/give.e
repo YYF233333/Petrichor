@@ -1,6 +1,6 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request two(int) { got(Node, Node) give [1, 0] }
+request two(int) { got(Node, Node) }
 contract f(int) -> (int) { ok }
 
 f(k: int) -> (int) {
