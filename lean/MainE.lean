@@ -254,7 +254,15 @@ def runCases : List RunCase := [
   -- The same without naming the new value after the join: it is still released in a's position.
   { file := "after.e", entry := "drop", args := [.int 1]
     script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, rel, rel]
-    expect := "make(1); make(2); make(10); release(obj1); release(obj2); release(obj11) => ok(1) gives []" }
+    expect := "make(1); make(2); make(10); release(obj1); release(obj2); release(obj11) => ok(1) gives []" },
+  -- A parameter marked only held comes after the holdings the join was entered with.
+  { file := "append.e", entry := "acc", args := [.int 1]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 10], rel, reply 0 [.int 5], rel, rel]
+    expect := "make(1); make(2); make(10); release(obj2); use(obj10); release(obj10); release(obj1) => ok(1) gives []" },
+  -- Two definitions of one join jump to each other, both holding a at a0's position.
+  { file := "siblings.e", entry := "ping", args := [.int 3]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [obj 13], rel, rel, rel]
+    expect := "make(1); make(2); make(11); release(obj1); make(13); release(obj11); release(obj2); release(obj13) => ok(4) gives []" }
 ]
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
@@ -267,6 +275,7 @@ def rejectCases : List (String × String) := [
   ("reject/merge.e", "paths merge with other results or holdings"),
   ("reject/replace.e", "replace: the new value carries no holding of its own"),
   ("reject/reuse.e", "a0 is not defined here"),
+  ("reject/sibling.e", "the jump arrives with other holdings than its join"),
   ("reject/shadow.e", "k shadows a variable in scope"),
   ("reject/take.e", "consume takes a holding not held")
 ]
