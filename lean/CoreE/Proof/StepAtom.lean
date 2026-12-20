@@ -41,6 +41,7 @@ def Ctl.sz : Ctl → Nat
   | .exec .. => 2
   | .park _ => 2
   | .clean _ n => n.w
+  | .plan .. => 3
 
 /-- The measure of the simulation: what is left of the Core-E control and
 continuation. -/

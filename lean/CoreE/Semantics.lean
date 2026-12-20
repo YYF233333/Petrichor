@@ -93,6 +93,16 @@ inductive Next where
   | exit (k : ExitKind) (vs : List Value) (given handed : List UInt64)
   deriving Inhabited
 
+/-- Where a run goes on once the stop self-check finds no stop planned. -/
+inductive PlanNext where
+  /-- Values handed to the top frame. -/
+  | ret (vs : List EV)
+  /-- Waits on the ticket. -/
+  | park (t : EV)
+  /-- Returns from the entry with these values. -/
+  | done (vs : List EV)
+  deriving Inhabited
+
 inductive Ctl where
   | eval (e : Expr)
   /-- Values handed to the top frame. -/
@@ -102,6 +112,9 @@ inductive Ctl where
   | park (t : EV)
   /-- Holdings to release, by tag, in this order. -/
   | clean (todo : List Nat) (next : Next)
+  /-- The stop self-check of task `t` (§8.2.3 point 5): reads slot `(s, [t])`
+  of `rt.task_plan`, stops with the reason found there, or goes on to `next`. -/
+  | plan (s : UInt32) (t : Nat) (next : PlanNext)
   deriving Inhabited
 
 structure State where
@@ -145,9 +158,16 @@ def traced {σ : Type} (step : σ → Input → σ) (ev : σ → Option Event) (
 
 /-! ## Static helpers shared with the checker -/
 
-/-- The request Σ⑤ marks as releasing a holding of type `t`. -/
+/-- The request Σ⑤ marks as releasing a holding of type `t`: the one for the
+nearest class of `t`'s chain that has one, whatever its type arguments (a
+`Task[()]` is released by `task.release(Task)`). -/
 def EProgram.releaseOf (p : EProgram) (t : TyId) : Option UInt32 :=
-  (p.sigma.requests.findIdx? fun r => r.releases && r.params[0]? == some (relClass p.sigma t)).map UInt32.ofNat
+  let s := p.sigma
+  match s.className (relClass s t) with
+  | some n =>
+    ((s.chain n).findSome? fun m =>
+      s.requests.findIdx? fun r => r.releases && (r.params[0]?.bind s.className) == some m).map UInt32.ofNat
+  | none => none
 
 /-- The request Σ⑤ marks as raising the program error `k`. -/
 def EProgram.failOf (p : EProgram) (k : String) : Option UInt32 :=
@@ -241,6 +261,33 @@ def doReturn (st : State) (vs : List EV) : State :=
       let vals := vs.map (·.v)
       exitWith p e st rest .ok vals (pickTokens vals give)
 
+/-- The slot the stop self-check reads (§8.2.3 point 5): where Σ has
+`rt.task_plan` and the entry's `Ctx` input is `run(t)`, the family and `t`.
+An entry without a `Ctx` input has no task whose plan it could read. -/
+def planOf (st : State) : Option (UInt32 × Nat) :=
+  match p.sigma.storageId? "rt.task_plan", e.params.find? (p.sigma.kindOf ·.2 == .ctx) with
+  | some s, some (x, _) =>
+    match (st.env[x.toNat]?).join with
+    | some { v := .ctx .run t, .. } => some (UInt32.ofNat s, t)
+    | _ => none
+  | _, _ => none
+
+def planKey (s : UInt32) (t : Nat) : UInt32 × List Value := (s, [.obj (UInt64.ofNat t)])
+
+/-- Goes on with `next`, no stop being planned. -/
+def goOn (st : State) : PlanNext → State
+  | .ret vs => { st with ctl := .ret vs }
+  | .park t => { st with ctl := .park t }
+  | .done vs => doReturn p e st vs
+
+/-- Goes on with `next`, after the stop self-check where the run is `run(t)`:
+after a `call`, an `ask` or a wait returns, before a `park` and before a normal
+return (§8.2.3 point 5). -/
+def checked (st : State) (next : PlanNext) : State :=
+  match planOf p e st with
+  | some (s, t) => { st with ctl := .plan s t next }
+  | none => goOn p e st next
+
 def doJump (st : State) (h : Label) (vs : List EV) : State :=
   match findJoin h st.kont with
   | none => st.stuck .noBlock
@@ -264,7 +311,7 @@ def retTo (st : State) (vs : List EV) : State :=
     | [v] => f v
     | _ => st.stuck .badOp
   match st.kont with
-  | [] => doReturn p e st vs
+  | [] => checked p e st (.done vs)
   | .values done rest :: k => one fun v =>
     match rest with
     | x :: xs => { st with ctl := .eval x, kont := .values (done ++ [v]) xs :: k }
@@ -280,7 +327,7 @@ def retTo (st : State) (vs : List EV) : State :=
     match rest with
     | x :: xs => { st with ctl := .eval x, kont := .op o (done ++ [v]) xs :: k }
     | [] => { st with ctl := .exec o (done ++ [v]), kont := k }
-  | .await :: k => one fun v => { st with ctl := .park v, kont := k }
+  | .await :: k => one fun v => checked p e { st with kont := k } (.park v)
   | .case arms :: k => one fun v =>
     match caseTag v.v with
     | none => st.stuck .badValue
@@ -306,7 +353,7 @@ def retTo (st : State) (vs : List EV) : State :=
   | .ret done rest :: k => one fun v =>
     match rest with
     | x :: xs => { st with ctl := .eval x, kont := .ret (done ++ [v]) xs :: k }
-    | [] => doReturn p e { st with kont := k } (done ++ [v])
+    | [] => checked p e { st with kont := k } (.done (done ++ [v]))
   | .fail :: k => one fun v => exitAll p e { st with kont := k } .fault v.v
   | .replace x :: k => one fun v =>
     match v.tag, (st.env[x.toNat]?).join.bind (·.tag) with
@@ -335,7 +382,7 @@ def evalE (st : State) : Expr → State
   | .join defs x => { st with ctl := .eval x, kont := .join defs :: st.kont }
   | .jump h [] => doJump st h []
   | .jump h (x :: xs) => { st with ctl := .eval x, kont := .jump h [] xs :: st.kont }
-  | .ret [] => doReturn p e st []
+  | .ret [] => checked p e st (.done [])
   | .ret (x :: xs) => { st with ctl := .eval x, kont := .ret [] xs :: st.kont }
   | .fail _ x => { st with ctl := .eval x, kont := .fail :: st.kont }
   | .replace x y => { st with ctl := .eval y, kont := .replace x :: st.kont }
@@ -429,7 +476,7 @@ def execE (st : State) (inp : Input) : Op → List EV → State
           match y.kind, vals with
           | .normal, _ =>
             let (st, evs) := acquireAll st y (p.sigma.ownPos y.payload) vals
-            { st with ctl := .ret evs }
+            checked p e st (.ret evs)
           | .fault, [f] => exitAll p e st .fault f
           | .stop, [w] => exitAll p e st .stop w
           | _, _ => st.stuck .badInput
@@ -509,10 +556,14 @@ def stepE (st : State) (inp : Input) : State :=
     | .park _ =>
       match inp with
       | .none => st
-      | .resume v store => { st with ctl := .ret [{ v }], store }
+      | .resume v store => checked p e { st with store } (.ret [{ v }])
       | .stop w store => exitAll p e { st with store } .stop w
       | _ => st.stuck .badInput
     | .clean todo next => cleanE p st inp todo next
+    | .plan s t next =>
+      match st.store[planKey s t]? with
+      | some r => exitAll p e st .stop r
+      | none => goOn p e st next
   | _ => st
 
 /-- The event of the next step, known before the host answers. -/
@@ -533,6 +584,7 @@ def eventE (st : State) : Option Event :=
     match releaseReq p st t with
     | .ok (some (r, v)) => some (.ask r [v])
     | _ => none
+  | .run, .plan s t _ => some (.load s [.obj (UInt64.ofNat t)] (oldAt st.store (planKey s t)))
   | _, _ => none
 
 /-- Whether the next step needs the host's answer. -/
@@ -607,7 +659,7 @@ def returnE (callee : Nat) (cl : Caller) (rest : List Caller) (done : State) (k 
     | .ok, _ =>
       let outs := (contract p (p.entry callee)).outputs
       let (st, evs) := acquireAll st { tag := "ok", payload := outs } (p.sigma.ownPos outs) vals
-      { st with ctl := .ret evs }
+      checked p e st (.ret evs)
     | .fault, [f] => exitAll p e st .fault f
     | .stop, [w] => exitAll p e st .stop w
     | _, _ => st.stuck .badOp
