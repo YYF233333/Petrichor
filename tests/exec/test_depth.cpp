@@ -1,0 +1,59 @@
+#include "doctest.h"
+#include "exec/exec.h"
+#include "fixtures.h"
+#include "ops/ops.h"
+
+#include <string>
+#include <vector>
+
+// spec §4.1.3 第 2 点: the call that would enter layer 1025 of one thread is
+// the ProgramError CallDepth, at the call. The executor counts the layers of
+// the entries with δ = 1; Core-K checks the count before each such call
+// (tests/exec/k/step1/recurse.k).
+
+namespace {
+
+using namespace petrichor;
+using namespace petrichor::exec;
+
+// rt.depth reads the thread's count; rt.fail[K] gives K's row of ops::FAULTS.
+class DepthHost : public Host {
+public:
+	bool bind_storage(const Image &p_image, uint32_t p_storage, StorageFns &r_fns, std::string &r_error) override {
+		r_fns = { [](Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth), r_out[1] = 1; }, nullptr, nullptr };
+		return p_image.str(p_image.program().storages[p_storage].name) == "rt.depth";
+	}
+	bool bind_request(const Image &p_image, uint32_t, const std::vector<k::TyId> &p_static, RequestFn &r_fn, std::string &) override {
+		const k::TyNode::Named &kind = p_image.program().types[p_static[0]].as<k::TyNode::Named>();
+		r_fn = { [](Thread &, void *p_kind, const Slot *, Slot *r_payload) {
+					r_payload[0] = Slot(uintptr_t(p_kind));
+					return 0u;
+				},
+			reinterpret_cast<void *>(uintptr_t(ops::find_fault(p_image.str(kind.name)) - ops::FAULTS)) };
+		return true;
+	}
+};
+
+TEST_CASE("A call into layer 1025 is a CallDepth error at the call") {
+	const tests::Fixture *f = tests::find_fixture("exec/k/step1/recurse.k");
+	REQUIRE(f);
+	DepthHost host;
+	LoadError error;
+	const std::shared_ptr<const Image> image = load(f->artifact, f->size, host, false, error);
+	REQUIRE_MESSAGE(bool(image), error.detail);
+	const uint32_t main = uint32_t(image->find_entry("main"));
+	Thread &thread = this_thread();
+	// main(n) enters rec n + 1 times; the deepest reads its depth.
+	const Slot deepest[] = { 0, 0, 1023 };
+	Outcome out = run_sync(thread, *image, main, deepest);
+	CHECK(out.exit == k::ExitKind::OK);
+	CHECK(out.values == std::vector<Slot>{ 1024 });
+	CHECK(thread.depth == 0);
+	const Slot deeper[] = { 0, 0, 1024 };
+	out = run_sync(thread, *image, main, deeper);
+	CHECK(out.exit == k::ExitKind::FAULT);
+	CHECK(out.values == std::vector<Slot>{ Slot(ops::find_fault("CallDepth") - ops::FAULTS) });
+	CHECK(thread.depth == 0);
+}
+
+} // namespace

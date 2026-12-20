@@ -14,5 +14,7 @@ object      1      ObjectID of an engine object, 0 for null (T and T? of a decla
 binding     2      ObjectID, then the serial of the script binding it was read with
 Ticket      1      index into the thread's ticket table, generation in the high 32 bits
 Task        1      address of the run time's task record
-# Empty+A: the slots of A, then one slot: 0 for Empty, 1 for Full.
+Ctx         2      the sync(i) scope's serial or the task's address, then 0 for sync(i), 1 for run(t)
+# Empty+A: the slots of A, then one slot: 0 for Empty, 1 for Full. A tuple:
+# its items' slots one after another, so () takes none.
 tag         1      0 Empty, 1 Full

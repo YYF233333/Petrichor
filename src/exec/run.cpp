@@ -168,12 +168,11 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 	}
 	OP(CASE) {
 		const uint32_t w = pc[2];
-		if (fp[pc[1] + w]) {
-			copy(fp + pc[5], fp + pc[1], w);
-			pc = code + pc[4];
-		} else {
-			pc = code + pc[3];
+		const uint32_t *arm = pc + (fp[pc[1] + w] ? 5 : 3);
+		if (arm[1] != NO_SLOT) {
+			copy(fp + arm[1], fp + pc[1], w);
 		}
+		pc = code + arm[0];
 		NEXT();
 	}
 	OP(FULL) {

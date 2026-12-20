@@ -14,7 +14,9 @@
 //   JUMP2    pc s0 d0 s1 d1                two one-slot moves that do not overlap
 //   JUMPN    pc n via (src dst width)*n    via: through scratch, as the moves overlap
 //   BR       cond pc_true pc_false         case on a bool
-//   CASE     scrut width pc_empty pc_full bind   case on Empty+A
+//   CASE     scrut width pc0 bind0 pc1 bind1
+//            case on a value whose tag follows `width` slots of payload, which
+//            the arm of the tag binds unless its bind is NO_SLOT: Empty+A, Ctx
 //   FULL     dst src width                 pure Full(src)
 //   EMPTY    dst width                     pure Empty(), hold Empty
 //   LOAD     storage dst n (slot width)*n

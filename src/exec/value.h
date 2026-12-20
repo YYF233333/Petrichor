@@ -32,5 +32,6 @@ static_assert(sizeof(uint64_t) == width::OBJECT * SLOT_BYTES, "an engine object 
 static_assert(sizeof(BindingRef) == width::BINDING * SLOT_BYTES, "a script object is its ObjectID and binding serial");
 static_assert(sizeof(TicketId) == width::TICKET * SLOT_BYTES, "a Ticket is an index and a generation");
 static_assert(sizeof(void *) <= width::TASK * SLOT_BYTES, "a Task is an address");
+static_assert(width::CTX == width::TASK + width::TAG && width::TASK == 1, "a Ctx is a serial or a Task, then its tag");
 
 } // namespace petrichor::exec

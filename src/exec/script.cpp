@@ -13,79 +13,26 @@ namespace {
 
 using namespace k;
 
-constexpr TyId NO_TYPE = 0xFFFFFFFF;
-
-enum class Kind {
-	INT,
-	BOOL,
-	OBJECT,
-	FAULT,
-	REASON,
-	SITE,
-	TICKET,
-	EMPTY_PLUS,
-	OTHER,
-};
-
-// The kind of a type, as Lean's semantics tells values apart, and the A of
-// Ticket[A] and Empty+A.
-Kind kind_of(const Image &p_image, TyId p_type, TyId &r_inner) {
-	const Program &p = p_image.program();
-	if (p_type >= p.types.size()) {
-		return Kind::OTHER;
-	}
-	const TyNode &n = p.types[p_type];
-	if (const TyNode::EmptyPlus *e = n.if_is<TyNode::EmptyPlus>()) {
-		r_inner = e->a;
-		return Kind::EMPTY_PLUS;
-	}
-	const TyNode::Named *named = n.if_is<TyNode::Named>();
-	if (!named) {
-		return Kind::OTHER;
-	}
-	const std::string &name = p_image.str(named->name);
-	if (name == "Ticket" && named->args.size() == 1) {
-		r_inner = named->args[0];
-		return Kind::TICKET;
-	}
-	if (!named->args.empty()) {
-		return Kind::OTHER;
-	}
-	static const std::pair<const char *, Kind> NAMES[] = { { "int", Kind::INT }, { "bool", Kind::BOOL }, { "Fault", Kind::FAULT }, { "Reason", Kind::REASON }, { "Site", Kind::SITE } };
-	for (const auto &[text, kind] : NAMES) {
-		if (name == text) {
-			return kind;
-		}
-	}
-	for (const TypeDecl &d : p.type_decls) {
-		const TypeDecl::Cls *cls = d.if_is<TypeDecl::Cls>();
-		if (cls && p_image.str(cls->name) == name) {
-			return Kind::OBJECT;
-		}
-	}
-	return Kind::OTHER;
-}
-
 std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 	TyId inner = NO_TYPE;
-	switch (kind_of(p_image, p_type, inner)) {
-		case Kind::INT:
+	switch (p_image.kind(p_type, inner)) {
+		case ValueKind::INT:
 			return std::to_string(int64_t(p_slots[0]));
-		case Kind::BOOL:
+		case ValueKind::BOOL:
 			return p_slots[0] ? "true" : "false";
-		case Kind::OBJECT:
+		case ValueKind::OBJECT:
 			return "obj" + std::to_string(p_slots[0]);
-		case Kind::FAULT:
+		case ValueKind::FAULT:
 			return "fault" + std::to_string(p_slots[0]);
-		case Kind::REASON:
+		case ValueKind::REASON:
 			return "reason" + std::to_string(p_slots[0]);
-		case Kind::SITE:
+		case ValueKind::SITE:
 			return "site";
-		case Kind::TICKET:
+		case ValueKind::TICKET:
 			return "ticket" + std::to_string(p_slots[0]);
-		case Kind::EMPTY_PLUS:
+		case ValueKind::EMPTY_PLUS:
 			return p_slots[p_image.width(inner)] ? "Full(" + show(p_image, inner, p_slots) + ")" : "Empty";
-		case Kind::OTHER:
+		default:
 			break;
 	}
 	return "?";
@@ -94,10 +41,10 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 // The objects whose holding a value of the type carries: CoreK.Value.tokens.
 void tokens(const Image &p_image, TyId p_type, const Slot *p_slots, std::vector<uint64_t> &r_out) {
 	TyId inner = NO_TYPE;
-	const Kind kind = kind_of(p_image, p_type, inner);
-	if (kind == Kind::OBJECT) {
+	const ValueKind kind = p_image.kind(p_type, inner);
+	if (kind == ValueKind::OBJECT) {
 		r_out.push_back(p_slots[0]);
-	} else if (kind == Kind::EMPTY_PLUS && p_slots[p_image.width(inner)]) {
+	} else if (kind == ValueKind::EMPTY_PLUS && p_slots[p_image.width(inner)]) {
 		tokens(p_image, inner, p_slots, r_out);
 	}
 }
@@ -116,44 +63,44 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 		const size_t len = std::char_traits<char>::length(p_prefix);
 		return p_text.compare(0, len, p_prefix) == 0 && number(p_text, len, n);
 	};
-	switch (kind_of(p_image, p_type, inner)) {
-		case Kind::INT:
+	switch (p_image.kind(p_type, inner)) {
+		case ValueKind::INT:
 			if (!number(p_text, 0, n)) {
 				return false;
 			}
 			break;
-		case Kind::BOOL:
+		case ValueKind::BOOL:
 			if (p_text != "true" && p_text != "false") {
 				return false;
 			}
 			n = p_text == "true";
 			break;
-		case Kind::OBJECT:
+		case ValueKind::OBJECT:
 			if (!prefixed("obj")) {
 				return false;
 			}
 			break;
-		case Kind::FAULT:
+		case ValueKind::FAULT:
 			if (!prefixed("fault")) {
 				return false;
 			}
 			break;
-		case Kind::REASON:
+		case ValueKind::REASON:
 			if (!prefixed("reason")) {
 				return false;
 			}
 			break;
-		case Kind::SITE:
+		case ValueKind::SITE:
 			if (p_text != "site") {
 				return false;
 			}
 			break;
-		case Kind::TICKET:
+		case ValueKind::TICKET:
 			if (!prefixed("ticket")) {
 				return false;
 			}
 			break;
-		case Kind::EMPTY_PLUS: {
+		case ValueKind::EMPTY_PLUS: {
 			const uint32_t w = p_image.width(inner);
 			if (p_text == "Empty") {
 				r_out.insert(r_out.end(), w, 0);
@@ -169,7 +116,7 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 			r_out.push_back(1);
 			return true;
 		}
-		case Kind::OTHER:
+		default:
 			return false;
 	}
 	r_out.push_back(Slot(n));

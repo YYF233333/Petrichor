@@ -40,6 +40,26 @@ constexpr uint32_t NO_ANSWER = 0xFFFFFFFF;
 
 class Image;
 
+constexpr uint32_t NO_FORM = 0xFFFFFFFF;
+constexpr k::TyId NO_TYPE = 0xFFFFFFFF;
+
+// The kinds of value of src/exec/widths.txt, by which a host reads and
+// writes slots.
+enum class ValueKind {
+	INT,
+	BOOL,
+	OBJECT, // A declared class, or T? of one.
+	FAULT,
+	REASON,
+	SITE,
+	TICKET,
+	TASK,
+	CTX,
+	EMPTY_PLUS,
+	TUPLE,
+	OTHER,
+};
+
 // Binds what a program declares to what runs it. Each method reports why it
 // cannot in `r_error`. A request is bound for each set of static arguments
 // that the program asks it with (`rt.fail[CallDepth]`).
@@ -81,12 +101,14 @@ public:
 	const k::Artifact &artifact() const { return source; }
 	const k::Program &program() const { return source.program; }
 	const std::string &str(k::Str p_index) const { return source.str(p_index); }
-	// Slots of a value of the type; 0 for a type this executor has no form for.
-	uint32_t width(k::TyId p_type) const { return p_type < widths.size() ? widths[p_type] : 0; }
+	// Slots of a value of the type; NO_FORM for a type this executor has no form for.
+	uint32_t width(k::TyId p_type) const { return p_type < widths.size() ? widths[p_type] : NO_FORM; }
 	// The canonical text of the type and of a Σ row, as the program declares it.
 	std::string type_text(k::TyId p_type) const;
 	std::string storage_text(uint32_t p_storage) const;
 	std::string request_text(uint32_t p_request) const;
+	// The kind of the type; the A of Ticket[A] and Empty+A in `r_inner`.
+	ValueKind kind(k::TyId p_type, k::TyId &r_inner) const;
 	// The entry of the name, or -1.
 	int32_t find_entry(const std::string &p_name) const;
 	const EntryInfo &entry(uint32_t p_entry) const { return entries[p_entry]; }
