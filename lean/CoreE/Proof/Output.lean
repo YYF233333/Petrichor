@@ -153,7 +153,7 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   | await {c : Cfg} {x : Expr} {l : String} : c.ctl = .eval (.await x l) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .await l :: c.sk }
   | case {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)} {b : BlockId} {live : List VarId} :
-      c.ctl = .eval (.case x arms) → live = (caseBase c x).carried (fun y => cx.sig.owns (T y)) →
+      c.ctl = .eval (.case x arms) → live = (caseBase c x).live →
       (∀ co, W b.toNat = some co → SameBase co (caseBase c x)) →
       SStep cx ke T W c { c with ctl := .eval x, sk := [.case arms, .out b (live.map .var)] }
   | join {c : Cfg} {defs : List (Label × List JParam × Expr)} {x : Expr} {b : BlockId} {live : List VarId}

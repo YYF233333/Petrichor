@@ -737,17 +737,19 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .await x l => gen cx { c with ctl := .eval x, sk := .await l :: c.sk }
     | .case x arms => do
       let base := caseBase c x
-      let ob ← openBlock cx "out" base []
-      let body ← gen cx { c with ctl := .eval x, sk := [.case arms, .out ob.block (ob.uses.map Atom.var)] }
-      match ((← get).outs[ob.block.toNat]?).join with
+      -- The merge's frame lists all the code after it can read; a path's jump
+      -- carries those it still may (`outLive`).
+      let ob ← reserve "out"
+      let body ← gen cx { c with ctl := .eval x, sk := [.case arms, .out ob (base.live.map Atom.var)] }
+      match ((← get).outs[ob.toNat]?).join with
       | none => pure ()
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
         let hs ← r.hide.mapM (fresh "h")
         -- Names of what the arriving paths no longer hold retire.
         let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (r.uses ++ rs ++ hs),
-                                    gam := forget base.gam (ob.uses.filter (!r.uses.contains ·)) }
-        setBlock ob.block (← typed (rs ++ hs)) r.uses (← gen cx co)
+                                    gam := forget base.gam (base.live.filter (!r.uses.contains ·)) }
+        setBlock ob (← typed (rs ++ hs)) r.uses (← gen cx co)
       return body
     | .join defs x => do
       need (defs.all fun (_, ps, _) => ps.all fun (_, t, _) => cx.sig.subsetTy t) "a join parameter has a type outside the subset"
@@ -764,9 +766,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let gam0 := forget c.gam (atK.map (·.2))
       let baseOut : Cfg := { c with ctl := .ret [], gam := gam0,
                                     held := c.held.filter fun (_, v) => !(atK.map (·.2)).contains v }
-      let ob ← openBlock cx "out" baseOut []
-      let live := ob.uses
-      let outF : SFrame := .out ob.block (live.map Atom.var)
+      let ob ← reserve "out"
+      let live := baseOut.live
+      let outF : SFrame := .out ob (live.map Atom.var)
       let plans ← defs.mapM fun (h, ps, _) => do
         let ys ← ps.mapM fun (y, t, _) => fresh (cx.e.vars[y.toNat]?.getD "p") t
         let modes : List KHold := ps.map fun (_, _, m) =>
@@ -783,7 +785,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let start : Cfg := { c with ctl := .ret [], gam := gam0, held, sk := [outF] }
         let b ← reserve s!"{cx.e.labels[h.toNat]?.getD "j"}_"
         let tys : List TyId := ps.map fun (_, t, _) => t
-        let uses := start.live.filter fun v => !ys.contains v
+        let gtys := (← get).tys
+        let uses := (start.carried fun y => cx.sig.owns ((gtys[y.toNat]?).getD noRef)).filter fun v => !ys.contains v
         let j : JInfo := { label := h, block := b, lvl := c.lvl, entry := c.held, modes := modes, params := tys, uses := uses }
         return (h, ys, held, j)
       let joins := c.joins ++ plans.map (·.2.2.2)
@@ -794,14 +797,14 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         have : body.sz ≤ Expr.defsSz defs := Expr.sz_le_defs hmem
         setBlock j.block (← typed ys) j.uses (← gen cx ch)
       let body ← gen cx { c with ctl := .eval x, joins, sk := [outF] }
-      match ((← get).outs[ob.block.toNat]?).join with
+      match ((← get).outs[ob.toNat]?).join with
       | none => pure ()
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
         let hs ← r.hide.mapM (fresh "h")
         let co : Cfg := { baseOut with ctl := .ret (rs.map Atom.var), held := mergeHeld r (r.uses ++ rs ++ hs),
                                        gam := forget baseOut.gam (live.filter (!r.uses.contains ·)) }
-        setBlock ob.block (← typed (rs ++ hs)) r.uses (← gen cx co)
+        setBlock ob (← typed (rs ++ hs)) r.uses (← gen cx co)
       return body
     | .replace x y => do
       let a ← resolve cx c (.var x)
