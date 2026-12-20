@@ -4,6 +4,7 @@ here, in its own file `Problems/Pxx.lean`, and `tools/accept_problem.py`
 checks that the proof has exactly this type.
 -/
 import CoreE
+import CoreK.Statement
 
 namespace CoreE.Problems
 open CoreK
@@ -56,5 +57,22 @@ def RerecordGoal : Prop :=
     (∀ h ∈ hE, h.tag < t') → z ∉ hS.map (·.2) →
     LRel (HoldRel (renameAt σ t' z)) (rerecord hE t t' w f) (refineS hS x [z]) ∧
       Distinct (renameAt σ t' z) (rerecord hE t t' w f)
+
+/-- P03: Core-K admission is sound on the subset: an admitted program, called
+within its contract and run against any host that answers within Σ, is never
+stuck (`CoreK.soundness` before holdings were decided by type). -/
+def SoundnessGoal : Prop :=
+  ∀ {p : CoreK.Program}, CoreK.check p = .ok () → ∀ {eid : Nat} {vs : List CoreK.Value} {store : CoreK.Store},
+    CoreK.Ready p eid vs store → ∀ {host : CoreK.Host}, host.ok p → ∀ (fuel : Nat) (why : CoreK.Stuck),
+    (CoreK.run p host fuel (CoreK.start p eid vs store)).status ≠ .stuck why
+
+/-- P03: a frame of an admitted program that reaches an `end` holds exactly
+what that exit gives and hands over (`CoreK.exits_clean`). -/
+def ExitsCleanGoal : Prop :=
+  ∀ {p : CoreK.Program}, CoreK.check p = .ok () → ∀ {eid : Nat} {vs : List CoreK.Value} {store : CoreK.Store},
+    CoreK.Ready p eid vs store → ∀ {host : CoreK.Host}, host.ok p → ∀ (fuel : Nat) {fr : CoreK.Frame} {rest : List CoreK.Frame},
+    (CoreK.run p host fuel (CoreK.start p eid vs store)).status = .run →
+    (CoreK.run p host fuel (CoreK.start p eid vs store)).stack = fr :: rest →
+    ¬ fr.pc < (fr.blk p).stmts.size → CoreK.ExitClean p fr
 
 end CoreE.Problems

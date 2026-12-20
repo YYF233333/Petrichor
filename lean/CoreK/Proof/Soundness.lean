@@ -6,6 +6,7 @@ holdings its contract names and leaves none behind, since an `end` that left
 one would be the stuck state `leak`.
 -/
 import CoreK.Proof.Edge
+import CoreK.Statement
 
 namespace CoreK
 open Std
@@ -598,14 +599,6 @@ theorem run_inv (hc : check p = .ok ()) {host : Host} (hhost : host.ok p) :
     · exact run_inv hc hhost n _ (step_inv hc h (hhost st))
     · exact h
 
-/-- The call `eid(vs)` from outside meets the entry contract λ: the arguments
-have its input types, and every slot holds a value of its content type. The
-frame starts with the holdings λ takes. -/
-def Ready (p : Program) (eid : Nat) (vs : List Value) (store : Store) : Prop :=
-  eid < p.entries.size ∧
-  (∃ c, p.contractOf (p.entry eid).name = some c ∧ p.hasTys vs c.inputs.toList = true) ∧
-  p.storeOk store
-
 theorem start_inv (hc : check p = .ok ()) {eid : Nat} {vs : List Value} {store : Store}
     (hready : Ready p eid vs store) : Inv p (start p eid vs store) := by
   obtain ⟨he, ⟨c, hcon, hvs⟩, hstore⟩ := hready
@@ -625,18 +618,6 @@ theorem soundness {p : Program} (hc : check p = .ok ()) {eid : Nat} {vs : List V
   intro hstuck
   have := run_inv hc hhost fuel _ (start_inv hc hready)
   simp [Inv, hstuck] at this
-
-/-- The holdings a frame has when it reaches an `end`: exactly those the exit
-gives with its results and those its `hand` list hands to the finisher. -/
-def ExitClean (p : Program) (fr : Frame) : Prop :=
-  let c := (p.contractOf (p.entry fr.entry).name).getD default
-  match (fr.blk p).edge with
-  | .endOk vals hand => ∃ vs x handed, evalAtoms fr.env vals.toList = some vs ∧
-      x ∈ c.exits ∧ x.kind = .ok ∧ handOf fr hand = some handed ∧ (c.final = false → handed = []) ∧
-      eraseAll fr.held (pickTokens vs x.give ++ handed) = some []
-  | .endFault _ hand | .endStop _ hand => ∃ handed, handOf fr hand = some handed ∧ (c.final = false → handed = []) ∧
-      eraseAll fr.held handed = some []
-  | _ => True
 
 theorem exit_clean_of_inv (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List Frame}
     (hinv : Inv p st) (hrun : st.status = .run) (hst : st.stack = fr :: rest)
