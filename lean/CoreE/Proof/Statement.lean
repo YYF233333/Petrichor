@@ -1,17 +1,13 @@
 /-
-The pilot's two theorems, stated. Neither is proved yet; `Cleanup.lean` and
-`Order.lean` hold the parts that are.
+The pilot's equivalence theorem, stated; not proved yet. `Cleanup.lean` and
+`Order.lean` hold the parts that are. That the lowering passes Core-K
+admission is checked per fixture (`MainE.lean`), not proved.
 -/
 import CoreE.Trace
 import CoreE.Lower
 
 namespace CoreE
 open CoreK
-
-/-- Theorem 1: a well-formed Core-E program lowers to a Core-K program that
-passes the first pilot's admission check. -/
-def LoweringAdmitted : Prop :=
-  ∀ p : EProgram, checkE p = .ok () → check (lowerE p) = .ok ()
 
 /-- What the host is assumed to do: answer a request with one of the replies
 Σ declares for it, carrying a payload of that reply's length. Payload types,
@@ -36,7 +32,7 @@ def obsK (k : Program) (eid : Nat) (h : THost) (vs : List Value) (store : Store)
   let r := runK k h n (start k eid vs store)
   (r.1.status, r.2)
 
-/-- Theorem 2: run against the same host, a well-formed Core-E entry and its
+/-- The theorem: run against the same host, a well-formed Core-E entry and its
 lowering pass through the same observations: every prefix of one run's
 events, with its exit or stuck state, is one of the other's. Events are the
 requests with their arguments (releases included, so their order counts),
