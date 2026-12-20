@@ -186,31 +186,35 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec:
 		}
 		return fits;
 	};
-	const auto no_swap = [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) {};
+	// Read-only: a load and a check read alike, and nothing swaps.
+	using Load = void (*)(exec::Thread &, void *, const Slot *, Slot *);
+	const auto read_only = [&](Load p_load, void *p_context) {
+		r_fns = { p_load, p_load, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) {}, p_context };
+	};
 	if (name == "rt.depth") {
-		r_fns = { [](exec::Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth), r_out[1] = 1; }, no_swap, nullptr };
+		read_only([](exec::Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth), r_out[1] = 1; }, nullptr);
 		return shape({}, ValueKind::INT);
 	}
 	if (name == "rt.object_alive") {
-		r_fns = { [](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = p_key[0] && gdextension_interface::object_get_instance_from_id(p_key[0]), r_out[1] = 1; }, no_swap, nullptr };
+		read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = p_key[0] && gdextension_interface::object_get_instance_from_id(p_key[0]), r_out[1] = 1; }, nullptr);
 		return shape({ ValueKind::OBJECT }, ValueKind::BOOL);
 	}
 	// Whether the object's binding to a script of this image still holds.
 	if (name == "rt.binding_live") {
-		r_fns = { [](exec::Thread &, void *p_image, const Slot *p_key, Slot *r_out) {
-					 const PetInstance *instance = PetInstance::of(p_key[0]);
-					 r_out[0] = instance && instance->script->image.get() == p_image, r_out[1] = 1;
-				 },
-			no_swap, const_cast<exec::Image *>(&p_image) };
+		read_only([](exec::Thread &, void *p_image, const Slot *p_key, Slot *r_out) {
+			const PetInstance *instance = PetInstance::of(p_key[0]);
+			r_out[0] = instance && instance->script->image.get() == p_image, r_out[1] = 1;
+		},
+				const_cast<exec::Image *>(&p_image));
 		return shape({ ValueKind::OBJECT }, ValueKind::BOOL);
 	}
 	// plan(t): Full(r) once a stop for reason r is planned.
 	if (name == "rt.task_plan") {
-		r_fns = { [](exec::Thread &, void *, const Slot *p_key, Slot *r_out) {
-					 const TaskRecord *task = reinterpret_cast<const TaskRecord *>(uintptr_t(p_key[0]));
-					 r_out[0] = task->stop_reason, r_out[1] = task->stop_planned;
-				 },
-			no_swap, nullptr };
+		read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) {
+			const TaskRecord *task = reinterpret_cast<const TaskRecord *>(uintptr_t(p_key[0]));
+			r_out[0] = task->stop_reason, r_out[1] = task->stop_planned;
+		},
+				nullptr);
 		return shape({ ValueKind::TASK }, ValueKind::REASON);
 	}
 	r_error = "the run time has no storage family " + name;

@@ -22,9 +22,12 @@ class Thread;
 
 // A storage family as a host gives it. `load` writes the slot's content as
 // Empty+A to `r_out`; `swap` writes the old content there and stores `p_new`
-// (A's slots) or Empty when it is null.
+// (A's slots) or Empty when it is null. `read` is a check's read: what `load`
+// writes, but no load statement ran, which a host that records the loads of a
+// run as Lean's trace does (CoreK.execStmt) must not record.
 struct StorageFns {
 	void (*load)(Thread &p_thread, void *p_context, const Slot *p_locators, Slot *r_out);
+	void (*read)(Thread &p_thread, void *p_context, const Slot *p_locators, Slot *r_out);
 	void (*swap)(Thread &p_thread, void *p_context, const Slot *p_locators, const Slot *p_new, Slot *r_out);
 	void *context;
 };

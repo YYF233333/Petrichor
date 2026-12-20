@@ -20,7 +20,9 @@
 //   FULL     dst src width                 pure Full(src)
 //   EMPTY    dst width                     pure Empty()
 //   MOVE     dst src width                 pure view(src): the same object
+//   ALL      dst n slot*n                  dst and every slot true: a check's reads
 //   LOAD     storage dst n (slot width)*n
+//   READ     storage dst n (slot width)*n  a check's read: LOAD through StorageFns::read
 //   SWAP     storage dst n (slot width)*n new  new: a slot, or NO_SLOT for Empty
 //   CALL     entry ok fault stop n (src dst width)*n
 //            ok, fault and stop are offsets from the CALL to its arms, or 0
@@ -46,7 +48,9 @@ enum Op : uint32_t {
 	OP_FULL,
 	OP_EMPTY,
 	OP_MOVE,
+	OP_ALL,
 	OP_LOAD,
+	OP_READ,
 	OP_SWAP,
 	OP_CALL,
 	OP_ASK,

@@ -182,7 +182,7 @@ public:
 	bool bind_storage(const Image &p_image, uint32_t p_storage, StorageFns &r_fns, std::string &) override {
 		image = &p_image;
 		bindings.push_back({ this, p_storage });
-		r_fns = { &ScriptHost::load, &ScriptHost::swap, &bindings.back() };
+		r_fns = { &ScriptHost::load, &ScriptHost::read_slot, &ScriptHost::swap, &bindings.back() };
 		return true;
 	}
 
@@ -228,12 +228,19 @@ public:
 		return p_old[w] ? "Full(" + show(*image, p_storage.content, p_old) + ")" : "Empty";
 	}
 
-	static void load(Thread &, void *p_context, const Slot *p_key, Slot *r_out) {
+	static void load(Thread &p_thread, void *p_context, const Slot *p_key, Slot *r_out) {
+		read_slot(p_thread, p_context, p_key, r_out);
 		const Binding &b = *static_cast<Binding *>(p_context);
 		ScriptHost &h = *b.host;
 		const Storage &st = h.storage(b.index);
-		h.read(h.key(b.index, p_key), h.image->width(st.content), r_out);
 		h.events.push_back("load " + h.image->str(st.name) + "[" + h.show_key(st, p_key) + "]=" + h.show_old(st, r_out));
+	}
+
+	// A check's read, which Lean's trace does not record.
+	static void read_slot(Thread &, void *p_context, const Slot *p_key, Slot *r_out) {
+		const Binding &b = *static_cast<Binding *>(p_context);
+		ScriptHost &h = *b.host;
+		h.read(h.key(b.index, p_key), h.image->width(h.storage(b.index).content), r_out);
 	}
 
 	static void swap(Thread &, void *p_context, const Slot *p_key, const Slot *p_new, Slot *r_out) {

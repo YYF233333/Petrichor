@@ -48,6 +48,7 @@ struct Layout {
 	std::vector<uint32_t> width;
 	std::vector<TyId> type; // NO_TYPE when the definition names none (a fault or stop payload).
 	std::unordered_map<Slot, uint32_t> literal_slot;
+	uint32_t reads = 0; // Where the slots that a check reads into begin.
 };
 
 struct Move {
@@ -64,6 +65,7 @@ public:
 	std::map<std::pair<uint32_t, std::vector<TyId>>, uint32_t> ask_sites;
 	std::unordered_map<std::string, uint64_t> site_index;
 	std::vector<bool> storage_used;
+	std::unordered_map<std::string, uint32_t> storage_index; // By name, which is unique in Σ③.
 
 	Loader(Image &p_image, Host &p_host, LoadError &r_error) :
 			image(p_image), host(p_host), error(r_error), p(p_image.source.program) {}
@@ -84,15 +86,18 @@ public:
 		return n && n->kind() == TyNode::NAMED && n->as<TyNode::Named>().args.empty() && s(n->as<TyNode::Named>().name) == p_name;
 	}
 
+	// A declared class, without arguments or with as many as it takes
+	// (CoreK.Program.kindOf).
 	bool is_class(TyId p_type) const {
 		const TyNode *n = node(p_type);
-		if (!n || n->kind() != TyNode::NAMED || !n->as<TyNode::Named>().args.empty()) {
+		if (!n || n->kind() != TyNode::NAMED) {
 			return false;
 		}
+		const TyNode::Named &named = n->as<TyNode::Named>();
 		for (const TypeDecl &d : p.type_decls) {
 			const TypeDecl::Cls *cls = d.if_is<TypeDecl::Cls>();
-			if (cls && s(cls->name) == s(n->as<TyNode::Named>().name)) {
-				return true;
+			if (cls && s(cls->name) == s(named.name)) {
+				return named.args.empty() || named.args.size() == cls->params.size();
 			}
 		}
 		return false;
@@ -150,6 +155,8 @@ public:
 						w = width::TICKET;
 					} else if (name == "Task") {
 						w = width::TASK;
+					} else if (is_class(t)) {
+						w = width::OBJECT;
 					}
 					break;
 				}
@@ -283,6 +290,37 @@ public:
 					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the frame is too large");
 				}
 			}
+		}
+		// A check loads each slot it reads, Empty+A, into slots of its own
+		// after the variables, which every check of the entry reuses.
+		l.reads = uint32_t(next);
+		uint64_t reads = 0;
+		for (const Block &b : e.blocks) {
+			for (const Stmt &st : b.stmts) {
+				if (st.kind() != Stmt::CHECK) {
+					continue;
+				}
+				uint64_t sum = 0;
+				for (const CArg &arg : st.as<Stmt::Check>().f.args) {
+					if (arg.kind() != CArg::READ) {
+						continue;
+					}
+					const uint32_t family = read_family(arg.as<CArg::Read>());
+					if (family == NO_SLOT) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": a check reads " + s(arg.as<CArg::Read>().s) + ", which is no storage family");
+					}
+					const uint32_t content = image.width(p.storages[family].content);
+					if (content == NO_FORM) {
+						return fail(LoadError::UNSUPPORTED, s(p.storages[family].name) + " holds a type the executor has no form for");
+					}
+					sum += content + width::TAG;
+				}
+				reads = std::max(reads, sum);
+			}
+		}
+		next += reads;
+		if (next > MAX_FRAME) {
+			return fail(LoadError::UNSUPPORTED, s(e.name) + ": the frame is too large");
 		}
 		EntryInfo &info = image.entries[p_entry];
 		info.name = s(e.name);
@@ -578,35 +616,20 @@ public:
 					emit({ OP_MOVE, l.offset[x.dst], ops[0], ops[1] });
 					return true;
 				}
-				const PrimInfo *prim = nullptr;
-				for (const PrimInfo &q : PRIMS) {
-					prim = name == q.name ? &q : prim;
-				}
-				if (!prim) {
-					return fail(LoadError::UNBOUND, s(e.name) + ": no primitive " + name);
-				}
 				if (!x.op.args.empty()) {
 					return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + name + " with static arguments");
 				}
-				if (x.args.size() != prim->arity || scalar(x.ty) != prim->result) {
-					return fail(LoadError::MALFORMED, s(e.name) + ": " + name + " takes other operands or gives another type");
-				}
-				code.push_back(prim->op);
-				code.push_back(l.offset[x.dst]);
-				for (uint32_t i = 0; i < prim->arity; i++) {
+				std::vector<uint32_t> slots;
+				std::vector<Scalar> kinds;
+				for (const Atom &a : x.args) {
 					uint32_t slot, w;
-					if (!atom(e, p_entry, x.args[i], slot, w)) {
+					if (!atom(e, p_entry, a, slot, w)) {
 						return false;
 					}
-					const TyId t = atom_type(l, x.args[i]);
-					const Atom::Lit *lit = x.args[i].if_is<Atom::Lit>();
-					const Scalar kind = lit ? (lit->l.kind() == Lit::INT ? Scalar::INT : (lit->l.kind() == Lit::BOOL ? Scalar::BOOL : Scalar::NONE)) : scalar(t);
-					if (kind != prim->args[i]) {
-						return fail(LoadError::MALFORMED, s(e.name) + ": operand " + std::to_string(i) + " of " + name + " has another type");
-					}
-					code.push_back(slot);
+					slots.push_back(slot);
+					kinds.push_back(atom_scalar(l, a));
 				}
-				return true;
+				return primitive(e, name, l.offset[x.dst], scalar(x.ty), slots, kinds);
 			}
 			case Stmt::LOAD:
 			case Stmt::SWAP: {
@@ -647,8 +670,113 @@ public:
 				}
 				return true;
 			}
+			case Stmt::CHECK:
+				return check(e, p_entry, st.as<Stmt::Check>());
 		}
-		return false;
+		return fail(LoadError::MALFORMED, s(e.name) + ": a statement of no known kind");
+	}
+
+	// The kind of an atom's one slot: a literal's own, a variable's by its type.
+	Scalar atom_scalar(const Layout &l, const Atom &a) const {
+		const Atom::Lit *lit = a.if_is<Atom::Lit>();
+		if (!lit) {
+			return scalar(atom_type(l, a));
+		}
+		return lit->l.kind() == Lit::INT ? Scalar::INT : (lit->l.kind() == Lit::BOOL ? Scalar::BOOL : Scalar::NONE);
+	}
+
+	// PRIM_x dst a0 [a1] on operands of the kinds that x takes.
+	bool primitive(const Entry &e, const std::string &p_name, uint32_t p_dst, Scalar p_result, const std::vector<uint32_t> &p_slots, const std::vector<Scalar> &p_kinds) {
+		const PrimInfo *prim = nullptr;
+		for (const PrimInfo &q : PRIMS) {
+			prim = p_name == q.name ? &q : prim;
+		}
+		if (!prim) {
+			return fail(LoadError::UNBOUND, s(e.name) + ": no primitive " + p_name);
+		}
+		if (p_slots.size() != prim->arity || p_result != prim->result) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": " + p_name + " takes other operands or gives another type");
+		}
+		for (uint32_t i = 0; i < prim->arity; i++) {
+			if (p_kinds[i] != prim->args[i]) {
+				return fail(LoadError::MALFORMED, s(e.name) + ": operand " + std::to_string(i) + " of " + p_name + " has another type");
+			}
+		}
+		code.push_back(prim->op);
+		code.push_back(p_dst);
+		code.insert(code.end(), p_slots.begin(), p_slots.end());
+		return true;
+	}
+
+	uint32_t read_family(const CArg::Read &p_read) const {
+		const auto it = storage_index.find(s(p_read.s));
+		return it == storage_index.end() ? NO_SLOT : it->second;
+	}
+
+	// x: bool = check TERM, on the store now: each slot it reads is loaded,
+	// the primitive (or the one bool) is computed on the contents, and an
+	// Empty slot makes it false (spec §8.2.3). The facts of blocks need no
+	// code: admission keeps them.
+	bool check(const Entry &e, uint32_t p_entry, const Stmt::Check &x) {
+		const Layout &l = layouts[p_entry];
+		if (scalar(x.ty) != Scalar::BOOL) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": a check gives a bool");
+		}
+		std::vector<uint32_t> slots, tags;
+		std::vector<Scalar> kinds;
+		uint32_t at = l.reads;
+		for (const CArg &arg : x.f.args) {
+			switch (arg.kind()) {
+				case CArg::POS:
+					return fail(LoadError::MALFORMED, s(e.name) + ": a check names no input position");
+				case CArg::VAR:
+				case CArg::LIT: {
+					const Atom a = arg.kind() == CArg::VAR ? Atom{ Atom::Var{ arg.as<CArg::Var>().x } } : Atom{ Atom::Lit{ arg.as<CArg::Lit>().l } };
+					uint32_t slot, w;
+					if (!atom(e, p_entry, a, slot, w) || !expect(e, w, 1, "an operand of a check")) {
+						return false;
+					}
+					slots.push_back(slot);
+					kinds.push_back(atom_scalar(l, a));
+					break;
+				}
+				case CArg::READ: {
+					const CArg::Read &r = arg.as<CArg::Read>();
+					const uint32_t family = read_family(r);
+					const Storage &st = p.storages[family];
+					const uint32_t content = image.width(st.content);
+					if (content != 1) {
+						return fail(LoadError::UNSUPPORTED, s(e.name) + ": a check reads " + s(st.name) + ", whose content is not one slot");
+					}
+					std::vector<uint32_t> ops;
+					if (!operands(e, p_entry, r.locs, widths_of(st.locators), "a storage locator", ops)) {
+						return false;
+					}
+					storage_used[family] = true;
+					emit({ OP_READ, family, at, uint32_t(r.locs.size()) });
+					code.insert(code.end(), ops.begin(), ops.end());
+					slots.push_back(at);
+					tags.push_back(at + content);
+					kinds.push_back(scalar(st.content));
+					at += content + width::TAG;
+					break;
+				}
+			}
+		}
+		const std::string &name = s(x.f.pred);
+		if (name.empty()) {
+			if (kinds.size() != 1 || kinds[0] != Scalar::BOOL) {
+				return fail(LoadError::MALFORMED, s(e.name) + ": a check without a primitive takes one bool");
+			}
+			emit({ OP_MOVE, l.offset[x.dst], slots[0], 1 });
+		} else if (!primitive(e, name, l.offset[x.dst], Scalar::BOOL, slots, kinds)) {
+			return false;
+		}
+		if (!tags.empty()) {
+			emit({ OP_ALL, l.offset[x.dst], uint32_t(tags.size()) });
+			code.insert(code.end(), tags.begin(), tags.end());
+		}
+		return true;
 	}
 
 	bool hand(const Entry &e, uint32_t p_entry, const std::vector<VarId> &p_hand) {
@@ -831,7 +959,7 @@ public:
 				return hand(e, p_entry, fault ? p_edge.as<Edge::EndFault>().hand : p_edge.as<Edge::EndStop>().hand);
 			}
 		}
-		return false;
+		return fail(LoadError::MALFORMED, s(e.name) + ": an edge of no known kind");
 	}
 
 	bool ask_site(uint32_t p_request, const std::vector<TyId> &p_static, uint32_t &r_site) {
@@ -881,6 +1009,9 @@ public:
 		if (!load_types()) {
 			return false;
 		}
+		for (uint32_t i = 0; i < p.storages.size(); i++) {
+			storage_index.try_emplace(s(p.storages[i].name), i);
+		}
 		image.entries.resize(p.entries.size());
 		layouts.resize(p.entries.size());
 		for (uint32_t i = 0; i < p.entries.size(); i++) {
@@ -907,25 +1038,42 @@ public:
 
 } // namespace
 
+// CoreK.Program.owns: the class of the type, or of A for Empty+A, or one of
+// its bases, is what a request of the program releases. A class is named with
+// or without its type arguments: Task is Task[R] for every R.
 bool Image::owns(k::TyId p_type) const {
 	const k::Program &p = source.program;
+	const auto class_name = [&](k::TyId t) -> const std::string * {
+		const k::TyNode::Named *named = t < p.types.size() ? p.types[t].if_is<k::TyNode::Named>() : nullptr;
+		for (const k::TypeDecl &d : p.type_decls) {
+			const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
+			if (named && c && str(c->name) == str(named->name) && (named->args.empty() || named->args.size() == c->params.size())) {
+				return &str(c->name);
+			}
+		}
+		return nullptr;
+	};
 	if (p_type >= p.types.size()) {
 		return false;
 	}
-	const k::TyId cls = p.types[p_type].kind() == k::TyNode::EMPTY_PLUS ? p.types[p_type].as<k::TyNode::EmptyPlus>().a : p_type;
-	const k::TyNode::Named *named = p.types[cls].if_is<k::TyNode::Named>();
-	if (!named || !named->args.empty()) {
-		return false;
-	}
-	bool declared = false;
-	for (const k::TypeDecl &d : p.type_decls) {
-		const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
-		declared = declared || (c && str(c->name) == str(named->name));
-	}
-	for (const k::Request &r : p.requests) {
-		if (declared && r.releases && !r.params.empty() && r.params[0] == cls) {
-			return true;
+	const k::TyId t = p.types[p_type].kind() == k::TyNode::EMPTY_PLUS ? p.types[p_type].as<k::TyNode::EmptyPlus>().a : p_type;
+	const std::string *name = class_name(t);
+	// Up the chain of bases; a chain longer than the declarations has a cycle.
+	for (size_t depth = 0; name && depth <= p.type_decls.size(); depth++) {
+		for (const k::Request &r : p.requests) {
+			const std::string *released = r.releases && !r.params.empty() ? class_name(r.params[0]) : nullptr;
+			if (released && *released == *name) {
+				return true;
+			}
 		}
+		const std::string *base = nullptr;
+		for (const k::TypeDecl &d : p.type_decls) {
+			const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
+			if (c && str(c->name) == *name && c->base) {
+				base = &str(*c->base);
+			}
+		}
+		name = base;
 	}
 	return false;
 }

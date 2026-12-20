@@ -95,8 +95,13 @@ struct Printer {
 		return p_var < p_vars.size() ? s(p_vars[p_var]) : "?" + std::to_string(p_var);
 	}
 
+	std::string atom(const std::vector<Str> &p_vars, const Atom &p_atom) const {
+		return p_atom.kind() == Atom::VAR ? var(p_vars, p_atom.as<Atom::Var>().x) : lit(p_atom.as<Atom::Lit>().l);
+	}
+
+	// showFact: `q(args)`, or the one argument alone when `q` is empty.
 	std::string fact(const std::vector<Str> &p_vars, const Fact &p_fact) const {
-		return s(p_fact.pred) + "(" + commas(p_fact.args, [&](const CArg &arg) -> std::string {
+		const std::string args = commas(p_fact.args, [&](const CArg &arg) -> std::string {
 			switch (arg.kind()) {
 				case CArg::POS:
 					return "#" + std::to_string(arg.as<CArg::Pos>().i);
@@ -104,9 +109,31 @@ struct Printer {
 					return var(p_vars, arg.as<CArg::Var>().x);
 				case CArg::LIT:
 					return lit(arg.as<CArg::Lit>().l);
+				case CArg::READ: {
+					const CArg::Read &r = arg.as<CArg::Read>();
+					return "@" + s(r.s) + "(" + commas(r.locs, [&](const Atom &x) { return atom(p_vars, x); }) + ")";
+				}
 			}
 			return "";
-		}) + ")";
+		});
+		return s(p_fact.pred).empty() ? args : s(p_fact.pred) + "(" + args + ")";
+	}
+
+	// showPres: ` pre TERM else K` for each.
+	std::string pres(const std::vector<Pre> &p_pres) const {
+		const auto parg = [this](const PArg &x) { return x.kind() == PArg::ARG ? "#" + std::to_string(x.as<PArg::Arg>().i) : lit(x.as<PArg::Lit>().l); };
+		std::string out;
+		for (const Pre &pr : p_pres) {
+			const std::string t = commas(pr.args, [&](const PLeaf &leaf) {
+				if (leaf.kind() == PLeaf::VAL) {
+					return parg(leaf.as<PLeaf::Val>().a);
+				}
+				const PLeaf::Read &r = leaf.as<PLeaf::Read>();
+				return "@" + s(r.s) + "(" + commas(r.locs, parg) + ")";
+			});
+			out += " pre " + (s(pr.check).empty() ? t : s(pr.check) + "(" + t + ")") + " else " + s(pr.fault);
+		}
+		return out;
 	}
 
 	std::string opref(const OpRef &p_op) const {
@@ -117,6 +144,7 @@ struct Printer {
 		std::string out = "storage " + s(st.name) + "(" + types(st.locators) + "): " + ty(st.content);
 		out += st.access == Access::READ ? " ro" : "";
 		out += st.shared ? " shared" : "";
+		out += pres(st.pres);
 		out += st.empty ? " empty " + s(*st.empty) : "";
 		return out;
 	}
@@ -128,6 +156,7 @@ struct Printer {
 		out += r.yields ? " yields" : "";
 		out += r.releases ? " releases" : "";
 		out += r.fails ? " fails " + s(*r.fails) : "";
+		out += pres(r.pres);
 		out += " {";
 		for (const Reply &y : r.replies) {
 			out += " " + s(y.tag) + "(" + types(y.payload) + ")";
@@ -142,7 +171,8 @@ struct Printer {
 		std::string out;
 		for (const TypeDecl &d : p.type_decls) {
 			if (const TypeDecl::Cls *cls = d.if_is<TypeDecl::Cls>()) {
-				out += "type " + s(cls->name) + " = class" + (cls->base ? " extends " + s(*cls->base) : "") + "\n";
+				const std::string params = cls->params.empty() ? "" : "[" + commas(cls->params, [this](Str x) { return s(x); }) + "]";
+				out += "type " + s(cls->name) + params + " = class" + (cls->base ? " extends " + s(*cls->base) : "") + "\n";
 			} else {
 				const TypeDecl::Sum &sum = d.as<TypeDecl::Sum>();
 				const std::string params = sum.params.empty() ? "" : "[" + commas(sum.params, [this](Str x) { return s(x); }) + "]";
@@ -154,6 +184,9 @@ struct Printer {
 		}
 		for (const Request &r : p.requests) {
 			out += request(r) + "\n";
+		}
+		if (!p.call_pres.empty()) {
+			out += "call direct" + pres(p.call_pres) + "\n";
 		}
 		for (const Contract &c : p.contracts) {
 			out += "contract " + s(c.name) + type_params(c.type_params) + "(" + types(c.inputs) + ") -> (" + types(c.outputs) + ")";
@@ -203,8 +236,7 @@ struct Printer {
 
 	std::string entry(const Entry &e) const {
 		const auto v = [&](VarId x) { return var(e.vars, x); };
-		const auto atom = [&](const Atom &x) { return x.kind() == Atom::VAR ? v(x.as<Atom::Var>().x) : lit(x.as<Atom::Lit>().l); };
-		const auto atoms = [&](const std::vector<Atom> &xs) { return commas(xs, atom); };
+		const auto atoms = [&](const std::vector<Atom> &xs) { return commas(xs, [&](const Atom &x) { return atom(e.vars, x); }); };
 		const auto hand = [&](const std::vector<VarId> &h) { return h.empty() ? std::string() : " hand(" + commas(h, v) + ")"; };
 		const auto target = [&](const Target &t) {
 			const std::string name = t.block < e.blocks.size() ? s(e.blocks[t.block].name) : "?" + std::to_string(t.block);
@@ -237,9 +269,14 @@ struct Printer {
 					}
 					case Stmt::SWAP: {
 						const Stmt::Swap &x = st.as<Stmt::Swap>();
-						const std::string last = x.new_ ? "Full(" + atom(*x.new_) + ")" : "Empty";
+						const std::string last = x.new_ ? "Full(" + atom(e.vars, *x.new_) + ")" : "Empty";
 						const std::string all = x.args.empty() ? last : atoms(x.args) + ", " + last;
 						out += "    " + v(x.dst) + ": " + ty(x.ty) + " = swap " + opref(x.op) + "(" + all + ")\n";
+						break;
+					}
+					case Stmt::CHECK: {
+						const Stmt::Check &x = st.as<Stmt::Check>();
+						out += "    " + v(x.dst) + ": " + ty(x.ty) + " = check " + fact(e.vars, x.f) + "\n";
 						break;
 					}
 				}
@@ -250,7 +287,7 @@ struct Printer {
 					out += "    jump " + target(edge.as<Edge::Jump>().t) + "\n";
 					break;
 				case Edge::CASE:
-					out += "    case " + atom(edge.as<Edge::Case>().scrut) + arms(edge.as<Edge::Case>().arms);
+					out += "    case " + atom(e.vars, edge.as<Edge::Case>().scrut) + arms(edge.as<Edge::Case>().arms);
 					break;
 				case Edge::CALL: {
 					const Edge::Call &x = edge.as<Edge::Call>();
@@ -265,17 +302,17 @@ struct Printer {
 				}
 				case Edge::PARK: {
 					const Edge::Park &x = edge.as<Edge::Park>();
-					out += "    park " + atom(x.ticket) + " {\n        resume(" + v(x.resume) + ") -> " + target(x.on_resume) + ",\n        stop(" + v(x.stop) + ") -> " + target(x.on_stop) + "\n    }\n";
+					out += "    park " + atom(e.vars, x.ticket) + " {\n        resume(" + v(x.resume) + ") -> " + target(x.on_resume) + ",\n        stop(" + v(x.stop) + ") -> " + target(x.on_stop) + "\n    }\n";
 					break;
 				}
 				case Edge::END_OK:
 					out += "    end ok(" + atoms(edge.as<Edge::EndOk>().vals) + ")" + hand(edge.as<Edge::EndOk>().hand) + "\n";
 					break;
 				case Edge::END_FAULT:
-					out += "    end fault(" + atom(edge.as<Edge::EndFault>().a) + ")" + hand(edge.as<Edge::EndFault>().hand) + "\n";
+					out += "    end fault(" + atom(e.vars, edge.as<Edge::EndFault>().a) + ")" + hand(edge.as<Edge::EndFault>().hand) + "\n";
 					break;
 				case Edge::END_STOP:
-					out += "    end stop(" + atom(edge.as<Edge::EndStop>().a) + ")" + hand(edge.as<Edge::EndStop>().hand) + "\n";
+					out += "    end stop(" + atom(e.vars, edge.as<Edge::EndStop>().a) + ")" + hand(edge.as<Edge::EndStop>().hand) + "\n";
 					break;
 			}
 		}

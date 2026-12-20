@@ -21,7 +21,8 @@ using namespace petrichor::exec;
 class DepthHost : public Host {
 public:
 	bool bind_storage(const Image &p_image, uint32_t p_storage, StorageFns &r_fns, std::string &r_error) override {
-		r_fns = { [](Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth), r_out[1] = 1; }, nullptr, nullptr };
+		const auto depth = [](Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth), r_out[1] = 1; };
+		r_fns = { depth, depth, nullptr, nullptr };
 		return p_image.str(p_image.program().storages[p_storage].name) == "rt.depth";
 	}
 	bool bind_request(const Image &p_image, uint32_t p_request, const std::vector<k::TyId> &, RequestFn &r_fn, std::string &) override {

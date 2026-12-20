@@ -110,7 +110,9 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		&&L_FULL,
 		&&L_EMPTY,
 		&&L_MOVE,
+		&&L_ALL,
 		&&L_LOAD,
+		&&L_READ,
 		&&L_SWAP,
 		&&L_CALL,
 		&&L_ASK,
@@ -197,12 +199,22 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		pc += 4;
 		NEXT();
 	}
+	OP(ALL) {
+		Slot all = fp[pc[1]];
+		for (uint32_t i = 0; i < pc[2]; i++) {
+			all = all && fp[pc[3 + i]];
+		}
+		fp[pc[1]] = all;
+		pc += 3 + pc[2];
+		NEXT();
+	}
 	OP(EMPTY) {
 		fp[pc[1] + pc[2]] = 0;
 		pc += 3;
 		NEXT();
 	}
 	OP(LOAD)
+	OP(READ)
 	OP(SWAP) {
 		const bool swap = pc[0] == OP_SWAP;
 		const StorageFns &fns = f->image->storages[pc[1]];
@@ -220,7 +232,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 			const uint32_t value = pc[4 + 2 * n];
 			fns.swap(t, fns.context, key, value == NO_SLOT ? nullptr : fp + value, fp + pc[2]);
 		} else {
-			fns.load(t, fns.context, key, fp + pc[2]);
+			(pc[0] == OP_LOAD ? fns.load : fns.read)(t, fns.context, key, fp + pc[2]);
 		}
 		t.release(mark);
 		pc += 4 + 2 * n + swap;

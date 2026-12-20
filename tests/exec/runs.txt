@@ -35,39 +35,112 @@ reply 0 fault5
 expect rt.fail.IntDivByZero(site) => fault(fault5) gives []
 
 case exec/k/lowered/counter.k script.Counter.step sync0 obj1 4
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
 store member.script.Counter.count[obj1]=5
 expect load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4) => ok(4) gives []
 
 case exec/k/lowered/counter.k script.Counter.step sync0 obj1 4
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
 reply 0 fault3
 expect load member.script.Counter.count[obj1]=Empty; rt.fail.SlotEmpty(site) => fault(fault3) gives []
 
+case exec/k/lowered/counter.k script.Counter.step sync0 obj1 4
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
+store rt.binding_live[obj1]=false
+store member.script.Counter.count[obj1]=5
+reply 0 fault3
+expect rt.fail.BindingTerminated(site) => fault(fault3) gives []
+
 case exec/k/lowered/counter.k script.Counter.create sync0 obj1
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
 expect swap member.script.Counter.count[obj1]:0<-Empty => ok() gives []
 
 case exec/k/lowered/counter.k script.Counter.tick run0 obj1
-reply 0 obj2
-reply 0 ticket5
-resume () ; member.script.Counter.count[obj1]=1
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
+reply 0 obj2 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
+reply 0 ticket5 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
+resume () ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0 member.script.Counter.count[obj1]=1
 expect engine.call.Node.get_tree(obj1); task.wait_signal.SceneTree.process_frame(obj2); await ticket5; load member.script.Counter.count[obj1]=Full(1); swap member.script.Counter.count[obj1]:3<-Full(1); load member.script.Counter.count[obj1]=Full(3) => ok() gives []
 
 case exec/k/lowered/counter.k script.Counter.tick run0 obj1
-reply 0 obj2
-reply 0 ticket5
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
+reply 0 obj2 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
+reply 0 ticket5 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
 stop reason4
 expect engine.call.Node.get_tree(obj1); task.wait_signal.SceneTree.process_frame(obj2); await ticket5 => stop(reason4) gives []
 
+case exec/k/lowered/counter.k script.Counter.tick run0 obj1
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
+store rt.object_alive[obj1]=false
+reply 0 fault6
+expect rt.fail.ObjectFreed(site) => fault(fault6) gives []
+
+case exec/k/lowered/counter.k script.Counter.tick run0 obj1
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
+reply 0 obj2 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.depth[]=0 rt.object_alive[obj2]=false
+reply 0 fault6
+expect engine.call.Node.get_tree(obj1); rt.fail.SignalSourceGone(site) => fault(fault6) gives []
+
+case exec/k/lowered/counter.k script.Counter.tick run0 obj1
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
+reply 0 obj2 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
+reply 0 ticket5 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
+resume () ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=1024
+reply 0 fault8
+expect engine.call.Node.get_tree(obj1); task.wait_signal.SceneTree.process_frame(obj2); await ticket5; rt.fail.CallDepth(site) => fault(fault8) gives []
+
 case exec/k/lowered/counter.k script.Counter.host._ready sync0 obj1
-reply 0 obj7
-reply 0
-reply 0
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
+reply 0 obj7 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
+reply 0 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
+reply 0 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
 expect task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => ok() gives []
 
 case exec/k/lowered/counter.k script.Counter.host._ready sync0 obj1
-reply 0 obj7
-reply 1 fault2
-reply 0
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=0
+reply 0 obj7 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
+reply 1 fault2 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
+reply 0 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
 expect task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => fault(fault2) gives []
+
+case exec/k/lowered/counter.k script.Counter.host._ready sync0 obj1
+store rt.binding_live[obj1]=true
+store rt.object_alive[obj1]=true
+store rt.object_alive[obj2]=true
+store rt.depth[]=1024
+reply 0 fault8
+expect rt.fail.CallDepth(site) => fault(fault8) gives []
 
 case exec/k/lowered/scopes.k nest obj1 5 fault9
 reply 0 obj10

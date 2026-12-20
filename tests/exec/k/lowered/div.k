@@ -7,12 +7,12 @@ contract quot7(int) -> (int) { ok fault }
 contract quot0(int) -> (int) { ok fault }
 block quot made1 uses [a_0, b_1]
 block quot rel2 uses [t_4]
-block quot ok3 uses [a_0, b_1, z_3] facts [divisorOk(b_1)]
-block quot bad4 uses [a_0, b_1, z_3]
-block quot failed5 uses [z_3]
-block quot rel6 uses [z_6]
-block quot0 ok1 uses [a_0] facts [divisorOk(0)]
-block quot0 bad2 uses [a_0]
+block quot bad3 uses [a_0, b_1, z_3]
+block quot failed4 uses [z_3]
+block quot rel5 uses [z_6]
+block quot ok6 uses [a_0, b_1, z_3] facts [divisorOk(b_1)]
+block quot0 bad1 uses [a_0]
+block quot0 ok3 uses [a_0] facts [divisorOk(0)]
 
 quot(int, int) -> (int) {
 start0(a_0: int, b_1: int):
@@ -20,28 +20,28 @@ start0(a_0: int, b_1: int):
         made(y_2) -> made1(y_2)
     }
 made1(z_3: Node):
-    ok_7: bool = pure divisorOk(b_1)
+    ok_7: bool = check divisorOk(b_1)
     case ok_7 {
-        false() -> bad4()
-        true() -> ok3()
+        false() -> bad3()
+        true() -> ok6()
     }
 rel2():
     end ok(t_4)
-ok3():
+bad3():
+    ask failDiv(L2_8_13) @L2_8_13 {
+        failed(y_5) -> failed4(y_5)
+    }
+failed4(z_6: Fault):
+    ask release(z_3) @ℓ {
+        reply() -> rel5()
+    }
+rel5():
+    end fault(z_6)
+ok6():
     t_4: int = pure divInt(a_0, b_1)
     ask release(z_3) @ℓ {
         reply() -> rel2()
     }
-bad4():
-    ask failDiv(L2_8_13) @L2_8_13 {
-        failed(y_5) -> failed5(y_5)
-    }
-failed5(z_6: Fault):
-    ask release(z_3) @ℓ {
-        reply() -> rel6()
-    }
-rel6():
-    end fault(z_6)
 }
 
 quot7(int) -> (int) {
@@ -52,18 +52,18 @@ start0(a_0: int):
 
 quot0(int) -> (int) {
 start0(a_0: int):
-    ok_4: bool = pure divisorOk(0)
+    ok_4: bool = check divisorOk(0)
     case ok_4 {
-        false() -> bad2()
-        true() -> ok1()
+        false() -> bad1()
+        true() -> ok3()
     }
-ok1():
+bad1():
+    ask failDiv(L8_12_17) @L8_12_17 {
+        failed(y_2) -> failed2(y_2)
+    }
+failed2(z_3: Fault):
+    end fault(z_3)
+ok3():
     t_1: int = pure divInt(a_0, 0)
     end ok(t_1)
-bad2():
-    ask failDiv(L8_12_17) @L8_12_17 {
-        failed(y_2) -> failed3(y_2)
-    }
-failed3(z_3: Fault):
-    end fault(z_3)
 }

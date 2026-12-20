@@ -215,6 +215,7 @@ bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFn
 		const Slot *cell = cell_of(site, p_key[0]);
 		cell ? std::memcpy(r_out, cell, sizeof(Slot) * (site.width + 1)) : std::memset(r_out, 0, sizeof(Slot) * (site.width + 1));
 	};
+	r_fns.read = r_fns.load;
 	r_fns.swap = [](exec::Thread &, void *p_site, const Slot *p_key, const Slot *p_new, Slot *r_out) {
 		const MemberSite &site = *static_cast<const MemberSite *>(p_site);
 		Slot *cell = cell_of(site, p_key[0]);
