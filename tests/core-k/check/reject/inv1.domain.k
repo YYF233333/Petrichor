@@ -1,13 +1,13 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] }
+request make(int) { made(Node) }
 request failDiv(Site) fails IntDivByZero { failed(Fault) fault }
 contract quot(int, int) -> (int) { ok fault }
-block quot made1 uses [a_0, b_1] holds [z_3]
+block quot made1 uses [a_0, b_1]
 block quot rel2 uses [t_4]
-block quot ok3 uses [a_0, b_1, z_3] holds [z_3]
-block quot bad4 uses [a_0, b_1, z_3] holds [z_3]
-block quot failed5 uses [z_3] holds [z_3]
+block quot ok3 uses [a_0, b_1, z_3]
+block quot bad4 uses [a_0, b_1, z_3]
+block quot failed5 uses [z_3]
 block quot rel6 uses [z_6]
 
 quot(int, int) -> (int) {

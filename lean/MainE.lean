@@ -179,7 +179,7 @@ def runCases : List RunCase := [
     expect := "make(3); make(3); release(obj80); consume(obj81) => ok(3) gives []" },
   { file := "give.e", entry := "f", args := [.int 3]
     script := [reply 0 [obj 70, obj 71], rel, rel]
-    expect := "two(3); release(obj70); release(obj71) => ok(3) gives []" },
+    expect := "two(3); release(obj71); release(obj70) => ok(3) gives []" },
   { file := "order.e", entry := "order", args := [.int 3]
     script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], .reply 0 [.int 2] (({} : Store).insert (0, [.int 3]) (.int 10))]
     expect := "pair(3); tick(4); tick(5); load cell[3]=Full(10); swap cell[3]:5<-Full(10) => ok(5, false) gives []" },
@@ -260,6 +260,19 @@ def runCases : List RunCase := [
   -- so the exit releases b, then a (§4.3.1).
   { file := "take.e", entry := "g", args := [obj 1, obj 2], script := [rel, rel]
     expect := "release(obj2); release(obj1) => ok(1) gives []" },
+  -- A value with a holding moves to a new place: a join parameter typed Node (jump-take),
+  -- one taking over a position (param-at), replace's position (replace-move, from the
+  -- case payload in case-replace and replace-case). Each is released once, by its new name.
+  { file := "jump-take.e", entry := "f", args := [.int 3], script := [reply 0 [obj 5], rel]
+    expect := "make(3); release(obj5) => ok(3) gives []" },
+  { file := "param-at.e", entry := "f", args := [.int 3], script := [reply 0 [obj 5], reply 0 [.int 1], rel]
+    expect := "make(1); use(obj5); release(obj5) => ok(3) gives []" },
+  { file := "replace-move.e", entry := "steal", args := [.int 3], script := [reply 0 [obj 1], reply 0 [obj 2], rel, rel]
+    expect := "make(1); make(2); release(obj1); release(obj2) => ok(3) gives []" },
+  { file := "case-replace.e", entry := "f", args := [.int 3], script := [reply 0 [obj 1], reply 0 [.full (obj 5)], rel, rel]
+    expect := "make(1); find(2); release(obj1); release(obj5) => ok(3) gives []" },
+  { file := "replace-case.e", entry := "f", args := [.int 3], script := [reply 0 [.full (obj 5)], rel]
+    expect := "find(2); release(obj5) => ok(3) gives []" },
   -- Integer division: where the divisor is 0 the op is the error IntDivByZero at its site,
   -- raised by the request Σ marks for it; leaving by that error releases n.
   { file := "div.e", entry := "quot", args := [.int 7, .int 2]
@@ -273,8 +286,8 @@ def runCases : List RunCase := [
     expect := " => ok(2) gives []" },
   { file := "div.e", entry := "quot0", args := [.int 15], script := [reply 0 [.fault 4]]
     expect := "failDiv(site) => fault(fault4) gives []" },
-  -- var t: Node, first assigned in a loop: Full takes over the new value's holding; n is
-  -- still usable without it.
+  -- var t: Node, first assigned in a loop: use borrows the new value n, then Full takes
+  -- over its holding.
   { file := "unset.e", entry := "wrap", args := [.int 2]
     script := [reply 0 [obj 5], reply 0 [.int 1], reply 0 [obj 6], reply 0 [.int 1], rel, rel]
     expect := "make(0); use(obj5); make(1); use(obj6); release(obj5); release(obj6) => ok(2) gives []" },
@@ -325,22 +338,23 @@ def runCases : List RunCase := [
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
 def rejectCases : List (String × String) := [
-  ("reject/alias.e", "v is not defined here"),
-  ("reject/alias-replace.e", "v is not defined here"),
+  ("reject/alias.e", "y is not defined here"),
+  ("reject/alias-replace.e", "a0 is not defined here"),
   ("reject/await.e", "await outside a task body"),
   ("reject/heldat.e", "a0 is not defined here"),
   ("reject/heldat-literal.e", "held at y: it carries no holding"),
   ("reject/jointy.e", "a join parameter has a type outside the subset"),
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
-  ("reject/jump.e", "a jump argument carries a holding"),
   ("reject/merge.e", "paths merge with other results or holdings"),
-  ("reject/replace.e", "replace: the new value carries no holding of its own"),
+  -- Full(n) and case b move the holding; n and b are not used after (hole ledger N2).
+  ("reject/moved-full.e", "n is not defined here"),
+  ("reject/moved-case.e", "b is not defined here"),
   ("reject/replace-literal.e", "replace: x carries no holding"),
   ("reject/replace-taken.e", "replace: a0 lost its holding"),
   ("reject/reuse.e", "a0 is not defined here"),
   ("reject/sibling.e", "the jump arrives with other holdings than its join"),
   ("reject/shadow.e", "k shadows a variable in scope"),
-  ("reject/take.e", "consume takes a holding not held")
+  ("reject/take.e", "o is not defined here")
 ]
 
 def rejects (file msg : String) : IO Bool := do

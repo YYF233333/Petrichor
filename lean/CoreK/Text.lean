@@ -88,7 +88,6 @@ structure RawBlockContract where
   block : String
   uses : Array String
   facts : Array (String × Array (Sum UInt32 (Sum String Lit)))
-  holds : Array String
   borrows : Array String
   line : Nat
 
@@ -326,13 +325,7 @@ def parseStmt : P Stmt := do
     let op ← parseOpRef
     let (args, new) ← parseSwapArgs
     return .swap dst ty op args new
-  | "hold" =>
-    let s ← get
-    unless s.types[ty.toNat]? matches some (.emptyPlus _) do
-      P.fail "the result of hold is declared Empty+A"
-    unless (← ident) == "Empty" do P.fail "hold takes Empty"
-    return .hold dst ty
-  | k => P.fail s!"expected pure, load, swap or hold, found '{k}'"
+  | k => P.fail s!"expected pure, load or swap, found '{k}'"
 
 /-- `hand(x, ...)` after an `end`; `hand` is a keyword there. -/
 def parseHand : P (Array VarId) := do
@@ -512,11 +505,9 @@ def parseStorage : P Storage := do
   let content ← parseTy
   let mut access := Access.readWrite
   let mut shared := false
-  let mut own := false
   if ← isKw "ro" then advance; access := .read
   if ← isKw "shared" then advance; shared := true
-  if ← isKw "own" then advance; own := true
-  return { name, locators, content, access, shared, own }
+  return { name, locators, content, access, shared }
 
 partial def parseRequest : P Request := do
   let name ← ident
@@ -531,13 +522,12 @@ partial def parseRequest : P Request := do
   while !(← isSym "}") do
     let tag ← ident
     let payload ← listOf "(" ")" parseTy
-    let give ← if ← isKw "give" then advance; parseIdxList else pure #[]
     -- A marker, not the tag of the next reply.
     let kind ← match ← peek, ← peekAt 1 with
       | .ident "fault", t => if t == .sym "(" then pure .normal else do advance; pure ReplyKind.fault
       | .ident "stop", t => if t == .sym "(" then pure .normal else do advance; pure ReplyKind.stop
       | _, _ => pure .normal
-    replies := replies.push { tag, payload, give, kind }
+    replies := replies.push { tag, payload, kind }
   advance
   return { name, params, take, borrows, yields, releases, fails, replies }
 
@@ -565,7 +555,6 @@ partial def parseContract : P Contract := do
   let thread ← if ← isKw "thread" then advance; pure (some (← ident)) else pure none
   let version ← if ← isKw "version" then advance; pure (some (← ident)) else pure none
   let pre ← if ← isKw "pre" then advance; (← listOf "[" "]" parseRawFact).mapM posFact else pure #[]
-  let take ← if ← isKw "take" then advance; parseIdxList else pure #[]
   let effects ← if ← isKw "effects" then advance; listOf "[" "]" ident else pure #[]
   expectSym "{"
   let mut exits := #[]
@@ -575,10 +564,9 @@ partial def parseContract : P Contract := do
       | "fault" => pure ExitKind.fault
       | "stop" => pure ExitKind.stop
       | k => P.fail s!"expected ok, fault or stop, found '{k}'"
-    let give ← if ← isKw "give" then advance; parseIdxList else pure #[]
-    exits := exits.push { kind, give }
+    exits := exits.push { kind }
   advance
-  return { name, typeParams, inputs, outputs, ctx, final, delta, thread, version, pre, take, exits, effects }
+  return { name, typeParams, inputs, outputs, ctx, final, delta, thread, version, pre, exits, effects }
 
 def parseRawBlockContract : P RawBlockContract := do
   let line := ((← get).toks[(← get).pos]?.map (·.2)).getD 0
@@ -586,9 +574,8 @@ def parseRawBlockContract : P RawBlockContract := do
   let block ← ident
   let uses ← if ← isKw "uses" then advance; listOf "[" "]" ident else pure #[]
   let facts ← if ← isKw "facts" then advance; listOf "[" "]" parseRawFact else pure #[]
-  let holds ← if ← isKw "holds" then advance; listOf "[" "]" ident else pure #[]
   let borrows ← if ← isKw "borrows" then advance; listOf "[" "]" ident else pure #[]
-  return { entry, block, uses, facts, holds, borrows, line }
+  return { entry, block, uses, facts, borrows, line }
 
 /-- Resolves names a block contract line uses inside its entry. -/
 def resolveBlockContract (r : RawBlockContract) (e : Entry) (vm : HashMap String VarId) :
@@ -620,11 +607,6 @@ def resolveBlockContract (r : RawBlockContract) (e : Entry) (vm : HashMap String
     let (x, v', m') := res vars vm n
     vars := v'; vm := m'
     uses := uses.push x
-  let mut holds := #[]
-  for n in r.holds do
-    let (x, v', m') := res vars vm n
-    vars := v'; vm := m'
-    holds := holds.push x
   let mut borrows := #[]
   for n in r.borrows do
     let (x, v', m') := res vars vm n
@@ -632,7 +614,7 @@ def resolveBlockContract (r : RawBlockContract) (e : Entry) (vm : HashMap String
     borrows := borrows.push x
   let blk := e.blocks[k]!
   unless blk.contract.isEmpty do throw s!"line {r.line}: block {r.block} of {r.entry} has two contracts"
-  let blocks := e.blocks.set! k { blk with contract := { uses, facts, holds, borrows } }
+  let blocks := e.blocks.set! k { blk with contract := { uses, facts, borrows } }
   return { e with blocks, vars }
 
 /-! ## Linking op references -/
@@ -653,7 +635,6 @@ def Program.link (p : Program) : Program :=
     | .pure x t o as => .pure x t (r prims o) as
     | .load x t o as => .load x t (r stores o) as
     | .swap x t o as n => .swap x t (r stores o) as n
-    | s@(.hold ..) => s
   let edge : Edge → Edge
     | .call (.op o) xs l arms => .call (.op (r ents o)) xs l arms
     | .ask o xs l arms => .ask (r reqs o) xs l arms
@@ -739,7 +720,6 @@ def Program.print (p : Program) : String := Id.run do
     out := out ++ s!"storage {s.name}({commas (s.locators.toList.map ty)}): {ty s.content}"
     if s.access == .read then out := out ++ " ro"
     if s.shared then out := out ++ " shared"
-    if s.own then out := out ++ " own"
     out := out ++ "\n"
   for r in p.requests do
     out := out ++ s!"request {r.name}({commas (r.params.toList.map ty)})"
@@ -751,7 +731,6 @@ def Program.print (p : Program) : String := Id.run do
     out := out ++ " {"
     for y in r.replies do
       out := out ++ s!" {y.tag}({commas (y.payload.toList.map ty)})"
-      if !y.give.isEmpty then out := out ++ " give " ++ showIdx y.give
       match y.kind with
       | .normal => pure ()
       | .fault => out := out ++ " fault"
@@ -781,12 +760,10 @@ def Program.print (p : Program) : String := Id.run do
     if let some t := c.thread then out := out ++ " thread " ++ t
     if let some v := c.version then out := out ++ " version " ++ v
     if !c.pre.isEmpty then out := out ++ " pre [" ++ commas (c.pre.toList.map (fact #[])) ++ "]"
-    if !c.take.isEmpty then out := out ++ " take " ++ showIdx c.take
     if !c.effects.isEmpty then out := out ++ " effects [" ++ commas c.effects.toList ++ "]"
     out := out ++ " {"
     for x in c.exits do
       out := out ++ " " ++ x.kind.tag
-      if !x.give.isEmpty then out := out ++ " give " ++ showIdx x.give
     out := out ++ " }\n"
   for e in p.entries do
     let v := fun (x : VarId) => e.vars[x.toNat]?.getD s!"?{x}"
@@ -796,7 +773,6 @@ def Program.print (p : Program) : String := Id.run do
         out := out ++ s!"block {e.name} {b.name}"
         if !c.uses.isEmpty then out := out ++ " uses [" ++ commas (c.uses.toList.map v) ++ "]"
         if !c.facts.isEmpty then out := out ++ " facts [" ++ commas (c.facts.toList.map (fact e.vars)) ++ "]"
-        if !c.holds.isEmpty then out := out ++ " holds [" ++ commas (c.holds.toList.map v) ++ "]"
         if !c.borrows.isEmpty then out := out ++ " borrows [" ++ commas (c.borrows.toList.map v) ++ "]"
         out := out ++ "\n"
   let mut first := out.isEmpty
@@ -829,7 +805,6 @@ def Program.print (p : Program) : String := Id.run do
             | some a => s!"Full({atom a})"
           let all := if as.isEmpty then last else atoms as ++ ", " ++ last
           out := out ++ s!"    {v x}: {ty t} = swap {opref o}({all})\n"
-        | .hold x t => out := out ++ s!"    {v x}: {ty t} = hold Empty\n"
       match b.edge with
       | .jump t => out := out ++ s!"    jump {target t}\n"
       | .case a xs => out := out ++ s!"    case {atom a}" ++ arms xs

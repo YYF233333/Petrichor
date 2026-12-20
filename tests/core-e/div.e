@@ -1,6 +1,6 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] }
+request make(int) { made(Node) }
 request failDiv(Site) fails IntDivByZero { failed(Fault) fault }
 contract quot(int, int) -> (int) { ok fault }
 contract quot7(int) -> (int) { ok fault }

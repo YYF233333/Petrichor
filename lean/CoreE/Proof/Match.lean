@@ -55,7 +55,7 @@ def FrameRel (x : Ctx) : Frame → SFrame → Prop
   | .jump h d r, .jump h' d' r' => h = h' ∧ r = r' ∧ LRel (VAgree x) d d'
   | .ret d r, .ret d' r' => r = r' ∧ LRel (VAgree x) d d'
   | .fail, .fail => True
-  | .replace y, .replace y' yk _ => y = y' ∧ ∃ ev, (x.envE[y.toNat]?).join = some ev ∧ VAgree x ev (.var yk)
+  | .replace y, .replace y' yk => y = y' ∧ ∃ ev, (x.envE[y.toNat]?).join = some ev ∧ VAgree x ev (.var yk)
   | _, _ => False
 
 /-- The expressions a frame still evaluates are well scoped in `vs`, with the
@@ -100,7 +100,7 @@ def NextRel (cx : LCx) (x : Ctx) : Next → SNext → Prop
   | .jump h vs, .jump h' as => h = h' ∧ LRel (VAgree x) vs as
   | .exit k vals given handed, .exit k' as hand =>
       k = k' ∧ evalAtoms x.envK as = some vals ∧
-      given = (if k = .ok then ((exitOf cx .ok).map fun xs => pickTokens vals xs.give).getD [] else []) ∧
+      given = (if k = .ok then ((exitOf cx .ok).map fun _ => pickTokens vals (cx.sig.ownPos cx.c.outputs)).getD [] else []) ∧
       (evalAtoms x.envK (hand.map Atom.var)).map (·.flatMap Value.tokens) = some handed
   | _, _ => False
 
@@ -191,7 +191,7 @@ structure MatchExit (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Op
   code : ∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge
   next : ∃ k vals given handed as hand, sE.ctl = .clean [] (.exit k vals given handed) ∧
     c.ctl = .clean [] (.exit k as hand) ∧ evalAtoms fr.env as = some vals ∧
-    given = (if k = .ok then ((exitOf cx .ok).map fun xs => pickTokens vals xs.give).getD [] else []) ∧
+    given = (if k = .ok then ((exitOf cx .ok).map fun _ => pickTokens vals (cx.sig.ownPos cx.c.outputs)).getD [] else []) ∧
     (evalAtoms fr.env (hand.map Atom.var)).map (·.flatMap Value.tokens) = some handed ∧
     fr.held.Perm (given ++ handed)
 

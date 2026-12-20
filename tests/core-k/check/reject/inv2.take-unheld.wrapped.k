@@ -1,8 +1,8 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] }
+request make(int) { made(Node) }
 contract f(int) -> (int) { ok }
-block f got uses [k] holds [g]
+block f got uses [k]
 block f out uses [k]
 
 f(int) -> (int) {

@@ -33,7 +33,11 @@ def Value.ofKind : Value → Kind → Bool
 def Program.hasTy (p : Program) (v : Value) (t : TyId) : Bool :=
   match v, p.kindOf t with
   | .empty, .opt _ => true
-  | .full w, .opt a => w.ofKind (p.kindOf a)
+  | .full w, .opt a =>
+    match p.kindOf a with
+    | .ref c => w.ofKind (p.kindOf c)
+    | k => w.ofKind k
+  | v, .ref a => v.ofKind (p.kindOf a)
   | .ticket _, .ticket _ => true
   | v, k => v.ofKind k
 
@@ -191,18 +195,17 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         | none => .empty
       match new with
       | none =>
-        let held := if sto.own then fr.held ++ old.tokens else fr.held
+        let held := if p.owns sto.content then fr.held ++ old.tokens else fr.held
         next { fr with env := Env.bind fr.env [x] [old], held } (st.store.erase key)
       | some a =>
         match evalAtom fr.env a with
         | none => st.stuck .undefined
         | some v =>
-          match (if sto.own then eraseAll fr.held v.tokens else some fr.held) with
+          match (if p.owns sto.content then eraseAll fr.held v.tokens else some fr.held) with
           | some h =>
-            let h := if sto.own then h ++ old.tokens else h
+            let h := if p.owns sto.content then h ++ old.tokens else h
             next { fr with env := Env.bind fr.env [x] [old], held := h } (st.store.insert key v)
           | none => st.stuck .unheld
-  | .hold x _ => next { fr with env := Env.bind fr.env [x] [.empty] } st.store
 
 /-- Hands an exit of the top frame to its caller, or finishes the run. Only a
 run's own entry hands holdings to the finisher. -/
@@ -268,7 +271,7 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
       | none, _ => st.stuck .noEntry
       | _, none => st.stuck .undefined
       | some c, some vs =>
-        let taken := pickTokens vs c.take
+        let taken := pickTokens vs (p.ownPos c.inputs)
         match eraseAll fr.held taken with
         | none => st.stuck .unheld
         | some held => { st with stack := enter p o.ref.toNat vs taken :: { fr with held } :: rest }
@@ -285,7 +288,7 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
         | some y =>
           match findArm arms y.tag with
           | none => st.stuck .noArm
-          | some arm => move (takeArm p { fr with held } arm ans (pickTokens ans y.give)) store
+          | some arm => move (takeArm p { fr with held } arm ans (pickTokens ans (p.ownPos y.payload))) store
       | some _, .none => st
       | some _, _ => st.stuck .badInput
   | .park _ z t1 r t2 =>
@@ -299,8 +302,8 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
     match c.exits.find? (·.kind == .ok), evalAtoms fr.env vals.toList, handOf fr hand with
     | none, _, _ => st.stuck .badOp
     | _, none, _ | _, _, none => st.stuck .undefined
-    | some x, some vs, some handed =>
-      let given := pickTokens vs x.give
+    | some _, some vs, some handed =>
+      let given := pickTokens vs (p.ownPos c.outputs)
       match eraseAll fr.held (given ++ handed) with
       | some [] => deliver p st rest .ok vs given handed
       | some _ => st.stuck .leak
@@ -323,7 +326,7 @@ def step (st : State) (inp : Input) : State :=
 holdings its contract takes. -/
 def start (eid : Nat) (vs : List Value) (store : Store) : State :=
   let c := (p.contractOf (p.entry eid).name).getD default
-  { stack := [enter p eid vs (pickTokens vs c.take)], store, status := .run }
+  { stack := [enter p eid vs (pickTokens vs (p.ownPos c.inputs))], store, status := .run }
 
 /-- The host sees the whole state before each step. -/
 abbrev Host := State → Input

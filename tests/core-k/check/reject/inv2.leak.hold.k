@@ -4,6 +4,6 @@ contract keep(int) -> (int) { ok }
 
 keep(int) -> (int) {
 start(k: int):
-    u: Empty+Node = hold Empty
+    u: Empty+Node = pure Empty()
     end ok(k)
 }

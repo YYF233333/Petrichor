@@ -87,7 +87,7 @@ theorem FrameRel.keep {x x' : Ctx} {V : List VarId} {n : Nat} {vsE : List EVar} 
     | exact ⟨h.1, h.2.1, LRel.keep hk h.2.2 hV hb⟩
     | skip
   · -- `replace y`: `y` keeps its value, which agrees with the variable holding it.
-    rename_i y y' yk before
+    rename_i y y' yk
     obtain ⟨rfl, ev, he, hva⟩ := h
     have hy := hrep y rfl
     refine ⟨rfl, ev, by rw [hk.envE y hy]; exact he, hk.agree ev _ ?_ (hk.envTags y hy ev he) hva⟩

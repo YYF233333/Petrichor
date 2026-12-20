@@ -81,6 +81,8 @@ inductive Kind where
   | int | bool | fault | reason | site | cls
   | opt (a : TyId)
   | ticket (a : TyId)
+  /-- `&A`. -/
+  | ref (a : TyId)
   | other
   deriving Repr, DecidableEq, Inhabited
 
@@ -106,11 +108,43 @@ def Program.kindOf (p : Program) (t : TyId) : Kind :=
       | _ => if p.isClass n then .cls else .other
     else if n == "Ticket" && args.size == 1 then .ticket args[0]! else .other
   | some (.emptyPlus a) => .opt a
+  | some (.borrow a) => .ref a
   | _ => .other
+
+/-- `&A` of a class: a borrowed object. -/
+def Program.isBorrow (p : Program) (t : TyId) : Bool :=
+  match p.kindOf t with
+  | .ref a => p.kindOf a == .cls
+  | _ => false
+
+/-- A type that is or holds a borrow: `&A`, or `Empty+&A`. -/
+def Program.borrowish (p : Program) (t : TyId) : Bool :=
+  p.isBorrow t || (match p.kindOf t with
+    | .opt a => p.isBorrow a
+    | _ => false)
+
+/-- The class a holding of type `t` is on: `A` for `Empty+A`, else `t`. -/
+def relClass (p : Program) (t : TyId) : TyId :=
+  match p.kindOf t with
+  | .opt c => c
+  | _ => t
+
+/-- A value of type `t` carries a holding (§8.2.1): `t`, or `A` for `Empty+A`,
+is a class with a holds row, which here is a Σ⑤ request that releases it. -/
+def Program.owns (p : Program) (t : TyId) : Bool :=
+  p.kindOf (relClass p t) == .cls &&
+    p.requests.any fun r => r.releases && r.params[0]? == some (relClass p t)
+
+/-- The positions of `tys` whose type carries a holding: what an entry takes,
+and what a reply or an `ok` exit hands over. -/
+def Program.ownPos (p : Program) (tys : Array TyId) : Array UInt32 :=
+  ((List.range tys.size).filter fun j => p.owns (tys[j]?.getD noRef)).toArray.map UInt32.ofNat
 
 def Program.subsetTy (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
-  | .opt a | .ticket a => (p.kindOf a).isBase
+  | .opt a => (p.kindOf a).isBase || p.isBorrow a
+  | .ticket a => (p.kindOf a).isBase && !p.owns a
+  | .ref a => p.kindOf a == .cls
   | k => k.isBase
 
 /-- The first type id of kind `k`, or `noRef`. -/
@@ -239,6 +273,54 @@ def Ctx.atomKindOk (cx : Ctx) (b i : Nat) (a : Atom) (k : Kind) : Bool :=
   | .var x => cx.inScope b i x && cx.kind (cx.varTy x) == k
   | .lit l => l.fits k
 
+/-- `a` where a `t` is only borrowed: a `t`, lent for the step, or a borrow `&t`. -/
+def Ctx.lendOk (cx : Ctx) (b i : Nat) (a : Atom) (t : TyId) : Bool :=
+  match a with
+  | .var x => cx.inScope b i x && (cx.varTy x == t || cx.kind (cx.varTy x) == .ref t)
+  | .lit l => l.fits (cx.kind t)
+
+/-- `a` for an input of type `t` of a called entry: where `t` is `&u`, a `u`
+lent or a borrow passed on; otherwise a `t`. -/
+def Ctx.inputOk (cx : Ctx) (b i : Nat) (a : Atom) (t : TyId) : Bool :=
+  match cx.kind t with
+  | .ref u => cx.lendOk b i a u
+  | _ => cx.atomOk b i #[] a t
+
+/-- The variables a block starts holding: its parameters and carried variables
+whose type carries a holding (§8.2.3 point 1). -/
+def Ctx.blockHolds (cx : Ctx) (blk : Block) : List VarId :=
+  (blk.params.toList.filter (cx.p.owns ·.2)).map (·.1) ++
+    blk.contract.uses.toList.filter fun x => cx.p.owns (cx.varTy x)
+
+/-- A variable whose type carries a holding is used only while it has it,
+that is, before it moves (§8.2.3 point 2). -/
+def Ctx.live (cx : Ctx) (S : List VarId) : Atom → Bool
+  | .var x => !cx.p.owns (cx.varTy x) || S.contains x
+  | .lit _ => true
+
+/-- A borrow read from a slot (by `load`, or a `case` on one). Unlike a borrowed
+input, it is good only until the next `swap` or yield (§8.2.3 point 3). -/
+def Ctx.slotBorrow (cx : Ctx) (x : VarId) : Bool :=
+  cx.p.borrowish (cx.varTy x) && !(siteOf cx.ds x matches .param ..)
+
+/-- No `swap` among statements `j + 1` to `i - 1` of block `b`. -/
+def Ctx.noSwap (cx : Ctx) (b j i : Nat) : Bool :=
+  let ss := ((cx.e.blocks[b]?).map (·.stmts)).getD #[]
+  (List.range i).all fun k => k ≤ j || !(ss[k]? matches some (Stmt.swap ..))
+
+/-- `a` at position `i` of block `b` is not a slot borrow gone stale: one read
+by a statement of this block with no `swap` since. -/
+def Ctx.fresh (cx : Ctx) (b i : Nat) : Atom → Bool
+  | .var x => !cx.slotBorrow x || (match siteOf cx.ds x with
+      | .stmt d j => d == b && cx.noSwap b j i
+      | _ => false)
+  | .lit _ => true
+
+/-- `a` is no slot borrow: it may cross a yield or reach another block. -/
+def Ctx.stable (cx : Ctx) : Atom → Bool
+  | .var x => !cx.slotBorrow x
+  | .lit _ => true
+
 /-! ## Holdings -/
 
 /-- Removes one holding for each atom in order. A literal supplies none. -/
@@ -323,6 +405,17 @@ def Ctx.armFact (cx : Ctx) (b n : Nat) (x : VarId) : List Fact :=
 
 /-! ## Statements -/
 
+/-- The locators of a slot are borrowed for the step: each is a locator's type,
+or a borrow of it, and still usable. -/
+def locatorsOk (cx : Ctx) (b i : Nat) (S : List VarId) (w : Where) (name : String) (args : Array Atom)
+    (st : Storage) : CheckM Unit :=
+  forIdx args.size fun j => do
+    let a := args[j]?.getD (.lit .none)
+    req (cx.lendOk b i a (st.locators[j]?.getD noRef)) w .inv1 "operand"
+      fun _ => s!"statement {i}: locator {j} of {name}"
+    req (cx.live S a && cx.fresh b i a) w .inv2 "moved"
+      fun _ => s!"statement {i}: locator {j} of {name} is used after it moved or went stale"
+
 def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List VarId) := do
   let w := cx.where_ b
   req (cx.p.subsetTy s.ty) w .subset "type" fun _ => s!"statement {i}: type outside the subset"
@@ -333,13 +426,16 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
       let arg := args[0]?.getD (.lit .none)
       req (args.size == 1 && cx.atomOk b i #[] arg a) w .inv1 "operand"
         fun _ => s!"statement {i}: Full takes one {a}"
-      -- The operand's holding moves to the result, the converse of a `case` arm.
+      req (cx.live S arg && cx.fresh b i arg) w .inv2 "moved"
+        fun _ => s!"statement {i}: Full uses a value after it moved or went stale"
+      -- The operand's holding moves to the result.
       match arg with
       | .var z => return refine S z #[x]
       | .lit _ => return S
     | .opt _, "Empty" =>
       req args.isEmpty w .inv1 "operand" fun _ => s!"statement {i}: Empty takes nothing"
-      return S
+      -- Where the type carries a holding, `Empty` comes with one that holds no object.
+      return if cx.p.owns ty then S ++ [x] else S
     | k, _ =>
       let some prim := Prim.all[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no primitive {op.name}"
       req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
@@ -356,32 +452,30 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
     let some st := cx.p.storages[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no storage {op.name}"
     req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
     req (args.size == st.locators.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
-    forIdx args.size fun j =>
-      req (cx.atomOk b i #[] (args[j]?.getD (.lit .none)) (st.locators[j]?.getD noRef)) w .inv1 "operand"
-        fun _ => s!"statement {i}: locator {j} of {op.name}"
-    req (cx.kind ty == .opt st.content) w .inv1 "result" fun _ => s!"statement {i}: load gives Empty+ of the content"
+    locatorsOk cx b i S w op.name args st
+    req (match cx.kind ty with
+      | .opt r => if cx.p.owns st.content then cx.kind r == .ref st.content else r == st.content
+      | _ => false) w .inv1 "result"
+      fun _ => s!"statement {i}: load gives Empty+ of the content, borrowed where it carries a holding"
     return S
   | .swap x ty op args new =>
     let some st := cx.p.storages[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no storage {op.name}"
     req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
     req (args.size == st.locators.size) w .inv1 "arity" fun _ => s!"statement {i}: {op.name} arity"
-    forIdx args.size fun j =>
-      req (cx.atomOk b i #[] (args[j]?.getD (.lit .none)) (st.locators[j]?.getD noRef)) w .inv1 "operand"
-        fun _ => s!"statement {i}: locator {j} of {op.name}"
+    locatorsOk cx b i S w op.name args st
     req (cx.kind ty == .opt st.content) w .inv1 "result" fun _ => s!"statement {i}: swap gives Empty+ of the content"
     req (st.access == .readWrite) w .inv1 "read-only" fun _ => s!"statement {i}: {op.name} is read-only"
+    -- A slot whose content carries a holding owns it: the new value's holding
+    -- moves in, and the old value's comes out with `x`.
     match new with
-    | none => return if st.own then S ++ [x] else S
+    | none => return if cx.p.owns st.content then S ++ [x] else S
     | some a =>
       req (cx.atomOk b i #[] a st.content) w .inv1 "operand" fun _ => s!"statement {i}: stored value type"
-      if st.own then
+      if cx.p.owns st.content then
         match takeAll S [a] with
         | some S' => return S' ++ [x]
         | none => fail w .inv2 "store-unheld" fun _ => s!"statement {i}: stores a value without its holding"
       else return S
-  | .hold x ty =>
-    let .opt _ := cx.kind ty | fail w .inv1 "result" fun _ => s!"statement {i}: hold gives Empty+A"
-    return S ++ [x]
 
 /-! ## Edges -/
 
@@ -391,13 +485,17 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (extra : 
   let w := cx.where_ b
   let some tb := cx.e.blocks[t.block.toNat]? | fail w .inv1 "no-block" fun _ => s!"target {t.block} does not exist"
   req (t.args.size == tb.params.size) w .inv1 "target-arity" fun _ => s!"{tb.name} takes {tb.params.size}"
-  forIdx t.args.size fun j =>
+  forIdx t.args.size fun j => do
     req (cx.atomOk b n arm (t.args[j]?.getD (.lit .none)) ((tb.params[j]?.map (·.2)).getD noRef)) w .inv1
       "target-type" fun _ => s!"argument {j} to {tb.name}"
-  forIdx tb.contract.uses.size fun j =>
+    req (cx.stable (t.args[j]?.getD (.lit .none))) w .inv3 "escape"
+      fun _ => s!"argument {j} to {tb.name} is a borrow read from a slot"
+  forIdx tb.contract.uses.size fun j => do
     req (cx.inScope b n (tb.contract.uses[j]?.getD 0)) w .inv1 "carried"
       fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, not available here"
-  req ((S.map Atom.var).isPerm (tb.contract.holds.toList.map (substParam tb.params t.args))) w .inv2 "edge-holds"
+    req (cx.stable (.var (tb.contract.uses[j]?.getD 0))) w .inv3 "escape"
+      fun _ => s!"{tb.name} carries over a borrow read from a slot"
+  req ((S.map Atom.var).isPerm ((cx.blockHolds tb).map (substParam tb.params t.args))) w .inv2 "edge-holds"
     fun _ => s!"holdings on the edge to {tb.name} differ from its contract"
   forIdx tb.contract.facts.size fun j =>
     req (cx.knows b extra (substFact tb.params t.args (tb.contract.facts[j]?.getD default)))
@@ -423,7 +521,13 @@ def exitTys (cx : Ctx) (c : Contract) : ExitKind → Array TyId
   | .fault => #[cx.faultTy]
   | .stop => #[cx.reasonTy]
 
-def exitGive (x : ExitSpec) : Array UInt32 := if x.kind == .ok then x.give else #[]
+/-- The payload positions of exit `k` that hand a holding to the receiver. -/
+def exitGive (cx : Ctx) (c : Contract) (k : ExitKind) : Array UInt32 := cx.p.ownPos (exitTys cx c k)
+
+/-- Arguments a step lends, at positions `lent`, still have their holdings
+after it takes those at its other positions. -/
+def lentLive (cx : Ctx) (S : List VarId) (args : Array Atom) (lent : List Nat) : Bool :=
+  lent.all fun j => cx.live S (args[j]?.getD (.lit .none))
 
 def findArm (arms : Array Arm) (tag : String) : Option Arm := arms.find? (·.tag == tag)
 
@@ -434,6 +538,8 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
   | .case a arms =>
     let .var x := a | fail w .subset "case-literal" fun _ => "case on a literal"
     req (cx.inScope b n x) w .inv1 "undefined" fun _ => s!"case on undefined {cx.varName x}"
+    req (cx.live S (.var x) && cx.fresh b n (.var x)) w .inv2 "moved"
+      fun _ => s!"case on {cx.varName x} after it moved or went stale"
     match cx.kind (cx.varTy x) with
     | .bool =>
       checkCover w #["false", "true"] arms
@@ -455,28 +561,37 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     req (!c.final) w .inv5 "final-call" fun _ => s!"{o.name} is a final entry, not entered by call"
     req (args.size == c.inputs.size) w .inv1 "arity" fun _ => s!"{o.name} takes {c.inputs.size}"
     forIdx args.size fun j =>
-      req (cx.atomOk b n #[] (args[j]?.getD (.lit .none)) (c.inputs[j]?.getD noRef)) w .inv1 "operand"
+      req (cx.inputOk b n (args[j]?.getD (.lit .none)) (c.inputs[j]?.getD noRef)) w .inv1 "operand"
         fun _ => s!"argument {j} to {o.name}"
-    let some S' := takeAll S (picks args c.take) | fail w .inv2 "take-unheld" fun _ => s!"{o.name} takes a holding not held"
+    req (args.all cx.stable) w .inv3 "yield" fun _ => s!"{o.name} gets a borrow read from a slot across the call"
+    let some S' := takeAll S (picks args (cx.p.ownPos c.inputs)) | fail w .inv2 "take-unheld" fun _ => s!"{o.name} takes a holding not held"
+    req (lentLive cx S' args ((List.range args.size).filter fun j => cx.p.isBorrow (c.inputs[j]?.getD noRef)))
+      w .inv2 "moved" fun _ => s!"{o.name} borrows a value after it moved"
     checkCover w (c.exits.map (·.kind.tag)) arms
     forIdx c.exits.size fun k =>
       let x := c.exits[k]?.getD default
       match findArm arms x.kind.tag with
-      | some arm => checkArm cx b n S' [] (exitTys cx c x.kind) (exitGive x) arm
+      | some arm => checkArm cx b n S' [] (exitTys cx c x.kind) (exitGive cx c x.kind) arm
       | none => fail w .inv1 "arm-cover" fun _ => s!"no arm {x.kind.tag}"
   | .ask o args _ arms =>
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
     let some r := cx.p.requests[o.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no request {o.name}"
     req (args.size == r.params.size) w .inv1 "arity" fun _ => s!"{o.name} takes {r.params.size}"
-    forIdx args.size fun j =>
-      req (cx.atomOk b n #[] (args[j]?.getD (.lit .none)) (r.params[j]?.getD noRef)) w .inv1 "operand"
-        fun _ => s!"argument {j} to {o.name}"
+    forIdx args.size fun j => do
+      let a := args[j]?.getD (.lit .none)
+      let t := r.params[j]?.getD noRef
+      req (if r.borrows.contains (UInt32.ofNat j) then cx.lendOk b n a t else cx.atomOk b n #[] a t) w .inv1
+        "operand" fun _ => s!"argument {j} to {o.name}"
+      req (cx.fresh b n a && (!r.yields || cx.stable a)) w .inv3 "yield"
+        fun _ => s!"argument {j} to {o.name} is a borrow read from a slot, gone stale or kept across a yield"
     let some S' := takeAll S (picks args r.take) | fail w .inv2 "take-unheld" fun _ => s!"{o.name} takes a holding not held"
+    req (lentLive cx S' args (r.borrows.toList.map (·.toNat))) w .inv2 "moved"
+      fun _ => s!"{o.name} borrows a value after it moved"
     checkCover w (r.replies.map (·.tag)) arms
     forIdx r.replies.size fun k =>
       let y := r.replies[k]?.getD default
       match findArm arms y.tag with
-      | some arm => checkArm cx b n S' [] y.payload y.give arm
+      | some arm => checkArm cx b n S' [] y.payload (cx.p.ownPos y.payload) arm
       | none => fail w .inv1 "arm-cover" fun _ => s!"no arm {y.tag}"
   | .park a z t1 r t2 =>
     let .var q := a | fail w .subset "park-literal" fun _ => "park on a literal"
@@ -491,7 +606,7 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
       req (cx.atomOk b n #[] (vals[j]?.getD (.lit .none)) (cx.c.outputs[j]?.getD noRef)) w .inv1 "operand"
         fun _ => s!"result {j}"
     req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
-    match takeAll S (picks vals x.give) with
+    match takeAll S (picks vals (exitGive cx cx.c x.kind)) with
     | some rest => req (rest.isPerm hand.toList) w .inv2 "leak" fun _ => "holdings left at the ok exit differ from its hand list"
     | none => fail w .inv2 "give-unheld" fun _ => "the ok exit gives a holding not held"
   | .endFault a hand =>
@@ -530,13 +645,10 @@ def checkBlock (cx : Ctx) (b : Nat) : CheckM Unit := do
     req (match siteOf cx.ds x with
       | .param d _ | .stmt d _ => d != b
       | _ => false) w .inv1 "carried" fun _ => s!"{cx.varName x} is not defined in another block"
-  forIdx blk.contract.holds.size fun k =>
-    req (cx.inScope b 0 (blk.contract.holds[k]?.getD 0)) w .inv1 "contract-scope"
-      fun _ => s!"contract holding {k} is not defined on arrival"
   forIdx blk.params.size fun k =>
     req (cx.p.subsetTy ((blk.params[k]?.map (·.2)).getD noRef)) w .subset "type"
       fun _ => s!"parameter {k}: type outside the subset"
-  checkFrom cx b blk 0 blk.contract.holds.toList
+  checkFrom cx b blk 0 (cx.blockHolds blk)
 
 /-! ## Tables -/
 
@@ -580,12 +692,12 @@ def checkContract (p : Program) (c : Contract) : CheckM Unit := do
   let w : Where := { entry := c.name }
   req (c.typeParams.isEmpty && c.pre.isEmpty) w .subset "contract" fun _ => "type parameters or preconditions"
   req ((c.inputs ++ c.outputs).all p.subsetTy) w .subset "type" fun _ => "contract type outside the subset"
-  validatePos w "take" c.take c.inputs.size
+  -- An input may be borrowed (`&A`); nothing else in a contract is a borrow.
+  req (c.inputs.all (fun t => p.isBorrow t || !p.borrowish t) && c.outputs.all (!p.borrowish ·)) w .sigma
+    "borrow" fun _ => "only an input is borrowed, and only as &A"
   forIdx c.exits.size fun k => do
     let x := c.exits[k]?.getD default
     req ((c.exits.filter (·.kind == x.kind)).size == 1) w .sigma "exit" fun _ => s!"{x.kind.tag} listed twice"
-    req (x.kind == .ok || x.give.isEmpty) w .sigma "exit" fun _ => s!"{x.kind.tag} gives nothing"
-    validatePos w "give" x.give c.outputs.size
 
 /-- The Σ⑤ marks a Core-E program reads: an error reply carries one `Fault`
 and a stop reply one `Reason`, neither handing over holdings; a release
@@ -601,18 +713,18 @@ def checkMarks (p : Program) : CheckM Unit :=
         | .normal => none
         | .fault => some .fault
         | .stop => some .reason
-      req (want.all fun t => y.payload.map p.kindOf == #[t] && y.give.isEmpty) w .sigma "reply-kind"
-        fun _ => s!"reply {y.tag}: an error carries one Fault and a stop one Reason, without holdings"
+      req (want.all fun t => y.payload.map p.kindOf == #[t]) w .sigma "reply-kind"
+        fun _ => s!"reply {y.tag}: an error carries one Fault and a stop one Reason"
     if r.releases then
       let cls := r.params[0]?.getD noRef
       req (r.params.size == 1 && r.take == #[0] && p.kindOf cls == .cls && r.replies.size == 1 &&
-          r.replies.all (fun y => y.payload.isEmpty && y.give.isEmpty && y.kind == .normal)) w .sigma "release"
+          r.replies.all (fun y => y.payload.isEmpty && y.kind == .normal)) w .sigma "release"
         fun _ => "a release request takes one class value and has one reply without payload"
       req ((p.requests.filter fun q => q.releases && q.params[0]? == some cls).size == 1) w .sigma "release"
         fun _ => "two requests release the same class"
     if let some k := r.fails then
       req (r.params.map p.kindOf == #[.site] && r.take.isEmpty && r.replies.size == 1 &&
-          r.replies.all (fun y => y.payload.map p.kindOf == #[.fault] && y.give.isEmpty && y.kind == .fault))
+          r.replies.all (fun y => y.payload.map p.kindOf == #[.fault] && y.kind == .fault))
         w .sigma "fails" fun _ => "a request that raises an error takes its site and has one error reply"
       req ((p.requests.filter (·.fails == some k)).size == 1) w .sigma "fails" fun _ => s!"two requests raise {k}"
 
@@ -622,18 +734,29 @@ def checkSigma (p : Program) : CheckM Unit := do
   req (p.types.size < noRef.toNat) {} .sigma "types" fun _ => "too many types"
   forIdx p.storages.size fun k =>
     let st := p.storages[k]?.getD default
-    req (st.locators.all p.subsetTy && (p.kindOf st.content).isBase) { entry := st.name } .subset "storage"
+    req (st.locators.all (fun t => p.subsetTy t && !p.borrowish t) && (p.kindOf st.content).isBase)
+      { entry := st.name } .subset "storage"
       fun _ => "storage type outside the subset"
   forIdx p.requests.size fun k => do
     let r := p.requests[k]?.getD default
     let w : Where := { entry := r.name }
-    req (r.params.all p.subsetTy && r.borrows.isEmpty) w .subset "request" fun _ => "request outside the subset"
+    req (r.params.all fun t => p.subsetTy t && !p.borrowish t) w .subset "request"
+      fun _ => "request outside the subset"
     validatePos w "take" r.take r.params.size
+    validatePos w "borrow" r.borrows r.params.size
+    -- Σ⑤ marks each argument whose type carries a holding as taken or borrowed,
+    -- and takes only such an argument; it may also borrow an object that holds nothing.
+    forIdx r.params.size fun j => do
+      let t := r.params[j]?.getD noRef
+      let taken := r.take.contains (UInt32.ofNat j)
+      let lent := r.borrows.contains (UInt32.ofNat j)
+      req (if p.owns t then taken != lent else !taken && (!lent || p.kindOf t == .cls)) w .sigma "take"
+        fun _ => s!"argument {j}: a holding is taken or borrowed, and only a holding is taken"
     forIdx r.replies.size fun j => do
       let y := r.replies[j]?.getD default
       req ((r.replies.filter (·.tag == y.tag)).size == 1) w .sigma "reply" fun _ => s!"reply {y.tag} listed twice"
-      req (y.payload.all p.subsetTy) w .subset "request" fun _ => "reply type outside the subset"
-      validatePos w "give" y.give y.payload.size
+      req (y.payload.all fun t => p.subsetTy t && !p.borrowish t) w .subset "request"
+        fun _ => "reply type outside the subset"
   forIdx p.contracts.size fun k => checkContract p (p.contracts[k]?.getD default)
   checkMarks p
 
@@ -652,8 +775,6 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
   let first := e.blocks[0]?.getD default
   req (first.params.map (·.2) == cx.c.inputs) (cx.where_ 0) .inv1 "first-block"
     fun _ => "first block parameters differ from the entry inputs"
-  req (first.contract.holds.toList.isPerm (pickVars (first.params.map (·.1)) cx.c.take)) (cx.where_ 0) .inv2 "entry-holds"
-    fun _ => "first block holdings differ from what the contract takes"
   forIdx e.blocks.size fun b => checkBlock cx b
 
 /-- Invariants 1 and 2 on the subset. -/

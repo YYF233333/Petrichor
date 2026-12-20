@@ -1,7 +1,7 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
-request use(Node) { used(int) }
+request make(int) { made(Node) failed(Fault) fault }
+request use(Node) borrow [0] { used(int) }
 contract f(int) -> (int) { ok fault }
 
 f(k: int) -> (int) {
@@ -15,7 +15,7 @@ f(k: int) -> (int) {
         let (y) = op[ask make](1) @L4_1_9 in
         let (v) = y in
         join {
-            d(a: Node held at y) = jump out(v)
+            d(a: Node at y) = jump out(v)
         } in
         jump d(y)
     }

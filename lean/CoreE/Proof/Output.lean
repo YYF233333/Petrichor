@@ -51,7 +51,7 @@ structure JumpOk (T : VarId → TyId) (c : Cfg) (h : Label) (as : List Atom) (j 
 
 /-- The checks of `returnRest`: `rest` is what the `ok` exit leaves. -/
 def ReturnOk (cx : LCx) (c : Cfg) (as : List Atom) (rest : List (Nat × VarId)) : Prop :=
-  ∃ x, exitOf cx .ok = some x ∧ takeS c.held as x.give.toList = some rest
+  (exitOf cx .ok).isSome ∧ takeS c.held as (cx.sig.ownPos cx.c.outputs).toList = some rest
 
 /-- The holdings after `replace(x, _)` returns `r`: `r`'s takes `xk`'s position
 and level, and `xk`'s goes last, to be released. -/
@@ -145,8 +145,8 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   | await {c : Cfg} {x : Expr} {l : String} : c.ctl = .eval (.await x l) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .await :: c.sk }
   | case {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)} {b : BlockId} {live : List VarId} :
-      c.ctl = .eval (.case x arms) → live = ({ c with ctl := .ret [] } : Cfg).live →
-      (∀ co, W b.toNat = some co → SameBase co { c with ctl := .ret [] }) →
+      c.ctl = .eval (.case x arms) → live = (caseBase c x).carried (fun y => cx.sig.owns (T y)) →
+      (∀ co, W b.toNat = some co → SameBase co (caseBase c x)) →
       SStep cx ke T W c { c with ctl := .eval x, sk := [.case arms, .out b (live.map .var)] }
   | join {c : Cfg} {defs : List (Label × List JParam × Expr)} {x : Expr} {b : BlockId} {live : List VarId}
       {atK : List (EVar × VarId)} {plans : List Plan} :
@@ -154,7 +154,7 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
       SStep cx ke T W c { c with ctl := .eval x, joins := c.joins ++ plans.map (·.info), sk := [.out b (live.map .var)] }
   | replace {c : Cfg} {x : EVar} {y : Expr} {xk : VarId} : c.ctl = .eval (.replace x y) →
       c.gam[x.toNat]? = some (some (.var xk)) → heldVar c.held (.var xk) = true →
-      SStep cx ke T W c { c with ctl := .eval y, sk := .replace x xk (c.held.map (·.2)) :: c.sk }
+      SStep cx ke T W c { c with ctl := .eval y, sk := .replace x xk :: c.sk }
   | jump0 {c : Cfg} {h : Label} {j : JInfo} : c.ctl = .eval (.jump h []) → JumpOk T c h [] j →
       SStep cx ke T W c (jumpCfg c j h [])
   | jump {c : Cfg} {h : Label} {x : Expr} {xs : List Expr} : c.ctl = .eval (.jump h (x :: xs)) →
@@ -175,7 +175,7 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
       SStep cx ke T W c { c with ctl := .ret (done ++ [a]), sk := k }
   | letRet {c : Cfg} {as : List Atom} {xs : List EVar} {b : Expr} {k : List SFrame} :
       c.ctl = .ret as → c.sk = .let_ xs b :: k → xs.length = as.length →
-      SStep cx ke T W c { c with ctl := .eval b, gam := bindG c.gam xs as, sk := k }
+      SStep cx ke T W c { c with ctl := .eval b, gam := bindG (forget c.gam (movedVars c.held as)) xs as, sk := k }
   | seqRet {c : Cfg} {as : List Atom} {b : Expr} {k : List SFrame} : c.ctl = .ret as → c.sk = .seq b :: k →
       SStep cx ke T W c { c with ctl := .eval b, sk := k }
   | scopeRet {c : Cfg} {as : List Atom} {k : List SFrame} : c.ctl = .ret as → c.sk = .scope :: k →
@@ -200,9 +200,9 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   | retDone {c : Cfg} {a : Atom} {done : List Atom} {k : List SFrame} {rest : List (Nat × VarId)} :
       c.ctl = .ret [a] → c.sk = .ret done [] :: k → ReturnOk cx c (done ++ [a]) rest →
       SStep cx ke T W c (exitBy cx c .ok (done ++ [a]) rest)
-  | replaceRet {c : Cfg} {r : VarId} {x : EVar} {xk : VarId} {before : List VarId} {k : List SFrame} :
-      c.ctl = .ret [.var r] → c.sk = .replace x xk before :: k →
-      heldVar c.held (.var r) = true → r ∉ before → heldVar c.held (.var xk) = true →
+  | replaceRet {c : Cfg} {r : VarId} {x : EVar} {xk : VarId} {k : List SFrame} :
+      c.ctl = .ret [.var r] → c.sk = .replace x xk :: k →
+      heldVar c.held (.var r) = true → r ≠ xk → heldVar c.held (.var xk) = true →
       SStep cx ke T W c (replaceCfg c r xk k)
   | failRet {c : Cfg} {a : Atom} {k : List SFrame} : c.ctl = .ret [a] → c.sk = .fail :: k →
       SStep cx ke T W c (exitBy cx c .fault [a] c.held)
@@ -231,13 +231,14 @@ held, an error or a stop exits with it. -/
 def replyCfg (cx : LCx) (c : Cfg) (held1 : List (Nat × VarId)) (y : Reply) (ps : List VarId) : Cfg :=
   match y.kind with
   | .normal => { c with ctl := .ret (ps.map .var),
-                        held := held1 ++ y.give.toList.map fun j => (c.lvl, ps.getD j.toNat 0) }
+                        held := held1 ++ (cx.sig.ownPos y.payload).toList.map fun j => (c.lvl, ps.getD j.toNat 0) }
   | .fault => exitBy cx { c with ctl := .ret [], held := held1 } .fault (ps.map .var) held1
   | .stop => exitBy cx { c with ctl := .ret [], held := held1 } .stop (ps.map .var) held1
 
 /-- The configuration of a `case` arm's block, given its payload parameters. -/
 def armCfg (c : Cfg) (x : VarId) (xs : List EVar) (body : Expr) (k : List SFrame) (ps : List VarId) : Cfg :=
-  { c with ctl := .eval body, sk := k, held := refineS c.held x ps, gam := bindG c.gam xs (ps.map .var) }
+  { c with ctl := .eval body, sk := k, held := refineS c.held x ps,
+           gam := bindG (forget c.gam (movedVars c.held [.var x])) xs (ps.map .var) }
 
 /-- Held values that no name reaches after a merge carrying `live`, when the
 results are `as`. -/
@@ -258,11 +259,6 @@ def outHeld (held : List (Nat × VarId)) (args : List Atom) (ps : List VarId) : 
 inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) : Cfg → List Stmt → Edge → Prop
   | silent {c c' : Cfg} {ss : List Stmt} {ed : Edge} : SStep cx ke T W c c' → Impl cx ke T W c' ss ed →
       Impl cx ke T W c ss ed
-  | hold {c : Cfg} {a : TyId} {u : VarId} {ss : List Stmt} {ed : Edge} : c.ctl = .eval (.reserve a) →
-      cx.sig.findTy (.opt a) ≠ noRef → holdable cx (cx.sig.findTy (.opt a)) = true → u ∉ c.live →
-      T u = cx.sig.findTy (.opt a) →
-      Impl cx ke T W { c with ctl := .ret [.var u], held := c.held ++ [(c.lvl, u)] } ss ed →
-      Impl cx ke T W c (.hold u (cx.sig.findTy (.opt a)) :: ss) ed
   | prim {c : Cfg} {q : Prim} {l : String} {as : List Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.prim q) l as → preKnown q as = true → cx.sig.findTy q.sig.res ≠ noRef → x ∉ c.live →
       T x = cx.sig.findTy q.sig.res → Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
@@ -285,11 +281,13 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
           { tag := "true", binds := #[], target := { block := good, args := #[] } }])
   | full {c : Cfg} {ty b : TyId} {l : String} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.full ty) l [a] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →
-      Impl cx ke T W { c with ctl := .ret [.var x], held := fullHeld c.held x a } ss ed →
+      Impl cx ke T W { c with ctl := .ret [.var x], held := fullHeld c.held x a, gam := forget c.gam (movedVars c.held [a]) }
+        ss ed →
       Impl cx ke T W c (.pure x ty (opRef "Full" noRef) #[a] :: ss) ed
   | empty {c : Cfg} {ty b : TyId} {l : String} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.empty ty) l [] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →
-      Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
+      Impl cx ke T W { c with ctl := .ret [.var x], held := if cx.sig.owns ty then c.held ++ [(c.lvl, x)] else c.held }
+        ss ed →
       Impl cx ke T W c (.pure x ty (opRef "Empty" noRef) #[] :: ss) ed
   | load {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {x : VarId} {ss : List Stmt}
       {ed : Edge} : c.ctl = .exec (.load s) l as → cx.sig.storages[s.toNat]? = some sto → x ∉ c.live →
@@ -297,15 +295,16 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       Impl cx ke T W c (.load x (slotTy cx.sig s) (opRef sto.name s) as.toArray :: ss) ed
   | swapIn {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {new : Atom} {x : VarId}
       {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapIn s) l as → cx.sig.storages[s.toNat]? = some sto →
-      as.getLast? = some new → (sto.own = true → heldVar c.held new = true ∧ holdable cx (slotTy cx.sig s) = true) →
+      as.getLast? = some new → (cx.sig.owns sto.content = true → heldVar c.held new = true) →
       x ∉ c.live → T x = slotTy cx.sig s →
-      Impl cx ke T W { c with ctl := .ret [.var x], held := if sto.own then
-        (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held } ss ed →
+      Impl cx ke T W { c with ctl := .ret [.var x], gam := forget c.gam (movedVars c.held [new]), held := if cx.sig.owns sto.content then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held }
+        ss ed →
       Impl cx ke T W c (.swap x (slotTy cx.sig s) (opRef sto.name s) as.dropLast.toArray (some new) :: ss) ed
   | swapOut {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {x : VarId}
       {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapOut s) l as → cx.sig.storages[s.toNat]? = some sto →
-      (sto.own = true → holdable cx (slotTy cx.sig s) = true) → x ∉ c.live → T x = slotTy cx.sig s →
-      Impl cx ke T W { c with ctl := .ret [.var x], held := if sto.own then c.held ++ [(c.lvl, x)] else c.held } ss ed →
+      x ∉ c.live → T x = slotTy cx.sig s →
+      Impl cx ke T W { c with ctl := .ret [.var x], held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held }
+        ss ed →
       Impl cx ke T W c (.swap x (slotTy cx.sig s) (opRef sto.name s) as.toArray none :: ss) ed
   /-- A request: one arm per reply, in Σ's order. A normal reply's block
   returns the payload with the `give` positions held; an error or a stop
@@ -314,8 +313,7 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       {arms : List Arm} : c.ctl = .exec (.ask r) l as → cx.sig.requests[r.toNat]? = some rq →
       takeS c.held as rq.take.toList = some held1 → arms.length = rq.replies.size →
       (∀ ay ∈ arms.zip rq.replies.toList, ArmTo ke T W c.live ay.1 ay.2.tag ay.2.payload.toList
-        (replyCfg cx c held1 ay.2)) →
-      (∀ y ∈ rq.replies.toList, y.kind = .normal → ∀ j ∈ y.give.toList, holdable cx (y.payload.toList.getD j.toNat noRef) = true) →
+        (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray rq.take)) } held1 ay.2)) →
       Impl cx ke T W c [] (.ask (opRef rq.name r) as.toArray l arms.toArray)
   /-- `await`: the resumed block returns the value; the stopped block exits by stop. -/
   | park {c : Cfg} {q : VarId} {rt : TyId} {z w : VarId} {t1 t2 : Target} :
@@ -360,7 +358,7 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       {n : BlockId} {ed : Edge} : c.ctl = .clean (x :: todo) next →
       cx.p.releaseOf (T x) = some rel → cx.sig.requests[rel.toNat]? = some rq → rq.replies[0]? = some y →
       Params ke T n.toNat [] →
-      W n.toNat = some { c with ctl := .clean todo next, held := c.held.filter (·.2 != x) } →
+      W n.toNat = some { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] } →
       (match cx.sig.kindOf (T x) with
         | .opt cls => ∃ br z o, z ∉ c.live ∧ o ∉ c.live ∧
             ed = .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n, args := #[] } },
@@ -378,7 +376,9 @@ structure Lowered (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Opti
   start : ∃ xs, Params ke T 0 xs ∧ xs.length = cx.e.params.length ∧ xs.Nodup ∧
     (∀ xt ∈ xs.zip cx.e.params, T xt.1 = xt.2.2) ∧
     W 0 = some { ctl := .eval cx.e.body, gam := bindG (Array.replicate cx.e.vars.size none) (cx.e.params.map (·.1)) (xs.map .var),
-                 held := cx.c.take.toList.map (fun k => (0, xs.getD k.toNat 0)), joins := [], lvl := 0, sk := [] }
+                 held := ((List.range cx.e.params.length).filter fun k =>
+                   cx.sig.owns ((cx.e.params[k]?.map (·.2)).getD noRef)).map fun k => (0, xs.getD k 0),
+                 joins := [], lvl := 0, sk := [] }
   blocks : ∀ b cb, W b = some cb → ∃ blk, ke.blocks[b]? = some blk ∧ Impl cx ke T W cb blk.stmts.toList blk.edge
   /-- Every variable with a type is one of the entry's. -/
   vars : ∀ z, T z ≠ noRef → z.toNat < ke.vars.size
