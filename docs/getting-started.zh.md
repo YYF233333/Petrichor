@@ -376,7 +376,7 @@ scripts/input/action_router.gd: left out: GDScript left out accesses it at class
 
 ## 从源码构建
 
-构建需要 Python 3、SCons 和 C++17 工具链（Windows 上用 MSVC）。克隆仓库并取得子模块后构建：
+构建需要 Python 3、SCons 和 clang（C++17）：Linux 和 macOS 上用 `clang++`，Windows 上用 `clang-cl`。`clang-cl` 借用 MSVC 的链接器和运行库，所以 Windows 上也要装 Visual Studio 的 C++ 工具。构建时用启动 `scons` 时 PATH 上最先找到的 `clang-cl`，找不到再用 Visual Studio 的 Clang 组件带的那一个。CI 用的是 LLVM 发布的 clang 22.1.6。克隆仓库并取得子模块后构建：
 
 ```sh
 git clone https://github.com/YYF233333/Petrichor.git
