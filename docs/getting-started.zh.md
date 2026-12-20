@@ -376,7 +376,16 @@ scripts/input/action_router.gd: left out: GDScript left out accesses it at class
 
 ## 从源码构建
 
-构建需要 Python 3、SCons 和 clang（C++17）：Linux 和 macOS 上用 `clang++`，Windows 上用 `clang-cl`。`clang-cl` 借用 MSVC 的链接器和运行库，所以 Windows 上也要装 Visual Studio 的 C++ 工具。构建时用启动 `scons` 时 PATH 上最先找到的 `clang-cl`，找不到再用 Visual Studio 的 Clang 组件带的那一个。CI 用的是 LLVM 发布的 clang 22.1.6。克隆仓库并取得子模块后构建：
+构建需要 Python 3、SCons 和 clang（C++17）：Linux 和 macOS 上用 `clang++`，Windows 上用 `clang-cl`。`clang-cl` 借用 MSVC 的链接器和运行库，所以 Windows 上也要装 Visual Studio 的 C++ 工具。构建时用启动 `scons` 时 PATH 上最先找到的 `clang-cl`，找不到再用 Visual Studio 的 Clang 组件带的那一个。CI 用的是 LLVM 发布的 clang 22.1.6。
+
+构建还需要 Lean。一部分标量运算用 Lean 写在 `lean/Ops` 里，构建时由 Lean 的构建工具 Lake 编成 C，再编进库中。所需版本由 `lean/lean-toolchain` 指定，目前是 Lean 4.34.1。PATH 上要有这个版本的 `lake`，有两种办法：
+
+- 装 [elan](https://github.com/leanprover/elan)，它会按 `lean/lean-toolchain` 自动取这个版本；
+- 把这个版本发布包里的 `bin` 目录放到 PATH 上，CI 就是这样做的。
+
+PATH 上没有 `lake` 时，构建报错并停止，错误以 `Building needs Lean:` 开头。
+
+克隆仓库并取得子模块后构建：
 
 ```sh
 git clone https://github.com/YYF233333/Petrichor.git
