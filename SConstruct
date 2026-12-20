@@ -306,12 +306,13 @@ def check_prims(target, source, env):
     with open(str(source[1]), encoding="utf-8") as file:
         names = re.findall(r"\b(pet_\w+)\(", file.read())
     try:
-        listing = prims_c.check(nm, str(source[0]), names)
+        summary = f"{source[0]} ({nm}): {prims_c.check(nm, str(source[0]), names)}"
     except ValueError as error:
         print(error)
         return 1
+    print(summary)
     with open(str(target[0]), "w", encoding="utf-8") as file:
-        file.write(f"{nm} {source[0]}\n{listing}")
+        file.write(summary + "\n")
     return None
 
 

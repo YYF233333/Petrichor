@@ -109,25 +109,26 @@ def extract(emitted, names, out_c, out_h):
 
 
 def check(nm, obj, names):
-    """The object's symbols as nm lists them, after checking that it defines
-    each of `names` and refers to nothing of Lean's runtime."""
+    """Checks that the object defines each of `names` and refers to nothing
+    of Lean's runtime, and tells what it does refer to."""
     listing = subprocess.run([nm, obj], capture_output=True, text=True, check=True).stdout
-    defined, runtime = set(), []
+    defined, undefined = set(), set()
     for line in listing.splitlines():
         words = line.split()
         if len(words) < 2:
             continue
         kind, name = words[-2:]
-        if kind != "U":
+        if kind == "U":
+            undefined.add(name)
+        else:
             defined.add(name[1:] if name[1:] in names else name)
-        elif RUNTIME.match(name):
-            runtime.append(name)
     missing = sorted(set(names) - defined)
     if missing:
         raise ValueError(f"{obj} does not define {', '.join(missing)}; is {nm} reading it?")
+    runtime = sorted(name for name in undefined if RUNTIME.match(name))
     if runtime:
-        raise ValueError(f"{obj} refers to Lean's runtime: {', '.join(sorted(set(runtime)))}")
-    return listing
+        raise ValueError(f"{obj} refers to Lean's runtime: {', '.join(runtime)}")
+    return f"defines the {len(names)} primitives; undefined: {' '.join(sorted(undefined)) or 'none'}"
 
 
 # Each platform a release ships to, as clang names it.
@@ -151,9 +152,7 @@ def cross(source, include, clang, nm, out_dir):
         for opt in ("-O0", "-O2"):
             obj = os.path.join(out_dir, f"prims.{target}{opt}.o")
             subprocess.run([clang, f"--target={target}", "-nostdlibinc", "-std=c11", opt, "-I", include, "-c", source, "-o", obj], check=True)
-            listing = check(nm, obj, names)
-            undefined = sorted(line.split()[-1] for line in listing.splitlines() if line.split()[-2:-1] == ["U"])
-            print(f"{target} {opt}: defines the {len(names)} primitives; undefined: {' '.join(undefined) or 'none'}")
+            print(f"{target} {opt}: {check(nm, obj, names)}")
 
 
 if __name__ == "__main__":
