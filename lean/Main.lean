@@ -136,7 +136,7 @@ def runCase (c : RunCase) : IO Bool := do
 
 def reply (idx : Nat) (vs : List Value) : Input := .reply idx vs {}
 
-/-- Accepted programs run to their exits. Three rejected programs reach the
+/-- Accepted programs run to their exits. Four rejected programs reach the
 stuck states the semantics defines, which shows that the soundness theorem is
 not about a semantics that never gets stuck. -/
 def runCases : List RunCase := [
@@ -165,6 +165,10 @@ def runCases : List RunCase := [
   { file := "accept/clear.k", entry := "clear", args := [.obj 1]
     store := [(("child", [.obj 1]), .obj 5)], script := [reply 0 [], reply 0 []]
     expect := "ok(true) gives []" },
+  -- Codex's counterexample to P06 as first posed: a run(t) context inside an Empty+Ctx reaches a
+  -- sync-only caller's call, which has no stop arm.
+  { file := "reject/sigma.ctx.nested.k", entry := "main", args := [.full (.ctx .run 0), .reason 0]
+    expect := "stuck CoreK.Stuck.noArm" },
   { file := "reject/inv1.carried.sibling.k", entry := "sum", args := [.int 0]
     expect := "stuck CoreK.Stuck.undefined" },
   { file := "reject/inv2.leak.ok.k", entry := "adopt", args := [.obj 1, .int 3]

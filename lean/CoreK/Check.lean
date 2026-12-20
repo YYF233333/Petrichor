@@ -1007,12 +1007,12 @@ def checkKeys (p : Program) : CheckM Unit := do
     let c := p.contracts[k]?.getD default
     reqKeys { entry := c.name } "its exits" ExitKind.tag (c.exits.toList.map (·.kind))
 
-/-- A value of type `t` is or holds a `Ctx`. -/
-def Program.holdsCtx (p : Program) (t : TyId) : Bool :=
-  match p.kindOf t with
-  | .ctx => true
-  | .opt a | .ticket a => p.kindOf a == .ctx
-  | _ => false
+/-- The types a type node is built from. -/
+def TyNode.parts : TyNode → List TyId
+  | .named _ args => args.toList
+  | .option a | .emptyPlus a | .borrow a | .exist _ a => [a]
+  | .tuple es => es.toList
+  | .sum arms => arms.toList.flatMap (·.2.toList)
 
 /-- Σ tables the subset reads. -/
 def checkSigma (p : Program) : CheckM Unit := do
@@ -1020,10 +1020,11 @@ def checkSigma (p : Program) : CheckM Unit := do
     fun _ => s!"{(p.oversized noRef.toNat).getD ""} has more rows than a 32-bit word numbers"
   checkKeys p
   -- A run's `Ctx` values all come through entry inputs, so each is the run's
-  -- context (§8.2.3 point 5): no slot, reply or resume gives one.
-  req (p.storages.all (!p.holdsCtx ·.content) && p.requests.all (·.replies.all (·.payload.all (!p.holdsCtx ·))) &&
-      (List.range p.types.size).all fun i => !(p.kindOf (UInt32.ofNat i) matches .ticket _ && p.holdsCtx (UInt32.ofNat i)))
-    {} .sigma "ctx" fun _ => "a slot, a reply or a resume gives a Ctx"
+  -- context (§8.2.3 point 5): `Ctx` is no part of another type (so no value
+  -- holds one inside it, and no resume gives one), and no slot or reply gives one.
+  req (p.types.all (·.parts.all (p.kindOf · != .ctx)) && p.storages.all (p.kindOf ·.content != .ctx) &&
+      p.requests.all (·.replies.all (·.payload.all (p.kindOf · != .ctx))))
+    {} .sigma "ctx" fun _ => "Ctx is part of another type, or a slot or a reply gives one"
   forIdx p.typeDecls.size fun k =>
     match p.typeDecls[k]?.getD default with
     | .cls n (some b) _ =>
