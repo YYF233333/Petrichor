@@ -165,6 +165,9 @@ def setSlot (xs : List ((String × List Value) × Value)) (key : String × List 
 def replyC (idx : Nat) (vs : List Value) (xs : List ((String × List Value) × Value) := counterRt) : Input :=
   .reply idx vs (counterStore xs)
 
+/-- A store of `deep-wake.e`, whose one storage is `rt.depth`, at call depth `d`. -/
+def depthStore (d : Int64) : Store := ({} : Store).insert (0, []) (.int d)
+
 /-- Runs of the fixtures, with the outcome the spec gives (§8.2.1, §4.3.1). -/
 def runCases : List RunCase := [
   { file := "merge-move.e", entry := "f", args := [.bool true]
@@ -206,7 +209,7 @@ def runCases : List RunCase := [
     store := counterRt
     script := [replyC 0 [obj 2], replyC 0 [.ticket 5],
       .resume .unit (counterStore (setSlot counterRt ("rt.depth", []) (.int 1024))), reply 0 [.fault 8]]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; load rt.task_plan[obj0]=Empty; rt.fail.CallDepth(site) => fault(fault8) gives []" },
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; rt.fail.CallDepth(site) => fault(fault8) gives []" },
   -- The stop self-check (§8.2.3 point 5): a planned stop ends a task at its next check, and a
   -- helper called in it; sync(i) does not look.
   { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
@@ -309,6 +312,15 @@ def runCases : List RunCase := [
   { file := "final.e", entry := "body", args := [obj 1, .int 3]
     script := [reply 0 [obj 9], reply 1 [.fault 4]]
     expect := "make(3); make(3) => fault(fault4) gives [] hands [1, 9]" },
+  -- §4.1.3 point 2: woken at depth 1024, the task does not resume; it raises CallDepth at
+  -- the await, before note, and hands what it holds to its finisher.
+  { file := "deep-wake.e", entry := "body", args := [obj 1, .int 3]
+    script := [reply 0 [obj 9], reply 0 [.ticket 7], .resume (.int 4) (depthStore 1024), reply 0 [.fault 8]]
+    expect := "make(3); wait(obj9); await ticket7; rt.fail.CallDepth(site) => fault(fault8) gives [] hands [1, 9]" },
+  -- One layer less resumes, and the call after note enters layer 1024.
+  { file := "deep-wake.e", entry := "body", args := [obj 1, .int 3]
+    script := [reply 0 [obj 9], reply 0 [.ticket 7], .resume (.int 4) (depthStore 1023), .reply 0 [] (depthStore 1023)]
+    expect := "make(3); wait(obj9); await ticket7; note(4) => ok(obj9) gives [9] hands [1]" },
   -- §4.3.1 point 2: var a = v1; var b = v2; a = v3 releases v1 at once, then b, then a.
   { file := "reassign.e", entry := "three", args := [.int 7]
     script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 3], rel, rel, rel]

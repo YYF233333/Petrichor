@@ -50,7 +50,7 @@ def FrameRel (x : Ctx) : Frame → SFrame → Prop
   | .seq b, .seq b' => b = b'
   | .scope, .scope => True
   | .op o d r, .op o' _ d' r' => o = o' ∧ r = r' ∧ LRel (VAgree x) d d'
-  | .await, .await => True
+  | .await, .await _ => True
   | .case arms, .case arms' => arms = arms'
   | .jump h d r, .jump h' d' r' => h = h' ∧ r = r' ∧ LRel (VAgree x) d d'
   | .ret d r, .ret d' r' => r = r' ∧ LRel (VAgree x) d d'
@@ -109,7 +109,7 @@ def CtlRel (cx : LCx) (x : Ctx) : Ctl → SCtl → Prop
   | .eval e, .eval e' => e = e'
   | .ret vs, .ret as => LRel (VAgree x) vs as
   | .exec o vs, .exec o' _ as => o = o' ∧ LRel (VAgree x) vs as
-  | .park t, .park a => VAgree x t a
+  | .park t, .park a _ => VAgree x t a
   | .clean todo n, .clean todo' n' => todo.map x.σ = todo' ∧ NextRel cx x n n'
   | _, _ => False
 

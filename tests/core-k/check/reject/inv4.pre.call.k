@@ -227,7 +227,8 @@ ok1(z_4: SceneTree):
 waiting2(z_7: Ticket[()]):
     park z_7 {
         resume(v_17) -> woke3(v_17),
-        stop(why_18) -> stopped9(why_18)
+        stop(why_18) -> stopped9(why_18),
+        deep -> bad6()
     }
 woke3(z_8: ()):
     ok_15: bool = check depthOk(@rt.depth())

@@ -196,6 +196,21 @@ theorem takeArm_one (hc : check p = .ok ()) {store store' : Store} {fr : Frame}
   · simp at hk; subst k; exact hfit
   · exact held_arm G.entry.back (env_size_ds G hrel) hsite hl hrel.scope hrel.held #[]
 
+/-- A park's deep arm binds nothing and leaves holdings unchanged. -/
+theorem takeArm_none (hc : check p = .ok ()) {store store' : Store} {fr : Frame}
+    (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
+    {S : List VarId} {known : List Fact} {t : Target}
+    (hrel : Rel p ec store (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S fr)
+    (hchk : checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S known
+      #[] #[] { tag := "deep", binds := #[], target := t } = .ok ())
+    (hfacts : ArmFacts p fr.entry store' fr.env known) :
+    ∃ f, takeArm p fr { tag := "deep", binds := #[], target := t } [] [] = .ok f ∧ FrameOk p ec store' f ∧
+      f.entry = fr.entry := by
+  have G := good hc hfe
+  refine takeArm_ok hc hfe hb (j := 2) (fun k hk => by simp at hk) hchk rfl (fun k hk _ => by simp at hk)
+    hrel.accepts hrel.context (by simp) hrel.env ?_ hrel.size hfacts
+  exact held_arm G.entry.back (env_size_ds G hrel) (j := 2) (fun k hk => by simp at hk) rfl hrel.scope hrel.held #[]
+
 /-! ## Entering an entry -/
 
 /-- Distinct parameter names bound the number of parameters, so converting a

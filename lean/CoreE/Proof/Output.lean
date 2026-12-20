@@ -144,7 +144,7 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   | op {c : Cfg} {o : Op} {x : Expr} {xs : List Expr} {l : String} : c.ctl = .eval (.op o (x :: xs) l) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .op o l [] xs :: c.sk }
   | await {c : Cfg} {x : Expr} {l : String} : c.ctl = .eval (.await x l) →
-      SStep cx ke T W c { c with ctl := .eval x, sk := .await :: c.sk }
+      SStep cx ke T W c { c with ctl := .eval x, sk := .await l :: c.sk }
   | case {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)} {b : BlockId} {live : List VarId} :
       c.ctl = .eval (.case x arms) → live = (caseBase c x).carried (fun y => cx.sig.owns (T y)) →
       (∀ co, W b.toNat = some co → SameBase co (caseBase c x)) →
@@ -187,8 +187,8 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   | opDone {c : Cfg} {a : Atom} {o : Op} {l : String} {done : List Atom} {k : List SFrame} :
       c.ctl = .ret [a] → c.sk = .op o l done [] :: k →
       SStep cx ke T W c { c with ctl := .exec o l (done ++ [a]), sk := k }
-  | awaitRet {c : Cfg} {t : Atom} {k : List SFrame} : c.ctl = .ret [t] → c.sk = .await :: k →
-      SStep cx ke T W c { c with ctl := .park t, sk := k }
+  | awaitRet {c : Cfg} {t : Atom} {l : String} {k : List SFrame} : c.ctl = .ret [t] → c.sk = .await l :: k →
+      SStep cx ke T W c { c with ctl := .park t l, sk := k }
   | jumpNext {c : Cfg} {a : Atom} {h : Label} {done : List Atom} {x : Expr} {xs : List Expr} {k : List SFrame} :
       c.ctl = .ret [a] → c.sk = .jump h done (x :: xs) :: k →
       SStep cx ke T W c { c with ctl := .eval x, sk := .jump h (done ++ [a]) xs :: k }
@@ -275,6 +275,16 @@ argument to its parameter. -/
 def outHeld (held : List (Nat × VarId)) (args : List Atom) (ps : List VarId) : List (Nat × VarId) :=
   held.map fun (l, x) => (l, ((args.zip ps).lookup (.var x)).getD x)
 
+/-- The `deep` arm of a park at `c`, an `await` at site `l`: present exactly
+where the call key has a precondition, and then a block that raises its error
+at `l`. -/
+def DeepImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg) (l : String) :
+    Option Target → Prop
+  | none => cx.sig.callPres = []
+  | some t => ∃ pr r, cx.sig.callPres = [pr] ∧ cx.p.failOf pr.fault = some r ∧ cx.quiet r = true ∧
+      t.args = #[] ∧ Params ke T t.block.toNat [] ∧
+      W t.block.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
+
 mutual
 /-- What `gen` emits from a configuration: `ss` then `ed`. -/
 inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) : Cfg → List Stmt → Edge → Prop
@@ -283,15 +293,17 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   /-- An op: the checks it needs first (`opChecks`), then the op itself. -/
   | op {c : Cfg} {o : Op} {l : String} {as : List Atom} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec o l as → OpImpl cx ke T W c (opChecks cx o as) ss ed → Impl cx ke T W c ss ed
-  /-- `await`: the resumed block returns the value; the stopped block exits by stop. -/
-  | park {c : Cfg} {q : VarId} {rt : TyId} {z w : VarId} {t1 t2 : Target} :
-      c.ctl = .park (.var q) → cx.sig.kindOf (T q) = .ticket rt →
+  /-- `await`: the resumed block returns the value; the stopped block exits by
+  stop; the deep block, if any, raises the call key's error. -/
+  | park {c : Cfg} {q : VarId} {l : String} {rt : TyId} {z w : VarId} {t1 t2 : Target} {t3 : Option Target} :
+      c.ctl = .park (.var q) l → cx.sig.kindOf (T q) = .ticket rt →
       z ∉ c.live → w ∉ c.live → t1.args = #[.var z] → t2.args = #[.var w] →
       (∃ y, Params ke T t1.block.toNat [y] ∧ T y = rt ∧ y ∉ c.live ∧
         W t1.block.toNat = some { c with ctl := .ret [.var y] }) →
       (∃ y, Params ke T t2.block.toNat [y] ∧ T y = reasonTy cx ∧ y ∉ c.live ∧
         W t2.block.toNat = some (exitBy cx c .stop [.var y] c.held)) →
-      Impl cx ke T W c [] (.park (.var q) z t1 w t2)
+      DeepImpl cx ke T W c l t3 →
+      Impl cx ke T W c [] (.park (.var q) z t1 w t2 t3)
   /-- `case` on `x`: one arm per tag, in the order of the Core-E arms; each
   arm's block evaluates the arm body with `x`'s holding moved to the payload. -/
   | case {c : Cfg} {x : VarId} {arms : List (String × List EVar × Expr)} {k : List SFrame} {tags : List (String × List TyId)}

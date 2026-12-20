@@ -471,7 +471,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         | none => simp only [hr, hvs, hpres, Bool.not_true, Bool.false_eq_true, ite_false, he']; exact hinv
         | resume _ _ => exact absurd hin (by simp)
         | stop _ _ => exact absurd hin (by simp)
-  | park a z t1 r t2 =>
+  | park a z t1 r t2 t3 =>
     rw [hedge] at hchk
     simp only [checkEdge] at hchk
     cases a with
@@ -482,7 +482,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       split at hchk
       · rename_i ta hk
         simp only [Except.bind_unit_ok] at hchk
-        obtain ⟨-, h1, h2⟩ := hchk
+        obtain ⟨-, h1, h2, h3⟩ := hchk
         have hk' : p.kindOf (varTyAt (p.entry fr.entry) (siteOf (defSites (p.entry fr.entry)) q)) = .ticket ta := by
           simpa [Ctx.kind, Ctx.varTy, hcx, ctxOf_e, ctxOf_ds] using hk
         have haw : awaits p st = .park ta := by
@@ -495,12 +495,28 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         cases inp with
         | resume v store' =>
           obtain ⟨hvt, hstore'⟩ := hin
+          by_cases hdeep : (p.callPres.all fun pr => pr.holds p store' []) = true
+          rotate_left
+          · cases t3 with
+            | none =>
+              cases hcp : p.callPres with
+              | nil => simp [hcp] at hdeep
+              | cons _ _ => simp [hcp, ctxOf] at h3
+            | some t =>
+              have hd : checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size S
+                  ((ctxOf p fr.entry).kept fr.block) #[] #[] { tag := "deep", binds := #[], target := t } = .ok () := by
+                cases hcp : p.callPres with
+                | nil => simp [hcp, ctxOf] at h3
+                | cons _ _ => simpa [hcp, ctxOf] using h3
+              obtain ⟨f, hf, hok, he⟩ := takeArm_none hc hfe hb hrel hd (kept_ready G hb hrel.facts store')
+              simp only [hf, hdeep, Bool.false_eq_true, ↓reduceIte]
+              exact inv_of hrun hstore' hok (he ▸ hcallers)
           have hta := G.sigma.part (t := (ctxOf p fr.entry).varTy q) (a := ta) (.inr (.inr hk))
           obtain ⟨f, hf, hok, he⟩ := takeArm_one hc hfe hb hrel (j := 0)
             (arm := { tag := "resume", binds := #[z], target := t1 })
             (fun k hk => by simp at hk; subst hk; simpa using hz) h1
             v (fun _ => hvt) (G.sigma.inCtx hvt hta ec) (kept_ready G hb hrel.facts store')
-          simp only [hf]
+          simp only [hf, hdeep, ↓reduceIte]
           exact inv_of hrun hstore' hok (he ▸ hcallers)
         | stop w store' =>
           obtain ⟨⟨n, rfl⟩, hstore'⟩ := hin
