@@ -1,21 +1,20 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
-contract walk(Node, int) -> (int) take [0] { ok fault }
-block walk start0 holds [o_0]
-block walk made1 uses [o_0, k_1] holds [o_0, z_3]
-block walk again_3 uses [o_0, k_1, z_3] holds [o_0, z_3]
-block walk made4 uses [o_0, k_1, z_3, i_4] holds [o_0, z_3, z_6]
-block walk false6 uses [o_0, k_1, z_3, i_4, z_6] holds [o_0, z_3, z_6]
-block walk rel7 uses [o_0, z_3, i_4] holds [o_0, z_3]
-block walk rel8 uses [o_0, i_4] holds [o_0]
+request make(int) { made(Node) failed(Fault) fault }
+contract walk(Node, int) -> (int) { ok fault }
+block walk made1 uses [o_0, k_1]
+block walk again_3 uses [o_0, k_1, z_3]
+block walk made4 uses [o_0, k_1, z_3, i_4]
+block walk false6 uses [o_0, k_1, z_3, i_4, z_6]
+block walk rel7 uses [o_0, z_3, i_4]
+block walk rel8 uses [o_0, i_4]
 block walk rel9 uses [i_4]
-block walk true10 uses [o_0, k_1, z_3, i_4, z_6] holds [o_0, z_3, z_6]
-block walk rel11 uses [o_0, k_1, z_3, i_4, z_6, t_8] holds [o_0, z_3]
-block walk failed12 uses [o_0, z_3] holds [o_0, z_3]
-block walk rel13 uses [o_0, z_10] holds [o_0]
+block walk true10 uses [o_0, k_1, z_3, i_4, z_6]
+block walk rel11 uses [o_0, k_1, z_3, i_4, t_8]
+block walk failed12 uses [o_0, z_3]
+block walk rel13 uses [o_0, z_10]
 block walk rel14 uses [z_10]
-block walk failed15 uses [o_0] holds [o_0]
+block walk failed15 uses [o_0]
 block walk rel16 uses [z_12]
 
 walk(Node, int) -> (int) {

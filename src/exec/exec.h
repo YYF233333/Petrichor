@@ -62,7 +62,7 @@ enum class ValueKind {
 
 // Binds what a program declares to what runs it. Each method reports why it
 // cannot in `r_error`. A request is bound for each set of static arguments
-// that the program asks it with (`rt.fail[CallDepth]`).
+// that the program asks it with (`engine.call[Node, get_tree, h2958820483]`).
 class Host {
 public:
 	virtual ~Host() = default;
@@ -107,8 +107,12 @@ public:
 	std::string type_text(k::TyId p_type) const;
 	std::string storage_text(uint32_t p_storage) const;
 	std::string request_text(uint32_t p_request) const;
-	// The kind of the type; the A of Ticket[A] and Empty+A in `r_inner`.
+	// The kind of the type; the A of Ticket[A] and Empty+A in `r_inner`. A
+	// borrow &A is A's kind: it has A's slots.
 	ValueKind kind(k::TyId p_type, k::TyId &r_inner) const;
+	// Whether a value of the type carries a holding (spec §8.2.1): the type,
+	// or A of Empty+A, is a class that a request of the program releases.
+	bool owns(k::TyId p_type) const;
 	// The entry of the name, or -1.
 	int32_t find_entry(const std::string &p_name) const;
 	const EntryInfo &entry(uint32_t p_entry) const { return entries[p_entry]; }

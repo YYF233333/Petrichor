@@ -182,7 +182,10 @@ public:
 				}
 			}
 			// A tuple is its items one after another (() takes no slot), Empty+A
-			// is A's slots and a tag.
+			// is A's slots and a tag, &A is A's slots.
+			if (n.kind() == TyNode::BORROW) {
+				w = image.widths[children[0]];
+			}
 			if (n.kind() == TyNode::TUPLE || n.kind() == TyNode::EMPTY_PLUS) {
 				uint64_t sum = n.kind() == TyNode::EMPTY_PLUS ? width::TAG : 0;
 				for (TyId c : children) {
@@ -635,14 +638,6 @@ public:
 				}
 				return true;
 			}
-			case Stmt::HOLD: {
-				const Stmt::Hold &x = st.as<Stmt::Hold>();
-				if (empty_plus(x.ty) == NO_TYPE) {
-					return fail(LoadError::MALFORMED, s(e.name) + ": hold gives Empty+A");
-				}
-				emit({ OP_EMPTY, l.offset[x.dst], image.width(empty_plus(x.ty)) });
-				return true;
-			}
 		}
 		return false;
 	}
@@ -894,6 +889,29 @@ public:
 
 } // namespace
 
+bool Image::owns(k::TyId p_type) const {
+	const k::Program &p = source.program;
+	if (p_type >= p.types.size()) {
+		return false;
+	}
+	const k::TyId cls = p.types[p_type].kind() == k::TyNode::EMPTY_PLUS ? p.types[p_type].as<k::TyNode::EmptyPlus>().a : p_type;
+	const k::TyNode::Named *named = p.types[cls].if_is<k::TyNode::Named>();
+	if (!named || !named->args.empty()) {
+		return false;
+	}
+	bool declared = false;
+	for (const k::TypeDecl &d : p.type_decls) {
+		const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
+		declared = declared || (c && str(c->name) == str(named->name));
+	}
+	for (const k::Request &r : p.requests) {
+		if (declared && r.releases && !r.params.empty() && r.params[0] == cls) {
+			return true;
+		}
+	}
+	return false;
+}
+
 std::string Image::type_text(k::TyId p_type) const {
 	return print_type(source, p_type);
 }
@@ -912,6 +930,9 @@ ValueKind Image::kind(k::TyId p_type, k::TyId &r_inner) const {
 		return ValueKind::OTHER;
 	}
 	const k::TyNode &n = p.types[p_type];
+	if (const k::TyNode::Borrow *b = n.if_is<k::TyNode::Borrow>()) {
+		return kind(b->a, r_inner);
+	}
 	if (const k::TyNode::EmptyPlus *e = n.if_is<k::TyNode::EmptyPlus>()) {
 		r_inner = e->a;
 		return ValueKind::EMPTY_PLUS;

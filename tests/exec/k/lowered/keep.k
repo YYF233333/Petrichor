@@ -1,13 +1,13 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
+request make(int) { made(Node) failed(Fault) fault }
 request consume(Node) take [0] { done() }
 contract keep(int) -> (int) { ok fault }
-block keep made1 uses [k_0] holds [z_2]
-block keep made2 uses [k_0, z_2] holds [z_2, z_4]
-block keep rel3 uses [k_0, z_2, z_4] holds [z_4]
-block keep done4 uses [k_0, z_4, z_2]
-block keep failed5 uses [z_2] holds [z_2]
+block keep made1 uses [k_0]
+block keep made2 uses [k_0, z_2]
+block keep rel3 uses [k_0, z_4]
+block keep done4 uses [k_0]
+block keep failed5 uses [z_2]
 block keep rel6 uses [z_6]
 
 keep(int) -> (int) {

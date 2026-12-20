@@ -1,18 +1,17 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
-request wait(Node) { reply(Ticket[int]) }
-contract body(Node, int) -> (Node) ctx run final take [0] { ok give [0] fault stop }
-block body start0 holds [o_0]
-block body made1 uses [o_0, k_1] holds [o_0, z_3]
-block body made2 uses [o_0, k_1, z_3] holds [o_0, z_3, z_5]
-block body made3 uses [o_0, k_1, z_3, z_5] holds [o_0, z_3, z_5, z_7]
-block body reply4 uses [o_0, k_1, z_3, z_5, z_7] holds [o_0, z_3, z_5, z_7]
-block body woke5 uses [o_0, k_1, z_3, z_5, z_7, z_9] holds [o_0, z_3, z_5, z_7]
-block body stopped6 uses [o_0, z_3, z_5, z_7] holds [o_0, z_3, z_5, z_7]
-block body failed7 uses [o_0, z_3, z_5] holds [o_0, z_3, z_5]
-block body failed8 uses [o_0, z_3] holds [o_0, z_3]
-block body failed9 uses [o_0] holds [o_0]
+request make(int) { made(Node) failed(Fault) fault }
+request wait(Node) borrow [0] { reply(Ticket[int]) }
+contract body(Node, int) -> (Node) ctx run final { ok fault stop }
+block body made1 uses [o_0, k_1]
+block body made2 uses [o_0, k_1, z_3]
+block body made3 uses [o_0, k_1, z_3, z_5]
+block body reply4 uses [o_0, k_1, z_3, z_5, z_7]
+block body woke5 uses [o_0, k_1, z_3, z_5, z_7, z_9]
+block body stopped6 uses [o_0, z_3, z_5, z_7]
+block body failed7 uses [o_0, z_3, z_5]
+block body failed8 uses [o_0, z_3]
+block body failed9 uses [o_0]
 
 body(Node, int) -> (Node) {
 start0(o_0: Node, k_1: int):

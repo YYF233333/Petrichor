@@ -1,21 +1,21 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
+request make(int) { made(Node) failed(Fault) fault }
 contract spin(int) -> (int) { ok fault }
-block spin made1 uses [k_0] holds [z_2]
-block spin made2 uses [k_0, z_2] holds [z_2, z_4]
-block spin done_4 uses [k_0, z_4] holds [a_5, z_4]
-block spin loop_5 uses [k_0, z_4] holds [a_7, z_4]
-block spin rel6 uses [a_5, n_6] holds [a_5]
+block spin made1 uses [k_0]
+block spin made2 uses [k_0, z_2]
+block spin done_4 uses [k_0, z_4]
+block spin loop_5 uses [k_0, z_4]
+block spin rel6 uses [a_5, n_6]
 block spin rel7 uses [n_6]
-block spin false9 uses [k_0, z_4, a_7, i_8] holds [a_7, z_4]
-block spin true10 uses [k_0, z_4, a_7, i_8] holds [a_7, z_4]
-block spin made11 uses [k_0, z_4, a_7, i_8] holds [a_7, z_4, z_12]
-block spin rel12 uses [k_0, z_4, i_8, z_12, a_7] holds [z_12, z_4]
-block spin failed13 uses [a_7, z_4] holds [a_7, z_4]
-block spin rel14 uses [a_7, z_15] holds [a_7]
+block spin false9 uses [k_0, z_4, a_7, i_8]
+block spin true10 uses [k_0, z_4, a_7, i_8]
+block spin made11 uses [k_0, z_4, a_7, i_8]
+block spin rel12 uses [k_0, z_4, i_8, z_12]
+block spin failed13 uses [a_7, z_4]
+block spin rel14 uses [a_7, z_15]
 block spin rel15 uses [z_15]
-block spin failed16 uses [z_2] holds [z_2]
+block spin failed16 uses [z_2]
 block spin rel17 uses [z_17]
 
 spin(int) -> (int) {

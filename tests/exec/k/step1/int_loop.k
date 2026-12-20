@@ -1,4 +1,4 @@
-request rt.fail(Site) { failed(Fault) fault }
+request failDiv(Site) fails IntDivByZero { failed(Fault) fault }
 contract run(Ctx, int) -> (int) ctx sync final { ok fault }
 block run loop uses [n]
 block run body uses [n, i, total]
@@ -27,7 +27,7 @@ div():
     i2: int = pure addInt(i, 1)
     jump loop(i2, total2)
 zero():
-    ask rt.fail[IntDivByZero](L4_18_23) @L4_18_23 {
+    ask failDiv(L4_18_23) @L4_18_23 {
         failed(e) -> failed(e)
     }
 failed(f: Fault):

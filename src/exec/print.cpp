@@ -117,7 +117,6 @@ struct Printer {
 		std::string out = "storage " + s(st.name) + "(" + types(st.locators) + "): " + ty(st.content);
 		out += st.access == Access::READ ? " ro" : "";
 		out += st.shared ? " shared" : "";
-		out += st.own ? " own" : "";
 		return out;
 	}
 
@@ -127,10 +126,10 @@ struct Printer {
 		out += r.borrows.empty() ? "" : " borrow " + index_list(r.borrows);
 		out += r.yields ? " yields" : "";
 		out += r.releases ? " releases" : "";
+		out += r.fails ? " fails " + s(*r.fails) : "";
 		out += " {";
 		for (const Reply &y : r.replies) {
 			out += " " + s(y.tag) + "(" + types(y.payload) + ")";
-			out += y.give.empty() ? "" : " give " + index_list(y.give);
 			out += y.kind == ReplyKind::FAULT ? " fault" : "";
 			out += y.kind == ReplyKind::STOP ? " stop" : "";
 		}
@@ -169,14 +168,12 @@ struct Printer {
 			if (!c.pre.empty()) {
 				out += " pre [" + commas(c.pre, [this](const Fact &f) { return fact({}, f); }) + "]";
 			}
-			out += c.take.empty() ? "" : " take " + index_list(c.take);
 			if (!c.effects.empty()) {
 				out += " effects [" + commas(c.effects, [this](Str x) { return s(x); }) + "]";
 			}
 			out += " {";
 			for (const ExitSpec &x : c.exits) {
 				out += x.kind == ExitKind::OK ? " ok" : (x.kind == ExitKind::FAULT ? " fault" : " stop");
-				out += x.give.empty() ? "" : " give " + index_list(x.give);
 			}
 			out += " }\n";
 		}
@@ -184,13 +181,12 @@ struct Printer {
 			const auto v = [&](VarId x) { return var(e.vars, x); };
 			for (const Block &b : e.blocks) {
 				const BlockContract &c = b.contract;
-				if (c.uses.empty() && c.facts.empty() && c.holds.empty() && c.borrows.empty()) {
+				if (c.uses.empty() && c.facts.empty() && c.borrows.empty()) {
 					continue;
 				}
 				out += "block " + s(e.name) + " " + s(b.name);
 				out += c.uses.empty() ? "" : " uses [" + commas(c.uses, v) + "]";
 				out += c.facts.empty() ? "" : " facts [" + commas(c.facts, [&](const Fact &f) { return fact(e.vars, f); }) + "]";
-				out += c.holds.empty() ? "" : " holds [" + commas(c.holds, v) + "]";
 				out += c.borrows.empty() ? "" : " borrows [" + commas(c.borrows, v) + "]";
 				out += "\n";
 			}
@@ -243,11 +239,6 @@ struct Printer {
 						const std::string last = x.new_ ? "Full(" + atom(*x.new_) + ")" : "Empty";
 						const std::string all = x.args.empty() ? last : atoms(x.args) + ", " + last;
 						out += "    " + v(x.dst) + ": " + ty(x.ty) + " = swap " + opref(x.op) + "(" + all + ")\n";
-						break;
-					}
-					case Stmt::HOLD: {
-						const Stmt::Hold &x = st.as<Stmt::Hold>();
-						out += "    " + v(x.dst) + ": " + ty(x.ty) + " = hold Empty\n";
 						break;
 					}
 				}

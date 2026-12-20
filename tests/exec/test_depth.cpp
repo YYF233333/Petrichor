@@ -16,21 +16,22 @@ namespace {
 using namespace petrichor;
 using namespace petrichor::exec;
 
-// rt.depth reads the thread's count; rt.fail[K] gives K's row of ops::FAULTS.
+// rt.depth reads the thread's count; a request that fails K gives K's row of
+// ops::FAULTS.
 class DepthHost : public Host {
 public:
 	bool bind_storage(const Image &p_image, uint32_t p_storage, StorageFns &r_fns, std::string &r_error) override {
 		r_fns = { [](Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth), r_out[1] = 1; }, nullptr, nullptr };
 		return p_image.str(p_image.program().storages[p_storage].name) == "rt.depth";
 	}
-	bool bind_request(const Image &p_image, uint32_t, const std::vector<k::TyId> &p_static, RequestFn &r_fn, std::string &) override {
-		const k::TyNode::Named &kind = p_image.program().types[p_static[0]].as<k::TyNode::Named>();
+	bool bind_request(const Image &p_image, uint32_t p_request, const std::vector<k::TyId> &, RequestFn &r_fn, std::string &) override {
+		const std::optional<k::Str> &fails = p_image.program().requests[p_request].fails;
 		r_fn = { [](Thread &, void *p_kind, const Slot *, Slot *r_payload) {
 					r_payload[0] = Slot(uintptr_t(p_kind));
 					return 0u;
 				},
-			reinterpret_cast<void *>(uintptr_t(ops::find_fault(p_image.str(kind.name)) - ops::FAULTS)) };
-		return true;
+			fails ? reinterpret_cast<void *>(uintptr_t(ops::find_fault(p_image.str(*fails)) - ops::FAULTS)) : nullptr };
+		return bool(fails);
 	}
 };
 

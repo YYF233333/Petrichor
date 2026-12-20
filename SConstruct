@@ -334,7 +334,7 @@ exec_gen_dir = build_dir + "/gen/exec/"
 lean_gen = ["build/gen/lean/KArtifact/" + f for f in ("Codec.lean", "Main.lean", "format.txt")]
 env.Command(
     [exec_gen_dir + "kformat.gen.h", exec_gen_dir + "kformat.gen.cpp"] + lean_gen,
-    [File("lean/CoreK/Syntax.lean"), File("lean/CoreK/Check.lean"), File("src/exec/format_gen.py")],
+    [File("lean/CoreK/Syntax.lean"), File("lean/CoreK/Check.lean"), File("src/exec/format_gen.py")] + [File(f) for f in format_gen.checker_files("lean/CoreK/Check.lean")],
     Action(lambda target, source, env: format_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(target[1]), "build/gen/lean"), "Generating the Core-K artifact format"),
 )
 env.Command(

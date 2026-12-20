@@ -1,5 +1,5 @@
 storage rt.depth(): int ro
-request rt.fail(Site) { failed(Fault) fault }
+request failDepth(Site) fails CallDepth { failed(Fault) fault }
 contract main(Ctx, int) -> (int) ctx sync final { ok fault }
 contract rec(Ctx, int) -> (int) delta 1 { ok fault }
 block main check uses [c, n]
@@ -29,7 +29,7 @@ go():
 done(r1: int):
     end ok(r1)
 deep():
-    ask rt.fail[CallDepth](L2_5_11) @L2_5_11 {
+    ask failDepth(L2_5_11) @L2_5_11 {
         failed(e2) -> failed(e2)
     }
 failed(f: Fault):
@@ -70,7 +70,7 @@ go():
         fault(e) -> failed(e)
     }
 deep():
-    ask rt.fail[CallDepth](L5_12_20) @L5_12_20 {
+    ask failDepth(L5_12_20) @L5_12_20 {
         failed(e2) -> failed(e2)
     }
 failed(f: Fault):

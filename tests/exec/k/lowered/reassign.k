@@ -1,39 +1,39 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
+request make(int) { made(Node) failed(Fault) fault }
 contract three(int) -> (int) { ok fault }
 contract later(int) -> (int) { ok fault }
 contract body(int) -> (int) ctx run final { ok fault stop }
-block three made1 uses [k_0] holds [z_2]
-block three made2 uses [k_0, z_2] holds [z_2, z_4]
-block three made3 uses [k_0, z_2, z_4] holds [z_2, z_4, z_6]
-block three rel4 uses [k_0, z_4, z_6] holds [z_6, z_4]
-block three rel5 uses [k_0, z_4, z_6] holds [z_6]
-block three rel6 uses [k_0, z_4, z_6]
-block three failed7 uses [z_2, z_4] holds [z_2, z_4]
-block three rel8 uses [z_2, z_8] holds [z_2]
+block three made1 uses [k_0]
+block three made2 uses [k_0, z_2]
+block three made3 uses [k_0, z_2, z_4]
+block three rel4 uses [k_0, z_4, z_6]
+block three rel5 uses [k_0, z_6]
+block three rel6 uses [k_0]
+block three failed7 uses [z_2, z_4]
+block three rel8 uses [z_2, z_8]
 block three rel9 uses [z_8]
-block three failed10 uses [z_2] holds [z_2]
+block three failed10 uses [z_2]
 block three rel11 uses [z_10]
-block later made1 uses [k_0, u_1] holds [u_1, z_3]
-block later made2 uses [k_0, u_1, z_3] holds [u_1, z_3, z_5]
-block later rel3 uses [k_0, z_3, z_5] holds [z_5, z_3]
-block later rel4 uses [k_0, z_3, z_5] holds [z_5]
-block later rel5 uses [k_0, z_3, z_5]
-block later rel6 uses [k_0, z_3, z_5] holds [z_5, z_3, o_6]
-block later failed7 uses [u_1, z_3] holds [u_1, z_3]
-block later rel8 uses [u_1, z_9] holds [u_1]
+block later made1 uses [k_0, t_1]
+block later made2 uses [k_0, t_1, z_3]
+block later rel3 uses [k_0, z_3, z_5]
+block later rel4 uses [k_0, z_5]
+block later rel5 uses [k_0]
+block later rel6 uses [k_0, z_3, z_5]
+block later failed7 uses [t_1, z_3]
+block later rel8 uses [t_1, z_9]
 block later rel9 uses [z_9]
-block later rel10 uses [z_9] holds [o_10]
-block later failed11 uses [u_1] holds [u_1]
+block later rel10 uses [z_9]
+block later failed11 uses [t_1]
 block later rel12 uses [z_13]
-block later rel13 uses [z_13] holds [o_14]
-block body made1 uses [k_0] holds [z_2]
-block body made2 uses [k_0, z_2] holds [z_2, z_4]
-block body made3 uses [k_0, z_2, z_4] holds [z_2, z_4, z_6]
-block body rel4 uses [k_0, z_4, z_6] holds [z_6, z_4]
-block body failed5 uses [z_2, z_4] holds [z_2, z_4]
-block body failed6 uses [z_2] holds [z_2]
+block later rel13 uses [z_13]
+block body made1 uses [k_0]
+block body made2 uses [k_0, z_2]
+block body made3 uses [k_0, z_2, z_4]
+block body rel4 uses [k_0, z_4, z_6]
+block body failed5 uses [z_2, z_4]
+block body failed6 uses [z_2]
 
 three(int) -> (int) {
 start0(k_0: int):
@@ -87,7 +87,7 @@ failed12(z_12: Fault):
 
 later(int) -> (int) {
 start0(k_0: int):
-    u_1: Empty+Node = hold Empty
+    t_1: Empty+Node = pure Empty()
     ask make(2) @L2_1_9 {
         made(y_2) -> made1(y_2)
         failed(y_12) -> failed11(y_12)
@@ -98,7 +98,7 @@ made1(z_3: Node):
         failed(y_8) -> failed7(y_8)
     }
 made2(z_5: Node):
-    case u_1 {
+    case t_1 {
         Empty() -> rel3()
         Full(o_7) -> rel6(o_7)
     }
@@ -121,7 +121,7 @@ failed7(z_9: Fault):
         reply() -> rel8()
     }
 rel8():
-    case u_1 {
+    case t_1 {
         Empty() -> rel9()
         Full(o_11) -> rel10(o_11)
     }
@@ -132,7 +132,7 @@ rel10(o_10: Node):
         reply() -> rel9()
     }
 failed11(z_13: Fault):
-    case u_1 {
+    case t_1 {
         Empty() -> rel12()
         Full(o_15) -> rel13(o_15)
     }

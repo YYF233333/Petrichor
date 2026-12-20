@@ -18,10 +18,9 @@ on:
       - "lean/lakefile.toml"
       - "lean/lake-manifest.json"
       - "lean/lean-toolchain"
-      # The executor's artifact format and its tests (src/exec/format_gen.py).
-      - "lean/CoreK/Syntax.lean"
-      - "lean/CoreK/Text.lean"
-      - "lean/CoreK/Check.lean"
+      # The executor's artifact format and its tests (src/exec/format_gen.py):
+      # the syntax, its text and the checker with the modules it imports.
+      - "lean/CoreK/*.lean"
       - "!tests/core-e/**"
       - "!tests/lean-runtime/**"
       - "!.github/workflows/lean.yml"

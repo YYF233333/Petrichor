@@ -1,6 +1,6 @@
 type Object = class
 storage rt.depth(): int ro
-request rt.fail(Site) { failed(Fault) fault }
+request failDepth(Site) fails CallDepth { failed(Fault) fault }
 request engine.call(Object, int, bool) yields { ok() }
 contract _notification(Ctx, Object, int) -> () ctx sync final { ok fault }
 contract dive(Ctx, Object, int) -> () delta 1 { ok fault }
@@ -34,7 +34,7 @@ go():
         fault(e) -> failed(e)
     }
 limit():
-    ask rt.fail[CallDepth](L4_9_25) @L4_9_25 {
+    ask failDepth(L4_9_25) @L4_9_25 {
         failed(e2) -> failed(e2)
     }
 failed(f: Fault):

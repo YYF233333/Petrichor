@@ -159,15 +159,16 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	const k::Request &r = p_image.program().requests[p_request];
 	const std::string name = p_image.str(r.name);
 	std::lock_guard<std::mutex> lock(mutex);
-	// rt.fail[K](Site) { failed(Fault) fault }: raises the ProgramError K.
-	if (name == "rt.fail") {
-		const ops::Fault *kind = p_static.size() == 1 ? ops::find_fault(name_of(p_image, p_static[0])) : nullptr;
+	// A request that fails K, (Site) { failed(Fault) fault }: raises the
+	// ProgramError K at the site.
+	if (r.fails) {
+		const ops::Fault *kind = ops::find_fault(p_image.str(*r.fails));
 		if (!kind) {
-			r_error = "rt.fail names no fault kind of src/ops/ops.txt";
+			r_error = "it fails with no fault kind of src/ops/ops.txt";
 			return false;
 		}
-		if (r.params.size() != 1 || kind_of(p_image, r.params[0]) != ValueKind::SITE || r.replies.size() != 1 || !fault_reply(p_image, r, 0)) {
-			r_error = "the run time's rt.fail has another form";
+		if (!p_static.empty() || r.params.size() != 1 || kind_of(p_image, r.params[0]) != ValueKind::SITE || r.replies.size() != 1 || !fault_reply(p_image, r, 0)) {
+			r_error = "a request that fails has another form";
 			return false;
 		}
 		r_fn = { &Runtime::fail, reinterpret_cast<void *>(uintptr_t(kind - ops::FAULTS)) };

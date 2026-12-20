@@ -1,21 +1,21 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
+request make(int) { made(Node) failed(Fault) fault }
 contract ping(int) -> (int) { ok fault }
-block ping made1 uses [k_0] holds [z_2]
-block ping made2 uses [k_0, z_2] holds [z_2, z_4]
-block ping even_4 uses [k_0, z_4] holds [a_5, z_4]
-block ping odd_5 uses [k_0, z_4] holds [a_7, z_4]
-block ping false7 uses [k_0, z_4, a_5, i_6] holds [a_5, z_4]
-block ping rel8 uses [a_5, i_6] holds [a_5]
+block ping made1 uses [k_0]
+block ping made2 uses [k_0, z_2]
+block ping even_4 uses [k_0, z_4]
+block ping odd_5 uses [k_0, z_4]
+block ping false7 uses [k_0, z_4, a_5, i_6]
+block ping rel8 uses [a_5, i_6]
 block ping rel9 uses [i_6]
-block ping true10 uses [k_0, z_4, a_5, i_6] holds [a_5, z_4]
-block ping made11 uses [k_0, z_4, a_7, j_8] holds [a_7, z_4, z_13]
-block ping rel12 uses [k_0, z_4, j_8, z_13] holds [z_13, z_4]
-block ping failed13 uses [a_7, z_4] holds [a_7, z_4]
-block ping rel14 uses [a_7, z_16] holds [a_7]
+block ping true10 uses [k_0, z_4, a_5, i_6]
+block ping made11 uses [k_0, z_4, a_7, j_8]
+block ping rel12 uses [k_0, z_4, j_8, z_13]
+block ping failed13 uses [a_7, z_4]
+block ping rel14 uses [a_7, z_16]
 block ping rel15 uses [z_16]
-block ping failed16 uses [z_2] holds [z_2]
+block ping failed16 uses [z_2]
 block ping rel17 uses [z_18]
 
 ping(int) -> (int) {

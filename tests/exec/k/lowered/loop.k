@@ -1,23 +1,22 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
-request use(Node) { used(int) failed(Fault) fault }
-contract count(Node, int) -> (int) take [0] { ok fault }
-block count start0 holds [o_0]
-block count loop_2 uses [o_0, k_1] holds [o_0]
-block count done_3 uses [o_0, k_1] holds [o_0]
-block count false5 uses [o_0, k_1, i_2, acc_3] holds [o_0]
-block count true6 uses [o_0, k_1, i_2, acc_3] holds [o_0]
-block count made7 uses [o_0, k_1, i_2, acc_3] holds [o_0, z_7]
-block count used8 uses [o_0, k_1, i_2, acc_3, z_7] holds [o_0, z_7]
-block count false10 uses [o_0, k_1, i_2, acc_3, z_7, z_9] holds [o_0, z_7]
-block count rel11 uses [o_0, k_1, i_2, acc_3, z_7, z_9, t_11, t_12] holds [o_0]
-block count true12 uses [o_0, k_1, i_2, acc_3, z_7, z_9] holds [o_0, z_7]
-block count rel13 uses [o_0, k_1, i_2, acc_3, z_7, z_9] holds [o_0]
-block count failed14 uses [o_0, z_7] holds [o_0, z_7]
-block count rel15 uses [o_0, z_14] holds [o_0]
+request make(int) { made(Node) failed(Fault) fault }
+request use(Node) borrow [0] { used(int) failed(Fault) fault }
+contract count(Node, int) -> (int) { ok fault }
+block count loop_2 uses [o_0, k_1]
+block count done_3 uses [o_0, k_1]
+block count false5 uses [o_0, k_1, i_2, acc_3]
+block count true6 uses [o_0, k_1, i_2, acc_3]
+block count made7 uses [o_0, k_1, i_2, acc_3]
+block count used8 uses [o_0, k_1, i_2, acc_3, z_7]
+block count false10 uses [o_0, k_1, i_2, acc_3, z_7, z_9]
+block count rel11 uses [o_0, k_1, i_2, acc_3, z_9, t_11, t_12]
+block count true12 uses [o_0, k_1, i_2, acc_3, z_7, z_9]
+block count rel13 uses [o_0, k_1, i_2, acc_3, z_9]
+block count failed14 uses [o_0, z_7]
+block count rel15 uses [o_0, z_14]
 block count rel16 uses [z_14]
-block count failed17 uses [o_0] holds [o_0]
+block count failed17 uses [o_0]
 block count rel18 uses [z_16]
 block count rel19 uses [r_4]
 

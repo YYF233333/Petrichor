@@ -470,22 +470,13 @@ std::string run_case(const ScriptCase &p_case, const uint8_t *p_artifact, size_t
 		std::vector<uint64_t> given, handed;
 		const Slot *v = out.values.data();
 		if (out.exit == ExitKind::OK) {
-			std::vector<uint32_t> give;
-			for (const ExitSpec &x : c.exits) {
-				if (x.kind == ExitKind::OK) {
-					give = x.give;
-				}
-			}
-			std::vector<const Slot *> at;
+			// An output whose type carries a holding hands it to the caller.
 			for (TyId t : c.outputs) {
-				at.push_back(v);
 				shown.push_back(show(*image, t, v));
-				v += image->width(t);
-			}
-			for (uint32_t g : give) {
-				if (g < c.outputs.size()) {
-					tokens(*image, c.outputs[g], at[g], given);
+				if (image->owns(t)) {
+					tokens(*image, t, v, given);
 				}
+				v += image->width(t);
 			}
 		} else {
 			shown.push_back((out.exit == ExitKind::FAULT ? "fault" : "reason") + std::to_string(v[0]));

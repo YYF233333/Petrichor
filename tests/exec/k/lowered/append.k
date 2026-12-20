@@ -1,25 +1,25 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
-request use(Node) { used(int) }
+request make(int) { made(Node) failed(Fault) fault }
+request use(Node) borrow [0] { used(int) }
 contract acc(int) -> (int) { ok fault }
-block acc made1 uses [k_0] holds [z_2]
-block acc out2 uses [k_0, z_2] holds [z_2, h_20]
-block acc loop_3 uses [k_0, z_2] holds [z_2, x_3]
-block acc out4 uses [k_0, z_2, x_3, i_4] holds [z_2, x_3]
-block acc false5 uses [k_0, z_2, x_3, i_4] holds [z_2, x_3]
-block acc used6 uses [k_0, z_2, x_3, i_4] holds [z_2, x_3]
-block acc true7 uses [k_0, z_2, x_3, i_4] holds [z_2, x_3]
-block acc made8 uses [k_0, z_2, x_3, i_4] holds [z_2, x_3, z_10]
-block acc rel9 uses [k_0, z_2, i_4, z_10, x_3] holds [z_2, z_10]
-block acc failed10 uses [z_2, x_3] holds [z_2, x_3]
-block acc rel11 uses [z_2, z_13] holds [z_2]
+block acc made1 uses [k_0]
+block acc out2 uses [k_0, z_2]
+block acc loop_3 uses [k_0, z_2]
+block acc out4 uses [k_0, z_2, x_3, i_4]
+block acc false5 uses [k_0, z_2, x_3, i_4]
+block acc used6 uses [k_0, z_2, x_3, i_4]
+block acc true7 uses [k_0, z_2, x_3, i_4]
+block acc made8 uses [k_0, z_2, x_3, i_4]
+block acc rel9 uses [k_0, z_2, i_4, z_10]
+block acc failed10 uses [z_2, x_3]
+block acc rel11 uses [z_2, z_13]
 block acc rel12 uses [z_13]
-block acc made13 uses [k_0, z_2] holds [z_2, z_16]
-block acc failed14 uses [z_2] holds [z_2]
+block acc made13 uses [k_0, z_2]
+block acc failed14 uses [z_2]
 block acc rel15 uses [z_18]
-block acc rel16 uses [k_0, z_2, r_19] holds [z_2]
-block acc rel17 uses [k_0, z_2, r_19]
+block acc rel16 uses [k_0, z_2, r_19]
+block acc rel17 uses [k_0, r_19]
 
 acc(int) -> (int) {
 start0(k_0: int):

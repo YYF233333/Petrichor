@@ -1,30 +1,29 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
-request use(Node) { used(int) failed(Fault) fault }
-request wait(Node) { reply(Ticket[int]) }
-contract task(Node, int) -> (int) ctx run take [0] { ok fault stop }
-block task start0 holds [o_0]
-block task made1 uses [o_0, k_1] holds [o_0, z_3]
-block task reply2 uses [o_0, k_1, z_3] holds [o_0, z_3]
-block task made3 uses [o_0, k_1, z_3, z_5] holds [o_0, z_3, z_7]
-block task woke4 uses [o_0, k_1, z_3, z_5, z_7] holds [o_0, z_3, z_7]
-block task used5 uses [o_0, k_1, z_3, z_5, z_7, z_8] holds [o_0, z_3, z_7]
-block task rel6 uses [o_0, k_1, z_3, z_5, z_7, t_11] holds [o_0, z_3]
-block task rel7 uses [o_0, k_1, z_3, z_5, t_11, z_7] holds [o_0]
+request make(int) { made(Node) failed(Fault) fault }
+request use(Node) borrow [0] { used(int) failed(Fault) fault }
+request wait(Node) borrow [0] { reply(Ticket[int]) }
+contract task(Node, int) -> (int) ctx run { ok fault stop }
+block task made1 uses [o_0, k_1]
+block task reply2 uses [o_0, k_1, z_3]
+block task made3 uses [o_0, k_1, z_3, z_5]
+block task woke4 uses [o_0, k_1, z_3, z_5, z_7]
+block task used5 uses [o_0, k_1, z_3, z_5, z_7, z_8]
+block task rel6 uses [o_0, k_1, z_3, z_5, t_11]
+block task rel7 uses [o_0, k_1, z_5, t_11]
 block task rel8 uses [t_11]
-block task failed9 uses [o_0, z_3, z_7] holds [o_0, z_3, z_7]
-block task rel10 uses [o_0, z_3, z_13] holds [o_0, z_3]
-block task rel11 uses [o_0, z_13] holds [o_0]
+block task failed9 uses [o_0, z_3, z_7]
+block task rel10 uses [o_0, z_3, z_13]
+block task rel11 uses [o_0, z_13]
 block task rel12 uses [z_13]
-block task stopped13 uses [o_0, z_3, z_7] holds [o_0, z_3, z_7]
-block task rel14 uses [o_0, z_3, z_14] holds [o_0, z_3]
-block task rel15 uses [o_0, z_14] holds [o_0]
+block task stopped13 uses [o_0, z_3, z_7]
+block task rel14 uses [o_0, z_3, z_14]
+block task rel15 uses [o_0, z_14]
 block task rel16 uses [z_14]
-block task failed17 uses [o_0, z_3] holds [o_0, z_3]
-block task rel18 uses [o_0, z_18] holds [o_0]
+block task failed17 uses [o_0, z_3]
+block task rel18 uses [o_0, z_18]
 block task rel19 uses [z_18]
-block task failed20 uses [o_0] holds [o_0]
+block task failed20 uses [o_0]
 block task rel21 uses [z_20]
 
 task(Node, int) -> (int) {

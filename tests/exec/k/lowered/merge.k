@@ -1,16 +1,16 @@
 type Node = class
 request release(Node) take [0] releases { reply() }
-request make(int) { made(Node) give [0] failed(Fault) fault }
-request use(Node) { used(int) failed(Fault) fault }
+request make(int) { made(Node) failed(Fault) fault }
+request use(Node) borrow [0] { used(int) failed(Fault) fault }
 contract pick(bool, int) -> (int) { ok fault }
-block pick out1 uses [c_0, k_1] holds [r_11]
+block pick out1 uses [c_0, k_1]
 block pick false2 uses [c_0, k_1]
-block pick made3 uses [c_0, k_1] holds [z_3]
+block pick made3 uses [c_0, k_1]
 block pick true5 uses [c_0, k_1]
-block pick made6 uses [c_0, k_1] holds [z_8]
-block pick used8 uses [c_0, k_1, r_11] holds [r_11]
-block pick rel9 uses [c_0, k_1, r_11, z_13]
-block pick failed10 uses [r_11] holds [r_11]
+block pick made6 uses [c_0, k_1]
+block pick used8 uses [c_0, k_1, r_11]
+block pick rel9 uses [c_0, k_1, z_13]
+block pick failed10 uses [r_11]
 block pick rel11 uses [z_15]
 
 pick(bool, int) -> (int) {

@@ -126,7 +126,7 @@ case exec/k/lowered/give.k f 3
 reply 0 obj70 obj71
 reply 0
 reply 0
-expect two(3); release(obj70); release(obj71) => ok(3) gives []
+expect two(3); release(obj71); release(obj70) => ok(3) gives []
 
 case exec/k/lowered/order.k order 3
 reply 0 4 5
@@ -279,6 +279,68 @@ reply 0 obj2
 reply 0
 reply 0
 expect find(1); make(2); release(obj2); release(obj5) => ok(7) gives []
+
+case exec/k/lowered/take.k g obj1 obj2
+reply 0
+reply 0
+expect release(obj2); release(obj1) => ok(1) gives []
+
+case exec/k/lowered/jump-take.k f 3
+reply 0 obj5
+reply 0
+expect make(3); release(obj5) => ok(3) gives []
+
+case exec/k/lowered/param-at.k f 3
+reply 0 obj5
+reply 0 1
+reply 0
+expect make(1); use(obj5); release(obj5) => ok(3) gives []
+
+case exec/k/lowered/replace-move.k steal 3
+reply 0 obj1
+reply 0 obj2
+reply 0
+reply 0
+expect make(1); make(2); release(obj1); release(obj2) => ok(3) gives []
+
+case exec/k/lowered/case-replace.k f 3
+reply 0 obj1
+reply 0 Full(obj5)
+reply 0
+reply 0
+expect make(1); find(2); release(obj1); release(obj5) => ok(3) gives []
+
+case exec/k/lowered/replace-case.k f 3
+reply 0 Full(obj5)
+reply 0
+expect find(2); release(obj5) => ok(3) gives []
+
+case exec/k/lowered/div.k quot 7 2
+reply 0 obj5
+reply 0
+expect make(1); release(obj5) => ok(3) gives []
+
+case exec/k/lowered/div.k quot 7 0
+reply 0 obj5
+reply 0 fault4
+reply 0
+expect make(1); failDiv(site); release(obj5) => fault(fault4) gives []
+
+case exec/k/lowered/div.k quot7 15
+expect  => ok(2) gives []
+
+case exec/k/lowered/div.k quot0 15
+reply 0 fault4
+expect failDiv(site) => fault(fault4) gives []
+
+case exec/k/lowered/unset.k wrap 2
+reply 0 obj5
+reply 0 1
+reply 0 obj6
+reply 0 1
+reply 0
+reply 0
+expect make(0); use(obj5); make(1); use(obj6); release(obj5); release(obj6) => ok(2) gives []
 
 case exec/k/lowered/after.k after 1
 reply 0 obj1

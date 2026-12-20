@@ -26,8 +26,9 @@ An artifact is a header of HEADER_WORDS words, then the body: the string
 table (a count, then each string as its byte length and its UTF-8 bytes,
 zero-padded to a word) and the Program. The header holds the magic, the
 format id, the body's length in words and its FNV-1a hash, and the admission
-record: the fingerprint of the checker that admitted the program and the
-hash it admitted, both 0 when no checker did. Every item takes at least one
+record: the fingerprint of the checker that admitted the program (the text
+of Check.lean and of the CoreK modules it imports) and the hash it admitted,
+both 0 when no checker did. Every item takes at least one
 word, so a count above the words left is a corrupt artifact, found before
 anything is allocated.
 
@@ -295,7 +296,7 @@ def cxx_header(fmt, format_id, checker_id):
         f"constexpr uint32_t MAGIC = 0x{MAGIC:08X};\n",
         f"constexpr uint32_t HEADER_WORDS = {HEADER_WORDS};\n",
         f"// The hash of the format's canonical text.\nconstexpr uint64_t FORMAT_ID = 0x{format_id:016X}ull;\n",
-        f"// The fingerprint of lean/CoreK/Syntax.lean and Check.lean: the checker\n// whose admission this build accepts.\nconstexpr uint64_t CHECKER_ID = 0x{checker_id:016X}ull;\n\n",
+        f"// The fingerprint of lean/CoreK/Check.lean and the CoreK modules it imports:\n// the checker whose admission this build accepts.\nconstexpr uint64_t CHECKER_ID = 0x{checker_id:016X}ull;\n\n",
         "// The index of a string in Artifact::strings.\nusing Str = uint32_t;\n",
     ]
     for name, (kind, body) in fmt.types.items():
@@ -564,7 +565,7 @@ open CoreK
 
 def magic : UInt32 := {magic}
 def formatId : UInt64 := {format_id}
-/-- The fingerprint of lean/CoreK/Syntax.lean and Check.lean. -/
+/-- The fingerprint of lean/CoreK/Check.lean and the CoreK modules it imports. -/
 def checkerId : UInt64 := {checker_id}
 
 structure Enc where
@@ -807,11 +808,29 @@ def main (args : List String) : IO UInt32 := do
 """
 
 
+def checker_files(check):
+    """Check.lean and the CoreK modules it imports, directly or not, each
+    after the modules it imports."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(check)))
+    order = []
+
+    def visit(path):
+        if path in order:
+            return
+        with open(path, encoding="utf-8") as file:
+            for module in re.findall(r"(?m)^import (CoreK\.[\w.]+)\s*$", file.read()):
+                visit(os.path.join(root, *module.split(".")) + ".lean")
+        order.append(path)
+
+    visit(os.path.abspath(check))
+    return order
+
+
 def generate(syntax, check, out_h, out_cpp, lean_dir):
     fmt = Format(read_types(syntax))
     format_id = fnv64(fmt.text().encode())
     checker = b""
-    for path in (syntax, check):
+    for path in checker_files(check):
         with open(path, "rb") as file:
             checker += file.read().replace(b"\r\n", b"\n")
     checker_id = fnv64(checker)

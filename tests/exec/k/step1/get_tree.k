@@ -1,7 +1,7 @@
 type Node = class
 type SceneTree = class
 storage rt.object_alive(Node): bool ro shared
-request rt.fail(Site) { failed(Fault) fault }
+request failFreed(Site) fails ObjectFreed { failed(Fault) fault }
 request engine.call(Node) yields { ok(SceneTree) null(Fault) fault }
 contract tree_of(Ctx, Node) -> (SceneTree) ctx sync final { ok fault }
 block tree_of check uses [self]
@@ -27,7 +27,7 @@ call():
 done(t1: SceneTree):
     end ok(t1)
 gone():
-    ask rt.fail[ObjectFreed](L3_12_22) @L3_12_22 {
+    ask failFreed(L3_12_22) @L3_12_22 {
         failed(e2) -> failed(e2)
     }
 failed(f: Fault):
