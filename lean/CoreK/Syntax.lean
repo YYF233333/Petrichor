@@ -149,7 +149,7 @@ structure Entry where
 
 /-! ## Σ -/
 
-inductive Ctx where
+inductive ExecCtx where
   | sync
   | run
   deriving Repr, BEq, DecidableEq, Inhabited
@@ -178,7 +178,7 @@ structure Contract where
   typeParams : Array TypeParam
   inputs : Array TyId
   outputs : Array TyId
-  ctx : Option Ctx
+  ctx : Option ExecCtx
   /-- Active call depth increment δ ∈ {0, 1}. -/
   delta : Option Bool
   thread : Option String

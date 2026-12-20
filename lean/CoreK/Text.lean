@@ -527,8 +527,8 @@ partial def parseContract : P Contract := do
   let ctx ← if ← isKw "ctx" then
       advance
       match ← ident with
-      | "sync" => pure (some Ctx.sync)
-      | "run" => pure (some Ctx.run)
+      | "sync" => pure (some ExecCtx.sync)
+      | "run" => pure (some ExecCtx.run)
       | k => P.fail s!"expected sync or run, found '{k}'"
     else pure none
   let delta ← if ← isKw "delta" then
