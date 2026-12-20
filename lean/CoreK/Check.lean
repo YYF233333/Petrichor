@@ -1,9 +1,10 @@
 /-
 Admission checker for Core-K (spec §8.2.3).
 
-`check` implements invariants 1 and 2 on the subset described below, plus the two pieces of invariant 5 that the soundness
-theorem needs (a `call` names an entry of the program that has a contract, and
-each `end` is an exit that contract allows). Invariants 3, 4 and 5 as a whole
+`check` implements invariants 1 and 2 on the subset described below, plus the
+pieces of invariant 5 that the soundness theorem needs (a `call` names an entry
+of the program that has a contract and is not final, each `end` is an exit
+that contract allows, and only a final entry's `end` hands holdings on). Invariants 3, 4 and 5 as a whole
 are behind `checkInv3`, `checkInv4` and `checkInv5`, which report that they are
 not implemented; `admit` runs all five.
 
