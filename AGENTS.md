@@ -30,7 +30,7 @@ Make every text self-contained for its reader, including replies, agent instruct
   - what cannot be changed back compatibly: run-time meaning of legal code, stored formats and user-facing promises;
   - the roadmap (`docs/architecture.md` §5 and `BACKLOG.md`);
   - any new component, pass or process.
-- Decide the rest yourself and list it in the report for the owner to overrule: cases settled by the spec, cases left open (as compile errors recorded as open questions in the spec) and details of an agreed design.
+- Decide the rest yourself and list it in the report for the owner to overrule: cases settled by the spec, cases left open as compile errors, each listed as a pending choice (`docs/principles.md` 6.3), and details of an agreed design.
 - Lead with what could change the owner's decision. Show where observations differ from expectations and what the owner may have missed. Identify your own assumptions as yours. Approval covers the choice presented, including its scope.
 - Tell collaborators what decision is open and what depends on it. When a finding changes the expected benefit, scope or next action, send the observation and its source while the choice is still open. Continue work that stands either way.
 - The receiver of a brief or a report checks what it states against the tree and the session record before acting on it, and reads the decisive input, code or raw output firsthand. Check what actually ran before interpreting a zero. A rerun with the same filter cannot reveal what the filter left out.
