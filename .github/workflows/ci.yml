@@ -87,6 +87,45 @@ jobs:
       # SCons touches cache hits. Drop superseded objects before saving.
       - run: &trim_cache find .scons_cache -mindepth 2 -type f ! -newer "$RUNNER_TEMP/scons-start" -delete
 
+  # The executor inside Godot: the GDExtension library (scons library) runs
+  # tests/exec/project/main.gd headless on the artifacts that the compiler
+  # tests' build encodes (tests/exec/run.py), and fails with any check.
+  exec_godot:
+    runs-on: ubuntu-24.04
+    env:
+      GODOT: 4.8-stable
+      SCONS_CACHE: ${{ github.workspace }}/.scons_cache
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1 thirdparty/godot-cpp
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install scons==4.9.1
+      - uses: ./.github/actions/lean
+      - id: llvm
+        uses: ./.github/actions/llvm
+      - id: toolchain
+        run: echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: .scons_cache
+          key: exec-godot-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/CoreE.lean', 'lean/Problems/Goals.lean', 'lean/Problems/P90.lean', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/exec/**') }}
+          restore-keys: exec-godot-${{ steps.toolchain.outputs.key }}-
+      - run: *start_cache
+      - run: scons -j"$(nproc)" compiler_tests library
+      - run: *trim_cache
+      - uses: actions/cache@v4
+        id: editor
+        with:
+          path: godot
+          key: editor-linux-x86_64-${{ env.GODOT }}
+      - if: steps.editor.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/$GODOT/Godot_v${GODOT}_linux.x86_64.zip"
+          unzip -q godot.zip -d godot
+      - run: python tests/exec/run.py godot/Godot_v*_linux.x86_64
+
   # Off on rebuild-0.6: it builds the editor library and runs tests/engine
   # and tests/acceptance, which went with the 0.5 implementation.
   linux_smoke:
