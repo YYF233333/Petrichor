@@ -19,5 +19,8 @@ const Fixture *fixtures(size_t &r_count);
 const Fixture *find_fixture(const std::string &p_path);
 // tests/exec/runs.txt.
 const char *script_runs();
+// What `corek-trace --print` gives for it: a line per case, in order, the
+// case's result on Lean's semantics in the form of its expect or exit line.
+const char *traced_runs();
 
 } // namespace petrichor::tests

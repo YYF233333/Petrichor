@@ -808,21 +808,24 @@ def main (args : List String) : IO UInt32 := do
 """
 
 
-def checker_files(check):
-    """Check.lean and the CoreK modules it imports, directly or not, each
-    after the modules it imports."""
-    root = os.path.dirname(os.path.dirname(os.path.abspath(check)))
+def lean_files(path, root="lean"):
+    """The Lean file and the modules of `root` it imports, directly or not,
+    each after the modules it imports. Modules outside `root` (Init, Std)
+    come with the toolchain."""
+    root = os.path.abspath(root)
     order = []
 
     def visit(path):
         if path in order:
             return
         with open(path, encoding="utf-8") as file:
-            for module in re.findall(r"(?m)^import (CoreK\.[\w.]+)\s*$", file.read()):
-                visit(os.path.join(root, *module.split(".")) + ".lean")
+            for module in re.findall(r"(?m)^import ([\w.]+)\s*$", file.read()):
+                imported = os.path.join(root, *module.split(".")) + ".lean"
+                if os.path.exists(imported):
+                    visit(imported)
         order.append(path)
 
-    visit(os.path.abspath(check))
+    visit(os.path.abspath(path))
     return order
 
 
@@ -830,7 +833,7 @@ def generate(syntax, check, out_h, out_cpp, lean_dir):
     fmt = Format(read_types(syntax))
     format_id = fnv64(fmt.text().encode())
     checker = b""
-    for path in checker_files(check):
+    for path in lean_files(check, os.path.dirname(os.path.dirname(os.path.abspath(check)))):
         with open(path, "rb") as file:
             checker += file.read().replace(b"\r\n", b"\n")
     checker_id = fnv64(checker)

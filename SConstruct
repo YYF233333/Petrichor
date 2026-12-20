@@ -334,7 +334,7 @@ exec_gen_dir = build_dir + "/gen/exec/"
 lean_gen = ["build/gen/lean/KArtifact/" + f for f in ("Codec.lean", "Main.lean", "format.txt")]
 env.Command(
     [exec_gen_dir + "kformat.gen.h", exec_gen_dir + "kformat.gen.cpp"] + lean_gen,
-    [File("lean/CoreK/Syntax.lean"), File("lean/CoreK/Check.lean"), File("src/exec/format_gen.py")] + [File(f) for f in format_gen.checker_files("lean/CoreK/Check.lean")],
+    [File("lean/CoreK/Syntax.lean"), File("lean/CoreK/Check.lean"), File("src/exec/format_gen.py")] + [File(f) for f in format_gen.lean_files("lean/CoreK/Check.lean")],
     Action(lambda target, source, env: format_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(target[1]), "build/gen/lean"), "Generating the Core-K artifact format"),
 )
 env.Command(
@@ -364,7 +364,8 @@ if "library" in COMMAND_LINE_TARGETS:
 
 
 # The Core-K programs of the tests as artifacts that Lean writes, each with
-# the text that Lean prints, embedded in the tests with tests/exec/runs.txt.
+# the text that Lean prints, embedded in the tests with tests/exec/runs.txt
+# and the result of each of its cases on Lean's semantics (corek-trace).
 def k_programs():
     found = []
     for root in ("tests/core-k", "tests/exec/k"):
@@ -387,6 +388,8 @@ def encode_fixtures(target, source, env):
     try:
         subprocess.run([lake, "-q", "build", "KArtifact", "k-artifact"], cwd="lean", check=True, capture_output=True, text=True)
         subprocess.run([lake, "exe", "k-artifact", *args], cwd="lean", check=True, capture_output=True, text=True)
+        subprocess.run([lake, "-q", "build", "corek-trace"], cwd="lean", check=True, capture_output=True, text=True)
+        traced = subprocess.run([lake, "exe", "corek-trace", "--print", os.path.abspath(str(source[0])), os.path.abspath("tests")], cwd="lean", check=True, capture_output=True, text=True).stdout
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd[:4])} failed:\n{error.stdout}{error.stderr}")
         return 1
@@ -406,6 +409,7 @@ def encode_fixtures(target, source, env):
         with open(str(source[0]), "rb") as file:
             runs = file.read().replace(b"\r\n", b"\n")
         out.write(f"static const char RUNS[] = {chars(runs)};\n")
+        out.write(f"static const char TRACED[] = {chars(traced.replace(chr(13), '').encode())};\n")
         out.write("static const Fixture FIXTURES[] = {\n")
         for i, name in enumerate(names):
             out.write(f'\t{{ "{name}", ARTIFACT_{i}, sizeof(ARTIFACT_{i}) - 1, TEXT_{i} }},\n')
@@ -415,7 +419,7 @@ def encode_fixtures(target, source, env):
 
 env.Command(
     exec_gen_dir + "fixtures.gen.inc",
-    [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(f) for f in lean_gen[:2]] + [File("lean/CoreK/" + f) for f in ("Syntax.lean", "Text.lean", "Check.lean")],
+    [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/Problems/P90.lean")],
     Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact"),
 )
 

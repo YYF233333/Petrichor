@@ -24,4 +24,8 @@ const char *script_runs() {
 	return RUNS;
 }
 
+const char *traced_runs() {
+	return TRACED;
+}
+
 } // namespace petrichor::tests
