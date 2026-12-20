@@ -1,0 +1,53 @@
+name: Lean
+
+# The Lean package in lean/, Core-K's checker with its proofs and Core-E's
+# lowering, on the cases in tests/core-k and tests/core-e. It reads nothing
+# else, and Fast CI, which builds the C++, leaves these paths out.
+on:
+  push:
+    branches: [dev, main, rebuild-0.6]
+    paths: &lean
+      - "lean/**"
+      - "tests/core-k/**"
+      - "tests/core-e/**"
+      - ".github/workflows/lean.yml"
+      - ".github/actions/lean/**"
+  pull_request:
+    branches: [dev, main]
+    paths: *lean
+  workflow_dispatch:
+
+concurrency:
+  group: lean-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lean:
+    name: ${{ matrix.platform }} Lean
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: windows
+          - os: ubuntu-22.04
+            platform: linux
+          - os: macos-15
+            platform: macos
+    defaults:
+      run:
+        working-directory: lean
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lean
+      - run: lean --version
+      - run: lake build
+      # The test programs read their cases from ../tests.
+      - run: lake exe corek-test
+      - run: lake exe coree-test

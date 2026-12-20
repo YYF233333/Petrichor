@@ -1,0 +1,74 @@
+name: Lean
+description: Puts the Lean release that lean/lean-toolchain names first on PATH
+
+# The release archive itself, which elan would fetch, without elan. Each
+# SHA-256 is the digest that GitHub gives the release asset. An archive
+# unpacks to about 3 GB: lean, lake, Init, Std and Lean's own clang, which
+# Lake compiles and links with.
+runs:
+  using: composite
+  steps:
+    - id: release
+      shell: bash
+      run: |
+        version=4.34.1
+        named=$(tr -d '\r' < "$GITHUB_WORKSPACE/lean/lean-toolchain")
+        if [ "$named" != "leanprover/lean4:v$version" ]; then
+          echo "lean/lean-toolchain names $named; .github/actions/lean/action.yml holds the checksums of v$version." >&2
+          exit 1
+        fi
+        case $RUNNER_OS-$RUNNER_ARCH in
+          Linux-X64)
+            archive=lean-$version-linux
+            sha256=47bf4bbd78f70c2e9670598ab7124d92b6efb7330ff33e5fbb4030f6fd72e4e4 ;;
+          macOS-ARM64)
+            archive=lean-$version-darwin_aarch64
+            sha256=65f22a4f047738ec742667b3247e836a86ebf06eabc12655c3dee00637e37866 ;;
+          Windows-X64)
+            archive=lean-$version-windows
+            sha256=667394ecf6708a228221eb4919c0bdb419966b7408bcf3089a9096a6f4ae62c9 ;;
+          *)
+            echo "Lean $version has no release archive for $RUNNER_OS-$RUNNER_ARCH." >&2
+            exit 1 ;;
+        esac
+        # macOS has shasum alone.
+        if command -v sha256sum > /dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+        {
+          echo "version=$version"
+          echo "archive=$archive"
+          echo "sha256=$sha256"
+          echo "sum=$sum"
+          echo "key=lean-$archive-$($sum < "$GITHUB_ACTION_PATH/action.yml" | cut -c 1-16)"
+        } >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/lean
+        key: ${{ steps.release.outputs.key }}
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        VERSION: ${{ steps.release.outputs.version }}
+        ARCHIVE: ${{ steps.release.outputs.archive }}
+        SHA256: ${{ steps.release.outputs.sha256 }}
+        SUM: ${{ steps.release.outputs.sum }}
+      run: |
+        curl -fsSL --retry 3 -o lean.tar.zst "https://github.com/leanprover/lean4/releases/download/v$VERSION/$ARCHIVE.tar.zst"
+        actual=$($SUM < lean.tar.zst | cut -d ' ' -f 1)
+        echo "SHA-256 of $ARCHIVE.tar.zst: $actual"
+        if [ "$actual" != "$SHA256" ]; then
+          echo "The release archive should have SHA-256 $SHA256." >&2
+          exit 1
+        fi
+        mkdir lean
+        zstd -dc lean.tar.zst | tar -xf - -C lean --strip-components 1
+        rm lean.tar.zst
+        du -sh lean
+
+    - shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$PWD/lean/bin"; else echo "$PWD/lean/bin"; fi >> "$GITHUB_PATH"

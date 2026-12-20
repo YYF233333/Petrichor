@@ -1,8 +1,8 @@
 name: Fast CI
 
-# Not for a push that changes only Markdown: no job here reads it but the
-# tour, which linux_smoke checks. A push that skips this workflow does not
-# cancel the run of an earlier push.
+# Not for a push that changes only Markdown, which no job here reads but the
+# tour that linux_smoke checks, or only what the Lean workflow builds. A push
+# that skips this workflow does not cancel the run of an earlier push.
 on:
   push:
     branches: [dev, main, rebuild-0.6]
@@ -10,6 +10,11 @@ on:
       - "**"
       - "!**.md"
       - "docs/tour*.md"
+      - "!lean/**"
+      - "!tests/core-k/**"
+      - "!tests/core-e/**"
+      - "!.github/workflows/lean.yml"
+      - "!.github/actions/lean/**"
   pull_request:
     branches: [dev, main]
     paths: *read
