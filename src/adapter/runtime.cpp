@@ -756,6 +756,11 @@ std::atomic<uint64_t> next_sync{ 1 };
 
 Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, Object *p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error) {
 	r_error.error = GDEXTENSION_CALL_OK;
+	// The run may end the binding it runs on, set_script deleting the script
+	// instance and with it the last reference to the script that holds the
+	// image (core/object/object.cpp:1060-1062,
+	// core/object/script_language_extension.h:1038-1039; 6b1d992).
+	const std::shared_ptr<const exec::Image> keep = p_image.shared_from_this();
 	const Ctx ctx{ next_sync++, 0 };
 	std::vector<Slot> slots;
 	if (!arguments(p_image, p_entry, p_self, ctx, p_args, p_count, slots, r_error)) {
