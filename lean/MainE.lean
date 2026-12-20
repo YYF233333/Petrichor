@@ -203,7 +203,23 @@ def runCases : List RunCase := [
     expect := "make(3); make(3); make(3); wait(obj9); await ticket7 => stop(reason2) gives [] hands [1, 9, 5, 9]" },
   { file := "final.e", entry := "body", args := [obj 1, .int 3]
     script := [reply 0 [obj 9], reply 1 [.fault 4]]
-    expect := "make(3); make(3) => fault(fault4) gives [] hands [1, 9]" }
+    expect := "make(3); make(3) => fault(fault4) gives [] hands [1, 9]" },
+  -- §4.3.1 point 2: var a = v1; var b = v2; a = v3 releases v1 at once, then b, then a.
+  { file := "reassign.e", entry := "three", args := [.int 7]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 3], rel, rel, rel]
+    expect := "make(1); make(2); make(3); release(obj1); release(obj2); release(obj3) => ok(7) gives []" },
+  -- var a; var b = v2; a = v3: the placeholder releases nothing, and a still goes after b.
+  { file := "reassign.e", entry := "later", args := [.int 7]
+    script := [reply 0 [obj 2], reply 0 [obj 3], rel, rel]
+    expect := "make(2); make(3); release(obj2); release(obj3) => ok(7) gives []" },
+  -- A final exit hands a (v3) before b.
+  { file := "reassign.e", entry := "body", args := [.int 7]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 3], rel]
+    expect := "make(1); make(2); make(3); release(obj1) => ok(7) gives [] hands [3, 2]" },
+  -- Reassigned in a loop: each old value goes at once; at the end b, then a.
+  { file := "reloop.e", entry := "spin", args := [.int 2]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [obj 12], rel, rel, rel]
+    expect := "make(1); make(2); make(10); release(obj1); make(11); release(obj11); release(obj2); release(obj12) => ok(2) gives []" }
 ]
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
@@ -213,6 +229,8 @@ def rejectCases : List (String × String) := [
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
   ("reject/jump.e", "a jump argument carries a holding"),
   ("reject/merge.e", "paths merge with other results or holdings"),
+  ("reject/replace.e", "replace: the new value carries no holding of its own"),
+  ("reject/reuse.e", "variable 1 is not defined here"),
   ("reject/shadow.e", "k shadows a variable in scope"),
   ("reject/take.e", "consume takes a holding not held")
 ]

@@ -113,7 +113,12 @@ partial def parseExpr (sg : SigNames) : P Expr := do
       let ps ← listOf "(" ")" do
         let x ← varDef (← ident)
         expectSym ":"
-        return (x, ← parseTy)
+        let t ← parseTy
+        let hold ← if ← isKw "held" then
+            advance
+            if ← isKw "at" then advance; pure (Hold.at (← varRef (← ident))) else pure Hold.append
+          else pure Hold.none
+        return (x, t, hold)
       expectSym "="
       defs := defs.push (h, ps.toList, ← parseExpr sg)
     advance
@@ -124,6 +129,22 @@ partial def parseExpr (sg : SigNames) : P Expr := do
     let h ← blockRef (← ident)
     return .jump h (← parseExprs sg)
   | .ident "return", .sym "(" => advance; return .ret (← parseExprs sg)
+  | .ident "reserve", .sym "(" =>
+    advance
+    expectSym "("
+    let t ← parseTy
+    -- The placeholder's value has type `Empty+t`.
+    discard <| intern (.emptyPlus t)
+    expectSym ")"
+    return .reserve t
+  | .ident "replace", .sym "(" =>
+    advance
+    expectSym "("
+    let x ← varRef (← ident)
+    expectSym ","
+    let e ← parseExpr sg
+    expectSym ")"
+    return .replace x e
   | .ident "fail", .sym "@" =>
     advance
     expectSym "@"
@@ -231,11 +252,17 @@ partial def showExpr (n : Nat) : Expr → String
     "join {\n" ++
       String.join (defs.map fun (h, ps, b) =>
         ind (n + 1) ++ labelName e h ++ "(" ++
-          commas (ps.map fun (y, t) => varName e y ++ ": " ++ showTy p.sigma.types t) ++ ") = " ++
+          commas (ps.map fun (y, t, hold) => varName e y ++ ": " ++ showTy p.sigma.types t ++
+            (match hold with
+              | .none => ""
+              | .append => " held"
+              | .at x => " held at " ++ varName e x)) ++ ") = " ++
           showExpr (n + 1) b ++ "\n") ++
       ind n ++ "} in\n" ++ ind n ++ showExpr n x
   | .jump h es => "jump " ++ labelName e h ++ "(" ++ commas (es.map (showExpr n)) ++ ")"
   | .ret es => "return(" ++ commas (es.map (showExpr n)) ++ ")"
+  | .reserve t => "reserve(" ++ showTy p.sigma.types t ++ ")"
+  | .replace x y => "replace(" ++ varName e x ++ ", " ++ showExpr n y ++ ")"
   | .fail l x => "fail @" ++ l ++ " (" ++ showExpr n x ++ ")"
 
 end Print

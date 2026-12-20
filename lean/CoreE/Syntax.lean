@@ -32,6 +32,17 @@ inductive Op where
   | ask (r : UInt32)
   deriving Repr, DecidableEq, Inhabited
 
+/-- How a `join` parameter takes its argument's holding (§8.2.1). -/
+inductive Hold where
+  | none
+  /-- `held`: after the holdings the `join` was entered with. -/
+  | append
+  /-- `held at x`: at the position of `x`'s holding as the `join` was entered. -/
+  | at (x : EVar)
+  deriving Repr, DecidableEq, Inhabited
+
+abbrev JParam := EVar × TyId × Hold
+
 inductive Expr where
   | atom (a : Atom)
   | values (es : List Expr)
@@ -41,10 +52,14 @@ inductive Expr where
   | op (o : Op) (es : List Expr) (loc : String)
   | await (e : Expr) (loc : String)
   | case (e : Expr) (arms : List (String × List EVar × Expr))
-  | join (defs : List (Label × List (EVar × TyId) × Expr)) (e : Expr)
+  | join (defs : List (Label × List JParam × Expr)) (e : Expr)
   | jump (h : Label) (es : List Expr)
   | ret (es : List Expr)
   | fail (loc : String) (e : Expr)
+  /-- `reserve(A)`: keeps the position of a local without initialiser. -/
+  | reserve (a : TyId)
+  /-- `replace(x, e)`: reassigns the local whose current name is `x`. -/
+  | replace (x : EVar) (e : Expr)
   deriving Repr, Inhabited
 
 structure EEntry where

@@ -22,6 +22,11 @@ Releasing is a host request (Σ names one per class), so each release waits
 for the host like any other request. A release that finds `Empty` asks
 nothing.
 
+A reassignable local (§4.3.1 point 2) is a chain of names: `reserve(A)`
+holds the position of a local without initialiser with a holding on `Empty`,
+and `replace(x, e)` puts the new value's holding at the position and level of
+`x`'s, then releases `x`'s at once.
+
 A final entry (a task body or an independent `sync(i)`, marked `final` in its
 contract) releases nothing when it exits: `return`, an error or a stop hands
 what the frame still holds, in establishment order, to the finisher (§5.3.2),
@@ -60,7 +65,9 @@ inductive Frame where
   | op (o : Op) (done : List EV) (rest : List Expr)
   | await
   | case (arms : List (String × List EVar × Expr))
-  | join (defs : List (Label × List (EVar × TyId) × Expr))
+  | join (defs : List (Label × List JParam × Expr))
+  /-- `replace(x, _)`: the new value goes to the position of `x`'s holding. -/
+  | replace (x : EVar)
   | jump (h : Label) (done : List EV) (rest : List Expr)
   | ret (done : List EV) (rest : List Expr)
   | fail
@@ -170,7 +177,7 @@ def leaveTo (held : List HoldE) (d : Nat) (keep : List Nat) : List HoldE × List
 def tagsOf (vs : List EV) : List Nat := vs.filterMap (·.tag)
 
 /-- Splits the continuation at the `join` frame that defines `h`. -/
-def findJoin (h : Label) : List Frame → Option (List (Label × List (EVar × TyId) × Expr) × List Frame)
+def findJoin (h : Label) : List Frame → Option (List (Label × List JParam × Expr) × List Frame)
   | [] => none
   | .join defs :: k => if defs.any (·.1 == h) then some (defs, k) else findJoin h k
   | _ :: k => findJoin h k
@@ -284,6 +291,15 @@ def retTo (st : State) (vs : List EV) : State :=
     | x :: xs => { st with ctl := .eval x, kont := .ret (done ++ [v]) xs :: k }
     | [] => doReturn p e { st with kont := k } (done ++ [v])
   | .fail :: k => one fun v => exitAll p e { st with kont := k } .fault v.v
+  | .replace x :: k => one fun v =>
+    match v.tag, (st.env[x.toNat]?).join.bind (·.tag) with
+    | some tn, some to =>
+      match st.held.find? (·.tag == to), st.held.find? (·.tag == tn) with
+      | some ho, some hn =>
+        let held := (st.held.filter (·.tag != tn)).map fun h => if h.tag == to then { hn with level := ho.level } else h
+        { st with ctl := .clean [to] (.ret [v]), kont := k, held := held ++ [ho] }
+      | _, _ => st.stuck .unheld
+    | _, _ => st.stuck .badOp
 
 def evalE (st : State) : Expr → State
   | .atom a =>
@@ -305,6 +321,10 @@ def evalE (st : State) : Expr → State
   | .ret [] => doReturn p e st []
   | .ret (x :: xs) => { st with ctl := .eval x, kont := .ret [] xs :: st.kont }
   | .fail _ x => { st with ctl := .eval x, kont := .fail :: st.kont }
+  | .reserve a =>
+    let (st, v) := acquire st .empty (p.sigma.findTy (.opt a))
+    { st with ctl := .ret [v] }
+  | .replace x y => { st with ctl := .eval y, kont := .replace x :: st.kont }
 
 def slotKey (s : UInt32) (args : List EV) : UInt32 × List Value := (s, args.map (·.v))
 
