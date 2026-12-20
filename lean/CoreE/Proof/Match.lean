@@ -1,0 +1,188 @@
+/-
+How a Core-E state stands to a static configuration and a Core-K frame
+(theorem 2, step 2).
+
+Values agree only on the variables of the current lexical scope: `gen` never
+drops a binding whose scope ended, so a block's configuration can map a name
+that the Core-E run has since bound again elsewhere; `scopeOk` keeps the
+block's code from reading it. The scope of the current expression and of
+every continuation frame comes from `scopeOk`, which `lowerEntry` checked for
+the whole body.
+
+A static continuation ends in `.out b live` when the run is inside a `case`
+or a `join`: `gen` moves the frames that follow into the merge block's
+configuration. `KontRel` follows that configuration down, and records what a
+jump to the merge block or to a definition of the `join` needs: the target's
+configuration, and that its values agree with the current run on the target's
+scope. Those agreements are kept for the current renaming `σ` and holdings,
+step by step, because Core-E only binds names outside every pending scope and
+Core-K only binds variables that are fresh for every pending target.
+-/
+import CoreE.Proof.Output
+import CoreE.Proof.Cleanup
+
+namespace CoreE
+open CoreK
+
+/-- What both sides read values and holdings from at one moment: the
+renaming from Core-E holding tags to Core-K variables, the holdings, and the
+two environments. -/
+structure Ctx where
+  σ : Nat → VarId
+  hE : List HoldE
+  hS : List (Nat × VarId)
+  envE : Array (Option EV)
+  envK : Env
+
+/-- A Core-E value and the atom the lowering keeps for it: the same value and
+the same holding. -/
+def VAgree (x : Ctx) (ev : EV) (a : Atom) : Prop :=
+  evalAtom x.envK a = some ev.v ∧ ValRel x.σ x.hE x.hS ev a
+
+/-- The variables of scope `vs` that `gam` maps agree. -/
+def Agree (x : Ctx) (gam : Array (Option Atom)) (vs : List EVar) : Prop :=
+  ∀ v ∈ vs, ∀ a, gam[v.toNat]? = some (some a) → ∃ ev, (x.envE[v.toNat]?).join = some ev ∧ VAgree x ev a
+
+/-- A Core-E continuation frame and the static frame `gen` keeps for it. -/
+def FrameRel (x : Ctx) : Frame → SFrame → Prop
+  | .values d r, .values d' r' => r = r' ∧ LRel (VAgree x) d d'
+  | .let_ xs b, .let_ xs' b' => xs = xs' ∧ b = b'
+  | .seq b, .seq b' => b = b'
+  | .scope, .scope => True
+  | .op o d r, .op o' _ d' r' => o = o' ∧ r = r' ∧ LRel (VAgree x) d d'
+  | .await, .await => True
+  | .case arms, .case arms' => arms = arms'
+  | .jump h d r, .jump h' d' r' => h = h' ∧ r = r' ∧ LRel (VAgree x) d d'
+  | .ret d r, .ret d' r' => r = r' ∧ LRel (VAgree x) d d'
+  | .fail, .fail => True
+  | .replace y, .replace y' yk _ => y = y' ∧ ∃ ev, (x.envE[y.toNat]?).join = some ev ∧ VAgree x ev (.var yk)
+  | _, _ => False
+
+/-- The expressions a frame still evaluates are well scoped in `vs`, with the
+labels `ls` in scope. -/
+def FrameOk (e : EEntry) (vs : List EVar) (ls : List Label) : Frame → Prop
+  | .values _ r | .op _ _ r | .ret _ r => scopeOks e vs ls r = .ok ()
+  | .jump h _ r => h ∈ ls ∧ scopeOks e vs ls r = .ok ()
+  | .let_ xs b => ∃ vs', bindNames e vs xs = .ok vs' ∧ scopeOk e vs' ls b = .ok ()
+  | .seq b => scopeOk e vs ls b = .ok ()
+  | .case arms => scopeArms e vs ls arms = .ok ()
+  | _ => True
+
+/-- A Core-E continuation, the static one, the `join` definitions in scope and
+the scope the top frame resumes in. -/
+inductive KontRel (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (x : Ctx) :
+    List Frame → List SFrame → List JInfo → List EVar → Prop
+  | nil {vs : List EVar} : KontRel cx ke T W x [] [] [] vs
+  | frame {f : Frame} {sf : SFrame} {kE : List Frame} {sk : List SFrame} {joins : List JInfo} {vf vk : List EVar} :
+      FrameRel x f sf → FrameOk cx.e vf (joins.map (·.label)) f → (∀ v ∈ vk, v ∈ vf) →
+      KontRel cx ke T W x kE sk joins vk → KontRel cx ke T W x (f :: kE) (sf :: sk) joins vf
+  /-- Inside a `case`: what follows it is the merge block's, from `base`. -/
+  | outCase {kE : List Frame} {b : BlockId} {live : List VarId} {base : Cfg} {vk : List EVar} :
+      live = base.live → (∀ co, W b.toNat = some co → SameBase co base) →
+      KontRel cx ke T W x kE base.sk base.joins vk → Agree x base.gam vk → depth kE = base.lvl →
+      KontRel cx ke T W x kE [.out b (live.map .var)] base.joins vk
+  /-- Inside a `join` entered from `c`: Core-E keeps the `join` frame; the
+  definitions' blocks and the merge block share the scope `vj` of the `join`. -/
+  | outJoin {defs : List (Label × List JParam × Expr)} {kE : List Frame} {b : BlockId} {live : List VarId}
+      {c : Cfg} {atK : List (EVar × VarId)} {plans : List Plan} {vj vk : List EVar} :
+      JoinOk cx ke T W c defs b live atK plans → KontRel cx ke T W x kE c.sk c.joins vk → (∀ v ∈ vk, v ∈ vj) →
+      Agree x (forget c.gam (atK.map (·.2))) vj → depth kE = c.lvl →
+      scopeDefs cx.e vj (c.joins.map (·.label) ++ defs.map (·.1)) defs = .ok () →
+      (defs.map (·.1)).Nodup → (∀ h ∈ defs.map (·.1), h ∉ c.joins.map (·.label)) →
+      KontRel cx ke T W x (.join defs :: kE) [.out b (live.map .var)] (c.joins ++ plans.map (·.info)) vj
+
+/-- What follows a cleanup, on both sides. An exit's values are the atoms'
+values; it gives what the `ok` exit's `give` positions carry and hands what
+the `hand` variables hold. -/
+def NextRel (cx : LCx) (x : Ctx) : Next → SNext → Prop
+  | .ret vs, .ret as => LRel (VAgree x) vs as
+  | .jump h vs, .jump h' as => h = h' ∧ LRel (VAgree x) vs as
+  | .exit k vals given handed, .exit k' as hand =>
+      k = k' ∧ evalAtoms x.envK as = some vals ∧
+      given = (if k = .ok then ((exitOf cx .ok).map fun xs => pickTokens vals xs.give).getD [] else []) ∧
+      (evalAtoms x.envK (hand.map Atom.var)).map (·.flatMap Value.tokens) = some handed
+  | _, _ => False
+
+/-- The control of a Core-E state and of a static configuration. -/
+def CtlRel (cx : LCx) (x : Ctx) : Ctl → SCtl → Prop
+  | .eval e, .eval e' => e = e'
+  | .ret vs, .ret as => LRel (VAgree x) vs as
+  | .exec o vs, .exec o' _ as => o = o' ∧ LRel (VAgree x) vs as
+  | .park t, .park a => VAgree x t a
+  | .clean todo n, .clean todo' n' => todo.map x.σ = todo' ∧ NextRel cx x n n'
+  | _, _ => False
+
+/-- The continuation part of a match. While a jump's cleanup runs, Core-E's
+continuation is already the target `join`'s frame and below, and the static
+configuration has dropped its frames (`jumpCfg`); the target's record relates
+them, and the `join` definitions in scope there are a prefix of `c.joins`.
+While an exit's cleanup runs, nothing follows. -/
+def KontOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (x : Ctx) (kE : List Frame)
+    (c : Cfg) (vs : List EVar) : Prop :=
+  match c.ctl with
+  | .clean _ (.jump _ _) => ∃ defs k b live joins rest vf, kE = .join defs :: k ∧ c.joins = joins ++ rest ∧
+      (∀ v ∈ vf, v ∈ vs) ∧ KontRel cx ke T W x kE [.out b live] joins vf
+  | .clean _ (.exit ..) => True
+  | _ => ∃ vf, (∀ v ∈ vf, v ∈ vs) ∧ KontRel cx ke T W x kE c.sk c.joins vf
+
+/-- Where the Core-K frame stands: at the code `gen` emits from `c`, or, while
+Core-E waits to release an `Empty+C` holding whose value is `Full(w)`, past the
+`case` of the release chain at the block that asks the release of `w`. -/
+def CodeAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg) (fr : CoreK.Frame) : Prop :=
+  (∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge) ∨
+  (∃ (x : VarId) (todo : List VarId) (next : SNext) (br n : BlockId) (z o : VarId) (w : Value) (rq : Request)
+      (rel : UInt32) (y : Reply) (blk : Block), c.ctl = .clean (x :: todo) next ∧
+    Impl cx ke T W c [] (.case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n, args := #[] } },
+      { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }]) ∧
+    fr.block = br.toNat ∧ fr.pc = 0 ∧ ke.blocks[br.toNat]? = some blk ∧ blk.stmts = #[] ∧
+    blk.edge = .ask (opRef rq.name rel) #[.var o] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }] ∧
+    evalAtom fr.env (.var x) = some (.full w) ∧ evalAtom fr.env (.var o) = some w)
+
+/-- The renaming and both sides at one moment. -/
+def Match.ctx (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) : Ctx :=
+  ⟨σ, sE.held, c.held, sE.env, fr.env⟩
+
+/-- A running Core-E state of entry `cx.e`, a static configuration `c` with
+scope `vs`, and a Core-K frame of the lowered entry `ke` (entry `eid`), whose
+remaining code is what `gen` emits from `c`. -/
+structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
+    (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) (vs : List EVar) : Prop where
+  entry : fr.entry = eid
+  code : CodeAt cx ke T W c fr
+  ctl : CtlRel cx (Match.ctx σ sE c fr) sE.ctl c.ctl
+  wellScoped : ∀ e', sE.ctl = .eval e' → scopeOk cx.e vs (c.joins.map (·.label)) e' = .ok ()
+  agree : Agree (Match.ctx σ sE c fr) c.gam vs
+  held : LRel (HoldRel σ) sE.held c.held
+  distinct : Distinct σ sE.held
+  vals : ∀ h ∈ sE.held, evalAtom fr.env (.var (σ h.tag)) = some h.val ∧ T (σ h.tag) = h.ty
+  ledger : fr.held.Perm (sE.held.flatMap (·.val.tokens))
+  tags : ∀ h ∈ sE.held, h.tag < sE.tags
+  envTags : ∀ (v : Nat) (ev : EV) (t : Nat), (sE.env[v]?).join = some ev → ev.tag = some t → t < sE.tags
+  depth : depth sE.kont = c.lvl
+  kont : KontOk cx ke T W (Match.ctx σ sE c fr) sE.kont c vs
+  labels : (c.joins.map (·.label)).Nodup
+
+/-- The last step of a run: Core-E is about to finish with `vals`, giving
+`given` and handing `handed`, and the Core-K frame is at the `end` that does
+the same and holds exactly those. A final entry's exit has already cleared
+Core-E's holdings, which is why this is not a `Match`. -/
+structure MatchExit (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
+    (sE : State) (c : Cfg) (fr : CoreK.Frame) : Prop where
+  entry : fr.entry = eid
+  code : ∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge
+  next : ∃ k vals given handed as hand, sE.ctl = .clean [] (.exit k vals given handed) ∧
+    c.ctl = .clean [] (.exit k as hand) ∧ evalAtoms fr.env as = some vals ∧
+    given = (if k = .ok then ((exitOf cx .ok).map fun xs => pickTokens vals xs.give).getD [] else []) ∧
+    (evalAtoms fr.env (hand.map Atom.var)).map (·.flatMap Value.tokens) = some handed ∧
+    fr.held.Perm (given ++ handed)
+
+/-- The relation of theorem 2 between traced runs of entry `eid`: the same
+trace, status and store, and while running, one Core-K frame that matches the
+Core-E state. -/
+def SimRel (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
+    (x : State × List Event) (y : CoreK.State × List Event) : Prop :=
+  x.2 = y.2 ∧ x.1.status = y.1.status ∧ x.1.store = y.1.store ∧
+  (x.1.status = .run → ∃ c fr, y.1.stack = [fr] ∧
+    ((∃ σ vs, Match cx ke T W eid σ x.1 c fr vs) ∨ MatchExit cx ke T W eid x.1 c fr))
+
+end CoreE

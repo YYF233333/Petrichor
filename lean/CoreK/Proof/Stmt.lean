@@ -295,5 +295,26 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             rel_define G hrel hsite (by rw [hty]; exact hold_ty) (fun y hy => Or.inl hy) ?_, hstore'⟩
           · subst hold; simp [execStmt, hst, hvs, hv, hown]; rfl
           · rw [flat_define hrel hsite]; exact hrel.held
+  | hold x ty =>
+    simp only [Stmt.dst, Stmt.ty] at hsite hty
+    simp only [checkStmt, Except.bind_unit_ok, req_ok, Stmt.ty] at hchk
+    obtain ⟨-, hchk⟩ := hchk
+    split at hchk
+    · rename_i a hk
+      simp only [Except.pure_ok_iff] at hchk
+      subst hchk
+      have hk : p.kindOf ty = .opt a := by simpa [Ctx.kind, hcx] using hk
+      have hx : x.toNat < fr.env.size := by
+        rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
+      refine ⟨{ fr with env := Env.bind fr.env [x] [.empty] }, st.store, rfl, rfl, rfl, rfl,
+        rel_define G hrel hsite ?_ ?_ ?_, hstore⟩
+      · rw [hty]; simp [Program.hasTy, hk]
+      · intro y hy
+        rcases List.mem_append.mp hy with h | h
+        · exact Or.inl h
+        · exact Or.inr (List.mem_singleton.mp h)
+      · rw [flat_append, flat_define hrel hsite]
+        simpa [flat, Env.bind_one, Env.get_set_eq hx, Value.tokens] using hrel.held
+    · simp at hchk
 
 end CoreK

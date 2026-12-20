@@ -1,0 +1,12 @@
+type Node = class
+request release(Node) take [0] releases { reply() }
+request make(int) { made(Node) give [0] failed(Fault) fault }
+request use(Node) { used(int) }
+contract f(int) -> (int) { ok fault }
+
+f(k: int) -> (int) {
+    let (a0) = op[ask make](1) @L1_1_9 in
+    let (v) = a0 in
+    let (a1) = replace(a0, op[ask make](2) @L3_1_5) in
+    op[ask use](v) @L4_1_9
+}

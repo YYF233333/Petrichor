@@ -326,7 +326,13 @@ def parseStmt : P Stmt := do
     let op ← parseOpRef
     let (args, new) ← parseSwapArgs
     return .swap dst ty op args new
-  | k => P.fail s!"expected pure, load or swap, found '{k}'"
+  | "hold" =>
+    let s ← get
+    unless s.types[ty.toNat]? matches some (.emptyPlus _) do
+      P.fail "the result of hold is declared Empty+A"
+    unless (← ident) == "Empty" do P.fail "hold takes Empty"
+    return .hold dst ty
+  | k => P.fail s!"expected pure, load, swap or hold, found '{k}'"
 
 /-- `hand(x, ...)` after an `end`; `hand` is a keyword there. -/
 def parseHand : P (Array VarId) := do
@@ -646,6 +652,7 @@ def Program.link (p : Program) : Program :=
     | .pure x t o as => .pure x t (r prims o) as
     | .load x t o as => .load x t (r stores o) as
     | .swap x t o as n => .swap x t (r stores o) as n
+    | s@(.hold ..) => s
   let edge : Edge → Edge
     | .call (.op o) xs l arms => .call (.op (r ents o)) xs l arms
     | .ask o xs l arms => .ask (r reqs o) xs l arms
@@ -820,6 +827,7 @@ def Program.print (p : Program) : String := Id.run do
             | some a => s!"Full({atom a})"
           let all := if as.isEmpty then last else atoms as ++ ", " ++ last
           out := out ++ s!"    {v x}: {ty t} = swap {opref o}({all})\n"
+        | .hold x t => out := out ++ s!"    {v x}: {ty t} = hold Empty\n"
       match b.edge with
       | .jump t => out := out ++ s!"    jump {target t}\n"
       | .case a xs => out := out ++ s!"    case {atom a}" ++ arms xs

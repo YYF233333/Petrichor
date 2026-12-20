@@ -219,18 +219,91 @@ def runCases : List RunCase := [
   -- Reassigned in a loop: each old value goes at once; at the end b, then a.
   { file := "reloop.e", entry := "spin", args := [.int 2]
     script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [obj 12], rel, rel, rel]
-    expect := "make(1); make(2); make(10); release(obj1); make(11); release(obj11); release(obj2); release(obj12) => ok(2) gives []" }
+    expect := "make(1); make(2); make(10); release(obj1); make(11); release(obj11); release(obj2); release(obj12) => ok(2) gives []" },
+  -- var t, first assigned in a loop: the placeholder goes without a request, then each old value at once.
+  { file := "unset.e", entry := "inloop", args := [.int 3]
+    script := [reply 0 [.full (obj 5)], reply 0 [.full (obj 6)], rel, rel]
+    expect := "find(1); find(2); release(obj5); release(obj6) => ok(3) gives []" },
+  { file := "unset.e", entry := "inloop", args := [.int 3]
+    script := [reply 0 [.empty], reply 0 [.full (obj 6)], rel]
+    expect := "find(1); find(2); release(obj6) => ok(3) gives []" },
+  { file := "unset.e", entry := "inloop", args := [.int 1]
+    expect := " => ok(1) gives []" },
+  -- var t; var c = make(1); if b: t = find(2). t keeps its position before c.
+  { file := "unset.e", entry := "inbranch", args := [.bool true]
+    script := [reply 0 [obj 1], reply 0 [.full (obj 5)], rel, rel]
+    expect := "make(1); find(2); release(obj1); release(obj5) => ok(7) gives []" },
+  { file := "unset.e", entry := "inbranch", args := [.bool false]
+    script := [reply 0 [obj 1], rel]
+    expect := "make(1); release(obj1) => ok(7) gives []" },
+  -- var a = find(1); var c = make(2); if b: a = None. The old a goes at once.
+  { file := "unset.e", entry := "clear", args := [.bool true]
+    script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
+    expect := "find(1); make(2); release(obj5); release(obj2) => ok(7) gives []" },
+  { file := "unset.e", entry := "clear", args := [.bool false]
+    script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
+    expect := "find(1); make(2); release(obj2); release(obj5) => ok(7) gives []" },
+  -- Out of a loop by falling through its join: the code after it uses the new value, which
+  -- keeps the position of a, before b.
+  { file := "after.e", entry := "after", args := [.int 1]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [.int 5], rel, rel]
+    expect := "make(1); make(2); make(10); release(obj1); use(obj11); release(obj2); release(obj11) => ok(5) gives []" },
+  { file := "after.e", entry := "after", args := [.int 0]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [.int 5], rel, rel]
+    expect := "make(1); make(2); use(obj1); release(obj2); release(obj1) => ok(5) gives []" },
+  -- The same without naming the new value after the join: it is still released in a's position.
+  { file := "after.e", entry := "drop", args := [.int 1]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, rel, rel]
+    expect := "make(1); make(2); make(10); release(obj1); release(obj2); release(obj11) => ok(1) gives []" },
+  -- A parameter marked only held comes after the holdings the join was entered with.
+  { file := "append.e", entry := "acc", args := [.int 1]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 10], rel, reply 0 [.int 5], rel, rel]
+    expect := "make(1); make(2); make(10); release(obj2); use(obj10); release(obj10); release(obj1) => ok(1) gives []" },
+  -- Two definitions of one join jump to each other, both holding a at a0's position.
+  { file := "siblings.e", entry := "ping", args := [.int 3]
+    script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [obj 13], rel, rel, rel]
+    expect := "make(1); make(2); make(11); release(obj1); make(13); release(obj11); release(obj2); release(obj13) => ok(4) gives []" },
+  -- A host that answers with values of other types than Σ declares: both stop for the same reason.
+  { file := "wrongtype.e", entry := "drop", args := [.int 3], script := [reply 0 [.int 5], rel]
+    expect := "make(3); release(5) => ok(3) gives []" },
+  { file := "wrongtype.e", entry := "look", args := [.int 3], script := [reply 0 [.int 5]]
+    expect := "find(3) => stuck CoreK.Stuck.badValue" },
+  { file := "wrongtype.e", entry := "look", args := [.int 3], script := [reply 0 [.bool true]]
+    expect := "find(3) => stuck CoreK.Stuck.noArm" },
+  { file := "wrongtype.e", entry := "clear", args := [.int 3], script := [reply 0 [.int 5]]
+    expect := "find(3) => stuck CoreK.Stuck.badValue" },
+  { file := "wrongtype.e", entry := "clear", args := [.int 3], script := [reply 0 [.bool false]]
+    expect := "find(3) => stuck CoreK.Stuck.noArm" },
+  { file := "wrongtype.e", entry := "clear", args := [.int 3], script := [reply 0 [.full (.int 5)], rel]
+    expect := "find(3); release(5) => ok(3) gives []" },
+  { file := "wrongtype.e", entry := "add", args := [.int 3], script := [reply 0 [obj 5]]
+    expect := "count(3) => stuck CoreK.Stuck.badOp" },
+  { file := "wrongtype.e", entry := "pick", args := [.int 3], script := [reply 0 [.int 3]]
+    expect := "flag(3) => stuck CoreK.Stuck.badValue" },
+  { file := "wrongtype.e", entry := "pick", args := [.int 3], script := [reply 0 [.empty]]
+    expect := "flag(3) => stuck CoreK.Stuck.noArm" },
+  { file := "wrongtype.e", entry := "body", args := [.int 3], script := [reply 0 [.int 5], reply 0 [.int 6]]
+    expect := "make(3); make(3) => ok(5) gives []" },
+  { file := "wrongtype.e", entry := "tick", args := [.int 3], script := [reply 0 [.int 7], .resume (obj 4) {}]
+    expect := "wait(3); await 7 => ok(obj4) gives []" }
 ]
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
 def rejectCases : List (String × String) := [
+  ("reject/alias.e", "v is not defined here"),
+  ("reject/alias-replace.e", "v is not defined here"),
   ("reject/await.e", "await outside a task body"),
+  ("reject/heldat.e", "a0 is not defined here"),
+  ("reject/heldat-literal.e", "held at y: it carries no holding"),
   ("reject/jointy.e", "a join parameter has a type outside the subset"),
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
   ("reject/jump.e", "a jump argument carries a holding"),
   ("reject/merge.e", "paths merge with other results or holdings"),
   ("reject/replace.e", "replace: the new value carries no holding of its own"),
-  ("reject/reuse.e", "variable 1 is not defined here"),
+  ("reject/replace-literal.e", "replace: x carries no holding"),
+  ("reject/replace-taken.e", "replace: a0 lost its holding"),
+  ("reject/reuse.e", "a0 is not defined here"),
+  ("reject/sibling.e", "the jump arrives with other holdings than its join"),
   ("reject/shadow.e", "k shadows a variable in scope"),
   ("reject/take.e", "consume takes a holding not held")
 ]

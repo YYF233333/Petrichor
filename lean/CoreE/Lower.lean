@@ -19,7 +19,8 @@ block of its own, entered by `jump`.
 
 A new block carries over every variable its code can still use (Σ② `uses`)
 and takes as parameters only what differs by incoming edge: arm and reply
-payloads, `join` parameters and merged results. The same traversal checks
+payloads, `join` parameters, merged results, and held values that arrive at
+a merge without a name the code after it can use. The same traversal checks
 the Core-E rules it relies on and fails with a message otherwise; that check
 is `checkE`.
 
@@ -35,10 +36,8 @@ Rules beyond the grammar, as this subset reads them:
   `held at x` position taken by its argument, then the arguments of `held`
   parameters; other arguments carry no holding;
 - `replace(x, e)`: `x` is held and `e`'s value carries a holding made inside
-  `e`; `x` is not used afterwards, nor `y` of `held at y` in the definitions
-  of its `join` or after it;
-- a `reserve` placeholder is never handed over, and a `held at y` parameter
-  needs `y` to hold a value, not a placeholder;
+  `e`; `x` and its `let` aliases are not used afterwards, nor `y` of
+  `held at y` and its aliases in the definitions of its `join` or after it;
 - `await` only in an entry whose contract has `ctx run`.
 -/
 import CoreE.Semantics
@@ -231,10 +230,12 @@ def Cfg.live (c : Cfg) : List VarId :=
 
 /-! ## Generator state -/
 
-/-- What the first path into a merge block fixed: result types, and the
-holdings as (level, parameter position). -/
+/-- What the first path into a merge block fixed: result types, types of the
+held values no name reaches after the merge, and the holdings as (level,
+position among the carried variables, results and those held values). -/
 structure OutRec where
   tys : List TyId
+  hide : List TyId
   holds : List (Nat × Nat)
   deriving BEq, Inhabited
 
@@ -243,9 +244,6 @@ structure GS where
   tys : Array TyId := #[]
   blocks : Array Block := #[]
   outs : Array (Option OutRec) := #[]
-  /-- Variables made by `reserve`: they keep a position and hold no object,
-  so Core-K never sees them as holdings. -/
-  holes : Array VarId := #[]
   deriving Inhabited
 
 abbrev GenM := StateT GS (Except String)
@@ -285,8 +283,7 @@ def setBlock (b : BlockId) (params : List (VarId × TyId)) (uses : List VarId) (
   modify fun s =>
     let name := (s.blocks[b.toNat]?.map (·.name)).getD ""
     let blk : Block := { name, params := params.toArray, stmts := body.1.toArray, edge := body.2,
-                         contract := { uses := uses.toArray,
-                                       holds := ((held.map (·.2)).filter (!s.holes.contains ·)).toArray } }
+                         contract := { uses := uses.toArray, holds := (held.map (·.2)).toArray } }
     { s with blocks := s.blocks.set! b.toNat blk }
 
 def typed (xs : List VarId) : GenM (List (VarId × TyId)) := xs.mapM fun x => do return (x, ← varTyG x)
@@ -358,11 +355,18 @@ def bindG (gam : Array (Option Atom)) : List EVar → List Atom → Array (Optio
   | x :: xs, a :: as => bindG (gam.setIfInBounds x.toNat (some a)) xs as
   | _, _ => gam
 
-def resolve (c : Cfg) : Atom → GenM Atom
+/-- `gam` without the names whose value is one of the Core-K variables `ks`:
+a variable and its `let` aliases. -/
+def forget (gam : Array (Option Atom)) (ks : List VarId) : Array (Option Atom) :=
+  gam.map fun
+    | some (.var k) => if ks.contains k then none else some (.var k)
+    | a => a
+
+def resolve (cx : LCx) (c : Cfg) : Atom → GenM Atom
   | .var x =>
     match c.gam[x.toNat]? with
     | some (some a) => return a
-    | _ => throw s!"variable {x} is not defined here"
+    | _ => throw s!"{cx.e.vars[x.toNat]?.getD "?"} is not defined here"
   | .lit l => if l.value.isSome then return .lit l else throw s!"literal {repr l} outside the subset"
 
 /-! ## Lexical scope -/
@@ -437,18 +441,11 @@ theorem exitBy_sk (cx : LCx) (c : Cfg) (k : ExitKind) (as : List Atom) (rest : L
     (exitBy cx c k as rest).sk = [] := by
   unfold exitBy; split <;> rfl
 
-def isHole (a : Atom) : GenM Bool := do
-  let hs := (← get).holes
-  return match a with
-    | .var x => hs.contains x
-    | .lit _ => false
-
 /-- Checks of `return(as)`; the holdings left after the `ok` exit's gives. -/
 def returnRest (cx : LCx) (c : Cfg) (as : List Atom) : GenM (List (Nat × VarId)) := do
   let some x := exitOf cx .ok | throw "the contract has no ok exit"
   needFits cx as cx.c.outputs.toList "return"
   let some rest := takeS c.held as x.give.toList | throw "return gives a holding not held"
-  for j in x.give do need (!(← isHole (as.getD j.toNat (.lit .none)))) "return gives a reserve placeholder"
   return rest
 
 def checkExit (cx : LCx) (k : ExitKind) (a : Atom) : GenM Unit := do
@@ -479,7 +476,7 @@ def checkJump (cx : LCx) (c : Cfg) (h : Label) (as : List Atom) : GenM JInfo := 
   needFits cx as j.params "jump"
   for (m, a) in j.modes.zip as do
     if m == .none then need (!heldVar c.held a) "a jump argument carries a holding"
-    else need (heldVar c.held a && !(← isHole a)) "a held join parameter takes an argument without a holding"
+    else need (heldVar c.held a) "a held join parameter takes an argument without a holding"
   let held := (leaveToS c.held j.lvl (heldArgs j as)).1
   need (held.filter (·.1 ≤ j.lvl) == arrival j as) "the jump arrives with other holdings than its join"
   return j
@@ -514,11 +511,6 @@ def holdPositions (held : List (Nat × VarId)) (live results : List Atom) : Opti
     if (inLive && inRes == 0) || (!inLive && inRes == 1) then ((live ++ results).idxOf? (.var x)).map (l, ·)
     else none
 
-/-- A `hand` list without `reserve` placeholders, which hold no object. -/
-def unholed (hand : List VarId) : GenM (Array VarId) := do
-  let hs := (← get).holes
-  return (hand.filter (!hs.contains ·)).toArray
-
 def arityErr {α : Type} : GenM α := throw "an operand gives other than one value"
 
 /-- The holding of `c`'s scrutinee `x` on an arm with payload `zs`. -/
@@ -527,7 +519,8 @@ def refineS (held : List (Nat × VarId)) (x : VarId) (zs : List VarId) : List (N
   | [z] => held.map fun (l, y) => (l, if y == x then z else y)
   | _ => held.filter (·.2 != x)
 
-/-- The holdings of a merge block whose carried variables and results are `vs`. -/
+/-- The holdings of a merge block whose carried variables, results and
+unnamed held values are `vs`. -/
 def mergeHeld (r : OutRec) (vs : List VarId) : List (Nat × VarId) :=
   r.holds.map fun (l, i) => (l, vs.getD i 0)
 
@@ -539,7 +532,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   match hc : c.ctl with
   | .eval e =>
     match e with
-    | .atom a => do gen cx { c with ctl := .ret [← resolve c a] }
+    | .atom a => do gen cx { c with ctl := .ret [← resolve cx c a] }
     | .values [] => gen cx { c with ctl := .ret [] }
     | .values (x :: xs) => gen cx { c with ctl := .eval x, sk := .values [] xs :: c.sk }
     | .let_ xs x b => gen cx { c with ctl := .eval x, sk := .let_ xs b :: c.sk }
@@ -556,8 +549,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | none => pure ()
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
-        let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (ob.uses ++ rs) }
-        setBlock ob.block (← typed rs) ob.uses co.held (← gen cx co)
+        let hs ← r.hide.mapM (fresh "h")
+        let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (ob.uses ++ rs ++ hs) }
+        setBlock ob.block (← typed (rs ++ hs)) ob.uses co.held (← gen cx co)
       return body
     | .join defs x => do
       need (defs.all fun (_, ps, _) => ps.all fun (_, t, _) => cx.sig.subsetTy t) "a join parameter has a type outside the subset"
@@ -568,10 +562,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         | .at y => some y
         | _ => none
       let atK ← atVars.mapM fun y => do
-        let k := argVar (← resolve c (.var y))
-        need (heldVar c.held (.var k) && !(← isHole (.var k))) s!"held at {cx.e.vars[y.toNat]?.getD "?"}: it carries no holding"
-        return (y, k)
-      let gam0 := atVars.foldl (fun g y => g.setIfInBounds y.toNat none) c.gam
+        let a ← resolve cx c (.var y)
+        need (heldVar c.held a) s!"held at {cx.e.vars[y.toNat]?.getD "?"}: it carries no holding"
+        return (y, argVar a)
+      let gam0 := forget c.gam (atK.map (·.2))
       let baseOut : Cfg := { c with ctl := .ret [], gam := gam0,
                                     held := c.held.filter fun (_, v) => !(atK.map (·.2)).contains v }
       let ob ← openBlock "out" baseOut []
@@ -608,19 +602,20 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | none => pure ()
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
-        let co : Cfg := { baseOut with ctl := .ret (rs.map Atom.var), held := mergeHeld r (live ++ rs) }
-        setBlock ob.block (← typed rs) live co.held (← gen cx co)
+        let hs ← r.hide.mapM (fresh "h")
+        let co : Cfg := { baseOut with ctl := .ret (rs.map Atom.var), held := mergeHeld r (live ++ rs ++ hs) }
+        setBlock ob.block (← typed (rs ++ hs)) live co.held (← gen cx co)
       return body
     | .reserve a => do
       let t := cx.sig.findTy (.opt a)
       need (t != noRef && holdable cx t) "reserve needs Empty+ of a class with a release request"
       let u ← fresh "u" t
-      modify fun s => { s with holes := s.holes.push u }
       let (ss, ed) ← gen cx { c with ctl := .ret [.var u], held := c.held ++ [(c.lvl, u)] }
-      return (.pure u t (opRef "Empty" noRef) #[] :: ss, ed)
+      return (.hold u t :: ss, ed)
     | .replace x y => do
-      let xk := argVar (← resolve c (.var x))
-      need (heldVar c.held (.var xk)) s!"replace: {cx.e.vars[x.toNat]?.getD "?"} carries no holding"
+      let a ← resolve cx c (.var x)
+      need (heldVar c.held a) s!"replace: {cx.e.vars[x.toNat]?.getD "?"} carries no holding"
+      let xk := argVar a
       gen cx { c with ctl := .eval y, sk := .replace x xk (c.held.map (·.2)) :: c.sk }
     | .jump h [] => do
       let j ← checkJump cx c h []
@@ -698,13 +693,11 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       match as with
       | [.var r] => do
         need (heldVar c.held (.var r) && !before.contains r) "replace: the new value carries no holding of its own"
+        need (heldVar c.held (.var xk)) s!"replace: {cx.e.vars[x.toNat]?.getD "?"} lost its holding"
         let lvl := ((c.held.find? (·.2 == xk)).map (·.1)).getD c.lvl
         let held := (c.held.filter (·.2 != r)).map fun (l, v) => if v == xk then (lvl, r) else (l, v)
-        let gam := c.gam.setIfInBounds x.toNat none
-        if (← isHole (.var xk)) then
-          gen cx { c with ctl := .ret [.var r], held, gam, sk := k }
-        else
-          gen cx { c with ctl := .clean [xk] (.ret [.var r]), held := held ++ [(lvl, xk)], gam, sk := k }
+        let gam := forget c.gam [xk]
+        gen cx { c with ctl := .clean [xk] (.ret [.var r]), held := held ++ [(lvl, xk)], gam, sk := k }
       | _ => throw "replace takes one value carrying a holding"
     | .fail :: _ =>
       match as with
@@ -713,13 +706,16 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         gen cx (exitBy cx c .fault [a] c.held)
       | _ => arityErr
     | .out b live :: _ => do
-      let some holds := holdPositions c.held live as | throw "paths merge with other holdings"
-      let r : OutRec := { tys := ← as.mapM (atomTy cx), holds }
+      -- Holdings on values no name reaches after the merge go along as extra arguments.
+      let hidden := (c.held.map (·.2)).filter fun x => !live.contains (.var x) && !as.contains (.var x)
+      let args := as ++ hidden.map Atom.var
+      let some holds := holdPositions c.held live args | throw "paths merge with other holdings"
+      let r : OutRec := { tys := ← as.mapM (atomTy cx), hide := ← hidden.mapM varTyG, holds }
       let s ← get
       match (s.outs[b.toNat]?).join with
       | none => set { s with outs := s.outs.set! b.toNat (some r) }
       | some r0 => need (r0 == r) "paths merge with other results or holdings"
-      return ([], .jump { block := b, args := as.toArray })
+      return ([], .jump { block := b, args := args.toArray })
   | .exec o l as =>
     let next (x : VarId) (held : List (Nat × VarId)) : Cfg := { c with ctl := .ret [.var x], held }
     match o with
@@ -761,7 +757,6 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       needFits cx as (sto.locators.toList ++ [sto.content]) s!"swapIn {sto.name}"
       let rt := slotTy cx.sig s
       need (rt != noRef) "Empty+ of the slot content is not declared"
-      need (!(← isHole new)) "storing a reserve placeholder"
       need (!sto.own || (heldVar c.held new && holdable cx rt)) "storing into an owning slot needs a held value"
       let x ← fresh "old" rt
       let held := if sto.own then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held
@@ -781,7 +776,6 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let some rq := cx.sig.requests[r.toNat]? | throw "no request"
       needFits cx as rq.params.toList s!"ask {rq.name}"
       let some held := takeS c.held as rq.take.toList | throw s!"{rq.name} takes a holding not held"
-      for j in rq.take do need (!(← isHole (as.getD j.toNat (.lit .none)))) s!"{rq.name} takes a reserve placeholder"
       need ((rq.replies.toList.filter (·.kind == .normal)).length ≤ 1) s!"{rq.name} has more than one normal reply"
       let c1 : Cfg := { c with ctl := .ret [], held }
       let arms ← rq.replies.toList.mapM fun y => do
@@ -829,14 +823,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .jump h as => do
       let some j := c.joins.find? (·.label == h) | throw "jump target lost"
       return ([], .jump { block := j.block, args := as.toArray })
-    | .exit .ok as hand => return ([], .endOk as.toArray (← unholed hand))
-    | .exit .fault as hand => return ([], .endFault (as.headD (.lit .none)) (← unholed hand))
-    | .exit .stop as hand => return ([], .endStop (as.headD (.lit .none)) (← unholed hand))
+    | .exit .ok as hand => return ([], .endOk as.toArray hand.toArray)
+    | .exit .fault as hand => return ([], .endFault (as.headD (.lit .none)) hand.toArray)
+    | .exit .stop as hand => return ([], .endStop (as.headD (.lit .none)) hand.toArray)
   | .clean (x :: todo) next => do
-    if (← isHole (.var x)) then
-      -- A placeholder holds no object: nothing to release.
-      gen cx { c with ctl := .clean todo next, held := c.held.filter (·.2 != x) }
-    else
     let xt ← varTyG x
     let some rel := cx.p.releaseOf xt | throw "no release request for a holding"
     let some rq := cx.sig.requests[rel.toNat]? | throw "no release request"

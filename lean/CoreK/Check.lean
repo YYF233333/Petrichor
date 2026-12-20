@@ -314,6 +314,9 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
         | some S' => return S' ++ [x]
         | none => fail w .inv2 "store-unheld" fun _ => s!"statement {i}: stores a value without its holding"
       else return S
+  | .hold x ty =>
+    let .opt _ := cx.kind ty | fail w .inv1 "result" fun _ => s!"statement {i}: hold gives Empty+A"
+    return S ++ [x]
 
 /-! ## Edges -/
 

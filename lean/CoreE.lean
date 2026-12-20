@@ -6,3 +6,8 @@ import CoreE.Trace
 import CoreE.Proof.Order
 import CoreE.Proof.Cleanup
 import CoreE.Proof.Statement
+import CoreE.Proof.Simulation
+import CoreE.Proof.Output
+import CoreE.Proof.Match
+import CoreE.Proof.StepAtom
+import CoreE.Proof.StepPush

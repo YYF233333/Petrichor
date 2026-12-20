@@ -68,19 +68,21 @@ inductive Callee where
   | var (x : VarId)
   deriving Repr, DecidableEq, Inhabited
 
-/-- The three statements. `ty` is the declared type of `dst`; for `swap` it is
-the whole `Empty+A`. `new = none` is `Empty`, `some a` is `Full(a)`. -/
+/-- The four statements. `ty` is the declared type of `dst`; for `swap` and
+`hold` it is the whole `Empty+A`. `new = none` is `Empty`, `some a` is
+`Full(a)`. `hold` defines `dst` as `Empty` with a holding that holds no object. -/
 inductive Stmt where
   | pure (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom)
   | load (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom)
   | swap (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom) (new : Option Atom)
+  | hold (dst : VarId) (ty : TyId)
   deriving Repr, DecidableEq, Inhabited
 
 def Stmt.dst : Stmt → VarId
-  | .pure x .. | .load x .. | .swap x .. => x
+  | .pure x .. | .load x .. | .swap x .. | .hold x _ => x
 
 def Stmt.ty : Stmt → TyId
-  | .pure _ t .. | .load _ t .. | .swap _ t .. => t
+  | .pure _ t .. | .load _ t .. | .swap _ t .. | .hold _ t => t
 
 structure Target where
   block : BlockId

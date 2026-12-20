@@ -233,6 +233,7 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
             let h := if sto.own then h ++ old.tokens else h
             next { fr with env := Env.bind fr.env [x] [old], held := h } (st.store.insert key v)
           | none => st.stuck .unheld
+  | .hold x _ => next { fr with env := Env.bind fr.env [x] [.empty] } st.store
 
 /-- Hands an exit of the top frame to its caller, or finishes the run. Only a
 run's own entry hands holdings to the finisher. -/

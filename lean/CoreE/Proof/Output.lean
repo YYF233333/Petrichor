@@ -1,0 +1,368 @@
+/-
+What the lowering emits, as a relation (theorem 2, step 1).
+
+`gen` walks the Core-E machine on static configurations. `SStep c c'` is one
+of its steps that emits nothing; `Impl c ss ed` says that the statements `ss`
+followed by the edge `ed` are what `gen` emits from configuration `c`, each
+constructor one branch of `gen` with the checks the run relies on. A witness
+`W` gives, for each Core-K block, the configuration it implements, and `T` the
+type of each Core-K variable; a block that `W` leaves out is never entered
+(the merge block of a `case` or `join` no path falls through to). `Lowered`
+says every witnessed block implements its configuration and block 0 is the
+entry's start.
+
+The simulation (steps 2 to 4) uses only `Lowered`. That `lowerE`'s output has
+such a witness is step 5; if that proof costs too much, `W` and `T` can be
+emitted with the program and `Lowered` checked instead.
+
+A new Core-K variable (statement result, arm payload, block parameter) is not
+among the variables its configuration can still read (`Cfg.live`), so binding
+it disturbs nothing the run still needs.
+-/
+import CoreE.Lower
+
+namespace CoreE
+open CoreK
+
+/-- `a` reads as `a'` under `gam`, as `resolve` reads it. -/
+def Res (gam : Array (Option Atom)) : Atom → Atom → Prop
+  | .var x, a' => gam[x.toNat]? = some (some a')
+  | .lit l, a' => l.value.isSome = true ∧ a' = .lit l
+
+/-- A merge block's configuration agrees with the one whose continuation it
+takes over, except in control and holdings. -/
+def SameBase (co base : Cfg) : Prop :=
+  co.gam = base.gam ∧ co.joins = base.joins ∧ co.lvl = base.lvl ∧ co.sk = base.sk
+
+/-- Each variable among `as` has the type at its position in `ts`. -/
+def VarsTyped (T : VarId → TyId) (as : List Atom) (ts : List TyId) : Prop :=
+  as.length = ts.length ∧ ∀ at_ ∈ as.zip ts, ∀ x, at_.1 = .var x → T x = at_.2
+
+/-- `block` exists and takes `ps`, typed by `T`. -/
+def Params (ke : Entry) (T : VarId → TyId) (block : Nat) (ps : List VarId) : Prop :=
+  ∃ blk, ke.blocks[block]? = some blk ∧ blk.params.toList = ps.map fun y => (y, T y)
+
+/-- The checks of `checkJump` that the run relies on. -/
+structure JumpOk (T : VarId → TyId) (c : Cfg) (h : Label) (as : List Atom) (j : JInfo) : Prop where
+  find : c.joins.find? (·.label == h) = some j
+  typed : VarsTyped T as j.params
+  held : ∀ ma ∈ j.modes.zip as, heldVar c.held ma.2 = (ma.1 != .none)
+  arrive : (leaveToS c.held j.lvl (heldArgs j as)).1.filter (·.1 ≤ j.lvl) = arrival j as
+
+/-- The checks of `returnRest`: `rest` is what the `ok` exit leaves. -/
+def ReturnOk (cx : LCx) (c : Cfg) (as : List Atom) (rest : List (Nat × VarId)) : Prop :=
+  ∃ x, exitOf cx .ok = some x ∧ takeS c.held as x.give.toList = some rest
+
+/-- The holdings after `replace(x, _)` returns `r`: `r`'s takes `xk`'s position
+and level, and `xk`'s goes last, to be released. -/
+def replaceHeld (c : Cfg) (r xk : VarId) : List (Nat × VarId) :=
+  let lvl := ((c.held.find? (·.2 == xk)).map (·.1)).getD c.lvl
+  (c.held.filter (·.2 != r)).map (fun (l, v) => if v == xk then (lvl, r) else (l, v)) ++ [(lvl, xk)]
+
+/-- The mode `gen` gives a `join` parameter; `atK` maps each `held at y` to
+`y`'s Core-K variable. -/
+def modeOf (atK : List (EVar × VarId)) : Hold → KHold
+  | .none => .none
+  | .append => .append
+  | .at y => .at ((atK.lookup y).getD 0)
+
+/-- Holdings a definition's block is entered with: the `join`'s, each
+`held at` position taken by its parameter, then the `held` parameters. -/
+def defHeld (c : Cfg) (ms : List (KHold × VarId)) : List (Nat × VarId) :=
+  (c.held.map fun (l, v) => match ms.find? (fun (m, _) => m == .at v) with
+    | some (_, y) => (l, y)
+    | none => (l, v)) ++
+  ms.filterMap fun (m, y) => if m == .append then some (c.lvl, y) else none
+
+/-- One `join` definition as `gen` plans it: its block's parameters `ys` and
+the information jumps to it use. -/
+structure Plan where
+  ys : List VarId
+  info : JInfo
+
+/-- The configuration a `join`'s merge block continues from, before its
+holdings and results are fixed. -/
+def joinBase (c : Cfg) (atK : List (EVar × VarId)) : Cfg :=
+  { c with ctl := .ret [], gam := forget c.gam (atK.map (·.2)) }
+
+/-- The configuration of a `join` definition's block. -/
+def defCfg (c : Cfg) (atK : List (EVar × VarId)) (ps : List JParam) (body : Expr) (pl : Plan)
+    (plans : List Plan) (b : BlockId) (live : List VarId) : Cfg :=
+  { c with ctl := .eval body, gam := bindG (forget c.gam (atK.map (·.2))) (ps.map (·.1)) (pl.ys.map .var),
+           held := defHeld c (pl.info.modes.zip pl.ys), joins := c.joins ++ plans.map (·.info),
+           sk := [.out b (live.map .var)] }
+
+/-- What `gen` fixes when it enters `join defs in x` from `c`: the variables
+`held at` takes over, the merge block `b` carrying `live`, and one plan per
+definition, whose block implements the definition's body. -/
+structure JoinOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg)
+    (defs : List (Label × List JParam × Expr)) (b : BlockId) (live : List VarId)
+    (atK : List (EVar × VarId)) (plans : List Plan) : Prop where
+  at_held : ∀ yk ∈ atK, c.gam[yk.1.toNat]? = some (some (.var yk.2)) ∧ heldVar c.held (.var yk.2) = true
+  at_all : atK.map (·.1) = defs.flatMap fun (_, ps, _) => ps.filterMap fun (_, _, m) =>
+    match m with
+    | .at y => some y
+    | _ => none
+  live_eq : live = ({ joinBase c atK with held := c.held.filter fun (_, v) => !(atK.map (·.2)).contains v } : Cfg).live
+  out : ∀ co, W b.toNat = some co → SameBase co (joinBase c atK)
+  len : plans.length = defs.length
+  plan : ∀ d ∈ defs.zip plans,
+    d.2.info.label = d.1.1 ∧ d.2.info.lvl = c.lvl ∧ d.2.info.entry = c.held ∧
+    d.2.info.modes = d.1.2.1.map (fun (_, _, m) => modeOf atK m) ∧
+    d.2.info.params = d.1.2.1.map (·.2.1) ∧
+    Params ke T d.2.info.block.toNat d.2.ys ∧ d.2.ys.length = d.1.2.1.length ∧
+    (∀ yt ∈ d.2.ys.zip d.1.2.1, T yt.1 = yt.2.2.1) ∧
+    (∀ y ∈ d.2.ys, y ∉ c.live) ∧ d.2.ys.Nodup ∧
+    W d.2.info.block.toNat = some (defCfg c atK d.1.2.1 d.1.2.2 d.2 plans b live)
+  apart : ∀ d ∈ plans, ∀ d' ∈ plans, d ≠ d' → ∀ y ∈ d.ys, y ∉ d'.ys
+
+/-- Leaving a `scope` with results `as` to the continuation `k`. -/
+def scopeCfg (c : Cfg) (as : List Atom) (k : List SFrame) : Cfg :=
+  { c with ctl := .clean (leaveToS c.held (c.lvl - 1) (atomVars as)).2 (.ret as),
+           held := (leaveToS c.held (c.lvl - 1) (atomVars as)).1, lvl := c.lvl - 1, sk := k }
+
+/-- After `replace(x, _)` returns `r` to the continuation `k`. -/
+def replaceCfg (c : Cfg) (r xk : VarId) (k : List SFrame) : Cfg :=
+  { c with ctl := .clean [xk] (.ret [.var r]), held := replaceHeld c r xk, gam := forget c.gam [xk], sk := k }
+
+/-- The steps of `gen` that emit nothing. -/
+inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) : Cfg → Cfg → Prop
+  | atom {c : Cfg} {a a' : Atom} : c.ctl = .eval (.atom a) → Res c.gam a a' →
+      SStep cx ke T W c { c with ctl := .ret [a'] }
+  | values0 {c : Cfg} : c.ctl = .eval (.values []) → SStep cx ke T W c { c with ctl := .ret [] }
+  | values {c : Cfg} {x : Expr} {xs : List Expr} : c.ctl = .eval (.values (x :: xs)) →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .values [] xs :: c.sk }
+  | let_ {c : Cfg} {xs : List EVar} {x b : Expr} : c.ctl = .eval (.let_ xs x b) →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .let_ xs b :: c.sk }
+  | seq {c : Cfg} {a b : Expr} : c.ctl = .eval (.seq a b) →
+      SStep cx ke T W c { c with ctl := .eval a, sk := .seq b :: c.sk }
+  | scope {c : Cfg} {n : String} {x : Expr} : c.ctl = .eval (.scope n x) →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .scope :: c.sk, lvl := c.lvl + 1 }
+  | op0 {c : Cfg} {o : Op} {l : String} : c.ctl = .eval (.op o [] l) →
+      SStep cx ke T W c { c with ctl := .exec o l [] }
+  | op {c : Cfg} {o : Op} {x : Expr} {xs : List Expr} {l : String} : c.ctl = .eval (.op o (x :: xs) l) →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .op o l [] xs :: c.sk }
+  | await {c : Cfg} {x : Expr} {l : String} : c.ctl = .eval (.await x l) →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .await :: c.sk }
+  | case {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)} {b : BlockId} {live : List VarId} :
+      c.ctl = .eval (.case x arms) → live = ({ c with ctl := .ret [] } : Cfg).live →
+      (∀ co, W b.toNat = some co → SameBase co { c with ctl := .ret [] }) →
+      SStep cx ke T W c { c with ctl := .eval x, sk := [.case arms, .out b (live.map .var)] }
+  | join {c : Cfg} {defs : List (Label × List JParam × Expr)} {x : Expr} {b : BlockId} {live : List VarId}
+      {atK : List (EVar × VarId)} {plans : List Plan} :
+      c.ctl = .eval (.join defs x) → JoinOk cx ke T W c defs b live atK plans →
+      SStep cx ke T W c { c with ctl := .eval x, joins := c.joins ++ plans.map (·.info), sk := [.out b (live.map .var)] }
+  | replace {c : Cfg} {x : EVar} {y : Expr} {xk : VarId} : c.ctl = .eval (.replace x y) →
+      c.gam[x.toNat]? = some (some (.var xk)) → heldVar c.held (.var xk) = true →
+      SStep cx ke T W c { c with ctl := .eval y, sk := .replace x xk (c.held.map (·.2)) :: c.sk }
+  | jump0 {c : Cfg} {h : Label} {j : JInfo} : c.ctl = .eval (.jump h []) → JumpOk T c h [] j →
+      SStep cx ke T W c (jumpCfg c j h [])
+  | jump {c : Cfg} {h : Label} {x : Expr} {xs : List Expr} : c.ctl = .eval (.jump h (x :: xs)) →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .jump h [] xs :: c.sk }
+  | ret0 {c : Cfg} {rest : List (Nat × VarId)} : c.ctl = .eval (.ret []) → ReturnOk cx c [] rest →
+      SStep cx ke T W c (exitBy cx c .ok [] rest)
+  | ret {c : Cfg} {x : Expr} {xs : List Expr} : c.ctl = .eval (.ret (x :: xs)) →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .ret [] xs :: c.sk }
+  | fail {c : Cfg} {l : String} {x : Expr} : c.ctl = .eval (.fail l x) →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .fail :: c.sk }
+  | top {c : Cfg} {as : List Atom} {rest : List (Nat × VarId)} : c.ctl = .ret as → c.sk = [] →
+      ReturnOk cx c as rest → SStep cx ke T W c (exitBy cx c .ok as rest)
+  | valuesNext {c : Cfg} {a : Atom} {done : List Atom} {x : Expr} {xs : List Expr} {k : List SFrame} :
+      c.ctl = .ret [a] → c.sk = .values done (x :: xs) :: k →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .values (done ++ [a]) xs :: k }
+  | valuesDone {c : Cfg} {a : Atom} {done : List Atom} {k : List SFrame} :
+      c.ctl = .ret [a] → c.sk = .values done [] :: k →
+      SStep cx ke T W c { c with ctl := .ret (done ++ [a]), sk := k }
+  | letRet {c : Cfg} {as : List Atom} {xs : List EVar} {b : Expr} {k : List SFrame} :
+      c.ctl = .ret as → c.sk = .let_ xs b :: k → xs.length = as.length →
+      SStep cx ke T W c { c with ctl := .eval b, gam := bindG c.gam xs as, sk := k }
+  | seqRet {c : Cfg} {as : List Atom} {b : Expr} {k : List SFrame} : c.ctl = .ret as → c.sk = .seq b :: k →
+      SStep cx ke T W c { c with ctl := .eval b, sk := k }
+  | scopeRet {c : Cfg} {as : List Atom} {k : List SFrame} : c.ctl = .ret as → c.sk = .scope :: k →
+      SStep cx ke T W c (scopeCfg c as k)
+  | opNext {c : Cfg} {a : Atom} {o : Op} {l : String} {done : List Atom} {x : Expr} {xs : List Expr}
+      {k : List SFrame} : c.ctl = .ret [a] → c.sk = .op o l done (x :: xs) :: k →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .op o l (done ++ [a]) xs :: k }
+  | opDone {c : Cfg} {a : Atom} {o : Op} {l : String} {done : List Atom} {k : List SFrame} :
+      c.ctl = .ret [a] → c.sk = .op o l done [] :: k →
+      SStep cx ke T W c { c with ctl := .exec o l (done ++ [a]), sk := k }
+  | awaitRet {c : Cfg} {t : Atom} {k : List SFrame} : c.ctl = .ret [t] → c.sk = .await :: k →
+      SStep cx ke T W c { c with ctl := .park t, sk := k }
+  | jumpNext {c : Cfg} {a : Atom} {h : Label} {done : List Atom} {x : Expr} {xs : List Expr} {k : List SFrame} :
+      c.ctl = .ret [a] → c.sk = .jump h done (x :: xs) :: k →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .jump h (done ++ [a]) xs :: k }
+  | jumpDone {c : Cfg} {a : Atom} {h : Label} {done : List Atom} {k : List SFrame} {j : JInfo} :
+      c.ctl = .ret [a] → c.sk = .jump h done [] :: k → JumpOk T c h (done ++ [a]) j →
+      SStep cx ke T W c (jumpCfg c j h (done ++ [a]))
+  | retNext {c : Cfg} {a : Atom} {done : List Atom} {x : Expr} {xs : List Expr} {k : List SFrame} :
+      c.ctl = .ret [a] → c.sk = .ret done (x :: xs) :: k →
+      SStep cx ke T W c { c with ctl := .eval x, sk := .ret (done ++ [a]) xs :: k }
+  | retDone {c : Cfg} {a : Atom} {done : List Atom} {k : List SFrame} {rest : List (Nat × VarId)} :
+      c.ctl = .ret [a] → c.sk = .ret done [] :: k → ReturnOk cx c (done ++ [a]) rest →
+      SStep cx ke T W c (exitBy cx c .ok (done ++ [a]) rest)
+  | replaceRet {c : Cfg} {r : VarId} {x : EVar} {xk : VarId} {before : List VarId} {k : List SFrame} :
+      c.ctl = .ret [.var r] → c.sk = .replace x xk before :: k →
+      heldVar c.held (.var r) = true → r ∉ before → heldVar c.held (.var xk) = true →
+      SStep cx ke T W c (replaceCfg c r xk k)
+  | failRet {c : Cfg} {a : Atom} {k : List SFrame} : c.ctl = .ret [a] → c.sk = .fail :: k →
+      SStep cx ke T W c (exitBy cx c .fault [a] c.held)
+  | cleanRet {c : Cfg} {as : List Atom} : c.ctl = .clean [] (.ret as) →
+      SStep cx ke T W c { c with ctl := .ret as }
+
+/-- The tags of a `case` on a variable of type `t`, with their payload types. -/
+def caseTags (p : Program) (t : TyId) : Option (List (String × List TyId)) :=
+  match p.kindOf t with
+  | .bool => some [("false", []), ("true", [])]
+  | .opt b => some [("Empty", []), ("Full", [b])]
+  | _ => none
+
+/-- A Core-K arm that takes payload names `zs` and passes them to the block
+`ob`, which takes them as its parameters `ps` and implements `cb`. -/
+def ArmTo (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (live : List VarId) (arm : Arm)
+    (tag : String) (tys : List TyId) (cb : List VarId → Cfg) : Prop :=
+  ∃ zs ps, arm.tag = tag ∧ arm.binds.toList = zs ∧ arm.target.args.toList = zs.map .var ∧
+    zs.length = tys.length ∧ ps.length = tys.length ∧ (∀ yt ∈ ps.zip tys, T yt.1 = yt.2) ∧
+    (∀ z ∈ zs, z ∉ live) ∧ (∀ y ∈ ps, y ∉ live) ∧ ps.Nodup ∧
+    Params ke T arm.target.block.toNat ps ∧ W arm.target.block.toNat = some (cb ps)
+
+/-- The configuration of the block a reply `y` leads to, given its payload
+parameters `ps`: a normal reply returns the payload with its `give` positions
+held, an error or a stop exits with it. -/
+def replyCfg (cx : LCx) (c : Cfg) (held1 : List (Nat × VarId)) (y : Reply) (ps : List VarId) : Cfg :=
+  match y.kind with
+  | .normal => { c with ctl := .ret (ps.map .var),
+                        held := held1 ++ y.give.toList.map fun j => (c.lvl, ps.getD j.toNat 0) }
+  | .fault => exitBy cx { c with ctl := .ret [], held := held1 } .fault (ps.map .var) held1
+  | .stop => exitBy cx { c with ctl := .ret [], held := held1 } .stop (ps.map .var) held1
+
+/-- The configuration of a `case` arm's block, given its payload parameters. -/
+def armCfg (c : Cfg) (x : VarId) (xs : List EVar) (body : Expr) (k : List SFrame) (ps : List VarId) : Cfg :=
+  { c with ctl := .eval body, sk := k, held := refineS c.held x ps, gam := bindG c.gam xs (ps.map .var) }
+
+/-- Held values that no name reaches after a merge carrying `live`, when the
+results are `as`. -/
+def hiddenOf (held : List (Nat × VarId)) (live as : List Atom) : List VarId :=
+  (held.map (·.2)).filter fun x => !live.contains (.var x) && !as.contains (.var x)
+
+/-- The arguments of a jump to a merge block: the results, then the hidden
+held values. -/
+def outArgs (held : List (Nat × VarId)) (live as : List Atom) : List Atom :=
+  as ++ (hiddenOf held live as).map Atom.var
+
+/-- Holdings after a jump with `args` to parameters `ps`: each moves from an
+argument to its parameter. -/
+def outHeld (held : List (Nat × VarId)) (args : List Atom) (ps : List VarId) : List (Nat × VarId) :=
+  held.map fun (l, x) => (l, ((args.zip ps).lookup (.var x)).getD x)
+
+/-- What `gen` emits from a configuration: `ss` then `ed`. -/
+inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) : Cfg → List Stmt → Edge → Prop
+  | silent {c c' : Cfg} {ss : List Stmt} {ed : Edge} : SStep cx ke T W c c' → Impl cx ke T W c' ss ed →
+      Impl cx ke T W c ss ed
+  | hold {c : Cfg} {a : TyId} {u : VarId} {ss : List Stmt} {ed : Edge} : c.ctl = .eval (.reserve a) →
+      cx.sig.findTy (.opt a) ≠ noRef → holdable cx (cx.sig.findTy (.opt a)) = true → u ∉ c.live →
+      T u = cx.sig.findTy (.opt a) →
+      Impl cx ke T W { c with ctl := .ret [.var u], held := c.held ++ [(c.lvl, u)] } ss ed →
+      Impl cx ke T W c (.hold u (cx.sig.findTy (.opt a)) :: ss) ed
+  | prim {c : Cfg} {q : Prim} {l : String} {as : List Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
+      c.ctl = .exec (.prim q) l as → cx.sig.findTy q.sig.res ≠ noRef → x ∉ c.live →
+      T x = cx.sig.findTy q.sig.res → Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
+      Impl cx ke T W c (.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray :: ss) ed
+  | full {c : Cfg} {ty b : TyId} {l : String} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
+      c.ctl = .exec (.full ty) l [a] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →
+      Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
+      Impl cx ke T W c (.pure x ty (opRef "Full" noRef) #[a] :: ss) ed
+  | empty {c : Cfg} {ty b : TyId} {l : String} {x : VarId} {ss : List Stmt} {ed : Edge} :
+      c.ctl = .exec (.empty ty) l [] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →
+      Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
+      Impl cx ke T W c (.pure x ty (opRef "Empty" noRef) #[] :: ss) ed
+  | load {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {x : VarId} {ss : List Stmt}
+      {ed : Edge} : c.ctl = .exec (.load s) l as → cx.sig.storages[s.toNat]? = some sto → x ∉ c.live →
+      T x = slotTy cx.sig s → Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
+      Impl cx ke T W c (.load x (slotTy cx.sig s) (opRef sto.name s) as.toArray :: ss) ed
+  | swapIn {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {new : Atom} {x : VarId}
+      {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapIn s) l as → cx.sig.storages[s.toNat]? = some sto →
+      as.getLast? = some new → (sto.own = true → heldVar c.held new = true ∧ holdable cx (slotTy cx.sig s) = true) →
+      x ∉ c.live → T x = slotTy cx.sig s →
+      Impl cx ke T W { c with ctl := .ret [.var x], held := if sto.own then
+        (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held } ss ed →
+      Impl cx ke T W c (.swap x (slotTy cx.sig s) (opRef sto.name s) as.dropLast.toArray (some new) :: ss) ed
+  | swapOut {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {x : VarId}
+      {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapOut s) l as → cx.sig.storages[s.toNat]? = some sto →
+      (sto.own = true → holdable cx (slotTy cx.sig s) = true) → x ∉ c.live → T x = slotTy cx.sig s →
+      Impl cx ke T W { c with ctl := .ret [.var x], held := if sto.own then c.held ++ [(c.lvl, x)] else c.held } ss ed →
+      Impl cx ke T W c (.swap x (slotTy cx.sig s) (opRef sto.name s) as.toArray none :: ss) ed
+  /-- A request: one arm per reply, in Σ's order. A normal reply's block
+  returns the payload with the `give` positions held; an error or a stop
+  exits with the payload. -/
+  | ask {c : Cfg} {r : UInt32} {rq : Request} {l : String} {as : List Atom} {held1 : List (Nat × VarId)}
+      {arms : List Arm} : c.ctl = .exec (.ask r) l as → cx.sig.requests[r.toNat]? = some rq →
+      takeS c.held as rq.take.toList = some held1 → arms.length = rq.replies.size →
+      (∀ ay ∈ arms.zip rq.replies.toList, ArmTo ke T W c.live ay.1 ay.2.tag ay.2.payload.toList
+        (replyCfg cx c held1 ay.2)) →
+      (∀ y ∈ rq.replies.toList, y.kind = .normal → ∀ j ∈ y.give.toList, holdable cx (y.payload.toList.getD j.toNat noRef) = true) →
+      Impl cx ke T W c [] (.ask (opRef rq.name r) as.toArray l arms.toArray)
+  /-- `await`: the resumed block returns the value; the stopped block exits by stop. -/
+  | park {c : Cfg} {q : VarId} {rt : TyId} {z w : VarId} {t1 t2 : Target} :
+      c.ctl = .park (.var q) → cx.sig.kindOf (T q) = .ticket rt →
+      z ∉ c.live → w ∉ c.live → t1.args = #[.var z] → t2.args = #[.var w] →
+      (∃ y, Params ke T t1.block.toNat [y] ∧ T y = rt ∧ y ∉ c.live ∧
+        W t1.block.toNat = some { c with ctl := .ret [.var y] }) →
+      (∃ y, Params ke T t2.block.toNat [y] ∧ T y = reasonTy cx ∧ y ∉ c.live ∧
+        W t2.block.toNat = some (exitBy cx c .stop [.var y] c.held)) →
+      Impl cx ke T W c [] (.park (.var q) z t1 w t2)
+  /-- `case` on `x`: one arm per tag, in the order of the Core-E arms; each
+  arm's block evaluates the arm body with `x`'s holding moved to the payload. -/
+  | case {c : Cfg} {x : VarId} {arms : List (String × List EVar × Expr)} {k : List SFrame} {tags : List (String × List TyId)}
+      {armsK : List Arm} : c.ctl = .ret [.var x] → c.sk = .case arms :: k → caseTags cx.sig (T x) = some tags →
+      (∀ tt ∈ tags, (arms.filter (·.1 == tt.1)).length = 1) → (∀ arm ∈ arms, tags.any (·.1 == arm.1)) →
+      armsK.length = arms.length →
+      (∀ aa ∈ armsK.zip arms, ∃ tys, tags.lookup aa.2.1 = some tys ∧ aa.2.2.1.length = tys.length ∧
+        ArmTo ke T W c.live aa.1 aa.2.1 tys (armCfg c x aa.2.2.1 aa.2.2.2 k)) →
+      Impl cx ke T W c [] (.case (.var x) armsK.toArray)
+  /-- Falling through to a merge block: the results, then the held values no
+  name reaches after the merge, become its parameters, and each holding moves
+  with its value. -/
+  | out {c : Cfg} {as : List Atom} {b : BlockId} {live : List Atom} {k : List SFrame} {co : Cfg}
+      {ps : List VarId} : c.ctl = .ret as → c.sk = .out b live :: k →
+      W b.toNat = some co → Params ke T b.toNat ps → ps.length = (outArgs c.held live as).length →
+      holdPositions c.held live (outArgs c.held live as) ≠ none →
+      co.ctl = .ret ((ps.take as.length).map .var) → co.held = outHeld c.held (outArgs c.held live as) ps →
+      (∀ y ∈ ps, y ∉ atomVars live) → ps.Nodup →
+      Impl cx ke T W c [] (.jump { block := b, args := (outArgs c.held live as).toArray })
+  | cleanJump {c : Cfg} {h : Label} {as : List Atom} {j : JInfo} : c.ctl = .clean [] (.jump h as) →
+      c.joins.find? (·.label == h) = some j →
+      Impl cx ke T W c [] (.jump { block := j.block, args := as.toArray })
+  | endOk {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .ok as hand) →
+      Impl cx ke T W c [] (.endOk as.toArray hand.toArray)
+  | endFault {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .fault as hand) →
+      Impl cx ke T W c [] (.endFault (as.headD (.lit .none)) hand.toArray)
+  | endStop {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .stop as hand) →
+      Impl cx ke T W c [] (.endStop (as.headD (.lit .none)) hand.toArray)
+  /-- Releasing `x`: the release request, after a `case` when `x` is an
+  `Empty+C`, whose `Empty` arm asks nothing; then block `n` goes on. -/
+  | release {c : Cfg} {x : VarId} {todo : List VarId} {next : SNext} {rel : UInt32} {rq : Request} {y : Reply}
+      {n : BlockId} {ed : Edge} : c.ctl = .clean (x :: todo) next →
+      cx.p.releaseOf (T x) = some rel → cx.sig.requests[rel.toNat]? = some rq → rq.replies[0]? = some y →
+      Params ke T n.toNat [] →
+      W n.toNat = some { c with ctl := .clean todo next, held := c.held.filter (·.2 != x) } →
+      (match cx.sig.kindOf (T x) with
+        | .opt cls => ∃ br z o, z ∉ c.live ∧ o ∉ c.live ∧
+            ed = .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n, args := #[] } },
+              { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }] ∧
+            ∃ blk, ke.blocks[br.toNat]? = some blk ∧ blk.params = #[(o, cls)] ∧ blk.stmts = #[] ∧
+              blk.edge = .ask (opRef rq.name rel) #[.var o] "ℓ"
+                #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
+        | _ => ed = .ask (opRef rq.name rel) #[.var x] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]) →
+      Impl cx ke T W c [] ed
+
+/-- `ke` is the lowering of entry `cx.e` with witness `W` and types `T`:
+block 0 starts the entry body, and every witnessed block implements its
+configuration. -/
+structure Lowered (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) : Prop where
+  start : ∃ xs, Params ke T 0 xs ∧ xs.length = cx.e.params.length ∧ xs.Nodup ∧
+    (∀ xt ∈ xs.zip cx.e.params, T xt.1 = xt.2.2) ∧
+    W 0 = some { ctl := .eval cx.e.body, gam := bindG (Array.replicate cx.e.vars.size none) (cx.e.params.map (·.1)) (xs.map .var),
+                 held := cx.c.take.toList.map (fun k => (0, xs.getD k.toNat 0)), joins := [], lvl := 0, sk := [] }
+  blocks : ∀ b cb, W b = some cb → ∃ blk, ke.blocks[b]? = some blk ∧ Impl cx ke T W cb blk.stmts.toList blk.edge
+
+end CoreE

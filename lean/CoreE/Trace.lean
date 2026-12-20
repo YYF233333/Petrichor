@@ -23,7 +23,7 @@ def eventK (st : CoreK.State) : Option Event :=
         | some vs, none => some (.swap op.ref vs none (oldAt st.store (op.ref, vs)))
         | some vs, some a => (evalAtom fr.env a).map fun v => .swap op.ref vs (some v) (oldAt st.store (op.ref, vs))
         | none, _ => none
-      | .pure .. => none
+      | .pure .. | .hold .. => none
     else
       match blk.edge with
       | .ask o args _ _ => (evalAtoms fr.env args.toList).map (.ask o.ref ·)
