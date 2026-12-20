@@ -175,11 +175,12 @@ env.Command(
     Action(generate_builtin_api, "Generating $TARGET"),
 )
 
-# The scalar primitives, written in Lean (lean/Ops), of which the build
-# compiles the C that Lean emits. Lake builds them and ops-gen, which writes
-# their rows and their results on boundary values; the kernel checks the
-# results against the definitions.
+# The operation table: src/ops/ops.txt, and the scalar primitives written in
+# Lean (lean/Ops), of which the build compiles the C that Lean emits. Lake
+# builds them and ops-gen, which writes their rows and their results on
+# boundary values; the kernel checks the results against the definitions.
 sys.path.insert(0, Dir("src/ops").abspath)
+import ops_gen
 import prims_c
 
 ops_gen_dir = build_dir + "/gen/ops/"
@@ -234,6 +235,22 @@ def generate_prims(target, source, env):
 
 env.Command(lean_outputs + lean_headers, lean_sources(), Action(generate_prims, "Generating the primitives from lean/Ops"))
 
+
+def generate_ops(target, source, env):
+    try:
+        ops_gen.generate(*(str(s) for s in source[:4]), str(target[0]), str(source[6]) if len(source) > 6 else None)
+    except AssertionError as error:
+        print(error)
+        return 1
+    return None
+
+
+ops_source = ops_gen_dir + "ops.gen.cpp"
+env.Command(
+    ops_source,
+    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File(api_file), File("src/compiler/binding_metadata.txt"), File("src/ops/ops_gen.py"), File("src/compiler/builtin_api_gen.py")] + builtin_api_inputs[3:],
+    Action(generate_ops, "Generating $TARGET"),
+)
 # Objects and the static libraries go to build/, not next to the sources.
 VariantDir(build_dir + "/src", "src", duplicate=0)
 VariantDir(build_dir + "/tests", "tests", duplicate=0)
@@ -299,7 +316,9 @@ def check_prims(target, source, env):
 
 
 prims_symbols = env.Command(str(prims_object[0]) + ".symbols.txt", prims_object + [ops_gen_dir + "prims.gen.h"], Action(check_prims, "Checking $SOURCE for Lean's runtime"))
-ops_library = core_env.StaticLibrary(build_dir + "/petrichor_ops" + shared_suffix + core_env["LIBSUFFIX"], prims_object)
+ops_env = core_env.Clone()
+ops_env.Append(CPPPATH=[build_dir + "/gen"])
+ops_library = ops_env.StaticLibrary(build_dir + "/petrichor_ops" + shared_suffix + ops_env["LIBSUFFIX"], [build_dir + "/src/ops/ops.cpp", ops_source, prims_object])
 Depends(ops_library, prims_symbols)
 
 Help(
@@ -311,7 +330,7 @@ Targets:
 """
 )
 tests_env = core_env.Clone()
-tests_env.Append(CPPPATH=["thirdparty/doctest/", "tests/compiler/"])
+tests_env.Append(CPPPATH=["thirdparty/doctest/", "tests/compiler/", build_dir + "/gen"])
 tests_env.Replace(LIBS=[compiler_library, ops_library], LIBPATH=[])
 # Engine builds disable exceptions; a failed REQUIRE then ends the run.
 tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"])
