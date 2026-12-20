@@ -1,0 +1,177 @@
+/-
+The invariant on frames, and entering a block along an edge.
+-/
+import CoreK.Proof.Scope
+
+namespace CoreK
+
+variable {p : Program}
+
+/-! ## The invariant -/
+
+/-- Static state `S` describes frame `fr` at position `i` of block `b`. -/
+structure Rel (p : Program) (cx : Ctx) (b i : Nat) (S : List VarId) (fr : Frame) : Prop where
+  env : EnvOk p cx b i fr.env
+  scope : ∀ x ∈ S, cx.inScope b i x = true
+  held : fr.held.Perm (flat fr.env S)
+  size : fr.env.size = cx.e.vars.size
+
+/-- A running frame: its position passed the checker from some static state
+that describes it. -/
+def FrameOk (p : Program) (fr : Frame) : Prop :=
+  fr.entry < p.entries.size ∧ fr.block < (p.entry fr.entry).blocks.size ∧
+  (ctxOf p fr.entry).dom.reached fr.block ∧ fr.pc ≤ (fr.blk p).stmts.size ∧
+  ∃ S, checkFrom (ctxOf p fr.entry) fr.block (fr.blk p) fr.pc S = .ok () ∧
+    Rel p (ctxOf p fr.entry) fr.block fr.pc S fr
+
+/-- A frame suspended at a `call` of `callee`: every exit of the callee has an
+arm that passed the checker from the state left after the call took its holdings. -/
+def CallerOk (p : Program) (cf : Frame) (callee : Nat) : Prop :=
+  cf.entry < p.entries.size ∧ cf.block < (p.entry cf.entry).blocks.size ∧
+  (ctxOf p cf.entry).dom.reached cf.block ∧ cf.pc = (cf.blk p).stmts.size ∧
+  ∃ o args loc arms S c, (cf.blk p).edge = .call (.op o) args loc arms ∧ o.ref.toNat = callee ∧
+    callee < p.entries.size ∧ p.contractOf (p.entry callee).name = some c ∧
+    (∀ x ∈ c.exits, ∃ arm, findArm arms x.kind.tag = some arm ∧
+      checkArm (ctxOf p cf.entry) cf.block cf.pc S (exitTys (ctxOf p cf.entry) c x.kind) (exitGive x) arm = .ok ()) ∧
+    Rel p (ctxOf p cf.entry) cf.block cf.pc S cf
+
+def CallersOk (p : Program) : Nat → List Frame → Prop
+  | _, [] => True
+  | callee, cf :: rest => CallerOk p cf callee ∧ CallersOk p cf.entry rest
+
+def StackOk (p : Program) : List Frame → Prop
+  | [] => False
+  | fr :: rest => FrameOk p fr ∧ CallersOk p fr.entry rest
+
+def Inv (p : Program) (st : State) : Prop :=
+  match st.status with
+  | .run => p.storeOk st.store ∧ StackOk p st.stack
+  | .done _ _ _ => True
+  | .stuck _ => False
+
+/-! ## Unfolding the checker -/
+
+theorem checkFrom_stmt {cx : Ctx} {b : Nat} {blk : Block} {i : Nat} {S : List VarId}
+    (h : checkFrom cx b blk i S = .ok ()) (hi : i < blk.stmts.size) :
+    ∃ S', checkStmt cx b i S blk.stmts[i] = .ok S' ∧ checkFrom cx b blk (i + 1) S' = .ok () := by
+  rw [checkFrom] at h
+  simp only [hi, ite_true, Array.getElem?_eq_getElem hi, Option.getD_some] at h
+  split at h
+  · rename_i S' hs; exact ⟨S', hs, h⟩
+  · cases h
+
+theorem checkFrom_edge {cx : Ctx} {b : Nat} {blk : Block} {i : Nat} {S : List VarId}
+    (h : checkFrom cx b blk i S = .ok ()) (hi : ¬ i < blk.stmts.size) :
+    checkEdge cx b S blk.edge blk.stmts.size = .ok () := by
+  rw [checkFrom] at h
+  simpa [hi] using h
+
+structure BlockFacts (cx : Ctx) (b : Nat) : Prop where
+  scope : ∀ k (hk : k < (cx.e.blocks[b]?.getD default).contract.holds.size),
+    cx.inScope b 0 (cx.e.blocks[b]?.getD default).contract.holds[k] = true
+  params : ∀ k (hk : k < (cx.e.blocks[b]?.getD default).params.size),
+    cx.p.subsetTy (cx.e.blocks[b]?.getD default).params[k].2 = true
+  body : checkFrom cx b (cx.e.blocks[b]?.getD default) 0 (cx.e.blocks[b]?.getD default).contract.holds.toList = .ok ()
+
+theorem block_facts {cx : Ctx} {b : Nat} (h : checkBlock cx b = .ok ()) : BlockFacts cx b := by
+  simp only [checkBlock, Except.bind_unit_ok, req_ok] at h
+  obtain ⟨-, hs, hp, hb⟩ := h
+  refine ⟨fun k hk => ?_, fun k hk => ?_, hb⟩
+  · have := forIdx_ok hs k hk
+    simpa [Array.getElem?_eq_getElem hk] using this
+  · have := forIdx_ok hp k hk
+    simpa [Array.getElem?_eq_getElem hk] using this
+
+/-- Everything `check` says about one entry. -/
+structure Good (p : Program) (eid : Nat) : Prop where
+  sigma : SigmaFacts p
+  entry : EntryFacts p eid
+  dom : DomFacts (ctxOf p eid)
+  blocks : ∀ b, b < (p.entry eid).blocks.size → BlockFacts (ctxOf p eid) b
+
+theorem good (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size) : Good p eid :=
+  have ef := entry_facts (check_entry hc he)
+  ⟨sigma_facts (check_sigma hc), ef, dom_facts ef.dom, fun b hb => block_facts (ef.blocks b hb)⟩
+
+theorem findArm_of_cover {w : Where} {tags : Array String} {arms : Array Arm}
+    (h : checkCover w tags arms = .ok ()) {k : Nat} (hk : k < tags.size) :
+    ∃ arm, findArm arms tags[k] = some arm := by
+  simp only [checkCover, Except.bind_unit_ok] at h
+  have := forIdx_ok h.1 k hk
+  simp only [req_ok, beq_iff_eq] at this
+  cases hf : findArm arms tags[k] with
+  | some a => exact ⟨a, rfl⟩
+  | none =>
+    exfalso
+    have hpos : 0 < (arms.filter (·.tag == tags[k]!)).size := by omega
+    obtain ⟨a, ha⟩ := Array.exists_mem_of_size_pos hpos
+    rw [Array.mem_filter] at ha
+    have := (Array.find?_eq_none.mp hf) a ha.1
+    simp only [getElem!_pos tags k hk] at ha
+    exact this ha.2
+
+theorem findArm_mem {arms : Array Arm} {tag : String} {arm : Arm} (h : findArm arms tag = some arm) :
+    arm ∈ arms ∧ arm.tag = tag := by
+  exact ⟨Array.mem_of_find?_eq_some h, by simpa using Array.find?_some h⟩
+
+/-! ## Holdings handed through positions -/
+
+theorem pickVars_cons (xs : Array VarId) (k : UInt32) (ks : List UInt32) :
+    (k :: ks).filterMap (fun k => xs[k.toNat]?) = (match xs[k.toNat]? with
+      | some z => [z] | none => []) ++ ks.filterMap (fun k => xs[k.toNat]?) := by
+  simp only [List.filterMap_cons]
+  split <;> simp_all
+
+/-- The holdings named at positions `pos` of bound names are the tokens of the
+values at those positions. -/
+theorem flat_pick {env : Env} {xs : Array VarId} {vs : List Value} (hl : vs.length = xs.size)
+    (hget : ∀ k (hk : k < xs.size) (hv : k < vs.length), env.get xs[k] = some vs[k]) (pos : Array UInt32) :
+    flat env (pickVars xs pos) = pickTokens vs pos := by
+  unfold pickVars pickTokens
+  induction pos.toList with
+  | nil => simp [flat]
+  | cons k ks ih =>
+    rw [pickVars_cons, flat_append, ih, List.flatMap_cons]
+    congr 1
+    by_cases hk : k.toNat < xs.size
+    · rw [Array.getElem?_eq_getElem hk]
+      have hv : k.toNat < vs.length := by omega
+      simp [flat, hget _ hk hv, List.getElem?_eq_getElem hv]
+    · have h1 : xs[k.toNat]? = none := by simp; omega
+      have h2 : vs[k.toNat]? = none := by simp; omega
+      simp [h1, h2, flat]
+
+/-- `picks` evaluates to the values at the positions. -/
+theorem eval_picks {env : Env} {args : Array Atom} {vs : List Value}
+    (he : evalAtoms env args.toList = some vs) (pos : Array UInt32) (hpos : ∀ k ∈ pos.toList, k.toNat < args.size) :
+    ∃ ws, evalAtoms env (picks args pos) = some ws ∧ ws.flatMap Value.tokens = pickTokens vs pos := by
+  obtain ⟨hl, hg⟩ := evalAtoms_spec he
+  unfold picks pickTokens
+  revert hpos
+  induction pos.toList with
+  | nil => intro _; exact ⟨[], by simp [evalAtoms], by simp⟩
+  | cons k ks ih =>
+    intro hpos
+    obtain ⟨ws, hws, hflat⟩ := ih (fun k' hk' => hpos k' (by simp [hk']))
+    have hk : k.toNat < args.size := hpos k (by simp)
+    have hv : k.toNat < vs.length := by simp at hl; omega
+    have e1 : evalAtom env args[k.toNat] = some vs[k.toNat] := by
+      have := hg k.toNat (by simpa using hk) hv
+      simpa using this
+    refine ⟨vs[k.toNat] :: ws, ?_, ?_⟩
+    · simp [evalAtoms, Array.getElem?_eq_getElem hk, e1, hws]
+    · simp [hflat, List.getElem?_eq_getElem hv]
+
+/-! ## Binding names -/
+
+theorem env_get_bind_some {env : Env} {xs : List VarId} {vs : List Value} {x : VarId} {k : Nat}
+    (hk : k < xs.length) (hkv : k < vs.length) (hx : xs[k] = x) (hin : ∀ y ∈ xs, y.toNat < env.size)
+    (huniq : ∀ j (hj : j < xs.length), xs[j] = x → j = k) :
+    (Env.bind env xs vs).get x = some vs[k] := by
+  subst hx
+  exact Env.get_bind_at hk hkv hin huniq
+
+theorem site_lt {cx : Ctx} (hback : validateSitesBack cx = .ok ()) {x : VarId} (hx : siteOf cx.ds x ≠ .none) :
+    x.toNat < cx.ds.size := (back_real hback hx).1
+
+end CoreK

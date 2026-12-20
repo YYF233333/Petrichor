@@ -18,7 +18,7 @@ def noRef : UInt32 := 0xFFFFFFFF
 structure TypeParam where
   name : String
   bound : Option TyId
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- One node of the type system A. Children are ids into the same table. -/
 inductive TyNode where
@@ -37,7 +37,7 @@ inductive TyNode where
   | borrow (a : TyId)
   /-- `∃X. A`. -/
   | exist (x : String) (body : TyId)
-  deriving Repr, BEq, Hashable, Inhabited
+  deriving Repr, DecidableEq, Hashable, Inhabited
 
 inductive Lit where
   | int (v : Int64)
@@ -47,12 +47,12 @@ inductive Lit where
   | none
   /-- Source position `L<line>_<from>_<to>` or `ℓ`. -/
   | loc (text : String)
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 inductive Atom where
   | var (x : VarId)
   | lit (l : Lit)
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- `id [ "[" static_args "]" ]`. `ref` is the matched declaration: a builtin
 primitive for `pure`, a storage family for `load` and `swap`, a host request
@@ -61,12 +61,12 @@ structure OpRef where
   name : String
   args : Array TyId
   ref : UInt32
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 inductive Callee where
   | op (r : OpRef)
   | var (x : VarId)
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- The three statements. `ty` is the declared type of `dst`; for `swap` it is
 the whole `Empty+A`. `new = none` is `Empty`, `some a` is `Full(a)`. -/
@@ -74,7 +74,7 @@ inductive Stmt where
   | pure (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom)
   | load (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom)
   | swap (dst : VarId) (ty : TyId) (op : OpRef) (args : Array Atom) (new : Option Atom)
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def Stmt.dst : Stmt → VarId
   | .pure x .. | .load x .. | .swap x .. => x
@@ -85,13 +85,13 @@ def Stmt.ty : Stmt → TyId
 structure Target where
   block : BlockId
   args : Array Atom
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 structure Arm where
   tag : String
   binds : Array VarId
   target : Target
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- The eight edges. `loc` is the text after `@`. -/
 inductive Edge where
@@ -103,7 +103,7 @@ inductive Edge where
   | endOk (vals : Array Atom)
   | endFault (a : Atom)
   | endStop (a : Atom)
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Argument of a fact: an input position of a contract (`#i`), a variable of
 the entry, or a literal. -/
@@ -111,12 +111,12 @@ inductive CArg where
   | pos (i : UInt32)
   | var (x : VarId)
   | lit (l : Lit)
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 structure Fact where
   pred : String
   args : Array CArg
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Σ② block contract: facts, ordered holdings and live borrows required on
 arrival. Stored with its block. -/
@@ -124,7 +124,7 @@ structure BlockContract where
   facts : Array Fact := #[]
   holds : Array VarId := #[]
   borrows : Array VarId := #[]
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def BlockContract.isEmpty (c : BlockContract) : Bool :=
   c.facts.isEmpty && c.holds.isEmpty && c.borrows.isEmpty
@@ -135,7 +135,7 @@ structure Block where
   stmts : Array Stmt
   edge : Edge
   contract : BlockContract := {}
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 structure Entry where
   name : String
@@ -145,20 +145,20 @@ structure Entry where
   blocks : Array Block
   /-- Variable names, indexed by `VarId`. -/
   vars : Array String
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-! ## Σ -/
 
 inductive ExecCtx where
   | sync
   | run
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 inductive ExitKind where
   | ok
   | fault
   | stop
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def ExitKind.tag : ExitKind → String
   | .ok => "ok"
@@ -170,7 +170,7 @@ receiver. -/
 structure ExitSpec where
   kind : ExitKind
   give : Array UInt32
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Σ① entry contract λ. -/
 structure Contract where
@@ -188,12 +188,12 @@ structure Contract where
   take : Array UInt32
   exits : Array ExitSpec
   effects : Array String
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 inductive Access where
   | read
   | readWrite
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Σ③ storage family. -/
 structure Storage where
@@ -204,14 +204,14 @@ structure Storage where
   shared : Bool
   /-- The slot owns the holding of a stored value. -/
   own : Bool
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- One visible reply of a host request. -/
 structure Reply where
   tag : String
   payload : Array TyId
   give : Array UInt32
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Σ⑤ host request ω. -/
 structure Request where
@@ -223,14 +223,14 @@ structure Request where
   /-- Whether the request may hand over control (callbacks, reentry). -/
   yields : Bool
   replies : Array Reply
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Named types used by `name[A*]`. Not one of Σ's five tables. -/
 inductive TypeDecl where
   /-- A reference class: its values can carry holdings. -/
   | cls (name : String)
   | sum (name : String) (params : Array String) (body : TyId)
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def TypeDecl.name : TypeDecl → String
   | .cls n | .sum n .. => n
@@ -243,7 +243,7 @@ structure Program where
   requests : Array Request
   contracts : Array Contract
   entries : Array Entry
-  deriving Repr, BEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-! ## Builtin primitives (Σ④) -/
 
@@ -251,7 +251,7 @@ inductive Prim where
   | addInt | subInt | mulInt | negInt
   | eqInt | ltInt | leInt
   | not | and | or
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def Prim.all : Array Prim :=
   #[.addInt, .subInt, .mulInt, .negInt, .eqInt, .ltInt, .leInt, .not, .and, .or]

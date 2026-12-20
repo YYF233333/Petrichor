@@ -8,7 +8,8 @@ stuck states, not silent steps.
 
 The host is an adversary bound by Σ. At an `ask` it picks any declared reply
 with payload values of the declared types, and at a `park` it resumes with a
-value of the ticket's type or stops the task. Either way it may first replace
+value of the ticket's type or stops the task. It may also not answer yet
+(`Input.none`), which leaves the frame waiting. When it answers it may first replace
 every storage slot by any value of the slot's content type, which stands for
 callbacks and other code running while control is away.
 -/
@@ -296,11 +297,13 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
           match findArm arms y.tag with
           | none => st.stuck .noArm
           | some arm => move (takeArm p { fr with held } arm ans (pickTokens ans y.give)) store
+      | some _, .none => st
       | some _, _ => st.stuck .badInput
   | .park _ z t1 r t2 =>
     match inp with
     | .resume v store => move (takeArm p fr { tag := "resume", binds := #[z], target := t1 } [v] []) store
     | .stop w store => move (takeArm p fr { tag := "stop", binds := #[r], target := t2 } [w] []) store
+    | .none => st
     | _ => st.stuck .badInput
   | .endOk vals =>
     let c := (p.contractOf (p.entry fr.entry).name).getD default
@@ -322,7 +325,8 @@ def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State
     | none => st.stuck .undefined
     | some v => if fr.held.isEmpty then deliver p st rest .stop [v] [] else st.stuck .leak
 
-/-- One step of the top frame. `inp` is read only at `ask` and `park`. -/
+/-- One step of the top frame. `inp` is read only at `ask` and `park`; there
+`Input.none` means no answer yet and the state stays as it is. -/
 def step (st : State) (inp : Input) : State :=
   match st.status, st.stack with
   | .run, fr :: rest =>
@@ -378,6 +382,7 @@ def awaits (st : State) : Await :=
 
 def answerOk (st : State) (inp : Input) : Prop :=
   match awaits p st, inp with
+  | _, .none => True
   | .nothing, _ => True
   | .reply r, .reply idx vs s =>
     (∃ y, r.replies[idx]? = some y ∧ p.hasTys vs y.payload.toList = true) ∧ p.storeOk s

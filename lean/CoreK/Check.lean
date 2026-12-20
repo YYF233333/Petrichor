@@ -28,7 +28,7 @@ inductive Rule where
   | subset
   /-- Σ itself is malformed. -/
   | sigma
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def Rule.name : Rule → String
   | .inv1 => "inv1" | .inv2 => "inv2" | .inv3 => "inv3" | .inv4 => "inv4" | .inv5 => "inv5"
@@ -77,7 +77,7 @@ inductive Kind where
   | opt (a : TyId)
   | ticket (a : TyId)
   | other
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 def Kind.isBase : Kind → Bool
   | .int | .bool | .fault | .reason | .site | .cls => true
@@ -141,7 +141,7 @@ inductive Site where
   | param (b k : Nat)
   | stmt (b i : Nat)
   | arm (b j k : Nat)
-  deriving Repr, BEq, DecidableEq, Inhabited
+  deriving Repr, DecidableEq, Inhabited
 
 /-- Payload names of each arm of an edge; `park` has two arms. -/
 def Edge.armBinds : Edge → Array (Array VarId)
@@ -566,13 +566,25 @@ def validateSites (cx : Ctx) : CheckM Unit :=
         let x := bs[k]?.getD 0
         req (siteOf cx.ds x == .arm b j k) w .inv1 "redefined" (dup x)
 
+/-- Every recorded site defines its variable. -/
+def validateSitesBack (cx : Ctx) : CheckM Unit :=
+  forIdx cx.ds.size fun x =>
+    let v := UInt32.ofNat x
+    let real := match cx.ds[x]?.getD .none with
+      | .none => true
+      | .param b k => ((cx.e.blocks[b]?).bind (·.params[k]?) |>.map (·.1 == v)).getD false
+      | .stmt b i => ((cx.e.blocks[b]?).bind (·.stmts[i]?) |>.map (·.dst == v)).getD false
+      | .arm b j k =>
+        ((cx.e.blocks[b]?).bind (fun blk => (blk.edge.armBinds[j]?).bind (·[k]?)) |>.map (· == v)).getD false
+    req real { entry := cx.e.name } .inv1 "vars" fun _ => s!"variable {x}"
+
 /-- The recorded dominator tree is consistent along every edge out of a
 reachable block. -/
 def validateDom (cx : Ctx) : CheckM Unit := do
   let d := cx.dom
   let n := cx.e.blocks.size
   let w : Where := { entry := cx.e.name }
-  req (d.reach[0]?.getD false && d.depthOf 0 == 0) w .inv1 "dom" fun _ => "first block"
+  req (decide (0 < n) && d.reach[0]?.getD false && d.depthOf 0 == 0) w .inv1 "dom" fun _ => "first block"
   forIdx n fun b =>
     if b != 0 && d.reach[b]?.getD false then
       match d.idomOf b with
@@ -609,6 +621,8 @@ def checkContract (p : Program) (c : Contract) : CheckM Unit := do
 
 /-- Σ tables the subset reads. -/
 def checkSigma (p : Program) : CheckM Unit := do
+  -- `noRef` must not name a type.
+  req (p.types.size < noRef.toNat) {} .sigma "types" fun _ => "too many types"
   forIdx p.storages.size fun k =>
     let st := p.storages[k]?.getD default
     req (st.locators.all p.subsetTy && (p.kindOf st.content).isBase) { entry := st.name } .subset "storage"
@@ -635,6 +649,7 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
     fun _ => "entry head differs from its contract"
   req (cx.ds.size == e.vars.size) w .inv1 "vars" fun _ => "variable table"
   validateSites cx
+  validateSitesBack cx
   validateDom cx
   let first := e.blocks[0]?.getD default
   req (first.params.map (·.2) == cx.c.inputs) (cx.where_ 0) .inv1 "first-block"

@@ -6,7 +6,7 @@ autoImplicit = false
 
 [[lean_lib]]
 name = "CoreK"
-moreLeanArgs = ["-j1", "-M1200"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]
 name = "corek-test"
