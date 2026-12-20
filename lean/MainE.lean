@@ -186,7 +186,12 @@ def runCases : List RunCase := [
     expect := "make(1); make(0); release(obj60); make(1); release(obj61); release(obj50); release(obj1) => ok(1) gives []" },
   { file := "walk.e", entry := "walk", args := [obj 1, .int 1]
     script := [reply 0 [obj 50], reply 0 [obj 60], rel, reply 1 [.fault 5], rel, rel]
-    expect := "make(1); make(0); release(obj60); make(1); release(obj50); release(obj1) => fault(fault5) gives []" }
+    expect := "make(1); make(0); release(obj60); make(1); release(obj50); release(obj1) => fault(fault5) gives []" },
+  -- Σ⑤ marks which reply is an error; a normal reply may carry a Fault as data.
+  { file := "data.e", entry := "look", args := [.int 5], script := [reply 0 [.fault 3]]
+    expect := "probe(5) => ok(fault3) gives []" },
+  { file := "data.e", entry := "look", args := [.int 5], script := [reply 1 [.fault 3]]
+    expect := "probe(5) => fault(fault3) gives []" }
 ]
 
 /-- Programs the Core-E check rejects, with the rule they break. -/

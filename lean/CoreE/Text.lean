@@ -1,9 +1,9 @@
 /-
-Text form of Core-E programs: Σ declarations as in Core-K, `release C = r`
-lines, then entries whose body is one expression of the §8.2.1 grammar.
+Text form of Core-E programs: Σ declarations as in Core-K, then entries whose
+body is one expression of the §8.2.1 grammar.
 
-The grammar leaves `selected_op`, literals and types without productions. The
-forms used here: `op[addInt]` names a builtin primitive, `op[Full[B]]` and
+The grammar leaves the spelling of `selected_op`, literals and types to the
+implementation. The forms used here: `op[addInt]` names a builtin primitive, `op[Full[B]]` and
 `op[Empty[B]]` build an `Empty+B`, and `op[load s]`, `op[swapIn s]`,
 `op[swapOut s]`, `op[ask r]` name a storage family or a host request of Σ. Σ
 declarations come before the entries that use them. `print` emits one
@@ -158,7 +158,6 @@ partial def parseProgramE : P EProgram := do
   let mut storages := #[]
   let mut requests := #[]
   let mut contracts := #[]
-  let mut releases := #[]
   let mut entries := #[]
   repeat
     match ← peek, ← peekAt 1 with
@@ -167,12 +166,6 @@ partial def parseProgramE : P EProgram := do
     | .ident "storage", .ident _ => advance; storages := storages.push (← parseStorage)
     | .ident "request", .ident _ => advance; requests := requests.push (← parseRequest)
     | .ident "contract", .ident _ => advance; contracts := contracts.push (← parseContract)
-    | .ident "release", .ident _ =>
-      advance
-      let c ← parseTy
-      expectSym "="
-      let r ← lookupName (requests.map (·.name)) (← ident) "request"
-      releases := releases.push (c, r)
     | _, _ =>
       let sg : SigNames := { storages := storages.map (·.name), requests := requests.map (·.name) }
       entries := entries.push (← parseEntryE sg)
@@ -183,7 +176,7 @@ partial def parseProgramE : P EProgram := do
     discard <| intern (.emptyPlus st.content)
   let s ← get
   let sigma : CoreK.Program := { types := s.types, typeDecls, storages, requests, contracts, entries := #[] }
-  return { sigma, releases, entries }
+  return { sigma, entries }
 
 def parse (text : String) : Except String EProgram := do
   let toks ← lex text
@@ -250,8 +243,6 @@ end Print
 def EProgram.print (p : EProgram) : String := Id.run do
   let sig := { p.sigma with entries := #[] }.print
   let mut out := sig
-  for (c, r) in p.releases do
-    out := out ++ s!"release {showTy p.sigma.types c} = {(p.sigma.requests[r.toNat]?.map (·.name)).getD "?"}\n"
   for e in p.entries do
     out := out ++ "\n"
     let ty := showTy p.sigma.types

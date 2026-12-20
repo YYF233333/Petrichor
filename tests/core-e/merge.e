@@ -1,9 +1,8 @@
 type Node = class
-request release(Node) take [0] { reply() }
-request make(int) { made(Node) give [0] failed(Fault) }
-request use(Node) { used(int) failed(Fault) }
+request release(Node) take [0] releases { reply() }
+request make(int) { made(Node) give [0] failed(Fault) fault }
+request use(Node) { used(int) failed(Fault) fault }
 contract pick(bool, int) -> (int) { ok fault }
-release Node = release
 
 pick(c: bool, k: int) -> (int) {
     scope s {

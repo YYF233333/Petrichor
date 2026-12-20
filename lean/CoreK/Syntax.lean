@@ -208,11 +208,18 @@ structure Storage where
   own : Bool
   deriving Repr, DecidableEq, Inhabited
 
+/-- What a reply is to a Core-E `op` (Σ⑤): its normal result, a program
+error carrying one `Fault`, or a task stop carrying one `Reason`. -/
+inductive ReplyKind where
+  | normal | fault | stop
+  deriving Repr, DecidableEq, Inhabited
+
 /-- One visible reply of a host request. -/
 structure Reply where
   tag : String
   payload : Array TyId
   give : Array UInt32
+  kind : ReplyKind := .normal
   deriving Repr, DecidableEq, Inhabited
 
 /-- Σ⑤ host request ω. -/
@@ -224,6 +231,8 @@ structure Request where
   borrows : Array UInt32
   /-- Whether the request may hand over control (callbacks, reentry). -/
   yields : Bool
+  /-- The request releases a holding of the type of its one parameter (Σ⑤). -/
+  releases : Bool := false
   replies : Array Reply
   deriving Repr, DecidableEq, Inhabited
 

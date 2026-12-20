@@ -509,15 +509,21 @@ partial def parseRequest : P Request := do
   let take ← if ← isKw "take" then advance; parseIdxList else pure #[]
   let borrows ← if ← isKw "borrow" then advance; parseIdxList else pure #[]
   let yields ← if ← isKw "yields" then advance; pure true else pure false
+  let releases ← if ← isKw "releases" then advance; pure true else pure false
   expectSym "{"
   let mut replies := #[]
   while !(← isSym "}") do
     let tag ← ident
     let payload ← listOf "(" ")" parseTy
     let give ← if ← isKw "give" then advance; parseIdxList else pure #[]
-    replies := replies.push { tag, payload, give }
+    -- A marker, not the tag of the next reply.
+    let kind ← match ← peek, ← peekAt 1 with
+      | .ident "fault", t => if t == .sym "(" then pure .normal else do advance; pure ReplyKind.fault
+      | .ident "stop", t => if t == .sym "(" then pure .normal else do advance; pure ReplyKind.stop
+      | _, _ => pure .normal
+    replies := replies.push { tag, payload, give, kind }
   advance
-  return { name, params, take, borrows, yields, replies }
+  return { name, params, take, borrows, yields, releases, replies }
 
 partial def parseContract : P Contract := do
   let name ← ident
@@ -722,10 +728,15 @@ def Program.print (p : Program) : String := Id.run do
     if !r.take.isEmpty then out := out ++ " take " ++ showIdx r.take
     if !r.borrows.isEmpty then out := out ++ " borrow " ++ showIdx r.borrows
     if r.yields then out := out ++ " yields"
+    if r.releases then out := out ++ " releases"
     out := out ++ " {"
     for y in r.replies do
       out := out ++ s!" {y.tag}({commas (y.payload.toList.map ty)})"
       if !y.give.isEmpty then out := out ++ " give " ++ showIdx y.give
+      match y.kind with
+      | .normal => pure ()
+      | .fault => out := out ++ " fault"
+      | .stop => out := out ++ " stop"
     out := out ++ " }\n"
   let tps (xs : Array TypeParam) : String :=
     if xs.isEmpty then "" else

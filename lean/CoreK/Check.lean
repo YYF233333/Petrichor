@@ -504,6 +504,30 @@ def checkContract (p : Program) (c : Contract) : CheckM Unit := do
     req (x.kind == .ok || x.give.isEmpty) w .sigma "exit" fun _ => s!"{x.kind.tag} gives nothing"
     validatePos w "give" x.give c.outputs.size
 
+/-- The Σ⑤ marks a Core-E program reads: an error reply carries one `Fault`
+and a stop reply one `Reason`, neither handing over holdings; a release
+request takes its one parameter, of a class, and has one plain reply; no two
+release the same class. -/
+def checkMarks (p : Program) : CheckM Unit :=
+  forIdx p.requests.size fun k => do
+    let r := p.requests[k]?.getD default
+    let w : Where := { entry := r.name }
+    forIdx r.replies.size fun j => do
+      let y := r.replies[j]?.getD default
+      let want : Option Kind := match y.kind with
+        | .normal => none
+        | .fault => some .fault
+        | .stop => some .reason
+      req (want.all fun t => y.payload.map p.kindOf == #[t] && y.give.isEmpty) w .sigma "reply-kind"
+        fun _ => s!"reply {y.tag}: an error carries one Fault and a stop one Reason, without holdings"
+    if r.releases then
+      let cls := r.params[0]?.getD noRef
+      req (r.params.size == 1 && r.take == #[0] && p.kindOf cls == .cls && r.replies.size == 1 &&
+          r.replies.all (fun y => y.payload.isEmpty && y.give.isEmpty && y.kind == .normal)) w .sigma "release"
+        fun _ => "a release request takes one class value and has one reply without payload"
+      req ((p.requests.filter fun q => q.releases && q.params[0]? == some cls).size == 1) w .sigma "release"
+        fun _ => "two requests release the same class"
+
 /-- Σ tables the subset reads. -/
 def checkSigma (p : Program) : CheckM Unit := do
   -- `noRef` must not name a type.
@@ -523,6 +547,7 @@ def checkSigma (p : Program) : CheckM Unit := do
       req (y.payload.all p.subsetTy) w .subset "request" fun _ => "reply type outside the subset"
       validatePos w "give" y.give y.payload.size
   forIdx p.contracts.size fun k => checkContract p (p.contracts[k]?.getD default)
+  checkMarks p
 
 /-- The entry against its contract λ, then every block. -/
 def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do

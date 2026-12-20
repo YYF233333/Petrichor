@@ -26,9 +26,8 @@ is `checkE`.
 Rules beyond the grammar, as this subset reads them:
 - variables are not shadowed; a join label is visible in its own `join`;
 - `case` takes a variable of type `bool` or `Empty+B` and has one arm per tag;
-- a holding comes with a class value or an `Empty+` of a class, and Σ names a
-  release request for that class (`release C = r`, one parameter, `take [0]`,
-  one reply without payload);
+- a holding comes with a class value or an `Empty+` of a class, and Σ⑤ marks
+  a request that releases that class;
 - where control merges (after `case` or `join`), every arriving path has the
   same holdings; a result that carries a holding must be one acquired on that
   path, not a value the continuation can already see;
@@ -651,12 +650,12 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let some rq := cx.sig.requests[r.toNat]? | throw "no request"
       needFits cx as rq.params.toList s!"ask {rq.name}"
       let some held := takeS c.held as rq.take.toList | throw s!"{rq.name} takes a holding not held"
-      need ((rq.replies.toList.filter (replyKind cx.sig · == .normal)).length ≤ 1) s!"{rq.name} has more than one normal reply"
+      need ((rq.replies.toList.filter (·.kind == .normal)).length ≤ 1) s!"{rq.name} has more than one normal reply"
       let c1 : Cfg := { c with ctl := .ret [], held }
       let arms ← rq.replies.toList.mapM fun y => do
         let tys := y.payload.toList
         let zs ← tys.mapM (fresh "y")
-        let target ← match replyKind cx.sig y with
+        let target ← match y.kind with
           | .normal => do
             need (y.give.all fun j => holdable cx (tys.getD j.toNat noRef)) s!"{rq.name} gives a holding outside the subset"
             need (y.give.toList.eraseDups.length == y.give.size) s!"{rq.name} gives one position twice"
@@ -734,15 +733,6 @@ decreasing_by
 
 /-! ## Entries and programs -/
 
-/-- Σ rows the subset reads, beyond what the Core-K checker checks of Σ. -/
-def checkReleases (p : EProgram) : Except String Unit := do
-  for (cls, r) in p.releases do
-    unless p.sigma.kindOf cls == .cls do throw "release names a type that is not a class"
-    let some rq := p.sigma.requests[r.toNat]? | throw "release names no request"
-    unless rq.params == #[cls] && rq.take == #[0] && rq.replies.size == 1 &&
-        rq.replies.all (fun y => y.payload.isEmpty && y.give.isEmpty) do
-      throw s!"{rq.name} is not a release request: one parameter of the class, take [0], one reply without payload"
-
 def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
   let some c := p.sigma.contractOf e.name | throw s!"no contract for {e.name}"
   unless e.params.map (·.2) == c.inputs.toList && e.outputs == c.outputs.toList do
@@ -768,7 +758,6 @@ def lowerChecked (p : EProgram) : Except String Program := do
   match checkSigma p.sigma with
   | .ok () => pure ()
   | .error v => throw v.show
-  checkReleases p
   let entries ← p.entries.mapM (lowerEntry p)
   return { p.sigma with entries }
 

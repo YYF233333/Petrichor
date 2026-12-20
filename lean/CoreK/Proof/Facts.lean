@@ -44,7 +44,7 @@ theorem Array.all_get {α : Type} {f : α → Bool} {xs : Array α} (h : xs.all 
 
 theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨ht, hs, hr, hc⟩ := h
+  obtain ⟨ht, hs, hr, hc, -⟩ := h
   refine ⟨by simpa using ht, ?_, ?_, ?_, ?_, ?_⟩
   · intro k hk
     have := forIdx_ok hs k hk

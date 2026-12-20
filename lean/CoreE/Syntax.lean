@@ -61,8 +61,6 @@ structure EEntry where
 structure EProgram where
   /-- Σ; its `entries` stay empty. -/
   sigma : CoreK.Program
-  /-- `release C = r`: the request that releases a holding of class `C`. -/
-  releases : Array (TyId × UInt32)
   entries : Array EEntry
   deriving Repr, Inhabited
 

@@ -1,10 +1,9 @@
 type Node = class
 storage child(Node): Node own
-request release(Node) take [0] { reply() }
+request release(Node) take [0] releases { reply() }
 request consume(Node) take [0] { done() }
 contract replace(Node, Node) -> (bool) take [0, 1] { ok }
 contract clear(Node) -> (bool) { ok }
-release Node = release
 
 replace(o: Node, n: Node) -> (bool) {
     scope s {

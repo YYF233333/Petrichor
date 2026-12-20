@@ -1,10 +1,9 @@
 type Node = class
-request release(Node) take [0] { reply() }
-request make(int) { made(Node) give [0] failed(Fault) }
-request use(Node) { used(int) failed(Fault) }
+request release(Node) take [0] releases { reply() }
+request make(int) { made(Node) give [0] failed(Fault) fault }
+request use(Node) { used(int) failed(Fault) fault }
 request wait(Node) { reply(Ticket[int]) }
 contract task(Node, int) -> (int) ctx run take [0] { ok fault stop }
-release Node = release
 
 task(o: Node, k: int) -> (int) {
     scope s1 {

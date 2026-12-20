@@ -1,9 +1,8 @@
 type Node = class
-request release(Node) take [0] { reply() }
-request make(int) { made(Node) give [0] failed(Fault) }
-request use(Node) { used(int) failed(Fault) }
+request release(Node) take [0] releases { reply() }
+request make(int) { made(Node) give [0] failed(Fault) fault }
+request use(Node) { used(int) failed(Fault) fault }
 contract nest(Node, int, Fault) -> (int) take [0] { ok fault }
-release Node = release
 
 nest(o: Node, k: int, f: Fault) -> (int) {
     scope outer {

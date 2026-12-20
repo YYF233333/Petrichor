@@ -1,8 +1,7 @@
 type Node = class
-request release(Node) take [0] { reply() }
-request make(int) { made(Node) give [0] failed(Fault) }
+request release(Node) take [0] releases { reply() }
+request make(int) { made(Node) give [0] failed(Fault) fault }
 contract walk(Node, int) -> (int) take [0] { ok fault }
-release Node = release
 
 walk(o: Node, k: int) -> (int) {
     scope outer {

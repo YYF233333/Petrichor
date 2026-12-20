@@ -124,27 +124,15 @@ def traced {σ : Type} (step : σ → Input → σ) (ev : σ → Option Event) (
 
 /-! ## Static helpers shared with the checker -/
 
-inductive ReplyKind where
-  | normal | fault | stop
-  deriving DecidableEq, Repr, Inhabited
-
-/-- Σ⑤ does not mark which reply continues normally. A reply whose payload is
-one `Fault` propagates as an error, one `Reason` as a stop; any other reply is
-the normal result. -/
-def replyKind (p : Program) (y : Reply) : ReplyKind :=
-  match y.payload.toList.map p.kindOf with
-  | [.fault] => .fault
-  | [.reason] => .stop
-  | _ => .normal
-
 /-- The class whose release request a holding of type `t` uses. -/
 def relClass (p : Program) (t : TyId) : TyId :=
   match p.kindOf t with
   | .opt c => c
   | _ => t
 
+/-- The request Σ⑤ marks as releasing a holding of type `t`. -/
 def EProgram.releaseOf (p : EProgram) (t : TyId) : Option UInt32 :=
-  (p.releases.find? (·.1 == relClass p.sigma t)).map (·.2)
+  (p.sigma.requests.findIdx? fun r => r.releases && r.params[0]? == some (relClass p.sigma t)).map UInt32.ofNat
 
 /-- `Empty+content` of a storage family, as an id of the type table. -/
 def slotTy (p : Program) (s : UInt32) : TyId :=
@@ -363,7 +351,7 @@ def execE (st : State) (inp : Input) : Op → List EV → State
         | none => st.stuck .badInput
         | some y =>
           let st := { st with held, store }
-          match replyKind p.sigma y, vals with
+          match y.kind, vals with
           | .normal, _ =>
             let (st, evs) := acquireAll st y vals
             { st with ctl := .ret evs }

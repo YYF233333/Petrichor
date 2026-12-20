@@ -1,9 +1,8 @@
 type Node = class
-request release(Node) take [0] { reply() }
-request make(int) { made(Node) give [0] failed(Fault) }
+request release(Node) take [0] releases { reply() }
+request make(int) { made(Node) give [0] failed(Fault) fault }
 request consume(Node) take [0] { done() }
 contract keep(int) -> (int) { ok fault }
-release Node = release
 
 keep(k: int) -> (int) {
     let (r) = scope s {
