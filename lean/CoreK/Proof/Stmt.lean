@@ -182,6 +182,17 @@ theorem atomsKind_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {as :
   simp only [Array.getElem_toList] at this
   rw [hv] at this; cases this; exact ht
 
+theorem locators_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {S : List VarId}
+    {w : Where} {name : String} {args : Array Atom} {sto : Storage}
+    (henv : EnvOk p cx b i env) (hlen : args.size = sto.locators.size)
+    (h : locatorsOk cx b i S w name args sto = .ok ()) :
+    ∃ vs, evalAtoms env args.toList = some vs ∧ p.hasTys vs sto.locators.toList = true := by
+  apply atoms_eval_of_typed hlen
+  intro j hj
+  have := forIdx_ok h j hj
+  simp only [Except.bind_unit_ok, req_ok] at this
+  exact lendOk_eval hcx henv this.1
+
 /-- What a statement leaves: the frame one position on, still described. -/
 theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List Frame}
     (hstore : p.storeOk st.store) (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
@@ -211,13 +222,12 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     · -- `Full(a)`: the holding on `a`, if any, moves to the result.
       rename_i a hk hn
       simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at hchk
-      obtain ⟨⟨h1, h2⟩, hchk⟩ := hchk
+      obtain ⟨⟨h1, h2⟩, -, hchk⟩ := hchk
       have hk : p.kindOf ty = .opt a := by simpa [Ctx.kind, hcx] using hk
-      have hka : (p.kindOf a).isBase = true := by
-        have := hsub; simp only [hcx, Program.subsetTy, hk] at this; exact this
+      obtain ⟨hka, hfull⟩ := opt_payload hk hsub
       have h0 : 0 < args.size := by omega
       rw [Array.getElem?_eq_getElem h0, Option.getD_some] at h2 hchk
-      obtain ⟨v, hv, hvt⟩ := atomOk_eval hcx hrel.env ArmOk.empty (subsetTy_of_base hka) h2
+      obtain ⟨v, hv, hvt⟩ := atomOk_eval hcx hrel.env ArmOk.empty hka h2
       have hargs : args.toList = [args[0]] := by
         apply List.ext_getElem
         · simp [h1]
@@ -234,9 +244,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         rel_define G hrel hsite ?_ ?_ ?_ (valAt_of_not hsi fun _ _ _ _ h => by cases h; simp [Ctx.kind, hcx, hk]),
         hstore⟩
       · simp [execStmt, hargs, evalAtoms, hv, hk, hn]
-      · rw [hty]
-        simp only [Program.hasTy, hk]
-        exact ofKind_of_hasTy rfl hka hvt
+      · rw [hty, hfull]; exact hvt
       · cases ha : args[0] with
         | var z =>
           rw [ha] at hchk
@@ -272,12 +280,21 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       obtain ⟨h1, rfl⟩ := hchk
       subst h1
       have hk : p.kindOf ty = .opt a := by simpa [Ctx.kind, hcx] using hk
+      have hx : x.toNat < fr.env.size := by
+        rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
       refine ⟨{ fr with env := Env.bind fr.env [x] [.empty], held := fr.held }, st.store, ?_, rfl, rfl, rfl,
-        rel_define G hrel hsite ?_ (fun y hy => Or.inl hy) ?_
+        rel_define G hrel hsite ?_ ?_ ?_
           (valAt_of_not hsi fun _ _ _ _ h => by cases h; simp [Ctx.kind, hcx, hk]), hstore⟩
       · simp [execStmt, evalAtoms, hk, hn]
       · rw [hty]; simp [Program.hasTy, hk]
-      · rw [flat_define hrel hsite]; exact hrel.held
+      · intro y hy
+        split at hy
+        · simpa using hy
+        · exact Or.inl hy
+      · split
+        · rw [flat_append, flat_define hrel hsite]
+          simpa [flat, Env.bind_one, Env.get_set_eq hx, Value.tokens] using hrel.held
+        · rw [flat_define hrel hsite]; exact hrel.held
     · -- A builtin primitive.
       rename_i k nm hnot1 hnot2
       cases hpr : Prim.all[op.ref.toNat]? with
@@ -348,13 +365,19 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     | some sto =>
       simp only [hcx, hst, Except.bind_unit_ok, req_ok, beq_iff_eq, Except.pure_ok_iff] at hchk
       obtain ⟨-, hlen, hargs, hk, rfl⟩ := hchk
-      have hk : p.kindOf ty = .opt sto.content := by simpa [Ctx.kind, hcx] using hk
-      obtain ⟨k, hkk, hkeq⟩ : ∃ k, ∃ hk : k < p.storages.size, p.storages[k] = sto := by
-        obtain ⟨hlt, e⟩ := Array.getElem?_eq_some_iff.mp hst; exact ⟨_, hlt, e⟩
-      have hsto := G.sigma.storage k hkk
-      rw [hkeq] at hsto
-      obtain ⟨vs, hvs, -⟩ := atoms_eval hcx hrel.env ArmOk.empty (as := args) (ts := sto.locators)
-        (by simpa using hlen) (fun j hj => hsto.2 j hj) (fun j hj => by simpa using forIdx_ok hargs j hj)
+      have ⟨r, hr, hkind⟩ : ∃ r, p.kindOf ty = .opt r ∧ (p.kindOf r = .ref sto.content ∨ r = sto.content) := by
+        simp only [Ctx.kind, hcx] at hk
+        split at hk
+        · rename_i r hr
+          refine ⟨r, hr, ?_⟩
+          split at hk
+          · exact Or.inl (beq_iff_eq.mp hk)
+          · exact Or.inr (beq_iff_eq.mp hk)
+        · contradiction
+      obtain ⟨hlt, heq⟩ := Array.getElem?_eq_some_iff.mp hst
+      have hsto := G.sigma.storage _ hlt
+      rw [heq] at hsto
+      obtain ⟨vs, hvs, -⟩ := locators_eval hcx hrel.env hlen hargs
       generalize hold : (match st.store[(op.ref, vs)]? with
         | some w => Value.full w
         | none => Value.empty) = old
@@ -367,9 +390,11 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · rename_i w hw
           have := hstore _ _ hw
           simp only [hst, Option.map_some, Option.getD_some] at this
-          simp only [Program.hasTy, hk]
-          exact ofKind_of_hasTy rfl hsto.1 this
-        · simp [Program.hasTy, hk]
+          rw [(opt_payload hr hsub).2]
+          rcases hkind with href | rfl
+          · rw [hasTy_ref href]; exact ofKind_of_hasTy rfl hsto this
+          · exact this
+        · simp [Program.hasTy, hr]
       · rw [flat_define hrel hsite]; exact hrel.held
   | swap x ty op args new =>
     simp only [Stmt.dst, Stmt.ty] at hsite hty
@@ -381,12 +406,10 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       simp only [hcx, hst, Except.bind_unit_ok, req_ok, beq_iff_eq] at hchk
       obtain ⟨-, hlen, hargs, hk, -, hchk⟩ := hchk
       have hk : p.kindOf ty = .opt sto.content := by simpa [Ctx.kind, hcx] using hk
-      obtain ⟨k, hkk, hkeq⟩ : ∃ k, ∃ hk : k < p.storages.size, p.storages[k] = sto := by
-        obtain ⟨hlt, e⟩ := Array.getElem?_eq_some_iff.mp hst; exact ⟨_, hlt, e⟩
-      have hsto := G.sigma.storage k hkk
-      rw [hkeq] at hsto
-      obtain ⟨vs, hvs, -⟩ := atoms_eval hcx hrel.env ArmOk.empty (as := args) (ts := sto.locators)
-        (by simpa using hlen) (fun j hj => hsto.2 j hj) (fun j hj => by simpa using forIdx_ok hargs j hj)
+      obtain ⟨hlt, heq⟩ := Array.getElem?_eq_some_iff.mp hst
+      have hsto := G.sigma.storage _ hlt
+      rw [heq] at hsto
+      obtain ⟨vs, hvs, -⟩ := locators_eval hcx hrel.env hlen hargs
       generalize hold : (match st.store[(op.ref, vs)]? with
         | some w => Value.full w
         | none => Value.empty) = old
@@ -396,8 +419,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · rename_i w hw
           have := hstore _ _ hw
           simp only [hst, Option.map_some, Option.getD_some] at this
-          simp only [Program.hasTy, hk]
-          exact ofKind_of_hasTy rfl hsto.1 this
+          rw [(opt_payload hk hsub).2]; exact this
         · simp [Program.hasTy, hk]
       have hx : x.toNat < fr.env.size := by
         rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
@@ -407,7 +429,7 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       | none =>
         simp only [Except.pure_ok_iff] at hchk
         subst hchk
-        let fr1 : Frame := { fr with env := Env.bind fr.env [x] [old], held := if sto.own then fr.held ++ old.tokens else fr.held }
+        let fr1 : Frame := { fr with env := Env.bind fr.env [x] [old], held := if p.owns sto.content then fr.held ++ old.tokens else fr.held }
         refine ⟨fr1, st.store.erase (op.ref, vs), ?_,
           rfl, rfl, rfl, rel_define G hrel hsite (by rw [hty]; exact hold_ty) ?_ ?_
             (valAt_of_not hsi fun _ _ _ _ h => by cases h), storeOk_erase hstore⟩
@@ -424,10 +446,10 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       | some a =>
         simp only [Except.bind_unit_ok, req_ok] at hchk
         obtain ⟨ha, hchk⟩ := hchk
-        obtain ⟨v, hv, hvt⟩ := atomOk_eval hcx hrel.env ArmOk.empty (subsetTy_of_base hsto.1) ha
+        obtain ⟨v, hv, hvt⟩ := atomOk_eval hcx hrel.env ArmOk.empty (subsetTy_of_base hsto) ha
         have hstore' : p.storeOk (st.store.insert (op.ref, vs) v) :=
           storeOk_insert hstore (by simpa [hst] using hvt)
-        by_cases hown : sto.own
+        by_cases hown : p.owns sto.content
         · simp only [hown, ite_true] at hchk
           cases htk : takeAll S [a] with
           | none => simp [htk] at hchk
@@ -461,26 +483,5 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               (valAt_of_not hsi fun _ _ _ _ h => by cases h), hstore'⟩
           · subst hold; simp [execStmt, hst, hvs, hv, hown]; rfl
           · rw [flat_define hrel hsite]; exact hrel.held
-  | hold x ty =>
-    simp only [Stmt.dst, Stmt.ty] at hsite hty
-    simp only [checkStmt, Except.bind_unit_ok, req_ok, Stmt.ty] at hchk
-    obtain ⟨-, hchk⟩ := hchk
-    split at hchk
-    · rename_i a hk
-      simp only [Except.pure_ok_iff] at hchk
-      subst hchk
-      have hk : p.kindOf ty = .opt a := by simpa [Ctx.kind, hcx] using hk
-      have hx : x.toNat < fr.env.size := by
-        rw [hxsize]; exact site_lt G.entry.back (by rw [hsite]; simp)
-      refine ⟨{ fr with env := Env.bind fr.env [x] [.empty] }, st.store, rfl, rfl, rfl, rfl,
-        rel_define G hrel hsite ?_ ?_ ?_ (valAt_of_not hsi fun _ _ _ _ h => by cases h), hstore⟩
-      · rw [hty]; simp [Program.hasTy, hk]
-      · intro y hy
-        rcases List.mem_append.mp hy with h | h
-        · exact Or.inl h
-        · exact Or.inr (List.mem_singleton.mp h)
-      · rw [flat_append, flat_define hrel hsite]
-        simpa [flat, Env.bind_one, Env.get_set_eq hx, Value.tokens] using hrel.held
-    · simp at hchk
 
 end CoreK

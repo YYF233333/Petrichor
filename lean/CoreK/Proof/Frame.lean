@@ -43,7 +43,8 @@ def CallerOk (p : Program) (cf : Frame) (callee : Nat) : Prop :=
   ∃ o args loc arms S c, (cf.blk p).edge = .call (.op o) args loc arms ∧ o.ref.toNat = callee ∧
     callee < p.entries.size ∧ p.contractOf (p.entry callee).name = some c ∧ c.final = false ∧
     (∀ x ∈ c.exits, ∃ arm, findArm arms x.kind.tag = some arm ∧
-      checkArm (ctxOf p cf.entry) cf.block cf.pc S [] (exitTys (ctxOf p cf.entry) c x.kind) (exitGive x) arm = .ok ()) ∧
+      checkArm (ctxOf p cf.entry) cf.block cf.pc S [] (exitTys (ctxOf p cf.entry) c x.kind)
+        (exitGive (ctxOf p cf.entry) c x.kind) arm = .ok ()) ∧
     Rel p (ctxOf p cf.entry) cf.block cf.pc S cf
 
 def CallersOk (p : Program) : Nat → List Frame → Prop
@@ -84,16 +85,16 @@ structure BlockFacts (cx : Ctx) (b : Nat) : Prop where
   first : b = 0 → (cx.e.blocks[b]?.getD default).contract.uses = #[]
   firstFacts : b = 0 → cx.facts b = #[]
   factScope : ∀ f ∈ (cx.facts b).toList, ∀ y, CArg.var y ∈ f.args.toList → cx.inScope b 0 y = true
-  scope : ∀ k (hk : k < (cx.e.blocks[b]?.getD default).contract.holds.size),
-    cx.inScope b 0 (cx.e.blocks[b]?.getD default).contract.holds[k] = true
+  scope : ∀ x ∈ cx.blockHolds (cx.e.blocks[b]?.getD default), cx.inScope b 0 x = true
   params : ∀ k (hk : k < (cx.e.blocks[b]?.getD default).params.size),
     cx.p.subsetTy (cx.e.blocks[b]?.getD default).params[k].2 = true
-  body : checkFrom cx b (cx.e.blocks[b]?.getD default) 0 (cx.e.blocks[b]?.getD default).contract.holds.toList = .ok ()
+  body : checkFrom cx b (cx.e.blocks[b]?.getD default) 0 (cx.blockHolds (cx.e.blocks[b]?.getD default)) = .ok ()
 
-theorem block_facts {cx : Ctx} {b : Nat} (h : checkBlock cx b = .ok ()) : BlockFacts cx b := by
+theorem block_facts {cx : Ctx} {b : Nat} (hsites : validateSites cx = .ok ()) (hlt : b < cx.e.blocks.size)
+    (h : checkBlock cx b = .ok ()) : BlockFacts cx b := by
   simp only [checkBlock, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨-, hf, hff, hfs, -, hs, hp, hb⟩ := h
-  refine ⟨fun h0 => ?_, fun h0 => ?_, fun f hf y hy => ?_, fun k hk => ?_, fun k hk => ?_, hb⟩
+  obtain ⟨-, hf, hff, hfs, hu, hp, hb⟩ := h
+  refine ⟨fun h0 => ?_, fun h0 => ?_, fun f hf y hy => ?_, fun x hx => ?_, fun k hk => ?_, hb⟩
   · subst h0; simpa using hf
   · subst h0; rw [Ctx.facts_eq]; simpa using hff
   · rw [Ctx.facts_eq] at hf
@@ -105,8 +106,17 @@ theorem block_facts {cx : Ctx} {b : Nat} (h : checkBlock cx b = .ok ()) : BlockF
     have := this i (by simpa using hi)
     simp only [Array.getElem_toList] at e
     simpa [e] using this
-  · have := forIdx_ok hs k hk
-    simpa [Array.getElem?_eq_getElem hk] using this
+  · simp only [Ctx.blockHolds, Array.getElem?_eq_getElem hlt, Option.getD_some] at hx hu
+    rcases List.mem_append.mp hx with hx | hx
+    · obtain ⟨pr, hpr, rfl⟩ := List.mem_map.mp hx
+      obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp (Array.mem_def.mpr (List.mem_filter.mp hpr).1)
+      exact inScope_param ((sites_block hsites hlt).1 k hk)
+    · have hm := Array.mem_def.mpr (List.mem_filter.mp hx).1
+      obtain ⟨k, hk, he⟩ := Array.mem_iff_getElem.mp hm
+      have := forIdx_ok hu k hk
+      simp only [Array.getElem?_eq_getElem hk, Option.getD_some, he, req_ok] at this
+      cases hs : siteOf cx.ds x <;> simp [hs] at this <;>
+        simp [Ctx.inScope, hs, this, Ctx.uses, hlt, hm]
   · have := forIdx_ok hp k hk
     simpa [Array.getElem?_eq_getElem hk] using this
 
@@ -118,7 +128,7 @@ structure Good (p : Program) (eid : Nat) : Prop where
 
 theorem good (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size) : Good p eid :=
   have ef := entry_facts (check_entry hc he)
-  ⟨sigma_facts (check_sigma hc), ef, fun b hb => block_facts (ef.blocks b hb)⟩
+  ⟨sigma_facts (check_sigma hc), ef, fun b hb => block_facts ef.sites hb (ef.blocks b hb)⟩
 
 theorem findArm_of_cover {w : Where} {tags : Array String} {arms : Array Arm}
     (h : checkCover w tags arms = .ok ()) {k : Nat} (hk : k < tags.size) :

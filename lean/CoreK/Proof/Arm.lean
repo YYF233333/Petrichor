@@ -116,7 +116,8 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
     (by simpa using hlen) (fun j hj => by simpa using BFp j (by simpa using hj))
     (fun j hj => by
       have := forIdx_ok hargs j hj
-      simpa [Array.getElem?_map] using this)
+      simp only [Except.bind_unit_ok, req_ok] at this
+      simpa [Array.getElem?_map] using this.1)
   have hvl : vs.length = tb.params.size := by simpa using hasTys_length hty
   have hdssize : fr.env.size = (ctxOf p fr.entry).ds.size := by rw [hsize, G.entry.dsSize]
   obtain ⟨hbind, hkeep⟩ := bind_params (cx := ctxOf p fr.entry) G.entry.sites G.entry.back hdssize
@@ -152,7 +153,7 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
       simp [evalAtom, hkeep y hnot]
   refine ⟨{ fr with block := t.block.toNat, pc := 0, env := Env.bind fr.env (tb.params.toList.map (·.1)) vs },
     by simp [goto, htb, hvs], ?_, rfl, rfl⟩
-  refine ⟨hfe, htn, Nat.zero_le _, tb.contract.holds.toList, ?_, ?_⟩
+  refine ⟨hfe, htn, Nat.zero_le _, (ctxOf p fr.entry).blockHolds tb, ?_, ?_⟩
   · simpa [Frame.blk, htb] using BFb
   refine ⟨?_, ?_, ?_, ?_, ?_, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
   · -- Every variable in scope on arrival has a value of its type.
@@ -178,16 +179,12 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
       have hu := carried (cx := ctxOf p fr.entry) (by simpa [ctxOf_e] using htb) hx hnp
       obtain ⟨j, hj, hjx⟩ := Array.mem_iff_getElem.mp (Array.contains_iff_mem.mp hu)
       have hin := forIdx_ok huses j hj
-      simp only [Array.getElem?_eq_getElem hj, Option.getD_some, hjx, req_ok] at hin
-      obtain ⟨v, hv, hvt⟩ := henv x hin
+      simp only [Array.getElem?_eq_getElem hj, Option.getD_some, hjx, Except.bind_unit_ok, req_ok] at hin
+      obtain ⟨v, hv, hvt⟩ := henv x hin.1
       exact ⟨v, by rw [hkeep x hnp]; exact hv, hvt⟩
-  · intro x hx
-    obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hx
-    have := BFs k (by simpa using hk)
-    simpa using this
-  · -- The holdings carried by the edge are the target's contract.
-    have hperm : (S.map Atom.var).Perm (tb.contract.holds.toList.map (substParam tb.params t.args)) := by
-      first | exact List.isPerm_iff.mp hholds | exact hholds
+  · exact BFs
+  · -- The edge supplies the target's owning parameters and carried variables.
+    have hperm := List.isPerm_iff.mp hholds
     refine hheld.trans ?_
     have e1 : flat fr.env S = (S.map Atom.var).flatMap (fun a => ((evalAtom fr.env a).map Value.tokens).getD []) := by
       simp [flat, List.flatMap_map, evalAtom]
