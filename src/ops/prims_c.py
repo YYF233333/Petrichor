@@ -9,8 +9,9 @@ to discard, and the compiled object is checked for references to the runtime.
 
     python src/ops/prims_c.py cross <prims.gen.c> <include> <clang> <nm> <dir>
 
-compiles the extracted C, without a sysroot, for each target that a release
-ships to, unoptimized and optimized, and checks each object.
+compiles the extracted C with the compiler's own headers alone, which is all
+it includes, for each target that a release ships to, unoptimized and
+optimized, and checks each object.
 """
 
 import os
@@ -149,7 +150,7 @@ def cross(source, include, clang, nm, out_dir):
     for target in TARGETS:
         for opt in ("-O0", "-O2"):
             obj = os.path.join(out_dir, f"prims.{target}{opt}.o")
-            subprocess.run([clang, f"--target={target}", "-std=c11", opt, "-I", include, "-c", source, "-o", obj], check=True)
+            subprocess.run([clang, f"--target={target}", "-nostdlibinc", "-std=c11", opt, "-I", include, "-c", source, "-o", obj], check=True)
             listing = check(nm, obj, names)
             undefined = sorted(line.split()[-1] for line in listing.splitlines() if line.split()[-2:-1] == ["U"])
             print(f"{target} {opt}: defines the {len(names)} primitives; undefined: {' '.join(undefined) or 'none'}")
