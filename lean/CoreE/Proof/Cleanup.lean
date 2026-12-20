@@ -149,4 +149,16 @@ theorem todo_sublist {held rem : List HoldE} (hu : (held.map (·.tag)).Nodup) (h
   | _, _ :: _, [] => rfl
   | env, x :: xs, v :: vs => by simp [EEnv.bind, EEnv.size_bind _ xs vs]
 
+/-- Leaving scopes for a `jump` keeps every holding and releases each tag it
+lists once. -/
+theorem leaveTo_todo {held : List HoldE} (hu : (held.map (·.tag)).Nodup) (d : Nat) (keep : List Nat) :
+    (leaveTo held d keep).2.Nodup ∧
+      ∀ t ∈ (leaveTo held d keep).2, (leaveTo held d keep).1.any (·.tag == t) = true := by
+  have hu' : ((leaveTo held d keep).1.map (·.tag)).Nodup := by
+    have e : (leaveTo held d keep).1.map (·.tag) = held.map (·.tag) := by
+      simp only [leaveTo, List.map_map]
+      congr 1; funext h; simp only [Function.comp]; split <;> rfl
+    rw [e]; exact hu
+  exact todo_sublist hu' (List.filter_sublist)
+
 end CoreE
