@@ -22,7 +22,8 @@ inductive Op where
   | full (ty : TyId)
   /-- `Empty[B]`. -/
   | empty (ty : TyId)
-  /-- Reads a slot: locators in, `Empty+content` out. -/
+  /-- Reads a slot: locators in, the content out; an `Empty` slot is Σ③'s
+  empty-slot error. -/
   | load (s : UInt32)
   /-- Stores a value: locators and the new content in, the old `Empty+content` out. -/
   | swapIn (s : UInt32)
@@ -30,6 +31,11 @@ inductive Op where
   | swapOut (s : UInt32)
   /-- A host request: its normal reply's payload is the result. -/
   | ask (r : UInt32)
+  /-- `view T`: the same object as class `T`, a base of its class. -/
+  | view (ty : TyId)
+  /-- `direct f`: enters entry `f` (an index into the program's entries);
+  its `ok` results are the result. -/
+  | direct (f : UInt32)
   deriving Repr, DecidableEq, Inhabited
 
 /-- How a `join` parameter takes its argument's holding (§8.2.1). Text writes

@@ -8,12 +8,13 @@ that contract allows, and only a final entry's `end` hands holdings on). Invaria
 are behind `checkInv3`, `checkInv4` and `checkInv5`, which report that they are
 not implemented; `admit` runs all five.
 
-Subset: no type parameters, existentials, borrows, static arguments or
+Subset: no type parameters, existentials, static arguments or
 function values. A fact says that a primitive gives `true` on some atoms; a
 block contract lists the facts it needs, a `case` arm on such a primitive's
 result adds one, and a primitive with a precondition runs only where its
 block's contract lists it. Value types are `int`, `bool`, `Fault`, `Reason`, `Site`,
-declared classes, `Empty+B` and `Ticket[B]` for one of the former six `B`.
+`Ctx`, `()`, declared classes, `Empty+B` and `Ticket[B]` for one of the former
+`B`, and `&A` of a class.
 `case` takes `bool` or `Empty+B`. Primitives are the builtin table `Prim`.
 
 The definition-site table the checker computes is validated by a separate
@@ -79,6 +80,10 @@ where
 
 inductive Kind where
   | int | bool | fault | reason | site | cls
+  /-- `Ctx`, the execution context. -/
+  | ctx
+  /-- `()`, the empty product. -/
+  | unit
   | opt (a : TyId)
   | ticket (a : TyId)
   /-- `&A`. -/
@@ -87,13 +92,26 @@ inductive Kind where
   deriving Repr, DecidableEq, Inhabited
 
 def Kind.isBase : Kind → Bool
-  | .int | .bool | .fault | .reason | .site | .cls => true
+  | .int | .bool | .fault | .reason | .site | .cls | .ctx | .unit => true
   | _ => false
 
 def Program.isClass (p : Program) (n : String) : Bool :=
   p.typeDecls.any fun
-    | .cls m => m == n
+    | .cls m _ => m == n
     | _ => false
+
+/-- The direct base class of class `n`. -/
+def Program.baseOf (p : Program) (n : String) : Option String :=
+  (p.typeDecls.findSome? fun
+    | .cls m b => if m == n then some b else none
+    | _ => none).join
+
+/-- Class `n` and its base classes, nearest first. -/
+def Program.chain (p : Program) (n : String) : List String := go p.typeDecls.size n
+where
+  go : Nat → String → List String
+    | 0, n => [n]
+    | k + 1, n => n :: ((p.baseOf n).map (go k)).getD []
 
 def Program.kindOf (p : Program) (t : TyId) : Kind :=
   match p.types[t.toNat]? with
@@ -105,8 +123,10 @@ def Program.kindOf (p : Program) (t : TyId) : Kind :=
       | "Fault" => .fault
       | "Reason" => .reason
       | "Site" => .site
+      | "Ctx" => .ctx
       | _ => if p.isClass n then .cls else .other
     else if n == "Ticket" && args.size == 1 then .ticket args[0]! else .other
+  | some (.tuple es) => if es.isEmpty then .unit else .other
   | some (.emptyPlus a) => .opt a
   | some (.borrow a) => .ref a
   | _ => .other
@@ -129,11 +149,29 @@ def relClass (p : Program) (t : TyId) : TyId :=
   | .opt c => c
   | _ => t
 
+/-- The class named by type `t`. -/
+def Program.className (p : Program) (t : TyId) : Option String :=
+  match p.types[t.toNat]? with
+  | some (.named n args) => if args.isEmpty && p.isClass n then some n else none
+  | _ => none
+
+/-- Class `a` is class `t` or derives from it. -/
+def Program.sub (p : Program) (a t : TyId) : Bool :=
+  match p.className a, p.className t with
+  | some m, some n => (p.chain m).contains n
+  | _, _ => false
+
+/-- Σ⑤ has a request that releases a holding of class `n`. -/
+def Program.releases (p : Program) (n : String) : Bool :=
+  p.requests.any fun r => r.releases && (r.params[0]?.bind p.className) == some n
+
 /-- A value of type `t` carries a holding (§8.2.1): `t`, or `A` for `Empty+A`,
-is a class with a holds row, which here is a Σ⑤ request that releases it. -/
+is a class with a holds row, its own or a base class's, which here is a Σ⑤
+request that releases it. -/
 def Program.owns (p : Program) (t : TyId) : Bool :=
-  p.kindOf (relClass p t) == .cls &&
-    p.requests.any fun r => r.releases && r.params[0]? == some (relClass p t)
+  match p.className (relClass p t) with
+  | some n => (p.chain n).any p.releases
+  | none => false
 
 /-- The positions of `tys` whose type carries a holding: what an entry takes,
 and what a reply or an `ok` exit hands over. -/
@@ -167,10 +205,11 @@ structure PrimSig where
 def Prim.sig : Prim → PrimSig
   | .addInt | .subInt | .mulInt | .divInt => ⟨[.int, .int], .int⟩
   | .negInt => ⟨[.int], .int⟩
+  | .modInt => ⟨[.int, .int], .int⟩
   | .eqInt | .ltInt | .leInt => ⟨[.int, .int], .bool⟩
-  | .not => ⟨[.bool], .bool⟩
-  | .and | .or => ⟨[.bool, .bool], .bool⟩
-  | .divisorOk => ⟨[.int], .bool⟩
+  | .notBool => ⟨[.bool], .bool⟩
+  | .eqBool => ⟨[.bool, .bool], .bool⟩
+  | .divisorOk | .depthOk => ⟨[.int], .bool⟩
 
 /-! ## Definition sites -/
 
@@ -436,6 +475,18 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
       req args.isEmpty w .inv1 "operand" fun _ => s!"statement {i}: Empty takes nothing"
       -- Where the type carries a holding, `Empty` comes with one that holds no object.
       return if cx.p.owns ty then S ++ [x] else S
+    | .cls, "view" =>
+      let arg := args[0]?.getD (.lit .none)
+      req (args.size == 1 && (match arg with
+        | .var z => cx.inScope b i z && cx.p.sub (cx.varTy z) ty
+        | .lit _ => false)) w .inv1 "operand"
+        fun _ => s!"statement {i}: view takes one value of the class or a derived one"
+      req (cx.live S arg && cx.fresh b i arg) w .inv2 "moved"
+        fun _ => s!"statement {i}: view uses a value after it moved or went stale"
+      -- Where the class carries a holding, the operand's moves to the result.
+      match arg, cx.p.owns ty with
+      | .var z, true => return refine S z #[x]
+      | _, _ => return S
     | k, _ =>
       let some prim := Prim.all[op.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no primitive {op.name}"
       req op.args.isEmpty w .subset "static-args" fun _ => s!"{op.name}: static arguments"
@@ -531,6 +582,9 @@ def lentLive (cx : Ctx) (S : List VarId) (args : Array Atom) (lent : List Nat) :
 
 def findArm (arms : Array Arm) (tag : String) : Option Arm := arms.find? (·.tag == tag)
 
+/-- The entry can exit by stop: one of its blocks ends in `end stop`. -/
+def Entry.mayStop (e : Entry) : Bool := e.blocks.any fun b => b.edge matches .endStop ..
+
 def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : CheckM Unit := do
   let w := cx.where_ b
   match edge with
@@ -559,6 +613,8 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     let some ce := cx.p.entries[o.ref.toNat]? | fail w .inv5 "no-entry" fun _ => s!"no entry {o.name}"
     let some c := cx.p.contractOf ce.name | fail w .inv5 "no-contract" fun _ => s!"no contract {o.name}"
     req (!c.final) w .inv5 "final-call" fun _ => s!"{o.name} is a final entry, not entered by call"
+    req (cx.c.ctxs.all (c.ctxs.contains ·)) w .inv5 "ctx"
+      fun _ => s!"{o.name} does not accept every execution context this entry runs in"
     req (args.size == c.inputs.size) w .inv1 "arity" fun _ => s!"{o.name} takes {c.inputs.size}"
     forIdx args.size fun j =>
       req (cx.inputOk b n (args[j]?.getD (.lit .none)) (c.inputs[j]?.getD noRef)) w .inv1 "operand"
@@ -567,12 +623,18 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
     let some S' := takeAll S (picks args (cx.p.ownPos c.inputs)) | fail w .inv2 "take-unheld" fun _ => s!"{o.name} takes a holding not held"
     req (lentLive cx S' args ((List.range args.size).filter fun j => cx.p.isBorrow (c.inputs[j]?.getD noRef)))
       w .inv2 "moved" fun _ => s!"{o.name} borrows a value after it moved"
-    checkCover w (c.exits.map (·.kind.tag)) arms
+    -- An entry with no `end stop` cannot stop, so its stop exit needs no arm.
+    let needs := c.exits.filter fun x => x.kind != .stop || ce.mayStop
+    checkCover w (needs.map (·.kind.tag)) (arms.filter fun a => needs.any (·.kind.tag == a.tag))
+    forIdx arms.size fun j =>
+      let tag := (arms[j]?.map (·.tag)).getD ""
+      req (c.exits.any (·.kind.tag == tag) && (arms.filter (·.tag == tag)).size == 1) w .inv1 "arm-extra"
+        fun _ => s!"no answer {tag}, or two arms for it"
     forIdx c.exits.size fun k =>
       let x := c.exits[k]?.getD default
       match findArm arms x.kind.tag with
       | some arm => checkArm cx b n S' [] (exitTys cx c x.kind) (exitGive cx c x.kind) arm
-      | none => fail w .inv1 "arm-cover" fun _ => s!"no arm {x.kind.tag}"
+      | none => .ok ()
   | .ask o args _ arms =>
     req o.args.isEmpty w .subset "static-args" fun _ => s!"{o.name}: static arguments"
     let some r := cx.p.requests[o.ref.toNat]? | fail w .inv1 "unknown-op" fun _ => s!"no request {o.name}"
@@ -732,6 +794,12 @@ def checkMarks (p : Program) : CheckM Unit :=
 def checkSigma (p : Program) : CheckM Unit := do
   -- `noRef` must not name a type.
   req (p.types.size < noRef.toNat) {} .sigma "types" fun _ => "too many types"
+  forIdx p.typeDecls.size fun k =>
+    match p.typeDecls[k]?.getD default with
+    | .cls n (some b) =>
+      req (p.isClass b && (p.chain n).eraseDups.length == (p.chain n).length) { entry := n } .sigma "base"
+        fun _ => s!"the base class {b} is not a class, or the bases form a cycle"
+    | _ => .ok ()
   forIdx p.storages.size fun k =>
     let st := p.storages[k]?.getD default
     req (st.locators.all (fun t => p.subsetTy t && !p.borrowish t) && (p.kindOf st.content).isBase)

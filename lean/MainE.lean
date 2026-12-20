@@ -54,6 +54,8 @@ def showV : Value → String
   | .reason n => s!"reason{n}"
   | .site => "site"
   | .ticket n => s!"ticket{n}"
+  | .ctx c n => s!"{match c with | .sync => "sync" | .run => "run"}{n}"
+  | .unit => "()"
   | .empty => "Empty"
   | .full v => s!"Full({showV v})"
 
@@ -104,10 +106,9 @@ def runBoth (c : RunCase) : IO Bool := do
   let path := fixtureDir / c.file
   let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
   let some eid := p.entries.findIdx? (·.name == c.entry) | report false path s!"no entry {c.entry}"
-  let e := p.entries[eid]!
   let store := storeOf p c.store
-  let (st, tr) := CoreE.runE p e (scripted c.script) 10000 (startE p e c.args store)
-  let gotE := showRun p st.status tr
+  let (r, tr) := runP p (scripted c.script) 10000 (startP p eid c.args store)
+  let gotE := showRun p r.top.status tr
   let k := lowerE p
   let (stK, trK) := runK k (scripted c.script) 10000 (start k eid c.args store)
   let gotK := showRun p stK.status trK
@@ -137,8 +138,36 @@ def admitted (path : System.FilePath) : IO Bool := do
     | .ok () => report true path "lowered and admitted"
     | .error v => report false path v.show
 
+/-- The member slot of `counter.e`. -/
+def countSlot : String := "member.script.Counter.count"
+
 /-- Runs of the fixtures, with the outcome the spec gives (§8.2.1, §4.3.1). -/
 def runCases : List RunCase := [
+  { file := "prims.e", entry := "prims", args := [.int (-7), .int 2, .bool true]
+    expect := " => ok(-1, false) gives []" },
+  { file := "prims.e", entry := "prims", args := [.int 7, .int 0, .bool false]
+    script := [reply 0 [.fault 5]]
+    expect := "rt.fail.IntDivByZero(site) => fault(fault5) gives []" },
+  { file := "counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
+    store := [((countSlot, [obj 1]), .int 5)]
+    expect := "load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4) => ok(4) gives []" },
+  { file := "counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
+    script := [reply 0 [.fault 3]]
+    expect := "load member.script.Counter.count[obj1]=Empty; rt.fail.SlotEmpty(site) => fault(fault3) gives []" },
+  { file := "counter.e", entry := "script.Counter.create", args := [.ctx .sync 0, obj 1]
+    expect := "swap member.script.Counter.count[obj1]:0<-Empty => ok() gives []" },
+  { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
+    script := [reply 0 [obj 2], reply 0 [.ticket 5], .resume .unit (({} : Store).insert (0, [obj 1]) (.int 1))]
+    expect := "engine.call.Node.get_tree(obj1); task.wait_signal.SceneTree.process_frame(obj2); await ticket5; load member.script.Counter.count[obj1]=Full(1); swap member.script.Counter.count[obj1]:3<-Full(1); load member.script.Counter.count[obj1]=Full(3) => ok() gives []" },
+  { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
+    script := [reply 0 [obj 2], reply 0 [.ticket 5], .stop (.reason 4) {}]
+    expect := "engine.call.Node.get_tree(obj1); task.wait_signal.SceneTree.process_frame(obj2); await ticket5 => stop(reason4) gives []" },
+  { file := "counter.e", entry := "script.Counter.host._ready", args := [.ctx .sync 0, obj 1]
+    script := [reply 0 [obj 7], reply 0 [], rel]
+    expect := "task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => ok() gives []" },
+  { file := "counter.e", entry := "script.Counter.host._ready", args := [.ctx .sync 0, obj 1]
+    script := [reply 0 [obj 7], reply 1 [.fault 2], rel]
+    expect := "task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => fault(fault2) gives []" },
   { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
     script := [reply 0 [obj 10], reply 0 [obj 11], reply 0 [.int 7], rel, reply 0 [.int 3], rel, rel]
     expect := "make(5); make(6); use(obj11); release(obj11); use(obj10); release(obj10); release(obj1) => ok(3) gives []" },
@@ -184,8 +213,8 @@ def runCases : List RunCase := [
     script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], .reply 0 [.int 2] (({} : Store).insert (0, [.int 3]) (.int 10))]
     expect := "pair(3); tick(4); tick(5); load cell[3]=Full(10); swap cell[3]:5<-Full(10) => ok(5, false) gives []" },
   { file := "order.e", entry := "order", args := [.int 3]
-    script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], reply 0 [.int 2]]
-    expect := "pair(3); tick(4); tick(5); load cell[3]=Empty; swap cell[3]:5<-Empty => ok(5, true) gives []" },
+    script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], reply 0 [.int 2], reply 0 [.fault 7]]
+    expect := "pair(3); tick(4); tick(5); load cell[3]=Empty; rt.fail.CellEmpty(site) => fault(fault7) gives []" },
   { file := "merge.e", entry := "pick", args := [.bool false, .int 2]
     script := [reply 0 [obj 40], reply 0 [.int 7], rel]
     expect := "make(2); use(obj40); release(obj40) => ok(7) gives []" },
@@ -354,7 +383,11 @@ def rejectCases : List (String × String) := [
   ("reject/reuse.e", "a0 is not defined here"),
   ("reject/sibling.e", "the jump arrives with other holdings than its join"),
   ("reject/shadow.e", "k shadows a variable in scope"),
-  ("reject/take.e", "o is not defined here")
+  ("reject/take.e", "o is not defined here"),
+  ("reject/view.e", "view: the value's class does not derive from it"),
+  ("reject/direct-final.e", "direct body: a final entry is not entered by a call"),
+  ("reject/direct-ctx.e", "direct task: it does not accept every context this entry runs in"),
+  ("reject/direct-stop.e", "the contract has no stop exit")
 ]
 
 def rejects (file msg : String) : IO Bool := do

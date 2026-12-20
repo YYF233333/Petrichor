@@ -16,6 +16,11 @@ inductive Value where
   | reason (n : Nat)
   | site
   | ticket (n : Nat)
+  /-- An execution context: `sync(i)` or `run(t)` (§8.2.1 point 6). -/
+  | ctx (c : ExecCtx) (n : Nat)
+  /-- The value of the empty product type `()`, which a zero-argument
+  signal's ticket resumes with. -/
+  | unit
   | empty
   | full (v : Value)
   deriving DecidableEq, Hashable, Repr, Inhabited
@@ -32,13 +37,14 @@ def Prim.eval : Prim → List Value → Option Value
   | .mulInt, [.int a, .int b] => some (.int (a * b))
   | .negInt, [.int a] => some (.int (-a))
   | .divInt, [.int a, .int b] => some (.int (a / b))
+  | .modInt, [.int a, .int b] => some (.int (a % b))
   | .eqInt, [.int a, .int b] => some (.bool (a == b))
   | .ltInt, [.int a, .int b] => some (.bool (a < b))
   | .leInt, [.int a, .int b] => some (.bool (a ≤ b))
-  | .not, [.bool a] => some (.bool !a)
-  | .and, [.bool a, .bool b] => some (.bool (a && b))
-  | .or, [.bool a, .bool b] => some (.bool (a || b))
+  | .notBool, [.bool a] => some (.bool !a)
+  | .eqBool, [.bool a, .bool b] => some (.bool (a == b))
   | .divisorOk, [.int b] => some (.bool (b != 0))
+  | .depthOk, [.int d] => some (.bool (d < 1024))
   | _, _ => none
 
 /-- The precondition of `q` holds of its operands `vs`. Outside it `q` still

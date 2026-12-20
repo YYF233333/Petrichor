@@ -41,7 +41,13 @@ Rules beyond the grammar, as this subset reads them:
 - `await` only in an entry whose contract has `ctx run`;
 - a primitive with a precondition runs in a block whose contract states it,
   entered from the `true` arm of a `case` on its check; the `false` arm asks
-  the request Σ⑤ marks as raising the precondition's error, at the op's site.
+  the request Σ⑤ marks as raising the precondition's error, at the op's site;
+- a slot read is a Core-K `load` and a `case` on it: `Full` goes on with the
+  content, `Empty` asks the request that raises the error Σ③ names;
+- `view T` is a Core-K `pure view` of a value whose class derives from `T`;
+- `direct f` is a Core-K `call` of a non-final entry that accepts every
+  context this one runs in, with one arm per exit of `f`: `ok` goes on with
+  the results, an error or a stop exits.
 -/
 import CoreE.Semantics
 
@@ -176,9 +182,9 @@ def SCtl.todo : SCtl → Nat
   | .clean todo _ => todo.length
   | _ => 0
 
-/-- A primitive may go on to the request that raises its precondition's error. -/
+/-- A primitive or a slot read may go on to the request that raises its error. -/
 def SCtl.rank : SCtl → Nat
-  | .exec (.prim _) .. => 1
+  | .exec (.prim _) .. | .exec (.load _) .. => 1
   | _ => 0
 
 def Cfg.msr (c : Cfg) : Nat := c.ctl.sz + skSz c.sk
@@ -265,6 +271,8 @@ structure LCx where
   p : EProgram
   e : EEntry
   c : Contract
+  /-- Per entry of `p`, whether it can exit by stop (`stopsOf`). -/
+  stops : Array Bool := #[]
 
 def LCx.sig (cx : LCx) : Program := cx.p.sigma
 
@@ -457,6 +465,46 @@ def scopeDefs (e : EEntry) (vs : List EVar) (ls : List Label) : List (Label × L
   | [] => pure ()
   | (_, ps, b) :: ds => do scopeOk e (← bindNames e vs (ps.map (·.1))) ls b; scopeDefs e vs ls ds
 end
+
+/-! ## Stops -/
+
+/-- Whether op `o` can stop the task: a request with a stop reply, or an entry
+that can stop (`st`, per entry). -/
+def opStops (p : EProgram) (st : Array Bool) : Op → Bool
+  | .ask r => ((p.sigma.requests[r.toNat]?).map fun rq => rq.replies.any (·.kind == .stop)).getD false
+  | .direct f => st[f.toNat]?.getD false
+  | _ => false
+
+mutual
+/-- Whether evaluating an expression can stop the task: it waits, or runs an
+op that can stop. -/
+def Expr.stops (p : EProgram) (st : Array Bool) : Expr → Bool
+  | .atom _ => false
+  | .values es | .ret es | .jump _ es => Expr.stopsL p st es
+  | .op o es _ => opStops p st o || Expr.stopsL p st es
+  | .let_ _ x b | .seq x b => x.stops p st || b.stops p st
+  | .scope _ x | .fail _ x | .replace _ x => x.stops p st
+  | .await _ _ => true
+  | .case x arms => x.stops p st || Expr.stopsA p st arms
+  | .join defs x => Expr.stopsD p st defs || x.stops p st
+def Expr.stopsL (p : EProgram) (st : Array Bool) : List Expr → Bool
+  | [] => false
+  | x :: xs => x.stops p st || Expr.stopsL p st xs
+def Expr.stopsA (p : EProgram) (st : Array Bool) : List (String × List EVar × Expr) → Bool
+  | [] => false
+  | (_, _, b) :: as => b.stops p st || Expr.stopsA p st as
+def Expr.stopsD (p : EProgram) (st : Array Bool) : List (Label × List JParam × Expr) → Bool
+  | [] => false
+  | (_, _, b) :: ds => b.stops p st || Expr.stopsD p st ds
+end
+
+/-- Per entry, whether it can exit by stop: the least solution, reached after
+at most one round per entry. The lowering gives a `call` a stop arm exactly
+when its entry can stop, which is when that entry's Core-K has an `end stop`
+(Core-K admission reads the latter). -/
+def stopsOf (p : EProgram) : Array Bool :=
+  (List.range (p.entries.size + 1)).foldl (init := p.entries.map fun _ => false) fun st _ =>
+    p.entries.map (·.body.stops p st)
 
 /-! ## Exits -/
 
@@ -813,15 +861,77 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     -- Where the type carries a holding, `Empty` comes with one that holds no object.
     let (ss, ed) ← gen cx (retVar c x (if cx.sig.owns ty then c.held ++ [(c.lvl, x)] else c.held))
     return (.pure x ty (opRef "Empty" noRef) #[] :: ss, ed)
-  | .exec (.load s) _ as => do
+  | .exec (.load s) l as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
     needArgs cx as sto.locators.toList (List.range sto.locators.size) s!"load {sto.name}"
     need (!cx.sig.owns sto.content) s!"load {sto.name}: a content that carries a holding is read as a borrow, outside the subset"
+    let some k := sto.empty | throw s!"load {sto.name}: Σ③ names no error for an Empty slot"
+    let some r := cx.p.failOf k | throw s!"no request raises {k}"
     let rt := slotTy cx.sig s
     need (rt != noRef) "Empty+ of the slot content is not declared"
     let x ← fresh "t" rt
-    let (ss, ed) ← gen cx (retVar c x c.held)
-    return (.load x rt (opRef sto.name s) as.toArray :: ss, ed)
+    -- `Full` goes on with the content; `Empty` is the family's error at the op's site.
+    let got ← openBlock cx "got" c [sto.content]
+    fill got (← gen cx { c with ctl := .ret (got.payload.map Atom.var) })
+    let bad ← openBlock cx "bad" c []
+    fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+    let z ← fresh "o" sto.content
+    return ([.load x rt (opRef sto.name s) as.toArray],
+      .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad.block, args := #[] } },
+        { tag := "Full", binds := #[z], target := { block := got.block, args := #[.var z] } }])
+  | .exec (.view ty) _ as => do
+    let [a] := as | throw "view takes one value"
+    let at_ ← atomTy cx a
+    need (cx.sig.kindOf ty == .cls && cx.sig.sub at_ ty) "view: the value's class does not derive from it"
+    -- Where the class carries a holding, the operand's moves to the result.
+    let own := cx.sig.owns ty
+    need (!own || heldVar c.held a) "view: the value carries no holding"
+    let x ← fresh "t" ty
+    let gam := if own then forget c.gam (movedVars c.held [a]) else c.gam
+    let (ss, ed) ← gen cx (retVar { c with gam } x (if own then fullHeld c.held x a else c.held))
+    return (.pure x ty (opRef "view" noRef) #[a] :: ss, ed)
+  | .exec (.direct f) l as => do
+    let some ke := cx.p.entries[f.toNat]? | throw "no entry"
+    let some ce := cx.sig.contractOf ke.name | throw s!"no contract for {ke.name}"
+    need (!ce.final) s!"direct {ke.name}: a final entry is not entered by a call"
+    need (cx.c.ctxs.all (ce.ctxs.contains ·)) s!"direct {ke.name}: it does not accept every context this entry runs in"
+    need (as.length == ce.inputs.size) s!"direct {ke.name}: {ce.inputs.size} values expected, {as.length} given"
+    -- An input typed `&u` is lent a `u` or a borrow; the others take their argument.
+    for (a, t) in as.zip ce.inputs.toList do
+      let ok ← match cx.sig.kindOf t with
+        | .ref u => lends cx a u
+        | _ => fits cx a t
+      need ok s!"direct {ke.name}: a value has the wrong type"
+    let take := cx.sig.ownPos ce.inputs
+    let some held := takeS c.held as take.toList | throw s!"direct {ke.name} takes a holding not held"
+    for (a, t) in as.zip ce.inputs.toList do
+      if cx.sig.isBorrow t && heldVar c.held a then
+        need (heldVar held a) s!"direct {ke.name} lends a value it also takes"
+    let c1 : Cfg := { c with ctl := .ret [], held, gam := forget c.gam (movedVars c.held (picks as.toArray take)) }
+    -- An entry that cannot stop needs no stop arm.
+    let exits := ce.exits.toList.filter fun x => x.kind != .stop || cx.stops[f.toNat]?.getD false
+    let arms ← exits.mapM fun x => do
+      let tys : List TyId := match x.kind with
+        | .ok => ce.outputs.toList
+        | .fault => [faultTy cx]
+        | .stop => [reasonTy cx]
+      let zs ← tys.mapM (fresh "y")
+      let target ← match x.kind with
+        | .ok => do
+          let ob ← openBlock cx "ok" c1 tys
+          let gives := (cx.sig.ownPos ce.outputs).toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
+          let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
+          fill ob (← gen cx cy)
+          pure ob.block
+        | k => do
+          need ((exitOf cx k).isSome) s!"the contract has no {k.tag} exit"
+          let eb := exitBy cx c1 k [] c1.held
+          let ob ← openBlock cx k.tag eb tys
+          let ce' := exitBy cx eb k (ob.payload.map Atom.var) eb.held
+          fill ob (← gen cx ce')
+          pure ob.block
+      return ({ tag := x.kind.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
+    return ([], .call (.op (opRef ke.name f)) as.toArray l arms.toArray)
   | .exec (.swapIn s) _ as => do
     let some sto := cx.sig.storages[s.toNat]? | throw "no storage"
     need (sto.access == .readWrite) s!"{sto.name} is read-only"
@@ -872,7 +982,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       return ({ tag := y.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
     return ([], .ask (opRef rq.name r) as.toArray l arms.toArray)
   | .park t => do
-    need (cx.c.ctx == some .run) "await outside a task body"
+    need (cx.c.ctxs == [.run]) "await outside a task body"
     need ((exitOf cx .stop).isSome) "the contract has no stop exit"
     let .var q := t | throw "await on a literal"
     let .ticket rt := cx.sig.kindOf (← varTyG q) | throw "await needs a Ticket[B]"
@@ -930,12 +1040,12 @@ decreasing_by
 
 /-! ## Entries and programs -/
 
-def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
+def lowerEntry (p : EProgram) (stops : Array Bool) (e : EEntry) : Except String Entry := do
   let some c := p.sigma.contractOf e.name | throw s!"no contract for {e.name}"
   unless e.params.map (·.2) == c.inputs.toList && e.outputs == c.outputs.toList do
     throw s!"{e.name}: entry head differs from its contract"
   scopeOk e (e.params.map (·.1)) [] e.body
-  let cx : LCx := { p, e, c }
+  let cx : LCx := { p, e, c, stops }
   let go : GenM Unit := do
     let b0 ← reserve "start"
     let xs ← e.params.mapM fun (x, t) => fresh (e.vars[x.toNat]?.getD "p") t
@@ -954,7 +1064,7 @@ def lowerChecked (p : EProgram) : Except String Program := do
   match checkSigma p.sigma with
   | .ok () => pure ()
   | .error v => throw v.show
-  let entries ← p.entries.mapM (lowerEntry p)
+  let entries ← p.entries.mapM (lowerEntry p (stopsOf p))
   return { p.sigma with entries }
 
 /-- Core-E well-formedness: the rules above hold, so the lowering is defined. -/

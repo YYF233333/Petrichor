@@ -20,11 +20,12 @@ def THost.ok (sig : Program) (h : THost) : Prop :=
       ∃ y, (sig.requests[r.toNat]?).bind (·.replies[idx]?) = some y ∧ vals.length = y.payload.size
     | _ => True
 
-/-- Exit (or still running, or stuck) and events after `n` steps of Core-E. -/
-def obsE (p : EProgram) (e : EEntry) (h : THost) (vs : List Value) (store : Store) (n : Nat) :
+/-- Exit (or still running, or stuck) and events after `n` steps of Core-E,
+entry `eid` called from outside. -/
+def obsE (p : EProgram) (eid : Nat) (h : THost) (vs : List Value) (store : Store) (n : Nat) :
     Status × List Event :=
-  let r := runE p e h n (startE p e vs store)
-  (r.1.status, r.2)
+  let r := runP p h n (startP p eid vs store)
+  (r.1.top.status, r.2)
 
 /-- The same after `n` steps of Core-K. -/
 def obsK (k : Program) (eid : Nat) (h : THost) (vs : List Value) (store : Store) (n : Nat) :
@@ -40,7 +41,7 @@ waits, and slot reads and writes with the values read and written. -/
 def LoweringPreserves : Prop :=
   ∀ (p : EProgram) (eid : Nat) (he : eid < p.entries.size) (vs : List Value) (store : Store) (h : THost),
     checkE p = .ok () → vs.length = p.entries[eid].params.length → THost.ok p.sigma h →
-    (∀ n, ∃ m, obsK (lowerE p) eid h vs store m = obsE p p.entries[eid] h vs store n) ∧
-    (∀ m, ∃ n, obsK (lowerE p) eid h vs store m = obsE p p.entries[eid] h vs store n)
+    (∀ n, ∃ m, obsK (lowerE p) eid h vs store m = obsE p eid h vs store n) ∧
+    (∀ m, ∃ n, obsK (lowerE p) eid h vs store m = obsE p eid h vs store n)
 
 end CoreE

@@ -27,7 +27,7 @@ def Value.tokens : Value → List UInt64
 
 def Value.ofKind : Value → Kind → Bool
   | .int _, .int | .bool _, .bool | .obj _, .cls | .fault _, .fault
-  | .reason _, .reason | .site, .site => true
+  | .reason _, .reason | .site, .site | .ctx .., .ctx | .unit, .unit => true
   | _, _ => false
 
 def Program.hasTy (p : Program) (v : Value) (t : TyId) : Bool :=
@@ -172,6 +172,8 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         | .opt _, "Empty", [] => some .empty
         | .opt _, "Full", _ => none
         | .opt _, "Empty", _ => none
+        | .cls, "view", [v] => some v
+        | .cls, "view", _ => none
         | _, _, _ => (Prim.all[op.ref.toNat]?).bind fun q => if q.holds vs then q.eval vs else none
       match r with
       | some v => next { fr with env := Env.bind fr.env [x] [v] } st.store

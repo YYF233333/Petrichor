@@ -235,6 +235,25 @@ def replyCfg (cx : LCx) (c : Cfg) (held1 : List (Nat × VarId)) (y : Reply) (ps 
   | .fault => exitBy cx { c with ctl := .ret [], held := held1 } .fault (ps.map .var) held1
   | .stop => exitBy cx { c with ctl := .ret [], held := held1 } .stop (ps.map .var) held1
 
+/-- After `view T` gives `x` from `a`: where `T` carries a holding, `a`'s
+moves to `x` and `a`'s names retire. -/
+def viewCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (a : Atom) : Cfg :=
+  if cx.sig.owns ty then
+    { c with ctl := .ret [.var x], gam := forget c.gam (movedVars c.held [a]), held := fullHeld c.held x a }
+  else { c with ctl := .ret [.var x] }
+
+/-- The exits of entry `f` (contract `ce`) that a `call` of it has arms for:
+all but a stop exit when `f` cannot stop. -/
+def callExits (cx : LCx) (f : UInt32) (ce : Contract) : List ExitSpec :=
+  ce.exits.toList.filter fun x => x.kind != .stop || cx.stops[f.toNat]?.getD false
+
+/-- An exit of a called entry as the reply it is to the caller's `op`. -/
+def exitReply (cx : LCx) (ce : Contract) (x : ExitSpec) : Reply :=
+  match x.kind with
+  | .ok => { tag := "ok", payload := ce.outputs }
+  | .fault => { tag := "fault", payload := #[faultTy cx], kind := .fault }
+  | .stop => { tag := "stop", payload := #[reasonTy cx], kind := .stop }
+
 /-- The configuration of a `case` arm's block, given its payload parameters. -/
 def armCfg (c : Cfg) (x : VarId) (xs : List EVar) (body : Expr) (k : List SFrame) (ps : List VarId) : Cfg :=
   { c with ctl := .eval body, sk := k, held := refineS c.held x ps,
@@ -289,10 +308,23 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       Impl cx ke T W { c with ctl := .ret [.var x], held := if cx.sig.owns ty then c.held ++ [(c.lvl, x)] else c.held }
         ss ed →
       Impl cx ke T W c (.pure x ty (opRef "Empty" noRef) #[] :: ss) ed
-  | load {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {x : VarId} {ss : List Stmt}
-      {ed : Edge} : c.ctl = .exec (.load s) l as → cx.sig.storages[s.toNat]? = some sto → x ∉ c.live →
-      T x = slotTy cx.sig s → Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
-      Impl cx ke T W c (.load x (slotTy cx.sig s) (opRef sto.name s) as.toArray :: ss) ed
+  /-- A slot read: `load`, then a `case` whose `Full` arm goes on with the
+  content in its block, and whose `Empty` arm goes to block `bad`, which asks
+  for the error Σ③ names for an empty slot, at the op's site. -/
+  | load {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {x : VarId} {k : String}
+      {r : UInt32} {bad : BlockId} {arm : Arm} : c.ctl = .exec (.load s) l as → cx.sig.storages[s.toNat]? = some sto →
+      sto.empty = some k → cx.p.failOf k = some r → x ∉ c.live → T x = slotTy cx.sig s →
+      ArmTo ke T W c.live arm "Full" [sto.content] (fun ps => { c with ctl := .ret (ps.map .var) }) →
+      Params ke T bad.toNat [] → W bad.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] } →
+      Impl cx ke T W c [.load x (slotTy cx.sig s) (opRef sto.name s) as.toArray]
+        (.case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad, args := #[] } }, arm])
+  /-- `view T`: the same value; where `T` carries a holding, the operand's
+  moves to the result. -/
+  | view {c : Cfg} {ty : TyId} {l : String} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
+      c.ctl = .exec (.view ty) l [a] → cx.sig.kindOf ty = .cls → x ∉ c.live → T x = ty →
+      (cx.sig.owns ty = true → heldVar c.held a = true) →
+      Impl cx ke T W (viewCfg cx c ty x a) ss ed →
+      Impl cx ke T W c (.pure x ty (opRef "view" noRef) #[a] :: ss) ed
   | swapIn {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {new : Atom} {x : VarId}
       {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapIn s) l as → cx.sig.storages[s.toNat]? = some sto →
       as.getLast? = some new → (cx.sig.owns sto.content = true → heldVar c.held new = true) →
@@ -315,6 +347,18 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       (∀ ay ∈ arms.zip rq.replies.toList, ArmTo ke T W c.live ay.1 ay.2.tag ay.2.payload.toList
         (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray rq.take)) } held1 ay.2)) →
       Impl cx ke T W c [] (.ask (opRef rq.name r) as.toArray l arms.toArray)
+  /-- `direct f`: a `call` with one arm per exit of `f`, but none for stop
+  where `f` cannot stop (`LCx.stops`); an arm's block is the one a reply of
+  that kind leads to (`exitReply`). -/
+  | direct {c : Cfg} {f : UInt32} {fe : EEntry} {ce : Contract} {l : String} {as : List Atom}
+      {held1 : List (Nat × VarId)} {arms : List Arm} :
+      c.ctl = .exec (.direct f) l as → cx.p.entries[f.toNat]? = some fe → cx.sig.contractOf fe.name = some ce →
+      ce.final = false → takeS c.held as (cx.sig.ownPos ce.inputs).toList = some held1 →
+      arms.length = (callExits cx f ce).length →
+      (∀ ax ∈ arms.zip (callExits cx f ce), ArmTo ke T W c.live ax.1 ax.2.kind.tag (exitReply cx ce ax.2).payload.toList
+        (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
+          held1 (exitReply cx ce ax.2))) →
+      Impl cx ke T W c [] (.call (.op (opRef fe.name f)) as.toArray l arms.toArray)
   /-- `await`: the resumed block returns the value; the stopped block exits by stop. -/
   | park {c : Cfg} {q : VarId} {rt : TyId} {z w : VarId} {t1 t2 : Target} :
       c.ctl = .park (.var q) → cx.sig.kindOf (T q) = .ticket rt →

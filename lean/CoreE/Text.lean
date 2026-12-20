@@ -4,9 +4,11 @@ body is one expression of the §8.2.1 grammar.
 
 The grammar leaves the spelling of `selected_op`, literals and types to the
 implementation. The forms used here: `op[addInt]` names a builtin primitive, `op[Full[B]]` and
-`op[Empty[B]]` build an `Empty+B`, and `op[load s]`, `op[swapIn s]`,
-`op[swapOut s]`, `op[ask r]` name a storage family or a host request of Σ. Σ
-declarations come before the entries that use them. `print` emits one
+`op[Empty[B]]` build an `Empty+B`, `op[load s]`, `op[swapIn s]`,
+`op[swapOut s]`, `op[ask r]` name a storage family or a host request of Σ,
+`op[view T]` views an object as its base class `T`, and `op[direct f]` enters
+entry `f`. Σ declarations come before the entries that use them; an entry may
+be entered before its text, as its contract names it. `print` emits one
 canonical layout; `parse` accepts any whitespace.
 -/
 import CoreK.Text
@@ -23,6 +25,7 @@ def keywords : List String :=
 structure SigNames where
   storages : Array String := #[]
   requests : Array String := #[]
+  contracts : Array String := #[]
 
 def lookupName (names : Array String) (n : String) (what : String) : P UInt32 :=
   match names.findIdx? (· == n) with
@@ -38,6 +41,9 @@ def parseOp (sg : SigNames) : P Op := do
   | "swapIn" => return .swapIn (← lookupName sg.storages (← ident) "storage")
   | "swapOut" => return .swapOut (← lookupName sg.storages (← ident) "storage")
   | "ask" => return .ask (← lookupName sg.requests (← ident) "request")
+  | "view" => return .view (← parseTy)
+  -- The contract's index for now; `linkDirect` turns it into the entry's.
+  | "direct" => return .direct (← lookupName sg.contracts (← ident) "contract")
   | _ =>
     match Prim.all.find? (·.name == n) with
     | some p => return .prim p
@@ -179,7 +185,8 @@ partial def parseProgramE : P EProgram := do
     | .ident "request", .ident _ => advance; requests := requests.push (← parseRequest)
     | .ident "contract", .ident _ => advance; contracts := contracts.push (← parseContract)
     | _, _ =>
-      let sg : SigNames := { storages := storages.map (·.name), requests := requests.map (·.name) }
+      let sg : SigNames := { storages := storages.map (·.name), requests := requests.map (·.name),
+                             contracts := contracts.map (·.name) }
       entries := entries.push (← parseEntryE sg)
   -- The lowering names values of these types; text need not mention them.
   for n in ["int", "bool", "Fault", "Reason", "Site"] do
@@ -209,10 +216,37 @@ partial def holdsFromTypes (sig : CoreK.Program) : Expr → Expr
   | .fail l e => .fail l (holdsFromTypes sig e)
   | .replace x e => .replace x (holdsFromTypes sig e)
 
+/-- `op[direct f]` with `f` a contract's index becomes the index of its entry. -/
+partial def linkDirect (ix : UInt32 → Except String UInt32) : Expr → Except String Expr
+  | .atom a => pure (.atom a)
+  | .values es => .values <$> es.mapM (linkDirect ix)
+  | .let_ xs e b => return .let_ xs (← linkDirect ix e) (← linkDirect ix b)
+  | .seq a b => return .seq (← linkDirect ix a) (← linkDirect ix b)
+  | .scope n e => .scope n <$> linkDirect ix e
+  | .op o es l => do
+    let o ← match o with
+      | .direct f => .direct <$> ix f
+      | o => pure o
+    return .op o (← es.mapM (linkDirect ix)) l
+  | .await e l => return .await (← linkDirect ix e) l
+  | .case e arms => return .case (← linkDirect ix e) (← arms.mapM fun (t, xs, b) => return (t, xs, ← linkDirect ix b))
+  | .join defs e =>
+    return .join (← defs.mapM fun (h, ps, b) => return (h, ps, ← linkDirect ix b)) (← linkDirect ix e)
+  | .jump h es => .jump h <$> es.mapM (linkDirect ix)
+  | .ret es => .ret <$> es.mapM (linkDirect ix)
+  | .fail l e => .fail l <$> linkDirect ix e
+  | .replace x e => .replace x <$> linkDirect ix e
+
 def parse (text : String) : Except String EProgram := do
   let toks ← lex text
   let (p, _) ← parseProgramE.run { toks }
-  return { p with entries := p.entries.map fun e => { e with body := holdsFromTypes p.sigma e.body } }
+  let ix (k : UInt32) : Except String UInt32 := do
+    let n := (p.sigma.contracts[k.toNat]?.map (·.name)).getD ""
+    match p.entries.findIdx? (·.name == n) with
+    | some i => return UInt32.ofNat i
+    | none => throw s!"direct {n}: no entry"
+  let entries ← p.entries.mapM fun e => do return { e with body := ← linkDirect ix (holdsFromTypes p.sigma e.body) }
+  return { p with entries }
 
 /-! ## Printer -/
 
@@ -229,6 +263,8 @@ def showOp : Op → String
   | .swapIn s => "swapIn " ++ ((p.sigma.storages[s.toNat]?.map (·.name)).getD s!"?{s}")
   | .swapOut s => "swapOut " ++ ((p.sigma.storages[s.toNat]?.map (·.name)).getD s!"?{s}")
   | .ask r => "ask " ++ ((p.sigma.requests[r.toNat]?.map (·.name)).getD s!"?{r}")
+  | .view t => "view " ++ showTy p.sigma.types t
+  | .direct f => "direct " ++ ((p.entries[f.toNat]?.map (·.name)).getD s!"?{f}")
 where
   showInner (t : TyId) : String :=
     match p.sigma.types[t.toNat]? with

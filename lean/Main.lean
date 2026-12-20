@@ -71,6 +71,8 @@ def CoreK.Value.show : Value → String
   | .reason n => s!"reason{n}"
   | .site => "site"
   | .ticket n => s!"ticket{n}"
+  | .ctx c n => s!"{match c with | .sync => "sync" | .run => "run"}{n}"
+  | .unit => "()"
   | .empty => "Empty"
   | .full v => s!"Full({v.show})"
 

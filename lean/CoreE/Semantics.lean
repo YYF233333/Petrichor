@@ -30,7 +30,15 @@ and `replace(x, e)` puts the new value's holding at the position and level of
 
 A primitive with a precondition (Σ④) whose check fails on its operands
 raises the program error its row names, by the request Σ⑤ marks as raising
-it, with the site of the `op`.
+it, with the site of the `op`. A slot read gives the content; an `Empty`
+slot raises the error Σ③ names for the family in the same way. `view T`
+gives the same value; where `T` carries a holding, the operand's moves to
+the result, as with `Full`.
+
+`direct f` enters entry `f` (`Run`): the callee's frame takes the holdings of
+its owning inputs from the caller's, runs, and on an `ok` exit its results,
+with holdings on their owning positions, return to the caller; an error or a
+stop exits the caller in turn, as such replies of a request do.
 
 A final entry (a task body or an independent `sync(i)`, marked `final` in its
 contract) releases nothing when it exits: `return`, an error or a stop hands
@@ -363,7 +371,24 @@ def execE (st : State) (inp : Input) : Op → List EV → State
       { st with ctl := .ret [ev] }
     else { st with ctl := .ret [{ v := .empty }] }
   | .full _, _ | .empty _, _ => st.stuck .badOp
-  | .load s, args => { st with ctl := .ret [{ v := oldAt st.store (slotKey s args) }] }
+  | .view ty, [a] =>
+    -- Where the class carries a holding, the operand's moves to the result.
+    match (if p.sigma.owns ty then heldTag st.held a else none) with
+    | some t =>
+      { st with ctl := .ret [{ v := a.v, tag := some st.tags }],
+                held := rerecord st.held t st.tags a.v fun _ => ty, tags := st.tags + 1 }
+    | none => { st with ctl := .ret [{ v := a.v }] }
+  | .view _, _ => st.stuck .badOp
+  -- A frame alone cannot enter another entry; `stepP` does.
+  | .direct _, _ => st.stuck .badOp
+  | .load s, args =>
+    match st.store[slotKey s args]? with
+    | some w => { st with ctl := .ret [{ v := w }] }
+    | none =>
+      -- An `Empty` slot is the error Σ③ names for the family, at the op's site.
+      match ((p.sigma.storages[s.toNat]?).bind (·.empty)).bind p.failOf with
+      | some r => { st with ctl := .exec (.ask r) [{ v := .site }] }
+      | none => st.stuck .badOp
   | .swapIn s, args =>
     match p.sigma.storages[s.toNat]?, args.getLast? with
     | some sto, some new =>
@@ -508,6 +533,78 @@ def startE (vs : List Value) (store : Store) : State :=
 
 def runE (host : THost) (fuel : Nat) (st : State) : State × List Event :=
   traced (stepE p e) (eventE p) (waitsE p) (fun s => s.status matches .run) host fuel (st, [])
+
+end
+
+/-! ## Calls -/
+
+/-- A caller suspended at `op[direct f]`: its entry and its state. -/
+structure Caller where
+  entry : Nat
+  st : State
+  deriving Inhabited
+
+/-- A run: the top frame, a state of entry `entry`, and the suspended
+callers, innermost first. -/
+structure Run where
+  entry : Nat
+  top : State
+  calls : List Caller := []
+  deriving Inhabited
+
+section
+variable (p : EProgram)
+
+def EProgram.entry (i : Nat) : EEntry := p.entries[i]?.getD default
+
+/-- `op[direct f](args)` from the top frame: `f` starts with the arguments,
+taking the holdings of its owning inputs from the caller. -/
+def callE (r : Run) (f : UInt32) (args : List EV) : Run :=
+  let callee := p.entry f.toNat
+  match takeAt r.top.held args (p.sigma.ownPos (contract p callee).inputs).toList with
+  | none => { r with top := r.top.stuck .unheld }
+  | some held =>
+    { entry := f.toNat, top := startE p callee (args.map (·.v)) r.top.store,
+      calls := ⟨r.entry, { r.top with held }⟩ :: r.calls }
+
+/-- The top frame, of entry `callee`, has exited by `k`: its caller resumes
+with the store as the callee left it. Results return with holdings on the
+owning positions of the callee's outputs; an error or a stop exits the
+caller. A callee hands nothing to the finisher. -/
+def returnE (callee : Nat) (cl : Caller) (rest : List Caller) (done : State) (k : ExitKind)
+    (vals : List Value) (handed : List UInt64) : Run :=
+  let e := p.entry cl.entry
+  let st := { cl.st with store := done.store }
+  let top : State :=
+    if !handed.isEmpty then st.stuck .leak else
+    match k, vals with
+    | .ok, _ =>
+      let outs := (contract p (p.entry callee)).outputs
+      let (st, evs) := acquireAll st { tag := "ok", payload := outs } (p.sigma.ownPos outs) vals
+      { st with ctl := .ret evs }
+    | .fault, [f] => exitAll p e st .fault f
+    | .stop, [w] => exitAll p e st .stop w
+    | _, _ => st.stuck .badOp
+  { entry := cl.entry, top, calls := rest }
+
+/-- One step of a run. Entering a callee and returning from it are steps of
+their own, as Core-K's `call` and `end` are. -/
+def stepP (r : Run) (inp : Input) : Run :=
+  match r.top.status, r.top.ctl with
+  | .run, .exec (.direct f) args => callE p r f args
+  | _, _ =>
+    let top := stepE p (p.entry r.entry) r.top inp
+    match top.status, r.calls with
+    | .done k vals _ handed, cl :: rest => returnE p r.entry cl rest top k vals handed
+    | _, _ => { r with top }
+
+/-- Entry `eid` called from outside with `vs`. -/
+def startP (eid : Nat) (vs : List Value) (store : Store) : Run :=
+  { entry := eid, top := startE p (p.entry eid) vs store }
+
+def runP (host : THost) (fuel : Nat) (r : Run) : Run × List Event :=
+  traced (stepP p) (fun r => eventE p r.top) (fun r => waitsE p r.top) (fun r => r.top.status matches .run)
+    host fuel (r, [])
 
 end
 
