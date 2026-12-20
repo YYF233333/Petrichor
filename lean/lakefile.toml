@@ -33,3 +33,18 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "ops-gen"
 root = "Ops.Gen"
 moreLeanArgs = ["-j1", "-M1200"]
+
+# The artifact form of Core-K programs, which src/exec/format_gen.py writes
+# into the build tree from CoreK/Syntax.lean, with the C++ decoder: SConstruct
+# generates it, builds it and encodes the test programs with k-artifact.
+[[lean_lib]]
+name = "KArtifact"
+roots = ["KArtifact.Codec"]
+srcDir = "../build/gen/lean"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_exe]]
+name = "k-artifact"
+srcDir = "../build/gen/lean"
+root = "KArtifact.Main"
+moreLeanArgs = ["-j1", "-M1200"]

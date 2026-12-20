@@ -1,0 +1,362 @@
+# Runs of Core-K programs under a scripted host: the executor's events and
+# exit must be the ones that Lean's semantics of Core-K gives
+# (lean/CoreK/Semantics.lean, events as lean/CoreE/Trace.lean records them).
+#
+# A case names a program by its path under tests/, an entry and its
+# arguments. Then, in order:
+#   store S[K,...]=V         a slot of the store the run starts with
+#   reply I V... [; S[K]=V ...]
+#   resume V [; ...]
+#   stop R [; ...]           the answers to the run's asks and parks, in turn;
+#                            after `;` the store that the answer leaves (none:
+#                            empty), as the host may change any slot meanwhile
+#   expect EVENTS => EXIT    the events and the exit, as lean/MainE.lean shows them
+#   exit EXIT                the exit alone, as lean/Main.lean shows it
+# Values: 5, true, obj9, fault4, reason2, ticket7, site, Empty, Full(V).
+#
+# The cases are the run cases of lean/MainE.lean, on the Core-K that
+# `coree-test lower` gives for tests/core-e (in exec/k/lowered), and those of
+# lean/Main.lean; the Lean tests check each expectation against Lean's
+# semantics. Left out: the cases whose host answers outside Σ
+# (tests/core-e/wrongtype.e) and the runs of programs that admission rejects;
+# the executor assumes both away.
+
+case exec/k/lowered/scopes.k nest obj1 5 fault9
+reply 0 obj10
+reply 0 obj11
+reply 0 7
+reply 0
+reply 0 3
+reply 0
+reply 0
+expect make(5); make(6); use(obj11); release(obj11); use(obj10); release(obj10); release(obj1) => ok(3) gives []
+
+case exec/k/lowered/scopes.k nest obj1 -1 fault9
+reply 0 obj10
+reply 0 obj11
+reply 0
+reply 0
+reply 0
+expect make(-1); make(0); release(obj11); release(obj10); release(obj1) => ok(-1) gives []
+
+case exec/k/lowered/scopes.k nest obj1 5 fault9
+reply 0 obj10
+reply 0 obj11
+reply 0 0
+reply 0
+reply 0
+reply 0
+expect make(5); make(6); use(obj11); release(obj11); release(obj10); release(obj1) => fault(fault9) gives []
+
+case exec/k/lowered/scopes.k nest obj1 5 fault9
+reply 1 fault4
+reply 0
+expect make(5); release(obj1) => fault(fault4) gives []
+
+case exec/k/lowered/scopes.k nest obj1 5 fault9
+reply 0 obj10
+reply 0 obj11
+reply 1 fault4
+reply 0
+reply 0
+reply 0
+expect make(5); make(6); use(obj11); release(obj11); release(obj10); release(obj1) => fault(fault4) gives []
+
+case exec/k/lowered/loop.k count obj1 2
+reply 0 obj20
+reply 0 5
+reply 0
+reply 0 obj21
+reply 0 0
+reply 0
+reply 0
+expect make(0); use(obj20); release(obj20); make(1); use(obj21); release(obj21); release(obj1) => ok(5) gives []
+
+case exec/k/lowered/loop.k count obj1 0
+reply 0
+expect release(obj1) => ok(0) gives []
+
+case exec/k/lowered/await.k task obj1 3
+reply 0 obj30
+reply 0 ticket7
+reply 0 obj31
+stop reason2
+reply 0
+reply 0
+reply 0
+expect make(3); wait(obj30); make(3); await ticket7; release(obj31); release(obj30); release(obj1) => stop(reason2) gives []
+
+case exec/k/lowered/await.k task obj1 3
+reply 0 obj30
+reply 0 ticket7
+reply 0 obj31
+resume 4
+reply 0 6
+reply 0
+reply 0
+reply 0
+expect make(3); wait(obj30); make(3); await ticket7; use(obj31); release(obj31); release(obj30); release(obj1) => ok(10) gives []
+
+case exec/k/lowered/swap.k replace obj1 obj2
+store child[obj1]=obj9
+reply 0
+reply 0
+expect swap child[obj1]:obj2<-Full(obj9); consume(obj9); release(obj1) => ok(true) gives []
+
+case exec/k/lowered/swap.k replace obj1 obj2
+reply 0
+expect swap child[obj1]:obj2<-Empty; release(obj1) => ok(false) gives []
+
+case exec/k/lowered/swap.k clear obj1
+store child[obj1]=obj5
+reply 0
+expect swap child[obj1]:Empty<-Full(obj5); release(obj5) => ok(true) gives []
+
+case exec/k/lowered/swap.k clear obj1
+expect swap child[obj1]:Empty<-Empty => ok(true) gives []
+
+case exec/k/lowered/keep.k keep 3
+reply 0 obj80
+reply 0 obj81
+reply 0
+reply 0
+expect make(3); make(3); release(obj80); consume(obj81) => ok(3) gives []
+
+case exec/k/lowered/give.k f 3
+reply 0 obj70 obj71
+reply 0
+reply 0
+expect two(3); release(obj70); release(obj71) => ok(3) gives []
+
+case exec/k/lowered/order.k order 3
+reply 0 4 5
+reply 0 1
+reply 0 2 ; cell[3]=10
+expect pair(3); tick(4); tick(5); load cell[3]=Full(10); swap cell[3]:5<-Full(10) => ok(5, false) gives []
+
+case exec/k/lowered/order.k order 3
+reply 0 4 5
+reply 0 1
+reply 0 2
+expect pair(3); tick(4); tick(5); load cell[3]=Empty; swap cell[3]:5<-Empty => ok(5, true) gives []
+
+case exec/k/lowered/merge.k pick false 2
+reply 0 obj40
+reply 0 7
+reply 0
+expect make(2); use(obj40); release(obj40) => ok(7) gives []
+
+case exec/k/lowered/merge.k pick true 2
+reply 0 obj41
+reply 0 8
+reply 0
+expect make(3); use(obj41); release(obj41) => ok(8) gives []
+
+case exec/k/lowered/merge.k pick true 2
+reply 1 fault3
+expect make(3) => fault(fault3) gives []
+
+case exec/k/lowered/walk.k walk obj1 1
+reply 0 obj50
+reply 0 obj60
+reply 0
+reply 0 obj61
+reply 0
+reply 0
+reply 0
+expect make(1); make(0); release(obj60); make(1); release(obj61); release(obj50); release(obj1) => ok(1) gives []
+
+case exec/k/lowered/walk.k walk obj1 1
+reply 0 obj50
+reply 0 obj60
+reply 0
+reply 1 fault5
+reply 0
+reply 0
+expect make(1); make(0); release(obj60); make(1); release(obj50); release(obj1) => fault(fault5) gives []
+
+case exec/k/lowered/data.k look 5
+reply 0 fault3
+expect probe(5) => ok(fault3) gives []
+
+case exec/k/lowered/data.k look 5
+reply 1 fault3
+expect probe(5) => fault(fault3) gives []
+
+case exec/k/lowered/final.k body obj1 3
+reply 0 obj9
+reply 0 obj5
+reply 0 obj9
+reply 0 ticket7
+resume 4
+expect make(3); make(3); make(3); wait(obj9); await ticket7 => ok(obj9) gives [9] hands [1, 9, 5]
+
+case exec/k/lowered/final.k body obj1 3
+reply 0 obj9
+reply 0 obj5
+reply 0 obj9
+reply 0 ticket7
+stop reason2
+expect make(3); make(3); make(3); wait(obj9); await ticket7 => stop(reason2) gives [] hands [1, 9, 5, 9]
+
+case exec/k/lowered/final.k body obj1 3
+reply 0 obj9
+reply 1 fault4
+expect make(3); make(3) => fault(fault4) gives [] hands [1, 9]
+
+case exec/k/lowered/reassign.k three 7
+reply 0 obj1
+reply 0 obj2
+reply 0 obj3
+reply 0
+reply 0
+reply 0
+expect make(1); make(2); make(3); release(obj1); release(obj2); release(obj3) => ok(7) gives []
+
+case exec/k/lowered/reassign.k later 7
+reply 0 obj2
+reply 0 obj3
+reply 0
+reply 0
+expect make(2); make(3); release(obj2); release(obj3) => ok(7) gives []
+
+case exec/k/lowered/reassign.k body 7
+reply 0 obj1
+reply 0 obj2
+reply 0 obj3
+reply 0
+expect make(1); make(2); make(3); release(obj1) => ok(7) gives [] hands [3, 2]
+
+case exec/k/lowered/reloop.k spin 2
+reply 0 obj1
+reply 0 obj2
+reply 0 obj11
+reply 0
+reply 0 obj12
+reply 0
+reply 0
+reply 0
+expect make(1); make(2); make(10); release(obj1); make(11); release(obj11); release(obj2); release(obj12) => ok(2) gives []
+
+case exec/k/lowered/unset.k inloop 3
+reply 0 Full(obj5)
+reply 0 Full(obj6)
+reply 0
+reply 0
+expect find(1); find(2); release(obj5); release(obj6) => ok(3) gives []
+
+case exec/k/lowered/unset.k inloop 3
+reply 0 Empty
+reply 0 Full(obj6)
+reply 0
+expect find(1); find(2); release(obj6) => ok(3) gives []
+
+case exec/k/lowered/unset.k inloop 1
+expect  => ok(1) gives []
+
+case exec/k/lowered/unset.k inbranch true
+reply 0 obj1
+reply 0 Full(obj5)
+reply 0
+reply 0
+expect make(1); find(2); release(obj1); release(obj5) => ok(7) gives []
+
+case exec/k/lowered/unset.k inbranch false
+reply 0 obj1
+reply 0
+expect make(1); release(obj1) => ok(7) gives []
+
+case exec/k/lowered/unset.k clear true
+reply 0 Full(obj5)
+reply 0 obj2
+reply 0
+reply 0
+expect find(1); make(2); release(obj5); release(obj2) => ok(7) gives []
+
+case exec/k/lowered/unset.k clear false
+reply 0 Full(obj5)
+reply 0 obj2
+reply 0
+reply 0
+expect find(1); make(2); release(obj2); release(obj5) => ok(7) gives []
+
+case exec/k/lowered/after.k after 1
+reply 0 obj1
+reply 0 obj2
+reply 0 obj11
+reply 0
+reply 0 5
+reply 0
+reply 0
+expect make(1); make(2); make(10); release(obj1); use(obj11); release(obj2); release(obj11) => ok(5) gives []
+
+case exec/k/lowered/after.k after 0
+reply 0 obj1
+reply 0 obj2
+reply 0 5
+reply 0
+reply 0
+expect make(1); make(2); use(obj1); release(obj2); release(obj1) => ok(5) gives []
+
+case exec/k/lowered/after.k drop 1
+reply 0 obj1
+reply 0 obj2
+reply 0 obj11
+reply 0
+reply 0
+reply 0
+expect make(1); make(2); make(10); release(obj1); release(obj2); release(obj11) => ok(1) gives []
+
+case exec/k/lowered/append.k acc 1
+reply 0 obj1
+reply 0 obj2
+reply 0 obj10
+reply 0
+reply 0 5
+reply 0
+reply 0
+expect make(1); make(2); make(10); release(obj2); use(obj10); release(obj10); release(obj1) => ok(1) gives []
+
+case exec/k/lowered/siblings.k ping 3
+reply 0 obj1
+reply 0 obj2
+reply 0 obj11
+reply 0
+reply 0 obj13
+reply 0
+reply 0
+reply 0
+expect make(1); make(2); make(11); release(obj1); make(13); release(obj11); release(obj2); release(obj13) => ok(4) gives []
+
+case core-k/check/accept/adopt.k sum 5
+exit ok(10) gives []
+
+case core-k/check/accept/adopt.k adopt obj1 3
+reply 0 obj2
+reply 0 ticket7
+resume 4
+reply 0
+exit ok(6) gives []
+
+case core-k/check/accept/adopt.k adopt obj1 3
+reply 0 obj2
+reply 0 ticket7
+stop reason1
+reply 0
+exit stop(reason1) gives []
+
+case core-k/check/accept/adopt.k adopt obj1 3
+reply 1 fault5
+reply 0
+exit fault(fault5) gives []
+
+case core-k/check/accept/adopt.k adopt obj1 3
+store child[obj1]=obj9
+reply 0
+exit ok(3) gives []
+
+case core-k/check/accept/clear.k clear obj1
+store child[obj1]=obj5
+reply 0
+reply 0
+exit ok(true) gives []

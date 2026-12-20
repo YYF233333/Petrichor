@@ -1,0 +1,18 @@
+# How a value of each kind of Core-K type sits in a frame: its width in
+# 8-byte slots, and what the slots hold. Slots carry no run-time tag; a value
+# is read by the type that admission checked. exec_gen.py makes
+# exec/widths.gen.h of this table, which exec/value.h checks the C++ types
+# against; a native backend reads this file too.
+#
+# kind      slots  contents
+int         1      int64, two's complement (spec §4.4.1)
+bool        1      0 or 1
+Fault       1      handle of the run time's record of a ProgramError
+Reason      1      CancelReason: 0 REQUESTED, 1 OWNER_FREED, 2 AWAITED_FREED (spec §5.3.3)
+Site        1      index into the image's table of source positions
+object      1      ObjectID of an engine object, 0 for null (T and T? of a declared class)
+binding     2      ObjectID, then the serial of the script binding it was read with
+Ticket      1      index into the thread's ticket table, generation in the high 32 bits
+Task        1      address of the run time's task record
+# Empty+A: the slots of A, then one slot: 0 for Empty, 1 for Full.
+tag         1      0 Empty, 1 Full
