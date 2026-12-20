@@ -2,6 +2,7 @@
 What a successful `check` establishes, unpacked into the facts the proof uses.
 -/
 import CoreK.Proof.Typing
+import CoreK.Statement
 
 namespace CoreK
 
@@ -21,6 +22,9 @@ theorem check_entry (h : check p = .ok ()) {eid : Nat} (he : eid < p.entries.siz
 structure SigmaFacts (p : Program) : Prop where
   types : p.types.size < noRef.toNat
   storageSize : p.storages.size < noRef.toNat
+  parts : ∀ n ∈ p.types, ∀ t ∈ n.parts, p.kindOf t ≠ .ctx
+  contents : ∀ s ∈ p.storages, p.kindOf s.content ≠ .ctx
+  replies : ∀ r ∈ p.requests, ∀ y ∈ r.replies, ∀ t ∈ y.payload, p.kindOf t ≠ .ctx
   storage : ∀ k (hk : k < p.storages.size), (p.kindOf p.storages[k].content).isBase = true
   reqTake : ∀ k (hk : k < p.requests.size) j (hj : j < p.requests[k].take.size),
     p.requests[k].take[j].toNat < p.requests[k].params.size
@@ -40,11 +44,14 @@ theorem Array.all_get {α : Type} {f : α → Bool} {xs : Array α} (h : xs.all 
 
 theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨ht, -, -, hs, hr, -, hc, -⟩ := h
+  obtain ⟨ht, -, hctx, -, hs, hr, -, hc, -⟩ := h
+  simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem, List.all_eq_true,
+    bne_iff_ne] at hctx
   have bound : ∀ t ∈ p.tableSizes, t.2 < noRef.toNat := by
     simpa [Program.oversized] using ht
   refine ⟨bound ("the type table", p.types.size) (by simp [Program.tableSizes]),
-    bound ("Σ③", p.storages.size) (by simp [Program.tableSizes]), ?_, ?_, ?_⟩
+    bound ("Σ③", p.storages.size) (by simp [Program.tableSizes]),
+    hctx.1.1, hctx.1.2, hctx.2, ?_, ?_, ?_⟩
   · intro k hk
     have := forIdx_ok hs k hk
     simp only [Except.bind_unit_ok, req_ok, Array.getElem?_eq_getElem hk, Option.getD_some, Bool.and_eq_true] at this
@@ -56,6 +63,44 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   · intro k hk
     have := forIdx_ok hc k hk
     simpa [Array.getElem?_eq_getElem hk] using this
+
+/-- Unwrapping an option, borrowing, or resuming a ticket cannot produce a context. -/
+theorem SigmaFacts.part (hs : SigmaFacts p) {t a : TyId}
+    (h : p.kindOf t = .opt a ∨ p.kindOf t = .ref a ∨ p.kindOf t = .ticket a) :
+    p.kindOf a ≠ .ctx := by
+  unfold Program.kindOf at h
+  cases hn : p.types[t.toNat]? with
+  | none => simp [hn] at h
+  | some node =>
+    apply hs.parts node (Array.mem_of_getElem? hn)
+    cases node with
+    | emptyPlus b | borrow b => simpa [hn, TyNode.parts, eq_comm] using h
+    | named n args =>
+      simp only [hn] at h
+      split at h
+      · split at h <;> first | contradiction | simp at h | split at h <;> simp at h
+      · split at h
+        · rename_i hargs
+          have hsize : args.size = 1 := by simpa using (Bool.and_eq_true_iff.mp hargs).2
+          have h0 : 0 < args.size := by omega
+          simp only [getElem!_pos args 0 h0] at h
+          simp at h
+          subst a
+          exact Array.mem_def.mp (Array.getElem_mem h0)
+        · split at h <;> simp at h
+    | tuple es => simp only [hn] at h; split at h <;> simp at h
+    | _ => simp [hn] at h
+
+theorem SigmaFacts.inCtx (hs : SigmaFacts p) {t : TyId} {v : Value}
+    (h : p.Fits v t) (hn : p.kindOf t ≠ .ctx) (ec : ExecCtx) : v.inCtx ec = true := by
+  cases v with
+  | ctx k i =>
+    cases hk : p.kindOf t with
+    | ref a =>
+      have ha := hs.part (Or.inr (Or.inl hk))
+      cases he : p.kindOf a <;> simp_all [Program.Fits, Program.hasTy, Value.ofKind]
+    | _ => simp_all [Program.Fits, Program.hasTy, Value.ofKind]
+  | _ => rfl
 
 structure ContractFacts (p : Program) (c : Contract) : Prop where
   inputs : ∀ j (hj : j < c.inputs.size), p.subsetTy c.inputs[j] = true
