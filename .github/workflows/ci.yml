@@ -13,6 +13,7 @@ on:
       - "!lean/**"
       - "!tests/core-k/**"
       - "!tests/core-e/**"
+      - "!tests/lean-runtime/**"
       - "!.github/workflows/lean.yml"
       - "!.github/actions/lean/**"
   pull_request:
