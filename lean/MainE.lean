@@ -160,6 +160,9 @@ def runCases : List RunCase := [
     expect := "swap child[obj1]:Empty<-Full(obj5); release(obj5) => ok(true) gives []" },
   { file := "swap.e", entry := "clear", args := [obj 1]
     expect := "swap child[obj1]:Empty<-Empty => ok(true) gives []" },
+  { file := "keep.e", entry := "keep", args := [.int 3]
+    script := [reply 0 [obj 80], reply 0 [obj 81], rel, reply 0 []]
+    expect := "make(3); make(3); release(obj80); consume(obj81) => ok(3) gives []" },
   { file := "give.e", entry := "f", args := [.int 3]
     script := [reply 0 [obj 70, obj 71], rel, rel]
     expect := "two(3); release(obj70); release(obj71) => ok(3) gives []" },

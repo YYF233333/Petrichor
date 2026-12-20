@@ -373,17 +373,21 @@ def execE (st : State) (inp : Input) : Op → List EV → State
       | some _, _ => st.stuck .badInput
 
 /-- The host request that releases the holding with tag `t`, with its
-argument; `none` when nothing is to be asked (an `Empty`). -/
+argument; `none` when nothing is to be asked. Releasing an `Empty+C` looks at
+its tag first, as `case` does. -/
 def releaseReq (st : State) (t : Nat) : Except Stuck (Option (UInt32 × Value)) :=
   match st.held.find? (·.tag == t) with
   | none => .error .unheld
   | some h =>
-    match p.releaseOf h.ty, p.sigma.kindOf h.ty, h.val with
-    | none, _, _ => .error .badOp
-    | some _, .opt _, .empty => .ok none
-    | some r, .opt _, .full w => .ok (some (r, w))
-    | some _, .opt _, _ => .error .badValue
-    | some r, _, v => .ok (some (r, v))
+    match p.releaseOf h.ty, p.sigma.kindOf h.ty with
+    | none, _ => .error .badOp
+    | some r, .opt _ =>
+      match caseTag h.val with
+      | some ("Empty", _) => .ok none
+      | some ("Full", [w]) => .ok (some (r, w))
+      | some _ => .error .noArm
+      | none => .error .badValue
+    | some r, _ => .ok (some (r, h.val))
 
 def cleanE (st : State) (inp : Input) : List Nat → Next → State
   | [], .ret vs => { st with ctl := .ret vs }
