@@ -235,8 +235,11 @@ jobs:
 
       - run: python -m pip install scons==4.9.1
 
+      # Which clang of the image builds: SConstruct takes clang-cl on Windows
+      # and clang elsewhere by default.
       - name: Compiler tests
         run: |
+          ${{ matrix.platform == 'windows' && 'clang-cl' || 'clang' }} --version
           scons -k compiler_tests ${{ matrix.scons_args }}
           tests/compiler/bin/compiler_tests
 

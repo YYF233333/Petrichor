@@ -15,6 +15,12 @@ os.environ.setdefault("SCONS_CACHE_MSVC_CONFIG", "1")
 
 # The editor library is the one the tests and benchmarks load.
 ARGUMENTS.setdefault("target", "editor")
+# Clang on every platform. godot-cpp reads use_llvm only for Windows and Linux,
+# whose defaults are MSVC and GCC; the others build with clang already. On
+# Windows it is clang-cl, which keeps MSVC's linker, runtime and PDB debug
+# information (thirdparty/godot-cpp/tools/windows.py:120-122); on Linux,
+# clang++, which links libstdc++ as GCC did (tools/linux.py:17-19, 48-56).
+ARGUMENTS.setdefault("use_llvm", "yes")
 # godot-cpp otherwise builds for the build machine's own macOS version
 # (thirdparty/godot-cpp/tools/macos.py:58-60); the engine's arm64 builds target
 # 11.0 (platform/macos/detect.py:109-111, ed1daf0).
@@ -104,11 +110,12 @@ env = godot_cpp_env.Clone()
 # C++17 comes from godot-cpp (thirdparty/godot-cpp/tools/common_compiler_flags.py:33-39),
 # as the engine's own SConstruct sets it (SConstruct:915-928; 6b1d992). C++20 waits for
 # the engine: it brings only conveniences, and a guaranteed tail call is an extension there too.
-# The three compilers are kept in step where their defaults differ. MSVC alone
-# binds a temporary to a non-const reference. GCC and Clang alone optimize by
-# the types of pointers.
+# The compilers are kept in step where their defaults differ. MSVC alone binds
+# a temporary to a non-const reference. GCC and clang alone optimize by the
+# types of pointers; clang-cl does not, as MSVC.
 if env.get("is_msvc", False):
-    env.Append(CXXFLAGS=["/Zc:referenceBinding"])
+    if not env["use_llvm"]:
+        env.Append(CXXFLAGS=["/Zc:referenceBinding"])
 else:
     env.Append(CCFLAGS=["-fno-strict-aliasing"])
 
