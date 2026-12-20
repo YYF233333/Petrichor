@@ -28,6 +28,13 @@ name = "coree-test"
 root = "MainE"
 moreLeanArgs = ["-j1", "-M1200"]
 
+# Problem P90 (lean/Problems/P90.json): Lean's Core-K semantics on the runs
+# of tests/exec/runs.txt, the cases the C++ executor runs.
+[[lean_exe]]
+name = "corek-trace"
+root = "Problems.P90"
+moreLeanArgs = ["-j1", "-M1200"]
+
 # The scalar primitives and the rows of Σ④ (src/ops/ops.txt has the rest of
 # the operation table). The C++ build compiles the C emitted for Ops.Prims and
 # reads what ops-gen writes (SConstruct).
