@@ -1,0 +1,67 @@
+# A T? that refers to a freed object reads as None also where the value leaves
+# this language as an object (spec §3.3): returned to the engine, read by it as
+# a member, put into an Array[Node?] or written to a property. Converted to
+# Variant, it keeps the object, as in GDScript. A T that holds one is a program
+# error where the engine takes an object. Driven by language_test.gd.
+class_name FreedRefCheck
+extends Node
+
+pub var held: Node?
+
+pub func hold(node: Node):
+	held = node
+
+pub func returned() -> Node?:
+	return held
+
+# A Variant parameter of the engine, untyped containers, a Variant and a struct.
+pub func as_variants() -> Array:
+	var v: Variant = held
+	var a: Array = [held]
+	var d: Dictionary = {}
+	d[0] = held
+	return [str(held), v, a[0], d[0], Holder(n = held)]
+
+pub func listed() -> Array[Node?]:
+	return [held]
+
+pub func written(target: Node):
+	target.owner = held
+
+pub func adopted(parent: Node):
+	var child := Node.new()
+	child.free()
+	parent.add_child(child)
+
+pub func owned(target: Node):
+	var gone := Node.new()
+	gone.free()
+	target.owner = gone
+
+pub func appended():
+	var nodes: Array[Node] = []
+	var gone := Node.new()
+	gone.free()
+	nodes.append(gone)
+
+pub func valid() -> bool:
+	var gone := Node.new()
+	gone.free()
+	return is_instance_valid(gone)
+
+# == of objects compares ObjectIDs (spec §5.2): two freed objects are two,
+# while in a T? a freed one reads as None.
+pub func identities() -> Array[bool]:
+	var a := Node.new()
+	var b := Node.new()
+	var also_a: Node = a
+	var live := [a == also_a, a != b, a == b]
+	a.free()
+	b.free()
+	var maybe_a: Node? = also_a
+	var none: Node? = None
+	return live + [a == also_a, a == b, maybe_a == none, maybe_a == a]
+
+
+struct Holder:
+	var n: Node?

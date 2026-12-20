@@ -45,10 +45,11 @@ static std::vector<SourceFile> sorted(std::vector<SourceFile> p_sources) {
 	return p_sources;
 }
 
-std::vector<SourceFile> benchmark_sources() {
+std::vector<SourceFile> real_code_sources() {
 	std::vector<SourceFile> sources;
+	add_sources("tests/compiler/syntax-inputs", sources);
 	add_sources("benchmarks/project", sources);
-	CHECK_MESSAGE(!sources.empty(), "no .pet under benchmarks/project; the tests run from the repository's root");
+	CHECK_MESSAGE(!sources.empty(), "no .pet under tests/compiler/syntax-inputs or benchmarks/project; the tests run from the repository's root");
 	return sorted(std::move(sources));
 }
 

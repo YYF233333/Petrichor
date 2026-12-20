@@ -1,0 +1,94 @@
+class_name CoroutinePrefix
+extends Node
+# What a coroutine does before it first suspends, which runs as part of the
+# call that starts it (spec §9.1), and what its waiter then sees.
+pub signal tick
+pub signal ran
+pub var log: Array[String] = []
+
+func describe(s: Settled[int]) -> String:
+	match s:
+		Finished(var value):
+			return "finished " + str(value)
+		Cancelled(var reason):
+			return "cancelled " + str(reason)
+
+async func named(x: int) -> String:
+	return str(x)
+
+pub async func await_named() -> String:
+	var got := await named(4) + await named(2)
+	log.append("awaited " + got)
+	return got
+
+# Its owner is freed before it first suspends, and then it returns or awaits
+# (spec §9.3, §9.7).
+pub async func leave_and_return(waiter: CoroutinePrefix) -> int:
+	waiter.log.append("leaving")
+	free()
+	waiter.log.append("left")
+	return 1
+
+pub async func leave_and_await(waiter: CoroutinePrefix) -> int:
+	waiter.log.append("leaving")
+	free()
+	await waiter.tick
+	waiter.log.append("resumed")
+	return 2
+
+pub async func settle_leaving(other: CoroutinePrefix, then_await: bool) -> String:
+	if then_await:
+		return describe(await other.leave_and_await(self).settled())
+	return describe(await other.leave_and_return(self).settled())
+
+pub async func await_leaving(other: CoroutinePrefix, then_await: bool) -> int:
+	var got := 0
+	if then_await:
+		got = await other.leave_and_await(self)
+	else:
+		got = await other.leave_and_return(self)
+	log.append("waited")
+	return got
+
+# Its caller's task is cancelled before it first suspends (spec §9.3).
+pub async func cancel_caller(then_await: bool) -> int:
+	log.append("inner")
+	ran.emit()
+	if then_await:
+		await tick
+		log.append("resumed")
+	return 3
+
+pub async func outer(then_await: bool) -> int:
+	await tick
+	var got := await cancel_caller(then_await)
+	log.append("outer")
+	return got
+
+pub func start_outer(then_await: bool) -> Task[int]:
+	return outer(then_await)
+
+pub async func settle(t: Task[int]) -> String:
+	return describe(await t.settled())
+
+# A program error before it first suspends (spec §9.2).
+pub async func fail_early(divisor: int) -> int:
+	log.append("failing")
+	var x := 1 / divisor
+	await tick
+	log.append("resumed")
+	return x
+
+pub async func await_failing() -> int:
+	var got := await fail_early(0)
+	log.append("waited")
+	return got
+
+pub async func settle_failing() -> String:
+	var got := describe(await fail_early(0).settled())
+	log.append("waited")
+	return got
+
+pub func detach_failing():
+	fail_early(0).detach()
+	log.append("detached")

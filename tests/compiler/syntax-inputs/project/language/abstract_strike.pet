@@ -1,0 +1,5 @@
+class_name AbstractStrike
+extends AbstractAction
+
+pub func cost() -> int:
+	return 3

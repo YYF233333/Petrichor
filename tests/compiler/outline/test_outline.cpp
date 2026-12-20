@@ -504,13 +504,13 @@ class Inner:
 // Results keyed by a BodyNode carry over to a later version when the body's
 // fingerprint is unchanged (cst.h BodyNode), so equal fingerprints must mean
 // equal subtrees. Lines are inserted at random places between the members of
-// every benchmark script.
+// every script of the syntax inputs and the benchmark.
 TEST_CASE("after random edits outside bodies, a body keeps its fingerprint exactly when its subtree is the same") {
 	const char *const insertions[] = { "\n", "# edited\n", "## edited\n", "var edited_var := 1\n", "func edited_func():\n\tpass\n", "const EDITED = 2\n", "signal edited_signal\n", "enum { EDITED_VALUE }\n" };
 	std::mt19937_64 generator(20261218);
 	size_t kept = 0;
 	size_t changed_bodies = 0;
-	for (const SourceFile &source : benchmark_sources()) {
+	for (const SourceFile &source : real_code_sources()) {
 		INFO(source.path);
 		std::vector<size_t> starts;
 		for (size_t at = 0; at <= source.text.size(); at++) {
@@ -545,7 +545,7 @@ TEST_CASE("after random edits outside bodies, a body keeps its fingerprint exact
 			(same ? kept : changed_bodies)++;
 		}
 	}
-	CHECK(kept > 50);
+	CHECK(kept > 1000);
 	MESSAGE("bodies kept " << kept << ", changed " << changed_bodies);
 }
 

@@ -1,0 +1,3 @@
+extends Node
+
+@export pub var damage := 1

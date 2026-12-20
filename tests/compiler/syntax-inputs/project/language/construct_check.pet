@@ -1,0 +1,112 @@
+class_name ConstructCheck extends RefCounted
+
+# _init() with parameters, run by language_test.gd (spec §6.1, §6.2).
+
+static var order: Array[String] = []
+
+pub var steps: Array[String] = [ConstructCheck.step("initializer")]
+pub var left := 0
+pub var right := ""
+
+
+pub func _init(a: int, b: String = "b"):
+	steps.append(ConstructCheck.step("_init"))
+	left = a
+	right = b
+
+
+pub static func step(what: String) -> String:
+	order.append(what)
+	return what
+
+
+static func argument(n: int) -> int:
+	order.append("argument")
+	return n
+
+
+# The arguments of new(...), then the initializers, then _init().
+pub func made_in_order() -> Array[String]:
+	order.clear()
+	var made := ConstructCheck.new(ConstructCheck.argument(2))
+	order.append("made %d %s" % [made.left, made.right])
+	return order
+
+
+pub func private_size() -> int:
+	return ConstructPrivate.make().size
+
+
+# new as a value constructs as new(...) does, through this language and the
+# engine, also where _init() is not pub (spec §3.11, §4.2).
+pub func made_by_value() -> String:
+	var make := ConstructCheck.new
+	var made := make.call(4, "c")
+	var spread: ConstructCheck = make.callv([5])
+	return "%d %s %s %d %s %d" % [made.left, made.right, made.steps, spread.left, spread.right, ConstructPrivate.maker().call(9).size]
+
+
+# A program error in the initializers or the _init() that new(...) runs ends
+# the caller's chain, and the object is not handed out (spec §6.1).
+class FailingInit:
+	pub func _init():
+		ConstructCheck.step("failing _init")
+		ConstructCheck.nth([], 2)
+
+
+class Broken:
+	var first := ConstructCheck.nth([], 3)
+
+
+pub static func nth(items: Array[int], at: int) -> int:
+	return items[at]
+
+
+pub func recorded() -> Array[String]:
+	return order
+
+
+pub func failed_initializers():
+	order.clear()
+	ConstructFailing.new(1)
+	order.append("after new")
+
+
+pub func failed_init():
+	order.clear()
+	FailingInit.new()
+	order.append("after new")
+
+
+pub func failed_by_value():
+	order.clear()
+	var make := ConstructFailing.new
+	make.call(1)
+	order.append("after make")
+
+
+pub func failed_through_engine():
+	order.clear()
+	var make := Broken.new
+	make.call()
+	order.append("after make")
+
+
+class Base:
+	pub var seen := 0
+
+	func _init():
+		seen = pick()
+
+	func pick(x := 1) -> int:
+		return x
+
+
+class Leaf extends Base:
+	func pick(x := 2) -> int:
+		return x
+
+
+pub func inherited_init_by_value() -> int:
+	var make := Leaf.new
+	return make.call().seen

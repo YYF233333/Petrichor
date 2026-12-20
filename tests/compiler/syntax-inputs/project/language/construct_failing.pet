@@ -1,0 +1,10 @@
+class_name ConstructFailing
+extends RefCounted
+
+# Its initializers end in a program error, run by language_test.gd and
+# construct_check.pet (spec §6.1).
+var broken := ConstructCheck.nth([], 1)
+
+
+pub func _init(a: int):
+	ConstructCheck.step("failing _init")

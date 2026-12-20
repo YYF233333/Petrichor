@@ -35,9 +35,12 @@ struct SourceFile {
 	std::string path; // as given: a repository path or a corpus path
 	std::string text;
 };
-// Every .pet under benchmarks/project, read from the working directory, which
-// is the repository's root when the tests run. Sorted by path.
-std::vector<SourceFile> benchmark_sources();
+// Every .pet under tests/compiler/syntax-inputs and benchmarks/project, read
+// from the working directory, which is the repository's root when the tests
+// run. Sorted by path. syntax-inputs holds the scripts of the 0.5 engine tests
+// (298, from tests/engine at 0cde8eaa) as input to the syntax and outline
+// tests only: what they expected of the 0.5 implementation is not kept.
+std::vector<SourceFile> real_code_sources();
 // Every .pet under the directory named by the environment variable
 // PETRICHOR_CORPUS_DIR, recursively; empty when it is not set. The corpus
 // runs of B1's criteria set it; CI does not.

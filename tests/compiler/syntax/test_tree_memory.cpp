@@ -75,11 +75,11 @@ TEST_CASE("the parse of a file keeps a few bytes per byte of its source") {
 	syntax::parse(warm_tables.file("res://warm.pet"), base::SourceText::make("var x := 1\n"));
 
 	Measured fresh;
-	for (const SourceFile &source : benchmark_sources()) {
+	for (const SourceFile &source : real_code_sources()) {
 		fresh.add(source);
 	}
 	REQUIRE(fresh.files > 20);
-	MESSAGE("The benchmark's scripts: ", fresh.report());
+	MESSAGE("The scripts of the syntax inputs and the benchmark: ", fresh.report());
 	CHECK(fresh.live < 32 * int64_t(fresh.source_bytes));
 
 	const std::vector<SourceFile> corpus = corpus_sources();

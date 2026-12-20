@@ -1,0 +1,38 @@
+# Hot reload, version 4: only a function body changed since version 3, which
+# was refused, so this is not applied either (spec §12.4).
+extends Node
+
+pub var count := 0
+pub var extra := 0
+var origin := Vector3(1, 2, 3)
+pub static var hits := 0
+# Compared by its bits, as NAN equals nothing (spec §12.4).
+pub const LIMIT := NAN
+# A type in version 1 and a value in version 2, which is a body change (spec §2.1, §12.4).
+const Grid = preload("res://language/preload_grid.pet")
+static var inits := 0
+
+static func _static_init() -> void:
+	inits += 10
+
+pub func hit() -> int:
+	hits += 1
+	return hits + 1000 * inits
+
+pub static func version() -> int:
+	return 4
+
+pub func value() -> int:
+	return count * 100 + extra
+
+func gridded(g: Variant) -> bool:
+	return g is Grid
+
+pub signal tick
+pub async func delayed() -> int:
+	await tick
+	return 400 + value()
+
+pub class Part:
+	pub func value() -> int:
+		return 4

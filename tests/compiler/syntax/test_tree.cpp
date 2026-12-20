@@ -466,13 +466,13 @@ TEST_CASE("each operator of a chain of 100,000 operands is read in time independ
 // Port of test_conventions.cpp:16-32, with mutants of a fixed seed when
 // --fuzz gives none: the B1 criterion that the tree gives the text back byte
 // for byte.
-TEST_CASE("the benchmark's scripts keep the conventions of the syntax tree, also cut line by line and mutated") {
+TEST_CASE("the scripts of the syntax inputs and the benchmark keep the conventions of the syntax tree, also cut line by line and mutated") {
 	const FuzzSettings given = fuzz_settings();
 	if (given.count == 0) {
 		set_fuzz({ 1, 2 });
 	}
 	size_t count = 0;
-	for (const SourceFile &source : benchmark_sources()) {
+	for (const SourceFile &source : real_code_sources()) {
 		check_syntax(source);
 		check_syntax_mutants(source);
 		count++;

@@ -1,0 +1,10 @@
+# One of two files of the same name without class_name, which messages tell
+# apart by their paths (language_test.gd).
+extends RefCounted
+
+pub struct Hit:
+	var damage: int
+
+
+pub func hits_out() -> Array[Hit]:
+	return [Hit(damage = 5)]

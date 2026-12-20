@@ -1,0 +1,15 @@
+# The method that caller.pet is compiled against. run.py puts
+# callee_changed.pet and its bytecode in its place without building caller.pet
+# again, as a run from stale bytecode would.
+extends Node
+
+pub var held: Node? = None
+pub var counts: Array[int] = [1, 2]
+pub static var shared: Node? = None
+
+pub func value(x: int) -> int:
+	return x + 1
+
+# Gone from callee_changed.pet, so that caller.pet cannot load it.
+pub class Part:
+	pub static var count := 2

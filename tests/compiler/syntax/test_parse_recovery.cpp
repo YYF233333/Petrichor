@@ -256,8 +256,9 @@ TEST_CASE("a syntax error in a function body stays in the body, and the declarat
 // A line in a match block whose only pattern is a value or a call of values
 // and that ends without a colon is a statement, as the first line of a
 // branch's body is once the branch's own line is cut away (old
-// parser.cpp:1124-1146, which tests/engine/project/language/release_check.pet
-// meets in the recovery check).
+// parser.cpp:1124-1146, which
+// tests/compiler/syntax-inputs/project/language/release_check.pet meets in the
+// recovery check).
 TEST_CASE("a value or a call where a match expects a branch, without a colon, is kept as a statement") {
 	const Parsed call("func f():\n\tmatch x:\n\t\t\n\t\t\tnotes.append(\"arm\")\n\tnotes.append(\"after\")\n");
 	CHECK(diagnostic_lines(*call.file) == Errors{ "4:23: Expected \":\", found line break." });
