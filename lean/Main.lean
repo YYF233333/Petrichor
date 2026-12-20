@@ -67,6 +67,92 @@ def internalRejects : IO Nat := do
   | .ok () => failed := failed + 1; IO.println "FAIL dominance: accepted"
   return failed
 
+/-! ## Runs -/
+
+def CoreK.Value.show : Value → String
+  | .int v => toString v.toInt
+  | .bool b => toString b
+  | .obj o => s!"obj{o}"
+  | .fault n => s!"fault{n}"
+  | .reason n => s!"reason{n}"
+  | .site => "site"
+  | .ticket n => s!"ticket{n}"
+  | .empty => "Empty"
+  | .full v => s!"Full({v.show})"
+
+def showStatus : Status → String
+  | .run => "running"
+  | .done k vs given => s!"{k.tag}({", ".intercalate (vs.map Value.show)}) gives {given}"
+  | .stuck why => s!"stuck {repr why}"
+
+/-- Steps until the run ends, answering each request with the next scripted input. -/
+def runScript (p : Program) : Nat → State → List Input → State
+  | 0, st, _ => st
+  | fuel + 1, st, script =>
+    match st.status with
+    | .run =>
+      match awaits p st, script with
+      | .nothing, _ => runScript p fuel (step p st .none) script
+      | _, i :: rest => runScript p fuel (step p st i) rest
+      | _, [] => st
+    | _ => st
+
+structure RunCase where
+  file : String
+  entry : String
+  args : List Value
+  store : List ((String × List Value) × Value) := []
+  script : List Input := []
+  expect : String
+
+def storeOf (p : Program) (xs : List ((String × List Value) × Value)) : Store :=
+  xs.foldl (init := {}) fun m ((name, loc), v) =>
+    m.insert (UInt32.ofNat ((p.storages.findIdx? (·.name == name)).getD 0), loc) v
+
+def runCase (c : RunCase) : IO Bool := do
+  let path := fixtureDir / "check" / c.file
+  let .ok p := parse (← IO.FS.readFile path) | report false path "does not parse"
+  let some eid := p.entries.findIdx? (·.name == c.entry) | report false path s!"no entry {c.entry}"
+  let st := runScript p 10000 (start p eid c.args (storeOf p c.store)) c.script
+  let got := showStatus st.status
+  report (got == c.expect) path s!"run {c.entry}: {got}"
+
+def reply (idx : Nat) (vs : List Value) : Input := .reply idx vs {}
+
+/-- Accepted programs run to their exits; rejected ones show the stuck state
+their rejection stands for. -/
+def runCases : List RunCase := [
+  { file := "accept/adopt.k", entry := "sum", args := [.int 5], expect := "ok(10) gives []" },
+  { file := "accept/adopt.k", entry := "adopt", args := [.obj 1, .int 3]
+    script := [reply 0 [.obj 2], reply 0 [.ticket 7], .resume (.int 4) {}, reply 0 []]
+    expect := "ok(6) gives []" },
+  { file := "accept/adopt.k", entry := "adopt", args := [.obj 1, .int 3]
+    script := [reply 0 [.obj 2], reply 0 [.ticket 7], .stop (.reason 1) {}, reply 0 []]
+    expect := "stop(reason1) gives []" },
+  { file := "accept/adopt.k", entry := "adopt", args := [.obj 1, .int 3]
+    script := [reply 1 [.fault 5], reply 0 []]
+    expect := "fault(fault5) gives []" },
+  { file := "accept/adopt.k", entry := "adopt", args := [.obj 1, .int 3]
+    store := [(("child", [.obj 1]), .obj 9)], script := [reply 0 []]
+    expect := "ok(3) gives []" },
+  { file := "accept/clear.k", entry := "clear", args := [.obj 1]
+    store := [(("child", [.obj 1]), .obj 5)], script := [reply 0 [], reply 0 []]
+    expect := "ok(true) gives []" },
+  { file := "reject/inv1.operand.dominance.k", entry := "sum", args := [.int 0]
+    expect := "stuck CoreK.Stuck.undefined" },
+  { file := "reject/inv2.leak.ok.k", entry := "adopt", args := [.obj 1, .int 3]
+    store := [(("child", [.obj 1]), .obj 9)], expect := "stuck CoreK.Stuck.leak" },
+  { file := "reject/inv2.edge-holds.double-release.k", entry := "adopt", args := [.obj 1, .int 3]
+    store := [(("child", [.obj 1]), .obj 9)], script := [reply 0 [], reply 0 []]
+    expect := "stuck CoreK.Stuck.unheld" },
+  { file := "reject/inv2.take-unheld.k", entry := "adopt", args := [.obj 1, .int 3]
+    store := [(("child", [.obj 1]), .obj 9)], script := [reply 0 []]
+    expect := "stuck CoreK.Stuck.unheld" },
+  { file := "reject/inv2.store-unheld.k", entry := "adopt", args := [.obj 1, .int 3]
+    script := [reply 0 [.obj 2]]
+    expect := "stuck CoreK.Stuck.unheld" }
+]
+
 /-- `check <file>` prints the first violation. -/
 def checkFile (src : String) : IO UInt32 := do
   match parse (← IO.FS.readFile src) with
@@ -96,5 +182,8 @@ def main (args : List String) : IO UInt32 := do
       unless (← roundTrip f) && (← run f) do failed := failed + 1
   total := total + 2
   failed := failed + (← internalRejects)
+  for c in runCases do
+    total := total + 1
+    unless ← runCase c do failed := failed + 1
   IO.println s!"{total - failed}/{total} passed"
   return if failed == 0 then 0 else 1

@@ -1,0 +1,393 @@
+/-
+Executable semantics of the Core-K subset.
+
+A frame carries its holdings explicitly: `held` lists one object id per
+holding. Releasing or handing over a holding the frame does not have, leaving
+holdings behind at an `end`, and reading a variable that has no value are
+stuck states, not silent steps.
+
+The host is an adversary bound by Σ. At an `ask` it picks any declared reply
+with payload values of the declared types, and at a `park` it resumes with a
+value of the ticket's type or stops the task. Either way it may first replace
+every storage slot by any value of the slot's content type, which stands for
+callbacks and other code running while control is away.
+-/
+import Std.Data.HashMap
+import CoreK.Check
+
+namespace CoreK
+open Std
+
+inductive Value where
+  | int (v : Int64)
+  | bool (b : Bool)
+  | obj (id : UInt64)
+  | fault (n : Nat)
+  | reason (n : Nat)
+  | site
+  | ticket (n : Nat)
+  | empty
+  | full (v : Value)
+  deriving DecidableEq, Hashable, Repr, Inhabited
+
+/-- Object ids whose holding comes with this value when it is held. -/
+def Value.tokens : Value → List UInt64
+  | .obj o => [o]
+  | .full v => v.tokens
+  | _ => []
+
+def Value.ofKind : Value → Kind → Bool
+  | .int _, .int | .bool _, .bool | .obj _, .cls | .fault _, .fault
+  | .reason _, .reason | .site, .site => true
+  | _, _ => false
+
+def Program.hasTy (p : Program) (v : Value) (t : TyId) : Bool :=
+  match v, p.kindOf t with
+  | .empty, .opt _ => true
+  | .full w, .opt a => w.ofKind (p.kindOf a)
+  | .ticket _, .ticket _ => true
+  | v, k => v.ofKind k
+
+def Program.hasTys (p : Program) : List Value → List TyId → Bool
+  | [], [] => true
+  | v :: vs, t :: ts => p.hasTy v t && p.hasTys vs ts
+  | _, _ => false
+
+def Lit.value : Lit → Option Value
+  | .int v => some (.int v)
+  | .bool b => some (.bool b)
+  | .loc _ => some .site
+  | _ => Option.none
+
+def Prim.eval : Prim → List Value → Option Value
+  | .addInt, [.int a, .int b] => some (.int (a + b))
+  | .subInt, [.int a, .int b] => some (.int (a - b))
+  | .mulInt, [.int a, .int b] => some (.int (a * b))
+  | .negInt, [.int a] => some (.int (-a))
+  | .eqInt, [.int a, .int b] => some (.bool (a == b))
+  | .ltInt, [.int a, .int b] => some (.bool (a < b))
+  | .leInt, [.int a, .int b] => some (.bool (a ≤ b))
+  | .not, [.bool a] => some (.bool !a)
+  | .and, [.bool a, .bool b] => some (.bool (a && b))
+  | .or, [.bool a, .bool b] => some (.bool (a || b))
+  | _, _ => none
+
+/-- Slot contents keyed by storage family and locator values. -/
+abbrev Store := HashMap (UInt32 × List Value) Value
+
+def Program.storeOk (p : Program) (s : Store) : Prop :=
+  ∀ (k : UInt32 × List Value) (v : Value), s[k]? = some v →
+    p.hasTy v ((p.storages[k.1.toNat]?.map (·.content)).getD noRef) = true
+
+/-! ## Frames and states -/
+
+abbrev Env := Array (Option Value)
+
+def Env.get (env : Env) (x : VarId) : Option Value := (env[x.toNat]?).join
+
+def Env.bind (env : Env) : List VarId → List Value → Env
+  | x :: xs, v :: vs => Env.bind (env.setIfInBounds x.toNat (some v)) xs vs
+  | _, _ => env
+
+def evalAtom (env : Env) : Atom → Option Value
+  | .var x => env.get x
+  | .lit l => l.value
+
+def evalAtoms (env : Env) : List Atom → Option (List Value)
+  | [] => some []
+  | a :: as => do
+    let v ← evalAtom env a
+    let vs ← evalAtoms env as
+    return v :: vs
+
+/-- Object ids of the values at positions `pos`. -/
+def pickTokens (vs : List Value) (pos : Array UInt32) : List UInt64 :=
+  pos.toList.flatMap fun k => (vs[k.toNat]?.map Value.tokens).getD []
+
+/-- Removes one holding per id; `none` if one is missing. -/
+def eraseAll (held : List UInt64) : List UInt64 → Option (List UInt64)
+  | [] => some held
+  | o :: os => if held.contains o then eraseAll (held.erase o) os else none
+
+structure Frame where
+  entry : Nat
+  block : Nat
+  pc : Nat
+  env : Env
+  held : List UInt64
+  deriving Inhabited
+
+inductive Stuck where
+  /-- A variable without a value was read. -/
+  | undefined
+  /-- A holding the frame does not have was released, stored or handed over. -/
+  | unheld
+  /-- Holdings were left at an `end`. -/
+  | leak
+  | noArm
+  | noBlock
+  | noEntry
+  | badOp
+  | badValue
+  /-- The host answered outside its contract. -/
+  | badInput
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+inductive Status where
+  | run
+  | done (k : ExitKind) (vals : List Value) (given : List UInt64)
+  | stuck (why : Stuck)
+  deriving Inhabited
+
+structure State where
+  stack : List Frame
+  store : Store
+  status : Status
+  deriving Inhabited
+
+inductive Input where
+  | none
+  | reply (idx : Nat) (vals : List Value) (store : Store)
+  | resume (v : Value) (store : Store)
+  | stop (r : Value) (store : Store)
+  deriving Inhabited
+
+/-! ## One step -/
+
+section
+variable (p : Program)
+
+def Program.entry (eid : Nat) : Entry := p.entries[eid]?.getD default
+
+def Frame.blk (fr : Frame) : Block := ((p.entry fr.entry).blocks[fr.block]?).getD default
+
+def State.stuck (st : State) (why : Stuck) : State := { st with status := .stuck why }
+
+/-- Enters `t` with parallel binding of its parameters. -/
+def goto (fr : Frame) (t : Target) : Except Stuck Frame :=
+  match (p.entry fr.entry).blocks[t.block.toNat]?, evalAtoms fr.env t.args.toList with
+  | none, _ => .error .noBlock
+  | _, none => .error .undefined
+  | some tb, some vs =>
+    .ok { fr with block := t.block.toNat, pc := 0, env := Env.bind fr.env (tb.params.toList.map (·.1)) vs }
+
+/-- Takes one arm: binds its payload names, adds acquired holdings, enters its target. -/
+def takeArm (fr : Frame) (arm : Arm) (payload : List Value) (acquired : List UInt64) : Except Stuck Frame :=
+  goto p { fr with env := Env.bind fr.env arm.binds.toList payload, held := fr.held ++ acquired } arm.target
+
+/-- A fresh frame for entry `eid` called with `vs`, holding `taken`. -/
+def enter (eid : Nat) (vs : List Value) (taken : List UInt64) : Frame :=
+  let e := p.entry eid
+  let first := e.blocks[0]?.getD default
+  { entry := eid, block := 0, pc := 0
+    env := Env.bind (Array.replicate e.vars.size none) (first.params.toList.map (·.1)) vs
+    held := taken }
+
+def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
+  let next (fr' : Frame) (store : Store) : State :=
+    { st with stack := { fr' with pc := fr'.pc + 1 } :: rest, store }
+  match s with
+  | .pure x ty op args =>
+    match evalAtoms fr.env args.toList with
+    | none => st.stuck .undefined
+    | some vs =>
+      let r : Option Value :=
+        match p.kindOf ty, op.name, vs with
+        | .opt _, "Full", [v] => some (.full v)
+        | .opt _, "Empty", [] => some .empty
+        | .opt _, "Full", _ => none
+        | .opt _, "Empty", _ => none
+        | _, _, _ => (Prim.all[op.ref.toNat]?).bind (·.eval vs)
+      match r with
+      | some v => next { fr with env := Env.bind fr.env [x] [v] } st.store
+      | none => st.stuck .badOp
+  | .load x _ op args =>
+    match evalAtoms fr.env args.toList with
+    | none => st.stuck .undefined
+    | some vs =>
+      let v := match st.store[(op.ref, vs)]? with
+        | some w => Value.full w
+        | none => .empty
+      next { fr with env := Env.bind fr.env [x] [v] } st.store
+  | .swap x _ op args new =>
+    match p.storages[op.ref.toNat]?, evalAtoms fr.env args.toList with
+    | none, _ => st.stuck .badOp
+    | _, none => st.stuck .undefined
+    | some sto, some vs =>
+      let key := (op.ref, vs)
+      let old := match st.store[key]? with
+        | some w => Value.full w
+        | none => .empty
+      match new with
+      | none =>
+        let held := if sto.own then fr.held ++ old.tokens else fr.held
+        next { fr with env := Env.bind fr.env [x] [old], held } (st.store.erase key)
+      | some a =>
+        match evalAtom fr.env a with
+        | none => st.stuck .undefined
+        | some v =>
+          match (if sto.own then eraseAll fr.held v.tokens else some fr.held) with
+          | some h =>
+            let h := if sto.own then h ++ old.tokens else h
+            next { fr with env := Env.bind fr.env [x] [old], held := h } (st.store.insert key v)
+          | none => st.stuck .unheld
+
+/-- Hands an exit of the top frame to its caller, or finishes the run. -/
+def deliver (st : State) (rest : List Frame) (k : ExitKind) (vs : List Value) (given : List UInt64) : State :=
+  match rest with
+  | [] => { st with stack := [], status := .done k vs given }
+  | cf :: rest' =>
+    match (cf.blk p).edge with
+    | .call _ _ _ arms =>
+      match findArm arms k.tag with
+      | some arm =>
+        match takeArm p cf arm vs given with
+        | .ok f => { st with stack := f :: rest' }
+        | .error e => st.stuck e
+      | none => st.stuck .noArm
+    | _ => st.stuck .badOp
+
+/-- The case tag and payload of a scrutinee. -/
+def caseTag : Value → Option (String × List Value)
+  | .bool b => some (if b then "true" else "false", [])
+  | .empty => some ("Empty", [])
+  | .full w => some ("Full", [w])
+  | _ => none
+
+def execEdge (st : State) (fr : Frame) (rest : List Frame) (inp : Input) : State :=
+  let move (r : Except Stuck Frame) (store : Store) : State :=
+    match r with
+    | .ok f => { st with stack := f :: rest, store }
+    | .error e => st.stuck e
+  match (fr.blk p).edge with
+  | .jump t => move (goto p fr t) st.store
+  | .case a arms =>
+    match (evalAtom fr.env a).map caseTag with
+    | none => st.stuck .undefined
+    | some none => st.stuck .badValue
+    | some (some (tag, payload)) =>
+      match findArm arms tag with
+      | none => st.stuck .noArm
+      | some arm => move (takeArm p fr arm payload []) st.store
+  | .call (.var _) _ _ _ => st.stuck .badOp
+  | .call (.op o) args _ _ =>
+    match p.entries[o.ref.toNat]? with
+    | none => st.stuck .noEntry
+    | some ce =>
+      match p.contractOf ce.name, evalAtoms fr.env args.toList with
+      | none, _ => st.stuck .noEntry
+      | _, none => st.stuck .undefined
+      | some c, some vs =>
+        let taken := pickTokens vs c.take
+        match eraseAll fr.held taken with
+        | none => st.stuck .unheld
+        | some held => { st with stack := enter p o.ref.toNat vs taken :: { fr with held } :: rest }
+  | .ask o args _ arms =>
+    match p.requests[o.ref.toNat]?, evalAtoms fr.env args.toList with
+    | none, _ => st.stuck .badOp
+    | _, none => st.stuck .undefined
+    | some r, some vs =>
+      match eraseAll fr.held (pickTokens vs r.take), inp with
+      | none, _ => st.stuck .unheld
+      | some held, .reply idx ans store =>
+        match r.replies[idx]? with
+        | none => st.stuck .badInput
+        | some y =>
+          match findArm arms y.tag with
+          | none => st.stuck .noArm
+          | some arm => move (takeArm p { fr with held } arm ans (pickTokens ans y.give)) store
+      | some _, _ => st.stuck .badInput
+  | .park _ z t1 r t2 =>
+    match inp with
+    | .resume v store => move (takeArm p fr { tag := "resume", binds := #[z], target := t1 } [v] []) store
+    | .stop w store => move (takeArm p fr { tag := "stop", binds := #[r], target := t2 } [w] []) store
+    | _ => st.stuck .badInput
+  | .endOk vals =>
+    let c := (p.contractOf (p.entry fr.entry).name).getD default
+    match c.exits.find? (·.kind == .ok), evalAtoms fr.env vals.toList with
+    | none, _ => st.stuck .badOp
+    | _, none => st.stuck .undefined
+    | some x, some vs =>
+      let given := pickTokens vs x.give
+      match eraseAll fr.held given with
+      | some [] => deliver p st rest .ok vs given
+      | some _ => st.stuck .leak
+      | none => st.stuck .unheld
+  | .endFault a =>
+    match evalAtom fr.env a with
+    | none => st.stuck .undefined
+    | some v => if fr.held.isEmpty then deliver p st rest .fault [v] [] else st.stuck .leak
+  | .endStop a =>
+    match evalAtom fr.env a with
+    | none => st.stuck .undefined
+    | some v => if fr.held.isEmpty then deliver p st rest .stop [v] [] else st.stuck .leak
+
+/-- One step of the top frame. `inp` is read only at `ask` and `park`. -/
+def step (st : State) (inp : Input) : State :=
+  match st.status, st.stack with
+  | .run, fr :: rest =>
+    let blk := fr.blk p
+    if h : fr.pc < blk.stmts.size then execStmt p st fr rest blk.stmts[fr.pc]
+    else execEdge p st fr rest inp
+  | .run, [] => st.stuck .badOp
+  | _, _ => st
+
+/-- Initial state: entry `eid` called from outside with `vs`, holding the
+holdings its contract takes. -/
+def start (eid : Nat) (vs : List Value) (store : Store) : State :=
+  let c := (p.contractOf (p.entry eid).name).getD default
+  { stack := [enter p eid vs (pickTokens vs c.take)], store, status := .run }
+
+/-- The host sees the whole state before each step. -/
+abbrev Host := State → Input
+
+/-- Runs at most `fuel` steps. -/
+def run (host : Host) : Nat → State → State
+  | 0, st => st
+  | fuel + 1, st =>
+    match st.status with
+    | .run => run host fuel (step p st (host st))
+    | _ => st
+
+/-! ## What the host may answer -/
+
+/-- What the top frame waits for. -/
+inductive Await where
+  | nothing
+  | reply (r : Request)
+  /-- A resume value of type `ty`. -/
+  | park (ty : TyId)
+
+def awaits (st : State) : Await :=
+  match st.status, st.stack with
+  | .run, fr :: _ =>
+    let blk := fr.blk p
+    if fr.pc < blk.stmts.size then .nothing else
+    match blk.edge with
+    | .ask o _ _ _ =>
+      match p.requests[o.ref.toNat]? with
+      | some r => .reply r
+      | none => .nothing
+    | .park (.var q) _ _ _ _ =>
+      let e := p.entry fr.entry
+      match p.kindOf (varTyAt e (siteOf (defSites e) q)) with
+      | .ticket a => .park a
+      | _ => .nothing
+    | _ => .nothing
+  | _, _ => .nothing
+
+def answerOk (st : State) (inp : Input) : Prop :=
+  match awaits p st, inp with
+  | .nothing, _ => True
+  | .reply r, .reply idx vs s =>
+    (∃ y, r.replies[idx]? = some y ∧ p.hasTys vs y.payload.toList = true) ∧ p.storeOk s
+  | .park ty, .resume v s => p.hasTy v ty = true ∧ p.storeOk s
+  | .park _, .stop w s => (∃ n, w = .reason n) ∧ p.storeOk s
+  | _, _ => False
+
+/-- The host answers every request within Σ. -/
+def Host.ok (host : Host) : Prop := ∀ st, answerOk p st (host st)
+
+end
+
+end CoreK
