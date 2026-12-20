@@ -17,8 +17,9 @@ performs it. Where control can arrive from more than one place (the arms of a
 `case`, the definitions and body of a `join`) the continuation becomes a
 block of its own, entered by `jump`.
 
-Every block takes all values its code can still use as parameters, so a block
-never reads a variable defined in another block. The same traversal checks
+A new block carries over every variable its code can still use (Σ② `uses`)
+and takes as parameters only what differs by incoming edge: arm and reply
+payloads, `join` parameters and merged results. The same traversal checks
 the Core-E rules it relies on and fails with a message otherwise; that check
 is `checkE`.
 
@@ -53,7 +54,7 @@ inductive SFrame where
   | jump (h : Label) (done : List Atom) (rest : List Expr)
   | ret (done : List Atom) (rest : List Expr)
   | fail
-  /-- The continuation is block `b`: jump there with `live` and the results. -/
+  /-- The continuation is block `b`, which carries over `live`: jump there with the results. -/
   | out (b : BlockId) (live : List Atom)
   deriving Inhabited
 
@@ -73,8 +74,8 @@ inductive SCtl where
   deriving Inhabited
 
 /-- A `join` definition in scope: its block, the scope level of the `join`,
-the atoms the block's leading parameters take, and the holdings the block
-expects as (level, position among those parameters). -/
+the variables the block carries over, and the holdings the block expects as
+(level, position among those variables). -/
 structure JInfo where
   label : Label
   block : BlockId
@@ -181,62 +182,6 @@ theorem Expr.sz_le_defs {d : Label × List (EVar × TyId) × Expr} {defs : List 
     | head => simp
     | tail _ h => have := ih h; omega
 
-/-! ## Renaming -/
-
-def renV (m : List (VarId × VarId)) (x : VarId) : VarId :=
-  match m.lookup x with
-  | some y => y
-  | none => x
-
-def renA (m : List (VarId × VarId)) : Atom → Atom
-  | .var x => .var (renV m x)
-  | .lit l => .lit l
-
-def SFrame.ren (m : List (VarId × VarId)) : SFrame → SFrame
-  | .values done rest => .values (done.map (renA m)) rest
-  | .op o l done rest => .op o l (done.map (renA m)) rest
-  | .jump h done rest => .jump h (done.map (renA m)) rest
-  | .ret done rest => .ret (done.map (renA m)) rest
-  | .out b live => .out b (live.map (renA m))
-  | f => f
-
-def SNext.ren (m : List (VarId × VarId)) : SNext → SNext
-  | .ret as => .ret (as.map (renA m))
-  | .jump h as => .jump h (as.map (renA m))
-  | .exit k as => .exit k (as.map (renA m))
-
-def SCtl.ren (m : List (VarId × VarId)) : SCtl → SCtl
-  | .eval e => .eval e
-  | .ret as => .ret (as.map (renA m))
-  | .exec o l as => .exec o l (as.map (renA m))
-  | .park t => .park (renA m t)
-  | .clean todo next => .clean (todo.map (renV m)) (next.ren m)
-
-def Cfg.ren (m : List (VarId × VarId)) (c : Cfg) : Cfg :=
-  { ctl := c.ctl.ren m
-    gam := c.gam.map (·.map (renA m))
-    held := c.held.map fun (l, x) => (l, renV m x)
-    joins := c.joins.map fun j => { j with live := j.live.map (renA m) }
-    lvl := c.lvl
-    sk := c.sk.map (SFrame.ren m) }
-
-theorem skSz_ren (m : List (VarId × VarId)) (k : List SFrame) : skSz (k.map (SFrame.ren m)) = skSz k := by
-  induction k with
-  | nil => rfl
-  | cons f k ih => cases f <;> simp [skSz, SFrame.ren, SFrame.sz, ih]
-
-@[simp] theorem SNext.w_ren (m : List (VarId × VarId)) (n : SNext) : (n.ren m).w = n.w := by
-  cases n <;> rfl
-
-theorem SCtl.sz_ren (m : List (VarId × VarId)) (c : SCtl) : (c.ren m).sz = c.sz := by
-  cases c <;> simp [SCtl.ren, SCtl.sz]
-
-theorem SCtl.todo_ren (m : List (VarId × VarId)) (c : SCtl) : (c.ren m).todo = c.todo := by
-  cases c <;> simp [SCtl.ren, SCtl.todo]
-
-theorem Cfg.msr_ren (m : List (VarId × VarId)) (c : Cfg) : (c.ren m).msr = c.msr := by
-  simp [Cfg.msr, Cfg.ren, SCtl.sz_ren, skSz_ren]
-
 /-! ## Live variables -/
 
 def atomVars (as : List Atom) : List VarId := as.filterMap fun
@@ -310,17 +255,13 @@ def reserve (hint : String) : GenM BlockId := do
   set { s with blocks := s.blocks.push blk, outs := s.outs.push none }
   return b
 
-def setBlock (b : BlockId) (params : List (VarId × TyId)) (held : List (Nat × VarId)) (body : List Stmt × Edge) :
-    GenM Unit :=
+def setBlock (b : BlockId) (params : List (VarId × TyId)) (uses : List VarId) (held : List (Nat × VarId))
+    (body : List Stmt × Edge) : GenM Unit :=
   modify fun s =>
     let name := (s.blocks[b.toNat]?.map (·.name)).getD ""
     let blk : Block := { name, params := params.toArray, stmts := body.1.toArray, edge := body.2,
-                         contract := { holds := (held.map (·.2)).toArray } }
+                         contract := { uses := uses.toArray, holds := (held.map (·.2)).toArray } }
     { s with blocks := s.blocks.set! b.toNat blk }
-
-/-- Fresh copies of `live` for a new block, keeping names and types. -/
-def copies (live : List VarId) : GenM (List (VarId × VarId)) :=
-  live.mapM fun x => do return (x, ← fresh (baseName (← kVarName x)) (← varTyG x))
 
 def typed (xs : List VarId) : GenM (List (VarId × TyId)) := xs.mapM fun x => do return (x, ← varTyG x)
 
@@ -474,21 +415,21 @@ def jumpCfg (c : Cfg) (lvl : Nat) (h : Label) (as : List Atom) : Cfg :=
   { c with ctl := .clean (leaveToS c.held lvl []).2 (.jump h as), held := (leaveToS c.held lvl []).1, sk := [] }
 
 /-- A new block for configuration `c` plus payload values of types `extra`:
-its parameters copy the live variables, then take the payload. -/
+it carries over the live variables and takes the payload as parameters. -/
 structure Opened where
   block : BlockId
-  args : List Atom
+  uses : List VarId
   params : List (VarId × TyId)
-  ren : List (VarId × VarId)
   payload : List VarId
 
 def openBlock (hint : String) (c : Cfg) (extra : List TyId) : GenM Opened := do
-  let live := c.live
   let b ← reserve hint
-  let m ← copies live
   let zs ← extra.mapM (fresh "z")
-  let ps ← typed (m.map (·.2) ++ zs)
-  return { block := b, args := live.map Atom.var, params := ps, ren := m, payload := zs }
+  return { block := b, uses := c.live, params := ← typed zs, payload := zs }
+
+/-- Fills block `ob` with the code for configuration `c`. -/
+def fill (ob : Opened) (c : Cfg) (body : List Stmt × Edge) : GenM Unit :=
+  setBlock ob.block ob.params ob.uses c.held body
 
 /-- Where each holding lies among `live ++ results`; `none` if one is missing,
 or if a result's holding is also visible through `live` or passed twice. -/
@@ -507,9 +448,9 @@ def refineS (held : List (Nat × VarId)) (x : VarId) (zs : List VarId) : List (N
   | [z] => held.map fun (l, y) => (l, if y == x then z else y)
   | _ => held.filter (·.2 != x)
 
-/-- Fills merge block `b`, if some path reached it, with the continuation `base`. -/
-def mergeHeld (r : OutRec) (params : List (VarId × TyId)) : List (Nat × VarId) :=
-  r.holds.map fun (l, i) => (l, (params.map (·.1)).getD i 0)
+/-- The holdings of a merge block whose carried variables and results are `vs`. -/
+def mergeHeld (r : OutRec) (vs : List VarId) : List (Nat × VarId) :=
+  r.holds.map fun (l, i) => (l, vs.getD i 0)
 
 def reasonTy (cx : LCx) : TyId := cx.sig.findTy .reason
 
@@ -531,14 +472,13 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .case x arms => do
       let base : Cfg := { c with ctl := .ret [] }
       let ob ← openBlock "out" base []
-      let body ← gen cx { c with ctl := .eval x, sk := [.case arms, .out ob.block ob.args] }
+      let body ← gen cx { c with ctl := .eval x, sk := [.case arms, .out ob.block (ob.uses.map Atom.var)] }
       match ((← get).outs[ob.block.toNat]?).join with
       | none => pure ()
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
-        let params := ob.params ++ (← typed rs)
-        let co : Cfg := { base.ren ob.ren with ctl := .ret (rs.map Atom.var), held := mergeHeld r params }
-        setBlock ob.block params co.held (← gen cx co)
+        let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (ob.uses ++ rs) }
+        setBlock ob.block (← typed rs) ob.uses co.held (← gen cx co)
       return body
     | .join defs x => do
       let base : Cfg := { c with ctl := .ret [] }
@@ -552,20 +492,18 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let joins := c.joins ++ infos
       for ⟨(h, ps, body), hmem⟩ in defs.attach do
         let some j := infos.find? (·.label == h) | throw "join label lost"
-        let m ← copies live
         let ys ← ps.mapM fun (y, t) => fresh (cx.e.vars[y.toNat]?.getD "p") t
-        let db : Cfg := ({ c with ctl := .ret [], joins, sk := [.out ob.block (live.map Atom.var)] } : Cfg).ren m
-        let ch : Cfg := { db with ctl := .eval body, gam := bindG db.gam (ps.map (·.1)) (ys.map Atom.var) }
+        let ch : Cfg := { c with ctl := .eval body, gam := bindG c.gam (ps.map (·.1)) (ys.map Atom.var), joins,
+                                 sk := [.out ob.block (live.map Atom.var)] }
         have : body.sz ≤ Expr.defsSz defs := Expr.sz_le_defs hmem
-        setBlock j.block ((← typed (m.map (·.2))) ++ (← typed ys)) ch.held (← gen cx ch)
-      let body ← gen cx { c with ctl := .eval x, joins, sk := [.out ob.block ob.args] }
+        setBlock j.block (← typed ys) live ch.held (← gen cx ch)
+      let body ← gen cx { c with ctl := .eval x, joins, sk := [.out ob.block (live.map Atom.var)] }
       match ((← get).outs[ob.block.toNat]?).join with
       | none => pure ()
       | some r =>
         let rs ← r.tys.mapM (fresh "r")
-        let params := ob.params ++ (← typed rs)
-        let co : Cfg := { base.ren ob.ren with ctl := .ret (rs.map Atom.var), held := mergeHeld r params }
-        setBlock ob.block params co.held (← gen cx co)
+        let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (live ++ rs) }
+        setBlock ob.block (← typed rs) live co.held (← gen cx co)
       return body
     | .jump h [] => do
       let j ← checkJump cx c h []
@@ -616,13 +554,12 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let tys := ((tags.find? (·.1 == tag)).map (·.2)).getD []
           need (xs.length == tys.length) "case arm binds another number of values"
           let ob ← openBlock tag base tys
-          let b1 := base.ren ob.ren
-          let cb : Cfg := { b1 with ctl := .eval body, held := refineS b1.held (renV ob.ren x) ob.payload
-                                    gam := bindG b1.gam xs (ob.payload.map Atom.var) }
+          let cb : Cfg := { base with ctl := .eval body, held := refineS base.held x ob.payload
+                                      gam := bindG base.gam xs (ob.payload.map Atom.var) }
           have : body.sz ≤ Expr.armsSz arms := Expr.sz_le_arms hmem
-          setBlock ob.block ob.params cb.held (← gen cx cb)
+          fill ob cb (← gen cx cb)
           let zs ← tys.mapM (fresh "c")
-          return ({ tag, binds := zs.toArray, target := { block := ob.block, args := (ob.args ++ zs.map Atom.var).toArray } } : Arm)
+          return ({ tag, binds := zs.toArray, target := { block := ob.block, args := (zs.map Atom.var).toArray } } : Arm)
         return ([], .case (.var x) armsK.toArray)
       | [.lit _] => throw "case on a literal"
       | _ => arityErr
@@ -653,7 +590,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       match (s.outs[b.toNat]?).join with
       | none => set { s with outs := s.outs.set! b.toNat (some r) }
       | some r0 => need (r0 == r) "paths merge with other results or holdings"
-      return ([], .jump { block := b, args := (live ++ as).toArray })
+      return ([], .jump { block := b, args := as.toArray })
   | .exec o l as =>
     let next (x : VarId) (held : List (Nat × VarId)) : Cfg := { c with ctl := .ret [.var x], held }
     match o with
@@ -724,21 +661,20 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
             need (y.give.all fun j => holdable cx (tys.getD j.toNat noRef)) s!"{rq.name} gives a holding outside the subset"
             need (y.give.toList.eraseDups.length == y.give.size) s!"{rq.name} gives one position twice"
             let ob ← openBlock y.tag c1 tys
-            let b1 := c1.ren ob.ren
             let gives := y.give.toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
-            let cy : Cfg := { b1 with ctl := .ret (ob.payload.map Atom.var), held := b1.held ++ gives }
-            setBlock ob.block ob.params cy.held (← gen cx cy)
-            pure (ob.block, ob.args)
+            let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
+            fill ob cy (← gen cx cy)
+            pure ob.block
           | k => do
             let kind := if k == .fault then ExitKind.fault else .stop
             need y.give.isEmpty s!"{rq.name}: a {kind.tag} reply gives a holding"
             need ((exitOf cx kind).isSome) s!"the contract has no {kind.tag} exit"
             let eb := exitCfg c1 (allTodo c1) (.exit kind [])
             let ob ← openBlock y.tag eb tys
-            let ce := exitCfg (eb.ren ob.ren) (allTodo (eb.ren ob.ren)) (.exit kind (ob.payload.map Atom.var))
-            setBlock ob.block ob.params ce.held (← gen cx ce)
-            pure (ob.block, ob.args)
-        return ({ tag := y.tag, binds := zs.toArray, target := { block := target.1, args := (target.2 ++ zs.map Atom.var).toArray } } : Arm)
+            let ce := exitCfg eb (allTodo eb) (.exit kind (ob.payload.map Atom.var))
+            fill ob ce (← gen cx ce)
+            pure ob.block
+        return ({ tag := y.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
       return ([], .ask (opRef rq.name r) as.toArray l arms.toArray)
   | .park t => do
     need (cx.c.ctx == some .run) "await outside a task body"
@@ -747,22 +683,21 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let .ticket rt := cx.sig.kindOf (← varTyG q) | throw "await needs a Ticket[B]"
     let c1 : Cfg := { c with ctl := .ret [] }
     let ok ← openBlock "woke" c1 [rt]
-    let co : Cfg := { c1.ren ok.ren with ctl := .ret (ok.payload.map Atom.var) }
-    setBlock ok.block ok.params co.held (← gen cx co)
+    let co : Cfg := { c1 with ctl := .ret (ok.payload.map Atom.var) }
+    fill ok co (← gen cx co)
     let eb := exitCfg c (allTodo c) (.exit .stop [])
     let st ← openBlock "stopped" eb [reasonTy cx]
-    let ce := exitCfg (eb.ren st.ren) (allTodo (eb.ren st.ren)) (.exit .stop (st.payload.map Atom.var))
-    setBlock st.block st.params ce.held (← gen cx ce)
+    let ce := exitCfg eb (allTodo eb) (.exit .stop (st.payload.map Atom.var))
+    fill st ce (← gen cx ce)
     let z ← fresh "v" rt
     let w ← fresh "why" (reasonTy cx)
-    return ([], .park t z { block := ok.block, args := (ok.args ++ [Atom.var z]).toArray }
-      w { block := st.block, args := (st.args ++ [Atom.var w]).toArray })
+    return ([], .park t z { block := ok.block, args := #[Atom.var z] } w { block := st.block, args := #[Atom.var w] })
   | .clean [] next =>
     match next with
     | .ret as => gen cx { c with ctl := .ret as }
     | .jump h as => do
       let some j := c.joins.find? (·.label == h) | throw "jump target lost"
-      return ([], .jump { block := j.block, args := (j.live ++ as).toArray })
+      return ([], .jump { block := j.block, args := as.toArray })
     | .exit .ok as => return ([], .endOk as.toArray)
     | .exit .fault as => return ([], .endFault (as.headD (.lit .none)))
     | .exit .stop as => return ([], .endStop (as.headD (.lit .none)))
@@ -773,31 +708,29 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let some y := rq.replies[0]? | throw "the release request has no reply"
     let nb : Cfg := { c with ctl := .clean todo next, held := c.held.filter (·.2 != x) }
     let n ← openBlock "rel" nb []
-    setBlock n.block n.params (nb.ren n.ren).held (← gen cx (nb.ren n.ren))
-    let ret (a : Atom) (b : BlockId) (args : List Atom) : Edge :=
-      .ask (opRef rq.name rel) #[a] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := b, args := args.toArray } }]
+    fill n nb (← gen cx nb)
+    let ret (a : Atom) : Edge :=
+      .ask (opRef rq.name rel) #[a] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n.block, args := #[] } }]
     match cx.sig.kindOf xt with
     | .opt cls => do
       let br ← reserve "rel"
-      let m ← copies nb.live
       let o ← fresh "o" cls
-      let heldR := c.held.map fun (l, v) => (l, if v == x then o else renV m v)
-      setBlock br ((← typed (m.map (·.2))) ++ [(o, cls)]) heldR ([], ret (.var o) n.block (m.map (Atom.var ·.2)))
+      let heldR := c.held.map fun (l, v) => (l, if v == x then o else v)
+      setBlock br [(o, cls)] n.uses heldR ([], ret (.var o))
       let z ← fresh "o" cls
-      return ([], .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n.block, args := n.args.toArray } },
-        { tag := "Full", binds := #[z], target := { block := br, args := (n.args ++ [Atom.var z]).toArray } }])
-    | _ => return ([], ret (.var x) n.block n.args)
+      return ([], .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n.block, args := #[] } },
+        { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }])
+    | _ => return ([], ret (.var x))
 termination_by (c.msr, c.ctl.todo)
 decreasing_by
   all_goals
     simp_wf
-    simp only [Prod.lex_def, Cfg.msr, Cfg.ren, exitCfg, jumpCfg, SCtl.sz, SCtl.todo, SCtl.ren, SNext.w_ren,
-      skSz_ren, skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_map, List.length_cons, wfParam] at *
+    simp only [Prod.lex_def, Cfg.msr, exitCfg, jumpCfg, SCtl.sz, SCtl.todo,
+      skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_cons, wfParam] at *
     try simp only [SNext.w] at *
     try simp only [hk, skSz, SFrame.sz, Expr.szs] at *
     try simp only [true_and] at *
     omega
-set_option warningAsError false in
 
 /-! ## Entries and programs -/
 
@@ -825,7 +758,7 @@ def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
     let gam := bindG (Array.replicate e.vars.size none) (e.params.map (·.1)) (xs.map Atom.var)
     let held := c.take.toList.map fun k => (0, xs.getD k.toNat 0)
     let c0 : Cfg := { ctl := .eval e.body, gam, held, joins := [], lvl := 0, sk := [] }
-    setBlock b0 (← typed xs) held (← gen cx c0)
+    setBlock b0 (← typed xs) [] held (← gen cx c0)
   let ((), s) ← go.run {}
   return { name := e.name, typeParams := #[], inputs := c.inputs, outputs := c.outputs, blocks := s.blocks, vars := s.names }
 
