@@ -787,10 +787,11 @@ def checkBlock (cx : Ctx) (b : Nat) : CheckM Unit := do
     req ((blk.contract.facts[k]?.getD default).args.all fun
       | .var x => cx.inScope b 0 x
       | .lit _ => true
-      | .read _ ls => ls.all fun
+      | .read s ls => ((cx.p.storageNamed s).map (·.access == .read)).getD false && ls.all fun
         | .var x => cx.inScope b 0 x
         | .lit _ => true
-      | .pos _ => false) w .inv1 "contract-scope" fun _ => s!"contract fact {k} is not defined on arrival"
+      | .pos _ => false) w .inv1 "contract-scope"
+      fun _ => s!"contract fact {k} is not defined on arrival, or reads a family that is not read-only"
   forIdx blk.contract.uses.size fun k =>
     let x := blk.contract.uses[k]?.getD 0
     req (match siteOf cx.ds x with
