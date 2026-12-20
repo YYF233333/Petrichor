@@ -262,7 +262,30 @@ def runCases : List RunCase := [
   -- Two definitions of one join jump to each other, both holding a at a0's position.
   { file := "siblings.e", entry := "ping", args := [.int 3]
     script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [obj 13], rel, rel, rel]
-    expect := "make(1); make(2); make(11); release(obj1); make(13); release(obj11); release(obj2); release(obj13) => ok(4) gives []" }
+    expect := "make(1); make(2); make(11); release(obj1); make(13); release(obj11); release(obj2); release(obj13) => ok(4) gives []" },
+  -- A host that answers with values of other types than Σ declares: both stop for the same reason.
+  { file := "wrongtype.e", entry := "drop", args := [.int 3], script := [reply 0 [.int 5], rel]
+    expect := "make(3); release(5) => ok(3) gives []" },
+  { file := "wrongtype.e", entry := "look", args := [.int 3], script := [reply 0 [.int 5]]
+    expect := "find(3) => stuck CoreK.Stuck.badValue" },
+  { file := "wrongtype.e", entry := "look", args := [.int 3], script := [reply 0 [.bool true]]
+    expect := "find(3) => stuck CoreK.Stuck.noArm" },
+  { file := "wrongtype.e", entry := "clear", args := [.int 3], script := [reply 0 [.int 5]]
+    expect := "find(3) => stuck CoreK.Stuck.badValue" },
+  { file := "wrongtype.e", entry := "clear", args := [.int 3], script := [reply 0 [.bool false]]
+    expect := "find(3) => stuck CoreK.Stuck.noArm" },
+  { file := "wrongtype.e", entry := "clear", args := [.int 3], script := [reply 0 [.full (.int 5)], rel]
+    expect := "find(3); release(5) => ok(3) gives []" },
+  { file := "wrongtype.e", entry := "add", args := [.int 3], script := [reply 0 [obj 5]]
+    expect := "count(3) => stuck CoreK.Stuck.badOp" },
+  { file := "wrongtype.e", entry := "pick", args := [.int 3], script := [reply 0 [.int 3]]
+    expect := "flag(3) => stuck CoreK.Stuck.badValue" },
+  { file := "wrongtype.e", entry := "pick", args := [.int 3], script := [reply 0 [.empty]]
+    expect := "flag(3) => stuck CoreK.Stuck.noArm" },
+  { file := "wrongtype.e", entry := "body", args := [.int 3], script := [reply 0 [.int 5], reply 0 [.int 6]]
+    expect := "make(3); make(3) => ok(5) gives []" },
+  { file := "wrongtype.e", entry := "tick", args := [.int 3], script := [reply 0 [.int 7], .resume (obj 4) {}]
+    expect := "wait(3); await 7 => ok(obj4) gives []" }
 ]
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
