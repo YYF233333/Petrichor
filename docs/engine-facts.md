@@ -25,6 +25,7 @@
 | 引擎属性的 getter 交出的 packed 数组是副本，如 `Line2D.points` 的 getter 按值返回 | `scene/2d/line_2d.cpp:125-127`；`doc/classes/PackedInt32Array.xml:9` | §3.5.5、§4.3.2 |
 | 4.7 起 GDScript 把 packed 数组算作共享类型，沿属性链修改其元素时不再调用属性的 setter | `core/variant/variant.cpp:3470-3487`；`modules/gdscript/gdscript_compiler.cpp:1204-1239` | §4.3.2 |
 | Array 的 `==` 逐元素用 `hash_compare`，它要求元素类型相同 | `core/variant/array.cpp:153-156`；`core/variant/variant.cpp:3209-3212` | §4.4.2 |
+| `Array` 的 `==` 遇两边是同一个数组时直接为真，含 NaN 也一样；递归超过 100 层时打印错误并按相等返回 | `core/variant/array.cpp:127-129, 135-158`；`core/typedefs.h:260` | §4.4.2、§4.4.3 |
 | `hash_compare` 只在语义比较时认为 float 的 NaN 与 NaN 匹配。Array 的 `==` 不做语义比较，float 元素的 NaN 因此不匹配；Dictionary 查键做语义比较。向量、Color、Quaternion 按 `is_same` 比较，NaN 总是匹配 | `core/variant/variant.cpp:3171-3190, 3219-3220, 3432-3434`；`core/variant/variant.h:837`；`core/variant/array.cpp:154` | §4.4.2、§6.1.2 |
 | Array 的 `<` 逐元素比较，比不出大小的元素当作相等，接着比下一个。元素按 `Variant::operator<` 比较：类型不同时按类型编号排序，查不到运算时为假 | `core/variant/array.cpp:162-177`；`core/variant/variant.cpp:896-904` | §4.4.2 |
 | Array 的 `<=` 是 `not (b < a)`，`>=` 是 `not (a < b)` | `core/variant/array.cpp:179-186` | §4.4.2 |
@@ -43,15 +44,21 @@
 | Dictionary 的 `get` 在缺键时返回默认值 | `core/variant/dictionary.cpp:177-188` | §3.5.2、§4.5.1 |
 | GDScript 用下标读字典中不存在的键时，debug 构建报错并中止。release 构建不检查，基的类型未知时得 null | `modules/gdscript/gdscript_vm.cpp:1078-1102, 1118-1135`；`core/variant/variant_setget.cpp:1007-1012, 1166-1170` | §4.5.1 |
 | 大小比较运算只有 bool、数值、String、StringName、向量、RID 和 Array 有，对象、Dictionary、Callable 没有 | `core/variant/variant_op.cpp:731-793` | §3.5.1、§4.4.2 |
+| 运算表中 `StringName` 之间的大小比较比的是内部数据的地址，不是内容，结果不跨进程稳定；`String` 的 `<` 按码点逐个比较。`String` 与 `StringName` 之间没有大小比较 | `core/variant/variant_op.cpp:196-201, 737, 753, 769, 785`；`core/variant/variant_op.h:605-611`；`core/string/string_name.h:107-118`；`core/string/ustring.cpp:434-443`；`core/string/ustring.h:109-121` | §4.4.2 |
 | Array 的 `sort`、`bsearch`、`min`、`max` 和 Dictionary 的 `sort` 按运算表比较。`sort` 把做不了的比较当作假；`min`、`max` 返回 null，在空数组上也是；都不报错 | `core/variant/array.cpp:738-753, 773-778, 847-887`；`core/variant/dictionary.cpp:330-345` | §3.5.2、§4.5.1 |
 | 带类型的 Array 的 `resize` 以该类型的默认值填充新元素，对象为 null | `core/variant/array.cpp:315-327` | §4.5.1 |
+| `Array.slice` 的三个整数参数是 32 位 `int`。`step` 为 0，或 `step` 的方向与端点相反时，打印错误并返回空数组 | `core/variant/array.h:166`；`core/variant/variant_call.cpp:2676`；`core/variant/array.cpp:589, 606-607` | §4.5.1 |
 | Array 的 `map`、`filter`、`reduce`、`any`、`all`、`find_custom`、`rfind_custom` 把指向数组中元素的指针交给回调，每一步按数组当时的长度判断是否结束。`map` 和 `filter` 按开始时的长度分配结果，回调使数组变长时写过结果的末尾（godot#125402）。`filter` 留下的是回调之后的元素 | `core/variant/array.cpp:405-420, 459-477, 621-736` | §4.1.2、§4.5.1 |
+| `Array.sort_custom` 开始时取一次缓冲区的可写指针，整个排序都用它，并把指向其中元素的引用交给比较回调；`bsearch_custom` 开始时取一次缓冲区和长度。回调改变数组的长度或存储后，两者继续使用旧缓冲区。回调中浅复制该数组时，复本与正在排序的缓冲区共用存储，此后排序的写入对复本可见 | `core/variant/array.cpp:578-580, 755-758, 780-785`；`core/templates/vector.h:177-196`；`core/templates/span.h:198-215`；`core/variant/callable.cpp:596-604` | §4.1.2、§4.5.1 |
 | 带类型的容器收到不合元素类型的值时，能按 `can_convert_strict` 转换的先转换，float 因此截断为 int。不能转换的报错，不写入也不查找 | `core/variant/container_type_validate.h:59-63`；`core/variant/container_type_validate.cpp:33-49`；`core/variant/variant.cpp:585-594`；`core/variant/array.cpp:283, 386, 514, 536`；`core/variant/dictionary.cpp:210-214, 230` | §3.5.1、§6.1.2 |
 | 带类型的 Array 的 `assign` 同样按 `can_convert_strict` 转换元素，转换不了时报错，数组不变 | `core/variant/array.cpp:250-264, 274` | §3.5.2、§4.5.1 |
 | 引擎为容器的元素以及 Dictionary 的键和值只记录一层类型：一个内置类型、一个类和一个脚本 | `core/variant/container_type_validate.h:37-40` | §3.1.3、§6.1.2 |
 | Dictionary 保存每个键插入时的哈希，扩容时也不重算，查找时先比较哈希再比较键 | `core/variant/dictionary.cpp:46`；`core/templates/hash_map.h:120, 142-144, 203-208` | §4.4.4 |
+| `Variant` 的浮点哈希把 `-0.0` 归为 `+0.0`，把各个 NaN 归为同一个值。`Dictionary` 查键用这一哈希，比较时调语义比较的 `hash_compare`，其中 `0.0 == -0.0`，NaN 与 NaN 相配，所以 `+0.0` 与 `-0.0` 是同一个键，各个 NaN 也是同一个键；`1` 与 `1.0` 类型不同，是两个键 | `core/templates/hashfuncs.cpp:51-67`；`core/templates/hashfuncs.h:176-188`；`core/variant/variant.h:837`；`core/variant/variant.cpp:2853-2855, 3171-3172, 3209-3221, 3433-3444`；`core/variant/dictionary.cpp:46` | §4.4.2、§4.4.4 |
 | `make_read_only` 只作用于调用它的那个容器，没有办法让容器重新可写 | `core/variant/array.cpp:960-964`；`core/variant/dictionary.cpp:616-620` | §4.4.4 |
 | `bind` 把绑定的实参接在调用实参之后 | `core/variant/callable_bind.cpp:141-150` | §3.3、§3.4.1 |
+| 带 `CONNECT_APPEND_SOURCE_OBJECT` 时，发送者插在将被 `unbind` 去掉的实参之前，所以回调依次收到去掉尾参后的信号实参、发送者和绑定值 | `core/object/object.cpp:1336-1358`；`core/variant/callable_bind.cpp:141-150` | §3.4.1、§7.1.2 |
+| `bind` 得到的 `Callable` 判等只比较内层 `Callable` 和绑定值的个数，不比较绑定的值；它的哈希和连接键都取内层 | `core/variant/callable_bind.cpp:34-36, 42-55, 90-92`；`core/variant/callable.cpp:263-285` | §4.2.3、§6.3.4 |
 | GDScript 函数被少传实参调用时，用自己的默认值补齐；少于必填个数时报错 | `modules/gdscript/gdscript_vm.cpp:523-538` | §3.3 |
 | 从 String 构造 StringName 需要在全局表的互斥锁下查找 | `core/string/string_name.cpp:280-302` | §7.1.2 |
 | String 绑定的方法按内容替换字符，按位置只能插入和删除，没有按位置替换的 | `core/variant/variant_call.cpp:1998-2007` | §3.5.5 |
@@ -97,12 +104,15 @@
 | `object_get_script_instance` 不区分占位实例：它把对象的脚本实例都当作 `ScriptInstanceExtension` 读，语言相符就交出其中的数据指针 | `core/extension/gdextension_interface.cpp:1583-1600` | §7.1.1 |
 | `RequiredResult` 标注只在出错时为 null 的返回值 | `core/object/object.h:950-952` | §6.2 |
 | ClassDB 由 MethodBind 生成、交给脚本和扩展的方法信息不带返回值和参数的元数据。非空标记和整数宽度只有 `extension_api.json` 直接从 MethodBind 读出 | `core/object/method_info.h:55-56`；`core/object/class_db.cpp:905-924`；`core/extension/extension_api_dump.cpp:1142-1143` | §6.2 |
+| 虚函数形参类型写作 `RequiredParam<T>` 的，`extension_api.json` 给该参数 `"meta": "required"`。4.8 这样标的对象形参有 15 个，如 `Node._input` 等四个输入虚函数、`Control._gui_input`、各物理体的 `_integrate_forces`。其余 156 个虚函数对象形参没有标记（按 godot-cpp `7d69bf2` 所带、由本提交生成的 `extension_api-4-8.json` 数出），其中 `EditorPlugin._edit` 会收到 null。标记不带运行时检查，非空靠调用处保证 | `core/object/make_virtuals.py:208-212`；`core/variant/type_info.h:201-204`；`core/extension/extension_api_dump.cpp:92, 1028, 1074-1076`；`core/object/object.h:1062-1064, 1126-1139`；`scene/main/node.h:441-444`；`scene/main/node.cpp:3606-3609`；`editor/plugins/editor_plugin.h:134`；`editor/plugins/editor_plugin.cpp:373-375`；`editor/editor_node.cpp:1350-1353` | §2.6.3、§6.2 |
 | 对象释放时调用每个实例绑定的释放回调 | `core/object/object.cpp:2435-2440` | §4.2.2、§5.3.3 |
 | 一个对象可以同时持有多个标识不同的实例绑定 | `core/object/object.cpp:2242-2276` | §5.3.3 |
 | 引擎退出时先反初始化扩展的 CORE 级，再删除 GDExtensionManager，由此关闭扩展库；之后才删除 ResourceUID、IP 和 Time。对象析构时才调用各实例绑定的释放回调，所以扩展在这些对象和 GDExtension 对象上取的绑定，回调都调进已卸载的库。删除的单例仍留在 Engine 的单例表里，此前由 Main::cleanup 删除的服务器也是，只有 `unregister_singleton` 移除它们 | `main/main.cpp:360-362, 5397-5418, 5439, 5445`；`core/register_core_types.cpp:440-444, 492`；`core/extension/gdextension.cpp:875-877`；`core/object/object.cpp:2435-2440`；`core/config/engine.cpp:332-353, 380-388`；`core/core_bind.cpp:2048` | §5.3.6、§8.3.3 |
 | 对象析构时静默断开它的所有信号连接 | `core/object/object.cpp:2402-2417` | §5.3.3、§5.3.5 |
 | 引擎不记录对象的创建位置。退出时 `ObjectDB::cleanup` 只报泄漏的个数，加 `--verbose` 才逐个列出类和 ID，以及节点路径、资源路径或引用计数 | `core/object/object.cpp:2605-2641` | 0.5 规范 §6.7 |
 | 连接信号和 debug 构建发出信号时，引擎按名字向脚本核对信号是否存在 | `core/object/object.cpp:1274-1279, 1600-1605` | §6.3.1、§6.3.4 |
+| 信号连接以回调去掉 `bind` 后的基目标为键。再次连接同一目标时，本次带 `CONNECT_REFERENCE_COUNTED` 就把计数加一，否则报错并返回 `ERR_INVALID_PARAMETER`；表项保留首次的回调和标志。首次连接带计数标志时计数为 1，否则为 0。`disconnect` 先减计数，结果仍大于 0 就保留；目标不在表中时报错。`is_connected` 只看表中有没有该项 | `core/object/object.h:355-361, 413-418, 601`；`core/object/object.cpp:1585-1652, 1654-1672, 1695-1728` | §5.3.5、§6.3.4 |
+| 发信号时，先在锁内拍下各连接的回调与标志，再对快照中带 `CONNECT_ONE_SHOT` 的各项做一次不强制的解除（计数大于 1 时只减一），然后才逐项投递，投递时只跳过已失效的回调。编辑器中带 `CONNECT_PERSIST` 的一次性连接不解除。整个过程不检查线程：回调在发信号的线程上同步调用；`CONNECT_DEFERRED` 推进当前线程覆盖设置的调用队列，没有覆盖时推进主线程队列 | `core/object/object.cpp:1270-1314, 1328, 1361-1367`；`core/object/message_queue.h:156` | §5.3.5、§5.3.6、§6.3.4 |
 | 扩展经 `classdb_construct_object2` 或 `classdb_construct_object3` 构造的对象不经 `postinitialize_handler`，`_postinitialize` 不为它们分配信号互斥锁。连接、断开和发出信号时按对象的互斥锁加锁，锁为空就不加（godot#125308）。4.5.2 和 4.6.3 同样如此。godot#119985（`ad409c22`，4.9）起每个对象内含这把锁 | `core/extension/gdextension_interface.cpp:1663-1672`；`core/object/object.cpp:70-96, 191-196, 1271, 1588, 1702, 2451-2454` | §5.3.6、§6.3.4 |
 | 按实例列出的属性族名字带 `/`，如元数据、主题覆盖和着色器参数。ClassDB 注册的属性名都不带 `/`（由 `extension_api.json` 核对） | `core/object/object.cpp:608`；`scene/gui/control.cpp:501-536`；`scene/resources/material.cpp:343` | §6.2、§7.1.2 |
 | 按名读写对象时，先交给脚本实例，再交给扩展类，最后才按 ClassDB 调 getter 和 setter。这个顺序出自开源时的第一个提交（`0b806ee0fc9`） | `core/object/object.cpp:198-224, 271-293` | §2.2、§6.3.2 |
@@ -110,9 +120,10 @@
 | Object 的文档说 `_get_property_list` 加入的属性不经过 `_validate_property`。GDScript 实例却让它们经过 | `doc/classes/Object.xml:369`；`modules/gdscript/gdscript.cpp:1827, 1857` | §6.3.2 |
 | GDScript 的 `obj.prop` 按名读写，只对内置类型的成员用 validated 访问。对已知类的方法则直接调用 MethodBind，所以 `label.set_text(s)` 不经 `_set` | `modules/gdscript/gdscript_byte_codegen.cpp:848-883`；`modules/gdscript/gdscript_vm.cpp:1187, 1244, 2268-2308` | §6.2 |
 | 引擎由方法信息算出 MethodBind 的 hash，依次混入有无返回值、参数个数、返回值和各参数的类型与类名、默认值个数及各默认值的 hash、const 与 vararg 标记。ClassDB 交给扩展的方法信息取自同一 MethodBind，扩展按类名、方法名和 hash 取 MethodBind | `core/object/method_info.cpp:88-117`；`core/object/method_bind.cpp:35-45`；`core/object/class_db.cpp:905-924, 1073-1100`；`core/extension/gdextension_interface.cpp:1633-1637` | §6.2 |
+| 脚本实例交来的方法清单中，`GDExtensionMethodInfo.default_arguments` 按连续的 `Variant` 数组读；扩展类注册方法时，`GDExtensionClassMethodInfo` 的同名字段按 `Variant*` 指针数组读。接口描述对两者都写作 `GDExtensionVariantPtr*` | `core/object/method_info.h:76-89`；`core/object/script_language_extension.h:913-922`；`core/extension/gdextension.cpp:194, 227-233`；`core/extension/gdextension_interface.json:954-957, 2220-2223` | §6.3.2 |
 | 对对象用 `in` 时，引擎按名字调用 `Object::get`，看是否找到。它与按名读取走同一条路，脚本实例分不清两者 | `core/variant/variant_op.h:1264-1278, 1301-1315` | §3.5.1、§6.3.2 |
 | C# 绑定的引擎属性调用 getter 和 setter 方法 | `modules/mono/editor/bindings_generator.cpp:2796, 2814` | §6.2 |
-| 对象设置脚本后发出 `script_changed` | `core/object/object.cpp:1076` | §4.2.2 |
+| `set_script` 收到对象当前脚本实例所属的那个 `Script` 时直接返回：不删实例，不建新实例，不发 `script_changed`。换成别的脚本（含 null）时，先删旧实例，再建新实例，最后发 `script_changed`。对象的脚本取自脚本实例，没有实例时为 null。按名写 `script` 时先交给脚本实例，实例接走就不调 `set_script` | `core/object/object.cpp:204-211, 227-232, 1049-1077, 1088-1090` | §4.2.2、§5.3.1 |
 | 引擎不给对象设置抽象脚本 | `core/object/object.cpp:1057` | §2.1.1 |
 | 脚本是否登记为全局类由它的语言决定：编辑器向语言要全局类名，名字为空就不登记。扩展语言的 `_get_global_class_name` 返回的字典没有 `name` 时，名字为空 | `editor/file_system/editor_file_system.cpp:2095-2104, 2564-2582`；`core/object/script_language_extension.h:756-761` | §2.1.1 |
 | 新建节点和新建脚本时选基类的对话框，列出 ClassDB 的类和已登记的全局类。脚本类沿登记的基类往上找，遇到未登记的名字就算不是所需基类的子类，不列出。所以继承泛型类的非泛型子类登记时，报的基类须是已登记的全局类或原生类 | `editor/gui/create_dialog.cpp:97-100, 208-214`；`editor/editor_data.cpp:1040-1056`；`editor/script/script_create_dialog.cpp:1014-1016` | §2.1.1 |
@@ -153,11 +164,11 @@
 | 编辑器默认开启安全保存。Windows 上的写入先进同目录的临时文件，关闭文件时才替换目标。替换失败只打印错误：`close()` 不返回结果，`get_error()` 也不变 | `editor/settings/editor_settings.cpp:691`；`editor/editor_node.cpp:8635`；`drivers/windows/file_access_windows.cpp:197-216, 245-277` | §7.1.3 |
 | 扩展清单的 `compatibility_minimum` 不高于引擎版本即可加载。`compatibility_maximum` 可以不写，不写就没有上限 | `core/extension/gdextension_library_loader.cpp:346-360, 362-363` | [总述](spec/README.md) |
 | Web 导出开启 Extensions Support 时使用带动态链接的模板；跨域隔离响应头只在开启线程支持时需要 | `platform/web/export/export_plugin.cpp:374`；`platform/web/export/export_plugin.h:59-73`；`platform/web/doc_classes/EditorExportPlatformWeb.xml:93-95` | [总述](spec/README.md) |
-| 导出插件的钩子都不能使导出失败 | `editor/export/editor_export_platform.cpp:2533-2541`；`editor/export/editor_export_plugin.h:132-134` | §7.1.2 |
+| 导出插件的钩子 `_export_begin`、`_export_file`、`_export_end` 没有返回值；`_has_valid_export_configuration` 给出的警告只并入错误文本，不使 `can_export` 失败。插件交给平台的文件在导出时出错仍会中止导出：桌面平台复制插件加入的共享库失败时，报 `EXPORT_MESSAGE_ERROR` 并返回错误。Android、Web 和 iOS 的导出代码未核 | `editor/export/editor_export_plugin.h:132-134`；`editor/export/editor_export_platform.cpp:1512-1513, 2525-2541`；`editor/export/editor_export_platform_pc.cpp:385-419` | §7.1.2 |
 | 导出插件报告的错误只让导出窗口显示失败。命令行导出只在导出函数返回错误时以非零退出码结束 | `editor/export/editor_export_platform.cpp:131, 146-148`；`editor/editor_node.cpp:1478-1494` | §7.1.2 |
 | GDScript 通过 Script 的反射接口为其他语言的全局类定型 | `modules/gdscript/gdscript_analyzer.cpp:819-833, 4342-4383, 6067-6076` | §7.3.1 |
 | GDScript 对 self 和内置类型以外的对象调用未知方法，只给不安全访问的警告 | `modules/gdscript/gdscript_analyzer.cpp:3808-3815` | §7.3.1 |
-| GDScript 解析 `extends 全局类名` 时，基类不是 `.gd` 文件就报“Global class … is not a GDScript.”，不把它当作 GDScript 解析 | `modules/gdscript/gdscript_analyzer.cpp:475-503`（报错在 `:501`） | §7.3.1 |
+| GDScript 的 `extends` 写路径、全局类名或单例 autoload 名时，目标不是 `.gd` 文件就报错，依次为“"…" is not a GDScript.”“Global class … is not a GDScript.”和“Singleton … is not a GDScript.”，不当作 GDScript 解析 | `modules/gdscript/gdscript_analyzer.cpp:443-446, 480, 499-502, 506-508` | §7.3.1 |
 | GDScript 要求具体子类实现抽象方法，禁止构造抽象类和经 `super` 调用抽象方法 | `modules/gdscript/gdscript_analyzer.cpp:1557-1576, 3688-3701` | §2.1.1 |
 | GDScript 的覆盖检查允许返回类型协变、参数类型逆变。覆盖方法能接受的实参个数须涵盖原方法，因此可多出带默认值的参数或剩余参数 | `modules/gdscript/gdscript_analyzer.cpp:1906-1947` | §2.6.3 |
 | GDScript 的静态检查要求带类型的 Array、Dictionary 的元素类型完全相同，一边没有类型时不检查 | `modules/gdscript/gdscript_analyzer.cpp:6441-6455` | §2.6.2 |
@@ -193,6 +204,7 @@
 | 引擎附加 GDScript 脚本时不带实参调用 `_init`，调用失败则不创建脚本实例 | `modules/gdscript/gdscript.cpp:188-195, 407-426` | §5.1.2 |
 | GDScript 把没有报告 `_init` 的其他语言的脚本当作只有无参的构造 | `modules/gdscript/gdscript_analyzer.cpp:6067-6093` | §7.3.1 |
 | C# 脚本的方法列表只有普通方法，不含构造器 | `modules/mono/editor/Godot.NET.Sdk/Godot.SourceGenerators/ScriptMethodsGenerator.cs:130-134`；`modules/mono/csharp_script.cpp:2710-2723` | §7.3.1 |
+| C# 脚本的 `new` 是变参方法，它取第一个参数个数与实参个数相同的构造器，不分可见性，也不看参数类型。找不到、转换失败或构造器抛异常时返回 null，调用状态仍是 `CALL_OK`。挂脚本时按零个实参构造 | `modules/mono/csharp_script.cpp:2361, 2602-2611, 2622-2656, 2678`；`modules/mono/glue/GodotSharp/GodotSharp/Core/Bridge/ScriptManagerBridge.cs:126-143, 165-168` | §7.3.1 |
 | C# 脚本不提供常量：`get_constants` 用基类的空实现，`_get` 只认 `script/source` | `core/object/script_language.h:196`；`modules/mono/csharp_script.cpp:2329-2335` | §7.3.1 |
 | 编辑器构建中，C# 脚本的属性列表只有加了 `[Export]` 的字段和属性 | `modules/mono/csharp_script.cpp:2226-2231, 2960-2969` | §7.3.1 |
 | GDScript 的脚本对象按名字调用静态函数，读取常量、静态变量和静态函数 | `modules/gdscript/gdscript.cpp:935-950, 972-1008` | §7.3.1 |
@@ -283,6 +295,8 @@
 | 成员的初始化式不经过 setter | `modules/gdscript/gdscript_compiler.cpp:2435-2451, 2620-2643` | §5.1.1、§5.2.2 |
 | GDScript 给带 setter 的成员赋值时调用 setter 并丢弃返回值，按名写入也一样 | `modules/gdscript/gdscript_compiler.cpp:1364-1369`；`modules/gdscript/gdscript.cpp:1569-1573` | §2.2 |
 | 节点首次就绪时先清除未就绪标记并发出 `NOTIFICATION_READY`，随后才发出 `ready` 信号；`is_node_ready()` 读的是这个标记 | `scene/main/node.cpp:334-337, 3597-3599` | §5.1.1 |
+| 节点首次就绪时，`NOTIFICATION_READY` 先送原生类，`Node` 在其中调 `_ready` 虚函数，即对脚本实例 `callp("_ready")`；之后通知才送到脚本实例。两处 `is_node_ready()` 都已为真 | `scene/main/node.cpp:255, 279, 334-337, 3597-3599`；`core/object/object.cpp:989-1006`；`core/object/make_virtuals.py:1-10` | §5.1.1 |
+| 节点入树时，先发 `NOTIFICATION_ENTER_TREE`，原生类之后才送脚本实例；再调 `_enter_tree` 虚函数，然后发 `tree_entered`。此时 `is_inside_tree()` 已为真 | `scene/main/node.cpp:345, 360-364, 3408-3411`；`scene/main/node.h:563`；`core/object/object.cpp:989-1006` | §5.1.2 |
 | 构造调用不等待 `_init` 的返回值；带返回值的引擎虚函数同步读取并转换脚本返回值 | `modules/gdscript/gdscript.cpp:190`；`core/object/make_virtuals.py:1-10, 173-174` | §2.2、§6.2 |
 | 静态成员初始化之后调用 `_static_init` | `modules/gdscript/gdscript_compiler.cpp:2646-2649` | §5.2.2 |
 | GDScript 先初始化外层类的静态成员，再依次初始化其内部类 | `modules/gdscript/gdscript.cpp:667-683` | §5.2.1 |
@@ -311,6 +325,7 @@
 | GDScript 的 lambda 可以命名，名字用于标识它的 Callable，不在其函数体中声明 | `modules/gdscript/gdscript_parser.cpp:3717-3719`；`modules/gdscript/gdscript_lambda_callable.cpp:61-62` | §2.3 |
 | GDScript 重新加载时把 lambda 换成新版本中同一位置的 lambda，lambda 的个数、捕获或参数不同时使它失效 | `modules/gdscript/gdscript_compiler.cpp:3218-3255`；`modules/gdscript/gdscript.cpp:1425-1435` | §6.6.3 |
 | Array 和 Dictionary 的复制都经 `_ref`。来源的内部指针为空时，Array 报错，不复制；Dictionary 不检查，经空指针读写引用计数 | `core/variant/array.cpp:56-59, 208-213, 974-977`；`core/variant/dictionary.cpp:302-304, 751-756, 776-779` | §7.1.2 |
+| `Array` 与 `Dictionary` 赋值时，先增持新容器，再释放旧容器，最后才换指针。释放最后一个引用时，元素在内部结构析构的过程中析构，持最后一个引用的 `RefCounted` 当场被删并发出 `PREDELETE`；这时槽里的指针仍指向正在析构的结构，缓冲区已置空，`read_only` 已释放而未清空，引擎注释称这期间的访问是未定义行为。`Variant` 换成另一种类型时，先清旧值再改类型 | `core/variant/array.cpp:45-54, 56-83, 208-213, 990-992`；`core/variant/dictionary.cpp:302-317, 370-378`；`core/templates/cowdata.h:257-277`；`core/variant/variant.h:319-324`；`core/variant/variant.cpp:1145-1165, 1460-1465, 2686-2694, 2786-2791` | §4.1.2、§4.3.1、§8.2.3 |
 | GDScript 的 `@tool` 作用于整个文件，内部类同样带标记 | `modules/gdscript/gdscript_compiler.cpp:2764, 3007` | §7.1.1 |
 | 编辑器中挂脚本时，只按所挂脚本能否实例化选择真实例或占位实例。GDScript 脚本不是抽象类，且带 `@tool` 或开启了脚本运行时才能实例化 | `core/object/object.cpp:1065-1072`；`modules/gdscript/gdscript.cpp:257-263` | §7.1.1 |
 | GDScript 实例的方法沿基类链查找，不看基类是否带 `@tool`；`new()` 也不看，在编辑器中照样创建真实例 | `modules/gdscript/gdscript.cpp:202-254, 1965-1979` | §7.1.1 |
@@ -328,7 +343,7 @@
 | GDScript 只在开启了脚本运行或脚本带 `@tool` 时运行静态初始化；否则静态变量只有内置类型取默认值，其余为 null | `modules/gdscript/gdscript.cpp:685-688, 853, 889-894` | §5.2.1、§7.1.1 |
 | GDScript 保留状态的重载先重跑静态初始化，再按名字恢复旧的静态变量 | `modules/gdscript/gdscript.cpp:714-742, 803-808, 889-899` | §6.6.3 |
 | `@export_tool_button` 只能用于 tool 脚本，它的属性只供编辑器显示，不存储 | `modules/gdscript/gdscript_parser.cpp:5064-5067, 5097-5099` | §2.5、§7.1.1 |
-| 检查器按下工具按钮时不带实参调用属性的值。多选时按方法名为各节点重建 `Callable`，值为自定义 `Callable` 时按钮不可用。4.4 和 4.5 多选时不禁用，读多选对象上的值，即第一个选中节点的值 | `editor/inspector/tool_button_editor_plugin.cpp:37-66, 85-92`；`editor/multi_node_edit.cpp:94-118`（`4.4.1-stable`） | §7.1.1 |
+| 检查器的工具按钮每次按下时，先确认被编辑对象未释放，再按名重新读取属性；值须为有效的 `Callable`，然后不带实参调用并丢弃返回值，不看脚本是否 `@tool`。多选时，值为自定义 `Callable` 的按钮被禁用，否则按方法名为每个节点新建 `Callable` 再调用。4.4 和 4.5 多选时不禁用，读多选对象上的值，即第一个选中节点的值 | `editor/inspector/tool_button_editor_plugin.cpp:37-66, 85-92`；`editor/multi_node_edit.cpp:94-118`（`4.4.1-stable`） | §7.1.1 |
 | GDScript 的 LSP 是编辑器插件 | `modules/gdscript/language_server/gdscript_language_server.h:35`；`modules/gdscript/register_types.cpp:170` | §7.1.2 |
 | GDScript 的语言服务器监听编辑器设置或命令行给定的端口，监听失败时只在输出面板打印一条消息 | `modules/gdscript/language_server/gdscript_language_server.cpp:92-100` | §7.1.2 |
 | 编辑器在 Windows 上把扩展库复制为同目录下名字前加 `~` 的副本再加载，复制前删除残留的副本，复制失败就不加载。所以同一项目的第二个编辑器进程加载不了扩展：12-14 在 4.7.2 上开两个编辑器进程实测，第二个报 `Error copying library` 后不加载扩展 | `core/extension/gdextension_library_loader.cpp:199-204`；`platform/windows/os_windows.cpp:486-502` | §7.1.2 |
