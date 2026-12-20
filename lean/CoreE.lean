@@ -6,3 +6,4 @@ import CoreE.Trace
 import CoreE.Proof.Order
 import CoreE.Proof.Cleanup
 import CoreE.Proof.Statement
+import CoreE.Proof.Simulation
