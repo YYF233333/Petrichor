@@ -219,7 +219,30 @@ def runCases : List RunCase := [
   -- Reassigned in a loop: each old value goes at once; at the end b, then a.
   { file := "reloop.e", entry := "spin", args := [.int 2]
     script := [reply 0 [obj 1], reply 0 [obj 2], reply 0 [obj 11], rel, reply 0 [obj 12], rel, rel, rel]
-    expect := "make(1); make(2); make(10); release(obj1); make(11); release(obj11); release(obj2); release(obj12) => ok(2) gives []" }
+    expect := "make(1); make(2); make(10); release(obj1); make(11); release(obj11); release(obj2); release(obj12) => ok(2) gives []" },
+  -- var t, first assigned in a loop: the placeholder goes without a request, then each old value at once.
+  { file := "unset.e", entry := "inloop", args := [.int 3]
+    script := [reply 0 [.full (obj 5)], reply 0 [.full (obj 6)], rel, rel]
+    expect := "find(1); find(2); release(obj5); release(obj6) => ok(3) gives []" },
+  { file := "unset.e", entry := "inloop", args := [.int 3]
+    script := [reply 0 [.empty], reply 0 [.full (obj 6)], rel]
+    expect := "find(1); find(2); release(obj6) => ok(3) gives []" },
+  { file := "unset.e", entry := "inloop", args := [.int 1]
+    expect := " => ok(1) gives []" },
+  -- var t; var c = make(1); if b: t = find(2). t keeps its position before c.
+  { file := "unset.e", entry := "inbranch", args := [.bool true]
+    script := [reply 0 [obj 1], reply 0 [.full (obj 5)], rel, rel]
+    expect := "make(1); find(2); release(obj1); release(obj5) => ok(7) gives []" },
+  { file := "unset.e", entry := "inbranch", args := [.bool false]
+    script := [reply 0 [obj 1], rel]
+    expect := "make(1); release(obj1) => ok(7) gives []" },
+  -- var a = find(1); var c = make(2); if b: a = None. The old a goes at once.
+  { file := "unset.e", entry := "clear", args := [.bool true]
+    script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
+    expect := "find(1); make(2); release(obj5); release(obj2) => ok(7) gives []" },
+  { file := "unset.e", entry := "clear", args := [.bool false]
+    script := [reply 0 [.full (obj 5)], reply 0 [obj 2], rel, rel]
+    expect := "find(1); make(2); release(obj2); release(obj5) => ok(7) gives []" }
 ]
 
 /-- Programs the Core-E check rejects, with the rule they break. -/
