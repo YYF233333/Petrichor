@@ -161,4 +161,20 @@ theorem leaveTo_todo {held : List HoldE} (hu : (held.map (·.tag)).Nodup) (d : N
     rw [e]; exact hu
   exact todo_sublist hu' (List.filter_sublist)
 
+/-- The `join` frame a jump finds defines its label. -/
+theorem findJoin_mem {h : Label} : ∀ {k : List Frame} {defs : List (Label × List JParam × Expr)} {k' : List Frame},
+    findJoin h k = some (defs, k') → h ∈ defs.map Prod.fst
+  | [], _, _, e => by simp [findJoin] at e
+  | f :: k, defs, k', e => by
+    cases f with
+    | join ds =>
+      simp only [findJoin] at e
+      split at e
+      · rename_i hany
+        cases e
+        obtain ⟨d, hd, he⟩ := List.any_eq_true.mp hany
+        exact List.mem_map.mpr ⟨d, hd, beq_iff_eq.mp he⟩
+      · exact findJoin_mem e
+    | _ => simp only [findJoin] at e; exact findJoin_mem e
+
 end CoreE

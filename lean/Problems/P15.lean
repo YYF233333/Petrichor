@@ -387,8 +387,8 @@ private theorem move_holds (A : Agrees cx ke T W eid σ st c fr vs)
     change KontOk cx ke T W y st.kont { c with held := hs } vs
     simp only [KontOk] at k ⊢
     split at k
-    · obtain ⟨d, k, b, l, js, r, vf, e, ej, sub, K⟩ := k
-      exact ⟨d, k, b, l, js, r, vf, e, ej, sub, kr sub K⟩
+    · obtain ⟨d, k, b, l, js, r, vf, e, hm, ej, sub, K⟩ := k
+      exact ⟨d, k, b, l, js, r, vf, e, hm, ej, sub, kr sub K⟩
     · trivial
     · obtain ⟨vf, sub, K⟩ := k
       exact ⟨vf, sub, kr sub K⟩
@@ -564,7 +564,7 @@ private theorem jump_step (A : Agrees cx ke T W eid σ st c fr vs)
     { A with
       depth := hd
       kontTags := fun f hf => A.kontTags f (sl.subset hf)
-      kont := ⟨defs, tail, b, live, joins, rest, vj, rfl, eq, fun v m => sub v (sub' v m), target⟩ }
+      kont := ⟨defs, tail, b, live, joins, rest, vj, rfl, findJoin_mem found, eq, fun v m => sub v (sub' v m), target⟩ }
   obtain ⟨A', val⟩ := move_holds A0 hr (leave_content _ _ _)
   left
   simp only [step, doJump, found, hd]

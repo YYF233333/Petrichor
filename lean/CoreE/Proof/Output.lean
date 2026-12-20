@@ -94,6 +94,12 @@ def defCfg (c : Cfg) (atK : List (EVar × VarId)) (ps : List JParam) (body : Exp
            held := defHeld c (pl.info.modes.zip pl.ys), joins := c.joins ++ plans.map (·.info),
            sk := [.out b (live.map .var)] }
 
+/-- Where a definition's block starts before its body (`start` in `gen`):
+from it `gen` takes what the block carries besides its parameters. -/
+def planStart (c : Cfg) (atK : List (EVar × VarId)) (pl : Plan) (b : BlockId) (live : List VarId) : Cfg :=
+  { c with ctl := .ret [], gam := forget c.gam (atK.map (·.2)), held := defHeld c (pl.info.modes.zip pl.ys),
+           sk := [.out b (live.map .var)] }
+
 /-- What `gen` fixes when it enters `join defs in x` from `c`: the variables
 `held at` takes over, the merge block `b` carrying `live`, and one plan per
 definition, whose block implements the definition's body. -/
@@ -117,6 +123,10 @@ structure JoinOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
     (∀ y ∈ d.2.ys, y ∉ c.live) ∧ d.2.ys.Nodup ∧
     W d.2.info.block.toNat = some (defCfg c atK d.1.2.1 d.1.2.2 d.2 plans b live)
   apart : ∀ d ∈ plans, ∀ d' ∈ plans, d ≠ d' → ∀ y ∈ d.ys, y ∉ d'.ys
+  /-- What a definition's block carries besides its parameters: what its
+  start can read, the merge's `live` among it, so a jump to it keeps them. -/
+  uses : ∀ d ∈ defs.zip plans,
+    d.2.info.uses = ((planStart c atK d.2 b live).carried fun y => cx.sig.owns (T y)).filter fun v => !d.2.ys.contains v
 
 /-- Leaving a `scope` with results `as` to the continuation `k`. -/
 def scopeCfg (c : Cfg) (as : List Atom) (k : List SFrame) : Cfg :=
@@ -378,12 +388,14 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       c.joins.find? (·.label == h) = some j → VarsTyped T as j.params →
       (∀ ma ∈ j.modes.zip as, heldVar c.held ma.2 = (ma.1 != .none)) → c.held = arrival j as →
       Impl cx ke T W c [] (.jump { block := j.block, args := as.toArray })
+  /-- An exit the contract declares (`returnRest`, `checkExit`, the reply
+  and call arms, `park` and the stop self-check check it). -/
   | endOk {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .ok as hand) →
-      Impl cx ke T W c [] (.endOk as.toArray hand.toArray)
+      (exitOf cx .ok).isSome → Impl cx ke T W c [] (.endOk as.toArray hand.toArray)
   | endFault {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .fault as hand) →
-      as.length = 1 → Impl cx ke T W c [] (.endFault (as.headD (.lit .none)) hand.toArray)
+      as.length = 1 → (exitOf cx .fault).isSome → Impl cx ke T W c [] (.endFault (as.headD (.lit .none)) hand.toArray)
   | endStop {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .stop as hand) →
-      as.length = 1 → Impl cx ke T W c [] (.endStop (as.headD (.lit .none)) hand.toArray)
+      as.length = 1 → (exitOf cx .stop).isSome → Impl cx ke T W c [] (.endStop (as.headD (.lit .none)) hand.toArray)
   /-- Releasing `x`: the release request, after a `case` when `x` is an
   `Empty+C`, whose `Empty` arm asks nothing; then block `n` goes on. -/
   | release {c : Cfg} {x : VarId} {todo : List VarId} {next : SNext} {rel : UInt32} {rq : Request} {y : Reply}
