@@ -7,6 +7,12 @@ extends SceneTree
 class Pinger:
 	extends Object
 	signal ping
+	# Stopped when the notification 77 reaches this object.
+	var stops: PetTask
+
+	func _notification(what: int) -> void:
+		if what == 77 and stops != null:
+			stops.stop()
 
 var failures := 0
 var frame_task: PetTask
@@ -35,6 +41,7 @@ func _initialize() -> void:
 	call_depth()
 	reentry()
 	start_waits()
+	stop_checks()
 
 
 # The cases of tests/exec/runs.txt, whose events and exits are those of
@@ -119,6 +126,23 @@ func start_waits() -> void:
 	pinger.ping.emit()
 	check(ping_task.is_done() and ping_task.result() == 2, "the same signal on the task's thread resumes it")
 	pinger.free()
+
+
+# The stop check that the lowering writes into a sync helper: case on the
+# context, and in a task a load of rt.task_plan (tests/exec/k/step1/stop_check.k).
+func stop_checks() -> void:
+	var script := artifact("exec/k/step1/stop_check")
+	var o: Object = script.new()
+	check(o.call("plain") == 5, "a helper called from a sync entry takes the sync arm of its context")
+	var source := Pinger.new()
+	var going := PetExecTest.start_task(script, "checked", [source])
+	source.ping.emit()
+	check(going.is_done() and going.exit_kind() == "ok" and going.result() == 6, "in a task with no stop planned the helper goes on")
+	var stopped := PetExecTest.start_task(script, "checked", [source])
+	source.stops = stopped
+	source.ping.emit()
+	check(stopped.is_done() and stopped.exit_kind() == "stop" and stopped.result() == 0, "a stop asked while the task runs is found by the helper's check, which stops it")
+	source.free()
 
 
 # Connected after the task's wait, so called after it in each emission.
