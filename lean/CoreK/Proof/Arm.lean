@@ -205,8 +205,8 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
     obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hf
     have hk' : k < tb.contract.facts.size := by simpa using hk
     have := forIdx_ok hfk k hk'
-    simp only [Array.getElem?_eq_getElem hk', Option.getD_some, req_ok, List.contains_iff_mem] at this
-    exact fact_subst (hfacts _ this) hsub
+    simp only [Array.getElem?_eq_getElem hk', Option.getD_some, req_ok] at this
+    exact fact_subst (knows_holds this hfacts) hsub
 
 /-- Binding the payload names of an arm, which are defined only there. -/
 theorem bind_binds {cx : Ctx} (hback : validateSitesBack cx = .ok ()) {env : Env}

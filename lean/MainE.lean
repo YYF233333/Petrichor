@@ -114,6 +114,19 @@ def runBoth (c : RunCase) : IO Bool := do
   if gotE != gotK then return ← report false path s!"{c.entry}: Core-E {gotE}, Core-K {gotK}"
   report (gotE == c.expect) path s!"{c.entry}: {gotE}"
 
+/-- Entries whose lowering runs no check of the named primitive: its
+precondition is a fact on literals that holds. -/
+def uncheckedCases : List (String × String × String) := [("div.e", "quot7", "divisorOk")]
+
+def unchecked (file entry prim : String) : IO Bool := do
+  let path := fixtureDir / file
+  let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
+  let some ke := (lowerE p).entries.find? (·.name == entry) | report false path s!"no entry {entry}"
+  let used := ke.blocks.any fun b => b.stmts.any fun
+    | .pure _ _ op _ => op.name == prim
+    | _ => false
+  report (!used) path s!"{entry}: runs {if used then "a" else "no"} {prim} check"
+
 /-- The lowering of every fixture passes Core-K admission (`check`). -/
 def admitted (path : System.FilePath) : IO Bool := do
   let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
@@ -255,6 +268,11 @@ def runCases : List RunCase := [
   { file := "div.e", entry := "quot", args := [.int 7, .int 0]
     script := [reply 0 [obj 5], reply 0 [.fault 4], rel]
     expect := "make(1); failDiv(site); release(obj5) => fault(fault4) gives []" },
+  -- A literal divisor that is not 0 needs no check; a literal 0 is still checked.
+  { file := "div.e", entry := "quot7", args := [.int 15]
+    expect := " => ok(2) gives []" },
+  { file := "div.e", entry := "quot0", args := [.int 15], script := [reply 0 [.fault 4]]
+    expect := "failDiv(site) => fault(fault4) gives []" },
   -- var t: Node, first assigned in a loop: Full takes over the new value's holding; n is
   -- still usable without it.
   { file := "unset.e", entry := "wrap", args := [.int 2]
@@ -346,6 +364,9 @@ def main (args : List String) : IO UInt32 := do
   for (f, msg) in rejectCases do
     total := total + 1
     unless ← rejects f msg do failed := failed + 1
+  for (f, en, q) in uncheckedCases do
+    total := total + 1
+    unless ← unchecked f en q do failed := failed + 1
   for c in runCases do
     total := total + 1
     unless ← runBoth c do failed := failed + 1

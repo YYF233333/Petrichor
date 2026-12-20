@@ -111,6 +111,38 @@ def CArg.eval (env : Env) : CArg → Option Value
 def Fact.Holds (env : Env) (f : Fact) : Prop :=
   ∃ q, Prim.byName f.pred = some q ∧ ∃ vs, f.args.toList.mapM (CArg.eval env) = some vs ∧ q.eval vs = some (.bool true)
 
+theorem mapM_lit (env : Env) : ∀ (l : List CArg) (vs : List Value),
+    l.mapM CArg.litValue = some vs → l.mapM (CArg.eval env) = some vs
+  | [], vs, h => by simpa using h
+  | .lit c :: l, vs, h => by
+    simp only [List.mapM_cons, CArg.litValue] at h
+    cases hc : c.value with
+    | none => simp [hc] at h
+    | some v =>
+      cases hl : l.mapM CArg.litValue with
+      | none => simp [hc, hl] at h
+      | some ws =>
+        simp only [hc, hl, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq] at h
+        simp [CArg.eval, hc, mapM_lit env l ws hl, h]
+  | .var _ :: _, _, h | .pos _ :: _, _, h => by simp [CArg.litValue] at h
+
+/-- A fact on literals alone that its primitive makes true holds everywhere. -/
+theorem Fact.ground_holds {f : Fact} (h : f.ground = true) (env : Env) : f.Holds env := by
+  unfold Fact.ground at h
+  split at h
+  · rename_i q vs hq hvs
+    exact ⟨q, hq, vs, mapM_lit env _ vs hvs, by simpa using h⟩
+  · simp at h
+
+/-- What a block knows holds there. -/
+theorem knows_holds {cx : Ctx} {b : Nat} {extra : List Fact} {f : Fact} {env : Env}
+    (h : cx.knows b extra f = true) (hf : ∀ g ∈ (cx.facts b).toList ++ extra, g.Holds env) :
+    f.Holds env := by
+  simp only [Ctx.knows, Bool.or_eq_true, List.contains_iff_mem] at h
+  rcases h with h | h
+  · exact Fact.ground_holds h env
+  · exact hf f h
+
 theorem Prim.byName_name (q : Prim) : Prim.byName q.name = some q := by
   cases q <;> rfl
 

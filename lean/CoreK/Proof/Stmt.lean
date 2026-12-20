@@ -299,9 +299,9 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           | none => rfl
           | some pre =>
             simp only [preFact, hpre, Option.map_some, Option.all_some] at hdom
-            have hf : factOf pre.check (pre.args.map fun k => args[k]?.getD (.lit .none)) ∈
-                ((ctxOf p fr.entry).facts fr.block).toList := by simpa using hdom
-            obtain ⟨ws, hws, hw⟩ := factOf_holds_iff (hrel.facts _ hf)
+            have hf : (factOf pre.check (pre.args.map fun k => args[k]?.getD (.lit .none))).Holds fr.env :=
+              knows_holds (extra := []) hdom fun g hg => hrel.facts _ (by simpa using hg)
+            obtain ⟨ws, hws, hw⟩ := factOf_holds_iff hf
             have hpick := evalAtoms_pick (as := args.toList) hvs (ks := pre.args)
               (fun k hk => by have := Prim.pre_args_lt pr hpre k hk; simp at hlen ⊢; omega)
             simp only [Array.getElem?_toList] at hpick

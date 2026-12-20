@@ -528,6 +528,13 @@ def refineS (held : List (Nat × VarId)) (x : VarId) (zs : List VarId) : List (N
   | [z] => held.map fun (l, y) => (l, if y == x then z else y)
   | _ => held.filter (·.2 != x)
 
+/-- The operands of `q`'s check, for a precondition `pr` of `q` on operands `as`. -/
+def checkArgs (pr : PrimPre) (as : List Atom) : List Atom := pr.args.map fun k => as.getD k (.lit .none)
+
+/-- Primitive `q` on `as` runs without a check: it has no precondition, or its
+precondition is a fact on literals alone that holds. -/
+def preKnown (q : Prim) (as : List Atom) : Bool := q.pre.all fun pr => (factOf pr.check (checkArgs pr as)).ground
+
 /-- The holdings after `Full(a)` builds `x`: `a`'s holding, if any, moves to `x`. -/
 def fullHeld (held : List (Nat × VarId)) (x : VarId) : Atom → List (Nat × VarId)
   | .var y => refineS held y [x]
@@ -746,11 +753,13 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     match q.pre with
     | none => return run
     | some pr => do
+      let checked := checkArgs pr as
+      -- A check on literals alone that holds is left out: Core-K admission knows it.
+      if (factOf pr.check checked).ground then return run
       -- The check first: where it is false, the op is the error its row names, at its site.
       let some r := cx.p.failOf pr.fault | throw s!"no request raises {pr.fault}"
       let bt := cx.sig.findTy .bool
       need (bt != noRef) "bool is not declared"
-      let checked := pr.args.map fun k => as.getD k (.lit .none)
       let good ← openBlock "ok" c []
       setBlock good.block [] good.uses c.held run [factOf pr.check checked]
       let bad ← openBlock "bad" c []

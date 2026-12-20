@@ -21,7 +21,7 @@ local check before use, so a wrong computation can only reject a program, never
 admit one. Scope is local: a block sees its parameters, the variables its
 contract carries over, and what it defines itself.
 -/
-import CoreK.Syntax
+import CoreK.Value
 
 namespace CoreK
 
@@ -275,6 +275,17 @@ def CArg.ofAtom : Atom → CArg
 /-- That primitive `q` gives `true` on `as`. -/
 def factOf (q : Prim) (as : List Atom) : Fact := { pred := q.name, args := (as.map CArg.ofAtom).toArray }
 
+def CArg.litValue : CArg → Option Value
+  | .lit l => l.value
+  | _ => none
+
+/-- A fact on literals alone whose primitive gives `true` on them: it holds
+wherever it is read, so no block has to list it. -/
+def Fact.ground (f : Fact) : Bool :=
+  match Prim.byName f.pred, f.args.toList.mapM CArg.litValue with
+  | some q, some vs => q.eval vs == some (.bool true)
+  | _, _ => false
+
 /-- The precondition of primitive `q` on operands `args`, if it has one. -/
 def preFact (q : Prim) (args : Array Atom) : Option Fact :=
   q.pre.map fun pr => factOf pr.check (pr.args.map fun k => args[k]?.getD (.lit .none))
@@ -290,6 +301,10 @@ def substFact (params : Array (VarId × TyId)) (args : Array Atom) (f : Fact) : 
 
 /-- The facts block `b` needs on arrival, and knows throughout. -/
 def Ctx.facts (cx : Ctx) (b : Nat) : Array Fact := ((cx.e.blocks[b]?).map (·.contract.facts)).getD #[]
+
+/-- Whether fact `f` is known in block `b`, at an edge that also learns `extra`. -/
+def Ctx.knows (cx : Ctx) (b : Nat) (extra : List Fact) (f : Fact) : Bool :=
+  f.ground || ((cx.facts b).toList ++ extra).contains f
 
 /-- What the `true` arm of a `case` on `x` at the edge of block `b` (after `n`
 statements) learns: if statement `j` of this block defined `x` as a
@@ -334,7 +349,7 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
         req (cx.atomKindOk b i (args[j]?.getD (.lit .none)) (sig.args.getD j .other)) w .inv1 "operand"
           fun _ => s!"statement {i}: operand {j} of {op.name}"
       req (k == sig.res) w .inv1 "result" fun _ => s!"statement {i}: {op.name} result type"
-      req ((preFact prim args).all (cx.facts b).contains) w .inv1 "domain"
+      req ((preFact prim args).all (cx.knows b [])) w .inv1 "domain"
         fun _ => s!"statement {i}: {op.name} runs where its precondition is not known"
       return S
   | .load _ ty op args =>
@@ -385,7 +400,7 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (extra : 
   req ((S.map Atom.var).isPerm (tb.contract.holds.toList.map (substParam tb.params t.args))) w .inv2 "edge-holds"
     fun _ => s!"holdings on the edge to {tb.name} differ from its contract"
   forIdx tb.contract.facts.size fun j =>
-    req (((cx.facts b).toList ++ extra).contains (substFact tb.params t.args (tb.contract.facts[j]?.getD default)))
+    req (cx.knows b extra (substFact tb.params t.args (tb.contract.facts[j]?.getD default)))
       w .inv1 "edge-facts" fun _ => s!"fact {j} of {tb.name} is not known on the edge"
 
 /-- One arm: payload names typed by `tys`, positions `give` acquire holdings. -/
