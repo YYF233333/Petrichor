@@ -23,7 +23,7 @@ English: [v0.5.0](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/gettin
 | Android | arm64、arm32、x86_64、x86（需要 Android 7.0 及以上） | 模拟器上，Godot 4.7 和 4.8 测 x86_64 和 x86，4.5 只测 x86_64 |
 | Web | wasm32，带线程与不带线程 | 无头 Chromium，Godot 4.5 到 4.8 |
 
-导出到 Web 时，在 Web 导出预设里勾选 **Extensions Support**。Godot 的 Web 模板只在这个模式下加载扩展，没勾选时 Petrichor 会报错并停止导出。Android 在各 Godot 版本上都需要 7.0（API 24）及以上。ARM 架构的 Android 库还没有实际运行过，因为 CI 没有 ARM 模拟器。插件包里也有 iOS 的库，但还没在真机或模拟器上跑过，所以暂不支持 iOS。
+导出到 Web 时，在 Web 导出预设里勾选 **Extensions Support**。Godot 的 Web 模板只在这个模式下加载扩展。没勾选时 Petrichor 会在导出时报错，但导出不会因此停止，导出的游戏也运行不了 `.pet` 脚本。Android 在各 Godot 版本上都需要 7.0（API 24）及以上。ARM 架构的 Android 库还没有实际运行过，因为 CI 没有 ARM 模拟器。插件包里也有 iOS 的库，但还没在真机或模拟器上跑过，所以暂不支持 iOS。
 
 ## 安装与运行
 
