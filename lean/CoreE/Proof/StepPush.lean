@@ -22,7 +22,7 @@ theorem step_push {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
       Impl cx ke T W { c with ctl := .eval x, sk := sf :: c.sk } ss ed)
     (hrel : ∀ ctx, FrameRel ctx f sf)
     (hok : ∀ vs ls, scopeOk cx.e vs ls e = .ok () → FrameOk cx.e vs ls f ∧ scopeOk cx.e vs ls x = .ok ())
-    (hdepth : depth (f :: st.kont) = depth st.kont) (hμ : x.sz + f.sz < e.sz) :
+    (hdepth : depth (f :: st.kont) = depth st.kont) (hevs : f.evs = []) (hμ : x.sz + f.sz < e.sz) :
     SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) y ∧ μE (tE cx.p cx.e h (st, tr)) < μE (st, tr) := by
   obtain ⟨htr, hst, hsto, hm⟩ := hR
   simp only at hrun hc htr hst hsto hm
@@ -52,6 +52,12 @@ theorem step_push {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               ledger := M.ledger
               tags := M.tags
               envTags := M.envTags
+              kontTags := by
+                intro g hg ev hev
+                rcases List.mem_cons.mp hg with rfl | hg
+                · rw [hevs] at hev; cases hev
+                · exact M.kontTags g hg ev hev
+              ctlTags := by intro ev hev; simp [Ctl.evs] at hev
               depth := by rw [hdepth]; exact M.depth
               kont := ⟨vs, fun _ h => h, KontRel.frame (hrel _) hfo hvf hk⟩
               labels := M.labels }
@@ -71,7 +77,7 @@ theorem step_values {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Op
       | _ => simp_all)
     (fun _ => ⟨rfl, .nil⟩)
     (fun vs ls h => by simpa [scopeOk, scopeOks, FrameOk, except_bind_ok, and_comm] using h)
-    (by simp [depth]) (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
+    (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
 
 theorem step_let {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
     {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {xs : List EVar} {x b : Expr}
@@ -90,7 +96,7 @@ theorem step_let {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Optio
       cases hb : bindNames cx.e vs xs with
       | error _ => rw [hb] at h2; cases h2
       | ok vs' => rw [hb] at h2; exact ⟨⟨vs', hb, h2⟩, h1⟩)
-    (by simp [depth]) (by simp [Expr.sz, Frame.sz]; omega)
+    (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz]; omega)
 
 theorem step_seq {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
     {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {a b : Expr}
@@ -104,7 +110,7 @@ theorem step_seq {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Optio
       | _ => simp_all)
     (fun _ => rfl)
     (fun vs ls h => by simpa [scopeOk, FrameOk, except_bind_ok, and_comm] using h)
-    (by simp [depth]) (by simp [Expr.sz, Frame.sz]; omega)
+    (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz]; omega)
 
 theorem step_await {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
     {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {x : Expr} {l : String}
@@ -118,7 +124,7 @@ theorem step_await {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opt
       | _ => simp_all)
     (fun _ => trivial)
     (fun vs ls h => by simpa [scopeOk, FrameOk] using h)
-    (by simp [depth]) (by simp [Expr.sz, Frame.sz])
+    (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz])
 
 theorem step_fail {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
     {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {x : Expr} {l : String}
@@ -132,7 +138,7 @@ theorem step_fail {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
       | _ => simp_all)
     (fun _ => trivial)
     (fun vs ls h => by simpa [scopeOk, FrameOk] using h)
-    (by simp [depth]) (by simp [Expr.sz, Frame.sz])
+    (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz])
 
 theorem step_op {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
     {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {o : Op} {x : Expr}
@@ -147,7 +153,7 @@ theorem step_op {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option
       | _ => simp_all)
     (fun _ => ⟨rfl, rfl, .nil⟩)
     (fun vs ls h => by simpa [scopeOk, scopeOks, FrameOk, except_bind_ok, and_comm] using h)
-    (by simp [depth]) (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
+    (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
 
 theorem step_jump {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
     {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {lb : Label} {x : Expr}
@@ -167,7 +173,7 @@ theorem step_jump {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
         exact ⟨⟨hl, h.2⟩, h.1⟩
       · simp [scopeOk, hl] at h
         cases h)
-    (by simp [depth]) (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
+    (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
 
 theorem step_ret {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
     {h : THost} {st : State} {tr : List Event} {y : CoreK.State × List Event} {x : Expr} {xs : List Expr}
@@ -181,6 +187,6 @@ theorem step_ret {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Optio
       | _ => simp_all)
     (fun _ => ⟨rfl, .nil⟩)
     (fun vs ls h => by simpa [scopeOk, scopeOks, FrameOk, except_bind_ok, and_comm] using h)
-    (by simp [depth]) (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
+    (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
 
 end CoreE

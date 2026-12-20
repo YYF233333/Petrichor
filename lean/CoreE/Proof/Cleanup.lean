@@ -82,10 +82,11 @@ theorem exitAll_rel {σ : Nat → VarId} {hE : List HoldE} {hS : List (Nat × Va
   rw [List.map_reverse, LRel.vars hr]
 
 /-- A Core-E value and the atom the lowering keeps for it agree on which
-holding, if any, comes with them. -/
+holding, if any, comes with them: a value whose tag is held is the variable
+holding it, and a held variable's value carries that holding's tag. -/
 def ValRel (σ : Nat → VarId) (hE : List HoldE) (hS : List (Nat × VarId)) (v : EV) (a : Atom) : Prop :=
   (∀ t, v.tag = some t → hE.any (·.tag == t) = true → a = .var (σ t)) ∧
-  (∀ x, a = .var x → hS.any (·.2 == x) = true → ∃ t, v.tag = some t ∧ σ t = x)
+  (∀ x, a = .var x → hS.any (·.2 == x) = true → ∃ t, v.tag = some t ∧ σ t = x ∧ hE.any (·.tag == t) = true)
 
 /-- `σ` tells the holdings of `hE` apart. -/
 def Distinct (σ : Nat → VarId) (hE : List HoldE) : Prop :=

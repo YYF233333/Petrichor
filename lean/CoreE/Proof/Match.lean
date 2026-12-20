@@ -66,6 +66,7 @@ def FrameOk (e : EEntry) (vs : List EVar) (ls : List Label) : Frame → Prop
   | .let_ xs b => ∃ vs', bindNames e vs xs = .ok vs' ∧ scopeOk e vs' ls b = .ok ()
   | .seq b => scopeOk e vs ls b = .ok ()
   | .case arms => scopeArms e vs ls arms = .ok ()
+  | .replace y => y ∈ vs
   | _ => True
 
 /-- A Core-E continuation, the static one, the `join` definitions in scope and
@@ -138,6 +139,21 @@ def CodeAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
     blk.edge = .ask (opRef rq.name rel) #[.var o] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }] ∧
     evalAtom fr.env (.var x) = some (.full w) ∧ evalAtom fr.env (.var o) = some w)
 
+/-- The values a continuation frame holds. -/
+def Frame.evs : Frame → List EV
+  | .values d _ | .op _ d _ | .jump _ d _ | .ret d _ => d
+  | _ => []
+
+/-- The values the control holds. -/
+def Ctl.evs : Ctl → List EV
+  | .ret vs | .exec _ vs => vs
+  | .park t => [t]
+  | .clean _ (.ret vs) | .clean _ (.jump _ vs) => vs
+  | _ => []
+
+/-- Every holding tag that `ev` carries is below `n`. -/
+def EV.Below (n : Nat) (ev : EV) : Prop := ∀ t, ev.tag = some t → t < n
+
 /-- The renaming and both sides at one moment. -/
 def Match.ctx (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) : Ctx :=
   ⟨σ, sE.held, c.held, sE.env, fr.env⟩
@@ -158,6 +174,8 @@ structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
   ledger : fr.held.Perm (sE.held.flatMap (·.val.tokens))
   tags : ∀ h ∈ sE.held, h.tag < sE.tags
   envTags : ∀ (v : Nat) (ev : EV) (t : Nat), (sE.env[v]?).join = some ev → ev.tag = some t → t < sE.tags
+  kontTags : ∀ f ∈ sE.kont, ∀ ev ∈ f.evs, ev.Below sE.tags
+  ctlTags : ∀ ev ∈ sE.ctl.evs, ev.Below sE.tags
   depth : depth sE.kont = c.lvl
   kont : KontOk cx ke T W (Match.ctx σ sE c fr) sE.kont c vs
   labels : (c.joins.map (·.label)).Nodup
