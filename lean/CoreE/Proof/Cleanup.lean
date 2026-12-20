@@ -135,4 +135,30 @@ theorem takeTag_rel {σ : Nat → VarId} {hE : List HoldE} {hS : List (Nat × Va
   · have : σ h.tag ≠ σ t := fun e => h1 (he0 ▸ hd h hm h0 hm0 (he0 ▸ e))
     rw [bne_iff_ne.mpr h1, bne_iff_ne.mpr this]
 
+/-- A cleanup of some of the holdings, last established first, releases each
+held tag once. -/
+theorem todo_sublist {held rem : List HoldE} (hu : (held.map (·.tag)).Nodup) (hs : rem.Sublist held) :
+    ((rem.map (·.tag)).reverse).Nodup ∧ ∀ t ∈ (rem.map (·.tag)).reverse, held.any (·.tag == t) = true := by
+  refine ⟨(List.reverse_perm _).symm.nodup_iff.mp (hu.sublist (hs.map _)), fun t ht => ?_⟩
+  obtain ⟨h, hm, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp ht)
+  exact List.any_eq_true.mpr ⟨h, hs.subset hm, by simp⟩
+
+@[simp] theorem EEnv.size_bind : ∀ (env : Array (Option EV)) (xs : List EVar) (vs : List EV),
+    (EEnv.bind env xs vs).size = env.size
+  | _, [], _ => rfl
+  | _, _ :: _, [] => rfl
+  | env, x :: xs, v :: vs => by simp [EEnv.bind, EEnv.size_bind _ xs vs]
+
+/-- Leaving scopes for a `jump` keeps every holding and releases each tag it
+lists once. -/
+theorem leaveTo_todo {held : List HoldE} (hu : (held.map (·.tag)).Nodup) (d : Nat) (keep : List Nat) :
+    (leaveTo held d keep).2.Nodup ∧
+      ∀ t ∈ (leaveTo held d keep).2, (leaveTo held d keep).1.any (·.tag == t) = true := by
+  have hu' : ((leaveTo held d keep).1.map (·.tag)).Nodup := by
+    have e : (leaveTo held d keep).1.map (·.tag) = held.map (·.tag) := by
+      simp only [leaveTo, List.map_map]
+      congr 1; funext h; simp only [Function.comp]; split <;> rfl
+    rw [e]; exact hu
+  exact todo_sublist hu' (List.filter_sublist)
+
 end CoreE

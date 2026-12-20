@@ -134,18 +134,37 @@ def KontOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
   | .clean _ (.exit ..) => True
   | _ => ∃ vf, (∀ v ∈ vf, v ∈ vs) ∧ KontRel cx ke T W x kE c.sk c.joins vf
 
-/-- Where the Core-K frame stands: at the code `gen` emits from `c`, or, while
-Core-E waits to release an `Empty+C` holding whose value is `Full(w)`, past the
-`case` of the release chain at the block that asks the release of `w`. -/
-def CodeAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg) (fr : CoreK.Frame) : Prop :=
+/-- Core-K waits at the request Core-E is about to make, past what the code
+from `c` runs first, with no statement left in its block: a request's `ask`
+after its precondition checks, which hold of its operands on `store`; or a
+release's `ask` after the `case` of an `Empty+C` and the `view` the request
+may need, on the released value. Core-E stays while no reply comes, so Core-K
+must be able to stand here. -/
+def WaitAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (store : Store) (c : Cfg)
+    (fr : CoreK.Frame) : Prop :=
+  ∃ blk, ke.blocks[fr.block]? = some blk ∧ fr.pc = blk.stmts.size ∧
+    ((∃ (r : UInt32) (l : String) (as : List Atom) (rq : Request) (vals : List Value),
+        c.ctl = .exec (.ask r) l as ∧ cx.sig.requests[r.toNat]? = some rq ∧
+        OpImpl cx ke T W c [] [] blk.edge ∧ evalAtoms fr.env as = some vals ∧
+        ∀ pr ∈ rq.pres, pr.holds cx.sig store vals = true) ∨
+     (∃ (x : VarId) (todo : List VarId) (next : SNext) (rel : UInt32) (rq : Request) (y : Reply) (n : BlockId)
+        (o : VarId) (w : Value), c.ctl = .clean (x :: todo) next ∧
+        cx.p.releaseOf (T x) = some rel ∧ cx.sig.requests[rel.toNat]? = some rq ∧ rq.replies[0]? = some y ∧
+        Params ke T n.toNat [] ∧
+        W n.toNat = some { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] } ∧
+        blk.edge = .ask (opRef rq.name rel) #[.var o] "ℓ"
+          #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }] ∧
+        evalAtom fr.env (.var o) = some w ∧
+        match cx.sig.kindOf (T x) with
+        | .opt _ => evalAtom fr.env (.var x) = some (.full w)
+        | _ => evalAtom fr.env (.var x) = some w))
+
+/-- Where the Core-K frame stands: at the code `gen` emits from `c`, or waiting
+at the request Core-E is about to make (`WaitAt`). -/
+def CodeAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (store : Store) (c : Cfg)
+    (fr : CoreK.Frame) : Prop :=
   (∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge) ∨
-  (∃ (x : VarId) (todo : List VarId) (next : SNext) (br n : BlockId) (z o : VarId) (w : Value) (rq : Request)
-      (rel : UInt32) (y : Reply) (blk : Block), c.ctl = .clean (x :: todo) next ∧
-    Impl cx ke T W c [] (.case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n, args := #[] } },
-      { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }]) ∧
-    fr.block = br.toNat ∧ fr.pc = 0 ∧ ke.blocks[br.toNat]? = some blk ∧ blk.stmts = #[] ∧
-    blk.edge = .ask (opRef rq.name rel) #[.var o] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }] ∧
-    evalAtom fr.env (.var x) = some (.full w) ∧ evalAtom fr.env (.var o) = some w)
+  WaitAt cx ke T W store c fr
 
 /-- The values a continuation frame holds. -/
 def Frame.evs : Frame → List EV
@@ -186,6 +205,8 @@ structure Agrees (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   envTags : ∀ (v : Nat) (ev : EV) (t : Nat), (sE.env[v]?).join = some ev → ev.tag = some t → t < sE.tags
   kontTags : ∀ f ∈ sE.kont, ∀ ev ∈ f.evs, ev.Below sE.tags
   envSize : fr.env.size = ke.vars.size
+  /-- Core-E's environment has a place for every variable of the entry. -/
+  envESize : sE.env.size = cx.e.vars.size
   depth : depth sE.kont = c.lvl
   kont : KontOk cx ke T W (Match.ctx σ sE c fr) sE.kont c vs
   labels : (c.joins.map (·.label)).Nodup
@@ -202,8 +223,10 @@ agree, where the frame's remaining code is what `gen` emits from `c`. -/
 structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
     (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) (vs : List EVar) : Prop
     extends Agrees cx ke T W eid σ sE c fr vs where
-  code : CodeAt cx ke T W c fr
+  code : CodeAt cx ke T W sE.store c fr
   ctl : CtlRel cx (Match.ctx σ sE c fr) sE.ctl c.ctl
+  /-- What a cleanup still releases is held, each once. -/
+  todo : ∀ todo n, sE.ctl = .clean todo n → todo.Nodup ∧ ∀ t ∈ todo, sE.held.any (·.tag == t) = true
   wellScoped : ∀ e', sE.ctl = .eval e' → scopeOk cx.e vs (c.joins.map (·.label)) e' = .ok ()
   ctlTags : ∀ ev ∈ sE.ctl.evs, ev.Below sE.tags
 
@@ -253,11 +276,12 @@ def callCfg (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (held1 : List 
   { c with ctl := .ret [], held := held1,
            gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
 
-/-- A caller of entry `eid` suspended at `op[direct f]`: the Core-E state as
-`callE` keeps it, the callee's holdings taken, and the Core-K frame at the
-`call` edge `gen` emits for it, which agree on the configuration that
-receives the callee's exit. The store is the callee's. -/
-structure CallerMatch (w : Wit) (eid : Nat) (sE : State) (fr : CoreK.Frame) : Prop where
+/-- A caller of entry `eid` suspended at `op[direct f]` with `f` the entry
+`callee` above it on the stack: the Core-E state as `callE` keeps it, the
+callee's holdings taken, and the Core-K frame at the `call` edge `gen` emits
+for it, which agree on the configuration that receives the callee's exit. The
+store is the callee's. -/
+structure CallerMatch (w : Wit) (eid callee : Nat) (sE : State) (fr : CoreK.Frame) : Prop where
   run : sE.status = .run
   call : ∃ (f : UInt32) (args : List EV) (c : Cfg) (l : String) (as : List Atom) (fe : EEntry) (ce : Contract)
       (held1 : List (Nat × VarId)) (blk : Block) (σ : Nat → VarId) (vs : List EVar),
@@ -266,16 +290,19 @@ structure CallerMatch (w : Wit) (eid : Nat) (sE : State) (fr : CoreK.Frame) : Pr
     takeS c.held as (w.cx.sig.ownPos ce.inputs).toList = some held1 ∧
     w.ke.blocks[fr.block]? = some blk ∧ OpImpl w.cx w.ke w.T w.W c [] (blk.stmts.toList.drop fr.pc) blk.edge ∧
     Agrees w.cx w.ke w.T w.W eid σ sE (callCfg w.cx c as ce held1) fr vs
+  /-- What it calls is the entry above it. -/
+  target : ∀ f args, sE.ctl = .exec (.direct f) args → f.toNat = callee
 
 /-- The relation of theorem 2 between traced runs of program `p` and its
 lowering: the top frames are related as `SimRel` relates an entry run alone,
-and while the top runs, each suspended Core-E caller matches the Core-K frame
-at the same depth. -/
+and while the top runs, each suspended Core-E caller, a call of the entry
+above it, matches the Core-K frame at the same depth. -/
 def SimRelP (p : EProgram) (wit : Nat → Wit) (x : Run × List Event) (y : CoreK.State × List Event) : Prop :=
   x.1.entry < p.entries.size ∧
   SimRel (wit x.1.entry).cx (wit x.1.entry).ke (wit x.1.entry).T (wit x.1.entry).W x.1.entry
     (x.1.top, x.2) ({ y.1 with stack := y.1.stack.take 1 }, y.2) ∧
-  (x.1.top.status = .run → LRel (fun cl fr => cl.entry < p.entries.size ∧
-    CallerMatch (wit cl.entry) cl.entry cl.st fr) x.1.calls (y.1.stack.drop 1))
+  (x.1.top.status = .run → LRel (fun (cl : Caller × Nat) fr => cl.1.entry < p.entries.size ∧
+    CallerMatch (wit cl.1.entry) cl.1.entry cl.2 cl.1.st fr)
+    (x.1.calls.zip (x.1.entry :: x.1.calls.map (·.entry))) (y.1.stack.drop 1))
 
 end CoreE

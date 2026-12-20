@@ -753,6 +753,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       return body
     | .join defs x => do
       need (defs.all fun (_, ps, _) => ps.all fun (_, t, _) => cx.sig.subsetTy t) "a join parameter has a type outside the subset"
+      -- A holding has one place: two parameters of a definition cannot both take over `y`'s.
+      need (defs.all fun (_, ps, _) =>
+          let ys := ps.filterMap fun (_, _, m) => match m with | .at y => some y | _ => none
+          ys.eraseDups.length == ys.length) "two parameters take over the same holding"
       -- `held at y`: the holding of `y` is taken over; `y` is not used in the
       -- definitions or after the `join`.
       let atVars := defs.flatMap fun (_, ps, _) => ps.filterMap fun (_, _, m) =>

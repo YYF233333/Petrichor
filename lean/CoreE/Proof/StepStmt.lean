@@ -30,13 +30,12 @@ theorem mem_live_held {c : Cfg} {z : VarId} (h : z ∈ c.held.map (·.2)) : z �
   rw [List.mem_eraseDups]
   exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ h)))
 
-/-- The code at a frame whose configuration is not releasing. -/
-theorem codeAt_first {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {c : Cfg}
-    {fr : CoreK.Frame} (h : CodeAt cx ke T W c fr) (hc : ∀ x todo next, c.ctl ≠ .clean (x :: todo) next) :
-    ∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge := by
-  rcases h with h | ⟨x, todo, next, _, _, _, _, _, _, _, _, _, h1, -⟩
-  · exact h
-  · exact absurd h1 (hc x todo next)
+/-- The code at a frame whose configuration neither asks nor releases. -/
+theorem codeAt_first {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {store : Store} {c : Cfg}
+    {fr : CoreK.Frame} (h : CodeAt cx ke T W store c fr) (hc : ∀ x todo next, c.ctl ≠ .clean (x :: todo) next)
+    (hask : ∀ r l as, c.ctl ≠ .exec (.ask r) l as := by intro _ _ _ e; simp_all) :
+    ∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge :=
+  h.impl hask hc
 
 /-- The statement at a frame whose remaining code starts with it. -/
 theorem stmt_at {blk : Block} {pc : Nat} {s : Stmt} {ss : List Stmt} (h : blk.stmts.toList.drop pc = s :: ss) :
@@ -162,6 +161,8 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
             held := M.held
             distinct := M.distinct
             unique := M.unique
+            envESize := M.envESize
+            todo := fun _ _ h => by cases h
             vals := by
               intro hh hm
               obtain ⟨hv, hty⟩ := M.vals hh hm

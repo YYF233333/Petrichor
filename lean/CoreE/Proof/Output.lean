@@ -52,7 +52,8 @@ structure JumpOk (T : VarId → TyId) (c : Cfg) (h : Label) (as : List Atom) (j 
 
 /-- The checks of `returnRest`: `rest` is what the `ok` exit leaves. -/
 def ReturnOk (cx : LCx) (c : Cfg) (as : List Atom) (rest : List (Nat × VarId)) : Prop :=
-  (exitOf cx .ok).isSome ∧ takeS c.held as (cx.sig.ownPos cx.c.outputs).toList = some rest
+  (exitOf cx .ok).isSome ∧ takeS c.held as (cx.sig.ownPos cx.c.outputs).toList = some rest ∧
+    as.length = cx.c.outputs.size
 
 /-- The holdings after `replace(x, _)` returns `r`: `r`'s takes `xk`'s position
 and level, and `xk`'s goes last, to be released. -/
@@ -380,9 +381,9 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   | endOk {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .ok as hand) →
       Impl cx ke T W c [] (.endOk as.toArray hand.toArray)
   | endFault {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .fault as hand) →
-      Impl cx ke T W c [] (.endFault (as.headD (.lit .none)) hand.toArray)
+      as.length = 1 → Impl cx ke T W c [] (.endFault (as.headD (.lit .none)) hand.toArray)
   | endStop {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .stop as hand) →
-      Impl cx ke T W c [] (.endStop (as.headD (.lit .none)) hand.toArray)
+      as.length = 1 → Impl cx ke T W c [] (.endStop (as.headD (.lit .none)) hand.toArray)
   /-- Releasing `x`: the release request, after a `case` when `x` is an
   `Empty+C`, whose `Empty` arm asks nothing; then block `n` goes on. -/
   | release {c : Cfg} {x : VarId} {todo : List VarId} {next : SNext} {rel : UInt32} {rq : Request} {y : Reply}
@@ -438,6 +439,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       sto.empty = some k → cx.p.failOf k = some r → x ∉ c.live → T x = slotTy cx.sig s →
       ArmTo ke T W c.live arm "Full" [sto.content] (fun ps => { c with ctl := .ret (ps.map .var) }) →
       Params ke T bad.toNat [] → W bad.toNat = some { c with ctl := .exec (.ask r) l [.lit (.loc l)] } →
+      as.length = sto.locators.size →
       OpImpl cx ke T W c [] [.load x (slotTy cx.sig s) (opRef sto.name s) as.toArray]
         (.case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad, args := #[] } }, arm])
   /-- `view T`: the same value; where `T` carries a holding, the operand's
@@ -452,13 +454,13 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       as.getLast? = some new → (cx.sig.owns sto.content = true → heldVar c.held new = true) →
       x ∉ c.live → T x = slotTy cx.sig s →
       Impl cx ke T W { c with ctl := .ret [.var x], gam := forget c.gam (movedVars c.held [new]), held := if cx.sig.owns sto.content then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held }
-        ss ed →
+        ss ed → as.length = sto.locators.size + 1 →
       OpImpl cx ke T W c [] (.swap x (slotTy cx.sig s) (opRef sto.name s) as.dropLast.toArray (some new) :: ss) ed
   | swapOut {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {x : VarId}
       {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapOut s) l as → cx.sig.storages[s.toNat]? = some sto →
       x ∉ c.live → T x = slotTy cx.sig s →
       Impl cx ke T W { c with ctl := .ret [.var x], held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held }
-        ss ed →
+        ss ed → as.length = sto.locators.size →
       OpImpl cx ke T W c [] (.swap x (slotTy cx.sig s) (opRef sto.name s) as.toArray none :: ss) ed
   /-- A request: one arm per reply, in Σ's order. A normal reply's block
   returns the payload with the `give` positions held; an error or a stop
@@ -468,6 +470,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       takeS c.held as rq.take.toList = some held1 → arms.length = rq.replies.size →
       (∀ ay ∈ arms.zip rq.replies.toList, ArmTo ke T W c.live ay.1 ay.2.tag ay.2.payload.toList
         (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray rq.take)) } held1 ay.2)) →
+      as.length = rq.params.size →
       OpImpl cx ke T W c [] [] (.ask (opRef rq.name r) as.toArray l arms.toArray)
   /-- `direct f`: a `call` with one arm per exit of `f`, but none for stop
   where the caller runs only in sync(i); an arm's block is the one a reply of
@@ -482,6 +485,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       (∀ ax ∈ arms.zip (callExits cx ce), ArmTo ke T W c.live ax.1 ax.2.kind.tag (exitReply cx ce ax.2).payload.toList
         (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
           held1 (exitReply cx ce ax.2))) →
+      as.length = ce.inputs.size →
       OpImpl cx ke T W c [] [] (.call (.op (opRef fe.name f)) as.toArray l arms.toArray)
 end
 

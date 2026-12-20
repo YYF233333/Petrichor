@@ -116,6 +116,7 @@ private theorem stopped (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W e
             code := Or.inl code
             ctl := ⟨exitAll_rel A.held, rfl, hvals, rfl, rfl⟩
             wellScoped := by intro _ he; cases he
+            todo := fun _ _ h => by cases h; exact todo_sublist A.unique (List.Sublist.refl _)
             ctlTags := by simp [Ctl.evs] }
   · refine ⟨rfl, hs, rfl, fun _ =>
       ⟨exitCfg c [] (.exit .stop [.var y] (c.held.map (·.2))), fr, rfl, Or.inr ?_⟩⟩
@@ -145,6 +146,7 @@ private theorem deep_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
           code := Or.inl code
           ctl := ⟨rfl, .cons ⟨rfl, by simp [ValRel]⟩ .nil⟩
           wellScoped := by intro _ he; cases he
+          todo := fun _ _ h => by cases h
           ctlTags := by simp [Ctl.evs, EV.Below] }
 
 /-- The park edge can be followed by a silent context test. In that case the
@@ -180,6 +182,7 @@ private theorem returned (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st
           code := Or.inl (at_target L hw hpc)
           ctl := by rw [hc]; exact LRel.cons hv .nil
           wellScoped := by intro _ he; cases he
+          todo := fun _ _ h => by cases h
           ctlTags := by simp [Ctl.evs, EV.Below] }
 
 private theorem plan_cases (A : Agrees cx ke T W eid σ st c fr vs) :
@@ -281,6 +284,7 @@ private theorem resumed (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W e
             code := Or.inl (at_target S.lowered hw hpc)
             ctl := ⟨rfl, hcv, LRel.cons hv .nil⟩
             wellScoped := by intro _ e; cases e
+            todo := fun _ _ h => by cases h
             ctlTags := by simp [Ctl.evs, EV.Below] }
 
 private theorem impl_park {ss : List Stmt} {ed : Edge} {a : Atom} {l : String}

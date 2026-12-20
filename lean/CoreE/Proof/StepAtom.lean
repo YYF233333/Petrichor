@@ -69,12 +69,29 @@ theorem impl_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
     exact ⟨_, by assumption, by assumption⟩
   | _ => simp_all
 
-theorem codeAt_eval {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {c : Cfg}
-    {fr : CoreK.Frame} {x : Expr} (h : CodeAt cx ke T W c fr) (hc : c.ctl = .eval x) :
+/-- Core-K waits only where Core-E asks or releases. -/
+theorem WaitAt.ctl {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {store : Store} {c : Cfg}
+    {fr : CoreK.Frame} (h : WaitAt cx ke T W store c fr) :
+    (∃ r l as, c.ctl = .exec (.ask r) l as) ∨ ∃ x todo next, c.ctl = .clean (x :: todo) next := by
+  obtain ⟨_, _, _, ⟨r, l, as, _, _, h1, -⟩ | ⟨x, todo, next, _, _, _, _, _, _, h1, -⟩⟩ := h
+  · exact .inl ⟨r, l, as, h1⟩
+  · exact .inr ⟨x, todo, next, h1⟩
+
+/-- Away from a request and a release, Core-K stands at the code `gen` emits from `c`. -/
+theorem CodeAt.impl {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {store : Store} {c : Cfg}
+    {fr : CoreK.Frame} (h : CodeAt cx ke T W store c fr) (hask : ∀ r l as, c.ctl ≠ .exec (.ask r) l as)
+    (hrel : ∀ x todo next, c.ctl ≠ .clean (x :: todo) next) :
     ∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge := by
-  rcases h with h | ⟨_, _, _, _, _, _, _, _, _, _, _, _, h1, -⟩
+  rcases h with h | h
   · exact h
-  · rw [hc] at h1; cases h1
+  · rcases h.ctl with ⟨r, l, as, e⟩ | ⟨x, todo, next, e⟩
+    · exact absurd e (hask r l as)
+    · exact absurd e (hrel x todo next)
+
+theorem codeAt_eval {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {store : Store} {c : Cfg}
+    {fr : CoreK.Frame} {x : Expr} (h : CodeAt cx ke T W store c fr) (hc : c.ctl = .eval x) :
+    ∃ blk, ke.blocks[fr.block]? = some blk ∧ Impl cx ke T W c (blk.stmts.toList.drop fr.pc) blk.edge :=
+  h.impl (fun _ _ _ e => by rw [hc] at e; cases e) (fun _ _ _ e => by rw [hc] at e; cases e)
 
 /-- Evaluating an atom: Core-E returns its value, Core-K stays, the measure falls. -/
 theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
@@ -123,6 +140,8 @@ theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               held := M.held
               distinct := M.distinct
               unique := M.unique
+              envESize := M.envESize
+              todo := fun _ _ h => by cases h
               vals := M.vals
               ledger := M.ledger
               tags := M.tags

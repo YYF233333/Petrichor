@@ -233,6 +233,7 @@ private theorem start_match {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Na
     held := input_holds cx xs vs
     distinct := input_distinct vs hx hn
     unique := start_unique _ _ _ _
+    envESize := by simp [startE]
     vals := ?_
     ledger := List.Perm.of_eq (input_ledger hv (hx ▸ input_bound hn) low.head.1)
     tags := ?_
@@ -248,6 +249,7 @@ private theorem start_match {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Na
     code := Or.inl ⟨b, hblock, by simpa using himpl⟩
     ctl := rfl
     wellScoped := by intro e' he'; cases he'; exact low.wellScoped
+    todo := fun _ _ h => by cases h
     ctlTags := by intro ev hev; cases hev
   }⟩
   · intro v _ a ha

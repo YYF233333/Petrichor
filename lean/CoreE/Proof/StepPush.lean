@@ -49,6 +49,8 @@ theorem step_push {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               held := M.held
               distinct := M.distinct
               unique := M.unique
+              envESize := M.envESize
+              todo := fun _ _ h => by cases h
               vals := M.vals
               ledger := M.ledger
               tags := M.tags
