@@ -204,13 +204,14 @@ def acquire (st : State) (v : Value) (ty : TyId) : State × EV :=
   ({ st with held := st.held ++ [{ level := depth st.kont, tag := st.tags, val := v, ty }], tags := st.tags + 1 },
    { v, tag := some st.tags })
 
-/-- Results of a reply: positions in `give` come with a new holding. -/
-def acquireAll (st : State) (y : Reply) : List Value → Nat → State × List EV
-  | [], _ => (st, [])
-  | v :: vs, j =>
-    let (st, ev) := if y.give.contains (UInt32.ofNat j) then acquire st v (y.payload[j]?.getD noRef) else (st, { v })
-    let (st, evs) := acquireAll st y vs (j + 1)
-    (st, ev :: evs)
+/-- Results of a reply: positions in `give` come with a new holding,
+established in the order `give` lists them. -/
+def acquireAll (st : State) (y : Reply) (vals : List Value) : State × List EV :=
+  let give := y.give.toList.map (·.toNat)
+  let evs := vals.zipIdx.map fun (v, j) => ({ v, tag := (give.idxOf? j).map (st.tags + ·) } : EV)
+  let new := give.zipIdx.map fun (j, i) =>
+    ({ level := depth st.kont, tag := st.tags + i, val := vals.getD j default, ty := y.payload.getD j noRef } : HoldE)
+  ({ st with held := st.held ++ new, tags := st.tags + give.length }, evs)
 
 def exitAll (st : State) (k : ExitKind) (v : Value) : State :=
   { st with ctl := .clean (st.held.map (·.tag)).reverse (.exit k [v] []) }
@@ -364,7 +365,7 @@ def execE (st : State) (inp : Input) : Op → List EV → State
           let st := { st with held, store }
           match replyKind p.sigma y, vals with
           | .normal, _ =>
-            let (st, evs) := acquireAll st y vals 0
+            let (st, evs) := acquireAll st y vals
             { st with ctl := .ret evs }
           | .fault, [f] => exitAll st .fault f
           | .stop, [w] => exitAll st .stop w

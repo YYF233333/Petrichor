@@ -396,7 +396,7 @@ def resolve (c : Cfg) : Atom → GenM Atom
     match c.gam[x.toNat]? with
     | some (some a) => return a
     | _ => throw s!"variable {x} is not defined here"
-  | .lit l => return .lit l
+  | .lit l => if l.value.isSome then return .lit l else throw s!"literal {repr l} outside the subset"
 
 /-! ## Lexical scope -/
 
@@ -545,6 +545,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       let ob ← openBlock "out" base []
       let live := base.live
       let holds := c.held.map fun (l, v) => (l, (live.idxOf? v).getD 0)
+      need (defs.all fun (_, ps, _) => ps.all fun (_, t) => cx.sig.subsetTy t) "a join parameter has a type outside the subset"
       let infos ← defs.mapM fun (h, ps, _) => do
         let b ← reserve s!"{cx.e.labels[h.toNat]?.getD "j"}_"
         return ({ label := h, block := b, lvl := c.lvl, live := live.map Atom.var, holds, params := ps.map (·.2) } : JInfo)
@@ -721,10 +722,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let target ← match replyKind cx.sig y with
           | .normal => do
             need (y.give.all fun j => holdable cx (tys.getD j.toNat noRef)) s!"{rq.name} gives a holding outside the subset"
+            need (y.give.toList.eraseDups.length == y.give.size) s!"{rq.name} gives one position twice"
             let ob ← openBlock y.tag c1 tys
             let b1 := c1.ren ob.ren
-            let gives := (List.range tys.length).filterMap fun j =>
-              if y.give.contains (UInt32.ofNat j) then (ob.payload[j]?).map (c.lvl, ·) else none
+            let gives := y.give.toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
             let cy : Cfg := { b1 with ctl := .ret (ob.payload.map Atom.var), held := b1.held ++ gives }
             setBlock ob.block ob.params cy.held (← gen cx cy)
             pure (ob.block, ob.args)

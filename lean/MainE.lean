@@ -160,6 +160,9 @@ def runCases : List RunCase := [
     expect := "swap child[obj1]:Empty<-Full(obj5); release(obj5) => ok(true) gives []" },
   { file := "swap.e", entry := "clear", args := [obj 1]
     expect := "swap child[obj1]:Empty<-Empty => ok(true) gives []" },
+  { file := "give.e", entry := "f", args := [.int 3]
+    script := [reply 0 [obj 70, obj 71], rel, rel]
+    expect := "two(3); release(obj70); release(obj71) => ok(3) gives []" },
   { file := "order.e", entry := "order", args := [.int 3]
     script := [reply 0 [.int 4, .int 5], reply 0 [.int 1], .reply 0 [.int 2] (({} : Store).insert (0, [.int 3]) (.int 10))]
     expect := "pair(3); tick(4); tick(5); load cell[3]=Full(10); swap cell[3]:5<-Full(10) => ok(5, false) gives []" },
@@ -186,6 +189,8 @@ def runCases : List RunCase := [
 /-- Programs the Core-E check rejects, with the rule they break. -/
 def rejectCases : List (String × String) := [
   ("reject/await.e", "await outside a task body"),
+  ("reject/jointy.e", "a join parameter has a type outside the subset"),
+  ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),
   ("reject/jump.e", "a jump argument carries a holding"),
   ("reject/merge.e", "paths merge with other results or holdings"),
   ("reject/shadow.e", "k shadows a variable in scope"),
