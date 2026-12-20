@@ -18,7 +18,8 @@
 //            case on a value whose tag follows `width` slots of payload, which
 //            the arm of the tag binds unless its bind is NO_SLOT: Empty+A, Ctx
 //   FULL     dst src width                 pure Full(src)
-//   EMPTY    dst width                     pure Empty(), hold Empty
+//   EMPTY    dst width                     pure Empty()
+//   MOVE     dst src width                 pure view(src): the same object
 //   LOAD     storage dst n (slot width)*n
 //   SWAP     storage dst n (slot width)*n new  new: a slot, or NO_SLOT for Empty
 //   CALL     entry ok fault stop n (src dst width)*n
@@ -44,6 +45,7 @@ enum Op : uint32_t {
 	OP_CASE,
 	OP_FULL,
 	OP_EMPTY,
+	OP_MOVE,
 	OP_LOAD,
 	OP_SWAP,
 	OP_CALL,

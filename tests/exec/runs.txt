@@ -12,7 +12,8 @@
 #                            empty), as the host may change any slot meanwhile
 #   expect EVENTS => EXIT    the events and the exit, as lean/MainE.lean shows them
 #   exit EXIT                the exit alone, as lean/Main.lean shows it
-# Values: 5, true, obj9, fault4, reason2, ticket7, site, Empty, Full(V).
+# Values: 5, true, obj9, fault4, reason2, ticket7, site, Empty, Full(V),
+# sync0 and run1 (contexts), () (the empty tuple).
 #
 # The cases are the run cases of lean/MainE.lean, on the Core-K that
 # `coree-test lower` gives for tests/core-e (in exec/k/lowered), and those of
@@ -20,6 +21,53 @@
 # semantics. Left out: the cases whose host answers outside Σ
 # (tests/core-e/wrongtype.e) and the runs of programs that admission rejects;
 # the executor assumes both away.
+
+case exec/k/lowered/merge-move.k f true
+reply 0 obj9
+reply 0
+expect make(1); consume(obj9) => ok(2) gives []
+
+case exec/k/lowered/prims.k prims -7 2 true
+expect  => ok(-1, false) gives []
+
+case exec/k/lowered/prims.k prims 7 0 false
+reply 0 fault5
+expect rt.fail.IntDivByZero(site) => fault(fault5) gives []
+
+case exec/k/lowered/counter.k script.Counter.step sync0 obj1 4
+store member.script.Counter.count[obj1]=5
+expect load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4) => ok(4) gives []
+
+case exec/k/lowered/counter.k script.Counter.step sync0 obj1 4
+reply 0 fault3
+expect load member.script.Counter.count[obj1]=Empty; rt.fail.SlotEmpty(site) => fault(fault3) gives []
+
+case exec/k/lowered/counter.k script.Counter.create sync0 obj1
+expect swap member.script.Counter.count[obj1]:0<-Empty => ok() gives []
+
+case exec/k/lowered/counter.k script.Counter.tick run0 obj1
+reply 0 obj2
+reply 0 ticket5
+resume () ; member.script.Counter.count[obj1]=1
+expect engine.call.Node.get_tree(obj1); task.wait_signal.SceneTree.process_frame(obj2); await ticket5; load member.script.Counter.count[obj1]=Full(1); swap member.script.Counter.count[obj1]:3<-Full(1); load member.script.Counter.count[obj1]=Full(3) => ok() gives []
+
+case exec/k/lowered/counter.k script.Counter.tick run0 obj1
+reply 0 obj2
+reply 0 ticket5
+stop reason4
+expect engine.call.Node.get_tree(obj1); task.wait_signal.SceneTree.process_frame(obj2); await ticket5 => stop(reason4) gives []
+
+case exec/k/lowered/counter.k script.Counter.host._ready sync0 obj1
+reply 0 obj7
+reply 0
+reply 0
+expect task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => ok() gives []
+
+case exec/k/lowered/counter.k script.Counter.host._ready sync0 obj1
+reply 0 obj7
+reply 1 fault2
+reply 0
+expect task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => fault(fault2) gives []
 
 case exec/k/lowered/scopes.k nest obj1 5 fault9
 reply 0 obj10
@@ -138,7 +186,8 @@ case exec/k/lowered/order.k order 3
 reply 0 4 5
 reply 0 1
 reply 0 2
-expect pair(3); tick(4); tick(5); load cell[3]=Empty; swap cell[3]:5<-Empty => ok(5, true) gives []
+reply 0 fault7
+expect pair(3); tick(4); tick(5); load cell[3]=Empty; rt.fail.CellEmpty(site) => fault(fault7) gives []
 
 case exec/k/lowered/merge.k pick false 2
 reply 0 obj40

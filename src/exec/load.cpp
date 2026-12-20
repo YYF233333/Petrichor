@@ -569,6 +569,15 @@ public:
 					emit({ OP_FULL, l.offset[x.dst], ops[0], ops[1] });
 					return true;
 				}
+				// view(x): x as a value of its class's base, the same slots.
+				if (name == "view") {
+					std::vector<uint32_t> ops;
+					if (x.args.size() != 1 || image.width(x.ty) != width::OBJECT || !operands(e, p_entry, x.args, { width::OBJECT }, "view", ops)) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": view takes one object and gives one");
+					}
+					emit({ OP_MOVE, l.offset[x.dst], ops[0], ops[1] });
+					return true;
+				}
 				const PrimInfo *prim = nullptr;
 				for (const PrimInfo &q : PRIMS) {
 					prim = name == q.name ? &q : prim;
@@ -732,8 +741,17 @@ public:
 				for (size_t i = 0; i < c.args.size(); i++) {
 					emit({ ops[2 * i], callee.param_slots[i], ops[2 * i + 1] });
 				}
+				// An entry with no `end stop` cannot stop, so its stop exit needs no
+				// arm (lean/CoreK/Check.lean, Entry.mayStop).
+				bool may_stop = false;
+				for (const Block &b : p.entries[op->r.ref].blocks) {
+					may_stop = may_stop || b.edge.kind() == Edge::END_STOP;
+				}
 				for (const ExitSpec &x : callee.contract->exits) {
 					const Arm *a = find_arm(c.arms, exit_tag(x.kind));
+					if (!a && x.kind == ExitKind::STOP && !may_stop) {
+						continue;
+					}
 					if (!a) {
 						return fail(LoadError::MALFORMED, s(e.name) + ": the call to " + callee.name + " has no arm " + exit_tag(x.kind));
 					}

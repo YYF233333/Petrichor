@@ -20,8 +20,14 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 			return std::to_string(int64_t(p_slots[0]));
 		case ValueKind::BOOL:
 			return p_slots[0] ? "true" : "false";
+		// Lean declares Task as a class: a task is an object there.
 		case ValueKind::OBJECT:
+		case ValueKind::TASK:
 			return "obj" + std::to_string(p_slots[0]);
+		case ValueKind::CTX:
+			return (p_slots[1] ? "run" : "sync") + std::to_string(p_slots[0]);
+		case ValueKind::TUPLE:
+			return p_image.width(p_type) == 0 ? "()" : "?";
 		case ValueKind::FAULT:
 			return "fault" + std::to_string(p_slots[0]);
 		case ValueKind::REASON:
@@ -42,7 +48,7 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 void tokens(const Image &p_image, TyId p_type, const Slot *p_slots, std::vector<uint64_t> &r_out) {
 	TyId inner = NO_TYPE;
 	const ValueKind kind = p_image.kind(p_type, inner);
-	if (kind == ValueKind::OBJECT) {
+	if (kind == ValueKind::OBJECT || kind == ValueKind::TASK) {
 		r_out.push_back(p_slots[0]);
 	} else if (kind == ValueKind::EMPTY_PLUS && p_slots[p_image.width(inner)]) {
 		tokens(p_image, inner, p_slots, r_out);
@@ -76,10 +82,20 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 			n = p_text == "true";
 			break;
 		case ValueKind::OBJECT:
+		case ValueKind::TASK:
 			if (!prefixed("obj")) {
 				return false;
 			}
 			break;
+		case ValueKind::CTX:
+			if (prefixed("sync") || prefixed("run")) {
+				r_out.push_back(Slot(n));
+				r_out.push_back(p_text[0] == 'r');
+				return true;
+			}
+			return false;
+		case ValueKind::TUPLE:
+			return p_image.width(p_type) == 0 && p_text == "()";
 		case ValueKind::FAULT:
 			if (!prefixed("fault")) {
 				return false;

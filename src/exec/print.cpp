@@ -117,6 +117,7 @@ struct Printer {
 		std::string out = "storage " + s(st.name) + "(" + types(st.locators) + "): " + ty(st.content);
 		out += st.access == Access::READ ? " ro" : "";
 		out += st.shared ? " shared" : "";
+		out += st.empty ? " empty " + s(*st.empty) : "";
 		return out;
 	}
 
@@ -141,7 +142,7 @@ struct Printer {
 		std::string out;
 		for (const TypeDecl &d : p.type_decls) {
 			if (const TypeDecl::Cls *cls = d.if_is<TypeDecl::Cls>()) {
-				out += "type " + s(cls->name) + " = class\n";
+				out += "type " + s(cls->name) + " = class" + (cls->base ? " extends " + s(*cls->base) : "") + "\n";
 			} else {
 				const TypeDecl::Sum &sum = d.as<TypeDecl::Sum>();
 				const std::string params = sum.params.empty() ? "" : "[" + commas(sum.params, [this](Str x) { return s(x); }) + "]";
@@ -156,8 +157,8 @@ struct Printer {
 		}
 		for (const Contract &c : p.contracts) {
 			out += "contract " + s(c.name) + type_params(c.type_params) + "(" + types(c.inputs) + ") -> (" + types(c.outputs) + ")";
-			if (c.ctx) {
-				out += *c.ctx == ExecCtx::SYNC ? " ctx sync" : " ctx run";
+			if (c.ctxs.size() == 1) {
+				out += c.ctxs[0] == ExecCtx::SYNC ? " ctx sync" : " ctx run";
 			}
 			out += c.final ? " final" : "";
 			if (c.delta) {

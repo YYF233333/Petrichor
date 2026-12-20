@@ -99,6 +99,7 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		&&L_CASE,
 		&&L_FULL,
 		&&L_EMPTY,
+		&&L_MOVE,
 		&&L_LOAD,
 		&&L_SWAP,
 		&&L_CALL,
@@ -178,6 +179,11 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 	OP(FULL) {
 		copy(fp + pc[1], fp + pc[2], pc[3]);
 		fp[pc[1] + pc[3]] = 1;
+		pc += 4;
+		NEXT();
+	}
+	OP(MOVE) {
+		copy(fp + pc[1], fp + pc[2], pc[3]);
 		pc += 4;
 		NEXT();
 	}
