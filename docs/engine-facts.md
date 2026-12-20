@@ -202,6 +202,7 @@
 | GDScript 把 enum 名作为从各值的名字（String）到值的只读 Dictionary；若 enum 不含值 0，其变量仍默认从 0 开始并给出警告 | `modules/gdscript/gdscript_analyzer.cpp:1187-1223, 2280-2290` | §3.7 |
 | `get_keycode_with_modifiers()` 给出带修饰键位的 Key，不在 enum 的值之中 | `core/input/input_event.cpp:399-401` | §3.7 |
 | GDScript 把作为值的脚本定型为它的类，以 preload 脚本初始化的常量可作类型 | `modules/gdscript/gdscript_analyzer.cpp:902-921, 5842-5852` | §2.1 |
+| GDScript 的常量在类型是元类型或值是脚本时可作类型，局部常量与成员常量都如此。全局类名和原生类名作值时得到元类型，所以 `const A = Foo`、`const A = Node` 之后可写 `var x: A`。内置类型名不能单独作值，`const A = int` 是编译错误。`extends` 只在外层类的常量中找，不找本类的常量 | `modules/gdscript/gdscript_analyzer.cpp:543-570, 721-748, 889-925, 4627-4645` | §2.3 |
 | GDScript 中作为值使用的 GDScript 类是 GDScript 对象 | `modules/gdscript/gdscript_analyzer.cpp:6509-6511` | §2.1 |
 | 对象没有脚本实例时，`callp` 只查找引擎注册的方法，所以 Script 资源上的静态方法找不到 | `core/object/object.cpp:882-909` | §11.3 |
 | GDScript 的类型标注不能引用其他语言类所定义的类型 | `modules/gdscript/gdscript_analyzer.cpp:964-966` | §11.3 |
