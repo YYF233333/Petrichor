@@ -4,7 +4,7 @@ request release(Node) take [0] yields releases { reply() }
 request make(int) yields { made(Node) failed(Fault) }
 request wait(Node) borrow [0] yields { reply(Ticket[int]) }
 contract sum(int) -> (int) { ok }
-contract adopt(Node, int) -> (int) ctx run { ok fault stop }
+contract adopt(Node, int) -> (int) ctx run final { ok fault stop }
 block sum loop uses [n]
 block sum body uses [n, i, acc]
 block sum done uses [acc]
@@ -37,7 +37,7 @@ body():
     i2: int = pure addInt(i, 1)
     jump loop(i2, acc2)
 done():
-    end ok(acc)
+    end ok(acc) hand(n)
 }
 
 adopt(Node, int) -> (int) {
@@ -86,7 +86,7 @@ fin(res: int):
         reply() -> out()
     }
 out():
-    end ok(res) hand(o)
+    end ok(res)
 halted(r: Reason):
     ask release(o) @L7_1_2 {
         reply() -> stopped()

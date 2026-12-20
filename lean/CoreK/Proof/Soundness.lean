@@ -482,7 +482,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
       split at hchk
       · rename_i ta hk
         simp only [Except.bind_unit_ok] at hchk
-        obtain ⟨-, h1, h2, h3⟩ := hchk
+        obtain ⟨-, -, h1, h2, h3⟩ := hchk
         have hk' : p.kindOf (varTyAt (p.entry fr.entry) (siteOf (defSites (p.entry fr.entry)) q)) = .ticket ta := by
           simpa [Ctx.kind, Ctx.varTy, hcx, ctxOf_e, ctxOf_ds] using hk
         have haw : awaits p st = .park ta := by

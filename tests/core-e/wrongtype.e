@@ -11,7 +11,7 @@ contract clear(int) -> (int) { ok fault }
 contract add(int) -> (int) { ok fault }
 contract pick(int) -> (int) { ok fault }
 contract body(int) -> (Node) ctx run final { ok fault stop }
-contract tick(int) -> (int) ctx run { ok fault stop }
+contract tick(int) -> (int) ctx run final { ok fault stop }
 
 drop(k: int) -> (int) {
     scope s {

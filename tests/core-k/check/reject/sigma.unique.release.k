@@ -5,7 +5,7 @@ request drop(Node) take [0] releases { reply() }
 request make(int) yields { made(Node) failed(Fault) }
 request wait(Node) borrow [0] yields { reply(Ticket[int]) }
 contract sum(int) -> (int) { ok }
-contract adopt(Node, int) -> (int) ctx run { ok fault stop }
+contract adopt(Node, int) -> (int) ctx run final { ok fault stop }
 block sum loop uses [n]
 block sum body uses [n, i, acc]
 block sum done uses [acc]

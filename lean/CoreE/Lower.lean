@@ -38,7 +38,7 @@ Rules beyond the grammar, as this subset reads them:
 - `replace(x, e)`: `x` is held and `e`'s value carries a holding made inside
   `e`; `x` and its `let` aliases are not used afterwards, nor `y` of
   `held at y` and its aliases in the definitions of its `join` or after it;
-- `await` only in an entry whose contract has `ctx run`;
+- `await` only in a task body: a `final` entry whose contract has `ctx run`;
 - a primitive with a precondition runs in a block whose contract states it,
   entered from the `true` arm of a `case` on its check; the `false` arm asks
   the request Σ⑤ marks as raising the precondition's error, at the op's site;
@@ -1088,7 +1088,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       pure (f, bad.block)
     wrapChecks cx c bads [] run
   | .park t l => do
-    need (cx.c.ctxs == [.run]) "await outside a task body"
+    need (cx.c.final && cx.c.ctxs == [.run]) "await outside a task body"
     need ((exitOf cx .stop).isSome) "the contract has no stop exit"
     let .var q := t | throw "await on a literal"
     let .ticket rt := cx.sig.kindOf (← varTyG q) | throw "await needs a Ticket[B]"
