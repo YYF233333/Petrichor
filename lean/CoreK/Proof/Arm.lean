@@ -134,10 +134,14 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
     have := BFs k (by simpa using hk)
     simpa using this
   · -- The holdings carried by the edge are the target's contract.
-    refine hheld.trans (List.Perm.of_eq ?_)
+    have hperm : (S.map Atom.var).Perm (tb.contract.holds.toList.map (substParam tb.params t.args)) := by
+      first | exact List.isPerm_iff.mp hholds | exact hholds
+    refine hheld.trans ?_
     have e1 : flat fr.env S = (S.map Atom.var).flatMap (fun a => ((evalAtom fr.env a).map Value.tokens).getD []) := by
       simp [flat, List.flatMap_map, evalAtom]
-    rw [e1, hholds, List.flatMap_map]
+    rw [e1]
+    refine (List.Perm.flatMap_right _ hperm).trans (List.Perm.of_eq ?_)
+    rw [List.flatMap_map]
     simp only [flat]
     apply flatMap_congr'
     intro y hy

@@ -327,7 +327,7 @@ def checkTarget (cx : Ctx) (b n : Nat) (arm : ArmCtx) (S : List VarId) (t : Targ
   forIdx tb.contract.uses.size fun j =>
     req (cx.inScope b n (tb.contract.uses[j]?.getD 0)) w .inv1 "carried"
       fun _ => s!"{tb.name} carries over {cx.varName (tb.contract.uses[j]?.getD 0)}, not available here"
-  req (S.map Atom.var == tb.contract.holds.toList.map (substParam tb.params t.args)) w .inv2 "edge-holds"
+  req ((S.map Atom.var).isPerm (tb.contract.holds.toList.map (substParam tb.params t.args))) w .inv2 "edge-holds"
     fun _ => s!"holdings on the edge to {tb.name} differ from its contract"
 
 /-- One arm: payload names typed by `tys`, positions `give` acquire holdings. -/
@@ -419,18 +419,18 @@ def checkEdge (cx : Ctx) (b : Nat) (S : List VarId) (edge : Edge) (n : Nat) : Ch
         fun _ => s!"result {j}"
     req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
     match takeAll S (picks vals x.give) with
-    | some rest => req (rest == hand.toList) w .inv2 "leak" fun _ => "holdings left at the ok exit differ from its hand list"
+    | some rest => req (rest.isPerm hand.toList) w .inv2 "leak" fun _ => "holdings left at the ok exit differ from its hand list"
     | none => fail w .inv2 "give-unheld" fun _ => "the ok exit gives a holding not held"
   | .endFault a hand =>
     req (cx.c.exits.any (·.kind == .fault)) w .inv5 "exit" fun _ => "the contract has no fault exit"
     req (cx.atomKindOk b n a .fault) w .inv1 "operand" fun _ => "fault gives a Fault"
     req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
-    req (S == hand.toList) w .inv2 "leak" fun _ => "holdings left at the fault exit differ from its hand list"
+    req (S.isPerm hand.toList) w .inv2 "leak" fun _ => "holdings left at the fault exit differ from its hand list"
   | .endStop a hand =>
     req (cx.c.exits.any (·.kind == .stop)) w .inv5 "exit" fun _ => "the contract has no stop exit"
     req (cx.atomKindOk b n a .reason) w .inv1 "operand" fun _ => "stop gives a Reason"
     req (cx.c.final || hand.isEmpty) w .inv5 "hand" fun _ => "only a final exit hands holdings to the finisher"
-    req (S == hand.toList) w .inv2 "leak" fun _ => "holdings left at the stop exit differ from its hand list"
+    req (S.isPerm hand.toList) w .inv2 "leak" fun _ => "holdings left at the stop exit differ from its hand list"
 
 /-- Statements from position `i`, then the edge. -/
 def checkFrom (cx : Ctx) (b : Nat) (blk : Block) (i : Nat) (S : List VarId) : CheckM Unit :=
@@ -569,7 +569,7 @@ def checkEntry (p : Program) (eid : Nat) : CheckM Unit := do
   let first := e.blocks[0]?.getD default
   req (first.params.map (·.2) == cx.c.inputs) (cx.where_ 0) .inv1 "first-block"
     fun _ => "first block parameters differ from the entry inputs"
-  req (first.contract.holds.toList == pickVars (first.params.map (·.1)) cx.c.take) (cx.where_ 0) .inv2 "entry-holds"
+  req (first.contract.holds.toList.isPerm (pickVars (first.params.map (·.1)) cx.c.take)) (cx.where_ 0) .inv2 "entry-holds"
     fun _ => "first block holdings differ from what the contract takes"
   forIdx e.blocks.size fun b => checkBlock cx b
 

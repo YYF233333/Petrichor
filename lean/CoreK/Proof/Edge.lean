@@ -101,7 +101,7 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
   · intro x hx
     obtain ⟨k, hk, rfl⟩ := List.mem_iff_getElem.mp hx
     simpa using BFs k (by simpa using hk)
-  · rw [hfh]
+  · refine List.Perm.trans ?_ (flat_perm hfh.symm)
     apply List.Perm.of_eq
     symm
     apply flat_pick (by simpa using hvl)

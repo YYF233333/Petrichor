@@ -441,10 +441,10 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         simpa [hxeq, hlen] using this
       split at hchk
       · rename_i rest' htk
-        have hrest : rest' = hand.toList := by simpa [req_ok] using hchk
-        subst hrest
+        have hrest : rest'.Perm hand.toList := List.isPerm_iff.mp (by simpa [req_ok] using hchk)
         obtain ⟨h', he', hp', hsub⟩ := take_args hrel.held htk hvs (pos_lt hgive)
-        have hh := handOf_flat hrel hsub
+        have hh := handOf_flat hrel (fun y hy => hsub y (hrest.symm.subset hy))
+        have hp' := hp'.trans (flat_perm hrest)
         have hc0 : ((p.contractOf (p.entry fr.entry).name).getD default) = (ctxOf p fr.entry).c := rfl
         simp only [hc0, hx, hvs, hh, eraseAll_append, he', Option.bind_some, eraseAll_self hp']
         exact deliver_ok hc hrun hstore hcallers G.entry.contract hxmem hxk
@@ -461,11 +461,10 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
     obtain ⟨hany, ha, hfin, hS⟩ := hchk
     obtain ⟨v, hv, hvk⟩ := atomKindOk_eval hcx hrel.env rfl ha
-    have hS : S = hand.toList := by simpa using hS
-    subst hS
-    have hh := handOf_flat hrel (fun y hy => hy)
+    have hS : S.Perm hand.toList := List.isPerm_iff.mp (by simpa using hS)
+    have hh := handOf_flat hrel (fun y hy => hS.symm.subset hy)
     obtain ⟨xi, hxi, hxk⟩ := Array.any_eq_true.mp hany
-    simp only [finish, hv, hh, eraseAll_self hrel.held]
+    simp only [finish, hv, hh, eraseAll_self (hrel.held.trans (flat_perm hS))]
     exact deliver_ok hc hrun hstore hcallers G.entry.contract (Array.getElem_mem hxi) (by simpa using hxk)
       (fun e => rfl)
       (fun e j h1 h2 hs => by
@@ -478,11 +477,10 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
     obtain ⟨hany, ha, hfin, hS⟩ := hchk
     obtain ⟨v, hv, hvk⟩ := atomKindOk_eval hcx hrel.env rfl ha
-    have hS : S = hand.toList := by simpa using hS
-    subst hS
-    have hh := handOf_flat hrel (fun y hy => hy)
+    have hS : S.Perm hand.toList := List.isPerm_iff.mp (by simpa using hS)
+    have hh := handOf_flat hrel (fun y hy => hS.symm.subset hy)
     obtain ⟨xi, hxi, hxk⟩ := Array.any_eq_true.mp hany
-    simp only [finish, hv, hh, eraseAll_self hrel.held]
+    simp only [finish, hv, hh, eraseAll_self (hrel.held.trans (flat_perm hS))]
     exact deliver_ok hc hrun hstore hcallers G.entry.contract (Array.getElem_mem hxi) (by simpa using hxk)
       (fun e => rfl)
       (fun e j h1 h2 hs => by
@@ -616,26 +614,24 @@ theorem exit_clean_of_inv (hc : check p = .ok ()) {st : State} {fr : Frame} {res
         simpa [hxeq, hlen] using this
       split at hchk
       · rename_i rest' htk
-        have hrest : rest' = hand.toList := by simpa [req_ok] using hchk
-        subst hrest
+        have hrest : rest'.Perm hand.toList := List.isPerm_iff.mp (by simpa [req_ok] using hchk)
         obtain ⟨h', he', hp', hsub⟩ := take_args hrel.held htk hvs (pos_lt hgive)
-        refine ⟨vs, x, _, hvs, hxmem, hxk, handOf_flat hrel hsub, fun hf => by rw [hand_empty hfin hf]; rfl, ?_⟩
+        have hp' := hp'.trans (flat_perm hrest)
+        refine ⟨vs, x, _, hvs, hxmem, hxk, handOf_flat hrel (fun y hy => hsub y (hrest.symm.subset hy)), fun hf => by rw [hand_empty hfin hf]; rfl, ?_⟩
         simp only [eraseAll_append, he', Option.bind_some, eraseAll_self hp']
       · simp at hchk
   | endFault a hand =>
     rw [hedge] at hchk
     simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
-    have hS : S = hand.toList := by simpa using hchk.2.2.2
-    subst hS
-    exact ⟨_, handOf_flat hrel (fun y hy => hy), fun hf => by rw [hand_empty hchk.2.2.1 hf]; rfl,
-      eraseAll_self hrel.held⟩
+    have hS : S.Perm hand.toList := List.isPerm_iff.mp (by simpa using hchk.2.2.2)
+    exact ⟨_, handOf_flat hrel (fun y hy => hS.symm.subset hy), fun hf => by rw [hand_empty hchk.2.2.1 hf]; rfl,
+      eraseAll_self (hrel.held.trans (flat_perm hS))⟩
   | endStop a hand =>
     rw [hedge] at hchk
     simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
-    have hS : S = hand.toList := by simpa using hchk.2.2.2
-    subst hS
-    exact ⟨_, handOf_flat hrel (fun y hy => hy), fun hf => by rw [hand_empty hchk.2.2.1 hf]; rfl,
-      eraseAll_self hrel.held⟩
+    have hS : S.Perm hand.toList := List.isPerm_iff.mp (by simpa using hchk.2.2.2)
+    exact ⟨_, handOf_flat hrel (fun y hy => hS.symm.subset hy), fun hf => by rw [hand_empty hchk.2.2.1 hf]; rfl,
+      eraseAll_self (hrel.held.trans (flat_perm hS))⟩
   | _ => trivial
 
 /-- **Exits hand over exactly what their contract names.** Whenever a run of

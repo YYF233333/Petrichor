@@ -114,9 +114,9 @@ structure EntryFacts (p : Program) (eid : Nat) : Prop where
   nonempty : 0 < (p.entry eid).blocks.size
   firstParams : (((p.entry eid).blocks[0]?.getD default).params.map (fun (x : VarId × TyId) => x.2)) =
     (ctxOf p eid).c.inputs
-  firstHolds : ((p.entry eid).blocks[0]?.getD default).contract.holds.toList =
-    pickVars (((p.entry eid).blocks[0]?.getD default).params.map (fun (x : VarId × TyId) => x.1))
-      (ctxOf p eid).c.take
+  firstHolds : ((p.entry eid).blocks[0]?.getD default).contract.holds.toList.Perm
+    (pickVars (((p.entry eid).blocks[0]?.getD default).params.map (fun (x : VarId × TyId) => x.1))
+      (ctxOf p eid).c.take)
   blocks : ∀ b, b < (p.entry eid).blocks.size → checkBlock (ctxOf p eid) b = .ok ()
 
 theorem ctxOf_e (p : Program) (eid : Nat) : (ctxOf p eid).e = p.entry eid := rfl
@@ -125,7 +125,7 @@ theorem ctxOf_p (p : Program) (eid : Nat) : (ctxOf p eid).p = p := rfl
 theorem entry_facts {eid : Nat} (h : checkEntry p eid = .ok ()) : EntryFacts p eid := by
   simp only [checkEntry, Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨hc, ⟨⟨-, hi⟩, ho⟩, hds, hne, hs, hb, hfp, hfh, hbl⟩ := h
-  refine ⟨?_, hi, ho, hds, hs, hb, by simpa [ctxOf_e, decide_eq_true_eq] using of_decide_eq_true hne, hfp, hfh, forIdx_ok hbl⟩
+  refine ⟨?_, hi, ho, hds, hs, hb, by simpa [ctxOf_e, decide_eq_true_eq] using of_decide_eq_true hne, hfp, List.isPerm_iff.mp hfh, forIdx_ok hbl⟩
   obtain ⟨c, hc'⟩ := Option.isSome_iff_exists.mp hc
   simp only [ctxOf, Program.entry] at hc' ⊢
   rw [hc']; rfl
