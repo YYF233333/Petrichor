@@ -17,16 +17,16 @@ theorem perm_flat_nil {env : Env} {held : List UInt64} (h : held.Perm (flat env 
   List.perm_nil.mp h
 
 theorem fault_ty_ok (hs : SigmaFacts p) {v : Value} (hv : v.ofKind .fault = true) :
-    p.subsetTy (p.findTy .fault) = true → p.hasTy v (p.findTy .fault) = true := by
+    p.subsetTy (p.findTy .fault) = true → p.Fits v (p.findTy .fault) := by
   intro hsub
   have hk := findTy_kind (subsetTy_ne_noRef hs.types hsub)
-  rw [hasTy_base (by rw [hk]; rfl), hk]; exact hv
+  rw [fits_base (by rw [hk]; rfl), hk]; exact .inl hv
 
 theorem reason_ty_ok (hs : SigmaFacts p) {v : Value} (hv : v.ofKind .reason = true) :
-    p.subsetTy (p.findTy .reason) = true → p.hasTy v (p.findTy .reason) = true := by
+    p.subsetTy (p.findTy .reason) = true → p.Fits v (p.findTy .reason) := by
   intro hsub
   have hk := findTy_kind (subsetTy_ne_noRef hs.types hsub)
-  rw [hasTy_base (by rw [hk]; rfl), hk]; exact hv
+  rw [fits_base (by rw [hk]; rfl), hk]; exact .inl hv
 
 theorem Value.ofKind_fault {v : Value} (h : v.ofKind .fault = true) : ∃ n, v = .fault n := by
   cases v <;> simp_all [Value.ofKind]
@@ -88,7 +88,7 @@ theorem pickVars_ownPos (p : Program) (ps : Array (VarId × TyId)) (hsize : ps.s
       Array.getElem?_eq_getElem hi, Option.map_some, tail]
 
 theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size) {c : Contract}
-    (hcon : p.contractOf (p.entry eid).name = some c) {vs : List Value} (hvs : p.hasTys vs c.inputs.toList = true) :
+    (hcon : p.contractOf (p.entry eid).name = some c) {vs : List Value} (hvs : p.FitsList vs c.inputs.toList) :
     FrameOk p (enter p eid vs (pickTokens vs (p.ownPos c.inputs))) := by
   have G := good hc he
   have hc' : (ctxOf p eid).c = c := by
@@ -98,7 +98,7 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
   have hfp := G.entry.firstParams
   simp only [hfirst, Option.getD_some, hc'] at hfp
   have hvl : vs.length = first.params.size := by
-    have := hasTys_length hvs; rw [← hfp] at this; simpa using this
+    have := hvs.1; rw [← hfp] at this; simpa using this
   have hsize : (Array.replicate (p.entry eid).vars.size (none : Option Value)).size = (ctxOf p eid).ds.size := by
     rw [Array.size_replicate]; exact G.entry.dsSize.symm
   obtain ⟨hbind, hkeep⟩ := bind_params (cx := ctxOf p eid) G.entry.sites G.entry.back hsize (b := 0)
@@ -136,7 +136,7 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
     subst hx''
     refine ⟨vs[k]'(by omega), hbind k hkk', ?_⟩
     rw [varTy_param hk hb0 hkk]
-    have h1 := hasTys_get hvs k (by omega) (by rw [← hfp]; simpa using hkk')
+    have h1 := hvs.2 k (by omega) (by rw [← hfp]; simpa using hkk')
     have h2 : (ctxOf p eid).e.blocks[0].params[k].2 = c.inputs[k]'(by rw [← hfp]; simpa using hkk') := by
       simp only [hf', ← hfp]; simp
     rw [h2]; simpa using h1
@@ -155,12 +155,13 @@ theorem enter_ok (hc : check p = .ok ()) {eid : Nat} (he : eid < p.entries.size)
 /-! ## Handing an exit to the caller -/
 
 theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {callee : Nat} {k : ExitKind}
-    {vs : List Value} {given : List UInt64} (hrun : st.status = .run) (hstore : p.storeOk st.store)
+    {vs : List Value} {given : List UInt64} (hrun : st.status = .run) (hstore : p.StoreFits st.store)
     (hcallers : CallersOk p callee rest) {c : Contract}
     (hcon : p.contractOf (p.entry callee).name = some c) {x : ExitSpec} (hx : x ∈ c.exits) (hk : x.kind = k)
+    (hneed : (k != .stop || (p.entry callee).mayStop) = true)
     (hpl : ∀ e, vs.length = (exitTys (ctxOf p e) c k).size)
     (hpty : ∀ e j (h1 : j < vs.length) (h2 : j < (exitTys (ctxOf p e) c k).size),
-      p.subsetTy (exitTys (ctxOf p e) c k)[j] = true → p.hasTy vs[j] (exitTys (ctxOf p e) c k)[j] = true)
+      p.subsetTy (exitTys (ctxOf p e) c k)[j] = true → p.Fits vs[j] (exitTys (ctxOf p e) c k)[j])
     (hgiven : ∀ e, given = pickTokens vs (exitGive (ctxOf p e) c k))
     {handed : List UInt64} (hhand : c.final = false → handed = []) :
     Inv p (deliver p st rest k vs given handed) := by
@@ -172,7 +173,7 @@ theorem deliver_ok (hc : check p = .ok ()) {st : State} {rest : List Frame} {cal
     rw [hcon] at hcon'; cases hcon'
     have hh := hhand hfin
     subst hh
-    obtain ⟨arm, hfind, hchk⟩ := harms x hx
+    obtain ⟨arm, hfind, hchk⟩ := harms x (Array.mem_filter.mpr ⟨hx, by rw [hk]; exact hneed⟩)
     rw [hk] at hfind
     have G := good hc hfe
     have hblk : cf.blk p = (p.entry cf.entry).blocks[cf.block] := by simp [Frame.blk, hb]

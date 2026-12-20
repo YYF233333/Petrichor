@@ -14,7 +14,7 @@ open Std
 variable {p : Program}
 
 theorem inv_of {st : State} (hrun : st.status = .run) {f : Frame} {rest : List Frame} {store : Store}
-    (hs : p.storeOk store) (hf : FrameOk p f) (hr : CallersOk p f.entry rest) :
+    (hs : p.StoreFits store) (hf : FrameOk p f) (hr : CallersOk p f.entry rest) :
     Inv p { st with stack := f :: rest, store } := by
   simp only [Inv, hrun]; exact ⟨hs, hf, hr⟩
 
@@ -89,7 +89,7 @@ theorem endOk_spec {eid b n : Nat} {S : List VarId} {fr : Frame} {vals : Array A
     (hchk : checkEdge (ctxOf p eid) b S (.endOk vals hand) n = .ok ()) :
     let c := (ctxOf p eid).c
     ∃ x vs handed, c.exits.find? (·.kind == .ok) = some x ∧
-      evalAtoms fr.env vals.toList = some vs ∧ p.hasTys vs c.outputs.toList = true ∧
+      evalAtoms fr.env vals.toList = some vs ∧ p.FitsList vs c.outputs.toList ∧
       handOf fr hand = some handed ∧ (c.final = false → handed = []) ∧
       eraseAll fr.held (pickTokens vs (p.ownPos c.outputs) ++ handed) = some [] := by
   simp only [checkEdge] at hchk
@@ -186,7 +186,7 @@ theorem armFact_ok {eid : Nat} (G : Good p eid) {b n : Nat} {S : List VarId} {fr
 
 /-- One edge preserves the invariant. -/
 theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List Frame} {inp : Input}
-    (hrun : st.status = .run) (hstack : st.stack = fr :: rest) (hstore : p.storeOk st.store)
+    (hrun : st.status = .run) (hstack : st.stack = fr :: rest) (hstore : p.StoreFits st.store)
     (hfe : fr.entry < p.entries.size) (hb : fr.block < (p.entry fr.entry).blocks.size)
     (hpc : fr.pc = (p.entry fr.entry).blocks[fr.block].stmts.size) {S : List VarId}
     (hchk : checkEdge (ctxOf p fr.entry) fr.block S (p.entry fr.entry).blocks[fr.block].edge
@@ -258,7 +258,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         simp only [Except.bind_unit_ok] at hchk
         obtain ⟨hcov, harms⟩ := hchk
         have hk' : p.kindOf ((ctxOf p fr.entry).varTy x) = .bool := by simpa [Ctx.kind, hcx] using hk
-        have hvk := ofKind_of_hasTy hk' rfl hvt
+        have hvk := ofKind_of_fits hk' ⟨rfl, by decide⟩ hvt
         have hca : ∀ arm, ∀ j (hj : j < arms.size), arms[j] = arm →
             checkArm (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size
               (refine S x arm.binds) (if arm.tag == "true" then (ctxOf p fr.entry).armFact fr.block
@@ -295,31 +295,15 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         simp only [Except.bind_unit_ok] at hchk
         obtain ⟨hcov, harms⟩ := hchk
         have hk' : p.kindOf ((ctxOf p fr.entry).varTy x) = .opt c := by simpa [Ctx.kind, hcx] using hk
-        have hvt' := hvt
-        simp only [Program.hasTy, hk'] at hvt'
-        cases v with
-        | empty =>
-          obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 0) (by simp)
+        rcases fits_opt hk' hvt with rfl | ⟨w, rfl, hw⟩
+        · obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 0) (by simp)
           have hfind' : findArm arms "Empty" = some arm := hfind
-          obtain ⟨hmem, htag⟩ := findArm_mem hfind'
+          have htag := (findArm_mem hfind').2
           simp only [caseTag, hfind']
-          obtain ⟨j, hj, hjeq⟩ := arm_index hmem
-          subst hjeq
-          have hca := forIdx_ok harms j hj
-          simp only [Array.getElem?_eq_getElem hj, Option.getD_some, htag] at hca
-          simp only [refine, binds_none hca] at hca
-          obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (hsite j hj) hca
-            (payload := []) (acquired := []) rfl (fun k h1 => by simp at h1) hrel.env
-            (by
-              simp only [Env.bind_nil_right, pickVars, List.append_nil,
-                List.filterMap_nil]
-              refine hrel.held.trans (List.Perm.of_eq ?_)
-              exact (flat_filter_untok hv rfl S).symm)
-            hrel.size (facts_ready G hb hrel.facts)
-          simp only [hf]
-          exact inv_of hrun hstore hok (he ▸ hcallers)
-        | full w =>
-          obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 1) (by simp)
+          refine plain _ arm [] hfind' rfl ?_ (facts_ready G hb hrel.facts)
+          intro j hj e
+          simpa [Array.getElem?_eq_getElem hj, e, htag] using forIdx_ok harms j hj
+        · obtain ⟨arm, hfind⟩ := findArm_of_cover hcov (k := 1) (by simp)
           have hfind' : findArm arms "Full" = some arm := hfind
           obtain ⟨hmem, htag⟩ := findArm_mem hfind'
           simp only [caseTag, hfind']
@@ -337,26 +321,19 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             (payload := [w]) (acquired := []) (by simp)
             (fun k h1 _ _ => by
               simp at h1; subst h1
-              exact hasTy_of_full hk' hvt)
+              exact hw)
             hrel.env
             (by
               simp only [pickVars, List.append_nil, List.filterMap_nil]
               refine hrel.held.trans (List.Perm.of_eq ?_)
-              simp only [flat, List.flatMap_map]
-              apply flatMap_congr'
-              intro y hy
-              by_cases hyx : y = x
-              · subst hyx
-                simp only [beq_self_eq_true, ite_true, hv, Option.map_some, Option.getD_some]
-                rw [hget 0 (by omega)]
-                simp [Value.tokens]
-              · have hne : (y == x) = false := by simpa using hyx
-                simp only [hne, Bool.false_eq_true, ite_false]
-                rw [hkeep y (not_arm_of_scope (hrel.scope y hy))])
+              symm
+              apply flat_move
+              · exact fun y hy => hkeep y (not_arm_of_scope (hrel.scope y hy))
+              · intro _
+                rw [hv, hget 0 (by omega)]; rfl)
             hrel.size (facts_ready G hb hrel.facts)
           simp only [hf]
           exact inv_of hrun hstore hok (he ▸ hcallers)
-        | _ => simp [Value.ofKind] at hvt'
       · simp at hchk
   | call callee args loc arms =>
     rw [hedge] at hchk
@@ -373,7 +350,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         | none => simp [hcon] at hchk
         | some c =>
           simp only [hcon, Except.bind_unit_ok, req_ok, beq_iff_eq] at hchk
-          obtain ⟨hfin, hlen, hargs, -, hchk⟩ := hchk
+          obtain ⟨hfin, -, hlen, hargs, -, hchk⟩ := hchk
           have hfin : c.final = false := by simpa using hfin
           have CF := contractOf_facts G.sigma hcon
           obtain ⟨vs, hvs, hvty⟩ := atoms_eval_of_typed (p := p) (env := fr.env) hlen (fun j hj => by
@@ -384,7 +361,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
           | none => simp [htk] at hchk
           | some S' =>
             simp only [htk, Except.bind_unit_ok] at hchk
-            obtain ⟨-, -, hexits⟩ := hchk
+            obtain ⟨-, hcover, -, hexits⟩ := hchk
             obtain ⟨h', he', hp', hsub'⟩ := take_args hrel.held htk hvs (ownPos_lt hlen)
             have hlt : o.ref.toNat < p.entries.size := (Array.getElem?_eq_some_iff.mp hce).1
             have hent : p.entry o.ref.toNat = ce := by
@@ -396,14 +373,13 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               (by show p.contractOf (p.entry o.ref.toNat).name = some c; rw [hent]; exact hcon), hfin, ?_, ?_⟩,
               hcallers⟩
             · intro x hx
-              obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp hx
+              rw [← hent] at hcover
+              obtain ⟨arm, hfind⟩ := findArm_of_call_cover hcover hx
+              refine ⟨arm, hfind, ?_⟩
+              obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp (Array.mem_filter.mp hx).1
               have := forIdx_ok hexits k hk
-              simp only [Array.getElem?_eq_getElem hk, Option.getD_some] at this
-              split at this
-              · rename_i arm hfind
-                refine ⟨arm, hfind, ?_⟩
-                simp only [hpc]; exact this
-              · simp at this
+              simp only [Array.getElem?_eq_getElem hk, Option.getD_some, hfind] at this
+              simp only [hpc]; exact this
             · show Rel p (ctxOf p fr.entry) fr.block fr.pc S' { fr with held := h' }
               rw [hpc]
               exact ⟨hrel.env, fun y hy => hrel.scope y (hsub' y hy), hp', hrel.size, hrel.facts, hrel.vals⟩
@@ -455,17 +431,17 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               simpa [Edge.armBinds] using this
             have hbl : arms[j].binds.size = y.payload.size := by
               have := this; simp only [checkArm, Except.bind_unit_ok, req_ok, beq_iff_eq] at this; exact this.1
-            have hal := hasTys_length hans
+            obtain ⟨hal, hfit⟩ := fitsList_of_hasTys hans
             obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (fr := { fr with held := h' })
               hsite this (payload := ans) (acquired := pickTokens ans (p.ownPos y.payload)) (by simpa using hal)
               (fun k h1 h2 _ => by
-                have := hasTys_get hans k h1 (by simpa using h2)
+                have := hfit k h1 (by simpa using h2)
                 rwa [Array.getElem_toList] at this) hrel.env
               (held_arm G.entry.back hdssize (fr := { fr with held := h' }) hsite (by simpa [hbl] using hal)
                 (fun z hz => hrel.scope z (hsub' z hz)) hp' _)
               hrel.size (facts_ready G hb hrel.facts)
             simp only [hr, hvs, he', hy, hfind, hf]
-            exact inv_of hrun hstore' hok (he ▸ hcallers)
+            exact inv_of hrun (storeFits_of_storeOk hstore') hok (he ▸ hcallers)
           · simp at this
         | none => simp only [hr, hvs, he']; exact hinv
         | resume _ _ => exact absurd hin (by simp)
@@ -498,14 +474,14 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
             (arm := { tag := "resume", binds := #[z], target := t1 })
             (fun k hk => by simp at hk; subst hk; simpa using hz) h1
             (payload := [v]) (acquired := []) rfl
-            (fun k h1 h2 _ => by simp at h1; subst h1; simpa using hvt) hrel.env
+            (fun k h1 h2 _ => by simp at h1; subst h1; exact .inl hvt) hrel.env
             (by
               have := held_arm G.entry.back hdssize (fr := fr) (binds := #[z]) (j := 0)
                 (fun k hk => by simp at hk; subst hk; simpa using hz) (payload := [v]) rfl hrel.scope hrel.held #[]
               simpa [pickTokens] using this)
             hrel.size (facts_ready G hb hrel.facts)
           simp only [hf]
-          exact inv_of hrun hstore' hok (he ▸ hcallers)
+          exact inv_of hrun (storeFits_of_storeOk hstore') hok (he ▸ hcallers)
         | stop w store' =>
           obtain ⟨⟨n, rfl⟩, hstore'⟩ := hin
           obtain ⟨f, hf, hok, he⟩ := takeArm_ok hc hfe hb (j := 1)
@@ -522,7 +498,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
               simpa [pickTokens] using this)
             hrel.size (facts_ready G hb hrel.facts)
           simp only [hf]
-          exact inv_of hrun hstore' hok (he ▸ hcallers)
+          exact inv_of hrun (storeFits_of_storeOk hstore') hok (he ▸ hcallers)
         | none => exact hinv
         | reply _ _ _ => exact absurd hin (by simp)
       · simp at hchk
@@ -532,24 +508,24 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     have hc0 : (p.contractOf (p.entry fr.entry).name).getD default = (ctxOf p fr.entry).c := rfl
     simp only [hc0, hx, hvs, hh, he]
     exact deliver_ok hc hrun hstore hcallers G.entry.contract (Array.mem_of_find?_eq_some hx)
-      (by simpa using Array.find?_some hx)
-      (fun e => by simpa [exitTys] using hasTys_length hvty)
+      (by simpa using Array.find?_some hx) rfl
+      (fun e => by simpa [exitTys] using hvty.1)
       (fun e j h1 h2 _ => by
         simp only [exitTys] at h2 ⊢
-        have := hasTys_get hvty j h1 (by simpa using h2)
+        have := hvty.2 j h1 (by simpa using h2)
         rwa [Array.getElem_toList] at this)
       (fun _ => rfl) hfin
   | endFault a hand =>
     rw [hedge] at hchk
     simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
     obtain ⟨hany, ha, hfin, hS⟩ := hchk
-    obtain ⟨v, hv, hvk⟩ := atomKindOk_eval hcx hrel.env rfl ha
+    obtain ⟨v, hv, hvk⟩ := atomKindOk_eval hcx hrel.env ⟨rfl, by decide⟩ ha
     have hS : S.Perm hand.toList := List.isPerm_iff.mp (by simpa using hS)
     have hh := handOf_flat hrel (fun y hy => hS.symm.subset hy)
     obtain ⟨xi, hxi, hxk⟩ := Array.any_eq_true.mp hany
     simp only [finish, hv, hh, eraseAll_self (hrel.held.trans (flat_perm hS))]
     exact deliver_ok hc hrun hstore hcallers G.entry.contract (Array.getElem_mem hxi) (by simpa using hxk)
-      (fun e => rfl)
+      rfl (fun e => rfl)
       (fun e j h1 h2 hs => by
         simp at h1; subst h1
         exact fault_ty_ok G.sigma hvk hs)
@@ -559,12 +535,16 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
     rw [hedge] at hchk
     simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
     obtain ⟨hany, ha, hfin, hS⟩ := hchk
-    obtain ⟨v, hv, hvk⟩ := atomKindOk_eval hcx hrel.env rfl ha
+    obtain ⟨v, hv, hvk⟩ := atomKindOk_eval hcx hrel.env ⟨rfl, by decide⟩ ha
     have hS : S.Perm hand.toList := List.isPerm_iff.mp (by simpa using hS)
     have hh := handOf_flat hrel (fun y hy => hS.symm.subset hy)
     obtain ⟨xi, hxi, hxk⟩ := Array.any_eq_true.mp hany
     simp only [finish, hv, hh, eraseAll_self (hrel.held.trans (flat_perm hS))]
     exact deliver_ok hc hrun hstore hcallers G.entry.contract (Array.getElem_mem hxi) (by simpa using hxk)
+      (by
+        have hstop : (p.entry fr.entry).mayStop = true :=
+          Array.any_eq_true.mpr ⟨fr.block, hb, by rw [hedge]⟩
+        simp [hstop])
       (fun e => rfl)
       (fun e j h1 h2 hs => by
         simp at h1; subst h1
@@ -629,7 +609,7 @@ theorem start_inv (hc : check p = .ok ()) {eid : Nat} {vs : List Value} {store :
   have G := good hc he
   have hc' : (p.contractOf (p.entry eid).name).getD default = c := by rw [hcon]; rfl
   simp only [start, hc', Inv]
-  exact ⟨hstore, enter_ok hc he hcon hvs, trivial⟩
+  exact ⟨storeFits_of_storeOk hstore, enter_ok hc he hcon (fitsList_of_hasTys hvs), trivial⟩
 
 /-- **Soundness of admission on the subset.** A program that passes `check`,
 called on an entry within that entry's contract and run for any number of

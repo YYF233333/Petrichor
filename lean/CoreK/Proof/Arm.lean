@@ -111,14 +111,14 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
   simp only [ctxOf_e, htb, Option.getD_some, ctxOf_p] at BFs BFp BFb
   simp only [checkTarget, ctxOf_e, htb, Except.bind_unit_ok, req_ok, beq_iff_eq] at hchk
   obtain ⟨hlen, hargs, huses, hholds, hfk⟩ := hchk
-  -- The arguments evaluate to values of the parameter types.
+  -- The arguments evaluate to values that fit the parameters.
   obtain ⟨vs, hvs, hty⟩ := atoms_eval (ctxOf_p p fr.entry) henv harm (as := t.args) (ts := tb.params.map (·.2))
     (by simpa using hlen) (fun j hj => by simpa using BFp j (by simpa using hj))
     (fun j hj => by
       have := forIdx_ok hargs j hj
       simp only [Except.bind_unit_ok, req_ok] at this
       simpa [Array.getElem?_map] using this.1)
-  have hvl : vs.length = tb.params.size := by simpa using hasTys_length hty
+  have hvl : vs.length = tb.params.size := by simpa using hty.1
   have hdssize : fr.env.size = (ctxOf p fr.entry).ds.size := by rw [hsize, G.entry.dsSize]
   obtain ⟨hbind, hkeep⟩ := bind_params (cx := ctxOf p fr.entry) G.entry.sites G.entry.back hdssize
     (b := t.block.toNat) (by simpa [ctxOf_e] using htb) hvl
@@ -156,7 +156,7 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
   refine ⟨hfe, htn, Nat.zero_le _, (ctxOf p fr.entry).blockHolds tb, ?_, ?_⟩
   · simpa [Frame.blk, htb] using BFb
   refine ⟨?_, ?_, ?_, ?_, ?_, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
-  · -- Every variable in scope on arrival has a value of its type.
+  · -- Every variable in scope on arrival has a value with the required shape.
     intro x hx
     by_cases hp : ∃ k, siteOf (ctxOf p fr.entry).ds x = .param t.block.toNat k
     · obtain ⟨k, hk⟩ := hp
@@ -172,7 +172,7 @@ theorem goto_ok (hc : check p = .ok ()) {fr : Frame}
       subst hx''
       refine ⟨vs[k]'(by omega), hbind k hkk', ?_⟩
       rw [varTy_param hk hb' hkk]
-      have := hasTys_get hty k (by omega) (by simpa using hkk')
+      have := hty.2 k (by omega) (by simpa using hkk')
       simp only [htb']
       simpa using this
     · have hnp : ∀ k, siteOf (ctxOf p fr.entry).ds x ≠ .param t.block.toNat k := fun k e => hp ⟨k, e⟩
@@ -267,7 +267,7 @@ theorem takeArm_ok (hc : check p = .ok ()) {fr : Frame}
     {payload : List Value} {acquired : List UInt64}
     (hpl : payload.length = tys.size)
     (hpty : ∀ k (h1 : k < payload.length) (h2 : k < tys.size), p.subsetTy tys[k] = true →
-      p.hasTy payload[k] tys[k] = true)
+      p.Fits payload[k] tys[k])
     (henv : EnvOk p (ctxOf p fr.entry) fr.block (p.entry fr.entry).blocks[fr.block].stmts.size fr.env)
     (hheld : (fr.held ++ acquired).Perm (flat (Env.bind fr.env arm.binds.toList payload) (S ++ pickVars arm.binds give)))
     (hsize : fr.env.size = (p.entry fr.entry).vars.size)
