@@ -657,13 +657,19 @@ def callE (r : Run) (f : UInt32) (args : List EV) : Run :=
 /-- The top frame, of entry `callee`, has exited by `k`: its caller resumes
 with the store as the callee left it. Results return with holdings on the
 owning positions of the callee's outputs; an error or a stop exits the
-caller. A callee hands nothing to the finisher. -/
+caller. A callee hands nothing to the finisher. The `call` has an arm for
+each exit of the callee's contract, but none for stop where the caller runs
+only in sync(i) (§8.2.3 point 5): an exit without an arm, which only a
+context or an exit against the contracts brings, is stuck there. -/
 def returnE (callee : Nat) (cl : Caller) (rest : List Caller) (done : State) (k : ExitKind)
     (vals : List Value) (handed : List UInt64) : Run :=
   let e := p.entry cl.entry
   let st := { cl.st with store := done.store }
+  let armed := (contract p (p.entry callee)).exits.any (·.kind == k) &&
+    (k != .stop || (contract p e).ctxs.contains .run)
   let top : State :=
     if !handed.isEmpty then st.stuck .leak else
+    if !armed then st.stuck .noArm else
     match k, vals with
     | .ok, _ =>
       let outs := (contract p (p.entry callee)).outputs
