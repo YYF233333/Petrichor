@@ -82,9 +82,8 @@ struct alignas(8) Frame {
 static_assert(sizeof(Frame) % sizeof(Slot) == 0, "slots follow the header");
 constexpr size_t FRAME_HEADER_SLOTS = sizeof(Frame) / sizeof(Slot);
 
-// Runs from `p_pc` in `p_top`, a frame that `p_base` calls into or `p_base`
-// itself, until `p_base` ends, a frame parks (`r_top` at `r_park`) or the run
+// Runs from `p_pc` in `p_base` until that frame ends, parks (at `r_park`),
 // waits or is stuck.
-Outcome execute(Thread &p_thread, Frame *p_base, Frame *p_top, const uint32_t *p_pc, const uint32_t *&r_park, Frame *&r_top);
+Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uint32_t *&r_park);
 
 } // namespace petrichor::exec

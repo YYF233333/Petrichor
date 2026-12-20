@@ -210,13 +210,13 @@ private:
 Thread &this_thread();
 
 // Runs an entry to its end, with its frames in the thread's area. `p_args` are
-// the first block's parameters, slot after slot. A park is STUCK: only a
-// run(t) waits.
+// the first block's parameters, slot after slot. A park is STUCK: only a task
+// body waits.
 Outcome run_sync(Thread &p_thread, const Image &p_image, uint32_t p_entry, const Slot *p_args);
 
 // A task body (spec §5.3): its frame lives on the heap, and it runs on the
-// thread that starts it until it parks or ends. It keeps its image. The frames
-// of the calls it parks in leave the thread's area while it sleeps.
+// thread that starts it until it parks or ends. It keeps its image. Only its
+// own frame parks: a park is in a final entry, which no call enters.
 class Task {
 public:
 	static std::unique_ptr<Task> make(std::shared_ptr<const Image> p_image, uint32_t p_entry, const Slot *p_args);
@@ -232,18 +232,14 @@ public:
 	const Image &image() const { return *held; }
 
 private:
-	struct Saved;
-
-	Task();
-	Outcome run(Thread &p_thread, Frame *p_top, const uint32_t *p_pc);
-	Frame *restore(Thread &p_thread);
+	Task() = default;
+	Outcome run(Thread &p_thread, const uint32_t *p_pc);
 
 	std::shared_ptr<const Image> held;
 	std::unique_ptr<Slot[]> memory;
 	Frame *frame = nullptr;
 	uint32_t entry = 0;
 	const uint32_t *park = nullptr;
-	std::vector<Saved> saved; // The frames above `frame` while it sleeps, outermost first.
 };
 
 } // namespace petrichor::exec

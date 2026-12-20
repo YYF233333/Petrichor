@@ -16,9 +16,9 @@
 # sync0 and run1 (contexts), () (the empty tuple).
 #
 # The cases are the run cases of lean/MainE.lean, on the Core-K that
-# `coree-test lower` gives for tests/core-e (in exec/k/lowered), those of
-# lean/Main.lean, and the executor's own (exec/k/nested); the build checks
-# each expectation against Lean's semantics (corek-trace). Left out: the cases whose host answers outside Σ
+# `coree-test lower` gives for tests/core-e (in exec/k/lowered), and those of
+# lean/Main.lean; the build checks each expectation against Lean's semantics
+# (corek-trace). Left out: the cases whose host answers outside Σ
 # (tests/core-e/wrongtype.e) and the runs of programs that admission rejects;
 # the executor assumes both away.
 
@@ -240,7 +240,7 @@ stop reason2
 reply 0
 reply 0
 reply 0
-expect make(3); wait(obj30); make(3); await ticket7; release(obj31); release(obj30); release(obj1) => stop(reason2) gives []
+expect make(3); wait(obj30); make(3); await ticket7 => stop(reason2) gives [] hands [1, 30, 31]
 
 case exec/k/lowered/await.k task obj1 3
 reply 0 obj30
@@ -251,7 +251,7 @@ reply 0 6
 reply 0
 reply 0
 reply 0
-expect make(3); wait(obj30); make(3); await ticket7; use(obj31); release(obj31); release(obj30); release(obj1) => ok(10) gives []
+expect make(3); wait(obj30); make(3); await ticket7; use(obj31); release(obj31); release(obj30) => ok(10) gives [] hands [1]
 
 case exec/k/lowered/swap.k replace obj1 obj2
 store child[obj1]=obj9
@@ -560,16 +560,6 @@ reply 0
 reply 0
 reply 0
 expect make(1); make(2); make(11); release(obj1); make(13); release(obj11); release(obj2); release(obj13) => ok(4) gives []
-
-case exec/k/nested/park.k body run3 5
-reply 0 ticket4
-resume 7
-expect wait(5); await ticket4 => ok(60) gives []
-
-case exec/k/nested/park.k body run3 5
-reply 0 ticket4
-stop reason2
-expect wait(5); await ticket4 => stop(reason2) gives []
 
 case core-k/check/accept/adopt.k sum 5
 exit ok(10) gives []

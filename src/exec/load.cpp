@@ -1036,6 +1036,11 @@ public:
 				if (!atom(e, p_entry, k.ticket, slot, w)) {
 					return false;
 				}
+				// Only a task body parks: its own frame sleeps, and no call enters
+				// it (spec §8.2.3 第 5 点; CoreK.checkEdge, inv5/park).
+				if (!image.entries[p_entry].final) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": a park outside a task body");
+				}
 				const Layout &l = layouts[p_entry];
 				emit({ OP_PARK, slot, 0, l.offset[k.resume], l.width[k.resume], 0, l.offset[k.stop], l.type[k.resume], NO_SLOT });
 				return target(e, p_entry, k.on_resume, at + 2) && target(e, p_entry, k.on_stop, at + 5) && (!k.on_deep || target(e, p_entry, *k.on_deep, at + 8));
