@@ -24,9 +24,14 @@ ARGUMENTS.setdefault("target", "editor")
 ARGUMENTS.setdefault("use_llvm", "yes")
 # godot-cpp otherwise builds for the build machine's own macOS version
 # (thirdparty/godot-cpp/tools/macos.py:58-60); the engine's arm64 builds target
-# 11.0 (platform/macos/detect.py:109-111, ed1daf0).
+# 11.0 (platform/macos/detect.py:109-111, ed1daf0). LLVM's release of clang,
+# which CI builds with, finds the SDK only through -isysroot or SDKROOT
+# (clang/lib/Driver/ToolChains/Darwin.cpp:2361-2377, llvmorg-22.1.6), and SCons
+# gives the compiler no SDKROOT; xcrun names the selected Xcode's SDK.
 if sys.platform == "darwin":
     ARGUMENTS.setdefault("macos_deployment_target", "11.0")
+    if "macos_sdk_path" not in ARGUMENTS:
+        ARGUMENTS["macos_sdk_path"] = subprocess.run(["xcrun", "--show-sdk-path"], capture_output=True, text=True, check=True).stdout.strip()
 # What SCons records of a build goes to build/ too.
 SConsignFile("build/.sconsign")
 # A second SCons in this tree would write the same .sconsign. The system frees
@@ -84,6 +89,15 @@ def configure_godot_cpp():
         cpp_tool.generate(env)
     finally:
         env.fs.chdir(Dir("#"), change_os_dir=True)
+    # godot-cpp runs clang-cl by name (thirdparty/godot-cpp/tools/windows.py:120-122),
+    # and MSVC's setup puts Visual Studio's own clang-cl first on the build's
+    # PATH (SCons 4.9.1 Tool/MSCommon/vc.py:2436). The one on the PATH the build
+    # started with goes first, as clang++ does on the other platforms, so that
+    # CI builds with the LLVM release it installs.
+    if env.get("is_msvc", False) and env["use_llvm"]:
+        clang_cl = env.WhereIs("clang-cl", os.getenv("PATH"))
+        if clang_cl:
+            env.PrependENVPath("PATH", os.path.dirname(clang_cl))
     return env
 
 

@@ -38,8 +38,10 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install scons==4.9.1
+      - id: llvm
+        uses: ./.github/actions/llvm
       - id: toolchain
-        run: echo "key=$ImageVersion-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: .scons_cache
@@ -77,8 +79,10 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install scons==4.9.1
+      - id: llvm
+        uses: ./.github/actions/llvm
       - id: toolchain
-        run: echo "key=$ImageVersion-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: .scons_cache

@@ -1,0 +1,89 @@
+name: LLVM
+description: Puts LLVM's own release of clang first on PATH
+
+# One release of clang builds on every platform, in place of the runner
+# image's compiler, which changes with the image. From 19.1.0 clang merges a
+# computed-goto interpreter's indirect jumps into one, which slows its
+# dispatch (llvm/llvm-project#106846, brought by #78582). #114990 undid that
+# for computed gotos in 20.1.1, and #150911 moved the duplication after
+# register allocation in 21.1.0. 22.1.6 is also the release built with
+# locally. Each SHA-256 is the digest that GitHub gives the release asset and
+# that LLVM's attestation beside it (.jsonl) names.
+outputs:
+  version:
+    description: The release, for the keys of caches that hold what it built
+    value: ${{ steps.release.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    # The driver and its resource directory, which holds the intrinsics'
+    # headers and the sanitizers' runtimes, of a release that unpacks to 4 to
+    # 12 GB. On Linux also llvm-symbolizer, which the sanitizer jobs take from
+    # beside clang. The cache key changes with this file.
+    - id: release
+      shell: bash
+      run: |
+        version=22.1.6
+        case $RUNNER_OS-$RUNNER_ARCH in
+          Linux-X64)
+            archive=LLVM-$version-Linux-X64
+            sha256=c5ac8ef89ca39d30cb32e9b83772f995dd891c685ebc188d593c943a64d5f8b5
+            files="bin/clang-${version%%.*} bin/clang bin/clang++ bin/llvm-symbolizer" ;;
+          macOS-ARM64)
+            archive=LLVM-$version-macOS-ARM64
+            sha256=8059d9d9eeb059c30d812b4a37291888f8dcba04d2b5ace61fd12d2904eaa0e9
+            files="bin/clang-${version%%.*} bin/clang bin/clang++" ;;
+          Windows-X64)
+            archive=clang+llvm-$version-x86_64-pc-windows-msvc
+            sha256=657343edf361ca463bd642e39c74b251c6338b96cdbd55ff277555298b027696
+            files=bin/clang-cl.exe ;;
+          *)
+            echo "LLVM $version has no release archive for $RUNNER_OS-$RUNNER_ARCH." >&2
+            exit 1 ;;
+        esac
+        # macOS has shasum alone.
+        if command -v sha256sum > /dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+        {
+          echo "version=$version"
+          echo "archive=$archive"
+          echo "sha256=$sha256"
+          echo "files=$files lib/clang/${version%%.*}"
+          echo "sum=$sum"
+          echo "key=llvm-$archive-$($sum < "$GITHUB_ACTION_PATH/action.yml" | cut -c 1-16)"
+        } >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/llvm
+        key: ${{ steps.release.outputs.key }}
+
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        VERSION: ${{ steps.release.outputs.version }}
+        ARCHIVE: ${{ steps.release.outputs.archive }}
+        SHA256: ${{ steps.release.outputs.sha256 }}
+        FILES: ${{ steps.release.outputs.files }}
+        SUM: ${{ steps.release.outputs.sum }}
+      run: |
+        curl -fsSL --retry 3 -o llvm.tar.xz "https://github.com/llvm/llvm-project/releases/download/llvmorg-$VERSION/$ARCHIVE.tar.xz"
+        actual=$($SUM < llvm.tar.xz | cut -d ' ' -f 1)
+        echo "SHA-256 of $ARCHIVE.tar.xz: $actual"
+        if [ "$actual" != "$SHA256" ]; then
+          echo "The release archive should have SHA-256 $SHA256." >&2
+          exit 1
+        fi
+        members=()
+        for file in $FILES; do members+=("$ARCHIVE/$file"); done
+        mkdir llvm
+        tar -xf llvm.tar.xz -C llvm --strip-components 1 "${members[@]}"
+        rm llvm.tar.xz
+        du -sh llvm
+
+    - shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$PWD/llvm/bin"; else echo "$PWD/llvm/bin"; fi >> "$GITHUB_PATH"
