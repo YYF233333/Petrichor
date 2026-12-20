@@ -508,9 +508,11 @@ structure Lowered (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Opti
   /-- Every variable a block binds is one of the entry's. -/
   binds : ∀ (b : Nat) blk, ke.blocks[b]? = some blk → Block.BindsIn ke.vars.size blk
   /-- The inputs, block 0's parameters, keep their values: no edge goes back
-  to block 0, and no statement or arm binds one again. -/
+  to block 0, and no other block's parameter, statement or arm binds one
+  again. -/
   inputs : ∀ (b : Nat) blk blk0, ke.blocks[b]? = some blk → ke.blocks[0]? = some blk0 →
-    (∀ t ∈ blk.edge.targets.toList, t.block ≠ 0) ∧ (∀ s ∈ blk.stmts.toList, s.dst ∉ blk0.params.toList.map (·.1)) ∧
+    (∀ t ∈ blk.edge.targets.toList, t.block ≠ 0) ∧ (b ≠ 0 → ∀ yt ∈ blk.params.toList, yt.1 ∉ blk0.params.toList.map (·.1)) ∧
+    (∀ s ∈ blk.stmts.toList, s.dst ∉ blk0.params.toList.map (·.1)) ∧
     ∀ zs ∈ blk.edge.armBinds.toList, ∀ z ∈ zs.toList, z ∉ blk0.params.toList.map (·.1)
 
 end CoreE

@@ -195,7 +195,7 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
             runCtx := by
               intro cv hcv
               obtain ⟨⟨blk0, hb0, hcv0⟩, k, n, h1, h2, h3⟩ := M.runCtx cv hcv
-              have hin := (hL.inputs _ _ _ hblk hb0).2.1 _ hmem
+              have hin := (hL.inputs _ _ _ hblk hb0).2.2.1 _ hmem
               simp only [Stmt.dst] at hin
               have hne : cv ≠ x := fun e => hin (e ▸ hcv0)
               refine ⟨⟨blk0, hb0, hcv0⟩, k, n, h1, ?_, h3⟩
