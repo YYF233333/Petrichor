@@ -10,6 +10,7 @@ on:
       - "lean/**"
       - "tests/core-k/**"
       - "tests/core-e/**"
+      - ".gitattributes"
       - ".github/workflows/lean.yml"
       - ".github/actions/lean/**"
   pull_request:

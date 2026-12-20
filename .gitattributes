@@ -1,1 +1,4 @@
 *.pet linguist-language=GDScript
+# corek-test and coree-test compare printed cases with these files byte for byte.
+tests/core-k/** text eol=lf
+tests/core-e/** text eol=lf
