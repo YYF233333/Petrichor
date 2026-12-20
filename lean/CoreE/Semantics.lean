@@ -1,0 +1,468 @@
+/-
+Executable semantics of the Core-E subset: a machine with an explicit
+continuation, evaluating strictly left to right (spec §8.2.1).
+
+Holdings. A value carries the tag of the holding that came with it, if any.
+The frame keeps its holdings in establishment order, each with the scope level
+it was established at (the number of enclosing `scope` frames) and its static
+type. A holding is established by a reply position Σ marks `give`, by the old
+value a `swap` takes out of a slot that owns its content, and by an input
+position the contract `take`s. It is handed over by a request's `take`
+position, by storing into an owning slot, and by a `give` position of the `ok`
+exit. `case` re-records the scrutinee's holding on its payload, or drops it on
+an arm without payload.
+
+Cleanup (§8.2.1, §4.3.1). Leaving a scope normally keeps the holdings of its
+result values, moving them to the enclosing level, and releases the rest of
+the scope's holdings in reverse establishment order. A jump keeps the
+holdings of its arguments and releases every holding above the level of the
+target `join`. `return` keeps the holdings the `ok` exit gives and releases
+everything else, innermost first; an error or a stop releases everything.
+Releasing is a host request (Σ names one per class), so each release waits
+for the host like any other request. A release that finds `Empty` asks
+nothing.
+
+The final exit of a task body hands what the frame still holds to the task's
+finisher (§5.3.2), which first collects child tasks and then releases in
+reverse order. The subset has no child tasks, so the release sequence above is
+that finisher's sequence.
+
+The host answers through `CoreK.Input`, as in the Core-K semantics: a reply to
+a request, a resume value or a stop for `await`, or no answer yet, which
+leaves the state as it is.
+-/
+import CoreK.Semantics
+import CoreE.Syntax
+
+namespace CoreE
+open CoreK Std
+
+/-- A value with the tag of the holding that came with it. -/
+structure EV where
+  v : Value
+  tag : Option Nat := none
+  deriving DecidableEq, Repr, Inhabited
+
+structure HoldE where
+  level : Nat
+  tag : Nat
+  val : Value
+  /-- `C` or `Empty+C` for a class `C`: says how to release it. -/
+  ty : TyId
+  deriving DecidableEq, Repr, Inhabited
+
+inductive Frame where
+  | values (done : List EV) (rest : List Expr)
+  | let_ (xs : List EVar) (body : Expr)
+  | seq (b : Expr)
+  | scope
+  | op (o : Op) (done : List EV) (rest : List Expr)
+  | await
+  | case (arms : List (String × List EVar × Expr))
+  | join (defs : List (Label × List (EVar × TyId) × Expr))
+  | jump (h : Label) (done : List EV) (rest : List Expr)
+  | ret (done : List EV) (rest : List Expr)
+  | fail
+  deriving Inhabited
+
+/-- What follows a cleanup. -/
+inductive Next where
+  | ret (vs : List EV)
+  | jump (h : Label) (vs : List EV)
+  | exit (k : ExitKind) (vs : List Value) (given : List UInt64)
+  deriving Inhabited
+
+inductive Ctl where
+  | eval (e : Expr)
+  /-- Values handed to the top frame. -/
+  | ret (vs : List EV)
+  /-- An operation whose inputs are all evaluated. -/
+  | exec (o : Op) (args : List EV)
+  | park (t : EV)
+  /-- Holdings to release, by tag, in this order. -/
+  | clean (todo : List Nat) (next : Next)
+  deriving Inhabited
+
+structure State where
+  ctl : Ctl
+  env : Array (Option EV)
+  kont : List Frame
+  held : List HoldE
+  /-- The next fresh holding tag. -/
+  tags : Nat
+  store : Store
+  status : Status
+  deriving Inhabited
+
+/-! ## Observable events, shared with Core-K -/
+
+inductive Event where
+  | load (s : UInt32) (key : List Value) (got : Value)
+  | swap (s : UInt32) (key : List Value) (new : Option Value) (old : Value)
+  | ask (r : UInt32) (args : List Value)
+  | park (t : Value)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A host that sees only the events so far, the pending request included. -/
+abbrev THost := List Event → Input
+
+/-- Runs `fuel` steps, extending the trace with each step's event. A step that
+waits for the host and gets no answer changes nothing. -/
+def traced {σ : Type} (step : σ → Input → σ) (ev : σ → Option Event) (waits : σ → Bool)
+    (running : σ → Bool) (host : THost) : Nat → σ × List Event → σ × List Event
+  | 0, x => x
+  | fuel + 1, (st, tr) =>
+    if running st then
+      let tr' := tr ++ (ev st).toList
+      let inp := host tr'
+      match waits st, inp with
+      | true, .none => traced step ev waits running host fuel (st, tr)
+      | _, _ => traced step ev waits running host fuel (step st inp, tr')
+    else (st, tr)
+
+/-! ## Static helpers shared with the checker -/
+
+inductive ReplyKind where
+  | normal | fault | stop
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Σ⑤ does not mark which reply continues normally. A reply whose payload is
+one `Fault` propagates as an error, one `Reason` as a stop; any other reply is
+the normal result. -/
+def replyKind (p : Program) (y : Reply) : ReplyKind :=
+  match y.payload.toList.map p.kindOf with
+  | [.fault] => .fault
+  | [.reason] => .stop
+  | _ => .normal
+
+/-- The class whose release request a holding of type `t` uses. -/
+def relClass (p : Program) (t : TyId) : TyId :=
+  match p.kindOf t with
+  | .opt c => c
+  | _ => t
+
+def EProgram.releaseOf (p : EProgram) (t : TyId) : Option UInt32 :=
+  (p.releases.find? (·.1 == relClass p.sigma t)).map (·.2)
+
+/-- `Empty+content` of a storage family, as an id of the type table. -/
+def slotTy (p : Program) (s : UInt32) : TyId :=
+  match p.storages[s.toNat]? with
+  | some st => p.findTy (.opt st.content)
+  | none => noRef
+
+def depth : List Frame → Nat
+  | [] => 0
+  | .scope :: k => depth k + 1
+  | _ :: k => depth k
+
+def EEnv.bind (env : Array (Option EV)) : List EVar → List EV → Array (Option EV)
+  | x :: xs, v :: vs => EEnv.bind (env.setIfInBounds x.toNat (some v)) xs vs
+  | _, _ => env
+
+/-- Removes the holding with tag `t`; `none` if the frame does not have it. -/
+def takeTag (held : List HoldE) (t : Nat) : Option (List HoldE) :=
+  if held.any (·.tag == t) then some (held.filter (·.tag != t)) else none
+
+/-- Removes the holdings of the values at positions `pos`, in order. -/
+def takeAt (held : List HoldE) (vs : List EV) (pos : List UInt32) : Option (List HoldE) :=
+  pos.foldlM (init := held) fun h k =>
+    match (vs[k.toNat]?).bind (·.tag) with
+    | some t => takeTag h t
+    | none => none
+
+/-- Releases due when leaving down to level `d`: holdings above `d` whose tag
+is not among `keep` go, in reverse order; the kept ones move to level `d`. -/
+def leaveTo (held : List HoldE) (d : Nat) (keep : List Nat) : List HoldE × List Nat :=
+  let held' := held.map fun h => if d < h.level && keep.contains h.tag then { h with level := d } else h
+  (held', ((held'.filter (d < ·.level)).map (·.tag)).reverse)
+
+def tagsOf (vs : List EV) : List Nat := vs.filterMap (·.tag)
+
+/-- Splits the continuation at the `join` frame that defines `h`. -/
+def findJoin (h : Label) : List Frame → Option (List (Label × List (EVar × TyId) × Expr) × List Frame)
+  | [] => none
+  | .join defs :: k => if defs.any (·.1 == h) then some (defs, k) else findJoin h k
+  | _ :: k => findJoin h k
+
+/-! ## One step -/
+
+section
+variable (p : EProgram) (e : EEntry)
+
+def State.stuck (st : State) (why : Stuck) : State := { st with status := .stuck why }
+
+def contract : Contract := (p.sigma.contractOf e.name).getD default
+
+def evalAtomE (env : Array (Option EV)) : Atom → Option EV
+  | .var x => (env[x.toNat]?).join
+  | .lit l => l.value.map ({ v := · })
+
+/-- Establishes a holding on `v` at the current level. -/
+def acquire (st : State) (v : Value) (ty : TyId) : State × EV :=
+  ({ st with held := st.held ++ [{ level := depth st.kont, tag := st.tags, val := v, ty }], tags := st.tags + 1 },
+   { v, tag := some st.tags })
+
+/-- Results of a reply: positions in `give` come with a new holding. -/
+def acquireAll (st : State) (y : Reply) : List Value → Nat → State × List EV
+  | [], _ => (st, [])
+  | v :: vs, j =>
+    let (st, ev) := if y.give.contains (UInt32.ofNat j) then acquire st v (y.payload[j]?.getD noRef) else (st, { v })
+    let (st, evs) := acquireAll st y vs (j + 1)
+    (st, ev :: evs)
+
+def exitAll (st : State) (k : ExitKind) (v : Value) : State :=
+  { st with ctl := .clean (st.held.map (·.tag)).reverse (.exit k [v] []) }
+
+def doReturn (st : State) (vs : List EV) : State :=
+  match (contract p e).exits.find? (·.kind == .ok) with
+  | none => st.stuck .badOp
+  | some x =>
+    match takeAt st.held vs x.give.toList with
+    | none => st.stuck .unheld
+    | some rest =>
+      let vals := vs.map (·.v)
+      { st with ctl := .clean (rest.map (·.tag)).reverse (.exit .ok vals (pickTokens vals x.give)) }
+
+def doJump (st : State) (h : Label) (vs : List EV) : State :=
+  match findJoin h st.kont with
+  | none => st.stuck .noBlock
+  | some (defs, k) =>
+    let (held, todo) := leaveTo st.held (depth k) (tagsOf vs)
+    { st with ctl := .clean todo (.jump h vs), kont := .join defs :: k, held }
+
+/-- `case` moves the holding with tag `t` onto the payload `w` under tag `t'`. -/
+def rerecord (held : List HoldE) (t t' : Nat) (w : Value) : List HoldE :=
+  held.map fun h => if h.tag == t then { h with tag := t', val := w, ty := relClass p.sigma h.ty } else h
+
+/-- Values handed to the top frame. -/
+def retTo (st : State) (vs : List EV) : State :=
+  let one (f : EV → State) : State :=
+    match vs with
+    | [v] => f v
+    | _ => st.stuck .badOp
+  match st.kont with
+  | [] => doReturn p e st vs
+  | .values done rest :: k => one fun v =>
+    match rest with
+    | x :: xs => { st with ctl := .eval x, kont := .values (done ++ [v]) xs :: k }
+    | [] => { st with ctl := .ret (done ++ [v]), kont := k }
+  | .let_ xs body :: k =>
+    if xs.length == vs.length then { st with ctl := .eval body, env := EEnv.bind st.env xs vs, kont := k }
+    else st.stuck .badOp
+  | .seq b :: k => { st with ctl := .eval b, kont := k }
+  | .scope :: k =>
+    let (held, todo) := leaveTo st.held (depth k) (tagsOf vs)
+    { st with ctl := .clean todo (.ret vs), kont := k, held }
+  | .op o done rest :: k => one fun v =>
+    match rest with
+    | x :: xs => { st with ctl := .eval x, kont := .op o (done ++ [v]) xs :: k }
+    | [] => { st with ctl := .exec o (done ++ [v]), kont := k }
+  | .await :: k => one fun v => { st with ctl := .park v, kont := k }
+  | .case arms :: k => one fun v =>
+    match caseTag v.v with
+    | none => st.stuck .badValue
+    | some (tag, payload) =>
+      match arms.find? (·.1 == tag) with
+      | none => st.stuck .noArm
+      | some (_, xs, body) =>
+        if xs.length != payload.length then st.stuck .badOp else
+        -- The scrutinee's holding moves to the payload, or goes with no payload.
+        let (st, evs) : State × List EV :=
+          match v.tag.filter (fun t => st.held.any (·.tag == t)), payload with
+          | some t, [w] =>
+            ({ st with held := rerecord p st.held t st.tags w, tags := st.tags + 1 },
+             [{ v := w, tag := some st.tags }])
+          | some t, _ => ({ st with held := st.held.filter (·.tag != t) }, payload.map ({ v := · }))
+          | none, _ => (st, payload.map ({ v := · }))
+        { st with ctl := .eval body, env := EEnv.bind st.env xs evs, kont := k }
+  | .join _ :: k => { st with kont := k }
+  | .jump h done rest :: k => one fun v =>
+    match rest with
+    | x :: xs => { st with ctl := .eval x, kont := .jump h (done ++ [v]) xs :: k }
+    | [] => doJump st h (done ++ [v])
+  | .ret done rest :: k => one fun v =>
+    match rest with
+    | x :: xs => { st with ctl := .eval x, kont := .ret (done ++ [v]) xs :: k }
+    | [] => doReturn p e { st with kont := k } (done ++ [v])
+  | .fail :: k => one fun v => exitAll { st with kont := k } .fault v.v
+
+def evalE (st : State) : Expr → State
+  | .atom a =>
+    match evalAtomE st.env a with
+    | some v => { st with ctl := .ret [v] }
+    | none => st.stuck .undefined
+  | .values [] => { st with ctl := .ret [] }
+  | .values (x :: xs) => { st with ctl := .eval x, kont := .values [] xs :: st.kont }
+  | .let_ xs x body => { st with ctl := .eval x, kont := .let_ xs body :: st.kont }
+  | .seq a b => { st with ctl := .eval a, kont := .seq b :: st.kont }
+  | .scope _ x => { st with ctl := .eval x, kont := .scope :: st.kont }
+  | .op o [] _ => { st with ctl := .exec o [] }
+  | .op o (x :: xs) _ => { st with ctl := .eval x, kont := .op o [] xs :: st.kont }
+  | .await x _ => { st with ctl := .eval x, kont := .await :: st.kont }
+  | .case x arms => { st with ctl := .eval x, kont := .case arms :: st.kont }
+  | .join defs x => { st with ctl := .eval x, kont := .join defs :: st.kont }
+  | .jump h [] => doJump st h []
+  | .jump h (x :: xs) => { st with ctl := .eval x, kont := .jump h [] xs :: st.kont }
+  | .ret [] => doReturn p e st []
+  | .ret (x :: xs) => { st with ctl := .eval x, kont := .ret [] xs :: st.kont }
+  | .fail _ x => { st with ctl := .eval x, kont := .fail :: st.kont }
+
+def slotKey (s : UInt32) (args : List EV) : UInt32 × List Value := (s, args.map (·.v))
+
+def oldAt (store : Store) (key : UInt32 × List Value) : Value :=
+  match store[key]? with
+  | some w => .full w
+  | none => .empty
+
+def execE (st : State) (inp : Input) : Op → List EV → State
+  | .prim q, args =>
+    match q.eval (args.map (·.v)) with
+    | some r => { st with ctl := .ret [{ v := r }] }
+    | none => st.stuck .badOp
+  | .full _, [a] => { st with ctl := .ret [{ v := .full a.v }] }
+  | .empty _, [] => { st with ctl := .ret [{ v := .empty }] }
+  | .full _, _ | .empty _, _ => st.stuck .badOp
+  | .load s, args => { st with ctl := .ret [{ v := oldAt st.store (slotKey s args) }] }
+  | .swapIn s, args =>
+    match p.sigma.storages[s.toNat]?, args.getLast? with
+    | some sto, some new =>
+      let key := slotKey s args.dropLast
+      let old := oldAt st.store key
+      let store := st.store.insert key new.v
+      if sto.own then
+        match new.tag.bind (takeTag st.held) with
+        | none => st.stuck .unheld
+        | some held =>
+          let (st, ev) := acquire { st with held, store } old (slotTy p.sigma s)
+          { st with ctl := .ret [ev] }
+      else { st with ctl := .ret [{ v := old }], store }
+    | _, _ => st.stuck .badOp
+  | .swapOut s, args =>
+    match p.sigma.storages[s.toNat]? with
+    | none => st.stuck .badOp
+    | some sto =>
+      let key := slotKey s args
+      let old := oldAt st.store key
+      let store := st.store.erase key
+      if sto.own then
+        let (st, ev) := acquire { st with store } old (slotTy p.sigma s)
+        { st with ctl := .ret [ev] }
+      else { st with ctl := .ret [{ v := old }], store }
+  | .ask r, args =>
+    match p.sigma.requests[r.toNat]? with
+    | none => st.stuck .badOp
+    | some rq =>
+      match takeAt st.held args rq.take.toList, inp with
+      | none, _ => st.stuck .unheld
+      | some _, .none => st
+      | some held, .reply idx vals store =>
+        match rq.replies[idx]? with
+        | none => st.stuck .badInput
+        | some y =>
+          let st := { st with held, store }
+          match replyKind p.sigma y, vals with
+          | .normal, _ =>
+            let (st, evs) := acquireAll st y vals 0
+            { st with ctl := .ret evs }
+          | .fault, [f] => exitAll st .fault f
+          | .stop, [w] => exitAll st .stop w
+          | _, _ => st.stuck .badInput
+      | some _, _ => st.stuck .badInput
+
+/-- The host request that releases the holding with tag `t`, with its
+argument; `none` when nothing is to be asked (an `Empty`). -/
+def releaseReq (st : State) (t : Nat) : Except Stuck (Option (UInt32 × Value)) :=
+  match st.held.find? (·.tag == t) with
+  | none => .error .unheld
+  | some h =>
+    match p.releaseOf h.ty, p.sigma.kindOf h.ty, h.val with
+    | none, _, _ => .error .badOp
+    | some _, .opt _, .empty => .ok none
+    | some r, .opt _, .full w => .ok (some (r, w))
+    | some _, .opt _, _ => .error .badValue
+    | some r, _, v => .ok (some (r, v))
+
+def cleanE (st : State) (inp : Input) : List Nat → Next → State
+  | [], .ret vs => { st with ctl := .ret vs }
+  | [], .jump h vs =>
+    match st.kont with
+    | .join defs :: _ =>
+      match defs.find? (·.1 == h) with
+      | some (_, ps, body) =>
+        if ps.length == vs.length then
+          { st with ctl := .eval body, env := EEnv.bind st.env (ps.map (·.1)) vs }
+        else st.stuck .badOp
+      | none => st.stuck .noBlock
+    | _ => st.stuck .noBlock
+  | [], .exit k vs given => { st with kont := [], status := .done k vs given }
+  | t :: todo, next =>
+    let rest := { st with held := st.held.filter (·.tag != t), ctl := .clean todo next }
+    match releaseReq p st t with
+    | .error why => st.stuck why
+    | .ok none => rest
+    | .ok (some (r, _)) =>
+      match inp with
+      | .none => st
+      | .reply idx _ store =>
+        match (p.sigma.requests[r.toNat]?).bind (·.replies[idx]?) with
+        | some _ => { rest with store }
+        | none => st.stuck .badInput
+      | _ => st.stuck .badInput
+
+def stepE (st : State) (inp : Input) : State :=
+  match st.status with
+  | .run =>
+    match st.ctl with
+    | .eval x => evalE p e st x
+    | .ret vs => retTo p e st vs
+    | .exec o args => execE p st inp o args
+    | .park _ =>
+      match inp with
+      | .none => st
+      | .resume v store => { st with ctl := .ret [{ v }], store }
+      | .stop w store => exitAll { st with store } .stop w
+      | _ => st.stuck .badInput
+    | .clean todo next => cleanE p st inp todo next
+  | _ => st
+
+/-- The event of the next step, known before the host answers. -/
+def eventE (st : State) : Option Event :=
+  match st.status, st.ctl with
+  | .run, .exec (.load s) args => some (.load s (args.map (·.v)) (oldAt st.store (slotKey s args)))
+  | .run, .exec (.swapIn s) args =>
+    some (.swap s (args.dropLast.map (·.v)) ((args.getLast?).map (·.v)) (oldAt st.store (slotKey s args.dropLast)))
+  | .run, .exec (.swapOut s) args => some (.swap s (args.map (·.v)) none (oldAt st.store (slotKey s args)))
+  | .run, .exec (.ask r) args => some (.ask r (args.map (·.v)))
+  | .run, .park t => some (.park t.v)
+  | .run, .clean (t :: _) _ =>
+    match releaseReq p st t with
+    | .ok (some (r, v)) => some (.ask r [v])
+    | _ => none
+  | _, _ => none
+
+/-- Whether the next step needs the host's answer. -/
+def waitsE (st : State) : Bool :=
+  match st.status, st.ctl with
+  | .run, .exec (.ask _) _ | .run, .park _ => true
+  | .run, .clean (t :: _) _ =>
+    match releaseReq p st t with
+    | .ok (some _) => true
+    | _ => false
+  | _, _ => false
+
+/-- Entry `e` called with `vs`: the contract's `take` positions come with holdings. -/
+def startE (vs : List Value) (store : Store) : State :=
+  let take := (contract p e).take.toList.map (·.toNat)
+  let tagOf (j : Nat) : Option Nat := take.idxOf? j
+  let env := EEnv.bind (Array.replicate e.vars.size none) (e.params.map (·.1))
+    ((List.range e.params.length).zipWith (fun j v => { v, tag := tagOf j }) vs)
+  let held := (take.zipIdx).map fun (j, t) =>
+    { level := 0, tag := t, val := vs[j]?.getD default, ty := ((e.params[j]?).map (·.2)).getD noRef }
+  { ctl := .eval e.body, env, kont := [], held, tags := take.length, store, status := .run }
+
+def runE (host : THost) (fuel : Nat) (st : State) : State × List Event :=
+  traced (stepE p e) (eventE p) (waitsE p) (fun s => s.status matches .run) host fuel (st, [])
+
+end
+
+end CoreE

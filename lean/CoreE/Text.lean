@@ -176,6 +176,11 @@ partial def parseProgramE : P EProgram := do
     | _, _ =>
       let sg : SigNames := { storages := storages.map (·.name), requests := requests.map (·.name) }
       entries := entries.push (← parseEntryE sg)
+  -- The lowering names values of these types; text need not mention them.
+  for n in ["int", "bool", "Fault", "Reason", "Site"] do
+    discard <| intern (.named n #[])
+  for st in storages do
+    discard <| intern (.emptyPlus st.content)
   let s ← get
   let sigma : CoreK.Program := { types := s.types, typeDecls, storages, requests, contracts, entries := #[] }
   return { sigma, releases, entries }
