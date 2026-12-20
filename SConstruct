@@ -2,6 +2,7 @@
 
 import atexit
 import os
+import subprocess
 import sys
 
 if sys.platform == "win32":
@@ -118,6 +119,25 @@ if env.get("is_msvc", False):
         env.Append(CXXFLAGS=["/Zc:referenceBinding"])
 else:
     env.Append(CCFLAGS=["-fno-strict-aliasing"])
+
+
+# The C++ compiler the build runs, found on the build's own PATH, which the
+# toolchain's setup changes (MSVC's puts its tools first), and the version it
+# reports, so that each log tells which compiler built.
+def compiler_identity(env):
+    path = env.WhereIs(env.subst("$CXX")) or env.subst("$CXX")
+    # MSVC's cl has no --version; it writes its version to stderr when run alone.
+    is_cl = os.path.splitext(os.path.basename(path))[0].lower() == "cl"
+    try:
+        result = subprocess.run([path] if is_cl else [path, "--version"], env=env["ENV"], capture_output=True, text=True, errors="replace")
+    except OSError as error:
+        return "{}: {}".format(path, error)
+    lines = (result.stderr if is_cl else result.stdout).splitlines()
+    return "{}: {}".format(path, lines[0] if lines else "no version given")
+
+
+if not GetOption("help"):
+    print("C++ compiler: " + compiler_identity(env))
 
 # The compiler's tables of built-in types and utility functions come from the
 # extension API that godot-cpp is built against.
