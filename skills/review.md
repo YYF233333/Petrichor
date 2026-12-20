@@ -10,7 +10,7 @@
 
 ## Mode A　行为差异盲审
 
-要判断一次改动改变了哪些行为，固定基线和目标提交。用 `git diff --no-ext-diff --no-textconv <base> <head>` 查看改动，沿调用方追到用户入口。依据 `docs/language-spec.zh.md`、`docs/engine-facts.md` 或真实脚本构造输入。在相应版本实跑，给出以下证据。
+要判断一次改动改变了哪些行为，固定基线和目标提交。用 `git diff --no-ext-diff --no-textconv <base> <head>` 查看改动，沿调用方追到用户入口。依据 `docs/spec/`、`docs/engine-facts.md` 或真实脚本构造输入。在相应版本实跑，给出以下证据。
 
 - `path:line` 和触发输入或调用序列。
 - 实测输出、预期输出及其依据。涉及回归时给出同一输入在基线的结果。

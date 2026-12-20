@@ -2,7 +2,7 @@
 
 - Work on the branch named in the brief, in the shared tree or the specified clone. Until the lead accepts that work, push only to the named branch. Report as soon as you push, without waiting for CI. Stop there unless the brief also assigns the next step. List the changes needed in user guides for the documentation author. Leave the guides to that author.
 - For repeatable checks use the existing hooks and CI (`tools/pre-commit-config.yaml`).
-- Keep only real complexity (`AGENTS.md`, Design):
+- Keep only real complexity (`docs/principles.md` 4.5):
   - Remove dead paths, duplicated rules, single-use abstractions, unused generality and checks for impossible states. Replace a rare, hard-to-test fallback with a definite error where one would do.
   - Restructure to unify split concepts or entry points, narrow mutable state, remove code or make it easier to find.
   - Let the engine compute what it defines; keep any repeated engine behavior in step by construction or a check.
