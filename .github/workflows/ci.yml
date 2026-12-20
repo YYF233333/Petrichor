@@ -5,7 +5,7 @@ name: Fast CI
 # cancel the run of an earlier push.
 on:
   push:
-    branches: [dev, main]
+    branches: [dev, main, rebuild-0.6]
     paths: &read
       - "**"
       - "!**.md"
