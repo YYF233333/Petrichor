@@ -192,6 +192,8 @@ structure Agrees (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   runCtx : ∀ cv, c.ctxVar = some cv → (∃ blk0, ke.blocks[0]? = some blk0 ∧ cv ∈ blk0.params.toList.map (·.1)) ∧
     ∃ k n, sE.ctx = some (.ctx k n) ∧ evalAtom fr.env (.var cv) = some (.ctx k n) ∧ k ∈ cx.c.ctxs
   noCtx : c.ctxVar = none → sE.ctx = none
+  /-- Every configuration of the entry has the start's context variable. -/
+  ctxStart : ∀ c0, W 0 = some c0 → c.ctxVar = c0.ctxVar
 
 /-- A running Core-E state, a static configuration and a Core-K frame that
 agree, where the frame's remaining code is what `gen` emits from `c`. -/

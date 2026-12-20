@@ -33,8 +33,7 @@ def Res (gam : Array (Option Atom)) : Atom → Atom → Prop
 takes over, except in control and holdings, and in the names of variables the
 arriving paths no longer hold, which retire. -/
 def SameBase (co base : Cfg) : Prop :=
-  (∃ ks, co.gam = forget base.gam ks) ∧ co.joins = base.joins ∧ co.lvl = base.lvl ∧ co.sk = base.sk ∧
-    co.ctxVar = base.ctxVar
+  (∃ ks, co.gam = forget base.gam ks) ∧ co.joins = base.joins ∧ co.lvl = base.lvl ∧ co.sk = base.sk
 
 /-- Each variable among `as` has the type at its position in `ts`. -/
 def VarsTyped (T : VarId → TyId) (as : List Atom) (ts : List TyId) : Prop :=
@@ -490,6 +489,12 @@ def Block.BindsIn (n : Nat) (blk : Block) : Prop :=
 block 0 starts the entry body, and every witnessed block implements its
 configuration. -/
 structure Lowered (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) : Prop where
+  /-- The entry keeps its name, and so its contract. -/
+  name : ke.name = cx.e.name
+  /-- The entry's head is its contract's (`lowerEntry` checks it). -/
+  head : cx.e.params.map (·.2) = cx.c.inputs.toList ∧ cx.e.outputs = cx.c.outputs.toList
+  /-- The body is well scoped in the parameters (`lowerEntry` checks it). -/
+  wellScoped : scopeOk cx.e (cx.e.params.map (·.1)) [] cx.e.body = .ok ()
   start : ∃ xs, Params ke T 0 xs ∧ xs.length = cx.e.params.length ∧ xs.Nodup ∧
     (∀ xt ∈ xs.zip cx.e.params, T xt.1 = xt.2.2) ∧
     W 0 = some { ctl := .eval cx.e.body, gam := bindG (Array.replicate cx.e.vars.size none) (cx.e.params.map (·.1)) (xs.map .var),
@@ -498,6 +503,8 @@ structure Lowered (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Opti
                  joins := [], lvl := 0, sk := [],
                  ctxVar := ((xs.zip cx.e.params).find? fun (_, _, t) => cx.sig.kindOf t == .ctx).map (·.1) }
   blocks : ∀ b cb, W b = some cb → ∃ blk, ke.blocks[b]? = some blk ∧ Impl cx ke T W cb blk.stmts.toList blk.edge
+  /-- Every block's configuration has the start's context variable. -/
+  ctxVar : ∀ b co c0, W b = some co → W 0 = some c0 → co.ctxVar = c0.ctxVar
   /-- Every variable a block binds is one of the entry's. -/
   binds : ∀ (b : Nat) blk, ke.blocks[b]? = some blk → Block.BindsIn ke.vars.size blk
   /-- The inputs, block 0's parameters, keep their values: no edge goes back

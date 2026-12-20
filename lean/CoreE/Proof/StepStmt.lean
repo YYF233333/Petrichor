@@ -200,6 +200,7 @@ theorem step_prim {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               have hne : cv ≠ x := fun e => hin (e ▸ hcv0)
               refine ⟨⟨blk0, hb0, hcv0⟩, k, n, h1, ?_, h3⟩
               simpa [evalAtom, fr', Env.bind_one, Env.get_set_ne hne] using h2
-            noCtx := M.noCtx }
+            noCtx := M.noCtx
+            ctxStart := M.ctxStart }
 
 end CoreE

@@ -63,7 +63,8 @@ theorem step_push {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
               kont := ⟨vs, fun _ h => h, KontRel.frame (hrel _) hfo hvf hk⟩
               labels := M.labels
               runCtx := M.runCtx
-              noCtx := M.noCtx }
+              noCtx := M.noCtx
+              ctxStart := M.ctxStart }
     · simp only [μE, Ctl.sz, hc, kontSz]; omega
   · obtain ⟨_, _, _, _, _, _, h1, -⟩ := M.next
     rw [hc] at h1; cases h1
