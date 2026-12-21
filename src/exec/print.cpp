@@ -59,7 +59,7 @@ struct Printer {
 			case TyNode::BORROW:
 				return "&" + ty(node.as<TyNode::Borrow>().a);
 			case TyNode::EXIST:
-				return "∃" + s(node.as<TyNode::Exist>().x) + ". " + ty(node.as<TyNode::Exist>().body);
+				return "%" + s(node.as<TyNode::Exist>().x) + ". " + ty(node.as<TyNode::Exist>().body);
 		}
 		return "";
 	}

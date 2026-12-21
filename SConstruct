@@ -386,10 +386,10 @@ def encode_fixtures(target, source, env):
     stems = [n[: -len(".k")].replace("/", "-") for n in names]
     args = [f"{os.path.abspath(p)}={out_dir}/{stem}" for p, stem in zip(programs, stems)]
     try:
-        subprocess.run([lake, "-q", "build", "KArtifact", "k-artifact"], cwd="lean", check=True, capture_output=True, text=True)
-        subprocess.run([lake, "exe", "k-artifact", *args], cwd="lean", check=True, capture_output=True, text=True)
-        subprocess.run([lake, "-q", "build", "corek-trace"], cwd="lean", check=True, capture_output=True, text=True)
-        traced = subprocess.run([lake, "exe", "corek-trace", "--print", os.path.abspath(str(source[0])), os.path.abspath("tests")], cwd="lean", check=True, capture_output=True, text=True).stdout
+        subprocess.run([lake, "-q", "build", "KArtifact", "k-artifact"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        subprocess.run([lake, "exe", "k-artifact", *args], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        subprocess.run([lake, "-q", "build", "corek-trace"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        traced = subprocess.run([lake, "exe", "corek-trace", "--print", os.path.abspath(str(source[0])), os.path.abspath("tests")], cwd="lean", check=True, capture_output=True, encoding="utf-8").stdout
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd[:4])} failed:\n{error.stdout}{error.stderr}")
         return 1
