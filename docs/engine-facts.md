@@ -27,6 +27,7 @@
 | Array 的 `==` 只比较长度和各元素，不读数组记录的元素类型标签。元素逐个用 `hash_compare` 比较，它要求元素类型相同；元素是 Array 或 Dictionary 时，用 `==` 所用的同一个函数递归比较 | `core/variant/variant_op.cpp:521`；`core/variant/array.cpp:49, 135-160`；`core/variant/variant.cpp:3209-3212, 3337-3357` | §4.4.2 |
 | `Array` 的 `==` 遇两边是同一个数组时直接为真，含 NaN 也一样；递归超过 100 层时打印错误并按相等返回 | `core/variant/array.cpp:127-129, 135-158`；`core/typedefs.h:260` | §4.4.2、§4.4.3 |
 | `hash_compare` 只在语义比较时认为 float 的 NaN 与 NaN 匹配。Array 的 `==` 不做语义比较，float 元素的 NaN 因此不匹配；Dictionary 查键做语义比较。向量、Color、Quaternion 按 `is_same` 比较，NaN 总是匹配 | `core/variant/variant.cpp:3171-3190, 3219-3220, 3432-3434`；`core/variant/variant.h:837`；`core/variant/array.cpp:154` | §4.4.2、§6.1.2 |
+| Array 的 `in`、`find`、`rfind`、`count`、`has` 用 `StringLikeVariantComparator` 比较元素：类型不同即不等（`hash_compare`），只有同文的 String 与 StringName 例外。`erase` 和 Dictionary 的 `find_key` 用 Variant 的 `==`，它就是 `hash_compare`，String 与 StringName 也不相等。所以 GDScript 中 `1 in [1.0]` 为假，`1 == 1.0` 却为真 | `core/variant/variant_op.cpp:490, 968-1008`；`core/variant/variant_op.h:1188-1224`；`core/variant/array.cpp:358-363, 395-400, 450-454, 503-505, 517`；`core/variant/dictionary.cpp:253-257`；`core/variant/variant.cpp:892-894, 3209-3212, 3433-3444`；`core/templates/vector.h:80-87, 148-155`；`core/templates/span.h:140-147` | §3.2.4、§4.5.1 |
 | Array 的 `<` 逐元素比较，比不出大小的元素当作相等，接着比下一个。元素按 `Variant::operator<` 比较：类型不同时按类型编号排序，查不到运算时为假 | `core/variant/array.cpp:162-177`；`core/variant/variant.cpp:896-904` | §4.4.2 |
 | Array 的 `<=` 是 `not (b < a)`，`>=` 是 `not (a < b)` | `core/variant/array.cpp:179-186` | §4.4.2 |
 | Dictionary 的 `==` 按键查找后逐项比较值，与顺序无关，不读字典记录的键和值的类型标签 | `core/variant/variant_op.cpp:520`；`core/variant/dictionary.cpp:47-48, 270-300` | §4.4.2 |
@@ -50,7 +51,7 @@
 | `Array.slice` 的三个整数参数是 32 位 `int`。`step` 为 0，或 `step` 的方向与端点相反时，打印错误并返回空数组 | `core/variant/array.h:166`；`core/variant/variant_call.cpp:2676`；`core/variant/array.cpp:589, 606-607` | §4.5.1 |
 | Array 的 `map`、`filter`、`reduce`、`any`、`all`、`find_custom`、`rfind_custom` 把指向数组中元素的指针交给回调，每一步按数组当时的长度判断是否结束。`map` 和 `filter` 按开始时的长度分配结果，回调使数组变长时写过结果的末尾（godot#125402）。`filter` 留下的是回调之后的元素 | `core/variant/array.cpp:405-420, 459-477, 621-736` | §4.1.2、§4.5.1 |
 | `Array.sort_custom` 开始时取一次缓冲区的可写指针，整个排序都用它，并把指向其中元素的引用交给比较回调；`bsearch_custom` 开始时取一次缓冲区和长度。回调改变数组的长度或存储后，两者继续使用旧缓冲区。回调中浅复制该数组时，复本与正在排序的缓冲区共用存储，此后排序的写入对复本可见 | `core/variant/array.cpp:578-580, 755-758, 780-785`；`core/templates/vector.h:177-196`；`core/templates/span.h:198-215`；`core/variant/callable.cpp:596-604` | §4.1.2、§4.5.1 |
-| 带类型的容器收到不合元素类型的值时，能按 `can_convert_strict` 转换的先转换，float 因此截断为 int。不能转换的报错，不写入也不查找 | `core/variant/container_type_validate.h:59-63`；`core/variant/container_type_validate.cpp:33-49`；`core/variant/variant.cpp:585-594`；`core/variant/array.cpp:283, 386, 514, 536`；`core/variant/dictionary.cpp:210-214, 230` | §3.5.1、§6.1.2 |
+| 带类型的容器收到不合元素类型的值时，能按 `can_convert_strict` 转换的先转换，float 因此截断为 int。不能转换的报错，不写入也不查找。对象的类或脚本不合元素类型时同样报错，debug 与 release 构建都查。Array 的 `find`、`rfind` 因此返回 -1，`count` 返回 0，`has` 返回 false，`erase` 不删；`find`、`rfind`、`count` 遇空数组先返回，不验收也不报错。Dictionary 的 `find_key` 按值类型验收，不合时返回 null | `core/variant/container_type_validate.h:59-63, 75-76`；`core/variant/container_type_validate.cpp:33-49, 73-114`；`core/variant/variant.cpp:585-594`；`core/variant/array.cpp:283, 358-363, 381-387, 433-439, 494-500, 512-515, 536`；`core/variant/dictionary.cpp:210-214, 230, 248-251` | §3.2.4、§3.5.1、§6.1.2 |
 | 带类型的 Array 的 `assign` 同样按 `can_convert_strict` 转换元素，转换不了时报错，数组不变 | `core/variant/array.cpp:250-264, 274` | §3.5.2、§4.5.1 |
 | 引擎为容器的元素以及 Dictionary 的键和值只记录一层类型：一个内置类型、一个类和一个脚本 | `core/variant/container_type_validate.h:37-40` | §3.1.3、§6.1.2 |
 | Dictionary 保存每个键插入时的哈希，扩容时也不重算，查找时先比较哈希再比较键 | `core/variant/dictionary.cpp:46`；`core/templates/hash_map.h:120, 142-144, 203-208` | §4.4.4 |
@@ -260,7 +261,9 @@
 | `as` 转为对象类型失败时得到 null | `modules/gdscript/gdscript_vm.cpp:1665-1666` | §3.1.3 |
 | GDScript 把不是对象的值 `as` 转为对象类型时，debug 构建报错，release 构建原样交出这个值 | `modules/gdscript/gdscript_vm.cpp:1658-1669` | §3.1.3 |
 | GDScript 的 `is Array[T]` 要求数组的类型完全一致；把数组赋给带类型的变量时也这样要求，否则报错 | `modules/gdscript/gdscript_vm.cpp:842-858, 1442-1469` | §3.1.3 |
-| GDScript 只在去处为带类型容器时为数组和字典字面量定型，否则它们是无类型的 | `modules/gdscript/gdscript_analyzer.cpp:2185-2194, 3705-3716` | §3.2.3 |
+| GDScript 的数组和字典字面量本身无类型，编译为无类型的容器。只在去处是带类型容器时按它定型：变量初值、`return`、赋值、实参和 `as` 的目标。二元运算先各自定型两个操作数，不给字面量期望类型 | `modules/gdscript/gdscript_analyzer.cpp:2185-2194, 2620-2625, 2761-2774, 3013-3018, 3158-3160, 3705-3719, 3874-3881`；`modules/gdscript/gdscript_compiler.cpp:518-522` | §3.2.1、§3.2.3 |
+| GDScript 的 `for x: T in` 在 `T` 不是 Variant 时，以 `T` 给直接写在 `in` 后的字面量定型：数组字面量取 `T` 作元素类型，字典字面量取 `T` 作键类型。常量元素先转换为 `T`，与 `T` 两向都不相容的元素是编译错误。`T` 是 Variant 时字面量仍无类型 | `modules/gdscript/gdscript_analyzer.cpp:2408-2430, 2787-2826, 2840-2866` | §3.2.4、§3.7.3 |
+| GDScript 给二元运算定型时，一边是 Variant 就得 Variant，只标为不安全，不报错。否则按两边的内置类型查运算表，枚举值算作 int，不看容器的元素类型；只有元素类型相同的两个带类型 Array 相加时，结果保留元素类型 | `modules/gdscript/gdscript_analyzer.cpp:3227-3238, 6342-6383` | §3.5.1 |
 | GDScript 允许把 `Array`（含数组字面量）隐式转为各 Packed 数组，逐个转换元素 | `modules/gdscript/gdscript_analyzer.cpp:6432-6436`；`core/variant/variant.cpp:797-874, 2103-2113` | §3.2.1 |
 | GDScript 对已释放的对象做 `is` 时报错并中止，release 构建也一样；做 `as` 时只在 debug 构建中报错 | `modules/gdscript/gdscript_vm.cpp:905-912, 1653-1657` | §3.1.3 |
 | GDScript 调用引擎方法时，debug 构建只检查基对象是否已释放，实参原样交出。引擎从实参取对象指针时不查它是否存活，所以已释放的对象以悬空指针传入 | `modules/gdscript/gdscript_vm.cpp:2039-2048, 2065`，`core/variant/variant.cpp:2052-2058` | §6.1.1 |
