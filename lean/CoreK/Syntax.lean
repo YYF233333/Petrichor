@@ -287,9 +287,10 @@ structure Request where
 
 /-- Named types used by `name[A*]`. Not one of Σ's five tables. -/
 inductive TypeDecl where
-  /-- A reference class, with its direct base class if it has one, and its
-  type parameters (`Task[R]`). -/
-  | cls (name : String) (base : Option String) (params : Array String)
+  /-- A reference class, with its direct base class if it has one, its type
+  parameters (`Task[R]`), and whether its values carry the binding they were
+  formed with (`bound`: a script class or an interface, §8.2.2). -/
+  | cls (name : String) (base : Option String) (params : Array String) (bound : Bool)
   | sum (name : String) (params : Array String) (body : TyId)
   deriving Repr, DecidableEq, Inhabited
 
