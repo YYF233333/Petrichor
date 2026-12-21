@@ -13,3 +13,4 @@ import CoreE.Proof.Preserve
 import CoreE.Proof.StepAtom
 import CoreE.Proof.StepPush
 import CoreE.Proof.StepStmt
+import CoreE.Proof.Gen

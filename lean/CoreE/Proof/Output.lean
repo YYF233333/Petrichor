@@ -498,7 +498,8 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       OpImpl cx ke T W c [] [] (.ask (opRef rq.name r) as.toArray l arms.toArray)
   /-- `direct f`: a `call` with one arm per exit of `f`, but none for stop
   where the caller runs only in sync(i); an arm's block is the one a reply of
-  that kind leads to (`exitReply`). -/
+  that kind leads to (`exitReply`), the stop arm's knowing that the run is
+  run(t) (`callArm`). -/
   | direct {c : Cfg} {f : UInt32} {fe : EEntry} {ce : Contract} {l : String} {as : List Atom}
       {held1 : List (Nat × VarId)} {arms : List Arm} :
       c.ctl = .exec (.direct f) l as → cx.p.entries[f.toNat]? = some fe → cx.sig.contractOf fe.name = some ce →
@@ -507,8 +508,8 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       takeS c.held as (cx.sig.ownPos ce.inputs).toList = some held1 →
       arms.length = (callExits cx ce).length →
       (∀ ax ∈ arms.zip (callExits cx ce), ArmTo ke T W c.live ax.1 ax.2.kind.tag (exitReply cx ce ax.2).payload.toList
-        (replyCfg cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
-          held1 (exitReply cx ce ax.2))) →
+        (replyCfg cx (callArm cx { c with gam := forget c.gam (movedVars c.held (picks as.toArray (cx.sig.ownPos ce.inputs))) }
+          as ce ax.2.kind) held1 (exitReply cx ce ax.2))) →
       as.length = ce.inputs.size →
       OpImpl cx ke T W c [] [] (.call (.op (opRef fe.name f)) as.toArray l arms.toArray)
 end

@@ -664,9 +664,9 @@ private theorem live_call (ht : takeS c.held as (cx.sig.ownPos ce.inputs).toList
   · exact .inl (.inr hz)
 
 private def ArmFor (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
-    (c : Cfg) (ce : Contract) (a : Arm) (k : ExitKind) : Prop :=
+    (c : Cfg) (as : List Atom) (ce : Contract) (a : Arm) (k : ExitKind) : Prop :=
   ArmTo ke T W c.live a k.tag (exitReply cx ce ⟨k⟩).payload.toList
-    (replyCfg cx c c.held (exitReply cx ce ⟨k⟩))
+    (replyCfg cx (callArm cx c as ce k) c.held (exitReply cx ce ⟨k⟩))
 
 private theorem call_arms {f : UInt32} {l : String} {fe : EEntry} {ss : List Stmt} {ed : Edge}
     (hi : OpImpl cx ke T W c [] ss ed) (hc : c.ctl = .exec (.direct f) l as)
@@ -674,7 +674,7 @@ private theorem call_arms {f : UInt32} {l : String} {fe : EEntry} {ss : List Stm
     (ht : takeS c.held as (cx.sig.ownPos ce.inputs).toList = some hs) :
     ∃ arms : List Arm, ed = .call (.op (opRef fe.name f)) as.toArray l arms.toArray ∧
       arms.length = (callExits cx ce).length ∧
-      ∀ ax ∈ arms.zip (callExits cx ce), ArmFor cx ke T W (callCfg cx c as ce hs) ce ax.1 ax.2.kind := by
+      ∀ ax ∈ arms.zip (callExits cx ce), ArmFor cx ke T W (callCfg cx c as ce hs) as ce ax.1 ax.2.kind := by
   cases hi with
   | direct hc' he' hcon' _ _ _ ht' hl ha _ =>
     rw [hc] at hc'; cases hc'
@@ -692,10 +692,10 @@ private theorem call_arms {f : UInt32} {l : String} {fe : EEntry} {ss : List Stm
 
 private theorem return_arm (decl : ce.exits.any (·.kind == k) = true)
     (hl : arms.length = (callExits cx ce).length)
-    (ha : ∀ ax ∈ arms.zip (callExits cx ce), ArmFor cx ke T W c ce ax.1 ax.2.kind) :
+    (ha : ∀ ax ∈ arms.zip (callExits cx ce), ArmFor cx ke T W c as ce ax.1 ax.2.kind) :
     (findArm arms.toArray k.tag = none ∧ (k != .stop || cx.c.ctxs.contains .run) = false) ∨
     ∃ a ∈ arms, findArm arms.toArray k.tag = some a ∧ (k != .stop || cx.c.ctxs.contains .run) = true ∧
-      ArmFor cx ke T W c ce a k := by
+      ArmFor cx ke T W c as ce a k := by
   rw [← Array.any_toList, List.any_eq_true] at decl
   obtain ⟨⟨kind⟩, hm, he⟩ := decl
   change (kind == k) = true at he
@@ -732,7 +732,7 @@ private theorem take_exit (S : Setting cx ke T W cl.entry es h)
     (armed : (ce.exits.any (·.kind == k) && (k != .stop || cx.c.ctxs.contains .run)) = true)
     (data : Payload cx.sig ce k vals given) (hb : ke.blocks[fr.block]? = some blk)
     (hz : arm.binds ∈ blk.edge.armBinds.toList) (ht : arm.target ∈ blk.edge.targets.toList)
-    (ha : ArmFor cx ke T W c ce arm k) :
+    (ha : ArmFor cx ke T W c as ce arm k) :
     ∃ f, takeArm (kprog cx es) fr arm vals given = .ok f ∧
       After cx ke T W cl.entry es h tail tr (returnE cx.p callee cl rest done k vals []).top
         ⟨f :: tail, done.store, .run⟩ := by
@@ -742,9 +742,14 @@ private theorem take_exit (S : Setting cx ke T W cl.entry es h)
     cases data with
     | ok hl => exact hl
     | fault | stop => rfl
-  have harm : ArmTo ke T W c.live arm r.tag r.payload.toList (replyCfg cx c c.held r) := by
+  obtain ⟨r0, hr0⟩ := callArm_eq cx c as ce k
+  simp only [ArmFor, hr0] at ha
+  have harm : ArmTo ke T W ({ c with runCtx := r0 } : Cfg).live arm r.tag r.payload.toList
+      (replyCfg cx { c with runCtx := r0 } ({ c with runCtx := r0 } : Cfg).held r) := by
     rw [htag]; exact ha
-  obtain ⟨ps, f, htake, hpc, hw, Af, hev, hn, hf, hty⟩ := reply_arm S A hc hb hz ht harm hlen given
+  have A' : Agrees cx ke T W cl.entry σ { cl.st with store := done.store } { c with runCtx := r0 } fr vs :=
+    { A with }
+  obtain ⟨ps, f, htake, hpc, hw, Af, hev, hn, hf, hty⟩ := reply_arm S A' hc hb hz ht harm hlen given
   refine ⟨_, htake, ?_⟩
   simp only [returnE, he, contract_eq S, hce, armed, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ite_false]
   cases data with
@@ -752,7 +757,8 @@ private theorem take_exit (S : Setting cx ke T W cl.entry es h)
     obtain ⟨σ', Ag, hv, tags⟩ := acquire_agrees (y := r) Af hc hev hn hf hlen hty
     exact checked_reply S Ag rfl hr hv tags hpc hw
   | fault v | stop v =>
-    have same : { c with ctl := .ret [], held := c.held } = c := by rw [← hc]
+    have same : ({ { c with runCtx := r0 } with ctl := .ret [], held := c.held } : Cfg) = { c with runCtx := r0 } := by
+      rw [← hc]
     simp only [r, exitReply, replyCfg, same] at hw
     simp only [List.append_nil]
     exact Or.inl ⟨exit_reply S Af hr (by simp) hev hpc hw, fun _ => rfl⟩

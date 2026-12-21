@@ -29,8 +29,11 @@ def Tok.show : Tok → String
   | .sym s => s!"'{s}'"
   | .eof => "end of input"
 
-private def isIdStart (c : Char) : Bool := c.isAlpha || c == '_'
-private def isIdChar (c : Char) : Bool := c.isAlphanum || c == '_'
+/-- Identifier characters as the front end lexes them, so a name it prints
+reads back: ASCII letters, `_` and every non-ASCII character. Symbols are
+therefore ASCII. The unknown source position `ℓ` is an identifier. -/
+private def isIdStart (c : Char) : Bool := c.isAlpha || c == '_' || c.val ≥ 0x80
+private def isIdChar (c : Char) : Bool := isIdStart c || c.isDigit
 
 /-- Splits text into tokens with their line numbers. A `.` joins two
 identifier segments only when an identifier character follows it. -/
@@ -72,7 +75,7 @@ def lex (s : String) : Except String (Array (Tok × Nat)) := Id.run do
     else if c == '-' && i + 1 < n && cs[i+1]! == '>' then
       out := out.push (.sym "->", line)
       i := i + 2
-    else if "()[]{},:=@&?#+.".contains c || c == 'ℓ' || c == '∃' then
+    else if "()[]{},:=@&?#+.%".contains c then
       out := out.push (.sym (String.singleton c), line)
       i := i + 1
     else
@@ -181,7 +184,7 @@ partial def parseTy : P TyId := do
       return ← intern (.emptyPlus (← parseTy))
     parsePost
   | .sym "&" => advance; intern (.borrow (← parseTy))
-  | .sym "∃" =>
+  | .sym "%" =>
     advance
     let x ← ident
     expectSym "."
@@ -236,7 +239,7 @@ def blockRef (name : String) : P BlockId := do
     return b
 
 private def isLocName (s : String) : Bool :=
-  match s.toList with
+  s == "ℓ" || match s.toList with
   | 'L' :: rest =>
     match (String.ofList rest).splitOn "_" with
     | [a, b, c] => [a, b, c].all fun p => !p.isEmpty && p.all Char.isDigit
@@ -258,12 +261,10 @@ def parseAtom : P Atom := do
     if isLocName s then return .lit (.loc s) else return .var (← varRef s)
   | .int v => advance; return .lit (← int64Lit v)
   | .float s => advance; return .lit (.float s)
-  | .sym "ℓ" => advance; return .lit (.loc "ℓ")
   | t => P.fail s!"expected an atom, found {t.show}"
 
 def parseLoc : P String := do
   match ← peek with
-  | .sym "ℓ" => advance; return "ℓ"
   | .ident s => if isLocName s then advance; return s else P.fail s!"expected a source position, found '{s}'"
   | t => P.fail s!"expected a source position, found {t.show}"
 
@@ -536,7 +537,6 @@ where
     | .ident s => advance; return if isLocName s then .inr (.loc s) else .inl s
     | .int v => advance; return .inr (← int64Lit v)
     | .float s => advance; return .inr (.float s)
-    | .sym "ℓ" => advance; return .inr (.loc "ℓ")
     | t => P.fail s!"expected a fact argument, found {t.show}"
 
 /-- `q(args)`, or one slot read `@s(...)` alone (`pred` empty). -/
@@ -778,7 +778,7 @@ partial def showTy (t : TyId) : String :=
     "{ " ++ ", ".intercalate (arms.toList.map fun (g, ts) => g ++ "(" ++ ", ".intercalate (ts.toList.map showTy) ++ ")") ++ " }"
   | some (.emptyPlus a) => "Empty+" ++ showTy a
   | some (.borrow a) => "&" ++ showTy a
-  | some (.exist x b) => "∃" ++ x ++ ". " ++ showTy b
+  | some (.exist x b) => "%" ++ x ++ ". " ++ showTy b
 end Print
 
 def showLit : Lit → String

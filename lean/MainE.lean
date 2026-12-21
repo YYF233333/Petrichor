@@ -128,15 +128,19 @@ def unchecked (file entry prim : String) : IO Bool := do
     | _ => false
   report (!used) path s!"{entry}: runs {if used then "a" else "no"} {prim} check"
 
-/-- The lowering of every fixture passes Core-K admission (`check`). -/
+/-- The lowering of every fixture passes Core-K admission (`check`), and its
+text, which carries the fixture's names, reads back. -/
 def admitted (path : System.FilePath) : IO Bool := do
   let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
   match lowerChecked p with
   | .error e => report false path s!"rejected by the Core-E check: {e}"
   | .ok k =>
-    match check k with
-    | .ok () => report true path "lowered and admitted"
-    | .error v => report false path v.show
+    match check k, CoreK.parse k.print with
+    | .error v, _ => report false path v.show
+    | _, .error e => report false path s!"the lowered text does not read back: {e}"
+    | .ok (), .ok k' =>
+      if k'.print == k.print then report true path "lowered and admitted"
+      else report false path "the lowered text reads back as another program"
 
 /-- The member slot of `counter.e`. -/
 def countSlot : String := "member.script.Counter.count"
