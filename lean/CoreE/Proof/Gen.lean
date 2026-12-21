@@ -226,6 +226,13 @@ theorem WF.mono {c : Cfg} {s s' : GS} (hw : WF c s) (hn : s.names.size ≤ s'.na
        fun v hv => by have := h3 v hv; omega, by omega⟩,
    hw.held, fun b l hm => by obtain ⟨h1, h2⟩ := hw.outs b l hm; exact ⟨by omega, h2⟩⟩
 
+/-- A call's arm continues from its configuration with only `runCtx` changed. -/
+theorem callArm_eq (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (k : ExitKind) :
+    ∃ r, callArm cx c as ce k = { c with runCtx := r } := by
+  unfold callArm; split
+  · exact ⟨_, rfl⟩
+  · exact ⟨c.runCtx, rfl⟩
+
 theorem Grows.names_le {s s' : GS} (h : Grows s s') : s.names.size ≤ s'.names.size := by
   have := h.names.length_le; simpa using this
 

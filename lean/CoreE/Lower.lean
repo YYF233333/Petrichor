@@ -747,6 +747,15 @@ def reasonTy (cx : LCx) : TyId := cx.sig.findTy .reason
 
 def faultTy (cx : LCx) : TyId := cx.sig.findTy .fault
 
+/-- Where a call's arm for exit `k` of a callee with contract `ce`, called
+on `as`, continues from `c`: a callee stops only in run(t), so the stop arm
+knows that of a `Ctx` argument (§8.2.3 point 5). -/
+def callArm (cx : LCx) (c : Cfg) (as : List Atom) (ce : Contract) (k : ExitKind) : Cfg :=
+  if k = .stop then
+    { c with runCtx := ((as.zip ce.inputs.toList).find? fun (a, t) => a matches .var _ && cx.sig.kindOf t == .ctx).bind
+                          fun | (.var y, _) => some y | _ => none }
+  else c
+
 /-- `c` with the result of an operation in `x`, holdings `held`. -/
 def retVar (c : Cfg) (x : VarId) (held : List (Nat × VarId)) : Cfg := { c with ctl := .ret [.var x], held }
 
@@ -1062,12 +1071,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           pure ob.block
         | k => do
           need ((exitOf cx k).isSome) s!"the contract has no {k.tag} exit"
-          -- A callee stops only in run(t), so its stop arm knows that of a Ctx argument.
-          let ran := if k == .stop then
-            ((as.zip ce.inputs.toList).find? fun (a, t) => a matches .var _ && cx.sig.kindOf t == .ctx).bind
-              fun | (.var y, _) => some y | _ => none
-            else none
-          let eb := exitBy cx { c1 with runCtx := ran } k [] c1.held
+          let eb := exitBy cx (callArm cx c1 as ce k) k [] c1.held
           let ob ← openBlock cx k.tag eb tys
           let ce' := exitBy cx eb k (ob.payload.map Atom.var) eb.held
           fill ob ce' (← gen cx ce')
