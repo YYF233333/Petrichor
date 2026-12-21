@@ -4,9 +4,11 @@
 // reads it. The lowering is Lean's (lean/CoreE/Lower.lean); what crosses is
 // Core-E text that lean/CoreE/Text.lean reads, printed by print() below in the
 // layout Lean's own printer writes, so that Lean prints it back byte for
-// byte. That round trip, run on every Core-E text the tests print, keeps this
-// representation and Lean's in step: when Lean's Core-E changes, it fails
-// until the form, the op or the Σ line that changed is changed here too.
+// byte. That round trip, which the Lean suite runs on every file of
+// tests/core-e, the clean programs of the body tests (body-*.e) among them,
+// keeps this representation and Lean's in step: when Lean's Core-E changes,
+// it fails until the form, the op or the Σ line that changed is changed here
+// too.
 //
 // What changes most is kept apart from what the grammar fixes:
 // - the forms of the grammar are PETRICHOR_CORE_E_FORMS;

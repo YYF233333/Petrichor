@@ -133,17 +133,16 @@ struct Whole {
 struct SigmaNeed;
 
 // How the request of a call to an engine method is made from the method as
-// the snapshot or ClassDB gives it (ops.txt engine-call).
+// the snapshot gives it (ops.txt engine-call).
 struct EngineCall {
 	const char *name; // "engine.call": the request is engine.call[Class.method]
 	bool yields;
 	bool borrow_objects;
-	// Checked for each object argument, which is the term's operand 0.
-	const Pre *object_pre;
 	int32_t null_fault; // A row of FAULTS for a null result of a non-null method, or -1.
-	// object_pre as the Σ line prints it, "$#" for the argument's position.
+	// The pre checked for each object argument, as the Σ line prints it, "$#"
+	// for the argument's position.
 	const char *object_pre_text;
-	const SigmaNeed *needs; // What object_pre needs.
+	const SigmaNeed *needs; // What the pre needs.
 	uint32_t need_count;
 };
 
@@ -250,7 +249,17 @@ struct SigmaRow {
 	const char *base; // The printed name, or the part before the static argument.
 	const char *argument; // The static argument as ops.txt writes it ("K", "C.s", "E", "S"), or "".
 	const char *variables; // The type variables, one letter each, in the order sigma_line takes their texts.
+	// The template of a storage's or a call's line; null for a request's,
+	// which request_line() lays out from the parts below, as it lays out an
+	// engine method's request (engine_sigma_line).
 	const char *line;
+	// A request's parts as Σ spells them, templates too: its arguments
+	// (Request::arg_count), the fault its `fails` names or "", its pres
+	// (Request::pre_count), and its replies' payloads in turn.
+	const char *const *args;
+	const char *fails;
+	const char *const *pres;
+	const char *const *payloads;
 	const SigmaNeed *needs;
 	uint32_t need_count;
 	const char *const *classes; // The classes the line names, which Σ declares.
@@ -270,8 +279,30 @@ std::string sigma_name(const SigmaRow &p_row, std::string_view p_argument);
 // Fills a template of the row: "$@" with `p_argument`, "$X" with the text of
 // variable X, `p_types` holding one text per letter of p_row.variables.
 std::string sigma_fill(const SigmaRow &p_row, std::string_view p_template, std::string_view p_argument, const std::vector<std::string> &p_types);
+// The row's line as a template.
+std::string sigma_template(const SigmaRow &p_row);
 // The row's line.
 std::string sigma_line(const SigmaRow &p_row, std::string_view p_argument, const std::vector<std::string> &p_types);
+
+// The parts of a request's Σ line, which request_line() lays out in the one
+// layout lean/CoreK/Text.lean prints requests in.
+struct RequestLine {
+	struct Reply {
+		std::string tag;
+		std::vector<std::string> payload;
+		std::string kind; // "", "fault" or "stop"
+	};
+	std::string name;
+	std::vector<std::string> args;
+	std::vector<uint32_t> takes;
+	std::vector<uint32_t> borrows;
+	bool yields = false;
+	bool releases = false;
+	std::string fails; // The fault it raises, or "".
+	std::vector<std::string> pres; // Each `pre TERM else FAULT`.
+	std::vector<Reply> replies;
+};
+std::string request_line(const RequestLine &p_line);
 
 // A type in an engine method's Σ line, as Σ spells it, and whether it is an
 // object (borrowed and checked alive as an argument, `?` as a result).

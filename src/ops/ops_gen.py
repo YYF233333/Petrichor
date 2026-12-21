@@ -381,14 +381,16 @@ def _term_text(term, operand):
 
 def _pre_text(p, operand=lambda i: f"#{i}"):
     """`pre TERM else FAULT` as lean/CoreK/Text.lean prints it (showPres)."""
-    return f" pre {_term_text(p[0], operand)} else {p[1]}"
+    return f"pre {_term_text(p[0], operand)} else {p[1]}"
 
 
 def sigma(table):
-    """The Σ line of each row of STORAGES, REQUESTS and CALLS, as a template in
-    which "$@" stands for the static argument's text and "$X" for that of type
-    variable X; the lines each needs; and the engine call rule's pre and needs
-    (ops.h SigmaRow, EngineCall)."""
+    """The Σ line of each row of STORAGES and CALLS, as a template in which
+    "$@" stands for the static argument's text and "$X" for that of type
+    variable X, and of each row of REQUESTS the parts that ops.cpp
+    request_line() lays out, as engine method requests are; the lines each
+    needs; and the engine call rule's pre and needs (ops.h SigmaRow,
+    EngineCall)."""
     raisers = [n for n, r in table.requests.items() if r["fails"] and r["fails"] == _argument(n)[1]]
     assert len(raisers) == 1, f"src/ops/ops.txt: one request raises the fault its static argument names, not {raisers}"
 
@@ -429,7 +431,7 @@ def sigma(table):
         line += ("" if s["writable"] else " ro") + (" shared" if s["shared"] else "")
         needs = []
         if s["pre"]:
-            line += _pre_text(s["pre"])
+            line += " " + _pre_text(s["pre"])
             needs += needs_of(s["pre"], s["locators"])
         if s["empty"]:
             line += f" empty {s['empty']}"
@@ -438,23 +440,19 @@ def sigma(table):
         rows.append({"table": "STORAGE", "name": name, "base": base, "argument": arg, "variables": _variables(texts), "line": line, "needs": needs, "classes": _classes(texts)})
     for name, r in table.requests.items():
         base, arg = _argument(name)
-        line = f"request {base}{'.$@' if arg else ''}({', '.join(map(_lean_type, r['args']))})"
-        line += " take [" + ", ".join(map(str, r["takes"])) + "]" if r["takes"] else ""
-        line += " borrow [" + ", ".join(map(str, r["borrows"])) + "]" if r["borrows"] else ""
-        line += (" yields" if r["yields"] else "") + (" releases" if r["releases"] else "")
-        line += (" fails " + ("$@" if r["fails"] == arg else r["fails"])) if r["fails"] else ""
         needs = []
         for p in r["pres"]:
-            line += _pre_text(p)
             needs += needs_of(p, r["args"])
-        line += " {"
-        for y in r["replies"]:
-            line += f" {y['tag']}({', '.join(map(_lean_type, y['payload']))})" + ("" if y["kind"] == "normal" else " " + y["kind"])
-        line += " }"
+        parts = {
+            "args": [_lean_type(t) for t in r["args"]],
+            "fails": ("$@" if r["fails"] == arg else r["fails"]) if r["fails"] else "",
+            "pres": [_pre_text(p) for p in r["pres"]],
+            "payloads": [_lean_type(t) for y in r["replies"] for t in y["payload"]],
+        }
         texts = r["args"] + [t for y in r["replies"] for t in y["payload"]]
-        rows.append({"table": "REQUEST", "name": name, "base": base, "argument": arg, "variables": _variables(texts), "line": line, "needs": needs, "classes": _classes(texts)})
+        rows.append({"table": "REQUEST", "name": name, "base": base, "argument": arg, "variables": _variables(texts), "line": None, "parts": parts, "needs": needs, "classes": _classes(texts)})
     for key, p in table.calls.items():
-        rows.append({"table": "CALL", "name": key, "base": key, "argument": "", "variables": "", "line": f"call {key}{_pre_text(p)}", "needs": needs_of(p, []), "classes": []})
+        rows.append({"table": "CALL", "name": key, "base": key, "argument": "", "variables": "", "line": f"call {key} {_pre_text(p)}", "needs": needs_of(p, []), "classes": []})
 
     # A printed name is a row's whole name, or a base, `.` and the static
     # argument's text. No name is another's base followed by `.`, so a printed
@@ -595,14 +593,25 @@ def generate(ops_path, prims_path, out_path):
         return needs.add([f"{{ {sigma_index[key]}, {_c_string(arg)}, {type_list(types)} }}" for key, arg, types in found])
 
     tables = {"STORAGE": storages, "REQUEST": requests, "CALL": list(table.calls)}
+
+    def texts_at(items):
+        """Where `items` start in the pool of texts; null for none."""
+        return type_list(items).split(",")[0]
+
+    def request_parts(parts):
+        if not parts:
+            return 'nullptr, "", nullptr, nullptr'
+        return f"{texts_at(parts['args'])}, {_c_string(parts['fails'])}, {texts_at(parts['pres'])}, {texts_at(parts['payloads'])}"
+
     rows["SIGMA_ROWS"] = ("SigmaRow", [
         f"{{ SigmaRow::Table::{r['table']}, {tables[r['table']].index(r['name'])}, {_c_string(r['base'])}, {_c_string(r['argument'])}, "
-        f"{_c_string(r['variables'])}, {_c_string(r['line'])}, {need_rows(r['needs'])}, {type_list(r['classes'])} }}"
+        f"{_c_string(r['variables'])}, {_c_string(r['line']) if r['line'] is not None else 'nullptr'}, {request_parts(r.get('parts'))}, "
+        f"{need_rows(r['needs'])}, {type_list(r['classes'])} }}"
         for r in sigma_rows
     ])
     e = table.engine_call
     engine_call = (
-        f"{{ {_c_string(e['name'])}, {str(e['yields']).lower()}, {str(e['borrow']).lower()}, {optional_pre(e['pre'])}, {fault_index(e['null'])}, "
+        f"{{ {_c_string(e['name'])}, {str(e['yields']).lower()}, {str(e['borrow']).lower()}, {fault_index(e['null'])}, "
         f"{_c_string(engine_pre)}, {need_rows(engine_needs)} }}"
     )
 
