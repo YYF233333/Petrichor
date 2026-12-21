@@ -520,7 +520,7 @@ def encode_fixtures(target, source, env):
 
 env.Command(
     exec_gen_dir + "fixtures.gen.inc",
-    [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/Problems/P90.lean") + format_gen.lean_files("lean/MainE.lean") + format_gen.lean_files("lean/AdmitMain.lean")],
+    [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/KTrace.lean") + format_gen.lean_files("lean/MainE.lean") + format_gen.lean_files("lean/AdmitMain.lean")],
     Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact and admit"),
 )
 

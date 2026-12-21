@@ -8,7 +8,7 @@
 
 // The executor against Lean's semantics of Core-K: the cases of
 // tests/exec/runs.txt, each against its result that corek-trace computes
-// (lean/Problems/P90.lean). The result that runs.txt states must be the same.
+// (lean/KTrace.lean). The result that runs.txt states must be the same.
 
 namespace {
 

@@ -1,4 +1,6 @@
-import CoreE
+import CoreE.Text
+import CoreE.Lower
+import CoreE.Trace
 
 open CoreK CoreE
 
