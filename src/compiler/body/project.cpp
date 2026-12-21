@@ -1,0 +1,614 @@
+#include "compiler/body/project.h"
+
+#include "compiler/builtin_api.h"
+#include "ops/ops.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <iterator>
+
+namespace petrichor::compiler::body {
+
+namespace {
+
+// PropertyInfo usage bits (thirdparty/godot-cpp/gdextension/extension_api-4-8.json:3814-3819).
+constexpr uint32_t USAGE_CLASS_IS_ENUM = 65536;
+constexpr uint32_t USAGE_NIL_IS_VARIANT = 131072;
+constexpr uint8_t VARIANT_NIL = 0;
+constexpr uint8_t VARIANT_OBJECT = 24;
+
+const char *const VARIANT_NAMES[] = { "Nil", "bool", "int", "float", "String", "Vector2", "Vector2i", "Rect2", "Rect2i", "Vector3", "Vector3i", "Transform2D", "Vector4", "Vector4i", "Plane", "Quaternion", "AABB", "Basis", "Transform3D", "Projection", "Color", "StringName", "NodePath", "RID", "Object", "Callable", "Signal", "Dictionary", "Array", "PackedByteArray", "PackedInt32Array", "PackedInt64Array", "PackedFloat32Array", "PackedFloat64Array", "PackedStringArray", "PackedVector2Array", "PackedVector3Array", "PackedColorArray", "PackedVector4Array" };
+
+std::string variant_name(const snapshot::EngineType &p_type) {
+	if (p_type.variant == VARIANT_OBJECT && !p_type.class_name.empty()) {
+		return p_type.class_name;
+	}
+	return p_type.variant < std::size(VARIANT_NAMES) ? VARIANT_NAMES[p_type.variant] : "?";
+}
+
+std::optional<types::BuiltinType> builtin_named(std::string_view p_name) {
+	for (uint8_t i = uint8_t(types::BuiltinType::Bool); i <= uint8_t(types::BuiltinType::PackedVector4Array); i++) {
+		if (i == 24) {
+			continue;
+		}
+		if (p_name == types::builtin_name(types::BuiltinType(i))) {
+			return types::BuiltinType(i);
+		}
+	}
+	return std::nullopt;
+}
+
+} // namespace
+
+ProjectDeclarations::ProjectDeclarations(const snapshot::EngineApiTable &p_engine, std::shared_ptr<const names::GlobalNames> p_names, std::vector<File> p_files, types::TypeTable &p_types, base::ProjectTables &p_tables) :
+		engine_(&p_engine), names_(std::move(p_names)), files_(std::move(p_files)), types_(&p_types), tables_(&p_tables) {}
+
+const ProjectDeclarations::File *ProjectDeclarations::file(base::FileId p_file) const {
+	for (const File &file : files_) {
+		if (file.outline->file == p_file) {
+			return &file;
+		}
+	}
+	return nullptr;
+}
+
+std::optional<types::ClassRef> ProjectDeclarations::base_of(const types::ClassRef &p_class) {
+	if (p_class.origin == types::ClassRef::Origin::Engine) {
+		const snapshot::EngineClass *cls = engine_->find_class(tables_->names.text(p_class.engine));
+		if (!cls || cls->parent.empty()) {
+			return std::nullopt;
+		}
+		return types::ClassRef::of_engine(tables_->names.intern(cls->parent));
+	}
+	const names::BaseRef base = names_->base_of(p_class.script);
+	switch (base.kind) {
+		case names::BaseRef::Kind::Class:
+			return base.cls;
+		case names::BaseRef::Kind::Default:
+			// Spec §2.1 第 1 项.
+			return types::ClassRef::of_engine(tables_->names.intern("RefCounted"));
+		case names::BaseRef::Kind::Unresolved:
+			break;
+	}
+	return std::nullopt;
+}
+
+bool ProjectDeclarations::derives(types::ClassRef p_class, types::ClassRef p_base) {
+	// A cycle of extends is reported by the declaration half; it ends here
+	// after as many steps as there are classes.
+	for (uint32_t steps = 0; steps < 4096; steps++) {
+		if (p_class == p_base) {
+			return true;
+		}
+		const std::optional<types::ClassRef> base = base_of(p_class);
+		if (!base) {
+			return false;
+		}
+		p_class = *base;
+	}
+	return false;
+}
+
+Read<ClassFacts> ProjectDeclarations::class_facts(const types::ClassRef &p_class) {
+	ClassFacts facts;
+	facts.cls = p_class;
+	facts.base = base_of(p_class);
+	types::ClassRef native = p_class;
+	for (uint32_t steps = 0; native.origin == types::ClassRef::Origin::Script && steps < 4096; steps++) {
+		const std::optional<types::ClassRef> base = base_of(native);
+		native = base ? *base : types::ClassRef::of_engine(tables_->names.intern("Object"));
+	}
+	facts.native_base = native.engine;
+	facts.holds = derives(native, types::ClassRef::of_engine(tables_->names.intern("RefCounted")));
+	if (p_class.origin == types::ClassRef::Origin::Engine) {
+		const snapshot::EngineClass *cls = engine_->find_class(tables_->names.text(p_class.engine));
+		facts.is_abstract = !cls || !cls->can_instantiate;
+	} else if (const File *f = file(p_class.script.file)) {
+		const uint32_t decl = f->outline->find(p_class.script);
+		facts.is_abstract = decl != outline::NONE && f->outline->decls[decl].class_header != outline::NONE && f->outline->classes[f->outline->decls[decl].class_header].is_abstract;
+	}
+	return facts;
+}
+
+Read<WrittenType> ProjectDeclarations::written_type(base::FileId p_file, syntax::NodeIndex p_type) {
+	const File *f = file(p_file);
+	WrittenType result;
+	if (!f) {
+		result.error = "The file of this type is not loaded.";
+		return result;
+	}
+	const syntax::SyntaxTree &tree = f->parsed->tree;
+	const syntax::TokenArray &tokens = f->parsed->tokens;
+	// Types nest as deep as the source allows (spec §2.7), and are walked by
+	// an explicit stack: each frame resolves its arguments first.
+	struct Frame {
+		syntax::NodeIndex node;
+		std::vector<types::TypeId> args;
+		bool entered = false;
+	};
+	std::vector<Frame> stack = { { p_type, {}, false } };
+	std::optional<types::TypeId> done;
+	while (!stack.empty()) {
+		Frame &frame = stack.back();
+		const syntax::NodeKind kind = tree.kind(frame.node);
+		if (kind != syntax::NodeKind::TypeName && kind != syntax::NodeKind::ParenType) {
+			result.error = "This kind of type is not checked yet.";
+			return result;
+		}
+		if (!frame.entered) {
+			frame.entered = true;
+			std::vector<syntax::NodeIndex> children;
+			for (syntax::NodeIndex child : tree.children(frame.node)) {
+				if (tree.kind(child) != syntax::NodeKind::Error) {
+					children.push_back(child);
+				}
+			}
+			for (auto child = children.rbegin(); child != children.rend(); ++child) {
+				stack.push_back({ *child, {}, false });
+			}
+			if (!children.empty()) {
+				continue;
+			}
+		}
+		types::TypeId type = types_->void_type();
+		if (kind == syntax::NodeKind::ParenType) {
+			type = frame.args.at(0);
+		} else {
+			std::string name;
+			for (syntax::TokenIndex token : syntax::dotted_name(tree, tokens, frame.node)) {
+				name += (name.empty() ? "" : ".") + std::string(tokens.text(token));
+			}
+			const auto arity = [&](size_t p_count) {
+				if (frame.args.size() != p_count) {
+					result.error = "\"" + name + "\" takes " + std::to_string(p_count) + " type argument" + (p_count == 1 ? "" : "s") + ".";
+					return false;
+				}
+				return true;
+			};
+			const std::optional<types::BuiltinType> builtin = builtin_named(name);
+			if (name == "void") {
+				if (!arity(0)) {
+					return result;
+				}
+				type = types_->void_type();
+			} else if (name == "Variant") {
+				if (!arity(0)) {
+					return result;
+				}
+				type = types_->variant();
+			} else if (builtin && *builtin != types::BuiltinType::Array && *builtin != types::BuiltinType::Dictionary) {
+				if (!arity(0)) {
+					return result;
+				}
+				type = types_->builtin(*builtin);
+			} else if (name == "Task") {
+				if (!arity(1)) {
+					return result;
+				}
+				type = types_->task(frame.args[0]);
+			} else {
+				const base::NameId id = tables_->names.find(name);
+				const std::vector<names::GlobalName> *meanings = id.is_valid() ? &names_->lookup(id) : nullptr;
+				const names::GlobalName *meaning = meanings && meanings->size() == 1 ? &meanings->front() : nullptr;
+				if (!meaning || (meaning->kind != names::GlobalName::Kind::Class && meaning->kind != names::GlobalName::Kind::EngineClass)) {
+					result.error = meanings && !meanings->empty() ? "The type \"" + name + "\" is not checked yet." : "\"" + name + "\" is not a type.";
+					return result;
+				}
+				if (!arity(0)) {
+					return result;
+				}
+				type = types_->class_type(meaning->cls);
+			}
+		}
+		const uint8_t options = tree.attrs(frame.node);
+		for (uint8_t i = 0; i < options; i++) {
+			type = types_->option(type);
+		}
+		stack.pop_back();
+		if (stack.empty()) {
+			done = type;
+		} else {
+			stack.back().args.push_back(type);
+		}
+	}
+	result.type = done;
+	return result;
+}
+
+std::optional<types::TypeId> ProjectDeclarations::known(const File &p_file, syntax::NodeIndex p_node) const {
+	for (const Known &k : known_) {
+		if (k.file == p_file.outline->file && k.node == p_node) {
+			return k.type;
+		}
+	}
+	return std::nullopt;
+}
+
+types::TypeId ProjectDeclarations::remember(const File &p_file, syntax::NodeIndex p_node, types::TypeId p_type) {
+	known_.push_back({ p_file.outline->file, p_node, p_type });
+	return p_type;
+}
+
+types::TypeId ProjectDeclarations::report(const File &p_file, syntax::NodeIndex p_node, const std::string &p_message) {
+	const base::Location location = { p_file.outline->file, p_file.parsed->text().fingerprint(), p_file.parsed->tree.span(p_file.parsed->tokens, p_node) };
+	return remember(p_file, p_node, types_->error(diagnostics_.error(location, p_message)));
+}
+
+types::TypeId ProjectDeclarations::resolve_or_report(const File &p_file, syntax::NodeIndex p_type, bool p_void_allowed) {
+	// Each declaration's type is resolved, and its error reported, once.
+	if (const std::optional<types::TypeId> type = known(p_file, p_type)) {
+		return *type;
+	}
+	const WrittenType written = std::get<WrittenType>(written_type(p_file.outline->file, p_type));
+	if (written.type && (p_void_allowed || types_->kind(*written.type) != types::TypeKind::Void)) {
+		return remember(p_file, p_type, *written.type);
+	}
+	return report(p_file, p_type, written.error.empty() ? "A value cannot have the type void." : written.error);
+}
+
+types::TypeId ProjectDeclarations::declared_type(const File &p_file, uint32_t p_decl) {
+	const outline::Decl &decl = p_file.outline->decls[p_decl];
+	if (decl.type.node != syntax::NO_NODE) {
+		return resolve_or_report(p_file, decl.type.node, false);
+	}
+	// No written type: the initializer's type with no target (spec §3.2.2
+	// via §3.2.3), which this half reads off a literal alone so far.
+	if (const std::optional<types::TypeId> type = known(p_file, decl.node)) {
+		return *type;
+	}
+	const syntax::SyntaxTree &tree = p_file.parsed->tree;
+	for (uint32_t i = 0; i < decl.body_count; i++) {
+		const outline::BodyRef &body = p_file.outline->bodies[decl.first_body + i];
+		if (body.id.role != base::BodyRole::Initializer) {
+			continue;
+		}
+		if (tree.kind(body.root) == syntax::NodeKind::Literal) {
+			switch (p_file.parsed->tokens.kind(tree.begin_token(body.root))) {
+				case syntax::TokenKind::Int:
+					return remember(p_file, decl.node, types_->builtin(types::BuiltinType::Int));
+				case syntax::TokenKind::Float:
+					return remember(p_file, decl.node, types_->builtin(types::BuiltinType::Float));
+				case syntax::TokenKind::True:
+				case syntax::TokenKind::False:
+					return remember(p_file, decl.node, types_->builtin(types::BuiltinType::Bool));
+				default:
+					break;
+			}
+		}
+		return report(p_file, decl.node, "A member's type is inferred only from a literal so far; write its type.");
+	}
+	return report(p_file, decl.node, "A variable without an initializer must have a written type.");
+}
+
+std::optional<Member> ProjectDeclarations::script_member(const File &p_file, uint32_t p_decl, base::NameId p_name) {
+	const outline::Outline &out = *p_file.outline;
+	for (uint32_t child : out.children(p_decl)) {
+		const outline::Decl &decl = out.decls[child];
+		if (decl.name != p_name) {
+			continue;
+		}
+		Member member;
+		member.owner = types::ClassRef::of_script(out.decls[p_decl].id);
+		member.decl = decl.id;
+		member.is_static = (decl.flags & outline::STATIC) != 0;
+		switch (decl.kind) {
+			case base::DeclKind::Var: {
+				member.kind = Member::Kind::Var;
+				member.type = declared_type(p_file, child);
+				bool accessors = decl.setter_function.is_valid() || decl.getter_function.is_valid();
+				for (uint32_t i = 0; i < decl.body_count; i++) {
+					const base::BodyRole role = out.bodies[decl.first_body + i].id.role;
+					accessors = accessors || role == base::BodyRole::Setter || role == base::BodyRole::Getter;
+				}
+				member.backing_slot = !accessors;
+			} break;
+			case base::DeclKind::Const:
+				member.kind = Member::Kind::Const;
+				member.type = declared_type(p_file, child);
+				break;
+			case base::DeclKind::Func: {
+				member.kind = Member::Kind::Method;
+				Signature &signature = member.signature;
+				for (uint32_t i = 0; i < decl.param_count; i++) {
+					const outline::Param &param = out.params[decl.first_param + i];
+					const types::TypeId type = param.type.node != syntax::NO_NODE ? resolve_or_report(p_file, param.type.node, false) : types_->variant();
+					signature.params.push_back({ param.name, type, param.default_body != outline::NONE });
+					signature.rest = signature.rest || param.rest;
+				}
+				// A function without `->` returns nothing (spec §2.2).
+				signature.result = decl.type.node != syntax::NO_NODE ? resolve_or_report(p_file, decl.type.node, true) : types_->void_type();
+				signature.is_async = (decl.flags & outline::ASYNC) != 0;
+				signature.is_static = member.is_static;
+			} break;
+			case base::DeclKind::Signal: {
+				member.kind = Member::Kind::Signal;
+				std::vector<types::TypeId> params;
+				for (uint32_t i = 0; i < decl.param_count; i++) {
+					const outline::Param &param = out.params[decl.first_param + i];
+					params.push_back(param.type.node != syntax::NO_NODE ? resolve_or_report(p_file, param.type.node, false) : types_->variant());
+				}
+				member.type = types_->signal(params);
+			} break;
+			default:
+				continue;
+		}
+		return member;
+	}
+	return std::nullopt;
+}
+
+types::TypeId ProjectDeclarations::engine_type(const snapshot::EngineType &p_type, bool p_result) {
+	if (p_type.variant == VARIANT_NIL) {
+		return (p_type.usage & USAGE_NIL_IS_VARIANT) || !p_result ? types_->variant() : types_->void_type();
+	}
+	if (p_type.variant == VARIANT_OBJECT) {
+		const std::string name = p_type.class_name.empty() ? "Object" : p_type.class_name;
+		return types_->class_type(types::ClassRef::of_engine(tables_->names.intern(name)));
+	}
+	if (p_type.variant == uint8_t(types::BuiltinType::Int) && (p_type.usage & USAGE_CLASS_IS_ENUM) && !p_type.class_name.empty()) {
+		const size_t dot = p_type.class_name.rfind('.');
+		const base::NameId owner = dot == std::string::npos ? base::NameId() : tables_->names.intern(p_type.class_name.substr(0, dot));
+		return types_->engine_enum(owner, tables_->names.intern(dot == std::string::npos ? p_type.class_name : p_type.class_name.substr(dot + 1)));
+	}
+	if (p_type.variant < std::size(VARIANT_NAMES)) {
+		return types_->builtin(types::BuiltinType(p_type.variant));
+	}
+	return types_->unsupported(tables_->names.intern(variant_name(p_type)));
+}
+
+std::optional<Member> ProjectDeclarations::engine_member(const std::string &p_class, base::NameId p_name) {
+	const std::string_view name = tables_->names.text(p_name);
+	for (const snapshot::EngineClass *cls = engine_->find_class(p_class); cls; cls = cls->parent.empty() ? nullptr : engine_->find_class(cls->parent)) {
+		const types::ClassRef owner = types::ClassRef::of_engine(tables_->names.intern(cls->name));
+		for (const snapshot::EngineMethod &method : cls->methods) {
+			if (method.name != name) {
+				continue;
+			}
+			Member member;
+			member.kind = Member::Kind::EngineMethod;
+			member.owner = owner;
+			member.is_static = method.is_static;
+			member.is_virtual = method.is_virtual;
+			member.hash = method.hash;
+			member.non_null = builtin::returns_non_null(cls->name, method.name);
+			Signature &signature = member.signature;
+			for (size_t i = 0; i < method.params.size(); i++) {
+				const snapshot::EngineParam &param = method.params[i];
+				signature.params.push_back({ tables_->names.intern(param.name), engine_type(param.type, false), i >= method.params.size() - method.default_count });
+			}
+			signature.rest = method.is_vararg;
+			signature.result = engine_type(method.return_type, true);
+			const bool object_result = types_->kind(*signature.result) == types::TypeKind::Class;
+			if (object_result && !member.non_null) {
+				signature.result = types_->option(*signature.result);
+			}
+			signature.is_static = method.is_static;
+			// The rule of ops::ENGINE_CALL (ops.txt engine-call) covers bool and
+			// object arguments and int, bool, object and void results. An int
+			// argument needs the width the engine converts it to, which the
+			// snapshot does not record yet (EngineParam has no metadata).
+			if (method.is_vararg) {
+				member.call_gap = "it takes varargs";
+			}
+			for (size_t i = 0; i < method.params.size() && member.call_gap.empty(); i++) {
+				const uint8_t variant = method.params[i].type.variant;
+				if (variant != uint8_t(types::BuiltinType::Bool) && variant != VARIANT_OBJECT) {
+					member.call_gap = "its argument " + method.params[i].name + " is " + variant_name(method.params[i].type);
+				}
+			}
+			const types::TypeKind result = types_->kind(*signature.result);
+			if (member.call_gap.empty() && result != types::TypeKind::Void && !object_result && result != types::TypeKind::Builtin) {
+				member.call_gap = "it returns " + variant_name(method.return_type);
+			}
+			if (member.call_gap.empty() && result == types::TypeKind::Builtin && types_->builtin_of(*signature.result) != types::BuiltinType::Int && types_->builtin_of(*signature.result) != types::BuiltinType::Bool) {
+				member.call_gap = "it returns " + variant_name(method.return_type);
+			}
+			return member;
+		}
+		for (const snapshot::EngineProperty &property : cls->properties) {
+			if (property.name == name) {
+				Member member;
+				member.kind = Member::Kind::EngineProperty;
+				member.owner = owner;
+				member.type = engine_type(property.type, true);
+				return member;
+			}
+		}
+		for (const snapshot::EngineSignal &signal : cls->signals) {
+			if (signal.name == name) {
+				Member member;
+				member.kind = Member::Kind::EngineSignal;
+				member.owner = owner;
+				std::vector<types::TypeId> params;
+				for (const snapshot::EngineParam &param : signal.params) {
+					params.push_back(engine_type(param.type, false));
+				}
+				member.type = types_->signal(params);
+				return member;
+			}
+		}
+	}
+	return std::nullopt;
+}
+
+Read<std::optional<Member>> ProjectDeclarations::member(const types::ClassRef &p_class, base::NameId p_name) {
+	types::ClassRef at = p_class;
+	for (uint32_t steps = 0; steps < 4096; steps++) {
+		if (at.origin == types::ClassRef::Origin::Engine) {
+			return engine_member(std::string(tables_->names.text(at.engine)), p_name);
+		}
+		if (const File *f = file(at.script.file)) {
+			const uint32_t decl = f->outline->find(at.script);
+			if (decl != outline::NONE) {
+				if (std::optional<Member> found = script_member(*f, decl, p_name)) {
+					return found;
+				}
+			}
+		}
+		const std::optional<types::ClassRef> base = base_of(at);
+		if (!base) {
+			break;
+		}
+		at = *base;
+	}
+	return std::optional<Member>();
+}
+
+Read<std::optional<Global>> ProjectDeclarations::global(base::NameId p_name) {
+	const std::vector<names::GlobalName> &meanings = names_->lookup(p_name);
+	if (meanings.size() != 1) {
+		return std::optional<Global>();
+	}
+	const names::GlobalName &meaning = meanings.front();
+	if (meaning.kind != names::GlobalName::Kind::Class && meaning.kind != names::GlobalName::Kind::EngineClass) {
+		return std::optional<Global>();
+	}
+	Global global;
+	global.kind = Global::Kind::Class;
+	global.cls = meaning.cls;
+	global.name = p_name;
+	return std::optional<Global>(global);
+}
+
+Read<std::optional<std::vector<types::TypeId>>> ProjectDeclarations::engine_signal(base::NameId p_class, base::NameId p_name) {
+	const std::optional<Member> found = engine_member(std::string(tables_->names.text(p_class)), p_name);
+	if (!found || found->kind != Member::Kind::EngineSignal) {
+		return std::optional<std::vector<types::TypeId>>();
+	}
+	uint32_t count = 0;
+	const types::TypeId *params = types_->children(*found->type, count);
+	return std::optional<std::vector<types::TypeId>>(std::vector<types::TypeId>(params, params + count));
+}
+
+Read<bool> ProjectDeclarations::keeps_value(types::TypeId p_from, types::TypeId p_to) {
+	// Spec §2.6.2 第 3 项: S ≤ T, and A ⊑ B under one Option or Task.
+	for (;;) {
+		if (p_from == p_to) {
+			return true;
+		}
+		const types::TypeKind from = types_->kind(p_from);
+		const types::TypeKind to = types_->kind(p_to);
+		if (from == types::TypeKind::Class && to == types::TypeKind::Class) {
+			return derives(types_->class_of(p_from), types_->class_of(p_to));
+		}
+		if (from != to || (from != types::TypeKind::Option && from != types::TypeKind::Task)) {
+			return false;
+		}
+		p_from = types_->child(p_from, 0);
+		p_to = types_->child(p_to, 0);
+	}
+}
+
+Read<std::optional<types::TypeId>> ProjectDeclarations::converts(types::TypeId p_from, types::TypeId p_to) {
+	// Spec §3.1.1: an upcast, int to float, or aligning Option layers (n ≤ m,
+	// then the payload converts and m - n layers are added).
+	if (types_->kind(p_from) == types::TypeKind::NoneLiteral) {
+		return types_->kind(p_to) == types::TypeKind::Option ? std::optional<types::TypeId>(p_to) : std::nullopt;
+	}
+	uint32_t n = 0, m = 0;
+	types::TypeId from = p_from, to = p_to;
+	for (; types_->kind(from) == types::TypeKind::Option; n++) {
+		from = types_->child(from, 0);
+	}
+	for (; types_->kind(to) == types::TypeKind::Option; m++) {
+		to = types_->child(to, 0);
+	}
+	if (n > m) {
+		return std::optional<types::TypeId>();
+	}
+	if (std::get<bool>(keeps_value(from, to))) {
+		return std::optional<types::TypeId>(p_to);
+	}
+	const bool widen = types_->kind(from) == types::TypeKind::Builtin && types_->kind(to) == types::TypeKind::Builtin && types_->builtin_of(from) == types::BuiltinType::Int && types_->builtin_of(to) == types::BuiltinType::Float;
+	return widen ? std::optional<types::TypeId>(p_to) : std::nullopt;
+}
+
+std::string ProjectSpelling::script_class(base::DeclId p_class) const {
+	std::vector<base::DeclPathId> steps;
+	for (base::DeclPathId at = p_class.path; tables_.decl_paths.step(at).parent.is_valid(); at = tables_.decl_paths.step(at).parent) {
+		steps.push_back(at);
+	}
+	std::string text = "script.";
+	const base::NameId class_name = names_.class_name_of(p_class.file);
+	if (class_name.is_valid()) {
+		text += tables_.names.text(class_name);
+	} else {
+		// The file's path, which is unique in the project, written as one
+		// identifier segment: `in` is a keyword, so no class_name is it.
+		text += "in.";
+		const std::string_view path = tables_.paths.text(p_class.file);
+		for (size_t i = 0; i < path.size(); i++) {
+			const unsigned char c = static_cast<unsigned char>(path[i]);
+			if (std::isalpha(c) || (i > 0 && std::isdigit(c))) {
+				text += char(c);
+			} else {
+				char hex[4];
+				std::snprintf(hex, sizeof(hex), "_%02x", c);
+				text += hex;
+			}
+		}
+	}
+	for (auto at = steps.rbegin(); at != steps.rend(); ++at) {
+		text += "." + std::string(tables_.names.text(tables_.decl_paths.step(*at).name));
+	}
+	return text;
+}
+
+std::string ProjectSpelling::class_name(const types::ClassRef &p_class) const {
+	if (p_class.origin == types::ClassRef::Origin::Engine) {
+		return std::string(tables_.names.text(p_class.engine));
+	}
+	return script_class(p_class.script);
+}
+
+std::string ProjectSpelling::member_name(base::DeclId p_member) const {
+	const base::DeclStep &step = tables_.decl_paths.step(p_member.path);
+	return script_class({ p_member.file, step.parent }) + "." + std::string(tables_.names.text(step.name));
+}
+
+std::string ProjectSpelling::entry_name(const core_e::EntryRef &p_entry) const {
+	switch (p_entry.role) {
+		case core_e::EntryRef::Role::Body:
+			return member_name(p_entry.decl);
+		case core_e::EntryRef::Role::Create:
+			return script_class(p_entry.decl) + ".class.new";
+		case core_e::EntryRef::Role::Initializer:
+		case core_e::EntryRef::Role::HostBridge: {
+			const base::DeclStep &step = tables_.decl_paths.step(p_entry.decl.path);
+			const char *role = p_entry.role == core_e::EntryRef::Role::Initializer ? ".var." : ".extends.";
+			return script_class({ p_entry.decl.file, step.parent }) + role + std::string(tables_.names.text(step.name));
+		}
+	}
+	return "?";
+}
+
+std::optional<types::ClassRef> ProjectSpelling::base(const types::ClassRef &p_class) const {
+	if (p_class.origin == types::ClassRef::Origin::Engine) {
+		const snapshot::EngineClass *cls = engine_.find_class(tables_.names.text(p_class.engine));
+		if (!cls || cls->parent.empty()) {
+			return std::nullopt;
+		}
+		return types::ClassRef::of_engine(tables_.names.intern(cls->parent));
+	}
+	const names::BaseRef base = names_.base_of(p_class.script);
+	switch (base.kind) {
+		case names::BaseRef::Kind::Class:
+			return base.cls;
+		case names::BaseRef::Kind::Default:
+			// Spec §2.1 第 1 项.
+			return types::ClassRef::of_engine(tables_.names.intern("RefCounted"));
+		case names::BaseRef::Kind::Unresolved:
+			break;
+	}
+	return std::nullopt;
+}
+
+std::optional<types::ClassRef> ProjectSpelling::engine_class(std::string_view p_name) const {
+	if (!engine_.find_class(p_name)) {
+		return std::nullopt;
+	}
+	return types::ClassRef::of_engine(tables_.names.intern(p_name));
+}
+
+} // namespace petrichor::compiler::body

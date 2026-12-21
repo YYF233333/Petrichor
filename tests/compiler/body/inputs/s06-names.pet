@@ -1,0 +1,11 @@
+extends Node
+
+var new := 1
+
+func create() -> int:
+	var L0_1 := new
+	var t := L0_1 + 1
+	return t
+
+func _ready() -> void:
+	new = create()

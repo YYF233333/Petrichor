@@ -53,7 +53,6 @@ inline constexpr uint32_t NONE = 0xFFFFFFFFu;
 	F(Jump, "jump") \
 	F(Return, "return") \
 	F(Fail, "fail") \
-	F(Reserve, "reserve") \
 	F(Replace, "replace") \
 	F(Hole, "")
 
@@ -79,6 +78,19 @@ struct Label {
 	uint32_t index = NONE;
 };
 
+// What a label or a scope is for, which its printed name says; the printer
+// numbers them in the order of the text (spec §8.2.1 item 4: where scopes are).
+enum class LabelKind : uint8_t {
+	Next, // after an `if`
+	Head, // a loop head
+	Exit, // after a loop
+};
+enum class ScopeKind : uint8_t {
+	Statement, // a simple statement
+	Condition, // a condition
+	Block, // a block
+};
+
 // A type of Core-E: a language type, or one the core adds (spec §8.2.2's
 // internal atoms, Empty+A, tickets, tuples). Interned per entry, so that
 // entries are built apart; the program's printer interns them again into
@@ -100,6 +112,7 @@ enum class TyKind : uint8_t {
 	EmptyPlus, // Empty+A: `inner`
 	Ticket, // Ticket[A]: `inner`
 	Tuple, // (A1, ...): `elements`; () is what a void wait gives
+	Task, // Task: a task whose result is not named, as rows take one (ops.txt)
 };
 
 struct TyNode {
@@ -174,18 +187,39 @@ struct StaticArg {
 	base::NameId engine_name;
 };
 
+// The type that stands for a type variable of a row (C, T, R, P as ops.txt
+// writes them; ops::TypeForm).
+struct Binding {
+	char var = 0;
+	Ty ty;
+};
+
+// The request row of a call to an engine method, made by the rule of
+// ops::ENGINE_CALL (ops::engine_sigma_line) from the method as the snapshot
+// gives it. The hash is the method's, by which a product links it when
+// loaded.
+struct EngineRow {
+	base::NameId cls; // the class that declares the method
+	base::NameId method;
+	uint32_t hash = 0;
+	std::vector<Ty> params; // the receiver first, unless the method is static
+	std::optional<Ty> result; // the object class itself for an object result; none for a void method
+	bool non_null = false; // binding_metadata.txt marks the method returns-non-null
+};
+
 // One line of Σ: a row of the operation table with its static argument and
-// the types that stand for the row's type variables (C, T, R, P as ops.txt
-// writes them), in the order the row first names them.
+// the types of the row's type variables; or an engine method's row.
 struct RowUse {
 	enum class Table : uint8_t {
 		Storage, // ops::STORAGES
 		Request, // ops::REQUESTS
+		Engine, // `engine`
 	};
 	Table table = Table::Request;
 	uint32_t row = NONE;
 	StaticArg arg;
-	std::vector<Ty> types;
+	std::vector<Binding> types;
+	EngineRow engine; // Engine
 };
 
 // The static choice inside `op[...]` (spec §8.2.1 selected_op).
@@ -207,11 +241,12 @@ struct Op {
 	uint32_t ref = NONE;
 };
 
-// How a `join` parameter takes its argument's holding (spec §8.2.1).
+// Where a `join` parameter whose type has a holding takes its argument's
+// (spec §8.2.1): after the holdings the `join` was entered with, or in the
+// place of `x`'s (`at x`). Whether it takes one follows from its type.
 enum class Hold : uint8_t {
-	None,
-	Held, // `held`
-	HeldAt, // `held at x`
+	After,
+	At,
 };
 
 // A hole of the recovery representation: where an expression's reading was
@@ -227,7 +262,7 @@ struct Hole {
 //   Values   a, b: list of nodes (Code::lists)
 //   Let      a, b: list of binders; c: the value; `body`: the body
 //   Seq      a: first; b: second
-//   Scope    a: inner; b: the scope's number in the entry
+//   Scope    a: inner; b: ScopeKind
 //   Op       a, b: list of operand nodes; c: index into Code::ops
 //   Await    a: the ticket
 //   Case     a: the scrutinee; b, c: list of arms
@@ -235,7 +270,6 @@ struct Hole {
 //   Jump     a: Label; b, c: list of argument nodes
 //   Return   a, b: list of value nodes
 //   Fail     a: the fault
-//   Reserve  a: Ty
 //   Replace  a: Var; b: the value
 //   Hole     a: index into Code::holes
 struct Node {
@@ -257,8 +291,8 @@ struct Arm {
 struct JoinParam {
 	Var var;
 	Ty ty;
-	Hold hold = Hold::None;
-	Var held_at; // HeldAt
+	Hold hold = Hold::After;
+	Var at; // At
 };
 
 struct JoinDef {
@@ -293,8 +327,7 @@ public:
 	const std::vector<RowUse> &rows() const { return rows_; }
 	const std::vector<EntryRef> &callees() const { return callees_; }
 	const std::vector<Hole> &holes() const { return holes_; }
-	uint32_t label_count() const { return label_count_; }
-	uint32_t scope_count() const { return scope_count_; }
+	const std::vector<LabelKind> &labels() const { return labels_; }
 
 private:
 	friend class Builder;
@@ -312,19 +345,20 @@ private:
 	std::vector<RowUse> rows_;
 	std::vector<EntryRef> callees_;
 	std::vector<Hole> holes_;
-	uint32_t label_count_ = 0;
-	uint32_t scope_count_ = 0;
+	std::vector<LabelKind> labels_;
 };
 
 // What of an entry's contract (spec §8.2.2 ①) its kind decides; the
-// signature gives the rest.
+// signature gives the rest. Every entry takes the execution context as its
+// first parameter, a value (spec §8.2.1 item 6), so one body serves the
+// contexts its contract accepts.
 struct ContractSpec {
-	enum class Ctx : uint8_t {
-		Caller, // entered in its caller's context, which `ctx` passes
+	enum class Accepts : uint8_t {
+		Both, // entered in its caller's context, sync(i) or run(t)
 		Sync, // an independent sync(i): host bridges, creation
 		Run, // a task body
 	};
-	Ctx ctx = Ctx::Caller;
+	Accepts accepts = Accepts::Both;
 	bool final = false; // a task body or an independent sync(i)
 	bool counts_layer = true; // δ = 1
 	bool may_stop = true; // an independent sync(i) has no stop exit
@@ -399,7 +433,7 @@ public:
 	Var param(base::NameId p_source, Ty p_ty);
 	void output(Ty p_ty);
 	Var new_var(base::NameId p_source, Ty p_ty);
-	Label new_label();
+	Label new_label(LabelKind p_kind);
 	uint32_t use_row(const RowUse &p_use);
 	uint32_t use_callee(const EntryRef &p_callee);
 
@@ -408,7 +442,7 @@ public:
 	NodeId values(const std::vector<NodeId> &p_items);
 	NodeId let(const std::vector<Var> &p_binders, NodeId p_value, NodeId p_body);
 	NodeId seq(NodeId p_first, NodeId p_second);
-	NodeId scope(NodeId p_inner);
+	NodeId scope(NodeId p_inner, ScopeKind p_kind);
 	NodeId op(Op p_op, const std::vector<NodeId> &p_operands, Site p_site);
 	NodeId await_ticket(NodeId p_ticket, Site p_site);
 	struct ArmSpec {
@@ -426,7 +460,6 @@ public:
 	NodeId jump(Label p_label, const std::vector<NodeId> &p_arguments);
 	NodeId return_values(const std::vector<NodeId> &p_values);
 	NodeId fail(Site p_site, NodeId p_fault);
-	NodeId reserve(Ty p_ty);
 	NodeId replace(Var p_var, NodeId p_value);
 	NodeId hole(Hole p_hole);
 
@@ -435,13 +468,17 @@ public:
 	struct Mark {
 		uint32_t nodes = 0, lists = 0, binders = 0, arms = 0, defs = 0, params = 0, literals = 0;
 		uint32_t ops = 0, sites = 0, vars = 0, types = 0, rows = 0, callees = 0, holes = 0;
-		uint32_t labels = 0, scopes = 0;
+		uint32_t labels = 0;
 	};
 	Mark mark() const;
 	void rewind(const Mark &p_mark);
 
+	// What is built so far.
+	const Code &code() const { return code_; }
+
 	// Ends the entry at `p_root`: an Entry when nothing `p_root` reaches is a
-	// hole, else a RecoveredEntry. What `p_root` does not reach is dropped.
+	// hole, else a RecoveredEntry. Nodes `p_root` does not reach are dropped
+	// and the rest renumbered in their order.
 	std::variant<Entry, RecoveredEntry> finish(NodeId p_root) &&;
 
 private:
@@ -459,6 +496,10 @@ public:
 	virtual std::string class_name(const types::ClassRef &p_class) const = 0;
 	virtual std::string member_name(base::DeclId p_member) const = 0;
 	virtual std::string entry_name(const EntryRef &p_entry) const = 0;
+	// What Σ's type lines need (`type C = class extends B`): the class a class
+	// extends, none for Object, and an engine class the rows name ("Object").
+	virtual std::optional<types::ClassRef> base(const types::ClassRef &p_class) const = 0;
+	virtual std::optional<types::ClassRef> engine_class(std::string_view p_name) const = 0;
 };
 
 // The entries of one file, none with a hole: what is handed to the lowering.

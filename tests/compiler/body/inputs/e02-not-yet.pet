@@ -1,0 +1,10 @@
+class_name NotYet extends Node
+
+func loop(n: int) -> int:
+	var s := "text"
+	for i in n:
+		pass
+	return n
+
+func parent_class() -> Node:
+	return get_parent()

@@ -1,0 +1,40 @@
+type Object = class
+type Node = class extends Object
+type script.计数器 = class extends Node
+type Task[R] = class
+storage member.script.计数器.次数(script.计数器): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live(script.计数器): bool ro shared
+storage rt.task_plan(Task): Reason ro shared
+storage rt.depth(): int ro
+request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
+request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
+request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }
+call direct pre depthOk(@rt.depth()) else CallDepth
+contract script.计数器.var.次数(Ctx, script.计数器) -> (int) delta 1 { ok fault stop }
+contract script.计数器.class.new(Ctx, script.计数器) -> () ctx sync final { ok fault }
+contract script.计数器.加一(Ctx, script.计数器, int) -> (int) delta 1 { ok fault stop }
+
+script.计数器.var.次数(ctx: Ctx, self: script.计数器) -> (int) {
+    0
+}
+
+script.计数器.class.new(ctx: Ctx, self: script.计数器) -> () {
+    scope s_0 {
+        seq(
+            op[swapIn member.script.计数器.次数](self, op[direct script.计数器.var.次数](ctx, self) @L0_0_1) @L0_0_1,
+            values()
+        )
+    }
+}
+
+script.计数器.加一(ctx: Ctx, self: script.计数器, 步长: int) -> (int) {
+    seq(
+        scope s_0 {
+            let (t_0) = op[load member.script.计数器.次数](self) @L0_2_3 in
+            op[swapIn member.script.计数器.次数](self, op[addInt](t_0, 步长) @L0_2_5) @L0_2_5
+        },
+        return(scope s_1 {
+            op[load member.script.计数器.次数](self) @L0_7_8
+        })
+    )
+}

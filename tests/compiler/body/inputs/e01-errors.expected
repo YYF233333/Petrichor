@@ -1,0 +1,52 @@
+6:11 L0_6_9: The operator + is not defined for "int" and "bool".
+7:16 L0_15_16: A value of type "int" cannot be used as "bool".
+8:5 L0_18_19: A condition is a bool, not "int".
+9:10 L0_23_24: "missing" is not declared.
+
+script.Errors.mixed(ctx: Ctx, self: script.Errors, a: int) -> (int) {
+    let (b_0) = scope s_0 {
+        hole#0 @L0_6_9
+    } in
+    let (c_0) = scope s_1 {
+        hole#1 @L0_15_16
+    } in
+    seq(
+        join {
+            next() = values()
+        } in
+        case scope c_0 {
+            hole#2 @L0_18_19
+        } {
+            false() -> jump next()
+            true() -> return(scope s_2 {
+                hole#3 @L0_23_24
+            })
+        },
+        return(b_0)
+    )
+}
+
+13:2 L0_2_5: A Task cannot be dropped: call .detach() on it, or keep it in a variable.
+14:2 L0_6_12: await is only allowed in an async function.
+
+script.Errors.dropped(ctx: Ctx, self: script.Errors) -> () {
+    seq(
+        scope s_0 {
+            hole#0 @L0_2_5
+        },
+        scope s_1 {
+            seq(
+                hole#1 @L0_6_12,
+                values()
+            )
+        }
+    )
+}
+
+17:9 L0_3_4: There is no self here: the function is static.
+
+script.Errors.counter(ctx: Ctx) -> (int) {
+    return(scope s_0 {
+        hole#1 @L0_3_4
+    })
+}

@@ -93,7 +93,7 @@ struct ClassEntries {
 	std::vector<core_e::Entry> entries;
 	BodyDeps deps;
 };
-std::variant<ClassEntries, Waiting> class_entries(const outline::Outline &p_outline, uint32_t p_class_decl, Declarations &p_declarations, types::TypeTable &p_types, base::ProjectTables &p_tables);
+std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_file, const outline::Outline &p_outline, uint32_t p_class_decl, Declarations &p_declarations, types::TypeTable &p_types, base::ProjectTables &p_tables);
 
 struct PathResult;
 

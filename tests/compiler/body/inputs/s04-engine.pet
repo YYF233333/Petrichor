@@ -1,0 +1,10 @@
+class_name Engine extends Node
+
+func frame() -> int:
+	return get_tree().get_frame()
+
+func ready_now() -> bool:
+	if is_inside_tree():
+		queue_free()
+		return true
+	return false

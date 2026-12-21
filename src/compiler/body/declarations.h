@@ -17,10 +17,12 @@
 
 #include "compiler/base/decl_id.h"
 #include "compiler/base/fingerprint.h"
+#include "compiler/syntax/cst.h"
 #include "compiler/types/type.h"
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -55,7 +57,7 @@ struct Param {
 struct Signature {
 	std::vector<Param> params;
 	bool rest = false; // a `...xs` tail
-	types::TypeId result;
+	std::optional<types::TypeId> result; // set for every function; void if it returns nothing
 	bool is_async = false;
 	bool is_static = false;
 };
@@ -83,10 +85,23 @@ struct Member {
 	// no accessor, or this body is the accessor's), so through its storage
 	// family member[C.s].
 	bool backing_slot = false;
-	// EngineMethod, EngineProperty: the row of ops::REQUESTS the call is.
-	uint32_t request = 0xFFFFFFFFu;
 	// EngineMethod: an engine virtual a script function may override.
 	bool is_virtual = false;
+	// EngineMethod: the engine's hash of its signature, which a product
+	// records to link the call; whether binding_metadata.txt marks it
+	// returns-non-null (`signature.result` is then not optional); and what
+	// keeps the rule of ops::ENGINE_CALL from making its request row, empty
+	// when nothing does.
+	uint32_t hash = 0;
+	bool non_null = false;
+	std::string call_gap;
+};
+
+// A type written in source, resolved; or why it is not, for the code it is
+// written in to report.
+struct WrittenType {
+	std::optional<types::TypeId> type;
+	std::string error;
 };
 
 // A name in value position past the class chain (spec §2.3 第 3 项): a
@@ -119,6 +134,10 @@ public:
 	// S ⊑ T (spec §2.6.2) and assignment conversion S ⇒ T (spec §3.1.1).
 	virtual Read<bool> keeps_value(types::TypeId p_from, types::TypeId p_to) = 0;
 	virtual Read<std::optional<types::TypeId>> converts(types::TypeId p_from, types::TypeId p_to) = 0;
+
+	// The type node `p_type` of file `p_file` writes, as the class around it
+	// names types (spec §2.3).
+	virtual Read<WrittenType> written_type(base::FileId p_file, syntax::NodeIndex p_type) = 0;
 };
 
 // One answer a body read: what was asked, and the fingerprint of the
@@ -130,6 +149,7 @@ struct Dependency {
 		Global,
 		EngineSignal,
 		Relation,
+		WrittenType,
 	};
 	Kind kind = Kind::ClassFacts;
 	types::ClassRef cls;
@@ -147,8 +167,8 @@ struct BodyDeps {
 // The Declarations a body check is given, recording every answer it reads.
 class RecordingDeclarations final : public Declarations {
 public:
-	explicit RecordingDeclarations(Declarations &p_inner) :
-			inner_(&p_inner) {}
+	RecordingDeclarations(Declarations &p_inner, const types::TypeTable &p_types, const base::ProjectTables &p_tables) :
+			inner_(&p_inner), types_(&p_types), tables_(&p_tables) {}
 
 	Read<ClassFacts> class_facts(const types::ClassRef &p_class) override;
 	Read<std::optional<Member>> member(const types::ClassRef &p_class, base::NameId p_name) override;
@@ -156,12 +176,21 @@ public:
 	Read<std::optional<std::vector<types::TypeId>>> engine_signal(base::NameId p_class, base::NameId p_name) override;
 	Read<bool> keeps_value(types::TypeId p_from, types::TypeId p_to) override;
 	Read<std::optional<types::TypeId>> converts(types::TypeId p_from, types::TypeId p_to) override;
+	Read<WrittenType> written_type(base::FileId p_file, syntax::NodeIndex p_type) override;
 
 	BodyDeps take();
 
 private:
+	struct Asked {
+		std::string question; // the question's text, which orders the reads
+		Dependency read;
+	};
+	void record(Dependency::Kind p_kind, const types::ClassRef &p_class, base::NameId p_name, std::string p_question, const base::Fingerprint &p_answer);
+
 	Declarations *inner_;
-	std::vector<Dependency> reads_;
+	const types::TypeTable *types_;
+	const base::ProjectTables *tables_;
+	std::vector<Asked> reads_;
 };
 
 } // namespace petrichor::compiler::body

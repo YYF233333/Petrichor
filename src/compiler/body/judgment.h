@@ -167,6 +167,11 @@ public:
 	core_e::Builder &code() { return *code_; }
 	// The fragment the assembly places for the group, if it builds one.
 	void produce(core_e::NodeId p_fragment) { fragment_ = p_fragment; }
+	// The flow facts after the group, when they differ from those it started
+	// from.
+	void leave(Flow p_flow) { out_ = std::move(p_flow); }
+	// A loop head group: the flow facts where control goes back to the head.
+	void back_edge(const Flow &p_flow) { back_edges_.push_back(p_flow); }
 	const std::vector<std::pair<uint32_t, Judgment<Reading>>> &readings() const { return readings_; }
 
 private:
@@ -175,6 +180,8 @@ private:
 	core_e::Builder *code_;
 	core_e::Builder::Mark mark_;
 	Flow flow_;
+	std::optional<Flow> out_;
+	std::vector<Flow> back_edges_;
 	base::DiagnosticSink diagnostics_;
 	std::vector<std::pair<uint32_t, Judgment<Reading>>> readings_;
 	std::optional<core_e::NodeId> fragment_;
@@ -186,7 +193,8 @@ class Committed {
 public:
 	const std::vector<std::pair<uint32_t, Final<Reading>>> &readings() const { return readings_; }
 	const std::vector<base::Diagnostic> &diagnostics() const { return diagnostics_; }
-	// The flow facts after the group: for a loop head, the fixed head.
+	// The flow facts after the group (Round::leave), else those it started
+	// from.
 	const Flow &flow() const { return flow_; }
 	const std::optional<core_e::NodeId> &fragment() const { return fragment_; }
 
@@ -201,26 +209,35 @@ private:
 
 // Solves the groups of one body. Each driver runs rounds and commits one:
 // - single: one round; what is still pending after it is a reported error.
-// - choose: a round per candidate (§3.3 第 2 点, §3.3 第 4 点), and the one
-//   the rule selects, or a reported error when none or several remain.
 // - fix: rounds from the entry facts until the hypothesis is fixed or
 //   oscillates (§3.7.2 第 2 项), then the final check of §3.7.2 第 3 项 in
 //   one more round, which is the one committed.
+// A group solved inside a round of another (the statements of a loop body
+// inside its head's group) commits into that round: its readings and
+// diagnostics are dropped with that round and committed with it.
 class GroupSolver {
 public:
-	explicit GroupSolver(core_e::Builder &p_code);
+	// `p_place` gives where a local node is, for the error of a reading
+	// still pending when its group ends.
+	GroupSolver(core_e::Builder &p_code, std::function<base::Location(uint32_t)> p_place);
 
 	using RoundFn = std::function<void(Round &)>;
 	Committed single(GroupKind p_kind, const Flow &p_flow, const RoundFn &p_round);
-	// `p_candidates` rounds; `p_better(a, b)` says whether round a's readings
-	// are no worse anywhere and better somewhere than round b's.
-	Committed choose(GroupKind p_kind, const Flow &p_flow, uint32_t p_candidates,
-			const std::function<void(Round &, uint32_t)> &p_round,
-			const std::function<bool(const Round &, const Round &)> &p_better);
+	// The hypothesis is the flow at the loop head (Round::flow()): a local
+	// whose `current` is invalid there is carried around the loop, and the
+	// round gives it a parameter of the head. A local is carried from the
+	// round on whose back edges it differs from the hypothesis.
 	Committed fix(const Flow &p_entry, const RoundFn &p_round);
 
+	// Whether a round is open: a group solved now commits into it.
+	bool nested() const { return !open_.empty(); }
+
 private:
+	Committed commit(Round &p_round);
+
 	core_e::Builder *code_;
+	std::function<base::Location(uint32_t)> place_;
+	std::vector<Round *> open_;
 };
 
 } // namespace petrichor::compiler::body
