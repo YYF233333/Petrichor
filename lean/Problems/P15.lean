@@ -387,8 +387,8 @@ private theorem move_holds (A : Agrees cx ke T W eid σ st c fr vs)
     change KontOk cx ke T W y st.kont { c with held := hs } vs
     simp only [KontOk] at k ⊢
     split at k
-    · obtain ⟨d, k, b, l, js, r, vf, e, ej, sub, K⟩ := k
-      exact ⟨d, k, b, l, js, r, vf, e, ej, sub, kr sub K⟩
+    · obtain ⟨d, k, b, l, js, r, vf, e, hm, ej, sub, K, J⟩ := k
+      exact ⟨d, k, b, l, js, r, vf, e, hm, ej, sub, kr sub K, J⟩
     · trivial
     · obtain ⟨vf, sub, K⟩ := k
       exact ⟨vf, sub, kr sub K⟩
@@ -478,16 +478,18 @@ private theorem find_join {x : CoreE.Ctx} {js : List JInfo}
       findJoin j.label k = some (defs, tail) ∧ depth tail = j.lvl ∧
       j.modes.length = j.params.length ∧ (CoreE.Frame.join defs :: tail).Sublist k ∧
       js = joins ++ rest ∧ (∀ v ∈ vf, v ∈ vs) ∧
-      KontRel cx ke T W x (.join defs :: tail) [.out b live] joins vf := by
+      KontRel cx ke T W x (.join defs :: tail) [.out b live] joins vf ∧
+      ∃ c0 atK plans live0, JoinOk cx ke T W c0 defs b live0 atK plans ∧ live = live0.map .var ∧
+        joins = c0.joins ++ plans.map (·.info) := by
   induction K with
   | nil => cases hj
   | @frame f sf kE sk js vf vk hf _ sub _ ih =>
     have skip : findJoin j.label (f :: kE) = findJoin j.label kE := by
       cases f <;> try rfl
       cases sf <;> contradiction
-    obtain ⟨d, l, b, a, js', r, v, found, hd, hm, sl, e, sub', kr⟩ := ih hj
+    obtain ⟨d, l, b, a, js', r, v, found, hd, hm, sl, e, sub', kr, J⟩ := ih hj
     exact ⟨d, l, b, a, js', r, v, skip.trans found, hd, hm, sl.cons _, e,
-      fun u hu => sub u (sub' u hu), kr⟩
+      fun u hu => sub u (sub' u hu), kr, J⟩
   | outCase _ _ _ _ _ ih => exact ih hj
   | @outJoin defs kE b live c atK plans vj vk ok kr sub ag dep sc nd fresh ih =>
     rcases List.mem_append.mp hj with outer | inner
@@ -496,9 +498,9 @@ private theorem find_join {x : CoreE.Ctx} {js : List JInfo}
         intro h
         obtain ⟨d, hd, he⟩ := List.any_eq_true.mp h
         exact fresh j.label (List.mem_map.mpr ⟨d, hd, beq_iff_eq.mp he⟩) (List.mem_map_of_mem outer)
-      obtain ⟨d, l, b', a, js', r, v, found, hd, hm, sl, e, sub', kr'⟩ := ih outer
+      obtain ⟨d, l, b', a, js', r, v, found, hd, hm, sl, e, sub', kr', J⟩ := ih outer
       refine ⟨d, l, b', a, js', r ++ plans.map Plan.info, v, ?_, hd, hm, sl.cons _, ?_,
-        fun u hu => sub u (sub' u hu), kr'⟩
+        fun u hu => sub u (sub' u hu), kr', J⟩
       · simp [findJoin, skip, found]
       · rw [e, List.append_assoc]
     · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp inner
@@ -510,7 +512,7 @@ private theorem find_join {x : CoreE.Ctx} {js : List JInfo}
       have hit : defs.any (·.1 == p'.info.label) = true :=
         List.any_eq_true.mpr ⟨d, (List.of_mem_zip hd).1, beq_iff_eq.mpr hl.symm⟩
       refine ⟨defs, kE, b, live.map Atom.var, _, [], vj, ?_, dep.trans hlvl.symm, ?_, .refl _,
-        (List.append_nil _).symm, fun _ h => h, .outJoin ok kr sub ag dep sc nd fresh⟩
+        (List.append_nil _).symm, fun _ h => h, .outJoin ok kr sub ag dep sc nd fresh, _, _, _, _, ok, rfl, rfl⟩
       · simp only [findJoin, hit, ite_true]
       · rw [hmode, hparam, List.length_map, List.length_map]
 
@@ -553,7 +555,7 @@ private theorem jump_step (A : Agrees cx ke T W eid σ st c fr vs)
     (step : tE cx.p cx.e h (st, tr) = (doJump st label evs, tr)) (pos : 0 < st.ctl.sz) :
     SimOne cx ke T W eid es h (st, tr) (ks, tr) := by
   obtain ⟨vf, sub, kr⟩ := hk
-  obtain ⟨defs, tail, b, live, joins, rest, vj, found, hd, len, sl, eq, sub', target⟩ :=
+  obtain ⟨defs, tail, b, live, joins, rest, vj, found, hd, len, sl, eq, sub', target, J⟩ :=
     find_join kr (List.mem_of_find?_eq_some ok.find)
   rw [show j.label = label by simpa using List.find?_some ok.find] at found
   obtain ⟨hr, todo⟩ := leave_rel A hv j.lvl (keep := heldArgs j as) (fun a ha =>
@@ -564,7 +566,7 @@ private theorem jump_step (A : Agrees cx ke T W eid σ st c fr vs)
     { A with
       depth := hd
       kontTags := fun f hf => A.kontTags f (sl.subset hf)
-      kont := ⟨defs, tail, b, live, joins, rest, vj, rfl, eq, fun v m => sub v (sub' v m), target⟩ }
+      kont := ⟨defs, tail, b, live, joins, rest, vj, rfl, findJoin_mem found, eq, fun v m => sub v (sub' v m), target, J⟩ }
   obtain ⟨A', val⟩ := move_holds A0 hr (leave_content _ _ _)
   left
   simp only [step, doJump, found, hd]

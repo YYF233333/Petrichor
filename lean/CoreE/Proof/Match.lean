@@ -124,13 +124,18 @@ def CtlRel (cx : LCx) (x : Ctx) : Ctl → SCtl → Prop
 /-- The continuation part of a match. While a jump's cleanup runs, Core-E's
 continuation is already the target `join`'s frame and below, and the static
 configuration has dropped its frames (`jumpCfg`); the target's record relates
-them, and the `join` definitions in scope there are a prefix of `c.joins`.
+them, the target is one of that frame's definitions, the merge after it is
+that `join`'s (JoinOk, as `gen` entered it), and the `join` definitions in
+scope there are a prefix of `c.joins`.
 While an exit's cleanup runs, nothing follows. -/
 def KontOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (x : Ctx) (kE : List Frame)
     (c : Cfg) (vs : List EVar) : Prop :=
   match c.ctl with
-  | .clean _ (.jump _ _) => ∃ defs k b live joins rest vf, kE = .join defs :: k ∧ c.joins = joins ++ rest ∧
-      (∀ v ∈ vf, v ∈ vs) ∧ KontRel cx ke T W x kE [.out b live] joins vf
+  | .clean _ (.jump h _) => ∃ defs k b live joins rest vf, kE = .join defs :: k ∧ h ∈ defs.map Prod.fst ∧
+      c.joins = joins ++ rest ∧
+      (∀ v ∈ vf, v ∈ vs) ∧ KontRel cx ke T W x kE [.out b live] joins vf ∧
+      ∃ c0 atK plans live0, JoinOk cx ke T W c0 defs b live0 atK plans ∧ live = live0.map .var ∧
+        joins = c0.joins ++ plans.map (·.info)
   | .clean _ (.exit ..) => True
   | _ => ∃ vf, (∀ v ∈ vf, v ∈ vs) ∧ KontRel cx ke T W x kE c.sk c.joins vf
 

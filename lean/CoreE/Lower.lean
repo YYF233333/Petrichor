@@ -1141,6 +1141,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let w ← fresh "why" (reasonTy cx)
     return ([], .park t z { block := ok.block, args := #[Atom.var z] } w { block := st.block, args := #[Atom.var w] } deep)
   | .plan cv s next => do
+    need ((exitOf cx .stop).isSome) "the contract has no stop exit"
     let halt : GenM Opened := do
       let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
       let hb ← openBlock cx "halt" eb [reasonTy cx]

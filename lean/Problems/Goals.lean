@@ -213,12 +213,14 @@ def SlotOpGoal : Prop :=
   CaseGoal fun _ st => ∃ o args, st.ctl = .exec o args ∧
     ((∃ s, o = .load s ∨ o = .swapIn s ∨ o = .swapOut s) ∨ ∃ ty, o = .full ty ∨ o = .empty ty ∨ o = .view ty)
 
-/-- P24: every running Core-E state not at a call steps as the simulation
-asks, from the case goals. -/
+/-- Every running Core-E state not at a call steps as the simulation asks. -/
+def StepGoal : Prop :=
+  CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct f) args
+
+/-- P24: `StepGoal` from the case goals. -/
 def SingleGoal : Prop :=
   MergeGoal → PrimPreGoal → PlanGoal → ParkGoal → PushGoal → SilentPopGoal → HoldPopGoal →
-    CasePopGoal → JoinPopGoal → ReleaseGoal → CleanDoneGoal → AskGoal → SlotOpGoal →
-    CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct f) args
+    CasePopGoal → JoinPopGoal → ReleaseGoal → CleanDoneGoal → AskGoal → SlotOpGoal → StepGoal
 
 /-! ## Theorem 2: the stack -/
 
@@ -253,7 +255,7 @@ def ReturnGoal : Prop :=
 /-- P25: theorem 2, from the single-frame step lifted over the callers, the
 call, the return, the start and a witness for every checked program. -/
 def RunGoal : Prop :=
-  SingleGoal → LiftGoal → CallGoal → ReturnGoal → StartGoal →
+  StepGoal → LiftGoal → CallGoal → ReturnGoal → StartGoal →
     (∀ p, checkE p = .ok () → ∃ es wit, lowerE p = { p.sigma with entries := es } ∧ WitOk p es wit) →
     LoweringPreserves
 
