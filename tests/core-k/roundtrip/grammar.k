@@ -15,7 +15,7 @@ start(x: X, y: Y, f: Entry[walk]):
     w: Empty+&Obj = load member(y)
     t: (int, bool) = load table[Obj](n, x)
     old: Empty+Obj = swap member(y, Empty)
-    k: ∃Z. (Z, Entry[leaf]) = pure pack[Z](x)
+    k: %Z. (Z, Entry[leaf]) = pure pack[Z](x)
     s: &Obj = pure borrow(y)
     g: { Hit(int), Miss() }?? = pure wrap(None, 0.5, ℓ, L1_2_3)
     jump loop(n)

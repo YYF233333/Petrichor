@@ -30,9 +30,9 @@ def Tok.show : Tok → String
   | .eof => "end of input"
 
 /-- Identifier characters as the front end lexes them, so a name it prints
-reads back: ASCII letters, `_`, and every non-ASCII character but `∃`, which
-the text uses as a symbol. The unknown source position `ℓ` is an identifier. -/
-private def isIdStart (c : Char) : Bool := c.isAlpha || c == '_' || (c.val ≥ 0x80 && c != '∃')
+reads back: ASCII letters, `_` and every non-ASCII character. Symbols are
+therefore ASCII. The unknown source position `ℓ` is an identifier. -/
+private def isIdStart (c : Char) : Bool := c.isAlpha || c == '_' || c.val ≥ 0x80
 private def isIdChar (c : Char) : Bool := isIdStart c || c.isDigit
 
 /-- Splits text into tokens with their line numbers. A `.` joins two
@@ -75,7 +75,7 @@ def lex (s : String) : Except String (Array (Tok × Nat)) := Id.run do
     else if c == '-' && i + 1 < n && cs[i+1]! == '>' then
       out := out.push (.sym "->", line)
       i := i + 2
-    else if "()[]{},:=@&?#+.".contains c || c == '∃' then
+    else if "()[]{},:=@&?#+.%".contains c then
       out := out.push (.sym (String.singleton c), line)
       i := i + 1
     else
@@ -184,7 +184,7 @@ partial def parseTy : P TyId := do
       return ← intern (.emptyPlus (← parseTy))
     parsePost
   | .sym "&" => advance; intern (.borrow (← parseTy))
-  | .sym "∃" =>
+  | .sym "%" =>
     advance
     let x ← ident
     expectSym "."
@@ -778,7 +778,7 @@ partial def showTy (t : TyId) : String :=
     "{ " ++ ", ".intercalate (arms.toList.map fun (g, ts) => g ++ "(" ++ ", ".intercalate (ts.toList.map showTy) ++ ")") ++ " }"
   | some (.emptyPlus a) => "Empty+" ++ showTy a
   | some (.borrow a) => "&" ++ showTy a
-  | some (.exist x b) => "∃" ++ x ++ ". " ++ showTy b
+  | some (.exist x b) => "%" ++ x ++ ". " ++ showTy b
 end Print
 
 def showLit : Lit → String
