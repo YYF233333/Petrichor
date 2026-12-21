@@ -12,6 +12,7 @@
 #include <godot_cpp/godot.hpp>
 #include <godot_cpp/variant/utility_functions.hpp>
 
+#include <atomic>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -37,7 +38,7 @@ bool starts_with(const std::string &p_text, const std::string &p_prefix) {
 }
 
 void call(PetInstance *p_instance, uint32_t p_entry, const Variant **p_args, int p_count, Variant &r_return, GDExtensionCallError &r_error) {
-	r_return = Runtime::get().call(*p_instance->script->image, p_entry, p_instance->owner, p_args, p_count, r_error);
+	r_return = Runtime::get().call(*p_instance->script->image, p_entry, *p_instance, p_args, p_count, r_error);
 }
 
 GDExtensionScriptInstanceInfo3 instance_info() {
@@ -67,7 +68,11 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 		if (!cell[m->width]) {
 			Runtime::get().report(*instance->script->image, Runtime::fault("SlotEmpty"), "member " + std::string(String(m->name).utf8().get_data()));
 		}
-		*reinterpret_cast<Variant *>(r_value) = cell[m->width] ? Runtime::to_variant(*instance->script->image, m->content, cell) : Variant();
+		Variant &value = *reinterpret_cast<Variant *>(r_value);
+		value = Variant();
+		if (cell[m->width] && !Runtime::to_variant(*instance->script->image, m->content, cell, value)) {
+			Runtime::get().report(*instance->script->image, Runtime::fault("BindingTerminated"), "member " + std::string(String(m->name).utf8().get_data()));
+		}
 		return true;
 	};
 	// Editor builds ask for these after every other lookup by name has
@@ -127,12 +132,15 @@ GDExtensionScriptInstanceInfo3 instance_info() {
 	info.get_script_func = [](GDExtensionScriptInstanceDataPtr p_instance) -> GDExtensionObjectPtr { return self(p_instance)->script->_owner; };
 	info.is_placeholder_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionBool { return false; };
 	info.get_language_func = [](GDExtensionScriptInstanceDataPtr) -> GDExtensionScriptLanguagePtr { return PetLanguage::get_singleton()->_owner; };
-	// The binding ends: root(b) closes, whose tasks stop and may still read
-	// the members, then the Task handles that members keep go.
+	// The binding ends: root(b) closes, whose tasks stop, then the Task
+	// handles that members keep go. Engine methods the tasks call on the
+	// object reach it still: Object::_predelete deletes the script instance
+	// before ~Object takes its id out of ObjectDB (core/object/object.cpp:150,
+	// 2430; 6b1d992).
 	info.free_func = [](GDExtensionScriptInstanceDataPtr p_instance) {
 		PetInstance *instance = self(p_instance);
-		instance->live = false;
-		Runtime::get().close_root(instance->id);
+		PetInstance::unbind(instance->binding);
+		Runtime::get().close_root(instance->binding);
 		const exec::Image &image = *instance->script->image;
 		for (const Member &m : instance->script->members) {
 			const Slot *cell = instance->members.get() + m.offset;
@@ -157,9 +165,31 @@ struct MemberSite {
 std::mutex member_mutex;
 std::deque<MemberSite> member_sites;
 
-Slot *cell_of(const MemberSite &p_site, Slot p_object) {
-	PetInstance *instance = PetInstance::of(p_object);
+// The cells of the binding that a reference carries, in its second slot. Two
+// scripts may declare classes of one name, so the binding must be of this
+// image's script, whose members the site lays out.
+Slot *cell_of(const MemberSite &p_site, const Slot *p_reference) {
+	PetInstance *instance = PetInstance::bound(p_reference[1]);
 	return instance && instance->script->image.get() == p_site.image ? instance->members.get() + p_site.offset : nullptr;
+}
+
+// The table of bindings, in chunks that never move, so that a handle is
+// checked without a lock.
+struct BindingEntry {
+	std::atomic<uint32_t> generation{ 1 };
+	PetInstance *instance = nullptr;
+};
+constexpr uint32_t CHUNK_BITS = 12;
+constexpr uint32_t CHUNK_SIZE = 1u << CHUNK_BITS;
+constexpr uint32_t CHUNK_COUNT = 1u << 14;
+std::unique_ptr<BindingEntry[]> binding_chunks[CHUNK_COUNT];
+std::mutex binding_mutex;
+std::vector<uint32_t> free_bindings;
+uint32_t bindings_made = 0;
+
+BindingEntry *binding_entry(uint32_t p_index) {
+	BindingEntry *chunk = (p_index >> CHUNK_BITS) < CHUNK_COUNT ? binding_chunks[p_index >> CHUNK_BITS].get() : nullptr;
+	return chunk ? chunk + (p_index & (CHUNK_SIZE - 1)) : nullptr;
 }
 
 } // namespace
@@ -167,7 +197,41 @@ Slot *cell_of(const MemberSite &p_site, Slot p_object) {
 PetInstance *PetInstance::of(uint64_t p_object) {
 	const GDExtensionObjectPtr o = p_object ? gdextension_interface::object_get_instance_from_id(p_object) : nullptr;
 	PetInstance *instance = o ? static_cast<PetInstance *>(gdextension_interface::object_get_script_instance(o, PetLanguage::get_singleton()->_owner)) : nullptr;
-	return instance && instance->live ? instance : nullptr;
+	return instance && bound(instance->binding) == instance ? instance : nullptr;
+}
+
+PetInstance *PetInstance::bound(uint64_t p_binding) {
+	const BindingEntry *e = binding_entry(uint32_t(p_binding));
+	return e && e->generation.load(std::memory_order_acquire) == uint32_t(p_binding >> 32) ? e->instance : nullptr;
+}
+
+uint64_t PetInstance::bind(PetInstance *p_instance) {
+	std::lock_guard<std::mutex> lock(binding_mutex);
+	uint32_t index = 0;
+	if (!free_bindings.empty()) {
+		index = free_bindings.back();
+		free_bindings.pop_back();
+	} else if (bindings_made < CHUNK_SIZE * CHUNK_COUNT) {
+		index = bindings_made++;
+		if (!binding_chunks[index >> CHUNK_BITS]) {
+			binding_chunks[index >> CHUNK_BITS].reset(new BindingEntry[CHUNK_SIZE]);
+		}
+	} else {
+		return 0;
+	}
+	BindingEntry &e = *binding_entry(index);
+	e.instance = p_instance;
+	return uint64_t(e.generation.load(std::memory_order_relaxed)) << 32 | index;
+}
+
+void PetInstance::unbind(uint64_t p_binding) {
+	std::lock_guard<std::mutex> lock(binding_mutex);
+	BindingEntry &e = *binding_entry(uint32_t(p_binding));
+	e.instance = nullptr;
+	// An entry whose generation would come round again is not used again.
+	if (e.generation.fetch_add(1, std::memory_order_release) + 1 != 0) {
+		free_bindings.push_back(uint32_t(p_binding));
+	}
 }
 
 std::string script_class(const exec::Image &p_image, std::string &r_error) {
@@ -206,21 +270,22 @@ bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFn
 		return false;
 	}
 	const std::string name = p_image.str(st.name);
-	if (!starts_with(name, "member." + cls + ".") || name.find('.', 8 + cls.size()) != std::string::npos || st.access != k::Access::READ_WRITE || st.locators.size() != 1 || p_image.type_text(st.locators[0]) != cls || p_image.width(st.content) == exec::NO_FORM) {
-		r_error = "a member is member." + cls + ".<name>(" + cls + "): T, writable, of a T with slots";
+	k::TyId inner = exec::NO_TYPE;
+	if (!starts_with(name, "member." + cls + ".") || name.find('.', 8 + cls.size()) != std::string::npos || st.access != k::Access::READ_WRITE || st.locators.size() != 1 || p_image.type_text(st.locators[0]) != cls || p_image.kind(st.locators[0], inner) != exec::ValueKind::BINDING || p_image.width(st.content) == exec::NO_FORM) {
+		r_error = "a member is member." + cls + ".<name>(" + cls + "): T, writable, of a T with slots, and " + cls + " is bound";
 		return false;
 	}
 	std::lock_guard<std::mutex> lock(member_mutex);
 	member_sites.push_back({ &p_image, member_offset(p_image, p_storage), p_image.width(st.content) });
 	r_fns.load = [](exec::Thread &, void *p_site, const Slot *p_key, Slot *r_out) {
 		const MemberSite &site = *static_cast<const MemberSite *>(p_site);
-		const Slot *cell = cell_of(site, p_key[0]);
+		const Slot *cell = cell_of(site, p_key);
 		cell ? std::memcpy(r_out, cell, sizeof(Slot) * (site.width + 1)) : std::memset(r_out, 0, sizeof(Slot) * (site.width + 1));
 	};
 	r_fns.read = r_fns.load;
 	r_fns.swap = [](exec::Thread &, void *p_site, const Slot *p_key, const Slot *p_new, Slot *r_out) {
 		const MemberSite &site = *static_cast<const MemberSite *>(p_site);
-		Slot *cell = cell_of(site, p_key[0]);
+		Slot *cell = cell_of(site, p_key);
 		if (!cell) {
 			std::memset(r_out, 0, sizeof(Slot) * (site.width + 1));
 			return;
@@ -343,11 +408,17 @@ void *PetScript::_instance_create(Object *p_for_object) const {
 	instance->id = p_for_object->get_instance_id();
 	instance->script = Ref<PetScript>(this);
 	instance->members.reset(new Slot[member_slots]());
+	instance->binding = PetInstance::bind(instance);
+	if (!instance->binding) {
+		ERR_PRINT("No more script bindings can be made: the table of bindings is full.");
+		memdelete(instance);
+		return nullptr;
+	}
 	void *bound = gdextension_interface::script_instance_create3(&INSTANCE_INFO, instance);
 	gdextension_interface::object_set_script_instance(p_for_object->_owner, bound);
 	if (create >= 0) {
 		GDExtensionCallError error;
-		Runtime::get().call(*image, uint32_t(create), p_for_object, nullptr, 0, error);
+		Runtime::get().call(*image, uint32_t(create), *instance, nullptr, 0, error);
 	}
 	return bound;
 }

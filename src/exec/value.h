@@ -15,7 +15,7 @@ constexpr size_t SLOT_BYTES = sizeof(Slot);
 // The C++ form of each kind of value, against the width table.
 struct BindingRef {
 	uint64_t object_id;
-	uint64_t serial;
+	uint64_t binding; // The host's handle of the binding.
 };
 struct TicketId {
 	uint32_t index;
@@ -29,7 +29,7 @@ static_assert(sizeof(uint64_t) == width::FAULT * SLOT_BYTES, "a Fault is a handl
 static_assert(sizeof(uint64_t) == width::REASON * SLOT_BYTES, "a Reason is a CancelReason");
 static_assert(sizeof(uint64_t) == width::SITE * SLOT_BYTES, "a Site is an index");
 static_assert(sizeof(uint64_t) == width::OBJECT * SLOT_BYTES, "an engine object is its ObjectID");
-static_assert(sizeof(BindingRef) == width::BINDING * SLOT_BYTES, "a script object is its ObjectID and binding serial");
+static_assert(sizeof(BindingRef) == width::BINDING * SLOT_BYTES, "a reference of a bound class is its ObjectID and binding");
 static_assert(sizeof(TicketId) == width::TICKET * SLOT_BYTES, "a Ticket is an index and a generation");
 static_assert(sizeof(void *) <= width::TASK * SLOT_BYTES, "a Task is an address");
 static_assert(width::CTX == width::TASK + width::TAG && width::TASK == 1, "a Ctx is a serial or a Task, then its tag");

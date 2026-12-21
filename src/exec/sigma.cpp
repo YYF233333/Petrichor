@@ -67,6 +67,15 @@ struct Checker {
 			r_texts = { std::string(p_argument.substr(0, dot)), image.type_text(p_types.back()) };
 			return true;
 		}
+		if (argument == "C") {
+			// rt.binding_live[C] of a class whose values carry a binding.
+			const k::TypeDecl::Cls *c = class_named(p_argument);
+			if (!c || !c->bound) {
+				return false;
+			}
+			r_texts = { std::string(p_argument) };
+			return true;
+		}
 		if (base == "task.start") {
 			// task.start[E] of the program's entry E on its receiver C, whose
 			// task gives E's results R.

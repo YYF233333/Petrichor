@@ -51,7 +51,8 @@ constexpr k::TyId NO_TYPE = 0xFFFFFFFF;
 enum class ValueKind {
 	INT,
 	BOOL,
-	OBJECT, // A declared class, or T? of one.
+	OBJECT, // A class without bound, or T? of one.
+	BINDING, // A bound class (spec §8.2.2), or T? of one.
 	FAULT,
 	REASON,
 	SITE,

@@ -10,8 +10,8 @@ bool        1      0 or 1
 Fault       1      handle of the run time's record of a ProgramError
 Reason      1      CancelReason: 0 REQUESTED, 1 OWNER_FREED, 2 AWAITED_FREED (spec §5.3.3)
 Site        1      index into the image's table of source positions
-object      1      ObjectID of an engine object, 0 for null (T and T? of a declared class)
-binding     2      ObjectID, then the serial of the script binding it was read with
+object      1      ObjectID of an engine object, 0 for null (T and T? of a class without bound)
+binding     2      ObjectID, then the handle of the script binding the reference was formed with (spec §8.2.2), both 0 for null (T and T? of a bound class)
 Ticket      1      index into the thread's ticket table, generation in the high 32 bits
 Task        1      address of the run time's task record
 Ctx         2      the sync(i) scope's serial or the task's address, then 0 for sync(i), 1 for run(t)

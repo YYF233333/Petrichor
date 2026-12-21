@@ -1,8 +1,8 @@
 type Object = class
 type RefCounted = class extends Object
-type script.计数 = class extends RefCounted
-storage member.script.计数.数量(script.计数): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+type script.计数 = class extends RefCounted bound
+storage member.script.计数.数量(script.计数): int shared pre @rt.binding_live.script.计数(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.计数(script.计数): bool ro shared empty BindingTerminated
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
@@ -14,19 +14,19 @@ contract script.计数.加(Ctx, script.计数, int) -> (int) delta 1 { ok fault 
 contract script.计数.extends.加(Ctx, script.计数, int) -> (int) ctx sync final { ok fault }
 block script.计数.class.new ok1 uses [上下文_0, 自身_1]
 block script.计数.class.new bad2 uses [上下文_0, 自身_1, z_3]
-block script.计数.class.new ok4 uses [上下文_0, 自身_1, z_3] facts [@rt.binding_live(自身_1)]
+block script.计数.class.new ok4 uses [上下文_0, 自身_1, z_3] facts [@rt.binding_live.script.计数(自身_1)]
 block script.计数.class.new bad6 uses [上下文_0, 自身_1]
 block script.计数.class.new ok8 uses [上下文_0, 自身_1] facts [depthOk(@rt.depth())]
 block script.计数.加 got1 uses [上下文_0, 自身_1, 增量_2]
 block script.计数.加 got2 uses [上下文_0, 自身_1, 增量_2, z_4]
 block script.计数.加 bad3 uses [上下文_0, 自身_1, 增量_2, z_4]
 block script.计数.加 bad5 uses [上下文_0, 自身_1, 增量_2, z_4]
-block script.计数.加 ok7 uses [上下文_0, 自身_1, 增量_2, z_4] facts [@rt.binding_live(自身_1)]
+block script.计数.加 ok7 uses [上下文_0, 自身_1, 增量_2, z_4] facts [@rt.binding_live.script.计数(自身_1)]
 block script.计数.加 bad8 uses [上下文_0, 自身_1, 增量_2, z_4, t_5]
-block script.计数.加 ok10 uses [上下文_0, 自身_1, 增量_2, z_4, t_5] facts [@rt.binding_live(自身_1)]
+block script.计数.加 ok10 uses [上下文_0, 自身_1, 增量_2, z_4, t_5] facts [@rt.binding_live.script.计数(自身_1)]
 block script.计数.加 bad11 uses [上下文_0, 自身_1, 增量_2]
 block script.计数.加 bad13 uses [上下文_0, 自身_1, 增量_2]
-block script.计数.加 ok15 uses [上下文_0, 自身_1, 增量_2] facts [@rt.binding_live(自身_1)]
+block script.计数.加 ok15 uses [上下文_0, 自身_1, 增量_2] facts [@rt.binding_live.script.计数(自身_1)]
 block script.计数.extends.加 ok1 uses [上下文_0, 自身_1, 增量_2]
 block script.计数.extends.加 bad3 uses [上下文_0, 自身_1, 增量_2]
 block script.计数.extends.加 ok5 uses [上下文_0, 自身_1, 增量_2] facts [depthOk(@rt.depth())]
@@ -44,7 +44,7 @@ start0(上下文_0: Ctx, 自身_1: script.计数):
         true() -> ok8()
     }
 ok1(z_3: int):
-    ok_7: bool = check @rt.binding_live(自身_1)
+    ok_7: bool = check @rt.binding_live.script.计数(自身_1)
     case ok_7 {
         false() -> bad2()
         true() -> ok4()
@@ -75,14 +75,14 @@ ok8():
 
 script.计数.加(Ctx, script.计数, int) -> (int) {
 start0(上下文_0: Ctx, 自身_1: script.计数, 增量_2: int):
-    ok_23: bool = check @rt.binding_live(自身_1)
+    ok_23: bool = check @rt.binding_live.script.计数(自身_1)
     case ok_23 {
         false() -> bad13()
         true() -> ok15()
     }
 got1(z_4: int):
     t_5: int = pure addInt(z_4, 增量_2)
-    ok_17: bool = check @rt.binding_live(自身_1)
+    ok_17: bool = check @rt.binding_live.script.计数(自身_1)
     case ok_17 {
         false() -> bad8()
         true() -> ok10()
@@ -115,7 +115,7 @@ failed9(z_16: Fault):
     end fault(z_16)
 ok10():
     old_6: Empty+int = swap member.script.计数.数量(自身_1, Full(t_5))
-    ok_14: bool = check @rt.binding_live(自身_1)
+    ok_14: bool = check @rt.binding_live.script.计数(自身_1)
     case ok_14 {
         false() -> bad5()
         true() -> ok7()

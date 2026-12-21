@@ -47,13 +47,13 @@ TEST_CASE("A call into layer 1025 is a CallDepth error at the call") {
 	REQUIRE(main >= 0);
 	Thread &thread = this_thread();
 	// main(n) enters rec n + 1 times; the deepest reads its depth. Its
-	// parameters: sync(0), the object, n.
-	const Slot deepest[] = { 0, 0, 1, 1023 };
+	// parameters: sync(0), the object and its binding, n.
+	const Slot deepest[] = { 0, 0, 1, 1, 1023 };
 	Outcome out = run_sync(thread, *image, uint32_t(main), deepest);
 	CHECK(out.exit == k::ExitKind::OK);
 	CHECK(out.values == std::vector<Slot>{ 1024 });
 	CHECK(thread.depth == 0);
-	const Slot deeper[] = { 0, 0, 1, 1024 };
+	const Slot deeper[] = { 0, 0, 1, 1, 1024 };
 	out = run_sync(thread, *image, uint32_t(main), deeper);
 	CHECK(out.exit == k::ExitKind::FAULT);
 	CHECK(out.values == std::vector<Slot>{ Slot(ops::find_fault("CallDepth") - ops::FAULTS) });

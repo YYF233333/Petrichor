@@ -1,9 +1,9 @@
 type Object = class
 type Node = class extends Object
-type script.Flow = class extends Node
+type script.Flow = class extends Node bound
 type Task[R] = class
-storage member.script.Flow.count(script.Flow): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage member.script.Flow.count(script.Flow): int shared pre @rt.binding_live.script.Flow(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.Flow(script.Flow): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -28,39 +28,39 @@ block script.Flow.var.count go2 uses [ctx_0, self_1]
 block script.Flow.var.count chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
 block script.Flow.class.new ok1 uses [ctx_0, self_1]
 block script.Flow.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.Flow.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live(self_1)]
+block script.Flow.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Flow(self_1)]
 block script.Flow.class.new bad6 uses [ctx_0, self_1]
 block script.Flow.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.Flow.bump halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Flow.bump go2 uses [ctx_0, self_1]
 block script.Flow.bump chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
 block script.Flow.bump bad4 uses [ctx_0, self_1]
-block script.Flow.bump ok6 uses [ctx_0, self_1] facts [@rt.binding_live(self_1)]
+block script.Flow.bump ok6 uses [ctx_0, self_1] facts [@rt.binding_live.script.Flow(self_1)]
 block script.Flow.add out1 uses [ctx_0, self_1]
-block script.Flow.add got2 uses [ctx_0, self_1, t_2]
+block script.Flow.add got2 uses [ctx_0, self_1]
 block script.Flow.add false3 uses [ctx_0, self_1]
 block script.Flow.add true5 uses [ctx_0, self_1]
 block script.Flow.add ok6 uses [ctx_0, self_1]
 block script.Flow.add halt7 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Flow.add go8 uses [ctx_0, self_1, z_8]
-block script.Flow.add chk9 uses [ctx_0, self_1, z_8] facts [isRun(ctx_0)]
+block script.Flow.add go8 uses [ctx_0, self_1, z_7]
+block script.Flow.add chk9 uses [ctx_0, self_1, z_7] facts [isRun(ctx_0)]
 block script.Flow.add stop11 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Flow.add bad12 uses [ctx_0, self_1]
 block script.Flow.add ok14 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
-block script.Flow.add bad15 uses [ctx_0, self_1, t_2]
-block script.Flow.add got17 uses [ctx_0, self_1, r_25]
-block script.Flow.add got18 uses [ctx_0, self_1, r_25]
+block script.Flow.add bad15 uses [ctx_0, self_1]
+block script.Flow.add got17 uses [ctx_0, self_1, r_24]
+block script.Flow.add got18 uses [ctx_0, self_1, r_24]
 block script.Flow.add halt19 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Flow.add go20 uses [ctx_0, self_1, r_25, z_31]
-block script.Flow.add chk21 uses [ctx_0, self_1, r_25, z_31] facts [isRun(ctx_0)]
-block script.Flow.add bad22 uses [ctx_0, self_1, r_25]
-block script.Flow.add bad24 uses [ctx_0, self_1, r_25]
-block script.Flow.add ok26 uses [ctx_0, self_1, r_25] facts [@rt.binding_live(self_1)]
-block script.Flow.add bad27 uses [ctx_0, self_1, r_25, t_28]
-block script.Flow.add ok29 uses [ctx_0, self_1, r_25, t_28] facts [@rt.binding_live(self_1)]
-block script.Flow.add bad30 uses [ctx_0, self_1, r_25]
-block script.Flow.add bad32 uses [ctx_0, self_1, r_25]
-block script.Flow.add ok34 uses [ctx_0, self_1, r_25] facts [@rt.binding_live(self_1)]
+block script.Flow.add go20 uses [ctx_0, self_1, r_24, z_30]
+block script.Flow.add chk21 uses [ctx_0, self_1, r_24, z_30] facts [isRun(ctx_0)]
+block script.Flow.add bad22 uses [ctx_0, self_1, r_24]
+block script.Flow.add bad24 uses [ctx_0, self_1, r_24]
+block script.Flow.add ok26 uses [ctx_0, self_1, r_24] facts [@rt.binding_live.script.Flow(self_1)]
+block script.Flow.add bad27 uses [ctx_0, self_1, r_24, t_27]
+block script.Flow.add ok29 uses [ctx_0, self_1, r_24, t_27] facts [@rt.binding_live.script.Flow(self_1)]
+block script.Flow.add bad30 uses [ctx_0, self_1, r_24]
+block script.Flow.add bad32 uses [ctx_0, self_1, r_24]
+block script.Flow.add ok34 uses [ctx_0, self_1, r_24] facts [@rt.binding_live.script.Flow(self_1)]
 block script.Flow.chain out1 uses [ctx_0, self_1, n_0_2]
 block script.Flow.chain head_2 uses [ctx_0, self_1, n_0_2]
 block script.Flow.chain out3 uses [ctx_0, self_1, n_0_2, n_1_3, a_1_4, b_1_5]
@@ -128,7 +128,7 @@ start0(ctx_0: Ctx, self_1: script.Flow):
         true() -> ok8()
     }
 ok1(z_3: int):
-    ok_7: bool = check @rt.binding_live(self_1)
+    ok_7: bool = check @rt.binding_live.script.Flow(self_1)
     case ok_7 {
         false() -> bad2()
         true() -> ok4()
@@ -159,7 +159,7 @@ ok8():
 
 script.Flow.bump(Ctx, script.Flow) -> (int) {
 start0(ctx_0: Ctx, self_1: script.Flow):
-    ok_11: bool = check @rt.binding_live(self_1)
+    ok_11: bool = check @rt.binding_live.script.Flow(self_1)
     case ok_11 {
         false() -> bad4()
         true() -> ok6()
@@ -190,142 +190,141 @@ ok6():
 
 script.Flow.add(Ctx, script.Flow) -> (int) {
 start0(ctx_0: Ctx, self_1: script.Flow):
-    t_2: Object = pure view(self_1)
-    t_3: Empty+bool = load rt.binding_live(t_2)
-    case t_3 {
+    t_2: Empty+bool = load rt.binding_live.script.Flow(self_1)
+    case t_2 {
         Empty() -> bad15()
-        Full(o_24) -> got2(o_24)
+        Full(o_23) -> got2(o_23)
     }
-out1(r_25: int):
-    ok_52: bool = check @rt.binding_live(self_1)
-    case ok_52 {
+out1(r_24: int):
+    ok_51: bool = check @rt.binding_live.script.Flow(self_1)
+    case ok_51 {
         false() -> bad32()
         true() -> ok34()
     }
-got2(z_4: bool):
-    case z_4 {
+got2(z_3: bool):
+    case z_3 {
         false() -> false3()
         true() -> true5()
     }
 false3():
     ask rt.fail.BindingTerminated(L0_4_7) @L0_4_7 {
-        failed(y_5) -> failed4(y_5)
+        failed(y_4) -> failed4(y_4)
     }
-failed4(z_6: Fault):
-    end fault(z_6)
+failed4(z_5: Fault):
+    end fault(z_5)
 true5():
-    ok_21: bool = check depthOk(@rt.depth())
-    case ok_21 {
+    ok_20: bool = check depthOk(@rt.depth())
+    case ok_20 {
         false() -> bad12()
         true() -> ok14()
     }
-ok6(z_8: int):
+ok6(z_7: int):
     case ctx_0 {
-        sync(i_13) -> go8()
-        run(t_14) -> chk9(t_14)
+        sync(i_12) -> go8()
+        run(t_13) -> chk9(t_13)
     }
-halt7(z_9: Reason):
-    end stop(z_9)
+halt7(z_8: Reason):
+    end stop(z_8)
 go8():
-    jump out1(z_8)
-chk9(z_10: &Task):
-    plan_11: Empty+Reason = load rt.task_plan(z_10)
-    case plan_11 {
+    jump out1(z_7)
+chk9(z_9: &Task):
+    plan_10: Empty+Reason = load rt.task_plan(z_9)
+    case plan_10 {
         Empty() -> go8()
-        Full(r_12) -> halt7(r_12)
+        Full(r_11) -> halt7(r_11)
     }
-fault10(z_16: Fault):
-    end fault(z_16)
-stop11(z_18: Reason):
-    end stop(z_18)
+fault10(z_15: Fault):
+    end fault(z_15)
+stop11(z_17: Reason):
+    end stop(z_17)
 bad12():
     ask rt.fail.CallDepth(L0_4_7) @L0_4_7 {
-        failed(y_19) -> failed13(y_19)
+        failed(y_18) -> failed13(y_18)
     }
-failed13(z_20: Fault):
-    end fault(z_20)
+failed13(z_19: Fault):
+    end fault(z_19)
 ok14():
     call script.Flow.bump(ctx_0, self_1) @L0_4_7 {
-        ok(y_7) -> ok6(y_7)
-        fault(y_15) -> fault10(y_15)
-        stop(y_17) -> stop11(y_17)
+        ok(y_6) -> ok6(y_6)
+        fault(y_14) -> fault10(y_14)
+        stop(y_16) -> stop11(y_16)
     }
 bad15():
     ask rt.fail.BindingTerminated(L0_4_7) @L0_4_7 {
-        failed(y_22) -> failed16(y_22)
+        failed(y_21) -> failed16(y_21)
     }
-failed16(z_23: Fault):
-    end fault(z_23)
-got17(z_27: int):
-    t_28: int = pure addInt(z_27, r_25)
-    ok_46: bool = check @rt.binding_live(self_1)
-    case ok_46 {
+failed16(z_22: Fault):
+    end fault(z_22)
+got17(z_26: int):
+    t_27: int = pure addInt(z_26, r_24)
+    ok_45: bool = check @rt.binding_live.script.Flow(self_1)
+    case ok_45 {
         false() -> bad27()
         true() -> ok29()
     }
-got18(z_31: int):
+got18(z_30: int):
     case ctx_0 {
-        sync(i_36) -> go20()
-        run(t_37) -> chk21(t_37)
+        sync(i_35) -> go20()
+        run(t_36) -> chk21(t_36)
     }
-halt19(z_32: Reason):
-    end stop(z_32)
+halt19(z_31: Reason):
+    end stop(z_31)
 go20():
-    end ok(z_31)
-chk21(z_33: &Task):
-    plan_34: Empty+Reason = load rt.task_plan(z_33)
-    case plan_34 {
+    end ok(z_30)
+chk21(z_32: &Task):
+    plan_33: Empty+Reason = load rt.task_plan(z_32)
+    case plan_33 {
         Empty() -> go20()
-        Full(r_35) -> halt19(r_35)
+        Full(r_34) -> halt19(r_34)
     }
 bad22():
     ask rt.fail.SlotEmpty(L0_9_10) @L0_9_10 {
-        failed(y_38) -> failed23(y_38)
+        failed(y_37) -> failed23(y_37)
     }
-failed23(z_39: Fault):
-    end fault(z_39)
+failed23(z_38: Fault):
+    end fault(z_38)
 bad24():
     ask rt.fail.BindingTerminated(L0_9_10) @L0_9_10 {
-        failed(y_41) -> failed25(y_41)
+        failed(y_40) -> failed25(y_40)
     }
-failed25(z_42: Fault):
-    end fault(z_42)
+failed25(z_41: Fault):
+    end fault(z_41)
 ok26():
-    t_30: Empty+int = load member.script.Flow.count(self_1)
-    case t_30 {
+    t_29: Empty+int = load member.script.Flow.count(self_1)
+    case t_29 {
         Empty() -> bad22()
-        Full(o_40) -> got18(o_40)
+        Full(o_39) -> got18(o_39)
     }
 bad27():
     ask rt.fail.BindingTerminated(L0_2_7) @L0_2_7 {
-        failed(y_44) -> failed28(y_44)
+        failed(y_43) -> failed28(y_43)
     }
-failed28(z_45: Fault):
-    end fault(z_45)
+failed28(z_44: Fault):
+    end fault(z_44)
 ok29():
-    old_29: Empty+int = swap member.script.Flow.count(self_1, Full(t_28))
-    ok_43: bool = check @rt.binding_live(self_1)
-    case ok_43 {
+    old_28: Empty+int = swap member.script.Flow.count(self_1, Full(t_27))
+    ok_42: bool = check @rt.binding_live.script.Flow(self_1)
+    case ok_42 {
         false() -> bad24()
         true() -> ok26()
     }
 bad30():
     ask rt.fail.SlotEmpty(L0_2_3) @L0_2_3 {
-        failed(y_47) -> failed31(y_47)
+        failed(y_46) -> failed31(y_46)
     }
-failed31(z_48: Fault):
-    end fault(z_48)
+failed31(z_47: Fault):
+    end fault(z_47)
 bad32():
     ask rt.fail.BindingTerminated(L0_2_3) @L0_2_3 {
-        failed(y_50) -> failed33(y_50)
+        failed(y_49) -> failed33(y_49)
     }
-failed33(z_51: Fault):
-    end fault(z_51)
+failed33(z_50: Fault):
+    end fault(z_50)
 ok34():
-    t_26: Empty+int = load member.script.Flow.count(self_1)
-    case t_26 {
+    t_25: Empty+int = load member.script.Flow.count(self_1)
+    case t_25 {
         Empty() -> bad30()
-        Full(o_49) -> got17(o_49)
+        Full(o_48) -> got17(o_48)
     }
 }
 

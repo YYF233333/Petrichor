@@ -104,7 +104,9 @@ std::string outcome_text(const exec::Image &p_image, const std::string &p_entry,
 			std::string text;
 			size_t at = 0;
 			for (k::TyId t : p_image.entry(uint32_t(p_image.find_entry(p_entry))).contract->outputs) {
-				text += (text.empty() ? "" : ", ") + std::string(Runtime::to_variant(p_image, t, p_outcome.values.data() + at).stringify().utf8().get_data());
+				Variant value;
+				const bool out = Runtime::to_variant(p_image, t, p_outcome.values.data() + at, value);
+				text += (text.empty() ? "" : ", ") + (out ? std::string(value.stringify().utf8().get_data()) : std::string("BindingTerminated"));
 				at += p_image.width(t);
 			}
 			return "ok(" + text + ")";
@@ -277,13 +279,14 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec:
 	if (name == "rt.object_alive") {
 		return read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = p_key[0] && gdextension_interface::object_get_instance_from_id(p_key[0]), r_out[1] = 1; }, nullptr);
 	}
-	// Whether the object's binding to a script of this image still holds.
-	if (name == "rt.binding_live") {
-		return read_only([](exec::Thread &, void *p_image, const Slot *p_key, Slot *r_out) {
-			const PetInstance *instance = PetInstance::of(p_key[0]);
-			r_out[0] = instance && instance->script->image.get() == p_image, r_out[1] = 1;
-		},
-				const_cast<exec::Image *>(&p_image));
+	// rt.binding_live.C: whether the binding that a reference of C carries
+	// still holds (spec §8.2.2).
+	if (starts_with(name, "rt.binding_live.")) {
+		if (st.locators.size() != 1 || kind_of(p_image, st.locators[0]) != ValueKind::BINDING) {
+			r_error = name + " takes one reference of a bound class";
+			return false;
+		}
+		return read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = PetInstance::bound(p_key[1]) != nullptr, r_out[1] = 1; }, nullptr);
 	}
 	// plan(t): Full(r) once a stop for reason r is planned.
 	if (name == "rt.task_plan") {
@@ -359,13 +362,18 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 		for (k::TyId t : r.params) {
 			site.width += p_image.width(t);
 		}
-		std::string why;
-		site.method = p_image.type_text(r.params[1]) == script_class(p_image, why);
+		site.method = kind_of(p_image, r.params[1]) == ValueKind::BINDING;
 		start_sites.push_back(site);
 		r_fn = { &Runtime::task_start, &start_sites.back() };
 		return true;
 	}
+	// task.detach(Task, C): C keeps the task in root(b) of the binding its
+	// reference carries.
 	if (name == "task.detach") {
+		if (r.params.size() != 2 || kind_of(p_image, r.params[1]) != ValueKind::BINDING) {
+			r_error = "task.detach keeps the task in root(b) of a reference of a bound class";
+			return false;
+		}
 		r_fn = { &Runtime::task_detach, nullptr };
 		return true;
 	}
@@ -653,12 +661,12 @@ void Runtime::stop(TaskRecord &p_task, uint64_t p_reason) {
 	settle(task, std::move(out));
 }
 
-void Runtime::close_root(uint64_t p_object) {
+void Runtime::close_root(uint64_t p_binding) {
 	std::vector<std::shared_ptr<TaskRecord>> owned;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
 		for (const std::shared_ptr<TaskRecord> &t : tasks) {
-			if (!t->done && (t->root == p_object || t->receiver == p_object)) {
+			if (!t->done && (t->root == p_binding || t->receiver == p_binding)) {
 				owned.push_back(t);
 			}
 		}
@@ -682,7 +690,7 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 	task->thread = std::this_thread::get_id();
 	task->entry = p_site.image->entry(p_site.entry).name;
 	task->owner = { p_args[0], p_args[1] };
-	task->receiver = p_site.method ? p_args[2] : 0;
+	task->receiver = p_site.method ? p_args[3] : 0;
 	std::vector<Slot> args(p_args, p_args + p_site.width);
 	args[0] = Slot(uintptr_t(task.get()));
 	args[1] = 1;
@@ -705,7 +713,7 @@ TaskRecord *Runtime::start(const StartSite &p_site, exec::Thread &p_thread, cons
 // back; a fault on the way ends the task, not the asker.
 uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot *p_args, Slot *r_payload) {
 	const StartSite &site = *static_cast<const StartSite *>(p_context);
-	const char *fault = p_thread.depth >= MAX_DEPTH ? "CallDepth" : (site.method && !PetInstance::of(p_args[2]) ? "BindingTerminated" : nullptr);
+	const char *fault = p_thread.depth >= MAX_DEPTH ? "CallDepth" : (site.method && !PetInstance::bound(p_args[3]) ? "BindingTerminated" : nullptr);
 	if (fault) {
 		r_payload[0] = make_fault(fault);
 		return site.failed;
@@ -714,17 +722,17 @@ uint32_t Runtime::task_start(exec::Thread &p_thread, void *p_context, const Slot
 	return site.started;
 }
 
-// Moves the task to root(b) of the object, which must be bound and asked by
-// the task's direct owner on its thread (spec §5.3.1).
+// Moves the task to root(b) of the binding that the reference carries, which
+// must hold, asked by the task's direct owner on its thread (spec §5.3.1).
 uint32_t Runtime::task_detach(exec::Thread &, void *, const Slot *p_args, Slot *r_payload) {
 	TaskRecord *task = reinterpret_cast<TaskRecord *>(uintptr_t(p_args[0]));
 	const bool owner = !task->root && task->owner == current_ctx() && task->thread == std::this_thread::get_id();
-	const char *fault = !owner ? "TaskNotOwner" : (!PetInstance::of(p_args[1]) ? "BindingTerminated" : nullptr);
+	const char *fault = !owner ? "TaskNotOwner" : (!PetInstance::bound(p_args[2]) ? "BindingTerminated" : nullptr);
 	if (fault) {
 		r_payload[0] = make_fault(fault);
 		return 1;
 	}
-	task->root = p_args[1];
+	task->root = p_args[2];
 	return 0;
 }
 
@@ -738,10 +746,14 @@ uint32_t Runtime::task_release(exec::Thread &, void *, const Slot *p_args, Slot 
 namespace {
 
 // The first block's parameters as the host fills them: the Ctx, the owner,
-// the arguments in turn.
-bool arguments(const exec::Image &p_image, uint32_t p_entry, Object *p_self, Ctx p_ctx, const Variant **p_args, int p_count, std::vector<Slot> &r_slots, GDExtensionCallError &r_error) {
+// the arguments in turn. The owner of a bound class carries the binding the
+// host enters on (spec §8.2.2).
+bool arguments(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, Ctx p_ctx, const Variant **p_args, int p_count, std::vector<Slot> &r_slots, GDExtensionCallError &r_error) {
 	const std::vector<std::pair<k::VarId, k::TyId>> &params = p_image.program().entries[p_entry].blocks[0].params;
-	r_slots = { p_ctx.n, p_ctx.run, uint64_t(p_self->get_instance_id()) };
+	r_slots = { p_ctx.n, p_ctx.run, p_self.id };
+	if (params.size() >= 2 && kind_of(p_image, params[1].second) == ValueKind::BINDING) {
+		r_slots.push_back(p_self.binding);
+	}
 	if (size_t(p_count) != params.size() - 2) {
 		r_error.error = size_t(p_count) < params.size() - 2 ? GDEXTENSION_CALL_ERROR_TOO_FEW_ARGUMENTS : GDEXTENSION_CALL_ERROR_TOO_MANY_ARGUMENTS;
 		r_error.expected = int32_t(params.size() - 2);
@@ -764,7 +776,7 @@ std::atomic<uint64_t> next_sync{ 1 };
 
 } // namespace
 
-Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, Object *p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error) {
+Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, const Variant **p_args, int p_count, GDExtensionCallError &r_error) {
 	r_error.error = GDEXTENSION_CALL_OK;
 	// The run may end the binding it runs on, set_script deleting the script
 	// instance and with it the last reference to the script that holds the
@@ -794,21 +806,35 @@ Variant Runtime::call(const exec::Image &p_image, uint32_t p_entry, Object *p_se
 		return Variant();
 	}
 	const std::vector<k::TyId> &outputs = info.contract->outputs;
-	return outputs.empty() ? Variant() : to_variant(p_image, outputs[0], out.values.data());
+	Variant result;
+	if (!outputs.empty() && !to_variant(p_image, outputs[0], out.values.data(), result)) {
+		report(p_image, fault("BindingTerminated"), info.name);
+	}
+	return result;
 }
 
 // Values ---------------------------------------------------------------------------
 
-Variant Runtime::to_variant(const exec::Image &p_image, k::TyId p_type, const Slot *p_slots) {
+bool Runtime::to_variant(const exec::Image &p_image, k::TyId p_type, const Slot *p_slots, Variant &r_value) {
 	switch (kind_of(p_image, p_type)) {
 		case ValueKind::INT:
-			return int64_t(p_slots[0]);
+			r_value = int64_t(p_slots[0]);
+			return true;
 		case ValueKind::BOOL:
-			return p_slots[0] != 0;
+			r_value = p_slots[0] != 0;
+			return true;
 		case ValueKind::OBJECT:
-			return object(p_slots[0]);
+			r_value = object(p_slots[0]);
+			return true;
+		case ValueKind::BINDING: {
+			// The object goes out only while the binding holds (spec §6.1.1).
+			const bool holds = !p_slots[0] || PetInstance::bound(p_slots[1]);
+			r_value = holds ? Variant(object(p_slots[0])) : Variant();
+			return holds;
+		}
 		default:
-			return Variant();
+			r_value = Variant();
+			return true;
 	}
 }
 
@@ -827,22 +853,25 @@ bool Runtime::to_slots(const exec::Image &p_image, k::TyId p_type, const Variant
 			r_out.push_back(bool(p_value));
 			return true;
 		case ValueKind::OBJECT: {
-			// Of the declared class, which engine calls take as given; a
-			// script's class is that of the object's live binding.
+			// Of the declared class, which engine calls take as given.
 			Object *o = p_value.get_type() == Variant::OBJECT ? static_cast<Object *>(p_value) : nullptr;
 			const std::string cls = name_of(p_image, p_type);
-			if (!o) {
-				return false;
-			}
-			if (starts_with(cls, "script.")) {
-				const PetInstance *instance = PetInstance::of(o->get_instance_id());
-				if (!instance || instance->script->cls != cls) {
-					return false;
-				}
-			} else if (!cls.empty() && !o->is_class(godot_string(cls))) {
+			if (!o || (!cls.empty() && !o->is_class(godot_string(cls)))) {
 				return false;
 			}
 			r_out.push_back(uint64_t(o->get_instance_id()));
+			return true;
+		}
+		case ValueKind::BINDING: {
+			// A reference of a script's class takes the binding the object
+			// has now, which must be of that class (spec §6.1.1).
+			Object *o = p_value.get_type() == Variant::OBJECT ? static_cast<Object *>(p_value) : nullptr;
+			const PetInstance *instance = o ? PetInstance::of(o->get_instance_id()) : nullptr;
+			if (!instance || instance->script->cls != name_of(p_image, p_type)) {
+				return false;
+			}
+			r_out.push_back(instance->id);
+			r_out.push_back(instance->binding);
 			return true;
 		}
 		default:

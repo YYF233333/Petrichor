@@ -75,6 +75,7 @@ func _initialize() -> void:
 	check_failures()
 	names()
 	wrong_base()
+	rebind()
 
 
 func ended(entry_and_exit: String) -> bool:
@@ -337,6 +338,86 @@ func deep_ready() -> void:
 	diver.call("dive", 1023, counter_node)
 	check(PetExecTest.last_report().contains("CallDepth") and PetExecTest.last_report().ends_with("(script.Counter.extends._ready)") and PetExecTest.depth() == 0, "counter's _ready entered at layer 1024 is a CallDepth error: " + PetExecTest.last_report())
 	diver.free()
+
+
+# A reference keeps the binding it was formed with (spec §4.2.2 第 2 点,
+# §8.2.2): where the script is taken off its object and put back meanwhile,
+# what goes through an old reference is a BindingTerminated error, not a use
+# of the new instance (tests/exec/e/rebind.e). The pinger's action puts the
+# script back on `other`.
+func rebind() -> void:
+	var script := lowered("exec/k/rebind")
+	var caller := Node.new()
+	caller.set_script(script)
+	var other := Node.new()
+	other.set_script(script)
+	var pinger := Pinger.new()
+	var put_back := func() -> void:
+		other.set_script(null)
+		other.set_script(script)
+	# The error at the site of the check, or, where a request of the run time
+	# raises it, at none.
+	var failed := func(what: String, site: String, entry: String) -> void:
+		var at := " at " + site if site else ""
+		check(PetExecTest.last_report() == "ProgramError: BindingTerminated%s (script.Rebind.extends.%s)" % [at, entry], what + ": " + PetExecTest.last_report())
+
+	other.set("n", 1)
+	pinger.action = put_back
+	check(caller.call("read_after", pinger, other) == null and other.get("n") == 5, "the new instance's n is 5, set by its class.new")
+	failed.call("reading a member through a reference formed before the script was put back", "L1_0_2", "read_after")
+	pinger.action = put_back
+	caller.call("write_after", pinger, other)
+	failed.call("writing a member through such a reference", "L2_0_2", "write_after")
+	check(other.get("n") == 5, "the write left the new instance's n at 5")
+	pinger.action = put_back
+	check(caller.call("call_after", pinger, other) == null, "a call through such a reference gives nothing")
+	failed.call("calling a method through such a reference", "L3_0_2", "call_after")
+	pinger.action = put_back
+	caller.call("start_after", pinger, other)
+	failed.call("starting a task through such a reference", "", "start_after")
+	check(other.get("n") == 5, "no task ran on the new instance")
+	pinger.action = put_back
+	caller.call("detach_after", pinger, other)
+	failed.call("detaching a task to root(b) of such a reference", "", "detach_after")
+	pinger.action = func() -> void: other.set_script(null)
+	caller.call("read_after", pinger, other)
+	failed.call("reading a member after the script is taken off and not put back", "L1_0_2", "read_after")
+	other.set_script(script)
+
+	# The frame of a method is bound too: put back while peek runs on it, its
+	# own self reaches the members no more; the object as a Node still is.
+	pinger.action = put_back
+	caller.call("peek_other", pinger, other)
+	failed.call("a method's self after its script is put back while it runs, past an engine call on self as a Node", "L7_0_4", "peek_other")
+
+	# A member keeps the binding of the reference written there: set by the
+	# engine, which takes the binding the object has then.
+	caller.set("mate", other)
+	pinger.action = put_back
+	caller.call("mate_after", pinger)
+	failed.call("reading through a member written before the script was put back", "L9_0_4", "mate_after")
+	check(caller.get("mate") == null, "the member's reference does not go out to the engine")
+	check(PetExecTest.last_report().begins_with("ProgramError: BindingTerminated") and PetExecTest.last_report().ends_with("(member mate)"), "reading it from outside is a BindingTerminated error: " + PetExecTest.last_report())
+	caller.set("mate", other)
+	var through_mate: Variant = caller.call("mate_after", Pinger.new())
+	check(through_mate == 5, "a reference the engine passes takes the binding the object has now: %s" % through_mate)
+	pinger.action = put_back
+	check(caller.call("give_after", pinger, other) == null and PetExecTest.last_report().begins_with("ProgramError: BindingTerminated") and PetExecTest.last_report().ends_with("(script.Rebind.extends.give_after)"), "a returned reference whose binding has ended does not go out: " + PetExecTest.last_report())
+	check(caller.call("give_after", Pinger.new(), other) == other, "one whose binding holds does")
+	check(caller.call("read_now", other) == 5, "a reference formed after the script was put back reaches the new instance")
+
+	# root(b) closes when the binding ends, not when the object goes: a task
+	# detached to it stops with OWNER_FREED.
+	PetExecTest.log_tasks(true)
+	caller.call("start_linger", other)
+	check(PetExecTest.task_log().is_empty(), "linger sleeps until other is renamed")
+	other.set_script(null)
+	check(ended("script.Rebind.linger stop(reason1)"), "taking the script off stops the task in root(b) with OWNER_FREED")
+	other.set_script(script)
+	other.name = "renamed"
+	check(other.get("n") == 5, "the task did not resume on the new binding")
+	caller.free()
+	other.free()
 
 
 # Connected before the counters' waits, so called before them in each emission.

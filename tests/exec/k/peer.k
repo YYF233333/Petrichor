@@ -1,12 +1,12 @@
 type Object = class
 type Node = class extends Object
-type script.Peer = class extends Node
+type script.Peer = class extends Node bound
 type Task[R] = class
-storage member.script.Peer.n(script.Peer): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage member.script.Peer.pinger(script.Peer): Object shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage member.script.Peer.src(script.Peer): Node shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage member.script.Peer.mate(script.Peer): script.Peer shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage member.script.Peer.n(script.Peer): int shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
+storage member.script.Peer.pinger(script.Peer): Object shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
+storage member.script.Peer.src(script.Peer): Node shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
+storage member.script.Peer.mate(script.Peer): script.Peer shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.Peer(script.Peer): bool ro shared empty BindingTerminated
 storage rt.object_alive(Object): bool ro shared
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
@@ -44,7 +44,7 @@ block script.Peer.var.n go2 uses [ctx_0, self_1]
 block script.Peer.var.n chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
 block script.Peer.class.new ok1 uses [ctx_0, self_1]
 block script.Peer.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.Peer.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live(self_1)]
+block script.Peer.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.class.new bad6 uses [ctx_0, self_1]
 block script.Peer.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.Peer.poke ok1 uses [ctx_0, self_1, pinger_2]
@@ -55,7 +55,7 @@ block script.Peer.poke go5 uses [ctx_0, self_1, pinger_2, z_5]
 block script.Peer.poke chk6 uses [ctx_0, self_1, pinger_2, z_5] facts [isRun(ctx_0)]
 block script.Peer.poke bad7 uses [ctx_0, self_1, pinger_2]
 block script.Peer.poke bad9 uses [ctx_0, self_1, pinger_2]
-block script.Peer.poke ok11 uses [ctx_0, self_1, pinger_2] facts [@rt.binding_live(self_1)]
+block script.Peer.poke ok11 uses [ctx_0, self_1, pinger_2] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.poke go12 uses [ctx_0, self_1, pinger_2]
 block script.Peer.poke chk13 uses [ctx_0, self_1, pinger_2] facts [isRun(ctx_0)]
 block script.Peer.poke bad14 uses [ctx_0, self_1, pinger_2]
@@ -104,14 +104,14 @@ block script.Peer.watch bad23 uses [ctx_0, self_1, t_7]
 block script.Peer.watch ok25 uses [ctx_0, self_1, t_7] facts [@rt.object_alive(t_7)]
 block script.Peer.watch bad26 uses [ctx_0, self_1]
 block script.Peer.watch bad28 uses [ctx_0, self_1]
-block script.Peer.watch ok30 uses [ctx_0, self_1] facts [@rt.binding_live(self_1)]
+block script.Peer.watch ok30 uses [ctx_0, self_1] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.watch go31 uses [ctx_0, self_1]
 block script.Peer.watch chk32 uses [ctx_0, self_1] facts [isRun(ctx_0)]
 block script.Peer.watch bad33 uses [ctx_0, self_1, z_3]
 block script.Peer.watch ok35 uses [ctx_0, self_1, z_3] facts [@rt.object_alive(z_3)]
 block script.Peer.watch bad36 uses [ctx_0, self_1]
 block script.Peer.watch bad38 uses [ctx_0, self_1]
-block script.Peer.watch ok40 uses [ctx_0, self_1] facts [@rt.binding_live(self_1)]
+block script.Peer.watch ok40 uses [ctx_0, self_1] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.start_watch started1 uses [ctx_0, self_1, pinger_2, src_3]
 block script.Peer.start_watch halt2 uses [z_7, ctx_0] facts [isRun(ctx_0)]
 block script.Peer.start_watch rel3 uses [z_8, ctx_0] facts [isRun(ctx_0)]
@@ -129,9 +129,9 @@ block script.Peer.start_watch rel14 uses [z_24]
 block script.Peer.start_watch go15 uses [ctx_0, self_1, pinger_2, src_3, z_7]
 block script.Peer.start_watch chk16 uses [ctx_0, self_1, pinger_2, src_3, z_7] facts [isRun(ctx_0)]
 block script.Peer.start_watch bad18 uses [ctx_0, self_1, pinger_2, src_3]
-block script.Peer.start_watch ok20 uses [ctx_0, self_1, pinger_2, src_3] facts [@rt.binding_live(self_1)]
+block script.Peer.start_watch ok20 uses [ctx_0, self_1, pinger_2, src_3] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.start_watch bad21 uses [ctx_0, self_1, pinger_2, src_3]
-block script.Peer.start_watch ok23 uses [ctx_0, self_1, pinger_2, src_3] facts [@rt.binding_live(self_1)]
+block script.Peer.start_watch ok23 uses [ctx_0, self_1, pinger_2, src_3] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.extends.start_watch ok1 uses [ctx_0, self_1, pinger_2, src_3]
 block script.Peer.extends.start_watch bad3 uses [ctx_0, self_1, pinger_2, src_3]
 block script.Peer.extends.start_watch ok5 uses [ctx_0, self_1, pinger_2, src_3] facts [depthOk(@rt.depth())]
@@ -176,7 +176,7 @@ block script.Peer.linger bad21 uses [ctx_0, self_1, t_7]
 block script.Peer.linger failed22 uses [t_7]
 block script.Peer.linger bad23 uses [ctx_0, self_1, t_7]
 block script.Peer.linger failed24 uses [t_7]
-block script.Peer.linger ok25 uses [ctx_0, self_1, t_7] facts [@rt.binding_live(self_1)]
+block script.Peer.linger ok25 uses [ctx_0, self_1, t_7] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.linger go26 uses [ctx_0, self_1, t_7, z_13]
 block script.Peer.linger chk27 uses [ctx_0, self_1, t_7, z_13] facts [isRun(ctx_0)]
 block script.Peer.linger stopped28 uses [t_7]
@@ -195,12 +195,12 @@ block script.Peer.linger bad40 uses [ctx_0, self_1, t_7]
 block script.Peer.linger failed41 uses [t_7]
 block script.Peer.linger bad42 uses [ctx_0, self_1, t_7]
 block script.Peer.linger failed43 uses [t_7]
-block script.Peer.linger ok44 uses [ctx_0, self_1, t_7] facts [@rt.binding_live(self_1)]
+block script.Peer.linger ok44 uses [ctx_0, self_1, t_7] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.linger go45 uses [ctx_0, self_1, z_5]
 block script.Peer.linger chk46 uses [ctx_0, self_1, z_5] facts [isRun(ctx_0)]
 block script.Peer.linger bad48 uses [ctx_0, self_1]
 block script.Peer.linger bad50 uses [ctx_0, self_1]
-block script.Peer.linger ok52 uses [ctx_0, self_1] facts [@rt.binding_live(self_1)]
+block script.Peer.linger ok52 uses [ctx_0, self_1] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.start_linger started1 uses [ctx_0, self_1, pinger_2, mate_3]
 block script.Peer.start_linger halt2 uses [z_7, ctx_0] facts [isRun(ctx_0)]
 block script.Peer.start_linger rel3 uses [z_8, ctx_0] facts [isRun(ctx_0)]
@@ -218,9 +218,9 @@ block script.Peer.start_linger rel14 uses [z_24]
 block script.Peer.start_linger go15 uses [ctx_0, self_1, pinger_2, mate_3, z_7]
 block script.Peer.start_linger chk16 uses [ctx_0, self_1, pinger_2, mate_3, z_7] facts [isRun(ctx_0)]
 block script.Peer.start_linger bad18 uses [ctx_0, self_1, pinger_2, mate_3]
-block script.Peer.start_linger ok20 uses [ctx_0, self_1, pinger_2, mate_3] facts [@rt.binding_live(self_1)]
+block script.Peer.start_linger ok20 uses [ctx_0, self_1, pinger_2, mate_3] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.start_linger bad21 uses [ctx_0, self_1, pinger_2, mate_3]
-block script.Peer.start_linger ok23 uses [ctx_0, self_1, pinger_2, mate_3] facts [@rt.binding_live(self_1)]
+block script.Peer.start_linger ok23 uses [ctx_0, self_1, pinger_2, mate_3] facts [@rt.binding_live.script.Peer(self_1)]
 block script.Peer.extends.start_linger ok1 uses [ctx_0, self_1, pinger_2, mate_3]
 block script.Peer.extends.start_linger bad3 uses [ctx_0, self_1, pinger_2, mate_3]
 block script.Peer.extends.start_linger ok5 uses [ctx_0, self_1, pinger_2, mate_3] facts [depthOk(@rt.depth())]
@@ -273,7 +273,7 @@ start0(ctx_0: Ctx, self_1: script.Peer):
         true() -> ok8()
     }
 ok1(z_3: int):
-    ok_7: bool = check @rt.binding_live(self_1)
+    ok_7: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_7 {
         false() -> bad2()
         true() -> ok4()
@@ -350,7 +350,7 @@ ok11():
         Full(o_14) -> got3(o_14)
     }
 go12():
-    ok_17: bool = check @rt.binding_live(self_1)
+    ok_17: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_17 {
         false() -> bad9()
         true() -> ok11()
@@ -499,7 +499,7 @@ ok5():
 
 script.Peer.watch(Ctx, script.Peer) -> () {
 start0(ctx_0: Ctx, self_1: script.Peer):
-    ok_64: bool = check @rt.binding_live(self_1)
+    ok_64: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_64 {
         false() -> bad38()
         true() -> ok40()
@@ -624,7 +624,7 @@ ok30():
         Full(o_47) -> got4(o_47)
     }
 go31():
-    ok_50: bool = check @rt.binding_live(self_1)
+    ok_50: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_50 {
         false() -> bad28()
         true() -> ok30()
@@ -667,7 +667,7 @@ ok40():
 
 script.Peer.start_watch(Ctx, script.Peer, Object, Node) -> () {
 start0(ctx_0: Ctx, self_1: script.Peer, pinger_2: Object, src_3: Node):
-    ok_37: bool = check @rt.binding_live(self_1)
+    ok_37: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_37 {
         false() -> bad21()
         true() -> ok23()
@@ -760,7 +760,7 @@ failed22(z_36: Fault):
     end fault(z_36)
 ok23():
     old_4: Empty+Object = swap member.script.Peer.pinger(self_1, Full(pinger_2))
-    ok_34: bool = check @rt.binding_live(self_1)
+    ok_34: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_34 {
         false() -> bad18()
         true() -> ok20()
@@ -884,7 +884,7 @@ ok21():
 
 script.Peer.linger(Ctx, script.Peer) -> () {
 start0(ctx_0: Ctx, self_1: script.Peer):
-    ok_82: bool = check @rt.binding_live(self_1)
+    ok_82: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_82 {
         false() -> bad50()
         true() -> ok52()
@@ -988,7 +988,7 @@ ok25():
         Full(o_34) -> got9(o_34)
     }
 go26():
-    ok_37: bool = check @rt.binding_live(self_1)
+    ok_37: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_37 {
         false() -> bad23()
         true() -> ok25()
@@ -1065,7 +1065,7 @@ ok44():
     }
 go45():
     t_7: Task = pure view(z_5)
-    ok_69: bool = check @rt.binding_live(self_1)
+    ok_69: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_69 {
         false() -> bad42()
         true() -> ok44()
@@ -1100,7 +1100,7 @@ ok52():
 
 script.Peer.start_linger(Ctx, script.Peer, Object, script.Peer) -> () {
 start0(ctx_0: Ctx, self_1: script.Peer, pinger_2: Object, mate_3: script.Peer):
-    ok_37: bool = check @rt.binding_live(self_1)
+    ok_37: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_37 {
         false() -> bad21()
         true() -> ok23()
@@ -1193,7 +1193,7 @@ failed22(z_36: Fault):
     end fault(z_36)
 ok23():
     old_4: Empty+Object = swap member.script.Peer.pinger(self_1, Full(pinger_2))
-    ok_34: bool = check @rt.binding_live(self_1)
+    ok_34: bool = check @rt.binding_live.script.Peer(self_1)
     case ok_34 {
         false() -> bad18()
         true() -> ok20()

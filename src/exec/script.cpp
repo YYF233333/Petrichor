@@ -24,6 +24,9 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 		case ValueKind::OBJECT:
 		case ValueKind::TASK:
 			return "obj" + std::to_string(p_slots[0]);
+		// An object and the binding the reference carries: obj1@1.
+		case ValueKind::BINDING:
+			return "obj" + std::to_string(p_slots[0]) + "@" + std::to_string(p_slots[1]);
 		case ValueKind::CTX:
 			return (p_slots[1] ? "run" : "sync") + std::to_string(p_slots[0]);
 		case ValueKind::TUPLE:
@@ -48,7 +51,7 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 void tokens(const Image &p_image, TyId p_type, const Slot *p_slots, std::vector<uint64_t> &r_out) {
 	TyId inner = NO_TYPE;
 	const ValueKind kind = p_image.kind(p_type, inner);
-	if (kind == ValueKind::OBJECT || kind == ValueKind::TASK) {
+	if (kind == ValueKind::OBJECT || kind == ValueKind::BINDING || kind == ValueKind::TASK) {
 		r_out.push_back(p_slots[0]);
 	} else if (kind == ValueKind::EMPTY_PLUS && p_slots[p_image.width(inner)]) {
 		tokens(p_image, inner, p_slots, r_out);
@@ -87,6 +90,16 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 				return false;
 			}
 			break;
+		case ValueKind::BINDING: {
+			const size_t at = p_text.find('@');
+			int64_t b = 0;
+			if (at == std::string::npos || p_text.compare(0, 3, "obj") != 0 || !number(p_text.substr(0, at), 3, n) || !number(p_text, at + 1, b)) {
+				return false;
+			}
+			r_out.push_back(Slot(n));
+			r_out.push_back(Slot(b));
+			return true;
+		}
 		case ValueKind::CTX:
 			if (prefixed("sync") || prefixed("run")) {
 				r_out.push_back(Slot(n));

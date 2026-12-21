@@ -38,6 +38,8 @@ enum StopReason : uint64_t {
 	AWAITED_FREED = 2,
 };
 
+struct PetInstance;
+
 // A Ctx as its two slots: sync(i) is { i, 0 }, run(t) { t, 1 } with t the
 // address of the task's record.
 struct Ctx {
@@ -59,10 +61,10 @@ struct TaskRecord {
 	bool stop_planned = false;
 	uint64_t stop_reason = 0;
 	// Its direct owner: the context that started it, until task.detach
-	// moves it to root(b) of the object `root`.
+	// moves it to root(b) of the binding `root`, a handle (PetInstance).
 	Ctx owner;
 	uint64_t root = 0;
-	// The object of a method's task, whose binding ending stops it.
+	// The binding of a method's task, whose ending stops it.
 	uint64_t receiver = 0;
 	bool held = true; // Its handle, until task.release.
 	std::string entry;
@@ -82,10 +84,10 @@ public:
 	// sync(i) (spec §5.3.1). Its parameters are the Ctx, `p_self` and the
 	// arguments in turn. A ProgramError is reported here and gives null with
 	// CALL_OK (spec §4.1.3).
-	godot::Variant call(const exec::Image &p_image, uint32_t p_entry, godot::Object *p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error);
-	// root(b) of the object closes and its binding ends: the tasks it owns or
-	// runs a method of stop with OWNER_FREED (spec §5.3.3).
-	void close_root(uint64_t p_object);
+	godot::Variant call(const exec::Image &p_image, uint32_t p_entry, const PetInstance &p_self, const godot::Variant **p_args, int p_count, GDExtensionCallError &r_error);
+	// The binding ends and its root(b) closes: the tasks it owns or runs a
+	// method of stop with OWNER_FREED (spec §5.3.3).
+	void close_root(uint64_t p_binding);
 	// Drops a Task handle (task.release). A task that is not detached stops
 	// with REQUESTED.
 	void release(TaskRecord *p_task);
@@ -94,7 +96,9 @@ public:
 	void wake(uint64_t p_ticket, const godot::Variant **p_args, int p_count);
 	bool ticket_live(uint64_t p_ticket);
 
-	static godot::Variant to_variant(const exec::Image &p_image, k::TyId p_type, const exec::Slot *p_slots);
+	// False where a reference's binding has ended, which goes out as null
+	// (spec §6.1.1).
+	static bool to_variant(const exec::Image &p_image, k::TyId p_type, const exec::Slot *p_slots, godot::Variant &r_value);
 	static bool to_slots(const exec::Image &p_image, k::TyId p_type, const godot::Variant &p_value, std::vector<exec::Slot> &r_out);
 	// A Fault of the run time's, of a kind of src/ops/ops.txt, without a site.
 	static exec::Slot fault(const char *p_kind);

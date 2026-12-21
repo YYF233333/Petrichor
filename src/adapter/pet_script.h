@@ -100,16 +100,25 @@ public:
 };
 
 // The binding of a PetScript to an object: the instance's members, until the
-// binding ends.
+// binding ends (spec §4.2.2 第 2 点). A reference of the script's class
+// carries the binding's handle (spec §8.2.2): the index of its entry in the
+// table of bindings, then the entry's generation, which moves on when the
+// binding ends, so that no handle of an ended binding finds a later one.
 struct PetInstance {
 	godot::Object *owner;
 	uint64_t id;
 	godot::Ref<PetScript> script;
 	std::unique_ptr<exec::Slot[]> members;
-	bool live = true;
+	uint64_t binding = 0;
 
 	// The object's binding to a PetScript while it holds, or null.
 	static PetInstance *of(uint64_t p_object);
+	// The binding of a handle while it holds, or null.
+	static PetInstance *bound(uint64_t p_binding);
+	// A handle for the instance's new binding, or 0 where the table is full.
+	static uint64_t bind(PetInstance *p_instance);
+	// Ends the binding: its handle finds nothing from then on.
+	static void unbind(uint64_t p_binding);
 };
 
 // The one class named script.<Name> that the image declares, or "" with why.

@@ -176,7 +176,7 @@ struct Printer {
 		for (const TypeDecl &d : p.type_decls) {
 			if (const TypeDecl::Cls *cls = d.if_is<TypeDecl::Cls>()) {
 				const std::string params = cls->params.empty() ? "" : "[" + commas(cls->params, [this](Str x) { return s(x); }) + "]";
-				out += "type " + s(cls->name) + params + " = class" + (cls->base ? " extends " + s(*cls->base) : "") + "\n";
+				out += "type " + s(cls->name) + params + " = class" + (cls->base ? " extends " + s(*cls->base) : "") + (cls->bound ? " bound" : "") + "\n";
 			} else {
 				const TypeDecl::Sum &sum = d.as<TypeDecl::Sum>();
 				const std::string params = sum.params.empty() ? "" : "[" + commas(sum.params, [this](Str x) { return s(x); }) + "]";

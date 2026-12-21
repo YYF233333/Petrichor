@@ -1,4 +1,4 @@
-type script.Rec = class
+type script.Rec = class bound
 storage rt.depth(): int ro
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }
 contract script.Rec.host.main(Ctx, script.Rec, int) -> (int) ctx sync final { ok fault }

@@ -1,4 +1,4 @@
-type script.Bench = class
+type script.Bench = class bound
 request rt.fail.IntDivByZero(Site) fails IntDivByZero { failed(Fault) fault }
 contract script.Bench.extends.run(Ctx, script.Bench, int) -> (int) ctx sync final { ok fault }
 block script.Bench.extends.run loop uses [n]

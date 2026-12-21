@@ -2,7 +2,7 @@ type Object = class
 type MainLoop = class extends Object
 type Node = class extends Object
 type SceneTree = class extends MainLoop
-type script.Engine = class extends Node
+type script.Engine = class extends Node bound
 type Task[R] = class
 storage rt.object_alive(Object): bool ro shared
 storage rt.task_plan(Task): Reason ro shared

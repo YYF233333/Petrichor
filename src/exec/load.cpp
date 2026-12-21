@@ -110,6 +110,17 @@ public:
 		return false;
 	}
 
+	// The form of a class's values: one that carries a binding for a class
+	// declared bound (spec §8.2.2).
+	uint32_t class_width(TyId p_type) const {
+		const TypeDecl::Cls *cls = nullptr;
+		for (const TypeDecl &d : p.type_decls) {
+			const TypeDecl::Cls *c = d.if_is<TypeDecl::Cls>();
+			cls = c && s(c->name) == s(node(p_type)->as<TyNode::Named>().name) ? c : cls;
+		}
+		return cls && cls->bound ? width::BINDING : width::OBJECT;
+	}
+
 	// The A of Empty+A, or NO_TYPE.
 	TyId empty_plus(TyId p_type) const {
 		const TyNode *n = node(p_type);
@@ -176,20 +187,20 @@ public:
 						} else if (name == "Task") {
 							w = width::TASK;
 						} else if (is_class(t)) {
-							w = width::OBJECT;
+							w = class_width(t);
 						}
 					} else if (name == "Ticket" && named.args.size() == 1) {
 						w = width::TICKET;
 					} else if (name == "Task") {
 						w = width::TASK;
 					} else if (is_class(t)) {
-						w = width::OBJECT;
+						w = class_width(t);
 					}
 					break;
 				}
 				case TyNode::OPTION:
 					children = { n.as<TyNode::Option>().a };
-					w = is_class(children[0]) ? width::OBJECT : NO_FORM;
+					w = is_class(children[0]) ? class_width(children[0]) : NO_FORM;
 					break;
 				case TyNode::TUPLE:
 					children = n.as<TyNode::Tuple>().elems;
@@ -633,13 +644,17 @@ public:
 					emit({ OP_FULL, l.offset[x.dst], ops[0], ops[1] });
 					return true;
 				}
-				// view(x): x as a value of its class's base, the same slots.
+				// view(x): x as a value of its class's base. A bound base keeps
+				// the binding; a base without bound takes the ObjectID, the
+				// first slot (spec §8.2.1).
 				if (name == "view") {
-					std::vector<uint32_t> ops;
-					if (x.args.size() != 1 || image.width(x.ty) != width::OBJECT || !operands(e, p_entry, x.args, { width::OBJECT }, "view", ops)) {
-						return fail(LoadError::MALFORMED, s(e.name) + ": view takes one object and gives one");
+					uint32_t slot, w;
+					const uint32_t to = image.width(x.ty);
+					const bool classes = (to == width::OBJECT || to == width::BINDING) && x.args.size() == 1 && atom(e, p_entry, x.args[0], slot, w) && (w == width::OBJECT || w == width::BINDING);
+					if (!classes || to > w) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": view takes one object and gives one, which carries a binding only where the object does");
 					}
-					emit({ OP_MOVE, l.offset[x.dst], ops[0], ops[1] });
+					emit({ OP_MOVE, l.offset[x.dst], slot, to });
 					return true;
 				}
 				if (!x.op.args.empty()) {
@@ -1221,8 +1236,10 @@ ValueKind Image::kind(k::TyId p_type, k::TyId &r_inner) const {
 	if (n.kind() == k::TyNode::TUPLE) {
 		return ValueKind::TUPLE;
 	}
+	// A class, or T? of one, by the form its values take.
+	const ValueKind object = widths[p_type] == width::BINDING ? ValueKind::BINDING : ValueKind::OBJECT;
 	if (n.kind() == k::TyNode::OPTION) {
-		return ValueKind::OBJECT;
+		return object;
 	}
 	const std::string &name = str(n.as<k::TyNode::Named>().name);
 	if (name == "Ticket") {
@@ -1243,7 +1260,7 @@ ValueKind Image::kind(k::TyId p_type, k::TyId &r_inner) const {
 			return kind;
 		}
 	}
-	return ValueKind::OBJECT;
+	return object;
 }
 
 int32_t Image::find_entry(const std::string &p_name) const {

@@ -1,4 +1,4 @@
-type script.Bench = class
+type script.Bench = class bound
 contract script.Bench.extends.run(Ctx, script.Bench, int) -> (int) ctx sync final { ok }
 block script.Bench.extends.run loop uses [n]
 block script.Bench.extends.run body uses [n, i, total]

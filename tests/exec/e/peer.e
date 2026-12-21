@@ -1,12 +1,12 @@
 type Object = class
 type Node = class extends Object
-type script.Peer = class extends Node
+type script.Peer = class extends Node bound
 type Task[R] = class
-storage member.script.Peer.n(script.Peer): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage member.script.Peer.pinger(script.Peer): Object shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage member.script.Peer.src(script.Peer): Node shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage member.script.Peer.mate(script.Peer): script.Peer shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage member.script.Peer.n(script.Peer): int shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
+storage member.script.Peer.pinger(script.Peer): Object shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
+storage member.script.Peer.src(script.Peer): Node shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
+storage member.script.Peer.mate(script.Peer): script.Peer shared pre @rt.binding_live.script.Peer(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.Peer(script.Peer): bool ro shared empty BindingTerminated
 storage rt.object_alive(Object): bool ro shared
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro

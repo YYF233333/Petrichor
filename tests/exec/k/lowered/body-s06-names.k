@@ -1,9 +1,9 @@
 type Object = class
 type Node = class extends Object
-type script.in.res_3a_2f_2ftest_2epet = class extends Node
+type script.in.res_3a_2f_2ftest_2epet = class extends Node bound
 type Task[R] = class
-storage member.script.in.res_3a_2f_2ftest_2epet.new(script.in.res_3a_2f_2ftest_2epet): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage member.script.in.res_3a_2f_2ftest_2epet.new(script.in.res_3a_2f_2ftest_2epet): int shared pre @rt.binding_live.script.in.res_3a_2f_2ftest_2epet(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.in.res_3a_2f_2ftest_2epet(script.in.res_3a_2f_2ftest_2epet): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -21,7 +21,7 @@ block script.in.res_3a_2f_2ftest_2epet.var.new go2 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet.var.new chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
 block script.in.res_3a_2f_2ftest_2epet.class.new ok1 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.in.res_3a_2f_2ftest_2epet.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live(self_1)]
+block script.in.res_3a_2f_2ftest_2epet.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.in.res_3a_2f_2ftest_2epet(self_1)]
 block script.in.res_3a_2f_2ftest_2epet.class.new bad6 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.in.res_3a_2f_2ftest_2epet.create got1 uses [ctx_0, self_1]
@@ -30,24 +30,24 @@ block script.in.res_3a_2f_2ftest_2epet.create go3 uses [ctx_0, self_1, z_3, t_4]
 block script.in.res_3a_2f_2ftest_2epet.create chk4 uses [ctx_0, self_1, z_3, t_4] facts [isRun(ctx_0)]
 block script.in.res_3a_2f_2ftest_2epet.create bad5 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet.create bad7 uses [ctx_0, self_1]
-block script.in.res_3a_2f_2ftest_2epet.create ok9 uses [ctx_0, self_1] facts [@rt.binding_live(self_1)]
+block script.in.res_3a_2f_2ftest_2epet.create ok9 uses [ctx_0, self_1] facts [@rt.binding_live.script.in.res_3a_2f_2ftest_2epet(self_1)]
 block script.in.res_3a_2f_2ftest_2epet._ready out1 uses [ctx_0, self_1]
-block script.in.res_3a_2f_2ftest_2epet._ready got2 uses [ctx_0, self_1, t_2]
+block script.in.res_3a_2f_2ftest_2epet._ready got2 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet._ready false3 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet._ready true5 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet._ready ok6 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet._ready halt7 uses [ctx_0] facts [isRun(ctx_0)]
-block script.in.res_3a_2f_2ftest_2epet._ready go8 uses [ctx_0, self_1, z_8]
-block script.in.res_3a_2f_2ftest_2epet._ready chk9 uses [ctx_0, self_1, z_8] facts [isRun(ctx_0)]
+block script.in.res_3a_2f_2ftest_2epet._ready go8 uses [ctx_0, self_1, z_7]
+block script.in.res_3a_2f_2ftest_2epet._ready chk9 uses [ctx_0, self_1, z_7] facts [isRun(ctx_0)]
 block script.in.res_3a_2f_2ftest_2epet._ready stop11 uses [ctx_0] facts [isRun(ctx_0)]
 block script.in.res_3a_2f_2ftest_2epet._ready bad12 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet._ready ok14 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
-block script.in.res_3a_2f_2ftest_2epet._ready bad15 uses [ctx_0, self_1, t_2]
+block script.in.res_3a_2f_2ftest_2epet._ready bad15 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet._ready halt17 uses [ctx_0] facts [isRun(ctx_0)]
 block script.in.res_3a_2f_2ftest_2epet._ready go18 uses [ctx_0, self_1]
 block script.in.res_3a_2f_2ftest_2epet._ready chk19 uses [ctx_0, self_1] facts [isRun(ctx_0)]
-block script.in.res_3a_2f_2ftest_2epet._ready bad20 uses [ctx_0, self_1, r_25]
-block script.in.res_3a_2f_2ftest_2epet._ready ok22 uses [ctx_0, self_1, r_25] facts [@rt.binding_live(self_1)]
+block script.in.res_3a_2f_2ftest_2epet._ready bad20 uses [ctx_0, self_1, r_24]
+block script.in.res_3a_2f_2ftest_2epet._ready ok22 uses [ctx_0, self_1, r_24] facts [@rt.binding_live.script.in.res_3a_2f_2ftest_2epet(self_1)]
 block script.in.res_3a_2f_2ftest_2epet.words halt1 uses [ctx_0] facts [isRun(ctx_0)]
 block script.in.res_3a_2f_2ftest_2epet.words go2 uses [ctx_0, self_1, seq_0_2, values_0_3, scope_0_4, op_0_5, join_0_6, case_0_7, let_0_8, fail_0_9, jump_0_10, ctx_0_11, t_20]
 block script.in.res_3a_2f_2ftest_2epet.words chk3 uses [ctx_0, self_1, seq_0_2, values_0_3, scope_0_4, op_0_5, join_0_6, case_0_7, let_0_8, fail_0_9, jump_0_10, ctx_0_11, t_20] facts [isRun(ctx_0)]
@@ -81,7 +81,7 @@ start0(ctx_0: Ctx, self_1: script.in.res_3a_2f_2ftest_2epet):
         true() -> ok8()
     }
 ok1(z_3: int):
-    ok_7: bool = check @rt.binding_live(self_1)
+    ok_7: bool = check @rt.binding_live.script.in.res_3a_2f_2ftest_2epet(self_1)
     case ok_7 {
         false() -> bad2()
         true() -> ok4()
@@ -112,7 +112,7 @@ ok8():
 
 script.in.res_3a_2f_2ftest_2epet.create(Ctx, script.in.res_3a_2f_2ftest_2epet) -> (int) {
 start0(ctx_0: Ctx, self_1: script.in.res_3a_2f_2ftest_2epet):
-    ok_16: bool = check @rt.binding_live(self_1)
+    ok_16: bool = check @rt.binding_live.script.in.res_3a_2f_2ftest_2epet(self_1)
     case ok_16 {
         false() -> bad7()
         true() -> ok9()
@@ -155,93 +155,92 @@ ok9():
 
 script.in.res_3a_2f_2ftest_2epet._ready(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () {
 start0(ctx_0: Ctx, self_1: script.in.res_3a_2f_2ftest_2epet):
-    t_2: Object = pure view(self_1)
-    t_3: Empty+bool = load rt.binding_live(t_2)
-    case t_3 {
+    t_2: Empty+bool = load rt.binding_live.script.in.res_3a_2f_2ftest_2epet(self_1)
+    case t_2 {
         Empty() -> bad15()
-        Full(o_24) -> got2(o_24)
+        Full(o_23) -> got2(o_23)
     }
-out1(r_25: int):
-    ok_35: bool = check @rt.binding_live(self_1)
-    case ok_35 {
+out1(r_24: int):
+    ok_34: bool = check @rt.binding_live.script.in.res_3a_2f_2ftest_2epet(self_1)
+    case ok_34 {
         false() -> bad20()
         true() -> ok22()
     }
-got2(z_4: bool):
-    case z_4 {
+got2(z_3: bool):
+    case z_3 {
         false() -> false3()
         true() -> true5()
     }
 false3():
     ask rt.fail.BindingTerminated(L0_4_7) @L0_4_7 {
-        failed(y_5) -> failed4(y_5)
+        failed(y_4) -> failed4(y_4)
     }
-failed4(z_6: Fault):
-    end fault(z_6)
+failed4(z_5: Fault):
+    end fault(z_5)
 true5():
-    ok_21: bool = check depthOk(@rt.depth())
-    case ok_21 {
+    ok_20: bool = check depthOk(@rt.depth())
+    case ok_20 {
         false() -> bad12()
         true() -> ok14()
     }
-ok6(z_8: int):
+ok6(z_7: int):
     case ctx_0 {
-        sync(i_13) -> go8()
-        run(t_14) -> chk9(t_14)
+        sync(i_12) -> go8()
+        run(t_13) -> chk9(t_13)
     }
-halt7(z_9: Reason):
-    end stop(z_9)
+halt7(z_8: Reason):
+    end stop(z_8)
 go8():
-    jump out1(z_8)
-chk9(z_10: &Task):
-    plan_11: Empty+Reason = load rt.task_plan(z_10)
-    case plan_11 {
+    jump out1(z_7)
+chk9(z_9: &Task):
+    plan_10: Empty+Reason = load rt.task_plan(z_9)
+    case plan_10 {
         Empty() -> go8()
-        Full(r_12) -> halt7(r_12)
+        Full(r_11) -> halt7(r_11)
     }
-fault10(z_16: Fault):
-    end fault(z_16)
-stop11(z_18: Reason):
-    end stop(z_18)
+fault10(z_15: Fault):
+    end fault(z_15)
+stop11(z_17: Reason):
+    end stop(z_17)
 bad12():
     ask rt.fail.CallDepth(L0_4_7) @L0_4_7 {
-        failed(y_19) -> failed13(y_19)
+        failed(y_18) -> failed13(y_18)
     }
-failed13(z_20: Fault):
-    end fault(z_20)
+failed13(z_19: Fault):
+    end fault(z_19)
 ok14():
     call script.in.res_3a_2f_2ftest_2epet.create(ctx_0, self_1) @L0_4_7 {
-        ok(y_7) -> ok6(y_7)
-        fault(y_15) -> fault10(y_15)
-        stop(y_17) -> stop11(y_17)
+        ok(y_6) -> ok6(y_6)
+        fault(y_14) -> fault10(y_14)
+        stop(y_16) -> stop11(y_16)
     }
 bad15():
     ask rt.fail.BindingTerminated(L0_4_7) @L0_4_7 {
-        failed(y_22) -> failed16(y_22)
+        failed(y_21) -> failed16(y_21)
     }
-failed16(z_23: Fault):
-    end fault(z_23)
-halt17(z_27: Reason):
-    end stop(z_27)
+failed16(z_22: Fault):
+    end fault(z_22)
+halt17(z_26: Reason):
+    end stop(z_26)
 go18():
     end ok()
-chk19(z_28: &Task):
-    plan_29: Empty+Reason = load rt.task_plan(z_28)
-    case plan_29 {
+chk19(z_27: &Task):
+    plan_28: Empty+Reason = load rt.task_plan(z_27)
+    case plan_28 {
         Empty() -> go18()
-        Full(r_30) -> halt17(r_30)
+        Full(r_29) -> halt17(r_29)
     }
 bad20():
     ask rt.fail.BindingTerminated(L0_2_7) @L0_2_7 {
-        failed(y_33) -> failed21(y_33)
+        failed(y_32) -> failed21(y_32)
     }
-failed21(z_34: Fault):
-    end fault(z_34)
+failed21(z_33: Fault):
+    end fault(z_33)
 ok22():
-    old_26: Empty+int = swap member.script.in.res_3a_2f_2ftest_2epet.new(self_1, Full(r_25))
+    old_25: Empty+int = swap member.script.in.res_3a_2f_2ftest_2epet.new(self_1, Full(r_24))
     case ctx_0 {
-        sync(i_31) -> go18()
-        run(t_32) -> chk19(t_32)
+        sync(i_30) -> go18()
+        run(t_31) -> chk19(t_31)
     }
 }
 

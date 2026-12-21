@@ -1,9 +1,9 @@
 type Object = class
 type RefCounted = class extends Object
-type script.Plain = class extends RefCounted
+type script.Plain = class extends RefCounted bound
 type Task[R] = class
-storage member.script.Plain.count(script.Plain): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage member.script.Plain.count(script.Plain): int shared pre @rt.binding_live.script.Plain(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.Plain(script.Plain): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -19,7 +19,7 @@ block script.Plain.var.count go2 uses [ctx_0, self_1]
 block script.Plain.var.count chk3 uses [ctx_0, self_1] facts [isRun(ctx_0)]
 block script.Plain.class.new ok1 uses [ctx_0, self_1]
 block script.Plain.class.new bad2 uses [ctx_0, self_1, z_3]
-block script.Plain.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live(self_1)]
+block script.Plain.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live.script.Plain(self_1)]
 block script.Plain.class.new bad6 uses [ctx_0, self_1]
 block script.Plain.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
 block script.Plain.bump got1 uses [ctx_0, self_1, n_0_2]
@@ -29,39 +29,39 @@ block script.Plain.bump go4 uses [ctx_0, self_1, n_0_2, z_8]
 block script.Plain.bump chk5 uses [ctx_0, self_1, n_0_2, z_8] facts [isRun(ctx_0)]
 block script.Plain.bump bad6 uses [ctx_0, self_1, n_0_2]
 block script.Plain.bump bad8 uses [ctx_0, self_1, n_0_2]
-block script.Plain.bump ok10 uses [ctx_0, self_1, n_0_2] facts [@rt.binding_live(self_1)]
+block script.Plain.bump ok10 uses [ctx_0, self_1, n_0_2] facts [@rt.binding_live.script.Plain(self_1)]
 block script.Plain.bump bad11 uses [ctx_0, self_1, n_0_2, t_5]
-block script.Plain.bump ok13 uses [ctx_0, self_1, n_0_2, t_5] facts [@rt.binding_live(self_1)]
+block script.Plain.bump ok13 uses [ctx_0, self_1, n_0_2, t_5] facts [@rt.binding_live.script.Plain(self_1)]
 block script.Plain.bump bad14 uses [ctx_0, self_1, n_0_2]
 block script.Plain.bump bad16 uses [ctx_0, self_1, n_0_2]
-block script.Plain.bump ok18 uses [ctx_0, self_1, n_0_2] facts [@rt.binding_live(self_1)]
+block script.Plain.bump ok18 uses [ctx_0, self_1, n_0_2] facts [@rt.binding_live.script.Plain(self_1)]
 block script.Plain.twice out1 uses [ctx_0, self_1]
-block script.Plain.twice got2 uses [ctx_0, self_1, t_2]
+block script.Plain.twice got2 uses [ctx_0, self_1]
 block script.Plain.twice false3 uses [ctx_0, self_1]
 block script.Plain.twice true5 uses [ctx_0, self_1]
 block script.Plain.twice ok6 uses [ctx_0, self_1]
 block script.Plain.twice halt7 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Plain.twice go8 uses [ctx_0, self_1, z_8]
-block script.Plain.twice chk9 uses [ctx_0, self_1, z_8] facts [isRun(ctx_0)]
+block script.Plain.twice go8 uses [ctx_0, self_1, z_7]
+block script.Plain.twice chk9 uses [ctx_0, self_1, z_7] facts [isRun(ctx_0)]
 block script.Plain.twice stop11 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Plain.twice bad12 uses [ctx_0, self_1]
 block script.Plain.twice ok14 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
-block script.Plain.twice bad15 uses [ctx_0, self_1, t_2]
+block script.Plain.twice bad15 uses [ctx_0, self_1]
 block script.Plain.twice out17 uses [ctx_0, self_1]
-block script.Plain.twice got18 uses [ctx_0, self_1, t_26]
+block script.Plain.twice got18 uses [ctx_0, self_1]
 block script.Plain.twice false19 uses [ctx_0, self_1]
 block script.Plain.twice true21 uses [ctx_0, self_1]
 block script.Plain.twice ok22 uses [ctx_0, self_1]
 block script.Plain.twice halt23 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Plain.twice go24 uses [ctx_0, self_1, z_32]
-block script.Plain.twice chk25 uses [ctx_0, self_1, z_32] facts [isRun(ctx_0)]
+block script.Plain.twice go24 uses [ctx_0, self_1, z_30]
+block script.Plain.twice chk25 uses [ctx_0, self_1, z_30] facts [isRun(ctx_0)]
 block script.Plain.twice stop27 uses [ctx_0] facts [isRun(ctx_0)]
 block script.Plain.twice bad28 uses [ctx_0, self_1]
 block script.Plain.twice ok30 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
-block script.Plain.twice bad31 uses [ctx_0, self_1, t_26]
+block script.Plain.twice bad31 uses [ctx_0, self_1]
 block script.Plain.twice halt33 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Plain.twice go34 uses [ctx_0, self_1, r_49]
-block script.Plain.twice chk35 uses [ctx_0, self_1, r_49] facts [isRun(ctx_0)]
+block script.Plain.twice go34 uses [ctx_0, self_1, r_47]
+block script.Plain.twice chk35 uses [ctx_0, self_1, r_47] facts [isRun(ctx_0)]
 
 script.Plain.var.count(Ctx, script.Plain) -> (int) {
 start0(ctx_0: Ctx, self_1: script.Plain):
@@ -89,7 +89,7 @@ start0(ctx_0: Ctx, self_1: script.Plain):
         true() -> ok8()
     }
 ok1(z_3: int):
-    ok_7: bool = check @rt.binding_live(self_1)
+    ok_7: bool = check @rt.binding_live.script.Plain(self_1)
     case ok_7 {
         false() -> bad2()
         true() -> ok4()
@@ -120,14 +120,14 @@ ok8():
 
 script.Plain.bump(Ctx, script.Plain, int) -> (int) {
 start0(ctx_0: Ctx, self_1: script.Plain, n_0_2: int):
-    ok_29: bool = check @rt.binding_live(self_1)
+    ok_29: bool = check @rt.binding_live.script.Plain(self_1)
     case ok_29 {
         false() -> bad16()
         true() -> ok18()
     }
 got1(z_4: int):
     t_5: int = pure addInt(z_4, n_0_2)
-    ok_23: bool = check @rt.binding_live(self_1)
+    ok_23: bool = check @rt.binding_live.script.Plain(self_1)
     case ok_23 {
         false() -> bad11()
         true() -> ok13()
@@ -173,7 +173,7 @@ failed12(z_22: Fault):
     end fault(z_22)
 ok13():
     old_6: Empty+int = swap member.script.Plain.count(self_1, Full(t_5))
-    ok_20: bool = check @rt.binding_live(self_1)
+    ok_20: bool = check @rt.binding_live.script.Plain(self_1)
     case ok_20 {
         false() -> bad8()
         true() -> ok10()
@@ -200,140 +200,138 @@ ok18():
 
 script.Plain.twice(Ctx, script.Plain) -> (int) {
 start0(ctx_0: Ctx, self_1: script.Plain):
-    t_2: Object = pure view(self_1)
-    t_3: Empty+bool = load rt.binding_live(t_2)
-    case t_3 {
+    t_2: Empty+bool = load rt.binding_live.script.Plain(self_1)
+    case t_2 {
         Empty() -> bad15()
-        Full(o_24) -> got2(o_24)
+        Full(o_23) -> got2(o_23)
     }
-out1(r_25: int):
-    t_26: Object = pure view(self_1)
-    t_27: Empty+bool = load rt.binding_live(t_26)
-    case t_27 {
+out1(r_24: int):
+    t_25: Empty+bool = load rt.binding_live.script.Plain(self_1)
+    case t_25 {
         Empty() -> bad31()
-        Full(o_48) -> got18(o_48)
+        Full(o_46) -> got18(o_46)
     }
-got2(z_4: bool):
-    case z_4 {
+got2(z_3: bool):
+    case z_3 {
         false() -> false3()
         true() -> true5()
     }
 false3():
     ask rt.fail.BindingTerminated(L0_2_6) @L0_2_6 {
-        failed(y_5) -> failed4(y_5)
+        failed(y_4) -> failed4(y_4)
     }
-failed4(z_6: Fault):
-    end fault(z_6)
+failed4(z_5: Fault):
+    end fault(z_5)
 true5():
-    ok_21: bool = check depthOk(@rt.depth())
-    case ok_21 {
+    ok_20: bool = check depthOk(@rt.depth())
+    case ok_20 {
         false() -> bad12()
         true() -> ok14()
     }
-ok6(z_8: int):
+ok6(z_7: int):
     case ctx_0 {
-        sync(i_13) -> go8()
-        run(t_14) -> chk9(t_14)
+        sync(i_12) -> go8()
+        run(t_13) -> chk9(t_13)
     }
-halt7(z_9: Reason):
-    end stop(z_9)
+halt7(z_8: Reason):
+    end stop(z_8)
 go8():
-    jump out1(z_8)
-chk9(z_10: &Task):
-    plan_11: Empty+Reason = load rt.task_plan(z_10)
-    case plan_11 {
+    jump out1(z_7)
+chk9(z_9: &Task):
+    plan_10: Empty+Reason = load rt.task_plan(z_9)
+    case plan_10 {
         Empty() -> go8()
-        Full(r_12) -> halt7(r_12)
+        Full(r_11) -> halt7(r_11)
     }
-fault10(z_16: Fault):
-    end fault(z_16)
-stop11(z_18: Reason):
-    end stop(z_18)
+fault10(z_15: Fault):
+    end fault(z_15)
+stop11(z_17: Reason):
+    end stop(z_17)
 bad12():
     ask rt.fail.CallDepth(L0_2_6) @L0_2_6 {
-        failed(y_19) -> failed13(y_19)
+        failed(y_18) -> failed13(y_18)
     }
-failed13(z_20: Fault):
-    end fault(z_20)
+failed13(z_19: Fault):
+    end fault(z_19)
 ok14():
     call script.Plain.bump(ctx_0, self_1, 1) @L0_2_6 {
-        ok(y_7) -> ok6(y_7)
-        fault(y_15) -> fault10(y_15)
-        stop(y_17) -> stop11(y_17)
+        ok(y_6) -> ok6(y_6)
+        fault(y_14) -> fault10(y_14)
+        stop(y_16) -> stop11(y_16)
     }
 bad15():
     ask rt.fail.BindingTerminated(L0_2_6) @L0_2_6 {
-        failed(y_22) -> failed16(y_22)
+        failed(y_21) -> failed16(y_21)
     }
-failed16(z_23: Fault):
-    end fault(z_23)
-out17(r_49: int):
+failed16(z_22: Fault):
+    end fault(z_22)
+out17(r_47: int):
     case ctx_0 {
-        sync(i_54) -> go34()
-        run(t_55) -> chk35(t_55)
+        sync(i_52) -> go34()
+        run(t_53) -> chk35(t_53)
     }
-got18(z_28: bool):
-    case z_28 {
+got18(z_26: bool):
+    case z_26 {
         false() -> false19()
         true() -> true21()
     }
 false19():
     ask rt.fail.BindingTerminated(L0_8_12) @L0_8_12 {
-        failed(y_29) -> failed20(y_29)
+        failed(y_27) -> failed20(y_27)
     }
-failed20(z_30: Fault):
-    end fault(z_30)
+failed20(z_28: Fault):
+    end fault(z_28)
 true21():
-    ok_45: bool = check depthOk(@rt.depth())
-    case ok_45 {
+    ok_43: bool = check depthOk(@rt.depth())
+    case ok_43 {
         false() -> bad28()
         true() -> ok30()
     }
-ok22(z_32: int):
+ok22(z_30: int):
     case ctx_0 {
-        sync(i_37) -> go24()
-        run(t_38) -> chk25(t_38)
+        sync(i_35) -> go24()
+        run(t_36) -> chk25(t_36)
     }
-halt23(z_33: Reason):
-    end stop(z_33)
+halt23(z_31: Reason):
+    end stop(z_31)
 go24():
-    jump out17(z_32)
-chk25(z_34: &Task):
-    plan_35: Empty+Reason = load rt.task_plan(z_34)
-    case plan_35 {
+    jump out17(z_30)
+chk25(z_32: &Task):
+    plan_33: Empty+Reason = load rt.task_plan(z_32)
+    case plan_33 {
         Empty() -> go24()
-        Full(r_36) -> halt23(r_36)
+        Full(r_34) -> halt23(r_34)
     }
-fault26(z_40: Fault):
-    end fault(z_40)
-stop27(z_42: Reason):
-    end stop(z_42)
+fault26(z_38: Fault):
+    end fault(z_38)
+stop27(z_40: Reason):
+    end stop(z_40)
 bad28():
     ask rt.fail.CallDepth(L0_8_12) @L0_8_12 {
-        failed(y_43) -> failed29(y_43)
+        failed(y_41) -> failed29(y_41)
     }
-failed29(z_44: Fault):
-    end fault(z_44)
+failed29(z_42: Fault):
+    end fault(z_42)
 ok30():
     call script.Plain.bump(ctx_0, self_1, 1) @L0_8_12 {
-        ok(y_31) -> ok22(y_31)
-        fault(y_39) -> fault26(y_39)
-        stop(y_41) -> stop27(y_41)
+        ok(y_29) -> ok22(y_29)
+        fault(y_37) -> fault26(y_37)
+        stop(y_39) -> stop27(y_39)
     }
 bad31():
     ask rt.fail.BindingTerminated(L0_8_12) @L0_8_12 {
-        failed(y_46) -> failed32(y_46)
+        failed(y_44) -> failed32(y_44)
     }
-failed32(z_47: Fault):
-    end fault(z_47)
-halt33(z_50: Reason):
-    end stop(z_50)
+failed32(z_45: Fault):
+    end fault(z_45)
+halt33(z_48: Reason):
+    end stop(z_48)
 go34():
-    end ok(r_49)
-chk35(z_51: &Task):
-    plan_52: Empty+Reason = load rt.task_plan(z_51)
-    case plan_52 {
+    end ok(r_47)
+chk35(z_49: &Task):
+    plan_50: Empty+Reason = load rt.task_plan(z_49)
+    case plan_50 {
         Empty() -> go34()
-        Full(r_53) -> halt33(r_53)
+        Full(r_51) -> halt33(r_51)
     }
 }
