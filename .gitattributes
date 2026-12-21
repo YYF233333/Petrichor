@@ -2,3 +2,6 @@
 # corek-test and coree-test compare printed cases with these files byte for byte.
 tests/core-k/** text eol=lf
 tests/core-e/** text eol=lf
+# tests/exec/project/main.gd compares each run's events with the text after
+# `expect`, to the end of its line.
+tests/exec/runs.txt text eol=lf
