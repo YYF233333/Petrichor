@@ -62,6 +62,7 @@ func _initialize() -> void:
 	stop_checks()
 	counter()
 	check_failures()
+	names()
 
 
 func ended(entry_and_exit: String) -> bool:
@@ -187,6 +188,15 @@ func counter() -> void:
 	other.set("count", 40)
 	check(other.get("count") == 40, "count is a property the engine reads and writes")
 	other.free()
+
+
+# Names outside ASCII (spec §1.3.1) reach the engine as written: the member
+# and the host method of tests/exec/e/names.e, lowered into exec/k/names.k.
+func names() -> void:
+	var counter := RefCounted.new()
+	counter.set_script(artifact("exec/k/names"))
+	check(counter.get("数量") == 7, "the member 数量 is a property under its name: %s" % counter.get("数量"))
+	check(counter.has_method("加") and counter.call("加", 2) == 9, "the host method 加 is a method under its name")
 
 
 # The checks that the lowering writes before what needs them, in a program

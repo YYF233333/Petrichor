@@ -248,7 +248,7 @@ bool PetScript::read(std::string &r_error) {
 	for (const k::TypeDecl &d : p.type_decls) {
 		const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
 		if (c && image->str(c->name) == cls) {
-			base = c->base ? StringName(image->str(*c->base).c_str()) : StringName("RefCounted");
+			base = c->base ? StringName(godot_string(image->str(*c->base))) : StringName("RefCounted");
 		}
 	}
 	if (!ClassDBSingleton::get_singleton()->class_exists(base)) {
@@ -278,7 +278,7 @@ bool PetScript::read(std::string &r_error) {
 			if (!enterable(i)) {
 				return false;
 			}
-			methods.insert(StringName(name.substr(host.size()).c_str()), i);
+			methods.insert(StringName(godot_string(name.substr(host.size()))), i);
 		}
 	}
 	create = image->find_entry(cls + ".create");
@@ -288,7 +288,7 @@ bool PetScript::read(std::string &r_error) {
 	for (uint32_t i = 0; i < p.storages.size(); i++) {
 		const std::string name = image->str(p.storages[i].name);
 		if (starts_with(name, "member." + cls + ".")) {
-			members.push_back({ StringName(name.substr(8 + cls.size()).c_str()), p.storages[i].content, member_offset(*image, i), image->width(p.storages[i].content) });
+			members.push_back({ StringName(godot_string(name.substr(8 + cls.size()))), p.storages[i].content, member_offset(*image, i), image->width(p.storages[i].content) });
 		}
 	}
 	member_slots = member_offset(*image, uint32_t(p.storages.size()));
@@ -401,7 +401,7 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 	script->image = exec::load(bytes.ptr(), size_t(bytes.size()), Runtime::get(), !unadmitted, error);
 	std::string why = error.detail;
 	if (!script->image || !script->read(why)) {
-		ERR_PRINT(vformat("%s does not load: %s", p_original_path, String(why.c_str())));
+		ERR_PRINT(vformat("%s does not load: %s", p_original_path, godot_string(why)));
 		return ERR_FILE_CORRUPT;
 	}
 	return script;

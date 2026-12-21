@@ -252,8 +252,8 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	const auto split = [&](const char *p_prefix, StringName &r_class, StringName &r_member) {
 		const std::string rest = name.substr(std::strlen(p_prefix));
 		const size_t dot = rest.rfind('.');
-		r_class = StringName(rest.substr(0, dot).c_str());
-		r_member = StringName(rest.substr(dot + 1).c_str());
+		r_class = StringName(godot_string(rest.substr(0, dot)));
+		r_member = StringName(godot_string(rest.substr(dot + 1)));
 		return dot != std::string::npos && dot > 0 && dot + 1 < rest.size();
 	};
 	ClassDBSingleton *db = ClassDBSingleton::get_singleton();
@@ -557,7 +557,7 @@ void Runtime::wake(uint64_t p_ticket, const Variant **p_args, int p_count) {
 	}
 	if (!sleeper) {
 		last_report = "ProgramError: a signal emitted on another thread reached the wait of a task, which goes on waiting";
-		UtilityFunctions::push_error(String(last_report.c_str()));
+		UtilityFunctions::push_error(godot_string(last_report));
 		return;
 	}
 	close_wait(p_ticket);
@@ -828,7 +828,7 @@ bool Runtime::to_slots(const exec::Image &p_image, k::TyId p_type, const Variant
 				if (!instance || instance->script->cls != cls) {
 					return false;
 				}
-			} else if (!cls.empty() && !o->is_class(String(cls.c_str()))) {
+			} else if (!cls.empty() && !o->is_class(godot_string(cls))) {
 				return false;
 			}
 			r_out.push_back(uint64_t(o->get_instance_id()));
@@ -859,13 +859,13 @@ std::string Runtime::fault_text(const exec::Image &p_image, Slot p_fault) {
 
 void Runtime::report(const exec::Image &p_image, Slot p_fault, const std::string &p_entry) {
 	last_report = fault_text(p_image, p_fault) + " (" + p_entry + ")";
-	UtilityFunctions::push_error(String(last_report.c_str()));
+	UtilityFunctions::push_error(godot_string(last_report));
 }
 
 // Only a program that no checker admitted gets stuck (exec::Outcome::STUCK).
 void Runtime::report_stuck(const std::string &p_entry) {
 	last_report = "the run of " + p_entry + " did what admission rules out (a stop without a stop arm, or a park in sync(i)) and is dropped";
-	UtilityFunctions::push_error(String(last_report.c_str()));
+	UtilityFunctions::push_error(godot_string(last_report));
 }
 
 } // namespace petrichor

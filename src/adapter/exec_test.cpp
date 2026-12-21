@@ -1,6 +1,7 @@
 #include "adapter/exec_test.h"
 
 #include "adapter/pet_script.h"
+#include "adapter/runtime.h"
 #include "exec/script.h"
 
 #include <godot_cpp/classes/file_access.hpp>
@@ -25,10 +26,6 @@ namespace {
 std::atomic<bool> recording{ false };
 std::vector<int64_t> marks;
 
-String text(const std::string &p_text) {
-	return String::utf8(p_text.c_str(), int64_t(p_text.size()));
-}
-
 } // namespace
 
 void PetExecTest::_bind_methods() {
@@ -52,7 +49,7 @@ PackedStringArray PetExecTest::run_cases(const String &p_runs, const String &p_d
 	std::vector<exec::ScriptCase> cases;
 	std::string error;
 	if (!exec::parse_cases(p_runs.utf8().get_data(), cases, error)) {
-		out.push_back(text("FAIL " + error));
+		out.push_back(godot_string("FAIL " + error));
 		return out;
 	}
 	for (const exec::ScriptCase &c : cases) {
@@ -60,14 +57,14 @@ PackedStringArray PetExecTest::run_cases(const String &p_runs, const String &p_d
 		for (char &ch : name) {
 			ch = ch == '/' ? '-' : ch;
 		}
-		const PackedByteArray bytes = FileAccess::get_file_as_bytes(p_dir.path_join(text(name + ".petk")));
+		const PackedByteArray bytes = FileAccess::get_file_as_bytes(p_dir.path_join(godot_string(name + ".petk")));
 		const std::string got = exec::run_case(c, bytes.ptr(), size_t(bytes.size()));
 		const auto trimmed = [](const std::string &s) {
 			const size_t start = s.find_first_not_of(' ');
 			return start == std::string::npos ? std::string() : s.substr(start);
 		};
 		const std::string line = std::to_string(c.line);
-		out.push_back(text(trimmed(got) == trimmed(c.expect) ? "ok " + line : "FAIL " + line + " " + c.program + " " + c.entry + "\n  want " + c.expect + "\n  got  " + got));
+		out.push_back(godot_string(trimmed(got) == trimmed(c.expect) ? "ok " + line : "FAIL " + line + " " + c.program + " " + c.entry + "\n  want " + c.expect + "\n  got  " + got));
 	}
 	return out;
 }
@@ -80,13 +77,13 @@ void PetExecTest::log_tasks(bool p_log) {
 PackedStringArray PetExecTest::task_log() {
 	PackedStringArray out;
 	for (const std::string &line : Runtime::get().task_log) {
-		out.push_back(text(line));
+		out.push_back(godot_string(line));
 	}
 	return out;
 }
 
 String PetExecTest::last_report() {
-	return text(Runtime::get().last_report);
+	return godot_string(Runtime::get().last_report);
 }
 
 int64_t PetExecTest::depth() {
