@@ -452,6 +452,9 @@ def rejectCases : List (String × String) := [
   ("reject/heldat-twice.e", "two parameters take over the same holding"),
   -- The stop self-check of run(t) stops the entry (§8.2.3 point 5), which needs a stop exit.
   ("reject/plan-stop.e", "the contract has no stop exit"),
+  -- A moved name is not used again (§8.2.1): an operand read before a later one moved its holding.
+  ("reject/stale.e", "an operand is used after its holding moved"),
+  ("reject/stale-join.e", "an operand is used after its holding moved"),
   ("reject/heldat-literal.e", "held at y: it carries no holding"),
   ("reject/jointy.e", "a join parameter has a type outside the subset"),
   ("reject/literal.e", "literal CoreK.Lit.none outside the subset"),

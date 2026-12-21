@@ -110,7 +110,9 @@ inductive KHold where
 
 /-- A `join` definition in scope: its block, the scope level of the `join`,
 the holdings it was entered with, how each parameter takes its argument's
-holding, and the variables the block carries over. -/
+holding, the variables the block carries over, and those the code after the
+`join` reads (its merge block's), which a jump's cleanup must leave as they
+are. -/
 structure JInfo where
   label : Label
   block : BlockId
@@ -119,6 +121,7 @@ structure JInfo where
   modes : List KHold
   params : List TyId
   uses : List VarId
+  after : List VarId
   deriving Inhabited
 
 structure Cfg where
@@ -414,6 +417,15 @@ def holdable (cx : LCx) (t : TyId) : Bool := cx.sig.owns t
 def heldVar (held : List (Nat × VarId)) : Atom → Bool
   | .var x => held.any (·.2 == x)
   | .lit _ => false
+
+/-- No operand reads a variable whose type carries a holding after the holding
+moved: an operand read before a later one moved it is stale by the time the op
+runs (§8.2.1, a moved name is not used again). -/
+def unmoved (cx : LCx) (c : Cfg) (as : List Atom) : GenM Bool := do
+  for a in as do
+    if let .var y := a then
+      if cx.sig.owns (← varTyG y) && !heldVar c.held a then return false
+  return true
 
 def opRef (name : String) (ref : UInt32) : OpRef := { name, args := #[], ref }
 
@@ -753,10 +765,6 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       return body
     | .join defs x => do
       need (defs.all fun (_, ps, _) => ps.all fun (_, t, _) => cx.sig.subsetTy t) "a join parameter has a type outside the subset"
-      -- A holding has one place: two parameters of a definition cannot both take over `y`'s.
-      need (defs.all fun (_, ps, _) =>
-          let ys := ps.filterMap fun (_, _, m) => match m with | .at y => some y | _ => none
-          ys.eraseDups.length == ys.length) "two parameters take over the same holding"
       -- `held at y`: the holding of `y` is taken over; `y` is not used in the
       -- definitions or after the `join`.
       let atVars := defs.flatMap fun (_, ps, _) => ps.filterMap fun (_, _, m) =>
@@ -768,6 +776,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         need (heldVar c.held a) s!"held at {cx.e.vars[y.toNat]?.getD "?"}: it carries no holding"
         return (y, argVar a)
       let gam0 := forget c.gam (atK.map (·.2))
+      -- A holding has one place: two parameters of a definition cannot take over one position.
+      need (defs.all fun (_, ps, _) =>
+          let ks := ps.filterMap fun (_, _, m) => match m with | .at y => atK.lookup y | _ => none
+          ks.eraseDups.length == ks.length) "two parameters take over the same holding"
       let baseOut : Cfg := { c with ctl := .ret [], gam := gam0,
                                     held := c.held.filter fun (_, v) => !(atK.map (·.2)).contains v }
       let ob ← reserve "out"
@@ -791,7 +803,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let tys : List TyId := ps.map fun (_, t, _) => t
         let gtys := (← get).tys
         let uses := (start.carried fun y => cx.sig.owns ((gtys[y.toNat]?).getD noRef)).filter fun v => !ys.contains v
-        let j : JInfo := { label := h, block := b, lvl := c.lvl, entry := c.held, modes := modes, params := tys, uses := uses }
+        let j : JInfo := { label := h, block := b, lvl := c.lvl, entry := c.held, modes := modes, params := tys, uses := uses,
+                           after := live }
         return (h, ys, held, j)
       let joins := c.joins ++ plans.map (·.2.2.2)
       for ⟨(h, ps, body), hmem⟩ in defs.attach do
@@ -848,7 +861,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .op o l done rest :: k =>
       match as, rest with
       | [a], x :: xs => gen cx { c with ctl := .eval x, sk := .op o l (done ++ [a]) xs :: k }
-      | [a], [] => gen cx { c with ctl := .exec o l (done ++ [a]), sk := k }
+      | [a], [] => do
+        need (← unmoved cx c (done ++ [a])) "an operand is used after its holding moved"
+        gen cx { c with ctl := .exec o l (done ++ [a]), sk := k }
       | _, _ => arityErr
     | .await l :: k =>
       match as with

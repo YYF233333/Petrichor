@@ -230,8 +230,12 @@ structure Match (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
     extends Agrees cx ke T W eid σ sE c fr vs where
   code : CodeAt cx ke T W sE.store c fr
   ctl : CtlRel cx (Match.ctx σ sE c fr) sE.ctl c.ctl
-  /-- What a cleanup still releases is held, each once. -/
-  todo : ∀ todo n, sE.ctl = .clean todo n → todo.Nodup ∧ ∀ t ∈ todo, sE.held.any (·.tag == t) = true
+  /-- What a cleanup still releases is held, each once; during an exit's
+  cleanup the frame holds what the exit gives and hands and what is still
+  to release. -/
+  todo : ∀ todo n, sE.ctl = .clean todo n → todo.Nodup ∧ (∀ t ∈ todo, sE.held.any (·.tag == t) = true) ∧
+    ∀ k vals given handed, n = .exit k vals given handed →
+      fr.held.Perm (given ++ handed ++ (sE.held.filter (todo.contains ·.tag)).flatMap (·.val.tokens))
   wellScoped : ∀ e', sE.ctl = .eval e' → scopeOk cx.e vs (c.joins.map (·.label)) e' = .ok ()
   ctlTags : ∀ ev ∈ sE.ctl.evs, ev.Below sE.tags
 
