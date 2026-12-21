@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -247,6 +248,10 @@ public:
 	// The error type, given proof that an error has been reported
 	// (base/diagnostic.h ErrorReported). There is no other way to get it.
 	TypeId error(base::ErrorReported p_proof);
+	// The proof the error type was made with, so that code holding the error
+	// type shows the error as reported rather than report a second one; none
+	// for any other type.
+	std::optional<base::ErrorReported> reported(TypeId p_type) const;
 	TypeId unsupported(base::NameId p_engine_spelling);
 	TypeId class_type(const ClassRef &p_class);
 	TypeId interface_type(base::DeclId p_interface);

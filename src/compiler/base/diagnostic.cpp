@@ -33,6 +33,13 @@ void DiagnosticSink::hint(Location p_location, std::string p_name, std::string p
 	report(std::move(diagnostic));
 }
 
+std::optional<ErrorReported> DiagnosticSink::reported() const {
+	if (error_count_ == 0) {
+		return std::nullopt;
+	}
+	return ErrorReported();
+}
+
 void DiagnosticSink::report(Diagnostic p_diagnostic) {
 	if (p_diagnostic.severity == Severity::Error) {
 		error_count_++;

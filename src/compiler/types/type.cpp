@@ -132,6 +132,8 @@ struct TypeTable::Storage {
 
 	mutable std::mutex mutex;
 	base::AppendOnlyTable<Entry> entries;
+	// The first proof error() was given; under `mutex`.
+	std::optional<base::ErrorReported> error_proof;
 	// By the hash of a structure, the last entry made with that hash.
 	std::unordered_map<uint64_t, uint32_t> last_by_hash;
 	size_t entry_heap_bytes = 0;
@@ -312,8 +314,20 @@ TypeId TypeTable::builtin(BuiltinType p_type) const {
 	return TypeId(FIRST_BUILTIN_ID + value - uint32_t(BuiltinType::Bool) - (value > OBJECT ? 1 : 0));
 }
 
-TypeId TypeTable::error(base::ErrorReported) {
+TypeId TypeTable::error(base::ErrorReported p_proof) {
+	std::lock_guard<std::mutex> lock(storage_->mutex);
+	if (!storage_->error_proof) {
+		storage_->error_proof = p_proof;
+	}
 	return TypeId(ERROR_ID);
+}
+
+std::optional<base::ErrorReported> TypeTable::reported(TypeId p_type) const {
+	if (p_type != TypeId(ERROR_ID)) {
+		return std::nullopt;
+	}
+	std::lock_guard<std::mutex> lock(storage_->mutex);
+	return storage_->error_proof;
 }
 
 TypeId TypeTable::unsupported(base::NameId p_engine_spelling) {

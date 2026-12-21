@@ -52,6 +52,17 @@ void sort_by_offset(std::vector<base::Diagnostic> &r_diagnostics) {
 	});
 }
 
+// The parse's product. Its diagnostics pass through a sink, which vouches
+// for the errors among them (ParsedFile::error).
+ParsedFile made(base::FileId p_file, TokenArray p_tokens, base::LineTable p_lines, SyntaxTree p_tree, std::vector<base::Diagnostic> p_diagnostics) {
+	base::DiagnosticSink sink;
+	for (base::Diagnostic &diagnostic : p_diagnostics) {
+		sink.report(std::move(diagnostic));
+	}
+	const std::optional<base::ErrorReported> error = sink.reported();
+	return ParsedFile{ p_file, std::move(p_tokens), std::move(p_lines), std::move(p_tree), sink.take(), error };
+}
+
 } // namespace
 
 size_t ParsedFile::heap_bytes() const {
@@ -109,7 +120,7 @@ std::shared_ptr<const ParsedFile> parse(base::FileId p_file, std::shared_ptr<con
 		// gave, the lexer's first (compiler.cpp:33-37).
 		sort_by_offset(diagnostics);
 		SyntaxTree tree = parser.take_tree();
-		return std::make_shared<const ParsedFile>(ParsedFile{ p_file, std::move(lexed.tokens), std::move(lines), std::move(tree), std::move(diagnostics) });
+		return std::make_shared<const ParsedFile>(made(p_file, std::move(lexed.tokens), std::move(lines), std::move(tree), std::move(diagnostics)));
 	}
 }
 
@@ -125,7 +136,7 @@ std::shared_ptr<const ParsedFile> parse_expression(base::FileId p_file, std::sha
 	}
 	sort_by_offset(diagnostics);
 	SyntaxTree tree = parser.take_tree();
-	return std::make_shared<const ParsedFile>(ParsedFile{ p_file, std::move(lexed.tokens), base::LineTable(p_text->text()), std::move(tree), std::move(diagnostics) });
+	return std::make_shared<const ParsedFile>(made(p_file, std::move(lexed.tokens), base::LineTable(p_text->text()), std::move(tree), std::move(diagnostics)));
 }
 
 } // namespace petrichor::compiler::syntax
