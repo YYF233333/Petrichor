@@ -1,10 +1,9 @@
--- The acceptance check imports Problems.Goals even for executable problems.
-import Problems.Goals
-
-/-!
-Problem P90: `corek-trace`, the runs of tests/exec/runs.txt on Lean's Core-K
-semantics. The manifest (P90.json) states the task and its acceptance.
+/-
+`corek-trace`: the runs of tests/exec/runs.txt on Lean's Core-K semantics,
+the cases the C++ executor runs (tests/exec/test_runs.cpp).
 -/
+import CoreE.Trace
+import CoreK.Text
 
 namespace KTrace
 open CoreK CoreE

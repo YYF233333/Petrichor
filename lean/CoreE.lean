@@ -44,3 +44,4 @@ import CoreE.Proof.GenOpArms
 import CoreE.Proof.GenWait
 import CoreE.Proof.Witness
 import CoreE.Proof.Preserves
+import CoreE.Proof.Axioms
