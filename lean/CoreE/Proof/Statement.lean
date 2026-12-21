@@ -1,7 +1,7 @@
 /-
-The pilot's equivalence theorem, stated; not proved yet. `Cleanup.lean` and
-`Order.lean` hold the parts that are. That the lowering passes Core-K
-admission is checked per fixture (`MainE.lean`), not proved.
+The pilot's equivalence theorem, stated. `Problems/Theorem2.lean` proves it
+(`lowering_preserves`) from the solved problems. That the lowering passes
+Core-K admission is checked per fixture (`MainE.lean`), not proved.
 -/
 import CoreE.Trace
 import CoreE.Lower
