@@ -1,11 +1,13 @@
 #include "adapter/pet_script.h"
 
 #include "adapter/admit.h"
+#include "adapter/build.h"
 #include "adapter/exec_test.h"
 #include "adapter/pet_language.h"
 #include "adapter/runtime.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
+#include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
@@ -384,7 +386,7 @@ TypedArray<Dictionary> PetScript::_get_script_method_list() const {
 }
 
 PackedStringArray PetLoader::_get_recognized_extensions() const {
-	return PackedStringArray({ "petk" });
+	return PackedStringArray({ "pet", "petk" });
 }
 
 bool PetLoader::_handles_type(const StringName &p_type) const {
@@ -392,10 +394,8 @@ bool PetLoader::_handles_type(const StringName &p_type) const {
 }
 
 String PetLoader::_get_resource_type(const String &p_path) const {
-	if (p_path.get_extension().to_lower() != "petk") {
-		return String();
-	}
-	return PetScript::get_class_static();
+	const String extension = p_path.get_extension().to_lower();
+	return extension == "pet" || extension == "petk" ? String(PetScript::get_class_static()) : String();
 }
 
 Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {
@@ -421,8 +421,36 @@ Ref<PetScript> PetScript::of_core_e(const PackedByteArray &p_text, const String 
 	return of_artifact(artifact.data(), artifact.size(), p_origin);
 }
 
+// A .petk is an artifact. A .pet is the artifact that the editor makes of it
+// in its own process as it loads it, or that a game finds where the editor
+// wrote it (build.h).
 Variant PetLoader::_load(const String &p_path, const String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const {
-	const PackedByteArray bytes = FileAccess::get_file_as_bytes(p_path);
+	String path = p_path;
+	if (p_path.get_extension().to_lower() == "pet") {
+#ifdef TOOLS_ENABLED
+		if (Engine::get_singleton()->is_editor_hint()) {
+			const std::vector<Built> built = build_scripts(p_path);
+			if (built.empty()) {
+				UtilityFunctions::push_error(vformat("%s does not load: it is not among the project's scripts", p_path));
+				return ERR_FILE_NOT_FOUND;
+			}
+			for (const std::string &error : built[0].errors) {
+				UtilityFunctions::push_error(godot_string(error));
+			}
+			if (!built[0].errors.empty()) {
+				return ERR_PARSE_ERROR;
+			}
+			const Ref<PetScript> script = PetScript::of_artifact(built[0].artifact.data(), built[0].artifact.size(), p_original_path);
+			return script.is_valid() ? Variant(script) : Variant(ERR_FILE_CORRUPT);
+		}
+#endif
+		path = artifact_path(p_path);
+		if (!FileAccess::file_exists(path)) {
+			UtilityFunctions::push_error(vformat("%s does not load: the editor has not built it to %s, as it does when it runs the project", p_path, path));
+			return ERR_FILE_NOT_FOUND;
+		}
+	}
+	const PackedByteArray bytes = FileAccess::get_file_as_bytes(path);
 	if (FileAccess::get_open_error() != OK) {
 		return FileAccess::get_open_error();
 	}

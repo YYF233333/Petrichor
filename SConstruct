@@ -363,6 +363,10 @@ if "library" in COMMAND_LINE_TARGETS:
     library_env = godot_cpp_env.Clone()
     library_env.Append(CPPPATH=["src/", build_dir + "/gen"])
     library_env.Prepend(LIBS=[exec_library, ops_library])
+    # The editor's library also runs the front end (src/adapter/build.h); a
+    # game's only loads what the editor built.
+    if env["target"] == "editor":
+        library_env.Prepend(LIBS=[compiler_library])
     # The Lean library beside it, which the adapter loads by its name
     # (src/admit/lean_library.py). On macOS of the host's architecture alone,
     # that of the toolchain's Init and Std.

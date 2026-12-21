@@ -5,8 +5,9 @@
 Copies the project to build/exec-project with the libraries that `scons
 library` built, the artifacts that the compiler tests' build encoded and the
 Core-E they were lowered from (build/gen/exec/fixtures), the Core-E that Lean
-rejects (tests/core-e/reject) and tests/exec/runs.txt, lists the extension
-for the engine, and runs the script (main.gd by default) headless at
+rejects (tests/core-e/reject), tests/exec/runs.txt and the front end's sample
+counter.pet, lists the extension for the engine, has the editor build the
+project's scripts, and runs the script (main.gd by default) headless at
 below-normal priority. Exits with Godot's exit code.
 """
 
@@ -50,6 +51,7 @@ def main(argv):
             shutil.copy(os.path.join(fixtures, name), os.path.join(project, "k"))
     shutil.copytree(os.path.join(ROOT, "tests", "core-e", "reject"), os.path.join(project, "reject"))
     shutil.copy(os.path.join(ROOT, "tests", "exec", "runs.txt"), project)
+    shutil.copy(os.path.join(ROOT, "tests", "compiler", "body", "inputs", "counter.pet"), project)
     # The engine loads at startup the extensions that this file lists
     # (core/register_core_types.cpp:404, core/extension/gdextension_manager.cpp:329-341;
     # 6b1d992), as the editor writes it when it finds them. The project has
@@ -57,6 +59,12 @@ def main(argv):
     os.makedirs(os.path.join(project, ".godot"))
     with open(os.path.join(project, ".godot", "extension_list.cfg"), "w", encoding="utf-8", newline="\n") as out:
         out.write("res://petrichor.gdextension\n")
+    # --build-solutions has the editor build as it does before it runs the
+    # project (main/main.cpp:5231-5243, editor/editor_node.cpp:7858-7873;
+    # 6b1d992), which writes each .pet's artifact for the game (src/adapter/build.h).
+    code = run([godot, "--headless", "--build-solutions", "--path", project, "--quit"], 600)
+    if code != 0:
+        return code
     return run([godot, "--headless", "--path", project, "--script", script, *user], 600)
 
 

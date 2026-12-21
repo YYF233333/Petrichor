@@ -1,8 +1,10 @@
+#include "adapter/build.h"
 #include "adapter/exec_test.h"
 #include "adapter/pet_language.h"
 #include "adapter/pet_script.h"
 #include "adapter/runtime.h"
 
+#include <godot_cpp/classes/editor_plugin_registration.hpp>
 #include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/core/class_db.hpp>
@@ -15,6 +17,12 @@ static PetLanguage *language = nullptr;
 static Ref<PetLoader> loader;
 
 static void initialize_petrichor(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		GDREGISTER_INTERNAL_CLASS(PetBuild);
+		EditorPlugins::add_by_type<PetBuild>();
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
@@ -31,6 +39,11 @@ static void initialize_petrichor(ModuleInitializationLevel p_level) {
 }
 
 static void uninitialize_petrichor(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
+		EditorPlugins::remove_by_type<PetBuild>();
+	}
+#endif
 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
 		return;
 	}
