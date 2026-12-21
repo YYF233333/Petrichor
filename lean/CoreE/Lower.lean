@@ -313,6 +313,10 @@ structure GS where
   tys : Array TyId := #[]
   blocks : Array Block := #[]
   outs : Array (Option OutRec) := #[]
+  /-- For the proof only: the configuration each block's code is generated
+  from, where the code is all `gen`'s from one configuration (theorem 2's
+  witness `W`). Nothing reads it to generate code. -/
+  cfgs : Array (Option Cfg) := #[]
   deriving Inhabited
 
 abbrev GenM := StateT GS (Except String)
@@ -347,7 +351,7 @@ def reserve (hint : String) : GenM BlockId := do
   let s ← get
   let b := UInt32.ofNat s.blocks.size
   let blk : Block := { name := s!"{hint}{b}", params := #[], stmts := #[], edge := .jump { block := b, args := #[] } }
-  set { s with blocks := s.blocks.push blk, outs := s.outs.push none }
+  set { s with blocks := s.blocks.push blk, outs := s.outs.push none, cfgs := s.cfgs.push none }
   return b
 
 /-- Block `b` with `params`, carrying `uses`. Its holdings are not written:
@@ -359,6 +363,10 @@ def setBlock (b : BlockId) (params : List (VarId × TyId)) (uses : List VarId)
     let blk : Block := { name, params := params.toArray, stmts := body.1.toArray, edge := body.2,
                          contract := { uses := uses.toArray, facts := facts.toArray } }
     { s with blocks := s.blocks.set! b.toNat blk }
+
+/-- Records that block `b`'s code is generated from `c`. -/
+def record (b : BlockId) (c : Cfg) : GenM Unit :=
+  modify fun s => { s with cfgs := s.cfgs.set! b.toNat (some c) }
 
 def typed (xs : List VarId) : GenM (List (VarId × TyId)) := xs.mapM fun x => do return (x, ← varTyG x)
 
@@ -618,9 +626,10 @@ def openBlock (cx : LCx) (hint : String) (c : Cfg) (extra : List TyId) : GenM Op
     return { block := b, uses, params := ← typed zs, payload := zs, facts := [isRunOf v] }
   | none => return { block := b, uses, params := ← typed zs, payload := zs }
 
-/-- Fills block `ob` with `body`, the code for its configuration. -/
-def fill (ob : Opened) (body : List Stmt × Edge) : GenM Unit :=
+/-- Fills block `ob` with `body`, the code `gen` generates from `c`. -/
+def fill (ob : Opened) (c : Cfg) (body : List Stmt × Edge) : GenM Unit := do
   setBlock ob.block ob.params ob.uses body ob.facts
+  record ob.block c
 
 /-- The operands of the stop self-check (§8.2.3 point 5) at `c`: the run's
 context and Σ's `rt.task_plan`, where the entry may run in run(t). Core-E's
@@ -635,7 +644,8 @@ def planVar (cx : LCx) (c : Cfg) : Option (VarId × UInt32) :=
 go(), run(t) -> chk(t) }`; `chk` loads `plan(t)` and goes to `go` where it is
 `Empty`, to `halt(r)` where it is `Full(r)`. `c` is the configuration at the
 check; `halt` stops from it. -/
-def planned (cx : LCx) (c : Cfg) (cv : VarId) (s : UInt32) (goBody : List Stmt × Edge) (halt : Opened) :
+def planned (cx : LCx) (c : Cfg) (cv : VarId) (s : UInt32) (goCfg : Cfg) (goBody : List Stmt × Edge)
+    (halt : Opened) :
     GenM (List Stmt × Edge) := do
   let some sto := cx.sig.storages[s.toNat]? | throw "no storage rt.task_plan"
   need sto.pres.isEmpty "rt.task_plan has a read precondition"
@@ -644,13 +654,13 @@ def planned (cx : LCx) (c : Cfg) (cv : VarId) (s : UInt32) (goBody : List Stmt �
   let pty := slotTy cx.sig s
   need (pty != noRef) "Empty+ of rt.task_plan's content is not declared"
   let go ← openBlock cx "go" c []
-  fill go goBody
+  fill go goCfg goBody
   let ck ← openBlock cx "chk" { c with runCtx := some cv } [tref]
   let pl ← fresh "plan" pty
   let r ← fresh "r" (sto.content)
-  fill ck ([.load pl pty (opRef sto.name s) #[.var (ck.payload.headD 0)]],
+  setBlock ck.block ck.params ck.uses ([.load pl pty (opRef sto.name s) #[.var (ck.payload.headD 0)]],
     .case (.var pl) #[{ tag := "Empty", binds := #[], target := { block := go.block, args := #[] } },
-      { tag := "Full", binds := #[r], target := { block := halt.block, args := #[.var r] } }])
+      { tag := "Full", binds := #[r], target := { block := halt.block, args := #[.var r] } }]) ck.facts
   let i ← fresh "i" (cx.sig.findTy .int)
   let t ← fresh "t" tref
   return ([], .case (.var cv) #[{ tag := "sync", binds := #[i], target := { block := go.block, args := #[] } },
@@ -762,6 +772,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let co : Cfg := { base with ctl := .ret (rs.map Atom.var), held := mergeHeld r (r.uses ++ rs ++ hs),
                                     gam := forget base.gam (base.live.filter (!r.uses.contains ·)) }
         setBlock ob (← typed (rs ++ hs)) r.uses (← gen cx co)
+        record ob co
       return body
     | .join defs x => do
       need (defs.all fun (_, ps, _) => ps.all fun (_, t, _) => cx.sig.subsetTy t) "a join parameter has a type outside the subset"
@@ -813,6 +824,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
                                  joins, sk := [outF] }
         have : body.sz ≤ Expr.defsSz defs := Expr.sz_le_defs hmem
         setBlock j.block (← typed ys) j.uses (← gen cx ch)
+        record j.block ch
       let body ← gen cx { c with ctl := .eval x, joins, sk := [outF] }
       match ((← get).outs[ob.toNat]?).join with
       | none => pure ()
@@ -822,6 +834,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let co : Cfg := { baseOut with ctl := .ret (rs.map Atom.var), held := mergeHeld r (r.uses ++ rs ++ hs),
                                        gam := forget baseOut.gam (live.filter (!r.uses.contains ·)) }
         setBlock ob (← typed (rs ++ hs)) r.uses (← gen cx co)
+        record ob co
       return body
     | .replace x y => do
       let a ← resolve cx c (.var x)
@@ -890,7 +903,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let cb : Cfg := { base with ctl := .eval body, held := refineS base.held x ob.payload
                                       gam := bindG base.gam xs (ob.payload.map Atom.var) }
           have : body.sz ≤ Expr.armsSz arms := Expr.sz_le_arms hmem
-          fill ob (← gen cx cb)
+          fill ob cb (← gen cx cb)
           let zs ← tys.mapM (fresh "c")
           return ({ tag, binds := zs.toArray, target := { block := ob.block, args := (zs.map Atom.var).toArray } } : Arm)
         return ([], .case (.var x) armsK.toArray)
@@ -954,7 +967,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     -- The checks first: where one is false, the op is the error its row names, at its site.
     let bads ← (← raisers cx (opChecks cx (.prim q) as)).mapM fun ⟨(f, r), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
-      fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+      fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
       pure (f, bad.block)
     wrapChecks cx c bads [] (.pure x rt (primRef q) as.toArray :: ss, ed)
   | .exec (.full ty) _ as => do
@@ -982,13 +995,13 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let x ← fresh "t" rt
     -- `Full` goes on with the content; `Empty` is the family's error at the op's site.
     let got ← openBlock cx "got" c [sto.content]
-    fill got (← gen cx { c with ctl := .ret (got.payload.map Atom.var) })
+    fill got { c with ctl := .ret (got.payload.map Atom.var) } (← gen cx { c with ctl := .ret (got.payload.map Atom.var) })
     let bad ← openBlock cx "bad" c []
-    fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+    fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
     let z ← fresh "o" sto.content
     let bads ← (← raisers cx (opChecks cx (.load s) as)).mapM fun ⟨(f, r), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
-      fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+      fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
       pure (f, bad.block)
     wrapChecks cx c bads [] ([.load x rt (opRef sto.name s) as.toArray],
       .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad.block, args := #[] } },
@@ -1039,8 +1052,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let gives := (cx.sig.ownPos ce.outputs).toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
           let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
           match planVar cx cy with
-          | some (cv, s) => fill ob (← gen cx { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) })
-          | none => fill ob (← gen cx cy)
+          | some (cv, s) => fill ob { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) } (← gen cx { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) })
+          | none => fill ob cy (← gen cx cy)
           pure ob.block
         | k => do
           need ((exitOf cx k).isSome) s!"the contract has no {k.tag} exit"
@@ -1052,12 +1065,12 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let eb := exitBy cx { c1 with runCtx := ran } k [] c1.held
           let ob ← openBlock cx k.tag eb tys
           let ce' := exitBy cx eb k (ob.payload.map Atom.var) eb.held
-          fill ob (← gen cx ce')
+          fill ob ce' (← gen cx ce')
           pure ob.block
       return ({ tag := x.kind.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
     let bads ← (← raisers cx (opChecks cx (.direct f) as)).mapM fun ⟨(fc, r), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
-      fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+      fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
       pure (fc, bad.block)
     wrapChecks cx c bads [] ([], .call (.op (opRef ke.name f)) as.toArray l arms.toArray)
   | .exec (.swapIn s) l as => do
@@ -1074,7 +1087,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let (ss, ed) ← gen cx (retVar { c with gam := forget c.gam (movedVars c.held [new]) } x held)
     let bads ← (← raisers cx (opChecks cx (.swapIn s) as)).mapM fun ⟨(f, r), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
-      fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+      fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
       pure (f, bad.block)
     wrapChecks cx c bads [] (.swap x rt (opRef sto.name s) as.dropLast.toArray (some new) :: ss, ed)
   | .exec (.swapOut s) l as => do
@@ -1088,7 +1101,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let (ss, ed) ← gen cx (retVar c x held)
     let bads ← (← raisers cx (opChecks cx (.swapOut s) as)).mapM fun ⟨(f, r), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
-      fill bad (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+      fill bad { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
       pure (f, bad.block)
     wrapChecks cx c bads [] (.swap x rt (opRef sto.name s) as.toArray none :: ss, ed)
   | .exec (.ask r) l as => do
@@ -1106,8 +1119,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let gives := (cx.sig.ownPos y.payload).toList.map fun j => (c.lvl, ob.payload.getD j.toNat 0)
           let cy : Cfg := { c1 with ctl := .ret (ob.payload.map Atom.var), held := c1.held ++ gives }
           match planVar cx cy with
-          | some (cv, s) => fill ob (← gen cx { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) })
-          | none => fill ob (← gen cx cy)
+          | some (cv, s) => fill ob { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) } (← gen cx { cy with ctl := .plan cv s (.ret (ob.payload.map Atom.var)) })
+          | none => fill ob cy (← gen cx cy)
           pure ob.block
         | k => do
           let kind := if k == .fault then ExitKind.fault else .stop
@@ -1115,14 +1128,14 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
           let eb := exitBy cx c1 kind [] c1.held
           let ob ← openBlock cx y.tag eb tys
           let ce := exitBy cx eb kind (ob.payload.map Atom.var) eb.held
-          fill ob (← gen cx ce)
+          fill ob ce (← gen cx ce)
           pure ob.block
       return ({ tag := y.tag, binds := zs.toArray, target := { block := target, args := (zs.map Atom.var).toArray } } : Arm)
     let run : List Stmt × Edge := ([], .ask (opRef rq.name r) as.toArray l arms.toArray)
     if _h0 : cx.quiet r = true then return run else
     let bads ← (← raisers cx (opChecks cx (.ask r) as)).mapM fun ⟨(f, r'), _hq⟩ => do
       let bad ← openBlock cx "bad" c []
-      fill bad (← gen cx { c with ctl := .exec (.ask r') l [.lit (.loc l)] })
+      fill bad { c with ctl := .exec (.ask r') l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r') l [.lit (.loc l)] })
       pure (f, bad.block)
     wrapChecks cx c bads [] run
   | .park t l => do
@@ -1136,12 +1149,12 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     -- A wait that resumes is checked for a planned stop, as is one about to
     -- begin (the `await` frame's return).
     match planVar cx co with
-    | some (cv, s) => fill ok (← gen cx { co with ctl := .plan cv s (.ret (ok.payload.map Atom.var)) })
-    | none => fill ok (← gen cx co)
+    | some (cv, s) => fill ok { co with ctl := .plan cv s (.ret (ok.payload.map Atom.var)) } (← gen cx { co with ctl := .plan cv s (.ret (ok.payload.map Atom.var)) })
+    | none => fill ok co (← gen cx co)
     let eb := exitBy cx c .stop [] c.held
     let st ← openBlock cx "stopped" eb [reasonTy cx]
     let ce := exitBy cx eb .stop (st.payload.map Atom.var) eb.held
-    fill st (← gen cx ce)
+    fill st ce (← gen cx ce)
     -- A wake too deep for the call key's precondition raises its error at the
     -- await's site instead of resuming (§8.2.3 point 5).
     let deep ← match cx.sig.callPres with
@@ -1149,7 +1162,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
       | [pr] => do
         let ⟨r, _hq⟩ ← raiser cx pr.fault
         let db ← openBlock cx "deep" c []
-        fill db (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
+        fill db { c with ctl := .exec (.ask r) l [.lit (.loc l)] } (← gen cx { c with ctl := .exec (.ask r) l [.lit (.loc l)] })
         pure (some { block := db.block, args := #[] })
       | _ => throw "the call key has more than one precondition"
     let z ← fresh "v" rt
@@ -1160,20 +1173,20 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let halt : GenM Opened := do
       let eb := exitBy cx { c with runCtx := some cv } .stop [] c.held
       let hb ← openBlock cx "halt" eb [reasonTy cx]
-      fill hb (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
+      fill hb (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held) (← gen cx (exitBy cx eb .stop (hb.payload.map Atom.var) eb.held))
       pure hb
     match _hn : next with
     | .ret as => do
       let hb ← halt
-      planned cx c cv s (← gen cx { c with ctl := .ret as }) hb
+      planned cx c cv s { c with ctl := .ret as } (← gen cx { c with ctl := .ret as }) hb
     | .done as => do
       let hb ← halt
       let rest ← returnRest cx c as
-      planned cx c cv s (← gen cx (exitBy cx c .ok as rest)) hb
+      planned cx c cv s (exitBy cx c .ok as rest) (← gen cx (exitBy cx c .ok as rest)) hb
     -- A park's own blocks come before the check's.
     | .park t l => do
       let body ← gen cx { c with ctl := .park t l }
-      planned cx c cv s body (← halt)
+      planned cx c cv s { c with ctl := .park t l } body (← halt)
   | .clean [] next =>
     match next with
     | .ret as => gen cx { c with ctl := .ret as }
@@ -1195,7 +1208,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     -- A released value's names retire with its holding.
     let nb : Cfg := { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] }
     let n ← openBlock cx "rel" nb []
-    fill n (← gen cx nb)
+    fill n nb (← gen cx nb)
     -- The request takes its class without type arguments, or a base class: a
     -- `view` gives it the held value as that type first.
     let pt := (rq.params[0]?).getD noRef
@@ -1247,6 +1260,7 @@ def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
     let ctxVar := ((xs.zip e.params).find? fun (_, _, t) => cx.sig.kindOf t == .ctx).map (·.1)
     let c0 : Cfg := { ctl := .eval e.body, gam, held, joins := [], lvl := 0, sk := [], ctxVar }
     setBlock b0 (← typed xs) [] (← gen cx c0)
+    record b0 c0
   let ((), s) ← go.run {}
   return { name := e.name, typeParams := #[], inputs := c.inputs, outputs := c.outputs, blocks := s.blocks, vars := s.names }
 
