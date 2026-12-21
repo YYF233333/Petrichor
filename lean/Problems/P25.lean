@@ -31,7 +31,7 @@ private theorem stepE_not_done (p : EProgram) (e : EEntry) (s : State) (inp : In
     NotDone (stepE p e s inp).status := by
   have hs : NotDone s.status := by rw [hr]; exact trivial
   simp only [stepE, hr]
-  dsimp only [evalE, retTo, execE, cleanE, doJump, raise, exitAll, exitWith]
+  dsimp only [evalE, retTo, execE, cleanE, takeOver, doJump, raise, exitAll, exitWith]
   repeat' first
     | exact hs
     | exact trivial

@@ -10,8 +10,9 @@ value a `swap` takes out of a slot that owns its content, and by an input
 position the contract `take`s. It is handed over by a request's `take`
 position, by storing into an owning slot, and by a `give` position of the `ok`
 exit. `case` re-records the scrutinee's holding on its payload, or drops it on
-an arm without payload; `Full` re-records its operand's holding on the result.
-Re-recording gives the holding a new tag, so the old value no longer carries it.
+an arm without payload; `Full` re-records its operand's holding on the result;
+a `join` parameter re-records its argument's. Re-recording gives the holding a
+new tag, so the old value no longer carries it.
 
 Cleanup (§8.2.1, §4.3.1). Leaving a scope normally keeps the holdings of its
 result values, moving them to the enclosing level, and releases the rest of
@@ -307,6 +308,17 @@ def rerecord (held : List HoldE) (t t' : Nat) (w : Value) (ty : TyId → TyId) :
 /-- The tag of `v`'s holding, if the frame has it. -/
 def heldTag (held : List HoldE) (v : EV) : Option Nat := v.tag.filter fun t => held.any (·.tag == t)
 
+/-- `join` parameters take their arguments `vs`: the parameter at position `i`
+takes over the holding its argument carries under the new tag `st.tags + i`,
+as `case` and `Full` re-record, so a value the argument was read from no
+longer carries it. -/
+def takeOver (st : State) (vs : List EV) : State × List EV :=
+  ({ st with held := st.held.map (fun h => match vs.findIdx? (·.tag == some h.tag) with
+                 | some i => { h with tag := st.tags + i }
+                 | none => h),
+             tags := st.tags + vs.length },
+   vs.zipIdx.map fun (v, i) => if (heldTag st.held v).isSome then { v with tag := some (st.tags + i) } else v)
+
 /-- Values handed to the top frame. -/
 def retTo (st : State) (vs : List EV) : State :=
   let one (f : EV → State) : State :=
@@ -510,7 +522,8 @@ def cleanE (st : State) (inp : Input) : List Nat → Next → State
       match defs.find? (·.1 == h) with
       | some (_, ps, body) =>
         if ps.length == vs.length then
-          { st with ctl := .eval body, env := EEnv.bind st.env (ps.map (·.1)) vs }
+          let (st, ws) := takeOver st vs
+          { st with ctl := .eval body, env := EEnv.bind st.env (ps.map (·.1)) ws }
         else st.stuck .badOp
       | none => st.stuck .noBlock
     | _ => st.stuck .noBlock
