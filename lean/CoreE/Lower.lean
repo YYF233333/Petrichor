@@ -415,6 +415,15 @@ def heldVar (held : List (Nat × VarId)) : Atom → Bool
   | .var x => held.any (·.2 == x)
   | .lit _ => false
 
+/-- No operand reads a variable whose type carries a holding after the holding
+moved: an operand read before a later one moved it is stale by the time the op
+runs (§8.2.1, a moved name is not used again). -/
+def unmoved (cx : LCx) (c : Cfg) (as : List Atom) : GenM Bool := do
+  for a in as do
+    if let .var y := a then
+      if cx.sig.owns (← varTyG y) && !heldVar c.held a then return false
+  return true
+
 def opRef (name : String) (ref : UInt32) : OpRef := { name, args := #[], ref }
 
 def primRef (q : Prim) : OpRef := opRef q.name (UInt32.ofNat q.idx)
@@ -848,7 +857,9 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .op o l done rest :: k =>
       match as, rest with
       | [a], x :: xs => gen cx { c with ctl := .eval x, sk := .op o l (done ++ [a]) xs :: k }
-      | [a], [] => gen cx { c with ctl := .exec o l (done ++ [a]), sk := k }
+      | [a], [] => do
+        need (← unmoved cx c (done ++ [a])) "an operand is used after its holding moved"
+        gen cx { c with ctl := .exec o l (done ++ [a]), sk := k }
       | _, _ => arityErr
     | .await l :: k =>
       match as with
