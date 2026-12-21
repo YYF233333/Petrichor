@@ -481,11 +481,6 @@ private theorem bads_build (d : Step cx c) (hc : c.ctl = .exec o l as) (hr : c.c
     · exact ⟨q.val.2, hq.2, q.property, empty_target ho⟩
     · exact ht fb hm
 
-private abbrev Code := List Stmt × Edge
-
-private def Implements (cx : LCx) (c : Cfg) (code : Code) (sf : GS) : Prop :=
-  Impl cx (sf.entry cx) sf.T sf.W c code.1 code.2
-
 private def RunOp (cx : LCx) (c : Cfg) (code : Code) (sf : GS) : Prop :=
   OpImpl cx (sf.entry cx) sf.T sf.W c [] code.1 code.2
 

@@ -1,7 +1,7 @@
 /-
 Theorem 2, step 3: a wait (`park`), and what follows the wake.
 -/
-import CoreE.Proof.Case
+import CoreE.Proof.Reply
 
 namespace CoreE
 open CoreK
@@ -9,37 +9,6 @@ open CoreK
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {es : Array Entry} {h : THost} {σ : Nat → VarId} {st : State} {c : Cfg}
   {fr : CoreK.Frame} {vs : List EVar} {blk : Block}
-
-private theorem bind_fresh (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : ∀ todo n, c.ctl ≠ .clean todo n) {z : VarId} (hz : z ∉ c.live)
-    (hin : ∀ b, ke.blocks[0]? = some b → z ∉ b.params.toList.map (·.1)) (v : Value) :
-    Agrees cx ke T W eid σ st c { fr with env := Env.bind fr.env [z] [v] } vs := by
-  have keep := keeps_bindK (x := Match.ctx σ st c fr) (ys := [z]) (ws := [v])
-    (V := c.live) (n := st.tags) (vsE := vs) (by simpa using hz)
-    (fun x _ ev he t ht => A.envTags x.toNat ev t he ht)
-  refine { A with
-    agree := Agree.keep keep A.agree (fun _ hv => hv) (fun _ _ _ ha => mem_live_gam ha)
-    vals := ?_
-    envSize := by simp [A.envSize]
-    kont := ?_
-    runCtx := ?_ }
-  · intro a ha
-    have hm : σ a.tag ∈ c.held.map (·.2) := by
-      rw [← LRel.vars A.held]
-      exact List.mem_map_of_mem (List.mem_map_of_mem ha)
-    have hne : σ a.tag ≠ z := fun e => hz (e ▸ mem_live_held hm)
-    simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using A.vals a ha
-  · have hk := A.kont
-    unfold KontOk at hk ⊢
-    cases e : c.ctl <;> rw [e] at hk
-    case clean todo n => exact absurd e (hc todo n)
-    all_goals
-      obtain ⟨vf, hvf, kr⟩ := hk
-      exact ⟨vf, hvf, KontRel.keep keep kr (fun _ hm => mem_live_sk hm) hvf A.kontTags⟩
-  · intro cv hcv
-    obtain ⟨⟨b, hb, hm⟩, k, n, he, hv, hk⟩ := A.runCtx cv hcv
-    have hne : cv ≠ z := fun e => hin b hb (e ▸ hm)
-    exact ⟨⟨b, hb, hm⟩, k, n, he, by simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using hv, hk⟩
 
 /-- The arm first binds its payload, then passes it to the block parameter.
 Both writes preserve the variables the waiting frame still needs. -/
@@ -60,12 +29,12 @@ private theorem park_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
     rw [A.envSize]
     exact (S.lowered.binds _ _ htb).1 _ hym
   have hreg : ∀ todo n, c.ctl ≠ .clean todo n := by simp [hc]
-  have Az := bind_fresh A hreg hz
-    (fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hzB _ (by simp)) v
-  have Ay := bind_fresh Az hreg hy (by
+  obtain ⟨Az, -⟩ := bind_fresh A hreg (zs := [z]) (by simpa using hz)
+    (fun b0 h0 => by simpa using (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hzB _ (by simp)) [v]
+  obtain ⟨Ay, -⟩ := bind_fresh Az hreg (zs := [y]) (by simpa using hy) (by
     intro b0 h0
     have hne := (S.lowered.inputs _ _ _ hb h0).1 _ ht
-    exact (S.lowered.inputs _ _ _ htb h0).2.1 (fun e => hne (UInt32.toNat_inj.mp e)) _ hym) v
+    simpa using (S.lowered.inputs _ _ _ htb h0).2.1 (fun e => hne (UInt32.toNat_inj.mp e)) _ hym) [v]
   let f : CoreK.Frame :=
     { fr with block := t.block.toNat, pc := 0, env := Env.bind (Env.bind fr.env [z] [v]) [y] [v] }
   refine ⟨f, ?_, rfl, rfl, { Ay with }, ?_, ?_, ?_⟩
@@ -139,23 +108,7 @@ private theorem deep_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
           todo := fun _ _ h => by cases h
           ctlTags := by simp [Ctl.evs, EV.Below] }
 
-private theorem sim_park {x : State × List Event} {k : CoreK.State × List Event}
-    (hlen : k.1.stack.length = 1)
-    (step : SimRelSoon cx ke T W eid es h (tE cx.p cx.e h x) (tK (kprog cx es) h k)) :
-    SimOne cx ke T W eid es h x k := by
-  right
-  rcases step with hr | ⟨ho, hl, hr⟩
-  · refine ⟨0, hr, ?_⟩
-    intro i hi
-    obtain rfl := Nat.eq_zero_of_le_zero hi
-    exact ⟨Or.inl rfl, fun _ => hlen⟩
-  · refine ⟨1, hr, ?_⟩
-    intro i hi
-    rcases show i = 0 ∨ i = 1 by omega with rfl | rfl
-    · exact ⟨Or.inl rfl, fun _ => hlen⟩
-    · exact ⟨Or.inr ho, fun _ => hl⟩
-
-private theorem returned (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)
+private theorem returned_one (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .ret [.var y]) (hs : st.status = ks.status)
     (hv : VAgree (Match.ctx σ st c fr) { v } (.var y)) (hpc : fr.pc = 0) (hw : W fr.block = some c)
     (store : Store) :
@@ -191,7 +144,7 @@ private theorem resumed (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W e
   rcases plan_cases A with ⟨hk, he⟩ | ⟨cv, s, n, hk, ⟨he, hcv⟩ | ⟨he, hcv⟩⟩
   · simp only [hk] at hw
     simp only [he, goOn]
-    exact Or.inl (returned S.lowered A hc hs hv hpc hw store)
+    exact Or.inl (returned_one S.lowered A hc hs hv hpc hw store)
   · -- A wait runs only in run(t) (`Impl.park`), so the context is not sync(i).
     obtain ⟨_, k, _, _, hk', hkc⟩ := A.runCtx cv (planVar_ctx hk)
     rw [hctx, List.mem_singleton] at hkc
@@ -264,7 +217,7 @@ theorem step_park : CaseGoal fun _ st => ∃ t, st.ctl = .park t := by
   have hev : eventK (kprog cx es) ks = some (.park t.v) := by
     simp [eventK, hkr, hstack, hblk, hpc, hed, ht]
   have hwait : waitsK (kprog cx es) ks = true := by simp [waitsK, hkr, hstack, hblk, hpc, hed]
-  apply sim_park (by simp [hstack])
+  apply sim_soon (by simp [hstack])
   -- Both machines ask the host with the same pending event and keep the
   -- same trace, including when the host gives no answer.
   suffices both : ∀ inp tr', SimRelSoon cx ke T W eid es h (stepE cx.p cx.e st inp, tr')

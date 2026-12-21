@@ -1306,4 +1306,11 @@ theorem recorded_at {cx : LCx} {s t sf : GS} {lo b : Nat} {co : Cfg} (h : Record
   rw [hb]
   exact h b co hl (hc'.symm.trans hc)
 
+/-- A block's statements and edge. -/
+abbrev Code := List Stmt × Edge
+
+/-- `code` implements `c` in the final state `sf`. -/
+def Implements (cx : LCx) (c : Cfg) (code : Code) (sf : GS) : Prop :=
+  Impl cx (sf.entry cx) sf.T sf.W c code.1 code.2
+
 end CoreE

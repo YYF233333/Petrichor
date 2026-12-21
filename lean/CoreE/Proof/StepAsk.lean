@@ -165,22 +165,6 @@ private theorem reply_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W
 
 /-! ## Exits and the stop self-check -/
 
-private theorem sim_ask {x : State × List Event} {k : CoreK.State × List Event}
-    (hlen : k.1.stack.length = 1)
-    (step : SimRelSoon cx ke T W eid es h (tE cx.p cx.e h x) (tK (kprog cx es) h k)) :
-    SimOne cx ke T W eid es h x k := by
-  right
-  rcases step with hr | ⟨ho, hl, hr⟩
-  · refine ⟨0, hr, ?_⟩
-    intro i hi
-    obtain rfl := Nat.eq_zero_of_le_zero hi
-    exact ⟨Or.inl rfl, fun _ => hlen⟩
-  · refine ⟨1, hr, ?_⟩
-    intro i hi
-    rcases show i = 0 ∨ i = 1 by omega with rfl | rfl
-    · exact ⟨Or.inl rfl, fun _ => hlen⟩
-    · exact ⟨Or.inr ho, fun _ => hl⟩
-
 private theorem checked_reply (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .ret as) (hs : st.status = .run)
     (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags) (hpc : fr.pc = 0)
@@ -300,7 +284,7 @@ private theorem ask_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
   have hw : waitsK (kprog cx es) (single st.store fr) = true := by
     simp [single, waitsK, hblk, hpc, hed]
   let pending := tr ++ [Event.ask r (evs.map EV.v)]
-  apply sim_ask rfl
+  apply sim_soon rfl
   suffices both : ∀ tr', SimRelSoon cx ke T W eid es h (execE cx.p cx.e st (h pending) (.ask r) evs, tr')
       (execEdge (kprog cx es) (single st.store fr) fr [] (h pending), tr') by
     have hstep (inp : Input) : step (kprog cx es) (single st.store fr) inp =

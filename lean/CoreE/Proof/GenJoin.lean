@@ -18,8 +18,6 @@ private abbrev Defn := Label × List JParam × Expr
 
 private abbrev Taken := List (EVar × VarId)
 
-private abbrev Code := List Stmt × Edge
-
 private abbrev Raw := Label × List VarId × List (Nat × VarId) × JInfo
 
 private def plan (r : Raw) : Plan := ⟨r.2.1, r.2.2.2⟩

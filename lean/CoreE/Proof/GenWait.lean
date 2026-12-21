@@ -6,11 +6,6 @@ import CoreE.Proof.GenFresh
 namespace CoreE
 open CoreK
 
-private abbrev Code := List Stmt × Edge
-
-private def Implements (cx : LCx) (d : Cfg) (body : Code) (sf : GS) : Prop :=
-  Impl cx (sf.entry cx) sf.T sf.W d body.1 body.2
-
 private def Written (cx : LCx) (sf : GS) (b : Nat) : Prop :=
   ∀ d, sf.W b = some d → ∃ blk, sf.blocks[b]? = some blk ∧
     Impl cx (sf.entry cx) sf.T sf.W d blk.stmts.toList blk.edge

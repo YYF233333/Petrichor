@@ -683,6 +683,23 @@ theorem bind_plan (A : Agrees cx ke T W eid σ st c fr vs)
     · exact keep.agree _ _ (fun x hx => live x (mem_atomVars.mpr (by simp [hx]))) (tags _ (by simp [Ctl.evs])) hn
     · exact LRel.keep keep hn live tags
 
+/-- A pair that `SimRelSoon` relates is simulated while Core-K keeps one frame. -/
+theorem sim_soon {x : State × List Event} {k : CoreK.State × List Event}
+    (hlen : k.1.stack.length = 1)
+    (step : SimRelSoon cx ke T W eid es h (tE cx.p cx.e h x) (tK (kprog cx es) h k)) :
+    SimOne cx ke T W eid es h x k := by
+  right
+  rcases step with hr | ⟨ho, hl, hr⟩
+  · refine ⟨0, hr, ?_⟩
+    intro i hi
+    obtain rfl := Nat.eq_zero_of_le_zero hi
+    exact ⟨Or.inl rfl, fun _ => hlen⟩
+  · refine ⟨1, hr, ?_⟩
+    intro i hi
+    rcases show i = 0 ∨ i = 1 by omega with rfl | rfl
+    · exact ⟨Or.inl rfl, fun _ => hlen⟩
+    · exact ⟨Or.inr ho, fun _ => hl⟩
+
 end
 
 end CoreE
