@@ -54,7 +54,7 @@ private theorem out_run {cx : LCx} {c : Cfg} {as : List Atom} {b : BlockId} {liv
       ss = [] ∧ ed = .jump { block := b, args := args.toArray } ∧
       let r : OutRec := ⟨atomVars live, as.map (atomType cx s), (hiddenOf c.held live as).map s.T, holds⟩
       s'.outs[b.toNat]? = some (some r) ∧
-      (s' = s ∨ s' = { s with outs := s.outs.set! b.toNat (some r) }) := by
+      (s' = s ∨ s' = { s with outs := s.outs.setIfInBounds b.toNat (some r) }) := by
   rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
   simp only at hc hk; subst hc hk
   rw [gen.eq_def] at hg
@@ -81,7 +81,7 @@ private theorem out_run {cx : LCx} {c : Cfg} {as : List Atom} {b : BlockId} {liv
       obtain ⟨heq, rfl⟩ := Prod.mk.inj (Except.ok.inj h₄)
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj heq
       refine ⟨rfl, rfl, ?_, .inr rfl⟩
-      simp [Array.set!_eq_setIfInBounds, hb, GS.T, hiddenOf]
+      simp [hb, GS.T, hiddenOf]
     | some r0 =>
       simp only [hr0] at h₄
       obtain ⟨_, t, hn, h₅⟩ := bind_ok h₄
@@ -183,7 +183,7 @@ private theorem out_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {as : List Ato
       cases hi
       exact hrec
     · apply hok.recs i q
-      simpa [Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds, h] using hi
+      simpa [Array.getElem?_setIfInBounds, h] using hi
   · have hgrows := reach.toGrows.trans hkeep.toGrows
     have ht (v : VarId) (hm : v ∈ vs) := hgrows.T_eq hok.toSized (hvs v hm)
     have hlive : live = outLive (fun v => cx.sig.owns (sf.T v)) c.held (vs.map .var) := by
@@ -229,7 +229,7 @@ private def resume (base : Cfg) (r : OutRec) (rs hs : List VarId) : Cfg :=
               gam := forget base.gam (base.live.filter (!r.uses.contains ·)) }
 
 private def install (t : GS) (b : BlockId) (blk : Block) (co : Cfg) : GS :=
-  { t with blocks := t.blocks.set! b.toNat blk, cfgs := t.cfgs.set! b.toNat (some co) }
+  { t with blocks := t.blocks.setIfInBounds b.toNat blk, cfgs := t.cfgs.setIfInBounds b.toNat (some co) }
 
 private theorem case_run {cx : LCx} {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)}
     {s s' : GS} {ss : List Stmt} {ed : Edge}
@@ -413,7 +413,7 @@ private theorem reserve_ok {s t : GS} {b : BlockId} (hok : s.Ok)
     (h : reserve "out" s = .ok (b, t)) :
     t.Ok ∧ b.toNat = s.blocks.size ∧ t.blocks.size = b.toNat + 1 ∧
     t.names.size = s.names.size ∧ t.cfgs[b.toNat]? = some none := by
-  by_cases hlt : noRef.toNat ≤ s.blocks.size
+  by_cases hlt : noRef.toNat ≤ s.blocks.size + 1
   · simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, throw, throwThe,
       MonadExceptOf.throw, StateT.lift, Except.bind, pure, Except.pure] at h
   · simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set, pure,
@@ -455,15 +455,15 @@ private theorem install_ok {t : GS} {b : BlockId} (blk : Block) (co : Cfg) (ht :
     u.Ok ∧ Grows t u ∧ u.blocks.size = t.blocks.size ∧ u.blocks[b.toNat]? = some blk ∧
     u.cfgs[b.toNat]? = some (some co) ∧ Same (b.toNat + 1) t.blocks.size t u := by
   have hsize : (install t b blk co).blocks.size = t.blocks.size := by
-    simp [install, Array.set!_eq_setIfInBounds]
+    simp [install]
   refine ⟨⟨⟨ht.tys, ht.outs.trans hsize.symm, ?_⟩, ht.recs⟩,
     ⟨by simp [install], by simp [install], Nat.le_of_eq hsize.symm, fun _ _ h => h⟩,
     hsize, ?_, ?_, fun i hi _ => ?_⟩
-  · simp [install, Array.set!_eq_setIfInBounds, ht.cfgs]
-  · simp [install, Array.set!_eq_setIfInBounds, hb]
-  · simp [install, Array.set!_eq_setIfInBounds, ht.cfgs, hb]
+  · simp [install, ht.cfgs]
+  · simp [install, hb]
+  · simp [install, ht.cfgs, hb]
   · have hn : b.toNat ≠ i := Nat.ne_of_lt hi
-    simp [install, Array.set!_eq_setIfInBounds, hn]
+    simp [install, hn]
 
 private theorem case_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {x : Expr}
     {arms : List (String × List EVar × Expr)} (hc : c.ctl = .eval (.case x arms))

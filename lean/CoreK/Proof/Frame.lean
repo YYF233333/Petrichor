@@ -183,7 +183,7 @@ theorem block_facts {cx : Ctx} {b : Nat} (hsites : validateSites cx = .ok ()) (h
       have := forIdx_ok hu k hk
       simp only [Array.getElem?_eq_getElem hk, Option.getD_some, he, req_ok] at this
       cases hs : siteOf cx.ds x <;> simp [hs] at this <;>
-        simp [Ctx.inScope, hs, this, Ctx.uses, hlt, hm]
+        simp [Ctx.inScope, Ctx.carries, hs, this, Ctx.uses, hlt, hm]
   · have := forIdx_ok hp k hk
     simpa [Array.getElem?_eq_getElem hk] using this
 
@@ -202,10 +202,10 @@ theorem findArm_of_cover {w : Where} {tags : Array String} {arms : Array Arm}
     ∃ arm, findArm arms tags[k] = some arm := by
   simp only [checkCover, Except.bind_unit_ok] at h
   have := forIdx_ok h.1 k hk
-  simp only [req_ok, beq_iff_eq] at this
-  have hpos : 0 < (arms.filter (·.tag == tags[k]!)).size := by omega
+  simp only [req_ok, beq_iff_eq, Array.getElem?_eq_getElem hk, Option.getD_some] at this
+  have hpos : 0 < (arms.filter (·.tag == tags[k])).size := by omega
   obtain ⟨a, ha⟩ := Array.exists_mem_of_size_pos hpos
-  simp only [Array.mem_filter, getElem!_pos tags k hk] at ha
+  simp only [Array.mem_filter] at ha
   exact Option.isSome_iff_exists.mp (Array.find?_isSome.mpr ⟨a, ha⟩)
 
 theorem findArm_mem {arms : Array Arm} {tag : String} {arm : Arm} (h : findArm arms tag = some arm) :

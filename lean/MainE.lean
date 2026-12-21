@@ -532,6 +532,210 @@ def rejects (file msg : String) : IO Bool := do
   | .ok () => report false path "accepted"
   | .error e => report (e == msg) path e
 
+/-! ## Agreement between Core-E checking and Core-K admission -/
+
+-- Text inserts builtin types and derives join modes. Build the three programs
+-- that omit one of these directly.
+private def missingReason : EProgram :=
+  let c : Contract := {
+    name := "f", typeParams := #[], inputs := #[1], outputs := #[],
+    ctxs := [.run], final := true, delta := none, thread := none, version := none,
+    pre := #[], exits := #[{ kind := .ok }, { kind := .stop }], effects := #[] }
+  let e : EEntry := {
+    name := "f", params := [(0, 1)], outputs := [],
+    body := .seq (.await (.atom (.var 0)) "ℓ") (.ret []), vars := #["t"], labels := #[] }
+  { sigma := { types := #[.tuple #[], .named "Ticket" #[0]], typeDecls := #[], storages := #[],
+               requests := #[], contracts := #[c], entries := #[] }, entries := #[e] }
+
+private def missingFault : EProgram :=
+  let g : Contract := {
+    name := "g", typeParams := #[], inputs := #[], outputs := #[],
+    ctxs := [.sync], delta := none, thread := none, version := none, pre := #[],
+    exits := #[{ kind := .ok }, { kind := .fault }], effects := #[] }
+  let eg : EEntry := { name := "g", params := [], outputs := [], body := .ret [], vars := #[], labels := #[] }
+  let ef := { eg with name := "f", body := .seq (.op (.direct 0) [] "ℓ") (.ret []) }
+  { sigma := { types := #[], typeDecls := #[], storages := #[], requests := #[],
+               contracts := #[g, { g with name := "f" }], entries := #[] }, entries := #[eg, ef] }
+
+private def missingHold : EProgram :=
+  let r : Request := {
+    name := "rel", params := #[0], take := #[0], borrows := #[], yields := false,
+    releases := true, replies := #[{ tag := "ok", payload := #[], kind := .normal }] }
+  let c : Contract := {
+    name := "f", typeParams := #[], inputs := #[], outputs := #[],
+    ctxs := [.sync], delta := none, thread := none, version := none, pre := #[],
+    exits := #[{ kind := .ok }], effects := #[] }
+  let e : EEntry := {
+    name := "f", params := [], outputs := [],
+    body := .join [(0, [(0, 0, .none)], .ret [])] (.ret []), vars := #["y"], labels := #["j"] }
+  { sigma := { types := #[.named "A" #[]], typeDecls := #[.cls "A" none #[] false], storages := #[],
+               requests := #[r], contracts := #[c], entries := #[] }, entries := #[e] }
+
+private structure AdmissionCase where
+  label : String
+  input : Except String EProgram
+  accept : Bool := false
+
+private def admissionCases : List AdmissionCase := [
+  { label := "Gap 1 duplicate entries", input := CoreE.parse "
+    contract f() -> () { ok }
+    f() -> () { return() }
+    f() -> () { return() }" },
+  { label := "Gap 3 ask takes a borrowed argument", input := CoreE.parse "
+    type A = class
+    request rel(A) take [0] releases { ok() }
+    request use2(A, A) take [0] borrow [1] { ok() }
+    contract f(A) -> () { ok }
+    f(x: A) -> () { seq(op[ask use2](x, x) @ℓ, return()) }" },
+  { label := "Gap 4a nested Empty", input := CoreE.parse "
+    contract f() -> () { ok }
+    f() -> () { seq(op[Empty[Empty+int]]() @ℓ, return()) }" },
+  { label := "Gap 4b nested Full", input := CoreE.parse "
+    contract f() -> () { ok }
+    f() -> () { seq(op[Full[Empty+int]](op[Empty[int]]() @ℓ) @ℓ, return()) }" },
+  { label := "Gap 5a carry Full of a borrow", input := CoreE.parse "
+    type A = class
+    contract f(&A, bool) -> () { ok }
+    f(p: &A, b: bool) -> () {
+      let (y) = op[Full[&A]](p) @ℓ in
+      case b {
+        false() -> seq(y, return())
+        true() -> return()
+      }
+    }" },
+  { label := "Gap 5b unpack Full of a borrow", input := CoreE.parse "
+    type A = class
+    contract f(&A) -> () { ok }
+    f(p: &A) -> () {
+      let (y) = op[Full[&A]](p) @ℓ in
+      case y {
+        Empty() -> return()
+        Full(z) -> return()
+      }
+    }" },
+  { label := "Gap 5c carry Empty of a borrow", input := CoreE.parse "
+    type A = class
+    contract f(bool) -> () { ok }
+    f(b: bool) -> () {
+      let (y) = op[Empty[&A]]() @ℓ in
+      case b {
+        false() -> seq(y, return())
+        true() -> return()
+      }
+    }" },
+  { label := "Gap 6a values moves a merged operand", input := CoreE.parse "
+    type A = class
+    storage slot() : A
+    request rel(A) take [0] releases { ok() }
+    contract f(A, bool) -> (Empty+A) { ok }
+    f(x: A, b: bool) -> (Empty+A) {
+      let (a, old) = values(x, op[swapIn slot](x) @ℓ) in
+      seq(
+        case b {
+          false() -> a
+          true() -> a
+        },
+        return(old)
+      )
+    }" },
+  { label := "Gap 6b values consumes an option in a case", input := CoreE.parse "
+    type A = class
+    storage slot() : A
+    request rel(A) take [0] releases { ok() }
+    contract f(A) -> (Empty+A) { ok }
+    f(x: A) -> (Empty+A) {
+      let (y) = op[Full[A]](x) @ℓ in
+      let (a, old) = values(y, case y {
+        Empty() -> op[Empty[A]]() @ℓ
+        Full(z) -> op[swapIn slot](z) @ℓ
+      }) in
+      case a {
+        Empty() -> return(old)
+        Full(w) -> return(old)
+      }
+    }" },
+  { label := "Gap 6c values consumes an option across ask", input := CoreE.parse "
+    type A = class
+    request rel(A) take [0] releases { ok() }
+    request consume(Empty+A) take [0] { ok(int) }
+    contract f(Empty+A) -> (int) { ok }
+    f(y: Empty+A) -> (int) {
+      let (a, n) = values(y, op[ask consume](y) @ℓ) in
+      case a {
+        Empty() -> return(n)
+        Full(w) -> return(n)
+      }
+    }" },
+  { label := "Gap 7a non-owning join parameter takes a holding", input := CoreE.parse "
+    type A = class
+    request rel(A) take [0] releases { ok() }
+    contract f(A) -> () final { ok }
+    f(x: A) -> () {
+      join {
+        j(y: int at x) = return()
+      } in
+      return()
+    }" },
+  { label := "Gap 7b owning join parameter has no holding", input := .ok missingHold },
+  { label := "Gap 8a optional cleanup on planned stop", accept := true, input := CoreE.parse "
+    type A = class
+    type Task = class
+    storage rt.task_plan(Task) : Reason ro
+    request rel(A) take [0] releases { ok() }
+    contract f(Ctx, Empty+A) -> () ctx sync run { ok stop }
+    f(ctx: Ctx, x: Empty+A) -> () { return() }" },
+  { label := "Gap 8b optional cleanup on direct stop", accept := true, input := CoreE.parse "
+    type A = class
+    request rel(A) take [0] releases { ok() }
+    contract g(Ctx) -> () ctx sync run { ok stop }
+    contract f(Ctx, Empty+A) -> () ctx sync run { ok stop }
+    g(ctx: Ctx) -> () { return() }
+    f(ctx: Ctx, x: Empty+A) -> () { seq(op[direct g](ctx) @ℓ, return()) }" },
+  { label := "Gap 9a unrelated locator class", input := CoreE.parse "
+    type A = class
+    type B = class
+    storage ro(B) : bool ro
+    request err(Site) fails Bad { fail(Fault) fault }
+    request req(A) pre @ro(#0) else Bad { ok() }
+    contract f(A) -> () { ok fault }
+    f(a: A) -> () { seq(op[ask req](a) @ℓ, return()) }" },
+  { label := "Gap 9b borrow of a derived locator class", input := CoreE.parse "
+    type B = class
+    type A = class extends B
+    storage ro(B) : bool ro
+    request err(Site) fails Bad { fail(Fault) fault }
+    request req(A) borrow [0] pre @ro(#0) else Bad { ok() }
+    contract f(&A) -> () { ok fault }
+    f(x: &A) -> () { seq(op[ask req](x) @ℓ, return()) }" },
+  { label := "Gap 10a plan locator", input := CoreE.parse "
+    type Task = class
+    storage rt.task_plan(int) : Reason ro
+    contract f(Ctx) -> () ctx sync run { ok stop }
+    f(ctx: Ctx) -> () { return() }" },
+  { label := "Gap 10b plan content", input := CoreE.parse "
+    type Task = class
+    storage rt.task_plan(Task) : int ro
+    contract f(Ctx) -> () ctx sync run { ok stop }
+    f(ctx: Ctx) -> () { return() }" },
+  { label := "Gap 10c Task is a sum", input := CoreE.parse "
+    type Task = int
+    storage rt.task_plan(int) : Reason ro
+    contract f(Ctx) -> () ctx sync run { ok stop }
+    f(ctx: Ctx) -> () { return() }" },
+  { label := "Gap 11a await without Reason", input := .ok missingReason },
+  { label := "Gap 11b direct call without Fault", input := .ok missingFault }
+]
+
+private def checkAdmission (c : AdmissionCase) : IO Bool := do
+  let .ok p := c.input | report false c.label "does not parse"
+  match checkE p with
+  | .error e => report (!c.accept) c.label s!"Core-E rejected: {e}"
+  | .ok () =>
+    if !c.accept then return ← report false c.label "Core-E accepted"
+    match CoreK.check (lowerE p) with
+    | .error v => report false c.label v.show
+    | .ok () => report true c.label "accepted and admitted"
+
 def main (args : List String) : IO UInt32 := do
   if let ["fmt", src, dst] := args then return ← format src dst
   if let ["lower", src] := args then return ← lowerFile src
@@ -546,6 +750,9 @@ def main (args : List String) : IO UInt32 := do
   for (f, msg) in rejectCases do
     total := total + 1
     unless ← rejects f msg do failed := failed + 1
+  for c in admissionCases do
+    total := total + 1
+    unless ← checkAdmission c do failed := failed + 1
   for (f, en, q) in uncheckedCases do
     total := total + 1
     unless ← unchecked f en q do failed := failed + 1

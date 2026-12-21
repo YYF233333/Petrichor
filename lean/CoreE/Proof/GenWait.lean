@@ -128,7 +128,7 @@ private theorem History.newVar (a : History cx c s t P slot) (hw : WF c s)
 private theorem History.reserveBlock {b : BlockId} (a : History cx c s t P)
     (h : reserve hint t = .ok (b, u)) :
     History cx c s u P (some b.toNat) := by
-  by_cases big : noRef.toNat ≤ t.blocks.size
+  by_cases big : noRef.toNat ≤ t.blocks.size + 1
   · simp [reserve, big, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, throw, throwThe,
       MonadExceptOf.throw, StateT.lift, Except.bind, pure, Except.pure] at h
   simp [reserve, big, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set, pure,
@@ -201,28 +201,28 @@ private theorem History.close {cfg : Option Cfg} (a : History cx c s t P (some o
   obtain ⟨l, r, he⟩ := a.reserved i rfl
   have rc : i < t.cfgs.size := by rwa [a.ok.cfgs]
   have shape : ∃ blk : Block, blk.params = ob.params.toArray ∧ blk.stmts = body.1.toArray ∧
-      blk.edge = body.2 ∧ u = { t with blocks := t.blocks.set! i blk, cfgs := t.cfgs.set! i cfg } := by
+      blk.edge = body.2 ∧ u = { t with blocks := t.blocks.setIfInBounds i blk, cfgs := t.cfgs.setIfInBounds i cfg } := by
     cases cfg with
     | some co => cases h; exact ⟨_, rfl, rfl, rfl, rfl⟩
     | none =>
-      have unchanged : t.cfgs.set! i none = t.cfgs := by
+      have unchanged : t.cfgs.setIfInBounds i none = t.cfgs := by
         have val : t.cfgs[i] = none := (Array.getElem?_eq_some_iff.mp he).choose_spec
-        simp [Array.set!, Array.setIfInBounds, rc, ← val]
+        simp [Array.setIfInBounds, rc, ← val]
       rw [unchanged]
       cases h
       exact ⟨_, rfl, rfl, rfl, rfl⟩
   obtain ⟨blk, hp, hs, hed, rfl⟩ := shape
-  have step : Grows t { t with blocks := t.blocks.set! i blk, cfgs := t.cfgs.set! i cfg } :=
+  have step : Grows t { t with blocks := t.blocks.setIfInBounds i blk, cfgs := t.cfgs.setIfInBounds i cfg } :=
     ⟨List.prefix_refl _, List.prefix_refl _, by simp, fun _ _ e => e⟩
   refine ⟨⟨⟨a.ok.tys, by simp [a.ok.outs], by simp [a.ok.cfgs]⟩, a.ok.recs⟩,
     a.grow.trans step, by simp, fun sf g p k => ?_⟩
-  simp only [Array.size_set!] at k ⊢
+  simp only [Array.size_setIfInBounds] at k ⊢
   obtain ⟨prev, w⟩ := a.post sf (step.trans g) p fun j lj rj ne => by
     have ij : i ≠ j := fun e => ne (congrArg some e)
-    simpa only [Array.set!, Array.getElem?_setIfInBounds_ne ij] using k j lj rj (by simp)
+    simpa only [Array.getElem?_setIfInBounds_ne ij] using k j lj rj (by simp)
   obtain ⟨hb, hc, _⟩ := k i l r (by simp)
-  have found : sf.blocks[i]? = some blk := hb.trans (by simp [Array.set!, r])
-  have recorded : sf.W i = cfg := by simp [GS.W, hc, Array.set!, rc]
+  have found : sf.blocks[i]? = some blk := hb.trans (by simp [r])
+  have recorded : sf.W i = cfg := by simp [GS.W, hc, rc]
   refine ⟨⟨prev, ⟨blk, found, hp, hs, hed⟩, recorded⟩, fun j lj rj _ => ?_⟩
   by_cases ij : i = j
   · subst j
@@ -389,6 +389,7 @@ private theorem park_step {ticket : Atom} (hf : GenFreshGoal) (hc : c.ctl = .par
   apply History.finish (body := (ss, ed))
   obtain ⟨task, h₁⟩ := need_bind_ok hg
   obtain ⟨stop, h₂⟩ := need_bind_ok h₁
+  obtain ⟨_, h₂⟩ := need_bind_ok h₂
   cases ticket with
   | lit => cases h₂
   | var q =>
@@ -444,6 +445,8 @@ private theorem History.planned {goBody : Code} (a : History cx c s t P) (hw : W
   | some sto =>
     rw [lookup] at h
     obtain ⟨empty, h⟩ := need_bind_ok h
+    obtain ⟨_, h⟩ := need_bind_ok h
+    obtain ⟨_, h⟩ := need_bind_ok h
     obtain ⟨_, h⟩ := need_bind_ok h
     obtain ⟨_, h⟩ := need_bind_ok h
     obtain ⟨gb, t₁, ho, h⟩ := bind_ok h
@@ -525,6 +528,7 @@ private theorem plan_step (hf : GenFreshGoal) (hc : c.ctl = .plan cv sid next)
   let base : Cfg := { ctl := .plan cv sid next, gam, held, joins, lvl, sk, runCtx, ctxVar }
   rw [gen.eq_def] at hg
   obtain ⟨stop, h⟩ := need_bind_ok hg
+  obtain ⟨_, h⟩ := need_bind_ok h
   clear hg
   have ctx : WaitStart cx base s := ⟨hf, hw, ih, stop, Nat.zero_lt_succ _⟩
   have a := start cx base ok

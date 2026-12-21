@@ -27,6 +27,7 @@ admit one. Scope is local: a block sees its parameters, the variables its
 contract carries over, and what it defines itself.
 -/
 import CoreK.Value
+import Std.Data.HashSet.Lemmas
 
 namespace CoreK
 
@@ -145,7 +146,8 @@ def Program.kindOf (p : Program) (t : TyId) : Kind :=
       | "Site" => .site
       | "Ctx" => .ctx
       | _ => if p.isClass n then .cls (p.classBound n) else .other
-    else if n == "Ticket" && args.size == 1 then .ticket args[0]!
+    else if h : n == "Ticket" && args.size == 1 then
+      .ticket (args[0]'(by have := eq_of_beq (Bool.and_eq_true_iff.mp h).2; omega))
     -- A class with type parameters applied to as many types; `Task` alone is
     -- the class whatever its arguments.
     else if p.classArity n == some args.size then .cls (p.classBound n) else .other
@@ -299,10 +301,15 @@ def varTyAt (e : Entry) : Site → TyId
 
 /-! ## Per-entry context -/
 
+def Entry.useSets (e : Entry) : Array (Std.HashSet VarId) :=
+  e.blocks.map fun blk => Std.HashSet.ofList blk.contract.uses.toList
+
 structure Ctx where
   p : Program
   e : Entry
   ds : Array Site
+  /-- Built once per entry. The equality ties the index to the block contracts. -/
+  useSets : { sets : Array (Std.HashSet VarId) // sets = e.useSets } := ⟨_, rfl⟩
   /-- This entry's contract λ. -/
   c : Contract
   faultTy : TyId
@@ -327,13 +334,23 @@ def Ctx.varName (cx : Ctx) (x : VarId) : String := cx.e.vars[x.toNat]?.getD s!"?
 /-- The variables block `b` carries over from its predecessors. -/
 def Ctx.uses (cx : Ctx) (b : Nat) : Array VarId := ((cx.e.blocks[b]?).map (·.contract.uses)).getD #[]
 
+abbrev Ctx.carries (cx : Ctx) (b : Nat) (x : VarId) : Bool := (cx.uses b).contains x
+
+def Ctx.carriesFast (cx : Ctx) (b : Nat) (x : VarId) : Bool :=
+  cx.useSets.val[b]?.any (·.contains x)
+
+@[csimp] theorem Ctx.carries_eq_fast : Ctx.carries = Ctx.carriesFast := by
+  funext cx b x
+  rw [carries, carriesFast, cx.useSets.property, Entry.useSets, Array.getElem?_map, Ctx.uses]
+  cases cx.e.blocks[b]? <;> simp
+
 /-- `x` is available at position `i` of block `b`: a parameter of `b`, an
 earlier statement of `b`, or a parameter or statement of another block that
 `b` carries over. Arm payload names are never in scope. -/
 def Ctx.inScope (cx : Ctx) (b i : Nat) (x : VarId) : Bool :=
   match siteOf cx.ds x with
-  | .param d _ => d == b || (d != b && (cx.uses b).contains x)
-  | .stmt d j => (d == b && j < i) || (d != b && (cx.uses b).contains x)
+  | .param d _ => d == b || (d != b && cx.carries b x)
+  | .stmt d j => (d == b && j < i) || (d != b && cx.carries b x)
   | _ => false
 
 def Ctx.where_ (cx : Ctx) (b : Nat) : Where :=
@@ -684,10 +701,12 @@ def checkArm (cx : Ctx) (b n : Nat) (S : List VarId) (known : List Fact) (tys : 
 /-- Each tag in `tags` has exactly one arm, and every arm has one of them. -/
 def checkCover (w : Where) (tags : Array String) (arms : Array Arm) : CheckM Unit := do
   forIdx tags.size fun k =>
-    req ((arms.filter (·.tag == tags[k]!)).size == 1) w .inv1 "arm-cover"
-      fun _ => s!"answer {tags[k]!} needs exactly one arm"
+    let tag := tags[k]?.getD ""
+    req ((arms.filter (·.tag == tag)).size == 1) w .inv1 "arm-cover"
+      fun _ => s!"answer {tag} needs exactly one arm"
   forIdx arms.size fun j =>
-    req (tags.contains arms[j]!.tag) w .inv1 "arm-extra" fun _ => s!"no answer {arms[j]!.tag}"
+    let tag := (arms[j]?.getD default).tag
+    req (tags.contains tag) w .inv1 "arm-extra" fun _ => s!"no answer {tag}"
 
 def exitTys (cx : Ctx) (c : Contract) : ExitKind → Array TyId
   | .ok => c.outputs

@@ -55,33 +55,35 @@ where
     expectSym "]"
     return t
 
-mutual
-partial def parseExprs (sg : SigNames) : P (List Expr) := do
-  return (← listOf "(" ")" (parseExpr sg)).toList
+private def exprList (item : P Expr) : P (List Expr) := do
+  return (← listOf "(" ")" item).toList
 
-partial def parseExpr (sg : SigNames) : P Expr := do
-  match ← peek, ← peekAt 1 with
-  | .ident "values", .sym "(" => advance; return .values (← parseExprs sg)
+private def parseExprWith (sg : SigNames) (fuel : Nat) : P Expr := do
+  let fuel + 1 := fuel | P.fail "expected an expression"
+  let t ← peek
+  let child := parseExprWith sg fuel
+  match t, ← peekAt 1 with
+  | .ident "values", .sym "(" => advance; return .values (← exprList child)
   | .ident "let", .sym "(" =>
     advance
     let xs ← listOf "(" ")" do varDef (← ident)
     expectSym "="
-    let e ← parseExpr sg
+    let e ← child
     expectKw "in"
-    return .let_ xs.toList e (← parseExpr sg)
+    return .let_ xs.toList e (← child)
   | .ident "seq", .sym "(" =>
     advance
     expectSym "("
-    let a ← parseExpr sg
+    let a ← child
     expectSym ","
-    let b ← parseExpr sg
+    let b ← child
     expectSym ")"
     return .seq a b
   | .ident "scope", .ident _ =>
     advance
     let name ← ident
     expectSym "{"
-    let e ← parseExpr sg
+    let e ← child
     expectSym "}"
     return .scope name e
   | .ident "op", .sym "[" =>
@@ -89,33 +91,28 @@ partial def parseExpr (sg : SigNames) : P Expr := do
     expectSym "["
     let o ← parseOp sg
     expectSym "]"
-    let es ← parseExprs sg
+    let es ← exprList child
     expectSym "@"
     return .op o es (← parseLoc)
   | .ident "await", .sym "(" =>
     advance
     expectSym "("
-    let e ← parseExpr sg
+    let e ← child
     expectSym ")"
     expectSym "@"
     return .await e (← parseLoc)
   | .ident "case", _ =>
     advance
-    let e ← parseExpr sg
-    expectSym "{"
-    let mut arms := #[]
-    while !(← isSym "}") do
+    let e ← child
+    let arms ← braced do
       let tag ← ident
       let xs ← listOf "(" ")" do varDef (← ident)
       expectSym "->"
-      arms := arms.push (tag, xs.toList, ← parseExpr sg)
-    advance
+      return (tag, xs.toList, ← child)
     return .case e arms.toList
   | .ident "join", .sym "{" =>
     advance
-    expectSym "{"
-    let mut defs := #[]
-    while !(← isSym "}") do
+    let defs ← braced do
       let h ← blockRef (← ident)
       let ps ← listOf "(" ")" do
         let x ← varDef (← ident)
@@ -125,21 +122,20 @@ partial def parseExpr (sg : SigNames) : P Expr := do
         let hold ← if ← isKw "at" then advance; pure (Hold.at (← varRef (← ident))) else pure Hold.none
         return (x, t, hold)
       expectSym "="
-      defs := defs.push (h, ps.toList, ← parseExpr sg)
-    advance
+      return (h, ps.toList, ← child)
     expectKw "in"
-    return .join defs.toList (← parseExpr sg)
+    return .join defs.toList (← child)
   | .ident "jump", .ident _ =>
     advance
     let h ← blockRef (← ident)
-    return .jump h (← parseExprs sg)
-  | .ident "return", .sym "(" => advance; return .ret (← parseExprs sg)
+    return .jump h (← exprList child)
+  | .ident "return", .sym "(" => advance; return .ret (← exprList child)
   | .ident "replace", .sym "(" =>
     advance
     expectSym "("
     let x ← varRef (← ident)
     expectSym ","
-    let e ← parseExpr sg
+    let e ← child
     expectSym ")"
     return .replace x e
   | .ident "fail", .sym "@" =>
@@ -147,16 +143,19 @@ partial def parseExpr (sg : SigNames) : P Expr := do
     expectSym "@"
     let loc ← parseLoc
     expectSym "("
-    let e ← parseExpr sg
+    let e ← child
     expectSym ")"
     return .fail loc e
   | .ident k, _ =>
     if keywords.contains k then P.fail s!"unexpected '{k}'"
     return .atom (← parseAtom)
   | _, _ => return .atom (← parseAtom)
-end
 
-partial def parseEntryE (sg : SigNames) : P EEntry := do
+def parseExpr (sg : SigNames) : P Expr := do parseExprWith sg (← tokenBudget)
+
+def parseExprs (sg : SigNames) : P (List Expr) := exprList (parseExpr sg)
+
+def parseEntryE (sg : SigNames) : P EEntry := do
   modify fun s => { s with vars := #[], varMap := {}, defined := {}, blkMap := {}, blkNames := #[] }
   let name ← ident
   let params ← listOf "(" ")" do
@@ -171,14 +170,14 @@ partial def parseEntryE (sg : SigNames) : P EEntry := do
   let s ← get
   return { name, params := params.toList, outputs := outputs.toList, body, vars := s.vars, labels := s.blkNames }
 
-partial def parseProgramE : P EProgram := do
+def parseProgramE : P EProgram := do
   let mut typeDecls := #[]
   let mut storages := #[]
   let mut requests := #[]
   let mut contracts := #[]
   let mut entries := #[]
   let mut callPres := []
-  repeat
+  for _ in [:(← tokenBudget)] do
     match ← peek, ← peekAt 1 with
     | .eof, _ => break
     | .ident "call", .ident "direct" => advance; advance; callPres ← parsePres
@@ -202,8 +201,14 @@ partial def parseProgramE : P EProgram := do
   let sigma : CoreK.Program := { types := s.types, typeDecls, storages, requests, contracts, callPres, entries := #[] }
   return { sigma, entries }
 
+private theorem body_lt {α β : Type} [SizeOf α] [SizeOf β] {a : α} {b : β}
+    {x : Expr} {xs : List (α × β × Expr)} (h : (a, b, x) ∈ xs) : sizeOf x < sizeOf xs := by
+  have := List.sizeOf_lt_of_mem h
+  simp at this
+  omega
+
 /-- A `join` parameter whose type carries a holding takes its argument's (§8.2.1). -/
-partial def holdsFromTypes (sig : CoreK.Program) : Expr → Expr
+def holdsFromTypes (sig : CoreK.Program) : Expr → Expr
   | .atom a => .atom a
   | .values es => .values (es.map (holdsFromTypes sig))
   | .let_ xs e b => .let_ xs (holdsFromTypes sig e) (holdsFromTypes sig b)
@@ -211,9 +216,13 @@ partial def holdsFromTypes (sig : CoreK.Program) : Expr → Expr
   | .scope n e => .scope n (holdsFromTypes sig e)
   | .op o es l => .op o (es.map (holdsFromTypes sig)) l
   | .await e l => .await (holdsFromTypes sig e) l
-  | .case e arms => .case (holdsFromTypes sig e) (arms.map fun (t, xs, b) => (t, xs, holdsFromTypes sig b))
+  | .case e arms =>
+    .case (holdsFromTypes sig e) (arms.attach.map fun ⟨(t, xs, b), hmem⟩ =>
+      have := body_lt hmem
+      (t, xs, holdsFromTypes sig b))
   | .join defs e =>
-    .join (defs.map fun (h, ps, b) =>
+    .join (defs.attach.map fun ⟨(h, ps, b), hmem⟩ =>
+        have := body_lt hmem
         (h, ps.map (fun (x, t, m) => (x, t, if m == .none && sig.owns t then .append else m)), holdsFromTypes sig b))
       (holdsFromTypes sig e)
   | .jump h es => .jump h (es.map (holdsFromTypes sig))
@@ -222,7 +231,7 @@ partial def holdsFromTypes (sig : CoreK.Program) : Expr → Expr
   | .replace x e => .replace x (holdsFromTypes sig e)
 
 /-- `op[direct f]` with `f` a contract's index becomes the index of its entry. -/
-partial def linkDirect (ix : UInt32 → Except String UInt32) : Expr → Except String Expr
+def linkDirect (ix : UInt32 → Except String UInt32) : Expr → Except String Expr
   | .atom a => pure (.atom a)
   | .values es => .values <$> es.mapM (linkDirect ix)
   | .let_ xs e b => return .let_ xs (← linkDirect ix e) (← linkDirect ix b)
@@ -234,9 +243,14 @@ partial def linkDirect (ix : UInt32 → Except String UInt32) : Expr → Except 
       | o => pure o
     return .op o (← es.mapM (linkDirect ix)) l
   | .await e l => return .await (← linkDirect ix e) l
-  | .case e arms => return .case (← linkDirect ix e) (← arms.mapM fun (t, xs, b) => return (t, xs, ← linkDirect ix b))
+  | .case e arms =>
+    return .case (← linkDirect ix e) (← arms.attach.mapM fun ⟨(t, xs, b), hmem⟩ =>
+      have := body_lt hmem
+      return (t, xs, ← linkDirect ix b))
   | .join defs e =>
-    return .join (← defs.mapM fun (h, ps, b) => return (h, ps, ← linkDirect ix b)) (← linkDirect ix e)
+    return .join (← defs.attach.mapM fun ⟨(h, ps, b), hmem⟩ =>
+      have := body_lt hmem
+      return (h, ps, ← linkDirect ix b)) (← linkDirect ix e)
   | .jump h es => .jump h <$> es.mapM (linkDirect ix)
   | .ret es => .ret <$> es.mapM (linkDirect ix)
   | .fail l e => .fail l <$> linkDirect ix e
@@ -285,7 +299,7 @@ def showAtom : Atom → String
   | .lit l => showLit l
 
 /-- Prints `x` at indentation `n`; continuation lines are indented from `n`. -/
-partial def showExpr (n : Nat) : Expr → String
+def showExpr (n : Nat) : Expr → String
   | .atom a => showAtom e a
   | .values es => "values(" ++ commas (es.map (showExpr n)) ++ ")"
   | .let_ xs x body =>
@@ -296,12 +310,14 @@ partial def showExpr (n : Nat) : Expr → String
   | .await x l => "await(" ++ showExpr n x ++ ") @" ++ l
   | .case x arms =>
     "case " ++ showExpr n x ++ " {\n" ++
-      String.join (arms.map fun (tag, xs, b) =>
+      String.join (arms.attach.map fun ⟨(tag, xs, b), hmem⟩ =>
+        have := body_lt hmem
         ind (n + 1) ++ tag ++ "(" ++ commas (xs.map (varName e)) ++ ") -> " ++ showExpr (n + 1) b ++ "\n") ++
       ind n ++ "}"
   | .join defs x =>
     "join {\n" ++
-      String.join (defs.map fun (h, ps, b) =>
+      String.join (defs.attach.map fun ⟨(h, ps, b), hmem⟩ =>
+        have := body_lt hmem
         ind (n + 1) ++ labelName e h ++ "(" ++
           commas (ps.map fun (y, t, hold) => varName e y ++ ": " ++ showTy p.sigma.types t ++
             (match hold with
@@ -325,5 +341,7 @@ def EProgram.print (p : EProgram) : String := Id.run do
     out := out ++ s!"{e.name}({commas (e.params.map fun (x, t) => varName e x ++ ": " ++ ty t)}) -> ({commas (e.outputs.map ty)}) \{\n"
     out := out ++ ind 1 ++ showExpr p e 1 e.body ++ "\n}\n"
   return out
+
+export EProgram (print)
 
 end CoreE

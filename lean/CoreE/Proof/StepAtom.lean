@@ -117,7 +117,7 @@ theorem step_atom {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
         have hin : v ∈ vs := by
           have := M.wellScoped _ hc
           refine Classical.byContradiction fun hn => ?_
-          simp [scopeOk, hn] at this
+          simp [Scope.scopeOk, hn] at this
         obtain ⟨ev, h1, h2⟩ := M.agree v hin a' hres
         exact ⟨ev, h1, h2⟩
       | lit l =>

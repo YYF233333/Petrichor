@@ -83,7 +83,7 @@ theorem step_values {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Op
       | silent hs hi => cases hs <;> simp_all
       | _ => simp_all)
     (fun _ => ⟨rfl, .nil⟩)
-    (fun vs ls h => by simpa [scopeOk, scopeOks, FrameOk, except_bind_ok, and_comm] using h)
+    (fun vs ls h => by simpa [Scope.scopeOk, Scope.scopeOks, FrameOk, except_bind_ok, and_comm] using h)
     (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
 
 theorem step_let {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
@@ -98,11 +98,11 @@ theorem step_let {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Optio
       | _ => simp_all)
     (fun _ => ⟨rfl, rfl⟩)
     (fun vs ls h => by
-      simp only [scopeOk, except_bind_ok] at h
+      simp only [Scope.scopeOk, except_bind_ok] at h
       obtain ⟨h1, h2⟩ := h
       cases hb : bindNames cx.e vs xs with
-      | error _ => rw [hb] at h2; cases h2
-      | ok vs' => rw [hb] at h2; exact ⟨⟨vs', hb, h2⟩, h1⟩)
+      | error _ => simp only [hb] at h2; cases h2
+      | ok vs' => simp only [hb] at h2; exact ⟨⟨vs', hb, h2⟩, h1⟩)
     (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz]; omega)
 
 theorem step_seq {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
@@ -116,7 +116,7 @@ theorem step_seq {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Optio
       | silent hs hi => cases hs <;> simp_all
       | _ => simp_all)
     (fun _ => rfl)
-    (fun vs ls h => by simpa [scopeOk, FrameOk, except_bind_ok, and_comm] using h)
+    (fun vs ls h => by simpa [Scope.scopeOk, FrameOk, except_bind_ok, and_comm] using h)
     (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz]; omega)
 
 theorem step_await {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
@@ -130,7 +130,7 @@ theorem step_await {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opt
       | silent hs hi => cases hs <;> simp_all
       | _ => simp_all)
     (fun _ => trivial)
-    (fun vs ls h => by simpa [scopeOk, FrameOk] using h)
+    (fun vs ls h => by simpa [Scope.scopeOk, FrameOk] using h)
     (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz])
 
 theorem step_fail {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
@@ -144,7 +144,7 @@ theorem step_fail {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
       | silent hs hi => cases hs <;> simp_all
       | _ => simp_all)
     (fun _ => trivial)
-    (fun vs ls h => by simpa [scopeOk, FrameOk] using h)
+    (fun vs ls h => by simpa [Scope.scopeOk, FrameOk] using h)
     (by simp [depth]) rfl (by simp [Expr.sz, Frame.sz])
 
 theorem step_op {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
@@ -159,7 +159,7 @@ theorem step_op {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option
       | silent hs hi => cases hs <;> simp_all
       | _ => simp_all)
     (fun _ => ⟨rfl, rfl, .nil⟩)
-    (fun vs ls h => by simpa [scopeOk, scopeOks, FrameOk, except_bind_ok, and_comm] using h)
+    (fun vs ls h => by simpa [Scope.scopeOk, Scope.scopeOks, FrameOk, except_bind_ok, and_comm] using h)
     (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
 
 theorem step_jump {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
@@ -176,9 +176,9 @@ theorem step_jump {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Opti
     (fun _ => ⟨rfl, rfl, .nil⟩)
     (fun vs ls h => by
       by_cases hl : lb ∈ ls
-      · simp [scopeOk, hl, scopeOks, except_bind_ok] at h
+      · simp [Scope.scopeOk, hl, Scope.scopeOks, except_bind_ok] at h
         exact ⟨⟨hl, h.2⟩, h.1⟩
-      · simp [scopeOk, hl] at h
+      · simp [Scope.scopeOk, hl] at h
         cases h)
     (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
 
@@ -193,7 +193,7 @@ theorem step_ret {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Optio
       | silent hs hi => cases hs <;> simp_all
       | _ => simp_all)
     (fun _ => ⟨rfl, .nil⟩)
-    (fun vs ls h => by simpa [scopeOk, scopeOks, FrameOk, except_bind_ok, and_comm] using h)
+    (fun vs ls h => by simpa [Scope.scopeOk, Scope.scopeOks, FrameOk, except_bind_ok, and_comm] using h)
     (by simp [depth]) rfl (by simp [Expr.sz, Expr.szs, Frame.sz]; omega)
 
 end CoreE

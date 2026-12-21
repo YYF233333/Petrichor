@@ -46,12 +46,12 @@ private theorem open_ok {cx : LCx} {c : Cfg} {s t : GS} {good : Opened}
   · cases hb'
   next hlt =>
     cases hb'
-    have hl := Nat.lt_trans (Nat.lt_of_not_ge hlt) noRef.toNat_lt_size
+    have hl := Nat.lt_trans (Nat.lt_of_succ_lt (Nat.lt_of_not_ge hlt)) noRef.toNat_lt_size
     exact ⟨UInt32.toNat_ofNat_of_lt hl, _, rfl⟩
 
 private theorem set_ok {b : BlockId} {uses : List VarId} {body : List Stmt × Edge} {facts : List Fact}
     {s t : GS} {u : Unit} (h : setBlock b [] uses body facts s = .ok (u, t)) :
-    ∃ blk, t = { s with blocks := s.blocks.set! b.toNat blk } ∧
+    ∃ blk, t = { s with blocks := s.blocks.setIfInBounds b.toNat blk } ∧
       blk.params = #[] ∧ blk.stmts.toList = body.1 ∧ blk.edge = body.2 := by
   cases h
   exact ⟨_, rfl, rfl, List.toList_toArray, rfl⟩
@@ -131,7 +131,7 @@ theorem wrapChecks_ok : GenWrapGoal := by
         exact (hold b (by rwa [← hs.outs])).trans hb
       · obtain ⟨tail, htail⟩ := hr.blocksPre
         simp only [ht, Array.toList_push] at htail
-        simp only [hfinal, Array.toList_set!, ← htail, List.append_assoc, hgood]
+        simp only [hfinal, Array.toList_setIfInBounds, ← htail, List.append_assoc, hgood]
         rw [List.set_append_right _ _ (by simp)]
         exact List.prefix_append _ _
       · have hpre : s.cfgs.toList <+: t.cfgs.toList := by simp [ht]
@@ -228,7 +228,7 @@ private theorem reserve_ok {hint : String} {b : BlockId} (hs : s.Ok)
     (h : reserve hint s = .ok (b, t)) :
     b.toNat = s.blocks.size ∧ t.Ok ∧ Grows s t ∧ t.blocks.size = s.blocks.size + 1 ∧
       Same lo s.blocks.size s t := by
-  by_cases hlt : noRef.toNat ≤ s.blocks.size
+  by_cases hlt : noRef.toNat ≤ s.blocks.size + 1
   · simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, throw, throwThe,
       MonadExceptOf.throw, StateT.lift, Except.bind, pure, Except.pure] at h
   simp [reserve, hlt, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set, pure,
@@ -268,15 +268,15 @@ private theorem fill_bad {ob : Opened} {ss : List Stmt} {ed : Edge} (hs : s.Ok)
     ∃ blk, t.blocks[ob.block.toNat]? = some blk ∧ blk.params = #[] ∧ blk.stmts.toList = ss ∧ blk.edge = ed := by
   let blk : Block := { name := (s.blocks[ob.block.toNat]?.map (·.name)).getD "", params := ob.params.toArray,
                        stmts := ss.toArray, edge := ed, contract := { uses := ob.uses.toArray, facts := ob.facts.toArray } }
-  have ht : t = { s with blocks := s.blocks.set! ob.block.toNat blk, cfgs := s.cfgs.set! ob.block.toNat (some c) } :=
+  have ht : t = { s with blocks := s.blocks.setIfInBounds ob.block.toNat blk, cfgs := s.cfgs.setIfInBounds ob.block.toNat (some c) } :=
     (Prod.mk.inj (Except.ok.inj h).symm).2
   subst t
   refine ⟨⟨⟨hs.tys, by simp [hs.outs], by simp [hs.cfgs]⟩, hs.recs⟩, ⟨by simp, by simp, by simp, fun _ _ hr => hr⟩,
     by simp, ?_, ?_, blk, ?_, by simp [blk, hp], by simp [blk], rfl⟩
   · intro i hi
-    simp [Array.set!, Ne.symm hi]
-  · simp [Array.set!, hs.cfgs, hb]
-  · simp [Array.set!, hb]
+    simp [Ne.symm hi]
+  · simp [hs.cfgs, hb]
+  · simp [hb]
 
 def raiseCfg (c : Cfg) (l : String) (r : UInt32) : Cfg :=
   { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
@@ -359,6 +359,9 @@ private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Raiser cx)}
     rw [List.mapM_cons] at h
     obtain ⟨fr, v, head, hrest⟩ := bind_ok h
     simp only at head
+    obtain ⟨_, _, hget, head⟩ := bind_ok head
+    cases hget
+    obtain ⟨_, head⟩ := need_bind_ok head
     obtain ⟨⟨r, hq⟩, w, hr, hr'⟩ := bind_ok head
     simp only at hr'
     obtain ⟨he, rfl⟩ := raiser_ok hr
@@ -622,6 +625,7 @@ private theorem full_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
   rw [exec_eq hc, gen.eq_def] at hg
   dsimp only at hg
   cases hk : cx.sig.kindOf ty <;> rw [hk] at hg <;> try contradiction
+  obtain ⟨_, hg⟩ := need_bind_ok hg
   rcases as with _ | ⟨a, _ | ⟨_, _⟩⟩ <;> try contradiction
   dsimp only at hg
   obtain ⟨_, w, hfit, rest⟩ := bind_ok hg
@@ -639,7 +643,7 @@ private theorem empty_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
   rw [exec_eq hc, gen.eq_def] at hg
   dsimp only at hg
   cases hk : cx.sig.kindOf ty <;> rw [hk] at hg <;> try contradiction
-  dsimp only at hg
+  obtain ⟨_, hg⟩ := need_bind_ok hg
   obtain ⟨he, rest⟩ := need_bind_ok hg
   obtain rfl := List.isEmpty_iff.mp he
   obtain ⟨x, u, hfr, hbody⟩ := bind_ok rest
@@ -696,6 +700,7 @@ private theorem prim_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {q : Prim}
   subst w
   obtain ⟨ht, h3⟩ := need_bind_ok h2
   obtain ⟨x, u', hfr, hbody⟩ := bind_ok h3
+  rw [emitStmt_eq] at hbody
   obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
   exact op_ok wrap hf hc rfl ih hs hw hfr hgen (List.Subset.refl _) (fun _ => held_same hw x)
     (.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray)
@@ -721,6 +726,7 @@ private theorem swapIn_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {id : UInt32}
       obtain ⟨_, h3⟩ := need_bind_ok h2
       obtain ⟨held, h4⟩ := need_bind_ok h3
       obtain ⟨x, u, hfr, hbody⟩ := bind_ok h4
+      rw [emitStmt_eq] at hbody
       obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
       refine op_ok wrap hf hc rfl ih hs hw hfr hgen (forget_names c _) ?_
         (.swap x (slotTy cx.sig id) (opRef sto.name id) as.dropLast.toArray (some new))
@@ -746,6 +752,7 @@ private theorem swapOut_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {id : UInt32
     obtain ⟨len, rfl⟩ := args_ok ha
     obtain ⟨_, h3⟩ := need_bind_ok h2
     obtain ⟨x, u, hfr, hbody⟩ := bind_ok h3
+    rw [emitStmt_eq] at hbody
     obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
     refine op_ok wrap hf hc rfl ih hs hw hfr hgen (List.Subset.refl _) ?_
       (.swap x (slotTy cx.sig id) (opRef sto.name id) as.toArray none)
