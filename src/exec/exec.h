@@ -69,6 +69,9 @@ enum class ValueKind {
 class Host {
 public:
 	virtual ~Host() = default;
+	// Whether the program's Σ is the one the host runs, before any row is
+	// bound. A host that runs whatever Σ a program declares need not check.
+	virtual bool check_sigma(const Image &, std::string &) { return true; }
 	virtual bool bind_storage(const Image &p_image, uint32_t p_storage, StorageFns &r_fns, std::string &r_error) = 0;
 	virtual bool bind_request(const Image &p_image, uint32_t p_request, const std::vector<k::TyId> &p_static_args, RequestFn &r_fn, std::string &r_error) = 0;
 };
@@ -79,7 +82,7 @@ struct LoadError {
 		NOT_ADMITTED, // No checker of this build admitted the program.
 		MALFORMED, // An index, count or width that the program's own tables contradict.
 		UNSUPPORTED, // A construct this executor does not run yet.
-		UNBOUND, // The host has no storage family or request of the program's.
+		UNBOUND, // The host has no storage family, request or call key of the program's as it declares them.
 	};
 	Kind kind;
 	std::string detail;

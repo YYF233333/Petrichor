@@ -166,6 +166,10 @@ struct Printer {
 		return out + " }";
 	}
 
+	std::string call_key() const {
+		return a.program.call_pres.empty() ? "" : "call direct" + pres(a.program.call_pres);
+	}
+
 	std::string program() const {
 		const Program &p = a.program;
 		std::string out;
@@ -185,9 +189,7 @@ struct Printer {
 		for (const Request &r : p.requests) {
 			out += request(r) + "\n";
 		}
-		if (!p.call_pres.empty()) {
-			out += "call direct" + pres(p.call_pres) + "\n";
-		}
+		out += call_key().empty() ? "" : call_key() + "\n";
 		for (const Contract &c : p.contracts) {
 			out += "contract " + s(c.name) + type_params(c.type_params) + "(" + types(c.inputs) + ") -> (" + types(c.outputs) + ")";
 			if (c.ctxs.size() == 1) {
@@ -337,6 +339,10 @@ std::string print_storage(const Artifact &p_artifact, uint32_t p_storage) {
 
 std::string print_request(const Artifact &p_artifact, uint32_t p_request) {
 	return Printer{ p_artifact }.request(p_artifact.program.requests[p_request]);
+}
+
+std::string print_call_key(const Artifact &p_artifact) {
+	return Printer{ p_artifact }.call_key();
 }
 
 } // namespace petrichor::exec

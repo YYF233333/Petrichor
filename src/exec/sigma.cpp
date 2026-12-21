@@ -1,0 +1,176 @@
+#include "exec/sigma.h"
+
+#include "exec/print.h"
+#include "ops/ops.h"
+
+namespace petrichor::exec {
+
+namespace {
+
+using ops::SigmaRow;
+
+bool starts_with(std::string_view p_text, std::string_view p_prefix) {
+	return p_text.substr(0, p_prefix.size()) == p_prefix;
+}
+
+struct Checker {
+	const Image &image;
+	const EngineFacts &engine;
+	std::string &error;
+
+	const k::Program &p = image.program();
+
+	bool fail(const std::string &p_line, const std::string &p_why) {
+		error = "Σ: " + p_line + ": " + p_why;
+		return false;
+	}
+
+	const k::TypeDecl::Cls *class_named(std::string_view p_name) const {
+		for (const k::TypeDecl &d : p.type_decls) {
+			const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
+			if (c && image.str(c->name) == p_name) {
+				return c;
+			}
+		}
+		return nullptr;
+	}
+
+	std::string types_text(const std::vector<k::TyId> &p_types) const {
+		if (p_types.size() == 1) {
+			return image.type_text(p_types[0]);
+		}
+		std::string text = "(";
+		for (size_t i = 0; i < p_types.size(); i++) {
+			text += (i ? ", " : "") + image.type_text(p_types[i]);
+		}
+		return text + ")";
+	}
+
+	// The texts of the row's type variables, in the order of
+	// SigmaRow::variables, for the program's row with static argument
+	// `p_argument` whose own types are `p_types` (a storage's locators and
+	// content, a request's arguments). False where the run time has no row
+	// of that argument.
+	bool variables(const SigmaRow &p_row, std::string_view p_argument, const std::vector<k::TyId> &p_types, std::vector<std::string> &r_texts) const {
+		const std::string_view argument = p_row.argument, base = p_row.base;
+		// The static arguments that name no type.
+		if (argument == "K" && !ops::find_fault(p_argument)) {
+			return false;
+		}
+		if (base == "member") {
+			// member[C.s] of member s of the language's class C, of the type
+			// the program gives it.
+			const size_t dot = p_argument.rfind('.');
+			if (dot == std::string_view::npos || dot + 1 == p_argument.size() || !starts_with(p_argument, "script.") || !class_named(p_argument.substr(0, dot)) || p_types.empty()) {
+				return false;
+			}
+			r_texts = { std::string(p_argument.substr(0, dot)), image.type_text(p_types.back()) };
+			return true;
+		}
+		if (base == "task.start") {
+			// task.start[E] of the program's entry E on its receiver C, whose
+			// task gives E's results R.
+			for (const k::Contract &c : p.contracts) {
+				if (image.str(c.name) == p_argument && c.inputs.size() >= 2) {
+					r_texts = { image.type_text(c.inputs[1]), c.outputs.empty() ? "()" : types_text(c.outputs) };
+					return true;
+				}
+			}
+			return false;
+		}
+		if (base == "task.detach") {
+			// The class whose instance keeps the task.
+			if (p_types.size() < 2 || !class_named(image.type_text(p_types[1]))) {
+				return false;
+			}
+			r_texts = { image.type_text(p_types[1]) };
+			return true;
+		}
+		if (base == "task.wait_signal") {
+			const std::optional<std::string> payload = engine.signal_payload(p_argument);
+			r_texts = { payload.value_or("") };
+			return payload.has_value();
+		}
+		// A row of ops.txt whose static argument or variables this loader
+		// does not know: it has no line for it.
+		return !*p_row.variables && (argument.empty() || argument == "K");
+	}
+
+	// The program's row named `p_name` against the run time's line for it.
+	bool row(SigmaRow::Table p_table, const std::string &p_name, const std::string &p_line, const std::vector<k::TyId> &p_types) {
+		const std::optional<ops::SigmaName> found = ops::find_sigma_name(p_name);
+		if (!found) {
+			return fail(p_line, "the run time has no " + p_name);
+		}
+		if (!found->row) {
+			// An engine method's request.
+			const std::vector<std::string> lines = p_table == SigmaRow::Table::REQUEST ? engine.method_lines(found->argument) : std::vector<std::string>();
+			if (lines.empty()) {
+				return fail(p_line, "this engine has no method " + std::string(found->argument) + " that Σ spells");
+			}
+			for (const std::string &line : lines) {
+				if (line == p_line) {
+					return true;
+				}
+			}
+			return fail(p_line, "the run time's line is " + lines[0]);
+		}
+		std::vector<std::string> texts;
+		if (found->row->table != p_table || !variables(*found->row, found->argument, p_types, texts)) {
+			return fail(p_line, "the run time has no " + p_name);
+		}
+		const std::string expected = ops::sigma_line(*found->row, found->argument, texts);
+		return expected == p_line || fail(p_line, "the run time's line is " + expected);
+	}
+
+	bool run() {
+		for (uint32_t i = 0; i < p.storages.size(); i++) {
+			const k::Storage &st = p.storages[i];
+			std::vector<k::TyId> types = st.locators;
+			types.push_back(st.content);
+			if (!row(SigmaRow::Table::STORAGE, image.str(st.name), image.storage_text(i), types)) {
+				return false;
+			}
+		}
+		for (uint32_t i = 0; i < p.requests.size(); i++) {
+			const k::Request &r = p.requests[i];
+			if (!row(SigmaRow::Table::REQUEST, image.str(r.name), image.request_text(i), r.params)) {
+				return false;
+			}
+		}
+		// The call key: the run time checks the depth before each call (spec
+		// §4.1.3), which Σ makes the program do.
+		const ops::Call *direct = ops::find_call("direct");
+		const std::string key = print_call_key(image.artifact());
+		const std::string expected = direct ? ops::sigma_row(SigmaRow::Table::CALL, uint32_t(direct - ops::CALLS)).line : "";
+		bool calls = false;
+		for (const k::Entry &e : p.entries) {
+			for (const k::Block &b : e.blocks) {
+				calls = calls || b.edge.kind() == k::Edge::CALL;
+			}
+		}
+		if (key.empty() ? calls : key != expected) {
+			return fail(key.empty() ? "call direct" : key, "the run time's call key is " + expected);
+		}
+		// What the program takes an engine class to derive from.
+		for (const k::TypeDecl &d : p.type_decls) {
+			const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
+			if (!c || !c->base || starts_with(image.str(c->name), "script.")) {
+				continue;
+			}
+			const std::string &name = image.str(c->name), &base = image.str(*c->base);
+			if (name == "Task" || !engine.derives(name, base)) {
+				return fail("type " + name + " = class extends " + base, "this engine's " + name + " does not derive from " + base);
+			}
+		}
+		return true;
+	}
+};
+
+} // namespace
+
+bool check_sigma(const Image &p_image, const EngineFacts &p_engine, std::string &r_error) {
+	return Checker{ p_image, p_engine, r_error }.run();
+}
+
+} // namespace petrichor::exec

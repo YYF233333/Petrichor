@@ -14,5 +14,8 @@ std::string print_type(const k::Artifact &p_artifact, k::TyId p_type);
 // The line of a Σ③ or Σ⑤ row, without its newline.
 std::string print_storage(const k::Artifact &p_artifact, uint32_t p_storage);
 std::string print_request(const k::Artifact &p_artifact, uint32_t p_request);
+// The line of the call key, `call direct pre ...`, or "" where Σ gives it no
+// precondition.
+std::string print_call_key(const k::Artifact &p_artifact);
 
 } // namespace petrichor::exec

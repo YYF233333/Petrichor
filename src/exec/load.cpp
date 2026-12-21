@@ -1117,6 +1117,10 @@ public:
 		if (!load_types()) {
 			return false;
 		}
+		std::string foreign;
+		if (!host.check_sigma(image, foreign)) {
+			return fail(LoadError::UNBOUND, foreign);
+		}
 		for (uint32_t i = 0; i < p.storages.size(); i++) {
 			storage_index.try_emplace(s(p.storages[i].name), i);
 		}

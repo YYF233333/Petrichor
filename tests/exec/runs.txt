@@ -17,10 +17,11 @@
 #
 # The cases are the run cases of lean/MainE.lean, on the Core-K that
 # `coree-test lower` gives for tests/core-e (in exec/k/lowered), those of
-# lean/Main.lean, and the executor's own on names outside ASCII (spec §1.3.1:
+# lean/Main.lean, the executor's own on names outside ASCII (spec §1.3.1:
 # lowered/unicode-names.k, lowered/exists-names.k and exec/k/names.k, which
-# is tests/exec/e/names.e lowered); the build checks each expectation against
-# Lean's semantics (corek-trace). Left out: the cases whose host answers outside Σ
+# is tests/exec/e/names.e lowered), and runs of the functions of the front
+# end's samples (exec/k/front) that the host cannot enter; the build checks
+# each expectation against Lean's semantics (corek-trace). Left out: the cases whose host answers outside Σ
 # (tests/core-e/wrongtype.e) and the runs of programs that admission rejects;
 # the executor assumes both away.
 
@@ -632,8 +633,70 @@ reply 0
 reply 0
 expect 取(4); load member.script.A∃B.n[obj1]=Empty; rt.fail.SlotEmpty(site); release(obj9); release(obj1) => fault(fault3) gives []
 
-case exec/k/names.k script.计数.host.加 sync0 obj1 2
+case exec/k/names.k script.计数.extends.加 sync0 obj1 2
 store rt.binding_live[obj1]=true
 store rt.depth[]=0
 store member.script.计数.数量[obj1]=7
 expect load member.script.计数.数量[obj1]=Full(7); swap member.script.计数.数量[obj1]:9<-Full(7); load member.script.计数.数量[obj1]=Full(9) => ok(9) gives []
+
+case exec/k/front/s01-operators.k script.Ops.arith sync0 obj1 7 2
+expect  => ok(9223372036854775805) gives []
+
+case exec/k/front/s01-operators.k script.Ops.arith sync0 obj1 7 0
+reply 0 fault5
+expect rt.fail.IntDivByZero(site) => fault(fault5) gives []
+
+case exec/k/front/s01-operators.k script.Ops.compare sync0 obj1 3 2
+expect  => ok(false) gives []
+
+case exec/k/front/s02-control.k script.Control.classify sync0 obj1 5
+expect  => ok(6) gives []
+
+case exec/k/front/s02-control.k script.Control.count_down sync0 obj1 3
+expect  => ok(2) gives []
+
+case exec/k/front/s02-control.k script.Control.grid sync0 obj1 2 3
+expect  => ok(6) gives []
+
+case exec/k/front/s03-members.k script.Members.hit sync0 obj1 4
+store rt.binding_live[obj1]=true
+store member.script.Members.hits[obj1]=0
+store member.script.Members.alive[obj1]=true
+store member.script.Members.limit[obj1]=3
+expect load member.script.Members.hits[obj1]=Full(0); swap member.script.Members.hits[obj1]:1<-Full(0); load member.script.Members.limit[obj1]=Full(3); swap member.script.Members.limit[obj1]:-1<-Full(3); load member.script.Members.limit[obj1]=Full(-1); swap member.script.Members.alive[obj1]:false<-Full(true); load member.script.Members.alive[obj1]=Full(false) => ok(false) gives []
+
+case exec/k/front/s04-engine.k script.Engine.frame sync0 obj1
+store rt.object_alive[obj1]=true
+reply 0 obj2 ; rt.object_alive[obj1]=true rt.object_alive[obj2]=true
+reply 0 7
+expect engine.call.Node.get_tree(obj1); engine.call.SceneTree.get_frame(obj2) => ok(7) gives []
+
+case exec/k/front/s04-engine.k script.Engine.ready_now sync0 obj1
+store rt.object_alive[obj1]=true
+reply 0 false ; rt.object_alive[obj1]=true
+expect engine.call.Node.is_inside_tree(obj1) => ok(false) gives []
+
+case exec/k/front/s05-tasks.k script.Tasks.wait_frames run3 obj1
+store rt.object_alive[obj1]=true
+reply 0 obj2 ; rt.object_alive[obj1]=true rt.object_alive[obj2]=true
+reply 0 ticket4 ; rt.object_alive[obj1]=true rt.object_alive[obj2]=true
+resume () ; rt.object_alive[obj1]=true rt.object_alive[obj2]=true
+reply 0 obj2 ; rt.object_alive[obj1]=true rt.object_alive[obj2]=true
+reply 0 ticket5 ; rt.object_alive[obj1]=true rt.object_alive[obj2]=true
+resume () ; rt.object_alive[obj1]=true rt.object_alive[obj2]=true
+expect engine.call.Node.get_tree(obj1); load rt.task_plan[obj3]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj3]=Empty; load rt.task_plan[obj3]=Empty; await ticket4; load rt.task_plan[obj3]=Empty; engine.call.Node.get_tree(obj1); load rt.task_plan[obj3]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj3]=Empty; load rt.task_plan[obj3]=Empty; await ticket5; load rt.task_plan[obj3]=Empty; load rt.task_plan[obj3]=Empty => ok() gives []
+
+case exec/k/front/s06-names.k script.in.res_3a_2f_2ftest_2epet.create sync0 obj1
+store rt.binding_live[obj1]=true
+store member.script.in.res_3a_2f_2ftest_2epet.new[obj1]=1
+expect load member.script.in.res_3a_2f_2ftest_2epet.new[obj1]=Full(1) => ok(2) gives []
+
+case exec/k/front/s07-unicode.k script.计数器.加一 sync0 obj1 2
+store rt.binding_live[obj1]=true
+store member.script.计数器.次数[obj1]=5
+expect load member.script.计数器.次数[obj1]=Full(5); swap member.script.计数器.次数[obj1]:7<-Full(5); load member.script.计数器.次数[obj1]=Full(7) => ok(7) gives []
+
+case exec/k/front/counter.k script.Counter.step sync0 obj1 4
+store rt.binding_live[obj1]=true
+store member.script.Counter.count[obj1]=5
+expect load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4) => ok(4) gives []
