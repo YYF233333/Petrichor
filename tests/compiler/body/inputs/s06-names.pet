@@ -1,0 +1,14 @@
+extends Node
+
+var new := 1
+
+func create() -> int:
+	var L0_1 := new
+	var t := L0_1 + 1
+	return t
+
+func _ready() -> void:
+	new = create()
+
+func words(seq: int, values: int, scope: int, op: int, join: int, case: int, let: int, fail: int, jump: int, ctx: int) -> int:
+	return seq + values + scope + op + join + case + let + fail + jump + ctx

@@ -2,7 +2,7 @@ type Object = class
 type RefCounted = class extends Object
 type script.计数 = class extends RefCounted
 storage member.script.计数.数量(script.计数): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared
+storage rt.binding_live(Object): bool ro shared empty BindingTerminated
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
 request rt.fail.CallDepth(Site) fails CallDepth { failed(Fault) fault }

@@ -8,43 +8,43 @@ contract script.Control.class.new(Ctx, script.Control) -> () ctx sync final { ok
 contract script.Control.classify(Ctx, script.Control, int) -> (int) delta 1 { ok fault stop }
 contract script.Control.count_down(Ctx, script.Control, int) -> (int) delta 1 { ok fault stop }
 contract script.Control.grid(Ctx, script.Control, int, int) -> (int) delta 1 { ok fault stop }
-block script.Control.classify out1 uses [ctx_0, self_1, n_2]
-block script.Control.classify next_2 uses [ctx_0, self_1, n_2]
-block script.Control.classify false4 uses [ctx_0, self_1, n_2]
-block script.Control.classify false6 uses [ctx_0, self_1, n_2]
-block script.Control.classify true7 uses [ctx_0, self_1, n_2]
+block script.Control.classify out1 uses [ctx_0, self_1, n_0_2]
+block script.Control.classify next_2 uses [ctx_0, self_1, n_0_2]
+block script.Control.classify false4 uses [ctx_0, self_1, n_0_2]
+block script.Control.classify false6 uses [ctx_0, self_1, n_0_2]
+block script.Control.classify true7 uses [ctx_0, self_1, n_0_2]
 block script.Control.classify halt8 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Control.classify go9 uses [ctx_0, self_1, n_2]
-block script.Control.classify chk10 uses [ctx_0, self_1, n_2] facts [isRun(ctx_0)]
-block script.Control.classify true11 uses [ctx_0, self_1, n_2]
+block script.Control.classify go9 uses [ctx_0, self_1, n_0_2]
+block script.Control.classify chk10 uses [ctx_0, self_1, n_0_2] facts [isRun(ctx_0)]
+block script.Control.classify true11 uses [ctx_0, self_1, n_0_2]
 block script.Control.classify halt12 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Control.classify go13 uses [ctx_0, self_1, n_2, r_14, r_15, t_16]
-block script.Control.classify chk14 uses [ctx_0, self_1, n_2, r_14, r_15, t_16] facts [isRun(ctx_0)]
-block script.Control.count_down out1 uses [ctx_0, self_1, n_2]
-block script.Control.count_down head_2 uses [ctx_0, self_1, n_2]
-block script.Control.count_down out3 uses [ctx_0, self_1, n_2, n_0_3, total_1_4]
-block script.Control.count_down false4 uses [ctx_0, self_1, n_2, n_0_3, total_1_4]
-block script.Control.count_down true5 uses [ctx_0, self_1, n_2, n_0_3, total_1_4]
-block script.Control.count_down out6 uses [ctx_0, self_1, n_2, n_0_3, total_1_4, t_6]
-block script.Control.count_down next_7 uses [ctx_0, self_1, n_2, n_0_3, total_1_4, t_6]
-block script.Control.count_down false9 uses [ctx_0, self_1, n_2, n_0_3, total_1_4, t_6]
-block script.Control.count_down true10 uses [ctx_0, self_1, n_2, n_0_3, total_1_4, t_6]
+block script.Control.classify go13 uses [ctx_0, self_1, n_0_2, r_14, r_15, t_16]
+block script.Control.classify chk14 uses [ctx_0, self_1, n_0_2, r_14, r_15, t_16] facts [isRun(ctx_0)]
+block script.Control.count_down out1 uses [ctx_0, self_1, n_0_2]
+block script.Control.count_down head_2 uses [ctx_0, self_1, n_0_2]
+block script.Control.count_down out3 uses [ctx_0, self_1, n_0_2, n_1_3, total_1_4]
+block script.Control.count_down false4 uses [ctx_0, self_1, n_0_2, n_1_3, total_1_4]
+block script.Control.count_down true5 uses [ctx_0, self_1, n_0_2, n_1_3, total_1_4]
+block script.Control.count_down out6 uses [ctx_0, self_1, n_0_2, n_1_3, total_1_4, t_6]
+block script.Control.count_down next_7 uses [ctx_0, self_1, n_0_2, n_1_3, total_1_4, t_6]
+block script.Control.count_down false9 uses [ctx_0, self_1, n_0_2, n_1_3, total_1_4, t_6]
+block script.Control.count_down true10 uses [ctx_0, self_1, n_0_2, n_1_3, total_1_4, t_6]
 block script.Control.count_down halt11 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Control.count_down go12 uses [ctx_0, self_1, n_2, r_13]
-block script.Control.count_down chk13 uses [ctx_0, self_1, n_2, r_13] facts [isRun(ctx_0)]
-block script.Control.grid out1 uses [ctx_0, self_1, rows_2, columns_3]
-block script.Control.grid head_2 uses [ctx_0, self_1, rows_2, columns_3]
-block script.Control.grid out3 uses [ctx_0, self_1, rows_2, columns_3, cells_1_4, r_1_5]
-block script.Control.grid false4 uses [ctx_0, self_1, rows_2, columns_3, cells_1_4, r_1_5]
-block script.Control.grid true5 uses [ctx_0, self_1, rows_2, columns_3, cells_1_4, r_1_5]
-block script.Control.grid out6 uses [ctx_0, self_1, rows_2, columns_3, cells_1_4, r_1_5]
-block script.Control.grid head_1_7 uses [ctx_0, self_1, rows_2, columns_3, cells_1_4, r_1_5]
-block script.Control.grid out8 uses [ctx_0, self_1, rows_2, columns_3, cells_1_4, r_1_5, cells_2_7, c_1_8]
-block script.Control.grid false9 uses [ctx_0, self_1, rows_2, columns_3, cells_1_4, r_1_5, cells_2_7, c_1_8]
-block script.Control.grid true10 uses [ctx_0, self_1, rows_2, columns_3, cells_1_4, r_1_5, cells_2_7, c_1_8]
+block script.Control.count_down go12 uses [ctx_0, self_1, n_0_2, r_13]
+block script.Control.count_down chk13 uses [ctx_0, self_1, n_0_2, r_13] facts [isRun(ctx_0)]
+block script.Control.grid out1 uses [ctx_0, self_1, rows_0_2, columns_0_3]
+block script.Control.grid head_2 uses [ctx_0, self_1, rows_0_2, columns_0_3]
+block script.Control.grid out3 uses [ctx_0, self_1, rows_0_2, columns_0_3, cells_1_4, r_1_5]
+block script.Control.grid false4 uses [ctx_0, self_1, rows_0_2, columns_0_3, cells_1_4, r_1_5]
+block script.Control.grid true5 uses [ctx_0, self_1, rows_0_2, columns_0_3, cells_1_4, r_1_5]
+block script.Control.grid out6 uses [ctx_0, self_1, rows_0_2, columns_0_3, cells_1_4, r_1_5]
+block script.Control.grid head_1_7 uses [ctx_0, self_1, rows_0_2, columns_0_3, cells_1_4, r_1_5]
+block script.Control.grid out8 uses [ctx_0, self_1, rows_0_2, columns_0_3, cells_1_4, r_1_5, cells_2_7, c_1_8]
+block script.Control.grid false9 uses [ctx_0, self_1, rows_0_2, columns_0_3, cells_1_4, r_1_5, cells_2_7, c_1_8]
+block script.Control.grid true10 uses [ctx_0, self_1, rows_0_2, columns_0_3, cells_1_4, r_1_5, cells_2_7, c_1_8]
 block script.Control.grid halt11 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Control.grid go12 uses [ctx_0, self_1, rows_2, columns_3, r_16]
-block script.Control.grid chk13 uses [ctx_0, self_1, rows_2, columns_3, r_16] facts [isRun(ctx_0)]
+block script.Control.grid go12 uses [ctx_0, self_1, rows_0_2, columns_0_3, r_16]
+block script.Control.grid chk13 uses [ctx_0, self_1, rows_0_2, columns_0_3, r_16] facts [isRun(ctx_0)]
 
 script.Control.class.new(Ctx, script.Control) -> () {
 start0(ctx_0: Ctx, self_1: script.Control):
@@ -52,8 +52,8 @@ start0(ctx_0: Ctx, self_1: script.Control):
 }
 
 script.Control.classify(Ctx, script.Control, int) -> (int) {
-start0(ctx_0: Ctx, self_1: script.Control, n_2: int):
-    t_5: bool = pure ltInt(n_2, 0)
+start0(ctx_0: Ctx, self_1: script.Control, n_0_2: int):
+    t_5: bool = pure ltInt(n_0_2, 0)
     case t_5 {
         false() -> false4()
         true() -> true11()
@@ -64,12 +64,12 @@ out1(r_14: int, r_15: int):
         sync(i_21) -> go13()
         run(t_22) -> chk14(t_22)
     }
-next_2(n_0_3: int, kind_2_4: int):
-    jump out1(n_0_3, kind_2_4)
+next_2(n_1_3: int, kind_2_4: int):
+    jump out1(n_1_3, kind_2_4)
 out3():
     jump out3()
 false4():
-    t_6: bool = pure eqInt(n_2, 0)
+    t_6: bool = pure eqInt(n_0_2, 0)
     case t_6 {
         false() -> false6()
         true() -> true7()
@@ -77,7 +77,7 @@ false4():
 out5():
     jump out5()
 false6():
-    t_7: int = pure mulInt(n_2, 1)
+    t_7: int = pure mulInt(n_0_2, 1)
     jump next_2(t_7, 1)
 true7():
     case ctx_0 {
@@ -95,7 +95,7 @@ chk10(z_9: &Task):
         Full(r_11) -> halt8(r_11)
     }
 true11():
-    jump next_2(n_2, -1)
+    jump next_2(n_0_2, -1)
 halt12(z_17: Reason):
     end stop(z_17)
 go13():
@@ -109,15 +109,15 @@ chk14(z_18: &Task):
 }
 
 script.Control.count_down(Ctx, script.Control, int) -> (int) {
-start0(ctx_0: Ctx, self_1: script.Control, n_2: int):
-    jump head_2(n_2, 0)
+start0(ctx_0: Ctx, self_1: script.Control, n_0_2: int):
+    jump head_2(n_0_2, 0)
 out1(r_13: int):
     case ctx_0 {
         sync(i_18) -> go12()
         run(t_19) -> chk13(t_19)
     }
-head_2(n_0_3: int, total_1_4: int):
-    t_5: bool = pure ltInt(0, n_0_3)
+head_2(n_1_3: int, total_1_4: int):
+    t_5: bool = pure ltInt(0, n_1_3)
     case t_5 {
         false() -> false4()
         true() -> true5()
@@ -127,14 +127,14 @@ out3(r_12: int):
 false4():
     jump out3(total_1_4)
 true5():
-    t_6: int = pure modInt(n_0_3, 2)
+    t_6: int = pure modInt(n_1_3, 2)
     t_8: bool = pure eqInt(t_6, 0)
     case t_8 {
         false() -> false9()
         true() -> true10()
     }
 out6(r_10: int):
-    t_11: int = pure subInt(n_0_3, 1)
+    t_11: int = pure subInt(n_1_3, 1)
     jump head_2(t_11, r_10)
 next_7(total_2_7: int):
     jump out6(total_2_7)
@@ -143,7 +143,7 @@ out8():
 false9():
     jump next_7(total_1_4)
 true10():
-    t_9: int = pure addInt(total_1_4, n_0_3)
+    t_9: int = pure addInt(total_1_4, n_1_3)
     jump next_7(t_9)
 halt11(z_14: Reason):
     end stop(z_14)
@@ -158,7 +158,7 @@ chk13(z_15: &Task):
 }
 
 script.Control.grid(Ctx, script.Control, int, int) -> (int) {
-start0(ctx_0: Ctx, self_1: script.Control, rows_2: int, columns_3: int):
+start0(ctx_0: Ctx, self_1: script.Control, rows_0_2: int, columns_0_3: int):
     jump head_2(0, 0)
 out1(r_16: int):
     case ctx_0 {
@@ -166,7 +166,7 @@ out1(r_16: int):
         run(t_22) -> chk13(t_22)
     }
 head_2(cells_1_4: int, r_1_5: int):
-    t_6: bool = pure ltInt(r_1_5, rows_2)
+    t_6: bool = pure ltInt(r_1_5, rows_0_2)
     case t_6 {
         false() -> false4()
         true() -> true5()
@@ -181,7 +181,7 @@ out6(r_13: int):
     t_14: int = pure addInt(r_1_5, 1)
     jump head_2(r_13, t_14)
 head_1_7(cells_2_7: int, c_1_8: int):
-    t_9: bool = pure ltInt(c_1_8, columns_3)
+    t_9: bool = pure ltInt(c_1_8, columns_0_3)
     case t_9 {
         false() -> false9()
         true() -> true10()

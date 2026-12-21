@@ -8,19 +8,19 @@ contract script.Ops.class.new(Ctx, script.Ops) -> () ctx sync final { ok fault }
 contract script.Ops.arith(Ctx, script.Ops, int, int) -> (int) delta 1 { ok fault stop }
 contract script.Ops.compare(Ctx, script.Ops, int, int) -> (bool) delta 1 { ok fault stop }
 block script.Ops.arith halt1 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Ops.arith go2 uses [ctx_0, self_1, a_2, b_3, t_9, t_10]
-block script.Ops.arith chk3 uses [ctx_0, self_1, a_2, b_3, t_9, t_10] facts [isRun(ctx_0)]
-block script.Ops.arith bad4 uses [ctx_0, self_1, a_2, b_3, t_6]
-block script.Ops.arith ok6 uses [ctx_0, self_1, a_2, b_3, t_6] facts [divisorOk(b_3)]
-block script.Ops.compare out1 uses [ctx_0, self_1, a_2, b_3, t_4, t_7, t_5, t_6, t_9]
-block script.Ops.compare out2 uses [ctx_0, self_1, a_2, b_3, t_4, t_7, t_5, t_6, t_9]
-block script.Ops.compare false3 uses [ctx_0, self_1, a_2, b_3, t_4, t_7, t_5, t_6, t_9]
-block script.Ops.compare true4 uses [ctx_0, self_1, a_2, b_3, t_4, t_7, t_5, t_6, t_9]
-block script.Ops.compare false5 uses [ctx_0, self_1, a_2, b_3, t_4, t_7, t_5, t_6, t_9]
-block script.Ops.compare true6 uses [ctx_0, self_1, a_2, b_3, t_4, t_7, t_5, t_6, t_9]
+block script.Ops.arith go2 uses [ctx_0, self_1, a_0_2, b_0_3, t_9, t_10]
+block script.Ops.arith chk3 uses [ctx_0, self_1, a_0_2, b_0_3, t_9, t_10] facts [isRun(ctx_0)]
+block script.Ops.arith bad4 uses [ctx_0, self_1, a_0_2, b_0_3, t_6]
+block script.Ops.arith ok6 uses [ctx_0, self_1, a_0_2, b_0_3, t_6] facts [divisorOk(b_0_3)]
+block script.Ops.compare out1 uses [ctx_0, self_1, a_0_2, b_0_3, t_4, t_7, t_5, t_6, t_9]
+block script.Ops.compare out2 uses [ctx_0, self_1, a_0_2, b_0_3, t_4, t_7, t_5, t_6, t_9]
+block script.Ops.compare false3 uses [ctx_0, self_1, a_0_2, b_0_3, t_4, t_7, t_5, t_6, t_9]
+block script.Ops.compare true4 uses [ctx_0, self_1, a_0_2, b_0_3, t_4, t_7, t_5, t_6, t_9]
+block script.Ops.compare false5 uses [ctx_0, self_1, a_0_2, b_0_3, t_4, t_7, t_5, t_6, t_9]
+block script.Ops.compare true6 uses [ctx_0, self_1, a_0_2, b_0_3, t_4, t_7, t_5, t_6, t_9]
 block script.Ops.compare halt7 uses [ctx_0] facts [isRun(ctx_0)]
-block script.Ops.compare go8 uses [ctx_0, self_1, a_2, b_3, t_4, t_7, t_5, t_6, t_9, r_14]
-block script.Ops.compare chk9 uses [ctx_0, self_1, a_2, b_3, t_4, t_7, t_5, t_6, t_9, r_14] facts [isRun(ctx_0)]
+block script.Ops.compare go8 uses [ctx_0, self_1, a_0_2, b_0_3, t_4, t_7, t_5, t_6, t_9, r_14]
+block script.Ops.compare chk9 uses [ctx_0, self_1, a_0_2, b_0_3, t_4, t_7, t_5, t_6, t_9, r_14] facts [isRun(ctx_0)]
 
 script.Ops.class.new(Ctx, script.Ops) -> () {
 start0(ctx_0: Ctx, self_1: script.Ops):
@@ -28,11 +28,11 @@ start0(ctx_0: Ctx, self_1: script.Ops):
 }
 
 script.Ops.arith(Ctx, script.Ops, int, int) -> (int) {
-start0(ctx_0: Ctx, self_1: script.Ops, a_2: int, b_3: int):
-    t_4: int = pure negInt(a_2)
-    t_5: int = pure mulInt(b_3, 2)
+start0(ctx_0: Ctx, self_1: script.Ops, a_0_2: int, b_0_3: int):
+    t_4: int = pure negInt(a_0_2)
+    t_5: int = pure mulInt(b_0_3, 2)
     t_6: int = pure addInt(t_4, t_5)
-    ok_19: bool = check divisorOk(b_3)
+    ok_19: bool = check divisorOk(b_0_3)
     case ok_19 {
         false() -> bad4()
         true() -> ok6()
@@ -54,7 +54,7 @@ bad4():
 failed5(z_18: Fault):
     end fault(z_18)
 ok6():
-    t_7: int = pure divInt(a_2, b_3)
+    t_7: int = pure divInt(a_0_2, b_0_3)
     t_8: int = pure modInt(t_7, 3)
     t_9: int = pure subInt(t_6, t_8)
     t_10: int = pure addInt(-9223372036854775808, t_9)
@@ -65,12 +65,12 @@ ok6():
 }
 
 script.Ops.compare(Ctx, script.Ops, int, int) -> (bool) {
-start0(ctx_0: Ctx, self_1: script.Ops, a_2: int, b_3: int):
-    t_4: bool = pure ltInt(b_3, a_2)
-    t_5: int = pure addInt(a_2, 1)
-    t_6: int = pure mulInt(b_3, 2)
+start0(ctx_0: Ctx, self_1: script.Ops, a_0_2: int, b_0_3: int):
+    t_4: bool = pure ltInt(b_0_3, a_0_2)
+    t_5: int = pure addInt(a_0_2, 1)
+    t_6: int = pure mulInt(b_0_3, 2)
     t_7: bool = pure leInt(t_6, t_5)
-    t_8: bool = pure eqInt(a_2, b_3)
+    t_8: bool = pure eqInt(a_0_2, b_0_3)
     t_9: bool = pure notBool(t_8)
     case t_4 {
         false() -> false3()
@@ -92,7 +92,7 @@ true4():
     t_10: bool = pure notBool(t_7)
     jump out2(t_10)
 false5():
-    t_12: bool = pure leInt(a_2, b_3)
+    t_12: bool = pure leInt(a_0_2, b_0_3)
     t_13: bool = pure eqBool(t_9, t_12)
     jump out1(t_13)
 true6():

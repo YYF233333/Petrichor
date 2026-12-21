@@ -58,8 +58,11 @@ op or(bool, bool) -> bool = short-circuit
 storage member[C.s](C) : T rw shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
 # One family for every class: a pre's argument is checked by its kind, a class
 # for any class (lean/CoreK/Check.lean kindOf, leafOk at a1bfe0f3), so Σ has
-# one line of it.
-storage rt.binding_live(Object) : bool r shared
+# one line of it. A call of a script function loads it itself, before the
+# call (spec §4.2.2 第 2 点), through a view as Object; a slot found Empty
+# there is a binding that has ended, as a pre takes it (lean/CoreK/Semantics.lean
+# at f4be0d57: an Empty read in a pre is false).
+storage rt.binding_live(Object) : bool r shared empty BindingTerminated
 storage rt.object_alive(Object) : bool r shared
 # plan(t) of the stop check (§8.2.3 第 5 条).
 storage rt.task_plan(Task) : Reason r shared

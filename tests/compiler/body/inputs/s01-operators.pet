@@ -1,0 +1,12 @@
+class_name Ops extends Node
+
+func arith(a: int, b: int) -> int:
+	var x := -a + b * 2 - a / b % 3
+	var y := +x
+	return -9223372036854775808 + y
+
+func compare(a: int, b: int) -> bool:
+	var gt := a > b
+	var ge := a + 1 >= b * 2
+	var ne := a != b
+	return gt and not ge or ne == (a <= b)

@@ -13,40 +13,40 @@ script.Control.class.new(ctx: Ctx, self: script.Control) -> () {
     values()
 }
 
-script.Control.classify(ctx: Ctx, self: script.Control, n: int) -> (int) {
+script.Control.classify(ctx: Ctx, self: script.Control, n_0: int) -> (int) {
     let (kind_0) = 0 in
-    let (n_1, kind_3) = join {
-        next(n_0: int, kind_2: int) = values(n_0, kind_2)
+    let (n_2, kind_3) = join {
+        next(n_1: int, kind_2: int) = values(n_1, kind_2)
     } in
     case scope c_0 {
-        op[ltInt](n, 0) @L0_9_12
+        op[ltInt](n_0, 0) @L0_9_12
     } {
         false() -> case scope c_1 {
-            op[eqInt](n, 0) @L0_22_25
+            op[eqInt](n_0, 0) @L0_22_25
         } {
             false() -> let (kind_1) = 1 in
             jump next(scope s_0 {
-                op[mulInt](n, kind_1) @L0_42_45
+                op[mulInt](n_0, kind_1) @L0_42_45
             }, kind_1)
             true() -> return(0)
         }
-        true() -> jump next(n, -1)
+        true() -> jump next(n_0, -1)
     } in
     return(scope s_1 {
-        op[addInt](kind_3, n_1) @L0_48_51
+        op[addInt](kind_3, n_2) @L0_48_51
     })
 }
 
-script.Control.count_down(ctx: Ctx, self: script.Control, n: int) -> (int) {
+script.Control.count_down(ctx: Ctx, self: script.Control, n_0: int) -> (int) {
     let (total_0) = 0 in
     let (total_4) = join {
-        head(n_0: int, total_1: int) = case scope c_0 {
-            op[ltInt](0, n_0) @L0_9_12
+        head(n_1: int, total_1: int) = case scope c_0 {
+            op[ltInt](0, n_1) @L0_9_12
         } {
             false() -> values(total_1)
             true() -> scope b_0 {
                 let (step_0) = scope s_0 {
-                    op[modInt](n_0, 2) @L0_19_22
+                    op[modInt](n_1, 2) @L0_19_22
                 } in
                 let (total_3) = join {
                     next(total_2: int) = values(total_2)
@@ -56,32 +56,32 @@ script.Control.count_down(ctx: Ctx, self: script.Control, n: int) -> (int) {
                 } {
                     false() -> jump next(total_1)
                     true() -> jump next(scope s_1 {
-                        op[addInt](total_1, n_0) @L0_30_33
+                        op[addInt](total_1, n_1) @L0_30_33
                     })
                 } in
                 jump head(scope s_2 {
-                    op[subInt](n_0, 1) @L0_35_38
+                    op[subInt](n_1, 1) @L0_35_38
                 }, total_3)
             }
         }
     } in
-    jump head(n, total_0) in
+    jump head(n_0, total_0) in
     return(total_4)
 }
 
-script.Control.grid(ctx: Ctx, self: script.Control, rows: int, columns: int) -> (int) {
+script.Control.grid(ctx: Ctx, self: script.Control, rows_0: int, columns_0: int) -> (int) {
     let (cells_0) = 0 in
     let (r_0) = 0 in
     let (cells_4) = join {
         head(cells_1: int, r_1: int) = case scope c_0 {
-            op[ltInt](r_1, rows) @L0_15_18
+            op[ltInt](r_1, rows_0) @L0_15_18
         } {
             false() -> values(cells_1)
             true() -> scope b_0 {
                 let (c_0) = 0 in
                 let (cells_3) = join {
                     head_1(cells_2: int, c_1: int) = case scope c_1 {
-                        op[ltInt](c_1, columns) @L0_28_31
+                        op[ltInt](c_1, columns_0) @L0_28_31
                     } {
                         false() -> values(cells_2)
                         true() -> jump head_1(scope s_0 {

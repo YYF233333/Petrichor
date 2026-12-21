@@ -1,6 +1,7 @@
 #include "ops/ops.h"
 
 #include <algorithm>
+#include <type_traits>
 
 namespace petrichor::ops {
 
@@ -87,40 +88,94 @@ std::string sigma_fill(const SigmaRow &p_row, std::string_view p_template, std::
 	return text;
 }
 
+std::string request_line(const RequestLine &p_line) {
+	const auto list = [](const auto &p_items) {
+		std::string text;
+		for (size_t i = 0; i < p_items.size(); i++) {
+			text += i ? ", " : "";
+			if constexpr (std::is_same_v<std::decay_t<decltype(p_items[i])>, uint32_t>) {
+				text += std::to_string(p_items[i]);
+			} else {
+				text += p_items[i];
+			}
+		}
+		return text;
+	};
+	std::string line = "request " + p_line.name + "(" + list(p_line.args) + ")";
+	line += p_line.takes.empty() ? "" : " take [" + list(p_line.takes) + "]";
+	line += p_line.borrows.empty() ? "" : " borrow [" + list(p_line.borrows) + "]";
+	line += p_line.yields ? " yields" : "";
+	line += p_line.releases ? " releases" : "";
+	line += p_line.fails.empty() ? "" : " fails " + p_line.fails;
+	for (const std::string &pre : p_line.pres) {
+		line += " " + pre;
+	}
+	line += " {";
+	for (const RequestLine::Reply &reply : p_line.replies) {
+		line += " " + reply.tag + "(" + list(reply.payload) + ")" + (reply.kind.empty() ? "" : " " + reply.kind);
+	}
+	return line + " }";
+}
+
+std::string sigma_template(const SigmaRow &p_row) {
+	if (p_row.table != SigmaRow::Table::REQUEST) {
+		return p_row.line;
+	}
+	const Request &request = REQUESTS[p_row.row];
+	RequestLine line;
+	line.name = std::string(p_row.base) + (*p_row.argument ? ".$@" : "");
+	line.args.assign(p_row.args, p_row.args + request.arg_count);
+	line.takes.assign(request.takes, request.takes + request.take_count);
+	line.borrows.assign(request.borrows, request.borrows + request.borrow_count);
+	line.yields = request.yields;
+	line.releases = request.releases;
+	line.fails = p_row.fails;
+	line.pres.assign(p_row.pres, p_row.pres + request.pre_count);
+	const char *const *payload = p_row.payloads;
+	for (uint32_t i = 0; i < request.reply_count; i++) {
+		const Reply &reply = request.replies[i];
+		static const char *const KINDS[] = { "", "fault", "stop" };
+		line.replies.push_back({ reply.tag, { payload, payload + reply.payload_count }, KINDS[uint32_t(reply.kind)] });
+		payload += reply.payload_count;
+	}
+	return request_line(line);
+}
+
 std::string sigma_line(const SigmaRow &p_row, std::string_view p_argument, const std::vector<std::string> &p_types) {
-	return sigma_fill(p_row, p_row.line, p_argument, p_types);
+	return sigma_fill(p_row, sigma_template(p_row), p_argument, p_types);
 }
 
 std::string engine_sigma_line(std::string_view p_class_dot_method, const std::vector<EngineType> &p_operands, const std::optional<EngineType> &p_result, bool p_non_null) {
-	std::string line = "request " + std::string(ENGINE_CALL.name) + "." + std::string(p_class_dot_method) + "(";
-	std::string borrows, pres;
+	RequestLine line;
+	line.name = std::string(ENGINE_CALL.name) + "." + std::string(p_class_dot_method);
 	for (size_t i = 0; i < p_operands.size(); i++) {
-		line += (i ? ", " : "") + p_operands[i].text;
+		line.args.push_back(p_operands[i].text);
 		if (!p_operands[i].object) {
 			continue;
 		}
 		if (ENGINE_CALL.borrow_objects) {
-			borrows += (borrows.empty() ? "" : ", ") + std::to_string(i);
+			line.borrows.push_back(uint32_t(i));
 		}
 		const std::string_view pre = ENGINE_CALL.object_pre_text;
+		std::string text;
 		for (size_t at = 0; at < pre.size(); at++) {
 			const bool position = pre.compare(at, 2, "$#") == 0;
-			pres += position ? std::to_string(i) : std::string(1, pre[at]);
+			text += position ? std::to_string(i) : std::string(1, pre[at]);
 			at += position ? 1 : 0;
 		}
+		line.pres.push_back(text);
 	}
-	line += ")";
-	line += borrows.empty() ? "" : " borrow [" + borrows + "]";
-	line += ENGINE_CALL.yields ? " yields" : "";
-	line += pres + " { ok(";
+	line.yields = ENGINE_CALL.yields;
+	RequestLine::Reply ok = { "ok", {}, "" };
+	const bool null_fault = p_result && p_result->object && p_non_null && ENGINE_CALL.null_fault >= 0;
 	if (p_result) {
-		const bool null_fault = p_result->object && p_non_null && ENGINE_CALL.null_fault >= 0;
-		line += p_result->text + (p_result->object && !null_fault ? "?" : "") + ")";
-		line += null_fault ? " null(Fault) fault" : "";
-	} else {
-		line += ")";
+		ok.payload.push_back(p_result->text + (p_result->object && !null_fault ? "?" : ""));
 	}
-	return line + " }";
+	line.replies.push_back(ok);
+	if (null_fault) {
+		line.replies.push_back({ "null", { "Fault" }, "fault" });
+	}
+	return request_line(line);
 }
 
 std::optional<SigmaName> find_sigma_name(std::string_view p_name) {

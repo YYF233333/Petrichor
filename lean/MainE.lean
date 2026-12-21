@@ -144,16 +144,16 @@ def admitted (path : System.FilePath) : IO Bool := do
       if k'.print == k.print then report true path "lowered and admitted"
       else report false path "the lowered text reads back as another program"
 
-/-- The member slot of `counter.e`. -/
+/-- The member slot of `body-counter.e`. -/
 def countSlot : String := "member.script.Counter.count"
 
-/-- `counter.e`'s runtime slots where object 1's binding is live, objects 1
+/-- `body-counter.e`'s runtime slots where object 1's binding is live, objects 1
 and 2 are alive and the call depth is 0. -/
 def counterRt : List ((String × List Value) × Value) :=
   [(("rt.binding_live", [obj 1]), .bool true), (("rt.object_alive", [obj 1]), .bool true),
    (("rt.object_alive", [obj 2]), .bool true), (("rt.depth", []), .int 0)]
 
-/-- A store of `counter.e` by its storages' order: the member slot, then the
+/-- A store of `body-counter.e` by its storages' order: the member slot, then the
 runtime slots. -/
 def counterStore (xs : List ((String × List Value) × Value)) : Store :=
   let idx (n : String) : UInt32 :=
@@ -167,7 +167,7 @@ def setSlot (xs : List ((String × List Value) × Value)) (key : String × List 
     List ((String × List Value) × Value) :=
   xs.filter (·.1 != key) ++ [(key, v)]
 
-/-- A reply that leaves `counter.e`'s store as `xs`. -/
+/-- A reply that leaves `body-counter.e`'s store as `xs`. -/
 def replyC (idx : Nat) (vs : List Value) (xs : List ((String × List Value) × Value) := counterRt) : Input :=
   .reply idx vs (counterStore xs)
 
@@ -184,60 +184,60 @@ def runCases : List RunCase := [
   { file := "prims.e", entry := "prims", args := [.int 7, .int 0, .bool false]
     script := [reply 0 [.fault 5]]
     expect := "rt.fail.IntDivByZero(site) => fault(fault5) gives []" },
-  { file := "counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
+  { file := "body-counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
     store := counterRt ++ [((countSlot, [obj 1]), .int 5)]
     expect := "load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4) => ok(4) gives []" },
-  { file := "counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
+  { file := "body-counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
     store := counterRt, script := [reply 0 [.fault 3]]
     expect := "load member.script.Counter.count[obj1]=Empty; rt.fail.SlotEmpty(site) => fault(fault3) gives []" },
-  { file := "counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
+  { file := "body-counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
     store := setSlot counterRt ("rt.binding_live", [obj 1]) (.bool false) ++ [((countSlot, [obj 1]), .int 5)]
     script := [reply 0 [.fault 3]]
     expect := "rt.fail.BindingTerminated(site) => fault(fault3) gives []" },
-  { file := "counter.e", entry := "script.Counter.class.new", args := [.ctx .sync 0, obj 1]
+  { file := "body-counter.e", entry := "script.Counter.class.new", args := [.ctx .sync 0, obj 1]
     store := counterRt
     expect := "swap member.script.Counter.count[obj1]:0<-Empty => ok() gives []" },
-  { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
+  { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
     store := counterRt
     script := [replyC 0 [obj 2], replyC 0 [.ticket 5], .resume .unit (counterStore (counterRt ++ [((countSlot, [obj 1]), .int 1)]))]
-    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; load rt.task_plan[obj0]=Empty; load member.script.Counter.count[obj1]=Full(1); swap member.script.Counter.count[obj1]:3<-Full(1); load member.script.Counter.count[obj1]=Full(3); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty => ok() gives []" },
-  { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
+    expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; load rt.task_plan[obj0]=Empty; load rt.binding_live[obj1]=Full(true); load member.script.Counter.count[obj1]=Full(1); swap member.script.Counter.count[obj1]:3<-Full(1); load member.script.Counter.count[obj1]=Full(3); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty => ok() gives []" },
+  { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
     store := counterRt, script := [replyC 0 [obj 2], replyC 0 [.ticket 5], .stop (.reason 4) {}]
     expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5 => stop(reason4) gives []" },
-  { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
+  { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
     store := setSlot counterRt ("rt.object_alive", [obj 1]) (.bool false), script := [reply 0 [.fault 6]]
     expect := "rt.fail.ObjectFreed(site) => fault(fault6) gives []" },
-  { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
+  { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
     store := counterRt
     script := [replyC 0 [obj 2] (setSlot counterRt ("rt.object_alive", [obj 2]) (.bool false)), reply 0 [.fault 6]]
     expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; rt.fail.SignalSourceGone(site) => fault(fault6) gives []" },
-  { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
+  { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
     store := counterRt
     script := [replyC 0 [obj 2], replyC 0 [.ticket 5],
       .resume .unit (counterStore (setSlot counterRt ("rt.depth", []) (.int 1024))), reply 0 [.fault 8]]
     expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Empty; task.wait_signal.SceneTree.process_frame(obj2); load rt.task_plan[obj0]=Empty; load rt.task_plan[obj0]=Empty; await ticket5; rt.fail.CallDepth(site) => fault(fault8) gives []" },
   -- The stop self-check (§8.2.3 point 5): a planned stop ends a task at its next check, and a
   -- helper called in it; sync(i) does not look.
-  { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
+  { file := "body-counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
     store := counterRt, script := [replyC 0 [obj 2] (counterRt ++ [(("rt.task_plan", [obj 0]), .reason 9)])]
     expect := "engine.call.Node.get_tree(obj1); load rt.task_plan[obj0]=Full(reason9) => stop(reason9) gives []" },
-  { file := "counter.e", entry := "script.Counter.step", args := [.ctx .run 0, obj 1, .int 4]
+  { file := "body-counter.e", entry := "script.Counter.step", args := [.ctx .run 0, obj 1, .int 4]
     store := counterRt ++ [((countSlot, [obj 1]), .int 5), (("rt.task_plan", [obj 0]), .reason 9)]
     expect := "load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4); load rt.task_plan[obj0]=Full(reason9) => stop(reason9) gives []" },
   -- A stop after task.start releases the Task[()] it got through task.release(Task).
-  { file := "counter.e", entry := "script.Counter._ready", args := [.ctx .run 0, obj 1]
+  { file := "body-counter.e", entry := "script.Counter._ready", args := [.ctx .run 0, obj 1]
     store := counterRt, script := [replyC 0 [obj 7] (counterRt ++ [(("rt.task_plan", [obj 0]), .reason 9)]), replyC 0 []]
     expect := "task.start.script.Counter.tick(run0, obj1); load rt.task_plan[obj0]=Full(reason9); task.release(obj7) => stop(reason9) gives []" },
-  { file := "counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
+  { file := "body-counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
     store := counterRt ++ [((countSlot, [obj 1]), .int 5), (("rt.task_plan", [obj 0]), .reason 9)]
     expect := "load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4) => ok(4) gives []" },
-  { file := "counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, obj 1]
+  { file := "body-counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, obj 1]
     store := counterRt, script := [replyC 0 [obj 7], replyC 0 [], replyC 0 []]
     expect := "task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => ok() gives []" },
-  { file := "counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, obj 1]
+  { file := "body-counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, obj 1]
     store := counterRt, script := [replyC 0 [obj 7], replyC 1 [.fault 2], replyC 0 []]
     expect := "task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => fault(fault2) gives []" },
-  { file := "counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, obj 1]
+  { file := "body-counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, obj 1]
     store := setSlot counterRt ("rt.depth", []) (.int 1024), script := [reply 0 [.fault 8]]
     expect := "rt.fail.CallDepth(site) => fault(fault8) gives []" },
   { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]

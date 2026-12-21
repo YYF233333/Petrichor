@@ -430,8 +430,7 @@ def k_programs():
 
 
 # The Core-K programs that Lean lowered from Core-E: tests/core-e into
-# tests/exec/k/lowered, tests/exec/e into tests/exec/k, where
-# tests/exec/e/front holds what the front end gives for its samples.
+# tests/exec/k/lowered, tests/exec/e into tests/exec/k.
 def lowered_programs():
     pairs = [("tests/core-e/" + n[: -len(".k")] + ".e", "tests/exec/k/lowered/" + n) for n in sorted(os.listdir("tests/exec/k/lowered")) if n.endswith(".k")]
     for directory, _, names in sorted(os.walk("tests/exec/e")):
@@ -475,6 +474,9 @@ def encode_fixtures(target, source, env):
     if not lake:
         print("Encoding the Core-K test programs needs Lean's lake on PATH (see lean/lean-toolchain).")
         return 1
+    # tests/exec/run.py copies every file here: none of a program since removed.
+    for name in os.listdir(exec_gen_dir + "fixtures"):
+        os.remove(os.path.join(exec_gen_dir + "fixtures", name))
     programs = k_programs()
     names = [p[len("tests/") :] for p in programs]
     stems = [os.path.abspath(fixture_stem(p)) for p in programs]

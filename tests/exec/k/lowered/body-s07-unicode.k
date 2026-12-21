@@ -3,7 +3,7 @@ type Node = class extends Object
 type script.计数器 = class extends Node
 type Task[R] = class
 storage member.script.计数器.次数(script.计数器): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared
+storage rt.binding_live(Object): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -21,19 +21,19 @@ block script.计数器.class.new bad2 uses [ctx_0, self_1, z_3]
 block script.计数器.class.new ok4 uses [ctx_0, self_1, z_3] facts [@rt.binding_live(self_1)]
 block script.计数器.class.new bad6 uses [ctx_0, self_1]
 block script.计数器.class.new ok8 uses [ctx_0, self_1] facts [depthOk(@rt.depth())]
-block script.计数器.加一 got1 uses [ctx_0, self_1, 步长_2]
-block script.计数器.加一 got2 uses [ctx_0, self_1, 步长_2, z_4]
+block script.计数器.加一 got1 uses [ctx_0, self_1, 步长_0_2]
+block script.计数器.加一 got2 uses [ctx_0, self_1, 步长_0_2]
 block script.计数器.加一 halt3 uses [ctx_0] facts [isRun(ctx_0)]
-block script.计数器.加一 go4 uses [ctx_0, self_1, 步长_2, z_4, z_8]
-block script.计数器.加一 chk5 uses [ctx_0, self_1, 步长_2, z_4, z_8] facts [isRun(ctx_0)]
-block script.计数器.加一 bad6 uses [ctx_0, self_1, 步长_2, z_4]
-block script.计数器.加一 bad8 uses [ctx_0, self_1, 步长_2, z_4]
-block script.计数器.加一 ok10 uses [ctx_0, self_1, 步长_2, z_4] facts [@rt.binding_live(self_1)]
-block script.计数器.加一 bad11 uses [ctx_0, self_1, 步长_2, z_4, t_5]
-block script.计数器.加一 ok13 uses [ctx_0, self_1, 步长_2, z_4, t_5] facts [@rt.binding_live(self_1)]
-block script.计数器.加一 bad14 uses [ctx_0, self_1, 步长_2]
-block script.计数器.加一 bad16 uses [ctx_0, self_1, 步长_2]
-block script.计数器.加一 ok18 uses [ctx_0, self_1, 步长_2] facts [@rt.binding_live(self_1)]
+block script.计数器.加一 go4 uses [ctx_0, self_1, 步长_0_2, z_8]
+block script.计数器.加一 chk5 uses [ctx_0, self_1, 步长_0_2, z_8] facts [isRun(ctx_0)]
+block script.计数器.加一 bad6 uses [ctx_0, self_1, 步长_0_2]
+block script.计数器.加一 bad8 uses [ctx_0, self_1, 步长_0_2]
+block script.计数器.加一 ok10 uses [ctx_0, self_1, 步长_0_2] facts [@rt.binding_live(self_1)]
+block script.计数器.加一 bad11 uses [ctx_0, self_1, 步长_0_2, t_5]
+block script.计数器.加一 ok13 uses [ctx_0, self_1, 步长_0_2, t_5] facts [@rt.binding_live(self_1)]
+block script.计数器.加一 bad14 uses [ctx_0, self_1, 步长_0_2]
+block script.计数器.加一 bad16 uses [ctx_0, self_1, 步长_0_2]
+block script.计数器.加一 ok18 uses [ctx_0, self_1, 步长_0_2] facts [@rt.binding_live(self_1)]
 
 script.计数器.var.次数(Ctx, script.计数器) -> (int) {
 start0(ctx_0: Ctx, self_1: script.计数器):
@@ -91,14 +91,14 @@ ok8():
 }
 
 script.计数器.加一(Ctx, script.计数器, int) -> (int) {
-start0(ctx_0: Ctx, self_1: script.计数器, 步长_2: int):
+start0(ctx_0: Ctx, self_1: script.计数器, 步长_0_2: int):
     ok_29: bool = check @rt.binding_live(self_1)
     case ok_29 {
         false() -> bad16()
         true() -> ok18()
     }
 got1(z_4: int):
-    t_5: int = pure addInt(z_4, 步长_2)
+    t_5: int = pure addInt(z_4, 步长_0_2)
     ok_23: bool = check @rt.binding_live(self_1)
     case ok_23 {
         false() -> bad11()

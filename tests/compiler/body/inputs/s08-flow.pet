@@ -1,0 +1,61 @@
+class_name Flow extends Node
+
+var count: int = 0
+
+func bump() -> int:
+	count = 10
+	return 1
+
+func add() -> int:
+	count += bump()
+	return count
+
+func chain(n: int) -> int:
+	var a := 0
+	var b := 0
+	while n > 0:
+		n -= 1
+		a = n + 1
+		b = a * 2
+	return a + b
+
+func branch(c: bool) -> int:
+	var x := 0
+	var y := 0
+	if c:
+		x = 1
+		y = x + 1
+	return x + y
+
+func early(a: int) -> int:
+	if a > 0:
+		return 1
+	else:
+		return 2
+
+func pick(a: int) -> int:
+	if a > 0:
+		return 1
+	elif true:
+		return 2
+
+func forever() -> int:
+	while true:
+		pass
+
+func always(n: int) -> int:
+	if 1 < 2 and not false:
+		return n
+
+func never(n: int) -> int:
+	while false:
+		n += 1
+	return n
+
+func short_or() -> int:
+	while true or 1 / 0 == 0:
+		pass
+
+func short_and() -> int:
+	while not (false and 1 / 0 == 0):
+		pass

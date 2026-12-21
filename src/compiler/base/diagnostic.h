@@ -8,6 +8,7 @@
 #include "compiler/base/source.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -95,6 +96,10 @@ public:
 	const std::vector<Diagnostic> &diagnostics() const { return diagnostics_; }
 	std::vector<Diagnostic> take() { return std::move(diagnostics_); }
 	bool has_errors() const { return error_count_ != 0; }
+	// Proof that the sink holds an error, for a product that keeps its
+	// diagnostics and vouches for the errors they explain
+	// (syntax::ParsedFile::error).
+	std::optional<ErrorReported> reported() const;
 
 private:
 	std::vector<Diagnostic> diagnostics_;

@@ -3,7 +3,7 @@ type Node = class extends Object
 type script.计数器 = class extends Node
 type Task[R] = class
 storage member.script.计数器.次数(script.计数器): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared
+storage rt.binding_live(Object): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -27,11 +27,10 @@ script.计数器.class.new(ctx: Ctx, self: script.计数器) -> () {
     }
 }
 
-script.计数器.加一(ctx: Ctx, self: script.计数器, 步长: int) -> (int) {
+script.计数器.加一(ctx: Ctx, self: script.计数器, 步长_0: int) -> (int) {
     seq(
         scope s_0 {
-            let (t_0) = op[load member.script.计数器.次数](self) @L0_2_3 in
-            op[swapIn member.script.计数器.次数](self, op[addInt](t_0, 步长) @L0_2_5) @L0_2_5
+            op[swapIn member.script.计数器.次数](self, op[addInt](op[load member.script.计数器.次数](self) @L0_2_3, 步长_0) @L0_2_5) @L0_2_5
         },
         return(scope s_1 {
             op[load member.script.计数器.次数](self) @L0_7_8

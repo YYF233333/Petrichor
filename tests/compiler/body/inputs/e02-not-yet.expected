@@ -1,0 +1,20 @@
+4:11 L0_6_7: This literal is not checked yet.
+5:2 L0_8_18: The statement "for" is not checked yet.
+
+script.NotYet.loop(ctx: Ctx, self: script.NotYet, n_0: int) -> (int) {
+    let (s_0) = scope s_0 {
+        hole#0 @L0_6_7
+    } in
+    seq(
+        hole#1 @L0_8_18,
+        return(n_0)
+    )
+}
+
+10:9 L0_3_6: Calling "get_parent" is not checked yet: it can return null.
+
+script.NotYet.parent_class(ctx: Ctx, self: script.NotYet) -> (Node) {
+    return(scope s_0 {
+        hole#0 @L0_3_6
+    })
+}

@@ -119,14 +119,16 @@ func rejected() -> void:
 	check(script == null and errors.codes.size() == 1 and errors.codes[0].contains("y is not defined here"), "Core-E that Lean rejects does not load, with Lean's reason: %s" % [errors.codes])
 
 
-# The front end's samples as Lean lowers them (tests/exec/k/front): each
+# The front end's samples (tests/core-e/body-*.e) as Lean lowers them: each
 # loads, makes its instances with class.new and, in the tree, runs its _ready
-# override (s06's, checked once the root is in the tree). Their other
-# functions run in tests/exec/runs.txt.
+# override (s06's, checked once the root is in the tree); s09's class extends
+# no class and so RefCounted. Their other functions run in tests/exec/runs.txt.
 func front() -> void:
+	var plain: RefCounted = lowered("exec/k/lowered/body-s09-no-extends").new()
+	check(plain.get("count") == 0, "the front end's s09-no-extends loads, its class.new sets count to 0")
 	var made := {}
-	for name in ["s01-operators", "s02-control", "s03-members", "s04-engine", "s05-tasks", "s06-names", "s07-unicode"]:
-		var script := lowered("exec/k/front/" + name)
+	for name in ["s01-operators", "s02-control", "s03-members", "s04-engine", "s05-tasks", "s06-names", "s07-unicode", "s08-flow"]:
+		var script := lowered("exec/k/lowered/body-" + name)
 		check(script != null, "the front end's %s loads" % name)
 		var node := Node.new()
 		node.set_script(script)
@@ -213,11 +215,11 @@ func start_waits() -> void:
 	pinged.free()
 
 
-# The front end's counter.pet as Lean lowers it (tests/core-e/counter.e):
+# The front end's counter.pet as Lean lowers it (tests/core-e/body-counter.e):
 # class.new sets count to 0, _ready starts tick and detaches it to the node,
 # tick awaits a frame and adds step(10) to count.
 func counter() -> void:
-	var script := lowered("exec/k/lowered/counter")
+	var script := lowered("exec/k/lowered/body-counter")
 	counter_node = Node.new()
 	counter_node.set_script(script)
 	check(counter_node.get("count") == 0, "creating the instance sets count to 0")

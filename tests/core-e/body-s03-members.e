@@ -5,7 +5,8 @@ type Task[R] = class
 storage member.script.Members.alive(script.Members): bool shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
 storage member.script.Members.hits(script.Members): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
 storage member.script.Members.limit(script.Members): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared
+storage member.script.Members.peer(script.Members): script.Members shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live(Object): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -16,6 +17,7 @@ contract script.Members.var.hits(Ctx, script.Members) -> (int) delta 1 { ok faul
 contract script.Members.var.alive(Ctx, script.Members) -> (bool) delta 1 { ok fault stop }
 contract script.Members.class.new(Ctx, script.Members) -> () ctx sync final { ok fault }
 contract script.Members.hit(Ctx, script.Members, int) -> (bool) delta 1 { ok fault stop }
+contract script.Members.pass_on(Ctx, script.Members, int) -> (bool) delta 1 { ok fault stop }
 
 script.Members.var.hits(ctx: Ctx, self: script.Members) -> (int) {
     0
@@ -44,15 +46,14 @@ script.Members.class.new(ctx: Ctx, self: script.Members) -> () {
     )
 }
 
-script.Members.hit(ctx: Ctx, self: script.Members, damage: int) -> (bool) {
+script.Members.hit(ctx: Ctx, self: script.Members, damage_0: int) -> (bool) {
     seq(
         scope s_0 {
-            let (t_0) = op[load member.script.Members.hits](self) @L0_2_3 in
-            op[swapIn member.script.Members.hits](self, op[addInt](t_0, 1) @L0_2_5) @L0_2_5
+            op[swapIn member.script.Members.hits](self, op[addInt](op[load member.script.Members.hits](self) @L0_2_3, 1) @L0_2_5) @L0_2_5
         },
         seq(
             scope s_1 {
-                op[swapIn member.script.Members.limit](self, op[subInt](op[load member.script.Members.limit](self) @L0_10_13, damage) @L0_10_15) @L0_6_15
+                op[swapIn member.script.Members.limit](self, op[subInt](op[load member.script.Members.limit](self) @L0_10_13, damage_0) @L0_10_15) @L0_6_15
             },
             seq(
                 join {
@@ -75,4 +76,15 @@ script.Members.hit(ctx: Ctx, self: script.Members, damage: int) -> (bool) {
             )
         )
     )
+}
+
+script.Members.pass_on(ctx: Ctx, self: script.Members, damage_0: int) -> (bool) {
+    return(scope s_0 {
+        let (t_0) = op[load member.script.Members.peer](self) @L0_3_4 in
+        let (t_1) = op[addInt](damage_0, 1) @L0_7_10 in
+        case op[load rt.binding_live](op[view Object](t_0) @L0_3_11) @L0_3_11 {
+            false() -> fail @L0_3_11 (op[ask rt.fail.BindingTerminated](L0_3_11) @L0_3_11)
+            true() -> op[direct script.Members.hit](ctx, t_0, t_1) @L0_3_11
+        }
+    })
 }

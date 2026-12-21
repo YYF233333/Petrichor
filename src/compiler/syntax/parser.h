@@ -11,6 +11,7 @@
 #include "compiler/syntax/token.h"
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace petrichor::compiler::syntax {
@@ -27,6 +28,10 @@ public:
 	SyntaxTree tree;
 	// Lexer and parser diagnostics, by offset. All are errors.
 	std::vector<base::Diagnostic> diagnostics;
+	// Proof that `diagnostics` holds an error, present exactly when it does:
+	// what a later stage shows for code these errors leave unread, as an
+	// Error or Missing node, instead of a second error.
+	std::optional<base::ErrorReported> error;
 
 	const base::SourceText &text() const { return tokens.source(); }
 	bool has_errors() const { return !diagnostics.empty(); }

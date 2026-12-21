@@ -148,7 +148,7 @@ TEST_CASE("count += acc checks the binding, reads a slot that may be Empty, and 
 	const ops::Operator *add = ops::find_operator("+", { "int", "int" });
 	REQUIRE((member && live && add));
 	CHECK(text(*member) == "member[C.s](C) : T rw shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty");
-	CHECK(text(*live) == "rt.binding_live(Object) : bool r shared");
+	CHECK(text(*live) == "rt.binding_live(Object) : bool r shared empty BindingTerminated");
 	CHECK(text(*add) == "+(int, int) -> int = addInt(#0, #1)");
 	// An int slot owns no holding: no retain before the swap, no release after.
 	CHECK_FALSE(ops::find_holding("int"));
@@ -191,7 +191,7 @@ TEST_CASE("each row prints its Σ line by one rule") {
 	std::string listed;
 	for (size_t i = 0; i < ops::SIGMA_ROWS_COUNT; i++) {
 		const ops::SigmaRow &row = ops::SIGMA_ROWS[i];
-		listed += std::string(row.line) + "\n";
+		listed += ops::sigma_template(row) + "\n";
 		listed += row.variables[0] ? "  variables " + std::string(row.variables) + "\n" : "";
 		for (uint32_t k = 0; k < row.need_count; k++) {
 			const ops::SigmaNeed &need = row.needs[k];
@@ -199,7 +199,7 @@ TEST_CASE("each row prints its Σ line by one rule") {
 			listed += "  needs " + ops::sigma_name(needed, need.argument) + (need.type_count ? " with " + std::string(needed.variables) + " = " + list(need.types, need.type_count) : "") + "\n";
 		}
 	}
-	listed += "request " + std::string(ops::ENGINE_CALL.name) + ".Class.method(...): each object argument" + ops::ENGINE_CALL.object_pre_text + "\n";
+	listed += "request " + std::string(ops::ENGINE_CALL.name) + ".Class.method(...): each object argument " + ops::ENGINE_CALL.object_pre_text + "\n";
 	for (uint32_t k = 0; k < ops::ENGINE_CALL.need_count; k++) {
 		const ops::SigmaNeed &need = ops::ENGINE_CALL.needs[k];
 		listed += "  needs " + ops::sigma_name(ops::SIGMA_ROWS[need.row], need.argument) + "\n";
