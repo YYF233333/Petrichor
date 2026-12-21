@@ -1,0 +1,110 @@
+name: Lean
+
+# The Lean package in lean/, Core-K's checker with its proofs and Core-E's
+# lowering, on the cases in tests/core-k and tests/core-e, and the checker as
+# a shared library (tests/lean-runtime). It reads nothing else, and Fast CI,
+# which builds the C++, leaves these paths out.
+on:
+  push:
+    branches: [dev, main, rebuild-0.6]
+    paths: &lean
+      - "lean/**"
+      - "tests/core-k/**"
+      - "tests/core-e/**"
+      - "tests/lean-runtime/**"
+      - ".gitattributes"
+      - ".github/workflows/lean.yml"
+      - ".github/actions/lean/**"
+  pull_request:
+    branches: [dev, main]
+    paths: *lean
+  workflow_dispatch:
+
+concurrency:
+  group: lean-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  lean:
+    name: ${{ matrix.platform }} Lean
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: windows
+          - os: ubuntu-22.04
+            platform: linux
+          - os: macos-15
+            platform: macos
+    defaults:
+      run:
+        working-directory: lean
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lean
+      - run: lean --version
+      - run: lake build
+      # The test programs read their cases from ../tests.
+      - run: lake exe corek-test
+      - run: lake exe coree-test
+
+  # Whether the checker ships as one shared library that carries a Lean runtime
+  # built from source without GMP, built with the C++ compiler of the
+  # extension (tests/lean-runtime/build.sh).
+  library:
+    name: ${{ matrix.platform }} checker library
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            platform: windows
+          - os: ubuntu-22.04
+            platform: linux
+          - os: macos-15
+            platform: macos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/lean
+      # After Lean, whose own clang it then comes before on PATH.
+      - uses: ./.github/actions/llvm
+
+      # The runtime's sources at the release's tag, and the mimalloc and libuv
+      # that the release was built with (Lean's CMakeLists.txt:131-136;
+      # lib/libuv.a's version). GitHub makes these archives from the tags.
+      - id: sources
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/lean-sources
+          key: lean-sources-4.34.1-runtime-util-include-mimalloc-3.4.4-libuv-1.52.1
+      - name: Fetch the runtime's sources
+        if: steps.sources.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}
+        run: |
+          if command -v sha256sum > /dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+          mkdir lean-sources
+          while read -r url sha256 members; do
+            curl -fsSL --retry 3 -o source.tar.gz "$url"
+            actual=$($sum < source.tar.gz | cut -d ' ' -f 1)
+            echo "SHA-256 of $url: $actual"
+            [ "$actual" = "$sha256" ] || { echo "It should be $sha256." >&2; exit 1; }
+            tar -xzf source.tar.gz -C lean-sources $members
+            rm source.tar.gz
+          done <<'LIST'
+          https://github.com/leanprover/lean4/archive/refs/tags/v4.34.1.tar.gz 9bb0bed7bae752a281e9923163d50da4193e36480cf5f639658e2e1502294056 lean4-4.34.1/src/runtime lean4-4.34.1/src/util lean4-4.34.1/src/include
+          https://github.com/microsoft/mimalloc/archive/refs/tags/v3.4.4.tar.gz 8ba991a7266983bd5eefc36e140c24734f720fd9b1fd79ddaeff44ea85d16760
+          https://github.com/libuv/libuv/archive/refs/tags/v1.52.1.tar.gz 478baf2599bfbc882c355288c9cb6f92e0e7dda435fa04031fa5b607cf3f414c
+          LIST
+
+      - run: lake build
+        working-directory: lean
+      - run: sh tests/lean-runtime/build.sh "$RUNNER_TEMP/lean" "$RUNNER_TEMP/lean-sources" "$RUNNER_TEMP/corek"

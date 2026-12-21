@@ -1,0 +1,27 @@
+storage member.$@($C): $T shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
+  variables CT
+  needs rt.binding_live
+  needs rt.fail.BindingTerminated
+  needs rt.fail.SlotEmpty
+storage rt.binding_live(Object): bool ro shared
+storage rt.object_alive(Object): bool ro shared
+storage rt.task_plan(Task): Reason ro shared
+storage rt.depth(): int ro
+request rt.fail.$@(Site) fails $@ { failed(Fault) fault }
+request rt.retain(RefCounted) borrow [0] yields { done(RefCounted) }
+request rt.release(RefCounted) take [0] yields releases { done() }
+request task.start.$@(Ctx, $C) borrow [1] yields { started(Task[$R]) failed(Fault) fault }
+  variables CR
+request task.detach(Task, $C) borrow [0, 1] { done() failed(Fault) fault }
+  variables C
+request task.release(Task) take [0] yields releases { done() }
+request task.wait_signal.$@(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[$P]) failed(Fault) fault }
+  variables P
+  needs rt.object_alive
+  needs rt.fail.SignalSourceGone
+call direct pre depthOk(@rt.depth()) else CallDepth
+  needs rt.depth
+  needs rt.fail.CallDepth
+request engine.call.Class.method(...): each object argument pre @rt.object_alive(#$#) else ObjectFreed
+  needs rt.object_alive
+  needs rt.fail.ObjectFreed

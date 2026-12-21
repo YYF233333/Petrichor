@@ -2,6 +2,8 @@
 
 import atexit
 import os
+import re
+import shutil
 import subprocess
 import sys
 
@@ -24,9 +26,14 @@ ARGUMENTS.setdefault("target", "editor")
 ARGUMENTS.setdefault("use_llvm", "yes")
 # godot-cpp otherwise builds for the build machine's own macOS version
 # (thirdparty/godot-cpp/tools/macos.py:58-60); the engine's arm64 builds target
-# 11.0 (platform/macos/detect.py:109-111, ed1daf0).
+# 11.0 (platform/macos/detect.py:109-111, ed1daf0). LLVM's release of clang,
+# which CI builds with, finds the SDK only through -isysroot or SDKROOT
+# (clang/lib/Driver/ToolChains/Darwin.cpp:2361-2377, llvmorg-22.1.6), and SCons
+# gives the compiler no SDKROOT; xcrun names the selected Xcode's SDK.
 if sys.platform == "darwin":
     ARGUMENTS.setdefault("macos_deployment_target", "11.0")
+    if "macos_sdk_path" not in ARGUMENTS:
+        ARGUMENTS["macos_sdk_path"] = subprocess.run(["xcrun", "--show-sdk-path"], capture_output=True, text=True, check=True).stdout.strip()
 # What SCons records of a build goes to build/ too.
 SConsignFile("build/.sconsign")
 # A second SCons in this tree would write the same .sconsign. The system frees
@@ -84,6 +91,15 @@ def configure_godot_cpp():
         cpp_tool.generate(env)
     finally:
         env.fs.chdir(Dir("#"), change_os_dir=True)
+    # godot-cpp runs clang-cl by name (thirdparty/godot-cpp/tools/windows.py:120-122),
+    # and MSVC's setup puts Visual Studio's own clang-cl first on the build's
+    # PATH (SCons 4.9.1 Tool/MSCommon/vc.py:2436). The one on the PATH the build
+    # started with goes first, as clang++ does on the other platforms, so that
+    # CI builds with the LLVM release it installs.
+    if env.get("is_msvc", False) and env["use_llvm"]:
+        clang_cl = env.WhereIs("clang-cl", os.getenv("PATH"))
+        if clang_cl:
+            env.PrependENVPath("PATH", os.path.dirname(clang_cl))
     return env
 
 
@@ -158,6 +174,83 @@ env.Command(
     builtin_api_inputs,
     Action(generate_builtin_api, "Generating $TARGET"),
 )
+
+# The operation table: src/ops/ops.txt, and the scalar primitives written in
+# Lean (lean/Ops), of which the build compiles the C that Lean emits. Lake
+# builds them and ops-gen, which writes their rows and their results on
+# boundary values; the kernel checks the results against the definitions.
+sys.path.insert(0, Dir("src/ops").abspath)
+import ops_gen
+import prims_c
+
+ops_gen_dir = build_dir + "/gen/ops/"
+# lean.h and the headers it includes.
+lean_headers = [ops_gen_dir + "include/lean/" + h for h in ("lean.h", "config.h", "version.h", "mimalloc.h")]
+lean_outputs = [ops_gen_dir + f for f in ("prims.rows.txt", "prims.vectors.gen.inc", "Vectors.lean", "prims.gen.c", "prims.gen.h")]
+
+
+def lean_sources():
+    files = ["lean/Ops.lean", "lean/lakefile.toml", "lean/lean-toolchain", "lean/lake-manifest.json", "src/ops/prims_c.py"]
+    for root, _, names in os.walk("lean/Ops"):
+        files += [os.path.join(root, n) for n in sorted(names) if n.endswith(".lean")]
+    return [File(f) for f in files]
+
+
+def generate_prims(target, source, env):
+    lake = shutil.which("lake")
+    if not lake:
+        with open("lean/lean-toolchain", encoding="utf-8") as file:
+            release = file.read().strip()
+        print(
+            "Building needs Lean: the scalar primitives are written in lean/Ops, and Lake compiles them to C. "
+            f"No lake is on PATH. Install elan (https://github.com/leanprover/elan), which fetches the release "
+            f"that lean/lean-toolchain names ({release}), or put that release's bin directory on PATH."
+        )
+        return 1
+    rows, vectors, kernel, out_c, out_h = (str(t) for t in target[:5])
+
+    def lake_run(*args):
+        return subprocess.run([lake, *args], cwd="lean", check=True, capture_output=True, text=True).stdout
+
+    try:
+        lake_run("-q", "build", "Ops", "ops-gen")
+        lake_run("exe", "ops-gen", os.path.abspath(rows), os.path.abspath(vectors), os.path.abspath(kernel))
+        lake_run("env", "lean", "-M1200", os.path.abspath(kernel))
+        emitted = lake_run("query", "+Ops.Prims:c").strip().splitlines()[-1]
+        include = os.path.join(lake_run("env", "lean", "--print-prefix").strip(), "include", "lean")
+    except subprocess.CalledProcessError as error:
+        print(f"{' '.join(error.cmd)} failed:\n{error.stdout}{error.stderr}")
+        return 1
+    for header in target[5:]:
+        shutil.copyfile(os.path.join(include, os.path.basename(str(header))), str(header))
+    with open(rows, encoding="utf-8") as file:
+        names = re.findall(r"\bc (\w+)$", file.read(), re.M)
+    try:
+        prims_c.extract(emitted, names, out_c, out_h)
+    except ValueError as error:
+        print(error)
+        return 1
+    return None
+
+
+env.Command(lean_outputs + lean_headers, lean_sources(), Action(generate_prims, "Generating the primitives from lean/Ops"))
+
+
+def generate_ops(target, source, env):
+    try:
+        ops_gen.generate(str(source[0]), str(source[1]), str(target[0]))
+    except AssertionError as error:
+        print(error)
+        return 1
+    return None
+
+
+ops_source = ops_gen_dir + "ops.gen.cpp"
+env.Command(
+    ops_source,
+    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File("src/ops/ops_gen.py")],
+    Action(generate_ops, "Generating $TARGET"),
+)
 # Objects and the static libraries go to build/, not next to the sources.
 VariantDir(build_dir + "/src", "src", duplicate=0)
 VariantDir(build_dir + "/tests", "tests", duplicate=0)
@@ -198,6 +291,172 @@ core_env = shared_env.Clone()
 core_env.Replace(CPPPATH=["src/"])
 compiler_library = core_env.StaticLibrary(build_dir + "/petrichor_compiler" + shared_suffix + core_env["LIBSUFFIX"], Glob(build_dir + "/src/compiler/*.cpp") + Glob(build_dir + "/src/compiler/*/*.cpp") + [builtin_api_source])
 
+# The primitives' C alone has lean.h on its include path. What the build
+# compiles of it must refer to nothing of Lean's runtime (prims_c.py).
+prims_env = core_env.Clone()
+prims_env.Append(CPPPATH=[ops_gen_dir + "include"])
+prims_object = prims_env.Object(ops_gen_dir + "prims.gen.c")
+
+
+def check_prims(target, source, env):
+    nm = env.WhereIs("llvm-nm") or env.WhereIs("nm")
+    if not nm:
+        print("Checking the primitives' object needs llvm-nm, from the LLVM release that builds, or nm.")
+        return 1
+    with open(str(source[1]), encoding="utf-8") as file:
+        names = re.findall(r"\b(pet_\w+)\(", file.read())
+    try:
+        summary = f"{source[0]} ({nm}): {prims_c.check(nm, str(source[0]), names)}"
+    except ValueError as error:
+        print(error)
+        return 1
+    print(summary)
+    with open(str(target[0]), "w", encoding="utf-8") as file:
+        file.write(summary + "\n")
+    return None
+
+
+prims_symbols = env.Command(str(prims_object[0]) + ".symbols.txt", prims_object + [ops_gen_dir + "prims.gen.h"], Action(check_prims, "Checking $SOURCE for Lean's runtime"))
+ops_env = core_env.Clone()
+ops_env.Append(CPPPATH=[build_dir + "/gen"])
+ops_library = ops_env.StaticLibrary(build_dir + "/petrichor_ops" + shared_suffix + ops_env["LIBSUFFIX"], [build_dir + "/src/ops/ops.cpp", ops_source, prims_object])
+Depends(ops_library, prims_symbols)
+
+# The executor (src/exec): the artifact format, read from lean/CoreK/Syntax.lean
+# on both sides (format_gen.py), and the primitives' handlers and the width
+# table (exec_gen.py). The Lean side of the format goes to build/gen/lean,
+# which lean/lakefile.toml names, whatever the API version.
+sys.path.insert(0, Dir("src/exec").abspath)
+import exec_gen
+import format_gen
+
+exec_gen_dir = build_dir + "/gen/exec/"
+lean_gen = ["build/gen/lean/KArtifact/" + f for f in ("Codec.lean", "Main.lean", "format.txt")]
+env.Command(
+    [exec_gen_dir + "kformat.gen.h", exec_gen_dir + "kformat.gen.cpp"] + lean_gen,
+    [File("lean/CoreK/Syntax.lean"), File("lean/CoreK/Check.lean"), File("src/exec/format_gen.py")] + [File(f) for f in format_gen.lean_files("lean/CoreK/Check.lean")],
+    Action(lambda target, source, env: format_gen.generate(str(source[0]), str(source[1]), str(target[0]), str(target[1]), "build/gen/lean"), "Generating the Core-K artifact format"),
+)
+env.Command(
+    [exec_gen_dir + "prims.gen.inc", exec_gen_dir + "widths.gen.h"],
+    [File(ops_gen_dir + "prims.rows.txt"), File("src/exec/widths.txt"), File("src/exec/exec_gen.py")],
+    Action(lambda target, source, env: exec_gen.prims(str(source[0]), str(target[0])) or exec_gen.widths(str(source[1]), str(target[1])), "Generating $TARGETS"),
+)
+exec_env = ops_env.Clone()
+exec_library = exec_env.StaticLibrary(build_dir + "/petrichor_exec" + shared_suffix + exec_env["LIBSUFFIX"], Glob(build_dir + "/src/exec/*.cpp") + [exec_gen_dir + "kformat.gen.cpp"])
+
+
+# `scons library`: the GDExtension library, the executor and src/adapter with
+# godot-cpp, into tests/exec/project/bin. Only when asked for: the compiler
+# tests need neither.
+if "library" in COMMAND_LINE_TARGETS:
+    godot_cpp_env.fs.chdir(Dir("thirdparty/godot-cpp"), change_os_dir=True)
+    try:
+        godot_cpp_env.GodotCPP()
+    finally:
+        godot_cpp_env.fs.chdir(Dir("#"), change_os_dir=True)
+    library_env = godot_cpp_env.Clone()
+    library_env.Append(CPPPATH=["src/", build_dir + "/gen"])
+    library_env.Prepend(LIBS=[exec_library, ops_library])
+    library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp"))
+    library_env.NoCache(library)
+    Alias("library", library)
+
+
+# The Core-K programs of the tests as artifacts that Lean writes, each with
+# the text that Lean prints, embedded in the tests with tests/exec/runs.txt
+# and the result of each of its cases on Lean's semantics (corek-trace).
+def k_programs():
+    found = []
+    for root in ("tests/core-k", "tests/exec/k"):
+        for directory, _, names in os.walk(root):
+            found += [os.path.join(directory, n).replace("\\", "/") for n in names if n.endswith(".k")]
+    return sorted(found)
+
+
+# The Core-K programs that Lean lowered from Core-E: tests/core-e into
+# tests/exec/k/lowered, tests/exec/e into tests/exec/k.
+def lowered_programs():
+    pairs = [("tests/core-e/" + n[: -len(".k")] + ".e", "tests/exec/k/lowered/" + n) for n in sorted(os.listdir("tests/exec/k/lowered")) if n.endswith(".k")]
+    return pairs + [("tests/exec/e/" + n, "tests/exec/k/" + n[: -len(".e")] + ".k") for n in sorted(os.listdir("tests/exec/e")) if n.endswith(".e")]
+
+
+# Each lowered program that is not what `coree-test lower` gives now for its
+# Core-E.
+def stale_lowerings(lake):
+    import concurrent.futures
+
+    subprocess.run([lake, "-q", "build", "coree-test"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+    tool = os.path.abspath(os.path.join("lean", ".lake", "build", "bin", "coree-test" + (".exe" if os.name == "nt" else "")))
+
+    def stale(pair):
+        source, lowered = pair
+        if not os.path.exists(source):
+            return f"{lowered}: {source} is gone"
+        run = subprocess.run([tool, "lower", os.path.abspath(source)], cwd="lean", capture_output=True, encoding="utf-8")
+        text = run.stdout.replace("\r\n", "\n")
+        with open(lowered, encoding="utf-8", newline="") as file:
+            stored = file.read().replace("\r\n", "\n")
+        admitted = "\n-- admitted\n"
+        return None if run.returncode == 0 and text.endswith(admitted) and text[: -len(admitted)] == stored else f"{lowered} is not the lowering of {source}"
+
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        return [s for s in pool.map(stale, lowered_programs()) if s]
+
+
+def encode_fixtures(target, source, env):
+    lake = shutil.which("lake")
+    if not lake:
+        print("Encoding the Core-K test programs needs Lean's lake on PATH (see lean/lean-toolchain).")
+        return 1
+    out_dir = os.path.abspath(exec_gen_dir + "fixtures")
+    os.makedirs(out_dir, exist_ok=True)
+    programs = k_programs()
+    names = [p[len("tests/") :] for p in programs]
+    stems = [n[: -len(".k")].replace("/", "-") for n in names]
+    args = [f"{os.path.abspath(p)}={out_dir}/{stem}" for p, stem in zip(programs, stems)]
+    try:
+        subprocess.run([lake, "-q", "build", "KArtifact", "k-artifact"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        subprocess.run([lake, "exe", "k-artifact", *args], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        subprocess.run([lake, "-q", "build", "corek-trace"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        traced = subprocess.run([lake, "exe", "corek-trace", "--print", os.path.abspath(str(source[0])), os.path.abspath("tests")], cwd="lean", check=True, capture_output=True, encoding="utf-8").stdout
+        stale = stale_lowerings(lake)
+    except subprocess.CalledProcessError as error:
+        print(f"{' '.join(error.cmd[:4])} failed:\n{error.stdout}{error.stderr}")
+        return 1
+    if stale:
+        print("Lower these again with `lake exe coree-test lower`, without the closing `-- admitted`:\n" + "\n".join(stale))
+        return 1
+
+    # Bytes as numbers, which a char array takes as signed.
+    def chars(data, signed=True):
+        return "{ " + ", ".join(str(b - 256 if signed and b > 127 else b) for b in data) + ", 0 }"
+
+    with open(str(target[0]), "w", encoding="utf-8", newline="\n") as out:
+        out.write("// Generated by SConstruct: the artifacts and texts that k-artifact writes. Do not edit.\n")
+        for i, stem in enumerate(stems):
+            stem = os.path.join(out_dir, stem)
+            with open(stem + ".petk", "rb") as file:
+                out.write(f"static const uint8_t ARTIFACT_{i}[] = {chars(file.read(), False)};\n")
+            with open(stem + ".txt", "rb") as file:
+                out.write(f"static const char TEXT_{i}[] = {chars(file.read())};\n")
+        with open(str(source[0]), "rb") as file:
+            runs = file.read().replace(b"\r\n", b"\n")
+        out.write(f"static const char RUNS[] = {chars(runs)};\n")
+        out.write(f"static const char TRACED[] = {chars(traced.replace(chr(13), '').encode())};\n")
+        out.write("static const Fixture FIXTURES[] = {\n")
+        for i, name in enumerate(names):
+            out.write(f'\t{{ "{name}", ARTIFACT_{i}, sizeof(ARTIFACT_{i}) - 1, TEXT_{i} }},\n')
+        out.write("};\n")
+    return None
+
+
+env.Command(
+    exec_gen_dir + "fixtures.gen.inc",
+    [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/Problems/P90.lean") + format_gen.lean_files("lean/MainE.lean")],
+    Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact"),
+)
+
 Help(
     """
 Targets:
@@ -207,8 +466,8 @@ Targets:
 """
 )
 tests_env = core_env.Clone()
-tests_env.Append(CPPPATH=["thirdparty/doctest/", "tests/compiler/"])
-tests_env.Replace(LIBS=[compiler_library], LIBPATH=[])
+tests_env.Append(CPPPATH=["thirdparty/doctest/", "tests/compiler/", build_dir + "/gen"])
+tests_env.Replace(LIBS=[compiler_library, exec_library, ops_library], LIBPATH=[])
 # Engine builds disable exceptions; a failed REQUIRE then ends the run.
 tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"])
 # The stack of the editor's main thread, where the compiler runs: 8 MiB, which
@@ -216,6 +475,7 @@ tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"
 # 6b1d992) and Linux and macOS give a main thread. Windows gives 1 MiB otherwise.
 if tests_env.get("is_msvc", False):
     tests_env.Append(LINKFLAGS=["/STACK:8388608"])
-compiler_tests = tests_env.Program(bin_dir + "/compiler_tests", Glob(build_dir + "/tests/compiler/*.cpp") + Glob(build_dir + "/tests/compiler/*/*.cpp"))
+compiler_tests = tests_env.Program(bin_dir + "/compiler_tests", Glob(build_dir + "/tests/compiler/*.cpp") + Glob(build_dir + "/tests/compiler/*/*.cpp") + Glob(build_dir + "/tests/exec/*.cpp"))
+Depends(compiler_tests, exec_gen_dir + "fixtures.gen.inc")
 Alias("compiler_tests", compiler_tests)
 Default(compiler_tests)

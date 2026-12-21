@@ -1,0 +1,131 @@
+#pragma once
+
+#include "exec/exec.h"
+
+#include <godot_cpp/classes/resource_format_loader.hpp>
+#include <godot_cpp/classes/script_extension.hpp>
+#include <godot_cpp/classes/script_language.hpp>
+#include <godot_cpp/templates/hash_map.hpp>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+// A script whose code is a Core-K artifact (.petk), until the front end
+// compiles .pet. The artifact declares one class named script.<Name>, whose
+// base is the script's; the engine reaches its host entries C.extends.m as
+// methods m, C.class.new runs as each instance is made, and the storage
+// families member.C.s are its members, kept with the instance. Its Σ is the
+// run time's (Runtime::check_sigma).
+
+namespace petrichor {
+
+namespace k = exec::k;
+
+// A member of the script's class: storage member.C.s, whose cell Empty+T
+// each instance keeps at `offset`.
+struct Member {
+	godot::StringName name;
+	k::TyId content;
+	uint32_t offset;
+	uint32_t width; // Of T; the cell has one slot more, Full or Empty.
+};
+
+class PetScript : public godot::ScriptExtension {
+	GDCLASS(PetScript, godot::ScriptExtension);
+
+protected:
+	static void _bind_methods();
+
+public:
+	std::shared_ptr<const exec::Image> image;
+	std::string cls; // script.<Name>.
+	godot::StringName base;
+	godot::HashMap<godot::StringName, uint32_t> methods; // m: the entry C.extends.m.
+	int32_t create = -1;
+	std::vector<Member> members;
+	uint32_t member_slots = 0;
+
+	// Fills in what the image declares of its class, or says why it is no
+	// script.
+	bool read(std::string &r_error);
+	int32_t find(const godot::StringName &p_method) const;
+	const Member *member(const godot::StringName &p_name) const;
+
+	// An object of the base class with this script, as GDScript's new().
+	godot::Variant _new(const godot::Variant **p_args, GDExtensionInt p_count, GDExtensionCallError &r_error);
+
+	bool _editor_can_reload_from_file() override { return false; }
+	bool _can_instantiate() const override { return image != nullptr; }
+	godot::Ref<godot::Script> _get_base_script() const override { return godot::Ref<godot::Script>(); }
+	godot::StringName _get_global_name() const override { return godot::StringName(); }
+	bool _inherits_script(const godot::Ref<godot::Script> &p_script) const override { return p_script.ptr() == this; }
+	godot::StringName _get_instance_base_type() const override { return base; }
+	void *_instance_create(godot::Object *p_for_object) const override;
+	void *_placeholder_instance_create(godot::Object *p_for_object) const override { return nullptr; }
+	bool _instance_has(godot::Object *p_object) const override;
+	bool _has_source_code() const override { return false; }
+	godot::String _get_source_code() const override { return godot::String(); }
+	void _set_source_code(const godot::String &p_code) override {}
+	godot::Error _reload(bool p_keep_state) override { return godot::OK; }
+	godot::StringName _get_doc_class_name() const override { return godot::StringName(); }
+	godot::TypedArray<godot::Dictionary> _get_documentation() const override { return {}; }
+	godot::String _get_class_icon_path() const override { return godot::String(); }
+	bool _has_method(const godot::StringName &p_method) const override { return find(p_method) >= 0; }
+	bool _has_static_method(const godot::StringName &p_method) const override { return false; }
+	godot::Variant _get_script_method_argument_count(const godot::StringName &p_method) const override;
+	godot::Dictionary _get_method_info(const godot::StringName &p_method) const override;
+	bool _is_tool() const override { return false; }
+	bool _is_valid() const override { return image != nullptr; }
+	bool _is_abstract() const override { return false; }
+	godot::ScriptLanguage *_get_language() const override;
+	bool _has_script_signal(const godot::StringName &p_signal) const override { return false; }
+	godot::TypedArray<godot::Dictionary> _get_script_signal_list() const override { return {}; }
+	bool _has_property_default_value(const godot::StringName &p_property) const override { return false; }
+	godot::Variant _get_property_default_value(const godot::StringName &p_property) const override { return godot::Variant(); }
+	void _update_exports() override {}
+	godot::TypedArray<godot::Dictionary> _get_script_method_list() const override;
+	godot::TypedArray<godot::Dictionary> _get_script_property_list() const override { return {}; }
+	int32_t _get_member_line(const godot::StringName &p_member) const override { return -1; }
+	godot::Dictionary _get_constants() const override { return godot::Dictionary(); }
+	godot::TypedArray<godot::StringName> _get_members() const override { return {}; }
+	bool _is_placeholder_fallback_enabled() const override { return false; }
+	godot::Variant _get_rpc_config() const override { return godot::Variant(); }
+};
+
+// The binding of a PetScript to an object: the instance's members, until the
+// binding ends.
+struct PetInstance {
+	godot::Object *owner;
+	uint64_t id;
+	godot::Ref<PetScript> script;
+	std::unique_ptr<exec::Slot[]> members;
+	bool live = true;
+
+	// The object's binding to a PetScript while it holds, or null.
+	static PetInstance *of(uint64_t p_object);
+};
+
+// The one class named script.<Name> that the image declares, or "" with why.
+std::string script_class(const exec::Image &p_image, std::string &r_error);
+// Where the cell of the image's storage member.C.s lies in an instance; past
+// the last member for the storage count.
+uint32_t member_offset(const exec::Image &p_image, uint32_t p_storage);
+// Binds member.C.s to the cells of the object's binding to a script of the
+// image. An object without one reads Empty and keeps nothing.
+bool bind_member(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error);
+
+class PetLoader : public godot::ResourceFormatLoader {
+	GDCLASS(PetLoader, godot::ResourceFormatLoader);
+
+protected:
+	static void _bind_methods() {}
+
+public:
+	godot::PackedStringArray _get_recognized_extensions() const override;
+	bool _handles_type(const godot::StringName &p_type) const override;
+	godot::String _get_resource_type(const godot::String &p_path) const override;
+	godot::Variant _load(const godot::String &p_path, const godot::String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const override;
+};
+
+} // namespace petrichor

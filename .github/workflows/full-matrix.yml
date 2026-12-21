@@ -66,6 +66,12 @@ jobs:
 
       - run: python -m pip install scons==4.9.1
 
+      # Android, iOS and the Web keep their platforms' toolchains: the NDK's
+      # clang, Xcode's and Emscripten.
+      - id: llvm
+        if: contains(fromJSON('["windows", "linux", "macos"]'), matrix.platform)
+        uses: ./.github/actions/llvm
+
       - name: Install the Android NDK
         if: matrix.platform == 'android'
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${{ matrix.ndk }}" > /dev/null'
@@ -82,13 +88,13 @@ jobs:
 
       # godot-cpp is most of a build and changes only with the submodule, the
       # engine version built for and the build's arguments, and with the
-      # runner image's compiler or emscripten, whose objects SCons does not
-      # reuse. One cache holds all the targets of the job, and is never saved
-      # again under the same key.
+      # runner image, the LLVM release or emscripten, whose objects SCons does
+      # not reuse. One cache holds all the targets of the job, and is never
+      # saved again under the same key.
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: scons-${{ matrix.platform }}${{ matrix.api && format('-{0}', matrix.api) || '' }}${{ matrix.platform == 'web' && format('-{0}', matrix.emscripten) || '' }}${{ matrix.scons_args && format('-{0}', matrix.scons_args) || '' }}-${{ steps.godot_cpp.outputs.commit }}-${{ steps.godot_cpp.outputs.image }}
+          key: scons-${{ matrix.platform }}${{ matrix.api && format('-{0}', matrix.api) || '' }}${{ matrix.platform == 'web' && format('-{0}', matrix.emscripten) || '' }}${{ matrix.scons_args && format('-{0}', matrix.scons_args) || '' }}-${{ steps.godot_cpp.outputs.commit }}-${{ steps.godot_cpp.outputs.image }}${{ steps.llvm.outputs.version && format('-llvm-{0}', steps.llvm.outputs.version) || '' }}
 
       # Each target, and each of a platform's variants, in turn.
       - name: Build the library
@@ -235,13 +241,17 @@ jobs:
 
       - run: python -m pip install scons==4.9.1
 
+      # The build compiles the primitives of lean/Ops. LLVM after Lean, whose
+      # own clang it then comes before on PATH.
+      - uses: ./.github/actions/lean
+
+      - uses: ./.github/actions/llvm
+
       - name: Compiler tests
         run: |
           scons -k compiler_tests ${{ matrix.scons_args }}
           tests/compiler/bin/compiler_tests
 
-  # On ubuntu-24.04 for clang 18: before 16, clang rejects the lambdas that
-  # capture structured bindings, which the code uses.
   sanitizers:
     name: linux sanitized compiler tests
     runs-on: ubuntu-24.04
@@ -256,6 +266,10 @@ jobs:
           python-version: "3.11"
 
       - run: python -m pip install scons==4.9.1
+
+      - uses: ./.github/actions/lean
+
+      - uses: ./.github/actions/llvm
 
       # Without leak detection until the payload enum's cycle in BACKLOG.md is
       # fixed. Also on 40 mutants of each source, with a fixed seed, so that a
@@ -491,10 +505,13 @@ jobs:
           path: engine
           key: ${{ steps.engine.outputs.cache-primary-key }}
 
+      - id: llvm
+        uses: ./.github/actions/llvm
+
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: scons-linux-double-${{ steps.commits.outputs.godot_cpp }}-${{ steps.commits.outputs.engine }}-${{ steps.commits.outputs.image }}
+          key: scons-linux-double-${{ steps.commits.outputs.godot_cpp }}-${{ steps.commits.outputs.engine }}-${{ steps.commits.outputs.image }}-llvm-${{ steps.llvm.outputs.version }}
 
       # Not the engine's build, which takes SCONS_CACHE too.
       - name: Build the library

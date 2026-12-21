@@ -23,7 +23,7 @@ English: [v0.5.0](https://github.com/YYF233333/Petrichor/blob/v0.5.0/docs/gettin
 | Android | arm64、arm32、x86_64、x86（需要 Android 7.0 及以上） | 模拟器上，Godot 4.7 和 4.8 测 x86_64 和 x86，4.5 只测 x86_64 |
 | Web | wasm32，带线程与不带线程 | 无头 Chromium，Godot 4.5 到 4.8 |
 
-导出到 Web 时，在 Web 导出预设里勾选 **Extensions Support**。Godot 的 Web 模板只在这个模式下加载扩展，没勾选时 Petrichor 会报错并停止导出。Android 在各 Godot 版本上都需要 7.0（API 24）及以上。ARM 架构的 Android 库还没有实际运行过，因为 CI 没有 ARM 模拟器。插件包里也有 iOS 的库，但还没在真机或模拟器上跑过，所以暂不支持 iOS。
+导出到 Web 时，在 Web 导出预设里勾选 **Extensions Support**。Godot 的 Web 模板只在这个模式下加载扩展。没勾选时 Petrichor 会在导出时报错，但导出不会因此停止，导出的游戏也运行不了 `.pet` 脚本。Android 在各 Godot 版本上都需要 7.0（API 24）及以上。ARM 架构的 Android 库还没有实际运行过，因为 CI 没有 ARM 模拟器。插件包里也有 iOS 的库，但还没在真机或模拟器上跑过，所以暂不支持 iOS。
 
 ## 安装与运行
 
@@ -376,7 +376,16 @@ scripts/input/action_router.gd: left out: GDScript left out accesses it at class
 
 ## 从源码构建
 
-构建需要 Python 3、SCons 和 C++17 工具链（Windows 上用 MSVC）。克隆仓库并取得子模块后构建：
+构建需要 Python 3、SCons 和 clang（C++17）：Linux 和 macOS 上用 `clang++`，Windows 上用 `clang-cl`。`clang-cl` 借用 MSVC 的链接器和运行库，所以 Windows 上也要装 Visual Studio 的 C++ 工具。构建时用启动 `scons` 时 PATH 上最先找到的 `clang-cl`，找不到再用 Visual Studio 的 Clang 组件带的那一个。CI 用的是 LLVM 发布的 clang 22.1.6。
+
+构建还需要 Lean。一部分标量运算用 Lean 写在 `lean/Ops` 里，构建时由 Lean 的构建工具 Lake 编成 C，再编进库中。所需版本由 `lean/lean-toolchain` 指定，目前是 Lean 4.34.1。PATH 上要有这个版本的 `lake`，有两种办法：
+
+- 装 [elan](https://github.com/leanprover/elan)，它会按 `lean/lean-toolchain` 自动取这个版本；
+- 把这个版本发布包里的 `bin` 目录放到 PATH 上，CI 就是这样做的。
+
+PATH 上没有 `lake` 时，构建报错并停止，错误以 `Building needs Lean:` 开头。
+
+克隆仓库并取得子模块后构建：
 
 ```sh
 git clone https://github.com/YYF233333/Petrichor.git

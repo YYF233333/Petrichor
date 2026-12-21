@@ -1,8 +1,11 @@
 name: Fast CI
 
-# Not for a push that changes only Markdown: no job here reads it but the
-# tour, which linux_smoke checks. A push that skips this workflow does not
-# cancel the run of an earlier push.
+# Not for a push that changes only Markdown, which no job here reads but the
+# tour that linux_smoke checks, or only what the Lean workflow builds. The
+# build compiles the primitives of lean/Ops, with the Lean that the package
+# names, encodes the Core-K programs of the tests with lean/CoreK and runs
+# tests/exec/runs.txt on Lean's semantics of Core-K (corek-trace). A push
+# that skips this workflow does not cancel the run of an earlier push.
 on:
   push:
     branches: [dev, main, rebuild-0.6]
@@ -10,6 +13,23 @@ on:
       - "**"
       - "!**.md"
       - "docs/tour*.md"
+      - "!lean/**"
+      - "lean/Ops/**"
+      - "lean/Ops.lean"
+      - "lean/lakefile.toml"
+      - "lean/lake-manifest.json"
+      - "lean/lean-toolchain"
+      # The executor's artifact format and its tests (SConstruct): the syntax,
+      # its text and the checker, and corek-trace, each with the modules it
+      # imports (format_gen.lean_files).
+      - "lean/CoreK/**"
+      - "lean/CoreE/**"
+      - "lean/CoreE.lean"
+      - "lean/Problems/Goals.lean"
+      - "lean/Problems/P90.lean"
+      - "!tests/core-e/**"
+      - "!tests/lean-runtime/**"
+      - "!.github/workflows/lean.yml"
   pull_request:
     branches: [dev, main]
     paths: *read
@@ -38,18 +58,25 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install scons==4.9.1
+      - uses: ./.github/actions/lean
+      # After Lean, whose own clang it then comes before on PATH.
+      - id: llvm
+        uses: ./.github/actions/llvm
       - id: toolchain
-        run: echo "key=$ImageVersion-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**') }}
+          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/CoreE.lean', 'lean/Problems/Goals.lean', 'lean/Problems/P90.lean', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/exec/**') }}
           restore-keys: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-
       - run: &start_cache touch "$RUNNER_TEMP/scons-start"
+      # The primitives' C, for each platform that a release ships to, compiled
+      # without a sysroot and checked as the build checks its own object.
       - if: matrix.build == 'default'
         run: |
           scons -j"$(nproc)" compiler_tests
           tests/compiler/bin/compiler_tests
+          python src/ops/prims_c.py cross build/gen/ops/prims.gen.c build/gen/ops/include clang llvm-nm build/prims-cross
       - if: matrix.build == 'sanitized'
         env:
           ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
@@ -59,6 +86,45 @@ jobs:
           ASAN_SYMBOLIZER_PATH=$(clang -print-prog-name=llvm-symbolizer) tests/compiler/bin/compiler_tests --fuzz=1:40
       # SCons touches cache hits. Drop superseded objects before saving.
       - run: &trim_cache find .scons_cache -mindepth 2 -type f ! -newer "$RUNNER_TEMP/scons-start" -delete
+
+  # The executor inside Godot: the GDExtension library (scons library) runs
+  # tests/exec/project/main.gd headless on the artifacts that the compiler
+  # tests' build encodes (tests/exec/run.py), and fails with any check.
+  exec_godot:
+    runs-on: ubuntu-24.04
+    env:
+      GODOT: 4.8-stable
+      SCONS_CACHE: ${{ github.workspace }}/.scons_cache
+    steps:
+      - uses: actions/checkout@v4
+      - run: git submodule update --init --depth 1 thirdparty/godot-cpp
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install scons==4.9.1
+      - uses: ./.github/actions/lean
+      - id: llvm
+        uses: ./.github/actions/llvm
+      - id: toolchain
+        run: echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: .scons_cache
+          key: exec-godot-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/CoreE.lean', 'lean/Problems/Goals.lean', 'lean/Problems/P90.lean', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/exec/**') }}
+          restore-keys: exec-godot-${{ steps.toolchain.outputs.key }}-
+      - run: *start_cache
+      - run: scons -j"$(nproc)" compiler_tests library
+      - run: *trim_cache
+      - uses: actions/cache@v4
+        id: editor
+        with:
+          path: godot
+          key: editor-linux-x86_64-${{ env.GODOT }}
+      - if: steps.editor.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/$GODOT/Godot_v${GODOT}_linux.x86_64.zip"
+          unzip -q godot.zip -d godot
+      - run: python tests/exec/run.py godot/Godot_v*_linux.x86_64
 
   # Off on rebuild-0.6: it builds the editor library and runs tests/engine
   # and tests/acceptance, which went with the 0.5 implementation.
@@ -77,8 +143,10 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install scons==4.9.1
+      - id: llvm
+        uses: ./.github/actions/llvm
       - id: toolchain
-        run: echo "key=$ImageVersion-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
+        run: echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: .scons_cache

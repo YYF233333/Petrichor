@@ -70,7 +70,7 @@ def _methods(api):
     return {(c["name"], m["name"]): m for c in api["classes"] for m in c.get("methods", [])}
 
 
-def _binding_metadata(api, marks, metadata_path):
+def binding_metadata(api, marks, metadata_path):
     """The RequiredResult and RequiredParam metadata of `marks`, the extension
     API of the engine or of a later one, for what `api` has alike, merged with
     the audit in binding_metadata.txt (spec §10.2, §10.3). Returns sorted
@@ -210,7 +210,7 @@ def generate(json_path, metadata_path, out_path, marks_path=None):
     if marks_path:
         with open(marks_path, encoding="utf-8") as file:
             marks = json.load(file)
-    metadata = _binding_metadata(api, marks, metadata_path)
+    metadata = binding_metadata(api, marks, metadata_path)
 
     arguments = _Pool("Argument", "ARGUMENTS")
     members = _Pool("Member", "MEMBERS")

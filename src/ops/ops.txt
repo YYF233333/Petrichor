@@ -1,0 +1,134 @@
+# The operation table (spec §8.2.2 Σ③④⑤): how each operation is typed, what
+# it needs before it runs, what it reports when that fails, and what it
+# expands to. The scalar primitives of Σ④, their signatures, preconditions and
+# meanings, are lean/Ops/Table.lean; ops_gen.py reads both and writes the C++
+# table of ops.h, with each row's Σ line as Core-E and Core-K print it. A name
+# that has no row is a build error, and so is a row of lean/Ops/Table.lean
+# that nothing here uses.
+#
+# Rows for the first step of 0.4: functions, int, bool, if, while, a class
+# with one member, one engine call and one await.
+#
+# One row per line; `#` not followed by a digit starts a comment. Types are
+# written as the spec writes them. In a term, `#i` is the row's operand i,
+# `name(...)` applies a primitive and `@name(...)` loads a storage family.
+# `pre TERM else FAULT`: the lowering checks the bool TERM before the action
+# and asks rt.fail[FAULT] at the use's @loc where it is false.
+
+## Fault kinds (§4.1.3): fault NAME SPEC
+fault IntDivByZero      §4.4.1
+fault BindingTerminated §4.2.2 第 2 点
+fault ObjectFreed       §6.1.1
+fault NullFromEngine    §6.2 第 2 点
+fault SlotEmpty         §5.1.1
+fault CallDepth         §4.1.3 第 2 点
+fault TaskNotOwner      §5.3.1
+fault SignalSourceGone  §5.3.4 第 2 点
+
+## Source operators (§3.5.1): op SYMBOL(OPERANDS) -> RESULT = TERM
+# The operands are evaluated, left to right, before the term (§8.2.1). The
+# rows are also the candidates that inference reads (§3.5.4). `p op= rhs`
+# takes the row of `op` (§3.5.5 第 3 点).
+op +(int, int) -> int = addInt(#0, #1)
+op -(int, int) -> int = subInt(#0, #1)
+op *(int, int) -> int = mulInt(#0, #1)
+op /(int, int) -> int = divInt(#0, #1)
+op %(int, int) -> int = modInt(#0, #1)
+op unary-(int) -> int = negInt(#0)
+op unary+(int) -> int = #0
+op ==(int, int) -> bool = eqInt(#0, #1)
+op !=(int, int) -> bool = notBool(eqInt(#0, #1))
+op <(int, int) -> bool = ltInt(#0, #1)
+op <=(int, int) -> bool = leInt(#0, #1)
+op >(int, int) -> bool = ltInt(#1, #0)
+op >=(int, int) -> bool = leInt(#1, #0)
+op not(bool) -> bool = notBool(#0)
+op ==(bool, bool) -> bool = eqBool(#0, #1)
+op !=(bool, bool) -> bool = notBool(eqBool(#0, #1))
+# A short-circuit operator expands into a case on its left operand (§8.2.1
+# 降级第 4 项), so it selects no op.
+op and(bool, bool) -> bool = short-circuit
+op or(bool, bool) -> bool = short-circuit
+
+## Storage families (Σ③): storage NAME(LOCATORS) : CONTENT r|rw shared|private
+##   [pre TERM else FAULT] [empty FAULT]
+# `empty`: the fault of a read that finds the slot Empty. Whether a slot owns
+# its content's holding follows from the content's type (holds below).
+# member[C.s] is the family that the declaration of member s of class C makes.
+storage member[C.s](C) : T rw shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
+# One family for every class: a pre's argument is checked by its kind, a class
+# for any class (lean/CoreK/Check.lean kindOf, leafOk at a1bfe0f3), so Σ has
+# one line of it.
+storage rt.binding_live(Object) : bool r shared
+storage rt.object_alive(Object) : bool r shared
+# plan(t) of the stop check (§8.2.3 第 5 条).
+storage rt.task_plan(Task) : Reason r shared
+storage rt.depth() : int r private
+
+## Holding protocol by type (§4.2.2 第 1 点): holds TYPE [retain REQUEST] release REQUEST
+# A value carries a holding exactly when its type has a row; int, bool and
+# objects that are not RefCounted have none.
+holds Task release task.release
+holds RefCounted retain rt.retain release rt.release
+
+## Runtime requests (Σ⑤): request NAME(ARGUMENTS) yields|noyield [borrow I...]
+##   [take I...] [releases] [fails K] [pre TERM else FAULT] -> REPLY | REPLY ...
+# yields: the request may run code that the language does not control
+# (principle 3.211). borrow: arguments borrowed for the request; take:
+# arguments whose holding it consumes; releases: a release request; fails K:
+# the request raises the fault its static argument K names, which the
+# lowering asks where a pre or a read of an Empty slot fails. A reply
+# is TAG(PAYLOAD) [fault|stop]: fault or stop marks a reply that is a program
+# error or a task stop for Core-E's op (§8.2.1). A payload whose type has a
+# holding (holds above) comes with a new one (§8.2.2 Σ⑤).
+request rt.fail[K](Site) noyield fails K -> failed(Fault) fault
+request rt.retain(RefCounted) yields borrow 0 -> done(RefCounted)
+request rt.release(RefCounted) yields take 0 releases -> done()
+request task.start[E](Ctx, C) yields borrow 1 -> started(Task[R]) | failed(Fault) fault
+request task.detach(Task, C) noyield borrow 0 1 -> done() | failed(Fault) fault
+request task.release(Task) yields take 0 releases -> done()
+# Registering the wait connects to the signal, whose failures print errors,
+# which a script Logger observes (see the engine call rule below).
+request task.wait_signal[S](Object) yields borrow 0 pre @rt.object_alive(#0) else SignalSourceGone -> waiting(Ticket[P]) | failed(Fault) fault
+
+## Call keys (§8.2.1 降级第 1 项): call KEY pre TERM else FAULT
+# direct(f) enters an entry that counts a layer (δ = 1).
+call direct pre depthOk(@rt.depth()) else CallDepth
+
+## Whole operations (§8.2.3 第 5 条: not requests): whole NAME SPEC
+whole finish_sync §5.3.2
+whole finish_task §5.3.2
+
+## The engine call rule: engine-call NAME[Class.method] yields|noyield
+##   [borrow objects] [pre TERM else FAULT] [null FAULT]
+# A call of an engine method asks the request NAME[Class.method], whose row
+# the compiler makes from the method as the snapshot's EngineApiTable
+# gives it, the one source of engine signatures (principle 2.41: a project
+# calls classes of other extensions, which no JSON lists), by this rule, and
+# the runtime makes from ClassDB by the same rule (ops.h engine_sigma_line):
+#   - it takes the receiver, unless the method is static, then the method's
+#     arguments; each object argument is borrowed for the call (`borrow
+#     objects`) and checked alive before it by `pre`, in which #0 stands for
+#     that argument (§6.1.1), because ptrcall does not check the instance
+#     (core/extension/gdextension_interface.cpp:1350-1354);
+#   - it yields: any error the engine prints reaches the Loggers that a script
+#     can add (core/error/error_macros.cpp:126; core/core_bind.cpp:725-731,
+#     281-295, 243-245);
+#   - its reply is ok(R), R? for an object result; a RefCounted result comes
+#     with a holding, as its type says and ptrcall writes a Ref<T> into the
+#     return slot (core/variant/method_ptrcall.h:274-290); a method that
+#     src/compiler/binding_metadata.txt marks returns-non-null replies ok(R),
+#     and a null result is the reply null(Fault) fault, of the fault `null`
+#     names (§6.2 第 2 点). Node.get_tree returns null only after printing an
+#     error (scene/main/node.h:558-561), so it keeps yielding.
+# Engine source at 4.8-stable (6b1d992). The compiler takes int, bool and
+# object results and bool and object arguments so far, and names what else a
+# method needs. A product records each such row with the method's hash, by
+# which it is linked when loaded.
+engine-call engine.call[Class.method] yields borrow objects pre @rt.object_alive(#0) else ObjectFreed null NullFromEngine
+
+## Methods of the language's types: method TYPE.NAME(PARAMS) -> RESULT = REQUEST(ARGS)
+# A call `t.NAME(args)` on a value of TYPE asks REQUEST with ARGS: #0 is the
+# receiver, #i the call's argument i, and `self` the lexical self of the code
+# the call is written in, which a method with `self` needs (§3.4.2).
+method Task.detach() -> void = task.detach(#0, self)
