@@ -331,8 +331,12 @@ def LCx.sig (cx : LCx) : Program := cx.p.sigma
 /-- Asking request `r` needs no check first. -/
 def LCx.quiet (cx : LCx) (r : UInt32) : Bool := ((cx.sig.requests[r.toNat]?).map (·.pres.isEmpty)).getD true
 
+/-- A new variable, numbered by the variables so far. Like Core-K admission
+(`Program.oversized`), it refuses the number `noRef` and beyond, so the
+number converts to `VarId` and back unchanged. -/
 def fresh (hint : String) (ty : TyId) : GenM VarId := do
   let s ← get
+  if noRef.toNat ≤ s.names.size then throw "the entry has more variables than a 32-bit word numbers"
   let x := UInt32.ofNat s.names.size
   set { s with names := s.names.push s!"{hint}_{x}", tys := s.tys.push ty }
   return x
@@ -347,8 +351,10 @@ def baseName (n : String) : String :=
   | [] => n
   | parts => "_".intercalate parts.dropLast
 
+/-- A new block, numbered as `fresh` numbers a variable. -/
 def reserve (hint : String) : GenM BlockId := do
   let s ← get
+  if noRef.toNat ≤ s.blocks.size then throw "the entry has more blocks than a 32-bit word numbers"
   let b := UInt32.ofNat s.blocks.size
   let blk : Block := { name := s!"{hint}{b}", params := #[], stmts := #[], edge := .jump { block := b, args := #[] } }
   set { s with blocks := s.blocks.push blk, outs := s.outs.push none, cfgs := s.cfgs.push none }
