@@ -373,9 +373,13 @@ def _classes(texts):
 
 
 def _term_text(term, operand):
+    """A term as Σ prints it. A load of a family whose static argument is a
+    type variable prints that variable's text after its base ("$C")."""
     if term[0] == "operand":
         return operand(term[1])
     kind, name, args = term
+    base, arg = _argument(name)
+    name = f"{base}.${arg}" if arg else name
     return ("@" if kind == "load" else "") + name + "(" + ", ".join(_term_text(a, operand) for a in args) + ")"
 
 
@@ -399,8 +403,9 @@ def sigma(table):
 
     def needs_of(p, forms):
         """What a pre on operands of types `forms` needs: each storage family
-        it loads, its variables bound from the operands' types, and the
-        request that raises its fault."""
+        it loads, its variables and its static argument, which can only be
+        one of them, bound from the operands' types, and the request that
+        raises its fault."""
         found = []
 
         def walk(term):
@@ -409,15 +414,16 @@ def sigma(table):
             kind, name, args = term
             if kind == "load":
                 family = table.storages[name]
-                assert not _argument(name)[1], f"src/ops/ops.txt: a pre loads {name}, which takes a static argument"
+                static = _argument(name)[1]
+                assert not static or _is_var(static), f"src/ops/ops.txt: a pre loads {name}, whose static argument is no type variable"
                 bound = {}
                 for locator, arg in zip(family["locators"], args):
                     if _is_var(locator):
                         assert arg[0] == "operand", f"src/ops/ops.txt: {name}'s {locator} is bound from an operand"
                         bound[locator] = _lean_type(forms[arg[1]])
                 variables = _variables(family["locators"] + [family["content"]])
-                assert set(variables) <= set(bound), f"src/ops/ops.txt: a pre leaves a variable of {name} unbound"
-                found.append((("STORAGE", name), "", [bound[v] for v in variables]))
+                assert set(variables + static) <= set(bound), f"src/ops/ops.txt: a pre leaves a variable of {name} unbound"
+                found.append((("STORAGE", name), bound[static] if static else "", [bound[v] for v in variables]))
             for arg in args:
                 walk(arg)
 

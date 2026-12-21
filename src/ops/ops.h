@@ -231,7 +231,8 @@ extern const EngineCall ENGINE_CALL;
 // rt.fail[K] for a fault it raises (ops.txt `fails K`).
 struct SigmaNeed {
 	uint32_t row; // A row of SIGMA_ROWS.
-	const char *argument; // The needed row's static argument, or "".
+	// The needed row's static argument, or "", a template like `types`.
+	const char *argument;
 	// The needed row's type variables in its order, as templates in the
 	// variables of the row that needs it.
 	const char *const *types;
