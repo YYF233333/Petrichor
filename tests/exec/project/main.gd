@@ -55,6 +55,7 @@ func _initialize() -> void:
 	counter()
 	check_failures()
 	names()
+	wrong_base()
 
 
 func ended(entry_and_exit: String) -> bool:
@@ -193,6 +194,15 @@ func names() -> void:
 	counter.set_script(artifact("exec/k/names"))
 	check(counter.get("数量") == 7, "the member 数量 is a property under its name: %s" % counter.get("数量"))
 	check(counter.has_method("加") and counter.call("加", 2) == 9, "the host method 加 is a method under its name")
+
+
+# An object not of the script's base gets no instance of it, as GDScript
+# refuses one: Probe's class extends Node, and its tree_of on a RefCounted
+# would run Node.get_tree on an object of another class.
+func wrong_base() -> void:
+	var r := RefCounted.new()
+	r.set_script(artifact("exec/k/probe"))
+	check(not r.has_method("tree_of"), "a script whose class extends Node makes no instance on a RefCounted")
 
 
 # The checks that the lowering writes before what needs them, in a program

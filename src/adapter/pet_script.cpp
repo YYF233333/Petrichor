@@ -328,6 +328,14 @@ const Member *PetScript::member(const StringName &p_name) const {
 // Object::set_script stores the same pointer afterwards
 // (core/object/object.cpp:1068).
 void *PetScript::_instance_create(Object *p_for_object) const {
+	// The program takes the object to be of the script's base, and Object::
+	// set_script asks no such thing (core/object/object.cpp:1065-1068); as
+	// GDScript does (modules/gdscript/gdscript.cpp:417-421; 6b1d992), an object
+	// of another class gets no instance.
+	if (!p_for_object->is_class(base)) {
+		ERR_PRINT(vformat("%s extends %s, so it can't be assigned to an object of type %s.", godot_string(cls), base, p_for_object->get_class()));
+		return nullptr;
+	}
 	PetInstance *instance = memnew(PetInstance);
 	instance->owner = p_for_object;
 	instance->id = p_for_object->get_instance_id();
