@@ -110,7 +110,9 @@ inductive KHold where
 
 /-- A `join` definition in scope: its block, the scope level of the `join`,
 the holdings it was entered with, how each parameter takes its argument's
-holding, and the variables the block carries over. -/
+holding, the variables the block carries over, and those the code after the
+`join` reads (its merge block's), which a jump's cleanup must leave as they
+are. -/
 structure JInfo where
   label : Label
   block : BlockId
@@ -119,6 +121,7 @@ structure JInfo where
   modes : List KHold
   params : List TyId
   uses : List VarId
+  after : List VarId
   deriving Inhabited
 
 structure Cfg where
@@ -800,7 +803,8 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let tys : List TyId := ps.map fun (_, t, _) => t
         let gtys := (← get).tys
         let uses := (start.carried fun y => cx.sig.owns ((gtys[y.toNat]?).getD noRef)).filter fun v => !ys.contains v
-        let j : JInfo := { label := h, block := b, lvl := c.lvl, entry := c.held, modes := modes, params := tys, uses := uses }
+        let j : JInfo := { label := h, block := b, lvl := c.lvl, entry := c.held, modes := modes, params := tys, uses := uses,
+                           after := live }
         return (h, ys, held, j)
       let joins := c.joins ++ plans.map (·.2.2.2)
       for ⟨(h, ps, body), hmem⟩ in defs.attach do

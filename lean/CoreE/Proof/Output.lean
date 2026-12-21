@@ -17,7 +17,9 @@ emitted with the program and `Lowered` checked instead.
 
 A new Core-K variable (statement result, arm payload, block parameter) is not
 among the variables its configuration can still read (`Cfg.live`), so binding
-it disturbs nothing the run still needs.
+it disturbs nothing the run still needs. A release's are not among what the
+code after each `join` in scope reads either (`Cfg.kept`), which `Cfg.live`
+no longer lists while a jump's cleanup runs.
 -/
 import CoreE.Lower
 
@@ -126,6 +128,8 @@ structure JoinOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   /-- A definition takes over each held position at most once (`gen`
   compares the positions the `at` names resolve to). -/
   once : ∀ d ∈ defs.zip plans, ∀ z, d.2.info.modes.count (.at z) ≤ 1
+  /-- What the code after the `join` reads, which a jump's cleanup keeps. -/
+  after : ∀ d ∈ plans, d.info.after = live
   /-- What a definition's block carries besides its parameters: what its
   start can read, the merge's `live` among it, so a jump to it keeps them. -/
   uses : ∀ d ∈ defs.zip plans,
@@ -316,6 +320,11 @@ def PlanGo (cx : LCx) (c : Cfg) : SPlanNext → Cfg → Prop
   | .park t l, co => co = { c with ctl := .park t l }
   | .done as, co => ∃ rest, ReturnOk cx c as rest ∧ co = exitBy cx c .ok as rest
 
+/-- What a release's new variables leave as they are: what `c` can read, and
+what the code after each `join` in scope reads, which `c.live` no longer
+lists while a jump's cleanup runs (`jumpCfg` drops the frames). -/
+def Cfg.kept (c : Cfg) : List VarId := c.live ++ c.joins.flatMap (·.after)
+
 /-- Releasing `a`, of type `ty`, by request `rq` (`rel`, reply `y`), then
 block `n`: the request takes its parameter's type, which a `view` gives `a`
 first where `ty` differs. -/
@@ -407,12 +416,12 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
       Params ke T n.toNat [] →
       W n.toNat = some { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] } →
       (match cx.sig.kindOf (T x) with
-        | .opt cls => ∃ br z o, z ∉ c.live ∧ o ∉ c.live ∧ ss = [] ∧
+        | .opt cls => ∃ br z o, z ∉ c.kept ∧ o ∉ c.kept ∧ ss = [] ∧
             ed = .case (.var x) #[{ tag := "Empty", binds := #[], target := { block := n, args := #[] } },
               { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }] ∧
             ∃ blk, ke.blocks[br.toNat]? = some blk ∧ blk.params = #[(o, cls)] ∧
-              RelCode T c.live rel rq y n o cls blk.stmts.toList blk.edge
-        | _ => RelCode T c.live rel rq y n x (T x) ss ed) →
+              RelCode T c.kept rel rq y n o cls blk.stmts.toList blk.edge
+        | _ => RelCode T c.kept rel rq y n x (T x) ss ed) →
       Impl cx ke T W c ss ed
 
 
