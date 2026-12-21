@@ -107,13 +107,13 @@ def Program.isClass (p : Program) (n : String) : Bool :=
 /-- The number of type parameters class `n` declares. -/
 def Program.classArity (p : Program) (n : String) : Option Nat :=
   p.typeDecls.findSome? fun
-    | .cls m _ ps => if m == n then some ps.size else none
+    | .cls m _ ps _ => if m == n then some ps.size else none
     | _ => none
 
 /-- The direct base class of class `n`. -/
 def Program.baseOf (p : Program) (n : String) : Option String :=
   (p.typeDecls.findSome? fun
-    | .cls m b _ => if m == n then some b else none
+    | .cls m b _ _ => if m == n then some b else none
     | _ => none).join
 
 /-- Class `n` and its base classes, nearest first. -/
@@ -1033,7 +1033,7 @@ def checkSigma (p : Program) : CheckM Unit := do
     {} .sigma "ctx" fun _ => "Ctx is part of another type, or a slot or a reply gives one"
   forIdx p.typeDecls.size fun k =>
     match p.typeDecls[k]?.getD default with
-    | .cls n (some b) _ =>
+    | .cls n (some b) _ _ =>
       req (p.isClass b && (p.chain n).eraseDups.length == (p.chain n).length) { entry := n } .sigma "base"
         fun _ => s!"the base class {b} is not a class, or the bases form a cycle"
     | _ => .ok ()

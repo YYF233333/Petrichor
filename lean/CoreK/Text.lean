@@ -560,7 +560,8 @@ def parseTypeDecl : P TypeDecl := do
   if ← isKw "class" then
     advance
     let base ← if ← isKw "extends" then advance; pure (some (← ident)) else pure none
-    return .cls name base params
+    let bound ← if ← isKw "bound" then advance; pure true else pure false
+    return .cls name base params bound
   return .sum name params (← parseTy)
 
 def parseStorage : P Storage := do
@@ -823,9 +824,9 @@ def Program.print (p : Program) : String := Id.run do
   let mut out := ""
   for d in p.typeDecls do
     match d with
-    | .cls n b ps =>
+    | .cls n b ps bd =>
       let tp := if ps.isEmpty then "" else "[" ++ commas ps.toList ++ "]"
-      out := out ++ s!"type {n}{tp} = class{(b.map (" extends " ++ ·)).getD ""}\n"
+      out := out ++ s!"type {n}{tp} = class{(b.map (" extends " ++ ·)).getD ""}{if bd then " bound" else ""}\n"
     | .sum n ps body =>
       let ps := if ps.isEmpty then "" else "[" ++ commas ps.toList ++ "]"
       out := out ++ s!"type {n}{ps} = {ty body}\n"
