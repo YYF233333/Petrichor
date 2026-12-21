@@ -71,7 +71,10 @@ Read<ClassFacts> RecordingDeclarations::class_facts(const types::ClassRef &p_cla
 		if (facts->base) {
 			a.cls(*facts->base);
 		}
-		a.name(facts->native_base).flag(facts->holds).flag(facts->is_abstract);
+		a.name(facts->native_base).flag(facts->holds).flag(facts->is_abstract).flag(facts->refused.has_value());
+		if (facts->refused) {
+			a.type(*facts->refused);
+		}
 		record(Dependency::Kind::ClassFacts, p_class, {}, "class " + class_text(*tables_, p_class), a.finish());
 	}
 	return answer;

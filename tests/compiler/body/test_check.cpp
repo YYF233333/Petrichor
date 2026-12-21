@@ -330,6 +330,10 @@ TEST_CASE("evaluation order, joins and constant conditions give Core-E Lean take
 	check_input("s08-flow");
 }
 
+TEST_CASE("a class without extends is a RefCounted") {
+	check_input("s09-no-extends");
+}
+
 // Each case below asserts what one rule decides.
 
 namespace {
@@ -571,4 +575,54 @@ TEST_CASE("a call of a script function checks the receiver's binding once its op
 	CHECK(contains(use, "let (t_1) = op[addInt](n_0, 1) @L0_7_10 in\n"));
 	CHECK(contains(use, "case op[load rt.binding_live](op[view Object](t_0) @L0_3_11) @L0_3_11 {"));
 	CHECK(contains(use, "true() -> op[direct script.Other.ping](ctx, t_0, t_1) @L0_3_11"));
+}
+
+TEST_CASE("the base of a class without extends is written out as RefCounted") {
+	// Spec §2.1 第 1 项. Lean checks a pre's argument along the class chain:
+	// a class with no base would fail rt.binding_live(Object).
+	const Checked checked = check_input_checked("s09-no-extends");
+	REQUIRE(checked.clean);
+	CHECK(contains(checked.text, "type RefCounted = class extends Object\ntype script.Plain = class extends RefCounted\n"));
+}
+
+TEST_CASE("a class that extends a script class is refused at its extends, and none of its entries is made") {
+	// Review case m01: the derived class's creation ran none of the base's
+	// initializers, and its calls on self went to the base's functions.
+	const Checked checked = check_scripts({ { "res://base.pet", "class_name Base extends Node\n\nvar m: int = 1\n\nfunc step() -> int:\n\treturn m\n" },
+			{ "res://derived.pet", "class_name Derived extends Base\n\nvar k: int = 2\n\nfunc step() -> int:\n\treturn k\n\nfunc run() -> int:\n\tm += 1\n\treturn step()\n" } });
+	INFO(checked.text);
+	CHECK(checked.messages == std::vector<std::string>{ "Extending a script class is not checked yet." });
+	CHECK(contains(checked.text, "res://derived.pet 1:20: Extending a script class is not checked yet.\n"));
+	for (const char *entry : { "script.Derived.var.k", "script.Derived.class.new", "script.Derived.step", "script.Derived.run" }) {
+		CHECK(contains(entry_text(checked.text, entry), "hole#"));
+	}
+}
+
+TEST_CASE("an override of an engine method is synchronous and matches it") {
+	// Review cases b04, c01 and c02 (spec §2.2, §6.2): the bridge was left out
+	// for an async override and made for one the host cannot call.
+	const auto override_of = [](const std::string &p_function) {
+		return check_script("class_name Over extends Node\n\n" + p_function + "\n");
+	};
+	CHECK(override_of("async func _ready() -> void:\n\tpass").messages == std::vector<std::string>{ "\"_ready\" overrides the engine method Node._ready() -> void, so it cannot be async." });
+	CHECK(override_of("func _ready() -> int:\n\treturn 1").messages == std::vector<std::string>{ "\"_ready\" overrides the engine method Node._ready() -> void and must match it." });
+	CHECK(override_of("func _ready(x: int) -> void:\n\tpass").messages == std::vector<std::string>{ "\"_ready\" overrides the engine method Node._ready() -> void and must match it." });
+	const Checked fine = override_of("func _ready() -> void:\n\tpass");
+	REQUIRE(fine.clean);
+	CHECK(contains(fine.text, "script.Over.extends._ready(ctx: Ctx, self: script.Over) -> () {\n    op[direct script.Over._ready](ctx, self) @\u2113\n}"));
+}
+
+TEST_CASE("the creation calls _init with no arguments, which a synchronous instance _init returning void takes") {
+	// Review case b03: `_init(x: int)` was called as direct _init(ctx, self).
+	const auto with_init = [](const std::string &p_init) {
+		return check_script("class_name Made extends Node\n\n" + p_init + "\n");
+	};
+	CHECK(with_init("func _init(x: int) -> void:\n\tpass").messages == std::vector<std::string>{ "An _init that takes parameters is not checked yet." });
+	CHECK(with_init("func _init(x: int = 1) -> void:\n\tpass").messages == std::vector<std::string>{ "An _init that takes parameters is not checked yet." });
+	CHECK(with_init("func _init() -> int:\n\treturn 1").messages == std::vector<std::string>{ "\"_init\" must return void." });
+	CHECK(with_init("async func _init() -> void:\n\tpass").messages == std::vector<std::string>{ "\"_init\" cannot be async." });
+	CHECK(with_init("static func _init() -> void:\n\tpass").messages == std::vector<std::string>{ "\"_init\" cannot be static." });
+	const Checked fine = with_init("func _init() -> void:\n\tpass");
+	REQUIRE(fine.clean);
+	CHECK(contains(fine.text, "op[direct script.Made._init](ctx, self)"));
 }

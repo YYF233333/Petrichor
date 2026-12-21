@@ -116,7 +116,15 @@ Read<ClassFacts> ProjectDeclarations::class_facts(const types::ClassRef &p_class
 		facts.is_abstract = !cls || !cls->can_instantiate;
 	} else if (const File *f = file(p_class.script.file)) {
 		const uint32_t decl = f->outline->find(p_class.script);
-		facts.is_abstract = decl != outline::NONE && f->outline->decls[decl].class_header != outline::NONE && f->outline->classes[f->outline->decls[decl].class_header].is_abstract;
+		const outline::ClassHeader *header = decl != outline::NONE && f->outline->decls[decl].class_header != outline::NONE ? &f->outline->classes[f->outline->decls[decl].class_header] : nullptr;
+		facts.is_abstract = header && header->is_abstract;
+		if (header && facts.base && facts.base->origin == types::ClassRef::Origin::Script) {
+			// Its creation runs its bases' initializers and _init, and its calls
+			// on self dispatch to overrides (spec §5.1.1, §8.2.1 第 1 项): none
+			// of which the first step makes.
+			const std::optional<types::TypeId> reported = known(*f, header->base.node);
+			facts.refused = reported ? *reported : report(*f, header->base.node, "Extending a script class is not checked yet.");
+		}
 	}
 	return facts;
 }

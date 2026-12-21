@@ -587,8 +587,14 @@ NodeId Checker::run() {
 	}
 	const std::optional<Member> member = member_of(class_, decl.name);
 	NodeId root = k::NONE;
-	if (!member) {
+	const std::optional<ClassFacts> facts = ask(decls_.class_facts(class_));
+	if (!member || !facts) {
 		group([&]() { root = waiting(body_.root).node; });
+		return root;
+	}
+	if (facts->refused) {
+		// The class's error, reported at its extends.
+		group([&]() { root = absorb(body_.root, *facts->refused).node; });
 		return root;
 	}
 	const bool initializer = body_.id.role == base::BodyRole::Initializer;
@@ -2031,6 +2037,29 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 		}
 		return std::get<std::optional<Member>>(read);
 	};
+	const Read<ClassFacts> read_facts = recording.class_facts(cls);
+	if (const Waiting *wait = std::get_if<Waiting>(&read_facts)) {
+		return *wait;
+	}
+	const ClassFacts &facts = std::get<ClassFacts>(read_facts);
+	// What is wrong with the class's declarations as entries need them,
+	// reported at the declaration's name.
+	base::DiagnosticSink sink;
+	const FileNames names(p_tables);
+	const auto at_name = [&](base::DeclId p_decl) -> base::Location {
+		const syntax::NodeIndex node = p_outline.decls[p_outline.find(p_decl)].node;
+		const syntax::TokenIndex token = syntax::name_token(p_file.tree, p_file.tokens, node);
+		const base::Span span = token == syntax::NO_TOKEN ? p_file.tree.span(p_file.tokens, node) : base::Span{ p_file.tokens.offset(token), p_file.tokens.offset(token) + uint32_t(p_file.tokens.text(token).size()) };
+		return { p_outline.file, p_file.text().fingerprint(), span };
+	};
+	const auto finish = [&]() -> std::variant<ClassEntries, Waiting> {
+		if (waiting) {
+			return *waiting;
+		}
+		result.diagnostics = sink.take();
+		result.deps = recording.take();
+		return std::move(result);
+	};
 
 	// The zero-argument creation (spec §5.1.2): each instance variable in
 	// declaration order takes its initializer's value, or its type's default
@@ -2060,6 +2089,11 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 	k::TyNode self_node;
 	self_node.language = self_type;
 	const k::Var self = create.own_param(self_name, create.ty(self_node));
+	if (facts.refused) {
+		// The class's error, reported at its extends: no entry of it is made.
+		result.entries.push_back(std::move(create).finish(create.hole({ *p_types.reported(*facts.refused), k::Site::none() })));
+		return finish();
+	}
 	Sequence steps;
 	uint32_t initializer_index = 0;
 	for (size_t m = 0; m < members.size(); m++) {
@@ -2105,17 +2139,41 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 	}
 	const base::NameId init_name = p_tables.names.intern("_init");
 	const std::optional<Member> init = ask_member(cls, init_name);
+	// The class's own `_init`, which the creation calls with no arguments
+	// (spec §2.2: synchronous, not static, returning void; §5.1.2).
+	std::optional<NodeId> init_call;
+	if (init && init->kind == Member::Kind::Method && init->owner == cls) {
+		const Signature &signature = init->signature;
+		std::string wrong;
+		if (signature.is_static) {
+			wrong = "\"_init\" cannot be static.";
+		} else if (signature.is_async) {
+			wrong = "\"_init\" cannot be async.";
+		} else if (!p_types.is_error(*signature.result) && p_types.kind(*signature.result) != types::TypeKind::Void) {
+			wrong = "\"_init\" must return void.";
+		} else if (!signature.params.empty()) {
+			// Called with none, it takes its defaults, whose code the creation
+			// does not run yet; a required one is the host's error to find.
+			wrong = "An _init that takes parameters is not checked yet.";
+		}
+		if (!wrong.empty()) {
+			init_call = create.hole({ sink.error(at_name(init->decl), wrong), k::Site::none() });
+		} else if (p_types.is_error(*signature.result)) {
+			init_call = create.hole({ *p_types.reported(*signature.result), k::Site::none() });
+		} else {
+			init_call = create.op({ k::OpKind::Direct, create.use_callee({ init->decl, k::EntryRef::Role::Body }) }, { create.atom(ctx), create.atom(self) }, k::Site::none());
+		}
+	}
 	// Each step in its statement scope. A swap gives the slot's old content,
 	// which the next step drops; the last step's is dropped here, as the body
 	// gives none.
-	const bool has_init = init && init->kind == Member::Kind::Method && init->owner == cls;
 	std::vector<NodeId> scoped;
 	for (size_t i = 0; i < steps.steps.size(); i++) {
-		const bool last = i + 1 == steps.steps.size() && !has_init;
+		const bool last = i + 1 == steps.steps.size() && !init_call;
 		scoped.push_back(create.scope(last ? create.seq(steps.steps[i].value, create.values({})) : steps.steps[i].value, k::ScopeKind::Statement));
 	}
-	if (has_init) {
-		scoped.push_back(create.scope(create.op({ k::OpKind::Direct, create.use_callee({ init->decl, k::EntryRef::Role::Body }) }, { create.atom(ctx), create.atom(self) }, k::Site::none()), k::ScopeKind::Statement));
+	if (init_call) {
+		scoped.push_back(create.scope(*init_call, k::ScopeKind::Statement));
 	}
 	NodeId root = scoped.empty() ? create.values({}) : scoped.back();
 	for (size_t i = scoped.size() - (scoped.empty() ? 0 : 1); i-- > 0;) {
@@ -2127,15 +2185,21 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 	result.entries.push_back(std::move(create).finish(root));
 
 	// Host bridges: the host enters a function that overrides an engine
-	// virtual in its own sync(i) (spec §5.3.1 第 1 类所有者).
-	const Read<ClassFacts> facts = recording.class_facts(cls);
-	if (const Waiting *wait = std::get_if<Waiting>(&facts)) {
-		return *wait;
-	}
-	const types::ClassRef native = types::ClassRef::of_engine(std::get<ClassFacts>(facts).native_base);
+	// virtual in its own sync(i) (spec §5.3.1 第 1 类所有者). An override is
+	// synchronous and takes what the engine passes and gives what it takes
+	// (spec §2.2, §6.2); the first step makes the bridge where its types are
+	// the engine method's own.
+	const types::ClassRef native = types::ClassRef::of_engine(facts.native_base);
+	const auto shape = [&](const Signature &p_signature) {
+		std::string text = "(";
+		for (size_t i = 0; i < p_signature.params.size(); i++) {
+			text += (i ? ", " : "") + p_types.display(p_signature.params[i].type, names);
+		}
+		return text + ") -> " + p_types.display(*p_signature.result, names);
+	};
 	for (uint32_t child : p_outline.children(p_class_decl)) {
 		const outline::Decl &decl = p_outline.decls[child];
-		if (decl.kind != base::DeclKind::Func || (decl.flags & (outline::STATIC | outline::ASYNC))) {
+		if (decl.kind != base::DeclKind::Func || (decl.flags & outline::STATIC)) {
 			continue;
 		}
 		const std::optional<Member> engine = ask_member(native, decl.name);
@@ -2143,7 +2207,48 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 		if (!engine || engine->kind != Member::Kind::EngineMethod || !engine->is_virtual || !own || own->kind != Member::Kind::Method) {
 			continue;
 		}
+		const Signature &mine = own->signature;
+		const Signature &theirs = engine->signature;
+		const std::string overridden = "the engine method " + std::string(p_tables.names.text(engine->owner.engine)) + "." + std::string(p_tables.names.text(decl.name)) + shape(theirs);
+		std::optional<base::ErrorReported> failed;
+		for (const Param &param : mine.params) {
+			failed = !failed && p_types.is_error(param.type) ? p_types.reported(param.type) : failed;
+		}
+		failed = !failed && p_types.is_error(*mine.result) ? p_types.reported(*mine.result) : failed;
+		if (!failed && mine.is_async) {
+			failed = sink.error(at_name(decl.id), "\"" + std::string(p_tables.names.text(decl.name)) + "\" overrides " + overridden + ", so it cannot be async.");
+		}
+		if (!failed) {
+			// Whether each type is the engine's (0), one the engine's converts
+			// to by an upcast, which the spec allows (1), or neither (2).
+			const auto against = [&](types::TypeId p_from, types::TypeId p_to) {
+				if (p_from == p_to) {
+					return 0;
+				}
+				const Read<bool> keeps = recording.keeps_value(p_from, p_to);
+				return std::holds_alternative<bool>(keeps) && std::get<bool>(keeps) ? 1 : 2;
+			};
+			int fit = against(*theirs.result, *mine.result) == 0 ? 0 : against(*mine.result, *theirs.result);
+			for (size_t i = 0; i < std::max(mine.params.size(), theirs.params.size()); i++) {
+				if (i >= mine.params.size() || (i >= theirs.params.size() && !mine.params[i].optional)) {
+					fit = 2;
+				} else if (i >= theirs.params.size()) {
+					fit = std::max(fit, 1);
+				} else {
+					fit = std::max(fit, against(theirs.params[i].type, mine.params[i].type));
+				}
+			}
+			if (fit == 2) {
+				failed = sink.error(at_name(decl.id), "\"" + std::string(p_tables.names.text(decl.name)) + "\" overrides " + overridden + " and must match it.");
+			} else if (fit == 1) {
+				failed = sink.error(at_name(decl.id), "An override whose parameters or result differ from " + overridden + " is not checked yet.");
+			}
+		}
 		k::Builder bridge({ decl.id, k::EntryRef::Role::HostBridge }, independent, {});
+		if (failed) {
+			result.entries.push_back(std::move(bridge).finish(bridge.hole({ *failed, k::Site::none() })));
+			continue;
+		}
 		std::vector<NodeId> operands = { bridge.atom(bridge.own_param(ctx_name, bridge.ty({ k::TyKind::Ctx, {}, {}, {} }))), bridge.atom(bridge.own_param(self_name, bridge.ty(self_node))) };
 		for (const Param &param : own->signature.params) {
 			k::TyNode type;
@@ -2158,11 +2263,7 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 		const NodeId called = bridge.op({ k::OpKind::Direct, bridge.use_callee({ decl.id, k::EntryRef::Role::Body }) }, operands, k::Site::none());
 		result.entries.push_back(std::move(bridge).finish(called));
 	}
-	if (waiting) {
-		return *waiting;
-	}
-	result.deps = recording.take();
-	return result;
+	return finish();
 }
 
 } // namespace petrichor::compiler::body

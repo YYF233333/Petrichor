@@ -46,6 +46,10 @@ struct ClassFacts {
 	// `holds RefCounted`).
 	bool holds = false;
 	bool is_abstract = false;
+	// The error type, when the first step does not check the class (one that
+	// extends a script class): its error is reported at its `extends`, and
+	// each entry of the class is a hole with that proof.
+	std::optional<types::TypeId> refused;
 };
 
 // Whether the first step checks values of type `p_type`: int, bool, a
