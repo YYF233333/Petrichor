@@ -56,7 +56,10 @@ op or(bool, bool) -> bool = short-circuit
 # its content's holding follows from the content's type (holds below).
 # member[C.s] is the family that the declaration of member s of class C makes.
 storage member[C.s](C) : T rw shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(C) : bool r shared
+# One family for every class: a pre's argument is checked by its kind, a class
+# for any class (lean/CoreK/Check.lean kindOf, leafOk at a1bfe0f3), so Σ has
+# one line of it.
+storage rt.binding_live(Object) : bool r shared
 storage rt.object_alive(Object) : bool r shared
 # plan(t) of the stop check (§8.2.3 第 5 条).
 storage rt.task_plan(Task) : Reason r shared
