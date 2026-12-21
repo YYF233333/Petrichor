@@ -21,6 +21,8 @@ contract script.Flow.pick(Ctx, script.Flow, int) -> (int) delta 1 { ok fault sto
 contract script.Flow.forever(Ctx, script.Flow) -> (int) delta 1 { ok fault stop }
 contract script.Flow.always(Ctx, script.Flow, int) -> (int) delta 1 { ok fault stop }
 contract script.Flow.never(Ctx, script.Flow, int) -> (int) delta 1 { ok fault stop }
+contract script.Flow.short_or(Ctx, script.Flow) -> (int) delta 1 { ok fault stop }
+contract script.Flow.short_and(Ctx, script.Flow) -> (int) delta 1 { ok fault stop }
 
 script.Flow.var.count(ctx: Ctx, self: script.Flow) -> (int) {
     0
@@ -135,4 +137,18 @@ script.Flow.always(ctx: Ctx, self: script.Flow, n_0: int) -> (int) {
 
 script.Flow.never(ctx: Ctx, self: script.Flow, n_0: int) -> (int) {
     return(n_0)
+}
+
+script.Flow.short_or(ctx: Ctx, self: script.Flow) -> (int) {
+    join {
+        head() = jump head()
+    } in
+    jump head()
+}
+
+script.Flow.short_and(ctx: Ctx, self: script.Flow) -> (int) {
+    join {
+        head() = jump head()
+    } in
+    jump head()
 }

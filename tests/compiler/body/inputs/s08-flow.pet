@@ -51,3 +51,11 @@ func never(n: int) -> int:
 	while false:
 		n += 1
 	return n
+
+func short_or() -> int:
+	while true or 1 / 0 == 0:
+		pass
+
+func short_and() -> int:
+	while not (false and 1 / 0 == 0):
+		pass

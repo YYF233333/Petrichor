@@ -115,6 +115,10 @@ struct Flow {
 		types::TypeId view;
 	};
 	bool reachable = true;
+	// Where whether control gets here rests on code whose error is reported
+	// (a condition, a statement not checked yet), that error's proof: what
+	// would follow from reaching here, a missing return, is then not known.
+	std::optional<base::ErrorReported> doubt;
 	std::vector<Local> locals; // by the local's number in the body
 };
 

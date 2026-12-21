@@ -42,10 +42,22 @@ std::vector<uint32_t> syntax_before(const syntax::TokenArray &p_tokens) {
 // A value an expression gives: its Core-E and its type, void for none and
 // the error type once refuted. `unit`: the Core-E gives one value of type ()
 // though the type is void, as a wait for a signal without arguments does.
+// `constant`: for a constant expression (spec §3.6.3 第 1 项: literals,
+// operators, short-circuits, of the first step's types), its value, in bits
+// as ops::Prim::eval takes them; none where evaluating it would fail.
 struct Value {
 	NodeId node = k::NONE;
 	std::optional<types::TypeId> type;
 	bool unit = false;
+	std::optional<uint64_t> constant;
+};
+
+// A condition: its Core-E, its value where it is a constant expression, and
+// the proof of its error where it has one.
+struct Test {
+	NodeId node = k::NONE;
+	std::optional<bool> constant;
+	std::optional<base::ErrorReported> failed;
 };
 
 // What a name or a member link selects, before a call or an `await` uses it.
@@ -93,6 +105,28 @@ Names united(Names p_a, const Names &p_b) {
 
 bool has_name(const Names &p_names, base::NameId p_name) {
 	return std::any_of(p_names.begin(), p_names.end(), [&](base::NameId p_n) { return p_n == p_name; });
+}
+
+// How the source writes an expression of kind `p_kind`, for a message.
+const char *written_as(NodeKind p_kind) {
+	switch (p_kind) {
+		case NodeKind::GetNode:
+			return "$path";
+		case NodeKind::ArrayLiteral:
+			return "[...]";
+		case NodeKind::DictLiteral:
+			return "{...}";
+		case NodeKind::Lambda:
+			return "func(...): ...";
+		case NodeKind::Cast:
+			return "x as T";
+		case NodeKind::TypeTest:
+			return "x is T";
+		case NodeKind::TernaryChain:
+			return "x if c else y";
+		default:
+			return "here";
+	}
 }
 
 // The symbol of a unary operator's rows (ops.txt).
@@ -498,8 +532,10 @@ private:
 	// needs the binding of the receiver's script (spec §4.2.2 第 2 点), which
 	// ends when the script leaves the object: it loads rt.binding_live first
 	// and fails with BindingTerminated where the binding has ended. Every
-	// call checks, self's too, though one with no wait before it since the
-	// entry began could skip it.
+	// call checks, self's too. One on self could skip it where the entry has
+	// not given up control since it began: no wait, no engine call, no call
+	// of other script code and no signal emitted, so no other code has run
+	// that could have taken the script off the object.
 	NodeId checked_direct(uint32_t p_callee, const std::vector<NodeId> &p_operands, k::Site p_site);
 	Value convert(NodeIndex p_node, Value p_value, types::TypeId p_target);
 	NodeId storage_op(k::OpKind p_kind, const Member &p_member, std::vector<NodeId> p_operands, k::Site p_site);
@@ -513,24 +549,16 @@ private:
 	void return_statement(NodeIndex p_statement, Sequence &r_sequence);
 	void if_statement(NodeIndex p_statement, Sequence &r_sequence);
 	void while_statement(NodeIndex p_statement, Sequence &r_sequence);
-	void refuse(NodeIndex p_statement, Sequence &r_sequence, const std::string &p_message);
+	base::ErrorReported refuse(NodeIndex p_statement, Sequence &r_sequence, const std::string &p_message);
 	NodeId fold(const Sequence &p_sequence, NodeId p_tail);
 	NodeId fold_jump(Sequence p_sequence, k::Label p_label, std::vector<NodeId> p_arguments);
-	NodeId condition(NodeIndex p_condition);
-	// A constant expression of the first step's types (spec §3.6.3 第 1 项:
-	// literals, operators, short-circuits), evaluated by the operation table's
-	// primitives: its bits as ops::Prim::eval takes them and its row type.
-	// None for any other expression, and for one whose evaluation would fail.
-	struct Constant {
-		uint64_t bits = 0;
-		std::string type;
-	};
-	std::optional<Constant> constant(NodeIndex p_node) const;
+	Test condition(NodeIndex p_condition);
+	// What `p_row` gives for constant operands, by the table's primitives
+	// (ops::Prim::eval, compiled from lean/Ops/Prims.lean); none where an
+	// operand is no constant, the row is no term, or a primitive's pre fails,
+	// as divInt's does for 1 / 0.
+	std::optional<uint64_t> folded(const ops::Operator &p_row, const std::vector<Value> &p_operands) const;
 	std::optional<uint64_t> evaluate(const ops::Term *&r_term, const std::vector<uint64_t> &p_operands) const;
-	std::optional<bool> constant_bool(NodeIndex p_node) const {
-		const std::optional<Constant> found = constant(p_node);
-		return found && found->type == "bool" ? std::optional<bool>(found->bits != 0) : std::nullopt;
-	}
 	std::vector<NodeId> currents(const Flow &p_flow, const std::vector<uint32_t> &p_locals) {
 		std::vector<NodeId> atoms;
 		for (uint32_t local : p_locals) {
@@ -660,7 +688,11 @@ NodeId Checker::run() {
 	} else {
 		// Whether every path returns is a path rule's (spec chapter 5); Core-E
 		// needs an end here all the same.
-		group([&]() { tail = refute(body_.root, "This function does not return a value on every path.").node; });
+		if (flow_.doubt) {
+			tail = code_.hole({ *flow_.doubt, site(body_.root) });
+		} else {
+			group([&]() { tail = refute(body_.root, "This function does not return a value on every path.").node; });
+		}
 	}
 	root = fold(sequence, tail);
 	// A signature with an error gives no entry; its body is checked all the
@@ -749,8 +781,14 @@ void Checker::block(NodeIndex p_block, Sequence &r_sequence, const Names &p_afte
 	block_start_ = outer_start;
 }
 
-void Checker::refuse(NodeIndex p_statement, Sequence &r_sequence, const std::string &p_message) {
-	group([&]() { r_sequence.steps.push_back({ {}, refute(p_statement, p_message).node }); });
+base::ErrorReported Checker::refuse(NodeIndex p_statement, Sequence &r_sequence, const std::string &p_message) {
+	std::optional<base::ErrorReported> proof;
+	group([&]() {
+		const Value refused = refute(p_statement, p_message);
+		proof = types_.reported(*refused.type);
+		r_sequence.steps.push_back({ {}, refused.node });
+	});
+	return *proof;
 }
 
 void Checker::statement(NodeIndex p_statement, Sequence &r_sequence) {
@@ -777,11 +815,18 @@ void Checker::statement(NodeIndex p_statement, Sequence &r_sequence) {
 			break;
 		case NodeKind::Error:
 		case NodeKind::TooDeep:
+			// Whether control goes on past code the parser could not read is
+			// not known.
 			group([&]() { r_sequence.steps.push_back({ {}, unread(p_statement).node }); });
+			flow_.doubt = flow_.doubt ? flow_.doubt : file_.error;
 			break;
-		default:
-			refuse(p_statement, r_sequence, std::string("This statement (") + syntax::node_kind_name(tree_.kind(p_statement)) + ") is not checked yet.");
-			break;
+		default: {
+			// Named by its first word, `break`, `for`, `match`. Whether control
+			// goes on past it is not known.
+			const std::string word(tokens_.text(tree_.begin_token(p_statement)));
+			const base::ErrorReported proof = refuse(p_statement, r_sequence, "The statement \"" + word + "\" is not checked yet.");
+			flow_.doubt = flow_.doubt ? flow_.doubt : std::optional<base::ErrorReported>(proof);
+		} break;
 	}
 }
 
@@ -992,17 +1037,22 @@ void Checker::return_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	flow_.reachable = false;
 }
 
-NodeId Checker::condition(NodeIndex p_condition) {
-	NodeId result = k::NONE;
+Test Checker::condition(NodeIndex p_condition) {
+	Test test;
 	group([&]() {
 		Value value = value_of(p_condition);
 		const types::TypeId boolean = types_.builtin(types::BuiltinType::Bool);
 		if (!is_error(value) && *value.type != boolean) {
 			value = refute(p_condition, "A condition is a bool, not " + display(*value.type) + ".");
 		}
-		result = code_.scope(value.node, k::ScopeKind::Condition);
+		test.node = code_.scope(value.node, k::ScopeKind::Condition);
+		if (is_error(value)) {
+			test.failed = types_.reported(*value.type);
+		} else if (value.constant) {
+			test.constant = *value.constant != 0;
+		}
 	});
-	return result;
+	return test;
 }
 
 std::optional<uint64_t> Checker::evaluate(const ops::Term *&r_term, const std::vector<uint64_t> &p_operands) const {
@@ -1031,72 +1081,19 @@ std::optional<uint64_t> Checker::evaluate(const ops::Term *&r_term, const std::v
 	return prim.eval(args.data());
 }
 
-std::optional<Checker::Constant> Checker::constant(NodeIndex p_node) const {
-	switch (tree_.kind(p_node)) {
-		case NodeKind::Paren:
-			return constant(tree_.slot(p_node, syntax::slot::Single::Value));
-		case NodeKind::Literal: {
-			const syntax::TokenIndex token = tree_.begin_token(p_node);
-			if (tokens_.kind(token) == syntax::TokenKind::Int) {
-				const syntax::IntLiteral parsed = syntax::int_value(tokens_, token);
-				return parsed.is_two_to_63 ? std::nullopt : std::optional<Constant>({ uint64_t(parsed.value), "int" });
-			}
-			if (tokens_.kind(token) == syntax::TokenKind::True || tokens_.kind(token) == syntax::TokenKind::False) {
-				return Constant{ tokens_.kind(token) == syntax::TokenKind::True ? 1u : 0u, "bool" };
-			}
+std::optional<uint64_t> Checker::folded(const ops::Operator &p_row, const std::vector<Value> &p_operands) const {
+	std::vector<uint64_t> bits;
+	for (const Value &operand : p_operands) {
+		if (!operand.constant) {
 			return std::nullopt;
 		}
-		case NodeKind::Unary: {
-			const syntax::UnaryOp op = syntax::unary_operator(tree_, tokens_, p_node);
-			const NodeIndex operand = tree_.slot(p_node, syntax::slot::Single::Value);
-			if (op == syntax::UnaryOp::Negate && tree_.kind(operand) == NodeKind::Literal && tokens_.kind(tree_.begin_token(operand)) == syntax::TokenKind::Int) {
-				const syntax::IntLiteral parsed = syntax::int_value(tokens_, tree_.begin_token(operand));
-				return Constant{ parsed.is_two_to_63 ? uint64_t(INT64_MIN) : uint64_t(0) - uint64_t(parsed.value), "int" };
-			}
-			const std::optional<Constant> value = constant(operand);
-			const char *symbol = unary_symbol(op);
-			const ops::Operator *row = value ? ops::find_operator(symbol, { value->type }) : nullptr;
-			if (!row || !row->terms) {
-				return std::nullopt;
-			}
-			const ops::Term *term = row->terms;
-			const std::optional<uint64_t> bits = evaluate(term, { value->bits });
-			return bits ? std::optional<Constant>({ *bits, row->result }) : std::nullopt;
-		}
-		case NodeKind::BinaryChain: {
-			const std::vector<NodeIndex> operands = parts(p_node);
-			std::optional<Constant> accumulated = constant(operands[0]);
-			for (size_t i = 1; i < operands.size(); i++) {
-				// Both sides of a short-circuit are constant expressions too.
-				const std::optional<Constant> right = constant(operands[i]);
-				const syntax::BinaryOp op = syntax::binary_operator_after(tree_, tokens_, p_node, operands[i - 1]);
-				const char *symbol = binary_symbol(op);
-				if (!accumulated || !right || !symbol) {
-					return std::nullopt;
-				}
-				if (op == syntax::BinaryOp::And || op == syntax::BinaryOp::Or) {
-					if (accumulated->type != "bool" || right->type != "bool") {
-						return std::nullopt;
-					}
-					accumulated->bits = op == syntax::BinaryOp::And ? (accumulated->bits && right->bits) : (accumulated->bits || right->bits);
-					continue;
-				}
-				const ops::Operator *row = ops::find_operator(symbol, { accumulated->type, right->type });
-				if (!row || !row->terms) {
-					return std::nullopt;
-				}
-				const ops::Term *term = row->terms;
-				const std::optional<uint64_t> bits = evaluate(term, { accumulated->bits, right->bits });
-				if (!bits) {
-					return std::nullopt;
-				}
-				accumulated = Constant{ *bits, row->result };
-			}
-			return accumulated;
-		}
-		default:
-			return std::nullopt;
+		bits.push_back(*operand.constant);
 	}
+	if (!p_row.terms) {
+		return std::nullopt;
+	}
+	const ops::Term *at = p_row.terms;
+	return evaluate(at, bits);
 }
 
 std::vector<uint32_t> changed_locals(const Flow &p_entry, const std::vector<Flow> &p_ends) {
@@ -1117,6 +1114,7 @@ void Checker::if_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	const Names after = live_;
 	struct Branch {
 		NodeId condition = k::NONE; // none for `else`
+		std::optional<base::ErrorReported> failed; // the condition's error
 		// A condition that is a constant (spec §3.7.1: only its exit is kept);
 		// `else` is taken whenever it is reached.
 		std::optional<bool> constant;
@@ -1132,9 +1130,10 @@ void Checker::if_statement(NodeIndex p_statement, Sequence &r_sequence) {
 		flow_ = entry;
 		flow_.reachable = entry.reachable && !decided;
 		if (tree_.kind(branch) == NodeKind::IfBranch) {
-			const NodeIndex test = tree_.slot(branch, syntax::slot::Branch::Condition);
-			made.condition = condition(test);
-			made.constant = constant_bool(test);
+			const Test test = condition(tree_.slot(branch, syntax::slot::Branch::Condition));
+			made.condition = test.node;
+			made.constant = test.constant;
+			made.failed = test.failed;
 			made.block = tree_.slot(branch, syntax::slot::Branch::Body);
 		} else {
 			made.constant = true;
@@ -1188,6 +1187,12 @@ void Checker::if_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	const NodeId taken = chain ? *chain : code_.values({});
 	flow_ = entry;
 	flow_.reachable = std::any_of(ends.begin(), ends.end(), [](const Flow &p_end) { return p_end.reachable; });
+	// A condition with an error might have been a constant that takes
+	// another exit; an end reached past such code is in doubt too.
+	for (const Branch &branch : branches) {
+		flow_.doubt = flow_.doubt ? flow_.doubt : branch.failed;
+		flow_.doubt = flow_.doubt || !branch.end.reachable ? flow_.doubt : branch.end.doubt;
+	}
 	if (!flow_.reachable) {
 		// No branch arrives after the `if`: there is no `next` to join at.
 		r_sequence.tail = taken;
@@ -1219,18 +1224,8 @@ void Checker::while_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	// reads; it gives on those that what follows reads.
 	const Names after = live_;
 	const Names at_head_reads = united(united(reads(test_node), reads(body_node)), after);
-	const std::optional<bool> constant = constant_bool(test_node);
-	if (constant == false) {
-		// The body never runs, and is checked all the same (spec §3.7.1).
-		condition(test_node);
-		flow_.reachable = false;
-		Sequence unreached;
-		block(body_node, unreached, after);
-		visible_.resize(visible);
-		forget_locals(entry.locals.size());
-		flow_ = entry;
-		return;
-	}
+	std::optional<bool> constant;
+	std::optional<base::ErrorReported> failed;
 	std::vector<uint32_t> carried;
 	const Committed committed = solver_.fix(entry, [&](Round &p_round) {
 		Round *outer = round_;
@@ -1260,7 +1255,13 @@ void Checker::while_statement(NodeIndex p_statement, Sequence &r_sequence) {
 			}
 		}
 		const Flow at_head = flow_;
-		const NodeId test = condition(test_node);
+		const Test test = condition(test_node);
+		constant = test.constant;
+		failed = test.failed;
+		if (constant == false) {
+			// The body never runs, and is checked all the same (spec §3.7.1).
+			flow_.reachable = false;
+		}
 		Sequence body;
 		block(body_node, body, at_head_reads);
 		NodeId code = k::NONE;
@@ -1272,7 +1273,7 @@ void Checker::while_statement(NodeIndex p_statement, Sequence &r_sequence) {
 		}
 		code = block_scope(body_node, code);
 		// `while true` has no exit but `break` (spec §3.7.3).
-		const NodeId loop = constant ? code : code_.case_of(test, { { "false", {}, code_.values(exits) }, { "true", {}, code } });
+		const NodeId loop = constant ? code : code_.case_of(test.node, { { "false", {}, code_.values(exits) }, { "true", {}, code } });
 		p_round.produce(code_.join({ { head, params, loop } }, code_.jump(head, currents(entry, carried))));
 		p_round.leave(at_head);
 		round_ = outer;
@@ -1281,11 +1282,17 @@ void Checker::while_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	visible_.resize(visible);
 	forget_locals(entry.locals.size());
 	flow_ = entry;
+	if (constant == false) {
+		// Only the exit is kept: the loop does nothing.
+		return;
+	}
 	if (constant) {
 		flow_.reachable = false;
 		r_sequence.tail = *committed.fragment();
 		return;
 	}
+	// A condition with an error might have been the constant true.
+	flow_.doubt = flow_.doubt ? flow_.doubt : failed;
 	std::vector<k::Var> binders;
 	for (uint32_t local : carried) {
 		if (!live(local, after)) {
@@ -1326,7 +1333,7 @@ Value Checker::value_of(NodeIndex p_node) {
 		case NodeKind::TooDeep:
 			return unread(p_node);
 		default:
-			return refute(p_node, std::string("This expression (") + syntax::node_kind_name(tree_.kind(p_node)) + ") is not checked yet.");
+			return refute(p_node, std::string("The expression ") + written_as(tree_.kind(p_node)) + " is not checked yet.");
 	}
 }
 
@@ -1355,7 +1362,9 @@ Value Checker::literal(NodeIndex p_node, bool p_negated) {
 			return refute(p_node, "This literal is not checked yet.");
 	}
 	settle(p_node, type);
-	return { code_.atom(value), type };
+	Value made = { code_.atom(value), type };
+	made.constant = value.kind == k::Literal::Kind::Bool ? uint64_t(value.bool_value) : uint64_t(value.int_value);
+	return made;
 }
 
 Value Checker::name(NodeIndex p_node) {
@@ -1396,7 +1405,9 @@ Value Checker::unary(NodeIndex p_node) {
 		return refute(p_node, std::string("An operator that gives ") + row->result + " is not checked yet.");
 	}
 	settle(p_node, *result, { Selection::Kind::Operator, {}, uint32_t(row - ops::OPERATORS) });
-	return { term(*row, { value }, site(p_node)), *result };
+	Value made = { term(*row, { value }, site(p_node)), *result };
+	made.constant = folded(*row, { value });
+	return made;
 }
 
 Value Checker::binary(NodeIndex p_node) {
@@ -1422,7 +1433,15 @@ Value Checker::binary(NodeIndex p_node) {
 				constant.bool_value = op == syntax::BinaryOp::Or;
 				const NodeId other = code_.atom(constant);
 				const bool is_and = op == syntax::BinaryOp::And;
+				// Only the arm the left operand takes runs (spec §3.6.3 第 1
+				// 项): `true or x` and `false and x` are the left's value
+				// whatever x would give, the others x's.
+				std::optional<uint64_t> value;
+				if (accumulated.constant) {
+					value = (*accumulated.constant != 0) != is_and ? accumulated.constant : right.constant;
+				}
 				accumulated = { code_.case_of(accumulated.node, { { "false", {}, is_and ? other : right.node }, { "true", {}, is_and ? right.node : other } }), boolean };
+				accumulated.constant = value;
 			}
 		} else {
 			accumulated = operate(symbol, accumulated, right, operands[0], operands[i]);
@@ -1451,7 +1470,9 @@ Value Checker::operate(const char *p_symbol, const Value &p_left, const Value &p
 	if (!result) {
 		return refute(p_first, p_last, std::string("An operator that gives ") + row->result + " is not checked yet.");
 	}
-	return { term(*row, { p_left, p_right }, site(p_first, p_last)), *result };
+	Value made = { term(*row, { p_left, p_right }, site(p_first, p_last)), *result };
+	made.constant = folded(*row, { p_left, p_right });
+	return made;
 }
 
 NodeId Checker::term(const ops::Operator &p_row, const std::vector<Value> &p_operands, k::Site p_site) {

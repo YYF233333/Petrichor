@@ -1,5 +1,5 @@
 4:11 L0_6_7: This literal is not checked yet.
-5:2 L0_8_18: This statement (ForStmt) is not checked yet.
+5:2 L0_8_18: The statement "for" is not checked yet.
 
 script.NotYet.loop(ctx: Ctx, self: script.NotYet, n_0: int) -> (int) {
     let (s_0) = scope s_0 {

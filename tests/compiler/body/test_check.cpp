@@ -626,3 +626,39 @@ TEST_CASE("the creation calls _init with no arguments, which a synchronous insta
 	REQUIRE(fine.clean);
 	CHECK(contains(fine.text, "op[direct script.Made._init](ctx, self)"));
 }
+
+TEST_CASE("a short-circuit is a constant by the arm it takes, whatever the other would give") {
+	// Second review, cases g03 and g15 (spec §3.6.3 第 1 项): both conditions
+	// are the constant true, so the loops have no exit, though 1 / 0 fails.
+	const Checked checked = check_input_checked("s08-flow");
+	INFO(checked.text);
+	REQUIRE(checked.clean);
+	for (const char *entry : { "script.Flow.short_or", "script.Flow.short_and" }) {
+		CHECK_FALSE(contains(entry_text(checked.text, entry), "case"));
+	}
+	// The other arm decides where the left does not.
+	CHECK(check_script("class_name Arm extends Node\n\nfunc f() -> int:\n\twhile false or 1 / 0 == 0:\n\t\tpass\n").messages == std::vector<std::string>{ "This function does not return a value on every path." });
+}
+
+TEST_CASE("what follows from code whose error is reported is not concluded") {
+	// Second review, case g18: a condition not checked yet might be a
+	// constant, and a statement not checked yet might leave, so no missing
+	// return is derived past them.
+	const auto messages = [](const std::string &p_body) {
+		return check_script("class_name Doubt extends Node\n\nconst K := true\n\nfunc f(n: int) -> int:\n" + p_body + "\n").messages;
+	};
+	CHECK(messages("\twhile K:\n\t\tpass") == std::vector<std::string>{ "Using \"K\" is not checked yet." });
+	CHECK(messages("\tif K:\n\t\treturn 1") == std::vector<std::string>{ "Using \"K\" is not checked yet." });
+	CHECK(messages("\twhile n:\n\t\tpass") == std::vector<std::string>{ "A condition is a bool, not \"int\"." });
+	CHECK(messages("\tfor i in n:\n\t\treturn i") == std::vector<std::string>{ "The statement \"for\" is not checked yet." });
+	// Where every path is known, the missing return is still found.
+	CHECK(messages("\tif n > 0:\n\t\treturn 1") == std::vector<std::string>{ "This function does not return a value on every path." });
+}
+
+TEST_CASE("a construct not checked yet is named as the source writes it") {
+	// Second review, case g06: the message named the node kind BreakStmt.
+	const Checked loop = check_script("class_name Words extends Node\n\nfunc f() -> void:\n\twhile true:\n\t\tbreak\n");
+	CHECK(loop.messages == std::vector<std::string>{ "The statement \"break\" is not checked yet." });
+	const Checked array = check_script("class_name Words extends Node\n\nfunc f() -> void:\n\tvar a := [1]\n");
+	CHECK(array.messages == std::vector<std::string>{ "The expression [...] is not checked yet." });
+}
