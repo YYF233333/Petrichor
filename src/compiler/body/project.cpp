@@ -245,16 +245,24 @@ types::TypeId ProjectDeclarations::report(const File &p_file, syntax::NodeIndex 
 	return remember(p_file, p_node, types_->error(diagnostics_.error(location, p_message)));
 }
 
-types::TypeId ProjectDeclarations::resolve_or_report(const File &p_file, syntax::NodeIndex p_type, bool p_void_allowed) {
+types::TypeId ProjectDeclarations::resolve_or_report(const File &p_file, syntax::NodeIndex p_type, bool p_void_allowed, bool p_checked) {
 	// Each declaration's type is resolved, and its error reported, once.
 	if (const std::optional<types::TypeId> type = known(p_file, p_type)) {
 		return *type;
 	}
 	const WrittenType written = std::get<WrittenType>(written_type(p_file.outline->file, p_type));
-	if (written.type && (p_void_allowed || types_->kind(*written.type) != types::TypeKind::Void)) {
-		return remember(p_file, p_type, *written.type);
+	if (!written.type) {
+		return report(p_file, p_type, written.error);
 	}
-	return report(p_file, p_type, written.error.empty() ? "A value cannot have the type void." : written.error);
+	if (types_->kind(*written.type) == types::TypeKind::Void) {
+		return p_void_allowed ? remember(p_file, p_type, *written.type) : report(p_file, p_type, "A value cannot have the type void.");
+	}
+	if (p_checked && !first_step_type(*types_, *written.type)) {
+		const std::string_view text = p_file.parsed->text().text();
+		const base::Span span = p_file.parsed->tree.span(p_file.parsed->tokens, p_type);
+		return report(p_file, p_type, "The type \"" + std::string(text.substr(span.begin, span.size())) + "\" is not checked yet.");
+	}
+	return remember(p_file, p_type, *written.type);
 }
 
 types::TypeId ProjectDeclarations::declared_type(const File &p_file, uint32_t p_decl) {
@@ -278,7 +286,7 @@ types::TypeId ProjectDeclarations::declared_type(const File &p_file, uint32_t p_
 				case syntax::TokenKind::Int:
 					return remember(p_file, decl.node, types_->builtin(types::BuiltinType::Int));
 				case syntax::TokenKind::Float:
-					return remember(p_file, decl.node, types_->builtin(types::BuiltinType::Float));
+					return report(p_file, decl.node, "The type \"float\" is not checked yet.");
 				case syntax::TokenKind::True:
 				case syntax::TokenKind::False:
 					return remember(p_file, decl.node, types_->builtin(types::BuiltinType::Bool));
@@ -329,12 +337,15 @@ std::optional<Member> ProjectDeclarations::script_member(const File &p_file, uin
 			Signature &signature = member.signature;
 			for (uint32_t i = 0; i < decl.param_count; i++) {
 				const outline::Param &param = out.params[decl.first_param + i];
-				types::TypeId type = types_->variant();
-				if (param.rest) {
-					const std::optional<types::TypeId> reported = known(p_file, param.node);
-					type = reported ? *reported : report(p_file, param.node, "A rest parameter is not checked yet.");
-				} else if (param.type.node != syntax::NO_NODE) {
+				types::TypeId type = types_->void_type();
+				if (param.type.node != syntax::NO_NODE && !param.rest) {
 					type = resolve_or_report(p_file, param.type.node, false);
+				} else {
+					// A parameter's type without `: T` comes from a default or a
+					// function type (spec §3.2.2), which the first step does not
+					// read.
+					const std::optional<types::TypeId> reported = known(p_file, param.node);
+					type = reported ? *reported : report(p_file, param.node, param.rest ? "A rest parameter is not checked yet." : "A parameter without a written type is not checked yet.");
 				}
 				signature.params.push_back({ param.name, type, param.default_body != outline::NONE });
 				signature.rest = signature.rest || param.rest;
@@ -349,7 +360,8 @@ std::optional<Member> ProjectDeclarations::script_member(const File &p_file, uin
 			std::vector<types::TypeId> params;
 			for (uint32_t i = 0; i < decl.param_count; i++) {
 				const outline::Param &param = out.params[decl.first_param + i];
-				params.push_back(param.type.node != syntax::NO_NODE ? resolve_or_report(p_file, param.type.node, false) : types_->variant());
+				// Checked where the signal is awaited.
+				params.push_back(param.type.node != syntax::NO_NODE ? resolve_or_report(p_file, param.type.node, false, false) : types_->variant());
 			}
 			member.type = types_->signal(params);
 		} break;
@@ -440,6 +452,9 @@ std::optional<Member> ProjectDeclarations::engine_member(const std::string &p_cl
 				}
 			}
 			const types::TypeKind result = types_->kind(*signature.result);
+			if (member.call_gap.empty() && object_result && !member.non_null) {
+				member.call_gap = "it can return null";
+			}
 			if (member.call_gap.empty() && result != types::TypeKind::Void && !object_result && result != types::TypeKind::Builtin) {
 				member.call_gap = "it returns " + variant_name(method.return_type);
 			}

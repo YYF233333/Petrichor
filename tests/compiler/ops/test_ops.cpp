@@ -148,7 +148,7 @@ TEST_CASE("count += acc checks the binding, reads a slot that may be Empty, and 
 	const ops::Operator *add = ops::find_operator("+", { "int", "int" });
 	REQUIRE((member && live && add));
 	CHECK(text(*member) == "member[C.s](C) : T rw shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty");
-	CHECK(text(*live) == "rt.binding_live(Object) : bool r shared");
+	CHECK(text(*live) == "rt.binding_live(Object) : bool r shared empty BindingTerminated");
 	CHECK(text(*add) == "+(int, int) -> int = addInt(#0, #1)");
 	// An int slot owns no holding: no retain before the swap, no release after.
 	CHECK_FALSE(ops::find_holding("int"));

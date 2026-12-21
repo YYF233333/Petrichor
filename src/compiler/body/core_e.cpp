@@ -55,12 +55,18 @@ Var Builder::param(base::NameId p_source, Ty p_ty) {
 	return var;
 }
 
+Var Builder::own_param(base::NameId p_name, Ty p_ty) {
+	const Var var = param(p_name, p_ty);
+	code_.vars_[var.index].bare = true;
+	return var;
+}
+
 void Builder::output(Ty p_ty) {
 	head_.outputs.push_back(p_ty);
 }
 
 Var Builder::new_var(base::NameId p_source, Ty p_ty) {
-	code_.vars_.push_back({ p_source, 0, p_ty });
+	code_.vars_.push_back({ p_source, false, p_ty });
 	return { size32(code_.vars_.size() - 1) };
 }
 
@@ -467,7 +473,8 @@ public:
 			case types::TypeKind::Task:
 				return "Task[" + language(types_.child(p_type, 0)) + "]";
 			default:
-				// No other type reaches Core-E in this step (check.cpp refuses them).
+				// No other type reaches Core-E: the first step refuses the others
+				// where they are declared (body::first_step_type) or met.
 				return "?";
 		}
 	}
@@ -674,8 +681,14 @@ public:
 				p_bare = false;
 			}
 		};
+		// ctx and self first, as their names alone.
 		for (Var param : p_head.params) {
-			names.vars[param.index] = unique(std::string(tables_.names.text(p_code.vars()[param.index].source)), true);
+			if (p_code.vars()[param.index].bare) {
+				names.vars[param.index] = unique(std::string(tables_.names.text(p_code.vars()[param.index].source)), true);
+			}
+		}
+		for (Var param : p_head.params) {
+			printed[param.index] = true;
 		}
 		for (uint32_t i = 0; i < p_code.vars().size(); i++) {
 			if (printed[i] && names.vars[i].empty()) {

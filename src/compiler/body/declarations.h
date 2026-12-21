@@ -48,6 +48,13 @@ struct ClassFacts {
 	bool is_abstract = false;
 };
 
+// Whether the first step checks values of type `p_type`: int, bool, a
+// class, and a task of one of these or of nothing, the types whose Core-E
+// Lean's subset holds (lean/CoreK/Check.lean Program.subsetTy at f4be0d57).
+// The error type too, whose error is reported. Not void, which only a
+// result may be.
+bool first_step_type(const types::TypeTable &p_types, types::TypeId p_type);
+
 struct Param {
 	base::NameId name;
 	types::TypeId type;

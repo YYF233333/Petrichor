@@ -244,10 +244,12 @@ Checked check_scripts(const std::vector<Script> &p_scripts) {
 		result.entries.insert(result.entries.end(), std::make_move_iterator(bridges.begin()), std::make_move_iterator(bridges.end()));
 	}
 	std::string declared;
+	std::vector<std::string> declared_messages;
 	for (const base::Diagnostic &diagnostic : declarations.diagnostics()) {
 		declared += position(diagnostic.location.file, diagnostic.location.span.begin) + ": " + diagnostic.message + "\n";
-		result.messages.insert(result.messages.begin(), diagnostic.message);
+		declared_messages.push_back(diagnostic.message);
 	}
+	result.messages.insert(result.messages.begin(), declared_messages.begin(), declared_messages.end());
 	problems = declared + problems;
 	if (!problems.empty()) {
 		// One newline at the end, as the expected files keep it.
@@ -421,7 +423,7 @@ TEST_CASE("a read of a local selects its declaration, and a conversion keeps the
 	REQUIRE(checked.clean);
 	const body::BodyFacts &facts = facts_of(checked, "f");
 	const auto selection = [&](uint32_t p_local) {
-		const body::NodeFacts *at = facts.at(p_local);
+		const body::NodeFacts *at = facts.at({ 0, p_local });
 		REQUIRE(at);
 		REQUIRE(std::holds_alternative<body::Settled<body::Reading>>(at->reading));
 		return std::get<body::Settled<body::Reading>>(at->reading).value;
@@ -484,8 +486,8 @@ TEST_CASE("a constant condition keeps only the exit it takes") {
 	const Checked checked = check_input_checked("s08-flow");
 	REQUIRE(checked.clean);
 	CHECK_FALSE(contains(entry_text(checked.text, "script.Flow.forever"), "case"));
-	CHECK(contains(entry_text(checked.text, "script.Flow.always"), "{\n    return(n)\n}"));
-	CHECK(contains(entry_text(checked.text, "script.Flow.never"), "{\n    return(n)\n}"));
+	CHECK(contains(entry_text(checked.text, "script.Flow.always"), "{\n    return(n_0)\n}"));
+	CHECK(contains(entry_text(checked.text, "script.Flow.never"), "{\n    return(n_0)\n}"));
 	// A condition whose evaluation fails is no constant.
 	CHECK(check_script("class_name Fails extends Node\n\nfunc f() -> int:\n\tif 1 / 0 == 0:\n\t\treturn 2\n").messages == std::vector<std::string>{ "This function does not return a value on every path." });
 }
@@ -500,4 +502,73 @@ TEST_CASE("a local declared twice in one block is reported, a parameter's block 
 	// Review case a03 (spec §2.3 第 2 项); an inner block may shadow.
 	const Checked checked = check_script("class_name Redecl extends Node\n\nfunc f() -> int:\n\tvar x := 1\n\tvar x := 2\n\treturn x\n\nfunc g(a: int) -> int:\n\tvar a := 5\n\treturn a\n\nfunc h(a: int) -> int:\n\tif a > 0:\n\t\tvar a := 1\n\t\treturn a\n\treturn a\n");
 	CHECK(checked.messages == std::vector<std::string>{ "\"x\" is already declared in this block.", "\"a\" is already declared in this block." });
+}
+
+TEST_CASE("a type outside the first step's is refused where it is declared or met") {
+	// Review cases b01, b02, e01 and e02: these reached Core-E, which Lean
+	// does not read (lean/CoreK/Check.lean Program.subsetTy).
+	const Checked checked = check_script(
+			"class_name Subset extends Node\n\n"
+			"var speed: float = 1.0\n"
+			"var ratio := 0.5\n\n"
+			"func a(x) -> int:\n\treturn 1\n\n"
+			"func b(v: Variant) -> int:\n\treturn 1\n\n"
+			"func c() -> Node?:\n\tpass\n\n"
+			"func d() -> int:\n\tvar p := get_parent()\n\tvar f: float = 1\n\treturn 1\n\n"
+			"func e() -> Task[float]:\n\tpass\n");
+	INFO(checked.text);
+	CHECK(checked.messages == std::vector<std::string>{
+									  "The type \"float\" is not checked yet.",
+									  "The type \"float\" is not checked yet.",
+									  "A parameter without a written type is not checked yet.",
+									  "The type \"Variant\" is not checked yet.",
+									  "The type \"Node?\" is not checked yet.",
+									  "The type \"Task[float]\" is not checked yet.",
+									  // The initializers' own: a float literal.
+									  "This literal is not checked yet.",
+									  "This literal is not checked yet.",
+									  "Calling \"get_parent\" is not checked yet: it can return null.",
+									  "The type \"float\" is not checked yet.",
+							  });
+	// The creation cannot fill the slots of speed and ratio.
+	CHECK(contains(checked.text, "script.Subset.class.new(ctx: Ctx, self: script.Subset) -> () {\n    seq(\n        scope s_0 {\n            hole#"));
+}
+
+TEST_CASE("every source name prints with an ordinal, parameters too, so none is a keyword of the text") {
+	// Review case b07: a parameter named seq printed as seq, which Lean reads
+	// as the keyword. Only the compiler's ctx and self print bare.
+	const Checked checked = check_input_checked("s06-names");
+	REQUIRE(checked.clean);
+	CHECK(contains(checked.text, "script.in.res_3a_2f_2ftest_2epet.words(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet, seq_0: int, values_0: int, scope_0: int, op_0: int, join_0: int, case_0: int, let_0: int, fail_0: int, jump_0: int, ctx_0: int) -> (int) {"));
+}
+
+TEST_CASE("a parameter's default is checked with the body and sees the parameters before it") {
+	// Review case b06: `a: int = true` was not reported. A diagnostic in a
+	// default is placed in its own body, the entry's second.
+	const Checked checked = check_script("class_name Defaults extends Node\n\nfunc f(a: int = true) -> int:\n\treturn a\n\nfunc g(a: int, b: int = a + 1) -> int:\n\treturn b\n\nfunc h(a: int = b, b: int = 1) -> int:\n\treturn a\n");
+	CHECK(checked.messages == std::vector<std::string>{ "A value of type \"bool\" cannot be used as \"int\".", "\"b\" is not declared." });
+	CHECK(contains(checked.text, "3:17 L1_0_1: A value of type \"bool\" cannot be used as \"int\"."));
+	CHECK(contains(checked.text, "9:17 L1_0_1: \"b\" is not declared."));
+}
+
+TEST_CASE("a call of a script function checks the receiver's binding once its operands have run") {
+	// Spec §4.2.2 第 2 点; the S2 finding of the review. The receiver is
+	// viewed as Object, the locator of rt.binding_live, and a binding that
+	// has ended fails with BindingTerminated.
+	const Checked counter = check_input_checked("counter");
+	REQUIRE(counter.clean);
+	const std::string tick = entry_text(counter.text, "script.Counter.tick");
+	CHECK(contains(tick, "case op[load rt.binding_live](op[view Object](self) @L0_9_13) @L0_9_13 {\n                    false() -> fail @L0_9_13 (op[ask rt.fail.BindingTerminated](L0_9_13) @L0_9_13)\n                    true() -> op[direct script.Counter.step](ctx, self, 10) @L0_9_13\n"));
+	CHECK(contains(counter.text, "storage rt.binding_live(Object): bool ro shared empty BindingTerminated\n"));
+	// Another object, of another script: the receiver, a member's content,
+	// and the argument run first.
+	const Checked other = check_scripts({ { "res://other.pet", "class_name Other extends Node\n\nfunc ping(n: int) -> int:\n\treturn n\n" },
+			{ "res://user.pet", "class_name User extends Node\n\nvar other: Other\n\nfunc use(n: int) -> int:\n\treturn other.ping(n + 1)\n" } });
+	INFO(other.text);
+	REQUIRE(other.clean);
+	const std::string use = entry_text(other.text, "script.User.use");
+	CHECK(contains(use, "let (t_0) = op[load member.script.User.other](self) @L0_3_4 in\n"));
+	CHECK(contains(use, "let (t_1) = op[addInt](n_0, 1) @L0_7_10 in\n"));
+	CHECK(contains(use, "case op[load rt.binding_live](op[view Object](t_0) @L0_3_11) @L0_3_11 {"));
+	CHECK(contains(use, "true() -> op[direct script.Other.ping](ctx, t_0, t_1) @L0_3_11"));
 }

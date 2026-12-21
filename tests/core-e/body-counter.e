@@ -5,7 +5,7 @@ type SceneTree = class extends MainLoop
 type script.Counter = class extends Node
 type Task[R] = class
 storage member.script.Counter.count(script.Counter): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared
+storage rt.binding_live(Object): bool ro shared empty BindingTerminated
 storage rt.object_alive(Object): bool ro shared
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
@@ -41,12 +41,12 @@ script.Counter.class.new(ctx: Ctx, self: script.Counter) -> () {
     }
 }
 
-script.Counter.step(ctx: Ctx, self: script.Counter, n: int) -> (int) {
+script.Counter.step(ctx: Ctx, self: script.Counter, n_0: int) -> (int) {
     let (i_0) = 0 in
     let (acc_0) = 0 in
     let (acc_4) = join {
         head(i_1: int, acc_1: int) = case scope c_0 {
-            op[ltInt](i_1, n) @L0_15_18
+            op[ltInt](i_1, n_0) @L0_15_18
         } {
             false() -> values(acc_1)
             true() -> let (acc_3) = join {
@@ -85,7 +85,10 @@ script.Counter.tick(ctx: Ctx, self: script.Counter) -> () {
         },
         scope s_1 {
             seq(
-                op[direct script.Counter.step](ctx, self, 10) @L0_9_13,
+                case op[load rt.binding_live](op[view Object](self) @L0_9_13) @L0_9_13 {
+                    false() -> fail @L0_9_13 (op[ask rt.fail.BindingTerminated](L0_9_13) @L0_9_13)
+                    true() -> op[direct script.Counter.step](ctx, self, 10) @L0_9_13
+                },
                 values()
             )
         }

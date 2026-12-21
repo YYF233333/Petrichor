@@ -5,13 +5,13 @@ namespace petrichor::compiler::body {
 Round::Round(core_e::Builder &p_code, Flow p_flow) :
 		code_(&p_code), mark_(p_code.mark()), flow_(std::move(p_flow)) {}
 
-void Round::read(uint32_t p_local, Judgment<Reading> p_judgment) {
-	readings_.emplace_back(p_local, std::move(p_judgment));
+void Round::read(NodeKey p_node, Judgment<Reading> p_judgment) {
+	readings_.emplace_back(p_node, std::move(p_judgment));
 }
 
-void Round::convert(uint32_t p_local, types::TypeId p_from, const Conversion &p_conversion) {
+void Round::convert(NodeKey p_node, types::TypeId p_from, const Conversion &p_conversion) {
 	for (auto at = readings_.rbegin(); at != readings_.rend(); ++at) {
-		if (at->first != p_local) {
+		if (at->first != p_node) {
 			continue;
 		}
 		if (Settled<Reading> *settled = std::get_if<Settled<Reading>>(&at->second)) {
@@ -20,7 +20,7 @@ void Round::convert(uint32_t p_local, types::TypeId p_from, const Conversion &p_
 		}
 		break;
 	}
-	read(p_local, Settled<Reading>{ { p_from, {}, p_conversion } });
+	read(p_node, Settled<Reading>{ { p_from, {}, p_conversion } });
 }
 
 GroupSolver::GroupSolver(core_e::Builder &p_code) :

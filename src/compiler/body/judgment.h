@@ -67,6 +67,18 @@ struct Selection {
 	base::NameId engine_name;
 };
 
+// A node of an entry's bodies: which of them (core_e::EntryHead::bodies: a
+// function's body, then its parameters' defaults) and its index within that
+// body (syntax::local_index), which survives edits outside it.
+struct NodeKey {
+	uint32_t body = 0;
+	uint32_t local = 0;
+
+	bool operator==(const NodeKey &p_other) const { return body == p_other.body && local == p_other.local; }
+	bool operator!=(const NodeKey &p_other) const { return !(*this == p_other); }
+	bool operator<(const NodeKey &p_other) const { return body != p_other.body ? body < p_other.body : local < p_other.local; }
+};
+
 // An implicit assignment conversion where a value meets its target (spec
 // §3.1.1), recorded where it happens: migration reads these.
 struct Conversion {
@@ -117,12 +129,12 @@ public:
 	// The flow facts the round starts from: the group's entry facts, or for a
 	// loop head the round's hypothesis.
 	const Flow &flow() const { return flow_; }
-	void read(uint32_t p_local, Judgment<Reading> p_judgment);
-	// The conversion the value of node `p_local`, of type `p_from`, takes to
+	void read(NodeKey p_node, Judgment<Reading> p_judgment);
+	// The conversion the value of node `p_node`, of type `p_from`, takes to
 	// its target: set on the node's reading in this round, which keeps its
 	// type where it is read and what it selects; a reading of its own if the
 	// node has none here.
-	void convert(uint32_t p_local, types::TypeId p_from, const Conversion &p_conversion);
+	void convert(NodeKey p_node, types::TypeId p_from, const Conversion &p_conversion);
 	base::DiagnosticSink &diagnostics() { return diagnostics_; }
 	core_e::Builder &code() { return *code_; }
 	// The fragment the assembly places for the group, if it builds one.
@@ -132,7 +144,7 @@ public:
 	void leave(Flow p_flow) { out_ = std::move(p_flow); }
 	// A loop head group: the flow facts where control goes back to the head.
 	void back_edge(const Flow &p_flow) { back_edges_.push_back(p_flow); }
-	const std::vector<std::pair<uint32_t, Judgment<Reading>>> &readings() const { return readings_; }
+	const std::vector<std::pair<NodeKey, Judgment<Reading>>> &readings() const { return readings_; }
 
 private:
 	friend class GroupSolver;
@@ -143,7 +155,7 @@ private:
 	std::optional<Flow> out_;
 	std::vector<Flow> back_edges_;
 	base::DiagnosticSink diagnostics_;
-	std::vector<std::pair<uint32_t, Judgment<Reading>>> readings_;
+	std::vector<std::pair<NodeKey, Judgment<Reading>>> readings_;
 	std::optional<core_e::NodeId> fragment_;
 };
 
@@ -151,7 +163,7 @@ private:
 // diagnostics of the round committed. Only GroupSolver makes one.
 class Committed {
 public:
-	const std::vector<std::pair<uint32_t, Judgment<Reading>>> &readings() const { return readings_; }
+	const std::vector<std::pair<NodeKey, Judgment<Reading>>> &readings() const { return readings_; }
 	const std::vector<base::Diagnostic> &diagnostics() const { return diagnostics_; }
 	// The flow facts after the group (Round::leave), else those it started
 	// from.
@@ -161,7 +173,7 @@ public:
 private:
 	friend class GroupSolver;
 	Committed() = default;
-	std::vector<std::pair<uint32_t, Judgment<Reading>>> readings_;
+	std::vector<std::pair<NodeKey, Judgment<Reading>>> readings_;
 	std::vector<base::Diagnostic> diagnostics_;
 	Flow flow_;
 	std::optional<core_e::NodeId> fragment_;

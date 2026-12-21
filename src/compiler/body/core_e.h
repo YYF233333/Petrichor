@@ -67,8 +67,10 @@ const char *form_keyword(Form p_form);
 using NodeId = uint32_t;
 
 // A variable of one entry. Printed as its source name and an ordinal,
-// `acc_3`, or `t_7` for a value no source name names: no printed name is
-// then a keyword of the text or reads as a source position (`L1_2_3`).
+// `acc_3`, parameters included, or `t_7` for a value no source name names:
+// no printed name is then a keyword of the text or reads as a source
+// position (`L1_2_3`). Only the parameters the compiler gives an entry, ctx
+// and self, print as their names alone, which no other name then prints as.
 struct Var {
 	uint32_t index = NONE;
 };
@@ -291,11 +293,11 @@ struct JoinDef {
 	NodeId body = NONE;
 };
 
-// How a variable is printed: its source name (invalid for a temporary) and
-// its ordinal among the entry's variables of that name; and its type.
+// How a variable is printed: its source name (invalid for a temporary),
+// whether it prints as that name alone (ctx and self), and its type.
 struct VarInfo {
 	base::NameId source;
-	uint32_t ordinal = 0;
+	bool bare = false;
 	Ty ty;
 };
 
@@ -423,6 +425,8 @@ public:
 
 	Ty ty(const TyNode &p_node);
 	Var param(base::NameId p_source, Ty p_ty);
+	// ctx or self: a parameter the compiler gives the entry (VarInfo::bare).
+	Var own_param(base::NameId p_name, Ty p_ty);
 	void output(Ty p_ty);
 	Var new_var(base::NameId p_source, Ty p_ty);
 	Label new_label(LabelKind p_kind);

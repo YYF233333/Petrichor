@@ -55,7 +55,10 @@ private:
 	// A member's written type, or for a missing one the type of a literal
 	// initializer; reported here when neither is found.
 	types::TypeId declared_type(const File &p_file, uint32_t p_decl);
-	types::TypeId resolve_or_report(const File &p_file, syntax::NodeIndex p_type, bool p_void_allowed);
+	// A declaration's written type, or the error type with its error
+	// reported. `p_checked`: a type the first step does not check is such an
+	// error (first_step_type).
+	types::TypeId resolve_or_report(const File &p_file, syntax::NodeIndex p_type, bool p_void_allowed, bool p_checked = true);
 	std::optional<types::TypeId> known(const File &p_file, syntax::NodeIndex p_node) const;
 	types::TypeId remember(const File &p_file, syntax::NodeIndex p_node, types::TypeId p_type);
 	types::TypeId report(const File &p_file, syntax::NodeIndex p_node, const std::string &p_message);

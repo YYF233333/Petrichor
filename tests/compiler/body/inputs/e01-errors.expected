@@ -3,7 +3,7 @@
 8:5 L0_18_19: A condition is a bool, not "int".
 9:10 L0_23_24: "missing" is not declared.
 
-script.Errors.mixed(ctx: Ctx, self: script.Errors, a: int) -> (int) {
+script.Errors.mixed(ctx: Ctx, self: script.Errors, a_0: int) -> (int) {
     let (b_0) = scope s_0 {
         hole#0 @L0_6_9
     } in

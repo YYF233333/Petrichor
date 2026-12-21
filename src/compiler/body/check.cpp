@@ -142,6 +142,24 @@ const char *binary_symbol(syntax::BinaryOp p_op) {
 	}
 }
 
+// The bodies of the entry a body is code of (core_e::EntryHead::bodies): a
+// function's body, then its parameters' defaults in their order (spec §8.2.1
+// 第 3 项); an initializer alone.
+std::vector<const outline::BodyRef *> entry_bodies(const outline::Outline &p_outline, uint32_t p_body) {
+	const outline::BodyRef &body = p_outline.bodies[p_body];
+	std::vector<const outline::BodyRef *> bodies = { &body };
+	if (body.id.role == base::BodyRole::FuncBody) {
+		const outline::Decl &decl = p_outline.decls[p_outline.find(body.id.owner)];
+		for (uint32_t i = 0; i < decl.param_count; i++) {
+			const outline::Param &param = p_outline.params[decl.first_param + i];
+			if (param.default_body != outline::NONE) {
+				bodies.push_back(&p_outline.bodies[param.default_body]);
+			}
+		}
+	}
+	return bodies;
+}
+
 class Checker {
 public:
 	Checker(const BodyInput &p_input, Declarations &p_decls, types::TypeTable &p_types, base::ProjectTables &p_tables, k::Builder &p_code) :
@@ -157,7 +175,9 @@ public:
 			solver_(p_code),
 			names_(p_tables),
 			before_(syntax_before(p_input.file->tokens)) {
-		base_ = before_[tree_.begin_token(body_.root)];
+		for (const outline::BodyRef *body : entry_bodies(outline_, p_input.body)) {
+			parts_.push_back({ body->root, before_[tree_.begin_token(body->root)] });
+		}
 	}
 
 	const std::optional<Waiting> &waiting() const { return waiting_; }
@@ -177,8 +197,16 @@ public:
 		const base::Span span = p_diagnostic.location.span;
 		const syntax::TokenIndex first = tokens_.token_at(span.begin);
 		const syntax::TokenIndex last = span.end > span.begin ? tokens_.token_at(span.end - 1) + 1 : first;
-		placed.first_token = before_[std::min(first, tokens_.size())] - base_;
-		placed.end_token = before_[std::min(last, tokens_.size())] - base_;
+		// The body whose tokens hold the first token; the function's body for
+		// one that lies in none.
+		for (uint32_t i = 0; i < parts_.size(); i++) {
+			if (tree_.begin_token(parts_[i].root) <= first && first < tree_.end_token(parts_[i].root)) {
+				placed.body = i;
+			}
+		}
+		const uint32_t base = parts_[placed.body].base;
+		placed.first_token = before_[std::min(first, tokens_.size())] - base;
+		placed.end_token = before_[std::min(last, tokens_.size())] - base;
 		return placed;
 	}
 
@@ -199,10 +227,23 @@ private:
 	}
 	base::Location location(NodeIndex p_node) const { return location(p_node, p_node); }
 	k::Site site(NodeIndex p_first, NodeIndex p_last) const {
-		return { 0, before_[tree_.begin_token(p_first)] - base_, before_[tree_.end_token(p_last)] - base_ };
+		const uint32_t body = part_of(p_first);
+		return { body, before_[tree_.begin_token(p_first)] - parts_[body].base, before_[tree_.end_token(p_last)] - parts_[body].base };
 	}
 	k::Site site(NodeIndex p_node) const { return site(p_node, p_node); }
-	uint32_t local(NodeIndex p_node) const { return syntax::local_index(body_.root, p_node); }
+	// Which of the entry's bodies holds `p_node`.
+	uint32_t part_of(NodeIndex p_node) const {
+		for (uint32_t i = 0; i < parts_.size(); i++) {
+			if (tree_.contains(parts_[i].root, p_node)) {
+				return i;
+			}
+		}
+		return 0;
+	}
+	NodeKey local(NodeIndex p_node) const {
+		const uint32_t body = part_of(p_node);
+		return { body, syntax::local_index(parts_[body].root, p_node) };
+	}
 	std::string display(types::TypeId p_type) const { return "\"" + types_.display(p_type, names_) + "\""; }
 	std::string spelled(base::NameId p_name) const { return "\"" + std::string(tables_.names.text(p_name)) + "\""; }
 	// The name a Name node is, or a declaration or member link names.
@@ -452,6 +493,14 @@ private:
 	Value call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link);
 	Value receiver(const std::optional<Value> &p_receiver, types::TypeId p_target, NodeIndex p_at, k::Site p_site);
 	Value self_value(NodeIndex p_at);
+	// A call of a script function, `p_callee` of the entry's callees, on
+	// operands that are atoms: ctx, the receiver, the arguments. The call
+	// needs the binding of the receiver's script (spec §4.2.2 第 2 点), which
+	// ends when the script leaves the object: it loads rt.binding_live first
+	// and fails with BindingTerminated where the binding has ended. Every
+	// call checks, self's too, though one with no wait before it since the
+	// entry began could skip it.
+	NodeId checked_direct(uint32_t p_callee, const std::vector<NodeId> &p_operands, k::Site p_site);
 	Value convert(NodeIndex p_node, Value p_value, types::TypeId p_target);
 	NodeId storage_op(k::OpKind p_kind, const Member &p_member, std::vector<NodeId> p_operands, k::Site p_site);
 
@@ -502,7 +551,13 @@ private:
 	GroupSolver solver_;
 	FileNames names_;
 	std::vector<uint32_t> before_;
-	uint32_t base_ = 0;
+	// The entry's bodies (entry_bodies): each one's root, and how many syntax
+	// tokens come before it, from which its positions count.
+	struct Part {
+		NodeIndex root;
+		uint32_t base;
+	};
+	std::vector<Part> parts_;
 
 	Round *round_ = nullptr;
 	Flow flow_;
@@ -526,9 +581,9 @@ private:
 NodeId Checker::run() {
 	const outline::Decl &decl = outline_.decls[outline_.find(body_.id.owner)];
 	class_ = types::ClassRef::of_script(outline_.decls[decl.parent].id);
-	ctx_ = code_.param(tables_.names.intern("ctx"), special(k::TyKind::Ctx));
+	ctx_ = code_.own_param(tables_.names.intern("ctx"), special(k::TyKind::Ctx));
 	if (!(decl.flags & outline::STATIC)) {
-		self_ = code_.param(tables_.names.intern("self"), lang(class_type(class_)));
+		self_ = code_.own_param(tables_.names.intern("self"), lang(class_type(class_)));
 	}
 	const std::optional<Member> member = member_of(class_, decl.name);
 	NodeId root = k::NONE;
@@ -560,6 +615,18 @@ NodeId Checker::run() {
 	for (uint32_t i = 0; i < decl.param_count; i++) {
 		const outline::Param &param = outline_.params[decl.first_param + i];
 		const types::TypeId type = signature.params[i].type;
+		if (param.default_body != outline::NONE) {
+			// The default sees the parameters before it (spec §2.3 第 2 项). It
+			// runs only for a call that leaves its argument out, which the
+			// first step does not check, so its Core-E is dropped.
+			const NodeIndex value = outline_.bodies[param.default_body].root;
+			group([&]() {
+				const Value given = value_of(value);
+				if (!types_.is_error(type)) {
+					convert(value, given, type);
+				}
+			});
+		}
 		Selection selection;
 		selection.kind = Selection::Kind::Parameter;
 		selection.local = i;
@@ -740,7 +807,7 @@ void Checker::var_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	const bool typed = tree_.has(p_statement, syntax::slot::Var::Type);
 	Selection declared_here;
 	declared_here.kind = Selection::Kind::Local;
-	declared_here.local = local(p_statement);
+	declared_here.local = local(p_statement).local;
 	std::optional<types::TypeId> declared;
 	std::optional<k::Var> var;
 	group([&]() {
@@ -751,8 +818,12 @@ void Checker::var_statement(NodeIndex p_statement, Sequence &r_sequence) {
 			if (!written) {
 				value = waiting(p_statement);
 				declared = *value.type;
-			} else if (!written->type || is_void(*written->type)) {
-				declared = *refute(type_node, written->error.empty() ? "A variable cannot have the type void." : written->error).type;
+			} else if (!written->type || is_void(*written->type) || !first_step_type(types_, *written->type)) {
+				std::string message = written->error;
+				if (written->type) {
+					message = is_void(*written->type) ? "A variable cannot have the type void." : "The type " + display(*written->type) + " is not checked yet.";
+				}
+				declared = *refute(type_node, message).type;
 				value = absorb(initializer, *declared);
 			} else {
 				declared = *written->type;
@@ -1432,6 +1503,28 @@ NodeId Checker::term(const ops::Operator &p_row, const std::vector<Value> &p_ope
 	return result;
 }
 
+NodeId Checker::checked_direct(uint32_t p_callee, const std::vector<NodeId> &p_operands, k::Site p_site) {
+	// The receiver as an Object, which the row's locator is.
+	const types::TypeId object = class_type(types::ClassRef::of_engine(tables_.names.intern("Object")));
+	const NodeId viewed = code_.op({ k::OpKind::View, lang(object).index }, { copy(p_operands[1]) }, p_site);
+	k::RowUse live;
+	live.table = k::RowUse::Table::Storage;
+	live.row = uint32_t(ops::find_storage("rt.binding_live") - ops::STORAGES);
+	const NodeId alive = code_.op({ k::OpKind::Load, code_.use_row(live) }, { viewed }, p_site);
+	k::RowUse fail;
+	fail.table = k::RowUse::Table::Request;
+	fail.row = uint32_t(ops::find_request("rt.fail[K]") - ops::REQUESTS);
+	fail.arg.kind = k::StaticArg::Kind::Fault;
+	fail.arg.index = uint32_t(ops::find_fault("BindingTerminated") - ops::FAULTS);
+	k::Literal at;
+	at.kind = k::Literal::Kind::Site;
+	at.site = p_site;
+	const NodeId fault = code_.op({ k::OpKind::Ask, code_.use_row(fail) }, { code_.atom(at) }, p_site);
+	const NodeId failed = code_.fail(p_site, fault);
+	const NodeId called = code_.op({ k::OpKind::Direct, p_callee }, p_operands, p_site);
+	return code_.case_of(alive, { { "false", {}, failed }, { "true", {}, called } });
+}
+
 Value Checker::self_value(NodeIndex p_at) {
 	if (!self_) {
 		return refute(p_at, "There is no self here: the function is static.");
@@ -1754,23 +1847,39 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 		settle(p_link, task, { Selection::Kind::Method, member.decl });
 		return { code_.op({ k::OpKind::Ask, code_.use_row(use) }, { code_.atom(*ctx_), from.node }, where), task };
 	}
+	// A script function's call checks the receiver's binding once the
+	// receiver and the arguments have run (checked_direct), so those are
+	// bound to variables in order where they do anything.
+	const bool direct = member.kind == Member::Kind::Method;
+	std::vector<std::pair<k::Var, NodeId>> bound;
+	const auto operand = [&](const Value &p_value) {
+		if (!direct || is_atom(p_value.node)) {
+			return p_value.node;
+		}
+		const k::Var var = code_.new_var({}, lang(*p_value.type));
+		bound.emplace_back(var, p_value.node);
+		return code_.atom(var);
+	};
 	std::vector<NodeId> operands;
-	if (member.kind == Member::Kind::Method) {
+	if (direct) {
 		operands.push_back(code_.atom(*ctx_));
 	}
-	operands.push_back(from.node);
+	operands.push_back(operand(from));
 	for (size_t i = 0; i < arguments.size(); i++) {
 		const Value value = convert(arguments[i], value_of(arguments[i]), signature.params[i].type);
 		if (is_error(value)) {
 			return absorb(p_link, *value.type);
 		}
-		operands.push_back(value.node);
+		operands.push_back(operand(value));
 	}
 	const types::TypeId result = *signature.result;
-	if (member.kind == Member::Kind::Method) {
+	if (direct) {
 		settle(p_link, result, { Selection::Kind::Method, member.decl });
-		const uint32_t callee = code_.use_callee({ member.decl, k::EntryRef::Role::Body });
-		return { code_.op({ k::OpKind::Direct, callee }, operands, where), result };
+		NodeId called = checked_direct(code_.use_callee({ member.decl, k::EntryRef::Role::Body }), operands, where);
+		for (auto at = bound.rbegin(); at != bound.rend(); ++at) {
+			called = code_.let({ at->first }, at->second, called);
+		}
+		return { called, result };
 	}
 	// An engine method: its request row by the rule of ops::ENGINE_CALL.
 	k::RowUse use;
@@ -1827,6 +1936,9 @@ Value Checker::await_of(NodeIndex p_node) {
 	if (count > 1) {
 		return refute(p_node, "Waiting for a signal of several arguments is not checked yet.");
 	}
+	if (count == 1 && !first_step_type(types_, params[0])) {
+		return refute(p_node, "Waiting for a signal that gives " + display(params[0]) + " is not checked yet.");
+	}
 	const types::TypeId object = class_type(types::ClassRef::of_engine(tables_.names.intern("Object")));
 	const Value source = receiver(signal->receiver, object, operand, site(operand));
 	if (is_error(source)) {
@@ -1870,7 +1982,13 @@ CheckOutcome check_body(const BodyInput &p_input, Declarations &p_declarations, 
 		contract.final = true;
 		contract.counts_layer = false;
 	}
-	k::Builder code(ref, contract, { body.id });
+	std::vector<base::BodyId> ids;
+	base::FingerprintBuilder fingerprint;
+	for (const outline::BodyRef *part : entry_bodies(*p_input.outline, p_input.body)) {
+		ids.push_back(part->id);
+		fingerprint.add(part->fingerprint);
+	}
+	k::Builder code(ref, contract, ids);
 	Checker checker(p_input, recording, p_types, p_tables, code);
 	const NodeId root = checker.run();
 	if (checker.waiting()) {
@@ -1881,10 +1999,8 @@ CheckOutcome check_body(const BodyInput &p_input, Declarations &p_declarations, 
 		checked.diagnostics.push_back(checker.place(diagnostic));
 	}
 	std::stable_sort(checked.diagnostics.begin(), checked.diagnostics.end(), [](const BodyDiagnostic &p_a, const BodyDiagnostic &p_b) {
-		return std::tie(p_a.first_token, p_a.end_token, p_a.message) < std::tie(p_b.first_token, p_b.end_token, p_b.message);
+		return std::tie(p_a.body, p_a.first_token, p_a.end_token, p_a.message) < std::tie(p_b.body, p_b.first_token, p_b.end_token, p_b.message);
 	});
-	base::FingerprintBuilder fingerprint;
-	fingerprint.add(body.fingerprint);
 	fingerprint.add_u8(uint8_t(p_input.mode));
 	fingerprint.add(checked.deps.fingerprint);
 	checked.fingerprint = fingerprint.finish();
@@ -1940,10 +2056,10 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 		}
 	}
 	k::Builder create({ class_id, k::EntryRef::Role::Create }, independent, create_bodies);
-	const k::Var ctx = create.param(ctx_name, create.ty({ k::TyKind::Ctx, {}, {}, {} }));
+	const k::Var ctx = create.own_param(ctx_name, create.ty({ k::TyKind::Ctx, {}, {}, {} }));
 	k::TyNode self_node;
 	self_node.language = self_type;
-	const k::Var self = create.param(self_name, create.ty(self_node));
+	const k::Var self = create.own_param(self_name, create.ty(self_node));
 	Sequence steps;
 	uint32_t initializer_index = 0;
 	for (size_t m = 0; m < members.size(); m++) {
@@ -1951,13 +2067,21 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 		const outline::BodyRef *initializer = initializers[m];
 		const uint32_t body_index = initializer ? initializer_index++ : k::NONE;
 		const std::optional<Member> member = ask_member(cls, decl.name);
-		if (!member || !member->type || p_types.is_error(*member->type)) {
+		if (!member || !member->type) {
 			continue;
 		}
 		k::Site where = k::Site::none();
-		NodeId value = k::NONE;
 		if (initializer) {
 			where = { body_index, 0, before[p_file.tree.end_token(initializer->root)] - before[p_file.tree.begin_token(initializer->root)] };
+		}
+		if (p_types.is_error(*member->type)) {
+			// The member's declaration is reported: what its slot holds is
+			// unknown, and so is the creation.
+			steps.steps.push_back({ {}, create.hole({ *p_types.reported(*member->type), where }) });
+			continue;
+		}
+		NodeId value = k::NONE;
+		if (initializer) {
 			value = create.op({ k::OpKind::Direct, create.use_callee({ decl.id, k::EntryRef::Role::Initializer }) }, { create.atom(ctx), create.atom(self) }, where);
 		}
 		if (value == k::NONE) {
@@ -2020,7 +2144,7 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 			continue;
 		}
 		k::Builder bridge({ decl.id, k::EntryRef::Role::HostBridge }, independent, {});
-		std::vector<NodeId> operands = { bridge.atom(bridge.param(ctx_name, bridge.ty({ k::TyKind::Ctx, {}, {}, {} }))), bridge.atom(bridge.param(self_name, bridge.ty(self_node))) };
+		std::vector<NodeId> operands = { bridge.atom(bridge.own_param(ctx_name, bridge.ty({ k::TyKind::Ctx, {}, {}, {} }))), bridge.atom(bridge.own_param(self_name, bridge.ty(self_node))) };
 		for (const Param &param : own->signature.params) {
 			k::TyNode type;
 			type.language = param.type;

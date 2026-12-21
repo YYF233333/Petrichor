@@ -3,7 +3,7 @@ type Node = class extends Object
 type script.in.res_3a_2f_2ftest_2epet = class extends Node
 type Task[R] = class
 storage member.script.in.res_3a_2f_2ftest_2epet.new(script.in.res_3a_2f_2ftest_2epet): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared
+storage rt.binding_live(Object): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -14,6 +14,7 @@ contract script.in.res_3a_2f_2ftest_2epet.var.new(Ctx, script.in.res_3a_2f_2ftes
 contract script.in.res_3a_2f_2ftest_2epet.class.new(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () ctx sync final { ok fault }
 contract script.in.res_3a_2f_2ftest_2epet.create(Ctx, script.in.res_3a_2f_2ftest_2epet) -> (int) delta 1 { ok fault stop }
 contract script.in.res_3a_2f_2ftest_2epet._ready(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () delta 1 { ok fault stop }
+contract script.in.res_3a_2f_2ftest_2epet.words(Ctx, script.in.res_3a_2f_2ftest_2epet, int, int, int, int, int, int, int, int, int, int) -> (int) delta 1 { ok fault stop }
 contract script.in.res_3a_2f_2ftest_2epet.extends._ready(Ctx, script.in.res_3a_2f_2ftest_2epet) -> () ctx sync final { ok fault }
 
 script.in.res_3a_2f_2ftest_2epet.var.new(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet) -> (int) {
@@ -42,10 +43,19 @@ script.in.res_3a_2f_2ftest_2epet.create(ctx: Ctx, self: script.in.res_3a_2f_2fte
 script.in.res_3a_2f_2ftest_2epet._ready(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.in.res_3a_2f_2ftest_2epet.new](self, op[direct script.in.res_3a_2f_2ftest_2epet.create](ctx, self) @L0_4_7) @L0_2_7,
+            op[swapIn member.script.in.res_3a_2f_2ftest_2epet.new](self, case op[load rt.binding_live](op[view Object](self) @L0_4_7) @L0_4_7 {
+                false() -> fail @L0_4_7 (op[ask rt.fail.BindingTerminated](L0_4_7) @L0_4_7)
+                true() -> op[direct script.in.res_3a_2f_2ftest_2epet.create](ctx, self) @L0_4_7
+            }) @L0_2_7,
             values()
         )
     }
+}
+
+script.in.res_3a_2f_2ftest_2epet.words(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet, seq_0: int, values_0: int, scope_0: int, op_0: int, join_0: int, case_0: int, let_0: int, fail_0: int, jump_0: int, ctx_0: int) -> (int) {
+    return(scope s_0 {
+        op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](op[addInt](seq_0, values_0) @L0_3_6, scope_0) @L0_3_8, op_0) @L0_3_10, join_0) @L0_3_12, case_0) @L0_3_14, let_0) @L0_3_16, fail_0) @L0_3_18, jump_0) @L0_3_20, ctx_0) @L0_3_22
+    })
 }
 
 script.in.res_3a_2f_2ftest_2epet.extends._ready(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet) -> () {

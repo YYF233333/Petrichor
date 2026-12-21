@@ -113,6 +113,25 @@ Read<std::optional<Global>> RecordingDeclarations::global(base::NameId p_name) {
 	return answer;
 }
 
+bool first_step_type(const types::TypeTable &p_types, types::TypeId p_type) {
+	types::TypeId type = p_type;
+	while (p_types.kind(type) == types::TypeKind::Task) {
+		type = p_types.child(type, 0);
+		if (p_types.kind(type) == types::TypeKind::Void) {
+			return true;
+		}
+	}
+	switch (p_types.kind(type)) {
+		case types::TypeKind::Builtin:
+			return p_types.builtin_of(type) == types::BuiltinType::Int || p_types.builtin_of(type) == types::BuiltinType::Bool;
+		case types::TypeKind::Class:
+		case types::TypeKind::Error:
+			return true;
+		default:
+			return false;
+	}
+}
+
 namespace {
 
 std::string type_question(const types::TypeTable &p_types, types::TypeId p_type) {
