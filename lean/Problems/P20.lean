@@ -631,7 +631,7 @@ private theorem exit_reply (S : Setting cx ke T W eid es h) (A : Agrees cx ke T 
             code := Or.inl code
             ctl := ⟨exitAll_rel A.held, rfl, hvals, by simp [hk], rfl⟩
             wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique (List.Sublist.refl _)).1, (todo_sublist A.unique (List.Sublist.refl _)).2, fun _ _ _ _ he hn => by cases hn; have hl := A.ledger; simp_all⟩
+            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique (List.Sublist.refl _)).1, (todo_sublist A.unique (List.Sublist.refl _)).2, fun _ _ _ _ hn => by cases hn; dsimp only; rw [todo_tokens A.unique (List.Sublist.refl _)]; simpa using A.ledger⟩
             ctlTags := by simp [Ctl.evs] }
   · refine ⟨rfl, hs, rfl, fun _ => ⟨exitCfg c [] (.exit k as (c.held.map (·.2))), fr, rfl, Or.inr ?_⟩⟩
     refine ⟨A.entry, code, k, [v], [], _, as, c.held.map (·.2), rfl, rfl, hvals, by simp [hk], ?_, A.ledger⟩

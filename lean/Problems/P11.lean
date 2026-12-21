@@ -123,7 +123,7 @@ private theorem exit_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
             code := Or.inl code
             ctl := ⟨exitAll_rel hr, rfl, hvals, hg, rfl⟩
             wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique sub).1, (todo_sublist A.unique sub).2, fun _ _ _ _ he hn => by cases hn; have hl := A.ledger; simp_all⟩
+            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique sub).1, (todo_sublist A.unique sub).2, fun _ _ _ _ hn => by cases hn; dsimp only; rw [todo_tokens A.unique sub]; simpa using hp⟩
             ctlTags := by simp [Ctl.evs] }
   · refine ⟨rfl, hs, hstore, fun _ =>
       ⟨exitCfg c [] (.exit k as (rest.map (·.2))), fr, rfl, Or.inr ?_⟩⟩

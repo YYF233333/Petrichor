@@ -427,7 +427,7 @@ private theorem exit_reply (S : Setting cx ke T W eid es h) (A : Agrees cx ke T 
             code := Or.inl code
             ctl := ⟨exitAll_rel A.held, rfl, hvals, by simp [hk], rfl⟩
             wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique (List.Sublist.refl _)).1, (todo_sublist A.unique (List.Sublist.refl _)).2, fun _ _ _ _ he hn => by cases hn; have hl := A.ledger; simp_all⟩
+            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique (List.Sublist.refl _)).1, (todo_sublist A.unique (List.Sublist.refl _)).2, fun _ _ _ _ hn => by cases hn; dsimp only; rw [todo_tokens A.unique (List.Sublist.refl _)]; simpa using A.ledger⟩
             ctlTags := by simp [Ctl.evs] }
   · refine ⟨rfl, hs, rfl, fun _ => ⟨exitCfg c [] (.exit k as (c.held.map (·.2))), fr, rfl, Or.inr ?_⟩⟩
     refine ⟨A.entry, code, k, [v], [], _, as, c.held.map (·.2), rfl, rfl, hvals, by simp [hk], ?_, A.ledger⟩
@@ -856,7 +856,8 @@ theorem p23 : ReturnGoal := by
   obtain ⟨c, fr, htop, hm⟩ := top hrun
   have E : MatchExit (wit i).cx (wit i).ke (wit i).T (wit i).W i st c fr := by
     rcases hm with ⟨_, _, M⟩ | E
-    · exact exit_match M hc ((M.todo _ _ hc).2.2 _ _ _ _ rfl rfl)
+    · have none : st.held.filter (fun _ => false) = [] := List.filter_eq_nil_iff.mpr (by simp)
+      exact exit_match M hc (by simpa [none] using (M.todo _ _ hc).2.2 _ _ _ _ rfl)
     · exact E
   have suspended := prev hrun
   simp only [List.map_cons, List.zip_cons_cons] at suspended

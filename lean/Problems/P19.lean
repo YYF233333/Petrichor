@@ -1010,8 +1010,9 @@ theorem p19 : CleanDoneGoal := by
         rw [eq] at ctl
         cases n <;> simp only [CtlRel, List.map_nil, NextRel, and_false] at ctl
         obtain ⟨rfl, rfl, hv, hg, hh⟩ := ctl
+        have none : st.held.filter (fun _ => false) = [] := List.filter_eq_nil_iff.mpr (by simp)
         exact exit_step S ⟨M.entry, codeAt_first M.code (by simp [eq]), k, vals, given, handed,
-          _, _, he, eq, hv, hg, hh, (M.todo _ _ he).2.2 _ _ _ _ rfl rfl⟩ run hr hs store
+          _, _, he, eq, hv, hg, hh, by simpa [none] using (M.todo _ _ he).2.2 _ _ _ _ rfl⟩ run hr hs store
       | _ => rw [eq] at ctl; contradiction
   · exact exit_step S M run hr hs store
 

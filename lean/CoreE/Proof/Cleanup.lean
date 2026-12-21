@@ -143,6 +143,26 @@ theorem todo_sublist {held rem : List HoldE} (hu : (held.map (·.tag)).Nodup) (h
   obtain ⟨h, hm, rfl⟩ := List.mem_map.mp (List.mem_reverse.mp ht)
   exact List.any_eq_true.mpr ⟨h, hs.subset hm, by simp⟩
 
+/-- The holdings a cleanup of `rem` releases, picked out of `held` by tag. -/
+theorem todo_tokens {held rem : List HoldE} (hu : (held.map (·.tag)).Nodup) (hs : rem.Sublist held) :
+    held.filter (((rem.map (·.tag)).reverse.contains ·.tag)) = rem := by
+  induction hs with
+  | slnil => rfl
+  | @cons r l a hs ih =>
+    rw [List.map_cons, List.nodup_cons] at hu
+    have ha : ((r.map (·.tag)).reverse.contains a.tag) = false := by
+      simpa using fun (h : HoldE) hr (e : h.tag = a.tag) => hu.1 (e ▸ List.mem_map_of_mem (hs.subset hr))
+    rw [List.filter_cons, ha]
+    exact ih hu.2
+  | @cons_cons r l a hs ih =>
+    rw [List.map_cons, List.nodup_cons] at hu
+    have hne : ∀ h ∈ l, h.tag ≠ a.tag := fun h hh e => hu.1 (e ▸ List.mem_map_of_mem hh)
+    have hl : l.filter (((a :: r).map (·.tag)).reverse.contains ·.tag) = r := by
+      rw [List.filter_congr (q := ((r.map (·.tag)).reverse.contains ·.tag)) (fun h hh => by simp [hne h hh])]
+      exact ih hu.2
+    have hc : ((a :: r).map (·.tag)).reverse.contains a.tag = true := by simp
+    simp only [List.filter_cons, hc, ↓reduceIte, hl]
+
 @[simp] theorem EEnv.size_bind : ∀ (env : Array (Option EV)) (xs : List EVar) (vs : List EV),
     (EEnv.bind env xs vs).size = env.size
   | _, [], _ => rfl
