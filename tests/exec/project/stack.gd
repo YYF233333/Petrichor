@@ -9,7 +9,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var bytes := int(args[0])
 	var layers := int(args[1])
-	var o: Object = load("res://k/exec-k-step1-reenter.petk").new()
+	var o: Object = load("res://k/exec-k-probe.petk").new()
 	PetExecTest.record_stack(true)
 	PetExecTest.notify_on_thread(bytes, o, 100000 + layers)
 	var marks := PetExecTest.stack_marks()

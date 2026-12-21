@@ -29,7 +29,6 @@ std::vector<int64_t> marks;
 } // namespace
 
 void PetExecTest::_bind_methods() {
-	ClassDB::bind_static_method("PetExecTest", D_METHOD("allow_unadmitted", "allow"), &PetExecTest::allow_unadmitted);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("run_cases", "runs", "dir"), &PetExecTest::run_cases);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("log_tasks", "log"), &PetExecTest::log_tasks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("task_log"), &PetExecTest::task_log);
@@ -38,10 +37,6 @@ void PetExecTest::_bind_methods() {
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("record_stack", "record"), &PetExecTest::record_stack);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("stack_marks"), &PetExecTest::stack_marks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("notify_on_thread", "stack_bytes", "object", "what"), &PetExecTest::notify_on_thread);
-}
-
-void PetExecTest::allow_unadmitted(bool p_allow) {
-	PetLoader::unadmitted = p_allow;
 }
 
 PackedStringArray PetExecTest::run_cases(const String &p_runs, const String &p_dir) {

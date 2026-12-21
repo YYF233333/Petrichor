@@ -9,7 +9,6 @@ const RUNS := 5
 
 
 func _initialize() -> void:
-	PetExecTest.allow_unadmitted(true)
 	var cases := {
 		"gdscript": load("res://bench/int_loop.gd").new(),
 		"k_checked": load("res://k/exec-k-step1-int_loop.petk").new(),

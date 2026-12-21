@@ -13,9 +13,10 @@
 
 // A script whose code is a Core-K artifact (.petk), until the front end
 // compiles .pet. The artifact declares one class named script.<Name>, whose
-// base is the script's; the engine reaches its host entries C.host.m as
-// methods m, C.create runs as each instance is made, and the storage
-// families member.C.s are its members, kept with the instance.
+// base is the script's; the engine reaches its host entries C.extends.m as
+// methods m, C.class.new runs as each instance is made, and the storage
+// families member.C.s are its members, kept with the instance. Its Σ is the
+// run time's (Runtime::check_sigma).
 
 namespace petrichor {
 
@@ -40,7 +41,7 @@ public:
 	std::shared_ptr<const exec::Image> image;
 	std::string cls; // script.<Name>.
 	godot::StringName base;
-	godot::HashMap<godot::StringName, uint32_t> methods; // m: the entry C.host.m.
+	godot::HashMap<godot::StringName, uint32_t> methods; // m: the entry C.extends.m.
 	int32_t create = -1;
 	std::vector<Member> members;
 	uint32_t member_slots = 0;
@@ -121,10 +122,6 @@ protected:
 	static void _bind_methods() {}
 
 public:
-	// Tests of programs outside the checker's subset turn this on
-	// (PetExecTest.allow_unadmitted).
-	static bool unadmitted;
-
 	godot::PackedStringArray _get_recognized_extensions() const override;
 	bool _handles_type(const godot::StringName &p_type) const override;
 	godot::String _get_resource_type(const godot::String &p_path) const override;

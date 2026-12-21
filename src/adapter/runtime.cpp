@@ -1,6 +1,7 @@
 #include "adapter/runtime.h"
 
 #include "adapter/pet_script.h"
+#include "exec/sigma.h"
 #include "ops/ops.h"
 
 #include <godot_cpp/classes/class_db_singleton.hpp>
@@ -42,39 +43,6 @@ std::string name_of(const exec::Image &p_image, k::TyId p_type) {
 
 bool starts_with(const std::string &p_text, const char *p_prefix) {
 	return p_text.rfind(p_prefix, 0) == 0;
-}
-
-// The row's replies have these tags in turn; one named failed or null is a
-// fault reply with a Fault.
-bool replies_are(const exec::Image &p_image, const k::Request &p_request, std::initializer_list<const char *> p_tags) {
-	if (p_request.replies.size() != p_tags.size()) {
-		return false;
-	}
-	size_t i = 0;
-	for (const char *tag : p_tags) {
-		const k::Reply &y = p_request.replies[i++];
-		if (p_image.str(y.tag) != tag) {
-			return false;
-		}
-		const bool fault = std::strcmp(tag, "failed") == 0 || std::strcmp(tag, "null") == 0;
-		if (fault && !(y.kind == k::ReplyKind::FAULT && y.payload.size() == 1 && kind_of(p_image, y.payload[0]) == ValueKind::FAULT)) {
-			return false;
-		}
-	}
-	return true;
-}
-
-bool kinds_are(const exec::Image &p_image, const std::vector<k::TyId> &p_types, std::initializer_list<ValueKind> p_kinds) {
-	if (p_types.size() != p_kinds.size()) {
-		return false;
-	}
-	size_t i = 0;
-	for (ValueKind kind : p_kinds) {
-		if (kind_of(p_image, p_types[i++]) != kind) {
-			return false;
-		}
-	}
-	return true;
 }
 
 ValueKind kind_for(int64_t p_type) {
@@ -174,6 +142,121 @@ void Runtime::clear() {
 	start_sites.clear();
 }
 
+// Σ ------------------------------------------------------------------------------
+
+namespace {
+
+std::string utf8(const String &p_text) {
+	return p_text.utf8().get_data();
+}
+
+// A type of the engine's API as Σ spells it: int, bool or a class.
+std::optional<ops::EngineType> engine_type(const Dictionary &p_info) {
+	switch (int64_t(p_info.get("type", 0))) {
+		case Variant::INT:
+			return ops::EngineType{ "int", false };
+		case Variant::BOOL:
+			return ops::EngineType{ "bool", false };
+		case Variant::OBJECT: {
+			const String cls = p_info.get("class_name", String());
+			return ops::EngineType{ cls.is_empty() ? "Object" : utf8(cls), true };
+		}
+		default:
+			return std::nullopt;
+	}
+}
+
+std::pair<StringName, StringName> split_member(std::string_view p_class_dot_member) {
+	const size_t dot = p_class_dot_member.rfind('.');
+	if (dot == std::string_view::npos) {
+		return {};
+	}
+	return { StringName(godot_string(std::string(p_class_dot_member.substr(0, dot)))), StringName(godot_string(std::string(p_class_dot_member.substr(dot + 1)))) };
+}
+
+// The method as this Godot's ClassDB lists it, its bases' included; empty
+// where there is none.
+Dictionary method_info(const StringName &p_class, const StringName &p_method) {
+	ClassDBSingleton *db = ClassDBSingleton::get_singleton();
+	if (p_class.is_empty() || !db->class_exists(p_class)) {
+		return Dictionary();
+	}
+	Dictionary info;
+	for (const Variant &m : db->class_get_method_list(p_class, false)) {
+		if (StringName(Dictionary(m)["name"]) == p_method) {
+			info = m;
+		}
+	}
+	return info;
+}
+
+// What this Godot's ClassDB says of its methods, signals and classes.
+class GodotFacts final : public exec::EngineFacts {
+public:
+	std::vector<std::string> method_lines(std::string_view p_class_dot_method) const override {
+		const auto [cls, method] = split_member(p_class_dot_method);
+		const Dictionary info = method_info(cls, method);
+		const int64_t flags = info.get("flags", 0);
+		// The run time calls a method on its receiver, with a fixed count of
+		// arguments.
+		if (info.is_empty() || (flags & (GDEXTENSION_METHOD_FLAG_STATIC | GDEXTENSION_METHOD_FLAG_VARARG))) {
+			return {};
+		}
+		std::vector<ops::EngineType> operands{ { utf8(cls), true } };
+		for (const Variant &arg : Array(info.get("args", Array()))) {
+			const std::optional<ops::EngineType> type = engine_type(arg);
+			if (!type) {
+				return {};
+			}
+			operands.push_back(*type);
+		}
+		const Dictionary returned = info.get("return", Dictionary());
+		std::optional<ops::EngineType> result;
+		if (int64_t(returned.get("type", 0)) != Variant::NIL) {
+			result = engine_type(returned);
+			if (!result) {
+				return {};
+			}
+		} else if (int64_t(returned.get("usage", 0)) & PROPERTY_USAGE_NIL_IS_VARIANT) {
+			return {};
+		}
+		// Whether an object result is audited non-null is the compiler's
+		// (src/compiler/binding_metadata.txt), which this library lacks: the
+		// run time keeps either line, giving null as the line says.
+		std::vector<std::string> lines{ ops::engine_sigma_line(p_class_dot_method, operands, result, false) };
+		if (result && result->object) {
+			lines.push_back(ops::engine_sigma_line(p_class_dot_method, operands, result, true));
+		}
+		return lines;
+	}
+
+	std::optional<std::string> signal_payload(std::string_view p_class_dot_signal) const override {
+		const auto [cls, signal] = split_member(p_class_dot_signal);
+		ClassDBSingleton *db = ClassDBSingleton::get_singleton();
+		if (cls.is_empty() || !db->class_exists(cls) || !db->class_has_signal(cls, signal)) {
+			return std::nullopt;
+		}
+		const Array args = Dictionary(db->class_get_signal(cls, signal)).get("args", Array());
+		if (args.is_empty()) {
+			return "()";
+		}
+		const std::optional<ops::EngineType> type = args.size() == 1 ? engine_type(args[0]) : std::nullopt;
+		return type ? std::optional<std::string>(type->text) : std::nullopt;
+	}
+
+	bool derives(std::string_view p_class, std::string_view p_base) const override {
+		const StringName cls(godot_string(std::string(p_class))), base(godot_string(std::string(p_base)));
+		ClassDBSingleton *db = ClassDBSingleton::get_singleton();
+		return db->class_exists(cls) && db->class_exists(base) && db->is_parent_class(cls, base);
+	}
+};
+
+} // namespace
+
+bool Runtime::check_sigma(const exec::Image &p_image, std::string &r_error) {
+	return exec::check_sigma(p_image, GodotFacts(), r_error);
+}
+
 // Storage families -------------------------------------------------------------
 
 bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) {
@@ -182,43 +265,33 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec:
 	if (starts_with(name, "member.")) {
 		return bind_member(p_image, p_storage, r_fns, r_error);
 	}
-	const auto shape = [&](std::initializer_list<ValueKind> p_locators, ValueKind p_content) {
-		const bool fits = st.access == k::Access::READ && kinds_are(p_image, st.locators, p_locators) && kind_of(p_image, st.content) == p_content;
-		if (!fits) {
-			r_error = "the run time's " + name + " has another form";
-		}
-		return fits;
-	};
 	// Read-only: a load and a check read alike, and nothing swaps.
 	using Load = void (*)(exec::Thread &, void *, const Slot *, Slot *);
 	const auto read_only = [&](Load p_load, void *p_context) {
 		r_fns = { p_load, p_load, [](exec::Thread &, void *, const Slot *, const Slot *, Slot *) {}, p_context };
+		return true;
 	};
 	if (name == "rt.depth") {
-		read_only([](exec::Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth), r_out[1] = 1; }, nullptr);
-		return shape({}, ValueKind::INT);
+		return read_only([](exec::Thread &p_thread, void *, const Slot *, Slot *r_out) { r_out[0] = Slot(p_thread.depth), r_out[1] = 1; }, nullptr);
 	}
 	if (name == "rt.object_alive") {
-		read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = p_key[0] && gdextension_interface::object_get_instance_from_id(p_key[0]), r_out[1] = 1; }, nullptr);
-		return shape({ ValueKind::OBJECT }, ValueKind::BOOL);
+		return read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) { r_out[0] = p_key[0] && gdextension_interface::object_get_instance_from_id(p_key[0]), r_out[1] = 1; }, nullptr);
 	}
 	// Whether the object's binding to a script of this image still holds.
 	if (name == "rt.binding_live") {
-		read_only([](exec::Thread &, void *p_image, const Slot *p_key, Slot *r_out) {
+		return read_only([](exec::Thread &, void *p_image, const Slot *p_key, Slot *r_out) {
 			const PetInstance *instance = PetInstance::of(p_key[0]);
 			r_out[0] = instance && instance->script->image.get() == p_image, r_out[1] = 1;
 		},
 				const_cast<exec::Image *>(&p_image));
-		return shape({ ValueKind::OBJECT }, ValueKind::BOOL);
 	}
 	// plan(t): Full(r) once a stop for reason r is planned.
 	if (name == "rt.task_plan") {
-		read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) {
+		return read_only([](exec::Thread &, void *, const Slot *p_key, Slot *r_out) {
 			const TaskRecord *task = reinterpret_cast<const TaskRecord *>(uintptr_t(p_key[0]));
 			r_out[0] = task->stop_reason, r_out[1] = task->stop_planned;
 		},
 				nullptr);
-		return shape({ ValueKind::TASK }, ValueKind::REASON);
 	}
 	r_error = "the run time has no storage family " + name;
 	return false;
@@ -226,9 +299,10 @@ bool Runtime::bind_storage(const exec::Image &p_image, uint32_t p_storage, exec:
 
 // Requests -----------------------------------------------------------------------
 
-// Each row's name carries its static arguments, as the table's printing rule
-// writes them (rt.fail.SlotEmpty for rt.fail[K]); its replies come in the
-// table's order.
+// Each row has the line that ops.txt makes for its name, which the loader
+// checked first (check_sigma): its name carries its static argument
+// (rt.fail.SlotEmpty for rt.fail[K]), and its replies come in the table's
+// order.
 bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const std::vector<k::TyId> &p_static, exec::RequestFn &r_fn, std::string &r_error) {
 	const k::Request &r = p_image.program().requests[p_request];
 	const std::string name = p_image.str(r.name);
@@ -240,98 +314,45 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 	// rt.fail.K(Site) fails K { failed(Fault) fault }: raises the ProgramError
 	// K at the site.
 	if (r.fails) {
-		const std::string fault = p_image.str(*r.fails);
-		const ops::Fault *kind = ops::find_fault(fault);
-		if (!kind || name != "rt.fail." + fault || !kinds_are(p_image, r.params, { ValueKind::SITE }) || !replies_are(p_image, r, { "failed" })) {
-			r_error = "a request that fails is rt.fail.K(Site) { failed(Fault) fault }, with K a fault of src/ops/ops.txt";
-			return false;
-		}
-		r_fn = { &Runtime::fail, reinterpret_cast<void *>(uintptr_t(kind - ops::FAULTS)) };
+		r_fn = { &Runtime::fail, reinterpret_cast<void *>(uintptr_t(ops::find_fault(p_image.str(*r.fails)) - ops::FAULTS)) };
 		return true;
 	}
-	const auto split = [&](const char *p_prefix, StringName &r_class, StringName &r_member) {
-		const std::string rest = name.substr(std::strlen(p_prefix));
-		const size_t dot = rest.rfind('.');
-		r_class = StringName(godot_string(rest.substr(0, dot)));
-		r_member = StringName(godot_string(rest.substr(dot + 1)));
-		return dot != std::string::npos && dot > 0 && dot + 1 < rest.size();
-	};
-	ClassDBSingleton *db = ClassDBSingleton::get_singleton();
+	const auto after = [&](const char *p_prefix) { return split_member(std::string_view(name).substr(std::strlen(p_prefix))); };
 	// engine.call.Class.method(receiver, arguments) { ok(R) [null(Fault) fault] }:
 	// the method of the running engine, by the hash it gives.
 	if (starts_with(name, "engine.call.")) {
-		StringName cls, method;
-		Dictionary info;
-		if (split("engine.call.", cls, method)) {
-			for (const Variant &m : db->class_get_method_list(cls, false)) {
-				if (String(Dictionary(m)["name"]) == String(method)) {
-					info = m;
-				}
-			}
-		}
-		const int64_t hash = info.get("hash", 0);
-		const GDExtensionMethodBindPtr bind = info.is_empty() ? nullptr : gdextension_interface::classdb_get_method_bind(cls._native_ptr(), method._native_ptr(), hash);
-		if (!bind) {
-			r_error = "this Godot has no such method";
-			return false;
-		}
-		// The row must read and write what the method takes and gives.
-		const Array args = info.get("args", Array());
+		const auto [cls, method] = after("engine.call.");
+		const Dictionary info = method_info(cls, method);
+		const GDExtensionMethodBindPtr bind = info.is_empty() ? nullptr : gdextension_interface::classdb_get_method_bind(cls._native_ptr(), method._native_ptr(), int64_t(info.get("hash", 0)));
 		const Dictionary result = info.get("return", Dictionary());
-		const int64_t returned = result.get("type", 0);
-		EngineCall call{ bind, {}, returned == Variant::NIL ? ValueKind::OTHER : kind_for(returned), 0, 1 };
-		bool fits = r.params.size() == size_t(args.size()) + 1 && args.size() <= int64_t(MAX_ENGINE_ARGS) && kind_of(p_image, r.params[0]) == ValueKind::OBJECT;
-		for (int64_t i = 0; fits && i < args.size(); i++) {
-			const ValueKind kind = kind_for(int64_t(Dictionary(args[i]).get("type", 0)));
-			fits = kind != ValueKind::OTHER && kind == kind_of(p_image, r.params[size_t(i) + 1]);
-			call.args.push_back(kind);
-		}
-		const bool null = call.result == ValueKind::OBJECT && r.replies.size() == 2;
-		fits = fits && (null ? replies_are(p_image, r, { "ok", "null" }) : replies_are(p_image, r, { "ok" }));
-		if (fits) {
-			const std::vector<k::TyId> &payload = r.replies[0].payload;
-			fits = returned == Variant::NIL ? payload.empty() : (call.result != ValueKind::OTHER && payload.size() == 1 && kind_of(p_image, payload[0]) == call.result);
-			// A RefCounted result comes with a holding, which this run time
-			// does not take over yet.
-			fits = fits && !(call.result == ValueKind::OBJECT && db->is_parent_class(StringName(result.get("class_name", String())), "RefCounted"));
-		}
-		if (!fits) {
-			r_error = "the row does not read and write what the method takes and gives";
+		const ValueKind returned = kind_for(int64_t(result.get("type", 0)));
+		// A RefCounted result comes with a holding, which this run time does
+		// not take over yet.
+		if (!bind || r.params.size() > MAX_ENGINE_ARGS + 1 || (returned == ValueKind::OBJECT && ClassDBSingleton::get_singleton()->is_parent_class(StringName(result.get("class_name", String())), "RefCounted"))) {
+			r_error = "this run time does not call the method";
 			return false;
 		}
-		call.null = null ? 1 : exec::NO_ANSWER;
+		EngineCall call{ bind, {}, returned, 0, r.replies.size() == 2 ? 1 : exec::NO_ANSWER };
+		for (size_t i = 1; i < r.params.size(); i++) {
+			call.args.push_back(kind_of(p_image, r.params[i]));
+		}
 		engine_calls.push_back(call);
 		r_fn = { &Runtime::engine_call, &engine_calls.back() };
 		return true;
 	}
 	// task.wait_signal.Class.signal(source) { waiting(Ticket[P]) failed(Fault) fault }
 	if (starts_with(name, "task.wait_signal.")) {
-		StringName cls, signal;
-		bool fits = split("task.wait_signal.", cls, signal) && db->class_has_signal(cls, signal) && kinds_are(p_image, r.params, { ValueKind::OBJECT }) && replies_are(p_image, r, { "waiting", "failed" }) && kinds_are(p_image, r.replies[0].payload, { ValueKind::TICKET });
-		if (fits) {
-			// What resumes the task: () for a signal without arguments, else
-			// its one argument.
-			k::TyId value = exec::NO_TYPE;
-			p_image.kind(r.replies[0].payload[0], value);
-			const Array args = Dictionary(db->class_get_signal(cls, signal)).get("args", Array());
-			fits = args.is_empty() ? p_image.width(value) == 0 && kind_of(p_image, value) == ValueKind::TUPLE : args.size() == 1 && kind_for(int64_t(Dictionary(args[0]).get("type", 0))) == kind_of(p_image, value);
-		}
-		if (!fits) {
-			r_error = "the row does not wait for a signal of this Godot";
-			return false;
-		}
-		wait_sites.push_back({ signal, 0, 1 });
+		wait_sites.push_back({ after("task.wait_signal.").second, 0, 1 });
 		r_fn = { &Runtime::wait_signal, &wait_sites.back() };
 		return true;
 	}
-	// task.start.E(Ctx, arguments) { started(Task) failed(Fault) fault }: E,
-	// an entry of the program that runs as a task, on the arguments.
+	// task.start.E(Ctx, C) { started(Task[R]) failed(Fault) fault }: E, a task
+	// body of the program, on its receiver.
 	if (starts_with(name, "task.start.")) {
 		const int32_t entry = p_image.find_entry(name.substr(std::strlen("task.start.")));
 		const k::Contract *c = entry < 0 ? nullptr : p_image.entry(uint32_t(entry)).contract;
-		const bool fits = c && c->final && c->ctxs.size() == 1 && c->ctxs[0] == k::ExecCtx::RUN && r.params == c->inputs && !r.params.empty() && replies_are(p_image, r, { "started", "failed" }) && kinds_are(p_image, r.replies[0].payload, { ValueKind::TASK });
-		if (!fits) {
-			r_error = "it starts no task body of the program with its arguments";
+		if (!c || !c->final || c->ctxs.size() != 1 || c->ctxs[0] != k::ExecCtx::RUN || r.params != c->inputs) {
+			r_error = "it starts no task body of the program on its receiver";
 			return false;
 		}
 		StartSite site{ &p_image, uint32_t(entry), 0, false, 0, 1 };
@@ -339,26 +360,16 @@ bool Runtime::bind_request(const exec::Image &p_image, uint32_t p_request, const
 			site.width += p_image.width(t);
 		}
 		std::string why;
-		site.method = r.params.size() >= 2 && p_image.type_text(r.params[1]) == script_class(p_image, why);
+		site.method = p_image.type_text(r.params[1]) == script_class(p_image, why);
 		start_sites.push_back(site);
 		r_fn = { &Runtime::task_start, &start_sites.back() };
 		return true;
 	}
-	// task.detach(Task, C) { done() failed(Fault) fault }
 	if (name == "task.detach") {
-		if (!kinds_are(p_image, r.params, { ValueKind::TASK, ValueKind::OBJECT }) || !replies_are(p_image, r, { "done", "failed" }) || !r.replies[0].payload.empty()) {
-			r_error = "the run time's task.detach has another form";
-			return false;
-		}
 		r_fn = { &Runtime::task_detach, nullptr };
 		return true;
 	}
-	// task.release(Task) take [0] releases { done() }
 	if (name == "task.release") {
-		if (!kinds_are(p_image, r.params, { ValueKind::TASK }) || !r.releases || !replies_are(p_image, r, { "done" }) || !r.replies[0].payload.empty()) {
-			r_error = "the run time's task.release has another form";
-			return false;
-		}
 		r_fn = { &Runtime::task_release, nullptr };
 		return true;
 	}

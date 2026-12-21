@@ -26,7 +26,8 @@ class Emitter:
 
 
 var failures := 0
-var waiter: Object
+var prober: Node
+var named: Node
 var counter_node: Node
 var freed_counter: Node
 var frames := 0
@@ -40,26 +41,17 @@ func check(ok: bool, what: String) -> void:
 		printerr("FAIL ", what)
 
 
-# The checker admits the programs that Lean lowered; the samples written by
-# hand use what it does not cover yet (UNADMITTED).
-const UNADMITTED := ["exec/k/step1/stop_check"]
-
-
 func artifact(path: String) -> Script:
-	PetExecTest.allow_unadmitted(path in UNADMITTED)
-	var script: Script = load("res://k/" + path.replace("/", "-") + ".petk")
-	PetExecTest.allow_unadmitted(false)
-	return script
+	return load("res://k/" + path.replace("/", "-") + ".petk")
 
 
 func _initialize() -> void:
 	PetExecTest.log_tasks(true)
 	run_cases()
-	int_loop()
+	front()
+	sigma()
 	call_depth()
 	reentry()
-	start_waits()
-	stop_checks()
 	counter()
 	check_failures()
 	names()
@@ -81,39 +73,57 @@ func run_cases() -> void:
 	check(bad == 0 and results.size() > 0, "%d scripted runs give Lean's events and exits" % results.size())
 
 
-func int_loop() -> void:
-	var expected := 0
-	for i in 1000:
-		expected += i * i % 7
-	for name in ["int_loop", "int_loop_unchecked"]:
-		var o: Object = artifact("exec/k/step1/" + name).new()
-		check(o.call("run", 1000) == expected, "%s(1000) = %d" % [name, expected])
+# The front end's samples as Lean lowers them (tests/exec/k/front): each
+# loads, makes its instances with class.new and, in the tree, runs its _ready
+# override (s06's, checked once the root is in the tree). Their other
+# functions run in tests/exec/runs.txt.
+func front() -> void:
+	var made := {}
+	for name in ["s01-operators", "s02-control", "s03-members", "s04-engine", "s05-tasks", "s06-names", "s07-unicode"]:
+		var script := artifact("exec/k/front/" + name)
+		check(script != null, "the front end's %s loads" % name)
+		var node := Node.new()
+		node.set_script(script)
+		root.add_child(node)
+		made[name] = node
+	var members: Node = made["s03-members"]
+	check(members.get("hits") == 0 and members.get("alive") == true and members.get("limit") == 0, "s03's class.new sets its members")
+	check(made["s07-unicode"].get("次数") == 0, "s07's member 次数 is 0")
+	named = made["s06-names"]
+	made.erase("s06-names")
+	for node: Node in made.values():
+		node.free()
+
+
+# A program whose Σ is not the run time's does not load: a line without a
+# word of the run time's (exec/k/sigma/no-yields.k), a name it has not
+# (exec/k/sigma/unknown-row.k).
+func sigma() -> void:
+	check(artifact("exec/k/sigma/no-yields") == null, "a program whose engine call says it yields not does not load")
+	check(artifact("exec/k/sigma/unknown-row") == null, "a program with a storage family the run time has not does not load")
 
 
 # spec §4.1.3: the call that would enter layer 1025 fails where it is made.
 func call_depth() -> void:
-	var o: Object = artifact("exec/k/step1/recurse").new()
+	var o: Object = artifact("exec/k/probe").new()
 	check(o.call("main", 1023) == 1024, "recursion reaches layer 1024")
 	check(PetExecTest.depth() == 0, "the depth is back to 0")
 	check(o.call("main", 1024) == null and PetExecTest.last_report().contains("CallDepth"), "the call into layer 1025 is a CallDepth error: " + PetExecTest.last_report())
 	check(PetExecTest.depth() == 0, "the depth is back to 0 after the error")
+	o.free()
 
 
 func engine_call() -> void:
-	var script := artifact("exec/k/step1/get_tree")
-	var node := Node.new()
-	node.set_script(script)
-	root.add_child(node)
-	check(node.call("tree_of") == self, "Node.get_tree through ptrcall gives the tree")
-	root.remove_child(node)
-	check(node.call("tree_of") == null and PetExecTest.last_report().contains("NullFromEngine"), "a null result is the null reply: " + PetExecTest.last_report())
-	node.free()
+	check(prober.call("tree_of") == self, "Node.get_tree through ptrcall gives the tree")
+	var outside: Object = artifact("exec/k/probe").new()
+	check(outside.call("tree_of") == null and PetExecTest.last_report().contains("NullFromEngine"), "a null result is the null reply: " + PetExecTest.last_report())
+	outside.free()
 
 
-# Reentry through the engine: _notification -> dive -> Object.notification ->
-# _notification. Each layer's machine stack, on this thread.
+# Reentry through the engine: _notification -> Object.notification ->
+# _notification, a layer each. Each layer's machine stack, on this thread.
 func reentry() -> void:
-	var o: Object = artifact("exec/k/step1/reenter").new()
+	var o: Object = artifact("exec/k/probe").new()
 	PetExecTest.record_stack(true)
 	o.notification(100000 + 200)
 	var marks := PetExecTest.stack_marks()
@@ -123,59 +133,45 @@ func reentry() -> void:
 	print("stack: %d reentries, %.1f bytes a layer on the main thread" % [layers, per_layer])
 	check(layers == 201 and marks[marks.size() - 1] == 200, "200 reentries reach depth 200")
 	var before := PetExecTest.last_report()
-	o.notification(100000 + 1024)
-	check(PetExecTest.depth() == 0 and PetExecTest.last_report() == before, "1024 reentries fit on the main thread")
+	o.notification(100000 + 1023)
+	check(PetExecTest.depth() == 0 and PetExecTest.last_report() == before, "1023 reentries, the last into layer 1024, fit on the main thread")
 	PetExecTest.record_stack(true)
-	o.notification(100000 + 1025)
+	o.notification(100000 + 1024)
 	marks = PetExecTest.stack_marks()
 	PetExecTest.record_stack(false)
-	check(marks[marks.size() - 1] == 1024 and PetExecTest.last_report().contains("CallDepth"), "the 1025th reentry is a CallDepth error: " + PetExecTest.last_report())
+	check(marks[marks.size() - 1] == 1024 and PetExecTest.last_report().contains("CallDepth"), "the reentry into layer 1025 is a CallDepth error: " + PetExecTest.last_report())
 	o.free()
 
 
 # spec §5.3: tasks that a host entry starts with task.start, detaches to its
-# object and lets go of: one awaits process_frame, one whose signal comes
-# from another thread first. One let go of undetached stops where it sleeps.
+# object and lets go of: one awaits process_frame of its node's tree, one
+# whose signal comes from another thread first. One let go of undetached
+# stops where it sleeps.
 func start_waits() -> void:
-	var frame := artifact("exec/k/step1/wait_frame")
-	waiter = frame.new()
-	waiter.call("start", self)
+	PetExecTest.log_tasks(true) # Clears the log of the tasks before.
+	prober = artifact("exec/k/probe").new()
+	root.add_child(prober)
+	prober.call("start")
 	check(PetExecTest.task_log().is_empty(), "the task sleeps after it starts")
 	process_frame.connect(on_frame)
-	waiter.call("start_dropped", self)
-	check(ended("script.Waiter.wait_frame stop(reason0)"), "a sleeping task let go of undetached takes its stop arm with REQUESTED")
-	var source := Resource.new()
-	var pinged: Object = artifact("exec/k/step1/wait_ping").new()
-	pinged.call("start", source)
+	prober.call("start_dropped")
+	check(ended("script.Probe.wait_frame stop(reason0)"), "a sleeping task let go of undetached takes its stop arm with REQUESTED")
+	var pinged: Object = artifact("exec/k/probe").new()
+	pinged.call("start_ping")
 	var thread := Thread.new()
-	thread.start(func() -> void: source.emit_signal("changed"))
+	thread.start(func() -> void: pinged.emit_signal("renamed"))
 	thread.wait_to_finish()
-	check(not ended("script.Pinged.wait_ping ok(2)") and PetExecTest.last_report().contains("another thread"), "a signal from another thread leaves the wait: " + PetExecTest.last_report())
-	source.emit_signal("changed")
-	check(ended("script.Pinged.wait_ping ok(2)"), "the same signal on the task's thread resumes it")
+	check(not ended("script.Probe.wait_ping ok(2)") and PetExecTest.last_report().contains("another thread"), "a signal from another thread leaves the wait: " + PetExecTest.last_report())
+	pinged.emit_signal("renamed")
+	check(ended("script.Probe.wait_ping ok(2)"), "the same signal on the task's thread resumes it")
+	pinged.free()
 
 
-# The stop check that the lowering writes into a sync helper: case on the
-# context, and in a task a load of rt.task_plan (tests/exec/k/step1/stop_check.k).
-func stop_checks() -> void:
-	var script := artifact("exec/k/step1/stop_check")
-	var o: Object = script.new()
-	check(o.call("plain") == 5, "a helper called from a sync entry takes the sync arm of its context")
-	var source := Pinger.new()
-	o.call("start", source)
-	source.emit_changed()
-	check(ended("script.Checker.checked ok(6)"), "in a task with no stop planned the helper goes on")
-	o.call("start", source)
-	source.action = o.free
-	source.emit_changed()
-	check(ended("script.Checker.checked stop(reason1)") and not is_instance_valid(o), "freeing the task's object while the task runs plans the stop, which the helper's check finds")
-
-
-# The program of the vertical step as Lean lowers it (tests/core-e/counter.e):
-# create sets count to 0, _ready starts tick and detaches it to the node,
+# The front end's counter.pet as Lean lowers it (tests/exec/k/front/counter.k):
+# class.new sets count to 0, _ready starts tick and detaches it to the node,
 # tick awaits a frame and adds step(10) to count.
 func counter() -> void:
-	var script := artifact("exec/k/lowered/counter")
+	var script := artifact("exec/k/front/counter")
 	counter_node = Node.new()
 	counter_node.set_script(script)
 	check(counter_node.get("count") == 0, "creating the instance sets count to 0")
@@ -231,21 +227,23 @@ func check_failures() -> void:
 
 
 # A stop planned while the task runs (spec §8.2.3 第 5 点): linger, detached to
-# its peer, holds a child task that waits for a node that is never ready;
-# freeing the peer while linger runs plans its stop, which its next check
-# finds. It stops, and letting go of the child it holds stops that.
+# its peer, holds a child task of another peer that waits for it to be ready,
+# which it never is; freeing the peer while linger runs plans its stop, which
+# its next check finds. It stops, and letting go of the child it holds stops
+# that.
 func planned_stop() -> void:
 	var peer := Node.new()
 	peer.set_script(artifact("exec/k/peer"))
 	var pinger := Pinger.new()
-	var idle := Node.new()
-	peer.call("start_linger", pinger, idle)
+	var mate := Node.new()
+	mate.set_script(artifact("exec/k/peer"))
+	peer.call("start_linger", pinger, mate)
 	check(not ended("script.Peer.linger stop(reason1)") and not ended("script.Peer.child stop(reason0)"), "linger and its child sleep after they start")
 	pinger.action = peer.free
 	pinger.emit_changed()
 	check(ended("script.Peer.linger stop(reason1)") and not is_instance_valid(peer), "freeing the peer while linger runs plans its stop with OWNER_FREED, which linger takes at its next check")
 	check(ended("script.Peer.child stop(reason0)"), "stopping, linger lets go of its child, which stops with REQUESTED")
-	idle.free()
+	mate.free()
 	deep_wake()
 
 
@@ -257,8 +255,9 @@ func deep_wake() -> void:
 	var peer := Node.new()
 	peer.set_script(artifact("exec/k/peer"))
 	var pinger := Pinger.new()
-	var idle := Node.new()
-	peer.call("start_linger", pinger, idle)
+	var mate := Node.new()
+	mate.set_script(artifact("exec/k/peer"))
+	peer.call("start_linger", pinger, mate)
 	var emitter := Emitter.new()
 	emitter.source = pinger
 	var diver := Node.new()
@@ -269,17 +268,17 @@ func deep_wake() -> void:
 	diver.free()
 	emitter.free()
 	peer.free()
-	idle.free()
+	mate.free()
 
 
-# Counter's host._ready entered from layer 1024: its check of the depth
+# Counter's extends._ready entered from layer 1024: its check of the depth
 # before it calls _ready fails (spec §4.1.3 第 2 点). NOTIFICATION_READY calls
 # the script's _ready (scene/main/node.cpp:255-279; 6b1d992).
 func deep_ready() -> void:
 	var diver := Node.new()
 	diver.set_script(artifact("exec/k/peer"))
 	diver.call("dive", 1023, counter_node)
-	check(PetExecTest.last_report().contains("CallDepth") and PetExecTest.last_report().ends_with("(script.Counter.host._ready)") and PetExecTest.depth() == 0, "counter's _ready entered at layer 1024 is a CallDepth error: " + PetExecTest.last_report())
+	check(PetExecTest.last_report().contains("CallDepth") and PetExecTest.last_report().ends_with("(script.Counter.extends._ready)") and PetExecTest.depth() == 0, "counter's _ready entered at layer 1024 is a CallDepth error: " + PetExecTest.last_report())
 	diver.free()
 
 
@@ -287,7 +286,7 @@ func deep_ready() -> void:
 func on_frame() -> void:
 	frames += 1
 	if frames == 1:
-		check(ended("script.Waiter.wait_frame ok(1)"), "the task started before the first frame resumed at its process_frame")
+		check(ended("script.Probe.wait_frame ok(1)"), "the task started before the first frame resumed at its process_frame")
 
 
 # The root enters the tree after _initialize, before the first frame. Godot
@@ -295,14 +294,16 @@ func on_frame() -> void:
 # 6b1d992).
 func _process(_delta: float) -> bool:
 	if frames == 0:
+		start_waits()
 		engine_call()
 		deep_ready()
+		check(named.get("new") == 2, "s06's _ready sets new to create(), 2: %s" % named.get("new"))
+		named.free()
 		check(counter_node.get("count") == 0 and not ended("script.Counter.tick ok()"), "_ready started tick, which sleeps until the first frame")
 		freed_counter.free()
 		check(ended("script.Counter.tick stop(reason1)"), "freeing a node stops the tick it owns with OWNER_FREED")
 	if frames >= 1:
 		check(counter_node.get("count") == 2, "a frame later tick's step(10) made count 2: %s" % counter_node.get("count"))
-		waiter = null
 		print("%d failed" % failures)
 		quit(failures)
 	return false

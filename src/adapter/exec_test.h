@@ -22,7 +22,6 @@ protected:
 	static void _bind_methods();
 
 public:
-	static void allow_unadmitted(bool p_allow);
 	// Each case of the runs text on the artifacts in `p_dir`, named by the
 	// program's path with "-" for "/": "ok <line>", or what differed.
 	static godot::PackedStringArray run_cases(const godot::String &p_runs, const godot::String &p_dir);

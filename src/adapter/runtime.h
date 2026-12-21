@@ -72,6 +72,9 @@ class Runtime final : public exec::Host {
 public:
 	static Runtime &get();
 
+	// The program's Σ is the one of src/ops/ops.txt, with this Godot's methods
+	// and signals (exec::check_sigma).
+	bool check_sigma(const exec::Image &p_image, std::string &r_error) override;
 	bool bind_storage(const exec::Image &p_image, uint32_t p_storage, exec::StorageFns &r_fns, std::string &r_error) override;
 	bool bind_request(const exec::Image &p_image, uint32_t p_request, const std::vector<k::TyId> &p_static_args, exec::RequestFn &r_fn, std::string &r_error) override;
 

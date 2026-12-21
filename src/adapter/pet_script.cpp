@@ -255,8 +255,8 @@ bool PetScript::read(std::string &r_error) {
 		r_error = cls + " extends " + String(base).utf8().get_data() + ", which this Godot has no class of";
 		return false;
 	}
-	// The host enters C.host.m and C.create with sync(i), the owner and the
-	// arguments (Runtime::call).
+	// The host enters C.extends.m and C.class.new with sync(i), the owner and
+	// the arguments (Runtime::call).
 	const auto enterable = [&](uint32_t p_entry) {
 		const exec::EntryInfo &info = image->entry(p_entry);
 		const auto &params = p.entries[p_entry].blocks[0].params;
@@ -271,17 +271,17 @@ bool PetScript::read(std::string &r_error) {
 		}
 		return true;
 	};
-	const std::string host = cls + ".host.";
+	const std::string bridge = cls + ".extends.";
 	for (uint32_t i = 0; i < p.entries.size(); i++) {
 		const std::string &name = image->entry(i).name;
-		if (starts_with(name, host) && name.find('.', host.size()) == std::string::npos) {
+		if (starts_with(name, bridge) && name.find('.', bridge.size()) == std::string::npos) {
 			if (!enterable(i)) {
 				return false;
 			}
-			methods.insert(StringName(godot_string(name.substr(host.size()))), i);
+			methods.insert(StringName(godot_string(name.substr(bridge.size()))), i);
 		}
 	}
-	create = image->find_entry(cls + ".create");
+	create = image->find_entry(cls + ".class.new");
 	if (create >= 0 && !enterable(uint32_t(create))) {
 		return false;
 	}
@@ -323,7 +323,7 @@ const Member *PetScript::member(const StringName &p_name) const {
 	return nullptr;
 }
 
-// The instance is the object's before C.create runs, so that its members are
+// The instance is the object's before C.class.new runs, so that its members are
 // there to write, as modules/gdscript/gdscript.cpp:168 does (6b1d992).
 // Object::set_script stores the same pointer afterwards
 // (core/object/object.cpp:1068).
@@ -373,8 +373,6 @@ TypedArray<Dictionary> PetScript::_get_script_method_list() const {
 	return list;
 }
 
-bool PetLoader::unadmitted = false;
-
 PackedStringArray PetLoader::_get_recognized_extensions() const {
 	return PackedStringArray({ "petk" });
 }
@@ -398,7 +396,7 @@ Variant PetLoader::_load(const String &p_path, const String &p_original_path, bo
 	exec::LoadError error;
 	Ref<PetScript> script;
 	script.instantiate();
-	script->image = exec::load(bytes.ptr(), size_t(bytes.size()), Runtime::get(), !unadmitted, error);
+	script->image = exec::load(bytes.ptr(), size_t(bytes.size()), Runtime::get(), true, error);
 	std::string why = error.detail;
 	if (!script->image || !script->read(why)) {
 		ERR_PRINT(vformat("%s does not load: %s", p_original_path, godot_string(why)));
