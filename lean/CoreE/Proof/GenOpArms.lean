@@ -807,7 +807,7 @@ private theorem reply_size {r : UInt32} {rq : Request} {y : Reply}
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hy
   rw [Array.getElem?_toList] at hi
   simp only [checkSigma, Except.bind_unit_ok] at hs
-  obtain ⟨_, _, _, _, _, _, _, _, marks⟩ := hs
+  obtain ⟨_, _, _, _, _, _, _, _, _, marks⟩ := hs
   have hm := forIdx_ok marks _ (Array.getElem?_eq_some_iff.mp hr).choose
   simp only [hr, Option.getD_some, Except.bind_unit_ok] at hm
   have hw := forIdx_ok hm.1 _ (Array.getElem?_eq_some_iff.mp hi).choose

@@ -86,6 +86,7 @@ def CoreK.Value.show : Value → String
   | .int v => toString v.toInt
   | .bool b => toString b
   | .obj o => s!"obj{o}"
+  | .bound o b => s!"obj{o}@{b}"
   | .fault n => s!"fault{n}"
   | .reason n => s!"reason{n}"
   | .site => "site"

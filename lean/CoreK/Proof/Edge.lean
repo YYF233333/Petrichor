@@ -49,7 +49,15 @@ theorem taskRef_ty_ok (hs : SigmaFacts p) (eid : Nat) (o : UInt64)
   have hk : p.kindOf (ctxOf p eid).taskRefTy = .ref t := by
     change p.kindOf (p.tyIdOf (.borrow t)) = _
     rw [Program.kindOf, tyIdOf_get hs hn]
-  have ht : p.kindOf t = .cls := by simpa [Program.subsetTy, hk] using h
+  -- Task is a class whose values carry no binding (`SigmaFacts.task`).
+  have ht : p.kindOf t = .cls false := by
+    have hc : (p.kindOf t).isCls = true := by simpa [Program.subsetTy, hk] using h
+    have htn : t ≠ noRef := by
+      intro e; rw [e, kindOf_noRef hs.types] at hc; cases hc
+    have e : p.types[t.toNat]? = some (.named "Task" #[]) := tyIdOf_get hs htn
+    rw [Program.kindOf, e] at hc ⊢
+    simp only [Array.isEmpty_empty, ite_true] at hc ⊢
+    split at hc <;> by_cases hcl : p.isClass "Task" = true <;> simp_all [Kind.isCls, hs.task]
   rw [Program.Fits, hasTy_ref hk, ht]; rfl
 
 theorem Value.ofKind_fault {v : Value} (h : v.ofKind .fault = true) : ∃ n, v = .fault n := by

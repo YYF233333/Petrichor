@@ -83,7 +83,9 @@ where
 /-! ## Subset types -/
 
 inductive Kind where
-  | int | bool | fault | reason | site | cls
+  | int | bool | fault | reason | site
+  /-- A class; `bound` where its values carry a binding (§8.2.2). -/
+  | cls (bound : Bool)
   /-- `Ctx`, the execution context. -/
   | ctx
   /-- `()`, the empty product. -/
@@ -96,7 +98,11 @@ inductive Kind where
   deriving Repr, DecidableEq, Inhabited
 
 def Kind.isBase : Kind → Bool
-  | .int | .bool | .fault | .reason | .site | .cls | .ctx | .unit => true
+  | .int | .bool | .fault | .reason | .site | .cls _ | .ctx | .unit => true
+  | _ => false
+
+def Kind.isCls : Kind → Bool
+  | .cls _ => true
   | _ => false
 
 def Program.isClass (p : Program) (n : String) : Bool :=
@@ -104,17 +110,21 @@ def Program.isClass (p : Program) (n : String) : Bool :=
     | .cls m .. => m == n
     | _ => false
 
-/-- The number of type parameters class `n` declares. -/
-def Program.classArity (p : Program) (n : String) : Option Nat :=
+/-- The declaration of class `n`: its base class, type parameters and whether
+it is `bound`. -/
+def Program.classDecl? (p : Program) (n : String) : Option (Option String × Array String × Bool) :=
   p.typeDecls.findSome? fun
-    | .cls m _ ps _ => if m == n then some ps.size else none
+    | .cls m b ps bd => if m == n then some (b, ps, bd) else none
     | _ => none
 
+/-- The number of type parameters class `n` declares. -/
+def Program.classArity (p : Program) (n : String) : Option Nat := (p.classDecl? n).map (·.2.1.size)
+
 /-- The direct base class of class `n`. -/
-def Program.baseOf (p : Program) (n : String) : Option String :=
-  (p.typeDecls.findSome? fun
-    | .cls m b _ _ => if m == n then some b else none
-    | _ => none).join
+def Program.baseOf (p : Program) (n : String) : Option String := (p.classDecl? n).bind (·.1)
+
+/-- Class `n` is marked `bound`: its values carry a binding (§8.2.2). -/
+def Program.classBound (p : Program) (n : String) : Bool := ((p.classDecl? n).map (·.2.2)).getD false
 
 /-- Class `n` and its base classes, nearest first. -/
 def Program.chain (p : Program) (n : String) : List String := go p.typeDecls.size n
@@ -134,11 +144,11 @@ def Program.kindOf (p : Program) (t : TyId) : Kind :=
       | "Reason" => .reason
       | "Site" => .site
       | "Ctx" => .ctx
-      | _ => if p.isClass n then .cls else .other
+      | _ => if p.isClass n then .cls (p.classBound n) else .other
     else if n == "Ticket" && args.size == 1 then .ticket args[0]!
     -- A class with type parameters applied to as many types; `Task` alone is
     -- the class whatever its arguments.
-    else if p.classArity n == some args.size then .cls else .other
+    else if p.classArity n == some args.size then .cls (p.classBound n) else .other
   | some (.tuple es) => if es.isEmpty then .unit else .other
   | some (.emptyPlus a) => .opt a
   | some (.borrow a) => .ref a
@@ -147,7 +157,7 @@ def Program.kindOf (p : Program) (t : TyId) : Kind :=
 /-- `&A` of a class: a borrowed object. -/
 def Program.isBorrow (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
-  | .ref a => p.kindOf a == .cls
+  | .ref a => (p.kindOf a).isCls
   | _ => false
 
 /-- A type that is or holds a borrow: `&A`, or `Empty+&A`. -/
@@ -165,7 +175,7 @@ def relClass (p : Program) (t : TyId) : TyId :=
 /-- The class named by type `t`, a type of kind `cls`. -/
 def Program.className (p : Program) (t : TyId) : Option String :=
   match p.kindOf t, p.types[t.toNat]? with
-  | .cls, some (.named n _) => some n
+  | .cls _, some (.named n _) => some n
   | _, _ => none
 
 /-- Class `a` is class `t` or derives from it. -/
@@ -195,7 +205,7 @@ def Program.subsetTy (p : Program) (t : TyId) : Bool :=
   match p.kindOf t with
   | .opt a => (p.kindOf a).isBase || p.isBorrow a
   | .ticket a => (p.kindOf a).isBase && !p.owns a
-  | .ref a => p.kindOf a == .cls
+  | .ref a => (p.kindOf a).isCls
   | k => k.isBase
 
 /-- The first type id of kind `k`, or `noRef`. -/
@@ -578,7 +588,7 @@ def checkStmt (cx : Ctx) (b i : Nat) (S : List VarId) (s : Stmt) : CheckM (List 
       req args.isEmpty w .inv1 "operand" fun _ => s!"statement {i}: Empty takes nothing"
       -- Where the type carries a holding, `Empty` comes with one that holds no object.
       return if cx.p.owns ty then S ++ [x] else S
-    | .cls, "view" =>
+    | .cls _, "view" =>
       let arg := args[0]?.getD (.lit .none)
       req (args.size == 1 && (match arg with
         | .var z => cx.inScope b i z && cx.p.sub (cx.varTy z) ty
@@ -914,7 +924,7 @@ def checkMarks (p : Program) : CheckM Unit :=
         fun _ => s!"reply {y.tag}: an error carries one Fault and a stop one Reason"
     if r.releases then
       let cls := r.params[0]?.getD noRef
-      req (r.params.size == 1 && r.take == #[0] && p.kindOf cls == .cls && r.replies.size == 1 &&
+      req (r.params.size == 1 && r.take == #[0] && (p.kindOf cls).isCls && r.replies.size == 1 &&
           r.replies.all (fun y => y.payload.isEmpty && y.kind == .normal) && r.pres.isEmpty) w .sigma "release"
         fun _ => "a release request takes one class value, has one reply without payload and no precondition"
     if r.fails.isSome then
@@ -1031,11 +1041,16 @@ def checkSigma (p : Program) : CheckM Unit := do
   req (p.types.all (·.parts.all (p.kindOf · != .ctx)) && p.storages.all (p.kindOf ·.content != .ctx) &&
       p.requests.all (·.replies.all (·.payload.all (p.kindOf · != .ctx))))
     {} .sigma "ctx" fun _ => "Ctx is part of another type, or a slot or a reply gives one"
+  -- `run(t)`'s task is an object alone (`Semantics.lean`, the run arm's payload).
+  req (!p.classBound "Task") {} .sigma "bound" fun _ => "Task is bound"
   forIdx p.typeDecls.size fun k =>
     match p.typeDecls[k]?.getD default with
-    | .cls n (some b) _ _ =>
+    | .cls n (some b) _ bd => do
       req (p.isClass b && (p.chain n).eraseDups.length == (p.chain n).length) { entry := n } .sigma "base"
         fun _ => s!"the base class {b} is not a class, or the bases form a cycle"
+      -- A class whose values carry no binding derives from no class whose values do (§8.2.2).
+      req (bd || !p.classBound b) { entry := n } .sigma "bound"
+        fun _ => s!"the base class {b} is bound and {n} is not"
     | _ => .ok ()
   forIdx p.storages.size fun k => do
     let st := p.storages[k]?.getD default
@@ -1059,7 +1074,7 @@ def checkSigma (p : Program) : CheckM Unit := do
       let t := r.params[j]?.getD noRef
       let taken := r.take.contains (UInt32.ofNat j)
       let lent := r.borrows.contains (UInt32.ofNat j)
-      req (if p.owns t then taken != lent else !taken && (!lent || p.kindOf t == .cls)) w .sigma "take"
+      req (if p.owns t then taken != lent else !taken && (!lent || (p.kindOf t).isCls)) w .sigma "take"
         fun _ => s!"argument {j}: a holding is taken or borrowed, and only a holding is taken"
     forIdx r.replies.size fun j => do
       let y := r.replies[j]?.getD default

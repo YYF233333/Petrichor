@@ -29,6 +29,9 @@ structure SigmaFacts (p : Program) : Prop where
   reqTake : ∀ k (hk : k < p.requests.size) j (hj : j < p.requests[k].take.size),
     p.requests[k].take[j].toNat < p.requests[k].params.size
   contracts : ∀ k (hk : k < p.contracts.size), checkContract p p.contracts[k] = .ok ()
+  task : p.classBound "Task" = false
+  bases : ∀ k (hk : k < p.typeDecls.size) n b ps,
+    p.typeDecls[k] = .cls n (some b) ps false → p.classBound b = false
 
 theorem validatePos_ok {w : Where} {code : String} {pos : Array UInt32} {size : Nat}
     (h : validatePos w code pos size = .ok ()) : ∀ j (hj : j < pos.size), pos[j].toNat < size := by
@@ -44,14 +47,14 @@ theorem Array.all_get {α : Type} {f : α → Bool} {xs : Array α} (h : xs.all 
 
 theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨ht, -, hctx, -, hs, hr, -, hc, -⟩ := h
+  obtain ⟨ht, -, hctx, htask, hd, hs, hr, -, hc, -⟩ := h
   simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem, List.all_eq_true,
     bne_iff_ne] at hctx
   have bound : ∀ t ∈ p.tableSizes, t.2 < noRef.toNat := by
     simpa [Program.oversized] using ht
   refine ⟨bound ("the type table", p.types.size) (by simp [Program.tableSizes]),
     bound ("Σ③", p.storages.size) (by simp [Program.tableSizes]),
-    hctx.1.1, hctx.1.2, hctx.2, ?_, ?_, ?_⟩
+    hctx.1.1, hctx.1.2, hctx.2, ?_, ?_, ?_, by simpa using htask, ?_⟩
   · intro k hk
     have := forIdx_ok hs k hk
     simp only [Except.bind_unit_ok, req_ok, Array.getElem?_eq_getElem hk, Option.getD_some, Bool.and_eq_true] at this
@@ -63,6 +66,87 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   · intro k hk
     have := forIdx_ok hc k hk
     simpa [Array.getElem?_eq_getElem hk] using this
+  · intro k hk n b ps he
+    have := forIdx_ok hd k hk
+    simp only [Array.getElem?_eq_getElem hk, Option.getD_some, he, Except.bind_unit_ok, req_ok] at this
+    simpa using this.2
+
+theorem classDecl_mem {n : String} {d : Option String × Array String × Bool} (h : p.classDecl? n = some d) :
+    ∃ k, ∃ hk : k < p.typeDecls.size, p.typeDecls[k] = .cls n d.1 d.2.1 d.2.2 := by
+  obtain ⟨a, ha, hfa⟩ := Array.exists_of_findSome?_eq_some h
+  obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp ha
+  refine ⟨k, hk, ?_⟩
+  revert hfa
+  cases p.typeDecls[k] with
+  | cls m b ps bd =>
+    intro hfa
+    simp only at hfa
+    split at hfa
+    · rename_i hm; cases hfa; rw [beq_iff_eq.mp hm]
+    · cases hfa
+  | sum _ _ _ => intro hfa; cases hfa
+
+/-- The base rule (§8.2.2): a class whose base class is bound is bound. -/
+theorem SigmaFacts.bound_of_base (hs : SigmaFacts p) {n b : String} (hb : p.baseOf n = some b)
+    (hbb : p.classBound b = true) : p.classBound n = true := by
+  unfold Program.baseOf at hb
+  cases hd : p.classDecl? n with
+  | none => simp [hd] at hb
+  | some d =>
+    obtain ⟨b', ps, bd⟩ := d
+    simp only [hd, Option.bind_some] at hb
+    subst hb
+    obtain ⟨k, hk, he⟩ := classDecl_mem hd
+    cases bd
+    · have := hs.bases k hk n b ps he
+      simp_all
+    · simp [Program.classBound, hd]
+
+theorem SigmaFacts.bound_of_chain (hs : SigmaFacts p) : ∀ {k : Nat} {m n : String},
+    n ∈ Program.chain.go p k m → p.classBound n = true → p.classBound m = true
+  | 0, m, n, h, hb => by simp [Program.chain.go] at h; subst h; exact hb
+  | k + 1, m, n, h, hb => by
+    simp only [Program.chain.go, List.mem_cons] at h
+    rcases h with rfl | h
+    · exact hb
+    · cases hbase : p.baseOf m with
+      | none => simp [hbase] at h
+      | some b =>
+        simp [hbase] at h
+        exact hs.bound_of_base hbase (hs.bound_of_chain h hb)
+
+theorem kindOf_cls {t : TyId} {n : String} {bt : Bool} (hn : p.className t = some n)
+    (hk : p.kindOf t = .cls bt) : bt = p.classBound n := by
+  unfold Program.className at hn
+  split at hn
+  · rename_i ht
+    cases hn
+    simp only [Program.kindOf, ht] at hk
+    split at hk
+    · split at hk <;> (try split at hk) <;> simp_all
+    · split at hk <;> (try split at hk) <;> simp_all
+  · contradiction
+
+/-- The base rule along a chain: a class derived from a bound class is bound. -/
+theorem SigmaFacts.sub_bound (hs : SigmaFacts p) {a t : TyId} (hsub : p.sub a t = true)
+    (ht : p.kindOf t = .cls true) : p.kindOf a = .cls true := by
+  obtain ⟨ba, ha⟩ : ∃ ba, p.kindOf a = .cls ba := by
+    have := sub_cls hsub
+    cases e : p.kindOf a <;> simp_all [Kind.isCls]
+  unfold Program.sub at hsub
+  split at hsub
+  · rename_i m n hm hn
+    have hbn : p.classBound n = true := (kindOf_cls hn ht).symm
+    have hmem : n ∈ Program.chain.go p p.typeDecls.size m := by simpa [Program.chain] using hsub
+    rw [ha, kindOf_cls hm ha, hs.bound_of_chain hmem hbn]
+  · contradiction
+
+/-- A view keeps the object, so the holdings that come with the value. -/
+theorem viewVal_tokens (t : TyId) (v : Value) : (p.viewVal t v).tokens = v.tokens := by
+  unfold Program.viewVal; split <;> cases v <;> rfl
+
+theorem viewVal_inCtx (t : TyId) (v : Value) (ec : ExecCtx) : (p.viewVal t v).inCtx ec = v.inCtx ec := by
+  unfold Program.viewVal; split <;> cases v <;> rfl
 
 /-- Unwrapping an option, borrowing, or resuming a ticket cannot produce a context. -/
 theorem SigmaFacts.part (hs : SigmaFacts p) {t a : TyId}

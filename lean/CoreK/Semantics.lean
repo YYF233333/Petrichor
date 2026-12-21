@@ -23,14 +23,19 @@ open Std
 
 /-- Object ids whose holding comes with this value when it is held. -/
 def Value.tokens : Value → List UInt64
-  | .obj o => [o]
+  | .obj o | .bound o _ => [o]
   | .full v => v.tokens
   | _ => []
 
 def Value.ofKind : Value → Kind → Bool
-  | .int _, .int | .bool _, .bool | .obj _, .cls | .fault _, .fault
+  | .int _, .int | .bool _, .bool | .obj _, .cls false | .bound .., .cls true | .fault _, .fault
   | .reason _, .reason | .site, .site | .ctx .., .ctx | .unit, .unit => true
   | _, _ => false
+
+/-- `view(t)` of `v`: the same object, and the binding `v` carries only where
+`t`'s values carry one (§8.2.1). -/
+def Program.viewVal (p : Program) (t : TyId) (v : Value) : Value :=
+  if p.kindOf t == .cls true then v else v.unbind
 
 def Program.hasTy (p : Program) (v : Value) (t : TyId) : Bool :=
   match v, p.kindOf t with
@@ -223,8 +228,8 @@ def execStmt (st : State) (fr : Frame) (rest : List Frame) (s : Stmt) : State :=
         | .opt _, "Empty", [] => some .empty
         | .opt _, "Full", _ => none
         | .opt _, "Empty", _ => none
-        | .cls, "view", [v] => some v
-        | .cls, "view", _ => none
+        | .cls _, "view", [v] => some (p.viewVal ty v)
+        | .cls _, "view", _ => none
         | _, _, _ => (Prim.all[op.ref.toNat]?).bind fun q => if q.holds vs then q.eval vs else none
       match r with
       | some v => next { fr with env := Env.bind fr.env [x] [v] } st.store

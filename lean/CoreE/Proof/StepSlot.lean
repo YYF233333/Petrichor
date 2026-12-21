@@ -502,7 +502,7 @@ private theorem swap_pres (S : Setting cx ke T W eid es h)
     sto.pres.all (·.holds (kprog cx es) st.store (args.dropLast.map EV.v)) = true := by
   have sig := S.sigma
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at sig
-  obtain ⟨_, _, _, _, rows, _⟩ := sig
+  obtain ⟨_, _, _, _, _, rows, _⟩ := sig
   have row := forIdx_ok rows s.toNat (Array.getElem?_eq_some_iff.mp hs).choose
   simp only [Except.bind_unit_ok, req_ok, hs, Option.getD_some] at row
   change sto.pres.all (·.holds cx.sig st.store (args.dropLast.map EV.v)) = true
@@ -775,9 +775,12 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
     | @cons ev _ _ _ arg tail =>
       cases tail
       have val : evalAtom fr.env a = some ev.v := arg.1
-      have hk : (kprog cx es).kindOf ty = .cls := kind
-      obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ := statement (tr := tr) S A hc hb hss hx ev.v
-      have ha' := args_written hc hx (LRel.cons arg LRel.nil) ev.v
+      obtain ⟨bt, hk⟩ : ∃ bt, (kprog cx es).kindOf ty = .cls bt := by
+        change ∃ bt, cx.sig.kindOf ty = .cls bt
+        cases e : cx.sig.kindOf ty <;> simp_all [Kind.isCls]
+      obtain ⟨A1, hv, hend, step, hblk, hp, hq⟩ :=
+        statement (tr := tr) S A hc hb hss hx ((kprog cx es).viewVal ty ev.v)
+      have ha' := args_written hc hx (LRel.cons arg LRel.nil) ((kprog cx es).viewVal ty ev.v)
       cases ha' with
       | cons arg' =>
         apply one
@@ -787,7 +790,7 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
         rw [← hend] at next
         simp only [execE, viewCfg, LCx.sig] at next ⊢
         by_cases ho : cx.p.sigma.owns ty = true <;> simp only [ho, Bool.false_eq_true, ↓reduceIte] at next ⊢
-        · exact moved A1 hc run hx hv ht arg' rfl (Or.inl ⟨blk, hb, next⟩)
+        · exact moved A1 hc run hx hv ht arg' (viewVal_tokens _ _) (Or.inl ⟨blk, hb, next⟩)
         · exact plain A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
   | @empty _ ty b _ x _ _ hc' kind hx ht next =>
     rw [hc] at hc'; cases hc'; subst ed

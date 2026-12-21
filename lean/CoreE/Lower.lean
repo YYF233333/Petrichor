@@ -1023,7 +1023,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   | .exec (.view ty) _ as => do
     let [a] := as | throw "view takes one value"
     let at_ ← atomTy cx a
-    need (cx.sig.kindOf ty == .cls && cx.sig.sub at_ ty) "view: the value's class does not derive from it"
+    need ((cx.sig.kindOf ty).isCls && cx.sig.sub at_ ty) "view: the value's class does not derive from it"
     -- Where the class carries a holding, the operand's moves to the result.
     let own := cx.sig.owns ty
     need (!own || heldVar c.held a) "view: the value carries no holding"

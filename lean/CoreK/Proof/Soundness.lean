@@ -75,9 +75,9 @@ theorem ownPos_lt {ts : Array TyId} {n : Nat} (hlen : n = ts.size) :
   exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) (List.mem_range.mp (List.mem_filter.mp hj).1)
 
 /-- A fault or stop hands over no objects with its payload. -/
-theorem pickTokens_plain {v : Value} {k : Kind} (hv : v.ofKind k = true) (hk : k ≠ .cls)
+theorem pickTokens_plain {v : Value} {k : Kind} (hv : v.ofKind k = true) (hk : k.isCls = false)
     (pos : Array UInt32) : [] = pickTokens [v] pos := by
-  have ht : v.tokens = [] := by cases v <;> cases k <;> simp_all [Value.ofKind, Value.tokens]
+  have ht : v.tokens = [] := by cases v <;> cases k <;> simp_all [Value.ofKind, Value.tokens, Kind.isCls]
   symm
   apply List.flatMap_eq_nil_iff.mpr
   intro i _
