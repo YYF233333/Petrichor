@@ -62,12 +62,12 @@
 ## 3.2 有目标定型与无目标共同类型推断
 
 ### 3.2.1 有目标向下传播
-容器字面量、`None`/`null` 这类自己定不了类型的写法出现在某个运算的操作数位置时，若其余操作数不依赖它就能定型，且定型后该运算把这个位置的类型确定为唯一的 `T`，它就以 `T` 为目标建立。下列目标来源都是这条规则的例子：
+下文“有目标 `T` 时”的前三项写法按目标建立，即条件表达式、空字面量和分支构造，以及需要内层形状的新建构造。这样的写法出现在某个运算的操作数位置时，若其余操作数不依赖它就能定型，且定型后该运算把这个位置的类型确定为唯一的 `T`，它就以 `T` 为目标建立。下列目标来源都是这条规则的例子：
 - 显式类型标注、赋值左端、函数形参、声明返回类型、已知结构体/枚举字段。这些位置也给已能定型的表达式提供目标，见下文“已有值表达式”。
 - 比较中容器字面量的一侧取另一侧的类型（§3.5.1）。`match` 值模式中的容器字面量因此取当前匹配位置的类型（§3.8）。
 - 序列 `+` 的一侧取另一侧的类型（§3.5.2），例如 `xs + []` 按 `xs` 的类型建立。
 - 复合赋值 `p op= rhs` 的 `rhs` 取 `op` 在左操作数为 `p` 的可读类型时给它确定的类型（§3.5.5），例如 `fs: Array[float]` 时 `fs += [1]` 的右侧按 `Array[float]` 建立。
-- 逐项使用时单项操作给各项的位置（§3.2.4）。例如 `fn.callv([a, b])` 的各项取对应形参的类型，`for x: T in [...]` 中这类项取 `T`。
+- 逐项使用时单项操作给各项的位置（§3.2.4）。例如 `fn.callv([a, b])` 的各项取对应形参的类型，`for x: T in [...]` 中按目标建立的项取 `T`。
 
 `e as T` 中的 `e`、方法接收者（§3.2.4 所列逐项方法的接收者除外），以及 `print`、`str`、`len` 等接受多种类型的实参，其类型不由运算确定，因此没有目标，容器字面量按 §3.2.3 推断。所以 `[] as Array[int]`、`[].is_empty()` 和 `print([])` 都报编译错误。
 
@@ -110,6 +110,7 @@
 | 运算 | 对第 `i` 项 `e_i` 做的操作 |
 |---|---|
 | `x in s`、`x not in s`；`s.has(x)`、`s.find(x, ...)`、`s.rfind(x, ...)`、`s.count(x)`、`s.erase(x)` | `x == e_i`（§3.5.1） |
+| 字典 `s` 的 `s.find_key(x)`，`e_i` 为第 `i` 个值 | `x == e_i`（§3.5.1） |
 | `for x in s`、`for x: T in s` | 把 `e_i` 交给循环变量（§3.7.3） |
 | `fmt % s` | `e_i` 作一个格式化参数，与单项参数一样可以是任意非 `void` 语言值（§3.5.1） |
 | `fn.callv(s)` | `e_i` 作第 `i` 个实参（§3.3） |
@@ -117,11 +118,11 @@
 
 字典的 `in` 与 `has` 按查键关系匹配，不属此列。直接写出的字典字面量也不属此列，按 §3.2.3 推断。
 
-- **第一行中已定型的 `s`**：`s` 为数组或 `Packed*Array` 时，各项都取元素类型 `E`，所以要求 `x` 能与 `E` 判等，不要求 `x` 可赋给 `E`。其余各行中已定型的 `s` 按所引条款处理。
+- **前两行中已定型的 `s`**：`s` 为数组或 `Packed*Array` 时，各项都取元素类型 `E`；`s` 为字典时，各值都取值类型 `E`。所以要求 `x` 能与 `E` 判等，不要求 `x` 可赋给 `E`。其余各行中已定型的 `s` 按所引条款处理。
 - **`s` 直接写成数组字面量**：不为它合成数组类型。各项作为单项操作的操作数分别定型，按目标建立的项从该操作取目标（§3.2.1）。运行时先按书写顺序求完全部项，再逐项执行该操作。`for` 在第 `i` 轮转换第 `i` 项。
 - **例外：不写 `: T` 的 `for` 遍历数组字面量**。循环变量取各项按 §3.2.3 求得的共同类型，各项按它转换。没有共同类型时报编译错误，例如 `for x in [1, "a"]`。
 
-判等前 `x` 不转换成元素类型或项的类型，每次比较都按 §3.5.1 的 `==` 定型和求值。所以数值之间按精确数学值比较（§4.4.2），`String` 与 `StringName` 同文相等。
+判等前 `x` 不转换成元素类型、值类型或项的类型，每次比较都按 §3.5.1 的 `==` 定型和求值。所以数值之间按精确数学值比较（§4.4.2），`String` 与 `StringName` 同文相等。
 
 ```gdscript
 enum E { A, B }
@@ -259,8 +260,8 @@ for x in [1, 2.0]:           # x: float，第一轮 x 是 1.0
    （`unwrap()` 与 `expect(msg)` 在接收值为 `None` 或 `Err` 时触发 `ProgramError`；执行细节见 §4.1.1。）
 
 2. **容器方法类型特化**（其余非元素方法与缺省参数沿用目标 Godot API，如 `slice(begin: int, end: int = size(), step: int = 1, deep: bool = false)`）：
-   - `Array[T]`：下标 `a[i]`、`front()`、`back()`、`pick_random()`、`pop_at(i)`、`min()`、`max()` 返回 `T`；**单参 `get(i)`、`pop_front()`、`pop_back()` 返回 `T?`**；`append`、`push_back`、`push_front`、`insert`、`fill`、`bsearch` 按 `T` 收参；`erase`、`count`、`has`、`find`、`rfind` 的实参按 §3.2.4 与各元素判等；`+` 要求两侧为同型序列（字面量一侧因此按 §3.2.1 取另一侧的类型），而 **`append_array` 与 `assign` 接受元素满足单步赋值 `S ⇒ T` 的 `Array[S]`（逐项转换）或裸 `Array`（运行期逐项核验）**；`duplicate`、`duplicate_deep`、`slice` 保持原接收者静态类型；`resize(n)` 编译期不要求 `T` 具类型默认值，仅在运行期实际增长且 `T` 无类型默认值（或 `n < 0`）时报 `ProgramError`；**`sort`、`bsearch`、`min`、`max` 静态要求元素类型 `T` 可排序**；高阶回调：`map(func(T)->U) -> Array[U]`，`filter(func(T)->bool) -> Array[T]`，`any`/`all(func(T)->bool) -> bool`，`find_custom`/`rfind_custom(func(T)->bool, ...) -> int`，`reduce(func(U, T)->U, init: U) -> U`（省略 `init` 时 `U = T`），`sort_custom`/`bsearch_custom` 收 `func(T, T)->bool`。
-   - `Dictionary[K, V]`：`d[k]` 读写 `V`（`d.ident` 当 `ident` 非字典方法名时等价于 `d["ident"]`）；**单参 `d.get(k)` 返回 `V?`**，双参 `d.get(k, default: V)` 返回 `V`；`d.get_or_add(k, default: V) -> V`（省略第二参数时静态要求 `V` 具备 §2.2 类型默认值，仅在缺键时求一次默认值）；`d.find_key(v: V) -> K?`；`keys() -> Array[K]`，`values() -> Array[V]`；`duplicate`、`duplicate_deep`、`merged` 保持原接收者类型；`merge`、`merged`、`assign` 按目标键值逐项做单步赋值或运行期核验；**`sort()` 静态要求键类型 `K` 可排序**。
+   - `Array[T]`：下标 `a[i]`、`front()`、`back()`、`pick_random()`、`pop_at(i)`、`min()`、`max()` 返回 `T`；**单参 `get(i)`、`pop_front()`、`pop_back()` 返回 `T?`**；`append`、`push_back`、`push_front`、`insert`、`fill`、`bsearch` 按 `T` 收参；`erase`、`count`、`has`、`find`、`rfind` 的实参按 §3.2.4 与各元素判等；`+` 要求两侧为同型序列（按目标建立的一侧因此按 §3.2.1 取另一侧的类型），而 **`append_array` 与 `assign` 接受元素满足单步赋值 `S ⇒ T` 的 `Array[S]`（逐项转换）或裸 `Array`（运行期逐项核验）**；`duplicate`、`duplicate_deep`、`slice` 保持原接收者静态类型；`resize(n)` 编译期不要求 `T` 具类型默认值，仅在运行期实际增长且 `T` 无类型默认值（或 `n < 0`）时报 `ProgramError`；**`sort`、`bsearch`、`min`、`max` 静态要求元素类型 `T` 可排序**；高阶回调：`map(func(T)->U) -> Array[U]`，`filter(func(T)->bool) -> Array[T]`，`any`/`all(func(T)->bool) -> bool`，`find_custom`/`rfind_custom(func(T)->bool, ...) -> int`，`reduce(func(U, T)->U, init: U) -> U`（省略 `init` 时 `U = T`），`sort_custom`/`bsearch_custom` 收 `func(T, T)->bool`。
+   - `Dictionary[K, V]`：`d[k]` 读写 `V`（`d.ident` 当 `ident` 非字典方法名时等价于 `d["ident"]`）；**单参 `d.get(k)` 返回 `V?`**，双参 `d.get(k, default: V)` 返回 `V`；`d.get_or_add(k, default: V) -> V`（省略第二参数时静态要求 `V` 具备 §2.2 类型默认值，仅在缺键时求一次默认值）；`d.find_key(v) -> K?`（实参按 §3.2.4 与各值判等）；`keys() -> Array[K]`，`values() -> Array[V]`；`duplicate`、`duplicate_deep`、`merged` 保持原接收者类型；`merge`、`merged`、`assign` 按目标键值逐项做单步赋值或运行期核验；**`sort()` 静态要求键类型 `K` 可排序**。
    - **裸 `Array` / `Dictionary`**：以 `Variant` 充当元素与键值类型，但 `filter`、`slice`、`duplicate`、`duplicate_deep`、`merged` 仍返回裸 `Array` / `Dictionary`（不自动变成 `Array[Variant]`），裸数组 `get(i)` 返回 `Variant?`，裸数组 `map` 返回 `Array[U]`，裸字典 `keys()` / `values()` 返回 `Array[Variant]`。
    - `Packed*Array`：元素类型为对应的 `int`、`float`、`String` 或向量/颜色，保留宿主原生返回类型（例如 `Array.append` 返回 `void`，而 `PackedVector2Array.append` 返回 `bool`）。
 
