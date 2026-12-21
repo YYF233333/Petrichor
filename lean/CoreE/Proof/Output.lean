@@ -465,10 +465,10 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       as.length = sto.locators.size →
       OpImpl cx ke T W c [] [.load x (slotTy cx.sig s) (opRef sto.name s) as.toArray]
         (.case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad, args := #[] } }, arm])
-  /-- `view T`: the same value; where `T` carries a holding, the operand's
-  moves to the result. -/
+  /-- `view T`: the same object, with the binding where `T`'s values carry one;
+  where `T` carries a holding, the operand's moves to the result. -/
   | view {c : Cfg} {ty : TyId} {l : String} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
-      c.ctl = .exec (.view ty) l [a] → cx.sig.kindOf ty = .cls → x ∉ c.live → T x = ty →
+      c.ctl = .exec (.view ty) l [a] → (cx.sig.kindOf ty).isCls = true → x ∉ c.live → T x = ty →
       (cx.sig.owns ty = true → heldVar c.held a = true) →
       Impl cx ke T W (viewCfg cx c ty x a) ss ed →
       OpImpl cx ke T W c [] (.pure x ty (opRef "view" noRef) #[a] :: ss) ed

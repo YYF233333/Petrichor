@@ -665,7 +665,7 @@ private theorem view_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
   obtain ⟨held, h3⟩ := need_bind_ok h2
   obtain ⟨x, u, hfr, hbody⟩ := bind_ok h3
   obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
-  have cls : cx.sig.kindOf ty = .cls := eq_of_beq (Bool.and_eq_true _ _ |>.mp hk).1
+  have cls : (cx.sig.kindOf ty).isCls = true := (Bool.and_eq_true _ _ |>.mp hk).1
   refine op_ok wrap hf hc rfl ih hs hw hfr hgen ?_ ?_
     (.pure x ty (opRef "view" noRef) #[a]) ?_ hend
   · split

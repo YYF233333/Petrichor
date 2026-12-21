@@ -435,11 +435,12 @@ def execE (st : State) (inp : Input) : Op → List EV → State
   | .full _, _ | .empty _, _ => st.stuck .badOp
   | .view ty, [a] =>
     -- Where the class carries a holding, the operand's moves to the result.
+    let v := p.sigma.viewVal ty a.v
     match (if p.sigma.owns ty then heldTag st.held a else none) with
     | some t =>
-      { st with ctl := .ret [{ v := a.v, tag := some st.tags }],
-                held := rerecord st.held t st.tags a.v fun _ => ty, tags := st.tags + 1 }
-    | none => { st with ctl := .ret [{ v := a.v }] }
+      { st with ctl := .ret [{ v, tag := some st.tags }],
+                held := rerecord st.held t st.tags v fun _ => ty, tags := st.tags + 1 }
+    | none => { st with ctl := .ret [{ v }] }
   | .view _, _ => st.stuck .badOp
   -- A frame alone cannot enter another entry; `stepP` does.
   | .direct _, _ => st.stuck .badOp
@@ -497,6 +498,13 @@ def execE (st : State) (inp : Input) : Op → List EV → State
           | _, _ => st.stuck .badInput
       | some _, _ => st.stuck .badInput
 
+/-- The argument of release request `r` for a holding of type `ty` on object
+`w`: `w` as the request's class, through a `view` where the holding's class
+derives from that class (§8.2.1). -/
+def releaseArg (r : UInt32) (ty : TyId) (w : Value) : Value :=
+  let pt := ((p.sigma.requests[r.toNat]?).bind (·.params[0]?)).getD noRef
+  if relClass p.sigma ty == pt then w else p.sigma.viewVal pt w
+
 /-- The host request that releases the holding with tag `t`, with its
 argument; `none` when nothing is to be asked. Releasing an `Empty+C` looks at
 its tag first, as `case` does. -/
@@ -509,10 +517,10 @@ def releaseReq (st : State) (t : Nat) : Except Stuck (Option (UInt32 × Value)) 
     | some r, .opt _ =>
       match caseTag h.val with
       | some ("Empty", _) => .ok none
-      | some ("Full", [w]) => .ok (some (r, w))
+      | some ("Full", [w]) => .ok (some (r, releaseArg p r h.ty w))
       | some _ => .error .noArm
       | none => .error .badValue
-    | some r, _ => .ok (some (r, h.val))
+    | some r, _ => .ok (some (r, releaseArg p r h.ty h.val))
 
 def cleanE (st : State) (inp : Input) : List Nat → Next → State
   | [], .ret vs => { st with ctl := .ret vs }

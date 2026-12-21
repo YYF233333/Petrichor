@@ -58,20 +58,31 @@ theorem ofKind_of_fits {v : Value} {t : TyId} {k : Kind} (hk : p.kindOf t = k)
     (hb : k.isBase = true) (h : p.Fits v t) : v.ofKind k = true := by
   rwa [Program.Fits, hasTy_base (by rw [hk]; exact hb), hk] at h
 
-theorem fits_view {v : Value} {a t : TyId} (hk : p.kindOf t = .cls)
-    (hs : p.sub a t = true) (h : p.Fits v a) : p.Fits v t := by
-  have ha : p.kindOf a = .cls := by
-    unfold Program.sub at hs
-    split at hs
-    · rename_i m n hm _
-      unfold Program.className at hm
-      split at hm
-      · assumption
-      · contradiction
+theorem sub_cls {a t : TyId} (hs : p.sub a t = true) : (p.kindOf a).isCls = true := by
+  unfold Program.sub at hs
+  split at hs
+  · rename_i m n hm _
+    unfold Program.className at hm
+    split at hm
+    · rename_i hk _; rw [hk]; rfl
     · contradiction
+  · contradiction
+
+/-- A view keeps the object, and the binding where `t`'s values carry one; `hb`
+is the base rule: a class derived from a bound class is bound. -/
+theorem fits_view {v : Value} {a t : TyId} {bt : Bool} (hk : p.kindOf t = .cls bt)
+    (hs : p.sub a t = true) (hb : bt = true → p.kindOf a = .cls true) (h : p.Fits v a) :
+    p.Fits (p.viewVal t v) t := by
+  obtain ⟨ba, ha⟩ : ∃ ba, p.kindOf a = .cls ba := by
+    have := sub_cls hs
+    cases e : p.kindOf a <;> simp_all [Kind.isCls]
+  have hv := ofKind_of_fits ha rfl h
   apply hasTy_ofKind
   rw [hk]
-  exact ofKind_of_fits ha rfl h
+  cases bt
+  · cases v <;> cases ba <;> simp_all [Program.viewVal, Value.ofKind, Value.unbind]
+  · obtain rfl : ba = true := by simpa [ha] using hb rfl
+    simpa [Program.viewVal, hk] using hv
 
 theorem opt_payload {t a : TyId} (hk : p.kindOf t = .opt a) (hs : p.subsetTy t = true) :
     p.subsetTy a = true ∧ ∀ v, p.Fits (.full v) t ↔ p.Fits v a := by
@@ -388,7 +399,9 @@ theorem inputOk_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {a : At
   simp only [Ctx.inputOk, Ctx.kind, hcx] at h
   split at h
   · rename_i u hk
-    have hu : p.kindOf u = .cls := by simpa [Program.subsetTy, hk] using hs
+    obtain ⟨bu, hu⟩ : ∃ bu, p.kindOf u = .cls bu := by
+      have : (p.kindOf u).isCls = true := by simpa [Program.subsetTy, hk] using hs
+      cases e : p.kindOf u <;> simp_all [Kind.isCls]
     obtain ⟨v, hv, ht⟩ := lendOk_eval hcx henv h
     refine ⟨v, hv, ?_⟩
     rw [Program.Fits, hasTy_ref hk, hu]

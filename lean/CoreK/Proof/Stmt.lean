@@ -351,25 +351,26 @@ theorem stmt_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
         · rw [flat_append, flat_define hrel hsite]
           simpa [flat, Env.bind_one, Env.get_set_eq hx, Value.tokens] using hrel.held
         · rw [flat_define hrel hsite]; exact hrel.held
-    · -- A view keeps the operand's value. Only an owning view moves its holding.
-      rename_i hk hn
+    · -- A view keeps the operand's object, and its binding where the class's
+      -- values carry one. Only an owning view moves its holding.
+      rename_i bt hk hn
       simp only [Except.bind_unit_ok, req_ok, Bool.and_eq_true, beq_iff_eq] at hchk
       obtain ⟨⟨h1, harg⟩, -, hchk⟩ := hchk
-      have hk : p.kindOf ty = .cls := by simpa [Ctx.kind, hcx] using hk
+      have hk : p.kindOf ty = .cls bt := by simpa [Ctx.kind, hcx] using hk
       obtain ⟨arg, rfl⟩ := Array.size_eq_one_iff.mp h1
       cases arg with
       | lit _ => simp at harg
       | var z =>
         simp at harg
         obtain ⟨v, hv, hvt⟩ := hrel.env z harg.1
-        refine ⟨{ fr with env := Env.bind fr.env [x] [v] }, st.store, ?_, rfl, rfl, rfl,
-          rel_define_preserving G hrel hsite ?_ (hrel.context z v hv) ?_
+        refine ⟨{ fr with env := Env.bind fr.env [x] [p.viewVal ty v] }, st.store, ?_, rfl, rfl, rfl,
+          rel_define_preserving G hrel hsite ?_ (by rw [viewVal_inCtx]; exact hrel.context z v hv) ?_
             (valAt_of_not hsi (by simp)), hstore⟩
         · simp [execStmt, evalAtoms, evalAtom, hv, hk, hn]
-        · rw [hty]; exact fits_view hk harg.2 hvt
+        · rw [hty]; exact fits_view hk harg.2 (fun h => G.sigma.sub_bound harg.2 (h ▸ hk)) hvt
         · cases ho : (ctxOf p fr.entry).p.owns ty <;> simp [ho] at hchk
           · exact .inl hchk.symm
-          · exact .inr ⟨z, hchk.symm, by simp [hv]⟩
+          · exact .inr ⟨z, hchk.symm, by simp [hv, viewVal_tokens]⟩
     · -- A builtin primitive.
       cases hpr : Prim.all[op.ref.toNat]? with
       | none => simp [hpr] at hchk

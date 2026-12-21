@@ -76,7 +76,7 @@ private theorem reply_facts {p : Program} {idx : Nat} (hs : checkSigma p = .ok (
     (rq.replies.toList.map Reply.tag).Nodup ∧
     (y.kind ≠ .normal → y.payload.size = 1 ∧ p.ownPos y.payload = #[]) := by
   simp only [checkSigma, Except.bind_unit_ok] at hs
-  obtain ⟨_, keys, _, _, _, _, _, _, marks⟩ := hs
+  obtain ⟨_, keys, _, _, _, _, _, _, _, marks⟩ := hs
   have hr' := (Array.getElem?_eq_some_iff.mp hr).choose
   have hi := (Array.getElem?_eq_some_iff.mp hy).choose
   constructor

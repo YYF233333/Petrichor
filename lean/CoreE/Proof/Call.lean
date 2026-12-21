@@ -220,7 +220,7 @@ private theorem call_checks (es : Array Entry) (hsig : checkSigma cx.sig = .ok (
         if (pr.inst as.toArray).test (kprog cx es) ks.store fr.env then none else some pr := by
   have hlen : cx.sig.callPres.length ≤ 1 := by
     simp only [checkSigma, Except.bind_unit_ok, req_ok] at hsig
-    obtain ⟨-, -, -, -, -, -, hp, -⟩ := hsig
+    obtain ⟨-, -, -, -, -, -, -, hp, -⟩ := hsig
     exact of_decide_eq_true (Bool.and_eq_true_iff.mp hp).1
   have short (ce : Contract) : (cx.sig.callPresOf ce).length ≤ 1 := by
     unfold Program.callPresOf

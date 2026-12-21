@@ -17,9 +17,14 @@ where
       if let some inner := s.dropPrefix? "Full(" then
         return .full (← go fuel (← inner.dropSuffix? ")"))
       if let some id := s.dropPrefix? "obj" then
+        let (id, b) := match id.copy.splitOn "@" with
+          | [id, b] => (id, some b)
+          | _ => (id.copy, none)
         let n ← id.toNat?
         guard (n < UInt64.size)
-        return .obj (UInt64.ofNat n)
+        match b with
+        | some b => return .bound (UInt64.ofNat n) (← b.toNat?)
+        | none => return .obj (UInt64.ofNat n)
       if let some n := s.dropPrefix? "fault" then return .fault (← n.toNat?)
       if let some n := s.dropPrefix? "reason" then return .reason (← n.toNat?)
       if let some n := s.dropPrefix? "ticket" then return .ticket (← n.toNat?)
@@ -63,6 +68,7 @@ def showV : Value → String
   | .int v => toString v.toInt
   | .bool b => toString b
   | .obj o => s!"obj{o}"
+  | .bound o b => s!"obj{o}@{b}"
   | .fault n => s!"fault{n}"
   | .reason n => s!"reason{n}"
   | .site => "site"

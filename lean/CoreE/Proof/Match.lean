@@ -159,7 +159,7 @@ def WaitAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
         W n.toNat = some { c with ctl := .clean todo next, held := c.held.filter (·.2 != x), gam := forget c.gam [x] } ∧
         blk.edge = .ask (opRef rq.name rel) #[.var o] "ℓ"
           #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }] ∧
-        evalAtom fr.env (.var o) = some w ∧
+        evalAtom fr.env (.var o) = some (releaseArg cx.p rel (T x) w) ∧
         match cx.sig.kindOf (T x) with
         | .opt _ => evalAtom fr.env (.var x) = some (.full w)
         | _ => evalAtom fr.env (.var x) = some w))

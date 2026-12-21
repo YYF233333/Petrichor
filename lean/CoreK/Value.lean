@@ -12,6 +12,9 @@ inductive Value where
   | int (v : Int64)
   | bool (b : Bool)
   | obj (id : UInt64)
+  /-- A reference of a `bound` class: the object and the binding it was formed
+  with (§8.2.2). -/
+  | bound (id : UInt64) (b : Nat)
   | fault (n : Nat)
   | reason (n : Nat)
   | site
@@ -24,6 +27,11 @@ inductive Value where
   | empty
   | full (v : Value)
   deriving DecidableEq, Hashable, Repr, Inhabited
+
+/-- The object alone, without the binding a reference carries. -/
+def Value.unbind : Value → Value
+  | .bound o _ => .obj o
+  | v => v
 
 def Lit.value : Lit → Option Value
   | .int v => some (.int v)
