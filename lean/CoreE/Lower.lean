@@ -824,11 +824,10 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
                            after := live }
         return (h, ys, held, j)
       let joins := c.joins ++ plans.map (·.2.2.2)
-      for ⟨(h, ps, body), hmem⟩ in defs.attach do
-        let some (_, ys, held, j) := plans.find? (·.1 == h) | throw "join label lost"
+      for ⟨((_, ps, body), (_, ys, held, j)), hmem⟩ in (defs.zip plans).attach do
         let ch : Cfg := { c with ctl := .eval body, gam := bindG gam0 (ps.map (·.1)) (ys.map Atom.var), held,
                                  joins, sk := [outF] }
-        have : body.sz ≤ Expr.defsSz defs := Expr.sz_le_defs hmem
+        have : body.sz ≤ Expr.defsSz defs := Expr.sz_le_defs (List.of_mem_zip hmem).1
         setBlock j.block (← typed ys) j.uses (← gen cx ch)
         record j.block ch
       let body ← gen cx { c with ctl := .eval x, joins, sk := [outF] }
