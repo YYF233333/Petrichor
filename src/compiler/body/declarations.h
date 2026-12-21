@@ -105,12 +105,11 @@ struct WrittenType {
 };
 
 // A name in value position past the class chain (spec §2.3 第 3 项): a
-// global class, an autoload, an engine class, a built-in utility.
+// global class or an engine class, or a utility function of spec §3.5.3.
 struct Global {
 	enum class Kind : uint8_t {
 		Class, // `cls`
-		Autoload, // `cls`, the singleton's class
-		Utility, // `name`: spec §3.5.3
+		Utility, // `name`
 	};
 	Kind kind = Kind::Class;
 	types::ClassRef cls;
@@ -125,9 +124,6 @@ public:
 	virtual Read<ClassFacts> class_facts(const types::ClassRef &p_class) = 0;
 	virtual Read<std::optional<Member>> member(const types::ClassRef &p_class, base::NameId p_name) = 0;
 	virtual Read<std::optional<Global>> global(base::NameId p_name) = 0;
-	// The engine signal `p_name` of `p_class` or a base, with its parameter
-	// types: what `await obj.signal` waits for (spec §3.4.3).
-	virtual Read<std::optional<std::vector<types::TypeId>>> engine_signal(base::NameId p_class, base::NameId p_name) = 0;
 
 	// The two type relations (pipeline memo §4): pure functions of the type
 	// table and the classes' bases, with no diagnostic. Value-keeping upcast
@@ -147,7 +143,6 @@ struct Dependency {
 		ClassFacts,
 		Member,
 		Global,
-		EngineSignal,
 		Relation,
 		WrittenType,
 	};
@@ -173,7 +168,6 @@ public:
 	Read<ClassFacts> class_facts(const types::ClassRef &p_class) override;
 	Read<std::optional<Member>> member(const types::ClassRef &p_class, base::NameId p_name) override;
 	Read<std::optional<Global>> global(base::NameId p_name) override;
-	Read<std::optional<std::vector<types::TypeId>>> engine_signal(base::NameId p_class, base::NameId p_name) override;
 	Read<bool> keeps_value(types::TypeId p_from, types::TypeId p_to) override;
 	Read<std::optional<types::TypeId>> converts(types::TypeId p_from, types::TypeId p_to) override;
 	Read<WrittenType> written_type(base::FileId p_file, syntax::NodeIndex p_type) override;

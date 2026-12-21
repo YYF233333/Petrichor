@@ -103,24 +103,12 @@ Read<std::optional<Global>> RecordingDeclarations::global(base::NameId p_name) {
 		Answer a(*types_, *tables_);
 		a.flag(found->has_value());
 		if (*found) {
-			a.number(uint32_t((*found)->kind)).cls((*found)->cls).name((*found)->name);
-		}
-		record(Dependency::Kind::Global, {}, p_name, "global " + name_text(*tables_, p_name), a.finish());
-	}
-	return answer;
-}
-
-Read<std::optional<std::vector<types::TypeId>>> RecordingDeclarations::engine_signal(base::NameId p_class, base::NameId p_name) {
-	Read<std::optional<std::vector<types::TypeId>>> answer = inner_->engine_signal(p_class, p_name);
-	if (const auto *found = std::get_if<std::optional<std::vector<types::TypeId>>>(&answer)) {
-		Answer a(*types_, *tables_);
-		a.flag(found->has_value());
-		if (*found) {
-			for (types::TypeId type : **found) {
-				a.type(type);
+			a.number(uint32_t((*found)->kind)).name((*found)->name);
+			if ((*found)->kind == Global::Kind::Class) {
+				a.cls((*found)->cls);
 			}
 		}
-		record(Dependency::Kind::EngineSignal, types::ClassRef::of_engine(p_class), p_name, "signal " + name_text(*tables_, p_class) + " " + name_text(*tables_, p_name), a.finish());
+		record(Dependency::Kind::Global, {}, p_name, "global " + name_text(*tables_, p_name), a.finish());
 	}
 	return answer;
 }

@@ -10,7 +10,7 @@ void BodyFacts::add(const Committed &p_group) {
 		if (at != facts_.end() && at->local == local) {
 			at->reading = reading;
 		} else {
-			facts_.insert(at, NodeFacts{ local, reading, std::nullopt });
+			facts_.insert(at, NodeFacts{ local, reading });
 		}
 	}
 }

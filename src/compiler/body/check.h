@@ -42,14 +42,15 @@ enum class BuildMode : uint8_t {
 	Release,
 };
 
-// A diagnostic of a body, placed by tokens counted from the body's first, so
-// that it holds while the body's fingerprint does and is turned into a
-// base::Location against the text at hand when shown (base/diagnostic.h).
-// Rounds report through base::DiagnosticSink, the only maker of
-// base::ErrorReported, against the text being checked; the check turns what
-// its committed rounds reported into this form when it ends.
+// A diagnostic of a body, placed by tokens counted from the first of the
+// body it is in, so that it holds while that body's fingerprint does and is
+// turned into a base::Location against the text at hand when shown
+// (base/diagnostic.h). Rounds report through base::DiagnosticSink, the only
+// maker of base::ErrorReported, against the text being checked; the check
+// turns what its committed rounds reported into this form when it ends.
 struct BodyDiagnostic {
 	base::Severity severity = base::Severity::Error;
+	uint32_t body = 0; // which of the entry's bodies (core_e::EntryHead::bodies)
 	uint32_t first_token = 0;
 	uint32_t end_token = 0;
 	std::string message;
@@ -72,7 +73,7 @@ struct CheckedBody {
 	base::Fingerprint fingerprint;
 	std::variant<core_e::Entry, core_e::RecoveredEntry> code;
 	BodyFacts facts;
-	std::vector<BodyDiagnostic> diagnostics; // in the order of their tokens, then messages
+	std::vector<BodyDiagnostic> diagnostics; // by body, then in the order of their tokens, then messages
 	BodyDeps deps;
 };
 
@@ -84,55 +85,18 @@ using CheckOutcome = std::variant<CheckedBody, Waiting>;
 // entry (spec §8.2.1 item 3).
 CheckOutcome check_body(const BodyInput &p_input, Declarations &p_declarations, types::TypeTable &p_types, base::ProjectTables &p_tables);
 
-// The entries of a class that no single body is (spec §8.1.2): the
+// The entries of a class that no single body is (spec §8.1.2): first the
 // zero-argument creation (spec §5.1.2), which runs the ordinary instance
-// initializers in declaration order and `_init`; a host bridge per function
-// the host enters by its own sync(i), engine virtual overrides first. Each
-// initializer's own entry is its body's, from check_body.
+// initializers in declaration order and `_init`; then a host bridge per
+// function that overrides an engine virtual, which the host enters by its own
+// sync(i). Each initializer's own entry is its body's, from check_body. What
+// is wrong with the class as a whole is reported here, at its declarations:
+// an entry it keeps from being made is a hole with that error's proof.
 struct ClassEntries {
-	std::vector<core_e::Entry> entries;
+	std::vector<std::variant<core_e::Entry, core_e::RecoveredEntry>> entries;
+	std::vector<base::Diagnostic> diagnostics;
 	BodyDeps deps;
 };
 std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_file, const outline::Outline &p_outline, uint32_t p_class_decl, Declarations &p_declarations, types::TypeTable &p_types, base::ProjectTables &p_tables);
-
-struct PathResult;
-
-// Proof that the path rules found no error in an entry (pipeline memo §7:
-// "体无错"), naming the entry. Only check_paths makes one.
-class BodyClean {
-public:
-	BodyClean(const BodyClean &) = default;
-	BodyClean &operator=(const BodyClean &) = default;
-	const core_e::EntryRef &entry() const { return entry_; }
-
-private:
-	friend PathResult check_paths(const core_e::Entry &p_entry);
-	explicit BodyClean(const core_e::EntryRef &p_entry) :
-			entry_(p_entry) {}
-	core_e::EntryRef entry_;
-};
-
-// What a body tells the declaration half and project-level checks (pipeline
-// memo §5.4): which slots `_init` sets on every normal exit (spec §5.1.2 第 4
-// 项), whether an accessor reads its backing slot (spec §2.2 第 4 项), and the
-// classes whose static initialization it triggers first.
-struct BodySummary {
-	std::vector<base::DeclId> init_sets;
-	bool reads_backing_slot = false;
-	std::vector<types::ClassRef> first_uses;
-	base::Fingerprint fingerprint;
-};
-
-// The rules decided in execution order (definite assignment, unreachable
-// code, the warnings: spec chapters 5 and 7), on Core-E or on the recovery
-// representation. On a hole a rule only misses: a hole silences what it
-// would decide, and makes no diagnostic of its own.
-struct PathResult {
-	std::vector<BodyDiagnostic> diagnostics;
-	BodySummary summary;
-	std::optional<BodyClean> clean; // on an Entry without path errors
-};
-PathResult check_paths(const core_e::Entry &p_entry);
-PathResult check_paths(const core_e::RecoveredEntry &p_entry);
 
 } // namespace petrichor::compiler::body

@@ -514,7 +514,6 @@ public:
 			case StaticArg::Kind::None:
 				return "";
 			case StaticArg::Kind::Member:
-			case StaticArg::Kind::ScriptSignal:
 				return spelling_.member_name(p_arg.decl);
 			case StaticArg::Kind::Fault:
 				return ops::FAULTS[p_arg.index].name;
@@ -652,11 +651,7 @@ public:
 						const JoinDef &def = p_code.defs()[node.b + i];
 						labelled[def.label.index] = true;
 						for (uint32_t k = 0; k < def.param_count; k++) {
-							const JoinParam &param = p_code.params()[def.first_param + k];
-							printed[param.var.index] = true;
-							if (param.hold == Hold::At) {
-								printed[param.at.index] = true;
-							}
+							printed[p_code.params()[def.first_param + k].var.index] = true;
 						}
 					}
 					break;
@@ -727,20 +722,13 @@ public:
 	}
 
 	std::string op_text(const Code &p_code, const Op &p_op) const {
-		const auto empty_inner = [&]() { return ty(p_code, p_code.types()[p_op.ref].inner); };
 		switch (p_op.kind) {
 			case OpKind::Prim:
 				return ops::PRIMS[p_op.ref].name;
-			case OpKind::Full:
-				return "Full[" + empty_inner() + "]";
-			case OpKind::Empty:
-				return "Empty[" + empty_inner() + "]";
 			case OpKind::Load:
 				return "load " + name_of(p_code.rows()[p_op.ref]);
 			case OpKind::SwapIn:
 				return "swapIn " + name_of(p_code.rows()[p_op.ref]);
-			case OpKind::SwapOut:
-				return "swapOut " + name_of(p_code.rows()[p_op.ref]);
 			case OpKind::Ask:
 				return "ask " + name_of(p_code.rows()[p_op.ref]);
 			case OpKind::Direct:
@@ -795,9 +783,7 @@ public:
 					std::vector<std::string> params;
 					for (uint32_t k = 0; k < def.param_count; k++) {
 						const JoinParam &param = p_code.params()[def.first_param + k];
-						std::string item = p_names.vars[param.var.index] + ": " + ty(p_code, param.ty);
-						item += param.hold == Hold::At ? " at " + p_names.vars[param.at.index] : "";
-						params.push_back(item);
+						params.push_back(p_names.vars[param.var.index] + ": " + ty(p_code, param.ty));
 					}
 					text += indent(p_level + 1) + p_names.labels[def.label.index] + "(" + commas(params) + ") = " + expr(p_code, p_names, def.body, p_level + 1) + "\n";
 				}

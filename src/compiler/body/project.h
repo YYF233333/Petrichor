@@ -39,7 +39,6 @@ public:
 	Read<ClassFacts> class_facts(const types::ClassRef &p_class) override;
 	Read<std::optional<Member>> member(const types::ClassRef &p_class, base::NameId p_name) override;
 	Read<std::optional<Global>> global(base::NameId p_name) override;
-	Read<std::optional<std::vector<types::TypeId>>> engine_signal(base::NameId p_class, base::NameId p_name) override;
 	Read<bool> keeps_value(types::TypeId p_from, types::TypeId p_to) override;
 	Read<std::optional<types::TypeId>> converts(types::TypeId p_from, types::TypeId p_to) override;
 	Read<WrittenType> written_type(base::FileId p_file, syntax::NodeIndex p_type) override;

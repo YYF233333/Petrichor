@@ -140,7 +140,7 @@ public:
 			types_(p_types),
 			tables_(p_tables),
 			code_(p_code),
-			solver_(p_code, [this](uint32_t p_local) { return location(syntax::node_at_local(body_.root, p_local)); }),
+			solver_(p_code),
 			names_(p_tables),
 			before_(syntax_before(p_input.file->tokens)) {
 		base_ = before_[tree_.begin_token(body_.root)];
@@ -251,8 +251,19 @@ private:
 	std::string row_text(types::TypeId p_type) const {
 		return types_.kind(p_type) == types::TypeKind::Builtin ? types::builtin_name(types_.builtin_of(p_type)) : "";
 	}
-	types::TypeId row_type(std::string_view p_text) const {
-		return p_text == "bool" ? types_.builtin(types::BuiltinType::Bool) : types_.builtin(types::BuiltinType::Int);
+	// The type of an operation table row's type text, for those the first step
+	// checks.
+	std::optional<types::TypeId> row_type(std::string_view p_text) const {
+		if (p_text == "int") {
+			return types_.builtin(types::BuiltinType::Int);
+		}
+		if (p_text == "bool") {
+			return types_.builtin(types::BuiltinType::Bool);
+		}
+		if (p_text == "void") {
+			return types_.void_type();
+		}
+		return std::nullopt;
 	}
 
 	// A refuted reading: its error, reported in the round, and a hole.
@@ -262,21 +273,37 @@ private:
 		return { code_.hole({ proof, site(p_first, p_last) }), types_.error(proof) };
 	}
 	Value refute(NodeIndex p_node, const std::string &p_message) { return refute(p_node, p_node, p_message); }
-	// Where an error is already reported, by the parser or below: a hole and
-	// no second error.
-	Value absorb(NodeIndex p_node, std::optional<types::TypeId> p_error = std::nullopt) {
-		const base::ErrorReported proof = silent_.error({}, "");
-		return { code_.hole({ proof, site(p_node) }), p_error ? *p_error : types_.error(proof) };
+	// Where `p_failed`, a value of the error type, leaves the code at `p_node`
+	// unreadable: its error is reported, and the hole takes the proof it was
+	// made with (TypeTable::reported()), with no second error. The hole gives
+	// `p_type` where the code's type is known all the same.
+	Value absorb(NodeIndex p_node, types::TypeId p_failed, std::optional<types::TypeId> p_type = std::nullopt) {
+		const std::optional<base::ErrorReported> proof = types_.reported(p_failed);
+		if (!proof) {
+			return refute(p_node, "This is not checked yet.");
+		}
+		return { code_.hole({ *proof, site(p_node) }), p_type ? *p_type : p_failed };
 	}
+	// Code the parser could not read, an Error or Missing node: a hole with
+	// the proof of the parser's errors (syntax::ParsedFile::error).
+	Value unread(NodeIndex p_node) {
+		if (!file_.error) {
+			return refute(p_node, "This is not checked yet.");
+		}
+		return { code_.hole({ *file_.error, site(p_node) }), types_.error(*file_.error) };
+	}
+	// Where a declaration this code needs is not resolved yet: the attempt is
+	// dropped (check_body gives Waiting), so any hole stands in.
+	Value waiting(NodeIndex p_node) { return refute(p_node, "This waits for a declaration."); }
 	void settle(NodeIndex p_node, types::TypeId p_type, Selection p_selection = {}, Conversion p_conversion = {}) {
 		round_->read(local(p_node), Settled<Reading>{ { p_type, p_selection, p_conversion } });
 	}
 
 	// A typing group: its round runs `p_body` with round_ set; what it
 	// commits goes to the side tables unless a round around it is open.
-	Committed group(GroupKind p_kind, const std::function<void()> &p_body) {
+	Committed group(const std::function<void()> &p_body) {
 		Round *outer = round_;
-		Committed committed = solver_.single(p_kind, flow_, [&](Round &p_round) {
+		Committed committed = solver_.single(flow_, [&](Round &p_round) {
 			round_ = &p_round;
 			p_body();
 		});
@@ -300,11 +327,44 @@ private:
 		}
 		return std::nullopt;
 	}
-	void declare_local(base::NameId p_name, k::Var p_var, types::TypeId p_type) {
+	// A local and what its reads select: the VarDecl, or the parameter.
+	void declare_local(base::NameId p_name, k::Var p_var, types::TypeId p_type, const Selection &p_selection) {
 		flow_.locals.push_back({ p_var, p_type, p_type });
 		visible_.emplace_back(p_name, uint32_t(flow_.locals.size() - 1));
-		local_names_.resize(flow_.locals.size());
-		local_names_.back() = p_name;
+		forget_locals(flow_.locals.size() - 1);
+		local_names_.push_back(p_name);
+		local_selections_.push_back(p_selection);
+	}
+	void forget_locals(size_t p_count) {
+		local_names_.resize(p_count);
+		local_selections_.resize(p_count);
+	}
+
+	// Whether the declaration whose body this is failed, so that a hole with
+	// its error's proof stands for the body: a type of it was refuted, or its
+	// name is declared twice in the class, which the declaration half reports
+	// and answers with the first declaration, its types refuted
+	// (ProjectDeclarations::script_member).
+	std::optional<Value> declaration_failed(const Member &p_member, bool p_own) {
+		std::vector<types::TypeId> types;
+		if (p_member.type) {
+			types.push_back(*p_member.type);
+		}
+		if (p_member.signature.result) {
+			types.push_back(*p_member.signature.result);
+		}
+		for (const Param &param : p_member.signature.params) {
+			types.push_back(param.type);
+		}
+		for (types::TypeId type : types) {
+			if (types_.is_error(type)) {
+				return absorb(body_.root, type);
+			}
+		}
+		if (!p_own) {
+			return refute(body_.root, "This declaration is not checked yet.");
+		}
+		return std::nullopt;
 	}
 
 	std::optional<Member> member_of(const types::ClassRef &p_class, base::NameId p_name) {
@@ -401,11 +461,11 @@ private:
 	Flow flow_;
 	std::vector<std::pair<base::NameId, uint32_t>> visible_;
 	std::vector<base::NameId> local_names_; // by local number
+	std::vector<Selection> local_selections_; // by local number
 	Names live_; // read after the statement being checked
 	NodeIndex last_statement_ = syntax::NO_NODE; // whose value ends a body that returns none
 	BodyFacts facts_;
 	std::vector<base::Diagnostic> diagnostics_;
-	base::DiagnosticSink silent_; // proofs for holes under errors reported elsewhere
 	std::optional<Waiting> waiting_;
 
 	types::ClassRef class_;
@@ -424,20 +484,26 @@ NodeId Checker::run() {
 	}
 	const std::optional<Member> member = member_of(class_, decl.name);
 	NodeId root = k::NONE;
-	if (body_.id.role == base::BodyRole::Initializer) {
-		group(GroupKind::Target, [&]() {
-			if (!member || !member->type) {
-				root = absorb(body_.root).node;
+	if (!member) {
+		group([&]() { root = waiting(body_.root).node; });
+		return root;
+	}
+	const bool initializer = body_.id.role == base::BodyRole::Initializer;
+	const bool own = member->decl == decl.id && member->kind == (initializer ? Member::Kind::Var : Member::Kind::Method);
+	if (initializer) {
+		group([&]() {
+			const Value value = value_of(body_.root);
+			if (const std::optional<Value> failed = declaration_failed(*member, own)) {
+				root = failed->node;
 				return;
 			}
 			code_.output(lang(*member->type));
-			const Value value = convert(body_.root, value_of(body_.root), *member->type);
-			root = statement_scope(value.node);
+			root = statement_scope(convert(body_.root, value, *member->type).node);
 		});
 		return root;
 	}
-	if (!member || member->kind != Member::Kind::Method) {
-		group(GroupKind::Common, [&]() { root = absorb(body_.root).node; });
+	if (!own) {
+		group([&]() { root = declaration_failed(*member, own)->node; });
 		return root;
 	}
 	const Signature &signature = member->signature;
@@ -446,7 +512,10 @@ NodeId Checker::run() {
 	for (uint32_t i = 0; i < decl.param_count; i++) {
 		const outline::Param &param = outline_.params[decl.first_param + i];
 		const types::TypeId type = signature.params[i].type;
-		declare_local(param.name, code_.param(param.name, lang(type)), type);
+		Selection selection;
+		selection.kind = Selection::Kind::Parameter;
+		selection.local = i;
+		declare_local(param.name, code_.param(param.name, lang(type)), type, selection);
 	}
 	if (!is_void(*result_)) {
 		code_.output(lang(*result_));
@@ -465,14 +534,22 @@ NodeId Checker::run() {
 		// The last statement ends the body: what it gives is the body's none.
 		tail = sequence.steps.back().value;
 		sequence.steps.pop_back();
-	} else if (is_void(*result_)) {
+	} else if (is_void(*result_) || types_.is_error(*result_)) {
 		tail = code_.values({});
 	} else {
 		// Whether every path returns is a path rule's (spec chapter 5); Core-E
 		// needs an end here all the same.
-		group(GroupKind::Common, [&]() { tail = refute(body_.root, "This function does not return a value on every path.").node; });
+		group([&]() { tail = refute(body_.root, "This function does not return a value on every path.").node; });
 	}
-	return fold(sequence, tail);
+	root = fold(sequence, tail);
+	// A signature with an error gives no entry; its body is checked all the
+	// same.
+	group([&]() {
+		if (const std::optional<Value> failed = declaration_failed(*member, own)) {
+			root = failed->node;
+		}
+	});
+	return root;
 }
 
 NodeId Checker::fold(const Sequence &p_sequence, NodeId p_tail) {
@@ -541,7 +618,7 @@ void Checker::block(NodeIndex p_block, Sequence &r_sequence, const Names &p_afte
 }
 
 void Checker::refuse(NodeIndex p_statement, Sequence &r_sequence, const std::string &p_message) {
-	group(GroupKind::Common, [&]() { r_sequence.steps.push_back({ {}, refute(p_statement, p_message).node }); });
+	group([&]() { r_sequence.steps.push_back({ {}, refute(p_statement, p_message).node }); });
 }
 
 void Checker::statement(NodeIndex p_statement, Sequence &r_sequence) {
@@ -568,7 +645,7 @@ void Checker::statement(NodeIndex p_statement, Sequence &r_sequence) {
 			break;
 		case NodeKind::Error:
 		case NodeKind::TooDeep:
-			group(GroupKind::Common, [&]() { r_sequence.steps.push_back({ {}, absorb(p_statement).node }); });
+			group([&]() { r_sequence.steps.push_back({ {}, unread(p_statement).node }); });
 			break;
 		default:
 			refuse(p_statement, r_sequence, std::string("This statement (") + syntax::node_kind_name(tree_.kind(p_statement)) + ") is not checked yet.");
@@ -588,19 +665,22 @@ void Checker::var_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	}
 	const NodeIndex initializer = tree_.slot(p_statement, syntax::slot::Var::Initializer);
 	const bool typed = tree_.has(p_statement, syntax::slot::Var::Type);
+	Selection declared_here;
+	declared_here.kind = Selection::Kind::Local;
+	declared_here.local = local(p_statement);
 	std::optional<types::TypeId> declared;
 	std::optional<k::Var> var;
-	group(typed ? GroupKind::Target : GroupKind::Common, [&]() {
+	group([&]() {
 		Value value;
 		if (typed) {
 			const NodeIndex type_node = tree_.slot(p_statement, syntax::slot::Var::Type);
 			const std::optional<WrittenType> written = ask(decls_.written_type(file_.file, type_node));
 			if (!written) {
-				value = absorb(p_statement);
+				value = waiting(p_statement);
 				declared = *value.type;
 			} else if (!written->type || is_void(*written->type)) {
 				declared = *refute(type_node, written->error.empty() ? "A variable cannot have the type void." : written->error).type;
-				value = absorb(initializer, declared);
+				value = absorb(initializer, *declared);
 			} else {
 				declared = *written->type;
 				value = convert(initializer, value_of(initializer), *declared);
@@ -613,10 +693,10 @@ void Checker::var_statement(NodeIndex p_statement, Sequence &r_sequence) {
 			declared = *value.type;
 		}
 		var = code_.new_var(name, lang(*declared));
-		settle(p_statement, *declared, { Selection::Kind::Local, {}, core_e::NONE, local(p_statement) });
+		settle(p_statement, *declared, declared_here);
 		r_sequence.steps.push_back({ { *var }, statement_scope(value.node) });
 	});
-	declare_local(name, *var, *declared);
+	declare_local(name, *var, *declared, declared_here);
 }
 
 void Checker::assign_statement(NodeIndex p_statement, Sequence &r_sequence) {
@@ -639,6 +719,11 @@ void Checker::assign_statement(NodeIndex p_statement, Sequence &r_sequence) {
 			name = name_at(links[1]);
 			name_node = links[1];
 			explicit_self = true;
+			if (!name.is_valid()) {
+				// `self.` without the member's name: the parser's error.
+				group([&]() { r_sequence.steps.push_back({ {}, unread(links[1]).node }); });
+				return;
+			}
 		}
 	}
 	if (!name.is_valid()) {
@@ -649,15 +734,15 @@ void Checker::assign_statement(NodeIndex p_statement, Sequence &r_sequence) {
 		member = member_of(class_, name);
 	}
 	std::optional<k::Var> renamed;
-	group(GroupKind::Target, [&]() {
+	group([&]() {
 		if (local_number) {
 			const Flow::Local &at = flow_.locals[*local_number];
+			settle(target, at.view, local_selections_[*local_number]);
 			Value value;
 			if (symbol.empty()) {
 				value = convert(source, value_of(source), at.declared);
 			} else {
 				const Value current = { code_.atom(at.current), at.view };
-				settle(target, at.view, { Selection::Kind::Local });
 				value = convert(source, operate(symbol.c_str(), current, value_of(source), target, source), at.declared);
 			}
 			if (holds(at.declared)) {
@@ -670,6 +755,12 @@ void Checker::assign_statement(NodeIndex p_statement, Sequence &r_sequence) {
 		if (!member || member->kind != Member::Kind::Var || !member->backing_slot || member->is_static) {
 			const std::string message = !member ? spelled(name) + " is not declared." : "Assigning to " + spelled(name) + " is not checked yet.";
 			r_sequence.steps.push_back({ {}, refute(name_node, message).node });
+			return;
+		}
+		if (types_.is_error(*member->type)) {
+			// The declaration's error, reported there.
+			value_of(source);
+			r_sequence.steps.push_back({ {}, absorb(name_node, *member->type).node });
 			return;
 		}
 		const std::optional<Value> self_receiver = explicit_self ? std::optional<Value>(self_value(parts(target)[0])) : std::nullopt;
@@ -702,7 +793,7 @@ void Checker::assign_statement(NodeIndex p_statement, Sequence &r_sequence) {
 
 void Checker::expression_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	const NodeIndex expression = tree_.slot(p_statement, syntax::slot::Single::Value);
-	group(GroupKind::Common, [&]() {
+	group([&]() {
 		Value value = value_of(expression);
 		if (!is_error(value) && types_.kind(*value.type) == types::TypeKind::Task) {
 			// Spec §3.4.2.
@@ -717,7 +808,7 @@ void Checker::expression_statement(NodeIndex p_statement, Sequence &r_sequence) 
 }
 
 void Checker::return_statement(NodeIndex p_statement, Sequence &r_sequence) {
-	group(GroupKind::Target, [&]() {
+	group([&]() {
 		if (!result_) {
 			r_sequence.tail = refute(p_statement, "Nothing can return here.").node;
 		} else if (tree_.has(p_statement, syntax::slot::Single::Value)) {
@@ -739,7 +830,7 @@ void Checker::return_statement(NodeIndex p_statement, Sequence &r_sequence) {
 
 NodeId Checker::condition(NodeIndex p_condition) {
 	NodeId result = k::NONE;
-	group(GroupKind::Condition, [&]() {
+	group([&]() {
 		Value value = value_of(p_condition);
 		const types::TypeId boolean = types_.builtin(types::BuiltinType::Bool);
 		if (!is_error(value) && *value.type != boolean) {
@@ -815,7 +906,7 @@ void Checker::if_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	std::vector<NodeId> values;
 	for (uint32_t local : merged) {
 		const k::Var param = code_.new_var(local_names_[local], lang(entry.locals[local].declared));
-		params.push_back({ param, lang(entry.locals[local].declared), k::Hold::After, {} });
+		params.push_back({ param, lang(entry.locals[local].declared) });
 		values.push_back(code_.atom(param));
 	}
 	const NodeId joined = code_.join({ { next, params, code_.values(values) } }, chain);
@@ -849,7 +940,7 @@ void Checker::while_statement(NodeIndex p_statement, Sequence &r_sequence) {
 		round_ = &p_round;
 		flow_ = p_round.flow();
 		visible_.resize(visible);
-		local_names_.resize(entry.locals.size());
+		forget_locals(entry.locals.size());
 		const k::Label head = code_.new_label(k::LabelKind::Head);
 		carried.clear();
 		std::vector<k::JoinParam> params;
@@ -866,7 +957,7 @@ void Checker::while_statement(NodeIndex p_statement, Sequence &r_sequence) {
 			carried.push_back(i);
 			const k::Ty ty = lang(flow_.locals[i].declared);
 			flow_.locals[i].current = code_.new_var(local_names_[i], ty);
-			params.push_back({ flow_.locals[i].current, ty, k::Hold::After, {} });
+			params.push_back({ flow_.locals[i].current, ty });
 			if (live(i, after)) {
 				exits.push_back(code_.atom(flow_.locals[i].current));
 			}
@@ -889,7 +980,7 @@ void Checker::while_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	});
 	keep(committed);
 	visible_.resize(visible);
-	local_names_.resize(entry.locals.size());
+	forget_locals(entry.locals.size());
 	flow_ = entry;
 	std::vector<k::Var> binders;
 	for (uint32_t local : carried) {
@@ -929,7 +1020,7 @@ Value Checker::value_of(NodeIndex p_node) {
 		case NodeKind::Error:
 		case NodeKind::Missing:
 		case NodeKind::TooDeep:
-			return absorb(p_node);
+			return unread(p_node);
 		default:
 			return refute(p_node, std::string("This expression (") + syntax::node_kind_name(tree_.kind(p_node)) + ") is not checked yet.");
 	}
@@ -965,7 +1056,7 @@ Value Checker::name(NodeIndex p_node) {
 	const base::NameId name = name_at(p_node);
 	if (const std::optional<uint32_t> number = find_local(name)) {
 		const Flow::Local &at = flow_.locals[*number];
-		settle(p_node, at.view, { Selection::Kind::Local, {}, core_e::NONE, *number });
+		settle(p_node, at.view, local_selections_[*number]);
 		return { code_.atom(at.current), at.view };
 	}
 	const Selected selected = select(p_node, p_node, name, std::nullopt, false);
@@ -987,7 +1078,7 @@ Value Checker::unary(NodeIndex p_node) {
 	}
 	const Value value = value_of(operand);
 	if (is_error(value)) {
-		return absorb(p_node, value.type);
+		return absorb(p_node, *value.type);
 	}
 	const char *symbol = "~";
 	if (op == syntax::UnaryOp::Negate) {
@@ -1002,9 +1093,12 @@ Value Checker::unary(NodeIndex p_node) {
 	if (!row) {
 		return refute(p_node, "The operator " + std::string(op == syntax::UnaryOp::Not ? "not" : symbol + 5) + " is not defined for " + display(*value.type) + ".");
 	}
-	const types::TypeId result = row_type(row->result);
-	settle(p_node, result, { Selection::Kind::Operator, {}, uint32_t(row - ops::OPERATORS) });
-	return { term(*row, { value }, site(p_node)), result };
+	const std::optional<types::TypeId> result = row_type(row->result);
+	if (!result) {
+		return refute(p_node, std::string("An operator that gives ") + row->result + " is not checked yet.");
+	}
+	settle(p_node, *result, { Selection::Kind::Operator, {}, uint32_t(row - ops::OPERATORS) });
+	return { term(*row, { value }, site(p_node)), *result };
 }
 
 Value Checker::binary(NodeIndex p_node) {
@@ -1021,7 +1115,7 @@ Value Checker::binary(NodeIndex p_node) {
 			// right operand runs in one arm of a case on the left.
 			const types::TypeId boolean = types_.builtin(types::BuiltinType::Bool);
 			if (is_error(accumulated) || is_error(right)) {
-				accumulated = absorb(operands[i], boolean);
+				accumulated = absorb(operands[i], *(is_error(accumulated) ? accumulated : right).type, boolean);
 			} else if (*accumulated.type != boolean || *right.type != boolean) {
 				accumulated = refute(operands[0], operands[i], std::string("The operator ") + symbol + " takes two bools, not " + display(*accumulated.type) + " and " + display(*right.type) + ".");
 			} else {
@@ -1044,10 +1138,10 @@ Value Checker::binary(NodeIndex p_node) {
 
 Value Checker::operate(const char *p_symbol, const Value &p_left, const Value &p_right, NodeIndex p_first, NodeIndex p_last) {
 	if (is_error(p_left)) {
-		return absorb(p_last, p_left.type);
+		return absorb(p_last, *p_left.type);
 	}
 	if (is_error(p_right)) {
-		return absorb(p_last, p_right.type);
+		return absorb(p_last, *p_right.type);
 	}
 	const std::string left = row_text(*p_left.type);
 	const std::string right = row_text(*p_right.type);
@@ -1055,7 +1149,11 @@ Value Checker::operate(const char *p_symbol, const Value &p_left, const Value &p
 	if (!row || !row->terms) {
 		return refute(p_first, p_last, std::string("The operator ") + p_symbol + " is not defined for " + display(*p_left.type) + " and " + display(*p_right.type) + ".");
 	}
-	return { term(*row, { p_left, p_right }, site(p_first, p_last)), row_type(row->result) };
+	const std::optional<types::TypeId> result = row_type(row->result);
+	if (!result) {
+		return refute(p_first, p_last, std::string("An operator that gives ") + row->result + " is not checked yet.");
+	}
+	return { term(*row, { p_left, p_right }, site(p_first, p_last)), *result };
 }
 
 NodeId Checker::term(const ops::Operator &p_row, const std::vector<Value> &p_operands, k::Site p_site) {
@@ -1162,7 +1260,7 @@ Value Checker::convert(NodeIndex p_node, Value p_value, types::TypeId p_target) 
 	if (!keeps || !*keeps) {
 		return refute(p_node, "Converting " + display(*p_value.type) + " to " + display(p_target) + " is not checked yet.");
 	}
-	round_->read(local(p_node), Settled<Reading>{ { p_target, {}, { Conversion::Kind::Upcast, p_value.type, p_target } } });
+	round_->convert(local(p_node), *p_value.type, { Conversion::Kind::Upcast, p_value.type, p_target });
 	return { code_.op({ k::OpKind::View, lang(p_target).index }, { p_value.node }, site(p_node)), p_target };
 }
 
@@ -1180,9 +1278,13 @@ Value Checker::load_member(NodeIndex p_first, NodeIndex p_last, const Member &p_
 	if (p_member.kind != Member::Kind::Var || !p_member.backing_slot || p_member.is_static || !p_member.type) {
 		return refute(p_last, "Reading this member is not checked yet.");
 	}
+	if (types_.is_error(*p_member.type)) {
+		// The declaration's error, reported there.
+		return absorb(p_last, *p_member.type);
+	}
 	const Value from = receiver(p_receiver, class_type(p_member.owner), p_first, site(p_first, p_last));
 	if (is_error(from)) {
-		return absorb(p_last, from.type);
+		return absorb(p_last, *from.type);
 	}
 	settle(p_last, *p_member.type, { Selection::Kind::Member, p_member.decl });
 	// The slot's content, its type (decision D7 of the interface note): the
@@ -1191,6 +1293,10 @@ Value Checker::load_member(NodeIndex p_first, NodeIndex p_last, const Member &p_
 }
 
 Selected Checker::select(NodeIndex p_first, NodeIndex p_name, base::NameId p_member, const std::optional<Value> &p_receiver, bool p_called) {
+	if (!p_member.is_valid()) {
+		// A member link without its name: the parser's error.
+		return unread(p_name);
+	}
 	std::optional<Member> member;
 	if (p_receiver) {
 		const types::TypeId type = *p_receiver->type;
@@ -1214,8 +1320,27 @@ Selected Checker::select(NodeIndex p_first, NodeIndex p_name, base::NameId p_mem
 			return refute(p_name, display(type) + " has no member " + spelled(p_member) + ".");
 		}
 	} else {
+		// A direct call of a utility function's name calls the utility function
+		// (spec §2.3 第 3 项); any other use looks along the class chain first.
+		std::optional<Global> global;
+		const auto ask_global = [&]() {
+			const std::optional<std::optional<Global>> found = ask(decls_.global(p_member));
+			global = found ? *found : std::nullopt;
+		};
+		if (p_called) {
+			ask_global();
+			if (global && global->kind == Global::Kind::Utility) {
+				return refute(p_name, "Calling the utility function " + spelled(p_member) + " is not checked yet.");
+			}
+		}
 		member = member_of(class_, p_member);
 		if (!member) {
+			if (!p_called) {
+				ask_global();
+			}
+			if (global) {
+				return refute(p_name, (global->kind == Global::Kind::Utility ? "Using the utility function " : "Using the class ") + spelled(p_member) + " as a value is not checked yet.");
+			}
 			return refute(p_name, spelled(p_member) + " is not declared.");
 		}
 	}
@@ -1268,7 +1393,7 @@ Value Checker::chain(NodeIndex p_node, std::optional<Callee> *r_signal) {
 				current = call(*pending, base, link);
 				pending.reset();
 			} else if (is_error(current)) {
-				current = absorb(link, current.type);
+				current = absorb(link, *current.type);
 			} else {
 				current = refute(base, link, "This value cannot be called.");
 			}
@@ -1279,7 +1404,7 @@ Value Checker::chain(NodeIndex p_node, std::optional<Callee> *r_signal) {
 				continue;
 			}
 			if (is_error(current)) {
-				current = absorb(link, current.type);
+				current = absorb(link, *current.type);
 				continue;
 			}
 			const bool called = at + 1 < links.size() && tree_.kind(links[at + 1]) == NodeKind::CallLink;
@@ -1310,6 +1435,10 @@ Value Checker::chain(NodeIndex p_node, std::optional<Callee> *r_signal) {
 Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link) {
 	std::vector<NodeIndex> arguments;
 	for (NodeIndex argument : parts(p_link)) {
+		if (tree_.kind(argument) == NodeKind::Missing) {
+			// An argument the parser found missing: what the call has is unknown.
+			return unread(argument);
+		}
 		if (tree_.kind(argument) == NodeKind::NamedArg) {
 			return refute(argument, "Named arguments are not checked yet.");
 		}
@@ -1318,6 +1447,16 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 	const k::Site where = site(p_first, p_link);
 	if (p_callee.kind == Callee::Kind::TaskMethod) {
 		const ops::Method &method = *p_callee.task_method;
+		std::vector<types::TypeId> params;
+		for (uint32_t i = 0; i < method.param_count; i++) {
+			if (const std::optional<types::TypeId> param = row_type(method.params[i])) {
+				params.push_back(*param);
+			}
+		}
+		const std::optional<types::TypeId> result = row_type(method.result);
+		if (!result || params.size() != method.param_count) {
+			return refute(p_first, p_link, "Calling " + spelled(p_callee.name) + " is not checked yet: the operation table gives it a type the first step does not check.");
+		}
 		if (arguments.size() != method.param_count) {
 			return refute(p_first, p_link, "This method takes " + std::to_string(method.param_count) + " arguments.");
 		}
@@ -1333,11 +1472,10 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 			} else if (arg.index == 0) {
 				value = *p_callee.receiver;
 			} else {
-				const types::TypeId param = row_type(method.params[arg.index - 1]);
-				value = convert(arguments[arg.index - 1], value_of(arguments[arg.index - 1]), param);
+				value = convert(arguments[arg.index - 1], value_of(arguments[arg.index - 1]), params[arg.index - 1]);
 			}
 			if (is_error(value)) {
-				return absorb(p_link, value.type);
+				return absorb(p_link, *value.type);
 			}
 			unify(request.args[i], *value.type, bound);
 			const ops::TypeTerm &form = *ops::find_type_form(request.args[i])->terms;
@@ -1351,9 +1489,8 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 		use.table = k::RowUse::Table::Request;
 		use.row = method.request;
 		use.types = bound;
-		const types::TypeId result = std::string_view(method.result) == "void" ? types_.void_type() : row_type(method.result);
-		settle(p_link, result, { Selection::Kind::TaskMethod, {}, method.request });
-		return { code_.op({ k::OpKind::Ask, code_.use_row(use) }, operands, where), result };
+		settle(p_link, *result, { Selection::Kind::TaskMethod, {}, method.request });
+		return { code_.op({ k::OpKind::Ask, code_.use_row(use) }, operands, where), *result };
 	}
 	if (p_callee.kind == Callee::Kind::EngineSignal) {
 		return refute(p_first, p_link, "A signal cannot be called.");
@@ -1366,6 +1503,18 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 	if (signature.is_static) {
 		return refute(p_first, p_link, "Calling a static function is not checked yet.");
 	}
+	for (const Param &param : signature.params) {
+		if (types_.is_error(param.type)) {
+			// The declaration's error, reported there.
+			return absorb(p_link, param.type);
+		}
+	}
+	if (types_.is_error(*signature.result)) {
+		return absorb(p_link, *signature.result);
+	}
+	if (signature.rest) {
+		return refute(p_first, p_link, "Calling a function that takes a rest parameter is not checked yet.");
+	}
 	if (arguments.size() > signature.params.size() && !signature.rest) {
 		return refute(p_first, p_link, "Too many arguments: " + spelled(p_callee.name) + " takes " + std::to_string(signature.params.size()) + ".");
 	}
@@ -1376,7 +1525,7 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 	const types::TypeId owner = class_type(member.owner);
 	const Value from = receiver(p_callee.receiver, owner, p_first, where);
 	if (is_error(from)) {
-		return absorb(p_link, from.type);
+		return absorb(p_link, *from.type);
 	}
 	if (member.kind == Member::Kind::Method && signature.is_async) {
 		if (!arguments.empty()) {
@@ -1405,7 +1554,7 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 	for (size_t i = 0; i < arguments.size(); i++) {
 		const Value value = convert(arguments[i], value_of(arguments[i]), signature.params[i].type);
 		if (is_error(value)) {
-			return absorb(p_link, value.type);
+			return absorb(p_link, *value.type);
 		}
 		operands.push_back(value.node);
 	}
@@ -1461,7 +1610,7 @@ Value Checker::await_of(NodeIndex p_node) {
 	}
 	if (!signal) {
 		if (is_error(value)) {
-			return absorb(p_node, value.type);
+			return absorb(p_node, *value.type);
 		}
 		return refute(p_node, types_.kind(*value.type) == types::TypeKind::Task ? "Waiting for a task is not checked yet." : "A value of type " + display(*value.type) + " cannot be awaited.");
 	}
@@ -1473,7 +1622,7 @@ Value Checker::await_of(NodeIndex p_node) {
 	const types::TypeId object = class_type(types::ClassRef::of_engine(tables_.names.intern("Object")));
 	const Value source = receiver(signal->receiver, object, operand, site(operand));
 	if (is_error(source)) {
-		return absorb(p_node, source.type);
+		return absorb(p_node, *source.type);
 	}
 	// What the wait gives: nothing for a signal without arguments, else its
 	// one argument (spec §3.4.3).
@@ -1569,28 +1718,39 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 			members.push_back(child);
 		}
 	}
-	k::Builder create({ class_id, k::EntryRef::Role::Create }, independent, {});
+	// Its sites are in the initializers it runs, which are its bodies.
+	std::vector<const outline::BodyRef *> initializers(members.size(), nullptr);
+	std::vector<base::BodyId> create_bodies;
+	for (size_t m = 0; m < members.size(); m++) {
+		const outline::Decl &decl = p_outline.decls[members[m]];
+		for (uint32_t i = 0; i < decl.body_count; i++) {
+			const outline::BodyRef &body = p_outline.bodies[decl.first_body + i];
+			if (body.id.role == base::BodyRole::Initializer) {
+				initializers[m] = &body;
+				create_bodies.push_back(body.id);
+			}
+		}
+	}
+	k::Builder create({ class_id, k::EntryRef::Role::Create }, independent, create_bodies);
 	const k::Var ctx = create.param(ctx_name, create.ty({ k::TyKind::Ctx, {}, {}, {} }));
 	k::TyNode self_node;
 	self_node.language = self_type;
 	const k::Var self = create.param(self_name, create.ty(self_node));
 	Sequence steps;
-	std::vector<base::BodyId> create_bodies;
-	for (uint32_t index : members) {
-		const outline::Decl &decl = p_outline.decls[index];
+	uint32_t initializer_index = 0;
+	for (size_t m = 0; m < members.size(); m++) {
+		const outline::Decl &decl = p_outline.decls[members[m]];
+		const outline::BodyRef *initializer = initializers[m];
+		const uint32_t body_index = initializer ? initializer_index++ : k::NONE;
 		const std::optional<Member> member = ask_member(cls, decl.name);
 		if (!member || !member->type || p_types.is_error(*member->type)) {
 			continue;
 		}
 		k::Site where = k::Site::none();
 		NodeId value = k::NONE;
-		for (uint32_t i = 0; i < decl.body_count; i++) {
-			const outline::BodyRef &body = p_outline.bodies[decl.first_body + i];
-			if (body.id.role == base::BodyRole::Initializer) {
-				where = { uint32_t(create_bodies.size()), 0, before[p_file.tree.end_token(body.root)] - before[p_file.tree.begin_token(body.root)] };
-				create_bodies.push_back(body.id);
-				value = create.op({ k::OpKind::Direct, create.use_callee({ decl.id, k::EntryRef::Role::Initializer }) }, { create.atom(ctx), create.atom(self) }, where);
-			}
+		if (initializer) {
+			where = { body_index, 0, before[p_file.tree.end_token(initializer->root)] - before[p_file.tree.begin_token(initializer->root)] };
+			value = create.op({ k::OpKind::Direct, create.use_callee({ decl.id, k::EntryRef::Role::Initializer }) }, { create.atom(ctx), create.atom(self) }, where);
 		}
 		if (value == k::NONE) {
 			const types::TypeKind kind = p_types.kind(*member->type);
@@ -1632,7 +1792,7 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 	if (waiting) {
 		return *waiting;
 	}
-	result.entries.push_back(std::get<k::Entry>(std::move(create).finish(root)));
+	result.entries.push_back(std::move(create).finish(root));
 
 	// Host bridges: the host enters a function that overrides an engine
 	// virtual in its own sync(i) (spec §5.3.1 第 1 类所有者).
@@ -1664,7 +1824,7 @@ std::variant<ClassEntries, Waiting> class_entries(const syntax::ParsedFile &p_fi
 			bridge.output(bridge.ty(type));
 		}
 		const NodeId called = bridge.op({ k::OpKind::Direct, bridge.use_callee({ decl.id, k::EntryRef::Role::Body }) }, operands, k::Site::none());
-		result.entries.push_back(std::get<k::Entry>(std::move(bridge).finish(called)));
+		result.entries.push_back(std::move(bridge).finish(called));
 	}
 	if (waiting) {
 		return *waiting;

@@ -18,12 +18,15 @@
 #include <string>
 #include <vector>
 
-// The function body check (compiler/body/check.h) on the scripts of
-// tests/compiler/body/inputs: each script's Core-E as Lean reads it
-// (lean/CoreE/Text.lean), or, where the script has errors, its diagnostics and
-// recovered entries. The expected text is the script's .expected file next to
-// it. With PETRICHOR_BODY_OUT set to a directory, each script's text is also
-// written there, for the round trip through Lean's `fmt` and `lower`.
+// The function body check (compiler/body/check.h) on scripts.
+//
+// The scripts of tests/compiler/body/inputs are compared whole: a script
+// without errors with its Core-E in tests/core-e/body-<name>.e, which Lean's
+// coree-test reads with its own cases, prints back byte for byte and lowers
+// (lean/MainE.lean), so a Core-E text these tests expect is one Lean takes; a
+// script with errors with <name>.expected next to it, its diagnostics and
+// recovered entries. With PETRICHOR_BODY_OUT set to a directory, each script's
+// text is also written there. The other cases assert what one rule decides.
 
 namespace {
 
@@ -38,6 +41,7 @@ namespace types = petrichor::compiler::types;
 using petrichor::tests::Tables;
 
 const char *const INPUTS = "tests/compiler/body/inputs/";
+const char *const CORE_E = "tests/core-e/body-";
 
 // The engine classes and members the scripts use, as the extension API of
 // Godot 4.8 gives them (thirdparty/godot-cpp/gdextension/extension_api-4-8.json:
@@ -105,107 +109,177 @@ std::string read_file(const std::string &p_path) {
 	return text.str();
 }
 
-// One script, checked as the first step of the vertical slice checks it:
-// every member initializer and function body of the file class, then its
-// creation and host bridges.
-struct Checked {
-	std::string text; // Core-E, or the diagnostics and recovered entries
-	bool clean = false;
+bool contains(const std::string &p_text, const std::string &p_part) {
+	return p_text.find(p_part) != std::string::npos;
+}
+
+struct Script {
+	std::string path;
+	std::string text;
 };
 
-Checked check_script(const std::string &p_source) {
+// Scripts of one project, checked as the first step of the vertical slice
+// checks them: every member initializer and function body of each file
+// class, then its creation and host bridges.
+struct Checked {
+	// Core-E, or the diagnostics and recovered entries. A diagnostic is
+	// written line:column (after its file's path when there are several
+	// files) and as its body's own position, which a hole shows too.
+	std::string text;
+	bool clean = false;
+	std::vector<std::string> messages; // of every diagnostic, in the order of the text
+	std::vector<core_e::Entry> entries; // those without holes, in the order printed
+	// By function name, the facts of the files' function bodies.
+	std::vector<std::pair<std::string, body::BodyFacts>> facts;
+	std::vector<std::shared_ptr<const syntax::ParsedFile>> parsed;
+	std::vector<std::shared_ptr<const outline::Outline>> outlines;
+};
+
+Checked check_scripts(const std::vector<Script> &p_scripts) {
+	Checked result;
 	Tables t;
 	std::shared_ptr<const snapshot::EngineApiTable> engine = engine_table();
-	std::shared_ptr<const syntax::ParsedFile> parsed = petrichor::tests::parse_text(t, p_source);
-	std::shared_ptr<const outline::Outline> outline = outline::build_outline(*parsed, t.tables);
 	snapshot::SnapshotBuilder builder(t.tables.paths, 1, snapshot::Snapshot::View::Disk, engine);
-	snapshot::FileEntry entry;
-	entry.path = parsed->file;
-	entry.kind = snapshot::FileKind::Script;
-	entry.text = parsed->tokens.source_pointer();
-	builder.set_file(entry);
+	for (const Script &script : p_scripts) {
+		result.parsed.push_back(petrichor::tests::parse_text(t, script.text, script.path));
+		result.outlines.push_back(outline::build_outline(*result.parsed.back(), t.tables));
+		snapshot::FileEntry entry;
+		entry.path = result.parsed.back()->file;
+		entry.kind = snapshot::FileKind::Script;
+		entry.text = result.parsed.back()->tokens.source_pointer();
+		builder.set_file(entry);
+	}
 	std::shared_ptr<const snapshot::Snapshot> shot = builder.build();
-	std::shared_ptr<const names::GlobalNames> global = names::GlobalNames::build(*shot, { names::file_classes(*parsed, *outline, t.tables) }, t.tables);
+	std::vector<std::shared_ptr<const names::FileClasses>> classes;
+	std::vector<body::ProjectDeclarations::File> files;
+	for (size_t i = 0; i < p_scripts.size(); i++) {
+		classes.push_back(names::file_classes(*result.parsed[i], *result.outlines[i], t.tables));
+		files.push_back({ result.parsed[i], result.outlines[i] });
+	}
+	std::shared_ptr<const names::GlobalNames> global = names::GlobalNames::build(*shot, classes, t.tables);
 	types::TypeTable type_table(t.tables);
-	body::ProjectDeclarations declarations(*engine, global, { { parsed, outline } }, type_table, t.tables);
+	body::ProjectDeclarations declarations(*engine, global, files, type_table, t.tables);
 	const body::ProjectSpelling spelling(*engine, *global, t.tables);
 
-	// The entries in the order a class's are listed: member initializers, the
-	// creation, functions, host bridges.
-	std::vector<core_e::Entry> initializers, functions;
 	std::string problems;
-	const auto position = [&](uint32_t p_offset) {
-		const base::SourcePosition at = parsed->lines.position(parsed->text().text(), p_offset);
-		return std::to_string(at.line) + ":" + std::to_string(at.column);
-	};
-	for (const base::Diagnostic &diagnostic : parsed->diagnostics) {
-		problems += position(diagnostic.location.span.begin) + ": " + diagnostic.message + "\n";
-	}
-	for (uint32_t decl : outline->children(0)) {
-		const outline::Decl &d = outline->decls[decl];
-		for (uint32_t i = 0; i < d.body_count; i++) {
-			const uint32_t index = d.first_body + i;
-			const base::BodyRole role = outline->bodies[index].id.role;
-			const bool instance_initializer = d.kind == base::DeclKind::Var && !(d.flags & outline::STATIC) && role == base::BodyRole::Initializer;
-			if (!instance_initializer && !(d.kind == base::DeclKind::Func && role == base::BodyRole::FuncBody)) {
-				continue;
-			}
-			body::BodyInput input;
-			input.file = parsed.get();
-			input.outline = outline.get();
-			input.body = index;
-			body::CheckOutcome outcome = body::check_body(input, declarations, type_table, t.tables);
-			body::CheckedBody *checked = std::get_if<body::CheckedBody>(&outcome);
-			REQUIRE(checked);
-			// The body's first syntax token, from which its diagnostics count.
-			std::vector<syntax::TokenIndex> syntax_tokens;
-			for (syntax::TokenIndex token = parsed->tree.begin_token(outline->bodies[index].root); token < parsed->tokens.size(); token++) {
-				if (!syntax::is_trivia(parsed->tokens.kind(token))) {
-					syntax_tokens.push_back(token);
-				}
-			}
-			// Each diagnostic as line:column and as the body's own position, which
-			// a hole of its recovered entry shows too.
-			for (const body::BodyDiagnostic &diagnostic : checked->diagnostics) {
-				const syntax::TokenIndex first = syntax_tokens[std::min<size_t>(diagnostic.first_token, syntax_tokens.size() - 1)];
-				problems += position(parsed->tokens.offset(first)) + " L0_" + std::to_string(diagnostic.first_token) + "_" + std::to_string(diagnostic.end_token) + ": " + diagnostic.message + "\n";
-			}
-			if (core_e::Entry *done = std::get_if<core_e::Entry>(&checked->code)) {
-				(instance_initializer ? initializers : functions).push_back(std::move(*done));
-			} else {
-				problems += "\n" + core_e::dump(std::get<core_e::RecoveredEntry>(checked->code), type_table, t.tables, spelling) + "\n";
+	const auto position = [&](base::FileId p_file, uint32_t p_offset) {
+		for (size_t i = 0; i < p_scripts.size(); i++) {
+			const syntax::ParsedFile &parsed = *result.parsed[i];
+			if (parsed.file == p_file) {
+				const base::SourcePosition at = parsed.lines.position(parsed.text().text(), p_offset);
+				return (p_scripts.size() > 1 ? p_scripts[i].path + " " : "") + std::to_string(at.line) + ":" + std::to_string(at.column);
 			}
 		}
+		return std::string("?");
+	};
+	const auto problem = [&](const std::string &p_where, const std::string &p_message) {
+		problems += p_where + ": " + p_message + "\n";
+		result.messages.push_back(p_message);
+	};
+	// Each class's entries in the order they are listed: member initializers,
+	// the creation, functions, host bridges.
+	for (size_t f = 0; f < p_scripts.size(); f++) {
+		const syntax::ParsedFile &parsed = *result.parsed[f];
+		const outline::Outline &out = *result.outlines[f];
+		for (const base::Diagnostic &diagnostic : parsed.diagnostics) {
+			problem(position(parsed.file, diagnostic.location.span.begin), diagnostic.message);
+		}
+		std::vector<core_e::Entry> initializers, functions;
+		for (uint32_t decl : out.children(0)) {
+			const outline::Decl &d = out.decls[decl];
+			for (uint32_t i = 0; i < d.body_count; i++) {
+				const uint32_t index = d.first_body + i;
+				const base::BodyRole role = out.bodies[index].id.role;
+				const bool instance_initializer = d.kind == base::DeclKind::Var && !(d.flags & outline::STATIC) && role == base::BodyRole::Initializer;
+				if (!instance_initializer && !(d.kind == base::DeclKind::Func && role == base::BodyRole::FuncBody)) {
+					continue;
+				}
+				body::BodyInput input;
+				input.file = &parsed;
+				input.outline = &out;
+				input.body = index;
+				body::CheckOutcome outcome = body::check_body(input, declarations, type_table, t.tables);
+				body::CheckedBody *checked = std::get_if<body::CheckedBody>(&outcome);
+				REQUIRE(checked);
+				// A diagnostic counts tokens from the first of the entry's body it is
+				// in: the function's own, or a parameter's default value.
+				const std::vector<base::BodyId> &bodies = std::visit([](const auto &p_code) -> const std::vector<base::BodyId> & { return p_code.head().bodies; }, checked->code);
+				for (const body::BodyDiagnostic &diagnostic : checked->diagnostics) {
+					const outline::BodyRef &from = *std::find_if(out.bodies.begin(), out.bodies.end(), [&](const outline::BodyRef &p_body) { return p_body.id == bodies[diagnostic.body]; });
+					std::vector<syntax::TokenIndex> syntax_tokens;
+					for (syntax::TokenIndex token = parsed.tree.begin_token(from.root); token < parsed.tokens.size(); token++) {
+						if (!syntax::is_trivia(parsed.tokens.kind(token))) {
+							syntax_tokens.push_back(token);
+						}
+					}
+					const syntax::TokenIndex first = syntax_tokens[std::min<size_t>(diagnostic.first_token, syntax_tokens.size() - 1)];
+					problem(position(parsed.file, parsed.tokens.offset(first)) + " L" + std::to_string(diagnostic.body) + "_" + std::to_string(diagnostic.first_token) + "_" + std::to_string(diagnostic.end_token), diagnostic.message);
+				}
+				if (d.kind == base::DeclKind::Func) {
+					result.facts.emplace_back(std::string(t.tables.names.text(d.name)), checked->facts);
+				}
+				if (core_e::Entry *done = std::get_if<core_e::Entry>(&checked->code)) {
+					(instance_initializer ? initializers : functions).push_back(std::move(*done));
+				} else {
+					problems += "\n" + core_e::dump(std::get<core_e::RecoveredEntry>(checked->code), type_table, t.tables, spelling) + "\n";
+				}
+			}
+		}
+		std::variant<body::ClassEntries, body::Waiting> made = body::class_entries(parsed, out, 0, declarations, type_table, t.tables);
+		REQUIRE(std::holds_alternative<body::ClassEntries>(made));
+		body::ClassEntries &class_made = std::get<body::ClassEntries>(made);
+		for (const base::Diagnostic &diagnostic : class_made.diagnostics) {
+			problem(position(diagnostic.location.file, diagnostic.location.span.begin), diagnostic.message);
+		}
+		std::vector<core_e::Entry> bridges;
+		for (size_t i = 0; i < class_made.entries.size(); i++) {
+			if (core_e::Entry *done = std::get_if<core_e::Entry>(&class_made.entries[i])) {
+				(i == 0 ? initializers : bridges).push_back(std::move(*done));
+			} else {
+				problems += "\n" + core_e::dump(std::get<core_e::RecoveredEntry>(class_made.entries[i]), type_table, t.tables, spelling) + "\n";
+			}
+		}
+		result.entries.insert(result.entries.end(), std::make_move_iterator(initializers.begin()), std::make_move_iterator(initializers.end()));
+		result.entries.insert(result.entries.end(), std::make_move_iterator(functions.begin()), std::make_move_iterator(functions.end()));
+		result.entries.insert(result.entries.end(), std::make_move_iterator(bridges.begin()), std::make_move_iterator(bridges.end()));
 	}
-	std::variant<body::ClassEntries, body::Waiting> made = body::class_entries(*parsed, *outline, 0, declarations, type_table, t.tables);
-	REQUIRE(std::holds_alternative<body::ClassEntries>(made));
-	std::vector<core_e::Entry> &class_made = std::get<body::ClassEntries>(made).entries;
-	std::vector<core_e::Entry> entries = std::move(initializers);
-	entries.push_back(std::move(class_made.front()));
-	entries.insert(entries.end(), std::make_move_iterator(functions.begin()), std::make_move_iterator(functions.end()));
-	entries.insert(entries.end(), std::make_move_iterator(class_made.begin() + 1), std::make_move_iterator(class_made.end()));
+	std::string declared;
 	for (const base::Diagnostic &diagnostic : declarations.diagnostics()) {
-		problems = position(diagnostic.location.span.begin) + ": " + diagnostic.message + "\n" + problems;
+		declared += position(diagnostic.location.file, diagnostic.location.span.begin) + ": " + diagnostic.message + "\n";
+		result.messages.insert(result.messages.begin(), diagnostic.message);
 	}
+	problems = declared + problems;
 	if (!problems.empty()) {
 		// One newline at the end, as the expected files keep it.
 		while (problems.size() > 1 && problems.compare(problems.size() - 2, 2, "\n\n") == 0) {
 			problems.pop_back();
 		}
-		return { problems, false };
+		result.text = problems;
+		return result;
 	}
-	return { core_e::print(core_e::Program(std::move(entries)), type_table, t.tables, spelling), true };
+	result.text = core_e::print(core_e::Program(result.entries), type_table, t.tables, spelling);
+	result.clean = true;
+	return result;
 }
 
-void check_input(const std::string &p_name) {
+Checked check_script(const std::string &p_source) {
+	return check_scripts({ { "res://test.pet", p_source } });
+}
+
+Checked check_input_checked(const std::string &p_name) {
 	const std::string source = read_file(INPUTS + p_name + ".pet");
 	REQUIRE(!source.empty());
-	const Checked checked = check_script(source);
+	return check_script(source);
+}
+
+// Checks tests/compiler/body/inputs/<name>.pet and compares it whole.
+void check_input(const std::string &p_name) {
+	const Checked checked = check_input_checked(p_name);
 	if (const char *out = std::getenv("PETRICHOR_BODY_OUT")) {
 		std::ofstream(std::string(out) + "/" + p_name + (checked.clean ? ".e" : ".out"), std::ios::binary) << checked.text;
 	}
 	INFO(p_name);
-	CHECK(checked.text == read_file(INPUTS + p_name + ".expected"));
+	CHECK(checked.text == read_file(checked.clean ? CORE_E + p_name + ".e" : INPUTS + p_name + ".expected"));
 }
 
 } // namespace
@@ -248,4 +322,119 @@ TEST_CASE("names the compiler makes cannot be written, and no variable prints as
 
 TEST_CASE("identifiers keep their text, non-ASCII ones too") {
 	check_input("s07-unicode");
+}
+
+// Each case below asserts what one rule decides.
+
+namespace {
+
+// A script of one class with one function `f` whose body is `p_body`, one
+// statement per line.
+std::string function_script(const std::string &p_body, const std::string &p_header = "async func f(a: bool) -> int:") {
+	return "class_name Fz extends Node\n\nvar count: int = 0\n\n" + p_header + "\n\t" + p_body + "\n\treturn 1\n";
+}
+
+const body::BodyFacts &facts_of(const Checked &p_checked, const std::string &p_function) {
+	const auto found = std::find_if(p_checked.facts.begin(), p_checked.facts.end(), [&](const auto &p_facts) { return p_facts.first == p_function; });
+	REQUIRE(found != p_checked.facts.end());
+	return found->second;
+}
+
+// The first node of kind `p_kind` in the body of function `p_function` of the
+// first script whose source text is `p_text`, as its local index in that body.
+uint32_t local_of(const Checked &p_checked, const std::string &p_function, syntax::NodeKind p_kind, const std::string &p_text, size_t p_skip = 0) {
+	const syntax::ParsedFile &parsed = *p_checked.parsed[0];
+	const outline::Outline &out = *p_checked.outlines[0];
+	for (uint32_t decl : out.children(0)) {
+		const outline::Decl &d = out.decls[decl];
+		if (d.kind != base::DeclKind::Func || parsed.tokens.text(syntax::name_token(parsed.tree, parsed.tokens, d.node)) != p_function) {
+			continue;
+		}
+		for (uint32_t i = 0; i < d.body_count; i++) {
+			const outline::BodyRef &body = out.bodies[d.first_body + i];
+			if (body.id.role != base::BodyRole::FuncBody) {
+				continue;
+			}
+			for (syntax::NodeIndex at = body.root; at < body.root + parsed.tree.subtree_size(body.root); at++) {
+				const base::Span span = parsed.tree.span(parsed.tokens, at);
+				if (parsed.tree.kind(at) == p_kind && parsed.text().text().substr(span.begin, span.end - span.begin) == p_text && p_skip-- == 0) {
+					return syntax::local_index(body.root, at);
+				}
+			}
+		}
+	}
+	FAIL("no such node");
+	return 0;
+}
+
+} // namespace
+
+TEST_CASE("a member link without its name is the parser's error alone") {
+	// Review cases z06, z07, y31-y36 and y38-y40 (C:/Petrichor/local/work/
+	// 2026-12-21-front-review/raw/cases): each crashed the check at 9352baac.
+	for (const char *statement : { "self.", "get_tree().", "self. = 1", "await self.", "await get_tree().", "count = self.", "var q := self.", "self.(1)", "get_tree().(1)", "self..count" }) {
+		INFO(statement);
+		const Checked checked = check_script(function_script(statement));
+		REQUIRE(checked.messages.size() == 1);
+		CHECK(contains(checked.messages[0], "Expected a member name"));
+	}
+}
+
+TEST_CASE("a function with a rest parameter is refused where it is declared, and calls to it are not checked further") {
+	// Review cases f03 and f06: the calls read past the parameters.
+	for (const char *params : { "a: int, ...xs: Array[int]", "...xs: Array[int]" }) {
+		INFO(params);
+		const Checked checked = check_script(std::string("class_name Rest extends Node\n\nfunc f(") + params + ") -> int:\n\treturn 1\n\nfunc g() -> int:\n\treturn f(1, 2, 3)\n");
+		CHECK(checked.messages == std::vector<std::string>{ "A rest parameter is not checked yet." });
+	}
+}
+
+TEST_CASE("a name declared twice in a class is reported, and code that needs it is a hole") {
+	// Review case b05: the function became a hole with no diagnostic.
+	const Checked checked = check_script("class_name Dup extends Node\n\nvar foo: int = 1\n\nfunc foo() -> int:\n\treturn 2\n\nfunc bar() -> int:\n\treturn foo\n");
+	CHECK(checked.messages == std::vector<std::string>{ "\"foo\" is already declared in this class." });
+	CHECK(contains(checked.text, "5:6: \"foo\" is already declared in this class."));
+	// `bar` reads `foo`: a recovered entry, which only an entry with a hole is.
+	CHECK(contains(checked.text, "\nscript.Dup.bar("));
+}
+
+TEST_CASE("a call of a utility function's name is refused as not checked yet") {
+	// Review case a05: `print` was reported as not declared.
+	CHECK(check_script(function_script("print(1)", "func f(a: bool) -> int:")).messages == std::vector<std::string>{ "Calling the utility function \"print\" is not checked yet." });
+	CHECK(check_script(function_script("var p := len", "func f(a: bool) -> int:")).messages == std::vector<std::string>{ "Using the utility function \"len\" as a value is not checked yet." });
+	CHECK(check_script(function_script("var n := Node", "func f(a: bool) -> int:")).messages == std::vector<std::string>{ "Using the class \"Node\" as a value is not checked yet." });
+}
+
+TEST_CASE("a read of a local selects its declaration, and a conversion keeps the type the value is read with") {
+	const Checked checked = check_script("class_name Sel extends Node\n\nfunc f(a: int) -> Object:\n\tvar x := a\n\tx += 1\n\treturn self\n");
+	REQUIRE(checked.clean);
+	const body::BodyFacts &facts = facts_of(checked, "f");
+	const auto selection = [&](uint32_t p_local) {
+		const body::NodeFacts *at = facts.at(p_local);
+		REQUIRE(at);
+		REQUIRE(std::holds_alternative<body::Settled<body::Reading>>(at->reading));
+		return std::get<body::Settled<body::Reading>>(at->reading).value;
+	};
+	const uint32_t declaration = local_of(checked, "f", syntax::NodeKind::VarDecl, "var x := a");
+	CHECK(selection(declaration).selection.kind == body::Selection::Kind::Local);
+	CHECK(selection(declaration).selection.local == declaration);
+	// The parameter `a` read in the initializer, and `x` written by `x += 1`.
+	CHECK(selection(local_of(checked, "f", syntax::NodeKind::Name, "a")).selection.kind == body::Selection::Kind::Parameter);
+	CHECK(selection(local_of(checked, "f", syntax::NodeKind::Name, "a")).selection.local == 0);
+	CHECK(selection(local_of(checked, "f", syntax::NodeKind::Name, "x")).selection.local == declaration);
+	// `self` is read as its class and taken to Object by an upcast.
+	const body::Reading self = selection(local_of(checked, "f", syntax::NodeKind::SelfExpr, "self"));
+	CHECK(self.conversion.kind == body::Conversion::Kind::Upcast);
+	CHECK(self.type != *self.conversion.to);
+	CHECK(self.type == *self.conversion.from);
+}
+
+TEST_CASE("the creation entry's sites are in the initializers it runs") {
+	// Review finding 18: class.new wrote @L0_0_1 with no body 0.
+	const Checked checked = check_input_checked("counter");
+	const auto create = std::find_if(checked.entries.begin(), checked.entries.end(), [](const core_e::Entry &p_entry) { return p_entry.head().ref.role == core_e::EntryRef::Role::Create; });
+	REQUIRE(create != checked.entries.end());
+	REQUIRE(create->head().bodies.size() == 1);
+	CHECK(create->head().bodies[0].role == base::BodyRole::Initializer);
+	CHECK(contains(checked.text, "op[direct script.Counter.var.count](ctx, self) @L0_0_1"));
 }

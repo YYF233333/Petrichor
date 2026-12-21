@@ -9,32 +9,33 @@ void Round::read(uint32_t p_local, Judgment<Reading> p_judgment) {
 	readings_.emplace_back(p_local, std::move(p_judgment));
 }
 
-GroupSolver::GroupSolver(core_e::Builder &p_code, std::function<base::Location(uint32_t)> p_place) :
-		code_(&p_code), place_(std::move(p_place)) {}
+void Round::convert(uint32_t p_local, types::TypeId p_from, const Conversion &p_conversion) {
+	for (auto at = readings_.rbegin(); at != readings_.rend(); ++at) {
+		if (at->first != p_local) {
+			continue;
+		}
+		if (Settled<Reading> *settled = std::get_if<Settled<Reading>>(&at->second)) {
+			settled->value.conversion = p_conversion;
+			return;
+		}
+		break;
+	}
+	read(p_local, Settled<Reading>{ { p_from, {}, p_conversion } });
+}
+
+GroupSolver::GroupSolver(core_e::Builder &p_code) :
+		code_(&p_code) {}
 
 Committed GroupSolver::commit(Round &p_round) {
 	Committed committed;
-	for (auto &[local, judgment] : p_round.readings_) {
-		if (const Pending *pending = std::get_if<Pending>(&judgment)) {
-			(void)pending;
-			committed.readings_.emplace_back(local, Refuted{ p_round.diagnostics_.error(place_(local), "The type here depends on itself; write it.") });
-		} else if (auto *settled = std::get_if<Settled<Reading>>(&judgment)) {
-			committed.readings_.emplace_back(local, *settled);
-		} else if (std::holds_alternative<Unreachable>(judgment)) {
-			committed.readings_.emplace_back(local, Unreachable{});
-		} else {
-			committed.readings_.emplace_back(local, std::get<Refuted>(judgment));
-		}
-	}
+	committed.readings_ = std::move(p_round.readings_);
 	committed.diagnostics_ = p_round.diagnostics_.take();
 	committed.flow_ = p_round.out_ ? std::move(*p_round.out_) : std::move(p_round.flow_);
 	committed.fragment_ = p_round.fragment_;
 	if (!open_.empty()) {
 		// Committed into the round around it, with which it stays or goes.
 		Round &outer = *open_.back();
-		for (const auto &[local, final] : committed.readings_) {
-			std::visit([&, local = local](const auto &p_answer) { outer.readings_.emplace_back(local, p_answer); }, final);
-		}
+		outer.readings_.insert(outer.readings_.end(), committed.readings_.begin(), committed.readings_.end());
 		for (const base::Diagnostic &diagnostic : committed.diagnostics_) {
 			outer.diagnostics_.report(diagnostic);
 		}
@@ -42,8 +43,7 @@ Committed GroupSolver::commit(Round &p_round) {
 	return committed;
 }
 
-Committed GroupSolver::single(GroupKind p_kind, const Flow &p_flow, const RoundFn &p_round) {
-	(void)p_kind;
+Committed GroupSolver::single(const Flow &p_flow, const RoundFn &p_round) {
 	Round round(*code_, p_flow);
 	open_.push_back(&round);
 	p_round(round);

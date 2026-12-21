@@ -177,7 +177,6 @@ struct StaticArg {
 		Fault, // `index`: a row of ops::FAULTS
 		Entry, // `entry`
 		EngineSignal, // `engine_class`, `engine_name`
-		ScriptSignal, // `decl`
 	};
 	Kind kind = Kind::None;
 	base::DeclId decl;
@@ -222,16 +221,13 @@ struct RowUse {
 	EngineRow engine; // Engine
 };
 
-// The static choice inside `op[...]` (spec §8.2.1 selected_op).
+// The static choice inside `op[...]` (spec §8.2.1 selected_op), those the
+// first step makes.
 enum class OpKind : uint8_t {
 	Prim, // `ref`: a row of ops::PRIMS
-	Full, // Full[B]: `ref` is the Ty of Empty+B
-	Empty, // Empty[B]: likewise
 	Load, // `ref`: one of the entry's rows (Code::rows), a storage family
 	SwapIn,
-	SwapOut,
 	Ask, // `ref`: one of the entry's rows, a request
-	// The two below are not in Lean's Core-E yet.
 	Direct, // direct(f): `ref` is one of the entry's callees (Code::callees)
 	View, // a value-keeping upcast (spec §3.1.1 第 1 项): `ref` is the target Ty
 };
@@ -239,14 +235,6 @@ enum class OpKind : uint8_t {
 struct Op {
 	OpKind kind = OpKind::Prim;
 	uint32_t ref = NONE;
-};
-
-// Where a `join` parameter whose type has a holding takes its argument's
-// (spec §8.2.1): after the holdings the `join` was entered with, or in the
-// place of `x`'s (`at x`). Whether it takes one follows from its type.
-enum class Hold : uint8_t {
-	After,
-	At,
 };
 
 // A hole of the recovery representation: where an expression's reading was
@@ -288,11 +276,12 @@ struct Arm {
 	NodeId body = NONE;
 };
 
+// A `join` parameter. One whose type has a holding takes its argument's
+// after the holdings the `join` was entered with (spec §8.2.1); `at x` is
+// added when the first step needs it.
 struct JoinParam {
 	Var var;
 	Ty ty;
-	Hold hold = Hold::After;
-	Var at; // At
 };
 
 struct JoinDef {

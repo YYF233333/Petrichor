@@ -39,6 +39,33 @@ std::optional<types::BuiltinType> builtin_named(std::string_view p_name) {
 	return std::nullopt;
 }
 
+// The class a class extends: an engine class's parent; for a script class,
+// what its `extends` names, or RefCounted for none (spec §2.1 第 1 项); none
+// for Object and an `extends` that names nothing, which S3 reports.
+std::optional<types::ClassRef> base_class(const snapshot::EngineApiTable &p_engine, const names::GlobalNames &p_names, base::ProjectTables &p_tables, const types::ClassRef &p_class) {
+	if (p_class.origin == types::ClassRef::Origin::Engine) {
+		const snapshot::EngineClass *cls = p_engine.find_class(p_tables.names.text(p_class.engine));
+		if (!cls || cls->parent.empty()) {
+			return std::nullopt;
+		}
+		return types::ClassRef::of_engine(p_tables.names.intern(cls->parent));
+	}
+	const names::BaseRef base = p_names.base_of(p_class.script);
+	switch (base.kind) {
+		case names::BaseRef::Kind::Class:
+			return base.cls;
+		case names::BaseRef::Kind::Default:
+			return types::ClassRef::of_engine(p_tables.names.intern("RefCounted"));
+		case names::BaseRef::Kind::Unresolved:
+			break;
+	}
+	return std::nullopt;
+}
+
+// The utility functions of spec §3.5.3 that the target's API does not list
+// (builtin_api.h find_utility() has those): the language's own.
+const char *const LANGUAGE_UTILITIES[] = { "len", "char", "ord", "print_debug", "print_stack", "get_stack", "range" };
+
 } // namespace
 
 ProjectDeclarations::ProjectDeclarations(const snapshot::EngineApiTable &p_engine, std::shared_ptr<const names::GlobalNames> p_names, std::vector<File> p_files, types::TypeTable &p_types, base::ProjectTables &p_tables) :
@@ -54,24 +81,7 @@ const ProjectDeclarations::File *ProjectDeclarations::file(base::FileId p_file) 
 }
 
 std::optional<types::ClassRef> ProjectDeclarations::base_of(const types::ClassRef &p_class) {
-	if (p_class.origin == types::ClassRef::Origin::Engine) {
-		const snapshot::EngineClass *cls = engine_->find_class(tables_->names.text(p_class.engine));
-		if (!cls || cls->parent.empty()) {
-			return std::nullopt;
-		}
-		return types::ClassRef::of_engine(tables_->names.intern(cls->parent));
-	}
-	const names::BaseRef base = names_->base_of(p_class.script);
-	switch (base.kind) {
-		case names::BaseRef::Kind::Class:
-			return base.cls;
-		case names::BaseRef::Kind::Default:
-			// Spec §2.1 第 1 项.
-			return types::ClassRef::of_engine(tables_->names.intern("RefCounted"));
-		case names::BaseRef::Kind::Unresolved:
-			break;
-	}
-	return std::nullopt;
+	return base_class(*engine_, *names_, *tables_, p_class);
 }
 
 bool ProjectDeclarations::derives(types::ClassRef p_class, types::ClassRef p_base) {
@@ -283,59 +293,91 @@ types::TypeId ProjectDeclarations::declared_type(const File &p_file, uint32_t p_
 
 std::optional<Member> ProjectDeclarations::script_member(const File &p_file, uint32_t p_decl, base::NameId p_name) {
 	const outline::Outline &out = *p_file.outline;
+	std::vector<uint32_t> found;
 	for (uint32_t child : out.children(p_decl)) {
 		const outline::Decl &decl = out.decls[child];
-		if (decl.name != p_name) {
-			continue;
+		const bool member = decl.kind == base::DeclKind::Var || decl.kind == base::DeclKind::Const || decl.kind == base::DeclKind::Func || decl.kind == base::DeclKind::Signal;
+		if (member && decl.name == p_name) {
+			found.push_back(child);
 		}
-		Member member;
-		member.owner = types::ClassRef::of_script(out.decls[p_decl].id);
-		member.decl = decl.id;
-		member.is_static = (decl.flags & outline::STATIC) != 0;
-		switch (decl.kind) {
-			case base::DeclKind::Var: {
-				member.kind = Member::Kind::Var;
-				member.type = declared_type(p_file, child);
-				bool accessors = decl.setter_function.is_valid() || decl.getter_function.is_valid();
-				for (uint32_t i = 0; i < decl.body_count; i++) {
-					const base::BodyRole role = out.bodies[decl.first_body + i].id.role;
-					accessors = accessors || role == base::BodyRole::Setter || role == base::BodyRole::Getter;
-				}
-				member.backing_slot = !accessors;
-			} break;
-			case base::DeclKind::Const:
-				member.kind = Member::Kind::Const;
-				member.type = declared_type(p_file, child);
-				break;
-			case base::DeclKind::Func: {
-				member.kind = Member::Kind::Method;
-				Signature &signature = member.signature;
-				for (uint32_t i = 0; i < decl.param_count; i++) {
-					const outline::Param &param = out.params[decl.first_param + i];
-					const types::TypeId type = param.type.node != syntax::NO_NODE ? resolve_or_report(p_file, param.type.node, false) : types_->variant();
-					signature.params.push_back({ param.name, type, param.default_body != outline::NONE });
-					signature.rest = signature.rest || param.rest;
-				}
-				// A function without `->` returns nothing (spec §2.2).
-				signature.result = decl.type.node != syntax::NO_NODE ? resolve_or_report(p_file, decl.type.node, true) : types_->void_type();
-				signature.is_async = (decl.flags & outline::ASYNC) != 0;
-				signature.is_static = member.is_static;
-			} break;
-			case base::DeclKind::Signal: {
-				member.kind = Member::Kind::Signal;
-				std::vector<types::TypeId> params;
-				for (uint32_t i = 0; i < decl.param_count; i++) {
-					const outline::Param &param = out.params[decl.first_param + i];
-					params.push_back(param.type.node != syntax::NO_NODE ? resolve_or_report(p_file, param.type.node, false) : types_->variant());
-				}
-				member.type = types_->signal(params);
-			} break;
-			default:
-				continue;
-		}
-		return member;
 	}
-	return std::nullopt;
+	if (found.empty()) {
+		return std::nullopt;
+	}
+	const outline::Decl &decl = out.decls[found[0]];
+	Member member;
+	member.owner = types::ClassRef::of_script(out.decls[p_decl].id);
+	member.decl = decl.id;
+	member.is_static = (decl.flags & outline::STATIC) != 0;
+	switch (decl.kind) {
+		case base::DeclKind::Var: {
+			member.kind = Member::Kind::Var;
+			member.type = declared_type(p_file, found[0]);
+			bool accessors = decl.setter_function.is_valid() || decl.getter_function.is_valid();
+			for (uint32_t i = 0; i < decl.body_count; i++) {
+				const base::BodyRole role = out.bodies[decl.first_body + i].id.role;
+				accessors = accessors || role == base::BodyRole::Setter || role == base::BodyRole::Getter;
+			}
+			member.backing_slot = !accessors;
+		} break;
+		case base::DeclKind::Const:
+			member.kind = Member::Kind::Const;
+			member.type = declared_type(p_file, found[0]);
+			break;
+		case base::DeclKind::Func: {
+			member.kind = Member::Kind::Method;
+			Signature &signature = member.signature;
+			for (uint32_t i = 0; i < decl.param_count; i++) {
+				const outline::Param &param = out.params[decl.first_param + i];
+				types::TypeId type = types_->variant();
+				if (param.rest) {
+					const std::optional<types::TypeId> reported = known(p_file, param.node);
+					type = reported ? *reported : report(p_file, param.node, "A rest parameter is not checked yet.");
+				} else if (param.type.node != syntax::NO_NODE) {
+					type = resolve_or_report(p_file, param.type.node, false);
+				}
+				signature.params.push_back({ param.name, type, param.default_body != outline::NONE });
+				signature.rest = signature.rest || param.rest;
+			}
+			// A function without `->` returns nothing (spec §2.2).
+			signature.result = decl.type.node != syntax::NO_NODE ? resolve_or_report(p_file, decl.type.node, true) : types_->void_type();
+			signature.is_async = (decl.flags & outline::ASYNC) != 0;
+			signature.is_static = member.is_static;
+		} break;
+		default: {
+			member.kind = Member::Kind::Signal;
+			std::vector<types::TypeId> params;
+			for (uint32_t i = 0; i < decl.param_count; i++) {
+				const outline::Param &param = out.params[decl.first_param + i];
+				params.push_back(param.type.node != syntax::NO_NODE ? resolve_or_report(p_file, param.type.node, false) : types_->variant());
+			}
+			member.type = types_->signal(params);
+		} break;
+	}
+	if (found.size() > 1) {
+		// A name declared more than once in a class means none of them: each
+		// later declaration is reported, once, and the name reads as the error
+		// type, so that no code built on it is taken as checked.
+		const syntax::SyntaxTree &tree = p_file.parsed->tree;
+		const syntax::TokenArray &tokens = p_file.parsed->tokens;
+		const auto at_name = [&](const outline::Decl &p_decl) -> base::Location {
+			const syntax::TokenIndex name = syntax::name_token(tree, tokens, p_decl.node);
+			const base::Span span = name == syntax::NO_TOKEN ? tree.span(tokens, p_decl.node) : base::Span{ tokens.offset(name), tokens.offset(name) + uint32_t(tokens.text(name).size()) };
+			return { p_file.outline->file, p_file.parsed->text().fingerprint(), span };
+		};
+		types::TypeId error = types_->void_type();
+		for (size_t i = 1; i < found.size(); i++) {
+			const outline::Decl &again = out.decls[found[i]];
+			const std::optional<types::TypeId> reported = known(p_file, again.node);
+			const std::string message = "\"" + std::string(tables_->names.text(p_name)) + "\" is already declared in this class.";
+			error = reported ? *reported : remember(p_file, again.node, types_->error(diagnostics_.error(at_name(again), message, { { at_name(decl), "It is declared here first." } })));
+		}
+		member.type = error;
+		if (member.kind == Member::Kind::Method) {
+			member.signature.result = error;
+		}
+	}
+	return member;
 }
 
 types::TypeId ProjectDeclarations::engine_type(const snapshot::EngineType &p_type, bool p_result) {
@@ -456,29 +498,21 @@ Read<std::optional<Member>> ProjectDeclarations::member(const types::ClassRef &p
 }
 
 Read<std::optional<Global>> ProjectDeclarations::global(base::NameId p_name) {
-	const std::vector<names::GlobalName> &meanings = names_->lookup(p_name);
-	if (meanings.size() != 1) {
-		return std::optional<Global>();
-	}
-	const names::GlobalName &meaning = meanings.front();
-	if (meaning.kind != names::GlobalName::Kind::Class && meaning.kind != names::GlobalName::Kind::EngineClass) {
-		return std::optional<Global>();
-	}
 	Global global;
-	global.kind = Global::Kind::Class;
-	global.cls = meaning.cls;
 	global.name = p_name;
-	return std::optional<Global>(global);
-}
-
-Read<std::optional<std::vector<types::TypeId>>> ProjectDeclarations::engine_signal(base::NameId p_class, base::NameId p_name) {
-	const std::optional<Member> found = engine_member(std::string(tables_->names.text(p_class)), p_name);
-	if (!found || found->kind != Member::Kind::EngineSignal) {
-		return std::optional<std::vector<types::TypeId>>();
+	const std::vector<names::GlobalName> &meanings = names_->lookup(p_name);
+	if (meanings.size() == 1 && (meanings.front().kind == names::GlobalName::Kind::Class || meanings.front().kind == names::GlobalName::Kind::EngineClass)) {
+		global.kind = Global::Kind::Class;
+		global.cls = meanings.front().cls;
+		return std::optional<Global>(global);
 	}
-	uint32_t count = 0;
-	const types::TypeId *params = types_->children(*found->type, count);
-	return std::optional<std::vector<types::TypeId>>(std::vector<types::TypeId>(params, params + count));
+	const std::string_view text = tables_->names.text(p_name);
+	const bool language = std::find(std::begin(LANGUAGE_UTILITIES), std::end(LANGUAGE_UTILITIES), text) != std::end(LANGUAGE_UTILITIES);
+	if (language || builtin::find_utility(text)) {
+		global.kind = Global::Kind::Utility;
+		return std::optional<Global>(global);
+	}
+	return std::optional<Global>();
 }
 
 Read<bool> ProjectDeclarations::keeps_value(types::TypeId p_from, types::TypeId p_to) {
@@ -584,24 +618,7 @@ std::string ProjectSpelling::entry_name(const core_e::EntryRef &p_entry) const {
 }
 
 std::optional<types::ClassRef> ProjectSpelling::base(const types::ClassRef &p_class) const {
-	if (p_class.origin == types::ClassRef::Origin::Engine) {
-		const snapshot::EngineClass *cls = engine_.find_class(tables_.names.text(p_class.engine));
-		if (!cls || cls->parent.empty()) {
-			return std::nullopt;
-		}
-		return types::ClassRef::of_engine(tables_.names.intern(cls->parent));
-	}
-	const names::BaseRef base = names_.base_of(p_class.script);
-	switch (base.kind) {
-		case names::BaseRef::Kind::Class:
-			return base.cls;
-		case names::BaseRef::Kind::Default:
-			// Spec §2.1 第 1 项.
-			return types::ClassRef::of_engine(tables_.names.intern("RefCounted"));
-		case names::BaseRef::Kind::Unresolved:
-			break;
-	}
-	return std::nullopt;
+	return base_class(engine_, names_, tables_, p_class);
 }
 
 std::optional<types::ClassRef> ProjectSpelling::engine_class(std::string_view p_name) const {

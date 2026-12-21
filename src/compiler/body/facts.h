@@ -7,26 +7,22 @@
 // readings.
 //
 // Only committed groups enter (add() takes judgment.h Committed), so no
-// reading of a dropped round, and nothing pending, is ever read from here.
+// reading of a dropped round is ever read from here.
 
 #include "compiler/body/judgment.h"
 #include "compiler/syntax/cst.h"
 #include "compiler/types/type.h"
 
 #include <cstdint>
-#include <optional>
 #include <vector>
 
 namespace petrichor::compiler::body {
 
-// What tools ask of one node.
+// What tools ask of one node: for hover, go to, references and rename, its
+// type where it is read, and what it selects.
 struct NodeFacts {
 	uint32_t local = 0;
-	// Hover, go to, references, rename: its type where it is read, and what
-	// it selects.
-	Final<Reading> reading;
-	// Completion: the type its position expects, when it has a target.
-	std::optional<types::TypeId> expected;
+	Judgment<Reading> reading;
 };
 
 class BodyFacts {
