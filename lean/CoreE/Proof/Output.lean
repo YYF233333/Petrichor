@@ -123,6 +123,9 @@ structure JoinOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
     (∀ y ∈ d.2.ys, y ∉ c.live) ∧ d.2.ys.Nodup ∧
     W d.2.info.block.toNat = some (defCfg c atK d.1.2.1 d.1.2.2 d.2 plans b live)
   apart : ∀ d ∈ plans, ∀ d' ∈ plans, d ≠ d' → ∀ y ∈ d.ys, y ∉ d'.ys
+  /-- A definition takes over each held position at most once (`gen`
+  compares the positions the `at` names resolve to). -/
+  once : ∀ d ∈ defs.zip plans, ∀ z, d.2.info.modes.count (.at z) ≤ 1
   /-- What a definition's block carries besides its parameters: what its
   start can read, the merge's `live` among it, so a jump to it keeps them. -/
   uses : ∀ d ∈ defs.zip plans,
