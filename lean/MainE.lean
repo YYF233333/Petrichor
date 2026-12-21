@@ -156,7 +156,7 @@ runtime slots. -/
 def counterStore (xs : List ((String × List Value) × Value)) : Store :=
   let idx (n : String) : UInt32 :=
     match n with
-    | "member.script.Counter.count" => 0 | "rt.binding_live" => 1 | "rt.object_alive" => 2 | "rt.depth" => 3
+    | "member.script.Counter.count" => 0 | "rt.binding_live" => 1 | "rt.object_alive" => 2 | "rt.task_plan" => 3
     | _ => 4
   xs.foldl (init := {}) fun m ((n, loc), v) => m.insert (idx n, loc) v
 
@@ -192,7 +192,7 @@ def runCases : List RunCase := [
     store := setSlot counterRt ("rt.binding_live", [obj 1]) (.bool false) ++ [((countSlot, [obj 1]), .int 5)]
     script := [reply 0 [.fault 3]]
     expect := "rt.fail.BindingTerminated(site) => fault(fault3) gives []" },
-  { file := "counter.e", entry := "script.Counter.create", args := [.ctx .sync 0, obj 1]
+  { file := "counter.e", entry := "script.Counter.class.new", args := [.ctx .sync 0, obj 1]
     store := counterRt
     expect := "swap member.script.Counter.count[obj1]:0<-Empty => ok() gives []" },
   { file := "counter.e", entry := "script.Counter.tick", args := [.ctx .run 0, obj 1]
@@ -229,13 +229,13 @@ def runCases : List RunCase := [
   { file := "counter.e", entry := "script.Counter.step", args := [.ctx .sync 0, obj 1, .int 4]
     store := counterRt ++ [((countSlot, [obj 1]), .int 5), (("rt.task_plan", [obj 0]), .reason 9)]
     expect := "load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4) => ok(4) gives []" },
-  { file := "counter.e", entry := "script.Counter.host._ready", args := [.ctx .sync 0, obj 1]
+  { file := "counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, obj 1]
     store := counterRt, script := [replyC 0 [obj 7], replyC 0 [], replyC 0 []]
     expect := "task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => ok() gives []" },
-  { file := "counter.e", entry := "script.Counter.host._ready", args := [.ctx .sync 0, obj 1]
+  { file := "counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, obj 1]
     store := counterRt, script := [replyC 0 [obj 7], replyC 1 [.fault 2], replyC 0 []]
     expect := "task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => fault(fault2) gives []" },
-  { file := "counter.e", entry := "script.Counter.host._ready", args := [.ctx .sync 0, obj 1]
+  { file := "counter.e", entry := "script.Counter.extends._ready", args := [.ctx .sync 0, obj 1]
     store := setSlot counterRt ("rt.depth", []) (.int 1024), script := [reply 0 [.fault 8]]
     expect := "rt.fail.CallDepth(site) => fault(fault8) gives []" },
   { file := "scopes.e", entry := "nest", args := [obj 1, .int 5, .fault 9]
