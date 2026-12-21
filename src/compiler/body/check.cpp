@@ -536,7 +536,7 @@ private:
 	// not given up control since it began: no wait, no engine call, no call
 	// of other script code and no signal emitted, so no other code has run
 	// that could have taken the script off the object.
-	NodeId checked_direct(uint32_t p_callee, const std::vector<NodeId> &p_operands, k::Site p_site);
+	NodeId checked_direct(uint32_t p_callee, const types::ClassRef &p_owner, const std::vector<NodeId> &p_operands, k::Site p_site);
 	Value convert(NodeIndex p_node, Value p_value, types::TypeId p_target);
 	NodeId storage_op(k::OpKind p_kind, const Member &p_member, std::vector<NodeId> p_operands, k::Site p_site);
 
@@ -1530,14 +1530,16 @@ NodeId Checker::term(const ops::Operator &p_row, const std::vector<Value> &p_ope
 	return result;
 }
 
-NodeId Checker::checked_direct(uint32_t p_callee, const std::vector<NodeId> &p_operands, k::Site p_site) {
-	// The receiver as an Object, which the row's locator is.
-	const types::TypeId object = class_type(types::ClassRef::of_engine(tables_.names.intern("Object")));
-	const NodeId viewed = code_.op({ k::OpKind::View, lang(object).index }, { copy(p_operands[1]) }, p_site);
+NodeId Checker::checked_direct(uint32_t p_callee, const types::ClassRef &p_owner, const std::vector<NodeId> &p_operands, k::Site p_site) {
+	// The binding that the receiver carries (spec §8.2.2), of the owner's own
+	// family: a view as an engine class would drop it.
 	k::RowUse live;
 	live.table = k::RowUse::Table::Storage;
-	live.row = uint32_t(ops::find_storage("rt.binding_live") - ops::STORAGES);
-	const NodeId alive = code_.op({ k::OpKind::Load, code_.use_row(live) }, { viewed }, p_site);
+	live.row = uint32_t(ops::find_storage("rt.binding_live[C]") - ops::STORAGES);
+	live.arg.kind = k::StaticArg::Kind::Class;
+	live.arg.decl = p_owner.script;
+	live.types = { { 'C', lang(class_type(p_owner)) } };
+	const NodeId alive = code_.op({ k::OpKind::Load, code_.use_row(live) }, { copy(p_operands[1]) }, p_site);
 	k::RowUse fail;
 	fail.table = k::RowUse::Table::Request;
 	fail.row = uint32_t(ops::find_request("rt.fail[K]") - ops::REQUESTS);
@@ -1902,7 +1904,7 @@ Value Checker::call(const Callee &p_callee, NodeIndex p_first, NodeIndex p_link)
 	const types::TypeId result = *signature.result;
 	if (direct) {
 		settle(p_link, result, { Selection::Kind::Method, member.decl });
-		NodeId called = checked_direct(code_.use_callee({ member.decl, k::EntryRef::Role::Body }), operands, where);
+		NodeId called = checked_direct(code_.use_callee({ member.decl, k::EntryRef::Role::Body }), member.owner, operands, where);
 		for (auto at = bound.rbegin(); at != bound.rend(); ++at) {
 			called = code_.let({ at->first }, at->second, called);
 		}

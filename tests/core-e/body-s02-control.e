@@ -1,6 +1,6 @@
 type Object = class
 type Node = class extends Object
-type script.Control = class extends Node
+type script.Control = class extends Node bound
 type Task[R] = class
 storage rt.task_plan(Task): Reason ro shared
 request rt.fail.IntDivByZero(Site) fails IntDivByZero { failed(Fault) fault }

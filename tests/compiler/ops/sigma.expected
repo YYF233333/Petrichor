@@ -1,9 +1,10 @@
-storage member.$@($C): $T shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
+storage member.$@($C): $T shared pre @rt.binding_live.$C(#0) else BindingTerminated empty SlotEmpty
   variables CT
-  needs rt.binding_live
+  needs rt.binding_live.$C with C = $C
   needs rt.fail.BindingTerminated
   needs rt.fail.SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage rt.binding_live.$@($C): bool ro shared empty BindingTerminated
+  variables C
   needs rt.fail.BindingTerminated
 storage rt.object_alive(Object): bool ro shared
 storage rt.task_plan(Task): Reason ro shared

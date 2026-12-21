@@ -181,6 +181,7 @@ struct StaticArg {
 		Fault, // `index`: a row of ops::FAULTS
 		Entry, // `entry`
 		EngineSignal, // `engine_class`, `engine_name`
+		Class, // `decl`: a script class
 	};
 	Kind kind = Kind::None;
 	base::DeclId decl;

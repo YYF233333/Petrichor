@@ -1,12 +1,12 @@
 type Object = class
 type Node = class extends Object
-type script.Members = class extends Node
+type script.Members = class extends Node bound
 type Task[R] = class
-storage member.script.Members.alive(script.Members): bool shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage member.script.Members.hits(script.Members): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage member.script.Members.limit(script.Members): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage member.script.Members.peer(script.Members): script.Members shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage member.script.Members.alive(script.Members): bool shared pre @rt.binding_live.script.Members(#0) else BindingTerminated empty SlotEmpty
+storage member.script.Members.hits(script.Members): int shared pre @rt.binding_live.script.Members(#0) else BindingTerminated empty SlotEmpty
+storage member.script.Members.limit(script.Members): int shared pre @rt.binding_live.script.Members(#0) else BindingTerminated empty SlotEmpty
+storage member.script.Members.peer(script.Members): script.Members shared pre @rt.binding_live.script.Members(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.Members(script.Members): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -82,7 +82,7 @@ script.Members.pass_on(ctx: Ctx, self: script.Members, damage_0: int) -> (bool) 
     return(scope s_0 {
         let (t_0) = op[load member.script.Members.peer](self) @L0_3_4 in
         let (t_1) = op[addInt](damage_0, 1) @L0_7_10 in
-        case op[load rt.binding_live](op[view Object](t_0) @L0_3_11) @L0_3_11 {
+        case op[load rt.binding_live.script.Members](t_0) @L0_3_11 {
             false() -> fail @L0_3_11 (op[ask rt.fail.BindingTerminated](L0_3_11) @L0_3_11)
             true() -> op[direct script.Members.hit](ctx, t_0, t_1) @L0_3_11
         }

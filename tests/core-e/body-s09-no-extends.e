@@ -1,9 +1,9 @@
 type Object = class
 type RefCounted = class extends Object
-type script.Plain = class extends RefCounted
+type script.Plain = class extends RefCounted bound
 type Task[R] = class
-storage member.script.Plain.count(script.Plain): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage member.script.Plain.count(script.Plain): int shared pre @rt.binding_live.script.Plain(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.Plain(script.Plain): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -42,13 +42,13 @@ script.Plain.bump(ctx: Ctx, self: script.Plain, n_0: int) -> (int) {
 script.Plain.twice(ctx: Ctx, self: script.Plain) -> (int) {
     seq(
         scope s_0 {
-            case op[load rt.binding_live](op[view Object](self) @L0_2_6) @L0_2_6 {
+            case op[load rt.binding_live.script.Plain](self) @L0_2_6 {
                 false() -> fail @L0_2_6 (op[ask rt.fail.BindingTerminated](L0_2_6) @L0_2_6)
                 true() -> op[direct script.Plain.bump](ctx, self, 1) @L0_2_6
             }
         },
         return(scope s_1 {
-            case op[load rt.binding_live](op[view Object](self) @L0_8_12) @L0_8_12 {
+            case op[load rt.binding_live.script.Plain](self) @L0_8_12 {
                 false() -> fail @L0_8_12 (op[ask rt.fail.BindingTerminated](L0_8_12) @L0_8_12)
                 true() -> op[direct script.Plain.bump](ctx, self, 1) @L0_8_12
             }

@@ -1,9 +1,9 @@
 type Object = class
 type Node = class extends Object
-type script.Flow = class extends Node
+type script.Flow = class extends Node bound
 type Task[R] = class
-storage member.script.Flow.count(script.Flow): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage member.script.Flow.count(script.Flow): int shared pre @rt.binding_live.script.Flow(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.Flow(script.Flow): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -49,7 +49,7 @@ script.Flow.bump(ctx: Ctx, self: script.Flow) -> (int) {
 script.Flow.add(ctx: Ctx, self: script.Flow) -> (int) {
     seq(
         scope s_0 {
-            let (t_0) = case op[load rt.binding_live](op[view Object](self) @L0_4_7) @L0_4_7 {
+            let (t_0) = case op[load rt.binding_live.script.Flow](self) @L0_4_7 {
                 false() -> fail @L0_4_7 (op[ask rt.fail.BindingTerminated](L0_4_7) @L0_4_7)
                 true() -> op[direct script.Flow.bump](ctx, self) @L0_4_7
             } in

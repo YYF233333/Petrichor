@@ -144,11 +144,11 @@ TEST_CASE("acc += i / 2 divides after checking the divisor, which a literal deci
 
 TEST_CASE("count += acc checks the binding, reads a slot that may be Empty, and writes it back") {
 	const ops::Storage *member = ops::find_storage("member[C.s]");
-	const ops::Storage *live = ops::find_storage("rt.binding_live");
+	const ops::Storage *live = ops::find_storage("rt.binding_live[C]");
 	const ops::Operator *add = ops::find_operator("+", { "int", "int" });
 	REQUIRE((member && live && add));
-	CHECK(text(*member) == "member[C.s](C) : T rw shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty");
-	CHECK(text(*live) == "rt.binding_live(Object) : bool r shared empty BindingTerminated");
+	CHECK(text(*member) == "member[C.s](C) : T rw shared pre @rt.binding_live[C](#0) else BindingTerminated empty SlotEmpty");
+	CHECK(text(*live) == "rt.binding_live[C](C) : bool r shared empty BindingTerminated");
 	CHECK(text(*add) == "+(int, int) -> int = addInt(#0, #1)");
 	// An int slot owns no holding: no retain before the swap, no release after.
 	CHECK_FALSE(ops::find_holding("int"));
@@ -217,7 +217,7 @@ TEST_CASE("the first step's Σ lines print as Lean prints them, and each printed
 	const uint32_t fail = uint32_t(ops::find_request("rt.fail[K]") - ops::REQUESTS);
 	// As lean/CoreK/Text.lean prints them (tests/core-e/counter.e of the Lean
 	// branch at a1bfe0f3).
-	CHECK(line(ops::SigmaRow::Table::STORAGE, member, "script.Counter.count", { "script.Counter", "int" }) == "storage member.script.Counter.count(script.Counter): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty");
+	CHECK(line(ops::SigmaRow::Table::STORAGE, member, "script.Counter.count", { "script.Counter", "int" }) == "storage member.script.Counter.count(script.Counter): int shared pre @rt.binding_live.script.Counter(#0) else BindingTerminated empty SlotEmpty");
 	CHECK(line(ops::SigmaRow::Table::REQUEST, start, "script.Counter.tick", { "script.Counter", "()" }) == "request task.start.script.Counter.tick(Ctx, script.Counter) borrow [1] yields { started(Task[()]) failed(Fault) fault }");
 	CHECK(line(ops::SigmaRow::Table::REQUEST, wait, "SceneTree.process_frame", { "()" }) == "request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }");
 	CHECK(line(ops::SigmaRow::Table::REQUEST, fail, "SlotEmpty", {}) == "request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }");
@@ -231,7 +231,7 @@ TEST_CASE("the first step's Σ lines print as Lean prints them, and each printed
 		const char *argument;
 	} NAMES[] = {
 		{ "member.script.Counter.count", "member", "script.Counter.count" },
-		{ "rt.binding_live", "rt.binding_live", "" },
+		{ "rt.binding_live.script.Counter", "rt.binding_live", "script.Counter" },
 		{ "rt.fail.SlotEmpty", "rt.fail", "SlotEmpty" },
 		{ "task.start.script.Counter.tick", "task.start", "script.Counter.tick" },
 		{ "task.wait_signal.SceneTree.process_frame", "task.wait_signal", "SceneTree.process_frame" },

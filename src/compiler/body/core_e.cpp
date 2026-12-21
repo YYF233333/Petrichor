@@ -523,6 +523,8 @@ public:
 				return spelling_.entry_name(p_arg.entry);
 			case StaticArg::Kind::EngineSignal:
 				return std::string(tables_.names.text(p_arg.engine_class)) + "." + std::string(tables_.names.text(p_arg.engine_name));
+			case StaticArg::Kind::Class:
+				return spelling_.class_name(types::ClassRef::of_script(p_arg.decl));
 		}
 		return "?";
 	}
@@ -906,7 +908,7 @@ private:
 			for (uint32_t k = 0; k < need.type_count; k++) {
 				types.push_back(p_fill(need.types[k]));
 			}
-			add(ops::SIGMA_ROWS[need.row], need.argument, types);
+			add(ops::SIGMA_ROWS[need.row], p_fill(need.argument), types);
 		}
 	}
 };
@@ -962,16 +964,19 @@ std::string print(const Program &p_program, const types::TypeTable &p_types, con
 	std::vector<std::pair<uint32_t, std::string>> declared;
 	std::set<std::string> seen;
 	for (const auto &[spelled, cls] : classes) {
-		std::vector<std::string> chain;
+		std::vector<types::ClassRef> chain;
 		for (std::optional<types::ClassRef> at = cls; at; at = p_spelling.base(*at)) {
-			chain.push_back(p_spelling.class_name(*at));
+			chain.push_back(*at);
 		}
 		for (size_t i = 0; i < chain.size(); i++) {
-			if (!seen.insert(chain[i]).second) {
+			const std::string name = p_spelling.class_name(chain[i]);
+			if (!seen.insert(name).second) {
 				continue;
 			}
-			std::string line = "type " + chain[i] + " = class";
-			line += i + 1 < chain.size() ? " extends " + chain[i + 1] : "";
+			std::string line = "type " + name + " = class";
+			line += i + 1 < chain.size() ? " extends " + p_spelling.class_name(chain[i + 1]) : "";
+			// A script class's values carry their binding (spec §8.2.2).
+			line += chain[i].origin == types::ClassRef::Origin::Script ? " bound" : "";
 			declared.emplace_back(uint32_t(chain.size() - i - 1), line);
 		}
 	}

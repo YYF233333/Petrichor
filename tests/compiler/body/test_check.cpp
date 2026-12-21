@@ -556,14 +556,14 @@ TEST_CASE("a parameter's default is checked with the body and sees the parameter
 }
 
 TEST_CASE("a call of a script function checks the receiver's binding once its operands have run") {
-	// Spec §4.2.2 第 2 点; the S2 finding of the review. The receiver is
-	// viewed as Object, the locator of rt.binding_live, and a binding that
-	// has ended fails with BindingTerminated.
+	// Spec §4.2.2 第 2 点; the S2 finding of the review. The family of the
+	// receiver's class checks the binding the receiver carries (spec §8.2.2),
+	// and a binding that has ended fails with BindingTerminated.
 	const Checked counter = check_input_checked("counter");
 	REQUIRE(counter.clean);
 	const std::string tick = entry_text(counter.text, "script.Counter.tick");
-	CHECK(contains(tick, "case op[load rt.binding_live](op[view Object](self) @L0_9_13) @L0_9_13 {\n                    false() -> fail @L0_9_13 (op[ask rt.fail.BindingTerminated](L0_9_13) @L0_9_13)\n                    true() -> op[direct script.Counter.step](ctx, self, 10) @L0_9_13\n"));
-	CHECK(contains(counter.text, "storage rt.binding_live(Object): bool ro shared empty BindingTerminated\n"));
+	CHECK(contains(tick, "case op[load rt.binding_live.script.Counter](self) @L0_9_13 {\n                    false() -> fail @L0_9_13 (op[ask rt.fail.BindingTerminated](L0_9_13) @L0_9_13)\n                    true() -> op[direct script.Counter.step](ctx, self, 10) @L0_9_13\n"));
+	CHECK(contains(counter.text, "storage rt.binding_live.script.Counter(script.Counter): bool ro shared empty BindingTerminated\n"));
 	// Another object, of another script: the receiver, a member's content,
 	// and the argument run first.
 	const Checked other = check_scripts({ { "res://other.pet", "class_name Other extends Node\n\nfunc ping(n: int) -> int:\n\treturn n\n" },
@@ -573,16 +573,15 @@ TEST_CASE("a call of a script function checks the receiver's binding once its op
 	const std::string use = entry_text(other.text, "script.User.use");
 	CHECK(contains(use, "let (t_0) = op[load member.script.User.other](self) @L0_3_4 in\n"));
 	CHECK(contains(use, "let (t_1) = op[addInt](n_0, 1) @L0_7_10 in\n"));
-	CHECK(contains(use, "case op[load rt.binding_live](op[view Object](t_0) @L0_3_11) @L0_3_11 {"));
+	CHECK(contains(use, "case op[load rt.binding_live.script.Other](t_0) @L0_3_11 {"));
 	CHECK(contains(use, "true() -> op[direct script.Other.ping](ctx, t_0, t_1) @L0_3_11"));
 }
 
 TEST_CASE("the base of a class without extends is written out as RefCounted") {
-	// Spec §2.1 第 1 项. Lean checks a pre's argument along the class chain:
-	// a class with no base would fail rt.binding_live(Object).
+	// Spec §2.1 第 1 项.
 	const Checked checked = check_input_checked("s09-no-extends");
 	REQUIRE(checked.clean);
-	CHECK(contains(checked.text, "type RefCounted = class extends Object\ntype script.Plain = class extends RefCounted\n"));
+	CHECK(contains(checked.text, "type RefCounted = class extends Object\ntype script.Plain = class extends RefCounted bound\n"));
 }
 
 TEST_CASE("a class that extends a script class is refused at its extends, and none of its entries is made") {

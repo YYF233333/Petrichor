@@ -1,9 +1,9 @@
 type Object = class
 type Node = class extends Object
-type script.计数器 = class extends Node
+type script.计数器 = class extends Node bound
 type Task[R] = class
-storage member.script.计数器.次数(script.计数器): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage member.script.计数器.次数(script.计数器): int shared pre @rt.binding_live.script.计数器(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.计数器(script.计数器): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }

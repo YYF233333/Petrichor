@@ -1,9 +1,9 @@
 type Object = class
 type Node = class extends Object
-type script.in.res_3a_2f_2ftest_2epet = class extends Node
+type script.in.res_3a_2f_2ftest_2epet = class extends Node bound
 type Task[R] = class
-storage member.script.in.res_3a_2f_2ftest_2epet.new(script.in.res_3a_2f_2ftest_2epet): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty
-storage rt.binding_live(Object): bool ro shared empty BindingTerminated
+storage member.script.in.res_3a_2f_2ftest_2epet.new(script.in.res_3a_2f_2ftest_2epet): int shared pre @rt.binding_live.script.in.res_3a_2f_2ftest_2epet(#0) else BindingTerminated empty SlotEmpty
+storage rt.binding_live.script.in.res_3a_2f_2ftest_2epet(script.in.res_3a_2f_2ftest_2epet): bool ro shared empty BindingTerminated
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
 request rt.fail.BindingTerminated(Site) fails BindingTerminated { failed(Fault) fault }
@@ -43,7 +43,7 @@ script.in.res_3a_2f_2ftest_2epet.create(ctx: Ctx, self: script.in.res_3a_2f_2fte
 script.in.res_3a_2f_2ftest_2epet._ready(ctx: Ctx, self: script.in.res_3a_2f_2ftest_2epet) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.in.res_3a_2f_2ftest_2epet.new](self, case op[load rt.binding_live](op[view Object](self) @L0_4_7) @L0_4_7 {
+            op[swapIn member.script.in.res_3a_2f_2ftest_2epet.new](self, case op[load rt.binding_live.script.in.res_3a_2f_2ftest_2epet](self) @L0_4_7 {
                 false() -> fail @L0_4_7 (op[ask rt.fail.BindingTerminated](L0_4_7) @L0_4_7)
                 true() -> op[direct script.in.res_3a_2f_2ftest_2epet.create](ctx, self) @L0_4_7
             }) @L0_2_7,
