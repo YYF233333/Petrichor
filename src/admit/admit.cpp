@@ -9,6 +9,15 @@
 #include <cstring>
 
 #ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+
+#include <cstdio>
+#else
+#include <csignal>
+#endif
+
+#ifdef _WIN32
 #define PETRICHOR_EXPORT __declspec(dllexport)
 #else
 #define PETRICHOR_EXPORT __attribute__((visibility("default")))
@@ -24,8 +33,34 @@ void lean_finalize_thread();
 
 namespace {
 
+// lean_initialize_runtime_module also sets, for the whole process, the
+// standard streams to binary on Windows and SIGPIPE to be ignored elsewhere
+// (src/runtime/io.cpp:1653-1669 at v4.34.1); lean/Admit.lean writes nothing,
+// so the process gets back what it had (runtime_start.cpp has the rest).
 bool start() {
+#ifdef _WIN32
+	FILE *const streams[] = { stdin, stdout, stderr };
+	int modes[3];
+	for (int i = 0; i < 3; i++) {
+		modes[i] = _setmode(_fileno(streams[i]), _O_BINARY);
+		if (modes[i] != -1) {
+			_setmode(_fileno(streams[i]), modes[i]);
+		}
+	}
+#else
+	struct sigaction broken_pipe;
+	sigaction(SIGPIPE, nullptr, &broken_pipe);
+#endif
 	lean_initialize_runtime_module();
+#ifdef _WIN32
+	for (int i = 0; i < 3; i++) {
+		if (modes[i] != -1) {
+			_setmode(_fileno(streams[i]), modes[i]);
+		}
+	}
+#else
+	sigaction(SIGPIPE, &broken_pipe, nullptr);
+#endif
 	lean_object *result = initialize_corek_Admit(1);
 	const bool ok = lean_io_result_is_ok(result);
 	if (!ok) {

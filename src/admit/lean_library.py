@@ -35,7 +35,7 @@ ARCHIVES = [
     ("https://github.com/microsoft/mimalloc/archive/refs/tags/v3.4.4.tar.gz", "8ba991a7266983bd5eefc36e140c24734f720fd9b1fd79ddaeff44ea85d16760", ["mimalloc-3.4.4"]),
     ("https://github.com/libuv/libuv/archive/refs/tags/v1.52.1.tar.gz", "478baf2599bfbc882c355288c9cb6f92e0e7dda435fa04031fa5b607cf3f414c", ["libuv-1.52.1"]),
 ]
-RUNTIME = "debug thread mpz utf8 object apply exception interrupt memory stackinfo compact init_module io hash byteslice platform alloc allocprof sharecommon stack_overflow process object_ref mpn mutex libuv uv/net_addr uv/event_loop uv/timer uv/tcp uv/udp uv/dns uv/system uv/signal".split()
+RUNTIME = "debug thread mpz utf8 object apply exception interrupt memory stackinfo compact init_module io hash byteslice platform alloc allocprof sharecommon process object_ref mpn mutex uv/net_addr uv/event_loop uv/timer uv/tcp uv/udp uv/dns uv/system uv/signal".split()
 UV_COMMON = "fs-poll idna inet random strscpy strtok thread-common threadpool timer uv-common uv-data-getter-setters version".split()
 UV_WINDOWS = ["win/" + f for f in "async core detect-wakeup dl error fs fs-event getaddrinfo getnameinfo handle loop-watcher pipe thread poll process process-stdio signal snprintf stream tcp tty udp util winapi winsock".split()]
 UV_UNIX = ["unix/" + f for f in "async core dl fs getaddrinfo getnameinfo loop-watcher loop pipe poll process random-devurandom signal stream tcp thread tty udp".split()]
@@ -185,6 +185,7 @@ def build_runtime(target, sources, toolchain, lean_prefix, jobs):
 
     for f in RUNTIME:
         add(t.cxx + runtime_flags + runtime_includes, os.path.join(lean_src, "runtime", f + ".cpp"), "rt_" + f.replace("/", "_"))
+    add(t.cxx + runtime_flags + runtime_includes, os.path.join("src", "admit", "runtime_start.cpp"), "rt_start")
     # src/runtime/CMakeLists.txt:38-52: as C++, with every symbol visible.
     add(t.cxx + t.target + ["-x", "c++", "-std=c++20", "-O3", "-DNDEBUG", "-w", "-DMI_SHARED_LIB", "-DMI_SHARED_LIB_EXPORT", "-DMI_WIN_NOREDIRECT", "-DMI_SECURE=0", "-I" + os.path.join(mi, "include")] + t.pic, os.path.join(mi, "src", "static.c"), "rt_mimalloc")
     for f in t.uv_files:

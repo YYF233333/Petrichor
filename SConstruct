@@ -408,7 +408,7 @@ if "library" in COMMAND_LINE_TARGETS:
             modules.append(os.path.splitext(os.path.relpath(path, root))[0].replace(os.sep, "."))
         lean_library.build_library(target, str(admit_runtime[0]), toolchain, shutil.which("lake"), lean_prefix(), "src/admit/admit.cpp", modules, GetOption("num_jobs"))
 
-    admit_runtime = env.Command("build/admit/" + platform + "/libleanrt.a", [File("src/admit/lean_library.py"), File("lean/lean-toolchain")], admit_action(build_admit_runtime, "Building Lean's runtime from source"))
+    admit_runtime = env.Command("build/admit/" + platform + "/libleanrt.a", [File("src/admit/lean_library.py"), File("src/admit/runtime_start.cpp"), File("lean/lean-toolchain")], admit_action(build_admit_runtime, "Building Lean's runtime from source"))
     admit_library = env.Command(
         "tests/exec/project/bin/" + admit_name,
         admit_runtime + [File(f) for f in ("src/admit/admit.cpp", "src/admit/admit.h", "lean/lakefile.toml", "lean/lean-toolchain", lean_gen[0])] + [File(f) for f in format_gen.lean_files("lean/Admit.lean")],
