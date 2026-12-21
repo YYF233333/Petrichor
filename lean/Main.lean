@@ -165,8 +165,8 @@ def runCases : List RunCase := [
   { file := "accept/clear.k", entry := "clear", args := [.obj 1]
     store := [(("child", [.obj 1]), .obj 5)], script := [reply 0 [], reply 0 []]
     expect := "ok(true) gives []" },
-  -- Codex's counterexample to P06 as first posed: a run(t) context inside an Empty+Ctx reaches a
-  -- sync-only caller's call, which has no stop arm.
+  -- The counterexample to CoreK.soundness found under the checker before 445a8a9b: a run(t)
+  -- context inside an Empty+Ctx reaches a sync-only caller's call, which has no stop arm.
   { file := "reject/sigma.ctx.nested.k", entry := "main", args := [.full (.ctx .run 0), .reason 0]
     expect := "stuck CoreK.Stuck.noArm" },
   { file := "reject/inv1.carried.sibling.k", entry := "sum", args := [.int 0]
