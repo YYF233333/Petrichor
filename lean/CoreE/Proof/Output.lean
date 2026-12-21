@@ -391,7 +391,7 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   /-- An exit the contract declares (`returnRest`, `checkExit`, the reply
   and call arms, `park` and the stop self-check check it). -/
   | endOk {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .ok as hand) →
-      (exitOf cx .ok).isSome → Impl cx ke T W c [] (.endOk as.toArray hand.toArray)
+      (exitOf cx .ok).isSome → as.length = cx.c.outputs.size → Impl cx ke T W c [] (.endOk as.toArray hand.toArray)
   | endFault {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .fault as hand) →
       as.length = 1 → (exitOf cx .fault).isSome → Impl cx ke T W c [] (.endFault (as.headD (.lit .none)) hand.toArray)
   | endStop {c : Cfg} {as : List Atom} {hand : List VarId} : c.ctl = .clean [] (.exit .stop as hand) →

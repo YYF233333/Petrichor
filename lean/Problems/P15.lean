@@ -125,7 +125,7 @@ private theorem exit_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
             code := Or.inl code
             ctl := ⟨exitAll_rel hr, rfl, hvals, hg, rfl⟩
             wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h; exact todo_sublist A.unique sub
+            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique sub).1, (todo_sublist A.unique sub).2, fun _ _ _ _ he hn => by cases hn; have hl := A.ledger; simp_all⟩
             ctlTags := by simp [Ctl.evs] }
   · refine ⟨rfl, hs, hstore, fun _ =>
       ⟨exitCfg c [] (.exit k as (rest.map (·.2))), fr, hstack, Or.inr ?_⟩⟩
@@ -575,7 +575,7 @@ private theorem jump_step (A : Agrees cx ke T W eid σ st c fr vs)
             code := Or.inl code
             ctl := ⟨todo, rfl, hv.imp fun v _ a _ => val v a⟩
             wellScoped := by intro _ e; cases e
-            todo := fun _ _ h => by cases h; exact leaveTo_todo A.unique _ _
+            todo := fun _ _ h => by cases h; exact ⟨(leaveTo_todo A.unique _ _).1, (leaveTo_todo A.unique _ _).2, fun _ _ _ _ _ hn => by cases hn⟩
             ctlTags := tags }
   · have bound := kont_size sl
     change 0 + kontSz (.join defs :: tail) < st.ctl.sz + kontSz st.kont
@@ -776,7 +776,7 @@ private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
               code := Or.inl code
               ctl := ⟨todo, hv.imp fun v _ a _ => val v a⟩
               wellScoped := by intro _ e; cases e
-              todo := fun _ _ h => by cases h; exact leaveTo_todo M.unique _ _
+              todo := fun _ _ h => by cases h; exact ⟨(leaveTo_todo M.unique _ _).1, (leaveTo_todo M.unique _ _).2, fun _ _ _ _ _ hn => by cases hn⟩
               ctlTags := tags }
     · simp only [μE, he, ek, kontSz, Ctl.sz, CoreE.Frame.sz, Next.w]
       omega

@@ -116,7 +116,7 @@ private theorem stopped (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W e
             code := Or.inl code
             ctl := ⟨exitAll_rel A.held, rfl, hvals, rfl, rfl⟩
             wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h; exact todo_sublist A.unique (List.Sublist.refl _)
+            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique (List.Sublist.refl _)).1, (todo_sublist A.unique (List.Sublist.refl _)).2, fun _ _ _ _ he hn => by cases hn; have hl := A.ledger; simp_all⟩
             ctlTags := by simp [Ctl.evs] }
   · refine ⟨rfl, hs, rfl, fun _ =>
       ⟨exitCfg c [] (.exit .stop [.var y] (c.held.map (·.2))), fr, rfl, Or.inr ?_⟩⟩
