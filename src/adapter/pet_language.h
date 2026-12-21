@@ -3,9 +3,9 @@
 #include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/classes/script_language_extension.hpp>
 
-// The language's registration with the engine. Until the front end runs in
-// the editor, it has no source text, editing or debugging: each of these
-// answers as a language without that feature does.
+// The language's registration with the engine. It has no source text,
+// editing or debugging yet: each of these answers as a language without that
+// feature does.
 
 namespace petrichor {
 
@@ -26,7 +26,7 @@ public:
 	godot::String _get_name() const override { return "Petrichor"; }
 	void _init() override {}
 	godot::String _get_type() const override { return "PetScript"; }
-	godot::String _get_extension() const override { return "petk"; }
+	godot::String _get_extension() const override { return "pet"; }
 	void _finish() override {}
 
 	godot::PackedStringArray _get_reserved_words() const override { return {}; }
@@ -73,7 +73,7 @@ public:
 	void _reload_scripts(const godot::Array &, bool) override {}
 	void _reload_tool_script(const godot::Ref<godot::Script> &, bool) override {}
 
-	godot::PackedStringArray _get_recognized_extensions() const override { return godot::PackedStringArray({ "petk" }); }
+	godot::PackedStringArray _get_recognized_extensions() const override { return godot::PackedStringArray({ "pet" }); }
 	godot::TypedArray<godot::Dictionary> _get_public_functions() const override { return {}; }
 	godot::Dictionary _get_public_constants() const override { return godot::Dictionary(); }
 	godot::TypedArray<godot::Dictionary> _get_public_annotations() const override { return {}; }

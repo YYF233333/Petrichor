@@ -216,11 +216,12 @@ func start_waits() -> void:
 	pinged.free()
 
 
-# The front end's counter.pet as Lean lowers it (tests/core-e/body-counter.e):
-# class.new sets count to 0, _ready starts tick and detaches it to the node,
-# tick awaits a frame and adds step(10) to count.
+# The front end's sample counter.pet, as the editor built it before this run
+# (tests/exec/run.py): class.new sets count to 0, _ready starts tick and
+# detaches it to the node, tick awaits a frame and adds step(10) to count.
 func counter() -> void:
-	var script := lowered("exec/k/lowered/body-counter")
+	check(FileAccess.get_file_as_bytes("res://.godot/petrichor/counter.petk") == FileAccess.get_file_as_bytes("res://k/exec-k-lowered-body-counter.petk"), "the editor's artifact of counter.pet, with this engine's classes, is the build's of tests/core-e/body-counter.e")
+	var script: Script = load("res://counter.pet")
 	counter_node = Node.new()
 	counter_node.set_script(script)
 	check(counter_node.get("count") == 0, "creating the instance sets count to 0")

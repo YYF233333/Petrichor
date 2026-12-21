@@ -11,8 +11,8 @@
 #include <string>
 #include <vector>
 
-// A script whose code is a Core-K artifact (.petk), until the front end
-// compiles .pet. The artifact declares one class named script.<Name>, whose
+// A script whose code is a Core-K artifact: that of a .pet (build.h), or a
+// .petk itself. The artifact declares one class named script.<Name>, whose
 // base is the script's; the engine reaches its host entries C.extends.m as
 // methods m, C.class.new runs as each instance is made, and the storage
 // families member.C.s are its members, kept with the instance. Its Σ is the
