@@ -1,16 +1,32 @@
-import Problems.Goals
+/-
+Theorem 2, step 3: every running Core-E state that is not at a call steps as
+the simulation asks (`step_single`), from the cases. A pop first runs the jump
+to a merge block that the static continuation may start with.
+-/
+import CoreE.Proof.StepSilent
+import CoreE.Proof.StepHoldPop
+import CoreE.Proof.StepCasePop
+import CoreE.Proof.StepMerge
+import CoreE.Proof.StepCheck
+import CoreE.Proof.StepPlan
+import CoreE.Proof.StepPark
+import CoreE.Proof.StepRelease
+import CoreE.Proof.StepCleanDone
+import CoreE.Proof.StepAsk
+import CoreE.Proof.StepSlot
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {es : Array Entry} {h : THost} {s : State} {tr : List Event} {st : CoreK.State}
   {σ : Nat → VarId} {c : Cfg} {fr : CoreK.Frame} {vs : List EVar} {b : BlockId}
 
-/- MergeGoal gives a new Match but does not identify its static continuation.
+/- `step_merge` gives a new Match but does not identify its static continuation.
    We can still induct on the chain of jumps in the code. A merge target
    must start at a return in W. A join definition starts at an evaluation,
    so even a loop through a join definition ends the chain. -/
+
 private inductive FiniteMerges (ke : Entry) (W : Nat → Option Cfg) : BlockId → Prop where
   | step {b : BlockId} :
       (∀ {co as blk t}, W b.toNat = some co → co.ctl = .ret as → ke.blocks[b.toNat]? = some blk →
@@ -223,13 +239,12 @@ private theorem case_arity {rs : List EV} {arms : List (String × List EVar × E
 private def NonJoinRet (_ : LCx) (s : State) : Prop :=
   ∃ rs, s.ctl = .ret rs ∧ ∀ defs k, s.kont ≠ .join defs :: k
 
-private theorem pop_ret (silent : SilentPopGoal) (hold : HoldPopGoal) (branch : CasePopGoal) :
-    PopGoal NonJoinRet := by
+private theorem pop_ret : PopGoal NonJoinRet := by
   intro cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn hp
   obtain ⟨rs, hc, nj⟩ := hp
   have quiet {f k} (hk : s.kont = f :: k) (hf : silentFrame f) :=
-    silent.1 cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn ⟨rs, f, k, hc, hk, hf⟩
-  have held := hold.1 cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn
+    step_silent_pop.1 cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn ⟨rs, f, k, hc, hk, hf⟩
+  have held := step_hold_pop.1 cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn
   have move {f k} (hk : s.kont = f :: k) (hf : holdingFrame f) :=
     held (Or.inl ⟨rs, f, k, hc, hk, hf⟩)
   cases hk : s.kont with
@@ -245,10 +260,10 @@ private theorem pop_ret (silent : SilentPopGoal) (hold : HoldPopGoal) (branch : 
     | join => exact absurd hk (nj _ _)
     | case =>
       obtain ⟨v, rfl⟩ := case_arity m hc hk hn
-      exact branch cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn ⟨v, _, k, hc, hk⟩
+      exact step_case_pop cx ke T W eid es h σ s tr c fr vs y H m hs ht hr hsto he hn ⟨v, _, k, hc, hk⟩
 
 private theorem merge_then_pop {as l : List Atom}
-    (merge : MergeGoal) (pop : PopGoal NonJoinRet) (H : Setting cx ke T W eid es h)
+    (H : Setting cx ke T W eid es h)
     (he : s.status = .run) (hp : NonJoinRet cx s)
     (m : Match cx ke T W eid σ s c fr vs) (hs : st.stack = [fr])
     (hr : st.status = .run) (hsto : st.store = s.store)
@@ -258,11 +273,11 @@ private theorem merge_then_pop {as l : List Atom}
   induction fin generalizing σ c fr vs st as l with
   | @step b _ ih =>
     obtain ⟨σ', c', fr', vs', hstep, m'⟩ :=
-      merge cx ke T W eid es h σ s c fr vs st tr as b l H m hs hr he hc hk nj
+      step_merge cx ke T W eid es h σ s c fr vs st tr as b l H m hs hr he hc hk nj
     refine prepend_merge hs hstep ?_
     obtain ⟨as', _, hc', _, hkr⟩ := ret_info m' hret
     rcases split_out hkr with hn | ⟨b', l', hk'⟩
-    · exact pop cx ke T W eid es h σ' s tr c' fr' vs' _ H m' rfl rfl hr hsto he hn ⟨rs, hret, nj⟩
+    · exact pop_ret cx ke T W eid es h σ' s tr c' fr' vs' _ H m' rfl rfl hr hsto he hn ⟨rs, hret, nj⟩
     obtain ⟨blk, hb, hend, _, _, _, hed, hw, hco⟩ := out_code m hc hk
     have hblk : fr.blk (kprog cx es) = blk := by
       simp [CoreK.Frame.blk, Program.entry, m.entry, H.entry, hb]
@@ -273,13 +288,12 @@ private theorem merge_then_pop {as l : List Atom}
     exact ih hw hco hb' hend' hed' m' rfl hr hsto hc' hk'
 
 private theorem sim_ret {rs : List EV} {y : CoreK.State × List Event}
-    (merge : MergeGoal) (pop : PopGoal NonJoinRet) (join : JoinPopGoal)
     (H : Setting cx ke T W eid es h) (r : SimRel cx ke T W eid (s, tr) y)
     (he : s.status = .run) (hret : s.ctl = .ret rs) :
     SimOne cx ke T W eid es h (s, tr) y := by
   by_cases hj : ∃ defs k, s.kont = .join defs :: k
   · obtain ⟨defs, k, hk⟩ := hj
-    exact join cx ke T W eid es h _ _ H r he ⟨rs, defs, k, hret, hk⟩
+    exact step_join_pop cx ke T W eid es h _ _ H r he ⟨rs, defs, k, hret, hk⟩
   have hp : NonJoinRet cx s := ⟨rs, hret, fun defs k e => hj ⟨defs, k, e⟩⟩
   obtain ⟨st, tr'⟩ := y
   obtain ⟨ht, hr, hsto, hm⟩ := r
@@ -289,16 +303,16 @@ private theorem sim_ret {rs : List EV} {y : CoreK.State × List Event}
   rcases hm with ⟨σ, vs, m⟩ | m
   · obtain ⟨as, _, hc, _, hkr⟩ := ret_info m hret
     rcases split_out hkr with hn | ⟨b, l, hk⟩
-    · exact pop cx ke T W eid es h σ s tr c fr vs _ H m hs rfl (hr.symm.trans he) hsto.symm he hn hp
-    · exact merge_then_pop merge pop H he hp m hs (hr.symm.trans he) hsto.symm hc hk
+    · exact pop_ret cx ke T W eid es h σ s tr c fr vs _ H m hs rfl (hr.symm.trans he) hsto.symm he hn hp
+    · exact merge_then_pop H he hp m hs (hr.symm.trans he) hsto.symm hc hk
         ((kont_targets H.lowered hkr).1 b l (by simp [hk]))
   · obtain ⟨_, _, _, _, _, _, hc, _⟩ := m.next
     rw [hret] at hc
     cases hc
 
-theorem p24 : SingleGoal := by
-  intro merge pre plan park push silent hold branch join release done ask slot
-    cx ke T W eid es h x y H r he noCall
+/-- Every running Core-E state not at a call steps as the simulation asks. -/
+theorem step_single : CaseGoal fun _ st => ∀ f args, st.ctl ≠ .exec (.direct f) args := by
+  intro cx ke T W eid es h x y H r he noCall
   obtain ⟨s, tr⟩ := x
   have applyCase {P : LCx → State → Prop} (goal : CaseGoal P) :=
     goal cx ke T W eid es h (s, tr) y H r he
@@ -310,44 +324,44 @@ theorem p24 : SingleGoal := by
     | seq => exact Or.inl (step_seq r he hc)
     | await => exact Or.inl (step_await r he hc)
     | fail => exact Or.inl (step_fail r he hc)
-    | case | join | replace | scope => exact applyCase push ⟨_, hc, by simp⟩
+    | case | join | replace | scope => exact applyCase step_push_rest ⟨_, hc, by simp⟩
     | values xs =>
       cases xs with
-      | nil => exact applyCase push ⟨_, hc, by simp⟩
+      | nil => exact applyCase step_push_rest ⟨_, hc, by simp⟩
       | cons => exact Or.inl (step_values r he hc)
     | op _ xs =>
       cases xs with
-      | nil => exact applyCase push ⟨_, hc, by simp⟩
+      | nil => exact applyCase step_push_rest ⟨_, hc, by simp⟩
       | cons => exact Or.inl (step_op r he hc)
     | jump _ xs =>
       cases xs with
-      | nil => exact applyCase hold.2 (.inr ⟨_, hc⟩)
+      | nil => exact applyCase step_hold_pop.2 (.inr ⟨_, hc⟩)
       | cons => exact Or.inl (step_jump r he hc)
     | ret xs =>
       cases xs with
-      | nil => exact applyCase hold.2 (.inl hc)
+      | nil => exact applyCase step_hold_pop.2 (.inl hc)
       | cons => exact Or.inl (step_ret r he hc)
-  | ret => exact sim_ret merge (pop_ret silent hold branch) join H r he hc
+  | ret => exact sim_ret H r he hc
   | exec op args =>
     cases op with
     | direct => exact absurd hc (noCall _ _)
     | prim q =>
       cases hp : q.pre with
-      | some pr => exact applyCase pre ⟨q, args, pr, hc, hp⟩
+      | some pr => exact applyCase step_prim_pre ⟨q, args, pr, hc, hp⟩
       | none =>
         obtain ⟨_, _, hs, _⟩ := r.2.2.2 he
         exact sim_one_step (by rw [hs]; rfl) (step_prim H.lowered H.entry r he hc hp)
-    | ask => exact applyCase ask ⟨_, args, hc⟩
-    | load | swapIn | swapOut | full | empty | view => exact applyCase slot ⟨_, args, hc, by simp⟩
-  | park => exact applyCase park ⟨_, hc⟩
-  | plan => exact applyCase plan ⟨_, _, _, hc⟩
+    | ask => exact applyCase step_ask ⟨_, args, hc⟩
+    | load | swapIn | swapOut | full | empty | view => exact applyCase step_slot_op ⟨_, args, hc, by simp⟩
+  | park => exact applyCase step_park ⟨_, hc⟩
+  | plan => exact applyCase step_plan ⟨_, _, _, hc⟩
   | clean todo next =>
     cases todo with
-    | cons => exact applyCase release ⟨_, _, _, hc⟩
+    | cons => exact applyCase step_release ⟨_, _, _, hc⟩
     | nil =>
       cases next with
-      | ret => exact applyCase silent.2 ⟨_, hc⟩
-      | jump => exact applyCase done (.inl ⟨_, _, hc⟩)
-      | exit => exact applyCase done (.inr ⟨_, _, _, _, hc⟩)
+      | ret => exact applyCase step_silent_pop.2 ⟨_, hc⟩
+      | jump => exact applyCase step_clean_done (.inl ⟨_, _, hc⟩)
+      | exit => exact applyCase step_clean_done (.inr ⟨_, _, _, _, hc⟩)
 
-end CoreE.Problems
+end CoreE

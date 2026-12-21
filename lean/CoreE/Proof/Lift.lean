@@ -1,6 +1,10 @@
-import Problems.Goals
+/-
+Theorem 2, step 4: Core-K steps of one frame that neither leave it nor finish
+are the same steps with more frames below it.
+-/
+import CoreE.Proof.Case
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 private def appendStack (st : CoreK.State) (rest : List CoreK.Frame) : CoreK.State :=
@@ -47,7 +51,16 @@ private theorem lift_tK (kp : Program) (h : THost) (st : CoreK.State) (tr : List
     refine Prod.ext ?_ rfl
     exact lift_step kp fr store rest (h (tr ++ (eventK kp ⟨[fr], store, .run⟩).toList)) hdone
 
-theorem p07 : LiftGoal := by
+/-- Core-K steps of one frame that neither leave it nor finish are the
+same steps with more frames below it. -/
+theorem lift_iter :
+    ∀ (kp : Program) (h : THost) (n : Nat) (st : CoreK.State) (tr : List Event) (rest : List CoreK.Frame),
+      st.stack.length = 1 →
+      (∀ i ≤ n, (iter (tK kp h) i (st, tr)).1.status = .run → (iter (tK kp h) i (st, tr)).1.stack.length = 1) →
+      (∀ i ≤ n, ∀ k vs given handed, (iter (tK kp h) i (st, tr)).1.status ≠ .done k vs given handed) →
+      iter (tK kp h) n ({ st with stack := st.stack ++ rest }, tr) =
+        ({ (iter (tK kp h) n (st, tr)).1 with stack := (iter (tK kp h) n (st, tr)).1.stack ++ rest },
+          (iter (tK kp h) n (st, tr)).2) := by
   intro kp h n st tr rest _ hlen hdone
   induction n with
   | zero => rfl
@@ -59,4 +72,4 @@ theorem p07 : LiftGoal := by
     rw [iter_add, prev]
     exact lift_tK kp h _ _ rest (hlen n (Nat.le_succ n)) last
 
-end CoreE.Problems
+end CoreE

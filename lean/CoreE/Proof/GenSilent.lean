@@ -1,6 +1,10 @@
-import Problems.Goals
+/-
+Theorem 2, step 5: the branches of `gen` that emit nothing and go on from
+one configuration (`SStep`).
+-/
+import CoreE.Proof.GenFresh
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 variable {cx : LCx} {c : Cfg} {s : GS} {α : Type} {res : α × GS}
@@ -283,8 +287,8 @@ private theorem step_ready (hs : SilentCfg c) (st : SStep cx ke T W c d) (hw : W
       | exact True.intro
       | exact ‹planVar cx _ = some _›
 
-theorem p27 : GenSilentGoal := by
-  intro _ cx c _ hs ih s ss ed s' hok hw _ hg
+theorem genOk_silent : GenStep SilentCfg := by
+  intro cx c _ hs ih s ss ed s' hok hw _ hg
   have hd : Delegates cx c s ((ss, ed), s') := by
     cases hc : c.ctl with
     | eval e => exact eval_step hc hs hg
@@ -302,4 +306,4 @@ theorem p27 : GenSilentGoal := by
   obtain ⟨himpl, hrec⟩ := hrest sf hk (fun b l hm => hp b l (ho b l hm))
   exact ⟨.silent (hstep _ _ _) himpl, hrec⟩
 
-end CoreE.Problems
+end CoreE

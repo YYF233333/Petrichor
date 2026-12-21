@@ -1,16 +1,13 @@
-import Problems.Goals
-
-namespace CoreE.Problems
-open CoreK
-
-/-!
-P18: one release of a cleanup. From Codex's conditional proof of the third
-posing (`p18_under`). Its extra premise `JumpLive` (what the code after a
-jump's target `join` reads is live at the cleanup) is false of programs gen
-accepts; a release's new variables now avoid `Cfg.kept`, which adds what each
-`join` in scope records as read after it (`JInfo.after`). An exit's cleanup
-also keeps `Match.todo`'s account of the frame through the release.
+/-
+Theorem 2, step 3: one release of a cleanup. A release's new variables
+avoid `Cfg.kept`, which adds what each `join` in scope records as read after
+it (`JInfo.after`). An exit's cleanup keeps `Match.todo`'s account of the
+frame through the release.
 -/
+import CoreE.Proof.Case
+
+namespace CoreE
+open CoreK
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {es : Array Entry} {h : THost} {σ : Nat → VarId} {st : State} {c : Cfg}
@@ -577,7 +574,8 @@ private theorem release_step (S : Setting cx ke T W eid es h)
     cases hk : cx.sig.kindOf (T (σ a.tag)) <;> rw [hk] at arg <;>
       exact Option.some.inj (A.value.1.symm.trans arg)
 
-theorem p18 : ReleaseGoal := by
+/-- One release of a cleanup. -/
+theorem step_release : CaseGoal fun _ st => ∃ t todo next, st.ctl = .clean (t :: todo) next := by
   intro cx ke T W eid es h x y S rel run clean
   obtain ⟨st, tr⟩ := x
   obtain ⟨ks, tr'⟩ := y
@@ -612,4 +610,4 @@ theorem p18 : ReleaseGoal := by
   rw [he] at below
   exact release_step S ⟨M.toAgrees, run, he, hc, found, rem, hn, by cases next <;> exact below⟩ M.code
 
-end CoreE.Problems
+end CoreE

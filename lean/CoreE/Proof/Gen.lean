@@ -238,11 +238,6 @@ theorem Grows.names_le {s s' : GS} (h : Grows s s') : s.names.size ≤ s'.names.
 
 /-! ## Holdings -/
 
-theorem atomVars_map_var (vs : List VarId) : atomVars (vs.map .var) = vs := by
-  induction vs with
-  | nil => rfl
-  | cons v vs ih => simp [atomVars] at ih ⊢; exact ih
-
 theorem eq_of_nodup_map {α β : Type} {f : α → β} {p q : α} :
     ∀ {H : List α}, (H.map f).Nodup → p ∈ H → q ∈ H → f p = f q → p = q
   | a :: t, hn, hp, hq, he => by

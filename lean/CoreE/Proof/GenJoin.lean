@@ -1,41 +1,37 @@
-import Problems.Goals
+/-
+Theorem 2, step 5: a `join` expression: a block per definition, then the
+body, then the merge block. The join reserves its merge block first, then
+one block per definition; the recursive calls can add blocks and fix the
+merge record, and only the enclosing join fills the reserved blocks.
+-/
+import CoreE.Proof.GenFresh
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 /- The join reserves its merge block first, then one block per definition.
 The recursive calls can add blocks and fix the merge record. Only the
 enclosing join fills the reserved blocks. We track these two ranges
 separately until `join_post` combines them in the final state. -/
+
 private abbrev Defn := Label × List JParam × Expr
+
 private abbrev Taken := List (EVar × VarId)
+
 private abbrev Code := List Stmt × Edge
+
 private abbrev Raw := Label × List VarId × List (Nat × VarId) × JInfo
+
 private def plan (r : Raw) : Plan := ⟨r.2.1, r.2.2.2⟩
 
 variable {cx : LCx} {c : Cfg} {s t u sf : GS} {b : BlockId} {live : List VarId}
   {ks : Taken} {ds : List Defn} {rs : List Raw}
 
-private theorem bind_ok {α β : Type} {m : GenM α} {f : α → GenM β} {y : β}
-    (h : (m >>= f) s = .ok (y, t)) : ∃ x u, m s = .ok (x, u) ∧ f x u = .ok (y, t) := by
-  simp only [bind, StateT.bind, Except.bind] at h
-  cases e : m s with
-  | error => simp [e] at h
-  | ok z =>
-    obtain ⟨x, u⟩ := z
-    exact ⟨x, u, rfl, by simpa only [e] using h⟩
-
-private theorem pure_ok {α : Type} {x y : α} (h : (pure x : GenM α) s = .ok (y, t)) :
-    x = y ∧ s = t := Prod.mk.inj (Except.ok.inj h)
-
-private theorem need_ok {v : Bool} {msg : String} (h : need v msg s = .ok ((), t)) :
+private theorem need_eq {v : Bool} {msg : String} (h : need v msg s = .ok ((), t)) :
     v = true ∧ s = t := by
   cases v
   · cases h
   · exact ⟨rfl, (pure_ok (x := ()) h).2⟩
-
-private theorem grows_refl (s : GS) : Grows s s :=
-  ⟨List.prefix_refl _, List.prefix_refl _, Nat.le_refl _, fun _ _ h => h⟩
 
 private def Bound (s : GS) (vs : List VarId) := ∀ v ∈ vs, v.toNat < s.names.size
 
@@ -141,19 +137,8 @@ private theorem reserved {hint : String} (o : s.Ok) (h : reserve hint s = .ok (b
   · intro i hi
     rw [Array.getElem?_push, o.cfgs, ite_eq_right (Nat.ne_of_lt hi)]
 
-private theorem typed_run (s : GS) (ys : List VarId) :
-    typed ys s = .ok (ys.map (fun y => (y, s.T y)), s) := by
-  unfold typed
-  induction ys with
-  | nil => rfl
-  | cons y ys ih =>
-    rw [List.mapM_cons]
-    simp only [bind, StateT.bind, Except.bind, pure, StateT.pure, Except.pure] at ih ⊢
-    have e : varTyG y s = .ok (s.T y, s) := rfl
-    simp only [e, ih]
-    rfl
-
 -- Name the parts of the join branch so that each run can be inverted separately.
+
 -- `gen_join` checks this decomposition by definitional equality.
 private def atNames (ds : List Defn) := ds.flatMap fun (_, ps, _) => ps.filterMap fun (_, _, m) =>
   match m with
@@ -260,7 +245,7 @@ private theorem resolve_all {ys : List EVar}
     unfold resolveAt at hp
     obtain ⟨a, _, h1, hp⟩ := bind_ok hp
     obtain ⟨⟨⟩, _, h2, hp⟩ := bind_ok hp
-    obtain ⟨held, rfl⟩ := need_ok h2
+    obtain ⟨held, rfl⟩ := need_eq h2
     obtain ⟨rfl, rfl⟩ := pure_ok hp
     cases a with
     | lit => cases held
@@ -291,6 +276,7 @@ private theorem dedup (ls : List VarId) : ls.eraseDups.Sublist ls ∧ ls.eraseDu
 termination_by ls.length
 
 -- Every name in a mode was resolved. Thus the default in `modeOf` cannot
+
 -- introduce a position absent from the duplicate check.
 private theorem once {d : Defn} (hks : ks.map Prod.fst = atNames ds) (hd : d ∈ ds)
     (hu : uniqueAt ks d = true) (v : VarId) : (modes ks d.2.1).count (.at v) ≤ 1 := by
@@ -440,7 +426,9 @@ private theorem replacement (ms : List (KHold × VarId)) (v : VarId) :
   · exact .inl rfl
 
 -- An old position either stays as it was or receives the parameter at
+
 -- that position. Equal fresh variables imply equal entries of the zip,
+
 -- so the same parameter cannot also occur among the appended holdings.
 private theorem held_start {ys : List VarId} (w : WF c s) (ms : List KHold)
     (len : ys.length = ms.length) (hi : Bound s ys) (nd : ys.Nodup)
@@ -533,6 +521,7 @@ private theorem uses_ok {p : Plan} (w : WF c s) (hl : Bound s live)
 private def slot (z : Defn × Raw) := (plan z.2).info.block.toNat
 
 -- Parameter types and carried variables must still agree with the plan
+
 -- after all the other definitions have allocated their variables.
 private structure Planned (cx : LCx) (c : Cfg) (ks : Taken) (b : BlockId) (live : List VarId)
     (s t : GS) (d : Defn) (r : Raw) : Prop where
@@ -811,7 +800,7 @@ private theorem emit_ok {α : Type} {x y : α} {ch : Cfg} {i : BlockId} {ys us :
     (h : emit cx ch i ys us x s = .ok (y,t)) : x = y ∧ Emitted cx ch s t lo i.toNat ys := by
   unfold emit at h
   obtain ⟨ps, s₁, hp, h⟩ := bind_ok h
-  rw [typed_run] at hp
+  rw [typed_ok] at hp
   cases hp
   obtain ⟨code, u, hg, h⟩ := bind_ok h
   have a := call_ok hf ih o w ct low hg
@@ -837,7 +826,9 @@ private theorem low_out {ch : Cfg} (e : ch.sk = [.out b (live.map .var)]) :
   exact Nat.lt_succ_self _
 
 -- A suffix of the loop can fill only the slots in `zs`. This lets the
+
 -- preceding iteration use its induction hypothesis in the final state.
+
 -- The merge record at `b` can change until the body has run.
 private structure Loop (cx : LCx) (c : Cfg) (ks : Taken) (b : BlockId) (live : List VarId)
     (rs : List Raw) (zs : List (Defn × Raw)) (s t : GS) : Prop where
@@ -949,7 +940,9 @@ private theorem wf_merge {base : Cfg} {r : OutRec} {xs hs : List VarId} (w : WF 
   exact fun v hv => f.hi v (List.mem_append_left _ hv)
 
 -- The continuation has the outer stack, whose merge blocks precede `b`.
+
 -- It preserves every block above `b` and supplies the pending merge
+
 -- obligation for both the definitions and the body.
 private structure Merged (cx : LCx) (base : Cfg) (b : BlockId) (s t : GS) : Prop where
   ok : t.Ok
@@ -1131,11 +1124,11 @@ private theorem gen_join_ok {x : Expr} (hf : GenFreshGoal) (hc : c.ctl = .eval (
   rw [gen_join hc] at h
   unfold genJoin at h
   obtain ⟨⟨⟩, _, ht, h⟩ := bind_ok h
-  obtain ⟨_, rfl⟩ := need_ok ht
+  obtain ⟨_, rfl⟩ := need_eq ht
   obtain ⟨ks, _, hks, h⟩ := bind_ok h
   obtain ⟨ak, all, rfl⟩ := resolve_all hks
   obtain ⟨⟨⟩, _, hu, h⟩ := bind_ok h
-  obtain ⟨un, rfl⟩ := need_ok hu
+  obtain ⟨un, rfl⟩ := need_eq hu
   obtain ⟨b, s₀, hb, h⟩ := bind_ok h
   obtain ⟨rs, sp, hp, h⟩ := bind_ok h
   obtain ⟨⟨⟩, sl, hl, h⟩ := bind_ok h
@@ -1192,12 +1185,12 @@ private theorem gen_join_ok {x : Expr} (hf : GenFreshGoal) (hc : c.ctl = .eval (
   obtain ⟨impl, valid⟩ := join_post hc w₀ r.num es ak all un rfl p l a m hk pend
   exact ⟨impl, fun _ _ hi he => valid_return hk hi he m.ok valid⟩
 
-theorem p32 : GenJoinGoal := by
-  intro hf cx c _ h ih
+theorem genOk_join : GenStep JoinCfg := by
+  intro cx c _ h ih
   unfold JoinCfg at h
   split at h
   · rename_i ds x hc
-    exact gen_join_ok hf hc ih
+    exact gen_join_ok gen_fresh hc ih
   · cases h
 
-end CoreE.Problems
+end CoreE

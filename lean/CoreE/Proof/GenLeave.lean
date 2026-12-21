@@ -1,24 +1,15 @@
-import Problems.Goals
+/-
+Theorem 2, step 5: the branches that leave for a cleanup or the stop
+self-check: a `jump` or `return` whose operands are evaluated, the body's
+value, and a `fail` frame.
+-/
+import CoreE.Proof.GenFresh
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 variable {cx : LCx} {c : Cfg} {s t : GS} {as : List Atom} {h : Label} {j : JInfo}
   {rest : List (Nat × VarId)}
-
-private theorem bind_ok {α β : Type} {x : GenM α} {f : α → GenM β} {b : β}
-    (he : (x >>= f) s = .ok (b, t)) : ∃ a u, x s = .ok (a, u) ∧ f a u = .ok (b, t) := by
-  change (x s >>= fun p => f p.1 p.2) = .ok (b, t) at he
-  obtain ⟨⟨a, u⟩, hx, hf⟩ := Except.bind_ok_iff.mp he
-  exact ⟨a, u, hx, hf⟩
-
-private theorem need_ok {b : Bool} {msg : String} (he : need b msg s = .ok ((), t)) :
-    b = true ∧ t = s := by
-  unfold need at he
-  split at he
-  · cases he
-    exact ⟨by assumption, rfl⟩
-  · cases he
 
 private theorem loop_ok {α : Type} {xs : List α} {f : α → PUnit → GenM (ForInStep PUnit)}
     {P : α → Prop} (he : forIn xs PUnit.unit f s = .ok (PUnit.unit, t))
@@ -313,13 +304,13 @@ private theorem leave_cases (hl : LeaveCfg c) (hw : WF c s) (hg : gen cx c s = .
     | [] | _ :: _ :: _ => cases hg
     | [a] => exact fail_step hw rfl rfl hg
 
-theorem p28 : GenLeaveGoal := by
-  intro fresh cx c _ hl ih s ss ed t hs hw _ hg
+theorem genOk_leave : GenStep LeaveCfg := by
+  intro cx c _ hl ih s ss ed t hs hw _ hg
   obtain ⟨d, hd, hlt, hw', hctl, hsk, hstep⟩ := leave_cases hl hw hg
   obtain ⟨ht, hrest⟩ := ih d hlt s ss ed t hs hw' hctl hd
   refine ⟨ht, fun sf hk hp => ?_⟩
   obtain ⟨hi, hb⟩ := hrest sf hk (fun b live hm => hp b live (hsk hm))
-  have grows := (fresh cx c s ss ed t hs.toSized hg).1.toGrows.trans hk.toGrows
+  have grows := (gen_fresh cx c s ss ed t hs.toSized hg).1.toGrows.trans hk.toGrows
   exact ⟨.silent (hstep sf (fun v hv => grows.T_eq hs.toSized (hw.kept v hv))) hi, hb⟩
 
-end CoreE.Problems
+end CoreE

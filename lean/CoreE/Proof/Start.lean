@@ -1,21 +1,10 @@
-import Problems.Goals
+/-
+Theorem 2, step 4: a run and its lowering's, started together, are related.
+-/
+import CoreE.Proof.Case
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
-
-private theorem rel_of_getElem {α β : Type} {R : α → β → Prop} {as : List α} {bs : List β}
-    (hlen : as.length = bs.length) (h : ∀ i (ha : i < as.length) (hb : i < bs.length), R as[i] bs[i]) :
-    LRel R as bs := by
-  induction as generalizing bs with
-  | nil => cases bs with
-    | nil => exact .nil
-    | cons => simp at hlen
-  | cons a as ih =>
-    cases bs with
-    | nil => simp at hlen
-    | cons b bs =>
-      exact .cons (h 0 (by simp) (by simp))
-        (ih (by simpa using hlen) fun i ha hb => h (i + 1) (by simpa) (by simpa))
 
 -- Both bindings overwrite the same slots, including when a name occurs twice.
 private theorem bind_related {R : EV → Atom → Prop} {evs : List EV} {atoms : List Atom}
@@ -65,15 +54,6 @@ private theorem first_ctx {sig : Program} {ps : List (EVar × TyId)} {xs : List 
           exact h (i + 1) (by simpa)
 
 -- A distinct list of UInt32 variables has room for every parameter index.
-private theorem input_bound {xs : List VarId} (hn : xs.Nodup) : xs.length ≤ 2 ^ 32 := by
-  have nd : (xs.map UInt32.toNat).Nodup :=
-    List.pairwise_map.mpr (List.Pairwise.imp (fun h e => h (UInt32.toNat_inj.mp e)) hn)
-  have sub : xs.map UInt32.toNat ⊆ List.range (2 ^ 32) := by
-    intro i hi
-    obtain ⟨x, _, rfl⟩ := List.mem_map.mp hi
-    exact List.mem_range.mpr (UInt32.toNat_lt x)
-  simpa using nd.length_le_of_subset sub
-
 private def owned (cx : LCx) : List Nat :=
   (List.range cx.e.params.length).filter fun j => cx.sig.owns ((cx.e.params[j]?.map (·.2)).getD noRef)
 
@@ -108,6 +88,7 @@ private theorem input_ledger {cx : LCx} {vs : List Value} (hv : vs.length = cx.e
       rfl
 
 -- Tags count only the owning inputs. Recover a parameter position before
+
 -- looking up the corresponding block variable.
 private def inputVar (cx : LCx) (xs : List VarId) (t : Nat) : VarId :=
   xs.getD ((owned cx).getD t 0) 0
@@ -235,7 +216,7 @@ private theorem start_match {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Na
     unique := start_unique _ _ _ _
     envESize := by simp [startE]
     vals := ?_
-    ledger := List.Perm.of_eq (input_ledger hv (hx ▸ input_bound hn) low.head.1)
+    ledger := List.Perm.of_eq (input_ledger hv (hx ▸ param_bound hn) low.head.1)
     tags := ?_
     envTags := ?_
     kontTags := by intro f hf; cases hf
@@ -286,21 +267,12 @@ private theorem start_match {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Na
     · cases heq.symm.trans hc
 
 -- Computing ownership follows base classes. Changing the entries leaves
--- every step of that search unchanged.
-private theorem ownPos_entries (p : Program) (es : Array Entry) :
-    { p with entries := es }.ownPos = p.ownPos := by
-  have go (n : Nat) : Program.chain.go { p with entries := es } n = Program.chain.go p n := by
-    induction n with
-    | zero => rfl
-    | succ n ih =>
-      funext name
-      simp only [Program.chain.go, ih]
-      rfl
-  funext tys
-  simp only [Program.ownPos, Program.owns, Program.chain, go]
-  rfl
 
-theorem p08 : StartGoal := by
+/-- A run and its lowering's, started together, are related. -/
+theorem start_rel :
+    ∀ (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (eid : Nat) (vs : List Value) (store : Store),
+      WitOk p es wit → eid < p.entries.size → vs.length = (p.entry eid).params.length → CtxFits p eid vs →
+      SimRelP p wit (startP p eid vs store, []) (start { p.sigma with entries := es } eid vs store, []) := by
   intro p es wit eid vs store hw hid hv hfit
   obtain ⟨hp, he, hc, hke, low⟩ := hw eid hid
   have hent : p.entry eid = (wit eid).cx.e := by simp [EProgram.entry, hid, he]
@@ -326,4 +298,4 @@ theorem p08 : StartGoal := by
   rw [show kp.ownPos = p.sigma.ownPos from ownPos_entries p.sigma es]
   exact ⟨rfl, rfl, rfl, fun _ => ⟨c, _, rfl, .inl ⟨σ, _, hm⟩⟩⟩
 
-end CoreE.Problems
+end CoreE

@@ -1,7 +1,10 @@
-import Problems.P02
-import CoreK.Proof.Edge
+/-
+Theorem 2, step 3: slot ops (`load`, `swapIn`, `swapOut`) and value ops
+(`Full`, `Empty`, `view`).
+-/
+import CoreE.Proof.Case
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
@@ -99,21 +102,6 @@ private theorem statement {q : Stmt} {rest : List Stmt}
   refine ⟨{ A' with }, Env.get_set_eq hbound, hrest, ?_, hblk, hp, he⟩
   simp [single, tK, tstep, traced, waitsK, step, hblk, hp, he]
 
-private theorem agree_forget {u : CoreE.Ctx} {gam : Array (Option Atom)} (a : Agree u gam vs)
-    (ks : List VarId) : Agree u (forget gam ks) vs := by
-  intro y hy b hb
-  rw [forget, Array.getElem?_map] at hb
-  obtain ⟨val, he, hv⟩ := Option.map_eq_some_iff.mp hb
-  apply a y hy b
-  rw [he]
-  match val with
-  | none => contradiction
-  | some (.lit _) => exact congrArg some hv
-  | some (.var z) =>
-    by_cases hz : z ∈ ks
-    · simp [hz] at hv
-    · simpa [hz] using hv
-
 private theorem error_rel {r : UInt32}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (hr : st.status = .run)
     (code : CodeAt cx ke T W st.store { c with ctl := .exec (.ask r) l [.lit (.loc l)] } fr) :
@@ -156,6 +144,7 @@ private theorem plain {gam : Array (Option Atom)}
 
 /- The new holding is either appended or put in the position of the operand.
 In both cases every other holding comes from the old list. -/
+
 private theorem keep_held {he : List HoldE} {hs : List (Nat × VarId)}
     (A : Agrees cx ke T W eid σ st c fr vs) (hx : x ∉ c.live)
     (rel : LRel (HoldRel (renameAt σ st.tags x)) he hs)
@@ -186,7 +175,7 @@ private theorem keep_held {he : List HoldE} {hs : List (Nat × VarId)}
     exact ⟨a.tag, eqt ▸ ht, by simpa only [Match.ctx, renameAt, ne, ite_false] using heq,
       List.any_eq_true.mpr ⟨a, ha, by simp⟩⟩
 
-private theorem held_result {ty : TyId} {level : Nat} {rem he : List HoldE} {hs : List (Nat × VarId)}
+private theorem fresh_result {ty : TyId} {level : Nat} {rem he : List HoldE} {hs : List (Nat × VarId)}
     {tokens : List UInt64} {gam : Array (Option Atom)}
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as) (run : st.status = .run)
     (hx : x ∉ c.live) (hv : evalAtom fr.env (.var x) = some v) (ht : T x = ty)
@@ -269,24 +258,13 @@ private theorem acquired {ty : TyId} {rem : List HoldE} {hs : List (Nat × VarId
     let res := acquire { st with store, held := rem } v ty
     SimRel cx ke T W eid ({ res.1 with ctl := .ret [res.2] }, tr) (single { fr with held := tokens ++ v.tokens } store tr) := by
   let a : HoldE := ⟨depth st.kont, st.tags, v, ty⟩
-  refine held_result (st := st) (he := rem ++ [a]) (rem := rem) (level := a.level) A hc run hx hv ht sub
+  refine fresh_result (st := st) (he := rem ++ [a]) (rem := rem) (level := a.level) A hc run hx hv ht sub
     List.perm_append_comm ?_ ?_ hg code
   · refine snoc_rel (rel.imp ?_) ⟨A.depth, ite_eq_left rfl⟩
     intro u hu b _ h
     exact ⟨h.1, (ite_eq_right (Nat.ne_of_lt (A.tags u (sub.subset hu)))).trans h.2⟩
   · simpa only [List.flatMap_append, List.flatMap_cons, List.flatMap_nil, List.append_nil, a]
       using ledger.append_right v.tokens
-
-private theorem split_tag {held : List HoldE} {a : HoldE} (ha : a ∈ held)
-    (hu : (held.map HoldE.tag).Nodup) : held.Perm (a :: held.filter (·.tag != a.tag)) := by
-  obtain ⟨l, r, rfl⟩ := List.mem_iff_append.mp ha
-  have hp : (l ++ a :: r).Perm (a :: (l ++ r)) := List.perm_middle
-  have hn := (List.nodup_cons.mp ((hp.map HoldE.tag).nodup hu)).1
-  have hf : (l ++ r).filter (·.tag != a.tag) = l ++ r := by
-    refine List.filter_eq_self.mpr fun b hb => bne_iff_ne.mpr fun e => ?_
-    exact hn (List.mem_map.mpr ⟨b, hb, e⟩)
-  rw [List.filter_append, List.filter_cons, ite_eq_right (by simp), ← List.filter_append, hf]
-  exact hp
 
 private theorem args_written (hc : c.ctl = .exec o l as) (hx : x ∉ c.live)
     (ha : LRel (VAgree (Match.ctx σ st c fr)) args as) (v : Value) :
@@ -323,7 +301,7 @@ private theorem moved {ty : TyId} {a : Atom} {ev : EV}
     have eq : a = .var (σ b.tag) := ha.2.1 _ htag hh
     subst a
     have val : ev.v = b.val := Option.some.inj (ha.1.symm.trans (A.vals b hb).1)
-    have rel := (p02 σ st.held c.held b.tag st.tags v (fun _ => ty) (σ b.tag) x A.held A.distinct
+    have rel := (rerecord_held σ st.held c.held b.tag st.tags v (fun _ => ty) (σ b.tag) x A.held A.distinct
       hh rfl A.tags (fun hm => hx (mem_live_held hm))).1
     have hp := split_tag hb A.unique
     have pm : (rerecord st.held b.tag st.tags v (fun _ => ty)).Perm
@@ -336,7 +314,7 @@ private theorem moved {ty : TyId} {a : Atom} {ev : EV}
         (f := fun u => if u.tag == b.tag then { u with tag := st.tags, val := v, ty } else u)
         (g := id) (fun u hu => ite_eq_right (by simpa using (List.mem_filter.mp hu).2))
       rw [eq, List.map_id]
-    refine held_result (tokens := fr.held) A hc run hx hv ht List.filter_sublist pm rel ?_
+    refine fresh_result (tokens := fr.held) A hc run hx hv ht List.filter_sublist pm rel ?_
       (fun _ ag => agree_forget ag _) code
     apply A.ledger.trans
     apply (hp.flatMap_right (·.val.tokens)).trans
@@ -370,44 +348,6 @@ private theorem case_step {p : Program} {a : Atom} {arms : Array Arm} {arm : Arm
     tK p h (single fr store tr) = single f store tr := by
   have hn : ¬ fr.pc < blk.stmts.size := by simpa using List.drop_eq_nil_iff.mp endpc
   simp [single, tK, tstep, traced, eventK, waitsK, step, hb, hn, execEdge, hed, hv, ht, hf, ha]
-
-private theorem inst_vars {env : Env} {vals : List Value} (ha : evalAtoms env as = some vals) (pr : Pre) :
-    ((pr.inst as.toArray).vars.all fun z => (env.get z).isSome) = true := by
-  let atom : PArg → Atom
-    | .arg i => as.toArray[i]?.getD (.lit .none)
-    | .lit lit => .lit lit
-  have bound (a : PArg) (z : VarId) (eq : atom a = .var z) : (env.get z).isSome = true := by
-    cases a with
-    | lit => cases eq
-    | arg i =>
-      obtain ⟨len, eval⟩ := evalAtoms_spec ha
-      by_cases hi : i < as.length
-      · simp [atom, hi] at eq
-        have e := eval i hi (by omega)
-        rw [eq] at e
-        exact Option.isSome_iff_exists.mpr ⟨_, e⟩
-      · simp [atom, List.getElem?_eq_none (Nat.le_of_not_lt hi)] at eq
-  apply List.all_eq_true.mpr
-  intro z hz
-  rw [Fact.mem_vars] at hz
-  simp only [Pre.inst, List.toList_toArray, List.mem_map] at hz
-  rcases hz with ⟨leaf, _, e⟩ | ⟨s, ls, ⟨leaf, _, e⟩, hm⟩
-  · cases leaf with
-    | read => cases e
-    | val a =>
-      change CArg.ofAtom (atom a) = .var z at e
-      cases he : atom a <;> rw [he] at e <;> cases e
-      exact bound a z he
-  · cases leaf with
-    | val a =>
-      change CArg.ofAtom (atom a) = .read s ls at e
-      cases he : atom a <;> rw [he] at e <;> cases e
-    | read s' locs =>
-      change CArg.read s' (locs.map atom).toArray = .read s ls at e
-      cases e
-      rw [List.toList_toArray] at hm
-      obtain ⟨a, _, eq⟩ := List.mem_map.mp hm
-      exact bound a z eq
 
 private def branch (tag : String) (b : BlockId) : Arm :=
   { tag, binds := #[], target := { block := b, args := #[] } }
@@ -871,15 +811,10 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
     cases hc'
     contradiction
 
-private theorem impl_exec {ss : List Stmt} {ed : Edge}
-    (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .exec o l as) :
-    OpImpl cx ke T W c (opChecks cx o as) ss ed := by
-  cases hi with
-  | silent hs _ => cases hs <;> simp_all
-  | op hc' hop => rw [hc] at hc'; cases hc'; exact hop
-  | _ => simp_all
-
-theorem p21 : SlotOpGoal := by
+/-- Slot and value ops. -/
+theorem step_slot_op :
+    CaseGoal fun _ st => ∃ o args, st.ctl = .exec o args ∧
+      ((∃ s, o = .load s ∨ o = .swapIn s ∨ o = .swapOut s) ∨ ∃ ty, o = .full ty ∨ o = .empty ty ∨ o = .view ty) := by
   rintro cx ke T W eid es h ⟨st, tr⟩ ⟨⟨stack, store, status⟩, tr'⟩ S
     ⟨htr, hst, hstore, hm⟩ run ⟨o, args, he, pick⟩
   simp only at htr hst hstore hm run he
@@ -928,4 +863,4 @@ theorem p21 : SlotOpGoal := by
   · intro good f b A ha' hb' hi'
     exact execute S run he hc op (fail.trans good) A ha' hb' hi'
 
-end CoreE.Problems
+end CoreE

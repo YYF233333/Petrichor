@@ -1,98 +1,173 @@
-import Problems.Goals
+/-
+Theorem 2, step 3: the steps Core-K does not mirror or mirrors without an
+event: the pushes `StepPush.lean` leaves (`case`, `join`, `replace`, `scope`,
+`values []`, `op o []`), the pops of frames that move no holding, and a
+cleanup with nothing left before a return.
+-/
+import CoreE.Proof.Case
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
+
+/-- The frames a value returns to with Core-K silent and no holding moving. -/
+def silentFrame : Frame → Prop
+  | .values .. | .op .. | .seq _ | .let_ .. => True
+  | .jump _ _ (_ :: _) | .ret _ (_ :: _) => True
+  | _ => False
+
+section
+
+variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
+  {σ : Nat → VarId} {st : State} {c : Cfg} {fr : CoreK.Frame} {vs : List EVar}
+
+private theorem eraseDups_sublist_nodup (ls : List Label) :
+    ls.eraseDups.Sublist ls ∧ ls.eraseDups.Nodup := by
+  match ls with
+  | [] => simp
+  | a :: as =>
+    have : (as.filter fun b => !(b == a)).length < as.length + 1 :=
+      Nat.lt_succ_of_le (List.length_filter_le _ _)
+    obtain ⟨hs, hn⟩ := eraseDups_sublist_nodup (as.filter fun b => !(b == a))
+    rw [List.eraseDups_cons, List.nodup_cons]
+    exact ⟨(hs.trans List.filter_sublist).cons_cons a, by simp [List.mem_eraseDups], hn⟩
+termination_by ls.length
+
+private theorem scope_join {e : EEntry} {ls : List Label}
+    {defs : List (Label × List JParam × Expr)} {x : Expr}
+    (h : scopeOk e vs ls (.join defs x) = .ok ()) :
+    (defs.map (·.1)).Nodup ∧ (∀ l ∈ defs.map (·.1), l ∉ ls) ∧
+    scopeDefs e vs (ls ++ defs.map (·.1)) defs = .ok () ∧
+    scopeOk e vs (ls ++ defs.map (·.1)) x = .ok () := by
+  rw [scopeOk] at h
+  split at h
+  · rename_i hls
+    rw [Bool.and_eq_true, beq_iff_eq, List.all_eq_true] at hls
+    obtain ⟨hs, hn⟩ := eraseDups_sublist_nodup (defs.map (·.1))
+    rw [hs.eq_of_length hls.1] at hn
+    simp only [except_bind_ok] at h
+    exact ⟨hn, fun l hl => by simpa using hls.2 l hl, h.2⟩
+  · cases h
+
+private theorem impl_eval {e : Expr} {ss : List Stmt} {ed : Edge}
+    (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .eval e) :
+    ∃ c', SStep cx ke T W c c' ∧ Impl cx ke T W c' ss ed := by
+  cases hi with
+  | silent hs hi => exact ⟨_, hs, hi⟩
+  | _ => simp_all
+
+private theorem match_push {x : Expr} {f : CoreE.Frame} {sk : List SFrame} {js : List JInfo} {lvl : Nat}
+    (M : Match cx ke T W eid σ st c fr vs)
+    (code : CodeAt cx ke T W st.store { c with ctl := .eval x, sk := sk, joins := js, lvl := lvl } fr)
+    (hx : scopeOk cx.e vs (js.map (·.label)) x = .ok ())
+    (hf : f.evs = []) (hd : depth (f :: st.kont) = lvl)
+    (hk : KontRel cx ke T W (Match.ctx σ st c fr) (f :: st.kont) sk js vs)
+    (hl : (js.map (·.label)).Nodup) :
+    Match cx ke T W eid σ { st with ctl := .eval x, kont := f :: st.kont }
+      { c with ctl := .eval x, sk := sk, joins := js, lvl := lvl } fr vs := by
+  refine { M with
+    code := code
+    ctl := rfl
+    todo := fun _ _ h => by cases h
+    wellScoped := by intro e he; cases he; exact hx
+    ctlTags := by simp [Ctl.evs]
+    kontTags := ?_
+    depth := hd
+    kont := ⟨vs, fun _ h => h, hk⟩
+    labels := hl }
+  intro g hg ev hev
+  rcases List.mem_cons.mp hg with rfl | hg
+  · rw [hf] at hev; cases hev
+  · exact M.kontTags g hg ev hev
+
+/-- The pushes not yet proven: `case`, `join`, `replace`, `scope`,
+`values []`, `op o []`. Core-K stays; the measure falls. -/
+theorem step_push_rest :
+    CaseGoal fun _ st => ∃ e, st.ctl = .eval e ∧
+      ((∃ x arms, e = .case x arms) ∨ (∃ defs x, e = .join defs x) ∨ (∃ x y, e = .replace x y) ∨
+        (∃ n x, e = .scope n x) ∨ e = .values [] ∨ ∃ o l, e = .op o [] l) := by
+  rintro cx ke T W eid es h ⟨st, tr⟩ y _ ⟨htr, hst, hsto, hm⟩ hrun ⟨e, hc, he⟩
+  simp only at hrun hc htr hst hsto hm
+  obtain ⟨c, fr, hstack, hm⟩ := hm hrun
+  rcases hm with ⟨σ, vs, M⟩ | M
+  case inr =>
+    obtain ⟨_, _, _, _, _, _, hx, -⟩ := M.next
+    rw [hc] at hx; cases hx
+  left
+  rw [tE_quiet hrun (by simp [eventE, hc]) (by simp [waitsE, hc])]
+  simp only [stepE, hrun, hc]
+  obtain ⟨hstatus, hstore, hμ⟩ : (evalE cx.p cx.e st e).status = st.status ∧
+      (evalE cx.p cx.e st e).store = st.store ∧
+      μE (evalE cx.p cx.e st e, tr) < μE (st, tr) := by
+    rcases he with ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | ⟨_, _, rfl⟩ | rfl | ⟨_, _, rfl⟩
+      <;> simp [μE, evalE, hc, Ctl.sz, Expr.sz, Expr.szs, kontSz, Frame.sz] <;> omega
+  have hcc : c.ctl = .eval e := by
+    have hctl := M.ctl
+    rw [hc] at hctl
+    cases hcl : c.ctl <;> rw [hcl] at hctl <;> simp [CtlRel] at hctl
+    rw [hctl]
+  -- The silent step changes the configuration that implements the same remaining code.
+  obtain ⟨blk, hblk, hi⟩ := codeAt_eval M.code hcc
+  obtain ⟨c', hs, hi'⟩ := impl_eval hi hcc
+  have code : CodeAt cx ke T W st.store c' fr := Or.inl ⟨blk, hblk, hi'⟩
+  refine ⟨⟨htr, hstatus.trans hst, hstore.trans hsto,
+    fun _ => ⟨c', fr, hstack, Or.inl ⟨σ, vs, ?_⟩⟩⟩, hμ⟩
+  have hscope := M.wellScoped e hc
+  have kont := M.kont
+  simp only [KontOk, hcc] at kont
+  obtain ⟨vf, hvf, hk⟩ := kont
+  cases hs with
+  | @case x _ _ _ h hlive hbase =>
+    rw [hcc] at h; cases h
+    rw [scopeOk, except_bind_ok] at hscope
+    refine match_push M code hscope.1 rfl M.depth (.frame rfl hscope.2 hvf ?_) M.labels
+    -- At the merge, only the names left in the case base need to agree.
+    refine .outCase (base := caseBase c x) hlive hbase hk ?_ M.depth
+    exact agree_forget (vs := vf) (fun v hv => M.agree v (hvf v hv)) _
+  | join h hj =>
+    rw [hcc] at h; cases h
+    obtain ⟨hnodup, hfresh, hdefs, hx⟩ := scope_join hscope
+    refine match_push M code ?_ rfl M.depth
+      (.outJoin hj hk hvf (agree_forget M.agree _) M.depth hdefs hnodup hfresh) ?_
+    · rw [join_labels hj]; exact hx
+    · rw [join_labels hj, List.nodup_append]
+      exact ⟨M.labels, hnodup, fun a ha b hb hab => hfresh b hb (hab ▸ ha)⟩
+  | @replace x _ _ h hg _ =>
+    rw [hcc] at h; cases h
+    by_cases hx : x ∈ vs
+    · simp [scopeOk, hx] at hscope
+      exact match_push M code hscope rfl M.depth (.frame ⟨rfl, M.agree x hx _ hg⟩ hx hvf hk) M.labels
+    · simp [scopeOk, hx] at hscope
+  | scope h =>
+    rw [hcc] at h; cases h
+    rw [scopeOk] at hscope
+    exact match_push M code hscope rfl (congrArg Nat.succ M.depth) (.frame trivial trivial hvf hk) M.labels
+  | values0 h =>
+    rw [hcc] at h; cases h
+    exact { M with
+      code := code
+      ctl := LRel.nil
+      todo := fun _ _ h => by cases h
+      wellScoped := by intro _ he'; cases he'
+      ctlTags := by simp [evalE, Ctl.evs]
+      kont := ⟨vf, hvf, hk⟩ }
+  | op0 h =>
+    rw [hcc] at h; cases h
+    exact { M with
+      code := code
+      ctl := ⟨rfl, LRel.nil⟩
+      todo := fun _ _ h => by cases h
+      wellScoped := by intro _ he'; cases he'
+      ctlTags := by simp [evalE, Ctl.evs]
+      kont := ⟨vf, hvf, hk⟩ }
+  | _ => simp_all <;> subst e <;> simp at he
+
+end
+
+section
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {σ : Nat → VarId} {st : State} {c : Cfg} {fr : CoreK.Frame} {vs : List EVar}
   {evs : List EV} {as : List Atom} {xs : List EVar}
-
-private theorem bind_names {e : EEntry} {vs xs vs' : List EVar} (h : bindNames e vs xs = .ok vs') :
-    vs' = vs ++ xs ∧ ∀ v ∈ xs, v.toNat < e.vars.size ∧ v ∉ vs := by
-  unfold bindNames at h
-  rw [except_bind_ok] at h
-  obtain ⟨check, res⟩ := h
-  constructor
-  · split at res
-    · exact (Except.ok.inj res).symm
-    · cases res
-  · clear res
-    induction xs with
-    | nil => simp
-    | cons x xs ih =>
-      simp only [List.forIn_cons] at check
-      split at check
-      · rename_i hx
-        split at check
-        · cases check
-        · rename_i hn
-          exact List.forall_mem_cons.mpr ⟨⟨hx, by simpa using hn⟩, ih check⟩
-      · cases check
-
-private theorem bind_tags {env : Array (Option EV)} {n : Nat}
-    (htags : ∀ (i : Nat) (ev : EV) t, (env[i]?).join = some ev → ev.tag = some t → t < n)
-    (hb : ∀ ev ∈ evs, ev.Below n) :
-    ∀ (i : Nat) (ev : EV) t, ((EEnv.bind env xs evs)[i]?).join = some ev → ev.tag = some t → t < n := by
-  induction xs generalizing env evs with
-  | nil => exact htags
-  | cons v xs ih =>
-    cases evs with
-    | nil => exact htags
-    | cons ev evs =>
-      rw [EEnv.bind]
-      refine ih ?_ (fun w hw => hb w (List.mem_cons_of_mem ev hw))
-      intro i w t he ht
-      simp only [Array.getElem?_setIfInBounds] at he
-      split at he
-      · split at he
-        · cases he
-          exact hb ev (List.mem_cons_self ..) t ht
-        · contradiction
-      · exact htags i w t he ht
-
-private theorem agree_forget {x : CoreE.Ctx} {gam : Array (Option Atom)} (h : Agree x gam vs)
-    (ks : List VarId) : Agree x (forget gam ks) vs := by
-  intro v hv a ha
-  rw [forget, Array.getElem?_map] at ha
-  obtain ⟨val, he, hv'⟩ := Option.map_eq_some_iff.mp ha
-  apply h v hv a
-  rw [he]
-  match val with
-  | none => contradiction
-  | some (.lit _) => exact congrArg some hv'
-  | some (.var z) =>
-    by_cases hz : z ∈ ks
-    · simp [hz] at hv'
-    · simpa [hz] using hv'
-
--- Only a successful static lookup needs a matching value. `hs` ensures the Core-E write fits.
-private theorem agree_bind {x : CoreE.Ctx} {env : Array (Option EV)} {gam : Array (Option Atom)}
-    (ha : Agree { x with envE := env } gam vs) (hr : LRel (VAgree x) evs as)
-    (len : xs.length = as.length) (hs : ∀ v ∈ xs, v.toNat < env.size) :
-    Agree { x with envE := EEnv.bind env xs evs } (bindG gam xs as) (vs ++ xs) := by
-  induction hr generalizing xs env gam vs with
-  | nil =>
-    simp only [List.length_nil, List.length_eq_zero_iff] at len
-    subst xs
-    simpa [EEnv.bind, bindG] using ha
-  | @cons ev a _ _ hva _ ih =>
-    cases xs with
-    | nil => simp at len
-    | cons v xs =>
-      have hv := hs v (List.mem_cons_self ..)
-      rw [show vs ++ v :: xs = (vs ++ [v]) ++ xs by simp, EEnv.bind, bindG]
-      refine ih ?_ (by simpa using len) (fun z hz => by simpa using hs z (List.mem_cons_of_mem v hz))
-      intro z hz b hb
-      by_cases he : z = v
-      · subst z
-        simp only [Array.getElem?_setIfInBounds, ↓reduceIte] at hb
-        split at hb
-        · cases hb
-          exact ⟨ev, by simp [hv], hva⟩
-        · contradiction
-      · have ne : v.toNat ≠ z.toNat := fun e => he (UInt32.toNat_inj.mp e).symm
-        simp only [Array.getElem?_setIfInBounds, ne, ↓reduceIte] at hb ⊢
-        exact ha z (by simpa [he] using hz) b hb
 
 private theorem match_let {b : Expr} (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret [])
     (ok : FrameOk cx.e vs (c.joins.map (·.label)) (.let_ xs b))
@@ -151,6 +226,7 @@ private theorem match_next {x : Expr} {f : CoreE.Frame} {sf : SFrame}
 variable {f : CoreE.Frame} {k : List CoreE.Frame} {sf : SFrame} {sk : List SFrame}
 
 -- The tail resumes in a subset of the frame's scope. In Agrees, `.ret []` selects
+
 -- the ordinary KontOk clause until the step supplies the new control.
 private theorem pop_frame (M : Match cx ke T W eid σ st c fr vs) (hc : c.ctl = .ret as)
     (ek : st.kont = f :: k) (sil : silentFrame f) (hn : ∀ b l r, c.sk ≠ .out b l :: r) :
@@ -189,13 +265,6 @@ private theorem ret_step {store : Store} {x : CoreE.Ctx} (code : CodeAt cx ke T 
     cases eq
     cases f <;> contradiction
   | _ => simp only [hc, reduceCtorEq] at *
-
-private theorem append_value {x : CoreE.Ctx} {v : EV} {a : Atom}
-    (r : LRel (VAgree x) evs as) (hva : VAgree x v a) :
-    LRel (VAgree x) (evs ++ [v]) (as ++ [a]) := by
-  induction r with
-  | nil => exact .cons hva .nil
-  | cons hv _ ih => exact .cons hv ih
 
 private theorem one_value {a : Atom} (M : Match cx ke T W eid σ st c fr vs)
     (he : st.ctl = .ret evs) (hc : c.ctl = .ret [a]) (ek : st.kont = f :: k) :
@@ -358,6 +427,11 @@ private theorem clean_ret : CaseGoal (fun _ st => ∃ vs, st.ctl = .clean [] (.r
       kont := by simpa only [KontOk, hc, Match.ctx] using M.kont }
   · simp [μE, he, Ctl.sz, Next.w]
 
-theorem p14 : SilentPopGoal := ⟨silent_pop, clean_ret⟩
+/-- Silent pops, and a cleanup with nothing left before a return. -/
+theorem step_silent_pop :
+    PopGoal (fun _ st => ∃ vs f k, st.ctl = .ret vs ∧ st.kont = f :: k ∧ silentFrame f) ∧
+      CaseGoal fun _ st => ∃ vs, st.ctl = .clean [] (.ret vs) := ⟨silent_pop, clean_ret⟩
 
-end CoreE.Problems
+end
+
+end CoreE

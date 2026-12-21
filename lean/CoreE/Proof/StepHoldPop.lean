@@ -1,102 +1,29 @@
-import Problems.P01
+/-
+Theorem 2, step 3: the pops that move holdings or end the body (`scope`,
+`replace`, `fail`, `await`, and `jump` and `return` frames with every operand
+evaluated), a value with no frame left, and `return()` and `jump h()`.
+-/
+import CoreE.Proof.Case
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
+
+/-- The frames whose pop moves holdings or ends the expression. -/
+def holdingFrame : Frame → Prop
+  | .scope | .replace _ | .fail | .await => True
+  | .jump _ _ [] | .ret _ [] => True
+  | _ => False
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {es : Array Entry} {h : THost} {σ : Nat → VarId} {st : State} {c : Cfg}
   {fr : CoreK.Frame} {vs : List EVar} {ks : CoreK.State} {tr : List Event}
   {evs : List EV} {as : List Atom}
 
-/-- Filtering out a tag removes just its one holding, even if other holdings
-carry the same object id. -/
-private theorem split_tag {held : List HoldE} {a : HoldE} (ha : a ∈ held)
-    (hu : (held.map HoldE.tag).Nodup) : held.Perm (a :: held.filter (·.tag != a.tag)) := by
-  obtain ⟨l, r, rfl⟩ := List.mem_iff_append.mp ha
-  have hp : (l ++ a :: r).Perm (a :: (l ++ r)) := List.perm_middle
-  have hn := (List.nodup_cons.mp ((hp.map HoldE.tag).nodup hu)).1
-  have hf : (l ++ r).filter (·.tag != a.tag) = l ++ r := by
-    refine List.filter_eq_self.mpr fun b hb => bne_iff_ne.mpr fun e => ?_
-    exact hn (List.mem_map.mpr ⟨b, hb, e⟩)
-  rw [List.filter_append, List.filter_cons, ite_eq_right (by simp), ← List.filter_append, hf]
-  exact hp
-
-private theorem held_result (A : Agrees cx ke T W eid σ st c fr vs)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
-    {a : HoldE} (ha : a ∈ st.held) {k : Nat} (hk : as[k]? = some (.var (σ a.tag))) :
-    ∃ v, evs[k]? = some v ∧ v.tag = some a.tag ∧ v.v = a.val := by
-  induction hv generalizing k with
-  | nil => simp at hk
-  | @cons v b _ _ hv _ ih =>
-    cases k with
-    | succ k => exact ih hk
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at hk
-      subst b
-      have hm := LRel.any_tag (t := a.tag) A.held (List.any_eq_true.mpr ⟨a, ha, by simp⟩)
-      obtain ⟨t, ht, he, hh⟩ := hv.2.2 _ rfl hm
-      obtain ⟨a', ha', rfl⟩ : ∃ a' ∈ st.held, a'.tag = t := by simpa [Match.ctx] using hh
-      exact ⟨v, rfl, ht.trans (congrArg some (A.distinct a' ha' a ha he)),
-        Option.some.inj (hv.1.symm.trans (A.vals a ha).1)⟩
-
-/-- Follow the static takes in order. Each give position contributes the
-tokens of the holding removed at that step. -/
-private theorem take_results (A : Agrees cx ke T W eid σ st c fr vs)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
-    {held : List HoldE} {hs rest : List (Nat × VarId)} {pos : List UInt32}
-    (sub : held.Sublist st.held) (hr : LRel (HoldRel σ) held hs) (ht : takeS hs as pos = some rest) :
-    ∃ rem, takeAt held evs pos = some rem ∧ rem.Sublist st.held ∧ LRel (HoldRel σ) rem rest ∧
-      (held.flatMap (·.val.tokens)).Perm
-        (pos.flatMap (fun k => ((evs.map EV.v)[k.toNat]?.map Value.tokens).getD []) ++
-          rem.flatMap (·.val.tokens)) := by
-  unfold takeS at ht
-  unfold takeAt
-  induction pos generalizing held hs with
-  | nil =>
-    simp at ht
-    subst rest
-    exact ⟨held, rfl, sub, hr, List.Perm.refl _⟩
-  | cons k ks ih =>
-    simp only [List.foldlM_cons] at ht ⊢
-    match hk : as[k.toNat]? with
-    | none | some (.lit _) => rw [hk] at ht; simp at ht
-    | some (.var x) =>
-      rw [hk] at ht
-      by_cases hx : hs.any (·.2 == x)
-      · simp only [hx, ite_true, Option.bind_eq_bind, Option.bind_some] at ht
-        obtain ⟨a, ha, rfl⟩ := LRel.any_var hr hx
-        obtain ⟨v, hvk, htag, hval⟩ := held_result A hv (sub.subset ha) hk
-        have hm : held.any (·.tag == a.tag) = true := List.any_eq_true.mpr ⟨a, ha, by simp⟩
-        have hd : Distinct σ held := fun _ hi _ hj => A.distinct _ (sub.subset hi) _ (sub.subset hj)
-        obtain ⟨rem, hrem, hsub, hrel, hp⟩ :=
-          ih (List.filter_sublist.trans sub) (takeTag_rel hr hd hm) ht
-        refine ⟨rem, ?_, hsub, hrel, ?_⟩
-        · simpa only [hvk, Option.bind_some, htag, takeTag, hm, ite_true, Option.bind_eq_bind] using hrem
-        · have split := split_tag ha (A.unique.sublist (sub.map HoldE.tag))
-          apply (split.flatMap_right (·.val.tokens)).trans
-          rw [List.flatMap_cons, List.flatMap_cons, List.getElem?_map, hvk, Option.map_some,
-            hval, Option.map_some, Option.getD_some, List.append_assoc]
-          exact hp.append_left _
-      · simp [hx] at ht
-
-private theorem contract_eq (S : Setting cx ke T W eid es h) : contract cx.p cx.e = cx.c := by
-  unfold contract
-  rw [show cx.p.sigma.contractOf cx.e.name = some cx.c from S.contract]
-  rfl
-
 /-- The code at this position implements the configuration, including any
 leading steps of the lowering that emit no instructions. -/
 private def Direct (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
     (c : Cfg) (fr : CoreK.Frame) : Prop :=
   ∃ b, ke.blocks[fr.block]? = some b ∧ Impl cx ke T W c (b.stmts.toList.drop fr.pc) b.edge
-
-private theorem eval_held {held : List HoldE} {env : Env}
-    (hv : ∀ a ∈ held, evalAtom env (.var (σ a.tag)) = some a.val) :
-    evalAtoms env (((held.map (·.tag)).map σ).map Atom.var) = some (held.map (·.val)) := by
-  induction held with
-  | nil => rfl
-  | cons a rest ih =>
-    simp [evalAtoms, -List.map_map, hv a (by simp), ih (fun b hb => hv b (List.mem_cons_of_mem _ hb))]
 
 /-- Fault and normal return both release the remaining holdings in reverse
 order, or hand them on in their original order for a final entry. -/
@@ -149,28 +76,6 @@ private theorem done_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
   exact exit_rel S A hs hstore (evalAtoms_of_lrel hv) (by simp [hex, LCx.sig]) sub hr
     (A.ledger.trans hp) hstack code
 
-private theorem plan_cases (A : Agrees cx ke T W eid σ st c fr vs) :
-    (planVar cx c = none ∧ planOf cx.p st = none) ∨
-    ∃ cv s n, planVar cx c = some (cv, s) ∧
-      ((planOf cx.p st = none ∧ evalAtom fr.env (.var cv) = some (.ctx .sync n)) ∨
-       (planOf cx.p st = some (s, n) ∧ evalAtom fr.env (.var cv) = some (.ctx .run n))) := by
-  cases hcv : c.ctxVar with
-  | none => left; simp [planVar, hcv, planOf, A.noCtx hcv]
-  | some cv =>
-    obtain ⟨_, k, n, he, hv, hk⟩ := A.runCtx cv hcv
-    cases hslot : cx.p.sigma.storageId? "rt.task_plan" with
-    | none => left; simp [planVar, LCx.sig, planOf, hslot]
-    | some i =>
-      cases k with
-      | run =>
-        exact Or.inr ⟨cv, UInt32.ofNat i, n, by simp [planVar, LCx.sig, hslot, hcv, hk],
-          Or.inr ⟨by simp [planOf, hslot, he], hv⟩⟩
-      | sync =>
-        have hno : planOf cx.p st = none := by simp [planOf, hslot, he]
-        by_cases hr : ExecCtx.run ∈ cx.c.ctxs
-        · exact Or.inr ⟨cv, UInt32.ofNat i, n, by simp [planVar, LCx.sig, hslot, hcv, hr], Or.inl ⟨hno, hv⟩⟩
-        · exact Or.inl ⟨by simp [planVar, hr], hno⟩
-
 variable {s : UInt32} {t : Nat} {cv z : VarId} {n : PlanNext} {next : SPlanNext} {co : Cfg}
 
 private def afterSize : PlanNext → Nat
@@ -202,44 +107,6 @@ private theorem go_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W ei
             todo := fun _ _ h => by cases h
             ctlTags := tags }
 
-/-- The sync arm writes a fresh variable, preserving the results and the continuation. -/
-private theorem bind_plan (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .plan cv s next) (hn : PlanRel (Match.ctx σ st c fr) n next)
-    (tags : ∀ ev ∈ (Ctl.plan 0 0 n).evs, ev.Below st.tags)
-    (hz : z ∉ c.live) (hin : ∀ b, ke.blocks[0]? = some b → z ∉ b.params.toList.map (·.1)) (v : Value) :
-    let f := { fr with env := Env.bind fr.env [z] [v] }
-    Agrees cx ke T W eid σ st c f vs ∧ PlanRel (Match.ctx σ st c f) n next := by
-  have keep := keeps_bindK (x := Match.ctx σ st c fr) (ys := [z]) (ws := [v])
-    (V := c.live) (n := st.tags) (vsE := vs) (by simpa using hz)
-    (fun x _ ev he t ht => A.envTags x.toNat ev t he ht)
-  refine ⟨{ A with
-    agree := Agree.keep keep A.agree (fun _ hv => hv) (fun _ _ _ ha => mem_live_gam ha)
-    vals := ?_
-    envSize := by simp [A.envSize]
-    kont := ?_
-    runCtx := ?_ }, ?_⟩
-  · intro a ha
-    have hm : σ a.tag ∈ c.held.map (·.2) := by
-      rw [← LRel.vars A.held]
-      exact List.mem_map_of_mem (List.mem_map_of_mem ha)
-    have hne : σ a.tag ≠ z := fun e => hz (e ▸ mem_live_held hm)
-    simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using A.vals a ha
-  · have hk := A.kont
-    simp only [KontOk, hc] at hk ⊢
-    obtain ⟨vf, hvf, kr⟩ := hk
-    exact ⟨vf, hvf, KontRel.keep keep kr (fun _ hm => mem_live_sk hm) hvf A.kontTags⟩
-  · intro x hx
-    obtain ⟨⟨b, hb, hm⟩, k, i, he, hv, hk⟩ := A.runCtx x hx
-    have hne : x ≠ z := fun e => hin b hb (e ▸ hm)
-    exact ⟨⟨b, hb, hm⟩, k, i, he, by simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using hv, hk⟩
-  · have live : ∀ x ∈ next.vars, x ∈ c.live := by
-      intro x hx
-      simp [Cfg.live, hc, SCtl.vars, hx]
-    cases n <;> cases next <;> simp only [PlanRel] at hn ⊢ <;> try contradiction
-    · exact LRel.keep keep hn live tags
-    · exact keep.agree _ _ (fun x hx => live x (mem_atomVars.mpr (by simp [hx]))) (tags _ (by simp [Ctl.evs])) hn
-    · exact LRel.keep keep hn live tags
-
 private theorem impl_plan {ss : List Stmt} {ed : Edge}
     (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .plan cv s next) :
     ss = [] ∧ ∃ i go r chk co, ed = .case (.var cv)
@@ -263,7 +130,7 @@ private theorem sync_go (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W e
   obtain ⟨b, hb, hi⟩ := code
   obtain ⟨hss, i, go, _, _, co, hed, hz, ⟨bg, hg, hps⟩, hw, hgo⟩ := impl_plan hi hc
   have hib : #[i] ∈ b.edge.armBinds.toList := by simp [hed, Edge.armBinds]
-  obtain ⟨Ai, hn'⟩ := bind_plan A hc hn tags hz
+  obtain ⟨Ai, hn'⟩ := bind_plan (t := 0) A hc hn (by cases n <;> exact tags) hz
     (fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hib _ (by simp)) (.int (Int64.ofNat t))
   let f : CoreK.Frame :=
     { fr with block := go.toNat, pc := 0, env := Env.bind fr.env [i] [.int (Int64.ofNat t)] }
@@ -671,23 +538,6 @@ private theorem tE_ret (hrun : st.status = .run) (he : st.ctl = .ret evs) :
   rw [tE_quiet hrun (by simp [eventE, he]) (by simp [waitsE, he])]
   simp [stepE, hrun, he]
 
-private theorem agree_forget {x : CoreE.Ctx} {gam : Array (Option Atom)} (h : Agree x gam vs)
-    (ks : List VarId) : Agree x (forget gam ks) vs := by
-  intro v hv a ha
-  rw [forget, Array.getElem?_map] at ha
-  obtain ⟨val, he, hv'⟩ := Option.map_eq_some_iff.mp ha
-  apply h v hv a
-  rw [he]
-  cases val with
-  | none => contradiction
-  | some t =>
-    cases t with
-    | lit => exact congrArg some hv'
-    | var z =>
-      by_cases hz : z ∈ ks
-      · simp [hz] at hv'
-      · simpa [hz] using hv'
-
 private theorem find_held {v : EV} {x : VarId} (hv : VAgree (Match.ctx σ st c fr) v (.var x))
     (hm : heldVar c.held (.var x) = true) :
     ∃ a ∈ st.held, v.tag = some a.tag ∧ σ a.tag = x ∧ st.held.find? (·.tag == a.tag) = some a := by
@@ -697,13 +547,6 @@ private theorem find_held {v : EV} {x : VarId} (hv : VAgree (Match.ctx σ st c f
   have he : a.tag = t := by simpa using List.find?_some ha
   rw [← he] at ht e ha
   exact ⟨a, List.mem_of_find?_eq_some ha, ht, e, ha⟩
-
-private theorem append_value {x : CoreE.Ctx} {v : EV} {a : Atom}
-    (r : LRel (VAgree x) evs as) (hva : VAgree x v a) :
-    LRel (VAgree x) (evs ++ [v]) (as ++ [a]) := by
-  induction r with
-  | nil => exact .cons hva .nil
-  | cons hv _ ih => exact .cons hv ih
 
 private theorem append_tags {f : CoreE.Frame} {v : EV} (M : Match cx ke T W eid σ st c fr vs)
     (ek : st.kont = f :: k) (hv : v.Below st.tags) :
@@ -816,7 +659,7 @@ private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
     obtain ⟨a, ha, hta, ea, fa⟩ := find_held ho hx
     obtain ⟨b, hb, htb, eb, fb⟩ := find_held hv hr
     have diff : a.tag ≠ b.tag := fun e => hne (eb.symm.trans ((congrArg σ e.symm).trans ea))
-    obtain ⟨held, _⟩ := p01 σ st.held c b.tag a.tag b a r xk M.held M.distinct fa fb ea eb diff
+    obtain ⟨held, _⟩ := replace_held σ st.held c b.tag a.tag b a r xk M.held M.distinct fa fb ea eb
     obtain ⟨A', val⟩ := move_holds A held (replace_content M.unique hb ha diff)
     left
     simp only [tE_ret hrun he, retTo, ek, htb, env, Option.bind_some, hta, fa, fb]
@@ -883,7 +726,12 @@ private theorem zero_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W 
         (by simp [he, Ctl.sz, Expr.sz, Expr.szs])
     | _ => simp only [hc, reduceCtorEq, SCtl.eval.injEq, Expr.jump.injEq, and_false] at *
 
-theorem p15 : HoldPopGoal := by
+/-- Pops that move holdings or end the body, a value with no frame left,
+and `return()` and `jump h()`, which need no operand. -/
+theorem step_hold_pop :
+    PopGoal (fun _ st => (∃ vs f k, st.ctl = .ret vs ∧ st.kont = f :: k ∧ holdingFrame f) ∨
+        ∃ vs, st.ctl = .ret vs ∧ st.kont = []) ∧
+      CaseGoal fun _ st => st.ctl = .eval (.ret []) ∨ ∃ h, st.ctl = .eval (.jump h []) := by
   constructor
   · rintro cx ke T W eid es h σ st tr c fr vs ⟨ks, tr'⟩ S M hstack htr hkr hstore hrun hn hp
     simp only at hstack htr hkr hstore
@@ -908,4 +756,4 @@ theorem p15 : HoldPopGoal := by
       rw [e] at hp
       simp at hp
 
-end CoreE.Problems
+end CoreE

@@ -1,6 +1,10 @@
-import Problems.P02
+/-
+Theorem 2, step 3: a value returns to a `case` frame. Core-K takes the arm
+of the value's tag; a holding the scrutinee had moves to the payload.
+-/
+import CoreE.Proof.Case
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
@@ -224,7 +228,7 @@ private theorem full_held (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl =
   intro σ' st' c'
   obtain ⟨htag, hm⟩ := Option.filter_eq_some_iff.mp ht
   have hx : σ t = x := (Atom.var.inj (hv.2.1 t htag hm)).symm
-  obtain ⟨hr, hd⟩ := p02 σ st.held c.held t st.tags w (relClass cx.sig) x y A.held A.distinct hm hx
+  obtain ⟨hr, hd⟩ := rerecord_held σ st.held c.held t st.tags w (relClass cx.sig) x y A.held A.distinct hm hx
     A.tags (fun h => hy (mem_live_held h))
   have new : σ' st.tags = y := ite_eq_left rfl
   have old (u : Nat) (hu : u < st.tags) : σ' u = σ u := ite_eq_right (Nat.ne_of_lt hu)
@@ -299,17 +303,6 @@ private theorem full_held (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl =
   · intro z hz _
     cases hz
     exact ⟨st.tags, rfl, new, live⟩
-
-private theorem agree_forget {X : CoreE.Ctx} {gam : Array (Option Atom)} (h : Agree X gam vs)
-    (ks : List VarId) : Agree X (forget gam ks) vs := by
-  intro u hu a ha
-  rw [forget, Array.getElem?_map] at ha
-  obtain ⟨val, he, hv⟩ := Option.map_eq_some_iff.mp ha
-  apply h u hu a
-  rw [he]
-  split at hv
-  · split at hv <;> first | contradiction | exact congrArg some hv
-  · exact congrArg some hv
 
 private theorem bind_one {e : EEntry} {u : EVar} (hb : bindNames e vf [u] = .ok vs) :
     u.toNat < e.vars.size ∧ u ∉ vf ∧ vf ++ [u] = vs := by
@@ -451,7 +444,9 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
       exact ⟨_, arm_bindE L A' hc hk hsk hm ks
         (.inr ⟨u, y, _, rfl, rfl, rfl, va, by simp [EV.Below]⟩) pc hw⟩
 
-theorem p16 : CasePopGoal := by
+/-- A value returns to a `case` frame. -/
+theorem step_case_pop :
+    PopGoal fun _ st => ∃ v arms k, st.ctl = .ret [v] ∧ st.kont = .case arms :: k := by
   rintro cx ke T W eid es h σ st tr c fr vs ⟨s, tr'⟩ S M hs htr hr hstore hrun hn ⟨v, arms, k, hret, hk⟩
   simp only at hs htr hr hstore
   subst tr'
@@ -510,4 +505,4 @@ theorem p16 : CasePopGoal := by
       exact ⟨rfl, status.trans hrun, store.trans hstore.symm,
         fun _ => ⟨_, fr', rfl, Or.inl ⟨σ', vs', m⟩⟩⟩
 
-end CoreE.Problems
+end CoreE

@@ -1,19 +1,10 @@
-import Problems.Goals
+/-
+Theorem 2, step 5: a wait, and the stop self-check.
+-/
+import CoreE.Proof.GenFresh
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
-
-private theorem bind_ok {α β : Type} {m : GenM α} {k : α → GenM β} {s u : GS} {y : β}
-    (h : (m >>= k) s = .ok (y, u)) : ∃ x t, m s = .ok (x, t) ∧ k x t = .ok (y, u) := by
-  change (m s >>= fun p => k p.1 p.2) = .ok (y, u) at h
-  obtain ⟨⟨x, t⟩, hm, hk⟩ := Except.bind_ok_iff.mp h
-  exact ⟨x, t, hm, hk⟩
-
-private theorem need_ok {α : Type} {b : Bool} {msg : String} {k : Unit → GenM α} {s t : GS} {x : α}
-    (h : (need b msg >>= k) s = .ok (x, t)) : b = true ∧ k () s = .ok (x, t) := by
-  cases b
-  · cases h
-  · exact ⟨rfl, h⟩
 
 private abbrev Code := List Stmt × Edge
 
@@ -360,19 +351,6 @@ private theorem History.woke (a : History cx c s t P) (ctx : WaitStart cx c s)
   have av := aw.filled (ps := [y]) hf fun _ p => ⟨by simp [hp, p.1.2], p.2⟩
   exact ⟨w₁, av.map (fun _ ⟨⟨⟨p, yt⟩, _⟩, block⟩ => ⟨p, y, freshY, yt, block⟩), hk⟩
 
-private theorem raiser_ok {k : String} {r : { x : UInt32 // cx.quiet x = true }}
-    (h : raiser cx k t = .ok (r, u)) : cx.p.failOf k = some r.val ∧ u = t := by
-  unfold raiser at h
-  cases e : cx.p.failOf k with
-  | none => rw [e] at h; cases h
-  | some x =>
-    by_cases q : cx.quiet x = true
-    · simp only [e, q, ↓reduceDIte] at h
-      cases h
-      exact ⟨rfl, rfl⟩
-    · simp only [e, q] at h
-      cases h
-
 private theorem History.deep (a : History cx c s t P) (ctx : WaitStart cx c s)
     (hc : c.ctl = .park (.var q) l) {k : Option Target → GenM Code}
     (h : (match cx.sig.callPres with
@@ -414,8 +392,8 @@ private theorem park_step {ticket : Atom} (hf : GenFreshGoal) (hc : c.ctl = .par
   subst ctl
   rw [gen.eq_def] at hg
   apply History.finish (body := (ss, ed))
-  obtain ⟨task, h₁⟩ := need_ok hg
-  obtain ⟨stop, h₂⟩ := need_ok h₁
+  obtain ⟨task, h₁⟩ := need_bind_ok hg
+  obtain ⟨stop, h₂⟩ := need_bind_ok h₁
   cases ticket with
   | lit => cases h₂
   | var q =>
@@ -470,9 +448,9 @@ private theorem History.planned {goBody : Code} (a : History cx c s t P) (hw : W
   | none => rw [lookup] at h; cases h
   | some sto =>
     rw [lookup] at h
-    obtain ⟨empty, h⟩ := need_ok h
-    obtain ⟨_, h⟩ := need_ok h
-    obtain ⟨_, h⟩ := need_ok h
+    obtain ⟨empty, h⟩ := need_bind_ok h
+    obtain ⟨_, h⟩ := need_bind_ok h
+    obtain ⟨_, h⟩ := need_bind_ok h
     obtain ⟨gb, t₁, ho, h⟩ := bind_ok h
     obtain ⟨⟨⟩, t₂, hf, h⟩ := bind_ok h
     obtain ⟨ck, t₃, hc₁, h⟩ := bind_ok h
@@ -510,7 +488,7 @@ private theorem return_ok {as : List Atom} {rest : List (Nat × VarId)}
       rw [ht] at h
       cases h
       unfold needFits at fitsAll
-      obtain ⟨len, check⟩ := need_ok fitsAll
+      obtain ⟨len, check⟩ := need_bind_ok fitsAll
       refine ⟨⟨by simp [he], ht, by simpa using len⟩, ?_⟩
       clear fitsAll
       generalize as.zip cx.c.outputs.toList = xs at check
@@ -520,7 +498,7 @@ private theorem return_ok {as : List Atom} {rest : List (Nat × VarId)}
         obtain ⟨atom, ty⟩ := a
         simp only [List.forIn_cons, bind_assoc] at check
         obtain ⟨ok, v, hf, tail⟩ := bind_ok check
-        obtain ⟨_, tailOk⟩ := need_ok tail
+        obtain ⟨_, tailOk⟩ := need_bind_ok tail
         cases atom <;> cases hf <;> exact ih tailOk
 
 private theorem History.planGo (a : History cx c s t P) (ctx : WaitStart cx c s)
@@ -551,7 +529,7 @@ private theorem plan_step (hf : GenFreshGoal) (hc : c.ctl = .plan cv sid next)
   subst ctl
   let base : Cfg := { ctl := .plan cv sid next, gam, held, joins, lvl, sk, runCtx, ctxVar }
   rw [gen.eq_def] at hg
-  obtain ⟨stop, h⟩ := need_ok hg
+  obtain ⟨stop, h⟩ := need_bind_ok hg
   clear hg
   have ctx : WaitStart cx base s := ⟨hf, hw, ih, stop, Nat.zero_lt_succ _⟩
   have a := start cx base ok
@@ -579,10 +557,10 @@ private theorem plan_step (hf : GenFreshGoal) (hc : c.ctl = .plan cv sid next)
     have a₂ := a₁.halt (cv := cv) ctx hh
     exact a₂.planned hw rfl hv rfl (fun _ p => ⟨p.1.2, p.2⟩) h
 
-theorem p36 : GenWaitGoal := by
-  intro hf cx c _ wait ih
+theorem genOk_wait : GenStep WaitCfg := by
+  intro cx c _ wait ih
   cases hc : c.ctl <;> simp [WaitCfg, hc] at wait
-  · exact park_step hf hc ih
-  · exact plan_step hf hc ih
+  · exact park_step gen_fresh hc ih
+  · exact plan_step gen_fresh hc ih
 
-end CoreE.Problems
+end CoreE

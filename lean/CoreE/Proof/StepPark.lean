@@ -1,16 +1,14 @@
-import Problems.Goals
+/-
+Theorem 2, step 3: a wait (`park`), and what follows the wake.
+-/
+import CoreE.Proof.Case
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {es : Array Entry} {h : THost} {σ : Nat → VarId} {st : State} {c : Cfg}
   {fr : CoreK.Frame} {vs : List EVar} {blk : Block}
-
-private theorem at_target (L : Lowered cx ke T W) (hw : W fr.block = some c) (hpc : fr.pc = 0) :
-    ∃ b, ke.blocks[fr.block]? = some b ∧ Impl cx ke T W c (b.stmts.toList.drop fr.pc) b.edge := by
-  rw [hpc]
-  exact L.blocks _ _ hw
 
 private theorem bind_fresh (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : ∀ todo n, c.ctl ≠ .clean todo n) {z : VarId} (hz : z ∉ c.live)
@@ -84,14 +82,6 @@ private theorem park_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
 
 variable {ks : CoreK.State} {tr : List Event} {v : Value} {y : VarId}
 
-private theorem eval_held {held : List HoldE} {env : Env}
-    (hv : ∀ a ∈ held, evalAtom env (.var (σ a.tag)) = some a.val) :
-    evalAtoms env (((held.map (·.tag)).map σ).map Atom.var) = some (held.map (·.val)) := by
-  induction held with
-  | nil => rfl
-  | cons a rest ih =>
-    simp [evalAtoms, -List.map_map, hv a (by simp), ih (fun b hb => hv b (List.mem_cons_of_mem _ hb))]
-
 private theorem stopped (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hv : evalAtom fr.env (.var y) = some v) (hpc : fr.pc = 0)
     (hw : W fr.block = some (exitBy cx c .stop [.var y] c.held)) (store : Store) :
@@ -149,16 +139,9 @@ private theorem deep_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
           todo := fun _ _ h => by cases h
           ctlTags := by simp [Ctl.evs, EV.Below] }
 
-/-- The park edge can be followed by a silent context test. In that case the
-intermediate observation already agrees with the result of the Core-E step. -/
-private def ParkSteps (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
-    (eid : Nat) (es : Array Entry) (h : THost) (x : State × List Event) (y : CoreK.State × List Event) : Prop :=
-  SimRel cx ke T W eid x y ∨
-    (obsY y = obsX x ∧ y.1.stack.length = 1 ∧ SimRel cx ke T W eid x (tK (kprog cx es) h y))
-
 private theorem sim_park {x : State × List Event} {k : CoreK.State × List Event}
     (hlen : k.1.stack.length = 1)
-    (step : ParkSteps cx ke T W eid es h (tE cx.p cx.e h x) (tK (kprog cx es) h k)) :
+    (step : SimRelSoon cx ke T W eid es h (tE cx.p cx.e h x) (tK (kprog cx es) h k)) :
     SimOne cx ke T W eid es h x k := by
   right
   rcases step with hr | ⟨ho, hl, hr⟩
@@ -185,84 +168,22 @@ private theorem returned (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st
           todo := fun _ _ h => by cases h
           ctlTags := by simp [Ctl.evs, EV.Below] }
 
-private theorem plan_cases (A : Agrees cx ke T W eid σ st c fr vs) :
-    (planVar cx c = none ∧ planOf cx.p st = none) ∨
-    ∃ cv s n, planVar cx c = some (cv, s) ∧
-      ((planOf cx.p st = none ∧ evalAtom fr.env (.var cv) = some (.ctx .sync n)) ∨
-       (planOf cx.p st = some (s, n) ∧ evalAtom fr.env (.var cv) = some (.ctx .run n))) := by
-  cases hcv : c.ctxVar with
-  | none => left; simp [planVar, hcv, planOf, A.noCtx hcv]
-  | some cv =>
-    obtain ⟨_, k, n, he, hv, hk⟩ := A.runCtx cv hcv
-    cases hslot : cx.p.sigma.storageId? "rt.task_plan" with
-    | none => left; simp [planVar, LCx.sig, planOf, hslot]
-    | some i =>
-      cases k with
-      | run =>
-        exact Or.inr ⟨cv, UInt32.ofNat i, n, by simp [planVar, LCx.sig, hslot, hcv, hk],
-          Or.inr ⟨by simp [planOf, hslot, he], hv⟩⟩
-      | sync =>
-        have hno : planOf cx.p st = none := by simp [planOf, hslot, he]
-        by_cases hr : ExecCtx.run ∈ cx.c.ctxs
-        · exact Or.inr ⟨cv, UInt32.ofNat i, n, by simp [planVar, LCx.sig, hslot, hcv, hr], Or.inl ⟨hno, hv⟩⟩
-        · exact Or.inl ⟨by simp [planVar, hr], hno⟩
-
-private theorem impl_plan_ret {ss : List Stmt} {ed : Edge} {cv : VarId} {s : UInt32} {as : List Atom}
-    (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .plan cv s (.ret as)) :
-    ss = [] ∧ ∃ i go t chk, ed = .case (.var cv)
-      #[{ tag := "sync", binds := #[i], target := { block := go, args := #[] } },
-        { tag := "run", binds := #[t], target := { block := chk, args := #[.var t] } }] ∧
-      i ∉ c.live ∧ Params ke T go.toNat [] ∧ W go.toNat = some { c with ctl := .ret as } := by
-  cases hi with
-  | silent hs => cases hs <;> simp_all
-  | plan he _ _ _ hi _ _ _ _ _ _ _ _ _ hp hw hgo _ _ =>
-    rw [hc] at he
-    cases he
-    exact ⟨rfl, _, _, _, _, rfl, hi, hp, hw.trans (congrArg some hgo)⟩
-  | _ => simp_all
-
-/-- A contract may allow both contexts. The static check branches on the
-context, but Core-E in sync(i) has already returned the resumed value. -/
-private theorem sync_return (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret [.var y]) (hs : st.status = ks.status) (hrun : ks.status = .run)
-    (hv : VAgree (Match.ctx σ st c fr) { v } (.var y))
-    {cv : VarId} {s : UInt32} {n : Nat}
-    (hw : W fr.block = some { c with ctl := .plan cv s (.ret [.var y]) })
-    (hcv : evalAtom fr.env (.var cv) = some (.ctx .sync n)) (store : Store) :
-    SimRel cx ke T W eid ({ st with ctl := .ret [{ v }], store }, tr)
-      (tK (kprog cx es) h ({ ks with stack := [fr], store }, tr)) := by
-  obtain ⟨b, hb, himpl⟩ := S.lowered.blocks _ _ hw
-  obtain ⟨hss, i, go, t, chk, hed, hi, ⟨bg, hg, hps⟩, hgo⟩ := impl_plan_ret himpl rfl
-  have hi' : i ∉ c.live := by simpa only [Cfg.live, hc, SCtl.vars, SPlanNext.vars] using hi
-  have hyi : y ≠ i := by
-    intro e
-    apply hi'
-    simp [Cfg.live, hc, SCtl.vars, mem_atomVars, e]
-  have hib : #[i] ∈ b.edge.armBinds.toList := by simp [hed, Edge.armBinds]
-  have Ai := bind_fresh A (by simp [hc]) hi'
-    (fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hib _ (by simp)) (.int (Int64.ofNat n))
-  let f : CoreK.Frame :=
-    { fr with block := go.toNat, pc := 0, env := Env.bind fr.env [i] [.int (Int64.ofNat n)] }
-  have Af : Agrees cx ke T W eid σ st c f vs := { Ai with }
-  have hv' : VAgree (Match.ctx σ st c f) { v } (.var y) :=
-    ⟨by simpa [Match.ctx, f, evalAtom, Env.bind_one, Env.get_set_ne hyi] using hv.1, hv.2⟩
-  have hw' : W f.block = some c := by rw [← hc] at hgo; exact hgo
-  have hblk : fr.blk (kprog cx es) = b := by simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
-  have hsz : b.stmts.size = 0 := by simpa using congrArg List.length hss
-  have stepK : tK (kprog cx es) h ({ ks with stack := [fr], store }, tr) =
-      ({ ks with stack := [f], store }, tr) := by
-    rw [tK_quiet (kp := kprog cx es) (st := { ks with stack := [fr], store }) hrun
-      (by simp [eventK, hrun, hblk, hsz, hed]) (by simp [waitsK, hrun, hblk, hsz, hed])]
-    simp [step, hrun, hblk, hsz, execEdge, hed, hcv, caseTag, findArm, takeArm, goto, Program.entry,
-      A.entry, S.entry, hg, hps, evalAtoms, Env.bind, f]
-  rw [stepK]
-  exact returned S.lowered Af hc hs hv' rfl hw' store
+private theorem planVar_ctx {cv : VarId} {s : UInt32} (h : planVar cx c = some (cv, s)) :
+    c.ctxVar = some cv := by
+  unfold planVar at h
+  split at h
+  · cases h
+  · split at h
+    · rename_i hv
+      cases h
+      exact hv
+    · cases h
 
 private theorem resumed (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret [.var y]) (hs : st.status = ks.status) (hrun : ks.status = .run)
+    (hc : c.ctl = .ret [.var y]) (hs : st.status = ks.status)
     (hv : VAgree (Match.ctx σ st c fr) { v } (.var y)) (hpc : fr.pc = 0)
-    (hw : W fr.block = some (checkedCfg cx c (.ret [.var y]) c)) (store : Store) :
-    ParkSteps cx ke T W eid es h (checked cx.p cx.e { st with store } (.ret [{ v }]), tr)
+    (hw : W fr.block = some (checkedCfg cx c (.ret [.var y]) c)) (hctx : cx.c.ctxs = [.run]) (store : Store) :
+    SimRelSoon cx ke T W eid es h (checked cx.p cx.e { st with store } (.ret [{ v }]), tr)
       ({ ks with stack := [fr], store }, tr) := by
   unfold checkedCfg at hw
   unfold checked
@@ -271,9 +192,11 @@ private theorem resumed (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W e
   · simp only [hk] at hw
     simp only [he, goOn]
     exact Or.inl (returned S.lowered A hc hs hv hpc hw store)
-  · simp only [hk] at hw
-    simp only [he, goOn]
-    exact Or.inr ⟨Prod.ext hs.symm rfl, rfl, sync_return S A hc hs hrun hv hw hcv store⟩
+  · -- A wait runs only in run(t) (`Impl.park`), so the context is not sync(i).
+    obtain ⟨_, k, _, _, hk', hkc⟩ := A.runCtx cv (planVar_ctx hk)
+    rw [hctx, List.mem_singleton] at hkc
+    rw [hcv, hkc] at hk'
+    cases hk'
   · simp only [hk] at hw
     simp only [he]
     have kont := A.kont
@@ -296,15 +219,15 @@ private theorem impl_park {ss : List Stmt} {ed : Edge} {a : Atom} {l : String}
           (.ret [.var y]) { c with ctl := .ret [.var y] })) ∧
       (∃ y, Params ke T t₂.block.toNat [y] ∧ y ∉ c.live ∧
         W t₂.block.toNat = some (exitBy cx c .stop [.var y] c.held)) ∧
-      DeepImpl cx ke T W c l deep := by
+      DeepImpl cx ke T W c l deep ∧ cx.c.ctxs = [.run] := by
   cases hi with
   | silent hs => cases hs <;> simp_all
-  | park he _ hz hw ha hb hr hs hd =>
+  | park he _ hz hw ha hb hr hs hd hctx =>
     rw [hc] at he
     cases he
     obtain ⟨x, hp, _, hx, htx⟩ := hr
     obtain ⟨y, hq, _, hy, hty⟩ := hs
-    exact ⟨rfl, _, _, _, _, _, rfl, hz, hw, ha, hb, ⟨x, hp, hx, htx⟩, ⟨y, hq, hy, hty⟩, hd⟩
+    exact ⟨rfl, _, _, _, _, _, rfl, hz, hw, ha, hb, ⟨x, hp, hx, htx⟩, ⟨y, hq, hy, hty⟩, hd, hctx⟩
   | _ => simp_all
 
 private theorem wake_check (cx : LCx) (es : Array Entry) (store : Store) :
@@ -313,7 +236,8 @@ private theorem wake_check (cx : LCx) (es : Array Entry) (store : Store) :
   change cx.p.sigma.callPres.all (·.holds cx.p.sigma store []) = true ↔ _
   simp
 
-theorem p12 : ParkGoal := by
+/-- A wait. -/
+theorem step_park : CaseGoal fun _ st => ∃ t, st.ctl = .park t := by
   intro cx ke T W eid es h x k S R hrun hpark
   obtain ⟨st, tr⟩ := x
   obtain ⟨ks, ktr⟩ := k
@@ -333,7 +257,7 @@ theorem p12 : ParkGoal := by
     cases e : c.ctl <;> rw [e] at rel <;> simp [CtlRel] at rel
     exact ⟨_, _, rfl, rel.1⟩
   obtain ⟨b, hb, hi⟩ := codeAt_first M.code (by simp [hc])
-  obtain ⟨hss, z, t₁, w, t₂, deep, hed, hz, hw, ha₁, ha₂, hresume, hstop, hd⟩ := impl_park hi hc
+  obtain ⟨hss, z, t₁, w, t₂, deep, hed, hz, hw, ha₁, ha₂, hresume, hstop, hd, hctx⟩ := impl_park hi hc
   have hkr : ks.status = .run := hs.symm.trans hrun
   have hblk : fr.blk (kprog cx es) = b := by simp [CoreK.Frame.blk, Program.entry, M.entry, S.entry, hb]
   have hpc : ¬fr.pc < b.stmts.size := by simpa using List.drop_eq_nil_iff.mp hss
@@ -343,7 +267,7 @@ theorem p12 : ParkGoal := by
   apply sim_park (by simp [hstack])
   -- Both machines ask the host with the same pending event and keep the
   -- same trace, including when the host gives no answer.
-  suffices both : ∀ inp tr', ParkSteps cx ke T W eid es h (stepE cx.p cx.e st inp, tr')
+  suffices both : ∀ inp tr', SimRelSoon cx ke T W eid es h (stepE cx.p cx.e st inp, tr')
       (execEdge (kprog cx es) ks fr [] inp, tr') by
     simp [tE, tK, tstep, traced, hrun, hkr, he, eventE, waitsE, hev, hwait, step, hstack, hblk, hpc]
     exact both _ _
@@ -374,7 +298,7 @@ theorem p12 : ParkGoal := by
       have A' : Agrees cx ke T W eid σ st { c with ctl := .ret [.var y] } f vs :=
         { A with kont := kont }
       simp only [(wake_check cx es store).mpr hfind, ite_true, hf]
-      exact resumed S A' rfl hs hkr hv hfp htarget store
+      exact resumed S A' rfl hs hv hfp htarget hctx store
     | some pr =>
       simp only [wake_check cx es store, hfind, reduceCtorEq, ite_false]
       cases deep with
@@ -390,4 +314,4 @@ theorem p12 : ParkGoal := by
         simp only [hf]
         exact Or.inl rel
 
-end CoreE.Problems
+end CoreE

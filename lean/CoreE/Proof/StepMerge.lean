@@ -1,7 +1,15 @@
-import Problems.Goals
+/-
+Theorem 2, step 3: jumps to a merge block. Where Core-E returns from inside
+a `case` to what follows it, Core-K first jumps to the case's merge block,
+alone, with no event; a value returning to a `join` frame jumps to the
+`join`'s merge block.
+-/
+import CoreE.Proof.Case
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
+
+section
 
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {c co : Cfg} {sE : State} {fr : CoreK.Frame} {σ : Nat → VarId} {vs : List EVar}
@@ -210,22 +218,20 @@ private theorem merge_results {x x' : CoreE.Ctx} {evs : List EV} {extra : List A
       refine .cons (h ev a y (List.mem_cons_self ..) hv) (ih (by simpa using hlen) ?_)
       exact fun e a' z hm => h e a' z (List.mem_cons_of_mem _ hm)
 
-private theorem agree_forget {x : CoreE.Ctx} {gam : Array (Option Atom)} (h : Agree x gam vs)
-    (ks : List VarId) : Agree x (forget gam ks) vs := by
-  intro v hv a ha
-  rw [forget, Array.getElem?_map] at ha
-  obtain ⟨val, he, hv'⟩ := Option.map_eq_some_iff.mp ha
-  apply h v hv a
-  rw [he]
-  cases val with
-  | none => contradiction
-  | some t =>
-    cases t with
-    | lit => exact congrArg some hv'
-    | var z =>
-      by_cases hz : z ∈ ks
-      · simp [hz] at hv'
-      · simpa [hz] using hv'
+private theorem merge_kont {x x' : CoreE.Ctx} {k : List CoreE.Frame} {js : List JInfo} {n : Nat}
+    (hk : KontRel cx ke T W x k [.out b live0] js vs) (hn : ∀ defs k', k ≠ .join defs :: k')
+    (hw : W b.toNat = some co) (keep : Keeps x x' (atomVars live0) n vs)
+    (tags : ∀ f ∈ k, ∀ ev ∈ f.evs, ev.Below n) :
+    Agree x' co.gam vs ∧ depth k = co.lvl ∧ KontRel cx ke T W x' k co.sk co.joins vs ∧ co.joins = js := by
+  cases hk with
+  | @frame f _ _ _ _ _ _ hf => cases f <;> simp [FrameRel] at hf
+  | outJoin => exact absurd rfl (hn _ _)
+  | outCase hl hbase hkr hag hd =>
+    obtain ⟨⟨ks, hgam⟩, hj, hlvl, hsk⟩ := hbase co hw
+    rw [hl, atomVars_map_var] at keep
+    rw [hgam, hj, hlvl, hsk]
+    exact ⟨agree_forget (Agree.keep keep hag (fun _ hv => hv) (fun _ _ _ hz => mem_live_gam hz)) ks,
+      hd, KontRel.keep keep hkr (fun _ hz => mem_live_sk hz) (fun _ hv => hv) tags, rfl⟩
 
 private theorem impl_out {ss : List Stmt} {ed : Edge} (hi : Impl cx ke T W c ss ed)
     (hc : c.ctl = .ret as) (hsk : c.sk = [.out b live0]) :
@@ -245,17 +251,98 @@ private theorem impl_out {ss : List Stmt} {ed : Edge} (hi : Impl cx ke T W c ss 
     exact ⟨rfl, _, _, _, hl, rfl, hw, hp, hlen, hpos, ho, hh, hf, nd, ht⟩
   | _ => simp_all
 
-private theorem quiet_jump {p : Program} {st : CoreK.State} {tr : List Event} {h : THost}
-    {blk dest : Block} {ws : List Value} (hr : st.status = .run) (hs : st.stack = [fr])
-    (hb : fr.blk p = blk) (hend : blk.stmts.toList.drop fr.pc = [])
-    (hed : blk.edge = .jump { block := b, args := args.toArray })
-    (hd : (p.entry fr.entry).blocks[b.toNat]? = some dest)
-    (hps : dest.params.toList = ps.map fun y => (y, T y)) (he : evalAtoms fr.env args = some ws) :
-    tK p h (st, tr) =
-      ({ st with stack := [{ fr with block := b.toNat, pc := 0, env := fr.env.bind ps ws }] }, tr) := by
-  have hn : ¬ fr.pc < blk.stmts.size := by simpa using List.drop_eq_nil_iff.mp hend
-  rw [tK_quiet hr (by simp [eventK, hr, hs, hb, hn, hed]) (by simp [waitsK, hr, hs, hb, hn, hed])]
-  simp [step, hr, hs, hb, hn, execEdge, hed, goto, hd, he, hps, Function.comp_def]
+/-- Where Core-E returns from inside a `case` to what follows it, Core-K
+first jumps to the case's merge block, alone, with no event. -/
+theorem step_merge :
+    ∀ (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat) (es : Array Entry)
+      (h : THost) (σ : Nat → VarId) (sE : State) (c : Cfg) (fr : CoreK.Frame) (vs : List EVar)
+      (st : CoreK.State) (tr : List Event) (as : List Atom) (b : BlockId) (live0 : List Atom),
+      Setting cx ke T W eid es h → Match cx ke T W eid σ sE c fr vs → st.stack = [fr] → st.status = .run →
+      sE.status = .run → c.ctl = .ret as → c.sk = [.out b live0] → (∀ defs k, sE.kont ≠ .join defs :: k) →
+      ∃ σ' c' fr' vs', tK (kprog cx es) h (st, tr) = ({ st with stack := [fr'] }, tr) ∧
+        Match cx ke T W eid σ' sE c' fr' vs' := by
+  intro cx ke T W eid es h σ sE c fr vs st tr as b live0 H M hs hr _ hc hsk hn
+  obtain ⟨evs, hret, ha⟩ : ∃ evs, sE.ctl = .ret evs ∧ LRel (VAgree (Match.ctx σ sE c fr)) evs as := by
+    have hctl := M.ctl
+    rw [hc] at hctl
+    cases he : sE.ctl <;> rw [he] at hctl <;> simp [CtlRel] at hctl
+    exact ⟨_, rfl, hctl⟩
+  obtain ⟨blk, hb, hi⟩ := codeAt_first M.code (by simp [hc])
+  obtain ⟨hend, co, ps, live, hl, hed, hw, ⟨dest, hd, hps⟩, hlen, hp, ho, hh, fresh, nd, ht⟩ :=
+    impl_out hi hc hsk
+  obtain ⟨ws, he⟩ := eval_out M.toAgrees ha live
+  let args := outArgs c.held live as
+  let σ' := moved args ps ∘ σ
+  let fr' := { fr with block := b.toNat, pc := 0, env := fr.env.bind ps ws }
+  have hkont := M.kont
+  simp only [KontOk, hc, hsk] at hkont
+  obtain ⟨vk, _, hk⟩ := hkont
+  refine ⟨σ', co, fr', vk, ?_, ?_⟩
+  · have hentry : (kprog cx es).entry fr.entry = ke := by
+      simp [Program.entry, M.entry, H.entry]
+    exact quiet_jump hr hs (by simp [CoreK.Frame.blk, hentry, hb]) hend hed
+      (by rw [hentry]; exact hd) hps he
+  have param (y : VarId) (hy : y ∈ ps) : (y, T y) ∈ dest.params.toList := by
+    rw [hps]
+    exact List.mem_map_of_mem (f := fun z => (z, T z)) hy
+  have bound : ∀ y ∈ ps, y.toNat < fr.env.size := by
+    rw [M.envSize]
+    exact fun y hy => (H.lowered.binds _ _ hd).1 _ (param y hy)
+  change holdPositions c.held live args ≠ none at hp
+  rw [hl] at hp
+  obtain ⟨held, distinct, vals, agree⟩ :=
+    merge_values (fr' := fr') M.toAgrees hh hp hlen fresh nd ht he bound rfl
+  have keep : Keeps (Match.ctx σ sE c fr) (Match.ctx σ' sE co fr') (atomVars live0) sE.tags vk :=
+    { agree := fun ev a hV _ => agree ev a a (.keep hV)
+      envE := fun _ _ => rfl
+      envTags := fun v _ ev hv t ht => M.envTags v.toNat ev t hv ht }
+  obtain ⟨hgam, hdepth, hkr, hj⟩ := merge_kont hk hn hw keep M.kontTags
+  obtain ⟨_, _, _, _, _, hstart⟩ := H.lowered.start
+  have hctx := (H.lowered.ctxVar _ _ _ hw hstart).trans (M.ctxStart _ hstart).symm
+  refine { entry := M.entry
+           agree := hgam
+           held := held
+           distinct := distinct
+           unique := M.unique
+           envESize := M.envESize
+           todo := M.todo
+           vals := vals
+           ledger := M.ledger
+           tags := M.tags
+           envTags := M.envTags
+           kontTags := M.kontTags
+           envSize := (Env.size_bind fr.env ps ws).trans M.envSize
+           depth := hdepth
+           kont := by simp only [KontOk, ho]; exact ⟨vk, fun _ hv => hv, hkr⟩
+           labels := by rw [hj]; exact M.labels
+           runCtx := ?_
+           noCtx := fun hnone => M.noCtx (hctx.symm.trans hnone)
+           ctxStart := fun _ h0 => H.lowered.ctxVar _ _ _ hw h0
+           code := ?_
+           ctl := ?_
+           wellScoped := by simp [hret]
+           ctlTags := M.ctlTags }
+  · intro cv hcv
+    obtain ⟨⟨blk0, hb0, hin⟩, k, n, hE, hK, hkind⟩ := M.runCtx cv (hctx.symm.trans hcv)
+    have hne : b.toNat ≠ 0 := by
+      intro e
+      rw [e, hstart] at hw
+      cases hw
+      cases ho
+    have hfree : cv ∉ ps := fun hm => (H.lowered.inputs _ _ _ hd hb0).2.1 hne _ (param cv hm) hin
+    exact ⟨⟨blk0, hb0, hin⟩, k, n, hE, (Env.get_bind_not_mem hfree).trans hK, hkind⟩
+  · obtain ⟨blk', hb', hi'⟩ := H.lowered.blocks _ _ hw
+    exact Or.inl ⟨blk', hb', hi'⟩
+  · rw [hret, ho]
+    exact merge_results ha hlen (fun ev a y hm => agree ev a (.var y) (.param hm))
+
+end
+
+section
+
+variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
+  {c co : Cfg} {sE : State} {fr : CoreK.Frame} {σ : Nat → VarId} {vs : List EVar}
+  {b : BlockId} {live0 as args : List Atom} {ps V : List VarId}
 
 variable {es : Array Entry} {h : THost} {st : CoreK.State} {tr : List Event}
   {evs : List EV} {k : List CoreE.Frame} {x : CoreE.Ctx} {vf vk : List EVar}
@@ -412,7 +499,9 @@ private theorem follow_join {defs : List (Label × List JParam × Expr)} {kE : L
     obtain rfl := Nat.eq_zero_of_le_zero hi
     exact ⟨fr, by rw [iter, ← hs]⟩
 
-theorem p17 : JoinPopGoal := by
+/-- A value returns to a `join` frame: Core-K jumps to its merge block. -/
+theorem step_join_pop :
+    CaseGoal fun _ st => ∃ vs defs k, st.ctl = .ret vs ∧ st.kont = .join defs :: k := by
   rintro cx ke T W eid es h ⟨sE, tr⟩ ⟨st, tr'⟩ H ⟨htr, hst, hsto, hm⟩ hrun ⟨evs, defs, k, hret, hjoin⟩
   simp only at htr hst hsto hm hrun hret hjoin
   subst tr'
@@ -445,4 +534,6 @@ theorem p17 : JoinPopGoal := by
     rw [hframe]
     exact ⟨Or.inl rfl, fun _ => rfl⟩
 
-end CoreE.Problems
+end
+
+end CoreE

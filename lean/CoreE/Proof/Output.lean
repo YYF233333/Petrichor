@@ -12,7 +12,7 @@ says every witnessed block implements its configuration and block 0 is the
 entry's start.
 
 The simulation (steps 2 to 4) uses only `Lowered`. That `lowerE`'s output has
-such a witness is step 5 (`witness` in `Problems/Theorem2.lean`).
+such a witness is step 5 (`witness` in `Witness.lean`).
 
 A new Core-K variable (statement result, arm payload, block parameter) is not
 among the variables its configuration can still read (`Cfg.live`), so binding

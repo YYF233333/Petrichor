@@ -1,31 +1,17 @@
-import Problems.Goals
+/-
+Theorem 2, step 5: a value returning to a `case` frame: one block per arm.
+-/
+import CoreE.Proof.GenFresh
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 private abbrev EArm := String × List EVar × Expr
+
 private abbrev Tags := List (String × List TyId)
 
 variable {cx : LCx} {c : Cfg} {s t sf : GS} {x : VarId} {arms : List EArm}
   {k : List SFrame} {ps : List VarId} {tys : List TyId} {tags : Tags}
-
-private theorem bind_ok {α β : Type} {m : GenM α} {f : α → GenM β} {b : β}
-    (h : (m >>= f) s = .ok (b, t)) :
-    ∃ a r, m s = .ok (a, r) ∧ f a r = .ok (b, t) := by
-  cases e : m s with
-  | error => simp [bind, StateT.bind, e, Except.bind] at h
-  | ok p =>
-    obtain ⟨a, r⟩ := p
-    exact ⟨a, r, rfl, by simpa [bind, StateT.bind, e, Except.bind] using h⟩
-
-private theorem pure_ok {α : Type} {a b : α} (h : (pure a : GenM α) s = .ok (b, t)) :
-    a = b ∧ s = t := Prod.mk.inj (Except.ok.inj h)
-
-private theorem need_ok {α : Type} {p : Bool} {msg : String} {f : Unit → GenM α} {a : α}
-    (h : (need p msg >>= f) s = .ok (a, t)) : p = true ∧ f () s = .ok (a, t) := by
-  cases p
-  · contradiction
-  · exact ⟨rfl, h⟩
 
 private theorem mapM_step {α β : Type} {a : α} {as : List α} {bs : List β} {f : α → GenM β}
     (h : (a :: as).mapM f s = .ok (bs, t)) :
@@ -35,9 +21,6 @@ private theorem mapM_step {α β : Type} {a : α} {as : List α} {bs : List β} 
   obtain ⟨rest, _, hr, h⟩ := bind_ok h
   obtain ⟨rfl, rfl⟩ := pure_ok h
   exact ⟨b, rest, r, hb, hr, rfl⟩
-
-private theorem grows_refl (s : GS) : Grows s s :=
-  ⟨List.prefix_rfl, List.prefix_rfl, Nat.le_refl _, fun _ _ h => h⟩
 
 private theorem same_refl (lo hi : Nat) (s : GS) : Same lo hi s s :=
   fun _ _ _ => ⟨rfl, rfl, rfl⟩
@@ -99,18 +82,6 @@ private theorem fresh_list {hint : String} (hs : s.Ok)
     · exact List.nodup_cons.mpr ⟨fun hm => Nat.not_le_of_lt lt (rest.bounds x hm).1, rest.nodup⟩
     · rw [List.map_cons, rest.types, g'.T_eq hr.toSized lt, tyx]
 
-private theorem typed_eq (ps : List VarId) (s : GS) :
-    typed ps s = .ok (ps.map (fun p => (p, s.T p)), s) := by
-  unfold typed
-  induction ps with
-  | nil => rfl
-  | cons p ps ih =>
-    rw [List.mapM_cons]
-    simp only [bind, StateT.bind, varTyG, get, getThe, MonadStateOf.get, StateT.get, pure,
-      StateT.pure, Except.bind, Except.pure] at ih ⊢
-    rw [ih]
-    rfl
-
 private theorem reserve_ok {hint : String} {b : BlockId} (hs : s.Ok)
     (h : reserve hint s = .ok (b, t)) :
     t.Ok ∧ Grows s t ∧ Same 0 s.blocks.size s t ∧ t.names.size = s.names.size ∧
@@ -150,7 +121,7 @@ private theorem open_ok {hint : String} {ob : Opened} (hs : s.Ok)
   have pre := same.trans (same'.mono (Nat.le_refl 0) g.blocks)
   cases hctx : c.runCtx <;>
     simp only [bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, pure, StateT.pure,
-      Except.bind, Except.pure, hctx, typed_eq, Except.ok.injEq, Prod.mk.injEq] at h <;>
+      Except.bind, Except.pure, hctx, typed_ok, Except.ok.injEq, Prod.mk.injEq] at h <;>
     obtain ⟨rfl, rfl⟩ := h <;>
     exact ⟨hv, g.trans g', pre, num, sz'.trans sz, hp', rfl⟩
 
@@ -290,18 +261,6 @@ private theorem gen_same {base : GS} {ss : List Stmt} {ed : Edge} {cb : Cfg}
   obtain ⟨ob, live, hm, rfl⟩ := outs b hi ne
   exact Nat.not_lt_of_le lo (hw.outs ob live (hk.symm ▸ List.mem_cons_of_mem _ hm)).1
 
-private def Recorded (cx : LCx) (lo : Nat) (s sf : GS) : Prop :=
-  ∀ b co, lo ≤ b → s.cfgs[b]? = some (some co) →
-    ∃ blk, s.blocks[b]? = some blk ∧ Impl cx (sf.entry cx) sf.T sf.W co blk.stmts.toList blk.edge
-
-private theorem recorded_at {lo b : Nat} {co : Cfg} (h : Recorded cx lo s sf)
-    (same : Same lo s.blocks.size s t) (hl : lo ≤ b) (hh : b < s.blocks.size)
-    (hc : t.cfgs[b]? = some (some co)) :
-    ∃ blk, t.blocks[b]? = some blk ∧ Impl cx (sf.entry cx) sf.T sf.W co blk.stmts.toList blk.edge := by
-  obtain ⟨hb, hc', _⟩ := same b hl hh
-  rw [hb]
-  exact h b co hl (hc'.symm.trans hc)
-
 /-- What one arm or a sequence of arms produces, starting at `s`. The
 first arm of the case starts at `base`. -/
 private structure ArmsOk (cx : LCx) (c : Cfg) (base s t : GS) (P : GS → Prop) : Prop where
@@ -355,7 +314,7 @@ private theorem genArm_ok {base : GS} {a : EArm} {arm : Arm}
     (h : genArm cx c x k tags a s = .ok (arm, t)) :
     ArmsOk cx c base s t (ArmSpec cx c x k tags arm a) := by
   unfold genArm at h
-  obtain ⟨hlen, h⟩ := need_ok h
+  obtain ⟨hlen, h⟩ := need_bind_ok h
   obtain ⟨ob, opened, hopen, h⟩ := bind_ok h
   obtain ⟨⟨ss, ed⟩, generated, hgen, h⟩ := bind_ok h
   obtain ⟨⟨⟩, filled, hfill, h⟩ := bind_ok h
@@ -484,8 +443,8 @@ private theorem case_gen {as : List Atom} {ss : List Stmt} {ed : Edge}
     obtain ⟨tags, r, ht, step⟩ := bind_ok gen'
     clear gen'
     obtain ⟨rfl, rfl⟩ := pure_ok ht
-    obtain ⟨first, step⟩ := need_ok step
-    obtain ⟨second, step⟩ := need_ok step
+    obtain ⟨first, step⟩ := need_bind_ok step
+    obtain ⟨second, step⟩ := need_bind_ok step
     obtain ⟨aks, _, run, done⟩ := bind_ok step
     obtain ⟨eq, rfl⟩ := pure_ok done
     rcases Prod.mk.inj eq with ⟨rfl, rfl⟩
@@ -497,13 +456,13 @@ private theorem case_gen {as : List Atom} {ss : List Stmt} {ed : Edge}
     · rintro ⟨tag, xs, body⟩ hm
       rfl
 
-theorem p31 : GenCaseGoal := by
-  intro freshGoal cx c _ cfg ih s ss ed t hs hw _ h
+theorem genOk_case_pop : GenStep CasePopCfg := by
+  intro cx c _ cfg ih s ss ed t hs hw _ h
   unfold CasePopCfg at cfg
   split at cfg <;> try contradiction
   rename_i as arms k hc hk
   obtain ⟨x, tags, aks, rfl, htags, cover, valid, run, rfl, rfl⟩ := case_gen hc hk h
-  obtain ⟨len, out⟩ := arms_ok freshGoal ih hc hk hw valid (List.Subset.refl _) hs (grows_refl _) run
+  obtain ⟨len, out⟩ := arms_ok gen_fresh ih hc hk hw valid (List.Subset.refl _) hs (grows_refl _) run
   refine ⟨out.ok, ?_⟩
   intro sf keep pend
   obtain ⟨spec, recs⟩ := out.result sf keep pend
@@ -514,4 +473,4 @@ theorem p31 : GenCaseGoal := by
   rw [(out.grows.trans keep.toGrows).T_eq hs.toSized (hw.kept x (List.mem_append_left _ hx))]
   exact htags
 
-end CoreE.Problems
+end CoreE

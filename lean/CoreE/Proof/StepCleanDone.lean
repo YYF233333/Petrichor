@@ -1,19 +1,17 @@
-import Problems.Goals
+/-
+Theorem 2, step 3: a cleanup done before a jump, which enters the `join`
+definition, and one done before an exit, which ends the run. The jump renames
+the holdings: each parameter takes its argument's holding under a new tag
+(`takeOver`), so an old copy of an argument keeps a tag nothing holds.
+-/
+import CoreE.Proof.Case
 import CoreK.Proof.Soundness
 
-/-!
-P19: a cleanup done before a jump enters the `join` definition, and one done
-before an exit ends the run. The jump case renames the holdings: each
-parameter takes its argument's holding under a new tag (`takeOver`), so an old
-copy of an argument keeps a tag nothing holds. From Codex's conditional proof
-of the third posing (`p19_under`), with its three extra premises discharged:
-`ledger` by `Match.todo`, `once` by `JoinOk.once`, `retire` by the new tags.
--/
-
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 section
+
 variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
   {es : Array Entry} {h : THost} {st : State} {ks : CoreK.State} {fr : CoreK.Frame} {tr : List Event}
   {c : Cfg} {σ : Nat → VarId} {vs : List EVar} {as : List Atom} {evs : List EV}
@@ -26,19 +24,6 @@ private theorem one_step (hs : ks.stack = [fr])
   exact ⟨.inl rfl, fun _ => by simp [iter, hs]⟩
 
 /-! Exits -/
-
-private theorem ownPos_entries (p : Program) (es : Array Entry) :
-    { p with entries := es }.ownPos = p.ownPos := by
-  have go (n : Nat) : Program.chain.go { p with entries := es } n = Program.chain.go p n := by
-    induction n with
-    | zero => rfl
-    | succ n ih =>
-      funext name
-      simp only [Program.chain.go, ih]
-      rfl
-  funext tys
-  simp only [Program.ownPos, Program.owns, Program.chain, go]
-  rfl
 
 private theorem impl_exit {ss : List Stmt} {ed : Edge} {k : ExitKind} {hand : List VarId}
     (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .clean [] (.exit k as hand)) :
@@ -650,20 +635,6 @@ private theorem take_values {co : Cfg} {fr' : CoreK.Frame} {E : Array (Option EV
 
 variable {k : List CoreE.Frame} {x : CoreE.Ctx} {js : List JInfo} {vj xs : List EVar}
 
-private theorem join_labels {defs : List (Label × List JParam × Expr)} {b : BlockId}
-    {live : List VarId} {atK : List (EVar × VarId)} {plans : List Plan}
-    (hj : JoinOk cx ke T W c defs b live atK plans) :
-    (c.joins ++ plans.map (·.info)).map (·.label) = c.joins.map (·.label) ++ defs.map (·.1) := by
-  rw [List.map_append]
-  congr 1
-  have h : ((defs.zip plans).map Prod.snd).map (fun p => p.info.label) =
-      ((defs.zip plans).map Prod.fst).map Prod.fst := by
-    rw [List.map_map, List.map_map]
-    exact List.map_congr_left fun d hd => (hj.plan d hd).1
-  rw [List.map_snd_zip (Nat.le_of_eq hj.len), List.map_fst_zip (Nat.le_of_eq hj.len.symm)] at h
-  rw [List.map_map]
-  exact h
-
 /-- Peel off any intervening case merges to recover the join with its
 original scope, agreements and plans together. -/
 private theorem join_frame {kE : List CoreE.Frame} {sk : List SFrame}
@@ -732,77 +703,6 @@ private theorem def_scope {ls : List Label} (hs : scopeDefs cx.e vj ls defs = .o
     rcases List.mem_cons.mp hm with rfl | hm
     · exact ⟨ns, hn, hb⟩
     · exact ih ht hm
-
-private theorem bind_names {e : EEntry} {vs xs vs' : List EVar} (h : bindNames e vs xs = .ok vs') :
-    vs' = vs ++ xs ∧ ∀ v ∈ xs, v.toNat < e.vars.size ∧ v ∉ vs := by
-  unfold bindNames at h
-  rw [except_bind_ok] at h
-  obtain ⟨check, res⟩ := h
-  constructor
-  · split at res
-    · exact (Except.ok.inj res).symm
-    · cases res
-  · clear res
-    induction xs with
-    | nil => simp
-    | cons x xs ih =>
-      simp only [List.forIn_cons] at check
-      split at check
-      · rename_i hx
-        split at check
-        · cases check
-        · rename_i hn
-          exact List.forall_mem_cons.mpr ⟨⟨hx, by simpa using hn⟩, ih check⟩
-      · cases check
-
-private theorem bind_tags {env : Array (Option EV)} {n : Nat}
-    (htags : ∀ (i : Nat) (ev : EV) t, (env[i]?).join = some ev → ev.tag = some t → t < n)
-    (hb : ∀ ev ∈ evs, ev.Below n) :
-    ∀ (i : Nat) (ev : EV) t, ((EEnv.bind env xs evs)[i]?).join = some ev → ev.tag = some t → t < n := by
-  induction xs generalizing env evs with
-  | nil => exact htags
-  | cons v xs ih =>
-    cases evs with
-    | nil => exact htags
-    | cons ev evs =>
-      rw [EEnv.bind]
-      refine ih ?_ (fun w hw => hb w (List.mem_cons_of_mem ev hw))
-      intro i w t he ht
-      simp only [Array.getElem?_setIfInBounds] at he
-      split at he
-      · split at he
-        · cases he
-          exact hb ev (List.mem_cons_self ..) t ht
-        · contradiction
-      · exact htags i w t he ht
-
-private theorem agree_bind {x : CoreE.Ctx} {env : Array (Option EV)} {gam : Array (Option Atom)}
-    (ha : Agree { x with envE := env } gam vs) (hr : LRel (VAgree x) evs as)
-    (len : xs.length = as.length) (hs : ∀ v ∈ xs, v.toNat < env.size) :
-    Agree { x with envE := EEnv.bind env xs evs } (bindG gam xs as) (vs ++ xs) := by
-  induction hr generalizing xs env gam vs with
-  | nil =>
-    simp only [List.length_nil, List.length_eq_zero_iff] at len
-    subst xs
-    simpa [EEnv.bind, bindG] using ha
-  | @cons ev a _ _ hva _ ih =>
-    cases xs with
-    | nil => simp at len
-    | cons v xs =>
-      have hv := hs v (List.mem_cons_self ..)
-      rw [show vs ++ v :: xs = (vs ++ [v]) ++ xs by simp, EEnv.bind, bindG]
-      refine ih ?_ (by simpa using len) (fun z hz => by simpa using hs z (List.mem_cons_of_mem v hz))
-      intro z hz b hb
-      by_cases he : z = v
-      · subst z
-        simp only [Array.getElem?_setIfInBounds, ↓reduceIte] at hb
-        split at hb
-        · cases hb
-          exact ⟨ev, by simp [hv], hva⟩
-        · contradiction
-      · have ne : v.toNat ≠ z.toNat := fun e => he (UInt32.toNat_inj.mp e).symm
-        simp only [Array.getElem?_setIfInBounds, ne, ↓reduceIte] at hb ⊢
-        exact ha z (by simpa [he] using hz) b hb
 
 private theorem plan_types (len : ys.length = ps.length)
     (ht : ∀ yt ∈ ys.zip ps, T yt.1 = yt.2.2.1) :
@@ -936,19 +836,6 @@ private theorem impl_jump {ss : List Stmt} {ed : Edge} (hi : Impl cx ke T W c ss
     exact ⟨rfl, _, hf, rfl, ht, hm, ha⟩
   | _ => simp_all
 
-private theorem quiet_jump {p : Program} {st : CoreK.State} {tr : List Event} {h : THost}
-    {blk dest : Block} {args : List Atom} {ys : List VarId} {ws : List Value}
-    (hr : st.status = .run) (hs : st.stack = [fr])
-    (hb : fr.blk p = blk) (hend : blk.stmts.toList.drop fr.pc = [])
-    (hed : blk.edge = .jump { block := b, args := args.toArray })
-    (hd : (p.entry fr.entry).blocks[b.toNat]? = some dest)
-    (hps : dest.params.toList = ys.map fun y => (y, T y)) (he : evalAtoms fr.env args = some ws) :
-    tK p h (st, tr) =
-      ({ st with stack := [{ fr with block := b.toNat, pc := 0, env := fr.env.bind ys ws }] }, tr) := by
-  have hn : ¬ fr.pc < blk.stmts.size := by simpa using List.drop_eq_nil_iff.mp hend
-  rw [tK_quiet hr (by simp [eventK, hr, hs, hb, hn, hed]) (by simp [waitsK, hr, hs, hb, hn, hed])]
-  simp [step, hr, hs, hb, hn, execEdge, hed, goto, hd, he, hps, Function.comp_def]
-
 private theorem jump_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ st c fr vs)
     (hrun : st.status = .run) (hr : ks.status = .run) (hs : ks.stack = [fr]) (store : st.store = ks.store)
     (he : st.ctl = .clean [] (.jump label evs)) (hc : c.ctl = .clean [] (.jump label as))
@@ -969,7 +856,7 @@ private theorem jump_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W 
   obtain ⟨len, τ, after⟩ := enter_def S M J hd target ag (by rw [hk]; exact dep)
     sc (List.nodup_append.mp labels).1 ha tags ht hm har
   have hent : (kprog cx es).entry fr.entry = ke := by simp [Program.entry, M.entry, S.entry]
-  have stepK := quiet_jump (h := h) (tr := tr) (p := kprog cx es) (T := T) (ys := pl.ys)
+  have stepK := quiet_jump (h := h) (tr := tr) (p := kprog cx es) (T := T) (ps := pl.ys)
     hr hs (by simp [CoreK.Frame.blk, hent, hb]) hend hed (by rw [hent]; exact hdest) hp
     (evalAtoms_of_lrel ha)
   have stepE' : tE cx.p cx.e h (st, tr) =
@@ -981,7 +868,11 @@ private theorem jump_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W 
   rw [stepK, stepE']
   exact ⟨rfl, hrun.trans hr.symm, store, fun _ => ⟨_, _, rfl, .inl ⟨τ, _, after⟩⟩⟩
 
-theorem p19 : CleanDoneGoal := by
+/-- A cleanup done before a jump, which enters the `join` definition, or
+before an exit, the last step of a run alone. -/
+theorem step_clean_done :
+    CaseGoal fun _ st => (∃ h vs, st.ctl = .clean [] (.jump h vs)) ∨
+      ∃ k vals given handed, st.ctl = .clean [] (.exit k vals given handed) := by
   intro cx ke T W eid es h x y S R run pick
   obtain ⟨st, tr⟩ := x
   obtain ⟨ks, tr'⟩ := y
@@ -1017,3 +908,5 @@ theorem p19 : CleanDoneGoal := by
   · exact exit_step S M run hr hs store
 
 end
+
+end CoreE

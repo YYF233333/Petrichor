@@ -1,10 +1,199 @@
-import Problems.Goals
+/-
+Theorem 2, step 5: a `gen` call only adds to its state (`GenFreshGoal`), and
+the form of the induction on `gen` (`GenStep`) with the configurations each
+of its cases covers.
+-/
+import CoreE.Proof.Gen
+import CoreE.Proof.StepStmt
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
+
+/-- A `gen` call only adds to its state. It keeps the variables,
+types, blocks and configurations it found and the tables in step; it changes
+the merge record only of a block a frame of `c` leads to; every
+configuration it records has `c`'s context variable; and the code it
+returns and every block it adds bind only new variables and go only to new
+blocks or to those `c` refers to. -/
+def GenFreshGoal : Prop :=
+  ∀ (cx : LCx) (c : Cfg) (s : GS) (ss : List Stmt) (ed : Edge) (s' : GS),
+    s.Sized → gen cx c s = .ok ((ss, ed), s') →
+    Reaches s s' ∧ s'.Sized ∧
+    (∀ b, b < s.blocks.size → s'.outs[b]? ≠ s.outs[b]? → ∃ ob live0, SFrame.out ob live0 ∈ c.sk ∧ ob.toNat = b) ∧
+    (∀ b co, s.blocks.size ≤ b → s'.cfgs[b]? = some (some co) → co.ctxVar = c.ctxVar) ∧
+    CodeIn c s s' (codeBinds ss ed) ed ∧
+    ∀ b blk, s.blocks.size ≤ b → s'.blocks[b]? = some blk →
+      CodeIn c s s' (blk.params.toList.map (·.1) ++ codeBinds blk.stmts.toList blk.edge) blk.edge
+
+/-- A step of the induction on `gen` (B3): `GenOk` of the configurations `P`
+picks, given `GenOk` of every configuration `gen` recurses to from them
+(`GenLt`). -/
+def GenStep (P : Cfg → Prop) : Prop :=
+  ∀ (cx : LCx) (c : Cfg), checkSigma cx.sig = .ok () → P c →
+    (∀ c', GenLt cx c' c → GenOk cx c') → GenOk cx c
+
+/-- The branches of `gen` that emit nothing and go on from one
+configuration (`SStep`): every push, and the pops of a `values`, `let`,
+`seq`, `scope`, `op`, `await` or `replace` frame, and of a `jump` or
+`return` frame with operands still to evaluate. -/
+def SilentCfg (c : Cfg) : Prop :=
+  match c.ctl, c.sk with
+  | .eval (.atom _), _ | .eval (.values _), _ | .eval (.let_ ..), _ | .eval (.seq ..), _
+  | .eval (.scope ..), _ | .eval (.op ..), _ | .eval (.await ..), _ | .eval (.replace ..), _
+  | .eval (.jump _ (_ :: _)), _ | .eval (.ret (_ :: _)), _ | .eval (.fail ..), _ => True
+  | .ret _, .values .. :: _ | .ret _, .let_ .. :: _ | .ret _, .seq _ :: _ | .ret _, .scope :: _
+  | .ret _, .op .. :: _ | .ret _, .await _ :: _ | .ret _, .replace .. :: _
+  | .ret _, .jump _ _ (_ :: _) :: _ | .ret _, .ret _ (_ :: _) :: _ => True
+  | _, _ => False
+
+/-- The branches that leave for a cleanup or the stop self-check: a
+`jump` or `return` whose operands are evaluated, the body's value, and a
+`fail` frame. -/
+def LeaveCfg (c : Cfg) : Prop :=
+  match c.ctl, c.sk with
+  | .eval (.jump _ []), _ | .eval (.ret []), _ | .ret _, [] | .ret _, .jump _ _ [] :: _
+  | .ret _, .ret _ [] :: _ | .ret _, .fail :: _ => True
+  | _, _ => False
+
+/-- A cleanup: a release, or what follows the last one. -/
+def CleanCfg (c : Cfg) : Prop :=
+  match c.ctl with
+  | .clean .. => True
+  | _ => False
+
+/-- A `case` expression, which reserves its merge block and makes it
+from the record its paths fix, and a value falling through to a merge. -/
+def MergeCfg (c : Cfg) : Prop :=
+  match c.ctl, c.sk with
+  | .eval (.case ..), _ | .ret _, .out .. :: _ => True
+  | _, _ => False
+
+/-- A value returning to a `case` frame: one block per arm. -/
+def CasePopCfg (c : Cfg) : Prop :=
+  match c.ctl, c.sk with
+  | .ret _, .case _ :: _ => True
+  | _, _ => False
+
+/-- A `join` expression: a block per definition, then the body, then
+the merge block. -/
+def JoinCfg (c : Cfg) : Prop :=
+  match c.ctl with
+  | .eval (.join ..) => True
+  | _ => False
+
+/-- An op that goes on in the same block: a primitive, `Full`,
+`Empty`, `view`, `swapIn`, `swapOut`. -/
+def Op1Cfg (c : Cfg) : Prop :=
+  match c.ctl with
+  | .exec (.prim _) .. | .exec (.full _) .. | .exec (.empty _) .. | .exec (.view _) ..
+  | .exec (.swapIn _) .. | .exec (.swapOut _) .. => True
+  | _ => False
+
+/-- An op that ends its block with arms: a slot read, a request, a call. -/
+def Op2Cfg (c : Cfg) : Prop :=
+  match c.ctl with
+  | .exec (.load _) .. | .exec (.ask _) .. | .exec (.direct _) .. => True
+  | _ => False
+
+/-- A wait, and the stop self-check. -/
+def WaitCfg (c : Cfg) : Prop :=
+  match c.ctl with
+  | .park .. | .plan .. => True
+  | _ => False
+
+section
+
+theorem bind_ok {α β : Type} {m : GenM α} {k : α → GenM β} {s t : GS} {b : β}
+    (h : (m >>= k) s = .ok (b, t)) : ∃ a u, m s = .ok (a, u) ∧ k a u = .ok (b, t) := by
+  change (m s >>= fun p => k p.1 p.2) = _ at h
+  cases he : m s with
+  | error e => rw [he] at h; contradiction
+  | ok p => rw [he] at h; exact ⟨p.1, p.2, rfl, h⟩
+
+end
+
+section
+
+theorem pure_ok {α : Type} {x y : α} {s s' : GS}
+    (h : (pure x : GenM α) s = .ok (y, s')) : x = y ∧ s = s' := by
+  exact Prod.mk.inj (Except.ok.inj h)
+
+end
+
+section
+
+variable {cx : LCx} {c : Cfg} {s t : GS} {as : List Atom} {h : Label} {j : JInfo}
+  {rest : List (Nat × VarId)}
+
+theorem need_ok {b : Bool} {msg : String} (he : need b msg s = .ok ((), t)) :
+    b = true ∧ t = s := by
+  unfold need at he
+  split at he
+  · cases he
+    exact ⟨by assumption, rfl⟩
+  · cases he
+
+end
+
+section
+
+theorem need_bind_ok {α : Type} {b : Bool} {msg : String} {k : Unit → GenM α} {s t : GS} {x : α}
+    (h : (need b msg >>= k) s = .ok (x, t)) : b = true ∧ k () s = .ok (x, t) := by
+  cases b
+  · cases h
+  · exact ⟨rfl, h⟩
+
+variable {cx : LCx} {c d : Cfg} {s t u : GS} {P Q : GS → Prop} {slot : Option Nat} {ob : Opened} {hint : String} {ty : TyId} {x : VarId}
+
+variable {q cv : VarId} {l : String} {sid : UInt32} {next : SPlanNext}
+
+theorem raiser_ok {k : String} {r : { x : UInt32 // cx.quiet x = true }}
+    (h : raiser cx k t = .ok (r, u)) : cx.p.failOf k = some r.val ∧ u = t := by
+  unfold raiser at h
+  cases e : cx.p.failOf k with
+  | none => rw [e] at h; cases h
+  | some x =>
+    by_cases q : cx.quiet x = true
+    · simp only [e, q, ↓reduceDIte] at h
+      cases h
+      exact ⟨rfl, rfl⟩
+    · simp only [e, q] at h
+      cases h
+
+end
+
+section
+
+variable {α β : Type} {cx : LCx} {c : Cfg} {s t u : GS}
+
+theorem typed_ok (xs : List VarId) :
+    typed xs s = .ok (xs.map (fun x => (x, s.T x)), s) := by
+  unfold typed
+  induction xs with
+  | nil => rw [List.mapM_nil]; rfl
+  | cons x xs ih =>
+    rw [List.mapM_cons]
+    change ((do
+      let ys ← xs.mapM (fun y => do return (y, ← varTyG y))
+      pure ((x, s.T x) :: ys)) : GenM _) s = _
+    simp only [bind, StateT.bind] at ih ⊢
+    rw [ih]; rfl
+
+end
+
+section
+
+variable {cx : LCx} {c : Cfg} {s t sf : GS} {x : VarId}
+  {k : List SFrame} {ps : List VarId} {tys : List TyId}
+
+theorem grows_refl (s : GS) : Grows s s :=
+  ⟨List.prefix_rfl, List.prefix_rfl, Nat.le_refl _, fun _ _ h => h⟩
+
+end
 
 /- Fix both ends of the outer call. Every intermediate result can then be
    checked against the same range, including code that is stored later. -/
+
 private structure Range where
   root : Cfg
   lo : GS
@@ -12,6 +201,7 @@ private structure Range where
   sized : lo.Sized
 
 namespace Range
+
 variable {r : Range} {α β : Type} {P : Prop}
 
 private def below (r : Range) (s : GS) : Prop :=
@@ -28,6 +218,7 @@ private def target (r : Range) (b : BlockId) : Prop :=
 
 /- An old join block may be a jump target. Only a block named by an
    outer out frame may also have its merge record changed. -/
+
 private def out (r : Range) (b : BlockId) : Prop :=
   r.reserved b ∨ ∃ live, SFrame.out b live ∈ r.root.sk
 
@@ -59,6 +250,7 @@ private structure Inv (r : Range) (s : GS) : Prop where
 /- The upper bound propagates backwards even when P is false. This lets
    bind recover the bound at the intermediate state before using the
    first action's postcondition to justify the second. -/
+
 private def Spec (r : Range) (P : Prop) (m : GenM α) (Q : α → Prop) : Prop :=
   ∀ ⦃s t a⦄, m s = .ok (a, t) → r.below t → r.below s ∧ (P → r.Inv s → r.Inv t ∧ Q a)
 
@@ -252,6 +444,7 @@ private theorem bindRuns (hm : r.runs m) (hk : ∀ a, r.runs (k a)) : r.runs (m 
   nextS hm hk
 
 private theorem pureRuns {x : α} : r.runs (pure x) := pureS fun _ => trivial
+
 private theorem throwRuns {msg : String} : r.runs (α := α) (throw msg) := throwS
 
 private theorem needS {b : Bool} {msg : String} : r.runs (need b msg) := by
@@ -489,6 +682,7 @@ private theorem outS {b : BlockId} {args : Array Atom} {v : OutRec} (hb : P → 
 
 /- Recursive calls use the same outer range. Their joins and out frames
    may refer to blocks the caller has allocated since the outer call began. -/
+
 private def Gen (r : Range) (cx : LCx) (c : Cfg) :=
   r.Spec (r.scope c) (gen cx c) r.body
 
@@ -607,6 +801,7 @@ private theorem blockS {b : BlockId} {ys uses : List VarId} {d : Cfg} {next : Un
 
 /- Both case and join generate their continuation only if some path
    reached the merge. In either case they return the original body. -/
+
 private theorem mergeS {b : BlockId} {code : List Stmt × Edge} {base : Cfg}
     (ih : r.Recur cx c) (hlt : 1 + skSz base.sk < c.msr)
     (ok : P → r.reserved b ∧ r.body code ∧ r.scope base) :
@@ -1091,10 +1286,24 @@ private theorem rootScope (r : Range) : r.scope r.root :=
 
 end Range
 
-theorem p26 : GenFreshGoal := by
+theorem gen_fresh : GenFreshGoal := by
   intro cx c s ss ed t hs hg
   let r : Range := ⟨c, s, t, hs⟩
   obtain ⟨ht, hcode⟩ := ((r.genAll cx c) hg ⟨Nat.le_refl _, Nat.le_refl _⟩).2 r.rootScope r.initial
   exact ⟨ht.reach, ht.sized, ht.outs, ht.cfgs, hcode, ht.blocks⟩
 
-end CoreE.Problems
+/-- The blocks from `lo` on that `s` records a configuration for implement it
+in the final state `sf`. -/
+def Recorded (cx : LCx) (lo : Nat) (s sf : GS) : Prop :=
+  ∀ b co, lo ≤ b → s.cfgs[b]? = some (some co) →
+    ∃ blk, s.blocks[b]? = some blk ∧ Impl cx (sf.entry cx) sf.T sf.W co blk.stmts.toList blk.edge
+
+theorem recorded_at {cx : LCx} {s t sf : GS} {lo b : Nat} {co : Cfg} (h : Recorded cx lo s sf)
+    (same : Same lo s.blocks.size s t) (hl : lo ≤ b) (hh : b < s.blocks.size)
+    (hc : t.cfgs[b]? = some (some co)) :
+    ∃ blk, t.blocks[b]? = some blk ∧ Impl cx (sf.entry cx) sf.T sf.W co blk.stmts.toList blk.edge := by
+  obtain ⟨hb, hc', _⟩ := same b hl hh
+  rw [hb]
+  exact h b co hl (hc'.symm.trans hc)
+
+end CoreE

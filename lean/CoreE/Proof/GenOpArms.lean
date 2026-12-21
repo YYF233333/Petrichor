@@ -1,6 +1,10 @@
-import Problems.Goals
+/-
+Theorem 2, step 5: the ops that end their block with arms: a slot read, a
+request, a call.
+-/
+import CoreE.Proof.GenOp
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 variable {α β : Type} {cx : LCx} {c : Cfg} {s t u : GS}
@@ -8,6 +12,7 @@ variable {α β : Type} {cx : LCx} {c : Cfg} {s t u : GS}
 /- A sequence of arms can change an old merge record only through the
    enclosing stack. In particular the next arm leaves the previous arm's
    blocks, configurations and merge records alone. -/
+
 private def Below (c : Cfg) (lo : Nat) : Prop :=
   ∀ b live, SFrame.out b live ∈ c.sk → b.toNat < lo
 
@@ -21,15 +26,6 @@ private structure Built (cx : LCx) (c : Cfg) (s t : GS) (P : GS → Prop) : Prop
 
 private def Builds (cx : LCx) (c : Cfg) (m : GenM α) (P : α → GS → Prop) : Prop :=
   ∀ ⦃s t : GS⦄ ⦃a : α⦄, s.Ok → WF c s → m s = .ok (a, t) → Built cx c s t (P a)
-
-private theorem bind_ok {m : GenM α} {f : α → GenM β} {b : β}
-    (h : (m >>= f) s = .ok (b, t)) : ∃ a u, m s = .ok (a, u) ∧ f a u = .ok (b, t) := by
-  change (m s >>= fun p => f p.1 p.2) = .ok (b, t) at h
-  obtain ⟨⟨a,u⟩, h1, h2⟩ := Except.bind_ok_iff.mp h
-  exact ⟨a, u, h1, h2⟩
-
-private theorem pure_ok {a b : α} (h : (pure a : GenM α) s = .ok (b, t)) : a = b ∧ s = t :=
-  Prod.mk.inj (Except.ok.inj h)
 
 private theorem bind_build {m : GenM α} {f : α → GenM β} {P : α → GS → Prop} {Q : β → GS → Prop}
     (hm : Builds cx c m P)
@@ -188,19 +184,6 @@ private theorem reserve_ok {hint : String} {b : BlockId} (hs : s.Ok)
   · intro i _ hi
     simp only [Array.getElem?_push, hs.outs, hs.cfgs, Nat.ne_of_lt hi, ↓reduceIte, and_self]
 
-private theorem typed_ok (xs : List VarId) :
-    typed xs s = .ok (xs.map (fun x => (x, s.T x)), s) := by
-  unfold typed
-  induction xs with
-  | nil => rw [List.mapM_nil]; rfl
-  | cons x xs ih =>
-    rw [List.mapM_cons]
-    change ((do
-      let ys ← xs.mapM (fun y => do return (y, ← varTyG y))
-      pure ((x, s.T x) :: ys)) : GenM _) s = _
-    simp only [bind, StateT.bind] at ih ⊢
-    rw [ih]; rfl
-
 private structure OpenOk (s t : GS) (ob : Opened) (ts : List TyId) : Prop where
   ok : t.Ok
   grows : Grows s t
@@ -332,6 +315,7 @@ private theorem with_block (d : Step cx c) {ts : List TyId} {cb : List VarId →
   exact @h
 
 /- The operand checks inspect the generator state without changing it. -/
+
 private def Reads (m : GenM α) : Prop :=
   ∀ {s t : GS} {a}, m s = .ok (a, t) → s = t
 
@@ -354,7 +338,7 @@ private theorem read_loop {xs : List α} {f : α → β → GenM (ForInStep β)}
     · exact read_pure
     · exact ih
 
-private theorem need_ok {b : Bool} {msg : String} {a : Unit}
+private theorem need_eq {b : Bool} {msg : String} {a : Unit}
     (h : need b msg s = .ok (a, t)) : s = t ∧ b = true := by
   unfold need at h
   split at h
@@ -362,7 +346,7 @@ private theorem need_ok {b : Bool} {msg : String} {a : Unit}
   · cases h
 
 private theorem read_need {b : Bool} {msg : String} : Reads (need b msg) :=
-  fun h => (need_ok h).1
+  fun h => (need_eq h).1
 
 private theorem read_fits {a : Atom} {ty : TyId} : Reads (fits cx a ty) := by
   cases a <;> intro s t x h <;> cases h <;> rfl
@@ -384,7 +368,7 @@ private theorem need_build {b : Bool} {msg : String} {f : Unit → GenM α} {P :
     (hf : b = true → Builds cx c (f ()) P) : Builds cx c (need b msg >>= f) P := by
   intro s t a hs hw h
   obtain ⟨⟨⟩, u, h1, h2⟩ := bind_ok h
-  obtain ⟨rfl, hb⟩ := need_ok h1
+  obtain ⟨rfl, hb⟩ := need_eq h1
   exact hf hb hs hw h2
 
 private theorem args_build {as : List Atom} {ts : List TyId} {lent : List Nat} {msg : String}
@@ -400,7 +384,7 @@ private theorem args_build {as : List Atom} {ts : List TyId} {lent : List Nat} {
   · exact read_bind read_lends fun _ => read_bind read_need fun _ => read_pure
   · exact read_bind read_fits fun _ => read_bind read_need fun _ => read_pure
 
-private theorem raiser_ok {k : String} {r : {r // cx.quiet r = true}}
+private theorem raiser_eq {k : String} {r : {r // cx.quiet r = true}}
     (h : raiser cx k s = .ok (r,t)) : s = t ∧ cx.p.failOf k = some r.val := by
   cases he : cx.p.failOf k with
   | none => simp only [raiser, he] at h; cases h
@@ -410,12 +394,10 @@ private theorem raiser_ok {k : String} {r : {r // cx.quiet r = true}}
       exact ⟨rfl, rfl⟩
     · cases h
 
-private abbrev Quiet (cx : LCx) := { x : Fact × UInt32 // cx.quiet x.2 = true }
-
-private def Raises (cx : LCx) (p : Fact × String) (q : Quiet cx) : Prop :=
+private def Raises (cx : LCx) (p : Fact × String) (q : Raiser cx) : Prop :=
   p.1 = q.val.1 ∧ cx.p.failOf p.2 = some q.val.2
 
-private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Quiet cx)}
+private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Raiser cx)}
     (h : raisers cx cs s = .ok (rs,t)) : s = t ∧ LRel (Raises cx) cs rs := by
   unfold raisers at h
   induction cs generalizing s rs with
@@ -428,7 +410,7 @@ private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Quiet cx)}
     obtain ⟨q, u, hq, h⟩ := bind_ok h
     obtain ⟨r, v, hr, hp⟩ := bind_ok hq
     obtain ⟨rfl, rfl⟩ := pure_ok hp
-    obtain ⟨rfl, he⟩ := raiser_ok hr
+    obtain ⟨rfl, he⟩ := raiser_eq hr
     obtain ⟨qs, w, ht, ha⟩ := bind_ok h
     obtain ⟨rfl, rfl⟩ := pure_ok ha
     obtain ⟨rfl, hrel⟩ := ih ht
@@ -436,21 +418,18 @@ private theorem raisers_ok {cs : List (Fact × String)} {rs : List (Quiet cx)}
 
 variable {l : String} {o : Op} {as : List Atom}
 
-private def badCfg (c : Cfg) (l : String) (r : UInt32) : Cfg :=
-  { c with ctl := .exec (.ask r) l [.lit (.loc l)] }
-
 private theorem bad_ready (hc : c.ctl = .exec o l as) (hr : c.ctl.rank cx.quiet = 1)
     {r : UInt32} (hq : cx.quiet r = true) :
-    Ready cx c [] (fun _ => badCfg c l r) := by
+    Ready cx c [] (fun _ => raiseCfg c l r) := by
   intro s t ps hw g _
   have w := hw.mono g.names_le g.blocks
-  refine ⟨⟨fun v hv => w.kept v ?_, w.joins, w.held, w.outs⟩, by simp [badCfg, CtlOk], fun _ h => h, ?_⟩
-  · simp only [badCfg, Cfg.kept, List.mem_append, Cfg.live, List.mem_eraseDups] at hv ⊢
+  refine ⟨⟨fun v hv => w.kept v ?_, w.joins, w.held, w.outs⟩, by simp [raiseCfg, CtlOk], fun _ h => h, ?_⟩
+  · simp only [raiseCfg, Cfg.kept, List.mem_append, Cfg.live, List.mem_eraseDups] at hv ⊢
     rcases hv with (h | h) | h
     · exact .inl (.inl h)
     · cases h
     · exact .inr h
-  · simp only [badCfg, GenLt, Prod.lex_def, Cfg.msr]
+  · simp only [raiseCfg, GenLt, Prod.lex_def, Cfg.msr]
     rw [hr, hc]
     simp [SCtl.sz, SCtl.todo, SCtl.rank, hq]
 
@@ -461,18 +440,18 @@ private theorem empty_target {b : BlockId} {co : Cfg} {sf : GS}
   obtain rfl := List.length_eq_zero_iff.mp hl
   exact ⟨hp, hw⟩
 
-private def badBlock (cx : LCx) (c : Cfg) (l : String) (q : Quiet cx) : GenM (Fact × BlockId) := do
+private def badBlock (cx : LCx) (c : Cfg) (l : String) (q : Raiser cx) : GenM (Fact × BlockId) := do
   let bad ← openBlock cx "bad" c []
-  fill bad (badCfg c l q.val.2) (← gen cx (badCfg c l q.val.2))
+  fill bad (raiseCfg c l q.val.2) (← gen cx (raiseCfg c l q.val.2))
   pure (q.val.1, bad.block)
 
 private def BadTargets (cx : LCx) (c : Cfg) (l : String) (cs : List (Fact × String))
     (bs : List (Fact × BlockId)) (sf : GS) : Prop :=
   ∀ fb ∈ cs.zip bs, ∃ r, cx.p.failOf fb.1.2 = some r ∧ cx.quiet r = true ∧
-    Params (sf.entry cx) sf.T fb.2.2.toNat [] ∧ sf.W fb.2.2.toNat = some (badCfg c l r)
+    Params (sf.entry cx) sf.T fb.2.2.toNat [] ∧ sf.W fb.2.2.toNat = some (raiseCfg c l r)
 
 private theorem bads_build (d : Step cx c) (hc : c.ctl = .exec o l as) (hr : c.ctl.rank cx.quiet = 1)
-    {cs : List (Fact × String)} {rs : List (Quiet cx)} (hs : LRel (Raises cx) cs rs)
+    {cs : List (Fact × String)} {rs : List (Raiser cx)} (hs : LRel (Raises cx) cs rs)
     {f : List (Fact × BlockId) → GenM α} {P : α → GS → Prop}
     (hf : ∀ bs, cs.map Prod.fst = bs.map Prod.fst →
       Builds cx c (f bs) (fun a sf => BadTargets cx c l cs bs sf → P a sf)) :
@@ -510,16 +489,16 @@ private def Implements (cx : LCx) (c : Cfg) (code : Code) (sf : GS) : Prop :=
 private def RunOp (cx : LCx) (c : Cfg) (code : Code) (sf : GS) : Prop :=
   OpImpl cx (sf.entry cx) sf.T sf.W c [] code.1 code.2
 
-private def checked (cx : LCx) (c : Cfg) (o : Op) (l : String) (as : List Atom) (run : Code) : GenM Code := do
+private def checkedOp (cx : LCx) (c : Cfg) (o : Op) (l : String) (as : List Atom) (run : Code) : GenM Code := do
   let bs ← (← raisers cx (opChecks cx o as)).mapM (badBlock cx c l)
   wrapChecks cx c bs [] run
 
 private theorem checked_build (d : Step cx c) (wrap : GenWrapGoal) (hc : c.ctl = .exec o l as)
     (hr : c.ctl.rank cx.quiet = 1) {run : Code} {P : Code → GS → Prop}
     (hp : ∀ code sf, (RunOp cx c run sf → Implements cx c code sf) → P code sf) :
-    Builds cx c (checked cx c o l as run) P := by
+    Builds cx c (checkedOp cx c o l as run) P := by
   intro s t a hs hw h
-  unfold checked at h
+  unfold checkedOp at h
   obtain ⟨rs, u, hr', h⟩ := bind_ok h
   obtain ⟨rfl, hrel⟩ := raisers_ok hr'
   refine bads_build (P := P) (f := fun bs => wrapChecks cx c bs [] run) d hc hr hrel ?_ hs hw h
@@ -553,7 +532,7 @@ private theorem raiser_build {k : String} {f : {r // cx.quiet r = true} → GenM
     Builds cx c (raiser cx k >>= f) P := by
   intro s t a hs hw h
   obtain ⟨r, u, hra, h⟩ := bind_ok h
-  obtain ⟨rfl, he⟩ := raiser_ok hra
+  obtain ⟨rfl, he⟩ := raiser_eq hra
   exact hf r he hs hw h
 
 private theorem load_build (d : Step cx c) (wrap : GenWrapGoal) {sid : UInt32}
@@ -597,6 +576,7 @@ private theorem load_build (d : Step cx c) (wrap : GenWrapGoal) {sid : UInt32}
           by simp, hnd, hp, hw⟩ bp bw (by simpa using hl)
 
 /- Both kinds of call retire the names of the holdings they take. -/
+
 private def afterTake (c : Cfg) (as : List Atom) (take : Array UInt32)
     (held : List (Nat × VarId)) : Cfg :=
   { c with ctl := .ret [], held, gam := forget c.gam (movedVars c.held (picks as.toArray take)) }
@@ -967,19 +947,19 @@ private theorem direct_build (d : Step cx c) (wrap : GenWrapGoal) {f : UInt32}
           cases e : ctxVar <;> simp [hk, e] at h ⊢
           exact h
 
-theorem p35 : GenOp2Goal := by
-  intro wrap fresh cx c hs ho ih
-  have d : Step cx c := ⟨fresh, ih⟩
+theorem genOk_op_arms : GenStep Op2Cfg := by
+  intro cx c hs ho ih
+  have d : Step cx c := ⟨gen_fresh, ih⟩
   have h : Builds cx c (gen cx c) (Implements cx c) := by
     unfold Op2Cfg at ho
     cases hc : c.ctl <;> rw [hc] at ho <;> try contradiction
     rename_i op l as
     cases op <;> try contradiction
-    · exact load_build d wrap hc
-    · exact ask_build d wrap hs hc
-    · exact direct_build d wrap hc
+    · exact load_build d wrapChecks_ok hc
+    · exact ask_build d wrapChecks_ok hs hc
+    · exact direct_build d wrapChecks_ok hc
   intro s ss ed t ok hw _ hg
   have b := h ok hw hg
   exact ⟨b.ok, b.post⟩
 
-end CoreE.Problems
+end CoreE

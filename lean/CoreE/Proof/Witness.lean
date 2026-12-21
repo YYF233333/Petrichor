@@ -1,45 +1,21 @@
 /-
-Theorem 2 assembled from the solved problems.
-
-Step 5, the lowering's witness: `GenOk` holds of every configuration, by
-induction on the order in which `gen` recurses (`GenLt`), each configuration
-falling under one of the cases P27–P36 prove (B3). The final state of the
-`gen` call `lowerEntry` makes for block 0 is then a witness of the entry (B4),
-and `lowerChecked` gives one for every entry (B5). P25 assembles theorem 2
-from the witness and the simulation steps P07–P24.
+Theorem 2, step 5: the lowering's witness. `GenOk` holds of every
+configuration, by induction on the order in which `gen` recurses (`GenLt`),
+each configuration falling under one of the cases. The final state of the
+`gen` call `lowerEntry` makes for block 0 is then a witness of the entry
+(`lowerEntry_lowered`), and `lowerChecked` gives one for every entry
+(`witness`).
 -/
-import Problems.P07
-import Problems.P08
-import Problems.P09
-import Problems.P10
-import Problems.P11
-import Problems.P12
-import Problems.P13
-import Problems.P14
-import Problems.P15
-import Problems.P16
-import Problems.P17
-import Problems.P18
-import Problems.P19
-import Problems.P20
-import Problems.P21
-import Problems.P22
-import Problems.P23
-import Problems.P24
-import Problems.P25
-import Problems.P26
-import Problems.P27
-import Problems.P28
-import Problems.P29
-import Problems.P30
-import Problems.P31
-import Problems.P32
-import Problems.P33
-import Problems.P34
-import Problems.P35
-import Problems.P36
+import CoreE.Proof.GenSilent
+import CoreE.Proof.GenLeave
+import CoreE.Proof.GenClean
+import CoreE.Proof.GenMerge
+import CoreE.Proof.GenCasePop
+import CoreE.Proof.GenJoin
+import CoreE.Proof.GenOpArms
+import CoreE.Proof.GenWait
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 theorem cfg_cases (c : Cfg) : SilentCfg c ∨ LeaveCfg c ∨ CleanCfg c ∨ MergeCfg c ∨ CasePopCfg c ∨ JoinCfg c ∨
@@ -65,15 +41,15 @@ theorem cfg_cases (c : Cfg) : SilentCfg c ∨ LeaveCfg c ∨ CleanCfg c ∨ Merg
 theorem genOk (cx : LCx) (hs : checkSigma cx.sig = .ok ()) (c : Cfg) : GenOk cx c := by
   have ih : ∀ c', GenLt cx c' c → GenOk cx c' := fun c' _ => genOk cx hs c'
   rcases cfg_cases c with h | h | h | h | h | h | h | h | h
-  · exact p27 p26 cx c hs h ih
-  · exact p28 p26 cx c hs h ih
-  · exact p29 p26 cx c hs h ih
-  · exact p30 p26 cx c hs h ih
-  · exact p31 p26 cx c hs h ih
-  · exact p32 p26 cx c hs h ih
-  · exact p34 p33 p26 cx c hs h ih
-  · exact p35 p33 p26 cx c hs h ih
-  · exact p36 p26 cx c hs h ih
+  · exact genOk_silent cx c hs h ih
+  · exact genOk_leave cx c hs h ih
+  · exact genOk_clean cx c hs h ih
+  · exact genOk_merge cx c hs h ih
+  · exact genOk_case_pop cx c hs h ih
+  · exact genOk_join cx c hs h ih
+  · exact genOk_op_inline cx c hs h ih
+  · exact genOk_op_arms cx c hs h ih
+  · exact genOk_wait cx c hs h ih
 termination_by (c.msr, c.ctl.todo, c.ctl.rank cx.quiet, c.ctl.flag)
 decreasing_by
   all_goals simp_wf
@@ -81,13 +57,6 @@ decreasing_by
   all_goals simpa [GenLt] using hlt
 
 /-! ## B4: the witness of one entry -/
-
-private theorem bind_ok {α β : Type} {m : GenM α} {k : α → GenM β} {s t : GS} {b : β}
-    (h : (m >>= k) s = .ok (b, t)) : ∃ a u, m s = .ok (a, u) ∧ k a u = .ok (b, t) := by
-  change (m s >>= fun p => k p.1 p.2) = _ at h
-  cases he : m s with
-  | error e => rw [he] at h; contradiction
-  | ok p => rw [he] at h; exact ⟨p.1, p.2, rfl, h⟩
 
 /-- The inputs' variables: numbered on from the count, typed as declared. -/
 private theorem mapM_fresh (hint : EVar × TyId → String) : ∀ (L : List (EVar × TyId)) (s s' : GS) (xs : List VarId),
@@ -173,22 +142,6 @@ private theorem wf_start (cx : LCx) (xs : List VarId) (s1 : GS) (hl : xs.length 
     rw [List.map_congr_left this, List.map_id']
     exact (List.nodup_range).filter _
 
-private theorem typed_ok : ∀ {xs : List VarId} {s s' : GS} {ps : List (VarId × TyId)},
-    typed xs s = .ok (ps, s') → ps = xs.map (fun y => (y, s.T y)) ∧ s' = s
-  | [], s, s', ps, h => by
-    simp only [typed, List.mapM_nil, pure, StateT.pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h; simp
-  | x :: xs, s, s', ps, h => by
-    have hstep : (do return (x, ← varTyG x) : GenM (VarId × TyId)) s = .ok ((x, s.T x), s) := rfl
-    simp only [typed, List.mapM_cons] at h
-    obtain ⟨a, u, hy, h⟩ := bind_ok h
-    rw [hstep] at hy; cases hy
-    obtain ⟨ys, v, hys, h⟩ := bind_ok h
-    simp only [pure, StateT.pure, Except.pure, Except.ok.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    obtain ⟨rfl, rfl⟩ := typed_ok hys
-    exact ⟨rfl, rfl⟩
-
 /-- B4 from the state after the inputs: the final state of `lowerEntry` is a witness. -/
 private theorem lowered_start (cx : LCx) (hs : checkSigma cx.sig = .ok ())
     (hh : cx.e.params.map (·.2) = cx.c.inputs.toList ∧ cx.e.outputs = cx.c.outputs.toList)
@@ -208,7 +161,7 @@ private theorem lowered_start (cx : LCx) (hs : checkSigma cx.sig = .ok ())
   have hok1 : s1.Ok := ⟨hsz1, fun b r h => by rw [ho] at h; cases b <;> simp at h⟩
   have hwf := wf_start cx xs s1 hl hi hn
   obtain ⟨hok2, hg⟩ := genOk cx hs (startCfg cx xs) s1 ss ed s2 hok1 hwf trivial hgen
-  obtain ⟨hR, hsz2, -, hctx, hcode, hblocks⟩ := p26 cx (startCfg cx xs) s1 ss ed s2 hsz1 hgen
+  obtain ⟨hR, hsz2, -, hctx, hcode, hblocks⟩ := gen_fresh cx (startCfg cx xs) s1 ss ed s2 hsz1 hgen
   have hb2 : 0 < s2.blocks.size := by have := hR.blocks; omega
   have hK : Keep s1 s2 sf := keep_start hb
   obtain ⟨hI0, hIb⟩ := hg sf hK (fun b l h => by simp [startCfg] at h)
@@ -307,7 +260,8 @@ theorem lowerEntry_lowered (p : EProgram) (e : EEntry) (ke : Entry) (hs : checkS
     StateT.pure, Except.bind, Except.pure, noRef] at hr
   obtain ⟨rfl, rfl⟩ := hr
   obtain ⟨hl, hi, hn, ht, hb, ho, hcf⟩ := mapM_fresh (fun x => e.vars[x.1.toNat]?.getD "p") _ _ _ _ hxs
-  obtain ⟨rfl, rfl⟩ := typed_ok hps
+  rw [typed_ok] at hps
+  obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj hps)
   simp only [setBlock, modify, modifyGet, MonadStateOf.modifyGet, StateT.modifyGet, pure,
     Except.pure, Except.ok.injEq, Prod.mk.injEq] at hset
   obtain ⟨_, rfl⟩ := hset
@@ -377,9 +331,4 @@ theorem witness (p : EProgram) (h : checkE p = .ok ()) :
     · exact ⟨⟨⟨p, default, default⟩, default, fun _ => default, fun _ => none⟩, fun h => absurd h hi⟩
   exact ⟨es, fun i => Classical.choose (hw i), hk, fun i hi => Classical.choose_spec (hw i) hi⟩
 
-/-- Theorem 2: a Core-E program `checkE` accepts and its lowering show the
-same observations. -/
-theorem lowering_preserves : LoweringPreserves :=
-  p25 (p24 p09 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20 p21) p07 p22 p23 p08 witness
-
-end CoreE.Problems
+end CoreE

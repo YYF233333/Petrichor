@@ -1,18 +1,12 @@
-import Problems.Goals
+/-
+Theorem 2, step 5: a `case` expression, which reserves its merge block and
+makes it from the record its paths fix, and a value falling through to a
+merge.
+-/
+import CoreE.Proof.GenFresh
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
-
-private theorem bind_ok {α β : Type} {m : GenM α} {f : α → GenM β} {s s' : GS} {y : β}
-    (h : (m >>= f) s = .ok (y, s')) : ∃ x t, m s = .ok (x, t) ∧ f x t = .ok (y, s') := by
-  simp only [bind, StateT.bind] at h
-  cases hm : m s with
-  | error e => simp [hm, Except.bind] at h
-  | ok p => exact ⟨p.1, p.2, rfl, by simpa [hm, Except.bind] using h⟩
-
-private theorem pure_ok {α : Type} {x y : α} {s s' : GS}
-    (h : (pure x : GenM α) s = .ok (y, s')) : x = y ∧ s = s' := by
-  exact Prod.mk.inj (Except.ok.inj h)
 
 private theorem map_read {α β : Type} {f : α → GenM β} {s s' : GS} {xs : List α} {ys : List β}
     (g : α → β) (hf : ∀ x y t, f x s = .ok (y, t) → y = g x ∧ t = s)
@@ -471,18 +465,6 @@ private theorem install_ok {t : GS} {b : BlockId} (blk : Block) (co : Cfg) (ht :
   · have hn : b.toNat ≠ i := Nat.ne_of_lt hi
     simp [install, Array.set!_eq_setIfInBounds, hn]
 
-private def Recorded (cx : LCx) (sf : GS) (lo : Nat) (t : GS) : Prop :=
-  ∀ i co, lo ≤ i → t.cfgs[i]? = some (some co) →
-    ∃ blk, t.blocks[i]? = some blk ∧ Impl cx (sf.entry cx) sf.T sf.W co blk.stmts.toList blk.edge
-
-private theorem recorded_at {cx : LCx} {sf s t : GS} {lo i : Nat} {co : Cfg}
-    (h : Recorded cx sf lo s) (same : Same lo s.blocks.size s t)
-    (hl : lo ≤ i) (hi : i < s.blocks.size) (he : t.cfgs[i]? = some (some co)) :
-    ∃ blk, t.blocks[i]? = some blk ∧ Impl cx (sf.entry cx) sf.T sf.W co blk.stmts.toList blk.edge := by
-  obtain ⟨hb, hc, _⟩ := same i hl hi
-  rw [hb]
-  exact h i co hl (hc.symm.trans he)
-
 private theorem case_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {x : Expr}
     {arms : List (String × List EVar × Expr)} (hc : c.ctl = .eval (.case x arms))
     (ih : ∀ c', GenLt cx c' c → GenOk cx c') : GenOk cx c := by
@@ -503,7 +485,7 @@ private theorem case_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {x : Expr}
   -- The scrutinee has just one merge frame. Its owner must supply both MergeOk and the base for SStep.case.
   have finish (sf : GS) (keep : Keep s₀ s₁ sf) (merge : MergeOk cx sf b (base.live.map .var))
       (same : ∀ co, sf.W b.toNat = some co → SameBase co base) :
-      Impl cx (sf.entry cx) sf.T sf.W c ss ed ∧ Recorded cx sf s₀.blocks.size s₁ := by
+      Impl cx (sf.entry cx) sf.T sf.W c ss ed ∧ Recorded cx s₀.blocks.size s₁ sf := by
     have pend : Pend cx (scrutinee c x arms b) sf := by
       intro ob l hm
       simp [scrutinee] at hm
@@ -594,14 +576,14 @@ private theorem case_step (hf : GenFreshGoal) {cx : LCx} {c : Cfg} {x : Expr}
       rw [oku.cfgs] at hiu
       exact recorded_at blocks₂ same₂ (by omega) (by omega) he
 
-theorem p30 : GenMergeGoal := by
-  intro hf cx c _ hm ih
+theorem genOk_merge : GenStep MergeCfg := by
+  intro cx c _ hm ih
   unfold MergeCfg at hm
   split at hm
   · rename_i x arms hc
-    exact case_step hf hc ih
+    exact case_step gen_fresh hc ih
   · rename_i as b live0 k hc hk
-    exact out_step hf hc hk
+    exact out_step gen_fresh hc hk
   · contradiction
 
-end CoreE.Problems
+end CoreE

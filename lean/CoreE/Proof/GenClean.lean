@@ -1,17 +1,12 @@
-import Problems.Goals
+/-
+Theorem 2, step 5: a cleanup: a release, or what follows the last one.
+-/
+import CoreE.Proof.GenFresh
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 variable {cx : LCx} {c : Cfg} {s s' : GS} {x : VarId} {todo : List VarId} {next : SNext}
-
-private theorem bind_ok {α β : Type} {a : GenM α} {f : α → GenM β} {r : β}
-    (h : (a >>= f) s = .ok (r, s')) : ∃ x t, a s = .ok (x, t) ∧ (f x).run t = .ok (r, s') := by
-  cases ha : a s with
-  | error => simp [bind, StateT.bind, ha, Except.bind] at h
-  | ok p =>
-    obtain ⟨x, t⟩ := p
-    exact ⟨x, t, rfl, by simpa [StateT.run, bind, StateT.bind, ha, Except.bind] using h⟩
 
 private theorem done (hs : s.Ok) (c : Cfg) (ed : Edge)
     (hi : ∀ sf, Grows s sf → Impl cx (sf.entry cx) sf.T sf.W c [] ed) :
@@ -283,6 +278,7 @@ private theorem clean_cons (freshness : GenFreshGoal) (hc : c.ctl = .clean (x ::
   obtain ⟨xt, t, hx, h⟩ := bind_ok hg
   change Except.ok (s.T x, s) = _ at hx
   cases hx
+  change StateT.run _ _ = _ at h
   split at h <;> try contradiction
   rename_i rel hrel
   split at h <;> try contradiction
@@ -345,13 +341,13 @@ private theorem clean_cons (freshness : GenFreshGoal) (hc : c.ctl = .clean (x ::
       obtain ⟨block, hb', himpl⟩ := blocks i co lo (ci.symm.trans hco)
       exact ⟨block, bi.trans hb', himpl⟩
 
-theorem p29 : GenCleanGoal := by
-  intro freshness cx c _ clean ih
+theorem genOk_clean : GenStep CleanCfg := by
+  intro cx c _ clean ih
   unfold CleanCfg at clean
   split at clean <;> try contradiction
   rename_i todo next hc
   cases todo with
   | nil => exact clean_nil hc ih
-  | cons x todo => exact clean_cons freshness hc ih
+  | cons x todo => exact clean_cons gen_fresh hc ih
 
-end CoreE.Problems
+end CoreE

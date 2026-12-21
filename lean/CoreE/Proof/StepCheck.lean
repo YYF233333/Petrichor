@@ -1,7 +1,10 @@
-import Problems.Goals
-import CoreK.Proof.Edge
+/-
+Theorem 2, step 3: a primitive with a precondition. Core-K checks the
+precondition first and raises its failure where Core-E does.
+-/
+import CoreE.Proof.Case
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 /-- Both checks fail even for a missing divisor. Core-E tests the default
@@ -34,14 +37,6 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {es : Array Entry} {h : THost} {c : Cfg} {fr : CoreK.Frame} {blk : Block}
   {st : State} {σ : Nat → VarId} {vs : List EVar} {q : Prim} {args : List EV} {l : String} {as : List Atom}
   {s : CoreK.State} {tr : List Event}
-
-private theorem impl_exec {ss : List Stmt} {ed : Edge} {o : Op}
-    (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .exec o l as) :
-    OpImpl cx ke T W c (opChecks cx o as) ss ed := by
-  cases hi with
-  | silent hs _ => cases hs <;> simp_all
-  | op hc' hop => rw [hc] at hc'; cases hc'; exact hop
-  | _ => simp_all
 
 private theorem op_prim {ss : List Stmt} {ed : Edge}
     (hi : OpImpl cx ke T W c [] ss ed) (hc : c.ctl = .exec (.prim q) l as) :
@@ -105,26 +100,6 @@ private theorem quiet_stmt {p : Program} {stmt : Stmt} {rest : List Stmt}
   rw [tK_quiet hr hev (by simp [waitsK, hr, hs, hb, hpc])]
   simp only [step, hr, hs, hb, hpc, dite_true, he]
 
-private def checkArms (good bad : BlockId) : Array Arm :=
-  #[{ tag := "false", binds := #[], target := { block := bad, args := #[] } },
-    { tag := "true", binds := #[], target := { block := good, args := #[] } }]
-
-private theorem check_case {p : Program} {ok : VarId} {good bad : BlockId} {b : Bool} {dest : Block}
-    (hr : s.status = .run) (hs : s.stack = [fr]) (hb : fr.blk p = blk)
-    (hend : blk.stmts.toList.drop fr.pc = [])
-    (hedge : blk.edge = .case (.var ok) (checkArms good bad))
-    (hv : fr.env.get ok = some (.bool b))
-    (hdest : (p.entry fr.entry).blocks[(if b then good else bad).toNat]? = some dest) :
-    tK p h (s, tr) = ({ s with stack := [{ fr with block := (if b then good else bad).toNat, pc := 0 }] }, tr) := by
-  have hn : ¬ fr.pc < blk.stmts.size := by simpa using List.drop_eq_nil_iff.mp hend
-  have hfind : findArm (checkArms good bad) (if b then "true" else "false") =
-      some { tag := if b then "true" else "false", binds := #[],
-             target := { block := if b then good else bad, args := #[] } } := by
-    cases b <;> rfl
-  rw [tK_quiet hr (by simp [eventK, hr, hs, hb, hn, hedge]) (by simp [waitsK, hr, hs, hb, hn, hedge])]
-  simp [step, hr, hs, hb, hn, execEdge, hedge, evalAtom, hv, caseTag, hfind, takeArm, goto, hdest,
-    evalAtoms, Env.bind_nil_right]
-
 /-- The same pure statement follows a check known at lowering time and a
 successful check at run time. Its operands need not be well typed. -/
 private theorem prim_step (H : Setting cx ke T W eid es h)
@@ -168,7 +143,9 @@ private theorem prim_step (H : Setting cx ke T W eid es h)
       obtain ⟨a, ha, he⟩ := List.any_eq_true.mp hzheld
       exact absurd (mem_live_held (List.mem_map.mpr ⟨a, ha, beq_iff_eq.mp he⟩)) hx
 
-theorem p10 : PrimPreGoal := by
+/-- A primitive with a precondition: Core-K checks it first. -/
+theorem step_prim_pre :
+    CaseGoal fun _ st => ∃ q args pr, st.ctl = .exec (.prim q) args ∧ q.pre = some pr := by
   rintro cx ke T W eid es h ⟨st, tr⟩ ⟨s, tr'⟩ H ⟨htr, hst, hsto, hm⟩ hrun ⟨q, args, pr, hc, hp⟩
   simp only at htr hst hsto hm hrun hc
   subst tr'
@@ -226,7 +203,7 @@ theorem p10 : PrimPreGoal := by
       rw [hstep]
       simp [execStmt, hvars, htest, fr1]
     have h2 : tK (kprog cx es) h ({ s with stack := [fr1] }, tr) = ({ s with stack := [fr2] }, tr) := by
-      refine check_case (s := { s with stack := [fr1] }) (fr := fr1) (b := b)
+      refine check_case (ks := { s with stack := [fr1] }) (fr := fr1) (b := b)
         (dest := if b then dest else err) hr rfl hblk hend hedge ?_ ?_
       · simp [fr1, Env.bind_one, Env.get_set_eq hbound]
       · simp [Program.entry, fr1, M.entry, H.entry]
@@ -260,4 +237,4 @@ theorem p10 : PrimPreGoal := by
       have : i = 0 ∨ i = 1 ∨ i = 2 := by split at hi <;> omega
       rcases this with rfl | rfl | rfl <;> simp [iter, h1, h2, obsY, hs]
 
-end CoreE.Problems
+end CoreE

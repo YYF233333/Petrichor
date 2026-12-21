@@ -1,6 +1,15 @@
-import Problems.Goals
+/-
+Theorem 2: a Core-E program `checkE` accepts and its lowering show the same
+observations (`LoweringPreserves`), from the single-frame step lifted over
+the callers, the call, the return, the start, and the witness of every entry.
+-/
+import CoreE.Proof.Single
+import CoreE.Proof.Lift
+import CoreE.Proof.Call
+import CoreE.Proof.Return
+import CoreE.Proof.Witness
 
-namespace CoreE.Problems
+namespace CoreE
 open CoreK
 
 private theorem check_sigma {p : EProgram} (hc : checkE p = .ok ()) : checkSigma p.sigma = .ok () := by
@@ -64,8 +73,7 @@ private theorem top_step (p : EProgram) (h : THost) (r : Run) (tr : List Event)
 private def extend (rest : List CoreK.Frame) (v : CoreK.State × List Event) : CoreK.State × List Event :=
   ({ v.1 with stack := v.1.stack ++ rest }, v.2)
 
-private theorem lift_top (single : StepGoal) (lift : LiftGoal)
-    {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {h : THost}
+private theorem lift_top {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {h : THost}
     {r : Run} {tr : List Event} {y : CoreK.State × List Event}
     (H : StackSetting p es wit h) (rel : SimRelP p wit (r, tr) y) (hr : r.top.status = .run)
     (nc : ∀ f args, r.top.ctl ≠ .exec (.direct f) args)
@@ -84,7 +92,7 @@ private theorem lift_top (single : StepGoal) (lift : LiftGoal)
     · rwa [he]
     · exact H.sigma
     · exact H.host
-  have one := single w.cx w.ke w.T w.W r.entry es h (r.top, tr) v setting rel.2.1 hr nc
+  have one := step_single w.cx w.ke w.T w.W r.entry es h (r.top, tr) v setting rel.2.1 hr nc
   unfold SimOne kprog LCx.sig at one
   rw [he', show w.cx.p = p from hp] at one
   obtain ⟨htop, hnd⟩ := top_step p h r tr hr nc nr
@@ -103,7 +111,7 @@ private theorem lift_top (single : StepGoal) (lift : LiftGoal)
   rcases one with ⟨hs, hlt⟩ | ⟨k, hs, pre⟩
   · exact Or.inl ⟨hy ▸ finish hs, hlt⟩
 
-  -- SimOne covers steps 0 through k. LiftGoal also needs step k + 1, covered by SimRel.
+  -- SimOne covers steps 0 through k. `lift_iter` also needs step k + 1, covered by SimRel.
   have bounds (i : Nat) (hi : i ≤ k + 1) :
       ((iter (tK kp h) i v).1.status = .run ∨ (iter (tK kp h) i v).1.status = z.1.status) ∧
       ((iter (tK kp h) i v).1.status = .run → (iter (tK kp h) i v).1.stack.length = 1) := by
@@ -126,7 +134,7 @@ private theorem lift_top (single : StepGoal) (lift : LiftGoal)
         cases callers
         rfl
       simp [tail, extend]
-    refine lift kp h i v.1 v.2 rest ((bounds 0 (Nat.zero_le _)).2 hv)
+    refine lift_iter kp h i v.1 v.2 rest ((bounds 0 (Nat.zero_le _)).2 hv)
       (fun j hj => (bounds j (Nat.le_trans hj hi)).2) ?_
     intro j hj k' vals g a done
     rcases (bounds j (Nat.le_trans hj hi)).1 with run | after
@@ -163,14 +171,15 @@ private theorem halted {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {h 
     obtain rfl := Nat.eq_zero_of_le_zero hi
     exact Or.inl rfl
 
-theorem p25 : RunGoal := by
-  intro single lift call ret startRun witness
+/-- Theorem 2: a Core-E program `checkE` accepts and its lowering show the
+same observations. -/
+theorem lowering_preserves : LoweringPreserves := by
   apply preserves_of_sim
   intro p eid he vs store h hc hlen hctx hh
   obtain ⟨es, wit, lower, hw⟩ := witness p hc
   rw [lower]
   have H : StackSetting p es wit h := ⟨hw, check_sigma hc, hh⟩
-  refine ⟨SimRelP p wit, μP, startRun p es wit eid vs store hw he ?_ hctx, ?_, ?_⟩
+  refine ⟨SimRelP p wit, μP, start_rel p es wit eid vs store hw he ?_ hctx, ?_, ?_⟩
   · simpa [EProgram.entry, he] using hlen
   · intro x y rel
     exact Prod.ext rel.2.1.2.1 rel.2.1.1
@@ -179,9 +188,9 @@ theorem p25 : RunGoal := by
     by_cases hr : x.1.top.status = .run
     case neg => exact halted rel hr
     by_cases hcall : ∃ f args, x.1.top.ctl = .exec (.direct f) args
-    · exact call p es wit h x y H rel hr hcall
+    · exact step_call p es wit h x y H rel hr hcall
     by_cases hret : x.1.calls ≠ [] ∧ ∃ k vs g a, x.1.top.ctl = .clean [] (.exit k vs g a)
-    · exact ret p es wit h x y H rel hr hret.1 hret.2
-    exact lift_top single lift H rel hr (fun f args eq => hcall ⟨f, args, eq⟩) (fun cs e => hret ⟨cs, e⟩)
+    · exact step_return p es wit h x y H rel hr hret.1 hret.2
+    exact lift_top H rel hr (fun f args eq => hcall ⟨f, args, eq⟩) (fun cs e => hret ⟨cs, e⟩)
 
-end CoreE.Problems
+end CoreE
