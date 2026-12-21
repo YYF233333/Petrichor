@@ -82,8 +82,9 @@ LoadError load_fixture(const char *p_path) {
 }
 
 TEST_CASE("The programs that run in Godot have the run time's Σ") {
-	// What the front end printed (tests/exec/k/front), and the tests' own.
-	for (const char *path : { "exec/k/front/counter.k", "exec/k/front/s01-operators.k", "exec/k/front/s02-control.k", "exec/k/front/s03-members.k", "exec/k/front/s04-engine.k", "exec/k/front/s05-tasks.k", "exec/k/front/s06-names.k", "exec/k/front/s07-unicode.k", "exec/k/probe.k", "exec/k/peer.k", "exec/k/names.k", "exec/k/step1/int_loop.k", "exec/k/step1/int_loop_unchecked.k" }) {
+	// What the front end printed (tests/exec/k/front, and Lean's counter.e from
+	// it), and the tests' own.
+	for (const char *path : { "exec/k/front/counter.k", "exec/k/front/s01-operators.k", "exec/k/front/s02-control.k", "exec/k/front/s03-members.k", "exec/k/front/s04-engine.k", "exec/k/front/s05-tasks.k", "exec/k/front/s06-names.k", "exec/k/front/s07-unicode.k", "exec/k/lowered/counter.k", "exec/k/probe.k", "exec/k/peer.k", "exec/k/names.k", "exec/k/step1/int_loop.k", "exec/k/step1/int_loop_unchecked.k" }) {
 		INFO(path);
 		CHECK(load_fixture(path).detail == "loaded");
 	}
@@ -99,11 +100,6 @@ TEST_CASE("A program whose Σ line differs from the run time's does not load") {
 	const LoadError name = load_fixture("exec/k/sigma/unknown-row.k");
 	CHECK(name.kind == LoadError::UNBOUND);
 	CHECK(name.detail == "Σ: storage rt.frame(): int ro: the run time has no rt.frame");
-	// Lean's own counter.k declares rt.binding_live(script.Counter), the line
-	// before the run time read it by Object.
-	const LoadError drift = load_fixture("exec/k/lowered/counter.k");
-	CHECK(drift.kind == LoadError::UNBOUND);
-	CHECK(drift.detail == "Σ: storage rt.binding_live(script.Counter): bool ro shared: the run time's line is storage rt.binding_live(Object): bool ro shared");
 }
 
 } // namespace

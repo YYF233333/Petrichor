@@ -62,7 +62,7 @@ store member.script.Counter.count[obj1]=5
 reply 0 fault3
 expect rt.fail.BindingTerminated(site) => fault(fault3) gives []
 
-case exec/k/lowered/counter.k script.Counter.create sync0 obj1
+case exec/k/lowered/counter.k script.Counter.class.new sync0 obj1
 store rt.binding_live[obj1]=true
 store rt.object_alive[obj1]=true
 store rt.object_alive[obj2]=true
@@ -152,7 +152,7 @@ store member.script.Counter.count[obj1]=5
 store rt.task_plan[obj0]=reason9
 expect load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4) => ok(4) gives []
 
-case exec/k/lowered/counter.k script.Counter.host._ready sync0 obj1
+case exec/k/lowered/counter.k script.Counter.extends._ready sync0 obj1
 store rt.binding_live[obj1]=true
 store rt.object_alive[obj1]=true
 store rt.object_alive[obj2]=true
@@ -162,7 +162,7 @@ reply 0 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[
 reply 0 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
 expect task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => ok() gives []
 
-case exec/k/lowered/counter.k script.Counter.host._ready sync0 obj1
+case exec/k/lowered/counter.k script.Counter.extends._ready sync0 obj1
 store rt.binding_live[obj1]=true
 store rt.object_alive[obj1]=true
 store rt.object_alive[obj2]=true
@@ -172,7 +172,7 @@ reply 1 fault2 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object
 reply 0 ; rt.binding_live[obj1]=true rt.object_alive[obj1]=true rt.object_alive[obj2]=true rt.depth[]=0
 expect task.start.script.Counter.tick(sync0, obj1); task.detach(obj7, obj1); task.release(obj7) => fault(fault2) gives []
 
-case exec/k/lowered/counter.k script.Counter.host._ready sync0 obj1
+case exec/k/lowered/counter.k script.Counter.extends._ready sync0 obj1
 store rt.binding_live[obj1]=true
 store rt.object_alive[obj1]=true
 store rt.object_alive[obj2]=true

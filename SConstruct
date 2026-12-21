@@ -374,6 +374,36 @@ def k_programs():
     return sorted(found)
 
 
+# The Core-K programs that Lean lowered from Core-E: tests/core-e into
+# tests/exec/k/lowered, tests/exec/e into tests/exec/k.
+def lowered_programs():
+    pairs = [("tests/core-e/" + n[: -len(".k")] + ".e", "tests/exec/k/lowered/" + n) for n in sorted(os.listdir("tests/exec/k/lowered")) if n.endswith(".k")]
+    return pairs + [("tests/exec/e/" + n, "tests/exec/k/" + n[: -len(".e")] + ".k") for n in sorted(os.listdir("tests/exec/e")) if n.endswith(".e")]
+
+
+# Each lowered program that is not what `coree-test lower` gives now for its
+# Core-E.
+def stale_lowerings(lake):
+    import concurrent.futures
+
+    subprocess.run([lake, "-q", "build", "coree-test"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+    tool = os.path.abspath(os.path.join("lean", ".lake", "build", "bin", "coree-test" + (".exe" if os.name == "nt" else "")))
+
+    def stale(pair):
+        source, lowered = pair
+        if not os.path.exists(source):
+            return f"{lowered}: {source} is gone"
+        run = subprocess.run([tool, "lower", os.path.abspath(source)], cwd="lean", capture_output=True, encoding="utf-8")
+        text = run.stdout.replace("\r\n", "\n")
+        with open(lowered, encoding="utf-8", newline="") as file:
+            stored = file.read().replace("\r\n", "\n")
+        admitted = "\n-- admitted\n"
+        return None if run.returncode == 0 and text.endswith(admitted) and text[: -len(admitted)] == stored else f"{lowered} is not the lowering of {source}"
+
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        return [s for s in pool.map(stale, lowered_programs()) if s]
+
+
 def encode_fixtures(target, source, env):
     lake = shutil.which("lake")
     if not lake:
@@ -390,8 +420,12 @@ def encode_fixtures(target, source, env):
         subprocess.run([lake, "exe", "k-artifact", *args], cwd="lean", check=True, capture_output=True, encoding="utf-8")
         subprocess.run([lake, "-q", "build", "corek-trace"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
         traced = subprocess.run([lake, "exe", "corek-trace", "--print", os.path.abspath(str(source[0])), os.path.abspath("tests")], cwd="lean", check=True, capture_output=True, encoding="utf-8").stdout
+        stale = stale_lowerings(lake)
     except subprocess.CalledProcessError as error:
         print(f"{' '.join(error.cmd[:4])} failed:\n{error.stdout}{error.stderr}")
+        return 1
+    if stale:
+        print("Lower these again with `lake exe coree-test lower`, without the closing `-- admitted`:\n" + "\n".join(stale))
         return 1
 
     # Bytes as numbers, which a char array takes as signed.
@@ -419,7 +453,7 @@ def encode_fixtures(target, source, env):
 
 env.Command(
     exec_gen_dir + "fixtures.gen.inc",
-    [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/Problems/P90.lean")],
+    [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/Problems/P90.lean") + format_gen.lean_files("lean/MainE.lean")],
     Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact"),
 )
 
