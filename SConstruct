@@ -233,7 +233,12 @@ def generate_prims(target, source, env):
     return None
 
 
-env.Command(lean_outputs + lean_headers, lean_sources(), Action(generate_prims, "Generating the primitives from lean/Ops"))
+# Each command that runs Lake builds modules of lean/ in place, in
+# lean/.lake/build, and two Lakes that build one module at once collide: on
+# Windows the second fails to create its file. SCons runs no two commands
+# with this side effect at once.
+lake_runs = "build/lake.side-effect"
+env.SideEffect(lake_runs, env.Command(lean_outputs + lean_headers, lean_sources(), Action(generate_prims, "Generating the primitives from lean/Ops")))
 
 
 def generate_ops(target, source, env):
@@ -409,6 +414,7 @@ if "library" in COMMAND_LINE_TARGETS:
         admit_runtime + [File(f) for f in ("src/admit/admit.cpp", "src/admit/admit.h", "lean/lakefile.toml", "lean/lean-toolchain", lean_gen[0])] + [File(f) for f in format_gen.lean_files("lean/Admit.lean")],
         admit_action(build_admit_library, "Linking $TARGET"),
     )
+    env.SideEffect(lake_runs, admit_runtime + admit_library)
     Alias("library", [library, admit_library])
 
 
@@ -518,11 +524,12 @@ def encode_fixtures(target, source, env):
     return None
 
 
-env.Command(
+fixtures = env.Command(
     exec_gen_dir + "fixtures.gen.inc",
     [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/KTrace.lean") + format_gen.lean_files("lean/MainE.lean") + format_gen.lean_files("lean/AdmitMain.lean")],
     Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact and admit"),
 )
+env.SideEffect(lake_runs, fixtures)
 
 Help(
     """
