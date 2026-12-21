@@ -56,6 +56,7 @@
 | 引擎为容器的元素以及 Dictionary 的键和值只记录一层类型：一个内置类型、一个类和一个脚本 | `core/variant/container_type_validate.h:37-40` | §3.1.3、§6.1.2 |
 | Dictionary 保存每个键插入时的哈希，扩容时也不重算，查找时先比较哈希再比较键 | `core/variant/dictionary.cpp:46`；`core/templates/hash_map.h:120, 142-144, 203-208` | §4.4.4 |
 | `Variant` 的浮点哈希把 `-0.0` 归为 `+0.0`，把各个 NaN 归为同一个值。`Dictionary` 查键用这一哈希，比较时调语义比较的 `hash_compare`，其中 `0.0 == -0.0`，NaN 与 NaN 相配，所以 `+0.0` 与 `-0.0` 是同一个键，各个 NaN 也是同一个键；`1` 与 `1.0` 类型不同，是两个键 | `core/templates/hashfuncs.cpp:51-67`；`core/templates/hashfuncs.h:176-188`；`core/variant/variant.h:837`；`core/variant/variant.cpp:2853-2855, 3171-3172, 3209-3221, 3433-3444`；`core/variant/dictionary.cpp:46` | §4.4.2、§4.4.4 |
+| `Variant` 对 `OBJECT` 按裸对象指针算哈希。`Dictionary` 查键调 `hash_compare`，类型不同即不匹配，故 `NIL` 与 `OBJECT` 不撞键。两边同为 `OBJECT` 时转调 `OP_EQUAL`，经 `get_validated_object` 把已释放对象一律取为 `nullptr`。存活对象取到非空指针，即使复用了旧地址也不与死键匹配。两个哈希相同的已释放对象，或哈希相同的已释放对象与空对象载体，均因两侧同为 `nullptr` 而判为同键 | `core/variant/dictionary.cpp:46`；`core/variant/variant.cpp:2536-2544, 2983-2985, 3209-3212, 3384-3389, 3433-3444`；`core/variant/variant_op.h:518-524` | §4.4.2、§6.1.2 |
 | `make_read_only` 只作用于调用它的那个容器，没有办法让容器重新可写 | `core/variant/array.cpp:960-964`；`core/variant/dictionary.cpp:616-620` | §4.4.4 |
 | `bind` 把绑定的实参接在调用实参之后 | `core/variant/callable_bind.cpp:141-150` | §3.3、§3.4.1 |
 | 带 `CONNECT_APPEND_SOURCE_OBJECT` 时，发送者插在将被 `unbind` 去掉的实参之前，所以回调依次收到去掉尾参后的信号实参、发送者和绑定值 | `core/object/object.cpp:1336-1358`；`core/variant/callable_bind.cpp:141-150` | §3.4.1、§7.1.2 |
