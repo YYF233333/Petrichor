@@ -2,11 +2,12 @@
 
     python tests/exec/run.py [godot] [--script res://<file>.gd] [-- <user args>]
 
-Copies the project to build/exec-project with the library that `scons
-library` built, the artifacts that the compiler tests' build encoded
-(build/gen/exec/fixtures) and tests/exec/runs.txt, lists the extension for
-the engine, and runs the script (main.gd by default) headless at below-normal
-priority. Exits with Godot's exit code.
+Copies the project to build/exec-project with the libraries that `scons
+library` built, the artifacts that the compiler tests' build encoded and the
+Core-E they were lowered from (build/gen/exec/fixtures), the Core-E that Lean
+rejects (tests/core-e/reject) and tests/exec/runs.txt, lists the extension
+for the engine, and runs the script (main.gd by default) headless at
+below-normal priority. Exits with Godot's exit code.
 """
 
 import os
@@ -45,8 +46,9 @@ def main(argv):
     os.makedirs(os.path.join(project, "k"))
     fixtures = os.path.join(ROOT, "build", "gen", "exec", "fixtures")
     for name in os.listdir(fixtures):
-        if name.endswith(".petk"):
+        if name.endswith((".petk", ".e")):
             shutil.copy(os.path.join(fixtures, name), os.path.join(project, "k"))
+    shutil.copytree(os.path.join(ROOT, "tests", "core-e", "reject"), os.path.join(project, "reject"))
     shutil.copy(os.path.join(ROOT, "tests", "exec", "runs.txt"), project)
     # The engine loads at startup the extensions that this file lists
     # (core/register_core_types.cpp:404, core/extension/gdextension_manager.cpp:329-341;

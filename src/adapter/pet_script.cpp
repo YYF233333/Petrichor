@@ -1,5 +1,6 @@
 #include "adapter/pet_script.h"
 
+#include "adapter/admit.h"
 #include "adapter/exec_test.h"
 #include "adapter/pet_language.h"
 #include "adapter/runtime.h"
@@ -9,6 +10,7 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/godot.hpp>
+#include <godot_cpp/variant/utility_functions.hpp>
 
 #include <cstring>
 #include <deque>
@@ -396,21 +398,36 @@ String PetLoader::_get_resource_type(const String &p_path) const {
 	return PetScript::get_class_static();
 }
 
+Ref<PetScript> PetScript::of_artifact(const uint8_t *p_data, size_t p_size, const String &p_origin) {
+	exec::LoadError error;
+	Ref<PetScript> script;
+	script.instantiate();
+	script->image = exec::load(p_data, p_size, Runtime::get(), true, error);
+	std::string why = error.detail;
+	if (!script->image || !script->read(why)) {
+		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
+		return Ref<PetScript>();
+	}
+	return script;
+}
+
+Ref<PetScript> PetScript::of_core_e(const PackedByteArray &p_text, const String &p_origin) {
+	std::vector<uint8_t> artifact;
+	std::string why;
+	if (!admit_core_e(p_text.ptr(), size_t(p_text.size()), artifact, why)) {
+		UtilityFunctions::push_error(vformat("%s does not load: %s", p_origin, godot_string(why)));
+		return Ref<PetScript>();
+	}
+	return of_artifact(artifact.data(), artifact.size(), p_origin);
+}
+
 Variant PetLoader::_load(const String &p_path, const String &p_original_path, bool p_use_sub_threads, int32_t p_cache_mode) const {
 	const PackedByteArray bytes = FileAccess::get_file_as_bytes(p_path);
 	if (FileAccess::get_open_error() != OK) {
 		return FileAccess::get_open_error();
 	}
-	exec::LoadError error;
-	Ref<PetScript> script;
-	script.instantiate();
-	script->image = exec::load(bytes.ptr(), size_t(bytes.size()), Runtime::get(), true, error);
-	std::string why = error.detail;
-	if (!script->image || !script->read(why)) {
-		ERR_PRINT(vformat("%s does not load: %s", p_original_path, godot_string(why)));
-		return ERR_FILE_CORRUPT;
-	}
-	return script;
+	const Ref<PetScript> script = PetScript::of_artifact(bytes.ptr(), size_t(bytes.size()), p_original_path);
+	return script.is_valid() ? Variant(script) : Variant(ERR_FILE_CORRUPT);
 }
 
 } // namespace petrichor

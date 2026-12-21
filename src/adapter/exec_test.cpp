@@ -1,5 +1,6 @@
 #include "adapter/exec_test.h"
 
+#include "adapter/admit.h"
 #include "adapter/pet_script.h"
 #include "adapter/runtime.h"
 #include "exec/script.h"
@@ -8,6 +9,7 @@
 #include <godot_cpp/core/class_db.hpp>
 
 #include <atomic>
+#include <cstring>
 #include <vector>
 
 #ifdef _WIN32
@@ -30,6 +32,8 @@ std::vector<int64_t> marks;
 
 void PetExecTest::_bind_methods() {
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("run_cases", "runs", "dir"), &PetExecTest::run_cases);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("load_core_e", "path"), &PetExecTest::load_core_e);
+	ClassDB::bind_static_method("PetExecTest", D_METHOD("admit_core_e", "text"), &PetExecTest::admit_core_e);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("log_tasks", "log"), &PetExecTest::log_tasks);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("task_log"), &PetExecTest::task_log);
 	ClassDB::bind_static_method("PetExecTest", D_METHOD("last_report"), &PetExecTest::last_report);
@@ -60,6 +64,21 @@ PackedStringArray PetExecTest::run_cases(const String &p_runs, const String &p_d
 		};
 		const std::string line = std::to_string(c.line);
 		out.push_back(godot_string(trimmed(got) == trimmed(c.expect) ? "ok " + line : "FAIL " + line + " " + c.program + " " + c.entry + "\n  want " + c.expect + "\n  got  " + got));
+	}
+	return out;
+}
+
+Ref<Script> PetExecTest::load_core_e(const String &p_path) {
+	return PetScript::of_core_e(FileAccess::get_file_as_bytes(p_path), p_path);
+}
+
+PackedByteArray PetExecTest::admit_core_e(const PackedByteArray &p_text) {
+	std::vector<uint8_t> artifact;
+	std::string why;
+	PackedByteArray out;
+	if (petrichor::admit_core_e(p_text.ptr(), size_t(p_text.size()), artifact, why)) {
+		out.resize(int64_t(artifact.size()));
+		std::memcpy(out.ptrw(), artifact.data(), artifact.size());
 	}
 	return out;
 }

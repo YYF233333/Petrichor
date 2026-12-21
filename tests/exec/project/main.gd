@@ -1,8 +1,10 @@
 extends SceneTree
 
-# The executor in Godot (tests/exec/run.py copies the project, the library and
-# the artifacts of tests/exec/k as k/<path with - for />.petk). Prints one
-# line per check and quits with the number that failed.
+# The executor in Godot (tests/exec/run.py copies the project, the libraries,
+# the artifacts of tests/exec/k as k/<path with - for />.petk, beside each
+# lowered program its Core-E as k/<same>.e, and tests/core-e/reject). The
+# programs that have Core-E load from it, lowered and admitted by Lean in this
+# process. Prints one line per check and quits with the number that failed.
 
 # Runs `action` once when the notification 77 reaches it.
 class Pinger:
@@ -14,6 +16,14 @@ class Pinger:
 			var run := action
 			action = Callable()
 			run.call()
+
+# The errors that the engine reports while it is added as a logger.
+class Errors:
+	extends Logger
+	var codes := PackedStringArray()
+
+	func _log_error(_function: String, _file: String, _line: int, code: String, _rationale: String, _editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		codes.append(code)
 
 # Emits `source`'s changed when the notification 13 reaches it.
 class Emitter:
@@ -41,13 +51,22 @@ func check(ok: bool, what: String) -> void:
 		printerr("FAIL ", what)
 
 
+# The artifact that the build encoded of a Core-K program.
 func artifact(path: String) -> Script:
 	return load("res://k/" + path.replace("/", "-") + ".petk")
+
+
+# The script of a lowered program, of its Core-E, which Lean lowers and admits
+# in this process.
+func lowered(path: String) -> Script:
+	return PetExecTest.load_core_e("res://k/" + path.replace("/", "-") + ".e")
 
 
 func _initialize() -> void:
 	PetExecTest.log_tasks(true)
 	run_cases()
+	same_artifacts()
+	rejected()
 	front()
 	sigma()
 	call_depth()
@@ -74,6 +93,32 @@ func run_cases() -> void:
 	check(bad == 0 and results.size() > 0, "%d scripted runs give Lean's events and exits" % results.size())
 
 
+# Each lowered program's Core-E, lowered and admitted in this process, gives
+# the artifact that the build's `lake exe admit` gave it, byte for byte, on
+# this thread and on another.
+func same_artifacts() -> void:
+	var names := Array(DirAccess.get_files_at("res://k")).filter(func(name: String) -> bool: return name.ends_with(".e"))
+	var differ := []
+	for name: String in names:
+		var built := FileAccess.get_file_as_bytes("res://k/" + name.get_basename() + ".petk")
+		if built.is_empty() or PetExecTest.admit_core_e(FileAccess.get_file_as_bytes("res://k/" + name)) != built:
+			differ.append(name)
+	check(names.size() > 0 and differ.is_empty(), "%d programs' Core-E, lowered in this process, give the build's artifacts: %s" % [names.size(), differ])
+	var text := FileAccess.get_file_as_bytes("res://k/exec-k-probe.e")
+	var thread := Thread.new()
+	thread.start(func() -> PackedByteArray: return PetExecTest.admit_core_e(text))
+	check(thread.wait_to_finish() == FileAccess.get_file_as_bytes("res://k/exec-k-probe.petk"), "probe.e lowered on another thread gives the build's artifact")
+
+
+# Core-E that Lean rejects does not load: Lean's reason is pushed as an error.
+func rejected() -> void:
+	var errors := Errors.new()
+	OS.add_logger(errors)
+	var script := PetExecTest.load_core_e("res://reject/alias.e")
+	OS.remove_logger(errors)
+	check(script == null and errors.codes.size() == 1 and errors.codes[0].contains("y is not defined here"), "Core-E that Lean rejects does not load, with Lean's reason: %s" % [errors.codes])
+
+
 # The front end's samples as Lean lowers them (tests/exec/k/front): each
 # loads, makes its instances with class.new and, in the tree, runs its _ready
 # override (s06's, checked once the root is in the tree). Their other
@@ -81,7 +126,7 @@ func run_cases() -> void:
 func front() -> void:
 	var made := {}
 	for name in ["s01-operators", "s02-control", "s03-members", "s04-engine", "s05-tasks", "s06-names", "s07-unicode"]:
-		var script := artifact("exec/k/front/" + name)
+		var script := lowered("exec/k/front/" + name)
 		check(script != null, "the front end's %s loads" % name)
 		var node := Node.new()
 		node.set_script(script)
@@ -106,7 +151,7 @@ func sigma() -> void:
 
 # spec §4.1.3: the call that would enter layer 1025 fails where it is made.
 func call_depth() -> void:
-	var o: Object = artifact("exec/k/probe").new()
+	var o: Object = lowered("exec/k/probe").new()
 	check(o.call("main", 1023) == 1024, "recursion reaches layer 1024")
 	check(PetExecTest.depth() == 0, "the depth is back to 0")
 	check(o.call("main", 1024) == null and PetExecTest.last_report().contains("CallDepth"), "the call into layer 1025 is a CallDepth error: " + PetExecTest.last_report())
@@ -116,7 +161,7 @@ func call_depth() -> void:
 
 func engine_call() -> void:
 	check(prober.call("tree_of") == self, "Node.get_tree through ptrcall gives the tree")
-	var outside: Object = artifact("exec/k/probe").new()
+	var outside: Object = lowered("exec/k/probe").new()
 	check(outside.call("tree_of") == null and PetExecTest.last_report().contains("NullFromEngine"), "a null result is the null reply: " + PetExecTest.last_report())
 	outside.free()
 
@@ -124,7 +169,7 @@ func engine_call() -> void:
 # Reentry through the engine: _notification -> Object.notification ->
 # _notification, a layer each. Each layer's machine stack, on this thread.
 func reentry() -> void:
-	var o: Object = artifact("exec/k/probe").new()
+	var o: Object = lowered("exec/k/probe").new()
 	PetExecTest.record_stack(true)
 	o.notification(100000 + 200)
 	var marks := PetExecTest.stack_marks()
@@ -150,14 +195,14 @@ func reentry() -> void:
 # stops where it sleeps.
 func start_waits() -> void:
 	PetExecTest.log_tasks(true) # Clears the log of the tasks before.
-	prober = artifact("exec/k/probe").new()
+	prober = lowered("exec/k/probe").new()
 	root.add_child(prober)
 	prober.call("start")
 	check(PetExecTest.task_log().is_empty(), "the task sleeps after it starts")
 	process_frame.connect(on_frame)
 	prober.call("start_dropped")
 	check(ended("script.Probe.wait_frame stop(reason0)"), "a sleeping task let go of undetached takes its stop arm with REQUESTED")
-	var pinged: Object = artifact("exec/k/probe").new()
+	var pinged: Object = lowered("exec/k/probe").new()
 	pinged.call("start_ping")
 	var thread := Thread.new()
 	thread.start(func() -> void: pinged.emit_signal("renamed"))
@@ -168,11 +213,11 @@ func start_waits() -> void:
 	pinged.free()
 
 
-# The front end's counter.pet as Lean lowers it (tests/exec/k/front/counter.k):
+# The front end's counter.pet as Lean lowers it (tests/core-e/counter.e):
 # class.new sets count to 0, _ready starts tick and detaches it to the node,
 # tick awaits a frame and adds step(10) to count.
 func counter() -> void:
-	var script := artifact("exec/k/front/counter")
+	var script := lowered("exec/k/lowered/counter")
 	counter_node = Node.new()
 	counter_node.set_script(script)
 	check(counter_node.get("count") == 0, "creating the instance sets count to 0")
@@ -191,7 +236,7 @@ func counter() -> void:
 # and the host method of tests/exec/e/names.e, lowered into exec/k/names.k.
 func names() -> void:
 	var counter := RefCounted.new()
-	counter.set_script(artifact("exec/k/names"))
+	counter.set_script(lowered("exec/k/names"))
 	check(counter.get("数量") == 7, "the member 数量 is a property under its name: %s" % counter.get("数量"))
 	check(counter.has_method("加") and counter.call("加", 2) == 9, "the host method 加 is a method under its name")
 
@@ -201,7 +246,7 @@ func names() -> void:
 # would run Node.get_tree on an object of another class.
 func wrong_base() -> void:
 	var r := RefCounted.new()
-	r.set_script(artifact("exec/k/probe"))
+	r.set_script(lowered("exec/k/probe"))
 	check(not r.has_method("tree_of"), "a script whose class extends Node makes no instance on a RefCounted")
 
 
@@ -211,7 +256,7 @@ func wrong_base() -> void:
 func check_failures() -> void:
 	var pinger := Pinger.new()
 	var peer := Node.new()
-	peer.set_script(artifact("exec/k/peer"))
+	peer.set_script(lowered("exec/k/peer"))
 	check(peer.get("n") == 5, "creating a Peer sets n to 5")
 	# The peer holds the only reference to its script: removing it ends the
 	# binding while poke runs (spec §4.2.2 第 2 点) and frees the script.
@@ -223,7 +268,7 @@ func check_failures() -> void:
 	var got: Variant = peer.call("poke", pinger)
 	check(freed == [true], "removing the script frees it while poke runs")
 	check(got == null and PetExecTest.last_report().begins_with("ProgramError: BindingTerminated"), "reading a member after the script is removed is a BindingTerminated error: " + PetExecTest.last_report())
-	peer.set_script(artifact("exec/k/peer"))
+	peer.set_script(lowered("exec/k/peer"))
 	var other := Node.new()
 	pinger.action = other.free
 	peer.call("ping", pinger, other)
@@ -243,10 +288,10 @@ func check_failures() -> void:
 # that.
 func planned_stop() -> void:
 	var peer := Node.new()
-	peer.set_script(artifact("exec/k/peer"))
+	peer.set_script(lowered("exec/k/peer"))
 	var pinger := Pinger.new()
 	var mate := Node.new()
-	mate.set_script(artifact("exec/k/peer"))
+	mate.set_script(lowered("exec/k/peer"))
 	peer.call("start_linger", pinger, mate)
 	check(not ended("script.Peer.linger stop(reason1)") and not ended("script.Peer.child stop(reason0)"), "linger and its child sleep after they start")
 	pinger.action = peer.free
@@ -263,15 +308,15 @@ func planned_stop() -> void:
 func deep_wake() -> void:
 	PetExecTest.log_tasks(true) # Clears the log, where planned_stop's child stopped.
 	var peer := Node.new()
-	peer.set_script(artifact("exec/k/peer"))
+	peer.set_script(lowered("exec/k/peer"))
 	var pinger := Pinger.new()
 	var mate := Node.new()
-	mate.set_script(artifact("exec/k/peer"))
+	mate.set_script(lowered("exec/k/peer"))
 	peer.call("start_linger", pinger, mate)
 	var emitter := Emitter.new()
 	emitter.source = pinger
 	var diver := Node.new()
-	diver.set_script(artifact("exec/k/peer"))
+	diver.set_script(lowered("exec/k/peer"))
 	diver.call("dive", 1023, emitter)
 	check(ended("script.Peer.linger fault(CallDepth)") and PetExecTest.depth() == 0, "a wake at layer 1024 ends linger in a CallDepth error")
 	check(ended("script.Peer.child stop(reason0)"), "the child task that linger held is let go of, and stops with REQUESTED: %s" % [PetExecTest.task_log()])
@@ -286,7 +331,7 @@ func deep_wake() -> void:
 # the script's _ready (scene/main/node.cpp:255-279; 6b1d992).
 func deep_ready() -> void:
 	var diver := Node.new()
-	diver.set_script(artifact("exec/k/peer"))
+	diver.set_script(lowered("exec/k/peer"))
 	diver.call("dive", 1023, counter_node)
 	check(PetExecTest.last_report().contains("CallDepth") and PetExecTest.last_report().ends_with("(script.Counter.extends._ready)") and PetExecTest.depth() == 0, "counter's _ready entered at layer 1024 is a CallDepth error: " + PetExecTest.last_report())
 	diver.free()

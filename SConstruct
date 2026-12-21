@@ -358,9 +358,58 @@ if "library" in COMMAND_LINE_TARGETS:
     library_env = godot_cpp_env.Clone()
     library_env.Append(CPPPATH=["src/", build_dir + "/gen"])
     library_env.Prepend(LIBS=[exec_library, ops_library])
+    # The Lean library beside it, which the adapter loads by its name
+    # (src/admit/lean_library.py). On macOS of the host's architecture alone,
+    # that of the toolchain's Init and Std.
+    sys.path.insert(0, Dir("src/admit").abspath)
+    import lean_library
+
+    platform = env["platform"]
+    admit_name = lean_library.file_name(platform, lean_library.host_arch() if platform == "macos" else env["arch"])
+    library_env.Textfile(build_dir + "/gen/admit/library.gen.h", [f'#define PETRICHOR_ADMIT_LIBRARY "{admit_name}"'])
     library = library_env.SharedLibrary("tests/exec/project/bin/petrichor" + env["suffix"] + env["SHLIBSUFFIX"], Glob(build_dir + "/src/adapter/*.cpp"))
     library_env.NoCache(library)
-    Alias("library", library)
+    admit_roots = ["lean", "build/gen/lean"]
+    admit_sources = "build/admit/sources"
+
+    def lean_prefix():
+        return subprocess.run([shutil.which("lake"), "env", "lean", "--print-prefix"], cwd="lean", capture_output=True, text=True, check=True).stdout.strip()
+
+    # An action that runs `step` with the target and the platform's toolchain.
+    def admit_action(step, message):
+        def action(target, source, env):
+            try:
+                step(str(target[0]), lean_library.Toolchain(platform, os.getenv("PATH")))
+            except subprocess.CalledProcessError as error:
+                print(f"{' '.join(error.cmd[:4])} failed:\n{error.stdout or ''}{error.stderr or ''}")
+                return 1
+            except (RuntimeError, OSError) as error:
+                print(error)
+                return 1
+            return None
+
+        return Action(action, message)
+
+    def build_admit_runtime(target, toolchain):
+        print("Lean's runtime with " + toolchain.version())
+        lean_library.fetch(admit_sources)
+        lean_library.build_runtime(target, admit_sources, toolchain, lean_prefix(), GetOption("num_jobs"))
+
+    def build_admit_library(target, toolchain):
+        roots = [os.path.abspath(r) for r in admit_roots]
+        modules = []
+        for path in format_gen.lean_files("lean/Admit.lean", roots):
+            root = next(r for r in roots if path.startswith(r + os.sep))
+            modules.append(os.path.splitext(os.path.relpath(path, root))[0].replace(os.sep, "."))
+        lean_library.build_library(target, str(admit_runtime[0]), toolchain, shutil.which("lake"), lean_prefix(), "src/admit/admit.cpp", modules, GetOption("num_jobs"))
+
+    admit_runtime = env.Command("build/admit/" + platform + "/libleanrt.a", [File("src/admit/lean_library.py"), File("lean/lean-toolchain")], admit_action(build_admit_runtime, "Building Lean's runtime from source"))
+    admit_library = env.Command(
+        "tests/exec/project/bin/" + admit_name,
+        admit_runtime + [File(f) for f in ("src/admit/admit.cpp", "src/admit/admit.h", "lean/lakefile.toml", "lean/lean-toolchain", lean_gen[0])] + [File(f) for f in format_gen.lean_files("lean/Admit.lean")],
+        admit_action(build_admit_library, "Linking $TARGET"),
+    )
+    Alias("library", [library, admit_library])
 
 
 # The Core-K programs of the tests as artifacts that Lean writes, each with
@@ -375,10 +424,15 @@ def k_programs():
 
 
 # The Core-K programs that Lean lowered from Core-E: tests/core-e into
-# tests/exec/k/lowered, tests/exec/e into tests/exec/k.
+# tests/exec/k/lowered, tests/exec/e into tests/exec/k, where
+# tests/exec/e/front holds what the front end gives for its samples.
 def lowered_programs():
     pairs = [("tests/core-e/" + n[: -len(".k")] + ".e", "tests/exec/k/lowered/" + n) for n in sorted(os.listdir("tests/exec/k/lowered")) if n.endswith(".k")]
-    return pairs + [("tests/exec/e/" + n, "tests/exec/k/" + n[: -len(".e")] + ".k") for n in sorted(os.listdir("tests/exec/e")) if n.endswith(".e")]
+    for directory, _, names in sorted(os.walk("tests/exec/e")):
+        directory = directory.replace("\\", "/")
+        k_directory = "tests/exec/k" + directory[len("tests/exec/e") :]
+        pairs += [(f"{directory}/{n}", f"{k_directory}/{n[: -len('.e')]}.k") for n in sorted(names) if n.endswith(".e")]
+    return pairs
 
 
 # Each lowered program that is not what `coree-test lower` gives now for its
@@ -427,13 +481,26 @@ def encode_fixtures(target, source, env):
     if stale:
         print("Lower these again with `lake exe coree-test lower`, without the closing `-- admitted`:\n" + "\n".join(stale))
         return 1
+    # A lowered program's artifact is the one that Admit gives its Core-E, as
+    # the extension makes it, in place of k-artifact's of the text: reading
+    # the text back numbers its types otherwise. Its Core-E goes beside it,
+    # which tests/exec/project has Lean lower and admit in the engine's process.
+    lowered = [(e, os.path.join(out_dir, k[len("tests/") : -len(".k")].replace("/", "-"))) for e, k in lowered_programs()]
+    try:
+        subprocess.run([lake, "-q", "build", "admit"], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+        subprocess.run([lake, "exe", "admit", *(f"{os.path.abspath(e)}={stem}.petk" for e, stem in lowered)], cwd="lean", check=True, capture_output=True, encoding="utf-8")
+    except subprocess.CalledProcessError as error:
+        print(f"{' '.join(error.cmd[:4])} failed:\n{error.stdout}{error.stderr}")
+        return 1
+    for e, stem in lowered:
+        shutil.copyfile(e, stem + ".e")
 
     # Bytes as numbers, which a char array takes as signed.
     def chars(data, signed=True):
         return "{ " + ", ".join(str(b - 256 if signed and b > 127 else b) for b in data) + ", 0 }"
 
     with open(str(target[0]), "w", encoding="utf-8", newline="\n") as out:
-        out.write("// Generated by SConstruct: the artifacts and texts that k-artifact writes. Do not edit.\n")
+        out.write("// Generated by SConstruct: the artifacts that k-artifact and admit write, and the texts. Do not edit.\n")
         for i, stem in enumerate(stems):
             stem = os.path.join(out_dir, stem)
             with open(stem + ".petk", "rb") as file:
@@ -453,8 +520,8 @@ def encode_fixtures(target, source, env):
 
 env.Command(
     exec_gen_dir + "fixtures.gen.inc",
-    [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/Problems/P90.lean") + format_gen.lean_files("lean/MainE.lean")],
-    Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact"),
+    [File("tests/exec/runs.txt"), File("lean/lakefile.toml")] + [File(p) for p in k_programs()] + [File(e) for e, _ in lowered_programs()] + [File(f) for f in lean_gen[:2]] + [File(f) for f in format_gen.lean_files("lean/CoreK/Text.lean") + format_gen.lean_files("lean/Problems/P90.lean") + format_gen.lean_files("lean/MainE.lean") + format_gen.lean_files("lean/AdmitMain.lean")],
+    Action(encode_fixtures, "Encoding the Core-K test programs with k-artifact and admit"),
 )
 
 Help(

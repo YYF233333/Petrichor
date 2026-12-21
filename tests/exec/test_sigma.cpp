@@ -84,7 +84,7 @@ LoadError load_fixture(const char *p_path) {
 TEST_CASE("The programs that run in Godot have the run time's Σ") {
 	// What the front end printed (tests/exec/k/front, and Lean's counter.e from
 	// it), and the tests' own.
-	for (const char *path : { "exec/k/front/counter.k", "exec/k/front/s01-operators.k", "exec/k/front/s02-control.k", "exec/k/front/s03-members.k", "exec/k/front/s04-engine.k", "exec/k/front/s05-tasks.k", "exec/k/front/s06-names.k", "exec/k/front/s07-unicode.k", "exec/k/lowered/counter.k", "exec/k/probe.k", "exec/k/peer.k", "exec/k/names.k", "exec/k/step1/int_loop.k", "exec/k/step1/int_loop_unchecked.k" }) {
+	for (const char *path : { "exec/k/front/s01-operators.k", "exec/k/front/s02-control.k", "exec/k/front/s03-members.k", "exec/k/front/s04-engine.k", "exec/k/front/s05-tasks.k", "exec/k/front/s06-names.k", "exec/k/front/s07-unicode.k", "exec/k/lowered/counter.k", "exec/k/probe.k", "exec/k/peer.k", "exec/k/names.k", "exec/k/step1/int_loop.k", "exec/k/step1/int_loop_unchecked.k" }) {
 		INFO(path);
 		CHECK(load_fixture(path).detail == "loaded");
 	}

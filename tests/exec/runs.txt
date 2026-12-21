@@ -695,8 +695,3 @@ case exec/k/front/s07-unicode.k script.计数器.加一 sync0 obj1 2
 store rt.binding_live[obj1]=true
 store member.script.计数器.次数[obj1]=5
 expect load member.script.计数器.次数[obj1]=Full(5); swap member.script.计数器.次数[obj1]:7<-Full(5); load member.script.计数器.次数[obj1]=Full(7) => ok(7) gives []
-
-case exec/k/front/counter.k script.Counter.step sync0 obj1 4
-store rt.binding_live[obj1]=true
-store member.script.Counter.count[obj1]=5
-expect load member.script.Counter.count[obj1]=Full(5); swap member.script.Counter.count[obj1]:4<-Full(5); load member.script.Counter.count[obj1]=Full(4) => ok(4) gives []

@@ -3,9 +3,10 @@ name: Fast CI
 # Not for a push that changes only Markdown, which no job here reads but the
 # tour that linux_smoke checks, or only what the Lean workflow builds. The
 # build compiles the primitives of lean/Ops, with the Lean that the package
-# names, encodes the Core-K programs of the tests with lean/CoreK and runs
-# tests/exec/runs.txt on Lean's semantics of Core-K (corek-trace). A push
-# that skips this workflow does not cancel the run of an earlier push.
+# names, encodes the Core-K programs of the tests with lean/CoreK, runs
+# tests/exec/runs.txt on Lean's semantics of Core-K (corek-trace) and links
+# lean/Admit.lean into the Lean library. A push that skips this workflow does
+# not cancel the run of an earlier push.
 on:
   push:
     branches: [dev, main, rebuild-0.6]
@@ -20,15 +21,14 @@ on:
       - "lean/lake-manifest.json"
       - "lean/lean-toolchain"
       # The executor's artifact format and its tests (SConstruct): the syntax,
-      # its text and the checker, and corek-trace, each with the modules it
-      # imports (format_gen.lean_files).
+      # its text and the checker, corek-trace and Admit, each with the modules
+      # it imports (format_gen.lean_files).
       - "lean/CoreK/**"
       - "lean/CoreE/**"
       - "lean/CoreE.lean"
+      - "lean/Admit.lean"
       - "lean/Problems/Goals.lean"
       - "lean/Problems/P90.lean"
-      - "!tests/core-e/**"
-      - "!tests/lean-runtime/**"
       - "!.github/workflows/lean.yml"
   pull_request:
     branches: [dev, main]
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/CoreE.lean', 'lean/Problems/Goals.lean', 'lean/Problems/P90.lean', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/exec/**') }}
+          key: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'tests/compiler/**', 'thirdparty/doctest/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/Problems/Goals.lean', 'lean/Problems/P90.lean', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
           restore-keys: compiler-${{ matrix.build }}-${{ steps.toolchain.outputs.key }}-
       - run: &start_cache touch "$RUNNER_TEMP/scons-start"
       # The primitives' C, for each platform that a release ships to, compiled
@@ -87,11 +87,31 @@ jobs:
       # SCons touches cache hits. Drop superseded objects before saving.
       - run: &trim_cache find .scons_cache -mindepth 2 -type f ! -newer "$RUNNER_TEMP/scons-start" -delete
 
-  # The executor inside Godot: the GDExtension library (scons library) runs
-  # tests/exec/project/main.gd headless on the artifacts that the compiler
-  # tests' build encodes (tests/exec/run.py), and fails with any check.
+  # The executor inside Godot on each desktop platform: the GDExtension
+  # library and the Lean library beside it (scons library) run
+  # tests/exec/project/main.gd headless (tests/exec/run.py) on the artifacts
+  # that the build encodes and, for the lowered programs, on their Core-E,
+  # which Lean lowers and admits in the engine's process. It fails with any
+  # check.
   exec_godot:
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.platform }} exec in Godot
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-2022
+            zip: win64.exe.zip
+            binary: Godot_v*_win64_console.exe
+          - platform: linux
+            os: ubuntu-24.04
+            zip: linux.x86_64.zip
+            binary: Godot_v*_linux.x86_64
+          - platform: macos
+            os: macos-15
+            zip: macos.arm64.zip
+            binary: Godot.app/Contents/MacOS/Godot
     env:
       GODOT: 4.8-stable
       SCONS_CACHE: ${{ github.workspace }}/.scons_cache
@@ -105,26 +125,33 @@ jobs:
       - uses: ./.github/actions/lean
       - id: llvm
         uses: ./.github/actions/llvm
+      # The Lean library on Windows builds with the headers and libraries of
+      # the image's MinGW-w64 (src/admit/lean_library.py), ahead of the other
+      # gcc on PATH.
+      - if: runner.os == 'Windows'
+        run: echo 'C:\mingw64\bin' >> "$GITHUB_PATH"
       - id: toolchain
         run: echo "key=$ImageVersion-llvm-${{ steps.llvm.outputs.version }}-$(git rev-parse HEAD:thirdparty/godot-cpp)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: .scons_cache
-          key: exec-godot-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/CoreE.lean', 'lean/Problems/Goals.lean', 'lean/Problems/P90.lean', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/exec/**') }}
-          restore-keys: exec-godot-${{ steps.toolchain.outputs.key }}-
+          key: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-${{ hashFiles('SConstruct', 'src/**', 'lean/Ops/**', 'lean/*.lean', 'lean/CoreK/**', 'lean/CoreE/**', 'lean/Problems/Goals.lean', 'lean/Problems/P90.lean', 'lean/lakefile.toml', 'lean/lean-toolchain', 'tests/core-k/**', 'tests/core-e/**', 'tests/exec/**') }}
+          restore-keys: exec-godot-${{ matrix.platform }}-${{ steps.toolchain.outputs.key }}-
       - run: *start_cache
-      - run: scons -j"$(nproc)" compiler_tests library
+      - run: scons -j"$(python -c 'import os; print(os.cpu_count())')" library build/gen/exec/fixtures.gen.inc
       - run: *trim_cache
+      - run: ls -l tests/exec/project/bin
       - uses: actions/cache@v4
         id: editor
         with:
           path: godot
-          key: editor-linux-x86_64-${{ env.GODOT }}
+          key: editor-${{ matrix.zip }}-${{ env.GODOT }}
       - if: steps.editor.outputs.cache-hit != 'true'
         run: |
-          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/$GODOT/Godot_v${GODOT}_linux.x86_64.zip"
-          unzip -q godot.zip -d godot
-      - run: python tests/exec/run.py godot/Godot_v*_linux.x86_64
+          curl -fsSL -o godot.zip "https://github.com/godotengine/godot-builds/releases/download/$GODOT/Godot_v${GODOT}_${{ matrix.zip }}"
+          # Git Bash has no unzip on the Windows images from win22/20261207 on.
+          if [ "$RUNNER_OS" = Windows ]; then 7z x -bso0 godot.zip -ogodot; else unzip -q godot.zip -d godot; fi
+      - run: python tests/exec/run.py godot/${{ matrix.binary }}
 
   # Off on rebuild-0.6: it builds the editor library and runs tests/engine
   # and tests/acceptance, which went with the 0.5 implementation.

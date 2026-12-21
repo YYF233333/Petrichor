@@ -46,6 +46,12 @@ public:
 	std::vector<Member> members;
 	uint32_t member_slots = 0;
 
+	// The script of an artifact, or of Core-E text that Lean lowers and admits
+	// in this process (admit_core_e). Null where it does not load, with why
+	// pushed as an error that names `p_origin`.
+	static godot::Ref<PetScript> of_artifact(const uint8_t *p_data, size_t p_size, const godot::String &p_origin);
+	static godot::Ref<PetScript> of_core_e(const godot::PackedByteArray &p_text, const godot::String &p_origin);
+
 	// Fills in what the image declares of its class, or says why it is no
 	// script.
 	bool read(std::string &r_error);

@@ -3,15 +3,18 @@
 #include "adapter/runtime.h"
 
 #include <godot_cpp/classes/object.hpp>
+#include <godot_cpp/classes/script.hpp>
+#include <godot_cpp/variant/packed_byte_array.hpp>
 #include <godot_cpp/variant/packed_int64_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
 
 #include <memory>
 
 // What tests/exec/project reaches of the executor and the run time that no
-// program can: the scripted runs of tests/exec/runs.txt, how tasks end, the
-// machine stack of reentry, and threads with a stack of a given size.
-// Registered in debug builds only.
+// program can: the scripted runs of tests/exec/runs.txt, scripts of Core-E
+// until the front end gives it of .pet, how tasks end, the machine stack of
+// reentry, and threads with a stack of a given size. Registered in debug
+// builds only.
 
 namespace petrichor {
 
@@ -25,6 +28,11 @@ public:
 	// Each case of the runs text on the artifacts in `p_dir`, named by the
 	// program's path with "-" for "/": "ok <line>", or what differed.
 	static godot::PackedStringArray run_cases(const godot::String &p_runs, const godot::String &p_dir);
+	// The script of the Core-E file, as PetScript::of_core_e loads it.
+	static godot::Ref<godot::Script> load_core_e(const godot::String &p_path);
+	// The artifact that Lean gives Core-E text in this process; empty where
+	// it gives none.
+	static godot::PackedByteArray admit_core_e(const godot::PackedByteArray &p_text);
 	// Each task's end from now on, as "entry exit(values)" (Runtime::task_log).
 	static void log_tasks(bool p_log);
 	static godot::PackedStringArray task_log();

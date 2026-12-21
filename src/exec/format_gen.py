@@ -815,11 +815,11 @@ def main (args : List String) : IO UInt32 := do
 """
 
 
-def lean_files(path, root="lean"):
-    """The Lean file and the modules of `root` it imports, directly or not,
-    each after the modules it imports. Modules outside `root` (Init, Std)
+def lean_files(path, roots=("lean",)):
+    """The Lean file and the modules under `roots` it imports, directly or
+    not, each after the modules it imports. Modules outside them (Init, Std)
     come with the toolchain."""
-    root = os.path.abspath(root)
+    roots = [os.path.abspath(root) for root in roots]
     order = []
 
     def visit(path):
@@ -827,9 +827,11 @@ def lean_files(path, root="lean"):
             return
         with open(path, encoding="utf-8") as file:
             for module in re.findall(r"(?m)^import ([\w.]+)\s*$", file.read()):
-                imported = os.path.join(root, *module.split(".")) + ".lean"
-                if os.path.exists(imported):
-                    visit(imported)
+                for root in roots:
+                    imported = os.path.join(root, *module.split(".")) + ".lean"
+                    if os.path.exists(imported):
+                        visit(imported)
+                        break
         order.append(path)
 
     visit(os.path.abspath(path))
@@ -840,7 +842,7 @@ def generate(syntax, check, out_h, out_cpp, lean_dir):
     fmt = Format(read_types(syntax))
     format_id = fnv64(fmt.text().encode())
     checker = b""
-    for path in lean_files(check, os.path.dirname(os.path.dirname(os.path.abspath(check)))):
+    for path in lean_files(check, [os.path.dirname(os.path.dirname(os.path.abspath(check)))]):
         with open(path, "rb") as file:
             checker += file.read().replace(b"\r\n", b"\n")
     checker_id = fnv64(checker)

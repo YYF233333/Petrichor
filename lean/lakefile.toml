@@ -61,3 +61,16 @@ name = "k-artifact"
 srcDir = "../build/gen/lean"
 root = "KArtifact.Main"
 moreLeanArgs = ["-j1", "-M1200"]
+
+# Core-E text to an admitted artifact, which the extension calls in its own
+# process: SConstruct compiles the C that Lake emits for it and the modules it
+# imports into the Lean library (src/admit/lean_library.py), and with admit
+# encodes the lowered test programs from their Core-E.
+[[lean_lib]]
+name = "Admit"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_exe]]
+name = "admit"
+root = "AdmitMain"
+moreLeanArgs = ["-j1", "-M1200"]
