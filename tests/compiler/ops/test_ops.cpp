@@ -2,11 +2,15 @@
 #include "ops/ops.h"
 
 #include <cstdint>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
-// The operation table (ops/ops.h): the primitives compiled from Lean, and
-// what the lowering of three constructs of the 0.4 step-1 subset finds in it.
+// The operation table (ops/ops.h): the primitives compiled from Lean, what
+// the lowering of three constructs of the 0.4 step-1 subset finds in it, and
+// the Σ lines its rows print.
 
 namespace {
 
@@ -88,10 +92,8 @@ std::string text(const ops::Request &p_request) {
 	for (uint32_t i = 0; i < p_request.reply_count; i++) {
 		const ops::Reply &reply = p_request.replies[i];
 		text += (i ? " | " : " -> ") + (reply.tag + "("s) + list(reply.payload, reply.payload_count) + ")";
-		text += indices("give", reply.gives, reply.give_count);
 		constexpr const char *KINDS[] = { "", " fault", " stop" }; // By Reply::Kind.
 		text += KINDS[size_t(reply.kind)];
-		text += reply.null_fault >= 0 ? " null "s + ops::FAULTS[reply.null_fault].name : "";
 	}
 	return text;
 }
@@ -155,18 +157,98 @@ TEST_CASE("count += acc checks the binding, reads a slot that may be Empty, and 
 }
 
 TEST_CASE("await get_tree().process_frame calls the engine, which yields, then waits on the signal") {
-	const ops::Request *get_tree = ops::find_request("engine.call[Node.get_tree]");
 	const ops::Storage *alive = ops::find_storage("rt.object_alive");
 	const ops::Storage *plan = ops::find_storage("rt.task_plan");
 	const ops::Request *wait = ops::find_request("task.wait_signal[S]");
-	REQUIRE((get_tree && alive && plan && wait));
+	REQUIRE((alive && plan && wait));
 	// The receiver is checked alive and borrowed; get_tree has returns-non-null
-	// (binding_metadata.txt), so a null is NullFromEngine; SceneTree is no
+	// (binding_metadata.txt), so a null is the fault reply; SceneTree is no
 	// RefCounted, so the result comes without a holding.
-	CHECK(text(*get_tree) == "engine.call[Node.get_tree](Node) yields borrow 0 pre @rt.object_alive(#0) else ObjectFreed -> ok(SceneTree?) null NullFromEngine");
+	CHECK(ops::engine_sigma_line("Node.get_tree", { { "Node", true } }, ops::EngineType{ "SceneTree", true }, true) == "request engine.call.Node.get_tree(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(SceneTree) null(Fault) fault }");
 	CHECK(text(*alive) == "rt.object_alive(Object) : bool r shared");
 	CHECK_FALSE(ops::find_holding("SceneTree"));
-	// After each request that yields, a task reads its plan (§8.2.3 第 5 条).
-	CHECK(text(*plan) == "rt.task_plan(Task) : Empty+Reason r shared");
+	// After each request that yields, a task reads its plan (§8.2.3 第 5 条);
+	// an Empty slot is no plan (§5.1.1).
+	CHECK(text(*plan) == "rt.task_plan(Task) : Reason r shared");
 	CHECK(text(*wait) == "task.wait_signal[S](Object) yields borrow 0 pre @rt.object_alive(#0) else SignalSourceGone -> waiting(Ticket[P]) | failed(Fault) fault");
+}
+
+namespace {
+
+std::string read_file(const std::string &p_path) {
+	std::ifstream in(p_path, std::ios::binary);
+	std::stringstream text;
+	text << in.rdbuf();
+	return text.str();
+}
+
+} // namespace
+
+// tests/compiler/ops/sigma.expected lists each template, which the runtime
+// compares a product's Σ lines with; a change to the table or the rule shows
+// there.
+TEST_CASE("each row prints its Σ line by one rule") {
+	std::string listed;
+	for (size_t i = 0; i < ops::SIGMA_ROWS_COUNT; i++) {
+		const ops::SigmaRow &row = ops::SIGMA_ROWS[i];
+		listed += std::string(row.line) + "\n";
+		listed += row.variables[0] ? "  variables " + std::string(row.variables) + "\n" : "";
+		for (uint32_t k = 0; k < row.need_count; k++) {
+			const ops::SigmaNeed &need = row.needs[k];
+			const ops::SigmaRow &needed = ops::SIGMA_ROWS[need.row];
+			listed += "  needs " + ops::sigma_name(needed, need.argument) + (need.type_count ? " with " + std::string(needed.variables) + " = " + list(need.types, need.type_count) : "") + "\n";
+		}
+	}
+	listed += "request " + std::string(ops::ENGINE_CALL.name) + ".Class.method(...): each object argument" + ops::ENGINE_CALL.object_pre_text + "\n";
+	for (uint32_t k = 0; k < ops::ENGINE_CALL.need_count; k++) {
+		const ops::SigmaNeed &need = ops::ENGINE_CALL.needs[k];
+		listed += "  needs " + ops::sigma_name(ops::SIGMA_ROWS[need.row], need.argument) + "\n";
+	}
+	CHECK(listed == read_file("tests/compiler/ops/sigma.expected"));
+}
+
+TEST_CASE("the first step's Σ lines print as Lean prints them, and each printed name gives back its row") {
+	const auto line = [](ops::SigmaRow::Table p_table, uint32_t p_row, std::string_view p_argument, std::vector<std::string> p_types) {
+		return ops::sigma_line(ops::sigma_row(p_table, p_row), p_argument, p_types);
+	};
+	const uint32_t member = uint32_t(ops::find_storage("member[C.s]") - ops::STORAGES);
+	const uint32_t start = uint32_t(ops::find_request("task.start[E]") - ops::REQUESTS);
+	const uint32_t wait = uint32_t(ops::find_request("task.wait_signal[S]") - ops::REQUESTS);
+	const uint32_t fail = uint32_t(ops::find_request("rt.fail[K]") - ops::REQUESTS);
+	// As lean/CoreK/Text.lean prints them (tests/core-e/counter.e of the Lean
+	// branch at a1bfe0f3).
+	CHECK(line(ops::SigmaRow::Table::STORAGE, member, "script.Counter.count", { "script.Counter", "int" }) == "storage member.script.Counter.count(script.Counter): int shared pre @rt.binding_live(#0) else BindingTerminated empty SlotEmpty");
+	CHECK(line(ops::SigmaRow::Table::REQUEST, start, "script.Counter.tick", { "script.Counter", "()" }) == "request task.start.script.Counter.tick(Ctx, script.Counter) borrow [1] yields { started(Task[()]) failed(Fault) fault }");
+	CHECK(line(ops::SigmaRow::Table::REQUEST, wait, "SceneTree.process_frame", { "()" }) == "request task.wait_signal.SceneTree.process_frame(Object) borrow [0] yields pre @rt.object_alive(#0) else SignalSourceGone { waiting(Ticket[()]) failed(Fault) fault }");
+	CHECK(line(ops::SigmaRow::Table::REQUEST, fail, "SlotEmpty", {}) == "request rt.fail.SlotEmpty(Site) fails SlotEmpty { failed(Fault) fault }");
+	CHECK(ops::engine_sigma_line("Node.get_parent", { { "Node", true } }, ops::EngineType{ "Node", true }, false) == "request engine.call.Node.get_parent(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(Node?) }");
+	CHECK(ops::engine_sigma_line("Node.queue_free", { { "Node", true } }, std::nullopt, false) == "request engine.call.Node.queue_free(Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }");
+	CHECK(ops::engine_sigma_line("Node.set_process", { { "Node", true }, { "bool", false } }, std::nullopt, false) == "request engine.call.Node.set_process(Node, bool) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok() }");
+
+	const struct {
+		const char *name;
+		const char *base;
+		const char *argument;
+	} NAMES[] = {
+		{ "member.script.Counter.count", "member", "script.Counter.count" },
+		{ "rt.binding_live", "rt.binding_live", "" },
+		{ "rt.fail.SlotEmpty", "rt.fail", "SlotEmpty" },
+		{ "task.start.script.Counter.tick", "task.start", "script.Counter.tick" },
+		{ "task.wait_signal.SceneTree.process_frame", "task.wait_signal", "SceneTree.process_frame" },
+		{ "task.detach", "task.detach", "" },
+		{ "engine.call.Node.get_tree", nullptr, "Node.get_tree" },
+	};
+	for (const auto &n : NAMES) {
+		INFO(n.name);
+		const std::optional<ops::SigmaName> found = ops::find_sigma_name(n.name);
+		REQUIRE(found);
+		CHECK(found->argument == n.argument);
+		CHECK((found->row ? std::string_view(found->row->base) : std::string_view()) == (n.base ? std::string_view(n.base) : std::string_view()));
+		if (found->row) {
+			CHECK(ops::sigma_name(*found->row, found->argument) == n.name);
+		}
+	}
+	CHECK_FALSE(ops::find_sigma_name("rt.fail"));
+	CHECK_FALSE(ops::find_sigma_name("task.start"));
+	CHECK_FALSE(ops::find_sigma_name("rt.depth.x"));
 }

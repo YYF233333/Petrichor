@@ -238,7 +238,7 @@ env.Command(lean_outputs + lean_headers, lean_sources(), Action(generate_prims, 
 
 def generate_ops(target, source, env):
     try:
-        ops_gen.generate(*(str(s) for s in source[:4]), str(target[0]), str(source[6]) if len(source) > 6 else None)
+        ops_gen.generate(str(source[0]), str(source[1]), str(target[0]))
     except AssertionError as error:
         print(error)
         return 1
@@ -248,7 +248,7 @@ def generate_ops(target, source, env):
 ops_source = ops_gen_dir + "ops.gen.cpp"
 env.Command(
     ops_source,
-    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File(api_file), File("src/compiler/binding_metadata.txt"), File("src/ops/ops_gen.py"), File("src/compiler/builtin_api_gen.py")] + builtin_api_inputs[3:],
+    [File("src/ops/ops.txt"), File(ops_gen_dir + "prims.rows.txt"), File("src/ops/ops_gen.py")],
     Action(generate_ops, "Generating $TARGET"),
 )
 # Objects and the static libraries go to build/, not next to the sources.
