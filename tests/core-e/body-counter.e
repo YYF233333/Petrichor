@@ -70,8 +70,7 @@ script.Counter.step(ctx: Ctx, self: script.Counter, n: int) -> (int) {
     jump head(i_0, acc_0) in
     seq(
         scope s_3 {
-            let (t_0) = op[load member.script.Counter.count](self) @L0_51_52 in
-            op[swapIn member.script.Counter.count](self, op[addInt](t_0, acc_4) @L0_51_54) @L0_51_54
+            op[swapIn member.script.Counter.count](self, op[addInt](op[load member.script.Counter.count](self) @L0_51_52, acc_4) @L0_51_54) @L0_51_54
         },
         return(scope s_4 {
             op[load member.script.Counter.count](self) @L0_56_57

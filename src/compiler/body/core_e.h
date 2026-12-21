@@ -337,6 +337,9 @@ private:
 	std::vector<LabelKind> labels_;
 };
 
+// The node children of a node, in the order of the text.
+void children_of(const Code &p_code, const Node &p_node, std::vector<NodeId> &r_children);
+
 // What of an entry's contract (spec §8.2.2 ①) its kind decides; the
 // signature gives the rest. Every entry takes the execution context as its
 // first parameter, a value (spec §8.2.1 item 6), so one body serves the

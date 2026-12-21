@@ -47,8 +47,7 @@ script.Members.class.new(ctx: Ctx, self: script.Members) -> () {
 script.Members.hit(ctx: Ctx, self: script.Members, damage: int) -> (bool) {
     seq(
         scope s_0 {
-            let (t_0) = op[load member.script.Members.hits](self) @L0_2_3 in
-            op[swapIn member.script.Members.hits](self, op[addInt](t_0, 1) @L0_2_5) @L0_2_5
+            op[swapIn member.script.Members.hits](self, op[addInt](op[load member.script.Members.hits](self) @L0_2_3, 1) @L0_2_5) @L0_2_5
         },
         seq(
             scope s_1 {

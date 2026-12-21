@@ -324,6 +324,10 @@ TEST_CASE("identifiers keep their text, non-ASCII ones too") {
 	check_input("s07-unicode");
 }
 
+TEST_CASE("evaluation order, joins and constant conditions give Core-E Lean takes") {
+	check_input("s08-flow");
+}
+
 // Each case below asserts what one rule decides.
 
 namespace {
@@ -332,6 +336,13 @@ namespace {
 // statement per line.
 std::string function_script(const std::string &p_body, const std::string &p_header = "async func f(a: bool) -> int:") {
 	return "class_name Fz extends Node\n\nvar count: int = 0\n\n" + p_header + "\n\t" + p_body + "\n\treturn 1\n";
+}
+
+// The text of entry `p_name` in a printed program.
+std::string entry_text(const std::string &p_text, const std::string &p_name) {
+	const size_t begin = p_text.find("\n" + p_name + "(");
+	REQUIRE(begin != std::string::npos);
+	return p_text.substr(begin + 1, p_text.find("\n}\n", begin) + 2 - begin);
 }
 
 const body::BodyFacts &facts_of(const Checked &p_checked, const std::string &p_function) {
@@ -437,4 +448,56 @@ TEST_CASE("the creation entry's sites are in the initializers it runs") {
 	REQUIRE(create->head().bodies.size() == 1);
 	CHECK(create->head().bodies[0].role == base::BodyRole::Initializer);
 	CHECK(contains(checked.text, "op[direct script.Counter.var.count](ctx, self) @L0_0_1"));
+}
+
+TEST_CASE("op= runs its right side before it reads the slot") {
+	// Review case a01: `count += bump()`, where bump() sets count to 10 and
+	// gives 1, left count 1; spec §4.3.2 第 1 项 gives 11. Under Lean's Core-E
+	// semantics the new text gives 11 (raw/fixes/stage-b/a01-run-lean-semantics.txt).
+	const Checked checked = check_input_checked("s08-flow");
+	REQUIRE(checked.clean);
+	const std::string add = entry_text(checked.text, "script.Flow.add");
+	REQUIRE(contains(add, "op[direct script.Flow.bump]"));
+	CHECK(add.find("op[direct script.Flow.bump]") < add.find("op[load member.script.Flow.count]"));
+}
+
+TEST_CASE("a statement written into a jump is one no other argument reads") {
+	// Review cases d01 and d02: `a = n + 1` went into the jump while `b = a * 2`
+	// still read a, and Lean found a_2 bound nowhere.
+	const Checked checked = check_input_checked("s08-flow");
+	REQUIRE(checked.clean);
+	CHECK(contains(entry_text(checked.text, "script.Flow.chain"), "let (a_2) = scope"));
+	CHECK(contains(entry_text(checked.text, "script.Flow.branch"), "let (x_1) = 1 in"));
+}
+
+TEST_CASE("an if whose every branch leaves makes no join") {
+	// Review case c05: `join { next() = values() }` with no jump to it.
+	const Checked checked = check_input_checked("s08-flow");
+	REQUIRE(checked.clean);
+	CHECK_FALSE(contains(entry_text(checked.text, "script.Flow.early"), "join"));
+	CHECK_FALSE(contains(entry_text(checked.text, "script.Flow.pick"), "join"));
+}
+
+TEST_CASE("a constant condition keeps only the exit it takes") {
+	// Review case a04: `while true: pass` and `if true: return n` were taken to
+	// miss a return (spec §3.7.1, §3.7.3).
+	const Checked checked = check_input_checked("s08-flow");
+	REQUIRE(checked.clean);
+	CHECK_FALSE(contains(entry_text(checked.text, "script.Flow.forever"), "case"));
+	CHECK(contains(entry_text(checked.text, "script.Flow.always"), "{\n    return(n)\n}"));
+	CHECK(contains(entry_text(checked.text, "script.Flow.never"), "{\n    return(n)\n}"));
+	// A condition whose evaluation fails is no constant.
+	CHECK(check_script("class_name Fails extends Node\n\nfunc f() -> int:\n\tif 1 / 0 == 0:\n\t\treturn 2\n").messages == std::vector<std::string>{ "This function does not return a value on every path." });
+}
+
+TEST_CASE("code after a return is checked all the same") {
+	// Review case a02: the errors below were not reported (spec §3.7.1, §8.2.1).
+	const Checked checked = check_script("class_name Dead extends Node\n\nfunc f(a: int) -> int:\n\treturn a\n\tvar b: bool = a\n\treturn missing\n");
+	CHECK(checked.messages == std::vector<std::string>{ "A value of type \"int\" cannot be used as \"bool\".", "\"missing\" is not declared." });
+}
+
+TEST_CASE("a local declared twice in one block is reported, a parameter's block included") {
+	// Review case a03 (spec §2.3 第 2 项); an inner block may shadow.
+	const Checked checked = check_script("class_name Redecl extends Node\n\nfunc f() -> int:\n\tvar x := 1\n\tvar x := 2\n\treturn x\n\nfunc g(a: int) -> int:\n\tvar a := 5\n\treturn a\n\nfunc h(a: int) -> int:\n\tif a > 0:\n\t\tvar a := 1\n\t\treturn a\n\treturn a\n");
+	CHECK(checked.messages == std::vector<std::string>{ "\"x\" is already declared in this block.", "\"a\" is already declared in this block." });
 }

@@ -95,6 +95,20 @@ bool has_name(const Names &p_names, base::NameId p_name) {
 	return std::any_of(p_names.begin(), p_names.end(), [&](base::NameId p_n) { return p_n == p_name; });
 }
 
+// The symbol of a unary operator's rows (ops.txt).
+const char *unary_symbol(syntax::UnaryOp p_op) {
+	switch (p_op) {
+		case syntax::UnaryOp::Negate:
+			return "unary-";
+		case syntax::UnaryOp::Plus:
+			return "unary+";
+		case syntax::UnaryOp::Not:
+			return "not";
+		default:
+			return "~";
+	}
+}
+
 const char *binary_symbol(syntax::BinaryOp p_op) {
 	switch (p_op) {
 		case syntax::BinaryOp::Add:
@@ -208,6 +222,28 @@ private:
 		return found;
 	}
 
+	bool is_atom(NodeId p_node) const { return code_.code().nodes()[p_node].form == k::Form::Atom; }
+	// Whether the code at `p_node` reads variable `p_var`.
+	bool reads_var(NodeId p_node, uint32_t p_var) const {
+		std::vector<NodeId> stack = { p_node };
+		std::vector<NodeId> children;
+		while (!stack.empty()) {
+			const k::Node &node = code_.code().nodes()[stack.back()];
+			stack.pop_back();
+			if (node.form == k::Form::Atom && !node.b && node.a == p_var) {
+				return true;
+			}
+			k::children_of(code_.code(), node, children);
+			stack.insert(stack.end(), children.begin(), children.end());
+		}
+		return false;
+	}
+	// An atom written again: a node is used once.
+	NodeId copy(NodeId p_atom) {
+		const k::Node &node = code_.code().nodes()[p_atom];
+		return node.b ? code_.atom(k::Literal(code_.code().literals()[node.a])) : code_.atom(k::Var{ node.a });
+	}
+
 	k::Ty lang(types::TypeId p_type) {
 		k::TyNode node;
 		node.kind = k::TyKind::Language;
@@ -216,9 +252,7 @@ private:
 	}
 	// A statement's value in its temporaries' scope (spec §4.3.1 第 1 点); a
 	// literal or a variable makes none.
-	NodeId statement_scope(NodeId p_value) {
-		return code_.code().nodes()[p_value].form == k::Form::Atom ? p_value : code_.scope(p_value, k::ScopeKind::Statement);
-	}
+	NodeId statement_scope(NodeId p_value) { return is_atom(p_value) ? p_value : code_.scope(p_value, k::ScopeKind::Statement); }
 	// A block's code in a scope that ends the locals it declares (spec §4.3.1
 	// 第 2 点); a block that declares none needs none.
 	NodeId block_scope(NodeIndex p_block, NodeId p_code) {
@@ -420,7 +454,6 @@ private:
 	Value self_value(NodeIndex p_at);
 	Value convert(NodeIndex p_node, Value p_value, types::TypeId p_target);
 	NodeId storage_op(k::OpKind p_kind, const Member &p_member, std::vector<NodeId> p_operands, k::Site p_site);
-	Value atom_of(const Value &p_value);
 
 	// Statements. Each runs with live_ the names read after it.
 	void block(NodeIndex p_block, Sequence &r_sequence, const Names &p_after);
@@ -435,6 +468,20 @@ private:
 	NodeId fold(const Sequence &p_sequence, NodeId p_tail);
 	NodeId fold_jump(Sequence p_sequence, k::Label p_label, std::vector<NodeId> p_arguments);
 	NodeId condition(NodeIndex p_condition);
+	// A constant expression of the first step's types (spec §3.6.3 第 1 项:
+	// literals, operators, short-circuits), evaluated by the operation table's
+	// primitives: its bits as ops::Prim::eval takes them and its row type.
+	// None for any other expression, and for one whose evaluation would fail.
+	struct Constant {
+		uint64_t bits = 0;
+		std::string type;
+	};
+	std::optional<Constant> constant(NodeIndex p_node) const;
+	std::optional<uint64_t> evaluate(const ops::Term *&r_term, const std::vector<uint64_t> &p_operands) const;
+	std::optional<bool> constant_bool(NodeIndex p_node) const {
+		const std::optional<Constant> found = constant(p_node);
+		return found && found->type == "bool" ? std::optional<bool>(found->bits != 0) : std::nullopt;
+	}
 	std::vector<NodeId> currents(const Flow &p_flow, const std::vector<uint32_t> &p_locals) {
 		std::vector<NodeId> atoms;
 		for (uint32_t local : p_locals) {
@@ -463,6 +510,7 @@ private:
 	std::vector<base::NameId> local_names_; // by local number
 	std::vector<Selection> local_selections_; // by local number
 	Names live_; // read after the statement being checked
+	size_t block_start_ = 0; // where in visible_ the innermost block's locals start
 	NodeIndex last_statement_ = syntax::NO_NODE; // whose value ends a body that returns none
 	BodyFacts facts_;
 	std::vector<base::Diagnostic> diagnostics_;
@@ -563,7 +611,8 @@ NodeId Checker::fold(const Sequence &p_sequence, NodeId p_tail) {
 NodeId Checker::fold_jump(Sequence p_sequence, k::Label p_label, std::vector<NodeId> p_arguments) {
 	// A statement that computes a local's last value only to pass it on is
 	// written in the jump: `jump head(scope s { ... }, acc_3)`. The arguments
-	// before it are variables, so it still runs first.
+	// before it are atoms, so it still runs first, and no other argument
+	// reads its variable, which would then be bound nowhere.
 	while (!p_sequence.steps.empty() && p_sequence.steps.back().binders.size() == 1) {
 		const k::Form form = code_.code().nodes()[p_sequence.steps.back().value].form;
 		if (form != k::Form::Scope && form != k::Form::Atom) {
@@ -575,8 +624,9 @@ NodeId Checker::fold_jump(Sequence p_sequence, k::Label p_label, std::vector<Nod
 			return node.form == k::Form::Atom && !node.b && node.a == var;
 		};
 		const auto at = std::find_if(p_arguments.begin(), p_arguments.end(), is_var);
-		const bool atoms_before = std::all_of(p_arguments.begin(), at, [&](NodeId p_argument) { return code_.code().nodes()[p_argument].form == k::Form::Atom; });
-		if (at == p_arguments.end() || std::count_if(p_arguments.begin(), p_arguments.end(), is_var) != 1 || !atoms_before) {
+		const bool atoms_before = std::all_of(p_arguments.begin(), at, [&](NodeId p_argument) { return is_atom(p_argument); });
+		const bool read_elsewhere = std::any_of(p_arguments.begin(), p_arguments.end(), [&](NodeId p_argument) { return !is_atom(p_argument) && reads_var(p_argument, var); });
+		if (at == p_arguments.end() || std::count_if(p_arguments.begin(), p_arguments.end(), is_var) != 1 || !atoms_before || read_elsewhere) {
 			break;
 		}
 		*at = p_sequence.steps.back().value;
@@ -587,6 +637,10 @@ NodeId Checker::fold_jump(Sequence p_sequence, k::Label p_label, std::vector<Nod
 
 void Checker::block(NodeIndex p_block, Sequence &r_sequence, const Names &p_after) {
 	const size_t visible = visible_.size();
+	// The locals the block declares; a function's parameters are of its top
+	// block (spec §2.3 第 2 项).
+	const size_t outer_start = block_start_;
+	block_start_ = p_block == body_.root ? 0 : visible;
 	std::vector<NodeIndex> statements;
 	for (NodeIndex statement : tree_.children(p_block)) {
 		statements.push_back(statement);
@@ -607,14 +661,19 @@ void Checker::block(NodeIndex p_block, Sequence &r_sequence, const Names &p_afte
 		after[i] = united(later[i + 1], outside);
 	}
 	for (size_t i = 0; i < statements.size(); i++) {
-		if (r_sequence.tail) {
-			// What follows is unreachable: the path rules' to report.
-			break;
-		}
 		live_ = after[i];
+		if (r_sequence.tail) {
+			// Unreachable, and checked all the same (spec §3.7.1 静态未达口,
+			// §8.2.1 第 3 项); its Core-E is dropped.
+			flow_.reachable = false;
+			Sequence unreached;
+			this->statement(statements[i], unreached);
+			continue;
+		}
 		this->statement(statements[i], r_sequence);
 	}
 	visible_.resize(visible);
+	block_start_ = outer_start;
 }
 
 void Checker::refuse(NodeIndex p_statement, Sequence &r_sequence, const std::string &p_message) {
@@ -655,6 +714,20 @@ void Checker::statement(NodeIndex p_statement, Sequence &r_sequence) {
 
 void Checker::var_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	const base::NameId name = name_at(p_statement);
+	const bool again = name.is_valid() && std::any_of(visible_.begin() + block_start_, visible_.end(), [&](const std::pair<base::NameId, uint32_t> &p_visible) { return p_visible.first == name; });
+	if (again) {
+		// Spec §2.3 第 2 项. The new local is declared all the same, so that
+		// the code after it reads as written.
+		group([&]() {
+			base::Location where = location(p_statement);
+			const syntax::TokenIndex token = syntax::name_token(tree_, tokens_, p_statement);
+			if (token != syntax::NO_TOKEN) {
+				where.span = { tokens_.offset(token), tokens_.offset(token) + uint32_t(tokens_.text(token).size()) };
+			}
+			const base::ErrorReported proof = round_->diagnostics().error(where, spelled(name) + " is already declared in this block.");
+			r_sequence.steps.push_back({ {}, code_.hole({ proof, site(p_statement) }) });
+		});
+	}
 	if (!tree_.has(p_statement, syntax::slot::Var::Initializer)) {
 		refuse(p_statement, r_sequence, "A local variable without an initializer is not checked yet.");
 		return;
@@ -763,23 +836,37 @@ void Checker::assign_statement(NodeIndex p_statement, Sequence &r_sequence) {
 			r_sequence.steps.push_back({ {}, absorb(name_node, *member->type).node });
 			return;
 		}
+		// The right side first, whole; then the target's receiver; for `op=`,
+		// the slot's content, the operation and the write (spec §4.3.2 第 1 项).
+		// What a later part would run before its turn is bound to a variable.
+		std::vector<std::pair<k::Var, NodeId>> bound;
+		const auto keep = [&](const Value &p_value) {
+			if (is_atom(p_value.node)) {
+				return p_value.node;
+			}
+			const k::Var var = code_.new_var({}, lang(*p_value.type));
+			bound.emplace_back(var, p_value.node);
+			return code_.atom(var);
+		};
+		settle(name_node, *member->type, { Selection::Kind::Member, member->decl });
+		const Value right = value_of(source);
 		const std::optional<Value> self_receiver = explicit_self ? std::optional<Value>(self_value(parts(target)[0])) : std::nullopt;
-		const types::TypeId owner = class_type(member->owner);
-		const Value first = receiver(self_receiver, owner, target, site(p_statement));
+		const Value first = receiver(self_receiver, class_type(member->owner), target, site(p_statement));
 		NodeId stored = k::NONE;
-		if (symbol.empty()) {
-			const Value value = convert(source, value_of(source), *member->type);
-			stored = storage_op(k::OpKind::SwapIn, *member, { first.node, value.node }, site(p_statement));
+		if (is_error(first)) {
+			stored = absorb(target, *first.type).node;
+		} else if (symbol.empty()) {
+			const Value value = convert(source, right, *member->type);
+			stored = storage_op(k::OpKind::SwapIn, *member, { first.node, is_atom(first.node) ? value.node : keep(value) }, site(p_statement));
 		} else {
-			// Read, then the right side, then write (spec §4.2: the target's
-			// place first).
-			const Value receiver_atom = atom_of(first);
-			const k::Var read = code_.new_var({}, lang(*member->type));
-			const NodeId loaded = storage_op(k::OpKind::Load, *member, { receiver_atom.node }, site(target));
-			settle(name_node, *member->type, { Selection::Kind::Member, member->decl });
-			const Value value = convert(source, operate(symbol.c_str(), { code_.atom(read), member->type }, value_of(source), target, source), *member->type);
-			const NodeId swapped = storage_op(k::OpKind::SwapIn, *member, { atom_of(first).node, value.node }, site(p_statement));
-			stored = code_.let({ read }, loaded, swapped);
+			const Value given = { keep(right), right.type };
+			const NodeId place = keep(first);
+			const Value old = { storage_op(k::OpKind::Load, *member, { copy(place) }, site(target)), member->type };
+			const Value value = convert(source, operate(symbol.c_str(), old, given, target, source), *member->type);
+			stored = storage_op(k::OpKind::SwapIn, *member, { place, value.node }, site(p_statement));
+		}
+		for (auto at = bound.rbegin(); at != bound.rend(); ++at) {
+			stored = code_.let({ at->first }, at->second, stored);
 		}
 		// The swap gives the slot's old content, which the statement drops.
 		const bool last = p_statement == last_statement_;
@@ -841,6 +928,100 @@ NodeId Checker::condition(NodeIndex p_condition) {
 	return result;
 }
 
+std::optional<uint64_t> Checker::evaluate(const ops::Term *&r_term, const std::vector<uint64_t> &p_operands) const {
+	const ops::Term &term = *r_term++;
+	if (term.kind == ops::Term::Kind::OPERAND) {
+		return p_operands[term.index];
+	}
+	std::vector<uint64_t> args;
+	bool known = true;
+	for (uint32_t i = 0; i < term.arity; i++) {
+		const std::optional<uint64_t> arg = evaluate(r_term, p_operands);
+		known = known && arg;
+		args.push_back(arg ? *arg : 0);
+	}
+	if (!known || term.kind != ops::Term::Kind::PRIM) {
+		return std::nullopt;
+	}
+	const ops::Prim &prim = ops::PRIMS[term.index];
+	if (prim.pre) {
+		const ops::Term *check = prim.pre->terms;
+		const std::optional<uint64_t> holds = evaluate(check, args);
+		if (!holds || !*holds) {
+			return std::nullopt;
+		}
+	}
+	return prim.eval(args.data());
+}
+
+std::optional<Checker::Constant> Checker::constant(NodeIndex p_node) const {
+	switch (tree_.kind(p_node)) {
+		case NodeKind::Paren:
+			return constant(tree_.slot(p_node, syntax::slot::Single::Value));
+		case NodeKind::Literal: {
+			const syntax::TokenIndex token = tree_.begin_token(p_node);
+			if (tokens_.kind(token) == syntax::TokenKind::Int) {
+				const syntax::IntLiteral parsed = syntax::int_value(tokens_, token);
+				return parsed.is_two_to_63 ? std::nullopt : std::optional<Constant>({ uint64_t(parsed.value), "int" });
+			}
+			if (tokens_.kind(token) == syntax::TokenKind::True || tokens_.kind(token) == syntax::TokenKind::False) {
+				return Constant{ tokens_.kind(token) == syntax::TokenKind::True ? 1u : 0u, "bool" };
+			}
+			return std::nullopt;
+		}
+		case NodeKind::Unary: {
+			const syntax::UnaryOp op = syntax::unary_operator(tree_, tokens_, p_node);
+			const NodeIndex operand = tree_.slot(p_node, syntax::slot::Single::Value);
+			if (op == syntax::UnaryOp::Negate && tree_.kind(operand) == NodeKind::Literal && tokens_.kind(tree_.begin_token(operand)) == syntax::TokenKind::Int) {
+				const syntax::IntLiteral parsed = syntax::int_value(tokens_, tree_.begin_token(operand));
+				return Constant{ parsed.is_two_to_63 ? uint64_t(INT64_MIN) : uint64_t(0) - uint64_t(parsed.value), "int" };
+			}
+			const std::optional<Constant> value = constant(operand);
+			const char *symbol = unary_symbol(op);
+			const ops::Operator *row = value ? ops::find_operator(symbol, { value->type }) : nullptr;
+			if (!row || !row->terms) {
+				return std::nullopt;
+			}
+			const ops::Term *term = row->terms;
+			const std::optional<uint64_t> bits = evaluate(term, { value->bits });
+			return bits ? std::optional<Constant>({ *bits, row->result }) : std::nullopt;
+		}
+		case NodeKind::BinaryChain: {
+			const std::vector<NodeIndex> operands = parts(p_node);
+			std::optional<Constant> accumulated = constant(operands[0]);
+			for (size_t i = 1; i < operands.size(); i++) {
+				// Both sides of a short-circuit are constant expressions too.
+				const std::optional<Constant> right = constant(operands[i]);
+				const syntax::BinaryOp op = syntax::binary_operator_after(tree_, tokens_, p_node, operands[i - 1]);
+				const char *symbol = binary_symbol(op);
+				if (!accumulated || !right || !symbol) {
+					return std::nullopt;
+				}
+				if (op == syntax::BinaryOp::And || op == syntax::BinaryOp::Or) {
+					if (accumulated->type != "bool" || right->type != "bool") {
+						return std::nullopt;
+					}
+					accumulated->bits = op == syntax::BinaryOp::And ? (accumulated->bits && right->bits) : (accumulated->bits || right->bits);
+					continue;
+				}
+				const ops::Operator *row = ops::find_operator(symbol, { accumulated->type, right->type });
+				if (!row || !row->terms) {
+					return std::nullopt;
+				}
+				const ops::Term *term = row->terms;
+				const std::optional<uint64_t> bits = evaluate(term, { accumulated->bits, right->bits });
+				if (!bits) {
+					return std::nullopt;
+				}
+				accumulated = Constant{ *bits, row->result };
+			}
+			return accumulated;
+		}
+		default:
+			return std::nullopt;
+	}
+}
+
 std::vector<uint32_t> changed_locals(const Flow &p_entry, const std::vector<Flow> &p_ends) {
 	std::vector<uint32_t> changed;
 	for (uint32_t i = 0; i < p_entry.locals.size(); i++) {
@@ -859,30 +1040,44 @@ void Checker::if_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	const Names after = live_;
 	struct Branch {
 		NodeId condition = k::NONE; // none for `else`
+		// A condition that is a constant (spec §3.7.1: only its exit is kept);
+		// `else` is taken whenever it is reached.
+		std::optional<bool> constant;
 		NodeIndex block = syntax::NO_NODE;
 		Sequence body;
 		Flow end;
+		bool reached = false;
 	};
 	std::vector<Branch> branches;
+	bool decided = false; // a condition before is the constant true
 	for (NodeIndex branch : parts(p_statement)) {
 		Branch made;
 		flow_ = entry;
+		flow_.reachable = entry.reachable && !decided;
 		if (tree_.kind(branch) == NodeKind::IfBranch) {
-			made.condition = condition(tree_.slot(branch, syntax::slot::Branch::Condition));
+			const NodeIndex test = tree_.slot(branch, syntax::slot::Branch::Condition);
+			made.condition = condition(test);
+			made.constant = constant_bool(test);
 			made.block = tree_.slot(branch, syntax::slot::Branch::Body);
 		} else {
+			made.constant = true;
 			made.block = tree_.slot(branch, syntax::slot::Else::Body);
 		}
+		// A branch not reached is checked all the same.
+		made.reached = flow_.reachable && made.constant != false;
+		flow_.reachable = made.reached;
 		block(made.block, made.body, after);
 		made.end = flow_;
+		decided = decided || made.constant == true;
 		branches.push_back(std::move(made));
 	}
-	const bool has_else = !branches.empty() && branches.back().condition == k::NONE;
+	// Where control arrives after the `if`: the end of each branch reached, and
+	// past the last condition unless a branch is always taken.
 	std::vector<Flow> ends;
 	for (const Branch &branch : branches) {
 		ends.push_back(branch.end);
 	}
-	if (!has_else) {
+	if (!decided) {
 		ends.push_back(entry);
 	}
 	// The locals a branch changes that are read after the `if` meet at `next`.
@@ -893,14 +1088,33 @@ void Checker::if_statement(NodeIndex p_statement, Sequence &r_sequence) {
 		}
 	}
 	const k::Label next = code_.new_label(k::LabelKind::Next);
-	std::vector<NodeId> arrived;
-	for (const Branch &branch : branches) {
-		const NodeId code = branch.end.reachable ? fold_jump(branch.body, next, currents(branch.end, merged)) : fold(branch.body, *branch.body.tail);
-		arrived.push_back(block_scope(branch.block, code));
+	// The code from the last branch back to the first: a constant condition
+	// keeps only the exit it takes.
+	std::optional<NodeId> chain;
+	if (!decided) {
+		chain = code_.jump(next, currents(entry, merged));
 	}
-	NodeId chain = has_else ? arrived.back() : code_.jump(next, currents(entry, merged));
-	for (size_t i = branches.size() - (has_else ? 1 : 0); i-- > 0;) {
-		chain = code_.case_of(branches[i].condition, { { "false", {}, chain }, { "true", {}, arrived[i] } });
+	for (size_t i = branches.size(); i-- > 0;) {
+		const Branch &branch = branches[i];
+		if (!branch.reached) {
+			continue;
+		}
+		NodeId code = k::NONE;
+		if (branch.end.reachable) {
+			code = fold_jump(branch.body, next, currents(branch.end, merged));
+		} else {
+			code = fold(branch.body, branch.body.tail ? *branch.body.tail : code_.values({}));
+		}
+		code = block_scope(branch.block, code);
+		chain = branch.constant == true ? code : code_.case_of(branch.condition, { { "false", {}, *chain }, { "true", {}, code } });
+	}
+	const NodeId taken = chain ? *chain : code_.values({});
+	flow_ = entry;
+	flow_.reachable = std::any_of(ends.begin(), ends.end(), [](const Flow &p_end) { return p_end.reachable; });
+	if (!flow_.reachable) {
+		// No branch arrives after the `if`: there is no `next` to join at.
+		r_sequence.tail = taken;
+		return;
 	}
 	std::vector<k::JoinParam> params;
 	std::vector<NodeId> values;
@@ -909,13 +1123,7 @@ void Checker::if_statement(NodeIndex p_statement, Sequence &r_sequence) {
 		params.push_back({ param, lang(entry.locals[local].declared) });
 		values.push_back(code_.atom(param));
 	}
-	const NodeId joined = code_.join({ { next, params, code_.values(values) } }, chain);
-	flow_ = entry;
-	flow_.reachable = std::any_of(ends.begin(), ends.end(), [](const Flow &p_end) { return p_end.reachable; });
-	if (!flow_.reachable) {
-		r_sequence.tail = joined;
-		return;
-	}
+	const NodeId joined = code_.join({ { next, params, code_.values(values) } }, taken);
 	std::vector<k::Var> binders;
 	for (uint32_t local : merged) {
 		binders.push_back(code_.new_var(local_names_[local], lang(entry.locals[local].declared)));
@@ -934,6 +1142,18 @@ void Checker::while_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	// reads; it gives on those that what follows reads.
 	const Names after = live_;
 	const Names at_head_reads = united(united(reads(test_node), reads(body_node)), after);
+	const std::optional<bool> constant = constant_bool(test_node);
+	if (constant == false) {
+		// The body never runs, and is checked all the same (spec §3.7.1).
+		condition(test_node);
+		flow_.reachable = false;
+		Sequence unreached;
+		block(body_node, unreached, after);
+		visible_.resize(visible);
+		forget_locals(entry.locals.size());
+		flow_ = entry;
+		return;
+	}
 	std::vector<uint32_t> carried;
 	const Committed committed = solver_.fix(entry, [&](Round &p_round) {
 		Round *outer = round_;
@@ -971,9 +1191,11 @@ void Checker::while_statement(NodeIndex p_statement, Sequence &r_sequence) {
 			code = fold_jump(body, head, currents(flow_, carried));
 			p_round.back_edge(flow_);
 		} else {
-			code = fold(body, *body.tail);
+			code = fold(body, body.tail ? *body.tail : code_.values({}));
 		}
-		const NodeId loop = code_.case_of(test, { { "false", {}, code_.values(exits) }, { "true", {}, block_scope(body_node, code) } });
+		code = block_scope(body_node, code);
+		// `while true` has no exit but `break` (spec §3.7.3).
+		const NodeId loop = constant ? code : code_.case_of(test, { { "false", {}, code_.values(exits) }, { "true", {}, code } });
 		p_round.produce(code_.join({ { head, params, loop } }, code_.jump(head, currents(entry, carried))));
 		p_round.leave(at_head);
 		round_ = outer;
@@ -982,6 +1204,11 @@ void Checker::while_statement(NodeIndex p_statement, Sequence &r_sequence) {
 	visible_.resize(visible);
 	forget_locals(entry.locals.size());
 	flow_ = entry;
+	if (constant) {
+		flow_.reachable = false;
+		r_sequence.tail = *committed.fragment();
+		return;
+	}
 	std::vector<k::Var> binders;
 	for (uint32_t local : carried) {
 		if (!live(local, after)) {
@@ -1036,7 +1263,9 @@ Value Checker::literal(NodeIndex p_node, bool p_negated) {
 			if (parsed.is_two_to_63 && !p_negated) {
 				return refute(p_node, "This integer is too large for an int.");
 			}
-			const int64_t magnitude = p_negated ? -parsed.value : parsed.value;
+			// Negated with wrapping: a hex or binary literal of 2^63 and more is
+			// already a negative int64 (syntax::IntLiteral).
+			const int64_t magnitude = p_negated ? int64_t(uint64_t(0) - uint64_t(parsed.value)) : parsed.value;
 			value.int_value = parsed.is_two_to_63 ? INT64_MIN : magnitude;
 		} break;
 		case syntax::TokenKind::True:
@@ -1080,18 +1309,10 @@ Value Checker::unary(NodeIndex p_node) {
 	if (is_error(value)) {
 		return absorb(p_node, *value.type);
 	}
-	const char *symbol = "~";
-	if (op == syntax::UnaryOp::Negate) {
-		symbol = "unary-";
-	} else if (op == syntax::UnaryOp::Plus) {
-		symbol = "unary+";
-	} else if (op == syntax::UnaryOp::Not) {
-		symbol = "not";
-	}
 	const std::string operand_text = row_text(*value.type);
-	const ops::Operator *row = ops::find_operator(symbol, { operand_text });
+	const ops::Operator *row = ops::find_operator(unary_symbol(op), { operand_text });
 	if (!row) {
-		return refute(p_node, "The operator " + std::string(op == syntax::UnaryOp::Not ? "not" : symbol + 5) + " is not defined for " + display(*value.type) + ".");
+		return refute(p_node, "The operator " + std::string(tokens_.text(tree_.begin_token(p_node))) + " is not defined for " + display(*value.type) + ".");
 	}
 	const std::optional<types::TypeId> result = row_type(row->result);
 	if (!result) {
@@ -1161,16 +1382,16 @@ NodeId Checker::term(const ops::Operator &p_row, const std::vector<Value> &p_ope
 	// A literal or a variable does nothing when it runs, so only the others
 	// keep their order: where the term takes those in another order, or one
 	// twice, it takes them through variables bound in order.
-	const auto is_atom = [&](uint32_t p_operand) { return code_.code().nodes()[p_operands[p_operand].node].form == k::Form::Atom; };
+	const auto atom_operand = [&](uint32_t p_operand) { return is_atom(p_operands[p_operand].node); };
 	std::vector<uint32_t> order;
 	for (uint32_t i = 0; i < p_row.term_count; i++) {
-		if (p_row.terms[i].kind == ops::Term::Kind::OPERAND && !is_atom(p_row.terms[i].index)) {
+		if (p_row.terms[i].kind == ops::Term::Kind::OPERAND && !atom_operand(p_row.terms[i].index)) {
 			order.push_back(p_row.terms[i].index);
 		}
 	}
 	uint32_t effects = 0;
 	for (uint32_t i = 0; i < p_operands.size(); i++) {
-		effects += is_atom(i) ? 0 : 1;
+		effects += atom_operand(i) ? 0 : 1;
 	}
 	bool in_order = order.size() == effects;
 	for (uint32_t i = 1; in_order && i < order.size(); i++) {
@@ -1178,7 +1399,7 @@ NodeId Checker::term(const ops::Operator &p_row, const std::vector<Value> &p_ope
 	}
 	std::vector<std::optional<k::Var>> bound(p_operands.size());
 	for (uint32_t i = 0; !in_order && i < p_operands.size(); i++) {
-		if (!is_atom(i)) {
+		if (!atom_operand(i)) {
 			bound[i] = code_.new_var({}, lang(*p_operands[i].type));
 		}
 	}
@@ -1194,11 +1415,7 @@ NodeId Checker::term(const ops::Operator &p_row, const std::vector<Value> &p_ope
 			const NodeId operand = p_operands[t.index].node;
 			const bool again = used[t.index];
 			used[t.index] = true;
-			if (!again) {
-				return operand;
-			}
-			const k::Node &node = code_.code().nodes()[operand];
-			return node.b ? code_.atom(k::Literal(code_.code().literals()[node.a])) : code_.atom(k::Var{ node.a });
+			return again ? copy(operand) : operand;
 		}
 		std::vector<NodeId> args;
 		for (uint32_t i = 0; i < t.arity; i++) {
@@ -1213,15 +1430,6 @@ NodeId Checker::term(const ops::Operator &p_row, const std::vector<Value> &p_ope
 		}
 	}
 	return result;
-}
-
-Value Checker::atom_of(const Value &p_value) {
-	// A receiver used twice is an atom (self, or a variable bound to it).
-	const k::Node &node = code_.code().nodes()[p_value.node];
-	if (node.form == k::Form::Atom && !node.b) {
-		return { code_.atom(k::Var{ node.a }), p_value.type };
-	}
-	return p_value;
 }
 
 Value Checker::self_value(NodeIndex p_at) {

@@ -240,9 +240,6 @@ void Builder::rewind(const Mark &p_mark) {
 	code_.labels_.resize(p_mark.labels);
 }
 
-namespace {
-
-// The node children of a node, in the order of the text.
 void children_of(const Code &p_code, const Node &p_node, std::vector<NodeId> &r_children) {
 	r_children.clear();
 	const auto list = [&](uint32_t p_first, uint32_t p_count) {
@@ -292,8 +289,6 @@ void children_of(const Code &p_code, const Node &p_node, std::vector<NodeId> &r_
 			break;
 	}
 }
-
-} // namespace
 
 std::variant<Entry, RecoveredEntry> Builder::finish(NodeId p_root) && {
 	// Which nodes the root reaches. Children are made before their parents, so
