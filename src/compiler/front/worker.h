@@ -31,12 +31,17 @@
 //   wait for a loader (core/io/resource_loader.cpp:953-981, 1078-1089 at ed1daf0), so a
 //   wait for its answer could last for ever.
 //
+// **A long job in the background does not make the main thread wait.** When a job is
+// posted that somebody waits for, a background job that runs gives way at its next
+// question. Its results until then stay in the store. The worker does the other job, and
+// then runs the background job again from its start, which finds them there. The longest
+// wait is one call that asks nothing, such as the lowering of a large file.
+//
 // **At the end** `stop()` sets the flag of every job and joins the thread. Only then can
 // the Lean library be unloaded. A thread is never killed.
 
 #include "compiler/front/solver.h"
 
-#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -47,16 +52,19 @@ namespace petrichor::compiler::front {
 struct Bench {
 	Solver &solver;
 	Store &store;
-	// To be looked at in every loop that can last.
-	const std::atomic<bool> &drop;
+	// To be looked at in every loop that can last. A job that finds it set ends as Dropped
+	// or GaveWay, as it says.
+	const StopFlag &stop;
 };
+// It can be run more than once, from its start: after it gave way. So it keeps nothing of
+// one run but what is in the store.
 using Job = std::function<Ended(Bench &)>;
 
 // A job that has been posted. Whoever lets go of it does not stop it: that is `drop`.
 class Ticket {
 public:
-	// Its result, or null while it waits or runs. For whoever asks at every frame, as the
-	// diagnostics do while somebody types.
+	// Its result, or null while it waits, runs, or has given way. Never GaveWay. For
+	// whoever asks at every frame, as the diagnostics do while somebody types.
 	const Ended *poll() const;
 	// Waits for its end. Never on the worker's own thread.
 	const Ended &wait() const;
@@ -79,11 +87,9 @@ public:
 	Worker(const Worker &) = delete;
 	Worker &operator=(const Worker &) = delete;
 
-	// Any thread may post. Jobs that somebody waits for go before the others, and among
-	// equals the first posted goes first. A job that is running is not interrupted by one
-	// that is posted.
+	// Any thread may post. Among equals the first posted goes first.
 	enum class Urgency : uint8_t {
-		Awaited,
+		Awaited, // Goes before every job in the background, which gives way to it.
 		Background,
 	};
 	Ticket post(Job p_job, Urgency p_urgency);

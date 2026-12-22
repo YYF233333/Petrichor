@@ -45,13 +45,23 @@ struct Done {};
 struct Needs {
 	std::vector<snapshot::InputRequest> inputs;
 };
-// Somebody has set the flag. What was worked out until then is kept.
+// The flag said Drop, or GiveWay. What was worked out until then is kept.
 struct Dropped {};
+struct GaveWay {};
 // A mistake of the compiler: a status other than DONE, or a result that cannot be read.
 struct Failed {
 	std::string why;
 };
-using Ended = std::variant<Done, Needs, Dropped, Failed>;
+using Ended = std::variant<Done, Needs, Dropped, GaveWay, Failed>;
+
+// Whether work is to end before it is done. The solver looks at it in every question of
+// a call: once it is set, every answer is empty and the result of the call is not kept.
+enum class Stop : uint8_t {
+	No,
+	GiveWay, // Somebody waits for other work (worker.h).
+	Drop, // Nobody needs this work any more.
+};
+using StopFlag = std::atomic<Stop>;
 
 // One state of the project, and the results so far. Not for several threads at once: the
 // worker (worker.h) has the only one.
@@ -65,16 +75,16 @@ public:
 
 	// Each returns when all of it is in the store, or tells why it is not. It goes through
 	// the whole list also where one of it needs an input, so that `Needs` has as many as
-	// can be told at once. The flag is looked at in every question.
-	Ended items(const std::vector<wire::Item> &p_items, const std::atomic<bool> &p_drop);
+	// can be told at once.
+	Ended items(const std::vector<wire::Item> &p_items, const StopFlag &p_stop);
 	// The headers and types of all files before the first file, so that a call for a file
 	// seldom has to be made twice. The summaries in its result become the results of its
 	// `body` items, with what the call for the file has asked.
-	Ended files(const std::vector<uint32_t> &p_files, const std::atomic<bool> &p_drop);
-	Ended saved(const std::vector<uint32_t> &p_files, const std::atomic<bool> &p_drop);
+	Ended files(const std::vector<uint32_t> &p_files, const StopFlag &p_stop);
+	Ended saved(const std::vector<uint32_t> &p_files, const StopFlag &p_stop);
 	// The answer is not kept.
-	Ended probe(const wire::Bytes &p_input, const std::atomic<bool> &p_drop, wire::Bytes &r_answer);
-	Ended texts(const wire::Bytes &p_input, const std::atomic<bool> &p_drop, wire::Bytes &r_answer);
+	Ended probe(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
+	Ended texts(const wire::Bytes &p_input, const StopFlag &p_stop, wire::Bytes &r_answer);
 
 	// For tests and measurements.
 	struct Counts {
@@ -82,8 +92,15 @@ public:
 		uint64_t given_up = 0; // Those that had to wait for an item.
 		uint64_t questions = 0;
 		uint64_t reused = 0; // Results that were right without a call.
+		// Bodies that a call for the item and the call for the file have both checked.
+		uint64_t bodies_twice = 0;
 	};
 	const Counts &counts() const { return counts_; }
+	// Also asks each question of which `Facts::since` says that its answer is still the
+	// same. If the answer is another, the work ends as Failed and names the question.
+	// Nothing else would tell of such a mistake: the results would only be of an older
+	// state.
+	void distrust_since() { distrust_since_ = true; }
 
 private:
 	PetrichorFront front_;
@@ -91,6 +108,7 @@ private:
 	const Facts *facts_ = nullptr;
 	const Inputs *inputs_ = nullptr;
 	Counts counts_;
+	bool distrust_since_ = false;
 };
 
 } // namespace petrichor::compiler::front
