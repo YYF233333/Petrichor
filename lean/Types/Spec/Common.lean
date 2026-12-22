@@ -1,4 +1,5 @@
 import Types.Spec.Conv
+import Types.Spec.Wf
 
 /-
 Building a value for a target (§3.2.1), and the common type of a group of
@@ -36,6 +37,18 @@ layers of `Option` (03:79-80). -/
 def Src.isNew : Src → Bool
   | .array _ | .dict _ _ | .ok _ | .err _ => true
   | _ => false
+
+/-- The types in a source have a legal shape, or are `void`, which no target
+takes. The premise of the theorems about sources. -/
+inductive ShapedSrc (H : Hier) (Δ : Env) : Src → Prop where
+  | val {o : Origin} {t : Ty} : (t ≠ .void → ShapedTy H Δ t) → ShapedSrc H Δ (.val o t)
+  | none : ShapedSrc H Δ .none
+  | some {g : Src} : ShapedSrc H Δ g → ShapedSrc H Δ (.some g)
+  | array {es : List Src} : (∀ e ∈ es, ShapedSrc H Δ e) → ShapedSrc H Δ (.array es)
+  | dict {ks vs : List Src} :
+      (∀ e ∈ ks, ShapedSrc H Δ e) → (∀ e ∈ vs, ShapedSrc H Δ e) → ShapedSrc H Δ (.dict ks vs)
+  | ok {g : Src} : ShapedSrc H Δ g → ShapedSrc H Δ (.ok g)
+  | err {g : Src} : ShapedSrc H Δ g → ShapedSrc H Δ (.err g)
 
 def Src.ty? : Src → Option Ty
   | .val _ t => Option.some t
