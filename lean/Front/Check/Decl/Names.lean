@@ -8,37 +8,7 @@ the project and the engine, and the names that the language gives a meaning.
 
 namespace Check
 open Out Types
-open Front (DeclView Decl DeclKind Part)
-open Syntax (TypeExpr Loc Ident Expr)
-
-/-! What of a declaration is no body, as `Front.Head` has it on the branch of the syntax layer
-(4b9103e9). These two stand here until that is merged, and then go. -/
-
-structure Source.Param where
-  loc     : Loc
-  name    : Option Ident
-  type    : Option TypeExpr
-  default : Bool
-  elided  : Bool
-  rest    : Bool
-
-structure Source where
-  typeParams : List Syntax.TypeParam := []
-  extends_   : Option Syntax.Extends := none
-  interfaces : List TypeExpr := []
-  type       : Option TypeExpr := none
-  params     : List Source.Param := []
-  fields     : List Syntax.Field := []
-  accessors  : List Syntax.Accessor := []
-  init       : Option Expr := none
-  deriving Inhabited
-
-def Source.typeOf (s : Source) : Part → Option TypeExpr
-  | .parent | .owner => none
-  | .value | .result => s.type
-  | .param i => match s.params[i]? with
-    | some p => p.type
-    | none => s.fields[i]?.map (·.type)
+open Front (DeclView Decl DeclKind Head)
 
 section
 variable {σ : Type} [Info σ]
@@ -128,18 +98,28 @@ def isType (d : DeclId) (e : Decl) : J σ Bool := do
   | .failed => .stop (.item (.alias d none))
 
 /-- §2.3.6: each name once among the type parameters of a declaration. -/
-def params_2_3_6 (d : DeclId) (h : Source) : J σ Unit :=
+def params_2_3_6 (d : DeclId) (h : Head) : J σ Unit :=
   .each <| h.typeParams.zipIdx.map fun (p, i) => do
     let n := p.name.name
     match (h.typeParams.take i).find? (·.name.name == n) with
     | some q => .refuse (.duplicate n) (nameIn d p.loc.id) [.code (nameIn d q.loc.id)]
     | none => return
 
+/-- §2.3.2: each name once among what a signal gives and the parameters of a method without a body. Of a
+function with one, the parameters are names of that body, whose check compares them. -/
+def args_2_3_2 (d : DeclId) (e : Decl) (h : Head) : J σ Unit :=
+  let names := if e.body then [] else
+    h.params.filterMap (fun p => p.name.map fun n => (n.name, p.loc.id)) ++ h.fields.map fun f => (f.name.name, f.loc.id)
+  .each <| names.zipIdx.map fun ((n, at_), i) =>
+    match (names.take i).find? (·.1 == n) with
+    | some (_, first) => .refuse (.duplicate n) (nameIn d at_) [.code (nameIn d first)]
+    | none => pure ()
+
 /-- §2.3.6: a type parameter against the other types of its level, which are those that the
 declaration has as members and those that a class inherits. The error stands at a member of its
 own, and for an inherited one at the parameter. The type parameters of a function have the level
 of its body, whose check compares the names there. -/
-def level_2_3_6 (d : DeclId) (e : Decl) (h : Source) : J σ Unit := do
+def level_2_3_6 (d : DeclId) (e : Decl) (h : Head) : J σ Unit := do
   if e.kind matches .cls | .struct_ | .iface | .enum_ then
     .each <| h.typeParams.map fun p => do
       let n := p.name.name

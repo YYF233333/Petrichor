@@ -225,7 +225,7 @@ def annotation : R Annotation := do
 structure Made where
   id     : DeclId
   decl   : Decl
-  source : Source := {}
+  source : Head := {}
   annotations : List Annotation := []
   /-- The value of a variable or constant, the number of a case. -/
   init   : Option Expr := none
@@ -249,9 +249,6 @@ structure Project where
 
 def Param.decl : Param → Front.ParamDecl
   | .mk _ rest n t _ elided d => ⟨n.map (·.name), t.isSome, d.isSome, elided, rest⟩
-
-def Param.source : Param → Source.Param
-  | .mk loc rest name type _ elided d => { loc, name, type, default := d.isSome, elided, rest }
 
 /-- What a signal gives. -/
 def Param.field : Param → Syntax.Field
@@ -282,7 +279,7 @@ def declaration (file : UInt32) (owner : Open) (count : UInt32) (line : Nat) :
     { kind, parent := some owner.id, name := n.map (·.name), pub := isPub, static := isStatic, async := isAsync
       annotations := names }
   let opens (kind : DeclKind) : Option Open := some ⟨id, kind, owner.deep + 1⟩
-  let one (d : Decl) (source : Source) (init : Option Expr := none) (o : Option Open := none)
+  let one (d : Decl) (source : Head) (init : Option Expr := none) (o : Option Open := none)
       (defaults : List (Option Expr) := []) :=
     ([{ id, decl := d, source, annotations := notes, init, defaults, line : Made }], o)
   match ← word with
@@ -317,7 +314,7 @@ def declaration (file : UInt32) (owner : Open) (count : UInt32) (line : Nat) :
     let body ← takes (.sign ":")
     return one
       { base .func n with typed := ret.isSome, body, typeParams := tps.map (·.name.name), params := ps.map Param.decl }
-      { typeParams := tps, type := ret, params := ps.map Param.source } (defaults := ps.map fun | .mk _ _ _ _ _ _ d => d)
+      { typeParams := tps, type := ret, params := ps.map .of } (defaults := ps.map fun | .mk _ _ _ _ _ _ d => d)
   | "signal" =>
     let n ← ident
     let ps ← if ← takes (.sign "(") then sepBy ")" param else pure []

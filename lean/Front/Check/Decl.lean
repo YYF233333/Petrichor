@@ -20,7 +20,7 @@ stand.
 
 namespace Check
 open Out Types
-open Front (Decl)
+open Front (Decl Head)
 
 section
 variable {σ : Type} [Info σ]
@@ -28,8 +28,8 @@ variable {σ : Type} [Info σ]
 /-! ## All of them -/
 
 /-- What is checked of the declaration `d`. -/
-def rules (d : DeclId) (e : Decl) (s : Source) : List (J σ Unit) :=
-  [unique_2_2_1 d e, taken_2_1_1_2 d e, params_2_3_6 d s, level_2_3_6 d e s,
+def rules (d : DeclId) (e : Decl) (s : Head) : List (J σ Unit) :=
+  [unique_2_2_1 d e, taken_2_1_1_2 d e, params_2_3_6 d s, args_2_3_2 d e s, level_2_3_6 d e s,
    new_2_2_2 d e, init_2_2_2 d e, staticInit_2_2_2 d e,
    above_2_2_2 d e, parents_2_1_3_2 d e, serves_2_1_3_3 d e, accessors_2_2_4 d e s,
    meanings_2_3_7 d s, leaks_2_4_3 d e s,
@@ -38,10 +38,10 @@ def rules (d : DeclId) (e : Decl) (s : Source) : List (J σ Unit) :=
 
 end
 
-def declaration (d : DeclId) (e : Decl) (s : Source) : Judge Unit Unit := .once (.each (rules d e s))
+def declaration (d : DeclId) (e : Decl) (s : Head) : Judge Unit Unit := .once (.each (rules d e s))
 
 /-- **No rule on declarations makes a second error.** -/
-theorem declaration_quiet (d : DeclId) (e : Decl) (s : Source) :
+theorem declaration_quiet (d : DeclId) (e : Decl) (s : Head) :
     Quiet fun v => ((declaration d e s).run v ()).2 :=
   fun _ _ h => (declaration d e s).quiet h trivial
 

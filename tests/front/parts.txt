@@ -28,10 +28,10 @@ engine | Check/Engine | the engine's objects, nodes, resources, names in strings
 places | Check/Place | what can be assigned, and how it is written back
 flow | Check/Flow | statements: what is reached, assigned and shown; loops
 patterns | Check/Pattern | match: what patterns take and bind (whether they cover: the type layer)
-declarations | Check/Decl | what is wrong with a declaration that no other part needs (taken by the outputs layer)
+declarations | Check/Decl | what is wrong with a declaration that no other part needs (done)
 classes | Check/Class | initial values, _init, new, filled slots, static state, accessors, slots, the host's entries
 files | Check/File | all bodies of a file, its unit, what only shows at the end
-scenes | Check/Scene | scenes, resources and autoloads against the scripts (taken by the outputs layer)
+scenes | Check/Scene | scenes, resources and autoloads against the scripts (done)
 
 # What the parts not written yet have to get right, where a rule is easy to misread:
 #

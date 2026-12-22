@@ -7,7 +7,7 @@ that cross to it, methods that end at once, and variables that a scene can store
 
 namespace Check
 open Out Types
-open Front (DeclView Decl Part Doubt)
+open Front (DeclView Decl Head Part Doubt)
 
 /-! ## What a scene can store -/
 
@@ -110,7 +110,7 @@ section
 variable {σ : Type} [Info σ]
 
 /-- Where the type of the part stands, or the name that has it. -/
-def partAt (d : DeclId) (s : Source) (p : Part) : J σ Place := do
+def partAt (d : DeclId) (s : Head) (p : Part) : J σ Place := do
   match s.typeOf p, p with
   | some t, _ => return ⟨.decl d, .node (Front.Written.ofType t).at_⟩
   | _, .param i =>
@@ -125,7 +125,7 @@ def isShown (e : Decl) : J σ Bool := do return (← notes e).any fun (s, _, _) 
 /-- §2.5, §6.3.1.1, §6.3.1.4: what the host finds by its name has types that cross to it as they
 are. A method of an override without the annotation keeps the types of the one above, and is not
 asked here. -/
-def native_6_3_1 (d : DeclId) (e : Decl) (s : Source) : J σ Unit := do
+def native_6_3_1 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
   if !(← isShown e) then return
   let Δ ← scopeEnv d
   .each <| e.parts.map fun p => do
@@ -145,7 +145,7 @@ def method_6_3_1 (d : DeclId) (e : Decl) : J σ Unit := do
       if e.async then .refuse (.modifier .async false) (← placeOf d)
 
 /-- §6.5.1: an exported variable has a type that the inspector can show and a scene can store. -/
-def stored_6_5_1 (d : DeclId) (e : Decl) (s : Source) : J σ Unit := do
+def stored_6_5_1 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
   if !((← notes e).any fun (s, _, _) => (exports.lookup s).any fun x => !(x matches .button)) then return
   let Δ ← scopeEnv d
   let node ← inNode d e

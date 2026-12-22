@@ -9,7 +9,7 @@ thing in the `extends` of its class and another elsewhere (§2.3 point 7).
 
 namespace Check
 open Out Types
-open Front (DeclView Decl DeclKind Item Written Named HostMember)
+open Front (DeclView Decl DeclKind Head Item Written Named HostMember)
 
 section
 variable {σ : Type} [Info σ]
@@ -92,7 +92,7 @@ where
 
 /-- §2.3.7: an alias that `extends` names is there what it is elsewhere. What the class inherits is
 not searched for its base, so `const A = Kind` can mean two things in it. -/
-def meanings_2_3_7 (d : DeclId) (h : Source) : J σ Unit :=
+def meanings_2_3_7 (d : DeclId) (h : Head) : J σ Unit :=
   .each <| (writtenBase d h).map fun (at_, w) => do
     for (_, s) in ← symbolsOf at_ w do
       if let .decl k := s then
@@ -190,7 +190,7 @@ where
 
 /-- §2.4.3: for a declaration that is public. A type that comes from a value or from the method above
 stands nowhere, so its error stands at the name of the declaration. -/
-def leaks_2_4_3 (d : DeclId) (e : Decl) (s : Source) : J σ Unit := do
+def leaks_2_4_3 (d : DeclId) (e : Decl) (s : Head) : J σ Unit := do
   let some p := e.parent | return
   let some o ← decl? p | return
   let isShown ← (match o.kind with

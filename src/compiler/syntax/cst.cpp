@@ -240,8 +240,10 @@ BinaryOp binary_operator_after(const SyntaxTree &p_tree, const TokenArray &p_tok
 	const TokenIndex token = binary_operator_token_after(p_tree, p_tokens, p_chain, p_left);
 	switch (token == NO_TOKEN ? TokenKind::EndOfFile : p_tokens.kind(token)) {
 		case TokenKind::Or:
+		case TokenKind::PipePipe:
 			return BinaryOp::Or;
 		case TokenKind::And:
+		case TokenKind::AmpersandAmpersand:
 			return BinaryOp::And;
 		case TokenKind::In:
 			return BinaryOp::In;

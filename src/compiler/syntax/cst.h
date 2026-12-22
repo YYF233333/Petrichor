@@ -78,7 +78,7 @@ inline constexpr NodeIndex NO_NODE = 0xFFFFFFFFu;
 	N(Name, Slots) /* an identifier, or `super` */ \
 	N(SelfExpr, Slots) \
 	N(Literal, Slots) /* a number, string, StringName, NodePath, true, false, null or None; its token's kind says which */ \
-	N(GetNode, Slots) /* `$path` or `%Name`: its own tokens are the path (token.h node_path_last) */ \
+	N(GetNode, Slots) /* `$path` or `%Name`: its own tokens are the path */ \
 	N(ArrayLiteral, List) /* element expressions */ \
 	N(DictLiteral, List) /* DictEntry nodes or NamedEntry nodes; mixing the two is an error, which the parser reports */ \
 	N(DictEntry, Slots) /* `key: value`; slot::Entry */ \
@@ -476,14 +476,14 @@ inline constexpr uint32_t MAX_TREE_DEPTH = 2048;
 //   and the `&`s between constraints. An interface's Extends List also owns the
 //   `extends` before its types, so that it is not empty where the types are
 //   missing.
-// - A Block owns the layout tokens (Newline, Indent, Dedent) and the `;`
-//   around and between its children; a statement or class item does not own
-//   the Newline that ends it. A Block runs from the first token after the
-//   colon that opens it to its Dedent (indented) or to the Newline that ends
-//   its line (inline): the old parser consumed that Newline with the block,
-//   and an `elif` or `else` on the next line is found after it. An
-//   AccessorList and a MatchStmt's Branches List likewise own the Newline,
-//   Indent and Dedent of the block they stand for.
+// - A Block owns the Newlines and the `;` around and between its children; a
+//   statement or class item does not own the Newline that ends it. A Block runs
+//   from the first token after the colon that opens it to the Newline that ends
+//   its last line, so an indented one begins with a Newline, and an `elif` or
+//   `else` on the next line is found after it. An AccessorList and a MatchStmt's
+//   Branches List likewise own the Newlines of the block they stand for. A block
+//   that ends within a line, as that of a lambda in brackets can, ends with its
+//   last statement.
 // - A BinaryChain owns the operators between its operands; each link of a
 //   PostfixChain owns its `.`, `(` `)`, `[` `]` or `?`; a TernaryChain owns
 //   its `if` and `else` tokens.

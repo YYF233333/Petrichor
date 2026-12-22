@@ -27,18 +27,63 @@ inductive Typing where
   | written (t : TypeExpr)
   /-- By what it is initialized with, or the default of the parameter. -/
   | inferred (e : Expr)
-  /-- Neither is there: a result without `->`, a parameter with only a name. -/
-  | omitted
+  /-- Neither is there: a result without `->`, a parameter with only a name. The
+  node of a parameter is given, as nothing else tells where it stands. -/
+  | omitted (param : Option Loc)
 
-/-- What stands before the body of a declaration, or is all of it. -/
+/-- A parameter without its default, which is a body of the function
+(`Role.default`). It is no tree, as that would lack a part. -/
+structure Head.Param where
+  loc     : Loc
+  name    : Option Ident
+  type    : Option TypeExpr
+  default : Bool
+  /-- Written `= ...`. -/
+  elided  : Bool
+  /-- Written `...name`. -/
+  rest    : Bool
+
+def Head.Param.of : Syntax.Param → Head.Param
+  | .mk loc rest name type _ elided default => { loc, name, type, default := default.isSome, elided, rest }
+
+/-- The parameter as the view shows it. -/
+def Head.Param.decl (p : Head.Param) : ParamDecl :=
+  { name := p.name.map (·.name), typed := p.type.isSome, default := p.default, elided := p.elided, rest := p.rest }
+
+/-- What of a declaration is no body: what stands before one, or is all of it. -/
 structure Head where
   typeParams : List Syntax.TypeParam := []
   extends_   : Option Extends := none
   /-- The `implements` of a class, the `extends` of an interface. -/
   interfaces : List TypeExpr := []
-  /-- The written type of each part, in the order of `Decl.parts`: of a variable,
-  a constant and a field the one, of a function its result and parameters. -/
-  types : List (Option TypeExpr) := []
+  /-- As written: of a variable, a constant or a field, or the result of a
+  function. -/
+  type : Option TypeExpr := none
+  /-- Of a function. -/
+  params : List Head.Param := []
+  /-- What a signal gives. -/
+  fields : List Syntax.Field := []
+  /-- `get = name` and `set = name`, as an accessor written out is a body. -/
+  accessors : List Syntax.Accessor := []
+  /-- Of a constant without a written type, whose type may stand there, as in
+  `const Cells = Pool[int]`. It is the same tree as the body `Role.init`, and its
+  places are in that piece. -/
+  init : Option Expr := none
+
+/-- The written type of a part. The arguments of `@parent` and `@owner` are bodies
+(`Role.annotation`). -/
+def Head.typeOf (h : Head) : Part → Option TypeExpr
+  | .parent | .owner => none
+  | .value | .result => h.type
+  | .param i => match h.params[i]? with
+    | some p => p.type
+    | none => h.fields[i]?.map (·.type)
+
+/-- The method that `set = name` or `get = name` names. -/
+def Head.accessor (h : Head) (setter : Bool) : Option NameId :=
+  h.accessors.findSome? fun
+    | .named _ set function => if set == setter then some function.name else none
+    | _ => none
 
 /-- The code of a body. Its form follows from what it is of. -/
 def _root_.CoreK.Role.Tree : Role → Type
@@ -48,9 +93,11 @@ def _root_.CoreK.Role.Tree : Role → Type
   | .init | .default _ => Expr
   | .annotation _ => Annotation
 
+/-- The trees that are parts of the declaration's own piece, so without `init`. -/
 def Head.raws (h : Head) : List Raw :=
   h.typeParams.map Syntax.TypeParam.raw ++ h.extends_.toList.map Extends.raw ++ h.interfaces.map TypeExpr.raw ++
-  h.types.filterMap (·.map TypeExpr.raw)
+  h.type.toList.map TypeExpr.raw ++ h.params.filterMap (·.type.map TypeExpr.raw) ++ h.fields.map Field.raw ++
+  h.accessors.map Accessor.raw
 
 def _root_.CoreK.Role.raws : (r : Role) → r.Tree → List Raw
   | .func, b | .getter, b => [Stmt.rawPart b]
@@ -59,7 +106,9 @@ def _root_.CoreK.Role.raws : (r : Role) → r.Tree → List Raw
   | .annotation _, a => [a.raw]
 
 def Item.Source : Item → Type
-  | .alias .. | .const _ => Expr
+  | .alias .. => Expr
+  -- None for a case of an enum without a number: it is one more than the last.
+  | .const _ => Option Expr
   | .base _ => Option Extends
   | .params _ => List Syntax.TypeParam
   | .cls _ | .iface _ => List TypeExpr
@@ -75,9 +124,22 @@ def Item.piece : (i : Item) → i.Source → Out.Piece
   | .alias k _, _ | .const k, _ => .body ⟨k, .init⟩
   | .type d (.param i), .inferred _ => .body ⟨d, .default i⟩
   | .type d _, .inferred _ => .body ⟨d, .init⟩
-  | .base d, _ | .params d, _ | .cls d, _ | .iface d, _ | .type d _, _ | .legal d, _ | .required d, _ => .decl d
+  | .legal d, h => if h.init.isSome then .body ⟨d, .init⟩ else .decl d
+  | .base d, _ | .params d, _ | .cls d, _ | .iface d, _ | .type d _, _ | .required d, _ => .decl d
   | .body b, _ => .body b
   | .loaded file, _ => .decl ⟨file, 0⟩
+
+/-- The trees of a piece, as its own call gets them. -/
+def _root_.Out.Piece.Source : Out.Piece → Type
+  | .decl _ => Head
+  | .body b => b.role.Tree
+
+/-- What the editor asks about: a node of a piece, by its id there, which can be
+that of a parameter of a head. -/
+structure ProbeInput where
+  piece  : Out.Piece
+  source : piece.Source
+  node   : UInt32
 
 namespace DeclView
 variable (v : DeclView)
@@ -156,9 +218,14 @@ def Head.fits (h : Head) (e : Decl) : Bool :=
   h.typeParams.map (·.name.name) == e.typeParams &&
   (h.extends_.isNone || e.kind == .cls) &&
   (h.interfaces.isEmpty || e.kind == .cls || e.kind == .iface) &&
-  h.types.map (·.isSome) == e.parts.map fun
-    | .param i => (e.params[i]?).any (·.typed)
-    | _ => e.typed
+  h.type.isSome == e.typed &&
+  h.params.map (·.decl) == (if e.kind == .func then e.params else []) &&
+  h.fields.map (fun f => some f.name.name) == (if e.kind == .signal then e.params.map (·.name) else []) &&
+  h.accessors.all (· matches .named ..) &&
+  [(true, e.setter), (false, e.getter)].all (fun (set, a) => h.accessor set == a.bind fun
+    | .named m => some m
+    | .inline => none) &&
+  h.init.isSome == (e.kind == .const && !e.typed && e.init)
 
 def FileInput.declIds (f : FileInput) : List DeclId := f.heads.map (·.1)
 def FileInput.bodyIds (f : FileInput) : List BodyId := f.bodies.map (·.1)
@@ -166,9 +233,11 @@ def FileInput.directiveRaws (f : FileInput) (d : DeclId) : List Raw :=
   (f.directives.filter (·.owner == d)).map (·.annotation.raw)
 
 /-- The trees `rs` of one piece are parts of one that the parser can make, whose
-root is where ids and tokens count from. -/
-def PieceOk (rs : List Raw) : Prop :=
-  ∃ root errors, Raw.Valid errors root ∧ ∀ r ∈ rs, r ∈ root.nodes
+root is where ids and tokens count from, and so are the parameters `ps` with
+their defaults. -/
+def PieceOk (rs : List Raw) (ps : List Head.Param := []) : Prop :=
+  ∃ root errors, Raw.Valid errors root ∧ (∀ r ∈ rs, r ∈ root.nodes) ∧
+    ∀ p ∈ ps, ∃ q : Syntax.Param, q.raw ∈ root.nodes ∧ .of q = p
 
 /-- C++ guarantees all of it, by the outline that numbers the declarations and
 answers `decl` (`src/compiler/outline`). The parser has reported what a tree
@@ -182,13 +251,15 @@ structure InputOk (v : DeclView) (f : FileInput) : Prop where
   once : f.bodyIds.Nodup
   bodies : ∀ b, b ∈ f.bodyIds ↔
     b.owner.file = f.file ∧ ∃ e, v.decl? b.owner = some e ∧ b.role ∈ e.roles
-  pieces : (∀ d h, (d, h) ∈ f.heads → PieceOk (h.raws ++ f.directiveRaws d)) ∧
+  pieces : (∀ d h, (d, h) ∈ f.heads → PieceOk (h.raws ++ f.directiveRaws d) h.params) ∧
     ∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)
+  inits : ∀ d h e, (d, h) ∈ f.heads → h.init = some e → ⟨⟨d, .init⟩, e⟩ ∈ f.bodies
   directives : ∀ d ∈ f.directives, d.owner ∈ f.declIds ∧
     d.before ≤ (v.fact (.members d.owner)).length
 
 /-- `InputOk` as a program, but for what only C++ knows: whether a declaration of
-the file is missing, and which tree the parts come from. -/
+the file is missing, which tree the parts come from, and that the initializer in
+a head is the body. -/
 def FileInput.check (v : DeclView) (f : FileInput) : Bool :=
   let ds := f.declIds
   let bs := f.bodyIds
@@ -199,7 +270,8 @@ def FileInput.check (v : DeclView) (f : FileInput) : Bool :=
 
 def InputCheckGoal : Prop :=
   ∀ v f, f.check v = true → (∀ d, d.file = f.file → (v.decl? d).isSome = true → d ∈ f.declIds) →
-    (∀ d h, (d, h) ∈ f.heads → PieceOk (h.raws ++ f.directiveRaws d)) →
-    (∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)) → InputOk v f
+    (∀ d h, (d, h) ∈ f.heads → PieceOk (h.raws ++ f.directiveRaws d) h.params) →
+    (∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)) →
+    (∀ d h e, (d, h) ∈ f.heads → h.init = some e → ⟨⟨d, .init⟩, e⟩ ∈ f.bodies) → InputOk v f
 
 end Front

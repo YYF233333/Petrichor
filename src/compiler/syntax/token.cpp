@@ -146,39 +146,4 @@ size_t TokenArray::heap_bytes() const {
 	return kinds_.capacity() * sizeof(TokenKind) + offsets_.capacity() * sizeof(uint32_t);
 }
 
-TokenIndex node_path_last(const TokenArray &p_tokens, TokenIndex p_start, bool &r_complete) {
-	const auto name = [&](TokenIndex p_token) {
-		return p_tokens.kind(p_token) == TokenKind::String || is_name_like(p_tokens.kind(p_token));
-	};
-	TokenIndex last = p_start;
-	bool unique = p_tokens.kind(p_start) == TokenKind::Percent;
-	TokenIndex at = p_tokens.next_syntax(p_start);
-	if (!unique && p_tokens.kind(at) == TokenKind::Slash) {
-		last = at;
-		at = p_tokens.next_syntax(at);
-	}
-	while (true) {
-		if (!unique && p_tokens.kind(at) == TokenKind::Percent) {
-			last = at;
-			at = p_tokens.next_syntax(at);
-		}
-		unique = false;
-		r_complete = name(at);
-		if (!r_complete) {
-			return last;
-		}
-		last = at;
-		const TokenIndex slash = p_tokens.next_syntax(at);
-		if (p_tokens.kind(slash) != TokenKind::Slash) {
-			return last;
-		}
-		const TokenIndex after = p_tokens.next_syntax(slash);
-		if (!name(after) && p_tokens.kind(after) != TokenKind::Percent) {
-			return last;
-		}
-		last = slash;
-		at = after;
-	}
-}
-
 } // namespace petrichor::compiler::syntax

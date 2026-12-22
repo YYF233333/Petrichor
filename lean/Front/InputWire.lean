@@ -68,14 +68,39 @@ def block : Form Block := tree Stmt.rawPart
 def params : Form Params := tree Param.rawPart
 def annotation : Form Annotation := tree Annotation.raw
 
+/-- A node, where it stands for its place alone. -/
+def loc : Codec Loc :=
+  (Codec.word.pair (Codec.word.pair (Codec.word.pair .bool))).iso
+    (fun (id, first, stop, damaged) => ⟨id, first, stop, damaged⟩)
+    (fun l => (l.id, l.first, l.stop, l.damaged)) (fun _ => rfl)
+
 /-- How the type is given, then the tree if there is one. -/
 def typing : Form Typing where
-  words | .written _, b => Codec.putWord 0 b | .inferred _, b => Codec.putWord 1 b | .omitted, b => Codec.putWord 2 b
-  trees | .written t => [t.raw] | .inferred e => [e.raw] | .omitted => []
+  words
+    | .written _, b => Codec.putWord 0 b
+    | .inferred _, b => Codec.putWord 1 b
+    | .omitted param, b => loc.option.put param (Codec.putWord 2 b)
+  trees | .written t => [t.raw] | .inferred e => [e.raw] | .omitted _ => []
 
+/-- The words of a parameter: its node, its name with the token, and whether it
+has a default, is written `= ...` and is the rest. -/
+def paramWords : Codec (Loc × Option Ident × Bool × Bool × Bool) :=
+  let ident := (Codec.word.pair .word).iso (fun (name, token) => Ident.mk name token)
+    (fun i => (i.name, i.token)) (fun _ => rfl)
+  loc.pair (ident.option.pair (Codec.bool.pair (Codec.bool.pair .bool)))
+
+def param : Form Head.Param :=
+  ((plain paramWords).pair (option type)).as
+    fun p => ((p.loc, p.name, p.default, p.elided, p.rest), p.type)
+
+def field : Form Syntax.Field := tree Field.raw
+def accessor : Form Syntax.Accessor := tree Accessor.raw
+
+/-- The ids and tokens in the initializer count from its own node. -/
 def head : Form Head :=
-  ((list typeParam).pair ((option base).pair ((list type).pair (list (option type))))).as
-    fun h => (h.typeParams, h.extends_, h.interfaces, h.types)
+  ((list typeParam).pair ((option base).pair ((list type).pair ((option type).pair ((list param).pair
+    ((list field).pair ((list accessor).pair (option expr)))))))).as
+    fun h => (h.typeParams, h.extends_, h.interfaces, h.type, h.params, h.fields, h.accessors, h.init)
 
 def body : (r : Role) → Form r.Tree
   | .func | .getter => block
@@ -86,7 +111,8 @@ def body : (r : Role) → Form r.Tree
 /-! ## The inputs -/
 
 def source : (i : Item) → Form i.Source
-  | .alias .. | .const _ => expr
+  | .alias .. => expr
+  | .const _ => option expr
   | .base _ => option base
   | .params _ => list typeParam
   | .cls _ | .iface _ => list type
@@ -100,6 +126,18 @@ def item : Form ((i : Item) × i.Source) := (plain Wire.item).dependent source
 
 /-- For `PETRICHOR_FRONT_CYCLE`. -/
 def cycle : Form (List ((i : Item) × i.Source)) := list item
+
+def piece : Codec Out.Piece :=
+  .sum [⟨Wire.declId, .decl⟩, ⟨Wire.bodyId, .body⟩] (fun | .decl d => ⟨0, d⟩ | .body b => ⟨1, b⟩)
+    (by intro a; cases a <;> rfl) (by decide)
+
+def pieceSource : (p : Out.Piece) → Form p.Source
+  | .decl _ => head
+  | .body b => body b.role
+
+/-- For `PETRICHOR_FRONT_PROBE`. -/
+def probe : Form ProbeInput :=
+  (((plain piece).dependent pieceSource).pair (plain Codec.word)).as fun p => (⟨p.piece, p.source⟩, p.node)
 
 def directive : Form Directive :=
   ((plain (Wire.declId.pair Codec.nat)).pair annotation).as fun d => ((d.owner, d.before), d.annotation)

@@ -335,6 +335,28 @@ TEST_CASE("a comment line goes with its block, by its column where blocks end") 
 
 // editor/gui/code_editor.cpp:1356-1371 (ed1daf0): the editor comments lines
 // out after their indentation, and empty ones at the start.
+// Spec 01 §1.1 item 2.
+TEST_CASE("doc comments right before a declaration stay so, whatever column they have") {
+	CHECK(formatted("func a():\n pass\n ## doc\nvar x\n") == "func a():\n\tpass\n\n\n## doc\nvar x\n");
+	CHECK(formatted("func a():\n pass\n # c\n ## doc\n ## more\nvar x\n") == "func a():\n\tpass\n\t# c\n\n\n## doc\n## more\nvar x\n");
+	CHECK(formatted("class A:\n func a():\n  pass\n  ## doc\n var x\n") == "class A:\n\tfunc a():\n\t\tpass\n\n\t## doc\n\tvar x\n");
+	// Not before a blank line, nor before what is no declaration.
+	CHECK(formatted("func a():\n pass\n ## doc\n\nvar x\n") == "func a():\n\tpass\n\t## doc\n\n\nvar x\n");
+	CHECK(formatted("func a():\n if b:\n  pass\n  ## doc\n c()\n") == "func a():\n\tif b:\n\t\tpass\n\t\t## doc\n\tc()\n");
+	CHECK(formatted("func a():\n b(func():\n  pass\n  ## doc\n , 2)\n") == "func a():\n\tb(func():\n\t\tpass\n\t\t## doc\n\t\t, 2)\n");
+}
+
+TEST_CASE("the first block says how wide a level is, also one in brackets") {
+	CHECK(formatted(" #c\nvar x=[\nfunc():\n pass]\n") == "\t#c\nvar x = [\n\tfunc():\n\t\tpass]\n");
+	CHECK(formatted("\t#c\nvar x = [\n\tfunc():\n\t\tpass]\n") == "\t#c\nvar x = [\n\tfunc():\n\t\tpass]\n");
+}
+
+TEST_CASE("formatting keeps the block at the end of a lambda on one line") {
+	for (const char *source : { "func f():\n\tvar x = func(): if a:\n\t\tpass\n\telif b:\n\t\tpass\n\telse:\n\t\tpass\n\tg()\n", "func f():\n\tg(func(): return func():\n\t\tpass\n\t.bind(1), 2)\n\tk()\n", "var x = func():\n\tpass\n: get = f\n", "var x = [func(): if a:\n\tpass\nelse:\n\tpass, 1]\n" }) {
+		CHECK(formatted(source) == source);
+	}
+}
+
 TEST_CASE("comment lines keep the levels they have beyond their block, as code commented out in the editor does") {
 	CHECK(formatted("extends Node\n"
 					"#var a := [\n"
@@ -395,8 +417,13 @@ TEST_CASE("formatting keeps line breaks, literals and the file's line breaks, an
 // old formatter trimmed only spaces and tabs from it (formatter.cpp:22-27,
 // 429-432), so a file whose lines end "\r\r\n" kept a carriage return in its
 // comments; the new comment token ends before it.
+// `1.x` would be a number (docs/spec/01 §1.3.2).
+TEST_CASE("a space stays between a number and a member of it") {
+	CHECK(formatted("var a = 1  .x\nvar b = 0xFF .x\nvar c = 1.5 .x + 1. .x\nvar d = 1e3 .x\n") == "var a = 1 .x\nvar b = 0xFF .x\nvar c = 1.5 .x + 1. .x\nvar d = 1e3.x\n");
+}
+
 TEST_CASE("a comment keeps a carriage return that does not end its line") {
-	CHECK(formatted("var a = 1\r\r\n# c\r\r\n") == "var a = 1\r\n# c\r\r\n");
+	CHECK(formatted("var a = 1 # b\r\r\n# c\r\r\n") == "var a = 1  # b\r\r\n# c\r\r\n");
 }
 
 // Architecture §2.1: real code. Run from the repository's root.

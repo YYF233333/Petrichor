@@ -6,7 +6,7 @@ Methods that a property names as its accessors (§2.2 point 4).
 
 namespace Check
 open Out Types
-open Front (DeclView Decl HostMember Item)
+open Front (DeclView Decl Head HostMember Item)
 
 section
 variable {σ : Type} [Info σ]
@@ -61,7 +61,7 @@ def accessor_2_2_4 (d : DeclId) (e : Decl) (at_ : UInt32) (set : Bool) (n : Name
     else fits ⟨.host (.method { f with static := false }), []⟩ []
   | _ => lacking
 
-def accessors_2_2_4 (d : DeclId) (e : Decl) (s : Source) : J σ Unit :=
+def accessors_2_2_4 (d : DeclId) (e : Decl) (s : Head) : J σ Unit :=
   .each <| s.accessors.filterMap fun
     | .named l set f => some (accessor_2_2_4 d e l.id set f.name)
     | _ => none

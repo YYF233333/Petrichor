@@ -116,22 +116,22 @@ def given_3_2_2 (d : DeclId) (e : Decl) (p : Part) : J σ (Option View) := do
 /-! ## The call -/
 
 /-- §3.2.2: the type of the part `p` of `d` for which the source has neither a type nor a value. A
-result is `void` if nothing gives it, and everything else needs a type. `at_` is the node of the
-parameter: the call gets it once `Front.Typing.omitted` has it. -/
-def omitted_3_2_2 (d : DeclId) (e : Decl) (p : Part) (at_ : UInt32) : J σ View := do
+result is `void` if nothing gives it, and everything else needs a type. `at_` is where a parameter
+stands. -/
+def omitted_3_2_2 (d : DeclId) (e : Decl) (p : Part) (at_ : Option Syntax.Loc) : J σ View := do
   match ← given_3_2_2 d e p, p with
   | some t, _ => return t
   | none, .result => return .void
   | none, .param i =>
     let some n := (e.params[i]?).bind (·.name) | .stop (.syntax d.file)
-    .refuse (.needsType n) (nameIn d at_)
+    .refuse (.needsType n) (nameIn d (at_.elim 0 (·.id)))
   | none, _ =>
     let some n := e.name | .stop (.syntax d.file)
     .refuse (.needsType n) (← placeOf d)
 
 end
 
-def solveOmitted (v : DeclView) (d : DeclId) (p : Part) (at_ : UInt32) : Answer (.type d p) :=
+def solveOmitted (v : DeclView) (d : DeclId) (p : Part) (at_ : Option Syntax.Loc) : Answer (.type d p) :=
   match v.decl? d with
   | none => { ans := none, because := [.syntax d.file] }
   | some e =>

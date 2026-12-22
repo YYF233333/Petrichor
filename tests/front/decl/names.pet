@@ -54,3 +54,9 @@ class Outer[T]:
 		pass
 struct Pair[A, A]: #! duplicate
 	var a: A
+signal twice(a: int, b: int, a: String) #! duplicate
+@abstract class Bodiless:
+	@abstract func twice(a: int, a: int) #! duplicate
+	@abstract func once(a: int, b: int)
+interface AsksTwice:
+	func twice(a: int, a: int) #! duplicate

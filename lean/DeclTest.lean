@@ -230,9 +230,7 @@ def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
         | _ => none
       (above <|> valueType v d e, [])
     | none, none =>
-      let node := match p with
-        | .param i => match m.source.params[i]? with | some p => p.loc.id | none => 0
-        | _ => 0
+      let node := match p with | .param i => (m.source.params[i]?).map (·.loc) | _ => none
       let a := solveOmitted v d p node
       (a.ans, a.diags)
   | .const c =>
