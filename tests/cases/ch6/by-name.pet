@@ -1,5 +1,22 @@
 # §6.3 and §6.5.2: what the engine reaches by name, and how it is answered.
+# Names that lead nowhere come through a parameter, since the checker looks at
+# those that are written in the call (§7.1.2).
 extends Node
+
+func reach(name: StringName) -> Variant:
+	return call(name)
+
+func reach_with(name: StringName, a: Variant) -> Variant:
+	return call(name, a)
+
+func reach_with_three(name: StringName, a: Variant, b: Variant, c: Variant) -> Variant:
+	return call(name, a, b, c)
+
+func read(name: StringName) -> Variant:
+	return get(name)
+
+func write(name: StringName, value: Variant) -> void:
+	set(name, value)
 
 enum Way { UP, DOWN }
 
@@ -51,24 +68,24 @@ func hidden() -> int:
 #> 6.3.1 6.3.2.1d 6.1.1b: any other method, or arguments that do not fit, and the call fails
 #> needs Godot
 #> call not_published()
-#>   ! CallFailed at `call("hidden")`
+#>   ! CallFailed at `call(name)`
 #> call wrong_kind()
-#>   ! CallFailed at `call("add", "x")`
+#>   ! CallFailed at `call(name, a)`
 #> call too_many()
-#>   ! CallFailed at `call("add", 1, 2, 3)`
+#>   ! CallFailed at `call(name, a, b, c)`
 #> call no_such_case()
-#>   ! CallFailed at `call("go", 5)`
+#>   ! CallFailed at `call(name, a)`
 @reflect func not_published() -> void:
-	print(call("hidden"))
+	print(reach("hidden"))
 
 @reflect func wrong_kind() -> void:
-	print(call("add", "x"))
+	print(reach_with("add", "x"))
 
 @reflect func too_many() -> void:
-	print(call("add", 1, 2, 3))
+	print(reach_with_three("add", 1, 2, 3))
 
 @reflect func no_such_case() -> void:
-	print(call("go", 5))
+	print(reach_with("go", 5))
 
 
 #> 6.1.2.2a 6.1.2.2b 6.1.2.2e: an array comes in as itself if its tag is the one asked for
@@ -77,7 +94,7 @@ func hidden() -> int:
 #>   3
 #>   [1, 2, 1]
 #> call untyped_array()
-#>   ! CallFailed at `call("total", bare)`
+#>   ! CallFailed at `call(name, a)`
 @reflect func typed_array() -> void:
 	var xs: Array[int] = [1, 2]
 	print(call("total", xs))
@@ -85,7 +102,7 @@ func hidden() -> int:
 
 @reflect func untyped_array() -> void:
 	var bare: Array = [1, 2]
-	print(call("total", bare))
+	print(reach_with("total", bare))
 
 
 #> 6.3.2.1b 6.3.1.2: properties by name go through their accessors, others and the struct itself have no name
@@ -100,7 +117,7 @@ func hidden() -> int:
 	print(get("hp"), " ", get("doubled"))
 	set("hp", 6)
 	print(hp)
-	print(get("hidden_value"), " ", get("hit"))
+	print(read("hidden_value"), " ", read("hit"))
 	print("hp" in self, " ", "hidden_value" in self)
 
 
@@ -109,9 +126,9 @@ func hidden() -> int:
 #> call refused()
 #>   5 10 3
 @reflect func refused() -> void:
-	set("hp", "text")
-	set("doubled", 1)
-	set("hidden_value", 9)
+	write("hp", "text")
+	write("doubled", 1)
+	write("hidden_value", 9)
 	print(hp, " ", doubled, " ", hidden_value)
 
 
@@ -123,8 +140,8 @@ func hidden() -> int:
 @reflect func leaves() -> void:
 	print(get("hit/damage"), " ", get("hit/at"))
 	set("hit/damage", 4)
-	set("hit/at", null)
-	set("hit/damage", "text")
+	write("hit/at", null)
+	write("hit/damage", "text")
 	print(hit)
 
 
@@ -164,13 +181,16 @@ class Second extends First:
 #> call as_published()
 #>   1 10
 #>   2 3
-#>   ! CallFailed at `s.call("moved", 1, 2)`
+#>   ! CallFailed at `n.call(name, 1, 2)`
 @reflect func as_published() -> void:
 	var s := Second.new()
 	s.queue_free()
 	print(s.call("moved", 1))
 	print(s.moved(2, Offset(y = 3)))
-	print(s.call("moved", 1, 2))
+	print(call_with_two(s, "moved"))
+
+func call_with_two(n: Node, name: StringName) -> Variant:
+	return n.call(name, 1, 2)
 
 
 class Dynamic extends Node:

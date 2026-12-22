@@ -59,12 +59,15 @@ class Ticks extends Node:
 #> needs Godot
 #> call virtual_by_name()
 #>   process 0.5
-#>   ! CallFailed at `t.call("_physics_process", 0.5)`
+#>   ! CallFailed at `n.call(name, 0.5)`
 @reflect func virtual_by_name() -> void:
 	var t := Ticks.new()
 	t.queue_free()
 	t.call("_process", 0.5)
-	t.call("_physics_process", 0.5)
+	call_on(t, "_physics_process")
+
+func call_on(n: Node, name: StringName) -> void:
+	n.call(name, 0.5)
 
 
 #> 6.3.4b: a bare signal answers with a code where a typed one fails
