@@ -66,6 +66,21 @@
 	print(clampi(7, 0, 3), " ", clampf(-0.5, 0.0, 1.0), " ", Vector2(3, -3).clamp(Vector2(0, 0), Vector2(1, 1)))
 
 
+#> 3.5.3c: with NAN, and with the limits the wrong way round, `minf` and `clampi` are other functions
+#> call edges()
+#>   nan 1.0 1.0 nan
+#>   nan 1.0 3.0 nan
+#>   1.0 nan 1.0 nan
+#>   1 1 1.0 nan 0.5
+#>   3 1 3.0 nan
+@reflect func edges() -> void:
+	print(min(NAN, 1.0), " ", min(1.0, NAN), " ", min(3.0, NAN, 1.0), " ", min(NAN, 3.0, 1.0))
+	print(max(NAN, 1.0), " ", max(1.0, NAN), " ", max(1.0, NAN, 3.0), " ", max(NAN, 1.0, 3.0))
+	print(minf(NAN, 1.0), " ", minf(1.0, NAN), " ", maxf(NAN, 1.0), " ", maxf(1.0, NAN))
+	print(clamp(2, 3, 1), " ", clamp(5, 3, 1), " ", clamp(0.5, 3.0, 1.0), " ", clamp(NAN, 0.0, 1.0), " ", clamp(0.5, NAN, 1.0))
+	print(clampi(2, 3, 1), " ", clampi(5, 3, 1), " ", clampf(0.5, 3.0, 1.0), " ", clampf(NAN, 0.0, 1.0))
+
+
 #> 3.5.3c: into a range, round and round
 #> call wrapped()
 #>   2 2 0 -1 2
