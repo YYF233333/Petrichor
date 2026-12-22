@@ -1,0 +1,88 @@
+# §6.4.1: values as data of the engine, and back.
+
+struct Hit:
+	var name: String
+	var damage: int = 1
+	var by: Hit2? = None
+
+struct Hit2:
+	var id: int
+
+enum Order { IDLE, MOVE(to: Vector2i, fast: bool) }
+
+enum Side { LEFT = 1, RIGHT = 2 }
+
+
+#> 3.1.2b 6.4.1f 6.4.1g 6.4.1h: structs and cases become dictionaries with all their fields
+#> call encoded()
+#>   { "name": "a", "damage": 1, "by": <null> }
+#>   { "$variant": "MOVE", "to": (1, 2), "fast": true }
+#>   { "$variant": "IDLE" }
+#>   { "$variant": "Err", "error": 3 }
+#>   2
+@reflect func encoded() -> void:
+	print(Variant(Hit(name = "a")))
+	print(Variant(Order.MOVE(fast = true, to = Vector2i(1, 2))))
+	print(Variant(Order.IDLE))
+	var bad: Result[int, int] = Err(3)
+	print(Variant(bad))
+	print(Variant(Side.RIGHT))
+
+
+#> 6.4.1i: only where nil could mean two things a layer is written down
+#> call layers()
+#>   <null>
+#>   7
+#>   <null>
+#>   { "$variant": "Some", "value": <null> }
+#>   { "$variant": "Some", "value": 7 }
+#>   Ok(Some(None))
+#>   Ok(None)
+@reflect func layers() -> void:
+	var none: int? = None
+	var one: int? = 7
+	print(Variant(none))
+	print(Variant(one))
+	var deep: int?? = None
+	print(Variant(deep))
+	deep = none
+	print(Variant(deep))
+	var v := Variant(deep)
+	deep = one
+	print(Variant(deep))
+	print(int??.try_from(v))
+	print(int?.try_from(null))
+
+
+#> 3.1.2c 6.4.1n 6.4.1o: decoding fills in defaults, takes whole floats for ints, and says no without an error
+#> call decoded()
+#>   Ok(Hit(name = "a", damage = 1, by = None))
+#>   Ok(Hit(name = "a", damage = 4, by = Some(Hit2(id = 5))))
+#>   false
+#>   false
+#>   true
+#>   false
+@reflect func decoded() -> void:
+	print(Hit.try_from({"name": "a", "more": 1}))
+	print(Hit.try_from({"name": "a", "damage": 4.0, "by": {"id": 5}}))
+	print(Hit.try_from({"damage": 4}).ok() != None)
+	print(int.try_from(2.5).ok() != None)
+	print(Side.try_from(2.0).ok() == Side.RIGHT)
+	print(Side.try_from(3).ok() != None)
+
+
+#> 6.4.1j 6.4.1m: an array that needs no change is shared, one that does is new
+#> call arrays()
+#>   [1, 2, 3]
+#>   [Some(1), None]
+#>   [1, 2]
+@reflect func arrays() -> void:
+	var ints: Array[int] = [1, 2]
+	var same := Array[int].try_from(ints).unwrap()
+	same.append(3)
+	print(ints)
+	print(Array[int?].try_from([1, null]).unwrap())
+	var floats: Array = [1.0, 2.0]
+	var whole := Array[int].try_from(floats).unwrap()
+	floats.clear()
+	print(whole)

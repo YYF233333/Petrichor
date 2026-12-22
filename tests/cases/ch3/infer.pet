@@ -1,0 +1,107 @@
+# §3.2 to §3.5 at run time: types that are worked out, where what is printed shows them.
+
+struct Hit:
+	var damage: int = 1
+
+signal left(x: int, y: int)
+signal right(x: int, z: int)
+
+func add_one(x: int) -> int:
+	return x + 1
+
+
+#> 3.5.4.2 3.5.4.3: the type of `reduce` is one that holds the start and every result
+#> call reduced()
+#>   0.0
+#>   [0.5, 1.0]
+#>   [Some(1), Some(2)]
+@reflect func reduced() -> void:
+	var xs := [1, 2]
+	print(xs.reduce(func(acc, v): return acc * 0.5, 0))
+	print(xs.map(func(x): return x / 2.0))
+	print(xs.map(func(x): return Some(x)))
+
+
+#> 3.2.1c 3.5.2.2a: what is added to an array is built for that array
+#> call added()
+#>   [0.5, 1.0]
+#>   [1.0, 0.5]
+#>   [0.5]
+@reflect func added() -> void:
+	var fs := [0.5]
+	print(fs + [1])
+	print([1] + fs)
+	print(fs + [])
+
+
+#> 3.2.4d 3.5.1e5: an array gives `%` its items, anything else is one item
+#> call formatted()
+#>   1-a
+#>   [1, 2]
+#>   1 2
+#>   [1, 2]
+#>   Hit(damage = 1)
+#>   ! FormatArgs at `"%s %s" % [1]`
+@reflect func formatted() -> void:
+	print("%d-%s" % [1, "a"])
+	print("%s" % [[1, 2]])
+	var pair: Array = [1, 2]
+	print("%s %s" % pair)
+	print("%s" % PackedInt32Array([1, 2]))
+	print("%s" % Hit())
+	print("%s %s" % [1])
+
+
+#> 3.2.4e 3.3.1b: the items of a literal are the arguments of `callv`, each for its parameter
+#> call by_literal()
+#>   1.0 a
+@reflect func by_literal() -> void:
+	var f := both
+	print(f.callv([1, "a"]))
+
+func both(x: float, name: StringName) -> String:
+	return str(x) + " " + name
+
+
+#> 3.3.2a: of the engine's constructors the one that fits best
+#> call constructors()
+#>   (1.0, 2.0)
+#>   (1.0, 2.0)
+#>   (1, -1)
+#>   [P: (0.0, 0.0), S: (1.0, 2.0)]
+@reflect func constructors() -> void:
+	print(Vector2(1, 2))
+	print(Vector2(Vector2i(1, 2)))
+	print(Vector2i(Vector2(1.7, -1.7)))
+	print(Rect2(0, 0, 1, 2))
+
+
+#> 3.3.1c 3.7.1.3: a function in a `Callable` variable is still called by its signature
+#> call in_callable()
+#>   3
+#>   2.0
+@reflect func in_callable() -> void:
+	var c: Callable = add_one
+	print(c.call(1) + 1)
+	c = func(x: float) -> float: return x
+	print(c.call(2))
+
+
+#> 3.4.3c: a record has the names of the signal, or numbers if two signals disagree
+#> call names()
+#>   (x = 1, y = 2)
+#>   (_0 = 1, _1 = 2)
+#>   (x = 5, y = 6)
+@reflect func names() -> void:
+	shows().detach()
+	left.emit(1, 2)
+	left.emit(1, 2)
+	right.emit(5, 6)
+
+async func shows() -> void:
+	print(await left)
+	var either := left if get_reference_count() > 0 else right
+	print(await either)
+	var kept := [left]
+	kept[0] = right
+	print(await kept[0])
