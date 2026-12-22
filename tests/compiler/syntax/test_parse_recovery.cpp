@@ -148,6 +148,18 @@ TEST_CASE("a bracket left open ends at the next line indented no deeper than its
 	CHECK(parsed.text(parsed.tree().first_child(call)) == "set_process");
 }
 
+// Also where the bracket stands on a line that a `\` joins to its statement's.
+TEST_CASE("a bracket left open in a method leaves the next one a method") {
+	for (const char *open : { "(", "[", "{", "a(", "\\\n[", "\\\n(", "\\\n  {", "1 + \\\n\\\n[" }) {
+		const std::string source = std::string("class C:\n func f():\n  var x = ") + open + "\n func g(): pass\n";
+		INFO(source);
+		const Parsed parsed(source);
+		CHECK(parsed.file->diagnostics.size() == 1);
+		const NodeIndex body = parsed.tree().slot(parsed.child(parsed.tree().root(), NodeKind::ClassDecl), syntax::slot::Class::Body);
+		CHECK(parsed.kinds(body) == Kinds{ NodeKind::FuncDecl, NodeKind::FuncDecl });
+	}
+}
+
 TEST_CASE("a function header left open still takes the body under it") {
 	const Parsed parsed("func f(a: int\n\tvar x := a\n\treturn\n");
 	CHECK(parsed.file->diagnostics.size() == 1);

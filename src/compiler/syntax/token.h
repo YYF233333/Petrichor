@@ -208,12 +208,12 @@ public:
 	// caret to a token. A binary search.
 	TokenIndex token_at(uint32_t p_offset) const;
 
-	// The parser's findings, before the array is shared: the line break
-	// `p_token` stands inside brackets and ends no logical line; the closing
-	// bracket `p_token` belongs to one that recovery took as closed before.
+	// Before the array is shared, the lexer finds that the closing bracket
+	// `p_token` closes none, and the parser that the line break `p_token` stands
+	// inside brackets and ends no logical line, or does after all.
+	void drop_bracket(TokenIndex p_token) { kinds_[p_token] = TokenKind::Invalid; }
 	void join_line(TokenIndex p_token) { kinds_[p_token] = TokenKind::LineGap; }
 	void split_line(TokenIndex p_token) { kinds_[p_token] = TokenKind::Newline; }
-	void drop_bracket(TokenIndex p_token) { kinds_[p_token] = TokenKind::Invalid; }
 
 	size_t heap_bytes() const;
 
@@ -242,6 +242,11 @@ double float_value(const TokenArray &p_tokens, TokenIndex p_token);
 // strings kept, line continuations removed, line breaks kept as written (spec
 // §2.2).
 std::string string_value(const TokenArray &p_tokens, TokenIndex p_token);
+// Where the line of code begins whose first syntax token is `p_first`: with it,
+// with a character before it that is no token, or with a line of only a backslash;
+// and the blanks before that.
+TokenIndex line_begin(const TokenArray &p_tokens, TokenIndex p_first);
+base::Span indentation_before(const TokenArray &p_tokens, TokenIndex p_first);
 // Whether a string token spans more than one line, for the rule of spec §2.2
 // that an error right after such a string names the line it starts on.
 bool spans_lines(const TokenArray &p_tokens, TokenIndex p_token);

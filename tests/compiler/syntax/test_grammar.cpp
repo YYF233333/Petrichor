@@ -378,7 +378,9 @@ TEST_CASE("types") {
 TEST_CASE("types and type arguments in expressions") {
 	check_values({
 			{ "(func(int) -> String)?.try_from(v)", "PostfixChain(TypeOperand((FuncType(Params=List(FuncTypeParam(int)) Return=String))?) .try_from CallLink(v))" },
-			{ "(async func())", "TypeOperand((FuncType{ASYNC}(Params=List)))" },
+			{ "(async func()).try_from(v)", "PostfixChain(TypeOperand((FuncType{ASYNC}(Params=List))) .try_from CallLink(v))" },
+			{ "(func() -> async?)?.try_from(v)", "PostfixChain(TypeOperand((FuncType(Params=List Return=async?))?) .try_from CallLink(v))" },
+			{ "first[(func())](fs)", "PostfixChain(first SubscriptLink(TypeOperand((FuncType(Params=List)))) CallLink(fs))" },
 			{ "(func(a: int) -> int: return a)", "Paren(Lambda:-(Params=List(Param:a(Type=int)) Return=int Body=Block(ReturnStmt(a))))" },
 			{ "first[func(int) -> bool](fs)", "PostfixChain(first TypeArgsLink(FuncType(Params=List(FuncTypeParam(int)) Return=bool)) CallLink(fs))" },
 			{ "first[async func(...int)](fs)", "PostfixChain(first TypeArgsLink(FuncType{ASYNC}(Params=List(FuncTypeParam{REST}(int)))) CallLink(fs))" },
@@ -398,6 +400,10 @@ TEST_CASE("types and type arguments in expressions") {
 			{ "a[0][1](x)", "2:8: expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
 			{ "f()[0](x)", "2:7: expected: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
 			{ "func(int) -> int", "2:17: expected: Expected \":\", found line break.\n" },
+			{ "(func())", "2:1: misplaced: A function type is no value; it stands before .try_from or among type arguments.\n" },
+			{ "[(func())?]", "2:2: misplaced: A function type is no value; it stands before .try_from or among type arguments.\n" },
+			{ "(func()).other()", "2:1: misplaced: A function type is no value; it stands before .try_from or among type arguments.\n" },
+			{ "f()[(func())]", "2:5: misplaced: A function type is no value; it stands before .try_from or among type arguments.\n" },
 	});
 }
 
@@ -476,6 +482,8 @@ TEST_CASE("what may be called, and super") {
 			{ "super.m[int](1)", "PostfixChain(super .m SubscriptLink(int) CallLink(1))" },
 			{ "super", "2:6: expected: Expected \"(\", as super only calls a method, found line break.\n" },
 			{ "super.m", "2:8: expected: Expected \"(\", as super only calls a method, found line break.\n" },
+			{ "super.m.n()", "2:8: expected: Expected \"(\", as super only calls a method, found \".\".\n" },
+			{ "super.m[int].n()", "2:13: expected: Expected \"(\", as super only calls a method, found \".\".\n" },
 			{ "super.m + 1", "2:9: expected: Expected \"(\", as super only calls a method, found \"+\".\n" },
 	});
 }
@@ -509,6 +517,7 @@ TEST_CASE("match as a pattern, and a value that begins like a constructor") {
 	const auto tree = [](const std::string &p_branch) { return "FuncDecl:f(Params=List Body=Block(MatchStmt(Subject=v Branches=List(MatchBranch(" + p_branch + " Body=Block(PassStmt))))))"; };
 	check_members({
 			{ branches("match when y"), tree("Patterns=List(ValuePattern(match)) Guard=y") },
+			{ branches("match when +y"), tree("Patterns=List(ValuePattern(match)) Guard=Unary:+(y)") },
 			{ branches("match"), tree("Patterns=List(ValuePattern(match))") },
 			{ branches("Vector2(1, 2).x"), tree("Patterns=List(ValuePattern(PostfixChain(Vector2 CallLink(1 2) .x)))") },
 			{ branches("Vector2(1, 2) when y"), tree("Patterns=List(ConstructorPattern(Type=Vector2 Parts=List(ValuePattern(1) ValuePattern(2)))) Guard=y") },
@@ -528,7 +537,23 @@ TEST_CASE("the arguments of annotations, and annotations before directives") {
 			{ "@warning_ignore(\"x\") @warning_ignore_start(\"y\")\nvar z\n", "Annotation:warning_ignore{PARENS}(\"x\") Annotation:warning_ignore_start{PARENS}(\"y\") VarDecl:z" },
 			{ "var a\n@export @warning_ignore_start(\"y\")\nvar z\n", "2:10: misplaced: @warning_ignore_start stands alone, so no annotation comes before it.\n" },
 			{ "@warning_ignore(\"x\") @abstract @abstract func f()\n", "FuncDecl:f(Annotations=List(Annotation:warning_ignore{PARENS}(\"x\") Annotation:abstract Annotation:abstract) Params=List)" },
-			{ "@export\nclass_name C\nvar x\n", "2:1: expected: Expected a declaration, found \"class_name\".\n" },
+			{ "@export\nclass_name C\nvar x\n", "1:2: misplaced: @export stands before a member, not before the class header.\n" },
+			{ "@warning_ignore(\"x\")\nclass_name D\nextends C\n", "1:2: misplaced: @warning_ignore stands before a member, not before the class header.\n" },
+			{ "@warning_ignore(\"x\") @tool\nextends C\n", "1:2: misplaced: @warning_ignore stands before a member, not before the class header.\n" },
+			{ "var x\n@warning_ignore(\"x\")\nextends C\n", "3:1: misplaced: \"extends\" belongs to the class header, before the members.\n" },
+			{ "@warning_ignore(\"x\")\n@export_group(\"g\")\nvar x\n", "2:2: misplaced: @export_group stands alone, so no annotation comes before it.\n" },
+			{ "@warning_ignore(\"x\")\n@warning_ignore_restore(\"y\")\n", "1:2: expected: @warning_ignore is for the declaration after it, and none follows.\n" },
+			{ "func f():\n\tpass\n\t@warning_ignore(\"x\")\n\t@warning_ignore_restore(\"y\")\n", "3:3: expected: @warning_ignore is for the statement after it, and none follows.\n" },
+			{ "func f(): @warning_ignore(\"x\")\n", "1:12: expected: @warning_ignore is for the statement after it, and none follows.\n" },
+			{ "@warning_ignore\nvar x\n", "1:16: expected: Expected \"(\", found line break.\n" },
+			{ "@warning_ignore()\nvar x\n", "1:17: expected: Expected the name of a warning, found \")\".\n" },
+			{ "@warning_ignore_start()\nvar x\n", "1:23: expected: Expected the name of a warning, found \")\".\n" },
+			{ "@export_group(\"a\"); var x\n", "1:19: expected: Expected a line break, found \";\".\n" },
+			{ "func f():\n\t@warning_ignore_start(\"a\"); pass\n", "2:28: expected: Expected a line break, found \";\".\n" },
+			{ "func f():\n\tpass; @warning_ignore_start(\"a\")\n\tpass\n", "2:9: misplaced: @warning_ignore_start stands on a line of its own.\n" },
+			{ "func f():\n\ta; if b:\n\t\t@warning_ignore_start(\"x\")\n\t\tpass\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(a) IfStmt(IfBranch(Condition=b Body=Block(Annotation:warning_ignore_start{PARENS}(\"x\") PassStmt)))))" },
+			{ "@abstract() func f()\n", "FuncDecl:f(Annotations=List(Annotation:abstract{PARENS}) Params=List)" },
+			{ "@abstract()\nclass C:\n\tpass\n", "ClassDecl:C(Annotations=List(Annotation:abstract{PARENS}) Body=Block(PassStmt))" },
 			{ "\"doc\"\n@warning_ignore_start(\"x\")\nclass_name C\n\"a\"\nextends D\n", "CommentString Annotation:warning_ignore_start{PARENS}(\"x\") ClassNameClause:C CommentString ExtendsClause(D)" },
 			{ "func f():\n\tpass; @warning_ignore(\"x\") pass\n\tif a: @warning_ignore(\"x\") pass\n", "FuncDecl:f(Params=List Body=Block(PassStmt Annotation:warning_ignore{PARENS}(\"x\") PassStmt IfStmt(IfBranch(Condition=a Body=Block(Annotation:warning_ignore{PARENS}(\"x\") PassStmt)))))" },
 			{ "func f():\n\t@warning_ignore(\"x\") @warning_ignore_start(\"y\")\n\tpass\n", "FuncDecl:f(Params=List Body=Block(Annotation:warning_ignore{PARENS}(\"x\") Annotation:warning_ignore_start{PARENS}(\"y\") PassStmt))" },
@@ -564,6 +589,7 @@ TEST_CASE("the bytes a file may have, numbers before a dot, and surrogates") {
 			{ "\xEF\xBB\xBFvar x=1\n", "VarDecl:x(Initializer=1)" },
 			{ "var x=1 \xEF\xBB\xBF\n", "1:9: expected: Expected a line break, found identifier.\n" },
 			{ "var\rx=1\n", "1:4: character: This carriage return ends no line without a line feed after it.\n" },
+			{ "var x=\\\n\r#c\n1\n", "2:1: character: This carriage return ends no line without a line feed after it.\n" },
 			{ "var x=1 # a\rb\r\n", "VarDecl:x(Initializer=1)" },
 	});
 	const std::string smile = "\"\xF0\x9F\x98\x80\"";

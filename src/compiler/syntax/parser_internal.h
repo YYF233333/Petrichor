@@ -45,7 +45,7 @@ public:
 	// Of the token at the cursor, or what the start of a line is there
 	// (lines.h), or of a later syntax token.
 	TokenKind peek() const { return lines_.peek(); }
-	TokenKind peek(uint32_t p_ahead) const { return tokens().kind(ahead(p_ahead)); }
+	TokenKind peek(uint32_t p_ahead) const { return kind(ahead(p_ahead)); }
 	bool at_kind(TokenKind p_kind) const { return peek() == p_kind; }
 	bool at_word(const char *p_word) const { return !lines_.at_edge() && tokens().is_word(at(), p_word); } // a contextual keyword (spec §2.2)
 	// Newline, Indent, Dedent or EndOfFile, or what ends the body of a lambda in
@@ -171,19 +171,22 @@ public:
 	TreeBuilder &builder() { return builder_; }
 	const TokenArray &tokens() const { return lexed_->tokens; }
 
-	// ---- Tokens further on, which are looked at and not taken. ----
-	TokenIndex ahead(uint32_t p_ahead) const;
-	// After the brackets that open at `p_open`, NO_TOKEN where they never close.
-	TokenIndex after_brackets(TokenIndex p_open) const;
-	// The token after the type path `A[T, U].B` whose first name is `p_token`, or
-	// NO_TOKEN where a bracket in it never closes. What the brackets hold is not
-	// looked at.
-	TokenIndex after_type_path(TokenIndex p_token) const;
-	// After a function type at `p_token`, perhaps in parentheses, or NO_TOKEN.
-	TokenIndex after_function_type(TokenIndex p_token) const;
-	// Whether a function type begins at `p_token`: `[async] func(...)`, then
+	// ---- Tokens further on, which are looked at and not taken (lines.h). ----
+	Ahead ahead(uint32_t p_ahead = 0) const;
+	TokenKind kind(const Ahead &p_at) const { return tokens().kind(p_at.at()); }
+	bool is_word(const Ahead &p_at, const char *p_word) const { return tokens().is_word(p_at.at(), p_word); }
+	// From the first name of a type path `A[T, U].B`, past it; false where a
+	// bracket in it never closes. What the brackets hold is not looked at.
+	bool skip_type_path(Ahead &r_at) const;
+	// Past a function type, perhaps in parentheses; false where none stands.
+	bool skip_function_type(Ahead &r_at) const;
+	// Whether a function type stands at `p_at`: `[async] func(...)`, then
 	// `-> T` or not, without the colon that makes it a lambda (spec 01 §1.4.2).
-	bool at_function_type(TokenIndex p_token) const;
+	// Among arguments or in parentheses, `p_enclosed` also takes one in more
+	// parentheses.
+	bool at_function_type(Ahead p_at, bool p_enclosed = false) const;
+	// Whether `A.B[T](` stands there: a constructor pattern or a call.
+	bool calls(Ahead p_at) const;
 
 private:
 	// A node being built and where the builder stood when it began, which
@@ -224,7 +227,7 @@ private:
 	void make_progress(TokenIndex p_before);
 
 	// The cursor.
-	std::string_view text_ahead(uint32_t p_ahead) const { return tokens().text(ahead(p_ahead)); }
+	std::string_view text_ahead(uint32_t p_ahead) const { return tokens().text(ahead(p_ahead).at()); }
 	// Before the colon of a branch a comma stands between its patterns.
 	bool at_outer() const { return lines_.at_outer() && !(patterns_ && lines_.peek() == TokenKind::Comma); }
 	static bool begins_expression(TokenKind p_kind);
@@ -260,12 +263,13 @@ private:
 	TreeBuilder::Done if_statement(const Start &p_node);
 	TreeBuilder::Done match_statement();
 	void match_branch();
-	bool calls(TokenIndex p_token) const;
 	bool call_line() const;
 
 	// Declarations.
 	TreeBuilder::Done annotation(TokenIndex &r_name);
 	void lone_annotation(bool p_statement, bool p_inline = false);
+	void end_of_items(const char *p_items);
+	void misplaced_clause();
 	void class_annotation(FileHeader &r_header);
 	bool abstract_is_members() const;
 	bool annotation_heads_class() const;
@@ -314,6 +318,8 @@ private:
 	// structure around it ends, more nesting past the limit follows from the
 	// same error (old `reported_at`).
 	uint32_t reported_level_ = 0;
+	// The last @warning_ignore whose statement or declaration has not come yet.
+	TokenIndex pending_ = NO_TOKEN;
 	// In the patterns or the guard of a branch.
 	bool patterns_ = false;
 	// How many `if`s have the cursor in a body on one line, each of which could

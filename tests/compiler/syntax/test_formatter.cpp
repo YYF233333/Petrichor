@@ -1,10 +1,10 @@
-// The port of tests/compiler/test_formatter.cpp and of check_formatting
-// (tests/compiler/conventions.cpp:294-312): inputs and expectations as they
-// were, only the calls changed.
+// The port of tests/compiler/test_formatter.cpp: inputs and expectations as
+// they were, only the calls changed.
 
 #include "base/support.h"
 #include "compiler/syntax/formatter.h"
 #include "doctest.h"
+#include "syntax/conventions.h"
 
 #include <memory>
 #include <string>
@@ -14,42 +14,12 @@ using namespace petrichor::tests;
 
 namespace {
 
-syntax::FormatResult format_text(const std::string &p_source) {
-	Tables tables;
-	return syntax::format(*parse_text(tables, p_source));
-}
-
-void check_idempotent(const std::string &p_formatted) {
-	const syntax::FormatResult again = format_text(p_formatted);
-	CHECK_MESSAGE((again.ok && again.text == p_formatted), "formatting again changes:\n", p_formatted);
-}
-
 std::string formatted(const std::string &p_source) {
-	const syntax::FormatResult result = format_text(p_source);
-	REQUIRE_MESSAGE(result.ok, result.error);
-	check_idempotent(result.text);
-	return result.text;
-}
-
-// A source without syntax errors formats, formatting it again changes
-// nothing, and the edits, applied from the last, give the result.
-void check_formatting(const std::string &p_source) {
 	Tables tables;
-	const std::shared_ptr<const syntax::ParsedFile> parsed = parse_text(tables, p_source);
-	if (parsed->has_errors()) {
-		return;
-	}
-	const syntax::FormatResult result = syntax::format(*parsed);
-	CHECK_MESSAGE(result.ok, result.error, " Formatting:\n", p_source);
-	if (result.ok) {
-		check_idempotent(result.text);
-		std::string edited = p_source;
-		const std::vector<base::CheckedEdit> edits = syntax::format_edits(p_source, result.text);
-		for (auto edit = edits.rbegin(); edit != edits.rend(); ++edit) {
-			edited.replace(edit->begin, edit->end - edit->begin, edit->new_text);
-		}
-		CHECK_MESSAGE(edited == result.text, "the edits of formatting give:\n", edited);
-	}
+	const syntax::FormatResult result = syntax::format(*parse_text(tables, p_source));
+	REQUIRE_MESSAGE(result.ok, result.error);
+	check_formatting(p_source);
+	return result.text;
 }
 
 } // namespace
@@ -408,7 +378,8 @@ TEST_CASE("formatting keeps line breaks, literals and the file's line breaks, an
 	CHECK(formatted("var a=1\r\nvar b=2\r\n") == "var a = 1\r\nvar b = 2\r\n");
 	CHECK(formatted("") == "");
 	CHECK(formatted("# Only a comment") == "# Only a comment\n");
-	const syntax::FormatResult broken = format_text("func f(:\n\tpass\n");
+	Tables tables;
+	const syntax::FormatResult broken = syntax::format(*parse_text(tables, "func f(:\n\tpass\n"));
 	CHECK_FALSE(broken.ok);
 	CHECK(broken.error == "The file has syntax errors.");
 }
@@ -422,8 +393,9 @@ TEST_CASE("a space stays between a number and a member of it") {
 	CHECK(formatted("var a = 1  .x\nvar b = 0xFF .x\nvar c = 1.5 .x + 1. .x\nvar d = 1e3 .x\n") == "var a = 1 .x\nvar b = 0xFF .x\nvar c = 1.5 .x + 1. .x\nvar d = 1e3.x\n");
 }
 
-TEST_CASE("a comment keeps a carriage return that does not end its line") {
-	CHECK(formatted("var a = 1 # b\r\r\n# c\r\r\n") == "var a = 1  # b\r\r\n# c\r\r\n");
+TEST_CASE("a comment keeps a carriage return between its characters, not at its end") {
+	CHECK(formatted("var a = 1 # b\rc\r\r\n# c\r \t\r\n") == "var a = 1  # b\rc\r\n# c\r\n");
+	CHECK(formatted("var a\n# b\r") == "var a\n# b\n");
 }
 
 // Architecture §2.1: real code. Run from the repository's root.

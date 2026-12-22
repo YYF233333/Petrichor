@@ -422,7 +422,8 @@ TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 		{ "(a.b)(x)", "PostfixChain(Paren(PostfixChain(a .b)) CallLink(x))" },
 		{ "((f))(x)", "PostfixChain(Paren(Paren(f)) CallLink(x))" },
 		// The brackets may hold a type argument (spec 01 §1.4.2).
-		{ "a[0](x)", "PostfixChain(a SubscriptLink(0) CallLink(x))" },
+		{ "a[b](x)", "PostfixChain(a SubscriptLink(b) CallLink(x))" },
+		{ "a[b.c[d]?](x)", "PostfixChain(a SubscriptLink(PostfixChain(b .c SubscriptLink(d) ?)) CallLink(x))" },
 	};
 	for (const auto &[source, tree] : calls) {
 		const auto file = expression_of(source);
@@ -430,6 +431,9 @@ TEST_CASE("a call follows only a name or a member, in parentheses or not") {
 	}
 	const std::pair<const char *, const char *> not_calls[] = {
 		{ "f()()", "1:4: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "a[0](x)", "1:5: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "a[b + 1](x)", "1:9: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
+		{ "a[b][c](x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
 		{ "a[0][1](x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
 		{ "(f())(x)", "1:6: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },
 		{ "(a + b)(x)", "1:8: \"(\" calls only a name, a member or what has type arguments; a function value is called with .call(...).\n" },

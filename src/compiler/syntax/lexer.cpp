@@ -349,20 +349,21 @@ TokenKind keyword_or_identifier(std::string_view p_word) {
 // open of its shape, and those after that one are never closed. Without such a
 // one it is the wrong one for the last one open on its line, or closes none.
 //
-// So a bracket that is not closed takes the closing one of those around it, far
-// down perhaps, which are then the ones never closed. Where that happens, the
-// second reading goes by the indentation too: the brackets that the first found
-// never closed end before a line of code that is indented no more than theirs and
-// begins with no closing bracket, and a closing bracket at the start of a line
-// closes one on a line indented as much as its own, if any is open.
+// So a bracket that is not closed takes the closing one of those of its shape
+// around it, and the outermost of them is the one found open. Where a text has
+// such ones, a second reading goes by the indentation, inside them alone: one
+// ends before a line of code that is indented no more than its own and begins
+// with no closing bracket, unless brackets in it are open that do close. And a
+// closing bracket at the start of a line closes one of a line indented as much,
+// if so many brackets after that one can be the ones not closed.
 class Pairing {
 public:
 	std::vector<Bracket> brackets;
 	std::vector<TokenIndex> unmatched;
 
 	// `p_brackets`: each with the number of its line.
-	Pairing(std::string_view p_source, const std::vector<TokenKind> &p_kinds, const std::vector<uint32_t> &p_offsets, const std::vector<std::pair<TokenIndex, uint32_t>> &p_brackets) :
-			source(p_source), kinds(p_kinds), offsets(p_offsets) {
+	Pairing(const TokenArray &p_tokens, const std::vector<std::pair<TokenIndex, uint32_t>> &p_brackets) :
+			tokens(p_tokens) {
 		for (const auto &[token, number] : p_brackets) {
 			line = number;
 			take(token);
@@ -377,17 +378,18 @@ public:
 		open.clear();
 		std::fill(std::begin(by_shape), std::end(by_shape), 0u);
 		bool line_begins = true;
-		for (TokenIndex token = 0; token < kinds.size(); token++) {
-			if (is_trivia(kinds[token])) {
+		for (TokenIndex token = 0; token < tokens.size(); token++) {
+			const TokenKind kind = tokens.kind(token);
+			if (is_trivia(kind)) {
 				continue;
 			}
 			if (line_begins) {
 				begin_line(token);
 			}
-			if (is_opening(kinds[token]) || is_closing(kinds[token])) {
+			if (is_opening(kind) || is_closing(kind)) {
 				take(token);
 			}
-			line_begins = kinds[token] == TokenKind::Newline;
+			line_begins = kind == TokenKind::Newline;
 		}
 	}
 
@@ -397,16 +399,14 @@ private:
 		size_t shape;
 		uint32_t line;
 		uint32_t width; // The indentation of its line, in the second reading.
+		bool doubtful; // The first reading found it never closed, and nothing has explained why.
 	};
 
-	std::string_view source;
-	const std::vector<TokenKind> &kinds;
-	const std::vector<uint32_t> &offsets;
+	const TokenArray &tokens;
 	std::vector<Open> open;
 	uint32_t by_shape[3] = {}; // How many of `open`.
 	std::vector<Bracket> first; // What the first reading found, in the second.
-	std::unordered_map<uint64_t, uint32_t> by_width; // How many of `open` have a shape and a width.
-	std::vector<size_t> doubtful; // The places in `open` of those that the first reading found never closed.
+	std::vector<size_t> doubtful[3]; // The places in `open` of the doubtful ones, by shape.
 	uint32_t line = 0; // The number of the line being read,
 	TokenIndex line_first = NO_TOKEN; // its first token,
 	uint32_t width = 0; // and its indentation, both in the second reading.
@@ -414,52 +414,67 @@ private:
 	static size_t shape_of(TokenKind p_kind) {
 		return p_kind == TokenKind::ParenOpen || p_kind == TokenKind::ParenClose ? 0 : (p_kind == TokenKind::BracketOpen || p_kind == TokenKind::BracketClose ? 1 : 2);
 	}
-	static uint64_t key(size_t p_shape, uint32_t p_width) { return uint64_t(p_width) * 3 + p_shape; }
 
 	void leave() {
-		by_shape[open.back().shape]--;
-		if (!first.empty()) {
-			by_width[key(open.back().shape, open.back().width)]--;
+		const Open &last = open.back();
+		by_shape[last.shape]--;
+		if (last.doubtful) {
+			doubtful[last.shape].pop_back();
 		}
 		open.pop_back();
-		if (!doubtful.empty() && doubtful.back() == open.size()) {
-			doubtful.pop_back();
-		}
 	}
 
 	void begin_line(TokenIndex p_token) {
 		line++;
 		line_first = p_token;
-		const uint32_t end = offsets[p_token];
-		width = 0;
-		while (width < end && (source[end - width - 1] == ' ' || source[end - width - 1] == '\t')) {
-			width++;
-		}
-		while (!is_closing(kinds[p_token]) && !doubtful.empty() && width <= open[doubtful.back()].width) {
-			for (const size_t place = doubtful.back(); open.size() > place;) {
-				leave();
-			}
+		width = indentation_before(tokens, p_token).size();
+		while (!is_closing(tokens.kind(p_token)) && !open.empty() && open.back().doubtful && width <= open.back().width) {
+			leave();
 		}
 	}
 
+	// At a closing bracket of `p_shape` that begins its line: the bracket whose
+	// line is indented as much, if the ones after it can all be never closed: each
+	// was found so, or takes the place of one of its shape that was. Else
+	// `open.size()`. The search is short, as every closing bracket makes one.
+	size_t opened_at_width(size_t p_shape) const {
+		const size_t none = open.size();
+		size_t others = 0;
+		for (size_t i = none, steps = 0; i-- > 0 && steps < 64; steps++) {
+			const Open &each = open[i];
+			if (each.shape == p_shape && each.width == width) {
+				return i;
+			}
+			if (!each.doubtful && (each.shape != p_shape || ++others > doubtful[p_shape].size())) {
+				return none;
+			}
+		}
+		return none;
+	}
+
 	void take(TokenIndex p_token) {
-		const size_t shape = shape_of(kinds[p_token]);
-		if (is_opening(kinds[p_token])) {
-			if (!first.empty()) {
-				by_width[key(shape, width)]++;
-				if (first[brackets.size()].close == NO_TOKEN) {
-					doubtful.push_back(open.size());
-				}
+		const TokenKind kind = tokens.kind(p_token);
+		const size_t shape = shape_of(kind);
+		if (is_opening(kind)) {
+			const bool doubt = !first.empty() && first[brackets.size()].close == NO_TOKEN;
+			if (doubt) {
+				doubtful[shape].push_back(open.size());
 			}
 			by_shape[shape]++;
-			open.push_back({ brackets.size(), shape, line, width });
+			open.push_back({ brackets.size(), shape, line, width, doubt });
 			brackets.push_back({ p_token, NO_TOKEN });
 			return;
 		}
-		if (p_token == line_first && by_width[key(shape, width)] > 0) {
-			while (open.back().shape != shape || open.back().width != width) {
+		const size_t aligned = p_token == line_first && !doubtful[shape].empty() ? opened_at_width(shape) : open.size();
+		// How many the first reading had closed and this one does not. As many of
+		// the doubtful ones get their closing brackets, this one perhaps first.
+		size_t explained = 0;
+		if (aligned < open.size()) {
+			while (open.size() - 1 > aligned) {
+				explained += !open.back().doubtful;
 				leave();
 			}
+			explained -= explained > 0 && open.back().doubtful;
 		} else if (by_shape[shape] > 0) {
 			while (open.back().shape != shape) {
 				leave();
@@ -470,6 +485,10 @@ private:
 		}
 		brackets[open.back().place].close = p_token;
 		leave();
+		for (; explained > 0 && !doubtful[shape].empty(); explained--) {
+			open[doubtful[shape].back()].doubtful = false;
+			doubtful[shape].pop_back();
+		}
 	}
 };
 
@@ -497,12 +516,12 @@ class Lexer : Scanner {
 	}
 
 	void pair_brackets() {
-		Pairing pairing(source, kinds, offsets, brackets);
+		Pairing pairing(result.tokens, brackets);
 		result.brackets = std::move(pairing.brackets);
 		for (const TokenIndex token : pairing.unmatched) {
-			kinds[token] = TokenKind::Invalid;
-			const uint32_t start = offsets[token];
-			error(start, start + 1, std::string("Unmatched \"") + source[start] + "\".", code::BRACKET);
+			const base::Span span = result.tokens.span(token);
+			error(span.begin, span.end, "Unmatched \"" + std::string(result.tokens.text(token)) + "\".", code::BRACKET);
+			result.tokens.drop_bracket(token);
 		}
 	}
 
@@ -604,7 +623,11 @@ class Lexer : Scanner {
 		advance();
 		while (!at_end() && rest_of_line_empty(at)) {
 			while (peek() == ' ' || peek() == '\t' || peek() == '\r') {
-				advance();
+				if (peek() == '\r') {
+					carriage_return();
+				} else {
+					advance();
+				}
 			}
 			if (peek() == '#') {
 				comment();
@@ -678,10 +701,10 @@ public:
 		}
 		end_line();
 		trivia(TokenKind::EndOfFile, at);
-		pair_brackets();
 		kinds.shrink_to_fit();
 		offsets.shrink_to_fit();
 		result.tokens = TokenArray(text, std::move(kinds), std::move(offsets));
+		pair_brackets();
 	}
 };
 

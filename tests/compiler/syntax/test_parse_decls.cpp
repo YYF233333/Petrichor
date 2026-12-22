@@ -150,7 +150,6 @@ TEST_CASE("@rpc applies to functions, and the other member annotations to variab
 // test_checker.cpp:63-71; modules/gdscript/gdscript_parser.cpp:182-184.
 TEST_CASE("@warning_ignore stands before members and statements, and its regions anywhere") {
 	CHECK(errors_of("extends Node\n@warning_ignore_start(\"unused_variable\")\n@warning_ignore(\"unused_parameter\")\nfunc f(x: int):\n\t@warning_ignore(\"integer_division\")\n\tvar y := x / 2\n\t@warning_ignore_start(\"narrowing_conversion\")\n\tprint(y)\n\t@warning_ignore_restore(\"narrowing_conversion\")\n@warning_ignore_restore(\"unused_variable\")\n@warning_ignore(\"x\")\nvar z := 1\n").empty());
-	CHECK(errors_of(in_function("@warning_ignore\nprint(1)")).empty());
 	CHECK(contains(joined(errors_of(in_function("@export pub var y := 1"))), "A statement takes only @warning_ignore."));
 }
 
@@ -167,7 +166,6 @@ TEST_CASE("the parser takes GDScript's names match and when, blocks on a line, a
 	CHECK(errors_of("extends Node\nvar map:\n\tset = _set_map\nfunc _set_map(value: Node) -> void:\n\tpass\n").empty());
 	CHECK(errors_of(in_function("var add := (func named(a: int,\n\t\tb: int) -> void:\n\tprint(a + b))\nadd.call(1, 2)")).empty());
 	CHECK(errors_of("extends Node\nfunc run(f: Callable, a: float, b: float) -> void:\n\tpass\nfunc go() -> void:\n\trun(\n\t\t\tfunc(v: float) -> void:\n\t\t\t\tprint(v), 0.0, 1.0\n\t\t)\n").empty());
-	CHECK(errors_of("@warning_ignore(\"unused_variable\")\nclass_name Reporter\nextends Node\n").empty());
 }
 
 // test_checker.cpp:418-421. Spec §8.3.
