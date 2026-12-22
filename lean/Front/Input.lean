@@ -41,7 +41,7 @@ structure Head where
   types : List Typing := []
 
 /-- The code of a body. Its form follows from what it is of. -/
-def Role.Tree : Role → Type
+def _root_.CoreK.Role.Tree : Role → Type
   | .func | .getter => Block
   -- `set(v)`: the parameter's name is in no declaration.
   | .setter => Params × Block
@@ -52,7 +52,7 @@ def Head.raws (h : Head) : List Raw :=
   h.typeParams.map Syntax.TypeParam.raw ++ h.extends_.toList.map Extends.raw ++ h.interfaces.map TypeExpr.raw ++
   h.types.filterMap fun | .written t => some t.raw | _ => none
 
-def Role.raws : (r : Role) → r.Tree → List Raw
+def _root_.CoreK.Role.raws : (r : Role) → r.Tree → List Raw
   | .func, b | .getter, b => [Stmt.rawPart b]
   | .setter, (ps, b) => [Param.rawPart ps, Stmt.rawPart b]
   | .init, e | .default _, e => [e.raw]

@@ -810,7 +810,7 @@ theorem typeSym_inj : TypeSymGoal := by
       have ke : e.kind = .enum_ := by
         by_cases c : e.kind = .enum_
         · exact c
-        · have := na.named d e h k (by simp [hp]) c
+        · have := na.named d e h (by simp [hp]) c
           simp [nn] at this
       exact List.mem_filter.mpr ⟨(ok.members p d).mpr ⟨e, h, hp⟩, by simp [h, ke, nn]⟩
     have a := List.idxOf_lt_length_of_mem (mem h k hp n)
@@ -855,5 +855,160 @@ theorem typeSym_ok : TypeSymOkGoal := by
     cases hs
     have := (ok.parent d e' p he hp).1
     simp [Sym.ok, Of.ok, typeName_ok ident (d := p) (by rw [this]; exact hd) ht]
+
+/-! ## Pieces of a file -/
+
+theorem steps_cons (ok : FactsOk v) {d p : DeclId} {e : Decl} (h : v.decl? d = some e) (hp : e.parent = some p) :
+    v.steps d = v.steps p ++ [v.step d] := by
+  have ne : v.around p ≠ [] := fun c => by have := around_self (v := v) p; rw [c] at this; cases this
+  simp [DeclView.steps, around_cons ok h hp, List.dropLast_cons_of_ne_nil ne]
+
+theorem steps_top {d : DeclId} {e : Decl} (h : v.decl? d = some e) (hp : e.parent = none) : v.steps d = [] := by
+  simp [DeclView.steps, around_top (v := v) (d := d) (fun e' p a b => by rw [h] at a; cases a; rw [hp] at b; cases b)]
+
+theorem steps_inj (ok : FactsOk v) (na : NamesApart v) (k : Nat) : ∀ {d d' : DeclId} {e e' : Decl},
+    d.path.toNat = k → v.decl? d = some e → v.decl? d' = some e' → d.file = d'.file → v.steps d = v.steps d' →
+    d = d' := by
+  induction k using Nat.strongRecOn with
+  | _ k ih =>
+    intro d d' e e' hk h h' f eq
+    cases hp : e.parent with
+    | none =>
+      cases hp' : e'.parent with
+      | none => exact na.one d d' e e' h h' hp hp' f
+      | some p' => rw [steps_top h hp, steps_cons ok h' hp'] at eq; simp at eq
+    | some p =>
+      cases hp' : e'.parent with
+      | none => rw [steps_cons ok h hp, steps_top h' hp'] at eq; simp at eq
+      | some p' =>
+        obtain ⟨pf, pl, pe, hpe, _⟩ := ok.parent d e p h hp
+        obtain ⟨pf', _, pe', hpe', _⟩ := ok.parent d' e' p' h' hp'
+        rw [steps_cons ok h hp, steps_cons ok h' hp'] at eq
+        obtain ⟨eqp, eqs⟩ := List.append_inj' eq rfl
+        have : p = p' := ih p.path.toNat (hk ▸ UInt32.lt_iff_toNat_lt.mp pl) rfl hpe hpe' (by rw [pf, pf', f]) eqp
+        subst this
+        have eqs := (List.cons.inj eqs).1
+        cases hn : e.name with
+        | some n =>
+          cases hn' : e'.name with
+          | none => simp [DeclView.step, h, h', hn, hn', hp'] at eqs
+          | some n' =>
+            simp only [DeclView.step, h, h', Option.bind_some, hn, hn', PathStep.name.injEq] at eqs
+            exact na.scope d d' e e' h h' (by simp [hp]) (by rw [hp, hp']) (by simp [hn])
+              (by rw [hn, hn', ok.texts d d' e e' n n' h h' hn hn' eqs])
+        | none =>
+          cases hn' : e'.name with
+          | some n' => simp [DeclView.step, h, h', hn, hn', hp] at eqs
+          | none =>
+            simp only [DeclView.step, h, h', Option.bind_some, hn, hn', hp, hp', PathStep.nameless.injEq,
+              DeclView.namelessIndex] at eqs
+            have mem {d : DeclId} {e : Decl} (h : v.decl? d = some e) (hp : e.parent = some p) (n : e.name = none) :
+                d ∈ (v.fact (.members p)).filter fun m =>
+                  (v.decl? m).any fun e => e.kind == .enum_ && e.name.isNone := by
+              have ke : e.kind = .enum_ := by
+                by_cases c : e.kind = .enum_
+                · exact c
+                · have := na.named d e h (by simp [hp]) c
+                  simp [n] at this
+              exact List.mem_filter.mpr ⟨(ok.members p d).mpr ⟨e, h, hp⟩, by simp [h, ke, n]⟩
+            have a := List.idxOf_lt_length_of_mem (mem h hp hn)
+            have b := List.idxOf_lt_length_of_mem (mem h' hp' hn')
+            rw [← List.getElem_idxOf a, ← List.getElem_idxOf b]
+            simp only [eqs]
+
+def PathStep.ok : PathStep → Bool
+  | .name s => isIdent s
+  | .nameless _ => true
+
+theorem segs_steps {a b : List PathStep} (ha : ∀ s ∈ a, s.ok = true) (hb : ∀ s ∈ b, s.ok = true)
+    (h : a.flatMap PathStep.segs = b.flatMap PathStep.segs) : a = b := by
+  have kw : "enum" ∈ keywords := by decide
+  induction a generalizing b with
+  | nil =>
+    cases b with
+    | nil => rfl
+    | cons t b => cases t <;> simp [PathStep.segs] at h
+  | cons s a ih =>
+    cases b with
+    | nil => cases s <;> simp [PathStep.segs] at h
+    | cons t b =>
+      have os := ha s (by simp)
+      have ot := hb t (by simp)
+      cases s <;> cases t <;> simp only [List.flatMap_cons, PathStep.segs, List.cons_append, List.nil_append, List.cons.injEq] at h
+      · rw [h.1, ih (fun s m => ha s (by simp [m])) (fun s m => hb s (by simp [m])) h.2]
+      · exact absurd (h.1 ▸ kw) (ident_keyword os)
+      · exact absurd (h.1.symm ▸ kw) (ident_keyword ot)
+      · rw [index_inj h.2.1, ih (fun s m => ha s (by simp [m])) (fun s m => hb s (by simp [m])) h.2.2]
+
+theorem segs_dots {a : List PathStep} (ha : ∀ s ∈ a, s.ok = true) : ∀ x ∈ a.flatMap PathStep.segs, '.' ∉ x.toList := by
+  intro x m
+  obtain ⟨s, hs, hx⟩ := List.mem_flatMap.mp m
+  have o := ha s hs
+  cases s with
+  | name n => simp only [PathStep.segs, List.mem_singleton] at hx; subst hx; exact ident_noDot o
+  | nameless i =>
+    simp only [PathStep.segs, List.mem_cons, List.not_mem_nil, or_false] at hx
+    rcases hx with rfl | rfl
+    · decide
+    · exact index_noDot i
+
+theorem stepsText_inj {a b : List PathStep} (ha : ∀ s ∈ a, s.ok = true) (hb : ∀ s ∈ b, s.ok = true)
+    (h : stepsText a = stepsText b) : a = b := by
+  have cls : "class" = join ["class"] := by decide
+  have one : ∀ x ∈ ["class"], '.' ∉ x.toList := by decide
+  have ne (s : PathStep) (ss : List PathStep) : (s :: ss).flatMap PathStep.segs ≠ [] := by cases s <;> simp [PathStep.segs]
+  have not_class {s : PathStep} {ss : List PathStep} (o : ∀ t ∈ s :: ss, t.ok = true)
+      (h : ["class"] = (s :: ss).flatMap PathStep.segs) : False := by
+    have os := o s (by simp)
+    cases s with
+    | name n =>
+      simp only [List.flatMap_cons, PathStep.segs, List.cons_append, List.cons.injEq] at h
+      exact ident_keyword os (h.1 ▸ (by decide : "class" ∈ keywords))
+    | nameless i => simp [PathStep.segs] at h
+  cases a with
+  | nil =>
+    cases b with
+    | nil => rfl
+    | cons t b => exact (not_class hb (join_inj one (segs_dots hb) (by simp) (ne t b) (cls.symm.trans h))).elim
+  | cons s a =>
+    cases b with
+    | nil => exact (not_class ha (join_inj one (segs_dots ha) (by simp) (ne s a) (cls.symm.trans h.symm))).elim
+    | cons t b => exact segs_steps ha hb (join_inj (segs_dots ha) (segs_dots hb) (ne s a) (ne t b) h)
+
+theorem piece_text_inj : PieceTextGoal := by
+  intro v ok na ident a b f decls h
+  have good (d : DeclId) : ∀ s ∈ v.steps d, s.ok = true := by
+    intro s m
+    simp only [DeclView.steps, List.mem_reverse, List.mem_map] at m
+    obtain ⟨x, _, rfl⟩ := m
+    unfold DeclView.step
+    split
+    · rename_i hn
+      obtain ⟨e, he, hn⟩ := Option.bind_eq_some_iff.mp hn
+      exact ident x e _ he hn
+    · rfl
+    · rfl
+  have decl {d d' : DeclId} (hd : (v.decl? d).isSome = true) (hd' : (v.decl? d').isSome = true) (f : d.file = d'.file)
+      (h : v.declText d = v.declText d') : d = d' := by
+    obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp hd
+    obtain ⟨e', he'⟩ := Option.isSome_iff_exists.mp hd'
+    exact steps_inj ok na _ rfl he he' f (stepsText_inj (good d) (good d') h)
+  have da := decls a (by simp)
+  have db := decls b (by simp)
+  cases a with
+  | decl d =>
+    cases b with
+    | decl d' => exact congrArg _ (decl da db f (Prod.mk.inj h).1)
+    | body b' => cases (Prod.mk.inj h).2
+  | body x =>
+    cases b with
+    | decl d' => cases (Prod.mk.inj h).2
+    | body y =>
+      obtain ⟨h₁, h₂⟩ := Prod.mk.inj h
+      have o := decl da db f h₁
+      cases x; cases y
+      simp only [Out.Piece.owner] at o
+      simp only [Option.some.injEq] at h₂
+      rw [o, h₂]
 
 end Front

@@ -101,36 +101,40 @@ def Piece.file : Piece → UInt32
   | .decl d => d.file
   | .body b => b.owner.file
 
-/-- A place in a piece. Ids are `Loc.id`. -/
-inductive Spot where
-  | node (id : UInt32)
-  /-- The name that the node writes: an `Ident`, the name of a `TypeSegment`, all
-  of an `Expr.name`, or a file's `class_name`. -/
-  | name (id : UInt32)
-  /-- The `i`-th operator that the node writes, from 0: of a `binary` any, of a
-  `unary`, `assign` or `typeTest` the only one. -/
-  | operator (id : UInt32) (i : UInt32)
-  deriving DecidableEq, Repr, Inhabited
-
-def Spot.id : Spot → UInt32
-  | .node id | .name id | .operator id _ => id
+/- A node in a piece, or a name or an operator that it writes. Ids are
+`Syntax.Loc.id`. The name of a node is an `Ident`, that of a `TypeSegment`, all
+of an `Expr.name`, or a file's `class_name`. A `binary` writes one or more
+operators, a `unary`, an `assign` and a `typeTest` one. -/
+export CoreK (Spot)
 
 structure Place where
   piece : Piece
   spot  : Spot
   deriving DecidableEq, Repr, Inhabited
 
-/-- What a diagnostic points to beside its own place. -/
-inductive Related where
+/-- What stands in a scene or resource file, by its number in `Fact.saved`. -/
+inductive SavedSpot where
+  /-- A node, or a resource inside the file. -/
+  | object (i : UInt32)
+  /-- What is stored for the property or exported leaf `key` of an object. -/
+  | given (i : UInt32) (key : String)
+  /-- The signal or the method that a connection names. -/
+  | signal (i : UInt32)
+  | method (i : UInt32)
+  /-- A member that an animation or a synchronizer names. -/
+  | use (i : UInt32)
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Where a report stands, and what else it points to. -/
+inductive Stand where
   | code (at_ : Place)
-  /-- The entry of the autoload `name` in project.godot (§2.1.1). -/
+  | saved (file : UInt32) (spot : SavedSpot)
+  /-- The entry of the autoload `name` in project.godot. -/
   | autoload (name : NameId)
-  /-- A scene, for a node that it lacks (§6.6.2). -/
-  | scene (file : UInt32)
   deriving DecidableEq, Repr, Inhabited
 
 /-- The place is in the trees. -/
-def Spot.on (rs : List Raw) : Spot → Bool
+def _root_.CoreK.Spot.on (rs : List Raw) : Spot → Bool
   | .node id => (Raw.find rs id).isSome
   | .name id => ((Raw.find rs id).bind Raw.name?).isSome
   | .operator id i => (Raw.find rs id).any fun n => i.toNat < n.operators
@@ -154,9 +158,11 @@ knows without. -/
 def Place.on (v : DeclView) (p : Piece) (rs : List Raw) (s : Place) : Bool :=
   s.known v || (decide (s.piece = p) && s.spot.on rs)
 
-def Related.on (v : DeclView) (p : Piece) (rs : List Raw) : Related → Bool
+/-- Of a place in a scene file or in project.godot, only C++ can tell that it is
+there. -/
+def Stand.on (v : DeclView) (p : Piece) (rs : List Raw) : Stand → Bool
   | .code s => s.on v p rs
-  | .autoload _ | .scene _ => true
+  | .saved .. | .autoload _ => true
 
 /-! ## Reasons -/
 

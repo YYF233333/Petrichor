@@ -61,6 +61,15 @@ structure Use where
   type   : Option View := none
   deriving DecidableEq, Inhabited
 
+/-- Where a name stands in a scene or resource file: what is stored for it is
+found by its name, so it is renamed with what it names. -/
+structure SavedUse where
+  spot   : SavedSpot
+  /-- `damage` in `hit/damage`. -/
+  cut    : Option (UInt32 × UInt32) := none
+  symbol : Symbol
+  deriving DecidableEq, Repr, Inhabited
+
 /-- What the code declares, and its type: a local that is assigned another type
 through narrowing keeps this one. A lambda's is its signature. It is not listed
 if its type has an error. -/
@@ -183,7 +192,7 @@ it names, or keeps what is below that. -/
 inductive Shows (H : Hier) (Δ : Env) : Ty → Ty → Prop where
   | refl (t : Ty) : Shows H Δ t t
   | some {s t : Ty} : Shows H Δ s t → Shows H Δ (.option s) t
-  | is_ {s t u : Ty} : t.isTarget = true → Testable H Δ s.peel.2 t → Shows H Δ t u → Shows H Δ s u
+  | is_ {s t r u : Ty} : CastsTo H Δ s t r → Shows H Δ t u → Shows H Δ s u
 
 /-- What a row says of its name. -/
 structure Use.True_ (v : DeclView) (Δ : Env) (rs : List Raw) (locals : List Local) (u : Use) : Prop where

@@ -21,18 +21,21 @@ inductive Code where
   | let_ (xs : List EVar) (e body : Code)
   | seq (a b : Code)
   | scope (name : String) (e : Code)
-  | op (o : Op) (es : List Code) (loc : String)
-  | await (e : Code) (loc : String)
+  | op (o : Op) (es : List Code) (loc : CoreK.Loc)
+  | await (e : Code) (loc : CoreK.Loc)
   | case (e : Code) (arms : List (String × List EVar × Code))
   | join (defs : List (Label × List JParam × Code)) (e : Code)
   | jump (h : Label) (es : List Code)
   | ret (es : List Code)
-  | fail (loc : String) (e : Code)
+  | fail (loc : CoreK.Loc) (e : Code)
   | replace (x : EVar) (e : Code)
   /-- Nothing is known of what stands here but `parts`, which run first, in
   order. It may do anything that code can do: assign, leave, not end. -/
   | gap (why : Reason) (parts : List Code)
   deriving Inhabited
+
+/-- Core-E still has its places as text. This goes when it takes `CoreK.Loc`. -/
+def locText (l : CoreK.Loc) : String := reprStr l
 
 /-! ## Without gaps -/
 
@@ -45,13 +48,13 @@ def Code.expr? : Code → Option CoreE.Expr
   | .let_ xs e body => return .let_ xs (← e.expr?) (← body.expr?)
   | .seq a b => return .seq (← a.expr?) (← b.expr?)
   | .scope name e => return .scope name (← e.expr?)
-  | .op o es loc => return .op o (← Code.exprs? es) loc
-  | .await e loc => return .await (← e.expr?) loc
+  | .op o es loc => return .op o (← Code.exprs? es) (locText loc)
+  | .await e loc => return .await (← e.expr?) (locText loc)
   | .case e arms => return .case (← e.expr?) (← Code.arms? arms)
   | .join defs e => return .join (← Code.defs? defs) (← e.expr?)
   | .jump h es => return .jump h (← Code.exprs? es)
   | .ret es => return .ret (← Code.exprs? es)
-  | .fail loc e => return .fail loc (← e.expr?)
+  | .fail loc e => return .fail (locText loc) (← e.expr?)
   | .replace x e => return .replace x (← e.expr?)
   | .gap .. => none
 

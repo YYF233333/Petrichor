@@ -114,6 +114,9 @@ theorem chain (s : SameBut c v w) (k : Nat) : ∀ d, v.chain (some c) k d = w.ch
 theorem hidden (s : SameBut c v w) (ds : List DeclId) : v.hidden (some c) ds = w.hidden (some c) ds := by
   simp only [DeclView.hidden, s.chain, s.walkBound, s.decl]
 
+theorem nowhere (s : SameBut c v w) (sc : Scope) (u : sc.under = some c) : v.nowhere sc = w.nowhere sc := by
+  simp only [DeclView.nowhere, u, s.hidden, s.around, s.facts]
+
 theorem put (s : SameBut c v w) (a : UInt32) (x : Named) (as : List Ty) : v.put a x as = w.put a x as := by
   have scene : v.hier.scene = w.hier.scene := by simp [Hier.scene, DeclView.hier, s.name]
   simp only [DeclView.put, s.arity, s.decl, scene]
@@ -132,7 +135,7 @@ mutual
 
 theorem resolve (s : SameBut c v w) (sc : Scope) (u : sc.under = some c) (f : Find) :
     (t : Written) → v.resolve sc f t = w.resolve sc f t
-  | .name a n => by unfold DeclView.resolve; simp only [s.meaning sc u, u, s.hidden, s.around]
+  | .name a n => by unfold DeclView.resolve; simp only [s.meaning sc u, s.nowhere sc u]
   | .preload a p => by unfold DeclView.resolve; simp only [s.facts, s.classNamed]
   | .member a t n => by unfold DeclView.resolve; simp only [s.resolve sc u f t, s.memberOf sc u]
   | .apply a t ts => by

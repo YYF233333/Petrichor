@@ -51,7 +51,7 @@ def entry (body : Code) : DraftEntry :=
 
 def rightDraft : Draft where
   sigma := default
-  entries := [entry (.scope "body" (.ret [.op (.make 0 "") [.atom (.lit (.int 1))] "L0_0_0"]))]
+  entries := [entry (.scope "body" (.ret [.op (.make 0 "") [.atom (.lit (.int 1))] (.code "Main.D.get" (some .func) (.node 4))]))]
   names := [s]
 
 /-! ## The body with errors -/
@@ -72,7 +72,7 @@ def wrongCode : Block :=
 def nowhere : Place := ⟨.body code, .name 3⟩
 
 def wrongOut : BodyOut where
-  diags := [⟨.undeclared (nameOf "Nowhere"), nowhere, []⟩]
+  diags := [⟨.undeclared (nameOf "Nowhere"), .code nowhere, []⟩]
   uses :=
     [⟨⟨8, none⟩, .decl broken, none⟩, ⟨⟨12, none⟩, .local 1, none⟩, ⟨⟨15, none⟩, .decl s, none⟩,
      ⟨⟨17, none⟩, .decl sA, some (.builtin .int)⟩]
@@ -83,7 +83,7 @@ def wrongDraft : Draft where
     [entry (.scope "body" (.let_ [0] (.gap (.here nowhere) [])
       (.let_ [1] (.gap (.item (.cls broken)) [])
         (.seq (.gap (.here nowhere) [])
-          (.ret [.op (.make 0 "") [.gap (.syntax 2) []] "L0_0_0"])))))]
+          (.ret [.op (.make 0 "") [.gap (.syntax 2) []] (.code "Main.D.get" (some .func) (.node 16))])))))]
   names := [s, broken]
 
 /-! ## Headers -/

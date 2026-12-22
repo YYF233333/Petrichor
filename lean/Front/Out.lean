@@ -1,14 +1,14 @@
 import Front.Ok
 import Front.Side
 import Front.Code
-import Front.Quiet
+import Front.Judge
 
 /-
 What each call of the front end gives back, and what holds of it.
 
 A call works out one item (`Answer`; for a body `BodyOut`), or takes all of one
 file (`FileOut`): it checks each declaration (`DeclOut`) and each body, and makes
-the file's Core-E. Each is a function of the view and the trees that it got, so
+the file's Core-E. A scene has a check of its own (`SavedOut`). Each is a function of the view and the trees that it got, so
 C++ keeps what a call gave as long as nothing changes that it asked for. When C++
 lacks an answer that a call asks for, it throws the result away and works that
 item out first (`Front.Solve`), so no result here says that it waits.
@@ -68,6 +68,13 @@ structure FileOut where
   program : Except (List Reason) CoreE.EProgram
   deriving Inhabited
 
+/-- The check of a scene or resource file (§6.6.1, §7.1.2), or of the autoloads:
+what it stores and names, against the scripts. -/
+structure SavedOut where
+  diags : List Diag := []
+  uses  : List SavedUse := []
+  deriving Inhabited
+
 def FileOut.allDiags (o : FileOut) : List Diag :=
   o.decls.flatMap (·.2.diags) ++ o.bodies.flatMap (·.2.diags) ++ o.diags
 
@@ -83,12 +90,15 @@ this:
   is not whole (`Syntax.Raw.isWhole`) is in one, and so is a declaration with
   something skipped among its members.
 
+Beside what is said here of one output, each call is `Quiet`: with its trees
+fixed, as a function of the view.
+
 Until the checker's part is proved, tests run `bodyChecks` on every output. -/
 
 /-- The reason holds: this call has reported an error at that place, the item's
 answer failed, or the parser has reported one. -/
 def Reason.holds (v : DeclView) (broken : UInt32 → Bool) (diags : List Diag) : Reason → Bool
-  | .here s => diags.any fun d => d.isError && d.at_ == s
+  | .here s => diags.any fun d => d.isError && d.at_ == .code s
   | .item i => i.failed (v.item i)
   | .syntax file => broken file
 
@@ -144,8 +154,7 @@ structure FileOk (v : DeclView) (broken : UInt32 → Bool) (file : UInt32) (rs :
   bodies : ∀ x ∈ o.bodies, ∃ d, (x.1, d) ∈ drafts ∧ BodyOk v broken x.1 (rs (.body x.1)) x.2 d
   /-- They were given when the bodies were worked out as items. -/
   summaries : ∀ x ∈ o.bodies, v.item (.body x.1) = x.2.summary
-  diags  : (o.diags.map Diag.key).Nodup ∧ ∀ d ∈ o.diags, d.at_.known v = true ∧
-             d.issue.fits d.at_.spot = true ∧ d.also.all (·.on v (.decl ⟨file, 0⟩) []) = true
+  diags  : (o.diags.map Diag.key).Nodup ∧ o.diags.all (·.on v (.decl ⟨file, 0⟩) []) = true
   /-- It has Core-E only without an error in the file and without a gap, and if
   every declaration that the code names is legal. -/
   ran    : ∀ p, o.program = .ok p → broken file = false ∧ (∀ d ∈ o.allDiags, d.isError = false) ∧
@@ -208,7 +217,7 @@ inductive Worked : List ((i : Item) × Answer i) → Prop where
       Worked done → (i.failed a.ans = true → a.diags.any Diag.isError = true ∨ a.because ≠ []) →
       (∀ w ∈ a.because, match w with
         | .item j => ∃ b, ⟨j, b⟩ ∈ done ∧ j.failed b.ans = true
-        | .here s => ∃ d ∈ a.diags, d.isError = true ∧ d.at_ = s
+        | .here s => ∃ d ∈ a.diags, d.isError = true ∧ d.at_ = .code s
         | .syntax _ => True) →
       Worked (⟨i, a⟩ :: done)
 
@@ -264,7 +273,7 @@ def _root_.Front.Item.owner : Item → DeclId
   | .loaded file => ⟨file, 0⟩
 
 /-- Where the file `from_` waits for `to`: `bodies` are those of the file. -/
-def loadPlaces (v : DeclView) (bodies : List BodyId) (to : UInt32) : List Related :=
+def loadPlaces (v : DeclView) (bodies : List BodyId) (to : UInt32) : List Stand :=
   bodies.flatMap fun b => ((v.item (.body b)).loads.filter (·.1 == to)).map fun l =>
     .code ⟨.body b, .node l.2⟩
 
@@ -276,7 +285,7 @@ def cycleDiags (v : DeclView) (bodies : UInt32 → List BodyId) (items : List It
     let also := match i, j with
       | .loaded f, .loaded g => loadPlaces v (bodies f) g
       | _, _ => if j.owner = i.owner then [] else [.code (declPlace v j.owner)]
-    (⟨.cycle items, declPlace v i.owner, also⟩ : Diag)
+    (⟨.cycle items, .code (declPlace v i.owner), also⟩ : Diag)
   all.foldr (init := []) fun d rest => d :: rest.filter (·.key != d.key)
 
 end Out
