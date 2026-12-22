@@ -52,7 +52,7 @@ def FindsOneGoal : Prop :=
 later one (§2.1.4 point 1). -/
 def Later (v : DeclView) (p : Site) (n : NameId) : Prop :=
   ∃ e t, v.decl? p.decl = some e ∧ e.kind = .case ∧ e.parent = some t ∧
-    (∀ m ∈ v.casesBefore p.decl, Named v n m = false) ∧ ∃ m ∈ v.fact (.members t), Named v n m = true
+    (∀ m ∈ v.casesBefore p.decl, isNamed v n m = false) ∧ ∃ m ∈ v.fact (.members t), isNamed v n m = true
 
 /-- What `bare` does with what a scope has. -/
 def Answers (v : DeclView) (s : St) (p : Site) (at_ : UInt32) (n : NameId) : Found → Prop

@@ -142,7 +142,7 @@ def MemberOf (v : DeclView) (n : NameId) (d : DeclId) (e : Decl) (m : Member) : 
   | .struct_ => ∃ x o, (v.fact (.named d n)).head? = some x ∧ v.decl? x = some o ∧ m = .script x o args
   | _ => False
 
-def Named (v : DeclView) (n : NameId) (d : DeclId) : Bool := (v.decl? d).any (·.name == some n)
+def isNamed (v : DeclView) (n : NameId) (d : DeclId) : Bool := (v.decl? d).any (·.name == some n)
 
 /-- What a scope has under a name. -/
 inductive Found where
@@ -154,7 +154,7 @@ not offer (§2.3 point 3). Of a type parameter and a member of one name, a value
 member (§2.3 point 6). -/
 inductive Has (v : DeclView) (n : NameId) : Scope → Found → Prop where
   | case {d m : DeclId} {e : Decl} :
-      (v.casesBefore d).find? (Named v n) = some m → v.decl? m = some e →
+      (v.casesBefore d).find? (isNamed v n) = some m → v.decl? m = some e →
       Has v n (.cases d) (.member (.script m e ((v.scopeIds m).map .param)))
   | own {d : DeclId} {e : Decl} {m : Member} :
       v.decl? d = some e → MemberOf v n d e m → Has v n (.own d) (.member m)
@@ -353,12 +353,12 @@ for one that stands before it (§2.1.4 point 1), `error` for itself or a later o
 def caseBefore (d : DeclId) (n : NameId) : J σ (Option (Except DeclId DeclId)) := ofFacts (fun v =>
     match v.decl? d with
     | some { kind := .case, parent := some t, .. } =>
-      match (v.casesBefore d).find? (Named v n) with
+      match (v.casesBefore d).find? (isNamed v n) with
       | some m => some (.ok m)
-      | none => ((v.fact (.members t)).find? (Named v n)).map .error
+      | none => ((v.fact (.members t)).find? (isNamed v n)).map .error
     | _ => none)
   fun v w f => by
-    have named : Named v n = Named w n := funext fun m => by simp only [Named, DeclView.decl?, f]
+    have named : isNamed v n = isNamed w n := funext fun m => by simp only [isNamed, DeclView.decl?, f]
     simp only [DeclView.casesBefore, named, DeclView.decl?, f]
 
 /-- `n(...)`: a function of the language or the engine goes before everything that is
