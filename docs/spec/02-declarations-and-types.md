@@ -158,7 +158,7 @@
 | `@reflect` | 实例 `var`、`func`、`signal` | 显式向 Godot 宿主开放按名反射读写、调用或信号查找（签名须具原生跨界表示，见 §6.1、§6.3） |
 | `@export` 及 `@export_*` 系列 | 实例 `var`（分组指令独占声明行） | 涵盖 `@export`、`@export_storage`（仅存档不展示）、`@export_custom`、`@export_tool_button`（在检查器中显示按钮，见 §7.1.1）、分组指令 `@export_category` / `@export_group` / `@export_subgroup` 及目标 Godot 版本的标准 `@export_*` 提示参数与适用类型（结构体自动按 `/` 递归展开为静态叶子属性，提示本身不缩小语言静态类型域亦不免除入境验收，见 §6.5）。`@export_tool_button` 要求文件标 `@tool`，且成员类型为可不带实参调用的同步函数或裸 `Callable`，不符时报编译错误 |
 | `@rpc(...)` | 节点实例 `func` | 声明多人网络 RPC 方法并开放该名字的按名接收；前三个可选参数任意顺序从 `{authority, any_peer}`、`{call_remote, call_local}`、`{reliable, unreliable, unreliable_ordered}` 各取至多一项，第四个可选参数为整数通道（默认依次为每组首项及通道 `0`） |
-| `@warning_ignore(...)` | 声明或语句前 | 按诊断名抑制紧邻声明或语句上的警告/提示（不可抑制编译错误）；未命中任何实际警告时发出 `unused_ignore` 提示。`@warning_ignore_start(...)` 抑制它之后的所列诊断，直到写有同一诊断名的 `@warning_ignore_restore(...)`，没有时到文件末尾。对已在抑制的诊断名再写 `start`，或对不在抑制的写 `restore`，报编译错误 |
+| `@warning_ignore(...)` | 声明或语句前 | 按诊断名抑制紧邻声明或语句上的警告/提示（不可抑制编译错误）；未命中任何实际警告时发出 `unused_ignore` 提示。它管不到里面的块：函数只算到形参与返回类型，类、结构体与接口只算到块前，变量只算到初始值，`if`、`while`、`for`、`match` 只算到条件、迭代源或主体；其他语句整条都算，连同其中的 lambda。例如标在函数前时，函数体里的警告照常发出。`@warning_ignore_start(...)` 抑制它之后的所列诊断，直到写有同一诊断名的 `@warning_ignore_restore(...)`，没有时到文件末尾。对已在抑制的诊断名再写 `start`，或对不在抑制的写 `restore`，报编译错误 |
 
 ---
 

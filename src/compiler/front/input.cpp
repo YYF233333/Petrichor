@@ -333,6 +333,10 @@ std::vector<wire::Item> ScriptInputs::heads(uint32_t p_file) const {
 			found.push_back({ I::Params{ id } });
 		}
 	}
+	// After what they ask for, so that few of them are begun twice.
+	for (const auto &[id, place] : decls_->declarations(p_file)) {
+		found.push_back({ I::Legal{ id } });
+	}
 	return found;
 }
 

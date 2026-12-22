@@ -106,7 +106,8 @@ void check_wire(const std::string &p_text, bool p_parts, WireRecord &r_record, s
 	check(tree.root(), TreePart::File);
 	r_record.inputs(*parsed.file, parsed.names, p_parts);
 	if (p_parts) {
-		for (const compiler::outline::BodyRef &body : compiler::outline::build_outline(*parsed.file, parsed.tables.tables)->bodies) {
+		const std::shared_ptr<const compiler::outline::Outline> outline = compiler::outline::build_outline(*parsed.file, parsed.tables.tables);
+		for (const compiler::outline::BodyRef &body : outline->bodies) {
 			check(body.root, part_of_role(body.id.role));
 		}
 		for (NodeIndex node = 0; node < tree.size(); node++) {

@@ -309,34 +309,39 @@ private theorem held_add {x : VarId} {held : List (Nat × VarId)} (hw : WF c s) 
     · exact List.mem_cons_of_mem _ (hsub h)
     · exact List.mem_cons.mpr (.inl (List.mem_singleton.mp h))
 
+/-- `x` takes the place of `y` among holdings that remain. -/
+private theorem held_rename {x : VarId} {held : List (Nat × VarId)} (hw : WF c s) (hx : x ∉ c.live)
+    (sub : held.Sublist c.held) (y : VarId) :
+    HeldFrom c x (held.map fun (l, v) => (l, if v == y then x else v)) := by
+  let f := fun v : VarId => if v == y then x else v
+  have subset := (sub.map Prod.snd).subset
+  have ne : ∀ v ∈ held.map Prod.snd, v ≠ x := fun v hv he => hx (mem_live_held (he ▸ subset hv))
+  have eq : (held.map fun (l, v) => (l, f v)).map Prod.snd = (held.map Prod.snd).map f := by
+    simp only [List.map_map]; rfl
+  change ((held.map fun (l, v) => (l, f v)).map Prod.snd).Nodup ∧ (held.map fun (l, v) => (l, f v)).map Prod.snd ⊆ _
+  rw [eq]
+  constructor
+  · apply List.pairwise_map.mpr
+    apply List.Pairwise.imp_of_mem _ ((sub.map Prod.snd).nodup hw.held)
+    intro v w hv hw' n
+    have hvx := ne v hv
+    have hwx := ne w hw'
+    simp only [f, beq_iff_eq]
+    split <;> split <;> grind
+  · intro v hv
+    obtain ⟨w, hw', rfl⟩ := List.mem_map.mp hv
+    unfold f
+    split
+    · exact List.mem_cons_self
+    · exact List.mem_cons_of_mem _ (subset hw')
+
 private theorem held_full {x : VarId} (hw : WF c s) (hx : x ∉ c.live) (a : Atom) :
     HeldFrom c x (fullHeld c.held x a) := by
   cases a with
   | lit _ => exact held_same hw x
   | var y =>
-    let f := fun v : VarId => if v == y then x else v
-    change ((c.held.map fun p => (p.1, f p.2)).map Prod.snd).Nodup ∧
-      (c.held.map fun p => (p.1, f p.2)).map Prod.snd ⊆ _
-    have ne : ∀ v ∈ c.held.map Prod.snd, v ≠ x := by
-      intro v hv he
-      exact hx (mem_live_held (he ▸ hv))
-    have eq : (c.held.map fun p => (p.1, f p.2)).map Prod.snd = (c.held.map Prod.snd).map f := by
-      simp only [List.map_map]; rfl
-    rw [eq]
-    constructor
-    · apply List.pairwise_map.mpr
-      apply List.Pairwise.imp_of_mem _ hw.held
-      intro v w hv hw' n
-      have hvx := ne v hv
-      have hwx := ne w hw'
-      simp only [f, beq_iff_eq]
-      split <;> split <;> grind
-    · intro v hv
-      obtain ⟨w, hw', rfl⟩ := List.mem_map.mp hv
-      unfold f
-      split
-      · exact List.mem_cons_self
-      · exact List.mem_cons_of_mem _ hw'
+    rw [fullHeld, refineS_one]
+    exact held_rename hw hx (List.Sublist.refl _) y
 
 private theorem wf_ret {gam : Array (Option Atom)} {loans : List (VarId × VarId)} {held : List (Nat × VarId)}
     {x : VarId}
@@ -506,6 +511,94 @@ private theorem view_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId}
   · intro sf hn ht code
     exact .view hc kind hn ht (fun h => by simp_all) code
 
+private theorem needFits_ok {ts : List TyId} {what : String} (h : needFits cx as ts what s = .ok ((), t)) :
+    as.length = ts.length ∧ t = s := by
+  unfold needFits at h
+  obtain ⟨he, hfor⟩ := need_bind_ok h
+  obtain ⟨_, u, loop, endLoop⟩ := bind_ok hfor
+  refine ⟨eq_of_beq he, (pure_ok endLoop).2.symm.trans (for_ok loop ?_)⟩
+  rintro ⟨a, ty⟩ _ z w hstep
+  obtain ⟨ok, v', ha, hneed⟩ := bind_ok hstep
+  exact (pure_ok (need_bind_ok hneed).2).2.symm.trans (fits_state ha)
+
+private theorem make_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId} {tag : String}
+    (hc : c.ctl = .exec (.make ty tag) l as) (ih : ∀ d, GenLt cx d c → GenOk cx d) : GenOk cx c := by
+  intro s ss ed t hs hw _ hg
+  rw [exec_eq hc, gen.eq_def] at hg
+  dsimp only at hg
+  cases hm : cx.sig.making ty (makeName tag) as.length with
+  | none => rw [hm] at hg; contradiction
+  | some m =>
+  obtain ⟨tagK, tys⟩ := m
+  simp only [hm] at hg
+  obtain ⟨⟨⟩, w, ha, h1⟩ := bind_ok hg
+  obtain ⟨len, rfl⟩ := needFits_ok ha
+  obtain ⟨parts, h2⟩ := need_bind_ok h1
+  obtain ⟨x, u, hfr, hbody⟩ := bind_ok h2
+  obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
+  let d := makeCfg cx c ty x as
+  refine op_ok (gam := d.gam) (loans := d.loans) (held := d.held) wrap hf hc rfl ih hs hw hfr hgen
+    (forget_names c _) ?_ (.pure x ty (opRef (makeName tag) noRef) as.toArray)
+    (fun _ hn ht code => .make hc hm len parts hn ht code) hend
+  intro hx
+  simp only [d, makeCfg]
+  split
+  · exact held_rename hw hx List.filter_sublist _
+  · split
+    · exact held_add hw hx (List.Sublist.refl _)
+    · exact held_same hw x
+
+private theorem field_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {ty : TyId} {f : String}
+    (hc : c.ctl = .exec (.field ty f) l as) (ih : ∀ d, GenLt cx d c → GenOk cx d) : GenOk cx c := by
+  intro s ss ed t hs hw _ hg
+  rw [exec_eq hc, gen.eq_def] at hg
+  dsimp only at hg
+  rcases as with _ | ⟨a, _ | ⟨_, _⟩⟩ <;> try contradiction
+  dsimp only at hg
+  obtain ⟨aty, v, ha, h1⟩ := bind_ok hg
+  have := atom_state ha
+  subst v
+  cases hm : cx.sig.fieldAt ty (fieldOp f) with
+  | none => rw [hm] at h1; contradiction
+  | some m =>
+  obtain ⟨i, part⟩ := m
+  simp only [hm] at h1
+  obtain ⟨_, h2⟩ := need_bind_ok h1
+  obtain ⟨_, h3⟩ := need_bind_ok h2
+  obtain ⟨x, u, hfr, hbody⟩ := bind_ok h3
+  obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
+  let d := lentCfg cx c (cx.sig.lentTy part) x a
+  exact op_ok (gam := d.gam) (loans := d.loans) (held := d.held) wrap hf hc rfl ih hs hw hfr hgen
+    (List.Subset.refl _) (fun _ => held_same hw x)
+    (.pure x (cx.sig.lentTy part) { name := fieldOp f, args := #[ty], ref := noRef } #[a])
+    (fun _ hn ht code => .field hc hm hn ht code) hend
+
+private theorem borrow_ok (wrap : GenWrapGoal) (hf : GenFreshGoal)
+    (hc : c.ctl = .exec .borrow l as) (ih : ∀ d, GenLt cx d c → GenOk cx d) : GenOk cx c := by
+  intro s ss ed t hs hw _ hg
+  rw [exec_eq hc, gen.eq_def] at hg
+  dsimp only at hg
+  rcases as with _ | ⟨a, _ | ⟨_, _⟩⟩ <;> try contradiction
+  dsimp only at hg
+  obtain ⟨aty, v, ha, h1⟩ := bind_ok hg
+  have := atom_state ha
+  subst v
+  obtain ⟨hb, h2⟩ := need_bind_ok h1
+  obtain ⟨x, u, hfr, hbody⟩ := bind_ok h2
+  obtain ⟨⟨ss', ed'⟩, z, hgen, hend⟩ := bind_ok hbody
+  simp only [Bool.and_eq_true, bne_iff_ne] at hb
+  obtain ⟨b, kind⟩ : ∃ b, cx.sig.kindOf (cx.sig.tyIdOf (.borrow aty)) = .ref b := by
+    have := hb.2
+    unfold Program.isBorrow at this
+    split at this
+    · exact ⟨_, ‹_›⟩
+    · cases this
+  let d := lentCfg cx c (cx.sig.tyIdOf (.borrow aty)) x a
+  exact op_ok (gam := d.gam) (loans := d.loans) (held := d.held) wrap hf hc rfl ih hs hw hfr hgen
+    (List.Subset.refl _) (fun _ => held_same hw x)
+    (.pure x (cx.sig.tyIdOf (.borrow aty)) (opRef "borrow" noRef) #[a])
+    (fun _ hn ht code => .borrow hc kind hn ht code) hend
+
 private theorem prim_ok (wrap : GenWrapGoal) (hf : GenFreshGoal) {q : Prim}
     (hc : c.ctl = .exec (.prim q) l as) (ih : ∀ d, GenLt cx d c → GenOk cx d) : GenOk cx c := by
   intro s ss ed t hs hw _ hg
@@ -594,6 +687,9 @@ theorem genOk_op_inline : GenStep Op1Cfg := by
     | full ty => exact full_ok wrapChecks_ok gen_fresh hc ih
     | empty ty => exact empty_ok wrapChecks_ok gen_fresh hc ih
     | view ty => exact view_ok wrapChecks_ok gen_fresh hc ih
+    | make ty tag => exact make_ok wrapChecks_ok gen_fresh hc ih
+    | field ty f => exact field_ok wrapChecks_ok gen_fresh hc ih
+    | borrow => exact borrow_ok wrapChecks_ok gen_fresh hc ih
     | swapIn id => exact swapIn_ok wrapChecks_ok gen_fresh hc ih
     | swapOut id => exact swapOut_ok wrapChecks_ok gen_fresh hc ih
     | _ => simp [Op1Cfg, hc] at ho

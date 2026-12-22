@@ -1,4 +1,4 @@
-105 files, 2213 calls, 32 made again
+105 files, 3716 calls, 148 made again
 language/accessor_check.pet:20: misplaced at `async`: A setter or getter cannot be async.
 language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
 language/coroutine_check.pet:34: undeclared at `CoroutineBridge`: There is no type "CoroutineBridge" here.
@@ -29,8 +29,5 @@ language/inherit_child.pet:43: override at `deep_count`: "deep_count" can return
 language/inherit_child.pet:45: override at `counted`: Parameter 1 of "counted" does not take everything that the function it overrides or implements takes.
 language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" can return something that the function it overrides or implements does not promise.
 language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" can return something that the function it overrides or implements does not promise.
-language/iteration_check.pet:12: needs_type at `iter`: Write the type of "iter", as in "iter: int".
-language/iteration_check.pet:16: needs_type at `iter`: Write the type of "iter", as in "iter: int".
-language/iteration_check.pet:23: needs_type at `iter`: Write the type of "iter", as in "iter: int".
 language/static_child.pet:11: inherited at `label`: "StaticCheck", which this class extends, already has "label". Choose another name.
 language/values_check.pet:293: no_file at `("gradient.tres")`: There is no file "gradient.tres".

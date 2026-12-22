@@ -21,7 +21,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 
 variable {s : UInt32} {t : Nat} {cv z : VarId} {n : PlanNext} {next : SPlanNext} {co : Cfg}
 
-private theorem sync_go (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+private theorem sync_go (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store) (hstack : ks.stack = [fr])
     (hrun : ks.status = .run) (hc : c.ctl = .plan cv s next)
     (hn : PlanRel (Match.ctx σ st c fr) n next) (tags : ∀ ev ∈ (Ctl.plan 0 0 n).evs, ev.Below st.tags)
@@ -52,7 +52,7 @@ private theorem sync_go (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W e
 /-- The static check can be present even in a synchronous run. Only that
 case needs a Core-K step to reach the code for the continuation. -/
 private theorem checked_step {src : State}
-    (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+    (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store) (hstack : ks.stack = [fr])
     (hrun : ks.status = .run)
     (hk : KontOk cx ke T W (Match.ctx σ st c fr) st.kont { c with ctl := .ret [] } vs)
@@ -414,7 +414,7 @@ private theorem append_tags {f : CoreE.Frame} {v : EV} (M : Match cx ke T W eid 
     exact hv
 
 private theorem done_step {src : State} {rest : List (Nat × VarId)}
-    (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+    (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store) (hstack : ks.stack = [fr])
     (hrun : ks.status = .run)
     (hk : KontOk cx ke T W (Match.ctx σ st c fr) st.kont { c with ctl := .ret [] } vs)
@@ -427,7 +427,7 @@ private theorem done_step {src : State} {rest : List (Nat × VarId)}
   checked_step (n := .done evs) (next := .done as) S A hs hstore hstack hrun hk hv tags
     ⟨rest, ok, rfl⟩ code step (by rw [afterSize, Nat.zero_add]; exact hlt)
 
-private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ st c fr vs)
+private theorem pop_step (S : Setting cx ke T W eid es) (M : Match cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store) (hstack : ks.stack = [fr])
     (hrun : st.status = .run) (he : st.ctl = .ret evs) (hn : ∀ b l r, c.sk ≠ .out b l :: r)
     (hp : ∀ f tail, st.kont = f :: tail → holdingFrame f) :
@@ -546,7 +546,7 @@ private theorem pop_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
   | jumpNext _ k | retNext _ k => rw [k] at shape; contradiction
   | _ => simp only [hc, reduceCtorEq] at *
 
-private theorem zero_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ st c fr vs)
+private theorem zero_step (S : Setting cx ke T W eid es) (M : Match cx ke T W eid σ st c fr vs)
     (hs : st.status = ks.status) (hstore : st.store = ks.store) (hstack : ks.stack = [fr])
     (hrun : st.status = .run) {e : Expr} (he : st.ctl = .eval e)
     (hz : e = .ret [] ∨ ∃ l, e = .jump l []) :
@@ -589,7 +589,7 @@ theorem step_hold_pop :
         ∃ vs, st.ctl = .ret vs ∧ st.kont = []) ∧
       CaseGoal fun _ st => st.ctl = .eval (.ret []) ∨ ∃ h, st.ctl = .eval (.jump h []) := by
   constructor
-  · rintro cx ke T W eid es h σ st tr c fr vs ⟨ks, tr'⟩ S M hstack htr hkr hstore hrun hn hp
+  · rintro cx ke T W eid es h σ st tr c fr vs ⟨ks, tr'⟩ S _ M hstack htr hkr hstore hrun hn hp
     simp only at hstack htr hkr hstore
     subst tr'
     have hs := hrun.trans hkr.symm
@@ -600,7 +600,7 @@ theorem step_hold_pop :
       cases h
       exact hf
     · exact pop_step S M hs hstore.symm hstack hrun he hn (by simp [ek])
-  · rintro cx ke T W eid es h ⟨st, tr⟩ ⟨ks, tr'⟩ S ⟨htr, hs, hstore, hm⟩ hrun hp
+  · rintro cx ke T W eid es h ⟨st, tr⟩ ⟨ks, tr'⟩ S _ ⟨htr, hs, hstore, hm⟩ hrun hp
     simp only at htr hs hstore hm hrun hp
     subst tr'
     obtain ⟨c, fr, hstack, hm⟩ := hm hrun

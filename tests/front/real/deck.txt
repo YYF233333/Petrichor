@@ -1,4 +1,4 @@
-117 files, 1581 calls, 14 made again
+117 files, 2759 calls, 195 made again
 scenes/card_ui/card_ui.pet:11: modifier at `_set_card`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
 scenes/relic_handler/relic_ui.pet:4: modifier at `set_relic`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.
 scenes/shop/shop_card.pet:6: modifier at `set_card`: The function that reads or sets a property cannot be async. Move the part that waits into a function of its own.

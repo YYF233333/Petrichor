@@ -334,8 +334,7 @@ def check(row, order):
     return f"  (\"{row.name}\", [{lines}], written (Library.{row.lean_name()} names {types}))"
 
 
-def main():
-    source, out = map(pathlib.Path, sys.argv[1:3]) if len(sys.argv) > 1 else DEFAULTS
+def generate(source, out):
     rows = [Row(l) for l in source.read_text(encoding="utf-8").splitlines() if re.match(r"(prim|storage|request|contract) ", l)]
     families = {r.name: r for r in rows if r.kind == "storage"}
     make = {"storage": family, "prim": prim, "request": request, "contract": contract}
@@ -401,4 +400,4 @@ end Check.LibraryCheck
 
 
 if __name__ == "__main__":
-    main()
+    generate(*(map(pathlib.Path, sys.argv[1:3]) if len(sys.argv) > 1 else DEFAULTS))

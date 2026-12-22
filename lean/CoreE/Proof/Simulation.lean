@@ -109,21 +109,4 @@ abbrev tP (p : EProgram) (h : THost) : Run × List Event → Run × List Event :
 abbrev tK (k : Program) (h : THost) : CoreK.State × List Event → CoreK.State × List Event :=
   tstep (step k) (eventK k) (waitsK k) (fun s => s.status matches .run) h
 
-/-- The theorem follows from a stuttering simulation of every well-formed
-entry's run by its lowering's, started together. -/
-theorem preserves_of_sim
-    (hsim : ∀ (p : EProgram) (eid : Nat) (he : eid < p.entries.size) (vs : List Value) (store : Store) (h : THost),
-      checkE p = .ok () → vs.length = p.entries[eid].params.length → CtxFits p eid vs → THost.ok p.sigma h →
-      ∃ (R : Run × List Event → CoreK.State × List Event → Prop) (μ : Run × List Event → Nat),
-        R (startP p eid vs store, []) (start (lowerE p) eid vs store, []) ∧
-        (∀ x y, R x y → (x.1.top.status, x.2) = (y.1.status, y.2)) ∧
-        SimStep (tP p h) (tK (lowerE p) h) (fun x => (x.1.top.status, x.2)) (fun y => (y.1.status, y.2)) R μ) :
-    LoweringPreserves := by
-  intro p eid he vs store h hc hlen hctx hh
-  obtain ⟨R, μ, h0, hobs, hs⟩ := hsim p eid he vs store h hc hlen hctx hh
-  have := sim_obs (tP p h) (tK (lowerE p) h) (fun x => (x.1.top.status, x.2)) (fun y => (y.1.status, y.2))
-    R μ hs hobs h0
-  simp only [obsE, obsK, runP, runK, traced_iter]
-  exact this
-
 end CoreE

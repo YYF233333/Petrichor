@@ -1,5 +1,7 @@
 #include "front/transcript.h"
 
+#include "compiler/words.gen.h"
+
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -28,8 +30,20 @@ static bool read(wire::Reader &r_from, ItemCall &r_value) {
 	return wire::read(r_from, r_value.item) && wire::read(r_from, r_value.asked) && wire::read(r_from, r_value.waits);
 }
 
+// Front.wordsHash
+static uint32_t words_hash() {
+	uint32_t hash = 0x811C9DC5;
+	for (const std::string_view word : LANGUAGE_WORDS) {
+		for (const char c : std::string(word) + "\n") {
+			hash = (hash ^ uint8_t(c)) * 0x01000193;
+		}
+	}
+	return hash;
+}
+
 wire::Bytes Transcript::encode() const {
 	wire::Bytes bytes;
+	wire::write(bytes, words_hash());
 	wire::write(bytes, names);
 	wire::write(bytes, files);
 	wire::write(bytes, decls);
@@ -51,7 +65,8 @@ const wire::Bytes *Transcript::fact(const wire::Fact &p_fact) const {
 
 bool decode(const wire::Bytes &p_bytes, Transcript &r_transcript) {
 	wire::Reader from(p_bytes);
-	return wire::read(from, r_transcript.names) && wire::read(from, r_transcript.files) && wire::read(from, r_transcript.decls) &&
+	uint32_t hash = 0;
+	return from.word(hash) && hash == words_hash() && wire::read(from, r_transcript.names) && wire::read(from, r_transcript.files) && wire::read(from, r_transcript.decls) &&
 			wire::read(from, r_transcript.items) && wire::read(from, r_transcript.calls) && wire::read(from, r_transcript.cycles) &&
 			wire::read(from, r_transcript.facts) && from.done();
 }

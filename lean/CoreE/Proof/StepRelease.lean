@@ -46,35 +46,49 @@ private theorem jump_live {l : Label} {defs : List (Label × List JParam × Expr
   rw [hj]
   exact List.mem_append_left _ (List.mem_append_right _ (List.mem_map_of_mem hp))
 
+/-- The request that releases a `ty` takes a `ty`, or a class it derives from. -/
 private theorem release_mark {p : EProgram} {ty : TyId}
     (hs : checkSigma p.sigma = .ok ()) (hr : p.releaseOf ty = some r)
-    (hq : p.sigma.requests[r.toNat]? = some rq) : rq.releases = true := by
+    (hq : p.sigma.requests[r.toNat]? = some rq) : rq.releases = true ∧
+      (relClass p.sigma ty = rq.params[0]?.getD noRef ∨ (p.sigma.kindOf (rq.params[0]?.getD noRef)).isCls = true) := by
   have hsize : p.sigma.requests.size < noRef.toNat :=
     (sigma_rows hs).sizes ("Σ⑤", p.sigma.requests.size) (by simp [Program.tableSizes])
   unfold EProgram.releaseOf at hr
   dsimp only at hr
-  split at hr
-  · obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.mp hr
-    obtain ⟨m, _, hm⟩ := List.exists_of_findSome?_eq_some hi
+  obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.mp hr
+  have at_ {f : Request → Bool} (hm : p.sigma.requests.findIdx? f = some i) : f rq = true := by
     obtain ⟨hlt, hp, _⟩ := Array.findIdx?_eq_some_iff_getElem.mp hm
     rw [UInt32.toNat_ofNat', Nat.mod_eq_of_lt (Nat.lt_trans hlt (Nat.lt_trans hsize (UInt32.toNat_lt noRef))),
       Array.getElem?_eq_getElem hlt] at hq
     cases hq
-    exact (Bool.and_eq_true_iff.mp hp).1
-  · contradiction
+    exact hp
+  split at hi
+  · obtain ⟨m, _, hm⟩ := List.exists_of_findSome?_eq_some hi
+    have := Bool.and_eq_true_iff.mp (at_ hm)
+    refine ⟨this.1, .inr ?_⟩
+    obtain ⟨t, ht, hn⟩ := Option.bind_eq_some_iff.mp (beq_iff_eq.mp this.2)
+    rw [ht, Option.getD_some]
+    unfold Program.className at hn
+    split at hn
+    · assumption
+    · cases hn
+  · have := Bool.and_eq_true_iff.mp (at_ hi)
+    refine ⟨this.1, .inl ?_⟩
+    rw [beq_iff_eq.mp this.2, Option.getD_some]
 
 private theorem release_facts {ty : TyId}
     (hs : checkSigma cx.sig = .ok ()) (hr : cx.p.releaseOf ty = some r)
     (hq : cx.sig.requests[r.toNat]? = some rq) (hy : rq.replies[0]? = some y) :
-    rq.take = #[0] ∧ (cx.sig.kindOf (rq.params[0]?.getD noRef)).isCls = true ∧
+    rq.take = #[0] ∧
+      (relClass cx.sig ty = rq.params[0]?.getD noRef ∨ (cx.sig.kindOf (rq.params[0]?.getD noRef)).isCls = true) ∧
       rq.replies.size = 1 ∧ y.payload.size = 0 ∧ rq.pres = [] := by
-  have rel := release_mark hs hr hq
+  obtain ⟨rel, target⟩ := release_mark hs hr hq
   have hm := forIdx_ok (sigma_rows hs).marks _ (Array.getElem?_eq_some_iff.mp hq).choose
   simp only [hq, Option.getD_some, Except.bind_unit_ok, rel, ite_true, req_ok] at hm
   have row := hm.2.1
   simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem] at row
-  obtain ⟨⟨⟨⟨⟨_, ht⟩, hk⟩, hl⟩, hall⟩, hp⟩ := row
-  exact ⟨by simpa using ht, by simpa using hk, by simpa using hl,
+  obtain ⟨⟨⟨⟨⟨⟨_, ht⟩, _⟩, _⟩, hl⟩, hall⟩, hp⟩ := row
+  exact ⟨by simpa using ht, target, by simpa using hl,
     by simpa using (hall y (Array.mem_of_getElem? hy)).1, by simpa using hp⟩
 
 /-- During a case and a view Core-E stays at the same cleanup. The code
@@ -283,7 +297,7 @@ private def askEdge (r : UInt32) (rq : Request) (y : Reply) (n : BlockId) (o : V
     #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
 
 private theorem ask_step {o : VarId}
-    (S : Setting cx ke T W eid es h)
+    (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (R : ReleaseSpec cx ke T W c (σ a.tag) (todo.map σ) sn r rq y n)
     (req : releaseReq cx.p st a.tag = .ok (some (r, w))) (ht : a.val.tokens = w.tokens)
@@ -314,7 +328,8 @@ private theorem ask_step {o : VarId}
     simp [tE, tK, tstep, traced, A.run, run, A.he, eventE, waitsE, hev, hw, hstep, stepE, req]
     exact both _
   intro tr'
-  have host := S.host pending r [w] (by simp [pending])
+  have host := F.reply hblk endpc ed R.req (vals := [w]) (by simp [evalAtoms, hv])
+  rw [show tr ++ [Event.ask (opRef rq.name r).ref [w]] = pending from rfl] at host
   generalize h pending = inp at host ⊢
   have hq : cx.p.sigma.requests[r.toNat]? = some rq := R.req
   have hq' : (kprog cx es).requests[r.toNat]? = some rq := R.req
@@ -326,7 +341,6 @@ private theorem ask_step {o : VarId}
   | stop | resume => exact ⟨rfl, rfl, rfl, fun e => by cases e⟩
   | reply idx vals store =>
     obtain ⟨reply, hy, hlen⟩ := host
-    simp only [R.req, Option.bind_some] at hy
     have lt := (Array.getElem?_eq_some_iff.mp hy).choose
     have zero : idx = 0 := by omega
     subst idx
@@ -344,11 +358,6 @@ private theorem ask_step {o : VarId}
     simp [takeArm, goto, single, pickTokens, hd', hps, evalAtoms, Env.bind]
     exact A.dropped S.lowered R.target perm
 
-private def heldValue (kind : Kind) (w : Value) : Value :=
-  match kind with
-  | .opt _ => .full w
-  | _ => w
-
 theorem releaseArg_tokens (p : EProgram) (r : UInt32) (ty : TyId) (w : Value) :
     (releaseArg p r ty w).tokens = w.tokens := by
   simp only [releaseArg]
@@ -357,37 +366,36 @@ theorem releaseArg_tokens (p : EProgram) (r : UInt32) (ty : TyId) (w : Value) :
   · exact viewVal_tokens _ _
 
 private theorem at_ask {o : VarId}
-    (S : Setting cx ke T W eid es h)
+    (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (R : ReleaseSpec cx ke T W c (σ a.tag) (todo.map σ) sn r rq y n)
-    (hw : a.val = heldValue (cx.sig.kindOf (T (σ a.tag))) w)
+    (hw : ReleasedOn (cx.sig.kindOf (T (σ a.tag))) a.val w)
     (hb : ke.blocks[fr.block]? = some blk) (endpc : ¬fr.pc < blk.stmts.size)
     (here : CodeAt cx ke T W st.store c fr ∨ fr.pc = blk.stmts.size)
     (ed : blk.edge = askEdge r rq y n o)
     (hv : evalAtom fr.env (.var o) = some (releaseArg cx.p r (T (σ a.tag)) w)) :
     SimOne cx ke T W eid es h (st, tr) (single fr st.store tr) := by
-  refine ask_step S A R ?_ ?_ ?_ hb endpc ed hv
-  · simp only [releaseReq, A.found, ← A.value.2, R.rel, hw]
-    unfold LCx.sig
-    cases cx.p.sigma.kindOf (T (σ a.tag)) <;> rfl
-  · rw [hw, releaseArg_tokens]
-    cases cx.sig.kindOf (T (σ a.tag)) <;> rfl
+  refine ask_step S F A R ?_ ?_ ?_ hb endpc ed hv
+  · simp only [releaseReq, A.found, ← A.value.2, R.rel]
+    unfold LCx.sig ReleasedOn at hw
+    cases hk : cx.p.sigma.kindOf (T (σ a.tag)) <;> rw [hk] at hw <;> simp only at hw ⊢ <;>
+      first | (rw [hw]; done) | simp only [hw.1]
+  · rw [releaseArg_tokens]
+    unfold ReleasedOn at hw
+    cases hk : cx.sig.kindOf (T (σ a.tag)) <;> rw [hk] at hw <;> first | exact hw.2 | exact congrArg Value.tokens hw
   · rcases here with code | hpc
     · exact code
     refine Or.inr ⟨blk, hb, hpc, Or.inr ⟨_, _, _, _, _, _, _, o, w, A.hc,
-      R.rel, R.req, R.reply, R.params, R.target, ed, hv, ?_⟩⟩
-    have val := A.value.1
-    rw [hw] at val
-    cases hk : cx.sig.kindOf (T (σ a.tag)) <;> rw [hk] at val <;> exact val
+      R.rel, R.req, R.reply, R.params, R.target, ed, hv, a.val, A.value.1, hw⟩⟩
 
 /-- A direct ask can keep the initial CodeAt even if the pc is past the
 end. After a case or view the pc reaches the end exactly, giving WaitAt. -/
 private theorem rel_code {o : VarId} {ty : TyId}
-    (S : Setting cx ke T W eid es h)
+    (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (R : ReleaseSpec cx ke T W c (σ a.tag) (todo.map σ) sn r rq y n)
     (hcls : relClass cx.sig (T (σ a.tag)) = ty)
-    (hw : a.val = heldValue (cx.sig.kindOf (T (σ a.tag))) w)
+    (hw : ReleasedOn (cx.sig.kindOf (T (σ a.tag))) a.val w)
     (hb : ke.blocks[fr.block]? = some blk) (hv : evalAtom fr.env (.var o) = some w)
     (here : CodeAt cx ke T W st.store c fr ∨ fr.pc = 0)
     (code : RelCode T c.kept r rq y n o ty (blk.stmts.toList.drop fr.pc) blk.edge) :
@@ -401,7 +409,7 @@ private theorem rel_code {o : VarId} {ty : TyId}
   split at code
   · rename_i same
     obtain ⟨hss, ed⟩ := code
-    apply at_ask S A R hw hb (by simpa using List.drop_eq_nil_iff.mp hss) _ ed (by rw [harg]; simp only [same, ↓reduceIte]; exact hv)
+    apply at_ask S F A R hw hb (by simpa using List.drop_eq_nil_iff.mp hss) _ ed (by rw [harg]; simp only [same, ↓reduceIte]; exact hv)
     exact here.imp_right fun hpc => by simpa [hpc, eq_comm] using congrArg List.length hss
   rename_i differ
   obtain ⟨v, hfresh, _, hss, ed⟩ := code
@@ -418,7 +426,7 @@ private theorem rel_code {o : VarId} {ty : TyId}
   have hblk : fr.blk (kprog cx es) = blk := by
     simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
   obtain ⟨bt, target⟩ : ∃ bt, (kprog cx es).kindOf (rq.params[0]?.getD noRef) = .cls bt := by
-    have := (release_facts S.sigma R.rel R.req R.reply).2.1
+    have := (release_facts S.sigma R.rel R.req R.reply).2.1.resolve_left fun e => differ (hcls ▸ e)
     change (cx.sig.kindOf _).isCls = true at this
     rw [show (kprog cx es).kindOf = cx.sig.kindOf from funext (kindOf_entries es)]
     cases e : cx.sig.kindOf (rq.params[0]?.getD noRef) <;> simp_all [Kind.isCls]
@@ -426,20 +434,20 @@ private theorem rel_code {o : VarId} {ty : TyId}
     have := List.drop_eq_nil_iff.mp hend
     rw [Array.length_toList] at this
     exact Nat.le_antisymm hpc this
-  refine .prepend (y' := single f st.store tr) (fun _ => rfl) ?_ rfl ?_
-  · have run : (single fr st.store tr).1.status = .run := rfl
+  have moved : tK (kprog cx es) h (single fr st.store tr) = single f st.store tr := by
+    have run : (single fr st.store tr).1.status = .run := rfl
     rw [show single fr st.store tr = ((single fr st.store tr).1, tr) from rfl,
       tK_quiet run (by simp [single, eventK, hblk, hpc, stmt]) (by simp [single, waitsK, hblk, hpc])]
-    simp [single, step, hblk, hpc, stmt, execStmt, evalAtoms, hv, target, opRef, f, w', Env.bind_one, viewVal_entries]
-  · exact at_ask (o := v) S Af R hw hb (by simp [reached]) (Or.inr reached) ed
-      (by rw [harg]; simp only [differ, ↓reduceIte]; exact Env.get_set_eq hbound)
+    simp [single, step, hblk, hpc, stmt, execStmt, Program.making, evalAtoms, hv, target, opRef, f, w', Env.bind_one, viewVal_entries]
+  exact .prepend (fun _ => rfl) moved rfl (at_ask (o := v) S (moved ▸ F.step) Af R hw hb (by simp [reached]) (Or.inr reached) ed
+    (by rw [harg]; simp only [differ, ↓reduceIte]; exact Env.get_set_eq hbound))
 
 private def releaseArms (n br : BlockId) (z : VarId) : Array Arm :=
   #[{ tag := "Empty", binds := #[], target := { block := n, args := #[] } },
     { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }]
 
 private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Block}
-    (S : Setting cx ke T W eid es h)
+    (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (R : ReleaseSpec cx ke T W c (σ a.tag) (todo.map σ) sn r rq y n)
     (kind : cx.sig.kindOf (T (σ a.tag)) = .opt cls)
@@ -457,32 +465,42 @@ private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Bl
       (execEdge (kprog cx es) ks fr [] (h tr), tr) := by
     simp [single, tK, tstep, traced, eventK, waitsK, step, hblk, hpc, ed, ks]
   have hk : cx.p.sigma.kindOf (T (σ a.tag)) = .opt cls := kind
-  -- Match does not constrain the shape of a holding's value.
-  have casesVal : a.val = .empty ∨ (∃ v, a.val = .full v) ∨
-      ∃ why, releaseReq cx.p st a.tag = .error why ∧
-        execEdge (kprog cx es) ks fr [] (h tr) = ks.stuck why := by
-    simp only [releaseReq, A.found, ← A.value.2, R.rel, hk, execEdge, hblk, ed, A.value.1]
-    cases a.val with
-    | empty => exact .inl rfl
-    | full v => exact .inr (.inl ⟨v, rfl⟩)
-    | bool b => cases b <;> exact .inr (.inr ⟨.noArm, rfl, rfl⟩)
-    | ctx k _ => cases k <;> exact .inr (.inr ⟨.noArm, rfl, rfl⟩)
-    | _ => exact .inr (.inr ⟨.badValue, rfl, rfl⟩)
-  rcases casesVal with empty | ⟨v, full⟩ | ⟨why, he, hst⟩
+  -- What theorem 1 says of a `case` leaves two shapes.
+  have casesVal : (caseTag a.val = some ("Empty", []) ∧ a.val.tokens = []) ∨
+      ∃ v, caseTag a.val = some ("Full", [v]) ∧ a.val.tokens = v.tokens := by
+    obtain ⟨v, tag, ws, arm, hv, hct, hf, hn, htok⟩ := F.case hblk hpc ed
+    obtain rfl : a.val = v := Option.some.inj (A.value.1.symm.trans hv)
+    have shape : (tag = "Empty" ∧ ws.length = 0) ∨ (tag = "Full" ∧ ws.length = 1) := by
+      simp only [findArm, releaseArms, ← Array.find?_toList, List.find?_cons] at hf
+      split at hf
+      · rename_i e; cases hf; exact .inl ⟨(beq_iff_eq.mp e).symm, hn⟩
+      split at hf
+      · rename_i e; cases hf; exact .inr ⟨(beq_iff_eq.mp e).symm, hn⟩
+      · cases hf
+    have htok : a.val.tokens = ws.flatMap Value.tokens := by
+      refine htok.resolve_right fun ⟨⟨i, e⟩, _⟩ => ?_
+      rw [e] at hct
+      cases hct
+      rcases shape with ⟨e, -⟩ | ⟨e, -⟩ <;> exact absurd e (by decide)
+    rcases shape with ⟨rfl, hl⟩ | ⟨rfl, hl⟩
+    · obtain rfl := List.eq_nil_of_length_eq_zero hl
+      exact .inl ⟨hct, htok⟩
+    · obtain ⟨w, rfl⟩ := List.length_eq_one_iff.mp hl
+      exact .inr ⟨w, hct, by simpa using htok⟩
+  rcases casesVal with ⟨empty, notok⟩ | ⟨v, full, htok⟩
   · have none : releaseReq cx.p st a.tag = .ok none := by
       simp only [releaseReq, A.found, ← A.value.2, R.rel, hk, empty]
-      rfl
     obtain ⟨b, hb', ps⟩ := R.params
     have hn : ((kprog cx es).entry fr.entry).blocks[n.toNat]? = some b := by
       simp [Program.entry, A.entry, S.entry, hb']
     have find : findArm (releaseArms n br z) "Empty" =
         some { tag := "Empty", binds := #[], target := { block := n, args := #[] } } := rfl
     have perm := A.tokens
-    rw [empty, show Value.empty.tokens = [] from rfl, List.nil_append] at perm
+    rw [notok, List.nil_append] at perm
     refine .inr (.one (fun _ => rfl) ?_)
     rw [tE_quiet A.run (by simp [eventE, A.run, A.he, none]) (by simp [waitsE, A.run, A.he, none]), stepK]
     simp only [stepE, A.run, A.he, cleanE, none]
-    simp [execEdge, hblk, ed, A.value.1, empty, caseTag,
+    simp [execEdge, hblk, ed, A.value.1, empty,
       find, takeArm, goto, hn, ps, evalAtoms, Env.bind, ks, single]
     simpa only [A.run, single] using A.dropped (store := st.store) (tr := tr) S.lowered R.target perm
   · have arm : #[z] ∈ blk.edge.armBinds.toList := by simp [ed, releaseArms, Edge.armBinds]
@@ -505,18 +523,14 @@ private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Bl
         some { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } } := rfl
     have hd' : ((kprog cx es).entry fr.entry).blocks[br.toNat]? = some dest := by
       simp [Program.entry, A.entry, S.entry, hd]
-    refine .prepend (y' := single f st.store tr) (fun _ => rfl) ?_ rfl ?_
-    · rw [stepK]
-      simp only [execEdge, hblk, ed, A.value.1, full, Option.map_some, caseTag, find]
+    have moved : tK (kprog cx es) h (single fr st.store tr) = single f st.store tr := by
+      rw [stepK]
+      simp only [execEdge, hblk, ed, A.value.1, full, Option.map_some, find]
       simp [takeArm, goto, hd', hps, evalAtoms, evalAtom, Env.bind_one, Env.get_set_eq zb, ks, single, f]
-    · exact rel_code (o := o) (w := v) S Af R (by simp [relClass, LCx.sig] at kind ⊢; simp [kind]) (by rw [kind]; exact full) hd
-        (Env.get_set_eq ob) (Or.inr rfl) code
-  · refine .inr (.one (fun _ => rfl) ?_)
-    rw [tE_quiet A.run (by simp [eventE, A.run, A.he, he]) (by simp [waitsE, A.run, A.he, he]), stepK, hst]
-    simp only [stepE, A.run, A.he, cleanE, he]
-    exact ⟨rfl, rfl, rfl, fun e => by cases e⟩
+    exact .prepend (fun _ => rfl) moved rfl (rel_code (o := o) (w := v) S (moved ▸ F.step) Af R (by simp [relClass, LCx.sig] at kind ⊢; simp [kind]) (by rw [kind]; exact ⟨full, htok⟩) hd
+        (Env.get_set_eq ob) (Or.inr rfl) code)
 
-private theorem release_step (S : Setting cx ke T W eid es h)
+private theorem release_step (S : Setting cx ke T W eid es) (F : Fair (kprog cx es) h (single fr st.store tr))
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (code : CodeAt cx ke T W st.store c fr) :
     SimOne cx ke T W eid es h (st, tr) (single fr st.store tr) := by
@@ -535,31 +549,32 @@ private theorem release_step (S : Setting cx ke T W eid es h)
       split at body
       · rename_i cls kind
         obtain ⟨br, z, o, hz, ho, hend, edge, dest, hd, hps, rel⟩ := body
-        exact option_step S A R kind hb hend edge hz ho hd hps rel
+        exact option_step S F A R kind hb hend edge hz ho hd hps rel
       · rename_i other
-        refine rel_code S A R ?_ ?_ hb A.value.1 (Or.inl here) body
+        refine rel_code S F A R ?_ ?_ hb A.value.1 (Or.inl here) body
         · unfold relClass
           split
           · exact (other _ (by assumption)).elim
           · rfl
-        cases hk : cx.sig.kindOf (T (σ a.tag)) <;> try rfl
-        exact (other _ hk).elim
+        unfold ReleasedOn
+        split
+        · exact (other _ (by assumption)).elim
+        · rfl
     | _ => simp_all
   · rcases wait with ⟨_, _, _, _, _, he, _⟩ |
-      ⟨x, ts, next', r, rq, y, n, o, w, hc, hr, hq, hy, hp, hw, edge, hv, arg⟩
+      ⟨x, ts, next', r, rq, y, n, o, w, hc, hr, hq, hy, hp, hw, edge, hv, v, hx, arg⟩
     · rw [A.hc] at he
       cases he
     rw [A.hc] at hc
     cases hc
     have R : ReleaseSpec cx ke T W c (σ a.tag) (todo.map σ) sn r rq y n :=
       ⟨hr, hq, hy, hp, hw⟩
-    refine at_ask S A R ?_ hb (by simp [hpc]) (Or.inr hpc) edge hv
-    cases hk : cx.sig.kindOf (T (σ a.tag)) <;> rw [hk] at arg <;>
-      exact Option.some.inj (A.value.1.symm.trans arg)
+    obtain rfl : a.val = v := Option.some.inj (A.value.1.symm.trans hx)
+    exact at_ask S F A R arg hb (by simp [hpc]) (Or.inr hpc) edge hv
 
 /-- One release of a cleanup. -/
 theorem step_release : CaseGoal fun _ st => ∃ t todo next, st.ctl = .clean (t :: todo) next := by
-  intro cx ke T W eid es h x y S rel run clean
+  intro cx ke T W eid es h x y S F rel run clean
   obtain ⟨st, tr⟩ := x
   obtain ⟨ks, tr'⟩ := y
   obtain ⟨t, todo, next, he⟩ := clean
@@ -569,7 +584,7 @@ theorem step_release : CaseGoal fun _ st => ∃ t todo next, st.ctl = .clean (t 
   obtain ⟨c, fr, hstack, hm⟩ := hm run
   have hks : (ks, tr) = single fr st.store tr := by
     rw [hsto, single, ← hstack, ← run, hst]
-  rw [hks]
+  rw [hks] at F ⊢
   rcases hm with ⟨σ, vs, M⟩ | E
   case inr =>
     obtain ⟨_, _, _, _, _, _, hn, _⟩ := E.next
@@ -591,6 +606,6 @@ theorem step_release : CaseGoal fun _ st => ∃ t todo next, st.ctl = .clean (t 
     exact ⟨_, rfl, hn⟩
   have below := M.ctlTags
   rw [he] at below
-  exact release_step S ⟨M.toAgrees, run, he, hc, found, rem, hn, by cases next <;> exact below⟩ M.code
+  exact release_step S F ⟨M.toAgrees, run, he, hc, found, rem, hn, by cases next <;> exact below⟩ M.code
 
 end CoreE

@@ -38,7 +38,7 @@ theorem give_positions {p : Program} (hn : ps.Nodup) (hl : ps.length = y.payload
   exact ⟨List.Pairwise.filter _ List.nodup_range, fun j hj => hl.symm ▸ lt j hj⟩
 
 /-- An arm binds the payload and the target block binds it again. -/
-theorem reply_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+theorem reply_arm (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hreg : ∀ todo n, c.ctl ≠ .clean todo n) (hb : ke.blocks[fr.block]? = some blk)
     {arm : Arm} {cb : List VarId → Cfg}
     (hzB : arm.binds ∈ blk.edge.armBinds.toList) (ht : arm.target ∈ blk.edge.targets.toList)
@@ -304,7 +304,7 @@ def After (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) 
     (s.status = .run ∧ ∃ s', tK (kprog cx es) h (s, tr) = (s', tr) ∧ Together cx ke T W eid tail tr st s')
 
 /-- For sync(i) the generated case reaches the return block silently. -/
-theorem sync_return (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+theorem sync_return (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .ret as) (hs : st.status = .run)
     (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags)
     {cv : VarId} {s : UInt32} {n : Nat}
@@ -330,7 +330,7 @@ theorem sync_return (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid �
   simp [step, hblk, hsz, execEdge, hed, hcv, caseTag, findArm, takeArm, goto, Program.entry,
     A.entry, S.entry, hg, hps, evalAtoms, Env.bind, f]
 
-theorem checked_reply (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+theorem checked_reply (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .ret as) (hs : st.status = .run)
     (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags) (hpc : fr.pc = 0)
     (hw : W fr.block = some (checkedCfg cx c (.ret as) c)) :
@@ -367,7 +367,7 @@ theorem After.soon {s : CoreK.State} (hr : st.status = .run)
   · exact Or.inl (by rwa [whole (List.drop_eq_nil_iff.mpr (Nat.le_of_eq hs))] at rel)
   · exact Or.inr ⟨Prod.ext (run.trans hr.symm) rfl, hs, by rw [step]; rwa [whole (d hr)] at rel⟩
 
-theorem checked_soon (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+theorem checked_soon (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .ret as) (hs : st.status = .run)
     (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags) (hpc : fr.pc = 0)
     (hw : W fr.block = some (checkedCfg cx c (.ret as) c)) :

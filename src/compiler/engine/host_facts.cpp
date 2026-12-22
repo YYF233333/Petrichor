@@ -1,6 +1,7 @@
 #include "compiler/engine/host_facts.h"
 
 #include "compiler/builtin_api.h"
+#include "compiler/engine/written_value.h"
 #include "compiler/syntax/cst.h"
 
 #include <algorithm>
@@ -23,8 +24,18 @@ namespace {
 // PropertyHint).
 constexpr uint32_t USAGE_CLASS_IS_ENUM = 1 << 16;
 constexpr uint32_t USAGE_NIL_IS_VARIANT = 1 << 17;
+constexpr uint32_t USAGE_ARRAY = 1 << 18; // Without a type, a row of the inspector alone.
 constexpr uint32_t HINT_ARRAY_TYPE = 31;
 constexpr uint32_t HINT_DICTIONARY_TYPE = 38;
+
+// ClassDB also has members that the engine keeps to itself or to the inspector. Its
+// documentation and extension_api.json leave them out by these rules
+// (core/extension/extension_api_dump.cpp:1096-1240 at 6b1d992), so nobody could know that
+// a name is taken. A method that a script declares for the engine to call begins with `_`
+// too, and is not hidden.
+bool is_hidden(std::string_view p_name) {
+	return p_name.substr(0, 1) == "_" || p_name.find('/') != std::string_view::npos;
+}
 
 // The engine's value types by the number of their Variant::Type.
 struct ValueType {
@@ -247,6 +258,15 @@ public:
 		return numbered(p_type.variant);
 	}
 
+	// The default of a parameter.
+	wire::ConstVal value_in(std::string_view p_text, const View &p_type) const {
+		const WrittenTypes types{
+			[this](std::string_view p_name) { return written(p_name, false); },
+			[](wire::Builtin p_builtin) { return is_single(p_builtin) || p_builtin == wire::Builtin::PackedFloat32Array; },
+		};
+		return written_value(p_text, p_type, types);
+	}
+
 	View enum_type(std::string_view p_name) const {
 		const auto [owner, name] = split(p_name);
 		const snapshot::EngineClass *cls = owner.empty() ? nullptr : engine_.find_class(owner);
@@ -277,7 +297,9 @@ public:
 	wire::HostFunc function(const builtin::Argument *p_arguments, uint32_t p_count, std::string_view p_result, uint32_t p_hash, bool p_vararg, bool p_static) const {
 		wire::HostFunc made;
 		for (uint32_t i = 0; i < p_count; i++) {
-			made.params.push_back({ id(p_arguments[i].name), written(p_arguments[i].type, false), p_arguments[i].has_default, std::nullopt });
+			View type = written(p_arguments[i].type, false);
+			std::optional<wire::ConstVal> given = p_arguments[i].has_default ? std::optional<wire::ConstVal>(value_in(p_arguments[i].default_value, type)) : std::nullopt;
+			made.params.push_back({ id(p_arguments[i].name), std::move(type), std::move(given), std::nullopt });
 		}
 		if (p_vararg) {
 			made.rest = View{ View::Variant{} };
@@ -301,7 +323,9 @@ public:
 			const snapshot::EngineParam &param = p_method.params[i];
 			const bool takes_null = p_method.is_virtual || param.default_value == "null" || (p_sets_nullable && i + 1 == count);
 			const bool nullable = takes_null && !builtin::param_non_null(p_method.owner, p_method.name, uint32_t(i));
-			made.params.push_back({ id(param.name), reported(param.type, false, nullable), i >= first_default, range_of(builtin::param_int_range(p_method.owner, p_method.name, uint32_t(i))) });
+			View type = reported(param.type, false, nullable);
+			std::optional<wire::ConstVal> given = i >= first_default ? std::optional<wire::ConstVal>(value_in(param.default_value, type)) : std::nullopt;
+			made.params.push_back({ id(param.name), std::move(type), std::move(given), range_of(builtin::param_int_range(p_method.owner, p_method.name, uint32_t(i))) });
 		}
 		if (p_method.is_vararg) {
 			made.rest = View{ View::Variant{} };
@@ -406,6 +430,9 @@ HostFacts::Data::Class HostFacts::Data::Reading::cls(const snapshot::EngineClass
 
 	std::unordered_map<std::string_view, bool> sets_nullable;
 	for (const snapshot::EngineProperty &property : p_class.properties) {
+		if (is_hidden(property.name) || (property.type.variant == 0 && (property.type.usage & USAGE_ARRAY))) {
+			continue;
+		}
 		const snapshot::EngineMethod *getter = find_method(p_class, property.getter);
 		const snapshot::EngineMethod *setter = find_method(p_class, property.setter);
 		const bool nullable = !builtin::property_non_null(property.owner, property.name);
@@ -434,10 +461,16 @@ HostFacts::Data::Class HostFacts::Data::Reading::cls(const snapshot::EngineClass
 		made.members.emplace(id(property.name), wire::HostMember{ std::move(prop) });
 	}
 	for (const snapshot::EngineMethod &found : p_class.methods) {
+		if (is_hidden(found.name) && !found.is_virtual) {
+			continue;
+		}
 		const auto sets = sets_nullable.find(found.name);
 		made.members.emplace(id(found.name), wire::HostMember{ wire::HostMember::Method{ method(found, sets != sets_nullable.end() && sets->second) } });
 	}
 	for (const snapshot::EngineSignal &found : p_class.signals) {
+		if (is_hidden(found.name)) {
+			continue;
+		}
 		made.members.emplace(id(found.name), wire::HostMember{ wire::HostMember::Signal{ signal(found) } });
 	}
 	for (const snapshot::EngineEnum &found : p_class.enums) {
