@@ -1,29 +1,29 @@
-import Front.Check.Form
+import Front.Check.Lookup
 import Front.Decls
-import Std.Data.HashSet
 
 /-
-The names that the language itself gives a meaning in expressions (§2.3 point 3).
+Which names the types of the language have a meaning for (§3.5.2, §3.4, §3.3), as the lookup
+of members wants to know it before anybody calls them. `Front.Check.Lookup` has what most of
+them do; what tasks, signals and functions do is in the parts for those.
 -/
 
 namespace Check.Builtin
+open Types
+open Front (Named)
 
-/-- Called by name, these go before every member of a class (§2.3 point 3, §3.5.3).
-So do the engine's functions, which the view knows. -/
-def functions : Std.HashSet String := .ofList
-  ["len", "char", "ord", "str", "print", "print_debug", "print_stack", "get_stack", "is_instance_valid",
-   "is_instance_of", "weakref", "min", "max", "clamp", "wrap", "posmod", "lerp", "snapped", "snappedi",
-   "floor", "ceil", "round", "abs", "sign", "floori", "ceili", "roundi", "range", "load", "preload"]
+/-- `t.n` is an operation of the language. -/
+def hasMethod (t : Ty) (n : NameId) : Bool :=
+  !(methods t n).isEmpty ||
+  match t with
+  | .array _ => n == Front.Word.duplicate || n == Front.Word.hash
+  | .task _ => [Front.Word.cancel, Front.Word.detach, Front.Word.settled].contains n
+  | .func .. => [Front.Word.call, Front.Word.callv, Front.Word.bind].contains n
+  | .signal .. => [Front.Word.connect, Front.Word.disconnect, Front.Word.is_connected, Front.Word.emit].contains n
+  | .packedScene _ => n == Front.Word.instantiate || n == Front.Word.pack
+  | _ => false
 
-/-- Names that any nearer declaration hides: the constructors of the built-in sums and
-the constants. -/
-def words : Std.HashSet String := .ofList
-  ["Some", "Ok", "Err", "Finished", "Cancelled", "PI", "TAU", "INF", "NAN"]
-
-/-- The type has the method in the table of §3.5.2, §3.4 or §3.3. -/
-opaque hasMethod (t : Types.View) (name : String) : Bool
-
-/-- The type has it as a static function: `Task.all`, `int.try_from`. -/
-opaque hasStatic (t : Front.Named) (name : String) : Bool
+/-- `T.n(...)`: `Task.all`, `int.try_from`. Every type has `try_from` (§6.4.1). -/
+def hasStatic (t : Named) (n : NameId) : Bool :=
+  n == Front.Word.try_from || (t matches .task && [Front.Word.of, Front.Word.delay, Front.Word.all, Front.Word.any].contains n)
 
 end Check.Builtin

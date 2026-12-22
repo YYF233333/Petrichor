@@ -78,12 +78,11 @@ structure Body where
   nodes : Nat
 
 /-- The context of the code of `d`, with its own class as `self`. -/
-def contextOf (v : DeclView) (d : DeclId) (piece : Piece) : Cx :=
+def contextOf (v : DeclView) (N : Names) (d : DeclId) (piece : Piece) : Cx :=
   let cls := (v.around d).find? fun x => (v.decl? x).any (·.kind == .cls)
   let isStatic := (v.decl? d).any (·.static)
-  let N := namesOf v
   let view : View := match cls with | some k => .cls (.script k) [] | none => .void
-  { N, site := { piece, decl := d, self := !isStatic && cls.isSome }, decl := "body", view }
+  { N, here := here v { piece, decl := d, self := !isStatic && cls.isSome }, decl := "body", view }
 
 def withSelf (c : Cx) : W Cx := do
   let i ← c.N.id c.view.ty
@@ -92,7 +91,7 @@ def withSelf (c : Cx) : W Cx := do
 
 /-- The type of an expression alone. -/
 def typeOf (v : DeclView) (d : DeclId) (e : Syntax.Expr) : Option View :=
-  let c := contextOf v d (.body ⟨d, .init⟩)
+  let c := contextOf v (namesOf v) d (.body ⟨d, .init⟩)
   let (c, code) := withSelf c {}
   match ((((expr c e).run v { code }).slot e.id)).type with
   | .ok t => some t
@@ -170,8 +169,8 @@ unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO P
   return { view, watched, asked, items, bodies := files.map fun f => (f.bodies.filterMap fun ⟨b, _⟩ => codes[b]?).toArray }
 
 /-- One body, from the writer that its file has come to. -/
-def runBody (v : DeclView) (b : Body) (code : Emit.Writer) : St :=
-  let c := contextOf v b.id.owner (.body b.id)
+def runBody (v : DeclView) (N : Names) (b : Body) (code : Emit.Writer) : St :=
+  let c := contextOf v N b.id.owner (.body b.id)
   let (c, code) := withSelf c { code with frames := [], holes := #[], vars := #[], types := #[], labels := #[], spent := {} }
   let s : St := { code }
   let params (s : St) : St := match v.decl? b.id.owner with
@@ -193,16 +192,16 @@ def knownIn (s : St) : Nat :=
   s.slots.foldl (fun k x => match x with | { type := .ok _, .. } | { thing := .ok _, .. } => k + 1 | _ => k) 0
 
 /-- What is done for each body whatever is in it. -/
-@[noinline] def runEmpty (v : DeclView) (files : Array (Array Body)) : Nat :=
+@[noinline] def runEmpty (v : DeclView) (N : Names) (files : Array (Array Body)) : Nat :=
   files.foldl (init := 0) fun k f => (f.foldl (init := (k, ({} : Emit.Writer))) fun (k, w) b =>
-    let c := contextOf v b.id.owner (.body b.id)
+    let c := contextOf v N b.id.owner (.body b.id)
     let (c, code) := withSelf c { w with frames := [], holes := #[], vars := #[], types := #[], labels := #[], spent := {} }
     (k + code.vars.size + (if c.self.isSome then 1 else 0), code)).1
 
-@[noinline] def runFiles (v : DeclView) (files : Array (Array Body)) : Nat × Nat × List Diag :=
+@[noinline] def runFiles (v : DeclView) (N : Names) (files : Array (Array Body)) : Nat × Nat × List Diag :=
   files.foldl (init := (0, 0, [])) fun (k, size, ds) f =>
     let (k, ds, w) := f.foldl (init := (k, ds, ({} : Emit.Writer))) fun (k, ds, w) b =>
-      let s := runBody v b w
+      let s := runBody v N b w
       (k + knownIn s, s.reports ++ ds, s.code)
     (k, size + w.tables.types.size, ds)
 
@@ -248,16 +247,16 @@ unsafe def main (args : List String) : IO UInt32 := do
     for i in List.range 20 do
       let h0 ← IO.getNumHeartbeats
       let t0 ← IO.monoNanosNow
-      let r ← IO.lazyPure fun _ => runFiles p.view p.bodies
+      let r ← IO.lazyPure fun _ => runFiles p.view (namesOf p.view) p.bodies
       let t1 ← IO.monoNanosNow
       allocs := (← IO.getNumHeartbeats) - h0
       if i == 0 || t1 - t0 < least then least := t1 - t0
       found := r
     let e0 ← IO.monoNanosNow
-    let empty ← IO.lazyPure fun _ => runEmpty p.view p.bodies
+    let empty ← IO.lazyPure fun _ => runEmpty p.view (namesOf p.view) p.bodies
     let e1 ← IO.monoNanosNow
-    let _ ← IO.lazyPure fun _ => runFiles p.watched p.bodies
-    let rows ← IO.lazyPure fun _ => runFiles p.view p.bodies
+    let _ ← IO.lazyPure fun _ => runFiles p.watched (namesOf p.watched) p.bodies
+    let rows ← IO.lazyPure fun _ => runFiles p.view (namesOf p.view) p.bodies
     let name := path.fileStem.getD a
     IO.println s!"{name}{"".pushn ' ' (10 - name.length)}{pad good 5} of {pad p.items.size 5}{pad (headers / 1000000) 5} |{pad count 7}{pad nodes 9}{pad (100 * found.1 / nodes) 6} % |{pad (least / nodes) 6}{pad (allocs / nodes) 6} |{pad found.2.2.length 5}"
     if args.contains "--detail" then

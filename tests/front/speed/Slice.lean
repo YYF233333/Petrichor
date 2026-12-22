@@ -1,5 +1,5 @@
 import Front.Input
-import Front.Check.Names
+import Front.Check.Here
 import Front.Check.Conv
 import Front.Check.Form
 import Library
@@ -32,13 +32,15 @@ def skip {α : Type} : Judge St α := .stop (.syntax later)
 
 structure Cx where
   N    : Names
-  site : Site
+  here : Here
   /-- The name of the entry, for places in the code. -/
   decl : String
   /-- The type and the value of `self`. -/
   self : Option Any := none
   view : View := .void
   Δ    : Env := []
+
+@[inline] def Cx.site (c : Cx) : Site := c.here.site
 
 @[inline] def Cx.at_ (c : Cx) (n : UInt32) : Place := ⟨c.site.piece, .node n⟩
 @[inline] def Cx.loc (c : Cx) (n : UInt32) : CoreK.Loc := .code c.decl (some .func) (.node n)
@@ -152,7 +154,7 @@ def Read.code (c : Cx) (n : UInt32) (t : View) (on : Option Any) (vals : Array (
 def meaning (c : Cx) (n : UInt32) (x : NameId) : Judge St Thing := do
   match ← look (.named x) with
   | some y => return .local y
-  | none => bare c.site n x
+  | none => bareIn c.here n x
 
 /-- A name that nothing follows: its value. -/
 def name (c : Cx) (n : UInt32) (x : NameId) : Step :=

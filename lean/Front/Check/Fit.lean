@@ -90,7 +90,9 @@ def tags (t : TyId) : Option (List (String × List (String × TyId))) :=
       | some (.record xs) => some [("fields", put xs)]
       | some (.tuple xs) => some [("fields", put (xs.map (("", ·))))]
       | _ => none
-    | some (.enum _ false cases) => some (cases.toList.map fun (tag, _) => (tag, []))
+    -- Cases with one number are one value, which goes by the name of the first (§8.2.1).
+    | some (.enum _ false cases) =>
+      some ((cases.toList.filter fun (tag, n) => (cases.find? (·.2 == n)).any (·.1 == tag)).map fun (tag, _) => (tag, []))
     | _ => none
   | some (.option a) => some [("None", []), ("Some", [("", a)])]
   | some (.sum arms) => some (arms.toList.map fun (tag, xs) => (tag, xs.toList))
@@ -377,7 +379,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
     return some ([val (if v.ty.isRef then v.ty else .ref v.ty) none (lenderOf v)], h.holds, h.epoch)
   | .field t x =>
     let v ← one
-    if v.ty.row? != some t then throw s!"{what}: of another product"
+    need (v.ty.row? == some t) s!"{what}: of another product than the operand"
     let some [(_, xs)] := tags cx.p t | throw s!"{what}: of no product"
     let some (_, a) := xs.find? (·.1 == x) | throw s!"{what}: no such field"
     let a := cx.t a

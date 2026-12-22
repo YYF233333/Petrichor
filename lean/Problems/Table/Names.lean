@@ -62,8 +62,9 @@ namespace Problems.Table.Names
 open Check Out Types
 open Front (Decl DeclView Fact Item ClassLinks HostMember HostClass HostFunc)
 
+/-- The language's words first, as in every project. -/
 def names : List String :=
-  ["Object", "RefCounted", "Node", "Base", "Main", "Other", "hp", "secret", "made", "MAX", "hit", "_init", "count",
+  Front.words.toList ++ ["Object", "RefCounted", "Node", "Base", "Main", "Other", "hp", "secret", "made", "MAX", "hit", "_init", "count",
    "total", "LIMIT", "RED", "BLUE", "Inner", "own", "run", "S", "x", "f", "of", "pick", "T", "Deep", "g", "Dir", "UP",
    "LEFT", "UPLEFT", "Stack", "E", "top", "Ints", "Shape", "area", "Solid", "h", "name", "READY", "Input", "sin", "Game",
    "nowhere", "new", "len", "PI", "Some", "int", "PackedScene", "Broken", "Q", "mine", "calm", "act", "Kid", "play", "Open", "Over", "Again", "cos"]
@@ -222,7 +223,7 @@ def decl (f p : UInt32) (args : List View := []) : Is := .thing (.decl ⟨f, p�
 #guard alone pick "Main" = .thing (.type (.decl ⟨2, 0⟩ []))
 #guard alone pick "Game" = .thing (.autoload (n "Game") (some (.script ⟨3, 0⟩)))
 #guard alone pick "Input" = .thing (.singleton (engine "Input"))
-#guard alone pick "PI" = .thing (.language "PI")
+#guard alone pick "PI" = .thing (.language (n "PI"))
 #guard alone pick "int" = .thing (.type (.type (.builtin .int)))
 #guard alone pick "nowhere" = .err "undeclared"
 -- Without `self` (§2.3 point 3).
@@ -250,7 +251,7 @@ def decl (f p : UInt32) (args : List View := []) : Is := .thing (.decl ⟨f, p�
 #guard alone ⟨2, 19⟩ "UPLEFT" (self := false) = .err "later_case"
 #guard alone ⟨2, 20⟩ "LIMIT" (self := false) = decl 2 3
 -- A function that is called goes before a member of its name.
-#guard called "len" = some (.language "len")
+#guard called "len" = some (.language (n "len"))
 #guard called "sin" = some (.global (n "sin") (.utility sin))
 #guard called "total" = none
 -- Also before an autoload of its name. As a value it has no such right, but it is a name
@@ -258,7 +259,7 @@ def decl (f p : UInt32) (args : List View := []) : Is := .thing (.decl ⟨f, p�
 #guard called "cos" = some (.global (n "cos") (.utility sin))
 #guard alone pick "cos" = .thing (.autoload (n "cos") (some (.script ⟨3, 0⟩)))
 #guard alone pick "sin" = .thing (.global (n "sin") (.utility sin))
-#guard alone pick "len" = .thing (.language "len")
+#guard alone pick "len" = .thing (.language (n "len"))
 
 -- After a dot, from another file.
 #guard dot h main "hp" = decl 1 1
@@ -324,7 +325,7 @@ def broken : View := .cls (.script ⟨2, 28⟩) [int]
 #guard alone act "Node" = noBase
 #guard alone act "PI" = noBase
 -- A function that is called by name goes before every member, so the base is not asked.
-#guard called "len" = some (.language "len")
+#guard called "len" = some (.language (n "len"))
 -- In a class in it: its own names, then those of Broken, then the base of Broken.
 #guard alone play "play" = decl 2 33 [.param ⟨⟨2, 28⟩, 0⟩]
 #guard alone play "calm" = decl 2 30 [.param ⟨⟨2, 28⟩, 0⟩]
