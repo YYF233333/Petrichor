@@ -3,47 +3,18 @@
 #include "compiler/base/stack.h"
 #include "compiler/front/input.h"
 #include "doctest.h"
+#include "front/lean_library.h"
 #include "front/project_files.h"
 
 #include <cstdlib>
 #include <fstream>
 #include <thread>
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
-
 using namespace petrichor::tests;
 namespace base = petrichor::compiler::base;
 namespace front = petrichor::compiler::front;
 
 namespace {
-
-// The front end of the Lean library that PETRICHOR_LEAN_LIBRARY names, or null
-// (`scons lean_library` builds it).
-PetrichorFront lean_front() {
-	static const PetrichorFront loaded = []() -> PetrichorFront {
-		const char *path = std::getenv("PETRICHOR_LEAN_LIBRARY");
-		if (!path) {
-			MESSAGE("no PETRICHOR_LEAN_LIBRARY, the library that `scons lean_library` builds");
-			return nullptr;
-		}
-#ifdef _WIN32
-		const HMODULE module = LoadLibraryW(std::filesystem::absolute(path).wstring().c_str());
-		PetrichorFront found = module ? reinterpret_cast<PetrichorFront>(GetProcAddress(module, PETRICHOR_FRONT_SYMBOL)) : nullptr;
-#else
-		void *module = dlopen(std::filesystem::absolute(path).c_str(), RTLD_NOW | RTLD_LOCAL);
-		PetrichorFront found = module ? reinterpret_cast<PetrichorFront>(dlsym(module, PETRICHOR_FRONT_SYMBOL)) : nullptr;
-#endif
-		CHECK_MESSAGE(found, "the Lean library does not load");
-		return found;
-	}();
-	return loaded;
-}
 
 class NoItems final : public front::Items {
 public:

@@ -353,7 +353,8 @@ def cyclicProject : Project :=
 and `const P = Q` with `const Q = P` (§2.3). -/
 def loops : Project :=
 { legalProject.of "loops" with
-  extends_ := [(main, n "Node"), (d, n "Child"), (child, n "D"), (inner, n "Node")]
+  extends_ := [(main, n "Node"), (d, n "Child"), (broken, n "Nowhere"), (child, n "D"), (x, n "Inner"),
+    (inner, n "Node")]
   aliases := [(ints, n "Ints")]
   infer := []
   cycles := [[.cls d, .cls child], [.alias ints none]] }
@@ -535,7 +536,7 @@ unsafe def main (args : List String) : IO Unit := do
   let run := run folder
   run legalProject (some legal) [.base broken]
   run cyclicProject none [.base broken]
-  run loops none []
+  run loops none [.base broken]
   run skippedProject none []
   run headlessProject none []
   run twiceProject none [.base broken]

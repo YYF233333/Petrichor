@@ -37,20 +37,20 @@ public:
 	virtual std::vector<wire::Item> heads(uint32_t p_file) const = 0;
 };
 
-// Those of the scripts. It is not an `Inputs` yet, since only `file` is written.
-class ScriptInputs final {
+// Those of the scripts.
+class ScriptInputs final : public Inputs {
 public:
 	explicit ScriptInputs(const outline::DeclFacts &p_decls);
 
-	std::optional<wire::Bytes> item(const wire::Item &p_item) const;
-	wire::Bytes cycle(const std::vector<wire::Item> &p_items) const;
-	wire::Bytes file(uint32_t p_file) const;
-	std::vector<wire::Item> heads(uint32_t p_file) const;
-	// For PETRICHOR_FRONT_PROBE: the smallest piece with the byte `p_offset` of the
-	// file's text in it, and the node there. None where there is no code.
-	std::optional<wire::Bytes> probe(uint32_t p_file, uint32_t p_offset) const;
+	std::optional<wire::Bytes> item(const wire::Item &p_item) const override;
+	wire::Bytes cycle(const std::vector<wire::Item> &p_items) const override;
+	wire::Bytes file(uint32_t p_file) const override;
+	std::vector<wire::Item> heads(uint32_t p_file) const override;
 
 private:
+	// What stands for the item in both of the first two. False if it is not there.
+	bool write(syntax::CallInput &r_input, const wire::Item &p_item) const;
+
 	const outline::DeclFacts *decls_;
 };
 
