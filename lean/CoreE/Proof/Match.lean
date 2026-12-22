@@ -139,6 +139,13 @@ def KontOk (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
   | .clean _ (.exit ..) => True
   | _ => ∃ vf, (∀ v ∈ vf, v ∈ vs) ∧ KontRel cx ke T W x kE c.sk c.joins vf
 
+/-- A held `v` of kind `k` is released by its request on `w`: an `Empty+C` on the
+object in it, any other value on itself. -/
+def ReleasedOn (k : Kind) (v w : Value) : Prop :=
+  match k with
+  | .opt _ => caseTag v = some ("Full", [w]) ∧ v.tokens = w.tokens
+  | _ => v = w
+
 /-- Core-K waits at the request Core-E is about to make, past what the code
 from `c` runs first, with no statement left in its block: a request's `ask`
 after its precondition checks, which hold of its operands on `store`; or a
@@ -160,9 +167,7 @@ def WaitAt (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
         blk.edge = .ask (opRef rq.name rel) #[.var o] .none
           #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }] ∧
         evalAtom fr.env (.var o) = some (releaseArg cx.p rel (T x) w) ∧
-        match cx.sig.kindOf (T x) with
-        | .opt _ => evalAtom fr.env (.var x) = some (.full w)
-        | _ => evalAtom fr.env (.var x) = some w))
+        ∃ v, evalAtom fr.env (.var x) = some v ∧ ReleasedOn (cx.sig.kindOf (T x)) v w))
 
 /-- Where the Core-K frame stands: at the code `gen` emits from `c`, or waiting
 at the request Core-E is about to make (`WaitAt`). -/

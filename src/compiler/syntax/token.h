@@ -237,6 +237,8 @@ struct IntLiteral {
 IntLiteral int_value(const TokenArray &p_tokens, TokenIndex p_token);
 // Overflow gives infinity, as the old lexer does (lexer.cpp:612-614).
 double float_value(const TokenArray &p_tokens, TokenIndex p_token);
+// The same of digits alone, with a point and an exponent or without.
+double float_value(std::string_view p_digits);
 // The value of a String, StringName or NodePath token: escapes decoded, raw
 // strings kept, line continuations removed, line breaks kept as written (spec
 // §2.2).

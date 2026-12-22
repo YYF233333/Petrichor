@@ -19,7 +19,8 @@ enum Mode { ON, OFF }
 @reflect func k(x: Hit, y: int) -> Shape: #! lacks, lacks
 @reflect func l():
 @reflect async func m() -> int: #! modifier
-@reflect func n[T](x: T): #! annotation, lacks
+@reflect func n[T](x: T, y: Array[T]) -> T: #! annotation
+@rpc func n2[T](x: T, y: Hit): #! annotation, lacks
 @rpc func o(x: Hit): #! lacks
 @rpc async func p(): #! modifier
 @reflect signal q(x: int)

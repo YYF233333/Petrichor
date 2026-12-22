@@ -98,18 +98,18 @@ def attributes (bits : List (Attr × Bool)) : UInt8 :=
 
 /-- A node of a Slots kind, whose parts are what `part` gives for each slot. -/
 def slotted {S : Type} [Slots S] (kind : NodeKind) (loc : Loc) (part : S → Option Raw)
-    (attrs : UInt8 := 0) (data : Data := .nothing) (form : kind.form = .slots := by rfl) : Raw :=
+    (attrs : UInt8 := 0) (data : Data := .nothing) (form : kind.form = .slots := by decide) : Raw :=
   let at_ (i : Nat) := (Slots.all (S := S))[i]?.bind part
   .slots kind form loc attrs data (at_ 0) (at_ 1) (at_ 2) (at_ 3) (at_ 4)
 
 /-- A node of a Slots kind that has no parts. -/
 def leaf (kind : NodeKind) (loc : Loc) (attrs : UInt8 := 0) (data : Data := .nothing)
-    (form : kind.form = .slots := by rfl) : Raw :=
+    (form : kind.form = .slots := by decide) : Raw :=
   .slots kind form loc attrs data none none none none none
 
 /-- A node of a List kind. -/
 def listed (kind : NodeKind) (loc : Loc) (items : List Raw) (attrs : UInt8 := 0) (data : Data := .nothing)
-    (form : kind.form = .list := by rfl) : Raw :=
+    (form : kind.form = .list := by decide) : Raw :=
   .list kind form loc attrs data items
 
 def Hole.raw (loc : Loc) : Hole → Raw
@@ -428,13 +428,13 @@ end
 
 /-- A list or block whose items do not hold it. -/
 def Part.raw {α : Type} (kind : NodeKind) (item : α → Raw) (part : Part (List α))
-    (form : kind.form = .list := by rfl) : Raw :=
+    (form : kind.form = .list := by decide) : Raw :=
   match part with
   | .present loc items => .list kind form loc 0 .nothing (items.map item)
   | .missing loc => Hole.missing.raw loc
 
 def Group.raw {α : Type} (item : α → Raw) (group : Group α) (kind : NodeKind := .list)
-    (form : kind.form = .list := by rfl) : Raw :=
+    (form : kind.form = .list := by decide) : Raw :=
   .list kind form group.loc 0 .nothing (group.items.map item)
 
 def Accessor.raw : Accessor → Raw

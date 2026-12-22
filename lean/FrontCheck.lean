@@ -27,11 +27,10 @@ def wrongInput (v : DeclView) (bytes : ByteArray) : Option String :=
 
 /-- What is wrong with one transcript and the inputs with it, or how much it held. -/
 def checked (bytes : ByteArray) (inputs : Array (String × ByteArray)) : Except (List String) String :=
-  match Wire.transcript.get bytes 0 with
-  | .refused place => .error [s!"the bytes from {place} on are not what Front.Wire writes"]
-  | .ok t next =>
-    if next ≠ bytes.size then .error [s!"{bytes.size - next} bytes follow it"]
-    else if Wire.transcript.encode t ≠ bytes then .error ["Lean writes it with other bytes"]
+  match Transcript.ofFile bytes with
+  | .error why => .error [why]
+  | .ok t =>
+    if t.toFile ≠ bytes then .error ["Lean writes it with other bytes"]
     else
       let v := t.project
       let wrong := t.wrong.map (fun w => s!"{w.condition}: {w.of}") ++

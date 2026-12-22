@@ -1,4 +1,4 @@
-105 files, 2213 calls, 32 made again
+105 files, 3716 calls, 148 made again
 language/accessor_check.pet:20: misplaced at `async`: A setter or getter cannot be async.
 language/annotation_check.pet:38: unused_ignore at `"narrowing_conversion"`: Nothing here is reported as "narrowing_conversion", so there is nothing to ignore.
 language/coroutine_check.pet:31: undeclared at `CoroutineBridge`: "CoroutineBridge" is not declared here.
@@ -30,9 +30,6 @@ language/inherit_child.pet:43: override at `deep_count`: "deep_count" can return
 language/inherit_child.pet:45: override at `counted`: Parameter 1 of "counted" does not take everything that the method it stands for takes.
 language/inherit_child.pet:47: override at `layer_hit`: "layer_hit" can return something that the method it stands for does not promise.
 language/inherit_child.pet:49: override at `layer_maker`: "layer_maker" can return something that the method it stands for does not promise.
-language/iteration_check.pet:12: needs_type at `iter`: "iter" needs a type, because nothing here tells it.
-language/iteration_check.pet:16: needs_type at `iter`: "iter" needs a type, because nothing here tells it.
-language/iteration_check.pet:23: needs_type at `iter`: "iter" needs a type, because nothing here tells it.
 language/language_check.pet:307: unused_ignore at `"autoload_by_path"`: Nothing here is reported as "autoload_by_path", so there is nothing to ignore.
 language/static_child.pet:11: inherited at `label`: The class already has a "label" from above, which this does not override.
 language/values_check.pet:293: no_file at `("gradient.tres")`: There is no file "gradient.tres".

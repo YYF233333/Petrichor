@@ -564,8 +564,8 @@ def int32Range : Codec IntRange :=
   enum [.int8, .int16, .int32, .uint8, .uint16, .uint32, .char32] (by intro b; cases b <;> decide) (by decide)
 
 def hostParam : Codec HostParam :=
-  (word.pair (view.pair (bool.pair (option int32Range)))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
-    (fun x => (x.name, x.type, x.optional, x.range)) (fun _ => rfl)
+  (word.pair (view.pair ((option constVal).pair (option int32Range)))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
+    (fun x => (x.name, x.type, x.default, x.range)) (fun _ => rfl)
 
 def nameKind : Codec NameKind := enum [.method, .property, .signal] (by intro b; cases b <;> decide) (by decide)
 

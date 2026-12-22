@@ -305,8 +305,10 @@ unsafe def run (folder : Option System.FilePath) (p : Project) (expected : Optio
     let (_, asked) ← watch p st.known (lookups · d)
     check p (.legal d) asked
     n := n + (itemsOf asked).length
-  let bytes := Wire.transcript.encode (p.transcript st)
-  let some t := Wire.transcript.decode bytes | throw <| .userError s!"{p.name}: its transcript is not read back"
+  let bytes := (p.transcript st).toFile
+  let t ← match Transcript.ofFile bytes with
+    | .ok t => pure t
+    | .error why => throw <| .userError s!"{p.name}: its transcript is not read back: {why}"
   unless t.wrong.isEmpty do throw <| .userError s!"{p.name}: {repr t.wrong}"
   if let some folder := folder then IO.FS.writeBinFile (folder / s!"{p.name}.transcript") bytes
   IO.println s!"{p.name}: {st.known.length} items, {st.cycles.length} cycles, {n} questions in order"
