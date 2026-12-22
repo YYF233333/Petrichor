@@ -30,7 +30,7 @@ reports in them (`Step.move`): then a list of any length is checked in a loop.
 
 namespace Check
 open Out Types
-open Front (DeclView ConstVal)
+open Front (DeclView ConstVal Named HostMember HostRef HostFunc)
 
 abbrev Known := Except Reason
 
@@ -55,6 +55,63 @@ inductive Worth where
   | fails (at_ : CoreK.Spot)
   | is (v : ConstVal)
   deriving Inhabited
+
+/-- A class that `new` creates, at its type arguments. -/
+structure Created where
+  cls  : ClassRef
+  args : List View
+  /-- The nearest `_init` up the chain of scripts, and whose it is. -/
+  init : Option (DeclId × List View)
+  deriving DecidableEq, Inhabited
+
+inductive Thing where
+  | «local» (x : LocalId)
+  /-- Declared by a script of this language. `args` are for the type parameters of
+  the declarations around `d`, the outermost first; its own are still open. -/
+  | decl (d : DeclId) (args : List View)
+  /-- A member that `owner` itself declares, or the engine outside every class. -/
+  | host (owner : HostRef) (name : NameId) (m : HostMember)
+  /-- A type or a generic declaration, also through an alias. -/
+  | type (t : Named)
+  | new (c : Created)
+  /-- An object that has a global name (§6.6.2), or an engine class that has only
+  one (§6.2). -/
+  | autoload (name : NameId) (cls : Option ClassRef)
+  | singleton (cls : ClassRef)
+  /-- An enum, constant or function of the engine outside every class. -/
+  | global (name : NameId) (g : Front.Global)
+  /-- What the language itself has: `Some`, `len`, `PI`; after a dot a method that
+  `Front.Check.Builtin` lists for the type before it. -/
+  | language (name : String)
+  /-- `_0` or a parameter's name, of an awaited signal's record (§3.4.3). -/
+  | part (i : Nat) (type : View)
+  /-- `d.hp` for `d["hp"]` (§3.5.2). -/
+  | key (name : NameId)
+  deriving DecidableEq, Inhabited
+
+/-- What a call goes to. -/
+inductive Target where
+  /-- The code of a function, whatever the receiver is: a static one, `super.m`. -/
+  | entry (d : DeclId)
+  /-- An instance method of a script, as the class of the receiver has it (§3.3). -/
+  | method (d : DeclId)
+  | host (owner : HostRef) (name : NameId) (f : HostFunc)
+  | create (c : Created)
+  deriving DecidableEq, Inhabited
+
+/-- What a call at some place goes to, and what it takes and gives there. Its arguments
+want these types, so it is found before they are looked at. -/
+structure Callee where
+  target : Target
+  params : List View
+  /-- So many of them have to be given. -/
+  least  : Nat
+  rest   : Option View := none
+  result : View
+  deriving DecidableEq, Inhabited
+
+/-- What the `i`-th argument is for. -/
+def Callee.param (c : Callee) (i : Nat) : Option View := c.params[i]?.or c.rest
 
 /-- What is known of a value beside its type. -/
 structure Trace where
@@ -103,6 +160,10 @@ inductive Key where
   | trace (n : UInt32)
   /-- The type that the place of the node wants, if it wants one. -/
   | goal (n : UInt32)
+  /-- Of a name or a link that has no value: a type, a method before its call. -/
+  | thing (n : UInt32)
+  /-- Of a call. -/
+  | callee (n : UInt32)
   /-- The declared type of a local, the value of a local constant, and the type that
   it names, if it is an alias (§2.3). -/
   | declared (x : LocalId)
@@ -125,6 +186,8 @@ abbrev Key.Val : Key → Type
   | .worth _ => Worth
   | .trace _ | .held _ => Trace
   | .goal _ => Option View
+  | .thing _ => Thing
+  | .callee _ => Callee
   | .constant _ => Worth
   | .alias _ => Option Front.Named
   | .live | .empty _ => Bool
@@ -145,17 +208,19 @@ def Made.none : (t : Known View) → Made t
   | .error _ => ()
 
 structure Slot where
-  type  : Known View
-  made  : Made type
-  worth : Known Worth
-  trace : Known Trace
-  goal  : Known (Option View)
+  type   : Known View
+  made   : Made type
+  worth  : Known Worth
+  trace  : Known Trace
+  goal   : Known (Option View)
+  thing  : Known Thing
+  callee : Known Callee
 
 /-- Nobody asks a node before it has been checked. If somebody does, the reason
 that he gets holds nowhere, and `Out.bodyChecks` fails. -/
 def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
 
-instance : Inhabited Slot := ⟨⟨unset, (), unset, unset, unset⟩⟩
+instance : Inhabited Slot := ⟨⟨unset, (), unset, unset, unset, unset, unset⟩⟩
 
 structure Local where
   decl     : LocalDecl
@@ -203,6 +268,8 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .worth n => (s.slot n).worth
   | .trace n => (s.slot n).trace
   | .goal n => (s.slot n).goal
+  | .thing n => (s.slot n).thing
+  | .callee n => (s.slot n).callee
   | .declared x => (s.local x).type
   | .constant x => (s.local x).constant
   | .alias x => (s.local x).alias
@@ -343,24 +410,31 @@ theorem St.slot_put (s : St) (n m : UInt32) (x : Slot) : (s.put n x).slot m = if
 
 /-- What is known of a slot, the other knows too. -/
 structure Slot.Le (x y : Slot) : Prop where
-  type  : ∀ a, x.type = .ok a → y.type = .ok a
-  worth : ∀ a, x.worth = .ok a → y.worth = .ok a
-  trace : ∀ a, x.trace = .ok a → y.trace = .ok a
-  goal  : ∀ a, x.goal = .ok a → y.goal = .ok a
+  type   : ∀ a, x.type = .ok a → y.type = .ok a
+  worth  : ∀ a, x.worth = .ok a → y.worth = .ok a
+  trace  : ∀ a, x.trace = .ok a → y.trace = .ok a
+  goal   : ∀ a, x.goal = .ok a → y.goal = .ok a
+  thing  : ∀ a, x.thing = .ok a → y.thing = .ok a
+  callee : ∀ a, x.callee = .ok a → y.callee = .ok a
 
 theorem St.Le.slot {s t : St} (l : St.Le s t) (n : UInt32) : Slot.Le (s.slot n) (t.slot n) :=
-  ⟨l.at_ (.type n), l.at_ (.worth n), l.at_ (.trace n), l.at_ (.goal n)⟩
+  ⟨l.at_ (.type n), l.at_ (.worth n), l.at_ (.trace n), l.at_ (.goal n), l.at_ (.thing n), l.at_ (.callee n)⟩
+
+/-- Another type leaves the rest of a slot as it is. -/
+theorem Slot.Le.typed {x y : Slot} (k : Slot.Le x y) {a b : Known View} {p : Made a} {q : Made b} (h : ∀ t, a = .ok t → b = .ok t) :
+    Slot.Le { x with type := a, made := p } { y with type := b, made := q } :=
+  ⟨h, k.worth, k.trace, k.goal, k.thing, k.callee⟩
 
 theorem St.Le.put {s t : St} (l : St.Le s t) (n : UInt32) {x y : Slot} (k : Slot.Le x y) :
     St.Le (s.put n x) (t.put n y) where
   at_ q a e := by
     cases q with
-    | type m | worth m | trace m | goal m =>
+    | type m | worth m | trace m | goal m | thing m | callee m =>
       simp only [St.at_, St.slot_put] at e ⊢
       split <;> rename_i c <;> simp only [c, ite_true, ite_false] at e
-      · first | exact k.type a e | exact k.worth a e | exact k.trace a e | exact k.goal a e
+      · first | exact k.type a e | exact k.worth a e | exact k.trace a e | exact k.goal a e | exact k.thing a e | exact k.callee a e
       · first | exact (l.slot m).type a e | exact (l.slot m).worth a e | exact (l.slot m).trace a e
-              | exact (l.slot m).goal a e
+              | exact (l.slot m).goal a e | exact (l.slot m).thing a e | exact (l.slot m).callee a e
     | _ => exact l.at_ _ a e
   reports := l.reports
 
@@ -415,7 +489,7 @@ namespace Step
 
 /-- What `node` leaves of a node. -/
 @[inline] def result (s : St) (n : UInt32) (t : Known View) (m : Made t) : Slot :=
-  { type := t, made := m, worth := (s.slot n).worth, trace := (s.slot n).trace, goal := (s.slot n).goal }
+  { s.slot n with type := t, made := m }
 
 section
 variable (n : UInt32) (ns : List UInt32) {α : List View → View → Type}
@@ -461,7 +535,7 @@ theorem answer_le {s t : St} (l : St.Le s t) {ts : List View} {x y : Known ((t :
     St.Le (answer n code s ts x vs) (answer n code t ts y us) := by
   have same {a b : Known View} (p : Made a) (q : Made b) (h : ∀ x, a = .ok x → b = .ok x) :
       St.Le (s.put n (result s n a p)) (t.put n (result t n b q)) :=
-    l.put n ⟨h, (l.slot n).worth, (l.slot n).trace, (l.slot n).goal⟩
+    l.put n ((l.slot n).typed h)
   obtain ⟨x, ds⟩ := x
   obtain ⟨y, es⟩ := y
   have fails {r : Reason} {b : Known View} : ∀ x, (Except.error r : Known View) = .ok x → b = .ok x := by simp
@@ -498,7 +572,7 @@ the other, and what the code needs can say in its type which operands it is for.
       rw [nodeRun_error n ns k code h]
       -- Whatever `t` comes to, `s` knows nothing of the node and says nothing.
       have less (b : Known View) (q : Made b) : St.Le (s.put n (result s n (.error r) ())) (t.put n (result t n b q)) :=
-        l.put n ⟨by simp [result], (l.slot n).worth, (l.slot n).trace, (l.slot n).goal⟩
+        l.put n ((l.slot n).typed (by simp))
       have quiet (ds : List Diag) : fewer [] ds := fun _ h => nomatch h
       cases h' : t.types ns with
       | error r' => rw [nodeRun_error n ns k code h']; exact less _ _
@@ -521,7 +595,7 @@ theorem done_le {s t : St} (l : St.Le s t) (n : UInt32) {x y : Known View} (p : 
     (h : ∀ a, x = .ok a → y = .ok a) :
     St.Le { s.put n (result s n x p) with code := c } { t.put n (result t n y q) with code := d } :=
   St.Le.withCode (l.put n (x := result s n x p) (y := result t n y q)
-    ⟨h, (l.slot n).worth, (l.slot n).trace, (l.slot n).goal⟩) c d
+    ((l.slot n).typed h)) c d
 
 theorem emit_state {β : Type} (m : W β) (s : St) : (s.emit m).2 = { s with code := (m s.code).2 } := rfl
 
@@ -549,6 +623,21 @@ theorem wrote_le {s t : St} (l : St.Le s t) (n : UInt32) {α : View → Type} {x
     obtain rfl := by simpa using h a rfl
     exact (done_le l n _ _ _ _ fun _ h => h).say q
 
+/-- Where a state knows nothing of `n` and says nothing, the other may do anything with it. -/
+theorem less_wrote {s t : St} (l : St.Le s t) (n : UInt32) (r : Reason) {u : St}
+    (h : ∃ b, ∃ q : Made b, ∃ d ds, u = St.say { t.put n (result t n b q) with code := d } ds) :
+    St.Le (s.put n (result s n (.error r) ())) u := by
+  obtain ⟨b, q, d, ds, rfl⟩ := h
+  exact (done_le l n (x := .error r) () q s.code d (by simp)).say (ds := []) (by intro _ h; cases h)
+
+theorem wrote_form (n : UInt32) (t : St) {α : View → Type} (x : Known ((t : View) × α t) × List Diag)
+    (c : (t : View) → α t → W (Option (Val t.ty))) :
+    ∃ b, ∃ q : Made b, ∃ d ds, wrote n t x c = St.say { t.put n (result t n b q) with code := d } ds := by
+  unfold wrote
+  split
+  · exact ⟨_, _, t.code, _, rfl⟩
+  · exact ⟨_, _, _, _, rfl⟩
+
 /-- A node that needs no other: a name, a literal. `code` sees what the locals are now. -/
 @[inline] def leaf (n : UInt32) {α : View → Type} (k : Judge St ((t : View) × α t))
     (code : (t : View) → α t → Array (Option Any) → W (Option (Val t.ty))) : Step where
@@ -568,19 +657,6 @@ theorem wrote_le {s t : St} (l : St.Le s t) (n : UInt32) {α : View → Type} {x
   keeps {v w s t} m l := by
     have lx := (l.slot x).type
     have ly := (l.slot y).type
-    -- Where `s` has no answer, it says nothing, and `t` may say anything.
-    have less (r : Reason) : ∀ u : St, (∃ b, ∃ q : Made b, ∃ d ds, u = St.say { t.put n (result t n b q) with code := d } ds) →
-        St.Le (s.put n (result s n (.error r) ())) u := by
-      rintro _ ⟨b, q, d, ds, rfl⟩
-      exact (done_le l n (x := .error r) () q s.code d (by simp)).say (ds := []) (by intro _ h; cases h)
-    have any : ∀ {u : St}, (∃ (a b : View) (p : Made (.ok a)) (q : Made (.ok b)), u = wrote n t ((k a b).run w t) fun t z => match p, q with
-        | some p, some q => some <$> code a b t z p q
-        | _, _ => pure none) → ∃ b, ∃ q : Made b, ∃ d ds, u = St.say { t.put n (result t n b q) with code := d } ds := by
-      rintro _ ⟨a, b, p, q, rfl⟩
-      unfold wrote
-      split
-      · exact ⟨_, _, t.code, _, rfl⟩
-      · exact ⟨_, _, _, _, rfl⟩
     generalize s.slot x = sx at lx ⊢
     generalize s.slot y = sy at ly ⊢
     generalize t.slot x = tx at lx ⊢
@@ -589,9 +665,102 @@ theorem wrote_le {s t : St} (l : St.Le s t) (n : UInt32) {α : View → Type} {x
       obtain ⟨a' | a', p', _, _, _⟩ := tx <;> obtain ⟨b' | b', q', _, _, _⟩ := ty <;>
       simp only [Except.ok.injEq, forall_eq', reduceCtorEq, false_implies, implies_true] at lx ly ⊢
     all_goals first
-      | exact less _ _ ⟨_, _, t.code, [], rfl⟩
-      | exact less _ _ (any ⟨_, _, _, _, rfl⟩)
+      | exact less_wrote l n _ ⟨_, _, t.code, [], rfl⟩
+      | exact less_wrote l n _ (wrote_form ..)
       | (subst lx; subst ly; exact wrote_le l n _ _ (fun _ e => (k _ _).known m l e) ((k _ _).quiet m l))
+
+/-! ### Calls
+
+What a call goes to is found first. Then each argument knows what its place wants (`want`),
+is looked at, and becomes that (`deliver`). The type of the call follows from what it goes
+to alone, so one wrong argument makes no second error (`given`). -/
+
+/-- A value with its type, for each of the nodes that has one. -/
+def _root_.Check.St.anys (s : St) : List UInt32 → List (Option Any)
+  | [] => []
+  | n :: ns =>
+    (match s.slot n with
+      | { type := .ok t, made := m, .. } => Option.map (Sigma.mk t.ty) m
+      | _ => none) :: anys s ns
+
+/-- The values, if each has the type that is wanted of it. -/
+def _root_.Check.Vals.of : List (Option Any) → (ts : List Ty) → Option (Vals ts)
+  | [], [] => some .nil
+  | some ⟨_, v⟩ :: xs, t :: ts => do return .cons (← v.checked t) (← Vals.of xs ts)
+  | _, _ => none
+
+/-- The node `n`, whose type its operands `ns` do not decide. They have to have become what
+`wants` says: where one has not, there was an error with it, and the node has a type and a
+gap in the code. -/
+@[inline] def given (n : UInt32) (ns : List UInt32) {α : View → Type} (k : Judge St ((t : View) × α t))
+    (wants : (t : View) → α t → List View)
+    (code : (t : View) → (a : α t) → Vals ((wants t a).map TyN.ty) → W (Option (Val t.ty))) : Step where
+  run v s :=
+    let xs := s.anys ns
+    wrote n s (k.run v s) fun t a => match Vals.of xs ((wants t a).map TyN.ty) with
+      | some vs => code t a vs
+      | none => pure none
+  keeps m l := wrote_le l n _ _ (fun _ e => k.known m l e) (k.quiet m l)
+
+/-- The place of the node `n` wants a value of this type, or has no wish. -/
+@[inline] def want (n : UInt32) (k : Judge St (Option View)) : Step :=
+  put k (fun x s => s.put n { s.slot n with goal := x }) fun h l =>
+    l.put n ⟨(l.slot n).type, (l.slot n).worth, (l.slot n).trace, h, (l.slot n).thing, (l.slot n).callee⟩
+
+/-- The name or link `n` stands for this, and has no value. -/
+@[inline] def means (n : UInt32) (k : Judge St Thing) : Step :=
+  put k (fun x s => s.put n { s.slot n with thing := x }) fun h l =>
+    l.put n ⟨(l.slot n).type, (l.slot n).worth, (l.slot n).trace, (l.slot n).goal, h, (l.slot n).callee⟩
+
+/-- The call `n` goes to this. -/
+@[inline] def calls (n : UInt32) (k : Judge St Callee) : Step :=
+  put k (fun x s => s.put n { s.slot n with callee := x }) fun h l =>
+    l.put n ⟨(l.slot n).type, (l.slot n).worth, (l.slot n).trace, (l.slot n).goal, (l.slot n).thing, h⟩
+
+/-- Without the type of `n`, a state knows less. -/
+theorem forget_le {s t : St} (l : St.Le s t) (n : UInt32) (r : Reason) : St.Le (s.put n (result s n (.error r) ())) t where
+  at_ q a e := by
+    cases q with
+    | type m | worth m | trace m | goal m | thing m | callee m =>
+      simp only [St.at_, St.slot_put] at e ⊢
+      split at e
+      · rename_i c
+        subst c
+        first
+          | (simp [result] at e; done)
+          | exact (l.slot _).worth a e | exact (l.slot _).trace a e | exact (l.slot _).goal a e | exact (l.slot _).thing a e
+          | exact (l.slot _).callee a e
+      · first | exact (l.slot m).type a e | exact (l.slot m).worth a e | exact (l.slot m).trace a e
+              | exact (l.slot m).goal a e | exact (l.slot m).thing a e | exact (l.slot m).callee a e
+    | _ => exact l.at_ _ a e
+  reports := l.reports
+
+/-- The node becomes a value of the type that its place wants, if it wants one. `k` finds the
+way from the one to the other, and `code` goes it. -/
+@[inline] def deliver (n : UInt32) {α : View → View → Type} (k : (s t : View) → Judge St (α s t))
+    (code : (s t : View) → α s t → Val s.ty → W (Val t.ty)) : Step where
+  run v s :=
+    match s.slot n with
+    | { goal := .ok none, .. } => s
+    | { goal := .ok (some t), type := .ok a, made := p, .. } =>
+      wrote n s (α := fun r => { _x : α a t // r = t }) ((do return ⟨t, ← k a t, rfl⟩ : Judge St _).run v s) fun _ ⟨x, h⟩ => match p with
+        | some p => do return some (h ▸ (← code a t x p))
+        | none => pure none
+    | { goal := .error r, .. } | { type := .error r, .. } => s.put n (result s n (.error r) ())
+  keeps {v w s t} m l := by
+    have lg := (l.slot n).goal
+    have lt := (l.slot n).type
+    have same := forget_le l n
+    generalize e : s.slot n = x at lg lt ⊢
+    generalize f : t.slot n = y at lg lt ⊢
+    obtain ⟨a | a, p, _, _, g | g | g, _⟩ := x <;> obtain ⟨b | b, q, _, _, h | h | h, _⟩ := y <;>
+      simp only [Except.ok.injEq, forall_eq', reduceCtorEq, false_implies, implies_true, Option.some.injEq] at lg lt ⊢
+    all_goals first
+      | exact l
+      | exact same _
+      | exact less_wrote l n _ ⟨_, _, t.code, [], rfl⟩
+      | exact less_wrote l n _ (wrote_form ..)
+      | (subst lt; subst lg; exact wrote_le l n _ _ (fun _ e => Judge.known _ m l e) (Judge.quiet _ m l))
 
 /-- The reports of a step, as a call gives them back. -/
 def move (m : Step) : Move St where
