@@ -49,6 +49,8 @@ import Front.Check.Shape
 import Front.Check.Goal
 import Front.Check.Cx
 import Front.Check.Read
+import Front.Check.Choice
+import Front.Check.Operator
 import Front.Check.Call
 import Front.Check.Walk
 import Front.Check.Entry

@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test", "front-real"]
 
 [leanOptions]
 autoImplicit = false

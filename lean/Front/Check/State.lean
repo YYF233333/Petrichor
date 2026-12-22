@@ -1089,6 +1089,81 @@ def mark (n : UInt32) : Step where
 theorem _root_.Check.St.Le.emit {s t : St} (l : St.Le s t) {β γ : Type} (m : W β) (k : W γ) : St.Le (s.emit m).2 (t.emit k).2 :=
   l.withCode _ _
 
+/-- The node `n` is made of the nodes `ns`, each as it is known: a value, or something that
+waits for a type. `k` decides on the shapes, and `code` gets the parts of just these. -/
+@[inline] def parts (n : UInt32) (ns : List UInt32) {α : List Shape → View → Type} (k : (ss : List Shape) → Judge St ((t : View) × α ss t))
+    (code : (ss : List Shape) → (t : View) → α ss t → PartsAll ss → W (Val t.ty)) : Step where
+  run v s := match s.partsOf ns with
+    | .error r => s.put n (result s n (.no r) ())
+    | .ok ⟨ss, ps⟩ => wrote n s ((k ss).run v s) fun t a => match ps with
+      | some ps => some <$> code ss t a ps
+      | none => pure none
+  keeps {v w s t} m l := by
+    cases e : s.partsOf ns with
+    | error r =>
+      cases t.partsOf ns with
+      | error r' => exact l.put n ((l.slot n).typed .none)
+      | ok x => exact less_wrote l n r (wrote_form ..)
+    | ok x =>
+      obtain ⟨a, p⟩ := x
+      obtain ⟨q, h⟩ := partsOf_le l e
+      rw [h]
+      exact wrote_le l n _ _ (fun _ e => (k a).known m l e) ((k a).quiet m l)
+
+/-! ### One step or another
+
+Which step a node takes can hang on what a call goes to. Where that is not known, the node is
+not known either, and that has to be less than whatever each of the steps does. -/
+
+/-- The step changes nothing but the node `n`, where that is not known. -/
+def Only (n : UInt32) (m : Step) : Prop := ∀ {v : DeclView} {s : St} {r : Reason}, (s.slot n).got = .no r → St.Le s (m.run v s)
+
+theorem only_wrote {s u : St} {n : UInt32} {r : Reason} (h : (s.slot n).got = .no r)
+    (f : ∃ b, ∃ q : Made b, ∃ d ds, u = St.say { s.put n (result s n b q) with code := d } ds) : St.Le s u :=
+  (still_less h).trans' (less_wrote (Info.refl s) n r f)
+
+theorem only_mark (n : UInt32) : Only n (mark n) := fun {_ s _} h => by
+  show St.Le s (markRun n s)
+  rw [markRun_else (by simp [h])]
+  exact Info.refl s
+
+theorem only_deliver (n : UInt32) {α : Shape → View → Type} (k : (s : Shape) → Option View → Judge St ((t : View) × α s t))
+    (code : (s : Shape) → (t : View) → α s t → Parts s → W (Val t.ty)) : Only n (deliver n k code) := fun {v s r} h => by
+  refine only_wrote h ⟨.no r, (), s.code, [], ?_⟩
+  unfold deliver
+  simp only
+  generalize e : s.slot n = x at h ⊢
+  obtain ⟨g, p, _, tr, go, _, _⟩ := x
+  subst h
+  rfl
+
+theorem only_parts (n : UInt32) (ns : List UInt32) {α : List Shape → View → Type} (k : (ss : List Shape) → Judge St ((t : View) × α ss t))
+    (code : (ss : List Shape) → (t : View) → α ss t → PartsAll ss → W (Val t.ty)) : Only n (parts n ns k code) := fun {v s r} h => by
+  refine only_wrote h ?_
+  unfold parts
+  simp only
+  split
+  · exact ⟨.no _, (), s.code, [], rfl⟩
+  · exact wrote_form ..
+
+/-- What the node `n` does by what the call `m` goes to. -/
+def by_ (n m : UInt32) (f : Callee → Step) (only : ∀ k, Only n (f k)) : Step where
+  run v s := match (s.slot m).callee with
+    | .error r => s.put n (result s n (.no r) ())
+    | .ok k => (f k).run v s
+  keeps {v w s t} h l := by
+    have lc := (l.slot m).callee
+    cases e : (s.slot m).callee with
+    | error r =>
+      cases f' : (t.slot m).callee with
+      | error r' => exact l.put n ((l.slot n).typed .none)
+      | ok k =>
+        have own : ((s.put n (result s n (.no r) ())).slot n).got = .no r := by rw [St.slot_put]; simp [result]
+        exact (only k (v := v) own).trans' ((f k).keeps h (forget_le l n r))
+    | ok k =>
+      rw [lc k e]
+      exact (f k).keeps h l
+
 /-- `m` on the flow of `from_`, in a block that stays open. -/
 @[inline] def arm (m : Step) (v : DeclView) (from_ s : St) : Opened × St :=
   let (outer, s) := (s.withFlow from_.flow).emit (·.start)

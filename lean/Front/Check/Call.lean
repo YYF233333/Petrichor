@@ -1,5 +1,6 @@
 import Front.Check.Read
 import Front.Check.Tasks
+import Front.Check.Operator
 
 /-
 Calls (§3.3). What a call goes to is found first (`callee`), so each argument knows what its
@@ -7,9 +8,12 @@ place wants. Then the arguments are worked out in the order of the source, and `
 the call. The type of a call follows from what it goes to alone, so a wrong argument makes one
 error and no second.
 
-Here are the calls with one signature. Not yet, and each says so: a choice among several
-candidates, type arguments that are left out, functions of a declaration with type parameters,
-`async` functions, the fields that `C.new(...)` gives by name.
+An operation of the language or the engine can have several signatures. Then the arguments are
+looked at first, with the type that all signatures want at a place, if it is one, and one of
+the signatures is chosen for them (`Front.Check.Choice`).
+
+Not yet, and each says so: type arguments that are left out, functions of a declaration with
+type parameters, `async` functions, the fields that `C.new(...)` gives by name.
 -/
 
 namespace Check.Call
@@ -82,17 +86,38 @@ def ofFields (d : DeclId) (args : List View) (tag : Option NameId) (result : Vie
 def ofEntries (es : List Builtin.Entry) (on : Option Ty) (given : Nat) : Judge St Callee := do
   let many (e : Builtin.Entry) : Nat := (e.params (List.replicate e.vars .void)).length
   let fits := es.filter fun e => e.least ≤ given && (e.rest || given ≤ many e)
+  let known (e : Builtin.Entry) : List Ty := (on.bind e.known).getD []
+  if fits.any fun e => (known e).length < e.vars then missing c n "calls"
+  if fits.any (·.extra.isSome) then missing c n "tasks"
   match fits, es with
+  | [], [] => missing c n "engine"
   | [e], _ =>
-    let ts := (on.bind e.known).getD []
-    if ts.length < e.vars || !e.asks.isEmpty then missing c n "calls"
-    if e.extra.isSome then missing c n "tasks"
+    let ts := known e
+    asks ts e.asks
     let ps := (e.params ts).map Ty.unnamed
     return { target := .oneOf [e], least := e.least, result := (e.result ts).unnamed
              params := if e.rest then ps.dropLast else ps, rest := if e.rest then ps.getLast? else none }
   | [], [e] => .refuse (.argCount e.least (if e.rest then none else some (many e)) given) (c.at_ n)
-  | [], _ :: _ | _ :: _, _ => missing c n "calls"
-  | [], [] => missing c n "engine"
+  | [], _ :: _ => .refuse (.argCount ((es.map (·.least)).foldl min given) none given) (c.at_ n)
+  | es, _ =>
+    -- What the arguments are for, as far as all agree.
+    let wants := es.map fun e => Builtin.spread e.rest (e.params (known e)) given
+    let params := (List.range given).map fun i => match wants.map (·[i]?) with
+      | some t :: ts => if ts.all (· == some t) then t.unnamed else .void
+      | _ => .void
+    return { target := .oneOf es, params, least := given, result := .void }
+where
+  /-- What the types have to be able to do (§2.7.1). -/
+  asks (ts : List Ty) : List Builtin.Ask → Judge St Unit
+    | [] => pure ()
+    | .has i cap :: more => do
+      cap_2_7_2_1 c.Δ (c.at_ n) (ts.getD i .void) cap
+      asks ts more
+    | .equals a b :: more => do
+      let (x, y) := (ts.getD a .void, ts.getD b .void)
+      if (← Operator.equal c n x y).isNone then .refuse (.noOperator .equal x y) (c.at_ n)
+      asks ts more
+    | _ :: _ => missing c n "calls"
 
 /-- What the thing `t` is called for with so many arguments. `on` is the node before the dot. -/
 def ofThing (t : Thing) (on : Option UInt32) (super : Bool) (given : Nat) : Judge St Callee := do
@@ -247,17 +272,53 @@ def callee (c : Cx) (n base : UInt32) (on : Option UInt32) (super damaged : Bool
     let t ← look (.thing base)
     counted c n (← ofThing c n t on super args.length) args damaged
 
-/-- The argument `g`, which stands at the place `i` of the call `n`. `m` works it out. -/
-def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
-  c.valueFor g.node (do return (← look (.callee n)).param i (g.name.map (·.1))) m
+/-- One of several signatures has to be chosen. -/
+def _root_.Check.Callee.several (k : Callee) : Bool := k.target matches .oneOf (_ :: _ :: _)
 
-/-- The call itself, once its arguments have run. -/
-def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step where
+/-- The argument `g`, which stands at the place `i` of the call `n`. `m` works it out. It
+becomes what its place wants, or waits where the signature is not chosen yet. -/
+def argument (c : Cx) (n : UInt32) (i : Nat) (g : Given) (m : Step) : Step :=
+  let goal : Judge St (Option View) := do return ((← look (.callee n)).param i (g.name.map (·.1))).filter (· ≠ .void)
+  (Step.want g.node goal).seq <| m.seq <|
+    .by_ g.node n (fun k => if k.several then .mark g.node else c.value g.node) fun k {v s r} h => by
+      split
+      · exact Step.only_mark _ h
+      · exact Step.only_deliver _ _ _ h
+
+/-- The call of the one signature that was found, once its arguments have run. -/
+def written (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step where
   run v s :=
     let xs := s.anys (args.map (·.node))
     let r := match on with | some on => (s.anys [on]).head?.join | none => c.self
     Step.wrote n s ((do let k ← look (.callee n); return ⟨k.result, k, rfl⟩ : Judge St ((t : View) × { k : Callee // k.result = t })).run v s)
       fun _ ⟨k, h⟩ => do return h ▸ (← write c n k r (args.zip xs))
   keeps m l := Step.wrote_le l n _ _ (fun _ e => Judge.known _ m l e) (Judge.quiet _ m l)
+
+/-- The signatures `es` at the type of the receiver, for so many arguments. -/
+def candidates (es : List Builtin.Entry) (on : Option Ty) (given : Nat) : List Choice.Candidate :=
+  es.filterMap fun e =>
+    let ts := (on.bind e.known).getD []
+    (e.form ts given).map fun form => { wants := _, gives := _, form }
+
+/-- The call of the best of several signatures. `on` is the node of the value before the dot,
+the first operand of each. -/
+def chosen (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
+  Step.parts n (on.toList ++ args.map (·.node)) (α := Operator.Ready)
+    (fun ss => do
+      let k ← look (.callee n)
+      let .oneOf es := k.target | .stop (.syntax n)
+      let recv ← match on with
+        | some on => (some ·.ty) <$> look (.type on)
+        | none => pure none
+      Operator.ready c n ss (← Choice.choose c.where_ n (candidates es recv args.length) ss))
+    fun _ _ a ps => a.run c n ps
+
+/-- The call itself, once its arguments have run. -/
+def finish (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Step :=
+  .by_ n n (fun k => if k.several then chosen c n on args else written c n on args) fun k {v s r} h => by
+    split
+    · exact Step.only_parts _ _ _ _ h
+    · simp only [written]
+      exact Step.only_wrote h (Step.wrote_form n s _ _)
 
 end Check.Call

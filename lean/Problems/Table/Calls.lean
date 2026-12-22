@@ -17,6 +17,10 @@ Examples for reading what has a name, and for calls with one signature (docs/spe
                                                 signal done
                                                 interface Hit: func area() -> float
                                                 var target: Hit
+                                                enum Dir { Up, Down }
+                                                var maybe: int?, floats: Array[float], any: Variant
+                                                var some: Array[int]?, ages: Dictionary[String, int]
+                                                var twins: Array[Main]
 
 `go d e goal` works `e` out in the code of the function `d`, and holds the code to
 `Check.Fit`. What the codes of errors are is in tests/front/diagnostics.txt.
@@ -29,9 +33,10 @@ open Front (Decl DeclView Fact HostFunc ParamDecl)
 def words : List String :=
   Front.words.toList ++ ["Base", "hp", "hurt", "n", "crit", "made", "total", "Main", "name", "other", "twin", "greet", "who", "pair",
     "a", "b", "many", "rest", "Pos", "x", "y", "Shape", "Dot", "Circle", "r", "done", "Hit", "area", "target", "Child", "sin", "abstract",
-    "reflect", "nowhere", "z"]
+    "reflect", "nowhere", "z", "Dir", "Up", "Down", "maybe", "floats", "any_", "some_", "ages", "twins"]
 
-def w (s : String) : NameId := .ofNat (words.idxOf s)
+/-- `any` and `some` are words of the language or of Lean. -/
+def w (s : String) : NameId := .ofNat (words.idxOf (if s = "some" then "some_" else if s = "any" then "any_" else s))
 
 def dn (kind : Front.DeclKind) (parent : Nat × Nat) (name : String) (e : Decl := { kind, parent := none, name := none }) : Decl :=
   { e with kind, parent := some ⟨.ofNat parent.1, .ofNat parent.2⟩, name := some (w name) }
@@ -63,6 +68,15 @@ def decls : List (DeclId × Decl) :=
    (⟨2, 16⟩, dn .iface (2, 0) "Hit"),
    (⟨2, 17⟩, dn .func (2, 16) "area"),
    (⟨2, 18⟩, { dn .var (2, 0) "target" with typed := true }),
+   (⟨2, 19⟩, dn .enum_ (2, 0) "Dir"),
+   (⟨2, 20⟩, dn .case (2, 19) "Up"),
+   (⟨2, 21⟩, dn .case (2, 19) "Down"),
+   (⟨2, 22⟩, { dn .var (2, 0) "maybe" with typed := true }),
+   (⟨2, 23⟩, { dn .var (2, 0) "floats" with typed := true }),
+   (⟨2, 24⟩, { dn .var (2, 0) "any" with typed := true }),
+   (⟨2, 25⟩, { dn .var (2, 0) "some" with typed := true }),
+   (⟨2, 26⟩, { dn .var (2, 0) "ages" with typed := true }),
+   (⟨2, 27⟩, { dn .var (2, 0) "twins" with typed := true }),
    (⟨3, 0⟩, { kind := .cls, parent := none, name := some (w "Child") }),
    (⟨3, 1⟩, { dn .func (3, 0) "hurt" with body := true, params := [p "n", p "crit" true] })]
 
@@ -82,7 +96,8 @@ def types : List ((DeclId × Front.Part) × View) :=
    ((⟨2, 5⟩, .value), fltT), ((⟨2, 6⟩, .value), fltT), ((⟨2, 10⟩, .value), fltT), ((⟨2, 11⟩, .param 0), intT), ((⟨2, 11⟩, .result), .void),
    ((⟨2, 12⟩, .value), main), ((⟨2, 13⟩, .param 0), main), ((⟨2, 13⟩, .param 1), main), ((⟨2, 13⟩, .result), .void),
    ((⟨2, 14⟩, .param 0), intT), ((⟨2, 14⟩, .param 1), .array intT), ((⟨2, 14⟩, .result), intT),
-   ((⟨2, 17⟩, .result), fltT), ((⟨2, 18⟩, .value), hit),
+   ((⟨2, 17⟩, .result), fltT), ((⟨2, 18⟩, .value), hit), ((⟨2, 22⟩, .value), .option intT), ((⟨2, 23⟩, .value), .array fltT),
+   ((⟨2, 24⟩, .value), .variant), ((⟨2, 25⟩, .value), .option (.array intT)), ((⟨2, 26⟩, .value), .dict strT intT), ((⟨2, 27⟩, .value), .array main),
    ((⟨3, 1⟩, .param 0), intT), ((⟨3, 1⟩, .param 1), boolT), ((⟨3, 1⟩, .result), intT)]
 
 def sin : HostFunc := { params := [{ name := 0, type := fltT }], result := fltT }
@@ -131,25 +146,26 @@ def typeDecls : W (List CoreK.TypeDecl) := do
   let f ← names.id fltT.ty
   let node (n : CoreK.TyNode) : W CoreK.TyId := modifyGet fun w => let (i, tables) := w.tables.type n {}; (i, { w with tables })
   return [.data (names.decl ⟨2, 4⟩) #[] (← node (.record #[("x", f), ("y", f)])),
-    .data (names.enum ⟨2, 7⟩) #[] (← node (.sum #[("Dot", #[]), ("Circle", #[("r", f)])]))]
+    .data (names.enum ⟨2, 7⟩) #[] (← node (.sum #[("Dot", #[]), ("Circle", #[("r", f)])])),
+    .data (names.enum ⟨2, 19⟩) #[] (← node (.sum #[("Up", #[]), ("Down", #[])]))]
 
 /-- The code of `d` in the class `C`, with `self`. -/
 def context (d : DeclId) (C : View) (self : Option Any) : Cx :=
   { N := names, here := here view { piece := .body ⟨d, .func⟩, decl := d, self := true }, decl := "f", self, view := C }
 
-def go (e : Expr) (goal : Option View := none) (d : DeclId := ⟨2, 3⟩) (C : View := main) : Is :=
+def go (e : Expr) (goal : Option View := none) (d : DeclId := ⟨2, 3⟩) (C : View := main) (v : DeclView := view) : Is :=
   let step (self : Option Any) :=
     let cx := context d C self
     cx.valueFor e.id (pure goal) (Walk.expr cx e)
-  let s := (step Option.none).run view {}
+  let s := (step Option.none).run v {}
   let missing := s.reports.filterMap fun d => match d.issue with | .internal m => (m.splitOn ": not written yet").head? | _ => none
   if !missing.isEmpty then .unwritten missing.reverse
   else if !s.reports.isEmpty then
-    .err <| (s.reports.map fun d => (d.issue.code, match d.at_ with | .code ⟨_, .node n⟩ | .code ⟨_, .name n⟩ => n | _ => 999)).mergeSort (·.2 ≤ ·.2)
+    .err <| (s.reports.map fun d => (d.issue.code, match d.at_ with | .code ⟨_, .node n⟩ | .code ⟨_, .name n⟩ | .code ⟨_, .operator n _⟩ => n | _ => 999)).mergeSort (·.2 ≤ ·.2)
   else match (s.slot e.id).got with
     | Got.val t =>
       let code : Vals [Rows.receiver names C.ty] → W (Val t.ty) := fun | .cons self .nil => fun w =>
-        let s := (step (some ⟨_, self⟩)).run view { code := w }
+        let s := (step (some ⟨_, self⟩)).run v { code := w }
         match (s.slot e.id) with
         | { got := .val _, made := some v, .. } => ((v.checked t.ty).getD (nothing t.ty), s.code)
         | _ => (.lit t.ty .none 0, s.code)

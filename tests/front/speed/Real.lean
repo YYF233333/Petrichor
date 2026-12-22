@@ -133,7 +133,7 @@ unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO P
     | .cls c => match heads[c]? with | some h => ((v.header? (.cls c) h.interfaces).map (·.1)).getD default | none => default
     | .iface c => match heads[c]? with | some h => ((v.header? (.iface c) h.interfaces).map (·.1)).getD default | none => default
     | .type d p =>
-      let written := (heads[d]?).bind fun h => (v.decl? d).bind fun e => ((e.parts.zip h.types).find? (·.1 == p)).bind (·.2)
+      let written := (heads[d]?).bind (·.typeOf p)
       match written with
       | some t => ((v.header? (.type d p) (.written t)).map (·.1)).getD none
       | none =>
@@ -268,8 +268,17 @@ def shown (v : DeclView) (d : Diag) : String :=
     | .undeclared n | .notPub n => v.fact (.text n)
     | .overload ts _ => s!"{ts.map v.shownTy}"
     | .argCount a b c => s!"{a} to {b}, got {c}"
+    | .noOperator _ a b => s!"{v.shownTy a}, {v.shownTy b}"
+    | .noUnary _ a | .notIterable a => v.shownTy a
     | _ => ""
-  s!"{d.issue.code} {args}   {reprStr at_}"
+  let (of_, role) : String × String := match at_.piece with
+    | .body b => (nameOf v b.owner, (reprStr b.role).replace "CoreK.Role." "")
+    | _ => ("", "head")
+  let spot := (reprStr at_.spot).replace "CoreK.Spot." ""
+  s!"{d.issue.code} {args}   at {of_} {role} {spot}"
+where
+  nameOf (v : DeclView) (d : DeclId) : String :=
+    s!"{v.fact (.path d.file)}:{(((v.fact (.decl d)).bind (·.name)).map fun n => v.fact (.text n)).getD "-"}"
 
 unsafe def main (args : List String) : IO UInt32 := do
   let errors := args.contains "--errors"
