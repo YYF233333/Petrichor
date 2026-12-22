@@ -4,6 +4,8 @@
 
 Petrichor is a statically typed scripting language for Godot that keeps GDScript's syntax, delivered as a GDExtension. The current development target is Godot 4.8. Check `DEFAULT_API` in the target checkout's `SConstruct` for its build default.
 
+The 0.6 rebuild is developed on `rebuild-0.6`, which replaces `dev` once it is accepted. Until then, read `dev` in the guides as `rebuild-0.6`.
+
 `docs/spec/` is the single source of truth for language rules. If a rule proves unworkable, change the spec in a separate commit. Never relax it in code.
 
 Check engine behavior against the Godot source commit pinned in `docs/engine-facts.md`, which can differ from the build target, never from memory. Cite the commit and `path:line` for every engine fact recorded.
@@ -26,11 +28,11 @@ Make every text self-contained for its reader, including replies, agent instruct
 
 - Fix a small gap or make a cheap fix in the area at hand now rather than deferring it, and clean up debt in touched code. When fitting a change cleanly requires a structural adjustment first, pause and propose it rather than patching around the existing shape.
 - To reject a behavioral defect, run its reproduction at the current commit or show the covering test.
-- Ask the owner first about:
-  - what cannot be changed back compatibly: run-time meaning of legal code, stored formats and user-facing promises;
-  - the roadmap (`docs/architecture.md` §5 and `BACKLOG.md`);
-  - any new component, pass or process.
-- Decide the rest yourself and list it in the report for the owner to overrule: cases settled by the spec, cases left open as compile errors, each listed as a pending choice (`docs/principles.md` 6.3), and details of an agreed design.
+- Decide what follows from the numbered principles and from facts, also where users can perceive the result. List it in the report for the owner to overrule, with the principle's number and the evidence that would reopen it. List a case left open as a compile error as a pending choice (`docs/principles.md` 6.3).
+- The owner answers for the principles. Ask first, through the lead, only about:
+  - a principle that is missing, conflicts with another or needs changing. Merge the cases that share a root and ask about the principle, not the cases;
+  - whether evidence is strong enough (4.3), and which of several maximal consistent sets to take (5.22);
+  - an act that cannot be undone or that outsiders see, such as a push to a branch not yet cleared, a release or an announcement.
 - Lead with what could change the owner's decision. Show where observations differ from expectations and what the owner may have missed. Identify your own assumptions as yours. Approval covers the choice presented, including its scope.
 - Tell collaborators what decision is open and what depends on it. When a finding changes the expected benefit, scope or next action, send the observation and its source while the choice is still open. Continue work that stands either way.
 - The receiver of a brief or a report checks what it states against the tree and the session record before acting on it, and reads the decisive input, code or raw output firsthand. Check what actually ran before interpreting a zero. A rerun with the same filter cannot reveal what the filter left out.
