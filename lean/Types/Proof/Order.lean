@@ -35,6 +35,84 @@ theorem Hier.Lower.trans {H : Hier} {s t u : Ty} (h : H.Lower t s) (h' : H.Lower
 theorem Hier.Lower.irrefl {H : Hier} {s : Ty} : ¬ H.Lower s s := by
   unfold Hier.Lower; omega
 
+/-- One step up, as the declarations write it. -/
+inductive Up (H : Hier) (Δ : Env) : Ty → Ty → Prop where
+  | base {c : ClassRef} {e : ClassEntry} {args : List Ty} {b : ClassApp} :
+      H.cls? c = some e → args.length = e.typeParams.length → e.base = some b →
+      Up H Δ (.cls c args) (b.ty.subst (.of e.typeParams args))
+  | implements {c : ClassRef} {e : ClassEntry} {args : List Ty} {i : IfaceApp} :
+      H.cls? c = some e → args.length = e.typeParams.length → i ∈ e.implements →
+      Up H Δ (.cls c args) (i.ty.subst (.of e.typeParams args))
+  | parent {i : DeclId} {e : IfaceEntry} {args : List Ty} {j : IfaceApp} :
+      H.iface? i = some e → args.length = e.typeParams.length → j ∈ e.parents →
+      Up H Δ (.iface i args) (j.ty.subst (.of e.typeParams args))
+  | object {i : DeclId} {e : IfaceEntry} {args : List Ty} :
+      H.iface? i = some e → args.length = e.typeParams.length → Up H Δ (.iface i args) H.object
+  | bareScene (t : Ty) : Up H Δ (.packedScene t) H.scene
+  | param {p : TypeParamId} {b : Bound} {u : Upper} :
+      Δ.bound? p = some b → u ∈ b.uppers → Up H Δ (.param p) u.ty
+
+theorem Up.sub {H : Hier} {Δ : Env} {s t : Ty} (h : Up H Δ s t) : Sub H Δ s t := by
+  cases h with
+  | base e l b => exact .base e l b
+  | implements e l i => exact .implements e l i
+  | parent e l j => exact .parent e l j
+  | object e l => exact .object e l
+  | bareScene t => exact .bareScene t
+  | param e m => exact .param e m
+
+/-- A path up starts with one step, or stays inside scenes. -/
+theorem Sub.first {H : Hier} {Δ : Env} {s u : Ty} (h : Sub H Δ s u) :
+    s = u ∨ (∃ t, Up H Δ s t ∧ Sub H Δ t u) ∨
+      ∃ a b, s = .packedScene a ∧ u = .packedScene b ∧ Sub H Δ a b := by
+  induction h with
+  | refl => exact .inl rfl
+  | trans h₁ h₂ ih₁ ih₂ =>
+    rcases ih₁ with rfl | ⟨t, l, k⟩ | ⟨a, b, rfl, rfl, k⟩
+    · exact ih₂
+    · exact .inr (.inl ⟨t, l, k.trans h₂⟩)
+    · rcases ih₂ with rfl | ⟨t, l, k'⟩ | ⟨b', c, e, rfl, k'⟩
+      · exact .inr (.inr ⟨a, b, rfl, rfl, k⟩)
+      · cases l
+        exact .inr (.inl ⟨_, .bareScene a, k'⟩)
+      · cases e
+        exact .inr (.inr ⟨a, c, rfl, rfl, k.trans k'⟩)
+  | base e l b => exact .inr (.inl ⟨_, .base e l b, .refl _⟩)
+  | implements e l i => exact .inr (.inl ⟨_, .implements e l i, .refl _⟩)
+  | parent e l j => exact .inr (.inl ⟨_, .parent e l j, .refl _⟩)
+  | object e l => exact .inr (.inl ⟨_, .object e l, .refl _⟩)
+  | scene h _ => exact .inr (.inr ⟨_, _, rfl, rfl, h⟩)
+  | bareScene t => exact .inr (.inl ⟨_, .bareScene t, .refl _⟩)
+  | param e m => exact .inr (.inl ⟨_, .param e m, .refl _⟩)
+
+theorem Up.lower {H : Hier} (wf : Shaped H) {Δ : Env} {s t : Ty} (h : Up H Δ s t) :
+    H.Lower t s := by
+  cases h with
+  | @base c e args b hc _ hb =>
+    have w := wf.classes _ _ hc
+    obtain ⟨_, d, hd, l⟩ := w.base _ hb
+    have n : c ≠ .engine H.objectId := fun h => by rw [w.root.mpr h] at hb; cases hb
+    refine .inr ⟨?_, ?_⟩
+    · simp [ClassApp.ty, Ty.wraps]
+    · simp only [ClassApp.ty, subst_cls, Hier.height, n, hc, hd, ↓reduceIte, Option.elim]
+      split <;> omega
+  | @implements c e args i hc _ hi =>
+    have w := wf.classes _ _ hc
+    obtain ⟨_, d, hd, l⟩ := w.ifaces _ hi
+    have n : c ≠ .engine H.objectId := fun h => by
+      have := (w.engine _ h).2.1; rw [this] at hi; cases hi
+    refine .inr ⟨by simp [IfaceApp.ty, Ty.wraps], ?_⟩
+    simp only [IfaceApp.ty, subst_iface, Hier.height, n, hc, hd, ↓reduceIte, Option.elim]
+    omega
+  | @parent i e args j hi _ hj =>
+    obtain ⟨_, d, hd, l⟩ := (wf.ifaces _ _ hi).parents _ hj
+    refine .inr ⟨by simp [IfaceApp.ty, Ty.wraps], ?_⟩
+    simp only [IfaceApp.ty, subst_iface, Hier.height, hi, hd, Option.elim]
+    omega
+  | object hi _ => exact .inr ⟨by simp [Hier.object, Ty.wraps], by simp [Hier.object, Hier.height]⟩
+  | bareScene t => exact .inl (by simp [Hier.scene, Ty.wraps])
+  | @param p b u _ _ => exact .inl (by cases u <;> simp [Upper.ty, ClassApp.ty, IfaceApp.ty, Ty.wraps])
+
 theorem Sub.lower {H : Hier} (wf : Shaped H) {Δ : Env} {s t : Ty} (h : Sub H Δ s t) :
     s = t ∨ H.Lower t s := by
   induction h with
@@ -45,28 +123,10 @@ theorem Sub.lower {H : Hier} (wf : Shaped H) {Δ : Env} {s t : Ty} (h : Sub H Δ
     · rcases h₂ with rfl | h₂
       · exact .inr h₁
       · exact .inr (h₁.trans h₂)
-  | @base c e args b hc _ hb =>
-    have w := wf.classes _ _ hc
-    obtain ⟨_, d, hd, l⟩ := w.base _ hb
-    have n : c ≠ .engine H.objectId := fun h => by rw [w.root.mpr h] at hb; cases hb
-    refine .inr (.inr ⟨?_, ?_⟩)
-    · simp [ClassApp.ty, Ty.wraps]
-    · simp only [ClassApp.ty, subst_cls, Hier.height, n, hc, hd, ↓reduceIte, Option.elim]
-      split <;> omega
-  | @implements c e args i hc _ hi =>
-    have w := wf.classes _ _ hc
-    obtain ⟨_, d, hd, l⟩ := w.ifaces _ hi
-    have n : c ≠ .engine H.objectId := fun h => by
-      have := (w.engine _ h).2.1; rw [this] at hi; cases hi
-    refine .inr (.inr ⟨by simp [IfaceApp.ty, Ty.wraps], ?_⟩)
-    simp only [IfaceApp.ty, subst_iface, Hier.height, n, hc, hd, ↓reduceIte, Option.elim]
-    omega
-  | @parent i e args j hi _ hj =>
-    obtain ⟨_, d, hd, l⟩ := (wf.ifaces _ _ hi).parents _ hj
-    refine .inr (.inr ⟨by simp [IfaceApp.ty, Ty.wraps], ?_⟩)
-    simp only [IfaceApp.ty, subst_iface, Hier.height, hi, hd, Option.elim]
-    omega
-  | object hi _ => exact .inr (.inr ⟨by simp [Hier.object, Ty.wraps], by simp [Hier.object, Hier.height]⟩)
+  | base e l b => exact .inr ((Up.base (Δ := Δ) e l b).lower wf)
+  | implements e l i => exact .inr ((Up.implements (Δ := Δ) e l i).lower wf)
+  | parent e l j => exact .inr ((Up.parent (Δ := Δ) e l j).lower wf)
+  | object e l => exact .inr ((Up.object (Δ := Δ) e l).lower wf)
   | scene _ ih =>
     rcases ih with rfl | ih
     · exact .inl rfl
@@ -74,10 +134,8 @@ theorem Sub.lower {H : Hier} (wf : Shaped H) {Δ : Env} {s t : Ty} (h : Sub H Δ
       unfold Hier.Lower at ih ⊢
       simp only [Ty.wraps, Hier.height]
       omega
-  | bareScene t => exact .inr (.inl (by simp [Hier.scene, Ty.wraps]))
-  | @param p b u _ _ =>
-    refine .inr (.inl ?_)
-    cases u <;> simp [Upper.ty, ClassApp.ty, IfaceApp.ty, Ty.wraps]
+  | bareScene t => exact .inr ((Up.bareScene (Δ := Δ) t).lower wf)
+  | param e m => exact .inr ((Up.param e m).lower wf)
 
 theorem Sub.antisymm {H : Hier} (wf : Shaped H) {Δ : Env} {s t : Ty} (h : Sub H Δ s t)
     (h' : Sub H Δ t s) : s = t := by

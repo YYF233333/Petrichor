@@ -143,20 +143,25 @@ an interface says is a requirement. -/
 def IsFixed (u : Ty) (m : Member) : Prop :=
   (∃ c as, u = .cls c as) ∧ ∀ sig, m.kind ≠ .method sig false
 
-/-- The type parameters that methods with equally many of them are compared
-under (02:207): the first method's names, each with the constraints any of the
-methods puts on it. -/
-def alignParams (ms : List MethodSig) : List TypeParam :=
-  match ms with
-  | [] => []
-  | m :: _ =>
-    m.typeParams.zipIdx.map fun (p, i) =>
-      { id := p.id
-        bound :=
-          { uppers := ms.flatMap fun k =>
-              match k.typeParams[i]? with
-              | some q => q.bound.uppers.map (·.subst (.of k.typeParams (m.typeParams.map TypeParam.ty)))
-              | none => [] } }
+/-- The `i`-th type parameter that several methods are compared under. No
+source declares it. -/
+def sharedParam (i : Nat) : TypeParamId := ⟨⟨0xFFFFFFFF, 0xFFFFFFFF⟩, i⟩
+
+/-- Names for the type parameters of methods that have `n` of them each
+(02:207). A parameter that one of the methods constrains to a class or an
+interface is an object. -/
+def Hier.shared (H : Hier) (ms : List MethodSig) (n : Nat) : List TypeParam :=
+  (List.range n).map fun i =>
+    { id := sharedParam i
+      bound :=
+        { uppers :=
+            if ms.any fun m => (m.typeParams[i]?).any (!·.bound.uppers.isEmpty) then
+              [.cls ⟨.engine H.objectId, []⟩]
+            else [] } }
+
+def MemberKind.method? : MemberKind → Option MethodSig
+  | .method m _ => some m
+  | _ => none
 
 /-- One new member can do everything `ks` ask for (03:43-44). -/
 inductive OneFor (H : Hier) (Δ : Env) (ks : List MemberKind) : Prop where
@@ -167,10 +172,9 @@ inductive OneFor (H : Hier) (Δ : Env) (ks : List MemberKind) : Prop where
       OneFor H Δ ks
   | readonly (rs : List Ty) :
       ks = rs.map (.prop · none) → HasLower H Δ rs → OneFor H Δ ks
-  | method (ms : List MethodSig) :
-      ks = ms.map (.method · false) →
-      (∀ m ∈ ms, m.typeParams.length = (alignParams ms).length) →
-      HasLower H (alignParams ms ++ Δ) (ms.map fun m => (m.at (alignParams ms)).ty) →
+  | method (ms : List MethodSig) (n : Nat) :
+      ks.map MemberKind.method? = ms.map some → (∀ m ∈ ms, m.typeParams.length = n) →
+      HasLower H (H.shared ms n ++ Δ) (ms.map fun m => (m.at (H.shared ms n)).ty) →
       OneFor H Δ ks
 
 /-- One object can have what `s` and what `t` ask for (03:42-44). It says
