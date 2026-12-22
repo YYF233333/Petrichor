@@ -49,35 +49,6 @@ private theorem prepend {fr' : CoreK.Frame} {tr' : List Event}
     exact obs.imp_left (fun eq => Prod.ext rfl eq)
   · exact Or.inr e
 
-private theorem bind_var (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec o l as)
-    (hx : x ∉ c.live) (hin : ∀ b, ke.blocks[0]? = some b → x ∉ b.params.toList.map (·.1))
-    (v : Value) :
-    Agrees cx ke T W eid σ st c { fr with env := Env.bind fr.env [x] [v] } vs := by
-  have hk := keeps_bindK (x := Match.ctx σ st c fr) (ys := [x]) (ws := [v])
-    (V := c.live) (n := st.tags) (vsE := vs) (by simpa using hx)
-    (fun y _ ev he t ht => A.envTags y.toNat ev t he ht)
-  refine { A with
-    agree := Agree.keep hk A.agree (fun _ hv => hv) (fun _ _ _ hz => mem_live_gam hz)
-    vals := ?_
-    envSize := by simp [A.envSize]
-    kont := ?_
-    runCtx := ?_ }
-  · intro a ha
-    have hm : σ a.tag ∈ c.live := by
-      apply mem_live_held
-      rw [← A.held.vars]
-      exact List.mem_map_of_mem (List.mem_map_of_mem ha)
-    have hne : σ a.tag ≠ x := fun e => hx (e ▸ hm)
-    simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using A.vals a ha
-  · have k := A.kont
-    simp only [KontOk, hc] at k ⊢
-    obtain ⟨vf, sub, kr⟩ := k
-    exact ⟨vf, sub, KontRel.keep hk kr (fun _ hz => mem_live_sk hz) sub A.kontTags⟩
-  · intro cv hcv
-    obtain ⟨⟨b, hb, hm⟩, k, n, he, hv, hctx⟩ := A.runCtx cv hcv
-    have hne : cv ≠ x := fun e => hin b hb (e ▸ hm)
-    exact ⟨⟨b, hb, hm⟩, k, n, he, by simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using hv, hctx⟩
-
 private def written (fr : CoreK.Frame) (x : VarId) (v : Value) : CoreK.Frame :=
   { fr with env := Env.bind fr.env [x] [v], pc := fr.pc + 1 }
 
@@ -94,12 +65,10 @@ private theorem statement {q : Stmt} {rest : List Stmt}
     fr.blk (kprog cx es) = blk ∧ ∃ hp : fr.pc < blk.stmts.size, blk.stmts[fr.pc] = q := by
   obtain ⟨hp, he, hrest⟩ := stmt_at hs
   have hm : q ∈ blk.stmts.toList := he ▸ Array.getElem_mem_toList hp
-  have hbound : q.dst.toNat < fr.env.size := by
-    rw [A.envSize]; exact (S.lowered.binds _ _ hb).2.1 _ hm
   have hblk : fr.blk (kprog cx es) = blk := by
     simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
-  have A' := bind_var A hc hx (fun _ h0 => (S.lowered.inputs _ _ _ hb h0).2.2.1 _ hm) v
-  refine ⟨{ A' with }, Env.get_set_eq hbound, hrest, ?_, hblk, hp, he⟩
+  obtain ⟨hbound, A', _⟩ := bind_result (evs := []) S.lowered A hc hb hm hx v fr.block (fr.pc + 1)
+  refine ⟨A', Env.get_set_eq hbound, hrest, ?_, hblk, hp, he⟩
   simp [single, tK, tstep, traced, waitsK, step, hblk, hp, he]
 
 private theorem error_rel {r : UInt32}
@@ -548,12 +517,13 @@ private theorem full_arm {arm : Arm} {bad : BlockId} {ty : TyId}
   have hyv : y.toNat < (Env.bind fr.env [z] [v]).size := by
     simp only [Env.size_bind, A.envSize]
     exact (S.lowered.binds _ _ hd).1 _ hym
-  have Az := bind_var A hc (hz z (by simp))
-    (fun _ h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hm _ (by simp [binds])) v
-  have Ay := bind_var Az hc (hy y (by simp)) (by
-    intro b0 h0
+  obtain ⟨Az, _⟩ := bind_fresh A (by simp [hc]) hz
+    (fun _ h0 w hw => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hm _ (by simpa [binds] using hw)) [v]
+  obtain ⟨Ay, _⟩ := bind_fresh Az (by simp [hc]) hy (by
+    intro b0 h0 w hw
+    obtain rfl := List.mem_singleton.mp hw
     have ne := (S.lowered.inputs _ _ _ hb h0).1 _ htarget
-    exact (S.lowered.inputs _ _ _ hd h0).2.1 (fun e => ne (UInt32.toNat_inj.mp e)) _ hym) v
+    exact (S.lowered.inputs _ _ _ hd h0).2.1 (fun e => ne (UInt32.toNat_inj.mp e)) _ hym) [v]
   let f : CoreK.Frame := { fr with
     block := arm.target.block.toNat, pc := 0, env := Env.bind (Env.bind fr.env [z] [v]) [y] [v] }
   have take : takeArm (kprog cx es) fr arm [v] [] = .ok f := by

@@ -70,7 +70,7 @@ theorem done_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ s
     SimRel cx ke T W eid (doReturn cx.p cx.e st evs, tr) (ks, tr) ∧
       μE (doReturn cx.p cx.e st evs, tr) = kontSz st.kont := by
   obtain ⟨ex, hex⟩ := Option.isSome_iff_exists.mp ok.1
-  obtain ⟨rem, ht, sub, hr, hp⟩ := take_results A hv (.refl _) A.held ok.2.1
+  obtain ⟨rem, ht, sub, hr, _, hp⟩ := take_results A hv (.refl _) A.held ok.2.1
   unfold doReturn
   rw [contract_eq S, show cx.c.exits.find? (·.kind == .ok) = some ex from hex]
   change takeAt st.held evs (cx.p.sigma.ownPos cx.c.outputs).toList = some rem at ht

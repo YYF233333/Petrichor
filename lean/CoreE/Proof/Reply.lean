@@ -18,44 +18,6 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {blk : Block} {ps : List VarId} {vals : List Value} {y : Reply} {rq : Request}
   {r : UInt32} {l : String} {store : Store}
 
-theorem live_tag (A : Agrees cx ke T W eid σ st c fr vs)
-    {a : HoldE} (ha : a ∈ st.held) : σ a.tag ∈ c.live := by
-  apply mem_live_held
-  rw [← LRel.vars A.held]
-  exact List.mem_map_of_mem (List.mem_map_of_mem ha)
-
-/-- Writes of statement results, arm bindings and block parameters all
-preserve the live variables and the entry's context input. -/
-theorem bind_fresh (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : ∀ todo n, c.ctl ≠ .clean todo n) {zs : List VarId} (hz : ∀ z ∈ zs, z ∉ c.live)
-    (hin : ∀ b, ke.blocks[0]? = some b → ∀ z ∈ zs, z ∉ b.params.toList.map (·.1)) (ws : List Value) :
-    let f := { fr with env := Env.bind fr.env zs ws }
-    Agrees cx ke T W eid σ st c f vs ∧
-      Keeps (Match.ctx σ st c fr) (Match.ctx σ st c f) c.live st.tags vs := by
-  have keep := keeps_bindK (x := Match.ctx σ st c fr) (ws := ws) (n := st.tags) (vsE := vs) hz
-    (fun x _ ev he t ht => A.envTags x.toNat ev t he ht)
-  refine ⟨?_, keep⟩
-  refine { A with
-    agree := Agree.keep keep A.agree (fun _ hv => hv) (fun _ _ _ ha => mem_live_gam ha)
-    vals := ?_
-    envSize := by simp [A.envSize]
-    kont := ?_
-    runCtx := ?_ }
-  · intro a ha
-    have hne : σ a.tag ∉ zs := fun hm => hz _ hm (live_tag A ha)
-    simpa [evalAtom, Env.get_bind_not_mem hne] using A.vals a ha
-  · have hk := A.kont
-    unfold KontOk at hk ⊢
-    cases e : c.ctl <;> rw [e] at hk
-    case clean todo n => exact absurd e (hc todo n)
-    all_goals
-      obtain ⟨vf, hvf, kr⟩ := hk
-      exact ⟨vf, hvf, KontRel.keep keep kr (fun _ hm => mem_live_sk hm) hvf A.kontTags⟩
-  · intro cv hcv
-    obtain ⟨⟨b, hb, hm⟩, k, n, he, hv, hk⟩ := A.runCtx cv hcv
-    have hne : cv ∉ zs := fun hmem => hin b hb _ hmem hm
-    exact ⟨⟨b, hb, hm⟩, k, n, he, by simpa [evalAtom, Env.get_bind_not_mem hne] using hv, hk⟩
-
 theorem eval_bound {env : Env} (hn : ps.Nodup) (hl : ps.length = vals.length)
     (hb : ∀ z ∈ ps, z.toNat < env.size) :
     evalAtoms (Env.bind env ps vals) (ps.map .var) = some vals := by

@@ -12,50 +12,6 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {ks : CoreK.State} {tr : List Event}
   {evs : List EV} {as : List Atom}
 
-/-- Follow the static takes in order. Each owning input contributes the
-tokens of the holding removed at that step. -/
-private theorem take_inputs (A : Agrees cx ke T W eid σ st c fr vs)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
-    {held : List HoldE} {hs rest : List (Nat × VarId)} {pos : List UInt32}
-    (sub : held.Sublist st.held) (hr : LRel (HoldRel σ) held hs) (ht : takeS hs as pos = some rest) :
-    ∃ rem, takeAt held evs pos = some rem ∧ rem.Sublist st.held ∧ LRel (HoldRel σ) rem rest ∧
-      Keeps ⟨σ, held, hs, st.env, fr.env⟩ ⟨σ, rem, rest, st.env, fr.env⟩ c.live st.tags vs ∧
-      (held.flatMap (·.val.tokens)).Perm
-        (pos.flatMap (fun k => ((evs.map EV.v)[k.toNat]?.map Value.tokens).getD []) ++
-          rem.flatMap (·.val.tokens)) := by
-  have tags (v : EVar) (_ : v ∈ vs) (ev : EV) (e : (st.env[v.toNat]?).join = some ev) : ev.Below st.tags :=
-    fun t => A.envTags v.toNat ev t e
-  unfold takeS at ht
-  unfold takeAt
-  induction pos generalizing held hs with
-  | nil =>
-    simp at ht
-    subst rest
-    exact ⟨held, rfl, sub, hr, ⟨fun _ _ _ _ h => h, fun _ _ => rfl, tags⟩, List.Perm.refl _⟩
-  | cons k ks ih =>
-    simp only [List.foldlM_cons] at ht ⊢
-    match hk : as[k.toNat]? with
-    | none | some (.lit _) => rw [hk] at ht; simp at ht
-    | some (.var x) =>
-      rw [hk] at ht
-      by_cases hx : hs.any (·.2 == x)
-      · simp only [hx, ite_true, Option.bind_eq_bind, Option.bind_some] at ht
-        obtain ⟨a, ha, rfl⟩ := LRel.any_var hr hx
-        obtain ⟨v, hvk, htag, hval⟩ := held_result A hv (sub.subset ha) hk
-        have hm : held.any (·.tag == a.tag) = true := List.any_eq_true.mpr ⟨a, ha, by simp⟩
-        have hd : Distinct σ held := fun _ hi _ hj => A.distinct _ (sub.subset hi) _ (sub.subset hj)
-        obtain ⟨rem, hrem, hsub, hrel, keep, hp⟩ :=
-          ih (List.filter_sublist.trans sub) (takeTag_rel hr hd hm) ht
-        refine ⟨rem, ?_, hsub, hrel, ?_, ?_⟩
-        · simpa only [hvk, Option.bind_some, htag, takeTag, hm, ite_true, Option.bind_eq_bind] using hrem
-        · exact (keeps_drop (x := ⟨σ, held, hs, st.env, fr.env⟩) (t := a.tag) tags).trans keep
-        · have split := split_tag ha (A.unique.sublist (sub.map HoldE.tag))
-          apply (split.flatMap_right (·.val.tokens)).trans
-          rw [List.flatMap_cons, List.flatMap_cons, List.getElem?_map, hvk, Option.map_some,
-            hval, Option.map_some, Option.getD_some, List.append_assoc]
-          exact hp.append_left _
-      · simp [hx] at ht
-
 private theorem suspend (A : Agrees cx ke T W eid σ st c fr vs)
     {f : UInt32} {l : String} {ce : Contract} {rest : List (Nat × VarId)}
     (hc : c.ctl = .exec (.direct f) l as) (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
@@ -63,7 +19,7 @@ private theorem suspend (A : Agrees cx ke T W eid σ st c fr vs)
     ∃ he hk, takeAt st.held evs (cx.sig.ownPos ce.inputs).toList = some he ∧
       eraseAll fr.held (pickTokens (evs.map EV.v) (cx.sig.ownPos ce.inputs)) = some hk ∧
       Agrees cx ke T W eid σ { st with held := he } (callCfg cx c as ce rest) { fr with held := hk } vs := by
-  obtain ⟨he, heq, sub, hr, keep, hp⟩ := take_inputs A hv (.refl _) A.held ht
+  obtain ⟨he, heq, sub, hr, keep, hp⟩ := take_results A hv (.refl _) A.held ht
   obtain ⟨hk, hkq, hperm⟩ := eraseAll_perm (A.ledger.trans hp)
   refine ⟨he, hk, heq, hkq, { A with
     held := hr
@@ -282,50 +238,6 @@ private theorem check_vars (pr : Pre) {vals : List Value} (ha : evalAtoms fr.env
     exact Option.isSome_iff_exists.mpr ⟨_, hr⟩
   · simp [List.getElem?_eq_none (Nat.le_of_not_gt h)] at hi
 
-/-- Binding the check result preserves both the frame agreement and the
-operands about to be passed to the callee. -/
-private theorem bind_check {stmt : Stmt} (hL : Lowered cx ke T W)
-    (M : Match cx ke T W eid σ st c fr vs)
-    (he : st.ctl = .exec (.direct f) evs) (hc : c.ctl = .exec (.direct f) l as)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
-    (hb : ke.blocks[fr.block]? = some blk) (hm : stmt ∈ blk.stmts.toList) (hx : stmt.dst ∉ c.live)
-    (v : Value) (block : Nat) :
-    let fr' := { fr with block, pc := 0, env := Env.bind fr.env [stmt.dst] [v] }
-    stmt.dst.toNat < fr.env.size ∧ LRel (VAgree (Match.ctx σ st c fr')) evs as ∧
-      Agrees cx ke T W eid σ st c fr' vs := by
-  have A := M.toAgrees
-  have hk := keeps_bindK (x := Match.ctx σ st c fr) (ys := [stmt.dst]) (ws := [v])
-    (V := c.live) (n := st.tags) (vsE := vs) (by simpa using hx)
-    (fun y _ ev he t ht => A.envTags y.toNat ev t he ht)
-  refine ⟨?_, ?_, ?_⟩
-  · rw [A.envSize]; exact (hL.binds _ _ hb).2.1 _ hm
-  · refine LRel.keep hk hv ?_ (by simpa only [he, Ctl.evs] using M.ctlTags)
-    intro z hz
-    rw [Cfg.live, List.mem_eraseDups, hc]
-    exact List.mem_append_right _ hz
-  refine { A with
-    agree := Agree.keep hk A.agree (fun _ hv => hv) (fun _ _ _ hz => mem_live_gam hz)
-    vals := ?_
-    envSize := by simp [A.envSize]
-    kont := ?_
-    runCtx := ?_ }
-  · intro hh hhmem
-    have hin : σ hh.tag ∈ c.live := by
-      apply mem_live_held
-      rw [← LRel.vars A.held]
-      exact List.mem_map_of_mem (List.mem_map_of_mem hhmem)
-    have hne : σ hh.tag ≠ stmt.dst := fun e => hx (e ▸ hin)
-    simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using A.vals hh hhmem
-  · have hkont := A.kont
-    simp only [KontOk, hc] at hkont ⊢
-    obtain ⟨vf, hvf, hkr⟩ := hkont
-    exact ⟨vf, hvf, KontRel.keep hk hkr (fun _ hz => mem_live_sk hz) hvf A.kontTags⟩
-  · intro cv hcv
-    obtain ⟨⟨blk0, hb0, hin⟩, k, n, he, hv, hctx⟩ := A.runCtx cv hcv
-    have hne : cv ≠ stmt.dst := fun e => (hL.inputs _ _ _ hb hb0).2.2.1 _ hm (e ▸ hin)
-    refine ⟨⟨blk0, hb0, hin⟩, k, n, he, ?_, hctx⟩
-    simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using hv
-
 private theorem tP_call {p : EProgram} {u : Run} (hrun : u.top.status = .run)
     (he : u.top.ctl = .exec (.direct f) evs) :
     tP p h (u, tr) = (stepP p u (h tr), tr) := by
@@ -390,7 +302,8 @@ theorem step_call :
     generalize htest : (pr.inst as.toArray).test (kprog w.cx es) s.store fr.env = b at hp
     let fr1 : CoreK.Frame := { fr with pc := fr.pc + 1, env := Env.bind fr.env [ok] [.bool b] }
     let fr2 : CoreK.Frame := { fr1 with block := (if b then good else bad).toNat, pc := 0 }
-    obtain ⟨hbound, hv', A⟩ := bind_check low M he hc hv hb hmem hfresh (.bool b) fr2.block
+    obtain ⟨hbound, A, hv'⟩ := bind_result low M.toAgrees hc hb hmem hfresh (.bool b) fr2.block 0
+    have hv' := hv' hv (by simpa only [he, Ctl.evs] using M.ctlTags)
     simp only [Stmt.dst] at hbound A hv'
     have h1 : tK (kprog w.cx es) h (s, tr) = ({ s with stack := fr1 :: tail }, tr) := by
       rw [tK_quiet hr (by simp [eventK, hr, hs, hblk, hpc, hstmt]) (by simp [waitsK, hr, hs, hblk, hpc])]

@@ -211,7 +211,7 @@ private theorem ask_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
   rw [he, hc] at hv
   have hag : LRel (VAgree (Match.ctx σ st c fr)) evs as := hv.2
   have hvals : evalAtoms fr.env as = some (evs.map EV.v) := evalAtoms_of_lrel hag
-  obtain ⟨rem, htE, sub, rel, hp⟩ := take_results M.toAgrees hag (List.Sublist.refl _) M.held ht
+  obtain ⟨rem, htE, sub, rel, _, hp⟩ := take_results M.toAgrees hag (List.Sublist.refl _) M.held ht
   obtain ⟨ids, htK, perm⟩ := eraseAll_perm (l := pickTokens (evs.map EV.v) rq.take) (M.ledger.trans hp)
   have hrE : cx.p.sigma.requests[r.toNat]? = some rq := hr
   have hall : rq.pres.all (·.holds (kprog cx es) st.store (evs.map EV.v)) = true := by

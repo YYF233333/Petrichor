@@ -280,23 +280,26 @@ theorem held_result (A : Agrees cx ke T W eid σ st c fr vs)
       exact ⟨v, rfl, ht.trans (congrArg some (A.distinct a' ha' a ha he)),
         Option.some.inj (hv.1.symm.trans (A.vals a ha).1)⟩
 
-/-- Follow the static takes in order. Each give position contributes the
+/-- Follow the static takes in order. Each owning input contributes the
 tokens of the holding removed at that step. -/
 theorem take_results (A : Agrees cx ke T W eid σ st c fr vs)
     (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
     {held : List HoldE} {hs rest : List (Nat × VarId)} {pos : List UInt32}
     (sub : held.Sublist st.held) (hr : LRel (HoldRel σ) held hs) (ht : takeS hs as pos = some rest) :
     ∃ rem, takeAt held evs pos = some rem ∧ rem.Sublist st.held ∧ LRel (HoldRel σ) rem rest ∧
+      Keeps ⟨σ, held, hs, st.env, fr.env⟩ ⟨σ, rem, rest, st.env, fr.env⟩ c.live st.tags vs ∧
       (held.flatMap (·.val.tokens)).Perm
         (pos.flatMap (fun k => ((evs.map EV.v)[k.toNat]?.map Value.tokens).getD []) ++
           rem.flatMap (·.val.tokens)) := by
+  have tags (v : EVar) (_ : v ∈ vs) (ev : EV) (e : (st.env[v.toNat]?).join = some ev) : ev.Below st.tags :=
+    fun t => A.envTags v.toNat ev t e
   unfold takeS at ht
   unfold takeAt
   induction pos generalizing held hs with
   | nil =>
     simp at ht
     subst rest
-    exact ⟨held, rfl, sub, hr, List.Perm.refl _⟩
+    exact ⟨held, rfl, sub, hr, ⟨fun _ _ _ _ h => h, fun _ _ => rfl, tags⟩, List.Perm.refl _⟩
   | cons k ks ih =>
     simp only [List.foldlM_cons] at ht ⊢
     match hk : as[k.toNat]? with
@@ -309,10 +312,11 @@ theorem take_results (A : Agrees cx ke T W eid σ st c fr vs)
         obtain ⟨v, hvk, htag, hval⟩ := held_result A hv (sub.subset ha) hk
         have hm : held.any (·.tag == a.tag) = true := List.any_eq_true.mpr ⟨a, ha, by simp⟩
         have hd : Distinct σ held := fun _ hi _ hj => A.distinct _ (sub.subset hi) _ (sub.subset hj)
-        obtain ⟨rem, hrem, hsub, hrel, hp⟩ :=
+        obtain ⟨rem, hrem, hsub, hrel, keep, hp⟩ :=
           ih (List.filter_sublist.trans sub) (takeTag_rel hr hd hm) ht
-        refine ⟨rem, ?_, hsub, hrel, ?_⟩
+        refine ⟨rem, ?_, hsub, hrel, ?_, ?_⟩
         · simpa only [hvk, Option.bind_some, htag, takeTag, hm, ite_true, Option.bind_eq_bind] using hrem
+        · exact (keeps_drop (x := ⟨σ, held, hs, st.env, fr.env⟩) (t := a.tag) tags).trans keep
         · have split := split_tag ha (A.unique.sublist (sub.map HoldE.tag))
           apply (split.flatMap_right (·.val.tokens)).trans
           rw [List.flatMap_cons, List.flatMap_cons, List.getElem?_map, hvk, Option.map_some,
@@ -708,44 +712,77 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 
 variable {s : UInt32} {t : Nat} {cv z y pl : VarId} {n : PlanNext} {next : SPlanNext} {blk : Block}
 
-/-- The two cases and the load write only fresh variables. They preserve
-both the pending continuation and the values needed on the empty path. -/
+theorem live_tag (A : Agrees cx ke T W eid σ st c fr vs)
+    {a : HoldE} (ha : a ∈ st.held) : σ a.tag ∈ c.live := by
+  apply mem_live_held
+  rw [← LRel.vars A.held]
+  exact List.mem_map_of_mem (List.mem_map_of_mem ha)
+
+/-- Writes of statement results, arm bindings and block parameters all
+preserve the live variables and the entry's context input. -/
+theorem bind_fresh (A : Agrees cx ke T W eid σ st c fr vs)
+    (hc : ∀ todo n, c.ctl ≠ .clean todo n) {zs : List VarId} (hz : ∀ z ∈ zs, z ∉ c.live)
+    (hin : ∀ b, ke.blocks[0]? = some b → ∀ z ∈ zs, z ∉ b.params.toList.map (·.1)) (ws : List Value) :
+    let f := { fr with env := Env.bind fr.env zs ws }
+    Agrees cx ke T W eid σ st c f vs ∧
+      Keeps (Match.ctx σ st c fr) (Match.ctx σ st c f) c.live st.tags vs := by
+  have keep := keeps_bindK (x := Match.ctx σ st c fr) (ws := ws) (n := st.tags) (vsE := vs) hz
+    (fun x _ ev he t ht => A.envTags x.toNat ev t he ht)
+  refine ⟨?_, keep⟩
+  refine { A with
+    agree := Agree.keep keep A.agree (fun _ hv => hv) (fun _ _ _ ha => mem_live_gam ha)
+    vals := ?_
+    envSize := by simp [A.envSize]
+    kont := ?_
+    runCtx := ?_ }
+  · intro a ha
+    have hne : σ a.tag ∉ zs := fun hm => hz _ hm (live_tag A ha)
+    simpa [evalAtom, Env.get_bind_not_mem hne] using A.vals a ha
+  · have hk := A.kont
+    unfold KontOk at hk ⊢
+    cases e : c.ctl <;> rw [e] at hk
+    case clean todo n => exact absurd e (hc todo n)
+    all_goals
+      obtain ⟨vf, hvf, kr⟩ := hk
+      exact ⟨vf, hvf, KontRel.keep keep kr (fun _ hm => mem_live_sk hm) hvf A.kontTags⟩
+  · intro cv hcv
+    obtain ⟨⟨b, hb, hm⟩, k, n, he, hv, hk⟩ := A.runCtx cv hcv
+    have hne : cv ∉ zs := fun hmem => hin b hb _ hmem hm
+    exact ⟨⟨b, hb, hm⟩, k, n, he, by simpa [evalAtom, Env.get_bind_not_mem hne] using hv, hk⟩
+
+/-- The operands of what follows a stop self-check keep their values too. -/
 theorem bind_plan (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .plan cv s next) (hn : PlanRel (Match.ctx σ st c fr) n next)
     (tags : ∀ ev ∈ (Ctl.plan s t n).evs, ev.Below st.tags)
     (hz : z ∉ c.live) (hin : ∀ b, ke.blocks[0]? = some b → z ∉ b.params.toList.map (·.1)) (v : Value) :
     let f := { fr with env := Env.bind fr.env [z] [v] }
     Agrees cx ke T W eid σ st c f vs ∧ PlanRel (Match.ctx σ st c f) n next := by
-  have keep := keeps_bindK (x := Match.ctx σ st c fr) (ys := [z]) (ws := [v])
-    (V := c.live) (n := st.tags) (vsE := vs) (by simpa using hz)
-    (fun x _ ev he t ht => A.envTags x.toNat ev t he ht)
-  refine ⟨{ A with
-    agree := Agree.keep keep A.agree (fun _ hv => hv) (fun _ _ _ ha => mem_live_gam ha)
-    vals := ?_
-    envSize := by simp [A.envSize]
-    kont := ?_
-    runCtx := ?_ }, ?_⟩
-  · intro a ha
-    have hm : σ a.tag ∈ c.held.map (·.2) := by
-      rw [← LRel.vars A.held]
-      exact List.mem_map_of_mem (List.mem_map_of_mem ha)
-    have hne : σ a.tag ≠ z := fun e => hz (e ▸ mem_live_held hm)
-    simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using A.vals a ha
-  · have hk := A.kont
-    simp only [KontOk, hc] at hk ⊢
-    obtain ⟨vf, hvf, kr⟩ := hk
-    exact ⟨vf, hvf, KontRel.keep keep kr (fun _ hm => mem_live_sk hm) hvf A.kontTags⟩
-  · intro x hx
-    obtain ⟨⟨b, hb, hm⟩, k, i, he, hv, hk⟩ := A.runCtx x hx
-    have hne : x ≠ z := fun e => hin b hb (e ▸ hm)
-    exact ⟨⟨b, hb, hm⟩, k, i, he, by simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using hv, hk⟩
-  · have live : ∀ x ∈ next.vars, x ∈ c.live := by
-      intro x hx
-      simp [Cfg.live, hc, SCtl.vars, hx]
-    cases n <;> cases next <;> simp only [PlanRel] at hn ⊢ <;> try contradiction
-    · exact LRel.keep keep hn live tags
-    · exact keep.agree _ _ (fun x hx => live x (mem_atomVars.mpr (by simp [hx]))) (tags _ (by simp [Ctl.evs])) hn
-    · exact LRel.keep keep hn live tags
+  obtain ⟨A', keep⟩ := bind_fresh A (by simp [hc]) (zs := [z]) (by simpa using hz) (fun b h => by simpa using hin b h) [v]
+  refine ⟨A', ?_⟩
+  have live : ∀ x ∈ next.vars, x ∈ c.live := by
+    intro x hx
+    simp [Cfg.live, hc, SCtl.vars, hx]
+  cases n <;> cases next <;> simp only [PlanRel] at hn ⊢ <;> try contradiction
+  · exact LRel.keep keep hn live tags
+  · exact keep.agree _ _ (fun x hx => live x (mem_atomVars.mpr (by simp [hx]))) (tags _ (by simp [Ctl.evs])) hn
+  · exact LRel.keep keep hn live tags
+
+variable {evs : List EV} {as : List Atom} {blk : Block}
+
+/-- A statement's result is a new variable of the frame, which the operands do not read. -/
+theorem bind_result {stmt : Stmt} (hL : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)
+    {o : Op} {l : String} (hc : c.ctl = .exec o l as) (hb : ke.blocks[fr.block]? = some blk)
+    (hm : stmt ∈ blk.stmts.toList) (hx : stmt.dst ∉ c.live) (v : Value) (block pc : Nat) :
+    let f := { fr with block, pc, env := Env.bind fr.env [stmt.dst] [v] }
+    stmt.dst.toNat < fr.env.size ∧ Agrees cx ke T W eid σ st c f vs ∧
+      (LRel (VAgree (Match.ctx σ st c fr)) evs as → (∀ ev ∈ evs, ev.Below st.tags) →
+        LRel (VAgree (Match.ctx σ st c f)) evs as) := by
+  obtain ⟨A', keep⟩ := bind_fresh A (by simp [hc]) (zs := [stmt.dst]) (by simpa using hx)
+    (fun b h => by simpa using (hL.inputs _ _ _ hb h).2.2.1 _ hm) [v]
+  refine ⟨by rw [A.envSize]; exact (hL.binds _ _ hb).2.1 _ hm, { A' with }, fun hv ht => LRel.keep keep hv ?_ ht⟩
+  intro z hz
+  rw [Cfg.live, List.mem_eraseDups, hc]
+  exact List.mem_append_right _ hz
 
 /-- A pair that `SimRelSoon` relates is simulated while Core-K keeps one frame. -/
 theorem sim_soon {x : State × List Event} {k : CoreK.State × List Event}

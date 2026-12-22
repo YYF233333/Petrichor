@@ -49,43 +49,6 @@ private theorem op_prim {ss : List Stmt} {ed : Edge}
     exact ⟨_, _, rfl, hrt, hx, hnext⟩
   | _ => simp_all
 
-/-- Both the check and the primitive bind a fresh statement result. Neither
-write affects a holding, the current scope, a continuation or the context. -/
-private theorem bind_result {stmt : Stmt} (hL : Lowered cx ke T W)
-    (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec (.prim q) l as)
-    (hb : ke.blocks[fr.block]? = some blk) (hm : stmt ∈ blk.stmts.toList) (hx : stmt.dst ∉ c.live)
-    (v : Value) (block pc : Nat) :
-    stmt.dst.toNat < fr.env.size ∧
-    Agrees cx ke T W eid σ st c
-      { fr with block, pc, env := Env.bind fr.env [stmt.dst] [v] } vs := by
-  have hk := keeps_bindK (x := Match.ctx σ st c fr) (ys := [stmt.dst]) (ws := [v])
-    (V := c.live) (n := st.tags) (vsE := vs) (by simpa using hx)
-    (fun y _ ev he t ht => A.envTags y.toNat ev t he ht)
-  constructor
-  · rw [A.envSize]; exact (hL.binds _ _ hb).2.1 _ hm
-  refine { A with
-    agree := Agree.keep hk A.agree (fun _ hv => hv) (fun _ _ _ hz => mem_live_gam hz)
-    vals := ?_
-    envSize := by simp [A.envSize]
-    kont := ?_
-    runCtx := ?_ }
-  · intro hh hhmem
-    have hin : σ hh.tag ∈ c.live := by
-      apply mem_live_held
-      rw [← LRel.vars A.held]
-      exact List.mem_map_of_mem (List.mem_map_of_mem hhmem)
-    have hne : σ hh.tag ≠ stmt.dst := fun e => hx (e ▸ hin)
-    simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using A.vals hh hhmem
-  · have hkont := A.kont
-    simp only [KontOk, hc] at hkont ⊢
-    obtain ⟨vf, hvf, hkr⟩ := hkont
-    exact ⟨vf, hvf, KontRel.keep hk hkr (fun _ hz => mem_live_sk hz) hvf A.kontTags⟩
-  · intro cv hcv
-    obtain ⟨⟨blk0, hb0, hin⟩, k, n, he, hv, hctx⟩ := A.runCtx cv hcv
-    have hne : cv ≠ stmt.dst := fun e => (hL.inputs _ _ _ hb hb0).2.2.1 _ hm (e ▸ hin)
-    refine ⟨⟨blk0, hb0, hin⟩, k, n, he, ?_, hctx⟩
-    simpa [evalAtom, Env.bind_one, Env.get_set_ne hne] using hv
-
 private theorem quiet_stmt {p : Program} {stmt : Stmt} {rest : List Stmt}
     (hr : s.status = .run) (hs : s.stack = [fr]) (hb : fr.blk p = blk)
     (hss : blk.stmts.toList.drop fr.pc = stmt :: rest)
@@ -126,7 +89,7 @@ private theorem prim_step (H : Setting cx ke T W eid es h)
   cases q.eval (args.map EV.v) with
   | none => exact ⟨rfl, rfl, hsto, fun h => by cases h⟩
   | some v =>
-    obtain ⟨hbound, A'⟩ := bind_result H.lowered A hc hb hm hx v fr.block (fr.pc + 1)
+    obtain ⟨hbound, A', _⟩ := bind_result (evs := []) H.lowered A hc hb hm hx v fr.block (fr.pc + 1)
     simp only [Stmt.dst] at hbound A'
     refine ⟨rfl, hst, hsto, fun _ => ⟨{ c with ctl := .ret [.var x] },
       { fr with env := Env.bind fr.env [x] [v], pc := fr.pc + 1 }, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
@@ -197,7 +160,7 @@ theorem step_prim_pre :
     generalize hh : q.holds (args.map EV.v) = b at htest
     let fr1 : CoreK.Frame := { fr with pc := fr.pc + 1, env := Env.bind fr.env [ok] [.bool b] }
     let fr2 : CoreK.Frame := { fr1 with block := (if b then good else bad).toNat, pc := 0 }
-    obtain ⟨hbound, A⟩ := bind_result H.lowered M.toAgrees hcc hb hmem hfresh (.bool b) fr2.block 0
+    obtain ⟨hbound, A, _⟩ := bind_result (evs := []) H.lowered M.toAgrees hcc hb hmem hfresh (.bool b) fr2.block 0
     simp only [Stmt.dst] at hbound A
     have h1 : tK (kprog cx es) h (s, tr) = ({ s with stack := [fr1] }, tr) := by
       rw [hstep]
