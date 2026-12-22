@@ -265,7 +265,7 @@ theorem partTy_ok (it : ItemsOk v) (m : DeclId) : ShapedTy v.hier (v.env m) (v.p
   have := it.types m .value
   unfold DeclView.partTy
   cases h : v.item (.type m .value) with
-  | none => exact .variant
+  | none => exact .builtin .int
   | some t => simpa [Item.Ok, h] using this
 
 theorem firstOf_some {k : DeclKind} {ds : List DeclId} {m : DeclId} {e : Decl} (hm : m ∈ ds)
