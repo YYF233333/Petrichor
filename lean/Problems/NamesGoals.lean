@@ -58,19 +58,19 @@ def Later (v : DeclView) (p : Site) (n : NameId) : Prop :=
 
 /-- What `bare` does with what a scope has. -/
 def Answers (v : DeclView) (s : St) (p : Site) (at_ : UInt32) (n : NameId) : Found → Prop
-  | .param x => Gives (bare p false at_ n) v s (.type (.type (.param x)))
+  | .param x => Gives (bare p at_ n) v s (.type (.type (.param x)))
   | .member m =>
     if m.static || p.self then
       match m with
       | .script d e args =>
-        (MayUse v p d → (bare p false at_ n).run v s = (thingOf d e args).run v s) ∧
-        (¬ MayUse v p d → Refuses (bare p false at_ n) v s (.notPub n) ⟨p.piece, .name at_⟩)
-      | .host .. => (bare p false at_ n).run v s = (m.use p at_ n).run v s
-    else Refuses (bare p false at_ n) v s .noSelf ⟨p.piece, .node at_⟩
+        (MayUse v p d → (bare p at_ n).run v s = (thingOf d e args).run v s) ∧
+        (¬ MayUse v p d → Refuses (bare p at_ n) v s (.notPub n) ⟨p.piece, .name at_⟩)
+      | .host .. => (bare p at_ n).run v s = (m.use p at_ n).run v s
+    else Refuses (bare p at_ n) v s .noSelf ⟨p.piece, .node at_⟩
 
 def BareGoal : Prop :=
   ∀ v s p at_ n, Sound v → (v.decl? p.decl).isSome = true →
-    (Later v p n → Refuses (bare p false at_ n) v s (.undeclared n) ⟨p.piece, .name at_⟩) ∧
+    (Later v p n → Refuses (bare p at_ n) v s (.laterCase n) ⟨p.piece, .name at_⟩) ∧
     (¬ Later v p n → ∀ f, Finds v p n f → Answers v s p at_ n f)
 
 /-- A name that no scope has stands for what lies outside every class. If there is
@@ -78,11 +78,11 @@ nothing either, it is `noSelf` where a class around the place has it for its ins
 and else `undeclared`. -/
 def OutsideGoal : Prop :=
   ∀ v s p at_ n, Sound v → (v.decl? p.decl).isSome = true → ¬ Later v p n → (∀ f, ¬ Finds v p n f) →
-    (∀ t, Gives (global n) v s (some t) → Gives (bare p false at_ n) v s t) ∧
+    (∀ t, Gives (global n) v s (some t) → Gives (bare p at_ n) v s t) ∧
     (Gives (global n) v s none →
       ((∃ d ∈ v.around p.decl, ∃ e m, v.decl? d = some e ∧ MemberOf v n d e m) →
-        Refuses (bare p false at_ n) v s .noSelf ⟨p.piece, .node at_⟩) ∧
+        Refuses (bare p at_ n) v s .noSelf ⟨p.piece, .node at_⟩) ∧
       ((∀ d ∈ v.around p.decl, ∀ e m, v.decl? d = some e → ¬ MemberOf v n d e m) →
-        Refuses (bare p false at_ n) v s (.undeclared n) ⟨p.piece, .name at_⟩))
+        Refuses (bare p at_ n) v s (.undeclared n) ⟨p.piece, .name at_⟩))
 
 end Problems.P70

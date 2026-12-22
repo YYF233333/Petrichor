@@ -357,16 +357,22 @@ def caseBefore (d : DeclId) (n : NameId) : J σ (Option (Except DeclId DeclId)) 
     if (← decl? m).any (·.name == some n) then return some (if before then .ok m else .error m)
   return none
 
-/-- A name alone that is no local. `called`: it stands before `(...)`, where a function
-of the language or the engine goes before every member (§2.3 point 3). -/
-def bare (p : Site) (called : Bool) (at_ : UInt32) (n : NameId) : J σ Thing := do
-  if called then
-    let text ← .fact (.text n)
-    if Builtin.functions.contains text then return .language text
-    if let .utility f :: _ ← .fact (.global n) then return .global n (.utility f)
+/-- `n(...)`: a function of the language or the engine goes before everything that is
+nearer, **locals too** (§2.3 point 3). So whoever checks a direct call asks this first,
+and only on `none` looks for a local and then asks `bare`. -/
+def calledByName (n : NameId) : J σ (Option Thing) := do
+  let text ← .fact (.text n)
+  if Builtin.functions.contains text then return some (.language text)
+  if let .utility f :: _ ← .fact (.global n) then return some (.global n (.utility f))
+  return none
+
+/-- A name alone, once it is known to be no local and, before `(...)`, no function that
+`calledByName` finds. It fails with `undeclared`, `laterCase`, `notPub`, `noSelf` or the
+reason of an item. -/
+def bare (p : Site) (at_ : UInt32) (n : NameId) : J σ Thing := do
   match ← caseBefore p.decl n with
   | some (.ok m) => return .decl m ((← paramsAt m).map .param)
-  | some (.error m) => .refuse (.undeclared n) ⟨p.piece, .name at_⟩ [.code ⟨.decl m, .name 0⟩]
+  | some (.error m) => .refuse (.laterCase n) ⟨p.piece, .name at_⟩ [.code ⟨.decl m, .name 0⟩]
   | none => pure ()
   go true false (← around p.decl)
 where

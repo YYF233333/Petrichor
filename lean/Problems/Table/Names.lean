@@ -159,7 +159,9 @@ def run (j : Judge St Thing) : Is :=
 
 /-- In the code of `d`. -/
 def site (d : DeclId) (self : Bool := true) : Site := ⟨.body ⟨d, .func⟩, d, self⟩
-def alone (d : DeclId) (s : String) (self : Bool := true) (called : Bool := false) : Is := run (bare (site d self) called 0 (n s))
+def alone (d : DeclId) (s : String) (self : Bool := true) : Is := run (bare (site d self) 0 (n s))
+def called (s : String) : Option Thing :=
+  match (calledByName (σ := St) (n s)).run view {} with | (.ok t, []) => t | _ => none
 def dot (d : DeclId) (t : View) (s : String) : Is := run (member (site d) 0 t (n s))
 def of (d : DeclId) (t : Front.Named) (s : String) : Is := run (static (site d) 0 t (n s))
 
@@ -208,12 +210,13 @@ def decl (f p : UInt32) (args : List View := []) : Is := .thing (.decl ⟨f, p�
 #guard alone inS "count" = .err "no_self"
 -- In the number of the case UPLEFT (§2.1.4 point 1).
 #guard alone ⟨2, 20⟩ "UP" (self := false) = decl 2 18
-#guard alone ⟨2, 20⟩ "UPLEFT" (self := false) = .err "undeclared"
-#guard alone ⟨2, 19⟩ "UPLEFT" (self := false) = .err "undeclared"
+#guard alone ⟨2, 20⟩ "UPLEFT" (self := false) = .err "later_case"
+#guard alone ⟨2, 19⟩ "UPLEFT" (self := false) = .err "later_case"
 #guard alone ⟨2, 20⟩ "LIMIT" (self := false) = decl 2 3
 -- A function that is called goes before a member of its name.
-#guard alone pick "len" (called := true) = .thing (.language "len")
-#guard alone pick "sin" (called := true) = .thing (.global (n "sin") (.utility sin))
+#guard called "len" = some (.language "len")
+#guard called "sin" = some (.global (n "sin") (.utility sin))
+#guard called "total" = none
 
 -- After a dot, from another file.
 #guard dot h main "hp" = decl 1 1
