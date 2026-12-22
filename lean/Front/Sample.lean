@@ -6,7 +6,7 @@ Two small projects, as C++ would answer about them.
 `legal` has what `FactsOk` and `ItemsOk` speak of: the prelude, a class that
 another extends, an interface, a struct, a generic class with a class inside it,
 an enum with fields, a constant that names a type, a class that extends one
-declared in it (02:111), and a class with an error. Its struct `S` and its class
+declared in it (§2.3), and a class with an error. Its struct `S` and its class
 `D` depend on each other without a cycle:
 
     class_name Base                          # file 1
@@ -33,7 +33,7 @@ declared in it (02:111), and a class with an error. Its struct `S` and its class
         class Inner extends Node:
             pass
 
-`cyclic` replaces two lines, and no order of work finds the types (03:91):
+`cyclic` replaces two lines, and no order of work finds the types (§3.2.2):
 
     struct S:
         var a := D.new().m
@@ -173,7 +173,8 @@ def facts (ds : List (DeclId × Decl)) : (f : Fact) → f.Ans
   | .operators .. => []
   | .resource .. => .missing
   | .nodes .. => ⟨[], [], true⟩
-  | .sharers .. => []
+  | .sharers .. | .autoloads => []
+  | .saved _ => none
 
 /-! ## What the calls answer for `legal` -/
 

@@ -241,7 +241,7 @@ theorem mem_membersOf {d : DeclId} {k : DeclKind} {n : NameId} {m : DeclId} (h :
   | cons x xs ih =>
     simp only [List.foldr_cons] at h
     split at h
-    · rename_i kind parent name _ _ _ _ _ _ _ _ _ _ _ _ hx
+    · rename_i kind parent name _ _ _ _ _ _ _ _ _ _ _ _ _ hx
       split at h
       · rename_i hk
         rcases List.mem_cons.mp h with h | h

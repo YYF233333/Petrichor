@@ -1,0 +1,239 @@
+# What each rule of docs/spec chapters 2 to 7 makes the front end ask about
+# declarations, the engine and the project (lean/Front/Decls.lean).
+#
+# A line: RULE | WHAT IS ASKED FOR | QUESTIONS
+#
+# RULE numbers every numbered item of a section (2.1.1.3 is item 3 of §2.1.1)
+# and each section without items. `python tests/front/coverage.py` takes the same
+# numbers from the spec, names those without a line here, and names each question
+# that no rule asks, so what is missing on either side shows.
+#
+# QUESTIONS names constructors of `Fact`, which C++ answers from its own data,
+# and of `Item`, which an earlier call in Lean worked out and C++ stored.
+#   lookup   finding a name in scope or in a type: named, alias, base, global,
+#            hostMember, hostEnum
+#   hier     the type relations: decl, members, cls, iface, params, type, const,
+#            counts, hostClass, hostNames, hostMember, hostEnum
+#   -        nothing: the rule is about the code of one body, or Lean has its table
+#   outside  not the front end's: the parser, the run time, the adapter, the
+#            loader, the editor or the tools apply it
+
+2.1.1.1 | the class of a file; its base without extends | decl, base
+2.1.1.2 | the other meanings of a class_name; the names of the language are Lean's | global, decl
+2.1.1.3 | the class that extends names; the chain up to the engine; an external script is none | lookup, resource, cls, hostClass
+2.1.1.4 | the classes in a class, and the one around it | members, decl
+2.1.1.5 | abstract, of the class and of each inherited method; the requirements of its interfaces | decl, hier
+2.1.1.6 | the type parameters of a class and of those around it; where scenes and autoloads use it | decl, saved, autoloads
+2.1.2.1 | the fields of a struct and their types, a default in place of a type | members, decl, type
+2.1.2.2 | which fields have a default | members, decl, type
+2.1.2.3 | - | -
+2.1.2.4 | the types of all fields, through every type they name | hier
+2.1.3.1 | the requirements of an interface | members, decl, type
+2.1.3.2 | the requirements of every parent, with their types | hier
+2.1.3.3 | the members of a class that meet a requirement, its own and inherited | hier
+2.1.4.1 | the cases of an enum and their numbers; for an enum of the engine its cases and range | members, decl, const, hostEnum
+2.1.4.2 | the fields of a case | members, decl, type
+2.2.1 | what else has the name in the declaration | named
+2.2.2 | an inherited member of the name, of a script or of the engine; whether the engine's is virtual | hier
+2.2.3 | the type of a variable, the numbers of an enum, the defaults of a struct's fields | type, const, hostEnum, decl
+2.2.4 | the accessors, the methods they name, and whether any reads the backing slot | decl, lookup, type, body
+2.3.1 | declarations in any order: that is what the items are for | decl
+2.3.2 | the enclosing parameters and members that a name can hide | lookup
+2.3.3 | each scope from the inside out; for extends without what is inherited (alias under a class) | lookup, decl
+2.3.4 | the first hit alone | lookup, decl
+2.3.5 | whether a name is a script, a class or singleton of the engine, an autoload | global, hostClass, resource
+2.3.6 | the type parameters of the enclosing declarations | decl, params
+2.3.7 | what a constant names as a type | alias, resource
+2.4.1 | who declares the member, its pub, and whether the using class derives from that class; pub of the nearest _init | decl, hier
+2.4.2 | the kind of the declaration around it | decl
+2.4.3 | pub of each type in a public declaration and of those around it | decl, type
+2.4.4 | pub of the methods it overrides | hier
+2.4.5 | - | -
+2.5 | the annotations of a declaration; the type in @parent and @owner; that a path exists | decl, type, resource, hier
+2.6.1 | the engine's value types and classes; the two types of the prelude | global, hostClass, hostEnum, builtin, name, text
+2.6.2.1 | - | -
+2.6.2.2 | the classes and interfaces above a class or interface | hier
+2.6.2.3 | as 2.6.2.2 | hier
+2.6.3.1 | the signature of both functions; the bounds of their type parameters | hier
+2.6.3.2 | the inherited method, static, virtual | hier
+2.6.3.3 | the nearest method above the class around the code; abstract, or an engine method without code | hier, decl
+2.6.3.4 | the public members of the class, of the engine too, with the read and write types | hier
+2.7.1.1 | which declarations have type parameters | decl
+2.7.1.2 | the class or interface that a constraint names | params, lookup
+2.7.1.3 | a nearer declaration with the name of a capability | lookup
+2.7.1.4 | whose the type parameter is | decl
+2.7.2.1 | the number of type parameters; whether the arguments meet the constraints | decl, params, hier, legal
+2.7.2.2 | the number of type parameters | decl
+2.7.2.3 | the types of the parameters and of the result of what is called | type, params
+2.7.2.4 | as 2.7.2.3 | type, params
+2.7.2.5 | that a name is a class with type parameters | decl
+2.7.2.6 | an alias with or without its arguments | alias
+2.7.2.7 | the arguments that extends gives | base, cls
+2.7.3.1 | all upper bounds of a type parameter, and the members they give | params, hier
+2.7.3.2 | as 2.7.3.1 | params, hier
+2.7.3.3 | the types of base, interfaces, bounds, members, for the arguments to be put into | hier
+
+3.1.1.1 | as 2.6.2.3 | hier
+3.1.1.2 | - | -
+3.1.1.3 | as 2.6.2.3 | hier
+3.1.1.4 | as 2.6.2.3 | hier
+3.1.1.5 | whether a type can cross: the class or signal it names, and @reflect on the signal | hier
+3.1.2 | the cases of an enum; the fields of a struct; the constructors of a value type | members, decl, type, const, builtin
+3.1.3.1 | the requirements and members of both types; the engine classes above each | hier
+3.1.3.2 | the engine class below which a script class stands | hier
+3.1.3.3 | as 3.1.1.5 | hier
+3.2.1 | the declared type of what is assigned, passed or returned | type, lookup
+3.2.2 | the type of an initializer; the types that overridden methods and requirements give to a parameter or result left out | type, hier
+3.2.3.1 | - | -
+3.2.3.2 | - | -
+3.2.3.3 | - | -
+3.2.3.4 | the classes above every source, the interfaces they share | hier
+3.2.3.5 | as 2.6.2.3 | hier
+3.2.3.6 | - | -
+3.2.4 | what iterating an object of a class gives | hier
+3.3.1 | the signature of the method called | hier
+3.3.2 | the constructors of an engine value type | builtin, hier
+3.3.3 | the signature of a method or of the nearest _init; the slots it leaves open | hier, required
+3.3.4 | - | -
+3.3.5 | - | -
+3.4.1 | the parameters of a signal, of a script or of the engine | hier
+3.4.2 | the declaration of the function called: async | hier
+3.4.3 | the parameter names of a signal, and of each interface that declares it | hier
+3.4.4 | - | -
+3.5.1 | the engine's operators on its value types; the members of an object for `in` | operators, hier
+3.5.2.1 | - | -
+3.5.2.2 | the engine's methods of value types and containers that Lean's table does not list | hostMember
+3.5.3 | the engine's utility functions and constants | global, builtin
+3.5.4.1 | the types of parameters and result, the bounds of the type parameters | type, params
+3.5.4.2 | the signature of a method on a type inferred so far; the candidate operators | hier, operators
+3.5.4.3 | as 3.2.3.4 | hier
+3.5.5.1 | the setter, and pub, of a property; whether a name is a constant | decl, hier
+3.5.5.2 | whether a property can be written | hier
+3.5.5.3 | the read and write type of a property | hier
+3.6.1.1 | - | -
+3.6.1.2 | the fields of structs and cases, and their types | hier
+3.6.1.3 | as 3.6.1.2 | hier
+3.6.2 | as 3.6.1.2 | hier
+3.6.3.1 | the value of a constant; the constants of the engine; the defaults of a struct's fields | const, hostMember, global
+3.6.3.2 | whether a value is known before the script is loaded; that a preloaded file exists | const, resource
+3.6.3.3 | which class declares a constant, and whether its value is known | const, decl
+3.7.1.1 | whether a type has a default value | hier, const
+3.7.1.2 | as 2.6.2.3 | hier
+3.7.1.3 | - | -
+3.7.1.4 | - | -
+3.7.1.5 | as 2.6.2.2 | hier
+3.7.2.1 | the declared types of what the loop reads and calls | hier
+3.7.2.2 | - | -
+3.7.2.3 | - | -
+3.7.3.1 | the methods _iter_init, _iter_next and _iter_get of a class | hier
+3.7.3.2 | as 3.1.3.1 | hier
+3.7.3.3 | the value of a constant that is iterated | const
+3.8.1 | the struct or case that a pattern names, its fields and their types | lookup, hier
+3.8.2 | the value of a constant in a pattern | const, lookup
+3.8.3 | all cases of an enum and their numbers | members, const, hostEnum
+
+4.1.1.1 | the parameters of what is called; which class declares a static member | hier
+4.1.1.2 | - | -
+4.1.1.3 | - | -
+4.1.2.1 | - | -
+4.1.2.2 | - | -
+4.1.2.3 | - | -
+4.1.2.4 | - | -
+4.1.3.1 | the class_name or the path of a class, for its name in an error | path, text, decl
+4.1.3.2 | - | -
+4.2.1 | the kind of a declared type | decl
+4.2.2.1 | whether an engine class is below RefCounted | hostClass, cls
+4.2.2.2 | whether a class is a script's | cls
+4.2.3.1 | - | -
+4.2.3.2 | - | -
+4.2.3.3 | the class that declares a static method | hier
+4.2.3.4 | - | -
+4.3.1.1 | - | -
+4.3.1.2 | - | -
+4.3.1.3 | - | -
+4.3.1.4 | the fields of a struct and the cases of an enum, in order; whether an engine class is below RefCounted | hier
+4.3.2.1 | - | -
+4.3.2.2 | whether a part of the place is shared or a copy: the type of a property and its accessors | hier
+4.3.2.3 | whether a property that is read through an interface or the engine can be a copy | hier
+4.4.1 | the range that the engine stores a component in | hostMember
+4.4.2 | the fields and cases of a type, in order | hier
+4.4.3.1 | outside | outside
+4.4.3.2 | outside | outside
+4.4.3.3 | outside | outside
+4.4.4.1 | outside | outside
+4.4.4.2 | whether a container comes from a constant | const, lookup
+4.5.1 | - | -
+4.5.2 | - | -
+4.5.3.1 | - | -
+4.5.3.2 | - | -
+4.5.3.3 | - | -
+
+5.1.1.1 | the variables of a class in source order; whether a type has a default; the classes above | members, decl, type, cls
+5.1.1.2 | @onready on a variable; that the class is a node | decl, cls
+5.1.1.3 | @late on a variable | decl
+5.1.2.1 | the fields of a struct in order, and which have a default | members, decl
+5.1.2.2 | the nearest _init and its parameters; the slots that a class needs filled; what a scene stores for each object of it | hier, required, body, saved, resource
+5.2.1 | which class declares a static member or constant | hier, const
+5.2.2.1 | the static variables of a class, in order, and _static_init | members, decl, type
+5.2.2.2 | outside | outside
+5.2.2.3 | outside | outside
+5.3.1 | - | -
+5.3.2.1 | outside | outside
+5.3.2.2 | outside | outside
+5.3.3 | the parameters of a signal | hier
+5.3.4.1 | outside | outside
+5.3.4.2 | outside | outside
+5.3.4.3 | outside | outside
+5.3.5.1 | outside | outside
+5.3.5.2 | outside | outside
+5.3.6.1 | outside | outside
+5.3.6.2 | outside | outside
+
+6.1.1 | as 3.1.1.5 | hier
+6.1.2.1 | outside | outside
+6.1.2.2 | the engine class that a container can be tagged with | hier, hostClass
+6.1.2.3 | - | -
+6.2.1 | every class, method, property, signal, constant, enum and singleton of the target engine | hostClass, hostMember, hostEnum, global, builtin
+6.2.2 | that a result cannot be null; the integer range of a parameter; the parameter that names the class of the result | hostMember
+6.2.3 | the method that tells why nothing was returned | hostMember
+6.3.1.1 | @reflect on a member and on what it overrides | decl, hier
+6.3.1.2 | @export on a variable, and the fields of its struct | decl, hier
+6.3.1.3 | @rpc on a method and on what it overrides, with its arguments | decl, hier, body
+6.3.1.4 | that an engine method is virtual | hostMember
+6.3.2.1 | outside | outside
+6.3.2.2 | - | -
+6.3.2.3 | outside | outside
+6.3.3 | @reflect and the signature of a method taken as a value | hier
+6.3.4 | @reflect on a signal | hier
+6.4.1 | as 3.6.1.2 | hier
+6.4.2 | the names of fields and cases, in order | hier, text
+6.5.1.1 | the fields of an exported struct, in order | hier, text
+6.5.1.2 | as 6.5.1.1 | hier
+6.5.1.3 | the cases of an exported enum; that a class is a Resource or a Node | hier, const
+6.5.1.4 | that a class is a Node | hier
+6.5.2.1 | outside | outside
+6.5.2.2 | outside | outside
+6.6.1 | every scene and resource file as it opens, with what it does not tell | saved, resource, autoloads
+6.6.2.1 | the engine class and the script of each node that runs a class, classes derived from it included | nodes, saved
+6.6.2.2 | what a path leads to from those nodes, and the scenes where it leads nowhere | nodes, hier
+6.6.2.3 | the type in @parent and @owner, of the class and of those above; the parent and owner of each node | type, cls, saved, nodes
+6.6.2.4 | the class of an autoload; whether it has a global name | global, autoloads
+6.6.3.1 | the class of a scene's root; what the scene stores | resource, saved, hier
+6.6.3.2 | the file that a path names and what it holds; which files have to be loaded first | resource, body, loaded
+6.6.3.3 | outside | outside
+
+7.1.1.1 | @tool on the file of a class | decl
+7.1.1.2 | outside | outside
+7.1.1.3 | outside | outside
+7.1.2 | the properties, connections and tracks that scenes store; the arguments that name a member; a resource that is used elsewhere too | saved, hostMember, hier, sharers
+7.1.3.1 | outside | outside
+7.1.3.2 | outside | outside
+7.2.1 | outside | outside
+7.2.2 | outside | outside
+7.2.3 | outside | outside
+7.3.1 | the members, constants and constructor of an external script, and its global name | hostClass, hostMember, hostNames, global, resource
+7.3.2.1 | outside | outside
+7.3.2.2 | outside | outside
+7.3.2.3 | outside | outside
+7.3.2.4 | outside | outside
+7.3.2.5 | outside | outside

@@ -6,7 +6,8 @@ What the front end asks about the declarations of the project and the engine
 (PLAN D3), who answers, and in what order.
 
 A question is a `Fact`, which C++ answers from its own data (the outlines, the
-global names, the engine's tables, the scenes), or an `Item`, which an earlier
+global names, the engine's tables, the scenes) and which is always ready but for
+the two of `mayAskFact`, or an `Item`, which an earlier
 call of the front end worked out and C++ stores and hands back unchanged.
 Lean asks through a callback, `DeclView`: within one call an answer is a
 function of the view, and an answer once given as ready never changes.
@@ -20,7 +21,7 @@ was ready, and the type relations need no third answer.
 What a call may ask follows from `DeclView.stratum`: only items of a lower
 stratum, and of its own stratum only what decides its answer. Whatever serves
 to check, and does not decide the answer, is asked by a call that nobody waits
-for. Citations are chapter:line of docs/spec at 2c603c1d.
+for. A § is a section of docs/spec.
 -/
 
 namespace Front
@@ -37,15 +38,20 @@ inductive DeclKind where
   | field
   deriving DecidableEq, Repr, Inhabited
 
-/-- A parameter as written. `optional`: a default, or `= ...` (01:189). -/
+/-- A parameter as written. -/
 structure ParamDecl where
-  name     : Option NameId
-  typed    : Bool
-  optional : Bool
-  rest     : Bool
+  name    : Option NameId
+  typed   : Bool
+  /-- It has a default, which is a body of the function (`Role.default`). -/
+  default : Bool
+  /-- Written `= ...`, where a function has no body (§1.4.1). -/
+  elided  : Bool
+  rest    : Bool
   deriving DecidableEq, Repr, Inhabited
 
-/-- An accessor of a property (02:88): written out, or the name of a method. -/
+def ParamDecl.optional (p : ParamDecl) : Bool := p.default || p.elided
+
+/-- An accessor of a property (§2.2): written out, or the name of a method. -/
 inductive Accessor where
   | inline
   | named (method : NameId)
@@ -71,8 +77,11 @@ structure Decl where
   init : Bool := false
   /-- A function with a body. -/
   body : Bool := false
-  /-- An enum some of whose cases have fields (02:57). -/
+  /-- An enum some of whose cases have fields (§2.1.4). -/
   payload : Bool := false
+  /-- The parser has passed over something among its members, so one of them can
+  be missing here. -/
+  skipped : Bool := false
   /-- Its own type parameters. -/
   typeParams : List NameId := []
   params : List ParamDecl := []
@@ -85,12 +94,12 @@ structure Decl where
 /-! ## Facts about what the host declares
 
 The engine's classes and value types, and external scripts through what their
-language shows of them (07:69-72). C++ gives every type as the language sees it:
-`T?` for an object that may be null (06:51), `Variant` for what is untyped, `int`
-for a bitfield (02:55). -/
+language shows of them (§7.3.1). C++ gives every type as the language sees it:
+`T?` for an object that may be null (§6.2), `Variant` for what is untyped, `int`
+for a bitfield (§2.1.4). -/
 
 /-- Engine integers narrower than 64 bits, which a value is checked against
-before the call (06:54). -/
+before the call (§6.2). -/
 inductive IntRange where
   | int8 | int16 | int32 | uint8 | uint16 | uint32 | char32
   deriving DecidableEq, Repr, Inhabited
@@ -106,7 +115,7 @@ inductive NameKind where
   | method | property | signal
   deriving DecidableEq, Repr, Inhabited
 
-/-- An argument that names a member (07:44): the parameter `index` names a
+/-- An argument that names a member (§7.1.2): the parameter `index` names a
 member of the object at `target`, or of the receiver. -/
 structure NameArg where
   index  : Nat
@@ -133,10 +142,10 @@ structure HostFunc where
   hash    : UInt32 := 0
   range   : Option IntRange := none
   /-- The parameter that names the class of the objects in the result
-  (06:52). -/
+  (§6.2). -/
   filter  : Option Nat := none
   /-- The static method that tells why it returned nothing; the function has a
-  `try_` form (06:56). -/
+  `try_` form (§6.2). -/
   error   : Option NameId := none
   names   : List NameArg := []
   deriving DecidableEq, Inhabited
@@ -162,7 +171,7 @@ structure HostClass where
   /-- None for `Object` alone. -/
   base : Option ClassRef
   depth : Nat
-  /-- What `new` takes, where it is known and allowed (06:46, 07:71). -/
+  /-- What `new` takes, where it is known and allowed (§6.2, §7.3.1). -/
   create : Option HostFunc
   /-- Its name is an object too, such as `Input`. -/
   singleton : Bool := false
@@ -174,7 +183,7 @@ def HostClass.entry (h : HostClass) : ClassEntry :=
 structure HostEnum where
   cases    : List (NameId × Int64)
   bitfield : Bool
-  /-- Its range contains 0 (02:76). -/
+  /-- Its range contains 0 (§2.2). -/
   hasZero  : Bool
   deriving DecidableEq, Repr, Inhabited
 
@@ -193,14 +202,14 @@ inductive HostRef where
 
 /-! ## Facts about names, files and scenes -/
 
-/-- One meaning of a name outside every class (02:109). The names that the
+/-- One meaning of a name outside every class (§2.3). The names that the
 language itself gives a meaning (`int`, `Result`, `Some`, `len`, `Ord`) are not
 among them: Lean has their list. -/
 inductive Global where
   /-- A class of this language by its `class_name`, or one of the two types
-  that the language declares itself (02:176). -/
+  that the language declares itself (§2.6.1). -/
   | decl (d : DeclId)
-  /-- An autoload with a global name (06:90) and the class of its object, which
+  /-- An autoload with a global name (§6.6.2) and the class of its object, which
   is missing where the scene cannot be read. -/
   | autoload (type : Option ClassRef)
   /-- A class of the engine, or of an external script by its global name. -/
@@ -211,7 +220,7 @@ inductive Global where
   | utility (f : HostFunc)
   deriving DecidableEq, Inhabited
 
-/-- What a path to a file leads to (06:100-101). -/
+/-- What a path to a file leads to (§6.6.3). -/
 inductive Resource where
   | missing
   | script (c : ClassRef)
@@ -224,20 +233,108 @@ inductive Resource where
   deriving DecidableEq, Repr, Inhabited
 
 /-- A node by the class the engine gives it and its script, if it has one
-(06:81). -/
+(§6.6.2). -/
 structure NodeClass where
   native : NameId
   script : Option ClassRef
   deriving DecidableEq, Repr, Inhabited
 
 /-- What a path leads to from the nodes that run a class, in every scene that
-can be read (06:81-85). -/
+can be read (§6.6.2). -/
 structure Nodes where
   hits    : List NodeClass
   /-- The scenes in which it leads nowhere. -/
   missing : List UInt32
   /-- Some scene could not be read in full. -/
   unknown : Bool
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A value as far as it is known before the program runs: a constant's
+(§3.6.3), or one that a scene or resource file stores. -/
+inductive ConstVal where
+  /-- Known only once the script is loaded, or not readable in the file. -/
+  | later
+  /-- `None` and `null`. -/
+  | none
+  | some (v : ConstVal)
+  | bool (b : Bool)
+  | int (n : Int64)
+  | float (bits : UInt64)
+  | string (s : String)
+  | stringName (s : String)
+  | nodePath (s : String)
+  /-- Any other value of the type. No rule looks into it. -/
+  | value (t : Builtin)
+  | enum_ (e : EnumRef) (n : Int64)
+  | ok (v : ConstVal)
+  | err (v : ConstVal)
+  /-- A struct, or a case of an enum with fields: the fields in the order of
+  their declarations. A constant pattern covers what its parts do (§3.8). -/
+  | fields (d : DeclId) (vs : List ConstVal)
+  /-- A preloaded file. -/
+  | resource (file : UInt32)
+  /-- An object of the same scene or resource file (`Saved.objects`), also where
+  the file writes the path to a node. -/
+  | object (i : Nat)
+  /-- `of`: the type that a stored container carries. A constant's type is an
+  item of its own. -/
+  | array (of : Option View) (vs : List ConstVal)
+  | dict (of : Option (View × View)) (kvs : List (ConstVal × ConstVal))
+  deriving Inhabited
+
+/-- An object that opening the file creates. -/
+structure SavedObject where
+  /-- The path of a node from the root, none for a resource inside the file. -/
+  path   : Option String
+  cls    : NodeClass
+  parent : Option Nat
+  owner  : Option Nat
+  /-- What is stored for it, by the name of the property or of the exported leaf
+  (`hit/damage`, §6.5.1). -/
+  given  : List (String × ConstVal)
+  deriving Inhabited
+
+/-- A connection that the file stores (§7.1.2). -/
+structure SavedConnection where
+  source  : Nat
+  signal  : String
+  target  : Option Nat
+  method  : String
+  flags   : UInt32
+  unbinds : Nat
+  binds   : List ConstVal
+  deriving Inhabited
+
+/-- A member that an animation or a synchronizer of the file names. -/
+structure SavedUse where
+  /-- None where the path leads to no node. -/
+  target : Option Nat
+  kind   : NameKind
+  name   : String
+  /-- Of a method track: the arguments. -/
+  args   : List ConstVal
+  deriving Inhabited
+
+/-- A scene or resource file with everything it inherits, instances and
+overrides put together (§6.6.1). -/
+structure Saved where
+  objects     : List SavedObject
+  connections : List SavedConnection
+  uses        : List SavedUse
+  /-- Something of it could not be read, so what is not here is not known to be
+  missing (§6.6.1). -/
+  partial_    : Bool
+  /-- The project opens it by itself, and not only as a base of other scenes
+  (§6.6.1). -/
+  entry       : Bool
+  deriving Inhabited
+
+/-- An autoload as `project.godot` lists it (§6.6.2). -/
+structure Autoload where
+  name     : String
+  resource : Resource
+  /-- It has a global name. -/
+  global   : Bool
   deriving DecidableEq, Repr, Inhabited
 
 /-! ## Questions to C++ -/
@@ -262,7 +359,7 @@ inductive Fact where
   /-- The declarations directly in it, in source order. -/
   | members (d : DeclId)
   /-- Those of them with this name, in source order. The cases of an anonymous
-  enum are among the names of its class (02:54). -/
+  enum are among the names of its class (§2.1.4). -/
   | named (d : DeclId) (n : NameId)
   /-- The meanings of a name outside every class, the project's before the
   engine's. -/
@@ -281,14 +378,16 @@ inductive Fact where
   `UnaryOp` are. -/
   | operators (unary : Bool) (op : UInt8) (left : Builtin)
   /-- The file that a path names: relative to the folder of the file `within`
-  for `preload` and `extends`, to the project for `load` (06:101-102). -/
+  for `preload` and `extends`, to the project for `load` (§6.6.3). -/
   | resource (within : Option UInt32) (path : String)
   /-- What a path leads to from the nodes that run the class `c`, classes
   derived from it included. -/
   | nodes (c : ClassRef) (path : String)
   /-- The files in which the resource that nodes of class `c` have in the
-  export property `leaf` is used elsewhere too (07:48). -/
+  export property `leaf` is used elsewhere too (§7.1.2). -/
   | sharers (c : DeclId) (leaf : String)
+  | saved (file : UInt32)
+  | autoloads
   deriving DecidableEq, Repr, Inhabited
 
 @[reducible] def Fact.Ans : Fact → Type
@@ -307,6 +406,19 @@ inductive Fact where
   | .resource .. => Resource
   | .nodes .. => Nodes
   | .sharers .. => List UInt32
+  | .saved _ => Option Saved
+  | .autoloads => List Autoload
+
+/-- "Nothing there". -/
+instance : (f : Fact) → Inhabited f.Ans
+  | .text _ | .path _ => ⟨""⟩
+  | .name _ => ⟨0⟩
+  | .counts => ⟨default⟩
+  | .decl _ | .hostClass _ | .hostMember .. | .hostEnum .. | .saved _ => ⟨none⟩
+  | .members _ | .named .. | .global _ | .hostNames _ | .operators .. | .sharers .. | .autoloads => ⟨[]⟩
+  | .builtin _ => ⟨default⟩
+  | .resource .. => ⟨.missing⟩
+  | .nodes .. => ⟨default⟩
 
 /-! ## Items: what earlier calls worked out -/
 
@@ -318,17 +430,17 @@ inductive Named where
   of the declarations around it; its own are still to come, if it takes any. -/
   | decl (d : DeclId) (outer : List Ty)
   /-- `Array`, `Dictionary` and `PackedScene` are types without arguments too
-  (02:287). -/
+  (§2.7.2). -/
   | array | dict | packedScene | result | task | settled
   | void
-  /-- One of the five names that only a constraint can use (02:262-280). -/
+  /-- One of the five names that only a constraint can use (§2.7.1). -/
   | cap (c : Cap)
   deriving DecidableEq, Inhabited
 
 inductive AliasAns where
   /-- An error has been reported. -/
   | failed
-  /-- The constant is no alias of a type (02:120). -/
+  /-- The constant is no alias of a type (§2.3). -/
   | value
   | named (n : Named)
   deriving DecidableEq, Inhabited
@@ -361,37 +473,10 @@ inductive Part where
   | param (i : Nat)
   /-- What a function returns; of an `async` one, what it completes with. -/
   | result
-  /-- The type in `@parent(T)` or `@owner(T)` on a class (02:148). -/
+  /-- The type in `@parent(T)` or `@owner(T)` on a class (§6.6.2). -/
   | parent
   | owner
   deriving DecidableEq, Repr, Inhabited
-
-/-- A constant's value as far as it is known before the program runs
-(03:317-319). -/
-inductive ConstVal where
-  /-- Known only once the script is loaded, or a value that no rule of the
-  front end looks into. -/
-  | later
-  /-- `None` and `null`. -/
-  | none
-  | some (v : ConstVal)
-  | bool (b : Bool)
-  | int (n : Int64)
-  | float (bits : UInt64)
-  | string (s : String)
-  | stringName (s : String)
-  | nodePath (s : String)
-  | enum_ (e : EnumRef) (n : Int64)
-  | ok (v : ConstVal)
-  | err (v : ConstVal)
-  /-- A struct, or a case of an enum with fields: the fields in the order of
-  their declarations. A constant pattern covers what its parts do (§3.8). -/
-  | fields (d : DeclId) (vs : List ConstVal)
-  /-- A preloaded file. -/
-  | resource (file : UInt32)
-  | array (vs : List ConstVal)
-  | dict (kvs : List (ConstVal × ConstVal))
-  deriving Inhabited
 
 inductive ConstAns where
   | failed
@@ -423,11 +508,11 @@ to repair it could make them so, and the rest is only what is certain
 (`Summary.le`). -/
 structure Summary where
   /-- Of `_init`: the fields it has assigned whole at every normal exit
-  (05:39). -/
+  (§5.1.2). -/
   assigns : List DeclId := []
   /-- Of `_init`: `super(...)` has returned at every normal exit. -/
   superInit : Bool := false
-  /-- Of an accessor: the properties whose backing slot it reads (02:93). -/
+  /-- Of an accessor: the properties whose backing slot it reads (§2.2). -/
   reads : List DeclId := []
   /-- The files whose loading has to end before this file's does (§6.6.3),
   each once, and the node that first asks for it, which the error of a cycle
@@ -439,9 +524,9 @@ structure Summary where
 /-- One declaration can have several items, each waited for on its own, so
 that code waits only for what decides it. -/
 inductive Item where
-  /-- The constant `k` as an alias (02:117-129). With `under := some c`, as the
+  /-- The constant `k` as an alias (§2.3). With `under := some c`, as the
   `extends` of class `c` reads it: without the names that `c` inherits
-  (02:111). -/
+  (§2.3). -/
   | alias (k : DeclId) (under : Option DeclId)
   /-- What `extends` names. -/
   | base (c : DeclId)
@@ -455,14 +540,14 @@ inductive Item where
   /-- The type of a part, written or inferred. -/
   | type (d : DeclId) (p : Part)
   /-- The value of a constant or of a case, and of a field's default as a
-  constant (03:317). -/
+  constant (§3.6.3). -/
   | const (d : DeclId)
   /-- Whether the types in the declaration's header and parts meet every
   constraint (`Front.Legal`). -/
   | legal (d : DeclId)
   | body (b : BodyId)
   /-- The slots of `C` that its construction does not guarantee: `required(C)`
-  less what `_init` assigns (05:37-39). -/
+  less what `_init` assigns (§5.1.2). -/
   | required (c : DeclId)
   /-- That a file can be loaded: every file it has to wait for can. -/
   | loaded (file : UInt32)
@@ -549,24 +634,35 @@ def stratum : Item → Nat
 /-- Items of one stratum that may wait for one another. So a cycle of waiting
 items is one of these, and each is an error of the program:
 
-- `alias` and `base`: an alias that leads to itself (02:129), or a base class
+- `alias` and `base`: an alias that leads to itself (§2.3), or a base class
   that is only found through itself;
-- `cls` and `iface`: `extends` or `implements` that leads back (02:21). They ask
+- `cls` and `iface`: `extends` or `implements` that leads back (§2.1.1). They ask
   for the ones above only for their depth;
-- inferred `type`s and `const`s: 03:91, 03:317;
-- `loaded`: files that wait for each other to load (06:104). -/
+- inferred `type`s and `const`s: §3.2.2, §3.6.3;
+- `loaded`: files that wait for each other to load (§6.6.3).
+
+A `legal` asks for those of the declaration's own members, whose heads the call
+does not get, and of the aliases that its head names. No member asks for its
+owner's, and an alias that leads to itself has failed before. -/
 def asksAlike : Item → Item → Bool
   | .alias .., .alias .. | .alias .., .base _ | .base _, .alias .. | .base _, .base _ => true
   | .cls _, .cls _ | .cls _, .iface _ | .iface _, .iface _ => true
   | .type d p, .type .. | .type d p, .const _ => !v.written d p
   | .const _, .type .. | .const _, .const _ => true
   | .loaded _, .loaded _ => true
+  | .legal d, .legal m => (v.decl? m).any fun e => e.parent == some d || e.kind == .const && !e.typed
   | _, _ => false
 
-/-- Whether the call that works out `i` may ask for `j`. C++ checks it in a
-debug build at every question. -/
+/-- Whether the call that works out `i` may ask for `j`. -/
 def mayAsk (i j : Item) : Bool :=
   v.stratum j < v.stratum i || (v.stratum j == v.stratum i && asksAlike v i j)
+
+/-- Whether it may ask for `f`. To know which nodes run a class or one derived
+from it, C++ reads the `base` of the classes in the scenes, and waits for one
+that is not worked out as for any item. -/
+def mayAskFact (i : Item) : Fact → Bool
+  | .nodes .. | .sharers .. => 1 < v.stratum i
+  | _ => true
 
 /-! ### Type parameters -/
 
@@ -592,7 +688,7 @@ def ownParams (d : DeclId) : List TypeParam :=
     (List.range (v.arity d)).map fun i => ⟨⟨d, i⟩, bounds.getD i {}⟩
 
 /-- The type parameters in scope in `d`, those of the outermost declaration
-first (02:319). -/
+first (§2.7.3). -/
 def env (d : DeclId) : Env := (v.around d).reverse.flatMap v.ownParams
 
 /-! ### Entries for the type relations -/
@@ -602,7 +698,7 @@ def firstOf (k : DeclKind) (ds : List DeclId) : Option DeclId :=
   ds.find? fun d => (v.decl? d).any (·.kind == k)
 
 /-- The members of `d` of kind `k` that have a name, by name, the first of
-each name. A second one of the same name is an error (02:64) that the check of
+each name. A second one of the same name is an error (§2.2) that the check of
 `d` reports. -/
 def membersOf (d : DeclId) (k : DeclKind) : List (NameId × DeclId) :=
   (v.fact (.members d)).foldr (init := []) fun m rest =>
@@ -733,7 +829,7 @@ def sigView? (d : DeclId) : Option SigView :=
         ret }
   | none => none
 
-/-- A signal's type. Its parameter names are its own (03:207). -/
+/-- A signal's type. Its parameter names are its own (§3.4.3). -/
 def signalView? (d : DeclId) : Option View :=
   match v.decl? d with
   | some e => do
@@ -743,15 +839,15 @@ def signalView? (d : DeclId) : Option View :=
 
 /-! ### Members
 
-What two classes or interfaces are compared by (03:42-46). Listed is every
-name that a class below cannot take for something else (02:66): fields and
+What two classes or interfaces are compared by (§3.1.3). Listed is every
+name that a class below cannot take for something else (§2.2): fields and
 properties, methods, signals, and as `.other` static members, constants, nested
 types and the cases of an anonymous enum. A member that is not `pub` is listed
 as well, since it still takes the name; `pub := false` says that it serves no
 interface.
 
 Not listed: `_init` and `_static_init`, which every class has of its own
-(02:66-68); type parameters (02:114); declarations without a name. A name
+(§2.2); type parameters (§2.2); declarations without a name. A name
 declared twice counts as its first declaration. -/
 
 /-- The names of `d` itself. -/
@@ -765,7 +861,7 @@ def scriptNames (d : DeclId) : List NameId :=
   own.eraseDups.filter fun n => n != v.name "_init" && n != v.name "_static_init"
 
 /-- The class `d` or a script class above it declares the method `n` as `pub`,
-so that every method overriding it is public too (02:140). `depth` bounds the
+so that every method overriding it is public too (§2.4). `depth` bounds the
 walk. -/
 def publicAbove (n : NameId) : Nat → DeclId → Bool
   | 0, _ => false
@@ -795,8 +891,8 @@ def scriptMember? (d m : DeclId) (e : Decl) : Option Member :=
   | .signal => (v.paramViews m e).map fun ps => ⟨pub, .signal (ps.map (·.2.ty))⟩
   | _ => some ⟨pub, .other⟩
 
-/-- An engine method that is not virtual cannot be overridden (02:210), and a
-method of an external script by no class of this language (07:72). -/
+/-- An engine method that is not virtual cannot be overridden (§2.6.3), and a
+method of an external script by no class of this language (§7.3.1). -/
 def hostMember : HostMember → Member
   | .method f =>
     if f.static then ⟨true, .other⟩
@@ -837,8 +933,8 @@ def member? (o : OwnerRef) (n : NameId) : Option Member :=
 
 /-! ### The view as the type relations read it -/
 
-/-- The two declarations of the language's own (02:176), by the names that no
-other meaning can take (02:12). -/
+/-- The two declarations of the language's own (§2.6.1), by the names that no
+other meaning can take (§2.1.1). -/
 def language (s : String) : DeclId :=
   (v.fact (.global (v.name s))).findSome? (fun | .decl d => some d | _ => none) |>.getD default
 
@@ -869,7 +965,7 @@ end DeclView
 
 /-! ## The nearest engine class -/
 
-/-- The first engine class on the way up from `c` (`nativeBase`, 02:21). -/
+/-- The first engine class on the way up from `c` (`nativeBase`, §2.1.1). -/
 inductive NativeBase (H : Hier) : ClassRef → NameId → Prop where
   | engine (n : NameId) : NativeBase H (.engine n) n
   | up {d : DeclId} {e : ClassEntry} {b : ClassApp} {n : NameId} :

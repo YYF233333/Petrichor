@@ -1,13 +1,13 @@
-import Front.Decls
+import Front.Place
 
 /-
-What a type written in a script means (02:107-129, 02:281-300), and the calls
+What a type written in a script means (§2.3, §2.7.2), and the calls
 that work out the header of a declaration from it: `alias`, `base`, `params`,
 `cls`, `iface` and the written `type`s.
 
 A lookup asks scope by scope and stops at the first hit, so it asks for nothing
 behind it (`front-test` checks this on the compiled code). The hit is final
-(02:110): an error after it does not go on searching.
+(§2.3): an error after it does not go on searching.
 -/
 
 namespace Front
@@ -26,7 +26,7 @@ inductive Written where
   | apply (at_ : UInt32) (of : Written) (args : List Written)
   /-- `of?`. -/
   | option (at_ : UInt32) (of : Written)
-  /-- `rest` is the type after `...`, an array (01:189). -/
+  /-- `rest` is the type after `...`, an array (§1.4.1). -/
   | func (at_ : UInt32) (async : Bool) (req opt : List Written) (rest ret : Option Written)
   /-- An expression of any other form. -/
   | value (at_ : UInt32)
@@ -43,7 +43,7 @@ structure Scope where
   /-- The declaration it belongs to. -/
   decl : DeclId
   /-- It stands in the `extends` of this class, whose base is just being
-  looked for: what the class inherits is not searched (02:111). -/
+  looked for: what the class inherits is not searched (§2.3). -/
   under : Option DeclId := none
   /-- What the code around it declares: aliases in a body, nearest first. -/
   locals : List (NameId × Named) := []
@@ -56,11 +56,11 @@ inductive Meaning where
   /-- A variable, function, plain constant, ... -/
   | value
   /-- A constant or a base class with an error stands in the way. -/
-  | failed
+  | failed (why : Out.Reason)
   deriving DecidableEq, Inhabited
 
-/-- The types and constraints that the language names itself (02:12-15,
-02:165-184). -/
+/-- The types and constraints that the language names itself (§2.1.1,
+§2.6.1). -/
 def languageType : String → Option Named
   | "void" => some .void
   | "Variant" => some (.type .variant)
@@ -95,12 +95,12 @@ where
 /-- What a lookup counts as a hit. -/
 inductive Find where
   /-- Types only: where a type is expected, a value does not hide one
-  (02:111). -/
+  (§2.3). -/
   | types
   /-- Every name, as in an expression. -/
   | all
   /-- The same without what belongs to instances: the classes around the
-  innermost one (02:109). -/
+  innermost one (§2.3). -/
   | statics
   deriving DecidableEq, Repr, Inhabited
 
@@ -127,7 +127,7 @@ def classNamed (c : ClassRef) : Named :=
   | .script d => if (v.decl? d).isSome then .decl d [] else .type (.cls c [])
   | .engine _ => .type (.cls c [])
 
-/-- An enum of the engine; a bitfield is an `int` (02:55). -/
+/-- An enum of the engine; a bitfield is an `int` (§2.1.4). -/
 def enumNamed (owner : Option NameId) (n : NameId) (bitfield : Bool) : Named :=
   .type (if bitfield then .builtin .int else .enum_ (.engine owner n) [])
 
@@ -145,7 +145,7 @@ def ownMeaning (under : Option DeclId) (find : Find) (d : DeclId) (args : List T
       match v.item (.alias m under) with
       | .named x => some (.named (x.subst (v.substAt d args)))
       | .value => value true
-      | .failed => some .failed
+      | .failed => some (.failed (.item (.alias m under)))
     | some e => value (e.static || e.kind == .const || e.kind == .case)
     | none => none
 
@@ -170,15 +170,17 @@ def hostMeaning (find : Find) (h : HostRef) (n : NameId) : Option Meaning :=
 
 /-- What the class `d` inherits under the name `n`: from its nearest base
 first. The walk ends at the class whose base is being looked for. `k` is more
-than the number of classes, so it runs out only where `extends` leads back. -/
+than the number of classes, so it runs out only where `extends` leads back, and
+at a class on that circle, whose `cls` fails. Nothing here asks for `cls`, so the
+reason can name one that is still to be worked out. -/
 def inherited (under : Option DeclId) (find : Find) (n : NameId) :
     Nat → DeclId → List Ty → Option Meaning
-  | 0, _, _ => some .failed
+  | 0, d, _ => some (.failed (.item (.cls d)))
   | k + 1, d, args =>
     if under = some d then none
     else
       match v.item (.base d) with
-      | none => some .failed
+      | none => some (.failed (.item (.base d)))
       | some ⟨.script b, as⟩ =>
         if (v.decl? b).isSome then
           let as := as.map (Ty.subst (v.substAt d args))
@@ -194,7 +196,7 @@ def classMeaning (under : Option DeclId) (find : Find) (d : DeclId) (args : List
   v.ownMeaning under find d args n <|> v.inherited under find n v.walkBound d args
 
 /-- What `n` means in the declaration `d` around the place: its type
-parameters and its own names are one scope (02:115), and what a class inherits
+parameters and its own names are one scope (§2.3), and what a class inherits
 is the next. -/
 def levelMeaning (under : Option DeclId) (find : Find) (n : NameId) (d : DeclId) : Option Meaning :=
   match v.decl? d with
@@ -213,8 +215,8 @@ def aroundMeaning (under : Option DeclId) (find : Find) (n : NameId) : List Decl
     let further := if find == .all && (v.decl? d).any (·.kind == .cls) then .statics else find
     v.levelMeaning under find n d <|> aroundMeaning under further n ds
 
-/-- Outside every class: the project's names, then the engine's (02:109). An
-autoload names a type as well as an object (02:111). -/
+/-- Outside every class: the project's names, then the engine's (§2.3). An
+autoload names a type as well as an object (§2.3). -/
 def globalMeaning (find : Find) (n : NameId) : Option Meaning :=
   (v.fact (.global n)).findSome? fun
     | .decl d => some (.named (.decl d []))
@@ -225,14 +227,34 @@ def globalMeaning (find : Find) (n : NameId) : Option Meaning :=
     | .enum_ bitfield => some (.named (enumNamed none n bitfield))
     | .const .. | .utility _ => if find == .types then none else some .value
 
-/-- What a name means at a place: where a type is expected (02:111), or with
+/-- What a name means at a place: where a type is expected (§2.3), or with
 `.all` as in an expression, in which a value hides a type behind it. The root of
-an alias is looked up in the second way (02:118-120). -/
+an alias is looked up in the second way (§2.3). -/
 def meaning (sc : Scope) (find : Find) (n : NameId) : Option Meaning :=
   (sc.locals.lookup n).map .named
   <|> v.aroundMeaning sc.under find n (v.around sc.decl)
   <|> v.globalMeaning find n
   <|> (languageType (v.fact (.text n))).map .named
+
+/-! ## Names that are nowhere -/
+
+/-- The scripts' classes that `inherited` goes through from `d` on, `d`
+included. -/
+def chain (under : Option DeclId) : Nat → DeclId → List DeclId
+  | 0, _ => []
+  | k + 1, d =>
+    if under = some d || !(v.decl? d).any (·.kind == .cls) then [d]
+    else
+      match v.item (.base d) with
+      | some ⟨.script b, _⟩ => d :: chain under k b
+      | _ => [d]
+
+/-- Why a name that was not found in `ds` or what they inherit can be there all
+the same: the parser has skipped something in one of them. It asks for nothing
+that the search has not asked for. -/
+def hidden (under : Option DeclId) (ds : List DeclId) : Option Out.Reason :=
+  ds.findSome? fun d => (v.chain under v.walkBound d).findSome? fun c =>
+    if (v.decl? c).any (·.skipped) then some (.syntax c.file) else none
 
 /-! ## Types -/
 
@@ -241,10 +263,10 @@ inductive Why where
   | undeclared (n : NameId)
   | noMember (n : NameId)
   | notType
-  /-- 02:284, 02:287: type arguments are written in full, and only where the
+  /-- §2.7.2: type arguments are written in full, and only where the
   declaration takes them. -/
   | arity (want got : Nat)
-  /-- `void` stands only as a result (02:167). -/
+  /-- `void` stands only as a result (§2.6.1). -/
   | void
   | noFile (path : String)
   deriving DecidableEq, Repr, Inhabited
@@ -254,7 +276,7 @@ inductive Fail where
   | value (at_ : UInt32)
   | error (at_ : UInt32) (why : Why)
   /-- It rests on something whose error has been reported. -/
-  | quiet
+  | quiet (why : Out.Reason)
   deriving DecidableEq, Repr, Inhabited
 
 abbrev Res := Except Fail
@@ -298,13 +320,13 @@ def put (at_ : UInt32) (x : Named) (args : List Ty) : Res Ty :=
   | .cap _, _ => .error (.error at_ .notType)
 
 /-- `x[...]` gives it type arguments. After any other name the brackets are a
-subscript (01:259). -/
+subscript (§1.4.2). -/
 def takesArgs : Named → Bool
   | .type _ | .void | .cap _ => false
   | .decl d _ => v.arity d != 0
   | _ => true
 
-/-- `Task` and `Settled` take `void` as an argument (02:167). -/
+/-- `Task` and `Settled` take `void` as an argument (§2.6.1). -/
 def takesVoid : Named → Bool
   | .task | .settled => true
   | _ => false
@@ -324,14 +346,22 @@ def typeMeaning (under : Option DeclId) (find : Find) (t : Ty) (n : NameId) : Op
   | .builtin b => v.hostMeaning find (.builtin b) n
   | _ => some .value
 
+/-- Nothing was found, in a type `n` or around the place. -/
+def notFound (find : Find) (at_ : UInt32) (hidden : Option Out.Reason) (why : Why) : Fail :=
+  match hidden with
+  | some r => .quiet r
+  | none => if find == .types then .error at_ why else .value at_
+
 /-- What `x.n` names. -/
 def memberOf (sc : Scope) (find : Find) (at_ : UInt32) (x : Named) (n : NameId) : Res Named := do
   let t ← v.whole false at_ x
   match v.typeMeaning sc.under find t n with
   | some (.named x) => .ok x
   | some .value => .error (.value at_)
-  | some .failed => .error .quiet
-  | none => .error (if find == .types then .error at_ (.noMember n) else .value at_)
+  | some (.failed why) => .error (.quiet why)
+  | none =>
+    let within := match t with | .cls (.script d) _ => [d] | _ => []
+    .error (notFound find at_ (v.hidden sc.under within) (.noMember n))
 
 /-- The element type of a variadic tail written `...t`: `t` is an array. -/
 def restOf (at_ : UInt32) : Ty → Res (Option Ty)
@@ -349,8 +379,8 @@ def resolve (sc : Scope) (find : Find) : Written → Res Named
     match v.meaning sc find n with
     | some (.named x) => .ok x
     | some .value => .error (.value at_)
-    | some .failed => .error .quiet
-    | none => .error (if find == .types then .error at_ (.undeclared n) else .value at_)
+    | some (.failed why) => .error (.quiet why)
+    | none => .error (notFound find at_ (v.hidden sc.under (v.around sc.decl)) (.undeclared n))
   | .preload at_ path =>
     match v.fact (.resource (some sc.decl.file) path) with
     | .script c => .ok (v.classNamed c)
@@ -374,7 +404,7 @@ def resolve (sc : Scope) (find : Find) : Written → Res Named
       | some r => do v.whole true r.at_ (← resolve sc .types r) : Res Ty)
     return .type (Ty.mkFunc async req opt rest ret)
   | .value at_ => .error (.value at_)
-  | .hole _ => .error .quiet
+  | .hole _ => .error (.quiet (.syntax sc.decl.file))
 
 /-- Types in a list, each on its own. -/
 def types (sc : Scope) (void : Bool) : List Written → Res (List Ty)
@@ -391,44 +421,53 @@ def typeAt (sc : Scope) (void : Bool) (w : Written) : Res Ty := do
 
 /-! ## The calls that work out headers
 
-Each gives the item's answer and the errors to report at the declaration. -/
+Each gives the item's answer and what is to be said of it. If the answer failed
+(`Item.failed`), there is an error or a reason. -/
 
-abbrev Errors := List (UInt32 × Why)
+structure Report where
+  /-- To report, at a node of the declaration, or of the initializer of an
+  alias. -/
+  errors  : List (UInt32 × Why) := []
+  /-- Errors that others have reported. -/
+  because : List Out.Reason := []
+  deriving DecidableEq, Inhabited
+
+instance : Append Report := ⟨fun a b => ⟨a.errors ++ b.errors, a.because ++ b.because⟩⟩
+
+def Report.at_ (node : UInt32) (why : Why) : Report := { errors := [(node, why)] }
 
 /-- An expression for a value where a type has to stand is an error. -/
-def Fail.report : Fail → Errors
-  | .value at_ => [(at_, .notType)]
-  | .error at_ why => [(at_, why)]
-  | .quiet => []
+def Fail.report : Fail → Report
+  | .value at_ => .at_ at_ .notType
+  | .error at_ why => .at_ at_ why
+  | .quiet why => { because := [why] }
 
 /-- `Object`, below which every class stands: the base in place of a wrong
 one. -/
 def object : ClassApp := ⟨.engine (v.name "Object"), []⟩
 
-/-- `alias k under` (02:117-129), from the initializer of `k`. What is no type
+/-- `alias k under` (§2.3), from the initializer of `k`. What is no type
 is no error here: the constant is then an ordinary one, whose own check reports
 what is wrong with it. -/
-def solveAlias (k : DeclId) (under : Option DeclId) (init : Written) : AliasAns × Errors :=
+def solveAlias (k : DeclId) (under : Option DeclId) (init : Written) : AliasAns × Report :=
   match v.resolve { decl := k, under } .all init with
-  | .ok x => (.named x, [])
-  | .error (.value _) => (.value, [])
-  | .error (.error at_ why) => (.failed, [(at_, why)])
-  | .error .quiet => (.failed, [])
+  | .ok x => (.named x, {})
+  | .error (.value _) => (.value, {})
+  | .error e => (.failed, e.report)
 
-/-- `base c` (02:21), from its `extends`; without one it is `RefCounted`
-(02:10). An external script is no base (07:72). -/
-def solveBase (c : DeclId) : Option Written → Option ClassApp × Errors
-  | none => (some ⟨.engine (v.name "RefCounted"), []⟩, [])
+/-- `base c` (§2.1.1), from its `extends`; without one it is `RefCounted`
+(§2.1.1). An external script is no base (§7.3.1). -/
+def solveBase (c : DeclId) : Option Written → Option ClassApp × Report
+  | none => (some ⟨.engine (v.name "RefCounted"), []⟩, {})
   | some w =>
     match v.typeAt { decl := c, under := some c } false w with
-    | .ok (.cls (.engine n) args) => (some ⟨.engine n, args⟩, [])
+    | .ok (.cls (.engine n) args) => (some ⟨.engine n, args⟩, {})
     | .ok (.cls (.script d) args) =>
-      if (v.decl? d).isSome then (some ⟨.script d, args⟩, [])
-      else (none, [(w.at_, .notType)])
-    | .ok _ => (none, [(w.at_, .notType)])
-    | .error e => (none, Fail.report e)
+      if (v.decl? d).isSome then (some ⟨.script d, args⟩, {}) else (none, .at_ w.at_ .notType)
+    | .ok _ => (none, .at_ w.at_ .notType)
+    | .error e => (none, e.report)
 
-/-- One constraint, written as a type (02:258-270). -/
+/-- One constraint, written as a type (§2.7.1). -/
 def solveBound (d : DeclId) (b : Bound) (w : Written) : Except Fail Bound :=
   match v.resolve { decl := d } .types w with
   | .ok (.cap c) => .ok { b with caps := b.caps ++ [c] }
@@ -441,55 +480,58 @@ def solveBound (d : DeclId) (b : Bound) (w : Written) : Except Fail Bound :=
 
 /-- `params d`, from the constraints of each parameter. One with an error is
 left out. -/
-def solveParams (d : DeclId) (bounds : List (List Written)) : Header (List Bound) × Errors :=
+def solveParams (d : DeclId) (bounds : List (List Written)) : Header (List Bound) × Report :=
   let all := bounds.map fun ws =>
-    ws.foldl (init := (({} : Bound), false, ([] : Errors))) fun (b, fault, es) w =>
+    ws.foldl (init := (({} : Bound), false, ({} : Report))) fun (b, fault, r) w =>
       match v.solveBound d b w with
-      | .ok b => (b, fault, es)
-      | .error e => (b, true, es ++ Fail.report e)
-  (⟨all.map (·.1), all.any (·.2.1)⟩, all.flatMap (·.2.2))
+      | .ok b => (b, fault, r)
+      | .error e => (b, true, r ++ e.report)
+  (⟨all.map (·.1), all.any (·.2.1)⟩, all.foldr (fun x r => x.2.2 ++ r) {})
 
 /-- The interfaces that a list names. Another type in it, or one with an
 error, is left out. -/
-def solveIfaces (d : DeclId) (ws : List Written) : List IfaceApp × Bool × Errors :=
-  ws.foldr (init := ([], false, [])) fun w (is, fault, es) =>
+def solveIfaces (d : DeclId) (ws : List Written) : List IfaceApp × Bool × Report :=
+  ws.foldr (init := ([], false, {})) fun w (is, fault, r) =>
     match v.typeAt { decl := d } false w with
-    | .ok (.iface i args) => (⟨i, args⟩ :: is, fault, es)
-    | .ok _ => (is, true, (w.at_, .notType) :: es)
-    | .error e => (is, true, Fail.report e ++ es)
+    | .ok (.iface i args) => (⟨i, args⟩ :: is, fault, r)
+    | .ok _ => (is, true, .at_ w.at_ .notType ++ r)
+    | .error e => (is, true, e.report ++ r)
 
 /-- One more than the deepest of `is`, 0 if there is none. -/
 def depthOver (is : List IfaceApp) : Nat :=
   is.foldr (init := 0) fun i n => max n (v.ifaceDepth i.iface + 1)
 
-/-- An interface that `is` names has a fault. -/
-def ifacesFault (is : List IfaceApp) : Bool := is.any fun i => (v.item (.iface i.iface)).fault
+/-- The interfaces that `is` names whose header has a fault. -/
+def ifacesFault (is : List IfaceApp) : List Out.Reason :=
+  (is.filter fun i => (v.item (.iface i.iface)).fault).map fun i => .item (.iface i.iface)
 
-def classFault : ClassRef → Bool
-  | .script d => (v.decl? d).isSome && (v.item (.cls d)).fault
-  | .engine _ => false
+def classFault : ClassRef → List Out.Reason
+  | .script d => if (v.decl? d).isSome && (v.item (.cls d)).fault then [.item (.cls d)] else []
+  | .engine _ => []
 
 /-- `cls c`, from its `implements`. The base comes from `base c`. A base with an
 error is replaced by `Object`. -/
-def solveCls (c : DeclId) (ifaces : List Written) : Header ClassLinks × Errors :=
-  let (is, wrong, es) := v.solveIfaces c ifaces
+def solveCls (c : DeclId) (ifaces : List Written) : Header ClassLinks × Report :=
+  let (is, wrong, r) := v.solveIfaces c ifaces
   let found := v.item (.base c)
   let b := found.getD v.object
+  let above := (if found.isNone then [.item (.base c)] else v.classFault b.cls) ++ v.ifacesFault is
   (⟨{ base := b, implements := is
-      depth := max (v.classDepth b.cls + 1) (v.depthOver is) },
-    found.isNone || wrong || v.classFault b.cls || v.ifacesFault is⟩, es)
+      depth := max (v.classDepth b.cls + 1) (v.depthOver is) }, wrong || !above.isEmpty⟩,
+    r ++ { because := above })
 
 /-- `iface i`, from its `extends`. -/
-def solveIface (i : DeclId) (parents : List Written) : Header IfaceLinks × Errors :=
-  let (is, wrong, es) := v.solveIfaces i parents
-  (⟨{ parents := is, depth := v.depthOver is }, wrong || v.ifacesFault is⟩, es)
+def solveIface (i : DeclId) (parents : List Written) : Header IfaceLinks × Report :=
+  let (is, wrong, r) := v.solveIfaces i parents
+  let above := v.ifacesFault is
+  (⟨{ parents := is, depth := v.depthOver is }, wrong || !above.isEmpty⟩, r ++ { because := above })
 
 /-- A written `type d p`. Only a result may be `void`. No signal type can be
-written (02:184), so it has no parameter names to keep. -/
-def solveType (d : DeclId) (p : Part) (w : Written) : Option View × Errors :=
+written (§2.6.1), so it has no parameter names to keep. -/
+def solveType (d : DeclId) (p : Part) (w : Written) : Option View × Report :=
   match v.typeAt { decl := d } (p == .result) w with
-  | .ok t => (some (Ty.named [] t), [])
-  | .error e => (none, Fail.report e)
+  | .ok t => (some (Ty.named [] t), {})
+  | .error e => (none, e.report)
 
 /-- What an item answers when working it out leads back to itself. The call
 that gets the cycle reports it on every declaration in it, asks nothing, and

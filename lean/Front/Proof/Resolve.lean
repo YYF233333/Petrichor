@@ -623,13 +623,13 @@ theorem solveParams_ok (ok : FactsOk v) (nm : NamesOk v) (d : DeclId) (ws : List
   intro b hb
   simp only [DeclView.solveParams, List.map_map, List.mem_map, Function.comp_apply] at hb
   obtain ⟨bs, _, rfl⟩ := hb
-  suffices ∀ (bs : List Written) (s : Bound × Bool × DeclView.Errors),
+  suffices ∀ (bs : List Written) (s : Bound × Bool × DeclView.Report),
       (∀ u ∈ s.1.uppers, ShapedTy v.hier (v.env d) u.ty) →
       ∀ u ∈ (bs.foldl (init := s) fun (b, fault, es) w =>
         match v.solveBound d b w with
         | .ok b => (b, fault, es)
         | .error e => (b, true, es ++ e.report)).1.uppers, ShapedTy v.hier (v.env d) u.ty from
-    this bs ({}, false, []) (by simp)
+    this bs ({}, false, {}) (by simp)
   intro bs
   induction bs with
   | nil => exact fun s h => h

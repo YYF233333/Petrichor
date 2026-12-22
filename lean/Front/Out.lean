@@ -208,7 +208,9 @@ theorem BodyOk.no_gap {v : DeclView} {broken : UInt32 → Bool} {b : BodyId} {rs
 
 /-- The items worked out so far, the last one first: each reason that names an
 item names one worked out before, whose answer failed. That is how C++ works,
-since a call only gets answers that there are. -/
+since a call only gets answers that there are. The one exception is a class on a
+circle of `extends`, which a lookup finds before its `cls` is worked out
+(`Front.DeclView.inherited`). Such a `cls` has its own error, so it can stand first. -/
 inductive Worked : List ((i : Item) × Answer i) → Prop where
   | nil : Worked []
   | cons {i : Item} {a : Answer i} {done : List ((i : Item) × Answer i)} :
