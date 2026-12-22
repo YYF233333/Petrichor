@@ -9,6 +9,7 @@
 // property. The tests/front/projects have an example for each rule, with the answers in
 // lean/Front/SceneSample.lean.
 
+#include "compiler/base/diagnostic.h"
 #include "compiler/front/answer.h"
 #include "compiler/names/name_facts.h"
 #include "compiler/scene/scene_model.h"
@@ -36,6 +37,12 @@ public:
 	virtual front::Answer<std::vector<uint32_t>> sharers(front::wire::DeclId p_class, std::string_view p_leaf, const front::Items &p_items) const = 0;
 	virtual front::Answer<std::optional<front::wire::Saved>> saved(uint32_t p_file) const = 0;
 	virtual uint64_t since_saved(uint32_t p_file) const = 0;
+
+	// Where a place that a scene or resource file writes itself (`own` in Front.Saved)
+	// stands in its text, for reports. None for a file that the engine has read, and for a
+	// place that is not there, which happens when the report is of another state of the
+	// project.
+	virtual std::optional<base::Location> place(uint32_t p_file, const front::wire::SavedSpot &p_spot) const = 0;
 };
 
 class SceneFacts final : public Scenes {
@@ -54,10 +61,7 @@ public:
 	front::Answer<std::vector<uint32_t>> sharers(front::wire::DeclId p_class, std::string_view p_leaf, const front::Items &p_items) const override;
 	front::Answer<std::optional<front::wire::Saved>> saved(uint32_t p_file) const override;
 	uint64_t since_saved(uint32_t p_file) const override;
-
-	// Where a place in a scene or resource file stands in its text, for reports. None for
-	// a file that the engine has read, and for a node that another file declares.
-	std::optional<base::Span> span(uint32_t p_file, const front::wire::SavedSpot &p_spot) const;
+	std::optional<base::Location> place(uint32_t p_file, const front::wire::SavedSpot &p_spot) const override;
 
 	// Every scene and resource file, by their paths.
 	std::vector<uint32_t> files() const;

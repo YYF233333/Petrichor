@@ -28,6 +28,7 @@ public:
 	front::Answer<std::vector<uint32_t>> sharers(wire::DeclId, std::string_view, const front::Items &) const override { return std::vector<uint32_t>(); }
 	front::Answer<std::optional<wire::Saved>> saved(uint32_t) const override { return std::optional<wire::Saved>(); }
 	uint64_t since_saved(uint32_t) const override { return 1; }
+	std::optional<compiler::base::Location> place(uint32_t, const wire::SavedSpot &) const override { return std::nullopt; }
 };
 
 class NoItems final : public front::Items {

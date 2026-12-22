@@ -268,19 +268,12 @@ def arguments (m : Made) : Out.Judge Unit Unit := .each <|
     | _ => none) ++
   (m.wants w).map fun (p, i, x) => nodeOf_2_5 m.id i p (if p == .parent then "parent" else "owner") x
 
-def _root_.Check.Toy.File.own (f : Toy.File) : Own where
-  object i := !(f.objects[i]?).any (·.inner)
-  parent i := !(f.objects[i]?).any (·.below)
-  given i key := !(f.objects[i]?).any (·.given.any fun (_, k, _, inner) => k == key && inner)
-  connection i := !(f.connections[i]?).any (·.inner)
-  use i := !(f.uses[i]?).any (·.inner)
-
 def savedReports (v : DeclView) : List Out.Diag :=
-  (savedOut v none).diags ++ w.files.flatMap fun f => (savedOut v (some f.number) f.own).diags
+  (savedOut v none).diags ++ w.files.flatMap fun f => (savedOut v (some f.number)).diags
 
 /-- What the names in the files mean: the line, the part of the text, and the name of the declaration. -/
 def savedNames (v : DeclView) : List (Nat × String × String) :=
-  w.files.flatMap fun f => (savedOut v (some f.number) f.own).uses.map fun u =>
+  w.files.flatMap fun f => (savedOut v (some f.number)).uses.map fun u =>
     let text := f.nameAt u.spot
     let part := match u.cut with
       | some (a, b) => (text.toUTF8.extract a.toNat b.toNat)
