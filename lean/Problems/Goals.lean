@@ -118,14 +118,14 @@ def WfEnvGoal : Prop :=
 open Migrate in
 /-- A round computes `Round`, and stops exactly when the run is over. -/
 def RoundGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → ∀ H, Shaped H → ∀ F, WfFacts H F →
-    ∀ a : Array Choice, a.size = F.kinds.size → Sane H F.kinds (choices a) →
+  SubGoal → KeepsGoal → HasGoal → ∀ H, Shaped H → ∀ (P : Type) (F : Facts P), WfFacts H F →
+    ∀ a : Array Choice, a.size = F.size → Sane H (choices a) →
       match round H F a with
-      | some b => b.size = F.kinds.size ∧ Round H F (choices a) (choices b)
+      | some b => b.size = F.size ∧ Round H F (choices a) (choices b)
       | none => Done H F (choices a)
 
 open Migrate in
 def FactsOkGoal : Prop :=
-  ShapedTyGoal → ∀ H F, factsOk H F = true ↔ WfFacts H F
+  ShapedTyGoal → ∀ H (P : Type) (F : Facts P), factsOk H F = true ↔ WfFacts H F
 
 end Problems

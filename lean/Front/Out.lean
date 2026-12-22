@@ -72,7 +72,7 @@ structure FileOut where
 what it stores and names, against the scripts. -/
 structure SavedOut where
   diags : List Diag := []
-  uses  : List SavedUse := []
+  uses  : List SavedName := []
   deriving Inhabited
 
 def FileOut.allDiags (o : FileOut) : List Diag :=

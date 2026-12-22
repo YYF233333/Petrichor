@@ -33,10 +33,9 @@ for a tree follow from the tree.
   takes an answer that has failed for one that has not: with `class D extends
   Nowhere`, the view has `Object` above `D`, so `D ⇒ Base` does not hold, and
   that would be a second error (`Front/Proof/Judge.lean` has the example). So
-  whoever uses a relation says which items it reads (`ReadsOnly`), and gets no
-  answer if one of them failed. Where walking twice costs too much, one walk can
-  give the verdict and the first failed item together (`Judge.walk`); for what
-  is built on it, that is the same judge.
+  whoever uses a relation says which items it rests on (`ReadsOnly`, and
+  `Front.Reads` for the relations), and gets no answer if one of them failed.
+  `Judge.walk` is for a function that finds the failed item on its own way.
 - `Move.write`: how the state changes with what was found.
 - `Move.cases`: going on in a way that depends on what was found. The way for
   "not known" has to leave no more than each of the others could: what they
@@ -84,11 +83,12 @@ theorem fewer.left {a b c : List Diag} (h : fewer a b) : fewer a (b ++ c) := fun
 
 /-! ## Finding out -/
 
-/-- `f` reads no other items than `reads`. Which those are may follow from their
-own answers, as on the way up a chain of classes. -/
+/-- What `f` gives rests on the items `reads` alone: if none of them has failed,
+no repair elsewhere changes it. They may follow from their own answers, as on the
+way through the fields of a struct. -/
 structure ReadsOnly {α : Type} (reads : DeclView → List Item) (f : DeclView → α) : Prop where
   firm : ∀ v, ∀ i ∈ reads v, firm i = true
-  same : ∀ v w, v.fact = w.fact → (∀ i ∈ reads v, v.item i = w.item i) → reads v = reads w ∧ f v = f w
+  same : ∀ {v w}, v.Mends w → (∀ i ∈ reads v, i.failed (v.item i) = false) → reads v = reads w ∧ f v = f w
 
 structure Judge (σ : Type) [Info σ] (α : Type) where
   run : DeclView → σ → Except Reason α × List Diag
@@ -99,21 +99,21 @@ namespace Judge
 variable {σ α β : Type} [Info σ]
 
 /-- It fails with an error of its own. -/
-def refuse (i : Issue) (at_ : Place) (also : List Stand := [])
+@[inline] def refuse (i : Issue) (at_ : Place) (also : List Stand := [])
     (_ : (i.severity == .error) = true := by rfl) : Judge σ α where
   run _ _ := (.error (.here at_), [⟨i, .code at_, also⟩])
   known _ _ h := by cases h
   quiet _ _ := .refl _
 
 /-- It fails for a reason that somebody else has reported: a gap in the source. -/
-def stop (r : Reason) : Judge σ α where
+@[inline] def stop (r : Reason) : Judge σ α where
   run _ _ := (.error r, [])
   known _ _ h := by cases h
   quiet _ _ := .refl _
 
 /-- It reports something and goes on: a warning, or an error that takes no
 answer away. -/
-def report (d : Diag) : Judge σ Unit where
+@[inline] def report (d : Diag) : Judge σ Unit where
   run _ _ := (.ok (), [d])
   known _ _ h := h
   quiet _ _ := .refl _
@@ -149,24 +149,24 @@ def report (d : Diag) : Judge σ Unit where
       cases this
       exact hq.append ((k a).quiet m l)
 
-instance : Monad (Judge σ) where
+@[always_inline] instance : Monad (Judge σ) where
   pure := Judge.pure
   bind := Judge.bind
 
 /-- The answer of C++ to a fact. -/
-def fact (f : Front.Fact) : Judge σ f.Ans where
+@[inline] def fact (f : Front.Fact) : Judge σ f.Ans where
   run v _ := (.ok (v.fact f), [])
   known m _ h := by rw [← m.facts]; exact h
   quiet _ _ := .refl _
 
 /-- The answer to an item. One that failed is a reason, and not an answer. -/
-def item (i : Item) (f : firm i = true := by rfl) : Judge σ i.Ans where
+@[inline] def item (i : Item) (f : firm i = true := by rfl) : Judge σ i.Ans where
   run v _ := (v.answers i, [])
   known m _ h := answers_mono m i _ f h
   quiet _ _ := .refl _
 
 /-- What the state knows. -/
-def look (f : σ → Except Reason α) (mono : ∀ {s t a}, Info.le s t → f s = .ok a → f t = .ok a) :
+@[inline] def look (f : σ → Except Reason α) (mono : ∀ {s t a}, Info.le s t → f s = .ok a → f t = .ok a) :
     Judge σ α where
   run _ s := (f s, [])
   known _ l h := mono l h
@@ -174,7 +174,7 @@ def look (f : σ → Except Reason α) (mono : ∀ {s t a}, Info.le s t → f s 
 
 /-- A function of the view that gives its answer, or the first item it reads that
 has failed. It has to give the same answer wherever those items are the same. -/
-def walk (f : DeclView → Except Item α)
+@[inline] def walk (f : DeclView → Except Item α)
     (keeps : ∀ {v w a}, v.Mends w → f v = .ok a → f w = .ok a) : Judge σ α where
   run v _ := (match f v with | .ok a => .ok a | .error i => .error (.item i), [])
   known {v w s t a} m _ h := by
@@ -184,11 +184,16 @@ def walk (f : DeclView → Except Item α)
   quiet _ _ := .refl _
 
 /-- The same for a function that takes a failed answer as it stands, such as a
-relation between types: with the items that it reads. Working out `reads` asks
-C++ for them, so it must ask for the same ones as `f`, in the same order, and
-stop where `f` does. An item too many would be a dependency that is none, or
-even a circle. No proof shows that; `front-test` watches the questions. -/
-def rests (reads : DeclView → List Item) (f : DeclView → α) (only : ReadsOnly reads f) : Judge σ α :=
+relation between types: with the items that it rests on. For what is above a class
+or an interface the item of that one is enough (`DeclView.Upwards`), so the walk
+upwards is not made twice.
+
+An item in `reads` that `f` does not ask for is a dependency that is none. Of
+`params`, `cls` and `iface` it can do no more harm, since they wait for nothing
+that a judge works for (`DeclView.stratum`). A `type` or a `const` could close a
+circle that is not there, so these must be the ones that `f` asks for, in the same
+order, up to where `f` stops. No proof shows that; the tests watch the questions. -/
+@[inline] def rests (reads : DeclView → List Item) (f : DeclView → α) (only : ReadsOnly reads f) : Judge σ α :=
   walk (fun v => match (reads v).find? fun i => i.failed (v.item i) with
       | some i => .error i
       | none => .ok (f v)) <| by
@@ -204,7 +209,7 @@ def rests (reads : DeclView → List Item) (f : DeclView → α) (only : ReadsOn
         have g := good i hi
         have f := only.firm v i hi
         cases i <;> simp_all [Front.Item.repaired, firm]
-      obtain ⟨hr, hf⟩ := only.same v w m.facts same
+      obtain ⟨hr, hf⟩ := only.same m good
       have e' : (reads w).find? (fun i => i.failed (w.item i)) = none := by
         rw [← hr, List.find?_eq_none]
         intro i hi
@@ -224,7 +229,7 @@ structure Move (σ : Type) [Info σ] where
 namespace Move
 variable {σ α : Type} [Info σ]
 
-def stay : Move σ where
+@[inline] def stay : Move σ where
   run _ s := (s, [])
   keeps _ l := l
   quiet _ _ := .refl _

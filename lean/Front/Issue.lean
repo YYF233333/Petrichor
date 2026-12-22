@@ -175,6 +175,9 @@ inductive Issue where
   | parentsClash (name : NameId)
   /-- The number after the largest `int` (§2.1.4). -/
   | enumOverflow
+  /-- The number of a case names the case itself or one that stands behind it
+  (§2.1.4). -/
+  | laterCase (name : NameId)
   -- Values and their types (§3.1 to §3.5)
   | mismatch (is wants : Ty)
   /-- A `void` call, or a name that stands for no value, where one is needed. -/
@@ -314,6 +317,7 @@ def code : Issue → String
   | .unimplemented _ => "unimplemented"
   | .parentsClash _ => "parents_clash"
   | .enumOverflow => "enum_overflow"
+  | .laterCase _ => "later_case"
   | .mismatch .. => "mismatch"
   | .noValue => "no_value"
   | .untyped => "untyped"
@@ -370,7 +374,7 @@ def stands : Issue → Stands
   | .undeclared _ | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier _ | .signature ..
   | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
-  | .unassigned _ | .emptySlot _ | .twoMeanings _ => .name
+  | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name
   | .noOperator .. | .noUnary .. => .operator
   | .unimplemented _ | .cycle _ | .noReturn _ => .declaration
   | _ => .node

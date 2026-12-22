@@ -18,7 +18,7 @@ Many places at once, all from tables:
     semantic colours   the `symbol` of each use, and decl: a constant, static, a parameter
     inlay types        `locals`; of members, parameters and results without a written
                        type, decl
-    references         the uses of the symbol in all files, `SavedUse` in scenes and
+    references         the uses of the symbol in all files, `SavedName` in scenes and
                        resources; with `same`, of all members that keep one name with it
     rename             the same places, with `cut` in strings and in `hit/damage`. The new
                        text is checked as any other before it is written: every place has
@@ -107,7 +107,7 @@ structure Use where
 
 /-- Where a name stands in a scene or resource file: what is stored for it is
 found by its name, so it is renamed with what it names. -/
-structure SavedUse where
+structure SavedName where
   spot   : SavedSpot
   /-- `damage` in `hit/damage`. -/
   cut    : Option (UInt32 × UInt32) := none

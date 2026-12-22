@@ -59,6 +59,7 @@ override | error | decl, scene | name | the member above | name; what differs
 unimplemented | error | decl | declaration | the members | names
 parents_clash | error | decl | name | the two members | name
 enum_overflow | error | item | name | - | -
+later_case | error | item | name | the case | name
 mismatch | error | item, body, scene | node | - | type; the type wanted
 no_value | error | body | node | - | -
 untyped | error | item, body | node | - | -
@@ -167,6 +168,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 2.1.4 | 枚举声明至少包含一个分支 | expected, duplicate, misplaced | the }; the later case; a payload beside a number, or a number beside a payload
 2.1.4.1 | 分支可显式指定编译期 | not_const, mismatch | the expression
 2.1.4.1 | 超出有符号 64 位 | enum_overflow | the case
+2.1.4.1 | 引用自身或写在后面的分支报编译错误 | later_case | the name in the number
 2.1.4.2 | 该枚举**必须具名** | misplaced | the payload
 2.1.4.2 | 所有字段必须显式给齐 | missing_fields, duplicate | the arguments; a field declared twice, the later one
 2.1.4.2 | 不可作为普通运行期值读取 | no_value | the name

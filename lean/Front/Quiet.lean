@@ -104,11 +104,43 @@ def Item.repaired : (i : Item) → i.Ans → i.Ans → Prop
   | .required _, a, b => ∀ d ∈ a, d ∈ b
   | i, a, b => i.failed a = true ∨ a = b
 
+/-- A header without a fault stands below others without one: the calls pass on
+the faults of the headers that theirs names (`solveCls_upwards`,
+`solveIface_upwards`). So whether anything above a class is only a substitute
+shows at the class itself. -/
+structure DeclView.Upwards (v : DeclView) : Prop where
+  cls : ∀ c, (v.item (.cls c)).fault = false →
+    v.classFault (v.item (.cls c)).says.base.cls = [] ∧ v.ifacesFault (v.item (.cls c)).says.implements = []
+  iface : ∀ i, (v.item (.iface i)).fault = false → v.ifacesFault (v.item (.iface i)).says.parents = []
+  /-- No class of the host extends one of this language (`FactsOk.hostUp`,
+  `FactsOk.hostScript`). -/
+  host : ∀ c e b, v.fact (.hostClass c) = some e → e.base = some b → v.classFault b = []
+
 /-- The answers `w` after errors have been repaired in the declarations that `v`
-speaks of. Nothing is said of how: an answer that had failed can be any. -/
+speaks of. Nothing is said of how: an answer that had failed can be any. The
+declarations and their names are the same. A repair that adds or renames one is
+not of this kind, and a name that is missing has its own rule above. -/
 structure DeclView.Mends (v w : DeclView) : Prop where
   facts : v.fact = w.fact
+  above : v.Upwards
   items : ∀ i : Item, i.repaired (v.item i) (w.item i)
+
+theorem DeclView.solveCls_upwards (v : DeclView) (c : Types.DeclId) (xs : List Written)
+    (f : (v.solveCls c xs).1.fault = false) :
+    v.classFault (v.solveCls c xs).1.says.base.cls = [] ∧ v.ifacesFault (v.solveCls c xs).1.says.implements = [] := by
+  unfold DeclView.solveCls at f ⊢
+  simp only [Bool.or_eq_false_iff, Bool.not_eq_false', List.isEmpty_iff, List.append_eq_nil_iff] at f
+  refine ⟨?_, f.2.2⟩
+  have f := f.2.1
+  split at f
+  · cases f
+  · exact f
+
+theorem DeclView.solveIface_upwards (v : DeclView) (i : Types.DeclId) (xs : List Written)
+    (f : (v.solveIface i xs).1.fault = false) : v.ifacesFault (v.solveIface i xs).1.says.parents = [] := by
+  unfold DeclView.solveIface at f ⊢
+  simp only [Bool.or_eq_false_iff, Bool.not_eq_false', List.isEmpty_iff] at f
+  exact f.2
 
 /-- The items as a judgement asks for them. -/
 def DeclView.answers (v : DeclView) (i : Item) : Except Out.Reason i.Ans :=
