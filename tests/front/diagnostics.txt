@@ -1,0 +1,525 @@
+# What each rule of chapters 1 to 7 of the spec makes an error, a warning or a hint.
+# diagnostics.py says how the lines are matched with the spec and what it checks.
+#
+# Where something stands, unless its line says otherwise (lean/Front/Issue.lean):
+# 1. what is wrong, at the smallest node that has to change; a name that is wrong as a name, at the name;
+# 2. of two things that do not fit, at the one that is used; of two declarations, at the later one, in different files at both;
+# 3. what is missing, at what lacks it: the declaration's name, the arguments of the call, the subject of the match;
+# 4. a circle, at every declaration in it.
+#
+# Found by: parser (C++, at tokens); in Lean the call for an item, the check of a decl, a body, a file or a scene;
+# show (C++, when it puts the reports of a file together). The lowering finds nothing: it gets no code with an error.
+
+## Codes: code | severity | found by | stands at | also points to | arguments
+# Of the parser. Its names are proposals to the syntax layer. "tokens" are those that the line names.
+encoding | error | parser | tokens | - | -
+character | error | parser | tokens | - | the character
+string_open | error | parser | tokens | - | -
+escape | error | parser | tokens | - | -
+number | error | parser | tokens | - | -
+bracket | error | parser | tokens | - | the bracket
+indent | error | parser | tokens | - | -
+expected | error | parser | tokens | - | what the grammar wants there, what is there
+misplaced | error | parser | tokens | - | the declaration, clause, annotation or modifier that cannot stand there
+twice | error | parser | tokens | the first one | the clause or accessor
+param_order | error | parser | tokens | - | -
+dict_style | error | parser | tokens | - | -
+rest_place | error | parser | tokens | - | -
+dangling_else | error | parser | tokens | the inner if | -
+# Of Lean: Out.Issue has the arguments.
+undeclared | error | item, decl, body | name | - | name
+no_member | error | item, decl, body, scene | name | - | name; the type that lacks it
+ambiguous_member | error | body | name | the bounds | name
+not_pub | error | item, decl, body | name | the declaration | name
+no_self | error | body | node | - | -
+super_value | error | body | node | - | -
+init_call | error | body | node | - | -
+no_body | error | body | node | the method | name
+duplicate | error | decl, body | name | the first one | name
+inherited | error | decl | name | the member above | name
+taken | error | decl | name | the other file's class, the autoload's entry | name
+reserved | error | decl | name | - | name
+no_file | error | item, body | node | - | path
+not_type | error | item, body | node | - | -
+type_args | error | item, body | node | - | how many it takes, how many there are
+void_place | error | item, body | node | - | -
+not_base | error | item | node | - | -
+not_bound | error | item | node | - | -
+bounds_exclude | error | item | node | the other constraint | -
+not_below | error | item, decl, body, scene | node | a declaration that hides a constraint's name | type; the bound
+lacks | error | item, decl, body | node | a declaration that hides a constraint's name | type; what it lacks
+cycle | error | item | declaration | the next one, or where a file waits for the next | the items
+needs_type | error | item, decl, body | name | - | name
+leaks | error | decl | name | the type's declaration | name
+annotation | error | decl | name | the one it excludes | name; why
+modifier | error | decl | name | - | which
+signature | error | decl | name | - | type; the type wanted
+override | error | decl, scene | name | the member above | name; what differs
+unimplemented | error | decl | declaration | the members | names
+parents_clash | error | decl | name | the two members | name
+enum_overflow | error | item | name | - | -
+mismatch | error | item, body, scene | node | - | type; the type wanted
+no_value | error | body | node | - | -
+untyped | error | item, body | node | - | -
+no_common_type | error | item, body | node | - | types
+no_operator | error | item, body | operator | - | operator; types
+no_unary | error | item, body | operator | - | operator; type
+not_testable | error | body | node | - | type; the type tested for
+bad_target | error | body | node | - | type
+not_callable | error | item, body | node | - | type
+arg_count | error | item, body, scene | node | the function | how many it takes, how many there are
+named_arg | error | item, body | name | - | name
+missing_fields | error | body, file, scene | node | the fields | names
+overload | error | item, body | node | - | types of the arguments; whether several fit
+needs_type_args | error | item, body | node | - | names
+abstract_new | error | body | node | the class | name
+bind_lengths | error | body | node | - | -
+await_place | error | item, body | node | - | -
+not_awaitable | error | body | node | - | type
+try_place | error | item, body | node | - | -
+not_tryable | error | body | node | - | type
+try_result | error | body | node | - | type; the type returned
+dropped | error | body | node | - | type
+unassigned | error | body | name | the declaration | name
+empty_slot | error | body | name | the declaration | name
+not_writable | error | body | node | the declaration | why
+returns_value | error | body | node | - | -
+returns_nothing | error | body | node | - | the type wanted
+no_return | error | body | declaration | - | the type wanted
+outside_loop | error | body | node | - | -
+not_iterable | error | body | node | - | type
+loop_types | error | body | node | the reads, captures, returns and assignments that do not settle | names
+not_const | error | item, body | node | - | -
+const_fails | error | item, body | node | - | -
+not_exhaustive | error | body | node | - | names of the cases without a branch
+bad_pattern | error | body | node | - | type
+alternatives | error | body | node | the other alternative | name
+no_node | error | body | node | the scenes that lack it | path
+not_by_name | error | body, scene | node | the declaration | name
+mount | error | scene | node | the class | why
+onready_export | warning | decl | name | - | -
+shared_resource | warning | body | node | the other places | -
+orphan_fields | warning | scene | node | the fields | names
+animation_target | warning | scene | node | - | -
+text_conversion | hint | body | node | - | -
+node_nowhere | hint | body | node | - | path
+root_path | hint | body | node | the autoload's entry | name
+unused_ignore | hint | show | the argument of the annotation | - | the name of the warning
+
+## Rules: rule | words of its sentence | codes | where, and what follows from no code's own line
+1.1.1 | 源文件采用 UTF-8 编码 | encoding | the bytes
+1.1.3 | 后须紧跟换行符，中间不得有空白或注释 | character | the backslash
+1.1.3 | 没有下一有效行或合并后不合语法 | expected | the next token, or the end
+1.2.1 | 混用报编译错误 | indent | the indentation that differs from the first one
+1.2.2 | 仅在语法要求开启缩进块的冒号 | indent | the indentation
+1.2.2 | 目标宽度必须精确匹配栈中某个既有缩进层 | indent | the indentation
+1.2.3 | 空体必须显式写 | expected | the token after the colon
+1.2.3 | 下一逻辑行不得以 | dangling_else | the elif or else
+1.2.3 | 以及多行访问器列表必须使用换行后的缩进块 | expected | the token after the colon
+1.3.1 | 不可作为普通标识符声明或裸名引用 | expected | the keyword
+1.3.1 | 禁止作为任何可通过裸名访问的声明名 | misplaced | the name None
+1.3.2 | 两侧必须均为同段合法数位 | number | the literal
+1.3.2 | 十进制上限为 | number | the literal
+1.3.2 | 不可叠用 | expected | the second prefix
+1.3.2 | 数字字面量后不得紧接标识符起始字符 | number | the literal
+1.3.2 | 普通字符串、名称与路径字面量支持 | escape | an escape that is none of these
+1.3.2 | 孤立代理项或超界值报编译错误 | escape | the escape
+1.3.3 | 无法归入任何记号的字符 | character, string_open, bracket | the character; the opening quote; the bracket without a partner
+1.4 | 逗号分隔列表均允许尾逗号 | expected | after the comma of a single (e) or [e]
+1.4.1.1 | 各自最多出现一次 | twice | the second clause; one that stands after a member is misplaced
+1.4.1.2 | 块内仅允许非静态字段 | misplaced | what cannot stand in a struct
+1.4.1.2 | 块内仅允许无初值属性要求 | misplaced | what cannot stand in an interface
+1.4.1.2 | 无函数体的方法仅允许出现在 | misplaced, annotation | a method without a body: its name if nothing marks it @abstract; a body in an interface: its colon; @abstract on a method with one: the annotation
+1.4.1.2 | 其余函数必须带 | expected | the end of the line without a colon; a block of comments alone: its first line
+1.4.1.3 | 仅允许在省略显式类型 | expected | the :=
+1.4.1.3 | 不得给出具体默认表达式 | misplaced | the default
+1.4.1.3 | 不得写 `...` | misplaced | the ...
+1.4.1.3 | 必需固定参数必须排在可省固定参数 | param_order | the required one
+1.4.1.3 | 只能作为最后一项 | param_order | the parameter after it; a default of its own is misplaced
+1.4.1.5 | 它指向泛型文件类时缺类型实参 | type_args | the string
+1.4.2 | 语句前的 `annotation` 仅允许 | misplaced | the annotation's name
+1.4.2 | 同一字典字面量内禁止混用两种风格 | dict_style | the first entry in the other style
+1.4.2 | 所有位置实参必须排在具名实参之前 | param_order | the argument
+1.4.2 | 具名实参仅在结构体 | named_arg | the name
+1.4.2 | 不是类型即报编译错误 | not_type | the argument in the brackets
+1.6.2 | 末尾**最多出现一次 | rest_place | the .. that is not last
+1.6.4 | 值模式的表达式范围 | not_const | the pattern's expression
+2.1.1.2 | 须指出冲突各方的位置 | taken | in both files if both are of this language
+2.1.1.3 | 不支持跨脚本语言继承 | not_base | the type after extends. Also an engine class that no class can extend, and what is no class
+2.1.1.3 | 各自必须有向无环 | cycle | every class or interface of it
+2.1.1.4 | 均不能隐式访问外层类的实例成员 | no_self | the name
+2.1.1.5 | 类自身必须显式标注 | unimplemented | the class; `also` has each member that lacks a body
+2.1.1.5 | 抽象类禁止直接通过 | abstract_new, mount | the call; the node or resource in the scene
+2.1.1.6 | 工程快照中能确认的挂载与 | mount | the node, the resource, or the entry in project.godot
+2.1.2.1 | 无默认式须显式标类型 | needs_type | the field
+2.1.2.1 | 字段不支持 `get`/`set` 访问器 | misplaced | the accessor
+2.1.2.1 | 禁止引用本结构体的实例字段 | no_self | the name
+2.1.2.1 | 字段与方法名在同一结构体内唯一 | duplicate | the later one
+2.1.2.2 | 结构体统一通过具名实参构造 | named_arg, duplicate | a positional argument is an arg_count; a name twice, at the second
+2.1.2.2 | 必须具有显式默认表达式 | missing_fields | the arguments
+2.1.2.3 | 内对 `self` 的值字段重新赋值 | not_writable | the target
+2.1.2.4 | 禁止构造其实例 | lacks | the call: finite
+2.1.3.1 | 接口内仅可声明 | misplaced | what stands there
+2.1.3.2 | 否则子接口必须显式重述 | parents_clash | the interface's name
+2.1.3.2 | 重述项必须按 | override | the restated member
+2.1.3.3 | 类逐项履行本层及基类承诺的所有接口要求 | unimplemented, override | a member that is there and does not serve: at the member; one from a class above: at the class, by unimplemented
+2.1.4 | 枚举声明至少包含一个分支 | expected, duplicate, misplaced | the }; the later case; a payload beside a number, or a number beside a payload
+2.1.4.1 | 分支可显式指定编译期 | not_const, mismatch | the expression
+2.1.4.1 | 超出有符号 64 位 | enum_overflow | the case
+2.1.4.2 | 该枚举**必须具名** | misplaced | the payload
+2.1.4.2 | 所有字段必须显式给齐 | missing_fields, duplicate | the arguments; a field declared twice, the later one
+2.1.4.2 | 不可作为普通运行期值读取 | no_value | the name
+2.2.1 | 名称唯一性与禁止重载 | duplicate | the later one
+2.2.1 | 不支持用户方法按参数类型重载 | duplicate | the later one
+2.2.2 | 派生类不得重复声明与基类 | inherited | the member
+2.2.2 | 类与接口禁止声明名为 | reserved | the method
+2.2.2 | `_init` 必须声明为非 | modifier, signature | the name
+2.2.2 | 禁止在已建对象上通过 | init_call | the link ._init
+2.2.2 | `_static_init` 必须声明为 | modifier, signature | the name
+2.2.2 | 两者都不声明自己的类型参数 | modifier | the name
+2.2.3 | 禁止带初始化式 | annotation | @late: value
+2.2.3 | 静态可证早读直接报编译错误 | empty_slot | the name
+2.2.3 | 必须带初始化式，推迟到节点首次就绪前求值 | annotation | @onready: value, or node outside a class below Node
+2.2.3 | 与 `@late` 互斥。 | annotation | the later one: clash
+2.2.3 | 默认发出可抑制的高等级警告 | onready_export | @onready
+2.2.4 | 每个方向最多一个 | twice | the second accessor
+2.2.4 | 同步与签名硬约束 | modifier, override | an accessor by name: the function; an engine virtual: the method
+2.2.4 | 具名访问器必须与属性 | modifier, signature | the name after get = or set =; one that names no method is undeclared
+2.3.2 | 同一语句块内禁止同名局部重复声明 | duplicate | the later one
+2.3.2 | 同块顶层禁止再次声明同名局部 | duplicate | the later one
+2.3.3 | 语言预置工具函数 | undeclared | a name that nothing declares, in an expression; in a type, where only types count
+2.3.3 | 禁止裸名或经 `self` 访问 | no_self | the name, or self
+2.3.4 | 任一段一旦在较近作用域命中声明 | not_pub, no_self | the segment
+2.3.4 | 限定访问 `a.b.c` 逐段选名 | no_member | the segment
+2.3.5 | 原生类名本身不是运行期值 | no_value | the name
+2.3.6 | 同一张参数表内的名字必须唯一 | duplicate | the later one
+2.3.6 | 类型参数与同一层的另一个类型名重名时 | duplicate | the later one; for an inherited type, the parameter
+2.3.7 | 单独作值报编译错误 | no_value | the name
+2.3.7 | 别名所指的类型须在相同公开范围内可见 | leaks | the segment that names it
+2.3.7 | 别名之间不得成环 | cycle | every alias of it
+2.4.1 | 按**声明该成员的原始类 | not_pub | the segment
+2.4.1 | 的每一段上都必须具有 | not_pub | the segment
+2.4.1 | 函数值的可见性，等于 | not_pub | the link .new
+2.4.2 | 禁止在其内部成员、要求或分支上单独标注 | misplaced | the pub
+2.4.3 | 禁止通过公开接口泄露私有内部类型 | leaks | the segment that names it
+2.5 | 实参除类型外须为编译期常量 | not_const | the argument
+2.5 | 不得叠放重复或同用途冲突的注解 | annotation | the later one: clash
+2.5 | 置于对应声明前 | annotation | one the language does not have is undeclared; one on a declaration of another kind: kind
+2.5 | 为非空节点类或与 `Node` 不互斥的接口 | annotation | the argument is not_type or not_testable; the class is not below Node: node
+2.5 | 每个节点类至多各标一项 | annotation, not_below | the second one: clash; the argument, if it does not narrow the one above
+2.5 | 须有初值，与 `@late` 互斥 | annotation | value; the later one: clash
+2.5 | 签名须具原生跨界表示 | lacks, needs_type | the type at the place that has none: native
+2.5 | 适用类型（结构体自动按 | annotation | an @export_* hint on a type that it is not for: type
+2.5 | 要求成员类型为可不带实参调用的同步函数 | annotation | type
+2.5 | 或成员类型不符时报编译错误 | annotation | tool, type
+2.5 | 各取至多一项 | annotation | args. On a class not below Node: node
+2.5 | 未命中任何实际警告时发出 | unused_ignore | only where nothing in its reach has an error
+2.6.1 | 仅允许出现在函数返回位置 | void_place | the type
+2.6.1 | 为非可空 `Node` 或其派生类 | not_below | the type argument of PackedScene
+2.6.3.1 | 能替换 `G` 当且仅当同时满足 | override | the method
+2.6.3.1 | 不能直接充当 | mismatch | the value
+2.6.3.2 | 引擎非虚原生方法均不可同名覆盖 | inherited | the member
+2.6.3.2 | 其签名必须逐一满足全部被覆盖与被实现的契约 | override | one report for each of them that it does not meet; the member above tells them apart in `also`
+2.6.3.2 | 覆盖引擎虚函数时 | override | the method
+2.6.3.3 | 仅允许在类的实例上下文 | no_self | super
+2.6.3.3 | 单独取作函数值或用于属性读写 | super_value | super
+2.6.3.3 | 普通方法内禁止调用 | init_call | the call. A name that no class above has is a no_member
+2.6.3.3 | 目标若为无函数体的 | no_body | the call
+2.6.3.4 | 类实现接口成员必须依靠 | override | the member: pub
+2.6.3.4 | 要求类的公开实例属性读方向产出类型 | override | the property: type
+2.6.3.4 | 要求属性同时可读可写且类型与 | override | the property: write, type
+2.6.3.4 | 要求类的公开实例信号参数类型序列 | override | the signal: type
+2.7.1.1 | 没有自己的类型参数，但可以使用外围声明的类型参数 | modifier, expected | _init and _static_init: the name; elsewhere the grammar has no place for them
+2.7.1.2 | 其他类型作约束时报编译错误 | not_bound | the constraint
+2.7.1.3 | 其他类型报编译错误 | not_bound | the constraint
+2.7.1.3 | 须指出遮蔽它的声明的位置 | not_below, lacks | `also` has the declaration that hides the name
+2.7.1.3 | 出现在其他位置报编译错误 | not_type | the name
+2.7.2.1 | 写出的类型实参个数必须等于 | type_args | the path
+2.7.2.1 | 不满足时报编译错误 | not_below, lacks | the type argument
+2.7.2.2 | 例如 `var s: Stack` 报编译错误 | type_args | the path
+2.7.2.3 | 推断不出唯一结果时报编译错误 | needs_type_args | the name
+2.7.2.4 | 没有函数目标又未写出时报编译错误 | needs_type_args | the name
+2.7.2.5 | 后面不接成员时没有值 | no_value | the path
+2.7.2.6 | 它后面不能再接类型实参 | type_args | the brackets
+2.7.3.1 | 各上界之间不得按 | bounds_exclude | the later one
+2.7.3.1 | 禁止在泛型定义体内经 | ambiguous_member | the member
+2.7.3.2 | 必须在定义处由约束证明 | lacks | the operand or argument that needs it
+3.1.1 | 仅可作独立表达式语句 | no_value | the expression
+3.1.1.2 | 反向从整数到枚举 | mismatch | the value
+3.1.1.2 | 之间禁止直接隐式互转 | mismatch | the value
+3.1.1.3 | 必须满足 $n \le m$ | mismatch | the value
+3.1.1.3 | 不得通过先把内层 | mismatch | the value
+3.1.1.4 | 不支持此类非保值改造 | mismatch | the value
+3.1.1.5 | 源类型须具备 | mismatch | the value
+3.1.1.5 | 不可隐式赋给 `Variant` | mismatch | the value
+3.1.1.5 | 不能隐式退化为裸 `Array` | mismatch | the value
+3.1.2 | 显式类型构造或数值/文本转换 | overload | the arguments; a type that no T(e) converts
+3.1.3 | 目标 `T` 必须是非可空且非 | bad_target | the type
+3.1.3.1 | 无视图关系报编译错误 | not_testable | the type
+3.1.3.1 | 直接互斥时报编译错误 | not_testable | the type
+3.1.3.3 | 按第 1 点报编译错误 | not_testable | the type
+3.2.1 | 都报编译错误 | untyped | the literal
+3.2.1 | 先要求 `Some(e)` 能独立定型 | untyped | e
+3.2.1 | 剥去目标外侧全部可空层后须得到 | mismatch | the call of Ok or Err
+3.2.2 | 无初始化式的 `var` 必须写明类型 | needs_type | the name
+3.2.2 | 均无依据时须显式标注 | needs_type | the parameter
+3.2.2 | 自身未定签名则须显式标注 | untyped | the lambda
+3.2.2 | 裸返回和末端直落均要求 | returns_value, returns_nothing, no_return | the return; the function
+3.2.2 | 若仍有无法解开的类型推断环 | cycle | every declaration of it
+3.2.3.1 | 则因依据不足报编译错误 | untyped | the literal
+3.2.3.2 | 现成容器必须彼此同型 | no_common_type | the literal or condition whose parts they are
+3.2.3.4 | 无唯一最窄项时报歧义编译错误 | no_common_type | the same
+3.2.3.5 | 并要求各来源均能**保值上转 | no_common_type | the same
+3.2.3.6 | 直接报编译错误**，绝不自动退化为 | no_common_type | the same
+3.2.4 | 没有共同类型时报编译错误 | no_common_type | the literal
+3.2.4 | 编译错误：int 不能与空字面量判等 | no_operator | the in
+3.2.4 | 编译错误：格式化参数不确定类型 | untyped | the item
+3.3.1 | 显式实参按调用处所见静态签名 | arg_count, mismatch, not_callable | the arguments; the argument; what is called
+3.3.2 | 无适用候选或剩余多项均报编译错误 | overload | the arguments
+3.3.3 | 须确定唯一操作和调用签名 | overload | the name
+3.3.3 | 取作仅含位置参数的函数值 | missing_fields | the link .new
+3.3.4 | 严禁分裂解释 | mismatch | the argument of bind, or the bind if the signature left does not fit
+3.3.4 | 否则要求显式目标或改写为 lambda | bind_lengths | the bind
+3.3.4 | 绑定 `2` 后只接受零项或两项 | bind_lengths | the bind
+3.3.5 | 创建点处被捕获的局部必须已建立整值 | unassigned | the name in the lambda
+3.3.5 | 禁止对被捕获的外层变量重新赋值 | not_writable | the target
+3.4.1 | 的每个形参必须显式标注类型 | expected | after the parameter's name: the grammar has only name: type here
+3.4.1 | 底层回调须接受 | mismatch | the callback
+3.4.1 | 普通异步 lambda、静态异步函数或按名持久连接不享有此特许 | mismatch | the callback
+3.4.2 | `await` 仅允许直接出现在 | await_place | the await
+3.4.2 | 要求书写位置存在词法对象实例 | no_self | the link .detach
+3.4.2 | 要求为 `Task[...]`，各任务 | not_awaitable | the item
+3.4.2 | 禁止直接丢弃 | dropped | the expression
+3.4.2 | （`t: Task[R]`）类型为 `R` | not_awaitable | what is awaited
+3.4.4 | 仅允许直接出现在函数或 lambda | try_place | the ?
+3.4.4 | 的最外层必须是可空类型 | try_result | the ?
+3.4.4 | 且错误载荷满足单步赋值转换 | try_result, not_tryable | the ?; on neither a T? nor a Result, not_tryable
+3.4.4 | 须在定义处证出返回目标形状 | try_result | the ?
+3.5.1 | 禁止直接参与算术、位运算 | no_operator, no_unary, not_iterable, no_member | the operator; what is subscripted; the name after the dot
+3.5.1 | 不同枚举的值之间既不可判等 | no_operator | the operator
+3.5.1 | 仅限整数（或无载荷枚举） | no_operator, no_unary | the operator
+3.5.1 | 的条件操作数**必须为 `bool`** | mismatch | the operand or condition
+3.5.1 | 编译错误：1.5 不能赋给 int | mismatch | the item
+3.5.1 | 非可空类型与 `None` 比较报编译错误 | no_operator | the operator
+3.5.1 | 进行比较。 | no_operator | the operator
+3.5.1 | 仅限数值、同型无载荷枚举 | no_operator | the operator
+3.5.1 | 时要求 `x` 可赋给键类型 | mismatch | x
+3.5.1 | 时要求 `x` 为文本 | mismatch | x
+3.5.1 | 时要求 `x` 为 `String` 或 | mismatch | x
+3.5.2.1 | 仅 `T??` 可用 | no_member | the name
+3.5.2.2 | 要求两侧为同型序列 | no_operator | the operator
+3.5.2.2 | 静态要求元素类型 `T` 可排序 | lacks | the name of the method
+3.5.2.2 | 省略第二参数时静态要求 | lacks | the arguments
+3.5.2.2 | 静态要求键类型 `K` 可排序 | lacks | the name of the method
+3.5.3 | 不提供**旧 GDScript 的 | undeclared | the name
+3.5.3 | 静态已知 `step == 0` 报编译错误 | const_fails | the step
+3.5.4 | 禁止生成 `α = Array[α]` | needs_type_args | the call
+3.5.4.2 | 随后核对 `Some(acc) ⇒ int` 失败报编译错误 | mismatch | the value returned
+3.5.4.3 | 无法唯一确定时报编译错误 | needs_type_args | the call
+3.5.5.1 | 赋值左端必须是可写局部变量 | not_writable | the target
+3.5.5.1 | 禁止向临时表达式的值字段 | not_writable | the target
+3.5.5.1 | 声明的容器做下标写入或调用修改方法报编译错误 | not_writable | the container
+3.5.5.2 | 静态要求该属性**同时具备读权限与写回权限 | not_writable | the property
+3.5.5.2 | 属性上直接原地修改报编译错误 | not_writable | the property
+3.5.5.3 | 同时可读可写，取 | not_writable, mismatch | the target; the value
+3.6.2 | 不满足时报编译错误 | lacks | the construction: finite
+3.6.3.1 | 表达式内部禁止通过运行期对象 | not_const | the expression before the dot
+3.6.3.1 | 两臂均须通过合法常量组成资格审查 | not_const | the smallest expression that is no constant
+3.6.3.1 | 常量依赖图必须无环 | cycle | every constant of it
+3.6.3.2 | 注解实参必须**编译期可求值 | not_const | the expression
+3.6.3.2 | 在编译期报错 | const_fails | the operation
+3.7.1.1 | 必须均已建立整值 | unassigned | the name
+3.7.1.2 | 须可赋给 `String` 且在 | mismatch | msg
+3.7.1.5 | 只作用于本函数内最近的 | outside_loop | the statement
+3.7.2.2 | 时仍有未定项，则报编译错误 | loop_types | the loop
+3.7.2.3 | 复核报错直接报告 | loop_types | any code of a body, at its own place
+3.7.3.1 | 未取视图的 `Variant`）报编译错误 | not_iterable | the source
+3.7.3.2 | 既不满足赋值转换又无合法视图关系的 | mismatch | the type of the loop's variable; for an item of a literal, the item
+3.8.1 | 完全相同的变量名集合且同名变量类型逐一同型 | alternatives, duplicate | the later alternative; a name twice in one, the second
+3.8.1 | 写出的类型实参须与当前匹配位置同型 | bad_pattern | the pattern
+3.8.1 | 值模式表达式须满足与当前匹配位置类型的 | bad_pattern | the expression
+3.8.1 | 每个字段最多出现一次 | duplicate, no_member, missing_fields | the second; a name that is no field; a field left out without ..
+3.8.1 | 在序列类型（或动态核验 | bad_pattern | the pattern
+3.8.1 | 为可赋给目标键类型的**常量表达式 | not_const, mismatch | the key
+3.8.2 | 必须静态证明穷尽 | not_exhaustive | the subject
+3.8.2 | 必须包含无 `when` 守卫的顶层通配兜底分支 | not_exhaustive | the subject
+4.4.2 | 动态 `Variant` 不可直接 | no_operator | as 3.5.1
+4.5.2 | 对象须提供同步的 | not_iterable | as 3.7.3.1
+5.1.1.3 | 直接读取的槽仍为 `Empty`，报编译错误 | empty_slot | the name
+5.1.2.1 | 禁止在其中任何位置使用 | await_place, try_place | the await, the ?
+5.1.2.2 | 若静态已知某场景挂载违约脚本 | mount | the node or resource
+5.1.2.2 | 具名配置仅限根静态类型 | no_member, not_pub, not_writable, duplicate, named_arg | the name; a path with / is a named_arg
+5.1.2.2 | 能确定本次交付仍有缺项时 | missing_fields | the arguments, or the node or resource in the scene
+5.1.2.2 | 构造未保证的必填槽均须由具名配置补齐 | missing_fields | the arguments
+5.2.2.1 | 无词法 `self` 不可直接写 | no_self | the link .detach
+6.1.1 | 严禁隐式转为 `Variant` 或放入对外反射签名 | mismatch, lacks | the value; the type
+6.2.1 | 所有按名开放的方法均须同步 | modifier, override | the method
+6.2.1 | 覆盖须接纳整个宿主调用域 | override | the method
+6.2.2 | 未确认允许传空的宿主对象形参默认要求非空 | mismatch | the argument
+6.3.1.1 | 否则在声明处报编译错误 | lacks | the type at the place that has none: native
+6.3.1.1 | 禁止开放单一 `@reflect` 入口 | annotation | @reflect: generic
+6.3.1.4 | 则须同时兑现全部通道的 | lacks, override | the type; the method
+6.3.2.1 | 编译期禁止开放该适配 | annotation | type
+6.3.2.3 | 按派生到基类合并并逐项校验 | override | a hook whose signature is not the engine's: the method
+6.4.1 | 成立，否则报编译错误 | lacks | the argument, or the type before .try_from: data
+6.5.1.2 | 递归结构体不能收敛为有限叶集时报错 | lacks, duplicate | the type: exported; two leaves of one name, at the variable
+6.5.1.2 | 此类声明直接报编译错误 | lacks | the type: exported
+6.5.1.3 | 每一叶须有对应宿主属性可用的原生表示 | lacks | the type: exported
+6.5.1.3 | 有存储用途的叶还须有相应的持久化协议 | lacks | the type: exported
+6.5.1.3 | 所填场景按已知根类型检查 | mismatch | what is stored
+6.6.1 | 按新脚本重新核验全部属性叶名 | no_member, mismatch, missing_fields | what is stored; the node
+6.6.1 | 未被引用的孤立场景缺项发警告 | orphan_fields | the node
+6.6.1 | 能确认交付时缺必填项的，报编译错误 | missing_fields | the resource
+6.6.2.2 | 已知使用处缺必需路径时 | no_node | the path
+6.6.2.2 | 全部场景均未命中时发提示 | node_nowhere | the path
+6.6.2.2 | 有目标时逐处用实际 | not_testable | the path
+6.6.2.3 | 重标 `@parent(U)` / `@owner(U)` 须满足子类型收窄 | not_below | the argument
+6.6.2.3 | 的脚本报编译错误 | mount | the root node: owner
+6.6.2.3 | 已知挂载点分别核对父节点和 | not_below | the node
+6.6.2.4 | 则发出提示说明两种查找语义的差异 | root_path | the path
+6.6.3.1 | 例如非导出且构造未保证的必填字段仍须由调用方提供 | missing_fields | the arguments of instantiate
+6.6.3.2 | 路径须编译期确定且目标存在 | not_const, no_file | the path
+6.6.3.2 | 仍须在编译期核验路径存在与静态类型 | no_file | the path
+6.6.3.2 | 静态已知的必等环报编译错误并列出环链 | cycle | the class of every file of it; `also` has where it waits for the next
+7.1.2 | 静态引用失配和装入必等环 | no_member, mismatch, cycle | what is stored
+7.1.2 | 按 §6.3 核对实际端点 | no_member, not_by_name, override | the name in the scene
+7.1.2 | 字面量参与引用查找与改名 | no_member, not_by_name, mismatch, arg_count | the string; the argument
+7.1.2 | 共用动画库在某场景找不到目标节点时发警告 | animation_target | the track
+7.1.2 | 能确认目标缺少入口或签名不相容时 | no_member, not_by_name, override | the name in the scene or the string
+7.1.2 | 发共享修改警告 | shared_resource | the target or the call that changes it
+7.1.2 | 转换发性能提示 | text_conversion | the value
+7.3.1 | 构造须有可核实的构造签名 | no_member | the link .new
+7.3.1 | 严禁仅凭外部类名存在猜测无参 | no_member | the name after the dot
+7.3.1 | 禁止跨脚本语言继承 | not_base | the type after extends
+7.3.2.1 | 目标工程中报编译错误。 | not_base | the type after extends
+7.3.2.1 | 目标工程在该声明处报编译错误 | taken | the class_name
+
+## No diagnostic: rule | words of its sentence, or * and how many are left | why
+# runs: it speaks of the running program, the host or the artifact. tool: of the formatter, the migration or another
+# tool. says: it explains, allows or defines, and what breaks it is under the rule that uses it. same: under another line.
+1.3.2 | 原样字符串不能以奇数个连续反斜杠 | same: string_open
+1.3.2 | 必须以空白或括号隔开 | says
+1.4.1.3 | 接口要求和抽象方法均无函数体 | same
+1.4.1.4 | 不可空函数 | says
+1.4.2 | 只能由类型句法产生的写法 | says
+1.4.2 | 逐段选名后唯一判定 | says
+1.4.2 | 严禁因后续类型检查失败而回退 | says
+1.5 | *2 | says
+2.1.1.2 | 注册为工程全局唯一类名 | says
+2.1.1.2 | 不得与以下名字重名 | same: taken
+2.1.1.2 | 是特殊保留名，本来就不能作声明名 | same: misplaced
+2.1.1.2 | 须指出 `project.godot` 中的登记处 | same: taken
+2.1.1.6 | 所以这类类不能由引擎创建或挂载 | same: mount
+2.1.1.6 | 外部脚本也不能按名字引用它 | tool
+2.1.3.1 | 要求同时可读可写 | says
+2.1.3.1 | 信号要求： | says
+2.1.3.2 | 自动合并为一项 | says
+2.1.3.2 | 则自动采用该项 | says
+2.1.3.3 | 不把无体要求添加为类的可调用成员 | says
+2.1.4.1 | 必须提供无守卫兜底分支 | same: not_exhaustive
+2.2.3 | 合用无此警告 | says
+2.3.3 | 须显式写 `self.name(args...)` | says
+2.3.6 | 其余成员与形参只在值位置查找 | says
+2.5 | 接口属性要求 | says
+2.5 | 声明接口属性仅要求可读 | says
+2.5 | 不可抑制编译错误 | tool
+2.6.1 | 内建错误与原因 | says
+2.6.2.2 | *3 | says
+2.6.3.1 | *8 | says
+2.7.1.1 | 泛型文件类必须写 | says
+2.7.1.2 | 须同时满足 | says
+2.7.1.2 | 它要求类型实参具备 | says
+2.7.1.4 | *1 | says
+2.7.2.1 | 每个类型实参都须满足 | same: not_below, lacks
+2.7.3.1 | 唯一标识 | says
+2.7.3.1 | 选唯一最具体项 | says
+2.7.3.2 | 不允许推迟到实例化时 | says
+3.1.1.3 | 严禁将开放 `X` 一律先转为裸 | runs
+3.1.3 | 静态可试探性（无交集拒绝） | says
+3.1.3.1 | *18 | says
+3.1.3.3 | *12 | runs
+3.2.1 | *1 | says
+3.2.2 | *5 | says
+3.2.3 | *3 | says
+3.2.4 | *4 | says
+3.3.1 | *1 | runs
+3.3.4 | *3 | says
+3.3.5 | *1 | says
+3.4.1 | *1 | says
+3.4.3 | *1 | says
+3.4.4 | *1 | says
+3.5.1 | *2 | says
+3.5.2 | *1 | runs
+3.5.3 | *1 | runs
+3.5.4 | *4 | says
+3.5.4.1 | 严禁从数值舍入 | says
+3.6 | *22 | says
+3.6.3.2 | 装入期才失败的在装入处报错 | runs
+3.6.3.3 | 优化严禁改变此可观测触发 | runs
+3.7 | *13 | says
+3.7.1.4 | 严禁在使用点向当前对象重新探测新绑定 | runs
+3.8 | *4 | says
+3.8.1 | 严禁隐式拆包 | says
+3.5.5 | *1 | says
+4 | *37 | runs
+4.1.3.1 | 禁止当作数据捕获 | runs
+4.1.3.2 | 严禁等待操作系统原生线程栈溢出 | runs
+4.2.3.2 | 调用 `f.call()` 时才报错 | runs
+4.3.2.3 | 若提前返回或报错 | runs
+4.4.2 | 严禁跳过 `NaN` | runs
+4.5.3.1 | 不得提前报错 | runs
+4.5.3.3 | 严禁跨备选缓存 | runs
+5 | *21 | runs
+5.1.2.2 | 已被回调提前销毁的对象严禁重复删除 | runs
+5.2.2.3 | 严禁在检查状态与进入等待之间 | runs
+5.3.2.1 | 严禁当场销毁其帧 | runs
+5.3.2.2 | 严禁越过 `u` 抢先释放帧 | runs
+5.3.4.1 | 严禁在原等待帧退栈交权前 | runs
+5.3.4.2 | 严禁同步直通 | runs
+5.3.5.2 | 严禁恢复旧帧 | runs
+5.3.6.1 | 严禁跨线程直接唤醒 | runs
+5.3.6.1 | 且严禁消耗、摘除或断开 | runs
+5.3.6.2 | 非重入区与跨线程终止的两步清理 | runs
+6.1 | *37 | runs
+6.1.1 | 严禁传递悬垂旧指针 | runs
+6.2 | *6 | runs
+6.2.1 | 须在依赖前报错 | runs
+6.2.2 | 树外收到空时报错 | runs
+6.2.2 | 禁止交给 C++ 静默截断 | runs
+6.2.3 | 中间严禁插入日志 | runs
+6.3 | *8 | runs
+6.3.1.1 | 严禁借用某实例的绑定 | runs
+6.3.2.1 | 以及动态钩子报错或重入失绑 | runs
+6.3.4 | 禁止共用同一宿主基回调 | runs
+6.3.4 | 严禁被外方取出计时回调 | runs
+6.4 | *11 | runs
+6.5.1 | *2 | says
+6.5.1.4 | 须提供节点类型提示 | runs
+6.5.2 | *2 | runs
+6.5.2.2 | 并向外报错，后续写叶可补值 | runs
+6.6.1 | *1 | says
+6.6.2 | *5 | says
+6.6.3.1 | *3 | says
+6.6.3.2 | *4 | runs
+6.6.3.3 | *1 | runs
+6.6.3.3 | 严禁写入重置后的新状态 | runs
+6.6.3.3 | 提示重启游戏 | tool
+6.6.3.3 | 严禁热补槽 | runs
+6.6.3.3 | 严禁将占位旧数据 | tool
+7.1.1 | *2 | runs
+7.1.2 | *6 | tool
+7.1.2 | 禁止将过期诊断贴到新文本上 | tool
+7.1.2 | 遇到任何确定的编译错误时 | tool
+7.1.2 | 导出过程中报告了编译错误时 | tool
+7.1.2 | 仅有警告或提示时不算失败 | tool
+7.1.2 | 警告或提示呈现 | says
+7.1.3 | *2 | tool
+7.1.3.2 | 提供补齐显式类型标注 | tool
+7.2 | *3 | tool
+7.3 | *9 | tool
+7.3.2.1 | 不选它时，这些 `extends` 报编译错误 | same: not_base
+7.3.2.1 | 按上两条报错或失效 | same
+7.3.2.1 | 选它时，这些声明报编译错误 | same: taken
+7.3.2.4 | 严禁基类与派生类各自独立 | tool
+7.3.2.5 | 严禁伪造通过 | tool
+7.3.2.5 | 严禁迁移工具通过乱补空值 | tool

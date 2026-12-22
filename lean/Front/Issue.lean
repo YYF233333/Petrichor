@@ -360,7 +360,8 @@ def severity : Issue → Severity
 def stands : Issue → Stands
   | .undeclared _ | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier _ | .signature ..
-  | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport => .name
+  | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
+  | .unassigned _ | .emptySlot _ => .name
   | .noOperator .. | .noUnary .. => .operator
   | .unimplemented _ | .cycle _ | .noReturn _ => .declaration
   | _ => .node
