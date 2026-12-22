@@ -1,0 +1,9 @@
+class Enemy extends Node:
+	var hp := 3
+static func inside(n: Node) -> bool:
+	return n.is_inside_tree()
+static func pick(e: Enemy) -> bool:
+	var make: func() -> Enemy = func() -> Enemy: return e
+	var any: func() -> Node = make
+	var test: func(Enemy) -> bool = inside
+	return any == make and test.call(e) and any.call().is_inside_tree()

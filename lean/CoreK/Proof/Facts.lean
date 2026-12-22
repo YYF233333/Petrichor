@@ -30,8 +30,8 @@ structure SigmaFacts (p : Program) : Prop where
     p.requests[k].take[j].toNat < p.requests[k].params.size
   contracts : ∀ k (hk : k < p.contracts.size), checkContract p p.contracts[k] = .ok ()
   task : p.classBound "Task" = false
-  bases : ∀ k (hk : k < p.typeDecls.size) n b ps,
-    p.typeDecls[k] = .cls n (some b) ps false → p.classBound b = false
+  bases : ∀ k (hk : k < p.typeDecls.size) n b ps bas ifs,
+    p.typeDecls[k] = .cls n (some b) ps false bas ifs → p.classBound b = false
 
 theorem validatePos_ok {w : Where} {code : String} {pos : Array UInt32} {size : Nat}
     (h : validatePos w code pos size = .ok ()) : ∀ j (hj : j < pos.size), pos[j].toNat < size := by
@@ -47,7 +47,7 @@ theorem Array.all_get {α : Type} {f : α → Bool} {xs : Array α} (h : xs.all 
 
 theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨ht, -, hctx, htask, hd, hs, hr, -, hc, -⟩ := h
+  obtain ⟨-, ht, -, hctx, htask, hd, hs, hr, -, hc, -⟩ := h
   simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem, List.all_eq_true,
     bne_iff_ne] at hctx
   have bound : ∀ t ∈ p.tableSizes, t.2 < noRef.toNat := by
@@ -66,25 +66,25 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   · intro k hk
     have := forIdx_ok hc k hk
     simpa [Array.getElem?_eq_getElem hk] using this
-  · intro k hk n b ps he
+  · intro k hk n b ps bas ifs he
     have := forIdx_ok hd k hk
     simp only [Array.getElem?_eq_getElem hk, Option.getD_some, he, Except.bind_unit_ok, req_ok] at this
     simpa using this.2
 
 theorem classDecl_mem {n : String} {d : Option String × Array String × Bool} (h : p.classDecl? n = some d) :
-    ∃ k, ∃ hk : k < p.typeDecls.size, p.typeDecls[k] = .cls n d.1 d.2.1 d.2.2 := by
+    ∃ k, ∃ hk : k < p.typeDecls.size, ∃ bas ifs, p.typeDecls[k] = .cls n d.1 d.2.1 d.2.2 bas ifs := by
   obtain ⟨a, ha, hfa⟩ := Array.exists_of_findSome?_eq_some h
   obtain ⟨k, hk, rfl⟩ := Array.mem_iff_getElem.mp ha
   refine ⟨k, hk, ?_⟩
   revert hfa
   cases p.typeDecls[k] with
-  | cls m b ps bd =>
+  | cls m b ps bd bas ifs =>
     intro hfa
     simp only at hfa
     split at hfa
-    · rename_i hm; cases hfa; rw [beq_iff_eq.mp hm]
+    · rename_i hm; cases hfa; exact ⟨bas, ifs, by rw [beq_iff_eq.mp hm]⟩
     · cases hfa
-  | sum _ _ _ => intro hfa; cases hfa
+  | iface | data | enum => intro hfa; cases hfa
 
 /-- The base rule (§8.2.2): a class whose base class is bound is bound. -/
 theorem SigmaFacts.bound_of_base (hs : SigmaFacts p) {n b : String} (hb : p.baseOf n = some b)
@@ -96,9 +96,9 @@ theorem SigmaFacts.bound_of_base (hs : SigmaFacts p) {n b : String} (hb : p.base
     obtain ⟨b', ps, bd⟩ := d
     simp only [hd, Option.bind_some] at hb
     subst hb
-    obtain ⟨k, hk, he⟩ := classDecl_mem hd
+    obtain ⟨k, hk, bas, ifs, he⟩ := classDecl_mem hd
     cases bd
-    · have := hs.bases k hk n b ps he
+    · have := hs.bases k hk n b ps bas ifs he
       simp_all
     · simp [Program.classBound, hd]
 

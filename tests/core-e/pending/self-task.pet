@@ -1,0 +1,7 @@
+class_name Clock
+var ticks := 0
+signal done
+async func run() -> Clock:
+	await done
+	ticks += 1
+	return self

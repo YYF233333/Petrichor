@@ -345,7 +345,7 @@ theorem edge_ok (hc : check p = .ok ()) {st : State} {fr : Frame} {rest : List F
   | call callee args loc arms =>
     rw [hedge] at hchk
     cases callee with
-    | var _ => simp [checkEdge] at hchk
+    | var _ | slot _ => simp [checkEdge] at hchk
     | op o =>
       simp only [checkEdge, Except.bind_unit_ok, req_ok] at hchk
       obtain ⟨-, hchk⟩ := hchk

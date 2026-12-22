@@ -1,0 +1,11 @@
+static func total(items: Array[Item]) -> int:
+	var sum := 0
+	for it in items:
+		if it.price < 0:
+			break
+		sum += it.price
+	return sum
+
+
+class Item:
+	var price := 0

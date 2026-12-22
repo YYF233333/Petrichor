@@ -82,20 +82,6 @@ def internalRejects : IO (Nat × Nat) := do
 
 /-! ## Runs -/
 
-def CoreK.Value.show : Value → String
-  | .int v => toString v.toInt
-  | .bool b => toString b
-  | .obj o => s!"obj{o}"
-  | .bound o b => s!"obj{o}@{b}"
-  | .fault n => s!"fault{n}"
-  | .reason n => s!"reason{n}"
-  | .site => "site"
-  | .ticket n => s!"ticket{n}"
-  | .ctx c n => s!"{match c with | .sync => "sync" | .run => "run"}{n}"
-  | .unit => "()"
-  | .empty => "Empty"
-  | .full v => s!"Full({v.show})"
-
 def showStatus : Status → String
   | .run => "running"
   | .done k vs given handed =>

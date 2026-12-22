@@ -48,21 +48,7 @@ def lowerFile (src : String) : IO UInt32 := do
 
 /-! ## Runs -/
 
-def showV : Value → String
-  | .int v => toString v.toInt
-  | .bool b => toString b
-  | .obj o => s!"obj{o}"
-  | .bound o b => s!"obj{o}@{b}"
-  | .fault n => s!"fault{n}"
-  | .reason n => s!"reason{n}"
-  | .site => "site"
-  | .ticket n => s!"ticket{n}"
-  | .ctx c n => s!"{match c with | .sync => "sync" | .run => "run"}{n}"
-  | .unit => "()"
-  | .empty => "Empty"
-  | .full v => s!"Full({showV v})"
-
-def showVs (vs : List Value) : String := ", ".intercalate (vs.map showV)
+def showVs (vs : List Value) : String := ", ".intercalate (vs.map Value.show)
 
 def showStatus : Status → String
   | .run => "running"
@@ -71,11 +57,11 @@ def showStatus : Status → String
   | .stuck why => s!"stuck {repr why}"
 
 def showEvent (p : EProgram) : Event → String
-  | .load s key got => s!"load {(p.sigma.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]={showV got}"
+  | .load s key got => s!"load {(p.sigma.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]={got.show}"
   | .swap s key new old =>
-    s!"swap {(p.sigma.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]:{(new.map showV).getD "Empty"}<-{showV old}"
+    s!"swap {(p.sigma.storages[s.toNat]?.map (·.name)).getD "?"}[{showVs key}]:{(new.map Value.show).getD "Empty"}<-{old.show}"
   | .ask r args => s!"{(p.sigma.requests[r.toNat]?.map (·.name)).getD "?"}({showVs args})"
-  | .park t => s!"await {showV t}"
+  | .park t => s!"await {t.show}"
 
 def showRun (p : EProgram) (st : Status) (tr : List Event) : String :=
   "; ".intercalate (tr.map (showEvent p)) ++ " => " ++ showStatus st
@@ -540,7 +526,7 @@ private def missingReason : EProgram :=
   let c : Contract := {
     name := "f", typeParams := #[], inputs := #[1], outputs := #[],
     ctxs := [.run], final := true, delta := none, thread := none, version := none,
-    pre := #[], exits := #[{ kind := .ok }, { kind := .stop }], effects := #[] }
+    exits := #[{ kind := .ok }, { kind := .stop }], effects := #[] }
   let e : EEntry := {
     name := "f", params := [(0, 1)], outputs := [],
     body := .seq (.await (.atom (.var 0)) "ℓ") (.ret []), vars := #["t"], labels := #[] }
@@ -550,7 +536,7 @@ private def missingReason : EProgram :=
 private def missingFault : EProgram :=
   let g : Contract := {
     name := "g", typeParams := #[], inputs := #[], outputs := #[],
-    ctxs := [.sync], delta := none, thread := none, version := none, pre := #[],
+    ctxs := [.sync], delta := none, thread := none, version := none,
     exits := #[{ kind := .ok }, { kind := .fault }], effects := #[] }
   let eg : EEntry := { name := "g", params := [], outputs := [], body := .ret [], vars := #[], labels := #[] }
   let ef := { eg with name := "f", body := .seq (.op (.direct 0) [] "ℓ") (.ret []) }
@@ -563,18 +549,18 @@ private def missingHold : EProgram :=
     releases := true, replies := #[{ tag := "ok", payload := #[], kind := .normal }] }
   let c : Contract := {
     name := "f", typeParams := #[], inputs := #[], outputs := #[],
-    ctxs := [.sync], delta := none, thread := none, version := none, pre := #[],
+    ctxs := [.sync], delta := none, thread := none, version := none,
     exits := #[{ kind := .ok }], effects := #[] }
   let e : EEntry := {
     name := "f", params := [], outputs := [],
     body := .join [(0, [(0, 0, .none)], .ret [])] (.ret []), vars := #["y"], labels := #["j"] }
-  { sigma := { types := #[.named "A" #[]], typeDecls := #[.cls "A" none #[] false], storages := #[],
+  { sigma := { types := #[.named "A" #[]], typeDecls := #[.cls "A" none #[] false #[] #[]], storages := #[],
                requests := #[r], contracts := #[c], entries := #[] }, entries := #[e] }
 
 private def badVars : EProgram :=
   let c : Contract := {
     name := "f", typeParams := #[], inputs := #[0], outputs := #[],
-    ctxs := [.sync], delta := none, thread := none, version := none, pre := #[],
+    ctxs := [.sync], delta := none, thread := none, version := none,
     exits := #[{ kind := .ok }], effects := #[] }
   let e : EEntry := {
     name := "f", params := [(0, 0)], outputs := [],
@@ -585,7 +571,7 @@ private def badVars : EProgram :=
 private def scalingChain (n : Nat) : EProgram := Id.run do
   let c : Contract := {
     name := "chain", typeParams := #[], inputs := #[0], outputs := #[0],
-    ctxs := [.sync], delta := none, thread := none, version := none, pre := #[],
+    ctxs := [.sync], delta := none, thread := none, version := none,
     exits := #[{ kind := .ok }], effects := #[] }
   let mut body : Expr := .ret [.atom (.var (UInt32.ofNat n))]
   for k in [0:n] do
@@ -762,8 +748,38 @@ private def admissionCases : List AdmissionCase := [
   { label := "bad-vars parameter variable out of range",
     expectError := some "f: parameter variable out of range",
     input := .ok badVars },
-  { label := "scaling 500-stmt let chain", accept := true, input := .ok (scalingChain 500) }
+  { label := "scaling 500-stmt let chain", accept := true, input := .ok (scalingChain 500) },
+  -- Operations without a lowering are refused where they stand, by name.
+  { label := "pending make", expectError := some "make has no lowering yet", input := CoreE.parse "
+    contract f(int) -> (int) { ok }
+    f(n: int) -> (int) { seq(op[make int? Some](n) @ℓ, n) }" },
+  { label := "pending field", expectError := some "field has no lowering yet", input := CoreE.parse "
+    contract f(int) -> (int) { ok }
+    f(n: int) -> (int) { op[field _0](n) @ℓ }" },
+  { label := "pending borrow", expectError := some "borrow has no lowering yet", input := CoreE.parse "
+    contract f(int) -> (int) { ok }
+    f(n: int) -> (int) { seq(op[borrow](n) @ℓ, n) }" },
+  { label := "pending type", expectError := some "type has no lowering yet", input := CoreE.parse "
+    contract f(int) -> (int) { ok }
+    f(n: int) -> (int) { seq(op[type int]() @ℓ, n) }" },
+  { label := "pending value", expectError := some "a call of a function value has no lowering yet", input := CoreE.parse "
+    contract f(int) -> (int) { ok }
+    f(n: int) -> (int) { op[value](n) @ℓ }" },
+  { label := "pending direct of another unit's entry",
+    expectError := some "a call through a slot or of another unit's entry has no lowering yet", input := CoreE.parse "
+    contract g(int) -> (int) { ok }
+    contract f(int) -> (int) { ok }
+    f(n: int) -> (int) { op[direct g](n) @ℓ }" }
 ]
+
+/-- The programs of `pending/` use what the whole language needs. Until it is
+implemented the check refuses them by the name of the first form it does not
+know, and never lowers one. -/
+def pending (path : System.FilePath) : IO Bool := do
+  let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
+  match checkE p with
+  | .ok () => report false path "accepted, though it belongs to pending/"
+  | .error e => report (e.startsWith "subset/pending") path s!"refused: {e}"
 
 private def checkAdmission (c : AdmissionCase) : IO Bool := do
   let .ok p := c.input | report false c.label "does not parse"
@@ -788,6 +804,9 @@ def main (args : List String) : IO UInt32 := do
   for f in ← eFiles (fixtureDir / "reject") do
     total := total + 1
     unless ← roundTrip f do failed := failed + 1
+  for f in ← eFiles (fixtureDir / "pending") do
+    total := total + 1
+    unless (← roundTrip f) && (← pending f) do failed := failed + 1
   for (f, msg) in rejectCases do
     total := total + 1
     unless ← rejects f msg do failed := failed + 1

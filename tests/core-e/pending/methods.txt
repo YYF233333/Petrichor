@@ -1,0 +1,395 @@
+# Every operator, conversion, method and function that the spec defines itself,
+# with what it becomes in Core-E.
+#
+# A line: SPEC | SOURCE -> RESULT | CORE-E | FAULTS
+#
+# SOURCE is the form a program writes. `Array[T].m(...)` is a method, `m(...)`
+# a global function, `op +(A, B)` an operator, `conv A to B` a conversion.
+# CORE-E uses #0, #1, ... for the operands, the receiver first, all evaluated
+# from left to right before anything else runs. `name(...)` is a primitive,
+# `@name(...)` the load of a storage family, `ask name(...)` a request and
+# `direct name(...)` an entry of the library, each a row of library.e, whose
+# context and Type[X] inputs are left out here. `raise K` is
+# `fail(ask rt.fail.K(site))`. `copy` is value.copy at the type, where the
+# type carries a holding, and nothing where it carries none.
+# FAULTS lists the program errors by the names of the fault lines, `-` for none.
+#
+# What is not here follows the rule at the top of tests/core-e/catalogue.py,
+# which reads the target's API. That script says which names of the spec and
+# of the API have neither a line nor a row by that rule.
+
+## Program errors: fault NAME | SPEC | WHEN
+fault AssertFailed      | 4.1.1   | assert(...) is false
+fault AutoloadMissing   | 6.6.2   | an autoload is gone
+fault BindingTerminated | 4.2.2   | the script instance a reference was formed with is gone
+fault BoxChanged        | 4.5.2   | _iter_init or _iter_next left a box without exactly one item
+fault CallArgs          | 3.3     | callv with a number or kind of arguments the signature does not take
+fault CallDepth         | 4.1.3   | 1024 calls are active
+fault CastFailed        | 4.5.2   | an item of a for loop is not of the type written
+fault CharCode          | 3.5.3   | char(...) of a number that is no Unicode scalar value
+fault ConnectFailed     | 3.4.1   | the engine refuses a connection
+fault DelaySeconds      | 5.3.4   | Task.delay of a negative or infinite time, or without a scene tree of this thread
+fault ElementType       | 6.1.2   | an item of a shared container is not of the element type
+fault EmptyContainer    | 4.5.1   | an item is asked of an empty container
+fault EmptyTasks        | 5.3.4   | Task.any([])
+fault EncodeFailed      | 6.4.1   | a value cannot be encoded
+fault EnumValue         | 2.1.4   | E(n) with a number that E does not have
+fault ExpectFailed      | 3.5.2   | expect(...) on None or Err, with the message given
+fault FloatToInt        | 3.1.2   | a float that is not finite or does not fit an int
+fault ForeignThread     | 5.3.6   | a task or signal of another thread
+fault FormatArgs        | 3.5.1   | % with arguments that do not match the text
+fault FreeRefused       | 6.2     | free() of an object in use, or of a RefCounted
+fault IndexOutOfRange   | 4.5.1   | an index outside a container or text
+fault IntDivByZero      | 4.4.1   | / or % by zero
+fault IntPowNegative    | 4.4.1   | 0 ** b with b below zero
+fault KeyMissing        | 4.5.1   | d[k] without the key
+fault NarrowInt         | 6.2     | an int that does not fit the engine's parameter
+fault NoDefault         | 4.5.1   | resize grows an array whose element type has no default
+fault NoMatch           | 3.8     | a match that no branch takes
+fault NodeMissing       | 6.6.2   | get_node or $ finds no node of the type
+fault NullFromEngine    | 6.2     | the engine gives null where it promised an object
+fault ObjectFreed       | 6.1.1   | an engine object is gone
+fault OrdLength         | 3.5.3   | ord(...) of a text that is not one character
+fault Placeholder       | 7.1.1   | script code reached on an editor placeholder
+fault ReadOnly          | 4.4.4   | a change to a container that is read-only
+fault RequiredMissing   | 5.1.2   | a new instance has a required member without a value
+fault ResizeNegative    | 4.5.1   | resize(n) with n below zero
+fault ShiftRange        | 4.4.1   | a shift outside 0 to 63
+fault SignalSourceGone  | 5.3.4   | the source of a signal is gone
+fault SlotEmpty         | 5.1.1   | a member or static variable without a value yet
+fault StaticFailed      | 5.2.2   | a class whose static initialisation failed, or waits for itself across threads
+fault StepZero          | 4.5.1   | range or slice with step 0
+fault TaskNotOwner      | 5.3.1   | cancel or detach by one that does not own the task
+fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
+
+## Conversions
+3.1.1.1 | conv S to T, where S goes up to T -> T | view T(#0) | -
+3.1.1.2 | conv int to float -> float | floatOfInt(#0) | -
+3.1.1.2 | conv enum E to int -> int | enum.int(#0) | -
+3.1.1.2 | conv enum E to float -> float | floatOfInt(enum.int(#0)) | -
+3.1.1.2 | conv Vector2i to Vector2 -> Vector2 | Vector2.new.Vector2i(#0), and alike for Vector3i, Vector4i, Rect2i | -
+3.1.1.2 | conv String to StringName -> StringName | ask text.name(#0) | -
+3.1.1.2 | conv String to NodePath -> NodePath | ask text.path(#0) | -
+3.1.1.2 | conv StringName to String -> String | ask text.of_name(#0) | -
+3.1.1.2 | conv NodePath to String -> String | ask text.of_path(#0) | -
+3.1.1.3 | conv S? to T?, S to T -> T? | case #0 { None() -> make T? None, Some(x) -> make T? Some(conv x) } | those of S to T
+3.1.1.3 | conv S to T?, one level more -> T? | make T? Some(conv #0) | those of S to T
+3.1.1.3 | conv X to Variant?, X a type parameter with Native -> Variant? | direct value.native_option(#0) | EncodeFailed
+3.1.1.4 | conv Result[A, E] to Result[B, F] -> Result[B, F] | case #0 { Ok(x) -> make Ok(conv x), Err(e) -> make Err(conv e) } | those of the arms
+3.1.1.5 | conv T to Variant -> Variant | ask variant.of(#0) | EncodeFailed
+3.1.1.5 | conv Array[T] to Array -> Array | ask container.bare(#0) | EncodeFailed
+3.1.1.5 | conv Dictionary[K, V] to Dictionary -> Dictionary | ask container.bare(#0) | EncodeFailed
+3.1.1.5 | conv func(...) to Callable -> Callable | ask func.to_callable(#0) | -
+3.1.1.5 | conv Signal[P] to Signal -> Signal | ask signal.to_raw(#0) | BindingTerminated
+3.1.2 | conv float to int, written int(f) -> int | intOfFloat(#0) | FloatToInt
+3.1.2 | conv int to enum E, written E(n) -> E | ask enum.of(#0) | EnumValue
+3.1.2 | conv bool to int, written int(b) -> int | case #0 { true() -> 1, false() -> 0 } | -
+3.1.2 | conv int to bool, written bool(n) -> bool | notBool(eqInt(#0, 0)) | -
+3.1.2 | conv String to int or float, written int(s), float(s) -> int | ask String.to_int(#0), ask String.to_float(#0), by the rule | -
+3.1.2 | Variant(x) -> Variant | direct value.encode(#0) | EncodeFailed
+3.1.2 | Array(x) -> Array | direct value.encode_array(#0) | EncodeFailed
+3.1.2 | Dictionary(x) -> Dictionary | direct value.encode_dict(#0) | EncodeFailed
+3.1.2 | T.try_from(v) -> Result[T, ConversionError] | direct value.decode(#0) | those of a default expression of T
+3.1.3.1 | x is T, x a Variant -> bool | case ask variant.as(#0) { None() -> false, Some(y) -> true } | -
+3.1.3.1 | x as T, x a Variant -> T? | ask variant.as(#0) | -
+3.1.3.2 | x is C, x as C, x of an engine type -> C? | ask object.as(#0), with a case for is | -
+3.1.3.2 | x is C, x as C, x of a script class or interface -> C? | ask object.recast(#0), with a case for is | -
+3.1.3.2 | is_instance_of(x, T) -> bool | as x is T | -
+3.1.3.3 | x as Array[T], x as Dictionary[K, V], x as PackedScene[T] -> T? | ask variant.as(variant of #0) | -
+
+## Operators
+3.5.1 | op +(int, int) -> int | addInt(#0, #1) | -
+3.5.1 | op -(int, int) -> int | subInt(#0, #1) | -
+3.5.1 | op *(int, int) -> int | mulInt(#0, #1) | -
+3.5.1 | op /(int, int) -> int | divInt(#0, #1) | IntDivByZero
+3.5.1 | op %(int, int) -> int | modInt(#0, #1) | IntDivByZero
+3.5.1 | op **(int, int) -> int | powInt(#0, #1) | IntPowNegative
+3.5.1 | op unary-(int) -> int | negInt(#0) | -
+3.5.1 | op unary+(T) -> T | #0 | -
+3.5.1 | op ~(int) -> int | bitNot(#0) | -
+3.5.1 | op &(int, int) -> int | bitAnd(#0, #1) | -
+3.5.1 | op ^(int, int) -> int | bitXor(#0, #1) | -
+3.5.1 | op |(int, int) -> int | bitOr(#0, #1) | -
+3.5.1 | op <<(int, int) -> int | shiftLeft(#0, #1) | ShiftRange
+3.5.1 | op >>(int, int) -> int | shiftRight(#0, #1) | ShiftRange
+3.5.1 | op +(float, float) -> float | addFloat(#0, #1) | -
+3.5.1 | op -(float, float) -> float | subFloat(#0, #1) | -
+3.5.1 | op *(float, float) -> float | mulFloat(#0, #1) | -
+3.5.1 | op /(float, float) -> float | divFloat(#0, #1) | -
+3.5.1 | op **(float, float) -> float | powFloat(#0, #1) | -
+3.5.1 | op unary-(float) -> float | negFloat(#0) | -
+3.5.1 | op +(int, float), and alike with one int -> float | the float operator on floatOfInt of the int | -
+3.5.1 | op /(Vector2i, int) -> Vector2i | Vector2i.div.int(#0, #1), and alike for Vector3i, Vector4i | IntDivByZero
+3.5.1 | op %(Vector2i, int) -> Vector2i | Vector2i.mod.int(#0, #1), and alike for Vector3i, Vector4i | IntDivByZero
+3.5.1 | op /(Vector2i, Vector2i) -> Vector2i | Vector2i.div.Vector2i(#0, #1), and alike | IntDivByZero
+3.5.1 | op %(Vector2i, Vector2i) -> Vector2i | Vector2i.mod.Vector2i(#0, #1), and alike | IntDivByZero
+3.5.1 | op +(Vector2, Vector2), and the other arithmetic of the engine's types -> Vector2 | Vector2.add.Vector2(#0, #1), by the rule | -
+3.5.1 | op +(String, String), either a StringName -> String | ask text.concat(#0, #1) | -
+3.5.1 | op +(Array[T], Array[T]) -> Array[T] | direct array.concat(#0, #1) | -
+3.5.1 | op +(PackedByteArray, PackedByteArray) -> PackedByteArray | ask PackedByteArray.add.PackedByteArray(#0, #1), by the rule | -
+3.5.1 | op %(String, Array[T]) -> String | the texts of the items, then ask text.format(#0, ...) | FormatArgs
+3.5.1 | op %(String, T) -> String | ask text.format(#0, one item) | FormatArgs
+3.5.1 | op not(bool) -> bool | notBool(#0) | -
+3.5.1 | op and(bool, bool) -> bool | case #0 { true() -> #1, false() -> false } | -
+3.5.1 | op or(bool, bool) -> bool | case #0 { true() -> true, false() -> #1 } | -
+3.5.1 | op ==(int, int) -> bool | eqInt(#0, #1) | -
+3.5.1 | op ==(bool, bool) -> bool | eqBool(#0, #1) | -
+3.5.1 | op ==(float, float) -> bool | eqFloat(#0, #1) | -
+3.5.1 | op ==(int, float) -> bool | eqIntFloat(#0, #1) | -
+3.5.1 | op ==(E, E), E an enum without payloads -> bool | eqInt(enum.int(#0), enum.int(#1)) | -
+3.5.1 | op ==(E, int) -> bool | eqInt(enum.int(#0), #1), or eqIntFloat with a float | -
+3.5.1 | op ==(String, String), either a StringName -> bool | text.eq(#0, #1), a StringName first copied by text.of_name | -
+3.5.1 | op ==(Object, Object) -> bool | object.same(view Object(#0), view Object(#1)) | -
+3.5.1 | op ==(func, func) -> bool | handle.same(#0, #1) | -
+3.5.1 | op ==(Signal, Signal) -> bool | handle.same(#0, #1) | -
+3.5.1 | op ==(Task[T], Task[T]) -> bool | handle.same(#0, #1) | -
+3.5.1 | op ==(Vector2, Vector2), and the other types of the engine without identity -> bool | Vector2.eq.Vector2(#0, #1), by the rule | -
+3.5.1 | op ==(T?, None) -> bool | case borrow #0 { None() -> true, Some(x) -> false } | -
+3.5.1 | op ==(Variant, null) -> bool | variant.isNil(#0) | -
+3.5.1 | op ==(T, T), T with parts or a type parameter -> bool | direct value.eq(#0, #1) | -
+3.5.1 | op ==(Variant, T), T native -> bool | direct value.eq(#0, ask variant.of(copy #1)) | -
+3.5.1 | op !=(A, B) -> bool | notBool(A == B) | -
+3.5.1 | op <(int, int) -> bool | ltInt(#0, #1) | -
+3.5.1 | op <=(int, int) -> bool | leInt(#0, #1) | -
+3.5.1 | op <(float, float) -> bool | ltFloat(#0, #1) | -
+3.5.1 | op <=(float, float) -> bool | leFloat(#0, #1) | -
+3.5.1 | op <(int, float), <(float, int) -> bool | ltIntFloat(#0, #1), ltFloatInt(#0, #1) | -
+3.5.1 | op <=(int, float), <=(float, int) -> bool | leIntFloat(#0, #1), leFloatInt(#0, #1) | -
+3.5.1 | op <(E, E), E an enum without payloads -> bool | ltInt(enum.int(#0), enum.int(#1)) | -
+3.5.1 | op <(String, String) -> bool | text.less(#0, #1) | -
+3.5.1 | op <=(String, String) -> bool | notBool(text.less(#1, #0)) | -
+3.5.1 | op <(Vector2, Vector2), and the other types the engine orders -> bool | Vector2.lt.Vector2(#0, #1), by the rule | -
+3.5.1 | op <(T, T), T with parts or a type parameter -> bool | direct value.less(#0, #1) | -
+3.5.1 | op <=(T, T), T with parts or a type parameter -> bool | direct value.at_most(#0, #1) | -
+3.5.1 | op >(A, B), >=(A, B) -> bool | B < A, B <= A on the operands already evaluated | -
+3.5.1 | op in(T, Array[S]) -> bool | notBool(ltInt(direct array.find(#1, #0, 0), 0)) | -
+3.5.1 | op in(T, PackedInt32Array) -> bool | ask PackedInt32Array.has(#1, #0), by the rule | -
+3.5.1 | op in(T, [a, b]), a literal -> bool | evaluate #0, a, b into names, then == from left to right with or | -
+3.5.1 | op in(K, Dictionary[K, V]) -> bool | case direct dict.find(#1, #0) { None() -> false, Some(k) -> true } | -
+3.5.1 | op in(Variant, Dictionary) -> bool | ask dict.raw.has(#1, #0) | -
+3.5.1 | op in(String, String) -> bool | ask String.contains(#1, #0), by the rule | -
+3.5.1 | op in(StringName, Object) -> bool | ask object.handles(#1, #0) | ObjectFreed
+3.5.1 | op not in(A, B) -> bool | notBool(A in B) | -
+
+## T? and Result: every operand, a callback included, is evaluated before the case
+3.5.2.1 | T?.unwrap() -> T | case #0 { Some(x) -> x, None() -> raise UnwrapFailed } | UnwrapFailed
+3.5.2.1 | T?.expect(String) -> T | case #0 { Some(x) -> x, None() -> fail(ask rt.fail_with.K(site, #1)) } | ExpectFailed
+3.5.2.1 | T?.unwrap_or(T) -> T | case #0 { Some(x) -> x, None() -> #1 } | -
+3.5.2.1 | T?.unwrap_or_else(func() -> T) -> T | case #0 { Some(x) -> x, None() -> value(#1) } | -
+3.5.2.1 | T?.map(func(T) -> U) -> U? | case #0 { Some(x) -> make U? Some(value(#1, x)), None() -> make U? None } | -
+3.5.2.1 | T?.and_then(func(T) -> U?) -> U? | case #0 { Some(x) -> value(#1, x), None() -> make U? None } | -
+3.5.2.1 | T?.or_else(func() -> T?) -> T? | case #0 { Some(x) -> make T? Some(x), None() -> value(#1) } | -
+3.5.2.1 | T?.or(T?) -> T? | case #0 { Some(x) -> make T? Some(x), None() -> #1 } | -
+3.5.2.1 | T?.filter(func(T) -> bool) -> T? | case #0 { Some(x) -> case value(#1, copy x) { true() -> make T? Some(x), false() -> make T? None }, None() -> make T? None } | -
+3.5.2.1 | T?.ok_or(E) -> Result[T, E] | case #0 { Some(x) -> make Ok(x), None() -> make Err(#1) } | -
+3.5.2.1 | T?.ok_or_else(func() -> E) -> Result[T, E] | case #0 { Some(x) -> make Ok(x), None() -> make Err(value(#1)) } | -
+3.5.2.1 | T??.flatten() -> T? | case #0 { Some(x) -> x, None() -> make T? None } | -
+3.5.2.1 | Result[T, E].unwrap() -> T | case #0 { Ok(x) -> x, Err(e) -> raise UnwrapFailed } | UnwrapFailed
+3.5.2.1 | Result[T, E].expect(String) -> T | case #0 { Ok(x) -> x, Err(e) -> fail(ask rt.fail_with.K(site, #1)) } | ExpectFailed
+3.5.2.1 | Result[T, E].unwrap_or(T) -> T | case #0 { Ok(x) -> x, Err(e) -> #1 } | -
+3.5.2.1 | Result[T, E].unwrap_or_else(func(E) -> T) -> T | case #0 { Ok(x) -> x, Err(e) -> value(#1, e) } | -
+3.5.2.1 | Result[T, E].map(func(T) -> U) -> Result[U, E] | case #0 { Ok(x) -> make Ok(value(#1, x)), Err(e) -> make Err(e) } | -
+3.5.2.1 | Result[T, E].and_then(func(T) -> Result[U, E]) -> Result[U, E] | case #0 { Ok(x) -> value(#1, x), Err(e) -> make Err(e) } | -
+3.5.2.1 | Result[T, E].or_else(func(E) -> Result[T, F]) -> Result[T, F] | case #0 { Ok(x) -> make Ok(x), Err(e) -> value(#1, e) } | -
+3.5.2.1 | Result[T, E].map_err(func(E) -> F) -> Result[T, F] | case #0 { Ok(x) -> make Ok(x), Err(e) -> make Err(value(#1, e)) } | -
+3.5.2.1 | Result[T, E].ok() -> T? | case #0 { Ok(x) -> make T? Some(x), Err(e) -> make T? None } | -
+3.5.2.1 | Result[T, E].err() -> E? | case #0 { Ok(x) -> make E? None, Err(e) -> make E? Some(e) } | -
+
+## Array[T]; a bare Array is Array[Variant] here, with the differences of 3.5.2 point 2
+# i' is indexFrom(#1, @array.size(#0)).
+4.5.1 | Array[T][i] -> T | copy @array.at(#0, i') | IndexOutOfRange ElementType
+4.5.1 | Array[T][i] = v -> () | swapIn array.at(#0, i', v) | IndexOutOfRange ReadOnly
+4.4.4 | Array[P][i], P a packed array -> P | ask packed.item(#0, i') | IndexOutOfRange ElementType
+4.5.1 | Array[T].get(i) -> T? | direct array.get(#0, #1) | ElementType
+4.5.1 | Array[T].set(i, T) -> () | as a[i] = v | IndexOutOfRange ReadOnly
+3.5.2.2 | Array[T].size() -> int | @array.size(#0) | -
+3.5.2.2 | Array[T].is_empty() -> bool | eqInt(@array.size(#0), 0) | -
+3.5.2.2 | Array[T].clear() -> () | ask array.swap_all(#0, ask array.new()); the old items go with the result | ReadOnly
+3.5.2.2 | Array[T].hash() -> int | direct value.hash(#0) | -
+4.5.1 | Array[T].assign(Array[S]) -> () | direct array.assign(#0, #1) | ReadOnly ElementType
+3.5.2.2 | Array[T].append(T), push_back(T) -> () | ask array.push(#0, #1) | ReadOnly
+3.5.2.2 | Array[T].push_front(T) -> () | ask array.insert(#0, 0, #1) | ReadOnly
+4.5.1 | Array[T].append_array(Array[S]) -> () | direct array.append_array(#0, #1) | ReadOnly ElementType
+4.5.1 | Array[T].resize(int) -> int | direct array.resize(#0, #1), then 0 | ReadOnly ResizeNegative NoDefault
+4.5.1 | Array[T].insert(int, T) -> int | ask array.insert(#0, i', #2), then 0 | ReadOnly IndexOutOfRange
+4.5.1 | Array[T].remove_at(int) -> () | ask array.remove(#0, i') | ReadOnly IndexOutOfRange
+4.5.1 | Array[T].fill(T) -> () | direct array.fill(#0, #1) | ReadOnly
+4.5.1 | Array[T].erase(S) -> () | direct array.erase(#0, #1) | ReadOnly
+4.5.1 | Array[T].front() -> T | direct array.item(#0, 0) | EmptyContainer
+4.5.1 | Array[T].back() -> T | direct array.item(#0, -1) | EmptyContainer
+4.5.1 | Array[T].pick_random() -> T | direct array.item(#0, ask rand.below(@array.size(#0))) | EmptyContainer
+4.5.1 | Array[T].find(S, int = 0) -> int | direct array.find(#0, #1, #2) | -
+4.5.1 | Array[T].rfind(S, int = -1) -> int | direct array.rfind(#0, #1, #2) | -
+4.5.1 | Array[T].find_custom(func(T) -> bool, int = 0) -> int | direct array.find_custom(#0, #1, #2) | -
+4.5.1 | Array[T].rfind_custom(func(T) -> bool, int = -1) -> int | direct array.rfind_custom(#0, #1, #2) | -
+4.5.1 | Array[T].count(S) -> int | direct array.count(#0, #1) | -
+4.5.1 | Array[T].has(S) -> bool | notBool(ltInt(direct array.find(#0, #1, 0), 0)) | -
+4.5.1 | Array[T].pop_back() -> T? | direct array.pop(#0, -1) | ReadOnly
+4.5.1 | Array[T].pop_front() -> T? | direct array.pop(#0, 0) | ReadOnly
+4.5.1 | Array[T].pop_at(int) -> T | ask array.remove(#0, i') | ReadOnly IndexOutOfRange
+4.5.1 | Array[T].sort() -> () | direct array.sort(#0) | ReadOnly
+4.5.1 | Array[T].sort_custom(func(T, T) -> bool) -> () | direct array.sort_custom(#0, #1) | ReadOnly
+4.5.1 | Array[T].shuffle() -> () | direct array.shuffle(#0) | ReadOnly
+4.5.1 | Array[T].reverse() -> () | direct array.reverse(#0) | ReadOnly
+4.5.1 | Array[T].bsearch(T, bool = true) -> int | direct array.bsearch(#0, #1, #2) | -
+4.5.1 | Array[T].bsearch_custom(T, func(T, T) -> bool, bool = true) -> int | direct array.bsearch_custom(#0, #1, #2, #3) | -
+4.5.1 | Array[T].duplicate(bool = false) -> Array[T] | ask array.duplicate(#0), or direct value.deep_copy(#0) for true | -
+4.5.1 | Array[T].duplicate_deep(int = 1) -> Array[T] | direct value.deep_copy_resources(#0, #1) | -
+4.5.1 | Array[T].slice(int, int = size(), int = 1, bool = false) -> Array[T] | direct array.slice(#0, #1, #2, #3, #4) | StepZero
+4.5.1 | Array[T].map(func(T) -> U) -> Array[U] | direct array.map(#0, #1) | -
+4.5.1 | Array[T].filter(func(T) -> bool) -> Array[T] | direct array.filter(#0, #1) | -
+4.5.1 | Array[T].any(func(T) -> bool) -> bool | direct array.any(#0, #1) | -
+4.5.1 | Array[T].all(func(T) -> bool) -> bool | direct array.all(#0, #1) | -
+4.5.1 | Array[T].reduce(func(U, T) -> U, U) -> U | direct array.reduce(#0, #1, #2) | -
+4.5.1 | Array[T].reduce(func(T, T) -> T) -> T | direct array.reduce_first(#0, #1) | EmptyContainer
+4.5.1 | Array[T].min(), max() -> T | direct array.extreme(#0, false), direct array.extreme(#0, true) | EmptyContainer
+4.4.4 | Array[T].make_read_only() -> () | ask array.freeze(#0) | -
+3.5.2.2 | Array[T].is_read_only() -> bool | notBool(@array.writable(#0)) | -
+3.5.2.2 | Array[T].is_typed(), is_same_typed(Array), get_typed_builtin(), get_typed_class_name(), get_typed_script() -> int | ask Array.is_typed(#0) and alike, by the rule | -
+3.2.1 | [a, b] -> Array[T] | evaluate a, b into names, ask array.new(), then ask array.push of each | -
+
+## Dictionary[K, V]
+4.5.1 | Dictionary[K, V][k] -> V | direct dict.at(#0, #1) | KeyMissing
+4.5.1 | Dictionary[K, V][k] = v -> () | direct dict.set(#0, #1, #2) | ReadOnly
+4.5.1 | Dictionary[K, V].set(K, V) -> bool | direct dict.set(#0, #1, #2), then true | ReadOnly
+4.3.2 | Dictionary[K, V][k] op= v -> () | direct dict.lock(#0, #1), direct dict.at with the key it gave, the operator, direct dict.set with it | KeyMissing ReadOnly
+4.5.1 | Dictionary[K, V].get(K) -> V? | direct dict.get(#0, #1) | -
+4.5.1 | Dictionary[K, V].get(K, V) -> V | case direct dict.get(#0, #1) { Some(x) -> x, None() -> #2 } | -
+4.5.1 | Dictionary[K, V].get_or_add(K, V) -> V | direct dict.get_or_put(#0, #1, #2) | ReadOnly
+4.5.1 | Dictionary[K, V].get_or_add(K) -> V | direct dict.get_or_add(#0, #1) | ReadOnly
+3.5.2.2 | Dictionary[K, V].size() -> int | @dict.size(#0) | -
+3.5.2.2 | Dictionary[K, V].is_empty() -> bool | eqInt(@dict.size(#0), 0) | -
+3.5.2.2 | Dictionary[K, V].clear() -> () | ask dict.swap_all(#0, ask dict.new()); the old entries go with the result | ReadOnly
+4.5.1 | Dictionary[K, V].assign(Dictionary[J, U]) -> () | direct dict.assign(#0, #1) | ReadOnly ElementType
+4.5.1 | Dictionary[K, V].sort() -> () | direct dict.sort(#0) | ReadOnly
+4.5.1 | Dictionary[K, V].merge(Dictionary[J, U], bool = false) -> () | direct dict.merge(#0, #1, #2) | ReadOnly ElementType
+4.5.1 | Dictionary[K, V].merged(Dictionary[J, U], bool = false) -> Dictionary[K, V] | direct dict.merge on ask dict.duplicate(#0) | ElementType
+4.5.1 | Dictionary[K, V].has(K) -> bool | case direct dict.find(#0, #1) { None() -> false, Some(k) -> true } | -
+4.5.1 | Dictionary[K, V].has_all(Array[K]) -> bool | direct dict.has_all(#0, #1) | -
+4.5.1 | Dictionary[K, V].find_key(S) -> K? | direct dict.find_key(#0, #1) | -
+4.5.1 | Dictionary[K, V].erase(K) -> bool | direct dict.erase(#0, #1) | ReadOnly
+3.5.2.2 | Dictionary[K, V].hash() -> int | direct value.hash(#0) | -
+3.5.2.2 | Dictionary[K, V].keys() -> Array[K] | direct dict.keys(#0) | -
+3.5.2.2 | Dictionary[K, V].values() -> Array[V] | direct dict.values(#0) | -
+4.5.1 | Dictionary[K, V].duplicate(bool = false) -> Dictionary[K, V] | ask dict.duplicate(#0), or direct value.deep_copy(#0) for true | -
+4.5.1 | Dictionary[K, V].duplicate_deep(int = 1) -> Dictionary[K, V] | direct value.deep_copy_resources(#0, #1) | -
+3.5.2.2 | Dictionary[K, V].recursive_equal(Dictionary, int) -> bool | ask Dictionary.recursive_equal(#0, #1, #2), by the rule | -
+4.4.4 | Dictionary[K, V].make_read_only() -> () | ask dict.freeze(#0) | -
+3.5.2.2 | Dictionary[K, V].is_read_only() -> bool | notBool(@dict.writable(#0)) | -
+3.5.2.2 | Dictionary[K, V].is_typed(), is_typed_key(), is_typed_value(), is_same_typed(Dictionary), is_same_typed_key(Dictionary), is_same_typed_value(Dictionary) -> bool | ask Dictionary.is_typed(#0) and alike, by the rule | -
+3.5.2.2 | Dictionary[K, V].get_typed_key_builtin(), get_typed_value_builtin(), get_typed_key_class_name(), get_typed_value_class_name(), get_typed_key_script(), get_typed_value_script() -> int | ask Dictionary.get_typed_key_builtin(#0) and alike, by the rule | -
+3.2.1 | {a: b} -> Dictionary[K, V] | evaluate a, b into names, ask dict.new(), then direct dict.set of each | -
+4.4.4 | Dictionary[k] -> Variant | ask dict.raw.get(#0, #1), None raises KeyMissing | KeyMissing
+4.4.4 | Dictionary[k] = v, set(Variant, Variant) -> bool | ask dict.raw.set(#0, #1, #2) | ReadOnly
+4.4.4 | Dictionary.has(Variant), get(Variant), erase(Variant) -> bool | ask dict.raw.has(#0, #1), ask dict.raw.get(#0, #1), ask dict.raw.erase(#0, #1) | ReadOnly
+
+## Packed arrays: P the array type, T its item type. Other methods follow the rule.
+4.5.1 | P[i] -> T | @packed.at(#0, i'), a String copied | IndexOutOfRange
+4.4.1 | P[i] = v -> () | swapIn packed.at(#0, i', #2), the value first brought to the item's width by wrapUint8, wrapInt32 or float32 | IndexOutOfRange
+4.5.1 | P.get(int) -> T | as P[i] | IndexOutOfRange
+4.5.1 | P.set(int, T) -> () | as P[i] = v | IndexOutOfRange
+4.5.1 | P.size() -> int | @packed.size(#0) | -
+4.5.1 | P.append(T), push_back(T) -> bool | ask packed.push(#0, #1) | -
+4.5.1 | P.insert(int, T) -> int | ask packed.insert(#0, i', #2) | IndexOutOfRange
+4.5.1 | P.remove_at(int) -> () | ask packed.remove(#0, i') | IndexOutOfRange
+4.5.1 | P.resize(int) -> int | ask packed.resize(#0, #1) | ResizeNegative
+4.5.1 | P.slice(int, int = size()) -> P | ask PackedByteArray.slice(#0, #1, #2) and alike, by the rule, with the ends brought into range | -
+4.5.1 | P(P) -> P | ask packed.copy(#0) | -
+4.5.1 | P(Array) -> P | direct packed.from_array(#0) | ElementType
+4.5.1 | P() -> P | ask packed.new() | -
+
+## Texts
+4.5.1 | String[i] -> String | ask text.at(#0, #1) | IndexOutOfRange
+4.5.1 | String.length() -> int | text.length(#0) | -
+
+## Loops
+4.5.2 | for x in int -> () | join over a counter from 0 | -
+4.5.2 | for x in range(...) -> () | join over a counter, rangeHas(i, end, step), without an array | StepZero
+4.5.2 | for x in String -> () | join over a counter, ask text.at(#0, i) | -
+4.5.2 | for x in Array[T] -> () | join over a counter, @array.size and copy @array.at read again each round | ElementType
+4.5.2 | for x in P, a packed array -> () | join over a counter, @packed.size and @packed.at read again each round | -
+4.5.2 | for x in Dictionary[K, V] -> () | direct dict.keys(#0), then as an array | -
+4.5.2 | for x in Object -> () | dispatch of _iter_init, _iter_next and _iter_get, or ask object.call for an object known by its class only, with a new array of one item each round | BoxChanged ObjectFreed
+4.5.2 | for x: T in source, an item of another type -> () | the conversion, or the test as x as T, None raises CastFailed | CastFailed
+
+## Global functions
+3.5.3 | PI, TAU, INF, NAN -> float | the literal | -
+3.5.3 | len(String) -> int | text.length(#0) | -
+3.5.3 | len(Array[T]), len(Dictionary[K, V]), len(P) -> int | @array.size(#0), @dict.size(#0), @packed.size(#0) | -
+3.5.3 | char(int) -> String | ask text.char(#0) | CharCode
+3.5.3 | ord(String) -> int | ask text.ord(#0) | OrdLength
+3.5.3 | str(a, b, ...) -> String | direct value.text of each, joined by ask text.concat | those of _to_string
+3.5.3 | print(a, b, ...) -> () | the text of str, then ask rt.print | those of _to_string
+3.5.3 | print_debug(a, b, ...) -> () | the text of str, then ask rt.print_debug(site, ...) | those of _to_string
+3.5.3 | print_stack() -> () | ask rt.print_stack(site) | -
+3.5.3 | get_stack() -> Array | ask rt.stack(site) | -
+3.5.3 | print_rich(a, ...), printerr(a, ...), printraw(a, ...), print_verbose(a, ...), push_error(a, ...), push_warning(a, ...) -> () | the text of str, then ask util.print_rich and alike, by the rule | -
+3.5.3 | printt(a, ...), prints(a, ...) -> () | the texts with a tab or a space between, then ask rt.print | -
+3.5.3 | is_instance_valid(x) -> bool | @rt.object_alive(#0), false for None | -
+3.5.3 | weakref(Object) -> WeakRef | ask object.weakref(#0) | ObjectFreed
+3.5.3 | floor(T), ceil(T), round(T), abs(T), sign(T) -> T | on an int #0, or util.absi, util.signi; on a float util.floorf and alike; on a vector Vector2.floor and alike, by the rule | -
+3.5.3 | floori(float), ceili(float), roundi(float) -> int | intOfFloat(util.floorf(#0)) and alike | FloatToInt
+3.5.3 | min(a, b, ...), max(a, b, ...) -> int | util.mini, util.maxi, or util.minf, util.maxf with every int widened, from left to right | -
+3.5.3 | clamp(T, T, T) -> T | util.clampi or util.clampf; on a vector Vector2.clamp, by the rule | -
+3.5.3 | wrap(T, T, T) -> T | util.wrapi or util.wrapf | -
+3.5.3 | posmod(int, int) -> int | posmodInt(#0, #1) | IntDivByZero
+3.5.3 | lerp(T, T, float) -> T | util.lerpf; on a vector, color, quaternion, basis or transform Vector2.lerp and alike, by the rule | -
+3.5.3 | snapped(float, float) -> float | snapFloat(#0, #1) | -
+3.5.3 | snapped(int, int), snappedi(x, step) -> int | intOfFloat(snapFloat(#0, #1)), both widened first | FloatToInt
+3.5.3 | snapped(Vector2, Vector2), and the other vectors -> Vector2 | Vector2.snapped, by the rule | -
+3.5.3 | range(int, int, int) as a value -> Array[int] | direct array.range(#0, #1, #2) | StepZero
+3.5.3 | typeof(Variant) -> int | ask variant.kind(#0) | -
+3.5.3 | type_convert(Variant, int), var_to_str(Variant), str_to_var(String), var_to_bytes(Variant), bytes_to_var(PackedByteArray), var_to_bytes_with_objects(Variant), bytes_to_var_with_objects(PackedByteArray), hash(Variant), is_same(Variant, Variant) -> Variant | ask util.type_convert and alike, by the rule | -
+3.5.3 | instance_from_id(int) -> Object? | ask util.instance_from_id(#0), by the rule | -
+4.1.1 | assert(bool, String = "") -> () | case #0 { true() -> values(), false() -> fail(ask rt.fail_with.K(site, #1)) } | AssertFailed
+4.1.1 | breakpoint -> () | ask rt.break(site) | -
+
+## Function values, signals and tasks
+3.3 | f(...), obj.f(...) -> R | direct, or dispatch of the slot | CallDepth BindingTerminated
+3.3 | func(...).call(...) -> R | value(#0, ...) | those of the function
+3.3 | func(...).callv(Array[T]) -> R | ask array.duplicate(#1), then a case on its size, whose arms copy the fixed arguments and take the tail by ask array.rest; value(#0, ...) | CallArgs
+3.3 | func(...).bind(...) -> func(...) | ask func.new.f of an entry that takes #0 and the arguments | -
+3.3 | obj.m as a value -> func(...) | ask func.method.C.m(#0) | -
+3.3 | x.m as a value, x no object -> func(...) | ask func.new.f of an entry that takes #0 | -
+3.3 | C.m, C.new as a value -> func(...) | ask func.new.f, without captures | -
+3.3 | Callable.call(...), callv(Array) -> Variant | ask callable.call(#0, the arguments as an array), ask callable.callv(#0, #1) | those of the call
+3.3 | Callable.bind(...), and the other methods of Callable -> Callable | ask Callable.bindv(#0, ...) and alike, by the rule | -
+3.4.1 | Signal[P].connect(func(...), int = 0) -> () | ask signal.connect(#0, #1, #2), signal.connect_async for an async method | ConnectFailed BindingTerminated
+3.4.1 | Signal[P].disconnect(func(...)) -> () | ask signal.disconnect(#0, #1) | ConnectFailed BindingTerminated
+3.4.1 | Signal[P].is_connected(func(...)) -> bool | ask signal.connected(#0, #1) | -
+3.4.1 | Signal[P].emit(...) -> () | ask signal.emit(#0, make P(...)) | BindingTerminated
+3.4.1 | Signal.connect(Callable), and the other methods of a bare Signal -> int | ask Signal.connect(#0, #1, #2) and alike, by the rule | -
+3.4.2 | await Task[R] -> R | await(ask task.wait(#0)), case on Answer | those of the task
+3.4.2 | await Signal[P] -> P | await(ask signal.wait(#0)), case on Answer | SignalSourceGone
+3.4.2 | await Signal -> Variant | await(ask signal.wait_raw(#0)), case on Answer | SignalSourceGone
+3.4.2 | Task[R].cancel() -> () | ask task.cancel(#0, self or None) | TaskNotOwner ForeignThread
+3.4.2 | Task[R].detach() -> () | ask task.detach(#0, self) | TaskNotOwner BindingTerminated ForeignThread
+3.4.2 | Task[R].settled() -> Task[Settled[R]] | ask task.settled(#0) | ForeignThread
+3.4.2 | Task.of(Signal[P]) -> Task[P] | ask task.of(#0) | SignalSourceGone ConnectFailed
+3.4.2 | Task.delay(float) -> Task[void] | ask task.delay(#0) | DelaySeconds
+3.4.2 | Task.all(Array[Task[R]]) -> Task[void] | ask task.all(direct array.as_tasks(#0)) | ForeignThread
+3.4.2 | Task.any(Array[Task[R]]) -> Task[int] | ask task.any(direct array.as_tasks(#0)) | EmptyTasks ForeignThread
+
+## Objects, scenes and resources
+5.1.2 | C.new(...) -> C | direct of the constructor entry, each member configured in turn, ask object.deliver | StaticFailed RequiredMissing BindingTerminated
+5.1.2 | Node.new(), and the other engine classes -> Node | ask engine.new.Node() | -
+5.1.2 | PackedScene[T].instantiate(...) -> T | ask scene.instantiate(#0, the arguments as an array), configure, ask object.deliver | RequiredMissing NullFromEngine
+6.2 | obj.m(...), m of the engine -> R | ask engine.call.Class.method(#0, ...), each int checked by fitsInt where the parameter is narrower | ObjectFreed NullFromEngine NarrowInt
+6.2 | Class.m(...), static, and singletons -> R | ask engine.call.Class.method(...), ask engine.singleton.Name() for the receiver | NullFromEngine NarrowInt
+6.2 | obj.p, obj.p = v, p a property of the engine -> T | the getter and setter, as a method | ObjectFreed NullFromEngine NarrowInt
+6.2 | Class.try_m(...) -> Result[T, Error] | ask engine.try.Class.method(...), which reads the error code itself | -
+6.2 | obj.free() -> () | ask engine.free(#0) | ObjectFreed FreeRefused
+2.6.1 | WeakRef.get_ref() -> T? | ask object.weakref_get(#0) | -
+6.3.2 | obj.call(name, ...), callv(name, Array) -> Variant | ask object.call(#0, #1, the arguments as an array) | ObjectFreed CallArgs
+6.3.2 | obj.get(name) -> Variant | ask object.get(#0, #1) | ObjectFreed
+6.3.2 | obj.set(name, Variant) -> () | ask object.set(#0, #1, #2) | ObjectFreed
+6.3.1 | node.rpc(name, ...), rpc_id(int, name, ...) -> () | ask engine.call.Class.method(#0, ...) with the arguments as an array | ObjectFreed CallArgs
+6.6.2 | $Path, %Unique, get_node(path) -> T | ask node.get(#0, #1) | ObjectFreed NodeMissing
+6.6.2 | get_node_or_null(path) -> T? | ask node.find(#0, #1) | ObjectFreed
+6.6.2 | get_parent(), get_owner(), the same with @parent and @owner -> T? | ask node.parent(#0), ask node.owner(#0) | ObjectFreed NodeMissing
+6.6.2 | an autoload or $/root/X -> T | ask autoload.Name() | AutoloadMissing
+6.6.3 | preload(path) -> T | ask resource.preloaded(#0) | -
+6.6.3 | load(path) -> Resource? | ask resource.load(#0) | -
+6.6.3 | obj.duplicate(...), duplicate_deep(...) -> T | ask engine.call.Class.method(#0, ...), ask object.deliver | ObjectFreed RequiredMissing
+6.6.3 | PackedScene[T].pack(T) -> Error | ask scene.pack(#0, #1) | ObjectFreed
+2.1.4 | E as a value -> Dictionary[String, E] | @const.C.k() | -
