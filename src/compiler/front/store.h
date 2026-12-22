@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -23,9 +24,23 @@ struct Asked {
 };
 
 struct Result {
+	// Of an item in a cycle, the hash of the inputs of all of them, in the order of `cycle`.
 	base::Fingerprint input;
 	// Without `text` and `name`, whose answers never change.
+	//
+	// Of an item in a cycle: for each of them, in the order of `cycle`, what its own call
+	// asked before the item for which it waits, and then what the call for the cycle
+	// asked. While all of that stays the same they wait for each other as before.
 	std::vector<Asked> asked;
+	// The items of the cycle that it stands in, each waiting for the next and the last for
+	// the first. Empty for any other result.
+	std::vector<wire::Item> cycle;
+	// It is of a body, and the call for its file worked it out. `asked` is what that call
+	// asked, which tells when the result is right, but not what the item's own call would
+	// ask. So nothing follows about what this item waits for: where one of the questions
+	// leads to an item that waits already, or cannot be answered, the item's own call has
+	// to be made.
+	bool of_file = false;
 	wire::Bytes answer;
 	wire::Bytes said;
 	// The last state in which it was known to be right.
@@ -43,10 +58,11 @@ public:
 	void put_item(wire::Bytes p_item, std::shared_ptr<const Result> p_result);
 	const Result *file(uint32_t p_file) const;
 	void put_file(uint32_t p_file, std::shared_ptr<const Result> p_result);
-	const Result *saved(uint32_t p_file) const;
-	void put_saved(uint32_t p_file, std::shared_ptr<const Result> p_result);
+	// Of a scene or resource file, or without one of the autoloads.
+	const Result *saved(std::optional<uint32_t> p_file) const;
+	void put_saved(std::optional<uint32_t> p_file, std::shared_ptr<const Result> p_result);
 
-	// Drops the results of files that are gone.
+	// Drops the results of files that are gone, and of the items in them.
 	void retain(const std::vector<uint32_t> &p_files);
 	size_t heap_bytes() const;
 
@@ -56,7 +72,7 @@ private:
 	};
 	std::unordered_map<wire::Bytes, std::shared_ptr<const Result>, BytesHash> items_;
 	std::unordered_map<uint32_t, std::shared_ptr<const Result>> files_;
-	std::unordered_map<uint32_t, std::shared_ptr<const Result>> saved_;
+	std::unordered_map<std::optional<uint32_t>, std::shared_ptr<const Result>> saved_;
 };
 
 } // namespace petrichor::compiler::front
