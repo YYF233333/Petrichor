@@ -11,6 +11,14 @@ The directories follow the chapters of the spec. `lib` holds classes that every
 program can use. The spec is the only authority: where a run gives something
 else, the program or the case is wrong only if the text says so.
 
+A first line with `Godot 4.8` in the place of the rules says that nobody worked
+out the results from the specification: they are what Godot 4.8 prints for the
+same program in GDScript.
+
+The programs whose names begin with `tables` have many values for the built-in
+functions. Their text without each `@reflect` is GDScript too, and
+`python tests/cases/godot.py GODOT WORK` runs them in Godot and compares.
+
 `python tests/cases/index.py` checks the form of the cases, names the rules
 without one, and says which rules read differently since the cases were worked
 out (`rules.txt`).

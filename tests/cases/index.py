@@ -33,6 +33,7 @@ NEEDS = " needs Godot"
 WRITTEN = " written with CR LF"
 APART = "#> each case is a program"
 ADDRESS = r"\d(?:\.\d+)+(?:[a-z]\d*)*"
+GODOT = "Godot 4.8"
 FAILURE = re.compile(r"! (\w+|\?) at `([^`]+)`")
 REFUSAL = re.compile(r"([a-z_]+) at `([^`]+)`")
 
@@ -126,9 +127,9 @@ def cases():
                 continue
             if line.startswith("#>"):
                 body = line[2:]
-                head = re.fullmatch(rf" ((?:{ADDRESS} ?)+): (.+)", body)
+                head = re.fullmatch(rf" ((?:{ADDRESS} ?)+|{GODOT}): (.+)", body)
                 if head or not case:
-                    case = [path, number, head[1].split() if head else [], head[2] if head else "", [], whole[0]]
+                    case = [path, number, [head[1]] if head and head[1] == GODOT else head[1].split() if head else [], head[2] if head else "", [], whole[0]]
                     if head and len(whole) > 1:
                         whole.pop(0)
                     found.append(case)
@@ -237,7 +238,7 @@ def main(accept):
         errors += malformed(case, code[case[5]], refused[case[5]])
         for a in case[2]:
             count[a] += 1
-            if a not in spec:
+            if a not in spec and a != GODOT:
                 errors.append(f"{path.relative_to(HERE).as_posix()}:{case[1]}: the spec has no rule {a}")
     reasons = table("none.txt")
     errors += [f"none.txt: the spec has no rule {a}" for a in reasons if a not in spec]
