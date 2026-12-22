@@ -217,3 +217,20 @@ func from_data[T: ToVariant](x: T) -> Variant:
 func layered[T: Native & NativeKey & Ord](x: T?) -> Variant:
 	encodes[T?](x)
 	return to_engine_too[T?](x)  #! lacks at `T?`
+
+
+#> 3.1.1.3d: into a nullable Variant, where the new layer goes must not hang on the type put in
+func one_layer[T: Native](x: T) -> Variant?:
+	return x
+
+func kept_layer[T: Native](x: T?) -> Variant?:
+	return x  #! mismatch at `x`
+
+func new_layer[T: Native](x: T?) -> Variant??:
+	return x  #! mismatch at `x`
+
+func object_kept[T: Node](x: T?) -> Variant?:
+	return x
+
+func object_new[T: Node](x: T?) -> Variant??:
+	return x

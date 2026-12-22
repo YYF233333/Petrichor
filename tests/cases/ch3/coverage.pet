@@ -11,7 +11,7 @@ struct Flags:
 	var b: bool = false
 
 
-#> 3.8.2a 3.8.3d: enums, `T?`, Results and ends of tasks need a branch for every case
+#> 3.8.2a 3.8.3f: enums, `T?`, Results and ends of tasks need a branch for every case
 func needs_all(d: Dir, e: Event, o: int?, r: Result[int, String]) -> void:
 	match d:  #! not_exhaustive at `d`
 		Dir.UP: pass
@@ -46,7 +46,7 @@ func guards(o: int?, d: Dir, down: Dir) -> void:
 		down: pass
 
 
-#> 3.8.3b 3.8.3d 3.8.3f: the parts count together, not each for itself
+#> 3.8.3b 3.8.3f 3.8.3g: the parts count together, not each for itself
 func parts(e: Event, o: bool??, pair: Result[bool, bool]) -> void:
 	match e:  #! not_exhaustive at `e`
 		Event.None_: pass
@@ -71,7 +71,7 @@ func parts(e: Event, o: bool??, pair: Result[bool, bool]) -> void:
 		Ok(false), Err(true): pass
 
 
-#> 3.8.3f 3.8.3c: a type within itself is covered by a branch for the rest of it
+#> 3.8.3g 3.8.3e: a type within itself is covered by a branch for the rest of it
 func endless(c: Chain) -> void:
 	match c:
 		Chain.End: pass
@@ -79,6 +79,49 @@ func endless(c: Chain) -> void:
 	match c:  #! not_exhaustive at `c`
 		Chain.End: pass
 		Chain.Link(tail = Chain.End): pass
+
+
+enum Digit { D0, D1, D2, D3, D4, D5, D6, D7, D8, D9 }
+
+enum Five { ALL(a: Digit, b: Digit, c: Digit, d: Digit, e: Digit) }
+
+enum Six { ALL(a: Digit, b: Digit, c: Digit, d: Digit, e: Digit, f: Digit) }
+
+struct Row:
+	var a: Digit
+	var b: Digit
+	var c: Digit
+	var d: Digit
+	var e: Digit
+	var f: Digit
+
+
+#> 3.8.3d: 100,000 kinds of values are told apart; beyond that only a branch for everything counts as the rest
+func at_the_limit(v: Five) -> void:
+	match v:
+		Five.ALL(a = Digit.D0, b = Digit.D0, c = Digit.D0, d = Digit.D0, e = Digit.D0): pass
+		Five.ALL(..): pass
+
+func beyond(v: Six) -> void:
+	match v:  #! not_exhaustive at `v`
+		Six.ALL(a = Digit.D0, b = Digit.D0, c = Digit.D0, d = Digit.D0, e = Digit.D0, f = Digit.D0): pass
+		Six.ALL(..): pass
+	match v:
+		Six.ALL(a = Digit.D0, b = Digit.D0, c = Digit.D0, d = Digit.D0, e = Digit.D0, f = Digit.D0): pass
+		_: pass
+	match v:
+		Six.ALL(a = Digit.D0, b = Digit.D0, c = Digit.D0, d = Digit.D0, e = Digit.D0, ..): pass
+		Six.ALL(..): pass
+
+func row(v: Row) -> int:  #! no_return at `row`
+	match v:
+		Row(a = Digit.D0, b = Digit.D0, c = Digit.D0, d = Digit.D0, e = Digit.D0, f = Digit.D0): return 1
+		Row(..): return 2
+
+func row_with_rest(v: Row) -> int:
+	match v:
+		Row(a = Digit.D0, b = Digit.D0, c = Digit.D0, d = Digit.D0, e = Digit.D0, f = Digit.D0): return 1
+		var other: return other.a
 
 
 #> 3.8.2c: other types need not be covered, and whether they are shows in what follows
