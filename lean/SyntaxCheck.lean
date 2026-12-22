@@ -187,6 +187,7 @@ def record (bytes : ByteArray) : Option String :=
   | 6 => input item Get.item rest
   | 7 => input cycle Get.cycle rest
   | 8 => input file Get.file rest
+  | 9 => input probe Get.probe rest
   | code => tree code rest
 
 /-! ## A run -/

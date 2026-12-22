@@ -286,6 +286,54 @@ void CallInput::option(const Piece &p_piece, NodeIndex p_node) {
 	}
 }
 
+void CallInput::place(const Piece &p_piece, NodeIndex p_node) {
+	const SyntaxTree &tree = p_piece.file.tree;
+	const TokenIndex first = tree.begin_token(p_piece.root);
+	word(p_node - p_piece.root);
+	word(tree.begin_token(p_node) - first);
+	word(tree.end_token(p_node) - first);
+	word(child_of_kind(tree, p_node, NodeKind::Error) != NO_NODE);
+}
+
+void CallInput::typing(const Piece &p_declaration, NodeIndex p_param) {
+	const SyntaxTree &tree = p_declaration.file.tree;
+	const NodeIndex node = p_param == NO_NODE ? p_declaration.root : p_param;
+	NodeIndex type = NO_NODE;
+	NodeIndex value = NO_NODE;
+	switch (tree.kind(node)) {
+		case NodeKind::VarDecl:
+		case NodeKind::ConstDecl:
+			type = tree.slot(node, slot::Var::Type);
+			value = tree.slot(node, slot::Var::Initializer);
+			break;
+		case NodeKind::Param:
+			type = tree.slot(node, slot::Param::Type);
+			value = tree.slot(node, slot::Param::Default);
+			break;
+		case NodeKind::Field:
+			type = tree.slot(node, slot::Field::Type);
+			break;
+		case NodeKind::FuncDecl:
+			type = tree.slot(node, slot::Func::Return);
+			break;
+		default:
+			break;
+	}
+	if (type != NO_NODE) {
+		word(0);
+		this->tree(p_declaration, type);
+	} else if (value != NO_NODE) {
+		word(1);
+		this->tree({ p_declaration.file, p_declaration.names, value }, value);
+	} else {
+		word(2);
+		word(p_param != NO_NODE);
+		if (p_param != NO_NODE) {
+			place(p_declaration, p_param);
+		}
+	}
+}
+
 void CallInput::type_params(const Piece &p_declaration) {
 	const SyntaxTree &tree = p_declaration.file.tree;
 	NodeIndex owner = p_declaration.root;
@@ -376,10 +424,7 @@ void CallInput::params(const Piece &p_declaration) {
 			continue;
 		}
 		words_[count]++;
-		word(param - root);
-		word(tree.begin_token(param) - first);
-		word(tree.end_token(param) - first);
-		word(child_of_kind(tree, param, NodeKind::Error) != NO_NODE);
+		place(p_declaration, param);
 		const TokenIndex name = name_token(tree, p_declaration.file.tokens, param);
 		word(name != NO_TOKEN);
 		if (name != NO_TOKEN) {

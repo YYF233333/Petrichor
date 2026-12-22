@@ -27,8 +27,9 @@ inductive Typing where
   | written (t : TypeExpr)
   /-- By what it is initialized with, or the default of the parameter. -/
   | inferred (e : Expr)
-  /-- Neither is there: a result without `->`, a parameter with only a name. -/
-  | omitted
+  /-- Neither is there: a result without `->`, a parameter with only a name. The
+  node of a parameter is given, as nothing else tells where it stands. -/
+  | omitted (param : Option Loc)
 
 /-- A parameter without its default, which is a body of the function
 (`Role.default`). It is no tree, as that would lack a part. -/
@@ -127,6 +128,18 @@ def Item.piece : (i : Item) → i.Source → Out.Piece
   | .base d, _ | .params d, _ | .cls d, _ | .iface d, _ | .type d _, _ | .required d, _ => .decl d
   | .body b, _ => .body b
   | .loaded file, _ => .decl ⟨file, 0⟩
+
+/-- The trees of a piece, as its own call gets them. -/
+def _root_.Out.Piece.Source : Out.Piece → Type
+  | .decl _ => Head
+  | .body b => b.role.Tree
+
+/-- What the editor asks about: a node of a piece, by its id there, which can be
+that of a parameter of a head. -/
+structure ProbeInput where
+  piece  : Out.Piece
+  source : piece.Source
+  node   : UInt32
 
 namespace DeclView
 variable (v : DeclView)

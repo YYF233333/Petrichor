@@ -68,17 +68,23 @@ def block : Form Block := tree Stmt.rawPart
 def params : Form Params := tree Param.rawPart
 def annotation : Form Annotation := tree Annotation.raw
 
+/-- A node, where it stands for its place alone. -/
+def loc : Codec Loc :=
+  (Codec.word.pair (Codec.word.pair (Codec.word.pair .bool))).iso
+    (fun (id, first, stop, damaged) => ⟨id, first, stop, damaged⟩)
+    (fun l => (l.id, l.first, l.stop, l.damaged)) (fun _ => rfl)
+
 /-- How the type is given, then the tree if there is one. -/
 def typing : Form Typing where
-  words | .written _, b => Codec.putWord 0 b | .inferred _, b => Codec.putWord 1 b | .omitted, b => Codec.putWord 2 b
-  trees | .written t => [t.raw] | .inferred e => [e.raw] | .omitted => []
+  words
+    | .written _, b => Codec.putWord 0 b
+    | .inferred _, b => Codec.putWord 1 b
+    | .omitted param, b => loc.option.put param (Codec.putWord 2 b)
+  trees | .written t => [t.raw] | .inferred e => [e.raw] | .omitted _ => []
 
 /-- The words of a parameter: its node, its name with the token, and whether it
 has a default, is written `= ...` and is the rest. -/
 def paramWords : Codec (Loc × Option Ident × Bool × Bool × Bool) :=
-  let loc := (Codec.word.pair (Codec.word.pair (Codec.word.pair .bool))).iso
-    (fun (id, first, stop, damaged) => Loc.mk id first stop damaged)
-    (fun l => (l.id, l.first, l.stop, l.damaged)) (fun _ => rfl)
   let ident := (Codec.word.pair .word).iso (fun (name, token) => Ident.mk name token)
     (fun i => (i.name, i.token)) (fun _ => rfl)
   loc.pair (ident.option.pair (Codec.bool.pair (Codec.bool.pair .bool)))
@@ -120,6 +126,18 @@ def item : Form ((i : Item) × i.Source) := (plain Wire.item).dependent source
 
 /-- For `PETRICHOR_FRONT_CYCLE`. -/
 def cycle : Form (List ((i : Item) × i.Source)) := list item
+
+def piece : Codec Out.Piece :=
+  .sum [⟨Wire.declId, .decl⟩, ⟨Wire.bodyId, .body⟩] (fun | .decl d => ⟨0, d⟩ | .body b => ⟨1, b⟩)
+    (by intro a; cases a <;> rfl) (by decide)
+
+def pieceSource : (p : Out.Piece) → Form p.Source
+  | .decl _ => head
+  | .body b => body b.role
+
+/-- For `PETRICHOR_FRONT_PROBE`. -/
+def probe : Form ProbeInput :=
+  (((plain piece).dependent pieceSource).pair (plain Codec.word)).as fun p => (⟨p.piece, p.source⟩, p.node)
 
 def directive : Form Directive :=
   ((plain (Wire.declId.pair Codec.nat)).pair annotation).as fun d => ((d.owner, d.before), d.annotation)

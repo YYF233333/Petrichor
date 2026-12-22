@@ -90,7 +90,7 @@ def annotation : Get Annotation := tree Annotation.ofRaw?
 def typing : Get Typing := tagged fun
   | 0 => type.map .written
   | 1 => expr.map .inferred
-  | 2 => nothing .omitted
+  | 2 => (plain loc.option).map .omitted
   | _ => refuse
 
 def param : Get Head.Param :=
@@ -126,6 +126,14 @@ def source : (i : Item) → Get i.Source
 def item : Get ((i : Item) × i.Source) := (plain Wire.item).dependent source
 
 def cycle : Get (List ((i : Item) × i.Source)) := list item
+
+def pieceSource : (p : Out.Piece) → Get p.Source
+  | .decl _ => head
+  | .body b => body b.role
+
+def probe : Get ProbeInput :=
+  (((plain piece).dependent pieceSource).pair (plain Codec.word)).map
+    fun (⟨piece, source⟩, node) => { piece, source, node }
 
 def directive : Get Directive :=
   ((plain (Wire.declId.pair Codec.nat)).pair annotation).map
