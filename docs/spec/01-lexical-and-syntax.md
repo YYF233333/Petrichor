@@ -33,7 +33,8 @@
    - 同行 `[async] func [id](...) [-> T]: stmt_line` 的函数体读到**本行行尾、外层实参分隔逗号 `,` 或外层闭括号 `)` / `]` / `}`** 为止。外层处于忽略普通换行的括号内时，也在本行行尾结束。
      - 函数体里打开的括号未闭合时，其中的换行、逗号和闭括号都不结束函数体。括号跨行时，“本行”是它闭合的那一行。
      - 行末的 `\` 按 §1.1 第 3 项接上下一有效行，“本行”到续接的末尾为止，中间跳过的空行和注释行不影响结果。例如 `var x = func(): return y \` 的下一行写 `.call()`，`.call()` 属于函数体。
-     - 函数体里的复合语句只能接同行体。例如 `var x = func(): if a:` 换行后写缩进块，报编译错误。
+     - 函数体末尾的复合语句或 lambda 可以在下一行开缩进块，括号内外相同，缩进基准同下面的多行 lambda。例如 `var x = func(): if a:` 换行后写缩进块。这个块结束时，同行函数体也结束。
+     - 函数体以 `if` 语句结尾时，下一行的 `elif` 与 `else` 按本节第 3 项归属，括号内也一样。
    - 多行 `[async] func [id](...) [-> T]:` 表达式以**所在语句首行**的有效缩进作为临时外层基准，体内新开启的缩进块在此基准上加深，并在体内重新启用正常换行与缩进规则（仅体内新打开的括号抑制换行）。
    - 当后续行回退到该临时基准或更浅层，或在未闭合内层括号外遇到外层闭括号 `)` / `]` / `}` 或外层实参分隔逗号 `,` 时，结束该多行 lambda 并恢复外层缩进基准与括号状态。
    - 逗号的归属由句法位置决定。`match` 分支头 `1, 2:` 中的逗号分隔模式，不结束 lambda。若逗号分隔外层实参，即使末条语句在更深的缩进块内，也在此结束 lambda。
@@ -107,29 +108,31 @@
 ### 1.4.1 文件与声明
 
 ```ebnf
-file             = { annotation } file_head { member } ;
+file             = { annotation | note } file_head { member } ;
 file_head        = ( [ global_name ] [ base ] | base global_name ) [ interfaces ] ;
 global_name      = "class_name" id [ type_params ] ;
 head             = [ base ] [ interfaces ] ;
 base             = "extends" ( type_path | string_lit ) ;
 interfaces       = "implements" type { "," type } ;
+note             = string_lit | warning_range_directive ;
 type_params      = "[" type_param { "," type_param } [ "," ] "]" ;
 type_param       = id [ ":" type_path { "&" type_path } ] ;
 
 member           = { annotation } [ "pub" ]
                    ( storage_or_func | const_decl | enum_decl | signal_decl
                    | class_decl | struct_decl | interface_decl )
-                 | directive
+                 | { annotation } warning_range_directive
+                 | export_group
                  | "pass"
                  | string_lit ;
 
 struct_member    = { annotation } ( var_decl | [ "static" ] func_decl )
-                 | warning_range_directive
+                 | { annotation } warning_range_directive
                  | "pass"
                  | string_lit ;
 
 interface_member = { annotation } ( "var" id ":" type | func_decl | signal_decl )
-                 | warning_range_directive
+                 | { annotation } warning_range_directive
                  | "pass" ;
 
 storage_or_func  = [ "static" ] ( var_decl [ ":" accessors ] | func_decl ) ;
@@ -158,8 +161,7 @@ accessors        = named_acc { "," named_acc }
 named_acc        = ( "get" | "set" ) "=" id ;
 
 annotation       = "@" id [ "(" [ annotation_arg { "," annotation_arg } [ "," ] ] ")" ] ;
-directive        = "@" ( "export_category" | "export_group" | "export_subgroup"
-                       | "warning_ignore_start" | "warning_ignore_restore" )
+export_group     = "@" ( "export_category" | "export_group" | "export_subgroup" )
                    "(" [ annotation_arg { "," annotation_arg } [ "," ] ] ")" ;
 warning_range_directive
                  = "@" ( "warning_ignore_start" | "warning_ignore_restore" )
@@ -173,10 +175,11 @@ member_name      = id | reserved_word ;
 
 语法约束细则：
 1. **类头排列与首部注解归属**
-   - 文件头的 `class_name`、`extends`、`implements` 可分布在多行，各自最多出现一次。`class_name` 与 `extends` 行序可互换。内部类（`class`）可将 `extends` 与 `implements` 写在类头或类块最开头。
+   - 文件头的 `class_name`、`extends`、`implements` 可分布在多行，各自最多出现一次。`class_name` 与 `extends` 行序可互换。它们的前后和中间可以有字符串注释与警告指令（`note`）。内部类（`class`）可将 `extends` 与 `implements` 写在类头或类块最开头。
    - 文件起始处的 `@tool`、`@icon`、`@static_unload`、`@parent`、`@owner` 归属文件类头。
    - 文件起始处的 `@abstract` 只看紧接的下一项，略过换行和注释，遇到另一条注解即停。紧接 `[pub] [static] [async] func` 时归属该方法，紧接 `[pub] class` 时归属该内部类，其余情况归属文件类。例如文件以 `@abstract @abstract func f()` 开头时，前者标文件类，后者标方法。确定归属后按 §2.5 检查适用位置。
    - 其余非类头注解归属紧随其后的首项成员声明。文件头到第一条这样的注解（如 `@export`、`@warning_ignore`）为止。其后的 `@abstract` 归属成员，其后的 `class_name`、`extends`、`implements` 报编译错误。
+   - 警告指令前的注解仅允许 `@warning_ignore(...)`，归属警告指令之后的第一项。`export_group` 前不允许注解。两者之后都须换行。
 2. **块内成员种类**：
    - 类体（文件顶层与内部 `class`）允许上述全部 `member`；普通字符串字面量单独作为一项时视作注释，它后面须换行：`var x; "doc"` 合法，`"doc"; var y` 报编译错误。独行 `pass` 允许用于空类体，块内只写 `extends` 或 `implements` 的内部类也不算空。
    - `enum` 的 `{` 可以写在下一行。
@@ -228,7 +231,7 @@ compound_stmt = "if" expr ":" suite { "elif" expr ":" suite } [ "else" ":" suite
 match_branch  = pattern { "," pattern } [ "when" expr ] ":" suite ;
 suite         = stmt_line | block(stmt) ;
 ```
-（语句前的 `annotation` 仅允许 `@warning_ignore(...)`，归属它后面的第一条语句，中间可以隔着警告指令。警告指令后须换行。）
+（语句前的 `annotation` 仅允许 `@warning_ignore(...)`，归属它后面的第一条语句，中间可以隔着警告指令。）
 
 表达式（`expr`，由以下原子项按 §1.5 运算符优先级与结合性归纳组合）原子项与复合形式：
 - **原子项**：字面量、标识符、`self`、括号表达式 `(expr)`、节点路径字面式、数组字面量 `[e, ...]`、字典字面量、lambda 表达式（`lambda_expr`）、`super(...)` / `super.m(...)`。被调方法是泛型方法时，`super` 或 `m` 后可写类型实参，如 `super.m[int](x)`。
