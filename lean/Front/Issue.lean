@@ -153,6 +153,9 @@ inductive Issue where
   the class or interface asked for. -/
   | notBelow (is wants : Ty)
   | lacks (type : Ty) (what : Ability)
+  /-- An alias that names one thing in the `extends` of its class, where what the
+  class inherits is not searched, and another elsewhere (§2.3). -/
+  | twoMeanings (name : NameId)
   /-- What is only known through itself (§2.1.1, §2.3, §3.2.2, §3.6.3, §6.6.3). -/
   | cycle (through : List Front.Item)
   -- Declarations (§2.1 to §2.6)
@@ -172,6 +175,9 @@ inductive Issue where
   | parentsClash (name : NameId)
   /-- The number after the largest `int` (§2.1.4). -/
   | enumOverflow
+  /-- The number of a case names the case itself or one that stands behind it
+  (§2.1.4). -/
+  | laterCase (name : NameId)
   -- Values and their types (§3.1 to §3.5)
   | mismatch (is wants : Ty)
   /-- A `void` call, or a name that stands for no value, where one is needed. -/
@@ -300,6 +306,7 @@ def code : Issue → String
   | .boundsExclude => "bounds_exclude"
   | .notBelow .. => "not_below"
   | .lacks .. => "lacks"
+  | .twoMeanings _ => "two_meanings"
   | .cycle _ => "cycle"
   | .needsType _ => "needs_type"
   | .leaks _ => "leaks"
@@ -310,6 +317,7 @@ def code : Issue → String
   | .unimplemented _ => "unimplemented"
   | .parentsClash _ => "parents_clash"
   | .enumOverflow => "enum_overflow"
+  | .laterCase _ => "later_case"
   | .mismatch .. => "mismatch"
   | .noValue => "no_value"
   | .untyped => "untyped"
@@ -366,7 +374,7 @@ def stands : Issue → Stands
   | .undeclared _ | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier _ | .signature ..
   | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
-  | .unassigned _ | .emptySlot _ => .name
+  | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name
   | .noOperator .. | .noUnary .. => .operator
   | .unimplemented _ | .cycle _ | .noReturn _ => .declaration
   | _ => .node

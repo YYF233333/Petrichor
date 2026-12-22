@@ -17,6 +17,6 @@ def choices (a : Array Choice) : Choices := fun s => a[s]?.getD .undecided
 
 /-- The choices after a round, or nothing when the run is over. `a` holds one
 choice per slot of `F`. -/
-opaque round (H : Hier) (F : Facts) (a : Array Choice) : Option (Array Choice)
+opaque round {P : Type} (H : Hier) (F : Facts P) (a : Array Choice) : Option (Array Choice)
 
 end Migrate

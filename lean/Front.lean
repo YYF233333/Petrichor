@@ -21,6 +21,8 @@ import Front.Proof.Told
 import Front.TreeWire
 import Front.Out
 import Front.OutSample
+import Front.Reads
 import Front.Proof.OutSample
 import Front.Proof.Judge
 import Front.Proof.Quiet
+import Front.Proof.Reads
