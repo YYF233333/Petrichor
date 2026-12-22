@@ -36,13 +36,18 @@ inductive DeclKind where
   | field
   deriving DecidableEq, Repr, Inhabited
 
-/-- A parameter as written. `optional`: a default, or `= ...` (01:189). -/
+/-- A parameter as written. -/
 structure ParamDecl where
-  name     : Option NameId
-  typed    : Bool
-  optional : Bool
-  rest     : Bool
+  name    : Option NameId
+  typed   : Bool
+  /-- It has a default, which is a body of the function (`Role.default`). -/
+  default : Bool
+  /-- Written `= ...`, where a function has no body (01:177). -/
+  elided  : Bool
+  rest    : Bool
   deriving DecidableEq, Repr, Inhabited
+
+def ParamDecl.optional (p : ParamDecl) : Bool := p.default || p.elided
 
 /-- An accessor of a property (02:88): written out, or the name of a method. -/
 inductive Accessor where
