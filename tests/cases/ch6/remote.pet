@@ -47,10 +47,10 @@ func results() -> void:
 	print(ask("a"))
 
 
-#> 6.3.1.3: a method that is not remote has neither, nor has a function that was stored or made
+#> 6.3.1.3: a method that is not remote has to become so, a function that was stored or made has neither
 func not_remote(c: Callable) -> void:
-	plain.rpc(1)  #! no_member at `rpc`
-	published.rpc_id(1, 1)  #! no_member at `rpc_id`
+	plain.rpc(1)  #! not_by_name at `plain`
+	published.rpc_id(1, 1)  #! not_by_name at `published`
 	var stored := take_damage
 	stored.rpc(3)  #! no_member at `rpc`
 	stored.call(3)
