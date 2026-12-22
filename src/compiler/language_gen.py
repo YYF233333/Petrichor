@@ -840,7 +840,7 @@ def lean_words(out, functions, hidden, path):
             line = ""
         line += f'"{w}", '
     text = "\n    ".join([*rows, line.rstrip(", ")])
-    numbers = "\n".join(f"abbrev «{w}» : UInt32 := {i}" for i, w in enumerate(out))
+    numbers = "\n".join(f"@[match_pattern] abbrev «{w}» : UInt32 := {i}" for i, w in enumerate(out))
     return f"""/-
 Written by {SCRIPT}. Do not edit.
 -/

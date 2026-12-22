@@ -1,4 +1,4 @@
-import Language.Table
+import Front.Check.Lookup
 import Front.Check.Sample
 
 /-
@@ -78,5 +78,59 @@ def wrong (name : String) (faults : List String) (e : Builtin.Entry) : List Stri
     forms := forms + n
   unless found.isEmpty do throw (.userError ("\n".intercalate found))
   IO.println s!"{Builtin.Table.all.length} entries, {forms} forms"
+
+/-! ## The entries by hand -/
+
+open SyntaxKinds in
+def operators : List BinaryOp :=
+  [.in_, .notIn, .equal, .notEqual, .less, .lessEqual, .greater, .greaterEqual, .bitOr, .bitXor, .bitAnd, .shiftLeft,
+   .shiftRight, .add, .subtract, .multiply, .divide, .modulo, .power]
+
+/-- Types for both sides of an operator. -/
+def sides : List Ty :=
+  [int, .builtin .float, .builtin .bool, str, .builtin .stringName, .builtin .bareDict, .array str, .dict str int,
+   .option str, .signal () [int], .task int, Ty.mkFunc false [int] [] none str, .param ⟨⟨9, 0⟩, 0⟩, .variant]
+
+/-- What is wrong with the entries at the types that they are asked for. -/
+def wrongAt (what : String) (es : List Builtin.Entry) (tss : List (List Ty)) (given : List Nat) : List String × Nat := Id.run do
+  let mut found := []
+  let mut forms := 0
+  for e in es do
+    for ts in tss do
+      for n in given do
+        if let some f := e.form ts n then
+          forms := forms + 1
+          if let some why := (written (f.run names .none)).2 then found := s!"{what}, {n} given: {why}" :: found
+  return (found.eraseDups, forms)
+
+#eval show IO Unit from do
+  let mut forms := 0
+  let mut found := []
+  for op in operators do
+    for l in sides do
+      for r in sides do
+        let (w, n) := wrongAt s!"{reprStr op} {kindOf l} {kindOf r}" (Builtin.binary op l r) [[], [l, r], [int, int], [str, int]] [2]
+        found := found ++ w
+        forms := forms + n
+  for w in Front.words do
+    let n := UInt32.ofNat (Front.words.idxOf w)
+    for given in List.range 6 do
+      let any := [List.replicate given int, List.replicate given str, List.replicate given .variant, [], [int], [str, int]]
+      let (e, k) := wrongAt w (Builtin.called n given) any [given]
+      found := found ++ e
+      forms := forms + k
+  for t in sides do
+    let (w, n) := wrongAt s!"{kindOf t}(...)" (Builtin.explicit t) [[], [str], [int]] [0, 1]
+    found := found ++ w
+    forms := forms + n
+    for r in [t, .array t, .dict t t, .array (.builtin .packedByteArray), .builtin .packedByteArray, .builtin .packedStringArray] do
+      if let some x := Builtin.index r then
+        forms := forms + 1
+        if let some why := unfit x.read then found := s!"{kindOf r}[k]: {why}" :: found
+        if let some f := x.write then
+          forms := forms + 1
+          if let some why := unfit f then found := s!"{kindOf r}[k] = v: {why}" :: found
+  unless found.isEmpty do throw (.userError ("\n".intercalate found.eraseDups))
+  IO.println s!"{forms} forms by hand and by lookup"
 
 end Problems.Table.Builtin
