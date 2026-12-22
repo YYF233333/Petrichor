@@ -82,7 +82,7 @@ inductive Thing where
   | global (name : NameId) (g : Front.Global)
   /-- What the language itself has: `Some`, `len`, `PI`; after a dot a method that
   `Front.Check.Builtin` lists for the type before it. -/
-  | language (name : String)
+  | language (name : NameId)
   /-- `_0` or a parameter's name, of an awaited signal's record (§3.4.3). -/
   | part (i : Nat) (type : View)
   /-- `d.hp` for `d["hp"]` (§3.5.2). -/

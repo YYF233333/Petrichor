@@ -129,9 +129,10 @@ structure Does where
   site   : Bool := false
   tag    : String := "done"
 
-/-- The request `name` at `types`. -/
+/-- The request `name` at `types`. The row is found by the name, which is made of numbers
+where it comes from a declaration or the engine: `text` is only asked when it is new. -/
 def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List Ty) (lent : List Nat) (does : Does := {})
-    (needs : Unit → List Need := fun _ => []) (moves : Bool := false) : Row ps r where
+    (needs : Unit → List Need := fun _ => []) (moves : Bool := false) (text : Unit → String := fun _ => name.toString) : Row ps r where
   name
   lent
   moves
@@ -154,7 +155,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
           ((List.range ps.length).filter fun i => keep i && tables.owns (ps.getD i 0)).toArray.map (.ofNat <| n + ·)
         let nothing := tables.types[r.toNat]? == some (.tuple #[])
         let (i, requests) := tables.requests.get key fun _ =>
-          { name := name.toString, targs := ts.toArray, params := (first ++ ps).toArray
+          { name := text (), targs := ts.toArray, params := (first ++ ps).toArray
             take := at_ fun i => !lent.contains i
             borrows := at_ lent.contains, yields := does.yields, pres
             replies := #[{ tag := does.tag, payload := if nothing then #[] else #[r] }] ++
@@ -163,7 +164,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
 
 /-- A primitive of Σ④, which only reads its operands. -/
 def primitive (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List Ty := [])
-    (needs : Unit → List Need := fun _ => []) : Row ps r where
+    (needs : Unit → List Need := fun _ => []) (text : Unit → String := fun _ => name.toString) : Row ps r where
   name
   lent := List.range ps.length
   op ps r := do
@@ -176,7 +177,7 @@ def primitive (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : Li
       let pres ← Family.needs N (needs ())
       modifyGet fun w =>
         let (i, prims) := w.tables.prims.get key fun _ =>
-          { name := name.toString, targs := ts.toArray, params := ps.toArray, result := r, pres }
+          { name := text (), targs := ts.toArray, params := ps.toArray, result := r, pres }
         (.row i, { w with tables := { w.tables with prims } })
 
 /-- A read of a storage family. -/

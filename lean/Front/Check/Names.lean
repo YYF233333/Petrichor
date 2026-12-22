@@ -321,10 +321,10 @@ where
 def global (n : NameId) : J σ (Option Thing) := do
   match ← .fact (.global n) with
   | [] =>
-    let text ← .fact (.text n)
     -- As a value, a function of the language is a name like any other (§2.3 point 3).
-    if Builtin.words.contains text || Builtin.functions.contains text then return some (.language text)
-    return (Front.languageType text).map .type
+    if n < Front.hiddenWords then return some (.language n)
+    -- The other names that the language knows have fixed numbers too.
+    return (Front.words[n.toNat]?).bind Front.languageType |>.map .type
   | .decl d :: _ => return some (.type (.decl d []))
   | .autoload c :: _ => return some (.autoload n c)
   | .host c :: _ =>
@@ -351,8 +351,7 @@ def caseBefore (d : DeclId) (n : NameId) : J σ (Option (Except DeclId DeclId)) 
 nearer, **locals too** (§2.3 point 3). So whoever checks a direct call asks this first,
 and only on `none` looks for a local and then asks `bare`. -/
 def calledByName (n : NameId) : J σ (Option Thing) := do
-  let text ← .fact (.text n)
-  if Builtin.functions.contains text then return some (.language text)
+  if Builtin.isFunction n then return some (.language n)
   -- An autoload of that name does not hide it either.
   return (← .fact (.global n)).findSome? fun
     | .utility f => some (.global n (.utility f))
@@ -430,9 +429,9 @@ def membersOf (n : NameId) (t : View) : J σ (Option (Option Member)) := do
   | .iface i args =>
     match ← ofIface n (← .item (.iface i)).says.depth.succ i args with
     -- Every interface is below `Object` (§2.6.2 point 2).
-    | [] => return (← inherited n 0 (.engine (← .fact (.name "Object"))) []).map some
+    | [] => return (← inherited n 0 (.engine Front.Word.Object) []).map some
     | ms => pick ms
-  | .packedScene _ => return (← inherited n 0 (.engine (← .fact (.name "PackedScene"))) []).map some
+  | .packedScene _ => return (← inherited n 0 (.engine Front.Word.PackedScene) []).map some
   | .struct_ d args => return (← ownMember d n).map fun (m, e) => some (.script m e args)
   | .builtin b =>
     match ← .fact (.hostMember (.builtin b) n) with
@@ -462,8 +461,7 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
     | none => language
   | .builtin _ =>
     -- The language's table goes before the engine's (§3.5.2 point 2).
-    let text ← .fact (.text n)
-    if Builtin.hasMethod t text then return .language text
+    if Builtin.hasMethod t.ty n then return .language n
     match ← membersOf n t with
     | some (some (.host _ m)) => return .host (match t with | .builtin b => .builtin b | _ => default) n m
     | _ => language
@@ -475,8 +473,7 @@ def member (p : Site) (at_ : UInt32) (t : View) (n : NameId) : J σ Thing := do
 where
   lacks {α : Type} : J σ α := .refuse (.noMember n (some t.ty)) ⟨p.piece, .name at_⟩
   language : J σ Thing := do
-    let text ← .fact (.text n)
-    if Builtin.hasMethod t text then return .language text
+    if Builtin.hasMethod t.ty n then return .language n
     if t matches .dict .. | .builtin .bareDict then return .key n
     if let .cls (.script d) _ := t then
       if let some r ← hidden [d] then .stop r
@@ -530,15 +527,14 @@ def static (p : Site) (at_ : UInt32) (t : Named) (n : NameId) : J σ Thing := do
         fun _ _ f => by simp only [Front.builtinName_same f])
     | some (_, m) => host (.builtin b) m
     | none => word
-  | .packedScene => cls (.engine (← .fact (.name "PackedScene"))) []
+  | .packedScene => cls (.engine Front.Word.PackedScene) []
   | _ => word
 where
   tyOf (k : DeclKind) (d : DeclId) (args : List View) : Option Ty := DeclView.tyOf k d (args.map TyN.ty)
   lacks {α : Type} (t : Option Ty) : J σ α := .refuse (.noMember n t) ⟨p.piece, .name at_⟩
   /-- `Task.all`, `Callable`'s and the other types' own words. -/
   word : J σ Thing := do
-    let text ← .fact (.text n)
-    if Builtin.hasStatic t text then return .language text
+    if Builtin.hasStatic t n then return .language n
     lacks (match t with | .type t => some t | _ => none)
   host (h : HostRef) (m : HostMember) : J σ Thing := do
     if (Member.host default m).static then return .host h n m
@@ -554,7 +550,7 @@ where
       else .refuse .noSelf ⟨p.piece, .node at_⟩
     | none => lacks t
   cls (c : ClassRef) (args : List View) : J σ Thing := do
-    if n == (← .fact (.name "new")) then create c args
+    if n == Front.Word.new then create c args
     else
       match ← inherited n (← walkBound) c args with
       | some m => if m.static then m.use p at_ n else .refuse .noSelf ⟨p.piece, .node at_⟩
@@ -570,7 +566,7 @@ where
     | .script d =>
       if (← decl? d).isNone then create' c args
       else
-        match ← nearestInit (← .fact (.name "_init")) (← walkBound) c args with
+        match ← nearestInit Front.Word._init (← walkBound) c args with
         | none => return .new { cls := c, args, init := none }
         | some (m, as) =>
           if ← mayUse p m then return .new { cls := c, args, init := some (m, as) }
