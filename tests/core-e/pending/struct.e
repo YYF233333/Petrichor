@@ -1,6 +1,6 @@
 type Object = class
 type script.A.Pose = (at: Vector2, tags: Array[String], scale: float)
-prim Vector2.new(float, float) -> Vector2
+prim Vector2.new.float.float(float, float) -> Vector2
 prim Vector2.x(Vector2) -> float
 prim Vector2.with_x(Vector2, float) -> Vector2
 prim floatOfInt(int) -> float
@@ -50,7 +50,7 @@ script.A.grow(ctx: Ctx, p: script.A.Pose) -> (script.A.Pose) {
 
 script.A.demo(ctx: Ctx) -> (float) {
     let (p_0) = scope s_0 {
-        let (at_0) = op[Vector2.new](op[floatOfInt](1) @L11_28_29, op[floatOfInt](2) @L11_31_32) @L11_20_33 in
+        let (at_0) = op[Vector2.new.float.float](op[floatOfInt](1) @L11_28_29, op[floatOfInt](2) @L11_31_32) @L11_20_33 in
         op[make script.A.Pose](at_0, op[direct script.A.Pose.default.tags](ctx) @L11_10_34, op[direct script.A.Pose.default.scale](ctx) @L11_10_34) @L11_10_34
     } in
     return(scope s_1 {
