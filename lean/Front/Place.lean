@@ -55,6 +55,7 @@ open Front (DeclView BodyId)
 /-! ## Places -/
 
 inductive Piece where
+  /-- Also of a directive among its members (`Front.Directive`). -/
   | decl (d : DeclId)
   | body (b : BodyId)
   deriving DecidableEq, Repr, Inhabited

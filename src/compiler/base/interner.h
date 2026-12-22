@@ -116,6 +116,9 @@ public:
 	// Invalid when `p_text` was never interned; takes the lock.
 	Id find(std::string_view p_text) const;
 	std::string_view text(Id p_id) const;
+	// The id with this number, which came from index() and has been elsewhere since, such
+	// as in a question of the Lean front end. Invalid if there is none yet.
+	Id at(uint32_t p_index) const { return p_index < size() ? Id(p_index) : Id(); }
 	uint32_t size() const { return texts_.size(); }
 	size_t heap_bytes() const;
 

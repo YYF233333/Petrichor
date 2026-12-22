@@ -52,7 +52,7 @@ partial def hostType : Syntax.TypeExpr → View
 def hostClass (n : NameId) : Option Made := w.engine.find? fun m => m.decl.kind == .cls && m.decl.name == some n
 
 def hostBase (m : Made) : Option NameId :=
-  match m.source.head.extends_ with
+  match m.source.extends_ with
   | some ⟨_, .path (.mk _ (.mk _ b _) _ _)⟩ => some b
   | _ => none
 
@@ -62,16 +62,16 @@ partial def hostDepth (n : NameId) : Nat :=
   | none => 0
 
 def hostMember (m : Made) : HostMember :=
-  let type : Typing → View := fun | .written t => w.hostType t | _ => .variant
-  let first := type (m.source.head.types.headD .omitted)
+  let type (p : Part) : View := ((m.source.typeOf p).map w.hostType).getD .variant
+  let first := type .value
   match m.decl.kind with
   | .func => .method
-    { params := (m.decl.params.zip (m.source.head.types.drop 1)).map fun (p, t) =>
-        { name := p.name.getD 0, type := type t, optional := p.optional }
-      result := match m.source.head.types.head? with | some (.written t) => w.hostType t | _ => .void
+    { params := m.decl.params.zipIdx.map fun (p, i) =>
+        { name := p.name.getD 0, type := type (.param i), optional := p.optional }
+      result := (m.source.type.map w.hostType).getD .void
       static := m.decl.static
       virtual := m.decl.annotations.contains (w.name "virtual") }
-  | .signal => .signal (.signal none (m.source.head.types.map type))
+  | .signal => .signal (.signal none (m.decl.parts.map type))
   | .const => .const (.builtin .int) (some 0)
   | .enum_ => .enum_ false
   | _ => .prop first (some first) none none none none
@@ -162,22 +162,22 @@ def header (v : DeclView) (i : Item) (s : i.Source) : i.Ans × List Out.Diag :=
 /-- The call for an item, with what it reports. -/
 def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
   | .alias k u => header v (.alias k u) (m.init.getD (.hole ⟨0, 0, 0, false⟩ .missing))
-  | .base c => header v (.base c) m.source.head.extends_
-  | .params d => header v (.params d) m.source.head.typeParams
-  | .cls c => header v (.cls c) m.source.head.interfaces
-  | .iface i => header v (.iface i) m.source.head.interfaces
+  | .base c => header v (.base c) m.source.extends_
+  | .params d => header v (.params d) m.source.typeParams
+  | .cls c => header v (.cls c) m.source.interfaces
+  | .iface i => header v (.iface i) m.source.interfaces
   | .type d p =>
-    let t := ((m.decl.parts.zip m.source.head.types).lookup p).getD .omitted
-    match t with
-    | .written _ => header v (.type d p) t
-    | .inferred e =>
+    let value := match p with | .param i => (m.defaults[i]?).join | .value => m.init | _ => none
+    match m.source.typeOf p, value with
+    | some t, _ => header v (.type d p) (.written t)
+    | none, some e =>
       let above := match p with
         | .param _ => match (given_3_2_2 (σ := Unit) d m.decl p).run v () with | (.ok t, _) => t | _ => none
         | _ => none
       (above <|> valueType v d e, [])
-    | .omitted =>
+    | none, none =>
       let node := match p with
-        | .param i => match m.source.params[i]? with | some (.mk loc ..) => loc.id | none => 0
+        | .param i => match m.source.params[i]? with | some p => p.loc.id | none => 0
         | _ => 0
       let a := solveOmitted v d p node
       (a.ans, a.diags)
@@ -189,7 +189,7 @@ def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
       | (.ok n, ds) => (.value (.int n), ds)
       | (.error _, ds) => (.failed, ds)
   | .legal d =>
-    let a := solveLegal v d m.source.head
+    let a := solveLegal v d m.source
     (a.ans, a.diags)
   | _ => (default, [])
 

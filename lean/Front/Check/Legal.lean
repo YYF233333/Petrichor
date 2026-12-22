@@ -13,7 +13,7 @@ argument and the constraints are known, and a no is certain.
 
 namespace Check
 open Out Types
-open Front (DeclView Decl Head Item Written Named)
+open Front (DeclView Decl Item Written Named)
 
 section
 variable {σ : Type} [Info σ]
@@ -151,7 +151,7 @@ theorem apart_no {Δ : Env} {s t : Ty} {v w : DeclView} (h : v.Mends w) (n : apa
 
 /-- §2.7.3.1: no two constraints of a type parameter exclude each other. The error stands at the
 later one. -/
-def constraints_2_7_3_1 (d : DeclId) (Δ : Env) (h : Head) : J σ Unit :=
+def constraints_2_7_3_1 (d : DeclId) (Δ : Env) (h : Source) : J σ Unit :=
   .each <| (DeclView.writtenBounds h.typeParams).map fun ws => do
     let ts ← ws.mapM fun w => return (w.at_, ← namedBy (.item (.params d)) { decl := d } .types w, w)
     let mut before : List (UInt32 × Ty) := []
@@ -176,35 +176,34 @@ def constraints_2_7_3_1 (d : DeclId) (Δ : Env) (h : Head) : J σ Unit :=
 
 /-! Every type that the head of `d` writes, with where it is written. -/
 
-def writtenBounds (d : DeclId) (h : Head) : List (Spelt × Written) :=
+def writtenBounds (d : DeclId) (h : Source) : List (Spelt × Written) :=
   (DeclView.writtenBounds h.typeParams).flatten.map fun w => (⟨.decl d, .item (.params d), { decl := d }, .types⟩, w)
 
-def writtenBase (d : DeclId) (h : Head) : List (Spelt × Written) :=
+def writtenBase (d : DeclId) (h : Source) : List (Spelt × Written) :=
   (DeclView.writtenBase h.extends_).toList.map fun w =>
     (⟨.decl d, .item (.base d), { decl := d, under := some d }, .types⟩, w)
 
 /-- Of a class those after `implements`, of an interface those after `extends`. -/
-def writtenIfaces (d : DeclId) (e : Decl) (h : Head) : List (Spelt × Written) :=
+def writtenIfaces (d : DeclId) (e : Decl) (h : Source) : List (Spelt × Written) :=
   let i : Item := if e.kind == .iface then .iface d else .cls d
   (Written.ofTypes h.interfaces).map fun w => (⟨.decl d, .item i, { decl := d }, .types⟩, w)
 
 /-- The type of each part. The initializer of a constant is one if the constant names a type
 (§2.3.7), and stands in a tree of its own. Then `named`. -/
-def writtenParts (d : DeclId) (e : Decl) (h : Head) (pre : NameId) (named : Bool) : List (Spelt × Written) :=
-  (e.parts.zip h.types).filterMap fun
-    | (p, .written t) => some (⟨.decl d, .item (.type d p), { decl := d }, .types⟩, .ofType t)
-    | (_, .inferred x) =>
-      if named then some (⟨.body ⟨d, .init⟩, .item (.alias d none), { decl := d }, .all⟩, .ofExpr pre x) else none
-    | _ => none
+def writtenParts (d : DeclId) (e : Decl) (h : Source) (pre : NameId) (named : Bool) : List (Spelt × Written) :=
+  (e.parts.filterMap fun p => (h.typeOf p).map fun t =>
+    (⟨.decl d, .item (.type d p), { decl := d }, .types⟩, .ofType t)) ++
+  (if named then h.init.toList else []).map fun x =>
+    (⟨.body ⟨d, .init⟩, .item (.alias d none), { decl := d }, .all⟩, .ofExpr pre x)
 
-def written (d : DeclId) (e : Decl) (h : Head) (pre : NameId) (named : Bool) : List (Spelt × Written) :=
+def written (d : DeclId) (e : Decl) (h : Source) (pre : NameId) (named : Bool) : List (Spelt × Written) :=
   writtenBounds d h ++ writtenBase d h ++ writtenIfaces d e h ++ writtenParts d e h pre named
 
 /-- The constant `d` names a type. -/
 def isAlias (d : DeclId) (e : Decl) : J σ Bool := if e.kind == .const then isType d e else pure false
 
 /-- What is wrong with the constraints in the head of `d`. -/
-def heads (d : DeclId) (e : Decl) (h : Head) : J σ Unit := do
+def heads (d : DeclId) (e : Decl) (h : Source) : J σ Unit := do
   let Δ ← scopeEnv d
   let named ← isAlias d e
   .each <| constraints_2_7_3_1 d Δ h ::
@@ -225,7 +224,7 @@ def lawful (v : DeclView) : DeclView where
 
 /-- Why the answer for `d` is no though its own head breaks nothing: something in it has an
 error, or an alias that it names or one of its parts is not legal. -/
-def notLegal (v : DeclView) (d : DeclId) (e : Decl) (h : Head) : List Reason :=
+def notLegal (v : DeclView) (d : DeclId) (e : Decl) (h : Source) : List Reason :=
   let failed := (e.parts.map (Item.type d) ++ (match e.kind with
       | .cls => [.cls d] | .iface => [.iface d]
       | .case => if (e.parent.bind v.decl?).any (·.payload) then [] else [.const d]
@@ -241,7 +240,7 @@ def notLegal (v : DeclView) (d : DeclId) (e : Decl) (h : Head) : List Reason :=
 /-- The call for `legal d` (`Front.Legal`). `wfEnv` and `wfTy` decide the answer. What they refuse
 has been reported at a type argument, or somewhere else for one of the reasons. If neither is so,
 the compiler is wrong, and says it. -/
-def solveLegal (v : DeclView) (d : DeclId) (h : Head) : Answer (.legal d) :=
+def solveLegal (v : DeclView) (d : DeclId) (h : Source) : Answer (.legal d) :=
   match v.decl? d with
   | none => { ans := false, because := [.syntax d.file] }
   | some e =>

@@ -29,10 +29,10 @@ variable {σ : Type} [Info σ]
 
 /-- What is checked of the declaration `d`. -/
 def rules (d : DeclId) (e : Decl) (s : Source) : List (J σ Unit) :=
-  [unique_2_2_1 d e, taken_2_1_1_2 d e, params_2_3_6 d s.head, level_2_3_6 d e s.head,
+  [unique_2_2_1 d e, taken_2_1_1_2 d e, params_2_3_6 d s, level_2_3_6 d e s,
    new_2_2_2 d e, init_2_2_2 d e, staticInit_2_2_2 d e,
    above_2_2_2 d e, parents_2_1_3_2 d e, serves_2_1_3_3 d e, accessors_2_2_4 d e s,
-   meanings_2_3_7 d s.head, leaks_2_4_3 d e s,
+   meanings_2_3_7 d s, leaks_2_4_3 d e s,
    clash_2_5 d e, fits_2_5 d e, edits_2_5 d e, onready_2_2_3 d e,
    native_6_3_1 d e s, method_6_3_1 d e, stored_6_5_1 d e s, leaves_6_3_1_4 d e, script_6_3_1_4 d e]
 

@@ -1,52 +1,114 @@
-import Types
-import CoreK.Syntax
+import Front.Check.Row
 
 /-
-What an operation of the language becomes: Core-E with places for the operands.
+What an operation of the language becomes: Core-E with places for the operands, whose types
+Lean knows.
 
-tests/core-e/pending/methods.txt says it for every operator, conversion, method and
-function in this notation, and `Front.Check.Builtin` holds those lines as data. An
-operation that a script or the engine declares has a form too, with one step in it.
-Whatever is done with an operation goes over its form: `Front.Check.Emit` puts the
-operands in, and `Front.Check.Const` computes it for constants. So a constant is
-what the same code gives when it runs (§3.6.3 point 2).
+tests/core-e/pending/methods.txt says it for every operator, conversion, method and function
+that the spec defines itself, and `Front.Check.Builtin` holds those lines as forms. A form is
+read in two ways and in no third: `Form.run` writes the code of it, and `Form.fold`
+(Check/Const.lean) computes it for constants. So a constant is what the same code gives when
+it runs (§3.6.3 point 2).
 -/
 
 namespace Check
-open Types
+open Types CoreK Out
 
-inductive Form where
-  /-- `#i`: the operand, evaluated before anything else runs. -/
-  | arg (i : Nat)
-  /-- What the arms around have bound, the outermost first. -/
-  | bound (i : Nat)
-  | lit (l : CoreK.Lit)
-  /-- A primitive of Σ④ by its name, `addInt`. -/
-  | prim (name : String) (es : List Form)
-  /-- A read or a write of a storage family at types, `array.at[T]`. -/
-  | load (row : String) (types : List View) (es : List Form)
-  | store (row : String) (types : List View) (es : List Form)
-  /-- A request, `text.concat`. -/
-  | ask (row : String) (types : List View) (es : List Form)
-  /-- An entry of the library, `array.map`. The context and the descriptions of
-  the types go before the operands. -/
-  | direct (entry : String) (types : List View) (es : List Form)
-  /-- Calls the function value `f`. -/
-  | value (f : Form) (es : List Form)
-  | case (e : Form) (arms : List (String × Nat × Form))
-  /-- A value of a product, or with `tag` of a sum or an `Option`. -/
-  | make (type : View) (tag : String) (es : List Form)
-  | field (e : Form) (name : NameId)
-  /-- The same value at a type above its own. -/
-  | view (type : View) (e : Form)
-  /-- A holding of its own. Nothing where the type carries none. -/
-  | copy (e : Form)
-  | seq (a b : Form)
-  /-- The program error `kind`, with a message of the program's own if `text`. -/
-  | raise (kind : String) (text : Option Form)
-  deriving Inhabited
+mutual
+
+/-- An operation on values of the types `Γ`, which gives a `t`. First stand its operands,
+all evaluated before anything else runs, and then what the arms around have taken out. -/
+inductive Form : (Γ : List Ty) → (t : Ty) → Type where
+  /-- `#i` of methods.txt. -/
+  | arg {Γ : List Ty} {t : Ty} (i : Nat) (h : Γ[i]? = some t := by rfl) : Form Γ t
+  | int {Γ : List Ty} (n : Int64) : Form Γ (.builtin .int)
+  | bool {Γ : List Ty} (b : Bool) : Form Γ (.builtin .bool)
+  | float {Γ : List Ty} (bits : UInt64) : Form Γ (.builtin .float)
+  /-- A primitive, a read or write of storage, a request or an entry, by its row. -/
+  | row {Γ ps : List Ty} {t : Ty} (r : Names → Row ps t) (es : Forms Γ ps) : Form Γ t
+  /-- `value(f, ...)`. -/
+  | call {Γ ps : List Ty} {t : Ty} (f : Form Γ (Ty.mkFunc false ps [] none t)) (es : Forms Γ ps) : Form Γ t
+  /-- `case e { ... }`. What the arms take out of `e` is only lent to them. -/
+  | case {Γ : List Ty} {s t : Ty} {tags : List (String × List Ty)} (e : Form Γ s) (h : ∀ N, Splits N s tags) (arms : FormArms Γ tags t) :
+      Form Γ t
+  /-- `a`, then `b`. -/
+  | seq {Γ : List Ty} {s t : Ty} (a : Form Γ s) (b : Form Γ t) : Form Γ t
+
+inductive Forms : (Γ : List Ty) → (ts : List Ty) → Type where
+  | nil {Γ : List Ty} : Forms Γ []
+  | cons {Γ : List Ty} {t : Ty} {ts : List Ty} (e : Form Γ t) (es : Forms Γ ts) : Forms Γ (t :: ts)
+
+/-- One arm for each tag, in the order of the type. -/
+inductive FormArms : (Γ : List Ty) → (tags : List (String × List Ty)) → (t : Ty) → Type where
+  | nil {Γ : List Ty} {t : Ty} : FormArms Γ [] t
+  | cons {Γ : List Ty} {tag : String} {ps : List Ty} {rest : List (String × List Ty)} {t : Ty} (e : Form (Γ ++ ps) t)
+      (more : FormArms Γ rest t) : FormArms Γ ((tag, ps) :: rest) t
+  /-- The arm raises the program error `kind`. -/
+  | raise {Γ : List Ty} {tag : String} {ps : List Ty} {rest : List (String × List Ty)} {t : Ty} (kind : String)
+      (more : FormArms Γ rest t) : FormArms Γ ((tag, ps) :: rest) t
+  /-- With a message of the program's. -/
+  | raiseWith {Γ : List Ty} {tag : String} {ps : List Ty} {rest : List (String × List Ty)} {t : Ty} (kind : String)
+      (text : Form (Γ ++ ps) (.builtin .string)) (more : FormArms Γ rest t) : FormArms Γ ((tag, ps) :: rest) t
+
+end
 
 /-- `if e: a else: b`. -/
-def Form.if_ (e a b : Form) : Form := .case e [("true", 0, a), ("false", 0, b)]
+def Form.if_ {Γ : List Ty} {t : Ty} (e : Form Γ (.builtin .bool)) (a b : Form (Γ ++ []) t) : Form Γ t :=
+  .case e (fun _ => .bool) (.cons b (.cons a .nil))
+
+def Vals.get : {Γ : List Ty} → {t : Ty} → (i : Nat) → Γ[i]? = some t → Vals Γ → Val t
+  | _ :: _, _, 0, h, .cons v _ => (Option.some.inj (by simpa using h)) ▸ v
+  | _ :: _, _, i + 1, h, .cons _ vs => vs.get i (by simpa using h)
+
+def Vals.append : {Γ ps : List Ty} → Vals Γ → Vals ps → Vals (Γ ++ ps)
+  | _, _, .nil, ws => ws
+  | _, _, .cons v vs, ws => .cons v (vs.append ws)
+
+/-- `fail(ask rt.fail.K(site))`, with a message `rt.fail_with.K`. -/
+def raise (t : Ty) (kind : String) (text : Option (Val (.builtin .string))) (N : Names) (loc : Loc) : W (Block t) := do
+  let site : Code := .atom (.lit (.loc loc))
+  match text with
+  | none =>
+    let r ← modifyGet fun w => let (r, tables) := w.tables.raiser kind; (r, { w with tables })
+    leaves t (pure (.fail loc (.op (.ask r) [site] loc)))
+  | some m =>
+    let string ← N.id (.builtin .string)
+    let r ← modifyGet fun w => let (r, tables) := w.tables.raiserWith kind string; (r, { w with tables })
+    let a ← modifyGet (·.use m.x loc)
+    leaves t (pure (.fail loc (.op (.ask r) [site, .atom a] loc)))
+
+mutual
+
+/-- Writes the code of the operation on operands that have run. -/
+def Form.run (N : Names) (loc : Loc) {Γ : List Ty} {t : Ty} : Form Γ t → Vals Γ → W (Val t)
+  | .arg i h, vs => pure (vs.get i h)
+  | .int n, _ => return .int n
+  | .bool b, _ => return .bool b
+  | .float x, _ => do return .lit _ (.float x) (← N.id (.builtin .float))
+  | .row r es, vs => do (r N).run N (← es.run N loc vs) loc
+  | .call f es, vs => do
+    let f ← f.run N loc vs
+    (calling N).run N (.cons f (← es.run N loc vs)) loc
+  | .case e h arms, vs => do
+    let v ← e.run N loc vs
+    v.cases N (h N) (arms.run N loc vs) loc
+  | .seq a b, vs => do
+    let _ ← a.run N loc vs
+    b.run N loc vs
+
+def Forms.run (N : Names) (loc : Loc) {Γ ts : List Ty} : Forms Γ ts → Vals Γ → W (Vals ts)
+  | .nil, _ => pure .nil
+  | .cons e es, vs => do
+    let v ← e.run N loc vs
+    return .cons v (← es.run N loc vs)
+
+def FormArms.run (N : Names) (loc : Loc) {Γ : List Ty} {tags : List (String × List Ty)} {t : Ty} : FormArms Γ tags t → Vals Γ → Arms t tags
+  | .nil, _ => .nil
+  | .cons e more, vs => .cons (fun ps => block (e.run N loc (vs.append ps)) loc) (more.run N loc vs)
+  | .raise kind more, vs => .cons (fun _ => raise t kind none N loc) (more.run N loc vs)
+  | .raiseWith kind text more, vs =>
+    .cons (fun ps => do raise t kind (some (← text.run N loc (vs.append ps))) N loc) (more.run N loc vs)
+
+end
 
 end Check

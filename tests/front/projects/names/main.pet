@@ -1,0 +1,85 @@
+class_name Main
+extends PackedScene
+
+const Scene = PackedScene
+const NodeScene = PackedScene[Node]
+const List = Array
+const Ints = Array[int]
+const Table = Dictionary
+const Ages = Dictionary[String, int]
+const Outcome = Result
+const Loaded = Result[int, String]
+const Job = Task
+const Wait = Task[void]
+const Settle = Settled
+const Ended = Settled[void]
+const Call = Callable
+const Sig = Signal
+const Any = Variant
+
+var v0: PackedScene
+var v1: PackedScene[Node]
+var v2: Scene
+var v3: Scene[Node]
+var v4: NodeScene
+var v5: PackedScene?
+var v6: Array
+var v7: Array[int]
+var v8: List
+var v9: List[int]
+var v10: Ints
+var v11: Dictionary
+var v12: Dictionary[String, int]
+var v13: Table
+var v14: Table[String, int]
+var v15: Ages
+var v16: Result[int, String]
+var v17: Outcome[int, String]
+var v18: Loaded
+var v19: Task[void]
+var v20: Job[void]
+var v21: Wait
+var v22: Settled[void]
+var v23: Settle[void]
+var v24: Ended
+var v25: Callable
+var v26: Call
+var v27: Signal
+var v28: Sig
+var v29: Variant
+var v30: Any
+var v31: func(int) -> void
+var v32: Result
+var v33: Outcome
+var v34: Task
+var v35: Settled
+var v36: Callable[int]
+var v37: Signal[int]
+var v38: Any[int]
+var v39: Node[int]
+var v40: PackedScene[Node, Node]
+var v41: Array[int, int]
+var v42: void
+
+class Stack[E]:
+	const E: int = 1
+	const g = E
+
+class Plain[E]:
+	const g = E
+	var x: g
+
+class Under[E] extends Stack[E]:
+	const h = E
+
+class Typed[E] extends Plain[E]:
+	var y: g
+
+class Stock[E] extends Plain[Item]:
+	const Item = E
+
+class Holds[T]:
+	const E: int = 1
+
+class Twin[E] extends Holds[Item]:
+	const Item = E

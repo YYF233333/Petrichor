@@ -2,12 +2,12 @@
 From bytes back to a syntax tree, in three passes that each do one thing:
 
 - `Raw.read` reads nodes of any kind alike and knows nothing of the forms;
-- `Raw.check` decides the conditions of `Raw.Valid`, going over the nodes once;
-- `Root.ofRaw?` finds the form that each node stands for.
+- `Raw.check` decides the conditions of `Raw.Kept`, going over the nodes once;
+- `Expr.ofRaw?` and its like find the form that each node stands for.
 
-`readRoot` runs them. It is checked on the trees of real sources by
-`lake exe syntax-check`, not proved.
+`lake exe syntax-check` runs them on the trees of real sources.
 -/
+import Front.Read
 import Front.TreeWire
 
 namespace Syntax
@@ -16,42 +16,7 @@ open Types (NameId)
 
 /-! ## Reading nodes -/
 
-inductive Read.Result (α : Type) where
-  | ok (value : α) (next : Nat)
-  | refused (place : Nat)
-
-/-- Reads from a place in the bytes. -/
-def Read (α : Type) : Type := ByteArray → Nat → Read.Result α
-
 namespace Read
-
-@[inline] def refuse {α : Type} : Read α := fun _ i => .refused i
-
-@[inline] protected def pure {α : Type} (value : α) : Read α := fun _ i => .ok value i
-
-@[inline] protected def bind {α β : Type} (x : Read α) (f : α → Read β) : Read β := fun b i =>
-  match x b i with
-  | .ok value next => f value b next
-  | .refused place => .refused place
-
-instance : Monad Read where
-  pure := Read.pure
-  bind := Read.bind
-
-@[inline] def check (holds : Bool) : Read Unit := fun _ i => if holds then .ok () i else .refused i
-
-@[inline] def ofOption {α : Type} (value? : Option α) : Read α := fun _ i =>
-  match value? with
-  | some value => .ok value i
-  | none => .refused i
-
-@[inline] def byte : Read UInt8 := fun b i => if h : i < b.size then .ok b[i] (i + 1) else .refused i
-
-@[inline] def join (a b c d : UInt8) : UInt32 :=
-  a.toUInt32 ||| (b.toUInt32 <<< 8) ||| (c.toUInt32 <<< 16) ||| (d.toUInt32 <<< 24)
-
-@[inline] def word : Read UInt32 := fun b i =>
-  if h : i + 4 ≤ b.size then .ok (join b[i] b[i + 1] b[i + 2] b[i + 3]) (i + 4) else .refused i
 
 def doubleWord : Read UInt64 := do
   let low ← word
@@ -553,47 +518,6 @@ def MatchBranch.partOfRaw? : Raw → Option (Part (List MatchBranch))
 
 end
 
-/-! ### Declarations -/
-
-def Part.ofRaw? {α : Type} (kind : NodeKind) (item : Raw → Option α) : Raw → Option (Part (List α))
-  | .list kind' _ loc 0 .nothing items =>
-    if kind' = kind then return .present loc (← items.mapM item) else none
-  | r => return .missing (← missing? r)
-
-def Group.ofRaw? {α : Type} (item : Raw → Option α) (kind : NodeKind := .list) : Raw → Option (Group α)
-  | .list kind' _ loc 0 .nothing items => if kind' = kind then return ⟨loc, ← items.mapM item⟩ else none
-  | _ => none
-
-def slot? {α : Type} (part : Raw → Option α) : Option Raw → Option (Option α)
-  | some r => return some (← part r)
-  | none => some none
-
-def annotations? : Option Raw → Option (Option Annotations) := slot? (Group.ofRaw? Annotation.ofRaw?)
-
-def typeParams? : Option Raw → Option (Option TypeParams) := slot? (Group.ofRaw? TypeParam.ofRaw?)
-
-def Accessor.ofRaw? : Raw → Option Accessor
-  | .slots .setterDecl _ loc 0 .nothing (some params) (some body) none none none =>
-    return .setter loc (← Param.partOfRaw? params) (← Stmt.partOfRaw? body)
-  | .slots .getterDecl _ loc 0 .nothing (some body) none none none none => return .getter loc (← Stmt.partOfRaw? body)
-  | .slots .namedAccessor _ loc attrs (.name (some function)) none none none none none => do
-    exactly attrs [(.setter, on attrs .setter)]
-    return .named loc (on attrs .setter) function
-  | _ => none
-
-def Field.ofRaw? : Raw → Option Field
-  | .slots .field _ loc 0 (.name (some name)) (some type) none none none none =>
-    return ⟨loc, name, ← TypeExpr.ofRaw? type⟩
-  | _ => none
-
-def EnumValue.ofRaw? : Raw → Option EnumValue
-  | .slots .enumValue _ loc 0 (.name (some name)) none none none none none => some ⟨loc, name, .plain⟩
-  | .slots .enumValue _ loc 0 (.name (some name)) (some fields) none none none none =>
-    return ⟨loc, name, .payload (← Group.ofRaw? Field.ofRaw? .list fields)⟩
-  | .slots .enumValue _ loc 0 (.name (some name)) none (some number) none none none =>
-    return ⟨loc, name, .number (← Expr.ofRaw? number)⟩
-  | _ => none
-
 def Base.ofRaw? : Raw → Option Base
   | .slots .literal _ loc 0 (.value (.string file)) none none none none none => some (.script loc file)
   | r => match missing? r with
@@ -603,126 +527,5 @@ def Base.ofRaw? : Raw → Option Base
 def Extends.ofRaw? : Raw → Option Extends
   | .slots .extendsClause _ loc 0 .nothing (some base) none none none none => return ⟨loc, ← Base.ofRaw? base⟩
   | _ => none
-
-def StructMember.ofRaw? : Raw → Option StructMember
-  | .slots .varDecl _ loc attrs (.name name) annotations type init none none => do
-    exactly attrs [(.inferred, on attrs .inferred)]
-    return .field loc (← annotations? annotations) name (← TypeExpr.ofSlot? type) (on attrs .inferred)
-      (← Expr.ofSlot? init)
-  | .slots .funcDecl _ loc attrs (.name name) annotations typeParams (some params) ret (some body) => do
-    exactly attrs [(.static, on attrs .static), (.async, on attrs .async)]
-    return .method loc (← annotations? annotations) (on attrs .static) (on attrs .async) name
-      (← typeParams? typeParams) (← Param.partOfRaw? params) (← TypeExpr.ofSlot? ret) (← Stmt.partOfRaw? body)
-  | .slots .commentString _ loc 0 .nothing none none none none none => some (.comment loc)
-  | .slots .passStmt _ loc 0 .nothing none none none none none => some (.pass loc)
-  | .list .error _ loc 0 .nothing [] => some (.skipped loc)
-  | r => return .annotation (← Annotation.ofRaw? r)
-
-def InterfaceMember.ofRaw? : Raw → Option InterfaceMember
-  | .slots .varDecl _ loc 0 (.name name) annotations (some type) none none none =>
-    return .property loc (← annotations? annotations) name (← TypeExpr.ofRaw? type)
-  | .slots .signalDecl _ loc 0 (.name name) annotations fields none none none =>
-    return .signal loc (← annotations? annotations) name (← slot? (Group.ofRaw? Field.ofRaw?) fields)
-  | .slots .funcDecl _ loc attrs (.name name) annotations typeParams (some params) ret none => do
-    exactly attrs [(.async, on attrs .async)]
-    return .method loc (← annotations? annotations) (on attrs .async) name (← typeParams? typeParams)
-      (← Param.partOfRaw? params) (← TypeExpr.ofSlot? ret)
-  | .slots .passStmt _ loc 0 .nothing none none none none none => some (.pass loc)
-  | .list .error _ loc 0 .nothing [] => some (.skipped loc)
-  | r => return .annotation (← Annotation.ofRaw? r)
-
-mutual
-
-def Item.ofRaw? : Raw → Option Item
-  | .slots .classNameClause _ loc 0 (.name name) typeParams none none none none =>
-    return .className loc name (← typeParams? typeParams)
-  | .slots .extendsClause form loc 0 .nothing base none none none none =>
-    return .extends_ (← Extends.ofRaw? (.slots .extendsClause form loc 0 .nothing base none none none none))
-  | .list .implementsClause form loc 0 .nothing types =>
-    return .implements (← Group.ofRaw? TypeExpr.ofRaw? .implementsClause (.list .implementsClause form loc 0 .nothing types))
-  | .slots .commentString _ loc 0 .nothing none none none none none => some (.comment loc)
-  | .slots .classDecl _ loc attrs (.name name) annotations typeParams base interfaces (some body) => do
-    exactly attrs [(.pub, on attrs .pub)]
-    return .class_ loc (← annotations? annotations) (on attrs .pub) name (← typeParams? typeParams)
-      (← slot? Extends.ofRaw? base) (← slot? (Group.ofRaw? TypeExpr.ofRaw? .implementsClause) interfaces)
-      (← ClassBody.ofRaw? body)
-  | .slots .varDecl _ loc attrs (.name name) annotations type init accessors none => do
-    exactly attrs [(.pub, on attrs .pub), (.static, on attrs .static), (.inferred, on attrs .inferred)]
-    return .var loc (← annotations? annotations) (on attrs .pub) (on attrs .static) name (← TypeExpr.ofSlot? type)
-      (on attrs .inferred) (← Expr.ofSlot? init) (← slot? (Part.ofRaw? .accessorList Accessor.ofRaw?) accessors)
-  | .slots .constDecl _ loc attrs (.name name) annotations type (some init) none none => do
-    exactly attrs [(.pub, on attrs .pub), (.inferred, on attrs .inferred)]
-    return .const loc (← annotations? annotations) (on attrs .pub) name (← TypeExpr.ofSlot? type)
-      (on attrs .inferred) (← Expr.ofRaw? init)
-  | .slots .funcDecl _ loc attrs (.name name) annotations typeParams (some params) ret body => do
-    exactly attrs [(.pub, on attrs .pub), (.static, on attrs .static), (.async, on attrs .async)]
-    return .func loc (← annotations? annotations) (on attrs .pub) (on attrs .static) (on attrs .async) name
-      (← typeParams? typeParams) (← Param.partOfRaw? params) (← TypeExpr.ofSlot? ret)
-      (← slot? Stmt.partOfRaw? body)
-  | .slots .signalDecl _ loc attrs (.name name) annotations fields none none none => do
-    exactly attrs [(.pub, on attrs .pub)]
-    return .signal loc (← annotations? annotations) (on attrs .pub) name (← slot? (Group.ofRaw? Field.ofRaw?) fields)
-  | .slots .enumDecl _ loc attrs (.name name) annotations typeParams (some values) none none => do
-    exactly attrs [(.pub, on attrs .pub)]
-    return .enum loc (← annotations? annotations) (on attrs .pub) name (← typeParams? typeParams)
-      (← Part.ofRaw? .list EnumValue.ofRaw? values)
-  | .slots .structDecl _ loc attrs (.name name) annotations typeParams (some body) none none => do
-    exactly attrs [(.pub, on attrs .pub)]
-    return .struct loc (← annotations? annotations) (on attrs .pub) name (← typeParams? typeParams)
-      (← Part.ofRaw? .block StructMember.ofRaw? body)
-  | .slots .interfaceDecl _ loc attrs (.name name) annotations typeParams bases (some body) none => do
-    exactly attrs [(.pub, on attrs .pub)]
-    return .interface loc (← annotations? annotations) (on attrs .pub) name (← typeParams? typeParams)
-      (← slot? (Group.ofRaw? TypeExpr.ofRaw?) bases) (← Part.ofRaw? .block InterfaceMember.ofRaw? body)
-  | .slots .passStmt _ loc 0 .nothing none none none none none => some (.pass loc)
-  | .list .error _ loc 0 .nothing [] => some (.skipped loc)
-  | r => return .annotation (← Annotation.ofRaw? r)
-
-def Item.ofItems? : List Raw → Option (List Item)
-  | [] => some []
-  | r :: rest => return (← Item.ofRaw? r) :: (← Item.ofItems? rest)
-
-def ClassBody.ofRaw? : Raw → Option ClassBody
-  | .list .block _ loc 0 .nothing items => return .block loc (← Item.ofItems? items)
-  | r => do let (loc, why) ← Hole.ofRaw? r; return .hole loc why
-
-end
-
-/-- `code` is that of the part asked for (`Root.code`). -/
-def Root.ofRaw? (code : UInt8) (r : Raw) : Option Root :=
-  match code with
-  | 0 => match r with
-    | .list .file _ loc 0 .nothing items => return .file loc (← Item.ofItems? items)
-    | _ => none
-  | 1 => return .item (← Item.ofRaw? r)
-  | 2 => return .accessor (← Accessor.ofRaw? r)
-  | 3 => return .block (← Stmt.partOfRaw? r)
-  | 4 => return .expr (← Expr.ofRaw? r)
-  | 5 => return .type (← TypeExpr.ofRaw? r)
-  | _ => none
-
-/-- The code of the part asked for, whether the file has errors, and the root;
-or the place where the bytes stop to be nodes. -/
-def readRaw (bytes : ByteArray) : Except Nat (UInt8 × Bool × Raw) :=
-  let read : Read (UInt8 × Bool × Raw) := do
-    Read.check ((← Read.word) == magic)
-    let code ← Read.byte
-    let errors ← Read.flag
-    return (code, errors, ← Raw.read bytes.size)
-  match read bytes 0 with
-  | .refused place => .error place
-  | .ok value next => if next == bytes.size then .ok value else .error next
-
-/-- Whether the conditions of `Raw.Valid` hold. -/
-def Raw.isValid (errors : Bool) (r : Raw) : Bool :=
-  r.loc.id == 0 && r.loc.first == 0 && (r.check errors 0).isSome
-
-/-- Whether the file has errors, and the tree's root; or the place where the
-bytes stop to be nodes, their end where the nodes are no tree. -/
-def readRoot (bytes : ByteArray) : Except Nat (Bool × Root) := do
-  let (code, errors, r) ← readRaw bytes
-  if r.isValid errors then
-    if let some root := Root.ofRaw? code r then return (errors, root)
-  throw bytes.size
 
 end Syntax

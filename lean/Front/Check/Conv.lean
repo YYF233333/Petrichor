@@ -1,5 +1,6 @@
 import Front.Check.State
 import Front.Reads
+import Library
 import Front.Proof.Reads
 
 /-
@@ -16,57 +17,10 @@ namespace Check
 open Types CoreK Out
 open Front (DeclView)
 
-/-! ## Rows of the library -/
-
-/-- A request `name` for the types `types`, which lends the operands `lent`. Its text is
-made when the row is new. -/
-def ask {ps : List Ty} {r : Ty} (N : Names) (name : Lean.Name) (types : List Ty) (lent : List Nat := []) (fails : Bool := false)
-    (yields : Bool := false) (moves : Bool := false) : Row ps r where
-  lent
-  moves
-  op ps r w :=
-    let (ts, w) := N.ids types w
-    let key : Emit.RowKey := ⟨name, ts.toArray⟩
-    match w.tables.requests.ids[key]? with
-    | some i => (.ask i, w)
-    | none =>
-      let (ps, w) := ps w
-      let (fault, t) := w.tables.named "Fault"
-      let (i, requests) := t.requests.get key fun _ =>
-        { name := name.toString, targs := ts.toArray, params := ps.toArray
-          take := ((List.range ps.length).filter fun i => !lent.contains i && t.owns (ps.getD i 0)).toArray.map .ofNat
-          borrows := (lent.filter fun i => t.owns (ps.getD i 0)).toArray.map .ofNat, yields
-          replies := #[{ tag := "done", payload := #[r] }] ++
-            if fails then #[{ tag := "failed", payload := #[fault], kind := .fault }] else #[] }
-      (.ask i, { w with tables := { t with requests } })
-
-/-- A primitive of Σ④, which only reads its operands. -/
-def prim {ps : List Ty} {r : Ty} (N : Names) (name : Lean.Name) (types : List Ty := []) : Row ps r where
-  lent := List.range ps.length
-  op ps r w :=
-    let (ts, w) := N.ids types w
-    let key : Emit.RowKey := ⟨name, ts.toArray⟩
-    match w.tables.prims.ids[key]? with
-    | some i => (.row i, w)
-    | none =>
-      let (ps, w) := ps w
-      let (i, prims) := w.tables.prims.get key fun _ => { name := name.toString, targs := ts.toArray, params := ps.toArray, result := r }
-      (.row i, { w with tables := { w.tables with prims } })
-
-namespace Row
-variable {t a e : Ty}
-
 /-- `s ⊑ t`, in some view of the project. No repair takes it back. -/
-def _root_.Check.Above (s t : Ty) : Prop := ∃ (v : DeclView) (Δ : Env), keeps v.hier Δ s t = true
+def Above (s t : Ty) : Prop := ∃ (v : DeclView) (Δ : Env), keeps v.hier Δ s t = true
 
-def view {s t : Ty} (_ : Above s t) : Row [s] t := { op := fun _ r => pure (.view r), moves := true }
-def some : Row [t] (.option t) := { op := fun _ r => pure (.make r "Some"), moves := true }
-def none : Row [] (.option t) := { op := fun _ r => pure (.make r "None"), moves := true }
-def ok : Row [a] (.result a e) := { op := fun _ r => pure (.make r "Ok"), moves := true }
-def err : Row [e] (.result a e) := { op := fun _ r => pure (.make r "Err"), moves := true }
-
-end Row
-
+def viewed {s t : Ty} (_ : Above s t) : Row [s] t := { op := fun _ r => pure (.view r), moves := true }
 /-! ## Conversions -/
 
 inductive How : Ty → Ty → Type where
@@ -83,32 +37,32 @@ inductive How : Ty → Ty → Type where
 
 def How.run (N : Names) (loc : Loc) : {s t : Ty} → How s t → Val s → W (Val t)
   | _, _, .same, v => pure v
-  | _, _, .up h, v => (Row.view h).run N (.cons v .nil) loc
+  | _, _, .up h, v => (viewed h).run N (.cons v .nil) loc
   | _, _, .row r, v => (r N).run N (.cons v .nil) loc
   | _, _, .rows a b, v => do (b N).run N (.cons (← (a N).run N (.cons v .nil) loc) .nil) loc
-  | _, _, .wrap h, v => do Row.some.run N (.cons (← h.run N loc v) .nil) loc
+  | _, _, .wrap h, v => do (makeSome N).run N (.cons (← h.run N loc v) .nil) loc
   | _, _, .under h, v => v.cases N .option (loc := loc) <|
-      .cons (fun .nil => block (Row.none.run N .nil loc) loc) <|
-      .cons (fun (.cons x .nil) => block (do Row.some.run N (.cons (← h.run N loc x) .nil) loc) loc) .nil
+      .cons (fun .nil => block ((makeNone N).run N .nil loc) loc) <|
+      .cons (fun (.cons x .nil) => block (do (makeSome N).run N (.cons (← h.run N loc x) .nil) loc) loc) .nil
   | _, _, .result h k, v => v.cases N .result (loc := loc) <|
-      .cons (fun (.cons x .nil) => block (do Row.ok.run N (.cons (← h.run N loc x) .nil) loc) loc) <|
-      .cons (fun (.cons x .nil) => block (do Row.err.run N (.cons (← k.run N loc x) .nil) loc) loc) .nil
+      .cons (fun (.cons x .nil) => block (do (makeOk N).run N (.cons (← h.run N loc x) .nil) loc) loc) <|
+      .cons (fun (.cons x .nil) => block (do (makeErr N).run N (.cons (← k.run N loc x) .nil) loc) loc) .nil
 
 /-- Numbers, vectors, enums and texts (§3.1.1 point 2). -/
 def widen : (s t : Ty) → Judge St (Option (How s t))
-  | .builtin .int, .builtin .float => return some (.row (prim · `floatOfInt))
-  | .builtin .vector2i, .builtin .vector2 => return some (.row (prim · `Vector2.new.Vector2i))
-  | .builtin .vector3i, .builtin .vector3 => return some (.row (prim · `Vector3.new.Vector3i))
-  | .builtin .vector4i, .builtin .vector4 => return some (.row (prim · `Vector4.new.Vector4i))
-  | .builtin .rect2i, .builtin .rect2 => return some (.row (prim · `Rect2.new.Rect2i))
-  | .builtin .string, .builtin .stringName => return some (.row (ask · `text.name [] [0]))
-  | .builtin .string, .builtin .nodePath => return some (.row (ask · `text.path [] [0]))
-  | .builtin .stringName, .builtin .string => return some (.row (ask · `text.of_name [] [0]))
-  | .builtin .nodePath, .builtin .string => return some (.row (ask · `text.of_path [] [0]))
+  | .builtin .int, .builtin .float => return some (.row Library.floatOfInt)
+  | .builtin .vector2i, .builtin .vector2 => return some (.row (primitive · `Vector2.new.Vector2i))
+  | .builtin .vector3i, .builtin .vector3 => return some (.row (primitive · `Vector3.new.Vector3i))
+  | .builtin .vector4i, .builtin .vector4 => return some (.row (primitive · `Vector4.new.Vector4i))
+  | .builtin .rect2i, .builtin .rect2 => return some (.row (primitive · `Rect2.new.Rect2i))
+  | .builtin .string, .builtin .stringName => return some (.row Library.text_name)
+  | .builtin .string, .builtin .nodePath => return some (.row Library.text_path)
+  | .builtin .stringName, .builtin .string => return some (.row Library.text_of_name)
+  | .builtin .nodePath, .builtin .string => return some (.row Library.text_of_path)
   | .enum_ e as, .builtin .int => do
-    if ← plain e then return some (.row (prim · `enum.int [.enum_ e as])) else return none
+    if ← plain e then return some (.row (Library.enum_int · (.enum_ e as))) else return none
   | .enum_ e as, .builtin .float => do
-    if ← plain e then return some (.rows (u := .builtin .int) (prim · `enum.int [.enum_ e as]) (prim · `floatOfInt)) else return none
+    if ← plain e then return some (.rows (Library.enum_int · (.enum_ e as)) Library.floatOfInt) else return none
   | _, _ => return none
 where
   /-- Without fields, so that it is a number. -/
@@ -150,28 +104,36 @@ def crosses (f : From) : List Ty → Judge St Unit
 def isOpen (f : From) : Judge St Unit :=
   if f.origin.signal = .host then pure () else .refuse (.mismatch f.is f.wants) f.at_
 
+/-- `signal.to_raw`, whose type argument is the product of the parameters. -/
+def toRaw (s : Ty) (N : Names) : Row [s] (.builtin .bareSignal) := request N `signal.to_raw [s] [0] { fails := true }
+
 /-- To a type that only the engine reads (§3.1.1 point 5). -/
 def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
   | .variant, _ => none
-  | s@(.signal _ ps), .variant | s@(.option (.signal _ ps)), .variant => some do
+  | .signal _ ps, .variant | .option (.signal _ ps), .variant => some do
     isOpen f
     crosses f ps
-    return .row (ask · `variant.of [s] [] true true true)
+    return .row (Library.variant_of · _)
   | s, .variant => some do
     crosses f [s]
     if f.tight then .demand (Front.mayHave f.Δ .notNil s) (Front.mayHave_no · ·) (.mismatch f.is f.wants) f.at_
-    return .row (ask · `variant.of [s] [] true true true)
+    return .row (Library.variant_of · _)
   | s@(.array _), .builtin .bareArray | s@(.dict ..), .builtin .bareDict => some do
     crosses f [s]
-    return .row (ask · `container.bare [s] [] true false true)
+    return .row (Library.container_bare · _ _)
   | s, .builtin .bareCallable => if !(s matches .func ..) then none else some do
     crosses f [s]
-    return .row (ask · `func.to_callable [s] [] false false true)
-  | s@(.signal _ ps), .builtin .bareSignal => some do
+    return .row (Library.func_to_callable · s)
+  | .signal _ ps, .builtin .bareSignal => some do
     isOpen f
     crosses f ps
-    return .row (ask · `signal.to_raw [s] [0] true)
+    return .row (toRaw _)
   | _, _ => none
+
+/-- A type parameter that can stand for a `T?` (§3.1.1 point 3). -/
+def mayBeNullable (Δ : Env) : Ty → Bool
+  | .param p => !((Δ.bound? p).any fun b => !b.uppers.isEmpty)
+  | _ => false
 
 mutual
 
@@ -180,8 +142,10 @@ mutual
 outermost of both stays (§3.1.1 point 3). So `None` of an `int?` is `Some(None)` as an
 `int??`.
 
-Not here yet: an open type parameter to `Variant?`, which the library decides by the type
-that it stands for (`value.native_option`). It comes with the calls of its entries. -/
+A type parameter `X` can stand for a type that is nullable itself, unless a class or an
+interface bounds it. So the library decides what `None` becomes where an `X` goes to a
+`Variant?`, and an `X?` cannot go to a nullable `Variant` at all: where the new layer goes
+would depend on `X`. -/
 def convert (f : From) (s t : Ty) : Judge St (Option (How s t)) := do
   if e : s = t then return some (e ▸ .same)
   if let some ⟨h⟩ ← isAbove f.Δ s t then return some (.up h)
@@ -191,7 +155,11 @@ termination_by (sizeOf t, 1)
 def forms (f : From) (s t : Ty) : Judge St (Option (How s t)) :=
   match t with
   | .option t =>
-    if s.peel.1 < t.peel.1 + 1 then do return (← convert { f with spare := true, tight := false } s t).map .wrap
+    if t.peel.2 = .variant && s.peel.1 > 0 && mayBeNullable f.Δ s.peel.2 then return none
+    else if h : t = .variant ∧ s.peel.1 = 0 ∧ mayBeNullable f.Δ s = true then do
+      crosses f [s]
+      return some (h.1 ▸ .row (Library.value_native_option · s))
+    else if s.peel.1 < t.peel.1 + 1 then do return (← convert { f with spare := true, tight := false } s t).map .wrap
     else match s with
       | .option s => do return (← convert { f with tight := !f.spare } s t).map .under
       | _ => return none

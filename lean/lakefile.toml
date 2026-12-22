@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "fit-test", "decl-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Front", "Library", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test", "decl-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -83,6 +83,12 @@ name = "front-test"
 root = "FrontTest"
 moreLeanArgs = ["-j1", "-M1200"]
 
+# Holds what C++ answers about projects to what the theorems expect of it.
+[[lean_exe]]
+name = "front-check"
+root = "FrontCheck"
+moreLeanArgs = ["-j1", "-M1200"]
+
 # Lean's Core-K semantics on the runs of tests/exec/runs.txt, the cases the
 # C++ executor runs.
 [[lean_exe]]
@@ -141,13 +147,21 @@ name = "SyntaxKinds"
 srcDir = "../build/gen/lean"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
+# The rows of the library that Core-E calls, which src/compiler/body/gen_library.py
+# writes into the build tree from tests/core-e/pending/library.e.
+[[lean_lib]]
+name = "Library"
+roots = ["Library", "LibraryCheck"]
+srcDir = "../build/gen/lean"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
 # The front end. Front.Syntax is the parser's tree, Front.TreeWire the bytes in
 # which it crosses from C++, Front.Decls what is asked about declarations.
 [[lean_lib]]
 name = "Front"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
-# The trees that the C++ encoder writes, held to Front.TreeWire.
+# The trees and the inputs of calls that C++ writes, held to lean/Front.
 [[lean_exe]]
 name = "syntax-check"
 root = "SyntaxCheck"

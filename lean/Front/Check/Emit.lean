@@ -20,6 +20,13 @@ made here. What the steps write keeps `Check.Fit`:
 
 The code is a list of frames, the last one first, and is folded when a block ends. So its
 size and the time are linear, however long a chain of `elif` is and however deep it nests.
+
+A **hole** is a place in the code that gets its frames later. Two things need one:
+- what is read from a slot is only lent, until something else can run (`Writer.epoch`).
+  If it is used after that, it gets a copy in the hole that stands behind the read, so
+  `take(h.item, h.clear())` takes the old item, and `take(h.item, 1)` copies nothing;
+- a value whose type is only known once the rest of the expression is, such as `1.5` in
+  `[1, 1.5]` or the arms of `a if c else b`, is finished where it stands.
 -/
 
 namespace Check.Emit
@@ -84,11 +91,23 @@ structure Rows (α : Type) where
     let i := UInt32.ofNat r.rows.size
     (i, { rows := r.rows.push (make ()), ids := r.ids.insert key i })
 
+/-- What a value of a type holds (§8.2.1), and what comes of it. -/
+structure Weight where
+  /-- It carries a holding. -/
+  owns   : Bool := false
+  /-- It is, or has as a part, a reference to an object. A copy can find that gone, and
+  runs code of others (§4.2.2). -/
+  object : Bool := false
+  /-- A program can see when it goes: an object, or something that can have one in it. Such
+  a value stays to the end of its statement (§4.3.1). -/
+  seen   : Bool := false
+  deriving DecidableEq, Repr, Inhabited
+
 structure Tables where
   types     : Array TyNode := #[]
   typeIds   : Std.HashMap TyNode TyId := {}
-  /-- For each type, whether its values carry a holding (§8.2.1). -/
-  held      : Array Bool := #[]
+  /-- What the values of each type hold. -/
+  held      : Array Weight := #[]
   requests  : Rows Request := {}
   storages  : Rows Storage := {}
   prims     : Rows PrimDecl := {}
@@ -99,17 +118,18 @@ structure Tables where
 namespace Tables
 variable (t : Tables)
 
-@[inline] def owns (i : TyId) : Bool := t.held.getD i.toNat false
+@[inline] def weight (i : TyId) : Weight := t.held.getD i.toNat {}
+@[inline] def owns (i : TyId) : Bool := (t.weight i).owns
 
 /-- The number of a type. `held` is said by whoever knows its class. -/
-def type (n : TyNode) (held : Bool) : TyId × Tables :=
+def type (n : TyNode) (held : Weight) : TyId × Tables :=
   match t.typeIds[n]? with
   | some i => (i, t)
   | none =>
     let i := UInt32.ofNat t.types.size
     (i, { t with types := t.types.push n, typeIds := t.typeIds.insert n i, held := t.held.push held })
 
-def named (n : String) (args : Array TyId := #[]) (held : Bool := false) : TyId × Tables := t.type (.named n args) held
+def named (n : String) (args : Array TyId := #[]) (held : Weight := {}) : TyId × Tables := t.type (.named n args) held
 
 /-- `raise K`: every check that names `k` needs the request that raises it. -/
 def raiser (k : String) : UInt32 × Tables :=
@@ -120,9 +140,19 @@ def raiser (k : String) : UInt32 × Tables :=
       replies := #[{ tag := "failed", payload := #[fault], kind := .fault }] }
   (i, { t with requests })
 
+/-- The same with a message of the program. -/
+def raiserWith (k : String) (string : TyId) : UInt32 × Tables :=
+  let (site, t) := t.named "Site"
+  let (fault, t) := t.named "Fault"
+  let (i, requests) := t.requests.get ⟨.str `rt.fail_with k, #[]⟩ fun _ =>
+    { name := s!"rt.fail_with.{k}", params := #[site, string], take := #[], borrows := #[1], yields := false, fails := some k
+      replies := #[{ tag := "failed", payload := #[fault], kind := .fault }] }
+  (i, { t with requests })
+
 /-- `value.copy[T]`. A copy of an object can find it gone (§4.2.2); one of a text or a
 container cannot. -/
-def copy (a : TyId) (object : Bool) : UInt32 × Tables :=
+def copy (a : TyId) : UInt32 × Tables :=
+  let object := (t.weight a).object
   let (fault, t) := t.named "Fault"
   let (i, requests) := t.requests.get ⟨`value.copy, #[a]⟩ fun _ =>
     { name := "value.copy", targs := #[a], params := #[a], take := #[], borrows := #[0], yields := object
@@ -141,12 +171,23 @@ end Tables
 
 /-! ## The writer -/
 
+/-- A loan from a slot. It ends with the epoch. -/
+structure Lent where
+  epoch : Nat
+  /-- Where the copy goes, if one is needed. -/
+  hole  : Nat
+  /-- It is a part of what was read. If that is copied, the part comes from the copy. -/
+  part  : Bool := false
+  deriving Inhabited
+
 /-- A value as code has it: a name or a literal. -/
 structure Val where
   atom : Atom
   type : TyId
   /-- An operation made it, with a holding, and nothing else has it. -/
   own  : Bool := false
+  /-- A slot lends it. -/
+  lent : Option Lent := none
   deriving Inhabited
 
 inductive Frame where
@@ -158,16 +199,20 @@ inductive Frame where
   | defs (ds : List (Label × List JParam × Code))
   /-- `case e { tag(xs) -> ..., others }`, where every other arm leaves. -/
   | arm (e : Code) (tag : String) (xs : List EVar) (others : List (String × List EVar × Code))
+  | hole (i : Nat)
   deriving Inhabited
 
-def Frame.wrap (rest : Code) : Frame → Code
-  | .bind xs e => .let_ xs e rest
-  | .run e => .seq e rest
-  | .defs ds => .join ds rest
-  | .arm e tag xs others => .case e ((tag, xs, rest) :: others)
-
-/-- The code of a block: its frames, the last first, around what it ends with. -/
-def fold (frames : List Frame) (last : Code) : Code := frames.foldl Frame.wrap last
+/-- `rest` inside the frames, the last first. A hole can have others in it, which were made
+later. `depth` is how deep, at most as many as there are. -/
+def wrap (holes : Array (List Frame)) : (depth : Nat) → List Frame → (rest : Code) → Code
+  | _, [], rest => rest
+  | d, .bind xs e :: fs, rest => wrap holes d fs (.let_ xs e rest)
+  | d, .run e :: fs, rest => wrap holes d fs (.seq e rest)
+  | d, .defs ds :: fs, rest => wrap holes d fs (.join ds rest)
+  | d, .arm e tag xs others :: fs, rest => wrap holes d fs (.case e ((tag, xs, rest) :: others))
+  | 0, .hole _ :: fs, rest => wrap holes 0 fs rest
+  | d + 1, .hole i :: fs, rest => wrap holes (d + 1) fs (wrap holes d (holes.getD i []) rest)
+termination_by d fs => (d, fs)
 
 structure Writer where
   tables : Tables := {}
@@ -181,26 +226,21 @@ structure Writer where
   types  : Array TyId := #[]
   labels : Array String := #[]
   frames : List Frame := []
+  /-- What stands in each hole. -/
+  holes  : Array (List Frame) := #[]
+  /-- Rises with each step that can run other code or writes a slot. Loans from slots end
+  with it. `epochs` is the last number given: ways that meet had different ones. -/
+  epoch  : Nat := 0
+  epochs : Nat := 0
   /-- The names whose values have moved. -/
   spent  : Std.HashSet EVar := {}
   /-- The first name of the block at hand. -/
   floor  : UInt32 := 0
   scopes : Nat := 0
+  /-- Of the entry: its context, and the descriptions of its type parameters in order. -/
+  ctx    : EVar := 0
+  descriptions : List (Types.TypeParamId × EVar) := []
   deriving Inhabited
-
-/-- How a place gets its operand (`Fit.Way`). -/
-inductive Way where
-  /-- The place keeps it. -/
-  | take (t : TyId)
-  | lend (t : TyId)
-  deriving Repr, Inhabited
-
-structure Row where
-  op     : Op
-  args   : List Way
-  result : Option TyId
-  /-- It leaves with an error in every case. -/
-  raises : Bool := false
 
 namespace Writer
 variable (w : Writer)
@@ -210,6 +250,46 @@ def fresh (hint : String) (t : TyId) : EVar × Writer :=
   (x, { w with vars := w.vars.push hint, types := w.types.push t })
 
 @[inline] def push (f : Frame) : Writer := { w with frames := f :: w.frames }
+
+/-- The code of a block: its frames around what it ends with. -/
+def fold (last : Code) : Code := wrap w.holes w.holes.size w.frames last
+
+/-! ### Holes and loans -/
+
+def hole : Nat × Writer := (w.holes.size, { w with holes := w.holes.push [], frames := .hole w.holes.size :: w.frames })
+
+/-- Goes on in the hole `i`. `fill` leaves it again. -/
+def into : List Frame × Writer := (w.frames, { w with frames := [] })
+def fill (i : Nat) (outer : List Frame) : Writer :=
+  match w with
+  | { frames, holes, tables, builtins, numbers, vars, types, labels, epoch, epochs, spent, floor, scopes, ctx, descriptions } =>
+    { frames := outer, holes := holes.setIfInBounds i frames, tables, builtins, numbers, vars, types, labels, epoch, epochs, spent,
+      floor, scopes, ctx, descriptions }
+
+/-- Something else has run, or a slot was written. -/
+def ends : Writer := { w with epoch := w.epochs + 1, epochs := w.epochs + 1 }
+
+/-- What is read from a slot. -/
+def load (hint : String) (t : TyId) (e : Code) : Val × Writer :=
+  let (x, w) := w.fresh hint t
+  let w := w.push (.bind [x] e)
+  if w.tables.owns t then
+    let (h, w) := w.hole
+    ({ atom := .var x, type := t, lent := some { epoch := w.epoch, hole := h } }, w)
+  else ({ atom := .var x, type := t }, w)
+
+/-- The value where it is used: itself, or its copy if the loan has ended. -/
+def use (v : Val) (loc : Loc) : Atom × Writer :=
+  match v.lent with
+  | none => (v.atom, w)
+  | some l =>
+    match w.holes.getD l.hole [] with
+    | .bind [c] _ :: _ => (if l.part then v.atom else .var c, w)
+    | _ =>
+      if l.epoch = w.epoch || l.part then (v.atom, w) else
+      let (r, tables) := w.tables.copy v.type
+      let (c, w) := { w with tables }.fresh "c" v.type
+      (.var c, { w with holes := w.holes.setIfInBounds l.hole [.bind [c] (.op (.ask r) [.atom v.atom] loc)] })
 
 /-- Runs `e`, which gives one `t`, and names the result. -/
 def bind (hint : String) (t : TyId) (e : Code) : Val × Writer :=
@@ -225,47 +305,19 @@ def spend (v : Val) : Writer :=
   | .var x => { w with spent := w.spent.insert x }
   | .lit _ => w
 
-/-- A place that keeps a value gets a copy, or with `moves` this one, if it can move. -/
-def keep (v : Val) (loc : Loc) (moves : Bool) (object : Bool := false) : Val × Writer :=
-  if moves && w.movable v then (v, w.spend v) else
-    -- A literal text belongs to the program and is lent like any other value.
-    if !w.tables.owns v.type then (v, w) else
-    let (r, tables) := w.tables.copy v.type object
-    let (c, w) := { w with tables }.bind "c" v.type (.op (.ask r) [.atom v.atom] loc)
+/-- A place that keeps a value gets this one, if it can move and either the place is made of
+it (`moves`) or nobody can see that it goes early (§4.3.1). Else it gets a copy. -/
+def keep (v : Val) (loc : Loc) (moves : Bool) : Val × Writer :=
+  let h := w.tables.weight v.type
+  -- A literal text belongs to the program and is lent like any other value.
+  if !h.owns then (v, w)
+  else if (moves || !h.seen) && w.movable v then (v, w.spend v)
+  else
+    let (a, w) := w.use v loc
+    let (r, tables) := w.tables.copy v.type
+    let (c, w) := { w with tables }.bind "c" v.type (.op (.ask r) [.atom a] loc)
+    let w := if h.object then w.ends else w
     (c, w.spend c)
-
-/-- The operand has the type of its place, and still its value. -/
-def fits (way : Way) (v : Val) : Bool :=
-  (match way with | .take t | .lend t => v.type == t) &&
-  match v.atom with
-  | .var x => !w.spent.contains x
-  | .lit _ => true
-
-/-- The operands as the row wants them, from left to right; `none` if one does not fit. -/
-def pass (loc : Loc) : List Way → List Val → Writer → Option (List Code × Writer)
-  | [], [], w => some ([], w)
-  | way :: ways, v :: vs, w =>
-    if !w.fits way v then none
-    else
-      let (v, w) := match way with
-        | .take _ => w.keep v loc false
-        | .lend _ => (v, w)
-      match pass loc ways vs w with
-      | some (es, w) => some (.atom v.atom :: es, w)
-      | none => none
-  | _, _, _ => none
-
-/-- An operation. Its result has a name of its own from here on. -/
-def op (r : Row) (vs : List Val) (loc : Loc) (hint : String := "t") : Option (Option Val × Writer) :=
-  match pass loc r.args vs w with
-  | none => none
-  | some (es, w) =>
-    let e := Code.op r.op es loc
-    match r.result with
-    | none => some (none, w.push (.run e))
-    | some t =>
-      let (v, w) := w.bind hint t e
-      some (some v, w)
 
 /-! ### Blocks -/
 
@@ -281,8 +333,13 @@ structure Outer where
 /-- Ends the block with `last`, which a scope of its own surrounds: its temporaries go
 here, the last made first, and the value that it gives stays. -/
 def close (outer : Outer) (last : Code) : Code × Writer :=
-  (.scope s!"s_{w.scopes}" (fold w.frames last),
-    { w with frames := outer.frames, floor := outer.floor, scopes := w.scopes + 1 })
+  let code := .scope s!"s_{w.scopes}" (w.fold last)
+  -- What it lets go can run other code.
+  let seen := (List.range (w.types.size - w.floor.toNat)).any fun i =>
+    let x := w.floor + .ofNat i
+    (w.tables.weight (w.types.getD x.toNat 0)).seen && !w.spent.contains x
+  let w := if seen then w.ends else w
+  (code, { w with frames := outer.frames, floor := outer.floor, scopes := w.scopes + 1 })
 
 /-- Ends a block that gives `v` to something outside it: a variable, `return`, the place
 where the arms of a branch meet. -/
@@ -315,7 +372,7 @@ def assign (x : Val) (name : String) (e : Code) : Val × Writer :=
   | .var y =>
     if w.tables.owns x.type then
       let (v, w) := w.var_ name x.type (.replace y e)
-      (v, w.spend x)
+      (v, (w.spend x).ends)
     else w.var_ name x.type e
   | .lit _ => w.var_ name x.type e
 

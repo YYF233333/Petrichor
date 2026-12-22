@@ -1,7 +1,8 @@
-import Front.Ok
+import Front.Facts
 
 /-
-Two small projects, as C++ would answer about them.
+Small projects, as C++ would answer about them. Their sources are in
+tests/front/projects, and what is said here of the engine is true of Godot 4.8.
 
 `legal` has what `FactsOk` and `ItemsOk` speak of: the prelude, a class that
 another extends, an interface, a struct, a generic class with a class inside it,
@@ -53,7 +54,20 @@ def names : List String :=
   fixedNames ++ ["message", "REQUESTED", "OWNER_FREED", "AWAITED_FREED", "Base", "n", "Main",
     "Holder", "T", "get", "S", "a", "D", "Stack", "Item", "value", "Shape", "Empty", "Circle", "r",
     "Broken", "Nowhere", "Ints", "Child", "X", "Inner", "m", "Ord", "ProcessMode", "PROCESS_MODE_INHERIT",
-    "void", "Variant", "Array", "Dictionary", "Result", "Task", "Settled"]
+    "PROCESS_MODE_PAUSABLE", "PROCESS_MODE_WHEN_PAUSED", "PROCESS_MODE_ALWAYS", "PROCESS_MODE_DISABLED",
+    "void", "Variant", "Array", "Dictionary", "Result", "Task", "Settled"] ++
+  -- Of the project `scene`.
+  ["CanvasItem", "Node2D", "Control", "Container", "BoxContainer", "VBoxContainer", "BaseButton", "Button",
+    "AnimationMixer", "AnimationPlayer", "AudioStreamPlayer", "StyleBox", "StyleBoxFlat", "AnimationLibrary",
+    "Animation", "Game", "score", "Hud", "start", "_on_pressed", "times", "MyCtrl", "text", "skin", "align", "side",
+    "onready", "export", "AlignmentMode", "ALIGNMENT_BEGIN", "ALIGNMENT_CENTER", "ALIGNMENT_END", "Side", "SIDE_LEFT",
+    "SIDE_TOP", "SIDE_RIGHT", "SIDE_BOTTOM", "add_spacer", "alignment", "get_alignment", "is_reverse_sort",
+    "is_vertical", "reverse_sort", "set_alignment", "set_reverse_sort", "set_vertical", "vertical", "get_text",
+    "set_text", "pressed", "add_child", "node", "force_readable_name", "internal", "InternalMode",
+    "INTERNAL_MODE_DISABLED", "INTERNAL_MODE_FRONT", "INTERNAL_MODE_BACK", "from", "x", "y", "gone"] ++
+  -- Of the project `names`.
+  ["Scene", "NodeScene", "List", "Table", "Ages", "Outcome", "Loaded", "Job", "Wait", "Settle", "Ended", "Call", "Sig",
+    "Any", "E", "g", "h", "Plain", "Under", "Typed", "Stock", "Holds", "Twin"] ++ (List.range 43).map (s!"v{·}")
 
 /-- `_0`, `_1`, ... have numbers from here on. -/
 def positions : Nat := 1000000
@@ -68,33 +82,37 @@ def nameOf (s : String) : NameId :=
 def textOf (n : NameId) : String :=
   if positions ≤ n.toNat then "_" ++ toString (n.toNat - positions) else names.getD n.toNat ""
 
-/-! ## Declarations -/
+/-! ## Declarations
+
+A path has one number in all files, as in C++ (base::DeclPathTable): the same way
+through the same names is the same path. The numbers go up without a gap, so that a
+test of C++ gives its paths the same ones. -/
 
 def preludeFile : DeclId := ⟨0, 0⟩
 def conversionError : DeclId := ⟨0, 1⟩
 def message : DeclId := ⟨0, 2⟩
 def cancelReason : DeclId := ⟨0, 3⟩
 def base : DeclId := ⟨1, 0⟩
-def baseN : DeclId := ⟨1, 1⟩
+def baseN : DeclId := ⟨1, 7⟩
 def main : DeclId := ⟨2, 0⟩
-def holder : DeclId := ⟨2, 1⟩
-def holderGet : DeclId := ⟨2, 2⟩
-def s : DeclId := ⟨2, 3⟩
-def sA : DeclId := ⟨2, 4⟩
-def d : DeclId := ⟨2, 5⟩
-def dGet : DeclId := ⟨2, 6⟩
-def stack : DeclId := ⟨2, 7⟩
-def item : DeclId := ⟨2, 8⟩
-def itemValue : DeclId := ⟨2, 9⟩
-def shape : DeclId := ⟨2, 10⟩
-def circle : DeclId := ⟨2, 12⟩
-def circleR : DeclId := ⟨2, 13⟩
-def broken : DeclId := ⟨2, 14⟩
-def ints : DeclId := ⟨2, 15⟩
-def child : DeclId := ⟨2, 16⟩
-def x : DeclId := ⟨2, 17⟩
-def inner : DeclId := ⟨2, 18⟩
-def dM : DeclId := ⟨2, 19⟩
+def holder : DeclId := ⟨2, 8⟩
+def holderGet : DeclId := ⟨2, 9⟩
+def s : DeclId := ⟨2, 10⟩
+def sA : DeclId := ⟨2, 11⟩
+def d : DeclId := ⟨2, 12⟩
+def dGet : DeclId := ⟨2, 13⟩
+def stack : DeclId := ⟨2, 14⟩
+def item : DeclId := ⟨2, 15⟩
+def itemValue : DeclId := ⟨2, 16⟩
+def shape : DeclId := ⟨2, 17⟩
+def circle : DeclId := ⟨2, 19⟩
+def circleR : DeclId := ⟨2, 20⟩
+def broken : DeclId := ⟨2, 21⟩
+def ints : DeclId := ⟨2, 22⟩
+def child : DeclId := ⟨2, 23⟩
+def x : DeclId := ⟨2, 24⟩
+def inner : DeclId := ⟨2, 25⟩
+def dM : DeclId := ⟨2, 26⟩
 
 def decl (kind : DeclKind) (parent : DeclId) (name : String) : Decl :=
   { kind, parent := some parent, name := some (nameOf name) }
@@ -120,7 +138,7 @@ def shared : List (DeclId × Decl) :=
    (item, decl .cls stack "Item"),
    (itemValue, { decl .var item "value" with typed := true }),
    (shape, { decl .enum_ main "Shape" with payload := true }),
-   (⟨2, 11⟩, decl .case shape "Empty"),
+   (⟨2, 18⟩, decl .case shape "Empty"),
    (circle, decl .case shape "Circle"),
    (circleR, { decl .field circle "r" with typed := true }),
    (broken, decl .cls main "Broken"),
@@ -133,12 +151,20 @@ def shared : List (DeclId × Decl) :=
 
 def engine (s : String) : ClassRef := .engine (nameOf s)
 
+/-- A class of the engine, which `new` creates without arguments. -/
+def host (name base : String) (depth : Nat) (create : Bool := true) : ClassRef × HostClass :=
+  (engine name, { base := some (engine base), depth
+                  create := if create then some { params := [], result := .cls (engine name) [] } else none })
+
 def hosts : List (ClassRef × HostClass) :=
-  [(engine "Object", { base := none, depth := 0, create := none }),
-   (engine "RefCounted", { base := some (engine "Object"), depth := 1, create := none }),
-   (engine "Resource", { base := some (engine "RefCounted"), depth := 2, create := none }),
-   (engine "PackedScene", { base := some (engine "Resource"), depth := 3, create := none }),
-   (engine "Node", { base := some (engine "Object"), depth := 1, create := none })]
+  [(engine "Object", { base := none, depth := 0, create := some { params := [], result := .cls (engine "Object") [] } }),
+   host "RefCounted" "Object" 1, host "Resource" "RefCounted" 2, host "PackedScene" "Resource" 3,
+   host "Node" "Object" 1, host "CanvasItem" "Node" 2 false, host "Node2D" "CanvasItem" 3,
+   host "Control" "CanvasItem" 3, host "Container" "Control" 4, host "BoxContainer" "Container" 5,
+   host "VBoxContainer" "BoxContainer" 6, host "BaseButton" "Control" 4, host "Button" "BaseButton" 5,
+   host "AnimationMixer" "Node" 2 false, host "AnimationPlayer" "AnimationMixer" 3, host "AudioStreamPlayer" "Node" 2,
+   host "StyleBox" "Resource" 3, host "StyleBoxFlat" "StyleBox" 4, host "AnimationLibrary" "Resource" 3,
+   host "Animation" "Resource" 3]
 
 /-! ## The answers of C++ -/
 
@@ -162,13 +188,15 @@ def facts (ds : List (DeclId × Decl)) : (f : Fact) → f.Ans
     else if (hosts.lookup (.engine n)).isSome then [.host (.engine n)]
     else []
   | .hostClass c => hosts.lookup c
-  | .hostNames c => if c = engine "Node" then [nameOf "ProcessMode"] else []
+  | .hostNames _ => []
   | .hostMember h n =>
     if h = .cls (engine "Node") ∧ n = nameOf "ProcessMode" then some (some (engine "Node"), .enum_ false)
     else none
   | .hostEnum o n =>
     if o = some (nameOf "Node") ∧ n = nameOf "ProcessMode" then
-      some ⟨[(nameOf "PROCESS_MODE_INHERIT", 0)], false, true⟩
+      some ⟨[(nameOf "PROCESS_MODE_INHERIT", 0), (nameOf "PROCESS_MODE_PAUSABLE", 1),
+        (nameOf "PROCESS_MODE_WHEN_PAUSED", 2), (nameOf "PROCESS_MODE_ALWAYS", 3),
+        (nameOf "PROCESS_MODE_DISABLED", 4)], false, true⟩
     else none
   | .builtin _ => ⟨[], none, false⟩
   | .operators .. => []
@@ -176,6 +204,19 @@ def facts (ds : List (DeclId × Decl)) : (f : Fact) → f.Ans
   | .nodes .. => ⟨[], [], true⟩
   | .sharers .. | .autoloads => []
   | .saved _ | .headless => none
+
+/-- What there is in a project of the declarations `ds`. -/
+def seen (ds : List (DeclId × Decl)) : Seen where
+  decls := ds.map (·.1)
+  outer := ds.map (·.1)
+  named := ds.filterMap fun (_, e) => match e.parent, e.name with
+    | some p, some n => some (p, n)
+    | _, _ => none
+  globals := ["Base", "Main", "ConversionError", "CancelReason"].map nameOf ++ hosts.filterMap fun
+    | (.engine n, _) => some n
+    | _ => none
+  hosts := hosts.map (·.1)
+  members := [(.cls (engine "Node"), nameOf "ProcessMode")]
 
 /-! ## What the calls answer for `legal` -/
 

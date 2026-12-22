@@ -71,6 +71,7 @@ struct Class {
 	uint32_t method_count;
 	const Constructor *constructors;
 	uint32_t constructor_count;
+	const char *index_type; // What `v[i]` reads; empty where it reads nothing.
 };
 
 struct Utility {
@@ -91,6 +92,8 @@ struct EngineCaps {
 };
 
 extern const EngineCaps ENGINE_CAPS;
+// Whether the engine holds the numbers of vectors and the like in 64 bits.
+extern const bool DOUBLE_PRECISION;
 
 const Class *find_class(std::string_view p_name);
 const Utility *find_utility(std::string_view p_name);
@@ -155,6 +158,7 @@ enum class IntRange : uint32_t {
 // setter takes, when it is narrower than int64 or unsigned (spec §10.6).
 std::optional<IntRange> param_int_range(std::string_view p_class, std::string_view p_method, uint32_t p_index);
 std::optional<IntRange> property_int_range(std::string_view p_class, std::string_view p_property);
+std::optional<IntRange> result_int_range(std::string_view p_class, std::string_view p_method);
 
 // Of `try_m`, a try_ version of the static method m of an engine class (spec
 // §10.3): the static getter of the Error that m sets; null for another name.
@@ -197,6 +201,8 @@ struct Enum {
 
 // One of the engine's global enums, or an enum of a built-in type; null if none.
 const Enum *find_enum(std::string_view p_name);
+// All of them, sorted by name.
+const Enum *enums(size_t &r_count);
 // The enum of a built-in type that has a value of this name, such as
 // Vector3.Axis of AXIS_X, and in `r_value` the value; null if none.
 const Enum *find_class_enum(std::string_view p_class, std::string_view p_value, int64_t &r_value);

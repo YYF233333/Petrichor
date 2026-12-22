@@ -110,12 +110,12 @@ section
 variable {σ : Type} [Info σ]
 
 /-- Where the type of the part stands, or the name that has it. -/
-def partAt (d : DeclId) (e : Decl) (s : Source) (p : Part) : J σ Place := do
-  match (e.parts.zip s.head.types).lookup p, p with
-  | some (.written t), _ => return ⟨.decl d, .node (Front.Written.ofType t).at_⟩
+def partAt (d : DeclId) (s : Source) (p : Part) : J σ Place := do
+  match s.typeOf p, p with
+  | some t, _ => return ⟨.decl d, .node (Front.Written.ofType t).at_⟩
   | _, .param i =>
     match s.params[i]? with
-    | some (.mk l ..) => return nameIn d l.id
+    | some p => return nameIn d p.loc.id
     | none => placeOf d
   | _, _ => placeOf d
 
@@ -133,7 +133,7 @@ def native_6_3_1 (d : DeclId) (e : Decl) (s : Source) : J σ Unit := do
     | none => .stop (.item (.type d p))
     | some t =>
       if t.ty != .void then
-        .demand (Front.mayHave Δ .native t.ty) Front.mayHave_no (.lacks t.ty .native) (← partAt d e s p)
+        .demand (Front.mayHave Δ .native t.ty) Front.mayHave_no (.lacks t.ty .native) (← partAt d s p)
 
 /-- §6.2.1, §6.3.1.1: a method that the host finds by its name ends at once, and has no type
 parameters: the values that arrive do not tell what they stand for. -/
@@ -153,7 +153,7 @@ def stored_6_5_1 (d : DeclId) (e : Decl) (s : Source) : J σ Unit := do
   | none => .stop (.item (.type d .value))
   | some t =>
     let fuel := (← .fact .counts).datas + 2
-    .demand (fun v => canExport v Δ node fuel t.ty) (fun h => canExport_no h) (.lacks t.ty .exported) (← partAt d e s .value)
+    .demand (fun v => canExport v Δ node fuel t.ty) (fun h => canExport_no h) (.lacks t.ty .exported) (← partAt d s .value)
 
 def fieldsOf (d : DeclId) : J σ (List (NameId × DeclId)) :=
   ofFacts (·.membersOf d .field) fun _ _ f => by simp only [DeclView.membersOf, Front.decl_same f, f]

@@ -27,6 +27,7 @@ from compiling.
 
 namespace Front.Wire
 open Types Codec
+open Syntax (Read)
 
 /-! ## Types -/
 
@@ -50,82 +51,85 @@ def builtins : List Builtin :=
 
 def builtin : Codec Builtin := enum builtins (by intro b; cases b <;> decide) (by decide)
 
+/-! A type has types in it, so its reader is given a bound: how many types may
+stand in one another. The bytes that are left are one, since each type begins
+with a word. -/
+
+theorem _root_.Front.Codec.Reads.bounded {α : Type} {r : Nat → Read α} {p : ByteArray → ByteArray} {a : α} {d : Nat}
+    (h : ∀ n, d ≤ n → Reads p (r n) a) (long : ∀ b, d + b.size ≤ (p b).size) :
+    Reads p (fun b i => r (b.size - i) b i) a where
+  adds := (h d (Nat.le_refl d)).adds
+  back b c := (h _ (by have := long b; rw [ByteArray.size_append]; omega)).back b c
+
 section
 variable {N : Type} (names : Codec N)
 
 mutual
 
-def putTy : TyN N → Words → Words
-  | .void, r => 0 :: r
-  | .variant, r => 1 :: r
-  | .builtin b, r => 2 :: builtin.put b r
-  | .cls c as, r => 3 :: classRef.put c (putTys as r)
-  | .iface i as, r => 4 :: declId.put i (putTys as r)
-  | .struct_ s as, r => 5 :: declId.put s (putTys as r)
-  | .enum_ e as, r => 6 :: enumRef.put e (putTys as r)
-  | .packedScene t, r => 7 :: putTy t r
-  | .option t, r => 8 :: putTy t r
-  | .result s t, r => 9 :: putTy s (putTy t r)
-  | .task t, r => 10 :: putTy t r
-  | .settled t, r => 11 :: putTy t r
-  | .array t, r => 12 :: putTy t r
-  | .dict s t, r => 13 :: putTy s (putTy t r)
-  | .func a ps qs rest t, r => 14 :: bool.put a (putTys ps (putTys qs (putTy? rest (putTy t r))))
-  | .signal n ps, r => 15 :: names.put n (putTys ps r)
-  | .record ns ts, r => 16 :: (list word).put ns (putTys ts r)
-  | .param p, r => 17 :: paramId.put p r
+def putTy : TyN N → ByteArray → ByteArray
+  | .void, b => putWord 0 b
+  | .variant, b => putWord 1 b
+  | .builtin t, b => builtin.put t (putWord 2 b)
+  | .cls c as, b => putAll as (putNat as.length (classRef.put c (putWord 3 b)))
+  | .iface i as, b => putAll as (putNat as.length (declId.put i (putWord 4 b)))
+  | .struct_ s as, b => putAll as (putNat as.length (declId.put s (putWord 5 b)))
+  | .enum_ e as, b => putAll as (putNat as.length (enumRef.put e (putWord 6 b)))
+  | .packedScene t, b => putTy t (putWord 7 b)
+  | .option t, b => putTy t (putWord 8 b)
+  | .result s t, b => putTy t (putTy s (putWord 9 b))
+  | .task t, b => putTy t (putWord 10 b)
+  | .settled t, b => putTy t (putWord 11 b)
+  | .array t, b => putTy t (putWord 12 b)
+  | .dict s t, b => putTy t (putTy s (putWord 13 b))
+  | .func a ps qs rest t, b =>
+    putTy t (putTy? rest (putAll qs (putNat qs.length (putAll ps (putNat ps.length (bool.put a (putWord 14 b)))))))
+  | .signal n ps, b => putAll ps (putNat ps.length (names.put n (putWord 15 b)))
+  | .record ns ts, b => putAll ts (putNat ts.length ((list word).put ns (putWord 16 b)))
+  | .param p, b => paramId.put p (putWord 17 b)
 
-/-- As `list` puts it. -/
-def putTys (ts : List (TyN N)) (r : Words) : Words := nat.put ts.length (putAll ts r)
-
-def putAll : List (TyN N) → Words → Words
-  | [], r => r
-  | t :: ts, r => putTy t (putAll ts r)
+def putAll : List (TyN N) → ByteArray → ByteArray
+  | [], b => b
+  | t :: ts, b => putAll ts (putTy t b)
 
 /-- As `option` puts it. -/
-def putTy? : Option (TyN N) → Words → Words
-  | none, r => 0 :: r
-  | some t, r => 1 :: putTy t r
+def putTy? : Option (TyN N) → ByteArray → ByteArray
+  | none, b => putWord 0 b
+  | some t, b => putTy t (putWord 1 b)
 
 end
 
-/-- Reads a type of a depth below the first argument. -/
-def getTy : Nat → Words → Option (TyN N × Words)
-  | 0, _ => none
-  | n + 1, ws =>
-    let ty := getTy n
-    let tys (r : Words) := (nat.get r).bind fun (k, r) => getAll ty k r
-    match ws with
-    | [] => none
-    | k :: r => match k.toNat with
-      | 0 => some (.void, r)
-      | 1 => some (.variant, r)
-      | 2 => (builtin.get r).map fun (b, r) => (.builtin b, r)
-      | 3 => (classRef.get r).bind fun (c, r) => (tys r).map fun (as, r) => (.cls c as, r)
-      | 4 => (declId.get r).bind fun (d, r) => (tys r).map fun (as, r) => (.iface d as, r)
-      | 5 => (declId.get r).bind fun (d, r) => (tys r).map fun (as, r) => (.struct_ d as, r)
-      | 6 => (enumRef.get r).bind fun (e, r) => (tys r).map fun (as, r) => (.enum_ e as, r)
-      | 7 => (ty r).map fun (t, r) => (.packedScene t, r)
-      | 8 => (ty r).map fun (t, r) => (.option t, r)
-      | 9 => (ty r).bind fun (s, r) => (ty r).map fun (t, r) => (.result s t, r)
-      | 10 => (ty r).map fun (t, r) => (.task t, r)
-      | 11 => (ty r).map fun (t, r) => (.settled t, r)
-      | 12 => (ty r).map fun (t, r) => (.array t, r)
-      | 13 => (ty r).bind fun (s, r) => (ty r).map fun (t, r) => (.dict s t, r)
-      | 14 => (bool.get r).bind fun (a, r) => (tys r).bind fun (ps, r) => (tys r).bind fun (qs, r) =>
-          (getTy? ty r).bind fun (rest, r) => (ty r).map fun (t, r) => (.func a ps qs rest t, r)
-      | 15 => (names.get r).bind fun (n, r) => (tys r).map fun (ps, r) => (.signal n ps, r)
-      | 16 => ((list word).get r).bind fun (ns, r) => (tys r).map fun (ts, r) => (.record ns ts, r)
-      | 17 => (paramId.get r).map fun (p, r) => (.param p, r)
-      | _ => none
-where
-  getAll {α : Type} (get : Words → Option (α × Words)) : Nat → Words → Option (List α × Words)
-    | 0, r => some ([], r)
-    | n + 1, r => (get r).bind fun (a, r) => (getAll get n r).map fun (as, r) => (a :: as, r)
-  getTy? {α : Type} (get : Words → Option (α × Words)) : Words → Option (Option α × Words)
-    | 0 :: r => some (none, r)
-    | 1 :: r => (get r).map fun (a, r) => (some a, r)
-    | _ => none
+/-- As `list` puts it. -/
+def putTys (ts : List (TyN N)) (b : ByteArray) : ByteArray := putAll names ts (putNat ts.length b)
+
+/-- What follows the word `k`, where `ty` reads a type. -/
+@[inline] def tyAfter (ty : Read (TyN N)) (k : UInt32) : Read (TyN N) :=
+  let tys := getList ty
+  match k.toNat with
+  | 0 => Read.pure .void
+  | 1 => Read.pure .variant
+  | 2 => builtin.get.bind fun t => Read.pure (.builtin t)
+  | 3 => classRef.get.bind fun c => tys.bind fun as => Read.pure (.cls c as)
+  | 4 => declId.get.bind fun d => tys.bind fun as => Read.pure (.iface d as)
+  | 5 => declId.get.bind fun d => tys.bind fun as => Read.pure (.struct_ d as)
+  | 6 => enumRef.get.bind fun e => tys.bind fun as => Read.pure (.enum_ e as)
+  | 7 => ty.bind fun t => Read.pure (.packedScene t)
+  | 8 => ty.bind fun t => Read.pure (.option t)
+  | 9 => ty.bind fun s => ty.bind fun t => Read.pure (.result s t)
+  | 10 => ty.bind fun t => Read.pure (.task t)
+  | 11 => ty.bind fun t => Read.pure (.settled t)
+  | 12 => ty.bind fun t => Read.pure (.array t)
+  | 13 => ty.bind fun s => ty.bind fun t => Read.pure (.dict s t)
+  | 14 => bool.get.bind fun a => tys.bind fun ps => tys.bind fun qs => (getOption ty).bind fun rest =>
+      ty.bind fun t => Read.pure (.func a ps qs rest t)
+  | 15 => names.get.bind fun n => tys.bind fun ps => Read.pure (.signal n ps)
+  | 16 => (list word).get.bind fun ns => tys.bind fun ts => Read.pure (.record ns ts)
+  | 17 => paramId.get.bind fun p => Read.pure (.param p)
+  | _ => Read.refuse
+
+/-- Reads a type of a depth up to the first argument. -/
+def getTy : Nat → Read (TyN N)
+  | 0 => Read.refuse
+  | n + 1 => Read.word.bind (tyAfter names (getTy n))
 
 mutual
 /-- How deep a type is. -/
@@ -143,107 +147,173 @@ def depth? : Option (TyN N) → Nat
   | some t => depth t
 end
 
+theorem putAll_eq (ts : List (TyN N)) : putAll names ts = putMany (putTy names) ts := by
+  funext b
+  induction ts generalizing b with
+  | nil => rfl
+  | cons t ts ih => rw [putAll, ih]; rfl
+
+theorem tys_put (ts : List (TyN N)) (n : Nat) (h : ∀ t ∈ ts, Reads (putTy names t) (getTy names n) t) :
+    Reads (putTys names ts) (getList (getTy names n)) ts := by
+  have := list_reads ts h
+  rw [← putAll_eq] at this
+  exact this
+
 mutual
-theorem getTy_put (t : TyN N) (r : Words) (n : Nat) (h : depth t ≤ n) :
-    getTy names n (putTy names t r) = some (t, r) := by
+theorem getTy_put (t : TyN N) (n : Nat) (h : depth t ≤ n) : Reads (putTy names t) (getTy names n) t := by
   obtain _ | n := n
   · cases t <;> simp [depth] at h
+  have after {k : UInt32} {p : ByteArray → ByteArray} (g : Reads p (tyAfter names (getTy names n) k) t) :
+      Reads (fun b => p (putWord k b)) (getTy names (n + 1)) t := (putWord_reads k).bind g
   cases t with
-  | void | variant => simp [putTy, getTy]
-  | builtin b => simp [putTy, getTy, builtin.law]
-  | param p => simp [putTy, getTy, paramId.law]
-  | cls c as | iface c as | struct_ c as | enum_ c as =>
+  | void => exact after (k := 0) (p := id) (.pure _)
+  | variant => exact after (k := 1) (p := id) (.pure _)
+  | builtin t => exact after (k := 2) (p := builtin.put t) ((builtin.law t).map _)
+  | param p => exact after (k := 17) (p := paramId.put p) ((paramId.law p).map _)
+  | cls c as =>
     simp only [depth] at h
-    simp [putTy, getTy, classRef.law, declId.law, enumRef.law, putTys, nat.law, getAll_put as r n (by omega)]
+    exact after (k := 3) (p := fun b => putTys names as (classRef.put c b))
+      ((classRef.law c).bind ((tys_put names as n (getAll_put as n (by omega))).map _))
+  | iface c as =>
+    simp only [depth] at h
+    exact after (k := 4) (p := fun b => putTys names as (declId.put c b))
+      ((declId.law c).bind ((tys_put names as n (getAll_put as n (by omega))).map _))
+  | struct_ c as =>
+    simp only [depth] at h
+    exact after (k := 5) (p := fun b => putTys names as (declId.put c b))
+      ((declId.law c).bind ((tys_put names as n (getAll_put as n (by omega))).map _))
+  | enum_ c as =>
+    simp only [depth] at h
+    exact after (k := 6) (p := fun b => putTys names as (enumRef.put c b))
+      ((enumRef.law c).bind ((tys_put names as n (getAll_put as n (by omega))).map _))
   | signal m as =>
     simp only [depth] at h
-    simp [putTy, getTy, names.law, putTys, nat.law, getAll_put as r n (by omega)]
+    exact after (k := 15) (p := fun b => putTys names as (names.put m b))
+      ((names.law m).bind ((tys_put names as n (getAll_put as n (by omega))).map _))
   | record m as =>
     simp only [depth] at h
-    simp [putTy, getTy, (list word).law, putTys, nat.law, getAll_put as r n (by omega)]
-  | packedScene t | option t | task t | settled t | array t =>
+    exact after (k := 16) (p := fun b => putTys names as ((list word).put m b))
+      (((list word).law m).bind ((tys_put names as n (getAll_put as n (by omega))).map _))
+  | packedScene t =>
+    simp only [depth] at h; exact after (k := 7) (p := putTy names t) ((getTy_put t n (by omega)).map _)
+  | option t => simp only [depth] at h; exact after (k := 8) (p := putTy names t) ((getTy_put t n (by omega)).map _)
+  | task t => simp only [depth] at h; exact after (k := 10) (p := putTy names t) ((getTy_put t n (by omega)).map _)
+  | settled t => simp only [depth] at h; exact after (k := 11) (p := putTy names t) ((getTy_put t n (by omega)).map _)
+  | array t => simp only [depth] at h; exact after (k := 12) (p := putTy names t) ((getTy_put t n (by omega)).map _)
+  | result s t =>
     simp only [depth] at h
-    simp [putTy, getTy, getTy_put t r n (by omega)]
-  | result s t | dict s t =>
+    exact after (k := 9) (p := fun b => putTy names t (putTy names s b))
+      ((getTy_put s n (by omega)).bind ((getTy_put t n (by omega)).map _))
+  | dict s t =>
     simp only [depth] at h
-    simp [putTy, getTy, getTy_put s _ n (by omega), getTy_put t r n (by omega)]
+    exact after (k := 13) (p := fun b => putTy names t (putTy names s b))
+      ((getTy_put s n (by omega)).bind ((getTy_put t n (by omega)).map _))
   | func a ps qs rest t =>
     simp only [depth] at h
-    simp [putTy, getTy, bool.law, putTys, nat.law, getAll_put ps _ n (by omega), getAll_put qs _ n (by omega),
-      getTy?_put rest _ n (by omega), getTy_put t r n (by omega)]
+    exact after (k := 14)
+      (p := fun b => putTy names t (putTy? names rest (putTys names qs (putTys names ps (bool.put a b)))))
+      ((bool.law a).bind
+        (q := fun b => putTy names t (putTy? names rest (putTys names qs (putTys names ps b))))
+        ((tys_put names ps n (getAll_put ps n (by omega))).bind
+          (q := fun b => putTy names t (putTy? names rest (putTys names qs b)))
+          ((tys_put names qs n (getAll_put qs n (by omega))).bind
+            (q := fun b => putTy names t (putTy? names rest b))
+            ((getTy?_put rest n (by omega)).bind ((getTy_put t n (by omega)).map _)))))
 
-theorem getAll_put (ts : List (TyN N)) (r : Words) (n : Nat) (h : depths ts ≤ n) :
-    getTy.getAll (getTy names n) ts.length (putAll names ts r) = some (ts, r) := by
+theorem getAll_put (ts : List (TyN N)) (n : Nat) (h : depths ts ≤ n) :
+    ∀ t ∈ ts, Reads (putTy names t) (getTy names n) t := by
   cases ts with
-  | nil => simp [getTy.getAll, putAll]
+  | nil => simp
   | cons t ts =>
     simp only [depths] at h
-    simp [getTy.getAll, putAll, getTy_put t _ n (by omega), getAll_put ts r n (by omega)]
+    intro u m
+    rcases List.mem_cons.mp m with e | m
+    · rw [e]; exact getTy_put t n (by omega)
+    · exact getAll_put ts n (by omega) u m
 
-theorem getTy?_put (t : Option (TyN N)) (r : Words) (n : Nat) (h : depth? t ≤ n) :
-    getTy.getTy? (getTy names n) (putTy? names t r) = some (t, r) := by
+theorem getTy?_put (t : Option (TyN N)) (n : Nat) (h : depth? t ≤ n) :
+    Reads (putTy? names t) (getOption (getTy names n)) t := by
   cases t with
-  | none => simp [getTy.getTy?, putTy?]
-  | some t => simp only [depth?] at h; simp [getTy.getTy?, putTy?, getTy_put t r n h]
+  | none => exact none_reads _
+  | some t => simp only [depth?] at h; exact some_reads (getTy_put t n h)
 end
 
 mutual
-theorem depth_le (t : TyN N) (r : Words) : depth t + r.length ≤ (putTy names t r).length := by
+theorem depth_le (t : TyN N) (b : ByteArray) : depth t + b.size ≤ (putTy names t b).size := by
   cases t with
-  | void | variant => simp only [putTy, depth, List.length_cons]; omega
-  | builtin b => have := builtin.grows b r; simp only [putTy, depth, List.length_cons]; omega
-  | param p => have := paramId.grows p r; simp only [putTy, depth, List.length_cons]; omega
+  | void | variant => simp only [putTy, depth, putWord_size]; omega
+  | builtin t => have := builtin.grows t (putWord 2 b); rw [putWord_size] at this; simp only [putTy, depth]; omega
+  | param p => have := paramId.grows p (putWord 17 b); rw [putWord_size] at this; simp only [putTy, depth]; omega
   | cls c as =>
-    have := classRef.grows c (putTys names as r); have := depths_le as r
-    simp only [putTy, depth, List.length_cons]; omega
-  | iface c as | struct_ c as =>
-    have := declId.grows c (putTys names as r); have := depths_le as r
-    simp only [putTy, depth, List.length_cons]; omega
+    have := classRef.grows c (putWord 3 b); rw [putWord_size] at this
+    have := depths_le as (classRef.put c (putWord 3 b))
+    simp only [putTy, depth]; omega
+  | iface c as =>
+    have := declId.grows c (putWord 4 b); rw [putWord_size] at this
+    have := depths_le as (declId.put c (putWord 4 b))
+    simp only [putTy, depth]; omega
+  | struct_ c as =>
+    have := declId.grows c (putWord 5 b); rw [putWord_size] at this
+    have := depths_le as (declId.put c (putWord 5 b))
+    simp only [putTy, depth]; omega
   | enum_ c as =>
-    have := enumRef.grows c (putTys names as r); have := depths_le as r
-    simp only [putTy, depth, List.length_cons]; omega
+    have := enumRef.grows c (putWord 6 b); rw [putWord_size] at this
+    have := depths_le as (enumRef.put c (putWord 6 b))
+    simp only [putTy, depth]; omega
   | signal m as =>
-    have := names.grows m (putTys names as r); have := depths_le as r
-    simp only [putTy, depth, List.length_cons]; omega
+    have := names.grows m (putWord 15 b); rw [putWord_size] at this
+    have := depths_le as (names.put m (putWord 15 b))
+    simp only [putTy, depth]; omega
   | record m as =>
-    have := (list word).grows m (putTys names as r); have := depths_le as r
-    simp only [putTy, depth, List.length_cons]; omega
-  | packedScene t | option t | task t | settled t | array t =>
-    have := depth_le t r
-    simp only [putTy, depth, List.length_cons]; omega
-  | result s t | dict s t =>
-    have := depth_le s (putTy names t r); have := depth_le t r
-    simp only [putTy, depth, List.length_cons]; omega
+    have := (list word).grows m (putWord 16 b); rw [putWord_size] at this
+    have := depths_le as ((list word).put m (putWord 16 b))
+    simp only [putTy, depth]; omega
+  | packedScene t => have := depth_le t (putWord 7 b); rw [putWord_size] at this; simp only [putTy, depth]; omega
+  | option t => have := depth_le t (putWord 8 b); rw [putWord_size] at this; simp only [putTy, depth]; omega
+  | task t => have := depth_le t (putWord 10 b); rw [putWord_size] at this; simp only [putTy, depth]; omega
+  | settled t => have := depth_le t (putWord 11 b); rw [putWord_size] at this; simp only [putTy, depth]; omega
+  | array t => have := depth_le t (putWord 12 b); rw [putWord_size] at this; simp only [putTy, depth]; omega
+  | result s t =>
+    have := depth_le s (putWord 9 b); rw [putWord_size] at this
+    have := depth_le t (putTy names s (putWord 9 b))
+    simp only [putTy, depth]; omega
+  | dict s t =>
+    have := depth_le s (putWord 13 b); rw [putWord_size] at this
+    have := depth_le t (putTy names s (putWord 13 b))
+    simp only [putTy, depth]; omega
   | func a ps qs rest t =>
-    have := bool.grows a (putTys names ps (putTys names qs (putTy? names rest (putTy names t r))))
-    have := depths_le ps (putTys names qs (putTy? names rest (putTy names t r)))
-    have := depths_le qs (putTy? names rest (putTy names t r))
-    have := depth?_le rest (putTy names t r); have := depth_le t r
-    simp only [putTy, depth, List.length_cons]; omega
+    have h0 := bool.grows a (putWord 14 b); rw [putWord_size] at h0
+    have h1 := depths_le ps (bool.put a (putWord 14 b))
+    have h2 := depths_le qs (putAll names ps (putNat ps.length (bool.put a (putWord 14 b))))
+    have h3 := depth?_le rest (putAll names qs (putNat qs.length
+      (putAll names ps (putNat ps.length (bool.put a (putWord 14 b))))))
+    have h4 := depth_le t (putTy? names rest (putAll names qs (putNat qs.length
+      (putAll names ps (putNat ps.length (bool.put a (putWord 14 b)))))))
+    simp only [putTy, depth]; omega
 
-theorem depths_le (ts : List (TyN N)) (r : Words) : depths ts + r.length ≤ (putTys names ts r).length := by
-  have := putNat_pos ts.length (putAll names ts r)
-  have := all_le ts r
-  simp only [putTys, nat]; omega
+theorem depths_le (ts : List (TyN N)) (b : ByteArray) :
+    depths ts + b.size ≤ (putAll names ts (putNat ts.length b)).size := by
+  have := putNat_pos ts.length b
+  have := all_le ts (putNat ts.length b)
+  omega
 
-theorem all_le (ts : List (TyN N)) (r : Words) : depths ts + r.length ≤ (putAll names ts r).length := by
+theorem all_le (ts : List (TyN N)) (b : ByteArray) : depths ts + b.size ≤ (putAll names ts b).size := by
   cases ts with
   | nil => simp [depths, putAll]
   | cons t ts =>
-    have := depth_le t (putAll names ts r); have := all_le ts r
+    have := depth_le t b; have := all_le ts (putTy names t b)
     simp only [depths, putAll]; omega
 
-theorem depth?_le (t : Option (TyN N)) (r : Words) : depth? t + r.length ≤ (putTy? names t r).length := by
+theorem depth?_le (t : Option (TyN N)) (b : ByteArray) : depth? t + b.size ≤ (putTy? names t b).size := by
   cases t with
-  | none => simp only [depth?, putTy?, List.length_cons]; omega
-  | some t => have := depth_le t r; simp only [depth?, putTy?, List.length_cons]; omega
+  | none => simp only [depth?, putTy?, putWord_size]; omega
+  | some t => have := depth_le t (putWord 1 b); rw [putWord_size] at this; simp only [depth?, putTy?]; omega
 end
 
 def tyN : Codec (TyN N) where
   put := putTy names
-  get ws := getTy names ws.length ws
-  law t r := getTy_put names t r _ (Nat.le_trans (Nat.le_add_right _ _) (depth_le names t r))
-  grows t r := Nat.le_trans (Nat.le_add_left _ _) (depth_le names t r)
+  get b i := getTy names (b.size - i) b i
+  law t := .bounded (getTy_put names t) (depth_le names t)
 
 end
 
@@ -257,70 +327,70 @@ def entryTag : Codec (Option (View × View)) := option (view.pair view)
 
 mutual
 
-def putVal : ConstVal → Words → Words
-  | .later, r => 0 :: r
-  | .none, r => 1 :: r
-  | .some v, r => 2 :: putVal v r
-  | .bool b, r => 3 :: bool.put b r
-  | .int n, r => 4 :: int64.put n r
-  | .float n, r => 5 :: word64.put n r
-  | .string s, r => 6 :: string.put s r
-  | .stringName s, r => 7 :: string.put s r
-  | .nodePath s, r => 8 :: string.put s r
-  | .value t, r => 9 :: builtin.put t r
-  | .enum_ e n, r => 10 :: enumRef.put e (int64.put n r)
-  | .ok v, r => 11 :: putVal v r
-  | .err v, r => 12 :: putVal v r
-  | .fields d vs, r => 13 :: declId.put d (nat.put vs.length (putVals vs r))
-  | .resource f, r => 14 :: word.put f r
-  | .object i, r => 15 :: nat.put i r
-  | .array of vs, r => 16 :: elemTag.put of (nat.put vs.length (putVals vs r))
-  | .dict of kvs, r => 17 :: entryTag.put of (nat.put kvs.length (putEntries kvs r))
-  | .parts t vs, r => 18 :: builtin.put t (nat.put vs.length (putVals vs r))
+def putVal : ConstVal → ByteArray → ByteArray
+  | .later, b => putWord 0 b
+  | .none, b => putWord 1 b
+  | .some v, b => putVal v (putWord 2 b)
+  | .bool x, b => bool.put x (putWord 3 b)
+  | .int n, b => int64.put n (putWord 4 b)
+  | .float n, b => word64.put n (putWord 5 b)
+  | .string s, b => string.put s (putWord 6 b)
+  | .stringName s, b => string.put s (putWord 7 b)
+  | .nodePath s, b => string.put s (putWord 8 b)
+  | .value t, b => builtin.put t (putWord 9 b)
+  | .enum_ e n, b => int64.put n (enumRef.put e (putWord 10 b))
+  | .ok v, b => putVal v (putWord 11 b)
+  | .err v, b => putVal v (putWord 12 b)
+  | .fields d vs, b => putVals vs (putNat vs.length (declId.put d (putWord 13 b)))
+  | .resource f, b => putWord f (putWord 14 b)
+  | .object i, b => putNat i (putWord 15 b)
+  | .array of vs, b => putVals vs (putNat vs.length (elemTag.put of (putWord 16 b)))
+  | .dict of kvs, b => putEntries kvs (putNat kvs.length (entryTag.put of (putWord 17 b)))
+  | .parts t vs, b => putVals vs (putNat vs.length (builtin.put t (putWord 18 b)))
 
-def putVals : List ConstVal → Words → Words
-  | [], r => r
-  | v :: vs, r => putVal v (putVals vs r)
+def putVals : List ConstVal → ByteArray → ByteArray
+  | [], b => b
+  | v :: vs, b => putVals vs (putVal v b)
 
-def putEntries : List (ConstVal × ConstVal) → Words → Words
-  | [], r => r
-  | (k, v) :: kvs, r => putVal k (putVal v (putEntries kvs r))
+def putEntries : List (ConstVal × ConstVal) → ByteArray → ByteArray
+  | [], b => b
+  | (k, v) :: kvs, b => putEntries kvs (putVal v (putVal k b))
 
 end
 
-/-- Reads a value of a depth below the first argument. -/
-def getVal : Nat → Words → Option (ConstVal × Words)
-  | 0, _ => none
-  | n + 1, ws =>
-    let val := getVal n
-    match ws with
-    | [] => none
-    | k :: r => match k.toNat with
-      | 0 => some (.later, r)
-      | 1 => some (.none, r)
-      | 2 => (val r).map fun (v, r) => (.some v, r)
-      | 3 => (bool.get r).map fun (b, r) => (.bool b, r)
-      | 4 => (int64.get r).map fun (n, r) => (.int n, r)
-      | 5 => (word64.get r).map fun (n, r) => (.float n, r)
-      | 6 => (string.get r).map fun (s, r) => (.string s, r)
-      | 7 => (string.get r).map fun (s, r) => (.stringName s, r)
-      | 8 => (string.get r).map fun (s, r) => (.nodePath s, r)
-      | 9 => (builtin.get r).map fun (t, r) => (.value t, r)
-      | 10 => (enumRef.get r).bind fun (e, r) => (int64.get r).map fun (n, r) => (.enum_ e n, r)
-      | 11 => (val r).map fun (v, r) => (.ok v, r)
-      | 12 => (val r).map fun (v, r) => (.err v, r)
-      | 13 => (declId.get r).bind fun (d, r) => (nat.get r).bind fun (k, r) =>
-          (getTy.getAll val k r).map fun (vs, r) => (.fields d vs, r)
-      | 14 => (word.get r).map fun (f, r) => (.resource f, r)
-      | 15 => (nat.get r).map fun (i, r) => (.object i, r)
-      | 16 => (elemTag.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
-          (getTy.getAll val k r).map fun (vs, r) => (.array t vs, r)
-      | 17 => (entryTag.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
-          (getTy.getAll (fun r => (val r).bind fun (k, r) => (val r).map fun (v, r) => ((k, v), r)) k r).map
-            fun (kvs, r) => (.dict t kvs, r)
-      | 18 => (builtin.get r).bind fun (t, r) => (nat.get r).bind fun (k, r) =>
-          (getTy.getAll val k r).map fun (vs, r) => (.parts t vs, r)
-      | _ => none
+/-- As `list` puts it. -/
+def putEach (vs : List ConstVal) (b : ByteArray) : ByteArray := putVals vs (putNat vs.length b)
+
+/-- What follows the word `k`, where `val` reads a value. -/
+@[inline] def valAfter (val : Read ConstVal) (k : UInt32) : Read ConstVal :=
+  let vals := getList val
+  match k.toNat with
+  | 0 => Read.pure .later
+  | 1 => Read.pure .none
+  | 2 => val.bind fun v => Read.pure (.some v)
+  | 3 => bool.get.bind fun x => Read.pure (.bool x)
+  | 4 => int64.get.bind fun n => Read.pure (.int n)
+  | 5 => word64.get.bind fun n => Read.pure (.float n)
+  | 6 => string.get.bind fun s => Read.pure (.string s)
+  | 7 => string.get.bind fun s => Read.pure (.stringName s)
+  | 8 => string.get.bind fun s => Read.pure (.nodePath s)
+  | 9 => builtin.get.bind fun t => Read.pure (.value t)
+  | 10 => enumRef.get.bind fun e => int64.get.bind fun n => Read.pure (.enum_ e n)
+  | 11 => val.bind fun v => Read.pure (.ok v)
+  | 12 => val.bind fun v => Read.pure (.err v)
+  | 13 => declId.get.bind fun d => vals.bind fun vs => Read.pure (.fields d vs)
+  | 14 => word.get.bind fun f => Read.pure (.resource f)
+  | 15 => nat.get.bind fun i => Read.pure (.object i)
+  | 16 => elemTag.get.bind fun t => vals.bind fun vs => Read.pure (.array t vs)
+  | 17 => entryTag.get.bind fun t => (getList (val.bind fun k => val.bind fun v => Read.pure (k, v))).bind
+      fun kvs => Read.pure (.dict t kvs)
+  | 18 => builtin.get.bind fun t => vals.bind fun vs => Read.pure (.parts t vs)
+  | _ => Read.refuse
+
+/-- Reads a value of a depth up to the first argument. -/
+def getVal : Nat → Read ConstVal
+  | 0 => Read.refuse
+  | n + 1 => Read.word.bind (valAfter (getVal n))
 
 mutual
 def height : ConstVal → Nat
@@ -336,94 +406,156 @@ def entryHeights : List (ConstVal × ConstVal) → Nat
   | (k, v) :: kvs => max (max (height k) (height v)) (entryHeights kvs)
 end
 
+theorem putVals_eq (vs : List ConstVal) : putVals vs = putMany putVal vs := by
+  funext b
+  induction vs generalizing b with
+  | nil => rfl
+  | cons v vs ih => rw [putVals, ih]; rfl
+
+theorem putEntries_eq (kvs : List (ConstVal × ConstVal)) :
+    putEntries kvs = putMany (fun e b => putVal e.2 (putVal e.1 b)) kvs := by
+  funext b
+  induction kvs generalizing b with
+  | nil => rfl
+  | cons e kvs ih => rw [putEntries, ih]; rfl
+
+theorem vals_put (vs : List ConstVal) (n : Nat) (h : ∀ v ∈ vs, Reads (putVal v) (getVal n) v) :
+    Reads (putEach vs) (getList (getVal n)) vs := by
+  have := list_reads vs h
+  rw [← putVals_eq] at this
+  exact this
+
 mutual
-theorem getVal_put (v : ConstVal) (r : Words) (n : Nat) (h : height v ≤ n) : getVal n (putVal v r) = some (v, r) := by
+theorem getVal_put (v : ConstVal) (n : Nat) (h : height v ≤ n) : Reads (putVal v) (getVal n) v := by
   obtain _ | n := n
   · cases v <;> simp [height] at h
+  have after {k : UInt32} {p : ByteArray → ByteArray} (g : Reads p (valAfter (getVal n) k) v) :
+      Reads (fun b => p (putWord k b)) (getVal (n + 1)) v := (putWord_reads k).bind g
   cases v with
-  | some v | ok v | err v => simp only [height] at h; simp [putVal, getVal, getVal_put v r n (by omega)]
-  | fields d vs => simp only [height] at h; simp [putVal, getVal, declId.law, nat.law, getVals_put vs r n (by omega)]
-  | array t vs => simp only [height] at h; simp [putVal, getVal, elemTag.law, nat.law, getVals_put vs r n (by omega)]
-  | dict t kvs => simp only [height] at h; simp [putVal, getVal, entryTag.law, nat.law, getEntries_put kvs r n (by omega)]
-  | parts t vs => simp only [height] at h; simp [putVal, getVal, builtin.law, nat.law, getVals_put vs r n (by omega)]
-  | _ => simp [putVal, getVal, bool.law, int64.law, word64.law, string.law, enumRef.law, word.law, builtin.law, nat.law]
+  | later => exact after (k := 0) (p := id) (.pure _)
+  | none => exact after (k := 1) (p := id) (.pure _)
+  | some v => simp only [height] at h; exact after (k := 2) (p := putVal v) ((getVal_put v n (by omega)).map _)
+  | ok v => simp only [height] at h; exact after (k := 11) (p := putVal v) ((getVal_put v n (by omega)).map _)
+  | err v => simp only [height] at h; exact after (k := 12) (p := putVal v) ((getVal_put v n (by omega)).map _)
+  | bool x => exact after (k := 3) (p := bool.put x) ((bool.law x).map _)
+  | int x => exact after (k := 4) (p := int64.put x) ((int64.law x).map _)
+  | float x => exact after (k := 5) (p := word64.put x) ((word64.law x).map _)
+  | string x => exact after (k := 6) (p := string.put x) ((string.law x).map _)
+  | stringName x => exact after (k := 7) (p := string.put x) ((string.law x).map _)
+  | nodePath x => exact after (k := 8) (p := string.put x) ((string.law x).map _)
+  | value x => exact after (k := 9) (p := builtin.put x) ((builtin.law x).map _)
+  | resource x => exact after (k := 14) (p := putWord x) ((word.law x).map _)
+  | object x => exact after (k := 15) (p := putNat x) ((nat.law x).map _)
+  | enum_ e x =>
+    exact after (k := 10) (p := fun b => int64.put x (enumRef.put e b)) ((enumRef.law e).bind ((int64.law x).map _))
+  | fields t vs =>
+    simp only [height] at h
+    exact after (k := 13) (p := fun b => putEach vs (declId.put t b))
+      ((declId.law t).bind ((vals_put vs n (getEach_put vs n (by omega))).map _))
+  | array t vs =>
+    simp only [height] at h
+    exact after (k := 16) (p := fun b => putEach vs (elemTag.put t b))
+      ((elemTag.law t).bind ((vals_put vs n (getEach_put vs n (by omega))).map _))
+  | parts t vs =>
+    simp only [height] at h
+    exact after (k := 18) (p := fun b => putEach vs (builtin.put t b))
+      ((builtin.law t).bind ((vals_put vs n (getEach_put vs n (by omega))).map _))
+  | dict t kvs =>
+    simp only [height] at h
+    have := list_reads kvs (getEntries_put kvs n (by omega))
+    rw [← putEntries_eq] at this
+    exact after (k := 17) (p := fun b => putEntries kvs (putNat kvs.length (entryTag.put t b)))
+      ((entryTag.law t).bind (q := fun b => putEntries kvs (putNat kvs.length b)) (this.map _))
 
-theorem getVals_put (vs : List ConstVal) (r : Words) (n : Nat) (h : heights vs ≤ n) :
-    getTy.getAll (getVal n) vs.length (putVals vs r) = some (vs, r) := by
+theorem getEach_put (vs : List ConstVal) (n : Nat) (h : heights vs ≤ n) :
+    ∀ v ∈ vs, Reads (putVal v) (getVal n) v := by
   cases vs with
-  | nil => simp [getTy.getAll, putVals]
+  | nil => simp
   | cons v vs =>
     simp only [heights] at h
-    simp [getTy.getAll, putVals, getVal_put v _ n (by omega), getVals_put vs r n (by omega)]
+    intro u m
+    rcases List.mem_cons.mp m with e | m
+    · rw [e]; exact getVal_put v n (by omega)
+    · exact getEach_put vs n (by omega) u m
 
-theorem getEntries_put (kvs : List (ConstVal × ConstVal)) (r : Words) (n : Nat) (h : entryHeights kvs ≤ n) :
-    getTy.getAll (fun r => (getVal n r).bind fun (k, r) => (getVal n r).map fun (v, r) => ((k, v), r))
-      kvs.length (putEntries kvs r) = some (kvs, r) := by
+theorem getEntries_put (kvs : List (ConstVal × ConstVal)) (n : Nat) (h : entryHeights kvs ≤ n) :
+    ∀ e ∈ kvs, Reads (fun b => putVal e.2 (putVal e.1 b))
+      ((getVal n).bind fun k => (getVal n).bind fun v => Read.pure (k, v)) e := by
   cases kvs with
-  | nil => simp [getTy.getAll, putEntries]
+  | nil => simp
   | cons kv kvs =>
     obtain ⟨k, v⟩ := kv
     simp only [entryHeights] at h
-    simp [getTy.getAll, putEntries, getVal_put k _ n (by omega), getVal_put v _ n (by omega),
-      getEntries_put kvs r n (by omega)]
+    intro u m
+    rcases List.mem_cons.mp m with e | m
+    · rw [e]; exact (getVal_put k n (by omega)).bind ((getVal_put v n (by omega)).map _)
+    · exact getEntries_put kvs n (by omega) u m
 end
 
 mutual
-theorem height_le (v : ConstVal) (r : Words) : height v + r.length ≤ (putVal v r).length := by
+theorem height_le (v : ConstVal) (b : ByteArray) : height v + b.size ≤ (putVal v b).size := by
   cases v with
-  | some v | ok v | err v => have := height_le v r; simp only [putVal, height, List.length_cons]; omega
+  | later | none => simp only [putVal, height, putWord_size]; omega
+  | some v =>
+    have := height_le v (putWord 2 b); rw [putWord_size] at this; simp only [putVal, height]; omega
+  | ok v => have := height_le v (putWord 11 b); rw [putWord_size] at this; simp only [putVal, height]; omega
+  | err v => have := height_le v (putWord 12 b); rw [putWord_size] at this; simp only [putVal, height]; omega
   | array t vs =>
-    have := heights_le vs r; have := nat.grows vs.length (putVals vs r)
-    have := elemTag.grows t (nat.put vs.length (putVals vs r))
-    simp only [putVal, height, List.length_cons]; omega
-  | fields d vs =>
-    have := heights_le vs r; have := nat.grows vs.length (putVals vs r)
-    have := declId.grows d (nat.put vs.length (putVals vs r))
-    simp only [putVal, height, List.length_cons]; omega
+    have h0 := elemTag.grows t (putWord 16 b); rw [putWord_size] at h0
+    have h1 := putNat_pos vs.length (elemTag.put t (putWord 16 b))
+    have h2 := heights_le vs (putNat vs.length (elemTag.put t (putWord 16 b)))
+    simp only [putVal, height]; omega
+  | fields t vs =>
+    have h0 := declId.grows t (putWord 13 b); rw [putWord_size] at h0
+    have h1 := putNat_pos vs.length (declId.put t (putWord 13 b))
+    have h2 := heights_le vs (putNat vs.length (declId.put t (putWord 13 b)))
+    simp only [putVal, height]; omega
   | parts t vs =>
-    have := heights_le vs r; have := nat.grows vs.length (putVals vs r)
-    have := builtin.grows t (nat.put vs.length (putVals vs r))
-    simp only [putVal, height, List.length_cons]; omega
+    have h0 := builtin.grows t (putWord 18 b); rw [putWord_size] at h0
+    have h1 := putNat_pos vs.length (builtin.put t (putWord 18 b))
+    have h2 := heights_le vs (putNat vs.length (builtin.put t (putWord 18 b)))
+    simp only [putVal, height]; omega
   | dict t kvs =>
-    have := entryHeights_le kvs r; have := nat.grows kvs.length (putEntries kvs r)
-    have := entryTag.grows t (nat.put kvs.length (putEntries kvs r))
-    simp only [putVal, height, List.length_cons]; omega
-  | later | none => simp only [putVal, height, List.length_cons]; omega
-  | bool b => have := bool.grows b r; simp only [putVal, height, List.length_cons]; omega
-  | int b => have := int64.grows b r; simp only [putVal, height, List.length_cons]; omega
-  | float b => have := word64.grows b r; simp only [putVal, height, List.length_cons]; omega
-  | string b | stringName b | nodePath b =>
-    have := string.grows b r; simp only [putVal, height, List.length_cons]; omega
-  | enum_ e b =>
-    have := int64.grows b r; have := enumRef.grows e (int64.put b r)
-    simp only [putVal, height, List.length_cons]; omega
-  | value b => have := builtin.grows b r; simp only [putVal, height, List.length_cons]; omega
-  | object b => have := nat.grows b r; simp only [putVal, height, List.length_cons]; omega
-  | resource b => have := word.grows b r; simp only [putVal, height, List.length_cons]; omega
+    have h0 := entryTag.grows t (putWord 17 b); rw [putWord_size] at h0
+    have h1 := putNat_pos kvs.length (entryTag.put t (putWord 17 b))
+    have h2 := entryHeights_le kvs (putNat kvs.length (entryTag.put t (putWord 17 b)))
+    simp only [putVal, height]; omega
+  | bool x => have := bool.grows x (putWord 3 b); rw [putWord_size] at this; simp only [putVal, height]; omega
+  | int x => have := int64.grows x (putWord 4 b); rw [putWord_size] at this; simp only [putVal, height]; omega
+  | float x => have := word64.grows x (putWord 5 b); rw [putWord_size] at this; simp only [putVal, height]; omega
+  | string x => have := string.grows x (putWord 6 b); rw [putWord_size] at this; simp only [putVal, height]; omega
+  | stringName x => have := string.grows x (putWord 7 b); rw [putWord_size] at this; simp only [putVal, height]; omega
+  | nodePath x => have := string.grows x (putWord 8 b); rw [putWord_size] at this; simp only [putVal, height]; omega
+  | value x => have := builtin.grows x (putWord 9 b); rw [putWord_size] at this; simp only [putVal, height]; omega
+  | enum_ e x =>
+    have h0 := enumRef.grows e (putWord 10 b); rw [putWord_size] at h0
+    have h1 := int64.grows x (enumRef.put e (putWord 10 b))
+    simp only [putVal, height]; omega
+  | resource x => simp only [putVal, height, putWord_size]; omega
+  | object x => have := putNat_pos x (putWord 15 b); rw [putWord_size] at this; simp only [putVal, height]; omega
 
-theorem heights_le (vs : List ConstVal) (r : Words) : heights vs + r.length ≤ (putVals vs r).length := by
+theorem heights_le (vs : List ConstVal) (b : ByteArray) : heights vs + b.size ≤ (putVals vs b).size := by
   cases vs with
   | nil => simp [heights, putVals]
   | cons v vs =>
-    have := height_le v (putVals vs r); have := heights_le vs r
+    have := height_le v b; have := heights_le vs (putVal v b)
     simp only [heights, putVals]; omega
 
-theorem entryHeights_le (kvs : List (ConstVal × ConstVal)) (r : Words) :
-    entryHeights kvs + r.length ≤ (putEntries kvs r).length := by
+theorem entryHeights_le (kvs : List (ConstVal × ConstVal)) (b : ByteArray) :
+    entryHeights kvs + b.size ≤ (putEntries kvs b).size := by
   cases kvs with
   | nil => simp [entryHeights, putEntries]
   | cons kv kvs =>
     obtain ⟨k, v⟩ := kv
-    have := height_le k (putVal v (putEntries kvs r)); have := height_le v (putEntries kvs r)
-    have := entryHeights_le kvs r
+    have := height_le k b; have := height_le v (putVal k b)
+    have := entryHeights_le kvs (putVal v (putVal k b))
     simp only [entryHeights, putEntries]; omega
 end
 
 def constVal : Codec ConstVal where
   put := putVal
-  get ws := getVal ws.length ws
-  law v r := getVal_put v r _ (Nat.le_trans (Nat.le_add_right _ _) (height_le v r))
-  grows v r := Nat.le_trans (Nat.le_add_left _ _) (height_le v r)
+  get b i := getVal (b.size - i) b i
+  law v := .bounded (getVal_put v) (height_le v)
 
 /-! ## Answers of C++ -/
 
@@ -546,10 +678,12 @@ def savedUse : Codec SavedUse :=
   ((option nat).pair (nameKind.pair (string.pair (list constVal)))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
     (fun x => (x.target, x.kind, x.name, x.args)) (fun _ => rfl)
 
+def savedRole : Codec SavedRole := enum [.entry, .used, .alone] (by intro b; cases b <;> decide) (by decide)
+
 def saved : Codec Saved :=
-  ((list savedObject).pair ((list savedConnection).pair ((list savedUse).pair (bool.pair bool)))).iso
+  ((list savedObject).pair ((list savedConnection).pair ((list savedUse).pair (bool.pair savedRole)))).iso
     (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩)
-    (fun x => (x.objects, x.connections, x.uses, x.partial_, x.entry)) (fun _ => rfl)
+    (fun x => (x.objects, x.connections, x.uses, x.partial_, x.role)) (fun _ => rfl)
 
 def autoload : Codec Autoload :=
   (string.pair (resource.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.name, x.resource, x.global))

@@ -35,7 +35,7 @@ def origins (e : Decl) : J σ (List Origin) := do
   if !isInstance e then return []
   let some o ← decl? c | return []
   let args := (← paramsAt c).map .param
-  let ofNeeds (rs : List Need) : List Origin :=
+  let ofNeeds (rs : List Asked) : List Origin :=
     (rs.filter fun r => r.name == n && isInstance r.decl).map fun r => .script r.member r.decl r.args
   match o.kind with
   | .iface => return ofNeeds (← needsIn (← .item (.iface c)).says.parents (← paramsAt c) args)

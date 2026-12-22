@@ -20,7 +20,7 @@ variable {σ : Type} [Info σ]
 /-! ## Requirements -/
 
 /-- The member `member` of the interface `iface` at `args`. -/
-structure Need where
+structure Asked where
   name   : NameId
   iface  : DeclId
   member : DeclId
@@ -28,20 +28,20 @@ structure Need where
   args   : List View
   deriving DecidableEq
 
-def Need.said (r : Need) : J σ SaidAt := do
+def Asked.said (r : Asked) : J σ SaidAt := do
   return ⟨.script r.iface r.member r.decl, ← argsAt r.iface r.args⟩
 
 /-- What the interface `i` says itself, each name once. -/
-def ownNeeds (i : DeclId) (args : List View) : J σ (List Need) := do
+def ownNeeds (i : DeclId) (args : List View) : J σ (List Asked) := do
   let mut found := []
   for m in ← .fact (.members i) do
     if let some e ← decl? m then
       if let some n := e.name then
-        if !found.any fun (r : Need) => r.name == n then found := found ++ [⟨n, i, m, e, args⟩]
+        if !found.any fun (r : Asked) => r.name == n then found := found ++ [⟨n, i, m, e, args⟩]
   return found
 
 /-- With what its parents ask for and it does not restate. `k` is above its depth. -/
-def needsOf : Nat → DeclId → List View → J σ (List Need)
+def needsOf : Nat → DeclId → List View → J σ (List Asked)
   | 0, _, _ => pure []
   | k + 1, i, args => do
     let own ← ownNeeds i args
@@ -54,7 +54,7 @@ def needsOf : Nat → DeclId → List View → J σ (List Need)
 
 /-- The same for a list of interfaces that a declaration names, whose scope is `ids`, at
 `args`. -/
-def needsIn (is : List IfaceApp) (ids : List TypeParamId) (args : List View) : J σ (List Need) := do
+def needsIn (is : List IfaceApp) (ids : List TypeParamId) (args : List View) : J σ (List Asked) := do
   let mut all := []
   for j in is do
     for r in ← needsOf ((← .item (.iface j.iface)).says.depth + 1) j.iface (through ids args j.args) do
@@ -88,7 +88,7 @@ def parents_2_1_3_2 (d : DeclId) (e : Decl) : J σ Unit := do
       | some m => .each <| rs.map fun r => do
           does d n ⟨.script d m.member m.decl, []⟩ (← r.said) (← placeOf m.member) [.code (← placeOf r.member)]
       | none =>
-        let said ← rs.mapM Need.said
+        let said ← rs.mapM Asked.said
         let also ← rs.mapM fun r => return Stand.code (← placeOf r.member)
         .refuted (fun v => if noneServes d said v then some (.parentsClash n, also) else none)
           (fun h x k => by

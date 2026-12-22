@@ -8,18 +8,37 @@ the project and the engine, and the names that the language gives a meaning.
 
 namespace Check
 open Out Types
-open Front (DeclView Decl DeclKind Head)
+open Front (DeclView Decl DeclKind Part)
+open Syntax (TypeExpr Loc Ident Expr)
 
-/-- What the source has before the bodies of a declaration.
+/-! What of a declaration is no body, as `Front.Head` has it on the branch of the syntax layer
+(4b9103e9). These two stand here until that is merged, and then go. -/
 
-`params` and `accessors` stand here until `Front.Head` has them. Then this is the head. -/
+structure Source.Param where
+  loc     : Loc
+  name    : Option Ident
+  type    : Option TypeExpr
+  default : Bool
+  elided  : Bool
+  rest    : Bool
+
 structure Source where
-  head      : Head := {}
-  /-- The parameters of a function or a signal, without their defaults. -/
-  params    : List Syntax.Param := []
-  /-- Those that name a method. -/
-  accessors : List Syntax.Accessor := []
+  typeParams : List Syntax.TypeParam := []
+  extends_   : Option Syntax.Extends := none
+  interfaces : List TypeExpr := []
+  type       : Option TypeExpr := none
+  params     : List Source.Param := []
+  fields     : List Syntax.Field := []
+  accessors  : List Syntax.Accessor := []
+  init       : Option Expr := none
   deriving Inhabited
+
+def Source.typeOf (s : Source) : Part → Option TypeExpr
+  | .parent | .owner => none
+  | .value | .result => s.type
+  | .param i => match s.params[i]? with
+    | some p => p.type
+    | none => s.fields[i]?.map (·.type)
 
 section
 variable {σ : Type} [Info σ]
@@ -109,7 +128,7 @@ def isType (d : DeclId) (e : Decl) : J σ Bool := do
   | .failed => .stop (.item (.alias d none))
 
 /-- §2.3.6: each name once among the type parameters of a declaration. -/
-def params_2_3_6 (d : DeclId) (h : Head) : J σ Unit :=
+def params_2_3_6 (d : DeclId) (h : Source) : J σ Unit :=
   .each <| h.typeParams.zipIdx.map fun (p, i) => do
     let n := p.name.name
     match (h.typeParams.take i).find? (·.name.name == n) with
@@ -120,7 +139,7 @@ def params_2_3_6 (d : DeclId) (h : Head) : J σ Unit :=
 declaration has as members and those that a class inherits. The error stands at a member of its
 own, and for an inherited one at the parameter. The type parameters of a function have the level
 of its body, whose check compares the names there. -/
-def level_2_3_6 (d : DeclId) (e : Decl) (h : Head) : J σ Unit := do
+def level_2_3_6 (d : DeclId) (e : Decl) (h : Source) : J σ Unit := do
   if e.kind matches .cls | .struct_ | .iface | .enum_ then
     .each <| h.typeParams.map fun p => do
       let n := p.name.name

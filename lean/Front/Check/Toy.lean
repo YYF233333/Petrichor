@@ -229,6 +229,8 @@ structure Made where
   annotations : List Annotation := []
   /-- The value of a variable or constant, the number of a case. -/
   init   : Option Expr := none
+  /-- Of a function: the default of each parameter. -/
+  defaults : List (Option Expr) := []
   line   : Nat
   /-- Of the class of a file: the line of each annotation. -/
   noteLines : List Nat := []
@@ -246,14 +248,12 @@ structure Project where
 def Param.decl : Param → Front.ParamDecl
   | .mk _ rest n t _ elided d => ⟨n.map (·.name), t.isSome, d.isSome, elided, rest⟩
 
-def typing (t : Option TypeExpr) (e : Option Expr) : Typing :=
-  match t, e with
-  | some t, _ => .written t
-  | none, some e => .inferred e
-  | none, none => .omitted
+def Param.source : Param → Source.Param
+  | .mk loc rest name type _ elided d => { loc, name, type, default := d.isSome, elided, rest }
 
-def Param.typing : Param → Typing
-  | .mk _ _ _ t _ _ d => Toy.typing t d
+/-- What a signal gives. -/
+def Param.field : Param → Syntax.Field
+  | .mk loc _ name type .. => ⟨loc, name.getD ⟨0, 0⟩, type.getD (.hole loc .missing)⟩
 
 /-- What an open block belongs to: how deep its members stand. -/
 structure Open where
@@ -280,8 +280,9 @@ def declaration (file : UInt32) (owner : Open) (count : UInt32) (line : Nat) :
     { kind, parent := some owner.id, name := n.map (·.name), pub := isPub, static := isStatic, async := isAsync
       annotations := names }
   let opens (kind : DeclKind) : Option Open := some ⟨id, kind, owner.deep + 1⟩
-  let one (d : Decl) (source : Source) (init : Option Expr := none) (o : Option Open := none) :=
-    ([{ id, decl := d, source, annotations := notes, init, line : Made }], o)
+  let one (d : Decl) (source : Source) (init : Option Expr := none) (o : Option Open := none)
+      (defaults : List (Option Expr) := []) :=
+    ([{ id, decl := d, source, annotations := notes, init, defaults, line : Made }], o)
   match ← word with
   | "var" =>
     let n ← ident
@@ -300,11 +301,11 @@ def declaration (file : UInt32) (owner : Open) (count : UInt32) (line : Nat) :
         unless ← takes (.sign ",") do break
     let kind := if owner.kind == .struct_ then .field else .var
     return one { base kind n with typed := t.isSome, init := e.isSome, getter := get, setter := set }
-      { head := { types := [typing t e] }, accessors } e
+      { type := t, accessors } e
   | "const" =>
     let n ← ident
     let (t, _, e) ← typed
-    return one { base .const n with typed := t.isSome, init := true } { head := { types := [typing t e] } } e
+    return one { base .const n with typed := t.isSome, init := true } { type := t, init := if t.isNone then e else none } e
   | "func" =>
     let n ← ident
     let tps ← typeParams
@@ -314,12 +315,12 @@ def declaration (file : UInt32) (owner : Open) (count : UInt32) (line : Nat) :
     let body ← takes (.sign ":")
     return one
       { base .func n with typed := ret.isSome, body, typeParams := tps.map (·.name.name), params := ps.map Param.decl }
-      { head := { typeParams := tps, types := typing ret none :: ps.map Param.typing }, params := ps }
+      { typeParams := tps, type := ret, params := ps.map Param.source } (defaults := ps.map fun | .mk _ _ _ _ _ _ d => d)
   | "signal" =>
     let n ← ident
     let ps ← if ← takes (.sign "(") then sepBy ")" param else pure []
     return one { base .signal n with params := ps.map Param.decl }
-      { head := { types := ps.map Param.typing }, params := ps }
+      { fields := ps.map Param.field }
   | "class" =>
     let n ← ident
     let tps ← typeParams
@@ -327,12 +328,12 @@ def declaration (file : UInt32) (owner : Open) (count : UInt32) (line : Nat) :
     let is ← if ← takes (.word "implements") then types else pure []
     expect ":"
     return one { base .cls n with typeParams := tps.map (·.name.name) }
-      { head := { typeParams := tps, extends_ := ext, interfaces := is } } none (opens .cls)
+      { typeParams := tps, extends_ := ext, interfaces := is } none (opens .cls)
   | "struct" =>
     let n ← ident
     let tps ← typeParams
     expect ":"
-    return one { base .struct_ n with typeParams := tps.map (·.name.name) } { head := { typeParams := tps } } none
+    return one { base .struct_ n with typeParams := tps.map (·.name.name) } { typeParams := tps } none
       (opens .struct_)
   | "interface" =>
     let n ← ident
@@ -340,7 +341,7 @@ def declaration (file : UInt32) (owner : Open) (count : UInt32) (line : Nat) :
     let is ← if ← takes (.word "extends") then types else pure []
     expect ":"
     return one { base .iface n with typeParams := tps.map (·.name.name) }
-      { head := { typeParams := tps, interfaces := is } } none (opens .iface)
+      { typeParams := tps, interfaces := is } none (opens .iface)
   | "enum" =>
     let n ← if (← peek) == some (.sign "{") then pure none else some <$> ident
     let tps ← typeParams
@@ -360,11 +361,11 @@ def declaration (file : UInt32) (owner : Open) (count : UInt32) (line : Nat) :
       at_ := at_ + 1
       for f in fields do
         let .mk _ _ fn t _ _ _ := f
-        made := made ++ [{ id := ⟨file, at_⟩, line, source := { head := { types := [typing t none] } }
+        made := made ++ [{ id := ⟨file, at_⟩, line, source := { type := t }
                            decl := { kind := .field, parent := some c, name := fn.map (·.name), typed := t.isSome } }]
         at_ := at_ + 1
     let payload := cases.any fun (_, _, _, fs) => !fs.isEmpty
-    return ({ id, line, annotations := notes, source := { head := { typeParams := tps } }
+    return ({ id, line, annotations := notes, source := { typeParams := tps }
               decl := { base .enum_ n with payload, typeParams := tps.map (·.name.name) } } :: made, none)
   | w => throw s!"no declaration: {w}"
 where
@@ -385,16 +386,16 @@ def header (m : Made) (line : Nat) : R (Option Made) := do
     let tps ← typeParams
     return some { m with line
                          decl := { m.decl with name := some n.name, typeParams := tps.map (·.name.name) }
-                         source := { m.source with head := { m.source.head with typeParams := tps } } }
+                         source := { m.source with typeParams := tps } }
   | .word "extends" :: _ =>
     skip
     let l ← loc
     let b ← path
-    return some { m with source := { m.source with head := { m.source.head with extends_ := some ⟨l, .path b⟩ } } }
+    return some { m with source := { m.source with extends_ := some ⟨l, .path b⟩ } }
   | .word "implements" :: _ =>
     skip
     let is ← types
-    return some { m with source := { m.source with head := { m.source.head with interfaces := is } } }
+    return some { m with source := { m.source with interfaces := is } }
   | .sign "@" :: _ =>
     let isAlone := !r.toks.any fun t => [.word "var", .word "func", .word "class", .word "signal"].contains t
     if isAlone then

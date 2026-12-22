@@ -1,4 +1,4 @@
-import Front.Check.Goal
+import Front.Check.Conv
 import Front.Check.Names
 import Front.Check.Const
 import Lean.Elab.Command

@@ -1,0 +1,11 @@
+config_version=5
+
+[application]
+
+config/name="scene"
+run/main_scene="res://main.tscn"
+
+[autoload]
+
+Game="*res://game.pet"
+Music="res://music.tscn"
