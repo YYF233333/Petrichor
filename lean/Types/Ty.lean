@@ -389,6 +389,12 @@ inductive MemberKind where
   /-- A static member, a constant or a nested type, which can serve no
   requirement on instances. -/
   | other
+  /-- A member whose own types or constraints have an error, so that nothing is
+  known but its name and whether it is public. It meets every requirement and
+  asks for none, so its error brings no second one: without it, two methods of
+  its name can exclude each other that do not with it. A project without errors
+  has none. -/
+  | unknown
   deriving DecidableEq, Inhabited
 
 structure Member where

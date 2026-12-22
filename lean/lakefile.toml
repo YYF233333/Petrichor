@@ -12,15 +12,23 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "CoreE"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
-# The types of the language and the relations between them, which the front end
-# and the migration share.
+# What the test programs share.
 [[lean_lib]]
-name = "Types"
+name = "TestKit"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
-# Which types migration writes for unannotated containers.
+# The types of the language and the relations between them, which the front end
+# and the migration share. The proofs about the functions that decide them are
+# imported by no other module, so the library names every module it has.
+[[lean_lib]]
+name = "Types"
+globs = ["Types.*"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Which types migration writes where a project has none.
 [[lean_lib]]
 name = "Migrate"
+globs = ["Migrate.*"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # Counterexamples and examples of docs/spec, checked against the relations.
@@ -33,11 +41,6 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 # problem at a time.
 [[lean_lib]]
 name = "Problems"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
-
-# What the test programs share.
-[[lean_lib]]
-name = "TestKit"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]
