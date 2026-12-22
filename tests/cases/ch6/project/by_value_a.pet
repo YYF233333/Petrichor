@@ -1,0 +1,6 @@
+class_name ByValueA  #! cycle at `class_name ByValueA`
+
+const B := preload("by_value_b.pet")
+
+pub static func made() -> Object:
+	return B.new()

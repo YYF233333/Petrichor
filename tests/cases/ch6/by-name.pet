@@ -1,0 +1,200 @@
+# §6.3 and §6.5.2: what the engine reaches by name, and how it is answered.
+extends Node
+
+enum Way { UP, DOWN }
+
+struct Hit:
+	var damage: int = 1
+	var at: Vector2i
+
+struct Offset:
+	var y: int = 10
+
+@reflect signal told(n: int)
+
+@reflect var hp: int = 5:
+	set(v):
+		print("set ", v)
+		hp = v
+@reflect var doubled: int:
+	get:
+		return hp * 2
+@export var hit: Hit = Hit(at = Vector2i(1, 2))
+var hidden_value := 3
+
+@reflect func add(a: int, b: int = a + 1) -> int:
+	return a + b
+
+@reflect func go(way: Way) -> Way:
+	return way
+
+@reflect func total(xs: Array[int]) -> int:
+	xs.append(1)
+	return xs.size()
+
+func hidden() -> int:
+	return 1
+
+
+#> 6.3.1.1 6.3.2.1a 6.3.2.1f 6.1.1b: a method with `@reflect`, which fills in its defaults itself
+#> call calls()
+#>   3
+#>   6
+#>   1
+@reflect func calls() -> void:
+	print(call("add", 1))
+	print(call("add", 1, 5))
+	print(call("go", 1))
+
+
+#> 6.3.1 6.3.2.1d 6.1.1b: any other method, or arguments that do not fit, and the call fails
+#> call not_published()
+#>   ! CallFailed at `call("hidden")`
+#> call wrong_kind()
+#>   ! CallFailed at `call("add", "x")`
+#> call too_many()
+#>   ! CallFailed at `call("add", 1, 2, 3)`
+#> call no_such_case()
+#>   ! CallFailed at `call("go", 5)`
+@reflect func not_published() -> void:
+	print(call("hidden"))
+
+@reflect func wrong_kind() -> void:
+	print(call("add", "x"))
+
+@reflect func too_many() -> void:
+	print(call("add", 1, 2, 3))
+
+@reflect func no_such_case() -> void:
+	print(call("go", 5))
+
+
+#> 6.1.2.2a 6.1.2.2b 6.1.2.2e: an array comes in as itself if its tag is the one asked for
+#> call typed_array()
+#>   3
+#>   [1, 2, 1]
+#> call untyped_array()
+#>   ! CallFailed at `call("total", bare)`
+@reflect func typed_array() -> void:
+	var xs: Array[int] = [1, 2]
+	print(call("total", xs))
+	print(xs)
+
+@reflect func untyped_array() -> void:
+	var bare: Array = [1, 2]
+	print(call("total", bare))
+
+
+#> 6.3.2.1b 6.3.1.2: properties by name go through their accessors, others and the struct itself have no name
+#> call properties()
+#>   5 10
+#>   set 6
+#>   6
+#>   <null> <null>
+#>   true false
+@reflect func properties() -> void:
+	print(get("hp"), " ", get("doubled"))
+	set("hp", 6)
+	print(hp)
+	print(get("hidden_value"), " ", get("hit"))
+	print("hp" in self, " ", "hidden_value" in self)
+
+
+#> 6.3.2.1d: a value that does not fit, or has no way in, is turned away
+#> call refused()
+#>   5 10 3
+@reflect func refused() -> void:
+	set("hp", "text")
+	set("doubled", 1)
+	set("hidden_value", 9)
+	print(hp, " ", doubled, " ", hidden_value)
+
+
+#> 6.5.1.1 6.5.2.1a 6.5.2.1b: an exported struct is read and written field by field
+#> call leaves()
+#>   1 (1, 2)
+#>   Hit(damage = 4, at = (1, 2))
+@reflect func leaves() -> void:
+	print(get("hit/damage"), " ", get("hit/at"))
+	set("hit/damage", 4)
+	set("hit/at", null)
+	set("hit/damage", "text")
+	print(hit)
+
+
+#> 6.3.2.1b 6.3.3a: a method read by name is a function of this object
+#> call method_by_name()
+#>   5
+#>   true false
+@reflect func method_by_name() -> void:
+	print((get("add") as Callable).unwrap().call(2))
+	print(given(add) == given(add), " ", Callable(self, "add") == given(add))
+
+func given(c: Callable) -> Callable:
+	return c
+
+
+#> 6.3.1.1 6.3.2.2a: a signal with `@reflect` can be connected and emitted by name
+#> call signal_by_name()
+#>   told 3
+@reflect func signal_by_name() -> void:
+	connect("told", func(n: int): print("told ", n))
+	emit_signal("told", 3)
+
+
+class First extends Node:
+	@reflect func moved(x: int) -> String:
+		return "first"
+
+class Second extends First:
+	func moved(x: int, by: Offset = Offset()) -> String:
+		return str(x) + " " + str(by.y)
+
+
+#> 6.3.1: an override is reached by the name and the arguments that its base has published
+#> call as_published()
+#>   1 10
+#>   2 3
+#>   ! CallFailed at `s.call("moved", 1, 2)`
+@reflect func as_published() -> void:
+	var s := Second.new()
+	s.queue_free()
+	print(s.call("moved", 1))
+	print(s.moved(2, Offset(y = 3)))
+	print(s.call("moved", 1, 2))
+
+
+class Dynamic extends Node:
+	var stored := 0
+
+	func _get(name: StringName) -> Variant:
+		return stored if name == &"extra" else null
+
+	func _set(name: StringName, value: Variant) -> bool:
+		if name == &"extra" and value is int:
+			stored = value
+			return true
+		return false
+
+class Deeper extends Dynamic:
+	func _get(name: StringName) -> Variant:
+		print("asked for ", name)
+		return null
+
+
+#> 6.3.2.1c: a name that nothing has goes to `_get` and `_set`, from the derived class to its base
+#> call dynamic()
+#>   asked for extra
+#>   5
+#>   asked for other
+#>   <null>
+#>   asked for extra
+#>   5
+@reflect func dynamic() -> void:
+	var d := Deeper.new()
+	d.queue_free()
+	d.set("extra", 5)
+	print(d.get("extra"))
+	print(d.get("other"))
+	d.set("extra", "text")
+	print(d.get("extra"))
