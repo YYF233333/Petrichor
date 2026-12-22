@@ -93,7 +93,7 @@ inductive Fixed where
   | string
   deriving DecidableEq, Repr, Inhabited
 
-/-- Why the engine cannot create an instance of a class there (§2.1.1, §5.1.2). -/
+/-- Why the engine cannot create an instance of a class there (§2.1.1, §5.1.2, §6.3.1). -/
 inductive Mount where
   | abstract
   /-- It needs type arguments. -/
@@ -104,6 +104,9 @@ inductive Mount where
   | init
   /-- Marked `@owner`, on the root of a scene. -/
   | owner
+  /-- The object's engine class has members of these names, which the script
+  publishes to the host (§6.3.1). -/
+  | clash (names : List NameId)
   deriving DecidableEq, Repr, Inhabited
 
 inductive Issue where
@@ -125,7 +128,8 @@ inductive Issue where
   | noBody (name : NameId)
   /-- A name in a second place of one scope. -/
   | duplicate (name : NameId)
-  /-- The name of an inherited member that cannot be overridden (§2.2). -/
+  /-- The name of an inherited member that cannot be overridden (§2.2), or
+  `script`, which every object has, for a member that is published (§6.3.1). -/
   | inherited (name : NameId)
   /-- A `class_name` that the project, the engine or the language has given
   another meaning (§2.1.1). -/
@@ -234,7 +238,8 @@ inductive Issue where
   -- Scenes and names in strings (§6.3, §6.6, §7.1.2)
   | noNode (path : String)
   /-- It is there, but the host cannot find it by its name: it has neither
-  `@reflect` nor `@export` or `@rpc`. -/
+  `@reflect` nor `@export` or `@rpc`. Also for a signal that the program hands to
+  the host (§6.4.1). -/
   | notByName (name : NameId)
   /-- A script that cannot stand where a scene, a resource or an autoload has
   it. -/
