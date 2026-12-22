@@ -40,7 +40,7 @@ private theorem stepE_not_done (p : EProgram) (e : EEntry) (s : State) (inp : In
     NotDone (stepE p e s inp).status := by
   have hs : NotDone s.status := by rw [hr]; exact trivial
   simp only [stepE, hr]
-  dsimp only [evalE, retTo, execE, cleanE, takeOver, doJump, raise, exitAll, exitWith]
+  dsimp only [evalE, retTo, execE, makeE, acquire, cleanE, takeOver, doJump, raise, exitAll, exitWith]
   repeat' first
     | exact hs
     | exact trivial
@@ -93,8 +93,11 @@ private theorem lift_top {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {
     · exact H.sigma
   have fair : Fair (kprog w.cx es) h v := by
     obtain ⟨_, fr, hs, _⟩ := rel.2.1.2.2.2 hr
+    have hs : y.1.stack.take 1 = [fr] := hs
     have hs' : y.1.stack = fr :: rest := by
-      rw [show rest = y.1.stack.drop 1 from rfl, ← List.take_append_drop 1 y.1.stack, hs]; rfl
+      have := List.take_append_drop 1 y.1.stack
+      rw [hs] at this
+      exact this.symm
     unfold kprog LCx.sig
     rw [show w.cx.p = p from hp]
     have := F.top hs'
@@ -193,11 +196,10 @@ private theorem sim_step {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {
 /-- Theorem 2: a Core-E program and its lowering show the same observations. -/
 theorem lowering_preserves : LoweringPreserves := by
   intro p eid vs store h A
-  obtain ⟨es, wit, lower, hw⟩ := witness p A.source
+  obtain ⟨es, wit, lower, hsize, hw⟩ := witness p A.source
   have F := fair_start A
   have ready := A.ready
   rw [lower] at F ready ⊢
-  have hsize : es.size = p.entries.size := lowered_size A.source lower
   obtain ⟨hid, hl, hctx⟩ := ready_fits hw hsize ready
   have start := start_rel p es wit eid vs store hw hid hl hctx
   have := sim_obs (tP p h) (tK { p.sigma with entries := es } h) (fun x => (x.1.top.status, x.2)) (fun y => (y.1.status, y.2))
@@ -213,7 +215,8 @@ theorem never_stuck : NeverStuck := by
   intro p eid vs store h A n why
   have low (m : Nat) : (obsK (lowerE p) eid h vs store m).1 ≠ .stuck why := by
     have := ((fair_start A).later m).not_stuck why
-    simpa only [obsK, runK, traced_iter] using this
+    simp only [obsK, runK, traced_iter]
+    exact this
   obtain ⟨m, hm⟩ := (lowering_preserves p eid vs store h A).1 n
   exact ⟨by rw [← hm]; exact low m, low n⟩
 

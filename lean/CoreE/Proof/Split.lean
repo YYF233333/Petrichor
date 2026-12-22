@@ -16,18 +16,6 @@ section
 
 variable {p : EProgram} {h : HoldE} {env : Env} {T : VarId → TyId} {σ : Nat → VarId}
 
-theorem ownArgs_sublist {α : Type} {q : Program} : ∀ (as : List α) (ts : List TyId), (q.ownArgs as ts).Sublist as
-  | [], _ => by simp [Program.ownArgs]
-  | _ :: _, [] => by simp [Program.ownArgs]
-  | b :: as, t :: ts => by
-    rw [ownArgs_cons]
-    split
-    · exact (ownArgs_sublist as ts).cons_cons b
-    · exact (ownArgs_sublist as ts).cons b
-
-theorem ownArgs_mem {α : Type} {q : Program} {a : α} {as : List α} {ts : List TyId} (h : a ∈ q.ownArgs as ts) :
-    a ∈ as := (ownArgs_sublist as ts).subset h
-
 /-- What the parts of a holding's value become, where `σ` sends the tags from
 `n` on to the parameters that take them. -/
 structure Parts (p : EProgram) (h : HoldE) (env : Env) (T : VarId → TyId) (σ : Nat → VarId) (n : Nat)

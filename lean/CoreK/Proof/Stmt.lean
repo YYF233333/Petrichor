@@ -295,6 +295,18 @@ theorem ownArgs_cons {α : Type} (a : α) (as : List α) (t : TyId) (ts : List T
   simp only [Program.ownArgs, List.zip_cons_cons, List.filterMap_cons]
   cases p.owns t <;> rfl
 
+theorem ownArgs_sublist {α : Type} : ∀ (as : List α) (ts : List TyId), (p.ownArgs as ts).Sublist as
+  | [], _ => by simp [Program.ownArgs]
+  | _ :: _, [] => by simp [Program.ownArgs]
+  | b :: as, t :: ts => by
+    rw [ownArgs_cons]
+    split
+    · exact (ownArgs_sublist as ts).cons_cons b
+    · exact (ownArgs_sublist as ts).cons b
+
+theorem ownArgs_mem {α : Type} {a : α} {as : List α} {ts : List TyId} (h : a ∈ p.ownArgs as ts) :
+    a ∈ as := (ownArgs_sublist as ts).subset h
+
 theorem ownArgs_nil {α : Type} : ∀ {as : List α} {ts : List TyId}, (∀ t ∈ ts, p.owns t = false) → p.ownArgs as ts = []
   | [], _, _ | _ :: _, [], _ => by simp [Program.ownArgs]
   | a :: as, t :: ts, h => by

@@ -301,7 +301,11 @@ def Program.lent (p : Program) (t : TyId) : Bool :=
     | _ => false)
 
 /-- `u` may be a part of a value of kind `k`: no context, no slot's content, and
-no borrow but the one that a slot is read as. -/
+no borrow but the one that a slot is read as. So whoever holds a value holds all
+that its parts lead to, and an arm of a `case` can take over the parts' holdings.
+A context is the exception this keeps out: its `run` arm lends the running task,
+which the context does not hold. A new kind of type that lends something it does
+not hold must be refused here as well. -/
 def Program.partOk (p : Program) (k : Kind) (u : TyId) : Bool :=
   match p.kindOf u, k with
   | .ctx, _ | .opt _, _ => false
