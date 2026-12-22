@@ -5,8 +5,9 @@ name: Lean
 # gate on every exported entry. The gate imports the artifact format, which
 # src/exec/format_gen.py generates from lean/CoreK, and the front end the kinds
 # of node, which src/compiler/syntax/gen_lean_kinds.py reads from the parser's
-# headers. Fast CI builds what of the package the extension takes (SConstruct):
-# the primitives, the artifact format and the Lean library.
+# headers. src/compiler/language_gen.py writes what the language itself has. Fast
+# CI builds what of the package the extension takes (SConstruct): the primitives,
+# the artifact format and the Lean library.
 on:
   push:
     branches: [dev, main, rebuild-0.6]
@@ -20,6 +21,8 @@ on:
       - "src/compiler/syntax/cst.h"
       - "src/compiler/syntax/token.h"
       - "src/compiler/syntax/gen_lean_kinds.py"
+      - "src/compiler/language_gen.py"
+      - "src/fresh.py"
       - ".gitattributes"
       - ".github/workflows/lean.yml"
       - ".github/actions/lean/**"
@@ -67,6 +70,9 @@ jobs:
       - name: Generate the kinds of syntax node
         working-directory: .
         run: python src/compiler/syntax/gen_lean_kinds.py
+      - name: Generate what the language itself has
+        working-directory: .
+        run: python src/compiler/language_gen.py
       - name: Check that each rule of the spec has its questions and its errors
         working-directory: .
         run: python tests/front/coverage.py && python tests/front/diagnostics.py && python tests/front/parts.py

@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "fit-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Language", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "fit-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -133,6 +133,26 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 [[lean_lib]]
 name = "SyntaxKinds"
 srcDir = "../build/gen/lean"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# What the language itself has, which src/compiler/language_gen.py writes into the
+# build tree. Its sources are inputs, so that Lake builds the module again when one
+# of them changes; it then says that the script has to run.
+[[input_file]]
+name = "methods_txt"
+path = "../tests/core-e/pending/methods.txt"
+text = true
+
+[[input_file]]
+name = "language_gen_py"
+path = "../src/compiler/language_gen.py"
+text = true
+
+[[lean_lib]]
+name = "Language"
+srcDir = "../build/gen/lean"
+roots = ["Language.Words"]
+needs = ["methods_txt", "language_gen_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # The front end. Front.Syntax is the parser's tree, Front.TreeWire the bytes in
