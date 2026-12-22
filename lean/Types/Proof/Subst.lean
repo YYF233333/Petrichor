@@ -844,4 +844,37 @@ theorem finite_subst_iff {H : Hier} (wf : Shaped H) {Φ : TypeParamId → Prop} 
     Finite H Φ (t.subst σ) ↔ Finite H (fun p => Finite H Φ (σ.get p)) t :=
   ⟨fun f => finite_of_subst wf f w rfl, fun f => finite_subst wf f w⟩
 
+/-! ## What a constraint says of finite values (03:315) -/
+
+/-- What crosses to the host, and has no type parameter, has a value that can be
+built. -/
+theorem Has.finite {H : Hier} {Φ : TypeParamId → Prop} {t : Ty} (h : Has H [] .native t) :
+    Finite H Φ t := by
+  cases t with
+  | enum_ e args =>
+    cases c : H.isPlainEnum e with
+    | true => exact .plain c
+    | false => exact absurd h (not_has_no (by simp [Hier.asks, ask, c]))
+  | param p => obtain ⟨_, e, _⟩ := has_param.mp h; cases e
+  | void | struct_ | record | result => exact absurd h (not_has_no rfl)
+  | _ => exact .leaf rfl
+
+/-- A type without type parameters that meets the constraints of `p` has a value
+that can be built, if `p` counts as such by `Env.builds`. -/
+theorem Satisfies.builds {H : Hier} {Φ : TypeParamId → Prop} {ps : List TypeParam} {args : List Ty}
+    (h : Satisfies H [] ps args) {p : TypeParam} {a : Ty} (m : (p, a) ∈ ps.zip args)
+    (b : p.bound.uppers ≠ [] ∨ .default ∈ p.bound.caps ∨ .native ∈ p.bound.caps ∨ .nativeKey ∈ p.bound.caps) :
+    Finite H Φ a := by
+  obtain ⟨u, c, d⟩ := h.2 p a m
+  have mono {t : Ty} (f : Finite H (Env.builds []) t) : Finite H Φ t :=
+    f.mono fun q ⟨_, e, _⟩ => by cases e
+  rcases b with b | b | b | b
+  · obtain ⟨x, mx⟩ := List.exists_mem_of_ne_nil _ b
+    have o : IsObject [] a := (u x mx).object_of (by
+      cases x <;> simp [Upper.ty, ClassApp.ty, IfaceApp.ty, IsObject])
+    cases a <;> first | exact o.elim | exact .leaf rfl | (obtain ⟨_, e, _⟩ := o; cases e)
+  · exact mono (d b)
+  · exact (c _ b).finite
+  · exact ((has_implies a).2.2 (c _ b)).2.finite
+
 end Types

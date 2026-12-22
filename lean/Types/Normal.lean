@@ -112,16 +112,52 @@ theorem replace_mkFunc (σ : Subst Unit) (a : Bool) (ps qs : List Ty) (r : Optio
   | none => simp [Ty.mkFunc, TyN.replace, TyN.replaces_eq_map, TyN.replace?]
   | some r => simp [Ty.mkFunc, TyN.replace, TyN.replaces_eq_map, TyN.replace?, dropTail_map]
 
+theorem View.agree_ty (v : View) : ∀ w, (View.agree v w).ty = v.ty := by
+  induction v using TyN.rec
+    (motive_2 := fun vs => ∀ ws, TyN.tys (View.agrees vs ws) = TyN.tys vs)
+    (motive_3 := fun v => ∀ w, TyN.ty? (View.agree? v w) = TyN.ty? v) with
+  | nil => rename_i ws; cases ws <;> rfl
+  | cons v vs h h' => rename_i ws; cases ws <;> simp [View.agrees, TyN.tys, h, h']
+  | none => rename_i w; cases w <;> rfl
+  | some v h => rename_i w; cases w <;> simp [View.agree?, TyN.ty?, h]
+  | _ => intro w; cases w <;> simp_all [View.agree, TyN.ty]
+
+theorem dropNamed_ty (r : View) (ts : List View) :
+    TyN.tys (dropNamed r ts).1 = dropTail r.ty (TyN.tys ts) ∧ (dropNamed r ts).2.ty = r.ty := by
+  induction ts with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons t ts ih =>
+    obtain ⟨a, b⟩ := ih
+    simp only [dropNamed, dropTail, TyN.tys]
+    rw [← a]
+    generalize dropNamed r ts = d at a b
+    obtain ⟨us, r'⟩ := d
+    cases us with
+    | nil =>
+      simp only [TyN.tys] at a b ⊢
+      split <;> simp_all [TyN.tys, View.agree_ty]
+    | cons u us => exact ⟨rfl, b⟩
+
+/-- The view of a function has the function's type. -/
+theorem View.mkFunc_ty (a : Bool) (ps qs : List View) (r : Option View) (t : View) :
+    (View.mkFunc a ps qs r t).ty = Ty.mkFunc a (TyN.tys ps) (TyN.tys qs) (TyN.ty? r) t.ty := by
+  cases r with
+  | none => rfl
+  | some r =>
+    obtain ⟨x, y⟩ := dropNamed_ty r qs
+    simp only [View.mkFunc, TyN.ty, TyN.ty?, Ty.mkFunc, x, y]
+    rw [dropTail_of_getLast _ _ (dropTail_getLast _ _)]
+
 /-- The type of a view after substitution is the substituted type. -/
 theorem View.subst_ty (σ : Subst SigNames) (v : View) : (v.subst σ).ty = v.ty.subst σ.ty := by
   unfold View.subst Ty.subst
   induction v using TyN.rec
     (motive_2 := fun vs =>
-      TyN.tys (TyN.replaces .func σ vs) = (TyN.tys vs).map (TyN.replace Ty.mkFunc σ.ty))
+      TyN.tys (TyN.replaces View.mkFunc σ vs) = (TyN.tys vs).map (TyN.replace Ty.mkFunc σ.ty))
     (motive_3 := fun v =>
-      TyN.ty? (TyN.replace? .func σ v) = (TyN.ty? v).map (TyN.replace Ty.mkFunc σ.ty)) with
+      TyN.ty? (TyN.replace? View.mkFunc σ v) = (TyN.ty? v).map (TyN.replace Ty.mkFunc σ.ty)) with
   | param p => simp [TyN.replace, TyN.ty, Subst.ty_get]
-  | func a ps qs r t h₁ h₂ h₃ h₄ => simp only [TyN.replace, TyN.ty, replace_mkFunc, h₁, h₂, h₃, h₄]
+  | func a ps qs r t h₁ h₂ h₃ h₄ => simp only [TyN.replace, TyN.ty, View.mkFunc_ty, replace_mkFunc, h₁, h₂, h₃, h₄]
   | _ => simp_all [TyN.replace, TyN.replaces, TyN.replace?, TyN.ty, TyN.tys, TyN.ty?,
       TyN.replaces_eq_map]
 

@@ -137,6 +137,8 @@ def eq (s t : Ty) (Δ : Env := []) : Bool := eqable G Δ {} {} s t
 #guard !encodes G [] ⟨.hidden⟩ (sig [int])
 #guard !encodes G [] ⟨.hidden⟩ (opt (sig [int]))
 #guard !encodes G [] {} (sig [.task int])
+-- 06:121: in a new container the run time finds the signal.
+#guard encodes G [] ⟨.hidden⟩ (arr (sig [int]))
 #guard !encodes G [] {} (.task int)
 
 def as (s t : Ty) (Δ : Env := []) : Option Ty := castsTo G Δ s t
@@ -175,6 +177,8 @@ def as (s t : Ty) (Δ : Env := []) : Option Ty := castsTo G Δ s t
 #guard as bareFn (fn [fnOpt [] [.result int int]]) = some (opt (fn [fnOpt [] [.result int int]]))
 #guard as var (fn [.result int int]) = some (opt (fn [.result int int]))
 #guard as bareFn (fnAsync [int] int) = none
+-- No function of the host can have this one, which is not judged here (03:58).
+#guard as bareFn (fn [] (.result int int)) = some (opt (fn [] (.result int int)))
 #guard as bareSig (sig [int]) = some (opt (sig [int]))
 #guard as bareSig (sig [.task int]) = none
 #guard as bareArr (fn [int]) = none
