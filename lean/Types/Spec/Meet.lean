@@ -173,18 +173,25 @@ inductive OneFor (H : Hier) (Δ : Env) (ks : List MemberKind) : Prop where
       HasLower H (alignParams ms ++ Δ) (ms.map fun m => (m.at (alignParams ms)).ty) →
       OneFor H Δ ks
 
-/-- `s` and `t` do not exclude each other: an object can be both (03:40-46).
-It says nothing about whether the project has a class that is. -/
-structure CanMeet (H : Hier) (Δ : Env) (s t : Ty) : Prop where
+/-- One object can have what `s` and what `t` ask for (03:42-44). It says
+nothing about whether the project has a class that does. -/
+structure Compatible (H : Hier) (Δ : Env) (s t : Ty) : Prop where
   bases : BasesAndRootsMeet H Δ s t
-  /-- A fixed member has to do what the other side asks of its name. -/
+  /-- A fixed member has to do what the other side asks of its name. A
+  constant, a static member or a nested type asks for nothing on the
+  object, so two of the same name do not matter. -/
   fixed : ∀ n u m v k,
     (Demands H Δ n s u m ∧ Demands H Δ n t v k ∨ Demands H Δ n t u m ∧ Demands H Δ n s v k) →
-    IsFixed u m → u ≠ v → m.pub = true ∧ Fulfils H Δ m.kind k.kind
+    IsFixed u m → u ≠ v → k.kind ≠ .other → m.pub = true ∧ Fulfils H Δ m.kind k.kind
   /-- If both sides ask for a name and no member is fixed, one member can do
   everything that is asked. -/
   open_ : ∀ n u m v k, Demands H Δ n s u m → Demands H Δ n t v k →
     (∀ w j, Demands H Δ n s w j ∨ Demands H Δ n t w j → ¬ IsFixed w j) →
     ∃ ks, OneFor H Δ ks ∧ ∀ q, q ∈ ks ↔ ∃ w j, (Demands H Δ n s w j ∨ Demands H Δ n t w j) ∧ q = j.kind
+
+/-- `s` and `t` do not exclude each other (03:40-46). When one is below the
+other every object of the lower type is one of both, and no member matters. -/
+def CanMeet (H : Hier) (Δ : Env) (s t : Ty) : Prop :=
+  Sub H Δ s t ∨ Sub H Δ t s ∨ Compatible H Δ s t
 
 end Types

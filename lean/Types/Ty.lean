@@ -209,6 +209,15 @@ def TyN.ty? {N : Type} : Option (TyN N) → Option Ty
   | some t => some (TyN.ty t)
 end
 
+/-- The types a type is made of, in order: for a function its result, its
+parameters and its variadic tail. -/
+def TyN.children {N : Type} : TyN N → List (TyN N)
+  | .cls _ ts | .iface _ ts | .struct_ _ ts | .enum_ _ ts | .signal _ ts | .record _ ts => ts
+  | .packedScene t | .option t | .task t | .settled t | .array t => [t]
+  | .result s t | .dict s t => [s, t]
+  | .func _ ps qs r t => t :: (ps ++ qs ++ r.toList)
+  | .void | .variant | .builtin _ | .param _ => []
+
 /-! ## Substitution (02:318) -/
 
 /-- Type arguments by parameter. -/

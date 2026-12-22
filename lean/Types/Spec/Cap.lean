@@ -31,14 +31,19 @@ def Builtin.ordered (b : Builtin) : Bool :=
   | _ => false
 
 /-- Kinds whose values the engine's dictionary tells apart exactly as the
-language does (06:35-39): it compares scalars and math values part by part,
+language does (06:35-39). It compares scalars and math values part by part,
 with NaN equal to NaN and 0.0 to -0.0 (engine 6b1d992
-core/variant/variant.cpp:3171-3190, 3209), and a `Callable` or `Signal` by the
-identity the language gives it (04:128). A container as a key would have to
-stay frozen while the host holds it, so none is here. -/
+core/variant/variant.cpp:3171-3190, 3209). A bare `Callable` is compared by
+the host in both places: a function of the language keeps its identity in the
+one it crosses as (06:95), and one made from a name finds its method at each
+call, whichever script the object has.
+
+A bare `Signal` is not here: object and name do not tell a script's signal
+from the one after the script was attached again (06:38). Nor is a container,
+which would have to stay frozen while the host holds it. -/
 def Builtin.hostKey (b : Builtin) : Bool :=
   match b with
-  | .bareArray | .bareDict => false
+  | .bareArray | .bareDict | .bareSignal => false
   | _ => b.elem?.isNone
 
 /-- The type of a struct's field. An undeclared field has the type that has no

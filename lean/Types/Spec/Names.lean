@@ -16,15 +16,6 @@ def Hier.awaited (H : Hier) (names : SigNames) (params : List View) : View :=
   | [p] => p
   | ps => .record (names.getD (ps.zipIdx.map fun p => H.positional p.2)) ps
 
-/-- The types a type is made of, in order: for a function its result, its
-parameters and its variadic tail. -/
-def TyN.children {N : Type} : TyN N → List (TyN N)
-  | .cls _ ts | .iface _ ts | .struct_ _ ts | .enum_ _ ts | .signal _ ts | .record _ ts => ts
-  | .packedScene t | .option t | .task t | .settled t | .array t => [t]
-  | .result s t | .dict s t => [s, t]
-  | .func _ ps qs r t => t :: (ps ++ qs ++ r.toList)
-  | .void | .variant | .builtin _ | .param _ => []
-
 /-- The names of a signal type `s` formed by the sources `vs`: the names they
 all give, and otherwise the positional ones (03:207). -/
 def agreedNames (vs : List View) (s : Ty) : SigNames :=

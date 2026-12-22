@@ -6,8 +6,8 @@ The normal form of function types, and substitution.
 Equality of `Ty` is the spec's identity of types (02:186-189) for types whose
 functions are in normal form. `Ty.mkFunc`, `TyN.ty` and `Ty.subst` give only
 such types, proved here. Whatever makes a type in another way, such as a
-decoder, has to call `Ty.mkFunc`; `WfTy` contains the condition, and a theorem
-that needs it takes `WfTy` as a premise.
+decoder, has to call `Ty.mkFunc`; `ShapedTy` contains the condition, and a
+theorem that needs it takes `ShapedTy` as a premise.
 -/
 
 namespace Types
