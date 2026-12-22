@@ -120,6 +120,9 @@ structure Callee where
   /-- Where the arguments are given by name (§2.1.2, §2.1.4): the name for each of `params`,
   and whether it can be left out. -/
   fields : List (NameId × Bool) := []
+  /-- The arguments decide which signature it is, or which types it has. So they keep the form
+  that they have until all are known. -/
+  waits  : Bool := false
   deriving Inhabited
 
 /-- What the `i`-th argument is for, or the one with this name. -/

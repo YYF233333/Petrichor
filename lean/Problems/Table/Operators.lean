@@ -156,6 +156,36 @@ def items (n : Nat) (es : List Expr) : Expr := .array (l n) es
 -- An argument with an error of its own makes no second one.
 #guard go (.postfix (l 0) (nm 1 "min") [call 2 [arg (nm 3 "nowhere"), arg (flt 4)]]) = .err [("undeclared", 3)]
 
+/-! ## Types that the arguments tell (§3.5.4) -/
+
+/-- `name(args)`, at the nodes 0, 1 and 2. -/
+def on (name : String) (as : List Expr) : Expr := .postfix (l 0) (nm 1 name) [call 2 (as.map arg)]
+/-- `name.m(args)`, at the nodes 0 to 3. -/
+def meth (name m : String) (as : List Expr) : Expr := .postfix (l 0) (nm 1 name) [dot 2 m, call 3 (as.map arg)]
+/-- Nothing is wrong with it, but it gives no value. -/
+def none_ : Is := .err [("no_value", 0)]
+
+#guard go (on "str" [int 3, nm 4 "maybe", place 5]) = .a strT
+#guard go (on "str" [up 3]) = .a strT
+#guard go (on "print" [items 3 [int 4, flt 5]]) = none_
+#guard go (on "print" []) = none_
+#guard go (on "str" [null 3]) = .err [("untyped", 3)]
+#guard go (on "str" [items 3 []]) = .err [("untyped", 3)]
+#guard go (on "str" [.postfix (l 3) (nm 4 "print") [call 5 []]]) = .err [("no_value", 3)]
+#guard go (on "Variant" [int 3]) = .a .variant
+#guard go (on "Variant" [place 3]) = .a .variant
+#guard go (on "Array" [nm 3 "floats"]) = .a (.builtin .bareArray)
+#guard go (meth "floats" "append_array" [nm 4 "floats"]) = none_
+#guard go (meth "floats" "append_array" [items 4 [int 5]]) = none_
+#guard go (meth "floats" "append_array" [items 4 [str 5]]) = .err [("mismatch", 3)]
+#guard go (meth "floats" "append_array" [items 4 []]) = .err [("untyped", 4)]
+#guard go (meth "floats" "has" [int 4]) = .a boolT
+#guard go (meth "floats" "has" [str 4]) = .err [("no_operator", 3)]
+#guard go (meth "twins" "has" [nm 4 "other"]) = .a boolT
+#guard go (meth "maybe" "unwrap_or" [int 4]) = .a intT
+#guard go (meth "maybe" "ok_or" [str 4]) = .a (.result intT strT)
+#guard go (meth "ages" "get" [str 4]) = .a (.option intT)
+
 /-! ## Subscripts -/
 
 #guard go (.postfix (l 0) (nm 1 "floats") [.subscript (l 2) (int 3)]) = .a fltT
