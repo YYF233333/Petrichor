@@ -58,6 +58,7 @@ jobs:
         working-directory: .
         run: python src/exec/format_gen.py lean/CoreK/Syntax.lean lean/CoreK/Check.lean build/gen/exec/kformat.gen.h build/gen/exec/kformat.gen.cpp build/gen/lean
       - run: lean --version
+      - run: python ../tools/check_lean_modules.py
       - run: lake build
       # The test programs read their cases from ../tests.
       - run: lake exe corek-test

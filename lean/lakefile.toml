@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "AdmitGate", "corek-test", "coree-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "AdmitGate", "corek-test", "coree-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -37,10 +37,15 @@ name = "SpecAudit"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # Problems for outside provers: the goals, and tables of examples for the
-# functions asked for. Not a default target; tools/accept_problem.py builds one
-# problem at a time.
+# functions asked for. Not a default target, as one that is not solved does not
+# build; tools/accept_problem.py builds one at a time.
 [[lean_lib]]
 name = "Problems"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The solved ones, so that their goals and tables stay true.
+[[lean_lib]]
+name = "Solved"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]
