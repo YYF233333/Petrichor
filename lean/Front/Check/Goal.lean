@@ -47,6 +47,8 @@ inductive Build : Shape → Ty → Type where
   | wrap {s : Shape} {t : Ty} (b : Build s t) : Build s (.option t)
   /-- First what it is by itself, and that converted: a new array for a `Variant`. -/
   | then_ {s : Shape} {u t : Ty} (b : Build s u) (h : How u t) : Build s t
+  /-- What is inside brings its `Some` with it: each arm of `Some(a if c else b)` is a `Some`. -/
+  | lifted {n : UInt32} {s : Shape} {t : Ty} (b : Build s t) : Build (.some n s) t
   | cond {n : UInt32} {x y : Shape} {t : Ty} (a : Build x t) (b : Build y t) : Build (.cond n x y) t
 
 inductive BuildAll : List Shape → Ty → Type where
@@ -200,9 +202,18 @@ def together (w : Where) (n : UInt32) (ss : List Shape) : Judge St Ty := do
   match ← commonOf w.Δ ss with
   | some t => return t
   | none =>
-    -- Nothing in it has a type: `[]`, `[None]`.
-    if (Shape.allTypes ss).isEmpty then .refuse .untyped (w.at_ n)
+    -- Nothing disagrees, so there is too little to tell: `[]`, `[None]`, `Ok(1)`.
+    if (Shape.outlines ss).isSome then .refuse .untyped (w.at_ n)
     else .refuse (.noCommonType (Shape.allTypes ss).eraseDups) (w.at_ n)
+
+/-- `n` layers around a type. -/
+def layers : Nat → Ty → Ty
+  | 0, t => t
+  | n + 1, t => .option (layers n t)
+
+def How.layers {t : Ty} : (n : Nat) → How t (Check.layers n t)
+  | 0 => .same
+  | n + 1 => .wrap (How.layers n)
 
 mutual
 
@@ -221,7 +232,8 @@ def fit (w : Where) : (s : Shape) → (t : Ty) → Judge St (Build s t)
     let (a, b) ← .both (fit w a t) (fit w b t)
     return .cond a b
   | .some _ s, .option t => return .some (← fit w s t)
-  | .some n s, t => alone n (.some n s) t
+  -- It gets its type alone, and that converts.
+  | .some n s, t => return .lifted (← lone w n 1 s t)
   | .ok _ s, .result a _ => return .ok (← fit w s a)
   | .err _ s, .result _ e => return .err (← fit w s e)
   | .ok n s, .option t => return .wrap (← fit w (.ok n s) t)
@@ -248,20 +260,36 @@ def fit (w : Where) : (s : Shape) → (t : Ty) → Judge St (Build s t)
     let (ks, vs) ← .both (fitAll w ks .variant) (fitAll w vs .variant)
     return .then_ (.dict .bare ks vs) (.row (Library.variant_of · _))
   | .dict n ks vs, t => alone n (.dict n ks vs) t
-termination_by s t => (sizeOf s, sizeOf t)
+termination_by s t => (sizeOf s, 0, sizeOf t)
 where
   /-- It has no place in a `t`, so it needs a type of its own, which then does not convert:
-  a `T?`, an array or a dictionary goes to no other form of type. -/
+  an array or a dictionary goes to no other form of type. -/
   alone (n : UInt32) (s : Shape) (t : Ty) : Judge St (Build s t) := do
     let u ← together w n [s]
     .refuse (.mismatch u t) (w.at_ n)
+
+/-- How `s` with `k` calls of `Some` around it, the outermost at the node `n`, becomes a `t`
+that has no layer for them. -/
+def lone (w : Where) (n : UInt32) (k : Nat) : (s : Shape) → (t : Ty) → Judge St (Build s t)
+  | .cond _ a b, t => do
+    let (a, b) ← .both (lone w n k a t) (lone w n k b t)
+    return .cond a b
+  | .some _ s, t => return .lifted (← lone w n (k + 1) s t)
+  | s, t => do
+    let u ← together w s.at_ [s]
+    let b ← fit w s u
+    let origin := match s with | .val _ _ o => o | _ => {}
+    match ← convert { origin, at_ := w.at_ n, Δ := w.Δ, is := layers k u, wants := t } (layers k u) t with
+    | some h => return .then_ b (.seq (.layers k) h)
+    | none => .refuse (.mismatch (layers k u) t) (w.at_ n)
+termination_by s t => (sizeOf s, 1, sizeOf t)
 
 def fitAll (w : Where) : (ss : List Shape) → (t : Ty) → Judge St (BuildAll ss t)
   | [], _ => pure .nil
   | s :: ss, t => do
     let (b, bs) ← .both (fit w s t) (fitAll w ss t)
     return .cons b bs
-termination_by ss t => (sizeOf ss, sizeOf t)
+termination_by ss t => (sizeOf ss, 0, sizeOf t)
 
 end
 
@@ -313,6 +341,7 @@ def Build.run (N : Names) (loc : UInt32 → Loc) : {s : Shape} → {t : Ty} → 
     let ks ← bs.run N loc ps
     let vs ← cs.run N loc qs
     dict N (loc n) f ks vs
+  | .some _ _, _, .lifted b, .some p => b.run N loc p
   | s, _, .wrap b, p => do (makeSome N).run N (.cons (← b.run N loc p) .nil) (loc s.at_)
   | s, _, .then_ b h, p => do h.run N (loc s.at_) (← b.run N loc p)
   | .cond n _ _, _, .cond b d, .cond c x p y q spot => spot.fill do

@@ -160,4 +160,37 @@ def Base : Ty := .cls (.script Front.Sample.base) []
 #guard go .none (some int) = .err [("untyped", 0)]
 #guard go (.ok one) (some int) = .err [("mismatch", 0)]
 
+-- Into a `Variant`, `Some(e)` first gets its type alone, each arm by itself.
+#guard go (.some one) (some .variant) = .a .variant
+-- An `int??` has no form for the engine (§3.1.1 point 5).
+#guard go (.some (.some one)) (some .variant) = .err [("mismatch", 0)]
+#guard go (.some (.array [one])) (some .variant) = .a .variant
+#guard go (.some (.cond one text)) (some .variant) = .a .variant
+#guard go (.some (.cond (.array []) (.array [one]))) (some .variant) = .err [("untyped", 2)]
+#guard go (.some .none) (some .variant) = .err [("untyped", 1)]
+#guard go (.some (.ok one)) (some .variant) = .err [("untyped", 1)]
+#guard go (.array [.ok one, .ok one]) = .err [("untyped", 0)]
+#guard go (.array [.ok one, .ok text]) = .err [("no_common_type", 0)]
+#guard go (.array [.array [one], one]) = .err [("no_common_type", 0)]
+
+/-! ## Against the type layer
+
+`Types.fits` decides `Fits` and is proved to (`Types.fits_iff`). On all small expressions,
+`fit` finds a way exactly where each source of the expression fits. -/
+
+def leaves : List Ex := [one, .val float, text, .val .variant, .val (.option int), .val D, .none, .array [], .dict [] []]
+def around (es : List Ex) : List Ex :=
+  es.flatMap (fun e => [.some e, .ok e, .err e, .array [e]]) ++ es.flatMap fun a => es.map fun b => .cond a b
+def small : List Ex := leaves ++ around leaves ++ (around [one, text, .none, .array [], .ok one, .cond one .none]).flatMap fun e => [.some e, .array [e, one], .cond e one]
+def targets : List Ty :=
+  [int, float, .variant, .option int, .option (.option float), .option .variant, .array float, .option (.array .variant), .builtin .bareArray,
+   .builtin .packedFloat32Array, .result float .variant, .option (.result str int), .builtin .bareDict, Base, .option Base, .array (.option int)]
+
+def agrees (e : Ex) (t : Ty) : Bool :=
+  let (⟨s, _⟩, _) := (e.make 0 {}).1
+  let found := match (fit w s t).run legal {} with | (.ok _, []) => true | _ => false
+  found == s.srcs.all fun g => Types.fits legal.hier [] g t
+
+#guard small.length > 300 && small.all fun e => targets.all (agrees e)
+
 end Problems.Table.Goals
