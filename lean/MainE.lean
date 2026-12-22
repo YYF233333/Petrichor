@@ -747,7 +747,7 @@ private def admissionCases : List AdmissionCase := [
     f(n: int) -> (int) { seq(op[make int? Some](n) @ℓ, n) }" },
   { label := "pending field", expectError := some "field has no lowering yet", input := CoreE.parse "
     contract f(int) -> (int) { ok }
-    f(n: int) -> (int) { op[field _0](n) @ℓ }" },
+    f(n: int) -> (int) { op[field int _0](n) @ℓ }" },
   { label := "pending borrow", expectError := some "borrow has no lowering yet", input := CoreE.parse "
     contract f(int) -> (int) { ok }
     f(n: int) -> (int) { seq(op[borrow](n) @ℓ, n) }" },
@@ -788,7 +788,7 @@ private def checkAdmission (c : AdmissionCase) : IO Bool := do
 def main (args : List String) : IO UInt32 := do
   if let ["fmt", src, dst] := args then return ← format CoreE.parse CoreE.EProgram.print src dst
   if let ["lower", src] := args then return ← lowerFile src
-  let trips := roundTrip CoreE.parse CoreE.EProgram.print
+  let trips := roundTrip CoreE.parse CoreE.EProgram.print (·.sigma.types)
   let mut total := 0
   let mut failed := 0
   for f in ← files fixtureDir "e" do
