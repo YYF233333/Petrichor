@@ -106,9 +106,6 @@ inductive Op where
 /-- Why `checkE` refuses the operation, where it has no lowering yet. -/
 def Op.pending : Op → Option String
   | .row _ => some "a primitive listed in Σ④ has no lowering yet"
-  | .make .. => some "make has no lowering yet"
-  | .field .. => some "field has no lowering yet"
-  | .borrow => some "borrow has no lowering yet"
   | .rep _ => some "type has no lowering yet"
   | .via _ => some "a call through a slot or of another unit's entry has no lowering yet"
   | .inst _ => some "a call at type arguments has no lowering yet"

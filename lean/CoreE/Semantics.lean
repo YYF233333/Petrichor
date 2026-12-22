@@ -71,7 +71,7 @@ structure HoldE where
   level : Nat
   tag : Nat
   val : Value
-  /-- `C` or `Empty+C` for a class `C`: says how to release it. -/
+  /-- Says how to release it, and which parts of the value carry a holding. -/
   ty : TyId
   deriving DecidableEq, Repr, Inhabited
 
@@ -165,16 +165,19 @@ def traced {σ : Type} (step : σ → Input → σ) (ev : σ → Option Event) (
 
 /-! ## Static helpers shared with the checker -/
 
-/-- The request Σ⑤ marks as releasing a holding of type `t`: the one for the
-nearest class of `t`'s chain that has one, whatever its type arguments (a
-`Task[()]` is released by `task.release(Task)`). -/
+/-- The request Σ⑤ marks as releasing a holding of type `t`. For a class it is
+the one of the nearest class of `t`'s chain that has one, whatever its type
+arguments (a `Task[()]` is released by `task.release(Task)`), and for any other
+type the one for that type. -/
 def EProgram.releaseOf (p : EProgram) (t : TyId) : Option UInt32 :=
   let s := p.sigma
-  match s.className (relClass s t) with
-  | some n =>
-    ((s.chain n).findSome? fun m =>
-      s.requests.findIdx? fun r => r.releases && (r.params[0]?.bind s.className) == some m).map UInt32.ofNat
-  | none => none
+  let t := relClass s t
+  let row : Option Nat := match s.className t with
+    | some n =>
+      (s.chain n).findSome? fun m =>
+        s.requests.findIdx? fun r => r.releases && (r.params[0]?.bind s.className) == some m
+    | none => s.requests.findIdx? fun r => r.releases && r.params[0]? == some t
+  row.map UInt32.ofNat
 
 /-- The request Σ⑤ marks as raising the program error `k`. -/
 def EProgram.failOf (p : EProgram) (k : String) : Option UInt32 :=
@@ -308,6 +311,30 @@ def rerecord (held : List HoldE) (t t' : Nat) (w : Value) (ty : TyId → TyId) :
 /-- The tag of `v`'s holding, if the frame has it. -/
 def heldTag (held : List HoldE) (v : EV) : Option Nat := v.tag.filter fun t => held.any (·.tag == t)
 
+/-- The holding with tag `t` goes over to those of the parts `vs` of its value
+whose types `tys` carry one, at its place and in their order. -/
+def splitHolding (p : EProgram) (st : State) (t : Nat) (tys : List TyId) (vs : List Value) : State × List EV :=
+  let give := (p.sigma.ownPos tys.toArray).toList.map (·.toNat)
+  let evs := vs.zipIdx.map fun (v, j) => ({ v, tag := (give.idxOf? j).map (st.tags + ·) } : EV)
+  let parts (h : HoldE) : List HoldE := give.zipIdx.map fun (j, i) =>
+    { h with tag := st.tags + i, val := vs.getD j default, ty := tys.getD j noRef }
+  ({ st with held := st.held.flatMap fun h => if h.tag == t then parts h else [h], tags := st.tags + give.length }, evs)
+
+/-- `make` of `v`, of type `ty`, from `args`: its holding takes the place of the
+last one of theirs, which all go. Where `ty` carries a holding and none of them
+does, it comes with one on nothing. -/
+def makeE (p : EProgram) (st : State) (ty : TyId) (v : Value) (args : List EV) : State :=
+  let ts := args.filterMap (heldTag st.held)
+  match ts.getLast? with
+  | some t =>
+    { st with ctl := .ret [{ v, tag := some st.tags }], tags := st.tags + 1
+              held := rerecord (st.held.filter fun h => h.tag == t || !ts.contains h.tag) t st.tags v fun _ => ty }
+  | none =>
+    if p.sigma.owns ty then
+      let (st, ev) := acquire st v ty
+      { st with ctl := .ret [ev] }
+    else { st with ctl := .ret [{ v }] }
+
 /-- `join` parameters take their arguments `vs`: the parameter at position `i`
 takes over the holding its argument carries under the new tag `st.tags + i`,
 as `case` and `Full` re-record, so a value the argument was read from no
@@ -351,14 +378,12 @@ def retTo (st : State) (vs : List EV) : State :=
       | none => st.stuck .noArm
       | some (_, xs, body) =>
         if xs.length != payload.length then st.stuck .badOp else
-        -- The scrutinee's holding moves to the payload, or goes with no payload.
+        -- The scrutinee's holding goes over to the payload. A value that is only
+        -- lent has none here, and lends its parts.
         let (st, evs) : State × List EV :=
-          match heldTag st.held v, payload with
-          | some t, [w] =>
-            ({ st with held := rerecord st.held t st.tags w (relClass p.sigma), tags := st.tags + 1 },
-             [{ v := w, tag := some st.tags }])
-          | some t, _ => ({ st with held := st.held.filter (·.tag != t) }, payload.map ({ v := · }))
-          | none, _ => (st, payload.map ({ v := · }))
+          match (heldTag st.held v).bind fun t => st.held.find? (·.tag == t) with
+          | some h => splitHolding p st h.tag ((((p.sigma.armsOf h.ty).getD []).lookup tag).getD []) payload
+          | none => (st, payload.map ({ v := · }))
         { st with ctl := .eval body, env := EEnv.bind st.env xs evs, kont := k }
   | .join _ :: k => { st with kont := k }
   | .jump h done rest :: k => one fun v =>
@@ -448,6 +473,19 @@ def execE (st : State) (inp : Input) : Op → List EV → State
         { st with ctl := .ret [ev] }
     else { st with ctl := .ret [{ v }] }
   | .view _, _ => st.stuck .badOp
+  | .make ty tag, args =>
+    match p.sigma.making ty (makeName tag) args.length with
+    | some (tag, tys) =>
+      if args.length != tys.length then st.stuck .badOp
+      else makeE p st ty (p.sigma.made ty tag (args.map EV.v)) args
+    | none => st.stuck .badOp
+  | .field ty x, [a] =>
+    match (p.sigma.fieldAt ty (fieldOp x)).bind fun (k, _) => a.v.items[k]? with
+    | some v => { st with ctl := .ret [{ v }] }
+    | none => st.stuck .badOp
+  | .field .., _ => st.stuck .badOp
+  | .borrow, [a] => { st with ctl := .ret [{ v := a.v }] }
+  | .borrow, _ => st.stuck .badOp
   -- A frame alone cannot enter another entry; `stepP` does.
   | .direct _, _ => st.stuck .badOp
   | .load s, args =>

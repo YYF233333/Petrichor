@@ -391,14 +391,16 @@ def reserve (hint : String) : GenM BlockId := do
   set { s with blocks := s.blocks.push blk, outs := s.outs.push none, cfgs := s.cfgs.push none }
   return b
 
-/-- Block `b` with `params`, carrying `uses`. Its holdings are not written:
-Core-K reads them off the types of its parameters and carried variables. -/
+/-- Block `b` with `params`, carrying `uses`; `borrows` says which holdings its
+lent parameters rest on. Its own holdings are not written: Core-K reads them off
+the types of its parameters and carried variables. -/
 def setBlock (b : BlockId) (params : List (VarId × TyId)) (uses : List VarId)
-    (body : List Stmt × Edge) (facts : List Fact := []) : GenM Unit :=
+    (body : List Stmt × Edge) (facts : List Fact := []) (borrows : List Loan := []) : GenM Unit :=
   modify fun s =>
     let name := (s.blocks[b.toNat]?.map (·.name)).getD ""
     let blk : Block := { name, params := params.toArray, stmts := body.1.toArray, edge := body.2,
-                         contract := { uses := uses.toArray, facts := facts.toArray } }
+                         contract := { uses := uses.toArray, facts := facts.toArray,
+                                       borrows := borrows.toArray } }
     { s with blocks := s.blocks.setIfInBounds b.toNat blk }
 
 /-- Records that block `b`'s code is generated from `c`. -/
@@ -414,6 +416,7 @@ def litTy (p : Program) (l : Lit) : TyId :=
   | .int _ => p.findTy .int
   | .bool _ => p.findTy .bool
   | .loc _ => p.findTy .site
+  | .float _ => p.findTy .float
   | _ => noRef
 
 def atomTy (cx : LCx) : Atom → GenM TyId
@@ -767,6 +770,7 @@ structure Opened where
   params : List (VarId × TyId)
   payload : List VarId
   facts : List Fact := []
+  borrows : List Loan := []
 
 def openBlock (cx : LCx) (hint : String) (c : Cfg) (extra : List TyId) : GenM Opened := do
   let b ← reserve hint
@@ -782,7 +786,7 @@ def openBlock (cx : LCx) (hint : String) (c : Cfg) (extra : List TyId) : GenM Op
 
 /-- Fills block `ob` with `body`, the code `gen` generates from `c`. -/
 def fill (ob : Opened) (c : Cfg) (body : List Stmt × Edge) : GenM Unit := do
-  setBlock ob.block ob.params ob.uses body ob.facts
+  setBlock ob.block ob.params ob.uses body ob.facts ob.borrows
   record ob.block c
 
 /-- The operands of the stop self-check (§8.2.3 point 5) at `c`: the run's
@@ -836,11 +840,10 @@ def holdPositions (held : List (Nat × VarId)) (live results : List Atom) : Opti
 
 def arityErr {α : Type} : GenM α := throw "an operand gives other than one value"
 
-/-- The holding of `c`'s scrutinee `x` on an arm with payload `zs`. -/
+/-- `held` where the holding of `x` has gone over to `zs`, the parts of its value
+that carry one, at its place. -/
 def refineS (held : List (Nat × VarId)) (x : VarId) (zs : List VarId) : List (Nat × VarId) :=
-  match zs with
-  | [z] => held.map fun (l, y) => (l, if y == x then z else y)
-  | _ => held.filter (·.2 != x)
+  held.flatMap fun (l, y) => if y == x then zs.map (l, ·) else [(l, y)]
 
 /-- The operands of `q`'s check, for a precondition `pr` of `q` on operands `as`. -/
 def checkArgs (pr : PrimPre) (as : List Atom) : List Atom := pr.args.map fun k => as.getD k (.lit .none)
@@ -960,6 +963,24 @@ def viewCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (a : Atom) : Cfg :=
     gam := if own then forget c.gam (movedVars c.held [a]) else c.gam
     held := if own then fullHeld c.held x a else c.held
     loans := if own then c.loans else ((lenderOf c a).map ((x, ·))).toList ++ c.loans }
+
+/-- After `make` of `x`, of type `ty`, from `as`: the parts' holdings go, and
+`x`'s takes the place of the last one. Where `ty` carries a holding and none of
+the parts does, `x` comes with one on nothing. -/
+def makeCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (as : List Atom) : Cfg :=
+  let moved := movedVars c.held as
+  { c with
+    ctl := .ret [.var x]
+    gam := forget c.gam moved
+    held := match moved.getLast? with
+      | some l => (c.held.filter fun h => h.2 == l || !moved.contains h.2).map fun (n, y) => (n, if y == l then x else y)
+      | none => if cx.sig.owns ty then c.held ++ [(c.lvl, x)] else c.held }
+
+/-- After a lent `x` was read from `a`: it rests on what `a` does. -/
+def lentCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (a : Atom) : Cfg :=
+  { c with
+    ctl := .ret [.var x]
+    loans := if cx.sig.lent ty then ((lenderOf c a).map ((x, ·))).toList ++ c.loans else c.loans }
 
 def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   match hc : c.ctl with
@@ -1112,20 +1133,25 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     | .case arms :: k =>
       match as with
       | [.var x] => do
-        let tags ← match cx.sig.kindOf (← varTyG x) with
-          | .bool => pure [("false", ([] : List TyId)), ("true", [])]
-          | .opt b => pure [("Empty", []), ("Full", [b])]
-          | _ => throw "case on a type other than bool or Empty+B"
+        let xt ← varTyG x
+        let (t, whole) := cx.sig.opened xt
+        let some tags := cx.sig.armsOf t | throw "case on a type without tags"
         need (tags.all fun (t, _) => (arms.filter (·.1 == t)).length == 1) "case needs exactly one arm per tag"
         need (arms.all fun (t, _, _) => tags.any (·.1 == t)) "case has an arm for no tag"
         -- A held scrutinee moves to the payload (or ends, with no payload), so no arm carries it.
         let base : Cfg := { c with ctl := .ret [], sk := k, gam := forget c.gam (movedVars c.held [.var x]) }
         let armsK ← arms.attach.mapM fun ⟨(tag, xs, body), hmem⟩ => do
-          let tys := ((tags.find? (·.1 == tag)).map (·.2)).getD []
+          let parts := ((tags.find? (·.1 == tag)).map (·.2)).getD []
+          let tys := if whole then parts else parts.map cx.sig.lentTy
+          need (!tys.contains noRef) "case: the borrow of a part is not declared"
           need (xs.length == tys.length) "case arm binds another number of values"
           let ob ← openBlock cx tag { base with held := base.held.filter (·.2 != x) } tys
-          let cb : Cfg := { base with ctl := .eval body, held := refineS base.held x ob.payload
-                                      gam := bindG base.gam xs (ob.payload.map Atom.var) }
+          let own := ((ob.payload.zip tys).filter (whole && cx.sig.owns ·.2)).map (·.1)
+          let lent := ((ob.payload.zip tys).filter (cx.sig.lent ·.2)).flatMap fun (z, _) =>
+            (lenderOf c (.var x)).toList.map (z, ·)
+          let ob := { ob with borrows := lent.map fun (z, y) => { var := z, lender := .held y } }
+          let cb : Cfg := { base with ctl := .eval body, held := refineS base.held x own
+                                      gam := bindG base.gam xs (ob.payload.map Atom.var), loans := lent ++ base.loans }
           have : body.sz ≤ Expr.armsSz arms := Expr.sz_le_arms hmem
           fill ob cb (← gen cx cb)
           let zs ← tys.mapM (fresh "c")
@@ -1245,6 +1271,30 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let x ← fresh "t" ty
     let (ss, ed) ← gen cx (viewCfg cx c ty x a)
     return (.pure x ty (opRef "view" noRef) #[a] :: ss, ed)
+  | .exec (.make ty tag) _ as => do
+    let some (_, tys) := cx.sig.making ty (makeName tag) as.length | throw s!"make {tag}: the type has no such value"
+    needFits cx as tys s!"make {tag}"
+    let some _ := takeS c.held as (cx.sig.ownPos tys.toArray).toList | throw s!"make {tag} takes a holding not held"
+    let x ← fresh "t" ty
+    let (ss, ed) ← gen cx (makeCfg cx c ty x as)
+    return (.pure x ty (opRef (makeName tag) noRef) as.toArray :: ss, ed)
+  | .exec (.field t f) _ as => do
+    let [a] := as | throw "field takes one value"
+    let at_ ← atomTy cx a
+    let some (_, part) := cx.sig.fieldAt t (fieldOp f) | throw s!"field {f}: the type has no such field"
+    need (at_ == t || cx.sig.kindOf at_ == .ref t) s!"field {f}: the value is of another type"
+    let ty := cx.sig.lentTy part
+    need (ty != noRef) s!"field {f}: the borrow of its type is not declared"
+    let x ← fresh "f" ty
+    let (ss, ed) ← gen cx (lentCfg cx c ty x a)
+    return (.pure x ty { name := fieldOp f, args := #[t], ref := noRef } #[a] :: ss, ed)
+  | .exec .borrow _ as => do
+    let [a] := as | throw "borrow takes one value"
+    let ty := cx.sig.tyIdOf (.borrow (← atomTy cx a))
+    need (ty != noRef && cx.sig.isBorrow ty) "borrow: the borrow of the type is not declared"
+    let x ← fresh "b" ty
+    let (ss, ed) ← gen cx (lentCfg cx c ty x a)
+    return (.pure x ty (opRef "borrow" noRef) #[a] :: ss, ed)
   | .exec (.direct f) l as => do
     let some ke := cx.p.entries[f.toNat]? | throw "no entry"
     let some ce := cx.sig.contractOf ke.name | throw s!"no contract for {ke.name}"
@@ -1458,7 +1508,7 @@ decreasing_by
   all_goals
     simp_wf
     try simp only [Cfg.msr, exitBy_sz, exitBy_sk] at *
-    simp only [Prod.lex_def, jumpCfg, retVar, viewCfg, caseBase, SCtl.sz, SCtl.todo, SCtl.rank, SCtl.flag,
+    simp only [Prod.lex_def, jumpCfg, retVar, viewCfg, makeCfg, lentCfg, caseBase, SCtl.sz, SCtl.todo, SCtl.rank, SCtl.flag,
       skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_cons, wfParam] at *
     try simp only [_hq, ↓reduceIte] at *
     try simp only [_h0, Bool.false_eq_true, ↓reduceIte] at *
