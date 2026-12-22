@@ -36,6 +36,9 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
   /-- `b` with the value of `a` beside its operands, which stands after them. So a value that
   is used twice is worked out once: `min(a, b, c)` compares the smaller of two with the next. -/
   | keep {Γ : List Ty} {s t : Ty} (a : Form Γ s) (b : Form (Γ ++ [s]) t) : Form Γ t
+  /-- `f` on operands that `es` make: an operator on a case of an enum is the one on its
+  number. -/
+  | on {Γ Δ : List Ty} {t : Ty} (es : Forms Γ Δ) (f : Form Δ t) : Form Γ t
   /-- Nothing, as after an operation whose result nobody gets: `xs.clear()` takes the old
   items out, and they go with the statement. -/
   | unit {Γ : List Ty} : Form Γ .void
@@ -104,6 +107,7 @@ def Form.run (N : Names) (loc : Loc) {Γ : List Ty} {t : Ty} : Form Γ t → Val
   | .keep a b, vs => do
     let v ← a.run N loc vs
     b.run N loc (vs.append (.cons v .nil))
+  | .on es f, vs => do f.run N loc (← es.run N loc vs)
   | .unit, _ => return nothing .void
 
 def Forms.run (N : Names) (loc : Loc) {Γ ts : List Ty} : Forms Γ ts → Vals Γ → W (Vals ts)

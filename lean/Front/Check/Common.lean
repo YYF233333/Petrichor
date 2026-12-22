@@ -218,7 +218,7 @@ def indexPacked (b e : Builtin) : Index (.builtin b) where
     (place (.arg 1) (of1 (Library.packed_size · (.builtin b)) (.arg 0))) (narrowed b e (.arg 2)))
 
 /-- `x[k]`, where the language says what it is. The engine's other values have theirs in the
-view, and a bare array none yet. -/
+view. -/
 def index : (r : Ty) → Option (Index r)
   | .array t => some (indexArray t)
   | .dict k v => some { key := k, value := v, read := of2 (Library.dict_at · k v) (.arg 0) (.arg 1)
@@ -228,6 +228,13 @@ def index : (r : Ty) → Option (Index r)
       key := .variant, value := .variant
       read := .case (of2 Library.dict_raw_get (.arg 0) (.arg 1)) (fun _ => .option) (.raise "KeyMissing" (.cons (.arg 2) .nil))
       write := some (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) }
+  | .builtin .bareArray => some {
+      key := int, value := .variant
+      read := of2 (Library.array_at · .variant) (of1 asArray (.arg 0)) (place (.arg 1) (of1 (Library.array_size · .variant) (of1 asArray (.arg 0))))
+      -- The label that the engine's array may have decides what the value is stored as.
+      write := some (of3 (Library.array_at_write · .variant) (of1 asArray (.arg 0))
+        (place (.arg 1) (of1 (Library.array_size · .variant) (of1 asArray (.arg 0))))
+        (of2 (Library.array_admit · .variant) (of1 asArray (.arg 0)) (.arg 2))) }
   | .builtin b => b.elem?.map (indexPacked b)
   | _ => none
 

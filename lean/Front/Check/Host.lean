@@ -20,11 +20,16 @@ engine keeps. -/
 def stateful : List String :=
   ["randomize", "randi", "randf", "randi_range", "randf_range", "randfn", "seed", "rid_allocate_id", "is_instance_id_valid"]
 
+/-- Rows that can run code of a program, which may wait. -/
+def yielding : List Lean.Name :=
+  [`Callable.call, `Callable.callv, `Callable.rpc, `Callable.rpc_id, `Signal.emit]
+
 /-- A row by the rule. It is a primitive where no type in it carries a holding and its result
 is that of the operands alone; else a request, which borrows each operand that carries one. -/
 def row (name : Names → Lean.Name) (state : Bool := false) (needs : List Need := []) {ps : List Ty} {r : Ty} (N : Names) : Row ps r :=
   if state || r == .void || N.owns r || ps.any N.owns then
-    request N (name N) [] (ps.zipIdx.filterMap fun (p, i) => if N.owns p then some i else none) {} fun _ => needs
+    request N (name N) [] (ps.zipIdx.filterMap fun (p, i) => if N.owns p then some i else none)
+      { yields := yielding.contains (name N) } fun _ => needs
   else primitive N (name N) [] fun _ => needs
 
 /-- `T.word.A.B`. -/

@@ -27,9 +27,6 @@ import Problems.Table.Forms
 import Problems.Table.Builtin
 
 /-
-The problems that are solved, which is all of them. The default build checks
-their goals and tables through this module.
-The problems that are solved, and tables of examples for what has no problem. The
-default build checks their goals and tables through this module. When one of the others is solved, it goes here with its
-table, and out of the exceptions in tools/check_lean_modules.py.
+The problems that are solved, which is all of them, and tables of examples for what has no
+problem. The default build checks their goals and tables through this module.
 -/

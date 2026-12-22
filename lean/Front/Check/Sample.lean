@@ -14,6 +14,7 @@ open Types CoreK Out
 def builtinName : Builtin → String
   | .bool => "bool" | .int => "int" | .float => "float" | .string => "String" | .stringName => "StringName" | .nodePath => "NodePath"
   | .bareArray => "Array" | .bareDict => "Dictionary" | .bareSignal => "Signal" | .bareCallable => "Callable"
+  | .aabb => "AABB" | .rid => "RID"
   | b => (reprStr b).replace "Types.Builtin." "" |>.capitalize
 
 /-- A class of a script counts as one that nobody has to release, one of the engine as a

@@ -17,6 +17,7 @@ Every line of methods.txt is in one of three places:
     python src/compiler/language_gen.py [<words.gen.h> <lean dir>]
 """
 
+import copy
 import pathlib
 import re
 import sys
@@ -498,7 +499,20 @@ SIZES = {"Array": "array.size", "Dictionary": "dict.size", "var": "packed.size"}
 PACKED_WRITES = {"packed.push", "packed.insert", "packed.remove", "packed.resize"}
 
 
+# The same method of a bare container, whose items are Variants (§3.5.2 point 2), is made of
+# the line for `Array[T]` or `Dictionary[K, V]`: it is handed over in a view (§8.2.2).
+# These give a bare one again.
+STAYS_BARE = {"filter", "slice", "duplicate", "duplicate_deep", "merged"}
+# These put an argument into the container. The label that the engine's one may have decides
+# what it is stored as, or refuses it with ElementType (§6.1.2).
+STORES = {"append", "push_back", "push_front", "insert", "fill"}
+# A bare dictionary finds its keys as the engine does, by rows of its own.
+BY_KEY = {"get", "set", "has", "erase", "get_or_add", "has_all"}
+
+
 class Entry:
+    bare = False
+
     def __init__(self, source, kind, recv, name, params, result, code, faults, rows):
         self.source, self.kind, self.recv, self.name, self.params = source, kind, recv, name, params
         self.result, self.code, self.rows = result, code, rows
@@ -573,7 +587,12 @@ class Entry:
         t = lambda x, more=(): self.term(x, given, bound + list(more))
         if e[0] == "arg":
             if e[1] < first + given:
-                return f"(.arg {e[1]})"
+                x = f"(.arg {e[1]})"
+                if self.bare and e[1] == 0:
+                    return f"(.row as{self.recv[0]} (.cons {x} .nil))"
+                if self.bare and self.name in STORES and self.operand(e[1]) == self.recv[1]:
+                    return self.row("array.admit", [t(("arg", 0)), x])
+                return x
             return self.default(self.params[e[1] - first][1])
         if e[0] == "bound":
             return f"(.arg {first + given + len(bound) - 1 - bound[::-1].index(e[1])})"
@@ -628,10 +647,23 @@ class Entry:
 
     def default(self, d):
         if d == "size()":
-            return self.row(SIZES[self.recv[0]], ["(.arg 0)"])
+            return self.row(SIZES[self.recv[0]], [self.term(("arg", 0), 0, [])])
         return f"(.bool {d})" if d in ("true", "false") else f"(.int ({d}))"
 
+    def of_bare(self):
+        """The entry for the bare container, if this line gives it."""
+        if self.kind != "method" or self.recv[0] not in ("Array", "Dictionary") or \
+                self.recv[0] == "Dictionary" and self.name in BY_KEY:
+            return None
+        out = copy.copy(self)
+        out.bare = True
+        if self.name in STORES:
+            out.faults = [*self.faults, "ElementType"]
+        return out
+
     def owner(self):
+        if self.bare:
+            return {"Array": "bareArray", "Dictionary": "bareDict"}[self.recv[0]]
         return {"Option": "option", "Result": "result", "Array": "array", "Dictionary": "dict", "var": "packed",
                 "basic": "text"}[self.recv[0]]
 
@@ -643,19 +675,26 @@ class Entry:
 
     def definition(self, name):
         vs = f"[{', '.join(self.vars)}]"
+        items = variables(self.recv) if self.recv else []
+        # The items of a bare container are Variants, whatever the engine's label says.
+        ats = f"[{', '.join('.variant' if self.bare and v in items else v for v in self.vars)}]"
+        bare = f"(.builtin .{BASIC[self.recv[0]]})" if self.bare else ""
+        stays = self.bare and self.name in STAYS_BARE
         fun = lambda body, other: f"fun _ => {body}" if not self.vars else f"fun | {vs} => {body} | _ => {other}"
         lines = [f"/-- `{self.source}` -/", f"def {name} : Entry where"]
         if self.vars:
             lines.append(f"  vars := {len(self.vars)}")
         if self.recv:
             known = variables(self.recv)
-            if self.recv[0] == "var":
+            if self.bare:
+                lines.append(f"  known := fun | {bare[1:-1]} => some [{', '.join('.variant' for _ in items)}] | _ => none")
+            elif self.recv[0] == "var":
                 lines.append("  known := fun | t@(.builtin b) => b.elem?.map fun u => [t, .builtin u] | _ => none")
             else:
                 lines.append(f"  known := fun | {lean(self.recv)[1:-1]} => some [{', '.join(known)}] | _ => none")
-            lines.append(f"  receiver := {fun('[' + lean(self.recv) + ']', '[]')}")
+            lines.append(f"  receiver := {fun('[' + (bare or lean(self.recv)) + ']', '[]')}")
         lines.append(f"  params := {fun('[' + ', '.join(map(lean, self.types)) + ']', '[]')}")
-        lines += [f"  least := {self.least}", f"  result := {fun(lean(self.result), '.void')}"]
+        lines += [f"  least := {self.least}", f"  result := {fun(bare if stays else lean(self.result), '.void')}"]
         if self.asks:
             lines.append(f"  asks := [{', '.join(self.asks)}]")
         if self.changes:
@@ -666,7 +705,9 @@ class Entry:
         lines.append("  form := fun")
         for given in range(self.least, len(self.params) + 1):
             term = self.term(self.code, given, [])
-            lines.append(f"    | {vs}, {given} => some {f'(.seq {term} .unit)' if drops else term}")
+            if stays:
+                term = f"(.row bare{self.recv[0]} (.cons {term} .nil))"
+            lines.append(f"    | {ats}, {given} => some {f'(.seq {term} .unit)' if drops else term}")
         lines.append("    | _, _ => none")
         return "\n".join(lines)
 
@@ -694,11 +735,12 @@ def entries(ours):
     for n, source, faults, forms_, result, codes in ours:
         for form in spell_out(zip(forms_, codes), result):
             entry = Entry(source, *form, faults, rows)
-            base = entry.lean_name()
-            lean_name, i = base, 2
-            while lean_name in out:
-                lean_name, i = f"{base}_{i}", i + 1
-            out[lean_name] = entry
+            for e in filter(None, [entry, entry.of_bare()]):
+                base = e.lean_name()
+                lean_name, i = base, 2
+                while lean_name in out:
+                    lean_name, i = f"{base}_{i}", i + 1
+                out[lean_name] = e
     return out
 
 

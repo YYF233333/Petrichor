@@ -21,15 +21,53 @@ engine's functions, which the view knows. -/
 @[inline] def under (table : Array (List Entry)) (n : NameId) : List Entry :=
   if h : n.toNat < table.size then table[n.toNat] else []
 
+/-! ### Methods of a bare dictionary that find a key
+
+The engine finds a key in its own way there, so these go by rows of their own (§3.5.2
+point 2). -/
+
+/-- A method of a bare dictionary. -/
+def onDictionary (params : List Ty) (result : Ty) (changes : Bool) (f : Form (.builtin .bareDict :: params) result) : Entry where
+  known := fun t => if t = .builtin .bareDict then some [] else none
+  receiver := fun _ => [.builtin .bareDict]
+  params := fun _ => params
+  least := params.length
+  result := fun _ => result
+  changes := changes
+  form := fun _ given =>
+    if h : given = params.length then
+      have same : [.builtin .bareDict] ++ spread false params given = .builtin .bareDict :: params := by simp [spread, h]
+      some (same.symm ▸ f)
+    else none
+
+/-- Not here: `has_all`, and `get_or_add(k)`, which gives the default of a Variant. -/
+def byKey (n : NameId) : List Entry :=
+  let get {Γ : List Ty} (d : Form Γ (.builtin .bareDict)) (k : Form Γ .variant) := of2 Library.dict_raw_get d k
+  let D : Ty := .builtin .bareDict
+  let orElse : Form [D, .variant, .variant] .variant := .case (get (.arg 0) (.arg 1)) (fun _ => .option)
+    (.cons (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.arg 2)) (.cons (.arg 3) .nil))
+  match n with
+  | Front.Word.get =>
+    [onDictionary [.variant] (.option .variant) false (get (.arg 0) (.arg 1)),
+     onDictionary [.variant, .variant] .variant false
+      (.case (get (.arg 0) (.arg 1)) (fun _ => .option) (.cons (.arg 2) (.cons (.arg 3) .nil)))]
+  | Front.Word.has => [onDictionary [.variant] bool false (of2 Library.dict_raw_has (.arg 0) (.arg 1))]
+  | Front.Word.erase => [onDictionary [.variant] bool true (of2 Library.dict_raw_erase (.arg 0) (.arg 1))]
+  | Front.Word.set =>
+    [onDictionary [.variant, .variant] bool true (.seq (of3 Library.dict_raw_set (.arg 0) (.arg 1) (.arg 2)) (.bool true))]
+  | Front.Word.get_or_add => [onDictionary [.variant, .variant] .variant true orElse]
+  | _ => []
+
 /-- The methods `receiver.n(...)`: those of its type that fit it, as `flatten` fits an `int??`
-and no `int?`. `Entry.known` gives the type variables that the receiver settles. Not here yet:
-bare containers. -/
+and no `int?`. `Entry.known` gives the type variables that the receiver settles. -/
 def methods (receiver : Ty) (n : NameId) : List Entry :=
   let found := match receiver with
     | .option _ => under Table.optionMethods n
     | .result .. => under Table.resultMethods n
     | .array _ => under Table.arrayMethods n
     | .dict .. => under Table.dictMethods n
+    | .builtin .bareArray => under Table.bareArrayMethods n
+    | .builtin .bareDict => under Table.bareDictMethods n ++ byKey n
     | .builtin .string => under Table.textMethods n
     | .builtin b => if b.elem?.isSome then under Table.packedMethods n else []
     | _ => []
@@ -95,10 +133,8 @@ def called (n : NameId) (given : Nat) : List Entry :=
 
 /-! ## Operators -/
 
-/-- `l op r`, where the language itself has the operator on these types. The engine's own, as
-those of vectors, come from the view. Not here yet: an enum without fields, objects, and a
-`Variant` (§3.5.1). -/
-def binary (op : BinaryOp) : (l r : Ty) → List Entry
+/-- `l op r` where the types alone decide it. -/
+def byTypes (op : BinaryOp) : (l r : Ty) → List Entry
   | .builtin l, .builtin r =>
     match (comparison op l r).map (.plain _ _) with
     | some e => [e]
@@ -118,8 +154,111 @@ def binary (op : BinaryOp) : (l r : Ty) → List Entry
         then [.plain [l, l] _ (negated (sameType l))] else []
     | _, _ => []
 
-def unary (op : UnaryOp) : Ty → Option Entry
-  | .builtin b => Table.unary op b
+def object : Ty := .cls (.engine Front.Word.Object) []
+
+/-- The same object, seen as an `Object`. Whoever asks for it knows that `t` is a class, an
+interface, a scene, or a parameter below one of them. -/
+def asObject (t : Ty) (_ : Names) : Row [t] object := { name := `view, op := fun _ r => pure (.view r), moves := true }
+
+/-- `not` of what the entry gives. -/
+def not_ (e : Entry) : Entry where
+  vars := e.vars
+  known := e.known
+  receiver := e.receiver
+  params := e.params
+  rest := e.rest
+  least := e.least
+  asks := e.asks
+  result := fun _ => bool
+  form := fun ts given => (e.form ts given).bind fun f =>
+    if h : e.result ts = bool then some (negated (h ▸ f)) else none
+
+/-- What the view knows of the type of an operand and a lookup has to be told. -/
+structure Side where
+  type : Ty
+  /-- An enum without fields, which counts as its number (§3.5.1). -/
+  plain : Bool := false
+  /-- A class, an interface, a scene, or a parameter below one of them. -/
+  object : Bool := false
+
+/-- The number of a case, and any other operand as it is. -/
+def Side.number (s : Side) : Ty := if s.plain then int else s.type
+
+def Side.asNumber {Γ : List Ty} (s : Side) (x : Form Γ s.type) : Form Γ s.number :=
+  if h : s.plain then by simpa [Side.number, h] using of1 (Library.enum_int · s.type) x
+  else by simpa [Side.number, h] using x
+
+/-- `x in c` for the containers of the engine, whose methods answer it. -/
+def inHost : (l r : Ty) → Option Entry
+  | .builtin l, .builtin r =>
+    if (r.elem?) == some l then
+      some (.plain [.builtin l, .builtin r] bool
+        (of2 (a := .builtin r) (b := .builtin l) (Host.row (Host.named r "has" [])) (.arg 1) (.arg 0)))
+    else do
+      let x ← asText (Γ := [.builtin l, .builtin r]) l (.arg 0)
+      let c ← asText (Γ := [.builtin l, .builtin r]) r (.arg 1)
+      return .plain [.builtin l, .builtin r] bool (of2 (Host.row (Host.named .string "contains")) c x)
+  | _, _ => none
+
+/-- `x == v` for a `Variant` and a value that the engine can hold. -/
+def withVariant (l r : Ty) : Option Entry :=
+  let whole (t : Ty) (i : Nat) (h : [l, r][i]? = some t) : Form [l, r] .variant :=
+    if v : t = .variant then .arg i (v ▸ h) else of1 (Library.variant_of · t) (.arg i h)
+  if l = .variant ∨ r = .variant then some (.plain [l, r] _ (of2 (Library.value_eq · .variant) (whole l 0 rfl) (whole r 1 rfl)))
+  else none
+
+/-- `l op r`, where the language itself has the operator on these types. The engine's own, as
+those of vectors, come from the view (`Host.binary`). -/
+def binary (op : BinaryOp) (l r : Side) : List Entry :=
+  match op with
+  | .notEqual => (equal .equal).map not_
+  | .notIn => (inside).map not_
+  | .in_ => inside
+  | op => equal op
+where
+  inside : List Entry :=
+    if r.object then [Table.in__StringName_Object]
+    else match byTypes .in_ l.type r.type with
+      | [] => (inHost l.type r.type).toList
+      | es => es
+  equal (op : BinaryOp) : List Entry :=
+    if l.plain || r.plain then
+      -- As for numbers, on the numbers of the cases.
+      (byTypes op l.number r.number).filterMap fun e =>
+        (e.onTwo l.number r.number).map fun f =>
+          .plain [l.type, r.type] _ (.on (.cons (l.asNumber (.arg 0)) (.cons (r.asNumber (.arg 1)) .nil)) f)
+    else if l.object && r.object then
+      if op matches .equal then
+        [.plain [l.type, r.type] _ (of2 Library.object_same (of1 (asObject l.type) (.arg 0)) (of1 (asObject r.type) (.arg 1)))]
+      else []
+    else match byTypes op l.type r.type with
+      | [] => if op matches .equal then (withVariant l.type r.type).toList else []
+      | es => es
+
+/-- `x == None` for a `T?`, and `x == null` for a `Variant`. -/
+def isNone : (t : Ty) → Option (Form [t] bool)
+  | .option _ => some (.case (.arg 0) (fun _ => .option) (.cons (.bool true) (.cons (.bool false) .nil)))
+  | .variant => some (of1 Library.variant_isNil (.arg 0))
+  | _ => none
+
+/-- `text % x` for one value that the engine can hold: an array of that one. An array of
+Variants is taken as it is. -/
+def format (x : Ty) : Form [string, x] string :=
+  if h : x = .array .variant then h ▸ of2 Library.text_format (.arg 0) (.arg 1)
+  else
+    have item : Form ([string, x] ++ [.array .variant]) .variant :=
+      if v : x = .variant then .arg 1 (by simp [v]) else of1 (Library.variant_of · x) (.arg 1)
+    .keep (.row (Library.array_new · .variant) .nil)
+      (.seq (of2 (Library.array_push · .variant) (.arg 2) item) (of2 Library.text_format (.arg 0) (.arg 2)))
+
+def unary (op : UnaryOp) (t : Side) : Option Entry :=
+  match t.number with
+  | .builtin b => (Table.unary op b).bind fun e => if t.plain then
+      match e.form [] 1 with
+      | some f => if h : e.receiver [] ++ spread e.rest (e.params []) 1 = [t.number] then
+          some (.plain [t.type] _ (.on (.cons (t.asNumber (.arg 0)) .nil) (h ▸ f))) else none
+      | none => none
+    else some e
   | _ => none
 
 /-- `T(...)` for a type that the language makes itself. -/
@@ -150,11 +289,14 @@ private def finds (es : List Entry) (result : Ty) (at_ : List Ty) : Bool :=
 #guard (called Word.len 1).length == 13
 #guard (called Word.append 1).isEmpty
 #guard isFunction Word.len && !isFunction Word.Some && isHidden Word.Some && !isHidden Word.append
-#guard ((binary .add int float).map (·.result [])) == [float]
-#guard ((binary .add int int).map (·.result [])) == [int]
-#guard ((binary .greaterEqual float int).map (·.result [])) == [bool]
-#guard ((binary .add string (.builtin .stringName)).map (·.result [])) == [string]
-#guard (binary .add bool int).isEmpty && (binary .equal bool int).isEmpty
+private def binaryOf (op : BinaryOp) (l r : Ty) : List Entry := binary op { type := l } { type := r }
+#guard ((binaryOf .add int float).map (·.result [])) == [float]
+#guard ((binaryOf .add int int).map (·.result [])) == [int]
+#guard ((binaryOf .greaterEqual float int).map (·.result [])) == [bool]
+#guard ((binaryOf .add string (.builtin .stringName)).map (·.result [])) == [string]
+#guard (binaryOf .add bool int).isEmpty && (binaryOf .equal bool int).isEmpty
+#guard ((binaryOf .notIn int (.array int)).map (·.asks)) == [[.equals 0 1]]
+#guard (binary .add { type := .enum_ (.engine none 0) [], plain := true } { type := float }).map (·.result []) == [float]
 #guard (called Word.print 0).all fun e => (e.form [] 0).isNone
 #guard (called Word.print 3).any fun e => (e.form [int, string, .variant] 3).isSome
 #guard (called Word.min 3).all fun e => (e.form [] 3).isSome && (e.form [] 1).isNone

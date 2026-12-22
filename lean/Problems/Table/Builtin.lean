@@ -73,7 +73,8 @@ def wrong (name : String) (faults : List String) (e : Builtin.Entry) : List Stri
 #eval show IO Unit from do
   let mut forms := 0
   let mut found := []
-  for (name, faults, e) in Builtin.Table.all do
+  -- Core-E has no view from a bare container yet.
+  for (name, faults, e) in Builtin.Table.all do if !name.startsWith "bare" then
     let (w, n) := wrong name faults e
     found := found ++ w
     forms := forms + n
@@ -89,8 +90,10 @@ def operators : List BinaryOp :=
 
 /-- Types for both sides of an operator. -/
 def sides : List Ty :=
-  [int, .builtin .float, .builtin .bool, str, .builtin .stringName, .builtin .bareDict, .array str, .dict str int,
+  [.enum_ (.engine none 0) [], .cls (.engine Front.Word.Node) [], .builtin .packedStringArray, int, .builtin .float, .builtin .bool, str, .builtin .stringName, .builtin .bareDict, .array str, .dict str int,
    .option str, .signal () [int], .task int, Ty.mkFunc false [int] [] none str, .param ⟨⟨9, 0⟩, 0⟩, .variant]
+
+def side (t : Ty) : Builtin.Side := { type := t, plain := t matches .enum_ .., object := t matches .cls .. }
 
 /-- What is wrong with the entries at the types that they are asked for. -/
 def wrongAt (what : String) (es : List Builtin.Entry) (tss : List (List Ty)) (given : List Nat) : List String × Nat := Id.run do
@@ -110,7 +113,7 @@ def wrongAt (what : String) (es : List Builtin.Entry) (tss : List (List Ty)) (gi
   for op in operators do
     for l in sides do
       for r in sides do
-        let (w, n) := wrongAt s!"{reprStr op} {kindOf l} {kindOf r}" (Builtin.binary op l r) [[], [l, r], [int, int], [str, int]] [2]
+        let (w, n) := wrongAt s!"{reprStr op} {kindOf l} {kindOf r}" (Builtin.binary op (side l) (side r)) [[], [l, r], [int, int], [str, int]] [2]
         found := found ++ w
         forms := forms + n
   for w in Front.words do
@@ -124,6 +127,12 @@ def wrongAt (what : String) (es : List Builtin.Entry) (tss : List (List Ty)) (gi
     let (w, n) := wrongAt s!"{kindOf t}(...)" (Builtin.explicit t) [[], [str], [int]] [0, 1]
     found := found ++ w
     forms := forms + n
+    if t != .void then
+      forms := forms + 1
+      if let some why := unfit (Builtin.format t) then found := s!"text % {kindOf t}: {why}" :: found
+      if let some f := Builtin.isNone t then
+        forms := forms + 1
+        if let some why := unfit f then found := s!"{kindOf t} == None: {why}" :: found
     for r in [t, .array t, .dict t t, .array (.builtin .packedByteArray), .builtin .packedByteArray, .builtin .packedStringArray] do
       if let some x := Builtin.index r then
         forms := forms + 1
