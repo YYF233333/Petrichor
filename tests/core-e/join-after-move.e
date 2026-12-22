@@ -5,12 +5,12 @@ request consume(Node) take [0] { done() }
 contract f(int) -> (int) { ok fault }
 
 f(k: int) -> (int) {
-    let (a) = op[ask make](k) @L1_1_1 in
+    let (a) = op[ask make](k) @f#func_1 in
     join {
         outer() = return(k)
     } in
     seq(
-        op[ask consume](a) @L2_1_1,
+        op[ask consume](a) @f#func_2,
         join {
             inner() = return(k)
         } in

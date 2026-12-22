@@ -18,16 +18,16 @@ block task failed11 uses [o_0]
 
 task(Node, int) -> (int) {
 start0(o_0: Node, k_1: int):
-    ask make(k_1) @L1_1_2 {
+    ask make(k_1) @task#func_1 {
         made(y_2) -> made1(y_2)
         failed(y_19) -> failed11(y_19)
     }
 made1(z_3: Node):
-    ask wait(z_3) @L2_1_2 {
+    ask wait(z_3) @task#func_2 {
         reply(y_4) -> reply2(y_4)
     }
 reply2(z_5: Ticket[int]):
-    ask make(k_1) @L3_1_2 {
+    ask make(k_1) @task#func_3 {
         made(y_6) -> made3(y_6)
         failed(y_17) -> failed10(y_17)
     }
@@ -37,7 +37,7 @@ made3(z_7: Node):
         stop(why_16) -> stopped9(why_16)
     }
 woke4(z_8: int):
-    ask use(z_7) @L4_1_3 {
+    ask use(z_7) @task#func_5 {
         used(y_9) -> used5(y_9)
         failed(y_12) -> failed8(y_12)
     }

@@ -35,7 +35,7 @@ script.Counter.var.count(ctx: Ctx, self: script.Counter) -> (int) {
 script.Counter.class.new(ctx: Ctx, self: script.Counter) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.Counter.count](self, op[direct script.Counter.var.count](ctx, self) @L0_0_1) @L0_0_1,
+            op[swapIn member.script.Counter.count](self, op[direct script.Counter.var.count](ctx, self) @count#init_0) @count#init_0,
             values()
         )
     }
@@ -46,34 +46,34 @@ script.Counter.step(ctx: Ctx, self: script.Counter, n_0: int) -> (int) {
     let (acc_0) = 0 in
     let (acc_4) = join {
         head(i_1: int, acc_1: int) = case scope c_0 {
-            op[ltInt](i_1, n_0) @L0_15_18
+            op[ltInt](i_1, n_0) @step#func_6_0
         } {
             false() -> values(acc_1)
             true() -> let (acc_3) = join {
                 next(acc_2: int) = values(acc_2)
             } in
             case scope c_1 {
-                op[eqInt](op[modInt](i_1, 3) @L0_22_25, 0) @L0_22_27
+                op[eqInt](op[modInt](i_1, 3) @step#func_13_0, 0) @step#func_12_0
             } {
                 false() -> jump next(scope s_1 {
-                    op[subInt](acc_1, 1) @L0_41_44
+                    op[subInt](acc_1, 1) @step#func_25_0
                 })
                 true() -> jump next(scope s_0 {
-                    op[addInt](acc_1, op[divInt](i_1, 2) @L0_32_35) @L0_30_35
+                    op[addInt](acc_1, op[divInt](i_1, 2) @step#func_20_0) @step#func_18_0
                 })
             } in
             jump head(scope s_2 {
-                op[addInt](i_1, 1) @L0_46_49
+                op[addInt](i_1, 1) @step#func_28_0
             }, acc_3)
         }
     } in
     jump head(i_0, acc_0) in
     seq(
         scope s_3 {
-            op[swapIn member.script.Counter.count](self, op[addInt](op[load member.script.Counter.count](self) @L0_51_52, acc_4) @L0_51_54) @L0_51_54
+            op[swapIn member.script.Counter.count](self, op[addInt](op[load member.script.Counter.count](self) @step#func_32, acc_4) @step#func_31_0) @step#func_31
         },
         return(scope s_4 {
-            op[load member.script.Counter.count](self) @L0_56_57
+            op[load member.script.Counter.count](self) @step#func_35
         })
     )
 }
@@ -81,13 +81,13 @@ script.Counter.step(ctx: Ctx, self: script.Counter, n_0: int) -> (int) {
 script.Counter.tick(ctx: Ctx, self: script.Counter) -> () {
     seq(
         scope s_0 {
-            await(op[ask task.wait_signal.SceneTree.process_frame](op[view Object](op[ask engine.call.Node.get_tree](op[view Node](self) @L0_3_6) @L0_3_6) @L0_3_8) @L0_3_8) @L0_2_8
+            await(op[ask task.wait_signal.SceneTree.process_frame](op[view Object](op[ask engine.call.Node.get_tree](op[view Node](self) @tick#func_5) @tick#func_5) @tick#func_3) @tick#func_3) @tick#func_2
         },
         scope s_1 {
             seq(
-                case op[load rt.binding_live.script.Counter](self) @L0_9_13 {
-                    false() -> fail @L0_9_13 (op[ask rt.fail.BindingTerminated](L0_9_13) @L0_9_13)
-                    true() -> op[direct script.Counter.step](ctx, self, 10) @L0_9_13
+                case op[load rt.binding_live.script.Counter](self) @tick#func_10 {
+                    false() -> fail @tick#func_10 (op[ask rt.fail.BindingTerminated](tick#func_10) @tick#func_10)
+                    true() -> op[direct script.Counter.step](ctx, self, 10) @tick#func_10
                 },
                 values()
             )
@@ -97,7 +97,7 @@ script.Counter.tick(ctx: Ctx, self: script.Counter) -> () {
 
 script.Counter._ready(ctx: Ctx, self: script.Counter) -> () {
     scope s_0 {
-        op[ask task.detach](op[view Task](op[ask task.start.script.Counter.tick](ctx, self) @L0_2_5) @L0_2_9, self) @L0_2_9
+        op[ask task.detach](op[view Task](op[ask task.start.script.Counter.tick](ctx, self) @_ready#func_4) @_ready#func_6, self) @_ready#func_6
     }
 }
 

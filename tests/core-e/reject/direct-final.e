@@ -6,5 +6,5 @@ body(ctx: Ctx) -> () {
 }
 
 start(ctx: Ctx) -> () {
-    op[direct body](ctx) @L1_1_2
+    op[direct body](ctx) @start#func_1
 }

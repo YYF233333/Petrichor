@@ -5,7 +5,7 @@ block f out uses [n_0]
 
 f(int) -> (int) {
 start0(n_0: int):
-    ask poke(n_0) @L1_1_2 {
+    ask poke(n_0) @f#func_1 {
         done() -> out()
     }
 out():

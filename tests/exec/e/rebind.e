@@ -55,7 +55,7 @@ script.Rebind.var.n(ctx: Ctx, self: script.Rebind) -> (int) {
 script.Rebind.class.new(ctx: Ctx, self: script.Rebind) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.Rebind.n](self, op[direct script.Rebind.var.n](ctx, self) @L0_0_1) @L0_0_1,
+            op[swapIn member.script.Rebind.n](self, op[direct script.Rebind.var.n](ctx, self) @class#decl_1) @class#decl_1,
             values()
         )
     }
@@ -63,8 +63,8 @@ script.Rebind.class.new(ctx: Ctx, self: script.Rebind) -> () {
 
 script.Rebind.read_after(ctx: Ctx, self: script.Rebind, pinger: Object, other: script.Rebind) -> (int) {
     seq(
-        op[ask engine.call.Object.notification](pinger, 77, false) @L1_0_1,
-        op[load member.script.Rebind.n](other) @L1_0_2
+        op[ask engine.call.Object.notification](pinger, 77, false) @read_after#func_1,
+        op[load member.script.Rebind.n](other) @read_after#func_2
     )
 }
 
@@ -74,9 +74,9 @@ script.Rebind.extends.read_after(ctx: Ctx, self: script.Rebind, pinger: Object, 
 
 script.Rebind.write_after(ctx: Ctx, self: script.Rebind, pinger: Object, other: script.Rebind) -> () {
     seq(
-        op[ask engine.call.Object.notification](pinger, 77, false) @L2_0_1,
+        op[ask engine.call.Object.notification](pinger, 77, false) @write_after#func_1,
         seq(
-            op[swapIn member.script.Rebind.n](other, 42) @L2_0_2,
+            op[swapIn member.script.Rebind.n](other, 42) @write_after#func_2,
             values()
         )
     )
@@ -92,10 +92,10 @@ script.Rebind.one(ctx: Ctx, self: script.Rebind) -> (int) {
 
 script.Rebind.call_after(ctx: Ctx, self: script.Rebind, pinger: Object, other: script.Rebind) -> (int) {
     seq(
-        op[ask engine.call.Object.notification](pinger, 77, false) @L3_0_1,
-        case op[load rt.binding_live.script.Rebind](other) @L3_0_2 {
-            false() -> fail @L3_0_2 (op[ask rt.fail.BindingTerminated](L3_0_2) @L3_0_2)
-            true() -> op[direct script.Rebind.one](ctx, other) @L3_0_2
+        op[ask engine.call.Object.notification](pinger, 77, false) @call_after#func_1,
+        case op[load rt.binding_live.script.Rebind](other) @call_after#func_2 {
+            false() -> fail @call_after#func_2 (op[ask rt.fail.BindingTerminated](call_after#func_2) @call_after#func_2)
+            true() -> op[direct script.Rebind.one](ctx, other) @call_after#func_2
         }
     )
 }
@@ -106,15 +106,15 @@ script.Rebind.extends.call_after(ctx: Ctx, self: script.Rebind, pinger: Object, 
 
 script.Rebind.mark(ctx: Ctx, self: script.Rebind) -> () {
     seq(
-        op[swapIn member.script.Rebind.n](self, 99) @L4_0_1,
+        op[swapIn member.script.Rebind.n](self, 99) @mark#func_1,
         values()
     )
 }
 
 script.Rebind.start_after(ctx: Ctx, self: script.Rebind, pinger: Object, other: script.Rebind) -> () {
     seq(
-        op[ask engine.call.Object.notification](pinger, 77, false) @L5_0_1,
-        op[ask task.detach](op[view Task](op[ask task.start.script.Rebind.mark](ctx, other) @L5_0_2) @L5_0_3, self) @L5_0_4
+        op[ask engine.call.Object.notification](pinger, 77, false) @start_after#func_1,
+        op[ask task.detach](op[view Task](op[ask task.start.script.Rebind.mark](ctx, other) @start_after#func_2) @start_after#func_3, self) @start_after#func_4
     )
 }
 
@@ -123,10 +123,10 @@ script.Rebind.extends.start_after(ctx: Ctx, self: script.Rebind, pinger: Object,
 }
 
 script.Rebind.detach_after(ctx: Ctx, self: script.Rebind, pinger: Object, other: script.Rebind) -> () {
-    let (t) = op[view Task](op[ask task.start.script.Rebind.mark](ctx, self) @L6_0_1) @L6_0_2 in
+    let (t) = op[view Task](op[ask task.start.script.Rebind.mark](ctx, self) @detach_after#func_1) @detach_after#func_2 in
     seq(
-        op[ask engine.call.Object.notification](pinger, 77, false) @L6_0_3,
-        op[ask task.detach](t, other) @L6_0_4
+        op[ask engine.call.Object.notification](pinger, 77, false) @detach_after#func_3,
+        op[ask task.detach](t, other) @detach_after#func_4
     )
 }
 
@@ -136,16 +136,16 @@ script.Rebind.extends.detach_after(ctx: Ctx, self: script.Rebind, pinger: Object
 
 script.Rebind.peek(ctx: Ctx, self: script.Rebind, pinger: Object) -> (int) {
     seq(
-        op[ask engine.call.Object.notification](pinger, 77, false) @L7_0_1,
-        let (inside) = op[ask engine.call.Node.is_inside_tree](op[view Node](self) @L7_0_2) @L7_0_3 in
-        op[load member.script.Rebind.n](self) @L7_0_4
+        op[ask engine.call.Object.notification](pinger, 77, false) @peek#func_1,
+        let (inside) = op[ask engine.call.Node.is_inside_tree](op[view Node](self) @peek#func_2) @peek#func_3 in
+        op[load member.script.Rebind.n](self) @peek#func_4
     )
 }
 
 script.Rebind.peek_other(ctx: Ctx, self: script.Rebind, pinger: Object, other: script.Rebind) -> (int) {
-    case op[load rt.binding_live.script.Rebind](other) @L8_0_1 {
-        false() -> fail @L8_0_1 (op[ask rt.fail.BindingTerminated](L8_0_1) @L8_0_1)
-        true() -> op[direct script.Rebind.peek](ctx, other, pinger) @L8_0_1
+    case op[load rt.binding_live.script.Rebind](other) @peek_other#func_1 {
+        false() -> fail @peek_other#func_1 (op[ask rt.fail.BindingTerminated](peek_other#func_1) @peek_other#func_1)
+        true() -> op[direct script.Rebind.peek](ctx, other, pinger) @peek_other#func_1
     }
 }
 
@@ -155,8 +155,8 @@ script.Rebind.extends.peek_other(ctx: Ctx, self: script.Rebind, pinger: Object, 
 
 script.Rebind.mate_after(ctx: Ctx, self: script.Rebind, pinger: Object) -> (int) {
     seq(
-        op[ask engine.call.Object.notification](pinger, 77, false) @L9_0_2,
-        op[load member.script.Rebind.n](op[load member.script.Rebind.mate](self) @L9_0_3) @L9_0_4
+        op[ask engine.call.Object.notification](pinger, 77, false) @mate_after#func_1,
+        op[load member.script.Rebind.n](op[load member.script.Rebind.mate](self) @mate_after#func_2) @mate_after#func_3
     )
 }
 
@@ -166,7 +166,7 @@ script.Rebind.extends.mate_after(ctx: Ctx, self: script.Rebind, pinger: Object) 
 
 script.Rebind.give_after(ctx: Ctx, self: script.Rebind, pinger: Object, other: script.Rebind) -> (script.Rebind) {
     seq(
-        op[ask engine.call.Object.notification](pinger, 77, false) @L10_0_1,
+        op[ask engine.call.Object.notification](pinger, 77, false) @give_after#func_1,
         other
     )
 }
@@ -176,7 +176,7 @@ script.Rebind.extends.give_after(ctx: Ctx, self: script.Rebind, pinger: Object, 
 }
 
 script.Rebind.read_now(ctx: Ctx, self: script.Rebind, other: script.Rebind) -> (int) {
-    op[load member.script.Rebind.n](other) @L11_0_1
+    op[load member.script.Rebind.n](other) @read_now#func_1
 }
 
 script.Rebind.extends.read_now(ctx: Ctx, self: script.Rebind, other: script.Rebind) -> (int) {
@@ -185,16 +185,16 @@ script.Rebind.extends.read_now(ctx: Ctx, self: script.Rebind, other: script.Rebi
 
 script.Rebind.linger(ctx: Ctx, self: script.Rebind) -> () {
     seq(
-        await(op[ask task.wait_signal.Node.renamed](op[view Object](self) @L12_0_1) @L12_0_2) @L12_0_3,
+        await(op[ask task.wait_signal.Node.renamed](op[view Object](self) @linger#func_1) @linger#func_2) @linger#func_3,
         seq(
-            op[swapIn member.script.Rebind.n](self, 77) @L12_0_4,
+            op[swapIn member.script.Rebind.n](self, 77) @linger#func_4,
             values()
         )
     )
 }
 
 script.Rebind.start_linger(ctx: Ctx, self: script.Rebind, other: script.Rebind) -> () {
-    op[ask task.detach](op[view Task](op[ask task.start.script.Rebind.linger](ctx, other) @L13_0_1) @L13_0_2, other) @L13_0_3
+    op[ask task.detach](op[view Task](op[ask task.start.script.Rebind.linger](ctx, other) @start_linger#func_1) @start_linger#func_2, other) @start_linger#func_3
 }
 
 script.Rebind.extends.start_linger(ctx: Ctx, self: script.Rebind, other: script.Rebind) -> () {

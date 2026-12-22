@@ -3,9 +3,9 @@ contract helper(Ctx) -> () { ok stop }
 contract host(Ctx) -> () ctx sync final { ok }
 
 helper(ctx: Ctx) -> () {
-    op[ask halt]() @L1_1_2
+    op[ask halt]() @helper#func_1
 }
 
 host(ctx: Ctx) -> () {
-    op[direct helper](ctx) @L2_1_2
+    op[direct helper](ctx) @host#func_1
 }

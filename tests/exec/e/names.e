@@ -20,7 +20,7 @@ script.计数.var.数量(上下文: Ctx, 自身: script.计数) -> (int) {
 script.计数.class.new(上下文: Ctx, 自身: script.计数) -> () {
     scope 初始 {
         seq(
-            op[swapIn member.script.计数.数量](自身, op[direct script.计数.var.数量](上下文, 自身) @L1_4_5) @L1_0_5,
+            op[swapIn member.script.计数.数量](自身, op[direct script.计数.var.数量](上下文, 自身) @class#decl_1) @class#decl_2,
             values()
         )
     }
@@ -29,13 +29,13 @@ script.计数.class.new(上下文: Ctx, 自身: script.计数) -> () {
 script.计数.加(上下文: Ctx, 自身: script.计数, 增量: int) -> (int) {
     seq(
         scope 写 {
-            let (旧) = op[load member.script.计数.数量](自身) @L2_0_1 in
-            op[swapIn member.script.计数.数量](自身, op[addInt](旧, 增量) @L2_0_2) @L2_0_2
+            let (旧) = op[load member.script.计数.数量](自身) @加#func_1 in
+            op[swapIn member.script.计数.数量](自身, op[addInt](旧, 增量) @加#func_2) @加#func_2
         },
-        op[load member.script.计数.数量](自身) @L2_3_4
+        op[load member.script.计数.数量](自身) @加#func_3
     )
 }
 
 script.计数.extends.加(上下文: Ctx, 自身: script.计数, 增量: int) -> (int) {
-    op[direct script.计数.加](上下文, 自身, 增量) @L3_0_1
+    op[direct script.计数.加](上下文, 自身, 增量) @加#func_1
 }

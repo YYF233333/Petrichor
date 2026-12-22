@@ -67,7 +67,7 @@ ok1(z_3: int):
         true() -> ok4()
     }
 bad2():
-    ask rt.fail.BindingTerminated(L0_0_1) @L0_0_1 {
+    ask rt.fail.BindingTerminated(次数#init_0) @次数#init_0 {
         failed(y_5) -> failed3(y_5)
     }
 failed3(z_6: Fault):
@@ -78,13 +78,13 @@ ok4():
 fault5(z_9: Fault):
     end fault(z_9)
 bad6():
-    ask rt.fail.CallDepth(L0_0_1) @L0_0_1 {
+    ask rt.fail.CallDepth(次数#init_0) @次数#init_0 {
         failed(y_10) -> failed7(y_10)
     }
 failed7(z_11: Fault):
     end fault(z_11)
 ok8():
-    call script.计数器.var.次数(ctx_0, self_1) @L0_0_1 {
+    call script.计数器.var.次数(ctx_0, self_1) @次数#init_0 {
         ok(y_2) -> ok1(y_2)
         fault(y_8) -> fault5(y_8)
     }
@@ -120,13 +120,13 @@ chk5(z_10: &Task):
         Full(r_12) -> halt3(r_12)
     }
 bad6():
-    ask rt.fail.SlotEmpty(L0_7_8) @L0_7_8 {
+    ask rt.fail.SlotEmpty(加一#func_5) @加一#func_5 {
         failed(y_15) -> failed7(y_15)
     }
 failed7(z_16: Fault):
     end fault(z_16)
 bad8():
-    ask rt.fail.BindingTerminated(L0_7_8) @L0_7_8 {
+    ask rt.fail.BindingTerminated(加一#func_5) @加一#func_5 {
         failed(y_18) -> failed9(y_18)
     }
 failed9(z_19: Fault):
@@ -138,7 +138,7 @@ ok10():
         Full(o_17) -> got2(o_17)
     }
 bad11():
-    ask rt.fail.BindingTerminated(L0_2_5) @L0_2_5 {
+    ask rt.fail.BindingTerminated(加一#func_1) @加一#func_1 {
         failed(y_21) -> failed12(y_21)
     }
 failed12(z_22: Fault):
@@ -151,13 +151,13 @@ ok13():
         true() -> ok10()
     }
 bad14():
-    ask rt.fail.SlotEmpty(L0_2_3) @L0_2_3 {
+    ask rt.fail.SlotEmpty(加一#func_2) @加一#func_2 {
         failed(y_24) -> failed15(y_24)
     }
 failed15(z_25: Fault):
     end fault(z_25)
 bad16():
-    ask rt.fail.BindingTerminated(L0_2_3) @L0_2_3 {
+    ask rt.fail.BindingTerminated(加一#func_2) @加一#func_2 {
         failed(y_27) -> failed17(y_27)
     }
 failed17(z_28: Fault):

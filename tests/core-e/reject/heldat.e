@@ -5,13 +5,13 @@ request use(Node) borrow [0] { used(int) failed(Fault) fault }
 contract stale(int) -> (int) { ok fault }
 
 stale(k: int) -> (int) {
-    let (a0) = op[ask make](1) @L1_1_9 in
+    let (a0) = op[ask make](1) @stale#func_1 in
     let (n) = join {
-        loop(a: Node at a0, i: int) = case op[ltInt](i, k) @L3_1_9 {
+        loop(a: Node at a0, i: int) = case op[ltInt](i, k) @stale#func_2 {
             false() -> values(i)
-            true() -> jump loop(replace(a, op[ask make](i) @L4_1_5), op[addInt](i, 1) @L4_1_9)
+            true() -> jump loop(replace(a, op[ask make](i) @stale#func_3), op[addInt](i, 1) @stale#func_4)
         }
     } in
     jump loop(a0, 0) in
-    op[ask use](a0) @L7_1_9
+    op[ask use](a0) @stale#func_5
 }

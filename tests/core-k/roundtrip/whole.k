@@ -39,15 +39,15 @@ start(c: Ctx, w: Type[X], p: &script.Pose, f: func(...int) -> int):
     q: script.Pose = pure make(at, t)
     y: &script.Pose = pure borrow(q)
     n: int = load array.size[int](t)
-    call dispatch slot.Hit.hit[int](c, o) @L1_2_3 {
+    call dispatch slot.Hit.hit[int](c, o) @walk#func_1 {
         ok(r) -> loop(r)
     }
 loop(r: int):
-    call f(c, r) @L1_2_3 {
+    call f(c, r) @walk#func_1 {
         ok(z) -> done(z)
     }
 done(z: int):
-    call leaf(c, z) @L1_2_3 {
+    call leaf(c, z) @walk#func_1 {
         ok(v) -> loop(v)
     }
 }

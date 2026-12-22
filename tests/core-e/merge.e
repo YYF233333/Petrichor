@@ -7,12 +7,12 @@ contract pick(bool, int) -> (int) { ok fault }
 pick(c: bool, k: int) -> (int) {
     scope s {
         let (n) = case c {
-            false() -> op[ask make](k) @L1_1_2
+            false() -> op[ask make](k) @pick#func_1
             true() -> scope t {
-                let (m) = op[ask make](op[addInt](k, 1) @L2_1_2) @L2_1_3 in
+                let (m) = op[ask make](op[addInt](k, 1) @pick#func_2) @pick#func_3 in
                 values(m)
             }
         } in
-        op[ask use](n) @L3_1_2
+        op[ask use](n) @pick#func_4
     }
 }

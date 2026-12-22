@@ -5,7 +5,7 @@ block f halt uses [reason, ctx] facts [isRun(ctx)]
 
 main(Empty+Ctx, Reason) -> () {
 start(opt: Empty+Ctx, reason: Reason):
-    call f(opt, reason) @L1_1_2 {
+    call f(opt, reason) @main#func_1 {
         ok() -> done()
     }
 done():

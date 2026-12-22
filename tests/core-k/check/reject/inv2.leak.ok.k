@@ -52,7 +52,7 @@ keep():
 early():
     end ok(k)
 fresh():
-    ask make(k) @L2_1_2 {
+    ask make(k) @adopt#func_1 {
         made(n0) -> got(n0)
         failed(e0) -> fail(e0)
     }
@@ -63,11 +63,11 @@ got(n: Node):
         Full(x0) -> drop(x0)
     }
 drop(x: Node):
-    ask release(x) @L3_1_2 {
+    ask release(x) @adopt#func_2 {
         reply() -> waitIt()
     }
 waitIt():
-    ask wait(o) @L4_1_2 {
+    ask wait(o) @adopt#func_3 {
         reply(t0) -> sleep(t0)
     }
 sleep(t: Ticket[int]):
@@ -76,23 +76,23 @@ sleep(t: Ticket[int]):
         stop(why) -> halted(why)
     }
 woke(w: int):
-    call sum(w) @L5_1_2 {
+    call sum(w) @adopt#func_4 {
         ok(total) -> fin(total)
     }
 fin(res: int):
-    ask release(o) @L6_1_2 {
+    ask release(o) @adopt#func_5 {
         reply() -> out()
     }
 out():
     end ok(res)
 halted(r: Reason):
-    ask release(o) @L7_1_2 {
+    ask release(o) @adopt#func_6 {
         reply() -> stopped()
     }
 stopped():
     end stop(r)
 fail(e: Fault):
-    ask release(o) @L8_1_2 {
+    ask release(o) @adopt#func_7 {
         reply() -> failed()
     }
 failed():

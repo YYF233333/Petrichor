@@ -48,7 +48,7 @@ chk3(z_12: &Task):
         Full(r_14) -> halt1(r_14)
     }
 bad4():
-    ask rt.fail.IntDivByZero(L0_13_16) @L0_13_16 {
+    ask rt.fail.IntDivByZero(arith#func_8_0) @arith#func_8_0 {
         failed(y_17) -> failed5(y_17)
     }
 failed5(z_18: Fault):

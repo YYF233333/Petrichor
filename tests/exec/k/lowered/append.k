@@ -23,12 +23,12 @@ block acc rel17 uses [k_0, r_19]
 
 acc(int) -> (int) {
 start0(k_0: int):
-    ask make(1) @L1_1_9 {
+    ask make(1) @acc#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_21) -> failed18(y_21)
     }
 made1(z_2: Node):
-    ask make(2) @L6_1_9 {
+    ask make(2) @acc#func_7 {
         made(y_15) -> made13(y_15)
         failed(y_17) -> failed14(y_17)
     }
@@ -45,14 +45,14 @@ loop_3(x_3: Node, i_4: int):
 out4(r_14: int):
     jump out2(r_14, x_3)
 false5():
-    ask use(x_3) @L4_1_9 {
+    ask use(x_3) @acc#func_3 {
         used(y_6) -> used6(y_6)
     }
 used6(z_7: int):
     jump out4(i_4)
 true7():
     t_8: int = pure addInt(i_4, 10)
-    ask make(t_8) @L5_1_5 {
+    ask make(t_8) @acc#func_5 {
         made(y_9) -> made8(y_9)
         failed(y_12) -> failed10(y_12)
     }

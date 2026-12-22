@@ -5,7 +5,7 @@ contract f(int) -> (int) { ok }
 
 f(k: int) -> (int) {
     scope s {
-        let (a, b) = op[ask two](k) @L1_1_2 in
+        let (a, b) = op[ask two](k) @f#func_1 in
         values(k)
     }
 }
