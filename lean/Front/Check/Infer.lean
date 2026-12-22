@@ -96,6 +96,9 @@ def inward (m : UInt32) (p t : Ty) : List Tell :=
     | .packedScene p, .packedScene t | .option p, .option t | .task p, .task t | .settled p, .settled t => inward m p t
     | .option p, t => inward m p t
     | .result a b, .result c d => inward m a c ++ inward m b d
+    -- A bare container is one of Variants, and each item is tested when it runs (§3.5.2).
+    | .array p, .builtin .bareArray => same n p .variant
+    | .dict a b, .builtin .bareDict => same n a .variant ++ same n b .variant
     | .func _ ps _ _ r, .func _ qs _ _ t => bounds ps qs ++ inward m r t
     | p, t => same n p t
 where

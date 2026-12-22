@@ -1,6 +1,7 @@
 import Front.Check.Cx
 import Front.Check.Rows
 import Front.Check.Lookup
+import Front.Check.Engine
 
 /-
 Reading what has a name: a local, a member, a static variable, an object with a global name.
@@ -177,23 +178,18 @@ where
     | _ :: ps, i => do return (← typeAt d (.param i) args) :: (← params d ps (i + 1))
   names (ps : List Front.ParamDecl) : Judge St (Option (List NameId)) := return ps.mapM (·.name)
 
-/-- The value that `t` stands for; none for a type or what can only be called. -/
-def valueOf (c : Cx) (n : UInt32) (t : Thing) (own : Bool) : Judge St (Option Found) := do
-  let host (x : Origin) : Trace := { origin := x }
+/-- The value that `t` stands for; none for a type or what can only be called. `on` is the node
+before the dot. -/
+def valueOf (c : Cx) (n : UInt32) (t : Thing) (on : Option UInt32) (own : Bool) : Judge St (Option Found) := do
+  let host (x : Types.Origin) : Trace := { origin := x }
   match t with
   | .local x => return some { type := ← look (.declared x), load := .local_ x, trace := ← look (.held x) }
   | .decl d args => ofDecl c n d args own
   | .host (.cls (.engine k)) x (.signal t) =>
     return some { type := t, load := .of (Builtin.Host.signal k x t.ty), trace := host { signal := .host } }
-  | .host (.cls (.engine k)) _ (.prop t _ (some get) _ index _) =>
-    match ← .fact (.hostMember (.cls (.engine k)) get) with
-    | some (o, .method f) =>
-      let k := match o with | some (.engine o) => o | _ => k
-      if h : f.result.ty = t.ty then match Builtin.Host.accessor k get f index [] with
-        | some form => return some { type := t, load := .of (R := .cls (.engine k) []) (h ▸ form) }
-        | none => Check.unwritten "engine" (c.at_ n)
-      else Check.unwritten "engine" (c.at_ n)
-    | _ => Check.unwritten "engine" (c.at_ n)
+  | .host (.cls (.engine k)) x (.prop t _ get _ index _) =>
+    let p ← Engine.property k x t get index (← Engine.receiver c on)
+    return some { type := p.type, load := .of p.form }
   | .host (.builtin b) x (.prop t ..) =>
     return some { type := t, load := .of (Builtin.Host.member b (← .fact (.text x)) t.ty).1 }
   | .host _ _ (.const t v) | .global _ (.const t v) =>
@@ -202,9 +198,10 @@ def valueOf (c : Cx) (n : UInt32) (t : Thing) (own : Bool) : Judge St (Option Fo
     | .enum_ (.engine o x) [], some v => return some { type := t, load := .free (by subst h; exact .openEnum (.int v)) }
     | _, _ => Check.unwritten "constants" (c.at_ n)
   | .host _ _ (.method _) | .host _ _ (.enum_ _) | .host _ _ (.cls _) => return none
+  -- Of a script in another language (§7.3.1).
   | .host _ _ _ => Check.unwritten "engine" (c.at_ n)
-  | .autoload x (some k) => return some { type := .cls k [], load := .autoload x }
-  | .autoload _ none => Check.unwritten "engine" (c.at_ n)
+  -- Of a scene that cannot be read nobody knows more than that its root is a node.
+  | .autoload x k => return some { type := .cls (k.getD (.engine Front.Word.Node)) [], load := .autoload x }
   | .singleton (.engine k) => return some { type := .cls (.engine k) [], load := .free (Builtin.Host.singleton k) }
   | .language x => match Builtin.constant x with
     | some f => return some { type := .builtin .float, load := .free f }
@@ -283,7 +280,7 @@ def step (c : Cx) (n : UInt32) (on : Option UInt32) (own last : Bool) : Step :=
   Step.maybe n on.toList (α := Load)
     (do
       let t ← look (.thing n)
-      match ← valueOf c n t own with
+      match ← valueOf c n t on own with
       | some f => return some ⟨f.type, f.trace, f.load⟩
       | none => if last then nomatch ← noValue c n t else return none)
     fun _ l xs vals => l.run c n (match on with | some _ => xs.head?.join | none => c.self) vals
@@ -313,6 +310,10 @@ def self (c : Cx) (n : UInt32) : Step :=
     let some on := c.self | return none
     let ⟨_, x⟩ ← Rows.hold c.N t.ty (c.loc n) on
     return x.checked t.ty
+
+/-- `$Path` and `%Unique`. -/
+def path (c : Cx) (n : UInt32) (path : Option String) : Step :=
+  Step.leaf n (Engine.written c n path) fun _ f vals => Load.run c n c.self vals (.of f)
 
 end Read
 

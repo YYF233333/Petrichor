@@ -13,6 +13,7 @@ open Front (Fact)
 
 def vec : View := .builtin .vector2
 def color : View := .builtin .color
+def packed : View := .builtin .packedInt32Array
 def fn (ps : List View) (r : View) : Front.HostFunc := { params := ps.map fun t => { name := 0, type := t }, result := r }
 
 /-- The project, and what the engine says of its values. -/
@@ -25,6 +26,9 @@ def more : (f : Fact) → f.Ans
   | .operators true op .vector2 => if op = UnaryOp.negate.code then [(none, vec)] else []
   | .builtin .vector2 => { (default : Fact.Ans (.builtin .vector2)) with
       create := [fn [] vec, fn [vec] vec, fn [.builtin .vector2i] vec, fn [fltT, fltT] vec], index := some fltT }
+  | .builtin .packedInt32Array => { (default : Fact.Ans (.builtin .packedInt32Array)) with
+      create := [fn [] packed, fn [packed] packed, fn [.builtin .bareArray] packed] }
+  | .builtin .bareDict => { (default : Fact.Ans (.builtin .bareDict)) with create := [fn [] (.builtin .bareDict), fn [.builtin .bareDict] (.builtin .bareDict)] }
   | .builtin .color => { (default : Fact.Ans (.builtin .color)) with create := [fn [color, fltT] color, fn [strT, fltT] color, fn [fltT, fltT, fltT] color] }
   -- The engine has functions of these names too, which take any `Variant`.
   | .global n => if n = Front.Word.min || n = Front.Word.clamp then [.utility (fn [.variant, .variant, .variant] .variant)] else Calls.fact (.global n)
@@ -165,6 +169,7 @@ def items (n : Nat) (es : List Expr) : Expr := .array (l n) es
 def on (name : String) (as : List Expr) : Expr := .postfix (l 0) (nm 1 name) [call 2 (as.map arg)]
 /-- `name.m(args)`, at the nodes 0 to 3. -/
 def meth (name m : String) (as : List Expr) : Expr := .postfix (l 0) (nm 1 name) [dot 2 m, call 3 (as.map arg)]
+def on2 (n : Nat) (name : String) (as : List Expr) : Expr := .postfix (l n) (nm (n + 1) name) [call (n + 2) (as.map arg)]
 /-- Nothing is wrong with it, but it gives no value. -/
 def none_ : Is := .err [("no_value", 0)]
 
@@ -182,6 +187,14 @@ def none_ : Is := .err [("no_value", 0)]
 #guard go (meth "floats" "append_array" [items 4 [int 5]]) = none_
 #guard go (meth "floats" "append_array" [items 4 [str 5]]) = .err [("mismatch", 3)]
 #guard go (meth "floats" "append_array" [items 4 []]) = .err [("untyped", 4)]
+-- A bare array gives items that are tested one by one.
+#guard go (meth "floats" "append_array" [on2 4 "Array" [nm 7 "floats"]]) = none_
+#guard go (on "len" [items 3 [int 4, int 5]]) = .a intT
+#guard go (on "len" [items 3 []]) = .err [("untyped", 3)]
+#guard go (on "PackedInt32Array" [items 3 [int 4, int 5]]) = .a packed
+#guard go (on "PackedInt32Array" [items 3 []]) = .a packed
+#guard go (on "PackedInt32Array" [items 3 [str 4]]) = .err [("mismatch", 4)]
+#guard go (on "Dictionary" []) = .a (.builtin .bareDict)
 #guard go (meth "floats" "has" [int 4]) = .a boolT
 #guard go (meth "floats" "has" [str 4]) = .err [("no_operator", 3)]
 #guard go (meth "twins" "has" [nm 4 "other"]) = .a boolT
