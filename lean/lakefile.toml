@@ -8,11 +8,9 @@ autoImplicit = false
 name = "CoreK"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
-# CoreE.Proof.Example lets the kernel run the checks and the lowering. It takes 1.0 to
-# 1.2 GB on Windows and more than 1.2 GB on Linux.
 [[lean_lib]]
 name = "CoreE"
-moreLeanArgs = ["-j1", "-M1600", "-DwarningAsError=true"]
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # The types of the language and the relations between them, which the front end
 # and the migration share.
