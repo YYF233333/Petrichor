@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Front", "AdmitGate", "corek-test", "coree-test", "front-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "fit-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -43,6 +43,12 @@ moreLeanArgs = ["-j1", "-M1200"]
 [[lean_exe]]
 name = "coree-test"
 root = "MainE"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# The invariant of the Core-E that the checker writes, beside checkE.
+[[lean_exe]]
+name = "fit-test"
+root = "FitTest"
 moreLeanArgs = ["-j1", "-M1200"]
 
 # Works sample projects out as C++ does and checks the order of its questions.

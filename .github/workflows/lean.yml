@@ -75,4 +75,5 @@ jobs:
       # The test programs read their cases from ../tests.
       - run: lake exe corek-test
       - run: lake exe coree-test
+      - run: lake exe fit-test
       - run: lake exe front-test
