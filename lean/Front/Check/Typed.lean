@@ -48,6 +48,9 @@ structure Names where
   param   : TypeParamId → String
   builtin : Builtin → String
   field   : NameId → String
+  /-- The name of the row `what` that the declaration has: its storage, its entry, its slot
+  (`Front.Check.Member`). Rows are found by numbers, and this is asked when one is new. -/
+  own     : (what : Lean.Name) → DeclId → String
   weight  : Ty → Emit.Weight
   /-- The parts of a struct, and of an enum with fields under the name of each case. Their
   rows in Σ are made of the same. -/
@@ -55,7 +58,17 @@ structure Names where
   /-- The struct of the prelude (§6.4.1). -/
   conversionError : Ty
 
-def Names.owns (N : Names) (t : Ty) : Bool := (N.weight t).owns
+/-- A reference to an object that does not keep it: `Unowned[C]` (§8.2.2). So a method gets
+`self` in a class whose values carry a holding (§4.3.1 point 3). No program can name the type.
+It stands here as a record with a field name that no declaration has. -/
+def unowned (C : Ty) : Ty := .record [0xFFFFFFFF] [C]
+
+/-- What a value of the type holds. -/
+def Names.weigh (N : Names) : Ty → Emit.Weight
+  | .record [0xFFFFFFFF] _ => {}
+  | t => N.weight t
+
+def Names.owns (N : Names) (t : Ty) : Bool := (N.weigh t).owns
 
 /-- What a value made of the two holds. -/
 def _root_.Check.Emit.Weight.with (a b : Emit.Weight) : Emit.Weight :=
@@ -64,6 +77,11 @@ def _root_.Check.Emit.Weight.with (a b : Emit.Weight) : Emit.Weight :=
 /-- A handle on something that others can have too: it is copied without a question, and may
 be the last to keep an object. -/
 def _root_.Check.Emit.Weight.handle : Emit.Weight := { owns := true, seen := true }
+
+/-- The name of a row in Σ. -/
+def Names.row (N : Names) : Lean.Name → String
+  | .num (.num what file) path => N.own what ⟨.ofNat file, .ofNat path⟩
+  | n => n.toString
 
 abbrev W := StateM Emit.Writer
 
@@ -75,10 +93,27 @@ def library : UInt32 := 0xFFFFFFFF
 /-- A row of the table of types, and what its values hold. -/
 abbrev TyRow := TyNode × Emit.Weight
 
+/-! ### Types that no program can name
+
+Core-E has two that rows of the library speak of and no type of the language is. They stand
+here as values of `Ty`, so that their rows are typed like all others. Only forms use them: the
+type layer never gives or gets one. -/
+
+/-- A task of any result: `Task`. -/
+def anyTask : Ty := .task (.record [] [])
+
+/-- What a signal with these parameters delivers: nothing, one value, or a tuple of several,
+whose names are no part of its type (§3.4.3). In Core-E it is what the record is that a program
+gets of it. -/
+def payload : List Ty → Ty
+  | [] => .void
+  | [t] => t
+  | ts => .record [] ts
+
 /-- The rows of `t`, whose parts have the numbers `is` in the order of `TyN.children`:
 one, and then those that need the number of the one before. The last is that of `t`. -/
 def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → TyRow) :=
-  let held := N.weight t
+  let held := N.weigh t
   let app (n : String) := ((.named n is.toArray, held), [])
   match t with
   | .void => ((.tuple #[], {}), [])
@@ -91,6 +126,7 @@ def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → T
   | .packedScene _ => app "PackedScene"
   | .option _ => ((.option (is.headD 0), held), [])
   | .result .. => app "Result"
+  | .task (.record [] []) => ((.named "Task" #[], held), [])
   | .task _ => app "Task"
   | .settled _ => app "Settled"
   | .array _ => app "Array"
@@ -98,7 +134,10 @@ def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → T
   -- One parameter stands alone. The names of several are no part of the type (§3.4.3).
   | .signal _ [_] => app "Signal"
   | .signal _ ps => ((.tuple is.toArray, ps.foldl (fun w p => w.with (N.weight p)) {}), [fun i => (.named "Signal" #[i], held)])
-  | .record ns _ => ((.record ((ns.map N.field).zip is).toArray, held), [])
+  | .record [0xFFFFFFFF] _ => app "Unowned"
+  -- Its fields go by their places. The names belong to a declaration, so one type of a signal
+  -- can come with several (§3.4.3), and a type that held them would be two for one value.
+  | .record .. => ((.tuple is.toArray, held), [])
   | .param p => app (if p.owner.file = library then String.singleton (.ofNat p.idx) else N.param p)
   | .func async req opt rest _ =>
     let ps := (is.drop 1).take (req.length + opt.length)
@@ -217,6 +256,8 @@ structure Row (ps : List Ty) (r : Ty) where
   op     : W (List TyId) → TyId → W Op
   /-- What stands before the operands: the context, the site, the descriptions of types. -/
   before : Loc → W (List Code) := fun _ => pure []
+  /-- How the operands go in, if not one by one. -/
+  pack   : Option (Loc → List Code → W (List Code)) := none
   /-- The operands that are only lent. -/
   lent   : List Nat := []
   /-- The result is made of the operands: a `Some`, a struct, a `Variant`. Those that this
@@ -262,6 +303,9 @@ def nothing (t : Ty) : Val t := ⟨{ atom := .lit .none, type := 0 }⟩
 /-- The operation is written, and its result has a name. -/
 def Row.done {ps : List Ty} {r : Ty} (row : Row ps r) (op : Op) (i : TyId) (es : List Code) (loc : Loc) (hint : String)
     (lent : Bool := false) : W (Val r) := do
+  let es ← match row.pack with
+    | none => pure es
+    | some f => f loc es
   let e := Code.op op ((← row.before loc) ++ es) loc
   if row.loads || lent then return ⟨← modifyGet (·.load hint i e loc)⟩
   if row.part then return ⟨{ (← modifyGet (·.bind hint i e)) with own := false }⟩
@@ -291,6 +335,12 @@ def Row.run {ps : List Ty} {r : Ty} (N : Names) (row : Row ps r) (vs : Vals ps) 
   let x ← modifyGet (·.use x row.runs)
   let y ← modifyGet (·.use y row.runs)
   row.done op i [.atom x, .atom y] loc "t" lent
+
+/-- `v` as `t`, which is the same value: a class as a class or interface above it, or as a
+receiver. If `v` is lent, so is the view. -/
+def asReceiver (C : Ty) (_ : Names) : Row [C] (unowned C) :=
+  -- Whoever gets the receiver runs, and the object has to be there until that is over.
+  { name := `view, op := fun _ r => pure (.view r), lent := [0], runs := true }
 
 /-! ## Blocks -/
 

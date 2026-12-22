@@ -53,7 +53,7 @@ def Family.id (N : Names) : Family → W UInt32
       modifyGet fun w =>
         let tables := match empty with | some k => w.tables.raised k | none => w.tables
         let (i, storages) := tables.storages.get key fun _ =>
-          { name := name.toString, targs := ts.toArray, locators := locators.toArray, content, access, shared, pres, wpres, empty }
+          { name := N.row name, targs := ts.toArray, locators := locators.toArray, content, access, shared, pres, wpres, empty }
         (i, { w with tables := { tables with storages } })
 
 def Family.needs (N : Names) : List Need → W (List Pre)
@@ -69,7 +69,7 @@ def Family.leaves (N : Names) : List Leaf → W (List PLeaf)
   | .read (.mk name types locators content access shared pres wpres empty) args :: ls => do
     let _ ← Family.id N (.mk name types locators content access shared pres wpres empty)
     let ts ← N.ids types
-    return .read name.toString ts.toArray args :: (← Family.leaves N ls)
+    return .read (N.row name) ts.toArray args :: (← Family.leaves N ls)
 
 end
 
@@ -130,11 +130,14 @@ structure Does where
   tag    : String := "done"
   /-- The answer that is an error, if it `fails`. -/
   fault  : String := "failed"
+  /-- The row takes a `()` after its operands, as the values of a signal without
+  parameters. -/
+  unit   : Bool := false
 
 /-- The request `name` at `types`. The row is found by the name, which is made of numbers
 where it comes from a declaration or the engine: `text` is only asked when it is new. -/
 def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List Ty) (lent : List Nat) (does : Does := {})
-    (needs : Unit → List Need := fun _ => []) (moves : Bool := false) (text : Unit → String := fun _ => name.toString) : Row ps r where
+    (needs : Unit → List Need := fun _ => []) (moves : Bool := false) (text : Unit → String := fun _ => N.row name) : Row ps r where
   name
   lent
   moves
@@ -142,6 +145,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
   ends := does.yields || does.fails
   runs := does.yields
   before := if does.ctx || does.site || !does.types.isEmpty then front N does.ctx does.types does.site else fun _ => pure []
+  pack := if does.unit then some fun loc es => do return es ++ [.op (.make (← N.id .void) "") [] loc] else none
   op ps r := do
     let ts ← N.ids types
     let key : Emit.RowKey := ⟨name, ts.toArray⟩
@@ -150,6 +154,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
     | none =>
       let first ← frontTypes N does.ctx does.types does.site
       let ps ← ps
+      let unit ← if does.unit then (fun u => [u]) <$> N.id .void else pure []
       let pres ← Family.needs N (needs ())
       let n := first.length
       modifyGet fun w =>
@@ -158,7 +163,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
           ((List.range ps.length).filter fun i => keep i && tables.owns (ps.getD i 0)).toArray.map (.ofNat <| n + ·)
         let nothing := tables.types[r.toNat]? == some (.tuple #[])
         let (i, requests) := tables.requests.get key fun _ =>
-          { name := text (), targs := ts.toArray, params := (first ++ ps).toArray
+          { name := text (), targs := ts.toArray, params := (first ++ ps ++ unit).toArray
             take := at_ fun i => !lent.contains i
             borrows := at_ lent.contains, yields := does.yields, pres
             replies := #[{ tag := does.tag, payload := if nothing then #[] else #[r] }] ++
@@ -167,7 +172,7 @@ def request (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List
 
 /-- A primitive of Σ④, which only reads its operands. -/
 def primitive (N : Names) {ps : List Ty} {r : Ty} (name : Lean.Name) (types : List Ty := [])
-    (needs : Unit → List Need := fun _ => []) (text : Unit → String := fun _ => name.toString) : Row ps r where
+    (needs : Unit → List Need := fun _ => []) (text : Unit → String := fun _ => N.row name) : Row ps r where
   name
   lent := List.range ps.length
   op ps r := do
@@ -221,6 +226,36 @@ def makeNone (_ : Names) : Row [] (.option t) := { name := `None, op := fun _ r 
 def makeOk (_ : Names) : Row [a] (.result a e) := { name := `Ok, op := fun _ r => pure (.make r "Ok"), moves := true }
 def makeErr (_ : Names) : Row [e] (.result a e) := { name := `Err, op := fun _ r => pure (.make r "Err"), moves := true }
 end
+
+/-- What a function takes that some arguments can be left out of: all of them as one value of a
+sum, with an arm for each number that can be given, whose last has the tail too (§8.2.1
+point 3). -/
+structure Packed where
+  sum   : TyId
+  /-- `Seg[W]`, for a tail of `W`. -/
+  tail  : Option TyId
+  fixed : Nat
+
+def Packed.of (N : Names) (req opt : List Ty) (rest : Option Ty) : W Packed := do
+  let fixed := req ++ opt
+  let is ← N.ids fixed
+  let tail ← rest.mapM fun t => do
+    let i ← N.id t
+    modifyGet fun w => let (j, tables) := w.tables.type (.named "Seg" #[i]) (N.weigh t); (j, { w with tables })
+  let arms := (List.range (opt.length + 1)).map fun k =>
+    let j := req.length + k
+    (s!"A{j}", ((is.take j ++ if j = fixed.length then tail.toList else []).map ("", ·)).toArray)
+  let held := (fixed ++ rest.toList).foldl (fun w t => w.with (N.weigh t)) {}
+  let sum ← modifyGet fun w => let (i, tables) := w.tables.type (.sum arms.toArray) held; (i, { w with tables })
+  return { sum, tail, fixed := fixed.length }
+
+/-- The arguments `es` as that value. -/
+def Packed.make (p : Packed) (loc : Loc) (es : List Code) : Code :=
+  let given := min es.length p.fixed
+  let tail := match p.tail with
+    | some j => if given = p.fixed then [Code.op (.make j "") (es.drop given) loc] else []
+    | none => []
+  .op (.make p.sum s!"A{given}") (es.take given ++ tail) loc
 
 /-- A call of a function value, which is lent. -/
 def calling (N : Names) {ps : List Ty} {r : Ty} : Row (Ty.mkFunc false ps [] none r :: ps) r where

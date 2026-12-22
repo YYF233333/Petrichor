@@ -189,6 +189,62 @@ private def gives (t : Ty) (n : NameId) (given : Nat) : List Ty :=
 #guard gives (.builtin .bareDict) Front.Word.merged 1 == [.builtin .bareDict]
 #guard gives (.builtin .packedByteArray) Front.Word.slice 1 == [.builtin .packedByteArray]
 
+/-! ### Signals, tasks and functions -/
+
+abbrev fn (ps : List Ty) (r : Ty) : Ty := Ty.mkFunc false ps [] none r
+/-- `func(int, String = ..., ...int) -> String`. -/
+abbrev loose : Ty := Ty.mkFunc false [int] [str] (some int) str
+
+def around : Builtin.Around := { self := some (.cls (.engine Front.Word.Node) []) }
+
+#eval show IO Unit from do
+  let mut forms := 0
+  let mut found := []
+  let signals : List (List Ty) := [[], [int], [str], [int, str], [str, .cls (.engine Front.Word.Node) [], .variant]]
+  let words := (List.range Front.words.size).map UInt32.ofNat
+  let sources : List (Ty × Builtin.Around) :=
+    signals.flatMap (fun ps => [(.signal () ps, {}), (.signal () ps, { target := around.self })]) ++
+    [int, str, .void, .option str].flatMap (fun r => [(.task r, around), (.task r, {})]) ++
+    [fn [] .void, fn [int, str] int, Ty.mkFunc true [int] [] none str, loose, Ty.mkFunc false [int] [int] none .void].map (·, {}) ++
+    [fn [] int, fn [str, str] .void, Ty.mkFunc true [str] [] none str].map (·, { argument := some (.array str) })
+  for (t, around) in sources do
+    for w in words do
+      let (e, n) := wrongAt s!"{kindOf t}.{Front.words.getD w.toNat "?"}" (Builtin.methods t w around) [[]] (List.range 5)
+      found := found ++ e
+      forms := forms + n
+  for argument in ([.signal () [], .signal () [int], .signal () [str], .signal () [int, str]] : List Ty) do
+    for w in words do
+      let (e, n) := wrongAt s!"Task.{Front.words.getD w.toNat "?"}" (Builtin.statics .task w { argument := some argument })
+        [[], [int], [str], [.void]] [1]
+      found := found ++ e
+      forms := forms + n
+  unless found.isEmpty do throw (.userError ("\n".intercalate found.eraseDups))
+  IO.println s!"{forms} forms of signals, tasks and functions"
+
+/-- The code of the only entry, at so many arguments. -/
+def codeOf (es : List Builtin.Entry) (given : Nat) : String :=
+  match es with
+  | [e] => match e.form [] given with
+    | some f => ((CoreE.EProgram.print (written (f.run names .none)).1).splitOn "f(ctx").getLastD ""
+    | none => "no form"
+  | _ => "not one entry"
+
+-- Two values go into the tuple that the signal delivers.
+#guard ((codeOf (Builtin.methods (.signal () [int, str]) Front.Word.emit) 2).splitOn "op[make (int, String)]").length == 2
+-- What the call leaves out is said by the arm of the sum, and the tail is a part of the last.
+#guard ((codeOf (Builtin.methods loose Front.Word.call) 1).splitOn " A1](").length == 2
+#guard ((codeOf (Builtin.methods loose Front.Word.call) 4).splitOn " A2](").length == 2
+#guard codeOf (Builtin.methods loose Front.Word.call) 0 == "no form"
+#guard (Builtin.methods (fn [int] int) Front.Word.callv { argument := some (.array str) }).isEmpty
+#guard (Builtin.methods (.task int) Front.Word.detach).map (·.extra) == [some .self]
+#guard (Builtin.methods (.signal () [int]) Front.Word.connect { target := some int }).map (·.extra) == [some .target]
+-- A task that waits for two values gives a record, which is their tuple in Core-E.
+#guard (Builtin.statics .task Front.Word.of { argument := some (.signal () [int, str]), names := [4, 5] }).map (·.result []) ==
+  [.task (.record [4, 5] [int, str])]
+#guard ((codeOf (Builtin.statics .task Front.Word.of { argument := some (.signal () [int, str]), names := [4, 5] }) 1).splitOn
+  "-> (Task[(int, String)])").length == 2
+#guard (Builtin.statics .task Front.Word.any).map (·.result [int]) == [.task int, .task int]
+
 /-! ## The engine's API -/
 
 /-- A function that takes values of the types `ps` and gives an `r`, as C++ would say it. -/
