@@ -35,6 +35,12 @@ Examples for the lookup of names, worked out from docs/spec 02 §2.1.4, §2.3, �
     interface Shape:
         func area() -> int
     interface Solid extends Shape: pass
+    pub class Broken[Q] extends Nowhere:     # there is no Nowhere: reported at this line
+        pub var mine: int
+        static func calm(): ...
+        func act(): ...
+        class Kid:
+            func play(): ...
 
     class_name Other                             # file 3
     func h(): ...
@@ -51,7 +57,7 @@ def names : List String :=
   ["Object", "RefCounted", "Node", "Base", "Main", "Other", "hp", "secret", "made", "MAX", "hit", "_init", "count",
    "total", "LIMIT", "RED", "BLUE", "Inner", "own", "run", "S", "x", "f", "of", "pick", "T", "Deep", "g", "Dir", "UP",
    "LEFT", "UPLEFT", "Stack", "E", "top", "Ints", "Shape", "area", "Solid", "h", "name", "READY", "Input", "sin", "Game",
-   "nowhere", "new", "len", "PI", "Some", "int", "PackedScene"]
+   "nowhere", "new", "len", "PI", "Some", "int", "PackedScene", "Broken", "Q", "mine", "calm", "act", "Kid", "play"]
 
 def n (s : String) : NameId := .ofNat (names.idxOf s)
 
@@ -94,6 +100,12 @@ def decls : List (DeclId × Decl) :=
    (⟨2, 25⟩, d .iface (2, 0) "Shape"),
    (⟨2, 26⟩, { d .func (2, 25) "area" with typed := true }),
    (⟨2, 27⟩, d .iface (2, 0) "Solid"),
+   (⟨2, 28⟩, { d .cls (2, 0) "Broken" with pub := true, typeParams := [n "Q"] }),
+   (⟨2, 29⟩, { d .var (2, 28) "mine" with pub := true, typed := true }),
+   (⟨2, 30⟩, { d .func (2, 28) "calm" with static := true, body := true }),
+   (⟨2, 31⟩, { d .func (2, 28) "act" with body := true }),
+   (⟨2, 32⟩, d .cls (2, 28) "Kid"),
+   (⟨2, 33⟩, { d .func (2, 32) "play" with body := true }),
    (⟨3, 0⟩, { kind := .cls, parent := none, name := some (n "Other") }),
    (⟨3, 1⟩, { d .func (3, 0) "h" with body := true })]
 
@@ -136,6 +148,7 @@ def item : (i : Item) → i.Ans
     if c = ⟨1, 0⟩ ∨ c = ⟨2, 21⟩ then some ⟨engine "Node", []⟩
     else if c = ⟨2, 0⟩ ∨ c = ⟨2, 15⟩ then some ⟨.script ⟨1, 0⟩, []⟩
     else if c = ⟨2, 24⟩ then some ⟨.script ⟨2, 21⟩, [.builtin .int]⟩
+    else if c = ⟨2, 28⟩ then none
     else some ⟨engine "RefCounted", []⟩
   | .iface i => if i = ⟨2, 27⟩ then ⟨{ parents := [⟨⟨2, 25⟩, []⟩], depth := 1 }, false⟩ else ⟨{ parents := [], depth := 0 }, false⟩
   | .params _ => ⟨[{}], false⟩
@@ -148,6 +161,8 @@ def view : DeclView := ⟨fact, item⟩
 inductive Is where
   | thing (t : Thing)
   | err (code : String)
+  /-- No answer and no report: it rests on what the call for the item reports. -/
+  | rests (i : Item)
   | other
   deriving DecidableEq
 
@@ -155,6 +170,7 @@ def run (j : Judge St Thing) : Is :=
   match j.run view {} with
   | (.ok t, []) => .thing t
   | (.error _, [e]) => .err e.issue.code
+  | (.error (.item i), []) => .rests i
   | _ => .other
 
 /-- In the code of `d`. -/
@@ -249,6 +265,44 @@ def decl (f p : UInt32) (args : List View := []) : Is := .thing (.decl ⟨f, p�
 #guard of h (.decl ⟨2, 21⟩ []) "new" =
   .thing (.new ⟨.script ⟨2, 21⟩, [.param ⟨⟨2, 21⟩, 0⟩], some (⟨2, 23⟩, [.param ⟨⟨2, 21⟩, 0⟩])⟩)
 #guard of h (.decl ⟨3, 0⟩ []) "new" = .thing (.new ⟨.script ⟨3, 0⟩, [], none⟩)
+
+/-! In a class whose base has an error, which is reported at its `extends`. What is
+found before the base is asked is found all the same. Every other name can be one of the
+base, also one that stands further out, so nothing is said of it: a report could turn
+out wrong once the base is mended, and so could an answer (§2.3 point 4). -/
+
+def act : DeclId := ⟨2, 31⟩
+def play : DeclId := ⟨2, 33⟩
+def noBase : Is := .rests (.base ⟨2, 28⟩)
+def broken : View := .cls (.script ⟨2, 28⟩) [int]
+
+-- Its own members, with `self` and without. (A type parameter comes after the members,
+-- §2.3 point 6, so the base may have a member of that name.)
+#guard alone act "mine" = decl 2 29 [.param ⟨⟨2, 28⟩, 0⟩]
+#guard alone act "calm" = decl 2 30 [.param ⟨⟨2, 28⟩, 0⟩]
+#guard alone act "mine" (self := false) = .err "no_self"
+#guard alone act "Q" = noBase
+-- Found nowhere, in Main around it, or outside every class.
+#guard alone act "nowhere" = noBase
+#guard alone act "LIMIT" = noBase
+#guard alone act "count" = noBase
+#guard alone act "Node" = noBase
+#guard alone act "PI" = noBase
+-- A function that is called by name goes before every member, so the base is not asked.
+#guard called "len" = some (.language "len")
+-- In a class in it: its own names, then those of Broken, then the base of Broken.
+#guard alone play "play" = decl 2 33 [.param ⟨⟨2, 28⟩, 0⟩]
+#guard alone play "calm" = decl 2 30 [.param ⟨⟨2, 28⟩, 0⟩]
+#guard alone play "nowhere" = noBase
+-- After a dot, of the type, and of `super`.
+#guard dot h broken "mine" = decl 2 29 [int]
+#guard dot h broken "nowhere" = noBase
+#guard of h (.decl ⟨2, 28⟩ []) "nowhere" = noBase
+#guard of h (.decl ⟨2, 28⟩ []) "new" = noBase
+#guard run (above (site act) 0 (n "mine")) = noBase
+-- The rest of the project does not notice.
+#guard alone pick "nowhere" = .err "undeclared"
+#guard alone pick "Broken" = .thing (.type (.decl ⟨2, 28⟩ []))
 
 -- `super`.
 #guard run (above (site pick) 0 (n "hp")) = decl 1 1
