@@ -1,5 +1,6 @@
 import Front.Proof.Common
 import Types.Proof.Members
+import Types.Proof.Dec.Meet
 
 /-
 When two types of objects exclude each other, no repair of an error elsewhere
@@ -1013,10 +1014,8 @@ theorem scopeMeets_same {Δ : Env} (e : cleanEnv Δ v = true) (k : scopeMeets Δ
   rw [← basesMeet_same h (f hu) (f hu')]
   exact k p hp u hu u' hu'
 
-/-- For `Judge.demand`: where nothing stands in the way, a no stays a no. `decides`
-is what problem P43 proves of `canMeet`. -/
-theorem mayMeet_no (decides : ∀ H, Shaped H → ∀ Δ s t, canMeet H Δ s t = true ↔ CanMeet H Δ s t) {Δ : Env}
-    {s t : Ty} (n : mayMeet Δ s t v = false) : mayMeet Δ s t w = false := by
+/-- For `Judge.demand`: where nothing stands in the way, a no stays a no. -/
+theorem mayMeet_no {Δ : Env} {s t : Ty} (n : mayMeet Δ s t v = false) : mayMeet Δ s t w = false := by
   simp only [mayMeet, meetOpen, Bool.or_eq_false_iff, Bool.not_eq_false', Bool.and_eq_true] at n ⊢
   obtain ⟨⟨⟨⟨e, m⟩, a⟩, b⟩, n⟩ := n
   have oa := openUp_sound h _ _ a
@@ -1025,8 +1024,8 @@ theorem mayMeet_no (decides : ∀ H, Shaped H → ∀ Δ s t, canMeet H Δ s t =
   · rw [← steps_same h (clean_low oa.1)]; exact openUp_same h _ _ a
   · rw [← steps_same h (clean_low ob.1)]; exact openUp_same h _ _ b
   · refine Bool.eq_false_iff.mpr fun c => Bool.eq_false_iff.mp n ?_
-    exact (decides _ h.shaped.1 _ _ _).mpr
-      (canMeet_back h (cleanEnv_sound e) oa ob ((decides _ h.shaped.2 _ _ _).mp c))
+    exact (canMeet_iff h.shaped.1 _ _ _).mpr
+      (canMeet_back h (cleanEnv_sound e) oa ob ((canMeet_iff h.shaped.2 _ _ _).mp c))
 
 end
 

@@ -78,3 +78,14 @@ class Asks:
 	func f(x: Broken):
 class Gives extends Asks:
 	func f(x: Node):
+class Maps[T]:
+	func map[U](f: func(T) -> U) -> Array[U]:
+	func pick[U: Node](x: U) -> U:
+	func plain(x: T) -> T:
+class MapsInt extends Maps[int]:
+	func map[V](f: func(int) -> V) -> Array[V]:
+	func pick[V](x: V) -> V:
+class MapsWrong extends Maps[int]:
+	func map[V, W](f: func(int) -> V) -> Array[V]: #! override
+	func pick[V: Node2D](x: V) -> V: #! override
+	func plain[V](x: int) -> int: #! override

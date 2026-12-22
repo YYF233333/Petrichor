@@ -57,7 +57,7 @@ above it once, those of the engine too. Only an instance method can have it agai
 has to do what the one above promises; a method of the engine only if it is virtual. Nothing of
 this holds for `_init` and `_static_init`, which each class has for itself. A second member of
 the name in the class has its error for that. -/
-def above_2_2_2 (p43 : Decided) (d : DeclId) (e : Decl) : J σ Unit := do
+def above_2_2_2 (d : DeclId) (e : Decl) : J σ Unit := do
   let some n := e.name | return
   let some c ← scopeOf e | return
   if !(← decl? c).any (·.kind == .cls) then return
@@ -69,15 +69,15 @@ def above_2_2_2 (p43 : Decided) (d : DeclId) (e : Decl) : J σ Unit := do
   | some (.script m o args) =>
     let there := [.code (← placeOf m)]
     let some p := o.parent | return
-    if isInstance e && isInstance o then does p43 c n mine ⟨.script p m o, ← argsAt p args⟩ at_ there
+    if isInstance e && isInstance o then does c n mine ⟨.script p m o, ← argsAt p args⟩ at_ there
     else .refuse (.inherited n) at_ there
   | some (.host _ m) =>
-    if isInstance e && isVirtual m then does p43 c n mine ⟨.host m, []⟩ at_ []
+    if isInstance e && isVirtual m then does c n mine ⟨.host m, []⟩ at_ []
     else .refuse (.inherited n) at_
   | none =>
     if isInstance e then
       let s ← text n
-      if let some h := hooks.lookup s then does p43 c n mine ⟨.fixed h, []⟩ at_ []
+      if let some h := hooks.lookup s then does c n mine ⟨.fixed h, []⟩ at_ []
 where
   isVirtual : HostMember → Bool
     | .method f => f.virtual && !f.static

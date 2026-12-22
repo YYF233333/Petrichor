@@ -1,4 +1,5 @@
 import Front.Check.Toy
+import Front.Check.Legal
 import Front.Message
 import Std.Data.HashMap
 
@@ -12,10 +13,6 @@ nothing waits any more. What the call for a value would tell is read off a liter
 -/
 
 open Types Front Check Check.Toy
-
-/-- Until problem P43 is solved. `satisfies` and `canMeet` answer `false` to everything, so no
-example can have a method with type parameters of its own that overrides or serves another. -/
-theorem p43 : Decided := sorry
 
 def dir : System.FilePath := ".." / "tests" / "front" / "decl"
 
@@ -181,7 +178,11 @@ def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
       match (number_2_1_4_1 (σ := Unit) c).run v () with
       | (.ok n, ds) => (.value (.int n), ds)
       | (.error _, ds) => (.failed, ds)
-  | .legal _ => (true, [])
+  | .legal d =>
+    let a := solveLegal v d m.source.head
+    -- `wfTy` and `wfEnv` have no definition before problem P49, so it doubts every answer.
+    let ds := a.diags.filter fun d => !(d.issue matches .internal _)
+    (ds.isEmpty && a.because.isEmpty, ds)
   | _ => (default, [])
 
 def known : Known := Id.run do
@@ -210,7 +211,7 @@ def reports (v : DeclView) : List Out.Diag :=
   w.made.flatMap fun m =>
     if m.id.file == 0 then [] else
     let own := w.items.filter fun i => i.owner == m.id && !(i matches .alias _ (some _))
-    own.flatMap (fun i => (work v m i).2) ++ ((declaration p43 m.id m.decl m.source).run v ()).2
+    own.flatMap (fun i => (work v m i).2) ++ ((declaration m.id m.decl m.source).run v ()).2
 
 end World
 

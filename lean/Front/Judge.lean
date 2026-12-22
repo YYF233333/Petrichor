@@ -68,6 +68,12 @@ instance {σ τ : Type} [Info σ] [Info τ] : Info (σ × τ) where
   refl s := ⟨Info.refl s.1, Info.refl s.2⟩
   trans h k := ⟨Info.trans h.1 k.1, Info.trans h.2 k.2⟩
 
+/-- Where nothing is remembered from one judgement to the next. -/
+instance : Info Unit where
+  le _ _ := True
+  refl _ := trivial
+  trans _ _ := trivial
+
 /-- Every report of `a` is in `b`, by its key. -/
 def fewer (a b : List Diag) : Prop := ∀ d ∈ a, ∃ e ∈ b, e.key = d.key
 

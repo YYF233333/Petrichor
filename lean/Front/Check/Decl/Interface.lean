@@ -67,15 +67,15 @@ def needsIn (is : List IfaceApp) (ids : List TypeParamId) (args : List View) : J
 def noneServes (c : DeclId) (ms : List SaidAt) (v : DeclView) : Bool :=
   !ms.isEmpty && ms.all fun a => ms.any fun b => (shortOf c a b v).isSome
 
-theorem noneServes_no (p43 : Decided) {c : DeclId} {ms : List SaidAt} {v w : DeclView} (h : v.Mends w)
+theorem noneServes_no {c : DeclId} {ms : List SaidAt} {v w : DeclView} (h : v.Mends w)
     (n : noneServes c ms v = true) : noneServes c ms w = true := by
   simp only [noneServes, Bool.and_eq_true, List.all_eq_true, List.any_eq_true] at n ⊢
-  exact ⟨n.1, fun a m => let ⟨b, k, s⟩ := n.2 a m; ⟨b, k, shortOf_no p43 h s⟩⟩
+  exact ⟨n.1, fun a m => let ⟨b, k, s⟩ := n.2 a m; ⟨b, k, shortOf_no h s⟩⟩
 
 /-- §2.1.3.2: where the parents of an interface ask for different things under one name, one
 of these does for all, or the interface says itself what does. What it says itself does for
 each parent. -/
-def parents_2_1_3_2 (p43 : Decided) (d : DeclId) (e : Decl) : J σ Unit := do
+def parents_2_1_3_2 (d : DeclId) (e : Decl) : J σ Unit := do
   if e.kind != .iface then return
   let ids ← paramsAt d
   let own ← ownNeeds d (ids.map .param)
@@ -86,7 +86,7 @@ def parents_2_1_3_2 (p43 : Decided) (d : DeclId) (e : Decl) : J σ Unit := do
       let rs := above.filter (·.name == n)
       match own.find? (·.name == n) with
       | some m => .each <| rs.map fun r => do
-          does p43 d n ⟨.script d m.member m.decl, []⟩ (← r.said) (← placeOf m.member) [.code (← placeOf r.member)]
+          does d n ⟨.script d m.member m.decl, []⟩ (← r.said) (← placeOf m.member) [.code (← placeOf r.member)]
       | none =>
         let said ← rs.mapM Need.said
         let also ← rs.mapM fun r => return Stand.code (← placeOf r.member)
@@ -95,7 +95,7 @@ def parents_2_1_3_2 (p43 : Decided) (d : DeclId) (e : Decl) : J σ Unit := do
             split at k
             · rename_i s
               cases k
-              exact ⟨_, by rw [ite_eq_left (noneServes_no p43 h s)], rfl⟩
+              exact ⟨_, by rw [ite_eq_left (noneServes_no h s)], rfl⟩
             · cases k)
           at_
 
@@ -138,12 +138,12 @@ def Lack.is (c : DeclId) (v : DeclView) (l : Lack) : Bool :=
   | none => true
   | some (mine, theirs) => (shortOf c mine theirs v).isSome
 
-theorem Lack.is_no (p43 : Decided) {c : DeclId} {v w : DeclView} (h : v.Mends w) {l : Lack} (n : l.is c v = true) :
+theorem Lack.is_no {c : DeclId} {v w : DeclView} (h : v.Mends w) {l : Lack} (n : l.is c v = true) :
     l.is c w = true := by
   unfold Lack.is at n ⊢
   split
   · rfl
-  · rename_i e; simp only [e] at n; exact shortOf_no p43 h n
+  · rename_i e; simp only [e] at n; exact shortOf_no h n
 
 /-- What a class leaves open of `ls`. -/
 def openOf (c : DeclId) (ls : List Lack) (v : DeclView) : Option (Issue × List Stand) :=
@@ -151,7 +151,7 @@ def openOf (c : DeclId) (ls : List Lack) (v : DeclView) : Option (Issue × List 
   | [] => none
   | l :: ls => some (.unimplemented ((l :: ls).map (·.name)).eraseDups, (l :: ls).map fun l => .code l.at_)
 
-theorem openOf_no (p43 : Decided) {c : DeclId} {ls : List Lack} {v w : DeclView} (h : v.Mends w) (x : Issue × List Stand)
+theorem openOf_no {c : DeclId} {ls : List Lack} {v w : DeclView} (h : v.Mends w) (x : Issue × List Stand)
     (n : openOf c ls v = some x) : ∃ y, openOf c ls w = some y ∧ y.1.code = x.1.code := by
   unfold openOf at n ⊢
   split at n
@@ -159,7 +159,7 @@ theorem openOf_no (p43 : Decided) {c : DeclId} {ls : List Lack} {v w : DeclView}
   · rename_i l _ s
     cases n
     have m := List.mem_filter.mp (s ▸ List.mem_cons_self : l ∈ ls.filter (·.is c v))
-    have m : l ∈ ls.filter (·.is c w) := List.mem_filter.mpr ⟨m.1, Lack.is_no p43 h m.2⟩
+    have m : l ∈ ls.filter (·.is c w) := List.mem_filter.mpr ⟨m.1, Lack.is_no h m.2⟩
     obtain ⟨_, _, e⟩ := List.exists_cons_of_ne_nil (List.ne_nil_of_mem m)
     rw [e]
     exact ⟨_, rfl, rfl⟩
@@ -168,7 +168,7 @@ theorem openOf_no (p43 : Decided) {c : DeclId} {ls : List Lack} {v w : DeclView}
 for, and a body for each method that a class above it left without, or it is `@abstract`. The
 error stands at the class for what is missing, and for a member that a class above has and that
 does not serve; at the member, if the class has one itself that does not. -/
-def serves_2_1_3_3 (p43 : Decided) (d : DeclId) (e : Decl) : J σ Unit := do
+def serves_2_1_3_3 (d : DeclId) (e : Decl) : J σ Unit := do
   if e.kind != .cls then return
   let args := (← paramsAt d).map .param
   let all ← openAbove (← walkBound) d args
@@ -196,12 +196,12 @@ def serves_2_1_3_3 (p43 : Decided) (d : DeclId) (e : Decl) : J σ Unit := do
         let isPub ← isPublic x
         if o == d then
           let at_ ← placeOf m
-          own := own ++ [if isPub then does p43 d r.name mine theirs at_ [.code asked]
+          own := own ++ [if isPub then does d r.name mine theirs at_ [.code asked]
             else .refuse (.override r.name .pub) at_ [.code asked]]
         else if !(all.take (i + 1)).any fun a => a.1 == o then
           lacks := lacks ++ [⟨r.name, asked, if isPub then some (mine, theirs) else none⟩]
   let ls := if mayLeave then [] else lacks
-  .each (own ++ [.refuted (openOf d ls) (openOf_no p43) (← placeOf d)])
+  .each (own ++ [.refuted (openOf d ls) (openOf_no) (← placeOf d)])
 
 end
 

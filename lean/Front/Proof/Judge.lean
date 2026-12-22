@@ -237,10 +237,7 @@ def demands (t : Ty) : Move (Table Unit Unit) :=
 #guard ((demands (.struct_ Front.Sample.s [])).run legal fun _ => .ok ()).2 = []
 #guard ((demands nodeTy).run legal fun _ => .ok ()).2.map (·.issue) = [.lacks nodeTy .ord]
 
-/-! ## Two types of objects
-
-`canMeet` has no definition yet (`lean/Types/Dec/Meet.lean`), so what is tried
-here is when it is asked. -/
+/-! ## Two types of objects -/
 
 section
 open Front.Sample (base child d broken main app)
@@ -251,6 +248,8 @@ private def obj (d : DeclId) : Ty := .cls (.script d) []
 private def below (a b : DeclId) : Env := [⟨⟨main, 0⟩, { uppers := [.cls (app (.script a)), .cls (app (.script b))] }⟩]
 
 #guard Front.meetOpen [] (obj d) (obj base) legal
+#guard Front.mayMeet [] (obj d) (obj base) legal
+#guard !Front.mayMeet [] (obj child) (obj base) legal
 -- Nothing is said of `Broken`, whose base is not found.
 #guard !Front.meetOpen [] (obj broken) (obj base) legal
 #guard legal.known [] (.prop (obj d) none) matches .prop ..
