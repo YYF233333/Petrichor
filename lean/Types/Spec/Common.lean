@@ -12,7 +12,8 @@ namespace Types
 type it gets. A lambda, a call and a constructor with fields have a type by
 the time they get here. A conditional contributes each of its arms as a
 source, inside `Some`, `Ok` and `Err` too, since all sources of a group are
-collected at once (03:95). -/
+collected at once (03:95): `Some(a if c else b)` is `Some(a) if c else Some(b)`
+(03:78). -/
 inductive Src where
   | val (o : Origin) (t : Ty)
   /-- `None` or `null`. -/
@@ -27,10 +28,16 @@ inductive Src where
 /-- Layers of `Option` that a source needs, and what lies inside them, if it
 says anything about it (03:97). -/
 def Src.peel : Src → Nat × Option Src
-  | .val o t => (t.peel.1, Option.some (.val (if t.peel.1 = 0 then o else {}) t.peel.2))
+  | .val o t => (t.peel.1, Option.some (.val o t.peel.2))
   | .none => (1, Option.none)
   | .some s => (s.peel.1 + 1, s.peel.2)
   | s => (0, Option.some s)
+
+/-- What is known of the value inside `Some`s. -/
+def Src.origin : Src → Origin
+  | .val o _ => o
+  | .some s => s.origin
+  | _ => {}
 
 /-- A literal or `Ok` / `Err`, which looks for its shape inside the target's
 layers of `Option` (03:79-80). -/
@@ -74,6 +81,18 @@ def TyN.isClass {N : Type} : TyN N → Bool
   | .packedScene t => t.isClass
   | _ => false
 
+def Upper.isClass : Upper → Bool
+  | .cls _ => true
+  | .iface _ => false
+
+/-- What counts as a class among sources: also a type parameter with a class
+among its constraints, and a scene whose root counts as one (03:103). -/
+def Ty.classLike (Δ : Env) : Ty → Bool
+  | .cls _ _ => true
+  | .packedScene t => Ty.classLike Δ t
+  | .param p => (Δ.bound? p).any (·.uppers.any Upper.isClass)
+  | _ => false
+
 def Ty.isFunc : Ty → Bool
   | .func .. => true
   | _ => false
@@ -99,7 +118,8 @@ inductive Fits (H : Hier) (Δ : Env) : Src → Ty → Prop where
   /-- The target is not nullable, so `Some(e)` first gets a type without it
   (03:78). -/
   | someAlone {g : Src} {s t : Ty} {k : ConvKind} :
-      (∀ u, t ≠ .option u) → Common H Δ [.some g] s → Conv H Δ {} s t k → Fits H Δ (.some g) t
+      (∀ u, t ≠ .option u) → Common H Δ [.some g] s → Conv H Δ g.origin s t k →
+      Fits H Δ (.some g) t
   | inside {g : Src} {t : Ty} : g.isNew = true → Fits H Δ g t → Fits H Δ g (.option t)
   | array {es : List Src} {t : Ty} : (∀ e ∈ es, Fits H Δ e t) → Fits H Δ (.array es) (.array t)
   | packed {es : List Src} {b c : Builtin} :
@@ -168,13 +188,14 @@ inductive Inside (H : Hier) (Δ : Env) : List Src → Ty → Prop where
   /-- Step 4, only classes: the nearest class above all. An interface that all
   of them implement does not count. -/
   | classes {gs : List Src} {ts : List Ty} {t : Ty} :
-      Src.types gs ts → ¬ SameType ts → (∀ s ∈ ts, s.isClass = true) →
+      Src.types gs ts → ¬ SameType ts → (∀ s ∈ ts, s.classLike Δ = true) →
       IsLeast (Sub H Δ) (fun u => u.isClass = true ∧ ∀ s ∈ ts, Sub H Δ s u) t →
       Inside H Δ gs t
-  /-- Step 4, with an interface or a type parameter among them: the one type
-  above all that is below every other such type. -/
+  /-- Step 4, with an interface among them, or a type parameter that is only
+  known to be below interfaces: the one type above all that is below every
+  other such type. -/
   | nominal {gs : List Src} {ts : List Ty} {t : Ty} :
-      Src.types gs ts → ¬ SameType ts → (∀ s ∈ ts, IsObject Δ s) → (∃ s ∈ ts, s.isClass = false) →
+      Src.types gs ts → ¬ SameType ts → (∀ s ∈ ts, IsObject Δ s) → (∃ s ∈ ts, s.classLike Δ = false) →
       IsLeast (Sub H Δ) (fun u => ∀ s ∈ ts, Sub H Δ s u) t → Inside H Δ gs t
   /-- Step 5: every task has to go up to the result without a change. -/
   | tasks {gs : List Src} {rs : List Ty} {t : Ty} :

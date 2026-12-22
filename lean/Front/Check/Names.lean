@@ -96,7 +96,7 @@ def scopes (v : DeclView) (p : Site) : List Scope :=
     scopesIn v true (v.around p.decl)
 
 /-- A type without signals of its own, as a view. -/
-def plain (t : Ty) : View := Ty.named [] t
+def plain (t : Ty) : View := t.unnamed
 
 /-- The arguments `as` that a declaration writes for one above it, where its own
 parameters `ps` stand for `args`. -/

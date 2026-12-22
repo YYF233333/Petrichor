@@ -1,5 +1,5 @@
 import Types.Spec.Common
-import Types.Proof.Order
+import Types.Proof.Bounds
 
 /-
 A group of sources has at most one common type (03:94-105), so the steps can
@@ -14,7 +14,7 @@ inductive SrcCat where
   | other
   deriving DecidableEq
 
-def Ty.cat (H : Hier) : Ty → SrcCat
+def Ty.cat (H : Hier) (Δ : Env) : Ty → SrcCat
   | .array _ | .builtin .bareArray => .arrT
   | .dict _ _ | .builtin .bareDict => .dctT
   | .result _ _ => .res
@@ -27,44 +27,45 @@ def Ty.cat (H : Hier) : Ty → SrcCat
   | .builtin .string | .builtin .stringName | .builtin .nodePath => .txt
   | .builtin b => if b.elem?.isSome then .arrT else .other
   | .cls _ _ => .cls
-  | .packedScene t => if t.isClass then .cls else .nom
-  | .iface _ _ | .param _ => .nom
+  | .packedScene t => if Ty.classLike Δ t then .cls else .nom
+  | .param p => if Ty.classLike Δ (.param p) then .cls else .nom
+  | .iface _ _ => .nom
   | .task _ => .tsk
   | .settled _ => .stl
   | .func .. => .fn
   | .variant => .var
   | _ => .other
 
-def Src.cat (H : Hier) : Src → SrcCat
-  | .val _ t => t.cat H
+def Src.cat (H : Hier) (Δ : Env) : Src → SrcCat
+  | .val _ t => t.cat H Δ
   | .array _ => .arr
   | .dict _ _ => .dct
   | .ok _ | .err _ => .res
   | _ => .other
 
-theorem cat_arrayLike {H t} (h : Ty.isArrayLike t = true) : t.cat H = .arrT := by
+theorem cat_arrayLike {H Δ t} (h : Ty.isArrayLike t = true) : t.cat H Δ = .arrT := by
   cases t <;> simp [Ty.isArrayLike] at h <;> try rfl
   rename_i b; cases b <;> simp_all [Builtin.elem?, Ty.cat]
-theorem cat_dictLike {H t} (h : Ty.isDictLike t = true) : t.cat H = .dctT := by
+theorem cat_dictLike {H Δ t} (h : Ty.isDictLike t = true) : t.cat H Δ = .dctT := by
   cases t <;> simp [Ty.isDictLike] at h <;> try rfl
   rename_i b; cases b <;> simp_all [Ty.cat]
-theorem cat_num {H t} (h : Hier.isNumeric H t = true) : t.cat H = .num := by
+theorem cat_num {H Δ t} (h : Hier.isNumeric H t = true) : t.cat H Δ = .num := by
   cases t <;> simp [Hier.isNumeric, Ty.isNumber] at h
   · rename_i b; cases b <;> simp_all [Ty.cat]
   · simp [Ty.cat, h]
-theorem cat_vec {H : Hier} {t : Ty} {i f : Builtin} (p : (i, f) ∈ vectorPairs) (h : t = .builtin i
-    ∨ t = .builtin f) : t.cat H = .vec i := by
+theorem cat_vec {H : Hier} {Δ : Env} {t : Ty} {i f : Builtin} (p : (i, f) ∈ vectorPairs) (h : t = .builtin i
+    ∨ t = .builtin f) : t.cat H Δ = .vec i := by
   simp only [vectorPairs, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at p
   rcases p with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
     rcases h with rfl | rfl <;> rfl
-theorem cat_txt {H t} (h : Ty.isTextOrPath t = true) : t.cat H = .txt := by
+theorem cat_txt {H Δ t} (h : Ty.isTextOrPath t = true) : t.cat H Δ = .txt := by
   cases t <;> simp [Ty.isTextOrPath] at h
   rename_i b; cases b <;> simp_all [Ty.cat]
-theorem cat_cls {H} {t : Ty} (h : t.isClass = true) : t.cat H = .cls := by
-  cases t <;> simp [TyN.isClass] at h <;> simp [Ty.cat, h]
-theorem cat_nom {H Δ} {t : Ty} (h : IsObject Δ t) (n : t.isClass = false) : t.cat H = .nom := by
-  cases t <;> simp [IsObject, TyN.isClass] at h n <;> simp [Ty.cat, n]
-theorem cat_fn {H t} (h : Ty.isFunc t = true) : t.cat H = .fn := by
+theorem cat_cls {H Δ} {t : Ty} (h : t.classLike Δ = true) : t.cat H Δ = .cls := by
+  cases t <;> simp only [Ty.classLike, Bool.false_eq_true] at h <;> simp [Ty.cat, Ty.classLike, h]
+theorem cat_nom {H Δ} {t : Ty} (h : IsObject Δ t) (n : t.classLike Δ = false) : t.cat H Δ = .nom := by
+  cases t <;> simp only [IsObject, Ty.classLike, Bool.true_eq_false] at h n <;> simp [Ty.cat, Ty.classLike, n]
+theorem cat_fn {H Δ t} (h : Ty.isFunc t = true) : t.cat H Δ = .fn := by
   cases t <;> simp [Ty.isFunc] at h; rfl
 
 /-- Which step, told by the categories. -/
@@ -153,9 +154,9 @@ def GroupIs (H : Hier) (Δ : Env) (C : List Src → Ty → Prop) (gs : List Src)
   | .vectors => ∃ ts i f, Src.types gs ts ∧ (i, f) ∈ vectorPairs ∧
       (∀ t ∈ ts, t = .builtin i ∨ t = .builtin f) ∧ t = .builtin f
   | .texts => ∃ ts, Src.types gs ts ∧ (∀ t ∈ ts, t.isTextOrPath = true) ∧ t = .builtin .string
-  | .classes => ∃ ts, Src.types gs ts ∧ (∀ s ∈ ts, s.isClass = true) ∧
+  | .classes => ∃ ts, Src.types gs ts ∧ (∀ s ∈ ts, s.classLike Δ = true) ∧
       IsLeast (Sub H Δ) (fun u => u.isClass = true ∧ ∀ s ∈ ts, Sub H Δ s u) t
-  | .nominal => ∃ ts, Src.types gs ts ∧ (∀ s ∈ ts, IsObject Δ s) ∧ (∃ s ∈ ts, s.isClass = false) ∧
+  | .nominal => ∃ ts, Src.types gs ts ∧ (∀ s ∈ ts, IsObject Δ s) ∧ (∃ s ∈ ts, s.classLike Δ = false) ∧
       IsLeast (Sub H Δ) (fun u => ∀ s ∈ ts, Sub H Δ s u) t
   | .tasks => ∃ (rs : List Ty) (u : Ty), Src.types gs (rs.map .task) ∧ C (rs.map (.val {})) u ∧ t =
       .task u
@@ -187,9 +188,9 @@ theorem mem_typed {gs : List Src} {ts : List Ty} (h : Src.types gs ts) {t : Ty} 
 
 theorem GroupIs.sees {H : Hier} {Δ : Env} {C : List Src → Ty → Prop} {gs : List Src} {t : Ty} {s :
     GroupStep}
-    (h : GroupIs H Δ C gs t s) : s.sees (gs.map (Src.cat H)) := by
-  have typed {ts : List Ty} {c : SrcCat} (h : Src.types gs ts) (a : ∀ t ∈ ts, t.cat H = c) :
-      ∀ x ∈ gs.map (Src.cat H), x = c := by
+    (h : GroupIs H Δ C gs t s) : s.sees (gs.map (Src.cat H Δ)) := by
+  have typed {ts : List Ty} {c : SrcCat} (h : Src.types gs ts) (a : ∀ t ∈ ts, t.cat H Δ = c) :
+      ∀ x ∈ gs.map (Src.cat H Δ), x = c := by
     simp only [List.mem_map]
     rintro _ ⟨g, m, rfl⟩
     obtain ⟨o, t, rfl, mt⟩ := typed_mem h m
@@ -222,7 +223,7 @@ theorem GroupIs.sees {H : Hier} {Δ : Env} {C : List Src → Ty → Prop} {gs : 
     · simp only [List.mem_map]
       rintro _ ⟨g, mg, rfl⟩
       obtain ⟨o, t, rfl, mt⟩ := typed_mem h mg
-      cases c : t.isClass
+      cases c : t.classLike Δ
       · exact .inr (cat_nom (a t mt) c)
       · exact .inl (cat_cls c)
     · obtain ⟨o, mo⟩ := mem_typed h m
@@ -236,23 +237,23 @@ theorem GroupIs.one {H : Hier} {Δ : Env} {C C' : List Src → Ty → Prop} {gs 
     []) {t t' : Ty} {s s' : GroupStep}
     (h : GroupIs H Δ C gs t s) (h' : GroupIs H Δ C' gs t' s') : s = s' := by
   have nv {C t c} (h : GroupIs H Δ C gs t c) (l : c = .arrayLike ∨ c = .dictLike) : .var ∈ gs.map
-      (Src.cat H) → False := by
+      (Src.cat H Δ) → False := by
     intro m
     obtain ⟨g, m, e⟩ := List.mem_map.mp m
     rcases l with rfl | rfl
     · rcases h.2.2.2 g m with ⟨o, rfl⟩ | ⟨_, rfl⟩
-      · have := cat_arrayLike (H := H) h.1; cases this.symm.trans e
+      · have := cat_arrayLike (H := H) (Δ := Δ) h.1; cases this.symm.trans e
       · cases e
     · rcases h.2.2.2 g m with ⟨o, rfl⟩ | ⟨_, _, rfl⟩
-      · have := cat_dictLike (H := H) h.1; cases this.symm.trans e
+      · have := cat_dictLike (H := H) (Δ := Δ) h.1; cases this.symm.trans e
       · cases e
-  have nd {C t c} (h : GroupIs H Δ C gs t c) (l : c = .arrayLike) : .dct ∈ gs.map (Src.cat H) →
+  have nd {C t c} (h : GroupIs H Δ C gs t c) (l : c = .arrayLike) : .dct ∈ gs.map (Src.cat H Δ) →
       False := by
     intro m
     obtain ⟨g, m, e⟩ := List.mem_map.mp m
     subst l
     rcases h.2.2.2 g m with ⟨o, rfl⟩ | ⟨_, rfl⟩
-    · have := cat_arrayLike (H := H) h.1; cases this.symm.trans e
+    · have := cat_arrayLike (H := H) (Δ := Δ) h.1; cases this.symm.trans e
     · cases e
   refine GroupStep.one (by simpa using n) h.sees h'.sees ?_ ?_
   · rintro c (rfl | rfl) l
@@ -419,7 +420,7 @@ theorem GroupIs.unique {H : Hier} (wf : Shaped H) {Δ : Env} {C : List Src → T
     cases types_inj h h'
     obtain ⟨g, m⟩ := List.exists_mem_of_ne_nil _ ne
     obtain ⟨o, t, rfl, mt⟩ := typed_mem h m
-    have e := (cat_vec (H := H) p (a t mt)).symm.trans (cat_vec p' (a' t mt))
+    have e := (cat_vec (H := H) (Δ := Δ) p (a t mt)).symm.trans (cat_vec p' (a' t mt))
     simp only [SrcCat.vec.injEq] at e
     subst e
     simp only [vectorPairs, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at p p'
@@ -512,4 +513,73 @@ theorem Common.unique {H : Hier} (wf : Shaped H) {Δ : Env} {gs : List Src} {t :
     · intro gs ts t h n a m k; exact go (.funcs h n a m k) fun _ => ⟨.funcs, _, h, a, m, k⟩
     · intro gs v w; exact go (.variant v w) fun _ => ⟨.variant, v, rfl⟩
   exact key
+
+/-! ## The root of a common scene (02:170) -/
+
+/-- What is below `Node` counts as a class: no interface is, and no scene. -/
+theorem below_node {H : Hier} (wf : Shaped H) {Δ : Env} (node : H.nodeId ≠ H.objectId)
+    (apart : ¬ Sub H Δ H.scene H.node) {s : Ty} (h : Sub H Δ s H.node) : s.classLike Δ = true := by
+  have no {i as} : ¬ Sub H Δ (.iface i as) H.node := fun h => by
+    have := above_iface wf _ ⟨_, _, rfl⟩ h
+    simp only [Hier.object, TyN.cls.injEq, ClassRef.engine.injEq, and_true] at this
+    exact node this
+  cases s with
+  | cls => rfl
+  | iface => exact absurd h no
+  | packedScene t =>
+    rcases h.first with e | ⟨_, u, h⟩ | ⟨_, _, _, e, _⟩
+    · cases e
+    · cases u; exact absurd h apart
+    · cases e
+  | param p =>
+    rcases h.first with e | ⟨_, u, h⟩ | ⟨_, _, e, _⟩
+    · cases e
+    · cases u with
+      | @param _ b u e m =>
+        cases u with
+        | cls a => simp only [Ty.classLike, e, Option.any_some, List.any_eq_true]; exact ⟨_, m, rfl⟩
+        | iface a => exact absurd h no
+    · cases e
+  | _ => rcases h.head with e | e <;> first | cases e | exact e.elim
+
+/-- The common type of legal scenes is a legal scene, so no step has to look at
+its root. In an interface's step there is no scene at all: a source with a legal
+root counts as a class. -/
+theorem Inside.root {H : Hier} (wf : Shaped H) {Δ : Env} (node : H.nodeId ≠ H.objectId)
+    (apart : ¬ Sub H Δ H.scene H.node) {gs : List Src} {t : Ty} (h : Inside H Δ gs t)
+    (legal : ∀ o s, .val o s ∈ gs → RootOk H Δ s) : RootOk H Δ t := by
+  cases t with
+  | packedScene r =>
+    have roots {ts : List Ty} (ty : Src.types gs ts) (up : ∀ s ∈ ts, Sub H Δ s (.packedScene r)) :
+        ∀ s ∈ ts, ∃ q, s = .packedScene q ∧ Sub H Δ q H.node := fun s m => by
+      obtain ⟨q, rfl, _⟩ := below_scene (up s m) r rfl
+      obtain ⟨o, mo⟩ := mem_typed ty m
+      exact ⟨q, rfl, legal o _ mo⟩
+    generalize hr : (TyN.packedScene r : Ty) = t at h
+    cases h with
+    | same n a =>
+      obtain ⟨g, m⟩ := List.exists_mem_of_ne_nil _ n
+      have e := a g m
+      cases g <;> simp [Src.ty?] at e
+      subst e; subst hr
+      exact legal _ _ m
+    | arrayLike c | dictLike c => subst hr; cases c
+    | numbers => split at hr <;> cases hr
+    | classes ty _ _ l =>
+      subst hr
+      have := l.2 (.packedScene H.node) ⟨rfl, fun s m => by
+        obtain ⟨q, rfl, k⟩ := roots ty l.1.2 s m
+        exact .scene k⟩
+      obtain ⟨_, e, k⟩ := below_scene this _ rfl
+      cases e; exact k
+    | nominal ty _ _ n l =>
+      subst hr
+      obtain ⟨s, m, c⟩ := n
+      obtain ⟨q, rfl, k⟩ := roots ty l.1 s m
+      have := below_node wf node apart k
+      simp [Ty.classLike, this] at c
+    | funcs _ _ a m => subst hr; have := a _ m; cases this
+    | _ => cases hr
+  | _ => trivial
+
 end Types

@@ -62,10 +62,25 @@ def to (s t : Ty) (Δ : Env := []) (o : Origin := {}) : Option ConvKind := conv 
 #guard to (fn [int]) bareFn = some .toBare
 #guard to (fnAsync [int] int) bareFn = none
 #guard to (sig [int]) bareSig = none
-#guard to (sig [int]) bareSig [] ⟨true⟩ = some .toBare
-#guard to (sig [int]) var [] ⟨true⟩ = some .toVariant
-#guard to (sig [int]) (opt var) [] ⟨true⟩ = some .option
-#guard to (opt (sig [int])) (opt var) [] ⟨true⟩ = none
+-- 06:20, 06:17: `ping`, and `Some(ping)`, of a signal that is open to the host.
+#guard to (sig [int]) bareSig [] ⟨.host⟩ = some .toBare
+#guard to (sig [int]) var [] ⟨.host⟩ = some .toVariant
+#guard to (sig [int]) (opt var) [] ⟨.host⟩ = some .option
+#guard to (opt (sig [int])) var [] ⟨.host⟩ = some .toVariant
+#guard to (opt (sig [int])) (opt var) [] ⟨.host⟩ = some .option
+#guard to (opt (opt (sig [int]))) var [] ⟨.host⟩ = none
+#guard to (opt (sig [int])) bareSig [] ⟨.host⟩ = none
+#guard to (opt (sig [int])) (opt bareSig) [] ⟨.host⟩ = some .option
+#guard to (sig [.task int]) var [] ⟨.host⟩ = none
+#guard to (arr (sig [int])) var [] ⟨.host⟩ = none
+#guard to (sig [int]) var = none
+#guard to (opt (sig [int])) var = none
+#guard to (opt (sig [int])) (opt var) = none
+#guard to (sig [int]) var [] ⟨.hidden⟩ = none
+#guard to (opt (sig [int])) var [] ⟨.hidden⟩ = none
+-- 03:308: each constraint proves its own capability, and no two a third.
+#guard to (opt tx) var (with_ [.native, .nativeKey, .ord]) = none
+#guard to tx var (with_ [.native, .nativeKey, .ord]) = some .toVariant
 #guard to bareArr (arr int) = none
 #guard to var int = none
 
@@ -95,7 +110,12 @@ def eq (s t : Ty) (Δ : Env := []) : Bool := eqable G Δ {} {} s t
 #guard !eq tx var (with_ [])
 #guard eq tx var (with_ [.native])
 #guard !eq (sig [int]) var
-#guard eqable G [] ⟨true⟩ {} (sig [int]) var
+#guard eqable G [] ⟨.host⟩ {} (sig [int]) var
+#guard eqable G [] ⟨.host⟩ {} (opt (sig [int])) var
+#guard eqable G [] {} ⟨.host⟩ var (opt (sig [int]))
+#guard !eqable G [] {} ⟨.host⟩ (sig [int]) var
+#guard !eqable G [] ⟨.hidden⟩ {} (sig [int]) var
+#guard eqable G [] ⟨.hidden⟩ {} (sig [int]) (sig [int])
 #guard !eq .void .void
 
 #guard orderable G [] int flt
@@ -110,8 +130,15 @@ def eq (s t : Ty) (Δ : Env := []) : Bool := eqable G Δ {} {} s t
 #guard orderable G [] (Chain int) (Chain int)
 
 #guard encodes G [] {} (Pair int int)
-#guard !encodes G [] {} (sig [int])
-#guard encodes G [] ⟨true⟩ (sig [int])
+-- 06:115: refused where the signal is known to be hidden, also inside `Some`.
+#guard encodes G [] {} (sig [int])
+#guard encodes G [] {} (opt (sig [int]))
+#guard encodes G [] ⟨.host⟩ (sig [int])
+#guard !encodes G [] ⟨.hidden⟩ (sig [int])
+#guard !encodes G [] ⟨.hidden⟩ (opt (sig [int]))
+#guard !encodes G [] {} (sig [.task int])
+-- 06:121: in a new container the run time finds the signal.
+#guard encodes G [] ⟨.hidden⟩ (arr (sig [int]))
 #guard !encodes G [] {} (.task int)
 
 def as (s t : Ty) (Δ : Env := []) : Option Ty := castsTo G Δ s t
@@ -146,6 +173,15 @@ def as (s t : Ty) (Δ : Env := []) : Option Ty := castsTo G Δ s t
 #guard as (scene Node) (scene Node2D) = some (opt (scene Node2D))
 #guard as (scene Control) (scene Node2D) = none
 #guard as bareFn (fn [int]) = some (opt (fn [int]))
+-- 03:58: the signature need not cross itself.
+#guard as bareFn (fn [fnOpt [] [.result int int]]) = some (opt (fn [fnOpt [] [.result int int]]))
+#guard as var (fn [.result int int]) = some (opt (fn [.result int int]))
+#guard as bareFn (fnAsync [int] int) = none
+-- No function of the host can have this one, which is not judged here (03:58).
+#guard as bareFn (fn [] (.result int int)) = some (opt (fn [] (.result int int)))
+#guard as bareSig (sig [int]) = some (opt (sig [int]))
+#guard as bareSig (sig [.task int]) = none
+#guard as bareArr (fn [int]) = none
 #guard as Node tx (with_ [] isNode) = some (opt tx)
 #guard as tx tx (with_ [] isNode) = some tx
 #guard as var tx (with_ [] isNode) = some (opt tx)

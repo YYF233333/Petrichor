@@ -209,6 +209,57 @@ def TyN.ty? {N : Type} : Option (TyN N) → Option Ty
   | some t => some (TyN.ty t)
 end
 
+/-! ## Normal form of a function's view
+
+A parameter that the normal form drops is one position with the variadic tail:
+written or not, the type is the same. So these positions share the names of
+their signals, and keep them where all of them agree (03:207). -/
+
+mutual
+/-- Two views of one type as one. A signal keeps its names if both have them. -/
+def View.agree : View → View → View
+  | .signal n ps, .signal m qs => .signal (if n = m then n else none) (View.agrees ps qs)
+  | .cls c as, .cls _ bs => .cls c (View.agrees as bs)
+  | .iface i as, .iface _ bs => .iface i (View.agrees as bs)
+  | .struct_ s as, .struct_ _ bs => .struct_ s (View.agrees as bs)
+  | .enum_ e as, .enum_ _ bs => .enum_ e (View.agrees as bs)
+  | .packedScene t, .packedScene u => .packedScene (View.agree t u)
+  | .option t, .option u => .option (View.agree t u)
+  | .result s t, .result u v => .result (View.agree s u) (View.agree t v)
+  | .task t, .task u => .task (View.agree t u)
+  | .settled t, .settled u => .settled (View.agree t u)
+  | .array t, .array u => .array (View.agree t u)
+  | .dict s t, .dict u v => .dict (View.agree s u) (View.agree t v)
+  | .func a ps qs r t, .func _ ps' qs' r' t' =>
+    .func a (View.agrees ps ps') (View.agrees qs qs') (View.agree? r r') (View.agree t t')
+  | .record ns ts, .record _ us => .record ns (View.agrees ts us)
+  | v, _ => v
+
+def View.agrees : List View → List View → List View
+  | v :: vs, w :: ws => View.agree v w :: View.agrees vs ws
+  | vs, _ => vs
+
+def View.agree? : Option View → Option View → Option View
+  | some v, some w => some (View.agree v w)
+  | v, _ => v
+end
+
+/-- `ts` without its longest suffix of views of `r`'s type, and `r` with what
+these agree on. -/
+def dropNamed (r : View) : List View → List View × View
+  | [] => ([], r)
+  | t :: ts =>
+    match dropNamed r ts with
+    | ([], r') => if t.ty = r.ty then ([], View.agree r' t) else ([t], r')
+    | (u :: us, r') => (t :: u :: us, r')
+
+/-- The view of a function with a signature, in normal form. Everything that
+makes the view of a function uses this and not the constructor. -/
+def View.mkFunc (async : Bool) (req opt : List View) (rest : Option View) (ret : View) : View :=
+  match rest with
+  | none => .func async req opt none ret
+  | some r => .func async req (dropNamed r opt).1 (some (dropNamed r opt).2) ret
+
 /-- The types a type is made of, in order: for a function its result, its
 parameters and its variadic tail. -/
 def TyN.children {N : Type} : TyN N → List (TyN N)
@@ -267,8 +318,9 @@ end
 /-- Substitution in a type. The result is in normal form again. -/
 def Ty.subst (σ : Subst Unit) (t : Ty) : Ty := TyN.replace Ty.mkFunc σ t
 
-/-- Substitution in a view: the arguments bring the names of their signals. -/
-def View.subst (σ : Subst SigNames) (v : View) : View := TyN.replace .func σ v
+/-- Substitution in a view: the arguments bring the names of their signals. The
+result is in normal form again. -/
+def View.subst (σ : Subst SigNames) (v : View) : View := TyN.replace View.mkFunc σ v
 
 theorem TyN.tys_eq_map {N : Type} (ts : List (TyN N)) : TyN.tys ts = ts.map TyN.ty := by
   induction ts <;> simp_all [TyN.tys]
@@ -389,6 +441,12 @@ inductive MemberKind where
   /-- A static member, a constant or a nested type, which can serve no
   requirement on instances. -/
   | other
+  /-- A member whose own types or constraints have an error, so that nothing is
+  known but its name and whether it is public. It meets every requirement and
+  asks for none, so its error brings no second one: without it, two methods of
+  its name can exclude each other that do not with it. A project without errors
+  has none. -/
+  | unknown
   deriving DecidableEq, Inhabited
 
 structure Member where

@@ -1,5 +1,5 @@
 import Migrate.Spec
-import Types.Proof.Order
+import Types.Proof.Subst
 
 /-
 What the delivered text has, and what a round never does. Everything here
@@ -48,6 +48,30 @@ theorem holds_takes {k : Kind} {s t : Ty} (hs : k.holds s = true) (h : Takes H t
       cases h with | sub h => exact .inl (h.head.resolve_right (by simp [IsObject])).symm
   | nullable o => cases k <;> cases s <;> first | exact o.elim | cases hs
   | @bare l _ h => cases k <;> cases l <;> cases s <;> simp [Kind.holds] at hs h <;> exact .inr rfl
+
+/-- What goes in unchanged goes in by a conversion of the language, from any
+expression (03:9-23). So the text that is delivered passes the checker at every
+place that `delivered` speaks of. -/
+theorem Takes.converts {s t : Ty} (h : Takes H t s) (n : s ≠ .void) (o : Origin) :
+    ∃ k, Conv H [] o s t k := by
+  have up {s t : Ty} (n : s ≠ .void) (h : Keeps H [] s t) : ∃ k, Conv H [] o s t k := by
+    by_cases e : s = t
+    · subst e; exact ⟨_, .same n⟩
+    · exact ⟨_, .upcast n e h⟩
+  cases h with
+  | keeps h => exact up n h
+  | @nullable _ t os l =>
+    have ot : IsObject [] t := l.tail.elim (fun e => e ▸ os) id
+    obtain ⟨k, c⟩ := up n (.sub l)
+    refine ⟨_, .option (n := 0) (m := 1) ?_ ?_ (Nat.le_refl _) (Nat.zero_le _) ?_ ?_ c⟩
+    · rintro u rfl; exact os
+    · rintro u rfl; exact ot
+    · rintro rfl; exact ot.elim
+    · intro h
+      cases (show Keeps H [] s (.option t) from h) with
+      | sub h => exact h.tail.elim (fun e => by subst e; exact os) id
+      | option => exact os
+  | @bare k _ h a => cases k <;> cases s <;> first | exact ⟨_, .toArray a⟩ | exact ⟨_, .toDict a⟩ | cases h
 
 theorem Kind.bare_inj {k l : Kind} (h : k.bare = l.bare) : k = l := by
   cases k <;> cases l <;> first | rfl | cases h
@@ -403,6 +427,29 @@ theorem least (d : Done H F σ) {s : Slot} (l : s < F.size) {t : Ty} (e : σ s =
   | typed _ a _ => exact .inl a
   | turned _ _ _ f => cases f with | bare o _ => exact .inr ⟨_, rfl, o⟩
 
+/-- The type migration gives a container is one that the host can hold. -/
+theorem BoxValue.native {s : Slot} {k : Kind} {t : Ty} (h : BoxValue H F σ s k (.of t)) :
+    Has H [] .native t := by
+  cases h with
+  | bare => cases k <;> exact has_yes (by simp [Kind.bare]) rfl
+  | typed _ h c =>
+    have fits {p : Part} (m : p ∈ k.parts) : ∃ u, partOf t p = some u ∧ Fits H p u := by
+      obtain ⟨u, e, s⟩ := c p m
+      cases s with | type _ j => exact ⟨u, e, j.2.1⟩
+    cases k <;> cases t <;> first | (cases h; done) | skip
+    · obtain ⟨u, e, f⟩ := fits (p := .elem) (.head _)
+      cases e
+      exact has_of_parts (by simp) rfl (by simpa using f.elem (by simp))
+    · obtain ⟨u, e, f⟩ := fits (p := .key) (.head _)
+      obtain ⟨v, e', g⟩ := fits (p := .val) (.tail _ (.head _))
+      cases e; cases e'
+      refine has_of_parts (by simp) rfl fun Q u m => ?_
+      simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at m
+      rcases m with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact f.elem (by simp)
+      · exact g.elem (by simp)
+      · exact f.key rfl
+
 /-- When the run is over, something is known of every container. -/
 theorem BoxValue.known (d : Done H F σ) {s : Slot} {k : Kind} {v : Value}
     (h : BoxValue H F σ s k v) : v = .of k.bare ∧ Loose H F σ s k ∨
@@ -424,7 +471,7 @@ theorem Done.takes (d : Done H F σ) {s : Slot} (l : s < F.size) {t : Ty} (e : �
       cases Kind.bare_inj (bare_takes c)
       rcases h.known d with ⟨rfl, _⟩ | ⟨t, rfl, h, _⟩
       · exact .refl _
-      · exact .bare h
+      · exact .bare h (BoxValue.native ‹_›)
 
 /-- A slot that is typed and holds a container that starts as a literal has the
 type of that container. -/
