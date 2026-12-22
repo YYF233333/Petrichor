@@ -57,14 +57,13 @@ form of its items.
   seq_item, map_pair        Pattern, DictPatternEntry; `..` is the pattern's `rest`
 -/
 import SyntaxKinds
+import Types.Ty
 
-namespace Front
+namespace Syntax
 open SyntaxKinds
+open Types (NameId)
 
 /-! ## Common parts -/
-
-/-- An interned name. C++ assigns the numbers (`base::NameId`). -/
-abbrev NameId := UInt32
 
 /-- A node of the parser's tree. Ids and tokens count from the root of the
 `Tree`, so that a body's tree does not change with the code before it. -/
@@ -478,4 +477,4 @@ value Identifier=4 Int=5 Float=6 String=7 StringName=8 NodePath=9 False=24 Null=
 #guard_msgs in
 #eval SyntaxKinds.table.forM IO.println
 
-end Front
+end Syntax
