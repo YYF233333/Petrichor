@@ -29,6 +29,11 @@ enum AnnotationPlace : uint8_t {
 	ANNOTATE_STATEMENT = 1 << 4, // @warning_ignore before a statement
 };
 
+// The token after the type path `A[T, U].B` whose first name is `p_token`, or
+// NO_TOKEN where a bracket in it does not close on its logical line. What the
+// brackets hold is not looked at.
+TokenIndex after_type_path(const TokenArray &p_tokens, TokenIndex p_token);
+
 // One run of the parser over one lexing of the file. parse() (parser.h) runs
 // it, and runs it again with more lex hints while it asks for a reset.
 class Parser {
@@ -133,6 +138,7 @@ public:
 	// same, then statement() decides by the next token.
 	TreeBuilder::Done expression_or_target();
 	TreeBuilder::Done type();
+	TreeBuilder::Done type_path(); // the cursor at its first name
 	TreeBuilder::Done pattern();
 	TreeBuilder::Done call_arguments(); // a CallLink, cursor at `(`
 
@@ -220,7 +226,7 @@ private:
 	TreeBuilder::Done if_statement(const Start &p_node);
 	TreeBuilder::Done match_statement();
 	void match_branch();
-	TokenIndex callee_end(TokenIndex p_token) const;
+	bool calls(TokenIndex p_token) const;
 	bool call_line() const;
 
 	// Declarations.

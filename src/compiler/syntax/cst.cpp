@@ -174,7 +174,8 @@ TokenIndex name_token(const SyntaxTree &p_tree, const TokenArray &p_tokens, Node
 			return name != NO_TOKEN && p_tokens.kind(name) == TokenKind::Identifier ? name : NO_TOKEN;
 		}
 		case NodeKind::EnumValue:
-		case NodeKind::PayloadField: {
+		case NodeKind::PayloadField:
+		case NodeKind::TypeParam: {
 			const TokenIndex name = first_own(p_tree, p_tokens, p_node);
 			return name_like(name) ? name : NO_TOKEN;
 		}
@@ -319,22 +320,21 @@ TokenIndex assign_operator_token(const SyntaxTree &p_tree, const TokenArray &p_t
 	});
 }
 
-std::vector<TokenIndex> dotted_name(const SyntaxTree &p_tree, const TokenArray &p_tokens, NodeIndex p_node) {
+std::vector<TokenIndex> dotted_name(const SyntaxTree &p_tree, NodeIndex p_node) {
 	std::vector<TokenIndex> names;
 	if (p_tree.kind(p_node) == NodeKind::ExtendsClause) {
 		p_node = p_tree.slot(p_node, slot::Extends::Target);
-		if (p_node == NO_NODE || p_tree.kind(p_node) != NodeKind::TypeName) {
-			return names;
+	} else if (p_tree.kind(p_node) == NodeKind::ConstructorPattern) {
+		p_node = p_tree.slot(p_node, slot::Constructor::Type);
+	}
+	if (p_node == NO_NODE || p_tree.kind(p_node) != NodeKind::TypeName) {
+		return names;
+	}
+	for (const NodeIndex child : p_tree.children(p_node)) {
+		if (p_tree.kind(child) == NodeKind::TypeSegment) {
+			names.push_back(p_tree.begin_token(child));
 		}
 	}
-	// The name ends where the type arguments or the patterns begin.
-	find_own(p_tree, p_tokens, p_node, 0, [&](TokenIndex p_token) {
-		const TokenKind kind = p_tokens.kind(p_token);
-		if (is_name_like(kind)) {
-			names.push_back(p_token);
-		}
-		return is_opening(kind);
-	});
 	return names;
 }
 
