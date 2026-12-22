@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "AdmitGate", "corek-test", "coree-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "AdmitGate", "corek-test", "coree-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -21,6 +21,11 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 # Which types migration writes for unannotated containers.
 [[lean_lib]]
 name = "Migrate"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Counterexamples and examples of docs/spec, checked against the relations.
+[[lean_lib]]
+name = "SpecAudit"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]
