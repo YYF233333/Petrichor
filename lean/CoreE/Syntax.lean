@@ -16,11 +16,14 @@ not take them yet.
 What holds of every operation, new ones included:
 - The operands are evaluated left to right, then the op runs (§8.2.1).
 - Whether a value carries a holding follows from its type. `&A`, scalars, the
-  engine's values without identity, `Type[T]`, `Unowned[C]` and objects that
-  are not RefCounted carry none. Texts, containers, function values, signals,
-  `Variant`, tasks and RefCounted objects carry one, and so does a product or
-  a sum with a part that does: one for the whole value, which one release
-  request of Σ⑤ for that type lets go.
+  engine's values without identity, `Type[T]`, `Unowned[C]` and references of
+  classes below `Object` that are not RefCounted (`Node`) carry none. Texts,
+  containers, function values, signals, `Variant`, tasks and RefCounted
+  objects carry one. So do `Object`, an interface and a type parameter, which
+  may stand for either kind: that holding lets nothing go where the object is
+  not RefCounted, which its ObjectID tells. A product or a sum with a part
+  that carries one has one for the whole value, which one release request of
+  Σ⑤ for that type lets go.
 - An operand of a type that carries a holding moves where a place takes it,
   and is only lent elsewhere. A copy is an operation of its own
   (`value.copy`), so each place that keeps a value it also leaves behind
@@ -54,7 +57,8 @@ inductive Op where
   /-- `view T`: the same value as type `T`, to which its own type goes up
   without a change (§2.6.2 point 3): a base class or an interface, and the
   same under `T?`, `Result`, `Task`, `Settled`, `PackedScene` and a function's
-  signature. -/
+  signature. Nothing is converted or made, at any depth: `T` reads the slots
+  that are there (`CoreK.TyNode`), and a task or function stays the same one. -/
   | view (ty : TyId)
   /-- `direct f`: enters entry `f` (an index into the program's entries);
   its `ok` results are the result. -/
@@ -89,7 +93,14 @@ inductive Op where
   /-- `value(ctx, f, args...)`: calls the function value `f`, which is lent.
   The arguments are those of `f`'s type: as many as it needs, or one `Args`
   value where some may be left out. A function value counts no layer of its
-  own: the entry it wraps does (§4.1.3 point 2). -/
+  own: the entry it wraps does (§4.1.3 point 2).
+
+  The value keeps the signature `F` it was made with. Where `F` allows other
+  numbers of arguments than the type at the call, the call enters a forwarding
+  entry instead, which regroups them (`Args[G]` to `Args[F]`, §8.2.1) and
+  calls `f` at `F`. The loader makes it from `F` and the numbers that the type
+  at the call allows, since no unit need see both; `f` itself is unchanged, so
+  its identity is too. -/
   | value
   deriving Repr, DecidableEq, Inhabited
 

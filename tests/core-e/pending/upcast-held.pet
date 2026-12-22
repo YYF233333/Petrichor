@@ -1,0 +1,8 @@
+class Ammo:
+	var count := 6
+static func reload(a: Ammo) -> Ammo:
+	return a
+static func demo(a: Ammo) -> bool:
+	var make: func(Ammo) -> Object = reload
+	var o := make.call(a)
+	return o is Ammo

@@ -1,0 +1,7 @@
+static func first[X](items: Array[X]) -> X?:
+	if items.is_empty():
+		return None
+	return items[0]
+
+static func demo(xs: Array[int]) -> int:
+	return first(xs).unwrap_or(-1)

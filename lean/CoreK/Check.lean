@@ -1060,8 +1060,8 @@ def checkKeys (p : Program) : CheckM Unit := do
   reqKeys {} "the type table" (fun _ => "a type") p.types.toList
   reqKeys {} "the type names, builtin ones included" id (builtinTyNames ++ p.typeDecls.toList.map TypeDecl.name)
   reqKeys {} "Σ①" id (p.contracts.toList.map (·.name))
-  reqKeys {} "Σ③" id (p.storages.toList.map (·.name))
-  reqKeys {} "Σ⑤" id (p.requests.toList.map (·.name))
+  reqKeys {} "Σ③" (·.1) (p.storages.toList.map fun s => (s.name, s.targs))
+  reqKeys {} "Σ⑤" (·.1) (p.requests.toList.map fun r => (r.name, r.targs))
   reqKeys {} "the entries" id (p.entries.toList.map (·.name))
   reqKeys {} "the release requests" id
     (p.requests.toList.filterMap fun r => if r.releases then r.params[0]?.bind p.className else none)

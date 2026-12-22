@@ -1,0 +1,8 @@
+static var calls := 0
+static func index() -> int:
+	calls += 1
+	return -1
+
+static async func bump(a: Array[int], t: Task[Result[int, int]]) -> Result[bool, float]?:
+	a[index()] += (await t)?
+	return Ok(true)

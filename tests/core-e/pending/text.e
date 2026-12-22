@@ -18,19 +18,19 @@ inst value.text[int](Ctx, Type[int], &int) -> (String)
 
 script.A.label(ctx: Ctx, n: int) -> (String) {
     let (s_0) = scope s_0 {
-        op[ask value.copy[String]]("hp:\t\"") @L2_13_22
+        op[ask value.copy[String]]("hp:\t\"") @L2_10_19
     } in
     let (s_1) = replace(s_0, scope s_1 {
-        op[ask text.concat](s_0, op[direct value.text[int]](ctx, op[type int]() @L3_9_15, n) @L3_9_15) @L3_4_15
+        op[ask text.concat](s_0, op[direct value.text[int]](ctx, op[type int]() @L3_6_12, n) @L3_6_12) @L3_1_12
     }) in
     return(s_1)
 }
 
 script.A.known(ctx: Ctx, self: script.A) -> (bool) {
     return(scope s_0 {
-        case op[ask engine.call.Node.is_in_group](op[view Node](self) @L6_11_22, &"foes") @L6_11_32 {
+        case op[ask engine.call.Node.is_in_group](op[view Node](self) @L6_8_19, &"foes") @L6_8_28 {
             false() -> false
-            true() -> op[ask engine.call.Node.has_node](op[view Node](self) @L6_37_45, ^"UI/Bar") @L6_37_56
+            true() -> op[ask engine.call.Node.has_node](op[view Node](self) @L6_33_41, ^"UI/Bar") @L6_33_52
         }
     })
 }

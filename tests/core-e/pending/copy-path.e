@@ -24,15 +24,15 @@ script.A.axis(ctx: Ctx) -> (int) {
 
 script.A.bump(ctx: Ctx, rows: Array[Vector2i]) -> () {
     scope s_0 {
-        let (t_0) = op[ask task.start.script.A.axis](ctx) @L5_15_19 in
-        let (axis_0) = case await(op[ask task.wait[int]](t_0) @L5_9_14) @L5_9_14 {
+        let (t_0) = op[ask task.start.script.A.axis](ctx) @L5_16_22 in
+        let (axis_0) = case await(op[ask task.wait[int]](t_0) @L5_10_22) @L5_10_22 {
             ok(v_0) -> v_0
-            fault(f_0) -> fail @L5_9_14 (f_0)
+            fault(f_0) -> fail @L5_10_22 (f_0)
         } in
-        let (j_0) = op[indexFrom](-1, op[load array.size[Vector2i]](rows) @L5_4_8) @L5_4_8 in
-        let (old_0) = op[load array.at[Vector2i]](rows, j_0) @L5_4_8 in
+        let (j_0) = op[indexFrom](-1, op[load array.size[Vector2i]](rows) @L5_1_9) @L5_1_9 in
+        let (old_0) = op[load array.at[Vector2i]](rows, j_0) @L5_1_9 in
         seq(
-            op[swapIn array.at[Vector2i]](rows, j_0, op[Vector2i.with_axis](old_0, axis_0, op[addInt](op[Vector2i.axis](old_0, axis_0) @L5_4_22, 3) @L5_4_26) @L5_4_26) @L5_4_26,
+            op[swapIn array.at[Vector2i]](rows, j_0, op[Vector2i.with_axis](old_0, axis_0, op[addInt](op[Vector2i.axis](old_0, axis_0) @L5_1_23, 3) @L5_1_28) @L5_1_28) @L5_1_28,
             values()
         )
     }

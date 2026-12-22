@@ -1,0 +1,10 @@
+class Enemy extends Node implements Damageable:
+	var hp := 10
+	pub func hit(amount: int = 1, crit: bool = false) -> int:
+		hp -= amount * (2 if crit else 1)
+		return hp
+
+
+static func strike(d: Damageable) -> int:
+	return d.hit() + d.hit(3)
+# damageable.pet: interface Damageable, with func hit(amount: int = ...) -> int

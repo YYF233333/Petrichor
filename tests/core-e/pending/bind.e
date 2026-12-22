@@ -15,7 +15,7 @@ contract script.A.demo(Ctx) -> (int) delta 1 { ok fault stop }
 script.A.mix(ctx: Ctx, args: { A1(int), A2(int, int, Array[int]) }) -> (int) {
     join {
         body(a_0: int, b_0: int, more_0: Array[int]) = return(scope s_0 {
-            op[subInt](a_0, b_0) @L2_11_16
+            op[subInt](a_0, b_0) @L2_8_13
         })
     } in
     case args {
@@ -30,9 +30,9 @@ script.A.bound_0(ctx: Ctx, f: &func(int, int =, ...int) -> int, b1: int, a1: int
 
 script.A.demo(ctx: Ctx) -> (int) {
     let (g_0) = scope s_0 {
-        op[ask func.new.script.A.bound_0](op[ask func.new.script.A.mix]() @L4_13_16, 4) @L4_13_24
+        op[ask func.new.script.A.bound_0](op[ask func.new.script.A.mix]() @L4_27_30, 4) @L4_27_38
     } in
     return(scope s_1 {
-        op[value](ctx, g_0, 10) @L5_11_21
+        op[value](ctx, g_0, 10) @L5_8_18
     })
 }

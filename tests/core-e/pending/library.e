@@ -1,0 +1,190 @@
+unit "engine" at "4.8" [Object, RefCounted, Resource, PackedScene, Script, Node]
+type Object = class
+type RefCounted = class extends Object
+type Resource = class extends RefCounted
+type PackedScene[T] = class extends Resource
+type Script = class extends Resource
+type Node = class extends Object
+type Task[R] = class
+type C = class extends Object bound
+type G[X] = class extends Object bound
+type I = interface
+type E = enum { A = 0, B = 5 }
+type CancelReason = enum { REQUESTED = 0, OWNER_FREED = 1, AWAITED_FREED = 2 }
+type ConversionError = (message: String)
+type Result[T, E] = { Ok(T), Err(E) }
+type Settled[R] = { Finished(R), Cancelled(CancelReason) }
+type Answer[A] = { ok(A), fault(Fault) }
+prim bitNot(int) -> int
+prim bitAnd(int, int) -> int
+prim bitOr(int, int) -> int
+prim bitXor(int, int) -> int
+prim shiftLeft(int, int) -> int pre shiftOk(#1) else ShiftRange
+prim shiftRight(int, int) -> int pre shiftOk(#1) else ShiftRange
+prim powInt(int, int) -> int pre powOk(#0, #1) else IntPowNegative
+prim addFloat(float, float) -> float
+prim subFloat(float, float) -> float
+prim mulFloat(float, float) -> float
+prim divFloat(float, float) -> float
+prim powFloat(float, float) -> float
+prim negFloat(float) -> float
+prim eqFloat(float, float) -> bool
+prim ltFloat(float, float) -> bool
+prim eqIntFloat(int, float) -> bool
+prim ltIntFloat(int, float) -> bool
+prim ltFloatInt(float, int) -> bool
+prim floatOfInt(int) -> float
+prim intOfFloat(float) -> int pre floatFitsInt(#0) else FloatToInt
+prim float32(float) -> float
+prim wrapInt32(int) -> int
+prim wrapUint8(int) -> int
+prim fitsInt(int, int, int) -> bool
+prim indexFrom(int, int) -> int
+prim rangeHas(int, int, int) -> bool
+prim enum.int[E](E) -> int
+prim text.length(String) -> int
+prim text.eq(String, String) -> bool
+prim text.less(String, String) -> bool
+prim object.same(Object, Object) -> bool
+prim handle.same[T](T, T) -> bool
+prim variant.isNil(Variant) -> bool
+prim Vector2.x(Vector2) -> float
+prim Vector2.with_x(Vector2, float) -> Vector2
+prim Vector2.new(float, float) -> Vector2
+prim Vector2.add(Vector2, Vector2) -> Vector2
+prim Vector2.axis(Vector2, int) -> float pre inRange(#1, 2) else IndexOutOfRange
+prim Vector2.with_axis(Vector2, int, float) -> Vector2 pre inRange(#1, 2) else IndexOutOfRange
+prim util.sin(float) -> float
+storage rt.binding_live.C(C): bool ro shared empty BindingTerminated
+storage rt.object_alive(Object): bool ro shared
+storage rt.task_plan(Task): Reason ro shared
+storage rt.depth(): int ro
+storage rt.shares.C.p(C): bool ro shared empty BindingTerminated
+storage member.C.s(C): T shared pre @rt.binding_live.C(#0) else BindingTerminated empty SlotEmpty
+storage static.C.s(): T shared empty SlotEmpty
+storage static.G.s[X](Type[G[X]]): T shared empty SlotEmpty
+storage const.C.k(): T ro shared empty SlotEmpty
+storage array.size[T](Array[T]): int ro shared
+storage array.writable[T](Array[T]): bool ro shared
+storage array.at[T](Array[T], int): T shared pre inRange(#1, @array.size[T](#0)) else IndexOutOfRange write pre @array.writable[T](#0) else ReadOnly empty ElementType
+storage packed.size[P](P): int ro shared
+storage packed.writable[P](P): bool ro shared
+storage packed.at[P](P, int): T shared pre inRange(#1, @packed.size[P](#0)) else IndexOutOfRange write pre @packed.writable[P](#0) else ReadOnly
+storage dict.size[K, V](Dictionary[K, V]): int ro shared
+storage dict.writable[K, V](Dictionary[K, V]): bool ro shared
+request rt.fail.K(Site) fails K { failed(Fault) fault }
+request rt.fail_with.K(Site, String) borrow [1] { failed(Fault) fault }
+request value.copy[T](T) borrow [0] yields { done(T) failed(Fault) fault }
+request value.drop[T](T) take [0] yields releases { done() }
+request object.hold[C](Unowned[C]) yields { done(C) failed(Fault) fault }
+request text.concat(String, String) borrow [0, 1] { done(String) }
+request text.name(String) borrow [0] { done(StringName) }
+request text.path(String) borrow [0] { done(NodePath) }
+request text.at(String, int) borrow [0] { done(String) failed(Fault) fault }
+request text.format(String, Array[Variant]) borrow [0, 1] { done(String) failed(Fault) fault }
+request enum.of[E](int) { done(E) failed(Fault) fault }
+request array.new[T](Type[T]) { done(Array[T]) }
+request array.push[T](Array[T], T) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done() }
+request array.insert[T](Array[T], int, T) take [2] borrow [0] pre @array.writable[T](#0) else ReadOnly { done() failed(Fault) fault }
+request array.remove[T](Array[T], int) borrow [0] pre @array.writable[T](#0) else ReadOnly { done(T) failed(Fault) fault }
+request array.swap_all[T](Array[T], Array[T]) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done(Array[T]) }
+request array.freeze[T](Array[T]) borrow [0] { done() }
+request packed.new[P]() { done(P) }
+request packed.push[P](P, T) borrow [0] pre @packed.writable[P](#0) else ReadOnly { done(bool) }
+request dict.new[K, V](Type[K], Type[V]) { done(Dictionary[K, V]) }
+request dict.probe[K, V](Dictionary[K, V], int, int) borrow [0] { done(int) }
+request dict.entry[K, V](Dictionary[K, V], int) borrow [0] { done(K, V) failed(Fault) fault }
+request dict.put[K, V](Dictionary[K, V], int, K, V) take [2, 3] borrow [0] pre @dict.writable[K, V](#0) else ReadOnly { done() }
+request dict.store[K, V](Dictionary[K, V], int, V) take [2] borrow [0] pre @dict.writable[K, V](#0) else ReadOnly { done(V) failed(Fault) fault }
+request dict.take[K, V](Dictionary[K, V], int) borrow [0] pre @dict.writable[K, V](#0) else ReadOnly { done(K, V) failed(Fault) fault }
+request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) failed(Fault) fault }
+request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
+request func.new.f(T) take [0] enters f { made(func(int) -> int) }
+request func.method.C.m(C) borrow [0] enters C.m { made(func(int) -> int) }
+request func.to_callable[func(int) -> int](func(int) -> int) take [0] { done(Callable) }
+request func.from_callable[func(int) -> int](Callable) borrow [0] { done((func(int) -> int)?) }
+request callable.call(Callable, Array) borrow [0, 1] yields { done(Variant) failed(Fault) fault }
+request callable.callv(Callable, Array) borrow [0, 1] yields { done(Variant) }
+request signal.of.C.s(C) borrow [0] { done(Signal[P]) }
+request signal.engine.C.s(Object) borrow [0] { done(Signal[P]) }
+request signal.connect[P](Signal[P], func(P) -> (), int) take [1] borrow [0] yields { done() failed(Fault) fault }
+request signal.connect_async[P](Signal[P], C, func(P) -> Task[()], int) take [2] borrow [0, 1] yields { done() failed(Fault) fault }
+request signal.disconnect[P](Signal[P], func(P) -> ()) borrow [0, 1] yields { done() failed(Fault) fault }
+request signal.connected[P](Signal[P], func(P) -> ()) borrow [0, 1] { done(bool) }
+request signal.emit[P](Signal[P], P) borrow [0, 1] yields { done() failed(Fault) fault }
+request signal.wait[P](Signal[P]) borrow [0] yields { waiting(Ticket[Answer[P]]) failed(Fault) fault }
+request signal.to_raw[P](Signal[P]) borrow [0] { done(Signal) failed(Fault) fault }
+request signal.from_raw[P](Signal) borrow [0] { done(Signal[P]?) }
+request task.start.f(Ctx, T) take [1] yields enters f { started(Task[R]) failed(Fault) fault }
+request task.wait[R](Task[R]) borrow [0] yields { waiting(Ticket[Answer[R]]) failed(Fault) fault }
+request task.detach(Ctx, Task, C) borrow [1, 2] { done() failed(Fault) fault }
+request task.cancel(Ctx, Task, C?) borrow [1] yields { done() failed(Fault) fault }
+request task.settled[R](Ctx, Task[R]) borrow [1] { started(Task[Settled[R]]) failed(Fault) fault }
+request task.of[P](Ctx, Signal[P]) borrow [1] yields { started(Task[P]) failed(Fault) fault }
+request task.delay(Ctx, float) yields { started(Task[()]) failed(Fault) fault }
+request task.all(Ctx, Array[Task]) borrow [1] { started(Task[()]) failed(Fault) fault }
+request task.any(Ctx, Array[Task]) borrow [1] { started(Task[int]) failed(Fault) fault }
+request static.ensure[C](Ctx, Type[C]) yields { ready() failed(Fault) fault }
+request object.new[C](Type[C]) yields { made(C) failed(Fault) fault }
+request object.deliver[C](C) take [0] yields { done(C) failed(Fault) fault }
+request object.as[C](Object) borrow [0] { done(C?) }
+request object.recast[I, C](I) borrow [0] { done(C?) }
+request object.call(Object, StringName, Array) borrow [0, 1, 2] yields { done(Variant) failed(Fault) fault }
+request object.get(Object, StringName) borrow [0, 1] yields { done(Variant) }
+request object.set(Object, StringName, Variant) borrow [0, 1, 2] yields { done() }
+request object.handles(Object, StringName) borrow [0, 1] yields { done(bool) }
+request engine.call.Class.method(Object, T) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(R) null(Fault) fault }
+request engine.new.Node() yields { made(Node) failed(Fault) fault }
+request engine.singleton.Name() { ok(Object) null(Fault) fault }
+request engine.free(Object) borrow [0] yields { done() failed(Fault) fault }
+request autoload.Name() { ok(Node) failed(Fault) fault }
+request node.get[C](Node, NodePath) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(C) failed(Fault) fault }
+request node.find[C](Node, NodePath) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(C?) failed(Fault) fault }
+request resource.preloaded[Script](String) borrow [0] { done(Script) }
+request resource.load[Resource](String) borrow [0] yields { done(Resource?) failed(Fault) fault }
+request scene.instantiate[C](PackedScene[C], Array) borrow [0, 1] yields { made(C) failed(Fault) fault }
+request variant.of[T](T) take [0] { done(Variant) failed(Fault) fault }
+request variant.as[T](Type[T], Variant) borrow [1] yields { done(T?) failed(Fault) fault }
+request variant.accept[T](Type[T], Variant) borrow [1] yields { done(T) refused(CallError) }
+request rt.print(String) borrow [0] yields { done() }
+request rt.break(Site) yields { done() }
+call direct pre depthOk(@rt.depth()) else CallDepth
+contract slot.C.m(Ctx, C, int) -> (int) slot delta 1 pre @rt.binding_live.C(#1) else BindingTerminated { ok fault stop }
+contract value.eq[X](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault stop }
+contract value.same_key[X](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault stop }
+contract value.hash[X](Ctx, Type[X], &X) -> (int) delta 0 { ok fault stop }
+contract value.less[X: Ord](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault stop }
+contract value.default[X: Default](Ctx, Type[X]) -> (X) delta 0 { ok fault stop }
+contract value.text[X](Ctx, Type[X], &X) -> (String) delta 0 { ok fault stop }
+contract value.freeze[X](Ctx, Type[X], &X) -> (X) delta 0 { ok fault stop }
+contract value.deep_copy[X](Ctx, Type[X], &X) -> (X) delta 0 { ok fault stop }
+contract value.encode[X: ToVariant](Ctx, Type[X], X) -> (Variant) delta 0 { ok fault stop }
+contract value.decode[X: ToVariant](Ctx, Type[X], &Variant) -> (Result[X, ConversionError]) delta 0 { ok fault stop }
+contract array.map[X, Y](Ctx, Type[X], Type[Y], &Array[X], &func(X) -> Y) -> (Array[Y]) delta 0 { ok fault stop }
+contract array.filter[X](Ctx, Type[X], &Array[X], &func(X) -> bool) -> (Array[X]) delta 0 { ok fault stop }
+contract array.reduce[X, U](Ctx, Type[X], Type[U], &Array[X], &func(U, X) -> U, U?) -> (U) delta 0 { ok fault stop }
+contract array.any[X](Ctx, Type[X], &Array[X], &func(X) -> bool) -> (bool) delta 0 { ok fault stop }
+contract array.all[X](Ctx, Type[X], &Array[X], &func(X) -> bool) -> (bool) delta 0 { ok fault stop }
+contract array.append_array[X](Ctx, Type[X], &Array[X], &Array[X]) -> () delta 0 { ok fault stop }
+contract array.assign[X, S](Ctx, Type[X], Type[S], &Array[X], &Array[S]) -> () delta 0 { ok fault stop }
+contract array.fill[X](Ctx, Type[X], &Array[X], X) -> () delta 0 { ok fault stop }
+contract array.resize[X](Ctx, Type[X], &Array[X], int) -> () delta 0 { ok fault stop }
+contract array.sort[X: Ord](Ctx, Type[X], &Array[X]) -> () delta 0 { ok fault stop }
+contract array.sort_custom[X](Ctx, Type[X], &Array[X], &func(X, X) -> bool) -> () delta 0 { ok fault stop }
+contract array.find[X, S](Ctx, Type[X], Type[S], &Array[X], &S, int) -> (int) delta 0 { ok fault stop }
+contract array.find_custom[X](Ctx, Type[X], &Array[X], &func(X) -> bool, int) -> (int) delta 0 { ok fault stop }
+contract array.bsearch[X: Ord](Ctx, Type[X], &Array[X], &X, bool) -> (int) delta 0 { ok fault stop }
+contract array.slice[X](Ctx, Type[X], &Array[X], int, int, int, bool) -> (Array[X]) delta 0 { ok fault stop }
+contract dict.find[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (K?) delta 0 { ok fault stop }
+contract dict.get[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (V?) delta 0 { ok fault stop }
+contract dict.at[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (V) delta 0 { ok fault stop }
+contract dict.set[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], K, V) -> () delta 0 { ok fault stop }
+contract dict.get_or_add[K, V: Default](Ctx, Type[K], Type[V], &Dictionary[K, V], K) -> (V) delta 0 { ok fault stop }
+contract dict.erase[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &K) -> (bool) delta 0 { ok fault stop }
+contract dict.keys[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V]) -> (Array[K]) delta 0 { ok fault stop }
+contract dict.values[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V]) -> (Array[V]) delta 0 { ok fault stop }
+contract dict.merge[K, V](Ctx, Type[K], Type[V], &Dictionary[K, V], &Dictionary[K, V], bool) -> () delta 0 { ok fault stop }
+contract dict.sort[K: Ord, V](Ctx, Type[K], Type[V], &Dictionary[K, V]) -> () delta 0 { ok fault stop }
+contract dict.find_key[K, V, S](Ctx, Type[K], Type[V], Type[S], &Dictionary[K, V], &S) -> (K?) delta 0 { ok fault stop }
+contract task.finish_task(Task) -> () ctx sync final { ok }
+contract task.finish_sync(int) -> () ctx sync final { ok }

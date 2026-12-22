@@ -12,19 +12,19 @@ contract script.A.demo(Ctx, Array[int]) -> (int) delta 1 { ok fault stop }
 
 script.A.extra(ctx: Ctx, near: Array[int]) -> (Array[int]) {
     return(scope s_0 {
-        op[ask array.new[int]](op[type int]() @L2_11_13) @L2_11_13
+        op[ask array.new[int]](op[type int]() @L2_8_10) @L2_8_10
     })
 }
 
 script.A.put(ctx: Ctx, args: { A1(Array[int]), A2(Array[int], Array[int]) }) -> (int) {
     join {
         body(into_0: Array[int], what_0: Array[int]) = return(scope s_1 {
-            op[addInt](op[load array.size[int]](into_0) @L5_11_22, op[load array.size[int]](what_0) @L5_25_36) @L5_11_36
+            op[addInt](op[load array.size[int]](into_0) @L5_8_19, op[load array.size[int]](what_0) @L5_22_33) @L5_8_33
         })
     } in
     case args {
         A1(into_1) -> jump body(into_1, scope s_0 {
-            op[direct script.A.extra](ctx, op[ask value.copy[Array[int]]](into_1) @L4_48_52) @L4_42_53
+            op[direct script.A.extra](ctx, op[ask value.copy[Array[int]]](into_1) @L4_59_63) @L4_53_64
         })
         A2(into_2, what_1) -> jump body(into_2, what_1)
     }
@@ -32,6 +32,6 @@ script.A.put(ctx: Ctx, args: { A1(Array[int]), A2(Array[int], Array[int]) }) -> 
 
 script.A.demo(ctx: Ctx, xs: Array[int]) -> (int) {
     return(scope s_0 {
-        op[direct script.A.put](ctx, op[make { A1(Array[int]), A2(Array[int], Array[int]) } A1](op[ask value.copy[Array[int]]](xs) @L8_15_17) @L8_11_18) @L8_11_18
+        op[direct script.A.put](ctx, op[make { A1(Array[int]), A2(Array[int], Array[int]) } A1](op[ask value.copy[Array[int]]](xs) @L8_12_14) @L8_8_15) @L8_8_15
     })
 }

@@ -1,0 +1,9 @@
+static func watch(items: Array[int]) -> func() -> int:
+	var count := 1
+	var f := func() -> int: return items.size() + count
+	items = []
+	count = 5
+	return f
+
+static func run(items: Array[int]) -> int:
+	return watch(items).call()
