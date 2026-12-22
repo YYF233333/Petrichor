@@ -243,12 +243,17 @@ theorem Based.up {b : DeclId} {args : List Ty} (good : Based v (.script d))
   cases h
   exact good d rfl x o (.up hb hx)
 
-private theorem derives_from (items : ItemsOk v) (s : St) (m : DeclId) {ds : List DeclId}
+/-- `test` gives `f` and reports nothing. -/
+private def Tests (v : DeclView) (s : St) (test : DeclId → Judge St Bool) (f : DeclId → Bool) : Prop :=
+  ∀ c, (test c).run v s = (.ok (f c), [])
+
+private theorem climb_from (items : ItemsOk v) (s : St) {test : DeclId → Judge St Bool} {f : DeclId → Bool}
+    (gives : Tests v s test f) {ds : List DeclId}
     (len : ds.length ≤ (v.fact .counts).classes) (all : ∀ d e, v.decl? d = some e → e.kind = .cls → d ∈ ds) :
     ∀ k d e (seen : List DeclId), v.decl? d = some e → e.kind = .cls → Based v (.script d) →
       seen.Nodup → (∀ x ∈ seen, x ∈ ds ∧ (v.item (.cls d)).says.depth < (v.item (.cls x)).says.depth) →
       v.walkBound ≤ k + seen.length →
-      ∃ b, (derives m k d).run v s = (.ok b, []) ∧ (b = true ↔ Derives v m d) := by
+      ∃ b, (climb test k d).run v s = (.ok b, []) ∧ (b = true ↔ ∃ m, Derives v m d ∧ f m = true) := by
   intro k
   induction k with
   | zero =>
@@ -258,12 +263,11 @@ private theorem derives_from (items : ItemsOk v) (s : St) (m : DeclId) {ds : Lis
     omega
   | succ k ih =>
     intro d e seen hd kind good nd below fuel
-    rw [derives]
-    simp only [beq_iff_eq]
-    by_cases same : d = m
-    · subst d
-      exact ⟨true, by rw [ite_eq_left rfl]; rfl, iff_of_true rfl .refl⟩
-    rw [ite_eq_right same]
+    rw [climb, run_bind _ _ v s _ (gives d)]
+    cases here : f d with
+    | true => exact ⟨true, rfl, iff_of_true rfl ⟨d, .refl, here⟩⟩
+    | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
     have hb := good d rfl d e .refl hd kind
     obtain ⟨base, _, up, hup, deep⟩ := items.cls d e hd kind
     generalize (v.item (.cls d)).says.base = a at hb base hup
@@ -272,9 +276,9 @@ private theorem derives_from (items : ItemsOk v) (s : St) (m : DeclId) {ds : Lis
     cases c with
     | engine c =>
       refine ⟨false, rfl, iff_of_false (by decide) ?_⟩
-      intro h
+      rintro ⟨m, h, t⟩
       cases h with
-      | refl => exact same rfl
+      | refl => rw [here] at t; cases t
       | up h => rw [hb] at h; cases h
     | script c =>
       obtain ⟨o, ho⟩ := Option.isSome_iff_exists.mp (base.2 c rfl)
@@ -290,25 +294,23 @@ private theorem derives_from (items : ItemsOk v) (s : St) (m : DeclId) {ds : Lis
           · exact ⟨all _ e hd kind, deep⟩
           · exact ⟨(below x hx).1, Nat.lt_trans deep (below x hx).2⟩)
         (by simp only [List.length_cons]; omega)
-      refine ⟨b, run, spec.trans ⟨.up hb, ?_⟩⟩
-      intro h
+      refine ⟨b, run, spec.trans ⟨fun ⟨m, h, t⟩ => ⟨m, .up hb h, t⟩, ?_⟩⟩
+      rintro ⟨m, h, t⟩
       cases h with
-      | refl => exact absurd rfl same
-      | up h r => rw [hb] at h; cases h; exact r
+      | refl => rw [here] at t; cases t
+      | up h r => rw [hb] at h; cases h; exact ⟨m, r, t⟩
 
-theorem derives_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (m : DeclId)
-    (hd : v.decl? d = some e) (kind : e.kind = .cls) (good : Based v (.script d)) :
-    ∃ b, (derives m v.walkBound d).run v s = (.ok b, []) ∧ (b = true ↔ Derives v m d) := by
+theorem climb_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) {test : DeclId → Judge St Bool} {f : DeclId → Bool}
+    (gives : Tests v s test f) (hd : v.decl? d = some e) (kind : e.kind = .cls) (good : Based v (.script d)) :
+    ∃ b, (climb test v.walkBound d).run v s = (.ok b, []) ∧ (b = true ↔ ∃ m, Derives v m d ∧ f m = true) := by
   obtain ⟨ds, len, all⟩ := facts.classes
-  exact derives_from items s m len all _ d e [] hd kind good .nil (by simp) (by simp)
+  exact climb_from items s gives len all _ d e [] hd kind good .nil (by simp) (by simp)
 
-private theorem at_class (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site)
+private theorem derives_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site)
     (good : ∀ c ∈ v.around p.decl, Based v (.script c)) (m : DeclId) :
-    ∃ b, (do
-      match ← classAt p with
-      | some c => derives m (← walkBound) c
-      | none => pure false : Judge St Bool).run v s = (.ok b, []) ∧
+    ∃ b, (mayUse.derives p m).run v s = (.ok b, []) ∧
       (b = true ↔ ∃ c, classOf v p = some c ∧ Derives v m c) := by
+  unfold mayUse.derives
   rw [run_bind _ _ v s (classOf v p) rfl]
   cases hc : classOf v p with
   | none => exact ⟨false, rfl, by simp⟩
@@ -317,12 +319,51 @@ private theorem at_class (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : S
     have test := List.find?_some hc
     obtain ⟨e, he, kind⟩ : ∃ e, v.decl? c = some e ∧ e.kind = .cls := by
       simpa [Option.any_eq_true] using test
-    obtain ⟨b, run, spec⟩ := derives_iff facts items s m he kind (good c mem)
+    obtain ⟨b, run, spec⟩ := climb_iff facts items s (test := fun x => pure (x == m)) (f := (· == m))
+      (fun _ => rfl) he kind (good c mem)
     exact ⟨b, run, by simpa using spec⟩
+
+/-- `e`, a member of the class `m`, overrides a public method. -/
+private def Overrides (v : DeclView) (e : Front.Decl) (m : DeclId) : Prop :=
+  e.kind = .func ∧ ∃ n, e.name = some n ∧ n ≠ v.name "_init" ∧ ∃ b, Derives v b m ∧ publicHere v n b = true
+
+private theorem overrides_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (e : Front.Decl) {m : DeclId}
+    {o : Front.Decl} (hm : v.decl? m = some o) (kind : o.kind = .cls) (good : e.kind = .func → Based v (.script m)) :
+    ∃ b, (mayUse.overrides (some e) m).run v s = (.ok b, []) ∧ (b = true ↔ Overrides v e m) := by
+  by_cases func : e.kind = .func
+  · cases name : e.name with
+    | none =>
+      refine ⟨false, ?_, by simp [Overrides, name]⟩
+      cases e; cases func; cases name; rfl
+    | some n =>
+      by_cases init : n = v.name "_init"
+      · refine ⟨false, ?_, by simp [Overrides, name, init]⟩
+        cases e; cases func; cases name
+        unfold mayUse.overrides
+        rw [run_bind _ _ v s (v.name "_init") rfl]
+        simp [init]; rfl
+      · obtain ⟨b, run, spec⟩ := climb_iff facts items s
+          (test := fun c => ofFacts (publicHere · n c) fun _ _ f => by simp only [publicHere, DeclView.decl?, f])
+          (f := publicHere v n) (fun _ => rfl) hm kind (good func)
+        refine ⟨b, ?_, spec.trans (by simp [Overrides, func, name, init])⟩
+        cases e; cases func; cases name
+        unfold mayUse.overrides
+        rw [run_bind _ _ v s (v.name "_init") rfl]
+        simp only [beq_iff_eq, init, ↓reduceIte]
+        exact run
+  · refine ⟨false, ?_, by simp [Overrides, func]⟩
+    unfold mayUse.overrides
+    split
+    · rename_i h; cases h; exact absurd rfl func
+    · rfl
+
+/-- The classes above the one that declares the method `d` have their bases. -/
+def AboveBased (v : DeclView) (d : DeclId) : Prop :=
+  ∀ e m, v.decl? d = some e → e.kind = .func → e.parent = some m → Based v (.script m)
 
 private theorem mayUse_go (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site)
     (good : ∀ c ∈ v.around p.decl, Based v (.script c)) (d : DeclId) (e : Front.Decl)
-    (hd : v.decl? d = some e) (other : d.file ≠ p.decl.file) :
+    (above : AboveBased v d) (hd : v.decl? d = some e) (other : d.file ≠ p.decl.file) :
     ∃ b, (mayUse.go p (v.around d)).run v s = (.ok b, []) ∧ (b = true ↔ MayUse v p d) := by
   cases parent : e.parent with
   | none =>
@@ -331,7 +372,7 @@ private theorem mayUse_go (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : 
     rw [top, mayUse.go, run_bind _ _ v s _ (run_decl s d), hd]
     split <;> rfl
   | some m =>
-    obtain ⟨file, lt, o, ho, _⟩ := facts.parent _ _ _ hd parent
+    obtain ⟨file, lt, o, ho, inside⟩ := facts.parent _ _ _ hd parent
     obtain ⟨ds, tail⟩ : ∃ ds, v.around m = m :: ds := by
       rw [DeclView.around]
       split <;> try split
@@ -342,13 +383,27 @@ private theorem mayUse_go (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : 
     | false =>
       simp only [Option.any, pub, Bool.false_eq_true, ↓reduceIte, run_bind _ _ v s _ (run_decl s m), ho]
       by_cases kind : o.kind = .cls
-      · obtain ⟨b, run, spec⟩ := at_class facts items s p good m
-        refine ⟨b, by simp only [kind, beq_self_eq_true, ↓reduceIte]; exact run, spec.trans ⟨?_, ?_⟩⟩
-        · rintro ⟨c, hc, up⟩
-          exact .derived hd parent ho kind hc up
-        · intro h
-          cases h <;> grind
-      · obtain ⟨b, run, spec⟩ := mayUse_go facts items s p good m o ho (file ▸ other)
+      · obtain ⟨b, run, spec⟩ := derives_iff facts items s p good m
+        simp only [kind, beq_self_eq_true, ↓reduceIte, run_bind _ _ v s _ run]
+        cases b with
+        | true =>
+          obtain ⟨c, hc, up⟩ := spec.mp rfl
+          exact ⟨true, rfl, iff_of_true rfl (.derived hd parent ho kind hc up)⟩
+        | false =>
+          obtain ⟨b, run, spec'⟩ := overrides_iff facts items s e ho kind fun func => above e m hd func parent
+          refine ⟨b, by simpa using run, spec'.trans ⟨?_, ?_⟩⟩
+          · rintro ⟨func, n, name, init, x, up, pub⟩
+            exact .overrides hd func name init parent ho kind up pub
+          · have no : ¬ ∃ c, classOf v p = some c ∧ Derives v m c := fun h => by simpa using spec.mpr h
+            intro h
+            unfold Overrides
+            cases h <;> grind
+      · have notFunc : o.kind ≠ .func := by
+          intro h
+          rw [h] at inside
+          cases e.kind <;> simp [Front.DeclKind.inside] at inside
+        obtain ⟨b, run, spec⟩ := mayUse_go facts items s p good m o
+          (fun o' _ h f _ => absurd (by rw [ho] at h; cases h; exact f) notFunc) ho (file ▸ other)
         rw [tail] at run
         refine ⟨b, by simpa [kind] using run, spec.trans ⟨.part hd parent ho kind, ?_⟩⟩
         intro h
@@ -356,9 +411,9 @@ private theorem mayUse_go (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : 
 termination_by d.path.toNat
 decreasing_by exact UInt32.lt_iff_toNat_lt.mp lt
 
-/-- Only the bases of the caller's class may be needed. -/
+/-- It needs the bases of the caller's class, and of the class of `d` if `d` is a method. -/
 theorem mayUse_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site) (d : DeclId)
-    (good : ∀ c ∈ v.around p.decl, Based v (.script c)) (hd : (v.decl? d).isSome = true) :
+    (good : ∀ c ∈ v.around p.decl, Based v (.script c)) (above : AboveBased v d) (hd : (v.decl? d).isSome = true) :
     ∃ b, (mayUse p d).run v s = (.ok b, []) ∧ (b = true ↔ MayUse v p d) := by
   unfold mayUse
   simp only [beq_iff_eq]
@@ -367,7 +422,7 @@ theorem mayUse_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site) (
   · next h =>
     obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp hd
     rw [run_bind _ _ v s _ (run_around v s d)]
-    exact mayUse_go facts items s p good d e he h
+    exact mayUse_go facts items s p good d e above he h
 
 /-! ## One declaration in the search for a bare name -/
 
@@ -486,15 +541,99 @@ def Reports (r : Except Reason Thing × List Diag) (i : Issue) (at_ : Place) : P
 
 theorem Member.use_iff (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Site)
     (at_ : UInt32) (n : NameId) (args : List View) (good : ∀ c ∈ v.around p.decl, Based v (.script c))
-    (hd : v.decl? d = some e) :
+    (above : AboveBased v d) (hd : v.decl? d = some e) :
     let r := ((Member.script d e args).use p at_ n).run v s
     (MayUse v p d → r = (thingOf d e args).run v s) ∧
     (¬ MayUse v p d → Reports r (.notPub n) ⟨p.piece, .name at_⟩) := by
-  obtain ⟨b, run, spec⟩ := mayUse_iff facts items s p d good (by simp [hd])
+  obtain ⟨b, run, spec⟩ := mayUse_iff facts items s p d good above (by simp [hd])
   simp only [Member.use, run_bind _ _ v s _ run]
   constructor
   · intro h; rw [ite_eq_left (spec.mpr h)]
   · intro h; rw [ite_eq_right (mt spec.mp h)]; exact ⟨_, rfl⟩
+
+private theorem Based.derives {c m : DeclId} (good : Based v (.script c)) (h : Derives v m c) : Based v (.script m) := by
+  induction h with
+  | refl => exact good
+  | up hb _ ih => exact ih (good.up hb)
+
+/-- A method that a class has comes from it or from a class above it. -/
+private theorem Inherits.above (facts : FactsOk v) {c : ClassRef} {args as : List View} (good : Based v c)
+    (h : Inherits v n c args (.script d e as)) : AboveBased v d := by
+  generalize hm : Member.script d e as = m at h
+  induction h with
+  | own hc head hd =>
+    cases hm
+    intro e' m' he func parent
+    obtain ⟨o, p, ho, _, hp, where_⟩ := (facts.named _ _ _).mp (List.mem_of_head? head)
+    rw [he] at ho
+    cases ho
+    rw [parent] at hp
+    cases hp
+    rcases where_ with rfl | ⟨case, _⟩
+    · exact good
+    · rw [func] at case; cases case
+  | up _ _ hb _ ih =>
+    refine ih ?_ hm
+    intro b eq
+    rename_i b' _ _ _ _
+    obtain ⟨bc, bargs⟩ := b'
+    cases eq
+    exact good.up hb b rfl
+  | host => cases hm
+
+/-- The declaration whose scope it is. -/
+private def Scope.of : Scope → DeclId
+  | .cases d | .own d | .outer d => d
+
+/-- What stands before a case in its enum are cases. -/
+private theorem case_kind (facts : FactsOk v) {c m : DeclId} (mem : m ∈ v.casesBefore c) (hm : v.decl? m = some e) :
+    e.kind = .case := by
+  unfold DeclView.casesBefore at mem
+  split at mem
+  · rename_i hc
+    obtain ⟨o, ho, parent⟩ := (facts.members _ m).mp (List.takeWhile_subset _ mem)
+    rw [hm] at ho
+    cases ho
+    obtain ⟨_, _, a, ha, ka⟩ := facts.parent _ _ _ hc rfl
+    obtain ⟨_, _, b, hb, kb⟩ := facts.parent _ _ _ hm parent
+    rw [ha] at hb
+    cases hb
+    have enum : a.kind = .enum_ := by
+      cases h : a.kind <;> simp [h, Front.DeclKind.inside] at ka ⊢
+    rw [enum] at kb
+    cases h : e.kind <;> simp [h, Front.DeclKind.inside] at kb ⊢
+  · cases mem
+
+private theorem Has.above (facts : FactsOk v) {l : Scope} {args : List View} (good : Based v (.script (Scope.of l)))
+    (has : Has v n l (.member (.script d e args))) : AboveBased v d := by
+  have member {x : DeclId} {o : Front.Decl} (g : Based v (.script x)) (hx : v.decl? x = some o)
+      (h : MemberOf v n x o (.script d e args)) : AboveBased v d := by
+    unfold MemberOf at h
+    split at h
+    · exact h.above facts g
+    · rename_i kind
+      obtain ⟨y, o', head, ho, eq⟩ := h
+      cases eq
+      intro e' m' he func parent
+      obtain ⟨o'', p, ho', _, hp, where_⟩ := (facts.named _ _ _).mp (List.mem_of_head? head)
+      rw [he] at ho'
+      cases ho'
+      rw [parent] at hp
+      cases hp
+      rcases where_ with rfl | ⟨case, _⟩
+      · exact g
+      · rw [func] at case; cases case
+    · contradiction
+  cases has with
+  | case found hd =>
+    intro e' m' he func parent
+    rename_i c
+    have mem := List.mem_of_find?_eq_some found
+    have kind : e'.kind = .case := case_kind facts mem he
+    rw [func] at kind
+    cases kind
+  | own hx hm => exact member good hx hm
+  | outer hx hm => exact member good hx hm
 
 /-- The match decides whether a receiver is needed before checking visibility. -/
 def BareAnswer (v : DeclView) (s : St) (p : Site) (at_ : UInt32) (n : NameId)
@@ -633,7 +772,8 @@ private theorem bare_go (facts : FactsOk v) (items : ItemsOk v) (s : St) (p : Si
             cases m with
             | host => rfl
             | script x o args =>
-              exact Member.use_iff facts items s p at_ n args good (Has.decl spec)
+              exact Member.use_iff facts items s p at_ n args good
+                (Has.above facts (by cases inner <;> exact good d (sub (.head _))) spec) (Has.decl spec)
           · next lack =>
             rw [ite_eq_left (by simpa using lack)]
             exact ⟨_, rfl⟩

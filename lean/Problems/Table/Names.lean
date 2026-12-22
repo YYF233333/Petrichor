@@ -42,11 +42,20 @@ Examples for the lookup of names, worked out from docs/spec 02 §2.1.4, §2.3, �
         class Kid:
             func play(): ...
 
+    pub class Open extends Node:
+        pub func act(): ...
+    pub class Over extends Open:
+        func act(): ...                          # public, as what it overrides
+        func calm(): ...
+    pub class Again extends Over:
+        func act(): ...                          # so is this
+
     class_name Other                             # file 3
     func h(): ...
 
 The engine has the class `Node` with the property `name` and the constant `READY`, the
-singleton `Input` and the function `sin`; `Game` is an autoload whose script is `Other`.
+singleton `Input` and the functions `sin` and `cos`; `Game` and `cos` are autoloads whose
+script is `Other`.
 -/
 
 namespace Problems.Table.Names
@@ -57,7 +66,7 @@ def names : List String :=
   ["Object", "RefCounted", "Node", "Base", "Main", "Other", "hp", "secret", "made", "MAX", "hit", "_init", "count",
    "total", "LIMIT", "RED", "BLUE", "Inner", "own", "run", "S", "x", "f", "of", "pick", "T", "Deep", "g", "Dir", "UP",
    "LEFT", "UPLEFT", "Stack", "E", "top", "Ints", "Shape", "area", "Solid", "h", "name", "READY", "Input", "sin", "Game",
-   "nowhere", "new", "len", "PI", "Some", "int", "PackedScene", "Broken", "Q", "mine", "calm", "act", "Kid", "play"]
+   "nowhere", "new", "len", "PI", "Some", "int", "PackedScene", "Broken", "Q", "mine", "calm", "act", "Kid", "play", "Open", "Over", "Again", "cos"]
 
 def n (s : String) : NameId := .ofNat (names.idxOf s)
 
@@ -106,6 +115,13 @@ def decls : List (DeclId × Decl) :=
    (⟨2, 31⟩, { d .func (2, 28) "act" with body := true }),
    (⟨2, 32⟩, d .cls (2, 28) "Kid"),
    (⟨2, 33⟩, { d .func (2, 32) "play" with body := true }),
+   (⟨2, 34⟩, { d .cls (2, 0) "Open" with pub := true }),
+   (⟨2, 35⟩, { d .func (2, 34) "act" with pub := true, body := true }),
+   (⟨2, 36⟩, { d .cls (2, 0) "Over" with pub := true }),
+   (⟨2, 37⟩, { d .func (2, 36) "act" with body := true }),
+   (⟨2, 38⟩, { d .func (2, 36) "calm" with body := true }),
+   (⟨2, 39⟩, { d .cls (2, 0) "Again" with pub := true }),
+   (⟨2, 40⟩, { d .func (2, 39) "act" with body := true }),
    (⟨3, 0⟩, { kind := .cls, parent := none, name := some (n "Other") }),
    (⟨3, 1⟩, { d .func (3, 0) "h" with body := true })]
 
@@ -130,6 +146,8 @@ def fact : (f : Fact) → f.Ans
     | "Game" => [.autoload (some (.script ⟨3, 0⟩))]
     | "Object" | "RefCounted" | "Node" | "Input" => [.host (.engine m)]
     | "sin" => [.utility sin]
+    -- An autoload with the name of a function.
+    | "cos" => [.autoload (some (.script ⟨3, 0⟩)), .utility sin]
     | _ => []
   | .hostClass c =>
     if c = engine "Object" then some { base := none, depth := 0, create := none }
@@ -145,7 +163,9 @@ def fact : (f : Fact) → f.Ans
 
 def item : (i : Item) → i.Ans
   | .base c =>
-    if c = ⟨1, 0⟩ ∨ c = ⟨2, 21⟩ then some ⟨engine "Node", []⟩
+    if c = ⟨1, 0⟩ ∨ c = ⟨2, 21⟩ ∨ c = ⟨2, 34⟩ then some ⟨engine "Node", []⟩
+    else if c = ⟨2, 36⟩ then some ⟨.script ⟨2, 34⟩, []⟩
+    else if c = ⟨2, 39⟩ then some ⟨.script ⟨2, 36⟩, []⟩
     else if c = ⟨2, 0⟩ ∨ c = ⟨2, 15⟩ then some ⟨.script ⟨1, 0⟩, []⟩
     else if c = ⟨2, 24⟩ then some ⟨.script ⟨2, 21⟩, [.builtin .int]⟩
     else if c = ⟨2, 28⟩ then none
@@ -233,6 +253,12 @@ def decl (f p : UInt32) (args : List View := []) : Is := .thing (.decl ⟨f, p�
 #guard called "len" = some (.language "len")
 #guard called "sin" = some (.global (n "sin") (.utility sin))
 #guard called "total" = none
+-- Also before an autoload of its name. As a value it has no such right, but it is a name
+-- of the language like any other (§2.3 point 3).
+#guard called "cos" = some (.global (n "cos") (.utility sin))
+#guard alone pick "cos" = .thing (.autoload (n "cos") (some (.script ⟨3, 0⟩)))
+#guard alone pick "sin" = .thing (.global (n "sin") (.utility sin))
+#guard alone pick "len" = .thing (.language "len")
 
 -- After a dot, from another file.
 #guard dot h main "hp" = decl 1 1
@@ -249,6 +275,11 @@ def decl (f p : UInt32) (args : List View := []) : Is := .thing (.decl ⟨f, p�
 #guard dot h (.record [n "x", n "f"] [int, .builtin .float]) "f" = .thing (.part 1 (.builtin .float))
 #guard dot h (.record [n "x", n "f"] [int, .builtin .float]) "g" = .err "no_member"
 
+-- A method that overrides a public one is public (§2.4 point 4), however far above.
+#guard dot h (.cls (.script ⟨2, 36⟩) []) "act" = decl 2 37
+#guard dot h (.cls (.script ⟨2, 39⟩) []) "act" = decl 2 40
+#guard dot h (.cls (.script ⟨2, 39⟩) []) "calm" = .err "not_pub"
+
 -- Of a type.
 #guard of h (.decl ⟨2, 0⟩ []) "RED" = .err "not_pub"
 #guard of pick (.decl ⟨2, 0⟩ []) "RED" = decl 2 5
@@ -258,6 +289,10 @@ def decl (f p : UInt32) (args : List View := []) : Is := .thing (.decl ⟨f, p�
 #guard of h (.type (.cls (engine "Node") [])) "name" = .err "no_self"
 #guard of h (.type (.cls (engine "Node") [])) "new" = .thing (.new ⟨engine "Node", [], none⟩)
 #guard of h (.type (.cls (engine "Input") [])) "new" = .err "no_member"
+-- In the number of a case, its own enum by name (§2.1.4 point 1).
+#guard of ⟨2, 20⟩ (.decl ⟨2, 17⟩ []) "UP" = decl 2 18
+#guard of ⟨2, 20⟩ (.decl ⟨2, 17⟩ []) "UPLEFT" = .err "later_case"
+#guard of ⟨2, 19⟩ (.decl ⟨2, 17⟩ []) "UPLEFT" = .err "later_case"
 -- `new` is as public as the nearest `_init` (§2.4 point 1).
 #guard of h (.decl ⟨2, 0⟩ []) "new" = .err "not_pub"
 #guard of pick (.decl ⟨2, 0⟩ []) "new" = .thing (.new ⟨.script ⟨2, 0⟩, [], some (⟨1, 6⟩, [])⟩)

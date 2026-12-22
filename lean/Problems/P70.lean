@@ -20,7 +20,11 @@ theorem Sound.based {v ds} (ok : Sound v ds) (c) (hc : c ∈ ds) : Check.Based v
 
 theorem p70_mayUse : MayUseGoal := by
   intro v s p d ok hd _
-  exact Check.mayUse_iff ok.facts ok.items s p d ok.based hd
+  refine Check.mayUse_iff ok.facts ok.items s p d (fun c h => ok.based c (by simp [h])) ?_ hd
+  intro e m he _ parent
+  refine ok.based m (List.mem_append_right _ ?_)
+  rw [Front.around_cons ok.facts he parent]
+  exact .tail _ (Front.around_self m)
 
 theorem p70_finds_one : FindsOneGoal := by
   intro v p n f g h h'

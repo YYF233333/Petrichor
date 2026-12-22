@@ -177,8 +177,13 @@ inductive Derives (v : DeclView) (m : DeclId) : DeclId → Prop where
 def classOf (v : DeclView) (p : Site) : Option DeclId :=
   (v.around p.decl).find? fun a => (v.decl? a).any (·.kind == .cls)
 
+/-- The class `c` has itself a method `n` that is marked `pub`. -/
+def publicHere (v : DeclView) (n : NameId) (c : DeclId) : Bool :=
+  (v.fact (.named c n)).any fun m => (v.decl? m).any fun e => e.kind == .func && e.pub
+
 /-- `p` may use the member `d` (§2.4): it stands in the same file, or its class derives
-from the one that declares `d`, or `d` is public. What belongs to a struct, an interface
+from the one that declares `d`, or `d` is public. A method that overrides a public one is
+public without saying so (§2.4 point 4); `_init` overrides nothing. What belongs to a struct, an interface
 or an enum is as public as that type (§2.4 point 2), and the class of a file is there
 for all. -/
 inductive MayUse (v : DeclView) (p : Site) : DeclId → Prop where
@@ -188,6 +193,10 @@ inductive MayUse (v : DeclView) (p : Site) : DeclId → Prop where
   | derived {d m c : DeclId} {e o : Decl} :
       v.decl? d = some e → e.parent = some m → v.decl? m = some o → o.kind = .cls →
       classOf v p = some c → Derives v m c → MayUse v p d
+  | overrides {d m b : DeclId} {e o : Decl} {n : NameId} :
+      v.decl? d = some e → e.kind = .func → e.name = some n → n ≠ v.name "_init" →
+      e.parent = some m → v.decl? m = some o → o.kind = .cls →
+      Derives v b m → publicHere v n b = true → MayUse v p d
   | part {d m : DeclId} {e o : Decl} :
       v.decl? d = some e → e.parent = some m → v.decl? m = some o → o.kind ≠ .cls → MayUse v p m →
       MayUse v p d
@@ -256,16 +265,15 @@ def walkBound : J σ Nat := ofFacts (·.walkBound) fun _ _ f => Front.walkBound_
 
 def around (d : DeclId) : J σ (List DeclId) := ofFacts (·.around d) fun _ _ f => Front.around_same f d
 
-/-- `c` or a script class above it is `m`. -/
-def derives (m : DeclId) : Nat → DeclId → J σ Bool
+/-- `test` holds of `c` or of a script class above it. -/
+def climb (test : DeclId → J σ Bool) : Nat → DeclId → J σ Bool
   | 0, _ => pure false
-  | k + 1, c =>
-    if c == m then pure true
-    else do
-      match ← .item (.base c) with
-      | some ⟨.script b, _⟩ => derives m k b
-      | some _ => return false
-      | none => .stop (.item (.base c))
+  | k + 1, c => do
+    if ← test c then return true
+    match ← .item (.base c) with
+    | some ⟨.script b, _⟩ => climb test k b
+    | some _ => return false
+    | none => .stop (.item (.base c))
 
 /-- `MayUse`. It asks for the classes above only where nothing nearer decides. -/
 def mayUse (p : Site) (d : DeclId) : J σ Bool := do
@@ -276,15 +284,27 @@ where
   go : List DeclId → J σ Bool
     | [] => pure true
     | d :: ds => do
-      if (← decl? d).any (·.pub) then return true
+      let e ← decl? d
+      if e.any (·.pub) then return true
       match ds with
       | [] => return true
       | m :: _ =>
         if (← decl? m).any (·.kind == .cls) then
-          match ← classAt p with
-          | some c => derives m (← walkBound) c
-          | none => return false
+          if ← derives m then return true
+          overrides e m
         else go ds
+  /-- The class around the place is `m` or derives from it. -/
+  derives (m : DeclId) : J σ Bool := do
+    match ← classAt p with
+    | some c => climb (fun x => pure (x == m)) (← walkBound) c
+    | none => return false
+  /-- `e` is a method of the class `m`, and public because of what it overrides. -/
+  overrides (e : Option Decl) (m : DeclId) : J σ Bool := do
+    match e with
+    | some { kind := .func, name := some n, .. } =>
+      if n == (← .fact (.name "_init")) then return false
+      climb (fun c => ofFacts (publicHere · n c) fun _ _ f => by simp only [publicHere, DeclView.decl?, f]) (← walkBound) m
+    | _ => return false
 
 /-- Lets `p` use what it has found, or says why not. -/
 def Member.use (p : Site) (at_ : UInt32) (n : NameId) : Member → J σ Thing
@@ -337,7 +357,8 @@ def global (n : NameId) : J σ (Option Thing) := do
   match ← .fact (.global n) with
   | [] =>
     let text ← .fact (.text n)
-    if Builtin.words.contains text then return some (.language text)
+    -- As a value, a function of the language is a name like any other (§2.3 point 3).
+    if Builtin.words.contains text || Builtin.functions.contains text then return some (.language text)
     return (Front.languageType text).map .type
   | .decl d :: _ => return some (.type (.decl d []))
   | .autoload c :: _ => return some (.autoload n c)
@@ -367,8 +388,10 @@ and only on `none` looks for a local and then asks `bare`. -/
 def calledByName (n : NameId) : J σ (Option Thing) := do
   let text ← .fact (.text n)
   if Builtin.functions.contains text then return some (.language text)
-  if let .utility f :: _ ← .fact (.global n) then return some (.global n (.utility f))
-  return none
+  -- An autoload of that name does not hide it either.
+  return (← .fact (.global n)).findSome? fun
+    | .utility f => some (.global n (.utility f))
+    | _ => none
 
 /-- A name alone, once it is known to be no local and, before `(...)`, no function that
 `calledByName` finds. It fails with `undeclared`, `laterCase`, `notPub`, `noSelf` or the
@@ -556,6 +579,10 @@ where
     if (Member.host default m).static then return .host h n m
     else .refuse .noSelf ⟨p.piece, .node at_⟩
   ofDecl (d : DeclId) (args : List View) (t : Option Ty) : J σ Thing := do
+    -- In the number of a case, its own enum has only the cases before it (§2.1.4 point 1).
+    if (← decl? p.decl).any fun e => e.kind == .case && e.parent == some d then
+      if let some (.error m) ← caseBefore p.decl n then
+        .refuse (.laterCase n) ⟨p.piece, .name at_⟩ [.code ⟨.decl m, .name 0⟩]
     match ← ownMember d n with
     | some (m, e) =>
       if (Member.script m e args).static then (Member.script m e args).use p at_ n

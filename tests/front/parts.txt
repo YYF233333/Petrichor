@@ -48,12 +48,24 @@ scenes | Check/Scene | scenes, resources and autoloads against the scripts
 #           argument where Default is asked for it needs a reason: Default, Native,
 #           NativeKey, or a class or interface as a bound. Ord is none, since
 #           struct Loop: var next: Loop has an order and still no value.
-# calls     4.3.1: a value read from a member, an element or a static variable is a
-#           temporary of the statement: in take(h.item, h.clear()) the old item lives to
-#           its end. It is copied when it is read, not lent from the slot.
+# calls     4.3.1: a value read from a member, an element or a static variable lives to the
+#           end of the statement: in take(h.item, h.clear()) the old item does. A load only
+#           lends it until the next step that can run other code, so it is copied where the
+#           statement still has such a step, and the loan is enough where it has none.
+# classes   8.2.2: self is Unowned[C] in a class whose values carry a holding, also in a
+#           script without extends. As a value (return self, take(self)) it is made a
+#           counted reference first, by object.hold.
 # tests     4.3.1: a temporary made in an arm of a if c else b, or on the right of and and
 #           or, lives to the end of the statement: Empty[A] before the case, and a join
 #           parameter at it. A scope in the arm only where nobody sees the release.
+# flow      3.7.2: what is assumed at the head of a loop does not only shrink from round to
+#           round, so a loop that only takes evidence away can end with an answer that the
+#           rule does not give. This one never settles, which is loop_types:
+#               var f: Callable = func(x: Variant = null) -> int: return 1
+#               while on:
+#                   f = func(x = f.call()) -> int: return 1
+#           While f gives an int, x is one, the signatures differ and f loses its own; then
+#           x is a Variant again and the signature is back.
 # patterns  3.8.1: a payload pattern without the name of the field is an error.
 
 ## Rules: part | table | rules

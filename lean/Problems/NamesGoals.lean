@@ -39,7 +39,7 @@ def InheritsOneGoal : Prop :=
   ∀ v n c args m m', Inherits v n c args m → Inherits v n c args m' → m = m'
 
 def MayUseGoal : Prop :=
-  ∀ v s p d, Sound v (v.around p.decl) → (v.decl? d).isSome = true → (v.decl? p.decl).isSome = true →
+  ∀ v s p d, Sound v (v.around p.decl ++ v.around d) → (v.decl? d).isSome = true → (v.decl? p.decl).isSome = true →
     ∃ b, Gives (mayUse p d) v s b ∧ (b = true ↔ MayUse v p d)
 
 /-- The first scope that has the name decides (§2.3 point 4). -/
