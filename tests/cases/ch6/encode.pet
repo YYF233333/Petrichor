@@ -113,3 +113,27 @@ signal secret()
 #>   ! EncodeFailed at `Variant([secret])`
 @reflect func hidden_signal() -> void:
 	print(Variant([secret]))
+
+
+var whole_numbers: Array[int] = [1, 2]
+
+#> 6.1.2.2e 6.1.2.2f: through a plain array only what the array below it may hold gets in, and nothing is cut to fit
+#> call write_plain("a")
+#>   ! ElementType at `plain.append(v)`
+#> call write_plain(1.5)
+#>   ! ElementType at `plain.append(v)`
+#> call write_plain(true)
+#>   ! ElementType at `plain.append(v)`
+#> call replace_first("a")
+#>   ! ElementType at `plain[0] = v`
+#> call write_plain(3)
+#>   [1, 2, 3]
+@reflect func write_plain(v: Variant) -> void:
+	var plain: Array = whole_numbers
+	plain.append(v)
+	print(whole_numbers)
+
+@reflect func replace_first(v: Variant) -> void:
+	var plain: Array = whole_numbers
+	plain[0] = v
+	print(whole_numbers)

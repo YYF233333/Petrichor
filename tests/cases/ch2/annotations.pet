@@ -53,3 +53,17 @@ func run() -> void:
 @onready @export var warned := 1  #! onready_export at `warned`
 @warning_ignore("onready_export")  #! unused_ignore at `"onready_export"`
 var without_warning := 1
+
+
+#> 2.5l: a region goes to the end of the name, and without that to the end of the file; each name has its own
+@warning_ignore_start("onready_export", "shared_resource")
+@onready @export var in_region := 1
+@warning_ignore_restore("shared_resource")
+@onready @export var still_in_region := 1
+@warning_ignore_restore("onready_export")
+@onready @export var behind_region := 1  #! onready_export at `behind_region`
+@warning_ignore_restore("onready_export")  #! annotation at `"onready_export"`
+@warning_ignore_start("onready_export")
+@warning_ignore_start("shared_resource", "onready_export")  #! annotation at `"onready_export"`
+@warning_ignore_restore("shared_resource")
+@onready @export var up_to_the_end := 1

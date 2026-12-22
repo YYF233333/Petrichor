@@ -25,6 +25,14 @@ types around it are, with its mark. They are for a runner of refused programs
 and show whether the checker looks at every expression, and whether it reports
 one mistake once. They are made when they are needed and are not kept here.
 
+On 2026-12-23 a model of another maker, `gpt-6.3-astra`, worked out the cases of
+chapters 1 to 6 from the specification alone (spec at `80c9cc41`, cases at
+`e9a970c2`), without a result, a title or a mark. Of 688 steps 686 gave the same
+result. One of the others was a slip of the model, for the other the text allowed
+two results. It refused the same lines, but for one that the text left open,
+though not always at the same place in them. The
+sentences that it had to read twice were then made plainer (`558356b1`).
+
 `python tests/cases/index.py` checks the form of the cases, names the rules
 without one, and says which rules read differently since the cases were worked
 out (`rules.txt`).

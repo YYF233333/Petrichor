@@ -99,16 +99,26 @@ class Armed extends Node:
 	func _init() -> void:
 		print("init")
 
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_ENTER_TREE:
+			print("not notified")
+
 	func _enter_tree() -> void:
 		print("not reached")
 
+	func _ready() -> void:
+		print("ready")
+		print(weapon.name)
 
-#> 5.1.2.2d4 4.1.3.1b: a node that got its script from outside is asked for its members when it enters the tree, and the error stands at the member
+
+#> 5.1.2.2d4 4.1.3.1b: a node that got its script from outside is asked for its members when it enters the tree; then nothing of that entry runs, and what comes later does
 #> needs Godot
 #> call enters_without_member()
 #>   init
 #>   attached
 #>   ! RequiredMissing at `var weapon: Item`
+#>   ready
+#>   ! SlotEmpty at `weapon.name`
 #>   inside true
 @reflect func enters_without_member() -> void:
 	var node := Node.new()
