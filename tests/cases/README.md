@@ -150,8 +150,9 @@ func texts(s: String, n: StringName) -> void:
 - `#! CODE at` and a piece of its line in backquotes: an error of that code is
   reported there. `CODE` is a code of `lean/Front/Issue.lean`, and
   `tests/front/diagnostics.txt` says at what each rule puts it. The error matches
-  if its position lies in the piece, and its wording is never compared. A line
-  with several errors has several marks.
+  if its position lies in the piece, and its wording is never compared. What is
+  wrong at the end of a line lies in a piece that ends there. A line with several
+  errors has several marks.
 - A runner takes the marks out, each with the two spaces before it. Their quotes
   would close a string that the program leaves open.
 - A warning or a hint is marked the same way where a case is about it. One

@@ -40,8 +40,8 @@ func a(b: bool) -> void:
 
 #> 1.2.3a: a body says `pass` if it does nothing
 func a(b: bool) -> void:
-	if b:
-	pass  #! expected at `pass`
+	if b:  #! expected at `b:`
+	pass
 
 #> 1.2.3b: two that could take the `else` are one too many
 func a(b: bool, c: bool) -> void:
@@ -157,7 +157,7 @@ interface A:
 	func b() -> void: pass  #! misplaced at `: pass`
 
 #> 1.4.1.2f: a function has a body
-func a() -> void  #! misplaced at `a`
+func a() -> void  #! expected at `void`
 
 var b := 1
 
@@ -299,8 +299,8 @@ var a := "abc  #! string_open at `"abc`
 
 #> 2.1.2.1: a field of a struct is stored and nothing else
 struct Counts:
-	var n: int:
-		get: return 1  #! misplaced at `get`
+	var n: int:  #! misplaced at `int:`
+		get: return 1
 
 #> 1.1.4: a comma stands between accessors by name, not behind one that is written out
 var a: int:
