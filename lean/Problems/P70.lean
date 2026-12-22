@@ -4,7 +4,10 @@ import Front.Check.Proof.Names
 namespace Problems.P70
 
 theorem p70_inherited : InheritedGoal := by
-  sorry
+  intro v s n c args ok dc
+  refine Check.inherited_iff ok.facts ok.items s n args dc fun c' h d e up hd k => ?_
+  subst h
+  exact ok.bases c' (.head _) d e up hd k
 
 theorem p70_inherits_one : InheritsOneGoal := by
   sorry
