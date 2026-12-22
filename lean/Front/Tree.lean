@@ -9,8 +9,9 @@ the forms one by one. `Front.TreeWire` writes a `Raw` as bytes.
 -/
 import Front.Syntax
 
-namespace Front
+namespace Syntax
 open SyntaxKinds
+open Types (NameId)
 
 /-! ## Bytes -/
 
@@ -51,15 +52,15 @@ def Literal.bytes : Literal → Bytes
   | .none => [ValueToken.identifier.code]
 
 def Literal.sized : Literal → Bool
-  | .string value | .stringName value | .nodePath value => Front.sized value
+  | .string value | .stringName value | .nodePath value => Syntax.sized value
   | _ => true
 
 /-! ## The shape of a node -/
 
 inductive Raw where
   /-- `fits` is what the parser keeps to in this form and the form's type does
-  not say. `whole` is false where the form lacks a name or a path that only a
-  syntax error takes away. -/
+  not say. `whole` is false where the form lacks what only a syntax error takes
+  away: a name, a path, or the first item of a block or list that needs one. -/
   | node (kind : NodeKind) (loc : Loc) (attrs slots : UInt8) (data : Bytes) (fits whole : Bool)
       (parts : List Raw)
   /-- Between two operands of a `BinaryChain`. -/
@@ -382,7 +383,7 @@ def Stmt.raws : List Stmt → List Raw
   | stmt :: rest => stmt.raw :: Stmt.raws rest
 
 def Stmt.rawPart : Part (List Stmt) → Raw
-  | .present loc stmts => listed .block loc (Stmt.raws stmts)
+  | .present loc stmts => listed .block loc (Stmt.raws stmts) (whole := !stmts.isEmpty)
   | .missing loc => Hole.missing.raw loc
 
 def IfBranch.raw : IfBranch → Raw
@@ -411,23 +412,26 @@ def MatchBranch.raws : List MatchBranch → List Raw
   | branch :: rest => branch.raw :: MatchBranch.raws rest
 
 def MatchBranch.rawPart : Part (List MatchBranch) → Raw
-  | .present loc branches => listed .list loc (MatchBranch.raws branches)
+  | .present loc branches => listed .list loc (MatchBranch.raws branches) (whole := !branches.isEmpty)
   | .missing loc => Hole.missing.raw loc
 
 end
 
 /-! ## The shape of each declaration -/
 
-/-- A list or block whose items do not hold it. -/
+/-- A list or block whose items do not hold it, and which needs one. -/
 def Part.raw {α : Type} (kind : NodeKind) (item : α → Raw) (part : Part (List α))
     (layout : kind.layout = .list := by rfl) : Raw :=
   match part with
-  | .present loc items => listed kind loc (items.map item) (_layout := layout)
+  | .present loc items => listed kind loc (items.map item) (whole := !items.isEmpty) (_layout := layout)
   | .missing loc => Hole.missing.raw loc
 
+/-- A group needs an item too. The parser makes one without any only where
+`brackets` tell that it is there. -/
 def Group.raw {α : Type} (item : α → Raw) (group : Group α) (kind : NodeKind := .list)
-    (nonempty : Bool := true) (layout : kind.layout = .list := by rfl) : Raw :=
-  listed kind group.loc (group.items.map item) (fits := !nonempty || !group.items.isEmpty) (_layout := layout)
+    (brackets : Bool := false) (layout : kind.layout = .list := by rfl) : Raw :=
+  let some? := !group.items.isEmpty
+  listed kind group.loc (group.items.map item) (fits := brackets || some?) (whole := some?) (_layout := layout)
 
 /-- The one parameter of a setter, whose type is the property's. -/
 def setterParams : Params → Bool
@@ -456,7 +460,7 @@ def PayloadField.raw (field : PayloadField) : Raw :=
 def EnumValue.raw (value : EnumValue) : Raw :=
   slotted .enumValue value.loc (data := ident value.name) (fits := value.name.fits value.loc) fun
     | Slot.EnumValue.payload => match value.case with
-      | .payload fields => some (Group.raw PayloadField.raw fields (nonempty := false))
+      | .payload fields => some (Group.raw PayloadField.raw fields (brackets := true))
       | _ => none
     | .value => match value.case with
       | .number number => some number.raw
@@ -478,7 +482,7 @@ def rawAnnotations (annotations : Option Annotations) : Option Raw :=
   annotations.map (Group.raw Annotation.raw ·)
 
 def rawTypeParams (params : Option TypeParams) : Option Raw :=
-  params.map (Group.raw TypeParam.raw · (nonempty := false))
+  params.map (Group.raw TypeParam.raw · (brackets := true))
 
 def StructMember.raw : StructMember → Raw
   | .field loc annotations name type inferred init =>
@@ -604,7 +608,8 @@ def Item.raws : List Item → List Raw
   | item :: rest => item.raw :: Item.raws rest
 
 def ClassBody.raw : ClassBody → Raw
-  | .block loc items => listed .block loc (Item.raws items) (fits := items.all Item.inClass)
+  | .block loc items =>
+    listed .block loc (Item.raws items) (fits := items.all Item.inClass) (whole := !items.isEmpty)
   | .hole loc why => why.raw loc
 
 end
@@ -692,4 +697,4 @@ structure Tree where
   root : Root
   valid : root.raw.Valid errors
 
-end Front
+end Syntax

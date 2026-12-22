@@ -11,7 +11,7 @@ bytes hold no count and no size that could disagree with the parts.
 -/
 import Front.Tree
 
-namespace Front
+namespace Syntax
 open SyntaxKinds
 
 /-- "PST1". -/
@@ -62,4 +62,4 @@ tree encodes to is refused. -/
 def RefusesTheRest (decode : ByteArray → Except Nat Tree) : Prop :=
   ∀ bytes tree, decode bytes = .ok tree → encode tree = bytes
 
-end Front
+end Syntax

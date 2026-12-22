@@ -1690,7 +1690,9 @@ TreeBuilder::Done Parser::enumeration(const Start &p_decl, uint8_t p_slots, uint
 		expect_name("an enum name");
 	}
 	const Start values = start();
-	expect(TokenKind::BraceOpen, "\"{\"");
+	if (expect(TokenKind::BraceOpen, "\"{\"") && at_kind(TokenKind::BraceClose)) {
+		report(cursor_, "An enum has at least one value.");
+	}
 	while (!line_failed_ && !at_kind(TokenKind::BraceClose)) {
 		const Start value = start();
 		uint8_t slots = 0;

@@ -273,6 +273,13 @@ TEST_CASE("a property keeps its accessors under it, in a block or on its line") 
 	CHECK(parsed.kinds(mixed) == Kinds{ NodeKind::GetterDecl, NodeKind::NamedAccessor });
 }
 
+// Spec 01 §1.4.1: at least one `enum_case`.
+TEST_CASE("an enum without values is reported and kept") {
+	const Parsed parsed("extends Node\nenum E {}\n");
+	CHECK(joined(diagnostic_lines(*parsed.file)) == "2:9: An enum has at least one value.\n");
+	CHECK(parsed.kinds(parsed.slot(parsed.item(NodeKind::EnumDecl), slot::Enum::Values)).empty());
+}
+
 // Spec 01 §1.4.1 writes them `get:` and `set(value):`; spec 02 §2.2 requires
 // them synchronous.
 TEST_CASE("an async accessor and a getter with parentheses are reported and kept") {
