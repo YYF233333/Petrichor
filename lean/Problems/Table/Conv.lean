@@ -85,7 +85,7 @@ def to (s t : Ty) (Δ : Env := []) (o : Origin := {}) : Option ConvKind := conv 
 #guard to (opt (sig [int])) (opt var) = none
 #guard to (sig [int]) var [] ⟨.hidden⟩ = none
 #guard to (opt (sig [int])) var [] ⟨.hidden⟩ = none
--- 03:308: each constraint proves its own capability, and no two a third.
+-- 03:310: each constraint proves its own capability, and no two a third.
 #guard to (opt tx) var (with_ [.native, .nativeKey, .ord]) = none
 #guard to tx var (with_ [.native, .nativeKey, .ord]) = some .toVariant
 #guard to bareArr (arr int) = none
@@ -137,7 +137,7 @@ def eq (s t : Ty) (Δ : Env := []) : Bool := eqable G Δ {} {} s t
 #guard orderable G [] (Chain int) (Chain int)
 
 #guard encodes G [] {} (Pair int int)
--- 06:115: refused where the signal is known to be hidden, also inside `Some`.
+-- 06:121: refused where the signal is known to be hidden, also inside `Some`.
 #guard encodes G [] {} (sig [int])
 #guard encodes G [] {} (opt (sig [int]))
 #guard encodes G [] ⟨.host⟩ (sig [int])

@@ -1,7 +1,10 @@
-"""Writes the scripts that Speed.lean measures: a body of k groups of statements, and
+"""Writes projects for Real.lean: `mixed`, a body of k groups of statements, and `only`,
 bodies of one kind of statement, 20 and 400 times, which show what grows.
 
     python tests/front/speed/gen.py <directory>
+
+It prints the projects as tests/compiler/front/test_facts.cpp takes them, which writes
+their transcripts.
 """
 
 import pathlib
@@ -41,18 +44,24 @@ KINDS = {
 
 
 def write(directory, name, kind, times):
+    """A project of one script, since all of them have the same class."""
+    project = directory / f"{name}_{times:04}"
+    project.mkdir(parents=True, exist_ok=True)
     lines = [f"\t{line}\n" for j in range(times) for line in kind(j)]
-    (directory / f"{name}_{times:04}.pet").write_text(HEAD + "".join(lines) + "\treturn x\n", encoding="utf-8", newline="\n")
+    (project / "main.pet").write_text(HEAD + "".join(lines) + "\treturn x\n", encoding="utf-8", newline="\n")
+    return project
 
 
 def main():
     directory = pathlib.Path(sys.argv[1])
-    directory.mkdir(parents=True, exist_ok=True)
+    projects = []
     for times in (2, 20, 200):
-        write(directory, "mixed", mixed, times)
+        projects.append(write(directory, "mixed", mixed, times))
     for name, kind in KINDS.items():
         for times in (20, 400):
-            write(directory, f"only_{name}", kind, times)
+            projects.append(write(directory, f"only_{name}", kind, times))
+    # As PETRICHOR_FRONT_PROJECTS takes them.
+    print(";".join(p.resolve().as_posix() for p in projects))
 
 
 main()

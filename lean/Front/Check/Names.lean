@@ -30,41 +30,6 @@ structure Site where
   self : Bool
   deriving DecidableEq, Repr, Inhabited
 
-/-! ## Meanings -/
-
-/-- A class that `new` creates, at its type arguments. -/
-structure Created where
-  cls  : ClassRef
-  args : List View
-  /-- The nearest `_init` up the chain of scripts, and whose it is. -/
-  init : Option (DeclId × List View)
-  deriving DecidableEq, Inhabited
-
-inductive Thing where
-  | «local» (x : LocalId)
-  /-- Declared by a script of this language. `args` are for the type parameters of
-  the declarations around `d`, the outermost first; its own are still open. -/
-  | decl (d : DeclId) (args : List View)
-  /-- A member that `owner` itself declares, or the engine outside every class. -/
-  | host (owner : HostRef) (name : NameId) (m : HostMember)
-  /-- A type or a generic declaration, also through an alias. -/
-  | type (t : Named)
-  | new (c : Created)
-  /-- An object that has a global name (§6.6.2), or an engine class that has only
-  one (§6.2). -/
-  | autoload (name : NameId) (cls : Option ClassRef)
-  | singleton (cls : ClassRef)
-  /-- An enum, constant or function of the engine outside every class. -/
-  | global (name : NameId) (g : Front.Global)
-  /-- What the language itself has: `Some`, `len`, `PI`; after a dot a method that
-  `Front.Check.Builtin` lists for the type before it. -/
-  | language (name : String)
-  /-- `_0` or a parameter's name, of an awaited signal's record (§3.4.3). -/
-  | part (i : Nat) (type : View)
-  /-- `d.hp` for `d["hp"]` (§3.5.2). -/
-  | key (name : NameId)
-  deriving DecidableEq, Inhabited
-
 /-! ## The rule
 
 A name alone means what the first scope that has it says (§2.3 points 3 and 4). What

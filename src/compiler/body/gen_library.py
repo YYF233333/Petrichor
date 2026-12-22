@@ -52,7 +52,8 @@ BUILTINS = {
 LETTERS = ["X", "Y", "S", "U", "K", "V", "J", "P", "T", "R", "E", "B", "F"]
 # How the library writes a row for every signature.
 ANY_FUNCTION = "func(int) -> int"
-# A class of the engine, whose type the names have.
+# The classes of the engine that the library speaks of. Their names have fixed numbers
+# (src/compiler/language_gen.py).
 CLASSES = {"Object", "Node", "WeakRef", "Resource", "Script"}
 CAPS = {"Ord", "Default", "Native", "ToVariant", "NativeKey"}
 
@@ -105,7 +106,7 @@ def lean_type(text, letters):
     if text in BUILTINS:
         return f"(.builtin .{BUILTINS[text]})"
     if text in CLASSES:
-        return f"(N.engine \"{text}\")"
+        return f"(.cls (.engine Front.Word.«{text}») [])"
     # Any class or interface of a script, or enum: the caller says which.
     if text in ("script.C", "script.I", "script.E"):
         text = {"script.C": "T", "script.I": "S", "script.E": "E"}[text]
@@ -309,34 +310,26 @@ SAMPLES = {"E": (".enum_ (.engine none 0) []", "Enum"), "F": ("Ty.mkFunc false [
 SAMPLE = (".builtin .string", "String")
 
 
-# The library does not say who has the holding of an item that a packed array of texts gets.
-ITEMS = {"packed.push": {"T": (".builtin .int", "int")}, "packed.insert": {"T": (".builtin .int", "int")}}
-
-
-def at_samples(text, own):
+def at_samples(text):
     """A line of the library with the types of the check in it."""
     text = text.replace(ANY_FUNCTION, SAMPLES["F"][1])
     text = re.sub(r"\bscript\.E\b", SAMPLES["E"][1], re.sub(r"\bscript\.[CI]\b", "String", text))
-    text = re.sub(r"\b(%s)\b(?!\()" % "|".join(LETTERS), lambda m: own.get(m[1], SAMPLES.get(m[1], SAMPLE))[1], text)
-    return re.sub(r"\b(Node|WeakRef|Resource|Script)\b(?![.\w])", "Object", text)
+    return re.sub(r"\b(%s)\b(?!\()" % "|".join(LETTERS), lambda m: SAMPLES.get(m[1], SAMPLE)[1], text)
 
 
 def check(row, order):
     """The lines that the program has, and the use of the row."""
-    own = ITEMS.get(row.name, {})
     if row.kind == "contract":
         # The head as it stands in the library, and the row at the types of the check.
         want = [row.line]
         if row.types:
             types = ", ".join(SAMPLE[1] for _ in row.types)
-            params = ", ".join(at_samples(p, own) for p in row.params)
-            result = at_samples(re.match(r" -> (\(.*?\)) delta", row.rest)[1], own)
+            params = ", ".join(at_samples(p) for p in row.params)
+            result = at_samples(re.match(r" -> (\(.*?\)) delta", row.rest)[1])
             want.append(f"inst {row.name}[{types}]({params}) -> {result}")
     else:
-        # CoreK/Text.lean prints the `?` of an optional function without brackets, as if the
-        # result had it. Once it does, this fails, and the replacement goes.
-        want = [at_samples(row.line, own).replace("(func(String) -> String)?", "func(String) -> String?")]
-    types = " ".join(f"({own.get(t, SAMPLES.get(t, SAMPLE))[0]})" for t in order)
+        want = [at_samples(row.line)]
+    types = " ".join(f"({SAMPLES.get(t, SAMPLE)[0]})" for t in order)
     lines = ", ".join('"' + w.replace("\\", "\\\\").replace('"', '\\"') + '"' for w in want)
     return f"  (\"{row.name}\", [{lines}], written (Library.{row.lean_name()} names {types}))"
 
@@ -361,6 +354,7 @@ def main():
     if gone := set(BY_HAND) - by_hand:
         fail(f"BY_HAND has rows that the library has not: {', '.join(sorted(gone))}")
     text = f"""import Front.Check.Row
+import Language.Words
 
 /- Written by src/compiler/body/gen_library.py from {source.relative_to(REPO).as_posix() if source.is_relative_to(REPO) else source.name}. Do not edit. -/
 
@@ -406,4 +400,5 @@ end Check.LibraryCheck
     print(f"{len(done)} rows of the library, {len(by_hand)} written by hand")
 
 
-main()
+if __name__ == "__main__":
+    main()

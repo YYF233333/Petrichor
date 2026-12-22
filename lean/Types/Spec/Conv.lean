@@ -82,7 +82,7 @@ inductive ToHost (H : Hier) (Δ : Env) (o : Origin) : Ty → Prop where
       o.signal = .host → (∀ p ∈ ps, Has H Δ .native p) → ToHost H Δ o (.option (.signal () ps))
 
 /-- `Variant(e)`, `Array(e)` and `Dictionary(e)` encode a value of type `t`
-(06:110-117). A signal that is known to be hidden from the host is refused,
+(06:115-121). A signal that is known to be hidden from the host is refused,
 also inside `Some`; of one that comes through a variable the run time
 decides. -/
 def Encodes (H : Hier) (Δ : Env) (o : Origin) (t : Ty) : Prop :=
@@ -153,7 +153,7 @@ inductive GoesBare (H : Hier) (Δ : Env) : Ty → Ty → Prop where
 /-- What `==` compares once both sides have equally many layers of `Option`
 (03:245, ②). -/
 inductive EqInner (H : Hier) (Δ : Env) (o o' : Origin) : Ty → Ty → Prop where
-  /-- Any two values of one type (02:271). -/
+  /-- Any two values of one type (02:272). -/
   | same {t : Ty} : t ≠ .void → EqInner H Δ o o' t t
   /-- Two enums compare only when they are the same (03:222). -/
   | numbers {s t : Ty} :
@@ -202,7 +202,7 @@ inductive Testable (H : Hier) (Δ : Env) : Ty → Ty → Prop where
   | keeps {s t : Ty} : Keeps H Δ s t → Testable H Δ s t
   | objects {s t : Ty} : IsObject Δ s → IsObject Δ t → CanMeet H Δ s t → Testable H Δ s t
   /-- A `Variant` shows its kind, and an object its class and its script.
-  A number does not show that it is a case of a script's enum (03:41). -/
+  A number does not show that it is a case of a script's enum (03:40). -/
   | builtin (b : Builtin) : Testable H Δ .variant (.builtin b)
   | object {t : Ty} : IsObject Δ t → Testable H Δ .variant t
   | engineEnum {o : Option NameId} {n : NameId} :

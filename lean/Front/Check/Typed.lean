@@ -50,12 +50,8 @@ structure Names where
   /-- The parts of a struct, and of an enum with fields under the name of each case. Their
   rows in Σ are made of the same. -/
   parts   : View → List (String × List View)
-  classes : String → ClassRef
   /-- The struct of the prelude (§6.4.1). -/
   conversionError : Ty
-
-/-- The class of the engine with this name. -/
-def Names.engine (N : Names) (name : String) : Ty := .cls (N.classes name) []
 
 def Names.owns (N : Names) (t : Ty) : Bool := (N.weight t).owns
 

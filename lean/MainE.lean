@@ -747,7 +747,7 @@ private def admissionCases : List AdmissionCase := [
     f(n: int) -> (int) { seq(op[make int? Some](n) @ℓ, n) }" },
   { label := "pending field", expectError := some "field has no lowering yet", input := CoreE.parse "
     contract f(int) -> (int) { ok }
-    f(n: int) -> (int) { op[field _0](n) @ℓ }" },
+    f(n: int) -> (int) { op[field int _0](n) @ℓ }" },
   { label := "pending borrow", expectError := some "borrow has no lowering yet", input := CoreE.parse "
     contract f(int) -> (int) { ok }
     f(n: int) -> (int) { seq(op[borrow](n) @ℓ, n) }" },
@@ -763,6 +763,18 @@ private def admissionCases : List AdmissionCase := [
     contract f(int) -> (int) { ok }
     f(n: int) -> (int) { op[direct g](n) @ℓ }" }
 ]
+
+/-- A parameter whose type may carry a holding is taken or lent (§8.2.2). In a
+row of the library `T` stands for any type, one with a holding too. -/
+def libraryRows (path : System.FilePath) : IO Bool := do
+  let .ok p := CoreE.parse (← IO.FS.readFile path) | report false path "does not parse"
+  let s := p.sigma
+  for r in s.requests do
+    for (t, j) in r.params.toList.zipIdx do
+      let j := UInt32.ofNat j
+      if s.owns t && !r.take.contains j && !r.borrows.contains j then
+        return ← report false path s!"{r.name} neither takes nor borrows argument {j}"
+  report true path "each argument with a holding is taken or lent"
 
 /-- The programs of `pending/` use what the whole language needs. Until it is
 implemented the check refuses them by the name of the first form it does not
@@ -788,7 +800,7 @@ private def checkAdmission (c : AdmissionCase) : IO Bool := do
 def main (args : List String) : IO UInt32 := do
   if let ["fmt", src, dst] := args then return ← format CoreE.parse CoreE.EProgram.print src dst
   if let ["lower", src] := args then return ← lowerFile src
-  let trips := roundTrip CoreE.parse CoreE.EProgram.print
+  let trips := roundTrip CoreE.parse CoreE.EProgram.print (·.sigma.types)
   let mut total := 0
   let mut failed := 0
   for f in ← files fixtureDir "e" do
@@ -800,6 +812,8 @@ def main (args : List String) : IO UInt32 := do
   for f in ← files (fixtureDir / "pending") "e" do
     total := total + 1
     unless (← trips f) && (← pending f) do failed := failed + 1
+  total := total + 1
+  unless ← libraryRows (fixtureDir / "pending" / "library.e") do failed := failed + 1
   for (f, msg) in rejectCases do
     total := total + 1
     unless ← rejects f msg do failed := failed + 1

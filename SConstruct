@@ -175,6 +175,16 @@ env.Command(
     Action(generate_builtin_api, "Generating $TARGET"),
 )
 
+# What the language itself has, for C++ (compiler/words.gen.h) and for Lean, which
+# lean/lakefile.toml looks for in build/gen/lean, whatever the API version.
+import language_gen
+
+env.Command(
+    [build_dir + "/gen/compiler/words.gen.h", "build/gen/lean/Language/Words.lean"],
+    [File("tests/core-e/pending/methods.txt"), File("src/compiler/language_gen.py"), File("src/fresh.py")],
+    Action(lambda target, source, env: language_gen.generate(str(target[0]), "build/gen/lean"), "Generating $TARGETS"),
+)
+
 # The operation table: src/ops/ops.txt, and the scalar primitives written in
 # Lean (lean/Ops), of which the build compiles the C that Lean emits. Lake
 # builds them and ops-gen, which writes their rows and their results on

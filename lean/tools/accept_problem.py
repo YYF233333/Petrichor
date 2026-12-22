@@ -147,7 +147,8 @@ def main():
                                      encoding="utf-8", check=True).stdout.splitlines())
         untracked = [f for f in keep if f not in tracked]
         if untracked:
-            print("not tracked by git, so not frozen; commit or remove:\n  " + "\n  ".join(untracked))
+            print("  " + "\n  ".join(untracked))
+            print("FAIL nothing is frozen: git does not track these files. Add or remove them first")
             return 1
         man["frozen"] = {f: sha(repo / f) for f in keep}
         mpath.write_text(json.dumps(man, indent=1, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")

@@ -86,11 +86,11 @@ def ConvSubstGoal : Prop :=
 /-! ## P45: common types -/
 
 def FitsGoal : Prop :=
-  ConvGoal → ∀ H, Shaped H → ∀ Δ g t, ShapedEnv H Δ → ShapedSrc H Δ g →
+  ∀ H, Shaped H → ∀ Δ g t, ShapedEnv H Δ → ShapedSrc H Δ g →
     (fits H Δ g t = true ↔ Fits H Δ g t)
 
 def CommonGoal : Prop :=
-  ConvGoal → ∀ H, Shaped H → ∀ Δ gs t, ShapedEnv H Δ → (∀ g ∈ gs, ShapedSrc H Δ g) →
+  ∀ H, Shaped H → ∀ Δ gs t, ShapedEnv H Δ → (∀ g ∈ gs, ShapedSrc H Δ g) →
     (common H Δ gs = some t ↔ Common H Δ gs t)
 
 /-! ## P46: shape -/

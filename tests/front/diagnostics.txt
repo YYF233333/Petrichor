@@ -426,6 +426,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 7.1.2 | 共用动画库在某场景找不到目标节点时发警告 | animation_target | the track
 7.1.2 | 能确认目标缺少入口或签名不相容时 | no_member, not_by_name, override | the name in the scene or the string
 7.1.2 | 没有按名公开，或者公开的签名接不住这些实参 | not_by_name, mismatch, arg_count | the string; the argument; the arguments
+7.1.2 | 实参按 §6.3.2 的按名入口核对 | mismatch | the argument
 7.1.2 | 引擎类自己的方法和属性也这样核对 | mismatch, arg_count | the argument; the arguments
 7.1.2 | 发共享修改警告 | shared_resource | the target or the call that changes it
 7.1.2 | 转换发性能提示 | text_conversion | the value
