@@ -59,3 +59,12 @@ pub func body() -> Shown:
 class Below:
 	pub func give() -> Kind:
 		return Kind.A
+
+
+#> 2.3.7h 2.4.3: an alias is as visible as it says, and shows the type that it stands for
+const Short = Kind
+pub const OpenKind = Kind  #! leaks at `Kind`
+
+pub func by_alias(k: Short) -> void:  #! leaks at `Short`
+	const Row = Array[int]
+	var xs: Row = [1]
