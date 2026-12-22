@@ -80,6 +80,20 @@ def method (t : Builtin) (name : String) (f : HostFunc) : Option Entry :=
   entry self (f.params.map (·.type.ty)) (f.rest.map (·.ty)) f.result.ty
     (fun u => if f.static || u = .builtin t then some [] else none) (row (named t name))
 
+/-- A method of the engine on a container with item types, `self`, which goes to it as the bare
+one of the type `t`: `xs.is_typed()`. For those that the language does not list (§3.5.2
+point 2). -/
+def onContainer (self : Ty) (t : Builtin) (name : String) (f : HostFunc) : Option Entry :=
+  (method t name f).map fun e =>
+    { e with
+      known := fun u => if u = self then some [] else none
+      receiver := fun _ => [self]
+      form := fun ts given => (e.form ts given).bind fun g =>
+        if h : e.receiver ts = [.builtin t] then
+          have bare : Form ([.builtin t] ++ spread e.rest (e.params ts) given) (e.result ts) := h ▸ g
+          some (.on (.cons (of1 (Library.container_bare · self (.builtin t)) (.arg 0)) (operands [self] _)) bare)
+        else none }
+
 /-- The function `name(...)` of the engine. One that takes any number of values gets the text
 of them all (§3.5.3). -/
 def utility (name : String) (f : HostFunc) (given : Nat) : Option Entry :=

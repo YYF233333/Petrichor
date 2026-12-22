@@ -778,7 +778,7 @@ import SyntaxKinds
 Written by {SCRIPT}, whose head says what is here. Do not edit.
 -/
 
-{fresh.lean_check(REPO, SCRIPT, [METHODS, LIBRARY], path)}
+{fresh.lean_check(REPO, SCRIPT, [METHODS, LIBRARY, "src/compiler/body/gen_library.py"], path)}
 set_option linter.unusedVariables false
 
 namespace Check.Builtin.Table
