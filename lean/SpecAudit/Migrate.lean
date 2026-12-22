@@ -47,6 +47,80 @@ theorem iface_fact : ¬ WfFacts H (oneSlot [el (.option I)]) := by
   have p : Plain H (.option I) := (w ⟨0, el (.option I), ()⟩ (mem_oneSlot.mpr ⟨rfl, .head _⟩)).2
   exact p.noIface _ _ (.child (.head _) .self)
 
+/-! ## A script that meets the premise
+
+```
+extends Node2D
+var target
+var seen = []
+
+func _ready():
+    for b in [$Ok, $Menu]:
+        aim(b)
+    var old = aim($Gun)
+    add_child(old)
+
+func aim(who):
+    var before = target
+    target = who
+    seen.append(who)
+    return before
+```
+
+`$Ok` is a `Button`, `$Menu` a `Control` and `$Gun` a `Node2D`. -/
+
+inductive Name where
+  | target | seen | b | who | before | result | old
+  deriving DecidableEq, Hashable
+
+def names : Array Name := #[.target, .seen, .b, .who, .before, .result, .old]
+
+/-- What the check of each piece tells while the type of `who` is `w`: the
+members, `_ready` and `aim`. The place is the line. -/
+def pieces (w : Value) : Array (Array (Use Name Nat)) := #[
+  #[⟨.target, .put .whole .null, 2⟩, ⟨.seen, .fresh .array, 3⟩],
+  #[⟨.b, .put .whole (.of Control), 6⟩, ⟨.who, .flow .b, 7⟩, ⟨.who, .put .whole (.of Node2D), 8⟩,
+    ⟨.old, .flow .result, 8⟩, ⟨.old, .held Node, 9⟩],
+  #[⟨.before, .flow .target, 12⟩, ⟨.target, .flow .who, 13⟩, ⟨.seen, .put .elem w, 14⟩,
+    ⟨.result, .flow .before, 15⟩]]
+
+theorem plain_class {c : ClassRef} {e : ClassEntry} (h : H.cls? c = some e) (p : e.typeParams = []) :
+    Plain H (.cls c []) :=
+  ⟨shaped_cls h p, fun i as o => by cases o with | child m _ => cases m⟩
+
+/-- The facts of the first round, where nothing is known of `who`, and of the
+last one meet the premise, and so do the choices that a run starts with. So
+`RoundGoal` speaks of this script, and there is a first round. -/
+theorem real_script {w : Value} (hw : w = .open_ ∨ w = .of Node) :
+    ∃ F, gather names (pieces w) = .ok F ∧ F.size = 7 ∧ WfFacts H F ∧ Sane H start ∧
+      ∃ τ, Round H F start τ := by
+  obtain ⟨F, e⟩ := gathers (names := names) (found := pieces w) (by
+    simp [pieces, names])
+  have size : F.size = 7 := (gathered e).1
+  refine ⟨F, e, size, gathered_wf e ?_, sane_start H, ?_⟩
+  · have node : Plain H Node := plain_class rfl rfl
+    have control : Plain H Control := plain_class rfl rfl
+    have node2d : Plain H Node2D := plain_class rfl rfl
+    rcases hw with rfl | rfl <;> simp [pieces, node, control, node2d]
+  · exact (round_or_done H F start).resolve_right fun d =>
+      d.decided 0 (by rw [size]; decide) rfl
+
+/-! ## A container that the host cannot hold (03:23, 06:18) -/
+
+/-- `names.map(func(n): return hp.get(n))` is an `Array[int?]`. A variable that
+gets it beside an `Array[int]` is no `Array`: the relation at 81857755 took it
+for one, and the text would not have passed the checker (Codex, P47). -/
+theorem no_bare_for_nullable : ¬ Takes H bareArr (arr (.option int)) ∧ Takes H bareArr (arr int) ∧
+    Takes H bareArr (arr (.option Node)) := by
+  have o := option_int
+  refine ⟨fun h => ?_, .bare (k := .array) rfl (has_one (by simp) rfl (has_yes (by simp) rfl)),
+    .bare (k := .array) rfl o.2.2.2⟩
+  generalize e : bareArr = t at h
+  cases h with
+  | keeps k => subst e; cases keeps_bare (k := .array) k
+  | nullable => cases e
+  | bare _ n => exact o.2.2.1 n
+
 /-! ## One slot -/
 
 section

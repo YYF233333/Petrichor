@@ -277,8 +277,8 @@ inductive Why where
   | arity (want got : Nat)
   /-- `void` stands only as a result (§2.6.1). -/
   | void
-  /-- What stands after `...` is an array (§1.4.1, §3.2.2), and this is none. -/
-  | noArray (t : Ty)
+  /-- The type after `...` is an array (§3.2.2). -/
+  | notArray (is : Ty)
   | noFile (path : String)
   deriving DecidableEq, Inhabited
 
@@ -378,7 +378,7 @@ def memberOf (sc : Scope) (find : Find) (at_ : UInt32) (x : Named) (n : NameId) 
 def restOf (at_ : UInt32) : Ty → Res (Option Ty)
   | .array t => .ok (some t)
   | .builtin .bareArray => .ok (some .variant)
-  | t => .error (.error at_ (.noArray t))
+  | t => .error (.error at_ (.notArray t))
 
 mutual
 

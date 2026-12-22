@@ -185,6 +185,8 @@ def Issue.text (v : DeclView) : Issue → String
   | .noNode path => s!"A scene that uses this class has no node \"{path}\"."
   | .notByName n => s!"The engine cannot find \"{v.text n}\" by its name. Mark it @reflect."
   | .mount why => why.text v
+  | .internal what =>
+    s!"This is a defect of the compiler, not of your code: it could not compile {what}. Please report it with this file."
   | .onreadyExport => "@onready sets this variable after the scene has, so the value that the scene stores is lost."
   | .sharedResource => "Other objects use this resource too, so they change with it."
   | .textConversion =>

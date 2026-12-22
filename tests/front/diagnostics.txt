@@ -99,6 +99,7 @@ alternatives | error | body | node | the other alternative | name
 no_node | error | body | node | the scenes that lack it | path
 not_by_name | error | body, scene | node | the declaration | name
 mount | error | scene | node | the class, or the members that clash | why
+internal | error | body | node | - | what was being compiled
 onready_export | warning | decl | name | - | -
 shared_resource | warning | body | node | the other places | -
 orphan_fields | warning | scene | node | the fields | names
@@ -107,6 +108,10 @@ text_conversion | hint | body | node | - | -
 node_nowhere | hint | body | node | - | path
 root_path | hint | body | node | the autoload's entry | name
 unused_ignore | hint | show | the argument of the annotation | - | the name of the warning
+
+## Without a rule: code | why
+# No sentence of the spec leads to these, and none may be given for them.
+internal | a mistake of the compiler that it finds itself, when it writes Core-E
 
 ## Rules: rule | words of its sentence | codes | where, and what follows from no code's own line
 1.1.1 | 源文件采用 UTF-8 编码 | encoding | the bytes
@@ -267,8 +272,8 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 3.2.1 | 剥去目标外侧全部可空层后须得到 | mismatch | the call of Ok or Err
 3.2.2 | 无初始化式的 `var` 必须写明类型 | needs_type | the name
 3.2.2 | 均无依据时须显式标注 | needs_type | the parameter
+3.2.2 | `...xs: int` 报编译错误 | mismatch | the type after ..., or of the parameter
 3.2.2 | 自身未定签名则须显式标注 | untyped | the lambda
-3.2.2 | 变长尾形参标注的类型展开别名后须是 | mismatch | the written type; after `...` in a function type too
 3.2.2 | 裸返回和末端直落均要求 | returns_value, returns_nothing, no_return | the return; the function
 3.2.2 | 若仍有无法解开的类型推断环 | cycle | every declaration of it
 3.2.3.1 | 则因依据不足报编译错误 | untyped | the literal
