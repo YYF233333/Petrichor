@@ -36,9 +36,9 @@ structure Head where
   extends_   : Option Extends := none
   /-- The `implements` of a class, the `extends` of an interface. -/
   interfaces : List TypeExpr := []
-  /-- Of a variable, a constant and a field the one part, of a function its
-  result and parameters, in the order of `Decl.parts`. -/
-  types : List Typing := []
+  /-- The written type of each part, in the order of `Decl.parts`: of a variable,
+  a constant and a field the one, of a function its result and parameters. -/
+  types : List (Option TypeExpr) := []
 
 /-- The code of a body. Its form follows from what it is of. -/
 def _root_.CoreK.Role.Tree : Role → Type
@@ -50,7 +50,7 @@ def _root_.CoreK.Role.Tree : Role → Type
 
 def Head.raws (h : Head) : List Raw :=
   h.typeParams.map Syntax.TypeParam.raw ++ h.extends_.toList.map Extends.raw ++ h.interfaces.map TypeExpr.raw ++
-  h.types.filterMap fun | .written t => some t.raw | _ => none
+  h.types.filterMap (·.map TypeExpr.raw)
 
 def _root_.CoreK.Role.raws : (r : Role) → r.Tree → List Raw
   | .func, b | .getter, b => [Stmt.rawPart b]
@@ -138,7 +138,8 @@ def Decl.roles (e : Decl) : List Role :=
   (if e.body then [.func] else [])
 
 /-- A directive that stands alone among the members of `owner`, before its
-member `before`: an export group, or a region of ignored warnings (§1.4.1). -/
+member `before`: an export group, or a region of ignored warnings (§1.4.1). Its
+ids count from the node of `owner`, so it is of the same piece as the head. -/
 structure Directive where
   owner : DeclId
   before : Nat
@@ -150,23 +151,19 @@ structure FileInput where
   bodies : List ((b : BodyId) × b.role.Tree)
   directives : List Directive
 
-def Typing.fits (typed init : Bool) : Typing → Bool
-  | .written _ => typed
-  | .inferred _ => !typed && init
-  | .omitted => !typed && !init
-
 /-- The head has the form that the declaration has. -/
 def Head.fits (h : Head) (e : Decl) : Bool :=
   h.typeParams.map (·.name.name) == e.typeParams &&
   (h.extends_.isNone || e.kind == .cls) &&
   (h.interfaces.isEmpty || e.kind == .cls || e.kind == .iface) &&
-  h.types.length == e.parts.length &&
-  (e.parts.zip h.types).all fun
-    | (.param i, t) => (e.params[i]?).any fun p => t.fits p.typed p.default
-    | (_, t) => t.fits e.typed e.init
+  h.types.map (·.isSome) == e.parts.map fun
+    | .param i => (e.params[i]?).any (·.typed)
+    | _ => e.typed
 
 def FileInput.declIds (f : FileInput) : List DeclId := f.heads.map (·.1)
 def FileInput.bodyIds (f : FileInput) : List BodyId := f.bodies.map (·.1)
+def FileInput.directiveRaws (f : FileInput) (d : DeclId) : List Raw :=
+  (f.directives.filter (·.owner == d)).map (·.annotation.raw)
 
 /-- The trees `rs` of one piece are parts of one that the parser can make, whose
 root is where ids and tokens count from. -/
@@ -185,7 +182,8 @@ structure InputOk (v : DeclView) (f : FileInput) : Prop where
   once : f.bodyIds.Nodup
   bodies : ∀ b, b ∈ f.bodyIds ↔
     b.owner.file = f.file ∧ ∃ e, v.decl? b.owner = some e ∧ b.role ∈ e.roles
-  pieces : (∀ d h, (d, h) ∈ f.heads → PieceOk h.raws) ∧ ∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)
+  pieces : (∀ d h, (d, h) ∈ f.heads → PieceOk (h.raws ++ f.directiveRaws d)) ∧
+    ∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)
   directives : ∀ d ∈ f.directives, d.owner ∈ f.declIds ∧
     d.before ≤ (v.fact (.members d.owner)).length
 
@@ -201,6 +199,7 @@ def FileInput.check (v : DeclView) (f : FileInput) : Bool :=
 
 def InputCheckGoal : Prop :=
   ∀ v f, f.check v = true → (∀ d, d.file = f.file → (v.decl? d).isSome = true → d ∈ f.declIds) →
-    (∀ d h, (d, h) ∈ f.heads → PieceOk h.raws) → (∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)) → InputOk v f
+    (∀ d h, (d, h) ∈ f.heads → PieceOk (h.raws ++ f.directiveRaws d)) →
+    (∀ b ∈ f.bodies, PieceOk (b.1.role.raws b.2)) → InputOk v f
 
 end Front

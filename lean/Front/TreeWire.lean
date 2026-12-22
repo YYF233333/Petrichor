@@ -1,7 +1,8 @@
 /-
 The bytes in which a syntax tree crosses from C++ to Lean, all numbers
-little-endian. `src/compiler/syntax/tree_wire.cpp` writes them and `decode`
-(Front.TreeDecode) reads them; what they are is said here alone.
+little-endian. `src/compiler/syntax/tree_wire.cpp` writes them and
+Front.TreeDecode reads them; what they are is said here alone. Front.InputWire
+says which trees a call gets and what stands beside them.
 
 A node is a head of 16 bytes (kind, attributes, slot mask, whether it is
 damaged, id, first token, last token), then the data of its own tokens, then
@@ -53,9 +54,6 @@ def Data.bytes : Data → Bytes
   | .unary op => [op.code]
   | .assign op => [op.code]
 
-/-- "PST1". -/
-def magic : UInt32 := 0x31545350
-
 def listEnd : UInt8 := 255
 
 def headBytes (kind : NodeKind) (attrs mask : UInt8) (loc : Loc) : Bytes :=
@@ -89,32 +87,5 @@ def Raw.operandBytes : List (BinaryOp × Raw) → Bytes
   | (op, operand) :: rest => op.code :: operand.bytes ++ Raw.operandBytes rest
 
 end
-
-/-- `TreePart` in tree_wire.h. -/
-def Root.code : Root → UInt8
-  | .file .. => 0
-  | .item _ => 1
-  | .accessor _ => 2
-  | .block _ => 3
-  | .expr _ => 4
-  | .type _ => 5
-
-def Tree.bytes (tree : Tree) : Bytes :=
-  u32 magic ++ (tree.root.code :: (if tree.errors then 1 else 0) :: tree.root.raw.bytes)
-
-def encode (tree : Tree) : ByteArray := ⟨tree.bytes.toArray⟩
-
-/-! ## What a decoder owes
-
-`decode` gives the tree, or the place of the byte at which it stopped. -/
-
-/-- It reads back every tree. -/
-def ReadsBack (decode : ByteArray → Except Nat Tree) : Prop :=
-  ∀ tree, decode (encode tree) = .ok tree
-
-/-- It accepts only what is the encoding of the tree it gives, so whatever no
-tree encodes to is refused. -/
-def RefusesTheRest (decode : ByteArray → Except Nat Tree) : Prop :=
-  ∀ bytes tree, decode bytes = .ok tree → encode tree = bytes
 
 end Syntax

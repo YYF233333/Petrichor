@@ -32,7 +32,7 @@ struct WireRow {
 };
 
 struct WireText {
-	// Whether the bytes were one tree of the part asked for, and no more.
+	// Whether the bytes were trees, each whole, and nothing after them.
 	bool whole = false;
 	std::vector<WireRow> rows;
 	// A node is `Kind`, then `!` when tokens were skipped in it, `:` and what
@@ -40,13 +40,15 @@ struct WireText {
 	// each part of a Slots kind with several slots after its slot's name.
 	// `VarDecl:x{PUB}(Type=int Initializer=BinaryChain(1 + a))`. Written as in
 	// the source: names, literals, `self`, `.member`, and type paths with their
-	// arguments and `?`s, a `.` without a name as `.!`.
+	// arguments and `?`s, a `.` without a name as `.!`. Trees stand with a space
+	// between them.
 	std::string text;
 };
 
-WireText read_wire(const std::vector<uint8_t> &p_bytes, const NamedParse &p_parse, syntax::TreePart p_part);
+// Of the trees from the byte `p_from` on.
+WireText read_wire(const std::vector<uint8_t> &p_bytes, const NamedParse &p_parse, size_t p_from = 0);
 
 // Of the subtree of `p_root`; "?" in place of a tree whose bytes are not one.
-std::string tree_text(const NamedParse &p_parse, syntax::NodeIndex p_root, syntax::TreePart p_part);
+std::string tree_text(const NamedParse &p_parse, syntax::NodeIndex p_root);
 
 } // namespace petrichor::tests

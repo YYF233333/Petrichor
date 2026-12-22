@@ -1,10 +1,11 @@
 #pragma once
 
 // The C interface of the front end in the Lean library (admit.h tells how the
-// library is built and loaded). lean/Front says what each call works out;
-// lean/Front/Wire.lean says what the bytes of questions, answers and items are,
-// lean/Front/TreeWire.lean those of syntax trees. All are 32-bit words in
-// little-endian order, so sizes are multiples of 4.
+// library is built and loaded). lean/Front says what each call works out, and
+// what the bytes are: lean/Front/Wire.lean those of questions, answers and
+// items, 32-bit words in little-endian order, so sizes are multiples of 4;
+// lean/Front/InputWire.lean those of what a call gets, which has syntax trees
+// after such words.
 
 #include <stddef.h>
 #include <stdint.h>
@@ -40,7 +41,9 @@ typedef struct PetrichorBytes {
 // declarations, so they compare only within one.
 //
 // The host may do work of its own in here, such as reading a file or the
-// outline of one. It must not call the library, throw, or leave by longjmp.
+// outline of one, but none that needs a thread that waits for the call, as the
+// engine's main thread may. It must not call the library, throw, or leave by
+// longjmp.
 typedef void (*PetrichorFrontAsk)(void *p_context, const uint8_t *p_question, size_t p_size, PetrichorBytes *r_answer);
 
 // What a call worked out, which holds only during this call. `p_errors` is
@@ -48,15 +51,15 @@ typedef void (*PetrichorFrontAsk)(void *p_context, const uint8_t *p_question, si
 typedef void (*PetrichorFrontResult)(void *p_context, const PetrichorBytes *p_answer, const PetrichorBytes *p_errors);
 
 typedef enum PetrichorFrontJob {
-	// Input: an item, then the trees that it is worked out from
-	// (Front.Item.Source). Answer: what the host stores for the item and gives
-	// back when asked for it.
+	// Input: an item and the trees that it is worked out from
+	// (Front.InputWire.item). Answer: what the host stores for the item and
+	// gives back when asked for it.
 	PETRICHOR_FRONT_ITEM = 0,
 	// Input: the items of a cycle, each waiting for the next and the last for
-	// the first, with their trees. Answer: a substitute for each. Asks for no
-	// item.
+	// the first, with their trees (Front.InputWire.cycle). Answer: a substitute
+	// for each. Asks for no item.
 	PETRICHOR_FRONT_CYCLE = 1,
-	// Input: every tree of one file (Front.FileInput). Answer: for each body
+	// Input: every tree of one file (Front.InputWire.file). Answer: for each body
 	// what others need of it (Front.Summary), then the artifact, or nothing for
 	// it where the file or a declaration it uses has an error.
 	PETRICHOR_FRONT_FILE = 2,
@@ -68,11 +71,22 @@ typedef enum PetrichorFrontJob {
 	PETRICHOR_FRONT_WELL_WRITTEN = 4,
 } PetrichorFrontJob;
 
-// Makes one call, from any thread. Calls on several threads may run at once,
-// each with its own `p_ask_context`. `p_result` is called once, on this thread,
-// before the function returns. A host that no longer needs the call answers
-// every further question with the size 0, and drops the result.
-typedef void (*PetrichorFront)(PetrichorFrontJob p_job, const uint8_t *p_input, size_t p_size, PetrichorFrontAsk p_ask, void *p_ask_context, PetrichorFrontResult p_result, void *p_result_context);
+// The stack in bytes that the thread of a call has to have. Lean goes over a
+// list by recursion, a frame an item, and the lists in a source have no bound:
+// of 128,567 scripts, 45 have one of over 1,000 items, the longest 25,088. The
+// main thread's 8 MiB hold about 70,000 frames of the smallest loops. The size
+// is only reserved, and memory taken as it is used: on Windows by CreateThread
+// with STACK_SIZE_PARAM_IS_A_RESERVATION, elsewhere by
+// pthread_attr_setstacksize.
+#define PETRICHOR_FRONT_STACK (1024 * 1024 * 1024)
+
+// Makes one call, on a thread with a stack of PETRICHOR_FRONT_STACK. Calls on
+// several threads may run at once, each with its own `p_ask_context`.
+// `p_result` is called once, on this thread, before the function returns 1. On a
+// thread with less stack it returns 0 and does nothing else. A host that no
+// longer needs the call answers every further question with the size 0, and
+// drops the result.
+typedef int (*PetrichorFront)(PetrichorFrontJob p_job, const uint8_t *p_input, size_t p_size, PetrichorFrontAsk p_ask, void *p_ask_context, PetrichorFrontResult p_result, void *p_result_context);
 
 #define PETRICHOR_FRONT_SYMBOL "petrichor_front"
 

@@ -69,19 +69,21 @@ std::vector<const char *> slot_names(NodeKind p_kind) {
 
 class Reader {
 public:
-	Reader(const std::vector<uint8_t> &p_bytes, const NamedParse &p_parse, WireText &r_text) :
-			bytes_(p_bytes), parse_(p_parse), out_(r_text) {}
+	Reader(const std::vector<uint8_t> &p_bytes, const NamedParse &p_parse, size_t p_from, WireText &r_text) :
+			bytes_(p_bytes), parse_(p_parse), out_(r_text), at_(p_from) {}
 
-	void read(syntax::TreePart p_part) {
-		if (word() != 0x31545350u || byte() != uint8_t(p_part) || byte() != uint8_t(parse_.file->has_errors())) {
-			return;
+	void read() {
+		while (at_ < bytes_.size()) {
+			out_.text += (out_.text.empty() ? "" : " ") + node();
 		}
-		out_.text = node();
-		out_.whole = at_ == bytes_.size();
+		out_.whole = !overrun_;
 	}
 
 private:
-	uint8_t byte() { return at_ < bytes_.size() ? bytes_[at_++] : uint8_t(255); }
+	uint8_t byte() {
+		overrun_ = overrun_ || at_ == bytes_.size();
+		return overrun_ ? uint8_t(255) : bytes_[at_++];
+	}
 	uint32_t word() {
 		uint32_t value = 0;
 		for (int i = 0; i < 4; i++) {
@@ -264,7 +266,8 @@ private:
 	const std::vector<uint8_t> &bytes_;
 	const NamedParse &parse_;
 	WireText &out_;
-	size_t at_ = 0;
+	size_t at_;
+	bool overrun_ = false;
 };
 
 } // namespace
@@ -278,16 +281,16 @@ NamedParse::NamedParse(const std::string &p_text) :
 	}
 }
 
-WireText read_wire(const std::vector<uint8_t> &p_bytes, const NamedParse &p_parse, syntax::TreePart p_part) {
+WireText read_wire(const std::vector<uint8_t> &p_bytes, const NamedParse &p_parse, size_t p_from) {
 	WireText text;
-	Reader(p_bytes, p_parse, text).read(p_part);
+	Reader(p_bytes, p_parse, p_from, text).read();
 	return text;
 }
 
-std::string tree_text(const NamedParse &p_parse, syntax::NodeIndex p_root, syntax::TreePart p_part) {
+std::string tree_text(const NamedParse &p_parse, syntax::NodeIndex p_root) {
 	std::vector<uint8_t> bytes;
-	syntax::encode_tree(*p_parse.file, p_parse.names, p_root, p_part, bytes);
-	const WireText read = read_wire(bytes, p_parse, p_part);
+	syntax::write_tree(*p_parse.file, p_parse.names, p_root, p_root, bytes);
+	const WireText read = read_wire(bytes, p_parse);
 	return read.whole ? read.text : "?";
 }
 

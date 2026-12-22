@@ -115,7 +115,7 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "Front"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
-# The trees that the C++ encoder writes, held to Front.TreeWire.
+# The trees and the inputs of calls that C++ writes, held to lean/Front.
 [[lean_exe]]
 name = "syntax-check"
 root = "SyntaxCheck"
