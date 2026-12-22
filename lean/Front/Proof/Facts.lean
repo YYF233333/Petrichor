@@ -203,11 +203,14 @@ theorem facts_check : FactsCheckGoal := by
       | utility f => exact fun t m => (shapedTy_iff ..).mp (List.all_eq_true.mp this t m)
     hostMember := by
       intro h n o m e
-      have := Wrong.among_nil hostMember (h, n) (c.members h n (by rw [e]; simp))
-      simp only [e, hostMemberOk, Bool.and_eq_true, List.all_eq_true] at this
+      obtain ⟨k, listed, cov, same⟩ := c.members h n (by rw [e]; simp)
+      have := Wrong.among_nil hostMember (k, n) listed
+      simp only [same, e, hostMemberOk, Bool.and_eq_true, List.all_eq_true] at this
       refine ⟨fun t m => (shapedTy_iff ..).mp (this.1 t m), ?_⟩
       have := this.2
-      split <;> simp_all [openEnum_of]
+      cases h <;> cases k <;> simp only [HostRef.covers, HostRef.builtin.injEq, reduceCtorEq] at cov
+      · split <;> simp_all [openEnum_of]
+      · subst cov; split <;> simp_all [openEnum_of]
     resource := by
       intro w p d e
       have := Wrong.among_nil resource (w, p) (c.resources w p (by rw [e]; simp))

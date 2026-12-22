@@ -22,7 +22,7 @@ open Types
 
 /-- What the numbers stand for. -/
 structure Numbers where
-  /-- Each name in the transcript, and every one of `fixedNames`. -/
+  /-- Each name in the transcript. -/
   names : List (NameId × String)
   /-- By their `res://` path. The prelude has the empty one. -/
   files : List (UInt32 × String)
@@ -56,8 +56,8 @@ structure Transcript where
   /-- Every item waits for the next one, and the last for the first. -/
   cycles  : List (List Item)
   /-- All the facts of the project, whether a call asks for them or not. A question
-  that is not here, among those that `Seen` counts, has "nothing there" for an
-  answer. -/
+  that is not here has "nothing there" for an answer. Of a member that a class
+  inherits, the one for the class that declares it is enough. -/
   facts   : List Answered
 
 namespace Wire
@@ -96,6 +96,12 @@ def DeclView.inOrder (v : DeclView) (i : Item) : Question → Bool
 that C++'s table of names gives back what it got is for a test of its own. -/
 def positions : Nat := 2 ^ 31
 
+/-- Names that Lean asks for and the transcript does not have get numbers from here on,
+those of `fixedNames` in their order and any other by its hash. -/
+def unlisted : Nat := 2 ^ 30
+
+def fixedNumbers : List (NameId × String) := fixedNames.zipIdx.map fun (s, i) => (.ofNat (unlisted + i), s)
+
 namespace Transcript
 variable (t : Transcript)
 
@@ -104,17 +110,34 @@ abbrev Table := Std.HashMap ByteArray ByteArray
 def table (answers : List Answered) : Table :=
   .ofList (answers.map fun ⟨q, a⟩ => (Wire.question.encode q, (Wire.answerTo q).encode a))
 
+/-- The answer about the member `n` of the class `c`, or else of the nearest above it. -/
+def memberFrom (facts : Table) (n : NameId) : Nat → ClassRef → Option (ClassRef × ByteArray)
+  | 0, _ => none
+  | k + 1, c =>
+    match facts[Wire.question.encode (.inl (.hostMember (.cls c) n))]? with
+    | some b => some (c, b)
+    | none =>
+      match (facts[Wire.question.encode (.inl (.hostClass c))]?.bind (Wire.answer (.hostClass c)).decode).getD none with
+      | some { base := some b, .. } => memberFrom facts n k b
+      | _ => none
+
 def view (facts items : Table) (names : Std.HashMap String NameId) (texts : Std.HashMap NameId String) : DeclView where
   fact
     | .name s => names[s]?.getD <| match s.toList with
-      | '_' :: cs => .ofNat (positions + Nat.ofDigitChars 10 cs 0)
-      | _ => 0
+      | '_' :: cs => if cs.all Char.isDigit then .ofNat (positions + Nat.ofDigitChars 10 cs 0) else other s
+      | _ => other s
     | .text n => texts[n]?.getD (if positions ≤ n.toNat then s!"_{n.toNat - positions}" else "")
+    | .hostMember (.cls c) n =>
+      ((memberFrom facts n 64 c).bind fun (c, b) => (Wire.answer (.hostMember (.cls c) n)).decode b).getD default
     | f => (facts[Wire.question.encode (.inl f)]?.bind (Wire.answer f).decode).getD default
   item i := (items[Wire.question.encode (.inr i)]?.bind (Wire.result i).decode).getD default
+where
+  other (s : String) : NameId := .ofNat (unlisted + 2 ^ 16 + (hash s).toNat % 2 ^ 29)
 
 def project : DeclView :=
-  view (table t.facts) (table t.items) (.ofList (t.numbers.names.map fun (n, s) => (s, n))) (.ofList t.numbers.names)
+  -- Of two with one text the last counts, which is the one listed.
+  let names := fixedNumbers ++ t.numbers.names
+  view (table t.facts) (table t.items) (.ofList (names.map fun (n, s) => (s, n))) (.ofList names)
 
 def seen : Seen where
   decls := t.facts.filterMap fun | ⟨.inl (.decl d), _⟩ => some d | _ => none

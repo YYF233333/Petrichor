@@ -1,7 +1,7 @@
 #pragma once
 
-// The facts about names outside every class, about paths and about autoloads:
-// `text`, `name`, `path`, `global`, `resource` and `autoloads` (lean/Front/Decls.lean).
+// The facts about names outside every class, about files and about autoloads: `global`,
+// `resource` and `autoloads` (lean/Front/Decls.lean).
 //
 // This reports nothing. That a class_name is taken twice, or is the name of an engine
 // class, the check of its declaration finds in the answer to `global`, which has every
@@ -43,7 +43,8 @@ public:
 	front::Answer<std::vector<front::wire::Global>> global(front::wire::NameId p_name) const;
 	// What a path in a source leads to. One that begins with `res://` or `uid://` says it
 	// itself, any other starts from the folder of the file `p_within`, or from `res://`
-	// without one. `..` leads out of a folder, and never out of the project.
+	// without one. `..` leads out of a folder, and never out of the project. What another
+	// scheme such as `user://` leads to is unknown.
 	front::Answer<front::wire::Resource> resource(std::optional<uint32_t> p_within, std::string_view p_path) const;
 	// In the order of project.godot.
 	front::Answer<std::vector<front::wire::Autoload>> autoloads() const;
@@ -51,6 +52,9 @@ public:
 	// The class of a file that is a script of any language, by which every way to it
 	// names it.
 	std::optional<front::wire::ClassRef> class_of(uint32_t p_file) const;
+	// Every question to which the answer is not that there is nothing, for the
+	// transcripts (tests/compiler/front/transcript.h). A file by its whole path only.
+	void questions(std::vector<front::wire::Fact> &r_questions) const;
 
 	uint64_t since_global(front::wire::NameId p_name) const;
 	uint64_t since_resource(std::optional<uint32_t> p_within, std::string_view p_path) const;

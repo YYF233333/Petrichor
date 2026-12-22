@@ -24,9 +24,16 @@ structure Seen where
   named     : List (DeclId × NameId) := []
   globals   : List NameId := []
   hosts     : List ClassRef := []
+  /-- Of a class only what it declares itself. -/
   members   : List (HostRef × NameId) := []
   resources : List (Option UInt32 × String) := []
   deriving Inhabited
+
+/-- A member of `h` is there under `h` itself, or of a class under one that has the very
+same: the one that declares it. -/
+def HostRef.covers : HostRef → HostRef → Prop
+  | .cls _, .cls _ => True
+  | h, k => h = k
 
 structure Seen.Covers (s : Seen) (v : DeclView) : Prop where
   decls     : ∀ d, v.fact (.decl d) ≠ none → d ∈ s.decls
@@ -34,7 +41,8 @@ structure Seen.Covers (s : Seen) (v : DeclView) : Prop where
   named     : ∀ d n, v.fact (.named d n) ≠ [] → (d, n) ∈ s.named
   globals   : ∀ n, v.fact (.global n) ≠ [] → n ∈ s.globals
   hosts     : ∀ c, v.fact (.hostClass c) ≠ none → c ∈ s.hosts
-  members   : ∀ h n, v.fact (.hostMember h n) ≠ none → (h, n) ∈ s.members
+  members   : ∀ h n, v.fact (.hostMember h n) ≠ none →
+    ∃ k, (k, n) ∈ s.members ∧ k.covers h ∧ v.fact (.hostMember k n) = v.fact (.hostMember h n)
   resources : ∀ w p, v.fact (.resource w p) ≠ .missing → (w, p) ∈ s.resources
 
 /-- A condition that does not hold, by its name in `FactsOk`, and what it does

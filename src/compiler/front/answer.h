@@ -8,9 +8,10 @@
 // Who answers which fact:
 //
 //     outline/decl_facts.h    decl members named counts headless
-//     names/name_facts.h      text name path global resource autoloads
+//     names/name_facts.h      global resource autoloads
 //     engine/host_facts.h     hostClass hostNames hostMember hostEnum builtin operators
 //     scene/scene_facts.h     nodes sharers saved
+//     project_facts.h         text name path, from the tables of numbers
 
 #include "compiler/front/wire.gen.h"
 #include "compiler/snapshot/input.h"

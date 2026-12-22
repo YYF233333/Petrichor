@@ -572,7 +572,14 @@ tests_env.Append(CPPDEFINES=["DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS"
 # 6b1d992) and Linux and macOS give a main thread. Windows gives 1 MiB otherwise.
 if tests_env.get("is_msvc", False):
     tests_env.Append(LINKFLAGS=["/STACK:8388608"])
+sys.path.insert(0, Dir("tests/compiler/front").abspath)
+import engine_api
+
+engine_api_file = build_dir + "/gen/tests/engine_api.txt"
+env.Command(engine_api_file, [File(api_file), File("tests/compiler/front/engine_api.py")], Action(lambda target, source, env: engine_api.generate(str(source[0]), str(target[0])), "Writing the engine's classes for the tests"))
+tests_env.Append(CPPDEFINES=[("ENGINE_API_FILE", '\\"' + engine_api_file + '\\"')])
 compiler_tests = tests_env.Program(bin_dir + "/compiler_tests", Glob(build_dir + "/tests/compiler/*.cpp") + Glob(build_dir + "/tests/compiler/*/*.cpp") + Glob(build_dir + "/tests/exec/*.cpp"))
 Depends(compiler_tests, exec_gen_dir + "fixtures.gen.inc")
+Depends(compiler_tests, engine_api_file)
 Alias("compiler_tests", compiler_tests)
 Default(compiler_tests)

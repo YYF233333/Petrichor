@@ -83,8 +83,11 @@ jobs:
           scons -j"$(nproc)" compiler_tests
           python src/compiler/syntax/gen_lean_kinds.py
           (cd lean && lake exe front-test ../build/front-samples)
-          PETRICHOR_SYNTAX_BYTES=build/syntax-bytes PETRICHOR_FRONT_SAMPLES=build/front-samples tests/compiler/bin/compiler_tests
-          (cd lean && lake exe syntax-check ../build/syntax-bytes)
+          inputs=tests/compiler/syntax-inputs
+          PETRICHOR_SYNTAX_BYTES=build/syntax-bytes PETRICHOR_FRONT_SAMPLES=build/front-samples \
+            PETRICHOR_FRONT_FACTS=build/front-facts PETRICHOR_FRONT_PROJECTS="$inputs/deck;$inputs/fps;$inputs/ring/breakout;$inputs/project" \
+            tests/compiler/bin/compiler_tests
+          (cd lean && lake exe syntax-check ../build/syntax-bytes && lake exe front-check ../build/front-facts)
           python src/ops/prims_c.py cross build/gen/ops/prims.gen.c build/gen/ops/include clang llvm-nm build/prims-cross
       - if: matrix.build == 'sanitized'
         env:

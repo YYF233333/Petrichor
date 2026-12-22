@@ -96,7 +96,7 @@ theorem seen_covers {v : DeclView} (f : v.fact = facts shared) : (seen shared).C
     rw [f] at k
     simp only [facts] at k
     split at k
-    · rename_i c; simp [seen, c.1, c.2]
+    · rename_i c; exact ⟨h, by simp [seen, c.1, c.2], by cases h <;> simp [HostRef.covers], rfl⟩
     · exact absurd rfl k
   resources w p h := by rw [f] at h; exact absurd rfl h
 

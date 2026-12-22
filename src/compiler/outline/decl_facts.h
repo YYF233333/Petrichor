@@ -23,6 +23,8 @@
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace petrichor::compiler::outline {
@@ -42,8 +44,9 @@ struct Script {
 class DeclFacts {
 public:
 	// `p_scripts` has the prelude first, then each script of the project once.
-	// `p_tables` gave all of them their numbers.
-	DeclFacts(const base::ProjectTables &p_tables, std::vector<Script> p_scripts, uint64_t p_revision);
+	// `p_tables` gave all of them their numbers. `p_before` is the state before this one,
+	// or null.
+	DeclFacts(const base::ProjectTables &p_tables, std::vector<Script> p_scripts, const DeclFacts *p_before, uint64_t p_revision);
 
 	std::optional<front::wire::Decl> decl(front::wire::DeclId p_decl) const;
 	std::vector<front::wire::DeclId> members(front::wire::DeclId p_decl) const;
@@ -52,6 +55,7 @@ public:
 	// The first by its path, so that it does not depend on the order of reading.
 	std::optional<uint32_t> headless() const;
 
+	// Of `decl`, `members` and `named` in the file, also where there is none.
 	uint64_t since(uint32_t p_file) const;
 	uint64_t since_counts() const;
 	uint64_t since_headless() const;
@@ -59,12 +63,28 @@ public:
 	// Null for a file that is no script of this language here.
 	const Script *script(uint32_t p_file) const;
 	const std::vector<Script> &scripts() const { return scripts_; }
+	// The declarations of a file, each before those in it, in the order of the source, with
+	// their places in Outline::decls.
+	std::vector<std::pair<front::wire::DeclId, uint32_t>> declarations(uint32_t p_file) const;
+	// Every question to which the answer is not that there is nothing, for the
+	// transcripts (tests/compiler/front/transcript.h).
+	void questions(std::vector<front::wire::Fact> &r_questions) const;
 
 private:
-	const base::ProjectTables *tables_;
+	struct File;
+	const File *file(uint32_t p_file) const;
+
 	std::vector<Script> scripts_;
-	struct Index;
-	std::shared_ptr<const Index> index_;
+	// Of each script, by its place in `scripts_`. States share those of a file that has
+	// not changed.
+	std::vector<std::shared_ptr<const File>> files_;
+	std::unordered_map<uint32_t, uint32_t> places_;
+	front::wire::Counts counts_;
+	std::optional<uint32_t> headless_;
+	uint64_t since_counts_ = 1;
+	uint64_t since_headless_ = 1;
+	// The first state with these files and no others.
+	uint64_t since_files_ = 1;
 };
 
 } // namespace petrichor::compiler::outline

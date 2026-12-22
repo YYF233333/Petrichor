@@ -181,10 +181,9 @@ def facts : (f : Fact) → f.Ans
     else if op = SyntaxKinds.BinaryOp.multiply.code then
       [.int, .float, .vector2, .transform2D].map fun r => (some (.builtin r), .builtin .vector2)
     else []
-  | .resource within path =>
-    -- Every file here is in the folder `res://`.
-    if path.startsWith "res://" then (files.lookup path).getD .missing
-    else if within.isSome then (files.lookup ("res://" ++ path)).getD .missing else .missing
+  | .resource _ path =>
+    -- Every file here is in the folder `res://`, from which `load` starts too.
+    (files.lookup (if path.startsWith "res://" then path else "res://" ++ path)).getD .missing
   | .nodes c path => match c with
     | .script d => (nodes.lookup (d, path)).getD default
     | _ => default

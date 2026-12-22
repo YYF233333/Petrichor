@@ -17,12 +17,11 @@ namespace petrichor::compiler::front {
 class ProjectFacts final : public Facts {
 public:
 	struct Parts {
-		const base::ProjectTables *tables = nullptr;
+		base::ProjectTables *tables = nullptr;
 		std::shared_ptr<const outline::DeclFacts> decls;
 		std::shared_ptr<const names::NameFacts> names;
 		std::shared_ptr<const engine::HostFacts> host;
-		// Null where nobody has read the scenes: then `nodes` says that it does not know.
-		std::shared_ptr<const scene::SceneFacts> scenes;
+		std::shared_ptr<const scene::Scenes> scenes;
 	};
 	ProjectFacts(Parts p_parts, uint64_t p_revision);
 

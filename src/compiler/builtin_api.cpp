@@ -28,6 +28,8 @@ extern const Keyed INT_PARAMS[];
 extern const size_t INT_PARAMS_COUNT;
 extern const Keyed INT_PROPERTIES[];
 extern const size_t INT_PROPERTIES_COUNT;
+extern const Keyed INT_RESULTS[];
+extern const size_t INT_RESULTS_COUNT;
 extern const Keyed ERROR_GETTERS[];
 extern const size_t ERROR_GETTERS_COUNT;
 extern const KeyedIndex PROPERTY_INDICES[];
@@ -145,6 +147,10 @@ std::optional<IntRange> property_int_range(std::string_view p_class, std::string
 	return int_range(INT_PROPERTIES, INT_PROPERTIES_COUNT, std::string(p_class) + "." + std::string(p_property));
 }
 
+std::optional<IntRange> result_int_range(std::string_view p_class, std::string_view p_method) {
+	return int_range(INT_RESULTS, INT_RESULTS_COUNT, std::string(p_class) + "." + std::string(p_method));
+}
+
 const char *error_getter(std::string_view p_class, std::string_view p_name) {
 	if (p_name.substr(0, TRY_PREFIX.size()) != TRY_PREFIX) {
 		return nullptr;
@@ -188,6 +194,11 @@ const Enum *find_enum(std::string_view p_name) {
 	const Enum *end = ENUMS + ENUM_COUNT;
 	const Enum *found = std::lower_bound(ENUMS, end, p_name, [](const Enum &a, std::string_view b) { return std::string_view(a.name) < b; });
 	return found == end || p_name != found->name ? nullptr : found;
+}
+
+const Enum *enums(size_t &r_count) {
+	r_count = ENUM_COUNT;
+	return ENUMS;
 }
 
 const Enum *find_class_enum(std::string_view p_class, std::string_view p_value, int64_t &r_value) {
