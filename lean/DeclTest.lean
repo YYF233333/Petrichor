@@ -190,9 +190,7 @@ def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
       | (.error _, ds) => (.failed, ds)
   | .legal d =>
     let a := solveLegal v d m.source.head
-    -- `wfTy` and `wfEnv` have no definition before problem P49, so it doubts every answer.
-    let ds := a.diags.filter fun d => !(d.issue matches .internal _)
-    (ds.isEmpty && a.because.isEmpty, ds)
+    (a.ans, a.diags)
   | _ => (default, [])
 
 def known : Known := Id.run do
@@ -215,7 +213,11 @@ def line (p : Out.Place) : UInt32 × Nat :=
   let m := (w.byId.get? d).getD default
   let node := match p.spot with | .node n | .name n | .operator n _ => n
   -- The header of a file has several lines.
-  (d.file, if node == 0 then m.line else ((m.heads.find? (·.1 ≤ node)).map (·.2)).getD m.line)
+  let own := match p.piece with
+    | .body ⟨_, .annotation i⟩ => m.noteLines[i]?
+    | _ => none
+  let head := if node == 0 then none else (m.heads.find? (·.1 ≤ node)).map (·.2)
+  (d.file, (own <|> head).getD m.line)
 
 def reports (v : DeclView) : List Out.Diag :=
   w.made.flatMap fun m =>

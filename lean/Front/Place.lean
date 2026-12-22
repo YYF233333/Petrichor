@@ -102,11 +102,13 @@ def _root_.CoreK.Spot.on (rs : List Raw) : Spot → Bool
   | .operator id i => (Raw.find rs id).any fun n => i.toNat < n.operators
 
 /-- A place that a call can name without its tree: a declaration, by its name
-where it has one, or a node of a body that the body's summary tells. -/
+where it has one, the name of an annotation on it, or a node of a body that the
+body's summary tells. -/
 def Place.known (v : DeclView) (s : Place) : Bool :=
   match s.piece, s.spot with
   | .decl d, .name 0 => (v.decl? d).any (·.name.isSome)
   | .decl d, .node 0 => (v.decl? d).any (·.name.isNone)
+  | .body ⟨d, .annotation i⟩, .name 0 => (v.decl? d).any (i < ·.annotations.length)
   | .body b, .node id =>
     (v.item (.body b)).loads.any (·.2 == id) || (v.item (.body b)).creations.any (·.node == id)
   | _, _ => false

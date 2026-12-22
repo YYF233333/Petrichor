@@ -35,3 +35,6 @@ class BaseButton extends Control:
 	signal pressed
 class Button extends BaseButton:
 	var text: String
+# Its parents Joint3D and Node3D are left out.
+class PinJoint3D extends Node:
+	var params/bias: float

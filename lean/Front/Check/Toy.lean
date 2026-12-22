@@ -31,7 +31,8 @@ partial def words (cs : List Char) : List Tok :=
   | c :: rest =>
     if c.isWhitespace then words rest
     else if c.isAlpha || c == '_' then
-      let (w, r) := cs.span fun c => c.isAlphanum || c == '_'
+      -- The engine has properties such as `params/bias`; the examples do not divide.
+      let (w, r) := cs.span fun c => c.isAlphanum || c == '_' || c == '/'
       .word (String.ofList w) :: words r
     else if c.isDigit then
       let (w, r) := cs.span fun c => c.isDigit || c == '.'
@@ -229,6 +230,8 @@ structure Made where
   /-- The value of a variable or constant, the number of a case. -/
   init   : Option Expr := none
   line   : Nat
+  /-- Of the class of a file: the line of each annotation. -/
+  noteLines : List Nat := []
   /-- The first node that a later line of the file's header has. -/
   heads  : List (UInt32 × Nat) := []
   deriving Inhabited
@@ -398,7 +401,7 @@ def header (m : Made) (line : Nat) : R (Option Made) := do
       skip
       let a ← annotation
       let .mk _ n _ _ := a
-      return some { m with annotations := m.annotations ++ [a]
+      return some { m with annotations := m.annotations ++ [a], noteLines := m.noteLines ++ [line]
                            decl := { m.decl with annotations := m.decl.annotations ++ (n.map (·.name)).toList } }
     return none
   | _ => return none
