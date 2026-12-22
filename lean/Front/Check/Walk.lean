@@ -73,8 +73,12 @@ def expr (c : Cx) : Expr → Step
         | ls => .refused b.id (.refuse .superValue (c.at_ b.id)) ≫ links c ⟨b.id, false, none, false⟩ ls
       | base => expr c base ≫ c.value base.id ≫ links c ⟨base.id, false, none, false⟩ ls)
     ≫ .same l.id ((ls.getLast?.map Link.id).getD base.id)
-  | .binary l first rest => expr c first ≫ operands c rest ≫ c.unwritten (if rest.any (·.1 matches .and | .or) then "tests" else "calls") l.id
-  | .unary l op e => expr c e ≫ c.unwritten (if op matches .not then "tests" else "calls") l.id
+  | .binary l first rest =>
+    if rest.any (·.1 matches .and | .or) then expr c first ≫ operands c rest ≫ c.unwritten "tests" l.id
+    else expr c first ≫ chain c l.id first.id 0 rest
+  -- The one number that has no literal without its minus (§1.3).
+  | .unary l .negate (.literal _ .twoTo63) => Literal.literal c l.id (.int (-9223372036854775808))
+  | .unary l op e => expr c e ≫ (if op matches .not then c.unwritten "tests" l.id else Operator.unary c l.id e.id op)
   | .await l e => expr c e ≫ c.unwritten "tasks" l.id
   | .cast l e _ | .typeTest l _ e _ => expr c e ≫ c.unwritten "tests" l.id
   | .hole l _ => c.hole l.id
@@ -106,6 +110,12 @@ def operands (c : Cx) : List (SyntaxKinds.BinaryOp × Expr) → Step
   | [] => .stay
   | (_, e) :: es => expr c e ≫ operands c es
 
+/-- The operators of one node, from the left: each runs before the next operand is worked out
+(§4.2). `left` is the operand on the left, and then `n` itself with the result so far. -/
+def chain (c : Cx) (n left : UInt32) (i : Nat) : List (SyntaxKinds.BinaryOp × Expr) → Step
+  | [] => .stay
+  | (op, e) :: es => expr c e ≫ Operator.binary c n left e.id op i ≫ chain c n n (i + 1) es
+
 /-- The links behind `b`, each on the one before. -/
 def links (c : Cx) (b : Base) : List Link → Step
   | [] => .stay
@@ -113,7 +123,7 @@ def links (c : Cx) (b : Base) : List Link → Step
       | some x => Read.member c l.id b.node b.thing x.name ≫ Read.step c l.id (some b.node) false ls.isEmpty
       | none => c.hole l.id) ≫ links c ⟨l.id, true, some b.node, false⟩ ls
   | .call l as :: ls => call c l b as (args c l.id 0 as) ≫ links c ⟨l.id, false, none, false⟩ ls
-  | .subscript l e :: ls => expr c e ≫ c.unwritten "calls" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
+  | .subscript l e :: ls => expr c e ≫ Operator.subscript c l.id b.node e.id ≫ links c ⟨l.id, false, none, false⟩ ls
   | .typeArgs l _ :: ls => c.unwritten "calls" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
   | .try_ l :: ls => c.unwritten "tasks" l.id ≫ links c ⟨l.id, false, none, false⟩ ls
 

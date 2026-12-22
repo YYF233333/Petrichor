@@ -47,7 +47,7 @@ def closeValue (c : Cx) (s : St) (o : Emit.Writer.Outer) (n : UInt32) : Option (
 def closeRun (s : St) (o : Emit.Writer.Outer) : St :=
   (s.emit fun w => let (code, w) := w.close o (.values []); ((), w.push (.run code))).2
 
-def text (v : DeclView) (x : NameId) : String := v.fact (.text x)
+def nameText (v : DeclView) (x : NameId) : String := v.fact (.text x)
 
 def atomOf (vals : Array (Option Any)) (x : Nat) : Option Atom := (vals.getD x none).map fun a => a.2.x.atom
 
@@ -55,7 +55,7 @@ def atomOf (vals : Array (Option Any)) (x : Nat) : Option Atom := (vals.getD x n
 stand there is looked at and not written. -/
 def assign (c : Cx) (n : UInt32) (target e : Expr) : Step :=
   let into (l : UInt32) (on : Option UInt32) : Step :=
-    let found : Judge St (Option Read.Found) := do Read.valueOf c l (← look (.thing l)) on.isNone
+    let found : Judge St (Option Read.Found) := do Read.valueOf c l (← look (.thing l)) on on.isNone
     (c.valueFor e.id (do return (← found).map (·.type)) (Walk.expr c e)).seq <|
       Step.maybe n (on.toList ++ [e.id]) (α := fun _ => Read.Found) (do return (← found).map fun f => ⟨.void, {}, f⟩) fun t f xs _ => do
         let (on, x) := match on, xs with
@@ -107,7 +107,7 @@ def stmt (c : Cx) (v : DeclView) (st : Syntax.Stmt) (s : St) : St :=
       let (b, s) := closeValue c s o e.id
       match b with
       | some ⟨t, b⟩ =>
-        let (y, s) := s.emit (b.var c.N (text v x.name))
+        let (y, s) := s.emit (b.var c.N (nameText v x.name))
         s.declare x.name e.id .var (.ok t) (some ⟨t.ty, y⟩)
       | none => s.declare x.name e.id .var (written.getD (s.slot e.id).got.type) none
   | .assign l op target e =>
@@ -126,7 +126,7 @@ def stmt (c : Cx) (v : DeclView) (st : Syntax.Stmt) (s : St) : St :=
       match b, into with
       | some ⟨t', b⟩, .ok t =>
         if h : t'.ty = t.ty then
-          let name := text v x
+          let name := nameText v x
           match Read.ofLocal s.flow.vals y t.ty with
           | some old => let (z, s) := s.emit (old.assign name (h ▸ b)); s.assignLocal y (some ⟨t.ty, z⟩)
           | none => let (z, s) := s.emit (b.var c.N name); s.assignLocal y (some ⟨t'.ty, z⟩)

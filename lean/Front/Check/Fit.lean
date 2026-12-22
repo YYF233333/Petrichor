@@ -367,6 +367,18 @@ def exits (s : Sig) (what : String) : M Unit := do
 /-- What a borrow taken out of `v` rests on. -/
 def lenderOf (v : V) : Lender := match v.hold with | some h => .held h | none => v.lender
 
+/-- `Array` and `Array[Variant]`, or `Dictionary` and `Dictionary[Variant, Variant]`, in either
+order: one container, with and without the types of its items. -/
+def oneContainer (p : Program) (t u : TyId) : Bool :=
+  let bare (t : TyId) : Option (String × Bool) := match p.types[t.toNat]? with
+    | some (.named n args) =>
+      if (n == "Array" || n == "Dictionary") && args.all fun a => (p.types[a.toNat]? matches some (.named "Variant" #[])) then
+        some (n, args.isEmpty) else none
+    | _ => none
+  match bare t, bare u with
+  | some (n, a), some (m, b) => n == m && a != b
+  | _, _ => false
+
 /-- Puts holdings for `vs` where `x` was, or at the end. -/
 def inPlace (h : Here) (holds : List (Nat × Hold)) (x : Option Hold) (new : List Hold) : List (Nat × Hold) :=
   match x with
@@ -399,6 +411,10 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
       -- what `v` rests on itself: a `&C`, or an `Unowned[C]` of a class below.
       let some c := from_ <|> v.ty.row? | throw s!"{what}: no reference"
       above c b
+      return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
+    if (cx.t t).isRef then
+      -- A bare container, borrowed as one of Variants (`Front.Check.Entry`).
+      need ((cx.t t).row?.any fun b => v.ty.row?.any (oneContainer cx.p b)) s!"{what}: not one container"
       return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
     need from_.isNone s!"{what}: an unowned reference as something that is kept"
     if let some u := v.ty.row? then above u t
