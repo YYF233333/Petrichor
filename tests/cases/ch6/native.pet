@@ -43,6 +43,19 @@ func functions(f: func(int) -> int, g: func(Hit) -> void, h: async func() -> voi
 	c = h  #! mismatch at `h`
 
 
+#> 6.3.3c: a bare signal takes only functions that the engine could call for their result
+func bare_signal(s: Signal) -> void:
+	open.connect(gives_hit)
+	s.connect(gives_int)
+	s.connect(gives_hit)  #! mismatch at `gives_hit`
+
+func gives_hit(n: int) -> Hit:
+	return Hit()
+
+func gives_int(n: int) -> int:
+	return n
+
+
 #> 6.2.1c 6.2.1: what the engine calls runs through at once, and takes all that the engine gives
 class Virtuals extends Node:
 	func _process(delta: float, more: int = 0) -> void: pass

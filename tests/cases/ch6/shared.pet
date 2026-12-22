@@ -113,3 +113,131 @@ func on_told(n: int) -> void:
 func pack(scene: PackedScene, root: Node) -> void:
 	scene.pack(root)
 	root.free()
+
+
+class Unit extends Node:
+	var hp := 5
+
+struct Kept:
+	var unit: Unit
+
+func replace_script(n: Node) -> void:
+	n.set_script(null)
+	n.set_script(Unit)
+
+func hp_of(which: Unit) -> int:
+	return which.hp
+
+func node_out(n: Node) -> Variant:
+	return n
+
+func unit_out(u: Unit) -> Variant:
+	return u
+
+
+#> 6.1.2.2d: an array that the engine could share asks each object anew, one that only this language has keeps the reference
+#> needs Godot
+#> call read_again()
+#>   5
+#>   ! BindingTerminated at `which.hp`
+@reflect func read_again() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	u.hp = 6
+	var shared: Array[Unit] = [u]
+	var kept: Array[Kept] = [Kept(unit = u)]
+	replace_script(u)
+	print(hp_of(shared[0]))
+	print(hp_of(kept[0].unit))
+
+
+#> 6.1.1c: a reference to a script goes to the engine only while the object has it, one to the node always
+#> needs Godot
+#> call without_script()
+#>   true
+#>   ! BindingTerminated at `return u`
+@reflect func without_script() -> void:
+	var u := Unit.new()
+	u.queue_free()
+	var n: Node = u
+	n.set_script(null)
+	print(node_out(n) == n)
+	print(unit_out(u))
+
+
+#> 6.1.2.3d: no node is one key, however often it is written
+#> call empty_key()
+#>   1 2
+#>   0
+@reflect func empty_key() -> void:
+	var d: Dictionary[Node?, int] = {None: 1}
+	d[None] = 2
+	print(d.size(), " ", d[None])
+	d.erase(None)
+	print(d.size())
+
+
+#> 6.3.3b: a function that comes back from the engine is still known, one named by a text is not
+#> needs Godot
+#> call known_function()
+#>   true false
+#>   7
+@reflect func known_function() -> void:
+	set_meta("f", seven)
+	var back: Variant = get_meta("f")
+	print(back is func() -> int, " ", Callable(self, "seven") is func() -> int)
+	print((back as func() -> int).unwrap().call())
+
+@reflect func seven() -> int:
+	return 7
+
+
+#> 6.3.3c 3.4.1b: a signal can call a function whose result the engine does not know, and drops it
+#> call result_dropped()
+#>   gives 1
+#>   after
+@reflect func result_dropped() -> void:
+	told.connect(gives_kept)
+	told.emit(1)
+	print("after")
+
+func gives_kept(n: int) -> Kept?:
+	print("gives ", n)
+	return None
+
+
+#> 6.3.4a 4.2.3.4: the engine's `bind` is still the function that it was given, this language's is a new one
+#> needs Godot
+#> call bound_or_not()
+#>   true
+#>   false
+@reflect func bound_or_not() -> void:
+	bound_outside(told, with_more)
+	told.connect(with_more.bind(5))
+	print(told.is_connected(with_more))
+
+func bound_outside(raw: Signal, c: Callable) -> void:
+	raw.connect(c.bind(5))
+	print(raw.is_connected(c))
+	raw.disconnect(c)
+
+func with_more(n: int, more: int) -> void:
+	print(n, more)
+
+
+#> 6.3.4c: everyone who waits for a signal of the engine is woken by it
+#> needs Godot
+#> call both_woken()
+#>   one
+#>   two
+#>   after
+@reflect func both_woken() -> void:
+	var r := Resource.new()
+	waits_for(r, "one").detach()
+	waits_for(r, "two").detach()
+	r.emit_changed()
+	print("after")
+
+async func waits_for(r: Resource, who: String) -> void:
+	await r.changed
+	print(who)

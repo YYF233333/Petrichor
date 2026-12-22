@@ -12,6 +12,14 @@ func uses(v: Vault, h: Heir) -> int:
 	return later.call() + RATE
 
 
+#> 2.4.1a: a struct is no class of its own, so its code counts as the class around it
+struct Tally:
+	var rate: int = RATE
+
+	func above(v: Vault) -> int:
+		return v.balance + rate
+
+
 #> 2.4.1a: a class within it that is not derived itself cannot
 class Helper:
 	func uses(v: Vault, h: Heir) -> int:

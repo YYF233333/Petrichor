@@ -45,8 +45,11 @@ func seen(v: Variant) -> void:
 #> 3.2.2g: two values whose types wait for each other need one written
 static var ping := pong + 1  #! cycle at `ping`
 static var pong := ping + 1  #! cycle at `pong`
-static var tick := tock + 1
-static var tock: int = tick + 1
+static var tick := tock()
+static var ticks: int = tick
+
+static func tock() -> int:
+	return ticks + 1
 
 
 #> 3.5.4.1 3.5.4.3: a type argument comes from all arguments together, or from where the result goes

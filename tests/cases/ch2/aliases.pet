@@ -104,6 +104,24 @@ const L = Load
 	print(Kind + k)
 
 
+class Box[T]:
+	const Item = T
+	var held: Item
+
+	func _init(x: Item) -> void:
+		held = x
+
+	func with(other: Item) -> Array[Item]:
+		return [held, other]
+
+
+#> 2.3.7b: a type parameter can have another name, too
+#> call parameter_named()
+#>   [1.0, 2.5]
+@reflect func parameter_named() -> void:
+	print(Box[float].new(1).with(2.5))
+
+
 #> 2.7.3.1a: a method's type parameter is its own, also when the class has one of its name
 #> call own_parameter()
 #>   text
