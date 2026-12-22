@@ -93,9 +93,18 @@ def typing : Get Typing := tagged fun
   | 2 => nothing .omitted
   | _ => refuse
 
+def param : Get Head.Param :=
+  ((plain paramWords).pair (option type)).map
+    fun ((loc, name, default, elided, rest), type) => { loc, name, type, default, elided, rest }
+
+def field : Get Syntax.Field := tree Field.ofRaw?
+def accessor : Get Syntax.Accessor := tree Accessor.ofRaw?
+
 def head : Get Head :=
-  ((list typeParam).pair ((option base).pair ((list type).pair (list (option type))))).map
-    fun (typeParams, extends_, interfaces, types) => { typeParams, extends_, interfaces, types }
+  ((list typeParam).pair ((option base).pair ((list type).pair ((option type).pair ((list param).pair
+    ((list field).pair ((list accessor).pair (option expr)))))))).map
+    fun (typeParams, extends_, interfaces, type, params, fields, accessors, init) =>
+      { typeParams, extends_, interfaces, type, params, fields, accessors, init }
 
 def body : (r : Role) → Get r.Tree
   | .func | .getter => block
@@ -104,7 +113,8 @@ def body : (r : Role) → Get r.Tree
   | .annotation _ => annotation
 
 def source : (i : Item) → Get i.Source
-  | .alias .. | .const _ => expr
+  | .alias .. => expr
+  | .const _ => option expr
   | .base _ => option base
   | .params _ => list typeParam
   | .cls _ | .iface _ => list type

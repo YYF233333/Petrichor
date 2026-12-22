@@ -269,6 +269,15 @@ void WireRecord::inputs(const syntax::ParsedFile &p_file, const syntax::TokenNam
 			item(Item::Legal, [&](CallInput &r_input) { r_input.head(declaration); });
 			item(Item::Required, [](CallInput &) {});
 			const NodeKind kind = tree.kind(declaration.root);
+			if (kind == NodeKind::ConstDecl || kind == NodeKind::EnumValue) {
+				item(Item::Const, [&](CallInput &r_input) {
+					const NodeIndex value = tree.slot(declaration.root, kind == NodeKind::ConstDecl ? slot::Var::Initializer : slot::EnumValue::Value);
+					r_input.word(value != NO_NODE);
+					if (value != NO_NODE) {
+						r_input.tree(piece(value), value);
+					}
+				});
+			}
 			if (kind == NodeKind::VarDecl || kind == NodeKind::ConstDecl) {
 				item(Item::Type, [&](CallInput &r_input) {
 					r_input.word(0); // Front.Part.value

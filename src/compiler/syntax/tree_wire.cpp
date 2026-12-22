@@ -345,43 +345,83 @@ void CallInput::interfaces(const Piece &p_declaration) {
 	}
 }
 
-void CallInput::types(const Piece &p_declaration) {
+void CallInput::type(const Piece &p_declaration) {
+	const SyntaxTree &tree = p_declaration.file.tree;
+	const NodeIndex root = p_declaration.root;
+	switch (tree.kind(root)) {
+		case NodeKind::VarDecl:
+		case NodeKind::ConstDecl:
+			return option(p_declaration, tree.slot(root, slot::Var::Type));
+		case NodeKind::Field:
+			return option(p_declaration, tree.slot(root, slot::Field::Type));
+		case NodeKind::FuncDecl:
+			return option(p_declaration, tree.slot(root, slot::Func::Return));
+		default:
+			return option(p_declaration, NO_NODE);
+	}
+}
+
+void CallInput::params(const Piece &p_declaration) {
 	const SyntaxTree &tree = p_declaration.file.tree;
 	const NodeIndex root = p_declaration.root;
 	const size_t count = words_.size();
 	word(0);
-	const auto type = [&](NodeIndex p_node, uint8_t p_slot) {
-		words_[count]++;
-		option(p_declaration, tree.slot(p_node, p_slot));
-	};
-	const auto types = [&](NodeIndex p_params, NodeKind p_kind, uint8_t p_slot) {
-		if (p_params == NO_NODE) {
-			return;
-		}
-		for (const NodeIndex param : tree.children(p_params)) {
-			if (tree.kind(param) == p_kind) {
-				type(param, p_slot);
-			}
-		}
-	};
-	switch (tree.kind(root)) {
-		case NodeKind::VarDecl:
-		case NodeKind::ConstDecl:
-			type(root, slot::Var::Type);
-			break;
-		case NodeKind::Field:
-			type(root, slot::Field::Type);
-			break;
-		case NodeKind::FuncDecl:
-			type(root, slot::Func::Return);
-			types(tree.slot(root, slot::Func::Params), NodeKind::Param, slot::Param::Type);
-			break;
-		case NodeKind::SignalDecl:
-			types(tree.slot(root, slot::Signal::Params), NodeKind::Field, slot::Field::Type);
-			break;
-		default:
-			break;
+	const NodeIndex list = tree.kind(root) == NodeKind::FuncDecl ? tree.slot(root, slot::Func::Params) : NO_NODE;
+	if (list == NO_NODE) {
+		return;
 	}
+	const TokenIndex first = tree.begin_token(root);
+	for (const NodeIndex param : tree.children(list)) {
+		if (tree.kind(param) != NodeKind::Param) {
+			continue;
+		}
+		words_[count]++;
+		word(param - root);
+		word(tree.begin_token(param) - first);
+		word(tree.end_token(param) - first);
+		word(child_of_kind(tree, param, NodeKind::Error) != NO_NODE);
+		const TokenIndex name = name_token(tree, p_declaration.file.tokens, param);
+		word(name != NO_TOKEN);
+		if (name != NO_TOKEN) {
+			word(p_declaration.names.of(name).index());
+			word(name - first);
+		}
+		word(tree.has(param, slot::Param::Default));
+		word((tree.attrs(param) & attr::ELIDED) != 0);
+		word((tree.attrs(param) & attr::REST) != 0);
+		option(p_declaration, tree.slot(param, slot::Param::Type));
+	}
+}
+
+void CallInput::fields(const Piece &p_declaration) {
+	const SyntaxTree &tree = p_declaration.file.tree;
+	const NodeIndex root = p_declaration.root;
+	list(p_declaration, tree.kind(root) == NodeKind::SignalDecl ? tree.slot(root, slot::Signal::Params) : NO_NODE);
+}
+
+void CallInput::accessors(const Piece &p_declaration) {
+	const SyntaxTree &tree = p_declaration.file.tree;
+	const NodeIndex root = p_declaration.root;
+	const size_t count = words_.size();
+	word(0);
+	const NodeIndex list = tree.kind(root) == NodeKind::VarDecl ? tree.slot(root, slot::Var::Accessors) : NO_NODE;
+	if (list == NO_NODE) {
+		return;
+	}
+	for (const NodeIndex accessor : tree.children(list)) {
+		if (tree.kind(accessor) == NodeKind::NamedAccessor) {
+			words_[count]++;
+			this->tree(p_declaration, accessor);
+		}
+	}
+}
+
+void CallInput::init(const Piece &p_declaration) {
+	const SyntaxTree &tree = p_declaration.file.tree;
+	const NodeIndex root = p_declaration.root;
+	const bool untyped = tree.kind(root) == NodeKind::ConstDecl && !tree.has(root, slot::Var::Type);
+	const NodeIndex value = untyped ? tree.slot(root, slot::Var::Initializer) : NO_NODE;
+	option({ p_declaration.file, p_declaration.names, value }, value);
 }
 
 std::vector<uint8_t> CallInput::bytes() const {

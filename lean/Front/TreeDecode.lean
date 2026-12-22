@@ -631,4 +631,22 @@ def Extends.ofRaw? : Raw → Option Extends
     return ⟨loc, ← Base.ofRaw? base⟩
   | _ => none
 
+def Accessor.ofRaw? : Raw → Option Accessor
+  | .slots .setterDecl _ loc attrs .nothing (some params) (some body) none none none => do
+    exactly attrs []
+    return .setter loc (← Param.partOfRaw? params) (← Stmt.partOfRaw? body)
+  | .slots .getterDecl _ loc attrs .nothing (some body) none none none none => do
+    exactly attrs []
+    return .getter loc (← Stmt.partOfRaw? body)
+  | .slots .namedAccessor _ loc attrs (.name (some function)) none none none none none => do
+    exactly attrs [(.setter, on attrs .setter)]
+    return .named loc (on attrs .setter) function
+  | _ => none
+
+def Field.ofRaw? : Raw → Option Field
+  | .slots .field _ loc attrs (.name (some name)) (some type) none none none none => do
+    exactly attrs []
+    return ⟨loc, name, ← TypeExpr.ofRaw? type⟩
+  | _ => none
+
 end Syntax

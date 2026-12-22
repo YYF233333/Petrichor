@@ -57,17 +57,26 @@ public:
 		write_tree(p_piece.file, p_piece.names, p_piece.root, p_node, trees_);
 	}
 
-	// What of a declaration stands before its bodies, by the names of its parts
-	// in Front.Head; `head` is all four.
+	// What of a declaration is no body, by the names of its parts in Front.Head;
+	// `head` is all of them. The ids and tokens of `init` count from the
+	// initializer, which is a body.
 	void type_params(const Piece &p_declaration);
 	void extends(const Piece &p_declaration);
 	void interfaces(const Piece &p_declaration);
-	void types(const Piece &p_declaration);
+	void type(const Piece &p_declaration);
+	void params(const Piece &p_declaration);
+	void fields(const Piece &p_declaration);
+	void accessors(const Piece &p_declaration);
+	void init(const Piece &p_declaration);
 	void head(const Piece &p_declaration) {
 		type_params(p_declaration);
 		extends(p_declaration);
 		interfaces(p_declaration);
-		types(p_declaration);
+		type(p_declaration);
+		params(p_declaration);
+		fields(p_declaration);
+		accessors(p_declaration);
+		init(p_declaration);
 	}
 
 	std::vector<uint8_t> bytes() const;

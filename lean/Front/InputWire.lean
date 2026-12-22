@@ -73,9 +73,28 @@ def typing : Form Typing where
   words | .written _, b => Codec.putWord 0 b | .inferred _, b => Codec.putWord 1 b | .omitted, b => Codec.putWord 2 b
   trees | .written t => [t.raw] | .inferred e => [e.raw] | .omitted => []
 
+/-- The words of a parameter: its node, its name with the token, and whether it
+has a default, is written `= ...` and is the rest. -/
+def paramWords : Codec (Loc × Option Ident × Bool × Bool × Bool) :=
+  let loc := (Codec.word.pair (Codec.word.pair (Codec.word.pair .bool))).iso
+    (fun (id, first, stop, damaged) => Loc.mk id first stop damaged)
+    (fun l => (l.id, l.first, l.stop, l.damaged)) (fun _ => rfl)
+  let ident := (Codec.word.pair .word).iso (fun (name, token) => Ident.mk name token)
+    (fun i => (i.name, i.token)) (fun _ => rfl)
+  loc.pair (ident.option.pair (Codec.bool.pair (Codec.bool.pair .bool)))
+
+def param : Form Head.Param :=
+  ((plain paramWords).pair (option type)).as
+    fun p => ((p.loc, p.name, p.default, p.elided, p.rest), p.type)
+
+def field : Form Syntax.Field := tree Field.raw
+def accessor : Form Syntax.Accessor := tree Accessor.raw
+
+/-- The ids and tokens in the initializer count from its own node. -/
 def head : Form Head :=
-  ((list typeParam).pair ((option base).pair ((list type).pair (list (option type))))).as
-    fun h => (h.typeParams, h.extends_, h.interfaces, h.types)
+  ((list typeParam).pair ((option base).pair ((list type).pair ((option type).pair ((list param).pair
+    ((list field).pair ((list accessor).pair (option expr)))))))).as
+    fun h => (h.typeParams, h.extends_, h.interfaces, h.type, h.params, h.fields, h.accessors, h.init)
 
 def body : (r : Role) → Form r.Tree
   | .func | .getter => block
@@ -86,7 +105,8 @@ def body : (r : Role) → Form r.Tree
 /-! ## The inputs -/
 
 def source : (i : Item) → Form i.Source
-  | .alias .. | .const _ => expr
+  | .alias .. => expr
+  | .const _ => option expr
   | .base _ => option base
   | .params _ => list typeParam
   | .cls _ | .iface _ => list type
