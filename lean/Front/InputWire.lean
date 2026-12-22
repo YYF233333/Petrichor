@@ -22,34 +22,34 @@ namespace Front.InputWire
 open Types Syntax
 open CoreK (Role)
 
-/-- How a value is written: `words a rest` is its words, then `rest`, and
-`trees a` are its parts. -/
+/-- How a value is written: `words a` writes its words at the end of the bytes,
+and `trees a` are its parts. -/
 structure Form (α : Type) where
-  words : α → Words → Words
+  words : α → ByteArray → ByteArray
   trees : α → List Raw
 
 namespace Form
 variable {α β : Type}
 
-def nothing : Form α := ⟨fun _ r => r, fun _ => []⟩
+def nothing : Form α := ⟨fun _ b => b, fun _ => []⟩
 
 def plain (c : Codec α) : Form α := ⟨c.put, fun _ => []⟩
 
-def tree (raw : α → Raw) : Form α := ⟨fun _ r => r, fun a => [raw a]⟩
+def tree (raw : α → Raw) : Form α := ⟨fun _ b => b, fun a => [raw a]⟩
 
 def pair (a : Form α) (b : Form β) : Form (α × β) :=
-  ⟨fun p r => a.words p.1 (b.words p.2 r), fun p => a.trees p.1 ++ b.trees p.2⟩
+  ⟨fun p bytes => b.words p.2 (a.words p.1 bytes), fun p => a.trees p.1 ++ b.trees p.2⟩
 
 /-- The form of `b` follows from the value of `a`. -/
 def dependent {β : α → Type} (a : Form α) (b : (x : α) → Form (β x)) : Form ((x : α) × β x) :=
-  ⟨fun p r => a.words p.1 ((b p.1).words p.2 r), fun p => a.trees p.1 ++ (b p.1).trees p.2⟩
+  ⟨fun p bytes => (b p.1).words p.2 (a.words p.1 bytes), fun p => a.trees p.1 ++ (b p.1).trees p.2⟩
 
 def option (a : Form α) : Form (Option α) where
-  words | none, r => 0 :: r | some x, r => 1 :: a.words x r
+  words | none, b => Codec.putWord 0 b | some x, b => a.words x (Codec.putWord 1 b)
   trees | none => [] | some x => a.trees x
 
 def list (a : Form α) : Form (List α) :=
-  ⟨fun xs r => Codec.nat.put xs.length (xs.foldr a.words r), fun xs => xs.flatMap a.trees⟩
+  ⟨fun xs b => Codec.putMany a.words xs (Codec.putNat xs.length b), fun xs => xs.flatMap a.trees⟩
 
 /-- A type whose values are written as others. -/
 def as (a : Form β) (to : α → β) : Form α := ⟨fun x => a.words (to x), fun x => a.trees (to x)⟩
@@ -70,7 +70,7 @@ def annotation : Form Annotation := tree Annotation.raw
 
 /-- How the type is given, then the tree if there is one. -/
 def typing : Form Typing where
-  words | .written _, r => 0 :: r | .inferred _, r => 1 :: r | .omitted, r => 2 :: r
+  words | .written _, b => Codec.putWord 0 b | .inferred _, b => Codec.putWord 1 b | .omitted, b => Codec.putWord 2 b
   trees | .written t => [t.raw] | .inferred e => [e.raw] | .omitted => []
 
 def head : Form Head :=
@@ -121,11 +121,11 @@ structure Given {α : Type} (form : Form α) where
 
 variable {α : Type} {form : Form α}
 
-def Given.words (x : Given form) : Words := Codec.bool.put x.errors (form.words x.value [])
+def Given.words (x : Given form) : ByteArray := form.words x.value (Codec.bool.put x.errors .empty)
 
 /-- The words after their size, then the trees. -/
-def bytes (ws : Words) (trees : List Raw) : Bytes :=
-  (.ofNat (4 * ws.length) :: ws).flatMap Codec.leBytes ++ trees.flatMap Raw.bytes
+def bytes (ws : ByteArray) (trees : List Raw) : Bytes :=
+  (Codec.putWord (.ofNat ws.size) .empty ++ ws).data.toList ++ trees.flatMap Raw.bytes
 
 def encode (x : Given form) : ByteArray := ⟨(bytes x.words (form.trees x.value)).toArray⟩
 
@@ -135,7 +135,7 @@ It gives what the bytes say, or the place of the byte at which it stopped. -/
 
 /-- It reads back whatever has a size that one word can tell. -/
 def ReadsBack (decode : ByteArray → Except Nat (Given form)) : Prop :=
-  ∀ x : Given form, 4 * x.words.length < 2 ^ 32 → decode (encode x) = .ok x
+  ∀ x : Given form, x.words.size < 2 ^ 32 → decode (encode x) = .ok x
 
 /-- The trees in the bytes are those that it gives, to the last byte. -/
 def RefusesTheRest (decode : ByteArray → Except Nat (Given form)) : Prop :=

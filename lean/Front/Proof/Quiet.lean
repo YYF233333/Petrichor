@@ -403,7 +403,12 @@ theorem type_quiet (d : DeclId) (p : Part) (x : Written) :
     (∀ e ∈ (v.solveType d p x).2.errors, e ∈ (w.solveType d p x).2.errors) ∧
     ((v.solveType d p x).1 ≠ none → (v.solveType d p x).1 = (w.solveType d p x).1) := by
   unfold DeclView.solveType
-  rcases typeAt_stays h { decl := d } (p == .result) x with ⟨r, e⟩ | e
+  have rest : v.isRest d p = w.isRest d p := by unfold DeclView.isRest; rw [decl_same h.facts]
+  have stays : Stays (v.partAt d p x) (w.partAt d p x) := by
+    unfold DeclView.partAt
+    rw [← rest]
+    exact (typeAt_stays h { decl := d } (p == .result) x).bind fun _ => .rfl
+  rcases stays with ⟨r, e⟩ | e
   · simp [e, DeclView.Fail.report]
   · simp [e]
 

@@ -1,3 +1,4 @@
+import Front.Naming
 import Front.Place
 import CoreE.Syntax
 
@@ -110,8 +111,14 @@ structure Draft where
   /-- Σ, whose `entries` stay empty. -/
   sigma   : CoreK.Program
   entries : List DraftEntry
-  /-- The declarations that the code or Σ names, each once. A unit runs only if
-  all of them are legal (`Front.Legal`). -/
+  /-- The declarations that the code or Σ names, each once, and the structs and
+  enums that stand in a field of one of them, down to the last
+  (`Draft.namesAll`). A unit runs only if all of them are legal (`Front.Legal`).
+
+  A demand (`Judge.demand`) may have passed over a field with an error: with
+  `struct S: var x = nowhere`, the use of `S` where an ordered type is wanted
+  reports nothing. `S` is not legal then, and as it is among the names, there is
+  no code that rests on the doubt. -/
   names   : List Types.DeclId
   deriving Inhabited
 
@@ -121,6 +128,44 @@ def DraftEntry.entry? (e : DraftEntry) : Option CoreE.EEntry :=
 
 def Draft.program? (d : Draft) : Option CoreE.EProgram :=
   (d.entries.mapM DraftEntry.entry?).map fun es => { sigma := d.sigma, entries := es.toArray }
+
+/-! ### The names in it -/
+
+mutual
+
+/-- The structs and enums of scripts that a type names. -/
+def datas : Types.Ty → List Types.DeclId
+  | .struct_ s ts => s :: datasIn ts
+  | .enum_ (.script e) ts => e :: datasIn ts
+  | .enum_ (.engine ..) ts | .cls _ ts | .iface _ ts | .signal _ ts | .record _ ts => datasIn ts
+  | .packedScene t | .option t | .task t | .settled t | .array t => datas t
+  | .result s t | .dict s t => datas s ++ datas t
+  | .func _ ps qs r t => datasIn ps ++ datasIn qs ++ datasOf r ++ datas t
+  | .void | .variant | .builtin _ | .param _ => []
+
+def datasIn : List Types.Ty → List Types.DeclId
+  | [] => []
+  | t :: ts => datas t ++ datasIn ts
+
+def datasOf : Option Types.Ty → List Types.DeclId
+  | none => []
+  | some t => datas t
+
+end
+
+/-- What a value of the struct or enum `d` holds, by type. -/
+def held (v : Front.DeclView) (d : Types.DeclId) : List Types.Ty :=
+  ((v.struct? d).elim [] fun e => e.fields.map fun f => v.hier.fieldTy d f.name) ++
+  (v.enum? d).elim [] fun e => match e.cases with
+    | .payload cs => cs.flatMap (·.2.map (·.2))
+    | .plain _ => []
+
+/-- `names` has every declaration of a script that Σ lists, and all that these
+hold. Σ lists the types of the code, since a program names a type by its row. -/
+def Draft.namesAll (v : Front.DeclView) (d : Draft) : Bool :=
+  d.names.all (fun n => (held v n).all fun t => (datas t).all d.names.contains) &&
+  d.sigma.typeDecls.all fun t =>
+    !t.name.startsWith "script." || d.names.any fun n => (v.typeSym? n).any (·.text == t.name)
 
 def Draft.gaps (d : Draft) : List Reason := d.entries.flatMap (·.body.gaps)
 

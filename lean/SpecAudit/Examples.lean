@@ -208,8 +208,8 @@ def left : View := .signal (some [80, 81]) [.builtin .int, .builtin .int]
 def right : View := .signal (some [80, 82]) [.builtin .int, .builtin .int]
 
 theorem names_agree_or_go :
-    left.ty = right.ty ∧ Ty.named [left, left] left.ty = left ∧
-    Ty.named [left, right] left.ty = .signal none [.builtin .int, .builtin .int] ∧
+    left.ty = right.ty ∧ H.named [left, left] left.ty = left ∧
+    H.named [left, right] left.ty = .signal none [.builtin .int, .builtin .int] ∧
     H.awaited none [.builtin .int, .builtin .int] = .record [1000, 1001] [.builtin .int, .builtin .int] ∧
     H.awaited (some [80, 81]) [.builtin .int, .builtin .int] = .record [80, 81] [.builtin .int, .builtin .int] := by
   decide
@@ -217,7 +217,40 @@ theorem names_agree_or_go :
 /-- The names stay with the place they are declared at, also inside a
 container. -/
 theorem names_inside :
-    Ty.named [.array left, .array right] (.array left.ty) =
+    H.named [.array left, .array right] (.array left.ty) =
       .array (.signal none [.builtin .int, .builtin .int]) := by decide
+
+/-- `left if c else a` with `var a := Some(left)`: the source without `Some`
+gets it, and `await h.unwrap()` still has the field `x` (Codex R1, 7.1). -/
+theorem names_through_some :
+    H.named [left, .option left] (.option left.ty) = .option left ∧
+    H.named [left, .option right] (.option left.ty) =
+      .option (.signal none [.builtin .int, .builtin .int]) := by decide
+
+/-- `class Second[L, R] extends Cell[R]`, as classes 51 and 50. -/
+def cell : ClassRef := .script (did 50)
+def second : ClassRef := .script (did 51)
+def C : Hier := { H with
+  cls? := fun c =>
+    if c = cell then some { typeParams := [par (did 50) 0], base := some ⟨.engine 1, []⟩, depth := 2 }
+    else if c = second then some
+      { typeParams := [par (did 51) 0, par (did 51) 1], base := some ⟨cell, [pOf (did 51) 1]⟩, depth := 3 }
+    else H.cls? c }
+
+/-- `Cell.new(left) if c else Second.new(left, right)`: the base takes the second
+type argument, so its item is `left` in one source and `right` in the other
+(Codex R1, 7.2). -/
+theorem names_up_to_the_base :
+    C.named [.cls second [left, right]] (.cls cell [left.ty]) = .cls cell [right] ∧
+    C.named [.cls cell [left], .cls second [left, right]] (.cls cell [left.ty]) =
+      .cls cell [.signal none [.builtin .int, .builtin .int]] := by decide
+
+/-- A function that takes any `Cell` says nothing of the names in another one's
+parameter. -/
+theorem names_in_parameters :
+    C.named [.func false [.cls second [left, right]] [] none .void,
+        .func false [.cls (.engine 0) []] [] none .void]
+      (.func false [.cls second [left.ty, right.ty]] [] none .void) =
+      .func false [.cls second [left, right]] [] none .void := by decide
 
 end SpecAudit

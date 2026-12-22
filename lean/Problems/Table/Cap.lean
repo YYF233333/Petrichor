@@ -18,9 +18,11 @@ open Types SpecAudit
 -- Order (03:246, 03:303)
 #guard [bool, int, flt, str, name, v2, v2i, .builtin .rid, Dir, Err, opt int, arr flt, .result int str,
   Pair int str, Chain int, .builtin .packedVector2Array, .record [1, 2] [int, int]].all (has G [] .ord ·)
-#guard [var, Node, path, bareArr, .dict int int, fn [], .task int, .settled int, sig [], Loop,
+#guard [var, Node, path, bareArr, .dict int int, fn [], .task int, .settled int, sig [],
   .builtin .packedColorArray, .builtin .color, Pair int Node, Chain Node, Grow int, opt (.task int)].all
-  (fun t => t == Loop || !has G [] .ord t)
+  (!has G [] .ord ·)
+-- A field of the struct's own type asks for nothing more (03:309).
+#guard has G [] .ord Loop
 #guard has G (with_ [.ord]) .ord (Chain tx)
 #guard !has G (with_ []) .ord (Chain tx)
 #guard !has G (with_ [.ord]) .ord (Grow tx)

@@ -9,11 +9,21 @@ namespace Types
 
 /-! ## Implicit conversion `s ⇒ t` -/
 
-/-- What is known of the expression whose value converts, beyond its type. -/
+/-- Which signal an expression is known to give. -/
+inductive SignalOrigin where
+  /-- Nothing is known, as for a variable. -/
+  | unknown
+  /-- One of the engine, or a script's that is marked `@reflect` (06:20). -/
+  | host
+  /-- A script's signal without the mark. -/
+  | hidden
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What is known of the expression whose value converts, beyond its type. It
+holds of the signal inside the layers of `Option` that the expression itself
+puts around it: `Some(ping)` is known as well as `ping`. -/
 structure Origin where
-  /-- The value is a signal of the engine, or a script's signal marked
-  `@reflect` (06:20). -/
-  hostSignal : Bool := false
+  signal : SignalOrigin := .unknown
   deriving DecidableEq, Repr, Inhabited
 
 /-- Which rule of 03:12-23 converts. Migration reads it from the front end:
@@ -65,16 +75,21 @@ only when its source is known to be open to the host (06:20). -/
 inductive ToHost (H : Hier) (Δ : Env) (o : Origin) : Ty → Prop where
   | native {t : Ty} : Has H Δ .native t → ToHost H Δ o t
   | signal {ps : List Ty} :
-      o.hostSignal = true → (∀ p ∈ ps, Has H Δ .native p) → ToHost H Δ o (.signal () ps)
+      o.signal = .host → (∀ p ∈ ps, Has H Δ .native p) → ToHost H Δ o (.signal () ps)
+  /-- A signal never crosses as `NIL`, so one layer of `Option` crosses too
+  (06:17). -/
+  | nullable {ps : List Ty} :
+      o.signal = .host → (∀ p ∈ ps, Has H Δ .native p) → ToHost H Δ o (.option (.signal () ps))
 
 /-- `Variant(e)`, `Array(e)` and `Dictionary(e)` encode a value of type `t`
-(06:110-117). -/
+(06:110-117). A signal that is known to be hidden from the host is refused,
+also inside `Some`; of one that comes through a variable the run time
+decides. -/
 def Encodes (H : Hier) (Δ : Env) (o : Origin) (t : Ty) : Prop :=
-  Has H Δ .data t ∧ ∀ ps, t = .signal () ps → o.hostSignal = true
+  Has H Δ .data t ∧ ∀ ps, t.peel.2 = .signal () ps → o.signal ≠ .hidden
 
 /-- `s ⇒ t`, with the rule that applies (03:9-23). A `void` value converts to
-nothing (03:10). What is known of the source expression holds for the value
-itself, not for what lies inside an `Option` or a `Result`. -/
+nothing (03:10). -/
 inductive Conv (H : Hier) (Δ : Env) : Origin → Ty → Ty → ConvKind → Prop where
   | same {o : Origin} {t : Ty} : t ≠ .void → Conv H Δ o t t .same
   | upcast {o : Origin} {s t : Ty} : s ≠ .void → s ≠ t → Keeps H Δ s t → Conv H Δ o s t .upcast
@@ -90,7 +105,7 @@ inductive Conv (H : Hier) (Δ : Env) : Origin → Ty → Ty → ConvKind → Pro
       (∀ u, s ≠ .option u) → (∀ u, t ≠ .option u) → 1 ≤ m → n ≤ m →
       (t = .variant → s ≠ .variant → Has H Δ .notNil s ∨ n < m) →
       ¬ Keeps H Δ (Ty.options n s) (Ty.options m t) →
-      Conv H Δ (if n = 0 then o else {}) s t k →
+      Conv H Δ o s t k →
       Conv H Δ o (Ty.options n s) (Ty.options m t) .option
   /-- 03:22. -/
   | result {o : Origin} {a b e f : Ty} {k l : ConvKind} :
@@ -154,7 +169,7 @@ inductive EqInner (H : Hier) (Δ : Env) (o o' : Origin) : Ty → Ty → Prop whe
 /-- `==` and `!=` between values of types `s` and `t`, neither side a `null`
 literal (03:245, ②). -/
 def Eqable (H : Hier) (Δ : Env) (o o' : Origin) (s t : Ty) : Prop :=
-  EqInner H Δ (if s.peel.1 = 0 then o else {}) (if t.peel.1 = 0 then o' else {}) s.peel.2 t.peel.2
+  EqInner H Δ o o' s.peel.2 t.peel.2
 
 /-- `<`, `<=`, `>` and `>=` between values of types `s` and `t` (03:246). -/
 inductive Orderable (H : Hier) (Δ : Env) : Ty → Ty → Prop where
@@ -195,9 +210,10 @@ inductive Testable (H : Hier) (Δ : Env) : Ty → Ty → Prop where
   | dict {s k v : Ty} :
       s = .variant ∨ s = .builtin .bareDict → Labels H k → Labels H v →
       Has H Δ .native (.dict k v) → Testable H Δ s (.dict k v)
+  /-- Of the signature a function was handed over with, the run time finds out
+  whether it can stand for this one (03:58), which need not cross itself. -/
   | func {s t : Ty} {ps qs : List Ty} {r : Option Ty} :
-      s = .variant ∨ s = .builtin .bareCallable → Has H Δ .native (.func false ps qs r t) →
-      Testable H Δ s (.func false ps qs r t)
+      s = .variant ∨ s = .builtin .bareCallable → Testable H Δ s (.func false ps qs r t)
   | signal {s : Ty} {ps : List Ty} :
       s = .variant ∨ s = .builtin .bareSignal → (∀ p ∈ ps, Has H Δ .native p) →
       Testable H Δ s (.signal () ps)

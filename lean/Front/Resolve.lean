@@ -277,8 +277,10 @@ inductive Why where
   | arity (want got : Nat)
   /-- `void` stands only as a result (§2.6.1). -/
   | void
+  /-- The type after `...` is an array (§3.2.2). -/
+  | notArray (is : Ty)
   | noFile (path : String)
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 inductive Fail where
   /-- An expression for a value: an error only where a type is expected. -/
@@ -286,7 +288,7 @@ inductive Fail where
   | error (at_ : UInt32) (why : Why)
   /-- It rests on something whose error has been reported. -/
   | quiet (why : Out.Reason)
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq, Inhabited
 
 abbrev Res := Except Fail
 
@@ -376,7 +378,7 @@ def memberOf (sc : Scope) (find : Find) (at_ : UInt32) (x : Named) (n : NameId) 
 def restOf (at_ : UInt32) : Ty → Res (Option Ty)
   | .array t => .ok (some t)
   | .builtin .bareArray => .ok (some .variant)
-  | _ => .error (.error at_ .notType)
+  | t => .error (.error at_ (.notArray t))
 
 mutual
 
@@ -476,6 +478,21 @@ def solveBase (c : DeclId) : Option Written → Option ClassApp × Report
     | .ok _ => (none, .at_ w.at_ .notBase)
     | .error e => (none, e.report)
 
+/-- Whether each alias through which `extends` finds the base of `c` names the
+same there as elsewhere: in `extends` what the class inherits is not searched,
+and everywhere else it is (§2.3). If one does not, its `alias k (some c)` is the
+reason. That is an error at `k`, unless `alias k none` has failed, whose error
+has been reported. To be asked when the header of `c` has no fault, so that
+nothing on the way has failed. -/
+def twoMeanings (c : DeclId) (w : Option Written) : Option Out.Reason :=
+  let one : DeclView :=
+    { v with item := fun
+        | .alias k (some u) =>
+          let here := v.item (.alias k (some u))
+          if here == v.item (.alias k none) then here else .failed
+        | i => v.item i }
+  (one.solveBase c w).2.because.head?
+
 /-- One constraint, written as a type (§2.7.1). -/
 def solveBound (d : DeclId) (b : Bound) (w : Written) : Except Fail Bound :=
   match v.resolve { decl := d } .types w with
@@ -535,11 +552,22 @@ def solveIface (i : DeclId) (parents : List Written) : Header IfaceLinks × Repo
   let above := v.ifacesFault is
   (⟨{ parents := is, depth := v.depthOver is }, wrong || !above.isEmpty⟩, r ++ { because := above })
 
+/-- The part is the last parameter, written `...xs`. -/
+def isRest (d : DeclId) : Part → Bool
+  | .param i => (v.decl? d).any fun e => e.params[i]?.any (·.rest)
+  | _ => false
+
+/-- The written type of a part. -/
+def partAt (d : DeclId) (p : Part) (w : Written) : Res Ty := do
+  let t ← v.typeAt { decl := d } (p == .result) w
+  if v.isRest d p then let _ ← restOf w.at_ t
+  return t
+
 /-- A written `type d p`. Only a result may be `void`. No signal type can be
 written (§2.6.1), so it has no parameter names to keep. -/
 def solveType (d : DeclId) (p : Part) (w : Written) : Option View × Report :=
-  match v.typeAt { decl := d } (p == .result) w with
-  | .ok t => (some (Ty.named [] t), {})
+  match v.partAt d p w with
+  | .ok t => (some t.unnamed, {})
   | .error e => (none, e.report)
 
 /-- What an item answers when working it out leads back to itself. The call

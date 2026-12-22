@@ -307,6 +307,10 @@ theorem segs_noDot {s : Sym} (ok : s.ok = true) : ∀ x ∈ s.segs, NoDot x := b
         rcases m with rfl | rfl
         · unfold NoDot; decide
         · exact index_noDot i
+      case signal x =>
+        rcases m with rfl | rfl
+        · unfold NoDot; decide
+        · exact id w'
       case slot c | host c =>
         rcases m with rfl | m
         · unfold NoDot; decide
@@ -436,6 +440,7 @@ theorem tail_inj {w w' : Of} (h : w.isField = false) (h' : w'.isField = false) (
     all_goals first
       | rfl
       | (rw [index_inj e]; done)
+      | (rw [e]; done)
       | (rw [slot_inj e]; done)
       | skip
     simp only [Of.ok, Bool.and_eq_true] at ok ok'
@@ -989,7 +994,7 @@ theorem piece_text_inj : PieceTextGoal := by
     · rfl
     · rfl
   have decl {d d' : DeclId} (hd : (v.decl? d).isSome = true) (hd' : (v.decl? d').isSome = true) (f : d.file = d'.file)
-      (h : v.declText d = v.declText d') : d = d' := by
+      (h : v.pathText d = v.pathText d') : d = d' := by
     obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp hd
     obtain ⟨e', he'⟩ := Option.isSome_iff_exists.mp hd'
     exact steps_inj ok na _ rfl he he' f (stepsText_inj (good d) (good d') h)

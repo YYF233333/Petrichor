@@ -153,6 +153,9 @@ inductive Issue where
   the class or interface asked for. -/
   | notBelow (is wants : Ty)
   | lacks (type : Ty) (what : Ability)
+  /-- An alias that names one thing in the `extends` of its class, where what the
+  class inherits is not searched, and another elsewhere (§2.3). -/
+  | twoMeanings (name : NameId)
   /-- What is only known through itself (§2.1.1, §2.3, §3.2.2, §3.6.3, §6.6.3). -/
   | cycle (through : List Front.Item)
   -- Declarations (§2.1 to §2.6)
@@ -161,7 +164,9 @@ inductive Issue where
   /-- A type in a public declaration that is not public itself (§2.4). -/
   | leaks (name : NameId)
   | annotation (name : NameId) (why : Misuse)
-  | modifier (what : Modifier)
+  /-- A function has a modifier that it cannot have, or lacks one that it must
+  have (§2.2). -/
+  | modifier (what : Modifier) (missing : Bool)
   /-- A function whose signature a rule fixes: `_init`, `_static_init`, an
   accessor. -/
   | signature (is wants : Ty)
@@ -172,6 +177,9 @@ inductive Issue where
   | parentsClash (name : NameId)
   /-- The number after the largest `int` (§2.1.4). -/
   | enumOverflow
+  /-- The number of a case names the case itself or one that stands behind it
+  (§2.1.4). -/
+  | laterCase (name : NameId)
   -- Values and their types (§3.1 to §3.5)
   | mismatch (is wants : Ty)
   /-- A `void` call, or a name that stands for no value, where one is needed. -/
@@ -244,6 +252,9 @@ inductive Issue where
   /-- A script that cannot stand where a scene, a resource or an autoload has
   it. -/
   | mount (why : Mount)
+  /-- A mistake of the compiler, which it has found itself while it was compiling
+  `what`. No rule leads to it. -/
+  | internal (what : String)
   -- Warnings and hints
   /-- `@onready` may overwrite what the scene has stored for `@export` (§2.2). -/
   | onreadyExport
@@ -300,16 +311,18 @@ def code : Issue → String
   | .boundsExclude => "bounds_exclude"
   | .notBelow .. => "not_below"
   | .lacks .. => "lacks"
+  | .twoMeanings _ => "two_meanings"
   | .cycle _ => "cycle"
   | .needsType _ => "needs_type"
   | .leaks _ => "leaks"
   | .annotation .. => "annotation"
-  | .modifier _ => "modifier"
+  | .modifier .. => "modifier"
   | .signature .. => "signature"
   | .override .. => "override"
   | .unimplemented _ => "unimplemented"
   | .parentsClash _ => "parents_clash"
   | .enumOverflow => "enum_overflow"
+  | .laterCase _ => "later_case"
   | .mismatch .. => "mismatch"
   | .noValue => "no_value"
   | .untyped => "untyped"
@@ -349,6 +362,7 @@ def code : Issue → String
   | .noNode _ => "no_node"
   | .notByName _ => "not_by_name"
   | .mount _ => "mount"
+  | .internal _ => "internal"
   | .onreadyExport => "onready_export"
   | .sharedResource => "shared_resource"
   | .textConversion => "text_conversion"
@@ -364,9 +378,9 @@ def severity : Issue → Severity
 
 def stands : Issue → Stands
   | .undeclared _ | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
-  | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier _ | .signature ..
+  | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier .. | .signature ..
   | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
-  | .unassigned _ | .emptySlot _ => .name
+  | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name
   | .noOperator .. | .noUnary .. => .operator
   | .unimplemented _ | .cycle _ | .noReturn _ => .declaration
   | _ => .node
@@ -418,6 +432,7 @@ def ofWhy (p : Piece) (at_ : UInt32) : Front.DeclView.Why → Diag
   | .notBound => ⟨.notBound, .code ⟨p, .node at_⟩, []⟩
   | .arity want got => ⟨.typeArgs want got, .code ⟨p, .node at_⟩, []⟩
   | .void => ⟨.voidPlace, .code ⟨p, .node at_⟩, []⟩
+  | .notArray t => ⟨.mismatch t (.builtin .bareArray), .code ⟨p, .node at_⟩, []⟩
   | .noFile path => ⟨.noFile path, .code ⟨p, .node at_⟩, []⟩
 
 end Out

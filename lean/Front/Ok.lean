@@ -248,6 +248,9 @@ fields and cases are legal too.
   at the type argument as written. If it stands in an alias that the head
   names, that is the alias: the call asks for `legal` of the alias, and on
   `false` answers `false` with it as the reason.
+- Of a class whose header has no fault, the call asks `DeclView.twoMeanings` as
+  well, which needs the `extends` as written. Where it names an alias, the call
+  reports that at the alias and answers `false`.
 - Who asks: the check of a unit, before it gives Core-E, for every declaration
   whose name its program mentions, in its own file or another. On `false` it
   gives no Core-E and no error of its own, and names `d` as the reason. So

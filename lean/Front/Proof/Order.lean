@@ -165,6 +165,10 @@ end
 theorem typeAt (s : SameBut c v w) (sc : Scope) (u : c = none ∨ sc.under = c) (void : Bool) (t : Written) :
     v.typeAt sc void t = w.typeAt sc void t := by simp only [DeclView.typeAt, s.resolve sc u, s.whole]
 
+theorem partAt (s : SameBut none v w) (d : DeclId) (p : Part) (t : Written) : v.partAt d p t = w.partAt d p t := by
+  have rest : v.isRest d p = w.isRest d p := by cases p <;> simp only [DeclView.isRest, s.decl]
+  simp only [DeclView.partAt, s.typeAt { decl := d } (.inl rfl), rest]
+
 theorem solveAlias (s : SameBut c v w) (u : Option DeclId) (hu : c = none ∨ u = c) (k : DeclId) (t : Written) :
     v.solveAlias k u t = w.solveAlias k u t := by
   simp only [DeclView.solveAlias, s.resolve { decl := k, under := u } hu]
@@ -242,7 +246,7 @@ theorem header_order : HeaderOrderGoal := by
   | iface c => simp only [DeclView.header?, iface_ c _ rfl]
   | type d p =>
     have s := names (.inl (by simp only [DeclView.stratum]; split <;> omega))
-    cases src <;> simp only [DeclView.header?, DeclView.solveType, s.typeAt { decl := d } (.inl rfl)]
+    cases src <;> simp only [DeclView.header?, DeclView.solveType, s.partAt]
   | _ => rfl
 
 end Front

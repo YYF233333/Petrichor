@@ -72,7 +72,7 @@ structure FileOut where
 what it stores and names, against the scripts. -/
 structure SavedOut where
   diags : List Diag := []
-  uses  : List SavedUse := []
+  uses  : List SavedName := []
   deriving Inhabited
 
 def FileOut.allDiags (o : FileOut) : List Diag :=
@@ -99,6 +99,7 @@ Until the checker's part is proved, tests run `bodyChecks` on every output. -/
 answer failed, or the parser has reported one. -/
 def Reason.holds (v : DeclView) (broken : UInt32 → Bool) (diags : List Diag) : Reason → Bool
   | .here s => diags.any fun d => d.isError && d.at_ == .code s
+  | .internal s => diags.any fun d => d.issue matches .internal _ && d.at_ == .code s
   | .item i => i.failed (v.item i)
   | .syntax file => broken file
 
@@ -143,6 +144,8 @@ structure BodyOk (v : DeclView) (broken : UInt32 → Bool) (b : BodyId) (rs : Li
              covers rs o.uses = true
   /-- A gap has a reason that holds. -/
   gaps   : d.gaps.all (·.holds v broken o.diags) = true
+  /-- Without a gap all that it names is listed, for `FileOk.ran`. -/
+  names  : d.gaps = [] → d.namesAll v = true
   places : (o.summary.loads.map (·.2) ++ o.summary.creations.map (·.node)).all
              (fun id => (Raw.find rs id).isSome) = true
 
@@ -156,7 +159,8 @@ structure FileOk (v : DeclView) (broken : UInt32 → Bool) (file : UInt32) (rs :
   summaries : ∀ x ∈ o.bodies, v.item (.body x.1) = x.2.summary
   diags  : (o.diags.map Diag.key).Nodup ∧ o.diags.all (·.on v (.decl ⟨file, 0⟩) []) = true
   /-- It has Core-E only without an error in the file and without a gap, and if
-  every declaration that the code names is legal. -/
+  every declaration that the code names is legal, with what stands in their
+  fields (`BodyOk.names`). -/
   ran    : ∀ p, o.program = .ok p → broken file = false ∧ (∀ d ∈ o.allDiags, d.isError = false) ∧
              ∀ x ∈ drafts, x.2.gaps = [] ∧ Front.Backed v x.2.names
   why    : ∀ ws, o.program = .error ws → ws ≠ [] ∧
@@ -170,7 +174,7 @@ def bodyChecks (v : DeclView) (broken : UInt32 → Bool) (b : BodyId) (rs : List
   sorted (fun a b => a.mark.lt b.mark) o.uses && sorted (fun a b => a.node < b.node) o.locals &&
   o.uses.all (fun u => u.symbol.exists_ v rs && u.mark.names v rs u.symbol) &&
   o.locals.all (fun l => (Raw.find rs l.node).any (declares ·.kind)) &&
-  (!clean || covers rs o.uses) && d.gaps.all (·.holds v broken o.diags) &&
+  (!clean || covers rs o.uses) && (!d.gaps.isEmpty || d.namesAll v) && d.gaps.all (·.holds v broken o.diags) &&
   (o.summary.loads.map (·.2) ++ o.summary.creations.map (·.node)).all fun id => (Raw.find rs id).isSome
 
 /-! ## What follows -/
@@ -191,6 +195,14 @@ theorem BodyOk.program_or_item {v : DeclView} {broken : UInt32 → Bool} {b : Bo
       simp only [Reason.holds, List.any_eq_true, Bool.and_eq_true] at holds
       obtain ⟨x, m, isError, _⟩ := holds
       simp [clean x m] at isError
+    | internal s =>
+      simp only [Reason.holds, List.any_eq_true, Bool.and_eq_true] at holds
+      obtain ⟨x, m, isInternal, _⟩ := holds
+      have := clean x m
+      unfold Diag.isError at this
+      split at isInternal
+      · rename_i e; simp [e, Issue.severity] at this
+      · cases isInternal
     | item i => exact .inr ⟨i, by simp, holds⟩
     | «syntax» f => simp [Reason.holds, whole f] at holds
 
@@ -217,7 +229,7 @@ inductive Worked : List ((i : Item) × Answer i) → Prop where
       Worked done → (i.failed a.ans = true → a.diags.any Diag.isError = true ∨ a.because ≠ []) →
       (∀ w ∈ a.because, match w with
         | .item j => ∃ b, ⟨j, b⟩ ∈ done ∧ j.failed b.ans = true
-        | .here s => ∃ d ∈ a.diags, d.isError = true ∧ d.at_ = .code s
+        | .here s | .internal s => ∃ d ∈ a.diags, d.isError = true ∧ d.at_ = .code s
         | .syntax _ => True) →
       Worked (⟨i, a⟩ :: done)
 
@@ -250,7 +262,7 @@ theorem leads {done : List ((i : Item) × Answer i)} (h : Worked done) :
       · obtain ⟨w, ws, e⟩ := List.exists_cons_of_ne_nil ne
         have hw := holds w (by simp [e])
         cases w with
-        | here s =>
+        | here s | internal s =>
           obtain ⟨d, hd, he, _⟩ := hw
           exact ⟨_, .head _, .refl _, .inl ⟨d, hd, he⟩⟩
         | «syntax» f => exact ⟨_, .head _, .refl _, .inr ⟨f, by simp [e]⟩⟩

@@ -185,12 +185,12 @@ def tree (code : UInt8) (bytes : ByteArray) : Option String :=
 def input {α : Type} (form : Form α) (get : Get α) (bytes : ByteArray) : Option String :=
   match InputWire.read get bytes with
   | .ok (errors, value) =>
-    same ⟨(InputWire.bytes (Codec.bool.put errors (form.words value [])) (form.trees value)).toArray⟩ bytes
+    same ⟨(InputWire.bytes (form.words value (Codec.bool.put errors .empty)) (form.trees value)).toArray⟩ bytes
   | .error place =>
-    match (do let (ws, next) ← readWords bytes; return (ws, ← readTrees bytes bytes.size next)) with
+    match (do let (first, stop) ← wordsAt bytes; return (first, ← readTrees bytes bytes.size stop)) with
     | .error _ => some s!"no input from byte {place} of {bytes.size}"
-    | .ok (ws, trees) =>
-      let errors := ws.head? == some 1
+    | .ok (first, trees) =>
+      let errors := Codec.bool.get bytes first matches .ok true _
       match trees.find? fun r => (r.check errors 0).isNone with
       | some r => some (refusal errors r)
       | none => some "the words and the trees are of no form"

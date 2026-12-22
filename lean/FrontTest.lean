@@ -34,11 +34,15 @@ structure Project where
   cycles  : List (List Item) := []
   /-- A file whose `class_name` could not be read. -/
   headless : Option UInt32 := none
+  /-- The classes whose `extends` goes through an alias that names something
+  else elsewhere, and the alias. -/
+  twice   : List (DeclId × Out.Reason) := []
 
 /-- In place of the checker's call: it asks for what decides `Front.Legal`, but
 for the constraints, which the type layer's functions will tell. -/
-def isLegal (v : DeclView) (d : DeclId) : Bool :=
-  (v.decl? d).any fun e => !v.faulty d e && (v.legalParts d).all fun m => v.item (.legal m)
+def Project.isLegal (p : Project) (v : DeclView) (d : DeclId) : Bool :=
+  (v.decl? d).any fun e => !v.faulty d e && (v.legalParts d).all (fun m => v.item (.legal m)) &&
+    (e.kind != .cls || (v.twoMeanings d (p.extends_.lookup d)).isNone)
 
 def Project.facts (p : Project) : (f : Fact) → f.Ans
   | .headless => p.headless
@@ -55,8 +59,13 @@ def Project.work (p : Project) (v : DeclView) : (i : Item) → i.Ans × DeclView
     match p.written.lookup (d, q) with
     | some w => v.solveType d q w
     | none => (((p.infer.lookup (d, q)).map (· v)).getD none, {})
-  | .const d => (items (.const d), {})
-  | .legal d => (isLegal v d, {})
+  -- No case here writes a number.
+  | .const d => (match (v.casesBefore d).getLast? with
+      | none => .value (.int 0)
+      | some c => match v.item (.const c) with
+        | .value (.int n) => .value (.int (n + 1))
+        | _ => .failed, {})
+  | .legal d => (p.isLegal v d, {})
   | i => ((inferInstance : Inhabited i.Ans).default, {})
 
 def placeholder (i : Item) : i.Ans := (inferInstance : Inhabited i.Ans).default
@@ -89,6 +98,9 @@ def same : (i : Item) → i.Ans → i.Ans → Bool
   | .iface _, a, b => a == b
   | .type .., a, b => a == b
   | .legal _, a, b => a == b
+  | .const _, .value (.int a), .value (.int b) => a == b
+  | .const _, .failed, .failed => true
+  | .const _, _, _ => false
   | _, _, _ => true
 
 structure State where
@@ -131,7 +143,7 @@ def header (p : Project) : Item → Bool
 def holds (p : Project) (known : Known) : Out.Reason → Bool
   | .item j => (known.find j).any j.failed
   | .syntax f => p.headless == some f || p.decls.any fun (d, e) => d.file == f && e.skipped
-  | .here _ => false
+  | .here _ | .internal _ => false
 
 /-- Works out `i`, and first whatever it waits for. `waiting` are the items that
 wait, the last one first. -/
@@ -170,7 +182,8 @@ def Project.items (p : Project) : List Item :=
     | .func => [.type d .result]
     | .var | .field => [.type d .value]
     | .const => [.alias d none]
-    | .case => if e.payload then [] else [.const d]
+    -- Where cases have fields, none has a number (§2.1.4).
+    | .case => if (e.parent.bind fun x => p.decls.lookup x).any (·.payload) then [] else [.const d]
     | _ => []) ++ [.legal d]
 
 /-- Everything the type relations can look up about `d`. -/
@@ -197,6 +210,11 @@ unsafe def run (p : Project) (expected : Option DeclView) (errors : List Item) :
     for w in ws do
       unless holds p st.known w do
         throw <| .userError s!"{p.name}: {repr i} gives a reason that does not hold: {repr w}"
+  let v : DeclView := ⟨p.facts, fun i => (st.known.find i).getD (placeholder i)⟩
+  let twice := p.decls.filterMap fun (d, e) =>
+    if e.kind == .cls && !(v.item (.cls d)).fault then (v.twoMeanings d (p.extends_.lookup d)).map (d, ·) else none
+  unless twice == p.twice do
+    throw <| .userError s!"{p.name}: two meanings at {repr twice}, not {repr p.twice}"
   if let some v := expected then
     for ⟨i, a⟩ in st.known do
       unless same i a (v.item i) do
@@ -254,6 +272,9 @@ def loops : Project :=
   infer := []
   cycles := [[.cls d, .cls child], [.alias ints none]] }
 
+def baseD : DeclId := ⟨1, 2⟩
+def childInts : DeclId := ⟨2, 20⟩
+
 /-- The parser has skipped a line among the members of `Main`, which may have
 declared `Nowhere`. So nobody reports that there is none. -/
 def skippedProject : Project :=
@@ -264,10 +285,20 @@ def skippedProject : Project :=
 /-- Another file's `class_name` line cannot be read. It may be `Nowhere`. -/
 def headlessProject : Project := { legalProject with name := "headless", headless := some 9 }
 
+/-- `class Child extends Ints` has `const Ints = D` and inherits a `D` from
+`Base`, above the `D` of `Main` that `extends` finds (§2.3). -/
+def twiceProject : Project :=
+{ legalProject with
+  name := "twice"
+  decls := shared ++ [(baseD, decl .cls base "D"), (childInts, { decl .const child "Ints" with init := true })]
+  aliases := legalProject.aliases ++ [(childInts, n "D")]
+  twice := [(child, .item (.alias childInts (some child)))] }
+
 unsafe def main : IO Unit := do
   run legalProject (some legal) [.base broken]
   run cyclicProject none [.base broken]
   run loops none []
   run skippedProject none []
   run headlessProject none []
-  IO.println "5 projects passed"
+  run twiceProject none [.base broken]
+  IO.println "6 projects passed"

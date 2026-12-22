@@ -192,6 +192,9 @@ what `v[i]` reads. -/
 structure HostBuiltin where
   create : List HostFunc
   index  : Option View
+  /-- It holds a `float` in 32 bits: `Color` always, vectors and what is made of
+  them unless the engine was built with double precision. -/
+  single : Bool
   deriving DecidableEq, Inhabited
 
 /-- Whose members a host question is about. -/
@@ -263,7 +266,8 @@ inductive ConstVal where
   | string (s : String)
   | stringName (s : String)
   | nodePath (s : String)
-  /-- Any other value of the type. No rule looks into it. -/
+  /-- Any other value of the type, and all that a scene or resource file stores
+  of a math type or a packed array. No rule looks into it. -/
   | value (t : Builtin)
   | enum_ (e : EnumRef) (n : Int64)
   | ok (v : ConstVal)
@@ -280,7 +284,25 @@ inductive ConstVal where
   item of its own. -/
   | array (of : Option View) (vs : List ConstVal)
   | dict (of : Option (View × View)) (kvs : List (ConstVal × ConstVal))
+  /-- Of a constant, a math value by its `storedMembers` or a packed array by its
+  elements (§3.6.3). Each is what reading it gives, after it was cut or rounded to
+  the width in which the value holds it (§4.4.1, `HostBuiltin.single`). -/
+  | parts (t : Builtin) (vs : List ConstVal)
   deriving Inhabited
+
+/-- The members that a math value holds. The engine works out the others from
+them, such as `Rect2.end` and `Color.h`; `x`, `y` and `z` of a `Plane` are those of
+its `normal`. -/
+def storedMembers : Builtin → List String
+  | .vector2 | .vector2i => ["x", "y"]
+  | .vector3 | .vector3i | .basis => ["x", "y", "z"]
+  | .vector4 | .vector4i | .quaternion | .projection => ["x", "y", "z", "w"]
+  | .rect2 | .rect2i | .aabb => ["position", "size"]
+  | .transform2D => ["x", "y", "origin"]
+  | .transform3D => ["basis", "origin"]
+  | .plane => ["normal", "d"]
+  | .color => ["r", "g", "b", "a"]
+  | _ => []
 
 /-- An object that opening the file creates. -/
 structure SavedObject where
@@ -368,7 +390,9 @@ inductive Fact where
   /-- The names a host class declares itself. -/
   | hostNames (c : ClassRef)
   /-- The nearest member of this name, up the chain of host classes, and the
-  class that declares it. -/
+  class that declares it. C++ gives every member that the engine finds by its
+  name, also one that the language does not offer, such as the getter of a
+  property: no script may publish its name (§6.3.1). -/
   | hostMember (h : HostRef) (n : NameId)
   /-- An enum of the engine: in a class or a value type, or outside. -/
   | hostEnum (owner : Option NameId) (n : NameId)
@@ -622,6 +646,14 @@ def written (d : DeclId) (p : Part) : Bool :=
   | .param i => (v.decl? d).any fun e => e.params[i]?.any (·.typed)
   | .parent | .owner => true
 
+/-- The cases that stand before the case `c` in its enum, in the order of the
+source. A bare name in the number of `c` means one of them first, and without a
+number `c` follows the last one (§2.1.4). -/
+def casesBefore (c : DeclId) : List DeclId :=
+  match v.decl? c with
+  | some { kind := .case, parent := some e, .. } => (v.fact (.members e)).takeWhile (· != c)
+  | _ => []
+
 /-! ### Order of work -/
 
 /-- An item asks only for items of a lower stratum, and of its own stratum for
@@ -642,7 +674,8 @@ items is one of these, and each is an error of the program:
   that is only found through itself;
 - `cls` and `iface`: `extends` or `implements` that leads back (§2.1.1). They ask
   for the ones above only for their depth;
-- inferred `type`s and `const`s: §3.2.2, §3.6.3;
+- inferred `type`s and `const`s: §3.2.2, §3.6.3. Of its own enum a case asks only
+  for the ones before it: any other in its number is an error at once (§2.1.4);
 - `loaded`: files that wait for each other to load (§6.6.3).
 
 A `legal` asks for those of the declaration's own members, whose heads the call
@@ -652,7 +685,12 @@ def asksAlike : Item → Item → Bool
   | .alias .., .alias .. | .alias .., .base _ | .base _, .alias .. | .base _, .base _ => true
   | .cls _, .cls _ | .cls _, .iface _ | .iface _, .iface _ => true
   | .type d p, .type .. | .type d p, .const _ => !v.written d p
-  | .const _, .type .. | .const _, .const _ => true
+  | .const _, .type .. => true
+  | .const c, .const d =>
+    match v.decl? c, v.decl? d with
+    | some { kind := .case, parent := p, .. }, some { kind := .case, parent := q, .. } =>
+      p != q || (v.casesBefore c).contains d
+    | _, _ => true
   | .loaded _, .loaded _ => true
   | .legal d, .legal m => (v.decl? m).any fun e => e.parent == some d || e.kind == .const && !e.typed
   | _, _ => false
@@ -711,8 +749,14 @@ def membersOf (d : DeclId) (k : DeclKind) : List (NameId × DeclId) :=
       if kind == k then (n, m) :: rest.filter (·.1 != n) else rest
     | _ => rest
 
-/-- The type of a part, `Variant` in place of one that has an error. -/
-def partTy (d : DeclId) (p : Part) : Ty := ((v.item (.type d p)).map TyN.ty).getD .variant
+/-- The type of a part, or `int` in place of one that has an error.
+
+Only a demand may rest on that (`Out.Judge.demand`): that a type is ordered, can
+be encoded or built, or meets a constraint. `int` does all of it, so where the
+answer is no, it is no whatever the type should have been. A yes says nothing if
+such a part has a say in it. Whoever goes on with a yes, or compares the type with
+another one, as members of classes and interfaces are, asks the item itself. -/
+def partTy (d : DeclId) (p : Part) : Ty := ((v.item (.type d p)).map TyN.ty).getD (.builtin .int)
 
 def cls? (c : ClassRef) : Option ClassEntry :=
   match c with
@@ -775,7 +819,8 @@ def enum? (d : DeclId) : Option EnumEntry :=
 def fieldTy? (s : DeclId) (n : NameId) : Option Ty :=
   (v.firstOf .field (v.fact (.named s n))).map (v.partTy · .value)
 
-/-- The number of a case, 0 in place of one that has an error. -/
+/-- The number of a case, or 0 in place of one that has an error. A demand may
+rest on that as on `partTy`: an enum with a 0 has a default value (§2.2). -/
 def caseNumber? (e : DeclId) (n : NameId) : Option Int64 :=
   (v.firstOf .case (v.fact (.named e n))).map fun c =>
     match v.item (.const c) with

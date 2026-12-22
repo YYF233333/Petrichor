@@ -52,7 +52,8 @@ open Types
 def names : List String :=
   fixedNames ++ ["message", "REQUESTED", "OWNER_FREED", "AWAITED_FREED", "Base", "n", "Main",
     "Holder", "T", "get", "S", "a", "D", "Stack", "Item", "value", "Shape", "Empty", "Circle", "r",
-    "Broken", "Nowhere", "Ints", "Child", "X", "Inner", "m", "Ord", "ProcessMode", "PROCESS_MODE_INHERIT"]
+    "Broken", "Nowhere", "Ints", "Child", "X", "Inner", "m", "Ord", "ProcessMode", "PROCESS_MODE_INHERIT",
+    "void", "Variant", "Array", "Dictionary", "Result", "Task", "Settled"]
 
 /-- `_0`, `_1`, ... have numbers from here on. -/
 def positions : Nat := 1000000
@@ -169,7 +170,7 @@ def facts (ds : List (DeclId × Decl)) : (f : Fact) → f.Ans
     if o = some (nameOf "Node") ∧ n = nameOf "ProcessMode" then
       some ⟨[(nameOf "PROCESS_MODE_INHERIT", 0)], false, true⟩
     else none
-  | .builtin _ => ⟨[], none⟩
+  | .builtin _ => ⟨[], none, false⟩
   | .operators .. => []
   | .resource .. => .missing
   | .nodes .. => ⟨[], [], true⟩

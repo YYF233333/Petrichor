@@ -22,6 +22,11 @@ theorem shaped_class (c : ClassRef) (e : ClassEntry) (h : H.cls? c = some e) :
     ShapedClass H c e := by
   simp only [H, classes] at h
   split at h <;> cases h
+  case h_13 =>
+    refine ⟨⟨by simp, by simp [par]⟩, by simp [H, did], ?_, by simp, by simp⟩
+    intro b hb
+    cases hb
+    exact ⟨shaped_cls rfl rfl, _, rfl, by decide⟩
   all_goals
     refine ⟨no_params, by simp [H, did], ?_, ?_, ?_⟩
     · intro b hb
@@ -53,7 +58,7 @@ theorem shaped : Shaped H where
   ifaces i e h := by
     simp only [H] at h
     split at h <;> cases h
-    exact ⟨no_params, by intro i m; cases m⟩
+    all_goals exact ⟨no_params, by intro i m; cases m⟩
   structs s e h := by
     simp only [H] at h
     split at h <;> cases h

@@ -17,6 +17,7 @@ is `C.func.m`, a class `m` in it `C.m`.
     script.Counter.Inner            a class, struct, interface or enum in it
     script.Counter.enum._0          its first enum without a name
     member.script.Counter.count     the storage of a field
+    script.Counter.signal.hit       a signal of a class
     script.Counter.func.step        the code of a function
     script.Counter.func.step.in._0  the first lambda in it
     script.Counter.self.step        the slot that a call through Counter reads
@@ -105,6 +106,8 @@ inductive Of where
   constant. -/
   | member (x : String)
   | static (x : String)
+  /-- A signal that a class declares, for the rows that take it from an object. -/
+  | signal (x : String)
   | code (c : CodeName)
   /-- The `i`-th lambda written in it, in the order of the source, lambdas in
   lambdas included. -/
@@ -182,6 +185,7 @@ def Of.tail : Of → List String
   | .self => []
   | .anonymous i => ["enum", index i]
   | .member x | .static x => [x]
+  | .signal x => ["signal", x]
   | .code c => c.segs
   | .lambda c i => c.segs ++ ["in", index i]
   | .bind c i => c.segs ++ ["as", index i]
@@ -240,7 +244,7 @@ def SlotName.ok : SlotName → Bool
   | .call x | .get x | .set x => isIdent x
 
 def Of.ok : Of → Bool
-  | .member x | .static x => isIdent x
+  | .member x | .static x | .signal x => isIdent x
   | .code c | .lambda c _ | .bind c _ => c.ok
   | .slot s | .host s => s.ok
   | .impl t s => t.ok && s.ok
@@ -320,7 +324,7 @@ def step (d : DeclId) : PathStep :=
 /-- From the file on, without its class. -/
 def steps (d : DeclId) : List PathStep := ((v.around d).dropLast.map v.step).reverse
 
-def declText (d : DeclId) : String := stepsText (v.steps d)
+def pathText (d : DeclId) : String := stepsText (v.steps d)
 
 def _root_.Out.Piece.owner : Out.Piece → DeclId
   | .decl d => d
@@ -328,8 +332,8 @@ def _root_.Out.Piece.owner : Out.Piece → DeclId
 
 /-- The piece in `CoreK.Loc`. -/
 def pieceText : Out.Piece → String × Option CoreK.Role
-  | .decl d => (v.declText d, none)
-  | .body b => (v.declText b.owner, some b.role)
+  | .decl d => (v.pathText d, none)
+  | .body b => (v.pathText b.owner, some b.role)
 
 end DeclView
 

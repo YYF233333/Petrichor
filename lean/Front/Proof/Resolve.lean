@@ -1,4 +1,5 @@
 import Front.Proof.Hier
+import Types.Proof.Names
 import Types.Proof.Subst
 
 /-
@@ -725,52 +726,19 @@ theorem solveCls_ok (ok : FactsOk v) (nm : NamesOk v) (c : DeclId) (ws : List Wr
   obtain ⟨e, he⟩ := base_declared hb.1
   exact ⟨e, he, by rw [cls_depth he]; exact Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_max_left _ _)⟩
 
-theorem nameds_nil (ts : List Ty) (i : Nat) (h : ∀ t ∈ ts, (Ty.named [] t).ty = t) :
-    TyN.tys (Ty.nameds [] i ts) = ts := by
-  induction ts generalizing i with
-  | nil => simp [Ty.nameds, TyN.tys]
-  | cons t ts ih =>
-    simp only [Ty.nameds, nthChild, List.map_nil, TyN.tys]
-    rw [h t (by simp), ih (i + 1) (fun u m => h u (by simp [m]))]
-
-/-- A type without a source of signal names is still that type. -/
-theorem named_nil_ty {H : Hier} {Δ : Env} {t : Ty} (h : ShapedTy H Δ t) : (Ty.named [] t).ty = t := by
-  induction h with
-  | func _ _ _ _ nf h₁ h₂ h₃ h₄ =>
-    rename_i a ps qs r t _ _ _ _
-    have ht : (Ty.named [] t).ty = t := by
-      by_cases c : t = .void
-      · subst c; simp [Ty.named, TyN.ty]
-      · exact h₄ c
-    cases r with
-    | none =>
-      simp [Ty.named, TyN.ty, Ty.named?, TyN.ty?, nthChild, nameds_nil _ _ h₁, nameds_nil _ _ h₂, ht, Ty.mkFunc]
-    | some r =>
-      simp [Ty.named, TyN.ty, Ty.named?, TyN.ty?, nthChild, nameds_nil _ _ h₁, nameds_nil _ _ h₂, ht, h₃ r rfl,
-        Ty.mkFunc, dropTail_of_getLast r qs (by simpa using nf rfl)]
-  | task _ ih =>
-    rename_i t _
-    by_cases c : t = .void
-    · subst c; simp [Ty.named, TyN.ty]
-    · simp [Ty.named, TyN.ty, nthChild, ih c]
-  | settled _ ih =>
-    rename_i t _
-    by_cases c : t = .void
-    · subst c; simp [Ty.named, TyN.ty]
-    · simp [Ty.named, TyN.ty, nthChild, ih c]
-  | cls _ _ _ ih | iface _ _ _ ih | struct_ _ _ _ ih | enum_ _ _ _ ih | signal _ ih | record _ _ _ _ ih =>
-    simp [Ty.named, TyN.ty, nameds_nil _ _ ih]
-  | dict _ _ a b | result _ _ a b => simp [Ty.named, TyN.ty, nthChild, a, b]
-  | packedScene _ ih | option _ ih | array _ ih => simp [Ty.named, TyN.ty, nthChild, ih]
-  | _ => simp [Ty.named, TyN.ty, Ty.nameds, TyN.tys]
-
 theorem solveType_ok (ok : FactsOk v) (nm : NamesOk v) (d : DeclId) (p : Part) (w : Written) :
     (Item.type d p).Ok v (v.solveType d p w).1 := by
   unfold DeclView.solveType
   split
   · rename_i t h
+    replace h : v.typeAt { decl := d } (p == .result) w = .ok t := by
+      unfold DeclView.partAt at h
+      obtain ⟨u, a, b⟩ := bind_ok h
+      split at b
+      · obtain ⟨_, _, b⟩ := bind_ok b; cases b; exact a
+      · cases b; exact a
     rcases typeAt_ok ok nm rfl h with ⟨_, s⟩ | ⟨r, rfl⟩
-    · exact .inr (by rw [named_nil_ty s]; exact s)
+    · exact .inr (by rw [unnamed_ty _ _ s]; exact s)
     · exact .inl ⟨by simpa using r, rfl⟩
   · trivial
 
