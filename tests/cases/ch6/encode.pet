@@ -88,6 +88,23 @@ enum Side { LEFT = 1, RIGHT = 2 }
 	print(whole)
 
 
+#> 3.1.2b 6.4.1j: `Array(...)` and `Dictionary(...)` give the same container if the engine can hold it, and else a new one
+#> call containers()
+#>   [1, 2, 3]
+#>   [{ "id": 4 }] [Hit2(id = 4), Hit2(id = 5)]
+#>   { "a": <null>, "b": 2 }
+@reflect func containers() -> void:
+	var ints: Array[int] = [1, 2]
+	Array(ints).append(3)
+	print(ints)
+	var hits: Array[Hit2] = [Hit2(id = 4)]
+	var data := Array(hits)
+	hits.append(Hit2(id = 5))
+	print(data, " ", hits)
+	var table: Dictionary[String, int?] = {"a": None, "b": 2}
+	print(Dictionary(table))
+
+
 signal secret()
 
 

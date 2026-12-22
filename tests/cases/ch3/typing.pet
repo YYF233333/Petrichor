@@ -115,3 +115,29 @@ func bases(xs: Array[Base]) -> void:
 
 func lefts(xs: Array[Left]) -> void:
 	pass
+
+
+#> 3.1.3: a type tells the checker what the value is, the number of a kind does not
+func looked_at(v: Variant) -> void:
+	if is_instance_of(v, String): print(v.length())
+	if is_instance_of(v, TYPE_STRING): print(v.length())  #! no_member at `length`
+
+
+#> 3.5.3b: what GDScript has and this language has not
+func not_there(o: Object, d: Dictionary) -> void:
+	print(Color8(1, 2, 3))  #! undeclared at `Color8`
+	print(convert("1", TYPE_INT))  #! undeclared at `convert`
+	print(type_exists("Node"))  #! undeclared at `type_exists`
+	print(inst_to_dict(o))  #! undeclared at `inst_to_dict`
+	print(dict_to_inst(d))  #! undeclared at `dict_to_inst`
+
+
+const NOTHING := 0
+
+#> 3.5.3c: `min` takes two and more, and `range` no step that is known to be 0
+func numbers(step: int) -> void:
+	print(min(1))  #! arg_count at `(1)`
+	print(min(1, 2), max(step, 1, 2, 3))
+	for i in range(1, 4, step): print(i)
+	for i in range(1, 4, 0): print(i)  #! const_fails at `0`
+	for i in range(1, 4, NOTHING): print(i)  #! const_fails at `NOTHING`

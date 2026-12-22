@@ -118,6 +118,55 @@ func pack(scene: PackedScene, root: Node) -> void:
 	root.free()
 
 
+class Far extends Node:
+	@rpc("call_local") func everywhere(n: int) -> void:
+		print("everywhere ", n)
+
+	@rpc func elsewhere(n: int) -> void:
+		print("elsewhere ", n)
+
+#> 6.3.1.3: a remote call answers whether it was sent, and runs here only if the method says so
+#> needs Godot
+#> call far()
+#>   everywhere 1
+#>   0
+#>   31
+#>   everywhere 2
+#>   elsewhere 3
+@reflect func far() -> void:
+	var n := Far.new()
+	(Engine.get_main_loop() as SceneTree).unwrap().root.add_child(n)
+	print(n.rpc("everywhere", 1))
+	print(n.rpc_id(1, "elsewhere", 1))
+	n.everywhere(2)
+	n.elsewhere(3)
+	n.free()
+
+
+enum Side { LEFT = 1, RIGHT = 2 }
+
+#> 6.1.2.2c 3.5.2.2: the engine can ask what a container may hold
+#> call typed()
+#>   true 2 false 0
+#>   24 Node 24 Node
+#>   24 RefCounted true
+#>   4 24 Node2D
+#>   true false
+@reflect func typed() -> void:
+	var ints: Array[int] = []
+	var any: Array[Variant] = []
+	print(ints.is_typed(), " ", ints.get_typed_builtin(), " ", any.is_typed(), " ", any.get_typed_builtin())
+	var nodes: Array[Node] = []
+	var maybe: Array[Node?] = []
+	print(nodes.get_typed_builtin(), " ", nodes.get_typed_class_name(), " ", maybe.get_typed_builtin(), " ", maybe.get_typed_class_name())
+	var items: Array[Item] = []
+	print(items.get_typed_builtin(), " ", items.get_typed_class_name(), " ", items.get_typed_script() == Item)
+	var table: Dictionary[String, Node2D] = {}
+	print(table.get_typed_key_builtin(), " ", table.get_typed_value_builtin(), " ", table.get_typed_value_class_name())
+	var sides: Array[Side] = [Side.LEFT]
+	print(ints.is_same_typed(sides), " ", ints.is_same_typed(any))
+
+
 class Unit extends Node:
 	var hp := 5
 

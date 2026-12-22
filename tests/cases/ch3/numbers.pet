@@ -1,0 +1,54 @@
+# §3.5.3 and §3.1.3, where the result is another than GDScript's, or where the
+# type decides.
+
+#> 3.5.3c: one float among the numbers makes the result a float, whichever is chosen
+#> call mixed()
+#>   1.0 2.0 0.5
+#>   1.0 2.5 1.0
+#>   2.0 5.0 7.0
+#>   9007199254740992.0
+#>   2 3 2 3
+@reflect func mixed() -> void:
+	print(min(1, 1.5), " ", max(2, 1.5), " ", min(1, 2, 0.5))
+	print(clamp(1, 0.0, 2.5), " ", clamp(5, 0, 2.5), " ", clamp(0.5, 1, 3))
+	print(wrap(5, 0.0, 3.0), " ", lerp(0, 10.0, 0.5), " ", snapped(7, 1.0))
+	print(max(9007199254740993, 0.5))
+	print(typeof(min(1, 2)), " ", typeof(min(1, 2.0)), " ", typeof(floor(7)), " ", typeof(lerp(1, 3, 1)))
+
+
+#> 3.1.3: `is_instance_of` with a type is `is`, also for what is known afterwards
+#> call by_type("abc")
+#>   3
+#>   false true
+#> call by_type(5)
+#>   true false
+@reflect func by_type(v: Variant) -> void:
+	if is_instance_of(v, String):
+		print(v.length())
+	print(is_instance_of(v, int), " ", is_instance_of(v, String))
+
+
+#> 3.1.3: with the number of a kind or with a script it looks at the value
+#> call by_value()
+#>   true false false
+#>   true false
+#>   drop a
+@reflect func by_value() -> void:
+	var v: Variant = "abc"
+	print(is_instance_of(v, TYPE_STRING), " ", is_instance_of(v, TYPE_INT), " ", is_instance_of(null, TYPE_OBJECT))
+	var item: Object = Item.new("a")
+	var kinds: Array[Script] = [Item, Account]
+	print(is_instance_of(item, kinds[0]), " ", is_instance_of(item, kinds[1]))
+
+
+#> 3.1.3 6.1.1: an object that is gone is still an object for `is_instance_of`, and has no number any more
+#> call gone()
+#>   true true true
+#>   true false None
+@reflect func gone() -> void:
+	var node := Node.new()
+	var v: Variant = node
+	var id := node.get_instance_id()
+	print(is_instance_of(v, TYPE_OBJECT), " ", is_instance_valid(v), " ", instance_from_id(id) == node)
+	node.free()
+	print(is_instance_of(v, TYPE_OBJECT), " ", is_instance_valid(v), " ", instance_from_id(id))
