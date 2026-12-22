@@ -125,7 +125,7 @@ def header (p : Project) : Item → Bool
 def holds (p : Project) (known : Known) : Out.Reason → Bool
   | .item j => (known.find j).any j.failed
   | .syntax f => p.decls.any fun (d, e) => d.file == f && e.skipped
-  | .here _ => false
+  | .here _ | .internal _ => false
 
 /-- Works out `i`, and first whatever it waits for. `waiting` are the items that
 wait, the last one first. -/

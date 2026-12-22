@@ -432,6 +432,7 @@ def ofWhy (p : Piece) (at_ : UInt32) : Front.DeclView.Why → Diag
   | .notBound => ⟨.notBound, .code ⟨p, .node at_⟩, []⟩
   | .arity want got => ⟨.typeArgs want got, .code ⟨p, .node at_⟩, []⟩
   | .void => ⟨.voidPlace, .code ⟨p, .node at_⟩, []⟩
+  | .notArray t => ⟨.mismatch t (.builtin .bareArray), .code ⟨p, .node at_⟩, []⟩
   | .noFile path => ⟨.noFile path, .code ⟨p, .node at_⟩, []⟩
 
 end Out

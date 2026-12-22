@@ -272,6 +272,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.2.1 | 剥去目标外侧全部可空层后须得到 | mismatch | the call of Ok or Err
 3.2.2 | 无初始化式的 `var` 必须写明类型 | needs_type | the name
 3.2.2 | 均无依据时须显式标注 | needs_type | the parameter
+3.2.2 | `...xs: int` 报编译错误 | mismatch | the type after ..., or of the parameter
 3.2.2 | 自身未定签名则须显式标注 | untyped | the lambda
 3.2.2 | 裸返回和末端直落均要求 | returns_value, returns_nothing, no_return | the return; the function
 3.2.2 | 若仍有无法解开的类型推断环 | cycle | every declaration of it
