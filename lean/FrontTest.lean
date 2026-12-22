@@ -1,4 +1,5 @@
 import Front.Sample
+import Front.Wire
 
 /-
 Works the sample projects out as C++ does: one item at a time, each call on the
@@ -48,15 +49,23 @@ def Project.work (p : Project) (v : DeclView) : (i : Item) → i.Ans × DeclView
 
 def placeholder (i : Item) : i.Ans := (inferInstance : Inhabited i.Ans).default
 
-/-- Runs a call and gives the items it asked for, in order. -/
+/-- What the bytes of an answer give back. -/
+def crossed (i : Item) (a : i.Ans) : i.Ans :=
+  let q := (Wire.question.encode (.inr i))
+  match Wire.question.decode q with
+  | some (.inr j) => if j = i then ((Wire.result i).decode ((Wire.result i).encode a)).getD (placeholder i) else placeholder i
+  | _ => placeholder i
+
+/-- Runs a call and gives the items it asked for, in order. Its answers cross as
+bytes. -/
 @[noinline] unsafe def watch {α : Type} (p : Project) (known : Known) (call : DeclView → α) :
     IO (α × Array Item) := do
   let log ← IO.mkRef #[]
   let view : DeclView :=
-    { fact := facts p.decls
+    { fact := fun f => ((Wire.answer f).decode ((Wire.answer f).encode (facts p.decls f))).getD default
       item := fun i => unsafeBaseIO do
         log.modify (·.push i)
-        return (known.find i).getD (placeholder i) }
+        return crossed i ((known.find i).getD (placeholder i)) }
   let a ← IO.lazyPure fun _ => call view
   return (a, ← log.get)
 

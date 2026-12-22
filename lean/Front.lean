@@ -1,6 +1,9 @@
 import Front.Decls
 import Front.Resolve
 import Front.Solve
+import Front.Codec
+import Front.Wire
+import Front.Ask
 import Front.Ok
 import Front.Written
 import Front.Input

@@ -312,6 +312,17 @@ inductive Fact where
   | .nodes .. => Nodes
   | .sharers .. => List UInt32
 
+/-- "Nothing there". -/
+instance : (f : Fact) → Inhabited f.Ans
+  | .text _ | .path _ => ⟨""⟩
+  | .name _ => ⟨0⟩
+  | .counts => ⟨default⟩
+  | .decl _ | .hostClass _ | .hostMember .. | .hostEnum .. => ⟨none⟩
+  | .members _ | .named .. | .global _ | .hostNames _ | .operators .. | .sharers .. => ⟨[]⟩
+  | .builtin _ => ⟨default⟩
+  | .resource .. => ⟨.missing⟩
+  | .nodes .. => ⟨default⟩
+
 /-! ## Items: what earlier calls worked out -/
 
 /-- What a type path stands for before type arguments are put in. -/
