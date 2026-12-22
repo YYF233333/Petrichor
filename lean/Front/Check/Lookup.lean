@@ -305,13 +305,21 @@ def packedFrom (b : Builtin) : List Entry :=
     [.plain [.array (.builtin e)] _ (of1 (Library.packed_from_array · (.builtin b) (.builtin e)) (.arg 0)),
      .plain [.builtin .bareArray] _ (of1 (Library.packed_from_array · (.builtin b) .variant) (of1 asArray (.arg 0)))]
 
+/-- `T(v)` of a Variant: what it holds decides how it is converted (§3.1.2). No container and
+no handle of the engine is made this way. -/
+def fromVariant (b : Builtin) : List Entry :=
+  let there : Bool := match b with
+    | .bareArray | .bareDict | .bareCallable | .bareSignal | .rid => false
+    | b => b.elem?.isNone
+  if there then [{ Entry.plain [.variant] _ (of1 (Library.variant_construct · (.builtin b)) (.arg 0)) with exact := true }] else []
+
 /-- `T(...)` for a type that the language makes itself. -/
 def explicit (t : Ty) : List Entry :=
   match t with
   | .variant => [encoded .variant Library.value_encode]
   | .builtin .bareArray => [encoded _ Library.value_encode_array]
   | .builtin .bareDict => [encoded _ Library.value_encode_dict]
-  | .builtin b => written t ++ Table.explicit b ++ packedFrom b
+  | .builtin b => written t ++ Table.explicit b ++ packedFrom b ++ fromVariant b
   -- One without fields. The engine's take any number, a script's only those of its cases.
   | .enum_ (.engine o n) [] => [.plain [int] (.enum_ (.engine o n) []) (.openEnum (.arg 0))]
   | .enum_ (.script _) _ => [.plain [int] t (of1 (Library.enum_of · t) (.arg 0))]

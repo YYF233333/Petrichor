@@ -52,6 +52,7 @@ fault CallFailed        | 6.3.2   | a call by name that comes back with a status
 fault CastFailed        | 4.5.2   | an item of a for loop is not of the type written
 fault CharCode          | 3.5.3   | char(...) of a number that is no Unicode scalar value
 fault ConnectFailed     | 3.4.1   | the engine refuses a connection
+fault ConstructFailed   | 3.1.2   | T(v) of a Variant that holds a value of which T has no constructor
 fault CyclicOrder       | 4.4.3   | an order of two values whose containers hold themselves, with nothing that decides it
 fault DelaySeconds      | 5.3.4   | Task.delay of a negative or infinite time, or without a scene tree of this thread
 fault ElementType       | 6.1.2   | an item of a shared container is not of the element type
@@ -119,6 +120,14 @@ fault WriteRefused      | 6.3.2   | the host refuses a write by name: a value of
 3.1.2 | conv bool to int, written int(b) -> int | case #0 { true() -> 1, false() -> 0 } | -
 3.1.2 | conv int to bool, written bool(n) -> bool | notBool(eqInt(#0, 0)) | -
 3.1.2 | conv String to int or float, written int(s), float(s) -> int | ask String.to_int(#0), ask String.to_float(#0), by the rule | -
+# T is int, float, bool, String, StringName, NodePath or a math type of the engine. What v holds
+# is converted as by T(x) for an x of just that type: for int, float and bool by the lines above,
+# for the others by the constructor that has one parameter of that type, or a String for any
+# text. Variant::construct alone takes more: its can_convert_strict lets eight pairs through for
+# which there is none (Color of an int, Transform2D of a Transform3D, Transform3D and Projection
+# of a Basis, a Quaternion or a Transform2D; core/variant/variant_construct.cpp:264-289 and
+# variant.cpp:560-890, 6b1d992).
+3.1.2 | T(v), v a Variant -> T | ask variant.construct(#0) | FloatToInt ConstructFailed
 3.1.2 | Variant(x) -> Variant | direct value.encode(#0) | EncodeFailed
 3.1.2 | Array(x) -> Array | direct value.encode_array(#0) | EncodeFailed
 3.1.2 | Dictionary(x) -> Dictionary | direct value.encode_dict(#0) | EncodeFailed

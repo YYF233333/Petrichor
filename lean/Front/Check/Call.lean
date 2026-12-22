@@ -101,7 +101,7 @@ def ofEntries (es : List Builtin.Entry) (on : Option Ty) (given : Nat) : Judge S
   | [], _ :: _ => .refuse (.argCount ((es.map (·.least)).foldl min given) none given) (c.at_ n)
   | es, _ =>
     -- What the arguments are for, as far as all agree.
-    let wants := es.map fun e => Builtin.spread e.rest (e.params (known e)) given
+    let wants := (es.filter (!·.exact)).map fun e => Builtin.spread e.rest (e.params (known e)) given
     let params := (List.range given).map fun i => match wants.map (·[i]?) with
       | some t :: ts => if ts.all (· == some t) then t.unnamed else .void
       | _ => .void
@@ -307,7 +307,7 @@ def written (c : Cx) (n : UInt32) (on : Option UInt32) (args : List Given) : Ste
 def candidates (es : List Builtin.Entry) (on : Option Ty) (given : Nat) : List Choice.Candidate :=
   es.filterMap fun e =>
     let ts := (on.bind e.known).getD []
-    (e.form ts given).map fun form => { wants := _, gives := _, form }
+    (e.form ts given).map fun form => { wants := _, gives := _, form, exact := e.exact }
 
 /-- The call of the best of several signatures. `on` is the node of the value before the dot,
 the first operand of each. -/
