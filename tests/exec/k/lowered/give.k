@@ -8,7 +8,7 @@ block f rel3 uses [k_0]
 
 f(int) -> (int) {
 start0(k_0: int):
-    ask two(k_0) @L1_1_2 {
+    ask two(k_0) @f#func_1 {
         got(y_1, y_2) -> got1(y_1, y_2)
     }
 got1(z_3: Node, z_4: Node):

@@ -12,12 +12,12 @@ block keep rel6 uses [z_6]
 
 keep(int) -> (int) {
 start0(k_0: int):
-    ask make(k_0) @L1_1_2 {
+    ask make(k_0) @keep#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_7) -> failed7(y_7)
     }
 made1(z_2: Node):
-    ask make(k_0) @L2_1_2 {
+    ask make(k_0) @keep#func_2 {
         made(y_3) -> made2(y_3)
         failed(y_5) -> failed5(y_5)
     }
@@ -26,7 +26,7 @@ made2(z_4: Node):
         reply() -> rel3()
     }
 rel3():
-    ask consume(z_4) @L3_1_2 {
+    ask consume(z_4) @keep#func_3 {
         done() -> done4()
     }
 done4():

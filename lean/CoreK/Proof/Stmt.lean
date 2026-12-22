@@ -258,21 +258,14 @@ theorem atomsKind_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {as :
     (henv : EnvOk p cx b i env) (hlen : as.size = ks.length) (hb : ∀ k ∈ ks, k.isBase = true)
     (h : ∀ j, j < as.size → cx.atomKindOk b i (as[j]?.getD (.lit .none)) (ks.getD j .other) = true) :
     ∃ vs, evalAtoms env as.toList = some vs ∧ Value.hasKinds vs ks = true := by
-  have each : ∀ j (hj : j < as.size), ∃ v, evalAtom env as[j] = some v ∧ v.ofKind ks[j] = true := by
-    intro j hj
+  have each (j) (hj : j < as.size) : ∃ v, evalAtom env as[j] = some v ∧ v.ofKind (ks.getD j .other) = true := by
     have := h j hj
-    rw [Array.getElem?_eq_getElem hj, Option.getD_some, List.getD_eq_getElem?_getD,
-      List.getElem?_eq_getElem (hlen ▸ hj), Option.getD_some] at this
-    exact atomKindOk_eval hcx henv (hb _ (List.getElem_mem _)) this
-  obtain ⟨vs, hvs⟩ := evalAtoms_of_get (env := env) (as := as.toList)
-    (fun j hj => by obtain ⟨v, hv, -⟩ := each j (by simpa using hj); exact ⟨v, by simpa using hv⟩)
-  obtain ⟨hl, hg⟩ := evalAtoms_spec hvs
-  refine ⟨vs, hvs, Value.hasKinds_of_get (by simp [hl, hlen]) (fun j h1 h2 => ?_)⟩
-  have hj : j < as.size := by simp at hl; omega
-  obtain ⟨v, hv, ht⟩ := each j hj
-  have := hg j (by simpa using hj) h1
-  simp only [Array.getElem_toList] at this
-  rw [hv] at this; cases this; exact ht
+    rw [Array.getElem?_eq_getElem hj, Option.getD_some] at this
+    refine atomKindOk_eval hcx henv (hb _ ?_) this
+    simp [List.getD_eq_getElem?_getD, hlen ▸ hj]
+  obtain ⟨vs, hvs, hl, hg⟩ := atoms_eval_each each
+  refine ⟨vs, hvs, Value.hasKinds_of_get (hl.trans hlen) fun j h1 h2 => ?_⟩
+  simpa [List.getD_eq_getElem?_getD, h2] using hg j h1
 
 theorem locators_eval {cx : Ctx} (hcx : cx.p = p) {b i : Nat} {env : Env} {S : List VarId}
     {w : Where} {name : String} {args : Array Atom} {sto : Storage}

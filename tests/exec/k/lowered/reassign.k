@@ -37,17 +37,17 @@ block body failed6 uses [z_2]
 
 three(int) -> (int) {
 start0(k_0: int):
-    ask make(1) @L1_1_9 {
+    ask make(1) @three#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_11) -> failed12(y_11)
     }
 made1(z_2: Node):
-    ask make(2) @L2_1_9 {
+    ask make(2) @three#func_2 {
         made(y_3) -> made2(y_3)
         failed(y_9) -> failed10(y_9)
     }
 made2(z_4: Node):
-    ask make(3) @L3_1_5 {
+    ask make(3) @three#func_3 {
         made(y_5) -> made3(y_5)
         failed(y_7) -> failed7(y_7)
     }
@@ -88,12 +88,12 @@ failed12(z_12: Fault):
 later(int) -> (int) {
 start0(k_0: int):
     t_1: Empty+Node = pure Empty()
-    ask make(2) @L2_1_9 {
+    ask make(2) @later#func_2 {
         made(y_2) -> made1(y_2)
         failed(y_12) -> failed11(y_12)
     }
 made1(z_3: Node):
-    ask make(3) @L3_1_5 {
+    ask make(3) @later#func_3 {
         made(y_4) -> made2(y_4)
         failed(y_8) -> failed7(y_8)
     }
@@ -146,17 +146,17 @@ rel13(o_14: Node):
 
 body(int) -> (int) {
 start0(k_0: int):
-    ask make(1) @L1_1_9 {
+    ask make(1) @body#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_11) -> failed7(y_11)
     }
 made1(z_2: Node):
-    ask make(2) @L2_1_9 {
+    ask make(2) @body#func_2 {
         made(y_3) -> made2(y_3)
         failed(y_9) -> failed6(y_9)
     }
 made2(z_4: Node):
-    ask make(3) @L3_1_5 {
+    ask make(3) @body#func_3 {
         made(y_5) -> made3(y_5)
         failed(y_7) -> failed5(y_7)
     }

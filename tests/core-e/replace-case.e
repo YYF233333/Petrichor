@@ -7,11 +7,11 @@ request find(int) { found(Empty+Node) }
 contract f(int) -> (int) { ok fault }
 
 f(k: int) -> (int) {
-    let (a0) = op[Empty[Node]]() @L1_1_1 in
-    let (b) = op[ask find](2) @L2_1_1 in
+    let (a0) = op[Empty[Node]]() @f#func_1 in
+    let (b) = op[ask find](2) @f#func_2 in
     let (a1) = replace(a0, case b {
-        Empty() -> op[Empty[Node]]() @L3_1_1
-        Full(o) -> op[Full[Node]](o) @L3_1_2
+        Empty() -> op[Empty[Node]]() @f#func_3
+        Full(o) -> op[Full[Node]](o) @f#func_4
     }) in
     return(k)
 }

@@ -365,14 +365,14 @@ func rebind() -> void:
 	other.set("n", 1)
 	pinger.action = put_back
 	check(caller.call("read_after", pinger, other) == null and other.get("n") == 5, "the new instance's n is 5, set by its class.new")
-	failed.call("reading a member through a reference formed before the script was put back", "L1_0_2", "read_after")
+	failed.call("reading a member through a reference formed before the script was put back", "read_after#func_2", "read_after")
 	pinger.action = put_back
 	caller.call("write_after", pinger, other)
-	failed.call("writing a member through such a reference", "L2_0_2", "write_after")
+	failed.call("writing a member through such a reference", "write_after#func_2", "write_after")
 	check(other.get("n") == 5, "the write left the new instance's n at 5")
 	pinger.action = put_back
 	check(caller.call("call_after", pinger, other) == null, "a call through such a reference gives nothing")
-	failed.call("calling a method through such a reference", "L3_0_2", "call_after")
+	failed.call("calling a method through such a reference", "call_after#func_2", "call_after")
 	pinger.action = put_back
 	caller.call("start_after", pinger, other)
 	failed.call("starting a task through such a reference", "", "start_after")
@@ -382,21 +382,21 @@ func rebind() -> void:
 	failed.call("detaching a task to root(b) of such a reference", "", "detach_after")
 	pinger.action = func() -> void: other.set_script(null)
 	caller.call("read_after", pinger, other)
-	failed.call("reading a member after the script is taken off and not put back", "L1_0_2", "read_after")
+	failed.call("reading a member after the script is taken off and not put back", "read_after#func_2", "read_after")
 	other.set_script(script)
 
 	# The frame of a method is bound too: put back while peek runs on it, its
 	# own self reaches the members no more; the object as a Node still is.
 	pinger.action = put_back
 	caller.call("peek_other", pinger, other)
-	failed.call("a method's self after its script is put back while it runs, past an engine call on self as a Node", "L7_0_4", "peek_other")
+	failed.call("a method's self after its script is put back while it runs, past an engine call on self as a Node", "peek#func_4", "peek_other")
 
 	# A member keeps the binding of the reference written there: set by the
 	# engine, which takes the binding the object has then.
 	caller.set("mate", other)
 	pinger.action = put_back
 	caller.call("mate_after", pinger)
-	failed.call("reading through a member written before the script was put back", "L9_0_4", "mate_after")
+	failed.call("reading through a member written before the script was put back", "mate_after#func_3", "mate_after")
 	check(caller.get("mate") == null, "the member's reference does not go out to the engine")
 	check(PetExecTest.last_report().begins_with("ProgramError: BindingTerminated") and PetExecTest.last_report().ends_with("(member mate)"), "reading it from outside is a BindingTerminated error: " + PetExecTest.last_report())
 	caller.set("mate", other)

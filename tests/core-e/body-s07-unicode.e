@@ -21,7 +21,7 @@ script.计数器.var.次数(ctx: Ctx, self: script.计数器) -> (int) {
 script.计数器.class.new(ctx: Ctx, self: script.计数器) -> () {
     scope s_0 {
         seq(
-            op[swapIn member.script.计数器.次数](self, op[direct script.计数器.var.次数](ctx, self) @L0_0_1) @L0_0_1,
+            op[swapIn member.script.计数器.次数](self, op[direct script.计数器.var.次数](ctx, self) @次数#init_0) @次数#init_0,
             values()
         )
     }
@@ -30,10 +30,10 @@ script.计数器.class.new(ctx: Ctx, self: script.计数器) -> () {
 script.计数器.加一(ctx: Ctx, self: script.计数器, 步长_0: int) -> (int) {
     seq(
         scope s_0 {
-            op[swapIn member.script.计数器.次数](self, op[addInt](op[load member.script.计数器.次数](self) @L0_2_3, 步长_0) @L0_2_5) @L0_2_5
+            op[swapIn member.script.计数器.次数](self, op[addInt](op[load member.script.计数器.次数](self) @加一#func_2, 步长_0) @加一#func_1_0) @加一#func_1
         },
         return(scope s_1 {
-            op[load member.script.计数器.次数](self) @L0_7_8
+            op[load member.script.计数器.次数](self) @加一#func_5
         })
     )
 }

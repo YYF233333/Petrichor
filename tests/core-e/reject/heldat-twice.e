@@ -5,7 +5,7 @@ contract f(Node) -> (Node) { ok }
 f(x: Node) -> (Node) {
     join {
         d(u: Node at x, v: Node at x) = seq(
-            op[Full[Node]](v) @L1_1_1,
+            op[Full[Node]](v) @f#func_1,
             return(u)
         )
     } in

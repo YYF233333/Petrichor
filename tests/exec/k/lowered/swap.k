@@ -26,7 +26,7 @@ out1(r_5: bool):
 Empty2():
     jump out1(false)
 Full3(z_3: Node):
-    ask consume(z_3) @L2_1_2 {
+    ask consume(z_3) @replace#func_2 {
         done() -> done4()
     }
 done4():

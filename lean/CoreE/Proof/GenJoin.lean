@@ -4,7 +4,7 @@ body, then the merge block. The join reserves its merge block first, then
 one block per definition; the recursive calls can add blocks and fix the
 merge record, and only the enclosing join fills the reserved blocks.
 -/
-import CoreE.Proof.GenFresh
+import CoreE.Proof.Emit
 
 namespace CoreE
 open CoreK
@@ -25,117 +25,10 @@ private def plan (r : Raw) : Plan := ⟨r.2.1, r.2.2.2⟩
 variable {cx : LCx} {c : Cfg} {s t u sf : GS} {b : BlockId} {live : List VarId}
   {ks : Taken} {ds : List Defn} {rs : List Raw}
 
-private theorem need_eq {v : Bool} {msg : String} (h : need v msg s = .ok ((), t)) :
-    v = true ∧ s = t := by
-  cases v
-  · cases h
-  · exact ⟨rfl, (pure_ok (x := ()) h).2⟩
-
 private def Bound (s : GS) (vs : List VarId) := ∀ v ∈ vs, v.toNat < s.names.size
 
 private theorem Bound.mono {vs : List VarId} (h : Bound s vs) (g : Grows s t) : Bound t vs :=
   fun v hv => Nat.lt_of_lt_of_le (h v hv) g.names_le
-
-private theorem Bound.types {vs : List VarId} (h : Bound s vs) (o : s.Ok) (g : Grows s sf) :
-    vs.map sf.T = vs.map s.T :=
-  List.map_congr_left fun v hv => g.T_eq o.toSized (h v hv)
-
-private structure FreshVars (s t : GS) (ys : List VarId) (ts : List TyId) : Prop where
-  ok : t.Ok
-  grow : Grows s t
-  blocks : t.blocks = s.blocks
-  cfgs : t.cfgs = s.cfgs
-  outs : t.outs = s.outs
-  lo : ∀ y ∈ ys, s.names.size ≤ y.toNat
-  hi : Bound t ys
-  nd : ys.Nodup
-  types : ys.map t.T = ts
-
-private theorem FreshVars.size {ys : List VarId} {ts : List TyId} (f : FreshVars s t ys ts) :
-    t.blocks.size = s.blocks.size := congrArg Array.size f.blocks
-
-private theorem fresh_many {α : Type} (name : α → String) (ty : α → TyId) {xs : List α}
-    {ys : List VarId} (o : s.Ok)
-    (h : xs.mapM (fun x => fresh (name x) (ty x)) s = .ok (ys, t)) :
-    FreshVars s t ys (xs.map ty) := by
-  induction xs generalizing s ys with
-  | nil =>
-    rw [List.mapM_nil] at h
-    obtain ⟨rfl, rfl⟩ := pure_ok h
-    exact ⟨o, grows_refl _, rfl, rfl, rfl, by simp, by simp [Bound], .nil, rfl⟩
-  | cons x xs ih =>
-    rw [List.mapM_cons] at h
-    obtain ⟨y, s₁, hy, h⟩ := bind_ok h
-    obtain ⟨zs, s₂, hz, h⟩ := bind_ok h
-    obtain ⟨rfl, rfl⟩ := pure_ok h
-    obtain ⟨_, ey, rfl⟩ := fresh_ok hy
-    let s₁ := { s with names := s.names.push s!"{name x}_{y}", tys := s.tys.push (ty x) }
-    have g : Grows s s₁ := ⟨by simp [s₁], by simp [s₁], Nat.le_refl _, fun _ _ e => e⟩
-    have en : s₁.names.size = s.names.size + 1 := by simp [s₁]
-    have o₁ : s₁.Ok := by
-      refine ⟨⟨by simp [s₁, o.tys], o.outs, o.cfgs⟩, fun i r hr => ?_⟩
-      have a := o.recs i r hr
-      exact ⟨Bound.mono a.uses g, a.nodup, a.holds, a.pos⟩
-    have f := ih o₁ hz
-    have lt : y.toNat < s₁.names.size := by omega
-    refine ⟨f.ok, g.trans f.grow, f.blocks, f.cfgs, f.outs, ?_, ?_, ?_, ?_⟩
-    · intro v hv
-      rcases List.mem_cons.mp hv with rfl | hv
-      · exact Nat.le_of_eq ey.symm
-      · exact Nat.le_trans g.names_le (f.lo _ hv)
-    · intro v hv
-      rcases List.mem_cons.mp hv with rfl | hv
-      · exact Nat.lt_of_lt_of_le lt f.grow.names_le
-      · exact f.hi _ hv
-    · exact List.nodup_cons.mpr ⟨fun hy => Nat.not_le.mpr lt (f.lo y hy), f.nd⟩
-    · rw [List.map_cons, List.map_cons, f.types, f.grow.T_eq o₁.toSized lt]
-      simp only [GS.T, s₁, Array.getElem?_push, ey, o.tys, ↓reduceIte]; rfl
-
-private theorem FreshVars.append {xs ys : List VarId} {ts vs : List TyId}
-    (f : FreshVars s t xs ts) (g : FreshVars t u ys vs) : FreshVars s u (xs ++ ys) (ts ++ vs) := by
-  refine ⟨g.ok, f.grow.trans g.grow, g.blocks.trans f.blocks, g.cfgs.trans f.cfgs, g.outs.trans f.outs,
-    ?_, ?_, ?_, ?_⟩
-  · intro y hy
-    exact (List.mem_append.mp hy).elim (f.lo y) (fun h => Nat.le_trans f.grow.names_le (g.lo y h))
-  · intro y hy
-    exact (List.mem_append.mp hy).elim (f.hi.mono g.grow y) (g.hi y)
-  · refine List.nodup_append.mpr ⟨f.nd, g.nd, ?_⟩
-    rintro x hx y hy rfl
-    exact Nat.not_le.mpr (f.hi _ hx) (g.lo _ hy)
-  · rw [List.map_append, f.hi.types f.ok g.grow, f.types, g.types]
-
-private structure Reserved (s t : GS) (b : BlockId) : Prop where
-  ok : t.Ok
-  grow : Grows s t
-  size : t.blocks.size = s.blocks.size + 1
-  num : b.toNat = s.blocks.size
-  empty : t.cfgs[b.toNat]? = some none
-  old : ∀ i, i < s.blocks.size → t.cfgs[i]? = s.cfgs[i]?
-
-private theorem reserved {hint : String} (o : s.Ok) (h : reserve hint s = .ok (b,t)) :
-    Reserved s t b := by
-  by_cases hl : noRef.toNat ≤ s.blocks.size + 1
-  · simp [reserve, hl, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, throw,
-      throwThe, MonadExceptOf.throw, StateT.lift, Except.bind, pure, Except.pure] at h
-  simp [reserve, hl, bind, StateT.bind, get, getThe, MonadStateOf.get, StateT.get, set, StateT.set,
-    pure, StateT.pure, Except.bind, Except.pure] at h
-  obtain ⟨rfl, rfl⟩ := h
-  have hl' : s.blocks.size < 4294967296 := by simp [noRef] at hl; omega
-  refine ⟨⟨⟨o.tys, by simp [o.outs], by simp [o.cfgs]⟩, ?_⟩,
-          ⟨List.prefix_refl _, List.prefix_refl _, by simp, ?_⟩, by simp,
-          by simp [Nat.mod_eq_of_lt hl'], by rw [Array.getElem?_push]; simp [Nat.mod_eq_of_lt hl', o.cfgs], ?_⟩
-  · intro i r hr
-    rw [Array.getElem?_push] at hr
-    split at hr
-    · cases hr
-    · exact o.recs i r hr
-  · intro i r hr
-    obtain ⟨lt, _⟩ := Array.getElem?_eq_some_iff.mp hr
-    rwa [Array.getElem?_push, ite_eq_right (Nat.ne_of_lt lt)]
-  · intro i hi
-    rw [Array.getElem?_push, o.cfgs, ite_eq_right (Nat.ne_of_lt hi)]
-
--- Name the parts of the join branch so that each run can be inverted separately.
 
 -- `gen_join` checks this decomposition by definitional equality.
 private def atNames (ds : List Defn) := ds.flatMap fun (_, ps, _) => ps.filterMap fun (_, _, m) =>
@@ -245,7 +138,7 @@ private theorem resolve_all {ys : List EVar}
     unfold resolveAt at hp
     obtain ⟨a, _, h1, hp⟩ := bind_ok hp
     obtain ⟨⟨⟩, _, h2, hp⟩ := bind_ok hp
-    obtain ⟨held, rfl⟩ := need_eq h2
+    obtain ⟨held, rfl⟩ := need_ok h2
     obtain ⟨rfl, rfl⟩ := pure_ok hp
     cases a with
     | lit => cases held
@@ -264,23 +157,13 @@ private theorem resolve_all {ys : List EVar}
           · exact ⟨eq, held⟩
           · exact ha p hm
 
-private theorem dedup (ls : List VarId) : ls.eraseDups.Sublist ls ∧ ls.eraseDups.Nodup := by
-  match ls with
-  | [] => simp
-  | a :: as =>
-    have : (as.filter fun b => !(b == a)).length < as.length + 1 :=
-      Nat.lt_succ_of_le (List.length_filter_le _ _)
-    obtain ⟨hs, hn⟩ := dedup (as.filter fun b => !(b == a))
-    rw [List.eraseDups_cons, List.nodup_cons]
-    exact ⟨(hs.trans List.filter_sublist).cons_cons a, by simp [List.mem_eraseDups], hn⟩
-termination_by ls.length
 
 -- Every name in a mode was resolved. Thus the default in `modeOf` cannot
 
 -- introduce a position absent from the duplicate check.
 private theorem once {d : Defn} (hks : ks.map Prod.fst = atNames ds) (hd : d ∈ ds)
     (hu : uniqueAt ks d = true) (v : VarId) : (modes ks d.2.1).count (.at v) ≤ 1 := by
-  obtain ⟨sub, nd⟩ := dedup (positions ks d.2.1)
+  obtain ⟨sub, nd⟩ := eraseDups_sublist_nodup (positions ks d.2.1)
   rw [sub.eq_of_length (beq_iff_eq.mp hu)] at nd
   suffices (modes ks d.2.1).count (.at v) = (positions ks d.2.1).count v by
     rw [this]
@@ -565,29 +448,24 @@ private theorem plan_one {d : Defn} {r : Raw} (o : s.Ok) (w : WF c s) (hl : Boun
   obtain ⟨st, _, hst, h⟩ := bind_ok h
   obtain ⟨rfl, rfl⟩ := get_ok hst
   obtain ⟨er, rfl⟩ := pure_ok h
-  have f := fresh_many (paramName cx) (fun p => p.2.1) o hys
-  have a := reserved f.ok hi
-  have g := f.grow.trans a.grow
-  have len : ys.length = d.2.1.length := by simpa using congrArg List.length f.types
-  have hh := held_start (w.mono g.names_le g.blocks) (modes ks d.2.1) (ys := ys)
-    (by simpa [modes] using len) (f.hi.mono a.grow) f.nd (by
-      intro y hy hm
-      exact Nat.not_le.mpr (wf_live w y hm) (f.lo y hy))
+  have f := fresh_all (name := paramName cx) (ty := fun p => p.2.1) o hys
+  have a := reserve_new f.ok hi
+  have g := f.grows.trans a.grows
+  have len : ys.length = d.2.1.length := by simpa using f.length
+  have bound : Bound s₂ ys := fun y hy => Nat.lt_of_lt_of_le (f.bounds y hy).2 a.grows.names_le
+  have hh := held_start (g.wf w) (modes ks d.2.1)
+    (by simpa [modes] using len) bound f.nodup (f.not_live w)
   have hu : (plan r).info.uses = uses cx c ks b live (plan r) s₂ := by rw [← er]; rfl
   have hu' := uses_ok (cx := cx) (ks := ks) (b := b) (p := plan r)
-    (w.mono g.names_le g.blocks) (hl.mono g) (by rw [← er]; exact hh) a.ok
+    (g.wf w) (hl.mono g) (by rw [← er]; exact hh) a.ok
   have carried : Bound s₂ (plan r).info.uses := by rw [hu]; exact hu'.1
   have used := fun sf g' => hu.trans (hu'.2 sf g')
   subst r
   refine ⟨a.ok, g, a.size.trans (congrArg Nat.succ f.size), ?_,
-    rfl, rfl, rfl, rfl, rfl, rfl, rfl, len, f.nd, f.hi.mono a.grow, f.lo, ?_, carried, ?_, used⟩
-  · intro j hj
-    rw [a.old _ (by rwa [f.size]), f.cfgs]
-  · change s.blocks.size ≤ i.toNat ∧ i.toNat < s₂.blocks.size
-    rw [a.num, a.size, f.size]
-    omega
-  · intro sf g'
-    exact (f.hi.types f.ok (a.grow.trans g')).trans f.types
+    rfl, rfl, rfl, rfl, rfl, rfl, rfl, len, f.nodup, bound, fun y hy => (f.bounds y hy).1,
+    ⟨Nat.le_of_eq (a.id.trans f.size).symm, a.lt⟩, carried, fun _ g' => f.types_in (a.grows.trans g'), used⟩
+  intro j hj
+  rw [(a.same 0 j (Nat.zero_le _) (by rwa [f.size])).2.1, f.cfgs]
 
 private structure Plans (cx : LCx) (c : Cfg) (ks : Taken) (b : BlockId) (live : List VarId)
     (s t : GS) (ds : List Defn) (rs : List Raw) : Prop where
@@ -620,7 +498,7 @@ private theorem plan_all (o : s.Ok) (w : WF c s) (hl : Bound s live)
     obtain ⟨rs, _, hrs, h⟩ := bind_ok h
     obtain ⟨rfl, rfl⟩ := pure_ok h
     obtain ⟨ou, g, es, old, p⟩ := plan_one o w hl hr
-    have a := ih ou (w.mono g.names_le g.blocks) (hl.mono g) hrs
+    have a := ih ou (g.wf w) (hl.mono g) hrs
     have eb : slot (d,r) = s.blocks.size := by
       have hp : s.blocks.size ≤ slot (d,r) ∧ slot (d,r) < u.blocks.size := p.block
       omega
@@ -673,7 +551,7 @@ private theorem Plans.wf_def (a : Plans cx c ks b live s t ds rs) (w : WF c s)
     (hl : Bound t live) (nd : live.Nodup) (hb : b.toNat < t.blocks.size)
     {z : Defn × Raw} (hz : z ∈ ds.zip rs) : WF (defStart c ks b live rs z) t := by
   have p := a.each _ hz
-  have w' := w.mono a.grow.names_le a.grow.blocks
+  have w' := a.grow.wf w
   refine wf_out ((Names.forgetting (wf_names w') _).binding _ p.vars) ?_ (a.joins w' hl) rfl hb hl nd rfl
   change Holdings t z.2.2.2.1
   rw [p.held]
@@ -702,11 +580,6 @@ private def Unchanged (s t : GS) (i : Nat) :=
 private theorem Unchanged.trans {i : Nat} (h : Unchanged s t i) (k : Unchanged t u i) : Unchanged s u i :=
   ⟨k.1.trans h.1, k.2.1.trans h.2.1, k.2.2.trans h.2.2⟩
 
-private theorem read_prefix {α : Type} {a b : Array α} (h : a.toList <+: b.toList)
-    {i : Nat} (hi : i < a.size) : b[i]? = a[i]? := by
-  obtain ⟨l, e⟩ := h
-  rw [← Array.getElem?_toList, ← e, List.getElem?_append_left (by simpa using hi), Array.getElem?_toList]
-
 private structure Call (cx : LCx) (ch : Cfg) (s t : GS) (code : Code) (lo : Nat) : Prop where
   ok : t.Ok
   grow : Grows s t
@@ -719,25 +592,12 @@ private theorem call_ok {ch : Cfg} {code : Code} {lo : Nat} (hf : GenFreshGoal) 
     (o : s.Ok) (w : WF ch s) (ct : CtlOk cx ch s)
     (low : ∀ i vs, SFrame.out i vs ∈ ch.sk → i.toNat < lo)
     (h : gen cx ch s = .ok (code,t)) : Call cx ch s t code lo := by
-  obtain ⟨g, _, outs, _⟩ := hf cx ch s code.1 code.2 t o.toSized h
+  obtain ⟨g, above⟩ := hf.above o.toSized h
   obtain ⟨ot, post⟩ := ih s code.1 code.2 t o w ct h
-  have cfg : ∀ i, i < s.blocks.size → t.cfgs[i]? = s.cfgs[i]? :=
-    fun _ hi => read_prefix g.cfgsPre (by rwa [o.cfgs])
-  refine ⟨ot, g.toGrows, cfg, ?_, ?_⟩
-  · intro i hli hi
-    refine ⟨read_prefix g.blocksPre hi, cfg i hi, ?_⟩
-    apply Classical.byContradiction
-    intro ne
-    obtain ⟨ob, vs, hm, e⟩ := outs i hi ne
-    have := low ob vs hm
-    omega
-  · intro sf grow same pend
-    obtain ⟨impl, blocks⟩ := post sf ⟨grow, same⟩ pend
-    refine ⟨impl, ?_⟩
-    intro i hi hi' co hco
-    obtain ⟨eb, ec, _⟩ := same i hi hi'
-    rw [eb]
-    exact blocks i co hi (ec.symm.trans hco)
+  refine ⟨ot, g.toGrows, fun _ hi => prefix_at g.cfgsPre (by rwa [o.cfgs]), above low, ?_⟩
+  intro sf grow same pend
+  obtain ⟨impl, blocks⟩ := post sf ⟨grow, same⟩ pend
+  exact ⟨impl, fun _ hi hi' _ => recorded_at blocks same hi hi'⟩
 
 private def Installed (cx : LCx) (sf : GS) (i : Nat) (ch : Cfg) (ys : List VarId) :=
   Params (sf.entry cx) sf.T i ys ∧ sf.W i = some ch ∧ Valid cx sf i
@@ -750,66 +610,27 @@ private structure Emitted (cx : LCx) (ch : Cfg) (s t : GS) (lo i : Nat) (ys : Li
   done : ∀ sf, Grows t sf → Same s.blocks.size t.blocks.size t sf → Unchanged t sf i → Pend cx ch sf →
     Installed cx sf i ch ys ∧ ValidRange cx sf s.blocks.size t.blocks.size
 
-private def written (u : GS) (i : Nat) (blk : Block) (ch : Cfg) : GS :=
-  { u with blocks := u.blocks.setIfInBounds i blk, cfgs := u.cfgs.setIfInBounds i (some ch) }
-
-private theorem write_ok {ch : Cfg} {code : Code} {lo i : Nat} {ys : List VarId} {blk : Block}
-    (o : s.Ok) (a : Call cx ch s u code lo) (hi : i < s.blocks.size) (hy : Bound s ys)
-    (ep : blk.params.toList = ys.map (fun y => (y, s.T y))) (ess : blk.stmts.toList = code.1)
-    (ed : blk.edge = code.2) : Emitted cx ch s (written u i blk ch) lo i ys := by
-  let t := written u i blk ch
-  have sz : t.blocks.size = u.blocks.size := Array.size_setIfInBounds
-  have ot : t.Ok := by
-    refine ⟨⟨a.ok.tys, a.ok.outs.trans sz.symm, ?_⟩, a.ok.recs⟩
-    simp [t, written, a.ok.cfgs]
-  have gu : Grows u t := ⟨List.prefix_refl _, List.prefix_refl _, Nat.le_of_eq sz.symm, fun _ _ h => h⟩
-  have same : ∀ j, j ≠ i → Unchanged u t j := by
-    intro j ne
-    simp only [Unchanged, t, written, Array.getElem?_setIfInBounds, Ne.symm ne, ↓reduceIte,
-      and_self]
-  refine ⟨ot, a.grow.trans gu, fun j hj ne => (same j ne).2.1.trans (a.cfg j hj),
-    fun j hl hj ne => Unchanged.trans (a.same j hl hj) (same j ne), ?_⟩
-  intro sf g sm ei pend
-  have hsm : Same s.blocks.size u.blocks.size u sf := by
-    intro j hj hj'
-    exact (same j (by omega)).trans (sm j hj (by change j < t.blocks.size; omega))
-  obtain ⟨imp, rest⟩ := a.done sf (gu.trans g) hsm pend
-  have hi' := Nat.lt_of_lt_of_le hi a.grow.blocks
-  have eb : sf.blocks[i]? = some blk := by
-    rw [ei.1]
-    simp only [written, Array.getElem?_setIfInBounds_self, hi', ↓reduceIte]
-  have ec : sf.cfgs[i]? = some (some ch) := by
-    rw [ei.2.1]
-    simp only [written, Array.getElem?_setIfInBounds_self, a.ok.cfgs, hi', ↓reduceIte]
-  refine ⟨⟨⟨blk, eb, ?_⟩, by rw [GS.W, ec]; rfl, ?_⟩, ?_⟩
-  · rw [ep]
-    apply List.map_congr_left
-    intro v hv
-    rw [((a.grow.trans gu).trans g).T_eq o.toSized (hy _ hv)]
-  · intro co e
-    rw [ec] at e
-    cases e
-    exact ⟨blk, eb, by rwa [ess, ed]⟩
-  · change ValidRange cx sf s.blocks.size t.blocks.size
-    rwa [sz]
-
 private theorem emit_ok {α : Type} {x y : α} {ch : Cfg} {i : BlockId} {ys us : List VarId} {lo : Nat}
     (hf : GenFreshGoal) (ih : GenOk cx ch) (o : s.Ok) (w : WF ch s) (ct : CtlOk cx ch s)
     (low : ∀ i vs, SFrame.out i vs ∈ ch.sk → i.toNat < lo)
     (hi : i.toNat < s.blocks.size) (hy : Bound s ys)
     (h : emit cx ch i ys us x s = .ok (y,t)) : x = y ∧ Emitted cx ch s t lo i.toNat ys := by
-  unfold emit at h
-  obtain ⟨ps, s₁, hp, h⟩ := bind_ok h
-  rw [typed_ok] at hp
-  cases hp
-  obtain ⟨code, u, hg, h⟩ := bind_ok h
+  obtain ⟨eq, code, u, hg, hfill⟩ := typed_fill h
   have a := call_ok hf ih o w ct low hg
-  let blk : Block :=
-    { name := (u.blocks[i.toNat]?.map (·.name)).getD "", params := (ys.map (fun y => (y, s.T y))).toArray,
-      stmts := code.1.toArray, edge := code.2, contract := { uses := us.toArray, facts := #[] } }
-  change Except.ok (x, written u i.toNat blk ch) = Except.ok (y,t) at h
-  cases h
-  exact ⟨rfl, write_ok o a hi hy (by simp [blk]) (by simp [blk]) rfl⟩
+  have f := fill_fills a.ok (Nat.lt_of_lt_of_le hi a.grow.blocks) hfill
+  have grow := a.grow.trans f.grows
+  refine ⟨eq, f.ok, grow, fun j hj ne => (f.otherCfgs j ne).trans (a.cfg j hj),
+    fun j hl hj ne => Unchanged.trans (a.same j hl hj) (f.other ne), ?_⟩
+  intro sf g sm ei pend
+  rw [f.size] at sm ⊢
+  obtain ⟨imp, rest⟩ := a.done sf (f.grows.trans g) ((f.after hi).trans sm) pend
+  obtain ⟨params, ec⟩ := f.target (cx := cx) ei ((grow.trans g).params_eq o.toSized hy)
+  refine ⟨⟨params, ec, ?_⟩, rest⟩
+  intro co e
+  rw [ei.2.1, f.cfg] at e
+  cases e
+  obtain ⟨blk, get, _, stmts, edge⟩ := f.code
+  exact ⟨blk, ei.1.trans get, by rwa [stmts, edge]⟩
 
 private theorem pend_out {ch : Cfg} (e : ch.sk = [.out b (live.map .var)])
     (hm : MergeOk cx sf b (live.map .var)) : Pend cx ch sf := by
@@ -880,7 +701,7 @@ private theorem loop_ok {s₀ sp : GS} {zs : List (Defn × Raw)}
     have hz := sub z List.mem_cons_self
     have a := p.each z hz
     have hb' := Nat.lt_of_lt_of_le hb p.grow.blocks
-    have w' := (p.wf_def w hl nd hb' hz).mono g.names_le g.blocks
+    have w' := g.wf (p.wf_def w hl nd hb' hz)
     have hi : slot z < s.blocks.size := Nat.lt_of_lt_of_le a.block.2 g.blocks
     unfold runDef at he
     obtain ⟨rfl, head⟩ := emit_ok hf (ih z hz) o w' (by trivial)
@@ -894,56 +715,19 @@ private theorem loop_ok {s₀ sp : GS} {zs : List (Defn × Raw)}
     obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hj
     exact Nat.lt_of_lt_of_le (p.each _ (sub' y hy)).block.2 g.blocks
 
-private theorem held_merge {r : OutRec} {ys : List VarId} (a : r.Ok s.names.size)
-    (f : FreshVars s t ys (r.tys ++ r.hide)) :
-    Holdings t (mergeHeld r (r.uses ++ ys)) := by
-  let vs := r.uses ++ ys
-  have bnd : Bound t vs := by
-    intro v hv
-    exact (List.mem_append.mp hv).elim (Bound.mono (s := s) a.uses f.grow v) (f.hi v)
-  have nd : vs.Nodup := by
-    refine List.nodup_append.mpr ⟨a.nodup, f.nd, ?_⟩
-    rintro x hx y hy rfl
-    exact Nat.not_le.mpr (a.uses _ hx) (f.lo _ hy)
-  have len : ys.length = r.tys.length + r.hide.length := by simpa using congrArg List.length f.types
-  have pos : ∀ p ∈ r.holds, p.2 < vs.length := by
-    intro p hp
-    simpa [vs, len, Nat.add_assoc] using a.pos p hp
-  have get : ∀ i (hi : i < vs.length), vs.getD i 0 = vs[i] := by
-    intro i hi
-    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi]
-    rfl
-  unfold Holdings mergeHeld
-  rw [List.map_map]
-  change Bound t (r.holds.map fun p => vs.getD p.2 0) ∧ (r.holds.map fun p => vs.getD p.2 0).Nodup
-  constructor
-  · intro v hv
-    obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hv
-    rw [get _ (pos _ hp)]
-    exact bnd _ (List.getElem_mem _)
-  · apply List.pairwise_map.mpr
-    refine List.Pairwise.imp_of_mem ?_ (List.pairwise_map.mp a.holds)
-    intro p q hp hq ne he
-    rw [get _ (pos _ hp), get _ (pos _ hq)] at he
-    exact ne (nd.eq_of_getElem_eq _ _ he)
-
 private theorem wf_merge {base : Cfg} {r : OutRec} {xs hs : List VarId} (w : WF base s)
-    (a : r.Ok s.names.size) (f : FreshVars s t (xs ++ hs) (r.tys ++ r.hide)) :
+    (a : r.Ok s.names.size) (f : NewVars s t (xs ++ hs) (r.tys ++ r.hide)) :
     WF (mergeCfg base r xs hs) t := by
-  have w' := w.mono f.grow.names_le f.grow.blocks
+  have w' := f.grows.wf w
   have hh : Holdings t (mergeCfg base r xs hs).held := by
     simp only [mergeCfg, List.append_assoc]
-    exact held_merge a f
+    exact f.merge_held a
   refine ⟨wf_kept ((wf_names w').forgetting _) hh w'.joins (wf_stack (c := base) w') ?_,
     w'.joins, hh.2, w'.outs⟩
   simp only [mergeCfg, SCtl.vars, atomVars_map_var]
-  exact fun v hv => f.hi v (List.mem_append_left _ hv)
+  exact fun v hv => (f.bounds v (List.mem_append_left _ hv)).2
 
--- The continuation has the outer stack, whose merge blocks precede `b`.
-
--- It preserves every block above `b` and supplies the pending merge
-
--- obligation for both the definitions and the body.
+-- The continuation preserves the blocks above `b` and supplies the merge for both definitions and body.
 private structure Merged (cx : LCx) (base : Cfg) (b : BlockId) (s t : GS) : Prop where
   ok : t.Ok
   done : ∀ sf, Grows t sf → Same b.toNat t.blocks.size t sf → Pend cx base sf →
@@ -969,7 +753,7 @@ private theorem merge_none {base : Cfg} (o : s.Ok) (hb : b.toNat < s.blocks.size
 
 private theorem merge_some {base : Cfg} {r : OutRec} {xs hs : List VarId}
     (w : WF base s) (hb : b.toNat < s.blocks.size) (er : s.outs[b.toNat]? = some (some r))
-    (f : FreshVars s u (xs ++ hs) (r.tys ++ r.hide)) (len : xs.length = r.tys.length)
+    (f : NewVars s u (xs ++ hs) (r.tys ++ r.hide)) (len : xs.length = r.tys.length)
     (a : Emitted cx (mergeCfg base r xs hs) u t (b.toNat + 1) b.toNat (xs ++ hs)) :
     Merged cx base b s t := by
   have sz := f.size
@@ -977,21 +761,20 @@ private theorem merge_some {base : Cfg} {r : OutRec} {xs hs : List VarId}
   refine ⟨a.ok, ?_⟩
   intro sf g sm pend
   have g' := a.grow.trans g
-  have grow := f.grow.trans g'
+  have grow := f.grows.trans g'
   have p := a.done sf g (sm.mono (by omega) (Nat.le_refl _))
     (sm _ (Nat.le_refl _) (by omega)) pend
   obtain ⟨⟨params, ew, valid⟩, rest⟩ := p
   refine ⟨grow, ?_, ?_, ?_, valid, by rwa [← sz]⟩
-  · intro j hj hj'
-    have same := (a.same j hj (by omega) (by omega)).trans (sm j (by omega) (by omega))
-    exact ⟨same.1.trans (by rw [f.blocks]), same.2.1.trans (by rw [f.cfgs]),
-      same.2.2.trans (by rw [f.outs])⟩
+  · apply (f.same _ _).trans
+    intro j hj hj'
+    exact (a.same j hj (by omega) (by omega)).trans (sm j (by omega) (by omega))
   · intro r' er'
     rw [grow.outs _ _ er] at er'
     cases er'
-    refine ⟨_, _, ew, params, (f.hi.types f.ok g').trans f.types, f.nd, ?_, ?_, ?_⟩
+    refine ⟨_, _, ew, params, f.types_in g', f.nodup, ?_, ?_, ?_⟩
     · rw [atomVars_map_var]
-      exact fun y hy hm => Nat.not_le.mpr (wf_live w y hm) (f.lo y hy)
+      exact f.not_live w
     · simp only [mergeCfg, ← len, List.take_left]
     · simp only [mergeCfg, List.append_assoc]
   · intro co he
@@ -1015,21 +798,15 @@ private theorem merge_ok {base : Cfg} {body code : Code}
     exact ⟨rfl, merge_none o hb ec en⟩
   | some r =>
     rw [en] at h
-    have er : s.outs[b.toNat]? = some (some r) := by
-      cases e : s.outs[b.toNat]? with
-      | none => rw [e] at en; cases en
-      | some a => rw [e] at en; exact congrArg some en
+    have er := Option.join_eq_some_iff.mp en
     obtain ⟨xs, s₁, hx, h⟩ := bind_ok h
     obtain ⟨hs, s₂, hh, h⟩ := bind_ok h
-    have f : FreshVars s s₁ xs r.tys := by
-      simpa using fresh_many (fun _ => "r") (id : TyId → TyId) o hx
-    have f' : FreshVars s₁ s₂ hs r.hide := by
-      simpa using fresh_many (fun _ => "h") (id : TyId → TyId) f.ok hh
-    have a := f.append f'
+    have f := fresh_types o hx
+    have a := f.append (fresh_types f.ok hh)
     have w' := wf_merge w (o.recs _ _ er) a
     obtain ⟨e, out⟩ := emit_ok (lo := b.toNat + 1) hf (ih r xs hs) a.ok w' (by simp [CtlOk, mergeCfg])
-      (fun i vs hi => Nat.lt_succ_of_lt (low i vs hi)) (by rwa [a.size]) a.hi h
-    exact ⟨e, merge_some w hb er a (by simpa using congrArg List.length f.types) out⟩
+      (fun i vs hi => Nat.lt_succ_of_lt (low i vs hi)) (by rwa [a.size]) (fun v hv => (a.bounds v hv).2) h
+    exact ⟨e, merge_some w hb er a f.length out⟩
 
 private theorem typed_zip {ys : List VarId} {ps : List JParam}
     (h : ys.map sf.T = ps.map (·.2.1)) :
@@ -1082,8 +859,7 @@ private theorem valid_return {i : Nat} {co : Cfg} (hk : Keep s t sf)
     (lo : s.blocks.size ≤ i) (ec : t.cfgs[i]? = some (some co)) (o : t.Ok)
     (a : ValidRange cx sf s.blocks.size t.blocks.size) :
     ∃ blk, t.blocks[i]? = some blk ∧ Impl cx (sf.entry cx) sf.T sf.W co blk.stmts.toList blk.edge := by
-  obtain ⟨hi, _⟩ := Array.getElem?_eq_some_iff.mp ec
-  rw [o.cfgs] at hi
+  have hi := o.cfg_lt ec
   obtain ⟨eb, ec', _⟩ := hk.same i lo hi
   rw [← eb]
   exact a i lo hi co (ec'.trans ec)
@@ -1124,26 +900,26 @@ private theorem gen_join_ok {x : Expr} (hf : GenFreshGoal) (hc : c.ctl = .eval (
   rw [gen_join hc] at h
   unfold genJoin at h
   obtain ⟨⟨⟩, _, ht, h⟩ := bind_ok h
-  obtain ⟨_, rfl⟩ := need_eq ht
+  obtain ⟨_, rfl⟩ := need_ok ht
   obtain ⟨⟨⟩, _, hm, h⟩ := bind_ok h
-  obtain ⟨_, rfl⟩ := need_eq hm
+  obtain ⟨_, rfl⟩ := need_ok hm
   obtain ⟨ks, _, hks, h⟩ := bind_ok h
   obtain ⟨ak, all, rfl⟩ := resolve_all hks
   obtain ⟨⟨⟩, _, hu, h⟩ := bind_ok h
-  obtain ⟨un, rfl⟩ := need_eq hu
+  obtain ⟨un, rfl⟩ := need_ok hu
   obtain ⟨b, s₀, hb, h⟩ := bind_ok h
   obtain ⟨rs, sp, hp, h⟩ := bind_ok h
   obtain ⟨⟨⟩, sl, hl, h⟩ := bind_ok h
   obtain ⟨code, sb, ha, hm⟩ := bind_ok h
   let live := (baseOut c ks).live
-  have r := reserved o hb
-  have es : s₀.blocks.size = b.toNat + 1 := by rw [r.num, r.size]
-  have lt : b.toNat < s₀.blocks.size := by omega
-  have w₀ := w.mono r.grow.names_le r.grow.blocks
+  have r := reserve_new o hb
+  have es : s₀.blocks.size = b.toNat + 1 := by rw [r.id, r.size]
+  have lt := r.lt
+  have w₀ := r.grows.wf w
   have wl := wf_live (wf_base w₀ ks)
-  have nd : live.Nodup := (dedup _).2
+  have nd : live.Nodup := (eraseDups_sublist_nodup _).2
   have p := plan_all r.ok w₀ wl hp
-  have wp := w₀.mono p.grow.names_le p.grow.blocks
+  have wp := p.grow.wf w₀
   have bound := wl.mono p.grow
   have defs : ∀ z ∈ ds.zip rs, GenOk cx (defStart c ks b live rs z) := by
     intro z hz
@@ -1167,24 +943,24 @@ private theorem gen_join_ok {x : Expr} (hf : GenFreshGoal) (hc : c.ctl = .eval (
   have bp := Nat.lt_of_lt_of_le lt p.grow.blocks
   have wb : WF (bodyCfg c x rs b live) sp :=
     wf_out (wf_names (c := c) wp) (wf_held (c := c) wp) (p.joins wp bound) rfl bp bound nd rfl
-  have a := call_ok hf body l.ok (wb.mono l.grow.names_le l.grow.blocks) (by trivial)
+  have a := call_ok hf body l.ok (l.grow.wf wb) (by trivial)
     (low_out (b := b) (live := live) rfl) ha
   have g := (p.grow.trans l.grow).trans a.grow
   have ec : sb.cfgs[b.toNat]? = some none := by
     rw [a.cfg _ (Nat.lt_of_lt_of_le bp l.grow.blocks), l.cfg, p.old _ lt, r.empty]
   have low : ∀ i vs, SFrame.out i vs ∈ (baseOut c ks).sk → i.toNat < b.toNat := by
     intro i vs hi
-    rw [r.num]
+    rw [r.id]
     exact (w.outs i vs hi).1
   have cont : ∀ rec xs hs, GenOk cx (mergeCfg (baseOut c ks) rec xs hs) := by
     intro rec xs hs
     apply ih
     simp only [GenLt, Prod.lex_def, Cfg.msr, mergeCfg, baseOut, joinBase, hc, SCtl.sz, Expr.sz]
     omega
-  obtain ⟨rfl, m⟩ := merge_ok hf a.ok ((wf_base w₀ ks).mono g.names_le g.blocks)
+  obtain ⟨rfl, m⟩ := merge_ok hf a.ok (g.wf (wf_base w₀ ks))
     (Nat.lt_of_lt_of_le lt g.blocks) ec low cont hm
   refine ⟨m.ok, fun sf hk pend => ?_⟩
-  obtain ⟨impl, valid⟩ := join_post hc w₀ r.num es ak all un rfl p l a m hk pend
+  obtain ⟨impl, valid⟩ := join_post hc w₀ r.id es ak all un rfl p l a m hk pend
   exact ⟨impl, fun _ _ hi he => valid_return hk hi he m.ok valid⟩
 
 theorem genOk_join : GenStep JoinCfg := by

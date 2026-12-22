@@ -30,11 +30,11 @@ script.Members.var.alive(ctx: Ctx, self: script.Members) -> (bool) {
 script.Members.class.new(ctx: Ctx, self: script.Members) -> () {
     seq(
         scope s_0 {
-            op[swapIn member.script.Members.hits](self, op[direct script.Members.var.hits](ctx, self) @L0_0_1) @L0_0_1
+            op[swapIn member.script.Members.hits](self, op[direct script.Members.var.hits](ctx, self) @hits#init_0) @hits#init_0
         },
         seq(
             scope s_1 {
-                op[swapIn member.script.Members.alive](self, op[direct script.Members.var.alive](ctx, self) @L1_0_1) @L1_0_1
+                op[swapIn member.script.Members.alive](self, op[direct script.Members.var.alive](ctx, self) @alive#init_0) @alive#init_0
             },
             scope s_2 {
                 seq(
@@ -49,29 +49,29 @@ script.Members.class.new(ctx: Ctx, self: script.Members) -> () {
 script.Members.hit(ctx: Ctx, self: script.Members, damage_0: int) -> (bool) {
     seq(
         scope s_0 {
-            op[swapIn member.script.Members.hits](self, op[addInt](op[load member.script.Members.hits](self) @L0_2_3, 1) @L0_2_5) @L0_2_5
+            op[swapIn member.script.Members.hits](self, op[addInt](op[load member.script.Members.hits](self) @hit#func_2, 1) @hit#func_1_0) @hit#func_1
         },
         seq(
             scope s_1 {
-                op[swapIn member.script.Members.limit](self, op[subInt](op[load member.script.Members.limit](self) @L0_10_13, damage_0) @L0_10_15) @L0_6_15
+                op[swapIn member.script.Members.limit](self, op[subInt](op[load member.script.Members.limit](self) @hit#func_11, damage_0) @hit#func_8_0) @hit#func_4
             },
             seq(
                 join {
                     next() = values()
                 } in
                 case scope c_0 {
-                    op[leInt](op[load member.script.Members.limit](self) @L0_17_18, 0) @L0_17_20
+                    op[leInt](op[load member.script.Members.limit](self) @hit#func_16, 0) @hit#func_15_0
                 } {
                     false() -> jump next()
                     true() -> seq(
                         scope s_2 {
-                            op[swapIn member.script.Members.alive](self, false) @L0_23_26
+                            op[swapIn member.script.Members.alive](self, false) @hit#func_19
                         },
                         jump next()
                     )
                 },
                 return(scope s_3 {
-                    op[load member.script.Members.alive](self) @L0_29_30
+                    op[load member.script.Members.alive](self) @hit#func_23
                 })
             )
         )
@@ -80,11 +80,11 @@ script.Members.hit(ctx: Ctx, self: script.Members, damage_0: int) -> (bool) {
 
 script.Members.pass_on(ctx: Ctx, self: script.Members, damage_0: int) -> (bool) {
     return(scope s_0 {
-        let (t_0) = op[load member.script.Members.peer](self) @L0_3_4 in
-        let (t_1) = op[addInt](damage_0, 1) @L0_7_10 in
-        case op[load rt.binding_live.script.Members](t_0) @L0_3_11 {
-            false() -> fail @L0_3_11 (op[ask rt.fail.BindingTerminated](L0_3_11) @L0_3_11)
-            true() -> op[direct script.Members.hit](ctx, t_0, t_1) @L0_3_11
+        let (t_0) = op[load member.script.Members.peer](self) @pass_on#func_3 in
+        let (t_1) = op[addInt](damage_0, 1) @pass_on#func_6_0 in
+        case op[load rt.binding_live.script.Members](t_0) @pass_on#func_5 {
+            false() -> fail @pass_on#func_5 (op[ask rt.fail.BindingTerminated](pass_on#func_5) @pass_on#func_5)
+            true() -> op[direct script.Members.hit](ctx, t_0, t_1) @pass_on#func_5
         }
     })
 }

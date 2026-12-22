@@ -7,12 +7,12 @@ contract f(int) -> (int) { ok fault }
 f(k: int) -> (int) {
     join {
         out(n: Node) = seq(
-            op[ask use](n) @L2_1_9,
+            op[ask use](n) @f#func_1,
             return(k)
         )
     } in
     scope s {
-        let (y) = op[ask make](1) @L4_1_9 in
+        let (y) = op[ask make](1) @f#func_2 in
         let (v) = y in
         join {
             d(a: Node at y) = jump out(v)

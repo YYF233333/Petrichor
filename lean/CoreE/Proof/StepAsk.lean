@@ -12,7 +12,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {tr : List Event}
   {evs : List EV} {as : List Atom}
   {blk : Block} {ps : List VarId} {vals : List Value} {y : Reply} {rq : Request}
-  {r : UInt32} {l : String} {store : Store}
+  {r : UInt32} {l : Loc} {store : Store}
 
 /-! ## Taking the operands -/
 
@@ -131,66 +131,7 @@ private theorem find_reply {arms : List Arm} {ys : List Reply} {R : Arm → Repl
           (fun ay hmem => ht ay (List.mem_cons_of_mem _ hmem)) hy
         exact ⟨arm, List.mem_cons_of_mem _ hm, by simpa [hb, beq_eq_false_iff_ne.mpr hne] using hf, hr⟩
 
-private theorem reply_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .exec (.ask r) l as) (hb : ke.blocks[fr.block]? = some blk)
-    {arm : Arm} {cb : List VarId → Cfg}
-    (hzB : arm.binds ∈ blk.edge.armBinds.toList) (ht : arm.target ∈ blk.edge.targets.toList)
-    (ha : ArmTo ke T W c.live arm y.tag y.payload.toList cb) (hlen : vals.length = y.payload.size)
-    (ids acquired : List UInt64) :
-    ∃ ps f, takeArm (kprog cx es) { fr with held := ids } arm vals acquired =
-        .ok { f with held := ids ++ acquired } ∧
-      f.pc = 0 ∧ W f.block = some (cb ps) ∧ Agrees cx ke T W eid σ st c f vs ∧
-      evalAtoms f.env (ps.map .var) = some vals ∧ ps.Nodup ∧ (∀ p ∈ ps, p ∉ c.live) ∧
-      (∀ yt ∈ ps.zip y.payload.toList, T yt.1 = yt.2) := by
-  obtain ⟨zs, ps, _, hz, ha, hlz, hlp, hty, hzf, hpf, hzn, hpn, ⟨b, htb, hps⟩, hw⟩ := ha
-  have hym (p) (hp : p ∈ ps) : (p, T p) ∈ b.params.toList := by rw [hps]; exact List.mem_map_of_mem hp
-  have hzv : ∀ z ∈ zs, z.toNat < fr.env.size := by
-    rw [A.envSize, ← hz]
-    exact (S.lowered.binds _ _ hb).2.2 _ hzB
-  have hpv : ∀ p ∈ ps, p.toNat < (Env.bind fr.env zs vals).size := by
-    rw [Env.size_bind, A.envSize]
-    exact fun p hp => (S.lowered.binds _ _ htb).1 _ (hym p hp)
-  have hreg : ∀ todo n, c.ctl ≠ .clean todo n := by simp [hc]
-  obtain ⟨Az, _⟩ := bind_fresh A hreg hzf (by
-    rw [← hz]
-    exact fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hzB) vals
-  obtain ⟨Ap, _⟩ := bind_fresh Az hreg hpf (by
-    intro b0 h0 p hp
-    have hne := (S.lowered.inputs _ _ _ hb h0).1 _ ht
-    exact (S.lowered.inputs _ _ _ htb h0).2.1 (fun e => hne (UInt32.toNat_inj.mp e)) _ (hym p hp)) vals
-  let f := { fr with block := arm.target.block.toNat, pc := 0, env := Env.bind (Env.bind fr.env zs vals) ps vals }
-  have hev := eval_bound hzn (hlz.trans (Array.length_toList.trans hlen.symm)) hzv
-  refine ⟨ps, f, ?_, rfl, hw, { Ap with }, eval_bound hpn (by simpa [hlen] using hlp) hpv, hpn, hpf, hty⟩
-  simp [takeArm, goto, Program.entry, A.entry, S.entry, htb, hz, ha, hev, hps, Function.comp_def, f]
-
 /-! ## Exits and the stop self-check -/
-
-private theorem checked_reply (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret as) (hs : st.status = .run)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags) (hpc : fr.pc = 0)
-    (hw : W fr.block = some (checkedCfg cx c (.ret as) c)) :
-    SimRelSoon cx ke T W eid es h (checked cx.p cx.e st (.ret evs), tr) (single st.store fr, tr) := by
-  unfold checkedCfg at hw
-  unfold checked
-  rcases plan_cases A with ⟨hk, he⟩ | ⟨cv, s, n, hk, ⟨he, hcv⟩ | ⟨he, hcv⟩⟩
-  · simp only [hk] at hw
-    simp only [he, goOn]
-    exact Or.inl (returned S.lowered A hc hs hv ht hpc hw)
-  · simp only [hk] at hw
-    simp only [he, goOn]
-    exact Or.inr ⟨Prod.ext hs.symm rfl, rfl, sync_return S A hc hs hv ht hw hcv⟩
-  · simp only [hk] at hw
-    simp only [he]
-    have kont := A.kont
-    simp only [KontOk, hc] at kont
-    refine Or.inl ⟨rfl, hs, rfl, fun _ =>
-      ⟨{ c with ctl := .plan cv s (.ret as) }, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-    exact { toAgrees := { A with kont := kont }
-            code := Or.inl (at_target S.lowered hw hpc)
-            ctl := ⟨rfl, hcv, hv⟩
-            wellScoped := by intro _ e; cases e
-            todo := fun _ _ h => by cases h
-            ctlTags := ht }
 
 /-! ## The request edge -/
 
@@ -226,7 +167,7 @@ private theorem answered (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
       takeArm (kprog cx es) { fr with held := ids } arm vals
         (pickTokens vals ((kprog cx es).ownPos y.payload)) = .ok f ∧
       SimRelSoon cx ke T W eid es h (execE cx.p cx.e st (.reply idx vals store) (.ask r) evs, tr)
-        (single store f, tr) := by
+        (single f store tr) := by
   obtain ⟨hn, hkind⟩ := reply_facts S.sigma hr hy
   let retired := movedVars c.held (picks as.toArray rq.take)
   let cb := replyCfg cx { c with gam := forget c.gam retired } rest
@@ -237,7 +178,7 @@ private theorem answered (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
       have h := ha.2 ay hay
       exact ⟨by obtain ⟨_, _, tag, _⟩ := h; exact tag, h⟩)
     (Array.mem_toList_iff.mpr (Array.mem_of_getElem? hy))
-  obtain ⟨fparams, f, htake, hpc, hw, Af, he, hnd, hf, hty⟩ := reply_arm S A hc hb
+  obtain ⟨fparams, f, htake, hpc, hw, Af, he, hnd, hf, hty⟩ := reply_arm S A (by simp [hc]) hb
     (by simp [hed, Edge.armBinds]; exact ⟨arm, hm, rfl⟩)
     (by simp [hed, Edge.targets]; exact ⟨arm, hm, rfl⟩)
     harm hlen ids (pickTokens vals (cx.sig.ownPos y.payload))
@@ -251,26 +192,26 @@ private theorem answered (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
     obtain ⟨σ', Ag, hv, tags⟩ := acquire_agrees At rfl he hnd
       (fun z hz hm => hf z hz (live z hm)) hlen hty retired
     simp only [cb, replyCfg, hk] at hw
-    exact checked_reply S Ag rfl hs hv tags hpc hw
+    exact checked_soon S Ag rfl hs hv tags hpc hw
   | fault | stop =>
     obtain ⟨hsz, hno⟩ := hkind (by simp [hk])
     obtain ⟨v, rfl⟩ := List.length_eq_one_iff.mp (hlen.trans hsz)
     simp only [cb, replyCfg, hk] at hw
     simp only [hno, pickTokens, Array.toList_empty, List.flatMap_nil, List.append_nil]
-    exact Or.inl (exit_reply S At hs (by simp) he hpc hw)
+    exact Or.inl (exit_all S At hs rfl rfl (by simp) he hpc hw)
 
 private theorem ask_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ st c fr vs)
     (hs : st.status = .run) (he : st.ctl = .exec (.ask r) evs) (hc : c.ctl = .exec (.ask r) l as)
     (hb : ke.blocks[fr.block]? = some blk)
     (hi : OpImpl cx ke T W c [] (blk.stmts.toList.drop fr.pc) blk.edge)
     (hpre : failedPre cx.p st (.ask r) evs = none) :
-    SimOne cx ke T W eid es h (st, tr) (single st.store fr, tr) := by
+    SimOne cx ke T W eid es h (st, tr) (single fr st.store tr) := by
   obtain ⟨hss, rq, rest, arms, hr, ht, ha, hed⟩ := op_ask hi hc
   have hv := M.ctl
   rw [he, hc] at hv
   have hag : LRel (VAgree (Match.ctx σ st c fr)) evs as := hv.2
   have hvals : evalAtoms fr.env as = some (evs.map EV.v) := evalAtoms_of_lrel hag
-  obtain ⟨rem, htE, sub, rel, hp⟩ := take_results M.toAgrees hag (List.Sublist.refl _) M.held ht
+  obtain ⟨rem, htE, sub, rel, _, hp⟩ := take_results M.toAgrees hag (List.Sublist.refl _) M.held ht
   obtain ⟨ids, htK, perm⟩ := eraseAll_perm (l := pickTokens (evs.map EV.v) rq.take) (M.ledger.trans hp)
   have hrE : cx.p.sigma.requests[r.toNat]? = some rq := hr
   have hall : rq.pres.all (·.holds (kprog cx es) st.store (evs.map EV.v)) = true := by
@@ -279,17 +220,17 @@ private theorem ask_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
   have hblk : fr.blk (kprog cx es) = blk := by
     simp [CoreK.Frame.blk, Program.entry, M.entry, S.entry, hb]
   have hpc : ¬fr.pc < blk.stmts.size := by simpa using List.drop_eq_nil_iff.mp hss
-  have hev : eventK (kprog cx es) (single st.store fr) = some (.ask r (evs.map EV.v)) := by
+  have hev : eventK (kprog cx es) (single fr st.store tr).1 = some (.ask r (evs.map EV.v)) := by
     simp [single, eventK, hblk, hpc, hed, hvals, opRef]
-  have hw : waitsK (kprog cx es) (single st.store fr) = true := by
+  have hw : waitsK (kprog cx es) (single fr st.store tr).1 = true := by
     simp [single, waitsK, hblk, hpc, hed]
   let pending := tr ++ [Event.ask r (evs.map EV.v)]
   apply sim_soon rfl
   suffices both : ∀ tr', SimRelSoon cx ke T W eid es h (execE cx.p cx.e st (h pending) (.ask r) evs, tr')
-      (execEdge (kprog cx es) (single st.store fr) fr [] (h pending), tr') by
-    have hstep (inp : Input) : step (kprog cx es) (single st.store fr) inp =
-        execEdge (kprog cx es) (single st.store fr) fr [] inp := by simp [step, single, hblk, hpc]
-    have hrun : (single st.store fr).status = .run := rfl
+      (execEdge (kprog cx es) (single fr st.store tr).1 fr [] (h pending), tr') by
+    have hstep (inp : Input) : step (kprog cx es) (single fr st.store tr).1 inp =
+        execEdge (kprog cx es) (single fr st.store tr).1 fr [] inp := by simp [step, single, hblk, hpc]
+    have hrun : (single fr st.store tr).1.status = .run := rfl
     simp [tE, tK, tstep, traced, hs, hrun, he, eventE, waitsE, hev, hw, hstep, stepE, hpre]
     exact both _
   intro tr'
@@ -314,26 +255,6 @@ private theorem ask_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
 
 /-! ## The precondition checks -/
 
-private theorem prepend_quiet {x : State × List Event} {f : CoreK.Frame}
-    (hstep : tK (kprog cx es) h (single store fr, tr) = (single store f, tr))
-    (next : SimOne cx ke T W eid es h x (single store f, tr)) :
-    SimOne cx ke T W eid es h x (single store fr, tr) := by
-  right
-  rcases next with ⟨hr, _⟩ | ⟨k, hr, ho⟩
-  · refine ⟨0, by simpa only [iter, hstep] using hr, ?_⟩
-    intro i hi
-    obtain rfl := Nat.eq_zero_of_le_zero hi
-    exact ⟨Or.inl rfl, fun _ => rfl⟩
-  · refine ⟨k + 1, ?_, ?_⟩
-    · rw [iter, hstep]
-      exact hr
-    · intro i hi
-      cases i with
-      | zero => exact ⟨Or.inl rfl, fun _ => rfl⟩
-      | succ i =>
-        rw [iter, hstep]
-        exact ho i (Nat.le_of_succ_le_succ hi)
-
 private theorem check_steps (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .exec (.ask r) l as) (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
     (htags : ∀ v ∈ evs, v.Below st.tags) (hb : ke.blocks[fr.block]? = some blk)
@@ -341,8 +262,8 @@ private theorem check_steps (S : Setting cx ke T W eid es h) (A : Agrees cx ke T
     (hss : blk.stmts.toList.drop fr.pc = [.check ok (cx.sig.findTy .bool) (pr.inst as.toArray)])
     (hedge : blk.edge = .case (.var ok) (checkArms good bad)) (hfresh : ok ∉ c.live)
     (hgood : ke.blocks[good.toNat]? = some dest) (hbad : ke.blocks[bad.toNat]? = some err) :
-    ∃ f₁ f₂, tK (kprog cx es) h (single st.store fr, tr) = (single st.store f₁, tr) ∧
-      tK (kprog cx es) h (single st.store f₁, tr) = (single st.store f₂, tr) ∧
+    ∃ f₁ f₂, tK (kprog cx es) h (single fr st.store tr) = (single f₁ st.store tr) ∧
+      tK (kprog cx es) h (single f₁ st.store tr) = (single f₂ st.store tr) ∧
       f₂.block = (if pr.holds cx.p.sigma st.store (evs.map EV.v) then good else bad).toNat ∧
       f₂.pc = 0 ∧ Agrees cx ke T W eid σ st c f₂ vs ∧ LRel (VAgree (Match.ctx σ st c f₂)) evs as := by
   have hblk : fr.blk (kprog cx es) = blk := by
@@ -364,11 +285,11 @@ private theorem check_steps (S : Setting cx ke T W eid es h) (A : Agrees cx ke T
     obtain rfl := List.mem_singleton.mp hz
     exact (S.lowered.inputs _ _ _ hb h0).2.2.1 _ hm) [.bool b]
   refine ⟨fr1, fr2, ?_, ?_, rfl, rfl, { Af with }, LRel.keep keep hv ?_ htags⟩
-  · rw [tK_quiet (st := single st.store fr) rfl
+  · rw [tK_quiet (st := (single fr st.store tr).1) rfl
       (by simp only [single, eventK, hblk, hpc, dite_true, hstmt]) (by simp [single, waitsK, hblk, hpc])]
     simp only [single, step, hblk, hpc, dite_true, hstmt]
     simp [execStmt, inst_vars hev, ht, fr1]
-  · refine check_case (ks := single st.store fr1) (fr := fr1) (b := b)
+  · refine check_case (ks := (single fr1 st.store tr).1) (fr := fr1) (b := b)
       (dest := if b then dest else err) rfl rfl hblk hend hedge ?_ ?_
     · simp [fr1, Env.bind_one, Env.get_set_eq hbound]
     · simp [Program.entry, fr1, A.entry, S.entry]
@@ -384,7 +305,7 @@ private theorem failed_check (S : Setting cx ke T W eid es h) (A : Agrees cx ke 
     {pr : Pre} {err : UInt32} (hp : failedPre cx.p st (.ask r) evs = some pr)
     (hr : cx.p.failOf pr.fault = some err) (hpc : fr.pc = 0)
     (hw : W fr.block = some { c with ctl := .exec (.ask err) l [.lit (.loc l)] }) :
-    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) (single st.store fr, tr) := by
+    SimRel cx ke T W eid (tE cx.p cx.e h (st, tr)) (single fr st.store tr) := by
   rw [tE_quiet hs (by simp [eventE, hs, he, hp]) (by simp [waitsE, hs, he, hp])]
   simp only [stepE, hs, he, hp, CoreE.raise, hr]
   refine ⟨rfl, rfl, rfl, fun _ =>
@@ -409,7 +330,7 @@ private theorem check_chain (S : Setting cx ke T W eid es h)
     (hb : ke.blocks[fr.block]? = some blk) (here : CodeAt cx ke T W st.store c fr ∨ fr.pc = 0)
     (hi : OpImpl cx ke T W c ((pres.map fun pr => (pr.inst as.toArray, pr.fault)).filter (!·.1.ground))
       (blk.stmts.toList.drop fr.pc) blk.edge) :
-    SimOne cx ke T W eid es h (st, tr) (single st.store fr, tr) := by
+    SimOne cx ke T W eid es h (st, tr) (single fr st.store tr) := by
   induction pres generalizing fr blk with
   | nil =>
     change failedPre cx.p st (.ask r) evs = none at hp
@@ -451,7 +372,7 @@ private theorem check_chain (S : Setting cx ke T W eid es h)
         obtain ⟨b, herr, _⟩ := hbad
         obtain ⟨f₁, f₂, h1, h2, hblock, hpc, Af, hv'⟩ :=
           check_steps (tr := tr) S A hc hv htags hb hss hed hfresh hgood herr
-        apply prepend_quiet h1
+        refine .prepend (fun _ => rfl) h1 rfl ?_
         cases ht : pr.holds cx.p.sigma st.store (evs.map EV.v) with
         | false =>
           simp only [ht, Bool.not_false] at hp
@@ -466,7 +387,7 @@ private theorem check_chain (S : Setting cx ke T W eid es h)
         | true =>
           simp only [ht, Bool.not_true] at hp
           simp only [ht, ite_true] at hblock
-          apply prepend_quiet h2
+          refine .prepend (fun _ => rfl) h2 rfl ?_
           exact ih hp Af hv' (hblock.symm ▸ hgood) (Or.inr hpc) (by rw [hpc]; exact hnext)
 
 /-- A request. -/
@@ -475,7 +396,7 @@ theorem step_ask : CaseGoal fun _ st => ∃ r args, st.ctl = .exec (.ask r) args
   simp only at htr hst hsto hm hs he
   subst tr'
   obtain ⟨c, fr, hstack, hm⟩ := hm hs
-  have hks : ks = single st.store fr := by
+  have hks : (ks, tr) = single fr st.store tr := by
     rw [hsto, single, ← hstack, ← hs, hst]
   rw [hks]
   rcases hm with ⟨σ, vs, M⟩ | E
