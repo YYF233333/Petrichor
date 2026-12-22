@@ -62,7 +62,7 @@ func connect_one(f: func(int) -> void) -> void:
 #>   on_hit 2
 #>   true
 #>   false
-#>   ! ? at `hit.disconnect(on_hit_too)`
+#>   ! ConnectFailed at `hit.disconnect(on_hit_too)`
 @reflect func counted() -> void:
 	hit.connect(on_hit)
 	hit.connect(on_hit, CONNECT_REFERENCE_COUNTED)

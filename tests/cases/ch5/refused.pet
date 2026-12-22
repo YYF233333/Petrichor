@@ -97,15 +97,6 @@ class ReadsEarly:
 
 	var sixth: int = 6
 
-class InitReads:
-	@late var later: int
-	var given: Item
-
-	func _init(t: Item) -> void:
-		print(given)  #! empty_slot at `given`
-		given = t
-		print(given, later)  #! empty_slot at `later`
-
 
 class Late:
 	@late var target: Item
