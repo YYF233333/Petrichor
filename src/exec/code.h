@@ -9,17 +9,17 @@
 // into the current frame; a pc operand an index into the image's code. Each
 // edge with arguments to its target goes through a JUMP that moves them.
 //
+// A part of a value is the slots it has in the whole: `field`, `borrow`,
+// `view`, an arm's payload and the parameters of a block that one edge alone
+// enters have no code (Loader::name).
+//
 //   JUMP     pc
 //   JUMP1    pc src dst                    one one-slot move
 //   JUMP2    pc s0 d0 s1 d1                two one-slot moves that do not overlap
 //   JUMPN    pc n via (src dst width)*n    via: through scratch, as the moves overlap
-//   BR       cond pc_true pc_false         case on a bool
-//   CASE     scrut width pc0 bind0 pc1 bind1
-//            case on a value whose tag follows `width` slots of payload, which
-//            the arm of the tag binds unless its bind is NO_SLOT: Empty+A, Ctx
-//   FULL     dst src width                 pure Full(src)
-//   EMPTY    dst width                     pure Empty()
-//   MOVE     dst src width                 pure view(src): the same object
+//   BR       slot pc_other pc_zero         case on a value of two forms, by its tag
+//   MOVE     dst src width
+//   MAKE     dst n (src width)*n           the pieces of a value one after another
 //   ALL      dst n slot*n                  dst and every slot true: a check's reads
 //   LOAD     storage dst n (slot width)*n
 //   READ     storage dst n (slot width)*n  a check's read: LOAD through StorageFns::read
@@ -46,10 +46,8 @@ enum Op : uint32_t {
 	OP_JUMP2,
 	OP_JUMPN,
 	OP_BR,
-	OP_CASE,
-	OP_FULL,
-	OP_EMPTY,
 	OP_MOVE,
+	OP_MAKE,
 	OP_ALL,
 	OP_LOAD,
 	OP_READ,

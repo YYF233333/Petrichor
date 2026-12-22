@@ -46,20 +46,27 @@ const PrimInfo PRIMS[] = {
 #undef PETRICHOR_EVAL_1
 #undef PETRICHOR_EVAL_2
 
-// Bounds that keep a frame and a type of reasonable size.
-constexpr uint32_t MAX_WIDTH = 1 << 16;
+// Keeps a frame of reasonable size.
 constexpr uint64_t MAX_FRAME = 1 << 20;
+constexpr VarId NO_VAR = 0xFFFFFFFF;
 
 struct Layout {
 	std::vector<uint32_t> offset; // Per variable; NO_SLOT when nothing defines it.
 	std::vector<uint32_t> width;
 	std::vector<TyId> type; // NO_TYPE when the definition names none (a fault or stop payload).
+	// The variable whose slots this one's are among, `offset` slots into
+	// them, or NO_VAR: see Loader::name.
+	std::vector<VarId> whole;
 	std::unordered_map<Slot, uint32_t> literal_slot;
 	uint32_t reads = 0; // Where the slots that a check reads into begin.
 };
 
 struct Move {
 	uint32_t src, dst, width;
+};
+
+struct Piece {
+	uint32_t src, width;
 };
 
 class Loader {
@@ -109,40 +116,6 @@ public:
 		return n && n->kind() == TyNode::NAMED && n->as<TyNode::Named>().args.empty() && s(n->as<TyNode::Named>().name) == p_name;
 	}
 
-	// A declared class, without arguments or with as many as it takes
-	// (CoreK.Program.kindOf).
-	bool is_class(TyId p_type) const {
-		const TyNode *n = node(p_type);
-		if (!n || n->kind() != TyNode::NAMED) {
-			return false;
-		}
-		const TyNode::Named &named = n->as<TyNode::Named>();
-		for (const TypeDecl &d : p.type_decls) {
-			const TypeDecl::Cls *cls = d.if_is<TypeDecl::Cls>();
-			if (cls && s(cls->name) == s(named.name)) {
-				return named.args.empty() || named.args.size() == cls->params.size();
-			}
-		}
-		return false;
-	}
-
-	// The form of a class's values: one that carries a binding for a class
-	// declared bound (spec §8.2.2).
-	uint32_t class_width(TyId p_type) const {
-		const TypeDecl::Cls *cls = nullptr;
-		for (const TypeDecl &d : p.type_decls) {
-			const TypeDecl::Cls *c = d.if_is<TypeDecl::Cls>();
-			cls = c && s(c->name) == s(node(p_type)->as<TyNode::Named>().name) ? c : cls;
-		}
-		return cls && cls->bound ? width::BINDING : width::OBJECT;
-	}
-
-	// The A of Empty+A, or NO_TYPE.
-	TyId empty_plus(TyId p_type) const {
-		const TyNode *n = node(p_type);
-		return n && n->kind() == TyNode::EMPTY_PLUS ? n->as<TyNode::EmptyPlus>().a : NO_TYPE;
-	}
-
 	// The A of Ticket[A], or NO_TYPE.
 	TyId ticket(TyId p_type) const {
 		const TyNode *n = node(p_type);
@@ -156,125 +129,14 @@ public:
 		return is_named(p_type, "int") ? Scalar::INT : (is_named(p_type, "bool") ? Scalar::BOOL : (is_named(p_type, "Ctx") ? Scalar::CTX : Scalar::NONE));
 	}
 
-	// The first type that is int, or &Task: what the sync and run arms of a
-	// case on a Ctx bind (CoreK.ctxOf); NO_TYPE where the table has none.
-	TyId int_type() const {
-		for (TyId t = 0; t < p.types.size(); t++) {
-			if (is_named(t, "int")) {
-				return t;
-			}
+	// Why the executor cannot run a value of the type.
+	std::string no_form(TyId p_type) const {
+		const Form &f = image.form(p_type);
+		const std::string why = ", which the executor has no form for";
+		if (f.missing == NO_TYPE || f.why == Form::UNKNOWN) {
+			return why + (f.missing == NO_TYPE || f.missing == p_type ? "" : ": it has " + image.type_text(f.missing) + " in it");
 		}
-		return NO_TYPE;
-	}
-
-	TyId task_ref_type() const {
-		for (TyId t = 0; t < p.types.size(); t++) {
-			if (p.types[t].kind() == TyNode::BORROW && is_named(p.types[t].as<TyNode::Borrow>().a, "Task")) {
-				return t;
-			}
-		}
-		return NO_TYPE;
-	}
-
-	bool load_types() {
-		image.widths.assign(p.types.size(), NO_FORM);
-		for (TyId t = 0; t < p.types.size(); t++) {
-			const TyNode &n = p.types[t];
-			std::vector<TyId> children;
-			uint32_t w = NO_FORM;
-			switch (n.kind()) {
-				case TyNode::NAMED: {
-					const TyNode::Named &named = n.as<TyNode::Named>();
-					children = named.args;
-					const std::string &name = s(named.name);
-					if (named.args.empty()) {
-						if (name == "int") {
-							w = width::INT;
-						} else if (name == "bool") {
-							w = width::BOOL;
-						} else if (name == "Fault") {
-							w = width::FAULT;
-						} else if (name == "Reason") {
-							w = width::REASON;
-						} else if (name == "Site") {
-							w = width::SITE;
-						} else if (name == "Ctx") {
-							w = width::CTX;
-						} else if (name == "Task") {
-							w = width::TASK;
-						} else if (is_class(t)) {
-							w = class_width(t);
-						}
-					} else if (name == "Ticket" && named.args.size() == 1) {
-						w = width::TICKET;
-					} else if (name == "Task") {
-						w = width::TASK;
-					} else if (name == "Unowned" && named.args.size() == 1 && is_class(named.args[0])) {
-						w = class_width(named.args[0]);
-					} else if (is_class(t)) {
-						w = class_width(t);
-					}
-					break;
-				}
-				case TyNode::OPTION:
-					children = { n.as<TyNode::Option>().a };
-					w = is_class(children[0]) ? class_width(children[0]) : NO_FORM;
-					break;
-				case TyNode::RECORD:
-					for (const auto &[name, type] : n.as<TyNode::Record>().fields) {
-						children.push_back(type);
-					}
-					break;
-				case TyNode::FUNC: {
-					const TyNode::Func &f = n.as<TyNode::Func>();
-					children = f.params;
-					children.push_back(f.res);
-					if (f.rest) {
-						children.push_back(*f.rest);
-					}
-					break;
-				}
-				case TyNode::TUPLE:
-					children = n.as<TyNode::Tuple>().elems;
-					break;
-				case TyNode::SUM:
-					for (const auto &arm : n.as<TyNode::Sum>().arms) {
-						for (const auto &[name, type] : arm.second) {
-							children.push_back(type);
-						}
-					}
-					break;
-				case TyNode::EMPTY_PLUS:
-					children = { n.as<TyNode::EmptyPlus>().a };
-					break;
-				case TyNode::BORROW:
-					children = { n.as<TyNode::Borrow>().a };
-					break;
-				case TyNode::EXIST:
-					children = { n.as<TyNode::Exist>().body };
-					break;
-			}
-			// Children come first, so that no type holds itself.
-			for (TyId c : children) {
-				if (c >= t) {
-					return fail(LoadError::MALFORMED, "type " + std::to_string(t) + " refers to type " + std::to_string(c) + ", which does not come before it");
-				}
-			}
-			// A tuple is its items one after another (() takes no slot), Empty+A
-			// is A's slots and a tag, &A is A's slots.
-			if (n.kind() == TyNode::BORROW) {
-				w = image.widths[children[0]];
-			}
-			if (n.kind() == TyNode::TUPLE || n.kind() == TyNode::EMPTY_PLUS) {
-				uint64_t sum = n.kind() == TyNode::EMPTY_PLUS ? width::TAG : 0;
-				for (TyId c : children) {
-					sum += image.widths[c];
-				}
-				w = sum < MAX_WIDTH ? uint32_t(sum) : NO_FORM;
-			}
-			image.widths[t] = w;
-		}
-		return true;
+		return why + ": " + image.type_text(f.missing) + (f.why == Form::ENDLESS ? " contains itself" : " is too large");
 	}
 
 	// Variables --------------------------------------------------------
@@ -284,20 +146,184 @@ public:
 			return fail(LoadError::MALFORMED, s(e.name) + ": variable " + std::to_string(x) + " is past the variable table");
 		}
 		if (p_width == NO_FORM) {
-			return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + s(e.vars[x]) + " has type " + (p_type == NO_TYPE ? "?" : image.type_text(p_type)) + ", which the executor has no form for");
+			return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + s(e.vars[x]) + " has type " + (p_type == NO_TYPE ? "?" : image.type_text(p_type)) + no_form(p_type));
 		}
-		if (l.width[x] != NO_FORM && l.width[x] != p_width) {
-			return fail(LoadError::MALFORMED, s(e.name) + ": " + s(e.vars[x]) + " is defined with two widths");
+		if (l.width[x] != NO_FORM) {
+			return fail(LoadError::MALFORMED, s(e.name) + ": " + s(e.vars[x]) + " is defined twice");
 		}
 		l.width[x] = p_width;
-		if (l.type[x] == NO_TYPE) {
-			l.type[x] = p_type;
-		}
+		l.type[x] = p_type;
 		return true;
+	}
+
+	// Has the defined variable `x` name slots of the atom, from `p_at` in it,
+	// instead of taking a copy into slots of its own. Nothing writes them
+	// while `x` can be read. Only the definition of the atom's variable does:
+	// to run it again, a run enters its block again, and from there no path to
+	// a use of `x` misses the definition of `x`, or a path that comes to the
+	// block for the first time would reach the use without one, which
+	// admission rules out (spec §8.2.3 第 1 条).
+	void name(Layout &l, VarId x, const Atom &a, uint32_t p_at) {
+		if (const Atom::Var *v = a.if_is<Atom::Var>()) {
+			l.whole[x] = v->x;
+			l.offset[x] = p_at;
+		}
+	}
+
+	// Whether the statement's result is slots of its operand, and from where.
+	bool names(const Stmt::Pure &x, uint32_t &r_at) const {
+		const std::string &op = s(x.op.name);
+		r_at = 0;
+		if (x.args.size() != 1) {
+			return false;
+		}
+		if (op == "borrow" || op == "view") {
+			return true;
+		}
+		if (const Part *part = field(x)) {
+			r_at = part->offset;
+			return true;
+		}
+		// Some(a) of a T? without a tag of its own is a's slots.
+		const Case *c = making(x);
+		return c && c->parts.size() == 1 && image.form(x.ty).cases.size() == 2 && !image.form(x.ty).tagged;
+	}
+
+	// The part that `field.x[T]` reads, or null.
+	const Part *field(const Stmt::Pure &x) const {
+		const std::string &op = s(x.op.name);
+		const Form *of = op.rfind("field.", 0) == 0 && x.op.args.size() == 1 ? &image.form(x.op.args[0]) : nullptr;
+		if (of && of->width != NO_FORM && of->kind == ValueKind::TUPLE) {
+			for (const Part &part : of->cases[0].parts) {
+				if (op.compare(6, std::string::npos, part.name) == 0) {
+					return &part;
+				}
+			}
+		}
+		return nullptr;
+	}
+
+	// The case of the declared type that `make`, `make.Tag`, or Empty and Full
+	// of an Empty+A build, or null.
+	const Case *making(const Stmt::Pure &x) const {
+		const std::string &op = s(x.op.name);
+		const Form &f = image.form(x.ty);
+		if (f.width == NO_FORM) {
+			return nullptr;
+		}
+		switch (f.kind) {
+			case ValueKind::EMPTY_PLUS:
+				return f.find(op);
+			case ValueKind::TUPLE:
+				return op == "make" ? &f.cases[0] : nullptr;
+			case ValueKind::BOOL:
+			case ValueKind::CTX:
+				return nullptr;
+			default:
+				return op.rfind("make.", 0) == 0 ? f.find(op.substr(5)) : nullptr;
+		}
 	}
 
 	bool define_type(const Entry &e, Layout &l, VarId x, TyId p_type) {
 		return define(e, l, x, p_type, image.width(p_type));
+	}
+
+	// Gives every defined variable its slots: those of its own one after
+	// another, then the others' among them.
+	bool place(const Entry &e, Layout &l, uint64_t &r_next) {
+		std::vector<VarId> path;
+		for (size_t x = 0; x < l.width.size(); x++) {
+			if (l.width[x] == NO_FORM || l.whole[x] != NO_VAR) {
+				continue;
+			}
+			l.offset[x] = uint32_t(r_next);
+			r_next += l.width[x];
+			if (r_next > MAX_FRAME) {
+				return fail(LoadError::UNSUPPORTED, s(e.name) + ": the frame is too large");
+			}
+		}
+		for (size_t x = 0; x < l.width.size(); x++) {
+			for (VarId y = VarId(x); l.width[y] != NO_FORM && l.whole[y] != NO_VAR; y = l.whole[y]) {
+				const VarId whole = l.whole[y];
+				if (whole >= l.width.size() || l.width[whole] == NO_FORM || path.size() > l.width.size()) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": " + s(e.vars[y]) + " is a part of no value");
+				}
+				if (uint64_t(l.offset[y]) + l.width[y] > l.width[whole]) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": " + s(e.vars[y]) + " is no part of " + s(e.vars[whole]));
+				}
+				path.push_back(y);
+			}
+			for (; !path.empty(); path.pop_back()) {
+				const VarId y = path.back();
+				l.offset[y] += l.offset[l.whole[y]];
+				l.whole[y] = NO_VAR;
+			}
+		}
+		return true;
+	}
+
+	template <typename F>
+	static void each_target(const Edge &p_edge, F f) {
+		const auto arms = [&](const std::vector<Arm> &p_arms) {
+			for (const Arm &a : p_arms) {
+				f(a.target);
+			}
+		};
+		switch (p_edge.kind()) {
+			case Edge::JUMP:
+				return f(p_edge.as<Edge::Jump>().t);
+			case Edge::CASE:
+				return arms(p_edge.as<Edge::Case>().arms);
+			case Edge::CALL:
+				return arms(p_edge.as<Edge::Call>().arms);
+			case Edge::ASK:
+				return arms(p_edge.as<Edge::Ask>().arms);
+			case Edge::PARK: {
+				const Edge::Park &k = p_edge.as<Edge::Park>();
+				f(k.on_resume);
+				f(k.on_stop);
+				if (k.on_deep) {
+					f(*k.on_deep);
+				}
+				return;
+			}
+			default:
+				return;
+		}
+	}
+
+	// The parameters of a block that one edge alone enters name what the edge
+	// passes. A block that no path from the first one reaches keeps its own:
+	// there an edge may pass a parameter to itself.
+	void name_params(const Entry &e, Layout &l) {
+		std::vector<const Target *> only(e.blocks.size());
+		std::vector<uint32_t> edges(e.blocks.size());
+		std::vector<BlockId> reached;
+		const auto enter = [&](const Target &t) {
+			if (t.block < e.blocks.size()) {
+				only[t.block] = &t;
+				if (edges[t.block]++ == 0) {
+					reached.push_back(t.block);
+				}
+			}
+		};
+		if (!e.blocks.empty()) {
+			edges[0] = 1; // The entry's callers.
+			reached.push_back(0);
+		}
+		while (!reached.empty()) {
+			const BlockId b = reached.back();
+			reached.pop_back();
+			each_target(e.blocks[b].edge, enter);
+		}
+		for (size_t b = 1; b < e.blocks.size(); b++) {
+			const auto &params = e.blocks[b].params;
+			if (edges[b] == 1 && only[b]->args.size() == params.size()) {
+				for (size_t i = 0; i < params.size(); i++) {
+					name(l, params[i].first, only[b]->args[i], 0);
+				}
+			}
+		}
 	}
 
 	const Contract *contract_of(const std::string &p_name) const {
@@ -331,6 +357,7 @@ public:
 		l.offset.assign(n, NO_SLOT);
 		l.width.assign(n, NO_FORM);
 		l.type.assign(n, NO_TYPE);
+		l.whole.assign(n, NO_VAR);
 		// Parameters and statements name their types; arm payloads take theirs
 		// from the edge, which may read a scrutinee or ticket defined above.
 		for (const Block &b : e.blocks) {
@@ -346,6 +373,10 @@ public:
 				if (!define_type(e, l, x, t)) {
 					return false;
 				}
+				uint32_t at;
+				if (const Stmt::Pure *pure = st.if_is<Stmt::Pure>(); pure && names(*pure, at)) {
+					name(l, x, pure->args[0], at);
+				}
 			}
 		}
 		for (const Block &b : e.blocks) {
@@ -353,15 +384,10 @@ public:
 				return false;
 			}
 		}
+		name_params(e, l);
 		uint64_t next = 0;
-		for (size_t x = 0; x < n; x++) {
-			if (l.width[x] != NO_FORM) {
-				l.offset[x] = uint32_t(next);
-				next += l.width[x];
-				if (next > MAX_FRAME) {
-					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the frame is too large");
-				}
-			}
+		if (!place(e, l, next)) {
+			return false;
 		}
 		// A check loads each slot it reads, Empty+A, into slots of its own
 		// after the variables, which every check of the entry reuses.
@@ -448,17 +474,20 @@ public:
 		switch (p_edge.kind()) {
 			case Edge::CASE: {
 				const Edge::Case &c = p_edge.as<Edge::Case>();
-				const TyId a = empty_plus(atom_type(l, c.scrut));
-				const bool ctx = is_named(atom_type(l, c.scrut), "Ctx");
-				for (const Arm &arm : c.arms) {
-					if (s(arm.tag) == "Full" && a != NO_TYPE && !layout_binds(e, l, arm, typed({ a }))) {
+				for (const Case &of : image.form(atom_type(l, c.scrut)).cases) {
+					const Arm *arm = find_arm(c.arms, of.tag.c_str());
+					if (!arm) {
+						continue; // Refused where the case is emitted.
+					}
+					std::vector<std::pair<TyId, uint32_t>> payload;
+					for (const Part &part : of.parts) {
+						payload.push_back({ part.type, part.width });
+					}
+					if (!layout_binds(e, l, *arm, payload)) {
 						return false;
 					}
-					if (ctx && s(arm.tag) == "sync" && !layout_binds(e, l, arm, { { int_type(), width::INT } })) {
-						return false;
-					}
-					if (ctx && s(arm.tag) == "run" && !layout_binds(e, l, arm, { { task_ref_type(), width::TASK } })) {
-						return false;
+					for (size_t i = 0; i < of.parts.size(); i++) {
+						name(l, arm->binds[i], c.scrut, of.parts[i].offset);
 					}
 				}
 				return true;
@@ -546,14 +575,79 @@ public:
 			default:
 				return fail(LoadError::UNSUPPORTED, s(e.name) + ": a literal of a kind the executor has no form for");
 		}
-		EntryInfo &info = image.entries[p_entry];
-		auto [it, added] = l.literal_slot.try_emplace(value, uint32_t(info.literal_base + info.literals.size()));
-		if (added) {
-			info.literals.push_back(value);
-		}
-		r_slot = it->second;
+		r_slot = literal(p_entry, value);
 		r_width = 1;
 		return true;
+	}
+
+	// The slot of the frame that holds the number.
+	uint32_t literal(uint32_t p_entry, Slot p_value) {
+		EntryInfo &info = image.entries[p_entry];
+		auto [it, added] = layouts[p_entry].literal_slot.try_emplace(p_value, uint32_t(info.literal_base + info.literals.size()));
+		if (added) {
+			info.literals.push_back(p_value);
+		}
+		return it->second;
+	}
+
+	// Writes the pieces one after another from `p_dst` on, neighbours as one.
+	bool build(const Entry &e, uint32_t p_dst, const std::vector<Piece> &p_pieces) {
+		std::vector<Piece> pieces;
+		uint32_t end = p_dst;
+		for (const Piece &x : p_pieces) {
+			end += x.width;
+			if (!pieces.empty() && pieces.back().src + pieces.back().width == x.src) {
+				pieces.back().width += x.width;
+			} else if (x.width) {
+				pieces.push_back(x);
+			}
+		}
+		for (const Piece &x : pieces) {
+			if (x.src < end && p_dst < x.src + x.width) {
+				return fail(LoadError::MALFORMED, s(e.name) + ": a value is made of itself");
+			}
+		}
+		if (pieces.size() == 1) {
+			emit({ OP_MOVE, p_dst, pieces[0].src, pieces[0].width });
+		} else if (!pieces.empty()) {
+			emit({ OP_MAKE, p_dst, uint32_t(pieces.size()) });
+			for (const Piece &x : pieces) {
+				emit({ x.src, x.width });
+			}
+		}
+		return true;
+	}
+
+	// The parts and then the tag of a value that a statement makes.
+	bool make(const Entry &e, uint32_t p_entry, const Stmt::Pure &x, const Case &p_case) {
+		const Form &f = image.form(x.ty);
+		const uint32_t dst = layouts[p_entry].offset[x.dst];
+		std::vector<uint32_t> widths, ops;
+		for (const Part &part : p_case.parts) {
+			widths.push_back(part.width);
+		}
+		if (!operands(e, p_entry, x.args, widths, "a make", ops)) {
+			return false;
+		}
+		std::vector<Piece> pieces;
+		uint32_t end = 0;
+		for (size_t i = 0; i < ops.size(); i += 2) {
+			pieces.push_back({ ops[i], ops[i + 1] });
+			end += ops[i + 1];
+		}
+		if (!f.tagged) {
+			// None of a T? that its reference tells: no object, and no binding.
+			for (; f.cases.size() > 1 && end < f.width; end++) {
+				pieces.push_back({ literal(p_entry, Slot(p_case.value)), 1 });
+			}
+			return build(e, dst, pieces);
+		}
+		const Piece tag{ literal(p_entry, Slot(p_case.value)), 1 };
+		if (end == f.tag) {
+			pieces.push_back(tag);
+			return build(e, dst, pieces);
+		}
+		return build(e, dst, pieces) && build(e, dst + f.tag, { tag });
 	}
 
 	bool expect(const Entry &e, uint32_t p_got, uint32_t p_want, const char *p_what) {
@@ -587,10 +681,8 @@ public:
 		return out;
 	}
 
-	// A pc for the target: its block's code when it moves nothing, else a
-	// JUMP emitted here. The pc goes to code[p_at] now or once the block has
-	// code.
-	bool target(const Entry &e, uint32_t p_entry, const Target &t, size_t p_at) {
+	// The moves that bind the target's parameters.
+	bool moves_to(const Entry &e, uint32_t p_entry, const Target &t, std::vector<Move> &r_moves) {
 		if (t.block >= e.blocks.size()) {
 			return fail(LoadError::MALFORMED, s(e.name) + ": a target past the blocks");
 		}
@@ -599,15 +691,25 @@ public:
 		if (t.args.size() != params.size()) {
 			return fail(LoadError::MALFORMED, s(e.name) + ": " + s(e.blocks[t.block].name) + " takes " + std::to_string(params.size()) + " values");
 		}
-		std::vector<Move> moves;
 		for (size_t i = 0; i < params.size(); i++) {
 			uint32_t slot, w;
 			if (!atom(e, p_entry, t.args[i], slot, w) || !expect(e, w, l.width[params[i].first], "a target argument")) {
 				return false;
 			}
 			if (w && slot != l.offset[params[i].first]) {
-				moves.push_back({ slot, l.offset[params[i].first], w });
+				r_moves.push_back({ slot, l.offset[params[i].first], w });
 			}
+		}
+		return true;
+	}
+
+	// A pc for the target: its block's code when it moves nothing, else a
+	// JUMP emitted here. The pc goes to code[p_at] now or once the block has
+	// code.
+	bool target(const Entry &e, uint32_t p_entry, const Target &t, size_t p_at) {
+		std::vector<Move> moves;
+		if (!moves_to(e, p_entry, t, moves)) {
+			return false;
 		}
 		if (moves.empty()) {
 			patches.push_back({ p_at, t.block });
@@ -618,12 +720,27 @@ public:
 		return true;
 	}
 
+	// Goes to the target from here.
+	bool go(const Entry &e, uint32_t p_entry, const Target &t) {
+		std::vector<Move> moves;
+		if (!moves_to(e, p_entry, t, moves)) {
+			return false;
+		}
+		jump(moves, t.block);
+		return true;
+	}
+
 	static bool overlap(const Move &a_dst, const Move &b_src) {
 		return a_dst.dst < b_src.src + b_src.width && b_src.src < a_dst.dst + a_dst.width;
 	}
 
 	// Moves all at once (spec §8.2.3 第 1 条: parallel binding).
 	void jump(std::vector<Move> moves, BlockId p_block) {
+		patches.push_back({ code.size() + 1, p_block });
+		if (moves.empty()) {
+			emit({ OP_JUMP, 0 });
+			return;
+		}
 		bool hazard = false;
 		for (size_t i = 0; i < moves.size(); i++) {
 			for (size_t j = i + 1; j < moves.size(); j++) {
@@ -635,7 +752,6 @@ public:
 			hazard = false;
 		}
 		const bool narrow = !hazard && moves.size() <= 2 && moves[0].width == 1 && moves.back().width == 1;
-		patches.push_back({ code.size() + 1, p_block });
 		if (narrow && moves.size() == 1) {
 			emit({ OP_JUMP1, 0, moves[0].src, moves[0].dst });
 		} else if (narrow) {
@@ -665,39 +781,40 @@ public:
 		switch (st.kind()) {
 			case Stmt::PURE: {
 				const Stmt::Pure &x = st.as<Stmt::Pure>();
-				const TyId a = empty_plus(x.ty);
 				const std::string &name = s(x.op.name);
-				if (a != NO_TYPE && (name == "Full" || name == "Empty")) {
-					if (name == "Empty") {
-						return x.args.empty() ? (emit({ OP_EMPTY, l.offset[x.dst], image.width(a) }), true) : fail(LoadError::MALFORMED, s(e.name) + ": Empty takes nothing");
-					}
-					std::vector<uint32_t> ops;
-					if (!operands(e, p_entry, x.args, { image.width(a) }, "Full", ops)) {
+				uint32_t at;
+				if (names(x, at)) {
+					uint32_t slot, w;
+					if (!atom(e, p_entry, x.args[0], slot, w)) {
 						return false;
 					}
-					emit({ OP_FULL, l.offset[x.dst], ops[0], ops[1] });
-					return true;
-				}
-				// view(x): x as a value of its class's base, which reads the same
-				// slots (spec §8.2.1).
-				if (name == "view") {
-					uint32_t slot, w;
+					// view(x): x as a value of its class's base, which reads the same
+					// slots (spec §8.2.1).
 					TyId inner;
 					const auto reference = [&](TyId t) {
 						const ValueKind kind = image.kind(t, inner);
 						return kind == ValueKind::OBJECT || kind == ValueKind::BINDING || kind == ValueKind::TASK;
 					};
-					if (x.args.size() != 1 || !atom(e, p_entry, x.args[0], slot, w) || !reference(x.ty) || !reference(atom_type(l, x.args[0])) || w != image.width(x.ty)) {
+					if (name == "view" && !(reference(x.ty) && reference(atom_type(l, x.args[0])))) {
 						return fail(LoadError::MALFORMED, s(e.name) + ": view takes one reference and gives one of the same slots");
 					}
-					emit({ OP_MOVE, l.offset[x.dst], slot, w });
+					const Part *part = field(x);
+					const uint32_t whole = part ? image.width(x.op.args[0]) : l.width[x.dst];
+					if (!expect(e, w, whole, name.c_str()) || (part && !expect(e, l.width[x.dst], part->width, "a field"))) {
+						return false;
+					}
+					// The variable names slots of the operand, which a literal has not.
+					if (x.args[0].kind() == Atom::LIT) {
+						emit({ OP_MOVE, l.offset[x.dst], slot + at, l.width[x.dst] });
+					}
 					return true;
 				}
-				// Values with parts (spec §8.2.1), which the checker takes and the
-				// executor cannot run yet: tests/exec/e/forms has each of them.
-				if (name == "borrow" || name == "make" || name.rfind("make.", 0) == 0 || name.rfind("field.", 0) == 0) {
+				if (const Case *c = making(x)) {
+					return make(e, p_entry, x, *c);
+				}
+				if (name == "make" || name.rfind("make.", 0) == 0 || name.rfind("field.", 0) == 0 || name == "borrow" || name == "view" || image.form(x.ty).kind == ValueKind::EMPTY_PLUS) {
 					const TyId of = x.op.args.empty() ? x.ty : x.op.args[0];
-					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the executor cannot run " + name + " of " + image.type_text(of) + " yet");
+					return fail(LoadError::MALFORMED, s(e.name) + ": there is no " + name + " of " + image.type_text(of) + " on these operands");
 				}
 				if (!x.op.args.empty()) {
 					return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + name + " with static arguments");
@@ -963,8 +1080,7 @@ public:
 		const size_t at = code.size();
 		switch (p_edge.kind()) {
 			case Edge::JUMP:
-				emit({ OP_JUMP, 0 });
-				return target(e, p_entry, p_edge.as<Edge::Jump>().t, at + 1);
+				return go(e, p_entry, p_edge.as<Edge::Jump>().t);
 			case Edge::CASE: {
 				const Edge::Case &c = p_edge.as<Edge::Case>();
 				uint32_t slot, w;
@@ -973,36 +1089,24 @@ public:
 				}
 				const TyId type = atom_type(layouts[p_entry], c.scrut);
 				const Atom::Lit *lit = c.scrut.if_is<Atom::Lit>();
-				if ((lit && lit->l.kind() == Lit::BOOL) || scalar(type) == Scalar::BOOL) {
-					const Arm *yes = find_arm(c.arms, "true");
-					const Arm *no = find_arm(c.arms, "false");
-					if (!yes || !no || !yes->binds.empty() || !no->binds.empty()) {
-						return fail(LoadError::MALFORMED, s(e.name) + ": a case on a bool needs the arms true() and false()");
+				static const std::vector<Case> BOOL = { { "false", 0, {} }, { "true", 1, {} } };
+				const std::vector<Case> &cases = lit && lit->l.kind() == Lit::BOOL ? BOOL : image.form(type).cases;
+				if (cases.empty()) {
+					return fail(LoadError::MALFORMED, s(e.name) + ": a case on " + (type == NO_TYPE ? "a literal" : image.type_text(type)));
+				}
+				std::vector<const Target *> targets;
+				for (const Case &of : cases) {
+					const Arm *a = find_arm(c.arms, of.tag.c_str());
+					if (!a || a->binds.size() != of.parts.size()) {
+						return fail(LoadError::MALFORMED, s(e.name) + ": a case needs the arm " + of.tag + " with " + std::to_string(of.parts.size()) + " names");
 					}
-					emit({ OP_BR, slot, 0, 0 });
-					return target(e, p_entry, yes->target, at + 2) && target(e, p_entry, no->target, at + 3);
+					targets.push_back(&a->target);
 				}
-				const Layout &l = layouts[p_entry];
-				if (is_named(type, "Ctx")) {
-					const Arm *sync = find_arm(c.arms, "sync");
-					const Arm *run = find_arm(c.arms, "run");
-					if (!sync || !run || sync->binds.size() != 1 || run->binds.size() != 1) {
-						return fail(LoadError::MALFORMED, s(e.name) + ": a case on Ctx needs the arms sync(i) and run(t)");
-					}
-					emit({ OP_CASE, slot, width::CTX - width::TAG, 0, l.offset[sync->binds[0]], 0, l.offset[run->binds[0]] });
-					return target(e, p_entry, sync->target, at + 3) && target(e, p_entry, run->target, at + 5);
+				if (targets.size() == 1) {
+					return go(e, p_entry, *targets[0]);
 				}
-				const TyId a = empty_plus(type);
-				const Arm *empty = find_arm(c.arms, "Empty");
-				const Arm *full = find_arm(c.arms, "Full");
-				if (a == NO_TYPE) {
-					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the executor cannot run a case on " + (type == NO_TYPE ? "a literal" : image.type_text(type)) + " yet");
-				}
-				if (!empty || !full || !empty->binds.empty() || full->binds.size() != 1) {
-					return fail(LoadError::MALFORMED, s(e.name) + ": a case on Empty+A needs the arms Empty() and Full(x)");
-				}
-				emit({ OP_CASE, slot, image.width(a), 0, NO_SLOT, 0, l.offset[full->binds[0]] });
-				return target(e, p_entry, empty->target, at + 3) && target(e, p_entry, full->target, at + 5);
+				emit({ OP_BR, slot + (lit ? 0 : image.form(type).tag), 0, 0 });
+				return target(e, p_entry, *targets[1], at + 2) && target(e, p_entry, *targets[0], at + 3);
 			}
 			case Edge::CALL: {
 				const Edge::Call &c = p_edge.as<Edge::Call>();
@@ -1169,10 +1273,13 @@ public:
 	}
 
 	bool run() {
-		if (!sigma_known() || !load_types()) {
+		std::string foreign;
+		if (!sigma_known()) {
 			return false;
 		}
-		std::string foreign;
+		if (!make_forms(image.source, image.forms, foreign)) {
+			return fail(LoadError::MALFORMED, foreign);
+		}
 		if (!host.check_sigma(image, foreign)) {
 			return fail(LoadError::UNBOUND, foreign);
 		}
@@ -1220,55 +1327,15 @@ std::string Image::request_text(uint32_t p_request) const {
 	return print_request(source, p_request);
 }
 
+const Form &Image::form(k::TyId p_type) const {
+	static const Form none;
+	return p_type < forms.size() ? forms[p_type] : none;
+}
+
 ValueKind Image::kind(k::TyId p_type, k::TyId &r_inner) const {
-	const k::Program &p = source.program;
-	if (p_type >= p.types.size() || widths[p_type] == NO_FORM) {
-		return ValueKind::OTHER;
-	}
-	const k::TyNode &n = p.types[p_type];
-	if (const k::TyNode::Borrow *b = n.if_is<k::TyNode::Borrow>()) {
-		return kind(b->a, r_inner);
-	}
-	if (const k::TyNode::EmptyPlus *e = n.if_is<k::TyNode::EmptyPlus>()) {
-		r_inner = e->a;
-		return ValueKind::EMPTY_PLUS;
-	}
-	if (n.kind() == k::TyNode::TUPLE) {
-		return ValueKind::TUPLE;
-	}
-	// A class, or T? of one, by whether its values carry a binding.
-	const k::TyNode::Option *option = n.if_is<k::TyNode::Option>();
-	const std::string &name = str((option ? p.types[option->a] : n).as<k::TyNode::Named>().name);
-	if (name == "Unowned") {
-		return kind(n.as<k::TyNode::Named>().args[0], r_inner);
-	}
-	ValueKind object = ValueKind::OBJECT;
-	for (const k::TypeDecl &d : p.type_decls) {
-		const k::TypeDecl::Cls *c = d.if_is<k::TypeDecl::Cls>();
-		object = c && c->bound && str(c->name) == name ? ValueKind::BINDING : object;
-	}
-	if (option) {
-		return object;
-	}
-	if (name == "Ticket") {
-		r_inner = n.as<k::TyNode::Named>().args[0];
-		return ValueKind::TICKET;
-	}
-	static const std::pair<const char *, ValueKind> NAMES[] = {
-		{ "int", ValueKind::INT },
-		{ "bool", ValueKind::BOOL },
-		{ "Fault", ValueKind::FAULT },
-		{ "Reason", ValueKind::REASON },
-		{ "Site", ValueKind::SITE },
-		{ "Task", ValueKind::TASK },
-		{ "Ctx", ValueKind::CTX },
-	};
-	for (const auto &[text, kind] : NAMES) {
-		if (name == text) {
-			return kind;
-		}
-	}
-	return object;
+	const Form &f = form(p_type);
+	r_inner = f.inner != NO_TYPE ? f.inner : r_inner;
+	return f.width == NO_FORM ? ValueKind::OTHER : f.kind;
 }
 
 int32_t Image::find_entry(const std::string &p_name) const {

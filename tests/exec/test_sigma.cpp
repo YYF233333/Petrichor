@@ -110,19 +110,12 @@ TEST_CASE("A program whose Σ line differs from the run time's does not load") {
 }
 
 TEST_CASE("A form that the checker takes and the executor cannot run yet does not load") {
-	// Of each form a program whose types have slots, as far as there is one:
-	// its refusal must not depend on another one coming first.
 	const std::pair<const char *, const char *> forms[] = {
-		{ "make-tuple", "f: the executor cannot run make of (int, int) yet" },
-		{ "make-option", "f: the executor cannot run make.None of Item? yet" },
-		{ "field-tuple", "f: the executor cannot run field._0 of (int, int) yet" },
-		{ "borrow", "f: the executor cannot run borrow of &Item yet" },
-		{ "case-tuple", "f: the executor cannot run a case on (int, int) yet" },
-		{ "case-option", "f: the executor cannot run a case on Item? yet" },
-		{ "struct", "f: t_1 has type Pose, which the executor has no form for" },
 		{ "enum", "f: r_3 has type Side, which the executor has no form for" },
 		{ "float", "f: x_0 has type float, which the executor has no form for" },
 		{ "text", "f: a request takes a type the executor has no form for" },
+		// Core-K does not say who frees a value that contains itself.
+		{ "endless", "f: t_1 has type Link?, which the executor has no form for: Link contains itself" },
 	};
 	for (const auto &[form, detail] : forms) {
 		INFO(form);

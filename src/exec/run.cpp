@@ -106,10 +106,8 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		&&L_JUMP2,
 		&&L_JUMPN,
 		&&L_BR,
-		&&L_CASE,
-		&&L_FULL,
-		&&L_EMPTY,
 		&&L_MOVE,
+		&&L_MAKE,
 		&&L_ALL,
 		&&L_LOAD,
 		&&L_READ,
@@ -179,24 +177,19 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		pc = code + (fp[pc[1]] ? pc[2] : pc[3]);
 		NEXT();
 	}
-	OP(CASE) {
-		const uint32_t w = pc[2];
-		const uint32_t *arm = pc + (fp[pc[1] + w] ? 5 : 3);
-		if (arm[1] != NO_SLOT) {
-			copy(fp + arm[1], fp + pc[1], w);
-		}
-		pc = code + arm[0];
-		NEXT();
-	}
-	OP(FULL) {
-		copy(fp + pc[1], fp + pc[2], pc[3]);
-		fp[pc[1] + pc[3]] = 1;
-		pc += 4;
-		NEXT();
-	}
 	OP(MOVE) {
 		copy(fp + pc[1], fp + pc[2], pc[3]);
 		pc += 4;
+		NEXT();
+	}
+	OP(MAKE) {
+		Slot *dst = fp + pc[1];
+		const uint32_t n = pc[2];
+		for (uint32_t i = 0; i < n; i++) {
+			copy(dst, fp + pc[3 + 2 * i], pc[4 + 2 * i]);
+			dst += pc[4 + 2 * i];
+		}
+		pc += 3 + 2 * n;
 		NEXT();
 	}
 	OP(ALL) {
@@ -206,11 +199,6 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		}
 		fp[pc[1]] = all;
 		pc += 3 + pc[2];
-		NEXT();
-	}
-	OP(EMPTY) {
-		fp[pc[1] + pc[2]] = 0;
-		pc += 3;
 		NEXT();
 	}
 	OP(LOAD)

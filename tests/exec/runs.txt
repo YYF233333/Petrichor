@@ -15,7 +15,8 @@
 # Values: 5, true, obj9, obj9@2 (object 9 with binding 2), ref9 (the same for a
 # RefCounted object, whose id has its top bit set), #7 (task 7), fault4, reason2,
 # ticket7, site, Empty, Full(V),
-# sync0 and run1 (contexts), () (the empty tuple).
+# sync0 and run1 (contexts). A value with parts is written without blanks:
+# () and (ref1,5) for a tuple, record or struct, None and Some(ref1) for a T?.
 #
 # The cases are the run cases of lean/MainE.lean, on the Core-K that
 # `coree-test lower` gives for tests/core-e (in exec/k/lowered), those of
@@ -23,7 +24,8 @@
 # lowered/unicode-names.k, lowered/exists-names.k and exec/k/names.k, which
 # is tests/exec/e/names.e lowered), and runs of the functions of the front
 # end's samples (tests/core-e/body-*.e, in exec/k/lowered) that the host
-# cannot enter; the build checks
+# cannot enter, and those on values with parts (exec/k/products.k and
+# exec/k/forms, from tests/exec/e); the build checks
 # each expectation against Lean's semantics (corek-trace). Left out: the cases whose host answers outside Σ
 # (tests/core-e/wrongtype.e) and the runs of programs that admission rejects;
 # the executor assumes both away.
@@ -833,3 +835,143 @@ case exec/k/lowered/body-s07-unicode.k script.计数器.加一 sync0 obj1@1 2
 store rt.binding_live.script.计数器[obj1@1]=true
 store member.script.计数器.次数[obj1@1]=5
 expect load member.script.计数器.次数[obj1@1]=Full(5); swap member.script.计数器.次数[obj1@1]:7<-Full(5); load member.script.计数器.次数[obj1@1]=Full(7) => ok(7) gives []
+
+case exec/k/forms/make-tuple.k f 5
+expect  => ok((5, 5)) gives []
+
+case exec/k/forms/make-option.k f 5
+expect  => ok(None) gives []
+
+case exec/k/forms/field-tuple.k f (3,4)
+expect  => ok(3) gives []
+
+case exec/k/forms/case-tuple.k f (3,4)
+expect  => ok(7) gives []
+
+case exec/k/forms/case-option.k f None
+expect  => ok(0) gives []
+
+case exec/k/forms/case-option.k f Some(ref3)
+reply 0
+expect release(ref3) => ok(1) gives []
+
+case exec/k/forms/struct.k f 5
+expect  => ok(5) gives []
+
+case exec/k/forms/borrow.k f ref1
+reply 0 6
+reply 0
+expect look(ref1); release(ref1) => ok(6) gives []
+
+case exec/k/products.k swing 4
+expect  => ok((5, 8)) gives []
+
+case exec/k/products.k turn 4 (1,2) 3
+expect  => ok((2, 3), 1) gives []
+
+case exec/k/products.k somes 5
+expect  => ok(6) gives []
+
+case exec/k/products.k hold 2
+reply 0 ref1
+reply 0 10
+reply 0 20
+reply 0
+reply 0 ref2
+reply 0 30
+reply 0 40
+reply 0
+expect make(0); look((ref1, 0)); use(ref1); drop_owned((ref1, 0)); make(1); look((ref2, 1)); use(ref2); drop_owned((ref2, 1)) => ok(70) gives []
+
+case exec/k/products.k nest 5 ref1
+reply 0 ref2
+expect make(5) => ok(((ref1, 5), true, (ref2, 7))) gives [ref1, ref2]
+
+case exec/k/products.k inner ((ref1,5),true,(ref2,6))
+reply 0 10
+reply 0 20
+reply 0
+expect look((ref2, 6)); use(ref1); drop_nest(((ref1, 5), true, (ref2, 6))) => ok(36) gives []
+
+case exec/k/products.k open ((ref1,5),false,(ref2,6))
+reply 0
+expect drop_owned((ref2, 6)) => ok(ref1) gives [ref1]
+
+case exec/k/products.k open ((ref1,5),true,(ref2,6))
+reply 0
+expect release(ref1) => ok(ref2) gives [ref2]
+
+case exec/k/products.k reach 5
+reply 0 ref1
+reply 0 ref2
+reply 0 10
+reply 0 20
+reply 0
+expect make(0); make(5); look((ref2, 7)); use(ref1); drop_nest(((ref1, 5), true, (ref2, 7))) => ok(37) gives []
+
+case exec/k/products.k deep 0
+expect  => ok(None) gives []
+
+case exec/k/products.k deep 1
+expect  => ok(Some(None)) gives []
+
+case exec/k/products.k deep 2
+reply 0 ref3
+expect make(2) => ok(Some(Some(ref3))) gives [ref3]
+
+case exec/k/products.k depth None
+reply 0
+expect drop_deep(None) => ok(0) gives []
+
+case exec/k/products.k depth Some(None)
+reply 0
+expect drop_deep(Some(None)) => ok(1) gives []
+
+case exec/k/products.k depth Some(Some(ref3))
+reply 0 8
+reply 0
+expect use(ref3); drop_deep(Some(Some(ref3))) => ok(8) gives []
+
+case exec/k/products.k counts None
+expect  => ok(-2) gives []
+
+case exec/k/products.k counts Some(None)
+expect  => ok(-1) gives []
+
+case exec/k/products.k counts Some(Some(9))
+expect  => ok(9) gives []
+
+case exec/k/products.k generic (Some(ref3),7)
+expect  => ok((7, Some(ref3))) gives [ref3]
+
+case exec/k/products.k generic (None,7)
+expect  => ok((7, None)) gives []
+
+case exec/k/products.k move 4 ref1
+expect swap home[(4, 1)]:ref1<-Empty => ok(4) gives []
+
+case exec/k/products.k move 4 ref1
+store home[(4,1)]=ref2
+store home[(4,2)]=ref9
+reply 0 8
+reply 0
+expect swap home[(4, 1)]:ref1<-Full(ref2); use(ref2); release(ref2) => ok(8) gives []
+
+case exec/k/products.k asked 4
+reply 0 (5,6)
+expect locate(4) => ok(6) gives []
+
+case exec/k/products.k asked 4
+reply 1 fault2
+expect locate(4) => fault(fault2) gives []
+
+case exec/k/products.k found 4
+reply 0 (None,6)
+expect find(4) => ok(None) gives []
+
+case exec/k/products.k found 4
+reply 0 (Some(ref2),6)
+expect find(4) => ok(Some(ref2)) gives [ref2]
+
+case exec/k/unreached.k f 3
+expect  => ok(3) gives []
