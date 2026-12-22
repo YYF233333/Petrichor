@@ -53,7 +53,7 @@ two_meanings | error | decl | name | the two declarations | name
 cycle | error | item | declaration | the next one, or where a file waits for the next | the items
 needs_type | error | item, decl, body | name | - | name
 leaks | error | decl | name | the type's declaration | name
-annotation | error | parser, decl | name | the one it excludes | name; why
+annotation | error | parser, decl, show | name | the one it excludes | name; why
 modifier | error | decl | name | - | which; whether it is missing
 signature | error | decl | name | - | type; the type wanted
 override | error | decl, scene | name | the member above | name; what differs
@@ -233,10 +233,10 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.5 | 须有初值，与 `@late` 互斥 | annotation | value; the later one: clash
 2.5 | 签名须具原生跨界表示 | lacks, needs_type | the type at the place that has none: native
 2.5 | 适用类型（结构体自动按 | annotation | an @export_* hint on a type that it is not for: type
-2.5 | 要求成员类型为可不带实参调用的同步函数 | annotation | type
-2.5 | 或成员类型不符时报编译错误 | annotation | tool, type
+2.5 | 且成员类型为可不带实参调用的同步函数 | annotation | tool, type
 2.5 | 各取至多一项 | annotation | args. On a class not below Node: node
 2.5 | 未命中任何实际警告时发出 | unused_ignore | only where nothing in its reach has an error
+2.5 | 对已在抑制的诊断名再写 | annotation | the name of the warning: clash
 2.6.1 | 仅允许出现在函数返回位置 | void_place | the type
 2.6.1 | 为非可空 `Node` 或其派生类 | not_below | the type argument of PackedScene
 2.6.3.1 | 能替换 `G` 当且仅当同时满足 | override | the method
@@ -367,8 +367,9 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.8.1 | 写出的类型实参须与当前匹配位置同型 | bad_pattern | the pattern
 3.8.1 | 值模式表达式须满足与当前匹配位置类型的 | bad_pattern | the expression
 3.8.1 | 子模式须写明字段名 | unnamed_field | the pattern without a name
-3.8.1 | 每个字段最多出现一次 | duplicate, no_member, missing_fields | the second; a name that is no field; a field left out without ..
-3.8.1 | 在序列类型（或动态核验 | bad_pattern | the pattern
+3.8.1 | 每个字段最多出现一次 | duplicate, no_member | the second; a name that is no field
+3.8.1 | 有字段没写时末尾必须有 | missing_fields | the pattern
+3.8.1 | 在数组与 `Packed*Array`（或动态核验 | bad_pattern | the pattern
 3.8.1 | 为可赋给目标键类型的**常量表达式 | not_const, mismatch | the key
 3.8.2 | 必须静态证明穷尽 | not_exhaustive | the subject
 3.8.2 | 必须包含无 `when` 守卫的顶层通配兜底分支 | not_exhaustive | the subject
@@ -390,6 +391,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 6.2.2 | 未确认允许传空的宿主对象形参默认要求非空 | mismatch | the argument
 6.3.1.1 | 否则在声明处报编译错误 | lacks | the type at the place that has none: native
 6.3.1.1 | 禁止开放单一 `@reflect` 入口 | annotation | @reflect: generic
+6.3.1.3 | 写在没有标 `@rpc` 的方法名后 | not_by_name, mismatch, arg_count | the name of the method; an argument; the arguments
 6.3.1.4 | 脚本原生基类已有的名字在声明处报错 | inherited | the member
 6.3.1.4 | 按名公开的成员也不得取这个名字 | inherited | the member called script
 6.3.1.4 | 能确认的场景挂载报编译错误 | mount | the node: clash; `also` has the members
@@ -500,17 +502,19 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 3.6 | *23 | says
 3.6.3.2 | 装入期才失败的在装入处报错 | runs
 3.6.3.3 | 优化严禁改变此可观测触发 | runs
-3.7 | *13 | says
+3.7 | *14 | says
 3.7.1.4 | 严禁在使用点向当前对象重新探测新绑定 | runs
 3.8 | *4 | says
 3.8.1 | 严禁隐式拆包 | says
 3.5.5 | *1 | says
 4 | *38 | runs
 4.1.3.1 | 禁止当作数据捕获 | runs
+4.1.3.1 | 类型显示名写法相同 | says
 4.1.3.2 | 严禁等待操作系统原生线程栈溢出 | runs
 4.2.3.2 | 调用 `f.call()` 时才报错 | runs
 4.3.2.3 | 若提前返回或报错 | runs
 4.4.2 | 严禁跳过 `NaN` | runs
+4.5.1 | 引擎对它们的负下标只报错 | runs
 4.5.3.1 | 不得提前报错 | runs
 4.5.3.3 | 严禁跨备选缓存 | runs
 5 | *21 | runs
@@ -524,7 +528,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 5.3.6.1 | 严禁跨线程直接唤醒 | runs
 5.3.6.1 | 且严禁消耗、摘除或断开 | runs
 5.3.6.2 | 非重入区与跨线程终止的两步清理 | runs
-6.1 | *37 | runs
+6.1 | *38 | runs
 6.1.1 | 严禁传递悬垂旧指针 | runs
 6.2 | *6 | runs
 6.2.1 | 须在依赖前报错 | runs
