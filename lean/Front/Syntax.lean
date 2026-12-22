@@ -110,7 +110,8 @@ inductive Literal where
   /-- A hexadecimal or binary literal from `2^63` on is the negative number of
   the same bits (spec 01 §1.3.2). -/
   | int (value : Int64)
-  /-- `9223372036854775808`, an `int` only after a unary minus. -/
+  /-- `9223372036854775808`. Without an error of the parser it is the operand of
+  a unary minus, and the two are the smallest `int`. -/
   | twoTo63
   /-- The bits of the IEEE 754 binary64. -/
   | float (bits : UInt64)

@@ -30,6 +30,7 @@ inline constexpr const char *PARAM_ORDER = "param_order"; // of parameters or ar
 inline constexpr const char *DICT_STYLE = "dict_style"; // `:` and `=` in one dictionary
 inline constexpr const char *REST_PLACE = "rest_place"; // a `..` that is not the last
 inline constexpr const char *DANGLING_ELSE = "dangling_else"; // two `if`s could take it
+inline constexpr const char *SUPER_VALUE = "super_value"; // `super` that calls nothing
 // Of spec 02 §2.5, which the check of declarations takes over.
 inline constexpr const char *ANNOTATION = "annotation"; // on what does not take it, or twice
 inline constexpr const char *UNDECLARED = "undeclared"; // one the language does not have

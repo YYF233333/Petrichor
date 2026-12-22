@@ -3,6 +3,7 @@
 #include "compiler/base/fingerprint.h"
 #include "compiler/outline/outline.h"
 #include "compiler/syntax/cst.h"
+#include "compiler/syntax/formatter.h"
 #include "compiler/syntax/lexer.h"
 #include "doctest.h"
 
@@ -638,6 +639,27 @@ std::string sexpr(const syntax::ParsedFile &p_file, syntax::NodeIndex p_node) {
 		}
 	}
 	return text;
+}
+
+void check_formatting(const std::string &p_source) {
+	Tables tables;
+	const std::shared_ptr<const syntax::ParsedFile> parsed = parse_text(tables, p_source);
+	if (parsed->has_errors()) {
+		return;
+	}
+	const syntax::FormatResult result = syntax::format(*parsed);
+	CHECK_MESSAGE(result.ok, result.error, " Formatting:\n", p_source);
+	if (!result.ok) {
+		return;
+	}
+	const syntax::FormatResult again = syntax::format(*parse_text(tables, result.text));
+	CHECK_MESSAGE((again.ok && again.text == result.text), "formatting again changes:\n", result.text);
+	std::string edited = p_source;
+	const std::vector<base::CheckedEdit> edits = syntax::format_edits(p_source, result.text);
+	for (auto edit = edits.rbegin(); edit != edits.rend(); ++edit) {
+		edited.replace(edit->begin, edit->end - edit->begin, edit->new_text);
+	}
+	CHECK_MESSAGE(edited == result.text, "the edits of formatting give:\n", edited);
 }
 
 } // namespace petrichor::tests

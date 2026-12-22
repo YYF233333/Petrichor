@@ -8,20 +8,38 @@ Lines::Lines(base::FileId p_file, LexResult &r_lexed, bool p_lines) :
 		file_(p_file), tokens_(r_lexed.tokens), pairs_(r_lexed.brackets), layers_{ { Reads::Block } } {
 	cursor_ = is_trivia(tokens_.kind(0)) ? tokens_.next_syntax(0) : 0;
 	line_start_ = p_lines;
+	line_first_ = cursor_;
 	width_ = indentation(cursor_);
 	set_edge();
 }
 
-TokenIndex Lines::next(TokenIndex p_token) const {
-	TokenIndex token = p_token;
+Ahead &Ahead::next() {
+	const TokenArray &tokens = lines_.tokens_;
+	const TokenKind kind = tokens.kind(token_);
+	if (kind == TokenKind::EndOfFile) {
+		return *this;
+	}
+	if (is_opening(kind)) {
+		open_ += lines_.closing(token_) != NO_TOKEN;
+	} else if (is_closing(kind) && open_ > 0) {
+		open_--;
+	}
 	do {
-		reads_++;
-		if (tokens_.kind(token) == TokenKind::EndOfFile) {
-			return token;
-		}
-		token = tokens_.next_syntax(token);
-	} while (tokens_.kind(token) == TokenKind::Newline && layers_.back().reads == Reads::Brackets);
-	return token;
+		lines_.reads_++;
+		token_ = tokens.next_syntax(token_);
+	} while (tokens.kind(token_) == TokenKind::Newline && (open_ > 0 || lines_.brackets() != NO_TOKEN));
+	return *this;
+}
+
+bool Ahead::skip_brackets() {
+	const TokenIndex close = lines_.closing(token_);
+	if (close == NO_TOKEN) {
+		return false;
+	}
+	open_++;
+	token_ = close;
+	next();
+	return true;
 }
 
 TokenIndex Lines::closing(TokenIndex p_open) const {
@@ -49,6 +67,7 @@ bool Lines::advance() {
 	reads_++;
 	line_start_ = kind == TokenKind::Newline;
 	cursor_ = line_start_ ? take_line_break() : tokens_.next_syntax(cursor_);
+	line_first_ = line_start_ ? cursor_ : line_first_;
 	width_ = line_start_ ? indentation(cursor_) : 0;
 	ended_deeper_ = false;
 	settle();
@@ -142,17 +161,26 @@ bool Lines::resume(TokenKind p_kind) {
 	return true;
 }
 
-bool Lines::next_line_begins(TokenKind p_kind) const {
+TokenIndex Lines::next_line() const {
 	if (peek() != TokenKind::Newline) {
-		return false;
+		return NO_TOKEN;
 	}
 	const TokenIndex first = line_start_ ? cursor_ : line_after(cursor_);
-	return tokens_.kind(first) == p_kind && indentation(first) == base_width();
+	return indentation(first) == base_width() ? first : NO_TOKEN;
+}
+
+bool Lines::enclosed() const {
+	size_t layer = layers_.size() - 1;
+	while (layers_[layer].reads == Reads::Line) {
+		layer--;
+	}
+	return layers_[layer].reads == Reads::Brackets;
 }
 
 TokenIndex Lines::resume_line() {
 	if (!line_start_) {
 		cursor_ = take_line_break();
+		line_first_ = cursor_;
 		width_ = indentation(cursor_);
 	}
 	check_indentation();
@@ -172,8 +200,7 @@ void Lines::push_brackets(TokenIndex p_open) {
 	Layer layer{ Reads::Brackets };
 	layer.brackets = &pair;
 	if (layer.unclosed()) {
-		layer.width = line_indentation(tokens_.offset(p_open));
-		unclosed_.push_back(layers_.size());
+		layer.width = line_indentation();
 	}
 	layers_.push_back(layer);
 }
@@ -196,6 +223,7 @@ void Lines::settle() {
 				const TokenIndex newline = cursor_;
 				cursor_ = take_line_break();
 				tokens_.join_line(newline);
+				line_first_ = cursor_;
 				reads_++;
 			}
 		} else {
@@ -239,47 +267,33 @@ bool Lines::begins_statement(TokenKind p_kind) {
 // line looks like the next statement. It does unless it begins with a closing
 // bracket, if it is indented no more than the line the bracket stands on or
 // begins as a statement does. While the parser skips tokens after an error, a
-// line also ends at a colon, which a block follows, and in parentheses.
+// line also ends at a colon, which a block follows, and in parentheses. What is
+// in brackets that do close is never read so.
 size_t Lines::first_ended(TokenIndex p_newline, TokenIndex p_first) const {
 	const TokenKind kind = tokens_.kind(p_first);
-	if (unclosed_.empty() || is_closing(kind)) {
-		return layers_.size();
+	size_t first = layers_.size();
+	if (is_closing(kind) || !layers_.back().unclosed()) {
+		return first;
 	}
 	const bool statement = begins_statement(kind) || (recovering_ && tokens_.kind(tokens_.previous_syntax(p_newline)) == TokenKind::Colon);
 	const uint32_t width = indentation(p_first);
-	size_t first = layers_.size();
-	for (size_t i = unclosed_.size(); i-- > 0;) {
-		const Layer &layer = layers_[unclosed_[i]];
-		if (!statement && width > layer.width && !(recovering_ && tokens_.kind(layer.brackets->open) == TokenKind::ParenOpen)) {
-			break;
-		}
-		first = unclosed_[i];
+	const auto ended = [&](const Layer &p_layer) {
+		return p_layer.unclosed() && (statement || width <= p_layer.width || (recovering_ && tokens_.kind(p_layer.brackets->open) == TokenKind::ParenOpen));
+	};
+	while (ended(layers_[first - 1])) {
+		first--;
 	}
 	return first;
 }
 
-// Leaves the brackets from `p_layer` on, those that the text never closes with
-// an error, taken as closed at `p_offset`.
+// Leaves the layers from `p_layer` on, all of them brackets that the text never
+// closes, each with an error, taken as closed at `p_offset`.
 void Lines::give_up(size_t p_layer, uint32_t p_offset) {
-	size_t kept = p_layer;
-	for (size_t i = p_layer; i < layers_.size(); i++) {
-		const Layer layer = layers_[i];
-		if (layer.reads != Reads::Brackets) {
-			layers_[kept++] = layer;
-			continue;
-		}
-		brackets_--;
-		if (!layer.unclosed()) {
-			tokens_.drop_bracket(layer.brackets->close);
-			continue;
-		}
-		const base::Span span = tokens_.span(layer.brackets->open);
-		error(span, "\"" + std::string(tokens_.text(layer.brackets->open)) + "\" is never closed.", code::BRACKET);
+	for (; layers_.size() > p_layer; layers_.pop_back(), brackets_--) {
+		const TokenIndex open = layers_.back().brackets->open;
+		const base::Span span = tokens_.span(open);
+		error(span, "\"" + std::string(tokens_.text(open)) + "\" is never closed.", code::BRACKET);
 		recovered_.push_back({ span.begin, p_offset });
-	}
-	layers_.resize(kept);
-	while (!unclosed_.empty() && unclosed_.back() >= p_layer) {
-		unclosed_.pop_back();
 	}
 }
 
@@ -342,49 +356,17 @@ uint32_t Lines::base_width() const {
 	return 0;
 }
 
-// Of the logical line that begins with `p_token`, or with a character before it
-// that is no token, or with a line of only a backslash.
-base::Span Lines::blanks_before(TokenIndex p_token) const {
-	const std::string_view text = tokens_.source().text();
-	TokenIndex first = p_token;
-	for (TokenIndex token = p_token; token > 0 && is_trivia(tokens_.kind(token - 1)); token--) {
-		const uint32_t before = tokens_.end(token - 1);
-		if (tokens_.kind(token - 1) == TokenKind::LineContinuation || (first == token && text.substr(before, tokens_.offset(token) - before).find('\n') == std::string_view::npos)) {
-			first = token - 1;
-		}
-	}
-	const uint32_t end = tokens_.offset(first);
-	uint32_t begin = end;
-	while (begin > 0 && (text[begin - 1] == ' ' || text[begin - 1] == '\t')) {
-		begin--;
-	}
-	return { begin, end };
-}
-
 uint32_t Lines::indentation(TokenIndex p_token) const {
-	const base::Span blanks = blanks_before(p_token);
-	return blanks.end - blanks.begin;
+	return indentation_before(tokens_, p_token).size();
 }
 
-// Of the line that `p_offset` is in. Asked at offsets that do not decrease: the
-// search for the line's start stops at the last offset asked, so that a long
-// line with many brackets is not read again for each.
-uint32_t Lines::line_indentation(uint32_t p_offset) {
-	const std::string_view text = tokens_.source().text();
-	uint32_t start = p_offset;
-	while (start > asked_ && text[start - 1] != '\n') {
-		start--;
+// Of the line of code that the cursor is in.
+uint32_t Lines::line_indentation() {
+	if (measured_ != line_first_) {
+		measured_ = line_first_;
+		line_width_ = indentation(line_first_);
 	}
-	if (start == asked_) {
-		start = asked_line_;
-	}
-	asked_ = p_offset;
-	asked_line_ = start;
-	uint32_t end = start;
-	while (end < text.size() && (text[end] == ' ' || text[end] == '\t')) {
-		end++;
-	}
-	return end - start;
+	return line_width_;
 }
 
 // Whether the line at the cursor begins with spaces where the file uses tabs, or
@@ -395,7 +377,7 @@ void Lines::check_indentation() {
 		return;
 	}
 	checked_ = cursor_;
-	const base::Span blanks = blanks_before(cursor_);
+	const base::Span blanks = indentation_before(tokens_, cursor_);
 	const std::string_view indentation = tokens_.source().text().substr(blanks.begin, width_);
 	if (indent_char_ == 0) {
 		indent_char_ = indentation[0];
@@ -409,7 +391,7 @@ bool Lines::check_misaligned() {
 	if (!ended_deeper_ && width_ >= layers_.back().width) {
 		return false;
 	}
-	error(blanks_before(cursor_), "Indentation does not match any outer block.", code::INDENT);
+	error(indentation_before(tokens_, cursor_), "Indentation does not match any outer block.", code::INDENT);
 	return true;
 }
 

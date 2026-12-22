@@ -146,4 +146,26 @@ size_t TokenArray::heap_bytes() const {
 	return kinds_.capacity() * sizeof(TokenKind) + offsets_.capacity() * sizeof(uint32_t);
 }
 
+TokenIndex line_begin(const TokenArray &p_tokens, TokenIndex p_first) {
+	const std::string_view text = p_tokens.source().text();
+	TokenIndex first = p_first;
+	for (TokenIndex token = p_first; token > 0 && is_trivia(p_tokens.kind(token - 1)); token--) {
+		const uint32_t before = p_tokens.end(token - 1);
+		if (p_tokens.kind(token - 1) == TokenKind::LineContinuation || (first == token && text.substr(before, p_tokens.offset(token) - before).find('\n') == std::string_view::npos)) {
+			first = token - 1;
+		}
+	}
+	return first;
+}
+
+base::Span indentation_before(const TokenArray &p_tokens, TokenIndex p_first) {
+	const std::string_view text = p_tokens.source().text();
+	const uint32_t end = p_tokens.offset(line_begin(p_tokens, p_first));
+	uint32_t begin = end;
+	while (begin > 0 && (text[begin - 1] == ' ' || text[begin - 1] == '\t')) {
+		begin--;
+	}
+	return { begin, end };
+}
+
 } // namespace petrichor::compiler::syntax

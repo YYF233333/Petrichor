@@ -25,23 +25,16 @@ int bracket_delta(TokenKind p_kind) {
 }
 
 // A token's text as the formatter writes and compares it. A comment runs to
-// its line's "\n" or "\r\n", less trailing spaces and tabs, as the old lexer
-// ended comments (lexer.cpp:451-457) and the old formatter trimmed them
-// (formatter.cpp:22-27, 429-432). So a carriage return other than that of
-// "\r\n" stays in it, though the comment token ends before it.
+// the end of its line, less trailing spaces, tabs and carriage returns. One
+// between other characters stays in it, though the comment token ends before it.
 std::string_view written(const TokenArray &p_tokens, TokenIndex p_token) {
 	if (!is_comment(p_tokens.kind(p_token))) {
 		return p_tokens.text(p_token);
 	}
 	const std::string_view text = p_tokens.source().text();
 	const size_t begin = p_tokens.offset(p_token);
-	size_t end = text.find('\n', begin);
-	if (end == std::string_view::npos) {
-		end = text.size();
-	} else if (text[end - 1] == '\r') {
-		end--;
-	}
-	while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t')) {
+	size_t end = std::min(text.find('\n', begin), text.size());
+	while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r')) {
 		end--;
 	}
 	return text.substr(begin, end - begin);
@@ -96,6 +89,7 @@ class Formatter {
 	std::vector<bool> operand;
 	std::vector<bool> keyword; // Such a word.
 	std::vector<bool> brace; // The `{` of an enum on a line of its own.
+	std::vector<bool> branch; // The token, or a `\` on the line before it, begins an `if`, `elif` or `else`.
 	std::vector<std::pair<size_t, int>> defs; // Lines of functions and types, with the blank lines around them.
 
 	// The walk over the syntax tokens, which indents each line from those
@@ -176,12 +170,12 @@ class Formatter {
 			if (kind(file.tree.begin_token(node)) != TokenKind::Newline) {
 				continue;
 			}
-			opened[step(file.tree.begin_token(node))]++;
+			opened[line_begin(tokens, step(file.tree.begin_token(node)))]++;
 			TokenIndex end = file.tree.end_token(node);
 			while (is_trivia(kind(end))) {
 				end++;
 			}
-			closed[end]++;
+			closed[kind(tokens.previous_syntax(end)) == TokenKind::Newline ? line_begin(tokens, end) : end]++;
 		}
 		// From the first block and what it is indented by (take_blocks()), or 4
 		// spaces, the editor's default.
@@ -201,12 +195,17 @@ class Formatter {
 	void read_keywords() {
 		keyword.assign(tokens.size(), false);
 		brace.assign(tokens.size(), false);
+		branch.assign(tokens.size(), false);
 		const SyntaxTree &tree = file.tree;
 		for (NodeIndex node = 0; node < tree.size(); node++) {
 			switch (tree.kind(node)) {
 				case NodeKind::MatchStmt:
 				case NodeKind::ImplementsClause:
 					keyword[tree.begin_token(node)] = true;
+					break;
+				case NodeKind::IfBranch:
+				case NodeKind::ElseBranch:
+					branch[line_begin(tokens, tree.begin_token(node))] = true;
 					break;
 				case NodeKind::MatchBranch:
 					if (tree.has(node, slot::MatchBranch::Guard)) {
@@ -295,9 +294,6 @@ class Formatter {
 	// there when `p_blocks`: with the line that begins there.
 	void advance(uint32_t p_offset, bool p_blocks) {
 		for (; next < tokens.size(); next++) {
-			if (is_trivia(kind(next))) {
-				continue;
-			}
 			const uint32_t offset = tokens.offset(next);
 			if (offset > p_offset) {
 				break;
@@ -308,7 +304,9 @@ class Formatter {
 			if (offset == p_offset) {
 				break;
 			}
-			take(next);
+			if (!is_trivia(kind(next))) {
+				take(next);
+			}
 		}
 	}
 
@@ -430,7 +428,7 @@ class Formatter {
 			if (in_brackets()) {
 				line.kind = LineKind::Continuation;
 				const int indent = brackets.back() + (is_closing(kind(items[line.first])) ? 0 : 1);
-				line.indent = std::min(indent, closed_statement);
+				line.indent = branch[items[line.first]] ? levels.back().indent : std::min(indent, closed_statement);
 			} else if (statement_start && brace[items[line.first]]) {
 				line.kind = LineKind::Continuation;
 				line.indent = statement_indent;
@@ -468,8 +466,15 @@ class Formatter {
 		for (const auto &[at, blanks] : defs) {
 			const int indent = lines[at].indent;
 			size_t start = at;
-			while (start > 0 && blanks_before(start) == 0 && attached(lines[start - 1], indent)) {
-				start--;
+			while (start > 0 && blanks_before(start) == 0) {
+				size_t above = start - 1;
+				while (above > 0 && lines[above].kind == LineKind::Continuation) {
+					above--;
+				}
+				if (!attached(lines[above], indent)) {
+					break;
+				}
+				start = above;
 			}
 			// Not after the header of its block.
 			if (start > 0 && lines[start - 1].level >= indent) {

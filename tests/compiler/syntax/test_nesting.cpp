@@ -76,11 +76,6 @@ const std::vector<std::pair<const char *, Nesting (*)(int)>> &nestings() {
 			 nesting.source += repeat("func(): return ", (p_levels - (p_levels % 2 == 0 ? 2 : 1)) / 2) + "1\n";
 			 return past_at_last(nesting, "1");
 		 } },
-		{ "elif", [](int p_levels) {
-			 Nesting nesting;
-			 nesting.source = "extends Node\n\nfunc f() -> void:\n\tvar c := true\n\tif c:\n\t\tpass\n" + repeat("\telif c:\n\t\tpass\n", p_levels - 2);
-			 return past_at_last(nesting, "c:");
-		 } },
 		{ "blocks", [](int p_levels) {
 			 Nesting nesting;
 			 nesting.source = "extends Node\n\nfunc f() -> void:\n\tvar c := true\n";
@@ -157,10 +152,9 @@ TEST_CASE("the parser reports code nested far past the limit once, without a cra
 		body + "1" + repeat(" + 1", 20000) + "\n",
 		body + "\"a\"" + repeat(".to_upper()", 5000) + "\n",
 		// Not in the old test; a ternary chain past the limit goes on flat,
-		// as the elif chain below does, and is reported once as the old parser
-		// reported it (parser.cpp:455-476, 131-147).
+		// and is reported once as the old parser reported it
+		// (parser.cpp:455-476, 131-147).
 		body + repeat("1 if c else ", 2000) + "1\n",
-		"extends Node\n\nfunc f() -> void:\n\tvar c := 0\n\tif c == 0:\n\t\tpass\n" + repeat("\telif c == 1:\n\t\tpass\n", 20000),
 		blocks,
 	};
 	for (const std::string &source : sources) {
@@ -174,12 +168,10 @@ TEST_CASE("the parser reports code nested far past the limit once, without a cra
 }
 
 // B1 criterion (rewrite plan): a chain of 10,000 elif parses and is walked on
-// a 512 KiB thread. Each elif is a branch of one IfStmt, so the chain adds no
-// tree depth, and the whole chain is in the tree, parsed whole (parser.h; the
-// old parser skipped the branches past the limit, parser.cpp:1092-1098); the
-// levels of spec §2.7 still count each elif one deeper, so it is reported once.
-TEST_CASE("10,000 elif are one IfStmt of 10,001 branches, parsed and walked on a small stack, with one error") {
-	const std::string source = "extends Node\n\nfunc f() -> void:\n\tvar c := 0\n\tif c == 0:\n\t\tpass\n" + repeat("\telif c == 1:\n\t\tpass\n", 10000);
+// a 512 KiB thread. Each elif is a branch of one IfStmt, all of them one level
+// (spec 01 §1.1 item 5), so what is in the last may nest as deep as in the first.
+TEST_CASE("10,000 elif are one IfStmt of 10,001 branches at one level, parsed and walked on a small stack") {
+	const std::string source = "extends Node\n\nfunc f() -> void:\n\tvar c := 0\n\tif c == 0:\n\t\tpass\n" + repeat("\telif c == 1:\n\t\tpass\n", 9999) + "\telif c == 1:\n\t\tc = " + repeat("(", LIMIT - 3) + "1" + repeat(")", LIMIT - 3) + "\n";
 	Tables tables;
 	std::shared_ptr<const syntax::ParsedFile> file;
 	uint32_t branches = 0;
@@ -211,6 +203,5 @@ TEST_CASE("10,000 elif are one IfStmt of 10,001 branches, parsed and walked on a
 	CHECK(entered == file->tree.size());
 	CHECK(too_deep == 0);
 	CHECK(last_condition == syntax::NodeKind::BinaryChain);
-	REQUIRE(file->diagnostics.size() == 1);
-	CHECK(file->diagnostics[0].message == message());
+	CHECK(diagnostic_lines(*file).empty());
 }
