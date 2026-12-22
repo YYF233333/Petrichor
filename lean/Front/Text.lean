@@ -5,9 +5,10 @@ import Front.Written
 Types as text, which has this one place: C++ gets types by their structure and
 asks for the text when a tool shows one.
 
-`shown` is for reading. It names a declaration in full, the same everywhere and
-as the running program does (§4.1.3): by the `class_name`, or the path of the file
-that has none, and then by the way to it.
+`shown` is for reading. It names a declaration in full, as the running program does
+(§4.1.3): by the `class_name`, or the path of the file that has none, and then by the
+way to it. Only what is said of the file `near` has its inner types as the file writes
+them.
 
 `writeAt` is for writing a type into the source, as the repairs for a missing type
 and the inlay types do. There a name means what the place makes of it, so it takes
@@ -31,8 +32,22 @@ variable (v : DeclView)
 
 /-! ## For reading -/
 
+/-- The name is that of a type outside every file too. -/
+def isGlobalType (n : NameId) : Bool :=
+  (languageTypeOf n).isSome || (v.fact (.global n)).any fun | .const .. | .utility _ => false | _ => true
+
+/-- In the file `near`, `d` can stand without the class of the file, which is `d.file`'s first
+declaration and has the type arguments `as` first (§4.1.3). -/
+def isNear (near : Option UInt32) (d : DeclId) (as : List String) : Bool :=
+  near == some d.file &&
+  match (v.around d).reverse with
+  | file :: inner :: _ =>
+    let own := ((v.decl? file).map (·.typeParams.map v.text)).getD []
+    as.take own.length == own && !((v.decl? inner).bind (·.name)).any v.isGlobalType
+  | _ => false
+
 /-- A declaration with its type arguments, those of the ones around it first. -/
-def shownDecl (d : DeclId) (as : List String) : String :=
+def shownDecl (near : Option UInt32) (d : DeclId) (as : List String) : String :=
   let level (at_ : String × List String) (e : DeclId) : String × List String :=
     let (own, rest) := at_.2.splitAt (v.arity e)
     let name := match (v.decl? e).bind (·.name) with
@@ -45,7 +60,9 @@ def shownDecl (d : DeclId) (as : List String) : String :=
           s!"enum \{ {first}... }"
     let name := name ++ args own
     (if at_.1 == "" then name else s!"{at_.1}.{name}", rest)
-  ((v.around d).reverse.foldl level ("", as)).1
+  let ds := (v.around d).reverse
+  if v.isNear near d as then (ds.tail.foldl level ("", as.drop (ds.head?.elim 0 v.arity))).1
+  else (ds.foldl level ("", as)).1
 
 def builtinText : Builtin → String
   | .bareArray => "Array"
@@ -54,46 +71,46 @@ def builtinText : Builtin → String
 
 mutual
 
-/-- A type as every message has it. -/
-def shown : View → String
+/-- A type as a message has it, about the file `near` if it is of one. -/
+def shown (near : Option UInt32) : View → String
   | .void => "void"
   | .variant => "Variant"
   | .builtin b => builtinText b
   | .cls (.engine n) _ => v.text n
-  | .cls (.script d) ts => if (v.decl? d).isSome then v.shownDecl d (shownAll ts) else v.fact (.path d.file)
-  | .iface d ts | .struct_ d ts | .enum_ (.script d) ts => v.shownDecl d (shownAll ts)
+  | .cls (.script d) ts => if (v.decl? d).isSome then v.shownDecl near d (shownAll near ts) else v.fact (.path d.file)
+  | .iface d ts | .struct_ d ts | .enum_ (.script d) ts => v.shownDecl near d (shownAll near ts)
   | .enum_ (.engine none n) _ => v.text n
   | .enum_ (.engine (some o) n) _ => s!"{v.text o}.{v.text n}"
-  | .packedScene t => s!"PackedScene[{shown t}]"
-  | .option t => optional (t matches .func ..) (shown t)
-  | .result t e => s!"Result[{shown t}, {shown e}]"
-  | .task t => s!"Task[{shown t}]"
-  | .settled t => s!"Settled[{shown t}]"
-  | .array t => s!"Array[{shown t}]"
-  | .dict k t => s!"Dictionary[{shown k}, {shown t}]"
+  | .packedScene t => s!"PackedScene[{shown near t}]"
+  | .option t => optional (t matches .func ..) (shown near t)
+  | .result t e => s!"Result[{shown near t}, {shown near e}]"
+  | .task t => s!"Task[{shown near t}]"
+  | .settled t => s!"Settled[{shown near t}]"
+  | .array t => s!"Array[{shown near t}]"
+  | .dict k t => s!"Dictionary[{shown near k}, {shown near t}]"
   | .func async req opt rest ret =>
-    let ps := shownAll req ++ (shownAll opt).map (s!"{·} = ...") ++ shownRest rest
-    s!"{if async then "async " else ""}func({commas ps}) -> {shown ret}"
+    let ps := shownAll near req ++ (shownAll near opt).map (s!"{·} = ...") ++ shownRest near rest
+    s!"{if async then "async " else ""}func({commas ps}) -> {shown near ret}"
   -- Neither can be written. They look like what declares or reads them.
   | .signal names ts =>
-    let ts := shownAll ts
+    let ts := shownAll near ts
     s!"signal({commas (match names with
       | some ns => (ns.zip ts).map fun (n, t) => s!"{v.text n}: {t}"
       | none => ts)})"
-  | .record names ts => s!"({commas ((names.zip (shownAll ts)).map fun (n, t) => s!"{v.text n}: {t}")})"
+  | .record names ts => s!"({commas ((names.zip (shownAll near ts)).map fun (n, t) => s!"{v.text n}: {t}")})"
   | .param p => (((v.decl? p.owner).bind (·.typeParams[p.idx]?)).map v.text).getD ""
 
-def shownAll : List View → List String
+def shownAll (near : Option UInt32) : List View → List String
   | [] => []
-  | t :: ts => shown t :: shownAll ts
+  | t :: ts => shown near t :: shownAll near ts
 
-def shownRest : Option View → List String
+def shownRest (near : Option UInt32) : Option View → List String
   | none => []
-  | some t => [s!"...Array[{shown t}]"]
+  | some t => [s!"...Array[{shown near t}]"]
 
 end
 
-def shownTy (t : Ty) : String := v.shown t.unnamed
+def shownTy (near : Option UInt32) (t : Ty) : String := v.shown near t.unnamed
 
 /-! ## For writing -/
 

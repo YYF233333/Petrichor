@@ -15,8 +15,8 @@ words. So a text
   something is;
 - says "base class", "extends", "implements" and "overrides", never "above",
   "below" or "stands for"; "function" and not "method"; "string" and not "text";
-- names a type as `Front.DeclView.shown` does, like an error of the running
-  program (§4.1.3).
+- names a type as `Front.DeclView.shown` does: one of the file with the error as
+  that file writes it, all others like an error of the running program (§4.1.3).
 
 `Diag.pointsTo` has the other places, each with `Diag.alsoText`, so no text
 describes where something else is.
@@ -32,6 +32,11 @@ tests/front/texts.txt has every text once, with a line of code that gets it
 namespace Out
 open Front (DeclView)
 open SyntaxKinds Types
+
+/-- What a text is made from: the view, and the file with the error, whose own types are named as
+the file writes them (§4.1.3). A scene has none. -/
+structure About extends DeclView where
+  near : Option UInt32
 
 /-! ## Pieces of texts -/
 
@@ -75,10 +80,10 @@ def hostKind : Front.HostMember → Option String
   | .enum_ _ | .cls _ => none
 
 section
-variable (v : DeclView)
+variable (v : About)
 
 def nameOf (n : NameId) : String := quoted (v.text n)
-def typeOf (t : Ty) : String := quoted (v.shownTy t)
+def typeOf (t : Ty) : String := quoted (v.shownTy v.near t)
 
 /-- The name of a declaration, or the file of a class without one. -/
 def declOf (d : DeclId) : String :=
@@ -87,7 +92,7 @@ def declOf (d : DeclId) : String :=
   | none => quoted ((v.fact (.path d.file)).splitOn "/").getLast!
 
 /-- The class, interface, struct or enum in which something is declared, by its full name. -/
-def homeOf (d : DeclId) : Option String := ((v.decl? d).bind (·.parent)).map fun p => v.shownDecl p []
+def homeOf (d : DeclId) : Option String := ((v.decl? d).bind (·.parent)).map fun p => v.shownDecl v.near p []
 
 /-- The declarations that a report points to. -/
 def pointed (also : List Stand) : List DeclId :=
@@ -172,7 +177,7 @@ def fitting : String → String
   | _ => "numbers"
 
 /-- `d` is the declaration that has the annotation `n`, and `also` leads to another one on it. -/
-def Misuse.text (v : DeclView) (d : DeclId) (also : List Stand) (n : NameId) : Misuse → String
+def Misuse.text (v : About) (d : DeclId) (also : List Stand) (n : NameId) : Misuse → String
   | .kind => s!"@{name} cannot stand here."
   | .clash =>
     let other := also.findSome? fun
@@ -200,7 +205,7 @@ where
   name := v.text n
 
 /-- `d` is the function at the mark, or the property whose `get` or `set` names it there. -/
-def Modifier.text (v : DeclView) (d : DeclId) (missing : Bool) (m : Modifier) : String :=
+def Modifier.text (v : About) (d : DeclId) (missing : Bool) (m : Modifier) : String :=
   let what := match m with
     | .static => "static" | .async => "async" | .abstract => "@abstract" | .typeParams => ""
   match v.decl? d with
@@ -221,7 +226,7 @@ def Modifier.text (v : DeclView) (d : DeclId) (missing : Bool) (m : Modifier) : 
 
 /-- §2.2.2, §2.2.4: `_init` and `_static_init` have a fixed signature, and the function that `d`
 names for a property has one that follows from its type. -/
-def signatureText (v : DeclView) (d : DeclId) (is wants : Ty) : String :=
+def signatureText (v : About) (d : DeclId) (is wants : Ty) : String :=
   let plain := s!"Expected {typeOf v wants}, found {typeOf v is}."
   match v.decl? d with
   | none => plain
@@ -231,13 +236,13 @@ def signatureText (v : DeclView) (d : DeclId) (is wants : Ty) : String :=
       match is with
       | .func _ [] [] none ret | ret =>
         if ret matches .func .. then s!"{name} takes no arguments."
-        else s!"{name} returns nothing. Remove \"-> {v.shownTy ret}\"."
+        else s!"{name} returns nothing. Remove \"-> {v.shownTy v.near ret}\"."
     else
       match wants, is with
       | .func _ [] _ _ value, .func _ [] _ _ ret => s!"{name} has the type {typeOf v value}, but {by_ e.getter} returns {typeOf v ret}."
       | .func _ [] _ _ _, _ => s!"{by_ e.getter} needs arguments, so it cannot read {name}."
       | .func _ [value] _ _ _, .func _ [t] _ _ .void => s!"{name} has the type {typeOf v value}, but {by_ e.setter} takes {typeOf v t}."
-      | .func _ [_] _ _ _, .func _ [_] _ _ ret => s!"{by_ e.setter} sets {name}, so it returns nothing. Remove \"-> {v.shownTy ret}\"."
+      | .func _ [_] _ _ _, .func _ [_] _ _ ret => s!"{by_ e.setter} sets {name}, so it returns nothing. Remove \"-> {v.shownTy v.near ret}\"."
       | .func _ [_] _ _ _, _ => s!"{by_ e.setter} must take 1 argument, the new value of {name}."
       | _, _ => plain
 where
@@ -269,7 +274,7 @@ def Fixed.text : Fixed → String
   | .temporary => "This is a copy that nothing keeps, so a change to it would be lost."
   | .string => "The characters of a string cannot be changed. Build a new one."
 
-def Mount.text (v : DeclView) : Mount → String
+def Mount.text (v : About) : Mount → String
   | .abstract => "The class of this script is @abstract, so no object can have it."
   | .generic => "The class of this script needs type arguments, which cannot be given here."
   | .base => "The script extends another class than that of this object."
@@ -279,14 +284,14 @@ def Mount.text (v : DeclView) : Mount → String
     s!"The object already has {listed (names.map v.text)}, and so does the script. Rename the one in the script."
 
 /-- A circle from `d` on and back to it: `: "A", "B", "A"`. Nothing if `d` is alone. -/
-def pathOf (v : DeclView) (d : DeclId) (through : List DeclId) : String :=
+def pathOf (v : About) (d : DeclId) (through : List DeclId) : String :=
   let ds := through.eraseDups
   let i := (ds.idxOf? d).getD 0
   match ds.drop i ++ ds.take i with
   | [] | [_] => ""
   | a :: rest => ": " ++ ", ".intercalate ((a :: rest ++ [a]).map (declOf v))
 
-def cycleText (v : DeclView) (d : DeclId) (through : List Front.Item) : String :=
+def cycleText (v : About) (d : DeclId) (through : List Front.Item) : String :=
   let over := pathOf v d (through.map (·.owner))
   match through with
   | .alias .. :: _ => s!"{declOf v d} is defined by itself{over}."
@@ -296,7 +301,7 @@ def cycleText (v : DeclView) (d : DeclId) (through : List Front.Item) : String :
   | _ => s!"The type of {declOf v d} depends on itself{over}. Write one of the types."
 
 /-- §2.1.1.2: who has the name of a `class_name` already. `d` is the class at the mark. -/
-def takenText (v : DeclView) (d : DeclId) (n : NameId) : String :=
+def takenText (v : About) (d : DeclId) (n : NameId) : String :=
   let who := (v.fact (.global n)).findSome? fun
     | .decl o =>
       if o == d then none
@@ -309,7 +314,7 @@ def takenText (v : DeclView) (d : DeclId) (n : NameId) : String :=
   s!"{if (Front.languageTypeOf n).isSome then ofLanguage else who.getD ofLanguage} Choose another class_name."
 
 /-- §2.2.2: a name that the class `c` has from a base class, which `also` leads to. -/
-def inheritedText (v : DeclView) (d : DeclId) (also : List Stand) (n : NameId) : String :=
+def inheritedText (v : About) (d : DeclId) (also : List Stand) (n : NameId) : String :=
   let from_ := (homesOf v also).head? <|> ((v.decl? d).bind (·.parent)).bind fun c => engineHome v c n
   match from_ with
   | some c => s!"{quoted c}, which this class extends, already has {nameOf v n}. Choose another name."
@@ -317,7 +322,7 @@ def inheritedText (v : DeclView) (d : DeclId) (also : List Stand) (n : NameId) :
 
 /-- §3.2.2: what to write where a type is missing. `n` is the name at the mark in the declaration
 `d`: that of `d`, or of one of its parameters. -/
-def needsTypeText (v : DeclView) (d : DeclId) (n : NameId) : String :=
+def needsTypeText (v : About) (d : DeclId) (n : NameId) : String :=
   match v.decl? d with
   | some e =>
     match e.params.find? (·.name == some n) with
@@ -329,7 +334,7 @@ def needsTypeText (v : DeclView) (d : DeclId) (n : NameId) : String :=
 
 /-- §3.1.1, §3.5: a value of the type `is` where one of the type `wants` is asked for. In a scene
 nobody can write a conversion. -/
-def mismatchText (v : DeclView) (inCode : Bool) (d : DeclId) (is wants : Ty) : String :=
+def mismatchText (v : About) (inCode : Bool) (d : DeclId) (is wants : Ty) : String :=
   let plain := s!"Expected {typeOf v wants}, found {typeOf v is}."
   if !inCode then plain
   else
@@ -344,7 +349,7 @@ def mismatchText (v : DeclView) (inCode : Bool) (d : DeclId) (is wants : Ty) : S
 /-! ## All of them -/
 
 /-- `d` is the declaration at the mark, or that has the body at the mark. -/
-def Issue.text (v : DeclView) (d : DeclId) (also : List Stand) : Issue → String
+def Issue.text (v : About) (d : DeclId) (also : List Stand) : Issue → String
   | .undeclared n => s!"{nameOf v n} is not declared here."
   | .undeclaredType n under =>
     match valueNamed v under d n with
@@ -400,7 +405,7 @@ def Issue.text (v : DeclView) (d : DeclId) (also : List Stand) : Issue → Strin
   | .laterCase n => s!"{nameOf v n} comes later in this enum. A number can only use the values before it."
   | .noValue => "This gives no value."
   | .untyped => "Nothing here tells what type this has. Write the type where it is stored."
-  | .noCommonType ts => s!"{listed (ts.map v.shownTy)} have no type in common. Write the type that is meant."
+  | .noCommonType ts => s!"{listed (ts.map (v.shownTy v.near))} have no type in common. Write the type that is meant."
   | .noOperator op l r => s!"{quoted (operatorText op)} does not take {typeOf v l} and {typeOf v r}."
   | .noUnary op t => s!"{quoted (unaryText op)} does not take {typeOf v t}."
   | .notTestable is target => s!"{typeOf v is} can never be {typeOf v target}."
@@ -414,8 +419,8 @@ def Issue.text (v : DeclView) (d : DeclId) (also : List Stand) : Issue → Strin
   | .namedArg n => s!"{nameOf v n} cannot be given by name here."
   | .unnamedField ns => s!"Write which field this is for: {listed (ns.map v.text)}, as in \"field = value\"."
   | .missingFields ns => s!"A value is missing for {listed (ns.map v.text)}."
-  | .overload ts true => s!"Several forms of this take {listed (ts.map v.shownTy)} equally well."
-  | .overload ts false => s!"No form of this takes {listed (ts.map v.shownTy)}."
+  | .overload ts true => s!"Several forms of this take {listed (ts.map (v.shownTy v.near))} equally well."
+  | .overload ts false => s!"No form of this takes {listed (ts.map (v.shownTy v.near))}."
   | .needsTypeArgs ns => s!"Nothing here tells {listed (ns.map v.text)}. Write the type arguments, as in \"make[int]()\"."
   | .abstractNew n => s!"{nameOf v n} is @abstract, so no object of it can be created."
   | .bindLengths =>
@@ -458,7 +463,7 @@ def Issue.text (v : DeclView) (d : DeclId) (also : List Stand) : Issue → Strin
   | .animationTarget => "An animation finds no node there in this scene."
 
 /-- What a scene or a resource names is in a script, and is repaired there or in the inspector. -/
-def Issue.savedText (v : DeclView) (at_ : Stand) (also : List Stand) (i : Issue) : String :=
+def Issue.savedText (v : About) (at_ : Stand) (also : List Stand) (i : Issue) : String :=
   match at_, i with
   | _, .override n why => why.savedText (nameOf v n)
   | _, .mismatch is wants => mismatchText v false ⟨0, 0⟩ is wants
@@ -476,7 +481,11 @@ where
     let home := match homesOf v also with | c :: _ => s!" in {quoted c}" | [] => ""
     s!"A scene can only {does} marked {what}. Add {what} to {nameOf v n}{home}."
 
-def Diag.text (v : DeclView) (d : Diag) : String :=
+def Diag.about (view : DeclView) (d : Diag) : About :=
+  { toDeclView := view, near := match d.at_ with | .code p => some p.piece.owner.file | _ => none }
+
+def Diag.text (view : DeclView) (d : Diag) : String :=
+  let v := d.about view
   match d.at_, d.issue with
   | .code ⟨.body ⟨_, .annotation _⟩, .name 0⟩, .undeclared n => s!"There is no annotation @{v.text n}."
   | .code ⟨.decl p, _⟩, .undeclared n =>
@@ -493,10 +502,11 @@ def Diag.text (v : DeclView) (d : Diag) : String :=
 
 /-- The other places that a report points to: those that its call has given, and the value of
 a name that is no type. -/
-def Diag.pointsTo (v : DeclView) (d : Diag) : List Stand :=
+def Diag.pointsTo (view : DeclView) (d : Diag) : List Stand :=
+  let v := d.about view
   match d.at_, d.issue with
   | .code p, .undeclaredType n under =>
-    d.also ++ ((valueNamed v under p.piece.owner n).bind (·.2)).toList.map fun m => .code (declPlace v m)
+    d.also ++ ((valueNamed v under p.piece.owner n).bind (·.2)).toList.map fun m => .code (declPlace view m)
   | _, _ => d.also
 
 /-- What stands at the places of `Diag.pointsTo`. -/

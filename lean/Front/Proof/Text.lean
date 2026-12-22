@@ -15,16 +15,20 @@ def lookup : Ty := .func true [int] [.builtin .string] (some (.cls (engine "Node
 
 /-! ## For reading: the same everywhere -/
 
-#guard legal.shownTy (.struct_ s []) = "Main.S"
-#guard legal.shownTy (itemOf int) = "Main.Stack[int].Item"
-#guard legal.shownTy (itemOf boxT) = "Main.Stack[T].Item"
-#guard legal.shownTy (.struct_ conversionError []) = "ConversionError"
-#guard legal.shownTy (.enum_ (.engine (some (nameOf "Node")) (nameOf "ProcessMode")) []) = "Node.ProcessMode"
-#guard legal.shownTy lookup = "async func(int, String = ..., ...Array[Node]) -> void"
-#guard legal.shownTy (.option lookup) = "(async func(int, String = ..., ...Array[Node]) -> void)?"
-#guard legal.shownTy (.dict (.builtin .bareArray) (.option (.option int))) = "Dictionary[Array, int??]"
-#guard legal.shown (.signal (some [nameOf "a", nameOf "n"]) [.builtin .int, .variant]) = "signal(a: int, n: Variant)"
-#guard legal.shown (.signal none [.builtin .int]) = "signal(int)"
+#guard legal.shownTy none (.struct_ s []) = "Main.S"
+#guard legal.shownTy none (itemOf int) = "Main.Stack[int].Item"
+#guard legal.shownTy none (itemOf boxT) = "Main.Stack[T].Item"
+-- What is said of the file itself has its types as it writes them.
+#guard legal.shownTy (some s.file) (.struct_ s []) = "S"
+#guard legal.shownTy (some s.file) (.array (itemOf int)) = "Array[Stack[int].Item]"
+#guard legal.shownTy (some conversionError.file) (.struct_ s []) = "Main.S"
+#guard legal.shownTy none (.struct_ conversionError []) = "ConversionError"
+#guard legal.shownTy none (.enum_ (.engine (some (nameOf "Node")) (nameOf "ProcessMode")) []) = "Node.ProcessMode"
+#guard legal.shownTy none lookup = "async func(int, String = ..., ...Array[Node]) -> void"
+#guard legal.shownTy none (.option lookup) = "(async func(int, String = ..., ...Array[Node]) -> void)?"
+#guard legal.shownTy none (.dict (.builtin .bareArray) (.option (.option int))) = "Dictionary[Array, int??]"
+#guard legal.shown none (.signal (some [nameOf "a", nameOf "n"]) [.builtin .int, .variant]) = "signal(a: int, n: Variant)"
+#guard legal.shown none (.signal none [.builtin .int]) = "signal(int)"
 
 /-! ## For writing: as short as the place lets it be -/
 
