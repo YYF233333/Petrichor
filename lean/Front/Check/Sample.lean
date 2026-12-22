@@ -1,5 +1,6 @@
 import Front.Check.Form
 import Front.Check.Fit
+import Language.Words
 
 /-
 For examples: names for the types of a test, and the code of one operation as an entry of
@@ -32,7 +33,7 @@ def weight : Ty → Emit.Weight
   | _ => {}
 
 def names : Names where
-  host c := match c with | .engine 0 => "Object" | .engine n => s!"Engine{n}" | .script d => s!"Script{d.file}_{d.path}"
+  host c := match c with | .engine n => Front.words.getD n.toNat s!"Engine{n}" | .script d => s!"Script{d.file}_{d.path}"
   decl d := if d == ⟨0, 0⟩ then "ConversionError" else s!"Script{d.file}_{d.path}"
   enum e := match e with | .script d => s!"Enum{d.file}_{d.path}" | _ => "Enum"
   param p := s!"X{p.idx}"
@@ -40,7 +41,6 @@ def names : Names where
   field n := s!"x{n}"
   weight
   parts _ := []
-  classes _ := .engine 0
   conversionError := .struct_ ⟨0, 0⟩ []
 
 /-- Parameters of the types, with their names. -/

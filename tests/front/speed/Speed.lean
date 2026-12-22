@@ -388,7 +388,6 @@ def nm (texts : Array String) : Names where
   field _ := "x"
   weight t := { owns := t matches .builtin .string }
   parts _ := []
-  classes _ := default
   conversionError := .void
 
 /-- What the outline of the generated file says, in its order: three members, two methods,

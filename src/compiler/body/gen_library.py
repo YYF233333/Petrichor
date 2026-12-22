@@ -52,7 +52,8 @@ BUILTINS = {
 LETTERS = ["X", "Y", "S", "U", "K", "V", "J", "P", "T", "R", "E", "B", "F"]
 # How the library writes a row for every signature.
 ANY_FUNCTION = "func(int) -> int"
-# A class of the engine, whose type the names have.
+# The classes of the engine that the library speaks of. Their names have fixed numbers
+# (src/compiler/language_gen.py).
 CLASSES = {"Object", "Node", "WeakRef", "Resource", "Script"}
 CAPS = {"Ord", "Default", "Native", "ToVariant", "NativeKey"}
 
@@ -105,7 +106,7 @@ def lean_type(text, letters):
     if text in BUILTINS:
         return f"(.builtin .{BUILTINS[text]})"
     if text in CLASSES:
-        return f"(N.engine \"{text}\")"
+        return f"(.cls (.engine Front.Word.«{text}») [])"
     # Any class or interface of a script, or enum: the caller says which.
     if text in ("script.C", "script.I", "script.E"):
         text = {"script.C": "T", "script.I": "S", "script.E": "E"}[text]
@@ -317,8 +318,7 @@ def at_samples(text, own):
     """A line of the library with the types of the check in it."""
     text = text.replace(ANY_FUNCTION, SAMPLES["F"][1])
     text = re.sub(r"\bscript\.E\b", SAMPLES["E"][1], re.sub(r"\bscript\.[CI]\b", "String", text))
-    text = re.sub(r"\b(%s)\b(?!\()" % "|".join(LETTERS), lambda m: own.get(m[1], SAMPLES.get(m[1], SAMPLE))[1], text)
-    return re.sub(r"\b(Node|WeakRef|Resource|Script)\b(?![.\w])", "Object", text)
+    return re.sub(r"\b(%s)\b(?!\()" % "|".join(LETTERS), lambda m: own.get(m[1], SAMPLES.get(m[1], SAMPLE))[1], text)
 
 
 def check(row, order):
@@ -361,6 +361,7 @@ def main():
     if gone := set(BY_HAND) - by_hand:
         fail(f"BY_HAND has rows that the library has not: {', '.join(sorted(gone))}")
     text = f"""import Front.Check.Row
+import Language.Words
 
 /- Written by src/compiler/body/gen_library.py from {source.relative_to(REPO).as_posix() if source.is_relative_to(REPO) else source.name}. Do not edit. -/
 
@@ -406,4 +407,5 @@ end Check.LibraryCheck
     print(f"{len(done)} rows of the library, {len(by_hand)} written by hand")
 
 
-main()
+if __name__ == "__main__":
+    main()
