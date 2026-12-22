@@ -1,0 +1,100 @@
+=== main.pet
+# §7.1.2: what connections, animations and synchronizers name.
+class_name Connected
+extends Node2D
+struct Hit:
+	var damage: int
+	var at_: Vector2
+@reflect func none():
+@reflect func one(x: bool):
+@reflect func text(x: String):
+@reflect func more(x: bool, y: int = 1):
+@reflect func rest(...xs: Array[bool]):
+@reflect func area(x: Area2D):
+@reflect func timer(x: Timer):
+@reflect func node(x: Node):
+@reflect func button(x: Button):
+@reflect func number(x: float):
+func closed():
+static func shared():
+@reflect signal hurt(amount: int)
+signal quiet
+var value: int
+@export var hit: Hit
+@export var place: Vector2
+func _ready():
+=== below.pet
+class_name BelowConnected
+extends Connected
+func one(x: bool, y: int = 1):
+=== main.tscn
+role entry
+node . Node2D main.pet
+	hit/damage = 1
+	hit/at_ = value Vector2
+node B Button
+node A Area2D
+node T Timer
+node L Node2D below.pet
+	hit/damage = 1
+	hit/at_ = value Vector2
+connect B pressed . none
+connect B pressed . one #! override
+connect B toggled . one
+connect B toggled . none #! override
+connect B toggled . none unbinds 1
+connect B toggled . none unbinds 2 #! override
+connect B toggled . text #! override
+connect B toggled . more
+connect B toggled . more binds [2]
+connect B toggled . more binds [2.0]
+connect B toggled . more binds ["a"] #! override
+connect B toggled . rest
+connect B pressed . button flags 18
+connect B pressed . area flags 18 #! override
+connect B toggled . button flags 18 unbinds 1
+connect A area_entered . area
+connect A area_entered . node
+connect A area_entered . timer #! override
+connect A area_shape_entered . none unbinds 4
+connect B pressed . closed #! not_by_name
+connect B pressed . shared #! not_by_name
+connect B pressed . missing #! no_member
+connect B pressed . value #! no_member
+connect B pressed . _ready
+connect B pressed T start
+connect B toggled T start #! override
+connect B missing . none #! no_member
+connect . hurt . number
+connect . hurt . one #! override
+connect . quiet . none #! not_by_name
+connect . closed . none #! no_member
+connect B toggled L one
+# Calls by name go by what the class above has opened.
+connect B toggled L one binds [1] #! override
+connect B pressed - none
+connect B pressed B hide
+property . "value" #! not_by_name
+property . "hit/damage"
+property . "hit/at_:x"
+property . "hit/at_:z" #! no_member
+property . "hit/missing" #! no_member
+property . "place:x"
+property . "place:x:y" #! no_member
+property . "position:y"
+property . "position:q" #! no_member
+property . "nobody"
+property - "position" #! animation_target
+method T start (1.5)
+method T start ("a") #! override
+method . number (1)
+method . one (1) #! override
+method . one () #! override
+method . closed () #! not_by_name
+method . nobody () #! no_member
+=== partial.tscn
+role entry partial
+node . Node2D
+connect . missing . none
+property - "position"
+method . nobody ()

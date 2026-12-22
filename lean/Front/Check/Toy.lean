@@ -243,6 +243,8 @@ structure Project where
   names : Array String
   lines : List (UInt32 × Line) := []
   paths : List (UInt32 × String) := []
+  /-- Those that are no scripts, for `Check.ToyScene`. -/
+  others : List (UInt32 × String × List Line) := []
   deriving Inhabited
 
 def Param.decl : Param → Front.ParamDecl
@@ -457,6 +459,9 @@ def read (text : String) (names : Array String) (first : UInt32 := 1) : Except S
     | none => part := part ++ [l]
   files := files ++ [(file, name, part)]
   for (f, path, ls) in files do
+    if !path.endsWith ".pet" then
+      p := { p with lines := p.lines ++ ls.map (f, ·), paths := p.paths ++ [(f, path)], others := p.others ++ [(f, path, ls)] }
+      continue
     let (ds, names) ← (readFile f ls p.names).mapError fun e => s!"{path}: {e}"
     p := { p with made := p.made ++ ds, names, lines := p.lines ++ ls.map (f, ·), paths := p.paths ++ [(f, path)] }
   return p

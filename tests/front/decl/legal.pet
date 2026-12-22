@@ -33,6 +33,8 @@ var h: Sorted[Node] #! lacks
 var i: Sorted[Holds] #! lacks
 var j: Kept[int]
 var k: Kept[Loop] #! lacks
+var l: PackedScene[Node2D]
+var m: PackedScene[Resource] #! not_below
 var n: Array[Pool[int]] #! not_below
 var o: func(Pool[int]) -> Zoo[Animal] #! not_below, not_below
 func p(x: Pool[int], y: Pool[Node]) -> Pool[Resource]: #! not_below, not_below

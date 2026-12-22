@@ -117,6 +117,23 @@ where
   groups : List (List String) :=
     [["authority", "any_peer"], ["call_remote", "call_local"], ["reliable", "unreliable", "unreliable_ordered"]]
 
+/-- What `@parent` or `@owner`, by its part and its name, says on the class `c` at `args`, or on the
+nearest one above that has it, with the place of the annotation. -/
+def marked (p : Part) (s : String) : Nat → DeclId → List View → J σ (Option (Ty × Place))
+  | 0, c, _ => .stop (.item (.cls c))
+  | k + 1, c, args => do
+    let some e ← decl? c | return none
+    match (← notes e).find? (·.1 == s) with
+    | some (_, _, j) =>
+      match ← .item (.type c p) with
+      | none => .stop (.item (.type c p))
+      | some t => return some ((t.subst ((← paramsAt c).zip args)).ty, noteAt c j)
+    | none =>
+      match ← .item (.base c) with
+      | none => .stop (.item (.base c))
+      | some ⟨.engine _, _⟩ => return none
+      | some ⟨.script b, as⟩ => marked p s k b (through (← paramsAt c) args as)
+
 /-- §2.5, §6.6.2.3: what `@parent(T)` and `@owner(T)` name can be a node, and is below what the classes
 above name there. -/
 def nodeOf_2_5 (d : DeclId) (i : Nat) (p : Part) (s : String) (arg : Expr) : J σ Unit := do
@@ -131,26 +148,15 @@ def nodeOf_2_5 (d : DeclId) (i : Nat) (p : Part) (s : String) (arg : Expr) : J �
     | .cls .. => if !(← below Δ t node) then .refuse (.notTestable node t) at_
     | .iface .. => .demand (Front.mayMeet Δ node t) (fun h => Front.mayMeet_no h) (.notTestable node t) at_
     | _ => .refuse (.notTestable node t) at_
-    match ← above (← walkBound) d ((← paramsAt d).map .param) with
+    match ← above with
     | some (u, there) => if !(← below Δ t u) then .refuse (.notBelow t u) at_ [.code there]
     | none => return
 where
-  /-- What the nearest class above says, with the place of its annotation. -/
-  above : Nat → DeclId → List View → J σ (Option (Ty × Place))
-    | 0, c, _ => .stop (.item (.cls c))
-    | k + 1, c, args => do
-      match ← .item (.base c) with
-      | none => .stop (.item (.base c))
-      | some ⟨.engine _, _⟩ => return none
-      | some ⟨.script b, as⟩ =>
-        let some o ← decl? b | return none
-        let args := through (← paramsAt c) args as
-        match (← notes o).find? (·.1 == s) with
-        | some (_, _, j) =>
-          match ← .item (.type b p) with
-          | none => .stop (.item (.type b p))
-          | some u => return some ((u.subst ((← paramsAt b).zip args)).ty, noteAt b j)
-        | none => above k b args
+  above : J σ (Option (Ty × Place)) := do
+    match ← .item (.base d) with
+    | none => .stop (.item (.base d))
+    | some ⟨.engine _, _⟩ => return none
+    | some ⟨.script b, as⟩ => marked p s (← walkBound) b (as.map plain)
 
 end
 

@@ -230,16 +230,21 @@ than doubt, so it is not handed on. -/
 
 /-- The same where `f` says what is wrong: why a method cannot override another. That can
 be something else after a repair, but it is the same error: one of that code. -/
-@[inline] def refuted (f : DeclView → Option (Issue × List Stand))
+@[inline] def refutedAt (f : DeclView → Option (Issue × List Stand))
     (no : ∀ {v w}, v.Mends w → ∀ x, f v = some x → ∃ y, f w = some y ∧ y.1.code = x.1.code)
-    (at_ : Place) : Judge σ Unit where
-  run v _ := (.ok (), (f v).toList.map fun x => ⟨x.1, .code at_, x.2⟩)
+    (at_ : Stand) : Judge σ Unit where
+  run v _ := (.ok (), (f v).toList.map fun x => ⟨x.1, at_, x.2⟩)
   known _ _ h := h
   quiet {v w s t} m _ := by
     intro d h
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp h
     obtain ⟨y, hy, k⟩ := no m x (Option.mem_toList.mp hx)
-    exact ⟨⟨y.1, .code at_, y.2⟩, by simp [hy], by simp [Diag.key, k]⟩
+    exact ⟨⟨y.1, at_, y.2⟩, by simp [hy], by simp [Diag.key, k]⟩
+
+/-- In code. -/
+@[inline] def refuted (f : DeclView → Option (Issue × List Stand))
+    (no : ∀ {v w}, v.Mends w → ∀ x, f v = some x → ∃ y, f w = some y ∧ y.1.code = x.1.code)
+    (at_ : Place) : Judge σ Unit := refutedAt f no (.code at_)
 
 /-- The answer of C++ to a fact. -/
 @[inline] def fact (f : Front.Fact) : Judge σ f.Ans where

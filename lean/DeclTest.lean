@@ -1,7 +1,8 @@
-import Front.Check.Toy
+import Front.Check.ToyScene
 import Front.Check.Legal
 import Front.Check.Decl.Omitted
 import Front.Check.Decl.Arguments
+import Front.Check.Scene
 import Front.Message
 import Std.Data.HashMap
 
@@ -28,6 +29,7 @@ structure World where
   engine : List Made
   names  : Array String
   paths  : List (UInt32 × String)
+  files  : List Toy.File := []
   byId   : Std.HashMap DeclId Made := {}
   under  : Std.HashMap DeclId (List DeclId) := {}
   deriving Inhabited
@@ -95,6 +97,15 @@ def named (d : DeclId) (n : NameId) : List DeclId :=
       else []
     | none => []
 
+/-- A class by its global name. -/
+def classNamed (s : String) : Option ClassRef :=
+  match w.made.find? fun m => m.decl.name == some (w.name s) && m.decl.parent.isNone && m.id.file != 0 with
+  | some m => some (.script m.id)
+  | none => if (w.hostClass (w.name s)).isSome then some (.engine (w.name s)) else none
+
+def saved (f : UInt32) : Option Saved :=
+  (w.files.find? fun x => x.number == f && !x.objects.isEmpty).map (·.saved w.paths w.classNamed)
+
 def fact : (f : Fact) → f.Ans
   | .text n => w.names.getD n.toNat ""
   | .name s => w.name s
@@ -113,10 +124,20 @@ def fact : (f : Fact) → f.Ans
   | .hostNames (.engine n) => match w.hostClass n with
     | some m => (w.engine.filter (·.decl.parent == some m.id)).filterMap (·.decl.name)
     | none => []
+  | .hostMember (.builtin .vector2) n =>
+    if [w.name "x", w.name "y"].contains n then
+      some (none, .prop (.builtin .float) (some (.builtin .float)) none none none none)
+    else none
   | .hostMember (.cls (.engine c)) n => (w.hostFind c n).map fun (o, m) => (some (.engine o), m)
   | .resource _ p => match w.paths.find? (·.2 == p) with
-    | some (f, _) => .script (.script ⟨f, 0⟩)
+    | some (f, _) =>
+      match (w.saved f).bind (·.objects.head?) with
+      | some o => if o.path.isSome then .scene (some (o.cls.script.getD (.engine o.cls.native))) else .other o.cls.native
+      | none => .script (.script ⟨f, 0⟩)
     | none => .missing
+  | .saved f => w.saved f
+  | .autoloads => w.files.flatMap fun f => f.autoloads.map fun (_, name, path) =>
+      { name, resource := .script (.script ⟨Toy.fileOf w.paths path, 0⟩), global := true }
   | f => (inferInstance : Inhabited f.Ans).default
 
 def view (known : Known) : DeclView where
@@ -147,7 +168,7 @@ def items : List Item :=
     let d := m.id
     (if m.decl.kind == .const && !m.decl.typed then .alias d none :: classes.map fun c => .alias d (some c.id) else []) ++
     (match m.decl.kind with
-      | .cls => [.base d, .cls d]
+      | .cls => [.base d, .cls d, .required d]
       | .iface => [.iface d]
       | .case => [.const d]
       | _ => []) ++
@@ -176,6 +197,17 @@ def header (v : DeclView) (i : Item) (s : i.Source) : i.Ans × List Out.Diag :=
   match v.header? i s with
   | some (a, r) => (a, r.errors.map fun (n, why) => Out.ofWhy (.decl i.owner) n why)
   | none => (default, [])
+
+/-- The variables of a class and the ones above that begin empty (§5.1.2). -/
+def empty (v : DeclView) : Nat → DeclId → List DeclId
+  | 0, _ => []
+  | k + 1, c =>
+    ((w.members c).filter fun m => (v.decl? m).any fun e =>
+      e.kind == .var && !e.static && !e.init && !v.marked e "late" && !v.marked e "onready" &&
+        (v.item (.type m .value)).any fun t => !Front.mayHave (v.env c) .default t.ty v) ++
+    match v.item (.base c) with
+    | some ⟨.script b, _⟩ => empty v k b
+    | _ => []
 
 /-- The call for an item, with what it reports. -/
 def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
@@ -213,6 +245,8 @@ def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
   | .legal d =>
     let a := solveLegal v d m.source
     (a.ans, a.diags)
+  -- No `_init` of the examples has a body, so none fills anything.
+  | .required c => (w.empty v v.walkBound c, [])
   | _ => (default, [])
 
 def known : Known := Id.run do
@@ -248,8 +282,35 @@ def arguments (m : Made) : Out.Judge Unit Unit := .each <|
     | _ => none) ++
   (m.wants w).map fun (p, i, x) => nodeOf_2_5 m.id i p (if p == .parent then "parent" else "owner") x
 
+def _root_.Check.Toy.File.own (f : Toy.File) : Own where
+  object i := !(f.objects[i]?).any (·.inner)
+  parent i := !(f.objects[i]?).any (·.below)
+  given i key := !(f.objects[i]?).any (·.given.any fun (_, k, _, inner) => k == key && inner)
+  connection i := !(f.connections[i]?).any (·.inner)
+  use i := !(f.uses[i]?).any (·.inner)
+
+def savedReports (v : DeclView) : List Out.Diag :=
+  (savedOut v none).diags ++ w.files.flatMap fun f => (savedOut v (some f.number) f.own).diags
+
+/-- What the names in the files mean: the line, the part of the text, and the name of the declaration. -/
+def savedNames (v : DeclView) : List (Nat × String × String) :=
+  w.files.flatMap fun f => (savedOut v (some f.number) f.own).uses.map fun u =>
+    let text := f.nameAt u.spot
+    let part := match u.cut with
+      | some (a, b) => (text.toUTF8.extract a.toNat b.toNat)
+      | none => ((text.splitOn ":").headD "").toUTF8
+    let name := match u.symbol with | .decl d => ((v.decl? d).bind (·.name)).map (v.fact <| .text ·) | _ => none
+    (f.line u.spot, String.fromUTF8! part, name.getD "")
+
+/-- The file and line of a report. -/
+def standsAt : Out.Stand → Option (UInt32 × Nat)
+  | .code p => some (w.line p)
+  | .saved f s => ((w.files.find? (·.number == f)).map (·.line s)).map (f, ·)
+  | .autoload n => w.files.findSome? fun f =>
+      (f.autoloads.find? (w.name ·.2.1 == n)).map fun (l, _, _) => (f.number, l)
+
 def reports (v : DeclView) : List Out.Diag :=
-  w.made.flatMap fun m =>
+  w.savedReports v ++ w.made.flatMap fun m =>
     if m.id.file == 0 then [] else
     let own := w.items.filter fun i => i.owner == m.id && !(i matches .alias _ (some _))
     own.flatMap (fun i => (w.work v m i).2) ++ ((declaration m.id m.decl m.source).run v ()).2 ++
@@ -266,26 +327,37 @@ def right (base : World) (show_ : Bool) (path : System.FilePath) : IO Bool := do
   | .error e => IO.println s!"FAIL {file}: {e}"; return false
   | .ok p =>
     let made := base.made ++ p.made
+    let mut names := p.names
+    let mut files := []
+    for (f, path, ls) in p.others do
+      match Toy.readScene f ls names with
+      | .error e => IO.println s!"FAIL {file} {path}: {e}"; return false
+      | .ok (x, ns) =>
+        names := ns
+        files := files ++ [x]
     let w : World := { base with
-      made, names := p.names, paths := p.paths
+      made, names, paths := p.paths, files
       byId := made.foldl (fun t m => t.insert m.id m) {}
       under := made.foldr (fun m t => match m.decl.parent with | some q => t.insert q (m.id :: t.getD q []) | none => t) {} }
     let v := w.view w.known
-    let found := (w.reports v).filterMap fun d => match d.at_ with
-      | .code at_ => some (w.line at_, d)
-      | _ => none
+    let found := (w.reports v).filterMap fun d => (w.standsAt d.at_).map (·, d)
     let mut good := true
+    for (line, part, name) in w.savedNames v do
+      if show_ then IO.println s!"{file}:{line} names {part}"
+      if part != name then
+        good := false
+        IO.println s!"FAIL {file}:{line} {part} is not the name of {name}"
     for (f, l) in p.lines do
       let here := (found.filter (·.1 == (f, l.number))).map (·.2)
       let codes := (here.map (·.issue.code)).mergeSort
       if show_ then
         for d in here do
-          let also := d.also.filterMap fun | .code p => some s!"{(w.line p).2}" | _ => none
-          IO.println s!"{file}:{l.number} {d.issue.code}: {d.issue.text v}{if also.isEmpty then "" else s!" (see {", ".intercalate also})"}"
+          let also := d.also.filterMap fun s => (w.standsAt s).map fun (_, l) => s!"{l}"
+          IO.println s!"{file}:{l.number} {d.issue.code}: {d.text v}{if also.isEmpty then "" else s!" (see {", ".intercalate also})"}"
       if codes != l.wants.mergeSort then
         good := false
         IO.println s!"FAIL {file} {(p.paths.lookup f).getD ""}:{l.number}\n  wants {l.wants.mergeSort}, has {codes}"
-        for d in here do IO.println s!"    {d.issue.text v}"
+        for d in here do IO.println s!"    {d.text v}"
     return good
 
 def prelude : String :=
