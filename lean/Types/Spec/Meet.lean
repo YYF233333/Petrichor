@@ -132,10 +132,18 @@ inductive Declares (H : Hier) (n : NameId) : Ty → Member → Prop where
       H.iface? i = some e → n ∈ H.memberNames (.iface i) → H.member? (.iface i) n = some m →
       Declares H n (.iface i args) { m with kind := m.kind.subst (.of e.typeParams args) }
 
-/-- `s` or something above it says `m` about the name `n`, in the declaration
-`u`. -/
+/-- What the declaration `u`, at or above `s`, says about names counts between
+`s` and another type (03:43): `u` is an interface, or a script class at or
+above `s` has it. An engine class by itself asks for nothing, since a script
+can sit on an object of a more derived class than the one it extends, and its
+members do not stand for those of that class. -/
+def Asks (H : Hier) (Δ : Env) (s u : Ty) : Prop :=
+  Sub H Δ s u ∧ ((∃ i as, u = .iface i as) ∨
+    ∃ c as, Sub H Δ s (.cls (.script c) as) ∧ Sub H Δ (.cls (.script c) as) u)
+
+/-- `s` asks for the member `m` under the name `n`, in the declaration `u`. -/
 def Demands (H : Hier) (Δ : Env) (n : NameId) (s u : Ty) (m : Member) : Prop :=
-  Sub H Δ s u ∧ Declares H n u m
+  Asks H Δ s u ∧ Declares H n u m
 
 /-- No class below can give another member for this one: every member of a
 class except an instance method that may be overridden (02:210, 02:66). What
@@ -178,18 +186,21 @@ inductive OneFor (H : Hier) (Δ : Env) (ks : List MemberKind) : Prop where
       OneFor H Δ ks
 
 /-- One object can have what `s` and what `t` ask for (03:42-44). It says
-nothing about whether the project has a class that does. -/
+nothing about whether the project has a class that does. Members matter only
+where one side asks through an interface: two script classes that both hold of
+an object lie on one chain, and the lower one overrides legally. -/
 structure Compatible (H : Hier) (Δ : Env) (s t : Ty) : Prop where
   bases : BasesAndRootsMeet H Δ s t
-  /-- A fixed member has to do what the other side asks of its name. A
-  constant, a static member or a nested type asks for nothing on the
-  object, so two of the same name do not matter. -/
-  fixed : ∀ n u m v k,
-    (Demands H Δ n s u m ∧ Demands H Δ n t v k ∨ Demands H Δ n t u m ∧ Demands H Δ n s v k) →
-    IsFixed u m → u ≠ v → k.kind ≠ .other → m.pub = true ∧ Fulfils H Δ m.kind k.kind
-  /-- If both sides ask for a name and no member is fixed, one member can do
-  everything that is asked. -/
+  /-- A fixed member has to do what an interface on the other side asks of its
+  name. -/
+  fixed : ∀ n u m i as k,
+    (Demands H Δ n s u m ∧ Demands H Δ n t (.iface i as) k ∨
+      Demands H Δ n t u m ∧ Demands H Δ n s (.iface i as) k) →
+    IsFixed u m → m.pub = true ∧ Fulfils H Δ m.kind k.kind
+  /-- If both sides ask for a name, one of them through an interface, and no
+  member is fixed, one member can do everything that is asked. -/
   open_ : ∀ n u m v k, Demands H Δ n s u m → Demands H Δ n t v k →
+    ((∃ i as, u = .iface i as) ∨ ∃ i as, v = .iface i as) →
     (∀ w j, Demands H Δ n s w j ∨ Demands H Δ n t w j → ¬ IsFixed w j) →
     ∃ ks, OneFor H Δ ks ∧ ∀ q, q ∈ ks ↔ ∃ w j, (Demands H Δ n s w j ∨ Demands H Δ n t w j) ∧ q = j.kind
 

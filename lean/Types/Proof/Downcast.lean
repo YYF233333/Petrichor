@@ -50,8 +50,8 @@ for names whose methods have no type parameters of their own. `one` is the
 member that a class at or below `t` has for a name that `t` leaves open. -/
 structure Overrides (H : Hier) (Δ : Env) (t : Ty) : Prop where
   /-- Nothing below redeclares a fixed member, and it serves the interfaces. -/
-  fixed : ∀ n u m v k, Demands H Δ n t u m → Demands H Δ n t v k → IsFixed u m → u ≠ v →
-    k.kind ≠ .other → m.pub = true ∧ Fulfils H Δ m.kind k.kind
+  fixed : ∀ n u m i as k, Demands H Δ n t u m → Demands H Δ n t (.iface i as) k → IsFixed u m →
+    m.pub = true ∧ Fulfils H Δ m.kind k.kind
   one : ∀ n, (∀ w j, Demands H Δ n t w j → ¬ IsFixed w j) →
     (∃ F f, F.typeParams = [] ∧ ShapedTy H Δ F.sig.raw ∧ ∀ w j, Demands H Δ n t w j → Fulfils H Δ (.method F f) j.kind) ∨
     (∃ v, ShapedTy H Δ v ∧ ∀ w j, Demands H Δ n t w j → Fulfils H Δ (.prop v (some v)) j.kind) ∨
@@ -68,17 +68,18 @@ structure Overrides (H : Hier) (Δ : Env) (t : Ty) : Prop where
 theorem compatible_of_sub {H : Hier} (wf : Shaped H) {Δ : Env} (hΔ : ShapedEnv H Δ)
     (ok : BasesOk H Δ) {s t : Ty} (w : ShapedTy H Δ t) (h : Sub H Δ t s)
     (L : Overrides H Δ t) : Compatible H Δ s t := by
-  have down {n u m} (d : Demands H Δ n s u m) : Demands H Δ n t u m := ⟨h.trans d.1, d.2⟩
+  have down {n u m} (d : Demands H Δ n s u m) : Demands H Δ n t u m :=
+    ⟨⟨h.trans d.1.1, d.1.2.imp id fun ⟨c, as, a, b⟩ => ⟨c, as, h.trans a, b⟩⟩, d.2⟩
   refine ⟨⟨.of_sub wf hΔ ok w h, ?_⟩, ?_, ?_⟩
   · rintro r q rfl rfl
     obtain ⟨a, e, k⟩ := below_scene h r rfl
     cases e
     cases w with | packedScene w => exact .of_sub wf hΔ ok w k
-  · intro n u m v k hd
+  · intro n u m i as k hd
     rcases hd with ⟨a, b⟩ | ⟨a, b⟩
-    · exact L.fixed n u m v k (down a) b
-    · exact L.fixed n u m v k a (down b)
-  · intro n u m v k _ _ nf
+    · exact L.fixed n u m i as k (down a) b
+    · exact L.fixed n u m i as k a (down b)
+  · intro n u m v k _ _ _ nf
     obtain ⟨ks, hks⟩ := L.finite n
     have nf : ∀ w j, Demands H Δ n t w j → ¬ IsFixed w j := fun w j d => nf w j (.inr d)
     refine ⟨ks, ?_, fun q => (hks q).trans ?_⟩

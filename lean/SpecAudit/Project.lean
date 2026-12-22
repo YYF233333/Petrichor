@@ -26,7 +26,7 @@ abbrev Node := eng 4
 abbrev Node2D := eng 5
 abbrev Control := eng 6
 abbrev Button := eng 7
-/-- `class MyCtrl extends Control` with `const MODE`. -/
+/-- `class MyCtrl extends Control` with `const MODE` and `var text: int`. -/
 abbrev MyCtrl := scr 10
 /-- `class S extends Node`. -/
 abbrev S := scr 11
@@ -67,7 +67,8 @@ def linkOf (d : DeclId) (tail : Ty) : EnumEntry where
   typeParams := [par d 0]
   cases := .payload [(1, []), (2, [(3, pOf d 0), (4, tail)])]
 
-/-- `MODE` is name 50; `Button` has a constant of that name too. -/
+/-- `MODE` is name 50 and `text` 51. `Button` has a constant and a property of
+these names too, and its `text` is a `String`. -/
 def H : Hier where
   objectId := 0
   refCountedId := 1
@@ -104,8 +105,12 @@ def H : Hier where
     | ⟨1, 42⟩, 73 => some 1
     | ⟨1, 42⟩, 74 => some 2
     | _, _ => none
-  memberNames := fun | .cls (.engine 7) | .cls (.script ⟨1, 10⟩) => [50] | _ => []
-  member? := fun _ n => if n = 50 then some ⟨true, .other⟩ else none
+  memberNames := fun | .cls (.engine 7) | .cls (.script ⟨1, 10⟩) => [50, 51] | _ => []
+  member? := fun
+    | _, 50 => some ⟨true, .other⟩
+    | .cls (.engine _), 51 => some ⟨true, .prop str (some str)⟩
+    | _, 51 => some ⟨true, .prop int (some int)⟩
+    | _, _ => none
   declCount := 8
 
 end SpecAudit

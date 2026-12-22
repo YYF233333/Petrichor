@@ -72,14 +72,25 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard !canMeet G [] (.cls (.script (did 221)) []) (Itf 205)
 -- Its method may be overridden, the engine's may not.
 #guard canMeet G [] (.cls (.script (did 222)) []) (Itf 200)
-#guard canMeet G [] (eng 40) (Itf 200)
-#guard !canMeet G [] (eng 40) (Itf 201)
+#guard canMeet G [] (.cls (.script (did 223)) []) (Itf 200)
+#guard !canMeet G [] (.cls (.script (did 223)) []) (Itf 201)
+-- An engine class asks for nothing by name: a script on the object may.
+#guard canMeet G [] (eng 40) (Itf 201)
+#guard canMeet G [] Button (Itf 211)
+#guard !canMeet G [] (.cls (.script (did 224)) []) (Itf 211)
+#guard canMeet G [] (.cls (.script (did 224)) []) (Itf 212)
+#guard !canMeet G (with_ [] [.cls ⟨.engine 7, []⟩, .iface ⟨did 211, []⟩]) tx (Itf 212)
+#guard canMeet G (with_ [] [.cls ⟨.engine 7, []⟩, .iface ⟨did 212, []⟩]) tx (Itf 212)
+-- Nor do two classes: `var text: int` here, `text: String` there.
+#guard canMeet G [] MyCtrl Button
 
 -- Members that the verdict does not need are not asked for.
 #guard canMeet NoMembers [] MyCtrl Control
 #guard canMeet NoMembers [] Control MyCtrl
 #guard !canMeet NoMembers [] Node2D Control
 #guard canMeet NoMembers [] A I
+#guard canMeet NoMembers [] MyCtrl Button
+#guard canMeet NoMembers [] Button (Itf 211)
 #guard canMeet NoMembers [] (Itf 200) (Itf 205)
 
 #eval CheckTotal.assertCleanClosure

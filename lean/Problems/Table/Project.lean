@@ -66,7 +66,11 @@ def members : OwnerRef → List (NameId × Member)
   | .cls (.script ⟨1, 221⟩) => [(2, prop int true false)]
   | .cls (.script ⟨1, 222⟩) => [(1, method [int])]
   | .cls (.engine 40) => [(1, ⟨true, .method ⟨[], ⟨false, [], [], none, .void⟩⟩ true⟩)]
-  | .cls (.engine 7) | .cls (.script ⟨1, 10⟩) => [(50, ⟨true, .other⟩)]
+  | .cls (.script ⟨1, 10⟩) => [(50, ⟨true, .other⟩), (51, prop int)]
+  -- `Button` has a property `text: String`
+  | .cls (.engine 7) => [(50, ⟨true, .other⟩), (51, prop str)]
+  | .iface ⟨1, 211⟩ => [(51, prop int)]
+  | .iface ⟨1, 212⟩ => [(51, prop str)]
   | _ => []
 
 /-- `struct Wide_i: var a: Wide_(i+1); var b: Wide_(i+1)`, 40 deep. A search
@@ -90,8 +94,11 @@ def G : Hier := { H with
           implements := [⟨did 232, [pOf (did 230) 0]⟩], depth := 2 }
     | .script ⟨1, 231⟩ => some { base := some ⟨.script (did 230), [int]⟩, depth := 3 }
     | .script ⟨1, 233⟩ | .script ⟨1, 234⟩ => some { base := some ⟨.script (did 230), [I]⟩, depth := 3 }
+    -- Script classes that add nothing to the engine's class 40, and to `Button`
+    | .script ⟨1, 223⟩ => some { base := some ⟨.engine 40, []⟩, depth := 3 }
+    | .script ⟨1, 224⟩ => some { base := some ⟨.engine 7, []⟩, depth := 4 }
     | .script ⟨1, n⟩ =>
-      if 220 ≤ n ∧ n ≤ 224 then some { base := some ⟨.engine 4, []⟩, depth := 2 }
+      if 220 ≤ n ∧ n ≤ 222 then some { base := some ⟨.engine 4, []⟩, depth := 2 }
       else H.cls? (.script ⟨1, n⟩)
     | c => H.cls? c
   iface? := fun
@@ -121,8 +128,9 @@ def spin : Nat → Nat → Nat
 def late {α : Type} (a : α) (seed : UInt32) : Option α :=
   if spin 10000000000 seed.toNat = 0 then none else some a
 
-/-- Members are never needed where one type is below the other, nor where the
-bases already exclude each other or no name is common. -/
+/-- Members are never needed where one type is below the other, where no
+interface takes part, where the bases already exclude each other, or where no
+name is common. -/
 def NoMembers : Hier := { G with member? := fun _ n => late (prop int) n }
 
 /-- `struct Early: var a: Task[int]; var b: ...`. -/

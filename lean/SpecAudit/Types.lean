@@ -87,6 +87,8 @@ theorem signal_eq_variant : Eqable H [] ⟨true⟩ {} Sig .variant ∧ ¬ Eqable
   | texts h => cases h
   | objects h => exact h
   | variantRight h => exact private_signal h
+  | bareLeft h => cases h
+  | bareRight h => cases h
 
 /-! ## Capabilities of recursive declarations (03:312) -/
 
@@ -174,18 +176,9 @@ theorem above {Δ : Env} {c : ClassRef} {t : Ty} (hc : c ∈ [.engine 5, .engine
       refine ⟨_, _, rfl, rfl, rfl, rfl, ?_⟩ <;> intro b hb <;>
       first | (cases hb; done) | (cases hb; exact ⟨by simp [chain, did, ClassApp.ty, scr, eng], rfl⟩)
 
-theorem only_constants {n : NameId} {u : Ty} {m : Member} (h : Declares H n u m) :
-    m.kind = .other ∧ ∃ c as, u = .cls c as := by
-  cases h with
-  | cls hc _ hm =>
-    simp only [H] at hm
-    split at hm <;> cases hm
-    exact ⟨rfl, _, _, rfl⟩
-  | iface _ hn => simp [H] at hn
-
 /-- Classes whose chains have the same engine classes in one line, and one
-script class at most, are compatible in this project: its members are
-constants. -/
+script class at most, are compatible, whatever members they have: no interface
+asks for one. -/
 theorem compatible {Δ : Env} {c d : ClassRef}
     (hc : c ∈ [.engine 5, .engine 7, .script (did 10), .script (did 11)])
     (hd : d ∈ [.engine 5, .engine 7, .script (did 10), .script (did 11)])
@@ -195,6 +188,9 @@ theorem compatible {Δ : Env} {c d : ClassRef}
   have bare {c : ClassRef} {c' as} (h : .cls c' as ∈ chain c) : as = [] := by
     unfold chain at h
     split at h <;> simp [eng, scr] at h <;> grind
+  have none {c : ClassRef} {i as} : .iface i as ∉ chain c := by
+    unfold chain
+    split <;> simp [eng, scr]
   refine ⟨⟨⟨fun m as n bs h h' => ?_, fun m as n bs h h' => ?_⟩, by rintro _ _ ⟨⟩⟩, ?_, ?_⟩
   · have h := above hc h
     have h' := above hd h'
@@ -205,11 +201,14 @@ theorem compatible {Δ : Env} {c d : ClassRef}
     cases bare h; cases bare h'
     cases s m n h h'
     exact .inl (.refl _)
-  · intro n u m v k h _ _ hk
-    rcases h with ⟨_, h⟩ | ⟨_, h⟩ <;> exact absurd (only_constants h.2).1 hk
-  · intro n u m v k h _ no
-    obtain ⟨km, c, as, rfl⟩ := only_constants h.2
-    exact absurd ⟨⟨c, as, rfl⟩, by simp [km]⟩ (no _ _ (.inl h))
+  · intro n u m i as k h
+    rcases h with ⟨_, h⟩ | ⟨_, h⟩
+    · exact absurd (above hd h.1.1) none
+    · exact absurd (above hc h.1.1) none
+  · intro n u m v k h h' i
+    rcases i with ⟨i, as, rfl⟩ | ⟨i, as, rfl⟩
+    · exact absurd (above hc h.1.1) none
+    · exact absurd (above hd h'.1.1) none
 
 /-- Below `Button`, and below `Node2D`, the engine's classes lie on one line. -/
 theorem line {Δ : Env} {c : ClassRef} (hc : c = .engine 7 ∨ c = .engine 5) {s t : Ty}
@@ -232,16 +231,50 @@ theorem line {Δ : Env} {c : ClassRef} (hc : c = .engine 7 ∨ c = .engine 5) {s
       | exact .inl (by first | assumption | exact node2d.trans node)
       | exact .inr (by first | assumption | exact node2d.trans node)
 
-/-- `x as Button` for `x: MyCtrl` is legal (03:47), although both classes
-declare a constant `MODE`. -/
+/-- `x as Button` for `x: MyCtrl` is legal (03:43, 03:47), although both classes
+declare a constant `MODE`, and `text` with different types. -/
 theorem ctrl_as_button : CastsTo H [] MyCtrl Button (.option Button) := by
   have n : ¬ Keeps H [] MyCtrl Button := fun h => by
     have := above (by simp) (h.sub_of_object trivial)
     simp [chain, did, scr, eng] at this
-  refine .tested rfl (.inr n) (.objects trivial trivial (.inr (.inr ?_)))
+  refine .tested trivial (.inr n) (.objects trivial trivial (.inr (.inr ?_)))
   refine compatible (by simp) (by simp) (fun m n h h' => line (.inl rfl) ?_ h') (fun m n h h' => ?_)
   · simp [chain, eng, scr, did] at h ⊢; grind
   · simp [chain, eng] at h'
+
+/-- `n is X` in `func first[X: Node](ns: Array[Node])`, and not for a parameter
+that could stand for `int?` (03:31). -/
+theorem param_target : CastsTo H [⟨X, { uppers := [.cls ⟨.engine 4, []⟩] }⟩] Node (.param X)
+      (.option (.param X)) ∧
+    ∀ s r, ¬ CastsTo H [⟨X, { caps := [.native] }⟩] s (.param X) r := by
+  have o : IsObject [⟨X, { uppers := [.cls ⟨.engine 4, []⟩] }⟩] (.param X) := ⟨_, rfl, by simp⟩
+  refine ⟨.tested o (.inr fun k => ?_) (.objects trivial o ?_), fun s r h => ?_⟩
+  · have k := k.sub_of_object o
+    have := closed (L := [Node, Obj]) (fun t m => ?_) k (.head _)
+    · simp [eng] at this
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+      rcases m with rfl | rfl <;> refine ⟨_, _, rfl, rfl, rfl, rfl, ?_⟩ <;> intro b hb <;>
+        first | (cases hb; done) | (cases hb; exact ⟨by simp [ClassApp.ty, eng], rfl⟩)
+  · exact .inr (.inl (.param (u := .cls ⟨.engine 4, []⟩) rfl (by simp)))
+  · have no : ¬ IsTarget [⟨X, { caps := [.native] }⟩] (.param X) := by
+      rintro ⟨b, e, n⟩; cases e; exact n rfl
+    cases h with
+    | sure t => exact no t
+    | tested t => exact no t
+
+/-- A bare `Array` compares with an `Array[int]`, which goes to it, and not
+with an `Array[Pair[int, int]]`, which does not (03:245). -/
+theorem bare_eq : Eqable H [] {} {} (.array int) (.builtin .bareArray) ∧
+    ¬ Eqable H [] {} {} (.array (Pair int int)) (.builtin .bareArray) := by
+  refine ⟨.bareRight (.array (has_one (by simp) rfl (has_yes (by simp) rfl))), fun h => ?_⟩
+  cases h with
+  | numbers h => cases h
+  | texts h => cases h
+  | objects h => exact h
+  | bareLeft h => cases h
+  | bareRight h =>
+    cases h with
+    | array h => exact not_has_no rfl (has_part (Q := .elem) h rfl (.head _))
 
 /-- `X: S & Node2D` with a script class and an engine class that both extend
 `Node` is a legal list of parameters (03:42). -/

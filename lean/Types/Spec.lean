@@ -31,12 +31,13 @@ point; the definitions cite chapter:line.
   §3.1.1            S ⇒ T and its rule            Conv, ConvKind, Widens, ToHost
   §3.1.2            Variant(e), Array(e), ...     Encodes
   §3.1.3, table     type of `e as T`              CastsTo
-  §3.1.3-1          object types that exclude     CanMeet, Compatible, BasesMeet, OneFor
+  §3.1.3            what may follow `is`          IsTarget
+  §3.1.3-1          object types that exclude     CanMeet, Compatible, BasesMeet, Asks, OneFor
   §3.1.3-1          common bounds                 HasUpper, HasLower
   §3.1.3-3          views of bare containers      Testable, Labels
   §3.2.1            building for a target         Fits
   §3.2.3            common type                   Common, Inside
-  §3.5.1            `==`, `<`                     EqNone, Eqable, Orderable
+  §3.5.1            `==`, `<`                     EqNone, Eqable, GoesBare, Orderable
   §3.6.1            capabilities                  Facet, Hier.asks, Needs, Has
   §3.6.2            finite values                 Finite
   §6.1.1, §6.1.2    crossing, shared keys         Hier.asks .native .elem .key, Builtin.hostKey,

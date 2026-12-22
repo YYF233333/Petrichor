@@ -80,7 +80,13 @@ def eq (s t : Ty) (Δ : Env := []) : Bool := eqable G Δ {} {} s t
 #guard eq Button A
 #guard eq (opt Node) I
 #guard !eq (arr int) (arr flt)
-#guard !eq (arr int) bareArr
+#guard eq (arr int) bareArr
+#guard eq bareArr (opt (arr int))
+#guard !eq (arr (Pair int int)) bareArr
+#guard !eq (.builtin .packedInt32Array) bareArr
+#guard eq (.dict str int) (.builtin .bareDict)
+#guard !eq (.dict var int) (.builtin .bareDict)
+#guard !eq (.dict str int) bareArr
 #guard eq (arr int) var
 #guard eq var (opt int)
 #guard !eq var (Pair int int)
@@ -140,7 +146,13 @@ def as (s t : Ty) (Δ : Env := []) : Option Ty := castsTo G Δ s t
 #guard as (scene Node) (scene Node2D) = some (opt (scene Node2D))
 #guard as (scene Control) (scene Node2D) = none
 #guard as bareFn (fn [int]) = some (opt (fn [int]))
-#guard as Node tx (with_ [] isNode) = none
+#guard as Node tx (with_ [] isNode) = some (opt tx)
+#guard as tx tx (with_ [] isNode) = some tx
+#guard as var tx (with_ [] isNode) = some (opt tx)
+#guard as Node2D tx (with_ [] isNode) = some (opt tx)
+#guard as Res tx (with_ [] isNode) = none
+#guard as var tx (with_ [.native]) = none
+#guard as tx tx (with_ [.nativeKey]) = none
 #guard as tx Button (with_ [] isNode) = some (opt Button)
 #guard as tx int (with_ []) = none
 
