@@ -118,7 +118,9 @@ inductive Kind where
   | ticket (a : TyId)
   /-- `Seg[W]`, any number of `W`s. -/
   | seg (w : TyId)
-  /-- `Unowned[C]`: a reference to `C`'s object that does not keep it alive. -/
+  /-- `Unowned[C]`: a reference to `C`'s object that does not keep it alive. No
+  theorem says that the object is there where one is used (`CoreK/Statement.lean`):
+  whoever takes one has to look. -/
   | unowned (c : TyId)
   /-- `&A`. -/
   | ref (a : TyId)
@@ -758,7 +760,9 @@ def Ctx.lentTo (cx : Ctx) (b n : Nat) (tb : Block) (args : Array Atom) (j : Nat)
 
 /-- Variable `x`, carried into block `tb`, number `t`, does not rest on a name that
 the block gives to another value. It may rest on a holding that is gone: then no
-use of it is live. -/
+use of it is live. The proof of theorem 1 needs this rule. No program is known that
+only this one refuses: on every path from the start the name is defined before `x`,
+so the block that defines it is entered before `x` is there to be carried. -/
 def Ctx.lenderStays (cx : Ctx) (t : Nat) (tb : Block) (args : Array Atom) (x : VarId) : Bool :=
   match cx.lender x with
   | some (.held z) => (match siteOf cx.ds z with
