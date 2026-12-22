@@ -80,7 +80,12 @@ so.
 A slot that gets an `int` and a `float` is a `Variant`, on which no arithmetic
 is legal, since `5` would turn into `5.0`. That is frequent, and only a person
 can decide it, so the report shows such a slot with every place that a value
-comes from. -/
+comes from.
+
+A value that the host cannot hold, such as an `Array[int?]`, goes into no
+`Variant` and no bare container either (03:23). Where its slot ends as one of
+these, or it is put into a bare container, the delivered text has an error at
+that place, and the report shows it. -/
 inductive Fact (S : Type) where
   /-- A value goes in at `p`: an assignment, an argument, a `return`, a default
   value, an item of a literal, an argument of `append`, the right side of
@@ -229,8 +234,12 @@ inductive Takes (H : Hier) : Ty → Ty → Prop where
   | keeps {s t : Ty} : Keeps H [] s t → (hasFunc s = true → s = t) → Takes H t s
   /-- For the host `O?` is the reference itself, or a null pointer (06:17). -/
   | nullable {s t : Ty} : IsObject [] s → Sub H [] s t → Takes H (.option t) s
-  /-- The same container, whose content is not told. -/
-  | bare {k : Kind} {s : Ty} : k.holds s = true → Takes H k.bare s
+  /-- The same container, whose content is not told. It has to be one that the
+  host can hold (03:23, 06:18). What migration writes itself always is
+  (`Fits.elem`), but a value may come with another type: `names.map(func(n):
+  return hp.get(n))` is an `Array[int?]` for an `hp: Dictionary[String, int]`,
+  and that goes into no `Array`. -/
+  | bare {k : Kind} {s : Ty} : k.holds s = true → Has H [] .native s → Takes H k.bare s
 
 /-- The same for a value of which this much is known. `null` goes into a nullable
 type. -/

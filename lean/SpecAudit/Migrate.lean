@@ -47,6 +47,22 @@ theorem iface_fact : ¬ WfFacts H (oneSlot [el (.option I)]) := by
   have p : Plain H (.option I) := (w ⟨0, el (.option I), ()⟩ (mem_oneSlot.mpr ⟨rfl, .head _⟩)).2
   exact p.noIface _ _ (.child (.head _) .self)
 
+/-! ## A container that the host cannot hold (03:23, 06:18) -/
+
+/-- `names.map(func(n): return hp.get(n))` is an `Array[int?]`. A variable that
+gets it beside an `Array[int]` is no `Array`: the relation at 81857755 took it
+for one, and the text would not have passed the checker (Codex, P47). -/
+theorem no_bare_for_nullable : ¬ Takes H bareArr (arr (.option int)) ∧ Takes H bareArr (arr int) ∧
+    Takes H bareArr (arr (.option Node)) := by
+  have o := option_int
+  refine ⟨fun h => ?_, .bare (k := .array) rfl (has_one (by simp) rfl (has_yes (by simp) rfl)),
+    .bare (k := .array) rfl o.2.2.2⟩
+  generalize e : bareArr = t at h
+  cases h with
+  | keeps k => subst e; cases keeps_bare (k := .array) k
+  | nullable => cases e
+  | bare _ n => exact o.2.2.1 n
+
 /-! ## One slot -/
 
 section

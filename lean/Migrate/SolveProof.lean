@@ -71,12 +71,12 @@ theorem Takes.trans {H : Hier} {a b c : Ty} (h : Takes H b a) (h' : Takes H c b)
     | nullable o l =>
       have k := k.sub_of_object o
       exact .nullable (k.head.elim (fun e => e ▸ o) id) (k.trans l)
-    | @bare l _ h =>
+    | @bare l _ h n =>
       have : a = b := by
         cases l <;> cases b <;> simp [Kind.holds] at h <;>
           cases k with | sub k => exact k.tail.resolve_right (by simp [IsObject])
       subst this
-      exact .bare h
+      exact .bare h n
   | @nullable _ t o l =>
     have ot : IsObject [] t := l.tail.elim (fun e => e ▸ o) id
     cases h' with
@@ -85,7 +85,7 @@ theorem Takes.trans {H : Hier} {a b c : Ty} (h : Takes H b a) (h' : Takes H c b)
       exact .nullable o (l.trans (k.sub_of_object' ot))
     | nullable o' => exact o'.elim
     | @bare l _ h => cases l <;> cases h
-  | bare h => rw [bare_takes h']; exact .bare h
+  | bare h n => rw [bare_takes h']; exact .bare h n
 
 /-- `t` may be written at `p` and takes every type of `S`. -/
 def Over (H : Hier) (p : Part) (S : Ty → Prop) (t : Ty) : Prop :=

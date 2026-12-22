@@ -72,6 +72,21 @@ abbrev bareDict : Ty := .builtin .bareDict
 #guard alone [lit, el (arr int), el (arr flt)] = is (arr bareArr)
 #guard alone [lit, el (arr int), el bareArr] = is (arr bareArr)
 #guard alone [lit, el (arr int), el (.dict str int)] = is bareArr
+-- 03:23, 06:18: an `Array[int?]`, which `names.map(func(n): return hp.get(n))`
+-- gives, goes into no `Array` and into no array that the host can hold.
+#guard alone [w (arr (opt int))] = is (arr (opt int))
+#guard alone [w (arr (opt int)), w (arr (opt int))] = is (arr (opt int))
+#guard alone [w (arr (opt int)), w (arr int)] = isVariant
+#guard alone [w (arr (opt int)), w bareArr] = isVariant
+#guard alone [w (arr (Pair int int)), w (arr int)] = isVariant
+#guard alone [w (arr (opt Button)), w (arr int)] = is bareArr
+#guard alone [w (.dict str (opt int)), w (.dict str int)] = isVariant
+#guard alone [w (.dict var int), w (.dict str int)] = isVariant
+#guard alone [w (.dict str int), w (.dict name int)] = is bareDict
+#guard alone [lit, el (arr (opt int))] = is bareArr
+#guard alone [lit, el (arr (opt int)), el (arr int)] = is bareArr
+#guard alone [lit, el int, w (arr (opt int))] = isVariant
+#guard alone [lit, el int, w (arr flt)] = is bareArr
 -- Functions of two signatures.
 #guard alone [lit, el (fn [int]), el (fn [int])] = is (arr (fn [int]))
 #guard alone [lit, el (fn [Node]), el (fn [Node2D])] = is bareArr
