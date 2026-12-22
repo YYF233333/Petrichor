@@ -13,10 +13,10 @@ makes nothing but the value.
 namespace Front
 open Syntax (Read)
 
-/-- `put` writes at the end of the bytes, and `get` reads `a` where it did,
-whatever follows. -/
+/-- `put` writes the same at the end of any bytes, and `get` reads `a` where it
+did, whatever follows. -/
 structure Codec.Reads {α : Type} (put : ByteArray → ByteArray) (get : Read α) (a : α) : Prop where
-  adds : ∀ b, ∃ t, put b = b ++ t
+  adds : ∃ t, ∀ b, put b = b ++ t
   back : ∀ b c, get (put b ++ c) b.size = .ok a (put b).size
 
 structure Codec (α : Type) where
@@ -30,16 +30,16 @@ variable {α β : Type}
 /-! ## One after another -/
 
 theorem Reads.pure (a : α) : Reads id (Read.pure a) a :=
-  ⟨fun b => ⟨.empty, by simp⟩, fun _ _ => rfl⟩
+  ⟨⟨.empty, fun b => by simp⟩, fun _ _ => rfl⟩
 
 theorem Reads.bind {p q : ByteArray → ByteArray} {r : Read α} {f : α → Read β} {a : α} {x : β}
     (h : Reads p r a) (k : Reads q (f a) x) : Reads (fun b => q (p b)) (r.bind f) x where
-  adds b := by
-    obtain ⟨t, e⟩ := h.adds b
-    obtain ⟨u, e'⟩ := k.adds (p b)
-    exact ⟨t ++ u, by rw [e', e, ByteArray.append_assoc]⟩
+  adds := by
+    obtain ⟨t, e⟩ := h.adds
+    obtain ⟨u, e'⟩ := k.adds
+    exact ⟨t ++ u, fun b => by rw [e', e, ByteArray.append_assoc]⟩
   back b c := by
-    obtain ⟨u, e⟩ := k.adds (p b)
+    obtain ⟨u, e⟩ := k.adds
     have first : r (q (p b) ++ c) b.size = .ok a (p b).size := by
       rw [e, ByteArray.append_assoc]; exact h.back b _
     simp only [Read.bind, first]
@@ -50,7 +50,7 @@ theorem Reads.map {p : ByteArray → ByteArray} {r : Read α} {a : α} (h : Read
 
 theorem Reads.grows {p : ByteArray → ByteArray} {r : Read α} {a : α} (h : Reads p r a) (b : ByteArray) :
     b.size ≤ (p b).size := by
-  obtain ⟨t, e⟩ := h.adds b
+  obtain ⟨t, e⟩ := h.adds
   simp [e]
 
 theorem grows (c : Codec α) (a : α) (b : ByteArray) : b.size ≤ (c.put a b).size := (c.law a).grows b
@@ -102,7 +102,7 @@ theorem putWord_append (w : UInt32) (b : ByteArray) :
   simp [putWord, ByteArray.push]
 
 theorem putWord_reads (w : UInt32) : Reads (putWord w) Read.word w where
-  adds b := ⟨_, putWord_append w b⟩
+  adds := ⟨_, putWord_append w⟩
   back b c := by
     have size : (putWord w b).size = b.size + 4 := by simp [putWord, ByteArray.size_push]
     have fits : b.size + 4 ≤ (putWord w b ++ c).size := by rw [ByteArray.size_append, size]; omega
@@ -282,6 +282,39 @@ def char : Codec Char :=
     simp [c.valid]
 
 def string : Codec String := (list char).iso String.ofList String.toList (fun _ => String.ofList_toList)
+
+/-! ## Parts that somebody passes on unread -/
+
+theorem Reads.sized {p : ByteArray → ByteArray} {r : Read α} {a : α} (h : Reads p r a) :
+    Reads (fun b => putNat (p .empty).size b ++ p .empty)
+      ((natFrom 0).bind fun size b i =>
+        match r b i with
+        | .ok a next => if next = i + size then .ok a next else .refused i
+        | .refused place => .refused place) a := by
+  obtain ⟨t, e⟩ := h.adds
+  have own : p .empty = t := by rw [e, ByteArray.empty_append]
+  rw [own]
+  have count := putNat_reads t.size 0
+  rw [Nat.zero_add] at count
+  refine count.bind (q := fun b => b ++ t) ⟨⟨t, fun _ => rfl⟩, fun b c => ?_⟩
+  have back := h.back b c
+  rw [e] at back
+  simp [back, ByteArray.size_append]
+
+/-- The count of its bytes stands before it. -/
+@[inline] def sized (c : Codec α) : Codec α where
+  put a b := let own := c.put a .empty; putNat own.size b ++ own
+  get := (natFrom 0).bind fun size b i =>
+    match c.get b i with
+    | .ok a next => if next = i + size then .ok a next else .refused i
+    | .refused place => .refused place
+  law a := (c.law a).sized
+
+/-- What follows depends on the value before it. -/
+@[inline] def dependent {β : α → Type} (x : Codec α) (y : (a : α) → Codec (β a)) : Codec ((a : α) × β a) where
+  put p b := (y p.1).put p.2 (x.put p.1 b)
+  get := x.get.bind fun a => (y a).get.bind fun c => Read.pure (Sigma.mk a c)
+  law p := (x.law p.1).bind (f := fun a => (y a).get.bind fun c => Read.pure (Sigma.mk a c)) (((y p.1).law p.2).map (Sigma.mk p.1))
 
 /-! ## Constructors -/
 

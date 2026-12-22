@@ -678,10 +678,12 @@ def savedUse : Codec SavedUse :=
   ((option nat).pair (nameKind.pair (string.pair (list constVal)))).iso (fun (a, b, c, d) => ⟨a, b, c, d⟩)
     (fun x => (x.target, x.kind, x.name, x.args)) (fun _ => rfl)
 
+def savedRole : Codec SavedRole := enum [.entry, .used, .alone] (by intro b; cases b <;> decide) (by decide)
+
 def saved : Codec Saved :=
-  ((list savedObject).pair ((list savedConnection).pair ((list savedUse).pair (bool.pair bool)))).iso
+  ((list savedObject).pair ((list savedConnection).pair ((list savedUse).pair (bool.pair savedRole)))).iso
     (fun (a, b, c, d, e) => ⟨a, b, c, d, e⟩)
-    (fun x => (x.objects, x.connections, x.uses, x.partial_, x.entry)) (fun _ => rfl)
+    (fun x => (x.objects, x.connections, x.uses, x.partial_, x.role)) (fun _ => rfl)
 
 def autoload : Codec Autoload :=
   (string.pair (resource.pair bool)).iso (fun (a, b, c) => ⟨a, b, c⟩) (fun x => (x.name, x.resource, x.global))

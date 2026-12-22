@@ -242,13 +242,17 @@ structure NodeClass where
   script : Option ClassRef
   deriving DecidableEq, Repr, Inhabited
 
-/-- What a path leads to from the nodes that run a class, in every scene that
-can be read (§6.6.2). -/
+/-- What a path leads to from the nodes that run a class, in every scene of the
+project as it opens (§6.6.2). -/
 structure Nodes where
+  /-- Each class once, in the order in which the scenes, by their paths, and their
+  nodes have them. -/
   hits    : List NodeClass
-  /-- The scenes in which it leads nowhere. -/
+  /-- The scenes in which it leads nowhere from some of those nodes, by their
+  paths. -/
   missing : List UInt32
-  /-- Some scene could not be read in full. -/
+  /-- It leads out of a scene that the project does not open by itself, or some
+  scene could not be read in full. -/
   unknown : Bool
   deriving DecidableEq, Repr, Inhabited
 
@@ -306,17 +310,21 @@ def storedMembers : Builtin → List String
 
 /-- An object that opening the file creates. -/
 structure SavedObject where
-  /-- The path of a node from the root, none for a resource inside the file. -/
+  /-- The path of a node from the root, which is `.` itself. None for a
+  resource. -/
   path   : Option String
   cls    : NodeClass
+  /-- Of a node. The owner of a node in an instance is the root of the
+  instance. -/
   parent : Option Nat
   owner  : Option Nat
   /-- What is stored for it, by the name of the property or of the exported leaf
-  (`hit/damage`, §6.5.1). -/
+  (`hit/damage`, §6.5.1), in the order in which it is first stored, from the
+  innermost scene outwards. The outermost value counts. `script` is in `cls`. -/
   given  : List (String × ConstVal)
   deriving Inhabited
 
-/-- A connection that the file stores (§7.1.2). -/
+/-- A connection that the file or a scene in it stores (§7.1.2). -/
 structure SavedConnection where
   source  : Nat
   signal  : String
@@ -337,18 +345,30 @@ structure SavedUse where
   args   : List ConstVal
   deriving Inhabited
 
+/-- Who uses a scene or resource file (§6.6.1). -/
+inductive SavedRole where
+  /-- The project opens it by itself: the main scene, or an autoload. -/
+  | entry
+  /-- Another scene or resource file names it, or a string in a script is its
+  path. -/
+  | used
+  | alone
+  deriving DecidableEq, Repr, Inhabited
+
 /-- A scene or resource file with everything it inherits, instances and
 overrides put together (§6.6.1). -/
 structure Saved where
+  /-- The nodes as the tree has them, each before its children. Then the
+  resources without a file of their own that values lead to, in the order in
+  which they are met. The resource of a resource file is the first object. -/
   objects     : List SavedObject
+  /-- Of the innermost scenes first. -/
   connections : List SavedConnection
   uses        : List SavedUse
   /-- Something of it could not be read, so what is not here is not known to be
   missing (§6.6.1). -/
   partial_    : Bool
-  /-- The project opens it by itself, and not only as a base of other scenes
-  (§6.6.1). -/
-  entry       : Bool
+  role        : SavedRole
   deriving Inhabited
 
 /-- An autoload as `project.godot` lists it (§6.6.2). -/
@@ -361,10 +381,13 @@ structure Autoload where
 
 /-! ## Questions to C++ -/
 
+/-- Each is the least power of two above the number that is meant, so that a new
+declaration seldom changes the answer and what was checked with it stays
+valid. -/
 structure Counts where
-  /-- At least the number of classes in the project's scripts. -/
+  /-- The classes in the project's scripts and the prelude. -/
   classes : Nat
-  /-- At least the number of structs and enums. -/
+  /-- The structs and enums. -/
   datas   : Nat
   deriving DecidableEq, Repr, Inhabited
 
@@ -404,11 +427,12 @@ inductive Fact where
   /-- The file that a path names: relative to the folder of the file `within`
   for `preload` and `extends`, to the project for `load` (§6.6.3). -/
   | resource (within : Option UInt32) (path : String)
-  /-- What a path leads to from the nodes that run the class `c`, classes
-  derived from it included. -/
+  /-- What a path leads to from the nodes that run the class `c` or one derived
+  from it. -/
   | nodes (c : ClassRef) (path : String)
-  /-- The files in which the resource that nodes of class `c` have in the
-  export property `leaf` is used elsewhere too (§7.1.2). -/
+  /-- Where a resource that a node running the class `c` has stored in `leaf` is
+  used more than once (§7.1.2): each scene that as it opens has the resource in two
+  places, and, if two files store it themselves, those. By their paths. -/
   | sharers (c : DeclId) (leaf : String)
   | saved (file : UInt32)
   | autoloads
