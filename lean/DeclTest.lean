@@ -3,6 +3,7 @@ import Front.Check.Legal
 import Front.Check.Decl.Omitted
 import Front.Check.Decl.Arguments
 import Front.Check.Scene
+import Front.Check.Decl.Tables
 import Front.Message
 import Std.Data.HashMap
 
@@ -307,11 +308,39 @@ def standsAt : Out.Stand → Option (UInt32 × Nat)
   | .autoload n => w.files.findSome? fun f =>
       (f.autoloads.find? (w.name ·.2.1 == n)).map fun (l, _, _) => (f.number, l)
 
+/-- What `Out.DeclOk` asks of the tables of a declaration, where it is broken. -/
+def tableErrors (v : DeclView) : List (Nat × String) :=
+  w.made.flatMap fun m =>
+    if m.id.file == 0 then [] else
+    let o := declOut v m.id m.decl m.source
+    let rs := m.source.raws
+    let name (s : Out.Symbol) : String := ((s.name? v rs).map fun n => v.fact (.text n)).getD "?"
+    let bad (b : Bool) (s : String) : List (Nat × String) := if b then [] else [(m.line, s)]
+    let clean := !o.diags.any Out.Diag.isError && o.because.isEmpty && w.items.all fun i => i.owner != m.id || !i.failed (v.item i)
+    bad (Out.sorted (fun a b => a.mark.lt b.mark) o.uses) "its names are not in order" ++
+    o.uses.flatMap (fun u => bad (u.symbol.exists_ v rs) s!"{name u.symbol} does not exist" ++
+      bad (u.mark.names v rs u.symbol) s!"{name u.symbol} has another name") ++
+    o.same.flatMap (fun (a, b) => bad (name a == name b && a.exists_ v rs && b.exists_ v rs) s!"{name a} is not {name b}") ++
+    bad (!clean || Out.covers rs o.uses) "a name has no meaning"
+
+/-- The tables as text, for a reader. -/
+def tables (v : DeclView) : List String :=
+  w.made.flatMap fun m =>
+    if m.id.file == 0 then [] else
+    let o := declOut v m.id m.decl m.source
+    let name (s : Out.Symbol) : String :=
+      (match s with
+        | .decl d => s!"declaration {d.file}.{d.path} " | .typeParam _ => "type parameter " | .hostClass _ => "engine's class "
+        | .hostMember .. => "engine's member " | .language _ => "language " | .file f => s!"file {f}" | _ => "") ++
+      ((s.name? v m.source.raws).map fun n => v.fact (.text n)).getD ""
+    (if o.uses.isEmpty then [] else [s!"  {m.line} names {", ".intercalate (o.uses.map fun u => name u.symbol)}"]) ++
+    o.same.map fun (a, b) => s!"  {m.line} keeps {name a} as {name b}"
+
 def reports (v : DeclView) : List Out.Diag :=
   w.savedReports v ++ w.made.flatMap fun m =>
     if m.id.file == 0 then [] else
     let own := w.items.filter fun i => i.owner == m.id && !(i matches .alias _ (some _))
-    own.flatMap (fun i => (w.work v m i).2) ++ ((declaration m.id m.decl m.source).run v ()).2 ++
+    own.flatMap (fun i => (w.work v m i).2) ++ (declOut v m.id m.decl m.source).diags ++
       ((w.arguments m).run v ()).2
 
 end World
@@ -340,6 +369,10 @@ def right (base : World) (show_ : Bool) (path : System.FilePath) : IO Bool := do
     let v := w.view w.known
     let found := (w.reports v).filterMap fun d => (w.standsAt d.at_).map (·, d)
     let mut good := true
+    if show_ then for l in w.tables v do IO.println l
+    for (line, why) in w.tableErrors v do
+      good := false
+      IO.println s!"FAIL {file}:{line}: {why}"
     for (line, part, name) in w.savedNames v do
       if show_ then IO.println s!"{file}:{line} names {part}"
       if part != name then

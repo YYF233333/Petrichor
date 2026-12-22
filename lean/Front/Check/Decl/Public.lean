@@ -78,7 +78,11 @@ def symbolsOf (at_ : Spelt) : Written → J σ (List (UInt32 × Symbol))
   | .option _ of => symbolsOf at_ of
   | .apply _ of args => do return (← symbolsOf at_ of) ++ (← all args)
   | .func _ _ req opt rest ret => do return (← all req) ++ (← all opt) ++ (← one rest) ++ (← one ret)
-  | .preload .. | .value _ | .hole _ => pure []
+  | .preload a path => do
+    match ← .fact (.resource (some at_.scope.decl.file) path) with
+    | .script (.script d) => return [(a, .file d.file)]
+    | _ => return []
+  | .value _ | .hole _ => pure []
 where
   -- Type arguments are types in any case.
   all : List Written → J σ (List (UInt32 × Symbol))

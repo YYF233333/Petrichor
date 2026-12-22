@@ -58,3 +58,4 @@ import Front.Check.Legal
 import Front.Check.Decl.Omitted
 import Front.Check.Decl.Arguments
 import Front.Check.Scene
+import Front.Check.Decl.Tables
