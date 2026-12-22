@@ -13,7 +13,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {tr : List Event}
   {evs : List EV} {as : List Atom}
   {blk : Block} {ps : List VarId} {vals : List Value} {y : Reply}
-  {tail : List CoreK.Frame} {ks : CoreK.State} {k : ExitKind} {given handed : List UInt64}
+  {tail : List CoreK.Frame} {ks : CoreK.State} {k : ExitKind} {given handed : List Value}
   {ce : Contract} {arms : List Arm} {arm : Arm} {hs : List (Nat × VarId)}
 
 /-! As for a request's reply, the arm binds the payload and the target block binds it
@@ -58,7 +58,7 @@ private theorem impl_end {ss : List Stmt} {ed : Edge} {hand : List VarId}
     exact ⟨rfl, hx, fun _ => hl, by simp, rfl⟩
   | _ => simp_all
 
-private inductive Payload (p : Program) (ce : Contract) : ExitKind → List Value → List UInt64 → Prop
+private inductive Payload (p : Program) (ce : Contract) : ExitKind → List Value → List Value → Prop
   | ok {vals : List Value} : vals.length = ce.outputs.size →
       Payload p ce .ok vals (pickTokens vals (p.ownPos ce.outputs))
   | fault (v : Value) : Payload p ce .fault [v] []

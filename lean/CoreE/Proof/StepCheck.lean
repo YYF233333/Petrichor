@@ -76,7 +76,8 @@ private theorem prim_step (H : Setting cx ke T W eid es h)
   have hblk : fr.blk (kprog cx es) = blk := by
     simp [CoreK.Frame.blk, Program.entry, A.entry, H.entry, hb]
   obtain ⟨hm, hrest, hstep⟩ := quiet_stmt (h := h) (tr := tr) hr hs hblk hss trivial
-  have hk : (kprog cx es).kindOf (cx.sig.findTy q.sig.res) = q.sig.res := findTy_kind hty
+  have hk : (kprog cx es).kindOf (cx.sig.findTy q.sig.res) = q.sig.res :=
+    (kindOf_entries es _).trans (findTy_kind hty)
   have he : execStmt (kprog cx es) s fr []
         (.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray) =
       match q.eval (args.map EV.v) with

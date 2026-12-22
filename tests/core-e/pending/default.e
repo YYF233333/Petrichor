@@ -18,7 +18,7 @@ script.A.func.extra(ctx: Ctx, near: Array[int]) -> (Array[int]) {
 
 script.A.func.put(ctx: Ctx, args: { A1(Array[int]), A2(Array[int], Array[int]) }) -> (int) {
     join {
-        body(into_0: Array[int], what_0: Array[int]) = return(scope s_1 {
+        body(into_0: Array[int] at args, what_0: Array[int]) = return(scope s_1 {
             op[addInt](op[load array.size[int]](into_0) @put#func_6, op[load array.size[int]](what_0) @put#func_10) @put#func_2_0
         })
     } in

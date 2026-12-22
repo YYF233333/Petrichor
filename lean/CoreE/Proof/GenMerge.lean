@@ -55,9 +55,10 @@ private theorem out_run {cx : LCx} {c : Cfg} {as : List Atom} {b : BlockId} {liv
       let r : OutRec := ⟨atomVars live, as.map (atomType cx s), (hiddenOf c.held live as).map s.T, holds⟩
       s'.outs[b.toNat]? = some (some r) ∧
       (s' = s ∨ s' = { s with outs := s.outs.setIfInBounds b.toNat (some r) }) := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc hk; subst hc hk
   rw [gen.eq_def] at hg
+  obtain ⟨-, hg⟩ := need_bind_ok hg
   obtain ⟨st, t, hst, h₁⟩ := bind_ok hg
   clear hg
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj hst)
@@ -240,7 +241,7 @@ private theorem case_run {cx : LCx} {c : Cfg} {x : Expr} {arms : List (String ×
         let co := resume (caseBase c x) r rs hs
         gen cx co sp = .ok (code, t) ∧
         fill ⟨b, r.uses, (rs ++ hs).map (fun v => (v, sp.T v)), rs ++ hs, []⟩ co code t = .ok ((), s')) := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc; subst hc
   rw [gen.eq_def] at hg
   obtain ⟨b, s₀, hb, h₁⟩ := bind_ok hg

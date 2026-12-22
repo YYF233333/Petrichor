@@ -19,10 +19,31 @@ theorem check_entry (h : check p = .ok ()) {eid : Nat} (he : eid < p.entries.siz
 
 /-! ## Σ -/
 
+/-- The checks `checkSigma` is made of. -/
+structure SigmaRows (p : Program) : Prop where
+  pending : p.pending = none
+  sizes : ∀ t ∈ p.tableSizes, t.2 < noRef.toNat
+  keys : checkKeys p = .ok ()
+  types : checkTypes p = .ok ()
+  classes : checkClasses p = .ok ()
+  storages : checkStorages p = .ok ()
+  requests : checkRequests p = .ok ()
+  callPres : p.callPres.length ≤ 1
+  contracts : forIdx p.contracts.size (fun k => checkContract p (p.contracts[k]?.getD default)) = .ok ()
+  marks : checkMarks p = .ok ()
+
+theorem sigma_rows (h : checkSigma p = .ok ()) : SigmaRows p := by
+  simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
+  obtain ⟨pending, sizes, keys, -, types, classes, storages, requests, calls, contracts, marks⟩ := h
+  exact ⟨by simpa using pending, by simpa [Program.oversized] using sizes, keys, types, classes, storages, requests,
+    of_decide_eq_true (Bool.and_eq_true_iff.mp calls).1, contracts, marks⟩
+
 structure SigmaFacts (p : Program) : Prop where
   types : p.types.size < noRef.toNat
   storageSize : p.storages.size < noRef.toNat
-  parts : ∀ n ∈ p.types, ∀ t ∈ n.parts, p.kindOf t ≠ .ctx
+  resumes : ∀ n ∈ p.types, ∀ t ∈ n.parts, p.kindOf t ≠ .ctx
+  parts : PartFacts p
+  unowned : ∀ t c, p.kindOf t = .unowned c → p.owns c = true
   contents : ∀ s ∈ p.storages, p.kindOf s.content ≠ .ctx
   replies : ∀ r ∈ p.requests, ∀ y ∈ r.replies, ∀ t ∈ y.payload, p.kindOf t ≠ .ctx
   storage : ∀ k (hk : k < p.storages.size), (p.kindOf p.storages[k].content).isBase = true
@@ -30,6 +51,10 @@ structure SigmaFacts (p : Program) : Prop where
     p.requests[k].take[j].toNat < p.requests[k].params.size
   contracts : ∀ k (hk : k < p.contracts.size), checkContract p p.contracts[k] = .ok ()
   task : p.classBound "Task" = false
+  taskBase : p.baseOf "Task" = none
+  noTask : ∀ k (hk : k < p.typeDecls.size) n b ps bd bas ifs,
+    p.typeDecls[k] = .cls n (some b) ps bd bas ifs → b ≠ "Task"
+  noIface : ∀ n, p.isIface n = false
   bases : ∀ k (hk : k < p.typeDecls.size) n b ps bas ifs,
     p.typeDecls[k] = .cls n (some b) ps false bas ifs → p.classBound b = false
 
@@ -45,16 +70,63 @@ theorem Array.all_get {α : Type} {f : α → Bool} {xs : Array α} (h : xs.all 
     ∀ j (hj : j < xs.size), f xs[j] = true :=
   Array.all_eq_true.mp h
 
+/-- A type past the end of the table has no parts. -/
+theorem parts_facts (h : ∀ k, k < p.types.size → (let t := UInt32.ofNat k
+      (p.owns t || !(p.kindOf t).parts.any p.owns) = true ∧ (p.kindOf t).parts.all (p.partOk (p.kindOf t)) = true)) :
+    PartFacts p := by
+  have at_ (t : TyId) (u : TyId) (hu : u ∈ (p.kindOf t).parts) : (p.owns t || !(p.kindOf t).parts.any p.owns) = true ∧
+      (p.kindOf t).parts.all (p.partOk (p.kindOf t)) = true := by
+    have ht : t.toNat < p.types.size := by
+      apply Classical.byContradiction
+      intro hn
+      have : p.types[t.toNat]? = none := Array.getElem?_eq_none (Nat.le_of_not_lt hn)
+      simp [Program.kindOf, this, Kind.parts] at hu
+    simpa using h t.toNat ht
+  refine ⟨fun t ho u hu => ?_, fun t u hu => List.all_eq_true.mp (at_ t u hu).2 u hu⟩
+  have := (at_ t u hu).1
+  simp only [ho, Bool.false_or, Bool.not_eq_true', List.any_eq_false] at this
+  simpa using this u hu
+
+/-- `Unowned[C]` is of a class whose values carry a holding. -/
+theorem unowned_facts (h : ∀ k, k < p.types.size → (match p.kindOf (UInt32.ofNat k) with
+      | .unowned c => (p.kindOf c).isCls && p.owns c
+      | _ => true) = true) (t c : TyId) (hk : p.kindOf t = .unowned c) : p.owns c = true := by
+  have ht : t.toNat < p.types.size := by
+    apply Classical.byContradiction
+    intro hn
+    have : p.types[t.toNat]? = none := Array.getElem?_eq_none (Nat.le_of_not_lt hn)
+    simp [Program.kindOf, this] at hk
+  have := h t.toNat ht
+  simp only [UInt32.ofNat_toNat, hk, Bool.and_eq_true] at this
+  exact this.2
+
+theorem pending_noIface (h : p.pending = none) (n : String) : p.isIface n = false := by
+  simp only [Program.pending, List.head?_eq_none_iff, List.append_eq_nil_iff, List.flatMap_eq_nil_iff] at h
+  have hd := h.1.1.1.1.2
+  unfold Program.isIface
+  rw [Array.any_eq_false']
+  intro d hm
+  have := hd d (Array.mem_toList_iff.mpr hm)
+  cases d <;> simp at this ⊢
+
 theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
+  obtain ⟨hpend, sizes, -, hparts, hclasses, hs, hr, -, hc, -⟩ := sigma_rows h
   simp only [checkSigma, Except.bind_unit_ok, req_ok] at h
-  obtain ⟨-, ht, -, hctx, htask, hd, hs, hr, -, hc, -⟩ := h
+  obtain ⟨-, -, -, hctx, -⟩ := h
   simp only [Bool.and_eq_true, Array.all_eq_true_iff_forall_mem, List.all_eq_true,
     bne_iff_ne] at hctx
-  have bound : ∀ t ∈ p.tableSizes, t.2 < noRef.toNat := by
-    simpa [Program.oversized] using ht
-  refine ⟨bound ("the type table", p.types.size) (by simp [Program.tableSizes]),
-    bound ("Σ③", p.storages.size) (by simp [Program.tableSizes]),
-    hctx.1.1, hctx.1.2, hctx.2, ?_, ?_, ?_, by simpa using htask, ?_⟩
+  simp only [checkClasses, Except.bind_unit_ok, req_ok, Bool.and_eq_true] at hclasses
+  obtain ⟨htask, hd⟩ := hclasses
+  refine ⟨sizes ("the type table", p.types.size) (by simp [Program.tableSizes]),
+    sizes ("Σ③", p.storages.size) (by simp [Program.tableSizes]),
+    hctx.1.1, parts_facts fun k hk => ?_, unowned_facts fun k hk => ?_, hctx.1.2, hctx.2, ?_, ?_, ?_, by simpa using htask.1,
+    by simpa using htask.2, ?_, pending_noIface hpend, ?_⟩
+  · have := forIdx_ok hparts k hk
+    simp only [Except.bind_unit_ok, req_ok] at this
+    exact ⟨this.1, this.2.1⟩
+  · have := forIdx_ok hparts k hk
+    simp only [Except.bind_unit_ok, req_ok] at this
+    exact this.2.2
   · intro k hk
     have := forIdx_ok hs k hk
     simp only [Except.bind_unit_ok, req_ok, Array.getElem?_eq_getElem hk, Option.getD_some, Bool.and_eq_true] at this
@@ -66,6 +138,11 @@ theorem sigma_facts (h : checkSigma p = .ok ()) : SigmaFacts p := by
   · intro k hk
     have := forIdx_ok hc k hk
     simpa [Array.getElem?_eq_getElem hk] using this
+  · intro k hk n b ps bd bas ifs he
+    have := forIdx_ok hd k hk
+    simp only [Array.getElem?_eq_getElem hk, Option.getD_some, he, Except.bind_unit_ok, req_ok, Bool.and_eq_true,
+      bne_iff_ne] at this
+    exact this.1.1.2
   · intro k hk n b ps bas ifs he
     have := forIdx_ok hd k hk
     simp only [Array.getElem?_eq_getElem hk, Option.getD_some, he, Except.bind_unit_ok, req_ok] at this
@@ -115,30 +192,120 @@ theorem SigmaFacts.bound_of_chain (hs : SigmaFacts p) : ∀ {k : Nat} {m n : Str
         simp [hbase] at h
         exact hs.bound_of_base hbase (hs.bound_of_chain h hb)
 
-theorem kindOf_cls {t : TyId} {n : String} {bt : Bool} (hn : p.className t = some n)
-    (hk : p.kindOf t = .cls bt) : bt = p.classBound n := by
-  unfold Program.className at hn
-  split at hn
-  · rename_i ht
-    cases hn
-    simp only [Program.kindOf, ht] at hk
-    split at hk
-    · split at hk <;> (try split at hk) <;> simp_all
-    · split at hk <;> (try split at hk) <;> simp_all
-  · contradiction
+theorem builtinKind_not_cls (n : String) (r : Ref) : builtinKind n ≠ some (.cls r) := by
+  unfold builtinKind; split <;> (try split) <;> simp
 
-/-- The base rule along a chain: a class derived from a bound class is bound. -/
-theorem SigmaFacts.sub_bound (hs : SigmaFacts p) {a t : TyId} (hsub : p.sub a t = true)
-    (ht : p.kindOf t = .cls true) : p.kindOf a = .cls true := by
-  obtain ⟨ba, ha⟩ : ∃ ba, p.kindOf a = .cls ba := by
-    have := sub_cls hsub
-    cases e : p.kindOf a <;> simp_all [Kind.isCls]
-  unfold Program.sub at hsub
+/-- A declared type is no borrow, no ticket and no `Unowned`. -/
+theorem declKind_plain (p : Program) (n : String) (args : List TyId) {a : TyId} :
+    p.declKind n args ≠ .ref a ∧ p.declKind n args ≠ .ticket a ∧ p.declKind n args ≠ .unowned a := by
+  unfold Program.declKind
+  cases hf : p.typeDecls.findSome? _ with
+  | none => simp
+  | some k =>
+    obtain ⟨d, -, hd⟩ := Array.exists_of_findSome?_eq_some hf
+    simp only [Option.getD_some]
+    cases d <;> simp only at hd <;> repeat' split at hd
+    all_goals first
+      | (cases hd; done)
+      | (obtain rfl := Option.some.inj hd; unfold Kind.ofProd; split <;> simp)
+      | (obtain rfl := Option.some.inj hd; simp)
+
+theorem ofProd_not_cls (ts : List TyId) (r : Ref) : Kind.ofProd ts ≠ .cls r := by
+  unfold Kind.ofProd; split <;> simp
+
+/-- The references of a class look as its name says. -/
+theorem kindOf_cls {t : TyId} {n : String} {r : Ref} (hk : p.kindOf t = .cls r) (hn : p.nameOf t = some n) :
+    r = p.classRef n := by
+  unfold Program.nameOf at hn
+  unfold Program.kindOf at hk
+  split at hn
+  · rename_i m args ht
+    cases hn
+    rw [ht] at hk
+    simp only at hk
+    split at hk
+    · cases hk
+    split at hk
+    · cases hk
+    · split at hk
+      · rename_i k hb
+        split at hk
+        · subst hk; exact absurd hb (builtinKind_not_cls _ _)
+        · cases hk
+      · unfold Program.declKind at hk
+        cases hf : p.typeDecls.findSome? _ with
+        | none => rw [hf] at hk; cases hk
+        | some k =>
+          rw [hf, Option.getD_some] at hk
+          subst hk
+          obtain ⟨d, -, hd⟩ := Array.exists_of_findSome?_eq_some hf
+          cases d with
+          | cls | iface => simp only at hd; split at hd <;> simp_all
+          | enum => simp only at hd; split at hd <;> simp at hd
+          | data _ _ body =>
+            simp only at hd
+            split at hd
+            · split at hd
+              · exact absurd (Option.some.inj hd) (ofProd_not_cls _ _)
+              · cases hd
+              · cases hd
+            · cases hd
+  · cases hn
+
+theorem SigmaFacts.classRef (hs : SigmaFacts p) (n : String) :
+    p.classRef n = if n == "Task" then .task else if p.classBound n then .bound else .object := by
+  simp [Program.classRef, hs.noIface]
+
+theorem baseOf_mem {n b : String} (h : p.baseOf n = some b) :
+    ∃ k, ∃ hk : k < p.typeDecls.size, ∃ ps bd bas ifs, p.typeDecls[k] = .cls n (some b) ps bd bas ifs := by
+  unfold Program.baseOf at h
+  cases hd : p.classDecl? n with
+  | none => simp [hd] at h
+  | some d =>
+    obtain ⟨b', ps, bd⟩ := d
+    simp only [hd, Option.bind_some] at h
+    subst h
+    obtain ⟨k, hk, bas, ifs, he⟩ := classDecl_mem hd
+    exact ⟨k, hk, ps, bd, bas, ifs, he⟩
+
+/-- `Task` stands alone among the classes. -/
+theorem SigmaFacts.task_of_chain (hs : SigmaFacts p) : ∀ {k : Nat} {m n : String},
+    n ∈ Program.chain.go p k m → (m = "Task" ↔ n = "Task")
+  | 0, m, n, h => by simp [Program.chain.go] at h; subst h; rfl
+  | k + 1, m, n, h => by
+    simp only [Program.chain.go, List.mem_cons] at h
+    rcases h with rfl | h
+    · rfl
+    · cases hbase : p.baseOf m with
+      | none => simp [hbase] at h
+      | some b =>
+        simp [hbase] at h
+        have hb : b ≠ "Task" := by
+          obtain ⟨k, hk, ps, bd, bas, ifs, he⟩ := baseOf_mem hbase
+          exact hs.noTask k hk _ _ _ _ _ _ he
+        have hm : m ≠ "Task" := by
+          rintro rfl; rw [hs.taskBase] at hbase; cases hbase
+        exact iff_of_false hm fun hn => hb ((hs.task_of_chain h).mpr hn)
+
+/-- What a view to a base class makes of a reference. -/
+theorem SigmaFacts.sub_ref (hs : SigmaFacts p) {a t : TyId} (hsub : p.sub a t = true) :
+    ∃ ra rt, p.kindOf a = .cls ra ∧ p.kindOf t = .cls rt ∧ ra.viewOk rt = true := by
+  obtain ⟨ha, ht⟩ := sub_cls hsub
+  obtain ⟨ra, hka⟩ : ∃ r, p.kindOf a = .cls r := by cases h : p.kindOf a <;> simp_all [Kind.isCls]
+  obtain ⟨rt, hkt⟩ : ∃ r, p.kindOf t = .cls r := by cases h : p.kindOf t <;> simp_all [Kind.isCls]
+  refine ⟨ra, rt, hka, hkt, ?_⟩
+  unfold Program.sub Program.className at hsub
+  simp only [ha, ht, ite_true] at hsub
   split at hsub
   · rename_i m n hm hn
-    have hbn : p.classBound n = true := (kindOf_cls hn ht).symm
     have hmem : n ∈ Program.chain.go p p.typeDecls.size m := by simpa [Program.chain] using hsub
-    rw [ha, kindOf_cls hm ha, hs.bound_of_chain hmem hbn]
+    have task := hs.task_of_chain hmem
+    have bound := hs.bound_of_chain hmem
+    rw [kindOf_cls hka hm, kindOf_cls hkt hn, hs.classRef, hs.classRef]
+    by_cases hmt : m = "Task"
+    · simp [hmt, task.mp hmt, Ref.viewOk]
+    · have hnt : n ≠ "Task" := fun h => hmt (task.mpr h)
+      cases hbn : p.classBound n <;> cases hbm : p.classBound m <;> simp_all [Ref.viewOk]
   · contradiction
 
 /-- A view keeps the object, so the holdings that come with the value. -/
@@ -150,39 +317,57 @@ theorem viewVal_inCtx (t : TyId) (v : Value) (ec : ExecCtx) : (p.viewVal t v).in
 
 /-- Unwrapping an option, borrowing, or resuming a ticket cannot produce a context. -/
 theorem SigmaFacts.part (hs : SigmaFacts p) {t a : TyId}
-    (h : p.kindOf t = .opt a ∨ p.kindOf t = .ref a ∨ p.kindOf t = .ticket a) :
+    (h : p.kindOf t = .opt a ∨ p.kindOf t = .ref a ∨ p.kindOf t = .ticket a ∨ p.kindOf t = .unowned a) :
     p.kindOf a ≠ .ctx := by
-  unfold Program.kindOf at h
-  cases hn : p.types[t.toNat]? with
-  | none => simp [hn] at h
-  | some node =>
-    apply hs.parts node (Array.mem_of_getElem? hn)
-    cases node with
-    | emptyPlus b | borrow b => simpa [hn, TyNode.parts, eq_comm] using h
-    | named n args =>
-      simp only [hn] at h
+  rcases h with h | h | h | h
+  · intro hc
+    have := hs.parts.ok t a (by simp [h, Kind.parts])
+    simp [Program.partOk, hc] at this
+  all_goals
+    unfold Program.kindOf at h
+    split at h
+    · rename_i n args ht
+      have arg {x : TyId} (hargs : args.size = 1) (e : args[0] = x) : p.kindOf x ≠ .ctx :=
+        e ▸ hs.resumes _ (Array.mem_of_getElem? ht) _ (Array.mem_def.mp (Array.getElem_mem (by omega)))
       split at h
-      · split at h <;> first | contradiction | simp at h | split at h <;> simp at h
+      · rename_i hargs
+        first
+        | (cases h; done)
+        | exact arg (by simpa using (Bool.and_eq_true_iff.mp hargs).2) (Kind.ticket.inj h)
+      split at h
+      · rename_i hargs
+        first
+        | (cases h; done)
+        | exact arg (by simpa using (Bool.and_eq_true_iff.mp hargs).2) (Kind.unowned.inj h)
       · split at h
-        · rename_i hargs
-          have hsize : args.size = 1 := by simpa using (Bool.and_eq_true_iff.mp hargs).2
-          have h0 : 0 < args.size := by omega
-          simp at h
-          subst a
-          exact Array.mem_def.mp (Array.getElem_mem h0)
-        · split at h <;> simp at h
-    | tuple es => simp only [hn] at h; split at h <;> simp at h
-    | _ => simp [hn] at h
+        · rename_i k hb
+          split at h
+          · subst h; unfold builtinKind at hb; split at hb <;> (try split at hb) <;> simp at hb
+          · cases h
+        · first
+          | exact absurd h (declKind_plain _ _ _).1
+          | exact absurd h (declKind_plain _ _ _).2.1
+          | exact absurd h (declKind_plain _ _ _).2.2
+    all_goals first
+      | (cases h; done)
+      | (unfold Kind.ofProd at h; split at h <;> cases h; done)
+      | (rename_i ht; obtain rfl := Kind.ref.inj h; exact hs.resumes _ (Array.mem_of_getElem? ht) _ (by simp [TyNode.parts]))
 
 theorem SigmaFacts.inCtx (hs : SigmaFacts p) {t : TyId} {v : Value}
     (h : p.Fits v t) (hn : p.kindOf t ≠ .ctx) (ec : ExecCtx) : v.inCtx ec = true := by
   cases v with
   | ctx k i =>
-    cases hk : p.kindOf t with
-    | ref a =>
-      have ha := hs.part (Or.inr (Or.inl hk))
-      cases he : p.kindOf a <;> simp_all [Program.Fits, Program.hasTy, Value.ofKind]
-    | _ => simp_all [Program.Fits, Program.hasTy, Value.ofKind]
+    simp only [Program.Fits, Program.hasTy, Bool.and_eq_true] at h
+    have hc : p.kindOf (p.deref t) = .ctx := by
+      cases hk : p.kindOf (p.deref t) with
+      | ctx => rfl
+      | cls r => rw [hk] at h; cases r <;> cases h.1
+      | _ => rw [hk] at h; cases h.1
+    unfold Program.deref at hc
+    split at hc
+    · rename_i a ha; exact absurd hc (hs.part (.inr (.inl ha)))
+    · rename_i a ha; exact absurd hc (hs.part (.inr (.inr (.inr ha))))
+    · exact absurd hc hn
   | _ => rfl
 
 structure ContractFacts (p : Program) (c : Contract) : Prop where

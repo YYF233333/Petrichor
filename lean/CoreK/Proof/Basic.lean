@@ -50,7 +50,7 @@ theorem forIdx_ok {ε : Type} {n : Nat} {f : Nat → Except ε Unit} (h : forIdx
 
 /-! ## Holdings -/
 
-def flat (env : Env) (S : List VarId) : List UInt64 :=
+def flat (env : Env) (S : List VarId) : List Value :=
   S.flatMap fun x => ((env.get x).map Value.tokens).getD []
 
 theorem flat_append (env : Env) (a b : List VarId) : flat env (a ++ b) = flat env a ++ flat env b := by
@@ -67,7 +67,7 @@ theorem flat_congr {env env' : Env} {S : List VarId} (h : ∀ x ∈ S, env'.get 
     simp only [flat, List.flatMap_cons] at *
     rw [h x (by simp), ih (fun y hy => h y (by simp [hy]))]
 
-theorem eraseAll_append (h : List UInt64) (a b : List UInt64) :
+theorem eraseAll_append (h : List Value) (a b : List Value) :
     eraseAll h (a ++ b) = (eraseAll h a).bind (eraseAll · b) := by
   induction a generalizing h with
   | nil => simp [eraseAll]
@@ -76,7 +76,7 @@ theorem eraseAll_append (h : List UInt64) (a b : List UInt64) :
     split <;> simp [ih]
 
 /-- Removing the ids `l` from a list that holds them (up to order) succeeds. -/
-theorem eraseAll_perm {h : List UInt64} {l r : List UInt64} (hp : h.Perm (l ++ r)) :
+theorem eraseAll_perm {h : List Value} {l r : List Value} (hp : h.Perm (l ++ r)) :
     ∃ h', eraseAll h l = some h' ∧ h'.Perm r := by
   induction l generalizing h with
   | nil => exact ⟨h, by simp [eraseAll], by simpa using hp⟩
@@ -90,7 +90,7 @@ theorem eraseAll_perm {h : List UInt64} {l r : List UInt64} (hp : h.Perm (l ++ r
     simp [eraseAll, hm, e]
 
 theorem takeAll_spec {env : Env} :
-    ∀ {S S' : List VarId} {as : List Atom} {ws : List Value} {held : List UInt64},
+    ∀ {S S' : List VarId} {as : List Atom} {ws : List Value} {held : List Value},
       held.Perm (flat env S) → takeAll S as = some S' → evalAtoms env as = some ws →
       ∃ h', eraseAll held (ws.flatMap Value.tokens) = some h' ∧ h'.Perm (flat env S') ∧
         (∀ y ∈ S', y ∈ S) := by
