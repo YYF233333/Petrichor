@@ -153,31 +153,24 @@ def isOpen (f : From) : Judge St Unit :=
 /-- To a type that only the engine reads (§3.1.1 point 5). -/
 def deliver (f : From) : (s t : Ty) → Option (Judge St (How s t))
   | .variant, _ => none
-  | .signal n ps, .variant => some do
+  | s@(.signal _ ps), .variant | s@(.option (.signal _ ps)), .variant => some do
     isOpen f
     crosses f ps
-    return .row (ask · `variant.of [.signal n ps] [] true true true)
-  | .option (.signal n ps), .variant => some do
-    isOpen f
-    crosses f ps
-    return .row (ask · `variant.of [.option (.signal n ps)] [] true true true)
+    return .row (ask · `variant.of [s] [] true true true)
   | s, .variant => some do
     crosses f [s]
     if f.tight then .demand (Front.mayHave f.Δ .notNil s) (Front.mayHave_no · ·) (.mismatch f.is f.wants) f.at_
     return .row (ask · `variant.of [s] [] true true true)
-  | .array a, .builtin .bareArray => some do
-    crosses f [.array a]
-    return .row (ask · `container.bare [.array a] [] true false true)
-  | .dict k v, .builtin .bareDict => some do
-    crosses f [.dict k v]
-    return .row (ask · `container.bare [.dict k v] [] true false true)
-  | .func a ps qs r u, .builtin .bareCallable => some do
-    crosses f [.func a ps qs r u]
-    return .row (ask · `func.to_callable [.func a ps qs r u] [] false false true)
-  | .signal n ps, .builtin .bareSignal => some do
+  | s@(.array _), .builtin .bareArray | s@(.dict ..), .builtin .bareDict => some do
+    crosses f [s]
+    return .row (ask · `container.bare [s] [] true false true)
+  | s, .builtin .bareCallable => if !(s matches .func ..) then none else some do
+    crosses f [s]
+    return .row (ask · `func.to_callable [s] [] false false true)
+  | s@(.signal _ ps), .builtin .bareSignal => some do
     isOpen f
     crosses f ps
-    return .row (ask · `signal.to_raw [.signal n ps] [0] true)
+    return .row (ask · `signal.to_raw [s] [0] true)
   | _, _ => none
 
 mutual

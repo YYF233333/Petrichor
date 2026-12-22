@@ -32,6 +32,7 @@ import Front.Proof.Common
 import Front.Proof.Meet
 import Front.Proof.Text
 import Front.TreeDecode
+import Front.Check.Audit
 import Front.Check.Const
 import Front.Check.Goal
 import Front.Check.Proof.Names

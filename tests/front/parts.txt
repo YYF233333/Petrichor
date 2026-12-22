@@ -69,8 +69,13 @@ scenes | Check/Scene | scenes, resources and autoloads against the scripts (take
 # tests     3.1.3: whether two types can meet is asked through mayMeet (lean/Front/Reads.lean),
 #           never through canMeet. Its no stays a no after any repair. Until P43 is solved
 #           canMeet is opaque and says false to everything. The same for patterns by type.
-# functions 3.4.3: the view of a function is made by View.mkFunc, never by the constructor,
-#           which leaves the names of the signals wrong.
+# all       3.4.3: a function's type and view are made by mkFunc, never by the constructor,
+#           which leaves the names of signals wrong. lean/Front/Check/Audit.lean fails the
+#           build on one that is not.
+# all       An example takes the code of an error from diagnostics.txt, and what comes out
+#           from the spec, never from what the program does.
+# goals     3.1.1.3: X? or deeper to a Variant under Option is an error where X is open, but
+#           for an X that a class or interface bounds, which is never nullable.
 # patterns  3.8.1: a payload pattern without the name of the field is an error.
 
 # For the time that all parts take, found by measuring (tests/front/speed):
