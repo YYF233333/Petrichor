@@ -28,6 +28,9 @@
 
 namespace petrichor::compiler::engine {
 
+// The value type that the engine calls so, such as `int` or `PackedInt32Array`.
+std::optional<front::wire::Builtin> value_type(std::string_view p_name);
+
 // The scripts of other languages, which come from the snapshot by their path. Only
 // their members have to be fetched, by an engine thread.
 class HostFacts {

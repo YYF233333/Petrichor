@@ -126,10 +126,7 @@ def fileIs (k : InFile) (file : UInt32) (t : Ty) : J σ (Option Ty) := do
     match t, root with
     | .packedScene _, none => return none
     | _, _ => return if ← below [] scene t then none else some scene
-  | .other native =>
-    match ← .fact (.saved file) with
-    | some { objects := o :: _, .. } => wrong o.cls
-    | _ => wrong ⟨native, none⟩
+  | .other native script => wrong ⟨native, script⟩
 
 /-- `v`, which is no container of a type like `t`, in a place of type `t`: what it is if it does not fit.
 With `turns` it can become another value on the way. -/

@@ -647,12 +647,12 @@ def global : Codec Global :=
     (by intro a; cases a <;> rfl) (by decide)
 
 def resource : Codec Resource :=
-  sum [⟨unit, fun _ => .missing⟩, ⟨classRef, .script⟩, ⟨option classRef, .scene⟩, ⟨word, .other⟩, ⟨unit, fun _ => .unknown⟩]
+  sum [⟨unit, fun _ => .missing⟩, ⟨classRef, .script⟩, ⟨option classRef, .scene⟩, ⟨word.pair (option classRef), fun (n, c) => .other n c⟩, ⟨unit, fun _ => .unknown⟩]
     (fun
       | .missing => ⟨0, ()⟩
       | .script c => ⟨1, c⟩
       | .scene c => ⟨2, c⟩
-      | .other n => ⟨3, n⟩
+      | .other n c => ⟨3, (n, c)⟩
       | .unknown => ⟨4, ()⟩)
     (by intro a; cases a <;> rfl) (by decide)
 

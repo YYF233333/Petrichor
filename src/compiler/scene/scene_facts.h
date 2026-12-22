@@ -1,7 +1,7 @@
 #pragma once
 
 // The facts about scenes and resource files: `nodes`, `sharers` and `saved`
-// (lean/Front/Decls.lean, docs/spec 06 §6.6), and the class of a scene's root.
+// (lean/Front/Decls.lean, docs/spec 06 §6.6), and the class of what a file holds.
 //
 // A file is read into its own layer (scene_model.h). This is the one place that puts
 // the layers of a scene together: the base scenes, the instances and what the outer
@@ -43,6 +43,9 @@ public:
 	// place that is not there, which happens when the report is of another state of the
 	// project.
 	virtual std::optional<base::Location> place(uint32_t p_file, const front::wire::SavedSpot &p_spot) const = 0;
+
+	// Every scene and resource file, by their paths.
+	virtual std::vector<uint32_t> files() const = 0;
 };
 
 class SceneFacts final : public Scenes {
@@ -50,9 +53,6 @@ public:
 	// `p_before` is the state before this one, or null.
 	SceneFacts(base::ProjectTables &p_tables, std::shared_ptr<const snapshot::Snapshot> p_snapshot, const snapshot::InputStore &p_inputs, const SceneFacts *p_before, uint64_t p_revision);
 	~SceneFacts() override;
-	// Which classes scripts have. Set once, before the first question but `root`:
-	// names/name_facts.h needs the roots, and this needs its classes.
-	void set_names(const names::NameFacts &p_names);
 
 	front::Answer<std::optional<front::wire::ClassRef>> root(uint32_t p_file) const override;
 	uint64_t since_root(uint32_t p_file) const override;
@@ -64,7 +64,7 @@ public:
 	std::optional<base::Location> place(uint32_t p_file, const front::wire::SavedSpot &p_spot) const override;
 
 	// Every scene and resource file, by their paths.
-	std::vector<uint32_t> files() const;
+	std::vector<uint32_t> files() const override;
 
 private:
 	struct Data;

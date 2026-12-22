@@ -131,7 +131,7 @@ def fact : (f : Fact) → f.Ans
   | .resource _ p => match w.paths.find? (·.2 == p) with
     | some (f, _) =>
       match (w.saved f).bind (·.objects.head?) with
-      | some o => if o.path.isSome then .scene (some (o.cls.script.getD (.engine o.cls.native))) else .other o.cls.native
+      | some o => if o.path.isSome then .scene (some (o.cls.script.getD (.engine o.cls.native))) else .other o.cls.native o.cls.script
       | none => .script (.script ⟨f, 0⟩)
     | none => .missing
   | .saved f => w.saved f

@@ -319,8 +319,9 @@ inductive Resource where
   | script (c : ClassRef)
   /-- A scene, and the class of its root if it is known. -/
   | scene (root : Option ClassRef)
-  /-- Any other resource of a known class. -/
-  | other (cls : NameId)
+  /-- Any other resource: the class that the engine gives it, and its script, if it has
+  one. -/
+  | other (cls : NameId) (script : Option ClassRef)
   /-- There is a file, but nothing tells what it holds. -/
   | unknown
   deriving DecidableEq, Repr, Inhabited

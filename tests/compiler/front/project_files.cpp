@@ -19,18 +19,6 @@ using snapshot::FileKind;
 
 namespace {
 
-// Of no scene is anything known.
-class NoScenes final : public compiler::scene::Scenes {
-public:
-	front::Answer<std::optional<wire::ClassRef>> root(uint32_t) const override { return std::optional<wire::ClassRef>(); }
-	uint64_t since_root(uint32_t) const override { return 1; }
-	front::Answer<wire::Nodes> nodes(const wire::ClassRef &, std::string_view, const front::Items &) const override { return wire::Nodes{ {}, {}, true }; }
-	front::Answer<std::vector<uint32_t>> sharers(wire::DeclId, std::string_view, const front::Items &) const override { return std::vector<uint32_t>(); }
-	front::Answer<std::optional<wire::Saved>> saved(uint32_t) const override { return std::optional<wire::Saved>(); }
-	uint64_t since_saved(uint32_t) const override { return 1; }
-	std::optional<compiler::base::Location> place(uint32_t, const wire::SavedSpot &) const override { return std::nullopt; }
-};
-
 class NoItems final : public front::Items {
 public:
 	const wire::Bytes *find(const wire::Item &) const override { return nullptr; }
@@ -185,12 +173,25 @@ void ProjectFiles::read(const FileBytes &p_files, ProjectOptions p_options, cons
 		}
 	}
 	snapshot_ = builder.build();
+	// Without an engine nothing reads a binary file, or one that is only taken to be there.
+	for (const base::FileId id : snapshot_->files()) {
+		const snapshot::FileEntry &file = *snapshot_->file(id);
+		const bool binary = file.kind == FileKind::BinaryScene || file.kind == FileKind::BinaryResource;
+		if (binary || (!file.text && (file.kind == FileKind::TextScene || file.kind == FileKind::TextResource))) {
+			const auto model = std::make_shared<compiler::scene::SceneModel>();
+			model->key.path = id;
+			model->content = file.fingerprint();
+			model->origin = compiler::scene::Origin::Engine;
+			model->diagnostics.push_back({ base::Severity::Error, { id, file.fingerprint(), {} }, "Not read.", "", "", {} });
+			inputs_.put_scene_model(model);
+		}
+	}
 
 	front::ProjectFacts::Parts parts;
 	parts.tables = &tables;
 	parts.decls = std::make_shared<const outline::DeclFacts>(tables, std::move(scripts), nullptr, 1);
 	parts.host = std::make_shared<const engine::HostFacts>(tables, snapshot_, inputs_, p_before, 1);
-	parts.scenes = std::make_shared<const NoScenes>();
+	parts.scenes = std::make_shared<const compiler::scene::SceneFacts>(tables, snapshot_, inputs_, nullptr, 1);
 	parts.names = std::make_shared<const names::NameFacts>(tables, snapshot_, *parts.decls, *parts.host, *parts.scenes, nullptr, 1);
 	facts_ = std::make_unique<front::ProjectFacts>(std::move(parts), 1);
 }
@@ -203,6 +204,9 @@ Transcript ProjectFiles::transcript() const {
 	decls().questions(questions);
 	facts_->parts().names->questions(questions);
 	facts_->parts().host->questions(questions);
+	for (const uint32_t file : facts_->parts().scenes->files()) {
+		questions.push_back({ F::Saved{ file } });
+	}
 	for (const outline::Script &script : decls().scripts()) {
 		for (const std::string &text : strings_in(*script.tree)) {
 			questions.push_back({ F::Resource{ script.outline->file.index(), text } });
@@ -213,7 +217,7 @@ Transcript ProjectFiles::transcript() const {
 	std::set<wire::Bytes> seen;
 	for (const F &question : questions) {
 		Answered answered{ question, {} };
-		// Without scenes and scripts of other languages nothing has to be fetched.
+		// Without scripts of other languages nothing has to be fetched.
 		facts_->answer(question, NoItems(), answered.answer);
 		const bool nothing = question.kind() == F::Kind::Resource && answered.answer == missing;
 		if (!nothing && seen.insert(wire::encode(question)).second) {
