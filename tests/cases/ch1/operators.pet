@@ -1,0 +1,109 @@
+# §1.5: which operator takes its operands first.
+
+struct Point:
+	var x: int = 5
+
+async func point(there: bool) -> Point?:
+	return Point() if there else None
+
+
+#> 1.5d 1.5e: powers before a sign, from the left, and a sign can begin the right side
+#> call powers()
+#>   -4
+#>   64
+#>   0.5
+#>   -6
+@reflect func powers() -> void:
+	print(-2 ** 2)
+	print(2 ** 3 ** 2)
+	print(2.0 ** -1)
+	print(2 * -3)
+
+
+#> 1.5e 1.5f 1.5g: the same rank goes from the left
+#> call from_left()
+#>   3
+#>   3
+#>   6
+#>   -1
+@reflect func from_left() -> void:
+	print(10 - 4 - 3)
+	print(2 / 2 * 3)
+	print(7 % 4 * 2)
+	print(~1 + 1)
+
+
+#> 1.5g 1.5h 1.5i 1.5j 1.5k 1.5l: shifts after sums, then `&`, `^` and `|`, then comparisons
+#> call bits()
+#>   6
+#>   5
+#>   3
+#>   true
+@reflect func bits() -> void:
+	print(1 + 2 << 1)
+	print(4 | 1 ^ 1 & 0)
+	print(6 & 3 ^ 1)
+	print(1 | 2 == 3)
+
+
+#> 1.5l 1.5m 1.5n 1.5s: comparisons before `in`, and `not` after both, also where it begins a right side
+#> call tests()
+#>   true
+#>   true
+#>   true
+#>   true
+@reflect func tests() -> void:
+	print(2 == 2 in [true])
+	print(not 1 in [2])
+	print(not 1 == 2)
+	print(false == not 1 < 2)
+
+
+#> 1.5n 1.5o 1.5p: `and` before `or`, by words or by signs
+#> call logic()
+#>   true
+#>   true
+#>   false
+@reflect func logic() -> void:
+	print(true or false and false)
+	print(true || false && false)
+	print(! true or false)
+
+
+#> 1.5q 1.5r 1.5x 1.5y: a conditional expression takes the next one as its last part, and `as` takes the whole
+#> call loosest()
+#>   3
+#>   Some(5)
+#>   false
+#>   true
+@reflect func loosest() -> void:
+	print(1 if false else 2 if false else 3)
+	var v: Variant = 5
+	print(v if true else null as int)
+	print(v as int == None)
+	print(v as int is int)
+
+
+#> 1.5c 1.5n: `is` before `not`, `==` and `and`
+#> call kinds()
+#>   true
+#>   true
+@reflect func kinds() -> void:
+	var v: Variant = 5
+	print(not v is String)
+	print(v is int == true and v is not String)
+
+
+#> 1.5a 1.5b 1.5w: `await` takes what follows it up to the first `?`
+#> call waits()
+#>   Some(5)
+#>   None
+@reflect func waits() -> void:
+	print_x(true).detach()
+	print_x(false).detach()
+
+async func print_x(there: bool) -> void:
+	print(await x_of(there))
+
+async func x_of(there: bool) -> int?:
+	return await point(there)?.x

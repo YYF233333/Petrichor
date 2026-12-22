@@ -142,7 +142,7 @@ enum Parted { ONE(a: int, b: int) }
 func parted() -> void:
 	Parted.ONE(a = 1, b = 2)
 	Parted.ONE(a = 1)  #! missing_fields at `(a = 1)`
-	Parted.ONE(1, 2)  #! arg_count at `(1, 2)`
+	Parted.ONE(1, 2)  #! unnamed_field at `1` #! unnamed_field at `2`
 	Parted.ONE(a = 1, b = 2, c = 3)  #! named_arg at `c`
 	print(Parted)  #! no_value at `Parted`
 

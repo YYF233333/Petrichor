@@ -1,0 +1,175 @@
+# §1.1 and §1.2: lines, blocks, and where a lambda ends.
+
+const TABLE = {
+	a = 1,
+	"b" = 2,
+}
+
+var kept := func(n: int) -> int:
+	return n * 10
+: set = keep
+
+var reads: int: get = read_it, set = write_it
+
+func keep(f: func(int) -> int) -> void:
+	print("kept")
+
+func read_it() -> int:
+	return 9
+
+func write_it(n: int) -> void:
+	print("write ", n)
+
+func apply(f: func(int) -> int, n: int) -> int:
+	return f.call(n)
+
+"""
+A text that stands alone is a comment.
+"""
+
+
+#> 1.1.3a 1.1.3b: a line goes on in brackets and behind `\`, over empty lines and comments
+#> call goes_on()
+#>   6
+#>   10
+@reflect func goes_on() -> void:
+	print(1 +
+2
+		+ 3)
+	var sum := 1 + \
+
+		# Not the end of the line.
+		2 + \
+	7
+	print(sum)
+
+
+#> 1.1.4 1.2.3a: what follows `;` still belongs to the body in its line
+#> call in_a_line()
+#>   3
+#>   one
+#>   end
+@reflect func in_a_line() -> void:
+	var a := 1; var b := 2; print(a + b);
+	if a > b: print("not"); print("this")
+	if a < b: if b == 2: print("one"); print("end")
+
+
+#> 1.2.3b: `else` belongs to the only `if` that can take it
+#> call whose_else(true, false)
+#>   a
+#> call whose_else(false, true)
+#>   b
+#> call whose_else(false, false)
+#>   neither
+@reflect func whose_else(a: bool, b: bool) -> void:
+	if a: print("a")
+	else: if b: print("b")
+	else: print("neither")
+
+
+#> 1.2.4a1: a lambda in one line ends at the comma and the bracket around it, not at those in it
+#> call one_line()
+#>   3
+#>   2
+#>   7
+@reflect func one_line() -> void:
+	print([func(): return 1, func(): return 2, func(): return 3].size())
+	print(apply(func(n): return [n, 1].size(), 5))
+	print(apply(func(n): return n + (
+		2
+	), 5))
+
+
+#> 1.2.4a2: a `\` in the lambda's line leads on within the lambda
+#> call continued()
+#>   5
+@reflect func continued() -> void:
+	var inner := func(): return 5
+	var outer := func(): return inner \
+		.call()
+	print(outer.call())
+
+
+#> 1.2.4a3 1.2.4a4: a lambda's line can end in a statement with a block, also in brackets
+#> call block_below(true)
+#>   yes
+#>   yes
+#>   after
+#> call block_below(false)
+#>   no
+#>   after
+@reflect func block_below(a: bool) -> void:
+	var f := func(b: bool): if b:
+			print("yes")
+	f.call(a)
+	each(a, func(b): if b:
+			print("yes")
+	else: print("no"))
+	print("after")
+
+func each(b: bool, f: func(bool) -> void) -> void:
+	f.call(b)
+
+
+#> 1.2.4b 1.2.4c 1.2.4d: a lambda over several lines ends with its block, at a bracket, or at a comma
+#> call several_lines()
+#>   11
+#>   12
+#>   [2, 4]
+@reflect func several_lines() -> void:
+	print(apply(func(n):
+		var m := n * 2
+		return m + 1, 5))
+	print(apply(
+		func(n):
+			if n > 3:
+				return 12
+			return 0
+		,
+		5
+	))
+	var doubled := [1, 2].map(func(n):
+		return n * 2)
+	print(doubled)
+
+
+#> 1.2.4e: behind it the expression around it can go on
+#> call goes_on_behind()
+#>   3
+@reflect func goes_on_behind() -> void:
+	var fs := [func(a: int, b: int):
+		return a + b
+	.bind(1)]
+	print(fs[0].call(2))
+
+
+#> 1.2.4f 1.4.1.2e: a member can have its accessors behind the block of a lambda, or in its line
+#> call accessors()
+#>   30
+#>   kept
+#>   write 1
+#>   9
+@reflect func accessors() -> void:
+	print(kept.call(3))
+	kept = func(n: int) -> int: return n
+	reads = 1
+	print(reads)
+
+
+#> 1.4 1.4.2b: a comma can end a list in brackets, and a dictionary can have its keys as names
+#> call lists()
+#>   { "a": 1, "b": 2 }
+#>   [1, 2] 3
+@reflect func lists() -> void:
+	print(TABLE)
+	print([1, 2,], " ", apply(func(n: int,): return n, 3,),)
+
+
+#> 1.4.1.3a: `:=` can stand apart
+#> call apart()
+#>   1 2
+@reflect func apart() -> void:
+	var a: = 1
+	var b : = 2
+	print(a, " ", b)

@@ -1,4 +1,4 @@
-"""Names the rules of the spec's chapters 2 to 7 that no case here is for.
+"""Names the rules of the spec's chapters 1 to 7 that no case here is for.
 
     python tests/cases/index.py [--accept]
 
@@ -30,6 +30,8 @@ ROOT = HERE.parents[1]
 KINDS = re.compile(r"^fault (\w+)", re.M).findall((ROOT / "tests" / "core-e" / "pending" / "methods.txt").read_text(encoding="utf-8"))
 STEPS = re.compile(r"release build|new|frame|call \w+\(.*\)")
 NEEDS = " needs Godot"
+WRITTEN = " written with CR LF"
+APART = "#> each case is a program"
 ADDRESS = r"\d(?:\.\d+)+(?:[a-z]\d*)*"
 FAILURE = re.compile(r"! (\w+|\?) at `([^`]+)`")
 REFUSAL = re.compile(r"([a-z_]+) at `([^`]+)`")
@@ -51,7 +53,7 @@ def label(depth, n):
 def rules():
     """Address -> (text, whether it is a rule to find a case for), in order."""
     found, sections, nested, plain = {}, set(), set(), set()
-    for path in sorted((ROOT / "docs" / "spec").glob("0[2-7]-*.md")):
+    for path in sorted((ROOT / "docs" / "spec").glob("0[1-7]-*.md")):
         stack, counts, fenced, row = [], {}, False, 0
         for line in path.read_text(encoding="utf-8").splitlines():
             text = line.strip()
@@ -106,17 +108,29 @@ def program(path):
     return path if path.parent.parent == HERE else path.parent
 
 
+def parts(path):
+    """[program, text] of a file: one, or one for each case if its first line says so."""
+    text = path.read_text(encoding="utf-8")
+    if not text.startswith(APART + "\n"):
+        return [(program(path), text)]
+    return [((path, n), part) for n, part in enumerate(re.split(r"^(?=#> \d)", text, flags=re.M)[1:], 1)]
+
+
 def cases():
-    """[file, line, rules, title, lines] of every case."""
+    """[file, line, rules, title, lines, program] of every case."""
     found = []
     for path in files():
-        case = None
+        case, whole = None, [key for key, _ in parts(path)]
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line == APART and number == 1:
+                continue
             if line.startswith("#>"):
                 body = line[2:]
                 head = re.fullmatch(rf" ((?:{ADDRESS} ?)+): (.+)", body)
                 if head or not case:
-                    case = [path, number, head[1].split() if head else [], head[2] if head else "", []]
+                    case = [path, number, head[1].split() if head else [], head[2] if head else "", [], whole[0]]
+                    if head and len(whole) > 1:
+                        whole.pop(0)
                     found.append(case)
                 else:
                     case[4].append((number, body))
@@ -128,11 +142,11 @@ def cases():
 def malformed(case, code, refused):
     """What is wrong with the form of a case; `code` is its program without
     comments, and `refused` whether that has marked errors."""
-    path, number, named, _, lines = case
+    path, number, named, _, lines, _ = case
     where = f"{path.relative_to(HERE).as_posix()}:"
     if not named:
         yield f"{where}{number}: no line with rules above this one"
-    if lines and lines[0][1] == NEEDS:
+    if lines and lines[0][1] in (NEEDS, WRITTEN):
         lines = lines[1:]
     if bool(lines) == refused:
         yield f"{where}{number}: " + ("a step in a program with errors" if lines else "no step")
@@ -197,9 +211,10 @@ def main(accept):
             text = path.read_text(encoding="utf-8")
             head = re.compile(rf"^#> (?:{ADDRESS} ?)+:", re.M)
             swap = lambda m: re.sub(ADDRESS, lambda a: moved.get(a[0], a[0]), m[0])
-            path.write_text(head.sub(swap, text), encoding="utf-8", newline="\n")
+            if (moved_to := head.sub(swap, text)) != text:
+                path.write_text(moved_to, encoding="utf-8", newline="\n")
         lines = [f"{a} {now[a]} {brief(text)}" for a, (text, _) in spec.items()]
-        first = f"# docs/spec, chapters 2 to 7, fingerprint {sha(''.join(now.values()))}. Made by index.py --accept."
+        first = f"# docs/spec, chapters 1 to 7, fingerprint {sha(''.join(now.values()))}. Made by index.py --accept."
         (HERE / "rules.txt").write_text("\n".join([first, *lines]) + "\n", encoding="utf-8", newline="\n")
     else:
         for name, some in ("new", new), ("reads differently", changed), ("gone", gone), ("moved", [f"{a} to {b}" for a, b in moved.items()]):
@@ -210,15 +225,16 @@ def main(accept):
     for path in files():
         text = path.read_text(encoding="utf-8")
         errors += misplaced(path, text, "#!")
-        refused[program(path)] |= "#!" in text
-        code[program(path)] += "".join(l + "\n" for l in text.splitlines() if not l.lstrip().startswith("#"))
+        for key, part in parts(path):
+            refused[key] |= "#!" in part
+            code[key] += "".join(l + "\n" for l in part.splitlines() if not l.lstrip().startswith("#"))
     for path in scenes():
         text = path.read_text(encoding="utf-8")
         errors += misplaced(path, text, ";!")
         refused[program(path)] |= ";!" in text
     for case in found:
         path = case[0]
-        errors += malformed(case, code[program(path)], refused[program(path)])
+        errors += malformed(case, code[case[5]], refused[case[5]])
         for a in case[2]:
             count[a] += 1
             if a not in spec:
@@ -227,7 +243,7 @@ def main(accept):
     errors += [f"none.txt: the spec has no rule {a}" for a in reasons if a not in spec]
     errors += [f"none.txt: {a} has a case" for a in reasons if count[a]]
     wanted = [a for a, (_, rule) in spec.items() if rule]
-    for chapter in "234567":
+    for chapter in "1234567":
         mine = [a for a in wanted if a[0] == chapter]
         bare = [a for a in mine if not count[a]]
         print(f"chapter {chapter}: {len(mine)} rules, {len(mine) - len(bare)} with a case, "
@@ -236,7 +252,7 @@ def main(accept):
             if a not in reasons:
                 print(f"  {a} {brief(spec[a][0])}")
     godot = sum(bool(case[4]) and case[4][0][1] == NEEDS for case in found)
-    print(f"{len(found)} cases in {len({program(case[0]) for case in found})} programs, {godot} that need Godot")
+    print(f"{len(found)} cases in {len({case[5] for case in found})} programs, {godot} that need Godot")
     print("\n".join(errors) or "no errors")
     return bool(errors)
 

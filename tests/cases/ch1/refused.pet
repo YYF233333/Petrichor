@@ -1,0 +1,234 @@
+#> each case is a program
+# What §1.1 to §1.6 refuse. A program has one error, or several in words that
+# stand for themselves, so no case depends on how a parser goes on after one.
+
+#> 1.1.3b: nothing but the end of the line follows a `\`
+func a() -> int:
+	return 1 \  #! character at `\`
+
+#> 1.1.4: in a block of accessors `;` ends a line and nothing else
+var a: int:
+	get = b; set = c  #! expected at `set = c`
+
+func b() -> int:
+	return 1
+
+func c(v: int) -> void:
+	pass
+
+#> 1.1.5: a type ends in 255 `?` at most
+var most: int??????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????? = None
+var more: int???????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????????? = None  #! nesting at `? = None`
+
+#> 1.2.1: a file keeps to tabs or to spaces
+func a() -> void:
+	pass
+
+func b() -> void:
+    pass  #! indent at `    pass`
+
+#> 1.2.2a 1.2.2b1: only a colon opens a block
+func a() -> void:
+	pass
+		pass  #! indent at `		pass`
+
+#> 1.2.2b2: a line goes back to a depth that is there
+func a(b: bool) -> void:
+		if b:
+				pass
+			pass  #! indent at `			pass`
+
+#> 1.2.3a: a body says `pass` if it does nothing
+func a(b: bool) -> void:
+	if b:
+	pass  #! expected at `pass`
+
+#> 1.2.3b: two that could take the `else` are one too many
+func a(b: bool, c: bool) -> void:
+	if b: if c: print(1)
+	else: print(2)  #! dangling_else at `else`
+
+#> 1.2.3c: a class has a block
+class A: pass  #! expected at `pass`
+
+#> 1.2.3c: `match` has a block
+func a(n: int) -> void:
+	match n: 1: pass  #! expected at `1`
+
+#> 1.3.1b: a reserved word is no name
+var for := 1  #! expected at `for`
+
+#> 1.3.1b: nor is it a value
+func a() -> void:
+	print(class)  #! expected at `class`
+
+#> 1.3.1c1: `None` is no name either
+var None := 1  #! misplaced at `None`
+
+#> 1.3.2c: `_` stands between two digits, and the number fits in 64 bits
+const A := 1__0  #! number at `1__0`
+const B := 1_  #! number at `1_`
+const C := 0b12  #! number at `0b12`
+const D := 9223372036854775808  #! number at `9223372036854775808`
+const E := 0x1_0000_0000_0000_0000  #! number at `0x1_0000_0000_0000_0000`
+
+#> 1.3.2f 1.3.2f1: a number and a name do not touch
+const A := 1.x  #! number at `1.x`
+
+#> 1.3.2f1: nor do a number with a point, or one of another base, and a point
+const A := 1.5.y  #! number at `1.5.y`
+const B := 0xFF.y  #! number at `0xFF.y`
+
+#> 1.3.2f2: behind an exponent a point asks for a member
+const A := 1e3.y  #! no_member at `y`
+
+#> 1.3.2g1: other escapes, and characters that there are not
+const A := "\q"  #! escape at `\q`
+const B := "\u12"  #! escape at `\u12`
+const C := "\uD800"  #! escape at `\uD800`
+const D := "\U110000"  #! escape at `\U110000`
+
+#> 1.3.2e: one prefix for a text
+const A := &r"a"  #! expected at `&r"a"`
+
+#> 1.3.2h: `&` that touches a quote belongs to it
+func a(b: int) -> void:
+	print(b &"a")  #! expected at `&"a"`
+
+#> 1.3.3: a bracket too many
+func a() -> void:
+	print(1))  #! bracket at `))`
+
+#> 1.3.3: and one of another kind
+func a() -> void:
+	print([1)  #! bracket at `[1)`
+
+#> 1.4: one value in brackets has no comma
+var a := (1,)  #! expected at `,)`
+
+#> 1.4: outside of brackets no list ends in a comma
+func a(n: int) -> void:
+	match n:
+		1, 2,: pass  #! expected at `,:`
+
+#> 1.4.1.1a: each part of the head stands once
+class_name A
+extends Node
+class_name B  #! twice at `class_name B`
+
+#> 1.4.1.1a: and before the members
+var a := 1
+extends Node  #! misplaced at `extends Node`
+
+#> 1.4.1.1d: an annotation of a member ends the head as well
+@warning_ignore("onready_export")
+class_name A  #! misplaced at `class_name A`
+
+#> 1.4.1.1e: before a directive only `@warning_ignore` can stand
+@export  #! misplaced at `export`
+@warning_ignore_start("onready_export")
+var a := 1
+
+#> 1.4.1.2a: a text as a comment has its line to itself
+"a comment"; var a := 1  #! expected at `; var a := 1`
+
+#> 1.4.1.2c: a struct has fields and methods
+struct A:
+	const B := 1  #! misplaced at `const B := 1`
+
+#> 1.4.1.2c: none of them static but a method
+struct A:
+	static func b() -> int: return 1
+	static var c := 1  #! misplaced at `static var c := 1`
+
+#> 1.4.1.2c: nor with accessors
+struct A:
+	var b: int = 1: get = c  #! misplaced at `: get = c`
+
+	func c() -> int: return 1
+
+#> 1.4.1.2d: an interface gives no values
+interface A:
+	var b: int = 1  #! misplaced at `= 1`
+
+#> 1.4.1.2d: and no bodies
+interface A:
+	func b() -> void: pass  #! misplaced at `: pass`
+
+#> 1.4.1.2f: a function has a body
+func a() -> void  #! misplaced at `a`
+
+var b := 1
+
+#> 1.4.1.2f: of which a comment is none
+func a() -> void:
+	"a comment"  #! expected at `"a comment"`
+
+#> 1.4.1.3a: a type and `:=` exclude each other
+var a: int := 1  #! expected at `:=`
+
+#> 1.4.1.3b: a method without a body has no value for a default
+interface A:
+	func b(c: int = 1) -> void  #! misplaced at `= 1`
+
+#> 1.4.1.3b: one with a body has
+func a(b: int = ...) -> void: pass  #! misplaced at `...`
+
+#> 1.4.1.3c: what has to be given comes first
+func a(b: int = 1, c: int) -> void: pass  #! param_order at `c: int`
+
+#> 1.4.1.3c: also in the type of a function
+var a: (func(int = ..., String) -> void)? = None  #! param_order at `String`
+
+#> 1.4.1.3c: the rest comes last
+func a(...b: Array, c: int) -> void: pass  #! param_order at `c: int`
+
+#> 1.4.1.3c: and is empty without a default
+func a(...b: Array = []) -> void: pass  #! misplaced at `= []`
+
+#> 1.4.2: a statement has no annotation but `@warning_ignore`
+func a() -> void:
+	@export var b := 1  #! misplaced at `export`
+
+#> 1.4.2b: a dictionary is written in one way or the other
+var a := {b = 1, "c": 2}  #! dict_style at `"c": 2`
+
+#> 1.4.2d: what a function gives is not called by brackets
+func a() -> func() -> int:
+	return func(): return 1
+
+func b() -> int:
+	return a()()  #! expected at `)()`
+
+#> 1.4.2d: nor behind a `?`
+func a(b: (func() -> int)?) -> int?:
+	return b?()  #! expected at `?()`
+
+#> 1.4.2e: arguments by place come before those by name
+struct A:
+	var b: int
+	var c: int
+
+func d() -> A:
+	return A(b = 1, 2)  #! param_order at `2`
+
+#> 1.4.2f5e: a generic method takes a type in its brackets, whatever else the name there could be
+func a[T](b: T) -> T:
+	return b
+
+func c(d: Array[int], n: int) -> void:
+	print(d[n], a[int](1))
+	print(a[n](1))  #! not_type at `n`
+
+#> 1.5t: `await` can stand before `not`, which gives nothing to wait for
+async func a(b: bool) -> void:
+	await not b  #! not_awaitable at `not b`
+
+#> 1.5z: a `?` behind a type belongs to it
+func a(b: Variant) -> void:
+	print(b as int?)  #! bad_target at `int?`
+
+#> 1.6.2: the rest is the last part
+func a(b: Array[int]) -> void:
+	match b:
+		[.., 1]: pass  #! rest_place at `..`

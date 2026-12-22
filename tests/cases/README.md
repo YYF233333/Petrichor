@@ -76,6 +76,10 @@ objects, its values and containers, signals and frames: on its nodes, scenes and
 files, on scripts put on an object, or on calls by name. A runner that has
 neither Godot nor a model of these leaves out the cases with this line.
 
+A line `#> written with CR LF` in the same place asks the runner to write the
+file with a byte order mark in front and CR LF at the ends of its lines. The
+repository keeps every file without them.
+
 A runner adds no code to a program: the host can call the methods marked
 `@reflect`, as any host may. A runner that cannot take a step yet leaves out the
 cases with it, and says which and why; it never passes them.
@@ -90,6 +94,14 @@ object of that file's class.
 
 An error in a scene or in `project.godot` is marked there, after `;!` instead of
 `#!`. Godot's reader takes `;` for the start of a comment.
+
+## A file in which each case is a program
+
+A file whose first line is `#> each case is a program` holds as many programs as
+cases. Each is the text from its first line to that of the next case, as a file
+of its own. Chapter 1 needs this: where the text breaks the grammar, no rule
+says how a parser goes on, so such a program has one error, or several that are
+each within one word.
 
 ## Code that is accepted or refused
 

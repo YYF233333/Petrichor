@@ -1,0 +1,108 @@
+# §1.3: numbers, texts and names, as they are written and what they are worth.
+
+struct Point:
+	var x: int = 0
+
+func match(n: int) -> int:
+	return n + 1
+
+
+#> 1.3.2c: whole numbers of three kinds, with `_` between the digits, up to 64 bits
+#> call whole()
+#>   1000 10 255 3 31
+#>   -1 -9223372036854775808
+#>   9223372036854775807
+@reflect func whole() -> void:
+	print(1_000, " ", 0b1010, " ", 0xFF, " ", 0B1_1, " ", 0X1f)
+	print(0xFFFF_FFFF_FFFF_FFFF, " ", -9223372036854775808)
+	print(9223372036854775807)
+
+
+#> 1.3.2d: a float has a point or an exponent, with digits on one side at least
+#> call floats()
+#>   0.5 1.0 1000.0 1.05
+#>   true true
+@reflect func floats() -> void:
+	print(.5, " ", 1., " ", 1e3, " ", 1_0.5e-1)
+	print(1e400 == INF, " ", 1E+2 == 100)
+
+
+#> 1.3.2g1: escapes, by a letter or by the number of the character
+#> call escapes()
+#>   3 true
+#>   AB
+#>   true 1
+#>   '"\
+@reflect func escapes() -> void:
+	print(len("a\tb"), " ", "\n" == char(10))
+	print("\u0041\U000042")
+	print("\uD83D\uDE00" == "\U01F600", " ", len("\uD83D\uDE00"))
+	print('\'\"\\')
+
+
+#> 1.3.2e 1.3.2g1: every text can go on in the next line, and does not break where `\` ends it
+#> call over_lines()
+#>   3 3
+#>   ab
+@reflect func over_lines() -> void:
+	print(len("a
+b"), " ", len("""a
+b"""))
+	print("a\
+b")
+
+
+#> 1.3.2g2: in `r"..."` a backslash stays, and keeps a quote from ending the text
+#> call raw()
+#>   4 3 2
+@reflect func raw() -> void:
+	print(len(r"a\"b"), " ", len(r"a\\"), " ", len(r'\n'))
+
+
+#> 1.3.2e 1.3.2h: `&` and `^` before a quote make a name and a path
+#> call prefixed()
+#>   [&"a"] [^"a/b"]
+@reflect func prefixed() -> void:
+	print([&"a"], " ", [^"a/b"])
+
+
+#> 1.3.1a: names in any script, told apart by capitals
+#> call names()
+#>   1 2 3 4
+@reflect func names() -> void:
+	var größe := 1
+	var Größe := 2
+	var 名前 := 3
+	var _x1 := 4
+	print(größe, " ", Größe, " ", 名前, " ", _x1)
+
+
+#> 1.3.1b: a reserved word can stand behind a dot
+#> call after_dot()
+#>   5 6
+@reflect func after_dot() -> void:
+	var d := {"in": 5, "class": 6}
+	print(d.in, " ", d.class)
+
+
+#> 1.3.1d: other words are only reserved in their places
+#> call by_place()
+#>   7 1 2 3 4
+#>   4
+@reflect func by_place() -> void:
+	var async := Point(x = 7)
+	var get := 1
+	var set := 2
+	var when := 3
+	var struct := 4
+	print(async.x, " ", get, " ", set, " ", when, " ", struct)
+	print(match(3))
+
+
+#> 1.3.2f: two dots behind a number are not part of it
+#> call dots()
+#>   begins with 1
+@reflect func dots() -> void:
+	match [1, 2, 3]:
+		[1, ..]: print("begins with 1")
+		_: print("other")
