@@ -98,6 +98,9 @@ class Base extends Node:
 class Longer extends Base:
 	func moved(x: int, by: Hit = Hit()) -> void: pass
 
+class Longest extends Base:
+	@reflect func moved(x: int, by: Hit = Hit()) -> void: pass  #! lacks at `by: Hit`
+
 class Again extends Base:
 	@reflect func moved(x: int, by: Hit = Hit()) -> void: pass  #! lacks at `by: Hit`
 

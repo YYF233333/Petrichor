@@ -157,3 +157,21 @@ class Late:
 #> 5.1.1.3 5.1.2.2d1: a `@late` member need not be given
 func late() -> void:
 	Late.new()
+
+
+#> 5.1.2.2c: what is set by name while an object is made is a member that can be seen and written, and each once
+func configured(api: MultiplayerAPI) -> void:
+	Late.new(target = Item.new("a"))
+	Late.new(nowhere = 1)  #! no_member at `nowhere`
+	Late.new(target = Item.new("a"), target = Item.new("b"))  #! duplicate at `target = Item.new("b")`
+	Account.new(balance = 1)  #! not_pub at `balance`
+	print(Node.new(multiplayer = api))  #! not_writable at `multiplayer`
+
+
+#> 5.2.2.1: where a class begins there is no object that could keep a task
+class Begins:
+	static async func work() -> void:
+		pass
+
+	static func _static_init() -> void:
+		work().detach()  #! no_self at `detach`

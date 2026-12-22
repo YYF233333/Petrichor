@@ -50,7 +50,7 @@ func run() -> void:
 #> 2.5l: a warning can be ignored where it would come, and nothing else can
 @warning_ignore("onready_export")
 @onready @export var ignored := 1
-@onready @export var warned := 1  #! onready_export at `warned`
+@onready @export var warned := 1  #! onready_export at `onready`
 @warning_ignore("onready_export")  #! unused_ignore at `"onready_export"`
 var without_warning := 1
 
@@ -61,7 +61,7 @@ var without_warning := 1
 @warning_ignore_restore("shared_resource")
 @onready @export var still_in_region := 1
 @warning_ignore_restore("onready_export")
-@onready @export var behind_region := 1  #! onready_export at `behind_region`
+@onready @export var behind_region := 1  #! onready_export at `onready`
 @warning_ignore_restore("onready_export")  #! annotation at `"onready_export"`
 @warning_ignore_start("onready_export")
 @warning_ignore_start("shared_resource", "onready_export")  #! annotation at `"onready_export"`
