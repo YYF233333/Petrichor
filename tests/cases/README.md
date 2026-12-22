@@ -19,6 +19,12 @@ The programs whose names begin with `tables` have many values for the built-in
 functions. Their text without each `@reflect` is GDScript too, and
 `python tests/cases/godot.py GODOT WORK` runs them in Godot and compares.
 
+`python tests/cases/mutants.py WORK` makes programs with mistakes from the
+programs that run: one change in each function, which is an error whatever the
+types around it are, with its mark. They are for a runner of refused programs
+and show whether the checker looks at every expression, and whether it reports
+one mistake once. They are made when they are needed and are not kept here.
+
 `python tests/cases/index.py` checks the form of the cases, names the rules
 without one, and says which rules read differently since the cases were worked
 out (`rules.txt`).
