@@ -370,7 +370,7 @@ def right (base : World) (show_ : Bool) (path : System.FilePath) : IO Bool := do
       let codes := (here.map (·.issue.code)).mergeSort
       if show_ then
         for d in here do
-          let also := d.also.filterMap fun s => (w.standsAt s).map fun (_, l) => s!"{l}"
+          let also := (d.pointsTo v).filterMap fun s => (w.standsAt s).map fun (_, l) => s!"{l}"
           IO.println s!"{file}:{l.number} {d.issue.code}: {d.text v}{if also.isEmpty then "" else s!" (see {", ".intercalate also})"}"
       if codes != l.wants.mergeSort then
         good := false

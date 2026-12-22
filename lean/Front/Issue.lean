@@ -114,6 +114,9 @@ inductive Mount where
 inductive Issue where
   -- Names (§2.3, §2.4)
   | undeclared (name : NameId)
+  /-- The same for a name that stands where a type is wanted, where only types are looked up
+  (§2.3). -/
+  | undeclaredType (name : NameId)
   /-- `of` is the type that lacks it, if it is one. -/
   | noMember (name : NameId) (of : Option Ty)
   /-- The upper bounds of a type parameter give different members (§2.7.3). -/
@@ -300,6 +303,7 @@ namespace Issue
 /-- By which tests, `@warning_ignore` and the tools know it. -/
 def code : Issue → String
   | .undeclared _ => "undeclared"
+  | .undeclaredType _ => "undeclared"
   | .noMember .. => "no_member"
   | .ambiguousMember _ => "ambiguous_member"
   | .notPub _ => "not_pub"
@@ -387,7 +391,7 @@ def severity : Issue → Severity
   | _ => .error
 
 def stands : Issue → Stands
-  | .undeclared _ | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
+  | .undeclared _ | .undeclaredType _ | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier .. | .signature ..
   | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
   | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name
@@ -436,7 +440,7 @@ end Diag
 /-- An error that `Front.Resolve` gives for a type or a header, at the node
 `at_` of the declaration's tree. -/
 def ofWhy (p : Piece) (at_ : UInt32) : Front.DeclView.Why → Diag
-  | .undeclared n => ⟨.undeclared n, .code ⟨p, .name at_⟩, []⟩
+  | .undeclared n => ⟨.undeclaredType n, .code ⟨p, .name at_⟩, []⟩
   | .noMember n => ⟨.noMember n none, .code ⟨p, .name at_⟩, []⟩
   | .notType => ⟨.notType, .code ⟨p, .node at_⟩, []⟩
   | .notBase => ⟨.notBase, .code ⟨p, .node at_⟩, []⟩
