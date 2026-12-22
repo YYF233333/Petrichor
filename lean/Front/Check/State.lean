@@ -133,11 +133,12 @@ structure Trace where
   const  : Option DeclId := none
   deriving DecidableEq, Inhabited
 
-/-- What tests have shown of a path: the type it is read as, and how many layers of
-`Option` of the declared type that leaves out (§3.7.1). -/
+/-- What tests have shown of a path: the type it is read as, how many layers of `Option` of
+the declared type that leaves out, and the declared type (§3.7.1). -/
 structure Shown where
   view   : View
   layers : Nat
+  base   : View
   deriving DecidableEq, Inhabited
 
 inductive LocalKind where
@@ -154,6 +155,44 @@ structure LocalDecl where
   kind : LocalKind
   /-- The node that declares it. -/
   node : UInt32
+  /-- The block in which each name stands once (§2.3.2), by its node. -/
+  block : UInt32 := 0
+  deriving DecidableEq, Repr, Inhabited
+
+/-- What there is to know of the flow at one point of the code. -/
+inductive FlowKey where
+  /-- The flow can get here (§3.7.1). -/
+  | live
+  /-- The local has no value yet. -/
+  | empty (x : LocalId)
+  | shown (p : Path)
+  /-- What is known of the value in a local. -/
+  | held (x : LocalId)
+  deriving DecidableEq, Repr
+
+abbrev FlowKey.Val : FlowKey → Type
+  | .live | .empty _ => Bool
+  | .shown _ => Option Shown
+  | .held _ => Trace
+
+inductive WayKind where
+  /-- A condition or a pattern holds, or does not. -/
+  | yes | no
+  /-- What comes after the statement: the end of an arm, `break`. -/
+  | after
+  /-- The next round of a loop: the end of its body, `continue`. -/
+  | again
+  /-- Out of the function: `return`, `?`. -/
+  | out
+  deriving DecidableEq, Repr, Inhabited
+
+/-- A point where ways of the program meet, by the form that it belongs to. **How many ways lead
+there follows from the syntax alone**, also of code that nothing reaches: what depends on
+anything else, a type or a constant, is whether one is `live`. So two states of the same code
+have the same ways, and what is known of each can be compared one by one. -/
+structure Way where
+  node : UInt32
+  kind : WayKind
   deriving DecidableEq, Repr, Inhabited
 
 /-- What is known of the value of a node. -/
@@ -217,30 +256,34 @@ inductive Key where
   | declared (x : LocalId)
   | constant (x : LocalId)
   | alias (x : LocalId)
-  /-- The flow can get here (§3.7.1). -/
-  | live
-  /-- The local has no value yet. -/
-  | empty (x : LocalId)
-  | shown (p : Path)
-  /-- What is known of the value in a local. -/
-  | held (x : LocalId)
+  /-- Of the flow here, and of the `i`-th way that leads to a point, the last one first. -/
+  | now (k : FlowKey)
+  | way (w : Way) (i : Nat) (k : FlowKey)
   /-- What the source alone decides, so it is always known. -/
+  | ways (w : Way)
   | locals
   | named (n : NameId)
   deriving DecidableEq, Repr
+
+namespace Key
+abbrev live : Key := .now .live
+abbrev empty (x : LocalId) : Key := .now (.empty x)
+abbrev shown (p : Path) : Key := .now (.shown p)
+abbrev held (x : LocalId) : Key := .now (.held x)
+end Key
 
 abbrev Key.Val : Key → Type
   | .type _ | .declared _ => View
   | .got _ => Got
   | .worth _ => Worth
-  | .trace _ | .held _ => Trace
+  | .trace _ => Trace
   | .goal _ => Option View
   | .thing _ => Thing
   | .callee _ => Callee
   | .constant _ => Worth
   | .alias _ => Option Front.Named
-  | .live | .empty _ => Bool
-  | .shown _ => Option Shown
+  | .now k | .way _ _ k => k.Val
+  | .ways _ => Nat
   | .locals => Array LocalDecl
   | .named _ => Option LocalId
 
@@ -276,11 +319,18 @@ structure Local where
   alias    : Known (Option Front.Named)
   deriving Inhabited
 
-/-- A local as the flow has it. `var` is its name in the code. -/
+/-- A local as the flow has it. -/
 structure Now where
   empty : Known Bool
   held  : Known Trace
-  var   : CoreE.EVar
+  deriving Inhabited
+
+/-- A path of which tests have shown something. -/
+structure Seen where
+  path : Path
+  what : Known (Option Shown)
+  /-- What it is in the code from here on, as the type that was shown. -/
+  val  : Option Any
   deriving Inhabited
 
 structure Flow where
@@ -289,8 +339,54 @@ structure Flow where
   /-- What each local is in the code from here on. Its type is that of the declaration,
   which stands apart, so who reads it compares (`Val.checked`). -/
   vals  : Array (Option Any) := #[]
-  /-- The paths of which tests have shown something, each once. -/
-  shown : List (Path × Known (Option Shown) × CoreE.EVar) := []
+  /-- Each path once. -/
+  shown : List Seen := []
+  deriving Inhabited
+
+namespace Flow
+
+@[inline] def local_ (f : Flow) (x : LocalId) : Now := f.now.getD x ⟨unset, unset⟩
+@[inline] def seen (f : Flow) (p : Path) : Option Seen := f.shown.find? (·.path == p)
+
+/-- All that a judge can learn from a flow. -/
+def at_ (f : Flow) : (k : FlowKey) → Known k.Val
+  | .live => f.live
+  | .empty x => (f.local_ x).empty
+  | .held x => (f.local_ x).held
+  | .shown p => match f.seen p with | some x => x.what | none => .ok none
+
+/-- What is known in `f`, is known in `g` too. -/
+def Le (f g : Flow) : Prop := ∀ k x, f.at_ k = .ok x → g.at_ k = .ok x
+
+theorem Le.refl (f : Flow) : Le f f := fun _ _ h => h
+
+/-- Other names in the code. -/
+@[inline] def revalue (f : Flow) (vals : Array (Option Any)) (seen : Path → Option Any) : Flow :=
+  { f with vals, shown := f.shown.map fun s => { s with val := seen s.path } }
+
+theorem revalue_at (f : Flow) (vals : Array (Option Any)) (seen : Path → Option Any) (k : FlowKey) :
+    (f.revalue vals seen).at_ k = f.at_ k := by
+  cases k with
+  | shown p =>
+    unfold at_ revalue Flow.seen
+    simp only [List.find?_map]
+    have : ((fun x : Seen => x.path == p) ∘ fun s : Seen => { s with val := seen s.path }) = fun x : Seen => x.path == p := rfl
+    rw [this]
+    cases f.shown.find? (·.path == p) <;> rfl
+  | _ => rfl
+
+theorem Le.revalue {f g : Flow} (h : Le f g) (vals vals' : Array (Option Any)) (seen seen' : Path → Option Any) :
+    Le (f.revalue vals seen) (g.revalue vals' seen') := fun k x e => by
+  rw [revalue_at] at e ⊢
+  exact h k x e
+
+end Flow
+
+/-- A way to somewhere: the flow on it, and its label in the code. There is none if the code
+before it has ended already, so that nothing jumps there. -/
+structure Exit where
+  flow  : Flow
+  label : Option CoreE.Label
   deriving Inhabited
 
 structure St where
@@ -299,6 +395,8 @@ structure St where
   /-- The locals that a name can mean, the inner ones first in each. -/
   names   : Std.HashMap NameId (List LocalId) := {}
   flow    : Flow := {}
+  /-- The ways that have not met yet, the last one first. -/
+  exits   : List (Way × Exit) := []
   reports : List Diag := []
   code    : Emit.Writer := {}
   deriving Inhabited
@@ -307,7 +405,9 @@ namespace St
 
 @[inline] def slot (s : St) (n : UInt32) : Slot := s.slots.getD n.toNat default
 @[inline] def «local» (s : St) (x : LocalId) : Local := s.locals.getD x ⟨default, unset, unset, unset⟩
-@[inline] def now (s : St) (x : LocalId) : Now := s.flow.now.getD x ⟨unset, unset, 0⟩
+
+/-- The ways that lead to `w`. -/
+def to (s : St) (w : Way) : List Exit := (s.exits.filter (·.1 == w)).map (·.2)
 
 /-- All that a judge can learn from a state. -/
 def at_ (s : St) : (k : Key) → Known k.Val
@@ -321,10 +421,9 @@ def at_ (s : St) : (k : Key) → Known k.Val
   | .declared x => (s.local x).type
   | .constant x => (s.local x).constant
   | .alias x => (s.local x).alias
-  | .live => s.flow.live
-  | .empty x => (s.now x).empty
-  | .shown p => match s.flow.shown.lookup p with | some x => x.1 | none => .ok none
-  | .held x => (s.now x).held
+  | .now k => s.flow.at_ k
+  | .way w i k => match (s.to w)[i]? with | some e => e.flow.at_ k | none => unset
+  | .ways w => .ok (s.to w).length
   | .locals => .ok (s.locals.map (·.decl))
   | .named n => .ok ((s.names.getD n []).head?)
 
@@ -334,9 +433,9 @@ end St
 an array, each push copies all of it. -/
 @[inline] def St.emit {α : Type} (m : W α) (s : St) : α × St :=
   match s with
-  | { slots, locals, names, flow, reports, code } =>
+  | { slots, locals, names, flow, exits, reports, code } =>
     let (a, code) := m code
-    (a, { slots, locals, names, flow, reports, code })
+    (a, { slots, locals, names, flow, exits, reports, code })
 
 structure St.Le (s t : St) : Prop where
   at_ : ∀ k x, s.at_ k = .ok x → t.at_ k = .ok x
@@ -417,40 +516,181 @@ def each : List Step → Step
 
 /-! ### Flow -/
 
+/-- The code is under no key. -/
+theorem _root_.Check.St.Le.withCode {s t : St} (l : St.Le s t) (c d : Emit.Writer) :
+    St.Le { s with code := c } { t with code := d } :=
+  ⟨fun q x e => by cases q <;> exact l.at_ _ x e, l.reports⟩
+
 /-- `s` with the flow of `t`. -/
 @[inline] def _root_.Check.St.withFlow (s : St) (f : Flow) : St := { s with flow := f }
 
+theorem _root_.Check.St.Le.now {s t : St} (l : St.Le s t) : Flow.Le s.flow t.flow := fun k => l.at_ (.now k)
+
 /-- What a state says of its flow follows from the flow, and the rest does not. -/
-theorem _root_.Check.St.Le.flow {s t s' t' : St} (l : St.Le s t) (k : St.Le s' t') :
-    St.Le (s.withFlow s'.flow) (t.withFlow t'.flow) where
+theorem _root_.Check.St.Le.onFlow {s t : St} (l : St.Le s t) {f g : Flow} (h : Flow.Le f g) :
+    St.Le (s.withFlow f) (t.withFlow g) where
   at_ q x e := by
     cases q with
-    | live => exact k.at_ .live x e
-    | empty y => exact k.at_ (.empty y) x e
-    | shown y => exact k.at_ (.shown y) x e
-    | held y => exact k.at_ (.held y) x e
+    | now k => exact h k x e
     | _ => exact l.at_ _ x e
   reports := l.reports
+
+theorem _root_.Check.St.Le.flow {s t s' t' : St} (l : St.Le s t) (k : St.Le s' t') :
+    St.Le (s.withFlow s'.flow) (t.withFlow t'.flow) := l.onFlow k.now
 
 /-- `m` on the flow that `enter` makes, and then the flow from before. -/
 @[inline] def under (enter m : Step) : Step where
   run v s := let f := s.flow; (m.run v (enter.run v s)).withFlow f
   keeps h l := (m.keeps h (enter.keeps h l)).flow l
 
-/-- Two ways from one flow, which meet again: `m`, then `n` from where `m` began.
-Whatever is no flow goes through both. -/
-@[inline] def branches (m n : Step) (meet : Flow → Flow → Flow)
-    (keeps : ∀ {s t s' t' : St}, St.Le s t → St.Le s' t' →
-      St.Le (s'.withFlow (meet s.flow s'.flow)) (t'.withFlow (meet t.flow t'.flow))) : Step where
+end Step
+
+/-! ### Ways -/
+
+/-- As many ways, and what is known of each. -/
+def Exit.LeAll : List Exit → List Exit → Prop
+  | [], [] => True
+  | a :: as, b :: bs => Flow.Le a.flow b.flow ∧ LeAll as bs
+  | _, _ => False
+
+/-- What the `i`-th of them knows. -/
+def Exit.get (es : List Exit) (i : Nat) (k : FlowKey) : Known k.Val :=
+  match es[i]? with | some e => e.flow.at_ k | none => unset
+
+theorem Exit.LeAll.length : ∀ {as bs : List Exit}, LeAll as bs → as.length = bs.length
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, h => congrArg (· + 1) (length h.2)
+  | [], _ :: _, h | _ :: _, [], h => h.elim
+
+theorem Exit.LeAll.get : ∀ {as bs : List Exit}, LeAll as bs → ∀ i k x, Exit.get as i k = .ok x → Exit.get bs i k = .ok x
+  | [], [], _, i, k, x, e => by simp [Exit.get, unset] at e
+  | a :: as, b :: bs, h, 0, k, x, e => h.1 k x e
+  | a :: as, b :: bs, h, i + 1, k, x, e => by
+    have := get h.2 i k x
+    simp only [Exit.get, List.getElem?_cons_succ] at this e ⊢
+    exact this e
+  | [], _ :: _, h, _, _, _, _ | _ :: _, [], h, _, _, _, _ => h.elim
+
+theorem Exit.LeAll.of : ∀ {as bs : List Exit}, as.length = bs.length →
+    (∀ i k x, Exit.get as i k = .ok x → Exit.get bs i k = .ok x) → LeAll as bs
+  | [], [], _, _ => trivial
+  | a :: as, b :: bs, n, h =>
+    ⟨fun k x e => h 0 k x e, of (Nat.succ.inj n) fun i k x e => by
+      have := h (i + 1) k x
+      simp only [Exit.get, List.getElem?_cons_succ] at this e ⊢
+      exact this e⟩
+  | [], _ :: _, n, _ | _ :: _, [], n, _ => by simp at n
+
+theorem Exit.LeAll.append : ∀ {as bs cs ds : List Exit}, LeAll as bs → LeAll cs ds → LeAll (as ++ cs) (bs ++ ds)
+  | [], [], _, _, _, k => k
+  | _ :: _, _ :: _, _, _, h, k => ⟨h.1, append h.2 k⟩
+  | [], _ :: _, _, _, h, _ | _ :: _, [], _, _, h, _ => h.elim
+
+theorem St.Le.ways {s t : St} (l : St.Le s t) (w : Way) : Exit.LeAll (s.to w) (t.to w) :=
+  .of (by simpa [St.at_] using (l.at_ (.ways w) _ rfl).symm) fun i k x e => l.at_ (.way w i k) x e
+
+/-- A state with other ways, of which as much is known. -/
+theorem St.Le.withExits {s t : St} (l : St.Le s t) {es fs : List (Way × Exit)}
+    (h : ∀ w, Exit.LeAll (St.to { s with exits := es } w) (St.to { t with exits := fs } w)) :
+    St.Le { s with exits := es } { t with exits := fs } where
+  at_ q x e := by
+    cases q with
+    | way w i k => exact (h w).get i k x e
+    | ways w =>
+      simp only [St.at_, Except.ok.injEq] at e ⊢
+      rw [← (h w).length]; exact e
+    | _ => exact l.at_ _ x e
+  reports := l.reports
+
+theorem St.to_push (s : St) (w u : Way) (e : Exit) :
+    St.to { s with exits := (w, e) :: s.exits } u = if w = u then e :: s.to u else s.to u := by
+  unfold St.to
+  by_cases h : w = u <;> simp [h]
+
+/-- The ways to `w` are taken out of the state. -/
+@[inline] def St.without (s : St) (w : Way) : St := { s with exits := s.exits.filter (·.1 != w) }
+
+theorem St.Le.without {s t : St} (l : St.Le s t) (w : Way) : St.Le (s.without w) (t.without w) :=
+  l.withExits fun u => by
+    have h := l.ways u
+    unfold St.to at h ⊢
+    simp only [List.filter_filter]
+    by_cases c : u = w
+    · subst c
+      have none_ (es : List (Way × Exit)) : es.filter (fun a => a.1 == u && a.1 != u) = [] :=
+        List.filter_eq_nil_iff.mpr fun a _ => by cases h : a.1 == u <;> simp_all
+      simp only [none_, List.map_nil]
+      trivial
+    · have all_ (es : List (Way × Exit)) : es.filter (fun a => a.1 == u && a.1 != w) = es.filter (·.1 == u) :=
+        List.filter_congr fun a _ => by
+          by_cases d : a.1 = u
+          · simp [d, c]
+          · simp [d]
+      simp only [all_]
+      exact h
+
+namespace Step
+
+/-- `live` where `also` holds too. -/
+def both : Known Bool → Known Bool → Known Bool
+  | .ok false, _ | _, .ok false => .ok false
+  | .ok true, b => b
+  | a, .ok true => a
+  | .error r, _ => .error r
+
+theorem both_mono {a b c d : Known Bool} (h : ∀ x, a = .ok x → c = .ok x) (k : ∀ x, b = .ok x → d = .ok x) (x : Bool)
+    (e : both a b = .ok x) : both c d = .ok x := by
+  rcases a with r | _ | _ <;> rcases b with r' | _ | _ <;> simp_all [both]
+  all_goals rcases c with r'' | _ | _ <;> simp_all
+
+/-- The flow goes on as it is, but only if `live` holds too. -/
+@[inline] def _root_.Check.Flow.only (f : Flow) (live : Known Bool) : Flow := { f with live := both f.live live }
+
+theorem _root_.Check.Flow.Le.only {f g : Flow} (h : Flow.Le f g) {a b : Known Bool} (k : ∀ x, a = .ok x → b = .ok x) :
+    Flow.Le (f.only a) (g.only b) := by
+  intro q x e
+  cases q with
+  | live => exact both_mono (h .live) k x e
+  | _ => exact h _ x e
+
+/-- A way to `w` from here, if `live` holds too. What it knows is what the flow does. `label` is
+what the code has for it. -/
+@[inline] def _root_.Check.St.way (s : St) (w : Way) (live : Known Bool) (label : Option CoreE.Label) : St :=
+  { s with exits := (w, { flow := s.flow.only live, label }) :: s.exits }
+
+theorem _root_.Check.St.Le.way {s t : St} (l : St.Le s t) (w : Way) {a b : Known Bool} (k : ∀ x, a = .ok x → b = .ok x)
+    (m n : Option CoreE.Label) : St.Le (s.way w a m) (t.way w b n) :=
+  l.withExits fun u => by
+    rw [St.to_push, St.to_push]
+    split
+    · exact ⟨l.now.only k, l.ways u⟩
+    · exact l.ways u
+
+/-- The flow leaves to `w`. Nothing reaches what stands behind this, and it is checked with what
+was known here (§3.7.1 point 5). -/
+def leave (w : Way) : Step where
+  run _ s :=
+    let (l, s) := s.emit fun c => if c.last.isSome then (none, c) else let (l, c) := c.leave; (some l, c)
+    let s := s.way w (.ok true) l
+    s.withFlow (s.flow.only (.ok false))
+  keeps _ l :=
+    have k := (l.withCode _ _).way w (fun _ h => h) _ _
+    k.onFlow (k.now.only fun _ h => h)
+
+/-- The ways to `w` meet here. `f` says what is known where they do, and `code` what each local is
+from there on, with the join in the code. -/
+@[inline] def meet (w : Way) (f : DeclView → St → List Exit → Flow)
+    (keeps : ∀ {v v' s t as bs}, v.Mends v' → St.Le s t → Exit.LeAll as bs → Flow.Le (f v s as) (f v' t bs))
+    (code : List Exit → Flow → W (Array (Option Any) × (Path → Option Any))) : Step where
   run v s :=
-    let f := s.flow
-    let a := m.run v s
-    let g := a.flow
-    let b := n.run v (a.withFlow f)
-    b.withFlow (meet g b.flow)
-  keeps {v w s t} h l := by
-    have a := m.keeps h l
-    exact keeps a (n.keeps h (a.flow l))
+    let es := s.to w
+    let s := s.without w
+    let g := f v s es
+    let ((vals, seen), s) := s.emit (code es g)
+    s.withFlow (g.revalue vals seen)
+  keeps h l := by
+    have k := l.without w
+    exact (k.withCode _ _).onFlow ((keeps h k (l.ways w)).revalue _ _ _ _)
 
 end Step
 
@@ -502,11 +742,6 @@ theorem St.Le.put {s t : St} (l : St.Le s t) (n : UInt32) {x y : Slot} (k : Slot
               | exact (l.slot m).goal a e | exact (l.slot m).thing a e | exact (l.slot m).callee a e
     | _ => exact l.at_ _ a e
   reports := l.reports
-
-/-- The code is under no key. -/
-theorem St.Le.withCode {s t : St} (l : St.Le s t) (c d : Emit.Writer) :
-    St.Le { s with code := c } { t with code := d } :=
-  ⟨fun q x e => by cases q <;> exact l.at_ _ x e, l.reports⟩
 
 /-- The types of the nodes, or why one has none. -/
 def St.types (s : St) : List UInt32 → Known (List View)

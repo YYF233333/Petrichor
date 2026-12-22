@@ -50,17 +50,17 @@ def readLocal (vals : Array (Option Any)) (x : LocalId) (t : View) : Option (Val
 
 def St.declare (s : St) (name : NameId) (node : UInt32) (kind : LocalKind) (t : Known View) (v : Option Any) : St :=
   match s with
-  | { slots, locals, names, flow := { live, now, vals, shown }, reports, code } =>
+  | { slots, locals, names, flow := { live, now, vals, shown }, exits, reports, code } =>
     let x := locals.size
-    { slots, reports, code
+    { slots, exits, reports, code
       locals := locals.push ⟨{ name, kind, node }, t, .error (.syntax later), .ok none⟩
       names := names.insert name (x :: names.getD name [])
-      flow := { live, shown, now := now.put x { empty := .ok v.isNone, held := .ok {}, var := 0 } default, vals := vals.put x v none } }
+      flow := { live, shown, now := now.put x { empty := .ok v.isNone, held := .ok {} } default, vals := vals.put x v none } }
 
 def St.assignLocal (s : St) (x : LocalId) (v : Option Any) : St :=
   match s with
-  | { slots, locals, names, flow := { live, now, vals, shown }, reports, code } =>
-    { slots, locals, names, reports, code, flow := { live, now, shown, vals := vals.put x v none } }
+  | { slots, locals, names, flow := { live, now, vals, shown }, exits, reports, code } =>
+    { slots, locals, names, exits, reports, code, flow := { live, now, shown, vals := vals.put x v none } }
 
 /-! ## What a name or link stands for -/
 
