@@ -23,6 +23,9 @@ import re
 import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO / "src"))
+import fresh
+
 DEFAULTS = (REPO / "tests/core-e/pending/library.e", REPO / "build/gen/lean")
 
 BY_HAND = {
@@ -353,11 +356,16 @@ def main():
             fail(f"{row.name} has a type that is none of the language, {why}: add it to BY_HAND, with who writes it")
     if gone := set(BY_HAND) - by_hand:
         fail(f"BY_HAND has rows that the library has not: {', '.join(sorted(gone))}")
+    path = (out / "Library.lean").resolve()
+    # A file outside the repository, as a trial has it, is not looked at again.
+    guard = fresh.lean_check(REPO, "src/compiler/body/gen_library.py", [source.resolve().relative_to(REPO).as_posix()], path) \
+        if source.resolve().is_relative_to(REPO) else ""
     text = f"""import Front.Check.Row
 import Language.Words
 
 /- Written by src/compiler/body/gen_library.py from {source.relative_to(REPO).as_posix() if source.is_relative_to(REPO) else source.name}. Do not edit. -/
 
+{guard}
 set_option linter.unusedVariables false
 
 namespace Check.Library
@@ -368,11 +376,11 @@ open Types CoreK
 end Check.Library
 """
     out.mkdir(parents=True, exist_ok=True)
-    (out / "Library.lean").write_text(text, encoding="utf-8", newline="\n")
+    fresh.write(path, text)
     # In parts, since Lean reads a long list slowly.
     parts = [checks[i:i + 30] for i in range(0, len(checks), 30)]
     lists = "\n".join(f"#eval holds [\n{(',' + chr(10)).join(part)}]" for part in parts)
-    (out / "LibraryCheck.lean").write_text(f"""import Library
+    fresh.write(out / "LibraryCheck.lean", f"""import Library
 import Front.Check.Sample
 import CoreE.Text
 
@@ -396,7 +404,7 @@ def holds (rows : List (String × List String × (CoreE.EProgram × Option Strin
 {lists}
 
 end Check.LibraryCheck
-""", encoding="utf-8", newline="\n")
+""")
     print(f"{len(done)} rows of the library, {len(by_hand)} written by hand")
 
 
