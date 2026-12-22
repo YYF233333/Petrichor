@@ -27,9 +27,9 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 KINDS = re.compile(r"^fault (\w+)", re.M).findall((ROOT / "tests" / "core-e" / "pending" / "methods.txt").read_text(encoding="utf-8"))
-STEPS = re.compile(r"new|call \w+\(.*\)")
+STEPS = re.compile(r"release build|new|call \w+\(.*\)")
 ADDRESS = r"\d(?:\.\d+)+(?:[a-z]\d*)*"
-FAILURE = re.compile(r"! (\w+) at `([^`]+)`")
+FAILURE = re.compile(r"! (\w+|\?) at `([^`]+)`")
 REFUSAL = re.compile(r"#! ([a-z_]+) at `([^`]+)`")
 
 
@@ -129,9 +129,9 @@ def malformed(case, code):
             if not failure:
                 yield f"{where}{number}: not `! KIND at` and a piece in backquotes"
                 continue
-            if failure[1] not in KINDS:
+            if failure[1] not in [*KINDS, "?"]:
                 yield f"{where}{number}: methods.txt lists no program error {failure[1]}"
-            times = len(re.findall(rf"(?<!\w){re.escape(failure[2])}(?!\w)", code))
+            times = len(re.findall(rf"(?<!\w)(?<!func ){re.escape(failure[2])}(?!\w)", code))
             if times != 1:
                 yield f"{where}{number}: `{failure[2]}` stands {times} times in the program"
 

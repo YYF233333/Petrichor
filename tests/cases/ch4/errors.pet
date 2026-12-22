@@ -1,0 +1,209 @@
+class_name ErrorCases
+# §4.1.2 and §4.1.3: what an operation that fails leaves behind, and how far a ProgramError goes.
+
+signal hit(power: int)
+
+var zero := 0
+var log_line := ""
+var numbers: Array[int] = [3, 1, 2]
+var stock: Dictionary[String, int] = {"a": 1}
+
+func boom() -> int:
+	print("boom")
+	return 1 / zero
+
+func later() -> int:
+	print("later")
+	return 1
+
+
+#> 4.1.3.1a 4.1.3.1d: an error ends everything up to the host's call, and is reported once
+#> call through_calls()
+#>   in
+#>   boom
+#>   ! IntDivByZero at `1 / zero`
+#> call still_works()
+#>   later
+#>   1
+@reflect func through_calls() -> void:
+	print("not reached ", inner() + later())
+	print("nor this")
+
+func inner() -> int:
+	print("in")
+	return boom() + later()
+
+@reflect func still_works() -> void:
+	print(later())
+
+
+#> 4.1.3.1d: it passes accessors, callbacks and constructors like calls
+#> call through_accessor()
+#>   get
+#>   boom
+#>   ! IntDivByZero at `1 / zero`
+#> call through_callback()
+#>   item 3
+#>   boom
+#>   ! IntDivByZero at `1 / zero`
+#> call through_constructor()
+#>   boom
+#>   ! IntDivByZero at `1 / zero`
+@reflect func through_accessor() -> void:
+	print("not reached ", broken)
+
+var broken: int:
+	get:
+		print("get")
+		return boom()
+
+@reflect func through_callback() -> void:
+	print(numbers.map(fail_at_item))
+
+func fail_at_item(x: int) -> int:
+	print("item ", x)
+	return boom()
+
+@reflect func through_constructor() -> void:
+	Fails.new(self)
+	print("not reached")
+
+class Fails:
+	func _init(owner: ErrorCases) -> void:
+		owner.boom()
+		print("not reached")
+
+
+#> 4.1.3.1d 6.3.2.1g: a call by name is an entry of its own, so the error ends there
+#> call by_name()
+#>   boom
+#>   <null>
+#>   boom
+#>   <null>
+#>   end
+#>   ! IntDivByZero at `1 / zero`
+#>   ! IntDivByZero at `1 / zero`
+@reflect func by_name() -> void:
+	print(call("open_to_all"))
+	var c: Callable = Callable(self, "open_to_all")
+	print(c.call())
+	print("end")
+
+@reflect func open_to_all() -> int:
+	return boom()
+
+
+#> 4.1.3.1d 6.3.2.1g: a name that no method answers to is an error of the caller
+#> call by_wrong_name()
+#>   ! ? at `call("later")`
+@reflect func by_wrong_name() -> void:
+	print(call("later"))
+	print("not reached")
+
+
+#> 4.1.3.1d 5.3.5.2c: an error in one function connected to a signal stops neither the others nor `emit`
+#> call one_fails()
+#>   first 5
+#>   boom
+#>   third 5
+#>   emitted
+#>   ! IntDivByZero at `1 / zero`
+@reflect func one_fails() -> void:
+	hit.connect(func(p: int): print("first ", p))
+	hit.connect(func(p: int): print("not reached ", p + boom()))
+	hit.connect(func(p: int): print("third ", p))
+	hit.emit(5)
+	print("emitted")
+
+
+#> 4.1.2.1 4.5.1e: a batch with one item that does not fit changes nothing
+#> call bad_batch()
+#>   ! ElementType at `numbers.append_array(bare)`
+#> call show()
+#>   [3, 1, 2]
+@reflect func bad_batch() -> void:
+	var bare: Array = [4, "five", 6]
+	numbers.append_array(bare)
+
+@reflect func show() -> void:
+	print(numbers)
+
+
+#> 4.1.2.1 4.5.1e2: neither does a merge
+#> call bad_merge()
+#>   ! ElementType at `stock.merge(bare, true)`
+#> call show_stock()
+#>   1
+#>   1
+@reflect func bad_merge() -> void:
+	var bare: Dictionary = {"a": 5, "b": 6, "c": "seven"}
+	stock.merge(bare, true)
+
+@reflect func show_stock() -> void:
+	print(len(stock))
+	print(stock["a"])
+
+
+#> 4.1.2.1 4.5.1e3: a comparison that fails leaves the array in its order
+#> call bad_sort()
+#>   ! IntDivByZero at `1 / (a - a)`
+#> call show()
+#>   [3, 1, 2]
+@reflect func bad_sort() -> void:
+	numbers.sort_custom(func(a: int, b: int): return 1 / (a - a) < b)
+
+
+#> 4.1.2.1: what a function called on the way has done stays done
+#> call effects_stay()
+#>   ! IndexOutOfRange at `numbers[7]`
+#> call show_log()
+#>   seen
+@reflect func effects_stay() -> void:
+	numbers[7] = noted()
+
+func noted() -> int:
+	log_line = "seen"
+	return 1
+
+@reflect func show_log() -> void:
+	print(log_line)
+
+
+#> 4.1.2.3 4.5.1e: an array appended to itself is read once, as it was
+#> call to_itself()
+#>   [3, 1, 2, 3, 1, 2]
+#>   [3, 1, 2, 3, 1, 2]
+@reflect func to_itself() -> void:
+	numbers.append_array(numbers)
+	print(numbers)
+	numbers.assign(numbers)
+	print(numbers)
+
+
+#> 4.1.2.2 4.3.1.2b: when a release runs code, the member already has its new value
+#> call seen_by_release()
+#>   drop old, now new
+#>   end
+#>   drop new
+@reflect func seen_by_release() -> void:
+	var room := Room.new()
+	room.guest = Guest.new("old", room)
+	room.guest = Guest.new("new", room)
+	print("end")
+	room.guest.unwrap().room = None
+
+class Room:
+	var guest: Guest?
+
+class Guest:
+	var title: String
+	var room: Room?
+
+	func _init(t: String, r: Room) -> void:
+		title = t
+		room = r
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			var now := room.and_then(func(r: Room): return r.guest)
+			print("drop ", title, now.map(func(g: Guest): return ", now " + g.title).unwrap_or(""))
