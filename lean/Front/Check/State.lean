@@ -215,6 +215,14 @@ def at_ (s : St) : (k : Key) → Known k.Val
 
 end St
 
+/-- Runs `m` on the code. The state gives the writer away for that time: as long as two have
+an array, each push copies all of it. -/
+@[inline] def St.emit {α : Type} (m : W α) (s : St) : α × St :=
+  match s with
+  | { slots, locals, names, flow, reports, code } =>
+    let (a, code) := m code
+    (a, { slots, locals, names, flow, reports, code })
+
 structure St.Le (s t : St) : Prop where
   at_ : ∀ k x, s.at_ k = .ok x → t.at_ k = .ok x
   reports : fewer s.reports t.reports
@@ -326,29 +334,6 @@ end Step
 
 /-! ### Nodes -/
 
-/-- `a` with `x` at `n`. -/
-def _root_.Array.put {α : Type} (a : Array α) (n : Nat) (x d : α) : Array α :=
-  if n < a.size then a.setIfInBounds n x else (a ++ Array.replicate (n - a.size) d).push x
-
-theorem _root_.Array.getD_put {α : Type} (a : Array α) (n m : Nat) (x d : α) :
-    (a.put n x d).getD m d = if m = n then x else a.getD m d := by
-  unfold Array.put
-  split
-  · simp only [Array.getD_eq_getD_getElem?, Array.getElem?_setIfInBounds]
-    by_cases e : n = m <;> simp_all [eq_comm]
-  · rename_i h
-    simp only [Array.getD_eq_getD_getElem?, Array.getElem?_push, Array.size_append, Array.size_replicate]
-    have e : a.size + (n - a.size) = n := by omega
-    rw [e]
-    by_cases c : m = n
-    · simp [c]
-    · simp only [c, ite_false, Array.getElem?_append, Array.getElem?_replicate]
-      split
-      · rfl
-      · have : a[m]? = none := by simp; omega
-        rw [this]
-        split <;> rfl
-
 @[inline] def St.put (s : St) (n : UInt32) (x : Slot) : St := { s with slots := s.slots.put n.toNat x default }
 
 theorem St.slot_put (s : St) (n m : UInt32) (x : Slot) : (s.put n x).slot m = if m = n then x else s.slot m := by
@@ -446,8 +431,8 @@ variable (n : UInt32) (ns : List UInt32) {α : List View → View → Type}
     match vs with
     | none => (s.put n (result s n (.ok t) none)).say ds
     | some vs =>
-      let (x, w) := code ts t a vs s.code
-      St.say { s.put n (result s n (.ok t) (some x)) with code := w } ds
+      let (x, s) := s.emit (code ts t a vs)
+      (s.put n (result s n (.ok t) (some x))).say ds
 
 @[inline] def nodeRun (v : DeclView) (s : St) : St :=
   match h : s.types ns with

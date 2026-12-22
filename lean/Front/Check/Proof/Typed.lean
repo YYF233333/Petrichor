@@ -136,4 +136,70 @@ theorem numbers_again : ∀ (ts : List Ty) {T T' : Tables}, Grows (N.numbers ts 
 
 end
 
+/-! ## What the writer remembers -/
+
+/-- Each number that the writer remembers is the one that the table gives. -/
+structure Remembers (w : Writer) : Prop where
+  builtin : ∀ b, w.builtins.getD b.ctorIdx unknown ≠ unknown →
+    N.number (.builtin b) w.tables = (w.builtins.getD b.ctorIdx unknown, w.tables)
+  other : ∀ (t : Ty) (i : TyId), w.numbers[t]? = some i → N.number t w.tables = (i, w.tables)
+
+theorem Remembers.start : Remembers N {} := ⟨fun _ h => absurd rfl h, fun _ _ h => by simp at h⟩
+
+/-- A table that has grown gives the same. So every step keeps this that adds rows and
+leaves alone what is remembered. -/
+theorem again_later {t : Ty} {i : TyId} {T T' : Tables} (h : N.number t T = (i, T)) (g : Grows T T') :
+    N.number t T' = (i, T') := by
+  have := number_again N t (T := T) (T' := T') (by rw [h]; exact g)
+  rw [this, h]
+
+theorem Remembers.grown {w w' : Writer} (h : Remembers N w) (g : Grows w.tables w'.tables)
+    (b : w'.builtins = w.builtins) (n : w'.numbers = w.numbers) : Remembers N w' where
+  builtin x known := by
+    rw [b] at known ⊢
+    exact again_later N (h.builtin x known) g
+  other t i e := again_later N (h.other t i (n ▸ e)) g
+
+private theorem ctorIdx_inj {a b : Builtin} (h : a.ctorIdx = b.ctorIdx) : a = b := by
+  have back : ∀ x : Builtin, Builtin.ofNat x.ctorIdx = x := by intro x; cases x <;> rfl
+  rw [← back a, ← back b, h]
+
+/-- **The number of a type is the table's**, remembered or not, and what is remembered
+stays right. With `number_again`: equal types get equal numbers, whoever asks and when. -/
+theorem id_number (t : Ty) {w : Writer} (h : Remembers N w) :
+    (N.id t w).1 = (N.number t w.tables).1 ∧ (N.id t w).2.tables = (N.number t w.tables).2 ∧ Remembers N (N.id t w).2 := by
+  have asked (s : Ty) : N.number s (N.number s w.tables).2 = ((N.number s w.tables).1, (N.number s w.tables).2) :=
+    number_again N s (.refl _)
+  have old {s u : Ty} {i : TyId} (e : N.number s w.tables = (i, w.tables)) :
+      N.number s (N.number u w.tables).2 = (i, (N.number u w.tables).2) := again_later N e (number_grows N u _)
+  unfold Names.id
+  split
+  · rename_i b
+    simp only [bne_iff_ne, ne_eq]
+    split
+    · rename_i known
+      have e := h.builtin b known
+      exact ⟨by rw [e], by rw [e], h⟩
+    · refine ⟨rfl, rfl, ⟨fun x known => ?_, fun s i e => old (h.other s i e)⟩⟩
+      simp only [Array.getD_put] at known ⊢
+      split
+      · rename_i same
+        rw [ctorIdx_inj same]
+        exact asked _
+      · rename_i other
+        rw [ite_eq_right other] at known
+        exact old (h.builtin x known)
+  · split
+    · rename_i i known
+      have e := h.other t i known
+      exact ⟨by rw [e], by rw [e], h⟩
+    · refine ⟨rfl, rfl, ⟨fun x known => old (h.builtin x known), fun s i e => ?_⟩⟩
+      simp only [Std.HashMap.getElem?_insert] at e
+      split at e
+      · rename_i same
+        rw [← eq_of_beq same]
+        cases e
+        exact asked t
+      · exact old (h.other s i e)
+
 end Check
