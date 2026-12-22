@@ -22,6 +22,7 @@ on:
       - ".gitattributes"
       - ".github/workflows/lean.yml"
       - ".github/actions/lean/**"
+      - "tests/spec_rules.py"
   pull_request:
     branches: [dev, main]
     paths: *lean

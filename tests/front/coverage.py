@@ -11,30 +11,14 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tests"))
+
+from spec_rules import rules  # noqa: E402
+
 GROUPS = {
     "lookup": "named alias base global hostMember hostEnum".split(),
     "hier": "decl members cls iface params type const counts hostClass hostNames hostMember hostEnum".split(),
 }
-
-
-def rules():
-    """The number of every numbered item, and of every section without items or subsections."""
-    found = []
-    for path in sorted((ROOT / "docs" / "spec").glob("0[2-7]-*.md")):
-        section, fenced = None, False
-        for line in path.read_text(encoding="utf-8").splitlines():
-            if line.startswith("```"):
-                fenced = not fenced
-            heading = re.match(r"#{2,4} (\d+(?:\.\d+)+)\s", line)
-            item = re.match(r"(\d+)\. ", line)
-            if fenced:
-                continue
-            if heading:
-                section = heading[1]
-                found.append(section)
-            elif item and section:
-                found.append(f"{section}.{item[1]}")
-    return [r for r in found if not any(o.startswith(r + ".") for o in found)]
 
 
 def questions():

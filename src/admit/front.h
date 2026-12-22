@@ -32,6 +32,13 @@ typedef struct PetrichorBytes {
 // host notes the first such item, ignores later ones, drops the call's result,
 // and works that item out before it makes the call again.
 //
+// The questions up to the end of the call, or to the first such item, and the
+// answers' bytes are what the call has read. Its result can be used again as long
+// as its input is the same and each of these questions would get the same bytes.
+// The text and the number of a name never change in a process, so they need no
+// record. The bytes hold numbers that a process gives to names, files and
+// declarations, so they compare only within one.
+//
 // The host may do work of its own in here, such as reading a file or the
 // outline of one. It must not call the library, throw, or leave by longjmp.
 typedef void (*PetrichorFrontAsk)(void *p_context, const uint8_t *p_question, size_t p_size, PetrichorBytes *r_answer);
