@@ -1,9 +1,11 @@
 name: Lean
 
 # The Lean package in lean/, Core-K's checker with its proofs and Core-E's
-# lowering, on the cases in tests/core-k and tests/core-e. It reads nothing
-# else. Fast CI builds what of it the extension takes (SConstruct): the
-# primitives, the artifact format and the Lean library.
+# lowering, on the cases in tests/core-k and tests/core-e, and AdmitGate, the
+# gate on every exported entry. The gate imports the artifact format, which
+# src/exec/format_gen.py generates from lean/CoreK. Fast CI builds what of the
+# package the extension takes (SConstruct): the primitives, the artifact
+# format and the Lean library.
 on:
   push:
     branches: [dev, main, rebuild-0.6]
@@ -11,6 +13,7 @@ on:
       - "lean/**"
       - "tests/core-k/**"
       - "tests/core-e/**"
+      - "src/exec/format_gen.py"
       - ".gitattributes"
       - ".github/workflows/lean.yml"
       - ".github/actions/lean/**"
@@ -47,7 +50,13 @@ jobs:
         working-directory: lean
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - uses: ./.github/actions/lean
+      - name: Generate the artifact format
+        working-directory: .
+        run: python src/exec/format_gen.py lean/CoreK/Syntax.lean lean/CoreK/Check.lean build/gen/exec/kformat.gen.h build/gen/exec/kformat.gen.cpp build/gen/lean
       - run: lean --version
       - run: lake build
       # The test programs read their cases from ../tests.

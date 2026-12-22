@@ -1429,7 +1429,12 @@ def lowerEntry (p : EProgram) (e : EEntry) : Except String Entry := do
   let some c := p.sigma.contractOf e.name | throw s!"no contract for {e.name}"
   unless e.params.map (·.2) == c.inputs.toList && e.outputs == c.outputs.toList do
     throw s!"{e.name}: entry head differs from its contract"
-  scopeOk e (e.params.map (·.1)) [] e.body
+  let pvars := e.params.map (·.1)
+  unless pvars.all (·.toNat < e.vars.size) do
+    throw s!"{e.name}: parameter variable out of range"
+  unless (dedupVarIds pvars).length == pvars.length do
+    throw s!"{e.name}: duplicate parameter variable"
+  scopeOk e pvars [] e.body
   let cx : LCx := { p, e, c }
   let go : GenM Unit := do
     let b0 ← reserve "start"

@@ -571,10 +571,40 @@ private def missingHold : EProgram :=
   { sigma := { types := #[.named "A" #[]], typeDecls := #[.cls "A" none #[] false], storages := #[],
                requests := #[r], contracts := #[c], entries := #[] }, entries := #[e] }
 
+private def badVars : EProgram :=
+  let c : Contract := {
+    name := "f", typeParams := #[], inputs := #[0], outputs := #[],
+    ctxs := [.sync], delta := none, thread := none, version := none, pre := #[],
+    exits := #[{ kind := .ok }], effects := #[] }
+  let e : EEntry := {
+    name := "f", params := [(0, 0)], outputs := [],
+    body := .ret [], vars := #[], labels := #[] }
+  { sigma := { types := #[.named "int" #[]], typeDecls := #[], storages := #[],
+               requests := #[], contracts := #[c], entries := #[] }, entries := #[e] }
+
+private def scalingChain (n : Nat) : EProgram := Id.run do
+  let c : Contract := {
+    name := "chain", typeParams := #[], inputs := #[0], outputs := #[0],
+    ctxs := [.sync], delta := none, thread := none, version := none, pre := #[],
+    exits := #[{ kind := .ok }], effects := #[] }
+  let mut body : Expr := .ret [.atom (.var (UInt32.ofNat n))]
+  for k in [0:n] do
+    let i := n - 1 - k
+    body := .let_ [UInt32.ofNat (i + 1)]
+      (.op (.prim .addInt) [.atom (.var (UInt32.ofNat i)), .atom (.lit (.int 1))] "ℓ")
+      body
+  let vars := (Array.range (n + 1)).map fun i => s!"x{i}"
+  let e : EEntry := {
+    name := "chain", params := [(0, 0)], outputs := [0],
+    body, vars, labels := #[] }
+  return { sigma := { types := #[.named "int" #[], .named "bool" #[]], typeDecls := #[], storages := #[],
+                      requests := #[], contracts := #[c], entries := #[] }, entries := #[e] }
+
 private structure AdmissionCase where
   label : String
   input : Except String EProgram
   accept : Bool := false
+  expectError : Option String := none
 
 private def admissionCases : List AdmissionCase := [
   { label := "Gap 1 duplicate entries", input := CoreE.parse "
@@ -723,13 +753,24 @@ private def admissionCases : List AdmissionCase := [
     contract f(Ctx) -> () ctx sync run { ok stop }
     f(ctx: Ctx) -> () { return() }" },
   { label := "Gap 11a await without Reason", input := .ok missingReason },
-  { label := "Gap 11b direct call without Fault", input := .ok missingFault }
+  { label := "Gap 11b direct call without Fault", input := .ok missingFault },
+  { label := "dupctx duplicate entry parameter",
+    expectError := some "f: duplicate parameter variable",
+    input := CoreE.parse "
+    contract f(Ctx, Ctx) -> () ctx sync run { ok stop }
+    f(c: Ctx, c: Ctx) -> () { return() }" },
+  { label := "bad-vars parameter variable out of range",
+    expectError := some "f: parameter variable out of range",
+    input := .ok badVars },
+  { label := "scaling 500-stmt let chain", accept := true, input := .ok (scalingChain 500) }
 ]
 
 private def checkAdmission (c : AdmissionCase) : IO Bool := do
   let .ok p := c.input | report false c.label "does not parse"
   match checkE p with
-  | .error e => report (!c.accept) c.label s!"Core-E rejected: {e}"
+  | .error e =>
+    let ok := !c.accept && c.expectError.all (· == e)
+    report ok c.label s!"Core-E rejected: {e}"
   | .ok () =>
     if !c.accept then return ← report false c.label "Core-E accepted"
     match CoreK.check (lowerE p) with

@@ -248,6 +248,10 @@ theorem lowerEntry_lowered (p : EProgram) (e : EEntry) (ke : Entry) (hs : checkS
   case isFalse => simp [throw, throwThe, MonadExceptOf.throw] at h
   rename_i hh
   simp only [Bool.and_eq_true, beq_iff_eq] at hh
+  split at h
+  case isFalse => simp [throw, throwThe, MonadExceptOf.throw] at h
+  split at h
+  case isFalse => simp [throw, throwThe, MonadExceptOf.throw] at h
   obtain ⟨⟨⟩, hsc, h⟩ := Except.bind_ok_iff.mp h
   obtain ⟨⟨⟨⟩, sf⟩, hgo, h⟩ := Except.bind_ok_iff.mp h
   simp only [pure, Except.pure, Except.ok.injEq] at h

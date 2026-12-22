@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "corek-test", "coree-test"]
+defaultTargets = ["CoreK", "CoreE", "AdmitGate", "corek-test", "coree-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -66,6 +66,10 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "CheckTotal"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+[[lean_lib]]
+name = "AdmitGate"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]
