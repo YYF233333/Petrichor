@@ -2,6 +2,7 @@ import Problems.P40
 import Problems.P41
 import Problems.P42
 import Problems.P43
+import Problems.P44
 import Problems.P46
 import Problems.P47
 import Problems.P48
@@ -11,6 +12,7 @@ import Problems.Table.Order
 import Problems.Table.Cap
 import Problems.Table.Finite
 import Problems.Table.Meet
+import Problems.Table.Conv
 import Problems.Table.Shape
 import Problems.Table.Round
 import Problems.Table.Facts

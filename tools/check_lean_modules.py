@@ -18,7 +18,7 @@ EXCEPT = {
     "KTrace": PROGRAM,
     "Ops.Gen": PROGRAM,
     **{f"Problems.{m}": OPEN for m in (
-        "P44", "Table.Conv", "P45", "Table.Common")},
+        "P45", "Table.Common")},
 }
 
 
