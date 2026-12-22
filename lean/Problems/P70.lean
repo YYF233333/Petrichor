@@ -10,18 +10,35 @@ theorem p70_inherited : InheritedGoal := by
   exact ok.bases c' (.head _) d e up hd k
 
 theorem p70_inherits_one : InheritsOneGoal := by
-  sorry
+  intro v n c args m m' h h'
+  exact h.unique h'
+
+theorem Sound.based {v ds} (ok : Sound v ds) (c) (hc : c ∈ ds) : Check.Based v (.script c) := by
+  intro c' h
+  cases h
+  exact ok.bases c hc
 
 theorem p70_mayUse : MayUseGoal := by
-  sorry
+  intro v s p d ok hd _
+  exact Check.mayUse_iff ok.facts ok.items s p d ok.based hd
 
 theorem p70_finds_one : FindsOneGoal := by
-  sorry
+  intro v p n f g h h'
+  exact Check.First.unique (ls := Check.scopes v p) (n := n) (v := v) h h'
 
 theorem p70_bare : BareGoal := by
-  sorry
+  intro v s p at_ n ok hp
+  obtain ⟨later, search⟩ := Check.bare_iff ok.facts ok.items s p at_ n ok.based ok.whole hp
+  exact ⟨later, fun early => (search early).1⟩
 
 theorem p70_outside : OutsideGoal := by
-  sorry
+  intro v s p at_ n ok hp early no
+  have search := (Check.bare_iff ok.facts ok.items s p at_ n ok.based ok.whole hp).2 early
+  obtain ⟨hit, miss⟩ := search.2 no
+  refine ⟨hit, fun absent clear => ?_⟩
+  obtain ⟨instance_, undeclared⟩ := miss absent clear
+  refine ⟨instance_, fun empty => undeclared ?_⟩
+  rintro ⟨d, mem, e, m, hd, hm⟩
+  exact empty d mem e m hd hm
 
 end Problems.P70
