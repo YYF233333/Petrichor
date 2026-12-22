@@ -1,6 +1,6 @@
 import Front.Out
 import Front.Proof.Quiet
-import Front.Check.Typed
+import Front.Check.Entry
 import Std.Data.HashMap
 
 /-
@@ -97,7 +97,10 @@ inductive Target where
   | method (d : DeclId)
   | host (owner : HostRef) (name : NameId) (f : HostFunc)
   | create (c : Created)
-  deriving DecidableEq, Inhabited
+  /-- An operation of the language or of the engine's value types: one of these. The first
+  has the parameters that the call shows its arguments. -/
+  | oneOf (es : List Builtin.Entry)
+  deriving Inhabited
 
 /-- What a call at some place goes to, and what it takes and gives there. Its arguments
 want these types, so it is found before they are looked at. -/
@@ -108,7 +111,7 @@ structure Callee where
   least  : Nat
   rest   : Option View := none
   result : View
-  deriving DecidableEq, Inhabited
+  deriving Inhabited
 
 /-- What the `i`-th argument is for. -/
 def Callee.param (c : Callee) (i : Nat) : Option View := c.params[i]?.or c.rest
@@ -322,6 +325,10 @@ theorem St.Le.say {s t : St} (l : St.Le s t) {ds es : List Diag} (q : fewer ds e
 
 /-- What the state knows under a key. -/
 @[inline] def look (k : Key) : Judge St k.Val := .look (·.at_ k) fun l e => l.at_ k _ e
+
+/-- What no part does yet, by the name of the part in tests/front/parts.txt. The program that
+runs the cases of the spec counts it apart; any other `internal` is a defect. -/
+def unwritten {α : Type} (part : String) (at_ : Place) : Judge St α := .refuse (.internal s!"{part}: not written yet") at_
 
 /-- What the facts alone decide. -/
 @[inline] def ofFacts {σ α : Type} [Info σ] (f : DeclView → α) (same : ∀ v w, v.fact = w.fact → f v = f w) :
