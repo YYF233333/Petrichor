@@ -127,6 +127,12 @@ def Ty.isText : Ty → Bool
 /-- `x == null` for `x` of type `t` (03:245, ①). -/
 def EqNone (t : Ty) : Prop := t = .variant ∨ ∃ u, t = .option u
 
+/-- The typed container `s` goes to the bare container `t` (03:23). -/
+inductive GoesBare (H : Hier) (Δ : Env) : Ty → Ty → Prop where
+  | array {t : Ty} : Has H Δ .native (.array t) → GoesBare H Δ (.array t) (.builtin .bareArray)
+  | dict {k v : Ty} :
+      Has H Δ .native (.dict k v) → GoesBare H Δ (.dict k v) (.builtin .bareDict)
+
 /-- What `==` compares once both sides have equally many layers of `Option`
 (03:245, ②). -/
 inductive EqInner (H : Hier) (Δ : Env) (o o' : Origin) : Ty → Ty → Prop where
@@ -141,6 +147,9 @@ inductive EqInner (H : Hier) (Δ : Env) (o o' : Origin) : Ty → Ty → Prop whe
   | objects {s t : Ty} : IsObject Δ s → IsObject Δ t → EqInner H Δ o o' s t
   | variantLeft {t : Ty} : ToHost H Δ o' t → EqInner H Δ o o' .variant t
   | variantRight {s : Ty} : ToHost H Δ o s → EqInner H Δ o o' s .variant
+  /-- As a comparison of two bare containers. -/
+  | bareLeft {s t : Ty} : GoesBare H Δ t s → EqInner H Δ o o' s t
+  | bareRight {s t : Ty} : GoesBare H Δ s t → EqInner H Δ o o' s t
 
 /-- `==` and `!=` between values of types `s` and `t`, neither side a `null`
 literal (03:245, ②). -/
@@ -193,19 +202,21 @@ inductive Testable (H : Hier) (Δ : Env) : Ty → Ty → Prop where
       s = .variant ∨ s = .builtin .bareSignal → (∀ p ∈ ps, Has H Δ .native p) →
       Testable H Δ s (.signal () ps)
 
-/-- `t` may be written after `is` and `as`: not nullable, not `void`, and
-concrete (03:31). -/
-def Ty.isTarget : Ty → Bool
-  | .void | .option _ | .param _ => false
-  | _ => true
+/-- `t` may be written after `is` and `as`: not nullable and not `void`. A type
+parameter may only with a class or an interface among its constraints, since
+it could stand for a nullable type otherwise (03:31). -/
+def IsTarget (Δ : Env) : Ty → Prop
+  | .void | .option _ => False
+  | .param p => IsObject Δ (.param p)
+  | _ => True
 
 /-- `e as t` is legal for `e` of type `s` and has type `r` (03:33-37). `e is t`
 is legal for the same `s` and `t`, and always true when `r = t`. -/
 inductive CastsTo (H : Hier) (Δ : Env) : Ty → Ty → Ty → Prop where
   | sure {s t : Ty} :
-      t.isTarget = true → (∀ u, s ≠ .option u) → Keeps H Δ s t → CastsTo H Δ s t t
+      IsTarget Δ t → (∀ u, s ≠ .option u) → Keeps H Δ s t → CastsTo H Δ s t t
   | tested {s t : Ty} :
-      t.isTarget = true → ((∃ u, s = .option u) ∨ ¬ Keeps H Δ s t) → Testable H Δ s.peel.2 t →
+      IsTarget Δ t → ((∃ u, s = .option u) ∨ ¬ Keeps H Δ s t) → Testable H Δ s.peel.2 t →
       CastsTo H Δ s t (.option t)
 
 end Types

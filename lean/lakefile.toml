@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Front", "AdmitGate", "corek-test", "coree-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Front", "AdmitGate", "corek-test", "coree-test", "front-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -18,6 +18,23 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "Types"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
+# Which types migration writes for unannotated containers.
+[[lean_lib]]
+name = "Migrate"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Counterexamples and examples of docs/spec, checked against the relations.
+[[lean_lib]]
+name = "SpecAudit"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# Problems for outside provers: the goals, and tables of examples for the
+# functions asked for. Not a default target; tools/accept_problem.py builds one
+# problem at a time.
+[[lean_lib]]
+name = "Problems"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
 [[lean_exe]]
 name = "corek-test"
 root = "Main"
@@ -26,6 +43,12 @@ moreLeanArgs = ["-j1", "-M1200"]
 [[lean_exe]]
 name = "coree-test"
 root = "MainE"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# Works sample projects out as C++ does and checks the order of its questions.
+[[lean_exe]]
+name = "front-test"
+root = "FrontTest"
 moreLeanArgs = ["-j1", "-M1200"]
 
 # Lean's Core-K semantics on the runs of tests/exec/runs.txt, the cases the
@@ -87,7 +110,7 @@ srcDir = "../build/gen/lean"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # The front end. Front.Syntax is the parser's tree, Front.TreeWire the bytes in
-# which it crosses from C++.
+# which it crosses from C++, Front.Decls what is asked about declarations.
 [[lean_lib]]
 name = "Front"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]

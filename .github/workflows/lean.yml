@@ -14,6 +14,8 @@ on:
       - "lean/**"
       - "tests/core-k/**"
       - "tests/core-e/**"
+      - "tests/front/**"
+      - "docs/spec/0[1-7]-*.md"
       - "src/exec/format_gen.py"
       - "src/compiler/syntax/cst.h"
       - "src/compiler/syntax/token.h"
@@ -21,6 +23,7 @@ on:
       - ".gitattributes"
       - ".github/workflows/lean.yml"
       - ".github/actions/lean/**"
+      - "tests/spec_rules.py"
   pull_request:
     branches: [dev, main]
     paths: *lean
@@ -64,8 +67,12 @@ jobs:
       - name: Generate the kinds of syntax node
         working-directory: .
         run: python src/compiler/syntax/gen_lean_kinds.py
+      - name: Check that each rule of the spec has its questions and its errors
+        working-directory: .
+        run: python tests/front/coverage.py && python tests/front/diagnostics.py
       - run: lean --version
       - run: lake build
       # The test programs read their cases from ../tests.
       - run: lake exe corek-test
       - run: lake exe coree-test
+      - run: lake exe front-test
