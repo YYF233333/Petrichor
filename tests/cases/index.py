@@ -1,0 +1,198 @@
+"""Names the rules of the spec's chapters 2 to 7 that no case here is for.
+
+    python tests/cases/index.py [--accept]
+
+A rule is a leaf of the text's lists and tables, or what a section says beside them.
+Its address is the section, the number of the item, and then letters and
+digits in turn for what is nested in it, in the order of the text: 4.3.2.2c is
+the third point of item 2 of §4.3.2, and 4.5.2e the fifth row of its table. A
+case that names an item with points counts for the item only.
+
+rules.txt has every address with the fingerprint of its text, as the cases
+were last checked against it. When the text has changed, this lists what is
+new, gone, moved or reads differently, so that the cases for it can be worked
+out again. --accept then writes rules.txt anew, and in the cases renames the
+rules that only moved.
+
+Also checks the form of the cases (README.md). Exits with 1 if a case is
+malformed or rules.txt is not for the present text.
+"""
+
+import collections
+import hashlib
+import pathlib
+import re
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+STEPS = re.compile(r"new|call \w+\(.*\)")
+ADDRESS = r"\d(?:\.\d+)+(?:[a-z]\d*)*"
+FAILURE = re.compile(r"! (\w+) at `([^`]+)`")
+
+
+def sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def brief(text):
+    return re.sub(r"[*`|]|\s+", " ", text).strip()[:60].strip()
+
+
+def label(depth, n):
+    """The nth thing nested at a depth: a letter, a digit, a letter, ..."""
+    return str(n) if depth % 2 else (chr(96 + n) if n <= 26 else "z" + chr(70 + n))
+
+
+def rules():
+    """Address -> (text, whether it is a rule to find a case for), in order."""
+    found, sections, nested, plain = {}, set(), set(), set()
+    for path in sorted((ROOT / "docs" / "spec").glob("0[2-7]-*.md")):
+        stack, counts, fenced, row = [], {}, False, 0
+        for line in path.read_text(encoding="utf-8").splitlines():
+            text = line.strip()
+            fence = text.startswith("```")
+            heading = re.match(r"#{2,4} (\d+(?:\.\d+)+)\s+(.*)", line)
+            if heading and not fenced:
+                stack, counts, row = [(-1, heading[1], -1)], {}, 0
+                found[heading[1]] = heading[2]
+                sections.add(heading[1])
+                continue
+            if not stack or text in ("", "---"):
+                row = 0
+                continue
+            indent = len(line) - len(line.lstrip())
+            if not fenced:
+                while stack[-1][0] >= indent:
+                    stack.pop()
+            item = re.match(r"(?:(\d+)\.|-)\s+(.*)", text)
+            row = row + 1 if text.startswith("|") else 0
+            _, parent, depth = stack[-1]
+            if fenced or fence or row in (1, 2) or not (row or item):
+                found[parent] += "\n" + text
+                if not (fenced or fence or row):
+                    plain.add(parent)
+            else:
+                if item and item[1] and depth < 0:
+                    address = f"{parent}.{item[1]}"
+                else:
+                    depth += 1
+                    counts[parent] = counts.get(parent, 0) + 1
+                    address = parent + label(depth, counts[parent])
+                nested.add(parent)
+                found[address] = item[2] if item else text
+                if item:
+                    stack.append((indent, address, depth))
+            fenced ^= fence
+    # A section without a paragraph of its own is no rule, nor is what introduces the points of an item.
+    return {a: (text, a in sections or a not in nested) for a, text in found.items() if a not in sections or a in plain}
+
+
+def cases():
+    """[file, line, rules, title, lines] of every case."""
+    found = []
+    for path in sorted(HERE.glob("*/*.pet")):
+        case = None
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if line.startswith("#>"):
+                body = line[2:]
+                head = re.fullmatch(rf" ((?:{ADDRESS} ?)+): (.+)", body)
+                if head or not case:
+                    case = [path, number, head[1].split() if head else [], head[2] if head else "", []]
+                    found.append(case)
+                else:
+                    case[4].append((number, body))
+            elif line and not line.startswith("#"):
+                case = None
+    return found
+
+
+def malformed(case, code):
+    """What is wrong with the form of a case; `code` is its program without comments."""
+    path, number, named, _, lines = case
+    where = f"{path.relative_to(HERE).as_posix()}:"
+    if not named:
+        yield f"{where}{number}: no line with rules above this one"
+    if not any(not body.startswith("   ") for _, body in lines):
+        yield f"{where}{number}: no step"
+    for number, body in lines:
+        if not body.startswith("   "):
+            if not STEPS.fullmatch(body[1:]):
+                yield f"{where}{number}: no such step"
+            called = re.match(r" call (\w+)", body)
+            if called and not re.search(rf"@reflect (?:async )?func {called[1]}\(", code):
+                yield f"{where}{number}: no method {called[1]} marked @reflect"
+        elif body[3:].startswith("!"):
+            failure = FAILURE.fullmatch(body[3:])
+            if not failure:
+                yield f"{where}{number}: not `! KIND at` and a piece in backquotes"
+                continue
+            if not re.search(rf"^\| `{failure[1]}` \|", README, re.M):
+                yield f"{where}{number}: README.md has no kind {failure[1]}"
+            if code.count(failure[2]) != 1:
+                yield f"{where}{number}: `{failure[2]}` stands {code.count(failure[2])} times in the program"
+
+
+def table(name):
+    """The lines of a file here that start with an address, split after it."""
+    path = HERE / name
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    return dict(line.split(maxsplit=1) for line in lines if re.match(ADDRESS + " ", line))
+
+
+def main(accept):
+    spec, errors, count = rules(), [], collections.Counter()
+    now = {a: sha(text) for a, (text, _) in spec.items()}
+    then = {a: line.split()[0] for a, line in table("rules.txt").items()}
+    place = {h: a for a, h in now.items()}
+    moved = {a: place[h] for a, h in then.items() if now.get(a) != h and h in place and then.get(place[h]) != h}
+    new = [a for a in now if a not in then and a not in moved.values()]
+    changed = [a for a in then if a in now and now[a] != then[a] and a not in moved and a not in moved.values()]
+    gone = [a for a in then if a not in now and a not in moved]
+    if accept:
+        for path in HERE.glob("*/*.pet"):
+            text = path.read_text(encoding="utf-8")
+            head = re.compile(rf"^#> (?:{ADDRESS} ?)+:", re.M)
+            swap = lambda m: re.sub(ADDRESS, lambda a: moved.get(a[0], a[0]), m[0])
+            path.write_text(head.sub(swap, text), encoding="utf-8", newline="\n")
+        lines = [f"{a} {now[a]} {brief(text)}" for a, (text, _) in spec.items()]
+        first = f"# docs/spec, chapters 2 to 7, fingerprint {sha(''.join(now.values()))}. Made by index.py --accept."
+        (HERE / "rules.txt").write_text("\n".join([first, *lines]) + "\n", encoding="utf-8", newline="\n")
+    else:
+        for name, some in ("new", new), ("reads differently", changed), ("gone", gone), ("moved", [f"{a} to {b}" for a, b in moved.items()]):
+            if some:
+                errors.append(f"since rules.txt was made, {name}: " + ", ".join(some))
+
+    programs, found = {}, cases()
+    for case in found:
+        path = case[0]
+        if path not in programs:
+            text = path.read_text(encoding="utf-8")
+            programs[path] = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+        errors += malformed(case, programs[path])
+        for a in case[2]:
+            count[a] += 1
+            if a not in spec:
+                errors.append(f"{path.relative_to(HERE).as_posix()}:{case[1]}: the spec has no rule {a}")
+    reasons = table("none.txt")
+    errors += [f"none.txt: the spec has no rule {a}" for a in reasons if a not in spec]
+    errors += [f"none.txt: {a} has a case" for a in reasons if count[a]]
+    wanted = [a for a, (_, rule) in spec.items() if rule]
+    for chapter in "234567":
+        mine = [a for a in wanted if a[0] == chapter]
+        bare = [a for a in mine if not count[a]]
+        print(f"chapter {chapter}: {len(mine)} rules, {len(mine) - len(bare)} with a case, "
+              f"{sum(a in reasons for a in bare)} that none.txt says why not")
+        for a in bare:
+            if a not in reasons:
+                print(f"  {a} {brief(spec[a][0])}")
+    print(f"{len(found)} cases in {len(programs)} programs")
+    print("\n".join(errors) or "no errors")
+    return bool(errors)
+
+
+README = (HERE / "README.md").read_text(encoding="utf-8")
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.exit(main("--accept" in sys.argv[1:]))
