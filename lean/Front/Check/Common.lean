@@ -52,24 +52,23 @@ def onAny (n : Nat) (result : Ty) (form : (ts : List Ty) → Option (Form ts res
 
 /-! ## Numbers -/
 
-/-- `min(a, b, ...)`, `max(a, b, ...)`: the first stays where neither is less. The next operand
-is compared with the best one so far, whose place is known in each arm; so the code doubles
-with each operand, and more than eight are left to the engine's `Array`. -/
-def best (t : Ty) (less : Names → Row [t, t] bool) (max : Bool) (n : Nat) : Option (Form (List.replicate n t) t) :=
-  if 2 ≤ n ∧ n ≤ 8 then go n 0 1 else none
-where
-  arg (i : Nat) : Option (Form (List.replicate n t) t) :=
-    if h : (List.replicate n t)[i]? = some t then some (.arg i h) else none
-  go : Nat → Nat → Nat → Option (Form (List.replicate n t) t)
-    | 0, now, _ => arg now
-    | fuel + 1, now, next =>
-      if next = n then arg now else do
-        let a ← arg now
-        let b ← arg next
-        let won ← go fuel next (next + 1)
-        let kept ← go fuel now (next + 1)
-        let test := if max then of2 less a b else of2 less b a
-        return .if_ test ((List.append_nil _).symm ▸ won) ((List.append_nil _).symm ▸ kept)
+/-- The one of `a` and `b` that is less, or greater with `max`. `a` stays where neither is. -/
+def better {Γ : List Ty} {t : Ty} (less : Names → Row [t, t] bool) (max : Bool) (a b : (Δ : List Ty) → Form (Γ ++ Δ) t) : Form Γ t :=
+  have at_ (x : (Δ : List Ty) → Form (Γ ++ Δ) t) : Form Γ t := List.append_nil Γ ▸ x []
+  .if_ (if max then of2 less (at_ a) (at_ b) else of2 less (at_ b) (at_ a)) (b []) (a [])
+
+/-- `min(a, b, ...)`, `max(a, b, ...)` of the operands from `next` on and the best one so far,
+the value at `now`. Each round keeps the better of two and goes on with that. -/
+def best {t : Ty} (less : Names → Row [t, t] bool) (max : Bool) (n : Nat) :
+    (rounds : Nat) → {Γ : List Ty} → (now next : Nat) → Option (Form Γ t)
+  | 0, Γ, now, _ => if h : Γ[now]? = some t then some (.arg now h) else none
+  | rounds + 1, Γ, now, next =>
+    if h : Γ[now]? = some t ∧ Γ[next]? = some t then
+      have up {i : Nat} (e : Γ[i]? = some t) (Δ : List Ty) : (Γ ++ Δ)[i]? = some t :=
+        (List.getElem?_append_left (List.getElem?_eq_some_iff.mp e).1).trans e
+      (best less max n rounds Γ.length (next + 1)).map
+        (.keep (better less max (fun Δ => .arg now (up h.1 Δ)) (fun Δ => .arg next (up h.2 Δ))) ·)
+    else none
 
 /-- With two arguments or more, all of one of the two types. -/
 def extreme (t : Ty) (less : Names → Row [t, t] bool) (max : Bool) : Entry where
@@ -77,13 +76,12 @@ def extreme (t : Ty) (less : Names → Row [t, t] bool) (max : Bool) : Entry whe
   rest := true
   least := 2
   result := fun _ => t
-  form := fun _ given =>
-    if h : [] ++ spread true [t, t] given = List.replicate given t then (best t less max given).map (h ▸ ·) else none
+  form := fun _ given => if given < 2 then none else best less max given (given - 1) 0 1
 
 /-- `clamp(x, low, high)`: the upper limit has the last word. -/
 def clamp (t : Ty) (less : Names → Row [t, t] bool) : Entry :=
-  .plain [t, t, t] t <| .if_ (of2 less (.arg 0) (.arg 1))
-    (.if_ (of2 less (.arg 2) (.arg 1)) (.arg 2) (.arg 1)) (.if_ (of2 less (.arg 2) (.arg 0)) (.arg 2) (.arg 0))
+  .plain [t, t, t] t <| .keep (.if_ (of2 less (.arg 0) (.arg 1)) (.arg 1) (.arg 0))
+    (.if_ (of2 less (.arg 2) (.arg 3)) (.arg 2) (.arg 3))
 
 def range : List Entry :=
   let one : Form [int] (.array int) := of3 Library.array_range (.int 0) (.arg 0) (.int 1)

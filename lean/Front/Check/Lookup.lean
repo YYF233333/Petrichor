@@ -1,4 +1,4 @@
-import Front.Check.Common
+import Front.Check.Host
 
 /-
 How the checker finds what the language has under a name, an operator or a type. A name is
@@ -35,6 +35,33 @@ def methods (receiver : Ty) (n : NameId) : List Entry :=
     | _ => []
   found.filter fun e => (e.known receiver).isSome
 
+/-- `floor(T)` and alike: on an `int`, on a `float`, and on the values of the engine that have
+a method of the name (§3.5.3). -/
+def onNumbers (name : String) (onInt : Form [int] int) (vectors : List Builtin) : List Entry :=
+  [.plain [int] _ onInt, Host.one [float] float fun _ => .str `util (name ++ "f")] ++
+    vectors.map fun v => Host.one [.builtin v] (.builtin v) (Host.named v name)
+
+def floats : List Builtin := [.vector2, .vector3, .vector4]
+def ints : List Builtin := [.vector2i, .vector3i, .vector4i]
+
+/-- What `lerp` calls on each type (engine 6b1d992, core/variant/variant_utility.cpp:481-505). -/
+def lerps : List (Builtin × String) :=
+  [(.vector2, "lerp"), (.vector3, "lerp"), (.vector4, "lerp"), (.color, "lerp"), (.quaternion, "slerp"), (.basis, "slerp"),
+   (.transform2D, "interpolate_with"), (.transform3D, "interpolate_with")]
+
+/-- `intOfFloat(snapFloat(#0, #1))`, both widened first. -/
+def snappedInt (l r : Builtin) : Option Entry := do
+  let wide (b : Builtin) (x : Form [.builtin l, .builtin r] (.builtin b)) : Option (Form [.builtin l, .builtin r] float) :=
+    match b, x with
+    | .int, x => some (of1 Library.floatOfInt x)
+    | .float, x => some x
+    | _, _ => none
+  return .plain _ _ (of1 Library.intOfFloat (of2 Library.snapFloat (← wide l (.arg 0)) (← wide r (.arg 1))))
+
+/-- `floori(f)` and alike: the function on a `float`, made an `int`. -/
+def toInt (name : String) : Entry :=
+  .plain [float] _ (of1 Library.intOfFloat (.row (Host.row (r := float) fun _ => .str `util name) (.cons (.arg 0) .nil)))
+
 /-- The functions of the language that `n(...)` calls with this many arguments. -/
 def called (n : NameId) (given : Nat) : List Entry :=
   if !isFunction n then [] else
@@ -46,7 +73,23 @@ def called (n : NameId) (given : Nat) : List Entry :=
   | Front.Word.get_stack => [.plain [] _ (.row Library.rt_stack .nil)]
   | Front.Word.min => [extreme int (core .ltInt) false, extreme float Library.ltFloat false]
   | Front.Word.max => [extreme int (core .ltInt) true, extreme float Library.ltFloat true]
-  | Front.Word.clamp => [clamp int (core .ltInt), clamp float Library.ltFloat]
+  | Front.Word.clamp => [clamp int (core .ltInt), clamp float Library.ltFloat] ++
+      (Builtin.color :: floats ++ ints).map fun v =>
+        Host.one [.builtin v, .builtin v, .builtin v] (.builtin v) (Host.named v "clamp")
+  | Front.Word.floor => onNumbers "floor" (.arg 0) floats
+  | Front.Word.ceil => onNumbers "ceil" (.arg 0) floats
+  | Front.Word.round => onNumbers "round" (.arg 0) floats
+  | Front.Word.abs => onNumbers "abs" (.row (Host.row fun _ => `util.absi) (.cons (.arg 0) .nil)) (floats ++ ints)
+  | Front.Word.sign => onNumbers "sign" (.row (Host.row fun _ => `util.signi) (.cons (.arg 0) .nil)) (floats ++ ints)
+  | Front.Word.floori => [toInt "floorf"]
+  | Front.Word.ceili => [toInt "ceilf"]
+  | Front.Word.roundi => [toInt "roundf"]
+  | Front.Word.wrap => [Host.one [int, int, int] int fun _ => `util.wrapi, Host.one [float, float, float] float fun _ => `util.wrapf]
+  | Front.Word.lerp => Host.one [float, float, float] float (fun _ => `util.lerpf) ::
+      lerps.map fun (v, m) => Host.one [.builtin v, .builtin v, float] (.builtin v) (Host.named v m)
+  | Front.Word.snapped => under Table.functions n ++ (snappedInt .int .int).toList ++
+      (floats ++ ints).map fun v => Host.one [.builtin v, .builtin v] (.builtin v) (Host.named v "snapped")
+  | Front.Word.snappedi => [snappedInt .int .int, snappedInt .float .int, snappedInt .int .float, snappedInt .float .float].filterMap id
   | Front.Word.range => range
   | n => under Table.functions n
 

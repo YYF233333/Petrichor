@@ -1,5 +1,6 @@
 import Front.Check.Lookup
 import Front.Check.Sample
+import CoreE.Text
 
 /-
 Every entry of the table of the language's operations, at values without a holding, with one,
@@ -114,7 +115,7 @@ def wrongAt (what : String) (es : List Builtin.Entry) (tss : List (List Ty)) (gi
         forms := forms + n
   for w in Front.words do
     let n := UInt32.ofNat (Front.words.idxOf w)
-    for given in List.range 6 do
+    for given in List.range 7 do
       let any := [List.replicate given int, List.replicate given str, List.replicate given .variant, [], [int], [str, int]]
       let (e, k) := wrongAt w (Builtin.called n given) any [given]
       found := found ++ e
@@ -132,5 +133,44 @@ def wrongAt (what : String) (es : List Builtin.Entry) (tss : List (List Ty)) (gi
           if let some why := unfit f then found := s!"{kindOf r}[k] = v: {why}" :: found
   unless found.isEmpty do throw (.userError ("\n".intercalate found.eraseDups))
   IO.println s!"{forms} forms by hand and by lookup"
+
+/-! ## The engine's API -/
+
+/-- A function that takes values of the types `ps` and gives an `r`, as C++ would say it. -/
+def api (ps : List Ty) (r : Ty) (static := false) : Front.HostFunc :=
+  { params := ps.map fun t => { name := 0, type := t.unnamed }, result := r.unnamed, static }
+
+/-- The rows that the code of the only form asks for. -/
+def rowsOf (e : Option Builtin.Entry) (given : Nat) : List String :=
+  match e with
+  | none => ["no entry"]
+  | some e => match e.form [] given with
+    | none => ["no form"]
+    | some f =>
+      let (p, why) := written (f.run names .none)
+      why.toList ++ ((CoreE.EProgram.print p).splitOn "\n").filter fun l =>
+        (l.startsWith "prim " || l.startsWith "request ") && !l.startsWith "request rt." && !l.startsWith "request value."
+
+abbrev v2 : Ty := .builtin .vector2
+abbrev v2i : Ty := .builtin .vector2i
+abbrev fl : Ty := .builtin .float
+
+-- As tests/core-e/catalogue.py lists them for the API of 4.8.
+#guard rowsOf ((Builtin.Host.create .vector2 { create := [api [fl, fl] .void], index := none, single := true })[0]?) 2 ==
+  ["prim Vector2.new.float.float(float, float) -> Vector2"]
+#guard rowsOf (Builtin.Host.binary .multiply .vector2 .float v2) 2 == ["prim Vector2.mul.float(Vector2, float) -> Vector2"]
+#guard rowsOf (Builtin.Host.binary .greater .vector2 .vector2 (.builtin .bool)) 2 ==
+  ["prim Vector2.lt.Vector2(Vector2, Vector2) -> bool"]
+#guard rowsOf (Builtin.Host.binary .divide .vector2i .int v2i) 2 ==
+  ["prim Vector2i.div.int(Vector2i, int) -> Vector2i pre divisorOk(#1) else IntDivByZero"]
+#guard rowsOf (Builtin.Host.binary .modulo .vector2i .vector2i v2i) 2 ==
+  ["prim Vector2i.mod.Vector2i(Vector2i, Vector2i) -> Vector2i pre Vector2i.divisorOk(#1) else IntDivByZero"]
+#guard rowsOf (Builtin.Host.method .vector2 "lerp" (api [v2, fl] v2)) 2 == ["prim Vector2.lerp(Vector2, Vector2, float) -> Vector2"]
+#guard rowsOf (Builtin.Host.method .string "contains" (api [str] (.builtin .bool))) 1 ==
+  ["request String.contains(String, String) borrow [0, 1] { done(bool) }"]
+#guard rowsOf (Builtin.Host.method .color "from_rgba8" (api [int, int, int, int] (.builtin .color) true)) 4 ==
+  ["prim Color.from_rgba8(int, int, int, int) -> Color"]
+#guard rowsOf (Builtin.Host.utility "sin" (api [fl] fl) 1) 1 == ["prim util.sin(float) -> float"]
+#guard rowsOf (Builtin.Host.utility "randi" (api [] int) 0) 0 == ["request util.randi() { done(int) }"]
 
 end Problems.Table.Builtin

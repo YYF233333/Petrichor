@@ -33,6 +33,9 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
       Form Γ t
   /-- `a`, then `b`. -/
   | seq {Γ : List Ty} {s t : Ty} (a : Form Γ s) (b : Form Γ t) : Form Γ t
+  /-- `b` with the value of `a` beside its operands, which stands after them. So a value that
+  is used twice is worked out once: `min(a, b, c)` compares the smaller of two with the next. -/
+  | keep {Γ : List Ty} {s t : Ty} (a : Form Γ s) (b : Form (Γ ++ [s]) t) : Form Γ t
   /-- Nothing, as after an operation whose result nobody gets: `xs.clear()` takes the old
   items out, and they go with the statement. -/
   | unit {Γ : List Ty} : Form Γ .void
@@ -98,6 +101,9 @@ def Form.run (N : Names) (loc : Loc) {Γ : List Ty} {t : Ty} : Form Γ t → Val
   | .seq a b, vs => do
     let _ ← a.run N loc vs
     b.run N loc vs
+  | .keep a b, vs => do
+    let v ← a.run N loc vs
+    b.run N loc (vs.append (.cons v .nil))
   | .unit, _ => return nothing .void
 
 def Forms.run (N : Names) (loc : Loc) {Γ ts : List Ty} : Forms Γ ts → Vals Γ → W (Vals ts)
