@@ -31,3 +31,4 @@ import Front.Proof.Relations
 import Front.Proof.Common
 import Front.Proof.Meet
 import Front.Proof.Text
+import Front.Check.Decl

@@ -154,6 +154,25 @@ answer away. -/
   pure := Judge.pure
   bind := Judge.bind
 
+/-- Every one of them, so that one that fails keeps back none of the others. The
+reason is that of the first that fails. -/
+def each : List (Judge σ Unit) → Judge σ Unit
+  | [] => Judge.pure ()
+  | j :: js =>
+    { run v s :=
+        let (x, ds) := j.run v s
+        let (y, es) := (each js).run v s
+        (match x with | .ok _ => y | .error r => .error r, ds ++ es)
+      known {v w s t a} m l h := by
+        have hj := @j.known v w s t ()
+        cases e : (j.run v s).1 with
+        | error r => simp [e] at h
+        | ok u =>
+          simp only [e] at h
+          simp only [hj m l e]
+          exact (each js).known m l h
+      quiet m l := (j.quiet m l).append ((each js).quiet m l) }
+
 /-- Reports `i` where `f` says no. `f` gives what has an error the benefit of the
 doubt, so a no stays one (`Front.mayHave`, `Front.mayBuild`). A yes may be no more
 than doubt, so it is not handed on. -/

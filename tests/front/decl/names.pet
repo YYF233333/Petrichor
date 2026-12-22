@@ -1,0 +1,56 @@
+# §2.2.1, §2.1.2.1, §2.1.4: a name once among the members of one declaration.
+class_name Names
+extends Node2D
+var hp: int
+func hp(): #! duplicate
+var hp: String #! duplicate
+func heal(by: int):
+func heal(by: float): #! duplicate
+const MAX = 5
+signal MAX #! duplicate
+class Part:
+	var hp: int
+	class hp: #! duplicate
+		var hp: int
+enum { IDLE, MAX } #! duplicate
+var IDLE: int #! duplicate
+enum Mode { ON, OFF, ON } #! duplicate
+struct Pose:
+	var x: int
+	var x: int #! duplicate
+	func x() -> int: #! duplicate
+interface Named:
+	func title() -> String
+	var title: String #! duplicate
+enum Shape { Circle(r: float), Box(w: float, w: float) } #! duplicate
+=== types.pet
+# §2.3.6: type parameters among each other, and against the other types of their level.
+class_name Types
+class Twice[T, U, T]: #! duplicate
+	pass
+class Own[T]:
+	class T: #! duplicate
+		pass
+class Alias[T]:
+	const T = Node #! duplicate
+class Value[T]:
+	const T = 5
+class Method[T]:
+	func T():
+class Base:
+	class Item:
+		pass
+	enum Kind { A }
+	const Id = int
+	const Max = 5
+class Below[Item, Id, Max]extends Base: #! duplicate, duplicate
+	pass
+class Engine[ProcessMode] extends Node: #! duplicate
+	pass
+func both[A, A](a: A): #! duplicate
+func shadows[Base](a: Base):
+class Outer[T]:
+	class Inner[T]:
+		pass
+struct Pair[A, A]: #! duplicate
+	var a: A

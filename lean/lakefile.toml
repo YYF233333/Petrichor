@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "fit-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "fit-test", "decl-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -62,6 +62,12 @@ moreLeanArgs = ["-j1", "-M1200"]
 [[lean_exe]]
 name = "fit-test"
 root = "FitTest"
+moreLeanArgs = ["-j1", "-M1200"]
+
+# The checks on declarations, on the examples of tests/front/decl.
+[[lean_exe]]
+name = "decl-test"
+root = "DeclTest"
 moreLeanArgs = ["-j1", "-M1200"]
 
 # Works sample projects out as C++ does and checks the order of its questions.
