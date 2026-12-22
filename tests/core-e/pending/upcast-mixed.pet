@@ -1,0 +1,11 @@
+class Enemy extends Node:
+	var hp := 3
+static func alive(o: Object) -> bool:
+	return is_instance_valid(o)
+static func same(e: Enemy) -> Enemy:
+	return e
+static func demo(e: Enemy) -> bool:
+	var test: func(Enemy) -> bool = alive
+	var make: func(Enemy) -> Object = same
+	var o := make.call(e)
+	return test.call(e) and o == e

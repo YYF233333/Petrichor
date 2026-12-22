@@ -95,12 +95,11 @@ inductive Op where
   value where some may be left out. A function value counts no layer of its
   own: the entry it wraps does (§4.1.3 point 2).
 
-  The value keeps the signature `F` it was made with. Where `F` allows other
-  numbers of arguments than the type at the call, the call enters a forwarding
-  entry instead, which regroups them (`Args[G]` to `Args[F]`, §8.2.1) and
-  calls `f` at `F`. The loader makes it from `F` and the numbers that the type
-  at the call allows, since no unit need see both; `f` itself is unchanged, so
-  its identity is too. -/
+  The value keeps the signature `F` it was made with. Where that is another
+  than the type `G` at the call, the call itself regroups the arguments, as
+  `dispatch` does for an entry whose signature is not the slot's: the values
+  of `Args[G]` in one list, from whose start the places of `Args[F]` are
+  filled (§8.2.1 point 3). It moves values and does nothing else. -/
   | value
   deriving Repr, DecidableEq, Inhabited
 

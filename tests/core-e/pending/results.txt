@@ -194,4 +194,10 @@ by   5.3.4 point 1: both waits get the same result; 2.6.3 point 1: one Task, not
 case regroup script.A.demo
 does through one: a = 1, b = sum's default 10, no more; through three: a = 1, b = 2, more = [3]
 gives ok(15)
-by   2.6.3 point 1; 11 + 4. The calls enter forward.one and forward.three, which the loader makes and which are written out here to show their form
+by   2.6.3 point 1; 11 + 4. The list 1, 2, 3 fills a and b and leaves 3 for the tail
+
+case upcast-mixed script.A.demo
+with e a live Enemy
+does in same: return e; in alive: test e, drop o; drop o, make and test
+gives ok(true); neither drop of a reference typed Object changes anything
+by   4.2.2 point 1: an Enemy is no RefCounted. The caller of make counts a result typed Object and alive an argument typed Object, though both came as an Enemy

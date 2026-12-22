@@ -981,7 +981,7 @@ def Program.preOk (p : Program) (tys : Array TyId) (pr : Pre) : Bool :=
 /-- The type names that no declaration may take: the language's types that
 have none (§2.6.1) and the internal ones (`TyNode`). -/
 def builtinTyNames : List String :=
-  ["int", "bool", "Fault", "Reason", "Site", "Ctx", "Ticket", "Type", "Unowned",
+  ["int", "bool", "Fault", "Reason", "Site", "Ctx", "Ticket", "Type", "Unowned", "Seg",
    "float", "String", "StringName", "NodePath", "RID", "Variant", "Callable", "Signal", "Array", "Dictionary",
    "Vector2", "Vector2i", "Vector3", "Vector3i", "Vector4", "Vector4i", "Rect2", "Rect2i", "Transform2D",
    "Transform3D", "Plane", "Quaternion", "AABB", "Basis", "Projection", "Color",
