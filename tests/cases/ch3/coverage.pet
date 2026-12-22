@@ -52,13 +52,13 @@ func parts(e: Event, o: bool??, pair: Result[bool, bool]) -> void:
 		Event.None_: pass
 		Event.Key(held = true, ..): pass
 		Event.Key(code = 0, ..): pass
-		Event.Text(_): pass
+		Event.Text(value = _): pass
 	match e:
 		Event.None_: pass
 		Event.Key(held = true, ..): pass
 		Event.Key(held = false, code = _): pass
-		Event.Text(None): pass
-		Event.Text(Some(_)): pass
+		Event.Text(value = None): pass
+		Event.Text(value = Some(_)): pass
 	match o:  #! not_exhaustive at `o`
 		None: pass
 		Some(Some(true)): pass
@@ -75,10 +75,10 @@ func parts(e: Event, o: bool??, pair: Result[bool, bool]) -> void:
 func endless(c: Chain) -> void:
 	match c:
 		Chain.End: pass
-		Chain.Link(_): pass
+		Chain.Link(tail = _): pass
 	match c:  #! not_exhaustive at `c`
 		Chain.End: pass
-		Chain.Link(Chain.End): pass
+		Chain.Link(tail = Chain.End): pass
 
 
 #> 3.8.2c: other types need not be covered, and whether they are shows in what follows
