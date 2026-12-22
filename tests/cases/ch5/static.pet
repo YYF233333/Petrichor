@@ -178,10 +178,11 @@ class Broken:
 		return Broken.second if others.is_empty() else others[0]
 
 
-#> 5.2.2.2 5.2.2.1d1: a variable read before its turn is an error, and the class stays failed without a second try
+#> 5.2.2.2 5.2.2.1d1: a variable read before its turn is an error, and the class stays failed: each later use is an error of its own
 #> call fails()
 #>   reading
 #>   ! SlotEmpty at `Broken.second`
 #> call fails()
+#>   ! StaticFailed at `Broken.first`
 @reflect func fails() -> void:
 	print("not reached ", Broken.first)

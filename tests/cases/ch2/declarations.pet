@@ -19,7 +19,7 @@ struct Mark:
 func marks() -> Array[Mark]:
 	return [
 		Mark(id = 1),
-		Mark(text = "a"),  #! missing_fields at `Mark(text = "a")`
+		Mark(text = "a"),  #! missing_fields at `(text = "a")`
 	]
 
 
@@ -109,7 +109,7 @@ func highest[T: Ord](xs: Array[T]) -> T:
 	return xs.max()
 
 func first_sorted[T](xs: Array[T]) -> T:
-	xs.sort()  #! lacks at `xs.sort()`
+	xs.sort()  #! lacks at `sort`
 	return xs[0]
 
 func only[T: int](x: T) -> T:  #! not_bound at `int`

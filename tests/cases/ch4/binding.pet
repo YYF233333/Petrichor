@@ -186,7 +186,7 @@ class Dying:
 #> 4.2.2.2c: an object that is being destroyed can read its members but not be held again
 #> call held_while_dying()
 #>   still readable
-#>   ! ? at `keeper.kept.append(self)`
+#>   ! HoldRefused at `keeper.kept.append(self)`
 #>   0
 @reflect func held_while_dying() -> void:
 	var k := Keeper.new()

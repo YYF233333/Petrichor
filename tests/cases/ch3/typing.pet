@@ -22,7 +22,7 @@ class Control2 extends Control:
 
 func tests(node: Node2D, mine: Control2, any: Node) -> void:
 	print(any is Sprite2D, mine is Button)
-	print(node is Button)  #! not_testable at `node is Button`
+	print(node is Button)  #! not_testable at `Button`
 
 
 #> 3.2.3.1 3.2.3.6: one type for all items, over the deepest layer, and never Variant by itself
@@ -60,7 +60,7 @@ func twice(text: String) -> int?:
 	return number(text)? * 2
 
 func thrice(text: String) -> int:
-	return number(text)? * 3  #! try_result at `number(text)?`
+	return number(text)? * 3  #! try_result at `?`
 
 
 #> 3.5.1d: a condition is a bool and nothing else

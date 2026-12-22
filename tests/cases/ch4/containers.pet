@@ -38,6 +38,16 @@ func say(text: String, value: int) -> int:
 	print("abc"[3])
 
 
+#> 4.5.1a 3.5.2.2d: `get` of a packed array gives the item itself, and fails where there is none
+#> call packed_get(-1)
+#>   3
+#> call packed_get(3)
+#>   ! IndexOutOfRange at `packed_items.get(i)`
+@reflect func packed_get(i: int) -> void:
+	var packed_items := PackedInt32Array([1, 2, 3])
+	print(packed_items.get(i))
+
+
 #> 4.5.1a: `insert` may add behind the last item, a negative place counts from the end
 #> call inserted()
 #>   [1, 2, 3]

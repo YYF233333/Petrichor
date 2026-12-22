@@ -132,9 +132,15 @@ def malformed(case, code, refused):
                 continue
             if failure[1] not in [*KINDS, "?"]:
                 yield f"{where}{number}: methods.txt lists no program error {failure[1]}"
-            times = len(re.findall(rf"(?<!\w)(?<!func ){re.escape(failure[2])}(?!\w)", code))
-            if times != 1:
-                yield f"{where}{number}: `{failure[2]}` stands {times} times in the program"
+            if times(failure[2], code) != 1:
+                yield f"{where}{number}: `{failure[2]}` stands {times(failure[2], code)} times in the program"
+
+
+def times(piece, code):
+    """How often a piece stands in the code, as whole words and not where it is declared."""
+    before = r"(?<!\w)(?<!func )" if re.match(r"\w", piece) else ""
+    after = r"(?!\w)" if re.search(r"\w$", piece) else ""
+    return len(re.findall(before + re.escape(piece) + after, code))
 
 
 def misplaced(path, text):
@@ -146,7 +152,7 @@ def misplaced(path, text):
             refusal = REFUSAL.fullmatch("#!" + mark)
             if not refusal:
                 yield f"{where}: not `#! CODE at` and a piece in backquotes"
-            elif len(re.findall(rf"(?<!\w){re.escape(refusal[2])}(?!\w)", code)) != 1:
+            elif times(refusal[2], code) != 1:
                 yield f"{where}: `{refusal[2]}` does not stand once in the line"
 
 

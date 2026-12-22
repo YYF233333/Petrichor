@@ -9,7 +9,7 @@ class Needs:
 #> 5.1.2.2d1 5.1.2.2d2a: a member without a first value, whose type has none either, is given by name
 func by_name(t: Item) -> void:
 	Needs.new(target = t)
-	Needs.new(count = 1)  #! missing_fields at `Needs.new(count = 1)`
+	Needs.new(count = 1)  #! missing_fields at `(count = 1)`
 
 
 class Sets:
@@ -44,9 +44,9 @@ class SetsByHelper:
 #> 5.1.2.2d2: `_init` counts if it writes the member itself on every way out
 func by_init(t: Item) -> void:
 	Sets.new(t, true)
-	SetsOnce.new(t, true)  #! missing_fields at `SetsOnce.new(t, true)`
+	SetsOnce.new(t, true)  #! missing_fields at `(t, true)`
 	SetsOnce.new(t, true, target = t)
-	SetsByHelper.new(t)  #! missing_fields at `SetsByHelper.new(t)`
+	SetsByHelper.new(t)  #! missing_fields at `(t)`
 
 
 class Below extends Sets:
@@ -64,7 +64,7 @@ class BelowAlone extends Sets:
 #> 5.1.2.2d2: the base's `_init` counts if it is called
 func by_super(t: Item) -> void:
 	Below.new(t)
-	BelowAlone.new(t)  #! missing_fields at `BelowAlone.new(t)`
+	BelowAlone.new(t)  #! missing_fields at `(t)`
 
 
 class Computed:
@@ -82,7 +82,7 @@ class ComputedPartly:
 #> 5.1.2.2d1 2.2.4d: a member whose getter never reads the stored value need not be given
 func by_getter() -> void:
 	Computed.new()
-	ComputedPartly.new()  #! missing_fields at `ComputedPartly.new()`
+	ComputedPartly.new()  #! missing_fields at `()`
 
 
 #> 5.1.1: a first value may not read a member that comes after it, a method that it calls may
@@ -96,6 +96,36 @@ class ReadsEarly:
 		return sixth
 
 	var sixth: int = 6
+
+
+#> 5.1.1: `_init` may not read what neither a first value nor code before it can have written
+class InitReads:
+	var given: Item
+	var noted: Item
+	@late var later: int
+
+	func _init(t: Item) -> void:
+		var early := given  #! empty_slot at `given`
+		var number := later  #! empty_slot at `later`
+		given = t
+		note(t)
+		print(given.name, noted.name)
+		noted = t
+
+	func note(t: Item) -> void:
+		noted = t
+
+class FilledBefore:
+	var length := fill()
+	var filled: Item
+
+	func _init(t: Item) -> void:
+		print(filled.name)
+		filled = t
+
+	func fill() -> int:
+		filled = Item.new("early")
+		return 5
 
 
 class Late:
