@@ -26,9 +26,9 @@ def viewed {s t : Ty} (_ : Above s t) : Row [s] t := { op := fun _ r => pure (.v
 inductive How : Ty → Ty → Type where
   | same {t : Ty} : How t t
   | up {s t : Ty} (h : Above s t) : How s t
-  /-- By one row of the library, or by two. -/
+  /-- By a row of the library. -/
   | row {s t : Ty} (r : Names → Row [s] t) : How s t
-  | rows {s u t : Ty} (a : Names → Row [s] u) (b : Names → Row [u] t) : How s t
+  | seq {s u t : Ty} (h : How s u) (k : How u t) : How s t
   /-- A new layer of `Option` goes around. -/
   | wrap {s t : Ty} (h : How s t) : How s (.option t)
   /-- The layer stays: `None` is `None`, and the value inside converts. -/
@@ -39,7 +39,7 @@ def How.run (N : Names) (loc : Loc) : {s t : Ty} → How s t → Val s → W (Va
   | _, _, .same, v => pure v
   | _, _, .up h, v => (viewed h).run N (.cons v .nil) loc
   | _, _, .row r, v => (r N).run N (.cons v .nil) loc
-  | _, _, .rows a b, v => do (b N).run N (.cons (← (a N).run N (.cons v .nil) loc) .nil) loc
+  | _, _, .seq h k, v => do k.run N loc (← h.run N loc v)
   | _, _, .wrap h, v => do (makeSome N).run N (.cons (← h.run N loc v) .nil) loc
   | _, _, .under h, v => v.cases N .option (loc := loc) <|
       .cons (fun .nil => block ((makeNone N).run N .nil loc) loc) <|
@@ -62,7 +62,7 @@ def widen : (s t : Ty) → Judge St (Option (How s t))
   | .enum_ e as, .builtin .int => do
     if ← plain e then return some (.row (Library.enum_int · (.enum_ e as))) else return none
   | .enum_ e as, .builtin .float => do
-    if ← plain e then return some (.rows (Library.enum_int · (.enum_ e as)) Library.floatOfInt) else return none
+    if ← plain e then return some (.seq (.row (Library.enum_int · (.enum_ e as))) (.row Library.floatOfInt)) else return none
   | _, _ => return none
 where
   /-- Without fields, so that it is a number. -/

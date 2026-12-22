@@ -75,6 +75,38 @@ def Shape.allTypes : List Shape → List Ty
 
 end
 
+/-! What is known of a type, with `void` for what nothing tells. It decides which error an
+expression without a type gets: evidence is missing, or there are two that disagree. -/
+
+/-- What both know, if they agree. -/
+def meld : Ty → Ty → Option Ty
+  | .void, t | t, .void => some t
+  | .option a, .option b => do return .option (← meld a b)
+  | .option a, b | b, .option a => do return .option (← meld a b)
+  | .array a, .array b => do return .array (← meld a b)
+  | .dict a b, .dict c d => do return .dict (← meld a c) (← meld b d)
+  | .result a b, .result c d => do return .result (← meld a c) (← meld b d)
+  | a, b => if a = b then some a else none
+termination_by a b => sizeOf a + sizeOf b
+
+mutual
+
+def Shape.outline : Shape → Option Ty
+  | .val _ t _ => Option.some t.ty
+  | .none _ => Option.some (.option .void)
+  | .some _ s => do return .option (← s.outline)
+  | .ok _ s => do return .result (← s.outline) .void
+  | .err _ s => do return .result .void (← s.outline)
+  | .array _ es => do return .array (← Shape.outlines es)
+  | .dict _ ks vs => do return .dict (← Shape.outlines ks) (← Shape.outlines vs)
+  | .cond _ a b => do meld (← a.outline) (← b.outline)
+
+def Shape.outlines : List Shape → Option Ty
+  | [] => Option.some .void
+  | s :: ss => do meld (← s.outline) (← Shape.outlines ss)
+
+end
+
 /-! ## Its values -/
 
 /-- A place in the code where a value has just been worked out, and where what becomes of it
