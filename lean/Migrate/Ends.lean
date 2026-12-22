@@ -57,7 +57,7 @@ theorem Rank.wf : WellFounded Rank.Lt := by
   exact h
 
 mutual
-/-- Of a type: `b` counts typed containers, `c` objects that are not nullable,
+/-- Of a type: `b` counts typed containers and functions with a signature, `c` objects that are not nullable,
 `d` and `e` say how far the classes in it lie from the top. -/
 def weigh (H : Hier) : Ty → Rank
   | .array t => .add { b := 1 } (weigh H t)
@@ -65,7 +65,7 @@ def weigh (H : Hier) : Ty → Rank
   | .task t | .settled t => weigh H t
   | .option t => weighOption H t
   | .result s t => .add (weigh H s) (weigh H t)
-  | .func _ ps qs _ t => .add (weighs H ps) (.add (weighs H qs) (weigh H t))
+  | .func _ ps qs _ t => .add { b := 1 } (.add (weighs H ps) (.add (weighs H qs) (weigh H t)))
   | t@(.cls ..) | t@(.iface ..) | t@(.packedScene _) =>
     { c := 1, d := Ty.wraps t, e := H.height t }
   | _ => {}
@@ -145,6 +145,7 @@ theorem Grows.weigh {H : Hier} (wf : Shaped H) {s t : Ty} (h : Grows H s t) :
   | @bare k s h =>
     right
     cases k <;> cases s <;> simp [Kind.holds] at h <;> simp [Migrate.weigh, Kind.bare, Rank.Lt, Rank.add] <;> omega
+  | callable => right; simp [Migrate.weigh, Rank.Lt, Rank.add]; omega
   | @option s t g os ih =>
     rcases ih with e | l
     · exact .inl (congrArg _ e)
@@ -180,7 +181,7 @@ theorem Grows.weigh {H : Hier} (wf : Shaped H) {s t : Ty} (h : Grows H s t) :
       ((weighs_le l h).imp_left fun e => ⟨e, e ▸ rfl⟩)
       (b.imp_left fun e => ⟨by rw [e.1, e.2.1], e.2.2⟩) with ⟨rfl, e, _⟩ | c
     · cases e; exact .inl rfl
-    · exact .inr (by simpa only [Migrate.weigh] using c)
+    · exact .inr (by simpa only [Migrate.weigh] using Rank.add_left c)
 
 /-! ## Rounds go down -/
 

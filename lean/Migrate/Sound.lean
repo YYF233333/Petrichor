@@ -1,5 +1,5 @@
 import Migrate.Spec
-import Types.Proof.Subst
+import Types.Proof.Bounds
 
 /-
 What the delivered text has, and what a round never does. Everything here
@@ -28,7 +28,7 @@ theorem takes_bare {k : Kind} {s : Ty} (h : Takes H k.bare s) : s = k.bare ∨ k
   generalize e : k.bare = t at h
   cases h with
   | keeps h => subst e; exact .inl (keeps_bare h)
-  | nullable => cases k <;> cases e
+  | nullable | callable | signal => cases k <;> cases e
   | @bare l _ h => cases k <;> cases l <;> first | exact .inr h | cases e
 
 /-- What takes a bare container is that container. -/
@@ -38,6 +38,7 @@ theorem bare_takes {k : Kind} {t : Ty} (h : Takes H t k.bare) : t = k.bare := by
   | keeps h => subst e; exact bare_keeps h
   | nullable o => subst e; cases k <;> exact o.elim
   | @bare l _ h => subst e; cases k <;> cases l <;> cases h
+  | callable | signal => cases k <;> cases e
 
 /-- What takes a typed container is that type or the bare container. -/
 theorem holds_takes {k : Kind} {s t : Ty} (hs : k.holds s = true) (h : Takes H t s) :
@@ -47,13 +48,15 @@ theorem holds_takes {k : Kind} {s t : Ty} (hs : k.holds s = true) (h : Takes H t
     cases k <;> cases s <;> simp [Kind.holds] at hs <;>
       cases h with | sub h => exact .inl (h.head.resolve_right (by simp [IsObject])).symm
   | nullable o => cases k <;> cases s <;> first | exact o.elim | cases hs
+  | callable | signal => cases k <;> cases hs
   | @bare l _ h => cases k <;> cases l <;> cases s <;> simp [Kind.holds] at hs h <;> exact .inr rfl
 
-/-- What goes in unchanged goes in by a conversion of the language, from any
-expression (03:9-23). So the text that is delivered passes the checker at every
-place that `delivered` speaks of. -/
-theorem Takes.converts {s t : Ty} (h : Takes H t s) (n : s ≠ .void) (o : Origin) :
-    ∃ k, Conv H [] o s t k := by
+/-- What goes in unchanged goes in by a conversion of the language (03:9-23), from
+any expression; a signal only from one that is known to be open to the host. So
+the text that is delivered passes the checker at every place that `delivered`
+speaks of, but for signals of scripts that go to a `Signal`. -/
+theorem Takes.converts {s t : Ty} (h : Takes H t s) (n : s ≠ .void) (o : Origin)
+    (open_ : ∀ ps, s = .signal () ps → t ≠ s → o.signal = .host) : ∃ k, Conv H [] o s t k := by
   have up {s t : Ty} (n : s ≠ .void) (h : Keeps H [] s t) : ∃ k, Conv H [] o s t k := by
     by_cases e : s = t
     · subst e; exact ⟨_, .same n⟩
@@ -72,6 +75,18 @@ theorem Takes.converts {s t : Ty} (h : Takes H t s) (n : s ≠ .void) (o : Origi
       | sub h => exact h.tail.elim (fun e => by subst e; exact os) id
       | option => exact os
   | @bare k _ h a => cases k <;> cases s <;> first | exact ⟨_, .toArray a⟩ | exact ⟨_, .toDict a⟩ | cases h
+  | callable a => exact ⟨_, .toCallable a⟩
+  | signal a => exact ⟨_, .toSignal (.signal (open_ _ rfl (by simp)) a)⟩
+
+/-- What takes a type of the engine's values, such as `Callable`, is that type. -/
+theorem builtin_takes {b : Builtin} {t : Ty}
+    (h : Takes H t (.builtin b)) : t = .builtin b := by
+  generalize e : (TyN.builtin b : Ty) = s at h
+  cases h with
+  | keeps h => subst e; exact fixed_left rfl h
+  | nullable o => subst e; exact o.elim
+  | @bare k _ h => subst e; cases k <;> cases h
+  | callable | signal => cases e
 
 theorem Kind.bare_inj {k l : Kind} (h : k.bare = l.bare) : k = l := by
   cases k <;> cases l <;> first | rfl | cases h
@@ -95,6 +110,7 @@ theorem Takes.antisymm (wf : Shaped H) {s t : Ty} (hs : ShapedTy H [] s) (ht : S
       · exact e
       · exact e.elim
     | bare => exact (bare_keeps k).symm
+    | callable | signal => exact (fixed_left rfl k).symm
   | nullable o =>
     cases h' with
     | keeps k' =>
@@ -104,6 +120,8 @@ theorem Takes.antisymm (wf : Shaped H) {s t : Ty} (hs : ShapedTy H [] s) (ht : S
     | nullable o' => exact o'.elim
     | @bare l _ h => cases l <;> cases h
   | bare => exact bare_takes h'
+  | callable => exact builtin_takes h'
+  | signal => exact builtin_takes h'
 
 /-! ## One answer for each place -/
 

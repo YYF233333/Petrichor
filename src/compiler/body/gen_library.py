@@ -310,33 +310,26 @@ SAMPLES = {"E": (".enum_ (.engine none 0) []", "Enum"), "F": ("Ty.mkFunc false [
 SAMPLE = (".builtin .string", "String")
 
 
-# The library does not say who has the holding of an item that a packed array of texts gets.
-ITEMS = {"packed.push": {"T": (".builtin .int", "int")}, "packed.insert": {"T": (".builtin .int", "int")}}
-
-
-def at_samples(text, own):
+def at_samples(text):
     """A line of the library with the types of the check in it."""
     text = text.replace(ANY_FUNCTION, SAMPLES["F"][1])
     text = re.sub(r"\bscript\.E\b", SAMPLES["E"][1], re.sub(r"\bscript\.[CI]\b", "String", text))
-    return re.sub(r"\b(%s)\b(?!\()" % "|".join(LETTERS), lambda m: own.get(m[1], SAMPLES.get(m[1], SAMPLE))[1], text)
+    return re.sub(r"\b(%s)\b(?!\()" % "|".join(LETTERS), lambda m: SAMPLES.get(m[1], SAMPLE)[1], text)
 
 
 def check(row, order):
     """The lines that the program has, and the use of the row."""
-    own = ITEMS.get(row.name, {})
     if row.kind == "contract":
         # The head as it stands in the library, and the row at the types of the check.
         want = [row.line]
         if row.types:
             types = ", ".join(SAMPLE[1] for _ in row.types)
-            params = ", ".join(at_samples(p, own) for p in row.params)
-            result = at_samples(re.match(r" -> (\(.*?\)) delta", row.rest)[1], own)
+            params = ", ".join(at_samples(p) for p in row.params)
+            result = at_samples(re.match(r" -> (\(.*?\)) delta", row.rest)[1])
             want.append(f"inst {row.name}[{types}]({params}) -> {result}")
     else:
-        # CoreK/Text.lean prints the `?` of an optional function without brackets, as if the
-        # result had it. Once it does, this fails, and the replacement goes.
-        want = [at_samples(row.line, own).replace("(func(String) -> String)?", "func(String) -> String?")]
-    types = " ".join(f"({own.get(t, SAMPLES.get(t, SAMPLE))[0]})" for t in order)
+        want = [at_samples(row.line)]
+    types = " ".join(f"({SAMPLES.get(t, SAMPLE)[0]})" for t in order)
     lines = ", ".join('"' + w.replace("\\", "\\\\").replace('"', '\\"') + '"' for w in want)
     return f"  (\"{row.name}\", [{lines}], written (Library.{row.lean_name()} names {types}))"
 

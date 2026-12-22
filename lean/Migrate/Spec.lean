@@ -248,6 +248,18 @@ inductive Takes (H : Hier) : Ty → Ty → Prop where
   return hp.get(n))` is an `Array[int?]` for an `hp: Dictionary[String, int]`,
   and that goes into no `Array`. -/
   | bare {k : Kind} {s : Ty} : k.holds s = true → Has H [] .native s → Takes H k.bare s
+  /-- The same function, whose signature is not told, as GDScript has it. A place
+  that gets functions of several signatures is a `Callable`, which can be called,
+  and not a `Variant`, which cannot (03:170, 03:222). -/
+  | callable {ps qs : List Ty} {r : Option Ty} {t : Ty} :
+      Has H [] .native (.func false ps qs r t) →
+      Takes H (.builtin .bareCallable) (.func false ps qs r t)
+  /-- The same signal. Its type has no spelling, so a place that gets signals is a
+  `Signal`, which can be awaited (03:205). A signal of a script goes in only if it
+  is marked `@reflect` (06:20), which its type does not tell: at another one the
+  delivered text has an error, and the report shows it. -/
+  | signal {ps : List Ty} :
+      (∀ p ∈ ps, Has H [] .native p) → Takes H (.builtin .bareSignal) (.signal () ps)
 
 /-- The same for a value of which this much is known. `null` goes into a nullable
 type. -/
@@ -280,6 +292,8 @@ inductive Grows (H : Hier) : Ty → Ty → Prop where
   | sub {s t : Ty} : Sub H [] s t → Grows H s t
   | nullable {s t : Ty} : IsObject [] s → Sub H [] s t → Grows H s (.option t)
   | bare {k : Kind} {s : Ty} : k.holds s = true → Grows H s k.bare
+  | callable {a : Bool} {ps qs : List Ty} {r : Option Ty} {t : Ty} :
+      Grows H (.func a ps qs r t) (.builtin .bareCallable)
   | option {s t : Ty} : Grows H s t → (IsObject [] s → IsObject [] t) → Grows H (.option s) (.option t)
   | array {s t : Ty} : Grows H s t → Grows H (.array s) (.array t)
   | task {s t : Ty} : Grows H s t → Grows H (.task s) (.task t)
@@ -296,8 +310,8 @@ inductive Grows (H : Hier) : Ty → Ty → Prop where
 
 /-- The least type that may be written at `p` and takes every value of `S`: the
 nearest class above classes, nullable if one of the values is; or the one type
-there is; or a bare container, for containers of several types. `null` alone
-tells no type. -/
+there is; or a bare container, for containers of several types, a `Callable` for
+functions of several, and a `Signal`. `null` alone tells no type. -/
 def Joins (H : Hier) (p : Part) (S : Value → Prop) (t : Ty) : Prop :=
   (∃ s, S (.of s)) ∧ Fits H p t ∧ (∀ v, S v → v ≠ .open_ → TakesValue H t v) ∧
   ∀ u, Fits H p u → (∀ v, S v → v ≠ .open_ → TakesValue H u v) → Takes H u t

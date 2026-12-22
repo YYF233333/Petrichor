@@ -64,11 +64,17 @@ name = "fit-test"
 root = "FitTest"
 moreLeanArgs = ["-j1", "-M1200"]
 
-# Measures a slice of the checker. Not a default target: it needs trees of the parser.
-[[lean_exe]]
-name = "front-speed"
+# Measures a slice of the checker on the bodies of whole projects, from the transcripts
+# that C++ writes. Not a default target, as those are not in the repository.
+[[lean_lib]]
+name = "Slice"
 srcDir = "../tests/front/speed"
-root = "Speed"
+moreLeanArgs = ["-j1", "-M1200"]
+
+[[lean_exe]]
+name = "front-real"
+srcDir = "../tests/front/speed"
+root = "Real"
 moreLeanArgs = ["-j1", "-M1200"]
 
 # Works sample projects out as C++ does and checks the order of its questions.

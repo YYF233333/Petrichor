@@ -87,9 +87,11 @@ abbrev bareDict : Ty := .builtin .bareDict
 #guard alone [lit, el (arr (opt int)), el (arr int)] = is bareArr
 #guard alone [lit, el int, w (arr (opt int))] = isVariant
 #guard alone [lit, el int, w (arr flt)] = is bareArr
--- Functions of two signatures.
+-- Functions of two signatures, and signals, whose types have no spelling.
 #guard alone [lit, el (fn [int]), el (fn [int])] = is (arr (fn [int]))
-#guard alone [lit, el (fn [Node]), el (fn [Node2D])] = is bareArr
+#guard alone [lit, el (fn [Node]), el (fn [Node2D])] = is (arr bareFn)
+#guard alone [lit, el (sig [int]), el (sig [int])] = is (arr bareSig)
+#guard alone [lit, el (fn [int]), el (sig [int])] = is bareArr
 -- untyped(a)
 #guard alone [lit, el int, .escapes] = is bareArr
 -- takes_ints(a), for func takes_ints(x: Array[int])
@@ -144,13 +146,31 @@ abbrev value (t : Ty) : Fact Slot := .put .val (.of t)
 #guard alone [] = isVariant
 #guard alone [w Button, .put .whole .unknown] = isVariant
 #guard alone [w Button, .escapes, .held Node] = is Button
--- What the host cannot hold is a type all the same, a signal has no spelling.
+-- What the host cannot hold is a type all the same.
 #guard alone [w (Pair int int)] = is (Pair int int)
-#guard alone [w (sig [int])] = isVariant
+-- func wait(sig): await sig
+#guard alone [w (sig [int])] = is bareSig
+#guard alone [w (sig [int]), w (sig [str])] = is bareSig
+#guard alone [w (sig []), w bareSig] = is bareSig
+#guard alone [w (sig [.task int])] = isVariant
+#guard alone [w (sig []), .put .whole .null] = isVariant
+#guard alone [w (sig []), w int] = isVariant
 #guard alone [w var] = isVariant
 #guard alone [w (arr int), w (arr str)] = is bareArr
 #guard alone [w (arr int), w (.dict int int)] = isVariant
-#guard alone [w (fn [Node]), w (fn [Node2D])] = isVariant
+-- func do(callback): callback.call()
+#guard alone [w (fn [int]), w (fn [int])] = is (fn [int])
+#guard alone [w (fn [Node]), w (fn [Node2D])] = is bareFn
+#guard alone [w (fn [int]), w (fn []), w (fn [int])] = is bareFn
+#guard alone [w bareFn, w (fn [int])] = is bareFn
+-- The host holds no coroutine, and no function that takes what it cannot hold.
+#guard alone [w (fnAsync [] int), w (fnAsync [] int)] = is (fnAsync [] int)
+#guard alone [w (fnAsync [] int), w (fn [] int)] = isVariant
+#guard alone [w (fn [.task int]), w (fn [int])] = isVariant
+#guard alone [w (fn [sig [int]])] = isVariant
+#guard alone [w (fn [int]), w int] = isVariant
+#guard alone [w (fn [int]), w (sig [int])] = isVariant
+#guard alone [w (fn [int]), .put .whole .null] = isVariant
 -- var b = floats.slice(1); b.append(1): the 1 would turn into 1.0
 #guard alone [w (arr flt), el flt] = is (arr flt)
 #guard alone [w (arr flt), el int] = is bareArr
@@ -219,6 +239,9 @@ def nest (i : Ty) (o : Option Ty) (more : List (Slot × Fact Slot)) : Facts Unit
   #[.typed (arr Node), .typed (arr (arr Node))] = none
 -- var f = func(x): ..., where the type of `x` is a slot of its own
 #guard round G (facts 1 [(0, w (fn [Node]))]) #[.typed (fn [Button])] = some #[.typed (fn [Node])]
+#guard round G (facts 1 [(0, w (fn [Node])), (0, w (fn []))]) #[.typed (fn [Node])] = some #[.typed bareFn]
+#guard round G (facts 1 [(0, w (fn [Node])), (0, w (fn []))]) #[.typed bareFn] = none
+#guard round G (facts 1 [(0, w (fn [Node]))]) #[.typed bareFn] = some #[.variant]
 -- A choice only moves up. What the facts ask for now has to follow from it.
 #guard round G (facts 1 [(0, lit), (0, el Button)]) #[.typed (arr Node)] = some #[.typed bareArr]
 #guard round G (facts 1 [(0, w Button)]) #[.typed Node] = some #[.variant]

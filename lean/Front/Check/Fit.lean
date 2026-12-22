@@ -314,7 +314,7 @@ def sig (o : Op) (n : Nat) : Option Sig :=
     let s ← cx.ofContract i.name (cx.p.callPresOf (← cx.p.contractOf i.name))
     return { s with args := i.inputs.toList.map cx.way, result := i.outputs.toList.map cx.t }
   | .rep t => some { args := List.replicate n .any, result := [.id (cx.p.tyIdOf (.named "Type" #[t]))] }
-  | .make .. | .field _ | .borrow | .view _ | .value => none
+  | .make .. | .field .. | .borrow | .view _ | .value => none
 
 /-- Whether the operand has the type of its place. -/
 def fitsPlace (p : Program) : Way → V → Bool
@@ -375,9 +375,9 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
   | .borrow =>
     let v ← one
     return some ([val (if v.ty.isRef then v.ty else .ref v.ty) none (lenderOf v)], h.holds, h.epoch)
-  | .field x =>
+  | .field t x =>
     let v ← one
-    let some t := v.ty.row? | throw s!"{what}: of no product"
+    if v.ty.row? != some t then throw s!"{what}: of another product"
     let some [(_, xs)] := tags cx.p t | throw s!"{what}: of no product"
     let some (_, a) := xs.find? (·.1 == x) | throw s!"{what}: no such field"
     let a := cx.t a
