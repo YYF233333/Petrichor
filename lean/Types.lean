@@ -6,3 +6,5 @@ import Types.Proof.Order
 import Types.Proof.Steps
 import Types.Proof.Bounds
 import Types.Proof.Downcast
+import Types.Proof.Conv
+import Types.Proof.Common
