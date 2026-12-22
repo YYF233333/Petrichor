@@ -301,3 +301,37 @@ var a := "abc  #! string_open at `"abc`
 struct Counts:
 	var n: int:
 		get: return 1  #! misplaced at `get`
+
+#> 1.1.4: a comma stands between accessors by name, not behind one that is written out
+var a: int:
+	get: return 1,  #! expected at `,`
+	set(v): pass
+
+#> 1.4.2f3: the type of a function in brackets is no value
+var f = (func())  #! misplaced at `(func())`
+
+#> 1.6.1: nothing can follow a pattern in brackets
+func f(v: Array) -> void:
+	match v:
+		[1].x: pass  #! expected at `.x`
+
+#> 1.6.1: nor the pattern for everything
+func f(v: Array) -> void:
+	match v:
+		_.x: pass  #! expected at `.x`
+
+#> 1.4.1.1e: what turns a warning off says which one
+@warning_ignore()  #! expected at `)`
+var a := 1
+
+#> 1.4.1.1e: also without brackets
+@warning_ignore var a := 1  #! expected at `var`
+
+#> 1.4.1.1e: so does what begins a region
+@warning_ignore_start()  #! expected at `)`
+var a := 1
+
+#> 1.4.1.1e: and what ends one
+@warning_ignore_start("onready_export")
+var a := 1
+@warning_ignore_restore()  #! expected at `)`

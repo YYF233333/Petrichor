@@ -216,6 +216,24 @@ class Deeper extends Dynamic:
 		return null
 
 
+#> 6.3.2.1g 6.1.1: an object that is gone cannot be asked by name; Godot reports it, and goes on with false or null
+#> needs Godot
+#> call asks_gone("in")
+#>   ! ObjectFreed at `"name" in gone`
+#> call asks_gone("get")
+#>   ! ObjectFreed at `gone.get("name")`
+#> call asks_gone("set")
+#>   ! ObjectFreed at `gone.set("name", "a")`
+@reflect func asks_gone(how: String) -> void:
+	var gone := Node.new()
+	gone.free()
+	match how:
+		"in": print("name" in gone)
+		"get": print(gone.get("name"))
+		"set": gone.set("name", "a")
+	print("not reached")
+
+
 #> 6.3.2.1c: a name that nothing has goes to `_get` and `_set`, from the derived class to its base
 #> needs Godot
 #> call dynamic()
