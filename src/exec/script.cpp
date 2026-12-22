@@ -20,7 +20,8 @@ std::string show(const Image &p_image, TyId p_type, const Slot *p_slots) {
 			return std::to_string(int64_t(p_slots[0]));
 		case ValueKind::BOOL:
 			return p_slots[0] ? "true" : "false";
-		// Lean declares Task as a class: a task is an object there.
+		// Lean declares Task as a class: a task is an object there. An engine
+		// object's second slot is not read.
 		case ValueKind::OBJECT:
 		case ValueKind::TASK:
 			return "obj" + std::to_string(p_slots[0]);
@@ -89,7 +90,9 @@ bool parse_value(const Image &p_image, TyId p_type, const std::string &p_text, s
 			if (!prefixed("obj")) {
 				return false;
 			}
-			break;
+			r_out.push_back(Slot(n));
+			r_out.resize(r_out.size() + p_image.width(p_type) - 1);
+			return true;
 		case ValueKind::BINDING: {
 			const size_t at = p_text.find('@');
 			int64_t b = 0;
@@ -218,11 +221,18 @@ public:
 	}
 
 	Key key(uint32_t p_storage, const Slot *p_key) const {
-		uint32_t w = 0;
+		Key k{ p_storage, {} };
 		for (TyId t : storage(p_storage).locators) {
-			w += image->width(t);
+			const uint32_t w = image->width(t);
+			k.second.insert(k.second.end(), p_key, p_key + w);
+			p_key += w;
+			// What a view left there is no part of an engine object.
+			TyId inner = NO_TYPE;
+			if (image->kind(t, inner) == ValueKind::OBJECT) {
+				k.second.back() = 0;
+			}
 		}
-		return { p_storage, std::vector<Slot>(p_key, p_key + w) };
+		return k;
 	}
 
 	// The content of a slot as Empty+A.
