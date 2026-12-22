@@ -190,4 +190,15 @@ theorem shaped : Shaped legal.hier := hier_shaped legal facts_ok items_ok
 example : (legal.hier.cls? (.script broken)).map (·.base) = some (some legal.object) := by decide +kernel
 example : (legal.item (.cls broken)).fault = true := by decide +kernel
 
+/-- `func(a: S, b: S = ..., ...xs: Array[S])` for a signal type `S`: `b` goes into the rest,
+and the names of the parameters of `S` stay only if both have the same (§3.4.3). -/
+def ofSignals (b xs : SigNames) : View :=
+  let s (names : SigNames) : View := .signal names [.builtin .int]
+  Front.SigView.view ⟨false, [s none], [s b], some (s xs), .void⟩
+
+example : ofSignals (some [1]) (some [1]) =
+    .func false [.signal none [.builtin .int]] [] (some (.signal (some [1]) [.builtin .int])) .void := by decide +kernel
+example : ofSignals (some [1]) (some [2]) =
+    .func false [.signal none [.builtin .int]] [] (some (.signal none [.builtin .int])) .void := by decide +kernel
+
 end Front.Sample

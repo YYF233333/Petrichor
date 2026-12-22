@@ -921,7 +921,7 @@ def SigView.sig (s : SigView) : FuncSig where
   rest := s.rest.map TyN.ty
   ret := s.ret.ty
 
-def SigView.view (s : SigView) : View := .func s.async s.req s.opt s.rest s.ret
+def SigView.view (s : SigView) : View := .mkFunc s.async s.req s.opt s.rest s.ret
 
 /-- The type of one argument of a variadic tail declared `...xs: t`. -/
 def restElem : View → View
