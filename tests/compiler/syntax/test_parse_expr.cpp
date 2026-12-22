@@ -295,7 +295,7 @@ TEST_CASE("a function type leaves out only its last parameters, never has defaul
 
 	const auto written = file_of("extends Node\nvar filter: (func(Enemy) -> bool)? = None\nvar load_level: async func(String) -> Level\n");
 	CHECK(messages(*written).empty());
-	CHECK(shape(*written, first_of(*written, NodeKind::ParenType)) == "ParenType(FuncType(List(FuncTypeParam(Enemy)) bool))");
+	CHECK(shape(*written, first_of(*written, NodeKind::ParenType)) == "ParenType(FuncType(List(FuncTypeParam(TypeName(Enemy))) TypeName(bool)))");
 	CHECK(attrs_of(*written, NodeKind::ParenType) == std::vector<uint8_t>{ 1 });
 	CHECK(attrs_of(*written, NodeKind::FuncType) == std::vector<uint8_t>{ 0, syntax::attr::ASYNC });
 }
@@ -367,30 +367,30 @@ TEST_CASE("the block of a lambda ends the expression around it, and the next lin
 TEST_CASE("`..` ends an array pattern") {
 	const std::string head = "func f(a: Array[int], d: Dictionary[String, int], h: Dictionary[float, String], p: PackedStringArray, s: String) -> int:\n";
 	CHECK(has_message(head + "\tmatch a:\n\t\t[.., 1]:\n\t\t\tpass\n\treturn 0\n", "`..` ends an array pattern."));
+	CHECK(has_message(head + "\tmatch a:\n\t\tHit(.., damage = 1):\n\t\t\tpass\n\treturn 0\n", "`..` ends a constructor pattern."));
+	CHECK(has_message(head + "\tmatch a:\n\t\tHit(.., ..):\n\t\t\tpass\n\treturn 0\n", "`..` ends a constructor pattern."));
+	const auto broken = file_of(head + "\tmatch a:\n\t\tHit[1](x):\n\t\t\tpass\n\treturn 0\n");
+	CHECK(shape(*broken, first_of(*broken, NodeKind::ConstructorPattern)) == "ConstructorPattern(TypeName(TypeSegment(Missing Error)) Missing)");
 	const auto valid = file_of(head + "\tmatch a:\n\t\t[1, var x, ..]:\n\t\t\treturn x\n\tmatch d:\n\t\t{\"hp\": var hp, \"mp\"}:\n\t\t\treturn hp\n\tmatch h:\n\t\t{1: var name}:\n\t\t\treturn name.length()\n\treturn 0\n");
 	CHECK(messages(*valid).empty());
 	CHECK(shape(*valid, first_of(*valid, NodeKind::ArrayPattern)) == "ArrayPattern(ValuePattern(1) var x ..)");
 	CHECK(shape(*valid, first_of(*valid, NodeKind::DictPattern)) == "DictPattern(DictPatternEntry(\"hp\" var hp) DictPatternEntry(\"mp\"))");
 }
 
-// One style of key per literal, as in GDScript
-// (modules/gdscript/gdscript_parser.cpp:3302-3342); the cases of
-// tests/compiler/test_types.cpp:429 and test_scenes.cpp:662-676.
+// Spec 01 §1.4.2: one style per literal, and a key before "=" is an
+// identifier.
 TEST_CASE("a dictionary is written with \":\" or \"=\" after every key, not both") {
 	CHECK(has_message(in_function("var d: Dictionary[String, int] = {a = 1, \"b\": 2}"), "not both"));
 	CHECK(has_message(in_function("var d: Dictionary[String, int] = {\"b\": 2, a = 1}"), "not both"));
-	CHECK(has_message(in_function("var d = {1 = 2}"), "A key written with \"=\" is a name or a string, as in { key = value }."));
-	const std::pair<const char *, std::vector<uint8_t>> literals[] = {
-		{ "{ A = 1, B = 2 }", { syntax::attr::LUA_STYLE, syntax::attr::LUA_STYLE } },
-		{ "{ \"a\" = 1, (\"b\") = 2 }", { syntax::attr::LUA_STYLE, syntax::attr::LUA_STYLE } },
-		{ "{ B = A }", { syntax::attr::LUA_STYLE } },
-		{ "{ A: 1 }", { 0 } },
+	CHECK(has_message(in_function("var d = {1 = 2}"), "A key written with \"=\" is a name, as in { key = value }."));
+	CHECK(has_message(in_function("var d = {\"a\" = 2}"), "A key written with \"=\" is a name, as in { key = value }."));
+	const std::pair<const char *, const char *> literals[] = {
+		{ "{ A = 1, B = 2 }", "DictLiteral(NamedArg(1) NamedArg(2))" },
+		{ "{ A: 1, \"b\": A }", "DictLiteral(DictEntry(A 1) DictEntry(\"b\" A))" },
 	};
-	for (const std::pair<const char *, std::vector<uint8_t>> &literal : literals) {
-		CAPTURE(literal.first);
-		const auto file = expression_of(literal.first);
-		CHECK(messages(*file).empty());
-		CHECK(attrs_of(*file, NodeKind::DictEntry) == literal.second);
+	for (const auto &[source, tree] : literals) {
+		const auto file = expression_of(source);
+		CHECK((file->has_errors() ? messages(*file) : shape(*file, root_expression(*file))) == std::string(tree));
 	}
 }
 

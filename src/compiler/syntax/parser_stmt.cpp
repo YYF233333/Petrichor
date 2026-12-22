@@ -796,7 +796,7 @@ void Parser::match_branch() {
 	const Start node = start();
 	const Start patterns = start();
 	bool statement_line = false;
-	const bool value = !at_word("_") && !at_kind(TokenKind::Var) && !at_kind(TokenKind::BracketOpen) && !at_kind(TokenKind::BraceOpen) && callee_end(cursor_) == NO_TOKEN;
+	const bool value = !at_word("_") && !at_kind(TokenKind::Var) && !at_kind(TokenKind::BracketOpen) && !at_kind(TokenKind::BraceOpen) && !calls(cursor_);
 	if (value || call_line()) {
 		// The pattern's level, then its expression's, as pattern() counts them.
 		const Level level(*this);
@@ -844,31 +844,23 @@ void Parser::match_branch() {
 	finish(node, NodeKind::MatchBranch, slots);
 }
 
-// The `(` after `A.B` at `p_token`, the callee of a constructor pattern or a
-// call, or NO_TOKEN (old called_names(), parser.cpp:1262-1277).
-TokenIndex Parser::callee_end(TokenIndex p_token) const {
-	TokenIndex token = p_token;
-	while (tokens().kind(token) == TokenKind::Identifier) {
-		token = tokens().next_syntax(token);
-		if (tokens().kind(token) == TokenKind::ParenOpen) {
-			return token;
-		}
-		if (tokens().kind(token) != TokenKind::Period) {
-			return NO_TOKEN;
-		}
-		token = tokens().next_syntax(token);
+// Whether `A.B[T](` begins at `p_token`: a constructor pattern or a call.
+bool Parser::calls(TokenIndex p_token) const {
+	if (tokens().kind(p_token) != TokenKind::Identifier) {
+		return false;
 	}
-	return NO_TOKEN;
+	const TokenIndex end = after_type_path(tokens(), p_token);
+	return end != NO_TOKEN && tokens().kind(end) == TokenKind::ParenOpen;
 }
 
 // Whether the line at the cursor is `A.B(...)` and nothing after it, each
 // argument a value: no `_`, `var`, array or dictionary pattern, `..`, field
 // `name =` or constructor, which pattern_call() refused (ast.h:522-543).
 bool Parser::call_line() const {
-	TokenIndex token = callee_end(cursor_);
-	if (token == NO_TOKEN) {
+	if (!calls(cursor_)) {
 		return false;
 	}
+	TokenIndex token = after_type_path(tokens(), cursor_);
 	uint32_t depth = 0;
 	bool argument = true;
 	while (true) {
@@ -879,7 +871,7 @@ bool Parser::call_line() const {
 		}
 		if (depth == 0 && argument) {
 			const TokenKind after = tokens().kind(tokens().next_syntax(token));
-			if (kind == TokenKind::Var || kind == TokenKind::BracketOpen || kind == TokenKind::BraceOpen || tokens().is_word(token, "_") || (kind == TokenKind::Period && after == TokenKind::Period) || (kind == TokenKind::Identifier && (after == TokenKind::Equal || callee_end(token) != NO_TOKEN))) {
+			if (kind == TokenKind::Var || kind == TokenKind::BracketOpen || kind == TokenKind::BraceOpen || tokens().is_word(token, "_") || (kind == TokenKind::Period && after == TokenKind::Period) || (kind == TokenKind::Identifier && (after == TokenKind::Equal || calls(token)))) {
 				return false;
 			}
 		}
@@ -1081,7 +1073,13 @@ void Parser::class_annotation(FileHeader &r_header) {
 		uint8_t attrs = 0;
 		if (expect(TokenKind::ParenOpen, "\"(\"")) {
 			attrs = attr::PARENS;
+			const Start operand = start();
 			type();
+			if (took(operand)) {
+				finish(operand, NodeKind::TypeOperand, bit(slot::Single::Value));
+			} else {
+				builder_.abandon(operand.marker);
+			}
 			expect(TokenKind::ParenClose, "\")\"");
 		}
 		finish(node, NodeKind::Annotation, 0, attrs);
@@ -1137,13 +1135,7 @@ uint8_t Parser::class_header() {
 			advance();
 			finish(path, NodeKind::Literal);
 		} else if (at_kind(TokenKind::Identifier)) {
-			const Start name = start();
-			advance();
-			while (!line_failed_ && at_kind(TokenKind::Period) && peek(1) == TokenKind::Identifier) {
-				advance();
-				advance();
-			}
-			finish(name, NodeKind::TypeName);
+			type_path();
 		} else {
 			expect(TokenKind::Identifier, "a base class name or script path");
 			builder_.missing();
@@ -1362,12 +1354,13 @@ TreeBuilder::Done Parser::member() {
 		return unfinished(decl, true);
 	}
 	if (is_static && !at_kind(TokenKind::Func) && !at_kind(TokenKind::Var)) {
-		// A static constant stays in the tree with its error (cst.h attr::STATIC).
+		// A constant is static anyway, so it stays in the tree, without a mark.
 		if (!at_kind(TokenKind::Const) || !names.empty()) {
 			fail(cursor_, "Only variables and functions can be static.");
 			return unfinished(decl, true);
 		}
 		report(cursor_, "Only variables and functions can be static.");
+		attrs &= uint8_t(~attr::STATIC);
 	}
 	if (is_static && (is_export || is_onready)) {
 		fail(cursor_, std::string("@") + (is_onready ? "onready" : "export") + " cannot be applied to a static variable.");
@@ -1605,19 +1598,19 @@ TreeBuilder::Done Parser::accessors(bool &r_inline) {
 	return finish_or_missing(list, NodeKind::AccessorList);
 }
 
-// `[async] set(value): body` or `get: body`, also `get(): body` as in
-// GDScript (modules/gdscript/gdscript_parser.cpp:1437-1439). A second setter
-// or getter is dropped as an Error.
+// `set(value): body` or `get: body` (spec 01 §1.4.1). `async`, which no
+// accessor takes (spec 02 §2.2), and `get()` are reported and leave no mark. A
+// second setter or getter is dropped as an Error.
 void Parser::accessor(bool &r_setter, bool &r_getter) {
 	const Start node = start();
-	uint8_t attrs = 0;
-	if (at_word("async")) {
+	const bool is_async = at_word("async");
+	if (is_async) {
+		report(cursor_, "A setter or getter cannot be async.");
 		advance();
-		attrs |= attr::ASYNC;
 	}
 	const TokenIndex keyword = cursor_;
 	if (!expect(TokenKind::Identifier, "set or get")) {
-		unfinished(node, attrs != 0);
+		unfinished(node, is_async);
 		end_of_statement();
 		return;
 	}
@@ -1638,9 +1631,10 @@ void Parser::accessor(bool &r_setter, bool &r_getter) {
 		expect(TokenKind::ParenClose, "\")\"");
 		finish_or_missing(params, NodeKind::List);
 		slots |= bit(slot::Setter::Params);
-	} else if (match(TokenKind::ParenOpen)) {
+	} else if (at_kind(TokenKind::ParenOpen)) {
+		report(cursor_, "\"get\" is written without parentheses.");
+		advance();
 		expect(TokenKind::ParenClose, "\")\"");
-		attrs |= attr::PARENS;
 	}
 	bool &taken = is_set ? r_setter : r_getter;
 	if (taken) {
@@ -1653,7 +1647,7 @@ void Parser::accessor(bool &r_setter, bool &r_getter) {
 	expect(TokenKind::Colon, "\":\"");
 	block();
 	slots |= is_set ? bit(slot::Setter::Body) : bit(slot::Getter::Body);
-	finish(node, is_set ? NodeKind::SetterDecl : NodeKind::GetterDecl, slots, attrs);
+	finish(node, is_set ? NodeKind::SetterDecl : NodeKind::GetterDecl, slots);
 }
 
 // `set = f` or `get = g`, separated by commas, which in a block may end a
@@ -1725,7 +1719,13 @@ TreeBuilder::Done Parser::enumeration(const Start &p_decl, uint8_t p_slots, uint
 			finish(payload, NodeKind::List);
 			slots |= bit(slot::EnumValue::Payload);
 		}
-		if (match(TokenKind::Equal)) {
+		if (at_kind(TokenKind::Equal) && slots) {
+			report(cursor_, "An enum value has a number or a payload, not both.");
+			const Start number = start();
+			advance();
+			expression();
+			finish(number, NodeKind::Error);
+		} else if (match(TokenKind::Equal)) {
 			expression();
 			slots |= bit(slot::EnumValue::Value);
 		}

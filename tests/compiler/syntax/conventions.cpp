@@ -153,6 +153,7 @@ bool is_named(NodeKind p_kind) {
 		case NodeKind::Param:
 		case NodeKind::EnumValue:
 		case NodeKind::PayloadField:
+		case NodeKind::TypeParam:
 		case NodeKind::NamedArg:
 		case NodeKind::FieldPattern:
 		case NodeKind::NamedAccessor:

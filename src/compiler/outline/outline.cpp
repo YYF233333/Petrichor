@@ -502,7 +502,7 @@ private:
 			const TokenIndex lead = target == NO_NODE ? NO_TOKEN : syntax::lead_token(tree_, tokens_, target);
 			if (target != NO_NODE && tree_.kind(target) == NodeKind::TypeName) {
 				header.base.kind = BaseSyntax::Kind::Names;
-				for (const TokenIndex part : syntax::dotted_name(tree_, tokens_, target)) {
+				for (const TokenIndex part : syntax::dotted_name(tree_, target)) {
 					header.base.names.push_back(name_at(part));
 				}
 			} else if (target != NO_NODE && tree_.kind(target) == NodeKind::Literal && lead != NO_TOKEN && tokens_.kind(lead) == TokenKind::String) {
@@ -871,8 +871,8 @@ private:
 				builder.add_u8(uint8_t(body.role));
 				builder.add_u32(body.index);
 			}
-			// A property's accessors: which there are, an inline setter's
-			// `async`, the functions named by `set = f` and `get = g`.
+			// A property's accessors: which there are, and the functions named
+			// by `set = f` and `get = g`.
 			if ((decl.kind == DeclKind::Var || decl.kind == DeclKind::Field) && tree_.has(decl.node, slot::Var::Accessors)) {
 				for (const NodeIndex accessor : tree_.children(tree_.slot(decl.node, slot::Var::Accessors))) {
 					builder.add_u8(uint8_t(tree_.kind(accessor)));

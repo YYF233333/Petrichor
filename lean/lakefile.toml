@@ -18,11 +18,6 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "Types"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
-# The front end: what it asks about declarations and in what order.
-[[lean_lib]]
-name = "Front"
-moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
-
 [[lean_exe]]
 name = "corek-test"
 root = "Main"
@@ -81,6 +76,20 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "AdmitGate"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The node kinds, slots, attribute bits and operators of the parser's tree,
+# which src/compiler/syntax/gen_lean_kinds.py writes into the build tree from
+# cst.h and token.h.
+[[lean_lib]]
+name = "SyntaxKinds"
+srcDir = "../build/gen/lean"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The front end. Front.Syntax is the parser's tree, Front.TreeWire the bytes in
+# which it crosses from C++, Front.Decls what is asked about declarations.
+[[lean_lib]]
+name = "Front"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]

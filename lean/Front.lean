@@ -1,3 +1,4 @@
+import Front.TreeWire
 import Front.Decls
 import Front.Resolve
 import Front.Solve
