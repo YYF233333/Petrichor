@@ -117,6 +117,11 @@ inductive Occurs (u : Ty) : Ty → Prop where
   | self : Occurs u u
   | child {t c : Ty} : c ∈ t.children → Occurs u c → Occurs u t
 
+/-- A scene has `Node` or a type below it as its root (02:170). -/
+def RootOk (H : Hier) (Δ : Env) : Ty → Prop
+  | .packedScene t => Sub H Δ t H.node
+  | _ => True
+
 /-- The outermost declaration of `t` accepts its type arguments (02:285), and
 the root of a scene is `Node` or below (02:170). -/
 def ArgsMeet (H : Hier) (Δ : Env) : Ty → Prop
@@ -124,8 +129,7 @@ def ArgsMeet (H : Hier) (Δ : Env) : Ty → Prop
   | .iface i args => ∀ e, H.iface? i = some e → Satisfies H Δ e.typeParams args
   | .struct_ s args => ∀ e, H.struct? s = some e → Satisfies H Δ e.typeParams args
   | .enum_ (.script d) args => ∀ e, H.enum? d = some e → Satisfies H Δ e.typeParams args
-  | .packedScene t => Sub H Δ t H.node
-  | _ => True
+  | t => RootOk H Δ t
 
 /-- `t` may stand where a value has a type (§2.6.1, 02:281-287). -/
 structure WfTy (H : Hier) (Δ : Env) (t : Ty) : Prop where

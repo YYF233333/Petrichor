@@ -14,12 +14,13 @@ point; the definitions cite chapter:line.
   §2.2-3            table of default values       Hier.asks .default, Hier.enumHasZero
   §2.6.1            the types                     TyN, Builtin
   §2.6.1            where `void` may stand        ShapedTy
-  §2.6.1            the root of a scene           ArgsMeet
+  §2.6.1            the root of a scene           RootOk, ArgsMeet, Inside
   §2.6.2-1          one type, two spellings       `=` on Ty, Ty.mkFunc, FuncSig.norm_at
-  §2.6.2-1, §3.4.3  names of signal parameters    View, TyN.ty, Ty.named, Hier.awaited
+  §2.6.2-1, §3.4.3  names of signal parameters    View, TyN.ty, Hier.named, Hier.awaited
   §2.6.2-2          S ≤ T                         Sub
   §2.6.2-3          S ⊑ T                         Keeps
-  §2.6.3-1          one signature for another     FuncSig.Accepts, FuncSig.at, Keeps.func, Replaces
+  §2.6.3-1          one signature for another     FuncSig.Accepts, FuncSig.at, Keeps.func, Replaces,
+                                                  Shares
   §2.6.3-4          properties and signals        Fulfils
   §2.7.1-2, -4      constraints                   Bound, Upper, Cap, WfEnv
   §2.7.2-1          number and constraints of     ShapedTy, Satisfies, ArgsMeet, WfTy
@@ -39,10 +40,20 @@ point; the definitions cite chapter:line.
   §3.2.3            common type                   Common, Inside
   §3.5.1            `==`, `<`                     EqNone, Eqable, GoesBare, Orderable
   §3.6.1            capabilities                  Facet, Hier.asks, Needs, Has
-  §3.6.2            finite values                 Finite
+  §3.6.2            finite values                 Finite, Satisfies
   §6.1.1, §6.1.2    crossing, shared keys         Hier.asks .native .elem .key, Builtin.hostKey,
                                                   ToHost
   §6.4.1            encoding                      Hier.asks .data, Encodes
+
+Left to the declarations (`Front`), which know where each one is written.
+
+  §2.1.1            a script of another language is no base (02:21). `Hier` does
+                    not say which language a script is in; `Front.solveBase`
+                    refuses it.
+  §2.7.2-1          the types in the members of a class or an interface: of
+                    their constraints `WfHier` says nothing, since it covers
+                    only what the relations rest on. `Front.Legal` checks them
+                    (WfTy, WfEnv).
 
 Left to the checker, which has the names, expressions or control flow that the
 rule speaks of. Where a rule rests on a relation from here, it is in brackets.
@@ -60,8 +71,22 @@ rule speaks of. Where a rule rests on a relation from here, it is in brackets.
   §3.5.1            arithmetic, `in`, `%`: tables of operators (Hier.isNumeric, Eqable)
   §3.5.2, §3.5.3    signatures of built-in methods and functions (Has)
   §3.5.4            inferring type arguments
+  §3.5.5            write-back: `v.a[0] = 1` asks more of `a` than a read and an
+                    assignable element (03:289-290)
+  §3.6.2            that the branch being built is finite: `Ok(x)` for an `x`
+                    that cannot be built is refused, though `Err(1)` makes the
+                    `Result` finite (Finite, on the parts chosen)
   §3.6.3            constant expressions
   §3.7, §3.8        narrowing, joins, loop heads, patterns (Keeps, CanMeet, Common)
+  §6.3.1            `@reflect` on a generic method: refused where the host's kind of
+                    an argument does not settle its type (Has .native)
+  §6.5.1            the leaves of `@export`: a struct unfolds, a container is one
+                    leaf (Has .native, on each leaf)
+  §6.6.2            types of `get_parent()`, `get_node_or_null("..")` and paths
+
+`Testable` knows only what the labels on a container prove. Where an entry of
+the host comes with a contract of its own for the container it gives
+(03:51-54), the call has the type of that contract, and nothing is tested.
 
 Left to run time, which has the value: what a conversion yields, whether a
 view is granted (§3.1.3-2, -3), checks of values from the host (§6.1.2-1, -2),

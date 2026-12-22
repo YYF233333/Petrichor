@@ -1,5 +1,6 @@
 import Types.Dec.Order
 import Types.Dec.Cap
+import Types.Dec.Finite
 
 /-
 Deciding whether type arguments meet their constraints, whether a method

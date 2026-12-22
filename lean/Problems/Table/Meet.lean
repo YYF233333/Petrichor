@@ -18,13 +18,33 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard satisfies G [] (one [] isNode) [Button]
 #guard !satisfies G [] (one [] isNode) [int]
 #guard !satisfies G [] (one []) []
-#guard satisfies G [] (one [.default]) [Loop]
+-- 03:315: the body may make a default value, so there has to be one.
+#guard satisfies G [] (one [.default]) [int]
+#guard !satisfies G [] (one [.default]) [Loop]
+#guard satisfies G [] (one [.default]) [opt Loop]
+-- 02:77: a struct has one if every field has a default of its own.
+#guard !satisfies G [] (one [.default]) [Pair int int]
+#guard satisfies G (with_ [.default]) (one [.default]) [tx]
+#guard satisfies G (with_ [.default]) (one [.default]) [opt tx]
+#guard satisfies G (with_ []) (one [.default]) [arr tx]
+#guard !satisfies G (with_ [.ord]) (one [.default]) [tx]
+#guard satisfies G [] (one [.ord]) [Chain int]
 -- What the promise declares has to prove what the other asks for (02:207).
 #guard replaces G [] (generic 300 []) (generic 301 [.ord])
 #guard !replaces G [] (generic 300 [.ord]) (generic 301 [])
 #guard replaces G [] (generic 300 [.ord]) (generic 301 [.ord])
 #guard replaces G [] (generic 300 [] [.cls ⟨.engine 0, []⟩]) (generic 301 [] isNode)
 #guard !replaces G [] (generic 300 []) ⟨[], ⟨false, [int], [], none, int⟩⟩
+
+-- 02:219: what a read gives and what a write takes count each for itself.
+#guard fulfils G [] (.prop Node (some Obj)) (.prop Node (some Node))
+#guard !fulfils G [] (.prop Node (some Button)) (.prop Node (some Node))
+#guard !fulfils G [] (.prop Obj (some Node)) (.prop Node (some Node))
+#guard !fulfils G [] (.prop Node none) (.prop Node (some Node))
+#guard fulfils G [] (.prop Button none) (.prop Node none)
+#guard fulfils G [] (.signal [int]) (.signal [int])
+#guard !fulfils G [] (.signal [int]) (.signal [flt])
+#guard !fulfils G [] .other (.prop int none)
 
 -- 03:46: both can go to func(); one function takes both kinds of call.
 #guard hasUpper G [] [fnOpt [] [int], fnOpt [] [str]]
@@ -83,6 +103,20 @@ def generic (d : UInt32) (caps : List Cap) (uppers : List Upper := []) : MethodS
 #guard canMeet G (with_ [] [.cls ⟨.engine 7, []⟩, .iface ⟨did 212, []⟩]) tx (Itf 212)
 -- Nor do two classes: `var text: int` here, `text: String` there.
 #guard canMeet G [] MyCtrl Button
+-- 02:310: the U of the scope is not the U of the other object's method.
+#guard !canMeet G [par (did 80) 0] (Cell (pOf (did 80) 0)) AnyCell
+#guard !canMeet G [par (did 81) 0] (Cell (pOf (did 81) 0)) AnyCell
+#guard !canMeet G [] (Cell int) AnyCell
+#guard canMeet G [] (Cell int) (Itf 215)
+#guard !canMeet G [] (Cell flt) (Itf 215)
+#guard !canMeet G [par (did 86) 0] (Cell (pOf (did 86) 0)) (Itf 215)
+-- 02:207, 03:42: what all methods say of U stays known.
+#guard !canMeet G [] MakesOwn MakesRes
+#guard canMeet G [] MakesOwn (Itf 216)
+#guard !canMeet G [] MakesRes (Itf 216)
+#guard !canMeet G [] MakesOwn (Itf 213)
+#guard canMeet G [] MakesOwn (Itf 214)
+#guard canMeet G [] MakesRes (Itf 213)
 
 -- Members that the verdict does not need are not asked for.
 #guard canMeet NoMembers [] MyCtrl Control

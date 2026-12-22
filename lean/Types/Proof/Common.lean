@@ -154,9 +154,9 @@ def GroupIs (H : Hier) (Δ : Env) (C : List Src → Ty → Prop) (gs : List Src)
       (∀ t ∈ ts, t = .builtin i ∨ t = .builtin f) ∧ t = .builtin f
   | .texts => ∃ ts, Src.types gs ts ∧ (∀ t ∈ ts, t.isTextOrPath = true) ∧ t = .builtin .string
   | .classes => ∃ ts, Src.types gs ts ∧ (∀ s ∈ ts, s.isClass = true) ∧
-      IsLeast (Sub H Δ) (fun u => u.isClass = true ∧ ∀ s ∈ ts, Sub H Δ s u) t
+      IsLeast (Sub H Δ) (fun u => u.isClass = true ∧ RootOk H Δ u ∧ ∀ s ∈ ts, Sub H Δ s u) t
   | .nominal => ∃ ts, Src.types gs ts ∧ (∀ s ∈ ts, IsObject Δ s) ∧ (∃ s ∈ ts, s.isClass = false) ∧
-      IsLeast (Sub H Δ) (fun u => ∀ s ∈ ts, Sub H Δ s u) t
+      IsLeast (Sub H Δ) (fun u => RootOk H Δ u ∧ ∀ s ∈ ts, Sub H Δ s u) t
   | .tasks => ∃ (rs : List Ty) (u : Ty), Src.types gs (rs.map .task) ∧ C (rs.map (.val {})) u ∧ t =
       .task u
   | .settled => ∃ (rs : List Ty) (u : Ty), Src.types gs (rs.map .settled) ∧ C (rs.map (.val {})) u
