@@ -170,6 +170,25 @@ theorem facts_ok : FactsOk legal where
       · exact List.mem_map.mpr ⟨(m, e), List.mem_filter.mpr ⟨decl_mem h, by simp [hp, hn]⟩, rfl⟩
       · exact absurd nn ((by decide +kernel : ∀ x ∈ shared, x.2.kind = .enum_ → x.2.name ≠ none)
           (p, pe) (decl_mem a) k)
+  order := by
+    intro d n
+    have keys : (shared.map (·.1)).Nodup := by decide +kernel
+    have look (P Q : DeclId × Decl → Bool) (l : List (DeclId × Decl)) (h : ∀ x ∈ l, x ∈ shared) :
+        ((l.filter P).map (·.1)).filter (fun m => (legal.decl? m).any fun e => Q (m, e)) =
+          (l.filter fun x => P x && Q x).map (·.1) := by
+      induction l with
+      | nil => rfl
+      | cons x l ih =>
+        have hx := decl_of_mem (m := x.1) (e := x.2) (h x (by simp))
+        have := ih fun y m => h y (by simp [m])
+        by_cases p : P x <;> by_cases q : Q x <;> simp_all
+    have a := look (fun m => m.2.parent == some d && m.2.name == some n) (fun m => m.2.parent == some d) shared
+      fun _ m => m
+    have b := look (fun m => m.2.parent == some d) (fun m => m.2.name == some n) shared fun _ m => m
+    refine a.trans (Eq.trans ?_ b.symm)
+    congr 2
+    funext x
+    cases x.2.parent == some d <;> cases x.2.name == some n <;> rfl
   payload := by
     intro d e h k hp c hc
     exact (by decide +kernel : ∀ x ∈ shared, x.2.kind = .enum_ → x.2.payload = false →

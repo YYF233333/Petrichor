@@ -11,6 +11,7 @@ import Front.Naming
 import Front.Sample
 import Front.Proof.Hier
 import Front.Proof.Input
+import Front.Proof.Legal
 import Front.Proof.Naming
 import Front.Proof.Resolve
 import Front.Proof.Sample

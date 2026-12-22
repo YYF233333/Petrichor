@@ -92,6 +92,10 @@ structure FactsOk (v : DeclView) : Prop where
   named : ∀ d n m, m ∈ v.fact (.named d n) ↔ ∃ e p, v.decl? m = some e ∧ e.name = some n ∧
     e.parent = some p ∧ (p = d ∨ e.kind = .case ∧
       ∃ pe, v.decl? p = some pe ∧ pe.kind = .enum_ ∧ pe.name = none ∧ pe.parent = some d)
+  /-- Both lists are in the order of the source, so the first of a name is the
+  same in either. -/
+  order : ∀ d n, (v.fact (.named d n)).filter (fun m => (v.decl? m).any (·.parent == some d)) =
+    (v.fact (.members d)).filter (fun m => (v.decl? m).any (·.name == some n))
   /-- The enum's kind (§2.1.4): only then have its cases fields. -/
   payload : ∀ d e, v.decl? d = some e → e.kind = .enum_ → e.payload = false →
     ∀ c, c ∈ v.fact (.members d) → v.fact (.members c) = []
@@ -241,6 +245,18 @@ its program names. The proof that its Core-E passes `checkE` starts from this
 and `Shaped v.hier`. -/
 def Backed (v : DeclView) (ds : List DeclId) : Prop := ∀ d ∈ ds, v.item (.legal d) = true
 
+/-- What `WfHier` says of the declaration `d`. -/
+structure WfDecl (H : Hier) (d : DeclId) : Prop where
+  cls : ∀ e, H.cls? (.script d) = some e → WfEnv H e.typeParams ∧
+    (∀ b, e.base = some b → WfTy H e.typeParams b.ty) ∧ ∀ i ∈ e.implements, WfTy H e.typeParams i.ty
+  iface : ∀ e, H.iface? d = some e → WfEnv H e.typeParams ∧ ∀ i ∈ e.parents, WfTy H e.typeParams i.ty
+  struct_ : ∀ e, H.struct? d = some e → WfEnv H e.typeParams ∧
+    ∀ f ∈ e.fields, WfTy H e.typeParams (H.fieldTy d f.name)
+  plain : ∀ ps cs, H.enum? d = some ⟨ps, .plain cs⟩ → WfEnv H ps ∧ cs ≠ [] ∧
+    ∀ c ∈ cs, (H.caseNumber? d c).isSome = true
+  payload : ∀ ps cs, H.enum? d = some ⟨ps, .payload cs⟩ → WfEnv H ps ∧ cs ≠ [] ∧
+    ∀ c ∈ cs, ∀ f ∈ c.2, WfTy H ps f.2
+
 /-! ## Goals -/
 
 /-- The premise of the type relations. -/
@@ -265,6 +281,14 @@ structure SolveOk (v : DeclView) : Prop where
   type   : ∀ d p w, (Item.type d p).Ok v (v.solveType d p w).1
   /-- So does the answer to an item that leads back to itself. -/
   cycle  : ∀ i : Item, i.Ok v (v.onCycle i)
+
+/-- A declaration that `legal` has accepted is as the relations want it, whatever
+errors the rest of the project has. -/
+def LegalWfGoal : Prop := ∀ v, FactsOk v → ∀ d, Legal v d → WfDecl v.hier d
+
+/-- So a project without an error in a header is. -/
+def WfHierGoal : Prop :=
+  ∀ v, FactsOk v → ItemsOk v → (∀ d e, v.decl? d = some e → e.kind.isType = true → Legal v d) → WfHier v.hier
 
 def SolveOkGoal : Prop :=
   ∀ v, FactsOk v → (∀ i, v.stratum i = 1 → i.Ok v (v.item i)) → SolveOk v
