@@ -35,8 +35,8 @@ def Diag.shown (v : DeclView) (d : Diag) : Shown where
   code := d.issue.code
   at_ := d.at_
   text := d.text v
-  also := d.also
-  note := if d.also.isEmpty then "" else d.alsoText
+  also := d.pointsTo v
+  note := if (d.pointsTo v).isEmpty then "" else d.alsoText
 
 /-- Beside the answer to an item, or the substitutes for a cycle. -/
 structure ItemSaid where

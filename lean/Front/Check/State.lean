@@ -108,6 +108,15 @@ inductive Target where
   | oneOf (es : List Builtin.Entry)
   deriving Inhabited
 
+/-- What an argument is for beside what its place takes, where a call names a member in a string
+(§7.1.2). -/
+inductive Meant where
+  /-- The call hands it on to a place of this type. -/
+  | goes (t : View)
+  /-- It is the object of which the text at the node `at_` names a member. -/
+  | object (name : Front.NameArg) (at_ : UInt32) (text : String)
+  deriving DecidableEq, Inhabited
+
 /-- What a call at some place goes to, and what it takes and gives there. Its arguments
 want these types, so it is found before they are looked at. -/
 structure Callee where
@@ -120,6 +129,8 @@ structure Callee where
   /-- Where the arguments are given by name (§2.1.2, §2.1.4): the name for each of `params`,
   and whether it can be left out. -/
   fields : List (NameId × Bool) := []
+  /-- By the places of the arguments. -/
+  meant  : List (Nat × Meant) := []
   deriving Inhabited
 
 /-- What the `i`-th argument is for, or the one with this name. -/
@@ -414,6 +425,11 @@ def stay : Step := ⟨fun _ s => s, fun _ l => l⟩
 def each : List Step → Step
   | [] => stay
   | m :: ms => m.seq (each ms)
+
+/-- What the judge reports, and nothing else. -/
+def tells (j : Judge St Unit) : Step where
+  run v s := s.say (j.run v s).2
+  keeps h l := l.say (j.quiet h l)
 
 /-- What the judge finds, or why it finds nothing, goes into the state. -/
 @[inline] def put {α : Type} (j : Judge St α) (f : Known α → St → St)

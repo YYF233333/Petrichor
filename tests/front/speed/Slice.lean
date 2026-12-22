@@ -55,7 +55,7 @@ def atomOf (vals : Array (Option Any)) (x : Nat) : Option Atom := (vals.getD x n
 stand there is looked at and not written. -/
 def assign (c : Cx) (n : UInt32) (target e : Expr) : Step :=
   let into (l : UInt32) (on : Option UInt32) : Step :=
-    let found : Judge St (Option Read.Found) := do Read.valueOf c l (← look (.thing l)) on.isNone
+    let found : Judge St (Option Read.Found) := do Read.valueOf c l (← look (.thing l)) on on.isNone
     (c.valueFor e.id (do return (← found).map (·.type)) (Walk.expr c e)).seq <|
       Step.maybe n (on.toList ++ [e.id]) (α := fun _ => Read.Found) (do return (← found).map fun f => ⟨.void, {}, f⟩) fun t f xs _ => do
         let (on, x) := match on, xs with

@@ -414,6 +414,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 6.6.1 | 按新脚本重新核验全部属性叶名 | no_member, mismatch, missing_fields | what is stored; the node
 6.6.1 | 未被引用的孤立场景缺项发警告 | orphan_fields | the node
 6.6.1 | 能确认交付时缺必填项的，报编译错误 | missing_fields | the resource
+6.6.2.2 | 省略接收者等同于 `self` | no_self, mismatch | the path, where there is no `self` or its class is no node
 6.6.2.2 | 已知使用处缺必需路径时 | no_node | the path
 6.6.2.2 | 全部场景均未命中时发提示 | node_nowhere | the path
 6.6.2.2 | 有目标时逐处用实际 | not_testable | the path
@@ -488,6 +489,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 2.7.3.1 | 选唯一最具体项 | says
 2.7.3.2 | 不允许推迟到实例化时 | says
 3.1.1.3 | 严禁将开放 `X` 一律先转为裸 | runs
+3.1.2 | 读不出数字时得 | runs
 3.1.3 | 静态可试探性（无交集拒绝） | says
 3.1.3.1 | *19 | says
 3.1.3.3 | *12 | runs
@@ -517,6 +519,7 @@ internal | a mistake of the compiler that it finds itself, when it writes Core-E
 4 | *38 | runs
 4.1.3.1 | 禁止当作数据捕获 | runs
 4.1.3.1 | 类型显示名写法相同 | says
+4.1.3.1 | 例外只有一种 | says
 4.1.3.2 | 严禁等待操作系统原生线程栈溢出 | runs
 4.2.3.2 | 调用 `f.call()` 时才报错 | runs
 4.3.2.3 | 若提前返回或报错 | runs

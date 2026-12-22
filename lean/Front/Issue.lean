@@ -114,6 +114,9 @@ inductive Mount where
 inductive Issue where
   -- Names (§2.3, §2.4)
   | undeclared (name : NameId)
+  /-- The same for a name that stands where a type is wanted, where only types are looked up
+  (§2.3). `under` is the class whose `extends` has it, if that is where it stands. -/
+  | undeclaredType (name : NameId) (under : Option DeclId)
   /-- `of` is the type that lacks it, if it is one. -/
   | noMember (name : NameId) (of : Option Ty)
   /-- The upper bounds of a type parameter give different members (§2.7.3). -/
@@ -300,6 +303,7 @@ namespace Issue
 /-- By which tests, `@warning_ignore` and the tools know it. -/
 def code : Issue → String
   | .undeclared _ => "undeclared"
+  | .undeclaredType .. => "undeclared"
   | .noMember .. => "no_member"
   | .ambiguousMember _ => "ambiguous_member"
   | .notPub _ => "not_pub"
@@ -387,7 +391,7 @@ def severity : Issue → Severity
   | _ => .error
 
 def stands : Issue → Stands
-  | .undeclared _ | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
+  | .undeclared _ | .undeclaredType .. | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier .. | .signature ..
   | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
   | .unassigned _ | .emptySlot _ | .twoMeanings _ | .laterCase _ => .name
@@ -403,6 +407,8 @@ def fits (i : Issue) : Stand → Bool
     match i.stands, s.spot with
     | .node, .node _ | .name, .name _ | .operator, .operator .. | .declaration, .name _
     | .declaration, .node _ | .nodeOrOperator, .node _ | .nodeOrOperator, .operator .. => true
+    -- A member can be named in a string too (§7.1.2).
+    | .name, .node _ => (i matches .noMember ..)
     | _, _ => false
   | .saved .. | .autoload _ => true
 
@@ -434,9 +440,9 @@ end Diag
 /-! ## The errors of a written type -/
 
 /-- An error that `Front.Resolve` gives for a type or a header, at the node
-`at_` of the declaration's tree. -/
-def ofWhy (p : Piece) (at_ : UInt32) : Front.DeclView.Why → Diag
-  | .undeclared n => ⟨.undeclared n, .code ⟨p, .name at_⟩, []⟩
+`at_` of the declaration's tree. `under` is that of the item (`Front.Item.under`). -/
+def ofWhy (p : Piece) (under : Option DeclId) (at_ : UInt32) : Front.DeclView.Why → Diag
+  | .undeclared n => ⟨.undeclaredType n under, .code ⟨p, .name at_⟩, []⟩
   | .noMember n => ⟨.noMember n none, .code ⟨p, .name at_⟩, []⟩
   | .notType => ⟨.notType, .code ⟨p, .node at_⟩, []⟩
   | .notBase => ⟨.notBase, .code ⟨p, .node at_⟩, []⟩

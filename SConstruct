@@ -599,6 +599,8 @@ Targets:
     (none), compiler_tests
                     the compiler's tests, without the engine; then run
                     tests/compiler/bin/compiler_tests
+    case_reports    the program with which tests/cases/run.py compares what the
+                    compiler reports with the marks in the cases
 """
 )
 tests_env = core_env.Clone()
@@ -622,3 +624,8 @@ Depends(compiler_tests, exec_gen_dir + "fixtures.gen.inc")
 Depends(compiler_tests, engine_api_file)
 Alias("compiler_tests", compiler_tests)
 Default(compiler_tests)
+# What the compiler reports for the cases of tests/cases (run.py).
+case_sources = ["cases/case_reports"] + ["compiler/front/" + name for name in ("engine_table", "load_front", "project_files", "transcript")]
+case_reports = tests_env.Clone(LIBS=[compiler_library]).Program(bin_dir + "/case_reports", [tests_env.Object(build_dir + "/tests/" + source + ".cpp") for source in case_sources])
+Depends(case_reports, engine_api_file)
+Alias("case_reports", case_reports)
