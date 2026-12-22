@@ -124,7 +124,7 @@ def wrongAt (what : String) (es : List Builtin.Entry) (tss : List (List Ty)) (gi
       found := found ++ e
       forms := forms + k
   for t in sides do
-    let (w, n) := wrongAt s!"{kindOf t}(...)" (Builtin.explicit t) [[], [str], [int]] [0, 1]
+    let (w, n) := wrongAt s!"{kindOf t}(...)" ((Builtin.explicit t).filter (·.params [] != [.builtin .bareArray])) [[], [str], [int]] [0, 1]
     found := found ++ w
     forms := forms + n
     if t != .void then
@@ -142,6 +142,52 @@ def wrongAt (what : String) (es : List Builtin.Entry) (tss : List (List Ty)) (gi
           if let some why := unfit f then found := s!"{kindOf r}[k] = v: {why}" :: found
   unless found.isEmpty do throw (.userError ("\n".intercalate found.eraseDups))
   IO.println s!"{forms} forms by hand and by lookup"
+
+/-! ### Methods
+
+Of bare containers only those are held to the rules that go by rows of their own, without a view
+(Check/Entry.lean). -/
+
+/-- The method `n` of `t` at types for its other variables, for each number of arguments. -/
+def methodForms (t : Ty) (n : NameId) : List (Nat × List String × Nat) :=
+  (List.range 4).map fun given =>
+    let es := Builtin.methods t n
+    let at_ (more : Ty) := es.map fun e =>
+      let first := (e.known t).getD []
+      wrongAt s!"{kindOf t}.{Front.words.getD n.toNat "?"}" [e] [first ++ List.replicate (e.vars - first.length) more] [given]
+    let all := at_ int ++ at_ str
+    (given, all.flatMap (·.1), (all.map (·.2)).sum)
+
+#eval show IO Unit from do
+  let mut forms := 0
+  let mut found := []
+  for t in ([.array int, .array str, .array (.builtin .packedByteArray), .dict str int, .dict int .variant,
+      .builtin .packedByteArray, .builtin .packedStringArray, .builtin .packedColorArray, .option str, .result int str, str,
+      .builtin .bareCallable] : List Ty) do
+    for i in List.range Front.words.size do
+      for (_, w, n) in methodForms t (.ofNat i) do
+        found := found ++ w
+        forms := forms + n
+  for w in [Front.Word.get, Front.Word.set, Front.Word.has, Front.Word.has_all, Front.Word.erase, Front.Word.get_or_add] do
+    for (_, w, n) in methodForms (.builtin .bareDict) w do
+      found := found ++ w
+      forms := forms + n
+  unless found.isEmpty do throw (.userError ("\n".intercalate found.eraseDups))
+  IO.println s!"{forms} forms of methods"
+
+private def gives (t : Ty) (n : NameId) (given : Nat) : List Ty :=
+  (Builtin.methods t n).filterMap fun e =>
+    let ts := (e.known t).getD []
+    let ts := ts ++ List.replicate (e.vars - ts.length) int
+    if (e.form ts given).isSome then some (e.result ts) else none
+
+#guard gives (.array str) Front.Word.get 1 == [.option str]
+#guard gives (.builtin .packedStringArray) Front.Word.get 1 == [str]
+#guard gives (.builtin .bareDict) Front.Word.get 1 == [.option .variant]
+#guard gives (.builtin .bareDict) Front.Word.get_or_add 1 == [.variant]
+#guard gives (.dict str int) Front.Word.merged 2 == [.dict str int]
+#guard gives (.builtin .bareDict) Front.Word.merged 1 == [.builtin .bareDict]
+#guard gives (.builtin .packedByteArray) Front.Word.slice 1 == [.builtin .packedByteArray]
 
 /-! ## The engine's API -/
 
@@ -186,6 +232,9 @@ abbrev fl : Ty := .builtin .float
 #guard rowsOf ((Builtin.Host.item .vector2 fl).map fun x => .plain _ _ x.1) 2 ==
   ["prim Vector2.axis(Vector2, int) -> float pre inRange(#1, 2) else IndexOutOfRange"]
 #guard (Builtin.Host.item .rect2 v2).isNone
+-- `xs.is_same_typed(ys)` on an `Array[int]`.
+#guard (rowsOf (Builtin.Host.onContainer (.array int) .bareArray "is_same_typed" (api [.builtin .bareArray] (.builtin .bool))) 1).contains
+  "request Array.is_same_typed(Array, Array) borrow [0, 1] { done(bool) }"
 
 /-! ## Classes of the engine -/
 
