@@ -1,6 +1,7 @@
 import Front.Check.Toy
 import Front.Check.Legal
 import Front.Check.Decl.Omitted
+import Front.Check.Decl.Arguments
 import Front.Message
 import Std.Data.HashMap
 
@@ -124,6 +125,22 @@ def view (known : Known) : DeclView where
 
 /-! ## Working out the items -/
 
+/-- What `@parent` and `@owner` name, with the number of the annotation. -/
+def _root_.Check.Toy.Made.wants (m : Made) : List (Part × Nat × Syntax.Expr) :=
+  m.annotations.zipIdx.filterMap fun
+    | (.mk _ (some n) _ [x], i) =>
+      if n.name == w.name "parent" then some (.parent, i, x) else if n.name == w.name "owner" then some (.owner, i, x) else none
+    | _ => none
+
+/-- The value of a literal. All else counts as known only later. -/
+def literal : Syntax.Expr → ConstVal
+  | .literal _ (.int n) => .int n
+  | .unary _ .negate (.literal _ (.int n)) => .int (-n)
+  | .literal _ (.float x) => .float x
+  | .literal _ (.string s) => .string s
+  | .literal _ (.bool b) => .bool b
+  | _ => .later
+
 def items : List Item :=
   let classes := w.made.filter (·.decl.kind == .cls)
   w.made.flatMap fun m =>
@@ -134,7 +151,8 @@ def items : List Item :=
       | .iface => [.iface d]
       | .case => [.const d]
       | _ => []) ++
-    (if m.decl.typeParams.isEmpty then [] else [.params d]) ++ m.decl.parts.map (.type d) ++ [.legal d]
+    (if m.decl.typeParams.isEmpty then [] else [.params d]) ++ m.decl.parts.map (.type d) ++
+    (m.wants w).map (fun (p, _) => .type d p) ++ [.legal d]
 
 /-- The number that a literal writes. -/
 def number : Syntax.Expr → Option Int64
@@ -167,6 +185,10 @@ def work (v : DeclView) (m : Made) : (i : Item) → i.Ans × List Out.Diag
   | .cls c => header v (.cls c) m.source.interfaces
   | .iface i => header v (.iface i) m.source.interfaces
   | .type d p =>
+    if let some (_, i, x) := (m.wants w).find? (·.1 == p) then
+      let (t, r) := v.solveType d p (.ofArg (v.name "preload") x)
+      (t, r.errors.map fun (n, why) => Out.ofWhy (.body ⟨d, .annotation i⟩) n why)
+    else
     let value := match p with | .param i => (m.defaults[i]?).join | .value => m.init | _ => none
     match m.source.typeOf p, value with
     | some t, _ => header v (.type d p) (.written t)
@@ -201,7 +223,7 @@ def known : Known := Id.run do
     let mut next : Known := {}
     for i in all do
       let m := (w.byId.get? i.owner).getD default
-      next := next.insert i.owner (⟨i, (work v m i).1⟩ :: next.getD i.owner [])
+      next := next.insert i.owner (⟨i, (w.work v m i).1⟩ :: next.getD i.owner [])
     k := next
   return k
 
@@ -219,11 +241,19 @@ def line (p : Out.Place) : UInt32 × Nat :=
   let head := if node == 0 then none else (m.heads.find? (·.1 ≤ node)).map (·.2)
   (d.file, (own <|> head).getD m.line)
 
+/-- What the bodies of the annotations check once they have the values of the arguments. -/
+def arguments (m : Made) : Out.Judge Unit Unit := .each <|
+  (m.annotations.zipIdx.filterMap fun
+    | (.mk _ (some n) _ xs, i) => some (args_2_5 (noteAt m.id i) n.name xs fun x => pure (literal x))
+    | _ => none) ++
+  (m.wants w).map fun (p, i, x) => nodeOf_2_5 m.id i p (if p == .parent then "parent" else "owner") x
+
 def reports (v : DeclView) : List Out.Diag :=
   w.made.flatMap fun m =>
     if m.id.file == 0 then [] else
     let own := w.items.filter fun i => i.owner == m.id && !(i matches .alias _ (some _))
-    own.flatMap (fun i => (work v m i).2) ++ ((declaration m.id m.decl m.source).run v ()).2
+    own.flatMap (fun i => (w.work v m i).2) ++ ((declaration m.id m.decl m.source).run v ()).2 ++
+      ((w.arguments m).run v ()).2
 
 end World
 

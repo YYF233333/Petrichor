@@ -1,0 +1,101 @@
+=== arguments.pet
+# §2.5: the arguments of annotations.
+@tool
+class_name Arguments
+extends Node
+@export_range(0, 1) var a: int
+@export_range(0) var b: int #! annotation
+@export_range(0, 1, 2, "or_greater", "suffix:m") var c: int
+@export_range("0", 1) var d: int #! annotation
+@export_range(0, 1, 2, "a,b") var e: int #! annotation
+@export_enum("A", "B:3") var f: int
+@export_enum() var g: int #! annotation
+@export_enum("A,B") var h: int #! annotation
+@export_enum("") var i: int #! annotation
+@export(1) var j: int #! annotation
+@export_flags("A", "B:4") var k: int
+@export_flags("A:0") var l: int #! annotation
+@export_flags("A:x") var m: int #! annotation
+@export_flags(":1") var n: int #! annotation
+@export_placeholder("a, b") var o: String
+@export_node_path("Button", "Mine") var p: NodePath
+@export_node_path("Resource") var q: NodePath #! annotation
+@export_node_path("Nowhere") var r: NodePath #! annotation
+@export_tool_button("Go", "Icon") var s: Callable
+@export_tool_button() var t: Callable #! annotation
+@export_custom(0, "") var u: int
+@export_custom(0) var v: int #! annotation
+@export_file("*.png", "*.jpg") var w: String
+@reflect(1) var x: int #! annotation
+@late() var y: int
+@rpc func aa():
+@rpc("any_peer", "call_local", "unreliable", 2) func ab():
+@rpc("unreliable", "any_peer") func ac():
+@rpc("any_peer", "authority") func ad(): #! annotation
+@rpc("sometimes") func ae(): #! annotation
+@rpc("any_peer", 2) func af(): #! annotation
+@rpc("any_peer", "call_local", "unreliable", "reliable") func ag(): #! annotation
+@rpc("any_peer", "call_local", "unreliable", 2, 3) func ah(): #! annotation
+@warning_ignore("a", "b") var z: int
+@warning_ignore() var ba: int #! annotation
+=== mine.pet
+class_name Mine
+extends Node
+=== parent.pet
+# §6.6.2 point 3: what a class says of its parent and owner.
+@parent(Node2D)
+@owner(Mine)
+class_name Base
+extends Node
+=== narrower.pet
+@parent(Sprite)
+@owner(Mine)
+class_name Narrower
+extends Base
+=== wider.pet
+@parent(Node) #! not_below
+@owner(Base) #! not_below
+class_name Wider
+extends Base
+=== below.pet
+@parent(Node2D) #! not_below
+class_name BelowNarrower
+extends Between
+=== between.pet
+class_name Between
+extends Narrower
+=== sprite.pet
+class_name Sprite
+extends Node2D
+=== resource.pet
+@parent(Resource) #! not_testable
+class_name OfResource
+extends Node
+=== value.pet
+@parent(int) #! not_testable
+class_name OfInt
+extends Node
+=== interface.pet
+@parent(Holder.Named)
+class_name OfNamed
+extends Node
+=== implements.pet
+@parent(Titled)
+class_name OfTitled
+extends OfNamed
+=== implements_not.pet
+@parent(Node2D) #! not_below
+class_name OfNode2D
+extends OfNamed
+=== titled.pet
+class_name Titled
+extends Node
+implements Holder.Named
+=== holder.pet
+class_name Holder
+pub interface Named:
+	pass
+=== missing.pet
+@parent(Missing) #! undeclared
+class_name OfMissing
+extends Node

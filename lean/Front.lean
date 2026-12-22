@@ -50,3 +50,4 @@ import Front.Check.Proof.Typed
 import Front.Check.Decl
 import Front.Check.Legal
 import Front.Check.Decl.Omitted
+import Front.Check.Decl.Arguments
