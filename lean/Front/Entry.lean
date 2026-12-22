@@ -1,0 +1,88 @@
+import Front.Ask
+import Front.InputDecode
+import Front.OutWire
+import Front.Text
+
+/-
+One call of the front end (src/admit/front.h): from the bytes of its input to those of
+its answer and of what it says beside it. src/admit/front.cpp calls it.
+
+An item or a file whose check is not written yet gets a report that the compiler could
+not compile it, and no answer. Saved files and probes are refused until theirs is.
+-/
+
+namespace Front
+open Types Out
+
+namespace DeclView
+variable (v : DeclView)
+
+/-- `d` and what stands in it. C++ numbers a path after the one it extends. -/
+def within (d : DeclId) : List DeclId :=
+  d :: (v.fact (.members d)).flatMap fun m => if _h : d.path < m.path then within m else []
+termination_by 2 ^ 32 - d.path.toNat
+decreasing_by
+  have := UInt32.lt_iff_toNat_lt.mp _h
+  have := m.path.toNat_lt
+  omega
+
+def bodiesIn (file : UInt32) : List BodyId :=
+  (v.within ⟨file, 0⟩).flatMap fun d => ((v.decl? d).elim [] Decl.roles).map (BodyId.mk d)
+
+def notWritten (d : DeclId) : Diag × Reason :=
+  let at_ := declPlace v d
+  (⟨.internal "this", .code at_, []⟩, .internal at_)
+
+/-- `PETRICHOR_FRONT_ITEM` -/
+def workItem (i : Item) (src : i.Source) : Answer i :=
+  match v.header? i src with
+  | some (ans, r) =>
+    { ans, diags := r.errors.map fun (at_, why) => ofWhy (i.piece src) at_ why, because := r.because }
+  | none =>
+    let (diag, why) := v.notWritten i.owner
+    { ans := (inferInstance : Inhabited i.Ans).default, diags := [diag], because := [why] }
+
+/-- `PETRICHOR_FRONT_FILE` -/
+def workFile (f : FileInput) : FileOut :=
+  let (diag, why) := v.notWritten ⟨f.file, 0⟩
+  { decls := [], bodies := [], diags := [diag], program := .error [why] }
+
+/-- `PETRICHOR_FRONT_TEXTS`: as messages show the types, or as they can be written in
+the declaration `at_`. -/
+def texts (at_ : Option DeclId) (ts : List Types.View) : List (Option String) :=
+  match at_ with
+  | none => ts.map fun t => some (v.shown t)
+  | some d => ts.map fun t => (v.writeAt { decl := d } t.ty).map v.source
+
+/-- The answer and what is said beside it, or none if the input is not what the job
+takes. The numbers are those of PetrichorFrontJob. -/
+def call (job : UInt8) (input : ByteArray) : Option (ByteArray × ByteArray) :=
+  match job with
+  | 0 =>
+    match InputWire.read InputWire.Get.item input with
+    | .ok (_, ⟨i, src⟩) =>
+      let a := v.workItem i src
+      some ((Wire.result i).encode a.ans, Wire.itemSaid.encode (a.said v))
+    | .error _ => none
+  | 1 =>
+    match InputWire.read InputWire.Get.cycle input with
+    | .ok (_, items) =>
+      let items := items.map (·.1)
+      some (Wire.substitutes items onCycle .empty,
+        Wire.itemSaid.encode ⟨(cycleDiags v v.bodiesIn items).map (·.shown v), []⟩)
+    | .error _ => none
+  | 2 =>
+    match InputWire.read InputWire.Get.file input with
+    | .ok (_, f) => some (.empty, Wire.fileSaid.encode ((v.workFile f).said v))
+    | .error _ => none
+  | 5 =>
+    (Wire.texts.decode input).map fun (at_, ts) => ((Codec.list (Codec.option Codec.string)).encode (v.texts at_ ts), .empty)
+  | _ => none
+
+end DeclView
+
+@[export petrichor_front_lean]
+def front (job : UInt8) (input : ByteArray) (host : USize) : Option (ByteArray × ByteArray) :=
+  (DeclView.ofHost host).call job input
+
+end Front

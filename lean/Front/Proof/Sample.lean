@@ -52,6 +52,47 @@ theorem positional_ok (i : Nat) (h : i < 65536) : textOf (nameOf s!"_{i}") = s!"
   rw [back]
   simp [toString]
 
+/-- A text as a number, which the kernel compares faster. -/
+def key (s : String) : Nat := s.toList.foldl (fun n c => n * 2097152 + c.toNat) 1
+
+def distinct : List Nat → Bool
+  | [] => true
+  | k :: ks => !ks.any (Nat.beq k) && distinct ks
+
+theorem distinct_nodup : ∀ {ks : List Nat}, distinct ks = true → ks.Nodup
+  | [], _ => .nil
+  | k :: ks, h => by
+    simp only [distinct, Bool.and_eq_true, Bool.not_eq_true', List.any_eq_false] at h
+    exact List.nodup_cons.mpr ⟨fun m => h.1 k m (Nat.beq_refl k), distinct_nodup h.2⟩
+
+set_option maxRecDepth 100000 in
+theorem words_nodup : words.toList.Nodup := by
+  have h := List.nodup_iff_pairwise_ne.mp (distinct_nodup (by decide +kernel : distinct (words.toList.map key) = true))
+  exact List.Pairwise.imp (fun h e => h (congrArg key e)) (List.pairwise_map.mp h)
+
+theorem words_ok {i : Nat} {s : String} (h : words.toList[i]? = some s) : textOf (.ofNat i) = s ∧ nameOf s = .ofNat i := by
+  obtain ⟨l, e⟩ := List.getElem?_eq_some_iff.mp h
+  have small : words.toList.length < positions := by decide +kernel
+  have back : (UInt32.ofNat i).toNat = i :=
+    UInt32.toNat_ofNat_of_lt' (by have : positions < UInt32.size := by decide
+                                  omega)
+  constructor
+  · unfold textOf
+    rw [back, ite_eq_right (by omega)]
+    simp [names, List.getD, List.getElem?_append_left l, h]
+  · have at_ : names.idxOf s = i := by
+      unfold names
+      rw [List.idxOf_append, ite_eq_left (e ▸ List.getElem_mem l), ← e, words_nodup.idxOf_getElem]
+    have plain : ∀ s ∈ words.toList, (match s.toList with | '_' :: c :: cs => (c :: cs).all Char.isDigit | _ => false) = false := by
+      decide +kernel
+    have := plain s (e ▸ List.getElem_mem l)
+    unfold nameOf
+    split
+    · rename_i c cs t
+      simp only [t] at this
+      simp [this, at_]
+    · simp [at_]
+
 /-! ## The facts -/
 
 theorem ne_nil_filter {p : DeclId × Decl → Bool} (h : (shared.filter p).map (·.1) ≠ []) :
@@ -100,12 +141,15 @@ theorem seen_covers {v : DeclView} (f : v.fact = facts shared) : (seen shared).C
     · exact absurd rfl k
   resources w p h := by rw [f] at h; exact absurd rfl h
 
-/-- `positional` is proved for all names at once: 65,536 are too many to try each. -/
+/-- The names are proved all at once: there are too many to try each. -/
 theorem facts_checked {v : DeclView} (f : v.fact = facts shared) (h : v.wrongFacts (seen shared) = []) : FactsOk v := by
-  refine facts_check v _ (seen_covers f) h ?_
-  refine List.map_eq_nil_iff.mpr (List.filter_eq_nil_iff.mpr fun i m => ?_)
-  have := positional_ok i (List.mem_range.mp m)
-  simpa [DeclView.hier, DeclView.name, f, facts] using this
+  refine facts_check v _ (seen_covers f) h (List.append_eq_nil_iff.mpr ⟨?_, ?_⟩)
+  · refine List.map_eq_nil_iff.mpr (List.filter_eq_nil_iff.mpr fun (s, i) m => ?_)
+    have := words_ok (List.mk_mem_zipIdx_iff_getElem?.mp m)
+    simpa [DeclView.name, f, facts] using this
+  · refine List.map_eq_nil_iff.mpr (List.filter_eq_nil_iff.mpr fun i m => ?_)
+    have := positional_ok i (List.mem_range.mp m)
+    simpa [DeclView.hier, DeclView.name, f, facts] using this
 
 theorem facts_ok : FactsOk legal := facts_checked rfl (by decide +kernel)
 
@@ -187,7 +231,7 @@ theorem items_ok : ItemsOk legal where
 theorem shaped : Shaped legal.hier := hier_shaped legal facts_ok items_ok
 
 /-- The class with an error is there, with `Object` in place of its base. -/
-example : (legal.hier.cls? (.script broken)).map (·.base) = some (some legal.object) := by decide +kernel
+example : (legal.hier.cls? (.script broken)).map (·.base) = some (some object) := by decide +kernel
 example : (legal.item (.cls broken)).fault = true := by decide +kernel
 
 /-- `func(a: S, b: S = ..., ...xs: Array[S])` for a signal type `S`: `b` goes into the rest,

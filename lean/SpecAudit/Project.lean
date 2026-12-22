@@ -135,6 +135,6 @@ def H : Hier where
     | .cls (.engine _), 51 => some ⟨true, .prop str (some str)⟩
     | _, 51 => some ⟨true, .prop int (some int)⟩
     | _, _ => none
-  declCount := 8
+  declCount _ := 8
 
 end SpecAudit

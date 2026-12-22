@@ -118,7 +118,7 @@ TEST_CASE("projects that the environment names are written down") {
 		const std::string name = std::filesystem::path(path).filename().string();
 		const Transcript transcript = project.transcript();
 		write_file(*folder / (name + ".transcript"), transcript.encode());
-		const petrichor::compiler::front::Inputs inputs(project.decls());
+		const petrichor::compiler::front::ScriptInputs inputs(project.decls());
 		size_t declarations = 0;
 		for (const auto &[file, decls] : transcript.decls) {
 			write_file(*folder / name / (std::to_string(file) + ".file"), inputs.file(file));

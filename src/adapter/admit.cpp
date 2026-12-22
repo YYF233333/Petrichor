@@ -22,6 +22,7 @@ namespace {
 
 struct Library {
 	PetrichorAdmit admit = nullptr;
+	PetrichorFront front = nullptr;
 	std::string error;
 };
 
@@ -42,20 +43,28 @@ Library open() {
 	const HMODULE module = LoadLibraryExW(reinterpret_cast<LPCWSTR>(path.utf16().get_data()), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
 	if (module) {
 		library.admit = reinterpret_cast<PetrichorAdmit>(GetProcAddress(module, PETRICHOR_ADMIT_SYMBOL));
+		library.front = reinterpret_cast<PetrichorFront>(GetProcAddress(module, PETRICHOR_FRONT_SYMBOL));
 	}
 	const std::string why = "Windows error " + std::to_string(GetLastError());
 #else
 	void *module = dlopen(path.utf8().get_data(), RTLD_NOW | RTLD_LOCAL);
 	if (module) {
 		library.admit = reinterpret_cast<PetrichorAdmit>(dlsym(module, PETRICHOR_ADMIT_SYMBOL));
+		library.front = reinterpret_cast<PetrichorFront>(dlsym(module, PETRICHOR_FRONT_SYMBOL));
 	}
 	const char *error = dlerror();
 	const std::string why = error ? error : "";
 #endif
-	if (!library.admit) {
+	if (!library.admit || !library.front) {
+		library = Library();
 		library.error = "the Lean library " + std::string(path.utf8().get_data()) + " does not load: " + why;
 	}
 	return library;
+}
+
+const Library &library() {
+	static const Library opened = open();
+	return opened;
 }
 
 struct Result {
@@ -67,13 +76,12 @@ struct Result {
 } // namespace
 
 bool admit_core_e(const uint8_t *p_text, size_t p_size, std::vector<uint8_t> &r_artifact, std::string &r_error) {
-	static const Library library = open();
-	if (!library.admit) {
-		r_error = library.error;
+	if (!library().admit) {
+		r_error = library().error;
 		return false;
 	}
 	Result result{ r_artifact, r_error, false };
-	library.admit(
+	library().admit(
 			p_text, p_size, [](void *p_context, int p_ok, const uint8_t *p_data, size_t p_data_size) {
 				Result &r = *static_cast<Result *>(p_context);
 				r.ok = p_ok != 0;
@@ -85,6 +93,11 @@ bool admit_core_e(const uint8_t *p_text, size_t p_size, std::vector<uint8_t> &r_
 			},
 			&result);
 	return result.ok;
+}
+
+PetrichorFront lean_front(std::string &r_error) {
+	r_error = library().error;
+	return library().front;
 }
 
 } // namespace petrichor

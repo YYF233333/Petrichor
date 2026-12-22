@@ -124,10 +124,10 @@ NodeIndex members_of(const syntax::SyntaxTree &p_tree, NodeIndex p_node) {
 
 } // namespace
 
-Inputs::Inputs(const outline::DeclFacts &p_decls) :
+ScriptInputs::ScriptInputs(const outline::DeclFacts &p_decls) :
 		decls_(&p_decls) {}
 
-wire::Bytes Inputs::file(uint32_t p_file) const {
+wire::Bytes ScriptInputs::file(uint32_t p_file) const {
 	const outline::Script &script = *decls_->script(p_file);
 	const outline::Outline &outline = *script.outline;
 	const syntax::SyntaxTree &tree = script.tree->tree;
