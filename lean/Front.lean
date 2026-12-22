@@ -2,7 +2,9 @@ import Front.Decls
 import Front.Resolve
 import Front.Solve
 import Front.Ok
+import Front.Naming
 import Front.Sample
 import Front.Proof.Hier
+import Front.Proof.Naming
 import Front.Proof.Resolve
 import Front.Proof.Sample
