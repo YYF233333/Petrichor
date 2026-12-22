@@ -11,6 +11,9 @@ A commit that others take is made with
 The exit codes decide. The output of a build is long, and a filter that shows a part of it can
 leave out the error. Build output goes to build/lean-tree.log. `lake` has to be on the PATH.
 A change while the build runs is noticed: then nothing is remembered.
+
+It says nothing of the C++ code: neither that it compiles, nor that `scons compiler_tests` and
+the tests on the engine pass, nor that the library with the Lean code in it links.
 """
 
 import hashlib
