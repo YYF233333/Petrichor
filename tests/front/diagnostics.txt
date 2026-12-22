@@ -48,6 +48,7 @@ not_bound | error | item | node | - | -
 bounds_exclude | error | item | node | the other constraint | -
 not_below | error | item, decl, body, scene | node | a declaration that hides a constraint's name | type; the bound
 lacks | error | item, decl, body | node | a declaration that hides a constraint's name | type; what it lacks
+two_meanings | error | decl | name | the two declarations | name
 cycle | error | item | declaration | the next one, or where a file waits for the next | the items
 needs_type | error | item, decl, body | name | - | name
 leaks | error | decl | name | the type's declaration | name
@@ -196,6 +197,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 2.3.6 | 类型参数与同一层的另一个类型名重名时 | duplicate | the later one; for an inherited type, the parameter
 2.3.7 | 单独作值报编译错误 | no_value | the name
 2.3.7 | 别名所指的类型须在相同公开范围内可见 | leaks | the segment that names it
+2.3.7 | 选中的不同时，在别名处报编译错误 | two_meanings | the alias
 2.3.7 | 别名之间不得成环 | cycle | every alias of it
 2.4.1 | 按**声明该成员的原始类 | not_pub | the segment
 2.4.1 | 的每一段上都必须具有 | not_pub | the segment
@@ -425,6 +427,7 @@ unused_ignore | hint | show | the argument of the annotation | - | the name of t
 2.2.3 | 合用无此警告 | says
 2.3.3 | 须显式写 `self.name(args...)` | says
 2.3.6 | 其余成员与形参只在值位置查找 | says
+2.3.7 | 一个别名在各处所指必须相同 | same: two_meanings
 2.5 | 接口属性要求 | says
 2.5 | 声明接口属性仅要求可读 | says
 2.5 | 不可抑制编译错误 | tool

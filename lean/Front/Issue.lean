@@ -153,6 +153,9 @@ inductive Issue where
   the class or interface asked for. -/
   | notBelow (is wants : Ty)
   | lacks (type : Ty) (what : Ability)
+  /-- An alias that names one thing in the `extends` of its class, where what the
+  class inherits is not searched, and another elsewhere (§2.3). -/
+  | twoMeanings (name : NameId)
   /-- What is only known through itself (§2.1.1, §2.3, §3.2.2, §3.6.3, §6.6.3). -/
   | cycle (through : List Front.Item)
   -- Declarations (§2.1 to §2.6)
@@ -300,6 +303,7 @@ def code : Issue → String
   | .boundsExclude => "bounds_exclude"
   | .notBelow .. => "not_below"
   | .lacks .. => "lacks"
+  | .twoMeanings _ => "two_meanings"
   | .cycle _ => "cycle"
   | .needsType _ => "needs_type"
   | .leaks _ => "leaks"
@@ -366,7 +370,7 @@ def stands : Issue → Stands
   | .undeclared _ | .noMember .. | .ambiguousMember _ | .notPub _ | .duplicate _ | .inherited _
   | .taken _ | .reserved _ | .needsType _ | .annotation .. | .modifier _ | .signature ..
   | .override .. | .parentsClash _ | .enumOverflow | .namedArg _ | .leaks _ | .onreadyExport
-  | .unassigned _ | .emptySlot _ => .name
+  | .unassigned _ | .emptySlot _ | .twoMeanings _ => .name
   | .noOperator .. | .noUnary .. => .operator
   | .unimplemented _ | .cycle _ | .noReturn _ => .declaration
   | _ => .node
