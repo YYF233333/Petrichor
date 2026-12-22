@@ -1,6 +1,7 @@
 import Front.Out
 import Front.Proof.Quiet
 import Front.Check.Entry
+import Front.Check.Shape
 import Std.Data.HashMap
 
 /-
@@ -155,10 +156,54 @@ structure LocalDecl where
   node : UInt32
   deriving DecidableEq, Repr, Inhabited
 
+/-- What is known of the value of a node. -/
+inductive Got where
+  /-- Nothing, for this reason. -/
+  | no (r : Reason)
+  /-- It has this type, `void` for no value. -/
+  | val (t : View)
+  /-- It becomes a value when its type is decided (`Front.Check.Shape`). -/
+  | waits (s : Shape)
+  deriving Inhabited
+
+def Got.type : Got → Known View
+  | .no r => .error r
+  | .val t => .ok t
+  -- Whoever wants the type has it decided first (`Step.deliver`).
+  | .waits _ => .error (.syntax 0xFFFFFFFF)
+
+def Got.known : Got → Known Got
+  | .no r => .error r
+  | g => .ok g
+
+/-- What is known of a value, whoever knows more knows too. -/
+def Got.Le : Got → Got → Prop
+  | .no _, _ => True
+  | .val a, .val b => a = b
+  | .waits a, .waits b => a = b
+  | _, _ => False
+
+theorem Got.Le.none {r : Reason} {b : Got} : Got.Le (.no r) b := trivial
+
+theorem Got.Le.refl : (a : Got) → Got.Le a a
+  | .no _ => trivial
+  | .val _ | .waits _ => rfl
+
+theorem Got.Le.type {a b : Got} (h : Got.Le a b) (t : View) (e : a.type = .ok t) : b.type = .ok t := by
+  cases a <;> cases b <;> simp_all [Got.Le, Got.type]
+
+theorem Got.Le.got {a b : Got} (h : Got.Le a b) (g : Got) (e : a.known = .ok g) : b.known = .ok g := by
+  cases a <;> cases b <;> simp_all [Got.Le, Got.known]
+
+theorem Got.Le.of {a b : Got} (h : ∀ g, a.known = .ok g → b.known = .ok g) : Got.Le a b := by
+  cases a <;> cases b <;> simp_all [Got.Le, Got.known]
+
 /-- What the state is asked for. -/
 inductive Key where
   /-- Of a node: the type of its value, `void` for none. -/
   | type (n : UInt32)
+  /-- The same, or how it waits for a type. It never answers `Got.no`. -/
+  | got (n : UInt32)
   | worth (n : UInt32)
   | trace (n : UInt32)
   /-- The type that the place of the node wants, if it wants one. -/
@@ -186,6 +231,7 @@ inductive Key where
 
 abbrev Key.Val : Key → Type
   | .type _ | .declared _ => View
+  | .got _ => Got
   | .worth _ => Worth
   | .trace _ | .held _ => Trace
   | .goal _ => Option View
@@ -201,18 +247,15 @@ abbrev Key.Val : Key → Type
 /-! ## The state -/
 
 /-- The value of a node in the code. It has the type that the state says of the node, so
-whoever has learnt that type has a value of it (`Step.node`). -/
-def Made : Known View → Type
-  | .ok t => Option (Val t.ty)
-  | .error _ => Unit
-
-def Made.none : (t : Known View) → Made t
-  | .ok _ => Option.none
-  | .error _ => ()
+whoever has learnt that type has a value of it (`Step.node`). `none` is a gap. -/
+def Made : Got → Type
+  | .no _ => Unit
+  | .val t => Option (Val t.ty)
+  | .waits s => Option (Parts s)
 
 structure Slot where
-  type   : Known View
-  made   : Made type
+  got    : Got
+  made   : Made got
   worth  : Known Worth
   trace  : Known Trace
   goal   : Known (Option View)
@@ -223,7 +266,8 @@ structure Slot where
 that he gets holds nowhere, and `Out.bodyChecks` fails. -/
 def unset {α : Type} : Known α := .error (.syntax 0xFFFFFFFF)
 
-instance : Inhabited Slot := ⟨⟨unset, (), unset, unset, unset, unset, unset⟩⟩
+/-- A place wants nothing until it says so, and a value has no trace. -/
+instance : Inhabited Slot := ⟨⟨.no (.syntax 0xFFFFFFFF), (), unset, .ok {}, .ok none, unset, unset⟩⟩
 
 structure Local where
   decl     : LocalDecl
@@ -267,7 +311,8 @@ namespace St
 
 /-- All that a judge can learn from a state. -/
 def at_ (s : St) : (k : Key) → Known k.Val
-  | .type n => (s.slot n).type
+  | .type n => (s.slot n).got.type
+  | .got n => (s.slot n).got.known
   | .worth n => (s.slot n).worth
   | .trace n => (s.slot n).trace
   | .goal n => (s.slot n).goal
@@ -303,10 +348,13 @@ theorem fewer.trans {a b c : List Diag} (h : fewer a b) (k : fewer b c) : fewer 
   obtain ⟨f, hf, r⟩ := k e he
   exact ⟨f, hf, r.trans q⟩
 
+theorem St.Le.trans' {a b c : St} (h : St.Le a b) (k : St.Le b c) : St.Le a c :=
+  ⟨fun q x e => k.at_ q x (h.at_ q x e), fewer.trans h.reports k.reports⟩
+
 instance : Info St where
   le := St.Le
   refl _ := ⟨fun _ _ h => h, .refl _⟩
-  trans h k := ⟨fun q x e => k.at_ q x (h.at_ q x e), fewer.trans h.reports k.reports⟩
+  trans h k := h.trans' k
 
 @[inline] def St.say (s : St) (ds : List Diag) : St :=
   match ds with
@@ -417,7 +465,7 @@ theorem St.slot_put (s : St) (n m : UInt32) (x : Slot) : (s.put n x).slot m = if
 
 /-- What is known of a slot, the other knows too. -/
 structure Slot.Le (x y : Slot) : Prop where
-  type   : ∀ a, x.type = .ok a → y.type = .ok a
+  got    : Got.Le x.got y.got
   worth  : ∀ a, x.worth = .ok a → y.worth = .ok a
   trace  : ∀ a, x.trace = .ok a → y.trace = .ok a
   goal   : ∀ a, x.goal = .ok a → y.goal = .ok a
@@ -425,22 +473,32 @@ structure Slot.Le (x y : Slot) : Prop where
   callee : ∀ a, x.callee = .ok a → y.callee = .ok a
 
 theorem St.Le.slot {s t : St} (l : St.Le s t) (n : UInt32) : Slot.Le (s.slot n) (t.slot n) :=
-  ⟨l.at_ (.type n), l.at_ (.worth n), l.at_ (.trace n), l.at_ (.goal n), l.at_ (.thing n), l.at_ (.callee n)⟩
+  ⟨.of (l.at_ (.got n)), l.at_ (.worth n), l.at_ (.trace n), l.at_ (.goal n), l.at_ (.thing n), l.at_ (.callee n)⟩
 
 /-- Another type leaves the rest of a slot as it is. -/
-theorem Slot.Le.typed {x y : Slot} (k : Slot.Le x y) {a b : Known View} {p : Made a} {q : Made b} (h : ∀ t, a = .ok t → b = .ok t) :
-    Slot.Le { x with type := a, made := p } { y with type := b, made := q } :=
+theorem Slot.Le.typed {x y : Slot} (k : Slot.Le x y) {a b : Got} {p : Made a} {q : Made b} (h : Got.Le a b) :
+    Slot.Le { x with got := a, made := p } { y with got := b, made := q } :=
   ⟨h, k.worth, k.trace, k.goal, k.thing, k.callee⟩
 
 theorem St.Le.put {s t : St} (l : St.Le s t) (n : UInt32) {x y : Slot} (k : Slot.Le x y) :
     St.Le (s.put n x) (t.put n y) where
   at_ q a e := by
     cases q with
-    | type m | worth m | trace m | goal m | thing m | callee m =>
+    | type m =>
       simp only [St.at_, St.slot_put] at e ⊢
       split <;> rename_i c <;> simp only [c, ite_true, ite_false] at e
-      · first | exact k.type a e | exact k.worth a e | exact k.trace a e | exact k.goal a e | exact k.thing a e | exact k.callee a e
-      · first | exact (l.slot m).type a e | exact (l.slot m).worth a e | exact (l.slot m).trace a e
+      · exact k.got.type a e
+      · exact (l.slot m).got.type a e
+    | got m =>
+      simp only [St.at_, St.slot_put] at e ⊢
+      split <;> rename_i c <;> simp only [c, ite_true, ite_false] at e
+      · exact k.got.got a e
+      · exact (l.slot m).got.got a e
+    | worth m | trace m | goal m | thing m | callee m =>
+      simp only [St.at_, St.slot_put] at e ⊢
+      split <;> rename_i c <;> simp only [c, ite_true, ite_false] at e
+      · first | exact k.worth a e | exact k.trace a e | exact k.goal a e | exact k.thing a e | exact k.callee a e
+      · first | exact (l.slot m).worth a e | exact (l.slot m).trace a e
               | exact (l.slot m).goal a e | exact (l.slot m).thing a e | exact (l.slot m).callee a e
     | _ => exact l.at_ _ a e
   reports := l.reports
@@ -453,7 +511,7 @@ theorem St.Le.withCode {s t : St} (l : St.Le s t) (c d : Emit.Writer) :
 /-- The types of the nodes, or why one has none. -/
 def St.types (s : St) : List UInt32 → Known (List View)
   | [] => .ok []
-  | n :: ns => match (s.slot n).type, s.types ns with
+  | n :: ns => match (s.slot n).got.type, s.types ns with
     | .ok t, .ok ts => .ok (t :: ts)
     | .error r, _ => .error r
     | _, .error r => .error r
@@ -464,13 +522,14 @@ def St.vals (s : St) : (ns : List UInt32) → (ts : List View) → s.types ns = 
   | n :: ns, ts, h => by
     unfold St.types at h
     have m := (s.slot n).made
-    cases e : (s.slot n).type with
-    | error r => simp [e] at h
-    | ok t =>
+    cases e : (s.slot n).got with
+    | no r => simp [e, Got.type] at h
+    | waits a => simp [e, Got.type] at h
+    | val t =>
       cases f : s.types ns with
-      | error r => simp [e, f] at h
+      | error r => simp [e, f, Got.type] at h
       | ok us =>
-        simp only [e, f] at h
+        simp only [e, f, Got.type] at h
         rw [e] at m
         cases h
         exact m.bind fun v => (vals s ns us f).map (.cons v)
@@ -482,21 +541,21 @@ theorem St.Le.types {s t : St} (l : St.Le s t) : ∀ {ns ts}, s.types ns = .ok t
   | cons n ns ih =>
     intro ts h
     unfold St.types at h ⊢
-    cases e : (s.slot n).type with
+    cases e : (s.slot n).got.type with
     | error r => simp [e] at h
     | ok a =>
       cases f : s.types ns with
       | error r => simp [e, f] at h
       | ok as =>
         simp only [e, f] at h
-        rw [(l.slot n).type a e, ih f]
+        rw [(l.slot n).got.type a e, ih f]
         exact h
 
 namespace Step
 
 /-- What `node` leaves of a node. -/
-@[inline] def result (s : St) (n : UInt32) (t : Known View) (m : Made t) : Slot :=
-  { s.slot n with type := t, made := m }
+@[inline] def result (s : St) (n : UInt32) (g : Got) (m : Made g) : Slot :=
+  { s.slot n with got := g, made := m }
 
 section
 variable (n : UInt32) (ns : List UInt32) {α : List View → View → Type}
@@ -507,21 +566,21 @@ variable (n : UInt32) (ns : List UInt32) {α : List View → View → Type}
 @[inline] def answer (s : St) (ts : List View) (x : Known ((t : View) × α ts t) × List Diag)
     (vs : Option (Vals (ts.map TyN.ty))) : St :=
   match x with
-  | (.error r, ds) => (s.put n (result s n (.error r) ())).say ds
+  | (.error r, ds) => (s.put n (result s n (.no r) ())).say ds
   | (.ok ⟨t, a⟩, ds) =>
     match vs with
-    | none => (s.put n (result s n (.ok t) none)).say ds
+    | none => (s.put n (result s n (.val t) none)).say ds
     | some vs =>
       let (x, s) := s.emit (code ts t a vs)
-      (s.put n (result s n (.ok t) (some x))).say ds
+      (s.put n (result s n (.val t) (some x))).say ds
 
 @[inline] def nodeRun (v : DeclView) (s : St) : St :=
   match h : s.types ns with
-  | .error r => s.put n (result s n (.error r) ())
+  | .error r => s.put n (result s n (.no r) ())
   | .ok ts => answer n code s ts ((k ts).run v s) (s.vals ns ts h)
 
 theorem nodeRun_error {v : DeclView} {s : St} {r : Reason} (h : s.types ns = .error r) :
-    nodeRun n ns k code v s = s.put n (result s n (.error r) ()) := by
+    nodeRun n ns k code v s = s.put n (result s n (.no r) ()) := by
   unfold nodeRun
   split
   · rename_i q e; rw [h] at e; cases e; rfl
@@ -540,12 +599,12 @@ theorem nodeRun_ok {v : DeclView} {s : St} {ts : List View} (h : s.types ns = .o
 theorem answer_le {s t : St} (l : St.Le s t) {ts : List View} {x y : Known ((t : View) × α ts t) × List Diag}
     (vs us : Option (Vals (ts.map TyN.ty))) (h : ∀ a, x.1 = .ok a → y.1 = .ok a) (q : fewer x.2 y.2) :
     St.Le (answer n code s ts x vs) (answer n code t ts y us) := by
-  have same {a b : Known View} (p : Made a) (q : Made b) (h : ∀ x, a = .ok x → b = .ok x) :
+  have same {a b : Got} (p : Made a) (q : Made b) (h : Got.Le a b) :
       St.Le (s.put n (result s n a p)) (t.put n (result t n b q)) :=
     l.put n ((l.slot n).typed h)
   obtain ⟨x, ds⟩ := x
   obtain ⟨y, es⟩ := y
-  have fails {r : Reason} {b : Known View} : ∀ x, (Except.error r : Known View) = .ok x → b = .ok x := by simp
+  have fails {r : Reason} {b : Got} : Got.Le (.no r) b := trivial
   cases x with
   | error r =>
     cases y with
@@ -557,10 +616,10 @@ theorem answer_le {s t : St} (l : St.Le s t) {ts : List View} {x y : Known ((t :
   | ok a =>
     obtain rfl := by simpa using h a rfl
     cases vs <;> cases us
-    · exact (same _ _ fun _ h => h).say q
-    · exact ((same _ _ fun _ h => h).withCode s.code _).say q
-    · exact ((same _ _ fun _ h => h).withCode _ t.code).say q
-    · exact ((same _ _ fun _ h => h).withCode _ _).say q
+    · exact (same _ _ (.refl _)).say q
+    · exact ((same _ _ (.refl _)).withCode s.code _).say q
+    · exact ((same _ _ (.refl _)).withCode _ t.code).say q
+    · exact ((same _ _ (.refl _)).withCode _ _).say q
 
 /-- The node `n` with the operands `ns`. `k` decides on the types of the operands and gives
 the type of the node with whatever the code needs; `code` gets the operands' values, of
@@ -578,8 +637,8 @@ the other, and what the code needs can say in its type which operands it is for.
     | error r =>
       rw [nodeRun_error n ns k code h]
       -- Whatever `t` comes to, `s` knows nothing of the node and says nothing.
-      have less (b : Known View) (q : Made b) : St.Le (s.put n (result s n (.error r) ())) (t.put n (result t n b q)) :=
-        l.put n ((l.slot n).typed (by simp))
+      have less (b : Got) (q : Made b) : St.Le (s.put n (result s n (.no r) ())) (t.put n (result t n b q)) :=
+        l.put n ((l.slot n).typed trivial)
       have quiet (ds : List Diag) : fewer [] ds := fun _ h => nomatch h
       cases h' : t.types ns with
       | error r' => rw [nodeRun_error n ns k code h']; exact less _ _
@@ -598,8 +657,8 @@ end
 /-! For nodes with no operand and with two, the most frequent ones, without lists. -/
 
 /-- The node `n` gets `x`, after code was written that no key leads to. -/
-theorem done_le {s t : St} (l : St.Le s t) (n : UInt32) {x y : Known View} (p : Made x) (q : Made y) (c d : Emit.Writer)
-    (h : ∀ a, x = .ok a → y = .ok a) :
+theorem done_le {s t : St} (l : St.Le s t) (n : UInt32) {x y : Got} (p : Made x) (q : Made y) (c d : Emit.Writer)
+    (h : Got.Le x y) :
     St.Le { s.put n (result s n x p) with code := c } { t.put n (result t n y q) with code := d } :=
   St.Le.withCode (l.put n (x := result s n x p) (y := result t n y q)
     ((l.slot n).typed h)) c d
@@ -611,10 +670,10 @@ value of the type that it gave, or none. -/
 @[inline] def wrote (n : UInt32) (s : St) {α : View → Type} (x : Known ((t : View) × α t) × List Diag)
     (code : (t : View) → α t → W (Option (Val t.ty))) : St :=
   match x with
-  | (.error r, ds) => (s.put n (result s n (.error r) ())).say ds
+  | (.error r, ds) => (s.put n (result s n (.no r) ())).say ds
   | (.ok ⟨t, a⟩, ds) =>
     let (x, s) := s.emit (code t a)
-    (s.put n (result s n (.ok t) x)).say ds
+    (s.put n (result s n (.val t) x)).say ds
 
 theorem wrote_le {s t : St} (l : St.Le s t) (n : UInt32) {α : View → Type} {x y : Known ((t : View) × α t) × List Diag}
     (c d : (t : View) → α t → W (Option (Val t.ty))) (h : ∀ a, x.1 = .ok a → y.1 = .ok a) (q : fewer x.2 y.2) :
@@ -624,18 +683,18 @@ theorem wrote_le {s t : St} (l : St.Le s t) (n : UInt32) {α : View → Type} {x
   cases x with
   | error r =>
     cases y with
-    | error r' => exact (done_le l n _ _ s.code t.code (by simp)).say q
-    | ok b => exact (done_le l n _ _ s.code _ (by simp)).say q
+    | error r' => exact (done_le l n _ _ s.code t.code .none).say q
+    | ok b => exact (done_le l n _ _ s.code _ .none).say q
   | ok a =>
     obtain rfl := by simpa using h a rfl
-    exact (done_le l n _ _ _ _ fun _ h => h).say q
+    exact (done_le l n _ _ _ _ (.refl _)).say q
 
 /-- Where a state knows nothing of `n` and says nothing, the other may do anything with it. -/
 theorem less_wrote {s t : St} (l : St.Le s t) (n : UInt32) (r : Reason) {u : St}
     (h : ∃ b, ∃ q : Made b, ∃ d ds, u = St.say { t.put n (result t n b q) with code := d } ds) :
-    St.Le (s.put n (result s n (.error r) ())) u := by
+    St.Le (s.put n (result s n (.no r) ())) u := by
   obtain ⟨b, q, d, ds, rfl⟩ := h
-  exact (done_le l n (x := .error r) () q s.code d (by simp)).say (ds := []) (by intro _ h; cases h)
+  exact (done_le l n (x := .no r) () q s.code d .none).say (ds := []) (by intro _ h; cases h)
 
 theorem wrote_form (n : UInt32) (t : St) {α : View → Type} (x : Known ((t : View) × α t) × List Diag)
     (c : (t : View) → α t → W (Option (Val t.ty))) :
@@ -656,21 +715,22 @@ theorem wrote_form (n : UInt32) (t : St) {α : View → Type} (x : Known ((t : V
     (code : (a b t : View) → α a b t → Val a.ty → Val b.ty → W (Val t.ty)) : Step where
   run v s :=
     match s.slot x, s.slot y with
-    | { type := .ok a, made := p, .. }, { type := .ok b, made := q, .. } =>
+    | { got := .val a, made := p, .. }, { got := .val b, made := q, .. } =>
       wrote n s ((k a b).run v s) fun t z => match p, q with
         | some p, some q => some <$> code a b t z p q
         | _, _ => pure none
-    | { type := .error r, .. }, _ | _, { type := .error r, .. } => s.put n (result s n (.error r) ())
+    | { got := .no r, .. }, _ | _, { got := .no r, .. } => s.put n (result s n (.no r) ())
+    | _, _ => s.put n (result s n (.no (.syntax 0xFFFFFFFF)) ())
   keeps {v w s t} m l := by
-    have lx := (l.slot x).type
-    have ly := (l.slot y).type
+    have lx := (l.slot x).got
+    have ly := (l.slot y).got
     generalize s.slot x = sx at lx ⊢
     generalize s.slot y = sy at ly ⊢
     generalize t.slot x = tx at lx ⊢
     generalize t.slot y = ty at ly ⊢
-    obtain ⟨a | a, p, _, _, _⟩ := sx <;> obtain ⟨b | b, q, _, _, _⟩ := sy <;>
-      obtain ⟨a' | a', p', _, _, _⟩ := tx <;> obtain ⟨b' | b', q', _, _, _⟩ := ty <;>
-      simp only [Except.ok.injEq, forall_eq', reduceCtorEq, false_implies, implies_true] at lx ly ⊢
+    obtain ⟨a | a | a, p, _, _, _⟩ := sx <;> obtain ⟨b | b | b, q, _, _, _⟩ := sy <;>
+      obtain ⟨a' | a' | a', p', _, _, _⟩ := tx <;> obtain ⟨b' | b' | b', q', _, _, _⟩ := ty <;>
+      simp only [Got.Le] at lx ly ⊢
     all_goals first
       | exact less_wrote l n _ ⟨_, _, t.code, [], rfl⟩
       | exact less_wrote l n _ (wrote_form ..)
@@ -687,7 +747,7 @@ def _root_.Check.St.anys (s : St) : List UInt32 → List (Option Any)
   | [] => []
   | n :: ns =>
     (match s.slot n with
-      | { type := .ok t, made := m, .. } => Option.map (Sigma.mk t.ty) m
+      | { got := .val t, made := m, .. } => Option.map (Sigma.mk t.ty) m
       | _ => none) :: anys s ns
 
 /-- The values, if each has the type that is wanted of it. -/
@@ -712,62 +772,358 @@ gap in the code. -/
 /-- The place of the node `n` wants a value of this type, or has no wish. -/
 @[inline] def want (n : UInt32) (k : Judge St (Option View)) : Step :=
   put k (fun x s => s.put n { s.slot n with goal := x }) fun h l =>
-    l.put n ⟨(l.slot n).type, (l.slot n).worth, (l.slot n).trace, h, (l.slot n).thing, (l.slot n).callee⟩
+    l.put n ⟨(l.slot n).got, (l.slot n).worth, (l.slot n).trace, h, (l.slot n).thing, (l.slot n).callee⟩
 
 /-- The name or link `n` stands for this, and has no value. -/
 @[inline] def means (n : UInt32) (k : Judge St Thing) : Step :=
   put k (fun x s => s.put n { s.slot n with thing := x }) fun h l =>
-    l.put n ⟨(l.slot n).type, (l.slot n).worth, (l.slot n).trace, (l.slot n).goal, h, (l.slot n).callee⟩
+    l.put n ⟨(l.slot n).got, (l.slot n).worth, (l.slot n).trace, (l.slot n).goal, h, (l.slot n).callee⟩
 
 /-- The call `n` goes to this. -/
 @[inline] def calls (n : UInt32) (k : Judge St Callee) : Step :=
   put k (fun x s => s.put n { s.slot n with callee := x }) fun h l =>
-    l.put n ⟨(l.slot n).type, (l.slot n).worth, (l.slot n).trace, (l.slot n).goal, (l.slot n).thing, h⟩
+    l.put n ⟨(l.slot n).got, (l.slot n).worth, (l.slot n).trace, (l.slot n).goal, (l.slot n).thing, h⟩
 
 /-- Without the type of `n`, a state knows less. -/
-theorem forget_le {s t : St} (l : St.Le s t) (n : UInt32) (r : Reason) : St.Le (s.put n (result s n (.error r) ())) t where
+theorem forget_le {s t : St} (l : St.Le s t) (n : UInt32) (r : Reason) : St.Le (s.put n (result s n (.no r) ())) t where
   at_ q a e := by
     cases q with
-    | type m | worth m | trace m | goal m | thing m | callee m =>
+    | type m | got m =>
+      simp only [St.at_, St.slot_put] at e ⊢
+      split at e
+      · simp [result, Got.type, Got.known] at e
+      · first | exact (l.slot m).got.type a e | exact (l.slot m).got.got a e
+    | worth m | trace m | goal m | thing m | callee m =>
       simp only [St.at_, St.slot_put] at e ⊢
       split at e
       · rename_i c
         subst c
         first
-          | (simp [result] at e; done)
           | exact (l.slot _).worth a e | exact (l.slot _).trace a e | exact (l.slot _).goal a e | exact (l.slot _).thing a e
           | exact (l.slot _).callee a e
-      · first | exact (l.slot m).type a e | exact (l.slot m).worth a e | exact (l.slot m).trace a e
+      · first | exact (l.slot m).worth a e | exact (l.slot m).trace a e
               | exact (l.slot m).goal a e | exact (l.slot m).thing a e | exact (l.slot m).callee a e
     | _ => exact l.at_ _ a e
   reports := l.reports
 
-/-- The node becomes a value of the type that its place wants, if it wants one. `k` finds the
-way from the one to the other, and `code` goes it. -/
-@[inline] def deliver (n : UInt32) {α : View → View → Type} (k : (s t : View) → Judge St (α s t))
-    (code : (s t : View) → α s t → Val s.ty → W (Val t.ty)) : Step where
+/-- A value with the type `a` is what its place wants. One of `void` is none. -/
+def fits (a : View) : Option View → Bool
+  | none => a ≠ .void
+  | some t => a = t ∧ a ≠ .void
+
+/-- The node `n` gets the type that is decided for it: that which its place wants, or, if it
+wants none, its own. `k` finds how a shape becomes a value of the type, and `code` makes it. A
+value that has its type already stays as it is. -/
+@[inline] def deliver (n : UInt32) {α : Shape → View → Type} (k : (s : Shape) → Option View → Judge St ((t : View) × α s t))
+    (code : (s : Shape) → (t : View) → α s t → Parts s → W (Val t.ty)) : Step where
   run v s :=
-    match s.slot n with
-    | { goal := .ok none, .. } => s
-    | { goal := .ok (some t), type := .ok a, made := p, .. } =>
-      wrote n s (α := fun r => { _x : α a t // r = t }) ((do return ⟨t, ← k a t, rfl⟩ : Judge St _).run v s) fun _ ⟨x, h⟩ => match p with
-        | some p => do return some (h ▸ (← code a t x p))
+    let become (x : Shape) (p : Option (Parts x)) (goal : Option View) : St :=
+      wrote n s ((k x goal).run v s) fun t a => match p with
+        | some p => some <$> code x t a p
         | none => pure none
-    | { goal := .error r, .. } | { type := .error r, .. } => s.put n (result s n (.error r) ())
+    match s.slot n with
+    | { got := .no r, .. } | { goal := .error r, .. } => s.put n (result s n (.no r) ())
+    | { got := .waits x, made := p, goal := .ok goal, .. } => become x p goal
+    | { got := .val a, made := p, goal := .ok goal, trace, .. } =>
+      if fits a goal then s else match trace with
+        | .ok o => become (.val n a o.origin) (p.map fun v => .val v none) goal
+        | .error r => s.put n (result s n (.no r) ())
   keeps {v w s t} m l := by
     have lg := (l.slot n).goal
-    have lt := (l.slot n).type
+    have lr := (l.slot n).trace
+    have lt := (l.slot n).got
     have same := forget_le l n
-    generalize e : s.slot n = x at lg lt ⊢
-    generalize f : t.slot n = y at lg lt ⊢
-    obtain ⟨a | a, p, _, _, g | g | g, _⟩ := x <;> obtain ⟨b | b, q, _, _, h | h | h, _⟩ := y <;>
-      simp only [Except.ok.injEq, forall_eq', reduceCtorEq, false_implies, implies_true, Option.some.injEq] at lg lt ⊢
+    generalize s.slot n = x at lg lt lr ⊢
+    generalize t.slot n = y at lg lt lr ⊢
+    obtain ⟨a | a | a, p, _, o | o, g | g, _, _⟩ := x <;> obtain ⟨b | b | b, q, _, o' | o', h | h, _, _⟩ := y <;>
+      simp only [Got.Le, Except.ok.injEq, forall_eq', reduceCtorEq, false_implies, implies_true] at lg lr lt ⊢
+    all_goals (repeat' split)
     all_goals first
       | exact l
       | exact same _
       | exact less_wrote l n _ ⟨_, _, t.code, [], rfl⟩
       | exact less_wrote l n _ (wrote_form ..)
-      | (subst lt; subst lg; exact wrote_le l n _ _ (fun _ e => Judge.known _ m l e) (Judge.quiet _ m l))
+      | (subst lt; subst lg; first | contradiction | (subst lr; exact wrote_le l n _ _ (fun _ e => (k _ _).known m l e) ((k _ _).quiet m l)))
+      | (subst lt; subst lg; exact wrote_le l n _ _ (fun _ e => (k _ _).known m l e) ((k _ _).quiet m l))
+      | (subst lt; exact wrote_le l n _ _ (fun _ e => (k _ _).known m l e) ((k _ _).quiet m l))
+
+/-! ### Values that wait -/
+
+/-- What is known of the node `n` as a part of something: its shape, and what it is made of. -/
+@[inline] def _root_.Check.St.part (s : St) (n : UInt32) : Known ((x : Shape) × Option (Parts x)) :=
+  match s.slot n with
+  | { got := .no r, .. } => .error r
+  | { got := .waits x, made := p, .. } => .ok ⟨x, p⟩
+  | { got := .val t, made := v, trace := .ok o, .. } => .ok ⟨.val n t o.origin, v.map fun v => .val v none⟩
+  | { trace := .error r, .. } => .error r
+
+theorem part_le {s t : St} (l : St.Le s t) (n : UInt32) {a p} (h : s.part n = .ok ⟨a, p⟩) : ∃ q, t.part n = .ok ⟨a, q⟩ := by
+  have lt := (l.slot n).got
+  have lr := (l.slot n).trace
+  unfold St.part at h ⊢
+  generalize s.slot n = x at lt lr h
+  generalize t.slot n = y at lt lr ⊢
+  obtain ⟨a | a | a, p, _, o | o, _, _, _⟩ := x <;> obtain ⟨b | b | b, q, _, o' | o', _, _, _⟩ := y <;>
+    simp only [Got.Le, Except.ok.injEq, forall_eq', reduceCtorEq, false_implies, implies_true] at lt lr h ⊢
+  all_goals first
+    | (cases h; subst lt; subst lr; exact ⟨_, rfl⟩)
+    | (cases h; subst lt; exact ⟨_, rfl⟩)
+
+/-- The nodes as the parts of one thing. -/
+def _root_.Check.St.partsOf (s : St) : List UInt32 → Known ((xs : List Shape) × Option (PartsAll xs))
+  | [] => .ok ⟨[], some .nil⟩
+  | n :: ns => match s.part n, s.partsOf ns with
+    | .ok ⟨x, p⟩, .ok ⟨xs, ps⟩ => .ok ⟨x :: xs, match p, ps with | some p, some ps => some (.cons p ps) | _, _ => none⟩
+    | .error r, _ | _, .error r => .error r
+
+theorem partsOf_le {s t : St} (l : St.Le s t) : ∀ {ns a p}, s.partsOf ns = .ok ⟨a, p⟩ → ∃ q, t.partsOf ns = .ok ⟨a, q⟩ := by
+  intro ns
+  induction ns with
+  | nil => intro a p h; exact ⟨p, h⟩
+  | cons n ns ih =>
+    intro a p h
+    unfold St.partsOf at h ⊢
+    cases e : s.part n with
+    | error r => simp [e] at h
+    | ok x =>
+      cases f : s.partsOf ns with
+      | error r => simp [e, f] at h
+      | ok xs =>
+        obtain ⟨x, u⟩ := x
+        obtain ⟨xs, us⟩ := xs
+        obtain ⟨q, hq⟩ := part_le l n e
+        obtain ⟨qs, hqs⟩ := ih f
+        rw [e, f] at h
+        rw [hq, hqs]
+        cases h
+        exact ⟨_, rfl⟩
+
+/-- The node `n` waits for its type, as `x`. -/
+@[inline] def wait (n : UInt32) (x : Known ((x : Shape) × Option (Parts x))) (s : St) : St :=
+  match x with
+  | .error r => s.put n (result s n (.no r) ())
+  | .ok ⟨x, p⟩ => s.put n (result s n (.waits x) p)
+
+theorem wait_le {s t : St} (l : St.Le s t) (n : UInt32) {x y : Known ((x : Shape) × Option (Parts x))}
+    (more : ∀ {a p}, x = .ok ⟨a, p⟩ → ∃ q, y = .ok ⟨a, q⟩) : St.Le (wait n x s) (wait n y t) := by
+  cases x with
+  | error r => cases y <;> exact l.put n ((l.slot n).typed .none)
+  | ok a =>
+    obtain ⟨a, p⟩ := a
+    obtain ⟨q, rfl⟩ := more rfl
+    exact l.put n ((l.slot n).typed (.refl _))
+
+/-- The node `n` waits: `f` puts it together from the nodes that it is made of. -/
+@[inline] def waits (n : UInt32) (f : St → Known ((x : Shape) × Option (Parts x)))
+    (more : ∀ {s t}, St.Le s t → ∀ {a p}, f s = .ok ⟨a, p⟩ → ∃ q, f t = .ok ⟨a, q⟩) : Step where
+  run _ s := wait n (f s) s
+  keeps _ l := wait_le l n (more l)
+
+/-- `None`, whose type nothing in it tells. -/
+def nothing (n : UInt32) : Step :=
+  waits n (fun _ => .ok ⟨.none n, some .none⟩) fun {_ _} _ {_ p} h => ⟨p, h⟩
+
+/-- `n` is `mk` of the node `e`: `Some`, `Ok`, `Err`. -/
+@[inline] def wraps (n e : UInt32) (mk : Shape → Shape) (make : ∀ {x}, Parts x → Parts (mk x)) : Step :=
+  waits n (fun s => match s.part e with
+      | .error r => .error r
+      | .ok ⟨x, p⟩ => .ok ⟨mk x, p.map make⟩) <| by
+    intro s t l a p h
+    cases f : s.part e with
+    | error r => simp [f] at h
+    | ok x =>
+      obtain ⟨x, u⟩ := x
+      obtain ⟨q, hq⟩ := part_le l e f
+      rw [f] at h
+      cases h
+      exact ⟨q.map make, by rw [hq]⟩
+
+/-- All that is known of the node `e` is known of `n` too: `(e)`. What its place wants stays. -/
+def same (n e : UInt32) : Step where
+  run _ s := s.put n { s.slot e with goal := (s.slot n).goal }
+  keeps _ l := l.put n { l.slot e with goal := (l.slot n).goal }
+
+/-- `[a, b]`. -/
+def array (n : UInt32) (es : List UInt32) : Step :=
+  waits n (fun s => match s.partsOf es with
+      | .error r => .error r
+      | .ok ⟨xs, ps⟩ => .ok ⟨.array n xs, ps.map .array⟩) <| by
+    intro s t l a p h
+    cases f : s.partsOf es with
+    | error r => simp [f] at h
+    | ok x =>
+      obtain ⟨x, u⟩ := x
+      obtain ⟨q, hq⟩ := partsOf_le l f
+      rw [f] at h
+      cases h
+      exact ⟨q.map .array, by rw [hq]⟩
+
+/-- `{k: v}`. -/
+def dict (n : UInt32) (ks vs : List UInt32) : Step :=
+  waits n (fun s => match s.partsOf ks, s.partsOf vs with
+      | .ok ⟨xs, ps⟩, .ok ⟨ys, qs⟩ => .ok ⟨.dict n xs ys, match ps, qs with | some ps, some qs => some (.dict ps qs) | _, _ => none⟩
+      | .error r, _ | _, .error r => .error r) <| by
+    intro s t l a p h
+    cases f : s.partsOf ks with
+    | error r => simp [f] at h
+    | ok x =>
+      cases g : s.partsOf vs with
+      | error r => simp [f, g] at h
+      | ok y =>
+        obtain ⟨x, u⟩ := x
+        obtain ⟨y, w⟩ := y
+        obtain ⟨q, hq⟩ := partsOf_le l f
+        obtain ⟨q', hq'⟩ := partsOf_le l g
+        rw [f, g] at h
+        cases h
+        exact ⟨_, by rw [hq, hq']⟩
+
+/-- The value of `n` has just been worked out, and what becomes of it, once its type is
+decided, is written here (`Mark`). A literal needs no place. -/
+def markRun (n : UInt32) (s : St) : St :=
+  match s.slot n with
+  | { got := .val t, made := v, trace := .ok o, .. } =>
+    let (p, s) := s.emit fun w => match v with
+      | none => (none, w)
+      | some v => if v.x.atom matches .lit _ then (some (.val v none), w) else
+        let (spot, w) := Check.mark w
+        (some (.val v (some spot)), w)
+    s.put n (result s n (.waits (.val n t o.origin)) p)
+  | { got := .val _, trace := .error r, .. } => s.put n (result s n (.no r) ())
+  | _ => s
+
+theorem markRun_val {n : UInt32} {s : St} {t : View} {o : Trace} (h : (s.slot n).got = .val t) (k : (s.slot n).trace = .ok o) :
+    ∃ p d, markRun n s = { s.put n (result s n (.waits (.val n t o.origin)) p) with code := d } := by
+  unfold markRun
+  generalize s.slot n = x at h k ⊢
+  obtain ⟨g, m, w, tr, go, th, ca⟩ := x
+  subst h; subst k
+  exact ⟨_, _, rfl⟩
+
+theorem markRun_error {n : UInt32} {s : St} {t : View} {r : Reason} (h : (s.slot n).got = .val t) (k : (s.slot n).trace = .error r) :
+    markRun n s = s.put n (result s n (.no r) ()) := by
+  unfold markRun
+  generalize s.slot n = x at h k ⊢
+  obtain ⟨g, m, w, tr, go, th, ca⟩ := x
+  subst h; subst k
+  rfl
+
+theorem markRun_else {n : UInt32} {s : St} (h : ∀ t, (s.slot n).got ≠ .val t) : markRun n s = s := by
+  unfold markRun
+  generalize s.slot n = x at h ⊢
+  obtain ⟨g, m, w, tr, go, th, ca⟩ := x
+  cases g with
+  | val t => exact absurd rfl (h t)
+  | _ => rfl
+
+/-- Where nothing is known of `n`, saying so changes nothing. -/
+theorem still_less {s : St} {n : UInt32} {r : Reason} (h : (s.slot n).got = .no r) : St.Le s (s.put n (result s n (.no r) ())) where
+  at_ q a e := by
+    cases q with
+    | type m | got m | worth m | trace m | goal m | thing m | callee m =>
+      simp only [St.at_, St.slot_put] at e ⊢
+      split
+      · rename_i c
+        subst c
+        first | exact e | (rw [h] at e; exact e)
+      · exact e
+    | _ => exact e
+  reports := .refl _
+
+/-- The value of `n` has just been worked out, and what becomes of it, once its type is
+decided, is written here (`Mark`). -/
+def mark (n : UInt32) : Step where
+  run _ s := markRun n s
+  keeps {v w s t} _ l := by
+    have lt := (l.slot n).got
+    have lr := (l.slot n).trace
+    cases e : (s.slot n).got with
+    | no r =>
+      rw [markRun_else (s := s) (by simp [e])]
+      refine St.Le.trans' (still_less e) ?_
+      cases f : (t.slot n).got with
+      | val b =>
+        cases g : (t.slot n).trace with
+        | ok o => obtain ⟨p, d, h⟩ := markRun_val f g; rw [h]; exact less_wrote l n _ ⟨_, _, d, [], rfl⟩
+        | error r' => rw [markRun_error f g]; exact less_wrote l n _ ⟨_, _, t.code, [], rfl⟩
+      | _ => rw [markRun_else (by simp [f])]; exact forget_le l n _
+    | waits a =>
+      rw [e] at lt
+      rw [markRun_else (s := s) (by simp [e]), markRun_else (s := t) (by intro b f; rw [f] at lt; exact lt)]
+      exact l
+    | val a =>
+      rw [e] at lt
+      cases f : (t.slot n).got with
+      | no r | waits b => rw [f] at lt; exact lt.elim
+      | val b =>
+        rw [f] at lt
+        obtain rfl : a = b := lt
+        cases g : (s.slot n).trace with
+        | ok o =>
+          obtain ⟨p, d, h⟩ := markRun_val e g
+          obtain ⟨p', d', h'⟩ := markRun_val f (lr _ g)
+          rw [h, h']
+          exact done_le l n _ _ d d' (.refl _)
+        | error r =>
+          rw [markRun_error e g]
+          cases g' : (t.slot n).trace with
+          | ok o => obtain ⟨p, d, h⟩ := markRun_val f g'; rw [h]; exact less_wrote l n _ ⟨_, _, d, [], rfl⟩
+          | error r' => rw [markRun_error f g']; exact less_wrote l n _ ⟨_, _, t.code, [], rfl⟩
+
+theorem _root_.Check.St.Le.emit {s t : St} (l : St.Le s t) {β γ : Type} (m : W β) (k : W γ) : St.Le (s.emit m).2 (t.emit k).2 :=
+  l.withCode _ _
+
+/-- `m` on the flow of `from_`, in a block that stays open. -/
+@[inline] def arm (m : Step) (v : DeclView) (from_ s : St) : Opened × St :=
+  let (outer, s) := (s.withFlow from_.flow).emit (·.start)
+  (m.run v s).emit (openArm outer from_.code.epoch)
+
+theorem arm_le {v w : DeclView} (h : v.Mends w) (m : Step) {f g s t : St} (k : St.Le f g) (l : St.Le s t) :
+    St.Le (arm m v f s).2 (arm m w g t).2 :=
+  (m.keeps h ((l.flow k).emit (·.start) (·.start))).emit
+    (openArm ((s.withFlow f.flow).emit (·.start)).1 f.code.epoch) (openArm ((t.withFlow g.flow).emit (·.start)).1 g.code.epoch)
+
+/-- What is known of `x if c else y`, by its arms. -/
+def choice (n c x y : UInt32) (yes no : Opened) (spot : Mark) (s : St) : Known ((x : Shape) × Option (Parts x)) :=
+  match s.part x, s.part y with
+  | .ok ⟨x, p⟩, .ok ⟨y, q⟩ => .ok ⟨.cond n x y, do return .cond (← test) yes (← p) no (← q) spot⟩
+  | .error r, _ | _, .error r => .error r
+where
+  test : Option (Val (.builtin .bool)) :=
+    match s.slot c with
+    | { got := .val _, made := some v, .. } => v.checked _
+    | _ => none
+
+theorem choice_le {s t : St} (l : St.Le s t) {n c x y : UInt32} (yes no yes' no' : Opened) (m m' : Mark) {a p}
+    (h : choice n c x y yes no m s = .ok ⟨a, p⟩) : ∃ q, choice n c x y yes' no' m' t = .ok ⟨a, q⟩ := by
+  unfold choice at h ⊢
+  cases f : s.part x with
+  | error r => simp [f] at h
+  | ok i =>
+    cases g : s.part y with
+    | error r => simp [f, g] at h
+    | ok j =>
+      obtain ⟨i, u⟩ := i
+      obtain ⟨j, u'⟩ := j
+      obtain ⟨q, hq⟩ := part_le l x f
+      obtain ⟨q', hq'⟩ := part_le l y g
+      rw [f, g] at h
+      rw [hq, hq']
+      cases h
+      exact ⟨_, rfl⟩
+
+/-- `x if c else y`. The condition has run. `a` works `x` out and `b` works `y` out, each on
+the flow from there, which goes on behind both: no expression assigns to a local. The arms stay
+open until the type of the whole is decided. -/
+def either (n c x y : UInt32) (a b : Step) : Step where
+  run v s₀ :=
+    let (yes, s) := arm a v s₀ s₀
+    let (no, s) := arm b v s₀ s
+    let (spot, s) := (s.withFlow s₀.flow).emit Check.mark
+    wait n (choice n c x y yes no spot s) s
+  keeps m l :=
+    have ls := ((arm_le m b l (arm_le m a l l)).flow l).emit Check.mark Check.mark
+    wait_le ls n (choice_le ls _ _ _ _ _ _)
 
 /-- The reports of a step, as a call gives them back. -/
 def move (m : Step) : Move St where

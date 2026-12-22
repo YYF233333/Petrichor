@@ -197,8 +197,26 @@ where
     | .val _ t :: gs => if gs.all fun g => match g with | .val _ u => u == t | _ => false then some t else none
     | _ => none
 
+mutual
+
+/-- Every part has a value; a call of a function that gives nothing has none (§3.1.1). -/
+def valued (w : Where) : Shape → Judge St Unit
+  | .val n t _ => if t = .void then .refuse .noValue (w.at_ n) else pure ()
+  | .none _ => pure ()
+  | .some _ s | .ok _ s | .err _ s => valued w s
+  | .array _ es => valuedAll w es
+  | .dict _ ks vs => do let _ ← .both (valuedAll w ks) (valuedAll w vs)
+  | .cond _ a b => do let _ ← .both (valued w a) (valued w b)
+
+def valuedAll (w : Where) : List Shape → Judge St Unit
+  | [] => pure ()
+  | s :: ss => do let _ ← .both (valued w s) (valuedAll w ss)
+
+end
+
 /-- The type of `ss` together, or the error at the node `n`. -/
 def together (w : Where) (n : UInt32) (ss : List Shape) : Judge St Ty := do
+  valuedAll w ss
   match ← commonOf w.Δ ss with
   | some t => return t
   | none =>
@@ -221,6 +239,7 @@ mutual
 its own. -/
 def fit (w : Where) : (s : Shape) → (t : Ty) → Judge St (Build s t)
   | .val n s o, t => do
+    if s = .void then .refuse .noValue (w.at_ n)
     match ← convert { origin := o, at_ := w.at_ n, Δ := w.Δ, is := s.ty, wants := t } s.ty t with
     | some h => return .val h
     | none => .refuse (.mismatch s.ty t) (w.at_ n)
@@ -369,5 +388,115 @@ def BuildAll.run (N : Names) (loc : UInt32 → Loc) : {ss : List Shape} → {t :
     return x :: (← bs.run N loc ps)
 
 end
+
+/-! ## The names of signals
+
+A type that a place wants has its names. One that is found from the sources keeps those that
+all sources give (§3.2.4, `Hier.named`). A part that is missing gives no names and takes none
+away: in `Ok(left) if c else Err(right)` each arm of the `Result` has one source. -/
+
+mutual
+
+/-- The names of a signal's parameters stand in it; with `inClass`, in an argument of a class
+or an interface. -/
+def namesIn (inClass : Bool) : View → Bool
+  | .void | .variant | .builtin _ | .param _ => false
+  | .signal names ts => (!inClass && names.isSome) || namesInAny inClass ts
+  | .cls _ ts | .iface _ ts => namesInAny false ts
+  | .struct_ _ ts | .enum_ _ ts | .record _ ts => namesInAny inClass ts
+  | .packedScene t | .option t | .task t | .settled t | .array t => namesIn inClass t
+  | .result a b | .dict a b => namesIn inClass a || namesIn inClass b
+  | .func _ ps qs none r => namesInAny inClass ps || namesInAny inClass qs || namesIn inClass r
+  | .func _ ps qs (some t) r => namesInAny inClass ps || namesInAny inClass qs || namesIn inClass t || namesIn inClass r
+
+def namesInAny (inClass : Bool) : List View → Bool
+  | [] => false
+  | t :: ts => namesIn inClass t || namesInAny inClass ts
+
+end
+
+/-- `s` without its conditions. -/
+def Shape.arms : Shape → List Shape
+  | .cond _ a b => a.arms ++ b.arms
+  | s => [s]
+
+/-- A hierarchy with nothing in it. `Hier.named` asks one only for what is above a class. -/
+private def flat : Hier where
+  objectId := 0
+  refCountedId := 0
+  resourceId := 0
+  packedSceneId := 0
+  nodeId := 0
+  conversionErrorId := default
+  cancelReasonId := default
+  positional _ := 0
+  cls? _ := none
+  iface? _ := none
+  struct? _ := none
+  enum? _ := none
+  engineEnum? _ _ := none
+  fieldTy? _ _ := none
+  caseNumber? _ _ := none
+  memberNames _ := []
+  member? _ _ := none
+  declCount _ := 0
+
+/-- `t`, with the names that `ss` give together. `none` if they have to be looked for in the
+bases of a class, as those of a `Box[Signal[int]]` that becomes a `Base[Signal[int]]`. -/
+def viewOf : Ty → List Shape → Option View
+  | .option t, ss => do return .option <| ← viewOf t <| (ss.flatMap Shape.arms).flatMap fun
+    | .none _ => []
+    | .some _ s => [s]
+    | .val n (.option u) o => [.val n u o]
+    | s => [s]
+  | .array t, ss => do return .array <| ← viewOf t <| (ss.flatMap Shape.arms).flatMap fun
+    | .array _ es => es
+    | .val n (.array u) o => [.val n u o]
+    | _ => []
+  | .result a b, ss => do
+    let arms := ss.flatMap Shape.arms
+    return .result (← viewOf a <| arms.flatMap fun | .ok _ s => [s] | .val n (.result u _) o => [.val n u o] | _ => [])
+      (← viewOf b <| arms.flatMap fun | .err _ s => [s] | .val n (.result _ u) o => [.val n u o] | _ => [])
+  | .dict a b, ss => do
+    let arms := ss.flatMap Shape.arms
+    return .dict (← viewOf a <| arms.flatMap fun | .dict _ ks _ => ks | .val n (.dict u _) o => [.val n u o] | _ => [])
+      (← viewOf b <| arms.flatMap fun | .dict _ _ vs => vs | .val n (.dict _ u) o => [.val n u o] | _ => [])
+  | t, ss =>
+    let views := (ss.flatMap Shape.arms).filterMap fun | .val _ u _ => some u | _ => none
+    if views.any fun u => namesIn true u && u.ty ≠ t then none else some (flat.named views t)
+
+mutual
+
+def Shape.named : Shape → Bool
+  | .val _ t _ => namesIn false t
+  | .none _ => false
+  | .some _ s | .ok _ s | .err _ s => s.named
+  | .array _ es => Shape.anyNamed es
+  | .dict _ ks vs => Shape.anyNamed ks || Shape.anyNamed vs
+  | .cond _ a b => a.named || b.named
+
+def Shape.anyNamed : List Shape → Bool
+  | [] => false
+  | s :: ss => s.named || Shape.anyNamed ss
+
+end
+
+/-! ## The steps -/
+
+/-- How the node `n` becomes a value: of the type that its place wants, or of its own. -/
+def decide (w : Where) : (s : Shape) → Option View → Judge St ((t : View) × Build s t.ty)
+  | s, some t => return ⟨t, ← fit w s t.ty⟩
+  | s, none => do
+    let t ← together w s.at_ [s]
+    let t ← if s.named then match viewOf t [s] with
+        | some t => pure t
+        | none => unwritten "goals" (w.at_ s.at_)
+      else pure t.unnamed
+    return ⟨t, ← fit w s t.ty⟩
+
+/-- The node `n` has been worked out, and here its value is wanted. If its place wants a type
+(`Step.want`), it becomes one of that. -/
+def Step.value (w : Where) (N : Names) (loc : UInt32 → Loc) (n : UInt32) : Step :=
+  .deliver n (α := fun s t => Build s t.ty) (decide w) fun _ _ b p => b.run N loc p
 
 end Check
