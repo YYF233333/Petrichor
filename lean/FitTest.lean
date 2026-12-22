@@ -5,7 +5,8 @@ import CoreE.Lower
 /-
 `Check.Fit` beside `checkE` on the programs of tests/core-e: what the invariant accepts,
 `checkE` has to accept. The programs of `pending` have forms that `checkE` does not take
-yet; the invariant has to accept them. The exceptions are listed, each with its reason,
+yet; the invariant has to accept them. Those of `fit` are small ones for single rules: it
+accepts `yes-*` and refuses `no-*`. The exceptions are listed, each with its reason,
 and one that is none any more fails.
 -/
 
@@ -35,7 +36,7 @@ def main (args : List String) : IO UInt32 := do
   let mut met : List String := []
   let all ← if args.isEmpty then do
       let now := (← files dir) ++ (← files (dir / "reject"))
-      pure (now.map (·, false) ++ (← files (dir / "pending")).map (·, true))
+      pure (now.map (·, false) ++ ((← files (dir / "pending")) ++ (← files (dir / "fit"))).map (·, true))
     else pure (args.toArray.map fun a => (System.FilePath.mk a, true))
   for (f, pending) in all do
     let name := f.fileName.getD ""
@@ -44,9 +45,10 @@ def main (args : List String) : IO UInt32 := do
     | .ok p =>
       seen := seen + 1
       -- `checkE` takes a class to carry a holding if Σ has a request that releases it.
-      let fits := program p fun e => if pending then owns p.sigma (typeParams p.sigma e) 8 else p.sigma.owns
+      let classes := pending && !p.sigma.requests.any fun r => r.name == "release"
+      let fits := program p fun e => if classes then owns p.sigma (typeParams p.sigma e) 8 else p.sigma.owns
       let theirs := checkE p
-      let agrees := if pending then fits.isOk else fits.isOk == theirs.isOk
+      let agrees := if pending then fits.isOk != name.startsWith "no-" else fits.isOk == theirs.isOk
       let known := (differ.lookup name).isSome && args.isEmpty
       if known then met := name :: met
       if agrees == known then

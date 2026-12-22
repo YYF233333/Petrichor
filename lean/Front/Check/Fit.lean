@@ -304,27 +304,31 @@ def sig (o : Op) (n : Nat) : Option Sig :=
   | .rep t => some { args := List.replicate n .any, result := [.id (cx.p.tyIdOf (.named "Type" #[t]))] }
   | .make .. | .field _ | .borrow | .view _ | .value => none
 
-/-- Takes the holdings of the operands that move, and says whether each fits its place. -/
-def operands (p : Program) (h : Here) (what : String) : List (Way × V) → M (List (Nat × Hold))
-  | [] => pure h.holds
-  | (w, v) :: rest => do
-    let holds ← operands p h what rest
-    match w with
-    | .any => return holds
-    | .lend t | .locate t =>
-      let unowned := match w, v.ty, t with
-        | .locate _, .id u, .id t => p.types[u.toNat]? == some (.named "Unowned" #[t])
-        | _, _, _ => false
-      need (v.ty == t || v.ty == .ref t || unowned) s!"{what}: an operand has another type"
-      need (alive holds h.epoch v) s!"{what}: lends a value that it also takes"
-      return holds
-    | .take t =>
-      need (v.ty == t) s!"{what}: an operand has another type"
-      match v.hold with
-      | none => return holds
-      | some x =>
-        need (holds.any (·.2 == x)) s!"{what}: takes a value twice"
-        return holds.filter (·.2 != x)
+/-- Whether the operand has the type of its place. -/
+def fitsPlace (p : Program) : Way → V → Bool
+  | .any, _ => true
+  | .take t, v => v.ty == t
+  | .lend t, v => v.ty == t || v.ty == .ref t
+  | .locate t, v => v.ty == t || v.ty == .ref t ||
+    match v.ty, t with
+    | .id u, .id t => p.types[u.toNat]? == some (.named "Unowned" #[t])
+    | _, _ => false
+
+/-- What the operation takes. -/
+def Way.taken : Way → V → Option Hold
+  | .take _, v => v.hold
+  | _, _ => none
+
+/-- The holdings that are left when the operands have gone to their places. All that the
+operation takes goes first, wherever it stands: what it does not take has to be there
+still, and what a borrow or an `Unowned[C]` rests on. -/
+def operands (p : Program) (h : Here) (what : String) (vs : List (Way × V)) : M (List (Nat × Hold)) := do
+  need (vs.all fun (w, v) => fitsPlace p w v) s!"{what}: an operand has another type"
+  let taken := vs.filterMap fun (w, v) => w.taken v
+  need (taken.eraseDups.length == taken.length && taken.all fun x => h.holds.any (·.2 == x)) s!"{what}: takes a value twice"
+  let holds := h.holds.filter fun (_, x) => !taken.contains x
+  need (vs.all fun (w, v) => (w.taken v).isSome || alive holds h.epoch v) s!"{what}: lends a value that it also takes"
+  return holds
 
 /-- The request that raises the error `k`, which needs no check itself. -/
 def raiser (k : String) : Bool := cx.p.requests.any fun r => r.fails == some k && r.pres.isEmpty
@@ -371,6 +375,12 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
     -- Of two classes the table tells. For the rest it is `Sub` that has to hold.
     let cls (t : TyId) := (cx.p.className t).isSome
     if let some u := v.ty.row? then need (!(cls u && cls t) || cx.p.sub u t) s!"{what}: the type is not above"
+    -- The receiver of a method (§8.2.1): it has no holding, and rests on that of `v`, or on
+    -- what lends `v`.
+    let receiver : Bool := match v.ty.row? with
+      | some u => cx.p.types[t.toNat]? == some (.named "Unowned" #[u])
+      | none => false
+    if receiver then return some ([val (cx.t t) none (lenderOf v)], h.holds, h.epoch)
     match v.ty with
     | .ref _ => return some ([{ v with ty := .ref (cx.t t) }], h.holds, h.epoch)
     | _ =>
@@ -378,13 +388,7 @@ def exec (h : Here) (o : Op) (vs : List V) : M Out := do
         let n ← fresh
         return some ([val (cx.t t) (some n)], inPlace h h.holds v.hold [n], h.epoch)
       else
-        -- §8.2.1 lets a held value go only to a type that carries a holding. The receiver
-        -- of a method is made in this way all the same (tests/core-e/pending/dispatch.e):
-        -- `x` keeps its holding, and the `Unowned[C]` has none.
-        let receiver := match v.ty with
-          | .id u => cx.p.types[t.toNat]? == some (.named "Unowned" #[u])
-          | _ => false
-        need (!cx.owns v.ty || receiver) s!"{what}: a value with a holding as a type that carries none"
+        need (!cx.owns v.ty) s!"{what}: a value with a holding as a type that carries none"
         return some ([val (cx.t t)], h.holds, h.epoch)
   | .make t tag =>
     -- A `Seg[W]` has as many parts as it is given.
