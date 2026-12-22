@@ -198,6 +198,7 @@ inductive OneFor (H : Hier) (Δ : Env) (ks : List MemberKind) : Prop where
   | signal (ps : List Ty) : (∀ k ∈ ks, k = .signal ps) → OneFor H Δ ks
   /-- Some property is writable, so the new one has its type. -/
   | writable (t : Ty) :
+      (∃ r v, .prop r (some v) ∈ ks) →
       (∀ k ∈ ks, ∃ r w, k = .prop r w ∧ Keeps H Δ t r ∧ ∀ v, w = some v → r = t ∧ v = t) →
       OneFor H Δ ks
   | readonly (rs : List Ty) :

@@ -168,8 +168,8 @@ theorem OneFor.with {ks : List MemberKind} (h : OneFor H Δ ks) : OneFor (H.with
   cases h with
   | unknown h => exact .unknown h
   | signal ps h => exact .signal ps h
-  | writable t h =>
-    exact .writable t fun k m => by obtain ⟨r, w, e, a, b⟩ := h k m; exact ⟨r, w, e, a.with, b⟩
+  | writable t e h =>
+    exact .writable t e fun k m => by obtain ⟨r, w, e, a, b⟩ := h k m; exact ⟨r, w, e, a.with, b⟩
   | readonly rs e h => exact .readonly rs e h.with
   | method ms n Γ e l s h => exact .method ms n Γ e l s.with h.with
 

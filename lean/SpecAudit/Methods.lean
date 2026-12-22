@@ -19,7 +19,7 @@ theorem oneFor_methods {G : Hier} {Δ : Env} {ks : List MemberKind} (h : OneFor 
   cases h with
   | unknown h => exact absurd h un
   | signal ps h => cases h _ m
-  | writable t h => obtain ⟨_, _, e, _⟩ := h _ m; cases e
+  | writable t _ h => obtain ⟨_, _, e, _⟩ := h _ m; cases e
   | readonly rs e => subst e; simp at m
   | method ms n Γ e l s w => exact ⟨ms, n, Γ, e, l, s, w⟩
 
