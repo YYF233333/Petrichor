@@ -1,0 +1,126 @@
+=== hidden.pet
+# §2.4 point 3: a public declaration gives away no type that its users cannot name.
+class_name Hidden
+class Priv:
+	pub class Inner:
+		pass
+pub class Pub:
+	class Deep:
+		pass
+	pub class Open:
+		pass
+struct PrivS:
+	var x: int
+pub var a: Priv #! leaks
+pub var b: Pub
+pub var c: Pub.Deep #! leaks
+pub var d: Pub.Open
+pub var e: Priv.Inner #! leaks
+pub var f: Array[PrivS] #! leaks
+var g: Priv
+pub var h := Priv.new() #! leaks
+pub func i(x: Priv, y: int) -> PrivS: #! leaks, leaks
+func j(x: Priv) -> PrivS:
+pub signal k(x: Priv) #! leaks
+pub const L = Priv #! leaks
+const M = Priv
+pub var n: M #! leaks
+pub const O = Pub
+pub func p[T: Priv](x: T): #! leaks
+pub struct Q:
+	var x: Priv #! leaks
+	func f() -> Priv: #! leaks
+struct R:
+	var x: Priv
+pub interface S:
+	var x: Priv #! leaks
+	func f(x: Priv) #! leaks
+pub enum T { A(x: Priv), B(y: int) } #! leaks
+interface U:
+	pass
+pub interface V extends U: #! leaks
+	pass
+# Whoever can name W can name Priv too, but not what only W has.
+class W:
+	class OfW:
+		pass
+	pub var a: Priv
+	pub var b: OfW #! leaks
+	pub func c() -> W:
+pub class X extends Priv:
+	func over(x: int):
+pub class Y extends W:
+	pub var z: OfW #! leaks
+pub var err: ConversionError
+pub var node: Node
+class Base:
+	pub func shown() -> Pub:
+class Below extends Base:
+	func shown() -> Pub:
+=== shown.pet
+class_name Shown
+pub var a: Hidden
+var b: Hidden.Pub
+=== twice.pet
+# §2.3 point 7: an alias in `extends` names what it names elsewhere.
+class_name Twice
+class Kind:
+	pass
+class Base:
+	class Kind:
+		pass
+	class Item extends Node:
+		pass
+class A extends Which:
+	const Which = Base
+class B extends Alias:
+	const Alias = Base
+	const Other = Kind
+class C extends Of[Kind]:
+	const Same = Kind
+class Of[T]:
+	pass
+# What `extends Named` finds is the Holder outside, and in the class it is the inherited one.
+class Holder:
+	class Holder:
+		pass
+class D extends Named:
+	const Named = Holder #! two_meanings
+=== accessors.pet
+# §2.2 point 4: accessors that name a method.
+class_name Accessors
+var a: int: get = get_a, set = set_a
+func get_a() -> int:
+func set_a(x: int):
+var b: int: get = missing #! undeclared
+var c: int: get = a #! undeclared
+var d: int: get = get_text #! signature
+func get_text() -> String:
+var e: int: set = set_text #! signature
+func set_text(x: String):
+var f: int: get = slow
+async func slow() -> int: #! modifier
+static var g: int: get = get_a #! modifier
+var h: int: get = shared #! modifier
+static func shared() -> int:
+static var i: int: get = shared
+var j: Node: get = get_button, set = set_node
+func get_button() -> Button:
+func set_node(x: Node, more: int = 1):
+var k: int: set = set_wide #! signature
+func set_wide(x: Variant):
+var l: Missing: get = get_text #! undeclared
+class Above:
+	func read() -> int:
+	async func late() -> int:
+class Below extends Above:
+	var x: int: get = read
+	var y: int: get = late #! modifier
+class Box[T]:
+	func read() -> T:
+class IntBox extends Box[int]:
+	var x: int: get = read
+	var y: String: get = read #! signature
+class Reader extends Node:
+	var x: Node?: get = get_parent
+	var y: Node: get = get_parent #! signature

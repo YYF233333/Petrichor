@@ -174,24 +174,39 @@ def constraints_2_7_3_1 (d : DeclId) (Δ : Env) (h : Head) : J σ Unit :=
 
 /-! ## A declaration -/
 
-/-- Every type that the head of `d` writes. The initializer of a constant is one if the constant
-names a type (§2.3.7), and stands in a tree of its own. Then `named`. -/
-def written (d : DeclId) (e : Decl) (h : Head) (pre : NameId) (named : Bool) : List (Spelt × Written) :=
-  let at_ (i : Item) (w : Written) : Spelt × Written := (⟨.decl d, .item i, { decl := d }, .types⟩, w)
-  (DeclView.writtenBounds h.typeParams).flatten.map (at_ (.params d)) ++
-  (DeclView.writtenBase h.extends_).toList.map
-    (fun w => (⟨.decl d, .item (.base d), { decl := d, under := some d }, .types⟩, w)) ++
-  (Written.ofTypes h.interfaces).map (at_ (if e.kind == .iface then .iface d else .cls d)) ++
+/-! Every type that the head of `d` writes, with where it is written. -/
+
+def writtenBounds (d : DeclId) (h : Head) : List (Spelt × Written) :=
+  (DeclView.writtenBounds h.typeParams).flatten.map fun w => (⟨.decl d, .item (.params d), { decl := d }, .types⟩, w)
+
+def writtenBase (d : DeclId) (h : Head) : List (Spelt × Written) :=
+  (DeclView.writtenBase h.extends_).toList.map fun w =>
+    (⟨.decl d, .item (.base d), { decl := d, under := some d }, .types⟩, w)
+
+/-- Of a class those after `implements`, of an interface those after `extends`. -/
+def writtenIfaces (d : DeclId) (e : Decl) (h : Head) : List (Spelt × Written) :=
+  let i : Item := if e.kind == .iface then .iface d else .cls d
+  (Written.ofTypes h.interfaces).map fun w => (⟨.decl d, .item i, { decl := d }, .types⟩, w)
+
+/-- The type of each part. The initializer of a constant is one if the constant names a type
+(§2.3.7), and stands in a tree of its own. Then `named`. -/
+def writtenParts (d : DeclId) (e : Decl) (h : Head) (pre : NameId) (named : Bool) : List (Spelt × Written) :=
   (e.parts.zip h.types).filterMap fun
-    | (p, .written t) => some (at_ (.type d p) (.ofType t))
+    | (p, .written t) => some (⟨.decl d, .item (.type d p), { decl := d }, .types⟩, .ofType t)
     | (_, .inferred x) =>
       if named then some (⟨.body ⟨d, .init⟩, .item (.alias d none), { decl := d }, .all⟩, .ofExpr pre x) else none
     | _ => none
 
+def written (d : DeclId) (e : Decl) (h : Head) (pre : NameId) (named : Bool) : List (Spelt × Written) :=
+  writtenBounds d h ++ writtenBase d h ++ writtenIfaces d e h ++ writtenParts d e h pre named
+
+/-- The constant `d` names a type. -/
+def isAlias (d : DeclId) (e : Decl) : J σ Bool := if e.kind == .const then isType d e else pure false
+
 /-- What is wrong with the constraints in the head of `d`. -/
 def heads (d : DeclId) (e : Decl) (h : Head) : J σ Unit := do
   let Δ ← scopeEnv d
-  let named ← (if e.kind == .const && !e.typed then isType d e else pure false : J σ Bool)
+  let named ← isAlias d e
   .each <| constraints_2_7_3_1 d Δ h ::
     (written d e h (← .fact (.name "preload")) named).flatMap fun (at_, w) => (applied w).map fun (of, args) =>
       argsMeet_2_7_2_1 at_ Δ of args
@@ -211,7 +226,10 @@ def lawful (v : DeclView) : DeclView where
 /-- Why the answer for `d` is no though its own head breaks nothing: something in it has an
 error, or an alias that it names or one of its parts is not legal. -/
 def notLegal (v : DeclView) (d : DeclId) (e : Decl) (h : Head) : List Reason :=
-  let failed := (e.parts.map (Item.type d) ++ (match e.kind with | .cls => [.cls d] | .iface => [.iface d] | _ => [])).filter
+  let failed := (e.parts.map (Item.type d) ++ (match e.kind with
+      | .cls => [.cls d] | .iface => [.iface d]
+      | .case => if (e.parent.bind v.decl?).any (·.payload) then [] else [.const d]
+      | _ => [])).filter
     fun i => i.failed (v.item i)
   failed.map .item ++
   ((written d e h (v.name "preload") (v.aliased d e).isSome).filterMap fun (at_, w) =>
