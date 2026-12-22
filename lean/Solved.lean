@@ -12,9 +12,10 @@ import Problems.Table.Shape
 import Problems.Table.Round
 import Problems.Table.Facts
 import Problems.Table.Names
+import Problems.Table.Convert
 
 /-
-The problems that are solved. The default build checks their goals and tables
-through this module. When one of the others is solved, it goes here with its
+The problems that are solved, and tables of examples for what has no problem. The
+default build checks their goals and tables through this module. When one of the others is solved, it goes here with its
 table, and out of the exceptions in tools/check_lean_modules.py.
 -/
