@@ -17,6 +17,7 @@ EXCEPT = {
     "AdmitMain": PROGRAM,
     "KTrace": PROGRAM,
     "Ops.Gen": PROGRAM,
+    "SyntaxCheck": PROGRAM,
     **{f"Problems.{m}": OPEN for m in (
         "P43", "Table.Meet", "P44", "Table.Conv", "P45", "Table.Common", "P49", "Table.Wf")},
 }

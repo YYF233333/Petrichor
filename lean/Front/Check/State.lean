@@ -514,6 +514,85 @@ the other, and what the code needs can say in its type which operands it is for.
 
 end
 
+/-! For nodes with no operand and with two, the most frequent ones, without lists. -/
+
+/-- The node `n` gets `x`, after code was written that no key leads to. -/
+theorem done_le {s t : St} (l : St.Le s t) (n : UInt32) {x y : Known View} (p : Made x) (q : Made y) (c d : Emit.Writer)
+    (h : ∀ a, x = .ok a → y = .ok a) :
+    St.Le { s.put n (result s n x p) with code := c } { t.put n (result t n y q) with code := d } :=
+  St.Le.withCode (l.put n (x := result s n x p) (y := result t n y q)
+    ⟨h, (l.slot n).worth, (l.slot n).trace, (l.slot n).goal⟩) c d
+
+theorem emit_state {β : Type} (m : W β) (s : St) : (s.emit m).2 = { s with code := (m s.code).2 } := rfl
+
+/-- What becomes of the state once a judge has answered for `n`, and `code` has written a
+value of the type that it gave, or none. -/
+@[inline] def wrote (n : UInt32) (s : St) {α : View → Type} (x : Known ((t : View) × α t) × List Diag)
+    (code : (t : View) → α t → W (Option (Val t.ty))) : St :=
+  match x with
+  | (.error r, ds) => (s.put n (result s n (.error r) ())).say ds
+  | (.ok ⟨t, a⟩, ds) =>
+    let (x, s) := s.emit (code t a)
+    (s.put n (result s n (.ok t) x)).say ds
+
+theorem wrote_le {s t : St} (l : St.Le s t) (n : UInt32) {α : View → Type} {x y : Known ((t : View) × α t) × List Diag}
+    (c d : (t : View) → α t → W (Option (Val t.ty))) (h : ∀ a, x.1 = .ok a → y.1 = .ok a) (q : fewer x.2 y.2) :
+    St.Le (wrote n s x c) (wrote n t y d) := by
+  obtain ⟨x, ds⟩ := x
+  obtain ⟨y, es⟩ := y
+  cases x with
+  | error r =>
+    cases y with
+    | error r' => exact (done_le l n _ _ s.code t.code (by simp)).say q
+    | ok b => exact (done_le l n _ _ s.code _ (by simp)).say q
+  | ok a =>
+    obtain rfl := by simpa using h a rfl
+    exact (done_le l n _ _ _ _ fun _ h => h).say q
+
+/-- A node that needs no other: a name, a literal. `code` sees what the locals are now. -/
+@[inline] def leaf (n : UInt32) {α : View → Type} (k : Judge St ((t : View) × α t))
+    (code : (t : View) → α t → Array (Option Any) → W (Option (Val t.ty))) : Step where
+  run v s := let vals := s.flow.vals; wrote n s (k.run v s) fun t a => code t a vals
+  keeps m l := wrote_le l n _ _ (fun _ e => k.known m l e) (k.quiet m l)
+
+/-- `node` for two operands. -/
+@[inline] def two (n x y : UInt32) {α : View → View → View → Type} (k : (a b : View) → Judge St ((t : View) × α a b t))
+    (code : (a b t : View) → α a b t → Val a.ty → Val b.ty → W (Val t.ty)) : Step where
+  run v s :=
+    match s.slot x, s.slot y with
+    | { type := .ok a, made := p, .. }, { type := .ok b, made := q, .. } =>
+      wrote n s ((k a b).run v s) fun t z => match p, q with
+        | some p, some q => some <$> code a b t z p q
+        | _, _ => pure none
+    | { type := .error r, .. }, _ | _, { type := .error r, .. } => s.put n (result s n (.error r) ())
+  keeps {v w s t} m l := by
+    have lx := (l.slot x).type
+    have ly := (l.slot y).type
+    -- Where `s` has no answer, it says nothing, and `t` may say anything.
+    have less (r : Reason) : ∀ u : St, (∃ b, ∃ q : Made b, ∃ d ds, u = St.say { t.put n (result t n b q) with code := d } ds) →
+        St.Le (s.put n (result s n (.error r) ())) u := by
+      rintro _ ⟨b, q, d, ds, rfl⟩
+      exact (done_le l n (x := .error r) () q s.code d (by simp)).say (ds := []) (by intro _ h; cases h)
+    have any : ∀ {u : St}, (∃ (a b : View) (p : Made (.ok a)) (q : Made (.ok b)), u = wrote n t ((k a b).run w t) fun t z => match p, q with
+        | some p, some q => some <$> code a b t z p q
+        | _, _ => pure none) → ∃ b, ∃ q : Made b, ∃ d ds, u = St.say { t.put n (result t n b q) with code := d } ds := by
+      rintro _ ⟨a, b, p, q, rfl⟩
+      unfold wrote
+      split
+      · exact ⟨_, _, t.code, _, rfl⟩
+      · exact ⟨_, _, _, _, rfl⟩
+    generalize s.slot x = sx at lx ⊢
+    generalize s.slot y = sy at ly ⊢
+    generalize t.slot x = tx at lx ⊢
+    generalize t.slot y = ty at ly ⊢
+    obtain ⟨a | a, p, _, _, _⟩ := sx <;> obtain ⟨b | b, q, _, _, _⟩ := sy <;>
+      obtain ⟨a' | a', p', _, _, _⟩ := tx <;> obtain ⟨b' | b', q', _, _, _⟩ := ty <;>
+      simp only [Except.ok.injEq, forall_eq', reduceCtorEq, false_implies, implies_true] at lx ly ⊢
+    all_goals first
+      | exact less _ _ ⟨_, _, t.code, [], rfl⟩
+      | exact less _ _ (any ⟨_, _, _, _, rfl⟩)
+      | (subst lx; subst ly; exact wrote_le l n _ _ (fun _ e => (k _ _).known m l e) ((k _ _).quiet m l))
+
 /-- The reports of a step, as a call gives them back. -/
 def move (m : Step) : Move St where
   run v s := let t := m.run v s; (t, t.reports)
