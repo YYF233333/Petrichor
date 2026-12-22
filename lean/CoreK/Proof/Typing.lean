@@ -303,6 +303,31 @@ theorem fits_prod {v : Value} {t : TyId} {ts : List TyId} (hk : p.kindOf t = .pr
     simp only [Value.items, Program.hasTys, h.1, (hasTys_items h.2).1, Bool.and_self]
   · cases h
 
+/-- The payload of a tag is made of parts of the type. -/
+theorem armsOf_parts {t : TyId} {arms : List (String × List TyId)} {tag : String} {ts : List TyId}
+    (ha : p.armsOf t = some arms) (hl : arms.lookup tag = some ts) : ∀ u ∈ ts, u ∈ (p.kindOf t).parts := by
+  have mem : (tag, ts) ∈ arms := by
+    obtain ⟨a, b, he, -⟩ := List.lookup_eq_some_iff.mp hl
+    rw [he]; exact List.mem_append_right _ (List.mem_cons_self ..)
+  unfold Program.armsOf at ha
+  split at ha <;> first | cases ha | skip
+  · simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
+    rcases mem with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> simp
+  · rename_i a hk
+    simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
+    rcases mem with ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> simp [hk, Kind.parts]
+  · rename_i hk
+    exact fun u hu => by rw [hk]; exact List.mem_flatMap.mpr ⟨_, mem, hu⟩
+  · simp only [List.mem_singleton, Prod.mk.injEq] at mem
+    obtain ⟨-, rfl⟩ := mem; simp
+  · rename_i ts' hk
+    simp only [List.mem_singleton, Prod.mk.injEq] at mem
+    obtain ⟨-, rfl⟩ := mem
+    exact fun u hu => by rw [hk]; exact hu
+
+theorem lent_entries (es : Array Entry) (t : TyId) : ({ p with entries := es } : Program).lent t = p.lent t := by
+  simp only [Program.lent, Program.borrowish, kindOf_entries]
+
 /-- A value of a type with tags: its tag is one of them, its payload fits, is
 made of its parts, and has to release what it has. -/
 theorem fits_arms {v : Value} {t : TyId} {arms : List (String × List TyId)} (ha : p.armsOf t = some arms)

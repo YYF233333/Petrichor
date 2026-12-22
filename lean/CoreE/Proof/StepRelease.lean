@@ -477,15 +477,16 @@ private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Bl
       split at hf
       · rename_i e; cases hf; exact .inr ⟨(beq_iff_eq.mp e).symm, hn⟩
       · cases hf
-    have noCtx : ∀ c i, a.val ≠ .ctx c i := by
-      intro c i e
+    have htok : a.val.tokens = ws.flatMap Value.tokens := by
+      refine htok.resolve_right fun ⟨⟨i, e⟩, _⟩ => ?_
       rw [e] at hct
-      cases c <;> cases hct <;> rcases shape with ⟨e, -⟩ | ⟨e, -⟩ <;> exact absurd e (by decide)
+      cases hct
+      rcases shape with ⟨e, -⟩ | ⟨e, -⟩ <;> exact absurd e (by decide)
     rcases shape with ⟨rfl, hl⟩ | ⟨rfl, hl⟩
     · obtain rfl := List.eq_nil_of_length_eq_zero hl
-      exact .inl ⟨hct, htok noCtx⟩
+      exact .inl ⟨hct, htok⟩
     · obtain ⟨w, rfl⟩ := List.length_eq_one_iff.mp hl
-      exact .inr ⟨w, hct, by simpa using htok noCtx⟩
+      exact .inr ⟨w, hct, by simpa using htok⟩
   rcases casesVal with ⟨empty, notok⟩ | ⟨v, full, htok⟩
   · have none : releaseReq cx.p st a.tag = .ok none := by
       simp only [releaseReq, A.found, ← A.value.2, R.rel, hk, empty]

@@ -17,6 +17,8 @@ import CoreE.Proof.StepPush
 import CoreE.Proof.StepStmt
 import CoreE.Proof.Gen
 import CoreE.Proof.Case
+import CoreE.Proof.Join
+import CoreE.Proof.Split
 import CoreE.Proof.Reply
 import CoreE.Proof.StepSilent
 import CoreE.Proof.StepHoldPop

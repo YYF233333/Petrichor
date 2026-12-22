@@ -30,14 +30,17 @@ theorem reason_ty_ok (hs : SigmaFacts p) {v : Value} (hv : v.ofKind .reason = tr
     p.subsetTy (p.findTy .reason) = true → p.Fits v (p.findTy .reason) :=
   findTy_ok hs hv
 
+theorem taskRef_kind (hs : SigmaFacts p) (eid : Nat) (h : p.subsetTy (ctxOf p eid).taskRefTy = true) :
+    p.kindOf (ctxOf p eid).taskRefTy = .ref (p.tyIdOf (.named "Task" #[])) := by
+  have hn : p.tyIdOf (.borrow (p.tyIdOf (.named "Task" #[]))) ≠ noRef := subsetTy_ne_noRef hs.types h
+  change p.kindOf (p.tyIdOf (.borrow _)) = _
+  rw [Program.kindOf, tyIdOf_get hs hn]
+
 /-- If the run arm's payload is used at a subset type, that type is a borrowed task. -/
 theorem taskRef_ty_ok (hs : SigmaFacts p) (eid : Nat) (n : Nat)
     (h : p.subsetTy (ctxOf p eid).taskRefTy = true) : p.Fits (.handle n) (ctxOf p eid).taskRefTy := by
   let t := p.tyIdOf (.named "Task" #[])
-  have hn : p.tyIdOf (.borrow t) ≠ noRef := subsetTy_ne_noRef hs.types h
-  have hk : p.kindOf (ctxOf p eid).taskRefTy = .ref t := by
-    change p.kindOf (p.tyIdOf (.borrow t)) = _
-    rw [Program.kindOf, tyIdOf_get hs hn]
+  have hk : p.kindOf (ctxOf p eid).taskRefTy = .ref t := taskRef_kind hs eid h
   have htn : t ≠ noRef := by
     intro e
     have : p.isBorrow (ctxOf p eid).taskRefTy = true := by simpa [Program.subsetTy, hk] using h

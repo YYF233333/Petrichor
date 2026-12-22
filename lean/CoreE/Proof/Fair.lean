@@ -89,13 +89,17 @@ theorem Fair.make {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
   exact ⟨hv, fun u hu => G.sigma.parts.plain (hparts u hu) hl, G.sigma.parts, tokens_of_free G.sigma.parts hfit hl⟩
 
 /-- A `case` in a fair run: the value has a tag, there is an arm for it that
-binds as many names as the payload has values. Unless the value is a context,
-which lends the running task, what it has to release is what they have. -/
+binds as many names as the payload has values. What the value has to release is
+what they have, unless it is a context, whose `run` arm lends the running task:
+that arm's block takes a borrow. -/
 theorem Fair.case {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Block} {x : VarId} {arms : Array Arm}
     (F : Fair k h (⟨[fr], store, .run⟩, tr)) (hblk : fr.blk k = blk) (hpc : ¬fr.pc < blk.stmts.size)
     (hed : blk.edge = .case (.var x) arms) :
     ∃ v tag ws arm, fr.env.get x = some v ∧ caseTag v = some (tag, ws) ∧ findArm arms tag = some arm ∧
-      ws.length = arm.binds.size ∧ ((∀ c i, v ≠ .ctx c i) → v.tokens = ws.flatMap Value.tokens) := by
+      ws.length = arm.binds.size ∧
+      (v.tokens = ws.flatMap Value.tokens ∨ (∃ i, v = .ctx .run i) ∧ ∀ z tb y ty, arm.binds = #[z] →
+        arm.target.args = #[.var z] → (k.entry fr.entry).blocks[arm.target.block.toNat]? = some tb →
+        tb.params = #[(y, ty)] → ∃ a, k.kindOf ty = .ref a) := by
   obtain ⟨ec, hi⟩ := F.inv
   simp only [CoreK.Inv, StackOk] at hi
   obtain ⟨-, ⟨hfe, hb, hpcle, S, hcheck, hrel⟩, -⟩ := hi
@@ -135,7 +139,7 @@ theorem Fair.case {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
       have := forIdx_ok hchk.2 j hj
       rw [Array.getElem?_eq_getElem hj, Option.getD_some] at this
       simpa using arity this
-    exact ⟨_, _, [], arm, hv, rfl, hf, hn, fun _ => rfl⟩
+    exact ⟨_, _, [], arm, hv, rfl, hf, hn, .inl rfl⟩
   · rename_i hk
     simp only [Except.bind_unit_ok] at hchk
     obtain ⟨c, i, rfl⟩ := Value.ofKind_ctx (ofKind_of_fits (p := k) (by simpa [Ctx.kind, hcx] using hk) rfl hvt)
@@ -145,9 +149,24 @@ theorem Fair.case {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
       split at this <;> simpa using arity this
     cases c
     · obtain ⟨arm, hf, hn⟩ := pick (findArm_of_cover hchk.1 (k := 0) (by simp)) (size "sync")
-      exact ⟨_, _, [_], arm, hv, rfl, hf, hn, fun h => absurd rfl (h _ _)⟩
+      exact ⟨_, _, [_], arm, hv, rfl, hf, hn, .inl rfl⟩
     · obtain ⟨arm, hf, hn⟩ := pick (findArm_of_cover hchk.1 (k := 1) (by simp)) (size "run")
-      exact ⟨_, _, [_], arm, hv, rfl, hf, hn, fun h => absurd rfl (h _ _)⟩
+      refine ⟨_, _, [_], arm, hv, rfl, hf, hn, .inr ⟨⟨_, rfl⟩, fun z tb y ty hz ha htb hp => ?_⟩⟩
+      obtain ⟨hm, ht⟩ := findArm_mem hf
+      obtain ⟨j, hj, rfl⟩ := arm_index hm
+      have harm := forIdx_ok hchk.2 j hj
+      rw [Array.getElem?_eq_getElem hj, Option.getD_some, show arms[j].tag = "run" from ht, ite_eq_left (by simp)] at harm
+      simp only [checkArm, hz, Except.bind_unit_ok, checkTarget] at harm
+      rw [show (ctxOf k fr.entry).e = k.entry fr.entry from rfl, htb] at harm
+      simp only [Except.bind_unit_ok, ha, hp] at harm
+      have h0 := forIdx_ok harm.2.2.1 0 (by simp)
+      simp only [Except.bind_unit_ok, req_ok] at h0
+      have he : (ctxOf k fr.entry).taskRefTy = ty := by simpa [Ctx.atomOk, ← Array.find?_toList] using h0.1
+      have hb0 : arms[j].target.block.toNat < (k.entry fr.entry).blocks.size := (Array.getElem?_eq_some_iff.mp htb).choose
+      have hsub := (G.blocks _ hb0).params 0 (by simp [ctxOf_e, htb, hp])
+      simp only [ctxOf_e, htb, Option.getD_some, hp, hcx] at hsub
+      subst he
+      exact ⟨_, taskRef_kind G.sigma _ hsub⟩
   · rw [hcx] at hchk
     obtain ⟨t, whole, ho⟩ : ∃ t whole, k.opened ((ctxOf k fr.entry).varTy x) = (t, whole) := ⟨_, _, rfl⟩
     have hfit := (opened_ok ho hvt).1
@@ -166,6 +185,34 @@ theorem Fair.case {fr : CoreK.Frame} {store : Store} {tr : List Event} {blk : Bl
         rw [Array.getElem?_eq_getElem hj, Option.getD_some, ht, hl, Option.getD_some] at this
         rw [arity this, hasTys_length hws]
         split <;> simp
-      exact ⟨v, tag, ws, arm, hv, hct, hf, hn, fun _ => htok⟩
+      exact ⟨v, tag, ws, arm, hv, hct, hf, hn, .inl htok⟩
+
+/-- A block just entered in a fair run: the values of its parameters have their
+types. -/
+theorem Fair.params {fr : CoreK.Frame} {store : Store} {tr : List Event} {tb : Block} {ps : List VarId}
+    {T : VarId → TyId} {ws : List Value} (F : Fair k h (⟨[fr], store, .run⟩, tr))
+    (htb : (k.entry fr.entry).blocks[fr.block]? = some tb) (hp : tb.params.toList = ps.map fun y => (y, T y))
+    (hv : evalAtoms fr.env (ps.map .var) = some ws) : k.hasTys ws (ps.map T) = true := by
+  obtain ⟨ec, hi⟩ := F.inv
+  simp only [CoreK.Inv, StackOk] at hi
+  obtain ⟨-, ⟨hfe, hb, -, S, -, hrel⟩, -⟩ := hi
+  have G := good F.checked hfe
+  have htb' : (k.entry fr.entry).blocks[fr.block] = tb := (Array.getElem?_eq_some_iff.mp htb).choose_spec
+  obtain ⟨hl, hg⟩ := evalAtoms_spec hv
+  rw [List.length_map] at hl
+  refine hasTys_of_fitsList ⟨by simpa using hl, fun j h1 h2 => ?_⟩
+  have hj : j < ps.length := by simpa using h2
+  have hj' : j < tb.params.size := by rw [← Array.length_toList, hp]; simpa using hj
+  have hget : tb.params[j] = (ps[j], T ps[j]) := by
+    rw [← Array.getElem_toList]; simp [hp]
+  have site := (sites_block G.entry.sites hb).1 j (by simp only [ctxOf_e, htb']; exact hj')
+  simp only [ctxOf_e, htb', hget] at site
+  have scope := inScope_le (Nat.zero_le fr.pc) (inScope_param site)
+  obtain ⟨w, hw, hwt⟩ := hrel.env _ scope
+  have hval := hg j (by simpa using hj) h1
+  rw [List.getElem_map] at hval ⊢
+  obtain rfl := Option.some.inj (hw.symm.trans hval)
+  rw [varTy_param site hb (by simp only [ctxOf_e, htb']; exact hj')] at hwt
+  simpa only [ctxOf_e, htb', hget] using hwt
 
 end CoreE

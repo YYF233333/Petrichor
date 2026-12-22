@@ -66,9 +66,8 @@ theorem movedVars_gone (hr : LRel (HoldRel σ) st.held c.held) (ha : LRel (VAgre
 /-- What holding `t` of `held` has to release. -/
 def tokensOf (held : List HoldE) (t : Nat) : List Value := ((held.find? (·.tag == t)).map (·.val.tokens)).getD []
 
-theorem tokensOf_mem {held : List HoldE} (hu : (held.map HoldE.tag).Nodup) {a : HoldE} (ha : a ∈ held) :
-    tokensOf held a.tag = a.val.tokens := by
-  unfold tokensOf
+theorem find_tag {held : List HoldE} (hu : (held.map HoldE.tag).Nodup) {a : HoldE} (ha : a ∈ held) :
+    held.find? (·.tag == a.tag) = some a := by
   cases hf : held.find? (·.tag == a.tag) with
   | none => exact absurd (List.find?_eq_none.mp hf a ha) (by simp)
   | some b =>
@@ -77,6 +76,10 @@ theorem tokensOf_mem {held : List HoldE} (hu : (held.map HoldE.tag).Nodup) {a : 
     rcases List.mem_cons.mp ((split_tag ha hu).mem_iff.mp hb) with rfl | hb'
     · rfl
     · exact absurd ht (bne_iff_ne.mp (List.mem_filter.mp hb').2)
+
+theorem tokensOf_mem {held : List HoldE} (hu : (held.map HoldE.tag).Nodup) {a : HoldE} (ha : a ∈ held) :
+    tokensOf held a.tag = a.val.tokens := by
+  rw [tokensOf, find_tag hu ha]; rfl
 
 /-- The holdings `ts` and the rest account for all. -/
 theorem split_tags : ∀ {ts : List Nat} {held : List HoldE}, ts.Nodup → (held.map HoldE.tag).Nodup →
