@@ -107,6 +107,16 @@ def header? : (i : Item) → i.Source → Option (i.Ans × Report)
 
 end DeclView
 
+/-- What a header call gives rests only on what `mayAsk` allows it. -/
+def HeaderOrderGoal : Prop :=
+  ∀ (v w : DeclView) (i : Item) (src : i.Source), v.fact = w.fact →
+    (∀ j, v.mayAsk i j = true → v.item j = w.item j) → v.header? i src = w.header? i src
+
+/-- A header call without an answer says why. -/
+def ToldGoal : Prop :=
+  ∀ (v : DeclView) (i : Item) (src : i.Source) (a : i.Ans) (r : DeclView.Report), v.header? i src = some (a, r) →
+    i.failed a = true → r.errors ≠ [] ∨ r.because ≠ []
+
 /-! ## The trees of one file -/
 
 /-- The parts of a declaration that have a type of their own. -/
