@@ -38,7 +38,7 @@ theorem _root_.Array.getD_put {α : Type} (a : Array α) (n m : Nat) (x d : α) 
         rw [this]
         split <;> rfl
 
-/-- What Core-E calls the types, and which carry a holding (§8.2.1). -/
+/-- What Core-E calls the types, and what their values hold (§8.2.1). -/
 structure Names where
   host    : ClassRef → String
   decl    : DeclId → String
@@ -46,25 +46,44 @@ structure Names where
   param   : TypeParamId → String
   builtin : Builtin → String
   field   : NameId → String
-  held    : Ty → Bool
+  weight  : Ty → Emit.Weight
   /-- The parts of a struct, and of an enum with fields under the name of each case. Their
   rows in Σ are made of the same. -/
   parts   : View → List (String × List View)
+  classes : String → ClassRef
+  /-- The struct of the prelude (§6.4.1). -/
+  conversionError : Ty
+
+/-- The class of the engine with this name. -/
+def Names.engine (N : Names) (name : String) : Ty := .cls (N.classes name) []
+
+def Names.owns (N : Names) (t : Ty) : Bool := (N.weight t).owns
+
+/-- What a value made of the two holds. -/
+def _root_.Check.Emit.Weight.with (a b : Emit.Weight) : Emit.Weight :=
+  { owns := a.owns || b.owns, object := a.object || b.object, seen := a.seen || b.seen }
+
+/-- A handle on something that others can have too: it is copied without a question, and may
+be the last to keep an object. -/
+def _root_.Check.Emit.Weight.handle : Emit.Weight := { owns := true, seen := true }
 
 abbrev W := StateM Emit.Writer
 
 /-! ## Types in Σ -/
 
-/-- A row of the table of types, and whether its values carry a holding. -/
-abbrev TyRow := TyNode × Bool
+/-- The file whose type parameters are those of the library: `X` is the 88th. -/
+def library : UInt32 := 0xFFFFFFFF
+
+/-- A row of the table of types, and what its values hold. -/
+abbrev TyRow := TyNode × Emit.Weight
 
 /-- The rows of `t`, whose parts have the numbers `is` in the order of `TyN.children`:
 one, and then those that need the number of the one before. The last is that of `t`. -/
 def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → TyRow) :=
-  let held := N.held t
+  let held := N.weight t
   let app (n : String) := ((.named n is.toArray, held), [])
   match t with
-  | .void => ((.tuple #[], false), [])
+  | .void => ((.tuple #[], {}), [])
   | .variant => app "Variant"
   | .builtin b => app (N.builtin b)
   | .cls c _ => app (N.host c)
@@ -77,14 +96,16 @@ def Names.rows (N : Names) (t : Ty) (is : List TyId) : TyRow × List (TyId → T
   | .settled _ => app "Settled"
   | .array _ => app "Array"
   | .dict .. => app "Dictionary"
-  | .signal _ ps => ((.tuple is.toArray, ps.any N.held), [fun i => (.named "Signal" #[i], held)])
+  -- One parameter stands alone. The names of several are no part of the type (§3.4.3).
+  | .signal _ [_] => app "Signal"
+  | .signal _ ps => ((.tuple is.toArray, ps.foldl (fun w p => w.with (N.weight p)) {}), [fun i => (.named "Signal" #[i], held)])
   | .record ns _ => ((.record ((ns.map N.field).zip is).toArray, held), [])
-  | .param p => app (N.param p)
+  | .param p => app (if p.owner.file = library then String.singleton (.ofNat p.idx) else N.param p)
   | .func async req opt rest _ =>
     let ps := (is.drop 1).take (req.length + opt.length)
     let func (r : TyId) : TyRow :=
       (.func ps.toArray (.ofNat opt.length) (if rest.isSome then is.getLast? else none) r, held)
-    if async then ((.named "Task" #[is.headD 0], true), [func]) else (func (is.headD 0), [])
+    if async then ((.named "Task" #[is.headD 0], .handle), [func]) else (func (is.headD 0), [])
 
 def _root_.Check.Emit.Tables.addAll (T : Emit.Tables) (i : TyId) : List (TyId → TyRow) → TyId × Emit.Tables
   | [] => (i, T)
@@ -190,32 +211,72 @@ end Val
 
 /-- A row of Σ at types, from operands of the types `ps` to an `r`. -/
 structure Row (ps : List Ty) (r : Ty) where
+  /-- Its name in Σ, by which constants are computed. -/
+  name   : Lean.Name := .anonymous
   /-- The operation, given the number of the result. Those of the operands are only worked
   out where the row is not there yet. -/
-  op   : W (List TyId) → TyId → W Op
+  op     : W (List TyId) → TyId → W Op
+  /-- What stands before the operands: the context, the site, the descriptions of types. -/
+  before : Loc → W (List Code) := fun _ => pure []
   /-- The operands that are only lent. -/
-  lent : List Nat := []
+  lent   : List Nat := []
   /-- The result is made of the operands: a `Some`, a struct, a `Variant`. Those that this
   statement made go into it. Everything else, a call above all, gets copies of what it
-  keeps, and the statement has the temporaries to its end (§4.3.1). -/
-  moves : Bool := false
+  keeps and somebody could see go, and the statement has the temporaries to its end
+  (§4.3.1). -/
+  moves  : Bool := false
+  /-- Others can run before it answers, or it writes a slot: loans end. -/
+  ends   : Bool := false
+  /-- The result is what stands in a slot, which only lends it. -/
+  loads  : Bool := false
+  /-- It gives back what stood there before, of this type. Nobody asks for it, and it goes
+  with the statement. -/
+  old    : Option (W TyId) := none
 
-/-- The operands as the places want them, from left to right. -/
-def hand (loc : Loc) (lent : List Nat) (moves : Bool) : Nat → {ts : List Ty} → Vals ts → W (List Code)
+/-- First what the places keep, from left to right: a copy can run code of others, and end a
+loan of an operand that is only lent. -/
+def keepAll (loc : Loc) (lent : List Nat) (moves : Bool) : Nat → {ts : List Ty} → Vals ts → W (List Emit.Val)
   | _, _, .nil => pure []
   | i, _, .cons v vs => do
     let v ← if lent.contains i then pure v.x else modifyGet (·.keep v.x loc moves)
-    return .atom v.atom :: (← hand loc lent moves (i + 1) vs)
+    return v :: (← keepAll loc lent moves (i + 1) vs)
+
+def uses (loc : Loc) : List Emit.Val → W (List Code)
+  | [] => pure []
+  | v :: vs => do
+    let a ← modifyGet (·.use v loc)
+    return .atom a :: (← uses loc vs)
+
+/-- What a `void` operation gives, which nobody uses. -/
+def nothing (t : Ty) : Val t := ⟨{ atom := .lit .none, type := 0 }⟩
+
+/-- The operation is written, and its result has a name. -/
+def Row.done {ps : List Ty} {r : Ty} (row : Row ps r) (op : Op) (i : TyId) (es : List Code) (loc : Loc) (hint : String) : W (Val r) := do
+  let e := Code.op op ((← row.before loc) ++ es) loc
+  if row.loads then return ⟨← modifyGet (·.load hint i e)⟩
+  if row.ends then modify (·.ends)
+  if let some old := row.old then
+    let _ ← modifyGet (·.bind "old" (← old) e)
+    return nothing r
+  if r = .void then
+    modify (·.push (.run e))
+    return nothing r
+  return ⟨← modifyGet (·.bind hint i e)⟩
 
 def Row.run {ps : List Ty} {r : Ty} (N : Names) (row : Row ps r) (vs : Vals ps) (loc : Loc) (hint : String := "t") : W (Val r) := do
   let i ← N.id r
   let op ← row.op (N.ids ps) i
-  let es ← hand loc row.lent row.moves 0 vs
-  let e := Code.op op es loc
-  if r = .void then
-    modify (·.push (.run e))
-    return ⟨{ atom := .lit .none, type := 0 }⟩
-  else return ⟨← modifyGet (·.bind hint i e)⟩
+  row.done op i (← uses loc (← keepAll loc row.lent row.moves 0 vs)) loc hint
+
+/-- `Row.run` for two operands, without lists. -/
+@[inline] def Row.run2 {a b r : Ty} (N : Names) (row : Row [a, b] r) (x : Val a) (y : Val b) (loc : Loc) : W (Val r) := do
+  let i ← N.id r
+  let op ← row.op (N.ids [a, b]) i
+  let x ← if row.lent.contains 0 then pure x.x else modifyGet (·.keep x.x loc row.moves)
+  let y ← if row.lent.contains 1 then pure y.x else modifyGet (·.keep y.x loc row.moves)
+  let x ← modifyGet (·.use x loc)
+  let y ← modifyGet (·.use y loc)
+  row.done op i [.atom x, .atom y] loc "t"
 
 /-! ## Blocks -/
 
@@ -248,7 +309,7 @@ def Block.var {t : Ty} (b : Block t) (N : Names) (name : String) : W (Val t) := 
 /-- `var x: T` without a value: it takes its place among what the block holds (§4.3.1). -/
 def noValue (N : Names) (name : String) (t : Ty) : W (Val t) := do
   let i ← N.id t
-  let e ← modifyGet fun w => let (e, tables) := w.tables.type (.emptyPlus i) (N.held t); (e, { w with tables })
+  let e ← modifyGet fun w => let (e, tables) := w.tables.type (.emptyPlus i) (N.weight t); (e, { w with tables })
   let v ← modifyGet (·.var_ name e (.op (.empty e) [] .none))
   return ⟨{ v with type := i }⟩
 
@@ -262,21 +323,31 @@ inductive Arms (t : Ty) : List (String × List Ty) → Type where
   | cons {tag : String} {ps : List Ty} {rest : List (String × List Ty)} (arm : Vals ps → W (Block t)) (more : Arms t rest) :
       Arms t ((tag, ps) :: rest)
 
-/-- Names for the parts of a value of which `case` takes a borrow: they are lent. -/
-def parts (N : Names) : (ps : List Ty) → W (List EVar × Vals ps)
+/-- Names for the parts of a value of which `case` takes a borrow. They are lent as long as
+that is. -/
+def parts (N : Names) (from_ : Option Emit.Lent) : (ps : List Ty) → W (List EVar × Vals ps)
   | [] => pure ([], .nil)
   | p :: ps => do
     let i ← N.id p
     let x ← modifyGet (·.fresh "p" i)
-    let (xs, vs) ← parts N ps
-    return (x :: xs, .cons ⟨{ atom := .var x, type := i }⟩ vs)
+    let (xs, vs) ← parts N from_ ps
+    let lent := if N.owns p then from_.map ({ · with part := true }) else none
+    return (x :: xs, .cons ⟨{ atom := .var x, type := i, lent }⟩ vs)
 
-def Arms.run {t : Ty} (N : Names) : {tags : List (String × List Ty)} → Arms t tags → W (List (String × List EVar × Code))
+/-- Each arm starts where the `case` stands, and after it as much has run as in the arm in
+which the most has. -/
+def Arms.run {t : Ty} (N : Names) (from_ : Option Emit.Lent) : {tags : List (String × List Ty)} → Arms t tags →
+    W (List (String × List EVar × Code))
   | _, .nil => pure []
   | (tag, ps) :: _, .cons arm more => do
-    let (xs, vs) ← parts N ps
+    let start := (← get).epoch
+    let (xs, vs) ← parts N from_ ps
     let b ← arm vs
-    return (tag, xs, b.code) :: (← more.run N)
+    let after := (← get).epoch
+    modify ({ · with epoch := start })
+    let rest ← more.run N from_
+    if after ≠ start then modify (·.ends)
+    return (tag, xs, b.code) :: rest
 
 /-- What stands under the tags of a type. -/
 inductive Splits (N : Names) : Ty → List (String × List Ty) → Prop where
@@ -286,14 +357,19 @@ inductive Splits (N : Names) : Ty → List (String × List Ty) → Prop where
   | decl (s : View) : Splits N s.ty ((N.parts s).map fun (n, ps) => (n, ps.map TyN.ty))
 
 /-- The value for a `case`, which leaves it where it is. -/
-def Val.subject {s : Ty} (N : Names) (v : Val s) (loc : Loc) : Code :=
-  if N.held s then .op .borrow [.atom v.x.atom] loc else .atom v.x.atom
+def Val.subject {s : Ty} (N : Names) (v : Val s) (loc : Loc) : W Code := do
+  let a ← modifyGet (·.use v.x loc)
+  return if N.owns s then .op .borrow [.atom a] loc else .atom a
 
 def Val.cases {s t : Ty} (N : Names) {tags : List (String × List Ty)} (_ : Splits N s tags) (v : Val s) (arms : Arms t tags)
     (loc : Loc) : W (Val t) := do
-  let as ← arms.run N
+  -- The loan may have ended before this, and then it is the copy that is looked at.
+  let a ← modifyGet (·.use v.x loc)
+  let v : Val s := if a == v.x.atom then v else ⟨{ v.x with atom := a, lent := none }⟩
+  let as ← arms.run N v.x.lent
   let i ← N.id t
-  let r ← (fun w => w.branch (v.subject N loc) as (if t = .void then none else some i) : W (Option Emit.Val))
+  let e ← v.subject N loc
+  let r ← (fun w => w.branch e as (if t = .void then none else some i) : W (Option Emit.Val))
   return ⟨r.getD { atom := .lit .none, type := 0 }⟩
 
 /-! ## Ways out -/
@@ -314,16 +390,19 @@ inductive Tag : List (String × List Ty) → List Ty → Type where
   | here {n : String} {ps : List Ty} {rest : List (String × List Ty)} : Tag ((n, ps) :: rest) ps
   | there {t : String × List Ty} {ps : List Ty} {rest : List (String × List Ty)} (h : Tag rest ps) : Tag (t :: rest) ps
 
-/-- Goes on where `v` has the tag, with its parts, and to `l` where it has another. -/
+/-- Goes on where `v` has the tag, with its parts, and to `l` where it has another. What a
+slot lends is copied first, since the parts are used for as long as the arm goes on. -/
 def Val.expect {s : Ty} (N : Names) {tags : List (String × List Ty)} (_ : Splits N s tags) {ps : List Ty} (h : Tag tags ps)
     (v : Val s) (l : Next) (loc : Loc) : W (Vals ps) := do
   let rec go : {tags : List (String × List Ty)} → Tag tags ps → String × List (String × List Ty)
     | (n, _) :: rest, .here => (n, rest)
     | t :: _, .there h => let (n, others) := go h; (n, t :: others)
   let (n, others) := go h
-  let (xs, vs) ← parts N ps
-  let others ← others.mapM fun (n, qs) => do return (n, (← parts N qs).1, Code.jump l.label [])
-  modify (·.push (.arm (v.subject N loc) n xs others))
+  let v : Val s ← if v.x.lent.isNone then pure v else Val.mk <$> modifyGet (·.keep v.x loc false)
+  let (xs, vs) ← parts N none ps
+  let others ← others.mapM fun (n, qs) => do return (n, (← parts N none qs).1, Code.jump l.label [])
+  let e ← v.subject N loc
+  modify (·.push (.arm e n xs others))
   return vs
 
 end Check

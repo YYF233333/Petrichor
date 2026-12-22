@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "fit-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Front", "Library", "AdmitGate", "corek-test", "coree-test", "front-test", "fit-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -132,6 +132,14 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 # cst.h and token.h.
 [[lean_lib]]
 name = "SyntaxKinds"
+srcDir = "../build/gen/lean"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# The rows of the library that Core-E calls, which src/compiler/body/gen_library.py
+# writes into the build tree from tests/core-e/pending/library.e.
+[[lean_lib]]
+name = "Library"
+roots = ["Library", "LibraryCheck"]
 srcDir = "../build/gen/lean"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 

@@ -34,6 +34,8 @@ import Front.Proof.Text
 import Front.TreeDecode
 import Front.Check.Audit
 import Front.Check.Const
-import Front.Check.Goal
+import Front.Check.Conv
+import Front.Check.Form
+import Front.Check.Sample
 import Front.Check.Proof.Names
 import Front.Check.Proof.Typed

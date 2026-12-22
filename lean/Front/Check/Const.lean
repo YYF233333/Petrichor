@@ -44,7 +44,7 @@ which an expression stays a constant that is known at compile time. -/
 opaque Form.pure? (row : String) : Bool
 
 /-- What the form gives on these operands. -/
-opaque Form.fold (f : Form) (args : List ConstVal) : Folded
+opaque Form.fold (N : Names) {ps : List Ty} {t : Ty} (f : Form ps t) (args : List ConstVal) : Folded
 
 /-- `v` of type `s` converted to `t` by the rule `k` (§3.1.1). -/
 opaque ConstVal.convert (H : Hier) (k : ConvKind) (s t : Ty) (v : ConstVal) : Folded
@@ -62,12 +62,12 @@ namespace Worth
 /-- The worth of an operation at `at_`, node `n`, on operands of these worths: `not`
 for the first that is none, so that the error stands at the smallest expression
 that is no constant. -/
-def of (f : Form) (n : UInt32) (at_ : CoreK.Spot) (args : List Worth) : Worth :=
+def of (N : Names) {ps : List Ty} {t : Ty} (f : Form ps t) (n : UInt32) (at_ : CoreK.Spot) (args : List Worth) : Worth :=
   go args []
 where
   go : List Worth → List ConstVal → Worth
     | [], vs =>
-      match f.fold vs.reverse with
+      match f.fold N vs.reverse with
       | .known v => .is v
       | .fails => .fails at_
       | .never => .not n
