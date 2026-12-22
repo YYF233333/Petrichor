@@ -1,4 +1,4 @@
-# docs/spec, chapters 1 to 7, fingerprint 51579c6823a3. Made by index.py --accept.
+# docs/spec, chapters 1 to 7, fingerprint 27f7eca891f7. Made by index.py --accept.
 1.1.1 39401d4ed75d 编码与换行  ： .pet  源文件采用 UTF-8 编码，允许文件开头出现单个 UTF-8 BOM。换行符支持  LF
 1.1.2 14908b6e29f3 注释与文档注释  ：字符串字面量之外，从  #  到行尾为注释。恰好以两个井号  ##  起头的注释可作为紧邻下一项声明
 1.1.3 63c777dc4319 显式与隐式续行  ：
@@ -243,7 +243,7 @@
 2.5i af584f707eb6 @reflect    实例  var 、 func 、 signal    显式向 Godot 宿主开放按名反射读写、
 2.5j 5701069e87df @export  及  @export_   系列   实例  var （分组指令独占声明行）   涵盖  @expor
 2.5k 9e77f590d9b7 @rpc(...)    节点实例  func    声明多人网络 RPC 方法并开放该名字的按名接收；前三个可选参数任
-2.5l 44517d3f8eea @warning_ignore(...)    声明或语句前   按诊断名抑制紧邻声明或语句上的警告/提示（不可抑制编译
+2.5l fdde019a2e72 @warning_ignore(...)    声明或语句前   按诊断名抑制紧邻声明或语句上的警告/提示（不可抑制编译
 2.6.1a bba3ea551175 无值结果  ： void （仅允许出现在函数返回位置以及  Task[void] 、 Settled[void]  的类
 2.6.1b c7a86da6813e 宿主通用域  ： Variant （包含  NIL  及一切宿主原生值；不具备任意成员点号访问或隐式拆箱能力）。
 2.6.1c 0fa00dddc060 原生标量与数学值  ： bool 、 int （有符号 64 位）、 float （IEEE 754 binary64）
