@@ -23,7 +23,7 @@
 5. **跨界原生目标**：交给裸 `Variant` 时，源类型须具备 §6.1 的原生跨界表示。`T? → Variant` 仅在 `T` 有原生表示且有值分支绝不占用 `NIL` 时成立，故 `Variant?` 不可隐式赋给 `Variant`。交给裸 `Array`、`Dictionary`、`Callable` 或 `Signal` 时，只接受各自对应的原生交付协议。例如整数不能交给裸数组，含用户结构体的 `Array[Hit]` 和没有原生表示的 `Array[int?]`（§6.1.1）也不能隐式退化为裸 `Array`。
 
 ### 3.1.2 显式转换与编解码
-- `T(e)`：显式类型构造或数值/文本转换（如 `float(x)`；`int(f)` 对浮点向零截断，交付前核验结果有限且落在 `[-2^63, 2^63)` 内，非有限或越界报 `ProgramError`；`E(n)` 核验封闭枚举值域；结构体/原生数学值构造）。
+- `T(e)`：显式类型构造或数值/文本转换（如 `float(x)`；`x` 已经是目标类型时结果就是它自己；`int(f)` 对浮点向零截断，交付前核验结果有限且落在 `[-2^63, 2^63)` 内，非有限或越界报 `ProgramError`；`E(n)` 核验封闭枚举值域；结构体/原生数学值构造）。
 - `Variant(e)`、`Array(e)`、`Dictionary(e)`：按 §6.4 显式将语言复合数据编码为宿主数据表示。
 - `T.try_from(v)`：按 §1.4.2 确定完整目标类型 `T`，从 `Variant` 按 §6.4.1 解码为 `Result[T, ConversionError]`。例如 `int??.try_from(v)` 的结果为 `Result[int??, ConversionError]`。
 
