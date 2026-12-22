@@ -1,0 +1,70 @@
+# §2.7.2 point 1, §2.7.3 point 1, §2.6.1: what the types of a declaration name keeps the
+# constraints that it has.
+class_name Legal
+interface Named:
+	func title() -> String
+class Animal:
+	pass
+class Dog extends Animal implements Named:
+	pub func title() -> String:
+class Pool[T: Node]:
+	pass
+class Zoo[T: Animal & Named]:
+	pass
+struct Sorted[T: Ord]:
+	var first: T
+struct Kept[T: Default]:
+	var first: T
+struct Loop:
+	var next: Loop
+struct Point:
+	var x: int
+	var y: int
+struct Holds:
+	var node: Node
+var a: Pool[Node2D]
+var b: Pool[int] #! not_below
+var c: Pool[Animal] #! not_below
+var d: Zoo[Dog]
+var e: Zoo[Animal] #! not_below
+var f: Sorted[int]
+var g: Sorted[Point]
+var h: Sorted[Node] #! lacks
+var i: Sorted[Holds] #! lacks
+var j: Kept[int]
+var k: Kept[Loop] #! lacks
+var l: PackedScene[Node2D]
+var m: PackedScene[Resource] #! not_below
+var n: Array[Pool[int]] #! not_below
+var o: func(Pool[int]) -> Zoo[Animal] #! not_below, not_below
+func p(x: Pool[int], y: Pool[Node]) -> Pool[Resource]: #! not_below, not_below
+signal q(x: Pool[int]) #! not_below
+class R extends Pool[int]: #! not_below
+	pass
+class S[T] extends Pool[T]: #! not_below
+	pass
+class T[X: Node2D] extends Pool[X]:
+	pass
+func u[X: Pool[int]](x: X): #! not_below
+func v[X: Node & Resource](x: X): #! bounds_exclude
+func w[X: Node2D & Node](x: X):
+func x[X: Named & Animal](x: X):
+const Wrong = Pool[int] #! not_below
+var y: Wrong
+struct Z:
+	var a: Pool[int] #! not_below
+enum Shape { Circle(r: Pool[int]) } #! not_below
+interface Titled:
+	func title() -> int
+func both[X: Named & Titled](x: X): #! bounds_exclude
+func ofBroken(x: Pool[Broken]):
+class Broken extends Nowhere: #! undeclared
+	pass
+=== hidden.pet
+# §2.7.1 point 3: a declaration that hides the name of a constraint.
+class Ord:
+	pass
+class Box[T: Ord]:
+	pass
+var a: Box[Ord]
+var b: Box[int] #! not_below

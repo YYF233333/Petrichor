@@ -1,0 +1,72 @@
+=== abstract.pet
+# §5.1.2, §6.3.1: whether the engine can put a script on an object.
+@abstract
+class_name Abstract
+extends Node
+=== generic.pet
+class_name Generic[T]
+extends Node
+=== bullets.pet
+class_name Bullets
+extends Generic[int]
+=== control.pet
+class_name MyControl
+extends Control
+@export var text: int = 0
+var hide_me: int = 0
+=== below_control.pet
+class_name BelowControl
+extends MyControl
+=== quiet_text.pet
+class_name QuietText
+extends Control
+var text: int = 0
+=== init.pet
+class_name NeedsInit
+extends Node
+func _init(x: int):
+=== below_init.pet
+class_name BelowInit
+extends NeedsInit
+=== init_default.pet
+class_name InitDefault
+extends NeedsInit
+func _init(x: int = 1, ...rest: Array[int]):
+=== data.pet
+class_name Data
+extends Resource
+=== plain.pet
+class_name PlainObject
+=== broken.pet
+class_name Broken
+extends Nowhere #! undeclared
+@export var text: int
+=== scene.tscn
+role entry
+node . Control
+node A Node abstract.pet #! mount
+node B Node generic.pet #! mount
+node C Node bullets.pet
+node D Button control.pet #! mount
+node E Control control.pet
+node F Button below_control.pet #! mount
+node G Button quiet_text.pet
+node H Node init.pet #! mount
+node I Node below_init.pet #! mount
+node J Node2D init_default.pet
+node K Node control.pet #! mount
+node L Node data.pet #! mount
+node M Node plain.pet #! mount
+node N Button broken.pet
+resource a Resource data.pet
+resource b Resource plain.pet
+=== data.tres
+role alone
+resource main Resource abstract.pet #! mount
+=== project.godot
+autoload Good bullets.pet
+autoload Bad abstract.pet #! mount
+autoload Worse generic.pet #! mount
+autoload NoNode data.pet #! mount
+autoload Args init.pet #! mount
+autoload Broken broken.pet

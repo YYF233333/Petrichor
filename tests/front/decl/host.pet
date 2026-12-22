@@ -1,0 +1,112 @@
+=== shown.pet
+# §6.3.1: what the host finds by its name.
+class_name Shown
+extends Node
+struct Hit:
+	var damage: int
+enum Shape { Circle(r: float), Empty }
+enum Mode { ON, OFF }
+@reflect var a: int
+@reflect var b: Hit #! lacks
+@reflect var c: Shape #! lacks
+@reflect var d: Mode
+@reflect var e: int?
+@reflect var f: int?? #! lacks
+@reflect var g: Array[int]
+@reflect var h: Array[Hit] #! lacks
+@reflect var i: Task[int] #! lacks
+@reflect var j: Node?
+@reflect func k(x: Hit, y: int) -> Shape: #! lacks, lacks
+@reflect func l():
+@reflect async func m() -> int: #! modifier
+@reflect func n[T](x: T, y: Array[T]) -> T: #! annotation
+@rpc func n2[T](x: T, y: Hit): #! annotation, lacks
+@rpc func o(x: Hit): #! lacks
+@rpc async func p(): #! modifier
+@reflect signal q(x: int)
+@reflect signal r(x: Hit) #! lacks
+func s(x: Hit) -> Shape:
+@reflect var script: int #! inherited
+@reflect func t(x: func(int) -> int, y: func(Hit)): #! lacks
+@reflect var u: Broken
+class Broken:
+	var x: Missing #! undeclared
+=== exported.pet
+# §6.5.1: what the inspector shows and a scene stores.
+class_name Exported
+extends Node
+struct Hit:
+	var damage: int
+	var target: Node?
+struct Loop:
+	var next: Loop
+struct Deep:
+	var hit: Hit
+	var name: String
+struct Bad:
+	var x: Callable
+struct Generic[T]:
+	var x: T
+struct Fails:
+	var x: Missing #! undeclared
+enum Shape { Circle(r: float), Empty }
+enum Mode { ON, OFF }
+interface Named:
+	pass
+class Data extends Resource:
+	pass
+class Plain:
+	pass
+@export var a: int
+@export var b: Hit
+@export var c: Deep
+@export var d: Loop #! lacks
+@export var e: Bad #! lacks
+@export var f: Hit? #! lacks
+@export var g: Array[Hit] #! lacks
+@export var h: Array[int?] #! lacks
+@export var i: Array[Node]
+@export var j: int?
+@export var k: Node2D
+@export var l: Data
+@export var m: Plain #! lacks
+@export var n: Named #! lacks
+@export var o: Shape #! lacks
+@export var p: Mode
+@export var q: RID #! lacks
+@export var r: Callable #! lacks
+@export var s: Variant
+@export var t: Dictionary[String, Data]
+@export var u: Dictionary[String, Hit] #! lacks
+@export var v: Generic[int]
+@export var w: Generic[Plain] #! lacks
+@export var x: Fails
+@export var y: PackedScene
+@export_storage var z: Plain #! lacks
+@export var aa: Result[int, String] #! lacks
+@export var ab: Array[Node?]
+=== resource.pet
+class_name Stored
+extends Resource
+@export var a: Node #! lacks
+@export var b: Resource
+class Pool[T: Node] extends Node:
+	@export var x: T
+	@export var y: Array[T]
+class Any[T] extends Node:
+	@export var x: T #! lacks
+class OfBroken extends Nowhere: #! undeclared
+	pass
+@export var c: OfBroken
+=== joint.pet
+# §6.3.1 point 4: the engine has properties with a slash in their names too.
+class_name Joint
+extends PinJoint3D
+struct Params:
+	var strength: float
+	var bias: float
+struct Outer:
+	var params: Params
+@export var params: Params #! inherited
+@export var outer: Outer
+@export var settings: Params

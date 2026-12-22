@@ -146,39 +146,26 @@ size_t TokenArray::heap_bytes() const {
 	return kinds_.capacity() * sizeof(TokenKind) + offsets_.capacity() * sizeof(uint32_t);
 }
 
-TokenIndex node_path_last(const TokenArray &p_tokens, TokenIndex p_start, bool &r_complete) {
-	const auto name = [&](TokenIndex p_token) {
-		return p_tokens.kind(p_token) == TokenKind::String || is_name_like(p_tokens.kind(p_token));
-	};
-	TokenIndex last = p_start;
-	bool unique = p_tokens.kind(p_start) == TokenKind::Percent;
-	TokenIndex at = p_tokens.next_syntax(p_start);
-	if (!unique && p_tokens.kind(at) == TokenKind::Slash) {
-		last = at;
-		at = p_tokens.next_syntax(at);
+TokenIndex line_begin(const TokenArray &p_tokens, TokenIndex p_first) {
+	const std::string_view text = p_tokens.source().text();
+	TokenIndex first = p_first;
+	for (TokenIndex token = p_first; token > 0 && is_trivia(p_tokens.kind(token - 1)); token--) {
+		const uint32_t before = p_tokens.end(token - 1);
+		if (p_tokens.kind(token - 1) == TokenKind::LineContinuation || (first == token && text.substr(before, p_tokens.offset(token) - before).find('\n') == std::string_view::npos)) {
+			first = token - 1;
+		}
 	}
-	while (true) {
-		if (!unique && p_tokens.kind(at) == TokenKind::Percent) {
-			last = at;
-			at = p_tokens.next_syntax(at);
-		}
-		unique = false;
-		r_complete = name(at);
-		if (!r_complete) {
-			return last;
-		}
-		last = at;
-		const TokenIndex slash = p_tokens.next_syntax(at);
-		if (p_tokens.kind(slash) != TokenKind::Slash) {
-			return last;
-		}
-		const TokenIndex after = p_tokens.next_syntax(slash);
-		if (!name(after) && p_tokens.kind(after) != TokenKind::Percent) {
-			return last;
-		}
-		last = slash;
-		at = after;
+	return first;
+}
+
+base::Span indentation_before(const TokenArray &p_tokens, TokenIndex p_first) {
+	const std::string_view text = p_tokens.source().text();
+	const uint32_t end = p_tokens.offset(line_begin(p_tokens, p_first));
+	uint32_t begin = end;
+	while (begin > 0 && (text[begin - 1] == ' ' || text[begin - 1] == '\t')) {
+		begin--;
 	}
+	return { begin, end };
 }
 
 } // namespace petrichor::compiler::syntax

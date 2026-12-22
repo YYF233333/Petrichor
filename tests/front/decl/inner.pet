@@ -1,0 +1,58 @@
+=== text.pet
+# §6.6.1: a mistake of an inner scene is one error, and stands there.
+class_name TextHolder
+extends Button
+@export var label: String = ""
+@reflect func press():
+=== number.pet
+class_name NumberHolder
+extends Button
+@export var label: int = 0
+=== control.pet
+class_name PublishesText
+extends Control
+@export var text: String = ""
+=== child.pet
+@parent(TextHolder)
+class_name OfTextHolder
+extends Node
+=== hud.tscn
+role used
+node . Control
+node Start Button text.pet
+	label = "a"
+node Stop Button text.pet
+	label = 5 #! mismatch
+node Bad Button control.pet #! mount
+node Start/Child Node child.pet
+node Bad/Child Node child.pet #! not_below
+connect Start pressed Start press
+connect Start pressed Start release #! no_member
+property Start "label"
+=== main.tscn
+# main.tscn gives Hud/Start another script, and changes nothing else of hud.tscn.
+role entry
+node . Node2D
+node Hud Control instance
+node Hud/Start Button number.pet #! mismatch, no_member
+	label = "a" inner
+node Hud/Stop Button text.pet inner
+	label = 5 inner
+node Hud/Bad Button control.pet inner
+node Hud/Start/Child Node child.pet inner #! not_below
+node Hud/Bad/Child Node child.pet inner
+node Widget Node child.pet instance #! not_below
+connect Hud/Start pressed Hud/Start press inner
+connect Hud/Start pressed Hud/Start release inner
+property Hud/Start "label" inner
+=== same.tscn
+role entry
+node . Node2D
+node Hud Control instance
+node Hud/Start Button text.pet inner
+	label = "a" inner
+node Hud/Stop Button text.pet inner
+	label = 5 inner
+	label = 6
+node Hud/Bad Button control.pet inner
+connect Hud/Start pressed Hud/Start release inner

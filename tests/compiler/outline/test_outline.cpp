@@ -264,7 +264,7 @@ func get_named() -> int:
 	Tables tables;
 	const Outlined outlined = outline_of(tables, source);
 	CHECK_FALSE(outlined.file->has_errors());
-	CHECK(joined(paths_of(tables, outlined)) == "hit:Signal, LIMIT:Const, Scene:Const, plain:Var, stat_speed:Var, count:Var, prop:Var, named:Var, State:Enum, State:Enum/IDLE:EnumValue, State:Enum/RUN:EnumValue, FIRST:EnumValue, SECOND:EnumValue, Command:Enum, Command:Enum/STOP:EnumValue, Command:Enum/MOVE:EnumValue, Command:Enum/MOVE:EnumValue/target:Field, Command:Enum/MOVE:EnumValue/speed:Field, Hit:Struct, Hit:Struct/damage:Field, Hit:Struct/crit:Field, Hit:Struct/total:Func, Named:Interface, Named:Interface/name:Var, Named:Interface/greet:Func, Named:Interface/named:Signal, go:Func, later:Func, wait:Func, set_named:Func, get_named:Func, Inner:InnerClass, Inner:InnerClass/inside:Var");
+	CHECK(joined(paths_of(tables, outlined)) == "hit:Signal, LIMIT:Const, Scene:Const, plain:Var, stat_speed:Var, count:Var, prop:Var, named:Var, State:Enum, State:Enum/IDLE:EnumValue, State:Enum/RUN:EnumValue, :Enum, :Enum/FIRST:EnumValue, :Enum/SECOND:EnumValue, Command:Enum, Command:Enum/STOP:EnumValue, Command:Enum/MOVE:EnumValue, Command:Enum/MOVE:EnumValue/target:Field, Command:Enum/MOVE:EnumValue/speed:Field, Hit:Struct, Hit:Struct/damage:Field, Hit:Struct/crit:Field, Hit:Struct/total:Func, Named:Interface, Named:Interface/name:Var, Named:Interface/greet:Func, Named:Interface/named:Signal, go:Func, later:Func, wait:Func, set_named:Func, get_named:Func, Inner:InnerClass, Inner:InnerClass/inside:Var");
 
 	// The file's class: its header, its own annotations and the export group,
 	// whose arguments are its bodies too.
@@ -313,8 +313,8 @@ func get_named() -> int:
 
 	CHECK(decl_at(tables, outlined, "State:Enum").flags == 0);
 	CHECK(joined(roles_of(outlined, decl_at(tables, outlined, "State:Enum/RUN:EnumValue"))) == "EnumValueExpr.0");
-	CHECK(decl_at(tables, outlined, "FIRST:EnumValue").flags == outline::ANONYMOUS);
-	CHECK(decl_at(tables, outlined, "SECOND:EnumValue").parent == 0);
+	CHECK_FALSE(decl_at(tables, outlined, ":Enum").name.is_valid());
+	CHECK(outlined->decls[decl_at(tables, outlined, ":Enum/FIRST:EnumValue").parent].kind == base::DeclKind::Enum);
 	CHECK(decl_at(tables, outlined, "Command:Enum").flags == outline::PAYLOADS);
 	CHECK(decl_at(tables, outlined, "Command:Enum/MOVE:EnumValue/speed:Field").type.node != syntax::NO_NODE);
 	CHECK(decl_at(tables, outlined, "Command:Enum/STOP:EnumValue").flags == 0);
@@ -604,7 +604,7 @@ func f(x):
 
 // Sorbet's lesson (rewrite plan B1): a file that fails to parse must not seem
 // to delete its declarations. Recovery is by line, so an error in a body ends
-// at its Dedent (syntax/parser.h).
+// with it (syntax/parser.h).
 TEST_CASE("a syntax error in a function body takes no declaration out of the outline") {
 	// The lines of f's body and of the inner g's.
 	const auto source = [](const std::string &p_f, const std::string &p_g) {

@@ -1,0 +1,31 @@
+class_name Main
+extends Node
+
+interface Holder[T: Ord]:
+	func get() -> T
+
+struct S:
+	var a := (D.new() as Base).n
+
+class D extends Base implements Holder[S]:
+	pub func get() -> S: return S()
+
+class Stack[T]:
+	class Item:
+		var value: T
+
+enum Shape { Empty, Circle(r: float) }
+
+class Broken extends Nowhere:
+	pass
+
+const Ints = Stack[int]
+
+class Child extends Ints:
+	pass
+
+class X extends Inner:
+	class Inner extends Node:
+		pass
+
+class 3d_view extends Node
