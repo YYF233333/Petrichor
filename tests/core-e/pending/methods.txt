@@ -32,6 +32,11 @@
 # (4.3.1): an `op[Empty[A]]()` before the case keeps its place, and the arms jump
 # to a join with a parameter `at` that name.
 #
+# Cases of an enum with one number are one value (2.1.4). `make E X` and the arms
+# of a `case` name it by the first case with that number, in the order of the
+# declaration: with `enum { UP = 1, NORTH = 1 }` both write UP, and the backend
+# refuses NORTH. enum-alias.e shows it with enum.of and `==`.
+#
 # What is not here follows the rule at the top of tests/core-e/catalogue.py,
 # which reads the target's API. That script says which names of the spec and
 # of the API have neither a line nor a row by that rule.
