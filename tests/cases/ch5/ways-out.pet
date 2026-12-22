@@ -1,0 +1,348 @@
+# §4.3.1 and §5.3.2: what a task holds while it waits, when it is stopped there
+# and when it goes on. ch4/ways-out.pet has the other ways out and the whole grid.
+
+signal go(n: int)
+
+var kept: Task[int?]? = None
+
+struct Pair:
+	var first: Item
+	var n: int
+	var second: Item
+
+enum Load { Nothing, Both(left: Item, right: Item) }
+
+class Shown extends Item:
+	func plus(other: Item, n: int) -> int:
+		print(name, " plus ", other.name)
+		return n
+
+class Steps extends Item:
+	func _iter_init(state: Array) -> bool:
+		state[0] = 1
+		return true
+
+	func _iter_next(state: Array) -> bool:
+		return false
+
+	func _iter_get(state: Variant) -> Item:
+		return Item.new("x" + str(state))
+
+func keep(t: Task[int?]) -> void:
+	t.detach()
+	kept = t
+
+@reflect func stop() -> void:
+	kept.unwrap().cancel()
+	print("stopped")
+
+@reflect func wake() -> void:
+	go.emit(1)
+
+
+#> 5.3.2.2a 4.3.1.2e: variables of a function and of a loop in it
+#> call variable()
+#>   waits
+#> call stop()
+#>   drop b
+#>   drop a
+#>   stopped
+#> call variable()
+#>   waits
+#> call wake()
+#>   body
+#>   drop b
+#>   drop a
+@reflect func variable() -> void:
+	keep(variables())
+
+async func variables() -> int?:
+	var a := Item.new("a")
+	for i in 1:
+		var b := Item.new("b")
+		print("waits")
+		await go
+		print("body")
+	return 2
+
+
+#> 5.3.2.2a 5.3.1b: parameters, which the task alone holds when the caller has gone on
+#> call parameter()
+#>   waits
+#>   next
+#> call stop()
+#>   drop v
+#>   drop y
+#>   drop x
+#>   stopped
+#> call parameter()
+#>   waits
+#>   next
+#> call wake()
+#>   body
+#>   drop v
+#>   drop y
+#>   drop x
+@reflect func parameter() -> void:
+	keep(parameters(Item.new("x"), Item.new("y")))
+	print("next")
+
+async func parameters(x: Item, y: Item) -> int?:
+	var v := Item.new("v")
+	print("waits")
+	await go
+	print("body")
+	return 2
+
+
+#> 4.3.1.1b 5.3.2.2a: what the statement has made so far
+#> call temporary()
+#>   waits
+#> call stop()
+#>   drop t
+#>   drop v
+#>   stopped
+#> call temporary()
+#>   waits
+#> call wake()
+#>   drop u
+#>   drop t
+#>   body
+#>   drop v
+@reflect func temporary() -> void:
+	keep(temporaries())
+
+async func temporaries() -> int?:
+	var v := Item.new("v")
+	print("waits")
+	var n := len(Item.new("t").name) + await go + len(Item.new("u").name)
+	print("body")
+	return n
+
+
+#> 4.3.1.1b 5.3.2.2a: the object of a call and the arguments that are ready
+#> call argument()
+#>   waits
+#> call stop()
+#>   drop p
+#>   drop r
+#>   drop v
+#>   stopped
+#> call argument()
+#>   waits
+#> call wake()
+#>   r plus p
+#>   drop p
+#>   drop r
+#>   body
+#>   drop v
+@reflect func argument() -> void:
+	keep(arguments())
+
+async func arguments() -> int?:
+	var v := Item.new("v")
+	print("waits")
+	var n := Shown.new("r").plus(Item.new("p"), await go)
+	print("body")
+	return n
+
+
+#> 4.3.1.1b 4.3.1.4: the parts of a struct before it is one, and the struct
+#> call part_of_struct()
+#>   waits
+#> call stop()
+#>   drop s
+#>   stopped
+#> call part_of_struct()
+#>   waits
+#> call wake()
+#>   made
+#>   drop s
+#>   drop f
+@reflect func part_of_struct() -> void:
+	keep(in_struct())
+
+async func in_struct() -> int?:
+	print("waits")
+	var p := Pair(second = Item.new("s"), n = await go, first = Item.new("f"))
+	print("made")
+	return p.n
+
+
+#> 4.3.1.1b: the items of an array before it is one, and the array
+#> call part_of_array()
+#>   waits
+#> call stop()
+#>   drop i
+#>   stopped
+#> call part_of_array()
+#>   waits
+#> call wake()
+#>   made
+#>   drop i
+@reflect func part_of_array() -> void:
+	keep(in_array())
+
+async func in_array() -> int?:
+	print("waits")
+	var xs: Array[Variant] = [Item.new("i"), await go]
+	print("made")
+	return len(xs)
+
+
+#> 4.3.1.1d 4.3.1.2c 5.3.2.2a: a loop's variable and what it goes over
+#> call loop()
+#>   waits
+#> call stop()
+#>   drop b
+#>   drop x1
+#>   drop source
+#>   stopped
+#> call loop()
+#>   waits
+#> call wake()
+#>   body x1
+#>   drop b
+#>   drop x1
+#>   drop source
+#>   behind
+@reflect func loop() -> void:
+	keep(loops())
+
+async func loops() -> int?:
+	for x in Steps.new("source"):
+		var b := Item.new("b")
+		print("waits")
+		await go
+		print("body ", x.name)
+	print("behind")
+	return 2
+
+
+#> 4.3.1.1d 4.5.3.2 5.3.2.2a: what a branch has bound, the rest of the subject goes at its start
+#> call branch()
+#>   drop r
+#>   waits
+#> call stop()
+#>   drop b
+#>   drop l
+#>   stopped
+#> call branch()
+#>   drop r
+#>   waits
+#> call wake()
+#>   body l
+#>   drop b
+#>   drop l
+#>   behind
+@reflect func branch() -> void:
+	keep(branches())
+
+async func branches() -> int?:
+	match Load.Both(left = Item.new("l"), right = Item.new("r")):
+		Load.Both(var left, ..):
+			var b := Item.new("b")
+			print("waits")
+			await go
+			print("body ", left.name)
+		_: pass
+	print("behind")
+	return 2
+
+
+#> 4.3.1.1c 4.3.1.1d 5.3.2.2a: in a guard the whole subject is still there
+#> call guard()
+#>   waits
+#> call stop()
+#>   drop r
+#>   drop l
+#>   stopped
+#> call guard()
+#>   waits
+#> call wake()
+#>   drop r
+#>   body l
+#>   drop l
+@reflect func guard() -> void:
+	keep(guards())
+
+async func guards() -> int?:
+	print("waits")
+	match Load.Both(left = Item.new("l"), right = Item.new("r")):
+		Load.Both(var left, ..) when await go == 1: print("body ", left.name)
+		_: print("other")
+	return 2
+
+
+#> 4.3.1.1c 5.3.2.2a: what a condition has made
+#> call condition()
+#>   waits
+#> call stop()
+#>   drop c
+#>   drop v
+#>   stopped
+#> call condition()
+#>   waits
+#> call wake()
+#>   drop c
+#>   body
+#>   drop v
+@reflect func condition() -> void:
+	keep(conditions())
+
+async func conditions() -> int?:
+	var v := Item.new("v")
+	print("waits")
+	if len(Item.new("c").name) == await go:
+		print("body")
+	return 2
+
+
+#> 4.3.1.1c 4.1.1.1b1 5.3.1b: what a default has made, and the parameter before it
+#> call default_()
+#>   next
+#> call stop()
+#>   drop t
+#>   drop d
+#>   stopped
+#> call default_()
+#>   next
+#> call wake()
+#>   drop t
+#>   body d
+#>   drop d
+@reflect func default_() -> void:
+	keep(defaults())
+	print("next")
+
+async func defaults(a: Item = Item.new("d"), n: int = len(Item.new("t").name) + await go) -> int?:
+	print("body ", a.name)
+	return n
+
+
+#> 4.3.1.4 3.3.5b 5.3.2.2a: what a lambda has taken stays with its task, when the lambda itself is gone
+#> call capture()
+#>   waits
+#>   next
+#> call stop()
+#>   drop b
+#>   drop c
+#>   stopped
+#> call capture()
+#>   waits
+#>   next
+#> call wake()
+#>   body c
+#>   drop b
+#>   drop c
+@reflect func capture() -> void:
+	keep(holding(Item.new("c")).call())
+	print("next")
+
+func holding(c: Item) -> async func() -> int?:
+	return async func() -> int?:
+		var b := Item.new("b")
+		print("waits")
+		await go
+		print("body ", c.name)
+		return 2
