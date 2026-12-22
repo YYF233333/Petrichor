@@ -1,7 +1,7 @@
 import Front.Input
 import Front.Check.Here
 import Front.Check.Host
-import Front.Check.Conv
+import Front.Check.Cx
 import Front.Check.Form
 import Library
 
@@ -36,28 +36,6 @@ def skip {α : Type} (site : UInt32) : Judge St α := .stop (.syntax (0xFFFF0000
 def notListed : UInt32 := 0xFFFFFFFD
 
 /-! ## The context -/
-
-structure Cx where
-  N    : Names
-  here : Here
-  /-- The name of the entry, for places in the code. -/
-  decl : String
-  /-- The type and the value of `self`. -/
-  self : Option Any := none
-  view : View := .void
-  Δ    : Env := []
-
-@[inline] def Cx.site (c : Cx) : Site := c.here.site
-
-@[inline] def Cx.at_ (c : Cx) (n : UInt32) : Place := ⟨c.site.piece, .node n⟩
-@[inline] def Cx.loc (c : Cx) (n : UInt32) : CoreK.Loc := .code c.decl (some .func) (.node n)
-
-def _root_.Syntax.Expr.id : Expr → UInt32
-  | .name l _ | .super l | .self l | .literal l _ | .getNode l _ | .array l _ | .dict l _ | .paren l _ | .lambda l .. | .postfix l ..
-  | .binary l .. | .unary l .. | .await l _ | .cast l .. | .typeTest l .. | .ternary l .. | .type l _ | .hole l _ => l.id
-
-def _root_.Syntax.Link.id : Link → UInt32
-  | .member l _ | .call l _ | .subscript l _ | .typeArgs l _ | .try_ l => l.id
 
 abbrev intTy : View := .builtin .int
 abbrev floatTy : View := .builtin .float
@@ -182,13 +160,7 @@ def value (c : Cx) (n : UInt32) (on : Option UInt32) : Step :=
 /-! ## Values of an operand's type -/
 
 /-- To the type that the place wants. -/
-def fit (c : Cx) (n : UInt32) : Step :=
-  Step.deliver n (α := fun s t => How s.ty t.ty)
-    (fun s t => do
-      match ← convert { at_ := c.at_ n, Δ := c.Δ, is := s.ty, wants := t.ty } s.ty t.ty with
-      | some h => return h
-      | none => .refuse (.mismatch s.ty t.ty) (c.at_ n))
-    (fun _ _ h v => h.run c.N (c.loc n) v)
+def become (c : Cx) (n : UInt32) : Step := Step.value { piece := c.site.piece, Δ := c.Δ } c.N c.loc n
 
 /-! ## Calls -/
 
@@ -607,7 +579,7 @@ def expr (c : Cx) : Expr → Step
   | .array l es => (items c l.id es).seq (container c l.id (es.map (·.id)) false)
   | .dict l es => (entries c l.id es).seq (container c l.id (es.filterMap fun | .entry _ _ v | .named _ _ v => some v.id | _ => none) true)
   | .postfix l base links => (match nameOf base with | some (n, x) => headName c n x | none => expr c base).seq ((follow c base.id none (named base) links).seq (alias_ l.id (links.getLast?.elim base.id Link.id)))
-  | .ternary l bs last => ((branches c l.id bs).seq ((Step.want last.id (look (.goal l.id))).seq ((expr c last).seq (fit c last.id)))).seq (alias_ l.id last.id)
+  | .ternary l bs last => ((branches c l.id bs).seq ((Step.want last.id (look (.goal l.id))).seq ((expr c last).seq (become c last.id)))).seq (alias_ l.id last.id)
   -- The transcripts have no scenes, so nobody knows its class.
   | .getNode l _ => left l.id 612
   | .typeTest l _ e _ => (expr c e).seq (ofType c l.id (pure boolTy))
@@ -640,25 +612,25 @@ def args (c : Cx) (n : UInt32) (i : Nat) : List Arg → Step
       match k.target, k.param i with
       | .oneOf [_], some t => return if settled t.ty then some t else none
       | .oneOf _, _ => return none
-      | _, t => return t)).seq ((expr c e).seq (fit c e.id))).seq (args c n (i + 1) as)
+      | _, t => return t)).seq ((expr c e).seq (become c e.id))).seq (args c n (i + 1) as)
   | .named _ _ e :: as => (expr c e).seq (args c n i as)
 
 def items (c : Cx) (n : UInt32) : List Expr → Step
   | [] => .stay
-  | e :: es => ((Step.want e.id (itemGoal n true)).seq ((expr c e).seq (fit c e.id))).seq (items c n es)
+  | e :: es => ((Step.want e.id (itemGoal n true)).seq ((expr c e).seq (become c e.id))).seq (items c n es)
 
 def entries (c : Cx) (n : UInt32) : List DictEntry → Step
   | [] => .stay
   | .entry _ k e :: es =>
-    ((Step.want k.id (itemGoal n false)).seq ((expr c k).seq (fit c k.id))).seq
-      (((Step.want e.id (itemGoal n true)).seq ((expr c e).seq (fit c e.id))).seq (entries c n es))
-  | .named _ _ e :: es => ((Step.want e.id (itemGoal n true)).seq ((expr c e).seq (fit c e.id))).seq (entries c n es)
+    ((Step.want k.id (itemGoal n false)).seq ((expr c k).seq (become c k.id))).seq
+      (((Step.want e.id (itemGoal n true)).seq ((expr c e).seq (become c e.id))).seq (entries c n es))
+  | .named _ _ e :: es => ((Step.want e.id (itemGoal n true)).seq ((expr c e).seq (become c e.id))).seq (entries c n es)
   | .missing _ :: es => entries c n es
 
 /-- The arms and conditions of `v0 if c0 else last`, one after the other. -/
 def branches (c : Cx) (n : UInt32) : List (Expr × Expr) → Step
   | [] => .stay
-  | (v, k) :: bs => ((expr c k).seq ((Step.want v.id (look (.goal n))).seq ((expr c v).seq (fit c v.id)))).seq (branches c n bs)
+  | (v, k) :: bs => ((expr c k).seq ((Step.want v.id (look (.goal n))).seq ((expr c v).seq (become c v.id)))).seq (branches c n bs)
 
 end
 
@@ -674,7 +646,7 @@ def head (c : Cx) (e : Expr) : Step :=
 /-- Ends a statement whose value is that of the node `n`. -/
 def closeValue (c : Cx) (s : St) (o : Emit.Writer.Outer) (n : UInt32) : Option ((t : View) × Block t.ty) × St :=
   match s.slot n with
-  | { type := .ok t, made := some v, .. } => let (b, s) := s.emit (Val.give v o (c.loc n)); (some ⟨t, b⟩, s)
+  | { got := .val t, made := some v, .. } => let (b, s) := s.emit (Val.give v o (c.loc n)); (some ⟨t, b⟩, s)
   | _ => (none, (s.emit (·.close o (.gap (.syntax later) []))).2)
 
 /-- Ends a statement that gives nothing. -/
@@ -707,7 +679,7 @@ def store (c : Cx) (n on e : UInt32) (own : Bool) : Step :=
 def assign (c : Cx) (n : UInt32) (op : Option BinaryOp) (target e : Expr) : Step :=
   let value (goal : Judge St (Option View)) (into : UInt32) (on : UInt32) (own : Bool) : Step :=
     match op with
-    | none => ((Step.want e.id goal).seq ((expr c e).seq (fit c e.id))).seq (store' into on e.id own)
+    | none => ((Step.want e.id goal).seq ((expr c e).seq (become c e.id))).seq (store' into on e.id own)
     | some op => ((expr c e).seq (binop c n into e.id op)).seq (store' into on n own)
   match target with
   | .name l x =>
@@ -722,7 +694,7 @@ def assign (c : Cx) (n : UInt32) (op : Option BinaryOp) (target e : Expr) : Step
     | some (.subscript l i), init =>
       let on := init.getLast?.elim base.id Link.id
       (((head c base).seq (follow c base.id none (named base) init)).seq ((expr c i).seq (subscript c l.id on i.id))).seq
-        (((Step.want e.id (do return some (← look (.type l.id)))).seq ((expr c e).seq (fit c e.id))).seq
+        (((Step.want e.id (do return some (← look (.type l.id)))).seq ((expr c e).seq (become c e.id))).seq
           (loose n [on, i.id, e.id] (α := fun _ => Unit) (pure ⟨.void, ()⟩) fun t _ xs _ => match xs with
             | [some a, some b, some d] => do
               let _ ← (request (ps := [a.1, b.1, d.1]) (r := .void) c.N `array.set [a.1] [0, 1] { yields := true, fails := true }).run c.N
@@ -760,14 +732,14 @@ def stmt (c : Cx) (v : DeclView) (st : Syntax.Stmt) (s : St) : St :=
       s.declare x.name l.id .var (written.getD (.error (.syntax later))) none
     | some e =>
       let s := match written with
-        | some (.ok t) => ((Step.want e.id (pure (some t))).seq ((expr c e).seq (fit c e.id))).run v s
+        | some (.ok t) => ((Step.want e.id (pure (some t))).seq ((expr c e).seq (become c e.id))).run v s
         | _ => (expr c e).run v s
       let (b, s) := closeValue c s o e.id
       match b with
       | some ⟨t, b⟩ =>
         let (y, s) := s.emit (b.var c.N (text v x.name))
         s.declare x.name e.id .var (.ok t) (some ⟨t.ty, y⟩)
-      | none => s.declare x.name e.id .var (written.getD (s.slot e.id).type) none
+      | none => s.declare x.name e.id .var (written.getD (s.slot e.id).got.type) none
   | .assign l op target e =>
     let (o, s) := openBlock s
     let own : Option (LocalId × UInt32) := match target with | .name l x => (s.names.getD x []).head?.map (·, l.id) | _ => none
@@ -778,7 +750,7 @@ def stmt (c : Cx) (v : DeclView) (st : Syntax.Stmt) (s : St) : St :=
       let (at_, s) := match operator op, target with
         | some op, .name _ x => (l.id, (((name c tn x).seq (expr c e)).seq (binop c l.id tn e.id op)).run v s)
         | _, _ => (e.id, match into with
-          | .ok t => ((Step.want e.id (pure (some t))).seq ((expr c e).seq (fit c e.id))).run v s
+          | .ok t => ((Step.want e.id (pure (some t))).seq ((expr c e).seq (become c e.id))).run v s
           | _ => (expr c e).run v s)
       let (b, s) := closeValue c s o at_
       match b, into with
@@ -796,7 +768,7 @@ def stmt (c : Cx) (v : DeclView) (st : Syntax.Stmt) (s : St) : St :=
   | .return_ _ (some e) =>
     let (o, s) := openBlock s
     let s := match v.item (.type c.site.decl .result) with
-      | some t => ((Step.want e.id (pure (some t))).seq ((expr c e).seq (fit c e.id))).run v s
+      | some t => ((Step.want e.id (pure (some t))).seq ((expr c e).seq (become c e.id))).run v s
       | none => (expr c e).run v s
     let (b, s) := closeValue c s o e.id
     match b with
@@ -812,7 +784,7 @@ def stmt (c : Cx) (v : DeclView) (st : Syntax.Stmt) (s : St) : St :=
   | .for_ l x _ e b =>
     let (o, s) := openBlock s
     let s := closeRun ((expr c e).run v s) o
-    let item : Known View := match (s.slot e.id).type with
+    let item : Known View := match (s.slot e.id).got.type with
       | .ok (.array t) | .ok (.dict t _) => .ok t
       | .ok (.builtin .int) => .ok intTy
       | .ok (.builtin .string) => .ok strTy

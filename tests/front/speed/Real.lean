@@ -90,7 +90,7 @@ def withSelf (c : Cx) : W Cx := do
 def typeOf (v : DeclView) (d : DeclId) (e : Syntax.Expr) : Option View :=
   let c := contextOf v (namesOf v) d (.body ⟨d, .init⟩)
   let (c, code) := withSelf c {}
-  match ((((expr c e).run v { code }).slot e.id)).type with
+  match ((((expr c e).run v { code }).slot e.id)).got.type with
   | .ok t => some t
   | .error _ => none
 
@@ -143,7 +143,7 @@ unsafe def load (t : Transcript) (files : Array FileInput) (ready : Bool) : IO P
     | .legal _ => true
     | i => (inferInstance : Inhabited i.Ans).default
   let item (i : Front.Item) : i.Ans := unsafeBaseIO do
-    if (← busy.get).contains i then return (← self.get).onCycle i
+    if (← busy.get).contains i then return Front.onCycle i
     recall known i fun _ => do
       busy.modify (·.insert i)
       let a := work (← self.get) i
@@ -190,7 +190,7 @@ def lacking (s : St) : Nat :=
   s.slots.foldl (fun k x => match x.callee with | .error (.syntax n) => if n == notListed then k + 1 else k | _ => k) 0
 
 def knownIn (s : St) : Nat :=
-  s.slots.foldl (fun k x => match x with | { type := .ok _, .. } | { thing := .ok _, .. } => k + 1 | _ => k) 0
+  s.slots.foldl (fun k x => match x with | { got := .val _, .. } | { thing := .ok _, .. } => k + 1 | _ => k) 0
 
 /-- What is done for each body whatever is in it. -/
 @[noinline] def runEmpty (v : DeclView) (N : Names) (files : Array (Array Body)) : Nat :=
@@ -286,7 +286,7 @@ unsafe def main (args : List String) : IO UInt32 := do
       let mut why : Std.HashMap Nat Nat := {}
       for f in p.bodies do for b in f do
         for x in (runBody p.view (namesOf p.view) b {}).slots do
-          if let .error r := x.type then
+          if let .error r := x.got.type then
             if let .error _ := x.thing then
               let k := match r with
                 | .syntax n => if n == 0xFFFFFFFF then 0 else if n == notListed then 1 else if n ≥ 0xFFFF0000 then (n - 0xFFFF0000).toNat else 2
