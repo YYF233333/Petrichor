@@ -106,7 +106,7 @@ def raise (t : Ty) (kind : String) (text : Option (Val (.builtin .string))) (N :
   | some m =>
     let string ← N.id (.builtin .string)
     let r ← modifyGet fun w => let (r, tables) := w.tables.raiserWith kind string; (r, { w with tables })
-    let a ← modifyGet (·.use m.x loc)
+    let a ← modifyGet (·.use m.x false)
     leaves t (pure (.fail loc (.op (.ask r) [site, .atom a] loc)))
 
 mutual
