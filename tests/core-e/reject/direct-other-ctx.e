@@ -6,5 +6,5 @@ task(ctx: Ctx) -> () {
 }
 
 host(ctx: Ctx, other: Ctx) -> () {
-    op[direct task](other) @L1_1_2
+    op[direct task](other) @host#func_1
 }

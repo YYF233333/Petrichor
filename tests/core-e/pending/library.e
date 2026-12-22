@@ -7,10 +7,10 @@ type PackedScene[T] = class extends Resource
 type Script = class extends Resource
 type Node = class extends Object
 type Task[R] = class
-type C = class extends Object bound
-type G[X] = class extends Object bound
-type I = interface
-type E = enum { A = 0, B = 5 }
+type script.C = class extends Object bound
+type script.G[X] = class extends Object bound
+type script.I = interface
+type script.E = enum { A = 0, B = 5 }
 type CancelReason = enum { REQUESTED = 0, OWNER_FREED = 1, AWAITED_FREED = 2 }
 type ConversionError = (message: String)
 type Result[T, E] = { Ok(T), Err(E) }
@@ -48,7 +48,7 @@ prim fitsInt(int, int, int) -> bool
 prim indexFrom(int, int) -> int
 prim rangeHas(int, int, int) -> bool
 prim insertOk(int, int) -> bool
-prim enum.int[E](E) -> int
+prim enum.int[script.E](script.E) -> int
 prim text.length(String) -> int
 prim text.eq(String, String) -> bool
 prim text.less(String, String) -> bool
@@ -56,17 +56,17 @@ prim object.same(Object, Object) -> bool
 prim handle.same[T](T, T) -> bool
 prim variant.isNil(Variant) -> bool
 prim variant.kind(Variant) -> int
-storage rt.binding_live.C(C): bool ro shared empty BindingTerminated
-storage rt.not_placeholder.C(C): bool ro shared empty Placeholder
+storage rt.binding_live.script.C(script.C): bool ro shared empty BindingTerminated
+storage rt.not_placeholder.script.C(script.C): bool ro shared empty Placeholder
 storage rt.object_alive(Object): bool ro shared
 storage rt.task_plan(Task): Reason ro shared
 storage rt.depth(): int ro
-storage rt.shares.C.p(C): bool ro shared empty BindingTerminated
-storage member.C.s(C): T shared pre @rt.binding_live.C(#0) else BindingTerminated empty SlotEmpty
-storage leaf.C.s.x(C): T shared pre @rt.binding_live.C(#0) else BindingTerminated empty SlotEmpty
-storage static.C.s(): T shared empty SlotEmpty
-storage static.G.s[X](Type[G[X]]): T shared empty SlotEmpty
-storage const.C.k(): T ro shared empty SlotEmpty
+storage rt.shares.script.C.self.p.get(script.C): bool ro shared empty BindingTerminated
+storage member.script.C.s(script.C): T shared pre @rt.binding_live.script.C(#0) else BindingTerminated empty SlotEmpty
+storage leaf.script.C.s.x(script.C): T shared pre @rt.binding_live.script.C(#0) else BindingTerminated empty SlotEmpty
+storage static.script.C.s(): T shared empty SlotEmpty
+storage static.script.G.s[X](Type[script.G[X]]): T shared empty SlotEmpty
+storage static.script.C.k(): T ro shared empty SlotEmpty
 storage array.size[T](Array[T]): int ro shared
 storage array.writable[T](Array[T]): bool ro shared
 storage array.at[T](Array[T], int): T shared pre inRange(#1, @array.size[T](#0)) else IndexOutOfRange write pre @array.writable[T](#0) else ReadOnly empty ElementType
@@ -78,17 +78,18 @@ request rt.fail.K(Site) fails K { failed(Fault) fault }
 request rt.fail_with.K(Site, String) borrow [1] { failed(Fault) fault }
 request value.copy[T](T) borrow [0] yields { done(T) failed(Fault) fault }
 request value.drop[T](T) take [0] yields releases { done() }
-request object.hold[C](Unowned[C]) yields { done(C) failed(Fault) fault }
+request object.hold[script.C](Unowned[script.C]) yields { done(script.C) failed(Fault) fault }
 request text.concat(String, String) borrow [0, 1] { done(String) }
 request text.name(String) borrow [0] { done(StringName) }
 request text.path(String) borrow [0] { done(NodePath) }
 request text.of_name(StringName) borrow [0] { done(String) }
+request text.quoted(String) borrow [0] { done(String) }
 request text.of_path(NodePath) borrow [0] { done(String) }
 request text.char(int) { done(String) failed(Fault) fault }
 request text.ord(String) borrow [0] { done(int) failed(Fault) fault }
 request text.at(String, int) borrow [0] { done(String) failed(Fault) fault }
 request text.format(String, Array[Variant]) borrow [0, 1] { done(String) failed(Fault) fault }
-request enum.of[E](int) { done(E) failed(Fault) fault }
+request enum.of[script.E](int) { done(script.E) failed(Fault) fault }
 request array.new[T](Type[T]) { done(Array[T]) }
 request array.of[T](Seg[T]) take [0] { done(Array[T]) }
 request array.push[T](Array[T], T) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done() }
@@ -97,7 +98,7 @@ request array.remove[T](Array[T], int) borrow [0] pre @array.writable[T](#0) els
 request array.swap_all[T](Array[T], Array[T]) take [1] borrow [0] pre @array.writable[T](#0) else ReadOnly { done(Array[T]) }
 request array.duplicate[T](Array[T]) borrow [0] { done(Array[T]) }
 request array.rest[T](Array[T], int) borrow [0] { done(Seg[T]) }
-request container.bare[C](C) take [0] { done(B) failed(Fault) fault }
+request container.bare[T](T) take [0] { done(B) failed(Fault) fault }
 request array.freeze[T](Array[T]) borrow [0] { done() }
 request packed.new[P]() { done(P) }
 request packed.push[P](P, T) borrow [0] { done(bool) }
@@ -120,16 +121,16 @@ request dict.raw.get(Dictionary, Variant) borrow [0, 1] yields { done(Variant?) 
 request dict.raw.set(Dictionary, Variant, Variant) take [1, 2] borrow [0] yields { done() failed(Fault) fault }
 request dict.raw.has(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
 request dict.raw.erase(Dictionary, Variant) borrow [0, 1] yields { done(bool) failed(Fault) fault }
-request func.new.f(T) take [0] enters f { made(func(int) -> int) }
-request func.method.C.m(C) borrow [0] enters C.m { made(func(int) -> int) }
+request func.new.script.C.func.f(T) take [0] enters script.C.func.f { made(func(int) -> int) }
+request func.method.script.C.self.m(script.C) borrow [0] enters script.C.self.m { made(func(int) -> int) }
 request func.to_callable[func(int) -> int](func(int) -> int) take [0] { done(Callable) }
 request func.from_callable[func(int) -> int](Callable) borrow [0] { done((func(int) -> int)?) }
 request callable.call(Callable, Array) borrow [0, 1] yields { done(Variant) failed(Fault) fault }
 request callable.callv(Callable, Array) borrow [0, 1] yields { done(Variant) }
-request signal.of.C.s(C) borrow [0] { done(Signal[P]) }
-request signal.engine.C.s(Object) borrow [0] { done(Signal[P]) }
+request signal.of.script.C.signal.s(script.C) borrow [0] { done(Signal[P]) }
+request signal.engine.Class.s(Object) borrow [0] { done(Signal[P]) }
 request signal.connect[P](Signal[P], func(P) -> (), int) take [1] borrow [0] yields { done() failed(Fault) fault }
-request signal.connect_async[P](Signal[P], C, func(P) -> Task[()], int) take [2] borrow [0, 1] yields { done() failed(Fault) fault }
+request signal.connect_async[P](Signal[P], script.C, func(P) -> Task[()], int) take [2] borrow [0, 1] yields { done() failed(Fault) fault }
 request signal.disconnect[P](Signal[P], func(P) -> ()) borrow [0, 1] yields { done() failed(Fault) fault }
 request signal.connected[P](Signal[P], func(P) -> ()) borrow [0, 1] { done(bool) }
 request signal.emit[P](Signal[P], P) borrow [0, 1] yields { done() failed(Fault) fault }
@@ -137,40 +138,40 @@ request signal.wait[P](Signal[P]) borrow [0] yields { waiting(Ticket[Answer[P]])
 request signal.wait_raw(Signal) borrow [0] yields { waiting(Ticket[Answer[Variant]]) failed(Fault) fault }
 request signal.to_raw[P](Signal[P]) borrow [0] { done(Signal) failed(Fault) fault }
 request signal.from_raw[P](Signal) borrow [0] { done(Signal[P]?) }
-request task.start.f(Ctx, T) take [1] yields enters f { started(Task[R]) failed(Fault) fault }
+request task.start.script.C.func.f(Ctx, T) take [1] yields enters script.C.func.f { started(Task[R]) failed(Fault) fault }
 request task.wait[R](Task[R]) borrow [0] yields { waiting(Ticket[Answer[R]]) failed(Fault) fault }
-request task.detach(Ctx, Task, C) borrow [1, 2] { done() failed(Fault) fault }
-request task.cancel(Ctx, Task, C?) borrow [1] yields { done() failed(Fault) fault }
+request task.detach(Ctx, Task, script.C) borrow [1, 2] { done() failed(Fault) fault }
+request task.cancel(Ctx, Task, script.C?) borrow [1] yields { done() failed(Fault) fault }
 request task.settled[R](Ctx, Task[R]) borrow [1] { started(Task[Settled[R]]) failed(Fault) fault }
 request task.of[P](Ctx, Signal[P]) borrow [1] yields { started(Task[P]) failed(Fault) fault }
 request task.delay(Ctx, float) yields { started(Task[()]) failed(Fault) fault }
 request task.all(Ctx, Array[Task]) borrow [1] { started(Task[()]) failed(Fault) fault }
 request task.any(Ctx, Array[Task]) borrow [1] { started(Task[int]) failed(Fault) fault }
-request static.ensure[C](Ctx, Type[C]) yields { ready() failed(Fault) fault }
-request object.new[C](Type[C]) yields { made(C) failed(Fault) fault }
-request object.deliver[C](C) take [0] yields { done(C) failed(Fault) fault }
-request object.as[C](Object) borrow [0] { done(C?) }
-request object.recast[I, C](I) borrow [0] { done(C?) }
+request rt.ensure_class[script.C](Ctx, Type[script.C]) yields { ready() failed(Fault) fault }
+request object.new[script.C](Type[script.C]) yields { made(script.C) failed(Fault) fault }
+request object.deliver[script.C](script.C) take [0] yields { done(script.C) failed(Fault) fault }
+request object.as[script.C](Object) borrow [0] { done(script.C?) }
+request object.recast[script.I, script.C](script.I) borrow [0] { done(script.C?) }
 request object.call(Object, StringName, Array) borrow [0, 1, 2] yields { done(Variant) failed(Fault) fault }
 request object.get(Object, StringName) borrow [0, 1] yields { done(Variant) }
 request object.set(Object, StringName, Variant) borrow [0, 1, 2] yields { done() }
 request object.handles(Object, StringName) borrow [0, 1] yields { done(bool) }
 request object.weakref(Object) borrow [0] { done(WeakRef) failed(Fault) fault }
-request object.weakref_get[C](WeakRef) borrow [0] { done(C?) }
+request object.weakref_get[script.C](WeakRef) borrow [0] { done(script.C?) }
 request engine.call.Class.method(Object, T) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(R) null(Fault) fault }
 request engine.new.Node() yields { made(Node) failed(Fault) fault }
 request engine.try.Class.method(Object, T) borrow [0, 1] yields { ok(Result[R, int]) failed(Fault) fault }
 request engine.singleton.Name() { ok(Object) null(Fault) fault }
 request engine.free(Object) borrow [0] yields { done() failed(Fault) fault }
 request autoload.Name() { ok(Node) failed(Fault) fault }
-request node.get[C](Node, NodePath) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(C) failed(Fault) fault }
-request node.find[C](Node, NodePath) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(C?) failed(Fault) fault }
-request node.parent[C](Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(C?) failed(Fault) fault }
-request node.owner[C](Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(C?) failed(Fault) fault }
+request node.get[script.C](Node, NodePath) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C) failed(Fault) fault }
+request node.find[script.C](Node, NodePath) borrow [0, 1] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
+request node.parent[script.C](Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
+request node.owner[script.C](Node) borrow [0] yields pre @rt.object_alive(#0) else ObjectFreed { ok(script.C?) failed(Fault) fault }
 request resource.preloaded[Script](String) borrow [0] { done(Script) }
 request resource.load[Resource](String) borrow [0] yields { done(Resource?) failed(Fault) fault }
-request scene.instantiate[C](PackedScene[C], Array) borrow [0, 1] yields { made(C) failed(Fault) fault }
-request scene.pack[C](PackedScene[C], C) borrow [0, 1] yields pre @rt.object_alive(#1) else ObjectFreed { done(int) }
+request scene.instantiate[script.C](PackedScene[script.C], Array) borrow [0, 1] yields { made(script.C) failed(Fault) fault }
+request scene.pack[script.C](PackedScene[script.C], script.C) borrow [0, 1] yields pre @rt.object_alive(#1) else ObjectFreed { done(int) }
 request variant.of[T](T) take [0] { done(Variant) failed(Fault) fault }
 request variant.as[T](Type[T], Variant) borrow [1] yields { done(T?) failed(Fault) fault }
 request variant.accept[T](Type[T], Variant) borrow [1] yields { done(T) refused(CallError) }
@@ -181,7 +182,7 @@ request rt.stack(Site) { done(Array) }
 request rand.below(int) { done(int) }
 request rt.break(Site) yields { done() }
 call direct pre depthOk(@rt.depth()) else CallDepth
-contract slot.C.m(Ctx, C, int) -> (int) slot delta 1 pre @rt.binding_live.C(#1) else BindingTerminated { ok fault stop }
+contract script.C.self.m(Ctx, script.C, int) -> (int) slot delta 1 pre @rt.binding_live.script.C(#1) else BindingTerminated { ok fault stop }
 contract value.eq[X](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault stop }
 contract value.same_key[X](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault stop }
 contract value.hash[X](Ctx, Type[X], &X) -> (int) delta 0 { ok fault stop }
@@ -189,6 +190,7 @@ contract value.less[X: Ord](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault s
 contract value.at_most[X: Ord](Ctx, Type[X], &X, &X) -> (bool) delta 0 { ok fault stop }
 contract value.default[X: Default](Ctx, Type[X]) -> (X) delta 0 { ok fault stop }
 contract value.text[X](Ctx, Type[X], &X) -> (String) delta 0 { ok fault stop }
+contract value.text_inside[X](Ctx, Type[X], &X) -> (String) delta 0 { ok fault stop }
 contract value.freeze[X](Ctx, Type[X], &X) -> (X) delta 0 { ok fault stop }
 contract value.deep_copy[X](Ctx, Type[X], &X) -> (X) delta 0 { ok fault stop }
 contract value.deep_copy_resources[X](Ctx, Type[X], &X, int) -> (X) delta 0 { ok fault stop }

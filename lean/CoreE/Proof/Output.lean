@@ -163,11 +163,11 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
       SStep cx ke T W c { c with ctl := .eval a, sk := .seq b :: c.sk }
   | scope {c : Cfg} {n : String} {x : Expr} : c.ctl = .eval (.scope n x) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .scope :: c.sk, lvl := c.lvl + 1 }
-  | op0 {c : Cfg} {o : Op} {l : String} : c.ctl = .eval (.op o [] l) →
+  | op0 {c : Cfg} {o : Op} {l : Loc} : c.ctl = .eval (.op o [] l) →
       SStep cx ke T W c { c with ctl := .exec o l [] }
-  | op {c : Cfg} {o : Op} {x : Expr} {xs : List Expr} {l : String} : c.ctl = .eval (.op o (x :: xs) l) →
+  | op {c : Cfg} {o : Op} {x : Expr} {xs : List Expr} {l : Loc} : c.ctl = .eval (.op o (x :: xs) l) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .op o l [] xs :: c.sk }
-  | await {c : Cfg} {x : Expr} {l : String} : c.ctl = .eval (.await x l) →
+  | await {c : Cfg} {x : Expr} {l : Loc} : c.ctl = .eval (.await x l) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .await l :: c.sk }
   | case {c : Cfg} {x : Expr} {arms : List (String × List EVar × Expr)} {b : BlockId} {live : List VarId} :
       c.ctl = .eval (.case x arms) → live = (caseBase c x).live →
@@ -188,7 +188,7 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
       SStep cx ke T W c (checkedCfg cx c (.done []) (exitBy cx c .ok [] rest))
   | ret {c : Cfg} {x : Expr} {xs : List Expr} : c.ctl = .eval (.ret (x :: xs)) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .ret [] xs :: c.sk }
-  | fail {c : Cfg} {l : String} {x : Expr} : c.ctl = .eval (.fail l x) →
+  | fail {c : Cfg} {l : Loc} {x : Expr} : c.ctl = .eval (.fail l x) →
       SStep cx ke T W c { c with ctl := .eval x, sk := .fail :: c.sk }
   | top {c : Cfg} {as : List Atom} {rest : List (Nat × VarId)} : c.ctl = .ret as → c.sk = [] →
       ReturnOk cx c as rest → SStep cx ke T W c (checkedCfg cx c (.done as) (exitBy cx c .ok as rest))
@@ -205,13 +205,13 @@ inductive SStep (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option
       SStep cx ke T W c { c with ctl := .eval b, sk := k }
   | scopeRet {c : Cfg} {as : List Atom} {k : List SFrame} : c.ctl = .ret as → c.sk = .scope :: k →
       SStep cx ke T W c (scopeCfg c as k)
-  | opNext {c : Cfg} {a : Atom} {o : Op} {l : String} {done : List Atom} {x : Expr} {xs : List Expr}
+  | opNext {c : Cfg} {a : Atom} {o : Op} {l : Loc} {done : List Atom} {x : Expr} {xs : List Expr}
       {k : List SFrame} : c.ctl = .ret [a] → c.sk = .op o l done (x :: xs) :: k →
       SStep cx ke T W c { c with ctl := .eval x, sk := .op o l (done ++ [a]) xs :: k }
-  | opDone {c : Cfg} {a : Atom} {o : Op} {l : String} {done : List Atom} {k : List SFrame} :
+  | opDone {c : Cfg} {a : Atom} {o : Op} {l : Loc} {done : List Atom} {k : List SFrame} :
       c.ctl = .ret [a] → c.sk = .op o l done [] :: k →
       SStep cx ke T W c { c with ctl := .exec o l (done ++ [a]), sk := k }
-  | awaitRet {c : Cfg} {t : Atom} {l : String} {k : List SFrame} : c.ctl = .ret [t] → c.sk = .await l :: k →
+  | awaitRet {c : Cfg} {t : Atom} {l : Loc} {k : List SFrame} : c.ctl = .ret [t] → c.sk = .await l :: k →
       SStep cx ke T W c (checkedCfg cx { c with sk := k } (.park t l) { c with ctl := .park t l, sk := k })
   | jumpNext {c : Cfg} {a : Atom} {h : Label} {done : List Atom} {x : Expr} {xs : List Expr} {k : List SFrame} :
       c.ctl = .ret [a] → c.sk = .jump h done (x :: xs) :: k →
@@ -305,7 +305,7 @@ def outHeld (held : List (Nat × VarId)) (args : List Atom) (ps : List VarId) : 
 /-- The `deep` arm of a park at `c`, an `await` at site `l`: present exactly
 where the call key has a precondition, and then a block that raises its error
 at `l`. -/
-def DeepImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg) (l : String) :
+def DeepImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (c : Cfg) (l : Loc) :
     Option Target → Prop
   | none => cx.sig.callPres = []
   | some t => ∃ pr r, cx.sig.callPres = [pr] ∧ cx.p.failOf pr.fault = some r ∧ cx.quiet r = true ∧
@@ -331,7 +331,7 @@ def RelCode (T : VarId → TyId) (live : List VarId) (rel : UInt32) (rq : Reques
     (a : VarId) (ty : TyId) (ss : List Stmt) (ed : Edge) : Prop :=
   let pt := (rq.params[0]?).getD noRef
   let ask (b : VarId) : Edge :=
-    .ask (opRef rq.name rel) #[.var b] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
+    .ask (opRef rq.name rel) #[.var b] .none #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
   if ty = pt then ss = [] ∧ ed = ask a
   else ∃ v, v ∉ live ∧ T v = pt ∧ ss = [.pure v pt (opRef "view" noRef) #[.var a]] ∧ ed = ask v
 
@@ -341,12 +341,12 @@ inductive Impl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option 
   | silent {c c' : Cfg} {ss : List Stmt} {ed : Edge} : SStep cx ke T W c c' → Impl cx ke T W c' ss ed →
       Impl cx ke T W c ss ed
   /-- An op: the checks it needs first (`opChecks`), then the op itself. -/
-  | op {c : Cfg} {o : Op} {l : String} {as : List Atom} {ss : List Stmt} {ed : Edge} :
+  | op {c : Cfg} {o : Op} {l : Loc} {as : List Atom} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec o l as → OpImpl cx ke T W c (opChecks cx o as) ss ed → Impl cx ke T W c ss ed
   /-- `await`, which only a task body, run only in run(t), reaches: the
   resumed block returns the value; the stopped block exits by stop; the deep
   block, if any, raises the call key's error. -/
-  | park {c : Cfg} {q : VarId} {l : String} {rt : TyId} {z w : VarId} {t1 t2 : Target} {t3 : Option Target} :
+  | park {c : Cfg} {q : VarId} {l : Loc} {rt : TyId} {z w : VarId} {t1 t2 : Target} {t3 : Option Target} :
       c.ctl = .park (.var q) l → cx.sig.kindOf (T q) = .ticket rt →
       z ∉ c.live → w ∉ c.live → t1.args = #[.var z] → t2.args = #[.var w] →
       (∃ y, Params ke T t1.block.toNat [y] ∧ T y = rt ∧ y ∉ c.live ∧
@@ -431,7 +431,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   /-- A check: `check f`, then a `case` whose `false` arm goes to block `bad`,
   which asks for the check's error at the op's site, and whose `true` arm goes
   on in block `good`. -/
-  | check {c : Cfg} {o : Op} {l : String} {as : List Atom} {f : Fact} {k : String} {cs : List (Fact × String)}
+  | check {c : Cfg} {o : Op} {l : Loc} {as : List Atom} {f : Fact} {k : String} {cs : List (Fact × String)}
       {r : UInt32} {ok : VarId} {good bad : BlockId} {blk : Block} :
       c.ctl = .exec o l as → cx.p.failOf k = some r → cx.quiet r = true →
       cx.sig.findTy .bool ≠ noRef → ok ∉ c.live → T ok = cx.sig.findTy .bool →
@@ -440,16 +440,16 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
       OpImpl cx ke T W c ((f, k) :: cs) [.check ok (cx.sig.findTy .bool) f]
         (.case (.var ok) #[{ tag := "false", binds := #[], target := { block := bad, args := #[] } },
           { tag := "true", binds := #[], target := { block := good, args := #[] } }])
-  | prim {c : Cfg} {q : Prim} {l : String} {as : List Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
+  | prim {c : Cfg} {q : Prim} {l : Loc} {as : List Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.prim q) l as → cx.sig.findTy q.sig.res ≠ noRef → x ∉ c.live →
       T x = cx.sig.findTy q.sig.res → Impl cx ke T W { c with ctl := .ret [.var x] } ss ed →
       OpImpl cx ke T W c [] (.pure x (cx.sig.findTy q.sig.res) (primRef q) as.toArray :: ss) ed
-  | full {c : Cfg} {ty b : TyId} {l : String} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
+  | full {c : Cfg} {ty b : TyId} {l : Loc} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.full ty) l [a] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →
       Impl cx ke T W { c with ctl := .ret [.var x], held := fullHeld c.held x a, gam := forget c.gam (movedVars c.held [a]) }
         ss ed →
       OpImpl cx ke T W c [] (.pure x ty (opRef "Full" noRef) #[a] :: ss) ed
-  | empty {c : Cfg} {ty b : TyId} {l : String} {x : VarId} {ss : List Stmt} {ed : Edge} :
+  | empty {c : Cfg} {ty b : TyId} {l : Loc} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.empty ty) l [] → cx.sig.kindOf ty = .opt b → x ∉ c.live → T x = ty →
       Impl cx ke T W { c with ctl := .ret [.var x], held := if cx.sig.owns ty then c.held ++ [(c.lvl, x)] else c.held }
         ss ed →
@@ -457,7 +457,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   /-- A slot read: `load`, then a `case` whose `Full` arm goes on with the
   content in its block, and whose `Empty` arm goes to block `bad`, which asks
   for the error Σ③ names for an empty slot, at the op's site. -/
-  | load {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {x : VarId} {k : String}
+  | load {c : Cfg} {s : UInt32} {sto : Storage} {l : Loc} {as : List Atom} {x : VarId} {k : String}
       {r : UInt32} {bad : BlockId} {arm : Arm} : c.ctl = .exec (.load s) l as → cx.sig.storages[s.toNat]? = some sto →
       sto.empty = some k → cx.p.failOf k = some r → x ∉ c.live → T x = slotTy cx.sig s →
       ArmTo ke T W c.live arm "Full" [sto.content] (fun ps => { c with ctl := .ret (ps.map .var) }) →
@@ -467,19 +467,19 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
         (.case (.var x) #[{ tag := "Empty", binds := #[], target := { block := bad, args := #[] } }, arm])
   /-- `view T`: the same object, with the binding where `T`'s values carry one;
   where `T` carries a holding, the operand's moves to the result. -/
-  | view {c : Cfg} {ty : TyId} {l : String} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
+  | view {c : Cfg} {ty : TyId} {l : Loc} {a : Atom} {x : VarId} {ss : List Stmt} {ed : Edge} :
       c.ctl = .exec (.view ty) l [a] → (cx.sig.kindOf ty).isCls = true → x ∉ c.live → T x = ty →
       (cx.sig.owns ty = true → heldVar c.held a = true) →
       Impl cx ke T W (viewCfg cx c ty x a) ss ed →
       OpImpl cx ke T W c [] (.pure x ty (opRef "view" noRef) #[a] :: ss) ed
-  | swapIn {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {new : Atom} {x : VarId}
+  | swapIn {c : Cfg} {s : UInt32} {sto : Storage} {l : Loc} {as : List Atom} {new : Atom} {x : VarId}
       {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapIn s) l as → cx.sig.storages[s.toNat]? = some sto →
       as.getLast? = some new → (cx.sig.owns sto.content = true → heldVar c.held new = true) →
       x ∉ c.live → T x = slotTy cx.sig s →
       Impl cx ke T W { c with ctl := .ret [.var x], gam := forget c.gam (movedVars c.held [new]), held := if cx.sig.owns sto.content then (c.held.filter (·.2 != match new with | .var y => y | _ => 0)) ++ [(c.lvl, x)] else c.held }
         ss ed → as.length = sto.locators.size + 1 →
       OpImpl cx ke T W c [] (.swap x (slotTy cx.sig s) (opRef sto.name s) as.dropLast.toArray (some new) :: ss) ed
-  | swapOut {c : Cfg} {s : UInt32} {sto : Storage} {l : String} {as : List Atom} {x : VarId}
+  | swapOut {c : Cfg} {s : UInt32} {sto : Storage} {l : Loc} {as : List Atom} {x : VarId}
       {ss : List Stmt} {ed : Edge} : c.ctl = .exec (.swapOut s) l as → cx.sig.storages[s.toNat]? = some sto →
       x ∉ c.live → T x = slotTy cx.sig s →
       Impl cx ke T W { c with ctl := .ret [.var x], held := if cx.sig.owns sto.content then c.held ++ [(c.lvl, x)] else c.held }
@@ -488,7 +488,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   /-- A request: one arm per reply, in Σ's order. A normal reply's block
   returns the payload with the `give` positions held; an error or a stop
   exits with the payload. -/
-  | ask {c : Cfg} {r : UInt32} {rq : Request} {l : String} {as : List Atom} {held1 : List (Nat × VarId)}
+  | ask {c : Cfg} {r : UInt32} {rq : Request} {l : Loc} {as : List Atom} {held1 : List (Nat × VarId)}
       {arms : List Arm} : c.ctl = .exec (.ask r) l as → cx.sig.requests[r.toNat]? = some rq →
       takeS c.held as rq.take.toList = some held1 → arms.length = rq.replies.size →
       (∀ ay ∈ arms.zip rq.replies.toList, ArmTo ke T W c.live ay.1 ay.2.tag ay.2.payload.toList
@@ -499,7 +499,7 @@ inductive OpImpl (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Optio
   where the caller runs only in sync(i); an arm's block is the one a reply of
   that kind leads to (`exitReply`), the stop arm's knowing that the run is
   run(t) (`callArm`). -/
-  | direct {c : Cfg} {f : UInt32} {fe : EEntry} {ce : Contract} {l : String} {as : List Atom}
+  | direct {c : Cfg} {f : UInt32} {fe : EEntry} {ce : Contract} {l : Loc} {as : List Atom}
       {held1 : List (Nat × VarId)} {arms : List Arm} :
       c.ctl = .exec (.direct f) l as → cx.p.entries[f.toNat]? = some fe → cx.sig.contractOf fe.name = some ce →
       ce.final = false → cx.c.ctxs.all (ce.ctxs.contains ·) = true →

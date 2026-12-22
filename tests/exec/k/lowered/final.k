@@ -15,22 +15,22 @@ block body failed9 uses [o_0]
 
 body(Node, int) -> (Node) {
 start0(o_0: Node, k_1: int):
-    ask make(k_1) @L2_1_2 {
+    ask make(k_1) @body#func_1 {
         made(y_2) -> made1(y_2)
         failed(y_18) -> failed9(y_18)
     }
 made1(z_3: Node):
-    ask make(k_1) @L3_1_2 {
+    ask make(k_1) @body#func_2 {
         made(y_4) -> made2(y_4)
         failed(y_16) -> failed8(y_16)
     }
 made2(z_5: Node):
-    ask make(k_1) @L4_1_2 {
+    ask make(k_1) @body#func_3 {
         made(y_6) -> made3(y_6)
         failed(y_14) -> failed7(y_14)
     }
 made3(z_7: Node):
-    ask wait(z_7) @L5_1_2 {
+    ask wait(z_7) @body#func_4 {
         reply(y_8) -> reply4(y_8)
     }
 reply4(z_9: Ticket[int]):

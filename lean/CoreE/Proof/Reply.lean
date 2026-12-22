@@ -4,7 +4,7 @@ a callee's results. The arm binds the payload to fresh variables, Core-E
 records a holding for each value the contract gives, under new tags, and the
 frame takes the tokens; the relation is renewed under the extended renaming.
 -/
-import CoreE.Proof.Case
+import CoreE.Proof.Exits
 
 namespace CoreE
 open CoreK
@@ -16,66 +16,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {tr : List Event}
   {evs : List EV} {as : List Atom}
   {blk : Block} {ps : List VarId} {vals : List Value} {y : Reply} {rq : Request}
-  {r : UInt32} {l : String} {store : Store}
-
-theorem live_tag (A : Agrees cx ke T W eid σ st c fr vs)
-    {a : HoldE} (ha : a ∈ st.held) : σ a.tag ∈ c.live := by
-  apply mem_live_held
-  rw [← LRel.vars A.held]
-  exact List.mem_map_of_mem (List.mem_map_of_mem ha)
-
-/-- Writes of statement results, arm bindings and block parameters all
-preserve the live variables and the entry's context input. -/
-theorem bind_fresh (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : ∀ todo n, c.ctl ≠ .clean todo n) {zs : List VarId} (hz : ∀ z ∈ zs, z ∉ c.live)
-    (hin : ∀ b, ke.blocks[0]? = some b → ∀ z ∈ zs, z ∉ b.params.toList.map (·.1)) (ws : List Value) :
-    let f := { fr with env := Env.bind fr.env zs ws }
-    Agrees cx ke T W eid σ st c f vs ∧
-      Keeps (Match.ctx σ st c fr) (Match.ctx σ st c f) c.live st.tags vs := by
-  have keep := keeps_bindK (x := Match.ctx σ st c fr) (ws := ws) (n := st.tags) (vsE := vs) hz
-    (fun x _ ev he t ht => A.envTags x.toNat ev t he ht)
-  refine ⟨?_, keep⟩
-  refine { A with
-    agree := Agree.keep keep A.agree (fun _ hv => hv) (fun _ _ _ ha => mem_live_gam ha)
-    vals := ?_
-    envSize := by simp [A.envSize]
-    kont := ?_
-    runCtx := ?_ }
-  · intro a ha
-    have hne : σ a.tag ∉ zs := fun hm => hz _ hm (live_tag A ha)
-    simpa [evalAtom, Env.get_bind_not_mem hne] using A.vals a ha
-  · have hk := A.kont
-    unfold KontOk at hk ⊢
-    cases e : c.ctl <;> rw [e] at hk
-    case clean todo n => exact absurd e (hc todo n)
-    all_goals
-      obtain ⟨vf, hvf, kr⟩ := hk
-      exact ⟨vf, hvf, KontRel.keep keep kr (fun _ hm => mem_live_sk hm) hvf A.kontTags⟩
-  · intro cv hcv
-    obtain ⟨⟨b, hb, hm⟩, k, n, he, hv, hk⟩ := A.runCtx cv hcv
-    have hne : cv ∉ zs := fun hmem => hin b hb _ hmem hm
-    exact ⟨⟨b, hb, hm⟩, k, n, he, by simpa [evalAtom, Env.get_bind_not_mem hne] using hv, hk⟩
-
-theorem eval_bound {env : Env} (hn : ps.Nodup) (hl : ps.length = vals.length)
-    (hb : ∀ z ∈ ps, z.toNat < env.size) :
-    evalAtoms (Env.bind env ps vals) (ps.map .var) = some vals := by
-  have hget (i : Nat) (hi : i < ps.length) (hv : i < vals.length) :
-      (Env.bind env ps vals).get ps[i] = some vals[i] :=
-    Env.get_bind_at hi hv hb (fun _ _ e => hn.getElem_inj.mp e)
-  obtain ⟨ws, hw⟩ := evalAtoms_of_get (env := Env.bind env ps vals) (as := ps.map .var)
-    (fun i hi => by
-      have hi' : i < ps.length := by simpa using hi
-      rw [List.getElem_map]
-      exact ⟨_, hget i hi' (by omega)⟩)
-  obtain ⟨hlen, hg⟩ := evalAtoms_spec hw
-  rw [List.length_map] at hlen
-  rw [hw]
-  congr 1
-  apply List.ext_getElem (hlen.trans hl)
-  intro i hi hv
-  have hi' := hg i (by simp; omega) hi
-  rw [List.getElem_map] at hi'
-  exact Option.some.inj (hi'.symm.trans (hget i (by omega) hv))
+  {r : UInt32} {l : Loc} {store : Store}
 
 -- A distinct list of UInt32 variables has room for every parameter index.
 theorem give_positions {p : Program} (hn : ps.Nodup) (hl : ps.length = y.payload.size) :
@@ -95,6 +36,25 @@ theorem give_positions {p : Program} (hn : ps.Nodup) (hl : ps.length = y.payload
     rfl
   rw [eq]
   exact ⟨List.Pairwise.filter _ List.nodup_range, fun j hj => hl.symm ▸ lt j hj⟩
+
+/-- An arm binds the payload and the target block binds it again. -/
+theorem reply_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+    (hreg : ∀ todo n, c.ctl ≠ .clean todo n) (hb : ke.blocks[fr.block]? = some blk)
+    {arm : Arm} {cb : List VarId → Cfg}
+    (hzB : arm.binds ∈ blk.edge.armBinds.toList) (ht : arm.target ∈ blk.edge.targets.toList)
+    (ha : ArmTo ke T W c.live arm y.tag y.payload.toList cb) (hlen : vals.length = y.payload.size)
+    (ids acquired : List UInt64) :
+    ∃ ps f, takeArm (kprog cx es) { fr with held := ids } arm vals acquired =
+        .ok { f with held := ids ++ acquired } ∧
+      f.pc = 0 ∧ W f.block = some (cb ps) ∧ Agrees cx ke T W eid σ st c f vs ∧
+      evalAtoms f.env (ps.map .var) = some vals ∧ ps.Nodup ∧ (∀ p ∈ ps, p ∉ c.live) ∧
+      (∀ yt ∈ ps.zip y.payload.toList, T yt.1 = yt.2) := by
+  obtain ⟨zs, ps, _, hz, ha, hlz, hlp, hty, hzf, hpf, hzn, hpn, hp, hw⟩ := ha
+  have size {xs : List VarId} (hl : xs.length = y.payload.toList.length) : xs.length = vals.length :=
+    hl.trans (Array.length_toList.trans hlen.symm)
+  obtain ⟨f, hf, hfb, hpc, Af, _, hev⟩ :=
+    arm_lands S A hreg hb hzB ht hz ha hp hzf hpf hzn hpn (size hlz) (size hlp) ids acquired
+  exact ⟨ps, f, hf, hpc, hfb ▸ hw, Af, hev, hpn, hpf, hty⟩
 
 def acquired (st : State) (y : Reply) (vals : List Value) (js : List Nat) : List HoldE :=
   js.zipIdx.map fun (j, i) =>
@@ -192,79 +152,6 @@ theorem results_agree (A : Agrees cx ke T W eid σ st c fr vs)
     obtain ⟨⟨w, j⟩, _, rfl⟩ := List.mem_map.mp hv
     obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.mp ht
     exact Nat.add_lt_add_left (List.idxOf?_eq_some_iff.mp hi).choose _
-
-def single (store : Store) (fr : CoreK.Frame) : CoreK.State := ⟨[fr], store, .run⟩
-
-theorem exit_reply (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hs : st.status = .run) {v : Value} {k : ExitKind} (hk : k ≠ .ok)
-    (hvals : evalAtoms fr.env as = some [v]) (hpc : fr.pc = 0)
-    (hw : W fr.block = some (exitBy cx c k as c.held)) :
-    SimRel cx ke T W eid (exitAll cx.p cx.e st k v, tr) (single st.store fr, tr) := by
-  have code := at_target S.lowered hw hpc
-  unfold exitBy at code
-  unfold exitAll exitWith
-  rw [contract_eq S]
-  cases hf : cx.c.final <;> simp only [hf, Bool.false_eq_true, ite_false, ite_true] at code ⊢
-  · refine ⟨rfl, hs, rfl, fun _ =>
-      ⟨exitCfg c (c.held.map (·.2)).reverse (.exit k as []), fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-    exact { toAgrees := { A with
-              agree := by intro _ _ _ ha; simp [exitCfg] at ha
-              kont := trivial
-              labels := List.nodup_nil }
-            code := Or.inl code
-            ctl := ⟨exitAll_rel A.held, rfl, hvals, by simp [hk], rfl⟩
-            wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique (List.Sublist.refl _)).1, (todo_sublist A.unique (List.Sublist.refl _)).2, fun _ _ _ _ hn => by cases hn; dsimp only; rw [todo_tokens A.unique (List.Sublist.refl _)]; simpa using A.ledger⟩
-            ctlTags := by simp [Ctl.evs] }
-  · refine ⟨rfl, hs, rfl, fun _ => ⟨exitCfg c [] (.exit k as (c.held.map (·.2))), fr, rfl, Or.inr ?_⟩⟩
-    refine ⟨A.entry, code, k, [v], [], _, as, c.held.map (·.2), rfl, rfl, hvals, by simp [hk], ?_, A.ledger⟩
-    rw [← LRel.vars A.held, eval_held (fun a ha => (A.vals a ha).1)]
-    simp [List.flatMap_map]
-
-theorem returned (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret as) (hs : st.status = .run)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags)
-    (hpc : fr.pc = 0) (hw : W fr.block = some c) :
-    SimRel cx ke T W eid ({ st with ctl := .ret evs }, tr) (single st.store fr, tr) := by
-  refine ⟨rfl, hs, rfl, fun _ => ⟨c, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-  exact { toAgrees := { A with }
-          code := Or.inl (at_target L hw hpc)
-          ctl := by rw [hc]; exact hv
-          wellScoped := by intro _ he; cases he
-          todo := fun _ _ h => by cases h
-          ctlTags := ht }
-
-/-- For sync(i) the generated case reaches the return block silently. -/
-theorem sync_return (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret as) (hs : st.status = .run)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags)
-    {cv : VarId} {s : UInt32} {n : Nat}
-    (hw : W fr.block = some { c with ctl := .plan cv s (.ret as) })
-    (hcv : evalAtom fr.env (.var cv) = some (.ctx .sync n)) :
-    SimRel cx ke T W eid ({ st with ctl := .ret evs }, tr)
-      (tK (kprog cx es) h (single st.store fr, tr)) := by
-  obtain ⟨b, hb, himpl⟩ := S.lowered.blocks _ _ hw
-  obtain ⟨hss, i, go, t, chk, hed, hi, ⟨bg, hg, hps⟩, hgo⟩ := impl_plan_ret himpl rfl
-  have hi' : ∀ z ∈ [i], z ∉ c.live := by simpa [Cfg.live, hc, SCtl.vars, SPlanNext.vars] using hi
-  have hib : #[i] ∈ b.edge.armBinds.toList := by simp [hed, Edge.armBinds]
-  obtain ⟨Ai, keep⟩ := bind_fresh A (by simp [hc]) hi'
-    (fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hib) [.int (Int64.ofNat n)]
-  let f : CoreK.Frame :=
-    { fr with block := go.toNat, pc := 0, env := Env.bind fr.env [i] [.int (Int64.ofNat n)] }
-  have Af : Agrees cx ke T W eid σ st c f vs := { Ai with }
-  have hv' : LRel (VAgree (Match.ctx σ st c f)) evs as := LRel.keep keep hv
-    (fun z hz => by rw [Cfg.live, List.mem_eraseDups, hc]; exact List.mem_append_right _ hz) ht
-  have hw' : W f.block = some c := by rw [← hc] at hgo; exact hgo
-  have hblk : fr.blk (kprog cx es) = b := by simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
-  have hsz : b.stmts.size = 0 := by simpa using congrArg List.length hss
-  rw [tK_quiet (st := single st.store fr) rfl
-    (by simp [single, eventK, hblk, hsz, hed]) (by simp [single, waitsK, hblk, hsz, hed])]
-  have stepK : step (kprog cx es) (single st.store fr) (h tr) = single st.store f := by
-    simp [single, step, hblk, hsz, execEdge, hed, hcv, caseTag, findArm, takeArm, goto, Program.entry,
-      A.entry, S.entry, hg, hps, evalAtoms, Env.bind, f]
-  rw [stepK]
-  exact returned S.lowered Af hc hs hv' ht rfl hw'
-
 
 /-- Forgetting no variable keeps every binding. -/
 theorem forget_nil (gam : Array (Option Atom)) : forget gam [] = gam := by
@@ -397,5 +284,95 @@ theorem acquire_agrees (A : Agrees cx ke T W eid σ st c fr vs)
     exact A.ledger.append_right _
 
 end
+
+variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {eid : Nat}
+  {es : Array Entry} {h : THost} {σ : Nat → VarId} {st : State} {c : Cfg}
+  {fr : CoreK.Frame} {vs : List EVar} {tr : List Event} {evs : List EV} {as : List Atom}
+  {tail : List CoreK.Frame}
+
+/-- The caller at the top of the stack after delivery. The older frames
+matter only if execution continues. -/
+def Together (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
+    (tail : List CoreK.Frame) (tr : List Event) (st : State) (s : CoreK.State) : Prop :=
+  SimRel cx ke T W eid (st, tr) ({ s with stack := s.stack.take 1 }, tr) ∧
+    (st.status = .run → s.stack.drop 1 = tail)
+
+/-- A caller in sync(i) may need one silent context test after delivery. -/
+def After (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
+    (es : Array Entry) (h : THost) (tail : List CoreK.Frame) (tr : List Event) (st : State) (s : CoreK.State) : Prop :=
+  Together cx ke T W eid tail tr st s ∨
+    (s.status = .run ∧ ∃ s', tK (kprog cx es) h (s, tr) = (s', tr) ∧ Together cx ke T W eid tail tr st s')
+
+/-- For sync(i) the generated case reaches the return block silently. -/
+theorem sync_return (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+    (hc : c.ctl = .ret as) (hs : st.status = .run)
+    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags)
+    {cv : VarId} {s : UInt32} {n : Nat}
+    (hw : W fr.block = some { c with ctl := .plan cv s (.ret as) })
+    (hcv : evalAtom fr.env (.var cv) = some (.ctx .sync n)) :
+    After cx ke T W eid es h tail tr { st with ctl := .ret evs } ⟨fr :: tail, st.store, .run⟩ := by
+  obtain ⟨b, hb, himpl⟩ := S.lowered.blocks _ _ hw
+  obtain ⟨hss, i, go, t, chk, hed, hi, ⟨bg, hg, hps⟩, hgo⟩ := impl_plan_ret himpl rfl
+  have hi' : ∀ z ∈ [i], z ∉ c.live := by simpa [Cfg.live, hc, SCtl.vars, SPlanNext.vars] using hi
+  have hib : #[i] ∈ b.edge.armBinds.toList := by simp [hed, Edge.armBinds]
+  obtain ⟨Ai, keep⟩ := bind_fresh A (by simp [hc]) hi'
+    (fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hib) [.int (Int64.ofNat n)]
+  let f : CoreK.Frame :=
+    { fr with block := go.toNat, pc := 0, env := Env.bind fr.env [i] [.int (Int64.ofNat n)] }
+  have Af : Agrees cx ke T W eid σ st c f vs := { Ai with }
+  have hv' : LRel (VAgree (Match.ctx σ st c f)) evs as := LRel.keep keep hv
+    (fun z hz => by rw [Cfg.live, List.mem_eraseDups, hc]; exact List.mem_append_right _ hz) ht
+  have hw' : W f.block = some c := by rw [← hc] at hgo; exact hgo
+  have hblk : fr.blk (kprog cx es) = b := by simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
+  have hsz : b.stmts.size = 0 := by simpa using congrArg List.length hss
+  refine Or.inr ⟨rfl, ⟨f :: tail, st.store, .run⟩, ?_, returned S.lowered Af hc hs rfl rfl hv' ht rfl hw', fun _ => rfl⟩
+  rw [tK_quiet rfl (by simp [eventK, hblk, hsz, hed]) (by simp [waitsK, hblk, hsz, hed])]
+  simp [step, hblk, hsz, execEdge, hed, hcv, caseTag, findArm, takeArm, goto, Program.entry,
+    A.entry, S.entry, hg, hps, evalAtoms, Env.bind, f]
+
+theorem checked_reply (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+    (hc : c.ctl = .ret as) (hs : st.status = .run)
+    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags) (hpc : fr.pc = 0)
+    (hw : W fr.block = some (checkedCfg cx c (.ret as) c)) :
+    After cx ke T W eid es h tail tr (checked cx.p cx.e st (.ret evs)) ⟨fr :: tail, st.store, .run⟩ := by
+  unfold checkedCfg at hw
+  unfold checked
+  rcases plan_cases A with ⟨hk, he⟩ | ⟨cv, s, n, hk, ⟨he, hcv⟩ | ⟨he, hcv⟩⟩
+  · simp only [hk] at hw
+    simp only [he, goOn]
+    exact Or.inl ⟨returned S.lowered A hc hs rfl rfl hv ht hpc hw, fun _ => rfl⟩
+  · simp only [hk] at hw
+    simp only [he, goOn]
+    exact sync_return S A hc hs hv ht hw hcv
+  · simp only [hk] at hw
+    simp only [he]
+    have kont := A.kont
+    simp only [KontOk, hc] at kont
+    refine Or.inl ⟨⟨rfl, hs, rfl, fun _ =>
+      ⟨{ c with ctl := .plan cv s (.ret as) }, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩, fun _ => rfl⟩
+    exact { toAgrees := { A with kont := kont }
+            code := Or.inl (at_target S.lowered hw hpc)
+            ctl := ⟨rfl, hcv, hv⟩
+            wellScoped := by intro _ e; cases e
+            todo := fun _ _ h => by cases h
+            ctlTags := ht }
+
+/-- With no frame below. -/
+theorem After.soon {s : CoreK.State} (hr : st.status = .run)
+    (H : After cx ke T W eid es h [] tr st s) (hs : s.stack.length = 1) :
+    SimRelSoon cx ke T W eid es h (st, tr) (s, tr) := by
+  have whole {s : CoreK.State} (d : s.stack.drop 1 = []) : { s with stack := s.stack.take 1 } = s := by
+    rw [List.take_of_length_le (List.drop_eq_nil_iff.mp d)]
+  rcases H with ⟨rel, _⟩ | ⟨run, s', step, rel, d⟩
+  · exact Or.inl (by rwa [whole (List.drop_eq_nil_iff.mpr (Nat.le_of_eq hs))] at rel)
+  · exact Or.inr ⟨Prod.ext (run.trans hr.symm) rfl, hs, by rw [step]; rwa [whole (d hr)] at rel⟩
+
+theorem checked_soon (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+    (hc : c.ctl = .ret as) (hs : st.status = .run)
+    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags) (hpc : fr.pc = 0)
+    (hw : W fr.block = some (checkedCfg cx c (.ret as) c)) :
+    SimRelSoon cx ke T W eid es h (checked cx.p cx.e st (.ret evs), tr) (single fr st.store tr) :=
+  (checked_reply (tail := []) S A hc hs hv ht hpc hw).soon
+    (by unfold checked; split <;> exact hs) rfl
 
 end CoreE

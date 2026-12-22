@@ -20,12 +20,12 @@ start0(c_0: bool, k_1: int):
         true() -> true5()
     }
 out1(r_11: Node):
-    ask use(r_11) @L3_1_2 {
+    ask use(r_11) @pick#func_4 {
         used(y_12) -> used8(y_12)
         failed(y_14) -> failed10(y_14)
     }
 false2():
-    ask make(k_1) @L1_1_2 {
+    ask make(k_1) @pick#func_1 {
         made(y_2) -> made3(y_2)
         failed(y_4) -> failed4(y_4)
     }
@@ -35,7 +35,7 @@ failed4(z_5: Fault):
     end fault(z_5)
 true5():
     t_6: int = pure addInt(k_1, 1)
-    ask make(t_6) @L2_1_3 {
+    ask make(t_6) @pick#func_3 {
         made(y_7) -> made6(y_7)
         failed(y_9) -> failed7(y_9)
     }

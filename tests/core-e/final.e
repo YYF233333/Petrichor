@@ -5,12 +5,12 @@ request wait(Node) borrow [0] { reply(Ticket[int]) }
 contract body(Node, int) -> (Node) ctx run final { ok fault stop }
 
 body(o: Node, k: int) -> (Node) {
-    let (a) = op[ask make](k) @L2_1_2 in
+    let (a) = op[ask make](k) @body#func_1 in
     scope s {
-        let (c) = op[ask make](k) @L3_1_2 in
-        let (b) = op[ask make](k) @L4_1_2 in
-        let (t) = op[ask wait](b) @L5_1_2 in
-        let (v) = await(t) @L6_1_2 in
+        let (c) = op[ask make](k) @body#func_2 in
+        let (b) = op[ask make](k) @body#func_3 in
+        let (t) = op[ask wait](b) @body#func_4 in
+        let (v) = await(t) @body#func_5 in
         return(b)
     }
 }

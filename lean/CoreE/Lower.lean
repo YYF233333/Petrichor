@@ -62,8 +62,8 @@ inductive SFrame where
   | let_ (xs : List EVar) (body : Expr)
   | seq (b : Expr)
   | scope
-  | op (o : Op) (loc : String) (done : List Atom) (rest : List Expr)
-  | await (loc : String)
+  | op (o : Op) (loc : Loc) (done : List Atom) (rest : List Expr)
+  | await (loc : Loc)
   | case (arms : List (String × List EVar × Expr))
   | jump (h : Label) (done : List Atom) (rest : List Expr)
   | ret (done : List Atom) (rest : List Expr)
@@ -84,7 +84,7 @@ inductive SNext where
 /-- What follows the stop self-check (Core-E's `PlanNext`). -/
 inductive SPlanNext where
   | ret (as : List Atom)
-  | park (t : Atom) (loc : String)
+  | park (t : Atom) (loc : Loc)
   /-- Returns from the entry with `as`. -/
   | done (as : List Atom)
   deriving Inhabited
@@ -92,8 +92,8 @@ inductive SPlanNext where
 inductive SCtl where
   | eval (e : Expr)
   | ret (as : List Atom)
-  | exec (o : Op) (loc : String) (as : List Atom)
-  | park (t : Atom) (loc : String)
+  | exec (o : Op) (loc : Loc) (as : List Atom)
+  | park (t : Atom) (loc : Loc)
   /-- The stop self-check (§8.2.3 point 5) of a run that may be run(t), whose
   `Ctx` is `cv`, reading family `s`; then `next` (Core-E's `Ctl.plan`). -/
   | plan (cv : VarId) (s : UInt32) (next : SPlanNext)
@@ -885,7 +885,7 @@ def wrapChecks (cx : LCx) (c : Cfg) : List (Fact × BlockId) → List Fact → L
 
 /-- Without checks the continuation can consume the configuration uniquely:
 no error block needs its old variable bindings after the recursive call. -/
-@[inline] def emitStmt (cx : LCx) (c : Cfg) (loc : String) (cs : List (Fact × String)) (stmt : Stmt)
+@[inline] def emitStmt (cx : LCx) (c : Cfg) (loc : Loc) (cs : List (Fact × String)) (stmt : Stmt)
     (next : GenM (List Stmt × Edge)) (onError : ∀ r, cx.quiet r = true → GenM (List Stmt × Edge)) :
     GenM (List Stmt × Edge) := do
   if cs.isEmpty then
@@ -1396,7 +1396,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
     let pt := (rq.params[0]?).getD noRef
     let rel1 (a : VarId) (ty : TyId) : GenM (List Stmt × Edge) := do
       let edge (b : Atom) : Edge :=
-        .ask (opRef rq.name rel) #[b] "ℓ" #[{ tag := y.tag, binds := #[], target := { block := n.block, args := #[] } }]
+        .ask (opRef rq.name rel) #[b] .none #[{ tag := y.tag, binds := #[], target := { block := n.block, args := #[] } }]
       if ty == pt then return ([], edge (.var a)) else
       let v ← fresh "o" pt
       return ([.pure v pt (opRef "view" noRef) #[.var a]], edge (.var v))

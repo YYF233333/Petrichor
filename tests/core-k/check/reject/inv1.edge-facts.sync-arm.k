@@ -31,7 +31,7 @@ halted(r1: Reason):
 
 plain(Ctx) -> (int) {
 start(c: Ctx):
-    call helper(c) @L1_1_2 {
+    call helper(c) @plain#func_1 {
         ok(n) -> done(n)
         stop(r) -> halted(r)
     }
@@ -43,7 +43,7 @@ halted(r1: Reason):
 
 body(Ctx) -> (int) {
 start(c: Ctx):
-    call plain(c) @L2_1_2 {
+    call plain(c) @body#func_1 {
         ok(n) -> done(n)
         stop(r) -> halted(r)
     }
@@ -55,7 +55,7 @@ halted(r1: Reason):
 
 host(Ctx) -> (int) {
 start(c: Ctx):
-    call helper(c) @L3_1_2 {
+    call helper(c) @host#func_1 {
         ok(n) -> done(n)
     }
 done(n1: int):

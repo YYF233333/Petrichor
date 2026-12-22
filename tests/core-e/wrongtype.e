@@ -15,13 +15,13 @@ contract tick(int) -> (int) ctx run final { ok fault stop }
 
 drop(k: int) -> (int) {
     scope s {
-        let (a) = op[ask make](k) @L1_1_9 in
+        let (a) = op[ask make](k) @drop#func_1 in
         values(k)
     }
 }
 
 look(k: int) -> (int) {
-    let (t) = op[ask find](k) @L1_1_9 in
+    let (t) = op[ask find](k) @look#func_1 in
     case t {
         Empty() -> return(0)
         Full(n) -> return(1)
@@ -30,28 +30,28 @@ look(k: int) -> (int) {
 
 clear(k: int) -> (int) {
     scope s {
-        let (t) = op[ask find](k) @L1_1_9 in
+        let (t) = op[ask find](k) @clear#func_1 in
         values(k)
     }
 }
 
 add(k: int) -> (int) {
-    op[addInt](op[ask count](k) @L1_1_9, 1) @L1_1_3
+    op[addInt](op[ask count](k) @add#func_1, 1) @add#func_2
 }
 
 pick(k: int) -> (int) {
-    case op[ask flag](k) @L1_1_9 {
+    case op[ask flag](k) @pick#func_1 {
         false() -> values(0)
         true() -> values(1)
     }
 }
 
 body(k: int) -> (Node) {
-    let (a) = op[ask make](k) @L1_1_9 in
-    let (b) = op[ask make](k) @L2_1_9 in
+    let (a) = op[ask make](k) @body#func_1 in
+    let (b) = op[ask make](k) @body#func_2 in
     return(a)
 }
 
 tick(k: int) -> (int) {
-    await(op[ask wait](k) @L1_1_9) @L1_1_3
+    await(op[ask wait](k) @tick#func_1) @tick#func_2
 }

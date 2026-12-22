@@ -10,7 +10,7 @@ block f rel5 uses [k_0]
 
 f(int) -> (int) {
 start0(k_0: int):
-    ask make(1) @L1_1_1 {
+    ask make(1) @f#func_1 {
         made(y_1) -> made1(y_1)
         failed(y_6) -> failed6(y_6)
     }
@@ -19,7 +19,7 @@ made1(z_2: Node):
 out2():
     jump out2()
 d_3(n_3: Node):
-    ask use(n_3) @L2_1_1 {
+    ask use(n_3) @f#func_2 {
         used(y_4) -> used4(y_4)
     }
 used4(z_5: int):

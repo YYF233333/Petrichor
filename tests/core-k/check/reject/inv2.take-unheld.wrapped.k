@@ -7,12 +7,12 @@ block f out uses [k]
 
 f(int) -> (int) {
 start(k: int):
-    ask make(k) @L1_1_2 {
+    ask make(k) @f#func_1 {
         made(m) -> got(m)
     }
 got(g: Node):
     w: Empty+Node = pure Full(g)
-    ask release(g) @L2_1_2 {
+    ask release(g) @f#func_2 {
         reply() -> out()
     }
 out():

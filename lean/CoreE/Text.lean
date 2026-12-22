@@ -327,8 +327,8 @@ def showExpr (n : Nat) : Expr → String
     "let (" ++ commas (xs.map (varName e)) ++ ") = " ++ showExpr n x ++ " in\n" ++ ind n ++ showExpr n body
   | .seq a b => "seq(\n" ++ ind (n + 1) ++ showExpr (n + 1) a ++ ",\n" ++ ind (n + 1) ++ showExpr (n + 1) b ++ "\n" ++ ind n ++ ")"
   | .scope name x => "scope " ++ name ++ " {\n" ++ ind (n + 1) ++ showExpr (n + 1) x ++ "\n" ++ ind n ++ "}"
-  | .op o es l => "op[" ++ showOp p o ++ "](" ++ commas (es.map (showExpr n)) ++ ") @" ++ l
-  | .await x l => "await(" ++ showExpr n x ++ ") @" ++ l
+  | .op o es l => "op[" ++ showOp p o ++ "](" ++ commas (es.map (showExpr n)) ++ ") @" ++ l.show
+  | .await x l => "await(" ++ showExpr n x ++ ") @" ++ l.show
   | .case x arms =>
     "case " ++ showExpr n x ++ " {\n" ++
       String.join (arms.attach.map fun ⟨(tag, xs, b), hmem⟩ =>
@@ -349,7 +349,7 @@ def showExpr (n : Nat) : Expr → String
   | .jump h es => "jump " ++ labelName e h ++ "(" ++ commas (es.map (showExpr n)) ++ ")"
   | .ret es => "return(" ++ commas (es.map (showExpr n)) ++ ")"
   | .replace x y => "replace(" ++ varName e x ++ ", " ++ showExpr n y ++ ")"
-  | .fail l x => "fail @" ++ l ++ " (" ++ showExpr n x ++ ")"
+  | .fail l x => "fail @" ++ l.show ++ " (" ++ showExpr n x ++ ")"
 
 end Print
 

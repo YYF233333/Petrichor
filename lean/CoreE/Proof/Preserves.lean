@@ -93,7 +93,7 @@ private theorem lift_top {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {
     · exact H.sigma
     · exact H.host
   have one := step_single w.cx w.ke w.T w.W r.entry es h (r.top, tr) v setting rel.2.1 hr nc
-  unfold SimOne kprog LCx.sig at one
+  unfold SimOne Follows kprog LCx.sig at one
   rw [he', show w.cx.p = p from hp] at one
   obtain ⟨htop, hnd⟩ := top_step p h r tr hr nc nr
   generalize tE p (p.entry r.entry) h (r.top, tr) = z at one htop hnd

@@ -6,14 +6,14 @@ request find(int) { found(Empty+Node) }
 contract f(int) -> (int) { ok fault }
 
 f(k: int) -> (int) {
-    let (b) = op[ask find](1) @L1_1_1 in
+    let (b) = op[ask find](1) @f#func_1 in
     case b {
         Empty() -> return(k)
-        Full(o) -> let (o2) = replace(o, op[ask make](2) @L2_1_1) in
+        Full(o) -> let (o2) = replace(o, op[ask make](2) @f#func_2) in
         case b {
             Empty() -> return(k)
             Full(p) -> seq(
-                op[ask use](p) @L3_1_1,
+                op[ask use](p) @f#func_3,
                 return(k)
             )
         }

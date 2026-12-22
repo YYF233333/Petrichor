@@ -134,7 +134,7 @@ ok1(z_3: int):
         true() -> ok4()
     }
 bad2():
-    ask rt.fail.BindingTerminated(L0_0_1) @L0_0_1 {
+    ask rt.fail.BindingTerminated(count#init_0) @count#init_0 {
         failed(y_5) -> failed3(y_5)
     }
 failed3(z_6: Fault):
@@ -145,13 +145,13 @@ ok4():
 fault5(z_9: Fault):
     end fault(z_9)
 bad6():
-    ask rt.fail.CallDepth(L0_0_1) @L0_0_1 {
+    ask rt.fail.CallDepth(count#init_0) @count#init_0 {
         failed(y_10) -> failed7(y_10)
     }
 failed7(z_11: Fault):
     end fault(z_11)
 ok8():
-    call script.Flow.var.count(ctx_0, self_1) @L0_0_1 {
+    call script.Flow.var.count(ctx_0, self_1) @count#init_0 {
         ok(y_2) -> ok1(y_2)
         fault(y_8) -> fault5(y_8)
     }
@@ -175,7 +175,7 @@ chk3(z_4: &Task):
         Full(r_6) -> halt1(r_6)
     }
 bad4():
-    ask rt.fail.BindingTerminated(L0_2_5) @L0_2_5 {
+    ask rt.fail.BindingTerminated(bump#func_1) @bump#func_1 {
         failed(y_9) -> failed5(y_9)
     }
 failed5(z_10: Fault):
@@ -207,7 +207,7 @@ got2(z_3: bool):
         true() -> true5()
     }
 false3():
-    ask rt.fail.BindingTerminated(L0_4_7) @L0_4_7 {
+    ask rt.fail.BindingTerminated(add#func_5) @add#func_5 {
         failed(y_4) -> failed4(y_4)
     }
 failed4(z_5: Fault):
@@ -238,19 +238,19 @@ fault10(z_15: Fault):
 stop11(z_17: Reason):
     end stop(z_17)
 bad12():
-    ask rt.fail.CallDepth(L0_4_7) @L0_4_7 {
+    ask rt.fail.CallDepth(add#func_5) @add#func_5 {
         failed(y_18) -> failed13(y_18)
     }
 failed13(z_19: Fault):
     end fault(z_19)
 ok14():
-    call script.Flow.bump(ctx_0, self_1) @L0_4_7 {
+    call script.Flow.bump(ctx_0, self_1) @add#func_5 {
         ok(y_6) -> ok6(y_6)
         fault(y_14) -> fault10(y_14)
         stop(y_16) -> stop11(y_16)
     }
 bad15():
-    ask rt.fail.BindingTerminated(L0_4_7) @L0_4_7 {
+    ask rt.fail.BindingTerminated(add#func_5) @add#func_5 {
         failed(y_21) -> failed16(y_21)
     }
 failed16(z_22: Fault):
@@ -278,13 +278,13 @@ chk21(z_32: &Task):
         Full(r_34) -> halt19(r_34)
     }
 bad22():
-    ask rt.fail.SlotEmpty(L0_9_10) @L0_9_10 {
+    ask rt.fail.SlotEmpty(add#func_7) @add#func_7 {
         failed(y_37) -> failed23(y_37)
     }
 failed23(z_38: Fault):
     end fault(z_38)
 bad24():
-    ask rt.fail.BindingTerminated(L0_9_10) @L0_9_10 {
+    ask rt.fail.BindingTerminated(add#func_7) @add#func_7 {
         failed(y_40) -> failed25(y_40)
     }
 failed25(z_41: Fault):
@@ -296,7 +296,7 @@ ok26():
         Full(o_39) -> got18(o_39)
     }
 bad27():
-    ask rt.fail.BindingTerminated(L0_2_7) @L0_2_7 {
+    ask rt.fail.BindingTerminated(add#func_1) @add#func_1 {
         failed(y_43) -> failed28(y_43)
     }
 failed28(z_44: Fault):
@@ -309,13 +309,13 @@ ok29():
         true() -> ok26()
     }
 bad30():
-    ask rt.fail.SlotEmpty(L0_2_3) @L0_2_3 {
+    ask rt.fail.SlotEmpty(add#func_2) @add#func_2 {
         failed(y_46) -> failed31(y_46)
     }
 failed31(z_47: Fault):
     end fault(z_47)
 bad32():
-    ask rt.fail.BindingTerminated(L0_2_3) @L0_2_3 {
+    ask rt.fail.BindingTerminated(add#func_2) @add#func_2 {
         failed(y_49) -> failed33(y_49)
     }
 failed33(z_50: Fault):

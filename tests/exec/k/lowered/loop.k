@@ -40,12 +40,12 @@ out4():
 false5():
     jump done_3(acc_3)
 true6():
-    ask make(i_2) @L2_1_2 {
+    ask make(i_2) @count#func_2 {
         made(y_6) -> made7(y_6)
         failed(y_15) -> failed17(y_15)
     }
 made7(z_7: Node):
-    ask use(z_7) @L3_1_2 {
+    ask use(z_7) @count#func_3 {
         used(y_8) -> used8(y_8)
         failed(y_13) -> failed14(y_13)
     }

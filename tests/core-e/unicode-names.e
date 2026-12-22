@@ -5,7 +5,7 @@ contract 函数(int) -> (int) { ok }
 
 函数(数量: int) -> (int) {
     scope 范围 {
-        let (甲) = op[ask 取](数量) @L1_1_2 in
+        let (甲) = op[ask 取](数量) @函数#func_1 in
         values(数量)
     }
 }

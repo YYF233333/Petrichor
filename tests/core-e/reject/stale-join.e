@@ -5,7 +5,7 @@ contract f(Node) -> () { ok }
 
 f(x: Node) -> () {
     op[ask use](x, join {
-        d() = op[Full[Node]](x) @L1_1_1
+        d() = op[Full[Node]](x) @f#func_1
     } in
-    jump d()) @L2_1_1
+    jump d()) @f#func_2
 }

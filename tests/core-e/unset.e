@@ -9,14 +9,14 @@ contract clear(bool) -> (int) { ok fault }
 contract wrap(int) -> (int) { ok fault }
 
 inloop(k: int) -> (int) {
-    let (t0) = op[Empty[Node]]() @L9_2_0 in
+    let (t0) = op[Empty[Node]]() @inloop#func_1 in
     join {
         done(t: Empty+Node at t0, n: int) = return(n)
-        loop(t: Empty+Node at t0, i: int) = case op[ltInt](i, k) @L3_1_9 {
+        loop(t: Empty+Node at t0, i: int) = case op[ltInt](i, k) @inloop#func_2 {
             false() -> jump done(t, i)
-            true() -> case op[ltInt](0, i) @L4_1_9 {
-                false() -> jump loop(t, op[addInt](i, 1) @L5_1_9)
-                true() -> jump loop(replace(t, op[ask find](i) @L6_1_5), op[addInt](i, 1) @L6_1_9)
+            true() -> case op[ltInt](0, i) @inloop#func_3 {
+                false() -> jump loop(t, op[addInt](i, 1) @inloop#func_4)
+                true() -> jump loop(replace(t, op[ask find](i) @inloop#func_5), op[addInt](i, 1) @inloop#func_6)
             }
         }
     } in
@@ -25,14 +25,14 @@ inloop(k: int) -> (int) {
 
 inbranch(b: bool) -> (int) {
     scope s {
-        let (t0) = op[Empty[Node]]() @L9_3_0 in
-        let (c) = op[ask make](1) @L2_1_9 in
+        let (t0) = op[Empty[Node]]() @inbranch#func_1 in
+        let (c) = op[ask make](1) @inbranch#func_2 in
         let (t1) = join {
             after(t: Empty+Node at t0) = values(t)
         } in
         case b {
             false() -> jump after(t0)
-            true() -> jump after(replace(t0, op[ask find](2) @L4_1_5))
+            true() -> jump after(replace(t0, op[ask find](2) @inbranch#func_3))
         } in
         values(7)
     }
@@ -40,29 +40,29 @@ inbranch(b: bool) -> (int) {
 
 clear(b: bool) -> (int) {
     scope s {
-        let (a0) = op[ask find](1) @L1_1_9 in
-        let (c) = op[ask make](2) @L2_1_9 in
+        let (a0) = op[ask find](1) @clear#func_1 in
+        let (c) = op[ask make](2) @clear#func_2 in
         let (a1) = join {
             after(a: Empty+Node at a0) = values(a)
         } in
         case b {
             false() -> jump after(a0)
-            true() -> jump after(replace(a0, op[Empty[Node]]() @L9_4_0))
+            true() -> jump after(replace(a0, op[Empty[Node]]() @clear#func_3))
         } in
         values(7)
     }
 }
 
 wrap(k: int) -> (int) {
-    let (t0) = op[Empty[Node]]() @L9_5_0 in
+    let (t0) = op[Empty[Node]]() @wrap#func_1 in
     join {
-        loop(t: Empty+Node at t0, i: int) = case op[ltInt](i, k) @L3_1_9 {
+        loop(t: Empty+Node at t0, i: int) = case op[ltInt](i, k) @wrap#func_2 {
             false() -> return(i)
-            true() -> jump loop(replace(t, let (n) = op[ask make](i) @L6_1_5 in
+            true() -> jump loop(replace(t, let (n) = op[ask make](i) @wrap#func_3 in
             seq(
-                op[ask use](n) @L6_1_7,
-                op[Full[Node]](n) @L6_1_3
-            )), op[addInt](i, 1) @L6_1_9)
+                op[ask use](n) @wrap#func_4,
+                op[Full[Node]](n) @wrap#func_5
+            )), op[addInt](i, 1) @wrap#func_6)
         }
     } in
     jump loop(t0, 0)
