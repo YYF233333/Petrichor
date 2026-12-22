@@ -69,10 +69,18 @@ in the bodies:
   handler that is connected to it (`flow`).
 - An override follows its base: what goes into the base's parameter goes into
   the override's, and the override's result into the base's (`flow`).
+- A function without a `return e` gives `void` and has no slot for its result.
+  Where only some paths return a value, or the end can be reached, a `null`
+  goes into the result.
 
 A value put into a container that no slot reaches, as by `outer[0].append(1)`,
 tells nothing here. Where the checker converts such a value, the report says
-so. -/
+so.
+
+A slot that gets an `int` and a `float` is a `Variant`, on which no arithmetic
+is legal, since `5` would turn into `5.0`. That is frequent, and only a person
+can decide it, so the report shows such a slot with every place that a value
+comes from. -/
 inductive Fact (S : Type) where
   /-- A value goes in at `p`: an assignment, an argument, a `return`, a default
   value, an item of a literal, an argument of `append`, the right side of
@@ -86,10 +94,16 @@ inductive Fact (S : Type) where
   | flow (s : S)
   /-- What the slot holds also goes to a place that has the type `t`. -/
   | held (t : Ty)
-  /-- What the slot holds goes where no type is known: a `Variant`, a bare
-  container, an untyped parameter of the engine, a call or access by name, a
-  script that is not migrated. A place whose type depends on a slot that is
-  not decided is none of these, and tells nothing in this round. -/
+  /-- What the slot holds goes to a place without a type that can keep it or
+  write to it: a variable or a container of `Variant`s, a bare container, a
+  call or an access by name, a script that is not migrated, most parameters of
+  the engine without a type.
+
+  A function that only reads its argument is no such place: `print`, `str` and
+  `len` of the language (§3.5.3), and those of the engine that neither keep nor
+  change it, such as `JSON.stringify`, of which the checker has a list. Nor is
+  a place whose type depends on a slot that is not decided; it tells nothing in
+  this round. -/
   | escapes
   deriving DecidableEq, Inhabited
 
