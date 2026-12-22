@@ -476,6 +476,21 @@ def solveBase (c : DeclId) : Option Written → Option ClassApp × Report
     | .ok _ => (none, .at_ w.at_ .notBase)
     | .error e => (none, e.report)
 
+/-- Whether each alias through which `extends` finds the base of `c` names the
+same there as elsewhere: in `extends` what the class inherits is not searched,
+and everywhere else it is (§2.3). If one does not, its `alias k (some c)` is the
+reason. That is an error at `k`, unless `alias k none` has failed, whose error
+has been reported. To be asked when the header of `c` has no fault, so that
+nothing on the way has failed. -/
+def twoMeanings (c : DeclId) (w : Option Written) : Option Out.Reason :=
+  let one : DeclView :=
+    { v with item := fun
+        | .alias k (some u) =>
+          let here := v.item (.alias k (some u))
+          if here == v.item (.alias k none) then here else .failed
+        | i => v.item i }
+  (one.solveBase c w).2.because.head?
+
 /-- One constraint, written as a type (§2.7.1). -/
 def solveBound (d : DeclId) (b : Bound) (w : Written) : Except Fail Bound :=
   match v.resolve { decl := d } .types w with

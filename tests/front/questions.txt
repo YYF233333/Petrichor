@@ -43,7 +43,7 @@
 2.3.4 | the first hit alone | lookup, decl
 2.3.5 | whether a name is a script, a class or singleton of the engine, an autoload | global, hostClass, resource
 2.3.6 | the type parameters of the enclosing declarations | decl, params
-2.3.7 | what a constant names as a type | alias, resource
+2.3.7 | what a constant names as a type, under a class (for its extends) and elsewhere | alias, resource
 2.4.1 | who declares the member, its pub, and whether the using class derives from that class; pub of the nearest _init | decl, hier
 2.4.2 | the kind of the declaration around it | decl
 2.4.3 | pub of each type in a public declaration and of those around it | decl, type

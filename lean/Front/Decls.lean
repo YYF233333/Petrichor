@@ -368,7 +368,9 @@ inductive Fact where
   /-- The names a host class declares itself. -/
   | hostNames (c : ClassRef)
   /-- The nearest member of this name, up the chain of host classes, and the
-  class that declares it. -/
+  class that declares it. C++ gives every member that the engine finds by its
+  name, also one that the language does not offer, such as the getter of a
+  property: no script may publish its name (§6.3.1). -/
   | hostMember (h : HostRef) (n : NameId)
   /-- An enum of the engine: in a class or a value type, or outside. -/
   | hostEnum (owner : Option NameId) (n : NameId)
