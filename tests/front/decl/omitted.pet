@@ -1,0 +1,88 @@
+# §3.2.2: types that a declaration leaves out. Whether the right one was found shows in the
+# class below, which has to accept it.
+class_name Omitted
+class A:
+	pass
+class B extends A:
+	pass
+var x #! needs_type
+func f(x): #! needs_type
+func g(x, y: int): #! needs_type
+func h(x = 5):
+func i():
+class Base:
+	func one(x: B) -> A:
+	func two(x: int, y: String):
+	func many(x: int, y: int):
+	func rest(...xs: Array[int]):
+class Takes extends Base:
+	func one(x):
+	func two(x, y):
+	func many(...xs):
+	func rest(...xs):
+class Below extends Takes:
+	func one(x: A) -> B:
+	func two(x: int, y: String):
+	func many(...xs: Array[int]):
+	func rest(...xs: Array[int]):
+class Wrong extends Takes:
+	func one(x: B) -> Base: #! override
+	func two(x: int, y: int): #! override
+	func many(...xs: Array[String]): #! override
+	func rest(...xs: Array[String]): #! override
+class Mixed extends Base:
+	func two(...xs): #! needs_type
+class More extends Base:
+	# With no type for z, nothing is said of the signature.
+	func two(x, y, z): #! needs_type
+	func many(x, y, z = 3):
+interface Named:
+	func title(long: bool) -> String
+class Titled implements Named:
+	pub func title(long):
+class BelowTitled extends Titled:
+	func title(long: int): #! override
+interface Other:
+	func title(long: int) -> String
+class Torn implements Named, Other:
+	pub func title(long): #! needs_type
+class TornButWritten implements Named, Other:
+	pub func title(long: Variant): #! override
+interface Restates extends Named:
+	func title(long)
+class ByRestated implements Restates:
+	pub func title(long: bool) -> int: #! override
+class Engine extends Node:
+	func _process(delta):
+	func _get(property):
+	func _set(name, value):
+class BelowEngine extends Engine:
+	func _process(delta: int): #! override
+	func _get(property: StringName) -> int: #! override
+	func _set(name: StringName, value: Variant) -> bool:
+class Box[T]:
+	func put(x: T) -> T:
+	func map[U](x: T, y: U) -> U:
+class IntBox extends Box[int]:
+	func put(x):
+	func map[V](x, y):
+class BelowIntBox extends IntBox:
+	func put(x: String) -> String: #! override
+	func map[W](x: int, y: W) -> W:
+class Fails extends Base:
+	func one(x: Missing): #! undeclared
+class BelowFails extends Fails:
+	func one(x):
+@abstract class Later implements Named:
+	pass
+class After extends Later:
+	pub func title(long):
+class BelowAfter extends After:
+	func title(long: bool) -> int: #! override
+struct S:
+	var a #! needs_type
+	func f(x): #! needs_type
+class Init:
+	func _init(x): #! needs_type
+class BelowInit extends Init:
+	func _init(x): #! needs_type

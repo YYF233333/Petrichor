@@ -88,3 +88,4 @@ jobs:
       - run: lake exe coree-test
       - run: lake exe fit-test
       - run: lake exe front-test
+      - run: lake exe decl-test

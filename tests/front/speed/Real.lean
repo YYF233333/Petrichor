@@ -278,7 +278,9 @@ unsafe def main (args : List String) : IO UInt32 := do
   for a in args.filter (!·.startsWith "--") do
     let path : System.FilePath := a
     let bytes ← IO.FS.readBinFile path
-    let some t := Wire.transcript.decode bytes | throw <| .userError s!"{a}: not a transcript"
+    let t ← match Transcript.ofFile bytes with
+      | .ok t => pure t
+      | .error why => throw <| .userError s!"{a}: {why}"
     let folder := path.withExtension ""
     let mut files := #[]
     for entry in ← folder.readDir do

@@ -1,0 +1,787 @@
+import Front.Check.Decl.Host
+import Front.Check.Decl.Omitted
+import Front.Check.Decl.Arguments
+
+/-
+Scenes, resources and autoloads against the scripts (§6.6.1, §7.1.2): whether each script can
+stand on its object, what is stored for it, what it still lacks, and what connections and
+animations name.
+
+C++ gives a file as it opens, with every scene in it put together (`Front.Saved`), so nothing
+here knows of inheritance or instances. A file that is only put into others may leave a value
+open: the check of the outermost one finds it if it is still open there.
+
+An engine class can have properties that nothing declares: a `GridMap` takes `data`, every
+`Control` its `theme_override_colors/font_color`. So nothing is said of a stored name that no
+script has either (§7.1.2).
+-/
+
+namespace Check
+open Out Types
+open Front (DeclView Decl ConstVal HostMember Saved SavedObject SavedConnection SavedUse NodeClass Part)
+
+/-! ## Values
+
+§6.1.2 point 1: a stored value goes into its place as one of a type that is known only at run time
+does. -/
+
+/-- A number without a fraction, in the range of `int`. -/
+def wholeNumber (bits : UInt64) : Option Int64 :=
+  let x := Float.ofBits bits
+  if x.floor == x && -9223372036854775808.0 ≤ x && x < 9223372036854775808.0 then some x.toInt64 else none
+
+/-- §3.1.1 point 2, between value types: `a` goes into `b` as another value. -/
+def widens (a b : Builtin) : Bool :=
+  match a, b with
+  | .int, .float | .vector2i, .vector2 | .vector3i, .vector3 | .vector4i, .vector4 | .rect2i, .rect2
+  | .string, .stringName | .stringName, .string | .string, .nodePath | .nodePath, .string => true
+  | _, _ => false
+
+/-- §6.1.2 point 2: the type that a container notes for its elements; none for a `Variant`. -/
+def label : Ty → Option Ty
+  | .variant => none
+  | .option t => label t
+  | .enum_ .. => some (.builtin .int)
+  | .array _ => some (.builtin .bareArray)
+  | .dict .. => some (.builtin .bareDict)
+  | .cls c _ => some (.cls c [])
+  | t => some t
+
+def isObject : Ty → Bool
+  | .cls .. | .iface .. | .packedScene _ => true
+  | .option t => isObject t
+  | _ => false
+
+/-- The label `l` is that of elements of type `t`. Of an interface the engine notes no more than some
+class. A container without a label can still get one: the engine puts the nodes of a stored
+array into the array that the variable has (engine 6b1d992 scene/resources/packed_scene.cpp:684-696). -/
+def sameLabel (l : Option View) (t : Ty) : Bool :=
+  match l with
+  | none => label t == none || isObject t
+  | some l =>
+    match label t with
+    | some (.iface ..) => isObject l.ty
+    | some (.packedScene _) => isObject l.ty
+    | w => label l.ty == w
+
+section
+variable {σ : Type} [Info σ]
+
+/-! ## Objects -/
+
+/-- What the file tells of the object. -/
+structure InFile where
+  objects : List SavedObject
+  /-- `Saved.partial_` is not set: what is not here is not there. -/
+  whole   : Bool
+
+/-- What the file itself says, and no scene that it inherits or has an instance of. The same mistake is
+one error, in the file that makes it. All of it, until `Front.Saved` tells. -/
+structure Own where
+  /-- The class of the object, or its script. -/
+  object     : Nat → Bool := fun _ => true
+  /-- Under which parent it stands. -/
+  parent     : Nat → Bool := fun _ => true
+  given      : Nat → String → Bool := fun _ _ => true
+  connection : Nat → Bool := fun _ => true
+  use        : Nat → Bool := fun _ => true
+
+def typeOfClass (c : NodeClass) : Ty := .cls (c.script.getD (.engine c.native)) []
+
+/-- The object is a `t`, by its script or by the class that the engine gives it. -/
+def isA (c : NodeClass) (t : Ty) : J σ Bool := do
+  if let some s := c.script then
+    if ← below [] (.cls s []) t then return true
+  below [] (.cls (.engine c.native) []) t
+
+/-- The object is certainly none. -/
+def isNot (k : InFile) (c : NodeClass) (t : Ty) : J σ Bool := do
+  if !k.whole && c.script.isNone then return false
+  return !(← isA c t)
+
+/-- The class of this language on the object. -/
+def ownClass (c : NodeClass) : J σ (Option (DeclId × Decl)) := do
+  let some (.script d) := c.script | return none
+  return (← decl? d).map (d, ·)
+
+/-- The class of the engine under `c`. -/
+def nativeOf : Nat → ClassRef → J σ NameId
+  | _, .engine n => return n
+  | 0, .script d => .stop (.item (.cls d))
+  | k + 1, .script d => do
+    match ← decl? d with
+    | some _ =>
+      match ← .item (.base d) with
+      | none => .stop (.item (.base d))
+      | some b => nativeOf k b.cls
+    | none =>
+      match ← .fact (.hostClass (.script d)) with
+      | some { base := some b, .. } => nativeOf k b
+      | _ => return Front.Word.Object
+
+/-! ## The value of a type -/
+
+def casesOf (e : DeclId) : J σ (List (NameId × DeclId)) :=
+  ofFacts (·.membersOf e .case) fun _ _ f => by simp only [DeclView.membersOf, Front.decl_same f, f]
+
+/-- What a file that is stored as a value holds, as far as it is known. -/
+def fileIs (k : InFile) (file : UInt32) (t : Ty) : J σ (Option Ty) := do
+  let wrong (c : NodeClass) : J σ (Option Ty) := do return if ← isNot k c t then some (typeOfClass c) else none
+  match ← .fact (.resource none (← .fact (.path file))) with
+  | .missing | .unknown | .script _ => return none
+  | .scene root =>
+    let scene : Ty := (root.map fun c => .packedScene (.cls c [])).getD (.cls (.engine Front.Word.PackedScene) [])
+    match t, root with
+    | .packedScene _, none => return none
+    | _, _ => return if ← below [] scene t then none else some scene
+  | .other native =>
+    match ← .fact (.saved file) with
+    | some { objects := o :: _, .. } => wrong o.cls
+    | _ => wrong ⟨native, none⟩
+
+/-- `v`, which is no container of a type like `t`, in a place of type `t`: what it is if it does not fit.
+With `turns` it can become another value on the way. -/
+def single (k : InFile) (turns : Bool) (t : Ty) (v : ConstVal) : J σ (Option Ty) := do
+  let value (b : Builtin) : Option Ty :=
+    if t == .builtin b then none
+    else match t with
+      | .builtin c => if turns && widens b c then none else some (.builtin b)
+      | _ => some (.builtin b)
+  let number (n : Int64) (is : Builtin) : J σ (Option Ty) := do
+    match t with
+    | .enum_ (.script e) _ =>
+      for (_, c) in ← casesOf e do
+        match ← .item (.const c) with
+        | .value (.int m) => if m == n then return none
+        | _ => .stop (.item (.const c))
+      return some (.builtin is)
+    | .enum_ (.engine ..) _ => return none
+    | _ => return value is
+  match t, v with
+  | .variant, _ => return none
+  | _, .none => return some (.option t)
+  | _, .bool _ => return value .bool
+  | _, .int n => number n .int
+  | _, .float x =>
+    match t, turns, wholeNumber x with
+    | .builtin .int, true, some _ => return none
+    | .enum_ .., true, some n => number n .float
+    | _, _, _ => return value .float
+  | _, .string _ => return value .string
+  | _, .stringName _ => return value .stringName
+  | _, .nodePath _ => return if isObject t && !k.whole then none else value .nodePath
+  | _, .value b => return value b
+  | _, .resource file => fileIs k file t
+  | _, .object i =>
+    match k.objects[i]? with
+    | some o => return if ← isNot k o.cls t then some (typeOfClass o.cls) else none
+    | none => return none
+  | .builtin .bareArray, .array .. | .builtin .bareDict, .dict .. => return none
+  | _, .array of _ => return some (match of with | some e => .array e.ty | none => .builtin .bareArray)
+  | _, .dict of _ => return some (match of with | some (a, b) => .dict a.ty b.ty | none => .builtin .bareDict)
+  -- No file stores these.
+  | _, .later | _, .some _ | _, .enum_ .. | _, .ok _ | _, .err _ | _, .fields .. | _, .parts .. => return none
+
+/-- Why the first part of `v` that does not fit a place of type `t` does not. The elements of a container
+go in as they are (§6.1.2 point 1). -/
+def misfit (k : InFile) (turns : Bool) : Ty → ConstVal → J σ (Option Issue)
+  | .option _, .none => return none
+  | .option u, .some v => misfit k turns u v
+  | .option u, v => misfit k turns u v
+  | .array e, .array of vs => do
+    if !sameLabel of e then
+      return some (.mismatch (match of with | some l => .array l.ty | none => .builtin .bareArray) (.array e))
+    for v in vs do
+      if let some x ← misfit k false e v then return some x
+    return none
+  | .dict a b, .dict of kvs => do
+    if !(sameLabel (of.map (·.1)) a && sameLabel (of.map (·.2)) b) then
+      return some (.mismatch (match of with | some (x, y) => .dict x.ty y.ty | none => .builtin .bareDict) (.dict a b))
+    for (x, y) in kvs do
+      if let some x ← misfit k false a x then return some x
+      if let some y ← misfit k false b y then return some y
+    return none
+  | t, v => do
+    match v with
+    -- C++ gives the object, if the path leads to a node.
+    | .nodePath path => if isObject t then return if k.whole then some (.noNode path) else none
+    | _ => pure ()
+    return (← single k turns t v).map (.mismatch · t)
+
+/-! ### For the engine's own properties -/
+
+/-- What the setter of a property takes in place of its own kind (engine 6b1d992
+core/variant/variant.cpp:560, asked at core/variant/variant_caster.h:165). -/
+def turnsInto (a b : Builtin) : Bool :=
+  let packed (b : Builtin) : Bool := b.elem?.isSome
+  a == b || match a, b with
+    | .int, .bool | .float, .bool | .bool, .int | .float, .int | .bool, .float | .int, .float
+    | .nodePath, .string | .stringName, .string | .string, .stringName | .string, .nodePath
+    | .vector2i, .vector2 | .vector2, .vector2i | .vector3i, .vector3 | .vector3, .vector3i
+    | .vector4i, .vector4 | .vector4, .vector4i | .rect2i, .rect2 | .rect2, .rect2i
+    | .transform3D, .transform2D | .transform2D, .transform3D | .quaternion, .transform3D | .basis, .transform3D
+    | .projection, .transform3D | .transform3D, .projection | .basis, .quaternion | .quaternion, .basis
+    | .string, .color | .int, .color => true
+    | .bareArray, b => packed b
+    | a, .bareArray => packed a
+    | _, _ => false
+
+/-- The kind of a value in the engine; none for an object, for nothing, and where it is not known. -/
+def kindOf : ConstVal → Option Builtin
+  | .bool _ => some .bool
+  | .int _ => some .int
+  | .float _ => some .float
+  | .string _ => some .string
+  | .stringName _ => some .stringName
+  | .value b => some b
+  | .array .. => some .bareArray
+  | .dict .. => some .bareDict
+  | _ => none
+
+/-- The property of type `t` cannot take `v`, whose kind it is. Of what class an object is, and of what
+type the elements of a container are, the setter itself sees to. -/
+def engineMisfit : Ty → ConstVal → Option Issue
+  | .option t, v => engineMisfit t v
+  | t, v => match kindOf v with
+    | none => none
+    | some a =>
+      let takes : Bool := match t with
+        | .builtin b => turnsInto a b
+        | .enum_ .. => turnsInto a .int
+        | .array _ => turnsInto a .bareArray
+        | .dict .. => a == .bareDict
+        | .cls .. | .packedScene _ => false
+        | _ => true
+      if takes then none else some (.mismatch (.builtin a) t)
+
+/-! ## Members by their names -/
+
+inductive ByName where
+  /-- Of a script of this language, at the arguments of its class. -/
+  | script (d : DeclId) (e : Decl) (args : List View)
+  | host (m : HostMember)
+
+/-- The member that the object has under `n`: its script's, or that of the class it really is. -/
+def memberAt (c : NodeClass) (n : NameId) : J σ (Option ByName) := do
+  if let some (d, _) ← ownClass c then
+    if let some (.script m x args) ← inherited n (← walkBound) (.script d) [] then return some (.script m x args)
+  for r in c.script.toList ++ [.engine c.native] do
+    if let some (_, m) ← .fact (.hostMember (.cls r) n) then return some (.host m)
+  return none
+
+/-- A property as the host sees it. -/
+inductive Property where
+  /-- Of a script, with the fields that the name goes through, and the type at its end. -/
+  | value (ds : List DeclId) (t : View)
+  /-- A variable of a script that the host does not find (§6.3.1). -/
+  | hidden (n : NameId) (d : DeclId)
+  /-- A part that is not in the type before it. -/
+  | lacks (n : NameId) (of : Ty)
+  | host (m : HostMember)
+  | unknown
+
+/-- The rest of a name through the fields of a struct. -/
+def slotIn (ds : List DeclId) (t : View) : List String → J σ Property
+  | [] => return .value ds t
+  | s :: rest => do
+    let n ← .fact (.name s)
+    if let .struct_ d args := t then
+      if let some (_, f) := (← fieldsOf d).find? (·.1 == n) then
+        match ← .item (.type f .value) with
+        | none => .stop (.item (.type f .value))
+        | some u => return ← slotIn (ds ++ [f]) (u.subst ((← paramsAt d).zip args)) rest
+      if let some r ← hidden [d] then .stop r
+    return .lacks n t.ty
+
+def isExport (e : Decl) : J σ Bool := do
+  return (← notes e).any fun (s, _, _) => (exports.lookup s).any fun x => !(x matches .button)
+
+/-- There is no signal or method `n` on the object, unless something that has an error hides it. -/
+def noMember (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) : J σ Unit := do
+  if !k.whole && c.script.isNone then return
+  if let some (d, _) ← ownClass c then
+    if let some r ← hidden [d] then .stop r
+  .report ⟨.noMember n (some (typeOfClass c)), at_, []⟩
+
+/-- What `key` names on the object (§6.3.1, §6.5.1). A variable that the host does not find leaves the
+name to the engine's class, if that has it. -/
+def slotAt (c : NodeClass) (key : String) : J σ Property := do
+  let first :: rest := key.splitOn "/" | return .unknown
+  let n ← .fact (.name first)
+  let mut own : Option DeclId := none
+  if let some (.script m x args) ← memberAt c n then
+    if x.kind == .var && !x.static then
+      if (← isExport x) || (← isShown x) then
+        match ← .item (.type m .value) with
+        | none => .stop (.item (.type m .value))
+        | some t =>
+          let some o := x.parent | return .unknown
+          return ← slotIn [m] (t.subst ((← paramsAt o).zip args)) rest
+      own := some m
+  let whole ← .fact (.name key)
+  for r in c.script.toList ++ [.engine c.native] do
+    if let some (_, m) ← .fact (.hostMember (.cls r) whole) then return .host m
+  return match own with | some m => .hidden n m | none => .unknown
+
+/-! ## Scripts on objects -/
+
+/-- What the host finds by a name in the class `c`, itself or inherited, at `args`. -/
+def shownNames : Nat → DeclId → List View → J σ (List (String × DeclId))
+  | 0, c, _ => .stop (.item (.cls c))
+  | k + 1, c, args => do
+    if (← decl? c).isNone then return []
+    let mut found := []
+    for m in ← .fact (.members c) do
+      let some e ← decl? m | continue
+      let some n := e.name | continue
+      if ← isExport e then
+        match ← .item (.type m .value) with
+        | none => .stop (.item (.type m .value))
+        | some t =>
+          for (leaf, _) in ← leavesOf ((← .fact .counts).datas + 2) (← text n) (t.subst ((← paramsAt c).zip args)) do
+            found := found ++ [(leaf, m)]
+      else if ← isShown e then found := found ++ [(← text n, m)]
+    match ← .item (.base c) with
+    | none => .stop (.item (.base c))
+    | some ⟨.engine _, _⟩ => return found
+    | some ⟨.script b, as⟩ => return found ++ (← shownNames k b (through (← paramsAt c) args as))
+
+/-- §2.1.1.5, §2.1.1.6, §5.1.2.2, §6.3.1.4: why the engine cannot put the class `d` on an object of the
+engine's class `native`, if it cannot. -/
+def refusal (d : DeclId) (e : Decl) (native : NameId) : J σ (Option (Mount × List Stand)) := do
+  let there := [Stand.code (← placeOf d)]
+  if ← isAbstract e then return some (.abstract, there)
+  if !(← paramsAt d).isEmpty then return some (.generic, there)
+  let own ← nativeOf (← walkBound) (.script d)
+  if !(← below [] (.cls (.engine native) []) (.cls (.engine own) [])) then return some (.base, there)
+  if let some (i, _) ← nearestInit Front.Word._init (← walkBound) (.script d) [] then
+    if (← decl? i).any (·.params.any fun p => !p.optional && !p.rest) then
+      return some (.init, [.code (← placeOf i)])
+  if native == own then return none
+  let mut clash : List (NameId × DeclId) := []
+  for (s, m) in ← shownNames (← walkBound) d [] do
+    let n ← .fact (.name s)
+    -- What the class that the script extends has is an error where the script declares it.
+    if (← .fact (.hostMember (.cls (.engine native)) n)).isSome &&
+        (← .fact (.hostMember (.cls (.engine own)) n)).isNone then
+      clash := clash ++ [(n, m)]
+  if clash.isEmpty then return none
+  return some (.clash (clash.map (·.1)), ← clash.mapM fun (_, m) => return Stand.code (← placeOf m))
+
+/-- §6.6.2.3: what the class `d` says of its parent or owner `what`. -/
+def relation_6_6_2_3 (k : InFile) (at_ : Stand) (d : DeclId) (p : Part) (s : String) (what : NodeClass) : J σ Unit := do
+  if let some (t, there) ← marked p s (← walkBound) d [] then
+    if ← isNot k what t then .report ⟨.notBelow (typeOfClass what) t, at_, [.code there]⟩
+
+/-- The root of a scene that the project opens: above it is the viewport, and it has no owner. -/
+def asRoot_6_6_2_3 (at_ : Stand) (d : DeclId) : J σ Unit :=
+  .each [do relation_6_6_2_3 ⟨[], true⟩ at_ d .parent "parent" ⟨← .fact (.name "Window"), none⟩,
+    do
+      if let some (_, there) ← marked .owner "owner" (← walkBound) d [] then
+        .report ⟨.mount .owner, at_, [.code there]⟩]
+
+/-! ## Fields without a value -/
+
+end
+
+/-- The names `given` fill the place `path` of type `t`: a struct by the leaves of all fields without a
+default (§5.1.2.2). What has an error counts as filled. -/
+def isGiven (v : DeclView) (given : List String) : Nat → String → View → Bool
+  | 0, _, _ => true
+  | n + 1, path, t =>
+    given.contains path || match t with
+      | .struct_ d args => (v.membersOf d .field).all fun (name, f) =>
+        (v.decl? f).any (·.init) || match v.item (.type f .value) with
+          | none => true
+          | some u => isGiven v given n s!"{path}/{v.fact (.text name)}" (u.subst ((v.scopeIds d).zip args))
+      | _ => false
+
+/-- The host finds the variable by its name. -/
+def isShownTo (v : DeclView) (e : Decl) : Bool :=
+  e.annotations.any fun a =>
+    let s := v.fact (.text a)
+    s == "reflect" || (exports.lookup s).any fun x => !(x matches .button)
+
+/-- The field `f` of a class, which its construction leaves empty, has no value from the file either. One
+that the file stores for a field without `@export` has its error there. -/
+def isLacking (v : DeclView) (given : List String) (f : DeclId) : Bool :=
+  match v.decl? f, v.item (.type f .value) with
+  | some e, some t =>
+    let name := v.fact (.text (e.name.getD 0))
+    !(given.contains name || isShownTo v e && isGiven v given ((v.fact .counts).datas + 2) name t)
+  | _, _ => false
+
+def lackingOf (issue : List NameId → Issue) (d : DeclId) (given : List String) (v : DeclView) :
+    Option (Issue × List Stand) :=
+  match (v.item (.required d)).filter (isLacking v given) with
+  | [] => none
+  | fs => some (issue (fs.filterMap fun f => (v.decl? f).bind (·.name)), fs.map fun f => .code (declPlace v f))
+
+section
+variable {v w : DeclView} (h : v.Mends w)
+include h
+
+theorem isGiven_no {given : List String} : ∀ (n : Nat) {path : String} {t : View},
+    isGiven v given n path t = false → isGiven w given n path t = false
+  | 0, _, _, k => by simp [isGiven] at k
+  | n + 1, path, t, k => by
+    unfold isGiven at k ⊢
+    rw [Bool.or_eq_false_iff] at k ⊢
+    refine ⟨k.1, ?_⟩
+    have k := k.2
+    split at k
+    · rename_i s args _
+      rw [← Front.membersOf_same h s .field]
+      rw [List.all_eq_false] at k ⊢
+      obtain ⟨⟨name, f⟩, m, k⟩ := k
+      refine ⟨(name, f), m, ?_⟩
+      simp only [Bool.not_eq_true, Bool.or_eq_false_iff] at k ⊢
+      rw [← Front.decl_same h.facts]
+      refine ⟨k.1, ?_⟩
+      have k := k.2
+      split at k
+      · cases k
+      · rename_i u e
+        rw [Front.type_same h e]
+        have ids : v.scopeIds s = w.scopeIds s := by
+          simp only [DeclView.scopeIds, Front.around_same h.facts, Front.arity_same h.facts]
+        rw [← ids, ← h.facts]
+        exact isGiven_no n k
+    · rfl
+
+theorem isLacking_yes {given : List String} {f : DeclId} (k : isLacking v given f = true) : isLacking w given f = true := by
+  unfold isLacking at k ⊢
+  rw [← Front.decl_same h.facts]
+  split at k
+  · rename_i e t he ht
+    rw [he, Front.type_same h ht]
+    have o : isShownTo w e = isShownTo v e := by unfold isShownTo; rw [h.facts]
+    simp only [Bool.not_eq_true', Bool.or_eq_false_iff, Bool.and_eq_false_iff, o, ← h.facts] at k ⊢
+    exact ⟨k.1, k.2.imp id fun k => isGiven_no h _ k⟩
+  · cases k
+
+theorem lackingOf_no {issue : List NameId → Issue} {d : DeclId} {given : List String}
+    (same : ∀ a b, (issue a).code = (issue b).code) (x : Issue × List Stand) (k : lackingOf issue d given v = some x) :
+    ∃ y, lackingOf issue d given w = some y ∧ y.1.code = x.1.code := by
+  unfold lackingOf at k ⊢
+  split at k
+  · cases k
+  · rename_i fs ne
+    cases k
+    split
+    · rename_i none_
+      exfalso
+      obtain ⟨f, m⟩ := List.exists_mem_of_ne_nil _ ne
+      obtain ⟨m, l⟩ := List.mem_filter.mp m
+      have r : ∀ d' ∈ v.item (.required d), d' ∈ w.item (.required d) := h.items (.required d)
+      have := List.mem_filter.mpr ⟨r f m, isLacking_yes h l⟩
+      rw [none_] at this
+      cases this
+    · exact ⟨_, rfl, same _ _⟩
+
+end
+
+section
+variable {σ : Type} [Info σ]
+
+/-- §5.1.2.2, §6.6.1: what the construction of `d` leaves empty is given by the file. -/
+def filled_6_6_1 (at_ : Stand) (orphan : Bool) (d : DeclId) (given : List String) : J σ Unit :=
+  if orphan then .refutedAt (lackingOf .orphanFields d given) (fun h => lackingOf_no h fun _ _ => rfl) at_
+  else .refutedAt (lackingOf .missingFields d given) (fun h => lackingOf_no h fun _ _ => rfl) at_
+
+/-! ## What is stored -/
+
+/-- §6.5.1.3, §6.6.1: what is stored under `key` goes into a variable that takes it. -/
+def given_6_6_1 (k : InFile) (at_ : Stand) (c : NodeClass) (key : String) (v : ConstVal) : J σ Unit := do
+  match ← slotAt c key with
+  | .value ds t =>
+    if let some why ← misfit k true t.ty v then
+      .report ⟨why, at_, ← ds.mapM fun d => return Stand.code (← placeOf d)⟩
+  | .hidden n d => .report ⟨.notByName n, at_, [.code (← placeOf d)]⟩
+  | .lacks n t => .report ⟨.noMember n (some t), at_, []⟩
+  | .host (.prop _ (some t) ..) => if let some why := engineMisfit t.ty v then .report ⟨why, at_, []⟩
+  | .host _ | .unknown => return
+
+/-! ## Names of methods and signals -/
+
+/-- The method as calls by name reach it: the one that opened the name, itself or the nearest above that
+it overrides (§6.3.1). -/
+def openedBy : Nat → DeclId → Decl → List View → J σ (Option Origin)
+  | 0, _, _, _ => return none
+  | k + 1, m, x, args => do
+    if x.kind != .func || x.static then return none
+    if ← isShown x then return some (.script m x args)
+    let (some c, some n) := (x.parent, x.name) | return none
+    match ← aboveOf c n with
+    | some (.script m' x' args') =>
+      let ps ← paramsAt c
+      openedBy k m' x' (args'.map (·.subst (ps.zip args)))
+    | some (.host _ (.method f)) => return if f.virtual && !f.static then some (.host f) else none
+    | _ => return none
+
+def Origin.least : Origin → Nat
+  | .script _ e _ => (e.params.filter fun p => !p.optional && !p.rest).length
+  | .host f => (f.params.filter fun p => !p.optional).length
+  | .fixed s => s.req.length
+
+def Origin.hasRest : Origin → Bool
+  | .script _ e _ => e.params.any (·.rest)
+  | .host f => f.rest.isSome
+  | .fixed s => s.rest.isSome
+
+/-- Some value of type `s` may go into a place of type `t`, when only the value tells (§6.1.2 point 1). -/
+def mayGo : Ty → Ty → Bool
+  | .variant, _ | _, .variant => true
+  | .option s, .option t => mayGo s t
+  | .option s, t => mayGo s t
+  | s, .option t => mayGo s t
+  | .builtin a, .builtin b => a == b || widens a b || a == .float && b == .int
+  | .builtin .int, .enum_ .. | .builtin .float, .enum_ .. | .enum_ .., .builtin .int | .enum_ .., .builtin .float
+  | .enum_ .., .enum_ .. | .array _, .array _ | .array _, .builtin .bareArray | .builtin .bareArray, .array _
+  | .dict .., .dict .. | .dict .., .builtin .bareDict | .builtin .bareDict, .dict ..
+  | .func .., .func .. | .func .., .builtin .bareCallable | .builtin .bareCallable, .func ..
+  | .signal .., .signal .. | .signal .., .builtin .bareSignal | .builtin .bareSignal, .signal .. => true
+  -- What they are together decides `mayMeet`.
+  | s, t => isObject s && isObject t
+
+/-- What a call by name passes: values that the file has, or those of a signal by their types. -/
+abbrev Passed := View ⊕ ConstVal
+
+/-- §7.1.2: the method that the name `n` stands for takes what is passed. -/
+def takes_7_1_2 (k : InFile) (at_ : Stand) (n : NameId) (m : Origin) (also : List Stand) (args : List Passed) :
+    J σ Unit := do
+  if args.length < m.least || !m.hasRest && args.length > m.fixedCount then
+    .report ⟨.override n .count, at_, also⟩
+    return
+  .each <| args.zipIdx.map fun (a, i) => do
+    let some t ← argAt [] i m | return
+    let wrong : Diag := ⟨.override n (.param i), at_, also⟩
+    match a with
+    | .inr v => if (← misfit k true t.ty v).isSome then .report wrong
+    | .inl s =>
+      if !mayGo s.ty t.ty then .report wrong
+      else if isObject s.ty && isObject t.ty then
+        .refutedAt (fun v => if Front.mayMeet [] s.ty t.ty v then none else some (.override n (.param i), also))
+          (fun h x e => by
+            split at e
+            · cases e
+            · rename_i no
+              cases e
+              exact ⟨_, by rw [Front.mayMeet_no h (by simpa using no)]; rfl, rfl⟩)
+          at_
+
+/-- §7.1.2: the object has a method `n` that a call by name reaches, and that takes `args`. -/
+def method_7_1_2 (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) (args : List Passed) : J σ Unit := do
+  match ← memberAt c n with
+  | some (.script m x as) =>
+    let there := [Stand.code (← placeOf m)]
+    if x.kind != .func then noMember k at_ c n
+    else match ← openedBy (← walkBound) m x as with
+      | some o => takes_7_1_2 k at_ n o there args
+      | none => .report ⟨.notByName n, at_, there⟩
+  | some (.host (.method f)) => takes_7_1_2 k at_ n (.host f) [] args
+  | _ => noMember k at_ c n
+
+/-- What the signal `n` of the object gives, or the report that there is none by this name. -/
+def signalAt (k : InFile) (at_ : Stand) (c : NodeClass) (n : NameId) : J σ (Option (List View)) := do
+  match ← memberAt c n with
+  | some (.script m x as) =>
+    if x.kind != .signal then lacking
+    else if !(← isShown x) then
+      .report ⟨.notByName n, at_, [.code (← placeOf m)]⟩
+      return none
+    else
+      let some o := x.parent | return none
+      let scope := (← paramsAt o).zip as
+      return some (← (List.range x.params.length).mapM fun i => do
+        match ← .item (.type m (.param i)) with
+        | none => .stop (.item (.type m (.param i)))
+        | some t => return t.subst scope)
+  | some (.host (.signal (.signal _ ts))) => return some ts
+  | _ => lacking
+where
+  lacking : J σ (Option (List View)) := do
+    noMember k at_ c n
+    return none
+
+/-- What arrives at the method of a connection (§7.1.2). The engine adds the source where the
+arguments end that `unbinds` leaves, and then what is bound (engine 6b1d992
+core/object/object.cpp:1336-1353, scene/resources/packed_scene.cpp:757-764). `none` if the signal gives
+less than is taken away. -/
+def SavedConnection.passes (c : SavedConnection) (source : NodeClass) (gives : List View) : Option (List Passed) :=
+  if c.unbinds > gives.length then none
+  else
+    let left := (gives.take (gives.length - c.unbinds)).map Sum.inl
+    let self : List Passed := if c.flags &&& 16 != 0 then [.inl (plain (typeOfClass source))] else []
+    some (left ++ self ++ c.binds.map .inr)
+
+/-- §7.1.2: both ends of a stored connection are found by their names, and the method takes what
+arrives. -/
+def connection_7_1_2 (k : InFile) (own : Own) (file : UInt32) (i : Nat) (c : SavedConnection) : J σ Unit := do
+  let some source := k.objects[c.source]? | return
+  let signal ← .fact (.name c.signal)
+  -- Of an inner scene, it can only have become wrong by another script on one of the ends.
+  let stand (s : SavedSpot) : Option Stand :=
+    if own.connection i then some (.saved file s)
+    else ((c.target.toList ++ [c.source]).find? own.object).map fun o => .saved file (.object (.ofNat o))
+  let some there := stand (.signal (.ofNat i)) | return
+  let some at_ := stand (.method (.ofNat i)) | return
+  let gives ← signalAt k there source.cls signal
+  let some target := c.target.bind (k.objects[·]?) |
+    if k.whole && own.connection i then .report ⟨.noNode "", at_, []⟩
+    return
+  let method ← .fact (.name c.method)
+  match gives with
+  | some ts =>
+    match SavedConnection.passes c source.cls ts with
+    | some args => method_7_1_2 k at_ target.cls method args
+    | none => .report ⟨.override method .count, at_, []⟩
+  | none => return
+
+/-- §7.1.2: what an animation or a synchronizer names. The first part of a path is a property of the
+object; each further one is a member of a value type, as far as the types go. -/
+def use_7_1_2 (k : InFile) (own : Own) (file : UInt32) (i : Nat) (u : SavedUse) : J σ Unit := do
+  let some at_ := (if own.use i then some (.saved file (.use (.ofNat i)))
+    else (u.target.toList.find? own.object).map fun o => .saved file (.object (.ofNat o)) : Option Stand) | return
+  let some target := u.target.bind (k.objects[·]?) |
+    if k.whole then .report ⟨.animationTarget, at_, []⟩
+    return
+  match u.kind with
+  | .method => method_7_1_2 k at_ target.cls (← .fact (.name u.name)) (u.args.map .inr)
+  | .signal => discard (signalAt k at_ target.cls (← .fact (.name u.name)))
+  | .property =>
+    let first :: rest := u.name.splitOn ":" | return
+    match ← slotAt target.cls first with
+    | .value _ t => parts at_ t rest
+    | .host (.prop get ..) => parts at_ get rest
+    | .hidden n d => .report ⟨.notByName n, at_, [.code (← placeOf d)]⟩
+    | .lacks n t => .report ⟨.noMember n (some t), at_, []⟩
+    | .host _ | .unknown => return
+where
+  parts (at_ : Stand) : View → List String → J σ Unit
+    | .builtin b, s :: rest => do
+      -- Any name can be a key.
+      if b == .bareDict then return
+      let n ← .fact (.name s)
+      match ← .fact (.hostMember (.builtin b) n) with
+      | some (_, .prop get ..) => parts at_ get rest
+      | _ => .report ⟨.noMember n (some (.builtin b)), at_, []⟩
+    | _, _ => return
+
+/-! ## A file, and the autoloads -/
+
+/-- The checks of the `i`-th object. -/
+def object (k : InFile) (own : Own) (file : UInt32) (s : Saved) (i : Nat) (o : SavedObject) : J σ Unit := do
+  let at_ : Stand := .saved file (.object (.ofNat i))
+  let some (d, e) ← ownClass o.cls | return
+  match ← refusal d e o.cls.native with
+  -- What it stores would be measured with a class that the object does not get.
+  | some (why, also) => if own.object i then .report ⟨.mount why, at_, also⟩
+  | none =>
+    let isScene := s.objects.head?.any (·.path.isSome)
+    let related (p : Part) (name : String) (x : Option Nat) : List (J σ Unit) :=
+      match x, x.bind (k.objects[·]?) with
+      | some j, some o =>
+        if own.object i || own.parent i || own.object j then [relation_6_6_2_3 k at_ d p name o.cls] else []
+      | _, _ => []
+    .each <|
+      (o.given.filterMap fun (key, v) =>
+        -- A value that was right can be wrong for another script.
+        if own.given i key then some (given_6_6_1 k (.saved file (.given (.ofNat i) key)) o.cls key v)
+        else if own.object i then some (given_6_6_1 k at_ o.cls key v)
+        else none) ++
+      related .parent "parent" o.parent ++ related .owner "owner" o.owner ++
+      (if i == 0 && isScene && s.role == .entry then [asRoot_6_6_2_3 at_ d] else []) ++
+      -- A scene that others use may leave a value to them (§6.6.1).
+      (if s.partial_ || isScene && s.role == .used then []
+        else [filled_6_6_1 at_ (isScene && s.role == .alone) d (o.given.map (·.1))])
+
+def file (own : Own) (n : UInt32) (s : Saved) : J σ Unit :=
+  let k : InFile := ⟨s.objects, !s.partial_⟩
+  .each <| s.objects.zipIdx.map (fun (o, i) => object k own n s i o) ++
+    s.connections.zipIdx.map (fun (c, i) => connection_7_1_2 k own n i c) ++
+    s.uses.zipIdx.map fun (u, i) => use_7_1_2 k own n i u
+
+/-- §2.1.1.6, §6.6.2.4: a script as an autoload. The engine makes a node for it and stores nothing. A
+scene has its own check. -/
+def autoload_6_6_2_4 (a : Front.Autoload) : J σ Unit := do
+  let .script (.script d) := a.resource | return
+  let some e ← decl? d | return
+  let at_ : Stand := .autoload (← .fact (.name a.name))
+  let native ← nativeOf (← walkBound) (.script d)
+  if !(← below [] (.cls (.engine native) []) (.cls (.engine Front.Word.Node) [])) then
+    .report ⟨.mount .base, at_, [.code (← placeOf d)]⟩
+    return
+  match ← refusal d e native with
+  | some (why, also) => .report ⟨.mount why, at_, also⟩
+  | none => .each [asRoot_6_6_2_3 at_ d, filled_6_6_1 at_ false d []]
+
+end
+
+/-! ## Names
+
+What a tool that renames a declaration has to change in the file (`Out.SavedName`). -/
+
+/-- The declarations `ds`, each at its part of `key`, which begins at byte `from_` of the text. -/
+def partsOf (key : String) (ds : List DeclId) : List (Option (UInt32 × UInt32) × Symbol) :=
+  match key.splitOn "/", ds with
+  | [_], [d] => [(none, .decl d)]
+  | ss, ds => go 0 ss ds
+where
+  go (from_ : Nat) : List String → List DeclId → List (Option (UInt32 × UInt32) × Symbol)
+    | s :: ss, d :: ds =>
+      let to := from_ + s.utf8ByteSize
+      (some (.ofNat from_, .ofNat to), .decl d) :: go (to + 1) ss ds
+    | _, _ => []
+
+section
+variable {σ : Type} [Info σ]
+
+def propertyNames (c : NodeClass) (key : String) : J σ (List (Option (UInt32 × UInt32) × Symbol)) := do
+  match ← slotAt c key with
+  | .value ds _ => return partsOf key ds
+  | .hidden _ d => return partsOf key [d]
+  | _ => return []
+
+def memberNames (c : NodeClass) (name : String) : J σ (List (Option (UInt32 × UInt32) × Symbol)) := do
+  match ← memberAt c (← .fact (.name name)) with
+  | some (.script m _ _) => return [(none, .decl m)]
+  | _ => return []
+
+/-- Each place of the file that writes a name, with what the name means there. -/
+def namesIn (own : Own) (s : Saved) : List (SavedSpot × J σ (List (Option (UInt32 × UInt32) × Symbol))) :=
+  let of (i : Option Nat) (f : NodeClass → J σ (List (Option (UInt32 × UInt32) × Symbol))) :=
+    match i.bind (s.objects[·]?) with | some o => f o.cls | none => pure []
+  s.objects.zipIdx.flatMap (fun (o, i) =>
+    (o.given.filter fun (key, _) => own.given i key).map fun (key, _) => (.given (.ofNat i) key, propertyNames o.cls key)) ++
+  (s.connections.zipIdx.filter fun (_, i) => own.connection i).flatMap (fun (c, i) =>
+    [(.signal (.ofNat i), of (some c.source) (memberNames · c.signal)),
+      (.method (.ofNat i), of c.target (memberNames · c.method))]) ++
+  (s.uses.zipIdx.filter fun (_, i) => own.use i).map fun (u, i) =>
+    (.use (.ofNat i), of u.target fun c =>
+      if u.kind == .property then propertyNames c ((u.name.splitOn ":").headD "") else memberNames c u.name)
+
+end
+
+/-! ## The call -/
+
+/-- The check of a scene or resource file, or of the autoloads. -/
+def savedRules (n : Option UInt32) (own : Own := {}) : Judge Unit Unit := .once do
+  match n with
+  | none => .each ((← .fact .autoloads).map autoload_6_6_2_4)
+  | some n => if let some s ← .fact (.saved n) then file own n s
+
+def savedOut (v : DeclView) (n : Option UInt32) (own : Own := {}) : SavedOut where
+  diags := ((savedRules n own).run v ()).2
+  uses := match n.bind fun n => v.fact (.saved n) with
+    | none => []
+    | some s => (namesIn own s).flatMap fun (spot, names) =>
+      match ((names : J Unit _).run v ()).1 with
+      | .ok ns => ns.map fun (cut, symbol) => { spot, cut, symbol }
+      | .error _ => []
+
+/-- **No rule on a file makes a second error.** -/
+theorem saved_quiet (n : Option UInt32) (own : Own) : Quiet fun v => ((savedRules n own).run v ()).2 :=
+  fun _ _ h => (savedRules n own).quiet h trivial
+
+end Check

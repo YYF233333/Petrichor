@@ -60,40 +60,37 @@ public:
 // - A call link follows a Name or a MemberLink, or parentheses around one of
 //   them at any depth, as before (parser.cpp:687, 834-839) and in GDScript:
 //   `(int)(x)` is `int(x)`; `f()()` is no call. Brackets between the name and
-//   the call may be type arguments, so `a[0](x)` parses as one.
+//   the call may hold type arguments, so `a[b](x)` is one, but not `a[0](x)`.
 //
-// Recovery is by line, as before: after an error the rest of the logical
-// line goes into an Error node and parsing goes on at the next line; a
-// statement keyword where an expression or pattern was expected starts a
-// statement. Brackets left open are recovered by lexing again with the
-// hints of lexer.h, as many times as the parser asks (each time at a new line
-// break, so at most once per line). So a syntax error inside a function body
-// ends at that body's Dedent, and the declarations after it parse as if it
-// were not there (spec-level requirement of B1; tests in
-// test_conventions.cpp:60-112 and test_classes.cpp:352-388 pin it).
+// After an error the rest of the logical line goes into an Error node and
+// parsing goes on at the next line; in brackets the rest of the item does, and
+// parsing goes on after their next comma or after the bracket that closes them.
+// A bracket that the text never closes is taken as closed before the line that
+// looks like the next statement (lines.cpp). So a syntax error inside a function
+// body ends with that body, and the declarations after it parse as if it were
+// not there (tests/compiler/syntax/test_parse_recovery.cpp).
 //
-// Which errors are shown, as before (parser.cpp:209-216, 2400-2419): one per line; a
-// parser error inside the range a never-closed bracket swallowed is dropped;
-// a parser error on a line with a lexer error is dropped unless it follows a
-// string that spans lines; an error right after such a string ends with
-// " The string before it starts on line N." (spec §2.2).
+// One error is shown for a cause: the first on each line of code; none of the
+// parser's inside what a never-closed bracket took, nor in the lines under a
+// failed one that are indented more; and none of the parser's on a line with an
+// error of the lexer, unless it follows a string that spans lines. An error right
+// after such a string ends with " The string before it starts on line N." (spec
+// §2.2).
 //
-// Nesting (spec §2.7). Levels are counted as the old parser counts them
-// (parser.cpp:79-144), which tests/compiler/test_nesting.cpp pins position
-// by position: each statement, each expression the grammar parses as one
-// (parenthesized, an argument, an element, an index, an initializer), each
-// type, each pattern, each inner class and each stray block is one level
-// deeper than what contains it; each `elif` one deeper than the branch
-// before it; a ternary's condition and else part, a binary operator's right
-// operand (two for `not in`), a prefix or `await` operand, a constructor
-// pattern's callee one deeper; each link of a chain (`as`, ternary `if`, a
+// Nesting (spec 01 §1.1 item 5), whose levels tests/compiler/syntax/test_nesting.cpp
+// pins position by position. Each statement, each expression the grammar parses
+// as one (parenthesized, an argument, an element, an index, an initializer),
+// each type, each pattern, each inner class and each stray block is one level
+// deeper than what contains it, in all branches of an `if` alike; a ternary's
+// condition and else part, a binary operator's right operand (two for `not in`),
+// a prefix or `await` operand, a constructor pattern's callee one deeper; each link of a chain (`as`, ternary `if`, a
 // binary operator, `.`, `[`, `?`, `is`, a dotted pattern part) puts the whole
 // chain before it one deeper. Past MAX_NESTING the error
 // "Code nested more than 256 levels deep would overflow the compiler's stack;
 // split it up, as into variables or functions." is reported once for the
 // structure, at the token where the count first passes the limit; then:
 // - a link that extends a list already made (an operator of the chain's
-//   level, a postfix link, a ternary's else part, an `elif`) goes on: the
+//   level, a postfix link, a ternary's else part) goes on: the
 //   chain is parsed whole and flat and keeps its children, as it adds no
 //   depth;
 // - a link that would wrap what is parsed in a new node (a new operator

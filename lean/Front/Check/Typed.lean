@@ -49,7 +49,7 @@ structure Names where
   builtin : Builtin → String
   field   : NameId → String
   /-- The name of the row `what` that the declaration has: its storage, its entry, its slot
-  (`Front.Check.Member`). Rows are found by numbers, and this is asked when one is new. -/
+  (`Front.Check.Rows`). Rows are found by numbers, and this is asked when one is new. -/
   own     : (what : Lean.Name) → DeclId → String
   weight  : Ty → Emit.Weight
   /-- The parts of a struct, and of an enum with fields under the name of each case. Their

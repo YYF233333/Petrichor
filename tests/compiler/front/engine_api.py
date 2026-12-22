@@ -20,6 +20,25 @@ Types are as extension_api.json writes them.
 import json
 import sys
 
+# What Object declares by hand (core/object/object.cpp:1990-2054 at 6b1d992). ClassDB has
+# it, and extension_api.json leaves it out: name, whether a script declares it for the
+# engine to call, result, parameters.
+OBJECT_METHODS = [
+    ("free", False, "", []),
+    ("_init", True, "", []),
+    ("_to_string", True, "String", []),
+    ("_notification", True, "", [("what", "int")]),
+    ("_set", True, "bool", [("property", "StringName"), ("value", "Variant")]),
+    ("_get", True, "Variant", [("property", "StringName")]),
+    ("_get_property_list", True, "typedarray::Dictionary", []),
+    ("_validate_property", True, "", [("property", "Dictionary")]),
+    ("_property_can_revert", True, "bool", [("property", "StringName")]),
+    ("_property_get_revert", True, "Variant", [("property", "StringName")]),
+    ("_iter_init", True, "bool", [("iter", "Array")]),
+    ("_iter_next", True, "bool", [("iter", "Array")]),
+    ("_iter_get", True, "Variant", [("iter", "Variant")]),
+]
+
 
 def generate(api_path, out_path):
     with open(api_path, encoding="utf-8") as file:
@@ -39,6 +58,9 @@ def generate(api_path, out_path):
             defaults = sum("default_value" in a for a in arguments)
             parameters = [f for a in arguments for f in (a["name"], a["type"], a.get("default_value", ""))]
             line("method", m["name"], flags, defaults, m.get("hash", 0), m.get("return_value", {}).get("type", ""), *parameters)
+        if c["name"] == "Object":
+            for name, virtual, result, parameters in OBJECT_METHODS:
+                line("method", name, "v" * virtual, 0, 0, result, *(f for n, t in parameters for f in (n, t, "")))
         for p in c.get("properties", []):
             line("property", p["name"], p["type"], p.get("getter", ""), p.get("setter", ""), p.get("index", -1))
         for s in c.get("signals", []):

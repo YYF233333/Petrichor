@@ -52,6 +52,7 @@ struct Transcript {
 	// All the facts of the project.
 	std::vector<Answered> facts;
 
+	// Begins with a hash of the language's words, since the numbers rest on their list.
 	wire::Bytes encode() const;
 	// The answer to the question among `facts`, null if it is not there.
 	const wire::Bytes *fact(const wire::Fact &p_fact) const;

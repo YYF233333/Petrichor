@@ -1,5 +1,5 @@
-// Driving the parser over a file: the lexings that recover brackets left
-// open, and which of the diagnostics are shown (old parser.cpp:2354-2437).
+// Driving the parser over a file, and which of the diagnostics are shown (old
+// parser.cpp:2354-2437).
 
 #include "compiler/syntax/parser.h"
 
@@ -33,10 +33,10 @@ bool after_lines_of_string(const TokenArray &p_tokens, const base::LineTable &p_
 			high = middle;
 		}
 	}
-	const TokenIndex string = p_tokens.previous_syntax(low);
-	if (string == NO_TOKEN) {
+	if (low == 0) {
 		return false;
 	}
+	const TokenIndex string = low - 1;
 	const TokenKind kind = p_tokens.kind(string);
 	const bool literal = kind == TokenKind::String || kind == TokenKind::StringName || kind == TokenKind::NodePath;
 	if (!literal || p_tokens.end(string) > begin || !spans_lines(p_tokens, string)) {
@@ -77,60 +77,56 @@ size_t ParsedFile::heap_bytes() const {
 }
 
 std::shared_ptr<const ParsedFile> parse(base::FileId p_file, std::shared_ptr<const base::SourceText> p_text) {
-	// Brackets the text leaves open are taken as closed where the lexer finds
-	// the code goes on without them, and, where the parser finds that joining
-	// lines inside them swallowed a statement, at the line break it names;
-	// each run of the parser names a new one or ends.
-	LexHints hints;
-	LexResult lexed = lex(p_file, p_text, hints);
-	if (!lexed.open_at_end.empty()) {
-		hints.unclosed = lexed.open_at_end;
-		lexed = lex(p_file, p_text, hints);
+	LexResult lexed = lex(p_file, p_text);
+	Parser parser(p_file, lexed);
+	parser.run_file();
+	base::LineTable lines(p_text->text());
+	// One error for one cause: what the parser finds wrong inside a bracket that
+	// is never closed, or on a line with an error of the lexer or of the layout,
+	// follows from that error. Right after a string that spans lines, it follows
+	// from the string, as an unterminated one after it on the line does.
+	std::vector<base::Diagnostic> diagnostics = std::move(lexed.diagnostics);
+	for (base::Diagnostic &error : parser.lines().take_errors()) {
+		diagnostics.push_back(std::move(error));
 	}
-	while (true) {
-		Parser parser(p_file, lexed, hints);
-		if (!parser.run_file()) {
-			hints.resets.insert(std::upper_bound(hints.resets.begin(), hints.resets.end(), parser.reset()), parser.reset());
-			lexed = lex(p_file, p_text, hints);
-			continue;
-		}
-		base::LineTable lines(p_text->text());
-		// One error for one cause: what the parser finds wrong inside a
-		// bracket that is never closed, or on a line with an error of the
-		// lexer, follows from that error. Right after a string that spans
-		// lines, it follows from the string, as an unterminated one after it
-		// on the line does.
-		std::vector<base::Diagnostic> diagnostics = std::move(lexed.diagnostics);
-		std::vector<uint32_t> lexed_lines;
-		for (base::Diagnostic &error : diagnostics) {
-			lexed_lines.push_back(lines.line_of(error.location.span.begin));
-			after_lines_of_string(lexed.tokens, lines, error);
-		}
-		for (base::Diagnostic &error : parser.take_diagnostics()) {
-			const uint32_t begin = error.location.span.begin;
-			const bool inside = std::any_of(lexed.recovered.begin(), lexed.recovered.end(), [&](const base::Span &p_range) {
-				return begin >= p_range.begin && begin <= p_range.end;
-			});
-			const bool after_string = after_lines_of_string(lexed.tokens, lines, error);
-			if (!inside && (after_string || std::find(lexed_lines.begin(), lexed_lines.end(), lines.line_of(begin)) == lexed_lines.end())) {
-				diagnostics.push_back(std::move(error));
-			}
-		}
-		// In the order of the old compile(), which sorted by offset what parse()
-		// gave, the lexer's first (compiler.cpp:33-37).
-		sort_by_offset(diagnostics);
-		SyntaxTree tree = parser.take_tree();
-		return std::make_shared<const ParsedFile>(made(p_file, std::move(lexed.tokens), std::move(lines), std::move(tree), std::move(diagnostics)));
+	std::vector<uint32_t> told;
+	for (base::Diagnostic &error : diagnostics) {
+		told.push_back(lines.line_of(error.location.span.begin));
+		after_lines_of_string(lexed.tokens, lines, error);
 	}
+	std::sort(told.begin(), told.end());
+	std::vector<base::Span> recovered = parser.lines().recovered();
+	std::sort(recovered.begin(), recovered.end(), [](const base::Span &p_a, const base::Span &p_b) { return p_a.begin < p_b.begin; });
+	// The farthest end of a range that begins at each or before it.
+	for (size_t i = 1; i < recovered.size(); i++) {
+		recovered[i].end = std::max(recovered[i].end, recovered[i - 1].end);
+	}
+	for (base::Diagnostic &error : parser.take_diagnostics()) {
+		const uint32_t begin = error.location.span.begin;
+		const auto after = std::upper_bound(recovered.begin(), recovered.end(), begin, [](uint32_t p_at, const base::Span &p_range) { return p_at < p_range.begin; });
+		const bool inside = after != recovered.begin() && begin <= std::prev(after)->end;
+		const bool after_string = after_lines_of_string(lexed.tokens, lines, error);
+		if (!inside && (after_string || !std::binary_search(told.begin(), told.end(), lines.line_of(begin)))) {
+			diagnostics.push_back(std::move(error));
+		}
+	}
+	// In the order of the old compile(), which sorted by offset what parse()
+	// gave, the lexer's first (compiler.cpp:33-37).
+	sort_by_offset(diagnostics);
+	SyntaxTree tree = parser.take_tree();
+	return std::make_shared<const ParsedFile>(made(p_file, std::move(lexed.tokens), std::move(lines), std::move(tree), std::move(diagnostics)));
 }
 
 std::shared_ptr<const ParsedFile> parse_expression(base::FileId p_file, std::shared_ptr<const base::SourceText> p_text) {
-	// No recovery of brackets and no filtering: any error makes the text no
-	// expression (old parser.cpp:2431-2437).
-	LexResult lexed = lex(p_file, p_text, {});
-	Parser parser(p_file, lexed);
+	// No filtering: any error makes the text no expression (old
+	// parser.cpp:2431-2437).
+	LexResult lexed = lex(p_file, p_text);
+	Parser parser(p_file, lexed, false);
 	parser.run_expression();
 	std::vector<base::Diagnostic> diagnostics = std::move(lexed.diagnostics);
+	for (base::Diagnostic &error : parser.lines().take_errors()) {
+		diagnostics.push_back(std::move(error));
+	}
 	for (base::Diagnostic &error : parser.take_diagnostics()) {
 		diagnostics.push_back(std::move(error));
 	}

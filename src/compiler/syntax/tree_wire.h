@@ -57,17 +57,31 @@ public:
 		write_tree(p_piece.file, p_piece.names, p_piece.root, p_node, trees_);
 	}
 
-	// What of a declaration stands before its bodies, by the names of its parts
-	// in Front.Head; `head` is all four.
+	// Front.Typing: how the type of a variable, a constant or a field is given, or
+	// the result of a function; with `p_param`, that of this parameter. An
+	// initializer or default counts from its own node, as a body.
+	void typing(const Piece &p_declaration, NodeIndex p_param = NO_NODE);
+
+	// What of a declaration is no body, by the names of its parts in Front.Head;
+	// `head` is all of them. The ids and tokens of `init` count from the
+	// initializer, which is a body.
 	void type_params(const Piece &p_declaration);
 	void extends(const Piece &p_declaration);
 	void interfaces(const Piece &p_declaration);
-	void types(const Piece &p_declaration);
+	void type(const Piece &p_declaration);
+	void params(const Piece &p_declaration);
+	void fields(const Piece &p_declaration);
+	void accessors(const Piece &p_declaration);
+	void init(const Piece &p_declaration);
 	void head(const Piece &p_declaration) {
 		type_params(p_declaration);
 		extends(p_declaration);
 		interfaces(p_declaration);
-		types(p_declaration);
+		type(p_declaration);
+		params(p_declaration);
+		fields(p_declaration);
+		accessors(p_declaration);
+		init(p_declaration);
 	}
 
 	std::vector<uint8_t> bytes() const;
@@ -76,6 +90,8 @@ private:
 	// The items of a List node, or of none, but for what the parser skipped.
 	void list(const Piece &p_piece, NodeIndex p_list);
 	void option(const Piece &p_piece, NodeIndex p_node);
+	// A node without what it holds (Syntax.Loc).
+	void place(const Piece &p_piece, NodeIndex p_node);
 
 	std::vector<uint32_t> words_;
 	std::vector<uint8_t> trees_;

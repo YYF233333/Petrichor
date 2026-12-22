@@ -1,162 +1,138 @@
-import Front.Check.Host
+import Front.Check.Names
+import Front.Proof.Meet
+import Types.Proof.Dec.Meet
 
 /-
-The rows of Σ that the declarations of scripts have: the storage of their variables, their
-entries and slots, their signals (docs/spec/08-core-contract.md §8.2.2).
-
-A row is found by a word and the number of the declaration, and gets its name from
-`Names.own` when it is new:
-
-- `member` the storage of a variable, `static` of a static one or a constant;
-- `func` the entry of a function, `new` that which creates an instance of a class;
-- `call`, `get`, `set` the slot of a method or an accessor, which a call through a class or an
-  interface goes to;
-- `alive` whether the binding of an object still holds;
-- `signal` the request that takes a signal from an object.
-
-`self` is an `Unowned[C]` in a class whose values carry a holding, and so is every receiver
-(§4.3.1 point 3). In Lean it has the type `unowned C`, so it cannot be kept by mistake.
+Whether a member does what another one asks of its name: one that it overrides, or a
+requirement of an interface (§2.6.3).
 -/
 
-namespace Check.Rows
-open Types CoreK Out
+namespace Check
+open Out Types
+open Front (DeclView Decl HostMember Clean KnownClean)
 
-def key (what : Lean.Name) (d : DeclId) : Lean.Name := .num (.num what d.file.toNat) d.path.toNat
+/-! ## Why a member does not do it -/
 
-/-! ## Objects as what they are used for -/
+section
+variable (H : Hier) (Δ : Env)
 
-/-- The type that a receiver has for a method of `C`. -/
-def receiver (N : Names) (C : Ty) : Ty := if N.owns C then unowned C else C
+/-- What keeps the function type `s` from standing for `t`, to tell the reader: the first of
+the reasons, in the order of §2.6.3 point 1. -/
+def sigReason (s t : Ty) : Mismatch :=
+  match s, t with
+  | .func a ps qs r u, .func a' ps' qs' r' v =>
+    let f : FuncSig := ⟨a, ps, qs, r, u⟩
+    let g : FuncSig := ⟨a', ps', qs', r', v⟩
+    let bad (i : Nat) : Bool := match g.at i, f.at i with
+      | some q, some p => !keeps H Δ q p
+      | _, _ => false
+    if a != a' then .async
+    else if !f.covers g then .count
+    else match (List.range (max (ps.length + qs.length) (ps'.length + qs'.length) + 1)).find? bad with
+      | some i => .param i
+      | none => .result
+  | _, _ => .kind
 
-/-- The object `x` as a `C`, which is its class or stands above it, for a step that has it as a
-receiver or as the place of a slot. It is only lent. With `runs`, others can run while the
-step has it. -/
-def place (N : Names) (C : Ty) (runs : Bool) (loc : Loc) (x : Any) : W Any := do
-  if x.1 = C && !(runs && N.owns C) then return x
-  if x.1 = unowned C then return x
-  let r := receiver N C
-  let row : Row [x.1] r := { name := `view, op := fun _ r => pure (.view r), lent := [0], runs }
-  return ⟨r, ← row.run N (.cons x.2 .nil) loc "self"⟩
+/-- What keeps `m` from doing what `r` asks for. -/
+def reason (m r : MemberKind) : Mismatch :=
+  match m, r with
+  | .method F _, .method G _ =>
+    let Δ := G.typeParams ++ Δ
+    if satisfies H Δ F.typeParams (G.typeParams.map TypeParam.ty) then sigReason H Δ (F.at G.typeParams).ty G.sig.ty
+    else .typeParams
+  | .prop u w, .prop t (some _) => if keeps H Δ u t && w.isNone then .write else .type
+  | .prop .., .prop .. | .signal _, .signal _ => .type
+  | _, _ => .kind
 
-/-- `self` as a value that is kept: a reference of its own (§4.3.1 point 3). -/
-def hold (N : Names) (C : Ty) (loc : Loc) (x : Any) : W Any := do
-  if x.1 ≠ unowned C then return x
-  let row : Row [x.1] C := request N `object.hold [C] [0] { yields := true, fails := true }
-  return ⟨C, ← row.run N (.cons x.2 .nil) loc "self"⟩
+/-- Why `m` does not do what `r` asks for, `none` if it does. -/
+def whyNot (m r : MemberKind) : Option Mismatch := if fulfils H Δ m r then none else some (reason H Δ m r)
 
-/-! ## Storage -/
+end
 
-/-- `rt.binding_live.C`: the script instance that the reference was formed with is there
-(§4.2.2). -/
-def alive (d : DeclId) (C : Ty) : Need :=
-  .mk "" [.read (.mk (key `alive d) [] [C] (.builtin .bool) .read true [] [] (some "BindingTerminated")) [.arg 0]] "BindingTerminated"
+theorem whyNot_iff {H : Hier} (wf : Shaped H) {Δ : Env} {m r : MemberKind} :
+    whyNot H Δ m r = none ↔ Fulfils H Δ m r := by
+  rw [← fulfils_iff wf, whyNot]
+  split <;> simp_all
 
-/-- The variable `x` of the class `c`, whose objects have the type `C`. -/
-def member (x c : DeclId) (C t : Ty) : Family :=
-  .mk (key `member x) [] [C] t .readWrite true [alive c C] [] (some "SlotEmpty")
+/-! ## A demand between two members -/
 
-def static (x : DeclId) (t : Ty) : Family := .mk (key `static x) [] [] t .readWrite true [] [] (some "SlotEmpty")
+/-- What a declaration says of its name, as each view has it. -/
+structure Said where
+  kind : DeclView → MemberKind
+  same : ∀ {v w}, v.Mends w → kind v = .unknown ∨ kind v = kind w ∧ KnownClean v (kind v)
 
-def read (N : Names) (x c : DeclId) (C : Ty) (on : Any) (t : Ty) (loc : Loc) : W (Val t) := do
-  let on ← place N C false loc on
-  (reading (ps := [on.1]) N (key `member x) fun _ => member x c C t).run N (.cons on.2 .nil) loc
+namespace Said
 
-/-- What it held before goes with the statement. -/
-def write (N : Names) (x c : DeclId) (C : Ty) (on : Any) {t : Ty} (v : Val t) (loc : Loc) : W Unit := do
-  let on ← place N C false loc on
-  let _ ← (writing (ps := [on.1]) N t fun _ => member x c C t).run N (.cons on.2 (.cons v .nil)) loc
+/-- The declaration `m` of `d`. -/
+def script (d m : DeclId) (e : Decl) : Said where
+  kind v := (v.scriptMember? d m e).elim .unknown (·.kind)
+  same h := Front.scriptKind_same h d m e
 
-/-- The class `C` is initialized, before its static variables or methods are used (§5.2.1). -/
-def ensure (C : Ty) (N : Names) : Row [] .void :=
-  request N `rt.ensure_class [C] [] { yields := true, fails := true, ctx := true, types := [C], tag := "ready" }
+/-- A member of the engine, or of a script of another language. -/
+def host (m : HostMember) : Said where
+  kind v := v.known [] (DeclView.hostMember m).kind
+  same h := by
+    rcases Front.known_same h [] (DeclView.hostMember m).kind with u | ⟨a, b, c⟩
+    · exact .inl u
+    · exact .inr ⟨a.trans b.symm, by rw [a]; exact c⟩
 
-def readStatic (N : Names) (x : DeclId) (t : Ty) (loc : Loc) : W (Val t) :=
-  (reading (ps := []) N (key `static x) fun _ => static x t).run N .nil loc
+end Said
 
-def writeStatic (N : Names) (x : DeclId) {t : Ty} (v : Val t) (loc : Loc) : W Unit := do
-  let _ ← (writing (ps := []) N t fun _ => static x t).run N (.cons v .nil) loc
+/-- What a declaration says of its name, in a class or interface below that gives the
+declaration around it the type arguments `args`. -/
+structure SaidAt where
+  said : Said
+  args : Subst Unit := []
 
-/-- The field `x` of a struct: a part of the value. -/
-def field (S t : Ty) (x : NameId) (N : Names) : Row [S] t where
-  op ps _ := do return .field ((← ps).headD 0) (N.field x)
-  lent := [0]
-  part := true
+/-- What `mine` in the class or interface `c` lacks to do what `theirs` asks for. `none`: it
+does, or an error leaves it open. -/
+def shortOf (c : DeclId) (mine theirs : SaidAt) (v : DeclView) : Option Mismatch :=
+  let Δ := v.env c
+  if v.bounded c && Front.cleanEnv Δ v && (mine.args ++ theirs.args).all (fun x => Front.clean Δ x.2 v) then
+    whyNot v.hier Δ ((mine.said.kind v).subst mine.args) ((theirs.said.kind v).subst theirs.args)
+  else none
 
-/-- A value of a struct, or of an enum: of the case with this name, from the parts that it is
-made of. -/
-def make (ps : List Ty) (t : Ty) (tag : String) : Row ps t :=
-  { name := `make, op := fun _ r => pure (.make r tag), moves := true }
+/-- **A shortfall stays one after any repair.** -/
+theorem shortOf_no {c : DeclId} {mine theirs : SaidAt} {v w : DeclView} (h : v.Mends w)
+    (n : (shortOf c mine theirs v).isSome = true) : (shortOf c mine theirs w).isSome = true := by
+  unfold shortOf at n ⊢
+  dsimp only at n ⊢
+  split at n
+  case isFalse => cases n
+  rename_i g
+  simp only [Bool.and_eq_true, List.all_eq_true] at g
+  obtain ⟨⟨b, e⟩, a⟩ := g
+  have b' := Front.bounded_iff.mp b
+  have env := Front.env_same h b'
+  have ec := Front.cleanEnv_sound e
+  have ac : ∀ x ∈ mine.args ++ theirs.args, Clean v (v.env c) x.2 := fun x m => Front.clean_iff.mp (a x m)
+  have ready : (w.bounded c && Front.cleanEnv (w.env c) w &&
+      (mine.args ++ theirs.args).all fun x => Front.clean (w.env c) x.2 w) = true := by
+    rw [← env]
+    simp only [Bool.and_eq_true, List.all_eq_true]
+    exact ⟨⟨Front.bounded_same h b, Front.cleanEnv_same h e⟩, fun x m => Front.clean_iff.mpr (Front.clean_same h (ac x m))⟩
+  rw [ite_eq_left ready, ← env]
+  rw [Option.isSome_iff_ne_none] at n ⊢
+  have n : ¬ Fulfils v.hier (v.env c) ((mine.said.kind v).subst mine.args) ((theirs.said.kind v).subst theirs.args) :=
+    fun f => n ((whyNot_iff h.shaped.1).mpr f)
+  refine fun k => n ?_
+  have f := (whyNot_iff h.shaped.2).mp k
+  rcases mine.said.same h with u | ⟨m, cm⟩
+  · rw [u]; simp [Fulfils, MemberKind.subst]
+  rcases theirs.said.same h with u | ⟨t, ct⟩
+  · rw [u]; simp only [MemberKind.subst]; unfold Fulfils; split <;> simp_all
+  rw [← m, ← t] at f
+  exact Front.fulfils_back h ec (Front.known_subst ec (fun x m => ac x (List.mem_append_left _ m)) cm)
+    (Front.known_subst ec (fun x m => ac x (List.mem_append_right _ m)) ct) f
 
-/-- The signal `s` of the class `C`. -/
-def signal (s : DeclId) (C t : Ty) (N : Names) : Row [receiver N C] t :=
-  request N (key `signal s) [] [0]
+/-- **The rule of §2.6.3**, for the name `n` in the class or interface `c`. -/
+def does {σ : Type} [Info σ] (c : DeclId) (n : NameId) (mine theirs : SaidAt) (at_ : Place)
+    (also : List Stand) : J σ Unit :=
+  .refuted (fun v => (shortOf c mine theirs v).map fun why => (.override n why, also))
+    (fun h x e => by
+      obtain ⟨r, s, rfl⟩ := Option.map_eq_some_iff.mp e
+      obtain ⟨r', s'⟩ := Option.isSome_iff_exists.mp (shortOf_no h (by rw [s]; rfl))
+      exact ⟨(.override n r', also), by rw [s']; rfl, rfl⟩)
+    at_
 
-/-- The instance is complete: its fields are looked at, and it goes to the program (§5.1.2). -/
-def deliver (C : Ty) (N : Names) : Row [C] C :=
-  request N `object.deliver [C] [] { yields := true, fails := true } (moves := true)
-
-/-! ## Calls -/
-
-/-- What a function of a script takes and gives, where it is called. -/
-structure Sig where
-  req    : List Ty
-  /-- These can be left out, the last first. -/
-  opt    : List Ty := []
-  rest   : Option Ty := none
-  result : Ty
-  deriving Inhabited
-
-def Sig.packs (s : Sig) : Bool := !s.opt.isEmpty || s.rest.isSome
-
-/-- How a call reaches the function. -/
-inductive Way where
-  /-- Its entry: of a static function, a method of a struct, a method after `super`. -/
-  | entry
-  /-- What the class of the receiver has in this slot of the class or interface `c`, whose
-  objects have the type `C`. -/
-  | slot (what : Lean.Name) (c : DeclId) (C : Ty)
-  /-- The entry that creates an instance, which counts as no call of its own (§4.1.3). -/
-  | create
-  /-- The entry that gives a field its default. -/
-  | default
-
-def Way.key : Way → DeclId → Lean.Name
-  | .entry, d => Rows.key `func d
-  | .slot what .., d => Rows.key what d
-  | .create, d => Rows.key `new d
-  | .default, d => Rows.key `default d
-
-/-- The call of the function `d`, with operands of the types `args` after the receiver, if
-there is one. The entry gets its own copies of the arguments; the receiver is lent. -/
-def call (d : DeclId) (way : Way) (recv : Option Ty) (s : Sig) (args : List Ty) (N : Names) : Row (recv.toList ++ args) s.result where
-  lent := if recv.isSome then [0] else []
-  ends := true
-  runs := true
-  before := front N true [] false
-  pack := if !s.packs then none else some fun loc es => do
-    let p ← Packed.of N s.req s.opt s.rest
-    let n := if recv.isSome then 1 else 0
-    return es.take n ++ [p.make loc (es.drop n)]
-  op _ r := do
-    let key : Emit.RowKey := ⟨way.key d, #[]⟩
-    match (← get).tables.contracts.ids[key]? with
-    | some i => return .via i
-    | none =>
-      let first ← frontTypes N true [] false
-      let recv ← recv.toList.mapM fun t => do
-        let i ← N.id t
-        if N.owns t then modifyGet fun w => let (b, tables) := w.tables.type (.borrow i) {}; (b, { w with tables }) else pure i
-      let args ← if s.packs then (fun p => [p.sum]) <$> Packed.of N s.req s.opt s.rest else N.ids s.req
-      let pres ← match way with
-        | .slot _ c C => Family.needs N [.mk "" [.read (.mk (Rows.key `alive c) [] [C] (.builtin .bool) .read true [] [] (some "BindingTerminated")) [.arg 1]] "BindingTerminated"]
-        | _ => pure []
-      modifyGet fun w =>
-        let nothing := w.tables.types[r.toNat]? == some (.tuple #[])
-        let (i, contracts) := w.tables.contracts.get key fun _ =>
-          { name := N.row (way.key d), typeParams := #[], inputs := (first ++ recv ++ args).toArray, outputs := if nothing then #[] else #[r]
-            delta := some !(way matches .create), thread := none, version := none, slot := way matches .slot .., pres
-            exits := #[⟨.ok⟩, ⟨.fault⟩, ⟨.stop⟩], effects := #[] }
-        -- A call counts, and raises an error where there are too many (§4.1.3 point 1).
-        (.via i, { w with tables := { w.tables with contracts }.raised "CallDepth" })
-
-end Check.Rows
+end Check

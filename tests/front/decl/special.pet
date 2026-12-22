@@ -1,0 +1,34 @@
+# §2.2.2: new, _init and _static_init.
+class_name Special
+class A:
+	func _init(a: int, b: int = 2):
+	static func _static_init():
+	func new(): #! reserved
+class B:
+	func _init() -> int: #! signature
+	static func _static_init(a: int): #! signature
+class C:
+	static func _init(): #! modifier
+	func _static_init(): #! modifier
+class D:
+	async func _init(): #! modifier
+	static async func _static_init(): #! modifier
+class E:
+	func _init[T](a: T): #! modifier
+	static func _static_init[T](): #! modifier
+class F:
+	# One report of a code at one place. The next shows once this is corrected.
+	static async func _init(): #! modifier
+	static func _static_init() -> void:
+class G:
+	static func _static_init() -> int: #! signature
+interface H:
+	func new() #! reserved
+struct S:
+	var a: int
+	func new():
+=== numbers.pet
+# §2.1.4 point 1: a case without a number has one more than the case before.
+enum Last { A = 9223372036854775807, B } #! enum_overflow
+enum Fits { A = 9223372036854775806, B }
+enum Low { A = -5, B, C }

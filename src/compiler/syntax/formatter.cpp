@@ -25,23 +25,16 @@ int bracket_delta(TokenKind p_kind) {
 }
 
 // A token's text as the formatter writes and compares it. A comment runs to
-// its line's "\n" or "\r\n", less trailing spaces and tabs, as the old lexer
-// ended comments (lexer.cpp:451-457) and the old formatter trimmed them
-// (formatter.cpp:22-27, 429-432). So a carriage return other than that of
-// "\r\n" stays in it, though the comment token ends before it.
+// the end of its line, less trailing spaces, tabs and carriage returns. One
+// between other characters stays in it, though the comment token ends before it.
 std::string_view written(const TokenArray &p_tokens, TokenIndex p_token) {
 	if (!is_comment(p_tokens.kind(p_token))) {
 		return p_tokens.text(p_token);
 	}
 	const std::string_view text = p_tokens.source().text();
 	const size_t begin = p_tokens.offset(p_token);
-	size_t end = text.find('\n', begin);
-	if (end == std::string_view::npos) {
-		end = text.size();
-	} else if (text[end - 1] == '\r') {
-		end--;
-	}
-	while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t')) {
+	size_t end = std::min(text.find('\n', begin), text.size());
+	while (end > begin && (text[end - 1] == ' ' || text[end - 1] == '\t' || text[end - 1] == '\r')) {
 		end--;
 	}
 	return text.substr(begin, end - begin);
@@ -96,6 +89,7 @@ class Formatter {
 	std::vector<bool> operand;
 	std::vector<bool> keyword; // Such a word.
 	std::vector<bool> brace; // The `{` of an enum on a line of its own.
+	std::vector<bool> branch; // The token, or a `\` on the line before it, begins an `if`, `elif` or `else`.
 	std::vector<std::pair<size_t, int>> defs; // Lines of functions and types, with the blank lines around them.
 
 	// The walk over the syntax tokens, which indents each line from those
@@ -113,6 +107,8 @@ class Formatter {
 	int closed_statement = INT_MAX; // A lambda's block ended at the start of the line, by its indentation.
 	std::vector<size_t> comments; // Comment lines before the next line of code.
 	std::vector<Level> comment_levels; // The blocks open at them.
+	std::vector<uint32_t> opened; // How many blocks begin with a token,
+	std::vector<uint32_t> closed; // and how many end before it.
 	int comment_bracket = -1; // The indentation of the innermost bracket's line open at them.
 	int unit = 4; // The original width of a level.
 
@@ -141,7 +137,7 @@ class Formatter {
 
 	void collect() {
 		for (TokenIndex t = 0; t < tokens.size(); t++) {
-			if (!is_layout(kind(t))) {
+			if (!is_layout(kind(t)) && kind(t) != TokenKind::LineGap) {
 				items.push_back(t);
 			}
 		}
@@ -167,24 +163,49 @@ class Formatter {
 		if (!lines.empty()) {
 			lines.back().breaks = breaks_between(tokens.end(items.back()), uint32_t(text.size()));
 		}
-		// From the first block, or 4 spaces, the editor's default.
-		for (TokenIndex t = 0; t < tokens.size(); t++) {
-			if (kind(t) == TokenKind::Indent) {
-				unit = width_before(tokens.offset(t));
+		// A node that begins at a line break is a block on lines of its own.
+		opened.assign(tokens.size(), 0);
+		closed.assign(tokens.size(), 0);
+		for (NodeIndex node = 1; node < file.tree.size(); node++) {
+			if (kind(file.tree.begin_token(node)) != TokenKind::Newline) {
+				continue;
+			}
+			opened[line_begin(tokens, step(file.tree.begin_token(node)))]++;
+			TokenIndex end = file.tree.end_token(node);
+			while (is_trivia(kind(end))) {
+				end++;
+			}
+			closed[kind(tokens.previous_syntax(end)) == TokenKind::Newline ? line_begin(tokens, end) : end]++;
+		}
+		// From the first block and what it is indented by (take_blocks()), or 4
+		// spaces, the editor's default.
+		int open = 0;
+		TokenIndex last = 0;
+		for (const TokenIndex item : items) {
+			if (opened[item] > 0) {
+				const int width = lines[token_line[item]].width - (open > 0 ? lines[token_line[last]].width : 0);
+				unit = width > 0 ? width : unit;
 				break;
 			}
+			open += bracket_delta(kind(item));
+			last = is_trivia(kind(item)) ? last : item;
 		}
 	}
 
 	void read_keywords() {
 		keyword.assign(tokens.size(), false);
 		brace.assign(tokens.size(), false);
+		branch.assign(tokens.size(), false);
 		const SyntaxTree &tree = file.tree;
 		for (NodeIndex node = 0; node < tree.size(); node++) {
 			switch (tree.kind(node)) {
 				case NodeKind::MatchStmt:
 				case NodeKind::ImplementsClause:
 					keyword[tree.begin_token(node)] = true;
+					break;
+				case NodeKind::IfBranch:
+				case NodeKind::ElseBranch:
+					branch[line_begin(tokens, tree.begin_token(node))] = true;
 					break;
 				case NodeKind::MatchBranch:
 					if (tree.has(node, slot::MatchBranch::Guard)) {
@@ -206,6 +227,11 @@ class Formatter {
 		prefix.assign(tokens.size(), false);
 		joined.assign(tokens.size(), false);
 		operand.assign(tokens.size(), false);
+		for (NodeIndex node = 0; node < file.tree.size(); node++) {
+			if (file.tree.kind(node) == NodeKind::GetNode) {
+				std::fill(joined.begin() + file.tree.begin_token(node) + 1, joined.begin() + file.tree.end_token(node), true);
+			}
+		}
 		TokenIndex previous = NO_TOKEN;
 		for (TokenIndex t = 0; t < tokens.size(); t++) {
 			const TokenKind token = kind(t);
@@ -220,67 +246,67 @@ class Formatter {
 			prefix[t] = is_unary(token) && !after_operand;
 			// A keyword after "." names a member, as in `o.or(x)`.
 			joined[t] = joined[t] || (previous != NO_TOKEN && kind(previous) == TokenKind::Period && is_name_like(token));
-			if (!joined[t] && (token == TokenKind::Dollar || (token == TokenKind::Percent && prefix[t]))) {
-				bool complete = false;
-				const TokenIndex last = node_path_last(tokens, t, complete);
-				std::fill(joined.begin() + t + 1, joined.begin() + last + 1, true);
-			}
 			previous = t;
 		}
 	}
 
-	void take(TokenIndex p_token) {
-		switch (kind(p_token)) {
-			// Only the line being laid out begins with one.
-			case TokenKind::Indent:
-				if (in_brackets()) {
-					lambdas.push_back({ brackets.size(), levels.size(), statement_indent });
-					levels.push_back({ lines[current].width, last_indent + 1, false });
-				} else {
-					levels.push_back({ lines[current].width, levels.back().indent + 1, header_class });
+	// The blocks that end before `p_token`, and that which begins with it.
+	void take_blocks(TokenIndex p_token) {
+		for (; closed[p_token] > 0; closed[p_token]--) {
+			levels.pop_back();
+			if (!lambdas.empty() && levels.size() == lambdas.back().levels) {
+				statement_indent = lambdas.back().statement;
+				const TokenKind first = kind(items[lines[current].first]);
+				if (tokens.offset(p_token) == line_start && !is_closing(first) && first != TokenKind::Comma) {
+					// The line must stay no deeper than the statement, or the
+					// block would take it.
+					closed_statement = std::min(closed_statement, statement_indent);
 				}
-				break;
-			case TokenKind::Dedent:
-				levels.pop_back();
-				if (!lambdas.empty() && levels.size() == lambdas.back().levels) {
-					statement_indent = lambdas.back().statement;
-					const TokenKind first = kind(items[lines[current].first]);
-					if (tokens.offset(p_token) == line_start && !is_closing(first) && first != TokenKind::Comma) {
-						// The line must stay no deeper than the statement, or the
-						// block would take it.
-						closed_statement = std::min(closed_statement, statement_indent);
-					}
-					lambdas.pop_back();
-				}
-				break;
-			case TokenKind::Newline:
-				statement_start = true;
-				break;
-			case TokenKind::EndOfFile:
-				break;
-			default:
-				statement_start = false;
-				if (is_opening(kind(p_token))) {
-					brackets.push_back(lines[token_line[p_token]].indent);
-				} else if (is_closing(kind(p_token)) && !brackets.empty()) {
-					brackets.pop_back();
-				}
-				break;
+				lambdas.pop_back();
+			}
+		}
+		// Only the line being laid out begins with one.
+		for (; opened[p_token] > 0; opened[p_token]--) {
+			if (in_brackets()) {
+				lambdas.push_back({ brackets.size(), levels.size(), statement_indent });
+				levels.push_back({ lines[current].width, last_indent + 1, false });
+			} else {
+				levels.push_back({ lines[current].width, levels.back().indent + 1, header_class });
+			}
 		}
 	}
 
-	// Takes the syntax tokens before `p_offset`, and the layout tokens at it
-	// when `p_layout`: those of the line that begins there.
-	void advance(uint32_t p_offset, bool p_layout) {
-		for (; next < tokens.size(); next++) {
-			if (is_trivia(kind(next))) {
-				continue;
+	void take(TokenIndex p_token) {
+		const TokenKind token = kind(p_token);
+		if (token == TokenKind::Newline) {
+			statement_start = true;
+		} else if (token != TokenKind::EndOfFile) {
+			statement_start = false;
+			if (is_opening(token)) {
+				brackets.push_back(lines[token_line[p_token]].indent);
+			} else if (is_closing(token) && !brackets.empty()) {
+				brackets.pop_back();
 			}
+		}
+	}
+
+	// Takes the syntax tokens before `p_offset`, and the blocks that end or begin
+	// there when `p_blocks`: with the line that begins there.
+	void advance(uint32_t p_offset, bool p_blocks) {
+		for (; next < tokens.size(); next++) {
 			const uint32_t offset = tokens.offset(next);
-			if (offset > p_offset || (offset == p_offset && !(p_layout && is_layout(kind(next))))) {
+			if (offset > p_offset) {
 				break;
 			}
-			take(next);
+			if (offset < p_offset || p_blocks) {
+				take_blocks(next);
+			}
+			if (offset == p_offset) {
+				break;
+			}
+			if (!is_trivia(kind(next))) {
+				take(next);
+			}
 		}
 	}
 
@@ -334,7 +360,7 @@ class Formatter {
 	// beyond it, as code the editor comments out does. Before the first line
 	// of a block they are in it; where several blocks end, each belongs to the
 	// one its original column falls in, but to none shallower than the next
-	// comment's (spec §13.2).
+	// comment's (spec 01 §1.1 item 3).
 	void place_comments(const Line *p_next) {
 		if (comments.empty()) {
 			return;
@@ -358,6 +384,7 @@ class Formatter {
 			std::vector<Level> candidates = { own };
 			candidates.insert(candidates.end(), comment_levels.begin() + std::ptrdiff_t(levels.size()), comment_levels.end());
 			std::vector<size_t> chosen(comments.size(), 0);
+			bool documents = p_next && p_next->kind == LineKind::Statement && (levels.size() == 1 || levels.back().members);
 			for (size_t i = comments.size(); i-- > 0;) {
 				for (size_t c = 1; c < candidates.size(); c++) {
 					if (candidates[c].width <= lines[comments[i]].width) {
@@ -366,6 +393,11 @@ class Formatter {
 				}
 				if (i + 1 < comments.size()) {
 					chosen[i] = std::max(chosen[i], chosen[i + 1]);
+				}
+				// Doc comments right before a declaration are about it.
+				documents = documents && kind(items[lines[comments[i]].first]) == TokenKind::DocComment && lines[comments[i]].breaks.size() == 1;
+				if (documents) {
+					chosen[i] = 0;
 				}
 				// Less deep than the next block, which would take it the next time.
 				const size_t deeper = chosen[i] + 1;
@@ -396,7 +428,7 @@ class Formatter {
 			if (in_brackets()) {
 				line.kind = LineKind::Continuation;
 				const int indent = brackets.back() + (is_closing(kind(items[line.first])) ? 0 : 1);
-				line.indent = std::min(indent, closed_statement);
+				line.indent = branch[items[line.first]] ? levels.back().indent : std::min(indent, closed_statement);
 			} else if (statement_start && brace[items[line.first]]) {
 				line.kind = LineKind::Continuation;
 				line.indent = statement_indent;
@@ -434,8 +466,15 @@ class Formatter {
 		for (const auto &[at, blanks] : defs) {
 			const int indent = lines[at].indent;
 			size_t start = at;
-			while (start > 0 && blanks_before(start) == 0 && attached(lines[start - 1], indent)) {
-				start--;
+			while (start > 0 && blanks_before(start) == 0) {
+				size_t above = start - 1;
+				while (above > 0 && lines[above].kind == LineKind::Continuation) {
+					above--;
+				}
+				if (!attached(lines[above], indent)) {
+					break;
+				}
+				start = above;
 			}
 			// Not after the header of its block.
 			if (start > 0 && lines[start - 1].level >= indent) {
@@ -465,6 +504,10 @@ class Formatter {
 			return is_comment(right) ? 2 : 1;
 		}
 		if (is_trivia(left)) {
+			return 1;
+		}
+		// `1.x` and `1.5.x` would be read as numbers, `1e3.x` is not.
+		if (right == TokenKind::Period && (left == TokenKind::Int || (left == TokenKind::Float && tokens.text(a).find('.') != std::string_view::npos))) {
 			return 1;
 		}
 		if (is_opening(left) || is_closing(right) || right == TokenKind::Comma || right == TokenKind::Semicolon || left == TokenKind::Period || right == TokenKind::Period || left == TokenKind::Ellipsis || right == TokenKind::Question || left == TokenKind::At || left == TokenKind::Dollar || joined[b] || prefix[a]) {
@@ -522,45 +565,29 @@ public:
 		return result;
 	}
 
-	// Whether the text lexes to the same tokens, with the same comments.
+	// Whether the text has the same tokens, comments and tree.
 	bool same_code(const std::string &p_text, std::string &r_error) const {
-		uint32_t differs = UINT32_MAX;
 		const std::shared_ptr<const base::SourceText> source = base::SourceText::make(p_text);
-		if (source) {
-			const LexResult other = lex(file.file, source, LexHints());
-			// Syntax tokens and trivia compare apart, as the old lexer kept them.
-			const auto split = [](const TokenArray &p_tokens, std::vector<TokenIndex> &r_syntax, std::vector<TokenIndex> &r_trivia) {
-				for (TokenIndex t = 0; t < p_tokens.size(); t++) {
-					(is_trivia(p_tokens.kind(t)) ? r_trivia : r_syntax).push_back(t);
-				}
-			};
-			std::vector<TokenIndex> syntax, trivia, other_syntax, other_trivia;
-			split(tokens, syntax, trivia);
-			split(other.tokens, other_syntax, other_trivia);
-			const auto compare = [&](const std::vector<TokenIndex> &p_mine, const std::vector<TokenIndex> &p_theirs) {
-				for (size_t i = 0; i < p_mine.size() && differs == UINT32_MAX; i++) {
-					if (i >= p_theirs.size() || kind(p_mine[i]) != other.tokens.kind(p_theirs[i]) || written(tokens, p_mine[i]) != written(other.tokens, p_theirs[i])) {
-						differs = tokens.offset(p_mine[i]);
-					}
-				}
-			};
-			compare(syntax, other_syntax);
-			compare(trivia, other_trivia);
-			// So where they interleave is compared by all that is not
-			// whitespace.
-			const auto blank = [](char p_c) { return p_c == ' ' || p_c == '\t' || p_c == '\r' || p_c == '\n'; };
-			for (size_t a = 0, b = 0; differs == UINT32_MAX && (a < text.size() || b < p_text.size()); a++, b++) {
-				while (a < text.size() && blank(text[a])) {
-					a++;
-				}
-				while (b < p_text.size() && blank(p_text[b])) {
-					b++;
-				}
-				if ((a < text.size()) != (b < p_text.size()) || (a < text.size() && text[a] != p_text[b])) {
-					differs = uint32_t(std::min(a, text.size()));
+		const std::shared_ptr<const ParsedFile> other = source ? parse(file.file, source) : nullptr;
+		uint32_t differs = UINT32_MAX;
+		if (other && other->has_errors()) {
+			// The tokens are the same up to there, as only blanks changed.
+			const TokenIndex token = other->tokens.token_at(other->diagnostics[0].location.span.begin);
+			differs = tokens.offset(std::min(token, tokens.size() - 1));
+		} else if (other) {
+			for (TokenIndex t = 0; t < tokens.size() && differs == UINT32_MAX; t++) {
+				if (t >= other->tokens.size() || kind(t) != other->tokens.kind(t) || written(tokens, t) != written(other->tokens, t)) {
+					differs = tokens.offset(t);
 				}
 			}
-			if (differs == UINT32_MAX && other.diagnostics.empty() && other_syntax.size() == syntax.size() && other_trivia.size() == trivia.size()) {
+			const SyntaxTree &a = file.tree;
+			const SyntaxTree &b = other->tree;
+			for (NodeIndex node = 0; node < a.size() && differs == UINT32_MAX; node++) {
+				if (node >= b.size() || a.kind(node) != b.kind(node) || a.subtree_size(node) != b.subtree_size(node) || a.attrs(node) != b.attrs(node) || a.slot_mask(node) != b.slot_mask(node) || a.begin_token(node) != b.begin_token(node) || a.end_token(node) != b.end_token(node)) {
+					differs = tokens.offset(a.begin_token(node));
+				}
+			}
+			if (differs == UINT32_MAX && other->tokens.size() == tokens.size() && b.size() == a.size()) {
 				return true;
 			}
 		}
