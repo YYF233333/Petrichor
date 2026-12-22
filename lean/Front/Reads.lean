@@ -122,7 +122,12 @@ def basesMeet (H : Hier) (Δ : Env) (s t : Ty) : Bool :=
 /-- In no constraint of the scope do two classes exclude each other, as in
 `func f[T: Node & Resource](x: T)`. The constraint has an error there
 (`Issue.boundsExclude`), and `x is Node2D` would have a second one, as `Resource`
-excludes it, which goes away with the first. -/
+excludes it, which goes away with the first.
+
+Two interfaces there can exclude each other by their members, and `x is C` still
+gets that second error. A member with an error can hide that they do. The answer
+could then change with its repair, which `Judge.demand` does not allow. To be
+taken up again if a test case or a project shows such an error. -/
 def scopeMeets (Δ : Env) (v : DeclView) : Bool :=
   Δ.all fun p => p.bound.uppers.all fun u => p.bound.uppers.all fun u' => basesMeet v.hier Δ u.ty u'.ty
 

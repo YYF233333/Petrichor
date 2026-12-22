@@ -12,10 +12,7 @@ Where it is above a type argument that has come into the member's types, as
 `Broken` in `Box[Broken]`, the comparison is not made (`Front.meetOpen`).
 
 Nor is it made where two classes in a constraint of the scope exclude each other
-(`Front.scopeMeets`). Two interfaces there can do so too, by their members. Then
-`x is C` can still get an error beside that of the constraint: an error in a
-member can hide that they do, so this could not be asked beforehand with the
-same answer after a repair.
+(`Front.scopeMeets`, which also says what this leaves open).
 -/
 
 namespace Front
