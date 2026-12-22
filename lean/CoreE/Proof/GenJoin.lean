@@ -113,7 +113,7 @@ private def genJoin (cx : LCx) (c : Cfg) (ds : List Defn) (x : Expr) : GenM Code
 
 private theorem gen_join {x : Expr} (hc : c.ctl = .eval (.join ds x)) :
     gen cx c = genJoin cx c ds x := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   simp only at hc
   subst hc
   rw [gen.eq_def]

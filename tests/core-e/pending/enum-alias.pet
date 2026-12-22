@@ -1,0 +1,13 @@
+enum Dir { NONE, UP = 1, NORTH = 1, DOWN }
+
+static func next(d: Dir) -> Dir:
+	match d:
+		Dir.NONE:
+			return Dir.NORTH
+		Dir.UP:
+			return Dir.DOWN
+		Dir.DOWN:
+			return Dir.NONE
+
+static func same(n: int) -> bool:
+	return Dir(n) == Dir.NORTH

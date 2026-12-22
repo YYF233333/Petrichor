@@ -29,7 +29,7 @@ theorem genOk_pending : GenStep PendingCfg := by
   unfold PendingCfg at hp
   split at hp
   · rename_i o l as hc
-    rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+    rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
     simp only at hc; subst hc
     rw [gen.eq_def] at h
     cases o <;> first | (cases hp; done) | (change Except.error _ = Except.ok _ at h; contradiction)
@@ -37,7 +37,7 @@ theorem genOk_pending : GenStep PendingCfg := by
 
 theorem cfg_cases (c : Cfg) : SilentCfg c ∨ LeaveCfg c ∨ CleanCfg c ∨ MergeCfg c ∨ CasePopCfg c ∨ JoinCfg c ∨
     Op1Cfg c ∨ Op2Cfg c ∨ PendingCfg c ∨ WaitCfg c := by
-  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar⟩
+  rcases c with ⟨ctl, gam, held, joins, lvl, sk, runCtx, ctxVar, loans⟩
   rcases ctl with e | as | ⟨o, l, as⟩ | ⟨t, l⟩ | ⟨cv, s, n⟩ | ⟨todo, n⟩
   · cases e with
     | jump h es => cases es <;> simp [SilentCfg, LeaveCfg]

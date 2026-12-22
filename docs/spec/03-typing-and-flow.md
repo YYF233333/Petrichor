@@ -23,7 +23,7 @@
 5. **跨界原生目标**：交给裸 `Variant` 时，源类型须具备 §6.1 的原生跨界表示。`T? → Variant` 仅在 `T` 有原生表示且有值分支绝不占用 `NIL` 时成立，故 `Variant?` 不可隐式赋给 `Variant`。交给裸 `Array`、`Dictionary`、`Callable` 或 `Signal` 时，只接受各自对应的原生交付协议。例如整数不能交给裸数组，含用户结构体的 `Array[Hit]` 和没有原生表示的 `Array[int?]`（§6.1.1）也不能隐式退化为裸 `Array`。
 
 ### 3.1.2 显式转换与编解码
-- `T(e)`：显式类型构造或数值/文本转换（如 `float(x)`；`int(f)` 对浮点向零截断，交付前核验结果有限且落在 `[-2^63, 2^63)` 内，非有限或越界报 `ProgramError`；`E(n)` 核验封闭枚举值域；结构体/原生数学值构造）。
+- `T(e)`：显式类型构造或数值/文本转换（如 `float(x)`；`x` 已经是目标类型时结果就是它自己；`int(f)` 对浮点向零截断，交付前核验结果有限且落在 `[-2^63, 2^63)` 内，非有限或越界报 `ProgramError`；`E(n)` 核验封闭枚举值域；结构体/原生数学值构造）。
 - `Variant(e)`、`Array(e)`、`Dictionary(e)`：按 §6.4 显式将语言复合数据编码为宿主数据表示。
 - `T.try_from(v)`：按 §1.4.2 确定完整目标类型 `T`，从 `Variant` 按 §6.4.1 解码为 `Result[T, ConversionError]`。例如 `int??.try_from(v)` 的结果为 `Result[int??, ConversionError]`。
 
@@ -275,7 +275,7 @@ for x in [1, 2.0]:           # x: float，第一轮 x 是 1.0
 
 - **常量**：`PI`、`TAU`、`INF`、`NAN`（`float`）。
 - **基础与调试**：`len(x) -> int`（文本码点数或容器长度）、`char(code: int) -> String`（要求合法 Unicode 标量值，否则报 `ProgramError`）、`ord(s: String) -> int`（要求 `s` **恰好含 1 个 Unicode 码点**，否则报 `ProgramError`）、`str(...) -> String`、`print(...) -> void`、`print_debug(...) -> void`（均接受任意非 `void` 语言值，不要求原生跨界表示）、`print_stack() -> void`、`get_stack() -> Array`、`is_instance_valid(x) -> bool`、`weakref(obj) -> WeakRef`。**不提供**旧 GDScript 的 `Color8`（改用 `Color.from_rgba8`）、`convert`、`type_exists`、`inst_to_dict`、`dict_to_inst`。
-- **数学**：`floor`、`ceil`、`round`、`abs`、`sign` 对 `int`/`float`/向量保持输入类型；`min`、`max`（$\ge 2$ 参）、`clamp`、`wrap`（3 参）全整数得 `int`、含浮点得 `float`；`posmod(a, b)` 在 `%` 余数非零且与 `b` 异号时加 `b`；`lerp` 对标量返回 `float`、对同型浮点向量/颜色/四元数/基/变换保持原类型；`snapped(x, step)` 与 `snappedi(x, step)` 对标量先将 `x` 与 `step` 均转为 binary64（`step == 0` 时保留已转浮点的 `x`，`step != 0` 时算 `floor(x / step + 0.5) * step`），浮点步长 `snapped` 直接返回该 `float`，而 `floori`、`ceili`、`roundi`、`snappedi` 及整数步长 `snapped` 均向零取整并**在交付 `int` 前核验有限且落在 `[-2^63, 2^63)` 内**（越界如 `snapped(9223372036854775807, 0)` 报 `ProgramError`），同型向量 `snapped` 返回同型；`range([start,] end[, step])` 参数均为 `int`（默认 `start = 0, step = 1`），单独作表达式时返回 `Array[int]`（静态已知 `step == 0` 报编译错误）。
+- **数学**：`floor`、`ceil`、`round`、`abs`、`sign` 对 `int`/`float`/向量保持输入类型；`min`、`max`（$\ge 2$ 参）、`clamp`、`wrap`（3 参）全整数得 `int`、含浮点得 `float`。实参有 `NAN` 或上下界颠倒时，`min`、`max`、`clamp` 与引擎的同名函数结果相同，如 `min(1.0, NAN)` 得 `1.0`、`clamp(2, 3, 1)` 得 `1`，而引擎的 `minf`、`clampi` 等另有结果。整数 `wrap` 按 64 位计算，引擎的 `wrap` 先把实参截成 32 位，不沿用；`posmod(a, b)` 在 `%` 余数非零且与 `b` 异号时加 `b`；`lerp` 对标量返回 `float`、对同型浮点向量/颜色/四元数/基/变换保持原类型；`snapped(x, step)` 与 `snappedi(x, step)` 对标量先将 `x` 与 `step` 均转为 binary64（`step == 0` 时保留已转浮点的 `x`，`step != 0` 时算 `floor(x / step + 0.5) * step`），浮点步长 `snapped` 直接返回该 `float`，而 `floori`、`ceili`、`roundi`、`snappedi` 及整数步长 `snapped` 均向零取整并**在交付 `int` 前核验有限且落在 `[-2^63, 2^63)` 内**（越界如 `snapped(9223372036854775807, 0)` 报 `ProgramError`），同型向量 `snapped` 返回同型；`range([start,] end[, step])` 参数均为 `int`（默认 `start = 0, step = 1`），单独作表达式时返回 `Array[int]`（静态已知 `step == 0` 报编译错误）。
 
 ### 3.5.4 泛型调用点类型实参推断
 使用处写出类型实参时直接代入，不参与推断。省略类型实参的构造、枚举分支、静态成员访问与取函数值（§2.7.2 第 3 项）同样按本节求解。
@@ -399,6 +399,7 @@ for x in [1, 2.0]:           # x: float，第一轮 x 是 1.0
 3. **整行矩阵穷尽性算法**：
    - **带 `when` 守卫的分支**（即使守卫是布尔常量 `true`）以及**非常量动态值模式**一律不提供穷尽性覆盖证据；无守卫的编译期已知常量值模式按其与当前列类型的实际 `==` 匹配语义递归分解为对应构造与内层载荷常量模式（不得仅凭最外层标签视为全载荷覆盖）。
    - 每个提供覆盖证据的候选占一行，初始只有主体一列。按整行字段组合判断覆盖。`_` 与 `var x` 均视作通配。当前列静态已知为对应序列或字典时，`[..]` 与 `{..}` 也视作通配。对动态 `Variant` 列，这两种模式都不能证明全覆盖。
+   - **规模上限**：一个 `match` 的无守卫模式最多区分 100000 种值。某处没有任何模式写出分支时计 1；否则对该处类型的各分支求和，每个分支取其各部分之积。超过上限时，只有 `_` 或 `var x` 这样的整行通配算作覆盖。例如对有六个字段、每个字段各有十个分支的结构体，各字段都写出过分支时就超过上限。此时必须穷尽的类型须补一个 `_` 分支，其余类型只是不再判定后续分支不可达。
    - **停止条件**：空表未覆盖。若存在全通配行（包括一行有零列），则已覆盖。否则只选最左侧含具体模式的列。
    - 对 `bool` 枚举真假两值，对用户封闭无载荷枚举按不同整数值枚举（同值别名合并），对带载荷枚举、`Option`、`Result` 与 `Settled` 枚举各分支，结构体只取一个构造。每个构造分别保留两类行，即该列匹配这一构造的行和该列为通配的行。按声明顺序用载荷或字段子模式替换该列，通配与省略字段补相应个数的通配。**每个子表都覆盖才算覆盖**。
    - 其他域只保留所选列为通配的行，删除该列后继续。每步消去一个具体构造或删除一列。递归类型只展开模式中已写出的有限部分。

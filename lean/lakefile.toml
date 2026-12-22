@@ -1,5 +1,5 @@
 name = "corek"
-defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Front", "Library", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test"]
+defaultTargets = ["CoreK", "CoreE", "Types", "Migrate", "SpecAudit", "Solved", "Language", "Library", "Front", "AdmitGate", "corek-test", "coree-test", "front-test", "front-check", "syntax-check", "fit-test"]
 
 [leanOptions]
 autoImplicit = false
@@ -110,11 +110,29 @@ moreLeanArgs = ["-j1", "-M1200"]
 
 # The artifact form of Core-K programs, which src/exec/format_gen.py writes
 # into the build tree from CoreK/Syntax.lean, with the C++ decoder: SConstruct
-# generates it, builds it and encodes the test programs with k-artifact.
+# generates it, builds it and encodes the test programs with k-artifact. The
+# files that decide the form are inputs, so that Lake builds the module again
+# when one of them changes; it then says that the script has to run.
+[[input_file]]
+name = "corek_syntax"
+path = "CoreK/Syntax.lean"
+text = true
+
+[[input_file]]
+name = "corek_loc"
+path = "CoreK/Loc.lean"
+text = true
+
+[[input_file]]
+name = "format_gen_py"
+path = "../src/exec/format_gen.py"
+text = true
+
 [[lean_lib]]
 name = "KArtifact"
 roots = ["KArtifact.Codec"]
 srcDir = "../build/gen/lean"
+needs = ["corek_syntax", "corek_loc", "format_gen_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 [[lean_exe]]
@@ -145,6 +163,26 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 [[lean_lib]]
 name = "SyntaxKinds"
 srcDir = "../build/gen/lean"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
+# What the language itself has, which src/compiler/language_gen.py writes into the
+# build tree. Its sources are inputs, so that Lake builds the module again when one
+# of them changes; it then says that the script has to run.
+[[input_file]]
+name = "methods_txt"
+path = "../tests/core-e/pending/methods.txt"
+text = true
+
+[[input_file]]
+name = "language_gen_py"
+path = "../src/compiler/language_gen.py"
+text = true
+
+[[lean_lib]]
+name = "Language"
+srcDir = "../build/gen/lean"
+roots = ["Language.Words"]
+needs = ["methods_txt", "language_gen_py"]
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
 # The rows of the library that Core-E calls, which src/compiler/body/gen_library.py
