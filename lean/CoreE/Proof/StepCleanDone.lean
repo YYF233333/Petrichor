@@ -42,7 +42,7 @@ private theorem impl_exit {ss : List Stmt} {ed : Edge} {k : ExitKind} {hand : Li
     exact ⟨rfl, a, rfl, rfl⟩
   | _ => simp_all
 
-private theorem exit_step (S : Setting cx ke T W eid es h) (M : MatchExit cx ke T W eid st c fr)
+private theorem exit_step (S : Setting cx ke T W eid es) (M : MatchExit cx ke T W eid st c fr)
     (hrun : st.status = .run) (hr : ks.status = .run) (hs : ks.stack = [fr]) (store : st.store = ks.store) :
     SimOne cx ke T W eid es h (st, tr) (ks, tr) := by
   obtain ⟨k, vals, given, handed, args, hand, he, hc, hv, hg, hh, hp⟩ := M.next
@@ -666,7 +666,7 @@ private theorem plan_types (len : ys.length = ps.length)
   rw [List.map_fst_zip (Nat.le_of_eq len), List.map_snd_zip (Nat.le_of_eq len.symm)] at h
   exact h
 
-private theorem enter_def (S : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ st c fr vs)
+private theorem enter_def (S : Setting cx ke T W eid es) (M : Match cx ke T W eid σ st c fr vs)
     (J : JoinOk cx ke T W base defs b live atK plans)
     (hd : ((label, ps, body), pl) ∈ defs.zip plans)
     (kr : KontRel cx ke T W (Match.ctx σ st c fr) st.kont [.out b (live.map .var)]
@@ -788,7 +788,7 @@ private theorem impl_jump {ss : List Stmt} {ed : Edge} (hi : Impl cx ke T W c ss
     exact ⟨rfl, _, hf, rfl, ht, hm, ha⟩
   | _ => simp_all
 
-private theorem jump_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ st c fr vs)
+private theorem jump_step (S : Setting cx ke T W eid es) (M : Match cx ke T W eid σ st c fr vs)
     (hrun : st.status = .run) (hr : ks.status = .run) (hs : ks.stack = [fr]) (store : st.store = ks.store)
     (he : st.ctl = .clean [] (.jump label evs)) (hc : c.ctl = .clean [] (.jump label as))
     (ha : LRel (VAgree (Match.ctx σ st c fr)) evs as) :
@@ -825,7 +825,7 @@ before an exit, the last step of a run alone. -/
 theorem step_clean_done :
     CaseGoal fun _ st => (∃ h vs, st.ctl = .clean [] (.jump h vs)) ∨
       ∃ k vals given handed, st.ctl = .clean [] (.exit k vals given handed) := by
-  intro cx ke T W eid es h x y S R run pick
+  intro cx ke T W eid es h x y S _ R run pick
   obtain ⟨st, tr⟩ := x
   obtain ⟨ks, tr'⟩ := y
   obtain ⟨hte, hst, store, hm⟩ := R

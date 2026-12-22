@@ -64,7 +64,7 @@ private inductive Payload (p : Program) (ce : Contract) : ExitKind → List Valu
   | fault (v : Value) : Payload p ce .fault [v] []
   | stop (v : Value) : Payload p ce .stop [v] []
 
-private theorem end_step (S : Setting cx ke T W eid es h) (E : MatchExit cx ke T W eid st c fr)
+private theorem end_step (S : Setting cx ke T W eid es) (E : MatchExit cx ke T W eid st c fr)
     (he : st.ctl = .clean [] (.exit k vals given handed))
     (hr : ks.status = .run) (hs : ks.stack = fr :: tail) :
     cx.c.exits.any (·.kind == k) = true ∧ Payload cx.sig cx.c k vals given ∧
@@ -196,7 +196,7 @@ private theorem return_arm (decl : ce.exits.any (·.kind == k) = true)
 
 variable {cl : Caller} {rest : List Caller} {callee : Nat} {done : State}
 
-private theorem take_exit (S : Setting cx ke T W cl.entry es h)
+private theorem take_exit (S : Setting cx ke T W cl.entry es)
     (A : Agrees cx ke T W cl.entry σ { cl.st with store := done.store } c fr vs)
     (hc : c.ctl = .ret []) (hr : cl.st.status = .run) (he : cx.p.entry cl.entry = cx.e)
     (hce : contract cx.p (cx.p.entry callee) = ce)
@@ -276,7 +276,7 @@ private theorem delivery {w : Wit} (S : Setting w.cx w.ke w.T w.W cl.entry es h)
 
 variable {p : EProgram} {wit : Nat → Wit}
 
-private theorem entry_setting (H : StackSetting p es wit h) (hi : eid < p.entries.size) :
+private theorem entry_setting (H : StackSetting p es wit) (hi : eid < p.entries.size) :
     (wit eid).cx.p = p ∧ p.entry eid = (wit eid).cx.e ∧ contract p (p.entry eid) = (wit eid).cx.c ∧
       Setting (wit eid).cx (wit eid).ke (wit eid).T (wit eid).W eid es h := by
   obtain ⟨hp, he, hc, hk, hl⟩ := H.wit eid hi
@@ -284,7 +284,6 @@ private theorem entry_setting (H : StackSetting p es wit h) (hi : eid < p.entrie
   refine ⟨hp, ent.trans he.symm, by rw [ent, contract, hc]; rfl, hl, hk, ?_, ?_, ?_⟩
   · rw [LCx.sig, hp, he]; exact hc
   · rw [LCx.sig, hp]; exact H.sigma
-  · rw [LCx.sig, hp]; exact H.host
 
 private theorem return_step (hr : st.status = .run) (hc : st.ctl = .clean [] (.exit k vals given handed)) :
     tP p h (⟨callee, st, cl :: rest⟩, tr) = (returnE p callee cl rest st k vals handed, tr) := by
@@ -327,7 +326,7 @@ private theorem lift_after {x : Run × List Event} {s : CoreK.State} {u : Run}
 theorem step_return :
     ∀ (p : EProgram) (es : Array Entry) (wit : Nat → Wit) (h : THost) (x : Run × List Event)
       (y : CoreK.State × List Event),
-      StackSetting p es wit h → SimRelP p wit x y → x.1.top.status = .run → x.1.calls ≠ [] →
+      StackSetting p es wit → SimRelP p wit x y → x.1.top.status = .run → x.1.calls ≠ [] →
       (∃ k vals given handed, x.1.top.ctl = .clean [] (.exit k vals given handed)) → SimOneP p es wit h x y := by
   intro p es wit h x y H R hrun calls exit
   rcases x with ⟨⟨i, st, cs⟩, tr⟩

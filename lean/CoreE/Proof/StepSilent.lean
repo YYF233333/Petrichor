@@ -74,7 +74,7 @@ theorem step_push_rest :
     CaseGoal fun _ st => ∃ e, st.ctl = .eval e ∧
       ((∃ x arms, e = .case x arms) ∨ (∃ defs x, e = .join defs x) ∨ (∃ x y, e = .replace x y) ∨
         (∃ n x, e = .scope n x) ∨ e = .values [] ∨ ∃ o l, e = .op o [] l) := by
-  rintro cx ke T W eid es h ⟨st, tr⟩ y _ ⟨htr, hst, hsto, hm⟩ hrun ⟨e, hc, he⟩
+  rintro cx ke T W eid es h ⟨st, tr⟩ y _ _ ⟨htr, hst, hsto, hm⟩ hrun ⟨e, hc, he⟩
   simp only at hrun hc htr hst hsto hm
   obtain ⟨c, fr, hstack, hm⟩ := hm hrun
   rcases hm with ⟨σ, vs, M⟩ | M
@@ -228,7 +228,7 @@ private theorem value_length {x : CoreE.Ctx} (hr : LRel (VAgree x) evs as) : evs
 
 private theorem silent_pop :
     PopGoal (fun _ st => ∃ vs f k, st.ctl = .ret vs ∧ st.kont = f :: k ∧ silentFrame f) := by
-  rintro cx ke T W eid es h σ st tr c fr vs y _ M hstack htr hstatus hstore hrun hn
+  rintro cx ke T W eid es h σ st tr c fr vs y _ _ M hstack htr hstatus hstore hrun hn
     ⟨evs, f, k, he, ek, sil⟩
   obtain ⟨as, hc⟩ : ∃ as, c.ctl = .ret as := by
     have r := M.ctl
@@ -341,7 +341,7 @@ private theorem impl_clean_ret {ss : List Stmt} {ed : Edge} (hi : Impl cx ke T W
   | _ => simp [hc] at *
 
 private theorem clean_ret : CaseGoal (fun _ st => ∃ vs, st.ctl = .clean [] (.ret vs)) := by
-  rintro cx ke T W eid es h ⟨st, tr⟩ y _ ⟨htr, hst, hsto, hm⟩ hrun ⟨evs, he⟩
+  rintro cx ke T W eid es h ⟨st, tr⟩ y _ _ ⟨htr, hst, hsto, hm⟩ hrun ⟨evs, he⟩
   simp only at hrun he htr hst hsto hm
   obtain ⟨c, fr, hstack, hm⟩ := hm hrun
   rcases hm with ⟨σ, vs, M⟩ | M

@@ -7,6 +7,8 @@ import CoreE.Proof.Order
 import CoreE.Proof.Cleanup
 import CoreE.Proof.Statement
 import CoreE.Proof.Simulation
+import CoreE.Proof.Fair
+import CoreE.Proof.Example
 import CoreE.Proof.Output
 import CoreE.Proof.Match
 import CoreE.Proof.Preserve

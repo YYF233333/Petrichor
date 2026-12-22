@@ -89,7 +89,7 @@ private theorem payload {p : Program} {t : TyId} {val : Value}
 
 /-- The arm first binds its payload and then passes it to the block parameters.
 Neither write changes a live variable or the entry's context. -/
-private theorem arm_bindK (S : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ st c fr vs)
+private theorem arm_bindK (S : Setting cx ke T W eid es) (M : Match cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .ret [.var x]) (hv : VAgree (Match.ctx σ st c fr) v (.var x))
     (hb : ke.blocks[fr.block]? = some blk) (he : blk.edge = .case (.var x) armsK.toArray)
     (hm : arm ∈ armsK) (hz : arm.binds.toList = zs) (ha : arm.target.args.toList = zs.map .var)
@@ -443,7 +443,7 @@ private theorem arm_ret (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st 
 /-- A value returns to a `case` frame. -/
 theorem step_case_pop :
     PopGoal fun _ st => ∃ v arms k, st.ctl = .ret [v] ∧ st.kont = .case arms :: k := by
-  rintro cx ke T W eid es h σ st tr c fr vs ⟨s, tr'⟩ S M hs htr hr hstore hrun hn ⟨v, arms, k, hret, hk⟩
+  rintro cx ke T W eid es h σ st tr c fr vs ⟨s, tr'⟩ S F M hs htr hr hstore hrun hn ⟨v, arms, k, hret, hk⟩
   simp only at hs htr hr hstore
   subst tr'
   refine Or.inr ⟨0, ?_, ?_⟩

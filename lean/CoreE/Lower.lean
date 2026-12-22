@@ -964,6 +964,32 @@ def viewCfg (cx : LCx) (c : Cfg) (ty : TyId) (x : VarId) (a : Atom) : Cfg :=
     held := if own then fullHeld c.held x a else c.held
     loans := if own then c.loans else ((lenderOf c a).map ((x, ·))).toList ++ c.loans }
 
+/-- The payload `ps` of an arm of a `case` on `x`, of types `tys`: what is only
+lent in it rests on what `x` does. -/
+def armLoans (cx : LCx) (c : Cfg) (x : VarId) (tys : List TyId) (ps : List VarId) : List (VarId × VarId) :=
+  ((ps.zip tys).filter (cx.sig.lent ·.2)).flatMap fun (z, _) => (lenderOf c (.var x)).toList.map (z, ·)
+
+/-- What the block of an arm of a `case` on `x` carries besides its payload.
+Where the payload takes over `x`'s holding, `x` is not among it. -/
+def armOpen (c : Cfg) (x : VarId) (whole : Bool) (k : List SFrame) : Cfg :=
+  { c with ctl := .ret [], sk := k, gam := forget c.gam (movedVars c.held [.var x])
+           held := if whole then c.held.filter (·.2 != x) else c.held }
+
+/-- The block of an arm of a `case` on `x` with payload `ps` of types `tys`,
+named `xs` in `body`. Where the payload takes the value apart (`whole`), its
+parts that carry a holding take `x`'s place. -/
+def armCfg (cx : LCx) (c : Cfg) (x : VarId) (whole : Bool) (tys : List TyId) (xs : List EVar) (body : Expr)
+    (k : List SFrame) (ps : List VarId) : Cfg :=
+  { c with ctl := .eval body, sk := k, gam := bindG (forget c.gam (movedVars c.held [.var x])) xs (ps.map .var)
+           held := if whole then refineS c.held x (cx.sig.ownArgs ps tys) else c.held
+           loans := armLoans cx c x tys ps ++ c.loans }
+
+/-- `make` may take what `as`, of types `tys`, hold: each part whose type
+carries a holding has one, and none is given twice. -/
+def partsHeld (cx : LCx) (c : Cfg) (as : List Atom) (tys : List TyId) : Bool :=
+  (cx.sig.ownArgs as tys).all (heldVar c.held) &&
+    (dedupVarIds (movedVars c.held as)).length == (movedVars c.held as).length
+
 /-- After `make` of `x`, of type `ty`, from `as`: the parts' holdings go, and
 `x`'s takes the place of the last one. Where `ty` carries a holding and none of
 the parts does, `x` comes with one on nothing. -/
@@ -1138,20 +1164,14 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
         let some tags := cx.sig.armsOf t | throw "case on a type without tags"
         need (tags.all fun (t, _) => (arms.filter (·.1 == t)).length == 1) "case needs exactly one arm per tag"
         need (arms.all fun (t, _, _) => tags.any (·.1 == t)) "case has an arm for no tag"
-        -- A held scrutinee moves to the payload (or ends, with no payload), so no arm carries it.
-        let base : Cfg := { c with ctl := .ret [], sk := k, gam := forget c.gam (movedVars c.held [.var x]) }
         let armsK ← arms.attach.mapM fun ⟨(tag, xs, body), hmem⟩ => do
-          let parts := ((tags.find? (·.1 == tag)).map (·.2)).getD []
+          let parts := (tags.lookup tag).getD []
           let tys := if whole then parts else parts.map cx.sig.lentTy
           need (!tys.contains noRef) "case: the borrow of a part is not declared"
           need (xs.length == tys.length) "case arm binds another number of values"
-          let ob ← openBlock cx tag { base with held := base.held.filter (·.2 != x) } tys
-          let own := ((ob.payload.zip tys).filter (whole && cx.sig.owns ·.2)).map (·.1)
-          let lent := ((ob.payload.zip tys).filter (cx.sig.lent ·.2)).flatMap fun (z, _) =>
-            (lenderOf c (.var x)).toList.map (z, ·)
-          let ob := { ob with borrows := lent.map fun (z, y) => { var := z, lender := .held y } }
-          let cb : Cfg := { base with ctl := .eval body, held := refineS base.held x own
-                                      gam := bindG base.gam xs (ob.payload.map Atom.var), loans := lent ++ base.loans }
+          let ob ← openBlock cx tag (armOpen c x whole k) tys
+          let ob := { ob with borrows := (armLoans cx c x tys ob.payload).map fun (z, y) => { var := z, lender := .held y } }
+          let cb := armCfg cx c x whole tys xs body k ob.payload
           have : body.sz ≤ Expr.armsSz arms := Expr.sz_le_arms hmem
           fill ob cb (← gen cx cb)
           let zs ← tys.mapM (fresh "c")
@@ -1274,7 +1294,7 @@ def gen (cx : LCx) (c : Cfg) : GenM (List Stmt × Edge) :=
   | .exec (.make ty tag) _ as => do
     let some (_, tys) := cx.sig.making ty (makeName tag) as.length | throw s!"make {tag}: the type has no such value"
     needFits cx as tys s!"make {tag}"
-    let some _ := takeS c.held as (cx.sig.ownPos tys.toArray).toList | throw s!"make {tag} takes a holding not held"
+    need (partsHeld cx c as tys) s!"make {tag} takes a holding not held"
     let x ← fresh "t" ty
     let (ss, ed) ← gen cx (makeCfg cx c ty x as)
     return (.pure x ty (opRef (makeName tag) noRef) as.toArray :: ss, ed)
@@ -1508,7 +1528,7 @@ decreasing_by
   all_goals
     simp_wf
     try simp only [Cfg.msr, exitBy_sz, exitBy_sk] at *
-    simp only [Prod.lex_def, jumpCfg, retVar, viewCfg, makeCfg, lentCfg, caseBase, SCtl.sz, SCtl.todo, SCtl.rank, SCtl.flag,
+    simp only [Prod.lex_def, jumpCfg, retVar, viewCfg, makeCfg, lentCfg, armCfg, caseBase, SCtl.sz, SCtl.todo, SCtl.rank, SCtl.flag,
       skSz, SFrame.sz, Expr.sz, Expr.szs, hc, List.length_cons, wfParam] at *
     try simp only [_hq, ↓reduceIte] at *
     try simp only [_h0, Bool.false_eq_true, ↓reduceIte] at *

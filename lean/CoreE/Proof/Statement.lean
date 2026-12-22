@@ -1,33 +1,49 @@
 /-
-The pilot's equivalence theorem, stated. `Preserves.lean` proves it
-(`lowering_preserves`). That the lowering passes
-Core-K admission is checked per fixture (`MainE.lean`), not proved.
+Theorem 2, stated: a Core-E program and its lowering show the same events.
+`Preserves.lean` proves it (`lowering_preserves`), and `Example.lean` proves
+that its assumptions hold together (`assumptions_met`).
+
+It assumes what theorem 1 (`CoreK/Statement.lean`) assumes, and says nothing of
+a run that breaks one of them. Who sees to each:
+
+- `checkE p`: whoever makes a Core-E program runs it before anything else.
+- `check (lowerE p)`: the compiler checks the lowering of every program before
+  it runs (§8.2.3). Theorem 2 gives no reason why it passes. When a theorem
+  says that `checkE` implies it, this assumption goes. That theorem speaks of
+  the lowering alone, and its proof must not use theorem 2, or the two would
+  rest on each other.
+- `Ready`: the call starts within the entry's contract. The contract says which
+  types the arguments have and which contexts the entry runs in (§8.2.2), and
+  whoever calls keeps to it: compiled code by its own check, the adapter for a
+  call of the engine by the checks at the boundary (§6.1.2). The values in the
+  slots fit their types because only checked code and the adapter write them.
+- `HostFits`: each answer of the host has the types that Σ gives it. The adapter
+  sees to that: it checks every value that comes from the engine (§6.1.2).
 -/
 import CoreE.Trace
 import CoreE.Lower
+import CoreK.Statement
 
 namespace CoreE
 open CoreK
 
-/-- What the host is assumed to do: answer a request with one of the replies
-Σ declares for it, carrying a payload of that reply's length. Payload types,
-resume values, stops and slot contents are unconstrained, and the host may
-stay silent forever. -/
-def THost.ok (sig : Program) (h : THost) : Prop :=
-  ∀ tr r args, tr.getLast? = some (.ask r args) →
-    match h tr with
-    | .reply idx vals _ =>
-      ∃ y, (sig.requests[r.toNat]?).bind (·.replies[idx]?) = some y ∧ vals.length = y.payload.size
-    | _ => True
+/-- The host keeps to Σ in the run of `eid(vs)`: whenever the run waits, a
+reply is one that Σ declares for the request, with a payload and slots of the
+declared types, and a waiting task goes on with a value of its ticket's type or
+stops with a reason (`answerOk`). The host may also stay silent, for ever too.
 
-/-- The run's context fits entry `eid`'s contract: each `Ctx` argument is a
-context the entry runs in. The lowering omits the stop self-check from an
-entry that runs only in sync(i) (§8.2.3 point 5); a `call` passes the
-caller's context on, to an entry that accepts every context the caller runs
-in. -/
-def CtxFits (p : EProgram) (eid : Nat) (vs : List Value) : Prop :=
-  ∀ c, p.sigma.contractOf (p.entry eid).name = some c →
-    ∀ pv ∈ (p.entry eid).params.zip vs, p.sigma.kindOf pv.1.2 = .ctx → ∃ k n, pv.2 = .ctx k n ∧ k ∈ c.ctxs
+This speaks of the states of this run, not of any trace: what a trace shows of a
+wait is its ticket, and only the program says which type that ticket has. -/
+def HostFits (k : Program) (h : THost) (eid : Nat) (vs : List Value) (store : Store) : Prop :=
+  ∀ n, let r := runK k h n (start k eid vs store)
+    answerOk k r.1 (h (r.2 ++ (eventK k r.1).toList))
+
+/-- What theorem 2 assumes of a program, a call of its entry `eid` and a host. -/
+structure Assumed (p : EProgram) (eid : Nat) (vs : List Value) (store : Store) (h : THost) : Prop where
+  source : checkE p = .ok ()
+  lowered : check (lowerE p) = .ok ()
+  ready : Ready (lowerE p) eid vs store
+  host : HostFits (lowerE p) h eid vs store
 
 /-- Exit (or still running, or stuck) and events after `n` steps of Core-E,
 entry `eid` called from outside. -/
@@ -42,16 +58,19 @@ def obsK (k : Program) (eid : Nat) (h : THost) (vs : List Value) (store : Store)
   let r := runK k h n (start k eid vs store)
   (r.1.status, r.2)
 
-/-- The theorem: run against the same host, a well-formed Core-E entry and its
-lowering, started in a context the entry runs in, pass through the same
-observations: every prefix of one run's events, with its exit or stuck state,
-is one of the other's. Events are the requests with their arguments (releases
-included, so their order counts), waits, and slot reads and writes with the
-values read and written. -/
+/-- The theorem: under these assumptions a Core-E program and its lowering, run
+against the same host, pass through the same observations: every prefix of one
+run's events, with its exit or stuck state, is one of the other's. Events are
+the requests with their arguments (releases included, so their order counts),
+waits, and slot reads and writes with the values read and written. -/
 def LoweringPreserves : Prop :=
-  ∀ (p : EProgram) (eid : Nat) (he : eid < p.entries.size) (vs : List Value) (store : Store) (h : THost),
-    checkE p = .ok () → vs.length = p.entries[eid].params.length → CtxFits p eid vs → THost.ok p.sigma h →
+  ∀ (p : EProgram) (eid : Nat) (vs : List Value) (store : Store) (h : THost), Assumed p eid vs store h →
     (∀ n, ∃ m, obsK (lowerE p) eid h vs store m = obsE p eid h vs store n) ∧
     (∀ m, ∃ n, obsK (lowerE p) eid h vs store m = obsE p eid h vs store n)
+
+/-- What both theorems give together: neither run ever gets stuck. -/
+def NeverStuck : Prop :=
+  ∀ (p : EProgram) (eid : Nat) (vs : List Value) (store : Store) (h : THost), Assumed p eid vs store h →
+    ∀ n why, (obsE p eid h vs store n).1 ≠ .stuck why ∧ (obsK (lowerE p) eid h vs store n).1 ≠ .stuck why
 
 end CoreE

@@ -311,14 +311,23 @@ def rerecord (held : List HoldE) (t t' : Nat) (w : Value) (ty : TyId → TyId) :
 /-- The tag of `v`'s holding, if the frame has it. -/
 def heldTag (held : List HoldE) (v : EV) : Option Nat := v.tag.filter fun t => held.any (·.tag == t)
 
-/-- The holding with tag `t` goes over to those of the parts `vs` of its value
-whose types `tys` carry one, at its place and in their order. -/
-def splitHolding (p : EProgram) (st : State) (t : Nat) (tys : List TyId) (vs : List Value) : State × List EV :=
-  let give := (p.sigma.ownPos tys.toArray).toList.map (·.toNat)
-  let evs := vs.zipIdx.map fun (v, j) => ({ v, tag := (give.idxOf? j).map (st.tags + ·) } : EV)
-  let parts (h : HoldE) : List HoldE := give.zipIdx.map fun (j, i) =>
-    { h with tag := st.tags + i, val := vs.getD j default, ty := tys.getD j noRef }
-  ({ st with held := st.held.flatMap fun h => if h.tag == t then parts h else [h], tags := st.tags + give.length }, evs)
+/-- The parts `vs` of the value of holding `h`, of types `tys`: those whose type
+carries a holding get one, with the tags from `n` on, at `h`'s level. -/
+def partsOf (p : EProgram) (h : HoldE) : Nat → List Value → List TyId → List EV × List HoldE
+  | n, v :: vs, t :: ts =>
+    if p.sigma.owns t then
+      let (es, hs) := partsOf p h (n + 1) vs ts
+      ({ v, tag := some n } :: es, { h with tag := n, val := v, ty := t } :: hs)
+    else
+      let (es, hs) := partsOf p h n vs ts
+      ({ v } :: es, hs)
+  | _, vs, _ => (vs.map ({ v := · }), [])
+
+/-- Holding `h` goes over to the parts `vs` of its value, at its place and in
+their order. -/
+def splitHolding (p : EProgram) (st : State) (h : HoldE) (vs : List Value) (tys : List TyId) : State × List EV :=
+  let (evs, hs) := partsOf p h st.tags vs tys
+  ({ st with held := st.held.flatMap fun h' => if h'.tag == h.tag then hs else [h'], tags := st.tags + hs.length }, evs)
 
 /-- `make` of `v`, of type `ty`, from `args`: its holding takes the place of the
 last one of theirs, which all go. Where `ty` carries a holding and none of them
@@ -380,10 +389,13 @@ def retTo (st : State) (vs : List EV) : State :=
         if xs.length != payload.length then st.stuck .badOp else
         -- The scrutinee's holding goes over to the payload. A value that is only
         -- lent has none here, and lends its parts.
+        let lend := (st, payload.map fun v => ({ v } : EV))
         let (st, evs) : State × List EV :=
           match (heldTag st.held v).bind fun t => st.held.find? (·.tag == t) with
-          | some h => splitHolding p st h.tag ((((p.sigma.armsOf h.ty).getD []).lookup tag).getD []) payload
-          | none => (st, payload.map ({ v := · }))
+          | some h =>
+            let (t, whole) := p.sigma.opened h.ty
+            if whole then splitHolding p st h payload ((((p.sigma.armsOf t).getD []).lookup tag).getD []) else lend
+          | none => lend
         { st with ctl := .eval body, env := EEnv.bind st.env xs evs, kont := k }
   | .join _ :: k => { st with kont := k }
   | .jump h done rest :: k => one fun v =>

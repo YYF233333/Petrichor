@@ -18,7 +18,7 @@ private def written (fr : CoreK.Frame) (x : VarId) (v : Value) : CoreK.Frame :=
   { fr with env := Env.bind fr.env [x] [v], pc := fr.pc + 1 }
 
 private theorem statement {q : Stmt} {rest : List Stmt}
-    (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+    (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .exec o l as) (hb : ke.blocks[fr.block]? = some blk)
     (hs : blk.stmts.toList.drop fr.pc = q :: rest) (hx : q.dst ∉ c.live) (v : Value) :
     Agrees cx ke T W eid σ st c (written fr q.dst v) vs ∧
@@ -276,7 +276,7 @@ private def enterBlock (fr : CoreK.Frame) (b : BlockId) : CoreK.Frame :=
   { fr with block := b.toNat, pc := 0 }
 
 private theorem branch_step {arms : Array Arm} {tag : String} {b : BlockId} {dest : Block}
-    (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+    (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hb : fr.blk (kprog cx es) = blk) (endpc : blk.stmts.toList.drop fr.pc = [])
     (hed : blk.edge = .case (.var x) arms) (hv : evalAtom fr.env (.var x) = some v)
     (ht : caseTag v = some (tag, [])) (hf : findArm arms tag = some (branch tag b))
@@ -293,7 +293,7 @@ private def firstFailure (cx : LCx) (st : State) (args : List EV) (pres : List P
 
 /-- A true check continues with the same operands, even when its destination
 is reused by another check. A false one reaches the first failing request. -/
-private theorem checks (S : Setting cx ke T W eid es h)
+private theorem checks (S : Setting cx ke T W eid es)
     (run : st.status = .run) (hc : c.ctl = .exec o l as) (pres : List Pre)
     (A : Agrees cx ke T W eid σ st c fr vs) (ha : LRel (VAgree (Match.ctx σ st c fr)) args as)
     (hb : ke.blocks[fr.block]? = some blk)
@@ -416,7 +416,7 @@ private theorem locator_test {p : Program} {pr : Pre} {vals : List Value}
   rw [map]
   rfl
 
-private theorem swap_pres (S : Setting cx ke T W eid es h)
+private theorem swap_pres (S : Setting cx ke T W eid es)
     (hs : cx.sig.storages[s.toNat]? = some sto) (len : args.length = sto.locators.size + 1)
     (passed : firstFailure cx st args sto.pres = none) :
     sto.pres.all (·.holds (kprog cx es) st.store (args.dropLast.map EV.v)) = true := by
@@ -443,7 +443,7 @@ private theorem last_arg {u : CoreE.Ctx} {a : Atom} (ha : LRel (VAgree u) args a
       exact ⟨ev, he, ha, .cons hv hd⟩
 
 private theorem full_arm {arm : Arm} {bad : BlockId} {ty : TyId}
-    (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+    (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .exec o l as) (run : st.status = .run)
     (hb : ke.blocks[fr.block]? = some blk) (endpc : blk.stmts.toList.drop fr.pc = [])
     (hed : blk.edge = .case (.var x) #[branch "Empty" bad, arm]) (hv : evalAtom fr.env (.var x) = some (.full v))
@@ -472,7 +472,7 @@ private theorem pres_hold (es : Array Entry) (passed : firstFailure cx st args s
   simpa [firstFailure] using passed
 
 private theorem load_step {k : String} {r : UInt32} {bad : BlockId} {arm : Arm}
-    (S : Setting cx ke T W eid es h) (run : st.status = .run) (he : st.ctl = .exec (.load s) args)
+    (S : Setting cx ke T W eid es) (run : st.status = .run) (he : st.ctl = .exec (.load s) args)
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec (.load s) l as)
     (ha : LRel (VAgree (Match.ctx σ st c fr)) args as) (pass : failedPre cx.p st (.load s) args = none)
     (hb : ke.blocks[fr.block]? = some blk)
@@ -515,7 +515,7 @@ private theorem owns_kprog (cx : LCx) (es : Array Entry) (ty : TyId) : (kprog cx
   owns_entries es ty
 
 private theorem swap_out_step {rest : List Stmt}
-    (S : Setting cx ke T W eid es h) (run : st.status = .run) (he : st.ctl = .exec (.swapOut s) args)
+    (S : Setting cx ke T W eid es) (run : st.status = .run) (he : st.ctl = .exec (.swapOut s) args)
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec (.swapOut s) l as)
     (ha : LRel (VAgree (Match.ctx σ st c fr)) args as) (pass : failedPre cx.p st (.swapOut s) args = none)
     (hb : ke.blocks[fr.block]? = some blk)
@@ -554,7 +554,7 @@ private theorem swap_out_step {rest : List Stmt}
   · exact plain A1 hc run hx hv A1.agree (Or.inl ⟨blk, hb, next⟩)
 
 private theorem swap_in_step {rest : List Stmt} {a : Atom}
-    (S : Setting cx ke T W eid es h) (run : st.status = .run) (he : st.ctl = .exec (.swapIn s) args)
+    (S : Setting cx ke T W eid es) (run : st.status = .run) (he : st.ctl = .exec (.swapIn s) args)
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec (.swapIn s) l as)
     (ha : LRel (VAgree (Match.ctx σ st c fr)) args as) (pass : failedPre cx.p st (.swapIn s) args = none)
     (hb : ke.blocks[fr.block]? = some blk)
@@ -635,7 +635,7 @@ private def slotOrValue : Op → Prop
   | .load _ | .swapIn _ | .swapOut _ | .full _ | .empty _ | .view _ => True
   | _ => False
 
-private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run)
+private theorem execute (S : Setting cx ke T W eid es) (run : st.status = .run)
     (he : st.ctl = .exec o args) (hc : c.ctl = .exec o l as) (op : slotOrValue o)
     (pass : failedPre cx.p st o args = none)
     (A : Agrees cx ke T W eid σ st c fr vs) (ha : LRel (VAgree (Match.ctx σ st c fr)) args as)
@@ -727,7 +727,7 @@ private theorem execute (S : Setting cx ke T W eid es h) (run : st.status = .run
 theorem step_slot_op :
     CaseGoal fun _ st => ∃ o args, st.ctl = .exec o args ∧
       ((∃ s, o = .load s ∨ o = .swapIn s ∨ o = .swapOut s) ∨ ∃ ty, o = .full ty ∨ o = .empty ty ∨ o = .view ty) := by
-  rintro cx ke T W eid es h ⟨st, tr⟩ ⟨⟨stack, store, status⟩, tr'⟩ S
+  rintro cx ke T W eid es h ⟨st, tr⟩ ⟨⟨stack, store, status⟩, tr'⟩ S F
     ⟨htr, hst, hstore, hm⟩ run ⟨o, args, he, pick⟩
   simp only at htr hst hstore hm run he
   subst tr' store status

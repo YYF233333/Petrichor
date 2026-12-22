@@ -75,7 +75,7 @@ private def extend (rest : List CoreK.Frame) (v : CoreK.State × List Event) : C
 
 private theorem lift_top {p : EProgram} {es : Array Entry} {wit : Nat → Wit} {h : THost}
     {r : Run} {tr : List Event} {y : CoreK.State × List Event}
-    (H : StackSetting p es wit h) (rel : SimRelP p wit (r, tr) y) (hr : r.top.status = .run)
+    (H : StackSetting p es wit) (rel : SimRelP p wit (r, tr) y) (hr : r.top.status = .run)
     (nc : ∀ f args, r.top.ctl ≠ .exec (.direct f) args)
     (nr : r.calls ≠ [] → ¬ ∃ k vs g a, r.top.ctl = .clean [] (.exit k vs g a)) :
     SimOneP p es wit h (r, tr) y := by
@@ -178,7 +178,7 @@ theorem lowering_preserves : LoweringPreserves := by
   intro p eid he vs store h hc hlen hctx hh
   obtain ⟨es, wit, lower, hw⟩ := witness p hc
   rw [lower]
-  have H : StackSetting p es wit h := ⟨hw, check_sigma hc, hh⟩
+  have H : StackSetting p es wit := ⟨hw, check_sigma hc, hh⟩
   refine ⟨SimRelP p wit, μP, start_rel p es wit eid vs store hw he ?_ hctx, ?_, ?_⟩
   · simpa [EProgram.entry, he] using hlen
   · intro x y rel

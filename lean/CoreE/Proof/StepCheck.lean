@@ -65,7 +65,7 @@ private theorem quiet_stmt {p : Program} {stmt : Stmt} {rest : List Stmt}
 
 /-- The same pure statement follows a check known at lowering time and a
 successful check at run time. Its operands need not be well typed. -/
-private theorem prim_step (H : Setting cx ke T W eid es h)
+private theorem prim_step (H : Setting cx ke T W eid es)
     (A : Agrees cx ke T W eid σ st c fr vs) (hc : c.ctl = .exec (.prim q) l as)
     (ha : evalAtoms fr.env as = some (args.map EV.v)) (hp : q.holds (args.map EV.v) = true)
     (hb : ke.blocks[fr.block]? = some blk)
@@ -105,7 +105,7 @@ private theorem prim_step (H : Setting cx ke T W eid es h)
 /-- A primitive with a precondition: Core-K checks it first. -/
 theorem step_prim_pre :
     CaseGoal fun _ st => ∃ q args pr, st.ctl = .exec (.prim q) args ∧ q.pre = some pr := by
-  rintro cx ke T W eid es h ⟨st, tr⟩ ⟨s, tr'⟩ H ⟨htr, hst, hsto, hm⟩ hrun ⟨q, args, pr, hc, hp⟩
+  rintro cx ke T W eid es h ⟨st, tr⟩ ⟨s, tr'⟩ H _ ⟨htr, hst, hsto, hm⟩ hrun ⟨q, args, pr, hc, hp⟩
   simp only at htr hst hsto hm hrun hc
   subst tr'
   obtain ⟨c, fr, hs, hm⟩ := hm hrun

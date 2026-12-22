@@ -156,7 +156,7 @@ private theorem op_ask {ss : List Stmt} {ed : Edge} (hi : OpImpl cx ke T W c [] 
     exact ⟨rfl, _, _, _, hr, ht, ⟨hl, ha⟩, rfl⟩
   | _ => simp_all
 
-private theorem answered (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+private theorem answered (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = .run) (hc : c.ctl = .exec (.ask r) l as) (hb : ke.blocks[fr.block]? = some blk)
     (hed : blk.edge = .ask (opRef rq.name r) as.toArray l arms.toArray)
     (hr : cx.sig.requests[r.toNat]? = some rq) (ha : ReplyArms cx ke T W c as rq rest arms)
@@ -200,7 +200,7 @@ private theorem answered (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
     simp only [hno, pickTokens, Array.toList_empty, List.flatMap_nil, List.append_nil]
     exact Or.inl (exit_all S At hs rfl rfl (by simp) he hpc hw)
 
-private theorem ask_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ st c fr vs)
+private theorem ask_step (S : Setting cx ke T W eid es) (M : Match cx ke T W eid σ st c fr vs)
     (hs : st.status = .run) (he : st.ctl = .exec (.ask r) evs) (hc : c.ctl = .exec (.ask r) l as)
     (hb : ke.blocks[fr.block]? = some blk)
     (hi : OpImpl cx ke T W c [] (blk.stmts.toList.drop fr.pc) blk.edge)
@@ -255,7 +255,7 @@ private theorem ask_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W e
 
 /-! ## The precondition checks -/
 
-private theorem check_steps (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+private theorem check_steps (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .exec (.ask r) l as) (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
     (htags : ∀ v ∈ evs, v.Below st.tags) (hb : ke.blocks[fr.block]? = some blk)
     {pr : Pre} {ok : VarId} {good bad : BlockId} {dest err : Block}
@@ -300,7 +300,7 @@ private theorem check_steps (S : Setting cx ke T W eid es h) (A : Agrees cx ke T
     rw [Cfg.live, List.mem_eraseDups, hc]
     exact List.mem_append_right _ hz
 
-private theorem failed_check (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
+private theorem failed_check (S : Setting cx ke T W eid es) (A : Agrees cx ke T W eid σ st c fr vs)
     (hs : st.status = .run) (he : st.ctl = .exec (.ask r) evs) (hc : c.ctl = .exec (.ask r) l as)
     {pr : Pre} {err : UInt32} (hp : failedPre cx.p st (.ask r) evs = some pr)
     (hr : cx.p.failOf pr.fault = some err) (hpc : fr.pc = 0)
@@ -322,7 +322,7 @@ private theorem failed_check (S : Setting cx ke T W eid es h) (A : Agrees cx ke 
 /-- The initial frame has its original code. Every successful check enters
 the next block at pc zero, so when the checks run out its ask is at the end
 of the statement list, as required by WaitAt. -/
-private theorem check_chain (S : Setting cx ke T W eid es h)
+private theorem check_chain (S : Setting cx ke T W eid es)
     (hs : st.status = .run) (he : st.ctl = .exec (.ask r) evs) (hc : c.ctl = .exec (.ask r) l as)
     (htags : ∀ v ∈ evs, v.Below st.tags) (pres : List Pre)
     (hp : failedPre cx.p st (.ask r) evs = pres.find? (!·.holds cx.p.sigma st.store (evs.map EV.v)))
@@ -392,7 +392,7 @@ private theorem check_chain (S : Setting cx ke T W eid es h)
 
 /-- A request. -/
 theorem step_ask : CaseGoal fun _ st => ∃ r args, st.ctl = .exec (.ask r) args := by
-  rintro cx ke T W eid es h ⟨st, tr⟩ ⟨ks, tr'⟩ S ⟨htr, hst, hsto, hm⟩ hs ⟨r, evs, he⟩
+  rintro cx ke T W eid es h ⟨st, tr⟩ ⟨ks, tr'⟩ S F ⟨htr, hst, hsto, hm⟩ hs ⟨r, evs, he⟩
   simp only at htr hst hsto hm hs he
   subst tr'
   obtain ⟨c, fr, hstack, hm⟩ := hm hs

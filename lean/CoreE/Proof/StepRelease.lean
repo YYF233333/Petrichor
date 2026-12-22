@@ -283,7 +283,7 @@ private def askEdge (r : UInt32) (rq : Request) (y : Reply) (n : BlockId) (o : V
     #[{ tag := y.tag, binds := #[], target := { block := n, args := #[] } }]
 
 private theorem ask_step {o : VarId}
-    (S : Setting cx ke T W eid es h)
+    (S : Setting cx ke T W eid es)
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (R : ReleaseSpec cx ke T W c (σ a.tag) (todo.map σ) sn r rq y n)
     (req : releaseReq cx.p st a.tag = .ok (some (r, w))) (ht : a.val.tokens = w.tokens)
@@ -357,7 +357,7 @@ theorem releaseArg_tokens (p : EProgram) (r : UInt32) (ty : TyId) (w : Value) :
   · exact viewVal_tokens _ _
 
 private theorem at_ask {o : VarId}
-    (S : Setting cx ke T W eid es h)
+    (S : Setting cx ke T W eid es)
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (R : ReleaseSpec cx ke T W c (σ a.tag) (todo.map σ) sn r rq y n)
     (hw : a.val = heldValue (cx.sig.kindOf (T (σ a.tag))) w)
@@ -383,7 +383,7 @@ private theorem at_ask {o : VarId}
 /-- A direct ask can keep the initial CodeAt even if the pc is past the
 end. After a case or view the pc reaches the end exactly, giving WaitAt. -/
 private theorem rel_code {o : VarId} {ty : TyId}
-    (S : Setting cx ke T W eid es h)
+    (S : Setting cx ke T W eid es)
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (R : ReleaseSpec cx ke T W c (σ a.tag) (todo.map σ) sn r rq y n)
     (hcls : relClass cx.sig (T (σ a.tag)) = ty)
@@ -439,7 +439,7 @@ private def releaseArms (n br : BlockId) (z : VarId) : Array Arm :=
     { tag := "Full", binds := #[z], target := { block := br, args := #[.var z] } }]
 
 private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Block}
-    (S : Setting cx ke T W eid es h)
+    (S : Setting cx ke T W eid es)
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (R : ReleaseSpec cx ke T W c (σ a.tag) (todo.map σ) sn r rq y n)
     (kind : cx.sig.kindOf (T (σ a.tag)) = .opt cls)
@@ -516,7 +516,7 @@ private theorem option_step {br : BlockId} {z o : VarId} {cls : TyId} {dest : Bl
     simp only [stepE, A.run, A.he, cleanE, he]
     exact ⟨rfl, rfl, rfl, fun e => by cases e⟩
 
-private theorem release_step (S : Setting cx ke T W eid es h)
+private theorem release_step (S : Setting cx ke T W eid es)
     (A : Cleaning cx ke T W eid σ st c fr vs a todo next sn)
     (code : CodeAt cx ke T W st.store c fr) :
     SimOne cx ke T W eid es h (st, tr) (single fr st.store tr) := by
@@ -559,7 +559,7 @@ private theorem release_step (S : Setting cx ke T W eid es h)
 
 /-- One release of a cleanup. -/
 theorem step_release : CaseGoal fun _ st => ∃ t todo next, st.ctl = .clean (t :: todo) next := by
-  intro cx ke T W eid es h x y S rel run clean
+  intro cx ke T W eid es h x y S F rel run clean
   obtain ⟨st, tr⟩ := x
   obtain ⟨ks, tr'⟩ := y
   obtain ⟨t, todo, next, he⟩ := clean
