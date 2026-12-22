@@ -75,6 +75,12 @@ def members : OwnerRef → List (NameId × Member)
   | .iface ⟨1, 215⟩ => [(52, generic1 (did 86) [] [int, Cell (pOf (did 86) 0)] bool)]
   -- f[U: Node]() -> Node2D
   | .iface ⟨1, 216⟩ => [(52, generic1 (did 87) isNode [] Node2D)]
+  -- f[U]() -> Object, and an f and a p whose own types have an error
+  | .iface ⟨1, 241⟩ => [(52, generic1 (did 88) [] [] Obj)]
+  | .iface ⟨1, 243⟩ => [(52, ⟨true, .unknown⟩)]
+  | .iface ⟨1, 244⟩ => [(2, ⟨true, .unknown⟩)]
+  -- the same p in a class, private
+  | .cls (.script ⟨1, 225⟩) => [(2, ⟨false, .unknown⟩)]
   | o => (H.memberNames o).filterMap fun n => (H.member? o n).map (n, ·)
 
 /-- `struct Wide_i: var a: Wide_(i+1); var b: Wide_(i+1)`, 40 deep. A search
@@ -102,10 +108,16 @@ def G : Hier := { H with
     | .script ⟨1, 223⟩ => some { base := some ⟨.engine 40, []⟩, depth := 3 }
     | .script ⟨1, 224⟩ => some { base := some ⟨.engine 7, []⟩, depth := 4 }
     | .script ⟨1, n⟩ =>
-      if 220 ≤ n ∧ n ≤ 222 then some { base := some ⟨.engine 4, []⟩, depth := 2 }
+      if 220 ≤ n ∧ n ≤ 222 ∨ n = 225 then some { base := some ⟨.engine 4, []⟩, depth := 2 }
       else H.cls? (.script ⟨1, n⟩)
     | c => H.cls? c
   iface? := fun
+    -- interfaces that extend `MakesOwn` and one of the next two, and one that
+    -- extends the interfaces with `var p: int` and `var p: float`
+    | ⟨1, 240⟩ => some { parents := [⟨did 22, []⟩, ⟨did 241, []⟩], depth := 1 }
+    | ⟨1, 242⟩ => some { parents := [⟨did 22, []⟩, ⟨did 243, []⟩], depth := 1 }
+    | ⟨1, 245⟩ => some { parents := [⟨did 205, []⟩, ⟨did 206, []⟩], depth := 1 }
+    | ⟨1, 241⟩ | ⟨1, 243⟩ | ⟨1, 244⟩ => some { depth := 0 }
     | ⟨1, 232⟩ => some { typeParams := [par (did 232) 0], depth := 0 }
     | ⟨1, n⟩ => if 200 ≤ n ∧ n ≤ 216 then some { depth := 0 } else H.iface? ⟨1, n⟩
     | _ => none
