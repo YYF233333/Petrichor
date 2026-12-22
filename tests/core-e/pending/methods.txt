@@ -64,18 +64,22 @@ fault IndexOutOfRange   | 4.5.1   | an index outside a container or text
 fault IntDivByZero      | 4.4.1   | / or % by zero
 fault IntPowNegative    | 4.4.1   | 0 ** b with b below zero
 fault KeyMissing        | 4.5.1   | d[k] without the key
+fault LoadCycle         | 6.6.3   | a load that would wait for a resource that this thread is still loading
 fault MemberClash       | 6.3.1   | a script attached to an object whose engine class has a member of the name that the script publishes
 fault NarrowInt         | 6.2     | an int that does not fit the engine's parameter
 fault NoDefault         | 4.5.1   | resize grows an array whose element type has no default
 fault NoMatch           | 3.8     | no program: it marks the arm of a match that no value reaches, as the match covers every case
-fault NodeMissing       | 6.6.2   | get_node or $ finds no node of the type
+fault NodeMissing       | 6.6.2   | get_node or $ finds no node of the type, or get_node_or_null finds one of another type
 fault NullFromEngine    | 6.2     | the engine gives null where it promised an object
 fault ObjectFreed       | 6.1.1   | an engine object is gone
 fault OrdLength         | 3.5.3   | ord(...) of a text that is not one character
+fault ParentType        | 6.6.2   | the parent or owner that @parent(T) or @owner(T) promises is missing or is not a T
 fault Placeholder       | 7.1.1   | script code reached on an editor placeholder
 fault ReadOnly          | 4.4.4   | a change to a container that is read-only
 fault RequiredMissing   | 5.1.2   | a new instance has a required member without a value
 fault ResizeNegative    | 4.5.1   | resize(n) with n below zero
+fault ResourceType      | 6.6.3   | load of a literal path finds a resource of another type than expected
+fault SceneRoot         | 6.6.3   | a PackedScene[T] was packed anew, and its root is no T
 fault ShiftRange        | 4.4.1   | a shift outside 0 to 63
 fault SignalSourceGone  | 5.3.4   | the source of a signal is gone
 fault SlotEmpty         | 5.1.1   | a member or static variable without a value yet
@@ -397,7 +401,7 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 ## Objects, scenes and resources
 5.1.2 | C.new(...) -> C | direct of the constructor entry, each member configured in turn, ask object.deliver | StaticFailed RequiredMissing BindingTerminated
 5.1.2 | Node.new(), and the other engine classes -> Node | ask engine.new.Node() | -
-5.1.2 | PackedScene[T].instantiate(...) -> T | ask scene.instantiate(#0, the arguments as an array), configure, ask object.deliver | RequiredMissing NullFromEngine
+5.1.2 | PackedScene[T].instantiate(...) -> T | ask scene.instantiate(#0, the arguments as an array), configure, ask object.deliver | RequiredMissing NullFromEngine SceneRoot
 6.2 | obj.m(...), m of the engine -> R | ask engine.call.Class.method(#0, ...), each int checked by fitsInt where the parameter is narrower | ObjectFreed NullFromEngine NarrowInt
 6.2 | Class.m(...), static, and singletons -> R | ask engine.call.Class.method(...), ask engine.singleton.Name() for the receiver | NullFromEngine NarrowInt
 6.2 | obj.p, obj.p = v, p a property of the engine -> T | the getter and setter, as a method | ObjectFreed NullFromEngine NarrowInt
@@ -409,11 +413,12 @@ fault UnwrapFailed      | 3.5.2   | unwrap() on None or Err
 6.3.2 | obj.set(name, Variant) -> () | ask object.set(#0, #1, #2) | ObjectFreed
 6.3.1 | node.rpc(name, ...), rpc_id(int, name, ...) -> () | ask engine.call.Class.method(#0, ...) with the arguments as an array | ObjectFreed CallArgs
 6.6.2 | $Path, %Unique, get_node(path) -> T | ask node.get(#0, #1) | ObjectFreed NodeMissing
-6.6.2 | get_node_or_null(path) -> T? | ask node.find(#0, #1) | ObjectFreed
-6.6.2 | get_parent(), get_owner(), the same with @parent and @owner -> T? | ask node.parent(#0), ask node.owner(#0) | ObjectFreed NodeMissing
+6.6.2 | get_node_or_null(path) -> T? | ask node.find(#0, #1) | ObjectFreed NodeMissing
+6.6.2 | get_parent() and owner without @parent and @owner, get_owner() -> Node? | ask node.parent(#0), ask node.owner(#0) | ObjectFreed
+6.6.2 | get_parent(), $"..", get_node("..") with @parent(T), owner with @owner(T) -> T | the same at T, None raises ParentType | ObjectFreed ParentType
 6.6.2 | an autoload or $/root/X -> T | ask autoload.Name() | AutoloadMissing
 6.6.3 | preload(path) -> T | ask resource.preloaded(#0) | -
-6.6.3 | load(path) -> Resource? | ask resource.load(#0) | -
+6.6.3 | load(path) -> Resource?, or R? where the path is a literal | ask resource.load(#0) | ResourceType LoadCycle
 6.6.3 | obj.duplicate(...), duplicate_deep(...) -> T | ask engine.call.Class.method(#0, ...), ask object.deliver | ObjectFreed RequiredMissing
 6.6.3 | PackedScene[T].pack(T) -> Error | ask scene.pack(#0, #1) | ObjectFreed
 2.1.4 | E as a value -> Dictionary[String, E] | @static.script.C.k() | -

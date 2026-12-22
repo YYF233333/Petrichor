@@ -84,7 +84,6 @@
 6.6.1c names an answer; the cases for 6.6.2.2 show it
 6.6.2.1 the cases for 6.6.2.2b show it
 6.6.2.3b 2.5d has the cases
-6.6.3.2d 6.6.3.2c has the case for the first sentence; the rest needs a load within a load
 6.6.3.3a needs a program that changes while it runs
 6.6.3.3b needs a program that changes while it runs
 6.6.3.3c needs a program that changes while it runs
