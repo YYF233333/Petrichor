@@ -50,7 +50,7 @@ def entry (body : Code) : DraftEntry :=
   { name := "script.Main.D.func.get", params := [], outputs := [0], body, vars := #["k", "m"], labels := #[] }
 
 def rightDraft : Draft where
-  sigma := default
+  sigma := { (default : CoreK.Program) with typeDecls := #[.data "script.Main.S" #[] 0] }
   entries := [entry (.scope "body" (.ret [.op (.make 0 "") [.atom (.lit (.int 1))] (.code "Main.D.get" (some .func) (.node 4))]))]
   names := [s]
 

@@ -143,6 +143,8 @@ structure BodyOk (v : DeclView) (broken : UInt32 → Bool) (b : BodyId) (rs : Li
              covers rs o.uses = true
   /-- A gap has a reason that holds. -/
   gaps   : d.gaps.all (·.holds v broken o.diags) = true
+  /-- Without a gap all that it names is listed, for `FileOk.ran`. -/
+  names  : d.gaps = [] → d.namesAll v = true
   places : (o.summary.loads.map (·.2) ++ o.summary.creations.map (·.node)).all
              (fun id => (Raw.find rs id).isSome) = true
 
@@ -156,7 +158,8 @@ structure FileOk (v : DeclView) (broken : UInt32 → Bool) (file : UInt32) (rs :
   summaries : ∀ x ∈ o.bodies, v.item (.body x.1) = x.2.summary
   diags  : (o.diags.map Diag.key).Nodup ∧ o.diags.all (·.on v (.decl ⟨file, 0⟩) []) = true
   /-- It has Core-E only without an error in the file and without a gap, and if
-  every declaration that the code names is legal. -/
+  every declaration that the code names is legal, with what stands in their
+  fields (`BodyOk.names`). -/
   ran    : ∀ p, o.program = .ok p → broken file = false ∧ (∀ d ∈ o.allDiags, d.isError = false) ∧
              ∀ x ∈ drafts, x.2.gaps = [] ∧ Front.Backed v x.2.names
   why    : ∀ ws, o.program = .error ws → ws ≠ [] ∧
@@ -170,7 +173,7 @@ def bodyChecks (v : DeclView) (broken : UInt32 → Bool) (b : BodyId) (rs : List
   sorted (fun a b => a.mark.lt b.mark) o.uses && sorted (fun a b => a.node < b.node) o.locals &&
   o.uses.all (fun u => u.symbol.exists_ v rs && u.mark.names v rs u.symbol) &&
   o.locals.all (fun l => ((Raw.find rs l.node).bind Raw.kind?).any declares) &&
-  (!clean || covers rs o.uses) && d.gaps.all (·.holds v broken o.diags) &&
+  (!clean || covers rs o.uses) && (!d.gaps.isEmpty || d.namesAll v) && d.gaps.all (·.holds v broken o.diags) &&
   (o.summary.loads.map (·.2) ++ o.summary.creations.map (·.node)).all fun id => (Raw.find rs id).isSome
 
 /-! ## What follows -/
