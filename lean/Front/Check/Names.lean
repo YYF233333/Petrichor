@@ -142,6 +142,8 @@ def MemberOf (v : DeclView) (n : NameId) (d : DeclId) (e : Decl) (m : Member) : 
   | .struct_ => ∃ x o, (v.fact (.named d n)).head? = some x ∧ v.decl? x = some o ∧ m = .script x o args
   | _ => False
 
+def Named (v : DeclView) (n : NameId) (d : DeclId) : Bool := (v.decl? d).any (·.name == some n)
+
 /-- What a scope has under a name. -/
 inductive Found where
   | member (m : Member)
@@ -151,9 +153,8 @@ inductive Found where
 not offer (§2.3 point 3). Of a type parameter and a member of one name, a value is the
 member (§2.3 point 6). -/
 inductive Has (v : DeclView) (n : NameId) : Scope → Found → Prop where
-  | case {d t m : DeclId} {o e : Decl} {before between after : List DeclId} :
-      v.decl? d = some o → o.parent = some t → v.fact (.members t) = before ++ m :: between ++ d :: after →
-      v.decl? m = some e → e.name = some n → (∀ x ∈ before, (v.decl? x).any (·.name == some n) = false) →
+  | case {d m : DeclId} {e : Decl} :
+      (v.casesBefore d).find? (Named v n) = some m → v.decl? m = some e →
       Has v n (.cases d) (.member (.script m e ((v.scopeIds m).map .param)))
   | own {d : DeclId} {e : Decl} {m : Member} :
       v.decl? d = some e → MemberOf v n d e m → Has v n (.own d) (.member m)
@@ -349,13 +350,16 @@ def global (n : NameId) : J σ (Option Thing) := do
 
 /-- The case `n` of the enum that the case `d` belongs to, for the number of `d`: `ok`
 for one that stands before it (§2.1.4 point 1), `error` for itself or a later one. -/
-def caseBefore (d : DeclId) (n : NameId) : J σ (Option (Except DeclId DeclId)) := do
-  let some { kind := .case, parent := some t, .. } ← decl? d | return none
-  let mut before := true
-  for m in ← .fact (.members t) do
-    if m == d then before := false
-    if (← decl? m).any (·.name == some n) then return some (if before then .ok m else .error m)
-  return none
+def caseBefore (d : DeclId) (n : NameId) : J σ (Option (Except DeclId DeclId)) := ofFacts (fun v =>
+    match v.decl? d with
+    | some { kind := .case, parent := some t, .. } =>
+      match (v.casesBefore d).find? (Named v n) with
+      | some m => some (.ok m)
+      | none => ((v.fact (.members t)).find? (Named v n)).map .error
+    | _ => none)
+  fun v w f => by
+    have named : Named v n = Named w n := funext fun m => by simp only [Named, DeclView.decl?, f]
+    simp only [DeclView.casesBefore, named, DeclView.decl?, f]
 
 /-- `n(...)`: a function of the language or the engine goes before everything that is
 nearer, **locals too** (§2.3 point 3). So whoever checks a direct call asks this first,

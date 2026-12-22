@@ -51,10 +51,8 @@ def FindsOneGoal : Prop :=
 /-- In the number of a case: no case before it has the name, but it has itself or a
 later one (§2.1.4 point 1). -/
 def Later (v : DeclView) (p : Site) (n : NameId) : Prop :=
-  ∃ e t before after, v.decl? p.decl = some e ∧ e.kind = .case ∧ e.parent = some t ∧
-    v.fact (.members t) = before ++ p.decl :: after ∧
-    (∀ m ∈ before, (v.decl? m).any (·.name == some n) = false) ∧
-    ∃ m ∈ p.decl :: after, (v.decl? m).any (·.name == some n) = true
+  ∃ e t, v.decl? p.decl = some e ∧ e.kind = .case ∧ e.parent = some t ∧
+    (∀ m ∈ v.casesBefore p.decl, Named v n m = false) ∧ ∃ m ∈ v.fact (.members t), Named v n m = true
 
 /-- What `bare` does with what a scope has. -/
 def Answers (v : DeclView) (s : St) (p : Site) (at_ : UInt32) (n : NameId) : Found → Prop
