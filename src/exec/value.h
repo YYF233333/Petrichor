@@ -28,7 +28,7 @@ static_assert(width::BOOL == 1 && width::TAG == 1, "bool and the tag of Empty+A 
 static_assert(sizeof(uint64_t) == width::FAULT * SLOT_BYTES, "a Fault is a handle");
 static_assert(sizeof(uint64_t) == width::REASON * SLOT_BYTES, "a Reason is a CancelReason");
 static_assert(sizeof(uint64_t) == width::SITE * SLOT_BYTES, "a Site is an index");
-static_assert(sizeof(uint64_t) == width::OBJECT * SLOT_BYTES, "an engine object is its ObjectID");
+static_assert(width::OBJECT == width::BINDING, "a reference is read at its base classes from the same slots");
 static_assert(sizeof(BindingRef) == width::BINDING * SLOT_BYTES, "a reference of a bound class is its ObjectID and binding");
 static_assert(sizeof(TicketId) == width::TICKET * SLOT_BYTES, "a Ticket is an index and a generation");
 static_assert(sizeof(void *) <= width::TASK * SLOT_BYTES, "a Task is an address");

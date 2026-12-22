@@ -7,7 +7,8 @@
 # same numbers from the spec and names those that no line here has, so a rule
 # that is new or was left out shows. A rule may have several lines.
 #
-# ROWS names rows of library.e, by the part before `[`, and types.
+# ROWS names rows of library.e, by the part before `[`, types, or the rule in
+# catalogue.py. methods.txt has a line for each single operation and method.
 # PROGRAM is a file of this directory, or of tests/core-e, that uses the form.
 #
 # STATE:
@@ -18,7 +19,6 @@
 #   form     needs an operation, a type node or a table of Σ that 66b86c9f adds
 #   outside  run-time work that Core does not state: the adapter, the run time
 #            behind a request, the editor or the tools
-#   open     a pending choice; the report says which
 #
 # Beside each program of this directory, NAME.pet is its source, and
 # results.txt what the spec gives for it. A position `L5_1_12` in a program
@@ -64,9 +64,10 @@
 2.6.2.2 | nominal subtypes | view T | class extends, implements, interface | form | dispatch.e
 2.6.2.3 | upcast under T?, Result, Task, Settled | view T; the slots and the task stay as they are | view at any type | form | upcast-task.e
 2.6.2.3 | upcast to Object or an interface: what the holding becomes | view T; the result carries a holding | value.drop | form | upcast-held.e
+2.6.2.3 | upcast between Node and Object at a call: the holding on nothing | value | view at any type | form | upcast-mixed.e
 2.6.2.3 | upcast of a function | view T; the function stays the same one | view at any type | form | upcast.e
-2.6.3.1 | a function called at a type that allows other numbers of arguments | value; a forwarding entry the loader makes | value | form | regroup.e
-2.6.3.1 | F in place of G at a slot, with more optional parameters | an adapter entry that takes Args[G] apart and makes Args[F] | impl | form | dispatch.e
+2.6.3.1 | a function called at a type that allows other numbers of arguments | value; the call regroups the arguments | value | form | regroup.e
+2.6.3.1 | F in place of G at a slot, with more optional parameters | dispatch; the call regroups the arguments | impl | form | dispatch.e
 2.6.3.2 | override | impl row for the slot | impl | form | child.e
 2.6.3.3 | super(...), super.m(...) | direct of the base's entry | units | form | child.e
 2.6.3.4 | interface property and signal | slots for getter, setter, signal | contract ... slot | form | shared-copy.e
@@ -125,7 +126,7 @@
 3.4.3 | await of a signal; the record it gives | ask, await, case on Answer | signal.wait, record, field | form | signal-record.e
 3.4.4 | e? | case; the empty or error arm returns the whole value | make | form | late-index.e
 3.5.1 | arithmetic, bits, shifts, powers | a primitive | addFloat, shiftLeft, powInt | form | struct.e
-3.5.1 | vectors and matrices | a primitive the engine defines | Vector2.add | form | struct.e
+3.5.1 | vectors and matrices | a primitive the engine defines | catalogue.py | form | struct.e
 3.5.1 | and, or, not, conditions | case | - | runs | body-s01-operators.e
 3.5.1 | == and < on scalars, objects, functions | a primitive | eqFloat, eqIntFloat, text.eq, object.same, handle.same | form | upcast.e
 3.5.1 | == and < on values with parts, X, Variant | direct of the library | value.eq, value.less | form | -
@@ -134,7 +135,7 @@
 3.5.2.1 | methods of T? and Result | case on the receiver after the operands; value for the callback | make, value | form | -
 3.5.2.2 | container methods | ask for one step, direct of the library for a whole operation | array.map, array.sort, dict.get, array.push | form | -
 3.5.3 | constants | a literal | - | row | -
-3.5.3 | math functions | a primitive | util.sin | form | -
+3.5.3 | math functions | a primitive | catalogue.py | form | -
 3.5.3 | len, char, ord, str, print, weakref | a primitive, direct or ask | text.length, value.text, rt.print | form | text.e
 3.5.4.1 | inference: positions | - | - | static | -
 3.5.4.2 | inference: returns first | - | - | static | -
@@ -165,7 +166,7 @@
 3.8.2 | exhaustive match | a last arm that cannot be reached raises NoMatch | rt.fail.K | form | match.e
 3.8.3 | exhaustiveness | - | - | static | -
 4.1.1.1 | operands left to right | operands of op, let | - | runs | order.e
-4.1.1.1 | defaults of the callee, variadic tail | case on Args at the start of the entry; the caller makes the tail | sum of A0, A1, ..., array.new | form | default.e
+4.1.1.1 | defaults of the callee, variadic tail | case on Args at the start of the entry, which makes the array of the tail | sum of A0, A1, ..., array.of | form | default.e
 4.1.1.1 | operands of unwrap_or and the like | evaluated before the case | - | static | -
 4.1.1.2 | short circuit, early return | case, return | - | runs | body-s02-control.e
 4.1.1.3 | assert, breakpoint | case and ask; nothing in a release build | rt.fail_with.K, rt.break | row | -
@@ -176,7 +177,7 @@
 4.1.3.1 | program errors | fail, and replies marked fault | - | runs | scopes.e
 4.1.3.2 | 1024 layers | delta of the contract, the call key's check | rt.depth | runs | deep-wake.e
 4.2.1 | copy or share | value.copy: a copy of a container shares it | value.copy | row | closure.e
-4.2.2.1 | what a reference keeps alive | holdings by type | value.copy, value.drop | open | -
+4.2.2.1 | what a reference keeps alive | the object decides; a type that may stand for a RefCounted carries a holding | value.copy, value.drop | form | upcast-held.e
 4.2.2.2 | the binding | references of bound classes; the precondition of each slot | rt.binding_live.C | runs | view-binding.e
 4.2.3.1 | identity of a method value | made by the request; compared by handle.same | func.method.C.m, handle.same | form | -
 4.2.3.2 | a value's method as a function | a new identity each time | func.new.f | form | -
@@ -186,6 +187,7 @@
 4.3.1.2 | locals and parameters in reverse order | scope, replace, join at x | - | runs | reassign.e
 4.3.1.2 | the loop variable goes before the next step | scope inside the loop's head | - | runs | for-held.e
 4.3.1.3 | self is not kept alive | input Unowned[C]; object.hold where self becomes a value | Unowned[C], object.hold | form | self-task.e
+4.3.1.4 | in which order a value lets its parts go | one release request for the value, which lets them go in reverse | value.drop | form | struct.e
 4.3.2.1 | right side first | let | - | runs | order.e
 4.3.2.2 | place in segments, late negative index | let of each index, then size, load, swapIn at one index | indexFrom, array.at, array.size | form | copy-path.e
 4.3.2.2 | d[k] op= rhs keeps the key it found | the frozen key from dict.find | dict.find, dict.at, dict.set | form | -
@@ -254,7 +256,7 @@
 6.5.1.3 | leaves need a native form | - | - | static | -
 6.5.1.4 | nullable leaves | - | - | static | -
 6.5.2.1 | reading and writing one leaf | an entry for each leaf: get, field and make, set | field, make | form | -
-6.5.2.2 | filling a struct leaf by leaf | a batch that the adapter keeps | - | open | -
+6.5.2.2 | filling a struct leaf by leaf | an entry for each member: a slot for each leaf and for each default begun, then make and swapIn | leaf.C.s.x, impl default.x, make | form | -
 6.6.1 | queries of the project | - | - | static | -
 6.6.2.1 | types from scenes | - | - | static | -
 6.6.2.2 | $Path, %Unique, get_node | ask | node.get, node.find | row | text.e
@@ -264,7 +266,7 @@
 6.6.3.2 | preload, load | ask | resource.preloaded, resource.load | row | -
 6.6.3.3 | hot reload | frames keep the version they run | version | outside | -
 7.1.1.1 | @tool | the adapter | - | outside | -
-7.1.1.2 | placeholders | the adapter; a call on one is an error of the binding check | - | open | -
+7.1.1.2 | placeholders | a second precondition of the slots and calls of a class, in editor builds only | rt.not_placeholder.C, pres | form | -
 7.1.1.3 | classes in the editor | as in a game | static.ensure | row | -
 7.1.2 | diagnostics, checks, export | - | - | static | -
 7.1.3.1 | rename | - | - | static | -
