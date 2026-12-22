@@ -82,6 +82,11 @@ jobs:
         run: python tests/front/coverage.py && python tests/front/diagnostics.py && python tests/front/parts.py
       - run: lean --version
       - run: python ../tools/check_lean_modules.py
+      # The limit of 1200 MB a module is held on Windows, where the authors build. The
+      # same proofs need more on Linux and macOS: Front.Proof.Sample passes with 1200
+      # there and fails here.
+      - if: matrix.platform != 'windows'
+        run: sed -i.bak 's/-M1200/-M3000/' lakefile.toml
       - run: lake build
       # The test programs read their cases from ../tests.
       - run: lake exe corek-test
