@@ -3,12 +3,7 @@ import Types.Dec.Cap
 import Types.Dec.Finite
 import Types.Dec.Order
 import Types.Dec.Shape
-
-import Front.Judge
-import Types.Dec.Cap
-import Types.Dec.Finite
-import Types.Dec.Order
-import Types.Dec.Shape
+import Types.Spec.Common
 
 /-
 What the relations between types rest on (`Judge.rests`), one function for each
@@ -73,11 +68,46 @@ def lowsRest (low : Bool) : Option Ty → List Item
 end
 end
 
-/-- What `s ≤ t` and `s ⊑ t` rest on, in the scope `Δ`. -/
+/-- What `s ≤ t`, `s ⊑ t` and `s ⇒ t` rest on, in the scope `Δ`. `==` rests on
+nothing (`Front/Proof/Relations.lean`). -/
 def orderReads (Δ : Env) (s t : Ty) (v : DeclView) : List Item :=
   if s = t then [] else
     let own d := (v.decl? d).isSome
     lows own Δ true s ++ lows own Δ false t
+
+/-! ## A common type
+
+Each source is climbed from, and can be what the others climb to. A literal among
+them is compared with the elements of an array or dictionary type. -/
+
+section
+variable (own : DeclId → Bool) (Δ : Env)
+
+/-- What it rests on that a value or a literal fits `t`. -/
+def fitReads : Ty → List Item
+  | .option t | .array t | .task t | .settled t => fitReads t
+  | .dict s t | .result s t => fitReads s ++ fitReads t
+  | t => lows own Δ true t ++ lows own Δ false t
+
+mutual
+
+def srcReads : Src → List Item
+  | .val _ t => fitReads own Δ t
+  | .none => []
+  | .some g | .ok g | .err g => srcReads g
+  | .array es => srcsReads es
+  | .dict ks vs => srcsReads ks ++ srcsReads vs
+
+def srcsReads : List Src → List Item
+  | [] => []
+  | g :: gs => srcReads g ++ srcsReads gs
+
+end
+end
+
+/-- What the common type of `gs` rests on, in the scope `Δ`. -/
+def commonReads (Δ : Env) (gs : List Src) (v : DeclView) : List Item :=
+  srcsReads (fun d => (v.decl? d).isSome) Δ gs
 
 /-! ## For `Judge.demand`
 
