@@ -5,6 +5,8 @@ import Problems.P43
 import Problems.P46
 import Problems.P47
 import Problems.P48
+import Problems.P49
+import Problems.P50
 import Problems.P70
 import Problems.Table.Order
 import Problems.Table.Cap
@@ -13,6 +15,8 @@ import Problems.Table.Meet
 import Problems.Table.Shape
 import Problems.Table.Round
 import Problems.Table.Facts
+import Problems.Table.Wf
+import Problems.Table.Cover
 import Problems.Table.Names
 import Problems.Table.Convert
 
