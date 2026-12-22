@@ -1,0 +1,11 @@
+# Rules of chapters 4 and 5 without a case, and why.
+4.1.2.3a needs a second writer while the items are collected; the text leaves open which of its values are seen
+4.1.2.4 what a program can see of it is in the cases for 4.1.2.2; what two writers leave behind is left open
+4.1.2.4a the value read is left open, and that nothing crashes is no line of output
+4.2.2.1a only refers to §6.2
+5.1.2.2b1 says that nothing else happens for a class of the engine
+5.1.2.2d2b needs a project with scenes
+5.1.2.2d4 the place of the error is not said, and nothing else of it can be seen
+5.2.2 names the four states; its items have the cases
+5.2.2.3 needs two threads that meet in a given order
+5.3.6.2 needs the end of an object at a place where the engine runs no code, or a thread that ends

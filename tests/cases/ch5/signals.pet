@@ -184,3 +184,24 @@ class Listener extends Node:
 async func holds_item() -> void:
 	var held := Item.new("task")
 	await Task.delay(0.0)
+
+
+class Bell extends Node:
+	signal rang()
+
+
+#> 5.3.5: a signal lets go of its functions when its object goes
+#> call source_gone()
+#>   Some("held")
+#>   drop held
+#>   freed
+@reflect func source_gone() -> void:
+	var bell := Bell.new()
+	connect_item(bell)
+	bell.rang.emit()
+	bell.free()
+	print("freed")
+
+func connect_item(bell: Bell) -> void:
+	var held := Item.new("held")
+	bell.rang.connect(func(): print(Some(held.name)))

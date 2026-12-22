@@ -228,7 +228,7 @@ func say(text: String, value: int) -> int:
 	print(a == b or moved != moved)
 
 
-#> 4.4.3.1: arrays that hold themselves are equal if no path tells them apart
+#> 4.4.3 4.4.3.1: arrays that hold themselves are equal if no path tells them apart
 #> call endless()
 #>   true
 #>   true

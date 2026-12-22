@@ -48,6 +48,20 @@ func change(b: Box, xs: Array[int], p: PackedInt32Array, v: Variant) -> void:
 	print(r)
 
 
+#> 4.2.1c: an object is the same one behind every reference, a function and a signal too
+#> call references()
+#>   changed
+#>   true
+#>   drop changed
+@reflect func references() -> void:
+	var a := Item.new("a")
+	var pair := [a, a]
+	pair[0].name = "changed"
+	print(a.name)
+	var f := references
+	print([f][0] == f)
+
+
 #> 4.2.1b: a new array in a variable leaves the others with the old one
 #> call new_array()
 #>   [1, 2]

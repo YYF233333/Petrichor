@@ -20,7 +20,7 @@ async func fail(zero: int) -> int:
 	return 1 / zero
 
 
-#> 5.3.1b 5.3.1a1: a call runs the function up to its first wait; what the host's call leaves behind is stopped
+#> 5.3.1 5.3.1b 5.3.1a1: a call runs the function up to its first wait; what the host's call leaves behind is stopped
 #> call left_behind()
 #>   a starts
 #>   after
@@ -103,7 +103,7 @@ async func sum() -> void:
 	print(say("left", len(Item.new("t").name)) + await wait("a") + say("right", 100))
 
 
-#> 5.3.2.1a 5.3.2.2b: stopping a task stops those below it, each child before its parent, the older child first
+#> 5.3.2 5.3.2.1a 5.3.2.2b: stopping a task stops those below it, each child before its parent, the older child first
 #> call tree()
 #>   a starts
 #>   b starts
@@ -133,7 +133,7 @@ async func middle() -> void:
 	await wait("a")
 
 
-#> 5.3.2.2a 5.3.3a: a task that returns stops the tasks it leaves unfinished, then hands over its value
+#> 5.3.1a2 5.3.2.2a 5.3.3a: a task that returns stops the tasks it leaves unfinished, then hands over its value
 #> call returns_early()
 #>   a starts
 #>   returning

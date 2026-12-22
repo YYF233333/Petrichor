@@ -65,7 +65,7 @@ says so.
 | `release build` | runs a release build, the default is a debug build (§4.1.1). It is the first step |
 | `new` | makes an object of the file's class without arguments. Every case begins with it; it is written only if something is seen |
 | `call NAME(ARGS)` | calls a method of the object by name (§6.3.2), as an entry of its own, between two frames. The arguments are literals, `INF` and `NAN` |
-| `frame` | lets one frame of the main loop pass |
+| `frame` | lets one whole frame of the main loop pass, with its timers and deferred calls |
 
 Every case is a run of its own, with no class initialized. After its last step
 the host lets go of the object; what is seen then does not count.
@@ -76,7 +76,7 @@ cases with it, and says which and why; it never passes them.
 
 ## Code that is accepted or refused
 
-A case of chapters 2 and 3 has no steps. It is the code from its line to the
+A case without steps is about the checker. It is the code from its line to the
 next case, and what the checker says of it:
 
 ```gdscript

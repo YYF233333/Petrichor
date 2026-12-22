@@ -150,7 +150,7 @@ async func wait_quietly() -> int:
 	return await go
 
 
-#> 5.3.4.2c: `Task.of` listens from the call on, `await` from the wait on
+#> 5.3.4.2a 5.3.4.2c: `Task.of` listens from the call on, `await` from the wait on
 #> call listens()
 #>   7
 #>   waiting

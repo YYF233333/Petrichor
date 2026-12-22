@@ -1,0 +1,95 @@
+class_name StaticTasks
+# §5.2.2 item 1: tasks that the setup of a class starts, and the task that caused it.
+
+static func show(text: String, value: int) -> int:
+	print(text)
+	return value
+
+
+class Shared:
+	static var cases: StaticTasks? = None
+
+class Loads:
+	static var ready: int = Loads.start()
+	static var later: int = StaticTasks.show("later", 2)
+
+	static func start() -> int:
+		var t := work()
+		return StaticTasks.show("goes on", 1)
+
+	static async func work() -> void:
+		var held := Item.new("work")
+		print("works")
+		await Task.delay(0.0)
+		print("not reached")
+
+
+#> 5.2.2.1a 5.2.2.1c: a task that the setup starts belongs to the setup and ends with it
+#> call starts_task()
+#>   works
+#>   goes on
+#>   later
+#>   drop work
+#>   1
+@reflect func starts_task() -> void:
+	print(Loads.ready)
+
+
+class LoadsBadly:
+	static var ready: int = 1
+
+	static func _static_init() -> void:
+		var t := fail(0)
+		print("goes on")
+
+	static async func fail(zero: int) -> void:
+		print(1 / zero)
+
+
+#> 5.2.2.1c 5.2.2.1d1: if such a task fails, the class has failed
+#> call task_fails()
+#>   ! IntDivByZero at `1 / zero`
+#>   goes on
+@reflect func task_fails() -> void:
+	print("not reached ", LoadsBadly.ready)
+
+
+class Stops:
+	static var ready: int = 1
+
+	static func _static_init() -> void:
+		print("setup")
+		Shared.cases.unwrap().stop()
+		print("setup goes on")
+
+
+#> 5.2.2.1c 5.2.2.1d2: stopping the task that caused the setup stops it after the setup, before it goes on
+#> call stopped_meanwhile()
+#>   setup
+#>   setup goes on
+#>   drop own
+#>   end
+#> call look()
+#>   1
+var kept: Task[void]? = None
+signal go()
+
+@reflect func stopped_meanwhile() -> void:
+	Shared.cases = self
+	var t := reads()
+	t.detach()
+	kept = t
+	go.emit()
+	Shared.cases = None
+	print("end")
+
+async func reads() -> void:
+	var own := Item.new("own")
+	await go
+	print("not reached ", Stops.ready)
+
+func stop() -> void:
+	kept.unwrap().cancel()
+
+@reflect func look() -> void:
+	print(Stops.ready)

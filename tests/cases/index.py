@@ -109,14 +109,15 @@ def cases():
     return found
 
 
-def malformed(case, code):
-    """What is wrong with the form of a case; `code` is its program without comments."""
+def malformed(case, code, refused):
+    """What is wrong with the form of a case; `code` is its program without
+    comments, and `refused` whether that has marked errors."""
     path, number, named, _, lines = case
     where = f"{path.relative_to(HERE).as_posix()}:"
     if not named:
         yield f"{where}{number}: no line with rules above this one"
-    if not lines and path.parent.name in ("ch4", "ch5"):
-        yield f"{where}{number}: no step"
+    if bool(lines) == refused:
+        yield f"{where}{number}: " + ("a step in a program with errors" if lines else "no step")
     for number, body in lines:
         if not body.startswith("   "):
             if not STEPS.fullmatch(body[1:]):
@@ -179,14 +180,15 @@ def main(accept):
             if some:
                 errors.append(f"since rules.txt was made, {name}: " + ", ".join(some))
 
-    programs, found = {}, cases()
+    programs, refused, found = {}, {}, cases()
     for case in found:
         path = case[0]
         if path not in programs:
             text = path.read_text(encoding="utf-8")
             errors += misplaced(path, text)
+            refused[path] = "#!" in text
             programs[path] = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
-        errors += malformed(case, programs[path])
+        errors += malformed(case, programs[path], refused[path])
         for a in case[2]:
             count[a] += 1
             if a not in spec:

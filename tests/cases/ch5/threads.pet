@@ -1,0 +1,34 @@
+# §5.3.6: tasks stay on the thread that made them.
+
+signal go(value: int)
+
+var kept: Task[void]? = None
+
+async func wait() -> void:
+	print("got ", await go)
+
+
+#> 5.3.6.1: another thread cannot stop a task, which goes on unharmed
+#> call start()
+#> call from_thread()
+#>   ! ForeignThread at `kept.unwrap().cancel()`
+#>   joined
+#> call emit_go()
+#>   got 1
+@reflect func start() -> void:
+	var t := wait()
+	t.detach()
+	kept = t
+
+@reflect func from_thread() -> void:
+	var thread := Thread.new()
+	thread.start(stop_kept)
+	thread.wait_to_finish()
+	print("joined")
+
+func stop_kept() -> void:
+	kept.unwrap().cancel()
+	print("not reached")
+
+@reflect func emit_go() -> void:
+	go.emit(1)

@@ -272,3 +272,17 @@ class Dog extends Animal:
 
 func read_first(nodes: Array[Node]) -> void:
 	print(nodes[0].get_child_count())
+
+
+#> 4.1.2.3b: a search that ends before a bad item does not see it
+#> call found_before_bad()
+#>   true
+@reflect func found_before_bad() -> void:
+	var node := Node.new()
+	node.queue_free()
+	var with_nil: Array[Node?] = [node, node]
+	var v: Variant = with_nil
+	var view: Array[Node]? = v as Array[Node]
+	with_nil[1] = None
+	if view != None:
+		print(view.has(node))

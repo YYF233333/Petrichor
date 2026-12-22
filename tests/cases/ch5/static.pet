@@ -22,7 +22,7 @@ class Point:
 		return a + b
 
 
-#> 5.2.1a1: making an object sets up its class after the arguments and before the object
+#> 5.2 5.2.1a1: making an object sets up its class after the arguments and before the object
 #> call by_new()
 #>   argument
 #>   Point count
