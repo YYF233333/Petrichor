@@ -5,7 +5,7 @@ What an operation of the language becomes: Core-E with places for the operands, 
 Lean knows.
 
 tests/core-e/pending/methods.txt says it for every operator, conversion, method and function
-that the spec defines itself, and `Front.Check.Builtin` holds those lines as forms. A form is
+that the spec defines itself, and `Language.Table` and `Front.Check.Common` hold those lines as forms. A form is
 read in two ways and in no third: `Form.run` writes the code of it, and `Form.fold`
 (Check/Const.lean) computes it for constants. So a constant is what the same code gives when
 it runs (§3.6.3 point 2).
@@ -24,6 +24,7 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
   | int {Γ : List Ty} (n : Int64) : Form Γ (.builtin .int)
   | bool {Γ : List Ty} (b : Bool) : Form Γ (.builtin .bool)
   | float {Γ : List Ty} (bits : UInt64) : Form Γ (.builtin .float)
+  | text {Γ : List Ty} (s : String) : Form Γ (.builtin .string)
   /-- A primitive, a read or write of storage, a request or an entry, by its row. -/
   | row {Γ ps : List Ty} {t : Ty} (r : Names → Row ps t) (es : Forms Γ ps) : Form Γ t
   /-- `value(f, ...)`. -/
@@ -40,7 +41,11 @@ inductive Form : (Γ : List Ty) → (t : Ty) → Type where
   number. -/
   | on {Γ Δ : List Ty} {t : Ty} (es : Forms Γ Δ) (f : Form Δ t) : Form Γ t
   /-- The number of a value of an engine's enum, and back. In Core-E it is that number, so
-  neither writes code. -/
+  neither writes code.
+
+  The spec lets it hold numbers that no case has (§2.1.4), passes it as a number (§6.1.1) and
+  prints it as one (§6.4.2), so nothing in a running program can tell it from an `int`. This
+  has to change once something can, as a text or a test that names the enum would. -/
   | number {Γ : List Ty} {o : Option NameId} {n : NameId} (e : Form Γ (.enum_ (.engine o n) [])) : Form Γ (.builtin .int)
   | openEnum {Γ : List Ty} {o : Option NameId} {n : NameId} (e : Form Γ (.builtin .int)) : Form Γ (.enum_ (.engine o n) [])
   /-- Nothing, as after an operation whose result nobody gets: `xs.clear()` takes the old
@@ -98,6 +103,7 @@ def Form.run (N : Names) (loc : Loc) {Γ : List Ty} {t : Ty} : Form Γ t → Val
   | .int n, _ => return .int n
   | .bool b, _ => return .bool b
   | .float x, _ => do return .lit _ (.float x) (← N.id (.builtin .float))
+  | .text s, _ => do return .lit _ (.str s) (← N.id (.builtin .string))
   | .row r es, vs => do (r N).run N (← es.run N loc vs) loc
   | .call f es, vs => do
     let f ← f.run N loc vs
