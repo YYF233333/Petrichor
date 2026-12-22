@@ -730,6 +730,43 @@ public:
 		return true;
 	}
 
+	// Goes to the target of the case that the slot tells.
+	bool branch(const Entry &e, uint32_t p_entry, uint32_t p_slot, const std::vector<Case> &p_cases, const std::vector<const Target *> &p_targets) {
+		const size_t at = code.size(), n = p_cases.size();
+		if (n == 2 && (p_cases[0].value == 0 || p_cases[1].value == 0)) {
+			const size_t zero = p_cases[0].value == 0 ? 0 : 1;
+			emit({ OP_BR, p_slot, 0, 0 });
+			return target(e, p_entry, *p_targets[1 - zero], at + 2) && target(e, p_entry, *p_targets[zero], at + 3);
+		}
+		const auto [low, high] = std::minmax_element(p_cases.begin(), p_cases.end(), [](const Case &a, const Case &b) { return a.value < b.value; });
+		const uint64_t span = uint64_t(high->value) - uint64_t(low->value);
+		if (span < 4 * n) {
+			// The numbers between that no case has go where the last one does.
+			std::vector<size_t> place(span + 1, n - 1);
+			for (size_t i = 0; i < n; i++) {
+				place[uint64_t(p_cases[i].value) - uint64_t(low->value)] = i;
+			}
+			emit({ OP_SWITCH, p_slot, literal(p_entry, Slot(low->value)), uint32_t(place.size()) });
+			code.resize(code.size() + place.size());
+			for (size_t i = 0; i < place.size(); i++) {
+				if (!target(e, p_entry, *p_targets[place[i]], at + 4 + i)) {
+					return false;
+				}
+			}
+			return true;
+		}
+		emit({ OP_MATCH, p_slot, uint32_t(n) });
+		for (const Case &c : p_cases) {
+			emit({ literal(p_entry, Slot(c.value)), 0 });
+		}
+		for (size_t i = 0; i < n; i++) {
+			if (!target(e, p_entry, *p_targets[i], at + 4 + 2 * i)) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	static bool overlap(const Move &a_dst, const Move &b_src) {
 		return a_dst.dst < b_src.src + b_src.width && b_src.src < a_dst.dst + a_dst.width;
 	}
@@ -1105,8 +1142,7 @@ public:
 				if (targets.size() == 1) {
 					return go(e, p_entry, *targets[0]);
 				}
-				emit({ OP_BR, slot + (lit ? 0 : image.form(type).tag), 0, 0 });
-				return target(e, p_entry, *targets[1], at + 2) && target(e, p_entry, *targets[0], at + 3);
+				return branch(e, p_entry, slot + (lit ? 0 : image.form(type).tag), cases, targets);
 			}
 			case Edge::CALL: {
 				const Edge::Call &c = p_edge.as<Edge::Call>();

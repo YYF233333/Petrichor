@@ -31,7 +31,8 @@ enum class ValueKind {
 	CTX,
 	EMPTY_PLUS,
 	TUPLE, // A product: a tuple, a record or a struct.
-	SUM, // T?, but of a class.
+	SUM, // T? but of a class, and an enum with payloads.
+	ENUM, // A closed enum, by its number.
 	OTHER,
 };
 

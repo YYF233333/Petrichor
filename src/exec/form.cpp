@@ -176,11 +176,23 @@ public:
 			f.width = p_width;
 			return f;
 		};
-		const auto product = [&](const auto &p_fields, const std::vector<Str> &p_params, const std::vector<TyId> &p_args) {
-			f.kind = ValueKind::TUPLE;
-			f.cases = { { "fields", 0, {} } };
+		const auto fields = [&](const auto &p_fields, const std::vector<Str> &p_params, const std::vector<TyId> &p_args) {
+			std::vector<Part> parts;
 			for (const auto &[name, type] : p_fields) {
-				f.cases[0].parts.push_back({ source.str(name), subst(type, p_params, p_args), 0, 0 });
+				parts.push_back({ source.str(name), subst(type, p_params, p_args), 0, 0 });
+			}
+			return parts;
+		};
+		// The form of a record or a sum, with `p_args` for the parameters.
+		const auto body = [&](const TyNode &p_node, const std::vector<Str> &p_params, const std::vector<TyId> &p_args) {
+			if (const TyNode::Record *record = p_node.if_is<TyNode::Record>()) {
+				f.kind = ValueKind::TUPLE;
+				f.cases = { { "fields", 0, fields(record->fields, p_params, p_args) } };
+			} else if (const TyNode::Sum *sum = p_node.if_is<TyNode::Sum>()) {
+				f.kind = ValueKind::SUM;
+				for (const auto &[tag, payload] : sum->arms) {
+					f.cases.push_back({ source.str(tag), int64_t(f.cases.size()), fields(payload, p_params, p_args) });
+				}
 			}
 			return f;
 		};
@@ -229,10 +241,24 @@ public:
 					return c->bound ? plain(ValueKind::BINDING, width::BINDING) : plain(ValueKind::OBJECT, width::OBJECT);
 				}
 				const auto d = decls.find(name);
-				const TypeDecl::Data *data = d == decls.end() ? nullptr : d->second->if_is<TypeDecl::Data>();
-				const TyNode *body = data && data->params.size() == x.args.size() && data->body < p.types.size() ? &p.types[data->body] : nullptr;
-				if (body && body->kind() == TyNode::RECORD) {
-					return product(body->as<TyNode::Record>().fields, data->params, x.args);
+				if (d == decls.end()) {
+					return f;
+				}
+				if (const TypeDecl::Enum *e = d->second->if_is<TypeDecl::Enum>(); e && x.args.empty()) {
+					if (e->is_open) {
+						return plain(ValueKind::INT, width::INT);
+					}
+					// Cases of one number are one value, by the first name.
+					for (const auto &named : e->cases) {
+						if (std::none_of(f.cases.begin(), f.cases.end(), [&](const Case &c) { return c.value == named.second; })) {
+							f.cases.push_back({ source.str(named.first), named.second, {} });
+						}
+					}
+					f.tagged = true;
+					return plain(ValueKind::ENUM, width::ENUM);
+				}
+				if (const TypeDecl::Data *data = d->second->if_is<TypeDecl::Data>(); data && data->params.size() == x.args.size() && data->body < p.types.size()) {
+					return body(p.types[data->body], data->params, x.args);
 				}
 				return f;
 			}
@@ -254,7 +280,8 @@ public:
 				return f;
 			}
 			case TyNode::RECORD:
-				return product(n.as<TyNode::Record>().fields, {}, {});
+			case TyNode::SUM:
+				return body(n, {}, {});
 			case TyNode::BORROW:
 				r_as = n.as<TyNode::Borrow>().a;
 				return f;

@@ -18,6 +18,8 @@
 //   JUMP2    pc s0 d0 s1 d1                two one-slot moves that do not overlap
 //   JUMPN    pc n via (src dst width)*n    via: through scratch, as the moves overlap
 //   BR       slot pc_other pc_zero         case on a value of two forms, by its tag
+//   SWITCH   slot min n pc*n               the pc of the value less the one in the slot min
+//   MATCH    slot n (value pc)*n           the pc of the first slot with the value, else the last pc
 //   MOVE     dst src width
 //   MAKE     dst n (src width)*n           the pieces of a value one after another
 //   ALL      dst n slot*n                  dst and every slot true: a check's reads
@@ -46,6 +48,8 @@ enum Op : uint32_t {
 	OP_JUMP2,
 	OP_JUMPN,
 	OP_BR,
+	OP_SWITCH,
+	OP_MATCH,
 	OP_MOVE,
 	OP_MAKE,
 	OP_ALL,

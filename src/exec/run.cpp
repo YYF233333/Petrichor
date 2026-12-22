@@ -106,6 +106,8 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 		&&L_JUMP2,
 		&&L_JUMPN,
 		&&L_BR,
+		&&L_SWITCH,
+		&&L_MATCH,
 		&&L_MOVE,
 		&&L_MAKE,
 		&&L_ALL,
@@ -175,6 +177,18 @@ Outcome execute(Thread &p_thread, Frame *p_base, const uint32_t *p_pc, const uin
 	}
 	OP(BR) {
 		pc = code + (fp[pc[1]] ? pc[2] : pc[3]);
+		NEXT();
+	}
+	OP(SWITCH) {
+		pc = code + pc[4 + (fp[pc[1]] - fp[pc[2]])];
+		NEXT();
+	}
+	OP(MATCH) {
+		const uint32_t *m = pc + 3;
+		for (const uint32_t *last = m + 2 * (pc[2] - 1); m != last && fp[m[0]] != fp[pc[1]];) {
+			m += 2;
+		}
+		pc = code + m[1];
 		NEXT();
 	}
 	OP(MOVE) {
