@@ -1,4 +1,5 @@
 #define DOCTEST_CONFIG_IMPLEMENT
+#include "admit/front.h"
 #include "base/support.h"
 #include "doctest.h"
 
@@ -28,8 +29,11 @@ static void limit_memory() {
 	SetInformationJobObject(job, JobObjectExtendedLimitInformation, &info, sizeof(info));
 	AssignProcessToJobObject(job, GetCurrentProcess());
 #else
-	const rlimit bound = { limit, limit };
-	setrlimit(RLIMIT_AS, &bound);
+	// This counts what is only reserved too, such as the stacks of the threads that call
+	// the front end, of which the tests have a few at a time.
+	const rlim_t bound = limit + 8 * rlim_t(PETRICHOR_FRONT_STACK);
+	const rlimit both = { bound, bound };
+	setrlimit(RLIMIT_AS, &both);
 #endif
 #endif
 }

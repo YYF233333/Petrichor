@@ -39,6 +39,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 
@@ -109,11 +110,14 @@ public:
 	void distrust_since() { distrust_since_ = true; }
 
 private:
+	class Run;
 	PetrichorFront front_;
 	Store *store_;
 	const Facts *facts_ = nullptr;
 	const Inputs *inputs_ = nullptr;
 	Counts counts_;
+	uint64_t body_revision_ = 0;
+	std::unordered_set<wire::Bytes, Store::BytesHash> called_bodies_;
 	bool distrust_since_ = false;
 };
 

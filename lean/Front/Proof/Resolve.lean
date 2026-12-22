@@ -119,6 +119,12 @@ theorem languageType_ok {Δ : Env} (s : String) (x : Named) (h : languageType s 
   obtain ⟨b, _, rfl⟩ := h
   exact .builtin b
 
+theorem languageTypeOf_ok {Δ : Env} (n : NameId) (x : Named) (h : languageTypeOf n = some x) : NamedOk v Δ x := by
+  unfold languageTypeOf languageTypes at h
+  cases e : words[n.toNat]? with
+  | none => simp [e] at h
+  | some s => exact languageType_ok s x (by simpa [e] using h)
+
 /-- A class of the host, or of a file. -/
 theorem classNamed_ok (ok : FactsOk v) {Δ : Env} {c : ClassRef} (h : v.topClass c) :
     NamedOk v Δ (v.classNamed c) := by
@@ -128,9 +134,9 @@ theorem classNamed_ok (ok : FactsOk v) {Δ : Env} {c : ClassRef} (h : v.topClass
     exact .cls (e := g.entry) (hostClass_cls ok hg) rfl (by simp)
   cases c with
   | engine n =>
-    show NamedOk v Δ ((languageType (v.fact (.text n))).getD (.type (.cls (.engine n) [])))
-    cases l : languageType (v.fact (.text n)) with
-    | some x => exact languageType_ok _ _ l
+    show NamedOk v Δ ((languageTypeOf n).getD (.type (.cls (.engine n) [])))
+    cases l : languageTypeOf n with
+    | some x => exact languageTypeOf_ok _ _ l
     | none =>
     refine host ?_
     simp only [DeclView.declared, DeclView.cls?, Option.isSome_map] at hd
@@ -333,8 +339,8 @@ theorem aroundMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {u : Option DeclId} {
     refine MeaningOk.orElse (fun x hx => ?_) (ih (fun b m => h b (by simp [m])) _)
     exact (levelMeaning_ok ok nm x hx).weaken fun p b => env_bound ok (h a (by simp)) b
 
-theorem node_top (ok : FactsOk v) : v.topClass (.engine (v.name "Node")) := by
-  obtain ⟨g, hg, _⟩ := ok.core "Node" "Object" (by simp)
+theorem node_top (ok : FactsOk v) : v.topClass (.engine Word.Node) := by
+  obtain ⟨g, hg, _⟩ := ok.core Word.Node Word.Object (by simp)
   exact ⟨by simp [DeclView.declared, hostClass_cls ok hg], by simp⟩
 
 theorem globalMeaning_ok (ok : FactsOk v) {Δ : Env} {f : Find} {n : NameId} :
@@ -379,12 +385,12 @@ theorem meaning_ok (ok : FactsOk v) (nm : NamesOk v) (sc : Scope)
   · exact aroundMeaning_ok ok nm _ (fun _ m => m) f
   · exact globalMeaning_ok ok
   · intro x hx
-    cases e : languageType (v.fact (.text n)) with
+    cases e : languageTypeOf n with
     | none => simp [e] at hx
     | some y =>
       simp only [e, Option.map_some, Option.some.injEq, Meaning.named.injEq] at hx
       subst hx
-      exact languageType_ok _ _ e
+      exact languageTypeOf_ok _ _ e
 
 /-! ## Types -/
 
@@ -396,7 +402,7 @@ theorem bind_ok {α β : Type} {x : Res α} {f : α → Res β} {b : β} (h : (x
   | ok a => exact ⟨a, rfl, h⟩
 
 theorem scene_ok (ok : FactsOk v) {Δ : Env} : ShapedTy v.hier Δ v.hier.scene := by
-  obtain ⟨g, hg, _⟩ := ok.core "PackedScene" "Resource" (by simp)
+  obtain ⟨g, hg, _⟩ := ok.core Word.PackedScene Word.Resource (by simp)
   exact .cls (e := g.entry) (hostClass_cls ok hg) rfl (by simp)
 
 open DeclView in
@@ -576,7 +582,7 @@ theorem typeAt_ok (ok : FactsOk v) (nm : NamesOk v) {sc : Scope} (hl : sc.locals
 
 /-! ## The calls that work out headers -/
 
-theorem object_ok (ok : FactsOk v) {Δ : Env} : ShapedTy v.hier Δ v.object.ty := by
+theorem object_ok (ok : FactsOk v) {Δ : Env} : ShapedTy v.hier Δ object.ty := by
   obtain ⟨g, hg, _⟩ := ok.object
   exact .cls (e := g.entry) (hostClass_cls ok hg) rfl (fun _ m => nomatch m)
 
@@ -593,7 +599,7 @@ theorem solveBase_ok (ok : FactsOk v) (nm : NamesOk v) (c : DeclId) (w : Option 
   unfold DeclView.solveBase
   cases w with
   | none =>
-    obtain ⟨g, hg, _⟩ := ok.core "RefCounted" "Object" (by simp)
+    obtain ⟨g, hg, _⟩ := ok.core Word.RefCounted Word.Object (by simp)
     exact ⟨.cls (e := g.entry) (hostClass_cls ok hg) rfl (by simp), by simp⟩
   | some w =>
     simp only
@@ -729,10 +735,10 @@ theorem base_declared {Δ : Env} {b : ClassApp} (h : ShapedTy v.hier Δ b.ty) : 
 
 theorem solveCls_ok (ok : FactsOk v) (nm : NamesOk v) (c : DeclId) (ws : List Written) :
     (Item.cls c).Ok v (v.solveCls c ws).1 := by
-  have hb : BaseOk v c ((v.item (.base c)).getD v.object) := by
+  have hb : BaseOk v c ((v.item (.base c)).getD object) := by
     have := nm (.base c) rfl
     cases e : v.item (.base c) with
-    | none => exact ⟨object_ok ok, by simp [DeclView.object]⟩
+    | none => exact ⟨object_ok ok, by simp [object]⟩
     | some b => rw [e] at this; exact this
   refine ⟨hb, ifacesOk ok nm (Nat.le_max_right _ _), ?_⟩
   obtain ⟨e, he⟩ := base_declared hb.1
@@ -754,13 +760,13 @@ theorem solveType_ok (ok : FactsOk v) (nm : NamesOk v) (d : DeclId) (p : Part) (
     · exact .inl ⟨by simpa using r, rfl⟩
   · trivial
 
-theorem cycle_ok (ok : FactsOk v) (i : Item) : i.Ok v (v.onCycle i) := by
+theorem cycle_ok (ok : FactsOk v) (i : Item) : i.Ok v (onCycle i) := by
   cases i with
   | cls c =>
-    refine ⟨⟨object_ok ok, by simp [DeclView.onCycle, DeclView.object]⟩, by simp [IfacesOk, DeclView.onCycle], ?_⟩
+    refine ⟨⟨object_ok ok, by simp [onCycle, object]⟩, by simp [IfacesOk, onCycle], ?_⟩
     obtain ⟨g, hg, z⟩ := ok.object
-    exact ⟨g.entry, hostClass_cls ok hg, by simp [HostClass.entry, z, DeclView.onCycle]⟩
-  | iface i => simp [Item.Ok, IfacesOk, DeclView.onCycle]
+    exact ⟨g.entry, hostClass_cls ok hg, by simp [HostClass.entry, z, onCycle]⟩
+  | iface i => simp [Item.Ok, IfacesOk, onCycle]
   | params d => intro b hb; cases hb
   | _ => trivial
 

@@ -179,7 +179,7 @@ env.Command(
 # lean/lakefile.toml looks for in build/gen/lean, whatever the API version.
 import language_gen
 
-env.Command(
+lean_words = env.Command(
     [build_dir + "/gen/compiler/words.gen.h", "build/gen/lean/Language/Words.lean"],
     [File("tests/core-e/pending/methods.txt"), File("src/compiler/language_gen.py"), File("src/fresh.py")],
     Action(lambda target, source, env: language_gen.generate(str(target[0]), "build/gen/lean"), "Generating $TARGETS"),
@@ -433,7 +433,7 @@ if {"library", "lean_library"} & set(COMMAND_LINE_TARGETS):
     admit_runtime = env.Command("build/admit/" + platform + "/libleanrt.a", [File("src/admit/lean_library.py"), File("src/admit/runtime_start.cpp"), File("lean/lean-toolchain")], admit_action(build_admit_runtime, "Building Lean's runtime from source"))
     admit_library = env.Command(
         "tests/exec/project/bin/" + admit_name,
-        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["lean/lakefile.toml", "lean/lean-toolchain", lean_gen[0], lean_kinds[0]]] + [File(f) for f in admit_lean_files(["lean"])],
+        admit_runtime + [File(f) for f in lean_library.SOURCES + lean_library.HEADERS + ["lean/lakefile.toml", "lean/lean-toolchain", lean_gen[0], lean_kinds[0], lean_words[1]]] + [File(f) for f in admit_lean_files(["lean"])],
         admit_action(build_admit_library, "Linking $TARGET"),
     )
     env.SideEffect(lake_runs, admit_runtime + admit_library)

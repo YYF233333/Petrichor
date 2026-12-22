@@ -142,7 +142,7 @@ def G : Hier := { H with
     | s, f => H.fieldTy? s f
   memberNames := fun o => (members o).map (·.1)
   member? := fun o n => (members o).lookup n
-  declCount := 50 }
+  declCount _ := 50 }
 
 /-! Lookups are answered when they are asked for, and in the compiler an answer
 may cost the analysis of another file. A lookup below that a verdict does not
@@ -177,6 +177,6 @@ def Deep : Hier := { G with
       if f = 1 then some (pOf s 0) else if s.path = 999 then some int
       else some (Long (s.path + 1) (arr (pOf s 0)))
     else G.fieldTy? s f
-  declCount := 1050 }
+  declCount _ := 1050 }
 
 end Problems

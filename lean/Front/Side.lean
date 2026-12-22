@@ -192,7 +192,7 @@ def Mark.names (v : DeclView) (rs : List Raw) (m : Mark) (s : Symbol) : Bool :=
   match Raw.find rs m.node, m.cut with
   | some n, none =>
     match n.name?, s.name? v rs with
-    | some a, some b => a == b || a == v.name "new" && b == v.name "_init"
+    | some a, some b => a == b || a == Front.Word.new && b == Front.Word._init
     | _, _ => refers n.kind || n.text?.isSome
   | some n, some (a, b) =>
     n.text?.any fun t => a < b && b.toNat ≤ t.length &&

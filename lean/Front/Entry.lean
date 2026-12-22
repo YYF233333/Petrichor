@@ -68,7 +68,7 @@ def call (job : UInt8) (input : ByteArray) : Option (ByteArray × ByteArray) :=
     match InputWire.read InputWire.Get.cycle input with
     | .ok (_, items) =>
       let items := items.map (·.1)
-      some (Wire.substitutes items v.onCycle .empty,
+      some (Wire.substitutes items onCycle .empty,
         Wire.itemSaid.encode ⟨(cycleDiags v v.bodiesIn items).map (·.shown v), []⟩)
     | .error _ => none
   | 2 =>

@@ -175,7 +175,7 @@ theorem hostClass_cls (ok : FactsOk v) {c : ClassRef} {h : HostClass} (e : v.fac
 theorem cls_host (ok : FactsOk v) {c : ClassRef} {h : HostClass} (e : v.fact (.hostClass c) = some h) :
     ShapedClass v.hier c h.entry where
   params := ⟨by simp [HostClass.entry], by simp [HostClass.entry]⟩
-  root := by simpa [HostClass.entry, DeclView.hier, DeclView.object] using ok.hostRoot c h e
+  root := by simpa [HostClass.entry, DeclView.hier, object] using ok.hostRoot c h e
   base := by
     intro b hb
     simp only [HostClass.entry, Option.map_eq_some_iff] at hb
@@ -341,13 +341,13 @@ theorem enum_ok (ok : FactsOk v) (it : ItemsOk v) (d : DeclId) (e : EnumEntry) (
     · cases h
   · cases h
 
-theorem core_sub (ok : FactsOk v) {c b : String} (h : (c, b) ∈ [("RefCounted", "Object"), ("Node", "Object"),
-    ("Resource", "RefCounted"), ("PackedScene", "Resource")]) :
-    Sub v.hier [] (.cls (.engine (v.name c)) []) (.cls (.engine (v.name b)) []) := by
+theorem core_sub (ok : FactsOk v) {c b : NameId} (h : (c, b) ∈ [(Word.RefCounted, Word.Object),
+    (Word.Node, Word.Object), (Word.Resource, Word.RefCounted), (Word.PackedScene, Word.Resource)]) :
+    Sub v.hier [] (.cls (.engine c) []) (.cls (.engine b) []) := by
   obtain ⟨g, hg, hb⟩ := ok.core c b h
   have e := hostClass_cls ok hg
-  have e : v.hier.cls? (.engine (v.name c)) = some g.entry := e
-  exact Sub.base (H := v.hier) (Δ := []) (args := []) (b := ⟨.engine (v.name b), []⟩) e rfl
+  have e : v.hier.cls? (.engine c) = some g.entry := e
+  exact Sub.base (H := v.hier) (Δ := []) (args := []) (b := ⟨.engine b, []⟩) e rfl
     (by simp [HostClass.entry, hb])
 
 theorem hier_shaped : HierShapedGoal := by
@@ -360,12 +360,12 @@ theorem hier_shaped : HierShapedGoal := by
       object := by
         obtain ⟨g, hg, _⟩ := ok.object
         have := hostClass_cls ok hg
-        simp only [DeclView.object] at this
+        simp only [object] at this
         simp [DeclView.hier, this]
-      refCounted := core_sub ok (by simp)
-      resource := core_sub ok (by simp)
-      scene := core_sub ok (by simp)
-      node := core_sub ok (by simp)
+      refCounted := core_sub ok (by simp [DeclView.hier])
+      resource := core_sub ok (by simp [DeclView.hier])
+      scene := core_sub ok (by simp [DeclView.hier])
+      node := core_sub ok (by simp [DeclView.hier])
       conversionError := by
         obtain ⟨n, f, h, hf, ht⟩ := ok.conversionError
         refine ⟨n, h, ?_⟩
