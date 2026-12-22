@@ -281,6 +281,8 @@ private def parseTyAtomWith (child : P TyId) : P TyId := do
     intern (.named n args)
   | .sym "(", _ =>
     let fields ← listOf "(" ")" (parseField child)
+    -- Brackets around one type only group it. No product has a single part without a name.
+    if let #[("", t)] := fields then return t
     if fields.all (·.1.isEmpty) then intern (.tuple (fields.map (·.2)))
     else if fields.any (·.1.isEmpty) then P.fail "a record names each of its fields"
     else intern (.record fields)
@@ -981,7 +983,11 @@ where
       let showTy := go fuel
       match node with
       | .named n args => if args.isEmpty then n else n ++ "[" ++ ", ".intercalate (args.toList.map showTy) ++ "]"
-      | .option a => showTy a ++ "?"
+      | .option a =>
+        -- What a function or a prefix ends with would take the `?` for itself.
+        match types[a.toNat]? with
+        | some (.func ..) | some (.emptyPlus _) | some (.borrow _) | some (.exist ..) => "(" ++ showTy a ++ ")?"
+        | _ => showTy a ++ "?"
       | .tuple es => "(" ++ ", ".intercalate (es.toList.map showTy) ++ ")"
       | .record fs => "(" ++ ", ".intercalate (fs.toList.map (field showTy)) ++ ")"
       | .sum arms =>

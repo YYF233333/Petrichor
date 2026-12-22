@@ -71,11 +71,11 @@ inductive Op where
   value of a holding type without one (`None`) comes with a holding on
   nothing, as `Empty` does. -/
   | make (ty : TyId) (tag : String)
-  /-- `field x`: field `x` of a product, `_0`, `_1`, ... of a tuple. (A `case`
+  /-- `field T x`: field `x` of a product of type `T`, `_0`, `_1`, ... of a tuple. (A `case`
   with the one arm `fields(x, y)` takes a product apart and moves each part.) The
   product is lent; a field whose type carries a holding comes as a borrow of
   it, which ends when the product's holding moves. -/
-  | field (name : String)
+  | field (ty : TyId) (name : String)
   /-- `borrow`: a held value as `&A`, for as long as its holding stays. A
   `case` on it gives borrows of the payload and leaves the value held. -/
   | borrow
@@ -107,7 +107,7 @@ inductive Op where
 def Op.pending : Op → Option String
   | .row _ => some "a primitive listed in Σ④ has no lowering yet"
   | .make .. => some "make has no lowering yet"
-  | .field _ => some "field has no lowering yet"
+  | .field .. => some "field has no lowering yet"
   | .borrow => some "borrow has no lowering yet"
   | .rep _ => some "type has no lowering yet"
   | .via _ => some "a call through a slot or of another unit's entry has no lowering yet"

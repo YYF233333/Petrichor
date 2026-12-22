@@ -18,13 +18,25 @@ def report (ok : Bool) (path : System.FilePath) (what : String) : IO Bool := do
   IO.println s!"{if ok then "ok  " else "FAIL"} {path.fileName.getD ""}: {what}"
   return ok
 
-/-- A program's text reads and prints back unchanged. -/
-def roundTrip {α : Type} (parse : String → Except String α) (print : α → String) (path : System.FilePath) :
-    IO Bool := do
+/-- The first type of the table whose text reads as another type. -/
+def misread (types : Array TyNode) : Option String :=
+  let known := Std.HashMap.ofList (types.toList.zipIdx.map fun (n, i) => (n, UInt32.ofNat i))
+  (List.range types.size).findSome? fun i =>
+    let text := showTy types (UInt32.ofNat i)
+    match (do (← lex text) |> fun toks => (do return (← parseTy, ← peek)).run { toks, types, tyMap := known }) with
+    | .ok ((t, .eof), _) => if t.toNat == i then none else some s!"type {i} prints as {text}, which is type {t}"
+    | .ok _ => some s!"type {i} prints as {text}, which has more than a type"
+    | .error e => some s!"type {i} prints as {text}: {e}"
+
+/-- A program's text reads and prints back unchanged, and so does that of every
+type in its table. -/
+def roundTrip {α : Type} (parse : String → Except String α) (print : α → String) (types : α → Array TyNode)
+    (path : System.FilePath) : IO Bool := do
   let text ← IO.FS.readFile path
   match parse text with
   | .error e => report false path e
   | .ok p =>
+    if let some e := misread (types p) then return ← report false path e
     let out := print p
     if out == text then return true
     IO.FS.writeFile (path.withExtension "printed") out
