@@ -595,6 +595,56 @@ def Item.failed : (i : Item) → i.Ans → Bool
   | .legal _, a => !a
   | .body _, _ | .required _, _ | .loaded _, _ => false
 
+/-! ## Headers that a type is compared by
+
+A relation between types climbs from the lower one to the other. Whether it holds
+rests on the headers above the lower one (`Front.Reads`). -/
+
+section
+-- `own d`: the class `d` is of this language, so it has a header.
+variable (own : DeclId → Bool) (Δ : Env)
+
+def clsRead : ClassRef → List Item
+  | .script d => if own d then [.cls d] else []
+  | .engine _ => []
+
+def upperRead : Upper → List Item
+  | .cls a => clsRead own a.cls
+  | .iface a => [.iface a.iface]
+
+mutual
+
+/-- The headers that a relation climbs from in a type that is the lower side, or
+with `low = false` the upper one. Type arguments of classes, arrays and
+dictionaries are compared as they are, so nothing in them is climbed from. -/
+def lows (low : Bool) : Ty → List Item
+  | .cls c _ => if low then clsRead own c else []
+  | .iface i _ => if low then [.iface i] else []
+  | .param p => if low then (Δ.bound? p).elim [] fun b => b.uppers.flatMap (upperRead own) else []
+  | .option t | .task t | .settled t | .packedScene t => lows low t
+  | .result t e => lows low t ++ lows low e
+  | .func _ ps qs r t => lowsAll (!low) ps ++ lowsAll (!low) qs ++ lowsRest (!low) r ++ lows low t
+  | _ => []
+
+def lowsAll (low : Bool) : List Ty → List Item
+  | [] => []
+  | t :: ts => lows low t ++ lowsAll low ts
+
+def lowsRest (low : Bool) : Option Ty → List Item
+  | none => []
+  | some t => lows low t
+
+end
+end
+
+/-- The types by which a member is compared with another one. Those of a signal
+have to be the same, so nothing is climbed from. -/
+def _root_.Types.MemberKind.compared : MemberKind → List Ty
+  | .method m _ => m.sig.ret :: (m.sig.req ++ m.sig.opt ++ m.sig.rest.toList ++
+      m.typeParams.flatMap (·.bound.uppers.map Upper.ty))
+  | .prop r w => r :: w.toList
+  | .signal _ | .other | .unknown => []
+
 /-! ## The view -/
 
 structure DeclView where
@@ -875,27 +925,43 @@ def publicAbove (n : NameId) : Nat → DeclId → Bool
   | k + 1, d =>
     (v.fact (.named d n)).any (fun m => (v.decl? m).any fun e => e.kind == .func && e.pub) ||
     match (v.item (.cls d)).says.base.cls with
-    | .script b => publicAbove n k b
+    | .script b => (v.decl? b).isSome && publicAbove n k b
     | .engine _ => false
 
-/-- What the declaration `m` of `d` says of its name. None where a type of it
-has an error: nothing is then compared. -/
+/-- The constraints around `d` have no error. -/
+def bounded (d : DeclId) : Bool :=
+  (v.around d).all fun a => v.arity a == 0 || !(v.item (.params a)).fault
+
+/-- A member for a comparison in the scope `Δ`. It is `unknown` where a header
+that the comparison climbs from has a fault, as that of `Broken` in
+`var x: Broken`: it could fail for no other reason. -/
+def known (Δ : Env) (k : MemberKind) : MemberKind :=
+  let own d := (v.decl? d).isSome
+  let ts := k.compared
+  if (lowsAll own Δ true ts ++ lowsAll own Δ false ts).all fun i => !i.failed (v.item i) then k else .unknown
+
+/-- What the declaration `m` of `d` says of its name. It is `unknown` also where
+one of its types or a constraint around it has an error. -/
 def scriptMember? (d m : DeclId) (e : Decl) : Option Member :=
   let ofIface := (v.decl? d).any (·.kind == .iface)
   let pub := ofIface || e.pub
+  let known (k : Option MemberKind) : MemberKind :=
+    match k with
+    | some k => if v.bounded m then v.known (v.env m) k else .unknown
+    | none => .unknown
   match e.kind with
   | .var =>
     if e.static then some ⟨pub, .other⟩
-    else (v.item (.type m .value)).map fun t =>
-      ⟨pub, .prop t.ty (if ofIface && v.marked e "readonly" then none else some t.ty)⟩
+    else some ⟨pub, known ((v.item (.type m .value)).map fun t =>
+      .prop t.ty (if ofIface && v.marked e "readonly" then none else some t.ty))⟩
   | .func =>
     if e.static then some ⟨pub, .other⟩
-    else (v.sigView? m).map fun s =>
-      ⟨pub || match e.name with
+    else some
+      ⟨pub || (match e.name with
           | some n => v.publicAbove n (v.classDepth (.script d) + 1) d
-          | none => false,
-        .method ⟨v.ownParams m, s.sig⟩ false⟩
-  | .signal => (v.paramViews m e).map fun ps => ⟨pub, .signal (ps.map (·.2.ty))⟩
+          | none => false),
+        known ((v.sigView? m).map fun s => .method ⟨v.ownParams m, s.sig⟩ false)⟩
+  | .signal => some ⟨pub, known ((v.paramViews m e).map fun ps => .signal (ps.map (·.2.ty)))⟩
   | _ => some ⟨pub, .other⟩
 
 /-- An engine method that is not virtual cannot be overridden (§2.6.3), and a
@@ -925,7 +991,9 @@ def memberNames : OwnerRef → List NameId
 
 def hostMember? (c : ClassRef) (n : NameId) : Option Member :=
   match v.fact (.hostMember (.cls c) n) with
-  | some (some o, m) => if o == c then some (hostMember m) else none
+  | some (some o, m) =>
+    -- A script of another language can name a class of this one.
+    if o == c then some { hostMember m with kind := v.known [] (hostMember m).kind } else none
   | _ => none
 
 def member? (o : OwnerRef) (n : NameId) : Option Member :=

@@ -20,7 +20,6 @@ structure Same (H H' : Hier) (Δ : Env) (own : DeclId → Bool) (ok : List Item 
   split : ∀ a b, ok (a ++ b) ↔ ok a ∧ ok b
   sub : ∀ s t, ok (lows own Δ true s) → (Sub H Δ s t ↔ Sub H' Δ s t)
   up : ∀ s t, ok (fitReads own Δ s) → Sub H Δ s t → ok (fitReads own Δ t)
-  node : H.node = H'.node
 
 variable {H H' : Hier} {Δ : Env} {own : DeclId → Bool} {ok : List Item → Prop}
 
@@ -99,11 +98,6 @@ theorem numeric (t : Ty) : H.isNumeric t = H'.isNumeric t := by
   · exact S.agree.plain _
   · rfl
 
-theorem rootOk {u : Ty} (a : ok (fitReads own Δ u)) : RootOk H Δ u ↔ RootOk H' Δ u := by
-  cases u <;> try exact Iff.rfl
-  simp only [RootOk, ← S.node]
-  exact S.sub _ _ (by simpa only [Front.lows] using (S.lows _ a).1)
-
 /-- The types of a group, and what lies above one of them. -/
 theorem typed {gs : List Src} {ts : List Ty} (l : ok (srcsReads own Δ gs)) (e : Src.types gs ts) :
     ∀ t ∈ ts, ok (fitReads own Δ t) := by
@@ -115,15 +109,14 @@ theorem typed {gs : List Src} {ts : List Ty} (l : ok (srcsReads own Δ gs)) (e :
   simpa only [srcReads] using o
 
 theorem least {ts : List Ty} {P : Ty → Prop} {t : Ty} (l : ∀ s ∈ ts, ok (fitReads own Δ s)) (n : ∃ s, s ∈ ts)
-    (k : IsLeast (Sub H Δ) (fun u => P u ∧ RootOk H Δ u ∧ ∀ s ∈ ts, Sub H Δ s u) t) :
-    IsLeast (Sub H' Δ) (fun u => P u ∧ RootOk H' Δ u ∧ ∀ s ∈ ts, Sub H' Δ s u) t ∧ ok (fitReads own Δ t) := by
-  obtain ⟨⟨p, q, r⟩, m⟩ := k
+    (k : IsLeast (Sub H Δ) (fun u => P u ∧ ∀ s ∈ ts, Sub H Δ s u) t) :
+    IsLeast (Sub H' Δ) (fun u => P u ∧ ∀ s ∈ ts, Sub H' Δ s u) t ∧ ok (fitReads own Δ t) := by
+  obtain ⟨⟨p, r⟩, m⟩ := k
   obtain ⟨s, hs⟩ := n
   have go {s u : Ty} (hs : s ∈ ts) : Sub H Δ s u ↔ Sub H' Δ s u := S.sub _ _ (S.lows _ (l s hs)).1
   have o := S.up _ _ (l s hs) (r s hs)
-  refine ⟨⟨⟨p, (S.rootOk o).mp q, fun s hs => (go hs).mp (r s hs)⟩, fun u ⟨p', q', r'⟩ => ?_⟩, o⟩
-  have o' := S.up _ _ (l s hs) ((go hs).mpr (r' s hs))
-  exact (S.sub _ _ (S.lows _ o).1).mp (m u ⟨p', (S.rootOk o').mpr q', fun s hs => (go hs).mpr (r' s hs)⟩)
+  exact ⟨⟨⟨p, fun s hs => (go hs).mp (r s hs)⟩, fun u ⟨p', r'⟩ =>
+    (S.sub _ _ (S.lows _ o).1).mp (m u ⟨p', fun s hs => (go hs).mpr (r' s hs)⟩)⟩, o⟩
 
 omit S in
 theorem nonempty {ts : List Ty} (n : ¬ SameType ts) : ∃ s, s ∈ ts := by
@@ -283,12 +276,11 @@ theorem same (h : v.Mends w) (Δ : Env) : Same v.hier w.hier Δ v.own (Free v) w
     · obtain ⟨a, b⟩ := fit_lows (fun _ m => nomatch m) (fun _ _ => Free.append) s o
       rw [e]
       exact Free.append.mpr ⟨sub_free h k a, sub_free_both h k a b⟩
-  node := by simp [Hier.node, DeclView.hier, name_same h.facts]
 
 theorem same_back (h : v.Mends w) (Δ : Env) : Same w.hier v.hier Δ v.own (Free v) :=
   let S := same h Δ
   { agree := S.agree.symm, nil := S.nil, split := S.split, sub := fun s t o => (S.sub s t o).symm
-    up := fun s t o k => S.up s t o ((S.sub s t (S.lows s o).1).mpr k), node := S.node.symm }
+    up := fun s t o k => S.up s t o ((S.sub s t (S.lows s o).1).mpr k) }
 
 /-- The common type of `gs` rests on `commonReads`. -/
 theorem common_same (h : v.Mends w) {Δ : Env} {gs : List Src} {t : Ty} (o : Free v (srcsReads v.own Δ gs)) :

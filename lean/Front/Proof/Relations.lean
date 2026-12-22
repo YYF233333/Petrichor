@@ -209,6 +209,13 @@ theorem satisfies_back (h : v.Mends w) {Δ : Env} {ps : List TypeParam} {args : 
 def Bounded (v : DeclView) (d : DeclId) : Prop :=
   ∀ a ∈ v.around d, v.arity a ≠ 0 → (v.item (.params a)).fault = false
 
+theorem bounded_iff {d : DeclId} : v.bounded d = true ↔ Bounded v d := by
+  simp only [DeclView.bounded, List.all_eq_true, Bounded, Bool.or_eq_true, beq_iff_eq, Bool.not_eq_true']
+  exact forall_congr' fun a => forall_congr' fun _ => ⟨fun k n => k.resolve_left n, fun k => by
+    by_cases n : v.arity a = 0
+    · exact .inl n
+    · exact .inr (k n)⟩
+
 theorem env_same (h : v.Mends w) {d : DeclId} (o : Bounded v d) : v.env d = w.env d := by
   unfold DeclView.env
   rw [← around_same h.facts]
