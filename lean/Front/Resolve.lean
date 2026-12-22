@@ -121,11 +121,13 @@ def scopeArgs (d : DeclId) : List Ty :=
 def substAt (d : DeclId) (args : List Ty) : Subst Unit :=
   ((v.around d).reverse.flatMap fun e => (List.range (v.arity e)).map (⟨e, ·⟩)).zip args
 
-/-- A class of this language or any other as a type path names it. -/
+/-- A class of this language or any other as a type path names it. Where the
+language names a type as the engine does a class, as `PackedScene`, the name means
+the language's, which can take type arguments. -/
 def classNamed (c : ClassRef) : Named :=
   match c with
   | .script d => if (v.decl? d).isSome then .decl d [] else .type (.cls c [])
-  | .engine _ => .type (.cls c [])
+  | .engine n => (languageType (v.fact (.text n))).getD (.type (.cls c []))
 
 /-- An enum of the engine; a bitfield is an `int` (§2.1.4). -/
 def enumNamed (owner : Option NameId) (n : NameId) (bitfield : Bool) : Named :=
@@ -195,17 +197,22 @@ def classMeaning (under : Option DeclId) (find : Find) (d : DeclId) (args : List
     Option Meaning :=
   v.ownMeaning under find d args n <|> v.inherited under find n v.walkBound d args
 
-/-- What `n` means in the declaration `d` around the place: its type
-parameters and its own names are one scope (§2.3), and what a class inherits
-is the next. -/
+/-- Of a type parameter and a member of one scope with one name, an expression means
+the member if it is a value (§2.3). -/
+def beside (param : Option Meaning) : Option Meaning → Option Meaning
+  | some .value => some .value
+  | some (.failed why) => some (.failed why)
+  | member => param <|> member
+
+/-- What `n` means in the declaration `d` around the place: its type parameters and
+the members of a class, inherited ones too, are one scope (§2.3). -/
 def levelMeaning (under : Option DeclId) (find : Find) (n : NameId) (d : DeclId) : Option Meaning :=
   match v.decl? d with
   | none => none
   | some e =>
-    match e.typeParams.idxOf? n with
-    | some i => some (.named (.type (.param ⟨d, i⟩)))
-    | none =>
-      if e.kind == .cls then v.classMeaning under find d (v.scopeArgs d) n else none
+    let param := (e.typeParams.idxOf? n).map fun i => Meaning.named (.type (.param ⟨d, i⟩))
+    if find == .types && param.isSome then param
+    else beside param (if e.kind == .cls then v.classMeaning under find d (v.scopeArgs d) n else none)
 
 /-- The same in the declarations `ds`, one around the other. In an expression,
 the classes around the first class give only what is static. -/

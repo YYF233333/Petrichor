@@ -87,7 +87,7 @@ theorem aroundMeaning (s : SameBut c v w) (hu : c = none ∨ u = c) (n : NameId)
     simp only [DeclView.aroundMeaning, DeclView.levelMeaning, s.decl, s.scopeArgs, s.classMeaning hu, ih]
 
 theorem classNamed (s : SameBut c v w) (r : ClassRef) : v.classNamed r = w.classNamed r := by
-  simp only [DeclView.classNamed, s.decl]
+  simp only [DeclView.classNamed, s.decl, s.facts]
 
 theorem globalMeaning (s : SameBut c v w) (f : Find) (n : NameId) : v.globalMeaning f n = w.globalMeaning f n := by
   unfold DeclView.globalMeaning

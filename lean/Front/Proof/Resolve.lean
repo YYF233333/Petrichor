@@ -112,6 +112,13 @@ theorem env_free (ok : FactsOk v) {d : DeclId} (h : v.free d) : (v.env d).length
     exact (List.nodup_cons.mp n).1 m
   simp [flatMap_own_nil _ this, ownParams_length]
 
+theorem languageType_ok {Δ : Env} (s : String) (x : Named) (h : languageType s = some x) : NamedOk v Δ x := by
+  unfold languageType at h
+  split at h <;> try (cases h; first | trivial | exact .variant)
+  simp only [Option.map_eq_some_iff] at h
+  obtain ⟨b, _, rfl⟩ := h
+  exact .builtin b
+
 /-- A class of the host, or of a file. -/
 theorem classNamed_ok (ok : FactsOk v) {Δ : Env} {c : ClassRef} (h : v.topClass c) :
     NamedOk v Δ (v.classNamed c) := by
@@ -121,6 +128,10 @@ theorem classNamed_ok (ok : FactsOk v) {Δ : Env} {c : ClassRef} (h : v.topClass
     exact .cls (e := g.entry) (hostClass_cls ok hg) rfl (by simp)
   cases c with
   | engine n =>
+    show NamedOk v Δ ((languageType (v.fact (.text n))).getD (.type (.cls (.engine n) [])))
+    cases l : languageType (v.fact (.text n)) with
+    | some x => exact languageType_ok _ _ l
+    | none =>
     refine host ?_
     simp only [DeclView.declared, DeclView.cls?, Option.isSome_map] at hd
     exact Option.isSome_iff_ne_none.mp hd
@@ -285,11 +296,11 @@ theorem levelMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {u : Option DeclId} {f
   split
   · intro x hx; simp at hx
   · rename_i e he
-    split
-    · rename_i i hi
+    have param : MeaningOk v (v.env d)
+        ((e.typeParams.idxOf? n).map fun i => Meaning.named (.type (.param ⟨d, i⟩))) := by
       intro x hx
-      simp only [Option.some.injEq, Meaning.named.injEq] at hx
-      subst hx
+      obtain ⟨i, hi, hx⟩ := Option.map_eq_some_iff.mp hx
+      cases hx
       have lt : i < v.arity d := by
         have := (List.idxOf?_eq_some_iff.mp hi).1
         simpa [DeclView.arity, he] using this
@@ -301,9 +312,17 @@ theorem levelMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {u : Option DeclId} {f
       refine ⟨p, ?_, by simp [e]⟩
       simp only [DeclView.env, List.mem_flatMap, List.mem_reverse]
       exact ⟨d, around_self d, hp⟩
-    · split
-      · exact classMeaning_ok ok nm (scopeArgs_ok d)
-      · intro x hx; simp at hx
+    dsimp only
+    split
+    · exact param
+    · unfold DeclView.beside
+      split
+      · intro x hx; cases hx
+      · intro x hx; cases hx
+      · refine param.orElse ?_
+        split
+        · exact classMeaning_ok ok nm (scopeArgs_ok d)
+        · intro x hx; simp at hx
 
 theorem aroundMeaning_ok (ok : FactsOk v) (nm : NamesOk v) {u : Option DeclId} {n : NameId} {d : DeclId}
     (ds : List DeclId) (h : ∀ a ∈ ds, a ∈ v.around d) (f : Find) :
@@ -342,13 +361,6 @@ theorem globalMeaning_ok (ok : FactsOk v) {Δ : Env} {f : Find} {n : NameId} :
     subst hx; exact enumNamed_ok this
   · split at hx <;> simp at hx
   · split at hx <;> simp at hx
-
-theorem languageType_ok {Δ : Env} (s : String) (x : Named) (h : languageType s = some x) : NamedOk v Δ x := by
-  unfold languageType at h
-  split at h <;> try (cases h; first | trivial | exact .variant)
-  simp only [Option.map_eq_some_iff] at h
-  obtain ⟨b, _, rfl⟩ := h
-  exact .builtin b
 
 theorem meaning_ok (ok : FactsOk v) (nm : NamesOk v) (sc : Scope)
     (hl : ∀ n y, (n, y) ∈ sc.locals → NamedOk v (v.env sc.decl) y) (f : Find) (n : NameId) :
