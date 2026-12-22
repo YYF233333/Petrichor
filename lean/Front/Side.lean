@@ -5,10 +5,54 @@ import Types.Spec
 What tools read of a checked declaration or body, by node: what each name stands
 for and its type there, and the types of what the code declares.
 
-A tool's question about a place without a name (the type of `a + b`, what may
-stand at the cursor) is answered by checking the body again with that node to
-watch: `Probe`. The body is checked in well under a frame, and a table of every
-node would be read almost nowhere (tests/front/tools.txt).
+A table holds what a tool asks about many places at once. A question about one
+place is answered by a call that checks its piece again with that node to watch
+(`Probe`), so there is no table of the types of all nodes. In the lists below,
+`uses`, `same` and `locals` are the tables of `Front.Out`, "decl" is what the view
+has of a declaration (`Decl`, `HostFunc`, `Item.type`, `Item.const`), and "tree" is
+C++'s own, with the comments.
+
+Many places at once, all from tables:
+
+    errors, warnings   `Diag`, and the text that the one module for texts makes of it
+    semantic colours   the `symbol` of each use, and decl: a constant, static, a parameter
+    inlay types        `locals`; of members, parameters and results without a written
+                       type, decl
+    references         the uses of the symbol in all files, `SavedUse` in scenes and
+                       resources; with `same`, of all members that keep one name with it
+    rename             the same places, with `cut` in strings and in `hit/damage`. The new
+                       text is checked as any other before it is written: every place has
+                       to have the symbol it had
+    moving a node      the uses with `nodes`: the path, and the class whose nodes it starts
+                       from (§7.1.3)
+
+One place:
+
+    hover              on a name `type`, decl and its comment; elsewhere `Probe.type`
+    go to              `symbol`: the name in the tree of the declaration, the file, the nodes
+    go to its type     the declaration that `type` or `Probe.type` names
+    signature help     `type` of the name that is called, else `Probe.type` of what is; decl
+                       has the parameters' names, tree the argument with the cursor
+    completion         after a dot `Probe.type` of what stands before it; for a value
+                       `Probe.locals`, and `Probe.wants` puts what fits first. What members and
+                       outer names there are is looked up as a name written there would be, so
+                       only names that resolve are offered. Node paths, files and signals'
+                       names in strings: the view's facts
+    quick fixes        the arguments of the `Diag`, `also` and tree (§7.1.3): the cases missing in
+                       a `match`, a conversion between the two types, `get_node_or_null`,
+                       `@reflect`. For a missing type `locals` or decl. A type is written so
+                       that it resolves to itself at that place
+
+Not from here:
+
+    outline, folding, format     tree
+    debugger                     the `CoreK.Loc` of each step and the names of the
+                                 variables, which the artifact has; an expression to watch
+                                 is a piece of its own
+    migration                    what it asks stays in Lean (`Migrate.Fact`)
+
+Nothing asks for the conversions that were put in, for the scopes, or for what flow
+has shown at a place without a name, so they are not kept.
 -/
 
 namespace Out

@@ -17,9 +17,9 @@ sys.path.insert(0, str(ROOT / "tests"))
 from spec_rules import rules  # noqa: E402
 
 PENDING = ROOT / "tests" / "core-e" / "pending"
-STATES = ("static", "runs", "row", "form", "outside", "open")
+STATES = ("static", "runs", "row", "form", "outside")
 # What a ROWS column may name beside rows of library.e: types, and tables and marks of Σ.
-WORDS = re.compile(r"TyNode|record|enum|interface|sum|field|make|type|value|view|borrow|inst|impl|units|pres|wpres|bounds|baseArgs|typeParams|version|class|contract|implements|Answer|Reason|CancelReason|&A|Type\[|Unowned\[")
+WORDS = re.compile(r"TyNode|catalogue\.py|record|enum|interface|sum|field|make|type|value|view|borrow|inst|impl|units|pres|wpres|bounds|baseArgs|typeParams|version|class|contract|implements|Answer|Reason|CancelReason|&A|Type\[|Unowned\[")
 # An operation's text in a program, for each new form.
 FORMS = {name: re.compile(rf"op\[{text}") for name, text in {
     "make": "make ", "field": "field ", "borrow": "borrow]", "type": "type ", "dispatch": "dispatch ", "value": "value]",

@@ -30,6 +30,8 @@ The named types without a declaration, beside the language's own (`int`,
 - `Signal[P]`: a signal with signature, `P` the product of its parameters:
   `Signal[()]`, `Signal[int]`, `Signal[(x: int, y: int)]`. `Signal` is the bare one;
 - `Task[R]`, `Settled[R]`, `Ticket[A]`: `()` stands for `void` in an argument;
+- `Seg[C]`: the arguments of a variadic tail, any number of `C`s that `make`
+  puts together and nothing changes. It carries a holding;
 - `Type[T]`: the run-time description of type `T`, by which code with type
   parameters handles values of them (§8.2.2: passed as an input, never read
   off a value's layout). It carries no holding;
@@ -290,7 +292,8 @@ unit (`Program.units`), or of a slot.
 An entry with type parameters takes one input `Type[X]` for each, after its
 `Ctx`. An entry whose parameters may be left out takes them as one value of
 the sum `Args[G]` (§8.2.1): the tag `Aj` carries the first `j` of them, and the
-last tag also the `Array[C]` of a variadic tail, which the caller makes new.
+last tag also the `Seg[C]` of a variadic tail, of which the entry makes its
+array.
 The entry starts with a `case` on it, whose arms evaluate the defaults that
 are missing. -/
 structure Contract where

@@ -14,9 +14,8 @@ request value.drop[Damageable](Damageable) take [0] yields releases { done() }
 call direct pre depthOk(@rt.depth()) else CallDepth
 contract slot.Damageable.hit(Ctx, Unowned[Damageable], { A0(), A1(int) }) -> (int) slot delta 1 pre @rt.binding_live.Damageable(#1) else BindingTerminated { ok fault stop }
 contract script.A.Enemy.hit(Ctx, script.A.Enemy, { A0(), A1(int), A2(int, bool) }) -> (int) delta 1 { ok fault stop }
-contract script.A.Enemy.impl.hit(Ctx, script.A.Enemy, { A0(), A1(int) }) -> (int) delta 0 { ok fault stop }
 contract script.A.strike(Ctx, Damageable) -> (int) delta 1 { ok fault stop }
-impl script.A.Enemy: slot.Damageable.hit = script.A.Enemy.impl.hit
+impl script.A.Enemy: slot.Damageable.hit = script.A.Enemy.hit
 
 script.A.Enemy.hit(ctx: Ctx, self: script.A.Enemy, args: { A0(), A1(int), A2(int, bool) }) -> (int) {
     let (amount_0, crit_0) = case args {
@@ -36,13 +35,6 @@ script.A.Enemy.hit(ctx: Ctx, self: script.A.Enemy, args: { A0(), A1(int), A2(int
             op[load member.script.A.Enemy.hp](self) @L5_9_11
         })
     )
-}
-
-script.A.Enemy.impl.hit(ctx: Ctx, self: script.A.Enemy, args: { A0(), A1(int) }) -> (int) {
-    op[direct script.A.Enemy.hit](ctx, self, case args {
-        A0() -> op[make { A0(), A1(int), A2(int, bool) } A0]() @ℓ
-        A1(a_0) -> op[make { A0(), A1(int), A2(int, bool) } A1](a_0) @ℓ
-    }) @ℓ
 }
 
 script.A.strike(ctx: Ctx, d: Damageable) -> (int) {
