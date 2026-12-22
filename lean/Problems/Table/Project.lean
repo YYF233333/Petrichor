@@ -41,7 +41,7 @@ def methodOpt (qs : List Ty) (t : Ty := .void) : Member :=
 def prop (t : Ty) (write := true) (pub := true) : Member :=
   ⟨pub, .prop t (if write then some t else none)⟩
 
-/-- Interfaces 200 to 212 and classes 220 to 224 for the tests of 03:42-46. -/
+/-- Interfaces 200 to 216 and classes 220 to 224 for the tests of 03:42-46. -/
 abbrev Itf (n : UInt32) : Ty := .iface (did n) []
 def members : OwnerRef → List (NameId × Member)
   -- f() and f(x: int)
@@ -66,12 +66,16 @@ def members : OwnerRef → List (NameId × Member)
   | .cls (.script ⟨1, 221⟩) => [(2, prop int true false)]
   | .cls (.script ⟨1, 222⟩) => [(1, method [int])]
   | .cls (.engine 40) => [(1, ⟨true, .method ⟨[], ⟨false, [], [], none, .void⟩⟩ true⟩)]
-  | .cls (.script ⟨1, 10⟩) => [(50, ⟨true, .other⟩), (51, prop int)]
-  -- `Button` has a property `text: String`
-  | .cls (.engine 7) => [(50, ⟨true, .other⟩), (51, prop str)]
   | .iface ⟨1, 211⟩ => [(51, prop int)]
   | .iface ⟨1, 212⟩ => [(51, prop str)]
-  | _ => []
+  -- f[U: Button]() -> Resource and f[U: I]() -> Resource
+  | .iface ⟨1, 213⟩ => [(52, generic1 (did 84) [.cls ⟨.engine 7, []⟩] [] Res)]
+  | .iface ⟨1, 214⟩ => [(52, generic1 (did 85) [.iface ⟨did 20, []⟩] [] Res)]
+  -- f[U](x: int, other: Cell[U]) -> bool
+  | .iface ⟨1, 215⟩ => [(52, generic1 (did 86) [] [int, Cell (pOf (did 86) 0)] bool)]
+  -- f[U: Node]() -> Node2D
+  | .iface ⟨1, 216⟩ => [(52, generic1 (did 87) isNode [] Node2D)]
+  | o => (H.memberNames o).filterMap fun n => (H.member? o n).map (n, ·)
 
 /-- `struct Wide_i: var a: Wide_(i+1); var b: Wide_(i+1)`, 40 deep. A search
 that forgets what it has seen takes 2^40 steps. -/
@@ -103,7 +107,7 @@ def G : Hier := { H with
     | c => H.cls? c
   iface? := fun
     | ⟨1, 232⟩ => some { typeParams := [par (did 232) 0], depth := 0 }
-    | ⟨1, n⟩ => if 200 ≤ n ∧ n ≤ 212 then some { depth := 0 } else H.iface? ⟨1, n⟩
+    | ⟨1, n⟩ => if 200 ≤ n ∧ n ≤ 216 then some { depth := 0 } else H.iface? ⟨1, n⟩
     | _ => none
   struct? := fun
     | ⟨2, i⟩ =>

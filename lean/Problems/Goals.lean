@@ -11,8 +11,8 @@ import Migrate.Check
 
 /-
 What the functions of the type layer and of the migration have to satisfy. A
-goal that builds on functions of another problem takes their goals as
-premises, so the problems can be solved at the same time.
+goal that builds on functions of a problem that is not solved yet takes their
+goals as premises.
 -/
 
 namespace Problems
@@ -35,48 +35,45 @@ def FiniteGoal : Prop :=
 /-! ## P43: constraints, methods, object types -/
 
 def SatisfiesGoal : Prop :=
-  SubGoal → HasGoal → ∀ H, Shaped H → ∀ Δ ps args, (∀ a ∈ args, ShapedTy H Δ a) →
+  ∀ H, Shaped H → ∀ Δ ps args, (∀ a ∈ args, ShapedTy H Δ a) →
     (satisfies H Δ ps args = true ↔ Satisfies H Δ ps args)
 
 def ReplacesGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → ∀ H, Shaped H → ∀ Δ F G,
-    replaces H Δ F G = true ↔ Replaces H Δ F G
+  ∀ H, Shaped H → ∀ Δ F G, replaces H Δ F G = true ↔ Replaces H Δ F G
 
 def FulfilsGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → ∀ H, Shaped H → ∀ Δ m r,
-    fulfils H Δ m r = true ↔ Fulfils H Δ m r
+  ∀ H, Shaped H → ∀ Δ m r, fulfils H Δ m r = true ↔ Fulfils H Δ m r
 
 def HasUpperGoal : Prop :=
-  SubGoal → ∀ H, Shaped H → ∀ Δ ts, hasUpper H Δ ts = true ↔ HasUpper H Δ ts
+  ∀ H, Shaped H → ∀ Δ ts, hasUpper H Δ ts = true ↔ HasUpper H Δ ts
 
 def HasLowerGoal : Prop :=
-  SubGoal → ∀ H, Shaped H → ∀ Δ ts, hasLower H Δ ts = true ↔ HasLower H Δ ts
+  ∀ H, Shaped H → ∀ Δ ts, hasLower H Δ ts = true ↔ HasLower H Δ ts
 
 def CanMeetGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → ∀ H, Shaped H → ∀ Δ s t,
-    canMeet H Δ s t = true ↔ CanMeet H Δ s t
+  ∀ H, Shaped H → ∀ Δ s t, canMeet H Δ s t = true ↔ CanMeet H Δ s t
 
 /-! ## P44: conversion, comparison, `as` -/
 
 def ConvGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → ∀ H, Shaped H → ∀ Δ o s t k, (s ≠ .void → ShapedTy H Δ s) →
+  ∀ H, Shaped H → ∀ Δ o s t k, (s ≠ .void → ShapedTy H Δ s) →
     (conv H Δ o s t = some k ↔ Conv H Δ o s t k)
 
 def EqableGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → ∀ H, Shaped H → ∀ Δ o o' s t, (s ≠ .void → ShapedTy H Δ s) →
-    (t ≠ .void → ShapedTy H Δ t) → (eqable H Δ o o' s t = true ↔ Eqable H Δ o o' s t)
+  ∀ H, Shaped H → ∀ Δ o o' s t, (s ≠ .void → ShapedTy H Δ s) → (t ≠ .void → ShapedTy H Δ t) →
+    (eqable H Δ o o' s t = true ↔ Eqable H Δ o o' s t)
 
 def OrderableGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → ∀ H, Shaped H → ∀ Δ s t, (s ≠ .void → ShapedTy H Δ s) →
+  ∀ H, Shaped H → ∀ Δ s t, (s ≠ .void → ShapedTy H Δ s) →
     (orderable H Δ s t = true ↔ Orderable H Δ s t)
 
 def EncodesGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → ∀ H, Shaped H → ∀ Δ o t, (t ≠ .void → ShapedTy H Δ t) →
+  ∀ H, Shaped H → ∀ Δ o t, (t ≠ .void → ShapedTy H Δ t) →
     (encodes H Δ o t = true ↔ Encodes H Δ o t)
 
 def CastsToGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → CanMeetGoal → ∀ H, Shaped H → ∀ Δ s t r, ShapedTy H Δ s →
-    ShapedTy H Δ t → (castsTo H Δ s t = some r ↔ CastsTo H Δ s t r)
+  CanMeetGoal → ∀ H, Shaped H → ∀ Δ s t r, ShapedTy H Δ s → ShapedTy H Δ t →
+    (castsTo H Δ s t = some r ↔ CastsTo H Δ s t r)
 
 /-- A conversion that a generic body makes, every instance makes too
 (02:315), if by another rule: `X ⇒ Variant` at `X = Variant` changes
@@ -88,12 +85,12 @@ def ConvSubstGoal : Prop :=
 /-! ## P45: common types -/
 
 def FitsGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → ConvGoal → ∀ H, Shaped H → ∀ Δ g t, ShapedEnv H Δ →
-    ShapedSrc H Δ g → (fits H Δ g t = true ↔ Fits H Δ g t)
+  ConvGoal → ∀ H, Shaped H → ∀ Δ g t, ShapedEnv H Δ → ShapedSrc H Δ g →
+    (fits H Δ g t = true ↔ Fits H Δ g t)
 
 def CommonGoal : Prop :=
-  SubGoal → KeepsGoal → HasGoal → ConvGoal → ∀ H, Shaped H → ∀ Δ gs t, ShapedEnv H Δ →
-    (∀ g ∈ gs, ShapedSrc H Δ g) → (common H Δ gs = some t ↔ Common H Δ gs t)
+  ConvGoal → ∀ H, Shaped H → ∀ Δ gs t, ShapedEnv H Δ → (∀ g ∈ gs, ShapedSrc H Δ g) →
+    (common H Δ gs = some t ↔ Common H Δ gs t)
 
 /-! ## P46: shape -/
 
@@ -107,10 +104,10 @@ def ShapedEnumGoal : Prop := ∀ H e, shapedEnum H e = true ↔ ShapedEnum H e
 /-! ## P49: constraints -/
 
 def WfTyGoal : Prop :=
-  ShapedTyGoal → SubGoal → HasGoal → SatisfiesGoal → ∀ H, Shaped H → ∀ Δ t, wfTy H Δ t = true ↔ WfTy H Δ t
+  SatisfiesGoal → ∀ H, Shaped H → ∀ Δ t, wfTy H Δ t = true ↔ WfTy H Δ t
 
 def WfEnvGoal : Prop :=
-  ShapedTyGoal → ShapedEnvGoal → SubGoal → KeepsGoal → HasGoal → SatisfiesGoal → CanMeetGoal → ∀ H, Shaped H → ∀ Δ,
+  SatisfiesGoal → CanMeetGoal → ∀ H, Shaped H → ∀ Δ,
     wfEnv H Δ = true ↔ WfEnv H Δ
 
 /-! ## P47, P48: the migration -/
