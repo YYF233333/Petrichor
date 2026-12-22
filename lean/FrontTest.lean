@@ -464,28 +464,40 @@ def decls : List (DeclId × Decl) :=
    (rest 6, cls "Under"),
    (rest 7, { Sample.decl .const (rest 6) "h" with init := true }),
    (rest 8, cls "Typed"),
-   (rest 9, { Sample.decl .var (rest 8) "y" with typed := true })]
+   (rest 9, { Sample.decl .var (rest 8) "y" with typed := true }),
+   (rest 10, cls "Stock"),
+   (rest 11, { Sample.decl .const (rest 10) "Item" with init := true }),
+   (rest 12, { cls "Holds" with typeParams := [nameOf "T"] }),
+   (rest 13, { Sample.decl .const (rest 12) "E" with typed := true, init := true }),
+   (rest 14, cls "Twin"),
+   (rest 15, { Sample.decl .const (rest 14) "Item" with init := true })]
 
 def project : Project where
   name := "names"
   paths := ["", "res://main.pet"]
   decls := decls
   answers := fun
-    -- The prelude, `Main` and four classes in it.
-    | .counts => ⟨8, 4⟩
+    -- The prelude, `Main` and seven classes in it.
+    | .counts => ⟨16, 4⟩
     | .global m => if m = nameOf "Main" then [.decl main] else if m = nameOf "Base" then [] else Sample.facts decls (.global m)
     | f => Sample.facts decls f
-  extends_ := [(main, n "PackedScene"), (rest 6, ap "Stack" ["E"]), (rest 8, ap "Plain" ["E"])]
+  extends_ := [(main, n "PackedScene"), (rest 6, ap "Stack" ["E"]), (rest 8, ap "Plain" ["E"]),
+    -- By a constant that the class declares itself. In `Twin` it means `E` here, and
+    -- elsewhere the constant that `Holds` has under that name.
+    (rest 10, ap "Plain" ["Item"]), (rest 14, ap "Holds" ["Item"])]
   lists := []
-  bounds := [stack, rest 3, rest 6, rest 8].map (·, [[]])
-  aliases := aliases.zipIdx.map (fun ((_, w), i) => (decl (1 + i), w)) ++ [rest 2, rest 4, rest 7].map (·, n "E")
-  written := [((message, .value), n "String"), ((rest 1, .value), n "int"), ((rest 5, .value), n "g"),
+  bounds := [stack, rest 3, rest 6, rest 8, rest 10, rest 12, rest 14].map (·, [[]])
+  aliases := aliases.zipIdx.map (fun ((_, w), i) => (decl (1 + i), w)) ++
+    [rest 2, rest 4, rest 7, rest 11, rest 15].map (·, n "E")
+  written := [((message, .value), n "String"), ((rest 1, .value), n "int"), ((rest 13, .value), n "int"), ((rest 5, .value), n "g"),
       ((rest 9, .value), n "g")] ++
     types.zipIdx.map fun ((w, _), i) => ((decl (vars + i), .value), w)
   -- `g` and `h` are the constant 1, and not the type parameter.
-  infer := [rest 2, rest 7].map fun d => ((d, .value), fun v => match v.item (.alias d none) with
-    | .value => v.item (.type (rest 1) .value)
-    | _ => none)
+  infer := [(rest 2, rest 1), (rest 7, rest 1), (rest 15, rest 13)].map fun (d, e) =>
+    ((d, .value), fun v => match v.item (.alias d none) with
+      | .value => v.item (.type e .value)
+      | _ => none)
+  twice := [(rest 14, .item (.alias (rest 15) (some (rest 14))))]
   shows := [((rest 2, .value), some "int"), ((rest 5, .value), some "E"), ((rest 7, .value), some "int"),
       ((rest 9, .value), some "E")] ++
     types.zipIdx.map fun ((_, t), i) => ((decl (vars + i), .value), t)

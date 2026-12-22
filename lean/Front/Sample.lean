@@ -67,7 +67,7 @@ def names : List String :=
     "INTERNAL_MODE_DISABLED", "INTERNAL_MODE_FRONT", "INTERNAL_MODE_BACK", "from", "x", "y", "gone"] ++
   -- Of the project `names`.
   ["Scene", "NodeScene", "List", "Table", "Ages", "Outcome", "Loaded", "Job", "Wait", "Settle", "Ended", "Call", "Sig",
-    "Any", "E", "g", "h", "Plain", "Under", "Typed"] ++ (List.range 43).map (s!"v{·}")
+    "Any", "E", "g", "h", "Plain", "Under", "Typed", "Stock", "Holds", "Twin"] ++ (List.range 43).map (s!"v{·}")
 
 /-- `_0`, `_1`, ... have numbers from here on. -/
 def positions : Nat := 1000000

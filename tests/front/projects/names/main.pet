@@ -74,3 +74,12 @@ class Under[E] extends Stack[E]:
 
 class Typed[E] extends Plain[E]:
 	var y: g
+
+class Stock[E] extends Plain[Item]:
+	const Item = E
+
+class Holds[T]:
+	const E: int = 1
+
+class Twin[E] extends Holds[Item]:
+	const Item = E
