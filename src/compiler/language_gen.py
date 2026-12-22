@@ -23,17 +23,25 @@ import sys
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "src"))
+sys.path.insert(0, str(REPO / "src/compiler/body"))
 import fresh
+import gen_library
 
 SCRIPT = "src/compiler/language_gen.py"
 METHODS = "tests/core-e/pending/methods.txt"
+LIBRARY = "tests/core-e/pending/library.e"
 
 BASIC = {"int": "int", "float": "float", "bool": "bool", "String": "string", "StringName": "stringName",
-         "NodePath": "nodePath", "Vector2": "vector2", "Vector2i": "vector2i", "PackedByteArray": "packedByteArray",
-         "PackedInt32Array": "packedInt32Array", "Array": "bareArray", "Dictionary": "bareDict",
-         "Callable": "bareCallable", "Signal": "bareSignal"}
+         "NodePath": "nodePath", "Vector2": "vector2", "Vector2i": "vector2i", "Vector3": "vector3", "Vector4": "vector4",
+         "Color": "color", "Array": "bareArray", "Dictionary": "bareDict", "Callable": "bareCallable",
+         "Signal": "bareSignal"}
+# The packed arrays, with the type of their items.
+PACKED = {"PackedByteArray": "int", "PackedInt32Array": "int", "PackedInt64Array": "int", "PackedFloat32Array": "float",
+          "PackedFloat64Array": "float", "PackedStringArray": "String", "PackedVector2Array": "Vector2",
+          "PackedVector3Array": "Vector3", "PackedVector4Array": "Vector4", "PackedColorArray": "Color"}
+BASIC |= {name: name[0].lower() + name[1:] for name in PACKED}
 HOST = {"Object", "WeakRef", "Node", "Resource", "Error", "ConversionError"}
-VARS = ["R", "T", "K", "V", "E", "U", "S", "F", "P", "J", "C", "A", "B", "X"]
+VARS = ["R", "T", "K", "V", "E", "U", "S", "F", "P", "J", "C", "A", "B", "X", "Y"]
 
 
 class Unread(Exception):
@@ -141,6 +149,10 @@ def forms_op(lx):
 
 def forms(source):
     """The forms of a line: (kind, receiver, name, parameters)."""
+    if source.startswith("Dictionary.has("):
+        raise Unread("three forms with one result")
+    if source == "P(Array)":
+        raise Unread("a bare array where the row takes one of items")
     lx, out, recv = Lexer(source), [], None
     if lx.eat("op"):
         name = ""
@@ -181,9 +193,10 @@ def forms(source):
             if not re.fullmatch(r"[A-Za-z_][\w.]*", tok):
                 raise Unread(f"form at `{tok}`")
             if "." in tok:
-                recv, name = ("static", tok.split(".")[0]), tok.split(".")[1]
-                if tok.count(".") > 1:
+                owner, name = tok.split(".", 1)
+                if "." in name:
                     raise Unread(f"form at `{tok}`")
+                recv = ("var", owner) if owner in VARS else ("basic", owner) if owner in BASIC else ("static", owner)
             else:
                 name = tok
         lx.want("(")
@@ -357,6 +370,8 @@ BY_HAND = {
     "{a: b}": LITERAL,
     "Dictionary[k]": INDEX,
     "Dictionary[k] = v, set(Variant, Variant)": INDEX,
+    "Dictionary.has(Variant), get(Variant), erase(Variant)": WORDS,
+    "P(Array)": WORDS,
     "P[i]": INDEX,
     "P[i] = v": INDEX,
     "P.get(int)": AS,
@@ -410,6 +425,356 @@ def sort(path):
     return ours, by_hand, wrong
 
 
+
+# ---- The table -------------------------------------------------------------------------
+
+def library():
+    """Of each row of the library: how many types it takes, and which abilities its
+    entries ask for, by the types of their operands."""
+    rows = [gen_library.Row(l) for l in (REPO / LIBRARY).read_text(encoding="utf-8").splitlines()
+            if re.match(r"(prim|storage|request|contract) ", l)]
+    families = {r.name: r for r in rows if r.kind == "storage"}
+    make = {"storage": gen_library.family, "prim": gen_library.prim, "request": gen_library.request,
+            "contract": gen_library.contract}
+    out = {}
+    for row in rows:
+        if row.name in gen_library.BY_HAND:
+            continue
+        text = make[row.kind](row, families)
+        letters = re.search(rf"def {row.lean_name()} \(N : Names\)(?: \((.*?) : Ty\))?", text)[1]
+        bounds = [(x.split(":")[0].strip(), c.strip()) for x in row.types if ":" in x for c in x.split(":")[1].split("&")]
+        operands = [p.lstrip("&") for p in row.params if p != "Ctx" and not p.startswith("Type[")]
+        gives = re.search(rf"def {row.lean_name()} .*? : Row \[.*\] (.*) :=", text)[1]
+        out[row.name] = (len((letters or "").split()), bounds, operands, gives != ".void")
+    return out
+
+
+def variables(t):
+    if t[0] == "var":
+        return [t[1]]
+    out = []
+    for part in t[1:]:
+        for u in part if isinstance(part, list) else [part] if isinstance(part, tuple) else []:
+            out += variables(u)
+    return out
+
+
+def lean(t):
+    """The type as a term of `Ty`."""
+    head, *args = t
+    if head == "var":
+        return args[0]
+    if head == "basic":
+        return f"(.builtin .{BASIC[args[0]]})"
+    if head == "host":
+        return f"(.cls (.engine Front.Word.{args[0]}) [])"
+    if head in ("variant", "void"):
+        return "." + head
+    if head == "func":
+        return f"(Ty.mkFunc false [{', '.join(map(lean, args[0]))}] [] none {lean(args[1])})"
+    name = {"Option": "option", "Array": "array", "Dictionary": "dict", "Result": "result", "Task": "task",
+            "Settled": "settled"}[head]
+    return f"(.{name} {' '.join(map(lean, args))})"
+
+
+def match_type(pattern, t, found):
+    """The types in `t` for the letters of the library's `pattern`."""
+    if pattern[0] == "var":
+        found.setdefault(pattern[1], t)
+    elif pattern[0] == t[0]:
+        for p, u in zip(pattern[1:], t[1:]):
+            for a, b in zip(p, u) if isinstance(p, list) else [(p, u)]:
+                if isinstance(a, tuple):
+                    match_type(a, b, found)
+
+
+# The arms of a `case` in the order of the type.
+TAGS = {"None": ("option", ["None", "Some"]), "Some": ("option", ["None", "Some"]), "Ok": ("result", ["Ok", "Err"]),
+        "Err": ("result", ["Ok", "Err"]), "true": ("bool", ["false", "true"]), "false": ("bool", ["false", "true"])}
+SIZES = {"Array": "array.size", "Dictionary": "dict.size", "var": "packed.size"}
+
+
+# The rows that change a packed array, which has no `ReadOnly`.
+PACKED_WRITES = {"packed.push", "packed.insert", "packed.remove", "packed.resize"}
+
+
+class Entry:
+    def __init__(self, source, kind, recv, name, params, result, code, faults, rows):
+        self.source, self.kind, self.recv, self.name, self.params = source, kind, recv, name, params
+        self.result, self.code, self.rows = result, code, rows
+        self.faults = [] if faults == "-" else faults.split()
+        self.types = [t for t, _ in params]
+        every = ([recv] if recv else []) + self.types + [result]
+        # `P` is a packed array and `T` the type of its items, which its own type settles.
+        packed = ["P", "T"] if recv == ("var", "P") else []
+        self.vars = list(dict.fromkeys(packed + [v for t in every for v in variables(t)]))
+        self.least = sum(1 for _, d in params if d is None)
+        self.asks = self.find_asks()
+        self.changes = "ReadOnly" in self.faults or bool(PACKED_WRITES & self.called(code))
+
+    def operand(self, i):
+        return ([self.recv] if self.recv else []) + self.types if i is None else self.operand(None)[i]
+
+    def called(self, e):
+        out = {e[1]} if e[0] in ("ask", "direct", "load", "prim") else set()
+        for part in e[1:]:
+            for x in part if isinstance(part, list) else [part]:
+                if isinstance(x, tuple) and x and isinstance(x[0], str):
+                    if len(x) == 3 and x[0] in TAGS and isinstance(x[1], list):
+                        out |= self.called(x[2])
+                    elif x[0] in ("arg", "index", "lit", "copy", "raise", "make", "case", "ask", "direct", "load", "value",
+                                  "prim", "bound", "seq"):
+                        out |= self.called(x)
+        return out
+
+    def find_asks(self):
+        out = []
+
+        def walk(e):
+            if e[0] == "direct" and e[1] in self.rows:
+                _, bounds, operands, _ = self.rows[e[1]]
+                found = {}
+                for p, a in zip(operands, e[2]):
+                    if a[0] == "arg":
+                        match_type(type_(Lexer(p)), self.operand(a[1]), found)
+                for letter, ability in bounds:
+                    v = found[letter]
+                    if v[0] != "var":
+                        raise Unread(f"{ability} is asked of {v}")
+                    out.append(f".has {self.vars.index(v[1])} .{ability[0].lower() + ability[1:]}")
+            for part in e[1:]:
+                for x in part if isinstance(part, list) else [part]:
+                    if isinstance(x, tuple) and x and x[0] in ("copy", "case", "ask", "direct", "load", "value", "prim", "seq", "make"):
+                        walk(x)
+                    elif isinstance(x, tuple) and len(x) == 3 and x[0] in TAGS:
+                        walk(x[2])
+        walk(self.code)
+        if self.kind == "op" and self.name == "in" and self.types[1][0] == "Array":
+            out.append(".equals 0 1")
+        if not self.recv or self.recv == ("var", "P"):
+            return out
+        # A variable that neither the receiver nor the result nor a function names is that
+        # of an argument which only meets the items of the receiver.
+        given = variables(self.recv) if self.recv else []
+        inside = given + variables(self.result) + [v for t in self.types if t[0] == "func" for v in variables(t)]
+        items = given[-1:] * 2 if len(given) < 2 else given
+        for t in self.types:
+            free = [v for v in variables(t) if v not in inside]
+            if t[0] == "var" and free:
+                out.append(f".equals {self.vars.index(t[1])} {self.vars.index(given[-1])}")
+            elif free:
+                pairs = zip(variables(t), items if len(free) == 2 else given[-1:])
+                out += [f".into {self.vars.index(a)} {self.vars.index(b)}" for a, b in pairs]
+        return list(dict.fromkeys(out))
+
+    # The code with `given` arguments. `depth` counts what the arms around have bound.
+    def term(self, e, given, bound):
+        first = 1 if self.recv else 0
+        t = lambda x, more=(): self.term(x, given, bound + list(more))
+        if e[0] == "arg":
+            if e[1] < first + given:
+                return f"(.arg {e[1]})"
+            return self.default(self.params[e[1] - first][1])
+        if e[0] == "bound":
+            return f"(.arg {first + given + len(bound) - 1 - bound[::-1].index(e[1])})"
+        if e[0] == "index":
+            return self.row("indexFrom", [t(("arg", 1)), self.default("size()")])
+        if e[0] == "lit":
+            return f"(.bool {e[1]})" if e[1] in ("true", "false") else f"(.int ({e[1]}))"
+        if e[0] == "copy":
+            return t(e[1])  # A place that keeps a value gets a copy from the writer.
+        if e[0] == "seq":
+            return f"(.seq {t(e[1])} {t(e[2])})"
+        if e[0] == "value":
+            f, *args = e[1]
+            return f"(.call {t(f)} {self.cons([t(a) for a in args])})"
+        if e[0] == "make":
+            return f"(.row make{e[1]} {self.cons([t(a) for a in e[2]])})"
+        if e[0] in ("ask", "direct", "load", "prim"):
+            return self.row(e[1], [t(a) for a in e[2]])
+        if e[0] == "case" and e[1][0] == "arg" and e[1][1] >= first + given:
+            chosen = self.params[e[1][1] - first][1]  # A default decides it.
+            return next(t(body) for tag, _, body in e[2] if tag == chosen)
+        if e[0] == "case":
+            kind, order = TAGS[e[2][0][0]]
+            arms = {tag: (xs, body) for tag, xs, body in e[2]}
+            out = ".nil"
+            for tag in reversed(order):
+                xs, body = arms[tag]
+                if body[0] == "raise":
+                    fault = body[1] if len(body) == 2 else self.faults[0]
+                    text = f"With \"{fault}\" {t(body[2], xs)}" if len(body) == 3 else f" \"{fault}\""
+                    out = f"(.raise{text} {out})"
+                else:
+                    out = f"(.cons {t(body, xs)} {out})"
+            return f"(.case {t(e[1])} (fun _ => .{kind}) {out})"
+        raise Unread(f"no term for {e[0]}")
+
+    def cons(self, items):
+        out = ".nil"
+        for x in reversed(items):
+            out = f"(.cons {x} {out})"
+        return out
+
+    def row(self, name, args):
+        if name in self.rows:
+            types = " _" * self.rows[name][0]
+            f = f"(Library.{re.sub(r'[^A-Za-z0-9_]', '_', name)} ·{types})" if types else f"Library.{re.sub(r'[^A-Za-z0-9_]', '_', name)}"
+        elif re.fullmatch(r"[a-z]\w*", name):
+            f = f"(core .{name})"
+        else:
+            raise Unread(f"the library has no {name}")
+        return f"(.row {f} {self.cons(args)})"
+
+    def default(self, d):
+        if d == "size()":
+            return self.row(SIZES[self.recv[0]], ["(.arg 0)"])
+        return f"(.bool {d})" if d in ("true", "false") else f"(.int ({d}))"
+
+    def owner(self):
+        return {"Option": "option", "Result": "result", "Array": "array", "Dictionary": "dict", "var": "packed",
+                "basic": "text"}[self.recv[0]]
+
+    def lean_name(self):
+        if self.kind == "op":
+            kinds = [{"basic": t[-1], "host": t[-1], "var": "T", "variant": "Variant"}.get(t[0], t[0]) for t in self.types]
+            return "_".join([OPS[self.name], *kinds])
+        return f"{self.owner()}_{self.name}" if self.recv else self.name
+
+    def definition(self, name):
+        vs = f"[{', '.join(self.vars)}]"
+        fun = lambda body, other: f"fun _ => {body}" if not self.vars else f"fun | {vs} => {body} | _ => {other}"
+        lines = [f"/-- `{self.source}` -/", f"def {name} : Entry where"]
+        if self.vars:
+            lines.append(f"  vars := {len(self.vars)}")
+        if self.recv:
+            known = variables(self.recv)
+            if self.recv[0] == "var":
+                lines.append("  known := fun | t@(.builtin b) => b.elem?.map fun u => [t, .builtin u] | _ => none")
+            else:
+                lines.append(f"  known := fun | {lean(self.recv)[1:-1]} => some [{', '.join(known)}] | _ => none")
+            lines.append(f"  receiver := {fun('[' + lean(self.recv) + ']', '[]')}")
+        lines.append(f"  params := {fun('[' + ', '.join(map(lean, self.types)) + ']', '[]')}")
+        lines += [f"  least := {self.least}", f"  result := {fun(lean(self.result), '.void')}"]
+        if self.asks:
+            lines.append(f"  asks := [{', '.join(self.asks)}]")
+        if self.changes:
+            lines.append("  changes := true")
+        # What a row gives beside, such as the items that `clear` has taken out, goes when
+        # the statement ends.
+        drops = self.result == ("void",) and self.code[0] in ("ask", "direct") and self.rows[self.code[1]][3]
+        lines.append("  form := fun")
+        for given in range(self.least, len(self.params) + 1):
+            term = self.term(self.code, given, [])
+            lines.append(f"    | {vs}, {given} => some {f'(.seq {term} .unit)' if drops else term}")
+        lines.append("    | _, _ => none")
+        return "\n".join(lines)
+
+
+OPS = {"+": "add", "-": "subtract", "*": "multiply", "/": "divide", "%": "modulo", "**": "power", "&": "bitAnd", "|": "bitOr",
+       "^": "bitXor", "<<": "shiftLeft", ">>": "shiftRight", "==": "equal", "<": "less", "<=": "lessEqual", "in": "in_",
+       "and": "and", "or": "or", "not": "not", "~": "bitNot", "unary-": "negate", "unary+": "plus"}
+
+
+def spell_out(forms_, result):
+    """A form that takes a packed array as an argument, once for each kind of them."""
+    for (kind, recv, name, params), code_ in forms_:
+        if kind == "function" and (name == "P" or any(t == ("var", "P") for t, _ in params)):
+            for packed, item in PACKED.items():
+                put = {"P": ("basic", packed), "T": ("basic", item)}
+                yield (kind, recv, packed if name == "P" else name, [(put[t[1]] if t[0] == "var" else t, d) for t, d in params],
+                       put[result[1]] if result[0] == "var" else result, code_)
+        else:
+            yield kind, recv, name, params, result, code_
+
+
+def entries(ours):
+    """The entries of the lines read, by their names in Lean."""
+    rows, out = library(), {}
+    for n, source, faults, forms_, result, codes in ours:
+        for form in spell_out(zip(forms_, codes), result):
+            entry = Entry(source, *form, faults, rows)
+            base = entry.lean_name()
+            lean_name, i = base, 2
+            while lean_name in out:
+                lean_name, i = f"{base}_{i}", i + 1
+            out[lean_name] = entry
+    return out
+
+
+def lean_table(out, path):
+    """The module Language.Table: the entries, and by what they are looked up."""
+    methods, functions, plain, explicit = {}, {}, {1: [], 2: []}, {}
+    for name, e in out.items():
+        if e.kind == "op":
+            if all(t[0] == "basic" for t in e.types) and not e.vars:
+                plain[len(e.types)].append((OPS[e.name], [BASIC[t[1]] for t in e.types], name))
+        elif e.recv:
+            methods.setdefault(e.owner(), {}).setdefault(e.name, []).append(name)
+        elif e.name in PACKED:
+            explicit.setdefault(BASIC[e.name], []).append(name)
+        else:
+            functions.setdefault(e.name, []).append(name)
+
+    def by_word(names):
+        rows = ",\n    ".join(f"(Front.Word.«{w}», [{', '.join(es)}])" for w, es in names.items())
+        return f"byWord [\n    {rows}]"
+
+    definitions = "\n\n".join(e.definition(name) for name, e in out.items())
+    owners = "\n\n".join(f"/-- By the number of the name. -/\ndef {owner}Methods : Array (List Entry) := {by_word(names)}"
+                         for owner, names in methods.items())
+    unary = "\n".join(f"  | .{op}, .{a} => some {name}" for op, (a,), name in plain[1])
+    binary = "\n".join(f"  | .{op}, .{a}, .{b} => some {name}" for op, (a, b), name in plain[2])
+    new = "\n".join(f"  | .{p} => [{', '.join(names)}]" for p, names in explicit.items())
+    every = ",\n    ".join(f"(\"{name}\", [{', '.join(chr(34) + f + chr(34) for f in e.faults)}], {name})" for name, e in out.items())
+    return f"""import Front.Check.Entry
+import Language.Words
+import Library
+import SyntaxKinds
+
+/-
+Written by {SCRIPT}, whose head says what is here. Do not edit.
+-/
+
+{fresh.lean_check(REPO, SCRIPT, [METHODS, LIBRARY], path)}
+set_option linter.unusedVariables false
+
+namespace Check.Builtin.Table
+open Types SyntaxKinds
+
+{definitions}
+
+/-! ## Lookups -/
+
+def byWord (rows : List (UInt32 × List Entry)) : Array (List Entry) :=
+  rows.foldl (fun a (w, es) => a.set! w.toNat es) (Array.replicate Front.words.size [])
+
+{owners}
+
+def functions : Array (List Entry) := {by_word(functions)}
+
+/-- The operators whose two types say all. -/
+def binary : BinaryOp → Builtin → Builtin → Option Entry
+{binary}
+  | _, _, _ => none
+
+def unary : UnaryOp → Builtin → Option Entry
+{unary}
+  | _, _ => none
+
+/-- `PackedByteArray(...)`. -/
+def explicit : Builtin → List Entry
+{new}
+  | _ => []
+
+/-- Each with the program errors that methods.txt gives it. -/
+def all : List (String × List String × Entry) := [
+    {every}]
+
+end Check.Builtin.Table
+"""
+
+
 # Called by name, these go before every member of a class (§2.3 point 3, §3.5.3), and so do
 # the engine's functions, which are not here. The lines of other rules that have one:
 FUNCTIONS_ELSEWHERE = ["is_instance_of", "load", "preload"]
@@ -423,7 +788,7 @@ TYPES = ["void", "Variant", "Array", "Dictionary", "PackedScene", "Result", "Tas
          "PackedByteArray", "PackedInt32Array", "PackedInt64Array", "PackedFloat32Array", "PackedFloat64Array",
          "PackedStringArray", "PackedVector2Array", "PackedVector3Array", "PackedVector4Array", "PackedColorArray"]
 # Declarations and members that a rule speaks of.
-SPOKEN_OF = ["Object", "RefCounted", "Resource", "Node", "ConversionError", "CancelReason", "new", "_init",
+SPOKEN_OF = ["Object", "RefCounted", "Resource", "Node", "WeakRef", "Script", "ConversionError", "CancelReason", "new", "_init",
              "_static_init", "readonly"]
 # What methods.txt calls a method that a program declares.
 ANY = {"f", "m", "try_m"}
@@ -528,13 +893,15 @@ inline constexpr std::string_view LANGUAGE_WORDS[] = {{
 
 
 def generate(out_h, lean_dir):
-    _, _, wrong = sort(REPO / METHODS)
+    ours, _, wrong = sort(REPO / METHODS)
     if wrong:
         sys.exit("\n".join(wrong))
     out, functions, hidden = words(REPO / METHODS)
     path = pathlib.Path(lean_dir) / "Language/Words.lean"
     fresh.write(path, lean_words(out, functions, hidden, path.resolve()))
     fresh.write(out_h, cxx_words(out))
+    path = pathlib.Path(lean_dir) / "Language/Table.lean"
+    fresh.write(path, lean_table(entries(ours), path.resolve()))
 
 
 if __name__ == "__main__":

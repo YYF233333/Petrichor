@@ -204,7 +204,10 @@ def kindTy : CoreK.Kind → Ty
 def core (p : Prim) (_ : Names) : Row (p.sig.args.map kindTy) (kindTy p.sig.res) where
   name := .mkSimple p.name
   lent := List.range p.sig.args.length
-  op _ _ := pure (.prim p)
+  op _ _ := do
+    -- The request that raises what it checks for: `divInt` refuses a zero.
+    if let some c := p.pre then modify fun w => { w with tables := w.tables.raised c.fault }
+    return .prim p
 
 /-! Values of `Option` and `Result`, made of what they hold. -/
 section

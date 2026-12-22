@@ -145,7 +145,7 @@ def main (args : List String) : IO UInt32 := do
   if let ["check", src] := args then return ← checkFile src
   let mut total := 0
   let mut failed := 0
-  let trips := roundTrip parse print
+  let trips := roundTrip parse print (·.types)
   let groups : List (System.FilePath × (System.FilePath → IO Bool)) :=
     [(fixtureDir / "roundtrip", fun _ => pure true), (fixtureDir / "check" / "accept", accepts),
      (fixtureDir / "check" / "reject", rejects)]

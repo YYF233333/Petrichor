@@ -22,6 +22,7 @@ import Problems.Table.Cover
 import Problems.Table.Names
 import Problems.Table.Convert
 import Problems.Table.Forms
+import Problems.Table.Builtin
 
 /-
 The problems that are solved, and tables of examples for what has no problem. The
