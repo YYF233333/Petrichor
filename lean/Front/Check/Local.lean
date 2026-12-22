@@ -25,8 +25,8 @@ namespace Flow
 /-- The local `x` has another value, or its first. -/
 def give (f : Flow) (x : LocalId) (now : Now) (val : Option Any) : Flow :=
   match f with
-  | { live, now := old, vals, shown, kept } =>
-    { live, now := old.put x now ⟨unset, unset⟩, vals := vals.put x val none, shown, kept }
+  | { live, now := old, vals, shown, rest, kept } =>
+    { live, now := old.put x now ⟨unset, unset⟩, vals := vals.put x val none, shown, rest, kept }
 
 theorem give_at (f : Flow) (x : LocalId) (now : Now) (val : Option Any) (k : FlowKey) :
     (f.give x now val).at_ k = match k with
@@ -45,7 +45,7 @@ theorem Le.give {f g : Flow} (h : Le f g) (x : LocalId) {a b : Now} (e : ∀ i, 
   | held y => exact known_ite t (h (.held y)) i m
   | _ => exact h _ i m
 
-/-- Nothing is shown any more of the paths that `gone` names. -/
+/-- Nothing is said any more of the paths that `gone` names. -/
 def forget (f : Flow) (gone : Path → Bool) : Flow := { f with shown := f.shown.filter fun s => !gone s.path }
 
 theorem find_filter (l : List Seen) (gone : Path → Bool) (p : Path) :
@@ -58,7 +58,7 @@ theorem find_filter (l : List Seen) (gone : Path → Bool) (p : Path) :
 
 theorem forget_at (f : Flow) (gone : Path → Bool) (k : FlowKey) :
     (f.forget gone).at_ k = match k with
-      | .shown p => if gone p then .ok none else f.at_ (.shown p)
+      | .shown p => if gone p then f.rest else f.at_ (.shown p)
       | k => f.at_ k := by
   cases k with
   | shown p =>
@@ -69,7 +69,7 @@ theorem forget_at (f : Flow) (gone : Path → Bool) (k : FlowKey) :
 theorem Le.forget {f g : Flow} (h : Le f g) (gone : Path → Bool) : Le (f.forget gone) (g.forget gone) := fun k i m => by
   rw [forget_at] at m ⊢
   cases k with
-  | shown p => exact known_ite (fun _ e => e) (h (.shown p)) i m
+  | shown p => exact known_ite (h .rest) (h (.shown p)) i m
   | _ => exact h _ i m
 
 /-- A test has shown `what` of the path `p`. -/
@@ -98,6 +98,33 @@ theorem Le.show_ {f g : Flow} (h : Le f g) (p : Path) {a b : Known (Option Shown
   cases k with
   | shown q => exact known_ite e (h (.shown q)) i m
   | _ => exact h _ i m
+
+/-- A test has an error, and nobody knows what it shows, or of what. -/
+def doubt (f : Flow) (r : Reason) : Flow := { f with shown := [], rest := .error r }
+
+theorem doubt_at (f : Flow) (r : Reason) (k : FlowKey) :
+    (f.doubt r).at_ k = match k with
+      | .shown _ | .rest => .error r
+      | k => f.at_ k := by
+  cases k <;> rfl
+
+/-- What a test with an error shows, is no more than what one without it does. -/
+theorem Le.doubt {f g h : Flow} (l : Le f g) (r : Reason) (e : ∀ k, (∀ p, k ≠ .shown p) → k ≠ .rest → h.at_ k = g.at_ k) :
+    Le (f.doubt r) h := fun k i m => by
+  rw [doubt_at] at m
+  cases k with
+  | shown _ | rest => cases m
+  | _ => rw [e _ (by simp) (by simp)]; exact l _ i m
+
+theorem Le.unsure {f g : Flow} (l : Le f g) (p : Path) (r : Reason) (v : Option Any) : Le (f.show_ p (.error r) v) g := fun k i m => by
+  rw [show_at] at m
+  cases k with
+  | shown q =>
+    dsimp only at m
+    split at m
+    · cases m
+    · exact l _ i m
+  | _ => exact l _ i m
 
 /-- Other names for what the code holds beside the locals. -/
 @[inline] def holding (f : Flow) (kept : Array Kept) : Flow := { f with kept }
@@ -281,13 +308,13 @@ theorem truth_mono {s t : St} (l : St.Le s t) (n : UInt32) (f : Option Bool → 
 /-- The two ways of a condition: whether each can be taken, what it adds to the flow, and where the
 code has it. Nothing goes on behind them. -/
 @[inline] def _root_.Check.St.forks (s : St) (yes no : Way) (a b : Known Bool) (f g : Flow → Flow)
-    (js : Option Emit.Jump × Option Emit.Jump) : St :=
+    (js : List Emit.Jump × List Emit.Jump) : St :=
   ((s.way yes a f js.1).way no b g js.2).mapFlow (·.only (.ok false))
 
 theorem _root_.Check.St.Le.forks {s t : St} (l : St.Le s t) (yes no : Way) {a b a' b' : Known Bool}
     (h : ∀ x, a = .ok x → a' = .ok x) (k : ∀ x, b = .ok x → b' = .ok x) {f g f' g' : Flow → Flow}
     (m : ∀ {x y}, Flow.Le x y → Flow.Le (f x) (f' y)) (n : ∀ {x y}, Flow.Le x y → Flow.Le (g x) (g' y))
-    (i j : Option Emit.Jump × Option Emit.Jump) : St.Le (s.forks yes no a b f g i) (t.forks yes no a' b' f' g' j) :=
+    (i j : List Emit.Jump × List Emit.Jump) : St.Le (s.forks yes no a b f g i) (t.forks yes no a' b' f' g' j) :=
   ((l.way yes h m _ _).way no k n _ _).mapFlow (·.only fun _ h => h)
 
 /-- The flow parts by the value of `n`, a `bool`. One that is known now leaves only one way
@@ -296,16 +323,16 @@ def split (n : UInt32) (yes no : Way) : Step where
   run _ s :=
     let k := truth s n
     let js := s.emit (match s.any n, k with
-      | some ⟨_, v⟩, .ok (some b) => let _ := v; do let j ← modifyGet (·.leave); return if b then (j, none) else (none, j)
+      | some ⟨_, v⟩, .ok (some b) => let _ := v; do let j ← modifyGet (·.leave); return if b then (j.toList, []) else ([], j.toList)
       | some ⟨_, v⟩, _ => ways (.atom v.x.atom)
       | none, _ => ways (.gap (.syntax n) []))
     js.2.forks yes no (k.map (· != some false)) (k.map (· != some true)) id id js.1
   keeps _ l := (l.emit _ _).forks yes no (truth_mono l n _) (truth_mono l n _) id id _ _
 where
-  ways (e : Code) : W (Option Emit.Jump × Option Emit.Jump) := do
+  ways (e : Code) : W (List Emit.Jump × List Emit.Jump) := do
     match ← modifyGet (·.split e [("true", []), ("false", [])]) with
-    | some [a, b] => return (some a, some b)
-    | _ => return (none, none)
+    | some [a, b] => return ([a], [b])
+    | _ => return ([], [])
 
 end Step
 

@@ -287,17 +287,27 @@ def known (v : DeclView) (s : St) (es : List Exit) : (k : FlowKey) → Known k.V
   | .live => anyLive es
   | .empty x => if x < n then settle (fun as => .ok (as.any id)) (sides es (.empty x)) else unset
   | .held x => if x < n then settle (fun as => .ok (as.tail.foldl Trace.meet (as.headD {}))) (sides es (.held x)) else unset
-  | .shown p => if p.local_ < n then settle (fun as => ((agree Δ as).run v s).1) (sides es (.shown p)) else .ok none
+  | .shown p => settle (fun as => ((agree Δ as).run v s).1) (sides es (.shown p))
+  | .rest => settle (fun as => ((agree Δ as).run v s).1) (sides es .rest)
+
+/-- It is known that nothing is shown. -/
+def silent : Known (Option Shown) → Bool
+  | .ok none => true
+  | _ => false
+
+theorem silent_eq {a b : Known (Option Shown)} (h : (silent a && silent b) = true) : a = b := by
+  rcases a with _ | _ | _ <;> rcases b with _ | _ | _ <;> simp_all [silent]
 
 /-- The flow where the ways meet. `s` has the flow from before if there are none. -/
 def flow (v : DeclView) (s : St) : List Exit → Flow
   | [] => s.flow.only (.ok false)
   | e :: es =>
     let k := known Δ n v s (e :: es)
-    let paths := ((e :: es).flatMap (·.flow.shown.map (·.path))).eraseDups
+    let paths := (((e :: es).flatMap (·.flow.shown.map (·.path))).eraseDups).filter fun p => !(silent (k .rest) && silent (k (.shown p)))
     { live := k .live
       now := Array.ofFn (n := n) fun x => { empty := k (.empty x), held := k (.held x) }
-      shown := paths.map fun p => { path := p, what := k (.shown p), val := none } }
+      shown := paths.map fun p => { path := p, what := k (.shown p), val := none }
+      rest := k .rest }
 
 theorem known_mono {v w : DeclView} {s t : St} (m : v.Mends w) (l : St.Le s t) {es fs : List Exit} (h : Exit.LeAll es fs)
     (k : FlowKey) (x : k.Val) (e : known Δ n v s es k = .ok x) : known Δ n w t fs k = .ok x := by
@@ -313,12 +323,8 @@ theorem known_mono {v w : DeclView} {s t : St} (m : v.Mends w) (l : St.Le s t) {
     · simp only [known, c, ite_true] at e ⊢
       exact settle_mono (fun _ _ h => h) (sides_le h _) e
     · simp [known, c, unset] at e
-  | shown p =>
-    by_cases c : p.local_ < n
-    · simp only [known, c, ite_true] at e ⊢
-      exact settle_mono (fun as a h => (agree Δ as).known m l h) (sides_le h _) e
-    · simp only [known, c, ite_false] at e ⊢
-      exact e
+  | shown p => exact settle_mono (fun as a h => (agree Δ as).known m l h) (sides_le h _) e
+  | rest => exact settle_mono (fun as a h => (agree Δ as).known m l h) (sides_le h _) e
 
 theorem find_path {ps : List Path} {f : Path → Seen} (h : ∀ p, (f p).path = p) (p : Path) :
     (ps.map f).find? (·.path == p) = if p ∈ ps then some (f p) else none := by
@@ -332,40 +338,19 @@ theorem find_path {ps : List Path} {f : Path → Seen} (h : ∀ p, (f p).path = 
       rw [this, ih]
       simp [Ne.symm c]
 
-/-- A path that no way speaks of is shown as nothing. -/
-theorem unseen {es : List Exit} (ne : es ≠ []) {p : Path} (h : ∀ e ∈ es, p ∉ e.flow.shown.map (·.path))
-    (join : List (Option Shown) → Known (Option Shown)) : settle join (sides es (.shown p)) = .ok none := by
-  have all : ∃ as, allOk (sides es (.shown p)) = .ok as ∧ as.length = es.length ∧ ∀ x ∈ as, x = none := by
-    induction es with
-    | nil => exact absurd rfl ne
-    | cons e es ih =>
-      have here : e.flow.at_ (.shown p) = .ok none := by
-        have : e.flow.shown.find? (·.path == p) = none := List.find?_eq_none.mpr fun x m => by
-          have := h e (.head _)
-          intro c
-          exact this (List.mem_map.mpr ⟨x, m, by simpa using c⟩)
-        simp only [Flow.at_, Flow.seen, this]
-      have tail : ∃ as, allOk (sides es (.shown p)) = .ok as ∧ as.length = es.length ∧ ∀ x ∈ as, x = none := by
-        cases es with
-        | nil => exact ⟨[], rfl, rfl, by simp⟩
-        | cons f fs => exact ih (by simp) fun e m => h e (.tail _ m)
-      obtain ⟨as, i, j, k⟩ := tail
-      refine ⟨none :: as, ?_, by simp [j], by simpa using k⟩
-      unfold sides at i ⊢
-      rw [List.map_cons, here]
-      unfold allOk
-      rw [i]
-  obtain ⟨as, i, j, k⟩ := all
-  refine settle_same i ?_ k
-  rintro rfl
-  exact ne (List.length_eq_zero_iff.mp j.symm)
+/-- What no way speaks of, is on each what the rest is. -/
+theorem unseen {es : List Exit} {p : Path} (h : ∀ e ∈ es, p ∉ e.flow.shown.map (·.path)) : sides es (.shown p) = sides es .rest := by
+  refine List.map_congr_left fun e m => ?_
+  have : e.flow.shown.find? (·.path == p) = none := List.find?_eq_none.mpr fun x k c =>
+    h e m (List.mem_map.mpr ⟨x, k, by simpa using c⟩)
+  simp only [Flow.at_, Flow.seen, this]
 
 /-- The flow says what is known. -/
 theorem flow_at (v : DeclView) (s : St) {es : List Exit} (ne : es ≠ []) (k : FlowKey) :
     (flow Δ n v s es).at_ k = known Δ n v s es k := by
   obtain ⟨e, es, rfl⟩ := List.exists_cons_of_ne_nil ne
   cases k with
-  | live => rfl
+  | live | rest => rfl
   | empty x =>
     unfold flow Flow.at_ Flow.local_
     by_cases c : x < n
@@ -379,14 +364,21 @@ theorem flow_at (v : DeclView) (s : St) {es : List Exit} (ne : es ≠ []) (k : F
   | shown p =>
     simp only [flow, Flow.at_, Flow.seen]
     rw [find_path (fun _ => rfl)]
-    by_cases c : p ∈ ((e :: es).flatMap (·.flow.shown.map (·.path))).eraseDups
-    · simp only [c, ite_true]
-    · simp only [c, ite_false, known]
-      split
-      · refine (unseen ne (fun f m k => c ?_) _).symm
-        rw [List.mem_eraseDups]
-        exact List.mem_flatMap.mpr ⟨f, m, k⟩
-      · rfl
+    split
+    · rename_i x h
+      split at h
+      · cases h; rfl
+      · cases h
+    · rename_i h
+      split at h
+      · cases h
+      · rename_i no
+        rw [List.mem_filter, Bool.not_eq_true', not_and] at no
+        by_cases c : p ∈ ((e :: es).flatMap (·.flow.shown.map (·.path))).eraseDups
+        · exact silent_eq (by simpa using no c)
+        · show known Δ n v s (e :: es) .rest = _
+          simp only [known]
+          rw [unseen fun f m k => c (List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨f, m, k⟩))]
 
 theorem flow_le {v w : DeclView} {s t : St} (m : v.Mends w) (l : St.Le s t) {es fs : List Exit} (h : Exit.LeAll es fs) :
     Flow.Le (flow Δ n v s es) (flow Δ n w t fs) := by
@@ -471,6 +463,14 @@ def as (Δ : Env) (v : DeclView) (s : St) (b : Outer) (e : Flow) (a : Any) (t : 
   | .ok (some h) => return some (← argument loc b (h.run N loc (.ofVar' a.1 { a.2.x with own })))
   | _ => return none
 
+/-- An empty place in the block at hand. A join takes over what its ways hold in the order in which
+they got it, which can be another on each. In a place that was there before them, it has one. -/
+def vacate (i : TyId) : W EVar := do
+  let e ← modifyGet (·.emptyPlus i)
+  let y ← modifyGet (·.fresh "e" e)
+  modify (·.push (.bind [y] (.op (.empty e) [] .none)))
+  return y
+
 /-- A path that every way shows to be a `t`. The number is that of the place in `Flow.kept` that the
 parameter takes. -/
 def fact (Δ : Env) (v : DeclView) (s : St) (b : Outer) (before : Flow) (es : List Flow) (p : Path) (t : Ty) :
@@ -498,7 +498,8 @@ def fact (Δ : Env) (v : DeclView) (s : St) (b : Outer) (before : Flow) (es : Li
     let (y, q) ← param N (← hint a) t i false (Cell.hold (before.kept[k]?.map (·.val))) args
     return (some y, some (q, some k))
   | none =>
-    let (y, q) ← param N (← hint a) t i false .append args
+    let e ← vacate i
+    let (y, q) ← param N (← hint a) t i false (.at e) (args.map (.replace e))
     return (some y, some (q, none))
 
 /-- What the ways hold for the statement around them: temporaries that go where it ends, and that
@@ -512,27 +513,34 @@ def temporaries (b : Outer) (es : List (Flow × Emit.Jump)) : W (List Param) := 
   let all := (has.flatten.eraseDups.toArray.qsort (· < ·)).toList
   all.mapM fun x => do
     let i := w.types.getD x.toNat 0
-    let empty := w.tables.types[i.toNat]? matches some (.emptyPlus _)
-    let always := has.all (·.contains x)
-    let ty ← if always || empty then pure i else modifyGet (·.emptyPlus i)
+    let (i, empty) := match w.tables.types[i.toNat]? with | some (.emptyPlus a) => (a, true) | _ => (i, false)
+    let place ← vacate i
+    let e ← modifyGet (·.emptyPlus i)
+    let ty := if empty || !has.all (·.contains x) then e else i
     let y ← modifyGet (·.fresh (w.vars.getD x.toNat "t") ty)
-    return { var := y, type := ty, hold := .append, args := has.map fun xs =>
-      if !xs.contains x then .op (.empty ty) [] .none
-      else if ty = i then .atom (.var x) else .op (.full ty) [.atom (.var x)] .none }
+    return { var := y, type := ty, hold := .at place, args := has.map fun xs =>
+      if !xs.contains x then .atom (.var place)
+      -- One that may be empty itself, of an inner place where ways met.
+      else if empty then .replace place (.atom (.var x))
+      else if ty = i then .replace place (.atom (.var x))
+      else .op (.full e) [.replace place (.atom (.var x))] .none }
 
-/-- The code where the ways `es` out of `b` meet, and what everything is called there. With `keeps`,
-the block is a part of an expression, and what it holds stays to the end of the statement. -/
-def code (Δ : Env) (keeps : Bool) (v : DeclView) (s : St) (before : Flow) (es : List Exit) (g : Flow) (b : Outer) : W Flow.Called := do
-  let ways := es.filterMap fun e => e.jump.map (e.flow, ·)
+/-- The code where the ways out of `b` meet, and what everything is called there. With `keeps`, the
+block is a part of an expression, and what it holds stays to the end of the statement. Each way can
+have an atom of the type `t` with it, and then the last result is what that is behind the join. -/
+def code (Δ : Env) (keeps : Bool) (v : DeclView) (s : St) (before : Flow) (ways : List (Flow × Emit.Jump)) (g : Flow) (b : Outer)
+    (t : Ty := .void) (atoms : List Atom := []) : W (Flow.Called × Option (Val t)) := do
   let shown := g.shown.filterMap fun x => match x.what with | .ok (some t) => some (x.path, t.view.ty) | _ => none
   if ways.isEmpty then
     modify (·.meet b [] [])
-    return { vals := before.vals, kept := before.kept, seen := fun p => (before.seen p).bind (·.val) }
+    return ({ vals := before.vals, kept := before.kept, seen := fun p => (before.seen p).bind (·.val) }, none)
   if let [(e, j)] := ways then
     if let some frames := b.follow j.label then
       if keeps || ((← get).held b.floor frames).isEmpty then
         modify (·.go frames)
-        return { vals := e.vals, kept := e.kept, seen := fun p => (e.seen p).bind (·.val) }
+        let i ← N.id t
+        return ({ vals := e.vals, kept := e.kept, seen := fun p => (e.seen p).bind (·.val) },
+          atoms.head?.map fun atom => .ofVar' t { atom, type := i })
   let flows := ways.map (·.1)
   -- First what is copied: the values that it is copied from can move behind that.
   let facts ← shown.mapM fun (p, t) => do return (p, ← fact N loc Δ v s b before flows p t)
@@ -545,30 +553,69 @@ def code (Δ : Env) (keeps : Bool) (v : DeclView) (s : St) (before : Flow) (es :
       return (x.map fun val => { old with val }, q)
   let vals ← (List.range before.vals.size).mapM fun i => variable_ N (before.vals.getD i none) (flows.map (·.vals.getD i none))
   let more ← if keeps then temporaries b ways else pure []
-  let ps := facts.filterMap (·.2.2.map (·.1)) ++ places.filterMap (·.2) ++ vals.filterMap (·.2) ++ more
+  let last ← if atoms.isEmpty then pure none else some <$> do param N "t" t (← N.id t) false .none (atoms.map .atom)
+  let ps := facts.filterMap (·.2.2.map (·.1)) ++ places.filterMap (·.2) ++ vals.filterMap (·.2) ++ more ++ (last.map (·.2)).toList
   modify (·.meet b (ways.map (·.2)) ps)
   let new : List Kept := facts.filterMap fun (p, x, q) => match x, q with
-    | some val, some (q, none) => if q.hold matches .append then some { root := p.local_, val } else none
+    | some val, some (q, none) => if q.hold matches .none then none else some { root := p.local_, val }
     | _, _ => none
-  return { vals := (vals.map (·.1)).toArray, kept := (places.filterMap (·.1)).toArray ++ new
-           seen := fun p => (facts.lookup p).bind (·.1) }
+  return ({ vals := (vals.map (·.1)).toArray, kept := (places.filterMap (·.1)).toArray ++ new
+            seen := fun p => (facts.lookup p).bind (·.1) }, last.bind fun (x, _) => x.2.checked t)
 
 end
 
+/-- The jumps of ways, each with what is known on it. -/
+def jumps (es : List Exit) : List (Flow × Emit.Jump) := es.flatMap fun e => e.jumps.map (e.flow, ·)
+
 end Meet
 
-/-- `m` in a block of its own, and behind it the place where its ways to `w` meet (§3.7.1 point 5).
-With `keeps`, it is a part of an expression, and its temporaries stay to the end of the statement. -/
-def Cx.region (c : Cx) (w : Way) (m : Step) (keeps : Bool := false) : Step where
-  run v s := (at_ s.locals.size).run v s
+/-- Steps that need the number of the locals. -/
+def Step.counted (m : Nat → Step) : Step where
+  run v s := (m s.locals.size).run v s
   keeps {v w s t} h l := by
     have e : s.locals.size = t.locals.size := by
       have := congrArg Array.size (Except.ok.inj (l.at_ .locals _ rfl))
       simpa using this.symm
     rw [← e]
-    exact (at_ _).keeps h l
-where
-  at_ (n : Nat) : Step :=
-    .region w (Meet.flow c.Δ n) (fun m l h => Meet.flow_le c.Δ n m l h) (Meet.code c.N (c.loc w.node) c.Δ keeps) m
+    exact (m _).keeps h l
+
+/-- `m` in a block of its own, and behind it the place where its ways to `w` meet (§3.7.1 point 5).
+With `keeps`, it is a part of an expression, and its temporaries stay to the end of the statement. -/
+def Cx.region (c : Cx) (w : Way) (m : Step) (keeps : Bool := false) : Step :=
+  .counted fun n => .region w (Meet.flow c.Δ n) (fun m l h => Meet.flow_le c.Δ n m l h)
+    (fun v s before es g b => (·.1) <$> Meet.code c.N (c.loc w.node) c.Δ keeps v s before (Meet.jumps es) g b) m
+
+/-- The node `n` has a value of the type `t`, of which nothing else is known. -/
+def St.valued (s : St) (n : UInt32) (t : View) (made : Option (Val t.ty)) : St :=
+  s.put n { s.slot n with got := .val t, made, trace := .ok {} }
+
+theorem St.Le.valued {s t : St} (l : St.Le s t) (n : UInt32) (u : View) (p q : Option (Val u.ty)) :
+    St.Le (s.valued n u p) (t.valued n u q) :=
+  l.put n ⟨.refl _, (l.slot n).worth, fun _ h => h, (l.slot n).goal, (l.slot n).thing, (l.slot n).callee⟩
+
+/-- The value of the node `n`, a `bool`, where `m` leaves to `yes` or to `no`. Both ways go on
+together. -/
+def Cx.truth (c : Cx) (n : UInt32) (yes no : Way) (m : Step) : Step :=
+  .counted fun k =>
+  { run := fun v s =>
+      let before := s.flow
+      let start := s.emit (·.start)
+      let s := m.run v start.2
+      let as := s.to yes
+      let bs := (s.without yes).to no
+      let s := (s.without yes).without no
+      let g := Meet.flow c.Δ k v s (as ++ bs)
+      let block := s.emit fun c => (c.hand, c.back start.1)
+      let s := block.2
+      let ways := Meet.jumps as
+      let others := Meet.jumps bs
+      let r := s.emit (Meet.code c.N (c.loc n) c.Δ true v { s with code := {} } before (ways ++ others) g block.1 (.builtin .bool)
+        (ways.map (fun _ => .lit (.bool true)) ++ others.map fun _ => .lit (.bool false)))
+      (r.2.withFlow (g.revalue r.1.1)).valued n (.builtin .bool) r.1.2
+    keeps := fun h l => by
+      have k := m.keeps h (l.emit (·.start) (·.start))
+      have k' := k.without yes
+      exact St.Le.valued (St.Le.onFlow (St.Le.emit (St.Le.emit (k'.without no) _ _) _ _)
+        ((Meet.flow_le c.Δ _ h (k'.without no) ((k.ways yes).append (k'.ways no))).revalue _ _)) n _ _ _ }
 
 end Check

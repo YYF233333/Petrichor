@@ -177,13 +177,15 @@ inductive FlowKey where
   /-- The local has no value yet. -/
   | empty (x : LocalId)
   | shown (p : Path)
+  /-- What tests have shown of every path that nothing is said of. -/
+  | rest
   /-- What is known of the value in a local. -/
   | held (x : LocalId)
   deriving DecidableEq, Repr
 
 abbrev FlowKey.Val : FlowKey → Type
   | .live | .empty _ => Bool
-  | .shown _ => Option Shown
+  | .shown _ | .rest => Option Shown
   | .held _ => Trace
 
 inductive WayKind where
@@ -361,6 +363,9 @@ structure Flow where
   vals  : Array (Option Any) := #[]
   /-- Each path once. -/
   shown : List Seen := []
+  /-- What tests have shown of all others: nothing, or nobody knows, because a test has an error
+  and might have shown something of any of them. -/
+  rest  : Known (Option Shown) := .ok none
   /-- What the code holds beside the locals, the oldest first. A block has those that it found and
   its own behind them. -/
   kept  : Array Kept := #[]
@@ -376,7 +381,8 @@ def at_ (f : Flow) : (k : FlowKey) → Known k.Val
   | .live => f.live
   | .empty x => (f.local_ x).empty
   | .held x => (f.local_ x).held
-  | .shown p => match f.seen p with | some x => x.what | none => .ok none
+  | .shown p => match f.seen p with | some x => x.what | none => f.rest
+  | .rest => f.rest
 
 /-- What is known in `f`, is known in `g` too. -/
 def Le (f g : Flow) : Prop := ∀ k x, f.at_ k = .ok x → g.at_ k = .ok x
@@ -409,11 +415,12 @@ theorem Le.revalue {f g : Flow} (h : Le f g) (c d : Called) : Le (f.revalue c) (
 
 end Flow
 
-/-- A way to somewhere: the flow on it, and its jump in the code. There is none if the code
-before it has ended already, so that nothing gets there. -/
+/-- A way to somewhere: the flow on it, and its jumps in the code. There are several if a test
+takes several steps, each of which can fail, and none if the code before it has ended already, so
+that nothing gets there. -/
 structure Exit where
-  flow : Flow
-  jump : Option Emit.Jump
+  flow  : Flow
+  jumps : List Emit.Jump
   deriving Inhabited
 
 structure St where
@@ -684,11 +691,11 @@ theorem _root_.Check.Flow.Le.only {f g : Flow} (h : Flow.Le f g) {a b : Known Bo
   | _ => exact h _ x e
 
 /-- A way to `w` from here, if `live` holds too, with what `more` adds to the flow. -/
-@[inline] def _root_.Check.St.way (s : St) (w : Way) (live : Known Bool) (more : Flow → Flow) (jump : Option Emit.Jump) : St :=
-  { s with exits := (w, { flow := more (s.flow.only live), jump }) :: s.exits }
+@[inline] def _root_.Check.St.way (s : St) (w : Way) (live : Known Bool) (more : Flow → Flow) (jumps : List Emit.Jump) : St :=
+  { s with exits := (w, { flow := more (s.flow.only live), jumps }) :: s.exits }
 
 theorem _root_.Check.St.Le.way {s t : St} (l : St.Le s t) (w : Way) {a b : Known Bool} (k : ∀ x, a = .ok x → b = .ok x)
-    {f g : Flow → Flow} (h : ∀ {x y}, Flow.Le x y → Flow.Le (f x) (g y)) (i j : Option Emit.Jump) :
+    {f g : Flow → Flow} (h : ∀ {x y}, Flow.Le x y → Flow.Le (f x) (g y)) (i j : List Emit.Jump) :
     St.Le (s.way w a f i) (t.way w b g j) :=
   l.withExits fun u => by
     rw [St.to_push, St.to_push]
@@ -701,7 +708,7 @@ was known here (§3.7.1 point 5). -/
 def leave (w : Way) : Step where
   run _ s :=
     let (j, s) := s.emit (·.leave)
-    let s := s.way w (.ok true) id j
+    let s := s.way w (.ok true) id j.toList
     s.withFlow (s.flow.only (.ok false))
   keeps _ l :=
     have k := (l.emit (·.leave) (·.leave)).way w (fun _ h => h) (f := id) (g := id) id _ _
@@ -1044,6 +1051,11 @@ gap in the code. -/
 @[inline] def want (n : UInt32) (k : Judge St (Option View)) : Step :=
   put k (fun x s => s.put n { s.slot n with goal := x }) fun h l =>
     l.put n ⟨(l.slot n).got, (l.slot n).worth, (l.slot n).trace, h, (l.slot n).thing, (l.slot n).callee⟩
+
+/-- What `n` is worth as a constant (§3.6.3). -/
+@[inline] def worth (n : UInt32) (k : Judge St Worth) : Step :=
+  put k (fun x s => s.put n { s.slot n with worth := x }) fun h l =>
+    l.put n ⟨(l.slot n).got, h, (l.slot n).trace, (l.slot n).goal, (l.slot n).thing, (l.slot n).callee⟩
 
 /-- What is known of the value of `n` beside its type. -/
 @[inline] def trace (n : UInt32) (k : Judge St Trace) : Step :=

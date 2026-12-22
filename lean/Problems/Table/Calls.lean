@@ -107,13 +107,13 @@ def fact : (f : Fact) → f.Ans
     else none
   | f => (inferInstance : Inhabited f.Ans).default
 
+def baseOf (c : DeclId) : ClassApp :=
+  if c = ⟨1, 0⟩ then ⟨engine "Node", []⟩ else if c = ⟨3, 0⟩ then ⟨.script ⟨1, 0⟩, []⟩ else ⟨engine "RefCounted", []⟩
+
 def item : (i : Front.Item) → i.Ans
-  | .base c =>
-    if c = ⟨1, 0⟩ then some ⟨engine "Node", []⟩
-    else if c = ⟨3, 0⟩ then some ⟨.script ⟨1, 0⟩, []⟩
-    else some ⟨engine "RefCounted", []⟩
+  | .base c => some (baseOf c)
   | .iface _ => ⟨{ parents := [], depth := 0 }, false⟩
-  | .cls _ => ⟨default, false⟩
+  | .cls c => ⟨{ base := baseOf c, implements := [], depth := if c = ⟨3, 0⟩ then 3 else 2 }, false⟩
   | .params _ => ⟨[], false⟩
   | .type d p => types.lookup (d, p)
   | i => (inferInstance : Inhabited i.Ans).default
@@ -121,9 +121,13 @@ def item : (i : Front.Item) → i.Ans
 def view : DeclView := ⟨fact, item⟩
 
 /-- `Main` is a RefCounted, so its values carry a holding. -/
+def weight : Ty → Emit.Weight
+  | .option t => weight t
+  | t => if t = main.ty || t = hit.ty then { owns := true, object := true, seen := true } else Sample.weight t
+
 def names : Names :=
   { Sample.names with
-    weight := fun t => if t = main.ty || t = hit.ty then { owns := true, object := true, seen := true } else Sample.weight t
+    weight
     field := fun n => words.getD n.toNat ""
     parts := fun t => if t = shape then [("Dot", []), ("Circle", [fltT])] else [] }
 
