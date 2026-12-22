@@ -533,11 +533,7 @@ bool Parser::begin_block(bool p_flat) {
 
 // Whether the block ends at the cursor; asked before each of its items.
 bool Parser::block_ends() {
-	if (at_kind(TokenKind::Dedent) || at_kind(TokenKind::EndOfFile) || at_outer()) {
-		return true;
-	}
-	lines_.check_indentation();
-	return false;
+	return at_kind(TokenKind::Dedent) || at_kind(TokenKind::EndOfFile) || at_outer();
 }
 
 void Parser::close_block() {

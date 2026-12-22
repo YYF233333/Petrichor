@@ -135,6 +135,7 @@ bool Lines::resume(TokenKind p_kind) {
 	if (!over_ || tokens_.kind(cursor_) != p_kind || width_ != layers_.back().width) {
 		return false;
 	}
+	check_indentation();
 	over_ = false;
 	line_start_ = false;
 	set_edge();
@@ -152,7 +153,9 @@ bool Lines::next_line_begins(TokenKind p_kind) const {
 TokenIndex Lines::resume_line() {
 	if (!line_start_) {
 		cursor_ = take_line_break();
+		width_ = indentation(cursor_);
 	}
+	check_indentation();
 	line_start_ = false;
 	set_edge();
 	return cursor_;
@@ -322,9 +325,12 @@ void Lines::set_edge() {
 	}
 	if (ends_outside(kind) || width_ < layer.least) {
 		edge_ = TokenKind::Dedent;
-	} else if (width_ < layer.width || (width_ > layer.width && !layer.flat)) {
+		return;
+	}
+	if (width_ < layer.width || (width_ > layer.width && !layer.flat)) {
 		edge_ = TokenKind::Indent;
 	}
+	check_indentation();
 }
 
 uint32_t Lines::base_width() const {
@@ -381,8 +387,11 @@ uint32_t Lines::line_indentation(uint32_t p_offset) {
 	return end - start;
 }
 
+// Whether the line at the cursor begins with spaces where the file uses tabs, or
+// the other way round. Asked of the lines of blocks alone: in brackets blanks
+// only align.
 void Lines::check_indentation() {
-	if (!line_start_ || over_ || checked_ == cursor_ || width_ == 0) {
+	if (checked_ == cursor_ || width_ == 0) {
 		return;
 	}
 	checked_ = cursor_;

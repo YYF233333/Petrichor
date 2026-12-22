@@ -66,9 +66,6 @@ public:
 	// Whether what ends the body here, though no line ends: a closing bracket or
 	// a comma that belongs to the brackets around a lambda.
 	bool at_outer() const;
-	// The line at the cursor begins with spaces where the file uses tabs, or the
-	// other way round, which is reported once.
-	void check_indentation();
 	// After a block ended the logical line: goes on with it at the next line,
 	// if that is a line of the block around that begins with `p_kind`.
 	bool resume(TokenKind p_kind);
@@ -122,6 +119,7 @@ private:
 	size_t first_ended(TokenIndex p_newline, TokenIndex p_first) const;
 	void give_up(size_t p_layer, uint32_t p_offset);
 	void set_edge();
+	void check_indentation();
 
 	base::FileId file_;
 	TokenArray &tokens_;

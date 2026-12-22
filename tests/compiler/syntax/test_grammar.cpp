@@ -66,6 +66,12 @@ TEST_CASE("lines continue over blank and comment lines, which have no indentatio
 			{ "var a := f(1 + \\\n\t2, \\\n\n  # note\n3 \\\n)\n", "VarDecl:a{INFERRED}(Initializer=PostfixChain(f CallLink(BinaryChain(1 + 2) 3)))" },
 			{ "var a := 1 \\\n\n# note\n", "1:12: expected: \"\\\" joins the next line to this one, and there is none.\n" },
 			{ "func f():\n\tpass\nfunc g():\n  pass\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
+			// Of every line that is a block's, the branches of its statements too.
+			{ "func f():\n\tif a:\n\t\tpass\n else:\n\t\tpass\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "func f():\n\tg(func(): if a:\n\t\tpass\n else: pass)\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "class A:\n\tvar a = func():\n\t\tpass\n : get=f\n", "4:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "class A:\n\tenum B\n {C}\n", "3:1: indent: Indentation mixes tabs and spaces.\n" },
+			{ "func f():\n\tg((func():\n\t\tpass\n .h()))\n", "FuncDecl:f(Params=List Body=Block(ExprStmt(PostfixChain(g CallLink(Paren(PostfixChain(Lambda:-(Params=List Body=Block(PassStmt)) .h CallLink)))))))" },
 			{ "func f():\n \tpass\n", "2:1: indent: Indentation mixes tabs and spaces.\n" },
 			{ "var a := \"\xC3\xA9\" # \xE2\x82\nvar b\xFF := 1\n", "1:16: encoding: The file is not UTF-8 text here.\n" },
 	});
