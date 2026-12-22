@@ -693,6 +693,12 @@ public:
 					emit({ OP_MOVE, l.offset[x.dst], slot, w });
 					return true;
 				}
+				// Values with parts (spec §8.2.1), which the checker takes and the
+				// executor cannot run yet: tests/exec/e/forms has each of them.
+				if (name == "borrow" || name == "make" || name.rfind("make.", 0) == 0 || name.rfind("field.", 0) == 0) {
+					const TyId of = x.op.args.empty() ? x.ty : x.op.args[0];
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the executor cannot run " + name + " of " + image.type_text(of) + " yet");
+				}
 				if (!x.op.args.empty()) {
 					return fail(LoadError::UNSUPPORTED, s(e.name) + ": " + name + " with static arguments");
 				}
@@ -990,7 +996,7 @@ public:
 				const Arm *empty = find_arm(c.arms, "Empty");
 				const Arm *full = find_arm(c.arms, "Full");
 				if (a == NO_TYPE) {
-					return fail(LoadError::UNSUPPORTED, s(e.name) + ": a case on a type other than bool, Empty+A or Ctx");
+					return fail(LoadError::UNSUPPORTED, s(e.name) + ": the executor cannot run a case on " + (type == NO_TYPE ? "a literal" : image.type_text(type)) + " yet");
 				}
 				if (!empty || !full || !empty->binds.empty() || full->binds.size() != 1) {
 					return fail(LoadError::MALFORMED, s(e.name) + ": a case on Empty+A needs the arms Empty() and Full(x)");
