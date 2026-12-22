@@ -111,3 +111,27 @@ const Alias = Store[int]
 	print(Store[String].use())
 	print(Alias.use())
 	print(IntStore.use())
+
+
+enum Way { UP = 1, LEFT = 2, BOTH = UP | LEFT, NEXT }
+
+const List = Array
+const Kinds = Dictionary[Way, int]
+
+
+#> 2.1.4.1a 2.3.7d 2.3.7e: a case's number can use those before it, an alias stands for the type with or without arguments
+#> call names()
+#>   3
+#>   4
+#>   [1, 2.5]
+#>   [1.0, 2.5]
+#>   true
+@reflect func names() -> void:
+	print(Way.BOTH)
+	print(Way.NEXT)
+	var bare: List = [1, 2.5]
+	var typed: List[float] = [1, 2.5]
+	print(bare)
+	print(typed)
+	var kinds: Kinds = {Way.UP: 5}
+	print(Way(1) in kinds)
