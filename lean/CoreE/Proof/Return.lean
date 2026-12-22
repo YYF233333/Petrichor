@@ -19,106 +19,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
 /-! As for a request's reply, the arm binds the payload and the target block binds it
 again. The suspended caller has already retired its moved inputs. -/
 
-private theorem reply_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret []) (hb : ke.blocks[fr.block]? = some blk)
-    {cb : List VarId → Cfg}
-    (hzB : arm.binds ∈ blk.edge.armBinds.toList) (ht : arm.target ∈ blk.edge.targets.toList)
-    (ha : ArmTo ke T W c.live arm y.tag y.payload.toList cb) (hlen : vals.length = y.payload.size)
-    (acquired : List UInt64) :
-    ∃ ps f, takeArm (kprog cx es) fr arm vals acquired =
-        .ok { f with held := f.held ++ acquired } ∧
-      f.pc = 0 ∧ W f.block = some (cb ps) ∧ Agrees cx ke T W eid σ st c f vs ∧
-      evalAtoms f.env (ps.map .var) = some vals ∧ ps.Nodup ∧ (∀ p ∈ ps, p ∉ c.live) ∧
-      (∀ yt ∈ ps.zip y.payload.toList, T yt.1 = yt.2) := by
-  obtain ⟨zs, ps, _, hz, ha, hlz, hlp, hty, hzf, hpf, hzn, hpn, ⟨b, htb, hps⟩, hw⟩ := ha
-  have hym (p) (hp : p ∈ ps) : (p, T p) ∈ b.params.toList := by rw [hps]; exact List.mem_map_of_mem hp
-  have hzv : ∀ z ∈ zs, z.toNat < fr.env.size := by
-    rw [A.envSize, ← hz]
-    exact (S.lowered.binds _ _ hb).2.2 _ hzB
-  have hpv : ∀ p ∈ ps, p.toNat < (Env.bind fr.env zs vals).size := by
-    rw [Env.size_bind, A.envSize]
-    exact fun p hp => (S.lowered.binds _ _ htb).1 _ (hym p hp)
-  have hreg : ∀ todo n, c.ctl ≠ .clean todo n := by simp [hc]
-  obtain ⟨Az, _⟩ := bind_fresh A hreg hzf (by
-    rw [← hz]
-    exact fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hzB) vals
-  obtain ⟨Ap, _⟩ := bind_fresh Az hreg hpf (by
-    intro b0 h0 p hp
-    have hne := (S.lowered.inputs _ _ _ hb h0).1 _ ht
-    exact (S.lowered.inputs _ _ _ htb h0).2.1 (fun e => hne (UInt32.toNat_inj.mp e)) _ (hym p hp)) vals
-  let f := { fr with block := arm.target.block.toNat, pc := 0, env := Env.bind (Env.bind fr.env zs vals) ps vals }
-  have hev := eval_bound hzn (hlz.trans (Array.length_toList.trans hlen.symm)) hzv
-  refine ⟨ps, f, ?_, rfl, hw, { Ap with }, eval_bound hpn (by simpa [hlen] using hlp) hpv, hpn, hpf, hty⟩
-  simp [takeArm, goto, Program.entry, A.entry, S.entry, htb, hz, ha, hev, hps, Function.comp_def, f]
-
 /-! ## Exits and the stop self-check -/
-
-/-- The caller at the top of the stack after delivery. The older frames
-matter only if execution continues. -/
-private def Together (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
-    (tail : List CoreK.Frame) (tr : List Event) (st : State) (s : CoreK.State) : Prop :=
-  SimRel cx ke T W eid (st, tr) ({ s with stack := s.stack.take 1 }, tr) ∧
-    (st.status = .run → s.stack.drop 1 = tail)
-
-/-- A caller in sync(i) may need one silent context test after delivery. -/
-private def After (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg) (eid : Nat)
-    (es : Array Entry) (h : THost) (tail : List CoreK.Frame) (tr : List Event) (st : State) (s : CoreK.State) : Prop :=
-  Together cx ke T W eid tail tr st s ∨
-    (s.status = .run ∧ ∃ s', tK (kprog cx es) h (s, tr) = (s', tr) ∧ Together cx ke T W eid tail tr st s')
-
-/-- For sync(i) the generated case reaches the return block silently. -/
-private theorem sync_return_after (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret as) (hs : st.status = .run)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags)
-    {cv : VarId} {s : UInt32} {n : Nat}
-    (hw : W fr.block = some { c with ctl := .plan cv s (.ret as) })
-    (hcv : evalAtom fr.env (.var cv) = some (.ctx .sync n)) :
-    After cx ke T W eid es h tail tr { st with ctl := .ret evs } ⟨fr :: tail, st.store, .run⟩ := by
-  obtain ⟨b, hb, himpl⟩ := S.lowered.blocks _ _ hw
-  obtain ⟨hss, i, go, t, chk, hed, hi, ⟨bg, hg, hps⟩, hgo⟩ := impl_plan_ret himpl rfl
-  have hi' : ∀ z ∈ [i], z ∉ c.live := by simpa [Cfg.live, hc, SCtl.vars, SPlanNext.vars] using hi
-  have hib : #[i] ∈ b.edge.armBinds.toList := by simp [hed, Edge.armBinds]
-  obtain ⟨Ai, keep⟩ := bind_fresh A (by simp [hc]) hi'
-    (fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hib) [.int (Int64.ofNat n)]
-  let f : CoreK.Frame :=
-    { fr with block := go.toNat, pc := 0, env := Env.bind fr.env [i] [.int (Int64.ofNat n)] }
-  have Af : Agrees cx ke T W eid σ st c f vs := { Ai with }
-  have hv' : LRel (VAgree (Match.ctx σ st c f)) evs as := LRel.keep keep hv
-    (fun z hz => by rw [Cfg.live, List.mem_eraseDups, hc]; exact List.mem_append_right _ hz) ht
-  have hw' : W f.block = some c := by rw [← hc] at hgo; exact hgo
-  have hblk : fr.blk (kprog cx es) = b := by simp [CoreK.Frame.blk, Program.entry, A.entry, S.entry, hb]
-  have hsz : b.stmts.size = 0 := by simpa using congrArg List.length hss
-  refine Or.inr ⟨rfl, ⟨f :: tail, st.store, .run⟩, ?_, returned S.lowered Af hc hs hv' ht rfl hw', fun _ => rfl⟩
-  rw [tK_quiet rfl (by simp [eventK, hblk, hsz, hed]) (by simp [waitsK, hblk, hsz, hed])]
-  simp [step, hblk, hsz, execEdge, hed, hcv, caseTag, findArm, takeArm, goto, Program.entry,
-    A.entry, S.entry, hg, hps, evalAtoms, Env.bind, f]
-
-private theorem checked_reply (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret as) (hs : st.status = .run)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags) (hpc : fr.pc = 0)
-    (hw : W fr.block = some (checkedCfg cx c (.ret as) c)) :
-    After cx ke T W eid es h tail tr (checked cx.p cx.e st (.ret evs)) ⟨fr :: tail, st.store, .run⟩ := by
-  unfold checkedCfg at hw
-  unfold checked
-  rcases plan_cases A with ⟨hk, he⟩ | ⟨cv, s, n, hk, ⟨he, hcv⟩ | ⟨he, hcv⟩⟩
-  · simp only [hk] at hw
-    simp only [he, goOn]
-    exact Or.inl ⟨returned S.lowered A hc hs hv ht hpc hw, fun _ => rfl⟩
-  · simp only [hk] at hw
-    simp only [he, goOn]
-    exact sync_return_after S A hc hs hv ht hw hcv
-  · simp only [hk] at hw
-    simp only [he]
-    have kont := A.kont
-    simp only [KontOk, hc] at kont
-    refine Or.inl ⟨⟨rfl, hs, rfl, fun _ =>
-      ⟨{ c with ctl := .plan cv s (.ret as) }, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩, fun _ => rfl⟩
-    exact { toAgrees := { A with kont := kont }
-            code := Or.inl (at_target S.lowered hw hpc)
-            ctl := ⟨rfl, hcv, hv⟩
-            wellScoped := by intro _ e; cases e
-            todo := fun _ _ h => by cases h
-            ctlTags := ht }
 
 /-! ## The callee's end edge -/
 
@@ -319,7 +220,8 @@ private theorem take_exit (S : Setting cx ke T W cl.entry es h)
     rw [htag]; exact ha
   have A' : Agrees cx ke T W cl.entry σ { cl.st with store := done.store } { c with runCtx := r0 } fr vs :=
     { A with }
-  obtain ⟨ps, f, htake, hpc, hw, Af, hev, hn, hf, hty⟩ := reply_arm S A' hc hb hz ht harm hlen given
+  obtain ⟨ps, f, htake, hpc, hw, Af, hev, hn, hf, hty⟩ := reply_arm S A' (by simp [hc]) hb hz ht harm hlen fr.held given
+  have Af : Agrees cx ke T W cl.entry σ _ _ { f with held := fr.held } vs := { Af with ledger := A'.ledger }
   refine ⟨_, htake, ?_⟩
   simp only [returnE, he, contract_eq S, hce, armed, List.isEmpty_nil, Bool.not_true, Bool.false_eq_true, ite_false]
   cases data with
@@ -332,7 +234,7 @@ private theorem take_exit (S : Setting cx ke T W cl.entry es h)
       rw [← hc]
     simp only [r, exitReply, replyCfg, same] at hw
     simp only [List.append_nil]
-    exact Or.inl ⟨exit_reply S Af hr (by simp) hev hpc hw, fun _ => rfl⟩
+    exact Or.inl ⟨exit_all S Af hr rfl rfl (by simp) hev hpc hw, fun _ => rfl⟩
 
 /-- The call edge in the suspended frame is a call of this callee.
 Delivery uses the callee's store even when the caller cannot continue. -/

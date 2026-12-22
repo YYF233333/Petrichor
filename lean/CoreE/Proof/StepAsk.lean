@@ -131,66 +131,7 @@ private theorem find_reply {arms : List Arm} {ys : List Reply} {R : Arm → Repl
           (fun ay hmem => ht ay (List.mem_cons_of_mem _ hmem)) hy
         exact ⟨arm, List.mem_cons_of_mem _ hm, by simpa [hb, beq_eq_false_iff_ne.mpr hne] using hf, hr⟩
 
-private theorem reply_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .exec (.ask r) l as) (hb : ke.blocks[fr.block]? = some blk)
-    {arm : Arm} {cb : List VarId → Cfg}
-    (hzB : arm.binds ∈ blk.edge.armBinds.toList) (ht : arm.target ∈ blk.edge.targets.toList)
-    (ha : ArmTo ke T W c.live arm y.tag y.payload.toList cb) (hlen : vals.length = y.payload.size)
-    (ids acquired : List UInt64) :
-    ∃ ps f, takeArm (kprog cx es) { fr with held := ids } arm vals acquired =
-        .ok { f with held := ids ++ acquired } ∧
-      f.pc = 0 ∧ W f.block = some (cb ps) ∧ Agrees cx ke T W eid σ st c f vs ∧
-      evalAtoms f.env (ps.map .var) = some vals ∧ ps.Nodup ∧ (∀ p ∈ ps, p ∉ c.live) ∧
-      (∀ yt ∈ ps.zip y.payload.toList, T yt.1 = yt.2) := by
-  obtain ⟨zs, ps, _, hz, ha, hlz, hlp, hty, hzf, hpf, hzn, hpn, ⟨b, htb, hps⟩, hw⟩ := ha
-  have hym (p) (hp : p ∈ ps) : (p, T p) ∈ b.params.toList := by rw [hps]; exact List.mem_map_of_mem hp
-  have hzv : ∀ z ∈ zs, z.toNat < fr.env.size := by
-    rw [A.envSize, ← hz]
-    exact (S.lowered.binds _ _ hb).2.2 _ hzB
-  have hpv : ∀ p ∈ ps, p.toNat < (Env.bind fr.env zs vals).size := by
-    rw [Env.size_bind, A.envSize]
-    exact fun p hp => (S.lowered.binds _ _ htb).1 _ (hym p hp)
-  have hreg : ∀ todo n, c.ctl ≠ .clean todo n := by simp [hc]
-  obtain ⟨Az, _⟩ := bind_fresh A hreg hzf (by
-    rw [← hz]
-    exact fun b0 h0 => (S.lowered.inputs _ _ _ hb h0).2.2.2 _ hzB) vals
-  obtain ⟨Ap, _⟩ := bind_fresh Az hreg hpf (by
-    intro b0 h0 p hp
-    have hne := (S.lowered.inputs _ _ _ hb h0).1 _ ht
-    exact (S.lowered.inputs _ _ _ htb h0).2.1 (fun e => hne (UInt32.toNat_inj.mp e)) _ (hym p hp)) vals
-  let f := { fr with block := arm.target.block.toNat, pc := 0, env := Env.bind (Env.bind fr.env zs vals) ps vals }
-  have hev := eval_bound hzn (hlz.trans (Array.length_toList.trans hlen.symm)) hzv
-  refine ⟨ps, f, ?_, rfl, hw, { Ap with }, eval_bound hpn (by simpa [hlen] using hlp) hpv, hpn, hpf, hty⟩
-  simp [takeArm, goto, Program.entry, A.entry, S.entry, htb, hz, ha, hev, hps, Function.comp_def, f]
-
 /-! ## Exits and the stop self-check -/
-
-private theorem checked_reply (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret as) (hs : st.status = .run)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as) (ht : ∀ v ∈ evs, v.Below st.tags) (hpc : fr.pc = 0)
-    (hw : W fr.block = some (checkedCfg cx c (.ret as) c)) :
-    SimRelSoon cx ke T W eid es h (checked cx.p cx.e st (.ret evs), tr) (single st.store fr, tr) := by
-  unfold checkedCfg at hw
-  unfold checked
-  rcases plan_cases A with ⟨hk, he⟩ | ⟨cv, s, n, hk, ⟨he, hcv⟩ | ⟨he, hcv⟩⟩
-  · simp only [hk] at hw
-    simp only [he, goOn]
-    exact Or.inl (returned S.lowered A hc hs hv ht hpc hw)
-  · simp only [hk] at hw
-    simp only [he, goOn]
-    exact Or.inr ⟨Prod.ext hs.symm rfl, rfl, sync_return S A hc hs hv ht hw hcv⟩
-  · simp only [hk] at hw
-    simp only [he]
-    have kont := A.kont
-    simp only [KontOk, hc] at kont
-    refine Or.inl ⟨rfl, hs, rfl, fun _ =>
-      ⟨{ c with ctl := .plan cv s (.ret as) }, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-    exact { toAgrees := { A with kont := kont }
-            code := Or.inl (at_target S.lowered hw hpc)
-            ctl := ⟨rfl, hcv, hv⟩
-            wellScoped := by intro _ e; cases e
-            todo := fun _ _ h => by cases h
-            ctlTags := ht }
 
 /-! ## The request edge -/
 
@@ -237,7 +178,7 @@ private theorem answered (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
       have h := ha.2 ay hay
       exact ⟨by obtain ⟨_, _, tag, _⟩ := h; exact tag, h⟩)
     (Array.mem_toList_iff.mpr (Array.mem_of_getElem? hy))
-  obtain ⟨fparams, f, htake, hpc, hw, Af, he, hnd, hf, hty⟩ := reply_arm S A hc hb
+  obtain ⟨fparams, f, htake, hpc, hw, Af, he, hnd, hf, hty⟩ := reply_arm S A (by simp [hc]) hb
     (by simp [hed, Edge.armBinds]; exact ⟨arm, hm, rfl⟩)
     (by simp [hed, Edge.targets]; exact ⟨arm, hm, rfl⟩)
     harm hlen ids (pickTokens vals (cx.sig.ownPos y.payload))
@@ -251,13 +192,13 @@ private theorem answered (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
     obtain ⟨σ', Ag, hv, tags⟩ := acquire_agrees At rfl he hnd
       (fun z hz hm => hf z hz (live z hm)) hlen hty retired
     simp only [cb, replyCfg, hk] at hw
-    exact checked_reply S Ag rfl hs hv tags hpc hw
+    exact checked_soon S Ag rfl hs hv tags hpc hw
   | fault | stop =>
     obtain ⟨hsz, hno⟩ := hkind (by simp [hk])
     obtain ⟨v, rfl⟩ := List.length_eq_one_iff.mp (hlen.trans hsz)
     simp only [cb, replyCfg, hk] at hw
     simp only [hno, pickTokens, Array.toList_empty, List.flatMap_nil, List.append_nil]
-    exact Or.inl (exit_reply S At hs (by simp) he hpc hw)
+    exact Or.inl (exit_all S At hs rfl rfl (by simp) he hpc hw)
 
 private theorem ask_step (S : Setting cx ke T W eid es h) (M : Match cx ke T W eid σ st c fr vs)
     (hs : st.status = .run) (he : st.ctl = .exec (.ask r) evs) (hc : c.ctl = .exec (.ask r) l as)

@@ -51,39 +51,6 @@ private theorem park_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
 
 variable {ks : CoreK.State} {tr : List Event} {v : Value} {y : VarId}
 
-private theorem stopped (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hs : st.status = ks.status) (hv : evalAtom fr.env (.var y) = some v) (hpc : fr.pc = 0)
-    (hw : W fr.block = some (exitBy cx c .stop [.var y] c.held)) (store : Store) :
-    SimRel cx ke T W eid (exitAll cx.p cx.e { st with store } .stop v, tr)
-      ({ ks with stack := [fr], store }, tr) := by
-  have hcon : contract cx.p cx.e = cx.c := by
-    unfold contract
-    rw [show cx.p.sigma.contractOf cx.e.name = some cx.c from S.contract]
-    rfl
-  have hvals : evalAtoms fr.env [.var y] = some [v] := by simp [evalAtoms, hv]
-  have code := at_target S.lowered hw hpc
-  unfold exitBy at code
-  unfold exitAll exitWith
-  rw [hcon]
-  cases hf : cx.c.final <;> simp only [hf, Bool.false_eq_true, ite_false, ite_true] at code ⊢
-  · refine ⟨rfl, hs, rfl, fun _ =>
-      ⟨exitCfg c (c.held.map (·.2)).reverse (.exit .stop [.var y] []), fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-    exact { toAgrees := { A with
-              agree := by intro _ _ _ ha; simp [exitCfg] at ha
-              kont := trivial
-              labels := List.nodup_nil }
-            code := Or.inl code
-            ctl := ⟨exitAll_rel A.held, rfl, hvals, rfl, rfl⟩
-            wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique (List.Sublist.refl _)).1, (todo_sublist A.unique (List.Sublist.refl _)).2, fun _ _ _ _ hn => by cases hn; dsimp only; rw [todo_tokens A.unique (List.Sublist.refl _)]; simpa using A.ledger⟩
-            ctlTags := by simp [Ctl.evs] }
-  · refine ⟨rfl, hs, rfl, fun _ =>
-      ⟨exitCfg c [] (.exit .stop [.var y] (c.held.map (·.2))), fr, rfl, Or.inr ?_⟩⟩
-    refine ⟨A.entry, code, .stop, [v], [], _, [.var y], c.held.map (·.2), rfl, rfl, hvals, rfl, ?_, ?_⟩
-    · rw [← LRel.vars A.held, eval_held (fun a ha => (A.vals a ha).1)]
-      simp [List.flatMap_map]
-    · exact A.ledger
-
 private theorem deep_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
     {a : Atom} {l : String} (hc : c.ctl = .park a l) (hs : st.status = ks.status)
     {pr : Pre} {r : UInt32} {t : Target} (hr : cx.p.failOf pr.fault = some r)
@@ -107,61 +74,6 @@ private theorem deep_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W 
           wellScoped := by intro _ he; cases he
           todo := fun _ _ h => by cases h
           ctlTags := by simp [Ctl.evs, EV.Below] }
-
-private theorem returned_one (L : Lowered cx ke T W) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret [.var y]) (hs : st.status = ks.status)
-    (hv : VAgree (Match.ctx σ st c fr) { v } (.var y)) (hpc : fr.pc = 0) (hw : W fr.block = some c)
-    (store : Store) :
-    SimRel cx ke T W eid ({ st with ctl := .ret [{ v }], store }, tr) ({ ks with stack := [fr], store }, tr) := by
-  refine ⟨rfl, hs, rfl, fun _ => ⟨c, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-  exact { toAgrees := { A with }
-          code := Or.inl (at_target L hw hpc)
-          ctl := by rw [hc]; exact LRel.cons hv .nil
-          wellScoped := by intro _ he; cases he
-          todo := fun _ _ h => by cases h
-          ctlTags := by simp [Ctl.evs, EV.Below] }
-
-private theorem planVar_ctx {cv : VarId} {s : UInt32} (h : planVar cx c = some (cv, s)) :
-    c.ctxVar = some cv := by
-  unfold planVar at h
-  split at h
-  · cases h
-  · split at h
-    · rename_i hv
-      cases h
-      exact hv
-    · cases h
-
-private theorem resumed (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hc : c.ctl = .ret [.var y]) (hs : st.status = ks.status)
-    (hv : VAgree (Match.ctx σ st c fr) { v } (.var y)) (hpc : fr.pc = 0)
-    (hw : W fr.block = some (checkedCfg cx c (.ret [.var y]) c)) (hctx : cx.c.ctxs = [.run]) (store : Store) :
-    SimRelSoon cx ke T W eid es h (checked cx.p cx.e { st with store } (.ret [{ v }]), tr)
-      ({ ks with stack := [fr], store }, tr) := by
-  unfold checkedCfg at hw
-  unfold checked
-  rw [show planOf cx.p { st with store } = planOf cx.p st from rfl]
-  rcases plan_cases A with ⟨hk, he⟩ | ⟨cv, s, n, hk, ⟨he, hcv⟩ | ⟨he, hcv⟩⟩
-  · simp only [hk] at hw
-    simp only [he, goOn]
-    exact Or.inl (returned_one S.lowered A hc hs hv hpc hw store)
-  · -- A wait runs only in run(t) (`Impl.park`), so the context is not sync(i).
-    obtain ⟨_, k, _, _, hk', hkc⟩ := A.runCtx cv (planVar_ctx hk)
-    rw [hctx, List.mem_singleton] at hkc
-    rw [hcv, hkc] at hk'
-    cases hk'
-  · simp only [hk] at hw
-    simp only [he]
-    have kont := A.kont
-    simp only [KontOk, hc] at kont
-    refine Or.inl ⟨rfl, hs, rfl, fun _ =>
-      ⟨{ c with ctl := .plan cv s (.ret [.var y]) }, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-    exact { toAgrees := { A with kont := kont }
-            code := Or.inl (at_target S.lowered hw hpc)
-            ctl := ⟨rfl, hcv, LRel.cons hv .nil⟩
-            wellScoped := by intro _ e; cases e
-            todo := fun _ _ h => by cases h
-            ctlTags := by simp [Ctl.evs, EV.Below] }
 
 private theorem impl_park {ss : List Stmt} {ed : Edge} {a : Atom} {l : String}
     (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .park a l) :
@@ -237,7 +149,8 @@ theorem step_park : CaseGoal fun _ st => ∃ t, st.ctl = .park t := by
       (by simp [hed, Edge.armBinds]) (by simp [hed, Edge.targets]) hw hy ha₂ hp "stop" reason
     rw [← hfb] at htarget
     simp only [hf]
-    exact Or.inl (stopped S A hs hv.1 hfp htarget store)
+    exact Or.inl (exit_all (st := { st with store }) (ks := { ks with stack := [f], store }) S { A with } hs rfl rfl
+      (by simp) (by simp [evalAtoms, show evalAtom f.env (.var y) = some reason from hv.1]) hfp htarget)
   case resume v store =>
     rw [← he, ← hrun]
     cases hfind : cx.p.sigma.callPres.find? (!·.holds cx.p.sigma store []) with
@@ -251,7 +164,10 @@ theorem step_park : CaseGoal fun _ st => ∃ t, st.ctl = .park t := by
       have A' : Agrees cx ke T W eid σ st { c with ctl := .ret [.var y] } f vs :=
         { A with kont := kont }
       simp only [(wake_check cx es store).mpr hfind, ite_true, hf]
-      exact resumed S A' rfl hs hv hfp htarget hctx store
+      have top : ({ ks with stack := [f], store } : CoreK.State) = single store f := by simp [single, hkr]
+      rw [top]
+      exact checked_soon (st := { st with store }) S { A' with } rfl hrun (.cons hv .nil)
+        (by intro ev hm; cases List.mem_singleton.mp hm; intro t ht; cases ht) hfp htarget
     | some pr =>
       simp only [wake_check cx es store, hfind, reduceCtorEq, ite_false]
       cases deep with

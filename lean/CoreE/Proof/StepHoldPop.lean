@@ -3,7 +3,7 @@ Theorem 2, step 3: the pops that move holdings or end the body (`scope`,
 `replace`, `fail`, `await`, and `jump` and `return` frames with every operand
 evaluated), a value with no frame left, and `return()` and `jump h()`.
 -/
-import CoreE.Proof.Case
+import CoreE.Proof.Exits
 
 namespace CoreE
 open CoreK
@@ -19,93 +19,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {ks : CoreK.State} {tr : List Event}
   {evs : List EV} {as : List Atom}
 
-/-- The code at this position implements the configuration, including any
-leading steps of the lowering that emit no instructions. -/
-private def Direct (cx : LCx) (ke : Entry) (T : VarId → TyId) (W : Nat → Option Cfg)
-    (c : Cfg) (fr : CoreK.Frame) : Prop :=
-  ∃ b, ke.blocks[fr.block]? = some b ∧ Impl cx ke T W c (b.stmts.toList.drop fr.pc) b.edge
-
-/-- Fault and normal return both release the remaining holdings in reverse
-order, or hand them on in their original order for a final entry. -/
-private theorem exit_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hs : st.status = ks.status) (hstore : st.store = ks.store)
-    {k : ExitKind} {vals : List Value} {given : List UInt64} {rem : List HoldE} {rest : List (Nat × VarId)}
-    (hvals : evalAtoms fr.env as = some vals)
-    (hg : given = if k = .ok then ((exitOf cx .ok).map fun _ =>
-      pickTokens vals (cx.sig.ownPos cx.c.outputs)).getD [] else [])
-    (sub : rem.Sublist st.held) (hr : LRel (HoldRel σ) rem rest)
-    (hp : fr.held.Perm (given ++ rem.flatMap (·.val.tokens)))
-    (hstack : ks.stack = [fr]) (code : Direct cx ke T W (exitBy cx c k as rest) fr) :
-    SimRel cx ke T W eid (exitWith cx.p cx.e st rem k vals given, tr) (ks, tr) ∧
-      μE (exitWith cx.p cx.e st rem k vals given, tr) = kontSz st.kont := by
-  unfold exitBy at code
-  unfold exitWith
-  rw [contract_eq S]
-  cases hf : cx.c.final <;> simp only [hf, Bool.false_eq_true, ite_false, ite_true] at code ⊢
-  all_goals refine ⟨?_, Nat.zero_add _⟩
-  · refine ⟨rfl, hs, hstore, fun _ =>
-      ⟨exitCfg c (rest.map (·.2)).reverse (.exit k as []), fr, hstack, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-    exact { toAgrees := { A with
-              agree := by intro _ _ _ ha; simp [exitCfg] at ha
-              kont := trivial
-              labels := List.nodup_nil }
-            code := Or.inl code
-            ctl := ⟨exitAll_rel hr, rfl, hvals, hg, rfl⟩
-            wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique sub).1, (todo_sublist A.unique sub).2, fun _ _ _ _ hn => by cases hn; dsimp only; rw [todo_tokens A.unique sub]; simpa using hp⟩
-            ctlTags := by simp [Ctl.evs] }
-  · refine ⟨rfl, hs, hstore, fun _ =>
-      ⟨exitCfg c [] (.exit k as (rest.map (·.2))), fr, hstack, Or.inr ?_⟩⟩
-    refine ⟨A.entry, code, k, vals, given, _, as, rest.map (·.2), rfl, rfl, hvals, hg, ?_, hp⟩
-    rw [← LRel.vars hr, eval_held (fun a ha => (A.vals a (sub.subset ha)).1)]
-    simp [List.flatMap_map]
-
-private theorem done_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hs : st.status = ks.status) (hstore : st.store = ks.store)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
-    {rest : List (Nat × VarId)} (ok : ReturnOk cx c as rest) (hstack : ks.stack = [fr])
-    (code : Direct cx ke T W (exitBy cx c .ok as rest) fr) :
-    SimRel cx ke T W eid (doReturn cx.p cx.e st evs, tr) (ks, tr) ∧
-      μE (doReturn cx.p cx.e st evs, tr) = kontSz st.kont := by
-  obtain ⟨ex, hex⟩ := Option.isSome_iff_exists.mp ok.1
-  obtain ⟨rem, ht, sub, hr, hp⟩ := take_results A hv (.refl _) A.held ok.2.1
-  unfold doReturn
-  rw [contract_eq S, show cx.c.exits.find? (·.kind == .ok) = some ex from hex]
-  change takeAt st.held evs (cx.p.sigma.ownPos cx.c.outputs).toList = some rem at ht
-  simp only [ht]
-  exact exit_rel S A hs hstore (evalAtoms_of_lrel hv) (by simp [hex, LCx.sig]) sub hr
-    (A.ledger.trans hp) hstack code
-
 variable {s : UInt32} {t : Nat} {cv z : VarId} {n : PlanNext} {next : SPlanNext} {co : Cfg}
-
-private def afterSize : PlanNext → Nat
-  | .ret _ => 1
-  | .park _ => 2
-  | .done _ => 0
-
-private theorem go_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hs : st.status = ks.status) (hstore : st.store = ks.store) (hstack : ks.stack = [fr])
-    (hk : KontOk cx ke T W (Match.ctx σ st c fr) st.kont { c with ctl := .ret [] } vs)
-    (hn : PlanRel (Match.ctx σ st c fr) n next)
-    (tags : ∀ ev ∈ (Ctl.plan 0 0 n).evs, ev.Below st.tags)
-    (hg : PlanGo cx c next co) (code : Direct cx ke T W co fr) :
-    SimRel cx ke T W eid (goOn cx.p cx.e st n, tr) (ks, tr) ∧
-      μE (goOn cx.p cx.e st n, tr) = afterSize n + kontSz st.kont := by
-  cases n <;> cases next <;> simp only [PlanRel] at hn <;> try contradiction
-  case done.done =>
-    obtain ⟨rest, ok, rfl⟩ := hg
-    rw [afterSize, Nat.zero_add]
-    exact done_rel S A hs hstore hn ok hstack code
-  all_goals
-    refine ⟨⟨rfl, hs, hstore, fun _ => ⟨co, fr, hstack, Or.inl ⟨σ, vs, ?_⟩⟩⟩, rfl⟩
-    simp only [PlanGo] at hg
-    subst co
-    exact { toAgrees := { A with kont := hk }
-            code := Or.inl code
-            ctl := hn
-            wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h
-            ctlTags := tags }
 
 private theorem impl_plan {ss : List Stmt} {ed : Edge}
     (hi : Impl cx ke T W c ss ed) (hc : c.ctl = .plan cv s next) :

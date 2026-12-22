@@ -1,7 +1,7 @@
 /-
 Theorem 2, step 3: the stop self-check of a task (`plan`).
 -/
-import CoreE.Proof.Case
+import CoreE.Proof.Exits
 
 namespace CoreE
 open CoreK
@@ -11,79 +11,7 @@ variable {cx : LCx} {ke : Entry} {T : VarId → TyId} {W : Nat → Option Cfg} {
   {fr : CoreK.Frame} {vs : List EVar} {ks : CoreK.State} {tr : List Event}
   {evs : List EV} {as : List Atom}
 
-/-- Stop and normal return both release the remaining holdings in reverse
-order, or hand them on in their original order for a final entry. -/
-private theorem exit_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hs : st.status = ks.status) (hstore : st.store = ks.store)
-    {k : ExitKind} {vals : List Value} {given : List UInt64} {rem : List HoldE} {rest : List (Nat × VarId)}
-    (hvals : evalAtoms fr.env as = some vals)
-    (hg : given = if k = .ok then ((exitOf cx .ok).map fun _ =>
-      pickTokens vals (cx.sig.ownPos cx.c.outputs)).getD [] else [])
-    (sub : rem.Sublist st.held) (hr : LRel (HoldRel σ) rem rest)
-    (hp : fr.held.Perm (given ++ rem.flatMap (·.val.tokens)))
-    (hpc : fr.pc = 0) (hw : W fr.block = some (exitBy cx c k as rest)) :
-    SimRel cx ke T W eid (exitWith cx.p cx.e st rem k vals given, tr) ({ ks with stack := [fr] }, tr) := by
-  have code := at_target S.lowered hw hpc
-  unfold exitBy at code
-  unfold exitWith
-  rw [contract_eq S]
-  cases hf : cx.c.final <;> simp only [hf, Bool.false_eq_true, ite_false, ite_true] at code ⊢
-  · refine ⟨rfl, hs, hstore, fun _ =>
-      ⟨exitCfg c (rest.map (·.2)).reverse (.exit k as []), fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-    exact { toAgrees := { A with
-              agree := by intro _ _ _ ha; simp [exitCfg] at ha
-              kont := trivial
-              labels := List.nodup_nil }
-            code := Or.inl code
-            ctl := ⟨exitAll_rel hr, rfl, hvals, hg, rfl⟩
-            wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h; exact ⟨(todo_sublist A.unique sub).1, (todo_sublist A.unique sub).2, fun _ _ _ _ hn => by cases hn; dsimp only; rw [todo_tokens A.unique sub]; simpa using hp⟩
-            ctlTags := by simp [Ctl.evs] }
-  · refine ⟨rfl, hs, hstore, fun _ =>
-      ⟨exitCfg c [] (.exit k as (rest.map (·.2))), fr, rfl, Or.inr ?_⟩⟩
-    refine ⟨A.entry, code, k, vals, given, _, as, rest.map (·.2), rfl, rfl, hvals, hg, ?_, hp⟩
-    rw [← LRel.vars hr, eval_held (fun a ha => (A.vals a (sub.subset ha)).1)]
-    simp [List.flatMap_map]
-
-private theorem done_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hs : st.status = ks.status) (hstore : st.store = ks.store)
-    (hv : LRel (VAgree (Match.ctx σ st c fr)) evs as)
-    {rest : List (Nat × VarId)} (ok : ReturnOk cx c as rest) (hpc : fr.pc = 0)
-    (hw : W fr.block = some (exitBy cx c .ok as rest)) :
-    SimRel cx ke T W eid (doReturn cx.p cx.e st evs, tr) ({ ks with stack := [fr] }, tr) := by
-  obtain ⟨ex, hex⟩ := Option.isSome_iff_exists.mp ok.1
-  obtain ⟨rem, ht, sub, hr, hp⟩ := take_results A hv (.refl _) A.held ok.2.1
-  unfold doReturn
-  rw [contract_eq S, show cx.c.exits.find? (·.kind == .ok) = some ex from hex]
-  change takeAt st.held evs (cx.p.sigma.ownPos cx.c.outputs).toList = some rem at ht
-  simp only [ht]
-  exact exit_rel S A hs hstore (evalAtoms_of_lrel hv) (by simp [hex, LCx.sig]) sub hr
-    (A.ledger.trans hp) hpc hw
-
 variable {s : UInt32} {t : Nat} {cv z y pl : VarId} {n : PlanNext} {next : SPlanNext} {blk : Block}
-
-private theorem go_rel (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
-    (hs : st.status = ks.status) (hstore : st.store = ks.store)
-    (hc : c.ctl = .plan cv s next) (hn : PlanRel (Match.ctx σ st c fr) n next)
-    (tags : ∀ ev ∈ (Ctl.plan s t n).evs, ev.Below st.tags)
-    {co : Cfg} (hpc : fr.pc = 0) (hw : W fr.block = some co) (hg : PlanGo cx c next co) :
-    SimRel cx ke T W eid (goOn cx.p cx.e st n, tr) ({ ks with stack := [fr] }, tr) := by
-  have kont := A.kont
-  simp only [KontOk, hc] at kont
-  cases n <;> cases next <;> simp only [PlanRel] at hn <;> try contradiction
-  case done.done =>
-    obtain ⟨rest, ok, rfl⟩ := hg
-    exact done_rel S A hs hstore hn ok hpc hw
-  all_goals
-    refine ⟨rfl, hs, hstore, fun _ => ⟨co, fr, rfl, Or.inl ⟨σ, vs, ?_⟩⟩⟩
-    simp only [PlanGo] at hg
-    subst co
-    exact { toAgrees := { A with kont := kont }
-            code := Or.inl (at_target S.lowered hw hpc)
-            ctl := hn
-            wellScoped := by intro _ he; cases he
-            todo := fun _ _ h => by cases h
-            ctlTags := tags }
 
 private theorem plan_arm (S : Setting cx ke T W eid es h) (A : Agrees cx ke T W eid σ st c fr vs)
     (hc : c.ctl = .plan cv s next) (hn : PlanRel (Match.ctx σ st c fr) n next)
@@ -223,7 +151,10 @@ theorem step_plan : CaseGoal fun _ st => ∃ s t n, st.ctl = .plan s t n := by
         simp [takeArm, goto, Program.entry, A₂.entry, S.entry, hbg, hpg, evalAtoms, Env.bind, f]
       refine ⟨f, case_step (ks := { ks with stack := [f₂] }) hkr rfl hblk₂ hpc₂ hedge hv₂ hempty rfl rfl, ?_⟩
       simp [tE, tstep, traced, hrun, eventE, waitsE, stepE, he, hslot]
-      exact go_rel S (fr := f) { A₂ with } hs hstore hc hn₂ tags rfl wg hg
+      have kont := A₂.kont
+      simp only [KontOk, hc] at kont
+      exact (go_rel (ks := { ks with stack := [f] }) S (fr := f) { A₂ with } hs hstore rfl kont hn₂ (by cases n <;> exact tags) hg
+        (at_target S.lowered wg rfl)).1
     | some reason =>
       simp only [oldAt, hslot] at hv₂
       obtain ⟨f, hfull, hfb, hfp, Af, _, hv⟩ := plan_arm S A₂ hc hn₂ tags hchk
@@ -233,8 +164,7 @@ theorem step_plan : CaseGoal fun _ st => ∃ s t n, st.ctl = .plan s t n := by
       rw [← hfb] at wh
       have Astop : Agrees cx ke T W eid σ st { c with runCtx := some cv } f vs :=
         { Af with kont := by simpa only [KontOk, hc, Match.ctx] using Af.kont }
-      exact exit_rel S Astop hs hstore (as := [.var yh]) (by simp [evalAtoms, hv]) rfl
-        (.refl _) Af.held Af.ledger hfp wh
+      exact exit_all (ks := { ks with stack := [f] }) S Astop hs hstore rfl (by simp) (by simp [evalAtoms, hv]) hfp wh
   | _ => simp only [hc, reduceCtorEq] at *
 
 end CoreE
