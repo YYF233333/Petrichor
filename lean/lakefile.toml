@@ -28,6 +28,13 @@ moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 name = "SpecAudit"
 moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
 
+# Problems for outside provers: the goals, and tables of examples for the
+# functions asked for. Not a default target; tools/accept_problem.py builds one
+# problem at a time.
+[[lean_lib]]
+name = "Problems"
+moreLeanArgs = ["-j1", "-M1200", "-DwarningAsError=true"]
+
 [[lean_exe]]
 name = "corek-test"
 root = "Main"
